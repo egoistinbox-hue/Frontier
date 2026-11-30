@@ -17,7 +17,12 @@ import {
     ComputeRegionBaseSignature,
     ExportWorldTerrainsObj,
     ExportWorldTerrainsBinaryStl,
-    SeedThreeDemoTerrains
+    SeedThreeDemoTerrains,
+    LANDFORM_FAMILIES,
+    LANDFORM_ARCHETYPES,
+    LANDFORM_ARCHETYPE_LIST,
+    LANDFORM_STARTER_PRESETS,
+    BuildLandformInstances
 } from './Engine/TerrainLayerStack.js';
 import { evalHierarchical90Crazing3D } from './Engine/RockCliff/Core/SpatialNoise3D.js';
 import {
@@ -2633,5 +2638,295 @@ Suite('36. Pure-SDF Crystals (crystal_prism), Upgraded Basalt Colonnades (colonn
     }
 });
 
-console.log(`\nAll ${Passed}/36 Open-World SDF Terrain & Pure-SDF Rock Formation 1.0 + 2.0 Studio validation suites passed!`);
+// =========================================================================================================================================
+// SUITE 37: Phase L1 Universal Basic Landform Primitives (25 Archetypes, 6 Families, 4 Placement Modes, Composable CSG, Zero Dead Controls)
+// =========================================================================================================================================
+Suite('37. Phase L1 Universal Basic Landform Primitives: all 25 archetypes across 6 families, 4 placement modes, zero-leakage CSG & zero dead controls', () =>
+{
+    assert.equal(LANDFORM_FAMILIES.length, 6, 'Must define all 6 geomorphological landform families');
+    assert.equal(LANDFORM_ARCHETYPE_LIST.length, 25, 'Must define all 25 universal SDF basic landform archetypes');
+
+    // Build a clean test landmass (1200 x 1200 m square island at baseElevation = 80m so both additive & subtractive landforms show clearly!)
+    const MakeTestWorld = () =>
+    {
+        const W = new WorldMask2D();
+        const M = W.addMaskLayer({ id: 'mask-lf', name: 'Landform Test Mask' });
+        W.paintPolygonMeters(M, [[-560, -560], [560, -560], [560, 560], [-560, 560]], false, 0.0, 101);
+        const R = W.addTerrainRegion({
+            id: 'reg-lf',
+            name: 'Landform Test Region',
+            maskLayerId: M.id,
+            bounds: { x: -600, z: -600, width: 1200, depth: 1200 },
+            resolution: 56,
+            baseElevation: 85.0,
+            slabThickness: 12.0,
+            shorelineBevel: 0.0,
+            maxRelief: 320.0,
+            stack: []
+        });
+        return { world: W, region: R };
+    };
+
+    const DiffHeights = (A, B) =>
+    {
+        let MaxD = 0.0;
+        for (let I = 0; I < A.length; ++I)
+        {
+            const D = Math.abs(A[I] - B[I]);
+            if (D > MaxD) MaxD = D;
+        }
+        return MaxD;
+    };
+
+    const AltParamValue = (Key, BaseVal) =>
+    {
+        switch (Key)
+        {
+            case 'radiusM': return Math.round(BaseVal * 0.62);
+            case 'lengthM': return Math.round(BaseVal * 0.60);
+            case 'heightM': return Math.round(BaseVal * 0.55);
+            case 'azimuthDeg': return (BaseVal + 65) % 360;
+            case 'profileCurve': return BaseVal > 1.2 ? 0.55 : 2.15;
+            case 'radialFlutes': return BaseVal >= 6 ? 3 : 8;
+            case 'fluteDepth': return BaseVal > 0.35 ? 0.02 : 0.85;
+            case 'ridgeSharpness': return BaseVal > 0.5 ? 0.12 : 0.94;
+            case 'craterRadius': return BaseVal > 0.35 ? 0.14 : 0.56;
+            case 'craterDepth': return BaseVal > 0.35 ? 0.05 : 0.88;
+            case 'rimLipHeight': return BaseVal > 0.25 ? 0.02 : 0.65;
+            case 'resurgentDome': return BaseVal > 0.15 ? 0.0 : 0.55;
+            case 'breachAngleDeg': return (BaseVal + 130) % 360;
+            case 'asymmetry': return BaseVal > 0.45 ? 0.06 : 0.88;
+            case 'footprintPower': return BaseVal > 3.0 ? 1.7 : 6.4;
+            case 'cliffSteepness': return BaseVal > 0.6 ? 0.28 : 0.96;
+            case 'talusApron': return BaseVal > 0.4 ? 0.04 : 0.88;
+            case 'strataSteps': return BaseVal >= 3 ? 0 : 7;
+            case 'dipTiltDeg': return BaseVal > 20 ? 5 : 36;
+            case 'flatFloor': return BaseVal > 0.35 ? 0.08 : 0.72;
+            case 'meanderAmp': return BaseVal > 0.3 ? 0.02 : 0.86;
+            case 'foldCount': return BaseVal >= 4 ? 2 : 7;
+            case 'hornLength': return BaseVal > 0.9 ? 0.35 : 1.65;
+            case 'wallOverhang': return BaseVal > 0.4 ? 0.0 : 0.85;
+            case 'detailRoughness': return BaseVal > 0.1 ? 0.0 : 0.65;
+            default: return BaseVal + 10;
+        }
+    };
+
+    // 1. Validate EVERY SINGLE ONE of the 25 archetypes + ZERO DEAD CONTROLS!
+    for (const Spec of LANDFORM_ARCHETYPE_LIST)
+    {
+        const { world, region } = MakeTestWorld();
+        const FlatRt = EvaluateTerrainRegion(world, region);
+        const FlatH = new Float32Array(FlatRt.heights);
+
+        const BaseLyr = CreateTerrainLayer('landform_primitive', {
+            archetype: Spec.id,
+            centerX: 0,
+            centerZ: 0,
+            azimuthDeg: 25,
+            falloff: { mode: 'none', distance: 100, edgeFloor: 1.0 }
+        });
+        region.stack = [BaseLyr];
+        const BaseRt = EvaluateTerrainRegion(world, region);
+        const BaseH = new Float32Array(BaseRt.heights);
+
+        // Must have zero NaNs and significant terrain deformation (> 5m)
+        for (let I = 0; I < BaseH.length; ++I)
+        {
+            assert.ok(Number.isFinite(BaseH[I]), `Archetype "${Spec.id}" produced non-finite height at idx ${I}`);
+        }
+        const ReliefDelta = DiffHeights(FlatH, BaseH);
+        assert.ok(ReliefDelta > 5.0, `Archetype "${Spec.id}" must visibly shape the terrain (got ${ReliefDelta.toFixed(2)}m)`);
+
+        // Verify EVERY activeParam strictly changes the terrain (or 3D mesh for wallOverhang)!
+        for (const Key of Spec.activeParams)
+        {
+            if (Key === 'wallOverhang') continue; // Verified in Suite 38 via true 3D Dual-Surface-Nets brick mesh!
+            const AltVal = AltParamValue(Key, BaseLyr[Key]);
+            const TestLyr = CreateTerrainLayer('landform_primitive', {
+                ...BaseLyr,
+                [Key]: AltVal
+            });
+            region.stack = [TestLyr];
+            const AltRt = EvaluateTerrainRegion(world, region);
+            const Delta = DiffHeights(BaseH, AltRt.heights);
+            assert.ok(Delta > 0.15, `Zero-Dead-Controls violation: "${Spec.id}.${Key}" (${BaseLyr[Key]} -> ${AltVal}) changed heightfield by only ${Delta.toFixed(4)}m`);
+        }
+    }
+
+    // 2. Verify all 7 Composable SDF Combine Modes + Zero-Leakage outside footprint for smin & smax_sub
+    const { world: Wc, region: Rc } = MakeTestWorld();
+    const CornerIdx = 2 * 56 + 2; // Far corner (-557, -557), well outside R=140m volcano!
+    const BaseFlatCorner = EvaluateTerrainRegion(Wc, Rc).heights[CornerIdx];
+
+    const ModeHeights = {};
+    for (const Mode of ['add', 'sub', 'smin', 'smax_sub', 'max', 'min', 'lerp'])
+    {
+        Rc.stack = [CreateTerrainLayer('landform_primitive', {
+            archetype: 'alpine_horn',
+            combine: Mode,
+            centerX: 0, centerZ: 0,
+            radiusM: 140, heightM: 160, blendK: 28,
+            falloff: { mode: 'none', distance: 100, edgeFloor: 1.0 }
+        })];
+        const Rt = EvaluateTerrainRegion(Wc, Rc);
+        ModeHeights[Mode] = new Float32Array(Rt.heights);
+        // Zero-leakage check: far corner outside footprint must stay IDENTICAL to baseElevation!
+        assert.ok(Math.abs(Rt.heights[CornerIdx] - BaseFlatCorner) < 1e-4,
+            `Combine mode "${Mode}" must have zero leakage outside landform footprint (drift=${Math.abs(Rt.heights[CornerIdx] - BaseFlatCorner)})`);
+    }
+    assert.ok(DiffHeights(ModeHeights.add, ModeHeights.sub) > 100.0, 'add vs sub must produce opposite relief');
+    assert.ok(DiffHeights(ModeHeights.smin, ModeHeights.smax_sub) > 80.0, 'smin vs smax_sub must separate uplift from carve');
+    assert.ok(DiffHeights(ModeHeights.smin, ModeHeights.max) > 0.5, 'smin smooth alluvial fillet must differ smoothly from sharp max');
+
+    // 3. Verify all 4 Placement Modes ('single', 'range_array', 'scatter_field', 'spline_chain')
+    for (const PMode of ['single', 'range_array', 'scatter_field', 'spline_chain'])
+    {
+        const Lyr = CreateTerrainLayer('landform_primitive', {
+            archetype: 'cinder_cone',
+            placementMode: PMode,
+            centerX: 0, centerZ: 0,
+            radiusM: 110, heightM: 95,
+            instanceCount: 5,
+            arraySpacingM: 150,
+            scatterSpreadM: 320,
+            falloff: { mode: 'none', distance: 100, edgeFloor: 1.0 }
+        });
+        const Insts = BuildLandformInstances(Lyr);
+        assert.equal(Insts.length, PMode === 'single' ? 1 : 5, `Placement "${PMode}" instance count mismatch`);
+        Rc.stack = [Lyr];
+        const Rt = EvaluateTerrainRegion(Wc, Rc);
+        assert.ok(Rt.maxHeight > 120.0, `Placement "${PMode}" must raise multi-instance landforms cleanly`);
+    }
+});
+
+// =========================================================================================================================================
+// SUITE 38: True-3D Volumetric Landforms (Slot Canyon, Karst Cenote, Sea-Cliff Wave-Notch), 6 Starter Presets, Lake Fill & JSON Round-Trip
+// =========================================================================================================================================
+Suite('38. True-3D Volumetric Landform Overhangs (Slot Canyon · Karst Cenote · Wave-Notch Sea Cliff), Starter Presets, Caldera Lakes & JSON Round-Trip', () =>
+{
+    const MakeIsland = () =>
+    {
+        const W = new WorldMask2D();
+        const M = W.addMaskLayer({ id: 'mask-3d', name: 'Volumetric Landform Island' });
+        W.paintPolygonMeters(M, [[-520, -520], [520, -520], [520, 520], [-520, 520]], false, 0.0, 202);
+        const R = W.addTerrainRegion({
+            id: 'reg-3d',
+            name: 'Volumetric Landform Test',
+            maskLayerId: M.id,
+            bounds: { x: -560, z: -560, width: 1120, depth: 1120 },
+            resolution: 64,
+            baseElevation: 95.0,
+            slabThickness: 12.0,
+            shorelineBevel: 0.0,
+            maxRelief: 280.0,
+            stack: []
+        });
+        return { world: W, region: R };
+    };
+
+    // 1. Verify True-3D Volumetric Dual-Surface-Nets brick extraction for all 3 overhanging archetypes!
+    for (const ArchId of ['slot_canyon', 'karst_cenote', 'sea_cliff_headland'])
+    {
+        const { world, region } = MakeIsland();
+        // Without overhang -> 0 volumetric bricks
+        const LyrFlat = CreateTerrainLayer('landform_primitive', {
+            archetype: ArchId,
+            centerX: 0, centerZ: 0,
+            wallOverhang: 0.0,
+            falloff: { mode: 'none', distance: 100, edgeFloor: 1.0 }
+        });
+        region.stack = [LyrFlat];
+        EvaluateTerrainRegion(world, region);
+        const MeshFlat = ExtractRegionTriangleMesh(world, region);
+
+        // With true 3D overhang -> active Dual-Surface-Nets 3D brick mesh!
+        const Lyr3D = CreateTerrainLayer('landform_primitive', {
+            archetype: ArchId,
+            centerX: 0, centerZ: 0,
+            wallOverhang: 0.72,
+            falloff: { mode: 'none', distance: 100, edgeFloor: 1.0 }
+        });
+        region.stack = [Lyr3D];
+        EvaluateTerrainRegion(world, region);
+        const Mesh3D = ExtractRegionTriangleMesh(world, region);
+        assert.ok(Mesh3D.volumetric3DBrickCount >= 1, `Archetype "${ArchId}" with wallOverhang=0.72 must allocate >= 1 true-3D volumetric SDF brick`);
+        assert.ok(Mesh3D.triangleCount !== MeshFlat.triangleCount, `Archetype "${ArchId}" wallOverhang control must actively alter 3D extracted geometry`);
+        assert.ok(Mesh3D.triangleCount > 2000, `Archetype "${ArchId}" must extract clean triangle mesh (${Mesh3D.triangleCount} tris)`);
+    }
+
+    // 2. Verify all 6 Basic Landform Starter Presets build cleanly, mesh cleanly & survive JSON round-trip!
+    assert.equal(LANDFORM_STARTER_PRESETS.length, 6, 'Must provide 6 one-click Basic Landform Starter Presets');
+    for (const Preset of LANDFORM_STARTER_PRESETS)
+    {
+        const { world, region } = MakeIsland();
+        region.stack = Preset.buildLayers(region.bounds).map(Cfg => CreateTerrainLayer(Cfg.type || 'landform_primitive', Cfg));
+        const Rt = EvaluateTerrainRegion(world, region);
+        assert.ok(Rt.hasLand && Number.isFinite(Rt.maxHeight) && Rt.maxHeight > 80.0,
+            `Starter preset "${Preset.id}" must evaluate finite landmass (maxH=${Rt.maxHeight})`);
+        const Mesh = ExtractRegionTriangleMesh(world, region);
+        assert.ok(Mesh.triangleCount > 1500, `Starter preset "${Preset.id}" must extract clean triangles (${Mesh.triangleCount})`);
+    }
+
+    // 3. Verify Hydrology Priority-Flood automatically fills a Stratovolcano Caldera with an upland crater lake!
+    {
+        const { world, region } = MakeIsland();
+        region.baseElevation = 18.0;
+        region.stack = [CreateTerrainLayer('landform_primitive', {
+            archetype: 'stratovolcano',
+            combine: 'smin',
+            centerX: 0, centerZ: 0,
+            radiusM: 380, heightM: 220,
+            craterRadius: 0.30, craterDepth: 0.62, rimLipHeight: 0.24, resurgentDome: 0.0,
+            detailRoughness: 0.08,
+            falloff: { mode: 'none', distance: 100, edgeFloor: 1.0 }
+        })];
+        EvaluateTerrainRegion(world, region);
+        const WaterBodies = ComputeHydrostaticWaterBodies(world, region);
+        assert.ok(WaterBodies.lakeCells > 0, `Stratovolcano caldera must naturally trap a Priority-Flood upland crater lake (cells=${WaterBodies.lakeCells})`);
+    }
+
+    // 4. Verify BaseSignature invalidation & full JSON serialization round-trip of landform_primitive layers!
+    {
+        const { world, region } = MakeIsland();
+        const Lyr = CreateTerrainLayer('landform_primitive', {
+            archetype: 'barchan_dune',
+            placementMode: 'range_array',
+            centerX: 45, centerZ: -60,
+            radiusM: 185, lengthM: 230, heightM: 68,
+            azimuthDeg: 42, hornLength: 1.25, instanceCount: 4,
+            falloff: { mode: 'soft', distance: 120, edgeFloor: 0.1 }
+        });
+        region.stack = [Lyr];
+        const Sig1 = ComputeRegionBaseSignature(world, region);
+        const Rt1 = EvaluateTerrainRegion(world, region);
+        const H1 = new Float32Array(Rt1.heights);
+
+        Lyr.hornLength = 0.55;
+        const Sig2 = ComputeRegionBaseSignature(world, region);
+        assert.notEqual(Sig1, Sig2, 'Editing any Basic Landform parameter must invalidate Region BaseSignature');
+
+        const Doc = world.toJSON();
+        const Restored = new WorldMask2D();
+        Restored.loadFromJSON(Doc);
+        const R2 = Restored.regions[0];
+        assert.equal(R2.stack[0].type, 'landform_primitive');
+        assert.equal(R2.stack[0].archetype, 'barchan_dune');
+        assert.equal(R2.stack[0].placementMode, 'range_array');
+        assert.equal(R2.stack[0].hornLength, 0.55);
+        const Rt2 = EvaluateTerrainRegion(Restored, R2);
+        assert.ok(Rt2.hasLand && Math.abs(Rt2.maxHeight - EvaluateTerrainRegion(world, region).maxHeight) < 1e-4,
+            'JSON round-trip of landform_primitive layer must reproduce identical terrain elevation');
+        assert.ok(H1.length === Rt2.heights.length);
+    }
+
+    // 5. Verify index.html & TerrainOceanViewport expose Phase L1 Landform UI + 3D Gizmo hooks!
+    const HtmlText = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+    const VpText = readFileSync(new URL('./Engine/TerrainOceanViewport.js', import.meta.url), 'utf8');
+    assert.ok(HtmlText.includes('id="pill-add-landform"') && HtmlText.includes('TerrainLandformPrimitives.js'),
+        'index.html must expose + Landform button and importmap entry for TerrainLandformPrimitives.js');
+    assert.ok(VpText.includes('_hitTestLandformGizmo') && VpText.includes('landform-drag'),
+        'TerrainOceanViewport must implement interactive 3D Landform Gizmo hit-testing & dragging');
+});
+
+console.log(`\nAll ${Passed}/38 Open-World SDF Terrain & Pure-SDF Rock Formation 1.0 + 2.0 Studio validation suites passed!`);
 

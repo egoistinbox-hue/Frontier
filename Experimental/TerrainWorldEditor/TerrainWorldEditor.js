@@ -12,6 +12,13 @@ import {
     BOUNDARY_FALLOFF_MODES,
     COMBINE_MODES,
     LAYER_TYPE_META,
+    LANDFORM_FAMILIES,
+    LANDFORM_PLACEMENT_MODES,
+    LANDFORM_ARCHETYPES,
+    LANDFORM_ARCHETYPE_LIST,
+    LANDFORM_STARTER_PRESETS,
+    GetLandformArchetype,
+    CreateDefaultLandformParams,
     CreateTerrainLayer,
     EvaluateTerrainRegion,
     StitchAdjacentRegionBorders,
@@ -121,7 +128,7 @@ class TerrainWorldStudioApp
 
         const UrlParams = new URLSearchParams(window.location.search);
         const ReqWs = UrlParams.get('ws') || UrlParams.get('mode');
-        this.workspaceMode = (ReqWs === '2d' || ReqWs === '3d' || ReqWs === 'split' || ReqWs === 'fracture' || ReqWs === 'rock2') ? ReqWs : 'rock2';
+        this.workspaceMode = (ReqWs === '2d' || ReqWs === '3d' || ReqWs === 'split' || ReqWs === 'fracture' || ReqWs === 'rock2') ? ReqWs : '3d';
         this.inspectorTab = this.workspaceMode === 'rock2' ? 'rock2' : (this.workspaceMode === 'fracture' ? 'fracture' : 'layers');
         this.outlinerFilter = 'all';  // 'all' | 'terrains' | 'splines' | 'masks'
         this.outlinerSearch = '';
@@ -272,6 +279,34 @@ class TerrainWorldStudioApp
                     }
                     const Primary = NextSet.has(Region.id) ? Region.id : Array.from(NextSet)[0];
                     this._setRegionSelection(Primary, Array.from(NextSet));
+                },
+                onLandformSelected: (Region, Layer) =>
+                {
+                    this.activeRegionId = Region.id;
+                    this.activeLayerId = Layer.id;
+                    this.view3D.activeLandformLayerId = Layer.id;
+                    this.view3D.activeSplineLayerId = null;
+                    this.inspectorTab = 'layers';
+                    this._syncInspectorTabButtons();
+                    this.refreshChrome();
+                    this.rebuildInspector();
+                },
+                onBeforeLandformGizmoEdit: () => this.pushUndoSnapshot(),
+                onLandformGizmoLive: (Region, Layer) =>
+                {
+                    this.activeLayerId = Layer.id;
+                    EvaluateTerrainRegion(this.world, Region, Layer.id);
+                    Region.meshDirty = true;
+                    this.map2D.invalidateRegionPreview(Region.id);
+                    this.map2D.requestRedraw();
+                },
+                onLandformGizmoFinished: (Region, Layer) =>
+                {
+                    EvaluateTerrainRegion(this.world, Region, Layer.id);
+                    Region.meshDirty = true;
+                    this.map2D.invalidateRegionPreview(Region.id);
+                    this.refreshChrome();
+                    this.rebuildInspector();
                 },
                 onSplineKnotSelected: (_Region, Layer, KnotIndex) =>
                 {
@@ -632,15 +667,63 @@ class TerrainWorldStudioApp
             return;
         }
 
-        if (TitleEl) TitleEl.textContent = 'Add Layer & Splines';
+        if (TitleEl) TitleEl.textContent = 'Basic Landforms & Layers';
 
         const QuickItems = [
+            {
+                title: '+ Stratovolcano & Peaks',
+                desc: 'Volcano, Alpine Horn, Shield, Batholith Dome or Cinder Cone',
+                glyph: 'Mountain',
+                badge: 'PEAK SDF',
+                featured: true,
+                action: () => this.addBasicLandformLayer('stratovolcano')
+            },
+            {
+                title: '+ Mesa, Butte & Cuesta',
+                desc: 'Flat-topped Tepui, Stepped Butte, Cuesta or Alluvial Fan',
+                glyph: 'Layers',
+                badge: 'MESA SDF',
+                featured: false,
+                action: () => this.addBasicLandformLayer('flat_mesa')
+            },
+            {
+                title: '+ Gorge, Fjord & 3D Slot',
+                desc: 'V-Gorge, U-Glacial Fjord, 3D Overhang Slot Canyon or Graben',
+                glyph: 'Activity',
+                badge: '3D CANYON',
+                featured: false,
+                action: () => this.addBasicLandformLayer('slot_canyon')
+            },
+            {
+                title: '+ Fault Scarp & Fold Belt',
+                desc: 'Thrust Fault, Anticline Folds, Hogback Range or Knife Arête',
+                glyph: 'LinearDike',
+                badge: 'TECTONIC',
+                featured: false,
+                action: () => this.addBasicLandformLayer('fold_belt')
+            },
+            {
+                title: '+ Dunes, Crater & 3D Cenote',
+                desc: 'Barchan/Star/Transverse Dunes, Impact Crater or 3D Cenote',
+                glyph: 'Sparkles',
+                badge: 'AEOLIAN',
+                featured: false,
+                action: () => this.addBasicLandformLayer('barchan_dune')
+            },
+            {
+                title: '+ Atoll & 3D Sea-Cliff',
+                desc: 'Atoll Ring + Lagoon, 3D Wave-Notch Headland or Barrier Spit',
+                glyph: 'Water',
+                badge: 'COASTAL',
+                featured: false,
+                action: () => this.addBasicLandformLayer('sea_cliff_headland')
+            },
             {
                 title: '+ 3D Graded Spline (Gizmo)',
                 desc: 'Ramp, ridge, road or pass — drag Green Y ↕ arrow up/down',
                 glyph: 'Gizmo',
                 badge: '3D GIZMO',
-                featured: true,
+                featured: false,
                 action: () => this.addNew3DSplineLayer('grade', '3D Graded Spline Ramp')
             },
             {
@@ -757,14 +840,15 @@ class TerrainWorldStudioApp
             return;
         }
 
-        if (HeadingEl) HeadingEl.textContent = 'WORLD';
-        if (CounterEl) CounterEl.textContent = '3 DEMO MASKS';
+        if (HeadingEl) HeadingEl.textContent = 'LANDFORMS';
+        if (CounterEl) CounterEl.textContent = `${LANDFORM_ARCHETYPE_LIST.length} SDF ARCHETYPES`;
         const Chips = [
             ['All 3 Demo Terrains', () => { this.view3D.viewScope = 'all'; document.getElementById('scope-select').value = 'all'; this.view3D.frameVisibleWorld(); this.refreshChrome(); }],
-            ['Solo: Highland Massif (Soft Falloff)', () => this._focusSingleRegion(0)],
-            ['Solo: Basalt Cliffs (No Falloff · Sheer Cliff)', () => this._focusSingleRegion(1)],
-            ['Solo: Caldera Atoll (Rim Ring Falloff)', () => this._focusSingleRegion(2)],
-            ['Inspect Thin SDF Slab (Ocean OFF)', () => { this.world.oceanVisible = false; this._syncOceanUI(); }],
+            ...LANDFORM_STARTER_PRESETS.map(P => [P.name, () => this.applyLandformStarterPreset(P.id)]),
+            ['Solo: Highland Massif', () => this._focusSingleRegion(0)],
+            ['Solo: Basalt Cliffs (No Falloff)', () => this._focusSingleRegion(1)],
+            ['Solo: Caldera Atoll', () => this._focusSingleRegion(2)],
+            ['Thin SDF Slab (Ocean OFF)', () => { this.world.oceanVisible = false; this._syncOceanUI(); }],
             ['Export .STL Binary', () => this._exportStl()]
         ];
 
@@ -795,6 +879,89 @@ class TerrainWorldStudioApp
         this.map2D.frameBounds(Reg.bounds, 1.32);
         this.view3D.frameRegion(Reg);
         this.refreshChrome();
+    }
+
+    /*======================================================================================================================================
+                           PHASE L1: PARAMETRIC SDF BASIC LANDFORM CREATION & STARTER SHOWCASES
+    ======================================================================================================================================*/
+    addBasicLandformLayer(ArchetypeId = 'stratovolcano', ExtraOverrides = {})
+    {
+        const Reg = this.getActiveRegion();
+        if (!Reg) return;
+        this.pushUndoSnapshot();
+
+        const B = Reg.bounds;
+        const Spec = GetLandformArchetype(ArchetypeId);
+        const Span = Math.min(B.width, B.depth);
+        const DefaultR = Math.round(Clamp((Spec.defaults?.radiusM ?? 260) * (Span / 1100.0), 42.0, Span * 0.45));
+        const DefaultL = Spec.elongated
+            ? Math.round(Clamp((Spec.defaults?.lengthM ?? DefaultR * 1.6) * (Span / 1100.0), DefaultR * 0.9, Span * 0.48))
+            : DefaultR;
+
+        const Lyr = CreateTerrainLayer('landform_primitive', {
+            archetype: Spec.id,
+            name: ExtraOverrides.name || Spec.name,
+            centerX: Math.round(ExtraOverrides.centerX ?? (B.x + B.width * 0.5)),
+            centerZ: Math.round(ExtraOverrides.centerZ ?? (B.z + B.depth * 0.5)),
+            radiusM: ExtraOverrides.radiusM ?? DefaultR,
+            lengthM: ExtraOverrides.lengthM ?? DefaultL,
+            seed: ExtraOverrides.seed ?? Math.floor(1000 + Math.random() * 89000),
+            falloff: ExtraOverrides.falloff || {
+                mode: (Spec.defaultCombine === 'smax_sub' || Spec.volumetric3D) ? 'none' : 'soft',
+                distance: Math.round(Span * 0.14),
+                edgeFloor: (Spec.defaultCombine === 'smax_sub' || Spec.volumetric3D) ? 1.0 : 0.04
+            },
+            ...ExtraOverrides
+        });
+
+        Reg.stack.push(Lyr);
+        this.activeLayerId = Lyr.id;
+        this.view3D.activeLandformLayerId = Lyr.id;
+        this.view3D.activeSplineLayerId = null;
+        this.view3D.showGizmo = true;
+        this.select3DTool('spline');
+
+        if (this.workspaceMode === '2d') this.setWorkspaceMode('split');
+
+        EvaluateTerrainRegion(this.world, Reg, Lyr.id);
+        Reg.meshDirty = true;
+        this.map2D.invalidateRegionPreview(Reg.id);
+
+        this.inspectorTab = 'layers';
+        this._syncInspectorTabButtons();
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
+    applyLandformStarterPreset(PresetId)
+    {
+        const Preset = LANDFORM_STARTER_PRESETS.find(P => P.id === PresetId);
+        const Reg = this.getActiveRegion();
+        if (!Preset || !Reg) return;
+        this.pushUndoSnapshot();
+
+        const Built = Preset.buildLayers(Reg.bounds);
+        Reg.stack = Built.map(Cfg => CreateTerrainLayer(Cfg.type || 'landform_primitive', Cfg));
+        Reg.sdf3DOps = [];
+
+        const Hero = Reg.stack[0];
+        this.activeLayerId = Hero?.id || null;
+        this.view3D.activeLandformLayerId = Hero?.id || null;
+        this.view3D.activeSplineLayerId = null;
+        this.view3D.showGizmo = true;
+        this.view3D.viewScope = 'solo';
+        const Sel = document.getElementById('scope-select');
+        if (Sel) Sel.value = 'solo';
+
+        EvaluateTerrainRegion(this.world, Reg, this.activeLayerId);
+        Reg.meshDirty = true;
+        this.map2D.invalidateRegionPreview(Reg.id);
+        this.view3D.frameRegion(Reg);
+
+        this.inspectorTab = 'layers';
+        this._syncInspectorTabButtons();
+        this.refreshChrome();
+        this.rebuildInspector();
     }
 
     /*======================================================================================================================================
@@ -1306,6 +1473,7 @@ class TerrainWorldStudioApp
             }
             this.addNew3DSplineLayer('grade', '3D Graded Spline Ramp');
         });
+        document.getElementById('pill-add-landform')?.addEventListener('click', () => this.addBasicLandformLayer('stratovolcano'));
         document.getElementById('pill-add-spline')?.addEventListener('click', () => this.addNew3DSplineLayer('grade', '3D Graded Spline Ramp'));
         document.getElementById('dock-new-spline-btn')?.addEventListener('click', () => this.addNew3DSplineLayer('grade', '3D Graded Spline Ramp'));
 
@@ -1942,10 +2110,13 @@ class TerrainWorldStudioApp
 
                         const LSel = MakeEl('button', 'row-select');
                         LSel.type = 'button';
-                        const LGlyph = MakeEl('span', 'row-glyph', ConstructGlyph(Lyr.type === 'spline' ? 'Spline' : 'Layers'));
+                        const LfSpec = Lyr.type === 'landform_primitive' ? GetLandformArchetype(Lyr.archetype) : null;
+                        const LGlyph = MakeEl('span', 'row-glyph', ConstructGlyph(Lyr.type === 'spline' ? 'Spline' : (LfSpec?.glyph || 'Layers')));
                         const FallTag = Lyr.type === 'spline'
                             ? `${Lyr.points?.length || 0} 3D knots · ${Lyr.splineMode}`
-                            : (Lyr.falloff?.mode === 'none' ? 'Falloff: NONE (Cliff)' : `Falloff: ${Lyr.falloff?.mode} (${Math.round(Lyr.falloff?.distance || 260)}m)`);
+                            : (Lyr.type === 'landform_primitive'
+                                ? `${LfSpec.badge} · ${Lyr.placementMode || 'single'} · H ${Math.round(Lyr.heightM || 0)}m · R ${Math.round(Lyr.radiusM || 0)}m`
+                                : (Lyr.falloff?.mode === 'none' ? 'Falloff: NONE (Cliff)' : `Falloff: ${Lyr.falloff?.mode} (${Math.round(Lyr.falloff?.distance || 260)}m)`));
                         LSel.append(LGlyph, MakeEl('span', 'row-copy', [
                             MakeEl('div', 'row-name', Lyr.name),
                             MakeEl('div', 'row-meta', FallTag)
@@ -1957,10 +2128,18 @@ class TerrainWorldStudioApp
                             if (Lyr.type === 'spline')
                             {
                                 this.view3D.activeSplineLayerId = Lyr.id;
+                                this.view3D.activeLandformLayerId = null;
                                 this.inspectorTab = 'spline';
+                            }
+                            else if (Lyr.type === 'landform_primitive')
+                            {
+                                this.view3D.activeLandformLayerId = Lyr.id;
+                                this.view3D.activeSplineLayerId = null;
+                                this.inspectorTab = 'layers';
                             }
                             else
                             {
+                                this.view3D.activeLandformLayerId = null;
                                 this.inspectorTab = 'layers';
                             }
                             this._syncInspectorTabButtons();
@@ -2185,9 +2364,13 @@ class TerrainWorldStudioApp
 
         // Quick Add Bar at top of Layers tab
         const StackGroup = MakePropertyGroup('Composable Layer Stack', 'Layers', `${Region.stack.length} LAYERS`, true,
-            'Click any layer in the Outliner or add a procedural generator / 3D spline below.');
+            'Click any layer in the Outliner or add a Parametric SDF Basic Landform, procedural noise, or 3D spline below.');
         const BtnRow = MakeEl('div', 'studio-btn-row');
-        const BtnAddSp = MakeEl('button', 'button export-button', '+ Add 3D Spline (Gizmo)');
+        const BtnAddLf = MakeEl('button', 'button export-button', '+ Basic Landform');
+        BtnAddLf.type = 'button';
+        BtnAddLf.addEventListener('click', () => this.addBasicLandformLayer('stratovolcano'));
+
+        const BtnAddSp = MakeEl('button', 'button', '+ 3D Spline');
         BtnAddSp.type = 'button';
         BtnAddSp.addEventListener('click', () => this.addNew3DSplineLayer('grade', '3D Graded Spline Ramp'));
 
@@ -2195,18 +2378,14 @@ class TerrainWorldStudioApp
         BtnAddFrac.type = 'button';
         BtnAddFrac.addEventListener('click', () => this.addProceduralLayer('multifractal'));
 
-        const BtnAddVor = MakeEl('button', 'button', '+ Voronoi Cliff');
-        BtnAddVor.type = 'button';
-        BtnAddVor.addEventListener('click', () => this.addProceduralLayer('voronoi'));
-
-        BtnRow.append(BtnAddSp, BtnAddFrac, BtnAddVor);
+        BtnRow.append(BtnAddLf, BtnAddSp, BtnAddFrac);
         StackGroup.Body.appendChild(BtnRow);
         Content.appendChild(StackGroup.Group);
 
         if (!ActiveLayer) return;
 
         // Per-Layer Boundary Falloff Card
-        const FallGroup = MakePropertyGroup('Boundary Falloff (Edge → Center)', 'Sliders', ActiveLayer.falloff.mode.toUpperCase(), true,
+        const FallGroup = MakePropertyGroup('Boundary Falloff (Edge → Center)', 'Sliders', ActiveLayer.falloff.mode.toUpperCase(), ActiveLayer.type !== 'landform_primitive',
             'Control whether landforms fade softly near the 2D mask coastline or hold 100% strength right to sheer sea cliffs.');
 
         FallGroup.Body.appendChild(MakeSelectRow('Falloff Profile Mode', BOUNDARY_FALLOFF_MODES, ActiveLayer.falloff.mode, Val =>
@@ -2251,7 +2430,14 @@ class TerrainWorldStudioApp
         const TriggerLive = () => { Region.dirty = true; this._scheduleDirtyRegionsEvaluation(); };
         const TriggerCommit = () => { this._evaluateDirtyRegionsNow(); this.refreshChrome(); };
 
-        const GenGroup = MakePropertyGroup(ActiveLayer.name, 'Mountain', ActiveLayer.type.toUpperCase(), true);
+        const GenSpec = ActiveLayer.type === 'landform_primitive' ? GetLandformArchetype(ActiveLayer.archetype) : null;
+        const GenGroup = MakePropertyGroup(
+            ActiveLayer.name,
+            GenSpec?.glyph || 'Mountain',
+            GenSpec ? (GenSpec.volumetric3D ? `${GenSpec.badge} · 3D SDF` : GenSpec.badge) : ActiveLayer.type.toUpperCase(),
+            true,
+            GenSpec ? GenSpec.description : ''
+        );
         GenGroup.Body.appendChild(MakeSliderPillRow('Layer Blend Opacity', 0.0, 1.0, 0.01, ActiveLayer.opacity ?? 1.0, 2, 'w', V => { ActiveLayer.opacity = V; TriggerLive(); }, TriggerCommit));
 
         if (!['terrace', 'spline', 'sculpt'].includes(ActiveLayer.type))
@@ -2262,10 +2448,224 @@ class TerrainWorldStudioApp
                 ActiveLayer.combine = Val;
                 TriggerLive();
                 TriggerCommit();
+                this.rebuildInspector();
             }));
+            if (ActiveLayer.combine === 'smin' || ActiveLayer.combine === 'smax_sub')
+            {
+                GenGroup.Body.appendChild(MakeSliderPillRow('Smooth Blend Radius (k)', 0, 140, 1, ActiveLayer.blendK ?? 24, 0, 'm', V => { ActiveLayer.blendK = V; TriggerLive(); }, TriggerCommit));
+            }
         }
 
-        if (ActiveLayer.type === 'multifractal')
+        if (ActiveLayer.type === 'landform_primitive')
+        {
+            const Spec = GenSpec;
+            const ActiveSet = new Set(Spec.activeParams || []);
+            const B = Region.bounds;
+
+            // Family Filter + 25 Archetypes Selector
+            const FamOptions = LANDFORM_FAMILIES.map(F => [F.label, F.id]);
+            GenGroup.Body.appendChild(MakeSelectRow('Landform Family', FamOptions, Spec.family, FamId =>
+            {
+                const FirstInFam = LANDFORM_ARCHETYPE_LIST.find(A => A.family === FamId);
+                if (!FirstInFam) return;
+                this.pushUndoSnapshot();
+                const Fresh = CreateDefaultLandformParams(FirstInFam.id, {
+                    centerX: ActiveLayer.centerX,
+                    centerZ: ActiveLayer.centerZ,
+                    placementMode: ActiveLayer.placementMode
+                });
+                Object.assign(ActiveLayer, Fresh, {
+                    name: FirstInFam.name,
+                    combine: FirstInFam.defaultCombine || 'smin'
+                });
+                EvaluateTerrainRegion(this.world, Region, ActiveLayer.id);
+                Region.meshDirty = true;
+                this.map2D.invalidateRegionPreview(Region.id);
+                this.refreshChrome();
+                this.rebuildInspector();
+            }));
+
+            const ArchOptions = LANDFORM_ARCHETYPE_LIST
+                .filter(A => A.family === Spec.family)
+                .map(A => [A.volumetric3D ? `${A.name} ★ 3D` : A.name, A.id]);
+            GenGroup.Body.appendChild(MakeSelectRow('Landform Archetype', ArchOptions, Spec.id, ArchId =>
+            {
+                const NextSpec = GetLandformArchetype(ArchId);
+                this.pushUndoSnapshot();
+                const Fresh = CreateDefaultLandformParams(NextSpec.id, {
+                    centerX: ActiveLayer.centerX,
+                    centerZ: ActiveLayer.centerZ,
+                    placementMode: ActiveLayer.placementMode
+                });
+                Object.assign(ActiveLayer, Fresh, {
+                    name: NextSpec.name,
+                    combine: NextSpec.defaultCombine || 'smin'
+                });
+                EvaluateTerrainRegion(this.world, Region, ActiveLayer.id);
+                Region.meshDirty = true;
+                this.map2D.invalidateRegionPreview(Region.id);
+                this.refreshChrome();
+                this.rebuildInspector();
+            }));
+
+            // 3D Transform & Footprint Controls (also draggable via live 3D Landform Gizmo!)
+            GenGroup.Body.appendChild(MakeSliderPillRow('Center X (3D Gizmo)', Math.round(B.x - B.width * 0.2), Math.round(B.x + B.width * 1.2), 5, ActiveLayer.centerX ?? 0, 0, 'm', V => { ActiveLayer.centerX = V; TriggerLive(); }, TriggerCommit));
+            GenGroup.Body.appendChild(MakeSliderPillRow('Center Z (3D Gizmo)', Math.round(B.z - B.depth * 0.2), Math.round(B.z + B.depth * 1.2), 5, ActiveLayer.centerZ ?? 0, 0, 'm', V => { ActiveLayer.centerZ = V; TriggerLive(); }, TriggerCommit));
+            GenGroup.Body.appendChild(MakeSliderPillRow(Spec.elongated ? 'Half-Width Radius (R)' : 'Footprint Radius (R)', 24, 1200, 4, ActiveLayer.radiusM ?? 240, 0, 'm', V => { ActiveLayer.radiusM = V; TriggerLive(); }, TriggerCommit));
+            if (ActiveSet.has('lengthM'))
+            {
+                GenGroup.Body.appendChild(MakeSliderPillRow('Strike / Axis Half-Length', 40, 1600, 5, ActiveLayer.lengthM ?? 360, 0, 'm', V => { ActiveLayer.lengthM = V; TriggerLive(); }, TriggerCommit));
+            }
+            GenGroup.Body.appendChild(MakeSliderPillRow((ActiveLayer.combine === 'smax_sub' || ActiveLayer.combine === 'sub') ? 'Carve Depth (H ↕)' : 'Peak / Relief Height (H ↕)', 8, 520, 2, ActiveLayer.heightM ?? 150, 0, 'm', V => { ActiveLayer.heightM = V; TriggerLive(); }, TriggerCommit));
+            GenGroup.Body.appendChild(MakeSliderPillRow('Azimuth / Strike Angle', 0, 360, 1, ActiveLayer.azimuthDeg ?? 0, 0, '°', V => { ActiveLayer.azimuthDeg = V; TriggerLive(); }, TriggerCommit));
+
+            // Contextual Geomorphology Parameters (STRICTLY filtered by Spec.activeParams -> ZERO DEAD CONTROLS!)
+            if (ActiveSet.has('profileCurve'))
+            {
+                GenGroup.Body.appendChild(MakeSliderPillRow('Slope Profile Curve (γ)', 0.30, 2.60, 0.02, ActiveLayer.profileCurve ?? 1.25, 2, 'γ', V => { ActiveLayer.profileCurve = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('radialFlutes'))
+            {
+                const FlLabel = Spec.id === 'star_dune' ? 'Dune Crest Arms'
+                    : Spec.id === 'impact_crater' ? 'Ejecta Ray Count'
+                    : Spec.id === 'hogback_range' ? 'Flatiron Rib Count'
+                    : 'Radial Ridges / Flutes';
+                GenGroup.Body.appendChild(MakeSliderPillRow(FlLabel, 0, 12, 1, ActiveLayer.radialFlutes ?? 5, 0, '#', V => { ActiveLayer.radialFlutes = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('fluteDepth'))
+            {
+                GenGroup.Body.appendChild(MakeSliderPillRow('Flute / Cirque Depth', 0.0, 1.0, 0.02, ActiveLayer.fluteDepth ?? 0.40, 2, 'w', V => { ActiveLayer.fluteDepth = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('ridgeSharpness'))
+            {
+                GenGroup.Body.appendChild(MakeSliderPillRow('Crest / Slipface Sharpness', 0.05, 1.0, 0.02, ActiveLayer.ridgeSharpness ?? 0.72, 2, 's', V => { ActiveLayer.ridgeSharpness = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('craterRadius'))
+            {
+                const CrLabel = Spec.id === 'atoll_lagoon' ? 'Lagoon Basin Radius' : 'Crater / Caldera Radius';
+                GenGroup.Body.appendChild(MakeSliderPillRow(CrLabel, 0.06, 0.76, 0.01, ActiveLayer.craterRadius ?? 0.28, 2, 'r', V => { ActiveLayer.craterRadius = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('craterDepth'))
+            {
+                const CdLabel = Spec.id === 'atoll_lagoon' ? 'Lagoon Depth Ratio' : 'Crater / Caldera Depth';
+                GenGroup.Body.appendChild(MakeSliderPillRow(CdLabel, 0.0, 1.25, 0.02, ActiveLayer.craterDepth ?? 0.45, 2, 'd', V => { ActiveLayer.craterDepth = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('rimLipHeight'))
+            {
+                const RmLabel = Spec.id === 'rift_graben' ? 'Uplifted Horst Shoulders'
+                    : Spec.id === 'atoll_lagoon' ? 'Motu Reef Rim Height'
+                    : 'Raised Rim Collar';
+                GenGroup.Body.appendChild(MakeSliderPillRow(RmLabel, 0.0, 0.85, 0.02, ActiveLayer.rimLipHeight ?? 0.22, 2, 'h', V => { ActiveLayer.rimLipHeight = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('resurgentDome'))
+            {
+                const RdLabel = Spec.id === 'impact_crater' ? 'Central Rebound Peak' : 'Resurgent Lava Dome';
+                GenGroup.Body.appendChild(MakeSliderPillRow(RdLabel, 0.0, 0.70, 0.02, ActiveLayer.resurgentDome ?? 0.18, 2, 'h', V => { ActiveLayer.resurgentDome = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('breachAngleDeg'))
+            {
+                const BrLabel = Spec.id === 'atoll_lagoon' ? 'Tidal Pass Azimuth' : 'Breached Spillway Angle';
+                GenGroup.Body.appendChild(MakeSliderPillRow(BrLabel, 0, 360, 2, ActiveLayer.breachAngleDeg ?? 45, 0, '°', V => { ActiveLayer.breachAngleDeg = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('asymmetry'))
+            {
+                const AsLabel = Spec.id === 'batholith_dome' ? 'Shear Cliff Cutback'
+                    : Spec.id === 'cinder_cone' ? 'Spillway Breach Width'
+                    : Spec.id === 'atoll_lagoon' ? 'Tidal Pass Width'
+                    : Spec.id === 'thrust_scarp' ? 'Hanging-Wall Rollover'
+                    : 'Slope / Fold Asymmetry';
+                GenGroup.Body.appendChild(MakeSliderPillRow(AsLabel, 0.0, 1.0, 0.02, ActiveLayer.asymmetry ?? 0.40, 2, 'w', V => { ActiveLayer.asymmetry = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('footprintPower'))
+            {
+                GenGroup.Body.appendChild(MakeSliderPillRow('Footprint Squaring (p)', 1.5, 8.0, 0.1, ActiveLayer.footprintPower ?? 3.2, 1, 'p', V => { ActiveLayer.footprintPower = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('cliffSteepness'))
+            {
+                GenGroup.Body.appendChild(MakeSliderPillRow('Cliff / Scarp Steepness', 0.20, 1.0, 0.02, ActiveLayer.cliffSteepness ?? 0.86, 2, 's', V => { ActiveLayer.cliffSteepness = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('talusApron'))
+            {
+                const TaLabel = Spec.id === 'sea_cliff_headland' ? 'Wave-Cut Shore Bench' : 'Talus Scree Apron';
+                GenGroup.Body.appendChild(MakeSliderPillRow(TaLabel, 0.0, 1.0, 0.02, ActiveLayer.talusApron ?? 0.48, 2, 'w', V => { ActiveLayer.talusApron = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('strataSteps'))
+            {
+                GenGroup.Body.appendChild(MakeSliderPillRow('Stepped Strata Ledges', 0, 10, 1, ActiveLayer.strataSteps ?? 4, 0, 'bed', V => { ActiveLayer.strataSteps = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('dipTiltDeg'))
+            {
+                GenGroup.Body.appendChild(MakeSliderPillRow('Bedding Dip Angle', 2, 40, 1, ActiveLayer.dipTiltDeg ?? 20, 0, '°', V => { ActiveLayer.dipTiltDeg = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('flatFloor'))
+            {
+                GenGroup.Body.appendChild(MakeSliderPillRow('Flat Valley Floor Ratio', 0.05, 0.82, 0.02, ActiveLayer.flatFloor ?? 0.40, 2, 'w', V => { ActiveLayer.flatFloor = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('meanderAmp'))
+            {
+                const MnLabel = Spec.id === 'barrier_spit' ? 'Recurved Hook Curvature' : 'Meander / Strike Sinuosity';
+                GenGroup.Body.appendChild(MakeSliderPillRow(MnLabel, 0.0, 1.0, 0.02, ActiveLayer.meanderAmp ?? 0.34, 2, 'w', V => { ActiveLayer.meanderAmp = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('foldCount'))
+            {
+                const FcLabel = Spec.id === 'transverse_dunes' ? 'Dune Wave Ridges' : 'Anticline Fold Waves';
+                GenGroup.Body.appendChild(MakeSliderPillRow(FcLabel, 1, 10, 1, ActiveLayer.foldCount ?? 4, 0, '#', V => { ActiveLayer.foldCount = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('hornLength'))
+            {
+                GenGroup.Body.appendChild(MakeSliderPillRow('Downwind Horn Length', 0.20, 1.80, 0.04, ActiveLayer.hornLength ?? 1.05, 2, '×', V => { ActiveLayer.hornLength = V; TriggerLive(); }, TriggerCommit));
+            }
+            if (ActiveSet.has('wallOverhang'))
+            {
+                const OvLabel = Spec.id === 'sea_cliff_headland' ? '3D Wave-Notch Undercut ★'
+                    : Spec.id === 'karst_cenote' ? '3D Cavern Rim Overhang ★'
+                    : '3D Slot Wall Overhang ★';
+                GenGroup.Body.appendChild(MakeSliderPillRow(OvLabel, 0.0, 1.0, 0.02, ActiveLayer.wallOverhang ?? 0.62, 2, '3D', V =>
+                {
+                    ActiveLayer.wallOverhang = V;
+                    Region.meshDirty = true;
+                    TriggerLive();
+                }, TriggerCommit));
+            }
+
+            GenGroup.Body.appendChild(MakeSliderPillRow('Natural Geological Roughness', 0.0, 1.0, 0.02, ActiveLayer.detailRoughness ?? 0.20, 2, 'w', V => { ActiveLayer.detailRoughness = V; TriggerLive(); }, TriggerCommit));
+
+            // Placement / Multi-Instance Generator Card (appended below GenGroup!)
+            const PlaceMode = ActiveLayer.placementMode || 'single';
+            const PlaceGroup = MakePropertyGroup('Placement & Generator Mode', 'Boxes', PlaceMode.toUpperCase(), PlaceMode !== 'single',
+                'Switch from a single hero landform to a linear Range Array, Scatter Field, or 3D Path Chain.');
+            PlaceGroup.Body.appendChild(MakeSelectRow('Placement Mode', LANDFORM_PLACEMENT_MODES, PlaceMode, Val =>
+            {
+                this.pushUndoSnapshot();
+                ActiveLayer.placementMode = Val;
+                TriggerLive();
+                TriggerCommit();
+                this.rebuildInspector();
+            }));
+            if (PlaceMode !== 'single')
+            {
+                PlaceGroup.Body.appendChild(MakeSliderPillRow('Instance Count', 2, 20, 1, ActiveLayer.instanceCount ?? 5, 0, '#', V => { ActiveLayer.instanceCount = V; TriggerLive(); }, TriggerCommit));
+                if (PlaceMode === 'range_array')
+                {
+                    PlaceGroup.Body.appendChild(MakeSliderPillRow('Array Spacing', 40, 800, 5, ActiveLayer.arraySpacingM ?? 220, 0, 'm', V => { ActiveLayer.arraySpacingM = V; TriggerLive(); }, TriggerCommit));
+                    PlaceGroup.Body.appendChild(MakeSliderPillRow('Wing Scale Falloff', 0.0, 0.90, 0.02, ActiveLayer.scaleFalloff ?? 0.35, 2, 'w', V => { ActiveLayer.scaleFalloff = V; TriggerLive(); }, TriggerCommit));
+                    PlaceGroup.Body.appendChild(MakeSliderPillRow('Lateral Axis Jitter', 0.0, 1.0, 0.02, ActiveLayer.lateralJitter ?? 0.24, 2, 'w', V => { ActiveLayer.lateralJitter = V; TriggerLive(); }, TriggerCommit));
+                }
+                else if (PlaceMode === 'scatter_field')
+                {
+                    PlaceGroup.Body.appendChild(MakeSliderPillRow('Scatter Field Radius', 80, 1200, 10, ActiveLayer.scatterSpreadM ?? 460, 0, 'm', V => { ActiveLayer.scatterSpreadM = V; TriggerLive(); }, TriggerCommit));
+                    PlaceGroup.Body.appendChild(MakeSliderPillRow('Organic Position Jitter', 0.0, 1.0, 0.02, ActiveLayer.lateralJitter ?? 0.24, 2, 'w', V => { ActiveLayer.lateralJitter = V; TriggerLive(); }, TriggerCommit));
+                }
+                else if (PlaceMode === 'spline_chain')
+                {
+                    PlaceGroup.Body.appendChild(MakeSliderPillRow('End-Taper Falloff', 0.0, 0.90, 0.02, ActiveLayer.scaleFalloff ?? 0.35, 2, 'w', V => { ActiveLayer.scaleFalloff = V; TriggerLive(); }, TriggerCommit));
+                }
+                PlaceGroup.Body.appendChild(MakeSliderPillRow('Instance Size Variance', 0.0, 0.72, 0.02, ActiveLayer.sizeVariance ?? 0.28, 2, 'w', V => { ActiveLayer.sizeVariance = V; TriggerLive(); }, TriggerCommit));
+                PlaceGroup.Body.appendChild(MakeSliderPillRow('Orientation Jitter', 0, 180, 2, ActiveLayer.angleJitter ?? 32, 0, '°', V => { ActiveLayer.angleJitter = V; TriggerLive(); }, TriggerCommit));
+            }
+            GenGroup._extraPlaceCard = PlaceGroup.Group;
+        }
+        else if (ActiveLayer.type === 'multifractal')
         {
             GenGroup.Body.appendChild(MakeSliderPillRow('Elevation Amplitude', 10, 460, 2, ActiveLayer.amplitude, 0, 'm', V => { ActiveLayer.amplitude = V; TriggerLive(); }, TriggerCommit));
             GenGroup.Body.appendChild(MakeSliderPillRow('Feature Frequency', 0.4, 8.0, 0.05, ActiveLayer.scale, 2, '×', V => { ActiveLayer.scale = V; TriggerLive(); }, TriggerCommit));
@@ -2343,7 +2743,7 @@ class TerrainWorldStudioApp
             }, () => this.refreshChrome()));
         }
 
-        if (['multifractal', 'ridged', 'voronoi', 'billow'].includes(ActiveLayer.type))
+        if (['landform_primitive', 'multifractal', 'ridged', 'voronoi', 'billow'].includes(ActiveLayer.type))
         {
             const SeedRow = MakeEl('div', 'studio-btn-row');
             const SeedBtn = MakeEl('button', 'button', `Randomize Seed (#${ActiveLayer.seed})`);
@@ -2361,6 +2761,7 @@ class TerrainWorldStudioApp
         }
 
         Content.appendChild(GenGroup.Group);
+        if (GenGroup._extraPlaceCard) Content.appendChild(GenGroup._extraPlaceCard);
     }
 
     /*--------------------------------------------------------------------------------------------------------------------------------------

@@ -13,7 +13,9 @@ import {
     ApplyTerrainSculptDab,
     Clamp,
     SampleCatmullRomPolyline,
-    CreateTerrainLayer
+    CreateTerrainLayer,
+    GetLandformArchetype,
+    BuildLandformInstances
 } from './TerrainLayerStack.js';
 
 /*==========================================================================================================================================
@@ -612,10 +614,12 @@ export class TerrainOceanViewport
         this.sculptStrength = 0.62;
         this.hoverHit = null;
 
-        // Active 3D Spline + Gizmo State
+        // Active 3D Spline + Landform Gizmo State
         this.activeSplineLayerId = null;
+        this.activeLandformLayerId = null;
         this.selectedKnotIndex = 0;
         this.hoverGizmoAxis = null; // 'x' | 'y' | 'z' | 'xz' | null
+        this.hoverLandformHandle = null; // 'center' | 'height' | 'radius' | 'azimuth' | null
         this.hoverKnotIndex = -1;
         this._lastViewProj = null;
 
@@ -751,6 +755,19 @@ export class TerrainOceanViewport
         if (!Lyr) Lyr = Reg.stack.find(L => L.type === 'spline' && L.enabled !== false);
         if (!Lyr || !Lyr.points || Lyr.points.length === 0) return null;
         this.selectedKnotIndex = Clamp(this.selectedKnotIndex | 0, 0, Lyr.points.length - 1);
+        return { region: Reg, layer: Lyr };
+    }
+
+    getActiveLandformContext()
+    {
+        const Reg = this.world.getRegion(this.activeRegionId);
+        if (!Reg || !Reg.enabled) return null;
+        let Lyr = Reg.stack.find(L => L.id === this.activeLandformLayerId && L.type === 'landform_primitive' && L.enabled !== false);
+        if (!Lyr && !this.activeSplineLayerId)
+        {
+            Lyr = Reg.stack.find(L => L.type === 'landform_primitive' && L.enabled !== false);
+        }
+        if (!Lyr) return null;
         return { region: Reg, layer: Lyr };
     }
 
@@ -917,6 +934,92 @@ export class TerrainOceanViewport
         return { origin: Origin, scaleM: ScaleM, p0: P0, px: Px, pyUp: PyUp, pyDn: PyDn, pz: Pz, pxz: Pxz };
     }
 
+    _computeLandformGizmoGeometry(LfCtx, Width, Height)
+    {
+        if (!this.showGizmo || !this._lastViewProj || !LfCtx) return null;
+        const { region: Reg, layer: Lyr } = LfCtx;
+        const Spec = GetLandformArchetype(Lyr.archetype);
+        const Cx = Number(Lyr.centerX) || 0.0;
+        const Cz = Number(Lyr.centerZ) || 0.0;
+        const GroundY = this.sampleTerrainSurfaceY(Reg, Cx, Cz);
+        const BaseY = GroundY + 5.0;
+        const RadM = Math.max(20.0, Number(Lyr.radiusM) || 240.0);
+        const LenM = Spec.elongated ? Math.max(RadM * 0.65, Number(Lyr.lengthM) || RadM * 1.45) : RadM;
+        const HtM = Math.max(10.0, Number(Lyr.heightM) || 140.0);
+        const AzRad = ((Number(Lyr.azimuthDeg) || 0.0) * Math.PI) / 180.0;
+        const CosA = Math.cos(AzRad), SinA = Math.sin(AzRad);
+
+        const Origin = [Cx, BaseY, Cz];
+        const PeakWorld = [Cx, BaseY + Clamp(HtM * 0.55, 36.0, 260.0), Cz];
+        const RadWorld = [Cx - SinA * RadM, this.sampleTerrainSurfaceY(Reg, Cx - SinA * RadM, Cz + CosA * RadM) + 6.0, Cz + CosA * RadM];
+        const AzWorld = [Cx + CosA * LenM, this.sampleTerrainSurfaceY(Reg, Cx + CosA * LenM, Cz + SinA * LenM) + 6.0, Cz + SinA * LenM];
+
+        const P0 = ProjectWorldToScreen(this._lastViewProj, Origin, Width, Height);
+        if (!P0) return null;
+        const PHeight = ProjectWorldToScreen(this._lastViewProj, PeakWorld, Width, Height);
+        const PRadius = ProjectWorldToScreen(this._lastViewProj, RadWorld, Width, Height);
+        const PAz = ProjectWorldToScreen(this._lastViewProj, AzWorld, Width, Height);
+
+        return {
+            origin: Origin,
+            spec: Spec,
+            radM: RadM,
+            lenM: LenM,
+            htM: HtM,
+            azRad: AzRad,
+            p0: P0,
+            pHeight: PHeight,
+            pRadius: PRadius,
+            pAz: PAz
+        };
+    }
+
+    _hitTestLandformGizmo(Sx, Sy, Width, Height)
+    {
+        if (!this._lastViewProj) return null;
+        const LfCtx = this.getActiveLandformContext();
+        if (LfCtx)
+        {
+            const Giz = this._computeLandformGizmoGeometry(LfCtx, Width, Height);
+            if (Giz)
+            {
+                if (Giz.pHeight && (Math.hypot(Sx - Giz.pHeight[0], Sy - Giz.pHeight[1]) <= 13.5 || DistPointToSegment2D(Sx, Sy, Giz.p0[0], Giz.p0[1], Giz.pHeight[0], Giz.pHeight[1]) <= 10.5))
+                {
+                    return { kind: 'landform-handle', handle: 'height', ...LfCtx, giz: Giz };
+                }
+                if (Giz.pRadius && Math.hypot(Sx - Giz.pRadius[0], Sy - Giz.pRadius[1]) <= 13.5)
+                {
+                    return { kind: 'landform-handle', handle: 'radius', ...LfCtx, giz: Giz };
+                }
+                if (Giz.pAz && Math.hypot(Sx - Giz.pAz[0], Sy - Giz.pAz[1]) <= 13.5)
+                {
+                    return { kind: 'landform-handle', handle: 'azimuth', ...LfCtx, giz: Giz };
+                }
+                if (Math.hypot(Sx - Giz.p0[0], Sy - Giz.p0[1]) <= 14.0)
+                {
+                    return { kind: 'landform-handle', handle: 'center', ...LfCtx, giz: Giz };
+                }
+            }
+        }
+
+        // Also allow 1-click picking any other enabled landform_primitive center badge in the active region!
+        const Reg = this.world.getRegion(this.activeRegionId);
+        if (!Reg || !Reg.enabled) return null;
+        for (let I = Reg.stack.length - 1; I >= 0; --I)
+        {
+            const Lyr = Reg.stack[I];
+            if (!Lyr || Lyr.type !== 'landform_primitive' || Lyr.enabled === false) continue;
+            const Cx = Number(Lyr.centerX) || 0.0, Cz = Number(Lyr.centerZ) || 0.0;
+            const Gy = this.sampleTerrainSurfaceY(Reg, Cx, Cz) + 5.0;
+            const Scr = ProjectWorldToScreen(this._lastViewProj, [Cx, Gy, Cz], Width, Height);
+            if (Scr && Math.hypot(Sx - Scr[0], Sy - Scr[1]) <= 13.0)
+            {
+                return { kind: 'landform-pick', region: Reg, layer: Lyr };
+            }
+        }
+        return null;
+    }
+
     _hitTestSplineGizmoAndKnots(Sx, Sy, Width, Height)
     {
         const Ctx = this.getActiveSplineContext();
@@ -987,7 +1090,55 @@ export class TerrainOceanViewport
                 return;
             }
 
-            // 1. Check 3D Spline Gizmo & Knot Handles on Left-Click (whenever Gizmo is visible and Alt is not held)
+            // 1a. Check 3D Basic Landform Gizmo Handles (Move XZ, Height Y, Radius R, Azimuth/Strike)
+            if (E.button === 0 && !E.altKey && this.showGizmo)
+            {
+                const LfHit = this._hitTestLandformGizmo(Sx, Sy, Rect.width, Rect.height);
+                if (LfHit)
+                {
+                    if (LfHit.kind === 'landform-pick')
+                    {
+                        this.activeLandformLayerId = LfHit.layer.id;
+                        this.activeSplineLayerId = null;
+                        this.cb.onLandformSelected?.(LfHit.region, LfHit.layer);
+                        return;
+                    }
+                    El.setPointerCapture(E.pointerId);
+                    this.activeLandformLayerId = LfHit.layer.id;
+                    this.cb.onBeforeLandformGizmoEdit?.(LfHit.region, LfHit.layer);
+                    const Ray = this.screenRay(E.clientX, E.clientY);
+                    const Origin = LfHit.giz.origin;
+                    const StartYParam = ClosestAxisParamToRay(Origin, [0, 1, 0], Ray.origin, Ray.dir);
+                    let StartPlaneXZ = [LfHit.layer.centerX || 0, LfHit.layer.centerZ || 0];
+                    if (Math.abs(Ray.dir[1]) > 1e-4)
+                    {
+                        const TPlane = (Origin[1] - Ray.origin[1]) / Ray.dir[1];
+                        if (TPlane > 0 && TPlane < 40000)
+                        {
+                            StartPlaneXZ = [Ray.origin[0] + Ray.dir[0] * TPlane, Ray.origin[2] + Ray.dir[2] * TPlane];
+                        }
+                    }
+                    this.dragState = {
+                        kind: 'landform-drag',
+                        pointerId: E.pointerId,
+                        handle: LfHit.handle,
+                        region: LfHit.region,
+                        layer: LfHit.layer,
+                        spec: LfHit.giz.spec,
+                        gizmoOrigin: Origin,
+                        origCx: Number(LfHit.layer.centerX) || 0,
+                        origCz: Number(LfHit.layer.centerZ) || 0,
+                        origHeight: Number(LfHit.layer.heightM) || 140,
+                        origRadius: Number(LfHit.layer.radiusM) || 240,
+                        origLength: Number(LfHit.layer.lengthM) || 340,
+                        startYParam: StartYParam,
+                        startPlaneXZ: StartPlaneXZ
+                    };
+                    return;
+                }
+            }
+
+            // 1b. Check 3D Spline Gizmo & Knot Handles on Left-Click (whenever Gizmo is visible and Alt is not held)
             if (E.button === 0 && !E.altKey && this.showGizmo)
             {
                 const GizHit = this._hitTestSplineGizmoAndKnots(Sx, Sy, Rect.width, Rect.height);
@@ -1113,11 +1264,13 @@ export class TerrainOceanViewport
 
             if (!this.dragState)
             {
-                // Hover feedback for 3D Gizmo axes & knots
-                const GizHit = this.showGizmo ? this._hitTestSplineGizmoAndKnots(Sx, Sy, Rect.width, Rect.height) : null;
+                // Hover feedback for 3D Landform & Spline Gizmo handles
+                const LfHit = this.showGizmo ? this._hitTestLandformGizmo(Sx, Sy, Rect.width, Rect.height) : null;
+                this.hoverLandformHandle = LfHit?.kind === 'landform-handle' ? LfHit.handle : null;
+                const GizHit = (!LfHit && this.showGizmo) ? this._hitTestSplineGizmoAndKnots(Sx, Sy, Rect.width, Rect.height) : null;
                 this.hoverGizmoAxis = GizHit?.kind === 'gizmo' ? GizHit.axis : null;
                 this.hoverKnotIndex = GizHit?.kind === 'knot' ? GizHit.knotIndex : -1;
-                El.style.cursor = GizHit ? 'grab' : (this.tool3D === 'spline-add' ? 'crosshair' : 'default');
+                El.style.cursor = (LfHit || GizHit) ? 'grab' : (this.tool3D === 'spline-add' ? 'crosshair' : 'default');
 
                 if (IsSculptBrush || this.tool3D === 'spline-add')
                 {
@@ -1131,6 +1284,52 @@ export class TerrainOceanViewport
             }
 
             const D = this.dragState;
+            if (D.kind === 'landform-drag')
+            {
+                El.style.cursor = 'grabbing';
+                const Ray = this.screenRay(E.clientX, E.clientY);
+                const Lyr = D.layer;
+                if (D.handle === 'height')
+                {
+                    const CurY = ClosestAxisParamToRay(D.gizmoOrigin, [0, 1, 0], Ray.origin, Ray.dir);
+                    const DeltaY = CurY - D.startYParam;
+                    Lyr.heightM = Math.round(Clamp(D.origHeight + DeltaY * 1.45, 8.0, 520.0));
+                }
+                else if (Math.abs(Ray.dir[1]) > 1e-4)
+                {
+                    const TPlane = (D.gizmoOrigin[1] - Ray.origin[1]) / Ray.dir[1];
+                    if (TPlane > 0 && TPlane < 40000)
+                    {
+                        const CurX = Ray.origin[0] + Ray.dir[0] * TPlane;
+                        const CurZ = Ray.origin[2] + Ray.dir[2] * TPlane;
+                        if (D.handle === 'center')
+                        {
+                            Lyr.centerX = Math.round(D.origCx + (CurX - D.startPlaneXZ[0]));
+                            Lyr.centerZ = Math.round(D.origCz + (CurZ - D.startPlaneXZ[1]));
+                        }
+                        else if (D.handle === 'radius')
+                        {
+                            const NewR = Math.hypot(CurX - D.origCx, CurZ - D.origCz);
+                            Lyr.radiusM = Math.round(Clamp(NewR, 24.0, 1400.0));
+                        }
+                        else if (D.handle === 'azimuth')
+                        {
+                            const Dx = CurX - D.origCx, Dz = CurZ - D.origCz;
+                            let Deg = Math.round((Math.atan2(Dz, Dx) * 180.0) / Math.PI);
+                            if (Deg < 0) Deg += 360;
+                            Lyr.azimuthDeg = Deg;
+                            if (D.spec.elongated)
+                            {
+                                Lyr.lengthM = Math.round(Clamp(Math.hypot(Dx, Dz), 40.0, 1800.0));
+                            }
+                        }
+                    }
+                }
+                D.region.dirty = true;
+                D.region.meshDirty = true;
+                this.cb.onLandformGizmoLive?.(D.region, Lyr);
+                return;
+            }
             if (D.kind === 'gizmo-drag')
             {
                 El.style.cursor = 'grabbing';
@@ -1230,7 +1429,11 @@ export class TerrainOceanViewport
             El.style.cursor = 'default';
             if (El.hasPointerCapture?.(E.pointerId)) El.releasePointerCapture(E.pointerId);
 
-            if (D.kind === 'gizmo-drag')
+            if (D.kind === 'landform-drag')
+            {
+                this.cb.onLandformGizmoFinished?.(D.region, D.layer);
+            }
+            else if (D.kind === 'gizmo-drag')
             {
                 this.cb.onSplineGizmoFinished?.(D.region, D.layer, D.knotIndex);
             }
@@ -1642,6 +1845,169 @@ export class TerrainOceanViewport
         {
             Ctx.restore();
             return;
+        }
+
+        const ActiveReg = this.world.getRegion(this.activeRegionId);
+        const LfCtx = this.getActiveLandformContext();
+
+        // 0. Draw all enabled Parametric SDF Basic Landform footprint rings + interactive 3D Gizmo on selected landform!
+        if (ActiveReg && ActiveReg.enabled)
+        {
+            for (const Layer of ActiveReg.stack)
+            {
+                if (!Layer || Layer.type !== 'landform_primitive' || Layer.enabled === false) continue;
+                const IsActiveLf = !!(LfCtx && LfCtx.layer.id === Layer.id);
+                const Spec = GetLandformArchetype(Layer.archetype);
+                const Instances = BuildLandformInstances(Layer);
+
+                for (let IIdx = 0; IIdx < Instances.length; ++IIdx)
+                {
+                    const Inst = Instances[IIdx];
+                    const Segs = 36;
+                    Ctx.beginPath();
+                    let Started = false;
+                    for (let S = 0; S <= Segs; ++S)
+                    {
+                        const Ang = (S / Segs) * Math.PI * 2.0;
+                        const Lx = Math.cos(Ang) * Inst.length;
+                        const Lz = Math.sin(Ang) * Inst.radius;
+                        const Wx = Inst.cx + Lx * Inst.cosA - Lz * Inst.sinA;
+                        const Wz = Inst.cz + Lx * Inst.sinA + Lz * Inst.cosA;
+                        const Wy = this.sampleTerrainSurfaceY(ActiveReg, Wx, Wz) + 3.0;
+                        const Scr = ProjectWorldToScreen(ViewProj, [Wx, Wy, Wz], Width, Height);
+                        if (!Scr) { Started = false; continue; }
+                        if (!Started) { Ctx.moveTo(Scr[0], Scr[1]); Started = true; }
+                        else Ctx.lineTo(Scr[0], Scr[1]);
+                    }
+                    Ctx.strokeStyle = IsActiveLf
+                        ? (IIdx === 0 ? 'rgba(239, 244, 207, 0.88)' : 'rgba(239, 244, 207, 0.42)')
+                        : 'rgba(126, 200, 255, 0.36)';
+                    Ctx.lineWidth = IsActiveLf && IIdx === 0 ? 2.1 : 1.25;
+                    if (!IsActiveLf || IIdx > 0) Ctx.setLineDash([4, 4]);
+                    Ctx.stroke();
+                    Ctx.setLineDash([]);
+                }
+
+                // Draw compact center marker for unselected landforms so user can click in 3D to select!
+                if (!IsActiveLf)
+                {
+                    const Cx = Number(Layer.centerX) || 0, Cz = Number(Layer.centerZ) || 0;
+                    const Gy = this.sampleTerrainSurfaceY(ActiveReg, Cx, Cz) + 5.0;
+                    const Scr = ProjectWorldToScreen(ViewProj, [Cx, Gy, Cz], Width, Height);
+                    if (Scr)
+                    {
+                        Ctx.beginPath();
+                        Ctx.arc(Scr[0], Scr[1], 5.5, 0, Math.PI * 2);
+                        Ctx.fillStyle = '#14161a';
+                        Ctx.fill();
+                        Ctx.lineWidth = 1.6;
+                        Ctx.strokeStyle = '#7ec8ff';
+                        Ctx.stroke();
+                    }
+                }
+            }
+
+            if (LfCtx)
+            {
+                const Giz = this._computeLandformGizmoGeometry(LfCtx, Width, Height);
+                if (Giz)
+                {
+                    const ActiveH = this.dragState?.kind === 'landform-drag' ? this.dragState.handle : this.hoverLandformHandle;
+
+                    const DrawLfArrow = (From, To, Color, Highlighted, Label) =>
+                    {
+                        if (!From || !To) return;
+                        const Dx = To[0] - From[0], Dy = To[1] - From[1];
+                        const Len = Math.hypot(Dx, Dy);
+                        if (Len < 4) return;
+                        const Ux = Dx / Len, Uy = Dy / Len;
+                        const Px = -Uy, Py = Ux;
+                        const Col = Highlighted ? '#fff7b2' : Color;
+                        Ctx.strokeStyle = Col;
+                        Ctx.fillStyle = Col;
+                        Ctx.lineWidth = Highlighted ? 3.5 : 2.5;
+                        Ctx.beginPath();
+                        Ctx.moveTo(From[0], From[1]);
+                        Ctx.lineTo(To[0] - Ux * 10, To[1] - Uy * 10);
+                        Ctx.stroke();
+                        Ctx.beginPath();
+                        Ctx.moveTo(To[0], To[1]);
+                        Ctx.lineTo(To[0] - Ux * 12 + Px * 5.2, To[1] - Uy * 12 + Py * 5.2);
+                        Ctx.lineTo(To[0] - Ux * 12 - Px * 5.2, To[1] - Uy * 12 - Py * 5.2);
+                        Ctx.closePath();
+                        Ctx.fill();
+                        if (Label)
+                        {
+                            Ctx.font = '700 10.5px "DM Sans", sans-serif';
+                            Ctx.fillStyle = Col;
+                            Ctx.textAlign = 'center';
+                            Ctx.fillText(Label, To[0] + Ux * 13, To[1] + Uy * 13);
+                        }
+                    };
+
+                    // Cyan Azimuth / Strike Arrow
+                    DrawLfArrow(Giz.p0, Giz.pAz, '#5ac8fa', ActiveH === 'azimuth', Giz.spec.elongated ? 'Az / L' : 'Az');
+                    // Amber Radius Handle
+                    if (Giz.pRadius)
+                    {
+                        Ctx.save();
+                        Ctx.setLineDash([4, 3]);
+                        Ctx.strokeStyle = ActiveH === 'radius' ? '#fff7b2' : 'rgba(240, 147, 91, 0.85)';
+                        Ctx.lineWidth = ActiveH === 'radius' ? 2.6 : 1.8;
+                        Ctx.beginPath();
+                        Ctx.moveTo(Giz.p0[0], Giz.p0[1]);
+                        Ctx.lineTo(Giz.pRadius[0], Giz.pRadius[1]);
+                        Ctx.stroke();
+                        Ctx.restore();
+                        Ctx.beginPath();
+                        Ctx.arc(Giz.pRadius[0], Giz.pRadius[1], ActiveH === 'radius' ? 7.5 : 6.0, 0, Math.PI * 2);
+                        Ctx.fillStyle = ActiveH === 'radius' ? '#fff7b2' : '#f0935b';
+                        Ctx.fill();
+                        Ctx.lineWidth = 2.0;
+                        Ctx.strokeStyle = '#14160c';
+                        Ctx.stroke();
+                        Ctx.font = '700 10px "DM Sans", sans-serif';
+                        Ctx.fillStyle = ActiveH === 'radius' ? '#fff7b2' : '#f0935b';
+                        Ctx.textAlign = 'center';
+                        Ctx.fillText('R', Giz.pRadius[0], Giz.pRadius[1] - 11);
+                    }
+                    // Green Vertical Height/Depth Arrow (H ↕)
+                    DrawLfArrow(Giz.p0, Giz.pHeight, '#49e67c', ActiveH === 'height', 'H ↕');
+
+                    // Gold Center Move XZ Diamond Handle
+                    const CCol = ActiveH === 'center' ? '#fff7b2' : '#eff4cf';
+                    const Ds = ActiveH === 'center' ? 9.5 : 8.0;
+                    Ctx.beginPath();
+                    Ctx.moveTo(Giz.p0[0], Giz.p0[1] - Ds);
+                    Ctx.lineTo(Giz.p0[0] + Ds, Giz.p0[1]);
+                    Ctx.lineTo(Giz.p0[0], Giz.p0[1] + Ds);
+                    Ctx.lineTo(Giz.p0[0] - Ds, Giz.p0[1]);
+                    Ctx.closePath();
+                    Ctx.fillStyle = CCol;
+                    Ctx.fill();
+                    Ctx.lineWidth = 2.0;
+                    Ctx.strokeStyle = '#14160c';
+                    Ctx.stroke();
+
+                    // Floating Telemetry Pill
+                    const Lyr = LfCtx.layer;
+                    const InfoText = `${Giz.spec.name} · H ${Math.round(Giz.htM)}m · R ${Math.round(Giz.radM)}m · Az ${Math.round(Number(Lyr.azimuthDeg) || 0)}°`;
+                    Ctx.font = '500 11px "DM Sans", sans-serif';
+                    const Tw = Ctx.measureText(InfoText).width;
+                    const Bx = Giz.p0[0] + 15, By = Giz.p0[1] - 26;
+                    Ctx.fillStyle = 'rgba(14, 15, 17, 0.90)';
+                    Ctx.strokeStyle = ActiveH ? '#fff7b2' : 'rgba(239, 244, 207, 0.38)';
+                    Ctx.lineWidth = 1;
+                    Ctx.beginPath();
+                    Ctx.roundRect(Bx, By, Tw + 14, 21, 999);
+                    Ctx.fill();
+                    Ctx.stroke();
+                    Ctx.fillStyle = '#eff4cf';
+                    Ctx.textAlign = 'left';
+                    Ctx.textBaseline = 'middle';
+                    Ctx.fillText(InfoText, Bx + 7, By + 10.5);
+                }
+            }
         }
 
         const SplineCtx = this.getActiveSplineContext();

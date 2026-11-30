@@ -17,7 +17,14 @@ import {
     ComputeRegionBaseSignature,
     ExportWorldTerrainsObj,
     ExportWorldTerrainsBinaryStl,
-    SeedThreeDemoTerrains
+    SeedThreeDemoTerrains,
+    sampleLandformPrimitive,
+    applyLandformCombine,
+    createLandformParams,
+    enumerateLandformInstances,
+    isLinearLandform,
+    LANDFORM_ARCHETYPES,
+    LANDFORM_ARCHETYPE_IDS
 } from './Engine/TerrainLayerStack.js';
 import { evalHierarchical90Crazing3D } from './Engine/RockCliff/Core/SpatialNoise3D.js';
 import {
@@ -2633,5 +2640,514 @@ Suite('36. Pure-SDF Crystals (crystal_prism), Upgraded Basalt Colonnades (colonn
     }
 });
 
-console.log(`\nAll ${Passed}/36 Open-World SDF Terrain & Pure-SDF Rock Formation 1.0 + 2.0 Studio validation suites passed!`);
+/*==========================================================================================================================================
+              PHASE L1 — UNIVERSAL SDF BASIC LANDFORM PRIMITIVES ("GENERATE ANY TERRAIN")
+==========================================================================================================================================*/
+function landformGridSig(Layer, Opts = {})
+{
+    const Spec = LANDFORM_ARCHETYPES[Layer.archetype] || {};
+    const Coastal = Spec.family === 'coastal';
+    const Linear = isLinearLandform(Layer.archetype);
+    const NI = Opts.n || 26, NJ = Opts.m || 26;
+    const Sig = [];
+    if (Linear)
+    {
+        const L = Layer.lengthM || 1200, W = Layer.width || 140;
+        const Az = (Layer.azimuthDeg || 0) * Math.PI / 180;
+        const Dx = Math.cos(Az), Dz = Math.sin(Az);
+        const Px = -Dz, Pz = Dx;
+        for (let J = 0; J < NJ; ++J)
+        {
+            const Along = -0.55 * L + (1.1 * L) * J / (NJ - 1);
+            const Coast = Coastal ? (-400 + 1200 * J / (NJ - 1)) : -500;
+            for (let I = 0; I < NI; ++I)
+            {
+                const Across = -2.2 * W + (4.4 * W) * I / (NI - 1);
+                const Wx = Layer.worldX + Dx * Along + Px * Across;
+                const Wz = Layer.worldZ + Dz * Along + Pz * Across;
+                const S = sampleLandformPrimitive(Layer, Wx, Wz, { coastDist: Coast, baseTop: 0, curH: 0 });
+                Sig.push((S.up - S.down) * S.weight);
+            }
+        }
+    }
+    else
+    {
+        const RX = Layer.radiusX || 500, RZ = Layer.radiusZ || 460;
+        const Yaw = (Layer.yawDeg || 0) * Math.PI / 180;
+        const Ca = Math.cos(Yaw), Sa = Math.sin(Yaw);
+        for (let J = 0; J < NJ; ++J)
+        {
+            const V = -1.18 * RZ + (2.36 * RZ) * J / (NJ - 1);
+            const Coast = Coastal ? (-600 + 1600 * J / (NJ - 1)) : -500;
+            for (let I = 0; I < NI; ++I)
+            {
+                const U = -1.18 * RX + (2.36 * RX) * I / (NI - 1);
+                const Wx = Layer.worldX + Ca * U - Sa * V;
+                const Wz = Layer.worldZ + Sa * U + Ca * V;
+                const S = sampleLandformPrimitive(Layer, Wx, Wz, { coastDist: Coast, baseTop: 0, curH: 0 });
+                Sig.push((S.up - S.down) * S.weight);
+            }
+        }
+    }
+    return Sig;
+}
 
+function sigMaxDelta(A, B)
+{
+    let D = 0;
+    for (let I = 0; I < A.length; ++I) D = Math.max(D, Math.abs(A[I] - B[I]));
+    return D;
+}
+
+function smp(Layer, Wx, Wz, Coast = -500)
+{
+    return sampleLandformPrimitive(Layer, Wx, Wz, { coastDist: Coast, baseTop: 0, curH: 0 });
+}
+
+// 37. Phase L1 Catalog & Factory Completeness
+Suite('37. Phase L1 Landform catalog: 27 archetypes across 6 families, complete param factories, finite sampling & JSON round-trip', () =>
+{
+    assert.ok(LANDFORM_ARCHETYPE_IDS.length >= 27, `Expected >= 27 landform archetypes, got ${LANDFORM_ARCHETYPE_IDS.length}`);
+    const Families = new Set(Object.values(LANDFORM_ARCHETYPES).map(S => S.family));
+    assert.equal(Families.size, 6, 'All 6 landform families must be represented');
+
+    for (const Id of LANDFORM_ARCHETYPE_IDS)
+    {
+        const Spec = LANDFORM_ARCHETYPES[Id];
+        const P = createLandformParams(Id);
+        assert.equal(P.archetype, Id);
+        for (const Ctrl of Spec.controls)
+        {
+            assert.ok(P[Ctrl.key] !== undefined, `${Id}.${Ctrl.key} must have a factory default`);
+        }
+        const L = CreateTerrainLayer('landform', { archetype: Id, seed: 777 });
+        assert.equal(L.type, 'landform');
+        assert.equal(L.archetype, Id);
+        assert.equal(L.combine, 'add');
+        for (const [Wx, Wz] of [[0, 0], [250, 130], [-800, 420]])
+        {
+            const S = smp(L, Wx, Wz, 220);
+            assert.ok(Number.isFinite(S.up) && Number.isFinite(S.down) && Number.isFinite(S.weight), `${Id} sampling must be finite`);
+            assert.ok(S.up >= 0 && S.down >= 0 && S.weight >= 0 && S.weight <= 1, `${Id} sample ranges must be valid`);
+        }
+    }
+
+    // JSON round-trip preserves every landform parameter
+    const World = new WorldMask2D();
+    const Mask = World.addMaskLayer({ name: 'RT' });
+    World.paintCapsuleMeters(Mask, [-400, 0], [400, 0], 400, 'paint', 1.0, 0.0, 5);
+    const Region = World.addTerrainRegion({ maskLayerId: Mask.id, bounds: { x: -600, z: -600, width: 1200, depth: 1200 }, resolution: 48 });
+    Region.stack.push(CreateTerrainLayer('landform', {
+        archetype: 'impact_crater', placement: 'scatter', count: 7, spacingM: 260,
+        worldX: 120, worldZ: -80, depth: 340, rimHeight: 95, smoothK: 44, combine: 'smooth_add', seed: 909
+    }));
+    const Doc = JSON.parse(JSON.stringify(World.toJSON()));
+    const World2 = new WorldMask2D();
+    World2.loadFromJSON(Doc);
+    const L2 = World2.regions[0].stack.find(L => L.type === 'landform');
+    assert.ok(L2, 'Landform layer must survive JSON round-trip');
+    assert.equal(L2.archetype, 'impact_crater');
+    assert.equal(L2.placement, 'scatter');
+    assert.equal(L2.count, 7);
+    assert.equal(L2.depth, 340);
+    assert.equal(L2.rimHeight, 95);
+    assert.equal(L2.smoothK, 44);
+    assert.equal(L2.combine, 'smooth_add');
+    assert.equal(L2.seed, 909);
+    assert.equal(L2.worldX, 120);
+});
+
+// 38. Defining Analytic Signatures per Archetype
+Suite('38. All 6 landform families produce their defining analytic signatures (peaks, mesas, valleys, scarps, dunes, craters, coasts)', () =>
+{
+    // ——— A. Peaks, Cones & Volcanoes ———
+    const Horn = CreateTerrainLayer('landform', { archetype: 'alpine_horn', height: 600, radiusX: 500, radiusZ: 500, fluteStrength: 0.3, fluteCount: 5 });
+    assert.ok(smp(Horn, 0, 0).up > 380, 'Alpine horn must build a high summit at center');
+    assert.ok(smp(Horn, 380, 0).up < smp(Horn, 0, 0).up * 0.55, 'Alpine horn must decay toward the flanks');
+
+    const Shield = CreateTerrainLayer('landform', { archetype: 'shield_volcano', height: 300, radiusX: 1000, radiusZ: 1000, craterDepth: 0 });
+    assert.ok(smp(Shield, 500, 0).up > smp(Shield, 0, 0).up * 0.3, 'Shield volcano must stay broad (gentle concave profile)');
+
+    const Strato = CreateTerrainLayer('landform', { archetype: 'stratovolcano', height: 700, radiusX: 800, radiusZ: 800, craterRim: 0.16, craterDepth: 0.3, resurgent: 0.1 });
+    const StratoBowl = smp(Strato, 0, 0), StratoRim = smp(Strato, 0.16 * 800, 0);
+    assert.ok(StratoBowl.down > 120, 'Stratovolcano summit crater must carve a deep bowl');
+    assert.ok((StratoRim.up - StratoRim.down) > (StratoBowl.up - StratoBowl.down) + 25, 'Stratovolcano crater rim must rise above the bowl floor');
+
+    const Dome = CreateTerrainLayer('landform', { archetype: 'batholith_dome', height: 300, radiusX: 600, radiusZ: 600, domeBulge: 0.2, flatTop: 1.0 });
+    assert.ok(Math.abs(smp(Dome, 150, 0).up - smp(Dome, 0, 0).up) < 0.08 * 300, 'Flattened dome crest must be a plateau');
+
+    const Cinder = CreateTerrainLayer('landform', { archetype: 'cinder_cone', height: 200, radiusX: 300, radiusZ: 300, craterRim: 0.3, craterDepth: 0.5 });
+    assert.ok(smp(Cinder, 0, 0).down > 60, 'Cinder cone must expose a summit crater bowl');
+
+    // ——— B. Plateaus, Mesas & Buttes ———
+    const Mesa = CreateTerrainLayer('landform', { archetype: 'mesa_tepui', height: 320, radiusX: 500, radiusZ: 500, capRadius: 0.62, dipTiltDeg: 0, ledgeCount: 0 });
+    const T0 = smp(Mesa, 0, 0).up, T1 = smp(Mesa, 200, 0).up, T2 = smp(Mesa, 0, 220).up;
+    assert.ok(Math.abs(T0 - T1) < 0.05 * 320 && Math.abs(T0 - T2) < 0.05 * 320, 'Mesa caprock must be flat across the cap');
+    assert.ok(smp(Mesa, 640, 0).up < 0.75 * 320, 'Mesa talus apron must fall away outside the cap');
+    assert.ok(smp(Mesa, 1050, 0).up < 0.1 * 320, 'Mesa relief must vanish at the apron toe');
+    assert.equal(smp(Mesa, 1400, 0).weight, 0, 'Beyond the feathered footprint the mesa gate must close');
+
+    const Butte = CreateTerrainLayer('landform', { archetype: 'stepped_butte', height: 360, radiusX: 380, radiusZ: 380, capRadius: 0.5, ledgeCount: 6, ledgeDepth: 0.8, dipTiltDeg: 0 });
+    let Levels = new Set();
+    for (let R = 220; R <= 360; R += 24) Levels.add(Math.round(smp(Butte, R, 0).up / 18));
+    assert.ok(Levels.size >= 3, 'Stepped butte must quantize its flanks into strata ledges');
+
+    const Cuesta = CreateTerrainLayer('landform', { archetype: 'cuesta_escarpment', height: 240, radiusX: 600, radiusZ: 400, capRadius: 0.6, scarpAspectDeg: 180, dipTiltDeg: 20, strikeDeg: 90, cliffSteepness: 0.95, ledgeCount: 0 });
+    const DipHigh = smp(Cuesta, 380, 0).up, ScarpLow = smp(Cuesta, -380, 0).up;
+    assert.ok(ScarpLow < 0.35 * 240 && DipHigh > 0.8 * 240, `Cuesta must collapse on the scarp face yet stand tall on the dip slope (${ScarpLow.toFixed(1)} vs ${DipHigh.toFixed(1)})`);
+
+    // ——— C. Valleys, Canyons & Grabens ———
+    const Gorge = CreateTerrainLayer('landform', { archetype: 'v_gorge', depth: 150, width: 120, lengthM: 1000, azimuthDeg: 0, wallSlantDeg: 40, meanderAmp: 0, bankAsymmetry: 0, thalwegRelief: 0, grade: 0 });
+    assert.ok(smp(Gorge, 0, 0).down > 135, 'V-gorge must carve to near-full depth on the thalweg');
+    assert.ok(smp(Gorge, 0, 130).down < 12, 'V-gorge walls must close by the half-width');
+
+    const Trough = CreateTerrainLayer('landform', { archetype: 'u_glacial', depth: 200, width: 300, lengthM: 1000, azimuthDeg: 0, wallSlantDeg: 80, meanderAmp: 0, bankAsymmetry: 0, thalwegRelief: 0, grade: 0 });
+    assert.ok(Math.abs(smp(Trough, 0, 0).down - smp(Trough, 0, 120).down) < 0.08 * 200, 'Glacial U-valley must hold a flat trough floor');
+
+    const Slot = CreateTerrainLayer('landform', { archetype: 'slot_canyon', depth: 150, width: 120, lengthM: 800, azimuthDeg: 0, wallSlantDeg: 125, meanderAmp: 0, bankAsymmetry: 0, thalwegRelief: 0, grade: 0 });
+    assert.ok(smp(Slot, 0, 55).down < 0.45 * smp(Slot, 0, 0).down, 'Slot canyon (>90° wall slant) must undercut: narrow floor, flared top');
+
+    const Graben = CreateTerrainLayer('landform', { archetype: 'rift_graben', depth: 160, width: 300, lengthM: 1200, azimuthDeg: 0, wallSlantDeg: 62, shoulderRise: 0.6, shoulderSpread: 0.6 });
+    assert.ok(smp(Graben, 0, 0).down > 130, 'Graben floor must drop');
+    assert.ok(smp(Graben, 0, 340).up > 8, 'Graben shoulders must roll over upward');
+
+    const River = CreateTerrainLayer('landform', { archetype: 'meander_river', depth: 40, width: 120, lengthM: 800, azimuthDeg: 0, wallSlantDeg: 30, meanderAmp: 0, bankAsymmetry: 0.8 });
+    assert.ok(Math.abs(smp(River, 0, 60).down - smp(River, 0, -60).down) > 5, 'Meander river must cut an asymmetric cut-bank / point-bar pair');
+
+    // ——— D. Ridges, Scarps & Folds ———
+    const Scarp = CreateTerrainLayer('landform', { archetype: 'thrust_scarp', height: 120, width: 200, lengthM: 1000, azimuthDeg: 0, scarpWidth: 40, rollover: 0, faultSense: 'thrust' });
+    const HW = smp(Scarp, 0, 260).up, FW = smp(Scarp, 0, -260).up;
+    assert.ok(Math.abs(HW - FW) > 100, 'Thrust scarp must step ~throw height across the fault line');
+
+    const Anti = CreateTerrainLayer('landform', { archetype: 'fold_belt', height: 200, width: 300, lengthM: 1200, azimuthDeg: 0, foldWavelength: 600, foldAsymmetry: 0, plunge: 0, foldStyle: 'anticline' });
+    assert.ok(smp(Anti, 0, 0).up > 170, 'Anticline must arch up along its axis');
+    const Syn = CreateTerrainLayer('landform', { archetype: 'fold_belt', height: 200, width: 300, lengthM: 1200, azimuthDeg: 0, foldWavelength: 600, foldAsymmetry: 0, plunge: 0, foldStyle: 'syncline' });
+    assert.ok(smp(Syn, 0, 0).down > 170, 'Syncline must trough down along its axis');
+
+    const Hog = CreateTerrainLayer('landform', { archetype: 'hogback_range', height: 200, width: 120, lengthM: 1000, azimuthDeg: 0, crestSharpness: 0.7, crestUndulation: 0, dipTiltDeg: 0 });
+    assert.ok(smp(Hog, 0, 110).up < 0.3 * smp(Hog, 0, 0).up, 'Hogback must be a narrow crested ridge');
+
+    const Arete = CreateTerrainLayer('landform', { archetype: 'knife_arete', height: 200, width: 120, lengthM: 1000, azimuthDeg: 0, crestSharpness: 1, crestUndulation: 0, dipTiltDeg: 0 });
+    assert.ok(smp(Arete, 0, 55).up < smp(Hog, 0, 55).up, 'Knife-edge arête must be sharper than a hogback at equal flank distance');
+
+    // ——— E. Aeolian, Karst & Impact ———
+    const Barchan = CreateTerrainLayer('landform', { archetype: 'barchan_dune', height: 30, radiusX: 300, radiusZ: 220, windAzimuth: 0, windwardSlopeDeg: 10, leewardSlopeDeg: 36, hornLength: 0.5 });
+    assert.ok(smp(Barchan, -9, 0).up > smp(Barchan, 51, 0).up + 6, 'Barchan windward slope must be gentler than the leeward slipface');
+
+    const Star = CreateTerrainLayer('landform', { archetype: 'star_dune', height: 100, radiusX: 320, radiusZ: 320, armCount: 4, armStrength: 0.9, windAzimuth: 0, gamma: 1.2 });
+    const OnArm = smp(Star, Math.cos(0) * 170, Math.sin(0) * 170).up;
+    const OffArm = smp(Star, Math.cos(Math.PI / 4) * 170, Math.sin(Math.PI / 4) * 170).up;
+    assert.ok(OnArm > OffArm * 1.12, 'Star dune arms must radiate elevated crests between lower saddles');
+
+    const Trans = CreateTerrainLayer('landform', { archetype: 'transverse_dune', height: 30, radiusX: 700, radiusZ: 500, wavelength: 160, windAzimuth: 0, crestWander: 0 });
+    let Peaks = 0;
+    for (let X = -680; X <= 680; X += 20)
+    {
+        const A = smp(Trans, X, 0).up, Bv = smp(Trans, X + 20, 0).up, C = smp(Trans, X + 40, 0).up;
+        if (Bv > A && Bv > C && Bv > 8) Peaks++;
+    }
+    assert.ok(Peaks >= 3, `Transverse dune field must form periodic ridges (saw ${Peaks} crests)`);
+
+    const Crater = CreateTerrainLayer('landform', { archetype: 'impact_crater', depth: 300, rimHeight: 90, rimRadius: 0.6, radiusX: 600, radiusZ: 600, ejectaSpan: 0.6, ejectaRoughness: 0, centralPeak: 0 });
+    assert.ok(smp(Crater, 0, 0).down > 260, 'Impact bowl must excavate');
+    assert.ok(smp(Crater, 360, 0).up > 45, 'Impact rim ring must uplift');
+    assert.ok(smp(Crater, 520, 0).up > 2, 'Impact ejecta blanket must extend beyond the rim');
+
+    const Cenote = CreateTerrainLayer('landform', { archetype: 'cenote', depth: 150, shaftRadius: 0.35, lipOverhang: 0.2, lipRaise: 0.6, radiusX: 200, radiusZ: 200 });
+    assert.ok(smp(Cenote, 0, 0).down > 140, 'Cenote must plunge to shaft depth');
+    assert.ok(smp(Cenote, 200 * 0.55, 0).up > 0.5, 'Cenote overhang lip must raise a rim');
+
+    // ——— F. Coastal & Island Forms (coastline SDF band gating) ———
+    const Atoll = CreateTerrainLayer('landform', { archetype: 'atoll', ringRadiusM: 420, ringWidth: 70, ringHeight: 18, lagoonDepth: 30, radiusX: 700, radiusZ: 700 });
+    assert.ok(smp(Atoll, 420, 0, 400).up > 15, 'Atoll reef ring must build at the ring radius');
+    assert.ok(smp(Atoll, 0, 0, 400).down > 24, 'Atoll lagoon must carve inside the ring');
+
+    const Head = CreateTerrainLayer('landform', { archetype: 'sea_cliff_headland', height: 150, radiusX: 500, radiusZ: 420, promontoryWarp: 0.6, cliffWidth: 120, platformWidth: 200, waveNotchUndercut: 0.5 });
+    assert.ok(smp(Head, 0, 0, -500).up > smp(Head, 0, 0, 300).up + 40, 'Headland must stand tall inland of the warped shore and drop seaward');
+
+    const Spit = CreateTerrainLayer('landform', { archetype: 'barrier_spit', barHeight: 15, width: 120, lengthM: 1000, azimuthDeg: 0, bandInland: 60, bandOffshore: 320, crestWander: 0 });
+    assert.ok(smp(Spit, 0, 0, 150).up > 10, 'Barrier spit must build inside the shoreline band');
+    assert.ok(smp(Spit, 0, 0, 1400).up < 1, 'Barrier spit must vanish far offshore');
+
+    const Shelf = CreateTerrainLayer('landform', { archetype: 'shelf_dropoff', dropDist: 150, dropDepth: 260, slopeWidth: 250, benchHeight: 10, radiusX: 1800, radiusZ: 1800 });
+    assert.ok(smp(Shelf, 0, 0, 900).down > smp(Shelf, 0, 0, 20).down + 120, 'Shelf drop-off must plunge the sea floor beyond the shelf edge');
+});
+
+// 39. Zero Dead Controls across every archetype parameter
+Suite('39. Zero Dead Controls: every analytic slider & select of all 27 landform archetypes actively reshapes the SDF', () =>
+{
+    for (const Id of LANDFORM_ARCHETYPE_IDS)
+    {
+        const Spec = LANDFORM_ARCHETYPES[Id];
+        const Layer = CreateTerrainLayer('landform', { archetype: Id, seed: 4242, placement: 'single' });
+        const BaseSig = landformGridSig(Layer);
+        const BaseScale = Math.max(1e-6, Math.max(...BaseSig.map(Math.abs)));
+        assert.ok(BaseScale > 0.5, `${Id} default must produce a real landform signature`);
+
+        for (const Ctrl of Spec.controls)
+        {
+            if (Ctrl.type === 'select')
+            {
+                const Cur = Layer[Ctrl.key] ?? Spec.defaults[Ctrl.key];
+                const AltOpt = Ctrl.options.find(O => O[1] !== Cur) || Ctrl.options[0];
+                Layer[Ctrl.key] = AltOpt[1];
+                const Sig = landformGridSig(Layer);
+                const Delta = sigMaxDelta(BaseSig, Sig) / BaseScale;
+                assert.ok(Delta > 0.012, `${Id}.${Ctrl.key} (select → ${AltOpt[1]}) must reshape the landform SDF (delta ${Delta.toFixed(4)})`);
+                Layer[Ctrl.key] = Cur;
+                continue;
+            }
+
+            // Numeric — try the far end of the range plus quarter/half-range and angular candidates
+            const Def = Layer[Ctrl.key] ?? Spec.defaults[Ctrl.key] ?? Ctrl.min;
+            const Span = (Ctrl.max - Ctrl.min) || 1;
+            const Far = Math.abs(Def - Ctrl.min) > Math.abs(Def - Ctrl.max) ? Ctrl.min : Ctrl.max;
+            const Cands = [Far, Def + Span * 0.45, Def - Span * 0.45, Def + 90, Def + 180, Def + 0.35 * Span + 3];
+            let Best = 0;
+            for (const Alt of Cands)
+            {
+                if (!Number.isFinite(Alt)) continue;
+                if (Alt < Ctrl.min - 1e-6 || Alt > Ctrl.max + 1e-6) continue;
+                if (Math.abs(Alt - Def) < Math.max(1e-6, (Ctrl.step || 1) * 0.5)) continue;
+                Layer[Ctrl.key] = Alt;
+                const Sig = landformGridSig(Layer);
+                Best = Math.max(Best, sigMaxDelta(BaseSig, Sig) / BaseScale);
+                Layer[Ctrl.key] = Def;
+            }
+            assert.ok(Best > 0.012, `${Id}.${Ctrl.key} must actively reshape the landform SDF (best delta ${Best.toFixed(4)})`);
+        }
+    }
+
+    // ——— Shared geometry & placement sliders (fixed world grid so frame params cannot hide) ———
+    const fixedGridSig = (Layer) =>
+    {
+        const Sig = [];
+        for (let J = 0; J < 32; ++J)
+            for (let I = 0; I < 32; ++I)
+            {
+                const Wx = -1100 + 2200 * I / 31, Wz = -1100 + 2200 * J / 31;
+                const S = sampleLandformPrimitive(Layer, Wx, Wz, { coastDist: -500, baseTop: 0, curH: 0 });
+                Sig.push((S.up - S.down) * S.weight);
+            }
+        return Sig;
+    };
+
+    const Radial = CreateTerrainLayer('landform', { archetype: 'mesa_tepui', radiusX: 900, radiusZ: 300, height: 320, seed: 5150 });
+    const RadBase = fixedGridSig(Radial);
+    const RadScale = Math.max(1e-6, Math.max(...RadBase.map(Math.abs)));
+    for (const [Key, Alt] of [['worldX', 350], ['worldZ', 320], ['radiusX', 1500], ['radiusZ', 850], ['footprintPower', 6.5], ['yawDeg', 90], ['featherM', 320]])
+    {
+        const Cur = Radial[Key];
+        Radial[Key] = Alt;
+        const Sig = fixedGridSig(Radial);
+        Radial[Key] = Cur;
+        assert.ok(sigMaxDelta(RadBase, Sig) / RadScale > 0.012, `Shared radial control "${Key}" must reshape the landform`);
+    }
+
+    const LinearL = CreateTerrainLayer('landform', { archetype: 'rift_graben', width: 300, depth: 180, lengthM: 1200, azimuthDeg: 30, shoulderRise: 0.6, seed: 5150 });
+    const LinBase = fixedGridSig(LinearL);
+    const LinScale = Math.max(1e-6, Math.max(...LinBase.map(Math.abs)));
+    for (const [Key, Alt] of [['worldX', 350], ['worldZ', 320], ['width', 420], ['lengthM', 2400], ['azimuthDeg', 120], ['featherM', 320]])
+    {
+        const Cur = LinearL[Key];
+        LinearL[Key] = Alt;
+        const Sig = fixedGridSig(LinearL);
+        LinearL[Key] = Cur;
+        assert.ok(sigMaxDelta(LinBase, Sig) / LinScale > 0.012, `Shared linear control "${Key}" must reshape the landform`);
+    }
+
+    const Scat = CreateTerrainLayer('landform', { archetype: 'cinder_cone', placement: 'scatter', count: 5, spacingM: 300, jitter: 0.3, scaleJitter: 0.3, radiusX: 160, radiusZ: 160, height: 220, seed: 5150 });
+    const ScatBase = fixedGridSig(Scat);
+    for (const [Key, Alt] of [['count', 12], ['spacingM', 900], ['jitter', 1], ['scaleJitter', 1]])
+    {
+        const Cur = Scat[Key];
+        Scat[Key] = Alt;
+        const Sig = fixedGridSig(Scat);
+        Scat[Key] = Cur;
+        assert.ok(sigMaxDelta(ScatBase, Sig) > 0.02 * 220, `Placement control "${Key}" must reshape the scatter field`);
+    }
+});
+
+// 40. Generator / Placement Modes, all 7 CSG Combine Modes, 2D Drawn-Mask Gate & Structure Preservation
+Suite('40. Generator placement modes (Single / Chain / Range / Scatter) + all 7 CSG combine modes + 2D drawn-mask gate', () =>
+{
+    const Ctx = { coastDist: -500, baseTop: 50, curH: 0 };
+
+    // ——— Placement modes ———
+    const Single = CreateTerrainLayer('landform', { archetype: 'stratovolcano', placement: 'single', radiusX: 220, radiusZ: 220, height: 300 });
+    assert.equal(enumerateLandformInstances(Single, 4029).length, 1, 'Single placement must produce exactly one instance');
+
+    const Range = CreateTerrainLayer('landform', { archetype: 'stratovolcano', placement: 'range', count: 4, lengthM: 2000, azimuthDeg: 0, spacingM: 400, jitter: 0.2, scaleJitter: 0.1, radiusX: 200, radiusZ: 200, height: 300, worldX: 0, worldZ: 0 });
+    const RangeInst = enumerateLandformInstances(Range, 4029);
+    assert.equal(RangeInst.length, 4, 'Range placement must place N instances');
+    let RangePeaks = 0;
+    let Prev = 0, Prev2 = 0;
+    for (let X = -1100; X <= 1100; X += 22)
+    {
+        const H = smp(Range, X, 0).up;
+        if (Prev2 < Prev && Prev > H && Prev > 40) RangePeaks++;
+        Prev2 = Prev;
+        Prev = H;
+    }
+    assert.ok(RangePeaks >= 2, `Ridge range array must form multiple distinct summits (saw ${RangePeaks})`);
+
+    const Scatter = CreateTerrainLayer('landform', { archetype: 'mesa_tepui', placement: 'scatter', count: 6, spacingM: 300, jitter: 0.5, scaleJitter: 0.4, radiusX: 160, radiusZ: 160, height: 180, worldX: 0, worldZ: 0 });
+    const ScatterInst = enumerateLandformInstances(Scatter, 4029);
+    assert.equal(ScatterInst.length, 6, 'Scatter placement must place N instances');
+    let MinPair = 1e9;
+    for (let I = 0; I < ScatterInst.length; ++I)
+        for (let J = I + 1; J < ScatterInst.length; ++J)
+            MinPair = Math.min(MinPair, Math.hypot(ScatterInst[I].cx - ScatterInst[J].cx, ScatterInst[I].cz - ScatterInst[J].cz));
+    assert.ok(MinPair > 120, 'Scatter instances must spread out (not stack)');
+
+    const Chain = CreateTerrainLayer('landform', { archetype: 'cinder_cone', placement: 'chain', count: 3, spacingM: 300, points: [[0, 0, 0], [600, 300, 0], [1200, 260, 0]], radiusX: 180, radiusZ: 180, height: 220 });
+    const ChainInst = enumerateLandformInstances(Chain, 4029);
+    assert.equal(ChainInst.length, 3, 'Chain placement must distribute radial instances along the spline');
+    for (const Inst of ChainInst)
+    {
+        const D = Math.min(
+            Math.hypot(Inst.cx - 0, Inst.cz - 0),
+            Math.hypot(Inst.cx - 600, Inst.cz - 300),
+            Math.hypot(Inst.cx - 1200, Inst.cz - 260)
+        );
+        assert.ok(D < 420, 'Chain instances must hug the spline path');
+    }
+
+    const ChainLin = CreateTerrainLayer('landform', { archetype: 'v_gorge', placement: 'chain', points: [[0, 0, 0], [700, 0, 0], [1400, 400, 0]], width: 100, depth: 120 });
+    const CL = enumerateLandformInstances(ChainLin, 4029);
+    assert.equal(CL.length, 1, 'Linear chain landforms use the spline itself as the feature axis');
+    assert.ok(Array.isArray(CL[0].axis) && CL[0].axis.length >= 2);
+
+    // ——— CSG combine semantics (single source of truth: applyLandformCombine) ———
+    const Smp = { up: 80, down: 30, weight: 1 };
+    const Build = { up: 80, down: 0, weight: 1 };
+    const Carve = { up: 0, down: 30, weight: 1 };
+    const SlabBottom = -6.5;
+    assert.equal(applyLandformCombine('add', 200, 50, SlabBottom, Smp, 1, 18), 250, 'Add must uplift by (up - down)');
+    assert.equal(applyLandformCombine('sub', 200, 50, SlabBottom, Smp, 1, 18), 90, 'Subtract must carve by (up + down)');
+    assert.equal(applyLandformCombine('max', 100, 50, SlabBottom, Build, 1, 18), 130, 'Max must pierce bedrock upward through sediment');
+    assert.equal(applyLandformCombine('max', 140, 50, SlabBottom, Build, 1, 18), 140, 'Max must not bury taller sediment');
+    assert.equal(applyLandformCombine('min', 140, 50, SlabBottom, Build, 1, 18), 130, 'Min must clip peaks to the landform target');
+    assert.equal(applyLandformCombine('min', 200, 50, SlabBottom, Carve, 1, 18), 170, 'Min must carve toward the landform floor');
+    assert.equal(applyLandformCombine('lerp', 200, 50, SlabBottom, Smp, 1, 18), 100, 'Lerp must blend toward the absolute target surface');
+    // Smooth Union blends between Max (bedrock pierce) and Add; Smooth Subtract softens the Min clip carve
+    const SmAddHard = applyLandformCombine('smooth_add', 100, 50, SlabBottom, Smp, 1, 8);
+    const SmAddSoft = applyLandformCombine('smooth_add', 100, 50, SlabBottom, Smp, 1, 100);
+    assert.ok(Math.abs(SmAddHard - 100) < 6, `Smooth Union with small k must approach Max (100) — got ${SmAddHard}`);
+    assert.ok(SmAddSoft > SmAddHard + 5 && SmAddSoft < 150, `Smooth Union with larger k must blend toward Add (150) — got ${SmAddSoft}`);
+    const SmSubHard = applyLandformCombine('smooth_sub', 140, 50, SlabBottom, Smp, 1, 8);
+    const SmSubSoft = applyLandformCombine('smooth_sub', 140, 50, SlabBottom, Smp, 1, 100);
+    assert.ok(Math.abs(SmSubHard - 100) < 6, `Smooth Subtract with small k must approach Min (100) — got ${SmSubHard}`);
+    assert.ok(SmSubSoft < SmSubHard - 5 && SmSubSoft > 100 - 30, `Smooth Subtract with larger k must soften the clip carve — got ${SmSubSoft}`);
+    assert.equal(applyLandformCombine('add', 100, 50, SlabBottom, Smp, 0, 18), 100, 'Zero weight must leave the surface untouched');
+
+    // ——— Per-layer 2D Drawn Shape Mask gate through the real evaluator ———
+    const World = new WorldMask2D();
+    const RegionMask = World.addMaskLayer({ name: 'Region Mask' });
+    World.paintCapsuleMeters(RegionMask, [-400, 0], [400, 0], 420, 'paint', 1.0, 0.0, 11);
+    const GateMask = World.addMaskLayer({ name: 'Gate Mask' });
+    World.paintCapsuleMeters(GateMask, [-420, 0], [-420, 0], 130, 'paint', 1.0, 0.0, 12);
+    const Region = World.addTerrainRegion({ maskLayerId: RegionMask.id, bounds: { x: -500, z: -500, width: 1000, depth: 1000 }, resolution: 72 });
+    const MesaL = CreateTerrainLayer('landform', {
+        archetype: 'mesa_tepui', worldX: -330, worldZ: 0, radiusX: 150, radiusZ: 150,
+        height: 200, capRadius: 0.6, falloff: { mode: 'none' }
+    });
+    Region.stack.push(MesaL);
+    EvaluateTerrainRegion(World, Region);
+    const RtA = Region.runtime;
+    const IdxAt = (Rt, X, Z) => Math.round((Z - Region.bounds.z) / Rt.stepZ) * Rt.nx + Math.round((X - Region.bounds.x) / Rt.stepX);
+    const BaseH = RtA.baseTop;
+    const Ungated = RtA.heights[IdxAt(RtA, -330, 0)];
+    assert.ok(Ungated > BaseH + 150, 'Without a gate the mesa must raise the surface');
+
+    MesaL.maskLayerId = GateMask.id;
+    EvaluateTerrainRegion(World, Region);
+    const RtB = Region.runtime;
+    const GatedIn = RtB.heights[IdxAt(RtB, -330, 0)];
+    const GatedOut = RtB.heights[IdxAt(RtB, -150, 0)];
+    assert.ok(GatedIn > BaseH + 150, 'Inside the drawn mask the landform must still build');
+    assert.ok(Math.abs(GatedOut - BaseH) < 12, 'Outside the drawn mask the landform must be gated off');
+    MesaL.maskLayerId = null;
+});
+
+// 41. Phase L1 End-to-End Composition (build + carve + scatter), meshing & erosion-stale signatures
+Suite('41. Phase L1 end-to-end: compose mountain + glacial carve + scatter dunes, extract meshes & react to param edits', () =>
+{
+    const World = new WorldMask2D();
+    const Mask = World.addMaskLayer({ name: 'Landform Isle' });
+    World.paintCapsuleMeters(Mask, [-1500, 0], [1500, 0], 1500, 'paint', 1.0, 0.0, 7);
+    const Region = World.addTerrainRegion({
+        maskLayerId: Mask.id,
+        bounds: { x: -1500, z: -1500, width: 3000, depth: 3000 },
+        resolution: 110,
+        baseElevation: 3,
+        slabThickness: 6.5,
+        maxRelief: 700
+    });
+
+    const Mountain = CreateTerrainLayer('landform', {
+        archetype: 'stratovolcano', worldX: -500, worldZ: 0,
+        radiusX: 720, radiusZ: 720, height: 520, craterRim: 0.14, craterDepth: 0.12,
+        falloff: { mode: 'none' }, combine: 'add'
+    });
+    const Valley = CreateTerrainLayer('landform', {
+        archetype: 'u_glacial', worldX: -500, worldZ: 0,
+        lengthM: 1900, azimuthDeg: 0, width: 170, depth: 420,
+        thalwegRelief: 0, meanderAmp: 0,
+        falloff: { mode: 'none' }, combine: 'add'
+    });
+    const Dunes = CreateTerrainLayer('landform', {
+        archetype: 'transverse_dune', placement: 'scatter', count: 5, spacingM: 320,
+        worldX: 700, worldZ: 0, radiusX: 300, radiusZ: 240, height: 42,
+        falloff: { mode: 'none' }, combine: 'add'
+    });
+    Region.stack.push(Mountain, Valley, Dunes);
+
+    const Rt = EvaluateTerrainRegion(World, Region);
+    assert.equal(Rt.hasLand, true);
+    const IdxAt = (X, Z) => Math.round((Z - Region.bounds.z) / Rt.stepZ) * Rt.nx + Math.round((X - Region.bounds.x) / Rt.stepX);
+
+    const Flank = Rt.heights[IdxAt(-500, -300)];
+    const Floor = Rt.heights[IdxAt(-500, 0)];
+    const Far = Rt.heights[IdxAt(-500, 1350)];
+    assert.ok(Flank > Far + 120, `Stratovolcano flank must uplift terrain (${Flank} vs ${Far})`);
+    assert.ok(Floor < Flank - 120, `Glacial trough must carve across the cone (${Floor} vs ${Flank})`);
+
+    let DuneCells = 0;
+    for (let Z = 0; Z < Rt.nz; ++Z)
+        for (let X = 0; X < Rt.nx; ++X)
+        {
+            const Wx = Region.bounds.x + X * Rt.stepX;
+            if (Wx > 350 && Rt.heights[Z * Rt.nx + X] > Rt.baseTop + 18) DuneCells++;
+        }
+    assert.ok(DuneCells > 30, `Scatter dune field must raise many cells in the east (saw ${DuneCells})`);
+
+    const Mesh = ExtractRegionTriangleMesh(World, Region);
+    assert.ok(Mesh.triangleCount > 3000, `Composed landform terrain must mesh cleanly (${Mesh.triangleCount} tris)`);
+
+    // Erosion-stale signature must react to any landform parameter edit
+    const Sig1 = ComputeRegionBaseSignature(World, Region);
+    Mountain.height = 260;
+    const Sig2 = ComputeRegionBaseSignature(World, Region);
+    assert.notEqual(Sig1, Sig2, 'Summit height edit must invalidate baked erosion');
+    Mountain.height = 520;
+    Valley.archetype = 'slot_canyon';
+    assert.notEqual(ComputeRegionBaseSignature(World, Region), Sig2, 'Archetype swap must invalidate baked erosion');
+    Valley.archetype = 'u_glacial';
+    Dunes.placement = 'range';
+    assert.notEqual(ComputeRegionBaseSignature(World, Region), Sig2, 'Placement mode change must invalidate baked erosion');
+    Dunes.placement = 'scatter';
+
+    // Smooth-union landform layer must evaluate without NaNs and blend the surface
+    const DomeL = CreateTerrainLayer('landform', {
+        archetype: 'batholith_dome', worldX: -500, worldZ: -560,
+        radiusX: 420, radiusZ: 420, height: 360,
+        combine: 'smooth_add', smoothK: 60, falloff: { mode: 'none' }
+    });
+    Region.stack.push(DomeL);
+    const Rt2 = EvaluateTerrainRegion(World, Region);
+    const H2 = Rt2.heights[IdxAt(-500, -560)];
+    assert.ok(Number.isFinite(H2) && H2 > Rt.baseTop + 120, 'Smooth-union dome must blend a finite raised surface');
+});
+
+console.log(`\nAll ${Passed}/41 Open-World SDF Terrain, Phase L1 Universal Landforms & Pure-SDF Rock Formation 1.0 + 2.0 Studio validation suites passed!`);

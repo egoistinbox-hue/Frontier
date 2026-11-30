@@ -10,6 +10,17 @@ import {
     buildFracturedFormation,
     bakeFracturedFormationQefMesh
 } from './RockCliff/PureSdfFractureEngine.js';
+import {
+    createLandformParams,
+    sampleLandformPrimitive,
+    applyLandformCombine,
+    SmoothMaxPoly,
+    SmoothMinPoly,
+    LANDFORM_ARCHETYPES
+} from './LandformPrimitives.js';
+
+// Re-export the full Phase L1 landform catalog for the editor UI & validation suite
+export * from './LandformPrimitives.js';
 
 const RockFormationQefCache = new WeakMap();
 
@@ -205,6 +216,8 @@ export const BOUNDARY_FALLOFF_MODES = [
 export const COMBINE_MODES = [
     ['Add (Uplift)', 'add'],
     ['Subtract (Carve)', 'sub'],
+    ['Smooth Union (Alluvial Blend)', 'smooth_add'],
+    ['Smooth Subtract (Cirque Carve)', 'smooth_sub'],
     ['Max (Union)', 'max'],
     ['Min (Clip)', 'min'],
     ['Blend (Lerp)', 'lerp']
@@ -292,6 +305,7 @@ export const LAYER_TYPE_META = {
     billow:       { label: 'Billow Hills & Dunes', badge: 'FOLDED', glyph: 'Wind', accent: '#a3d977' },
     terrace:      { label: 'Terrace & Strata', badge: 'STRATA', glyph: 'Layers', accent: '#d6a2e8' },
     spline:         { label: 'Spline Landform', badge: 'SPLINE', glyph: 'Spline', accent: '#3ec46d' },
+    landform:       { label: 'Landform Primitive', badge: 'LANDFORM', glyph: 'Mountain', accent: '#8fd0ff' },
     sculpt:         { label: 'SDF Sculpt Layer', badge: 'SCULPT', glyph: 'Brush', accent: '#ff7b7b' },
     rock_formation: { label: 'Pure-SDF Fractured Rock', badge: 'SDF ROCK', glyph: 'Boxes', accent: '#eff4cf' }
 };
@@ -378,6 +392,21 @@ export function CreateTerrainLayer(Type = 'multifractal', Overrides = {})
             strength: Overrides.strength ?? 0.76,
             dipDeg: Overrides.dipDeg ?? 4.0,
             strikeDeg: Overrides.strikeDeg ?? 25.0
+        };
+    }
+    if (Type === 'landform')
+    {
+        return {
+            ...Base,
+            combine: Overrides.combine || 'add',
+            smoothK: Overrides.smoothK ?? 18.0,
+            maskLayerId: Overrides.maskLayerId || null,
+            ...createLandformParams(Overrides.archetype || 'stratovolcano', {
+                worldX: Overrides.worldX,
+                worldZ: Overrides.worldZ,
+                placement: Overrides.placement,
+                ...Overrides
+            })
         };
     }
     if (Type === 'spline')
@@ -667,6 +696,12 @@ export function EvaluateTerrainRegion(World, Region, PreviewLayerIdForFalloff = 
                 if (RecordFalloff) FalloffPreview[Idx] = FallW;
 
                 let MaskW = FallW * Opacity;
+
+                // Optional per-layer Drawn 2D Shape Mask gate (coverage gate from a chosen world mask layer)
+                if (Layer.maskLayerId && World.sampleCoverageMeters)
+                {
+                    MaskW *= Clamp(World.sampleCoverageMeters(Wx, Wz, Layer.maskLayerId), 0.0, 1.0);
+                }
                 if (MaskW <= 1e-4) continue;
 
                 const CurH = Heights[Idx];
@@ -763,6 +798,24 @@ export function EvaluateTerrainRegion(World, Region, PreviewLayerIdForFalloff = 
                     continue;
                 }
 
+                if (Type === 'landform')
+                {
+                    // Phase L1 — Universal Parametric SDF Basic Landform Primitives
+                    const Smp = sampleLandformPrimitive(Layer, Wx, Wz, {
+                        coastDist: D2,
+                        baseTop: BaseTop,
+                        curH: CurH,
+                        seaLevel: SeaLevel
+                    });
+                    if (Smp.weight <= 1e-4) continue;
+                    Heights[Idx] = applyLandformCombine(
+                        Combine, CurH, BaseTop, SlabBottom, Smp,
+                        Smp.weight * MaskW,
+                        Number(Layer.smoothK) || 18.0
+                    );
+                    continue;
+                }
+
                 // Procedural Landform Generators (Multifractal, Ridged, Voronoi, Billow)
                 const Scale = Math.max(0.2, Number(Layer.scale) || 2.2);
                 let NxCoord = (Wx / RefSpan) * Scale;
@@ -828,6 +881,8 @@ export function EvaluateTerrainRegion(World, Region, PreviewLayerIdForFalloff = 
                 else if (Combine === 'max') TargetH = Math.max(CurH, BaseTop + Delta);
                 else if (Combine === 'min') TargetH = Math.min(CurH, BaseTop + Delta);
                 else if (Combine === 'lerp') TargetH = BaseTop + Delta;
+                else if (Combine === 'smooth_add') TargetH = SmoothMaxPoly(CurH, BaseTop + Delta, Math.max(0.5, Number(Layer.smoothK) || 18.0));
+                else if (Combine === 'smooth_sub') TargetH = SmoothMinPoly(CurH, BaseTop + Delta, Math.max(0.5, Number(Layer.smoothK) || 18.0));
 
                 // When Falloff == 'none' (Full Cliff Edge), maintain sharp vertical cliff wall right up to D2 == 0!
                 const ShoreProtect = (Layer.falloff?.mode === 'none')
@@ -903,6 +958,16 @@ export function ComputeRegionBaseSignature(World, Region)
     {
         if (!Lyr || Lyr.name === 'Erosion Baked Surface') continue;
         MixStr(`|l:${Lyr.id}:${Lyr.type}:${Lyr.enabled ? 1 : 0}:${Lyr.opacity ?? 1}:${Lyr.combine || 'add'}:${Lyr.amplitude ?? 0}:${Lyr.scale ?? 0}:${Lyr.seed ?? 0}:${Lyr.octaves ?? 0}:${Lyr.gain ?? 0}:${Lyr.warp ?? 0}:${Lyr.sharpness ?? 0}:${Lyr.azimuth ?? 0}:${Lyr.variant ?? 0}:${Lyr.bedCount ?? 0}:${Lyr.strength ?? 0}:${Lyr.dipDeg ?? 0}:${Lyr.splineMode || ''}:${Lyr.width ?? 0}:${Lyr.amount ?? 0}:${Lyr.strokeCount ?? 0}:${Lyr.falloff?.mode || ''}:${Lyr.falloff?.distance ?? 0}:${Lyr.falloff?.edgeFloor ?? 0}`);
+        if (Lyr.type === 'landform')
+        {
+            // Landform primitive param hash (every analytic control participates in erosion staleness)
+            MixStr(`|lf:${Lyr.archetype || ''}:${Lyr.placement || ''}:${Lyr.smoothK ?? 0}:${Lyr.maskLayerId || ''}:`);
+            for (const [K, V] of Object.entries(Lyr).sort((A, B) => (A[0] < B[0] ? -1 : 1)))
+            {
+                if (['id', 'type', 'name', 'enabled', 'opacity', 'combine', 'seed', 'falloff', 'heightMask', 'points', 'deltas', 'nx', 'nz', 'strokeCount', 'deltaRes'].includes(K)) continue;
+                MixStr(`${K}=${typeof V === 'number' ? Math.round(V * 1000) / 1000 : V};`);
+            }
+        }
         if (Array.isArray(Lyr.points))
         {
             for (const Pt of Lyr.points) MixStr(`(${Pt[0]},${Pt[1]},${Pt[2] ?? 0})`);

@@ -792,6 +792,659 @@ void main() {
 }
 `;
 
+const ROCK2_WEATHERING_MOD_FS = `#version 300 es
+precision highp float;
+precision highp sampler3D;
+
+in vec2 vNdc;
+out vec4 outSdf;
+
+uniform sampler3D uSrcVol;
+uniform sampler3D uMacroVol;
+uniform sampler2D uWeatheringTex;
+uniform int uWeatheringIndex;
+
+uniform vec3 uVolMin;
+uniform vec3 uVolMax;
+uniform float uSliceZNorm;
+
+uniform float uScaleS;
+uniform vec3 uCenter;
+uniform vec3 uSpan;
+uniform vec3 uDims;
+uniform vec3 uSunDir;
+
+float hash31(int ix, int iy, int iz, int salt) {
+    uint n = uint(ix) * 1597334677u ^ uint(iy) * 3812015801u ^ uint(iz) * 2798796415u ^ uint(salt) * 198491317u;
+    n = (n ^ (n >> 15u)) * 2246822519u;
+    n = (n ^ (n >> 13u)) * 3266489917u;
+    n = n ^ (n >> 16u);
+    return float(n) * 2.3283064365386963e-10;
+}
+
+uint hash3u(int ix, int iy, int iz, int salt) {
+    uint h = uint(ix) * 374761393u + uint(iy) * 668265263u + uint(iz) * 2147483647u + uint(salt) * 1597334677u;
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    return h ^ (h >> 16u);
+}
+
+float scalarField3D(vec3 p, int salt) {
+    vec3 fl = floor(p);
+    ivec3 ip = ivec3(fl);
+    vec3 f = p - fl;
+    vec3 u = f * f * (3.0 - 2.0 * f);
+
+    float n000 = hash31(ip.x,     ip.y,     ip.z,     salt);
+    float n100 = hash31(ip.x + 1, ip.y,     ip.z,     salt);
+    float n010 = hash31(ip.x,     ip.y + 1, ip.z,     salt);
+    float n110 = hash31(ip.x + 1, ip.y + 1, ip.z,     salt);
+    float n001 = hash31(ip.x,     ip.y,     ip.z + 1, salt);
+    float n101 = hash31(ip.x + 1, ip.y,     ip.z + 1, salt);
+    float n011 = hash31(ip.x,     ip.y + 1, ip.z + 1, salt);
+    float n111 = hash31(ip.x + 1, ip.y + 1, ip.z + 1, salt);
+
+    float nx00 = mix(n000, n100, u.x);
+    float nx10 = mix(n010, n110, u.x);
+    float nx01 = mix(n001, n101, u.x);
+    float nx11 = mix(n011, n111, u.x);
+    return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z) * 2.0 - 1.0;
+}
+
+void vorCorner(ivec3 base, int ox, int oy, int oz, vec3 p, float jitter, int salt,
+               inout float min1, inout float min2, inout vec3 c1, inout vec3 c2, inout uint id1) {
+    ivec3 c = base + ivec3(ox, oy, oz);
+    vec3 j = (vec3(
+        hash31(c.x, c.y, c.z, salt + 11),
+        hash31(c.x, c.y, c.z, salt + 29),
+        hash31(c.x, c.y, c.z, salt + 47)
+    ) - 0.5) * jitter;
+    vec3 sp = vec3(c) + 0.5 + j;
+    vec3 r = sp - p;
+    float d2 = dot(r, r);
+    if (d2 < min1) {
+        min2 = min1; c2 = c1;
+        min1 = d2;   c1 = sp;
+        id1 = hash3u(c.x, c.y, c.z, salt);
+    } else if (d2 < min2) {
+        min2 = d2;   c2 = sp;
+    }
+}
+
+vec3 evalFastCleavage3D(vec3 p, float jitter, int salt) {
+    ivec3 base = ivec3(floor(p - 0.5));
+    float min1 = 1e9;
+    float min2 = 1e9;
+    vec3 c1 = vec3(0.0);
+    vec3 c2 = vec3(0.0);
+    uint id1 = 0u;
+
+    vorCorner(base, 0, 0, 0, p, jitter, salt, min1, min2, c1, c2, id1);
+    vorCorner(base, 1, 0, 0, p, jitter, salt, min1, min2, c1, c2, id1);
+    vorCorner(base, 0, 1, 0, p, jitter, salt, min1, min2, c1, c2, id1);
+    vorCorner(base, 1, 1, 0, p, jitter, salt, min1, min2, c1, c2, id1);
+    vorCorner(base, 0, 0, 1, p, jitter, salt, min1, min2, c1, c2, id1);
+    vorCorner(base, 1, 0, 1, p, jitter, salt, min1, min2, c1, c2, id1);
+    vorCorner(base, 0, 1, 1, p, jitter, salt, min1, min2, c1, c2, id1);
+    vorCorner(base, 1, 1, 1, p, jitter, salt, min1, min2, c1, c2, id1);
+
+    float bLen = length(c2 - c1);
+    float wallDist = bLen > 1e-5 ? (min2 - min1) / (2.0 * bLen) : 1.0;
+    float cellRand = float((id1 >> 8u) & 0xffffu) / 32767.5 - 1.0;
+    return vec3(wallDist, cellRand, sqrt(max(0.0, min1)));
+}
+
+vec4 evalOrganic90Crazing3D(float u, float v, float w, float spacing, int salt) {
+    float L1 = max(0.08, spacing);
+    float L2 = L1 * 0.94;
+
+    float invMacro = 1.0 / (L1 * 2.15);
+    float invMeso = 1.0 / (L1 * 0.68);
+    float invJag = 1.0 / (L1 * 0.24);
+
+    float macroU = L1 * 0.38 * scalarField3D(vec3(u * 0.35, v, w * 0.8) * invMacro, salt + 3);
+    float macroV = L2 * 0.36 * scalarField3D(vec3(u * invMacro + 7.3, v * invMacro * 0.35 - 3.1, w * invMacro * 0.8), salt + 19);
+
+    float mesoU = L1 * 0.14 * scalarField3D(vec3(u * 0.26, v, w * 0.8) * invMeso, salt + 29);
+    float mesoV = L2 * 0.13 * scalarField3D(vec3(u * invMeso - 4.7, v * invMeso * 0.26 + 5.9, w * invMeso * 0.8), salt + 37);
+
+    float jagU = L1 * 0.048 * (abs(scalarField3D(vec3(u * 0.20, v, w * 0.7) * invJag, salt + 43)) * 2.0 - 1.0);
+    float jagV = L2 * 0.046 * (abs(scalarField3D(vec3(u * invJag + 2.1, v * invJag * 0.20, w * invJag * 0.7), salt + 59)) * 2.0 - 1.0);
+
+    float uCoord = (u + macroU + mesoU + jagU) / L1;
+    float k1f = floor(uCoord);
+    int k1 = int(k1f);
+    float fu = uCoord - k1f;
+    float tier1Dist = min(fu, 1.0 - fu) * L1;
+
+    float slabPhase = hash31(k1, 17, 53, salt + 41);
+    float slabScale = 0.68 + 0.64 * hash31(k1, 89, 13, salt + 67);
+    float effL2 = L2 * slabScale;
+
+    float vCoord = (v + macroV + mesoV + jagV) / effL2 + slabPhase;
+    float k2f = floor(vCoord);
+    int k2 = int(k2f);
+    float fv = vCoord - k2f;
+    float tier2Dist = min(fv, 1.0 - fv) * effL2;
+
+    float tileRand = hash31(k1, k2, 7, salt + 97);
+    if (tileRand > 0.56) {
+        float splitPos = 0.28 + 0.44 * hash31(k1, k2, 31, salt + 131);
+        float splitTilt = (hash31(k1, k2, 59, salt + 137) - 0.5) * 0.22;
+        float tier3Dist = abs(fu - (splitPos + splitTilt * (fv - 0.5))) * L1 * 1.45;
+        tier2Dist = min(tier2Dist, tier3Dist);
+    }
+
+    float vit1 = scalarField3D(vec3(u * (0.48 / L1), v * (0.62 / L1), w * (0.52 / L1)), salt + 151);
+    float vit2 = scalarField3D(vec3(u * (0.68 / L1) + 11.3, v * (0.48 / L1) - 3.8, w * (0.58 / L1)), salt + 173);
+    float lipChip = 0.80 + 0.42 * abs(scalarField3D(vec3(u, v, w) * (invJag * 1.1), salt + 199));
+
+    float open1 = smoothstep(-0.18, 0.42, vit1);
+    float open2 = smoothstep(-0.10, 0.48, vit2);
+    float mod1 = open1 * open1 * 1.38 * lipChip;
+    float mod2 = open2 * sqrt(max(0.0, open2)) * 0.66 * lipChip;
+
+    if (mod1 > 0.06 && mod2 > 0.04) {
+        float spall = 0.35 * smoothstep(L1 * 0.14, 0.0, max(tier1Dist, tier2Dist));
+        mod1 += spall * open1;
+        mod2 += spall * open2;
+    }
+    return vec4(tier1Dist, tier2Dist, mod1, mod2);
+}
+
+float sminPoly(float a, float b, float k) {
+    if (k <= 1e-6) return min(a, b);
+    float h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+
+float smaxPoly(float a, float b, float k) {
+    return -sminPoly(-a, -b, k);
+}
+
+float chamferMax(float a, float b, float r) {
+    float m = max(a, b);
+    if (r <= 1e-6) return m;
+    return max(m, (a + b + r) * 0.70710678);
+}
+
+float chamferSub(float base, float cut, float r) {
+    return chamferMax(base, -cut, r);
+}
+
+vec3 calcMacroNormal(vec3 uvw) {
+    vec3 e = vec3(1.0 / 112.0, 0.0, 0.0);
+    float dx = textureLod(uMacroVol, clamp(uvw + e.xyy, vec3(0.004), vec3(0.996)), 0.0).x
+             - textureLod(uMacroVol, clamp(uvw - e.xyy, vec3(0.004), vec3(0.996)), 0.0).x;
+    float dy = textureLod(uMacroVol, clamp(uvw + e.yxy, vec3(0.004), vec3(0.996)), 0.0).x
+             - textureLod(uMacroVol, clamp(uvw - e.yxy, vec3(0.004), vec3(0.996)), 0.0).x;
+    float dz = textureLod(uMacroVol, clamp(uvw + e.yyx, vec3(0.004), vec3(0.996)), 0.0).x
+             - textureLod(uMacroVol, clamp(uvw - e.yyx, vec3(0.004), vec3(0.996)), 0.0).x;
+    vec3 n = vec3(dx, dy, dz);
+    float l = length(n);
+    return l > 1e-5 ? (n / l) : vec3(0.0, 1.0, 0.0);
+}
+
+void main() {
+    vec2 uv = vNdc * 0.5 + 0.5;
+    vec3 uvw = vec3(uv.x, uv.y, uSliceZNorm);
+    vec4 cur = textureLod(uSrcVol, uvw, 0.0);
+    float dMacro = textureLod(uMacroVol, uvw, 0.0).x;
+
+    vec4 w0 = texelFetch(uWeatheringTex, ivec2(0, uWeatheringIndex), 0);
+    vec4 w1 = texelFetch(uWeatheringTex, ivec2(1, uWeatheringIndex), 0);
+    vec4 w2 = texelFetch(uWeatheringTex, ivec2(2, uWeatheringIndex), 0);
+
+    int typeCode = int(w0.x + 0.5);
+    float strength = w0.y;
+    int salt = int(w2.y + 0.5);
+
+    if (typeCode <= 0 || strength <= 1e-4) {
+        outSdf = cur;
+        return;
+    }
+
+    vec3 p = mix(uVolMin, uVolMax, uvw);
+    float S = max(1.5, uScaleS);
+    float voxelSize = length(uVolMax - uVolMin) / 112.0;
+
+    // Early out outside active surface weathering shell
+    if (dMacro > S * 0.16 || dMacro < -max(S * 0.28, 1.55)) {
+        outSdf = cur;
+        return;
+    }
+
+    vec3 lp = p - uCenter;
+    float yFrac = clamp(lp.y / max(0.5, uSpan.y), 0.0, 1.25);
+    vec3 N = calcMacroNormal(uvw);
+
+    float d = cur.x;
+    vec3 col = cur.yzw;
+
+    // (1) 4-Tier Concentric Spheroidal Onion-Skin Exfoliation
+    if (typeCode == 1) {
+        float exfAct = smoothstep(0.02, 0.92, strength);
+        int nShells = clamp(int(w0.z + 0.5), 2, 5);
+        float hShell = S * w0.w * (0.76 + 0.24 * exfAct);
+        float spallCov = w1.x;
+        float plateCrack = w1.y;
+        float undercutMult = w1.z;
+        float coreFresh = w1.w;
+        float basalHoldMult = w2.x;
+
+        if (exfAct > 0.005 && dMacro > -(float(nShells) + 0.9) * hShell && dMacro < S * 0.045) {
+            vec3 q = lp / max(vec3(0.25), uDims);
+            float r1 = length((q - vec3(S * 0.34, S * 0.86, S * 0.34)) * vec3(0.92, 0.98, 0.92));
+            float r2 = length((q + vec3(S * 0.42, -S * 0.68, S * 0.38)) * vec3(0.95, 1.04, 0.95)) + S * 0.24;
+            float rBase = sminPoly(r1, r2, S * 0.14);
+
+            float wf1 = 1.0 / (S * 0.30);
+            float wf2 = 1.0 / (S * 0.105);
+            float wShared = S * (
+                0.072 * scalarField3D(lp * wf1, salt + 491) +
+                0.028 * (abs(scalarField3D(lp * wf2, salt + 499)) * 2.0 - 1.0)
+            );
+            float basalHold = max(0.0, S * 0.18 - q.y) * 1.45 * basalHoldMult;
+            float rSpall = rBase + wShared + basalHold;
+
+            float fanF = 1.0 / (S * 0.42);
+            float kf = 1.0 / (S * 0.15);
+            float fanTop = S * 0.068 * scalarField3D(lp * fanF, salt + 503);
+            float maxR = S * (0.62 * spallCov) * exfAct;
+
+            float plateWallWorld = 1.0;
+            float plateOpen = 0.0;
+            if (plateCrack > 0.01) {
+                float pScale = (0.95 / S) * 3.6;
+                float pwx = 0.36 * scalarField3D(lp * (pScale * 0.5), salt + 563);
+                float pwz = 0.36 * scalarField3D(lp * (pScale * 0.5) + vec3(4.8, 0.0, -3.1), salt + 569);
+                vec3 plateClv = evalFastCleavage3D(vec3(lp.x * pScale + pwx, lp.y * pScale * 0.9, lp.z * pScale + pwz), 0.80, salt + 577);
+                plateWallWorld = plateClv.x / pScale;
+                plateOpen = smoothstep(-0.22, 0.32, scalarField3D(lp * (pScale * 0.45), salt + 587)) * plateCrack;
+            }
+
+            float dws[5];
+            float fanCum = 0.0;
+            float prevDw = 1e9;
+            for (int s = 4; s >= 0; s--) {
+                if (s >= nShells) { dws[s] = -1e9; continue; }
+                if (s < nShells - 1) {
+                    float fs = float(s);
+                    float fN = 0.5 + 0.5 * scalarField3D(lp * fanF + vec3(fs * 3.1 - 3.6, fs * 2.3, -fs * 2.7), salt + 509 + s * 7);
+                    fanCum += S * (0.048 + 0.088 * fN) * exfAct;
+                }
+                float fs = float(s);
+                float kink = S * 0.024 * (abs(scalarField3D(lp * kf + vec3(fs * 3.7, 0.0, -fs * 2.1), salt + 511 + s * 13)) * 2.0 - 1.0);
+                float dw = (maxR + fanTop - fanCum) - (rSpall + kink);
+                if (s < nShells - 1) dw = min(prevDw - S * 0.028, dw);
+                dws[s] = dw;
+                prevDw = dw;
+            }
+
+            float dOnion = dMacro + float(nShells) * hShell;
+            float onionFresh = 0.95 * exfAct;
+            float wSlot = hShell * 2.35 * undercutMult;
+
+            for (int k = 0; k < 5; k++) {
+                if (k >= nShells) break;
+                float surfOff = float(nShells - 1 - k) * hShell;
+                float dSurf = dMacro + surfOff;
+                float dw = dws[k];
+                float dSlab = chamferMax(dSurf, dw, hShell * 0.14);
+
+                if (plateOpen > 0.01) {
+                    float rimStress = smoothstep(-S * 0.42, 0.0, dw) * plateOpen * (0.55 + 0.14 * float(k));
+                    float plateAp = max(hShell * 0.26 * rimStress, voxelSize * 0.35 * rimStress);
+                    if (plateAp > 0.0012) {
+                        float cutPlate = max(plateWallWorld - plateAp, (-dSurf) - hShell * 0.95);
+                        dSlab = chamferSub(dSlab, cutPlate, plateAp * 0.42);
+                    }
+                }
+
+                if (wSlot > 0.004) {
+                    float tSlot = clamp(1.0 + dw / wSlot, 0.0, 1.0);
+                    if (tSlot > 0.001) {
+                        float aSlot = max(hShell * 0.26 * tSlot, voxelSize * 0.42 * tSlot);
+                        float dSeamPlane = abs(dSurf + hShell * 0.90);
+                        float cutSlot = max(max(dSeamPlane - aSlot, (-dw) - wSlot), dw - 0.025);
+                        dSlab = max(dSlab, -cutSlot);
+                    }
+                }
+
+                float blend = smoothstep(0.016, -0.016, dSlab - dOnion);
+                if (dSlab < dOnion) dOnion = dSlab;
+                float tTier = float(nShells - 1 - k) / max(1.0, float(nShells));
+                onionFresh = mix(onionFresh, tTier * 0.72 * exfAct, blend);
+            }
+
+            float priorCarve = max(0.0, d - dMacro);
+            d = dOnion + priorCarve;
+
+            if (coreFresh > 0.01) {
+                float fW = clamp(onionFresh * coreFresh, 0.0, 0.85);
+                vec3 coreCol = clamp(col * vec3(1.24, 1.18, 1.06) + vec3(0.08, 0.05, 0.01), vec3(0.0), vec3(0.96));
+                col = mix(col, coreCol, fW);
+            }
+        }
+    }
+
+    // (2) Organic Domain-Warped 3D Voronoi Stress Cracks & Dendritic Splinters
+    else if (typeCode == 2) {
+        float crackScale = w0.z;
+        float skinDepth = w0.w;
+        float apScale = w1.x;
+        float warpAmt = w1.y;
+        float splinter = w1.z;
+        float dirBias = w1.w;
+        float grikeRound = w2.x;
+        float thermalNorm = max(0.2, w2.w);
+
+        float ndots = max(0.0, dot(N, uSunDir));
+        float sunGate = clamp(pow(ndots, 1.25) + 0.14, 0.0, 1.0);
+        float insol = mix(1.0, sunGate, dirBias) * thermalNorm;
+        float tipDepth = skinDepth * clamp(0.35 + 0.65 * insol, 0.20, 1.40);
+
+        if (dMacro > -(tipDepth + skinDepth * 0.55) && dMacro < S * 0.045) {
+            float vTaper = max(0.0, 1.0 + min(0.0, d) / max(0.05, tipDepth));
+            float vorScale = (1.35 / S) * 4.0 * crackScale;
+            vec3 vp = vec3(lp.x, lp.y * 0.86, lp.z) * vorScale;
+
+            vec3 w0v = warpAmt * vec3(
+                0.38 * scalarField3D(vp * 0.55, salt + 311) + 0.12 * (abs(scalarField3D(vp * 2.15, salt + 317)) * 2.0 - 1.0),
+                0.36 * scalarField3D(vp * 0.55 + vec3(5.2, -2.8, 0.0), salt + 331) + 0.12 * (abs(scalarField3D(vp * 2.15 + vec3(-3.4, 0.0, 0.0), salt + 337)) * 2.0 - 1.0),
+                0.38 * scalarField3D(vp * 0.55 + vec3(-4.1, 6.3, 0.0), salt + 347) + 0.12 * (abs(scalarField3D(vp * 2.15 + vec3(0.0, 4.1, 0.0), salt + 353)) * 2.0 - 1.0)
+            );
+            vec3 clv = evalFastCleavage3D(vp + w0v, 0.78, salt + 307);
+            float worldWallDist = clv.x / vorScale;
+
+            float vorVit = scalarField3D(vp * 0.72 + vec3(-7.1, 3.9, 0.0), salt + 367);
+            float openVor = 0.28 + 0.72 * smoothstep(-0.46, 0.34, vorVit);
+            float vorBridge = openVor * sqrt(max(0.0, openVor)) * (0.86 + 0.42 * abs(scalarField3D(vp * 2.7, salt + 379)));
+
+            float gFlare = 1.0 + 1.25 * grikeRound * smoothstep(-S * 0.05, 0.0, d);
+            float rawAp = (0.015 + 0.036 * strength) * apScale * (0.55 + 0.45 * insol) * (S / 6.0) * vorBridge * gFlare;
+            float surfHalfAp = max(rawAp, voxelSize * 0.46 * min(1.0, strength) * vorBridge);
+            float prevD = d;
+
+            if (surfHalfAp > 0.0012 && vTaper > 0.001) {
+                float halfAp = surfHalfAp * vTaper;
+                float cutVor = max(worldWallDist - halfAp, (-dMacro) - tipDepth);
+                d = grikeRound > 0.15
+                    ? smaxPoly(d, -cutVor, halfAp * (0.45 + 1.45 * grikeRound))
+                    : chamferSub(d, cutVor, halfAp * 0.36);
+            }
+
+            if (splinter > 0.02 && vTaper > 0.001) {
+                float nearPrimary = smoothstep(0.44, 0.02, clv.x) * smoothstep(0.10, 0.58, vorBridge);
+                if (nearPrimary > 0.04) {
+                    float subScale = 2.35;
+                    vec3 subClv = evalFastCleavage3D((vp + w0v * 1.25) * subScale, 0.78, salt + 389);
+                    float subWallWorld = subClv.x / (vorScale * subScale);
+                    float subHalfAp = max((0.005 + 0.015 * strength) * splinter * apScale * nearPrimary * vTaper * (S / 6.0),
+                                          voxelSize * 0.34 * splinter * nearPrimary * vTaper);
+                    if (subHalfAp > 0.0010) {
+                        float cutSub = max(subWallWorld - subHalfAp, (-dMacro) - tipDepth * 0.58);
+                        d = chamferSub(d, cutSub, subHalfAp * 0.34);
+                    }
+                }
+            }
+
+            if (d > prevD + 0.0006) {
+                float grooveMask = clamp((d - prevD) / max(0.015, surfHalfAp * 1.1), 0.0, 1.0);
+                col = mix(col, col * vec3(0.42, 0.40, 0.38) + vec3(0.04, 0.03, 0.02), grooveMask * 0.85);
+            }
+        }
+    }
+
+    // (3) Hierarchical 90° T-Junction Thermal Crazing Cracks
+    else if (typeCode == 3) {
+        float spacing = max(0.18, w0.z);
+        float skinDepth = w0.w;
+        float apScale = w1.x;
+        float dirBias = w1.y;
+        float tier2W = w1.z;
+        float grikeRound = w1.w;
+        float angleRad = w2.x;
+        float thermalNorm = max(0.2, w2.w);
+
+        float ndots = max(0.0, dot(N, uSunDir));
+        float sunGate = clamp(pow(ndots, 1.25) + 0.14, 0.0, 1.0);
+        float insol = mix(1.0, sunGate, dirBias) * thermalNorm;
+        float tipDepth = skinDepth * clamp(0.32 + 0.68 * insol, 0.18, 1.40);
+
+        if (insol > 0.02 && dMacro > -(tipDepth + skinDepth * 0.55) && dMacro < S * 0.045) {
+            vec3 aN = abs(N);
+            vec3 uvwCoord;
+            if (aN.y >= aN.x && aN.y >= aN.z)      uvwCoord = vec3(lp.x, lp.z, lp.y);
+            else if (aN.x >= aN.z)                  uvwCoord = vec3(lp.z, lp.y, lp.x);
+            else                                    uvwCoord = vec3(lp.x, lp.y, lp.z);
+
+            float ca = cos(angleRad), sa = sin(angleRad);
+            float u = uvwCoord.x * ca - uvwCoord.y * sa;
+            float v = uvwCoord.x * sa + uvwCoord.y * ca;
+
+            vec4 c90 = evalOrganic90Crazing3D(u, v, uvwCoord.z, spacing, salt + 211);
+            float vTaper = max(0.0, 1.0 + min(0.0, d) / max(0.05, tipDepth));
+            float gFlare = 1.0 + 1.25 * grikeRound * smoothstep(-S * 0.05, 0.0, d);
+            float rawAp = spacing * 0.072 * strength * apScale * insol * gFlare;
+            float surfHalfAp = max(rawAp, voxelSize * 0.44 * min(1.0, strength));
+            float prevD = d;
+
+            if (surfHalfAp > 0.0014 && vTaper > 0.001) {
+                float ap1 = surfHalfAp * c90.z * vTaper;
+                float ap2 = surfHalfAp * c90.w * tier2W * vTaper;
+                float cut1 = c90.x - ap1;
+                float cut2 = tier2W > 0.01 ? (c90.y * 1.12 - ap2) : 1e6;
+                float cutOrganic = min(cut1, cut2);
+                float effAp = max(ap1, ap2);
+                float cut90 = max(cutOrganic, (-dMacro) - tipDepth);
+                d = grikeRound > 0.15
+                    ? smaxPoly(d, -cut90, effAp * (0.42 + 1.45 * grikeRound))
+                    : chamferSub(d, cut90, effAp * 0.35);
+            }
+
+            if (d > prevD + 0.0006) {
+                float grooveMask = clamp((d - prevD) / max(0.014, surfHalfAp * 1.15), 0.0, 1.0);
+                col = mix(col, col * vec3(0.46, 0.42, 0.38) + vec3(0.03, 0.02, 0.01), grooveMask * 0.82);
+            }
+        }
+    }
+
+    // (4) Basic Rock Weathering: Sedimentary Strata Ledges, Crag Relief, Grain & Rind Patina
+    else if (typeCode == 4) {
+        float strataStr = w0.z;
+        float strataFreq = w0.w;
+        float cragRough = w1.x;
+        float microGrain = w1.y;
+        float edgeSoften = w1.z;
+        float tiltRad = w1.w;
+        float patinaStr = w2.x;
+
+        float band = S * 0.14;
+        if (abs(dMacro) < band) {
+            float env = smoothstep(band, 0.0, abs(dMacro));
+            float ct = cos(tiltRad), st = sin(tiltRad);
+            float bedCoord = (lp.y * ct + lp.x * st) * (strataFreq / S)
+                           + 0.48 * scalarField3D(vec3(lp.x * (1.6 / S), lp.y * (2.2 / S), lp.z * (1.6 / S)), salt + 149);
+            float strataWave = sin(bedCoord * 6.2831853) * 0.68 + sin(bedCoord * 12.5663706 + 0.7) * 0.32;
+            float strataDisp = S * 0.022 * strataStr * strataWave * (1.0 - 0.55 * abs(N.y));
+
+            float cragN = abs(scalarField3D(lp * (2.2 / S), salt + 113)) * 2.0 - 1.0;
+            float cragDisp = S * 0.020 * cragRough * cragN;
+            float grainN = scalarField3D(lp * (5.6 / S), salt + 127);
+            float grainDisp = S * 0.0085 * microGrain * grainN;
+            float softInward = S * 0.014 * edgeSoften * max(0.0, 0.5 + 0.5 * cragN);
+
+            d += (strataDisp + cragDisp + grainDisp + softInward) * strength * env;
+
+            if (patinaStr > 0.01) {
+                float pW = clamp(patinaStr * strength * env, 0.0, 0.90);
+                float bandTint = 0.5 + 0.5 * strataWave;
+                float upWeath = smoothstep(-0.15, 0.75, N.y);
+                float ironN = 0.5 + 0.5 * scalarField3D(vec3(lp.x * (2.8 / S), lp.y * (2.0 / S), lp.z * (2.8 / S)), salt + 173);
+                vec3 patCol = clamp(
+                    col * (vec3(0.86, 0.84, 0.82) + vec3(0.24, 0.20, 0.14) * bandTint)
+                    + vec3(0.06, 0.02, -0.04) * ironN
+                    - vec3(0.06, 0.04, 0.05) * upWeath,
+                    vec3(0.04), vec3(0.96)
+                );
+                col = mix(col, patCol, pW * 0.72);
+            }
+        }
+    }
+
+    // (5) Chemical Dissolution: Basal Groundwater Undercut Notch, Acid Rounding & Solute Pitting
+    else if (typeCode == 5) {
+        float notchDepth = w0.z;
+        float notchHeight = w0.w;
+        float cornerRound = w1.x;
+        float solPit = w1.y;
+        float stainStr = w1.z;
+
+        if (dMacro > -S * 0.14 && dMacro < S * 0.05) {
+            float env = smoothstep(S * 0.05, -S * 0.02, dMacro) * smoothstep(-S * 0.14, -S * 0.02, dMacro);
+            float stain = 0.0;
+
+            if (notchDepth > 0.01 && yFrac < notchHeight * 2.8) {
+                float yRel = (yFrac - notchHeight) / max(0.035, notchHeight * 0.72);
+                float notchBell = exp(-yRel * yRel);
+                float bedMod = 0.76 + 0.24 * sin(lp.y * (11.0 / S) + 1.1 * scalarField3D(lp * (1.5 / S), salt + 701));
+                float sideGate = smoothstep(0.85, 0.15, abs(N.y));
+                d += S * 0.068 * notchDepth * strength * notchBell * bedMod * sideGate;
+                stain = max(stain, clamp(notchBell * notchDepth * strength, 0.0, 1.0));
+            }
+
+            if (cornerRound > 0.01 || solPit > 0.01) {
+                float pitN = scalarField3D(lp * (4.2 / S), salt + 713);
+                float pitCup = smoothstep(0.05, 0.72, pitN) * solPit;
+                d += S * (0.018 * cornerRound * (0.45 + 0.55 * max(0.0, N.y)) + 0.016 * pitCup) * strength * env;
+                stain = max(stain, pitCup * 0.65 * strength);
+            }
+
+            if (stainStr > 0.01 && stain > 0.01) {
+                float sW = clamp(stain * stainStr * 0.78, 0.0, 0.88);
+                vec3 stainCol = clamp(col * vec3(0.78, 0.64, 0.48) + vec3(0.16, 0.06, 0.01), vec3(0.0), vec3(0.95));
+                col = mix(col, stainCol, sW);
+            }
+        }
+    }
+
+    // (6) Pure-SDF Clustered 2-Tier Honeycomb Tafoni Caves
+    else if (typeCode == 6) {
+        float cavScale = w0.z;
+        float cavDepth = w0.w;
+        float shelterBias = w1.x;
+        float hMin = w1.y;
+        float hMax = w1.z;
+        float tier2W = w1.w;
+        float ribThick = w2.x;
+        float stainStr = w2.w;
+
+        if (dMacro > -S * 0.095 * cavDepth && dMacro < S * 0.045) {
+            float shelterGate = mix(1.0, smoothstep(0.65, -0.05, N.y), shelterBias);
+            float heightZone = smoothstep(hMin - 0.04, hMin + 0.06, yFrac)
+                             * smoothstep(hMax + 0.08, hMax - 0.14, yFrac);
+            float patchN = scalarField3D(vec3(lp.x * (1.15 / S), lp.y * (1.55 / S), lp.z * (1.15 / S)), salt + 719);
+            float colonyGate = smoothstep(-0.22 + (1.0 - min(1.0, strength)) * 0.34, 0.30, patchN) * shelterGate * heightZone;
+
+            if (colonyGate > 0.02) {
+                float chemStain = 0.0;
+                float ts1 = (4.8 / S) * cavScale;
+                float twx = 0.20 * scalarField3D(lp * (ts1 * 0.5), salt + 727);
+                float twz = 0.20 * scalarField3D(lp * (ts1 * 0.5) + vec3(3.9, -2.4, 0.0), salt + 731);
+                vec3 tc1 = evalFastCleavage3D(vec3(lp.x * ts1 + twx, lp.y * ts1 * 1.38, lp.z * ts1 + twz), 0.58, salt + 733);
+
+                float cellAct1 = 0.72 + 0.28 * (0.5 + 0.5 * tc1.y);
+                float rPit1 = (0.43 * (0.62 + 0.38 * min(1.0, strength)) * cellAct1 * (0.55 + 0.45 * colonyGate)) / ts1;
+                float tRib1 = (0.105 * ribThick) / ts1;
+                float maxDepth1 = S * (0.022 + 0.032 * min(1.2, strength)) * cavDepth * colonyGate * cellAct1;
+
+                float dBowl1 = smaxPoly(smaxPoly((tc1.z / ts1) - rPit1, tRib1 - (tc1.x / ts1), 0.055), (-dMacro) - maxDepth1, 0.055);
+                float prevD = d;
+                d = smaxPoly(d, -dBowl1, 0.045 + 0.024 * min(1.0, strength));
+                if (d > prevD + 0.0015) chemStain = max(chemStain, clamp((d - prevD) * 14.0, 0.0, 0.92));
+
+                if (tier2W > 0.02) {
+                    float ts2 = (9.0 / S) * cavScale;
+                    vec3 tc2 = evalFastCleavage3D(vec3(lp.x * ts2 - twz, lp.y * ts2 * 1.32, lp.z * ts2 + twx), 0.58, salt + 751);
+                    float cellAct2 = smoothstep(-0.30, 0.25, tc2.y) * tier2W;
+                    if (cellAct2 > 0.02) {
+                        float rPit2 = (0.40 * (0.55 + 0.45 * min(1.0, strength)) * cellAct2 * colonyGate) / ts2;
+                        float tRib2 = (0.105 * ribThick) / ts2;
+                        float maxDepth2 = S * (0.011 + 0.017 * min(1.2, strength)) * cavDepth * colonyGate * cellAct2;
+                        float dBowl2 = smaxPoly(smaxPoly((tc2.z / ts2) - rPit2, tRib2 - (tc2.x / ts2), 0.032), (-dMacro) - maxDepth2, 0.032);
+                        float prevD2 = d;
+                        d = smaxPoly(d, -dBowl2, 0.026 + 0.014 * min(1.0, strength));
+                        if (d > prevD2 + 0.001) chemStain = max(chemStain, clamp((d - prevD2) * 18.0, 0.0, 0.85));
+                    }
+                }
+
+                if (stainStr > 0.01 && chemStain > 0.01) {
+                    float sW = clamp(chemStain * stainStr * 0.78, 0.0, 0.85);
+                    col = mix(col, col * vec3(0.55, 0.46, 0.36) + vec3(0.14, 0.06, 0.02), sW);
+                }
+            }
+        }
+    }
+
+    // (7) Pure-SDF Rainwater Rillenkarren Vertical Solution Flutes & Summit Gnamma Pans
+    else if (typeCode == 7) {
+        float fluteFreq = w0.z;
+        float fluteDepth = w0.w;
+        float rainBias = w1.x;
+        float gnamma = w1.y;
+        float crestSharp = w1.z;
+        float hMin = w1.w;
+        float stainStr = w2.x;
+
+        if (dMacro > -S * 0.090 * fluteDepth && dMacro < S * 0.045) {
+            float rainGate = mix(1.0, smoothstep(-0.12, 0.38, N.y), rainBias)
+                           * smoothstep(hMin - 0.05, hMin + 0.16, yFrac);
+            float stain = 0.0;
+            float crestMask = 0.0;
+
+            if (rainGate > 0.01) {
+                float kw = S * 0.018;
+                float kx = lp.x + kw * scalarField3D(vec3(lp.x * (1.6 / S), lp.y * (0.40 / S), lp.z * (1.6 / S)), salt + 769);
+                float kz = lp.z + kw * scalarField3D(vec3(lp.x * (1.6 / S) + 4.7, lp.y * (0.40 / S) - 2.3, lp.z * (1.6 / S)), salt + 773);
+
+                float fk1 = (10.2 / S) * fluteFreq;
+                float fk2 = (21.5 / S) * fluteFreq;
+                float u1 = pow(smoothstep(0.02, 0.66, abs(scalarField3D(vec3(kx * fk1, lp.y * fk1 * 0.05, kz * fk1), salt + 787))), 1.0 / max(0.35, crestSharp));
+                float u2 = smoothstep(0.02, 0.66, abs(scalarField3D(vec3(kx * fk2 + 2.9, lp.y * fk2 * 0.05, kz * fk2 - 1.7), salt + 797)));
+
+                float depthFade = smoothstep(-S * 0.075 * fluteDepth, 0.0, dMacro);
+                d += S * (0.034 * u1 + 0.014 * u2) * fluteDepth * strength * rainGate * depthFade;
+                crestMask = (1.0 - u1) * rainGate * min(1.0, strength);
+                stain = max(stain, u1 * rainGate * min(1.0, strength) * 0.65);
+            }
+
+            if (gnamma > 0.02) {
+                float benchGate = smoothstep(0.72, 0.94, N.y) * smoothstep(hMin + 0.08, hMin + 0.28, yFrac);
+                if (benchGate > 0.01) {
+                    float gs = (3.8 / S) * fluteFreq;
+                    vec3 gc = evalFastCleavage3D(vec3(lp.x * gs, lp.y * gs * 0.35, lp.z * gs), 0.58, salt + 809);
+                    float rPan = (0.38 * (0.60 + 0.40 * min(1.0, strength)) * benchGate * gnamma) / gs;
+                    float panMaxD = S * 0.025 * fluteDepth * strength * gnamma * benchGate;
+                    float dPan = smaxPoly(smaxPoly((gc.z / gs) - rPan, (0.11 / gs) - (gc.x / gs), 0.04), (-dMacro) - panMaxD, 0.035);
+                    d = smaxPoly(d, -dPan, 0.032);
+                    if (-dPan > -0.01) stain = max(stain, 0.70 * gnamma * benchGate);
+                }
+            }
+
+            if (stainStr > 0.01 || crestMask > 0.02) {
+                float sW = clamp(stain * stainStr * 0.62, 0.0, 0.72);
+                col = mix(col, col * vec3(0.64, 0.66, 0.68), sW);
+                if (crestMask > 0.02) {
+                    col = mix(col, clamp(col + vec3(0.14, 0.14, 0.13), vec3(0.0), vec3(0.98)), clamp(crestMask * 0.28, 0.0, 0.35));
+                }
+            }
+        }
+    }
+
+    outSdf = vec4(d, col);
+}
+`;
+
 const ROCK2_RAYMARCH_FS = `#version 300 es
 precision highp float;
 precision highp sampler3D;
@@ -1327,6 +1980,7 @@ export class RockFormation2Viewport
         this.bakeProg = this._linkProgram(FULLSCREEN_VS, ROCK2_BAKE_FS);
         this.faultModProg = this._linkProgram(FULLSCREEN_VS, ROCK2_FAULT_MOD_FS);
         this.sculptModProg = this._linkProgram(FULLSCREEN_VS, ROCK2_SCULPT_MOD_FS);
+        this.weatheringModProg = this._linkProgram(FULLSCREEN_VS, ROCK2_WEATHERING_MOD_FS);
         this.combineVolProg = this._linkProgram(FULLSCREEN_VS, ROCK2_COMBINE_VOL_FS);
         this.rayProg = this._linkProgram(FULLSCREEN_VS, ROCK2_RAYMARCH_FS);
         this.boolOverlayProg = this._linkProgram(FULLSCREEN_VS, ROCK2_BOOL_OVERLAY_FS);
@@ -1342,6 +1996,8 @@ export class RockFormation2Viewport
         this.faultBlockTex = this._create2DDataTex();
         this.sculptMetaTex = this._create2DDataTex();
         this.sculptDabTex = this._create2DDataTex();
+        this.weatheringTex = this._create2DDataTex();
+        this.weatheringGpu = null;
 
         this.sdfVolTexA = this._create3DVolumeTex(this.volRes);
         this.sdfVolTexB = this._create3DVolumeTex(this.volRes);
@@ -1431,6 +2087,13 @@ export class RockFormation2Viewport
 
         gl.bindTexture(gl.TEXTURE_2D, this.sculptDabTex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, packed.sculptDabTexWidth, packed.sculptDabTexHeight, 0, gl.RGBA, gl.FLOAT, packed.sculptDabTexData);
+
+        this.weatheringGpu = packed.weathering || null;
+        if (this.weatheringGpu)
+        {
+            gl.bindTexture(gl.TEXTURE_2D, this.weatheringTex);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, this.weatheringGpu.texWidth, this.weatheringGpu.texHeight, 0, gl.RGBA, gl.FLOAT, this.weatheringGpu.layerData);
+        }
 
         if (this.gpuVolBakeSupported)
         {
@@ -1541,6 +2204,37 @@ export class RockFormation2Viewport
         this._runVolumeSlices(this.faultModProg, targetVol);
     }
 
+    _bakeWeatheringSubpass(targetVol, srcVol, macroVol, wIndex)
+    {
+        const gl = this.gl;
+        const wg = this.weatheringGpu;
+        if (!wg) return;
+
+        gl.useProgram(this.weatheringModProg);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_3D, srcVol);
+        gl.uniform1i(gl.getUniformLocation(this.weatheringModProg, 'uSrcVol'), 0);
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_3D, macroVol);
+        gl.uniform1i(gl.getUniformLocation(this.weatheringModProg, 'uMacroVol'), 1);
+
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, this.weatheringTex);
+        gl.uniform1i(gl.getUniformLocation(this.weatheringModProg, 'uWeatheringTex'), 2);
+
+        gl.uniform1i(gl.getUniformLocation(this.weatheringModProg, 'uWeatheringIndex'), wIndex);
+        gl.uniform3fv(gl.getUniformLocation(this.weatheringModProg, 'uVolMin'), this.volMin);
+        gl.uniform3fv(gl.getUniformLocation(this.weatheringModProg, 'uVolMax'), this.volMax);
+        gl.uniform1f(gl.getUniformLocation(this.weatheringModProg, 'uScaleS'), wg.scaleS);
+        gl.uniform3fv(gl.getUniformLocation(this.weatheringModProg, 'uCenter'), wg.center);
+        gl.uniform3fv(gl.getUniformLocation(this.weatheringModProg, 'uSpan'), wg.span);
+        gl.uniform3fv(gl.getUniformLocation(this.weatheringModProg, 'uDims'), wg.dims);
+        gl.uniform3fv(gl.getUniformLocation(this.weatheringModProg, 'uSunDir'), wg.sunDir);
+
+        this._runVolumeSlices(this.weatheringModProg, targetVol);
+    }
+
     _bakeCombineVolSubpass(targetVol, prevVol, layerVol, hasPrevVol, combineOp, blendRadius)
     {
         const gl = this.gl;
@@ -1645,8 +2339,26 @@ export class RockFormation2Viewport
             this._bakePlainSubpass(this.boolVolTex, this.sdfVolScratchA, false, 0, this.numBooleanLayers, false, true);
         }
 
+        // Dedicated Post-Geometry Weathering & Erosion Layer Stack (ping-pongs Scratch A/B while keeping `macroVol` pure!)
+        if (this.weatheringGpu && this.weatheringGpu.layerCount > 0)
+        {
+            const macroVol = this.sdfVolTex;
+            let wSrc = macroVol;
+            let wDst = this.sdfVolScratchA;
+            let wAlt = this.sdfVolScratchB;
+            for (let wi = 0; wi < this.weatheringGpu.layerCount; wi++)
+            {
+                this._bakeWeatheringSubpass(wDst, wSrc, macroVol, wi);
+                wSrc = wDst;
+                const swap = wDst; wDst = wAlt; wAlt = swap;
+            }
+            this.sdfVolTex = wSrc;
+        }
+
         gl.activeTexture(gl.TEXTURE3);
         gl.bindTexture(gl.TEXTURE_3D, null);
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, null);
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_3D, null);
         gl.activeTexture(gl.TEXTURE0);

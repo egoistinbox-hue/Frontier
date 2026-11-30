@@ -79,6 +79,17 @@ import {
     ROCK2_STARTER_STACKS,
     ROCK2_ROCK_POOL_OPTIONS,
     ROCK2_ARCH_SPLINE_PRESETS,
+    ROCK2_WEATHERING_CLIMATES,
+    ROCK2_WEATHERING_CLIMATE_OPTIONS,
+    ROCK2_WEATHERING_LAYER_CATALOG,
+    ROCK2_WEATHERING_PRESETS,
+    getRock2WeatheringSpec,
+    getRock2WeatheringPreset,
+    createDefaultRock2WeatheringSim,
+    stepRock2WeatheringSimulation,
+    createRock2WeatheringLayer,
+    cloneRock2WeatheringLayer,
+    buildRock2WeatheringPresetLayers,
     isRock2ModifierType,
     isRock2BooleanLayer,
     isRock2BooleanCombineMode,
@@ -146,12 +157,26 @@ class TerrainWorldStudioApp
             savedOpenState: null
         };
 
-        // ---- RockFormation 2.0 Composable Pure-SDF Plain Rock Layer Stack State ----
+        // ---- RockFormation 2.0 Composable Pure-SDF Rock Outliner + Separate Weathering & Erosion Layer Stack ----
         const InitRock2Stack = createDefaultRock2Document('stack-cliff-outcrop');
+        const ReqWthPreset = UrlParams.get('wpreset');
+        if (ReqWthPreset && ROCK2_WEATHERING_PRESETS.some(p => p.id === ReqWthPreset))
+        {
+            const Wp = getRock2WeatheringPreset(ReqWthPreset);
+            InitRock2Stack.weatheringPresetId = Wp.id;
+            InitRock2Stack.weatheringStack = buildRock2WeatheringPresetLayers(Wp.id);
+            InitRock2Stack.weatheringSim = createDefaultRock2WeatheringSim({
+                climate: Wp.climate || 'desert_thermal',
+                ...(Wp.simOverrides || {})
+            });
+            stepRock2WeatheringSimulation(InitRock2Stack.weatheringSim, 0);
+        }
         this.rock2 = {
             stack: InitRock2Stack,
             selectedLayerId: InitRock2Stack.layers[0]?.id || null,
             selectedInstanceIndex: -1,
+            inspectorPanel: ReqWthPreset ? 'weathering' : 'outliner', // 'outliner' (geometry object) | 'weathering' (dedicated weathering & erosion stack)
+            selectedWeatheringLayerId: InitRock2Stack.weatheringStack[0]?.id || null,
             compiled: null,
             qefMesh: null,
             qefStats: null,
@@ -1671,6 +1696,18 @@ class TerrainWorldStudioApp
         {
             if (this.workspaceMode === 'rock2')
             {
+                if (this.rock2.inspectorPanel === 'weathering')
+                {
+                    const WLyr = this._getSelectedRock2WeatheringLayer();
+                    if (WLyr && E.target.value.trim())
+                    {
+                        this._pushRock2UndoSnapshot();
+                        WLyr.name = E.target.value.trim();
+                        this.refreshChrome();
+                        this.rebuildInspector();
+                    }
+                    return;
+                }
                 const Layer = this._getSelectedRock2Layer();
                 if (Layer && E.target.value.trim())
                 {
@@ -1694,6 +1731,20 @@ class TerrainWorldStudioApp
         {
             if (this.workspaceMode === 'rock2')
             {
+                if (this.rock2.inspectorPanel === 'weathering')
+                {
+                    const WLyr = this._getSelectedRock2WeatheringLayer();
+                    if (WLyr)
+                    {
+                        this._pushRock2UndoSnapshot();
+                        WLyr.enabled = E.target.checked;
+                        this._rebuildRock2StackNow(false);
+                        this._syncRock2ToolbarButtons();
+                        this.refreshChrome();
+                        this.rebuildInspector();
+                    }
+                    return;
+                }
                 const Layer = this._getSelectedRock2Layer();
                 if (Layer)
                 {
@@ -4482,6 +4533,21 @@ class TerrainWorldStudioApp
             this._cleanRock2FloatingSdfs();
         });
 
+        document.getElementById('rock2-weathering-btn')?.addEventListener('click', () =>
+        {
+            const NextPanel = this.rock2.inspectorPanel === 'weathering' ? 'outliner' : 'weathering';
+            this._setRock2InspectorPanel(NextPanel);
+        });
+
+        document.querySelectorAll('#rock2-panel-tabs .rock2-panel-tab').forEach(Btn =>
+        {
+            Btn.addEventListener('click', () =>
+            {
+                const Target = Btn.dataset.r2panel === 'weathering' ? 'weathering' : 'outliner';
+                this._setRock2InspectorPanel(Target);
+            });
+        });
+
         WireBtn?.addEventListener('click', () =>
         {
             if (!this.rock2View) return;
@@ -4643,6 +4709,20 @@ class TerrainWorldStudioApp
             BoolGhostsBtn.classList.toggle('active', ShowBool);
             BoolGhostsBtn.textContent = BoolCount > 0 ? `Bool Ghosts (${BoolCount})` : 'Bool Ghosts';
         }
+        const WthActive = this.rock2?.compiled?.compiledWeathering?.activeCount || 0;
+        const WthTotal = this.rock2?.stack?.weatheringStack?.length || 0;
+        const WthBtn = document.getElementById('rock2-weathering-btn');
+        if (WthBtn)
+        {
+            WthBtn.classList.toggle('active', this.rock2?.inspectorPanel === 'weathering' || WthActive > 0);
+            WthBtn.textContent = WthActive > 0 ? `Weathering Stack (${WthActive})` : 'Weathering Stack';
+        }
+        const WthCountEl = document.getElementById('rock2-weathering-count');
+        if (WthCountEl) WthCountEl.textContent = String(WthActive > 0 ? WthActive : WthTotal);
+        document.querySelectorAll('#rock2-panel-tabs .rock2-panel-tab').forEach(Tab =>
+        {
+            Tab.classList.toggle('active', Tab.dataset.r2panel === (this.rock2?.inspectorPanel || 'outliner'));
+        });
         const WireBtn = document.getElementById('rock2-wire-btn');
         if (WireBtn)
         {
@@ -4891,6 +4971,11 @@ class TerrainWorldStudioApp
             this.rock2.selectedLayerId = Restored.layers[0]?.id || null;
             this.rock2.selectedInstanceIndex = -1;
         }
+        const WStack = Restored.weatheringStack || [];
+        if (!WStack.some(W => W.id === this.rock2.selectedWeatheringLayerId))
+        {
+            this.rock2.selectedWeatheringLayerId = WStack[0]?.id || null;
+        }
         if (this.rock2View) this.rock2View.selectedInstanceIndex = this.rock2.selectedInstanceIndex ?? -1;
         this._rebuildRock2StackNow(false);
         this._syncRock2ToolbarButtons();
@@ -4905,6 +4990,134 @@ class TerrainWorldStudioApp
         return Layers.find(L => L.id === this.rock2.selectedLayerId) || Layers[0] || null;
     }
 
+    _getSelectedRock2WeatheringLayer()
+    {
+        const WStack = this.rock2?.stack?.weatheringStack || [];
+        return WStack.find(W => W.id === this.rock2.selectedWeatheringLayerId) || WStack[0] || null;
+    }
+
+    _setRock2InspectorPanel(Panel = 'outliner')
+    {
+        this.rock2.inspectorPanel = Panel === 'weathering' ? 'weathering' : 'outliner';
+        this._syncRock2ToolbarButtons();
+        if (this.workspaceMode === 'rock2') this.rebuildInspector();
+    }
+
+    /**
+     * Applies a Rock Formation 1.0 Weathering Preset (Cracks, Onion-Skin Exfoliation, Thermal 90°,
+     * Basic Weathering, Karst Tafoni & Karren, etc.) directly onto `doc.weatheringStack`
+     * WITHOUT touching `doc.layers` (the Scene Outliner)!
+     */
+    _applyRock2WeatheringPreset(PresetId = 'plain')
+    {
+        const Stack = this.rock2?.stack;
+        if (!Stack) return;
+        this._pushRock2UndoSnapshot();
+        const Preset = getRock2WeatheringPreset(PresetId);
+        Stack.weatheringPresetId = Preset.id;
+        Stack.weatheringStack = buildRock2WeatheringPresetLayers(Preset.id);
+        Stack.weatheringSim = createDefaultRock2WeatheringSim({
+            ...(Stack.weatheringSim || {}),
+            climate: Preset.climate || Stack.weatheringSim?.climate || 'desert_thermal',
+            ...(Preset.simOverrides || {})
+        });
+        stepRock2WeatheringSimulation(Stack.weatheringSim, 0);
+        this.rock2.selectedWeatheringLayerId = Stack.weatheringStack[0]?.id || null;
+        this.rock2.inspectorPanel = 'weathering';
+        this._rebuildRock2StackNow(false);
+        this._syncRock2ToolbarButtons();
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
+    _addRock2WeatheringLayer(LayerType = 'basic_weathering')
+    {
+        const Stack = this.rock2?.stack;
+        if (!Stack) return;
+        this._pushRock2UndoSnapshot();
+        if (!Array.isArray(Stack.weatheringStack)) Stack.weatheringStack = [];
+        const NewLyr = createRock2WeatheringLayer(LayerType);
+        Stack.weatheringStack.push(NewLyr);
+        Stack.weatheringPresetId = 'custom';
+        this.rock2.selectedWeatheringLayerId = NewLyr.id;
+        this.rock2.inspectorPanel = 'weathering';
+        this._rebuildRock2StackNow(false);
+        this._syncRock2ToolbarButtons();
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
+    _duplicateRock2WeatheringLayer(LayerId)
+    {
+        const Stack = this.rock2?.stack;
+        if (!Stack || !Array.isArray(Stack.weatheringStack)) return;
+        const Idx = Stack.weatheringStack.findIndex(W => W.id === LayerId);
+        if (Idx < 0) return;
+        this._pushRock2UndoSnapshot();
+        const Copy = cloneRock2WeatheringLayer(Stack.weatheringStack[Idx]);
+        Stack.weatheringStack.splice(Idx + 1, 0, Copy);
+        Stack.weatheringPresetId = 'custom';
+        this.rock2.selectedWeatheringLayerId = Copy.id;
+        this._rebuildRock2StackNow(false);
+        this._syncRock2ToolbarButtons();
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
+    _moveRock2WeatheringLayer(LayerId, Dir)
+    {
+        const Stack = this.rock2?.stack;
+        if (!Stack || !Array.isArray(Stack.weatheringStack)) return;
+        const Idx = Stack.weatheringStack.findIndex(W => W.id === LayerId);
+        const NextIdx = Idx + Dir;
+        if (Idx < 0 || NextIdx < 0 || NextIdx >= Stack.weatheringStack.length) return;
+        this._pushRock2UndoSnapshot();
+        const [Item] = Stack.weatheringStack.splice(Idx, 1);
+        Stack.weatheringStack.splice(NextIdx, 0, Item);
+        Stack.weatheringPresetId = 'custom';
+        this._rebuildRock2StackNow(false);
+        this._syncRock2ToolbarButtons();
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
+    _deleteRock2WeatheringLayer(LayerId)
+    {
+        const Stack = this.rock2?.stack;
+        if (!Stack || !Array.isArray(Stack.weatheringStack)) return;
+        const Idx = Stack.weatheringStack.findIndex(W => W.id === LayerId);
+        if (Idx < 0) return;
+        this._pushRock2UndoSnapshot();
+        Stack.weatheringStack.splice(Idx, 1);
+        Stack.weatheringPresetId = Stack.weatheringStack.length ? 'custom' : 'plain';
+        if (this.rock2.selectedWeatheringLayerId === LayerId)
+        {
+            this.rock2.selectedWeatheringLayerId = Stack.weatheringStack[Math.max(0, Idx - 1)]?.id || null;
+        }
+        this._rebuildRock2StackNow(false);
+        this._syncRock2ToolbarButtons();
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
+    _stepRock2WeatheringSim(DeltaYears = 100)
+    {
+        const Stack = this.rock2?.stack;
+        if (!Stack) return;
+        this._pushRock2UndoSnapshot();
+        if (!Stack.weatheringSim) Stack.weatheringSim = createDefaultRock2WeatheringSim();
+        if (DeltaYears === 0)
+        {
+            Stack.weatheringSim.exposureYears = 0;
+            Stack.weatheringSim.simStepCount = 0;
+        }
+        stepRock2WeatheringSimulation(Stack.weatheringSim, DeltaYears);
+        this._rebuildRock2StackNow(false);
+        this._syncRock2ToolbarButtons();
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
     _selectRock2StarterStack(StarterId)
     {
         this._pushRock2UndoSnapshot();
@@ -4912,6 +5125,7 @@ class TerrainWorldStudioApp
         this.rock2.stack = Next;
         this.rock2.selectedLayerId = Next.layers[0]?.id || null;
         this.rock2.selectedInstanceIndex = -1;
+        this.rock2.selectedWeatheringLayerId = Next.weatheringStack[0]?.id || null;
         if (this.rock2View) this.rock2View.selectedInstanceIndex = -1;
         this._rebuildRock2StackNow(true);
         this._syncRock2ToolbarButtons();
@@ -5174,32 +5388,39 @@ class TerrainWorldStudioApp
         const HasSolo = HasSoloRock || HasSoloMod;
 
         const LeftTitle = document.getElementById('left-panel-title');
-        if (LeftTitle) LeftTitle.textContent = 'Layer Stack';
+        if (LeftTitle) LeftTitle.textContent = 'Outliner';
         const StatLbl1 = document.getElementById('stat-label-1');
         const StatLbl2 = document.getElementById('stat-label-2');
-        if (StatLbl1) StatLbl1.textContent = 'Layers ON';
-        if (StatLbl2) StatLbl2.textContent = 'Plain Blocks';
+        if (StatLbl1) StatLbl1.textContent = 'Objects ON';
+        if (StatLbl2) StatLbl2.textContent = 'Primitives';
         const SearchInp = document.getElementById('scene-search');
-        if (SearchInp) SearchInp.placeholder = 'Filter stack, rocks or fault modifiers…';
+        if (SearchInp) SearchInp.placeholder = 'Filter outliner rocks, booleans or faults…';
         const ActiveModCount = Compiled ? (Compiled.compiledModifiers?.length || 0) : 0;
+        const ActiveWthCount = Compiled ? (Compiled.compiledWeathering?.activeCount || 0) : 0;
         const LeftFoot = document.getElementById('left-footer-label');
-        if (LeftFoot) LeftFoot.textContent = ActiveModCount > 0
-            ? `Pure-SDF Stack · ${ActiveModCount} Kinematic Modifier${ActiveModCount === 1 ? '' : 's'}`
-            : 'Plain Rock SDF Stack · Composable Modifiers';
+        if (LeftFoot) LeftFoot.textContent = ActiveWthCount > 0
+            ? `Rock Outliner (Geometry) · Weathering Stack: ${ActiveWthCount} ON`
+            : (ActiveModCount > 0
+                ? `Rock Outliner · ${ActiveModCount} Kinematic Modifier${ActiveModCount === 1 ? '' : 's'}`
+                : 'Rock Outliner (Geometry) · Separate Weathering Stack');
         const StageTitle = document.getElementById('stage-bar-title');
-        if (StageTitle) StageTitle.textContent = 'RockFormation 2.0 · Layer Stack';
+        if (StageTitle) StageTitle.textContent = ActiveWthCount > 0
+            ? `RockFormation 2.0 · Outliner + Weathering Stack (${ActiveWthCount})`
+            : 'RockFormation 2.0 · Outliner & Weathering Stack';
         const InspFootL = document.getElementById('inspector-foot-left');
         const InspFootR = document.getElementById('inspector-foot-right');
-        if (InspFootL) InspFootL.textContent = ActiveModCount > 0 ? 'Pure-SDF · T⁻¹(p) Rigid Faults' : 'Plain Basic Rock SDF · Pure-SDF';
-        if (InspFootR) InspFootR.textContent = 'Composable Layer Stack';
+        if (InspFootL) InspFootL.textContent = ActiveWthCount > 0
+            ? `Pure-SDF · ${ActiveWthCount} Weathering Layer${ActiveWthCount === 1 ? '' : 's'} Active`
+            : (ActiveModCount > 0 ? 'Pure-SDF · T⁻¹(p) Rigid Faults' : 'Pure-SDF Rock Outliner + Weathering Stack');
+        if (InspFootR) InspFootR.textContent = this.rock2.inspectorPanel === 'weathering' ? 'Weathering & Erosion Stack' : 'Outliner Geometry Object';
 
         const ActiveLayerCount = (Compiled ? Compiled.compiledLayers.length : 0) + ActiveModCount;
         const TotalBlocks = Compiled ? Compiled.primitives.length : 0;
         document.getElementById('stat-terrains-on').textContent = String(ActiveLayerCount);
         document.getElementById('stat-layers-total').textContent = String(TotalBlocks);
         document.getElementById('outliner-subtitle').textContent = ActiveModCount > 0
-            ? `${Stack.layers.length} Nodes · ${TotalBlocks} Primitives · ${ActiveModCount} Fault Mod${ActiveModCount === 1 ? '' : 's'}`
-            : `${Stack.layers.length} Layer${Stack.layers.length === 1 ? '' : 's'} · ${TotalBlocks} Plain Primitives`;
+            ? `${Stack.layers.length} Outliner Nodes · ${TotalBlocks} Primitives · ${ActiveModCount} Mod${ActiveModCount === 1 ? '' : 's'}`
+            : `${Stack.layers.length} Outliner Object${Stack.layers.length === 1 ? '' : 's'} · ${TotalBlocks} Primitives`;
 
         const Outliner = document.getElementById('OutlinerContent');
         Outliner.innerHTML = '';
@@ -5207,7 +5428,7 @@ class TerrainWorldStudioApp
         const Group = MakeEl('div', 'tree-group');
         Group.appendChild(MakeEl('div', 'tree-group-title', [
             ConstructGlyph('Layers'),
-            MakeEl('span', '', HasSolo ? 'SDF Stack (SOLO ACTIVE)' : 'Ordered SDF Layer Stack (#01 → Top)'),
+            MakeEl('span', '', HasSolo ? 'Rock Outliner (SOLO ACTIVE)' : 'Rock Geometry Outliner (#01 → Top)'),
             MakeEl('span', 'group-count', String(Stack.layers.length))
         ]));
 
@@ -5248,6 +5469,7 @@ class TerrainWorldStudioApp
             {
                 this.rock2.selectedLayerId = Lyr.id;
                 this.rock2.selectedInstanceIndex = -1;
+                this.rock2.inspectorPanel = 'outliner';
                 if (this.rock2View)
                 {
                     this.rock2View.selectedInstanceIndex = -1;
@@ -5997,6 +6219,335 @@ class TerrainWorldStudioApp
         Content.appendChild(HistGrp.Group);
     }
 
+    _buildRock2WeatheringStackInspector(Content, Stack, IsQef, SavedOpen, OnLive, OnCommit)
+    {
+        if (!Array.isArray(Stack.weatheringStack)) Stack.weatheringStack = [];
+        if (!Stack.weatheringSim) Stack.weatheringSim = createDefaultRock2WeatheringSim();
+        const WStack = Stack.weatheringStack;
+        const Sim = Stack.weatheringSim;
+        const CompiledW = this.rock2.compiled?.compiledWeathering;
+        const ActiveCount = CompiledW?.activeCount || 0;
+        const HasSolo = WStack.some(W => W.enabled && W.solo);
+        const SelW = this._getSelectedRock2WeatheringLayer();
+        const SelIdx = SelW ? WStack.findIndex(W => W.id === SelW.id) : -1;
+        const SelSpec = SelW ? getRock2WeatheringSpec(SelW.type) : null;
+
+        // Sync Inspector Heading cleanly to the Weathering & Erosion Layer Stack (SEPARATE from Outliner!)
+        const Crumb = document.getElementById('inspector-crumb');
+        const ObjName = document.getElementById('object-name');
+        const ObjType = document.getElementById('object-type');
+        const ObjEn = document.getElementById('object-enabled');
+        const ObjSym = document.getElementById('object-symbol');
+        if (Crumb) Crumb.textContent = SelW
+            ? `Weathering Stack / #${String(SelIdx + 1).padStart(2, '0')} ${SelSpec.shortBadge}`
+            : 'Weathering & Erosion Layer Stack';
+        if (ObjName) ObjName.value = SelW ? SelW.name : 'Weathering & Erosion Stack';
+        if (ObjType) ObjType.textContent = SelW
+            ? `WEATHERING LAYER · ${SelSpec.shortBadge} · ${Sim.coupled && SelW.params?.simDriven !== false ? 'SIM-COUPLED' : 'PROCEDURAL'}`
+            : `SEPARATE FROM OUTLINER · ${ActiveCount} ACTIVE PASSES`;
+        if (ObjEn) ObjEn.checked = SelW ? !!SelW.enabled : (ActiveCount > 0);
+        if (ObjSym) { ObjSym.innerHTML = ''; ObjSym.appendChild(ConstructGlyph('Layers')); }
+
+        // Top KPI Trio
+        const Trio = MakeEl('div', 'kpi-trio', [
+            MakeEl('div', 'kpi-card highlight', [
+                MakeEl('span', 'kpi-label', 'Weathering Stack'),
+                MakeEl('strong', 'kpi-val', `${ActiveCount} / ${WStack.length}`),
+                MakeEl('span', 'kpi-sub', 'Separate from Outliner')
+            ]),
+            MakeEl('div', 'kpi-card', [
+                MakeEl('span', 'kpi-label', 'Erosion Sim Age'),
+                MakeEl('strong', 'kpi-val', `${Math.round(Sim.exposureYears || 0)} yr`),
+                MakeEl('span', 'kpi-sub', Sim.coupled ? 'Sim-Coupled ON' : 'Manual Only')
+            ]),
+            MakeEl('div', 'kpi-card', [
+                MakeEl('span', 'kpi-label', 'Outliner Objects'),
+                MakeEl('strong', 'kpi-val', String(Stack.layers.length)),
+                MakeEl('span', 'kpi-sub', 'Untouched macro base')
+            ])
+        ]);
+        Content.appendChild(Trio);
+
+        // 1. Rock Formation 1.0 Weathering Presets (Cracks, Onion-Skin Peel, Thermal 90°, Basic Weathering, Karst)
+        const PresTitle = 'Rock Formation Weathering Presets';
+        const PresGrp = MakePropertyGroup(
+            PresTitle,
+            'Mountain',
+            (Stack.weatheringPresetId || 'plain').toUpperCase(),
+            SavedOpen(PresTitle, true),
+            '1-click Rock Formation 1.0 weathering recipes (Cracks, Onion-Skin Exfoliation, Thermal 90° Crazing, Basic Weathering, Karst Tafoni & Karren). Populates ONLY the Weathering Stack — your Left Outliner geometry stays 100% untouched!'
+        );
+        const PresGrid = MakeEl('div', 'rock2-wth-preset-grid');
+        for (const P of ROCK2_WEATHERING_PRESETS)
+        {
+            const Btn = MakeEl('button', 'rock2-wth-preset-btn' + (Stack.weatheringPresetId === P.id ? ' active' : ''));
+            Btn.type = 'button';
+            Btn.title = P.subtitle;
+            Btn.append(
+                MakeEl('strong', '', P.name),
+                MakeEl('span', '', P.layers.length ? `${P.shortBadge} · ${P.layers.length} LAYER${P.layers.length === 1 ? '' : 'S'}` : 'CLEAR STACK')
+            );
+            Btn.addEventListener('click', () => this._applyRock2WeatheringPreset(P.id));
+            PresGrid.appendChild(Btn);
+        }
+        PresGrp.Body.appendChild(PresGrid);
+        Content.appendChild(PresGrp.Group);
+
+        // 2. Ordered Weathering & Erosion Layer Stack (#01 -> Top) + Add Weathering Layer Buttons
+        const StackTitle = 'Weathering & Erosion Layer Stack';
+        const StackGrp = MakePropertyGroup(
+            StackTitle,
+            'Layers',
+            HasSolo ? 'SOLO ACTIVE' : `${WStack.length} LAYER${WStack.length === 1 ? '' : 'S'}`,
+            SavedOpen(StackTitle, true),
+            'Dedicated ordered surface weathering & erosion pass stack (#01 → Top), separate from the Outliner. Stack Onion-Skin Exfoliation, Stress Cracks, Thermal 90° Crazing, Basic Weathering, Chemical Dissolution, Tafoni & Karren in any order.'
+        );
+
+        const ListEl = MakeEl('div', 'rock2-wth-stack-list');
+        if (WStack.length === 0)
+        {
+            ListEl.appendChild(MakeEl('div', 'rock2-wth-empty', 'No weathering layers yet — pick a Rock Formation preset above or click any + Weathering Layer below. Your Outliner rock geometry remains cleanly separate.'));
+        }
+        else
+        {
+            for (let I = 0; I < WStack.length; I++)
+            {
+                const WL = WStack[I];
+                const WSpec = getRock2WeatheringSpec(WL.type);
+                const IsSel = SelW && WL.id === SelW.id;
+                const IsMuted = !WL.enabled || (HasSolo && !WL.solo);
+
+                const Card = MakeEl('div', 'rock2-wth-card' + (IsSel ? ' selected' : '') + (IsMuted ? ' muted' : ''));
+                Card.addEventListener('click', () =>
+                {
+                    this.rock2.selectedWeatheringLayerId = WL.id;
+                    this._syncRock2ToolbarButtons();
+                    this.rebuildInspector();
+                });
+
+                const IdxBadge = MakeEl('span', 'rock2-layer-idx', `#${String(I + 1).padStart(2, '0')}`);
+                const Dot = MakeEl('span', 'rock2-tone-dot');
+                Dot.style.background = WSpec.accent;
+                const NameEl = MakeEl('span', 'rock2-layer-name', WL.name);
+                const TopRow = MakeEl('div', 'rock2-layer-top', [IdxBadge, Dot, NameEl]);
+
+                const TypePill = MakeEl('span', 'rock2-op-pill op-modifier', WSpec.shortBadge);
+                const StrTag = MakeEl('span', 'rock2-node-tag', `${Math.round((WL.params?.strength ?? 0.7) * 100)}%`);
+                const MetaItems = [TypePill, StrTag];
+                if (Sim.coupled && WL.params?.simDriven !== false)
+                {
+                    MetaItems.push(MakeEl('span', 'rock2-wth-sim-pill', 'SIM'));
+                }
+
+                const MkMini = (Txt, Cls, Title, Disabled, OnClick) =>
+                {
+                    const B = MakeEl('button', 'rock2-mini-btn ' + Cls, Txt);
+                    B.type = 'button';
+                    B.title = Title;
+                    B.disabled = !!Disabled;
+                    B.addEventListener('click', E => { E.stopPropagation(); OnClick(); });
+                    return B;
+                };
+
+                const ActRow = MakeEl('div', 'rock2-layer-actions', [
+                    MkMini(WL.enabled ? '●' : '○', WL.enabled ? 'eye-on' : '', 'Toggle Weathering Layer ON/OFF', false, () =>
+                    {
+                        this._pushRock2UndoSnapshot();
+                        WL.enabled = !WL.enabled;
+                        this._rebuildRock2StackNow(false);
+                        this._syncRock2ToolbarButtons();
+                        this.refreshChrome();
+                        this.rebuildInspector();
+                    }),
+                    MkMini('S', WL.solo ? 'solo-on' : '', 'Solo Weathering Layer', false, () =>
+                    {
+                        this._pushRock2UndoSnapshot();
+                        WL.solo = !WL.solo;
+                        this._rebuildRock2StackNow(false);
+                        this._syncRock2ToolbarButtons();
+                        this.refreshChrome();
+                        this.rebuildInspector();
+                    }),
+                    MkMini('↑', '', 'Move Earlier in Weathering Stack', I === 0, () => this._moveRock2WeatheringLayer(WL.id, -1)),
+                    MkMini('↓', '', 'Move Later in Weathering Stack', I === WStack.length - 1, () => this._moveRock2WeatheringLayer(WL.id, 1)),
+                    MkMini('⧉', '', 'Duplicate Weathering Layer', false, () => this._duplicateRock2WeatheringLayer(WL.id)),
+                    MkMini('×', '', 'Remove Weathering Layer', false, () => this._deleteRock2WeatheringLayer(WL.id))
+                ]);
+
+                const BotRow = MakeEl('div', 'rock2-layer-bottom', [
+                    MakeEl('div', 'rock2-layer-meta', MetaItems),
+                    ActRow
+                ]);
+
+                Card.append(TopRow, BotRow);
+                ListEl.appendChild(Card);
+            }
+        }
+        StackGrp.Body.appendChild(ListEl);
+
+        const AddGrid = MakeEl('div', 'rock2-wth-add-grid');
+        for (const Cat of ROCK2_WEATHERING_LAYER_CATALOG)
+        {
+            const AddBtn = MakeEl('button', 'rock2-wth-add-btn');
+            AddBtn.type = 'button';
+            AddBtn.title = Cat.desc;
+            const AddDot = MakeEl('span', 'rock2-wth-add-dot');
+            AddDot.style.background = Cat.accent;
+            AddBtn.append(AddDot, MakeEl('span', '', `+ ${Cat.name}`));
+            AddBtn.addEventListener('click', () => this._addRock2WeatheringLayer(Cat.type));
+            AddGrid.appendChild(AddBtn);
+        }
+        StackGrp.Body.appendChild(AddGrid);
+        Content.appendChild(StackGrp.Group);
+
+        // 3. Selected Weathering Layer Live Parameters (Zero Dead Controls)
+        if (SelW && SelSpec)
+        {
+            const ParamTitle = `Layer Controls · ${SelSpec.name}`;
+            const ParamGrp = MakePropertyGroup(
+                ParamTitle,
+                'Sliders',
+                `#${String(SelIdx + 1).padStart(2, '0')} ${SelSpec.shortBadge}`,
+                SavedOpen(ParamTitle, true),
+                SelSpec.desc
+            );
+
+            const WP = SelW.params;
+            for (const Ctrl of SelSpec.controls)
+            {
+                const InitVal = Number(WP[Ctrl.key] ?? SelSpec.defaults[Ctrl.key] ?? 0);
+                ParamGrp.Body.appendChild(MakeSliderPillRow(
+                    Ctrl.label, Ctrl.min, Ctrl.max, Ctrl.step, InitVal, Ctrl.decimals, Ctrl.unit,
+                    V =>
+                    {
+                        WP[Ctrl.key] = Ctrl.decimals === 0 ? Math.round(V) : V;
+                        Stack.weatheringPresetId = 'custom';
+                        OnLive();
+                    },
+                    () => { OnCommit(); this._syncRock2ToolbarButtons(); }
+                ));
+            }
+
+            // Per-layer Erosion Simulation Coupling + Seed Controls
+            ParamGrp.Body.appendChild(MakeSelectRow('Simulation Coupling', [
+                ['Coupled to Erosion Sim (Evolves w/ Exposure Age)', 'sim'],
+                ['Manual Procedural Only (Ignore Sim Age)', 'manual']
+            ], WP.simDriven === false ? 'manual' : 'sim', Val =>
+            {
+                this._pushRock2UndoSnapshot();
+                WP.simDriven = Val !== 'manual';
+                OnLive();
+                this._syncRock2ToolbarButtons();
+                this.rebuildInspector();
+            }));
+
+            if (WP.simDriven !== false)
+            {
+                ParamGrp.Body.appendChild(MakeSliderPillRow(
+                    'Sim Coupling Sensitivity', 0.0, 1.5, 0.05, Number(WP.simSensitivity ?? 0.75), 2, '×',
+                    V => { WP.simSensitivity = V; OnLive(); },
+                    OnCommit
+                ));
+            }
+
+            const SeedRow = MakeEl('div', 'rock2-gen-tabs cols-2');
+            const RandSeedBtn = MakeEl('button', 'rock2-gen-tab', `Randomize Seed (${WP.seed ?? SelSpec.defaults.seed})`);
+            RandSeedBtn.type = 'button';
+            RandSeedBtn.addEventListener('click', () =>
+            {
+                this._pushRock2UndoSnapshot();
+                WP.seed = Math.floor(1000 + Math.random() * 28000);
+                OnLive();
+                this.rebuildInspector();
+            });
+            const ResetLayerBtn = MakeEl('button', 'rock2-gen-tab', 'Reset Layer Defaults');
+            ResetLayerBtn.type = 'button';
+            ResetLayerBtn.addEventListener('click', () =>
+            {
+                this._pushRock2UndoSnapshot();
+                SelW.params = { ...SelSpec.defaults };
+                OnLive();
+                this.rebuildInspector();
+            });
+            SeedRow.append(RandSeedBtn, ResetLayerBtn);
+            ParamGrp.Body.appendChild(SeedRow);
+            Content.appendChild(ParamGrp.Group);
+        }
+
+        // 4. Simulation-Based Erosion Coupling Driver (Bridge for Coupled Rock Erosion Simulation)
+        const SimTitle = 'Simulation-Based Erosion Coupling';
+        const SimGrp = MakePropertyGroup(
+            SimTitle,
+            'Sim',
+            Sim.coupled ? `${Math.round(Sim.exposureYears || 0)} YR` : 'MANUAL',
+            SavedOpen(SimTitle, true),
+            'Drives all simulation-coupled layers in the Weathering & Erosion Stack with deterministic climate forcing (solar ΔT, moisture, acidity/salt & exposure time). Designed as the direct bridge for time-stepped physical rock erosion solvers.'
+        );
+
+        SimGrp.Body.appendChild(MakeSelectRow('Erosion Sim Driver', [
+            ['Coupled (Weathering Stack Evolves with Sim)', 'on'],
+            ['Decoupled (Static Manual Weathering Only)', 'off']
+        ], Sim.coupled ? 'on' : 'off', Val =>
+        {
+            this._pushRock2UndoSnapshot();
+            Sim.coupled = Val === 'on';
+            OnLive();
+            this._syncRock2ToolbarButtons();
+            this.rebuildInspector();
+        }));
+
+        SimGrp.Body.appendChild(MakeSelectRow('Climate Regime', ROCK2_WEATHERING_CLIMATE_OPTIONS, Sim.climate || 'desert_thermal', Val =>
+        {
+            this._pushRock2UndoSnapshot();
+            Sim.climate = Val;
+            const C = ROCK2_WEATHERING_CLIMATES[Val];
+            if (C)
+            {
+                Sim.solarDeltaT = C.solarDeltaT;
+                Sim.moisture = C.moisture;
+                Sim.aciditySalt = C.aciditySalt;
+            }
+            stepRock2WeatheringSimulation(Sim, 0);
+            OnLive();
+            this.rebuildInspector();
+        }));
+
+        const SimBtns = MakeEl('div', 'rock2-sim-btn-row');
+        const MkSimBtn = (Txt, Delta) =>
+        {
+            const B = MakeEl('button', 'rock2-gen-tab' + (Delta > 0 ? ' active' : ''), Txt);
+            B.type = 'button';
+            B.addEventListener('click', () => this._stepRock2WeatheringSim(Delta));
+            return B;
+        };
+        SimBtns.append(
+            MkSimBtn('+100 yr', 100),
+            MkSimBtn('+500 yr', 500),
+            MkSimBtn('Reset 0 yr', 0)
+        );
+        SimGrp.Body.appendChild(SimBtns);
+
+        SimGrp.Body.appendChild(MakeSliderPillRow('Exposure Age', 0, 5000, 25, Number(Sim.exposureYears ?? 0), 0, ' yr',
+            V => { Sim.exposureYears = Math.round(V); stepRock2WeatheringSimulation(Sim, 0); OnLive(); },
+            () => { OnCommit(); this.rebuildInspector(); }
+        ));
+        SimGrp.Body.appendChild(MakeSliderPillRow('Solar Thermal ΔT', 10, 90, 1, Number(Sim.solarDeltaT ?? 48), 0, '°C',
+            V => { Sim.solarDeltaT = Math.round(V); stepRock2WeatheringSimulation(Sim, 0); OnLive(); }, OnCommit));
+        SimGrp.Body.appendChild(MakeSliderPillRow('Rainfall / Moisture', 0.0, 1.0, 0.02, Number(Sim.moisture ?? 0.35), 2, 'w',
+            V => { Sim.moisture = V; stepRock2WeatheringSimulation(Sim, 0); OnLive(); }, OnCommit));
+        SimGrp.Body.appendChild(MakeSliderPillRow('Salt / Acid Reactivity', 0.0, 1.0, 0.02, Number(Sim.aciditySalt ?? 0.40), 2, 'w',
+            V => { Sim.aciditySalt = V; stepRock2WeatheringSimulation(Sim, 0); OnLive(); }, OnCommit));
+        SimGrp.Body.appendChild(MakeSliderPillRow('Solar Sun Azimuth', 0, 360, 2, Number(Sim.sunAzimuthDeg ?? 38), 0, '°',
+            V => { Sim.sunAzimuthDeg = Math.round(V); OnLive(); }, OnCommit));
+        SimGrp.Body.appendChild(MakeSliderPillRow('Sim Coupling Blend', 0.0, 1.0, 0.02, Number(Sim.couplingBlend ?? 0.65), 2, 'w',
+            V => { Sim.couplingBlend = V; OnLive(); }, OnCommit));
+
+        Content.appendChild(SimGrp.Group);
+
+        // 5. Stage, QEF Mesh & Export (available directly from Weathering Stack too!)
+        this._appendRock2StageExportGroup(Content, Stack, IsQef, SavedOpen, OnLive, OnCommit);
+    }
+
     _buildRock2InspectorTab(Content)
     {
         if (!this.rock2.savedOpenState) this.rock2.savedOpenState = new Map();
@@ -6008,6 +6559,25 @@ class TerrainWorldStudioApp
         Content.innerHTML = '';
 
         const Stack = this.rock2.stack;
+        const IsQef = this.rock2View?.renderMode === 'qef-mesh';
+        const SavedOpen = (Title, DefaultOpen) =>
+            this.rock2.savedOpenState.has(Title) ? this.rock2.savedOpenState.get(Title) : DefaultOpen;
+        const OnLive = () => this._rebuildRock2StackNow(false);
+        const OnCommit = () =>
+        {
+            this._pushRock2UndoSnapshot();
+            this.refreshChrome();
+        };
+
+        this._syncRock2ToolbarButtons();
+
+        // Dispatch cleanly to the dedicated Weathering & Erosion Layer Stack panel when active!
+        if (this.rock2.inspectorPanel === 'weathering')
+        {
+            this._buildRock2WeatheringStackInspector(Content, Stack, IsQef, SavedOpen, OnLive, OnCommit);
+            return;
+        }
+
         const Layer = this._getSelectedRock2Layer();
         if (!Layer) return;
 
@@ -6017,15 +6587,14 @@ class TerrainWorldStudioApp
         const IsSculpt = Layer.type === 'sculpt_layer';
         const IsBool = !IsMod && LayerIdx > 0 && isRock2BooleanLayer(Layer);
         const Def = getRock2NodeSpec(Layer.type);
-        const IsQef = this.rock2View?.renderMode === 'qef-mesh';
 
-        // Sync Right Inspector Heading to the Selected Layer!
+        // Sync Right Inspector Heading to the Selected Outliner Object!
         const Crumb = document.getElementById('inspector-crumb');
         const ObjName = document.getElementById('object-name');
         const ObjType = document.getElementById('object-type');
         const ObjEn = document.getElementById('object-enabled');
         const ObjSym = document.getElementById('object-symbol');
-        if (Crumb) Crumb.textContent = `Layer Stack / #${String(LayerIdx + 1).padStart(2, '0')} ${Def.name}`;
+        if (Crumb) Crumb.textContent = `Outliner / #${String(LayerIdx + 1).padStart(2, '0')} ${Def.name}`;
         if (ObjName) ObjName.value = Layer.name;
         if (ObjType)
         {
@@ -6051,16 +6620,6 @@ class TerrainWorldStudioApp
         }
         if (ObjEn) ObjEn.checked = !!Layer.enabled;
         if (ObjSym) { ObjSym.innerHTML = ''; ObjSym.appendChild(ConstructGlyph(IsBool ? 'Boolean' : (Def.glyph || 'Mountain'))); }
-
-        const SavedOpen = (Title, DefaultOpen) =>
-            this.rock2.savedOpenState.has(Title) ? this.rock2.savedOpenState.get(Title) : DefaultOpen;
-
-        const OnLive = () => this._rebuildRock2StackNow(false);
-        const OnCommit = () =>
-        {
-            this._pushRock2UndoSnapshot();
-            this.refreshChrome();
-        };
 
         if (IsSculpt)
         {

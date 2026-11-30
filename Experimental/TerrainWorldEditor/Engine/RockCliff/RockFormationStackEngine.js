@@ -39,6 +39,50 @@ import {
     sculptGeologicalParentPoly
 } from './PureSdfFractureEngine.js';
 
+import {
+    ROCK2_WEATHERING_TYPE_CODE,
+    ROCK2_WEATHERING_CLIMATES,
+    ROCK2_WEATHERING_CLIMATE_OPTIONS,
+    ROCK2_WEATHERING_LAYER_CATALOG,
+    ROCK2_WEATHERING_PRESETS,
+    getRock2WeatheringSpec,
+    getRock2WeatheringPreset,
+    createDefaultRock2WeatheringSim,
+    stepRock2WeatheringSimulation,
+    createRock2WeatheringLayer,
+    cloneRock2WeatheringLayer,
+    buildRock2WeatheringPresetLayers,
+    serializeRock2WeatheringStack,
+    deserializeRock2WeatheringStack,
+    computeWeatheringSimMultiplier,
+    compileRock2WeatheringStack,
+    evalRock2WeatheringLayerSdf,
+    evalRock2WeatheringStackSdf,
+    packRock2WeatheringGpuBuffers
+} from './RockWeatheringStackEngine.js';
+
+export {
+    ROCK2_WEATHERING_TYPE_CODE,
+    ROCK2_WEATHERING_CLIMATES,
+    ROCK2_WEATHERING_CLIMATE_OPTIONS,
+    ROCK2_WEATHERING_LAYER_CATALOG,
+    ROCK2_WEATHERING_PRESETS,
+    getRock2WeatheringSpec,
+    getRock2WeatheringPreset,
+    createDefaultRock2WeatheringSim,
+    stepRock2WeatheringSimulation,
+    createRock2WeatheringLayer,
+    cloneRock2WeatheringLayer,
+    buildRock2WeatheringPresetLayers,
+    serializeRock2WeatheringStack,
+    deserializeRock2WeatheringStack,
+    computeWeatheringSimMultiplier,
+    compileRock2WeatheringStack,
+    evalRock2WeatheringLayerSdf,
+    evalRock2WeatheringStackSdf,
+    packRock2WeatheringGpuBuffers
+};
+
 /*==========================================================================================================================================
                                       1. CSG COMBINE MODES & STUDIO STONE PALETTE
 ==========================================================================================================================================*/
@@ -2231,21 +2275,27 @@ export function createDefaultRock2Document(starterId = 'stack-cliff-outcrop')
     const layers = starter.buildLayers();
     return {
         format: 'frontier-rockformation-2.0',
-        version: 3,
+        version: 4,
         starterId: starter.id,
         name: starter.name,
         meshResolution: 84,
         sunAzimuthDeg: 46,
         sunElevationDeg: 42,
-        layers
+        // Scene Outliner: macro rock geometry objects, generators, booleans, structural faults & sculpt strokes
+        layers,
+        // Dedicated Weathering & Erosion Layer Stack (completely separate from Outliner, coupled with erosion sim!)
+        weatheringPresetId: 'plain',
+        weatheringStack: [],
+        weatheringSim: createDefaultRock2WeatheringSim()
     };
 }
 
 export function serializeRock2Document(doc)
 {
+    const wSerialized = serializeRock2WeatheringStack(doc.weatheringStack, doc.weatheringSim);
     return {
         format: 'frontier-rockformation-2.0',
-        version: 3,
+        version: 4,
         starterId: doc.starterId || 'stack-cliff-outcrop',
         name: doc.name || 'RockFormation 2.0 Stack',
         meshResolution: doc.meshResolution ?? 84,
@@ -2264,7 +2314,10 @@ export function serializeRock2Document(doc)
             blendRadius: l.blendRadius ?? 0.35,
             params: JSON.parse(JSON.stringify(l.params || {})),
             generator: createRock2Generator(l.generator?.type || 'none', JSON.parse(JSON.stringify(l.generator || {})))
-        }))
+        })),
+        weatheringPresetId: doc.weatheringPresetId || 'plain',
+        weatheringStack: wSerialized.weatheringStack,
+        weatheringSim: wSerialized.weatheringSim
     };
 }
 
@@ -2301,15 +2354,19 @@ export function deserializeRock2Document(raw)
         });
 
     if (layers.length === 0) return createDefaultRock2Document();
+    const wDeserialized = deserializeRock2WeatheringStack(raw.weatheringStack, raw.weatheringSim);
     return {
         format: 'frontier-rockformation-2.0',
-        version: 3,
+        version: 4,
         starterId: raw.starterId || 'stack-cliff-outcrop',
         name: raw.name || 'Imported Rock Stack',
         meshResolution: clamp(raw.meshResolution ?? 84, 36, 140),
         sunAzimuthDeg: raw.sunAzimuthDeg ?? 46,
         sunElevationDeg: raw.sunElevationDeg ?? 42,
-        layers
+        layers,
+        weatheringPresetId: raw.weatheringPresetId || (wDeserialized.weatheringStack.length ? 'custom' : 'plain'),
+        weatheringStack: wDeserialized.weatheringStack,
+        weatheringSim: wDeserialized.weatheringSim
     };
 }
 
@@ -7047,7 +7104,14 @@ export function compileRock2Stack(doc)
     }
 
     const span = Math.max(2.0, maxX - minX, maxY - minY, maxZ - minZ);
-    const margin = span * 0.08 + 0.25;
+    const rawGeoBounds = {
+        minX, minY, minZ, maxX, maxY, maxZ,
+        cx: 0.5 * (minX + maxX),
+        cy: 0.5 * (minY + maxY),
+        cz: 0.5 * (minZ + maxZ)
+    };
+    const compiledWeathering = compileRock2WeatheringStack(doc?.weatheringStack, doc?.weatheringSim, rawGeoBounds);
+    const margin = span * 0.08 + 0.25 + (compiledWeathering?.maxExpansion || 0.0);
     const bounds = {
         minX: minX - margin,
         minY: minY > 0.15 ? (minY - margin) : Math.min(0.0, minY - margin * 0.5),
@@ -7069,6 +7133,7 @@ export function compileRock2Stack(doc)
         doc,
         compiledLayers,
         compiledModifiers,
+        compiledWeathering,
         executionSteps,
         maxModifierDisplacement,
         primitives: allPrimitives,
@@ -7349,7 +7414,7 @@ function combineRock2LayerSdf(dAcc, colAcc, dLyr, lr, lg, lbCol, op, br)
     return dAcc;
 }
 
-export function evalRock2StackSdf(compiledStack, wx, wy, wz, outColor = null)
+function evalRock2MacroGeometrySdf(compiledStack, wx, wy, wz, outColor = null)
 {
     const { compiledLayers, compiledModifiers, executionSteps, primitives } = compiledStack;
     if (compiledLayers.length === 0)
@@ -7422,6 +7487,20 @@ export function evalRock2StackSdf(compiledStack, wx, wy, wz, outColor = null)
     };
 
     return evalUpToStep(steps.length - 1, wx, wy, wz, outColor);
+}
+
+export function evalRock2StackSdf(compiledStack, wx, wy, wz, outColor = null)
+{
+    const dMacro = evalRock2MacroGeometrySdf(compiledStack, wx, wy, wz, outColor);
+    const cw = compiledStack?.compiledWeathering;
+    if (!cw || cw.activeCount <= 0) return dMacro;
+    return evalRock2WeatheringStackSdf(
+        cw,
+        (qx, qy, qz) => evalRock2MacroGeometrySdf(compiledStack, qx, qy, qz, null),
+        dMacro,
+        outColor,
+        wx, wy, wz
+    );
 }
 
 /**
@@ -7957,6 +8036,8 @@ export function packRock2StackGpuBuffers(compiledStack, options = {})
         flushPlainRun();
     }
 
+    const weatheringGpu = packRock2WeatheringGpuBuffers(compiledStack.compiledWeathering);
+
     return {
         numLayers: compiledLayers.length,
         numBlocks: primitives.length,
@@ -7997,6 +8078,7 @@ export function packRock2StackGpuBuffers(compiledStack, options = {})
         sculptDabTexWidth: 4,
         sculptDabTexHeight: sculptDabHeight,
         sculptDabTexData,
+        weathering: weatheringGpu,
         gpuPasses
     };
 }
@@ -8009,7 +8091,10 @@ export function bakeRock2StackQefMesh(compiledStack, options = {})
     const targetRes = clamp(options.resolution ?? compiledStack.meshResolution ?? 84, 36, 140);
     const voxelSize = spanMax / targetRes;
     const dispBound = voxelSize * 2.2;
-    const modMargin = compiledStack.maxModifierDisplacement ?? 0.0;
+    const wMargin = compiledStack.compiledWeathering?.activeCount > 0
+        ? Math.max(compiledStack.compiledWeathering.maxBandIn || 0, compiledStack.compiledWeathering.maxBandOut || 0)
+        : 0.0;
+    const modMargin = (compiledStack.maxModifierDisplacement ?? 0.0) + wMargin;
 
     const sdf = evaluateSparseSdf(bounds, voxelSize, {
         positiveDisplacementBound: dispBound,

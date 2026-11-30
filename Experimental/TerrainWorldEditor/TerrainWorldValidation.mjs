@@ -50,6 +50,16 @@ import {
     ROCK2_STARTER_STACKS,
     ROCK2_BOOLEAN_MODES,
     ROCK2_SCULPT_BRUSH_MODES,
+    ROCK2_WEATHERING_LAYER_CATALOG,
+    ROCK2_WEATHERING_PRESETS,
+    ROCK2_WEATHERING_CLIMATES,
+    getRock2WeatheringPreset,
+    createDefaultRock2WeatheringSim,
+    stepRock2WeatheringSimulation,
+    createRock2WeatheringLayer,
+    cloneRock2WeatheringLayer,
+    buildRock2WeatheringPresetLayers,
+    computeWeatheringSimMultiplier,
     isRock2ModifierType,
     isRock2BooleanLayer,
     isRock2BooleanCombineMode,
@@ -2986,5 +2996,142 @@ Suite('39. Core 12 Full-Scale Geological Landforms: edge-to-edge relief, distinc
     assert.ok(ProofBytes.length > 50000, 'Rendered 12-landform visual proof contact sheet PNG must exist and be non-trivial');
 });
 
-console.log(`\nAll ${Passed}/39 Open-World SDF Terrain & Pure-SDF Rock Formation 1.0 + 2.0 Studio validation suites passed!`);
+Suite('40. RockFormation 2.0 Dedicated Weathering & Erosion Layer Stack (Separate from Outliner · Cracks, Onion Peel, Weathering, Simulation Coupling & GPU/QEF)', () =>
+{
+    assert.equal(ROCK2_WEATHERING_LAYER_CATALOG.length, 7, 'Must ship all 7 Pure-SDF Weathering & Erosion Layer types');
+    assert.equal(ROCK2_WEATHERING_PRESETS.length, 8, 'Must ship all 8 Rock Formation 1.0 Weathering Presets');
+
+    // 1. Strict Outliner vs Weathering Layer Stack separation
+    const Doc = createDefaultRock2Document('stack-cliff-outcrop');
+    Doc.layers = [
+        createRock2Layer('big_boulder', {
+            name: 'Hero Granite Monolith',
+            params: { width: 5.2, height: 4.6, length: 4.8, stoneTone: 'granite', seed: 2104 }
+        })
+    ];
+    const OutlinerSnapshot = JSON.stringify(Doc.layers);
+    assert.equal(Doc.weatheringStack.length, 0, 'Default Rock2 document starts with empty Weathering Stack');
+
+    const BaseCompiled = compileRock2Stack(Doc);
+    const SamplePts = [];
+    const B = BaseCompiled.bounds;
+    for (let ix = 0; ix < 7; ix++)
+    {
+        for (let iy = 0; iy < 7; iy++)
+        {
+            for (let iz = 0; iz < 7; iz++)
+            {
+                const px = B.minX + (B.maxX - B.minX) * ((ix + 0.5) / 7);
+                const py = B.minY + (B.maxY - B.minY) * ((iy + 0.5) / 7);
+                const pz = B.minZ + (B.maxZ - B.minZ) * ((iz + 0.5) / 7);
+                const d0 = evalRock2StackSdf(BaseCompiled, px, py, pz, null);
+                if (Math.abs(d0) < 0.45) SamplePts.push([px, py, pz, d0]);
+            }
+        }
+    }
+    assert.ok(SamplePts.length >= 25, `Must sample >= 25 near-surface points on hero boulder (got ${SamplePts.length})`);
+
+    // 2. Every single one of the 7 weathering layer types must measurably deform the 3D SDF & preserve Outliner untouched
+    for (const Spec of ROCK2_WEATHERING_LAYER_CATALOG)
+    {
+        Doc.weatheringStack = [createRock2WeatheringLayer(Spec.type)];
+        Doc.weatheringSim = createDefaultRock2WeatheringSim({ exposureYears: 0, solarDeltaT: 54, moisture: 0.65, aciditySalt: 0.65 });
+        assert.equal(JSON.stringify(Doc.layers), OutlinerSnapshot, `Adding "${Spec.type}" to Weathering Stack must NEVER mutate Outliner doc.layers`);
+
+        const Comp = compileRock2Stack(Doc);
+        assert.equal(Comp.compiledWeathering.activeCount, 1, `Layer "${Spec.type}" must compile actively`);
+        let MaxDeltaD = 0;
+        for (const [px, py, pz, d0] of SamplePts)
+        {
+            const col = { r: 0.58, g: 0.57, b: 0.55 };
+            const d1 = evalRock2StackSdf(Comp, px, py, pz, col);
+            assert.ok(Number.isFinite(d1) && Number.isFinite(col.r), `Layer "${Spec.type}" SDF & color must be finite`);
+            MaxDeltaD = Math.max(MaxDeltaD, Math.abs(d1 - d0));
+        }
+        assert.ok(MaxDeltaD > 0.015, `Weathering layer "${Spec.type}" must measurably sculpt the 3D rock surface (got maxΔd=${MaxDeltaD.toFixed(4)}m)`);
+
+        // Zero-Dead-Controls verification across all exposed UI sliders of each weathering layer
+        for (const Ctrl of Spec.controls)
+        {
+            const WCopy = createRock2WeatheringLayer(Spec.type);
+            const DefVal = Number(WCopy.params[Ctrl.key]);
+            const AltVal = Math.abs(DefVal - Ctrl.max) > Math.abs(DefVal - Ctrl.min) ? Ctrl.max : Ctrl.min;
+            WCopy.params[Ctrl.key] = AltVal;
+            Doc.weatheringStack = [WCopy];
+            const CompAlt = compileRock2Stack(Doc);
+            const PackedA = packRock2StackGpuBuffers(Comp).weathering.layerData;
+            const PackedB = packRock2StackGpuBuffers(CompAlt).weathering.layerData;
+            let PackedDiff = 0;
+            for (let k = 0; k < Math.min(PackedA.length, PackedB.length); k++) PackedDiff += Math.abs(PackedA[k] - PackedB[k]);
+            assert.ok(PackedDiff > 1e-5, `Control "${Spec.type}.${Ctrl.key}" (${DefVal} -> ${AltVal}) must be live in compiled GPU/CPU weathering buffers`);
+        }
+    }
+
+    // 3. All 8 Rock Formation 1.0 Presets compile, pack valid GPU buffers, and bake clean QEF Dual-Contour meshes
+    for (const Preset of ROCK2_WEATHERING_PRESETS)
+    {
+        Doc.weatheringPresetId = Preset.id;
+        Doc.weatheringStack = buildRock2WeatheringPresetLayers(Preset.id);
+        Doc.weatheringSim = createDefaultRock2WeatheringSim({ climate: Preset.climate, ...(Preset.simOverrides || {}) });
+        stepRock2WeatheringSimulation(Doc.weatheringSim, 0);
+        assert.equal(JSON.stringify(Doc.layers), OutlinerSnapshot, `Applying preset "${Preset.id}" must leave Outliner 100% unchanged`);
+
+        const Comp = compileRock2Stack(Doc);
+        const Packed = packRock2StackGpuBuffers(Comp);
+        assert.equal(Packed.weathering.layerCount, Preset.layers.length, `GPU weathering layer count must match preset "${Preset.id}"`);
+        assert.equal(Comp.compiledLayers.length, 1, `Outliner compiled layer count must stay 1 for preset "${Preset.id}"`);
+
+        if (Preset.id === 'onion_exfoliation' || Preset.id === 'cracked_monolith' || Preset.id === 'karst_tafoni_karren')
+        {
+            const { mesh, sdfStats } = bakeRock2StackQefMesh(Comp, { resolution: 52, taubinPasses: 1 });
+            assert.ok(sdfStats.triangles > 1500, `Preset "${Preset.id}" must bake rich QEF mesh (got ${sdfStats.triangles} tris)`);
+            assert.ok(Number.isFinite(mesh.positions[0]) && Number.isFinite(mesh.albedos[0]), `Preset "${Preset.id}" QEF vertices/albedos must be finite`);
+        }
+    }
+
+    // 4. Simulation-Based Erosion Coupling: stepping exposure age amplifies coupled layers & leaves manual layers untouched
+    const SimLayerCoupled = createRock2WeatheringLayer('onion_peel', { params: { simDriven: true, simSensitivity: 1.0 } });
+    const SimLayerManual = createRock2WeatheringLayer('voronoi_cracks', { params: { simDriven: false, simSensitivity: 1.0 } });
+    const Sim0 = createDefaultRock2WeatheringSim({ coupled: true, climate: 'arid_exfoliation', exposureYears: 0 });
+    const MultCoupled0 = computeWeatheringSimMultiplier('onion_peel', SimLayerCoupled.params, Sim0);
+    const MultManual0 = computeWeatheringSimMultiplier('voronoi_cracks', SimLayerManual.params, Sim0);
+    assert.equal(MultCoupled0, 1.0, 'At 0 yr exposure, sim multiplier starts cleanly at 1.0');
+    assert.equal(MultManual0, 1.0, 'Uncoupled layer stays at 1.0');
+
+    stepRock2WeatheringSimulation(Sim0, 1200);
+    const MultCoupled1 = computeWeatheringSimMultiplier('onion_peel', SimLayerCoupled.params, Sim0);
+    const MultManual1 = computeWeatheringSimMultiplier('voronoi_cracks', SimLayerManual.params, Sim0);
+    assert.ok(MultCoupled1 > 1.35, `Coupled onion_peel must evolve under 1200 yr arid exfoliation sim (got ${MultCoupled1.toFixed(3)}x)`);
+    assert.equal(MultManual1, 1.0, 'Manual layer with simDriven=false must ignore simulation stepping');
+    assert.ok(Sim0.thermalFatigueIndex > 0.4 && Sim0.simStepCount === 1, 'Simulation driver diagnostics must update deterministically');
+
+    // 5. Full JSON Round-Trip preserves Outliner + Weathering Stack + Erosion Sim separately with 0 drift
+    Doc.weatheringPresetId = 'al_naslaa_desert';
+    Doc.weatheringStack = buildRock2WeatheringPresetLayers('al_naslaa_desert');
+    Doc.weatheringSim = Sim0;
+    const ClonedW = cloneRock2WeatheringLayer(Doc.weatheringStack[0]);
+    assert.ok(ClonedW.id !== Doc.weatheringStack[0].id && ClonedW.type === Doc.weatheringStack[0].type, 'cloneRock2WeatheringLayer creates fresh ID');
+
+    const RawJson = JSON.parse(JSON.stringify(serializeRock2Document(Doc)));
+    const Restored = deserializeRock2Document(RawJson);
+    assert.equal(Restored.layers.length, Doc.layers.length, 'JSON round-trip preserves Outliner layers');
+    assert.equal(Restored.weatheringStack.length, Doc.weatheringStack.length, 'JSON round-trip preserves dedicated Weathering Stack');
+    assert.equal(Restored.weatheringPresetId, 'al_naslaa_desert', 'JSON round-trip preserves weatheringPresetId');
+    assert.equal(Restored.weatheringSim.exposureYears, 1200, 'JSON round-trip preserves coupled erosion sim exposure age');
+
+    // 6. UI, GPU Shader & Visual Proof Sheet Verification
+    const HtmlText = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+    const EditorText = readFileSync(new URL('./TerrainWorldEditor.js', import.meta.url), 'utf8');
+    const View2Text = readFileSync(new URL('./Engine/RockCliff/RockFormation2Viewport.js', import.meta.url), 'utf8');
+    assert.ok(HtmlText.includes('id="rock2-panel-tabs"') && HtmlText.includes('id="rock2-weathering-btn"') && HtmlText.includes('RockWeatheringStackEngine.js'),
+        'index.html must wire dedicated RockFormation 2.0 Weathering Stack tabs, toolbar button & importmap');
+    assert.ok(EditorText.includes("LeftTitle.textContent = 'Outliner'") && EditorText.includes('_buildRock2WeatheringStackInspector'),
+        'TerrainWorldEditor.js must label Left Panel cleanly as Outliner and host dedicated Weathering & Erosion Layer Stack inspector');
+    assert.ok(View2Text.includes('ROCK2_WEATHERING_MOD_FS') && View2Text.includes('_bakeWeatheringSubpass'),
+        'RockFormation2Viewport.js must compile & execute real-time 60 FPS GPU Weathering Stack volume subpass');
+    const RockProof = readFileSync(new URL('./Proofs/rock2_weathering_proof_sheet.png', import.meta.url));
+    assert.ok(RockProof.length > 40000, 'Rendered 3x2 RockFormation 2.0 Weathering Proof Sheet PNG must exist and be non-trivial');
+});
+
+console.log(`\nAll ${Passed}/40 Open-World SDF Terrain & Pure-SDF Rock Formation 1.0 + 2.0 Studio validation suites passed!`);
 

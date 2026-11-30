@@ -16,7 +16,11 @@ import {
     LANDFORM_ARCHETYPES,
     LANDFORM_ARCHETYPE_LIST,
     LANDFORM_STARTER_PRESETS,
+    LANDFORM_BIOME_OPTIONS,
+    CORE_12_LANDFORM_IDS,
+    CORE_12_LANDFORMS,
     GetLandformArchetype,
+    ResolveLandformBiome,
     CreateDefaultLandformParams,
     BuildLandformInstances,
     CombineLandformAtPoint,
@@ -30,7 +34,11 @@ export {
     LANDFORM_ARCHETYPES,
     LANDFORM_ARCHETYPE_LIST,
     LANDFORM_STARTER_PRESETS,
+    LANDFORM_BIOME_OPTIONS,
+    CORE_12_LANDFORM_IDS,
+    CORE_12_LANDFORMS,
     GetLandformArchetype,
+    ResolveLandformBiome,
     CreateDefaultLandformParams,
     BuildLandformInstances
 };
@@ -41,7 +49,8 @@ export const Clamp = (V, Lo, Hi) => (V < Lo ? Lo : V > Hi ? Hi : V);
 export const Mix = (A, B, T) => A + (B - A) * T;
 export const Smoothstep = (E0, E1, X) =>
 {
-    const Span = Math.max(1e-5, E1 - E0);
+    const Diff = E1 - E0;
+    const Span = Math.abs(Diff) < 1e-6 ? (Diff < 0 ? -1e-6 : 1e-6) : Diff;
     const T = Clamp((X - E0) / Span, 0.0, 1.0);
     return T * T * (3.0 - 2.0 * T);
 };
@@ -233,7 +242,8 @@ export const COMBINE_MODES = [
     ['Smooth Subtract (Cirque / Canyon)', 'smax_sub'],
     ['Max (Bedrock Union)', 'max'],
     ['Min (Clip)', 'min'],
-    ['Blend (Lerp Mask)', 'lerp']
+    ['Blend (Lerp Mask)', 'lerp'],
+    ['Replace Base (=)', 'replace']
 ];
 
 export const FALLOFF_CURVE_DEFAULT_POINTS = [
@@ -624,6 +634,8 @@ export function EvaluateTerrainRegion(World, Region, PreviewLayerIdForFalloff = 
     }
     let PreSculptHeights = null;
 
+    let DominantBiome = 'default';
+
     for (let LIdx = 0; LIdx < Region.stack.length; ++LIdx)
     {
         if (LIdx === TopLiveSculptIdx)
@@ -678,7 +690,9 @@ export function EvaluateTerrainRegion(World, Region, PreviewLayerIdForFalloff = 
         let LandformBox = null;
         if (Type === 'landform_primitive')
         {
-            LandformInstances = BuildLandformInstances(Layer);
+            const ResolvedBiome = ResolveLandformBiome(Layer);
+            if (ResolvedBiome && ResolvedBiome !== 'default') DominantBiome = ResolvedBiome;
+            LandformInstances = BuildLandformInstances(Layer, B);
             if (!LandformInstances || LandformInstances.length === 0) continue;
             let MinX = 1e9, MinZ = 1e9, MaxX = -1e9, MaxZ = -1e9;
             for (const Inst of LandformInstances)
@@ -936,6 +950,7 @@ export function EvaluateTerrainRegion(World, Region, PreviewLayerIdForFalloff = 
         baseSignature: BaseSig,
         erosionStale: !!(Region.erosionBaseSig && Region.erosionBaseSig !== BaseSig),
         falloffMap: FalloffPreview, waterChannel: WaterChannel,
+        dominantBiome: DominantBiome,
         hasLand: true, maxHeight: MaxHeight, landAreaKm2: LandAreaKm2
     };
     // Preserve live erosion state + data-map lens across stack re-evaluations
@@ -976,7 +991,7 @@ export function ComputeRegionBaseSignature(World, Region)
         MixStr(`|l:${Lyr.id}:${Lyr.type}:${Lyr.enabled ? 1 : 0}:${Lyr.opacity ?? 1}:${Lyr.combine || 'add'}:${Lyr.amplitude ?? 0}:${Lyr.scale ?? 0}:${Lyr.seed ?? 0}:${Lyr.octaves ?? 0}:${Lyr.gain ?? 0}:${Lyr.warp ?? 0}:${Lyr.sharpness ?? 0}:${Lyr.azimuth ?? 0}:${Lyr.variant ?? 0}:${Lyr.bedCount ?? 0}:${Lyr.strength ?? 0}:${Lyr.dipDeg ?? 0}:${Lyr.splineMode || ''}:${Lyr.width ?? 0}:${Lyr.amount ?? 0}:${Lyr.strokeCount ?? 0}:${Lyr.falloff?.mode || ''}:${Lyr.falloff?.distance ?? 0}:${Lyr.falloff?.edgeFloor ?? 0}`);
         if (Lyr.type === 'landform_primitive')
         {
-            MixStr(`|lf:${Lyr.archetype}:${Lyr.placementMode}:${Lyr.centerX}:${Lyr.centerZ}:${Lyr.radiusM}:${Lyr.lengthM}:${Lyr.heightM}:${Lyr.azimuthDeg}:${Lyr.blendK}:${Lyr.detailRoughness}:${Lyr.profileCurve}:${Lyr.radialFlutes}:${Lyr.fluteDepth}:${Lyr.ridgeSharpness}:${Lyr.craterRadius}:${Lyr.craterDepth}:${Lyr.rimLipHeight}:${Lyr.resurgentDome}:${Lyr.breachAngleDeg}:${Lyr.asymmetry}:${Lyr.footprintPower}:${Lyr.cliffSteepness}:${Lyr.talusApron}:${Lyr.strataSteps}:${Lyr.dipTiltDeg}:${Lyr.flatFloor}:${Lyr.meanderAmp}:${Lyr.foldCount}:${Lyr.hornLength}:${Lyr.wallOverhang}:${Lyr.instanceCount}:${Lyr.arraySpacingM}:${Lyr.scatterSpreadM}:${Lyr.scaleFalloff}:${Lyr.lateralJitter}:${Lyr.sizeVariance}:${Lyr.angleJitter}`);
+            MixStr(`|lf:${Lyr.archetype}:${Lyr.coverageMode || ''}:${Lyr.biomeOverride || ''}:${Lyr.scaleFreq ?? 1.5}:${Lyr.placementMode}:${Lyr.centerX}:${Lyr.centerZ}:${Lyr.radiusM}:${Lyr.lengthM}:${Lyr.heightM}:${Lyr.azimuthDeg}:${Lyr.blendK}:${Lyr.detailRoughness}:${Lyr.profileCurve}:${Lyr.radialFlutes}:${Lyr.fluteDepth}:${Lyr.ridgeSharpness}:${Lyr.craterRadius}:${Lyr.craterDepth}:${Lyr.rimLipHeight}:${Lyr.resurgentDome}:${Lyr.breachAngleDeg}:${Lyr.asymmetry}:${Lyr.footprintPower}:${Lyr.cliffSteepness}:${Lyr.talusApron}:${Lyr.strataSteps}:${Lyr.dipTiltDeg}:${Lyr.flatFloor}:${Lyr.meanderAmp}:${Lyr.foldCount}:${Lyr.hornLength}:${Lyr.wallOverhang}:${Lyr.instanceCount}:${Lyr.arraySpacingM}:${Lyr.scatterSpreadM}:${Lyr.scaleFalloff}:${Lyr.lateralJitter}:${Lyr.sizeVariance}:${Lyr.angleJitter}`);
         }
         if (Array.isArray(Lyr.points))
         {
@@ -1253,13 +1268,20 @@ export function ExtractRegionTriangleMesh(World, Region, Options = {})
             const H = Rt.heights[Cell];
 
             const Xm = Math.max(0, X - 1), Xp = Math.min(Nx - 1, X + 1);
-            const DhDx = (Rt.heights[Z * Nx + Xp] - Rt.heights[Z * Nx + Xm]) / ((Xp - Xm || 1) * StepX);
-            const DhDz = (Rt.heights[Zp * Nx + X] - Rt.heights[Zm * Nx + X]) / ((Zp - Zm || 1) * StepZ);
+            const HL = Rt.heights[Z * Nx + Xm], HR = Rt.heights[Z * Nx + Xp];
+            const HU = Rt.heights[Zm * Nx + X], HD = Rt.heights[Zp * Nx + X];
+            const DhDx = (HR - HL) / ((Xp - Xm || 1) * StepX);
+            const DhDz = (HD - HU) / ((Zp - Zm || 1) * StepZ);
             const InvLen = 1.0 / Math.hypot(DhDx, 1.0, DhDz);
             const NxVal = -DhDx * InvLen, NyVal = InvLen, NzVal = -DhDz * InvLen;
             const SlopeDeg = Math.acos(Clamp(NyVal, -1.0, 1.0)) * 57.2957795;
+            // Local Laplacian curvature: > 0 concave valley/crevice, < 0 convex ridge/spine
+            const Curvature = ((HL + HR + HU + HD) * 0.25 - H) / Math.max(2.0, StepX);
 
-            const Litho = ComputeFlatLithologyColor(H, SeaLevel, SlopeDeg, Rt.waterChannel[Cell], D2, SlabBottom);
+            const Litho = ComputeFlatLithologyColor(
+                H, SeaLevel, SlopeDeg, Rt.waterChannel[Cell], D2, SlabBottom,
+                Rt.dominantBiome || 'default', Curvature, Wx, Wz, Math.max(60.0, Rt.maxHeight - SeaLevel)
+            );
 
             // ---- Erosion overlays (live simulated surface state) ----
             let CR = Litho[0], CG = Litho[1], CB = Litho[2];
@@ -1525,66 +1547,248 @@ export function TurboRampJS(T, Channel)
     return Stops[Stops.length - 1][1];
 }
 
-function ComputeFlatLithologyColor(HeightM, SeaLevelM, SlopeDeg, RiverWeight, Sdf2D, SlabBottom)
+function ComputeFlatLithologyColor(
+    HeightM, SeaLevelM, SlopeDeg, RiverWeight, Sdf2D, SlabBottom,
+    BiomeId = 'default', Curvature = 0.0, WorldX = 0.0, WorldZ = 0.0, MaxRelH = 260.0
+)
 {
     const RelH = HeightM - SeaLevelM;
     if (HeightM <= SlabBottom + 0.4) return [0.065, 0.070, 0.078];
 
-    // River / Lake bed tint
-    if (RiverWeight > 0.12)
+    const NormH = Clamp(RelH / Math.max(45.0, MaxRelH), 0.0, 1.0);
+    // Subtle cavity/ridge curvature shading: darkens concave crevices/gullies, highlights convex arêtes/crests
+    const CavAO = Clamp(1.0 - Curvature * 0.42, 0.72, 1.24);
+    const RidgeHi = Smoothstep(-0.02, -0.22, Curvature);
+    const Crevice = Smoothstep(0.02, 0.24, Curvature);
+
+    // Clear turquoise river / valley stream / canyon water channel
+    if (RiverWeight > 0.14)
     {
-        const T = Clamp(RiverWeight, 0.0, 1.0);
-        return [Mix(0.11, 0.045, T), Mix(0.14, 0.145, T), Mix(0.12, 0.175, T)];
+        const T = Clamp((RiverWeight - 0.14) / 0.65, 0.0, 1.0);
+        return [Mix(0.11, 0.042, T), Mix(0.16, 0.175, T), Mix(0.15, 0.225, T)];
     }
 
-    // Submerged shallow shelf / coastal sandbar
-    if (RelH < 4.5 && SlopeDeg < 25.0)
-    {
-        const BeachT = Smoothstep(-3.0, 4.5, RelH);
-        return [Mix(0.09, 0.24, BeachT), Mix(0.13, 0.21, BeachT), Mix(0.13, 0.15, BeachT)];
-    }
+    let R = 0.16, G = 0.16, B = 0.14;
 
-    // Grounded linear-space elevation zones: deep pine/moss lowland -> olive/ochre highland -> slate -> crisp granite summit
-    let R, G, B;
-    if (RelH < 58.0)
+    if (BiomeId === 'desert_dune')
     {
-        const T = Smoothstep(4.5, 58.0, RelH);
-        R = Mix(0.085, 0.125, T);
-        G = Mix(0.145, 0.158, T);
-        B = Mix(0.078, 0.088, T);
+        // Sahara / Namib Golden Sand: pale reg interdune flats -> warm sunlit amber stoss -> rich burnt-apricot slipfaces
+        const SlipT = Smoothstep(20.0, 36.0, SlopeDeg);
+        const CrestT = Smoothstep(0.35, 0.92, NormH);
+        R = Mix(0.28, 0.56, CrestT);
+        G = Mix(0.22, 0.37, CrestT);
+        B = Mix(0.14, 0.17, CrestT);
+        // Shadowed warm burnt-ochre on steep 34° slipfaces + bright golden crest edge
+        R = Mix(R, 0.44, SlipT * 0.65) + RidgeHi * 0.07;
+        G = Mix(G, 0.24, SlipT * 0.65) + RidgeHi * 0.045;
+        B = Mix(B, 0.10, SlipT * 0.65) + RidgeHi * 0.015;
     }
-    else if (RelH < 145.0)
+    else if (BiomeId === 'grand_canyon')
     {
-        const T = Smoothstep(58.0, 145.0, RelH);
-        R = Mix(0.125, 0.195, T);
-        G = Mix(0.158, 0.168, T);
-        B = Mix(0.088, 0.122, T);
+        // Grand Canyon Geological Strata: dark Vishnu inner gorge -> vermilion Supai -> cream Coconino cliff -> terracotta rim
+        const Band = Math.sin(RelH * 0.17 + Math.sin(WorldX * 0.004 + WorldZ * 0.003) * 0.8) * 0.5 + 0.5;
+        const Band2 = Math.sin(RelH * 0.38) * 0.5 + 0.5;
+        if (NormH < 0.22)
+        {
+            const T = NormH / 0.22;
+            R = Mix(0.12, 0.26, T); G = Mix(0.095, 0.14, T); B = Mix(0.09, 0.10, T);
+        }
+        else if (NormH < 0.78)
+        {
+            const T = (NormH - 0.22) / 0.56;
+            const BaseR = Mix(0.34, 0.44, Band) * (0.85 + 0.22 * Band2);
+            const BaseG = Mix(0.14, 0.23, Band) * (0.82 + 0.25 * Band2);
+            const BaseB = Mix(0.085, 0.14, Band) * (0.85 + 0.20 * Band2);
+            // Pale Coconino sandstone band around upper-mid canyon wall
+            const CreamBand = Math.exp(-Math.pow((T - 0.68) / 0.13, 2.0));
+            R = Mix(BaseR, 0.52, CreamBand * 0.72);
+            G = Mix(BaseG, 0.40, CreamBand * 0.72);
+            B = Mix(BaseB, 0.27, CreamBand * 0.72);
+        }
+        else
+        {
+            // Arid Kaibab rim plateau with dusty sagebrush patches
+            const T = Smoothstep(0.78, 0.96, NormH);
+            const FlatT = 1.0 - Smoothstep(14.0, 32.0, SlopeDeg);
+            R = Mix(0.38, 0.24, T * FlatT);
+            G = Mix(0.22, 0.23, T * FlatT);
+            B = Mix(0.14, 0.15, T * FlatT);
+        }
+        const CliffT = Smoothstep(32.0, 56.0, SlopeDeg);
+        R = Mix(R, R * 0.86 + 0.05, CliffT);
+        G = Mix(G, G * 0.78, CliffT);
+        B = Mix(B, B * 0.76, CliffT);
     }
-    else if (RelH < 215.0)
+    else if (BiomeId === 'red_badlands')
     {
-        const T = Smoothstep(145.0, 215.0, RelH);
-        R = Mix(0.195, 0.245, T);
-        G = Mix(0.168, 0.228, T);
-        B = Mix(0.122, 0.212, T);
+        // Painted Hills / South Dakota Badlands: crisp striated horizontal claystone bands (terracotta, ochre, buff ivory, dusty rose)
+        const S1 = Math.sin(RelH * 0.24) * 0.5 + 0.5;
+        const S2 = Math.sin(RelH * 0.52 + 1.3) * 0.5 + 0.5;
+        // Dry braided alluvial wash floor at low NormH
+        const WashT = 1.0 - Smoothstep(0.06, 0.18, NormH);
+        // Alternating terracotta-red, burnt-ochre, and pale buff bentonite bands
+        let BandR = Mix(0.38, 0.52, S1);
+        let BandG = Mix(0.14, 0.34, S1);
+        let BandB = Mix(0.09, 0.22, S1);
+        const IvoryStripe = Smoothstep(0.76, 0.94, S2);
+        BandR = Mix(BandR, 0.50, IvoryStripe * 0.62);
+        BandG = Mix(BandG, 0.43, IvoryStripe * 0.62);
+        BandB = Mix(BandB, 0.33, IvoryStripe * 0.62);
+        // Dark ironstone rill crevices
+        R = Mix(BandR, 0.28, WashT) * (1.0 - Crevice * 0.18);
+        G = Mix(BandG, 0.23, WashT) * (1.0 - Crevice * 0.18);
+        B = Mix(BandB, 0.17, WashT) * (1.0 - Crevice * 0.18);
+    }
+    else if (BiomeId === 'lush_grassland')
+    {
+        // Verdant Meadow & Prairie Steppe: deep emerald swales -> vibrant sunlit spring-green plains -> warm golden hilltop grass
+        const SwaleT = Smoothstep(0.0, 0.45, NormH);
+        const CrownT = Smoothstep(0.55, 0.95, NormH);
+        R = Mix(0.068, 0.145, SwaleT);
+        G = Mix(0.175, 0.265, SwaleT);
+        B = Mix(0.062, 0.088, SwaleT);
+        R = Mix(R, 0.225, CrownT * 0.65);
+        G = Mix(G, 0.275, CrownT * 0.65);
+        B = Mix(B, 0.105, CrownT * 0.65);
+        const BankT = Smoothstep(20.0, 38.0, SlopeDeg);
+        R = Mix(R, 0.21, BankT * 0.55); G = Mix(G, 0.18, BankT * 0.55); B = Mix(B, 0.12, BankT * 0.55);
+    }
+    else if (BiomeId === 'rolling_hills')
+    {
+        // Tuscan / Scottish Pastoral Hills: rich wooded valley hollows -> sunlit olive-emerald hillsides -> golden-ochre hill brows
+        const T1 = Smoothstep(0.05, 0.58, NormH);
+        const T2 = Smoothstep(0.58, 0.96, NormH);
+        R = Mix(0.062, 0.135, T1);
+        G = Mix(0.142, 0.225, T1);
+        B = Mix(0.058, 0.082, T1);
+        R = Mix(R, 0.255, T2 * 0.72);
+        G = Mix(G, 0.250, T2 * 0.72);
+        B = Mix(B, 0.118, T2 * 0.72);
+        const OutcropT = Smoothstep(24.0, 44.0, SlopeDeg);
+        R = Mix(R, 0.20, OutcropT * 0.60); G = Mix(G, 0.19, OutcropT * 0.60); B = Mix(B, 0.16, OutcropT * 0.60);
+    }
+    else if (BiomeId === 'granite_crags')
+    {
+        // Granite Tors & Alpine Scree: cool weathered charcoal/slate bedrock, pale sunlit quartz fracture edges & mossy joints
+        const RockT = Smoothstep(0.10, 0.88, NormH);
+        const SteepT = Smoothstep(20.0, 46.0, SlopeDeg);
+        R = Mix(0.125, 0.235, RockT);
+        G = Mix(0.132, 0.232, RockT);
+        B = Mix(0.128, 0.242, RockT);
+        // Moss/lichen in sheltered flat pockets; crisp pale granite on steep cleaved faces & ridge edges
+        const MossT = (1.0 - SteepT) * (1.0 - Smoothstep(0.30, 0.75, NormH)) * 0.45;
+        R = Mix(R, 0.105, MossT); G = Mix(G, 0.145, MossT); B = Mix(B, 0.088, MossT);
+        R = Mix(R, 0.295, SteepT * 0.45) + RidgeHi * 0.08;
+        G = Mix(G, 0.292, SteepT * 0.45) + RidgeHi * 0.08;
+        B = Mix(B, 0.305, SteepT * 0.45) + RidgeHi * 0.085;
+    }
+    else if (BiomeId === 'impact_crater')
+    {
+        // Volcanic Basalt & Planetary Impact Breccia: dark basalt floor -> ochre-grey slumped walls -> pale bright rim & ejecta rays
+        const FloorT = 1.0 - Smoothstep(0.18, 0.44, NormH);
+        const RimT = Smoothstep(0.62, 0.94, NormH);
+        const SteepT = Smoothstep(24.0, 48.0, SlopeDeg);
+        R = Mix(0.175, 0.115, FloorT);
+        G = Mix(0.165, 0.112, FloorT);
+        B = Mix(0.155, 0.118, FloorT);
+        // Bright overturned rim collar & ash rays
+        R = Mix(R, 0.34, RimT * 0.78);
+        G = Mix(G, 0.31, RimT * 0.78);
+        B = Mix(B, 0.27, RimT * 0.78);
+        // Exposed dark fractured scarp rock along slumped inner crater walls
+        R = Mix(R, 0.135, SteepT * 0.55);
+        G = Mix(G, 0.128, SteepT * 0.55);
+        B = Mix(B, 0.122, SteepT * 0.55);
+    }
+    else if (BiomeId === 'coastal_cliff')
+    {
+        // Coastal Basalt & Sandstone Escarpment: wet shore/talus -> dark stratified cliff face -> emerald cliff-top plateau
+        const SteepT = Smoothstep(24.0, 44.0, SlopeDeg);
+        const Band = Math.sin(RelH * 0.22) * 0.5 + 0.5;
+        if (RelH < 10.0 && SlopeDeg < 26.0)
+        {
+            const T = Smoothstep(-2.0, 10.0, RelH);
+            R = Mix(0.10, 0.26, T); G = Mix(0.15, 0.23, T); B = Mix(0.15, 0.17, T);
+        }
+        else
+        {
+            // Grassy green highland plateau on top of cliff
+            const TopT = Smoothstep(0.55, 0.88, NormH);
+            R = Mix(0.14, 0.115, TopT); G = Mix(0.16, 0.205, TopT); B = Mix(0.11, 0.088, TopT);
+            // Stratified dark slate & warm ochre cliff rock on vertical cliff risers
+            const CliffR = Mix(0.125, 0.255, Band);
+            const CliffG = Mix(0.118, 0.205, Band);
+            const CliffB = Mix(0.115, 0.165, Band);
+            R = Mix(R, CliffR, SteepT); G = Mix(G, CliffG, SteepT); B = Mix(B, CliffB, SteepT);
+        }
+    }
+    else if (BiomeId === 'glacial_valley')
+    {
+        // Emerald Glacial Valley: lush valley meadow -> dark alpine pine walls -> rugged grey granite rim -> snow caps
+        const T1 = Smoothstep(0.04, 0.35, NormH);
+        const T2 = Smoothstep(0.35, 0.72, NormH);
+        const SnowT = Smoothstep(0.76, 0.94, NormH) * (1.0 - Smoothstep(38.0, 58.0, SlopeDeg));
+        R = Mix(0.085, 0.075, T1); G = Mix(0.225, 0.155, T1); B = Mix(0.078, 0.078, T1);
+        R = Mix(R, 0.19, T2); G = Mix(G, 0.185, T2); B = Mix(B, 0.18, T2);
+        const SteepT = Smoothstep(26.0, 48.0, SlopeDeg);
+        R = Mix(R, 0.155, SteepT * 0.72); G = Mix(G, 0.152, SteepT * 0.72); B = Mix(B, 0.155, SteepT * 0.72);
+        R = Mix(R, 0.56, SnowT); G = Mix(G, 0.59, SnowT); B = Mix(B, 0.64, SnowT);
+    }
+    else if (BiomeId === 'alpine_mountain' || BiomeId === 'alpine_peak' || BiomeId === 'alpine_ridge')
+    {
+        // Himalayan / Matterhorn Alpine: deep pine foothills -> subalpine tundra -> dark granite arêtes -> crisp glaciated snow!
+        const SteepT = Smoothstep(28.0, 50.0, SlopeDeg);
+        const MidT = Smoothstep(0.12, 0.52, NormH);
+        const HighT = Smoothstep(0.50, 0.80, NormH);
+        R = Mix(0.075, 0.155, MidT); G = Mix(0.135, 0.165, MidT); B = Mix(0.072, 0.115, MidT);
+        R = Mix(R, 0.215, HighT); G = Mix(G, 0.212, HighT); B = Mix(B, 0.218, HighT);
+        // Dark vertical granite/slate cliff faces on steep arête headwalls
+        const RockR = BiomeId === 'alpine_ridge' ? 0.155 : 0.135;
+        const RockG = BiomeId === 'alpine_ridge' ? 0.152 : 0.138;
+        const RockB = BiomeId === 'alpine_ridge' ? 0.162 : 0.148;
+        R = Mix(R, RockR, SteepT); G = Mix(G, RockG, SteepT); B = Mix(B, RockB, SteepT);
+        // Crisp glaciated snowline (clings to upper ridges, gentler ledges & snow-flute couloirs!)
+        const SnowElev = BiomeId === 'alpine_ridge' ? 0.66 : 0.56;
+        const SnowSlopeHold = 1.0 - Smoothstep(38.0, 60.0, SlopeDeg - Crevice * 14.0);
+        const SnowT = Smoothstep(SnowElev, SnowElev + 0.22, NormH) * SnowSlopeHold;
+        R = Mix(R, 0.58, SnowT); G = Mix(G, 0.61, SnowT); B = Mix(B, 0.67, SnowT);
     }
     else
     {
-        const T = Smoothstep(215.0, 275.0, RelH);
-        R = Mix(0.245, 0.44, T);
-        G = Mix(0.228, 0.45, T);
-        B = Mix(0.212, 0.47, T);
+        // Default grounded dark-studio elevation palette
+        if (RelH < 4.5 && SlopeDeg < 25.0)
+        {
+            const BeachT = Smoothstep(-3.0, 4.5, RelH);
+            return [Mix(0.09, 0.24, BeachT), Mix(0.13, 0.21, BeachT), Mix(0.13, 0.15, BeachT)];
+        }
+        if (RelH < 58.0)
+        {
+            const T = Smoothstep(4.5, 58.0, RelH);
+            R = Mix(0.085, 0.125, T); G = Mix(0.145, 0.158, T); B = Mix(0.078, 0.088, T);
+        }
+        else if (RelH < 145.0)
+        {
+            const T = Smoothstep(58.0, 145.0, RelH);
+            R = Mix(0.125, 0.195, T); G = Mix(0.158, 0.168, T); B = Mix(0.088, 0.122, T);
+        }
+        else if (RelH < 215.0)
+        {
+            const T = Smoothstep(145.0, 215.0, RelH);
+            R = Mix(0.195, 0.245, T); G = Mix(0.168, 0.228, T); B = Mix(0.122, 0.212, T);
+        }
+        else
+        {
+            const T = Smoothstep(215.0, 275.0, RelH);
+            R = Mix(0.245, 0.44, T); G = Mix(0.228, 0.45, T); B = Mix(0.212, 0.47, T);
+        }
+        const CliffT = Smoothstep(26.0, 45.0, SlopeDeg);
+        const RockR = Sdf2D > -18.0 ? 0.135 : 0.168;
+        const RockG = Sdf2D > -18.0 ? 0.125 : 0.148;
+        const RockB = Sdf2D > -18.0 ? 0.118 : 0.132;
+        R = Mix(R, RockR, CliffT); G = Mix(G, RockG, CliffT); B = Mix(B, RockB, CliffT);
     }
 
-    // Steep cliff bedrock exposure (> 28 deg transitions cleanly to dark basalt/warm cliff stone)
-    const CliffT = Smoothstep(26.0, 45.0, SlopeDeg);
-    const RockR = Sdf2D > -18.0 ? 0.135 : 0.168;
-    const RockG = Sdf2D > -18.0 ? 0.125 : 0.148;
-    const RockB = Sdf2D > -18.0 ? 0.118 : 0.132;
-    R = Mix(R, RockR, CliffT);
-    G = Mix(G, RockG, CliffT);
-    B = Mix(B, RockB, CliffT);
-
-    return [R, G, B];
+    return [Clamp(R * CavAO, 0.02, 0.88), Clamp(G * CavAO, 0.02, 0.88), Clamp(B * CavAO, 0.02, 0.92)];
 }
 
 function Append3DSplineTubeMeshes(Region, PosList, NormList, ColList, AuxList, IdxList)
@@ -2021,7 +2225,10 @@ function AppendVolumetric3DBricksMesh(World, Region, Rt, Bricks, PosList, NormLi
                     const SlopeDeg = Math.acos(Clamp(NvY, -1.0, 1.0)) * 57.2957795;
                     const D2 = SampleBilinear(Rt.sdf2D, Wx, Wz);
                     const Wat = SampleBilinear(Rt.waterChannel, Wx, Wz);
-                    let [CR, CG, CB] = ComputeFlatLithologyColor(Wy, SeaLevel, Math.min(SlopeDeg, 88.0), Wat, D2, SlabBottom);
+                    let [CR, CG, CB] = ComputeFlatLithologyColor(
+                        Wy, SeaLevel, Math.min(SlopeDeg, 88.0), Wat, D2, SlabBottom,
+                        Rt.dominantBiome || 'default', 0.0, Wx, Wz, Math.max(60.0, Rt.maxHeight - SeaLevel)
+                    );
                     // Subterranean cave ceiling / overhang underside rock darkening for crisp depth read!
                     if (NvY < 0.15)
                     {
@@ -2597,36 +2804,31 @@ export function SeedThreeDemoTerrains(World)
     const Bounds1 = World.computeLayerPaintedBounds(Mask1, 95.0);
     const Region1 = World.addTerrainRegion({
         id: 'terrain-highland',
-        name: 'Terrain 01 · Highland Massif',
+        name: 'Terrain 01 · Alpine Mountains',
         maskLayerId: Mask1.id,
         color: '#e8c27a',
         bounds: Bounds1,
         resolution: 148,
-        baseElevation: 3.0,
+        baseElevation: 4.0,
         slabThickness: 6.5,
         shorelineBevel: 22.0,
         maxRelief: 280.0,
         stack: [
-            CreateTerrainLayer('multifractal', {
-                name: 'Continental Multifractal Base',
-                amplitude: 195.0,
-                scale: 2.1,
-                octaves: 6,
-                gain: 0.54,
-                warp: 0.35,
+            CreateTerrainLayer('landform_primitive', {
+                name: 'Himalayan Mountains Massif',
+                archetype: 'mountains',
+                coverageMode: 'full_terrain',
+                combine: 'replace',
+                heightM: 175.0,
+                scaleFreq: 0.86,
+                profileCurve: 1.48,
+                ridgeSharpness: 0.55,
+                fluteDepth: 0.42,
+                asymmetry: 0.28,
+                azimuthDeg: 24.0,
+                detailRoughness: 0.24,
                 seed: 4029,
-                falloff: { mode: 'soft', distance: 340.0, edgeFloor: 0.04 }
-            }),
-            CreateTerrainLayer('ridged', {
-                name: 'Alpine Arête Spine',
-                amplitude: 145.0,
-                scale: 2.45,
-                octaves: 6,
-                sharpness: 0.76,
-                azimuth: 34.0,
-                warp: 0.36,
-                seed: 5113,
-                falloff: { mode: 'continental', distance: 430.0, edgeFloor: 0.0 }
+                falloff: { mode: 'soft', distance: 260.0, edgeFloor: 0.04 }
             }),
             CreateTerrainLayer('spline', {
                 name: 'Glacial River Valley',
@@ -2647,10 +2849,10 @@ export function SeedThreeDemoTerrains(World)
         ]
     });
 
-    // --- DEMO MASK 2: East Sheer Basalt Sea-Cliff Plateau (Falloff = NONE for sheer vertical coastal cliffs!) ---
+    // --- DEMO MASK 2: East Grand Canyon Plateau (Falloff = NONE for sheer cliff-bench strata!) ---
     const Mask2 = World.addMaskLayer({
         id: 'mask-cliffs',
-        name: 'Mask 02 · Basalt Headland',
+        name: 'Mask 02 · Grand Canyon Plateau',
         color: '#5ac8fa'
     });
     World.paintPolygonMeters(Mask2, [
@@ -2662,100 +2864,84 @@ export function SeedThreeDemoTerrains(World)
         [290, -260],
         [420, -620]
     ], false, 0.22, 7331);
-    // Add two sea-stack satellite islets off the western cape!
     World.paintCapsuleMeters(Mask2, [175, -450], [205, -420], 58, 'paint', 1.0, 0.25, 7399);
     World.paintCapsuleMeters(Mask2, [215, -120], [235, -95], 45, 'paint', 1.0, 0.20, 7411);
 
     const Bounds2 = World.computeLayerPaintedBounds(Mask2, 90.0);
     const Region2 = World.addTerrainRegion({
         id: 'terrain-cliffs',
-        name: 'Terrain 02 · Basalt Sea Cliffs',
+        name: 'Terrain 02 · Grand Canyon',
         maskLayerId: Mask2.id,
         color: '#5ac8fa',
         bounds: Bounds2,
-        resolution: 140,
+        resolution: 164,
         baseElevation: 8.0,
         slabThickness: 6.5,
-        shorelineBevel: 0.0, // Zero shore bevel -> sheer cliffs rising straight from ocean!
-        maxRelief: 240.0,
+        shorelineBevel: 0.0,
+        maxRelief: 260.0,
         stack: [
-            CreateTerrainLayer('voronoi', {
-                name: 'Basalt Mesa Blocks (No Falloff)',
-                variant: 0,
-                amplitude: 148.0,
-                scale: 2.9,
-                jitter: 0.78,
-                sharpness: 0.82,
-                warp: 0.20,
+            CreateTerrainLayer('landform_primitive', {
+                name: 'Grand Canyon Strata Gorge',
+                archetype: 'canyons',
+                coverageMode: 'full_terrain',
+                combine: 'replace',
+                heightM: 245.0,
+                scaleFreq: 1.35,
+                flatFloor: 0.24,
+                meanderAmp: 0.42,
+                strataSteps: 6,
+                fluteDepth: 0.76,
+                asymmetry: 0.58,
+                wallOverhang: 0.48,
+                azimuthDeg: 28.0,
+                detailRoughness: 0.46,
                 seed: 8191,
-                falloff: { mode: 'none', distance: 160.0, edgeFloor: 1.0 }
-            }),
-            CreateTerrainLayer('multifractal', {
-                name: 'Caprock Crown Relief',
-                amplitude: 62.0,
-                scale: 3.1,
-                octaves: 5,
-                gain: 0.50,
-                warp: 0.25,
-                seed: 8223,
-                falloff: { mode: 'plateau', distance: 95.0, edgeFloor: 0.45 }
-            }),
-            CreateTerrainLayer('terrace', {
-                name: 'Columnar Stratigraphic Benches',
-                bedCount: 8,
-                strength: 0.82,
-                dipDeg: 3.5,
-                strikeDeg: 18.0,
-                falloff: { mode: 'none', distance: 100.0, edgeFloor: 1.0 }
+                falloff: { mode: 'none', distance: 120.0, edgeFloor: 1.0 }
             })
         ]
     });
 
-    // --- DEMO MASK 3: South Volcanic Caldera Atoll ---
+    // --- DEMO MASK 3: South Sahara Erg Dunes ---
     const Mask3 = World.addMaskLayer({
         id: 'mask-atoll',
-        name: 'Mask 03 · Caldera Crescent',
+        name: 'Mask 03 · Sahara Erg Basin',
         color: '#a3d977'
     });
     World.paintCapsuleMeters(Mask3, [-380, 740], [340, 780], 490, 'paint', 1.0, 0.32, 9103);
-    // Carve central lagoon opening to the north-east
     World.paintCapsuleMeters(Mask3, [-20, 730], [260, 560], 225, 'erase', 1.0, 0.24, 9209);
 
     const Bounds3 = World.computeLayerPaintedBounds(Mask3, 90.0);
     const Region3 = World.addTerrainRegion({
         id: 'terrain-atoll',
-        name: 'Terrain 03 · Caldera Atoll',
+        name: 'Terrain 03 · Sahara Dunes',
         maskLayerId: Mask3.id,
         color: '#3ec46d',
         bounds: Bounds3,
-        resolution: 136,
-        baseElevation: 2.5,
+        resolution: 160,
+        baseElevation: 3.0,
         slabThickness: 6.5,
         shorelineBevel: 24.0,
         maxRelief: 220.0,
         stack: [
-            CreateTerrainLayer('multifractal', {
-                name: 'Volcanic Rim Ring',
-                amplitude: 165.0,
-                scale: 2.4,
-                octaves: 6,
-                gain: 0.54,
-                warp: 0.30,
+            CreateTerrainLayer('landform_primitive', {
+                name: 'Sahara Asymmetric Erg Dunes',
+                archetype: 'dunes',
+                coverageMode: 'full_terrain',
+                combine: 'replace',
+                heightM: 128.0,
+                scaleFreq: 1.50,
+                foldCount: 5,
+                ridgeSharpness: 0.86,
+                meanderAmp: 0.62,
+                asymmetry: 0.74,
+                fluteDepth: 0.42,
+                azimuthDeg: 36.0,
+                detailRoughness: 0.24,
                 seed: 9413,
-                falloff: { mode: 'rim', distance: 290.0, edgeFloor: 0.05 }
-            }),
-            CreateTerrainLayer('billow', {
-                name: 'Coastal Folded Foothills',
-                amplitude: 58.0,
-                scale: 3.6,
-                octaves: 5,
-                duneMix: 0.30,
-                azimuth: 52.0,
-                seed: 9521,
-                falloff: { mode: 'soft', distance: 170.0, edgeFloor: 0.0 }
+                falloff: { mode: 'soft', distance: 180.0, edgeFloor: 0.08 }
             }),
             CreateTerrainLayer('spline', {
-                name: 'Caldera Canyon Breach',
+                name: 'Oasis Wadi Channel',
                 splineMode: 'canyon',
                 width: 88.0,
                 amount: 64.0,

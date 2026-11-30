@@ -21,7 +21,8 @@ const Clamp = (V, Lo, Hi) => (V < Lo ? Lo : V > Hi ? Hi : V);
 const Mix = (A, B, T) => A + (B - A) * T;
 const Smoothstep = (E0, E1, X) =>
 {
-    const Span = Math.max(1e-5, E1 - E0);
+    const Diff = E1 - E0;
+    const Span = Math.abs(Diff) < 1e-6 ? (Diff < 0 ? -1e-6 : 1e-6) : Diff;
     const T = Clamp((X - E0) / Span, 0.0, 1.0);
     return T * T * (3.0 - 2.0 * T);
 };
@@ -69,6 +70,138 @@ function FastFbm2D(X, Z, Seed, Octaves = 3)
     return Sum / Math.max(1e-5, Norm);
 }
 
+function Fract(X) { return X - Math.floor(X); }
+
+/** Rotated multi-octave fBM in [0, 1] (zero grid-alignment artifacts). */
+function GaeaFbm2D(X, Z, Octaves, Seed, Gain = 0.5)
+{
+    let Sum = 0.0, Amp = 0.5, Norm = 0.0;
+    let Px = X, Pz = Z;
+    for (let I = 0; I < Octaves; ++I)
+    {
+        Sum += Amp * ValueNoise2D(Px, Pz, Seed + I * 31);
+        Norm += Amp;
+        const Nx = 1.60 * Px - 1.20 * Pz + 13.7;
+        const Nz = 1.20 * Px + 1.60 * Pz - 9.3;
+        Px = Nx; Pz = Nz;
+        Amp *= Gain;
+    }
+    return Norm > 1e-9 ? Sum / Norm : 0.5;
+}
+
+function SignedGaeaFbm2D(X, Z, Octaves, Seed, Gain = 0.5)
+{
+    return GaeaFbm2D(X, Z, Octaves, Seed, Gain) * 2.0 - 1.0;
+}
+
+/** Weight-feedback sharp Ridged Multifractal fBM in [0, 1] (Himalayan arêtes, dendritic spurs & canyon divides). */
+function RidgedFbm2D(X, Z, Octaves, Seed, Gain = 0.55)
+{
+    let Sum = 0.0, Amp = 0.5, Weight = 1.0, Norm = 0.0;
+    let Px = X, Pz = Z;
+    for (let I = 0; I < Octaves; ++I)
+    {
+        const N = 1.0 - Math.abs(ValueNoise2D(Px, Pz, Seed + I * 47) * 2.0 - 1.0);
+        const R = N * N * Weight;
+        Weight = Clamp(R * 1.85, 0.12, 1.0);
+        Sum += R * Amp;
+        Norm += Amp;
+        const Nx = 1.62 * Px - 1.21 * Pz + 19.3;
+        const Nz = 1.21 * Px + 1.62 * Pz - 11.7;
+        Px = Nx; Pz = Nz;
+        Amp *= Gain;
+    }
+    return Norm > 1e-9 ? Clamp(Sum / Norm, 0.0, 1.0) : 0.0;
+}
+
+/** Zero-allocation scratch buffer for Gaea Planar Angular Voronoi Facets. */
+const _VorBuf = new Float64Array(4); // [0]=planeVal, [1]=borderRidge, [2]=cellCompetence, [3]=edgeDist
+
+/**
+ * Gaea-style Planar Angular Voronoi Facet evaluator (ported from pipeline-shaders.js).
+ * Produces crisp flat polygonal rock planes & sharp watershed divide arêtes (zero blobbiness!).
+ */
+function EvalAngularVoronoiFacet(Px, Pz, Seed, Jitter = 0.88, OutBuf = _VorBuf)
+{
+    const IpX = Math.floor(Px), IpZ = Math.floor(Pz);
+    const FpX = Px - IpX, FpZ = Pz - IpZ;
+    const S = (Seed | 0);
+    let D1 = 99.0, D2 = 99.0;
+    let BestRelX = 0.0, BestRelZ = 0.0;
+    let BestIdX = IpX, BestIdZ = IpZ;
+
+    for (let J = -1; J <= 1; ++J)
+    {
+        const Cz = IpZ + J;
+        for (let I = -1; I <= 1; ++I)
+        {
+            const Cx = IpX + I;
+            const Ox = 0.5 + Jitter * (Hash2(Cx, Cz, S + 11) - 0.5);
+            const Oz = 0.5 + Jitter * (Hash2(Cx, Cz, S + 73) - 0.5);
+            const Rx = I + Ox - FpX;
+            const Rz = J + Oz - FpZ;
+            const D = Rx * Rx + Rz * Rz;
+            if (D < D1)
+            {
+                D2 = D1; D1 = D;
+                BestRelX = Rx; BestRelZ = Rz;
+                BestIdX = Cx; BestIdZ = Cz;
+            }
+            else if (D < D2)
+            {
+                D2 = D;
+            }
+        }
+    }
+
+    const F1 = Math.sqrt(Math.max(1e-7, D1));
+    const F2 = Math.sqrt(Math.max(1e-7, D2));
+    const EdgeDist = Math.max(0.0, F2 - F1);
+    const TiltAng = Hash2(BestIdX, BestIdZ, S + 197) * Math.PI * 2.0;
+    const Comp = Hash2(BestIdX, BestIdZ, S + 313);
+    const PlaneVal = Clamp(0.52 + (-BestRelX * Math.cos(TiltAng) - BestRelZ * Math.sin(TiltAng)) * 0.78, 0.0, 1.0);
+    const BorderRidge = 1.0 - Smoothstep(0.0, 0.36, EdgeDist);
+
+    OutBuf[0] = PlaneVal;
+    OutBuf[1] = BorderRidge;
+    OutBuf[2] = Comp;
+    OutBuf[3] = EdgeDist;
+    return OutBuf;
+}
+
+/** Aeolian asymmetric sand dune profile: gentle 12° laminar stoss -> razor crest -> planar 34° slipface (alias-free toe fillet). */
+function EvalAsymmetricDuneWave(Phase, StossFrac = 0.74, CrestSharp = 0.80)
+{
+    const P = Fract(Phase);
+    const Split = Clamp(StossFrac, 0.54, 0.82);
+    // Smooth periodic ramp over [0..Split] (stoss) and [Split..1] (34° slipface) with gentle trough fillet so 184-grid never stair-steps!
+    if (P < Split)
+    {
+        const T = P / Split;
+        // Smooth trough-entry fillet into convex laminar stoss rising to crisp crest at T=1
+        const Entry = Smoothstep(0.0, 0.14, T);
+        return Entry * Math.pow(T, Mix(0.88, 0.62, CrestSharp)) * (0.76 + 0.24 * Math.sin(T * Math.PI * 0.5));
+    }
+    const T = (P - Split) / Math.max(1e-4, 1.0 - Split);
+    const LinearDrop = Math.max(0.0, 1.0 - T);
+    // Smooth foot fillet at T -> 1.0 (interdune trough) while keeping steep crisp slipface near crest T=0..0.8
+    const Fillet = 1.0 - Smoothstep(0.76, 1.0, T);
+    return Math.pow(LinearDrop, Mix(1.05, 1.38, CrestSharp)) * (0.35 + 0.65 * Fillet);
+}
+
+/** Grand Canyon cliff-bench stratigraphic stepper (sheer sandstone risers + gently sloping shale benches). */
+function EvalStratifiedTerrace(NormH, Bands, CliffCrispness)
+{
+    const K = Math.max(2.0, Bands);
+    const Ph = Clamp(NormH, 0.0, 1.0) * K;
+    const Idx = Math.floor(Ph);
+    const Rem = Ph - Idx;
+    const Half = Mix(0.28, 0.065, Clamp(CliffCrispness, 0.0, 1.0));
+    const Stepped = Smoothstep(0.46 - Half, 0.46 + Half, Rem);
+    const Combined = Mix(Rem, Stepped * 0.86 + Rem * 0.14, 0.92);
+    return (Idx + Combined) / K;
+}
+
 function SdfSmoothMin(A, B, K)
 {
     if (K <= 1e-4) return Math.min(A, B);
@@ -82,30 +215,317 @@ function SdfSmoothMax(A, B, K)
 }
 
 /*==========================================================================================================================================
-                                     LANDFORM FAMILIES, PLACEMENT MODES & 25 ARCHETYPES
+                             CORE 12 FULL-SCALE LANDFORMS, BIOMES, FAMILIES & 37 ARCHETYPES
 ==========================================================================================================================================*/
+export const LANDFORM_BIOME_OPTIONS = [
+    ['Auto (Match Landform)', 'auto'],
+    ['Alpine Snow & Granite', 'alpine_mountain'],
+    ['Emerald Glacial Valley', 'glacial_valley'],
+    ['Highland Slate & Arêtes', 'alpine_ridge'],
+    ['Coastal Basalt & Sandstone Cliffs', 'coastal_cliff'],
+    ['Matterhorn Granite & Glaciers', 'alpine_peak'],
+    ['Sahara / Namib Golden Sand', 'desert_dune'],
+    ['Verdant Meadow & Steppe', 'lush_grassland'],
+    ['Grand Canyon Redwall Strata', 'grand_canyon'],
+    ['Volcanic Basalt & Impact Breccia', 'impact_crater'],
+    ['Painted Hills & Red Badlands', 'red_badlands'],
+    ['Granite Tors & Alpine Scree', 'granite_crags'],
+    ['Pastoral Rolling Hills', 'rolling_hills']
+];
+
+export const CORE_12_LANDFORM_IDS = [
+    'mountains',
+    'valleys',
+    'ridges',
+    'cliffs',
+    'peaks',
+    'dunes',
+    'grasslands',
+    'canyons',
+    'craters',
+    'badlands',
+    'rocky_terrain',
+    'hills'
+];
+
 export const LANDFORM_FAMILIES = [
-    { id: 'peaks',         label: 'Peaks, Cones & Volcanoes',       glyph: 'Mountain',   accent: '#f0935b' },
-    { id: 'plateaus',      label: 'Plateaus, Mesas & Terraces',     glyph: 'Layers',     accent: '#e8c27a' },
-    { id: 'valleys',       label: 'Valleys, Canyons & Grabens',     glyph: 'Activity',   accent: '#5ac8fa' },
-    { id: 'ridges',        label: 'Ridges, Faults & Fold Belts',    glyph: 'LinearDike', accent: '#d6a2e8' },
-    { id: 'aeolian_karst', label: 'Dunes, Craters & Karst',         glyph: 'Sparkles',   accent: '#a3d977' },
-    { id: 'coastal',       label: 'Coastal & Island Forms',         glyph: 'Water',      accent: '#3ec46d' }
+    { id: 'core_landforms', label: 'Core 12 Full-Scale Landforms',   glyph: 'Mountain',   accent: '#eff4cf' },
+    { id: 'peaks',          label: 'Peaks, Cones & Volcanoes',       glyph: 'Mountain',   accent: '#f0935b' },
+    { id: 'plateaus',       label: 'Plateaus, Mesas & Terraces',     glyph: 'Layers',     accent: '#e8c27a' },
+    { id: 'valleys',        label: 'Valleys, Canyons & Grabens',     glyph: 'Activity',   accent: '#5ac8fa' },
+    { id: 'ridges',         label: 'Ridges, Faults & Fold Belts',    glyph: 'LinearDike', accent: '#d6a2e8' },
+    { id: 'aeolian_karst',  label: 'Dunes, Craters & Karst',         glyph: 'Sparkles',   accent: '#a3d977' },
+    { id: 'coastal',        label: 'Coastal & Island Forms',         glyph: 'Water',      accent: '#3ec46d' }
 ];
 
 export const LANDFORM_PLACEMENT_MODES = [
-    ['Single Landform (3D Gizmo)', 'single'],
+    ['Single Landform / Full Terrain', 'single'],
     ['Range / Chain Array (A → B)', 'range_array'],
     ['Scatter Field (Multi-Instance)', 'scatter_field'],
     ['3D Path / Spine Chain', 'spline_chain']
 ];
 
 export const LANDFORM_ARCHETYPES = {
+    /*------------------------------------- CORE 12 FULL-SCALE GEOLOGICAL LANDFORMS -------------------------------------*/
+    mountains: {
+        id: 'mountains',
+        name: 'Mountains',
+        family: 'core_landforms',
+        isCore12: true,
+        biome: 'alpine_mountain',
+        defaultCoverage: 'full_terrain',
+        badge: 'MTN',
+        glyph: 'Mountain',
+        description: 'Full-scale Himalayan tectonic massif: gradient-folded ridged spurs, razor arêtes, glacial cirques & snow flutes.',
+        defaultCombine: 'add',
+        elongated: false,
+        volumetric3D: false,
+        signed: false,
+        defaults: {
+            radiusM: 640, heightM: 295, scaleFreq: 1.55,
+            profileCurve: 1.25, ridgeSharpness: 0.78, fluteDepth: 0.56,
+            asymmetry: 0.44, detailRoughness: 0.52, blendK: 28
+        },
+        activeParams: ['scaleFreq', 'profileCurve', 'ridgeSharpness', 'fluteDepth', 'asymmetry']
+    },
+    valleys: {
+        id: 'valleys',
+        name: 'Valleys',
+        family: 'core_landforms',
+        isCore12: true,
+        biome: 'glacial_valley',
+        defaultCoverage: 'full_terrain',
+        badge: 'VLY',
+        glyph: 'Activity',
+        description: 'Sweeping glacial/fluvial valley network with tributary hanging valleys, alluvial floodplain, terraces & river.',
+        defaultCombine: 'replace',
+        elongated: false,
+        volumetric3D: false,
+        signed: false,
+        defaults: {
+            radiusM: 660, heightM: 235, scaleFreq: 1.35,
+            flatFloor: 0.34, profileCurve: 1.15, meanderAmp: 0.36,
+            radialFlutes: 3, strataSteps: 3, detailRoughness: 0.46, blendK: 24
+        },
+        activeParams: ['scaleFreq', 'flatFloor', 'profileCurve', 'meanderAmp', 'radialFlutes', 'strataSteps']
+    },
+    ridges: {
+        id: 'ridges',
+        name: 'Ridges',
+        family: 'core_landforms',
+        isCore12: true,
+        biome: 'alpine_ridge',
+        defaultCoverage: 'full_terrain',
+        badge: 'RDG',
+        glyph: 'LinearDike',
+        description: 'Gaea Ridges & Dendritic Spurs: Voronoi watershed divides, orthogonal herringbone spurs, col saddles & concave flanks.',
+        defaultCombine: 'add',
+        elongated: false,
+        volumetric3D: false,
+        signed: false,
+        defaults: {
+            radiusM: 640, heightM: 255, scaleFreq: 1.65,
+            ridgeSharpness: 0.84, fluteDepth: 0.76, asymmetry: 0.46,
+            profileCurve: 1.45, detailRoughness: 0.48, blendK: 26
+        },
+        activeParams: ['scaleFreq', 'ridgeSharpness', 'fluteDepth', 'asymmetry', 'profileCurve']
+    },
+    cliffs: {
+        id: 'cliffs',
+        name: 'Cliffs',
+        family: 'core_landforms',
+        isCore12: true,
+        biome: 'coastal_cliff',
+        defaultCoverage: 'full_terrain',
+        badge: 'CLF ★3D',
+        glyph: 'Layers',
+        description: 'Sheer stepped basalt/sandstone escarpment with planar Voronoi joint faces, vertical chutes, talus toe & 3D overhangs.',
+        defaultCombine: 'replace',
+        elongated: false,
+        volumetric3D: true,
+        signed: false,
+        defaults: {
+            radiusM: 640, heightM: 230, scaleFreq: 1.40,
+            cliffSteepness: 0.88, strataSteps: 6, fluteDepth: 0.56,
+            talusApron: 0.38, wallOverhang: 0.62, detailRoughness: 0.50, blendK: 20
+        },
+        activeParams: ['scaleFreq', 'cliffSteepness', 'strataSteps', 'fluteDepth', 'talusApron', 'wallOverhang']
+    },
+    peaks: {
+        id: 'peaks',
+        name: 'Peaks',
+        family: 'core_landforms',
+        isCore12: true,
+        biome: 'alpine_peak',
+        defaultCoverage: 'full_terrain',
+        badge: 'PEAK',
+        glyph: 'Mountain',
+        description: 'Towering Alpine Matterhorn pyramidal horn & flanking summit spires with razor radial arêtes & glacial cirque headwalls.',
+        defaultCombine: 'add',
+        elongated: false,
+        volumetric3D: false,
+        signed: false,
+        defaults: {
+            radiusM: 620, heightM: 330, scaleFreq: 1.35,
+            radialFlutes: 4, ridgeSharpness: 0.88, fluteDepth: 0.64,
+            profileCurve: 1.50, asymmetry: 0.66, detailRoughness: 0.54, blendK: 26
+        },
+        activeParams: ['scaleFreq', 'radialFlutes', 'ridgeSharpness', 'fluteDepth', 'profileCurve', 'asymmetry']
+    },
+    dunes: {
+        id: 'dunes',
+        name: 'Dunes',
+        family: 'core_landforms',
+        isCore12: true,
+        biome: 'desert_dune',
+        defaultCoverage: 'full_terrain',
+        badge: 'DUNE',
+        glyph: 'Sparkles',
+        description: 'Sahara & Namib Erg: sweeping 12° laminar stoss slopes, razor 34° slipface crests, star-dune arms & interdune flats.',
+        defaultCombine: 'replace',
+        elongated: false,
+        volumetric3D: false,
+        signed: false,
+        defaults: {
+            radiusM: 660, heightM: 122, scaleFreq: 1.50,
+            foldCount: 5, ridgeSharpness: 0.84, meanderAmp: 0.62,
+            asymmetry: 0.74, fluteDepth: 0.40, detailRoughness: 0.24, blendK: 22
+        },
+        activeParams: ['scaleFreq', 'foldCount', 'ridgeSharpness', 'meanderAmp', 'asymmetry', 'fluteDepth']
+    },
+    grasslands: {
+        id: 'grasslands',
+        name: 'Grasslands',
+        family: 'core_landforms',
+        isCore12: true,
+        biome: 'lush_grassland',
+        defaultCoverage: 'full_terrain',
+        badge: 'GRAS',
+        glyph: 'Water',
+        description: 'Expansive verdant meadowland steppe & rolling prairie: gentle multi-scale loess swells, brook swales & serene contours.',
+        defaultCombine: 'replace',
+        elongated: false,
+        volumetric3D: false,
+        signed: false,
+        defaults: {
+            radiusM: 700, heightM: 76, scaleFreq: 1.25,
+            profileCurve: 0.84, fluteDepth: 0.44, strataSteps: 2,
+            meanderAmp: 0.34, detailRoughness: 0.28, blendK: 26
+        },
+        activeParams: ['scaleFreq', 'profileCurve', 'fluteDepth', 'strataSteps', 'meanderAmp']
+    },
+    canyons: {
+        id: 'canyons',
+        name: 'Canyons',
+        family: 'core_landforms',
+        isCore12: true,
+        biome: 'grand_canyon',
+        defaultCoverage: 'full_terrain',
+        badge: 'CNYN ★3D',
+        glyph: 'Activity',
+        description: 'Grand Canyon sinuous entrenched inner gorge, 6-tier Redwall/Supai cliff-bench strata, side amphitheaters, temple buttes & 3D overhangs.',
+        defaultCombine: 'replace',
+        elongated: false,
+        volumetric3D: true,
+        signed: false,
+        defaults: {
+            radiusM: 660, heightM: 255, scaleFreq: 1.35,
+            flatFloor: 0.24, meanderAmp: 0.42, strataSteps: 6,
+            fluteDepth: 0.76, asymmetry: 0.58, wallOverhang: 0.52, detailRoughness: 0.46, blendK: 18
+        },
+        activeParams: ['scaleFreq', 'flatFloor', 'meanderAmp', 'strataSteps', 'fluteDepth', 'asymmetry', 'wallOverhang']
+    },
+    craters: {
+        id: 'craters',
+        name: 'Craters',
+        family: 'core_landforms',
+        isCore12: true,
+        biome: 'impact_crater',
+        defaultCoverage: 'full_terrain',
+        badge: 'CRTR',
+        glyph: 'Sparkles',
+        description: 'Complex planetary/volcanic impact craters: slumped terraced inner walls, overturned ejecta rim, radial rays & central rebound peak.',
+        defaultCombine: 'replace',
+        elongated: false,
+        volumetric3D: false,
+        signed: false,
+        defaults: {
+            radiusM: 580, heightM: 180, scaleFreq: 1.10,
+            craterRadius: 0.52, craterDepth: 0.78, rimLipHeight: 0.44,
+            resurgentDome: 0.46, strataSteps: 4, radialFlutes: 9, fluteDepth: 0.62, detailRoughness: 0.50, blendK: 22
+        },
+        activeParams: ['craterRadius', 'craterDepth', 'rimLipHeight', 'resurgentDome', 'strataSteps', 'radialFlutes', 'fluteDepth']
+    },
+    badlands: {
+        id: 'badlands',
+        name: 'Badlands',
+        family: 'core_landforms',
+        isCore12: true,
+        biome: 'red_badlands',
+        defaultCoverage: 'full_terrain',
+        badge: 'BADL',
+        glyph: 'Layers',
+        description: 'Hyper-eroded Utah/South Dakota fluted claystone badlands: dense dendritic rill ravines, stratified hoodoo fins & braided dry washes.',
+        defaultCombine: 'replace',
+        elongated: false,
+        volumetric3D: false,
+        signed: false,
+        defaults: {
+            radiusM: 640, heightM: 188, scaleFreq: 1.75,
+            fluteDepth: 0.86, strataSteps: 9, ridgeSharpness: 0.82,
+            flatFloor: 0.28, asymmetry: 0.54, detailRoughness: 0.58, blendK: 20
+        },
+        activeParams: ['scaleFreq', 'fluteDepth', 'strataSteps', 'ridgeSharpness', 'flatFloor', 'asymmetry']
+    },
+    rocky_terrain: {
+        id: 'rocky_terrain',
+        name: 'Rocky Terrain',
+        family: 'core_landforms',
+        isCore12: true,
+        biome: 'granite_crags',
+        defaultCoverage: 'full_terrain',
+        badge: 'ROCK',
+        glyph: 'Mountain',
+        description: 'Gaea cleaved planar Voronoi granite tors, jagged fractured bedrock crags, tilted bedding ribs & inter-crag scree aprons.',
+        defaultCombine: 'add',
+        elongated: false,
+        volumetric3D: false,
+        signed: false,
+        defaults: {
+            radiusM: 640, heightM: 210, scaleFreq: 1.80,
+            ridgeSharpness: 0.90, dipTiltDeg: 28, talusApron: 0.52,
+            fluteDepth: 0.68, asymmetry: 0.74, detailRoughness: 0.64, blendK: 22
+        },
+        activeParams: ['scaleFreq', 'ridgeSharpness', 'dipTiltDeg', 'talusApron', 'fluteDepth', 'asymmetry']
+    },
+    hills: {
+        id: 'hills',
+        name: 'Hills',
+        family: 'core_landforms',
+        isCore12: true,
+        biome: 'rolling_hills',
+        defaultCoverage: 'full_terrain',
+        badge: 'HILL',
+        glyph: 'Mountain',
+        description: 'Layered rolling Tuscan & Scottish hills, elongated glacial drumlins, smooth convex hill brows & sheltered grassy hollows.',
+        defaultCombine: 'replace',
+        elongated: false,
+        volumetric3D: false,
+        signed: false,
+        defaults: {
+            radiusM: 660, heightM: 128, scaleFreq: 1.45,
+            profileCurve: 0.82, asymmetry: 0.42, fluteDepth: 0.44,
+            strataSteps: 2, detailRoughness: 0.28, blendK: 26
+        },
+        activeParams: ['scaleFreq', 'profileCurve', 'asymmetry', 'fluteDepth', 'strataSteps']
+    },
+
     /*------------------------------------------------ FAMILY 1: PEAKS & VOLCANOES ------------------------------------------------*/
     alpine_horn: {
         id: 'alpine_horn',
         name: 'Alpine Pyramidal Horn',
         family: 'peaks',
+        biome: 'alpine_peak',
         badge: 'HORN',
         glyph: 'Mountain',
         description: 'Matterhorn-style pyramidal peak with converging arête ribs & concave glacial cirque scoops.',
@@ -114,9 +534,9 @@ export const LANDFORM_ARCHETYPES = {
         volumetric3D: false,
         signed: false,
         defaults: {
-            radiusM: 290, heightM: 220, profileCurve: 1.42,
+            radiusM: 340, heightM: 240, profileCurve: 1.42,
             radialFlutes: 4, fluteDepth: 0.56, ridgeSharpness: 0.72,
-            detailRoughness: 0.24, blendK: 28
+            detailRoughness: 0.28, blendK: 28
         },
         activeParams: ['radiusM', 'heightM', 'azimuthDeg', 'profileCurve', 'radialFlutes', 'fluteDepth', 'ridgeSharpness', 'detailRoughness']
     },
@@ -575,51 +995,63 @@ export const LANDFORM_ARCHETYPES = {
 };
 
 export const LANDFORM_ARCHETYPE_LIST = Object.values(LANDFORM_ARCHETYPES);
+export const CORE_12_LANDFORMS = CORE_12_LANDFORM_IDS.map(Id => LANDFORM_ARCHETYPES[Id]);
 
 export function GetLandformArchetype(ArchetypeId)
 {
-    return LANDFORM_ARCHETYPES[ArchetypeId] || LANDFORM_ARCHETYPES.stratovolcano;
+    return LANDFORM_ARCHETYPES[ArchetypeId] || LANDFORM_ARCHETYPES.mountains || LANDFORM_ARCHETYPES.stratovolcano;
+}
+
+export function ResolveLandformBiome(Layer)
+{
+    if (!Layer || Layer.type !== 'landform_primitive') return 'default';
+    if (Layer.biomeOverride && Layer.biomeOverride !== 'auto') return Layer.biomeOverride;
+    const Spec = GetLandformArchetype(Layer.archetype);
+    return Spec.biome || 'default';
 }
 
 /**
  * Returns default parameter bag for a new `landform_primitive` layer.
  */
-export function CreateDefaultLandformParams(ArchetypeId = 'stratovolcano', Overrides = {})
+export function CreateDefaultLandformParams(ArchetypeId = 'mountains', Overrides = {})
 {
     const Spec = GetLandformArchetype(ArchetypeId);
     const D = Spec.defaults || {};
     return {
         archetype: Spec.id,
+        coverageMode: Overrides.coverageMode || Spec.defaultCoverage || 'gizmo_stamp',
+        biomeOverride: Overrides.biomeOverride || 'auto',
         placementMode: Overrides.placementMode || 'single',
         centerX: Overrides.centerX ?? 0.0,
         centerZ: Overrides.centerZ ?? 0.0,
-        radiusM: Overrides.radiusM ?? D.radiusM ?? 260.0,
-        lengthM: Overrides.lengthM ?? D.lengthM ?? Math.round((D.radiusM ?? 260.0) * 1.45),
-        heightM: Overrides.heightM ?? D.heightM ?? 160.0,
+        radiusM: Overrides.radiusM ?? D.radiusM ?? 420.0,
+        lengthM: Overrides.lengthM ?? D.lengthM ?? Math.round((D.radiusM ?? 420.0) * 1.45),
+        heightM: Overrides.heightM ?? D.heightM ?? 200.0,
         azimuthDeg: Overrides.azimuthDeg ?? 25.0,
+        scaleFreq: Overrides.scaleFreq ?? D.scaleFreq ?? 1.50,
         blendK: Overrides.blendK ?? D.blendK ?? 24.0,
-        detailRoughness: Overrides.detailRoughness ?? D.detailRoughness ?? 0.20,
+        detailRoughness: Overrides.detailRoughness ?? D.detailRoughness ?? 0.42,
         // Contextual geomorphology controls
         profileCurve: Overrides.profileCurve ?? D.profileCurve ?? 1.25,
         radialFlutes: Overrides.radialFlutes ?? D.radialFlutes ?? 5,
-        fluteDepth: Overrides.fluteDepth ?? D.fluteDepth ?? 0.40,
-        ridgeSharpness: Overrides.ridgeSharpness ?? D.ridgeSharpness ?? 0.72,
-        craterRadius: Overrides.craterRadius ?? D.craterRadius ?? 0.28,
-        craterDepth: Overrides.craterDepth ?? D.craterDepth ?? 0.45,
-        rimLipHeight: Overrides.rimLipHeight ?? D.rimLipHeight ?? 0.22,
-        resurgentDome: Overrides.resurgentDome ?? D.resurgentDome ?? 0.18,
+        fluteDepth: Overrides.fluteDepth ?? D.fluteDepth ?? 0.45,
+        ridgeSharpness: Overrides.ridgeSharpness ?? D.ridgeSharpness ?? 0.76,
+        craterRadius: Overrides.craterRadius ?? D.craterRadius ?? 0.45,
+        craterDepth: Overrides.craterDepth ?? D.craterDepth ?? 0.65,
+        rimLipHeight: Overrides.rimLipHeight ?? D.rimLipHeight ?? 0.36,
+        resurgentDome: Overrides.resurgentDome ?? D.resurgentDome ?? 0.30,
         breachAngleDeg: Overrides.breachAngleDeg ?? D.breachAngleDeg ?? 45.0,
-        asymmetry: Overrides.asymmetry ?? D.asymmetry ?? 0.40,
+        asymmetry: Overrides.asymmetry ?? D.asymmetry ?? 0.46,
         footprintPower: Overrides.footprintPower ?? D.footprintPower ?? 3.2,
-        cliffSteepness: Overrides.cliffSteepness ?? D.cliffSteepness ?? 0.85,
-        talusApron: Overrides.talusApron ?? D.talusApron ?? 0.48,
-        strataSteps: Overrides.strataSteps ?? D.strataSteps ?? 4,
-        dipTiltDeg: Overrides.dipTiltDeg ?? D.dipTiltDeg ?? 20.0,
-        flatFloor: Overrides.flatFloor ?? D.flatFloor ?? 0.40,
-        meanderAmp: Overrides.meanderAmp ?? D.meanderAmp ?? 0.34,
-        foldCount: Overrides.foldCount ?? D.foldCount ?? 4,
+        cliffSteepness: Overrides.cliffSteepness ?? D.cliffSteepness ?? 0.86,
+        talusApron: Overrides.talusApron ?? D.talusApron ?? 0.44,
+        strataSteps: Overrides.strataSteps ?? D.strataSteps ?? 5,
+        dipTiltDeg: Overrides.dipTiltDeg ?? D.dipTiltDeg ?? 24.0,
+        flatFloor: Overrides.flatFloor ?? D.flatFloor ?? 0.34,
+        meanderAmp: Overrides.meanderAmp ?? D.meanderAmp ?? 0.36,
+        foldCount: Overrides.foldCount ?? D.foldCount ?? 5,
         hornLength: Overrides.hornLength ?? D.hornLength ?? 1.0,
-        wallOverhang: Overrides.wallOverhang ?? D.wallOverhang ?? 0.60,
+        wallOverhang: Overrides.wallOverhang ?? D.wallOverhang ?? 0.58,
         // Multi-instance placement params (only active when placementMode !== 'single')
         instanceCount: Overrides.instanceCount ?? 5,
         arraySpacingM: Overrides.arraySpacingM ?? 220.0,
@@ -634,24 +1066,50 @@ export function CreateDefaultLandformParams(ArchetypeId = 'stratovolcano', Overr
 }
 
 /*==========================================================================================================================================
-                                     PLACEMENT GENERATOR (SINGLE / ARRAY / SCATTER / SPINE)
+                                     PLACEMENT GENERATOR (SINGLE / FULL-TERRAIN / ARRAY / SCATTER / SPINE)
 ==========================================================================================================================================*/
 /**
- * Expands a `landform_primitive` layer into concrete deterministic instances `{ cx, cz, radius, length, height, azRad, cosA, sinA, seed, minX, maxX, minZ, maxZ }`.
+ * Expands a `landform_primitive` layer into concrete deterministic instances `{ cx, cz, radius, length, height, azRad, cosA, sinA, seed, minX, maxX, minZ, maxZ, isFullTerrain }`.
  * Shared identically by 2.5D evaluation, 3D Volumetric SDF bricks, and 3D Viewport Gizmos!
  */
-export function BuildLandformInstances(Layer)
+export function BuildLandformInstances(Layer, RegionBounds = null)
 {
     const Spec = GetLandformArchetype(Layer.archetype);
     const Mode = Layer.placementMode || 'single';
+    const Coverage = Layer.coverageMode || Spec.defaultCoverage || 'gizmo_stamp';
     const Seed = (Layer.seed | 0) || 4029;
 
     const BaseCx = Number(Layer.centerX) || 0.0;
     const BaseCz = Number(Layer.centerZ) || 0.0;
-    const BaseR = Math.max(16.0, Number(Layer.radiusM) || 240.0);
+    const BaseR = Math.max(16.0, Number(Layer.radiusM) || 260.0);
     const BaseL = Spec.elongated ? Math.max(BaseR * 0.65, Number(Layer.lengthM) || BaseR * 1.5) : BaseR;
-    const BaseH = Math.max(4.0, Number(Layer.heightM) || 140.0);
+    const BaseH = Math.max(4.0, Number(Layer.heightM) || 160.0);
     const BaseAzRad = (Number(Layer.azimuthDeg) || 0.0) * DEG2RAD;
+
+    // Seamless Full-Terrain Coverage Mode for Core 12 Landform Generators!
+    if (Spec.isCore12 && Coverage === 'full_terrain' && Mode === 'single')
+    {
+        const SpanHalf = RegionBounds
+            ? Math.max(220.0, Math.min(RegionBounds.width, RegionBounds.depth) * 0.5)
+            : Math.max(220.0, BaseR);
+        const Cx = RegionBounds ? (RegionBounds.x + RegionBounds.width * 0.5 + (Number(Layer.centerX) || 0.0) - (Number(Layer._originX) || 0.0)) : BaseCx;
+        const Cz = RegionBounds ? (RegionBounds.z + RegionBounds.depth * 0.5 + (Number(Layer.centerZ) || 0.0) - (Number(Layer._originZ) || 0.0)) : BaseCz;
+        const CosA = Math.cos(BaseAzRad), SinA = Math.sin(BaseAzRad);
+        return [{
+            cx: BaseCx !== 0 || BaseCz !== 0 ? BaseCx : Cx,
+            cz: BaseCx !== 0 || BaseCz !== 0 ? BaseCz : Cz,
+            radius: SpanHalf,
+            length: SpanHalf,
+            height: BaseH,
+            azRad: BaseAzRad,
+            cosA: CosA,
+            sinA: SinA,
+            seed: Seed,
+            isFullTerrain: true,
+            minX: -1e7, maxX: 1e7,
+            minZ: -1e7, maxZ: 1e7
+        }];
+    }
 
     const MakeInst = (Cx, Cz, Rad, Len, Ht, AzRad, InstSeed) =>
     {
@@ -816,6 +1274,474 @@ export function EvaluateLandformInstanceAt(Layer, Inst, Wx, Wz)
     }
 
     const Arch = Layer.archetype || 'stratovolcano';
+    const Spec = GetLandformArchetype(Arch);
+
+    /*==========================================================================================================================================
+                                         CORE 12 FULL-SCALE GEOLOGICAL LANDFORM EVALUATORS
+    ==========================================================================================================================================*/
+    if (Spec.isCore12)
+    {
+        // Use unwrapped coordinates (Dx, Dz) rotated by Azimuth; each Core 12 evaluator applies its own multi-scale geological warping!
+        const Rx = Dx * Inst.cosA + Dz * Inst.sinA;
+        const Rz = -Dx * Inst.sinA + Dz * Inst.cosA;
+        const HalfSpan = Math.max(40.0, Inst.radius);
+        const Ux = Rx / HalfSpan;
+        const Uz = Rz / HalfSpan;
+        const FullField = Boolean(Inst.isFullTerrain);
+        let Env = 1.0;
+        if (!FullField)
+        {
+            const Rdist = Math.hypot(Ux, Uz);
+            if (Rdist >= 1.15) return null;
+            Env = 1.0 - Smoothstep(0.68, 1.12, Rdist);
+        }
+
+        const Sc = Math.max(0.35, Number(Layer.scaleFreq) || 1.5);
+        const S = Seed;
+        let NormH = 0.0;
+        let WaterHint = 0.0;
+
+        if (Arch === 'mountains')
+        {
+            // 1. MOUNTAINS — Sweeping Himalayan / Alpine Tectonic Massif: broad snow-capped pyramids + down-slope folded spurs & glacial valleys
+            const Gamma = Clamp(Number(Layer.profileCurve ?? 1.25), 0.4, 2.5);
+            const Sharp = Clamp(Number(Layer.ridgeSharpness ?? 0.78), 0.05, 1.0);
+            const Fold = Clamp(Number(Layer.fluteDepth ?? 0.56), 0.0, 1.0);
+            const VorMix = Clamp(Number(Layer.asymmetry ?? 0.44), 0.0, 1.0);
+
+            const Wx = Ux + SignedGaeaFbm2D(Ux * 1.05 + 3.1, Uz * 1.05 - 2.4, 3, S + 5) * 0.24;
+            const Wz = Uz + SignedGaeaFbm2D(Ux * 1.05 - 5.2, Uz * 1.05 + 4.7, 3, S + 17) * 0.24;
+            const MainSpine = Math.exp(-Math.pow((Wz * 0.82 - Wx * 0.36) * 1.25, 2.0));
+            const CrossSpur = Math.exp(-Math.pow((Wx * 0.88 + Wz * 0.40 - 0.14) * 1.48, 2.0)) * 0.86;
+            const TectonicMask = Clamp(0.28 + 0.72 * Math.max(MainSpine, CrossSpur), 0.14, 1.0);
+
+            // Broad macro Himalayan massif domes + numerical gradient for Gaea down-slope spur & gully folding
+            const NpX = Wx * Sc * 0.72, NpZ = Wz * Sc * 0.82;
+            const Eps = 0.075;
+            const C0 = RidgedFbm2D(NpX, NpZ, 4, S + 31, 0.50);
+            const Cx = RidgedFbm2D(NpX + Eps, NpZ, 4, S + 31, 0.50);
+            const Cz = RidgedFbm2D(NpX, NpZ + Eps, 4, S + 31, 0.50);
+            const FoldX = NpX - ((Cx - C0) / Eps) * (0.22 * Fold);
+            const FoldZ = NpZ - ((Cz - C0) / Eps) * (0.22 * Fold);
+
+            const FineRidged = RidgedFbm2D(FoldX * 1.85 + 7.3, FoldZ * 1.85 - 4.1, 5, S + 89, 0.52);
+            // Continuous Voronoi watershed pyramid height (1 - edgeDist is C0 continuous everywhere — zero vertical jumps!)
+            const V = EvalAngularVoronoiFacet(FoldX * 1.35, FoldZ * 1.35, S + 151, 0.84);
+            const VorPyramid = Math.pow(Clamp(1.0 - V[3] * 0.95, 0.0, 1.0), 1.35);
+
+            const GullyChute = Clamp((C0 - FineRidged) * 1.55, 0.0, 1.0) * Fold * 0.20;
+            const RawMtn = Mix(C0 * 0.68 + FineRidged * 0.32, C0 * 0.56 + VorPyramid * 0.44, VorMix * 0.65);
+            const Concave = Math.pow(Math.max(1e-4, RawMtn), Mix(1.75, 0.82, Sharp) * Clamp(Gamma * 0.82, 0.5, 1.8));
+            const AlpineDetail = (RidgedFbm2D(FoldX * 3.8, FoldZ * 3.8, 3, S + 277, 0.48) - 0.44) * 0.085 * Rough * Smoothstep(0.12, 0.65, Concave);
+            NormH = Math.max(0.0, Concave * TectonicMask * 1.18 - GullyChute + AlpineDetail);
+        }
+        else if (Arch === 'valleys')
+        {
+            // 2. VALLEYS — Sweeping Glacial/Fluvial Valley Network + Tributaries + Floodplain + River Thalweg
+            const ValW = Clamp(Number(Layer.flatFloor ?? 0.34), 0.08, 0.65) * 0.72;
+            const UProf = Clamp(Number(Layer.profileCurve ?? 1.15) * 0.45, 0.08, 1.0);
+            const Meander = Clamp(Number(Layer.meanderAmp ?? 0.36), 0.0, 0.75) * 0.65;
+            const TribCount = Clamp(Math.round(Number(Layer.radialFlutes ?? 3)), 0, 6);
+            const Terraces = Math.max(0, Math.round(Number(Layer.strataSteps ?? 3)));
+
+            const WarpN = SignedGaeaFbm2D(Ux * 1.4, Uz * 1.4, 3, S + 13) * 0.14;
+            const MainCenter = Math.sin(Ux * 2.55 + 0.45) * Meander + Math.sin(Ux * 5.1 - 0.8) * Meander * 0.22 + WarpN;
+            let ValleyDist = Math.abs(Uz - MainCenter) / Math.max(0.06, ValW);
+            const MainThalwegDist = Math.abs(Uz - MainCenter);
+
+            for (let T = 0; T < TribCount; ++T)
+            {
+                const Side = (T % 2 === 0) ? 1.0 : -1.0;
+                const AnchorX = -0.58 + (T + 0.5) * (1.16 / Math.max(1, TribCount));
+                const AnchorZ = Math.sin(AnchorX * 2.55 + 0.45) * Meander;
+                const Angle = Side * (0.95 + 0.25 * Hash2(T, S, 43));
+                const Tdx = Ux - AnchorX, Tdz = Uz - AnchorZ;
+                const Along = Tdx * Math.cos(Angle) + Tdz * Math.sin(Angle);
+                const Across = -Tdx * Math.sin(Angle) + Tdz * Math.cos(Angle);
+                if (Along > -0.08)
+                {
+                    const TribMeander = Math.sin(Along * 6.5 + T * 2.1) * 0.055;
+                    const TribW = ValW * (0.56 - 0.18 * Smoothstep(0.0, 0.9, Along));
+                    const TD = Math.abs(Across - TribMeander) / Math.max(0.04, TribW) + 0.24 * Smoothstep(0.0, 0.85, Along);
+                    ValleyDist = SdfSmoothMin(ValleyDist, TD, 0.35);
+                }
+            }
+
+            const FlatF = Smoothstep(0.28 * UProf, 1.0 + 0.65 * (1.0 - UProf), ValleyDist);
+            const WallCurve = Math.pow(FlatF, Mix(0.85, 1.75, UProf));
+            const SteppedWall = Terraces > 1
+                ? Mix(WallCurve, EvalStratifiedTerrace(WallCurve, Terraces + 1, 0.54), 0.34 * (1.0 - Smoothstep(0.45, 0.88, WallCurve)))
+                : WallCurve;
+
+            const RidgeWalls = RidgedFbm2D(Ux * Sc * 1.9 + 2.3, Uz * Sc * 1.9 - 3.7, 5, S + 61, 0.56);
+            const FineSpurs = RidgedFbm2D(Ux * Sc * 4.2 - 5.1, Uz * Sc * 4.2 + 2.8, 4, S + 113, 0.54);
+            const FlankingH = 0.42 + 0.58 * (RidgeWalls * 0.68 + FineSpurs * 0.32) + (FineSpurs - 0.45) * 0.14 * Rough;
+            const ValleyGrade = (0.5 - Ux * 0.42) * 0.14;
+            const RiverW = ValW * 0.24;
+            WaterHint = 1.0 - Smoothstep(RiverW * 0.32, RiverW * 1.12, MainThalwegDist);
+            NormH = Math.max(0.02, 0.08 + ValleyGrade * 0.45 + SteppedWall * FlankingH * 0.95 - WaterHint * 0.065);
+        }
+        else if (Arch === 'ridges')
+        {
+            // 3. RIDGES — Gaea Ridges & Dendritic Spurs: smooth-continuous razor watershed arêtes + herringbone spurs + col saddles
+            const Sharp = Clamp(Number(Layer.ridgeSharpness ?? 0.84), 0.05, 1.0);
+            const SpurStr = Clamp(Number(Layer.fluteDepth ?? 0.76), 0.0, 1.0);
+            const ColDepth = Clamp(Number(Layer.asymmetry ?? 0.46), 0.0, 1.0);
+            const Concav = Clamp(Number(Layer.profileCurve ?? 1.45) * 0.48, 0.15, 1.0);
+
+            const NpX = Ux * Sc * 0.88, NpZ = Uz * Sc * 1.05;
+            const WpX = NpX + SignedGaeaFbm2D(NpX * 1.15 + 4.1, NpZ * 1.15 - 2.9, 3, S + 19) * 0.34;
+            const WpZ = NpZ + SignedGaeaFbm2D(NpX * 1.15 - 7.3, NpZ * 1.15 + 5.7, 3, S + 37) * 0.34;
+
+            // Smooth continuous Voronoi watershed arête spines (F2 - F1 is C0 continuous everywhere; 0 picket-fence spikes!)
+            const V1 = EvalAngularVoronoiFacet(WpX * 1.05, WpZ * 1.05, S + 71, 0.85);
+            const SpineDist1 = Smoothstep(0.0, 0.68, V1[3]);
+            const PrimarySpine = Math.pow(1.0 - SpineDist1, Mix(1.15, 2.25, Concav));
+
+            // Flowing primary & secondary ridged multifractal arête spines + herringbone flanks
+            const MainArete = RidgedFbm2D(WpX * 1.35 + 2.4, WpZ * 1.35 - 3.1, 5, S + 139, 0.54);
+            const SpurRidges = RidgedFbm2D(WpX * 2.65 + 9.1, WpZ * 2.65 - 6.3, 5, S + 193, 0.52);
+            const Spurs = Math.pow(Math.max(1e-4, SpurRidges), Mix(1.95, 1.05, Sharp)) * (0.38 + 0.62 * MainArete);
+
+            // Col saddles along crests
+            const SaddleWave = GaeaFbm2D(WpX * 2.0 - 3.3, WpZ * 2.0 + 4.8, 3, S + 241);
+            const ColMul = 1.0 - ColDepth * 0.42 * Smoothstep(0.56, 0.18, SaddleWave);
+
+            const Combined = SdfSmoothMax(
+                Mix(MainArete, PrimarySpine, 0.56) * ColMul,
+                Spurs * SpurStr * 0.80,
+                0.08
+            );
+            const RidgeProfile = Math.pow(Math.max(1e-4, Combined), Mix(1.45, 0.78, Sharp));
+            const CrestMicro = (RidgedFbm2D(WpX * 4.6, WpZ * 4.6, 3, S + 307, 0.48) - 0.44) * 0.08 * Rough;
+            NormH = Math.max(0.0, RidgeProfile + CrestMicro);
+        }
+        else if (Arch === 'cliffs')
+        {
+            // 4. CLIFFS — Sheer Stepped Escarpment + Planar Voronoi Joint Faces + Vertical Chutes + Basal Talus + 3D Overhang
+            const Steep = Clamp(Number(Layer.cliffSteepness ?? 0.88), 0.20, 1.0);
+            const Steps = Math.max(0, Math.round(Number(Layer.strataSteps ?? 6)));
+            const Chute = Clamp(Number(Layer.fluteDepth ?? 0.56), 0.0, 1.0);
+            const Talus = Clamp(Number(Layer.talusApron ?? 0.38), 0.0, 1.0);
+            const OvHint = Clamp(Number(Layer.wallOverhang ?? 0.62), 0.0, 1.0);
+
+            const Vf = EvalAngularVoronoiFacet(Ux * Sc * 2.2, Uz * Sc * 2.2, S + 41, 0.86);
+            const CliffWarp = SignedGaeaFbm2D(Ux * 1.9 + 2.1, Uz * 1.9 - 1.7, 4, S + 11) * 0.26 + (Vf[0] - 0.5) * 0.18;
+            const HeadlandBend = Math.sin(Ux * 2.35 + 0.4) * 0.18;
+            const SignedCliff = Uz - HeadlandBend + CliffWarp + 0.08;
+
+            const CliffBand = Mix(0.28, 0.080, Steep);
+            let Ramp = Smoothstep(-CliffBand, CliffBand, SignedCliff);
+            if (Steps >= 2) Ramp = Mix(Ramp, EvalStratifiedTerrace(Ramp, Steps, Steep), 0.86);
+
+            const StrikeCoord = (Ux * 6.5 * Sc) + (Vf[2] - 0.5) * 1.4;
+            const CouloirV = Math.abs(Fract(StrikeCoord) * 2.0 - 1.0);
+            const CouloirCut = (1.0 - Smoothstep(0.0, 0.30, CouloirV)) * Chute;
+            const WallActivity = Smoothstep(-CliffBand * 1.5, 0.0, SignedCliff) * (1.0 - Smoothstep(0.0, CliffBand * 1.5, SignedCliff));
+
+            const TalusZone = Math.exp(-Math.pow((SignedCliff + CliffBand * 0.95) / Math.max(0.08, CliffBand * 1.65), 2.0));
+            const TalusCone = TalusZone * (0.45 + 0.55 * CouloirCut) * Talus * 0.26;
+            const CapLip = Math.exp(-Math.pow((SignedCliff - CliffBand * 0.55) / 0.11, 2.0)) * OvHint * 0.06;
+
+            const PlateauTex = GaeaFbm2D(Ux * 3.8 + 4.1, Uz * 3.8 - 2.3, 4, S + 173) * 0.12 + (Vf[0] - 0.5) * 0.10 * Rough;
+            const FloorTex = GaeaFbm2D(Ux * 4.5, Uz * 4.5, 3, S + 229) * 0.04;
+            NormH = Clamp(0.04 + FloorTex + Ramp * (0.86 + PlateauTex) + CapLip - CouloirCut * WallActivity * 0.26 + TalusCone, 0.02, 1.15);
+            WaterHint = (1.0 - Smoothstep(-0.34, -0.14, SignedCliff)) * 0.45;
+        }
+        else if (Arch === 'peaks')
+        {
+            // 5. PEAKS — Towering Matterhorn Pyramidal Horn + Shoulder Sub-Peaks + Radial Arêtes + Cirque Headwalls
+            const AreteN = Clamp(Math.round(Number(Layer.radialFlutes ?? 4)), 2, 8);
+            const Sharp = Clamp(Number(Layer.ridgeSharpness ?? 0.88), 0.1, 1.0);
+            const Cirque = Clamp(Number(Layer.fluteDepth ?? 0.64), 0.0, 1.0);
+            const Gamma = Clamp(Number(Layer.profileCurve ?? 1.50), 0.55, 2.6);
+            const Shoulders = Clamp(Number(Layer.asymmetry ?? 0.66), 0.0, 1.0);
+
+            const EvalHorn = (Px, Pz, ScaleR, ScaleH, SeedOff) =>
+            {
+                const Wx = Px + SignedGaeaFbm2D(Px * 2.2, Pz * 2.2, 3, S + SeedOff) * 0.085;
+                const Wz = Pz + SignedGaeaFbm2D(Px * 2.2 + 5.1, Pz * 2.2 - 3.7, 3, S + SeedOff + 19) * 0.085;
+                const R = Math.hypot(Wx, Wz) / Math.max(0.15, ScaleR);
+                if (R >= 1.25) return 0.0;
+                const Ang = Math.atan2(Wz, Wx);
+                const Twist = Ang + R * 0.42 * SignedGaeaFbm2D(Wx * 1.4, Wz * 1.4, 2, S + SeedOff + 41);
+                const AreteWave = Math.pow(Math.abs(Math.cos(Twist * AreteN * 0.5)), Mix(1.3, 3.2, Sharp));
+                const CirqueScoop = (1.0 - AreteWave) * Cirque * Smoothstep(0.04, 0.42, R) * (1.0 - Smoothstep(0.68, 1.08, R));
+                const Core = Math.pow(Math.max(0.0, 1.0 - R * 0.86), Gamma);
+                const RidgeLift = AreteWave * 0.36 * Smoothstep(0.02, 0.28, R) * Math.pow(Math.max(0.0, 1.0 - R * 0.82), 1.05);
+                return Math.max(0.0, (Core + RidgeLift - CirqueScoop * 0.34) * ScaleH);
+            };
+
+            const Hero = EvalHorn(Ux - 0.02, Uz + 0.03, 0.90, 1.0, 11);
+            const Sub1 = EvalHorn(Ux + 0.44, Uz - 0.24, 0.64, 0.70 * Shoulders, 73);
+            const Sub2 = EvalHorn(Ux - 0.42, Uz - 0.28, 0.58, 0.60 * Shoulders, 137);
+            const Sub3 = EvalHorn(Ux + 0.14, Uz + 0.44, 0.56, 0.54 * Shoulders, 199);
+
+            const BasePeak = Math.max(Hero, Math.max(Sub1, Math.max(Sub2, Sub3)));
+            const V = EvalAngularVoronoiFacet(Ux * 3.4 * Sc, Uz * 3.4 * Sc, S + 251, 0.86);
+            const Flutes = RidgedFbm2D(Ux * 4.0 * Sc + 3.1, Uz * 4.0 * Sc - 2.7, 5, S + 311, 0.56);
+            const RockBands = (Flutes - 0.42) * 0.17 * Smoothstep(0.04, 0.45, BasePeak);
+            const FacetCrisp = (V[0] - 0.45) * 0.12 * Rough * Smoothstep(0.10, 0.65, BasePeak);
+            const Foothills = RidgedFbm2D(Ux * 2.1 * Sc, Uz * 2.1 * Sc, 4, S + 373, 0.54) * 0.18;
+            NormH = Math.max(0.0, BasePeak + RockBands + FacetCrisp + Foothills * (1.0 - BasePeak * 0.45));
+        }
+        else if (Arch === 'dunes')
+        {
+            // 6. DUNES — Sahara & Namib Erg Asymmetric 12° Stoss / 34° Slipface Chains + Sweeping Sinuous Star-Dune Arms
+            const Freq = Clamp(Number(Layer.foldCount ?? 5), 1.5, 10.0) * (Sc / 1.85);
+            const Sharp = Clamp(Number(Layer.ridgeSharpness ?? 0.84), 0.15, 1.0);
+            const Sinuosity = Clamp(Number(Layer.meanderAmp ?? 0.62), 0.0, 1.0);
+            const Stoss = Mix(0.58, 0.80, Clamp(Number(Layer.asymmetry ?? 0.74), 0.0, 1.0));
+            const StarBlend = Clamp(Number(Layer.fluteDepth ?? 0.40), 0.0, 1.0);
+
+            // Sweeping low-frequency Sahara S-curve dune waves (alias-free, majestic scale!)
+            const Bend1 = SignedGaeaFbm2D(Ux * 1.05 + 2.7, Uz * 1.05 - 4.1, 3, S + 17) * 0.95 * Sinuosity;
+            const Bend2 = Math.sin(Uz * 2.4 + SignedGaeaFbm2D(Ux * 0.9, Uz * 0.9, 2, S + 43) * 1.4) * 0.48 * Sinuosity;
+            const Erg1 = EvalAsymmetricDuneWave((Ux * Freq * 0.46) + Bend1 + Bend2, Stoss, Sharp);
+
+            const ObliqueX = Ux * 0.64 + Uz * 0.77;
+            const ObliqueZ = -Ux * 0.77 + Uz * 0.64;
+            const BendStar = SignedGaeaFbm2D(ObliqueX * 1.15 - 3.3, ObliqueZ * 1.15 + 2.9, 3, S + 89) * 0.78 * Sinuosity;
+            const Erg2 = EvalAsymmetricDuneWave((ObliqueX * Freq * 0.36) + BendStar, Stoss, Sharp);
+
+            const Arm3X = Ux * -0.58 + Uz * 0.81;
+            const Erg3 = EvalAsymmetricDuneWave((Arm3X * Freq * 0.32) + SignedGaeaFbm2D(Ux * 1.1, Uz * 1.1, 2, S + 131) * 0.55 * Sinuosity, Stoss, Sharp);
+
+            const StarDune = SdfSmoothMax(Erg1, SdfSmoothMax(Erg2 * 0.90, Erg3 * 0.76, 0.06), 0.06);
+            let DuneH = Mix(Erg1 * 0.86 + Erg2 * 0.18, StarDune, StarBlend);
+            DuneH *= (0.48 + 0.52 * GaeaFbm2D(Ux * 1.10 + 6.1, Uz * 1.10 - 3.9, 3, S + 179));
+            DuneH = Smoothstep(0.06, 0.98, DuneH);
+
+            // Gentle wind-ripple texture (smooth sine wave so zero grid aliasing)
+            const Ripples = Math.sin((Ux * Freq * 3.2 + Bend1 * 2.4) * Math.PI * 2.0) * 0.014 * Rough;
+            NormH = Math.max(0.04, 0.08 + DuneH * 0.92 + Ripples);
+        }
+        else if (Arch === 'grasslands')
+        {
+            // 7. GRASSLANDS — Expansive Verdant Meadowland Steppe, Soft Rolling Loess Swells & Meandering Brook Swales
+            const Smooth = Clamp(Number(Layer.profileCurve ?? 0.82), 0.3, 2.2);
+            const SwaleD = Clamp(Number(Layer.fluteDepth ?? 0.42), 0.0, 1.0);
+            const SteppeBands = Math.max(0, Math.round(Number(Layer.strataSteps ?? 2)));
+            const Meander = Clamp(Number(Layer.meanderAmp ?? 0.34), 0.0, 1.0);
+
+            const Wx = Ux * Sc * 1.12 + SignedGaeaFbm2D(Ux * 0.85, Uz * 0.85, 2, S + 11) * 0.28;
+            const Wz = Uz * Sc * 1.12 + SignedGaeaFbm2D(Ux * 0.85 + 4.3, Uz * 0.85 - 3.1, 2, S + 29) * 0.28;
+            const BroadSwell = GaeaFbm2D(Wx, Wz, 4, S + 53, Mix(0.50, 0.40, Clamp(Smooth * 0.5, 0.0, 1.0)));
+            const Roll2 = GaeaFbm2D(Wx * 2.1 - 3.7, Wz * 2.1 + 4.2, 3, S + 73, 0.44);
+            const SoftRoll = Math.pow(Smoothstep(0.10, 0.88, BroadSwell * 0.74 + Roll2 * 0.26), Clamp(Smooth, 0.45, 1.8));
+
+            const Steppe = SteppeBands >= 2
+                ? Mix(SoftRoll, EvalStratifiedTerrace(SoftRoll, SteppeBands + 1, 0.22), 0.22)
+                : SoftRoll;
+
+            const BrookPath = Math.sin(Ux * 2.45 + 0.6) * (0.14 + Meander * 0.38) + SignedGaeaFbm2D(Ux * 1.4, Uz * 1.4, 2, S + 97) * 0.12;
+            const DistBrook = Math.abs(Uz - BrookPath);
+            const SwaleCut = (1.0 - Smoothstep(0.02, 0.24, DistBrook)) * SwaleD * 0.42;
+            WaterHint = (1.0 - Smoothstep(0.008, 0.036, DistBrook)) * SwaleD;
+
+            const MeadowMicro = (GaeaFbm2D(Ux * 3.8, Uz * 3.8, 3, S + 149, 0.45) - 0.5) * 0.14 * Rough;
+            NormH = Clamp(0.22 + Steppe * 0.84 - SwaleCut + MeadowMicro, 0.05, 1.15);
+        }
+        else if (Arch === 'canyons')
+        {
+            // 8. CANYONS — Grand Canyon Sinuous Inner Gorge + 6-Tier Cliff-Bench Strata + Side Amphitheaters + Temple Buttes
+            const WidthF = Clamp(Number(Layer.flatFloor ?? 0.24), 0.08, 0.55) * 0.92;
+            const Meander = Clamp(Number(Layer.meanderAmp ?? 0.42), 0.02, 0.85) * 0.78;
+            const Strata = Math.max(0, Math.round(Number(Layer.strataSteps ?? 6)));
+            const SideAmt = Clamp(Number(Layer.fluteDepth ?? 0.76), 0.0, 1.0);
+            const ButteAmt = Clamp(Number(Layer.asymmetry ?? 0.58), 0.0, 1.0);
+            const OvHint = Clamp(Number(Layer.wallOverhang ?? 0.52), 0.0, 1.0);
+
+            const WarpN = SignedGaeaFbm2D(Ux * 1.6 * Sc, Uz * 1.6 * Sc, 3, S + 23) * 0.12;
+            const CenterZ = Math.sin(Ux * 3.05 + 0.35) * Meander + Math.sin(Ux * 6.2 - 1.1) * Meander * 0.24 + WarpN;
+            let Dist = Math.abs(Uz - CenterZ);
+
+            if (SideAmt > 0.02)
+            {
+                for (let K = 0; K < 5; ++K)
+                {
+                    const Side = (K % 2 === 0) ? 1.0 : -1.0;
+                    const Ax = -0.64 + K * 0.32;
+                    const Az = Math.sin(Ax * 3.05 + 0.35) * Meander;
+                    const Ang = Side * (1.08 + (Hash2(K, S, 71) - 0.5) * 0.45);
+                    const Cdx = Ux - Ax, Cdz = Uz - Az;
+                    const Along = Cdx * Math.cos(Ang) + Cdz * Math.sin(Ang);
+                    const Across = -Cdx * Math.sin(Ang) + Cdz * Math.cos(Ang);
+                    if (Along > -0.05)
+                    {
+                        const SideW = 0.065 + 0.055 * SideAmt;
+                        const Bend = Math.sin(Along * 8.5 + K * 1.7) * 0.045;
+                        const SD = Math.abs(Across - Bend) + Math.max(0.0, Along - 0.52 * SideAmt) * 0.9 + (0.045 * Smoothstep(0.0, 0.65, Along));
+                        Dist = SdfSmoothMin(Dist, SD * (WidthF / Math.max(0.04, SideW)), 0.055);
+                    }
+                }
+            }
+
+            const RimNoise = SignedGaeaFbm2D(Ux * 3.8 * Sc + 4.1, Uz * 3.8 * Sc - 2.9, 4, S + 83) * 0.075;
+            const OuterRim = Smoothstep(WidthF * 0.22, WidthF * 1.85, Dist + RimNoise);
+            let CanyonWall = Strata >= 2 ? EvalStratifiedTerrace(OuterRim, Strata, 0.86) : OuterRim;
+
+            if (ButteAmt > 0.04)
+            {
+                const ButteN = GaeaFbm2D(Ux * 3.1 - 3.2, Uz * 3.1 + 5.7, 3, S + 149);
+                const ButteBand = Smoothstep(0.18, 0.55, OuterRim) * (1.0 - Smoothstep(0.68, 0.92, OuterRim));
+                const ButteLift = Smoothstep(0.52, 0.72, ButteN) * ButteBand * ButteAmt * 0.58;
+                const Raised = Clamp(CanyonWall + ButteLift, 0.0, 1.0);
+                CanyonWall = Math.max(CanyonWall, Strata >= 2 ? EvalStratifiedTerrace(Raised, Strata, 0.88) : Raised);
+            }
+
+            const RawDist = Math.abs(Uz - CenterZ);
+            const InnerGorge = (1.0 - Smoothstep(WidthF * 0.08, WidthF * 0.36, RawDist)) * (0.36 + 0.14 * OvHint);
+            WaterHint = 1.0 - Smoothstep(WidthF * 0.04, WidthF * 0.14, RawDist);
+            const RimTex = GaeaFbm2D(Ux * 4.5, Uz * 4.5, 4, S + 223) * 0.09 * Rough * Smoothstep(0.70, 1.0, OuterRim);
+            NormH = Clamp(0.12 + CanyonWall * 0.86 - InnerGorge * 0.24 + RimTex, 0.02, 1.08);
+        }
+        else if (Arch === 'craters')
+        {
+            // 9. CRATERS — Complex Planetary/Volcanic Impact Crater + Slumped Terraced Inner Walls + Radial Ejecta Rays + Central Peak
+            const RimR = Clamp(Number(Layer.craterRadius ?? 0.52), 0.14, 0.76);
+            const BowlD = Clamp(Number(Layer.craterDepth ?? 0.78), 0.04, 1.15);
+            const RimH = Clamp(Number(Layer.rimLipHeight ?? 0.44), 0.02, 0.85);
+            const CentralP = Clamp(Number(Layer.resurgentDome ?? 0.46), 0.0, 0.90);
+            const Terraces = Math.max(0, Math.round(Number(Layer.strataSteps ?? 4)));
+            const RayCount = Math.max(2, Math.round(Number(Layer.radialFlutes ?? 9)));
+            const RayAmt = Clamp(Number(Layer.fluteDepth ?? 0.62), 0.0, 1.0);
+
+            const BaseLevel = 0.52;
+            const Wx = Ux + SignedGaeaFbm2D(Ux * 2.4, Uz * 2.4, 3, S + 17) * 0.055;
+            const Wz = Uz + SignedGaeaFbm2D(Ux * 2.4 + 6.1, Uz * 2.4 - 4.3, 3, S + 37) * 0.055;
+            const R = Math.hypot(Wx, Wz) / RimR;
+            const Ang = Math.atan2(Wz, Wx);
+            const RimWobble = 1.0 + SignedGaeaFbm2D(Math.cos(Ang) * 2.2, Math.sin(Ang) * 2.2, 3, S + 73) * 0.08;
+            const Rn = R / RimWobble;
+
+            let CraterShape = 0.0;
+            if (Rn < 1.0)
+            {
+                const WallRamp = Smoothstep(0.30, 0.98, Rn);
+                const SteppedInner = Terraces >= 2 ? EvalStratifiedTerrace(WallRamp, Terraces, 0.76) : WallRamp;
+                const BowlProfile = Mix(-BowlD * 0.74, RimH, Mix(WallRamp, SteppedInner, 0.72));
+                const PeakR = Rn / 0.30;
+                const ReboundPeak = PeakR < 1.0 ? Math.pow(Math.max(0.0, 1.0 - PeakR * PeakR), 1.6) * CentralP * BowlD * 0.74 : 0.0;
+                CraterShape = BowlProfile + ReboundPeak;
+            }
+            else
+            {
+                const OuterD = Rn - 1.0;
+                const EjectaDecay = Math.exp(-OuterD * 2.75) * RimH;
+                const RayPattern = Math.pow(0.5 + 0.5 * Math.cos(Ang * RayCount + SignedGaeaFbm2D(Ux * 2.5, Uz * 2.5, 2, S + 121) * 2.2), 2.4);
+                CraterShape = EjectaDecay + RayPattern * Math.exp(-OuterD * 1.45) * RayAmt * 0.22;
+            }
+
+            // Secondary satellite impact craters pockmarking surrounding ejecta highlands
+            let SecDelta = 0.0;
+            const SecPositions = [[-0.64, -0.52, 0.17], [0.68, -0.44, 0.15], [-0.58, 0.60, 0.14], [0.62, 0.58, 0.18], [0.06, -0.74, 0.13]];
+            for (let I = 0; I < SecPositions.length; ++I)
+            {
+                const Sp = SecPositions[I];
+                const Sr = Math.hypot(Ux - Sp[0], Uz - Sp[1]) / Sp[2];
+                if (Sr < 1.85)
+                {
+                    SecDelta += (Sr < 1.0 ? Mix(-0.30, 0.12, Smoothstep(0.2, 1.0, Sr)) : Math.exp(-(Sr - 1.0) * 3.4) * 0.12) * (0.45 + 0.55 * RayAmt);
+                }
+            }
+
+            const V = EvalAngularVoronoiFacet(Ux * 4.2, Uz * 4.2, S + 197, 0.88);
+            const Regolith = (GaeaFbm2D(Ux * 5.2, Uz * 5.2, 4, S + 251) - 0.5) * 0.15 * Rough + (V[0] - 0.5) * 0.08 * Rough;
+            NormH = Clamp(BaseLevel + CraterShape + SecDelta + Regolith, 0.03, 1.15);
+        }
+        else if (Arch === 'badlands')
+        {
+            // 10. BADLANDS — Hyper-Eroded Fluted Claystone & Shale Badlands (Dendritic Rill Ravines + Hoodoo Fins + Dry Washes)
+            const RillDens = Clamp(Number(Layer.fluteDepth ?? 0.86), 0.0, 1.0);
+            const Strata = Math.max(0, Math.round(Number(Layer.strataSteps ?? 9)));
+            const Hoodoo = Clamp(Number(Layer.ridgeSharpness ?? 0.82), 0.05, 1.0);
+            const WashW = Clamp(Number(Layer.flatFloor ?? 0.28), 0.04, 0.72) * 0.62;
+            const PlatCut = Clamp(Number(Layer.asymmetry ?? 0.54), 0.02, 0.92);
+
+            const NpX = Ux * Sc, NpZ = Uz * Sc;
+            const Wx = NpX + SignedGaeaFbm2D(NpX * 1.3, NpZ * 1.3, 3, S + 13) * 0.32;
+            const Wz = NpZ + SignedGaeaFbm2D(NpX * 1.3 + 5.7, NpZ * 1.3 - 4.2, 3, S + 31) * 0.32;
+
+            const WashField = Math.abs(SignedGaeaFbm2D(Wx * 0.95, Wz * 0.95, 3, S + 59));
+            const MassifMask = Smoothstep(WashW * 0.18, WashW * 0.72 + 0.10, WashField);
+
+            const MacroRidges = RidgedFbm2D(Wx * 1.45, Wz * 1.45, 5, S + 97, 0.56);
+            const FineRills = RidgedFbm2D(Wx * 3.8 + 3.2, Wz * 3.8 - 2.7, 5, S + 157, 0.58);
+            const V = EvalAngularVoronoiFacet(Wx * 2.2, Wz * 2.2, S + 211, 0.90);
+            const KnifeFin = 1.0 - Smoothstep(0.0, 0.58, V[3]);
+
+            let RawBad = MacroRidges * 0.48 + FineRills * 0.34 * RillDens + Math.pow(KnifeFin, 1.35) * 0.28 * Hoodoo;
+            RawBad = Math.min(1.0, RawBad / Math.max(0.45, 1.0 - PlatCut * 0.34));
+            RawBad *= (0.18 + 0.82 * MassifMask);
+
+            const BadH = Strata >= 2 ? Mix(RawBad, EvalStratifiedTerrace(RawBad, Strata, 0.76), 0.68) : RawBad;
+            const WashFloor = (1.0 - MassifMask) * (0.04 + GaeaFbm2D(Ux * 5.2, Uz * 5.2, 3, S + 283) * 0.04 * Rough);
+            NormH = Math.max(0.0, WashFloor + BadH * 0.96);
+        }
+        else if (Arch === 'rocky_terrain')
+        {
+            // 11. ROCKY TERRAIN — Continuous Cleaved Angular Granite Tors, Tilted Bedding Ribs & Mossy Inter-Crag Scree (0 column spikes!)
+            const Angular = Clamp(Number(Layer.ridgeSharpness ?? 0.90), 0.05, 1.0);
+            const TiltRad = ((Number(Layer.dipTiltDeg ?? 28)) * Math.PI) / 180.0;
+            const Scree = Clamp(Number(Layer.talusApron ?? 0.52), 0.0, 1.0);
+            const FracDepth = Clamp(Number(Layer.fluteDepth ?? 0.68), 0.0, 1.0);
+            const Outcrop = Clamp(Number(Layer.asymmetry ?? 0.74), 0.04, 1.0);
+
+            const NpX = Ux * Sc * 1.05, NpZ = Uz * Sc * 1.05;
+            const BaseRidge = RidgedFbm2D(NpX * 0.90, NpZ * 0.90, 4, S + 19, 0.54);
+            const BaseRoll = GaeaFbm2D(NpX * 0.85 + 4.1, NpZ * 0.85 - 3.3, 4, S + 47, 0.50);
+            const MacroH = 0.20 + BaseRidge * 0.44 + BaseRoll * 0.28;
+
+            const VCoarse = EvalAngularVoronoiFacet(NpX * 1.45, NpZ * 1.45, S + 97, 0.86);
+            const Edge1 = VCoarse[3];
+            const Bevel1 = Smoothstep(0.0, 0.28, Edge1);
+            const Plane1 = (0.35 + 0.65 * VCoarse[0]) * Bevel1;
+
+            const VFine = EvalAngularVoronoiFacet(NpX * 3.15 + 7.3, NpZ * 3.15 - 4.1, S + 163, 0.88);
+            const Edge2 = VFine[3];
+            const Plane2 = (0.35 + 0.65 * VFine[0]) * Smoothstep(0.0, 0.24, Edge2);
+
+            const ClusterMask = Smoothstep(0.58 - Outcrop * 0.34, 0.84 - Outcrop * 0.24, GaeaFbm2D(NpX * 1.2 - 2.1, NpZ * 1.2 + 3.4, 3, S + 131));
+            const CleavedFace = Mix(RidgedFbm2D(NpX * 1.8, NpZ * 1.8, 3, S + 211), Plane1 * 0.68 + Plane2 * 0.32, Angular);
+
+            const DipPhase = Fract((NpX * Math.sin(TiltRad) * 1.8 + MacroH * Math.cos(TiltRad) * 2.8) * 1.35);
+            const DipRib = 0.68 + 0.42 * Smoothstep(0.08, 0.34, DipPhase) * (1.0 - Smoothstep(0.82, 0.96, DipPhase));
+
+            const TorLift = (0.38 + 0.62 * ClusterMask) * CleavedFace * DipRib * 0.46;
+            const JointCrack = (1.0 - Smoothstep(0.0, 0.16, Edge1)) * FracDepth * 0.16
+                             + (1.0 - Smoothstep(0.0, 0.12, Edge2)) * FracDepth * 0.08;
+            const ScreeFill = (1.0 - ClusterMask) * Smoothstep(0.32, 0.04, Edge1) * Scree * 0.14;
+            const RockMicro = (RidgedFbm2D(NpX * 5.2, NpZ * 5.2, 3, S + 293, 0.50) - 0.45) * 0.08 * Rough;
+            NormH = Math.max(0.04, MacroH + TorLift - JointCrack + ScreeFill + RockMicro);
+        }
+        else // 'hills'
+        {
+            // 12. HILLS — Velvety Rolling Tuscan / Scottish Hills, Elongated Glacial Drumlins & Sheltered Hollows (0 sharp creases!)
+            const Round = Clamp(Number(Layer.profileCurve ?? 0.82), 0.3, 2.2);
+            const Elong = Mix(1.0, 2.15, Clamp(Number(Layer.asymmetry ?? 0.42), 0.0, 1.0));
+            const Hollow = Clamp(Number(Layer.fluteDepth ?? 0.44), 0.0, 1.0);
+            const ContourBands = Math.max(0, Math.round(Number(Layer.strataSteps ?? 2)));
+
+            const Ex = (Ux / Elong) * Sc * 1.20, Ez = Uz * Sc * 1.20;
+            const Wx = Ex + SignedGaeaFbm2D(Ex * 0.95, Ez * 0.95, 2, S + 17) * 0.28;
+            const Wz = Ez + SignedGaeaFbm2D(Ex * 0.95 + 4.9, Ez * 0.95 - 3.6, 2, S + 43) * 0.28;
+
+            const N1 = GaeaFbm2D(Wx * 1.25, Wz * 1.25, 4, S + 79, 0.44);
+            const N2 = GaeaFbm2D(Wx * 2.35 - 3.2, Wz * 2.35 + 5.1, 3, S + 131, 0.42);
+            const SmoothDome = Math.pow(0.5 - 0.5 * Math.cos(Smoothstep(0.14, 0.86, N1) * Math.PI), Clamp(Round, 0.55, 1.75));
+            const SubHills = 0.5 - 0.5 * Math.cos(Smoothstep(0.16, 0.84, N2) * Math.PI);
+
+            const HollowField = GaeaFbm2D(Wx * 1.35 + 6.3, Wz * 1.35 - 2.8, 3, S + 191, 0.42);
+            const HollowDip = Smoothstep(0.44, 0.14, HollowField) * Hollow * 0.30;
+            const ContourWave = ContourBands >= 2 ? Math.sin((SmoothDome * 0.72 + SubHills * 0.28) * (ContourBands * 6.5)) * 0.012 : 0.0;
+            const SoftMicro = (GaeaFbm2D(Ux * 4.0, Uz * 4.0, 3, S + 257, 0.42) - 0.5) * 0.06 * Rough;
+            NormH = Clamp(0.14 + SmoothDome * 0.62 + SubHills * 0.24 - HollowDip + ContourWave + SoftMicro, 0.04, 1.08);
+        }
+
+        return { deltaM: NormH * Ht * Env, env: Env, waterHint: WaterHint * Env };
+    }
+
     const Gamma = Clamp(Number(Layer.profileCurve) || 1.25, 0.25, 2.8);
     const Flutes = Math.max(0, Math.round(Number(Layer.radialFlutes) || 0));
     const FluteDepth = Clamp(Number(Layer.fluteDepth) ?? 0.40, 0.0, 1.0);
@@ -1433,7 +2359,7 @@ export function CombineLandformAtPoint(Layer, Instances, Wx, Wz, CurH, BaseTop, 
     {
         TargetH = Math.min(CurH, BaseTop + BestDelta);
     }
-    else if (Combine === 'lerp')
+    else if (Combine === 'lerp' || Combine === 'replace')
     {
         TargetH = Mix(CurH, BaseTop + BestDelta, BestEnv);
     }
@@ -1443,11 +2369,11 @@ export function CombineLandformAtPoint(Layer, Instances, Wx, Wz, CurH, BaseTop, 
 }
 
 /*==========================================================================================================================================
-                       TRUE-3D VOLUMETRIC SDF HOOKS (OVERHANGING SLOT CANYONS · KARST CENOTES · WAVE-CUT CLIFFS)
+                       TRUE-3D VOLUMETRIC SDF HOOKS (CLIFFS · CANYONS · SLOT CANYONS · CENOTES · HEADLANDS)
 ==========================================================================================================================================*/
 /**
  * Builds localized 3D volumetric SDF carve records for enabled `landform_primitive` layers whose archetype
- * supports true 3D overhangs (`slot_canyon`, `karst_cenote`, `sea_cliff_headland`) and `wallOverhang > 0.02`.
+ * supports true 3D overhangs (`cliffs`, `canyons`, `slot_canyon`, `karst_cenote`, `sea_cliff_headland`) and `wallOverhang > 0.02`.
  * Evaluated directly inside `BuildVolumetric3DBricks` / `AppendVolumetric3DBricksMesh` (0 Mesh -> SDF!).
  */
 export function CollectLandformVolumetric3DEntries(Region, Rt)
@@ -1471,27 +2397,36 @@ export function CollectLandformVolumetric3DEntries(Region, Rt)
         const Overhang = Clamp(Number(Layer.wallOverhang) ?? 0.0, 0.0, 1.0);
         if (Overhang <= 0.02) continue;
 
-        const Instances = BuildLandformInstances(Layer);
+        const Instances = BuildLandformInstances(Layer, B);
         for (const Inst of Instances)
         {
             const SurfY = SampleSurfH(Inst.cx, Inst.cz);
             const PadXZ = Math.max(StepX, StepZ) * 2.5;
-            const MinY = Math.max(Rt.slabBottom + 1.0, SurfY - Inst.height * 1.15);
-            const MaxY = SurfY + Inst.height * 1.25;
+            const MinY = Math.max(Rt.slabBottom + 1.0, Rt.baseTop - 8.0);
+            const MaxY = Math.max(SurfY + Inst.height * 0.85, Rt.baseTop + Inst.height * 1.15);
+            // Clamp full-terrain cliff/canyon overhang brick to central hero overhang zone so volumetric Dual Contouring stays blazing fast!
+            const IsFull = Boolean(Inst.isFullTerrain);
+            const BoxMinX = IsFull ? (B.x + B.width * 0.24) : (Inst.minX - PadXZ);
+            const BoxMaxX = IsFull ? (B.x + B.width * 0.76) : (Inst.maxX + PadXZ);
+            const BoxMinZ = IsFull ? (B.z + B.depth * 0.24) : (Inst.minZ - PadXZ);
+            const BoxMaxZ = IsFull ? (B.z + B.depth * 0.76) : (Inst.maxZ + PadXZ);
             Out.push({
                 archetype: Spec.id,
                 inst: Inst,
                 overhang: Overhang,
-                meander: Clamp(Number(Layer.meanderAmp) ?? 0.5, 0.0, 1.0),
-                flatFloor: Clamp(Number(Layer.flatFloor) ?? 0.25, 0.05, 0.85),
+                scaleFreq: Math.max(0.35, Number(Layer.scaleFreq) || 1.4),
+                meander: Clamp(Number(Layer.meanderAmp) ?? 0.42, 0.0, 1.0),
+                flatFloor: Clamp(Number(Layer.flatFloor) ?? 0.24, 0.05, 0.85),
                 footprintPower: Clamp(Number(Layer.footprintPower) ?? 3.2, 1.5, 8.0),
                 talusApron: Clamp(Number(Layer.talusApron) ?? 0.36, 0.0, 1.0),
                 seaLevel: Rt.baseTop - 2.0,
+                baseTop: Rt.baseTop,
                 surfY: SurfY,
-                blend: Math.max(3.0, Math.min(Inst.radius, Inst.height) * 0.14),
-                minX: Inst.minX - PadXZ, maxX: Inst.maxX + PadXZ,
-                minY: MinY, maxY: MaxY,
-                minZ: Inst.minZ - PadXZ, maxZ: Inst.maxZ + PadXZ
+                blend: Math.max(3.0, Math.min(Inst.radius, Inst.height) * 0.10),
+                minX: BoxMinX, maxX: BoxMaxX,
+                minY: IsFull ? Math.max(Rt.slabBottom + 1.0, Rt.baseTop + Inst.height * 0.08) : Math.max(Rt.slabBottom + 1.0, SurfY - Inst.height * 1.15),
+                maxY: IsFull ? (Rt.baseTop + Inst.height * 0.62) : MaxY,
+                minZ: BoxMinZ, maxZ: BoxMaxZ
             });
         }
     }
@@ -1514,6 +2449,55 @@ export function EvalLandformVolumetricCavitySdf3D(Entry, Px, Py, Pz)
     const Len = Inst.length;
     const Ht = Inst.height;
     const Ov = Entry.overhang;
+
+    if (Entry.archetype === 'cliffs')
+    {
+        // Smooth radial collar fade inside the central brick so wave-cut notch seals cleanly with zero seam speckles!
+        const Bw = Math.max(40.0, (Entry.maxX - Entry.minX) * 0.5);
+        const Bd = Math.max(40.0, (Entry.maxZ - Entry.minZ) * 0.5);
+        const Bcx = (Entry.minX + Entry.maxX) * 0.5;
+        const Bcz = (Entry.minZ + Entry.maxZ) * 0.5;
+        const EdgeDist = Math.max(Math.abs(Px - Bcx) / Bw, Math.abs(Pz - Bcz) / Bd);
+        if (EdgeDist > 0.92) return 1e5;
+        const CollarPush = Smoothstep(0.62, 0.90, EdgeDist) * 48.0;
+
+        const Ux = Lx / Math.max(40.0, Rad);
+        const Uz = Lz / Math.max(40.0, Rad);
+        const S = Inst.seed;
+        const HeadlandBend = Math.sin(Ux * 2.35 + 0.4) * 0.18;
+        const CliffWarp = SignedGaeaFbm2D(Ux * 1.9 + 2.1, Uz * 1.9 - 1.7, 3, S + 11) * 0.26;
+        const SignedCliff = Uz - HeadlandBend + CliffWarp + 0.08;
+        const NotchDepthM = 24.0 * Ov;
+        const NotchY = Entry.baseTop + Ht * 0.24;
+        const NotchHalfH = Math.max(9.0, Ht * 0.12 * (0.65 + 0.55 * Ov));
+        const Dy = Math.abs(Py - NotchY) - NotchHalfH;
+        const LatD = Math.abs(SignedCliff * Rad - NotchDepthM * 0.40) - NotchDepthM * 0.78;
+        return Math.max(LatD, Dy) + CollarPush;
+    }
+
+    if (Entry.archetype === 'canyons')
+    {
+        const Bw = Math.max(40.0, (Entry.maxX - Entry.minX) * 0.5);
+        const Bd = Math.max(40.0, (Entry.maxZ - Entry.minZ) * 0.5);
+        const Bcx = (Entry.minX + Entry.maxX) * 0.5;
+        const Bcz = (Entry.minZ + Entry.maxZ) * 0.5;
+        const EdgeDist = Math.max(Math.abs(Px - Bcx) / Bw, Math.abs(Pz - Bcz) / Bd);
+        if (EdgeDist > 0.90) return 1e5;
+        const CollarPush = Smoothstep(0.58, 0.88, EdgeDist) * 48.0;
+
+        const Ux = Lx / Math.max(40.0, Rad);
+        const Uz = Lz / Math.max(40.0, Rad);
+        const S = Inst.seed;
+        const Meander = Clamp(Entry.meander, 0.05, 0.85) * 0.78;
+        const WidthF = Clamp(Entry.flatFloor, 0.08, 0.55) * 0.92;
+        const WarpN = SignedGaeaFbm2D(Ux * 1.6 * Entry.scaleFreq, Uz * 1.6 * Entry.scaleFreq, 3, S + 23) * 0.12;
+        const CenterZ = Math.sin(Ux * 3.05 + 0.35) * Meander + Math.sin(Ux * 6.2 - 1.1) * Meander * 0.24 + WarpN;
+        const WallDistM = Math.abs(Math.abs(Uz - CenterZ) - WidthF * 0.48) * Rad;
+        const AlcoveDepthM = 18.0 * Ov;
+        const AlcoveY = Entry.baseTop + Ht * 0.34;
+        const AlcoveHalfH = Math.max(8.0, Ht * 0.11);
+        return Math.max(WallDistM - AlcoveDepthM, Math.abs(Py - AlcoveY) - AlcoveHalfH) + CollarPush;
+    }
 
     if (Entry.archetype === 'slot_canyon')
     {

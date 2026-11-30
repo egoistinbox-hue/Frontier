@@ -1168,6 +1168,84 @@ body.ws-rock2 .quick-lib-scroll {
     color: #fff1f2;
 }
 
+/* ======================== 12 FULL-SCALE LANDFORM STAGE BAR ======================== */
+.landform-stage-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: rgba(18, 19, 22, 0.96);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+body.ws-fracture .landform-stage-bar,
+body.ws-rock2 .landform-stage-bar {
+    display: none;
+}
+.landform-mode-toggle {
+    display: inline-flex;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+}
+.lf-mode-btn {
+    border: none;
+    background: transparent;
+    color: #9ca3af;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.12s ease;
+}
+.lf-mode-btn.active {
+    background: #eff4cf;
+    color: #111315;
+}
+.landform-pill-strip {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: nowrap;
+}
+.lf-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    background: rgba(255, 255, 255, 0.04);
+    color: #d9dde3;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: all 0.12s ease;
+}
+.lf-pill:hover {
+    border-color: rgba(239, 244, 207, 0.55);
+    background: rgba(239, 244, 207, 0.11);
+    color: #eff4cf;
+}
+.lf-pill.active {
+    border-color: #eff4cf;
+    background: rgba(239, 244, 207, 0.20);
+    color: #eff4cf;
+}
+.lf-pill small {
+    font-size: 9px;
+    opacity: 0.72;
+    letter-spacing: 0.04em;
+}
+
+
 
 
 

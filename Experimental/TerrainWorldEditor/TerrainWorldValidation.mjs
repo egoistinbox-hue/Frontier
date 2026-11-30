@@ -22,6 +22,8 @@ import {
     LANDFORM_ARCHETYPES,
     LANDFORM_ARCHETYPE_LIST,
     LANDFORM_STARTER_PRESETS,
+    CORE_12_LANDFORM_IDS,
+    CORE_12_LANDFORMS,
     BuildLandformInstances
 } from './Engine/TerrainLayerStack.js';
 import { evalHierarchical90Crazing3D } from './Engine/RockCliff/Core/SpatialNoise3D.js';
@@ -2641,10 +2643,10 @@ Suite('36. Pure-SDF Crystals (crystal_prism), Upgraded Basalt Colonnades (colonn
 // =========================================================================================================================================
 // SUITE 37: Phase L1 Universal Basic Landform Primitives (25 Archetypes, 6 Families, 4 Placement Modes, Composable CSG, Zero Dead Controls)
 // =========================================================================================================================================
-Suite('37. Phase L1 Universal Basic Landform Primitives: all 25 archetypes across 6 families, 4 placement modes, zero-leakage CSG & zero dead controls', () =>
+Suite('37. Phase L1 Universal Basic Landform Primitives: all 37 archetypes across 7 families (12 Core + 25 Specialist), 4 placement modes, zero-leakage CSG & zero dead controls', () =>
 {
-    assert.equal(LANDFORM_FAMILIES.length, 6, 'Must define all 6 geomorphological landform families');
-    assert.equal(LANDFORM_ARCHETYPE_LIST.length, 25, 'Must define all 25 universal SDF basic landform archetypes');
+    assert.equal(LANDFORM_FAMILIES.length, 7, 'Must define all 7 geomorphological landform families (Core 12 + 6 Specialist)');
+    assert.equal(LANDFORM_ARCHETYPE_LIST.length, 37, 'Must define all 37 universal SDF basic landform archetypes (12 Core + 25 Specialist)');
 
     // Build a clean test landmass (1200 x 1200 m square island at baseElevation = 80m so both additive & subtractive landforms show clearly!)
     const MakeTestWorld = () =>
@@ -2686,6 +2688,7 @@ Suite('37. Phase L1 Universal Basic Landform Primitives: all 25 archetypes acros
             case 'lengthM': return Math.round(BaseVal * 0.60);
             case 'heightM': return Math.round(BaseVal * 0.55);
             case 'azimuthDeg': return (BaseVal + 65) % 360;
+            case 'scaleFreq': return BaseVal > 1.4 ? 0.65 : 2.85;
             case 'profileCurve': return BaseVal > 1.2 ? 0.55 : 2.15;
             case 'radialFlutes': return BaseVal >= 6 ? 3 : 8;
             case 'fluteDepth': return BaseVal > 0.35 ? 0.02 : 0.85;
@@ -2928,5 +2931,60 @@ Suite('38. True-3D Volumetric Landform Overhangs (Slot Canyon · Karst Cenote ·
         'TerrainOceanViewport must implement interactive 3D Landform Gizmo hit-testing & dragging');
 });
 
-console.log(`\nAll ${Passed}/38 Open-World SDF Terrain & Pure-SDF Rock Formation 1.0 + 2.0 Studio validation suites passed!`);
+// =========================================================================================================================================
+// SUITE 39: Core 12 Full-Scale Gaea-Grade Landforms (Mountains, Valleys, Ridges, Cliffs, Peaks, Dunes, Grasslands, Canyons, Craters, Badlands, Rocky Terrain, Hills)
+// =========================================================================================================================================
+Suite('39. Core 12 Full-Scale Geological Landforms: edge-to-edge relief, distinct biome lithology, 3D overhangs, gizmo toggle & stage bar UI', () =>
+{
+    const Expected12 = ['mountains', 'valleys', 'ridges', 'cliffs', 'peaks', 'dunes', 'grasslands', 'canyons', 'craters', 'badlands', 'rocky_terrain', 'hills'];
+    assert.deepEqual(CORE_12_LANDFORM_IDS, Expected12, 'Must expose all 12 requested core landform IDs in exact order');
+    assert.equal(CORE_12_LANDFORMS.length, 12, 'CORE_12_LANDFORMS must contain all 12 full-scale generators');
+
+    const BiomesSeen = new Set();
+    for (const Spec of CORE_12_LANDFORMS)
+    {
+        const W = new WorldMask2D();
+        const M = W.addMaskLayer({ id: `m-${Spec.id}`, name: Spec.name });
+        W.paintPolygonMeters(M, [[-680, -680], [680, -680], [680, 680], [-680, 680]], false, 0.0, 202);
+        const R = W.addTerrainRegion({
+            id: `r-${Spec.id}`, name: Spec.name, maskLayerId: M.id,
+            bounds: { x: -700, z: -700, width: 1400, depth: 1400 },
+            resolution: 64, baseElevation: 4.0, slabThickness: 20.0, shorelineBevel: 0.0, maxRelief: 360.0,
+            stack: [CreateTerrainLayer('landform_primitive', {
+                archetype: Spec.id, coverageMode: 'full_terrain', combine: 'replace',
+                azimuthDeg: 22, seed: 303, falloff: { mode: 'none', distance: 80, edgeFloor: 1.0 }
+            })]
+        });
+
+        const Rt = EvaluateTerrainRegion(W, R);
+        assert.ok(Rt.hasLand && Rt.maxHeight > 45.0, `Core landform "${Spec.id}" must generate rich full-scale relief (got ${Rt.maxHeight.toFixed(1)}m)`);
+        assert.ok(Rt.dominantBiome && Rt.dominantBiome !== 'default', `Core landform "${Spec.id}" must supply a dedicated geological biome palette`);
+        BiomesSeen.add(Rt.dominantBiome);
+
+        const Mesh = ExtractRegionTriangleMesh(W, R, { includeUnderside: true });
+        assert.ok(Mesh.triangleCount > 6000, `Core landform "${Spec.id}" must extract dense clean triangle mesh (got ${Mesh.triangleCount})`);
+        if (Spec.id === 'cliffs' || Spec.id === 'canyons')
+        {
+            assert.ok(Mesh.volumetric3DBrickCount >= 1, `Core landform "${Spec.id}" must build true-3D volumetric overhang brick(s)`);
+        }
+
+        // Verify toggling to movable 3D Gizmo Stamp mode cleanly localizes the footprint!
+        R.stack[0].coverageMode = 'gizmo_stamp';
+        R.stack[0].radiusM = 280;
+        const StampInsts = BuildLandformInstances(R.stack[0], R.bounds);
+        assert.equal(StampInsts.length, 1);
+        assert.ok(!StampInsts[0].isFullTerrain && StampInsts[0].radius === 280, `Core landform "${Spec.id}" must switch cleanly to movable 3D Gizmo Stamp mode`);
+    }
+
+    assert.ok(BiomesSeen.size >= 11, `Core 12 landforms must span distinct geological biome palettes (got ${BiomesSeen.size})`);
+
+    // Verify 12-Landform Stage Bar UI & visual proof sheet exist
+    const HtmlText = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+    assert.ok(HtmlText.includes('id="landform-stage-bar"') && HtmlText.includes('id="landform-pill-strip"'),
+        'index.html must expose the always-visible 12-Landform Stage Bar above the 3D viewport');
+    const ProofBytes = readFileSync(new URL('./Proofs/landforms_12_proof_sheet.png', import.meta.url));
+    assert.ok(ProofBytes.length > 50000, 'Rendered 12-landform visual proof contact sheet PNG must exist and be non-trivial');
+});
+
+console.log(`\nAll ${Passed}/39 Open-World SDF Terrain & Pure-SDF Rock Formation 1.0 + 2.0 Studio validation suites passed!`);
 

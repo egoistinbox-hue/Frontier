@@ -14,25 +14,25 @@
     <meta http-equiv="Expires" content="0" />
     <title>SDF Terrain Studio — Frontier Experimental Remastered</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23161616'/%3E%3Cpath d='M5 23l7-12 5 7 4-5 6 10z' fill='%23eff4cf'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261130a" />
+    <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261130b" />
     <script type="importmap">
     {
         "imports": {
-            "./Engine/RockCliff/Core/SpatialNoise3D.js": "./Engine/RockCliff/Core/SpatialNoise3D.js?v=20261130a",
-            "./Engine/RockCliff/Core/SparseSdfBrickGrid.js": "./Engine/RockCliff/Core/SparseSdfBrickGrid.js?v=20261130a",
-            "./Engine/RockCliff/Core/QefDualContour.js": "./Engine/RockCliff/Core/QefDualContour.js?v=20261130a",
-            "./Engine/RockCliff/PureSdfFractureEngine.js": "./Engine/RockCliff/PureSdfFractureEngine.js?v=20261130a",
-            "./Engine/RockCliff/FractureLabViewport.js": "./Engine/RockCliff/FractureLabViewport.js?v=20261130a",
-            "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261130a",
-            "./Engine/RockCliff/RockFormation2Viewport.js": "./Engine/RockCliff/RockFormation2Viewport.js?v=20261130a",
-            "./Engine/TerrainLandformPrimitives.js": "./Engine/TerrainLandformPrimitives.js?v=20261130a",
-            "./Engine/TerrainLayerStack.js": "./Engine/TerrainLayerStack.js?v=20261130a",
-            "./Engine/TerrainOceanViewport.js": "./Engine/TerrainOceanViewport.js?v=20261130a",
-            "./StudioControls.js": "./StudioControls.js?v=20261130a"
+            "./Engine/RockCliff/Core/SpatialNoise3D.js": "./Engine/RockCliff/Core/SpatialNoise3D.js?v=20261130b",
+            "./Engine/RockCliff/Core/SparseSdfBrickGrid.js": "./Engine/RockCliff/Core/SparseSdfBrickGrid.js?v=20261130b",
+            "./Engine/RockCliff/Core/QefDualContour.js": "./Engine/RockCliff/Core/QefDualContour.js?v=20261130b",
+            "./Engine/RockCliff/PureSdfFractureEngine.js": "./Engine/RockCliff/PureSdfFractureEngine.js?v=20261130b",
+            "./Engine/RockCliff/FractureLabViewport.js": "./Engine/RockCliff/FractureLabViewport.js?v=20261130b",
+            "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261130b",
+            "./Engine/RockCliff/RockFormation2Viewport.js": "./Engine/RockCliff/RockFormation2Viewport.js?v=20261130b",
+            "./Engine/TerrainLandformPrimitives.js": "./Engine/TerrainLandformPrimitives.js?v=20261130b",
+            "./Engine/TerrainLayerStack.js": "./Engine/TerrainLayerStack.js?v=20261130b",
+            "./Engine/TerrainOceanViewport.js": "./Engine/TerrainOceanViewport.js?v=20261130b",
+            "./StudioControls.js": "./StudioControls.js?v=20261130b"
         }
     }
     </script>
-    <script type="module" src="./TerrainWorldEditor.js?v=20261130a"></script>
+    <script type="module" src="./TerrainWorldEditor.js?v=20261130b"></script>
 </head>
 <body class="ws-3d">
     <div id="app">
@@ -163,6 +163,15 @@
                         <button id="focus-btn" class="icon-button" type="button" title="Frame All Visible Terrains (F)" aria-label="Frame World"></button>
                         <button id="maximize-btn" class="icon-button" type="button" title="Maximize Stage (Tab)" aria-label="Maximize Stage"></button>
                     </div>
+                </div>
+
+                <!-- Always-Visible 12 Full-Scale Landform Bar (1-click Generate or Stack onto any 3D Terrain!) -->
+                <div class="landform-stage-bar" id="landform-stage-bar" role="toolbar" aria-label="12 Full-Scale Pure-SDF Landforms">
+                    <div class="landform-mode-toggle" title="Choose whether clicking a landform replaces the active terrain for instant full-scale preview, or stacks it as a new composable SDF layer">
+                        <button id="lf-mode-preview" class="lf-mode-btn active" type="button">Generate Full</button>
+                        <button id="lf-mode-stack" class="lf-mode-btn" type="button">+ Add Layer</button>
+                    </div>
+                    <div class="landform-pill-strip" id="landform-pill-strip"></div>
                 </div>
 
                 <!-- Seamless 2D | 3D | Split | Pure-SDF Rock Formation 1.0 & 2.0 Stage -->

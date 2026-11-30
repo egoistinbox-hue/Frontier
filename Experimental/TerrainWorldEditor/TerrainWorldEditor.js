@@ -17,6 +17,8 @@ import {
     LANDFORM_ARCHETYPES,
     LANDFORM_ARCHETYPE_LIST,
     LANDFORM_STARTER_PRESETS,
+    LANDFORM_BIOME_OPTIONS,
+    CORE_12_LANDFORMS,
     GetLandformArchetype,
     CreateDefaultLandformParams,
     CreateTerrainLayer,
@@ -117,7 +119,7 @@ const SPLINE_MODES = [
 
 const AUTOSAVE_DB_NAME = 'frontier-terrain-world-studio-db';
 const AUTOSAVE_STORE = 'workspaces';
-const AUTOSAVE_KEY = 'autosave-v1';
+const AUTOSAVE_KEY = 'autosave-v2-12landforms';
 
 class TerrainWorldStudioApp
 {
@@ -480,8 +482,10 @@ class TerrainWorldStudioApp
             }
         }
 
+        this._landformStageActionMode = 'preview'; // 'preview' (Generate Full) | 'stack' (+ Add Layer)
         this._mountStaticGlyphs();
         this._buildViewportToolRails();
+        this._buildLandformStageBar();
         this._buildQuickAddLibrary();
         this._buildPresetStrip();
         this._bindHeaderAndTransport();
@@ -490,6 +494,14 @@ class TerrainWorldStudioApp
         this._syncInspectorTabButtons();
         this.refreshChrome();
         this.rebuildInspector();
+
+        // Direct deep-link `?landform=canyons` (supports all 12 core landforms!)
+        const Params = new URLSearchParams(window.location.search);
+        const ReqLandform = Params.get('landform');
+        if (ReqLandform && LANDFORM_ARCHETYPES[ReqLandform])
+        {
+            this.generateFullLandform(ReqLandform);
+        }
 
         requestAnimationFrame(() =>
         {
@@ -500,8 +512,8 @@ class TerrainWorldStudioApp
             this.refreshChrome();
         });
 
-        // Restore persisted workspace from IndexedDB / localStorage unless `?example` was requested
-        if (!window.location.search.includes('example'))
+        // Restore persisted workspace from IndexedDB / localStorage unless `?example` or `?landform` was requested
+        if (!window.location.search.includes('example') && !ReqLandform)
         {
             this._restoreAutosaveIfAvailable();
         }
@@ -667,57 +679,23 @@ class TerrainWorldStudioApp
             return;
         }
 
-        if (TitleEl) TitleEl.textContent = 'Basic Landforms & Layers';
+        if (TitleEl) TitleEl.textContent = '12 Full-Scale Landforms & Splines';
+
+        const Core12QuickItems = CORE_12_LANDFORMS.map((Spec, Idx) => ({
+            title: `+ ${Spec.name}`,
+            desc: Spec.description,
+            glyph: Spec.glyph || 'Mountain',
+            badge: Spec.badge || 'SDF',
+            featured: Idx === 0,
+            action: () =>
+            {
+                if (this._landformStageActionMode === 'preview') this.generateFullLandform(Spec.id);
+                else this.addBasicLandformLayer(Spec.id);
+            }
+        }));
 
         const QuickItems = [
-            {
-                title: '+ Stratovolcano & Peaks',
-                desc: 'Volcano, Alpine Horn, Shield, Batholith Dome or Cinder Cone',
-                glyph: 'Mountain',
-                badge: 'PEAK SDF',
-                featured: true,
-                action: () => this.addBasicLandformLayer('stratovolcano')
-            },
-            {
-                title: '+ Mesa, Butte & Cuesta',
-                desc: 'Flat-topped Tepui, Stepped Butte, Cuesta or Alluvial Fan',
-                glyph: 'Layers',
-                badge: 'MESA SDF',
-                featured: false,
-                action: () => this.addBasicLandformLayer('flat_mesa')
-            },
-            {
-                title: '+ Gorge, Fjord & 3D Slot',
-                desc: 'V-Gorge, U-Glacial Fjord, 3D Overhang Slot Canyon or Graben',
-                glyph: 'Activity',
-                badge: '3D CANYON',
-                featured: false,
-                action: () => this.addBasicLandformLayer('slot_canyon')
-            },
-            {
-                title: '+ Fault Scarp & Fold Belt',
-                desc: 'Thrust Fault, Anticline Folds, Hogback Range or Knife Arête',
-                glyph: 'LinearDike',
-                badge: 'TECTONIC',
-                featured: false,
-                action: () => this.addBasicLandformLayer('fold_belt')
-            },
-            {
-                title: '+ Dunes, Crater & 3D Cenote',
-                desc: 'Barchan/Star/Transverse Dunes, Impact Crater or 3D Cenote',
-                glyph: 'Sparkles',
-                badge: 'AEOLIAN',
-                featured: false,
-                action: () => this.addBasicLandformLayer('barchan_dune')
-            },
-            {
-                title: '+ Atoll & 3D Sea-Cliff',
-                desc: 'Atoll Ring + Lagoon, 3D Wave-Notch Headland or Barrier Spit',
-                glyph: 'Water',
-                badge: 'COASTAL',
-                featured: false,
-                action: () => this.addBasicLandformLayer('sea_cliff_headland')
-            },
+            ...Core12QuickItems,
             {
                 title: '+ 3D Graded Spline (Gizmo)',
                 desc: 'Ramp, ridge, road or pass — drag Green Y ↕ arrow up/down',
@@ -884,7 +862,137 @@ class TerrainWorldStudioApp
     /*======================================================================================================================================
                            PHASE L1: PARAMETRIC SDF BASIC LANDFORM CREATION & STARTER SHOWCASES
     ======================================================================================================================================*/
-    addBasicLandformLayer(ArchetypeId = 'stratovolcano', ExtraOverrides = {})
+    _buildLandformStageBar()
+    {
+        const Strip = document.getElementById('landform-pill-strip');
+        const PreviewBtn = document.getElementById('lf-mode-preview');
+        const StackBtn = document.getElementById('lf-mode-stack');
+
+        const SyncModeBtns = () =>
+        {
+            if (PreviewBtn) PreviewBtn.classList.toggle('active', this._landformStageActionMode === 'preview');
+            if (StackBtn) StackBtn.classList.toggle('active', this._landformStageActionMode === 'stack');
+        };
+        if (PreviewBtn)
+        {
+            PreviewBtn.addEventListener('click', () => { this._landformStageActionMode = 'preview'; SyncModeBtns(); });
+        }
+        if (StackBtn)
+        {
+            StackBtn.addEventListener('click', () => { this._landformStageActionMode = 'stack'; SyncModeBtns(); });
+        }
+        SyncModeBtns();
+
+        if (!Strip) return;
+        Strip.innerHTML = '';
+        for (const Spec of CORE_12_LANDFORMS)
+        {
+            const Btn = document.createElement('button');
+            Btn.type = 'button';
+            Btn.className = 'lf-pill';
+            Btn.dataset.archetype = Spec.id;
+            Btn.title = `${Spec.name}: ${Spec.description}`;
+            Btn.innerHTML = Spec.volumetric3D
+                ? `${Spec.name} <small>★3D</small>`
+                : Spec.name;
+            Btn.addEventListener('click', () =>
+            {
+                if (this._landformStageActionMode === 'preview') this.generateFullLandform(Spec.id);
+                else this.addBasicLandformLayer(Spec.id, { coverageMode: 'gizmo_stamp' });
+            });
+            Strip.appendChild(Btn);
+        }
+    }
+
+    _syncLandformStageBar(ActiveArchetypeId = null)
+    {
+        const Strip = document.getElementById('landform-pill-strip');
+        if (!Strip) return;
+        const Reg = this.getActiveRegion();
+        const TopArch = ActiveArchetypeId || (() =>
+        {
+            if (!Reg) return null;
+            for (let I = Reg.stack.length - 1; I >= 0; --I)
+            {
+                const L = Reg.stack[I];
+                if (L && L.enabled !== false && L.type === 'landform_primitive') return L.archetype;
+            }
+            return null;
+        })();
+        Strip.querySelectorAll('.lf-pill').forEach(Btn =>
+        {
+            Btn.classList.toggle('active', Btn.dataset.archetype === TopArch);
+        });
+    }
+
+    /**
+     * One-click Full-Scale Landform Generator: transforms the active terrain cleanly into any of the 12 Core Landforms
+     * (Mountains, Valleys, Ridges, Cliffs, Peaks, Dunes, Grasslands, Canyons, Craters, Badlands, Rocky Terrain, Hills),
+     * solos & frames the 3D camera, and opens its live zero-dead-control inspector sliders!
+     */
+    generateFullLandform(ArchetypeId = 'mountains', ExtraOverrides = {})
+    {
+        const Reg = this.getActiveRegion();
+        if (!Reg) return;
+        this.pushUndoSnapshot();
+
+        const Spec = GetLandformArchetype(ArchetypeId);
+        const B = Reg.bounds;
+        const Span = Math.min(B.width, B.depth);
+        const IsCoastCliff = (Spec.id === 'cliffs');
+        const NeedsSharpRim = (Spec.id === 'canyons' || Spec.id === 'cliffs' || Spec.id === 'craters' || Spec.id === 'badlands');
+
+        Reg.resolution = Math.max(Reg.resolution || 148, 176);
+        Reg.shorelineBevel = NeedsSharpRim ? 0.0 : 18.0;
+        Reg.baseElevation = IsCoastCliff ? 2.0 : 4.0;
+        Reg.sdf3DOps = [];
+
+        const Lyr = CreateTerrainLayer('landform_primitive', {
+            archetype: Spec.id,
+            name: `${Spec.name} Generator`,
+            coverageMode: Spec.isCore12 ? 'full_terrain' : 'gizmo_stamp',
+            combine: 'replace',
+            centerX: Math.round(B.x + B.width * 0.5),
+            centerZ: Math.round(B.z + B.depth * 0.5),
+            radiusM: Math.round(Span * 0.48),
+            azimuthDeg: Spec.id === 'cliffs' ? 18 : Spec.id === 'dunes' ? 32 : 24,
+            seed: ExtraOverrides.seed ?? (2011 + Math.max(0, CORE_12_LANDFORMS.findIndex(A => A.id === Spec.id)) * 317),
+            falloff: {
+                mode: NeedsSharpRim ? 'none' : 'soft',
+                distance: Math.round(Span * 0.14),
+                edgeFloor: NeedsSharpRim ? 1.0 : 0.12
+            },
+            ...ExtraOverrides
+        });
+
+        Reg.stack = [Lyr];
+        this.activeLayerId = Lyr.id;
+        this.view3D.activeLandformLayerId = Lyr.id;
+        this.view3D.activeSplineLayerId = null;
+        this.view3D.showGizmo = true;
+        this.view3D.viewScope = 'solo';
+        const Sel = document.getElementById('scope-select');
+        if (Sel) Sel.value = 'solo';
+
+        if (this.workspaceMode === '2d' || this.workspaceMode === 'fracture' || this.workspaceMode === 'rock2')
+        {
+            this.setWorkspaceMode('3d');
+        }
+
+        EvaluateTerrainRegion(this.world, Reg, Lyr.id);
+        Reg.meshDirty = true;
+        this.map2D.invalidateRegionPreview(Reg.id);
+        this.view3D.frameRegion(Reg);
+
+        this.inspectorTab = 'layers';
+        this._syncInspectorTabButtons();
+        this._syncLandformStageBar(Spec.id);
+        this.refreshChrome();
+        this.rebuildInspector();
+        this._scheduleAutosave();
+    }
+
+    addBasicLandformLayer(ArchetypeId = 'mountains', ExtraOverrides = {})
     {
         const Reg = this.getActiveRegion();
         if (!Reg) return;
@@ -893,7 +1001,7 @@ class TerrainWorldStudioApp
         const B = Reg.bounds;
         const Spec = GetLandformArchetype(ArchetypeId);
         const Span = Math.min(B.width, B.depth);
-        const DefaultR = Math.round(Clamp((Spec.defaults?.radiusM ?? 260) * (Span / 1100.0), 42.0, Span * 0.45));
+        const DefaultR = Math.round(Clamp((Spec.defaults?.radiusM ?? 340) * (Span / 1100.0), 80.0, Span * 0.46));
         const DefaultL = Spec.elongated
             ? Math.round(Clamp((Spec.defaults?.lengthM ?? DefaultR * 1.6) * (Span / 1100.0), DefaultR * 0.9, Span * 0.48))
             : DefaultR;
@@ -901,6 +1009,7 @@ class TerrainWorldStudioApp
         const Lyr = CreateTerrainLayer('landform_primitive', {
             archetype: Spec.id,
             name: ExtraOverrides.name || Spec.name,
+            coverageMode: ExtraOverrides.coverageMode || (Reg.stack.length === 0 && Spec.isCore12 ? 'full_terrain' : 'gizmo_stamp'),
             centerX: Math.round(ExtraOverrides.centerX ?? (B.x + B.width * 0.5)),
             centerZ: Math.round(ExtraOverrides.centerZ ?? (B.z + B.depth * 0.5)),
             radiusM: ExtraOverrides.radiusM ?? DefaultR,
@@ -929,6 +1038,7 @@ class TerrainWorldStudioApp
 
         this.inspectorTab = 'layers';
         this._syncInspectorTabButtons();
+        this._syncLandformStageBar(Spec.id);
         this.refreshChrome();
         this.rebuildInspector();
     }
@@ -1957,6 +2067,7 @@ class TerrainWorldStudioApp
     refreshChrome()
     {
         const Reg = this.getActiveRegion();
+        this._syncLandformStageBar();
 
         // 1. Slanted Trapezoidal Region Tabs in Header
         const TabsEl = document.getElementById('region-tabs');
@@ -2504,20 +2615,52 @@ class TerrainWorldStudioApp
                 EvaluateTerrainRegion(this.world, Region, ActiveLayer.id);
                 Region.meshDirty = true;
                 this.map2D.invalidateRegionPreview(Region.id);
+                this._syncLandformStageBar(NextSpec.id);
                 this.refreshChrome();
                 this.rebuildInspector();
+            }));
+
+            // Full-Terrain vs Movable 3D Gizmo Coverage Mode + Geological Biome Lithology Palette
+            if (Spec.isCore12)
+            {
+                const CurCov = ActiveLayer.coverageMode || Spec.defaultCoverage || 'full_terrain';
+                GenGroup.Body.appendChild(MakeSelectRow('Coverage Mode', [
+                    ['Full Terrain (Edge-to-Edge)', 'full_terrain'],
+                    ['3D Gizmo Stamp (Movable)', 'gizmo_stamp']
+                ], CurCov, CovVal =>
+                {
+                    this.pushUndoSnapshot();
+                    ActiveLayer.coverageMode = CovVal;
+                    TriggerLive();
+                    TriggerCommit();
+                    this.rebuildInspector();
+                }));
+            }
+            GenGroup.Body.appendChild(MakeSelectRow('Biome Lithology', LANDFORM_BIOME_OPTIONS, ActiveLayer.biomeOverride || 'auto', BioVal =>
+            {
+                this.pushUndoSnapshot();
+                ActiveLayer.biomeOverride = BioVal;
+                TriggerLive();
+                TriggerCommit();
             }));
 
             // 3D Transform & Footprint Controls (also draggable via live 3D Landform Gizmo!)
             GenGroup.Body.appendChild(MakeSliderPillRow('Center X (3D Gizmo)', Math.round(B.x - B.width * 0.2), Math.round(B.x + B.width * 1.2), 5, ActiveLayer.centerX ?? 0, 0, 'm', V => { ActiveLayer.centerX = V; TriggerLive(); }, TriggerCommit));
             GenGroup.Body.appendChild(MakeSliderPillRow('Center Z (3D Gizmo)', Math.round(B.z - B.depth * 0.2), Math.round(B.z + B.depth * 1.2), 5, ActiveLayer.centerZ ?? 0, 0, 'm', V => { ActiveLayer.centerZ = V; TriggerLive(); }, TriggerCommit));
-            GenGroup.Body.appendChild(MakeSliderPillRow(Spec.elongated ? 'Half-Width Radius (R)' : 'Footprint Radius (R)', 24, 1200, 4, ActiveLayer.radiusM ?? 240, 0, 'm', V => { ActiveLayer.radiusM = V; TriggerLive(); }, TriggerCommit));
+            if (!(Spec.isCore12 && (ActiveLayer.coverageMode || Spec.defaultCoverage) === 'full_terrain' && (ActiveLayer.placementMode || 'single') === 'single'))
+            {
+                GenGroup.Body.appendChild(MakeSliderPillRow(Spec.elongated ? 'Half-Width Radius (R)' : 'Footprint Radius (R)', 24, 1200, 4, ActiveLayer.radiusM ?? 340, 0, 'm', V => { ActiveLayer.radiusM = V; TriggerLive(); }, TriggerCommit));
+            }
             if (ActiveSet.has('lengthM'))
             {
                 GenGroup.Body.appendChild(MakeSliderPillRow('Strike / Axis Half-Length', 40, 1600, 5, ActiveLayer.lengthM ?? 360, 0, 'm', V => { ActiveLayer.lengthM = V; TriggerLive(); }, TriggerCommit));
             }
-            GenGroup.Body.appendChild(MakeSliderPillRow((ActiveLayer.combine === 'smax_sub' || ActiveLayer.combine === 'sub') ? 'Carve Depth (H ↕)' : 'Peak / Relief Height (H ↕)', 8, 520, 2, ActiveLayer.heightM ?? 150, 0, 'm', V => { ActiveLayer.heightM = V; TriggerLive(); }, TriggerCommit));
+            GenGroup.Body.appendChild(MakeSliderPillRow((ActiveLayer.combine === 'smax_sub' || ActiveLayer.combine === 'sub') ? 'Carve Depth (H ↕)' : 'Peak / Relief Height (H ↕)', 8, 520, 2, ActiveLayer.heightM ?? 180, 0, 'm', V => { ActiveLayer.heightM = V; TriggerLive(); }, TriggerCommit));
             GenGroup.Body.appendChild(MakeSliderPillRow('Azimuth / Strike Angle', 0, 360, 1, ActiveLayer.azimuthDeg ?? 0, 0, '°', V => { ActiveLayer.azimuthDeg = V; TriggerLive(); }, TriggerCommit));
+            if (ActiveSet.has('scaleFreq'))
+            {
+                GenGroup.Body.appendChild(MakeSliderPillRow('Feature Frequency (Scale)', 0.40, 4.00, 0.05, ActiveLayer.scaleFreq ?? 1.50, 2, '×', V => { ActiveLayer.scaleFreq = V; TriggerLive(); }, TriggerCommit));
+            }
 
             // Contextual Geomorphology Parameters (STRICTLY filtered by Spec.activeParams -> ZERO DEAD CONTROLS!)
             if (ActiveSet.has('profileCurve'))

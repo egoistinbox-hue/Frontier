@@ -1020,109 +1020,137 @@ void main() {
     float d = cur.x;
     vec3 col = cur.yzw;
 
-    // (1) 4-Tier Concentric Spheroidal Onion-Skin Exfoliation
+    // (1) Global 360° Organic Multi-Shell Spheroidal Onion-Skin Exfoliation (Lipschitz-1, pinhole-free, ALL sides + multi-rock!)
     if (typeCode == 1) {
         float exfAct = smoothstep(0.02, 0.92, strength);
+        float effS = min(S, 6.2);
         int nShells = clamp(int(w0.z + 0.5), 2, 5);
-        float hShell = S * w0.w * (0.76 + 0.24 * exfAct);
+        float hShell = effS * w0.w * (0.76 + 0.24 * exfAct);
         float spallCov = w1.x;
         float plateCrack = w1.y;
         float undercutMult = w1.z;
         float coreFresh = w1.w;
         float basalHoldMult = w2.x;
+        float totalDepth = (float(nShells) + 1.0) * hShell;
 
-        if (exfAct > 0.005 && dMacro > -(float(nShells) + 0.9) * hShell && dMacro < S * 0.045) {
-            vec3 q = lp / max(vec3(0.25), uDims);
-            float r1 = length((q - vec3(S * 0.34, S * 0.86, S * 0.34)) * vec3(0.92, 0.98, 0.92));
-            float r2 = length((q + vec3(S * 0.42, -S * 0.68, S * 0.38)) * vec3(0.95, 1.04, 0.95)) + S * 0.24;
-            float rBase = sminPoly(r1, r2, S * 0.14);
+        if (exfAct > 0.005 && dMacro > -totalDepth && dMacro < effS * 0.06) {
+            float fWarp  = 0.85 / effS;
+            float fMacro = 1.55 / effS;
+            float fMeso  = 2.65 / effS;
 
-            float wf1 = 1.0 / (S * 0.30);
-            float wf2 = 1.0 / (S * 0.105);
-            float wShared = S * (
-                0.072 * scalarField3D(lp * wf1, salt + 491) +
-                0.028 * (abs(scalarField3D(lp * wf2, salt + 499)) * 2.0 - 1.0)
+            vec3 warpV = effS * 0.22 * vec3(
+                scalarField3D(lp * fWarp + vec3(1.7, -2.3, 0.9), salt + 401),
+                scalarField3D(lp * fWarp + vec3(-3.1, 1.4, -2.7), salt + 409),
+                scalarField3D(lp * fWarp + vec3(2.9, 3.5, -1.3), salt + 419)
             );
-            float basalHold = max(0.0, S * 0.18 - q.y) * 1.45 * basalHoldMult;
-            float rSpall = rBase + wShared + basalHold;
+            vec3 pp = lp + warpV;
 
-            float fanF = 1.0 / (S * 0.42);
-            float kf = 1.0 / (S * 0.15);
-            float fanTop = S * 0.068 * scalarField3D(lp * fanF, salt + 503);
-            float maxR = S * (0.62 * spallCov) * exfAct;
+            float nMacro = scalarField3D(vec3(pp.x * fMacro, pp.y * fMacro * 0.94, pp.z * fMacro), salt + 431);
+            float nMeso  = scalarField3D(vec3(pp.x * fMeso + 4.3, pp.y * fMeso * 0.96 - 1.9, pp.z * fMeso + 2.7), salt + 443);
+
+            float basalHold = smoothstep(0.16, 0.0, yFrac) * 0.28 * basalHoldMult;
+            float crownBoost = smoothstep(0.25, 0.90, yFrac) * 0.04;
+            float peelBase = (0.72 * nMacro + 0.28 * nMeso) * 1.42 + crownBoost - basalHold;
+            float peelShift = mix(-0.34, 0.34, clamp((spallCov - 0.25) / 0.90, 0.0, 1.0)) * exfAct;
 
             float plateWallWorld = 1.0;
-            float plateOpen = 0.0;
-            if (plateCrack > 0.01) {
-                float pScale = (0.95 / S) * 3.6;
-                float pwx = 0.36 * scalarField3D(lp * (pScale * 0.5), salt + 563);
-                float pwz = 0.36 * scalarField3D(lp * (pScale * 0.5) + vec3(4.8, 0.0, -3.1), salt + 569);
-                vec3 plateClv = evalFastCleavage3D(vec3(lp.x * pScale + pwx, lp.y * pScale * 0.9, lp.z * pScale + pwz), 0.80, salt + 577);
+            float plateMask = 0.0;
+            if (plateCrack > 0.02) {
+                float pScale = 1.85 / effS;
+                vec3 pw = vec3(
+                    0.22 * scalarField3D(lp * (pScale * 0.55), salt + 563),
+                    0.20 * scalarField3D(lp * (pScale * 0.55) + vec3(-2.7, 4.1, 0.0), salt + 569),
+                    0.22 * scalarField3D(lp * (pScale * 0.55) + vec3(4.8, 0.0, -3.1), salt + 571)
+                );
+                vec3 plateClv = evalFastCleavage3D(lp * pScale + pw, 0.72, salt + 577);
                 plateWallWorld = plateClv.x / pScale;
-                plateOpen = smoothstep(-0.22, 0.32, scalarField3D(lp * (pScale * 0.45), salt + 587)) * plateCrack;
+                plateMask = smoothstep(-0.08, 0.42, scalarField3D(lp * (pScale * 0.45), salt + 587)) * plateCrack;
             }
 
-            float dws[5];
-            float fanCum = 0.0;
-            float prevDw = 1e9;
-            for (int s = 4; s >= 0; s--) {
-                if (s >= nShells) { dws[s] = -1e9; continue; }
-                if (s < nShells - 1) {
-                    float fs = float(s);
-                    float fN = 0.5 + 0.5 * scalarField3D(lp * fanF + vec3(fs * 3.1 - 3.6, fs * 2.3, -fs * 2.7), salt + 509 + s * 7);
-                    fanCum += S * (0.048 + 0.088 * fN) * exfAct;
-                }
-                float fs = float(s);
-                float kink = S * 0.024 * (abs(scalarField3D(lp * kf + vec3(fs * 3.7, 0.0, -fs * 2.1), salt + 511 + s * 13)) * 2.0 - 1.0);
-                float dw = (maxR + fanTop - fanCum) - (rSpall + kink);
-                if (s < nShells - 1) dw = min(prevDw - S * 0.028, dw);
-                dws[s] = dw;
-                prevDw = dw;
+            float metricScale = effS * 0.26;
+            float cutMasks[5];
+            float prevCut = -1e9;
+            float shFreq = 1.75 / effS;
+            for (int k = 0; k < 5; k++) {
+                if (k >= nShells) { cutMasks[k] = 1e9; continue; }
+                float fk = float(k);
+                float tFrac = nShells > 1 ? (fk / float(nShells - 1)) : 0.5;
+                float shMeander = 0.28 * scalarField3D(pp * shFreq + vec3(fk * 4.7, -fk * 3.1, fk * 2.9), salt + 503 + k * 19);
+                float fanGap = 0.08 + 0.16 * (0.5 + 0.5 * scalarField3D(pp * (1.35 / effS) + vec3(-fk * 3.7, fk * 2.1, 0.0), salt + 541 + k * 11));
+                float baseThresh = -0.44 + tFrac * (0.86 + 0.08 * exfAct);
+
+                float rawCut = (peelBase + peelShift + shMeander + baseThresh) * metricScale;
+                if (k > 0) rawCut = max(prevCut + fanGap * metricScale * 0.28, rawCut);
+                cutMasks[k] = rawCut;
+                prevCut = rawCut;
             }
 
             float dOnion = dMacro + float(nShells) * hShell;
-            float onionFresh = 0.95 * exfAct;
-            float wSlot = hShell * 2.35 * undercutMult;
+            float exposedTier = 1.0;
+            float undercutDark = 0.0;
+            float lipHalo = 0.0;
+            float plateDark = 0.0;
+            float overhangSlope = 0.38 * undercutMult;
 
             for (int k = 0; k < 5; k++) {
                 if (k >= nShells) break;
                 float surfOff = float(nShells - 1 - k) * hShell;
                 float dSurf = dMacro + surfOff;
-                float dw = dws[k];
-                float dSlab = chamferMax(dSurf, dw, hShell * 0.14);
+                float cutM = cutMasks[k];
 
-                if (plateOpen > 0.01) {
-                    float rimStress = smoothstep(-S * 0.42, 0.0, dw) * plateOpen * (0.55 + 0.14 * float(k));
-                    float plateAp = max(hShell * 0.26 * rimStress, voxelSize * 0.35 * rimStress);
-                    if (plateAp > 0.0012) {
-                        float cutPlate = max(plateWallWorld - plateAp, (-dSurf) - hShell * 0.95);
-                        dSlab = chamferSub(dSlab, cutPlate, plateAp * 0.42);
+                float shearT = clamp(-dSurf / max(hShell, 1e-4), 0.0, 1.15);
+                float cutOverhang = cutM + overhangSlope * hShell * (shearT * shearT);
+                float dSlab = smaxPoly(dSurf, cutOverhang, hShell * 0.14);
+
+                float localPlateDark = 0.0;
+                if (plateMask > 0.02 && cutM < effS * 0.04) {
+                    float rimFocus = smoothstep(-effS * 0.38, 0.0, cutM) * plateMask * (0.45 + 0.25 * (float(k) / max(1.0, float(nShells - 1))));
+                    float plateAp = max(hShell * 0.16 * rimFocus, voxelSize * 0.32 * rimFocus);
+                    if (plateAp > 0.002) {
+                        float cutPlate = max(plateWallWorld - plateAp, (-dSurf) - hShell * 0.85);
+                        float prevSlab = dSlab;
+                        dSlab = chamferSub(dSlab, cutPlate, plateAp * 0.38);
+                        if (dSlab > prevSlab + 0.0005) {
+                            localPlateDark = smoothstep(plateAp * 2.2, 0.0, max(0.0, plateWallWorld - plateAp));
+                        }
                     }
                 }
 
-                if (wSlot > 0.004) {
-                    float tSlot = clamp(1.0 + dw / wSlot, 0.0, 1.0);
-                    if (tSlot > 0.001) {
-                        float aSlot = max(hShell * 0.26 * tSlot, voxelSize * 0.42 * tSlot);
-                        float dSeamPlane = abs(dSurf + hShell * 0.90);
-                        float cutSlot = max(max(dSeamPlane - aSlot, (-dw) - wSlot), dw - 0.025);
-                        dSlab = max(dSlab, -cutSlot);
-                    }
-                }
+                float inBasalCrease = smoothstep(hShell * 0.95, 0.0, abs(cutM))
+                                    * smoothstep(hShell * 0.68, 0.0, abs(dSurf + hShell * 0.88));
+                float onLipFace = smoothstep(hShell * 0.26, 0.0, abs(cutOverhang - dSlab))
+                                * smoothstep(0.32, 0.95, shearT)
+                                * smoothstep(hShell * 1.15, 0.0, abs(dSurf + hShell * 0.65));
+                float localSeamDark = clamp(max(inBasalCrease * 0.92, onLipFace * 0.68) * (0.40 + 0.60 * clamp(undercutMult, 0.0, 1.5)), 0.0, 1.0);
 
+                float onLip = smoothstep(hShell * 1.15, 0.0, abs(cutM)) * smoothstep(hShell * 0.45, -hShell * 0.35, dSurf);
                 float blend = smoothstep(0.016, -0.016, dSlab - dOnion);
                 if (dSlab < dOnion) dOnion = dSlab;
-                float tTier = float(nShells - 1 - k) / max(1.0, float(nShells));
-                onionFresh = mix(onionFresh, tTier * 0.72 * exfAct, blend);
+                float tFresh = float(nShells - 1 - k) / max(1.0, float(nShells));
+                exposedTier = mix(exposedTier, tFresh, blend);
+                undercutDark = max(undercutDark, inBasalCrease * 0.88 + localSeamDark * blend);
+                plateDark = max(plateDark, localPlateDark * blend);
+                lipHalo = max(lipHalo, onLip * blend);
             }
 
             float priorCarve = max(0.0, d - dMacro);
             d = dOnion + priorCarve;
 
-            if (coreFresh > 0.01) {
-                float fW = clamp(onionFresh * coreFresh, 0.0, 0.85);
-                vec3 coreCol = clamp(col * vec3(1.24, 1.18, 1.06) + vec3(0.08, 0.05, 0.01), vec3(0.0), vec3(0.96));
-                col = mix(col, coreCol, fW);
+            if (coreFresh > 0.01 || undercutDark > 0.01 || plateDark > 0.01) {
+                float cf = coreFresh * exfAct;
+                float microMineral = 0.036 * scalarField3D(lp * (11.5 / effS), salt + 701);
+                float outerMask = (1.0 - exposedTier) * cf;
+                float innerMask = exposedTier * cf;
+                vec3 nextCol = col * (1.0 - vec3(0.16, 0.19, 0.24) * outerMask)
+                             + vec3(0.12, 0.10, 0.07) * innerMask
+                             - vec3(0.01, 0.025, 0.045) * outerMask
+                             + vec3(0.048, 0.016, -0.018) * (lipHalo * cf)
+                             + vec3(microMineral, microMineral * 0.92, microMineral * 0.85);
+                float creaseDk = clamp(max(undercutDark * 0.62, plateDark * 0.56), 0.0, 0.72);
+                if (creaseDk > 0.01) {
+                    nextCol *= (1.0 - creaseDk);
+                }
+                col = clamp(nextCol, vec3(0.03), vec3(0.96, 0.94, 0.90));
             }
         }
     }

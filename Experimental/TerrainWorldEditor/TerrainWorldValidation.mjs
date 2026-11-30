@@ -3131,6 +3131,54 @@ Suite('40. RockFormation 2.0 Dedicated Weathering & Erosion Layer Stack (Separat
         'RockFormation2Viewport.js must compile & execute real-time 60 FPS GPU Weathering Stack volume subpass');
     const RockProof = readFileSync(new URL('./Proofs/rock2_weathering_proof_sheet.png', import.meta.url));
     assert.ok(RockProof.length > 40000, 'Rendered 3x2 RockFormation 2.0 Weathering Proof Sheet PNG must exist and be non-trivial');
+    const Onion360Proof = readFileSync(new URL('./Proofs/rock2_onion_peel_360_proof.png', import.meta.url));
+    assert.ok(Onion360Proof.length > 40000, 'Rendered 2x2 360° Global Onion-Skin Exfoliation Proof PNG must exist and be non-trivial');
+
+    // 7. True 360° Global Multi-Side Onion-Skin Exfoliation Verification + Zero Landscape Contamination
+    const DomeBase = createDefaultRock2Document('stack-cliff-outcrop');
+    DomeBase.layers = [createRock2Layer('smooth_rock', { name: '360 Dome', params: { width: 5.8, height: 4.9, length: 5.4, stoneTone: 'granite', seed: 4107 } })];
+    const DomeBaseComp = compileRock2Stack(DomeBase);
+    const DomeOnion = createDefaultRock2Document('stack-cliff-outcrop');
+    DomeOnion.layers = JSON.parse(JSON.stringify(DomeBase.layers));
+    DomeOnion.weatheringStack = buildRock2WeatheringPresetLayers('onion_exfoliation');
+    DomeOnion.weatheringSim = createDefaultRock2WeatheringSim({ climate: 'arid_exfoliation', exposureYears: 800 });
+    stepRock2WeatheringSimulation(DomeOnion.weatheringSim, 0);
+    const DomeOnionComp = compileRock2Stack(DomeOnion);
+
+    const DB = DomeBaseComp.bounds;
+    const DCx = 0.5 * (DB.minX + DB.maxX), DCz = 0.5 * (DB.minZ + DB.maxZ);
+    const QuadMaxDelta = { px: 0, nx: 0, pz: 0, nz: 0 };
+    for (let ix = 0; ix < 9; ix++)
+    {
+        for (let iy = 0; iy < 7; iy++)
+        {
+            for (let iz = 0; iz < 9; iz++)
+            {
+                const px = DB.minX + (DB.maxX - DB.minX) * ((ix + 0.5) / 9);
+                const py = DB.minY + (DB.maxY - DB.minY) * ((iy + 0.5) / 7);
+                const pz = DB.minZ + (DB.maxZ - DB.minZ) * ((iz + 0.5) / 9);
+                const d0 = evalRock2StackSdf(DomeBaseComp, px, py, pz, null);
+                if (Math.abs(d0) > 0.35) continue;
+                const d1 = evalRock2StackSdf(DomeOnionComp, px, py, pz, null);
+                const dd = Math.abs(d1 - d0);
+                if (px > DCx + 0.4) QuadMaxDelta.px = Math.max(QuadMaxDelta.px, dd);
+                if (px < DCx - 0.4) QuadMaxDelta.nx = Math.max(QuadMaxDelta.nx, dd);
+                if (pz > DCz + 0.4) QuadMaxDelta.pz = Math.max(QuadMaxDelta.pz, dd);
+                if (pz < DCz - 0.4) QuadMaxDelta.nz = Math.max(QuadMaxDelta.nz, dd);
+            }
+        }
+    }
+    for (const [Side, MaxD] of Object.entries(QuadMaxDelta))
+    {
+        assert.ok(MaxD > 0.04, `360° onion_peel must actively exfoliate ALL sides of the mesh (side ${Side} maxΔd=${MaxD.toFixed(4)}m)`);
+    }
+
+    // Confirm zero onion-skin exfoliation leaked into landscape terrain engines
+    for (const LandscapeFile of ['./Engine/TerrainLandformPrimitives.js', './Engine/TerrainLayerStack.js', './Engine/TerrainOceanViewport.js'])
+    {
+        const Src = readFileSync(new URL(LandscapeFile, import.meta.url), 'utf8');
+        assert.ok(!Src.includes('onion_peel'), `Landscape engine ${LandscapeFile} must NEVER apply onion_peel`);
+    }
 });
 
 console.log(`\nAll ${Passed}/40 Open-World SDF Terrain & Pure-SDF Rock Formation 1.0 + 2.0 Studio validation suites passed!`);

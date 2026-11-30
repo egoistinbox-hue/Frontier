@@ -146,7 +146,7 @@ function acesk(v)
     return Math.min(1, (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
 }
 
-function renderMeshTile(mesh, bounds, W, H, label)
+function renderMeshTile(mesh, bounds, W, H, label, camAngleDeg = 42, camPitchRatio = 0.34)
 {
     const rgba = new Uint8Array(W * H * 4);
     const zbuf = new Float32Array(W * H).fill(1e9);
@@ -170,7 +170,8 @@ function renderMeshTile(mesh, bounds, W, H, label)
     const cz = 0.5 * (bounds.minZ + bounds.maxZ);
     const span = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, bounds.maxZ - bounds.minZ);
     const dist = span * 1.48;
-    const camPos = [cx + dist * 0.68, cy + dist * 0.34, cz + dist * 0.72];
+    const az = camAngleDeg * Math.PI / 180;
+    const camPos = [cx + dist * Math.sin(az), cy + dist * camPitchRatio, cz + dist * Math.cos(az)];
 
     const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -183,8 +184,17 @@ function renderMeshTile(mesh, bounds, W, H, label)
     const fov = 36 * Math.PI / 180;
     const f = 0.5 * H / Math.tan(fov * 0.5);
 
-    const sunDir = norm([0.62, 0.72, 0.38]);
-    const fillDir = norm([-0.55, 0.35, -0.75]);
+    // Camera-keyed raking 3/4 studio key light so EVERY 360° angle reveals crisp relief & undercuts!
+    const sunDir = norm([
+        right[0] * 0.62 + up[0] * 0.68 - fwd[0] * 0.45,
+        right[1] * 0.62 + up[1] * 0.68 - fwd[1] * 0.45,
+        right[2] * 0.62 + up[2] * 0.68 - fwd[2] * 0.45
+    ]);
+    const fillDir = norm([
+        -right[0] * 0.65 + up[0] * 0.30 - fwd[0] * 0.40,
+        -right[1] * 0.65 + up[1] * 0.30 - fwd[1] * 0.40,
+        -right[2] * 0.65 + up[2] * 0.30 - fwd[2] * 0.40
+    ]);
 
     const pos = mesh.positions;
     const nrm = mesh.normals;
@@ -339,3 +349,83 @@ for (let idx = 0; idx < SHOWCASE.length; idx++)
 const outPath = path.join(PROOFS_DIR, 'rock2_weathering_proof_sheet.png');
 fs.writeFileSync(outPath, EncodePngRGBA(SHEET_W, SHEET_H, sheet));
 console.log(`\nSaved 3x2 RockFormation 2.0 Weathering Proof Sheet -> ${outPath}`);
+
+// Also render a dedicated 2x2 360° Global Multi-Angle + Multi-Rock Onion-Skin Exfoliation Proof!
+{
+    const docDome = createDefaultRock2Document('stack-cliff-outcrop');
+    docDome.layers = [
+        createRock2Layer('smooth_rock', {
+            name: 'Granite Exfoliation Dome',
+            params: { width: 5.8, height: 4.9, length: 5.4, stoneTone: 'granite', seed: 4107 }
+        })
+    ];
+    const preset = getRock2WeatheringPreset('onion_exfoliation');
+    docDome.weatheringPresetId = preset.id;
+    docDome.weatheringStack = buildRock2WeatheringPresetLayers(preset.id);
+    docDome.weatheringSim = createDefaultRock2WeatheringSim({ climate: preset.climate, ...(preset.simOverrides || {}) });
+    stepRock2WeatheringSimulation(docDome.weatheringSim, 0);
+
+    const compDome = compileRock2Stack(docDome);
+    const { mesh: meshDome, sdfStats: stDome } = bakeRock2StackQefMesh(compDome, { resolution: 92, taubinPasses: 1 });
+    console.log(`[360 Dome] tris=${stDome.triangles} (${stDome.bakeMs}ms)`);
+
+    // Multi-rock outcrop with 3 distinct granite boulders
+    const docMulti = createDefaultRock2Document('stack-cliff-outcrop');
+    docMulti.layers = [
+        createRock2Layer('smooth_rock', {
+            name: 'Main Dome',
+            params: { width: 5.2, height: 4.5, length: 4.8, posX: -1.4, posY: 0, posZ: -0.4, stoneTone: 'granite', seed: 4107 }
+        }),
+        createRock2Layer('big_boulder', {
+            name: 'Flank Boulder',
+            combineMode: 'smooth_union',
+            blendRadius: 0.35,
+            params: { width: 3.8, height: 3.3, length: 3.6, posX: 2.3, posY: 0, posZ: 1.2, stoneTone: 'sandstone', seed: 2219 }
+        }),
+        createRock2Layer('smooth_rock', {
+            name: 'Rear Tor',
+            combineMode: 'union',
+            params: { width: 3.4, height: 3.9, length: 3.2, posX: 1.1, posY: 0, posZ: -2.5, stoneTone: 'granite', seed: 5309 }
+        })
+    ];
+    docMulti.weatheringPresetId = preset.id;
+    docMulti.weatheringStack = buildRock2WeatheringPresetLayers(preset.id);
+    docMulti.weatheringSim = createDefaultRock2WeatheringSim({ climate: preset.climate, ...(preset.simOverrides || {}) });
+    stepRock2WeatheringSimulation(docMulti.weatheringSim, 0);
+
+    const compMulti = compileRock2Stack(docMulti);
+    const { mesh: meshMulti, sdfStats: stMulti } = bakeRock2StackQefMesh(compMulti, { resolution: 92, taubinPasses: 1 });
+    console.log(`[360 Multi-Rock] tris=${stMulti.triangles} (${stMulti.bakeMs}ms)`);
+
+    const OW = 520, OH = 380, OHDR = 44;
+    const SW = OW * 2, SH = OHDR + OH * 2;
+    const osheet = new Uint8Array(SW * SH * 4);
+    for (let i = 0; i < SW * SH; i++)
+    {
+        osheet[i * 4] = 15; osheet[i * 4 + 1] = 17; osheet[i * 4 + 2] = 21; osheet[i * 4 + 3] = 255;
+    }
+    drawText(osheet, SW, SH, 18, 14, '360 GLOBAL ORGANIC ONION-SKIN EXFOLIATION - ALL SIDES + MULTI-ROCK', 2, [252, 211, 77]);
+
+    const views = [
+        { mesh: meshDome, bounds: compDome.bounds, az: 38, pitch: 0.34, label: '01 FRONT-RIGHT 38 DEG' },
+        { mesh: meshDome, bounds: compDome.bounds, az: 218, pitch: 0.34, label: '02 BACK-LEFT 218 DEG 180 OPPOSITE' },
+        { mesh: meshDome, bounds: compDome.bounds, az: 128, pitch: 0.42, label: '03 SIDE-CROWN 128 DEG' },
+        { mesh: meshMulti, bounds: compMulti.bounds, az: 32, pitch: 0.38, label: '04 MULTI-ROCK 3-BOULDER OUTCROP' }
+    ];
+
+    for (let vi = 0; vi < views.length; vi++)
+    {
+        const v = views[vi];
+        const tile = renderMeshTile(v.mesh, v.bounds, OW, OH, v.label, v.az, v.pitch);
+        const cx = (vi % 2) * OW;
+        const cy = OHDR + Math.floor(vi / 2) * OH;
+        for (let y = 0; y < OH; y++)
+        {
+            osheet.set(tile.subarray(y * OW * 4, (y + 1) * OW * 4), ((cy + y) * SW + cx) * 4);
+        }
+    }
+
+    const onionPath = path.join(PROOFS_DIR, 'rock2_onion_peel_360_proof.png');
+    fs.writeFileSync(onionPath, EncodePngRGBA(SW, SH, osheet));
+    console.log(`Saved 2x2 360° Onion-Skin Exfoliation Proof -> ${onionPath}`);
+}

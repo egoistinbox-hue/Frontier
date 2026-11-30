@@ -137,16 +137,16 @@ export const ROCK2_WEATHERING_LAYER_CATALOG = [
         name: 'Onion-Skin Exfoliation',
         shortBadge: 'ONION PEEL',
         accent: '#f59e0b',
-        desc: '4-tier concentric spheroidal granite/sandstone onion shells with asymmetric fanned ledges, polygonal plate cracks & deep undercut parting slots.',
+        desc: 'Global 360° organic spheroidal granite/sandstone onion-skin sheets with asymmetric sinuous break scarps, polygonal plate joints & overhanging delamination undercuts.',
         defaults: {
-            strength: 0.85,
+            strength: 0.90,
             shellCount: 4,
-            shellThickness: 0.017,
-            spallCoverage: 0.76,
-            plateCrackStrength: 0.72,
-            undercutDepth: 1.0,
+            shellThickness: 0.022,
+            spallCoverage: 0.68,
+            plateCrackStrength: 0.42,
+            undercutDepth: 1.15,
             coreFreshness: 0.78,
-            basalHold: 0.85,
+            basalHold: 0.18,
             seed: 4107,
             simDriven: true,
             simSensitivity: 0.75
@@ -154,11 +154,11 @@ export const ROCK2_WEATHERING_LAYER_CATALOG = [
         controls: [
             { key: 'strength', label: 'Exfoliation Strength', min: 0.0, max: 1.0, step: 0.01, decimals: 2, unit: 'w' },
             { key: 'shellCount', label: 'Concentric Shells', min: 2, max: 5, step: 1, decimals: 0, unit: '' },
-            { key: 'shellThickness', label: 'Shell Sheet Thickness', min: 0.008, max: 0.032, step: 0.001, decimals: 3, unit: '×S' },
+            { key: 'shellThickness', label: 'Shell Sheet Thickness', min: 0.010, max: 0.055, step: 0.001, decimals: 3, unit: '×S' },
             { key: 'spallCoverage', label: 'Peel Coverage Radius', min: 0.25, max: 1.10, step: 0.01, decimals: 2, unit: 'w' },
             { key: 'plateCrackStrength', label: 'Shell Plate Cracks', min: 0.0, max: 1.0, step: 0.01, decimals: 2, unit: 'w' },
-            { key: 'undercutDepth', label: 'Undercut Parting Slot', min: 0.0, max: 1.50, step: 0.02, decimals: 2, unit: '×' },
-            { key: 'coreFreshness', label: 'Corestone Color Contrast', min: 0.0, max: 1.0, step: 0.01, decimals: 2, unit: 'w' },
+            { key: 'undercutDepth', label: 'Overhang Delamination', min: 0.0, max: 1.50, step: 0.02, decimals: 2, unit: '×' },
+            { key: 'coreFreshness', label: 'Corestone Patina Contrast', min: 0.0, max: 1.0, step: 0.01, decimals: 2, unit: 'w' },
             { key: 'basalHold', label: 'Basal Calyx Hold', min: 0.0, max: 1.50, step: 0.02, decimals: 2, unit: '×' }
         ]
     },
@@ -368,12 +368,12 @@ export const ROCK2_WEATHERING_PRESETS = [
         id: 'onion_exfoliation',
         name: 'Onion-Skin Exfoliation',
         shortBadge: 'ONION PEEL',
-        subtitle: 'Rock Formation 1.0 Exfoliation Dome: 4 concentric granite onion-peel shells, undercut parting slots & outer husk cracks',
+        subtitle: 'Global 360° organic multi-shell spheroidal granite exfoliation with stepped curved slabs, overhanging delamination seams & fresh corestone',
         climate: 'arid_exfoliation',
         simOverrides: { exposureYears: 800, solarDeltaT: 54, moisture: 0.26, aciditySalt: 0.30 },
         layers: [
-            { type: 'onion_peel', name: '4-Tier Onion-Skin Shells', params: { strength: 0.94, shellCount: 4, shellThickness: 0.019, spallCoverage: 0.80, plateCrackStrength: 0.78, undercutDepth: 1.15, coreFreshness: 0.84, basalHold: 0.92 } },
-            { type: 'voronoi_cracks', name: 'Outer Husk Unloading Cracks', params: { strength: 0.52, crackScale: 1.05, skinDepth: 0.38, apertureScale: 0.92, warpAmount: 0.80, splinterStrength: 0.42, directionalBias: 0.50, grikeRound: 0.18 } }
+            { type: 'onion_peel', name: '360° Organic Onion-Skin Shells', params: { strength: 0.94, shellCount: 4, shellThickness: 0.022, spallCoverage: 0.68, plateCrackStrength: 0.42, undercutDepth: 1.15, coreFreshness: 0.78, basalHold: 0.18 } },
+            { type: 'basic_weathering', name: 'Granite Crystal Grain & Patina', params: { strength: 0.34, strataStrength: 0.10, cragRoughness: 0.28, microGrain: 0.52, edgeSoften: 0.10, patinaStrength: 0.42 } }
         ]
     },
     {
@@ -692,14 +692,14 @@ export function compileRock2WeatheringStack(weatheringStack = [], weatheringSim 
         if (spec.type === 'onion_peel')
         {
             const shellCount = Math.round(clamp(Number(p.shellCount ?? 4), 2, 5));
-            const shellThickness = clamp(Number(p.shellThickness ?? 0.017), 0.008, 0.032) * (0.85 + 0.15 * simMult);
-            const spallCoverage = clamp(Number(p.spallCoverage ?? 0.76) * (0.85 + 0.15 * simMult), 0.20, 1.25);
-            const plateCrackStrength = clamp(Number(p.plateCrackStrength ?? 0.72), 0.0, 1.0);
-            const undercutDepth = clamp(Number(p.undercutDepth ?? 1.0) * (0.85 + 0.15 * simMult), 0.0, 1.75);
+            const shellThickness = clamp(Number(p.shellThickness ?? 0.022), 0.010, 0.055) * (0.85 + 0.15 * simMult);
+            const spallCoverage = clamp(Number(p.spallCoverage ?? 0.68) * (0.85 + 0.15 * simMult), 0.20, 1.25);
+            const plateCrackStrength = clamp(Number(p.plateCrackStrength ?? 0.42), 0.0, 1.0);
+            const undercutDepth = clamp(Number(p.undercutDepth ?? 1.15) * (0.85 + 0.15 * simMult), 0.0, 1.75);
             const coreFreshness = clamp(Number(p.coreFreshness ?? 0.78), 0.0, 1.0);
-            const basalHold = clamp(Number(p.basalHold ?? 0.85), 0.0, 1.50);
+            const basalHold = clamp(Number(p.basalHold ?? 0.18), 0.0, 1.50);
             compiled.eff = { shellCount, shellThickness, spallCoverage, plateCrackStrength, undercutDepth, coreFreshness, basalHold };
-            maxBandIn = Math.max(maxBandIn, scaleS * shellThickness * (shellCount + 1.4));
+            maxBandIn = Math.max(maxBandIn, Math.min(scaleS, 6.2) * shellThickness * (shellCount + 1.4));
             maxBandOut = Math.max(maxBandOut, scaleS * 0.045);
         }
         else if (spec.type === 'voronoi_cracks')
@@ -829,127 +829,169 @@ export function evalRock2WeatheringLayerSdf(wLayer, dIn, col, dMacro, wx, wy, wz
     let d = dIn;
 
     // ---------------------------------------------------------------------------------------------------------
-    // (1) 4-Tier Concentric Spheroidal Onion-Skin Exfoliation + Undercut Parting Slots + Shell Plate Cracks
+    // (1) Global 360° Organic Multi-Shell Spheroidal Onion-Skin Exfoliation (Lipschitz-1, pinhole-free)
+    //     Works across ALL 360° sides of single boulders, cliffs, arches & multi-rock formations (ZERO 1-sided bullseyes!)
     // ---------------------------------------------------------------------------------------------------------
     if (wLayer.typeCode === 1)
     {
         const exfAct = smoothstep(0.02, 0.92, strength);
         if (exfAct > 0.005)
         {
+            const effS = Math.min(S, 6.2);
             const nShells = eff.shellCount;
-            const hShell = S * eff.shellThickness * (0.76 + 0.24 * exfAct);
-            if (dMacro > -((nShells + 0.9) * hShell) && dMacro < S * 0.045)
+            const hShell = effS * eff.shellThickness * (0.76 + 0.24 * exfAct);
+            const totalDepth = (nShells + 1.0) * hShell;
+            if (dMacro > -totalDepth && dMacro < effS * 0.06)
             {
-                // Anchor peel epicenter on upper-front-right shoulder so concentric onion sheets cascade diagonally across the visible crown & flanks!
-                const qx = lx / fw, qy = ly / fh, qz = lz / fl;
-                const r1 = Math.hypot((qx - S * 0.34) * 0.92, (qy - S * 0.86) * 0.98, (qz - S * 0.34) * 0.92);
-                const r2 = Math.hypot((qx + S * 0.42) * 0.95, (qy - S * 0.68) * 1.04, (qz + S * 0.38) * 0.95) + S * 0.24;
-                const rBase = smin(r1, r2, S * 0.14);
+                // 360° global domain-warped multi-lobe C1-smooth organic peel field (|∇cutMask| <= 1.0 -> zero zipper artifacts!)
+                const fWarp  = 0.85 / effS;
+                const fMacro = 1.55 / effS;
+                const fMeso  = 2.65 / effS;
 
-                const wf1 = 1.0 / (S * 0.30);
-                const wf2 = 1.0 / (S * 0.105);
-                const wShared = S * (
-                    0.072 * scalarField3D(lx * wf1, ly * wf1, lz * wf1, salt + 491) +
-                    0.028 * (Math.abs(scalarField3D(lx * wf2, ly * wf2, lz * wf2, salt + 499)) * 2.0 - 1.0)
-                );
-                const basalHold = Math.max(0.0, S * 0.18 - qy) * 1.45 * eff.basalHold;
-                const rSpall = rBase + wShared + basalHold;
+                const dwx = effS * 0.22 * scalarField3D(lx * fWarp + 1.7, ly * fWarp - 2.3, lz * fWarp + 0.9, salt + 401);
+                const dwy = effS * 0.22 * scalarField3D(lx * fWarp - 3.1, ly * fWarp + 1.4, lz * fWarp - 2.7, salt + 409);
+                const dwz = effS * 0.22 * scalarField3D(lx * fWarp + 2.9, ly * fWarp + 3.5, lz * fWarp - 1.3, salt + 419);
 
-                const fanF = 1.0 / (S * 0.42);
-                const kf = 1.0 / (S * 0.15);
-                const fanTop = S * 0.068 * scalarField3D(lx * fanF, ly * fanF, lz * fanF, salt + 503);
-                const maxR = S * (0.62 * eff.spallCoverage) * exfAct;
+                const px = lx + dwx;
+                const py = ly + dwy;
+                const pz = lz + dwz;
 
-                // Pre-evaluate shell-confined polygonal plate joints
+                const nMacro = scalarField3D(px * fMacro, py * fMacro * 0.94, pz * fMacro, salt + 431);
+                const nMeso  = scalarField3D(px * fMeso + 4.3, py * fMeso * 0.96 - 1.9, pz * fMeso + 2.7, salt + 443);
+
+                // Subtle optional ground-contact calyx hold (basalHold) without collapsing shells into a single bottom cup
+                const basalHold = smoothstep(0.16, 0.0, yFrac) * 0.28 * eff.basalHold;
+                const crownBoost = smoothstep(0.25, 0.90, yFrac) * 0.04;
+
+                // Amplified C1-smooth multi-lobe field spans [-0.85, +0.85] across ALL 360° faces so all 4 nested shells step organically!
+                const peelBase = (0.72 * nMacro + 0.28 * nMeso) * 1.42 + crownBoost - basalHold;
+                const peelShift = mix(-0.34, 0.34, clamp((eff.spallCoverage - 0.25) / 0.90, 0.0, 1.0)) * exfAct;
+
+                // Clean large-scale curved polygonal plate joints splitting intact outer shells into natural stone slabs
                 let plateWallWorld = 1.0;
-                let plateOpen = 0.0;
-                if (eff.plateCrackStrength > 0.01)
+                let plateMask = 0.0;
+                if (eff.plateCrackStrength > 0.02)
                 {
-                    const pScale = (0.95 / S) * 3.6;
-                    const pwx = 0.36 * scalarField3D(lx * pScale * 0.5, ly * pScale * 0.5, lz * pScale * 0.5, salt + 563);
-                    const pwz = 0.36 * scalarField3D(lx * pScale * 0.5 + 4.8, ly * pScale * 0.5, lz * pScale * 0.5 - 3.1, salt + 569);
-                    const plateClv = evalPlanarCleavage3D(lx * pScale + pwx, ly * pScale * 0.9, lz * pScale + pwz, 0.80, salt + 577);
+                    const pScale = 1.85 / effS;
+                    const pwx = 0.22 * scalarField3D(lx * pScale * 0.55, ly * pScale * 0.55, lz * pScale * 0.55, salt + 563);
+                    const pwy = 0.20 * scalarField3D(lx * pScale * 0.55 - 2.7, ly * pScale * 0.55 + 4.1, lz * pScale * 0.55, salt + 569);
+                    const pwz = 0.22 * scalarField3D(lx * pScale * 0.55 + 4.8, ly * pScale * 0.55, lz * pScale * 0.55 - 3.1, salt + 571);
+                    const plateClv = evalPlanarCleavage3D(lx * pScale + pwx, ly * pScale + pwy, lz * pScale + pwz, 0.72, salt + 577);
                     plateWallWorld = plateClv.wallDist / pScale;
-                    plateOpen = smoothstep(-0.22, 0.32, scalarField3D(lx * pScale * 0.45, ly * pScale * 0.45, lz * pScale * 0.45, salt + 587)) * eff.plateCrackStrength;
+                    plateMask = smoothstep(-0.08, 0.42, scalarField3D(lx * pScale * 0.45, ly * pScale * 0.45, lz * pScale * 0.45, salt + 587)) * eff.plateCrackStrength;
                 }
 
-                let dOnion = dMacro + nShells * hShell;
-                let onionFresh = 0.95 * exfAct;
-                let onionAge = 0.06;
-                const wSlot = hShell * 2.35 * eff.undercutDepth;
-
-                let fanCum = 0.0;
-                let prevDw = 1e9;
-
-                // Evaluate outer-most shell down to inner-most shell so `dw` nests cleanly across the boulder flanks
-                const dws = new Array(nShells);
-                for (let s = nShells - 1; s >= 0; s--)
+                // Per-shell independent smooth sinuous break contours (`cutMask > 0` = peeled off, `cutMask < 0` = intact sheet)
+                // Thresholds calibrated to `peelBase` quantiles so ALL 4 curved stone shells + corestone windows are visible 360°!
+                const metricScale = effS * 0.26;
+                const cutMasks = new Array(nShells);
+                let prevCut = -1e9;
+                for (let k = 0; k < nShells; k++)
                 {
-                    if (s < nShells - 1)
-                    {
-                        const fN = 0.5 + 0.5 * scalarField3D(lx * fanF + (s * 3.1 - 3.6), ly * fanF + (s * 2.3), lz * fanF - (s * 2.7), salt + 509 + s * 7);
-                        fanCum += S * (0.048 + 0.088 * fN) * exfAct;
-                    }
-                    const kink = S * 0.024 * (Math.abs(scalarField3D(lx * kf + s * 3.7, ly * kf, lz * kf - s * 2.1, salt + 511 + s * 13)) * 2.0 - 1.0);
-                    let dw = (maxR + fanTop - fanCum) - (rSpall + kink);
-                    if (s < nShells - 1) dw = Math.min(prevDw - S * 0.028, dw);
-                    dws[s] = dw;
-                    prevDw = dw;
+                    const tFrac = nShells > 1 ? (k / (nShells - 1)) : 0.5;
+                    const shFreq = 1.75 / effS;
+                    const shMeander = 0.28 * scalarField3D(
+                        px * shFreq + k * 4.7,
+                        py * shFreq - k * 3.1,
+                        pz * shFreq + k * 2.9,
+                        salt + 503 + k * 19
+                    );
+                    const fanGap = 0.08 + 0.16 * (0.5 + 0.5 * scalarField3D(px * (1.35 / effS) - k * 3.7, py * (1.35 / effS) + k * 2.1, pz * (1.35 / effS), salt + 541 + k * 11));
+                    const baseThresh = -0.44 + tFrac * (0.86 + 0.08 * exfAct);
+
+                    let rawCut = (peelBase + peelShift + shMeander + baseThresh) * metricScale;
+                    // Physical nesting: outer shell `k` always breaks back past supporting inner shell `k-1`
+                    if (k > 0) rawCut = Math.max(prevCut + fanGap * metricScale * 0.28, rawCut);
+                    cutMasks[k] = rawCut;
+                    prevCut = rawCut;
                 }
+
+                // Start from smooth rounded Batholith Corestone (`nShells` deep)
+                let dOnion = dMacro + nShells * hShell;
+                let exposedTier = 1.0;
+                let undercutDark = 0.0;
+                let lipHalo = 0.0;
+                let plateDark = 0.0;
+                let onionAge = 0.12;
+                const overhangSlope = 0.38 * eff.undercutDepth;
 
                 for (let k = 0; k < nShells; k++)
                 {
                     const surfOff = (nShells - 1 - k) * hShell;
                     const dSurf = dMacro + surfOff;
-                    const dw = dws[k];
-                    let dSlab = chamferMax(dSurf, dw, hShell * 0.14);
+                    const cutM = cutMasks[k];
 
-                    if (plateOpen > 0.01)
+                    // Monotonic quadratic depth shear: outer rim fractures crisply, base recesses inward underneath
+                    // Genuine overhanging curved granite lips with ZERO sub-voxel pinholes & Lipschitz <= 1.08!
+                    const shearT = clamp(-dSurf / Math.max(hShell, 1e-4), 0.0, 1.15);
+                    const cutOverhang = cutM + overhangSlope * hShell * (shearT * shearT);
+                    let dSlab = smax(dSurf, cutOverhang, hShell * 0.14);
+
+                    let localPlateDark = 0.0;
+                    if (plateMask > 0.02 && cutM < effS * 0.04)
                     {
-                        const rimStress = smoothstep(-S * 0.42, 0.0, dw) * plateOpen * (0.55 + 0.14 * k);
-                        const plateAp = hShell * 0.26 * rimStress;
-                        if (plateAp > 0.0012)
+                        const rimFocus = smoothstep(-effS * 0.38, 0.0, cutM) * plateMask * (0.45 + 0.25 * (k / Math.max(1, nShells - 1)));
+                        const plateAp = hShell * 0.16 * rimFocus;
+                        if (plateAp > 0.002)
                         {
-                            const cutPlate = Math.max(plateWallWorld - plateAp, (-dSurf) - hShell * 0.95);
-                            dSlab = chamferSub(dSlab, cutPlate, plateAp * 0.42);
+                            const cutPlate = Math.max(plateWallWorld - plateAp, (-dSurf) - hShell * 0.85);
+                            const prevSlab = dSlab;
+                            dSlab = chamferSub(dSlab, cutPlate, plateAp * 0.38);
+                            if (dSlab > prevSlab + 0.0005)
+                            {
+                                localPlateDark = smoothstep(plateAp * 2.2, 0.0, Math.max(0.0, plateWallWorld - plateAp));
+                            }
                         }
                     }
 
-                    if (wSlot > 0.004)
-                    {
-                        const tSlot = clamp(1.0 + dw / wSlot, 0.0, 1.0);
-                        if (tSlot > 0.001)
-                        {
-                            const aSlot = hShell * 0.26 * tSlot;
-                            const dSeamPlane = Math.abs(dSurf + hShell * 0.90);
-                            const cutSlot = Math.max(Math.max(dSeamPlane - aSlot, (-dw) - wSlot), dw - 0.025);
-                            dSlab = Math.max(dSlab, -cutSlot);
-                        }
-                    }
+                    // Strictly localized seam crease darkening ONLY right inside the tucked basal corner of shell k!
+                    const inBasalCrease = smoothstep(hShell * 0.95, 0.0, Math.abs(cutM))
+                                        * smoothstep(hShell * 0.68, 0.0, Math.abs(dSurf + hShell * 0.88));
+                    const onLipFace = smoothstep(hShell * 0.26, 0.0, Math.abs(cutOverhang - dSlab))
+                                    * smoothstep(0.32, 0.95, shearT)
+                                    * smoothstep(hShell * 1.15, 0.0, Math.abs(dSurf + hShell * 0.65));
+                    const localSeamDark = clamp(Math.max(inBasalCrease * 0.92, onLipFace * 0.68) * (0.40 + 0.60 * clamp(eff.undercutDepth, 0.0, 1.5)), 0.0, 1.0);
 
+                    const onLip = smoothstep(hShell * 1.15, 0.0, Math.abs(cutM)) * smoothstep(hShell * 0.45, -hShell * 0.35, dSurf);
                     const blend = smoothstep(0.016, -0.016, dSlab - dOnion);
                     if (dSlab < dOnion) dOnion = dSlab;
-                    const tTier = (nShells - 1 - k) / Math.max(1, nShells);
-                    onionFresh = mix(onionFresh, tTier * 0.72 * exfAct, blend);
+                    const tFresh = (nShells - 1 - k) / Math.max(1, nShells);
+                    exposedTier = mix(exposedTier, tFresh, blend);
                     onionAge = mix(onionAge, (k + 0.35) / nShells, blend);
+                    // Only apply seam darkening where this shell's basal crease actually meets the rendered surface!
+                    undercutDark = Math.max(undercutDark, inBasalCrease * 0.88 + localSeamDark * blend);
+                    plateDark = Math.max(plateDark, localPlateDark * blend);
+                    lipHalo = Math.max(lipHalo, onLip * blend);
                 }
 
-                // Preserve any prior subtractive grooves carved by earlier weathering layers
+                // Preserve any prior subtractive grooves from earlier layers in the Weathering Stack
                 const priorCarve = Math.max(0.0, d - dMacro);
                 d = dOnion + priorCarve;
 
                 if (state) state.shellAge = Math.min(state.shellAge, mix(1.0, onionAge, exfAct));
 
-                if (col && eff.coreFreshness > 0.01)
+                // Natural bright granite/sandstone tonal progression:
+                // Aged weathered outer crust (warm lichen/iron taupe) -> warm buff mid-sheets -> bright fresh corestone + crisp dark overhang crease
+                if (col && (eff.coreFreshness > 0.01 || undercutDark > 0.01 || plateDark > 0.01))
                 {
-                    const fW = clamp(onionFresh * eff.coreFreshness, 0.0, 0.85);
-                    // Fresh warm-buff freshly exposed batholith corestone vs darker weathered outer rind
-                    const coreR = clamp(col.r * 1.24 + 0.08, 0.0, 0.96);
-                    const coreG = clamp(col.g * 1.18 + 0.05, 0.0, 0.92);
-                    const coreB = clamp(col.b * 1.06 + 0.01, 0.0, 0.85);
-                    col.r = mix(col.r, coreR, fW);
-                    col.g = mix(col.g, coreG, fW);
-                    col.b = mix(col.b, coreB, fW);
+                    const cf = eff.coreFreshness * exfAct;
+                    const microMineral = 0.036 * scalarField3D(lx * (11.5 / effS), ly * (11.5 / effS), lz * (11.5 / effS), salt + 701);
+                    const outerMask = (1.0 - exposedTier) * cf;
+                    const innerMask = exposedTier * cf;
+                    let r = col.r * (1.0 - 0.16 * outerMask) + innerMask * 0.12 - outerMask * 0.01 + lipHalo * 0.048 * cf + microMineral;
+                    let g = col.g * (1.0 - 0.19 * outerMask) + innerMask * 0.10 - outerMask * 0.025 + lipHalo * 0.016 * cf + microMineral * 0.92;
+                    let b = col.b * (1.0 - 0.24 * outerMask) + innerMask * 0.07 - outerMask * 0.045 - lipHalo * 0.018 * cf + microMineral * 0.85;
+
+                    const creaseDk = clamp(Math.max(undercutDark * 0.62, plateDark * 0.56), 0.0, 0.72);
+                    if (creaseDk > 0.01)
+                    {
+                        r *= (1.0 - creaseDk);
+                        g *= (1.0 - creaseDk);
+                        b *= (1.0 - creaseDk);
+                    }
+                    col.r = clamp(r, 0.03, 0.96);
+                    col.g = clamp(g, 0.03, 0.94);
+                    col.b = clamp(b, 0.03, 0.90);
                 }
             }
         }

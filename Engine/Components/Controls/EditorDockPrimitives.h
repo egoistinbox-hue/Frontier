@@ -109,7 +109,10 @@ void ConstructDockDivider(
     const DockPillReading& Reading,
     const ControlPointer& Pointer) noexcept;
 
-// Resolves the vector glyph for a workspace tool identifier.
+// Resolves the Studio Icon Set vector artwork for a workspace tool identifier.
+[[nodiscard]] std::string_view QueryToolGlyphPath(EditorToolIconId Icon) noexcept;
+
+// Draws the vector glyph for a workspace tool identifier.
 void ConstructToolGlyph(
     PixelSpace&      Surface,
     EditorToolIconId Icon,

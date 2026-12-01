@@ -195,6 +195,12 @@ void ConstructDockDivider(PixelSpace& Surface, float TopX, float TopY, float Hei
 //                                                        TOOL GLYPH
 //------------------------------------------------------------------------------------------------------------------------
 
+std::string_view QueryToolGlyphPath(EditorToolIconId Icon) noexcept
+{
+    StudioGlyph Glyph {};
+    return QueryStudioGlyph(Icon, Glyph) ? std::string_view(Glyph.Path) : std::string_view {};
+}
+
 void ConstructToolGlyph(PixelSpace& Surface, EditorToolIconId Icon, Point2D TopLeft, float Extent, ColorRgba Ink) noexcept
 {
     StudioGlyph Glyph {};

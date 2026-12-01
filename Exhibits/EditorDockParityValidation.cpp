@@ -6,6 +6,7 @@
 
 #include "Engine/Components/Controls/EditorDockPrimitives.h"
 #include "Engine/Components/Controls/EditorWorkspacePopover.h"
+#include "Engine/Components/Panes/ViewportPanel.h"
 #include "Engine/Components/Panes/WorkspaceAppearance.h"
 #include "Engine/Components/PixelSpace.h"
 #include "Engine/Workspaces/EditorToolbarState.h"
@@ -250,7 +251,7 @@ constexpr uint32_t FixtureHeight = 980u;
 
             const Rectangle2D Circle { CursorX, CircleY, CircleD, CircleD };
             const bool        Active = (Index == 1u); // Move tool active → accent role
-            ConstructToolCircle(Surface, Circle, Tool.Icon, Active, IdlePointer, false);
+            (void)ConstructToolCircle(Surface, Circle, Tool.Icon, Active, IdlePointer, false);
             CursorX += CircleD + DockMetrics::ToolCircleGap;
         }
 
@@ -262,15 +263,15 @@ constexpr uint32_t FixtureHeight = 980u;
 
         const Rectangle2D OptionPill { CursorX, CircleY + (CircleD - DockMetrics::PillHeight) * 0.5f,
                                        116.0f, DockMetrics::PillHeight };
-        ConstructDockPill(Surface, OptionPill, DockPillReading { "World", true, true, false }, IdlePointer);
+        (void)ConstructDockPill(Surface, OptionPill, DockPillReading { "World", true, true, false }, IdlePointer);
         CursorX = OptionPill.Right() + DockMetrics::ToolCircleGap;
 
         const Rectangle2D DebugPill { CursorX, OptionPill.Y, 132.0f, DockMetrics::PillHeight };
-        ConstructDockPill(Surface, DebugPill, DockPillReading { "Grid Overlay", true, false, false }, IdlePointer);
+        (void)ConstructDockPill(Surface, DebugPill, DockPillReading { "Grid Overlay", true, false, false }, IdlePointer);
         CursorX = DebugPill.Right() + DockMetrics::ToolCircleGap;
 
         const Rectangle2D DonePill { CursorX, OptionPill.Y, 74.0f, DockMetrics::PillHeight };
-        ConstructDockPill(Surface, DonePill, DockPillReading { "Done", false, true, false }, IdlePointer);
+        (void)ConstructDockPill(Surface, DonePill, DockPillReading { "Done", false, true, false }, IdlePointer);
 
         // ---- Compact breakpoint variant (≤1180px) ----
         const Rectangle2D CompactCapsule { CapsuleX, CapsuleY + CapsuleHeight + 20.0f, CapsuleWidth, DockMetrics::CompactToolCircleDiameter + 12.0f };
@@ -280,7 +281,7 @@ constexpr uint32_t FixtureHeight = 980u;
         for (std::size_t Index = 0u; Index < 6u; ++Index)
         {
             const Rectangle2D Circle { CompactX, CompactY, DockMetrics::CompactToolCircleDiameter, DockMetrics::CompactToolCircleDiameter };
-            ConstructToolCircle(Surface, Circle, Object.Tools[Index].Icon, Index == 1u, IdlePointer, true);
+            (void)ConstructToolCircle(Surface, Circle, Object.Tools[Index].Icon, Index == 1u, IdlePointer, true);
             CompactX += DockMetrics::CompactToolCircleDiameter + DockMetrics::ToolCircleGap;
         }
 
@@ -291,6 +292,30 @@ constexpr uint32_t FixtureHeight = 980u;
         ImGui::Render();
     }
 
+    Canvas.RasterizeImGuiBatches(ImGui::GetDrawData());
+    return VerifyCondition(Canvas.WritePngFile(Destination), Destination.filename().string().c_str());
+}
+
+//------------------------------------------------------------------------------------------------------------------------
+//                                         BATCH 1 VIEWPORT HEADER FIXTURE
+//------------------------------------------------------------------------------------------------------------------------
+
+[[nodiscard]] bool CaptureViewportHeaderFixture(
+    ImGuiIO& Io,
+    SoftwareRasterCanvas& Canvas,
+    const std::filesystem::path& Destination)
+{
+    Io.DisplaySize = ImVec2(static_cast<float>(FixtureWidth), static_cast<float>(FixtureHeight));
+    Io.DeltaTime   = 1.0f / 60.0f;
+    ImGui::NewFrame();
+
+    ImDrawList* DrawList = ImGui::GetBackgroundDrawList();
+    PixelSpace  Surface(DrawList, Point2D { 0.0f, 0.0f }, 1.0f, Io.FontDefault);
+    Frontier::ViewportPanel Viewport;
+    Frontier::PaneInputReading Input {};
+    Viewport.ConfigureSceneTitle("Showcase Lobby");
+    Viewport.Render(Surface, { 0.0f, 0.0f, static_cast<float>(FixtureWidth), static_cast<float>(FixtureHeight) }, Input, 1.0 / 60.0);
+    ImGui::Render();
     Canvas.RasterizeImGuiBatches(ImGui::GetDrawData());
     return VerifyCondition(Canvas.WritePngFile(Destination), Destination.filename().string().c_str());
 }
@@ -386,6 +411,44 @@ constexpr uint32_t FixtureHeight = 980u;
     return Ok;
 }
 
+[[nodiscard]] bool VerifyViewportHeaderPixels(SoftwareRasterCanvas& Canvas)
+{
+    bool Ok = true;
+    const auto AboveSeparator = Canvas.SamplePixel(20u, 43u);
+    const auto Separator      = Canvas.SamplePixel(20u, 44u);
+    const auto BelowSeparator = Canvas.SamplePixel(20u, 45u);
+    Ok = VerifyCondition(
+             AboveSeparator.Red == BelowSeparator.Red && AboveSeparator.Green == BelowSeparator.Green &&
+             AboveSeparator.Blue == BelowSeparator.Blue &&
+             (Separator.Red != AboveSeparator.Red || Separator.Green != AboveSeparator.Green || Separator.Blue != AboveSeparator.Blue),
+             "Batch 1 header separator is at exactly 44px") && Ok;
+
+    const auto RegionHasInk = [&Canvas](uint32_t Left, uint32_t Top, uint32_t Right, uint32_t Bottom)
+    {
+        std::size_t InkPixelCount = 0u;
+        for (uint32_t Y = Top; Y < Bottom; ++Y)
+        {
+            for (uint32_t X = Left; X < Right; ++X)
+            {
+                const auto Pixel = Canvas.SamplePixel(X, Y);
+                const int  RedDelta = static_cast<int>(Pixel.Red) - 15;
+                const int  GreenDelta = static_cast<int>(Pixel.Green) - 15;
+                const int  BlueDelta = static_cast<int>(Pixel.Blue) - 16;
+                if (std::abs(RedDelta) > 5 || std::abs(GreenDelta) > 5 || std::abs(BlueDelta) > 5)
+                {
+                    ++InkPixelCount;
+                }
+            }
+        }
+        return InkPixelCount;
+    };
+    Ok = VerifyCondition(RegionHasInk(16u, 3u, 380u, 17u) >= 100u, "Studio eyebrow and object count are rasterized") && Ok;
+    Ok = VerifyCondition(RegionHasInk(16u, 18u, 380u, 36u) >= 100u, "Document picker title and chevron are rasterized") && Ok;
+    Ok = VerifyCondition(RegionHasInk(1300u, 10u, 1620u, 36u) >= 100u, "FPS and triangle telemetry are rasterized") && Ok;
+    Ok = VerifyCondition(RegionHasInk(1638u, 6u, 1824u, 38u) >= 500u, "Edit / Simulate / Play strip is rasterized") && Ok;
+    return Ok;
+}
+
 } // namespace
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -408,10 +471,7 @@ int main()
     Io.LogFilename       = nullptr;
     Io.ConfigFlags      |= ImGuiConfigFlags_DockingEnable;
 
-    unsigned char* FontPixels = nullptr;
-    int            AtlasW = 0;
-    int            AtlasH = 0;
-    Io.Fonts->GetTexDataAsRGBA32(&FontPixels, &AtlasW, &AtlasH);
+    (void)Frontier::Exhibits::LoadWorkspaceDmSansFont(Io, 10.0f);
 
     const std::filesystem::path OutputDirectory = ResolveRepositoryRootPath() / "Exhibits" / "Images" / "EditorDockParity";
     std::filesystem::create_directories(OutputDirectory);
@@ -430,7 +490,15 @@ int main()
         return 3;
     }
 
+    const std::filesystem::path HeaderPng = OutputDirectory / "01-Batch1-ViewportHeader.png";
+    SoftwareRasterCanvas HeaderCanvas(FixtureWidth, FixtureHeight, { 20, 21, 24, 255 });
+    if (!CaptureViewportHeaderFixture(Io, HeaderCanvas, HeaderPng) || !VerifyViewportHeaderPixels(HeaderCanvas))
+    {
+        ImGui::DestroyContext(GuiSession);
+        return 4;
+    }
+
     ImGui::DestroyContext(GuiSession);
-    std::printf("[EditorDockParityValidation] Batch 0 spec table + token fixture verified.\n");
+    std::printf("[EditorDockParityValidation] Batch 0 spec table/tokens and Batch 1 44px viewport header verified.\n");
     return 0;
 }

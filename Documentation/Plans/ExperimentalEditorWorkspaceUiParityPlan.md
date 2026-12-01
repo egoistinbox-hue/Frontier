@@ -1,8 +1,9 @@
 # Experimental Editor Workspace UI 1:1 Parity Port — Plan
 
-> **Status:** Proposed plan. No C++ UI has been changed yet.
+> **Status:** In progress — Batches 0 and 1 implemented; Batch 0/1 QC gates pass.
 > **Prepared:** 2026-12-01 · Arena session branch `arena/a9d84c63-frontier`
 > **Target application:** native **Frontier Editor** (`Frontier::Lifecycle::LaunchDesktopWorkspace`, `OpenWorldEditor = true`)
+> **Latest QC:** `EditorDockParityValidation`, `WorkspacePanesValidation`, `DockingValidation`, and `LifecycleValidation` pass; details in §8.
 
 ---
 
@@ -29,9 +30,10 @@
 | **A2** | `eosclient0005-crypto/Frontier-@arena/1552dd30-frontier` `Experimental/ProjectZeroEditor/` | Real source, already vendored in the C++ repo | **Pre-refinement** — no `.vp-tools-bar`, no workspaces, no `.vp-utility-well`; contradicts the brief | ⭐⭐ |
 | **A3** | User supplies the exact ref (commit sha / branch / patch) that contains the refined editor | Exact 1:1 source, removes all ambiguity | Requires user action | ⭐⭐⭐⭐⭐ |
 
-**Recommendation:** proceed with **A1** for geometry/layout/typography/icons/states (it is explicit), and ask the
-user to confirm or supply **A3**. Every ported region records `Reference = blueprint §X` so an A3 rebaseline is
-mechanical.
+**Decision (2026-12-01):** user selected **A1** (blueprint-first). The user also selected existing-HTML-only
+comparison: use the pre-refinement HTML only for regions and controls that actually exist there; assert blueprint-only
+tokens and geometry numerically. Do not fabricate a replacement HTML reference card. Every ported region records
+`Reference = blueprint §X` so an A3 rebaseline remains mechanical.
 
 **Evidence for the blocker** (reproduced, not asserted):
 
@@ -54,9 +56,9 @@ mechanical.
 | **B2** | Also swap the accent ramp to the blueprint sage (`#2f3525` / `#c4d498` / `#f1f6d2`) | Closest to blueprint pixels | ⭐⭐⭐ |
 | **B3** | Full blueprint palette override (surfaces + accent) | Highest pixel match; touches every pane | ⭐⭐ |
 
-**Recommendation:** **B1**. Accent **roles** (active tool, active workspace badge, toggled utility, non-default
-debug) are ported 1:1; accent **values** resolve through `WorkspaceSurfaceColors` so the app theme is unchanged.
-Blueprints' role→token map is fixed in Batch 0 so B2/B3 is a one-line rebaseline.
+**Decision (2026-12-01):** user selected **B1**. Accent **roles** (active tool, active workspace badge, toggled
+utility, non-default debug) are ported 1:1; accent **values** resolve through `WorkspaceSurfaceColors` so the app
+theme is unchanged. Blueprints' role→token map is fixed in Batch 0 so B2/B3 is a one-line rebaseline.
 
 ---
 
@@ -72,8 +74,8 @@ The session sandbox (`egoistinbox-hue/Frontier@arena/a9d84c63-frontier`) was clo
 | **C2** | Keep the branch **changed-files-only**: fetch the target into scratch for reference, write only new/edited files into the sandbox | tens of KB | Orchestrator must apply the branch over the target | ⭐⭐⭐⭐ |
 | **C3** | Seed target, but commit only the changed paths (sparse checkout + explicit add) | tens of KB | Same as C2, plus a confusing tree | ⭐⭐ |
 
-**Recommendation:** **C2** — matches how existing arena branches look (e.g. `arena/2d7e3c11-frontier`
-carries 189 new files, not a full snapshot). Base every edited file on `7634ed0ad9` exactly.
+**Decision (2026-12-01):** user selected **C2** — changed-files-only branch. Base every edited file on
+`7634ed0ad9` exactly.
 
 ---
 
@@ -84,7 +86,7 @@ carries 189 new files, not a full snapshot). Base every edited file on `7634ed0a
 | **E1** | Tokens → Band 1 → Band 2 → workspaces → bottom dock → parity sweep | Bottom-up; each batch is independently reviewable | ⭐⭐⭐⭐⭐ |
 | **E2** | Whole viewport in one batch | Faster | Large review surface; hard to isolate regressions | ⭐⭐ |
 
-**Recommendation:** **E1**.
+**Decision (2026-12-01):** user accepted **E1**.
 
 ---
 
@@ -146,7 +148,7 @@ Owners: `Engine/Components/Panes/ViewportPanel.cpp` (3415 ln), `OutlinerPanel.cp
 
 | # | Element | Current native behaviour | Target (blueprint) | Gap |
 | :---: | :--- | :--- | :--- | :--- |
-| G1 | Band 1 header | `Scene` + folder icon + `N constructed` + gold **PREVIEW** tag; right = `ExecutionModeStrip` | `STUDIO LOBBY · N OBJECTS` + `60 FPS · 42k tris`; second line `Showcase Lobby ▾` + `Edit \| Sim \| Play` | layout, telemetry, lobby picker |
+| G1 | Band 1 header | `Scene` + folder icon + `N constructed` + gold **PREVIEW** tag; right = `ExecutionModeStrip` | Single 44px row: left `STUDIO LOBBY · N OBJECTS` + `Showcase Lobby ▾`; right live FPS / triangle telemetry + `Edit \| Sim \| Play` | layout, telemetry, lobby picker |
 | G2 | Band 2 container | full-width action row, no capsule | inset floating capsule, radius 16, gradient + inner highlight | surface |
 | G3 | Tools | `Construct` cream pill 134×31 + `Ctrl+A`; `Focus` 39×31; projection pill 158×31 | grouped 34px circles with `BreakBefore` dividers; 1 option pill; 1 debug pill | invented controls, geometry |
 | G4 | Workspaces | none (single Scene document) | 5 swappable `WorkspaceSpec` strips + per-workspace memory | missing |
@@ -171,7 +173,7 @@ unless the refined reference proves otherwise.
 | Batch | Scope | New / changed units | Exit criterion |
 | :---: | :--- | :--- | :--- |
 | **0** | Foundations | `WorkspaceSurfaceColors` role tokens; `WorkspaceSpec` registry (`Engine/Workspaces/EditorWorkspaceSpec.{h,cpp}`); `ToolbarState` (per-workspace maps); shared `ToolCircle` / `DockCapsule` / `UtilityWell` / `WorkspacePopover` primitives | Token fixture render matches blueprint §2 numerically; spec table unit-checked |
-| **1** | Band 1 header | `ViewportPanel::Render` header block; `WorkspaceAppearance` telemetry text | HTML vs C++ header region diff ≤ tolerance |
+| **1** | Band 1 header | `ViewportPanel::Render` header block and telemetry labels | 44px geometry assertions pass; shared existing-HTML mode strip is measured; unavailable triangle count is displayed as an em dash rather than invented |
 | **2** | Band 2 top dock (Object) | capsule surface, tool circles + dividers, option pill, debug pill, Done, projection pill, utility well | Object-workspace strip pixel match |
 | **3** | Workspaces Mesh/UV/Paint/Terrain | spec rows, per-workspace memory, `Alt+1..5`, RunMode gating | all 5 strips render from one generic renderer; state persists across switches |
 | **4** | Bottom dock | glass capsule, footer alignment, popover flip | bottom-dock capture matches |
@@ -185,19 +187,19 @@ Render Settings are excluded from every batch.
 ## 5. Quality-control loop (per batch, mandatory)
 
 1. **Render HTML first.** Serve `Experimental/ProjectZeroEditor/` on `0.0.0.0:8092`
-   (`python3 Experimental/ProjectZeroEditor/Serve.py`), capture `.png` at 1840×980 (editor window) for the
-   batch's region, every state (rest/hover/active/selected/expanded/disabled).
-2. **Port** only after step 1 captures exist.
-3. **Render C++.** Build the editor profile, run headless with the software rasterizer, capture the same
-   region at the same size (`Exhibits/*Validation --frames=4 --capture-png=...`).
-4. **Compare numerically.** Per-region pixel-diff ratio, SSIM, colour histograms; record tolerance before
-   testing. Region tolerances: exact for tokens/geometry, bounded for font raster.
-5. **Gate.** Region diff inside tolerance → next batch. Otherwise iterate; do not advance.
+   (`python3 Experimental/ProjectZeroEditor/Serve.py`) and capture at 1840×980. Use only actual regions in
+   that pre-refinement source. Do not create synthetic HTML cards.
+2. **Port** only after the HTML capture and DOM measurements exist.
+3. **Render C++.** Build the editor profile and capture the corresponding native region with the software
+   rasterizer at the same canvas size.
+4. **Compare numerically.** Pixel metrics apply only to semantically shared existing-HTML controls. For
+   blueprint-only layout, state, or tokens, assert exact dimensions/roles in the C++ fixture; record source
+   gaps rather than claiming a pixel match. Font raster tolerances are bounded.
+5. **Gate.** Shared-region measurements and blueprint assertions must pass before advancing.
 
-Rendering tooling note: no browser is present in the sandbox. Fallback chain —
-`@sparticuz/chromium` + `puppeteer-core` (npm registry, bundles the binary) → `Experimental/ProjectZeroEditor/Build.mjs`
-standalone `index.html` (already self-contained) → `CheckBrowser.mjs`. If no browser can be obtained, the
-batch is **blocked** and reported, never silently skipped.
+Rendering tooling note: no system browser is present. `@sparticuz/chromium` + `puppeteer-core` was installed
+from npm and works with local NSS/NSPR stubs under `/tmp/nssstub`; the self-contained `index.html` renders at
+1840×980. If this fallback becomes unavailable, the batch is **blocked** and reported, never silently skipped.
 
 ---
 
@@ -209,7 +211,7 @@ batch is **blocked** and reported, never silently skipped.
 | Third-party deps | `python3 Automation/PrepareDependencies.py` (SHA-256 verified fetch) |
 | ImGui patches | `Automation/ApplyImGuiPatches.py` (PatchA–PatchH, `ImDrawIdx=unsigned int`) |
 | Configure | `cmake -S . -B build/Development -DFRONTIER_PROFILE=Editor -DBUILD_TESTING=ON` |
-| Build | `cmake --build build/Development --target Frontier WorkspacePanesValidation DockingValidation LifecycleValidation -j2` |
+| Build | `cmake --build build/Development --target EditorDockParityValidation WorkspacePanesValidation DockingValidation LifecycleValidation -j2` |
 | Capture | headless software rasterizer, `--frames=4 --capture-png=Exhibits/Images/...` |
 | Gates | `ctest --test-dir build/Development --output-on-failure`, `git diff --check` |
 
@@ -220,15 +222,40 @@ batch is **blocked** and reported, never silently skipped.
 | Risk | Mitigation |
 | :--- | :--- |
 | Refined reference source unavailable (D1) | Blueprint-first port with per-region `Reference =` tags; rebaseline on A3 |
-| Full-engine build cost in sandbox | Restrict to editor profile + the three validation targets; no Shipping build |
+| Full-engine build cost in sandbox | Restrict to editor profile + the four validation targets; no Shipping build |
 | No browser for step 1 | Fallback chain in §5; escalate as blocked rather than skip |
 | Scope creep into Render Settings | Explicit exclusion in every batch table |
-| Shared-component regressions | Reuse-only rule (CLAUDE.md §2.9); run the three validation targets each batch |
+| Shared-component regressions | Reuse-only rule (CLAUDE.md §2.9); run all four validation targets each batch |
 | Theme drift | Tokens centralised in Batch 0; B2/B3 is a one-line rebaseline |
 
 ---
 
-## 8. Immediate next actions (awaiting approval)
+## 8. Decisions and QC ledger
 
-1. Confirm **D1** (blueprint-first vs supply exact ref) and **D3** (changed-files-only branch).
-2. On approval: Batch 0 foundations, then the QC loop.
+### Confirmed user decisions (2026-12-01)
+
+- **D1 / source:** A1 blueprint-first.
+- **D2 / theme:** B1 keep Frontier theme values; port accent roles.
+- **D3 / branch:** C2 changed-files-only.
+- **D4 / order:** E1 bottom-up batches.
+- **Batch 1 header:** one 44px row; left identity and document picker, right telemetry and Edit / Simulate / Play.
+- **QC baseline:** existing HTML only; blueprint-only regions use exact token/geometry assertions. No synthetic HTML cards.
+
+### Batch 0 — complete
+
+- Workspace table + dock/popup primitives and role tokens implemented.
+- `EditorDockParityValidation` checks all five workspace tables, per-workspace state, glyph paths, blueprint token samples, and dock geometry.
+- Fixture: `Exhibits/Images/EditorDockParity/00-Batch0-DockFixture.png` (generated by the exhibit; ignored output).
+
+### Batch 1 — complete
+
+- Replaced the old `Scene` / folder / `PREVIEW` header with one row: `STUDIO LOBBY · N OBJECTS`, the configured document title (`Showcase Lobby` fallback) with picker chevron, live FPS when timing is available, explicit `— TRIS` when triangle telemetry is unavailable, and the existing Edit / Simulate / Play control.
+- Header separator moved to y=44; the existing second toolbar row remains otherwise untouched. Render Settings were not edited.
+- Added C++ capture `01-Batch1-ViewportHeader.png` and a numeric assertion for the 44px header boundary.
+- Existing HTML baseline captured at 1840×980 before porting (`/tmp/htmlrender/pz-01-overview.png`). DOM measurement of the pre-refinement source: `.viewport-heading-row` is 51px high; `.viewport-modes` is 96×33px in its 236px-wide responsive viewport container. `.vp-head` / `.vp-menus` do not exist in this source. The 7px header-height difference is intentional per the user's 44px blueprint choice; the HTML does not contain the new lobby picker or telemetry arrangement, so no false full-region pixel-match claim is made.
+
+### Verification run
+
+- Build: `EditorDockParityValidation`, `WorkspacePanesValidation`, `DockingValidation`, `LifecycleValidation` — clean, no compiler warnings in the final run.
+- Execute: all four validation programs passed.
+- Next: Batch 2 Object dock, with the same existing-HTML-only comparison policy. Render settings remain excluded.

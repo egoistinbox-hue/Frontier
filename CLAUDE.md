@@ -18,6 +18,7 @@ writing code, `.slang` shaders, build scripts, or documentation.
 | ⑦ | `Documentation/FolderStructure.md` | Authoritative repository & `Engine/` module layout |
 | ⑧ | `Documentation/ImportantNotes.md` · `Tracker.md` · `Backlog.md` | Hard invariants, active milestones, and queued ground-up redos |
 | ⑨ | `Documentation/README.md` · `Documentation/Plans/README.md` | Documentation index and Markdown Studio plan/report ledger |
+| ⑩ | `Documentation/AgenticInstructions/SKILL-ShaderOptimization.md` | **Mandatory for every `.slang` / Vulkan optimisation request**: eight-step loop (Inventory → Annotate → Measure → Factorize → Memoize → Reorder → Reduce → Verify), magic-literal comment grammar, ranked opportunity ledger, toolchain + profiler toolkit — read with `Documentation/Plans/ShaderOptimizationAuditReport.md` |
 
 ### 1.1 Active Workspace & Engine Reference Index (9 Host Workspaces · 9 Desktop Launchers)
 

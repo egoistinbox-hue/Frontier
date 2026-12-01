@@ -249,8 +249,9 @@ from npm and works with local NSS/NSPR stubs under `/tmp/nssstub`; the self-cont
 
 ### Batch 1 — complete
 
-- Replaced the old `Scene` / folder / `PREVIEW` header with one row: `STUDIO LOBBY · N OBJECTS`, the configured document title (`Showcase Lobby` fallback) with picker chevron, live FPS when timing is available, explicit `— TRIS` when triangle telemetry is unavailable, and the existing Edit / Simulate / Play control.
+- Replaced the old `Scene` / folder / `PREVIEW` header with one row: `STUDIO LOBBY · N OBJECTS`, the configured document title (`Showcase Lobby` fallback) with a visual picker chevron, live FPS when timing is available, explicit `— TRIS` when triangle telemetry is unavailable, and the existing Edit / Simulate / Play control.
 - Header separator moved to y=44; the existing second toolbar row remains otherwise untouched. Render Settings were not edited.
+- **Open functional gaps:** the chevron does not yet open a lobby selector; triangle telemetry has no provider in the current viewport API. Neither is fabricated. Resolve when the scene-variant selection contract and renderer triangle-count source are available.
 - Added C++ capture `01-Batch1-ViewportHeader.png` and a numeric assertion for the 44px header boundary.
 - Existing HTML baseline captured at 1840×980 before porting (`/tmp/htmlrender/pz-01-overview.png`). DOM measurement of the pre-refinement source: `.viewport-heading-row` is 51px high; `.viewport-modes` is 96×33px in its 236px-wide responsive viewport container. `.vp-head` / `.vp-menus` do not exist in this source. The 7px header-height difference is intentional per the user's 44px blueprint choice; the HTML does not contain the new lobby picker or telemetry arrangement, so no false full-region pixel-match claim is made.
 

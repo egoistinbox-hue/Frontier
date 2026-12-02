@@ -11,7 +11,7 @@
 //------------------------------------------------------------------------------------------------------------------------
 
 #include "Engine/Codecs/GritTyrxCodec.h"
-#include "Engine/Components/Panes/OutlinerPanel.h"
+#include "Engine/Components/Panes/OutlinerSlotToken.h"
 #include "Engine/GeometricRaster/GlobalIllumination/VulkanWorldRenderSequence.h"
 #include "Engine/SimulationSpace/Deformable/VehicleTireDeformBridge.h"
 #include "Engine/SimulationSpace/PhysicsSpace/PhysicsExtension.h"
@@ -27,6 +27,13 @@
 #include <span>
 #include <string>
 #include <vector>
+
+namespace Frontier
+{
+
+class OutlinerPanel; // [-] - Editor-only Outliner panel; forward-declared so Shipping builds never pull in OutlinerPanel.h / <imgui.h>
+
+} // namespace Frontier
 
 namespace Frontier::SimulationSpace
 {

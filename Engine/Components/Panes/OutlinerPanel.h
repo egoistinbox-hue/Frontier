@@ -11,6 +11,7 @@
 
 #include "Engine/Components/Controls/SmoothScrollView.h"
 #include "Engine/Components/Controls/TextInputField.h"
+#include "Engine/Components/Panes/OutlinerSlotToken.h"
 #include "Engine/Components/Panes/WorkspaceAppearance.h"
 #include "Engine/Components/RetainedCanvasCache.h"
 
@@ -79,13 +80,7 @@ enum class OutlinerSettingsDirective : uint8_t
 //                                                       STRUCTURES
 //------------------------------------------------------------------------------------------------------------------------
 
-struct OutlinerSlotToken
-{
-    uint32_t Identifier = 0u; // [id] - Non-zero monotonic slot identifier (0 = root/none)
-
-    [[nodiscard]] constexpr bool Valid() const noexcept { return Identifier != 0u; }
-    [[nodiscard]] constexpr bool operator==(const OutlinerSlotToken&) const noexcept = default;
-};
+// OutlinerSlotToken is defined in Engine/Components/Panes/OutlinerSlotToken.h (ImGui-free; shared with WorldPhysicsExchange).
 
 struct OutlinerConstructTemplate
 {

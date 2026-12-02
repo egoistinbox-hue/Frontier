@@ -13,6 +13,7 @@
 
 #include "Engine/Components/Controls/CapsuleButton.h"
 #include "Engine/Components/Controls/DropdownSelector.h"
+#include "Engine/Components/Panes/OutlinerPanel.h"
 #include "Engine/Configuration/SystemHardwareProfile.h"
 #include "Engine/Editor/Inspectors/InspectorGpuBaker.h"
 #include "Engine/GeometricRaster/ComponentEditor/ComponentViewportRenderer.h"

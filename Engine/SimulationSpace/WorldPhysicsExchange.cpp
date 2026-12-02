@@ -11,7 +11,12 @@
 #include "Engine/SimulationSpace/WorldPhysicsExchange.h"
 
 #include "Engine/ComponentClass/ControlVehicleClassBuilder.h"
+#include "Engine/Configuration/BuildConfiguration.h"
 #include "Engine/Constants/MathConstants.h"
+
+#if FRONTIER_EDITOR_ENABLED
+    #include "Engine/Components/Panes/OutlinerPanel.h" // [-] - Outliner access (QueryEntries/AccessEntry) exists only in Editor builds
+#endif
 
 #include <algorithm>
 #include <array>
@@ -305,6 +310,7 @@ bool WorldPhysicsExchange::StartSession(
     SavedOutliner_.clear();
     std::vector<OutlinerSlotToken> ClusterToOutliner(Scene.ClusterInstances.size());
     std::vector<std::string>       ClusterLowerTitles(Scene.ClusterInstances.size());
+#if FRONTIER_EDITOR_ENABLED
     if (BoundOutliner != nullptr)
     {
         for (const auto& Entry : BoundOutliner->QueryEntries())
@@ -326,6 +332,9 @@ bool WorldPhysicsExchange::StartSession(
             }
         }
     }
+#else
+    (void)BoundOutliner; // [-] - Shipping: no Outliner panel exists; slot tokens stay invalid and pose sync targets Scene only
+#endif
 
     // 3. Initialize 120 Hz Jolt PhysicsExtension (RightHandedYUp matching VehiclePhysicsRig)
     PhysicsSimulationParameters PhysParams {};
@@ -971,6 +980,7 @@ void WorldPhysicsExchange::StopSession(
         ++SceneToRestore->DynamicLightGeneration;
     }
 
+#if FRONTIER_EDITOR_ENABLED
     if (RestoreEditPoses && OutlinerToRestore != nullptr)
     {
         for (const SavedEditOutlinerTransform& Saved : SavedOutliner_)
@@ -979,10 +989,13 @@ void WorldPhysicsExchange::StopSession(
             {
                 Entry->PositionX = Saved.PosX; Entry->PositionY = Saved.PosY; Entry->PositionZ = Saved.PosZ;
                 Entry->RotationX = Saved.RotX; Entry->RotationY = Saved.RotY; Entry->RotationZ = Saved.RotZ;
-                Entry->ScaleX    = Saved.ScaleX; Entry->ScaleY  = Saved.ScaleY; Entry->ScaleZ  = Saved.ScaleZ;
+                Entry->ScaleX    = Saved.ScaleX; Entry->ScaleY  = Saved.ScaleY; Entry->ScaleZ    = Saved.ScaleZ;
             }
         }
     }
+#else
+    (void)OutlinerToRestore; // [-] - Shipping: no Outliner panel to restore edit poses onto
+#endif
 }
 
 void WorldPhysicsExchange::SuspendStepping() noexcept
@@ -1444,6 +1457,7 @@ bool WorldPhysicsExchange::SynchronizeVisualScene(
         Inst.RotationYDegrees = EulerDegZUp.Y;
         Inst.RotationZDegrees = EulerDegZUp.Z;
 
+#if FRONTIER_EDITOR_ENABLED
         if (BoundOutliner != nullptr && Slot.Valid())
         {
             if (OutlinerRecordEntry* Entry = BoundOutliner->AccessEntry(Slot))
@@ -1456,6 +1470,10 @@ bool WorldPhysicsExchange::SynchronizeVisualScene(
                 Entry->RotationZ = EulerDegZUp.Z;
             }
         }
+#else
+        (void)BoundOutliner; // [-] - Shipping: no Outliner rows to mirror live Jolt poses onto
+        (void)Slot;
+#endif
         AnyVisualChanged = true;
     };
 

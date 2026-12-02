@@ -3421,27 +3421,40 @@ float SampleMatCapCheapShadow(float3 WorldPos, float3 GeomN, float3 ShadingN, fl
     return Vis;
 }
 
+float TraceSceneShadowDepthClosest(float3 Origin, float3 Dir, float MinT, float MaxT);
+
+// Studio cavity = proximity-weighted SHORT-RANGE crevice occlusion (panel gaps, seams, wheel wells, floor contact).
+// Deliberately not a hemispherical AO probe: the five probes stay within a few centimetres of the surface and are
+// weighted by hit distance, so only genuine concave creases darken. Roofs / overhangs far above a floor therefore never
+// stamp an extra silhouette that would read as a second shadow beside the key-light shadow.
 float EvaluateMatCapCavityFactor(RayHitReading Hit, float CavityStrength)
 {
     float3 N      = Hit.ShadingNormal;
     float3 UpRef  = (abs(N.z) < 0.99) ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
     float3 T      = normalize(cross(UpRef, N));
     float3 B      = cross(N, T);
-    float3 Origin = Hit.Position + Hit.GeomNormal * 0.005;
+    float3 Origin = Hit.Position + Hit.GeomNormal * 0.006;
 
-    // 4 short-range crevice rays + 1 tight contact ray capture seams, panel gaps, wheel wells & floor contact
+    // Crevice range widens gently with view distance so distant panels do not alias into speckle
+    float CamDist  = max(0.5, length(Hit.Position - WorldUniforms.CameraOriginTanX.xyz));
+    float CreviceR = clamp(CamDist * 0.012, 0.04, 0.16);
+    float ContactR = clamp(CamDist * 0.004, 0.02, 0.06);
+
+    // 4 diagonal crevice probes (45 deg) + 1 straight contact probe; each darkens by how CLOSE the nearest occluder is
     const float C45 = 0.70710678;
-    float Unoccluded = 0.0;
-    Unoccluded += TraceSceneAnyHit(Origin, N * C45 + T * C45, 0.004, 0.55) ? 0.0 : 1.0;
-    Unoccluded += TraceSceneAnyHit(Origin, N * C45 - T * C45, 0.004, 0.55) ? 0.0 : 1.0;
-    Unoccluded += TraceSceneAnyHit(Origin, N * C45 + B * C45, 0.004, 0.55) ? 0.0 : 1.0;
-    Unoccluded += TraceSceneAnyHit(Origin, N * C45 - B * C45, 0.004, 0.55) ? 0.0 : 1.0;
-    float TightContact = TraceSceneAnyHit(Origin, N, 0.004, 0.18) ? 0.35 : 1.0;
-    float CreviceVis   = (Unoccluded * 0.25) * TightContact;
+    float OccSum = 0.0;
+    OccSum += saturate(1.0 - TraceSceneShadowDepthClosest(Origin, N * C45 + T * C45, 0.004, CreviceR) / CreviceR);
+    OccSum += saturate(1.0 - TraceSceneShadowDepthClosest(Origin, N * C45 - T * C45, 0.004, CreviceR) / CreviceR);
+    OccSum += saturate(1.0 - TraceSceneShadowDepthClosest(Origin, N * C45 + B * C45, 0.004, CreviceR) / CreviceR);
+    OccSum += saturate(1.0 - TraceSceneShadowDepthClosest(Origin, N * C45 - B * C45, 0.004, CreviceR) / CreviceR);
+    float CreviceOcc = OccSum * 0.25;
+    float ContactOcc = saturate(1.0 - TraceSceneShadowDepthClosest(Origin, N, 0.004, ContactR) / ContactR);
+
+    float CavityVis = (1.0 - CreviceOcc) * (1.0 - 0.85 * ContactOcc);
 
     // Analytical ridge accent from geometric-vs-smooth normal bevel curvature
     float Ridge = saturate(1.0 - dot(Hit.GeomNormal, N));
-    return clamp(lerp(1.0, CreviceVis, saturate(0.68 * CavityStrength)) + Ridge * (0.16 * CavityStrength), 0.15, 1.30);
+    return clamp(lerp(1.0, CavityVis, saturate(0.75 * CavityStrength)) + Ridge * (0.14 * CavityStrength), 0.20, 1.25);
 }
 
 float3 EvaluateMatCapSurface(RayHitReading Hit)

@@ -283,10 +283,16 @@ void ComputeEntry(
                     //--------------------------------------------------------------------------------------------------
                     // 1. DEDICATED SUN VISIBILITY — INSTANT MOTION/DISOCCLUSION RESET (ZERO SUN SHADOW GHOSTING!)
                     //--------------------------------------------------------------------------------------------------
-                    float SunVisDelta = abs(CurrSunVis - HistSunVis);
-                    if (SunMoved || GeomMoved || SunVisDelta > 0.30)
+                    // Reset ONLY on genuine sun / occluder motion, or on a TRUE lit<->umbra flip against a CONVERGED history.
+                    // A raw delta threshold alone is deliberately not used: the raw sun ray is binary (0/1) with per-frame
+                    // blue-noise disc sampling, so every penumbra pixel alternates 0/1 against a ~0.5 history and a 0.30
+                    // delta test reset it every frame -> the penumbra flickered at full contrast instead of converging.
+                    bool SunHistConverged = (HistAge >= 4.0);
+                    bool TrueSunFlip       = SunHistConverged &&
+                        (((CurrSunVis > 0.999) && (HistSunVis < 0.05)) || ((CurrSunVis < 0.001) && (HistSunVis > 0.95)));
+                    if (SunMoved || GeomMoved || TrueSunFlip)
                     {
-                        // Deterministic Sun ray flipped or Sun/occluder moved -> lock 100% immediately!
+                        // Sun rotated, an occluder moved, or a converged pixel flipped lit<->umbra -> lock 100% immediately!
                         OutSunVis   = CurrSunVis;
                         OutSunBlock = CurrSunBlock;
                     }

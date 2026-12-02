@@ -1169,9 +1169,10 @@ PackedSurfelLuminaires PackUnifiedSurfelLuminaires(const WorldSceneSpecification
         for (uint32_t Pi = 0u; Pi < static_cast<uint32_t>(CompiledPods.size()); ++Pi)
         {
             const auto& Pod = CompiledPods[Pi];
-            // Keep studio hero IES/Point rigs (~4-7m from subject) in exact shadowed Tier 1 across the full stage;
-            // distant architectural pods (> 8.5m) smoothly transition into Tier 2 baked octahedral pods.
-            const float NearPromoteM = std::clamp(std::max(8.5f, 2.4f * Pod.BoundingDiameterM), 8.5f, 18.0f);
+            // Tier-1 (exact Top-4 shadowed) vs Tier-2 (baked octahedral pod) promote radius. Keep the calibrated 3.5 m floor:
+            // widening it promotes whole studio/architectural rigs into the 4-slot exact tier, so each pixel shadows a
+            // different "top 4" subset and the floor reads as overlapping shadows that swap lights as the history blends.
+            const float NearPromoteM = std::clamp(std::max(3.5f, 2.4f * Pod.BoundingDiameterM), 3.5f, 18.0f);
             float TotalFlux = 0.0f;
             float MaxAperture = 0.06f;
             for (uint32_t RecIdx : PodSourceIndices[Pi])

@@ -57,6 +57,7 @@
 #include <exception>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -698,6 +699,12 @@ int LaunchDesktopWorkspace(
     std::unique_ptr<Editor::Explorer::ContentBrowser>            SketcherBrowserPtr;
     std::unique_ptr<Editor::Explorer::ProjectBrowser>            HostProjectBrowserPtr;
     bool                                               EditorStackReady          = false;
+    // Workspace / level switches requested from INSIDE an ImGui frame (ProjectBrowser launch, the "Projects" pill and the
+    // editor's return-to-browser button) are parked here and executed only after ImGui::Render() + present. Executing them
+    // mid-frame tore down the GPU scene, ran a synchronous screenshot render + readback and pumped OS events while ImGui
+    // still held draw data for the outgoing surface — the root of the ProjectBrowser level-switch device-lost crash.
+    bool                                                                           PendingReturnToProjectBrowser  = false;
+    std::optional<Editor::Explorer::BrowserWorkspaceLaunchDirective>              PendingBrowserLaunchDirective {};
     bool                                               UvHostReady               = false;
     bool                                               PatternHostReady          = false;
     bool                                               StampHostReady            = false;
@@ -806,13 +813,8 @@ int LaunchDesktopWorkspace(
             EditorLoopPtr->AssignReturnToProjectBrowserCallback(
                 [&]()
                 {
-                    EnsureProjectBrowserReady();
-                    if (HostProjectBrowserPtr)
-                    {
-                        HostProjectBrowserPtr->RefreshEntryThumbnailsFromDisk();
-                    }
-                    DesktopWindow.ApplyTitle(InitialOptions.WindowTitle);
-                    CurrentSurface = ActiveHostSurface::ProjectBrowserSurface;
+                    // Deferred to the post-present slot (PendingReturnToProjectBrowser): never switch surfaces mid-ImGui-frame.
+                    PendingReturnToProjectBrowser = true;
                 });
             auto& EditorBrowserPanel = EditorLoopPtr->AccessContentBrowser().AccessPanel();
             EditorBrowserPanel.ConfigureShelfExtent(
@@ -1131,91 +1133,100 @@ int LaunchDesktopWorkspace(
         return true;
     };
 
+    // Executes a ProjectBrowser launch directive (workspace host bring-up / level load). MUST run outside ImGui::NewFrame()..Render():
+    // the editor branch tears the previous scene down, rebuilds CWBVH8/Surfel resources and may run a synchronous
+    // screenshot render + readback, none of which is legal while ImGui still holds draw data for the outgoing surface.
+    auto ExecuteProjectBrowserLaunchDirective = [&](const Editor::Explorer::BrowserWorkspaceLaunchDirective& Directive)
+    {
+        if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::BakingWorkspace)
+        {
+            if (EnsureBakingHostReady(Directive.SelectedFilePath))
+            {
+                CurrentSurface = ActiveHostSurface::BakingWorkspaceSurface;
+            }
+        }
+        else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::PatternWorkspace)
+        {
+            if (EnsurePatternHostReady(Directive.SelectedFilePath))
+            {
+                CurrentSurface = ActiveHostSurface::PatternWorkspaceSurface;
+            }
+        }
+        else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::StampWorkspace)
+        {
+            if (EnsureStampHostReady(Directive.SelectedFilePath))
+            {
+                CurrentSurface = ActiveHostSurface::StampWorkspaceSurface;
+            }
+        }
+        else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::UVWorkspace)
+        {
+            if (EnsureUvHostReady(Directive.SelectedFilePath))
+            {
+                CurrentSurface = ActiveHostSurface::UVWorkspaceSurface;
+            }
+        }
+        else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::FractureWorkspace)
+        {
+            if (EnsureFractureHostReady())
+            {
+                CurrentSurface = ActiveHostSurface::FractureWorkspaceSurface;
+            }
+        }
+        else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::ComponentEditorWorkspace)
+        {
+            if (EnsureComponentEditorHostReady())
+            {
+                CurrentSurface = ActiveHostSurface::ComponentEditorWorkspaceSurface;
+            }
+        }
+        else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::SketcherWorkspace)
+        {
+            const bool AlreadyInitialized = SketcherHostReady;
+            if (!Directive.SelectedFilePath.empty())
+            {
+                InitialOptions.StartupImportPath = Directive.SelectedFilePath;
+            }
+            if (EnsureSketcherHostReady())
+            {
+                if (AlreadyInitialized && !Directive.SelectedFilePath.empty() && SketcherHostPtr)
+                {
+                    (void)SketcherHostPtr->OpenDocumentPath(Directive.SelectedFilePath.string());
+                }
+                CurrentSurface = ActiveHostSurface::SketcherWorkspaceSurface;
+            }
+        }
+        else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::MaterialWorkspace)
+        {
+            if (EnsureMaterialHostReady())
+            {
+                CurrentSurface = ActiveHostSurface::MaterialWorkspaceSurface;
+            }
+        }
+        else
+        {
+            if (EnsureEditorLifecycleReady(
+                    Directive.SelectedFilePath,
+                    Directive.ProjectTitle,
+                    Directive.BlankPlaneSkyScene,
+                    Directive.SceneVariantIndex))
+            {
+                CurrentSurface = ActiveHostSurface::WorldEditorSurface;
+            }
+        }
+    };
+
     auto BindProjectBrowserLaunchCallback = [&]()
     {
         if (!HostProjectBrowserPtr)
         {
             return;
         }
+        // The browser renders inside ImGui::NewFrame()..Render(): park the directive and run it in the post-present slot.
         HostProjectBrowserPtr->AssignLaunchWorkspaceCallback(
             [&](const Editor::Explorer::BrowserWorkspaceLaunchDirective& Directive)
             {
-                if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::BakingWorkspace)
-                {
-                    if (EnsureBakingHostReady(Directive.SelectedFilePath))
-                    {
-                        CurrentSurface = ActiveHostSurface::BakingWorkspaceSurface;
-                    }
-                }
-                else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::PatternWorkspace)
-                {
-                    if (EnsurePatternHostReady(Directive.SelectedFilePath))
-                    {
-                        CurrentSurface = ActiveHostSurface::PatternWorkspaceSurface;
-                    }
-                }
-                else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::StampWorkspace)
-                {
-                    if (EnsureStampHostReady(Directive.SelectedFilePath))
-                    {
-                        CurrentSurface = ActiveHostSurface::StampWorkspaceSurface;
-                    }
-                }
-                else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::UVWorkspace)
-                {
-                    if (EnsureUvHostReady(Directive.SelectedFilePath))
-                    {
-                        CurrentSurface = ActiveHostSurface::UvWorkspaceSurface;
-                    }
-                }
-                else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::FractureWorkspace)
-                {
-                    if (EnsureFractureHostReady())
-                    {
-                        CurrentSurface = ActiveHostSurface::FractureWorkspaceSurface;
-                    }
-                }
-                else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::ComponentEditorWorkspace)
-                {
-                    if (EnsureComponentEditorHostReady())
-                    {
-                        CurrentSurface = ActiveHostSurface::ComponentEditorWorkspaceSurface;
-                    }
-                }
-                else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::SketcherWorkspace)
-                {
-                    const bool AlreadyInitialized = SketcherHostReady;
-                    if (!Directive.SelectedFilePath.empty())
-                    {
-                        InitialOptions.StartupImportPath = Directive.SelectedFilePath;
-                    }
-                    if (EnsureSketcherHostReady())
-                    {
-                        if (AlreadyInitialized && !Directive.SelectedFilePath.empty() && SketcherHostPtr)
-                        {
-                            (void)SketcherHostPtr->OpenDocumentPath(Directive.SelectedFilePath.string());
-                        }
-                        CurrentSurface = ActiveHostSurface::SketcherWorkspaceSurface;
-                    }
-                }
-                else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::MaterialWorkspace)
-                {
-                    if (EnsureMaterialHostReady())
-                    {
-                        CurrentSurface = ActiveHostSurface::MaterialWorkspaceSurface;
-                    }
-                }
-                else
-                {
-                    if (EnsureEditorLifecycleReady(
-                            Directive.SelectedFilePath,
-                            Directive.ProjectTitle,
-                            Directive.BlankPlaneSkyScene,
-                            Directive.SceneVariantIndex))
-                    {
-                        CurrentSurface = ActiveHostSurface::WorldEditorSurface;
-                    }
-                }
+                PendingBrowserLaunchDirective = Directive;
             });
     };
 
@@ -1935,17 +1946,8 @@ int LaunchDesktopWorkspace(
 
                 if (CapsuleButton::Construct(TopOverlay, { PillX, 3.0f, 76.0f, 23.0f }, ButtonDescriptor{ "Projects", ButtonTone::Secondary, 10.2f, 11.5f }, Ptr).Pressed)
                 {
-                    if (EditorLoopPtr && EditorStackReady)
-                    {
-                        (void)EditorLoopPtr->CaptureAndSaveActiveLevelScreenshot();
-                    }
-                    EnsureProjectBrowserReady();
-                    BindProjectBrowserLaunchCallback();
-                    if (HostProjectBrowserPtr)
-                    {
-                        HostProjectBrowserPtr->RefreshEntryThumbnailsFromDisk();
-                    }
-                    CurrentSurface = ActiveHostSurface::ProjectBrowserSurface;
+                    // Deferred to the post-present slot: the outgoing level screenshot is a synchronous GPU render + readback.
+                    PendingReturnToProjectBrowser = true;
                 }
             }
         }
@@ -1984,6 +1986,36 @@ int LaunchDesktopWorkspace(
             break;
         }
         const auto PresentEnd = std::chrono::steady_clock::now();
+#if FRONTIER_EDITOR_ENABLED
+        // Post-present slot: surface / level switches that were requested from inside the ImGui frame run HERE, with the
+        // frame fully submitted and ImGui holding no draw data. Device-lost frames swallow the request instead of piling a
+        // second GPU failure onto the first.
+        if (!PresentationFatalExit && !DeviceInterchange.QueryDeviceLost())
+        {
+            if (PendingReturnToProjectBrowser)
+            {
+                PendingReturnToProjectBrowser = false;
+                if (CurrentSurface == ActiveHostSurface::WorldEditorSurface && EditorLoopPtr && EditorStackReady)
+                {
+                    (void)EditorLoopPtr->CaptureAndSaveActiveLevelScreenshot();
+                }
+                EnsureProjectBrowserReady();
+                BindProjectBrowserLaunchCallback();
+                if (HostProjectBrowserPtr)
+                {
+                    HostProjectBrowserPtr->RefreshEntryThumbnailsFromDisk();
+                }
+                DesktopWindow.ApplyTitle(InitialOptions.WindowTitle);
+                CurrentSurface = ActiveHostSurface::ProjectBrowserSurface;
+            }
+            else if (CurrentSurface == ActiveHostSurface::ProjectBrowserSurface && PendingBrowserLaunchDirective.has_value())
+            {
+                const Editor::Explorer::BrowserWorkspaceLaunchDirective LaunchDirective = *PendingBrowserLaunchDirective;
+                PendingBrowserLaunchDirective.reset();
+                ExecuteProjectBrowserLaunchDirective(LaunchDirective);
+            }
+        }
+#endif
 #if FRONTIER_EDITOR_ENABLED
         bool WorldDispatchedThisTick = false;
         if (CurrentSurface == ActiveHostSurface::WorldEditorSurface && EditorLoopPtr)

@@ -250,6 +250,35 @@ bool WorldHardwareRtAccelerator::BuildBlasTable(
         }
 
         VkCommandBuffer Cmd = DeviceOwner->BeginSingleTimeCommands();
+        if (Cmd == VK_NULL_HANDLE)
+        {
+            DeviceOwner->ReleaseBuffer(ScratchPool);
+            for (PendingBlasBuild& Item : Batch)
+            {
+                DeviceOwner->ReleaseBuffer(Item.VertexBuffer);
+            }
+            ReleaseResources();
+            return false;
+        }
+
+        // Vertex buffers are HOST_VISIBLE and were filled with memcpy() on the CPU: publish those writes to the AS build stage
+        // (mirrors the TLAS path). Without it the builder may consume stale triangles on drivers that reorder host memory.
+        VkMemoryBarrier HostToBlasBuildBarrier {};
+        HostToBlasBuildBarrier.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        HostToBlasBuildBarrier.srcAccessMask = VK_ACCESS_HOST_WRITE_BIT;
+        HostToBlasBuildBarrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+        vkCmdPipelineBarrier(
+            Cmd,
+            VK_PIPELINE_STAGE_HOST_BIT,
+            VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+            0u,
+            1u,
+            &HostToBlasBuildBarrier,
+            0u,
+            nullptr,
+            0u,
+            nullptr);
+
         vkCmdBuildAccelerationStructuresKHR(
             Cmd,
             static_cast<uint32_t>(BuildInfos.size()),

@@ -4712,10 +4712,8 @@ void EditorLifecycle::PresentPrimaryEditorImGui(double Δt)
             Desc.PaddingX = 12.0f;
             if (CapsuleButton::Construct(TopOverlay, BtnBounds, Desc, Ptr).Pressed)
             {
-                if (ShowcaseBundle != nullptr && ActiveLevelRenderedFrames > 0u)
-                {
-                    (void)CaptureAndSaveActiveLevelScreenshot();
-                }
+                // The host defers the actual switch (and the outgoing-level screenshot render) to its post-present slot:
+                // a synchronous GPU render + readback must never run while ImGui holds draw data for this frame.
                 ReturnToBrowserCallback();
             }
         }

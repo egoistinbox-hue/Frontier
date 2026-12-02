@@ -1603,7 +1603,9 @@ void VulkanWorldRenderSequence::RetireLiveFrameSlot(uint32_t SlotIndex, bool Blo
         return;
     }
     AsyncLiveFrameSlot& Slot = LiveFrameSlots[SlotIndex];
-    if (Slot.CommandBuffer == VK_NULL_HANDLE)
+    // A frame that aborted after submitting preemptible strips has no final command buffer but DOES have in-flight chunks:
+    // still wait for the last chunk signal below before freeing them (vkFreeCommandBuffers on a pending buffer = device lost).
+    if (Slot.CommandBuffer == VK_NULL_HANDLE && Slot.ExtraChunkCmds.empty())
     {
         return;
     }
@@ -10168,8 +10170,12 @@ bool VulkanWorldRenderSequence::ExecuteWorldRenderDispatch(
     // Pre-register active non-SurfelGI compute pipelines lazily BEFORE opening Cmd (never compile SPIR-V inside an open command buffer!)
     const auto LazyViewportSlots    = MakeWorldComputeSlotTypes(false);
     const auto LazyRtxViewportSlots = MakeWorldComputeSlotTypes(true);
+    // A non-null TLAS handle is not enough: RebuildTopLevelFromTlasBuild() keeps the old VkAccelerationStructureKHR alive
+    // across a failed rebuild while TopLevelReady=false, and binding an unbuilt/replaced TLAS to a ray-query descriptor is
+    // undefined (device lost on NVIDIA). Require the fully built + barriered state before any *_RTX program is selected.
     const bool FrameHardwareRtReady =
         HardwareRayTracingActive &&
+        HardwareRtAccel.IsReady() &&
         (HardwareRtAccel.QueryTopLevelHandle() != VK_NULL_HANDLE) &&
         !ActiveClipPlanes;
 
@@ -10436,12 +10442,21 @@ bool VulkanWorldRenderSequence::ExecuteWorldRenderDispatch(
     RecordPendingCwbvhTlasUpload(Cmd, SlotIdx, !PendingClusterInstGpuCopy);
     RecordPendingClusterInstanceUpload(Cmd, SlotIdx);
 
-    // Always split software CWBVH8 High-End GI & Path Tracer dispatches on non-RTX GPUs (e.g. GTX 1650 SUPER, SM_75)
-    // into short preemptible WDDM command buffers — including Frame 1 immediately after switching from fast Surfel GI!
+    // Always split High-End GI & Path Tracer dispatches into short preemptible WDDM command buffers — including Frame 1
+    // immediately after switching from fast Surfel GI. The split is no longer waived for "hardware RT capable" frames:
+    // an RTX box whose *_RTX SPIR-V variants are missing (or whose High-End path falls back to the software entry because
+    // the scene has glass/portals) would otherwise run ONE monolithic software CWBVH8 dispatch and hit the 2 s TDR reset.
+    // Narrow strips are used whenever the active primary/path-trace program is NOT a hardware ray-query program.
+    const bool AnyHwRtViewportProgram =
+        FrameHardwareRtReady &&
+        (HighEndFastCwbvhRtxProgramHandle != UINT32_MAX ||
+         HighEndBvhRtxProgramHandle       != UINT32_MAX ||
+         ViewportPathTraceRtxProgramHandle != UINT32_MAX);
     const bool WillSplitHighEndSubmits =
         ((EngIdxPre == HighEndBvhOrdinalPre) || PathTracePre) &&
-        (HeightPx > 96u) &&
-        !FrameHardwareRtReady;
+        (HeightPx > (AnyHwRtViewportProgram ? 384u : 96u));
+    const uint32_t HwRtStripRows    = 384u; // wide strips: HW ray query frames are split only for DWM fairness
+    const uint32_t SoftStripRowsMin = LowVramBudgetAdapter ? 64u : 96u; // narrow strips on software CWBVH8 (TU117 ≈ 40-50 ms each)
 
     const VkQueryPool ActiveQueryPool = ActiveSlot.TimestampQueryPool;
     const bool UseGpuTimers =
@@ -10585,6 +10600,9 @@ bool VulkanWorldRenderSequence::ExecuteWorldRenderDispatch(
             return false;
         }
         ActiveSlot.ExtraChunkCmds.push_back(Cmd);
+        // Publish the chunk signal so an aborted frame (failure after this point) still has a timeline tick to wait on
+        // before RetireLiveFrameSlot frees the chunk command buffers; the final frame submit overwrites it later.
+        ActiveSlot.TimelineSignal = ChunkSignal;
         Cmd = BoundDevice->BeginSingleTimeCommands();
         if (Cmd == VK_NULL_HANDLE)
         {
@@ -10631,7 +10649,7 @@ bool VulkanWorldRenderSequence::ExecuteWorldRenderDispatch(
         const bool SplitPtStrips = WillSplitHighEndSubmits && !ActivePathTraceUsesRtx;
         if (SplitPtStrips)
         {
-            const uint32_t PtRowsPerChunk = LowVramBudgetAdapter ? 96u : 128u;
+            const uint32_t PtRowsPerChunk = SoftStripRowsMin;
             uint32_t       UniCursor      = 14u;
             for (uint32_t BatchIdx = 0u; BatchIdx < ProgressiveBatchSpp; ++BatchIdx)
             {
@@ -10775,11 +10793,15 @@ bool VulkanWorldRenderSequence::ExecuteWorldRenderDispatch(
         const bool SplitHighEndStrips = WillSplitHighEndSubmits && IsHighEndPrimary;
         if (SplitHighEndStrips)
         {
-            // Keep each software CWBVH8 compute submit ~40-90 ms on Turing SM_75 / low-VRAM GPUs (~20x below 2.0s WDDM TdrDelay)
-            const uint32_t TargetRows = (PrimaryProgramHandle == HighEndBvhProgramHandle)
-                ? (LowVramBudgetAdapter ? 80u : 112u)
-                : (LowVramBudgetAdapter ? 128u : 192u);
-            const uint32_t RowsPerChunk = std::max(64u, (TargetRows + 7u) & ~7u);
+            // Hardware ray-query frames: wide strips (DWM fairness only). Software CWBVH8 frames: keep every compute submit
+            // well below the 2.0 s WDDM TdrDelay — the legacy 8-wide BVH4-march entry is the costliest, the pure CWBVH8
+            // entry is lighter, and 4 GB / TU117-class profiles use the narrowest strips of all.
+            const uint32_t TargetRows = ActivePrimaryUsesRtx
+                ? HwRtStripRows
+                : (LowVramBudgetAdapter
+                    ? SoftStripRowsMin
+                    : ((PrimaryProgramHandle == HighEndBvhProgramHandle) ? 112u : 192u));
+            const uint32_t RowsPerChunk = std::max(SoftStripRowsMin, (TargetRows + 7u) & ~7u);
             uint32_t       StripIdx     = 0u;
             for (uint32_t StripY = 0u; StripY < HeightPx; StripY += RowsPerChunk, ++StripIdx)
             {
@@ -11151,10 +11173,8 @@ bool VulkanWorldRenderSequence::ExecuteWorldRenderDispatch(
         {
             std::fprintf(stderr, "[VulkanWorldRenderSequence] AwaitTimelineTick timed out (Engine=%u, %ux%u)\n",
                          static_cast<unsigned>(Config.Engine), WidthPx, HeightPx);
-            BoundDevice->FreeCommandBuffer(Cmd);
-            ActiveSlot.CommandBuffer    = VK_NULL_HANDLE;
-            ActiveSlot.TimelineSignal   = 0ull;
-            ActiveSlot.HasGpuTimestamps = false;
+            // Cmd is already submitted and may still be executing: never free it here (device lost). RetireLiveFrameSlot
+            // owns it once the timeline tick (or a later flush) completes.
             return false;
         }
         RetireLiveFrameSlot(SlotIdx, false);
@@ -11716,11 +11736,7 @@ bool VulkanWorldRenderSequence::ExecuteSurfelGiDispatch(
         if (!BoundDevice->AwaitTimelineTick(SyncPoint, ReadbackTimeoutNs))
         {
             std::fprintf(stderr, "[VulkanWorldRenderSequence] SurfelGi AwaitTimelineTick timed out (%ux%u)\n", WidthPx, HeightPx);
-            BoundDevice->FreeCommandBuffer(Cmd);
-            ActiveSlot.CommandBuffer    = VK_NULL_HANDLE;
-            ActiveSlot.TimelineSignal   = 0ull;
-            ActiveSlot.HasGpuTimestamps = false;
-            ActiveSlot.UsedSurfelGi     = false;
+            // Cmd is submitted and may still be executing: leave it to RetireLiveFrameSlot (freeing it here = device lost).
             return false;
         }
         RetireLiveFrameSlot(SlotIdx, false);

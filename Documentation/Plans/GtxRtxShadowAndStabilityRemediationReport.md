@@ -48,6 +48,8 @@ The browser's launch callback ran inside `ImGui::NewFrame()…Render()`: `Popula
 
 ## 4. Validation
 
+* **GitHub Actions (`8f81de5`)**: `Frontier CI` (Linux, Editor + Shipping profiles) ✅ and `Frontier Windows Build` ✅. The Linux job had been red since upstream `bb8b871`: `WorldPhysicsExchange.h` (new, always-built engine source) included `OutlinerPanel.h → RetainedCanvasCache.h → <imgui.h>`, which the Shipping profile excludes. Fixed by lifting `OutlinerSlotToken` into the ImGui-free `Engine/Components/Panes/OutlinerSlotToken.h`, forward-declaring `OutlinerPanel` in `WorldPhysicsExchange.h`, and guarding the three Outliner call sites with `FRONTIER_EDITOR_ENABLED` (`8f81de5`).
+* Local reproduction of the Linux workflow with GCC 12 + pinned deps (`Build/CI/Editor` and `Build/CI/Shipping`, same targets as CI): both profiles compile and link with 0 errors.
 * Sandbox: `g++ 12.2` + `python3` only (no CMake/slangc/Vulkan SDK, 2 CPU / 3 GB). Changes validated by code reasoning against `82be297` diffs; brace/scope balance checked mechanically.
 * **On hardware (GTX 1650 SUPER):** Surfel GI — static scene, static camera: shadow set per pixel stable, sun penumbra converges within ~10 frames; MatCap — one key shadow + tight crevice darkening only; HighEnd switch — frame completes, `[VulkanWorldRenderSequence] DispatchCommandBufferAsync failed` absent, ImGui present stays alive; ProjectBrowser level switch — no device lost, screenshot written to `Saved/Screenshots/Level_N.png`.
 * **On RTX:** HighEnd via `HighEndFastCwbvhEntry_RTX` with 384-row strips (if viewport > 384 px); if `*_RTX` SPIR-V are missing the software entry runs split (no TDR).

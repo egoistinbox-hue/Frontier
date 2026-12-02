@@ -14,6 +14,8 @@ import { MarineParams } from './marineParams';
 import { MarineStats } from './marineMesher';
 import { FungiParams } from './fungiParams';
 import { FungiStats } from './fungiMesher';
+import { CryptogamParams } from './cryptogamParams';
+import { CryptogamStats } from './cryptogamMesher';
 import { MossParams } from './mossParams';
 import { MossStats } from './mossMesher';
 import { PalmParams } from './palmParams';
@@ -29,6 +31,7 @@ export type GeneratorKind =
   | 'flower'
   | 'marine'
   | 'fungi'
+  | 'cryptogam'
   | 'tropical'
   | 'fern'
   | 'moss'
@@ -55,6 +58,7 @@ export interface GeneratorLayer {
   flower?: FlowerParams;
   marine?: MarineParams;
   fungi?: FungiParams;
+  cryptogam?: CryptogamParams;
   fern?: FernParams;
   tropical?: TropicalParams;
   moss?: MossParams;
@@ -105,6 +109,7 @@ export interface LayerRuntimeReport {
   flower?: FlowerStats;
   marine?: MarineStats;
   fungi?: FungiStats;
+  cryptogam?: CryptogamStats;
   fern?: FernStats;
   tropical?: TropicalStats;
   moss?: MossStats;

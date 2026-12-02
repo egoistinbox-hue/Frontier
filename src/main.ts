@@ -51,6 +51,17 @@ import {
   FungiParams,
   FungiSpecies,
 } from './generators/fungiParams';
+import {
+  applyCryptogamPalette,
+  applyCryptogamSpeciesDefaults,
+  CRYPTOGAM_PALETTE_NAMES,
+  CRYPTOGAM_PALETTES,
+  CRYPTOGAM_SPECIES_NAMES,
+  CryptogamColorPalette,
+  CryptogamParams,
+  CryptogamSpecies,
+  DEFAULT_CRYPTOGAM_PARAMS,
+} from './generators/cryptogamParams';
 import { DEFAULT_MOSS_PARAMS, MOSS_HABIT_NAMES, MossHabit } from './generators/mossParams';
 import { DEFAULT_PALM_PARAMS, PALM_SPECIES_NAMES, PalmSpecies } from './generators/palmParams';
 import { DEFAULT_TREE_PARAMS, TREE_SPECIES_NAMES, TreeSpecies } from './generators/treeParams';
@@ -270,6 +281,7 @@ class FrontierStudio {
       mkAdd('Flower', 'flower'),
       mkAdd('Sea', 'marine'),
       mkAdd('Fungi', 'fungi'),
+      mkAdd('Lichen', 'cryptogam'),
       mkAdd('Moss', 'moss'),
       mkAdd('Tropical', 'tropical'),
       mkAdd('Fern', 'fern'),
@@ -855,6 +867,17 @@ class FrontierStudio {
         transform: { x: 0, y: 0, z: 0, yaw: (idx * 40) % 360, scale: 1 },
         fungi: { ...DEFAULT_FUNGI_PARAMS },
       };
+    } else if (kind === 'cryptogam') {
+      newLayer = {
+        id,
+        name: `Reindeer Lichen Colony #${idx}`,
+        kind: 'cryptogam',
+        seed,
+        visible: true,
+        locked: false,
+        transform: { x: 0, y: 0, z: 0, yaw: (idx * 40) % 360, scale: 1 },
+        cryptogam: { ...DEFAULT_CRYPTOGAM_PARAMS },
+      };
     } else if (kind === 'fern') {
       newLayer = {
         id,
@@ -965,6 +988,9 @@ class FrontierStudio {
       } else if (rep.fungi) {
         elemCount += rep.fungi.capsOrShelves + rep.fungi.gillsOrSpines;
         elemSub = `${rep.fungi.capsOrShelves} caps · ${fmtCompact(rep.fungi.gillsOrSpines)} fungal organs`;
+      } else if (rep.cryptogam) {
+        elemCount += rep.cryptogam.fruitingBodies + rep.cryptogam.organs;
+        elemSub = `${rep.cryptogam.fruitingBodies} fruits · ${fmtCompact(rep.cryptogam.organs)} cryptogam organs`;
       } else if (rep.fern) {
         elemCount += rep.fern.leaflets + rep.fern.soriClusters;
         elemSub = `${rep.fern.fronds} fronds · ${rep.fern.leaflets} leaflets`;
@@ -1051,6 +1077,8 @@ class FrontierStudio {
                 ? 'marine'
                 : layer.kind === 'fungi'
                   ? 'fungi'
+                  : layer.kind === 'cryptogam'
+                    ? 'lichen'
                   : layer.kind === 'fern'
                     ? 'fern'
                     : layer.kind === 'tropical'
@@ -1074,6 +1102,8 @@ class FrontierStudio {
               ? MARINE_SPECIES_NAMES[layer.marine.species]
               : layer.kind === 'fungi' && layer.fungi
                 ? FUNGI_SPECIES_NAMES[layer.fungi.species]
+                : layer.kind === 'cryptogam' && layer.cryptogam
+                ? CRYPTOGAM_SPECIES_NAMES[layer.cryptogam.species]
                 : layer.kind === 'fern' && layer.fern
                   ? FERN_ARCH_NAMES[layer.fern.architecture]
                   : layer.kind === 'tropical' && layer.tropical
@@ -1091,6 +1121,7 @@ class FrontierStudio {
         layer.flower?.detailTier ??
         layer.marine?.detailTier ??
         layer.fungi?.detailTier ??
+        layer.cryptogam?.detailTier ??
         layer.fern?.detailTier ??
         layer.tropical?.detailTier ??
         layer.moss?.detailTier ??
@@ -1112,6 +1143,8 @@ class FrontierStudio {
           ? `${rep.marine.bladesOrTentacles} organs · ${rep.marine.vesiclesOrPolyps} bodies`
           : rep?.fungi
             ? `${rep.fungi.capsOrShelves} caps · ${rep.fungi.gillsOrSpines.toLocaleString('en-US')} organs`
+            : rep?.cryptogam
+            ? `${rep.cryptogam.fruitingBodies} fruits · ${rep.cryptogam.organs.toLocaleString('en-US')} organs`
             : rep?.fern
               ? `${rep.fern.leaflets} blades · ${rep.fern.soriClusters} sori`
               : rep?.tropical
@@ -1131,7 +1164,9 @@ class FrontierStudio {
             ? rep.marine.closedManifold
             : rep?.fungi
               ? rep.fungi.closedManifold
-              : true);
+              : rep?.cryptogam
+                ? rep.cryptogam.closedManifold
+                : true);
     this.heroSide3.textContent = isWeldedClean ? 'Closed Manifold' : `${top.nanVertices} NaN`;
 
     this.drawSparkline(layer);
@@ -1154,6 +1189,8 @@ class FrontierStudio {
               ? (layer.marine?.hueSecondary ?? '#00e5ff')
               : layer.kind === 'fungi'
                 ? (layer.fungi?.huePrimary ?? '#e07f3e')
+                : layer.kind === 'cryptogam'
+                ? (layer.cryptogam?.huePrimary ?? '#c4c2b0')
                 : layer.kind === 'fern'
                 ? '#34c759'
                 : layer.kind === 'tropical'
@@ -1178,6 +1215,22 @@ class FrontierStudio {
           0.22 +
           0.52 * Math.sin(Math.pow(t, 0.7) * Math.PI * 0.96) +
           0.14 * Math.abs(Math.sin(t * Math.PI * 6.0)) * layer.fungi.ruffleWave;
+      } else if (layer.kind === 'cryptogam' && layer.cryptogam) {
+        // Thallus silhouette: low crusty rise for crustose taxa, tall dichotomous
+        // clumping for fruticose taxa, gelatinous mounds for microbes.
+        const isFruticose =
+          layer.cryptogam.species === 'cladonia_rangiferina' ||
+          layer.cryptogam.species === 'usnea_barbata' ||
+          layer.cryptogam.species === 'cetraria_islandica' ||
+          layer.cryptogam.species === 'oscillatoria_princeps' ||
+          layer.cryptogam.species === 'slime_mold_physarum';
+        yNorm = isFruticose
+          ? 0.18 +
+            0.56 * Math.pow(Math.abs(Math.sin(t * Math.PI * 2.4 + 0.4)), 0.72) +
+            0.1 * Math.abs(Math.sin(t * Math.PI * 7.0)) * layer.cryptogam.branchOrder
+          : 0.24 +
+            0.34 * Math.sin(Math.pow(t, 0.8) * Math.PI * 0.94) +
+            0.12 * Math.abs(Math.sin(t * Math.PI * 5.0)) * layer.cryptogam.ruffleWave;
       } else if (layer.kind === 'fern' && layer.fern) {
         const droop = layer.fern.archDroop / 130;
         yNorm = Math.sin(t * Math.PI * 0.88) * (1 - droop * t * 0.55);
@@ -1279,6 +1332,14 @@ class FrontierStudio {
       addCell('ground', 'Host Base', !this.hiddenPartIds.has('substrate:host') && this.sceneSpec.substrate.kind !== 'none', () => {
         this.toggleNodeVisibility('substrate:host');
       });
+    } else if (layer.kind === 'cryptogam' && layer.cryptogam) {
+      addCell('roots', 'Holdfast / Crust', isPartVis('holdfast'), () => flipPart('holdfast'));
+      addCell('tussock', 'Stalks / Axis', isPartVis('stipe'), () => flipPart('stipe'));
+      addCell('leaf', 'Thallus / Colony', isPartVis('caps'), () => flipPart('caps'));
+      addCell('sparkles', 'Fruiting / Ornament', isPartVis('hymenium'), () => flipPart('hymenium'));
+      addCell('ground', 'Host Base', !this.hiddenPartIds.has('substrate:host') && this.sceneSpec.substrate.kind !== 'none', () => {
+        this.toggleNodeVisibility('substrate:host');
+      });
     } else if (layer.kind === 'fern' && layer.fern) {
       const fp = layer.fern;
       addCell('sprout', 'Crosiers', fp.crosierCount > 0 && isPartVis('crosiers'), () => {
@@ -1366,6 +1427,7 @@ class FrontierStudio {
       else if (layer?.kind === 'flower' && layer.flower) this.buildFlowerShapeTab(layer.flower, trigger);
       else if (layer?.kind === 'marine' && layer.marine) this.buildMarineShapeTab(layer.marine, trigger);
       else if (layer?.kind === 'fungi' && layer.fungi) this.buildFungiShapeTab(layer.fungi, trigger);
+      else if (layer?.kind === 'cryptogam' && layer.cryptogam) this.buildCryptogamShapeTab(layer.cryptogam, trigger);
       else if (layer?.kind === 'fern' && layer.fern) this.buildFernShapeTab(layer.fern, trigger);
       else if (layer?.kind === 'tropical' && layer.tropical) this.buildTropicalShapeTab(layer.tropical, trigger);
       else if (layer?.kind === 'moss' && layer.moss) this.buildMossShapeTab(layer.moss, trigger);
@@ -1376,6 +1438,7 @@ class FrontierStudio {
       else if (layer?.kind === 'flower' && layer.flower) this.buildFlowerDetailTab(layer.flower, trigger);
       else if (layer?.kind === 'marine' && layer.marine) this.buildMarineDetailTab(layer.marine, trigger);
       else if (layer?.kind === 'fungi' && layer.fungi) this.buildFungiDetailTab(layer.fungi, trigger);
+      else if (layer?.kind === 'cryptogam' && layer.cryptogam) this.buildCryptogamDetailTab(layer.cryptogam, trigger);
       else if (layer?.kind === 'fern' && layer.fern) this.buildFernDetailTab(layer.fern, trigger);
       else if (layer?.kind === 'tropical' && layer.tropical) this.buildTropicalDetailTab(layer.tropical, trigger);
       else if (layer?.kind === 'moss' && layer.moss) this.buildMossDetailTab(layer.moss, trigger);
@@ -1815,6 +1878,100 @@ class FrontierStudio {
     slider(sWind, 'Cap & Spine Sway', () => frp.windSway, (v) => (frp.windSway = v), { min: 0, max: 1.8, step: 0.04 }, onChange);
   }
 
+  // --- CRYPTOGAM · LICHEN, BACTERIA & MICROBE TABS ---
+  private appendCryptogamColorwaySwatches(parent: HTMLElement, crp: CryptogamParams, onChange: () => void): void {
+    const swatchOrder: Array<{ id: Exclude<CryptogamColorPalette, 'custom'>; short: string }> = [
+      { id: 'reindeer_lichen_ash', short: 'Reindeer' },
+      { id: 'beard_lichen_sage', short: 'Beard' },
+      { id: 'xanthoria_sunburst', short: 'Xanthoria' },
+      { id: 'islandica_frost', short: 'Iceland' },
+      { id: 'physcia_star_grey', short: 'Physcia' },
+      { id: 'parmelia_shield', short: 'Parmelia' },
+      { id: 'lobaria_lungwort', short: 'Lungwort' },
+      { id: 'peltigera_apricot', short: 'Peltigera' },
+      { id: 'graphis_script_ink', short: 'Script' },
+      { id: 'nostoc_olive_jelly', short: 'Nostoc' },
+      { id: 'oscillatoria_teal', short: 'Oscillatoria' },
+      { id: 'thermus_hotspring', short: 'Thermus' },
+      { id: 'halobacterium_rose_brine', short: 'Halite' },
+      { id: 'bacillus_cream_pellicle', short: 'Pellicle' },
+      { id: 'trentepohlia_gold_dust', short: 'Trentepohlia' },
+      { id: 'diatom_glass_amber', short: 'Diatom' },
+      { id: 'phage_viridian', short: 'Phage' },
+      { id: 'physarum_saffron', short: 'Physarum' },
+    ];
+    const grid = el('div', 'swatch-grid');
+    for (const item of swatchOrder) {
+      const set = CRYPTOGAM_PALETTES[item.id];
+      const chip = el('button', 'swatch-chip' + (crp.colorPalette === item.id ? ' on' : ''));
+      chip.type = 'button';
+      chip.title = CRYPTOGAM_PALETTE_NAMES[item.id];
+      const orb = el('i', 'sw-orb');
+      orb.style.background = `radial-gradient(circle at 32% 32%, ${set.hueAccent}, ${set.hueSecondary} 55%, ${set.huePrimary})`;
+      chip.append(orb, el('span', '', item.short));
+      chip.addEventListener('click', () => {
+        applyCryptogamPalette(crp, item.id);
+        this.rebuildInspector();
+        onChange();
+      });
+      grid.append(chip);
+    }
+    parent.append(grid);
+  }
+
+  private buildCryptogamShapeTab(crp: CryptogamParams, onChange: () => void): void {
+    const sSp = section('Cryptogam Colony Architecture', this.inspBody, { hint: 'thallus plan' });
+    select<CryptogamSpecies>(
+      sSp,
+      'Cryptogam Species',
+      (Object.keys(CRYPTOGAM_SPECIES_NAMES) as CryptogamSpecies[]).map((k) => ({
+        value: k,
+        label: CRYPTOGAM_SPECIES_NAMES[k],
+      })),
+      () => crp.species,
+      (v) => {
+        applyCryptogamSpeciesDefaults(crp, v);
+        this.rebuildInspector();
+      },
+      onChange,
+    );
+    select<number>(
+      sSp,
+      'Mesh Detail Tier',
+      [
+        { value: 1, label: '1 · Light Spore Preview' },
+        { value: 2, label: '2 · Standard Thallus Mesh' },
+        { value: 3, label: '3 · High-Poly Sculpted' },
+        { value: 4, label: '4 · Cinema Microbe Macro' },
+      ],
+      () => crp.detailTier,
+      (v) => (crp.detailTier = v),
+      onChange,
+    );
+    slider(sSp, 'Thallus Height / Stature', () => crp.colonyHeight, (v) => (crp.colonyHeight = v), { min: 0.006, max: 0.6, step: 0.002, unit: 'm' }, onChange);
+    stepper(sSp, 'Thalli / Colonies', () => crp.colonyCount, (v) => (crp.colonyCount = v), { min: 1, max: 32, integer: true }, onChange);
+    slider(sSp, 'Rosette / Colony Spread', () => crp.canopySpread, (v) => (crp.canopySpread = v), { min: 0.3, max: 2.0, step: 0.04 }, onChange);
+    slider(sSp, 'Fibril / Seta / Cilium Reach', () => crp.organLength, (v) => (crp.organLength = v), { min: 0.005, max: 0.2, step: 0.002 }, onChange);
+
+    const sCol = section('Cryptogam Colorways', this.inspBody, { hint: '1-click' });
+    this.appendCryptogamColorwaySwatches(sCol, crp, onChange);
+
+    this.appendLiveWindMiniSection();
+  }
+
+  private buildCryptogamDetailTab(crp: CryptogamParams, onChange: () => void): void {
+    const sOrg = section('Thallus, Soredia & Fruiting Sculpt', this.inspBody, { hint: 'anatomy' });
+    slider(sOrg, 'Lobe / Filament Gauge', () => crp.organWidth, (v) => (crp.organWidth = v), { min: 0.05, max: 0.9, step: 0.02 }, onChange);
+    slider(sOrg, 'Lobe / Filament / Pore Density', () => crp.organDensity, (v) => (crp.organDensity = v), { min: 0.4, max: 1.8, step: 0.05 }, onChange);
+    slider(sOrg, 'Margin Ruffle / Reticulate Crinkle', () => crp.ruffleWave, (v) => (crp.ruffleWave = v), { min: 0, max: 1.2, step: 0.03 }, onChange);
+    slider(sOrg, 'Soredia / Crystals / Gems', () => crp.vesicleAbundance, (v) => (crp.vesicleAbundance = v), { min: 0, max: 1.6, step: 0.05 }, onChange);
+    stepper(sOrg, 'Branch / Fork Order', () => crp.branchOrder, (v) => (crp.branchOrder = v), { min: 1, max: 3, integer: true }, onChange);
+
+    const sWind = section('Terrestrial & Micro Breeze Kinematics', this.inspBody, { hint: 'SO(3) breeze' });
+    slider(sWind, 'Prevailing Wind Lean', () => crp.windLeanDeg, (v) => (crp.windLeanDeg = v), { min: 0, max: 45, step: 1, unit: '°' }, onChange);
+    slider(sWind, 'Strand / Strap Sway', () => crp.windSway, (v) => (crp.windSway = v), { min: 0, max: 1.8, step: 0.04 }, onChange);
+  }
+
   // --- FERN / PLANT TABS ---
   private buildFernShapeTab(fp: NonNullable<GeneratorLayer['fern']>, onChange: () => void): void {
     const sArch = section('Botanical Architecture', this.inspBody, { hint: 'frond plan' });
@@ -2221,6 +2378,22 @@ class FrontierStudio {
       colorField(sPig, 'Stipe / Volva / Mycelium', () => frp.hueHoldfast, markCustom((c) => (frp.hueHoldfast = c)), onChange);
       colorField(sPig, 'Rings / Scales / Pores', () => frp.huePolyp, markCustom((c) => (frp.huePolyp = c)), onChange);
       slider(sPig, 'Subsurface Translucency', () => frp.translucency, (v) => (frp.translucency = v), { min: 0.05, max: 0.95, step: 0.03 }, onChange);
+    } else if (layer.kind === 'cryptogam' && layer.cryptogam) {
+      const crp = layer.cryptogam;
+      const sPal = section('Curated Cryptogam Colorways', this.inspBody, { hint: 'swatches' });
+      this.appendCryptogamColorwaySwatches(sPal, crp, onChange);
+
+      const sPig = section('5-Zone Thallus, Soredia & Crystal Pigments', this.inspBody, { hint: 'gel / silica SSS' });
+      const markCustom = (fn: (c: string) => void) => (c: string) => {
+        crp.colorPalette = 'custom';
+        fn(c);
+      };
+      colorField(sPig, 'Thallus / Colony Body', () => crp.huePrimary, markCustom((c) => (crp.huePrimary = c)), onChange);
+      colorField(sPig, 'Medulla / Cytoplasm / Underside', () => crp.hueSecondary, markCustom((c) => (crp.hueSecondary = c)), onChange);
+      colorField(sPig, 'Apothecia / Soredia / Spores', () => crp.hueAccent, markCustom((c) => (crp.hueAccent = c)), onChange);
+      colorField(sPig, 'Holdfast / Crust / Crystal Base', () => crp.hueHoldfast, markCustom((c) => (crp.hueHoldfast = c)), onChange);
+      colorField(sPig, 'Ridges / Cilia / Setae / Fibres', () => crp.huePolyp, markCustom((c) => (crp.huePolyp = c)), onChange);
+      slider(sPig, 'Gelatinous / Silica Translucency', () => crp.translucency, (v) => (crp.translucency = v), { min: 0.05, max: 0.95, step: 0.03 }, onChange);
     } else if (layer.kind === 'fern' && layer.fern) {
       const fp = layer.fern;
       const sCol = section('Chlorophyll, Cuticle & Senescence', this.inspBody, { hint: 'SSS' });
@@ -2521,7 +2694,7 @@ class FrontierStudio {
 
     if (cmd === 'help' || cmd === '?') {
       const msg =
-        'preset <name> · tier <1-4> · seed <n> · add <tree|palm|marine|fungi|tropical|fern|moss|hair> · mode <shaded|clay|wire|anatomy|detail|wind> · wind <0-1.5> · macro · frame · export <glb|obj>';
+        'preset <name> · tier <1-4> · seed <n> · add <tree|palm|marine|fungi|lichen|microbe|tropical|fern|moss|hair> · mode <shaded|clay|wire|anatomy|detail|wind> · wind <0-1.5> · macro · frame · export <glb|obj>';
       this.toast(msg);
       return msg;
     }
@@ -2542,6 +2715,7 @@ class FrontierStudio {
       if (l?.flower) l.flower.detailTier = t;
       if (l?.marine) l.marine.detailTier = t;
       if (l?.fungi) l.fungi.detailTier = t;
+      if (l?.cryptogam) l.cryptogam.detailTier = t;
       if (l?.fern) l.fern.detailTier = t;
       if (l?.tropical) l.tropical.detailTier = t;
       if (l?.moss) l.moss.detailTier = t;
@@ -2577,13 +2751,28 @@ class FrontierStudio {
               rawK === 'toadstool' ||
               rawK === 'spore'
             ? 'fungi'
-            : rawK;
+            : rawK === 'lichen' ||
+                rawK === 'lichens' ||
+                rawK === 'bacteria' ||
+                rawK === 'bacterium' ||
+                rawK === 'microbe' ||
+                rawK === 'microbes' ||
+                rawK === 'diatom' ||
+                rawK === 'virus' ||
+                rawK === 'algae' ||
+                rawK === 'cyanobacteria' ||
+                rawK === 'slime' ||
+                rawK === 'mould' ||
+                rawK === 'mold'
+              ? 'cryptogam'
+              : rawK;
       if (
         k === 'tree' ||
         k === 'palm' ||
         k === 'flower' ||
         k === 'marine' ||
         k === 'fungi' ||
+        k === 'cryptogam' ||
         k === 'tropical' ||
         k === 'fern' ||
         k === 'moss' ||

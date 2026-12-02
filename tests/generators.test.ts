@@ -27,6 +27,15 @@ import {
   FungiColorPalette,
   FungiSpecies,
 } from '../src/generators/fungiParams';
+import {
+  applyCryptogamPalette,
+  applyCryptogamSpeciesDefaults,
+  CRYPTOGAM_PALETTE_NAMES,
+  CRYPTOGAM_SPECIES_NAMES,
+  CryptogamColorPalette,
+  CryptogamSpecies,
+  DEFAULT_CRYPTOGAM_PARAMS,
+} from '../src/generators/cryptogamParams';
 import { PRESETS } from '../src/generators/presets';
 import { cloneScene } from '../src/generators/types';
 import {
@@ -120,12 +129,14 @@ function evalWindVertex(
 
 describe('Frontier Procedural Generators — Welded Trees, Fruiting Palms, Gigantic Flowers, Corals, Sea Anemones, Sea Plants & Marine Species, Pillow Moss, Giant Tropicals, Ferns & Fur', () => {
   it('exposes all 115 curated presets across all 14 studio groups', () => {
-    expect(PRESETS.length).toBe(115);
+    expect(PRESETS.length).toBe(135);
     const groups = new Set(PRESETS.map((p) => p.group));
     expect(groups.has('Trees · Welded Manifold')).toBe(true);
     expect(groups.has('Palms · Fruiting & Branching')).toBe(true);
     expect(groups.has('Flowers · Gigantic 3D Blooms')).toBe(true);
     expect(groups.has('Fungi · Mushrooms & Mycelium')).toBe(true);
+    expect(groups.has('Lichens · Crusts, Foliose & Fruticose')).toBe(true);
+    expect(groups.has('Microbes · Bacteria, Diatoms & Viruses')).toBe(true);
     expect(groups.has('Corals · Stony, Soft & Reef')).toBe(true);
     expect(groups.has('Sea Plants · Kelp & Vegetation')).toBe(true);
     expect(groups.has('Sea Anemones · Actiniaria & Tube')).toBe(true);
@@ -147,6 +158,7 @@ describe('Frontier Procedural Generators — Welded Trees, Fruiting Palms, Gigan
         if (l.flower) l.flower.detailTier = 1;
         if (l.marine) l.marine.detailTier = 1;
         if (l.fungi) l.fungi.detailTier = 1;
+        if (l.cryptogam) l.cryptogam.detailTier = 1;
         if (l.fern) l.fern.detailTier = 1;
         if (l.tropical) l.tropical.detailTier = 1;
         if (l.moss) l.moss.detailTier = 1;
@@ -1354,6 +1366,143 @@ describe('Frontier Procedural Generators — Welded Trees, Fruiting Palms, Gigan
       expect(ecoRes.topology.renderedTriangles, `${ecoName} triangles`).toBeGreaterThan(30000);
       const fungiLayers = ecoRes.layerReports.filter((r) => r.kind === 'fungi');
       expect(fungiLayers.length, `${ecoName} fungi layers`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('synthesizes all 18 Cryptogam species (lichens, bacteria, cyanobacteria, diatoms, virions & slime moulds), the watertight dendritic Reindeer Lichen manifold, all curated palettes & 20 studio/e ecosystem presets', () => {
+    const speciesIds = Object.keys(CRYPTOGAM_SPECIES_NAMES) as CryptogamSpecies[];
+    const paletteIds = (Object.keys(CRYPTOGAM_PALETTE_NAMES) as CryptogamColorPalette[]).filter(
+      (k) => k !== 'custom',
+    );
+    expect(speciesIds.length).toBe(18);
+    expect(paletteIds.length).toBe(18);
+
+    const basePreset = PRESETS.find((p) => p.name === 'Reindeer Lichen Carpet')!;
+    expect(basePreset).toBeDefined();
+
+    // 1. Every species builds cleanly at High-Poly with populated CryptogamStats,
+    //    a multi-part Outliner hierarchy and a unified groundOrigin pivot.
+    for (let idx = 0; idx < speciesIds.length; idx++) {
+      const spId = speciesIds[idx];
+      const palId = paletteIds[idx % paletteIds.length];
+      const scene = cloneScene(basePreset.scene);
+      scene.substrate.kind = (['forest_carpet', 'humus_mound', 'nurse_log', 'boulder'] as const)[idx % 4];
+      const cp = { ...DEFAULT_CRYPTOGAM_PARAMS };
+      applyCryptogamSpeciesDefaults(cp, spId);
+      applyCryptogamPalette(cp, palId);
+      cp.detailTier = 3;
+      scene.layers[0].cryptogam = cp;
+
+      const res = buildSceneResponse(scene);
+      expect(res.topology.nanVertices, `${spId} NaN check`).toBe(0);
+      expect(res.topology.degenerateFaces, `${spId} degenerate check`).toBe(0);
+      expect(res.topology.renderedTriangles, `${spId} triangle count`).toBeGreaterThan(8000);
+
+      const rep = res.layerReports[0].cryptogam!;
+      expect(rep, `${spId} cryptogam report`).toBeDefined();
+      expect(rep.holdings, `${spId} holdfasts`).toBeGreaterThanOrEqual(1);
+      expect(rep.organs, `${spId} organs`).toBeGreaterThan(0);
+      expect(rep.closedManifold, `${spId} closed manifold invariant`).toBe(true);
+
+      const pkts = res.parts.filter((mk) => mk.id.startsWith('layer-1:'));
+      expect(pkts.length, `${spId} populated parts`).toBeGreaterThanOrEqual(2);
+      const gPiv: [number, number, number] = [pkts[0].pivot[0], pkts[0].pivot[1], pkts[0].pivot[2]];
+      for (const pkt of pkts) {
+        for (let i = 0; i < pkt.position.length / 3; i += 17) {
+          expect(Math.abs(pkt.pivot[i * 3] - gPiv[0]), `${spId} ${pkt.id} pivot.x`).toBeLessThan(1e-5);
+          expect(Math.abs(pkt.pivot[i * 3 + 1] - gPiv[1]), `${spId} ${pkt.id} pivot.y`).toBeLessThan(1e-5);
+          expect(Math.abs(pkt.pivot[i * 3 + 2] - gPiv[2]), `${spId} ${pkt.id} pivot.z`).toBeLessThan(1e-5);
+        }
+      }
+    }
+
+    // 2. Prove the watertight closed 2-manifold Euler invariant on the Cladonia
+    //    podetia: every welded podetium is a genus-0 shell, so V − E + F = 2C.
+    const raw = buildSceneRaw(cloneScene(basePreset.scene));
+    const podetia = raw.rawParts.find((pm) => pm.id === 'layer-1:caps')!;
+    expect(podetia, 'cladonia podetia mesh').toBeDefined();
+    const topo = validateWeldedManifold(podetia);
+    expect(topo.closed, 'cladonia closed').toBe(true);
+    expect(topo.manifold, 'cladonia manifold').toBe(true);
+    expect(topo.boundaryEdges, 'cladonia boundaryEdges').toBe(0);
+    expect(topo.nonManifoldEdges, 'cladonia nonManifoldEdges').toBe(0);
+    expect(topo.inconsistentEdges, 'cladonia inconsistentEdges').toBe(0);
+    expect(topo.degenerateFaces, 'cladonia degenerateFaces').toBe(0);
+    expect(topo.components, 'cladonia components').toBeGreaterThan(1);
+    expect(topo.eulerCharacteristic, 'cladonia V-E+F=2C').toBe(2 * topo.components);
+    expect(raw.layerReports[0].cryptogam!.weldedJunctions, 'cladonia dichotomous welds').toBeGreaterThan(0);
+    expect(raw.layerReports[0].cryptogam!.closedManifold).toBe(true);
+
+    // 3. All 18 single-species studio presets across the two new groups build cleanly.
+    const studioPresets = PRESETS.filter(
+      (p) => p.group === 'Lichens · Crusts, Foliose & Fruticose' || p.group === 'Microbes · Bacteria, Diatoms & Viruses',
+    );
+    expect(studioPresets.length).toBe(18);
+    for (const pr of studioPresets) {
+      const r = buildSceneResponse(cloneScene(pr.scene));
+      expect(r.topology.nanVertices, `${pr.name} NaN`).toBe(0);
+      expect(r.topology.degenerateFaces, `${pr.name} degenerate`).toBe(0);
+      expect(r.topology.renderedTriangles, `${pr.name} triangles`).toBeGreaterThan(9000);
+      const st = r.layerReports[0].cryptogam!;
+      expect(st.holdings, `${pr.name} holdings`).toBeGreaterThanOrEqual(1);
+      expect(st.stands + st.fruitingBodies + st.organs, `${pr.name} anatomy`).toBeGreaterThan(10);
+      expect(st.closedManifold, `${pr.name} manifold`).toBe(true);
+    }
+
+    // 4. Both multi-layer cryptogam ecosystems compose cleanly.
+    for (const ecoName of ['Crypto-Crust Boulder Mosaic', 'Hot-Spring Microbial Mat Terraces'] as const) {
+      const eco = PRESETS.find((p) => p.name === ecoName)!;
+      expect(eco, `${ecoName} preset exists`).toBeDefined();
+      const ecoRes = buildSceneResponse(cloneScene(eco.scene));
+      expect(ecoRes.topology.nanVertices, `${ecoName} NaN`).toBe(0);
+      expect(ecoRes.topology.degenerateFaces, `${ecoName} degenerate`).toBe(0);
+      expect(ecoRes.layerReports.length, `${ecoName} layers`).toBeGreaterThanOrEqual(5);
+      expect(ecoRes.topology.renderedTriangles, `${ecoName} triangles`).toBeGreaterThan(25000);
+      expect(ecoRes.layerReports.filter((r) => r.kind === 'cryptogam').length, `${ecoName} cryptogam layers`).toBeGreaterThanOrEqual(5);
+    }
+
+    // 5. Biophysical stiffness contract: crustose lichens, sinter & halite stay stiff
+    //    while fruticose straps, beard strands, filament turfs & sporangia sway.
+    const swaySpecies = new Set<CryptogamSpecies>([
+      'cladonia_rangiferina',
+      'usnea_barbata',
+      'cetraria_islandica',
+      'oscillatoria_princeps',
+      'trentepohlia_aurea',
+      'slime_mold_physarum',
+      'peltigera_canina',
+      'chaetoceros_diatom',
+      'nostoc_commune',
+    ]);
+    for (const spId of speciesIds) {
+      const scene = cloneScene(basePreset.scene);
+      const cp = { ...DEFAULT_CRYPTOGAM_PARAMS };
+      applyCryptogamSpeciesDefaults(cp, spId);
+      cp.detailTier = 2;
+      scene.layers[0].cryptogam = cp;
+      const res = buildSceneResponse(scene);
+      const pkts = res.parts.filter((mk) => mk.id.startsWith('layer-1:'));
+      const piv: [number, number, number] = [pkts[0].pivot[0], pkts[0].pivot[1], pkts[0].pivot[2]];
+      let maxDisp = 0;
+      for (const pkt of pkts) {
+        for (let i = 0; i < pkt.position.length / 3; i += 5) {
+          const p0: [number, number, number] = [pkt.position[i * 3], pkt.position[i * 3 + 1], pkt.position[i * 3 + 2]];
+          const pW = evalWindVertex(
+            p0,
+            [pkt.tangent[i * 3], pkt.tangent[i * 3 + 1], pkt.tangent[i * 3 + 2]],
+            [pkt.wind[i * 4], pkt.wind[i * 4 + 1], pkt.wind[i * 4 + 2], pkt.wind[i * 4 + 3]],
+            piv,
+            0.9,
+            1.1,
+          );
+          maxDisp = Math.max(maxDisp, Math.hypot(pW[0] - p0[0], pW[1] - p0[1], pW[2] - p0[2]));
+        }
+      }
+      if (swaySpecies.has(spId)) {
+        expect(maxDisp, `${spId} breeze sway`).toBeGreaterThan(0.004);
+      } else {
+        expect(maxDisp, `${spId} crustose / crystalline stiffness`).toBeLessThan(0.05);
+      }
     }
   });
 });

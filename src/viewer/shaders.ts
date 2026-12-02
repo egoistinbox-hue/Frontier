@@ -137,7 +137,7 @@ uniform vec3 uFillDir;
 uniform vec3 uRimDir;
 uniform float uExposure;
 uniform int uMode;       // 0 shaded, 1 clay, 2 wire-ghost, 3 anatomy, 4 detail, 5 wind
-uniform int uProfile;    // 0 botanical, 1 moss, 2 hair, 3 substrate
+uniform int uProfile;    // 0 botanical, 1 moss, 2 hair, 3 substrate, 4 floral, 5 cryptogam
 uniform float uDimFactor;    // 1.0 normal, <1.0 dimmed when another Outliner node is isolated/highlighted
 uniform float uSelectPulse;  // >0.0 subtle cyan selection rim when selected in Outliner
 
@@ -243,6 +243,9 @@ void main() {
     } else if (uProfile == 4) {
       // Vibrant floral petal venation & nectar-papilla relief heatmap
       detCol = mix(vec3(0.18, 0.04, 0.14), vec3(1.0, 0.48, 0.78), pow(detailMetric, 0.72));
+    } else if (uProfile == 5) {
+      // Cryptogam areolae / soredia / frustule & crystal-facet relief heatmap
+      detCol = mix(vec3(0.04, 0.13, 0.16), vec3(0.62, 0.94, 1.0), pow(detailMetric, 0.68));
     } else {
       detCol = mix(vec3(0.06, 0.15, 0.12), vec3(0.55, 0.98, 0.64), pow(detailMetric, 0.75));
     }
@@ -387,8 +390,41 @@ void main() {
                 + keyCol * (silkSpec + microSpec)
                 + rimTint * velvetRim * 0.34;
 
+  } else if (uProfile == 5) {
+    // === CRYPTOGAM THALLI, FRUSTULES & CRYSTALS ===
+    // Lichens, cyanobacterial jelly, silica frustules and halite are all *wet*,
+    // dielectric, semi-translucent surfaces: strong Fresnel edge sheen, a tight
+    // glint, and pigment-preserving forward scatter through gelatinous tissue.
+    float ndlKey = max(dot(N, Lkey), 0.0);
+    float wrapKey = clamp((dot(N, Lkey) + 0.34) / 1.34, 0.0, 1.0);
+    float wrapFill = clamp((dot(N, Lfill) + 0.3) / 1.3, 0.0, 1.0);
+
+    vec3 H = normalize(Lkey + V);
+    float glassExp = mix(180.0, 24.0, rough);
+    float fresnel = 0.035 + 0.965 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+    // wet gelatin / silica glint
+    float glint = pow(max(dot(N, H), 0.0), glassExp) * fresnel * mix(1.7, 0.22, rough);
+    float ndv = max(dot(N, V), 0.0);
+    // broadband Fresnel rim: reads as the waxy translucent tingle of a lichen cortex
+    float fresRim = pow(1.0 - ndv, 4.0) * mix(0.55, 0.12, rough);
+
+    // Pigment-preserving forward scatter (no chlorophyll green shift here: these
+    // are xanthophyll / phycobilin / carotenoid pigments).
+    float backFacing = max(dot(-N, Lkey), 0.0);
+    float viewForward = 0.34 + 0.66 * pow(max(dot(V, -Lkey), 0.0), 2.2);
+    vec3 scatterTint = mix(albedo, albedo * 1.35 + vec3(0.06, 0.05, 0.02), 0.55);
+    vec3 scatter = scatterTint * keyCol * backFacing * viewForward * translucency * 0.72;
+
+    // Sub-millimetre areolate asperity: high-frequency relief from detailMetric
+    float areolae = mix(0.86, 1.1, smoothstep(0.0, 1.0, detailMetric)) * (0.9 + 0.1 * rough);
+
+    colorLinear = albedo * areolae * (skyAmb * 0.95 + keyCol * mix(ndlKey, wrapKey, 0.42) * 1.02 + fillCol * wrapFill * 0.46)
+                + scatter
+                + keyCol * glint
+                + rimCol * fresRim * 0.42;
+
   } else {
-    // === HOST SUBSTRATE: Moist Granite / Furrowed Bark / Satin Bust ===
+    // === HOST SUBSTRATE: Moist Granite / Furrowed Bark / Satin Bust ====
     float ndlKey = max(dot(N, Lkey), 0.0);
     float ndlFill = max(dot(N, Lfill), 0.0);
     vec3 H = normalize(Lkey + V);

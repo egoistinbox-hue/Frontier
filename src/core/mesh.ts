@@ -6,7 +6,7 @@
 
 import { RGB, V3, clamp, rotateAxis } from './math';
 
-export type ShadingProfile = 'botanical' | 'hair' | 'moss' | 'substrate' | 'flower';
+export type ShadingProfile = 'botanical' | 'hair' | 'moss' | 'substrate' | 'flower' | 'cryptogam';
 
 export interface VertexInput {
   x: number;
@@ -548,8 +548,18 @@ export function partsToGLB(parts: PartMesh[], sceneName = 'frontier_specimen'): 
     { name: 'bryophyte_moss', doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0.0, roughnessFactor: 0.62 } },
     { name: 'groom_hair_fur', doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0.0, roughnessFactor: 0.36 } },
     { name: 'host_substrate', doubleSided: false, pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0.0, roughnessFactor: 0.9 } },
+    { name: 'cryptogam_thallus', doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0.0, roughnessFactor: 0.42 } },
   ];
-  const matIdxFor = (s: ShadingProfile): number => (s === 'botanical' ? 0 : s === 'moss' ? 1 : s === 'hair' ? 2 : 3);
+  const matIdxFor = (s: ShadingProfile): number =>
+    s === 'botanical'
+      ? 0
+      : s === 'moss'
+        ? 1
+        : s === 'hair'
+          ? 2
+          : s === 'cryptogam'
+            ? 4
+            : 3;
 
   const meshes: Record<string, unknown>[] = [];
   const nodes: Record<string, unknown>[] = [];

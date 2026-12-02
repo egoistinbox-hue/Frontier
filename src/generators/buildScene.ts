@@ -16,6 +16,8 @@ import { DEFAULT_MARINE_PARAMS } from './marineParams';
 import { MarineMesher } from './marineMesher';
 import { DEFAULT_FUNGI_PARAMS } from './fungiParams';
 import { FungiMesher } from './fungiMesher';
+import { DEFAULT_CRYPTOGAM_PARAMS } from './cryptogamParams';
+import { CryptogamMesher } from './cryptogamMesher';
 import { DEFAULT_MOSS_PARAMS } from './mossParams';
 import { MossMesher } from './mossMesher';
 import { DEFAULT_PALM_PARAMS } from './palmParams';
@@ -258,6 +260,50 @@ export function buildSceneRaw(scene: SceneSpec): BuiltSceneRaw {
           Math.max(0.22, tp.leafWidth * 0.85),
         ];
       }
+    } else if (layer.kind === 'cryptogam') {
+      const crp = layer.cryptogam ?? { ...DEFAULT_CRYPTOGAM_PARAMS };
+      const built = new CryptogamMesher(crp, layer.seed, substrate).build(layer.id);
+      const S = Math.max(0.1, scene.substrate.size);
+      const uLoc = Math.max(0.05, Math.min(0.95, 0.5 + x / (2.3 * S)));
+      const vLoc = Math.max(0.05, Math.min(0.95, 0.5 + z / (2.3 * S)));
+      const terrainDy =
+        x !== 0 || z !== 0
+          ? substrate.sampleSurface(uLoc, vLoc).pos.y - substrate.sampleSurface(0.5, 0.5).pos.y
+          : 0;
+      let lTris = 0;
+      let lVerts = 0;
+      for (const pm of built.parts) {
+        if (needsTransform || terrainDy !== 0) pm.applyTransform(x, y + terrainDy, z, yaw, scale);
+        lTris += pm.renderedTriangles;
+        lVerts += pm.vertexCount;
+        rawParts.push(pm);
+      }
+      layerReports.push({
+        layerId: layer.id,
+        kind: 'cryptogam',
+        cryptogam: built.stats,
+        triangles: lTris,
+        vertices: lVerts,
+      });
+      // Aim macro target onto the fertile centre of the thallus / colony / virion!
+      const fertile = built.parts.find((m) => m.id.endsWith(':hymenium') && m.vertexCount > 12);
+      if (fertile) {
+        let sx = 0, sy = 0, sz = 0;
+        const nSample = Math.min(60, fertile.vertexCount);
+        for (let k = 0; k < nSample; k++) {
+          sx += fertile.positions[k * 3];
+          sy += fertile.positions[k * 3 + 1];
+          sz += fertile.positions[k * 3 + 2];
+        }
+        macroTarget = [
+          sx / nSample,
+          sy / nSample,
+          sz / nSample,
+          Math.max(0.02, crp.colonyHeight * 1.15 * scale),
+        ];
+      } else {
+        macroTarget = [x, y + crp.colonyHeight * 0.5 * scale, z, Math.max(0.02, crp.colonyHeight * 1.4)];
+      }
     } else if (layer.kind === 'moss') {
       const mp = layer.moss ?? { ...DEFAULT_MOSS_PARAMS };
       const built = new MossMesher(mp, layer.seed, substrate).build(layer.id);
@@ -386,6 +432,8 @@ function buildOutlinerTree(
               ? 'marine'
               : layer.kind === 'fungi'
                 ? 'fungi'
+                : layer.kind === 'cryptogam'
+                  ? 'lichen'
                 : layer.kind === 'fern'
                   ? 'fern'
                   : layer.kind === 'tropical'
@@ -404,6 +452,8 @@ function buildOutlinerTree(
               ? (layer.marine?.hueSecondary ?? '#00e5ff')
               : layer.kind === 'fungi'
                 ? (layer.fungi?.huePrimary ?? '#e07f3e')
+                : layer.kind === 'cryptogam'
+                  ? (layer.cryptogam?.huePrimary ?? '#c4c2b0')
                 : layer.kind === 'fern'
                   ? '#34c759'
                   : layer.kind === 'tropical'
@@ -422,6 +472,8 @@ function buildOutlinerTree(
               ? `${rep.marine.stemsOrTubes} axes · ${rep.marine.bladesOrTentacles.toLocaleString('en-US')} organs`
               : layer.kind === 'fungi' && rep?.fungi
                 ? `${rep.fungi.capsOrShelves} caps · ${rep.fungi.gillsOrSpines.toLocaleString('en-US')} organs`
+                : layer.kind === 'cryptogam' && rep?.cryptogam
+                  ? `${rep.cryptogam.fruitingBodies} fruits · ${rep.cryptogam.organs.toLocaleString('en-US')} organs`
                 : layer.kind === 'fern' && rep?.fern
                 ? `${rep.fern.fronds} fronds · ${rep.fern.leaflets} leaflets`
                 : layer.kind === 'tropical' && rep?.tropical

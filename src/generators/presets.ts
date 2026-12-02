@@ -4383,7 +4383,7 @@ export const PRESETS: PresetDefinition[] = [
     scene: {
       presetName: 'Crypto-Crust Boulder Mosaic',
       groupLabel: 'Ecosystems · Multi-Layer',
-      substrate: sub('boulder', 3.0, 0.66, 0.5, 68),
+      substrate: sub('boulder', 1.2, 0.66, 0.5, 68),
       substrateVisible: true,
       layers: [
         cryptogamLayer(
@@ -4393,7 +4393,7 @@ export const PRESETS: PresetDefinition[] = [
           'cladonia_rangiferina',
           'reindeer_lichen_ash',
           { detailTier: 2, colonyHeight: 0.13, colonyCount: 10, branchOrder: 3 },
-          { x: -0.48, z: 0.24, yaw: 14, scale: 1.0 },
+          { x: -0.15, z: 0.08, yaw: 14, scale: 1.0 },
         ),
         cryptogamLayer(
           'layer-2',
@@ -4402,7 +4402,7 @@ export const PRESETS: PresetDefinition[] = [
           'xanthoria_parietina',
           'xanthoria_sunburst',
           { detailTier: 2, colonyHeight: 0.036, colonyCount: 3, canopySpread: 1.25 },
-          { x: 0.42, z: -0.22, yaw: -20, scale: 1.0 },
+          { x: 0.12, z: -0.07, yaw: -20, scale: 1.0 },
         ),
         cryptogamLayer(
           'layer-3',
@@ -4411,7 +4411,7 @@ export const PRESETS: PresetDefinition[] = [
           'graphis_scripta',
           'graphis_script_ink',
           { detailTier: 2, colonyHeight: 0.02, colonyCount: 4, organDensity: 1.5 },
-          { x: 0.18, z: 0.46, yaw: 8, scale: 1.0 },
+          { x: 0.05, z: 0.13, yaw: 8, scale: 1.0 },
         ),
         cryptogamLayer(
           'layer-4',
@@ -4420,7 +4420,7 @@ export const PRESETS: PresetDefinition[] = [
           'trentepohlia_aurea',
           'trentepohlia_gold_dust',
           { detailTier: 2, colonyHeight: 0.05, colonyCount: 3, organDensity: 1.4 },
-          { x: -0.2, z: -0.5, yaw: -34, scale: 1.0 },
+          { x: -0.07, z: -0.14, yaw: -34, scale: 1.0 },
         ),
         cryptogamLayer(
           'layer-5',
@@ -4429,7 +4429,7 @@ export const PRESETS: PresetDefinition[] = [
           'nostoc_commune',
           'nostoc_olive_jelly',
           { detailTier: 2, colonyHeight: 0.042, colonyCount: 6, translucency: 0.85 },
-          { x: 0.56, z: 0.42, yaw: 24, scale: 1.0 },
+          { x: 0.15, z: 0.12, yaw: 24, scale: 1.0 },
         ),
       ],
     },
@@ -4453,7 +4453,7 @@ export const PRESETS: PresetDefinition[] = [
           'thermus_aquaticus',
           'thermus_hotspring',
           { detailTier: 2, colonyHeight: 0.15, colonyCount: 3, ruffleWave: 0.7 },
-          { x: -0.34, z: -0.18, yaw: 12, scale: 1.0 },
+          { x: -0.22, z: -0.1, yaw: 12, scale: 0.9 },
         ),
         cryptogamLayer(
           'layer-2',
@@ -4462,7 +4462,7 @@ export const PRESETS: PresetDefinition[] = [
           'oscillatoria_princeps',
           'oscillatoria_teal',
           { detailTier: 2, colonyHeight: 0.058, organDensity: 1.45, windSway: 1.45 },
-          { x: 0.46, z: 0.26, yaw: -16, scale: 1.0 },
+          { x: 0.26, z: 0.18, yaw: -16, scale: 1.0 },
         ),
         cryptogamLayer(
           'layer-3',
@@ -4471,7 +4471,7 @@ export const PRESETS: PresetDefinition[] = [
           'halobacterium_salinarum',
           'halobacterium_rose_brine',
           { detailTier: 2, colonyHeight: 0.056, colonyCount: 5, vesicleAbundance: 1.35 },
-          { x: 0.3, z: -0.52, yaw: 28, scale: 1.0 },
+          { x: 0.18, z: -0.3, yaw: 28, scale: 0.78 },
         ),
         cryptogamLayer(
           'layer-4',
@@ -4480,7 +4480,7 @@ export const PRESETS: PresetDefinition[] = [
           'bacillus_subtilis',
           'bacillus_cream_pellicle',
           { detailTier: 2, colonyHeight: 0.038, ruffleWave: 1.0, translucency: 0.72 },
-          { x: -0.58, z: 0.44, yaw: -6, scale: 1.0 },
+          { x: -0.3, z: 0.26, yaw: -6, scale: 0.9 },
         ),
         cryptogamLayer(
           'layer-5',
@@ -4489,7 +4489,7 @@ export const PRESETS: PresetDefinition[] = [
           'slime_mold_physarum',
           'physarum_saffron',
           { detailTier: 2, colonyHeight: 0.055, colonyCount: 2, organDensity: 1.35 },
-          { x: -0.06, z: 0.62, yaw: 40, scale: 1.0 },
+          { x: -0.04, z: 0.34, yaw: 40, scale: 0.9 },
         ),
       ],
     },

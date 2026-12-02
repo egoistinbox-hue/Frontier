@@ -1,0 +1,234 @@
+/*==========================================================================================================================================
+                                                              TOOLOPTIONS.CSS
+============================================================================================================================================
+  🧩 The right-click tool panel: a split view (setting groups left, the chosen group's fields right), frosted #171717, blue icon tile
+  for the tool, compact fields, group switcher, two lines. */
+
+.to {
+  position: fixed;
+  z-index: 60;
+  width: 600px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 10px;
+  border-radius: 16px;
+  background: #171717f7;
+  box-shadow: 0 0 0 1px #ffffff14, 0 28px 60px -20px #000;
+  backdrop-filter: blur(14px);
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-weight: 300;
+  color: #e8e8e8;
+  opacity: 0;
+  scrollbar-width: thin;
+}
+.to.ready {
+  opacity: 1;
+  animation: to-open 0.14s ease-out;
+}
+@keyframes to-open {
+  from { opacity: 0; transform: scale(0.97) translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}
+.to-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 2px 8px;
+}
+.to-icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #3b82f6;
+  color: #fff;
+  box-shadow: 0 6px 16px -8px #3b82f6;
+}
+.to-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.to-title strong {
+  font-size: 13px;
+  font-weight: 400;
+}
+.to-title small {
+  font-size: 9.5px;
+  color: #7a7a7a;
+}
+.to-hint {
+  margin: 0 2px 9px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: #8a8a8a;
+}
+
+/* split view: setting groups left, the chosen group's full settings right */
+.to-split {
+  display: grid;
+  grid-template-columns: 158px minmax(0, 1fr);
+  gap: 8px;
+  min-height: 220px;
+  max-height: min(52vh, 420px);
+}
+.to-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #101010;
+  box-shadow: inset 0 0 0 1px #ffffff0a;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.to-nav button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #a9a9a9;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.to-nav button > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.to-nav button small {
+  font-size: 8.5px;
+  color: #5c5c5c;
+  font-variant-numeric: tabular-nums;
+}
+.to-nav button svg { flex: none; color: #777; }
+.to-nav button:hover { background: #1d1d1d; color: #eee; }
+.to-nav button.on {
+  background: #3b82f61f;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px #3b82f64d;
+}
+.to-nav button.on > svg { color: #6aa3ff; }
+.to-nav button.on small { color: #6aa3ff; }
+.to-nav-chevron { opacity: 0; }
+.to-nav button.on .to-nav-chevron { opacity: 1; color: #6aa3ff; }
+.to-page {
+  min-width: 0;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 12px;
+  background: #121212;
+  box-shadow: inset 0 0 0 1px #ffffff0a;
+  scrollbar-width: thin;
+}
+.to-page > header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 2px 9px;
+}
+.to-page > header strong {
+  font-size: 12px;
+  font-weight: 400;
+  color: #ececec;
+}
+.to-page > header small {
+  font-size: 9.5px;
+  color: #6f6f6f;
+}
+.to-group {
+  margin-top: 8px;
+  padding: 8px 4px 2px;
+  border-top: 1px solid #ffffff0a;
+}
+.to-group small {
+  display: block;
+  margin: 0 0 6px 2px;
+  font-size: 7.5px;
+  letter-spacing: 1.3px;
+  text-transform: uppercase;
+  color: #666;
+}
+.to-group > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.to-group button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  background: #1f1f1f;
+  color: #a9a9a9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.to-group button:hover {
+  background: #2a2a2a;
+  color: #fff;
+}
+.to-group button.on {
+  background: #3b82f6;
+  color: #fff;
+}
+.to-lines {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #ffffff0a;
+  display: flex;
+  flex-direction: column;
+}
+.to-lines button {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #c4c4c4;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.to-lines button span {
+  flex: 1;
+}
+.to-lines button:hover:not(:disabled) {
+  background: #232323;
+  color: #fff;
+}
+.to-lines button:disabled {
+  color: #555;
+  cursor: default;
+}
+.to-lines svg {
+  color: #8a8a8a;
+}
+.to-none {
+  margin: 4px;
+  font-size: 11px;
+  color: #8a8a8a;
+}

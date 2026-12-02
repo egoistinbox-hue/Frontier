@@ -1,0 +1,210 @@
+/*==========================================================================================================================================
+                                                               LAYERBAR.CSS
+============================================================================================================================================
+  🧩 The Outliner's layer loader: one compact row of controls and a readout line, then a dropdown for loading or filtering layers. */
+
+.lb {
+  position: relative;
+  flex: none;
+  padding: 0 14px 8px;
+}
+.lb-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.lb-active {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  border: 1px solid #2c2c2c;
+  border-radius: 10px;
+  background: #191919;
+  color: #e0e0e0;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.lb-active > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.lb-active > svg:first-child { color: #6aa3ff; flex: none; }
+.lb-active > svg:last-child { color: #666; flex: none; transition: transform 0.15s; }
+.lb-active:hover { border-color: #3d3d3d; }
+.lb-active.open { border-color: #3b82f6; }
+.lb-active.open > svg:last-child { transform: rotate(180deg); color: #3b82f6; }
+.lb-icon {
+  position: relative;
+  width: 28px;
+  height: 32px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #2c2c2c;
+  border-radius: 10px;
+  background: #191919;
+  color: #8a8a8a;
+  cursor: pointer;
+}
+.lb-icon:hover:not(:disabled) { color: #eee; border-color: #3d3d3d; }
+.lb-icon.on { color: #6aa3ff; border-color: #3b82f666; background: #3b82f614; }
+.lb-icon:disabled { opacity: 0.35; cursor: default; }
+.lb-icon em {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: #3b82f6;
+  color: #fff;
+  font-style: normal;
+  font-size: 8px;
+  box-shadow: 0 0 0 2px #121212;
+}
+.lb-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 2px 0;
+  font-size: 8.5px;
+  letter-spacing: 0.3px;
+  color: #5c5c5c;
+}
+.lb-meta span + span { margin-left: auto; }
+.lb-meta b { font-weight: 400; color: #6aa3ff; }
+.lb-scene {
+  width: 100%;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid #3b82f666;
+  border-radius: 10px;
+  background: #3b82f614;
+  color: #cfe0ff;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.lb-scene + small { display: block; padding: 5px 2px 0; font-size: 8.5px; color: #5c5c5c; }
+.lb-menu {
+  position: absolute;
+  z-index: 45;
+  left: 14px;
+  right: 14px;
+  top: 38px;
+  max-height: 320px;
+  overflow: auto;
+  padding: 5px;
+  border-radius: 13px;
+  background: #171717f7;
+  box-shadow: 0 0 0 1px #ffffff14, 0 24px 50px -18px #000;
+  backdrop-filter: blur(12px);
+  animation: lb-drop 0.14s ease-out;
+  scrollbar-width: thin;
+}
+@keyframes lb-drop {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+.lb-menu header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 5px;
+  font-size: 8px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: #666;
+}
+.lb-menu header button {
+  border: 0;
+  background: transparent;
+  color: #777;
+  display: inline-flex;
+  padding: 2px;
+}
+.lb-menu > button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #cfcfcf;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.lb-menu > button > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.lb-menu > button small {
+  font-size: 8.5px;
+  color: #626262;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lb-menu > button > svg { flex: none; color: #8a8a8a; }
+.lb-menu > button:hover { background: #232323; }
+.lb-menu > button.on { background: #3b82f61f; color: #fff; }
+.lb-menu > button.on > svg { color: #6aa3ff; }
+.lb-menu p { margin: 6px 8px 10px; font-size: 10px; line-height: 1.45; color: #6a6a6a; }
+.lb-menu footer {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid #ffffff0a;
+}
+.lb-menu footer button {
+  flex: 1;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #9a9a9a;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.lb-menu footer button:hover { background: #232323; color: #fff; }
+.lb-check {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #3a3a3a;
+  border-radius: 5px;
+  color: #fff;
+}
+.lb-filter > button.on .lb-check { background: #3b82f6; border-color: #3b82f6; }

@@ -1,0 +1,155 @@
+/*==========================================================================================================================================
+                                                               COLLECTION.CSS
+============================================================================================================================================
+  🧩 Folder / collection inspector in the Project Zero editor's design: heading, trail, tally card, visible/hidden status, composition
+  bar, membership and a browsable contents list — monochrome with the one blue accent. */
+
+.folder-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 22px 26px;
+  color: #e8e8e8;
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-weight: 300;
+}
+.folder-inspector p { margin: 0; font-size: 10px; line-height: 1.5; color: #7a7a7a; }
+.folder-inspector h2 { margin: 0; font-size: 9px; font-weight: 400; letter-spacing: 1.3px; text-transform: uppercase; color: #cfcfcf; display: flex; align-items: center; gap: 7px; }
+.folder-inspector h2 small { margin-left: auto; font-size: 9px; letter-spacing: 0; text-transform: none; color: #6a6a6a; }
+.folder-inspector h2 > i { width: 6px; height: 6px; border-radius: 50%; background: #3b82f6; flex: none; }
+.folder-inspector h2 > i.warm { background: #8a8a8a; }
+.collection-heading { display: flex; flex-direction: column; gap: 8px; }
+.collection-heading .breadcrumbs { font-size: 9px; color: #919191; }
+.collection-heading .workspace-eyebrow { font-size: 8px; letter-spacing: 1.4px; color: #6aa3ff; }
+.collection-heading > div:nth-child(3) { display: flex; align-items: center; gap: 12px; }
+.collection-heading h1 { margin: 0; font-size: 24px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.collection-glyph {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--collection-tint) 16%, #191919);
+  color: var(--collection-tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--collection-tint) 35%, transparent);
+}
+.collection-notes { display: flex; flex-direction: column; gap: 5px; }
+.collection-notes span { font-size: 8.5px; letter-spacing: 1px; text-transform: uppercase; color: #5c5c5c; }
+.collection-notes textarea {
+  min-height: 52px;
+  resize: vertical;
+  padding: 9px 11px;
+  border: 1px solid #2c2c2c;
+  border-radius: 12px;
+  background: #191919;
+  color: #e0e0e0;
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+.collection-notes textarea:focus { border-color: #3b82f6; }
+.collection-trail { display: flex; align-items: center; gap: 5px; font-size: 9.5px; color: #6a6a6a; }
+.collection-trail button { border: 0; background: transparent; color: #9a9a9a; font: inherit; font-size: 9.5px; padding: 2px 4px; border-radius: 5px; cursor: pointer; }
+.collection-trail button:hover { color: #fff; background: #1d1d1d; }
+.collection-trail button[aria-current] { color: #6aa3ff; }
+.workspace-card {
+  padding: 14px;
+  border-radius: 18px;
+  background: #191919;
+  border: 1px solid #2c2c2c;
+}
+.collection-total { display: flex; flex-direction: column; gap: 6px; }
+.workspace-number { font-size: 32px; font-weight: 300; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 8px; }
+.workspace-number small { font-size: 10px; color: #7a7a7a; }
+.collection-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+.collection-facts div { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 12px; background: #141414; border: 1px solid #262626; }
+.collection-facts b { font-size: 15px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.collection-facts span { font-size: 8px; color: #6a6a6a; letter-spacing: 0.4px; }
+.collection-status { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.collection-status button.workspace-card { display: flex; align-items: center; gap: 8px; color: #a9a9a9; font: inherit; font-size: 11px; cursor: pointer; text-align: left; }
+.collection-status button.workspace-card strong { margin-left: auto; font-size: 18px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.collection-status button.workspace-card.selected { border-color: #3b82f6; color: #fff; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: #3b82f6; flex: none; display: inline-block; }
+.status-dot.muted { background: #4a4a4a; }
+.collection-membership { display: flex; flex-direction: column; gap: 8px; }
+.collection-member-group { display: flex; flex-direction: column; gap: 2px; }
+.collection-member-group h3 { margin: 6px 0 2px; display: flex; align-items: center; justify-content: space-between; font-size: 8px; font-weight: 400; letter-spacing: 1.2px; text-transform: uppercase; color: #666; }
+.collection-member-group h3 small { font-size: 8px; color: #555; }
+.collection-member-group button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #cfcfcf;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.collection-member-group button:hover { background: #222; }
+.collection-member-group button.on { background: #3b82f614; color: #fff; }
+.collection-member-group button > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.collection-member-group button small { font-size: 8.5px; color: #626262; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.collection-member-group .lb-check { border-color: #3a3a3a; }
+.collection-member-group button.on .lb-check { background: #3b82f6; border-color: #3b82f6; }
+.collection-composition { display: flex; flex-direction: column; gap: 10px; }
+.collection-stack { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }
+.collection-stack button { border: 0; padding: 0; cursor: pointer; min-width: 3px; }
+.collection-stack button:hover { filter: brightness(1.25); }
+.collection-type-list { display: flex; flex-direction: column; gap: 2px; }
+.collection-type-list button { display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border: 0; border-radius: 8px; background: transparent; color: #a9a9a9; font: inherit; font-size: 10.5px; cursor: pointer; }
+.collection-type-list button:hover { background: #222; color: #fff; }
+.collection-type-list button[aria-pressed="true"] { background: #3b82f61f; color: #6aa3ff; }
+.collection-type-list b { font-weight: 400; font-variant-numeric: tabular-nums; }
+.collection-browser { display: flex; flex-direction: column; gap: 9px; }
+.collection-search { display: flex; flex-direction: column; gap: 4px; }
+.collection-search span { font-size: 8.5px; letter-spacing: 1px; text-transform: uppercase; color: #5c5c5c; }
+.collection-search input {
+  height: 34px;
+  padding: 0 11px;
+  border: 1px solid #2c2c2c;
+  border-radius: 11px;
+  background: #141414;
+  color: #e0e0e0;
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+.collection-search input:focus { border-color: #3b82f6; }
+.collection-filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.collection-filters label { display: flex; flex-direction: column; gap: 4px; font-size: 8px; letter-spacing: 0.6px; text-transform: uppercase; color: #5c5c5c; }
+.collection-filters select {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid #2c2c2c;
+  border-radius: 8px;
+  background: #141414;
+  color: #cfcfcf;
+  font: inherit;
+  font-size: 9.5px;
+  text-transform: none;
+  outline: none;
+}
+.collection-results { display: flex; flex-direction: column; gap: 2px; max-height: 280px; overflow: auto; scrollbar-width: thin; }
+.collection-entry { display: flex; align-items: center; gap: 4px; }
+.collection-entry-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 6px; border: 0; border-radius: 9px; background: transparent; color: #cfcfcf; font: inherit; text-align: left; cursor: pointer; }
+.collection-entry-name:hover { background: #222; }
+.collection-entry-name > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.collection-entry-name b { font-size: 11px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.collection-entry-name small { font-size: 8.5px; color: #626262; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.collection-eye { width: 26px; height: 26px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+.collection-eye:hover { background: #2a2a2a; }
+.collection-empty { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px; font-size: 10px; color: #6a6a6a; }
+.collection-empty button { border: 0; background: transparent; color: #6aa3ff; font: inherit; font-size: 10px; cursor: pointer; }
+.collection-notes-card { display: flex; flex-direction: column; gap: 8px; }
+.collection-tint { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #bdbdbd; }
+.collection-tint input { width: 34px; height: 24px; padding: 0; border: 1px solid #3a3a3a; border-radius: 7px; background: transparent; cursor: pointer; }
+.collection-actions { display: flex; gap: 6px; margin-top: 4px; }
+.collection-actions button { flex: 1; height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #2c2c2c; border-radius: 10px; background: #141414; color: #c4c4c4; font: inherit; font-size: 10px; cursor: pointer; }
+.collection-actions button:hover { border-color: #3b82f6; color: #fff; }

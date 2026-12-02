@@ -1163,7 +1163,7 @@ int LaunchDesktopWorkspace(
         {
             if (EnsureUvHostReady(Directive.SelectedFilePath))
             {
-                CurrentSurface = ActiveHostSurface::UVWorkspaceSurface;
+                CurrentSurface = ActiveHostSurface::UvWorkspaceSurface;
             }
         }
         else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::FractureWorkspace)

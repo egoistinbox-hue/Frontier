@@ -13,6 +13,7 @@ module FluidVolumeAccess;
 public static const int3 kLookupSize        = int3(64, 16, 64);
 public static const int3 kSparseOutsideCell = int3(-1000000, -1000000, -1000000);
 public static const int  kMaxFluidColliders = 4;
+public static const int  FluidBoxColliderEncoding = -1;
 
 /// Matches C++ FluidVolumeUniformBlock byte-for-byte (160 bytes, 16-byte aligned).
 public struct FluidVolumeUniformBlock
@@ -22,8 +23,8 @@ public struct FluidVolumeUniformBlock
     public int4   CellOriginSparse;   // xyz = world cell index of (0,0,0), w = isSparse (0/1)
     public int4   AtlasTilesTexSize;  // xy = slice tile counts, zw = atlas texture dimensions
     public int4   SparseLayout;       // x = tileCells (T), y = slotsX, z = sliceCols, w = sliceRows
-    public int4   LookupOriginCount;  // xyz = tile coord of lookup (0,0,0), w = colliderCount (0..4)
-    public float4 Colliders[4];       // xyz = sphere centre (m), w = radius (m)
+    public int4   LookupOriginCount;  // xyz = tile coord of lookup (0,0,0), w = sphere count (0..4) or oriented box (-1)
+    public float4 Colliders[4];       // Spheres: centre/radius; box: centre + three axis/half-extent words
 };
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -188,6 +189,13 @@ public float4 SampleVolumeSparse(
 
 public bool SolidAtWorld(FluidVolumeUniformBlock vol, float3 world)
 {
+    if (vol.LookupOriginCount.w == FluidBoxColliderEncoding)
+    {
+        float3 Offset = world - vol.Colliders[0].xyz;
+        return abs(dot(Offset, vol.Colliders[1].xyz)) < vol.Colliders[1].w &&
+               abs(dot(Offset, vol.Colliders[2].xyz)) < vol.Colliders[2].w &&
+               abs(dot(Offset, vol.Colliders[3].xyz)) < vol.Colliders[3].w;
+    }
     int count = min(vol.LookupOriginCount.w, kMaxFluidColliders);
     for (int i = 0; i < kMaxFluidColliders; ++i)
     {

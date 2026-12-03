@@ -323,14 +323,16 @@ void StepFluidSimulationCpu(
     std::span<const FluidReleaseSourceParameters> sources,
     std::span<const Frontier::SimulationSpace::ForceFields::ForceModelGpuRecord> forceRecords,
     std::span<const FluidColliderSphere> colliders,
-    float deltaTimeSeconds);
+    float deltaTimeSeconds,
+    const FluidColliderBox* SolidBox = nullptr);
 
 /// Shifts all resident fields by whole cells when WorldGrid follows a moving target (FluidSolver.js relocateGrid).
 bool RelocateFluidSimulationCpu(
     FluidCpuSimulationState& sim,
     const std::array<float, 3>& targetMeters,
     FluidBoundaryOrdinal boundary,
-    std::span<const FluidColliderSphere> colliders);
+    std::span<const FluidColliderSphere> colliders,
+    const FluidColliderBox* SolidBox = nullptr);
 
 /// Measures maximum interior divergence magnitude |div(v)| across non-solid cells for validation.
 [[nodiscard]] float MeasureMaxFluidDivergenceCpu(
@@ -443,7 +445,8 @@ public:
         std::span<const FluidReleaseSourceParameters> sources,
         std::span<const Frontier::SimulationSpace::ForceFields::ForceModelGpuRecord> forceRecords,
         std::span<const FluidColliderSphere> colliders,
-        float deltaTimeSeconds);
+        float deltaTimeSeconds,
+        const FluidColliderBox* SolidBox = nullptr);
 
     /// Non-blocking poll of the 3-slot sparse occupancy readback ring (1-2 frames latency, zero stall).
     [[nodiscard]] bool PollAsyncOccupancyReadback() noexcept;
@@ -493,7 +496,8 @@ public:
         FluidCpuSimulationState& headlessFallbackState,
         const std::array<float, 3>& targetWorldMeters,
         FluidBoundaryOrdinal boundary,
-        std::span<const FluidColliderSphere> colliders) noexcept;
+        std::span<const FluidColliderSphere> colliders,
+        const FluidColliderBox* SolidBox = nullptr) noexcept;
 
     [[nodiscard]] const std::array<float, 3>& QueryCentreMeters() const noexcept { return CentreMeters_; }
     [[nodiscard]] const std::array<int32_t, 3>& QueryWorldCellOrigin() const noexcept { return WorldCellOrigin_; }
@@ -540,7 +544,8 @@ private:
         std::span<const FluidReleaseSourceParameters> sources,
         std::span<const Frontier::SimulationSpace::ForceFields::ForceModelGpuRecord> forceRecords,
         std::span<const FluidColliderSphere> colliders,
-        float deltaTimeSeconds) noexcept;
+        float deltaTimeSeconds,
+        const FluidColliderBox* SolidBox) noexcept;
 
     GeometricRaster::VulkanInterchange*                   Interchange_       = nullptr;
     GeometricRaster::ComputeDispatchEncoder               Encoder_           {};

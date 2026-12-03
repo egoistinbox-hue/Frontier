@@ -43,6 +43,11 @@ void ComputeEntry(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
     int3 cell = int3(dispatchThreadId);
     if (!CellInsideDense(uParams.Volume, cell)) return;
+    if (SolidAtCell(uParams.Volume, cell))
+    {
+        gOutputState[cell] = float4(0.0, 0.0, 0.0, 0.0);
+        return;
+    }
 
     float deltaTime   = uParams.ThermoControl.x;
     float cooling     = uParams.ThermoControl.y;

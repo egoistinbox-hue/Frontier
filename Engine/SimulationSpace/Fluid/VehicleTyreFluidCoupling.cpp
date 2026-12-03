@@ -138,7 +138,7 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
     const float dt = std::clamp(deltaTimeSeconds, 1.0f / 240.0f, 1.0f / 15.0f);
     SimClockSeconds_ += static_cast<double>(dt);
 
-    // 1. Build 4 moving vehicle chassis colliders in Y-up fluid coordinates so smoke parts cleanly around nose, cabin & rear fenders
+    // 1. Project the moving chassis OBB into Y-up fluid coordinates, retaining pitch, roll and yaw.
     const Mathematics::Axis3D fwdWorldZUp = PhysicsSpace::RigidBodyDynamics::RotateByQuaternion(
         chassisOrientZUp, Mathematics::Axis3D{ 1.0f, 0.0f, 0.0f });
     const Mathematics::Axis3D leftWorldZUp = PhysicsSpace::RigidBodyDynamics::RotateByQuaternion(
@@ -149,16 +149,12 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
     ActiveColliderCount_ = 0u;
     if (Config_.EnableChassisColliders)
     {
-        const Mathematics::Axis3D noseSphereZUp   = chassisPosZUp + fwdWorldZUp * 1.45f + upWorldZUp * 0.44f;
-        const Mathematics::Axis3D frontCabinZUp   = chassisPosZUp + fwdWorldZUp * 0.45f + upWorldZUp * 0.62f;
-        const Mathematics::Axis3D rearCabinZUp    = chassisPosZUp - fwdWorldZUp * 0.55f + upWorldZUp * 0.64f;
-        const Mathematics::Axis3D rearDeckZUp     = chassisPosZUp - fwdWorldZUp * 1.48f + upWorldZUp * 0.48f;
-
-        ActiveColliders_[0u] = { WorldZUpToFluidYUp(noseSphereZUp), 0.72f };
-        ActiveColliders_[1u] = { WorldZUpToFluidYUp(frontCabinZUp), 0.86f };
-        ActiveColliders_[2u] = { WorldZUpToFluidYUp(rearCabinZUp),  0.88f };
-        ActiveColliders_[3u] = { WorldZUpToFluidYUp(rearDeckZUp),   0.76f };
-        ActiveColliderCount_ = 4u;
+        ActiveChassisBox_.CentreMeters = WorldZUpToFluidYUp(chassisPosZUp + upWorldZUp * 0.40f);
+        ActiveChassisBox_.Axes = {
+            WorldZUpToFluidYUp(fwdWorldZUp), WorldZUpToFluidYUp(leftWorldZUp), WorldZUpToFluidYUp(upWorldZUp)
+        };
+        ActiveChassisBox_.HalfExtentMeters = { 2.15f, 0.78f, 0.48f };
+        ActiveColliderCount_ = 1u;
     }
 
     // Forward live WorldScene sun direction into the half-res pre-integrated Sun/Zenith Transmittance pass
@@ -177,8 +173,8 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
         chassisPosZUp.Z + halfHeightY - Config_.CellSizeMeters * 0.5f,
         -chassisPosZUp.Y
     };
-    const auto colliderSpan = std::span<const FluidColliderSphere>(ActiveColliders_.data(), ActiveColliderCount_);
-    (void)Executor_.RelocateWorldGrid(HeadlessState_, targetCentreYUp, StepSettings_.Boundary, colliderSpan);
+    const FluidColliderBox* ChassisBox = InspectChassisBox();
+    (void)Executor_.RelocateWorldGrid(HeadlessState_, targetCentreYUp, StepSettings_.Boundary, {}, ChassisBox);
 
     // 3. Build per-wheel contact-patch pyrolysis smoke & tyre fire sources using VehicleHmiPrototype's
     //    hysteresis onset (200W engage, 0.60 release, 0.05/0.08s ramp), tread fling momentum, and wheel-arch rising plumes!
@@ -442,7 +438,7 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
 
     // 5. Step FluidVulkanGpuExecutor (0.00 ms early-out when idle; 30 Hz decoupled compute when active)
     const auto sourceSpan = std::span<const FluidReleaseSourceParameters>(ActiveSources_.data(), ActiveSourceCount_);
-    Executor_.ExecuteStep(HeadlessState_, StepSettings_, sourceSpan, {}, colliderSpan, dt);
+    Executor_.ExecuteStep(HeadlessState_, StepSettings_, sourceSpan, {}, {}, dt, ChassisBox);
 
     // 6. Automatically register / update / remove burning-tyre dynamic GI point lights in WorldSceneSpecification
     uint32_t giLightCount = 0u;

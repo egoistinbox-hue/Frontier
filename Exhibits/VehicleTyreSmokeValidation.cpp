@@ -74,7 +74,191 @@ Frontier::SimulationSpace::PhysicsSpace::WheelCornerReading MakeCorner(
     return w;
 }
 
+void VerifyChassisObstructionCpu()
+{
+    using namespace Frontier::SimulationSpace::Fluid;
+    using namespace Frontier::SimulationSpace::PhysicsSpace;
+    using Frontier::Mathematics::Axis3D;
+
+    std::cout << "\n[Test 5B] Moving Chassis Oriented-Box Obstruction\n";
+    VehicleTyreFluidCoupling Coupling {};
+    VehicleTyreFluidConfiguration Configuration {};
+    Configuration.GridCells = { 12u, 8u, 12u };
+    Check(Coupling.Initialize(Configuration), "Chassis obstruction validation initialized");
+    const auto Rotation = RigidBodyDynamics::NormalizeQuaternion({ 0.12f, 0.18f, 0.31f, 0.92f });
+    const Axis3D ChassisPosition { 10.0f, -7.0f, 1.0f };
+    const std::array<WheelCornerReading, 4> ColdCorners {};
+    Coupling.StepFromVehicleCorners(ChassisPosition, Rotation, {}, ColdCorners, 1.0f / 60.0f);
+    const auto* ChassisBox = Coupling.InspectChassisBox();
+    Check(ChassisBox != nullptr && Coupling.InspectTelemetry().ActiveColliderCount == 1u,
+          "The chassis uses an OBB rather than an overlapping sphere chain");
+    if (ChassisBox == nullptr) return;
+
+    SparseTileBank Coordinates {};
+    Coordinates.ConfigureFixed({ 24u, 16u, 24u }, 0.20f, { 0.0f, 1.5f, 0.0f });
+    const auto PackedBox = Coordinates.BuildVolumeUniforms(FluidBoundaryOrdinal::InfiniteFloor, {}, ChassisBox);
+    Check(PackedBox.LookupOriginCount[3] == FluidBoxColliderEncoding && sizeof(PackedBox) == 160u,
+          "One oriented box occupies the existing 160-byte volume uniform layout");
+    bool AxisQueriesCorrect = true;
+    for (size_t Axis = 0u; Axis < 3u; ++Axis)
+    {
+        for (float Direction : { -1.0f, 1.0f })
+        {
+            auto Interior = ChassisBox->CentreMeters;
+            auto Exterior = Interior;
+            for (size_t Component = 0u; Component < 3u; ++Component)
+            {
+                Interior[Component] += ChassisBox->Axes[Axis][Component] * ChassisBox->HalfExtentMeters[Axis] * Direction * 0.9f;
+                Exterior[Component] += ChassisBox->Axes[Axis][Component] * ChassisBox->HalfExtentMeters[Axis] * Direction * 1.1f;
+            }
+            AxisQueriesCorrect = AxisQueriesCorrect && IsSolidAtFluidWorld(PackedBox, Interior) && !IsSolidAtFluidWorld(PackedBox, Exterior);
+        }
+    }
+    Check(AxisQueriesCorrect, "All six OBB faces respect the chassis pitch, roll and yaw in Y-up coordinates");
+    const auto PreviousCentre = ChassisBox->CentreMeters;
+    Coupling.StepFromVehicleCorners(ChassisPosition + Axis3D{ 20.0f, 0.0f, 0.0f }, Rotation, {}, ColdCorners, 1.0f / 60.0f);
+    const auto MovedBox = Coordinates.BuildVolumeUniforms(FluidBoundaryOrdinal::InfiniteFloor, {}, Coupling.InspectChassisBox());
+    Check(IsSolidAtFluidWorld(MovedBox, Coupling.InspectChassisBox()->CentreMeters) && !IsSolidAtFluidWorld(MovedBox, PreviousCentre),
+          "Translation moves the obstruction without leaving a solid trail");
+
+    FluidColliderBox TransportBox = *Coupling.InspectChassisBox();
+    TransportBox.CentreMeters = { 0.0f, 1.0f, 0.0f };
+    TransportBox.HalfExtentMeters = { 0.65f, 0.28f, 0.45f };
+    FluidCpuSimulationState Simulation {};
+    Simulation.InitializeFixed({ 24u, 16u, 24u }, 0.20f, { 0.0f, 1.5f, 0.0f });
+    FluidReleaseSourceParameters Source {};
+    Source.PositionMeters = TransportBox.CentreMeters;
+    Source.RadiusMeters = 1.5f;
+    Source.Density = 3.0f;
+    Source.Temperature = 0.5f;
+    Source.Fuel = 0.0f;
+    const std::array<FluidReleaseSourceParameters, 1> Sources { Source };
+    FluidStepSettings Settings {};
+    Settings.Boundary = FluidBoundaryOrdinal::InfiniteFloor;
+    Settings.Advection = FluidAdvectionOrdinal::MacCormack;
+    Settings.PressureIterations = 12u;
+    for (uint32_t Tick = 0u; Tick < 3u; ++Tick)
+    {
+        StepFluidSimulationCpu(Simulation, Settings, Sources, {}, {}, 1.0f / 30.0f, &TransportBox);
+    }
+    const auto Volume = Simulation.TileBank.BuildVolumeUniforms(Settings.Boundary, {}, &TransportBox);
+    uint32_t SolidCells = 0u;
+    uint32_t OccupiedFluidCells = 0u;
+    bool SolidFieldsZero = true;
+    for (uint32_t Z = 0u; Z < Simulation.State.Depth; ++Z)
+    {
+        for (uint32_t Y = 0u; Y < Simulation.State.Height; ++Y)
+        {
+            for (uint32_t X = 0u; X < Simulation.State.Width; ++X)
+            {
+                const auto Index = Simulation.State.LinearIndex(X, Y, Z);
+                if (IsSolidAtFluidCell(Volume, { static_cast<int32_t>(X), static_cast<int32_t>(Y), static_cast<int32_t>(Z) }))
+                {
+                    ++SolidCells;
+                    SolidFieldsZero = SolidFieldsZero && Simulation.State.Cells[Index] == std::array<float, 4>{} &&
+                        Simulation.Velocity.Cells[Index] == std::array<float, 4>{};
+                }
+                else if (Simulation.State.Cells[Index][0] > 0.01f)
+                {
+                    ++OccupiedFluidCells;
+                }
+            }
+        }
+    }
+    Check(SolidCells > 20u && SolidFieldsZero, "Injection, transport, thermodynamics and projection keep OBB cells empty and motionless");
+    Check(OccupiedFluidCells > 100u, "Smoke remains in the fluid cells around the OBB");
+
+    const std::array<FluidColliderSphere, 1> Spheres { FluidColliderSphere{ { 0.0f, 1.0f, 0.0f }, 0.5f } };
+    const auto SphereVolume = Coordinates.BuildVolumeUniforms(Settings.Boundary, Spheres);
+    Check(SphereVolume.LookupOriginCount[3] == 1 && IsSolidAtFluidWorld(SphereVolume, Spheres[0].CentreMeters) &&
+          !IsSolidAtFluidWorld(SphereVolume, { 0.6f, 1.0f, 0.0f }), "Existing sphere-only fluid presets retain their encoding");
+    Configuration.EnableChassisColliders = false;
+    Check(Coupling.Initialize(Configuration), "Optional chassis obstruction validation reinitialized");
+    Coupling.StepFromVehicleCorners({}, Rotation, {}, ColdCorners, 1.0f / 60.0f);
+    Check(Coupling.InspectChassisBox() == nullptr && Coupling.InspectTelemetry().ActiveColliderCount == 0u,
+          "Disabling chassis obstruction removes the OBB");
+
+    constexpr uint32_t Width = 240u;
+    constexpr uint32_t Height = 160u;
+    const auto Camera = BuildFluidPerspectiveCamera({ 4.0f, 3.0f, 5.0f }, { 0.0f, 1.0f, 0.0f }, 0.7f, Width, Height);
+    FluidVolumeRenderSettings Optics {};
+    Optics.Steps = 40;
+    Optics.ShadowSteps = 4;
+    Optics.DensityScale = 0.08f;
+    Optics.Absorption = 1.2f;
+    const auto Uniforms = BuildFluidVolumeRaymarchUniforms(Volume, Optics, Camera, false);
+    std::vector<uint8_t> Pixels(Width * Height * 4u, 255u);
+    for (uint32_t Y = 0u; Y < Height; ++Y)
+    {
+        for (uint32_t X = 0u; X < Width; ++X)
+        {
+            const auto Rgba = RenderFluidVolumePixelCpu(Uniforms, Simulation.State, Simulation.Pressure,
+                static_cast<float>(X) + 0.5f, static_cast<float>(Y) + 0.5f);
+            for (size_t Channel = 0u; Channel < 3u; ++Channel)
+            {
+                Pixels[(static_cast<size_t>(Y) * Width + X) * 4u + Channel] =
+                    static_cast<uint8_t>(std::clamp(Rgba[Channel], 0.0f, 1.0f) * 255.0f + 0.5f);
+            }
+        }
+    }
+    Check(Frontier::Codecs::WriteLosslessRgba8PngFile("Exhibits/Images/VehicleTyreFluid/ChassisObstruction.png", Width, Height, Pixels),
+          "CPU oriented-box renderer diagnostic PNG written (not an AutoSpace car capture)");
+}
+
 #if FRONTIER_FLUID_HAS_VULKAN && FRONTIER_SIM_OVERLAY_HAS_VULKAN
+bool ReadNativeFluidWords(
+    Frontier::GeometricRaster::VulkanInterchange& Device,
+    const Frontier::GeometricRaster::DeviceImageResource& Image,
+    std::vector<uint16_t>& Words)
+{
+    Words.clear();
+    const size_t WordCount = static_cast<size_t>(Image.WidthPx) * Image.HeightPx * Image.DepthPx * 4u;
+    auto Staging = Device.AllocateBuffer(WordCount * sizeof(uint16_t), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (Staging.HostAddress == nullptr)
+    {
+        if (Staging.BufferHandle != VK_NULL_HANDLE) Device.ReleaseBuffer(Staging);
+        return false;
+    }
+    VkCommandBuffer Commands = Device.BeginSingleTimeCommands();
+    if (Commands == VK_NULL_HANDLE)
+    {
+        Device.ReleaseBuffer(Staging);
+        return false;
+    }
+    VkImageMemoryBarrier Transfer { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+    Transfer.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
+    Transfer.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    Transfer.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+    Transfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    Transfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    Transfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    Transfer.image = Image.ImageHandle;
+    Transfer.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
+    vkCmdPipelineBarrier(Commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0u, 0u, nullptr, 0u, nullptr, 1u, &Transfer);
+    VkBufferImageCopy Copy {};
+    Copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u };
+    Copy.imageExtent = { Image.WidthPx, Image.HeightPx, Image.DepthPx };
+    vkCmdCopyImageToBuffer(Commands, Image.ImageHandle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, Staging.BufferHandle, 1u, &Copy);
+    Transfer.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    Transfer.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    Transfer.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    Transfer.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    vkCmdPipelineBarrier(Commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        0u, 0u, nullptr, 0u, nullptr, 1u, &Transfer);
+    const uint64_t Signal = Device.DispatchCommandBufferAsync(Commands);
+    const bool Completed = Signal != 0u && Device.AwaitTimelineTick(Signal);
+    if (Completed)
+    {
+        Words.resize(WordCount);
+        std::memcpy(Words.data(), Staging.HostAddress, WordCount * sizeof(uint16_t));
+    }
+    Device.FreeCommandBuffer(Commands);
+    Device.ReleaseBuffer(Staging);
+    return Completed;
+}
+
 void VerifyNativeFluidOcclusion(const std::filesystem::path& ShaderDirectory)
 {
     using namespace Frontier::GeometricRaster;
@@ -303,6 +487,56 @@ void VerifyNativeFluidOcclusion(const std::filesystem::path& ShaderDirectory)
     Check(Solver.InspectVolumeGpuFeed().CentreMeters[0] > Feed.CentreMeters[0] + 0.5f,
           "The published centre advances only after the texture shift is submitted");
     (void)Device.AwaitTimelineTick(Solver.InspectVolumeGpuFeed().LastSubmittedTimeline);
+    Solver.SetFixedStepRateHz(0.0f);
+    FluidColliderBox SolidBox {};
+    SolidBox.CentreMeters = { -0.80f, 0.55f, 0.0f };
+    SolidBox.Axes = {{ { 0.8f, 0.0f, 0.6f }, { 0.0f, 1.0f, 0.0f }, { -0.6f, 0.0f, 0.8f } }};
+    SolidBox.HalfExtentMeters = { 0.65f, 0.35f, 0.40f };
+    for (uint32_t Tick = 0u; Tick < 4u; ++Tick)
+    {
+        Solver.ExecuteStep(UnusedCpuFallback, Settings, Sources, {}, {}, 1.0f / 30.0f, &SolidBox);
+    }
+    const auto ObstructedFeed = Solver.InspectVolumeGpuFeed();
+    (void)Device.AwaitTimelineTick(ObstructedFeed.LastSubmittedTimeline);
+    std::vector<uint16_t> StateWords;
+    std::vector<uint16_t> VelocityWords;
+    const bool StateRead = ReadNativeFluidWords(Device, Solver.InspectActiveStateImage(), StateWords);
+    const bool VelocityRead = ReadNativeFluidWords(Device, Solver.InspectActiveVelocityImage(), VelocityWords);
+    Check(StateRead && VelocityRead, "Native OBB scalar and velocity fields read back for CPU/Slang solid-cell agreement");
+    if (StateRead && VelocityRead)
+    {
+        SparseTileBank Coordinates {};
+        Coordinates.ConfigureFixed(ObstructedFeed.GridCells, ObstructedFeed.CellSizeMeters, ObstructedFeed.CentreMeters);
+        const auto Volume = Coordinates.BuildVolumeUniforms(Settings.Boundary, {}, &SolidBox);
+        uint32_t SolidCells = 0u;
+        uint32_t OccupiedCells = 0u;
+        bool SolidFieldsZero = true;
+        for (uint32_t Z = 0u; Z < ObstructedFeed.GridCells[2]; ++Z)
+        {
+            for (uint32_t Y = 0u; Y < ObstructedFeed.GridCells[1]; ++Y)
+            {
+                for (uint32_t X = 0u; X < ObstructedFeed.GridCells[0]; ++X)
+                {
+                    const size_t Word = ((static_cast<size_t>(Z) * ObstructedFeed.GridCells[1] + Y) * ObstructedFeed.GridCells[0] + X) * 4u;
+                    if (IsSolidAtFluidCell(Volume, { static_cast<int32_t>(X), static_cast<int32_t>(Y), static_cast<int32_t>(Z) }))
+                    {
+                        ++SolidCells;
+                        for (size_t Channel = 0u; Channel < 4u; ++Channel)
+                        {
+                            SolidFieldsZero = SolidFieldsZero && (StateWords[Word + Channel] & 0x7fffu) == 0u &&
+                                (VelocityWords[Word + Channel] & 0x7fffu) == 0u;
+                        }
+                    }
+                    else if ((StateWords[Word] & 0x7fffu) != 0u)
+                    {
+                        ++OccupiedCells;
+                    }
+                }
+            }
+        }
+        Check(SolidCells > 20u && SolidFieldsZero, "Native Slang transport leaves every CPU-classified OBB cell empty and motionless");
+        Check(OccupiedCells > 100u, "Native fluid remains active outside the OBB");
+    }
     Optics.TeardownOverlay();
     Solver.Teardown();
     Device.ReleaseImage2D(PositionImage);
@@ -499,7 +733,7 @@ int main(int ArgumentCount, char** Arguments)
         Check(telBurn.FluidActive, "FluidActive transitions true during burnout/fire");
         Check(telBurn.ActiveSmokeWheels == 2u, "Both smoking rear tyres coupled (ActiveSmokeWheels == 2)");
         Check(telBurn.ActiveFireWheels == 2u, "Both burning rear tyres coupled (ActiveFireWheels == 2)");
-        Check(telBurn.ActiveColliderCount == 4u, "4 moving vehicle chassis colliders active");
+        Check(telBurn.ActiveColliderCount == 1u, "One moving chassis OBB obstructs the fluid");
         Check(telBurn.FluidStepCount >= 5ull, "30 Hz fluid cadence stepped smoothly during 60 Hz ticks");
         Check(telBurn.RelocationCount > 0ull, "Infinite world-space grid relocated by whole cells as car turned");
         Check(telBurn.ResidentSparseTiles > 0u, "SparseTileBank pinned active world tiles");
@@ -743,6 +977,8 @@ int main(int ArgumentCount, char** Arguments)
         Check(Feed.SunGridCells == std::array<uint32_t, 3>{ 6u, 4u, 6u }, "The native solver publishes half-resolution sunlight dimensions");
         Check(!Feed.GpuResident && Feed.StateViewHandle == 0u, "CPU-only validation never claims a resident GPU volume");
     }
+
+    VerifyChassisObstructionCpu();
 
     if (ArgumentCount > 1 && std::string_view(Arguments[1]) == "--gpu")
     {

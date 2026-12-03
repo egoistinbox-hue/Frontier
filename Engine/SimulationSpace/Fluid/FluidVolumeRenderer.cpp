@@ -367,17 +367,57 @@ std::array<float, 4> RenderFluidVolumePixelCpu(
         sceneDepth = t;
     }
 
-    const int32_t colliderCount = std::min(u.Volume.LookupOriginCount[3], static_cast<int32_t>(kMaximumFluidColliders));
+    const bool BoxCollider = (u.Volume.LookupOriginCount[3] == FluidBoxColliderEncoding);
+    const int32_t colliderCount = BoxCollider ? 1 : std::min(u.Volume.LookupOriginCount[3], static_cast<int32_t>(kMaximumFluidColliders));
     const std::array<float, 3> lightDir { u.LightDirectionIntensity[0], u.LightDirectionIntensity[1], u.LightDirectionIntensity[2] };
     for (int32_t i = 0; i < colliderCount && !transparent; ++i)
     {
         const std::array<float, 3> sc { u.Volume.Colliders[i][0], u.Volume.Colliders[i][1], u.Volume.Colliders[i][2] };
         const float sr = u.Volume.Colliders[i][3];
-        const float t = IntersectSphereCpu(origin, direction, sc, sr);
+        float t = -1.0f;
+        std::array<float, 3> n {};
+        if (BoxCollider)
+        {
+            const std::array<float, 3> Offset { origin[0] - sc[0], origin[1] - sc[1], origin[2] - sc[2] };
+            std::array<float, 3> LocalOrigin {};
+            std::array<float, 3> LocalDirection {};
+            std::array<float, 3> Extent {};
+            for (size_t Axis = 0u; Axis < 3u; ++Axis)
+            {
+                const auto& Direction = u.Volume.Colliders[Axis + 1u];
+                LocalOrigin[Axis] = Offset[0] * Direction[0] + Offset[1] * Direction[1] + Offset[2] * Direction[2];
+                LocalDirection[Axis] = direction[0] * Direction[0] + direction[1] * Direction[1] + direction[2] * Direction[2];
+                Extent[Axis] = Direction[3];
+            }
+            const auto Span = IntersectBoxCpu(LocalOrigin, LocalDirection,
+                { -Extent[0], -Extent[1], -Extent[2] }, Extent);
+            if (Span[1] >= std::max(0.0f, Span[0]))
+            {
+                t = (Span[0] > 0.0f) ? Span[0] : Span[1];
+                float MinimumFaceDistance = 1.0e9f;
+                for (size_t Axis = 0u; Axis < 3u; ++Axis)
+                {
+                    const float Coordinate = LocalOrigin[Axis] + LocalDirection[Axis] * t;
+                    const float FaceDistance = std::fabs(std::fabs(Coordinate) - Extent[Axis]);
+                    if (FaceDistance < MinimumFaceDistance)
+                    {
+                        MinimumFaceDistance = FaceDistance;
+                        const auto& Direction = u.Volume.Colliders[Axis + 1u];
+                        const float Sign = (Coordinate < 0.0f) ? -1.0f : 1.0f;
+                        n = { Direction[0] * Sign, Direction[1] * Sign, Direction[2] * Sign };
+                    }
+                }
+            }
+        }
+        else
+        {
+            t = IntersectSphereCpu(origin, direction, sc, sr);
+            n = Frontier::Mathematics::NormalizeVector3({
+                origin[0] + direction[0] * t - sc[0], origin[1] + direction[1] * t - sc[1], origin[2] + direction[2] * t - sc[2]
+            });
+        }
         if (t > 0.0f && t < sceneDepth)
         {
-            const std::array<float, 3> hit { origin[0] + direction[0] * t, origin[1] + direction[1] * t, origin[2] + direction[2] * t };
-            const auto n = Frontier::Mathematics::NormalizeVector3({ hit[0] - sc[0], hit[1] - sc[1], hit[2] - sc[2] });
             const float diffuse = std::max(Frontier::Mathematics::EvaluateDot3(n, lightDir), 0.0f);
             const float rim = std::pow(1.0f - std::max(Frontier::Mathematics::EvaluateDot3(n, { -direction[0], -direction[1], -direction[2] }), 0.0f), 3.0f);
             const std::array<float, 3> baseCol = (i == selSphere)

@@ -100,6 +100,11 @@ void ComputeEntry(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
     int3 cell = int3(dispatchThreadId);
     if (!CellInsideDense(uParams.Volume, cell)) return;
+    if (SolidAtCell(uParams.Volume, cell))
+    {
+        gOutput[cell] = float4(0.0, 0.0, 0.0, 0.0);
+        return;
+    }
 
     float3 world    = WorldFromCell(uParams.Volume, float3(cell) + 0.5);
     float4 value    = FetchCellDense(gTarget, uParams.Volume, cell);

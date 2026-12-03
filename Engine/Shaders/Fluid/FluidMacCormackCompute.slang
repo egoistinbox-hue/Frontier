@@ -35,6 +35,11 @@ void ComputeEntry(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
     int3 cell = int3(dispatchThreadId);
     if (!CellInsideDense(uParams.Volume, cell)) return;
+    if (SolidAtCell(uParams.Volume, cell))
+    {
+        gOutput[cell] = float4(0.0, 0.0, 0.0, 0.0);
+        return;
+    }
 
     float dt          = uParams.MacCormackParams.x;
     float dissipation = uParams.MacCormackParams.y;

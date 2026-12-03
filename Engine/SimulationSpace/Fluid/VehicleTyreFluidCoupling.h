@@ -41,7 +41,7 @@ struct VehicleTyreFluidConfiguration
     float                   WakeSlipstreamGain   = 0.35f;           // [-]   - Chassis rear slipstream wake strength
     float                   VorticityConfinement = 2.65f;           // [-]   - Crisp rolling drift curl vortices
     float                   WheelArchPlumeShare  = 0.35f;           // [-]   - VehicleHmiPrototype secondary rising wheel-arch plume ratio
-    bool                    EnableChassisColliders = true;          // [-]   - 4 moving chassis sphere colliders parting smoke around bodywork
+    bool                    EnableChassisColliders = true;          // [-]   - Moving chassis OBB parts smoke around bodywork
     bool                    EnableGiFireLights   = true;            // [-]   - Register burning tyre lights into WorldSceneSpecification
     bool                    EnableIdleEarlyOut   = true;            // [-]   - 0.00 ms GPU & CPU when no tyre is smoking/burning
     bool                    UseMacCormack        = true;            // [-]   - 2nd-order MacCormack advection for sharper curling plumes
@@ -129,9 +129,9 @@ public:
     {
         return std::span<const FluidReleaseSourceParameters>(ActiveSources_.data(), ActiveSourceCount_);
     }
-    [[nodiscard]] std::span<const FluidColliderSphere> InspectLastColliders() const noexcept
+    [[nodiscard]] const FluidColliderBox* InspectChassisBox() const noexcept
     {
-        return std::span<const FluidColliderSphere>(ActiveColliders_.data(), ActiveColliderCount_);
+        return (ActiveColliderCount_ != 0u) ? &ActiveChassisBox_ : nullptr;
     }
 
     /// Right-handed isometric coordinate helpers: Frontier World (Z-up) <-> Fluid Solver (Y-up) (det = +1, zero mirror!).
@@ -153,7 +153,7 @@ private:
     FluidCpuSimulationState                           HeadlessState_      {};
     VehicleTyreFluidTelemetry                         Telemetry_          {};
     std::array<FluidReleaseSourceParameters, 6u>      ActiveSources_      {};
-    std::array<FluidColliderSphere, 4u>               ActiveColliders_    {};
+    FluidColliderBox                                  ActiveChassisBox_   {};
     uint32_t                                          ActiveSourceCount_  = 0u;
     uint32_t                                          ActiveColliderCount_ = 0u;
     std::array<bool, 4u>                              PrevBlowoutActive_  { false, false, false, false };

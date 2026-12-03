@@ -234,16 +234,51 @@ float4 FragmentEntry(FullscreenVertexOutput input) : SV_Target0
         }
     }
 
-    int colliderCount = min(uParams.Volume.LookupOriginCount.w, kMaxFluidColliders);
+    bool BoxCollider = (uParams.Volume.LookupOriginCount.w == FluidBoxColliderEncoding);
+    int colliderCount = BoxCollider ? 1 : min(uParams.Volume.LookupOriginCount.w, kMaxFluidColliders);
     float3 lightDir = uParams.LightDirectionIntensity.xyz;
     for (int i = 0; i < kMaxFluidColliders; ++i)
     {
         if (i >= colliderCount || transparent == 1) break;
-        float t = IntersectSphere(origin, direction, uParams.Volume.Colliders[i].xyz, uParams.Volume.Colliders[i].w);
+        float t = -1.0;
+        float3 n = float3(0.0, 0.0, 0.0);
+        if (BoxCollider)
+        {
+            float3 Offset = origin - uParams.Volume.Colliders[0].xyz;
+            float3 LocalOrigin;
+            float3 LocalDirection;
+            float3 Extent;
+            for (int Axis = 0; Axis < 3; ++Axis)
+            {
+                float4 Direction = uParams.Volume.Colliders[Axis + 1];
+                LocalOrigin[Axis] = dot(Offset, Direction.xyz);
+                LocalDirection[Axis] = dot(direction, Direction.xyz);
+                Extent[Axis] = Direction.w;
+            }
+            float2 Span = IntersectBox(LocalOrigin, LocalDirection, -Extent, Extent);
+            if (Span.y >= max(0.0, Span.x))
+            {
+                t = (Span.x > 0.0) ? Span.x : Span.y;
+                float MinimumFaceDistance = 1.0e9;
+                for (int Axis = 0; Axis < 3; ++Axis)
+                {
+                    float Coordinate = LocalOrigin[Axis] + LocalDirection[Axis] * t;
+                    float FaceDistance = abs(abs(Coordinate) - Extent[Axis]);
+                    if (FaceDistance < MinimumFaceDistance)
+                    {
+                        MinimumFaceDistance = FaceDistance;
+                        n = uParams.Volume.Colliders[Axis + 1].xyz * ((Coordinate < 0.0) ? -1.0 : 1.0);
+                    }
+                }
+            }
+        }
+        else
+        {
+            t = IntersectSphere(origin, direction, uParams.Volume.Colliders[i].xyz, uParams.Volume.Colliders[i].w);
+            n = normalize(origin + direction * t - uParams.Volume.Colliders[i].xyz);
+        }
         if (t > 0.0 && t < sceneDepth)
         {
-            float3 hit = origin + direction * t;
-            float3 n = normalize(hit - uParams.Volume.Colliders[i].xyz);
             float diffuse = max(dot(n, lightDir), 0.0);
             float rim = pow(1.0 - max(dot(n, -direction), 0.0), 3.0);
             float3 baseCol = (i == selectedCollider) ? float3(0.86, 0.72, 0.36) : float3(0.42, 0.44, 0.50);

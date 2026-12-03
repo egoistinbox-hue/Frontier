@@ -222,6 +222,12 @@ void RunFluidAdvectCpu(
         {
             for (uint32_t x = 0u; x < W; ++x)
             {
+                if (IsSolidAtFluidCell(uniforms.Volume, {
+                    static_cast<int32_t>(x), static_cast<int32_t>(y), static_cast<int32_t>(z) }))
+                {
+                    output.Cells[output.LinearIndex(static_cast<int32_t>(x), static_cast<int32_t>(y), static_cast<int32_t>(z))] = {};
+                    continue;
+                }
                 const float cx = static_cast<float>(x) + 0.5f;
                 const float cy = static_cast<float>(y) + 0.5f;
                 const float cz = static_cast<float>(z) + 0.5f;
@@ -272,6 +278,11 @@ void RunFluidMacCormackCpu(
                 const int32_t ix = static_cast<int32_t>(x);
                 const int32_t iy = static_cast<int32_t>(y);
                 const int32_t iz = static_cast<int32_t>(z);
+                if (IsSolidAtFluidCell(uniforms.Volume, { ix, iy, iz }))
+                {
+                    output.Cells[output.LinearIndex(ix, iy, iz)] = {};
+                    continue;
+                }
                 const float cx = static_cast<float>(x) + 0.5f;
                 const float cy = static_cast<float>(y) + 0.5f;
                 const float cz = static_cast<float>(z) + 0.5f;
@@ -384,6 +395,11 @@ void RunFluidInjectCpu(
                     static_cast<float>(y) + 0.5f,
                     static_cast<float>(z) + 0.5f
                 });
+                if (IsSolidAtFluidWorld(uniforms.Volume, world))
+                {
+                    output.Cells[output.LinearIndex(ix, iy, iz)] = {};
+                    continue;
+                }
                 auto value = target.FetchClamped(ix, iy, iz);
 
                 for (int32_t i = 0; i < count; ++i)
@@ -703,6 +719,11 @@ void RunFluidThermodynamicsCpu(
                 const int32_t iy = static_cast<int32_t>(y);
                 const int32_t iz = static_cast<int32_t>(z);
 
+                if (IsSolidAtFluidCell(uniforms.Volume, { ix, iy, iz }))
+                {
+                    outputState.Cells[outputState.LinearIndex(ix, iy, iz)] = {};
+                    continue;
+                }
                 const auto st = state.FetchClamped(ix, iy, iz);
                 const float sponge = EvaluateOutflowSpongeCpu(uniforms.Volume, ix, iy, iz);
                 float density     = st[0] * sponge;
@@ -1036,9 +1057,10 @@ void StepFluidSimulationCpu(
     const std::span<const FluidReleaseSourceParameters> sources,
     const std::span<const Frontier::SimulationSpace::ForceFields::ForceModelGpuRecord> forceRecords,
     const std::span<const FluidColliderSphere> colliders,
-    const float deltaTimeSeconds)
+    const float deltaTimeSeconds,
+    const FluidColliderBox* SolidBox)
 {
-    const auto volU = sim.TileBank.BuildVolumeUniforms(settings.Boundary, colliders);
+    const auto volU = sim.TileBank.BuildVolumeUniforms(settings.Boundary, colliders, SolidBox);
     const float simTime = static_cast<float>(sim.SimulationTime);
 
     // 1. Release source injection into velocity (mode 0) & scalar state (mode 1)
@@ -1123,7 +1145,8 @@ bool RelocateFluidSimulationCpu(
     FluidCpuSimulationState& sim,
     const std::array<float, 3>& targetMeters,
     const FluidBoundaryOrdinal boundary,
-    const std::span<const FluidColliderSphere> colliders)
+    const std::span<const FluidColliderSphere> colliders,
+    const FluidColliderBox* SolidBox)
 {
     const float cellSize = std::max(sim.TileBank.QueryCellSizeMeters(), 1.0e-5f);
     const uint32_t tileCells = (sim.WorldTileCells > 0u) ? sim.WorldTileCells : 1u;
@@ -1154,7 +1177,7 @@ bool RelocateFluidSimulationCpu(
         return true;
     }
 
-    const auto volU = sim.TileBank.BuildVolumeUniforms(boundary, colliders);
+    const auto volU = sim.TileBank.BuildVolumeUniforms(boundary, colliders, SolidBox);
     FluidGradientShiftUniformBlock shiftU { volU, { reloc.ShiftCells[0], reloc.ShiftCells[1], reloc.ShiftCells[2], 0 }, { 2, 3, 0, 0 } };
 
     RunFluidShiftCpu(shiftU, sim.Velocity, sim.ScratchA);
@@ -1294,7 +1317,8 @@ bool FluidVulkanGpuExecutor::RelocateWorldGrid(
     FluidCpuSimulationState& headlessFallbackState,
     const std::array<float, 3>& targetWorldMeters,
     FluidBoundaryOrdinal boundary,
-    std::span<const FluidColliderSphere> colliders) noexcept
+    std::span<const FluidColliderSphere> colliders,
+    const FluidColliderBox* SolidBox) noexcept
 {
     if (!Initialized_) return false;
 
@@ -1346,7 +1370,7 @@ bool FluidVulkanGpuExecutor::RelocateWorldGrid(
         headlessFallbackState.State.Height == GridCells_[1] &&
         headlessFallbackState.State.Depth == GridCells_[2])
     {
-        (void)RelocateFluidSimulationCpu(headlessFallbackState, targetWorldMeters, boundary, colliders);
+        (void)RelocateFluidSimulationCpu(headlessFallbackState, targetWorldMeters, boundary, colliders, SolidBox);
     }
     return true;
 }
@@ -1357,7 +1381,8 @@ void FluidVulkanGpuExecutor::ExecuteStep(
     std::span<const FluidReleaseSourceParameters> sources,
     std::span<const Frontier::SimulationSpace::ForceFields::ForceModelGpuRecord> forceRecords,
     std::span<const FluidColliderSphere> colliders,
-    float deltaTimeSeconds)
+    float deltaTimeSeconds,
+    const FluidColliderBox* SolidBox)
 {
     if (!Initialized_ || deltaTimeSeconds <= 0.0f) return;
 
@@ -1430,7 +1455,7 @@ void FluidVulkanGpuExecutor::ExecuteStep(
     if (GpuLiveReady_ && Interchange_ != nullptr && Interchange_->Ready())
     {
         // Real Async Vulkan 1.2 3D texture compute path: ZERO StepFluidSimulationCpu call, ZERO mid-frame stall!
-        DispatchGpuAsync(settings, sources, forceRecords, colliders, stepDt);
+        DispatchGpuAsync(settings, sources, forceRecords, colliders, stepDt, SolidBox);
         (void)OccupancyReadbackRing_.PollNonBlocking();
         Telemetry_.Route             = FluidExecutionRoute::VulkanComputeGpu;
         Telemetry_.RealGpuDispatched = true;
@@ -1440,7 +1465,7 @@ void FluidVulkanGpuExecutor::ExecuteStep(
 #endif
 
     // Strict headless CPU fallback ONLY when VulkanInterchange is unavailable/unready
-    StepFluidSimulationCpu(headlessFallbackState, settings, sources, forceRecords, colliders, stepDt);
+    StepFluidSimulationCpu(headlessFallbackState, settings, sources, forceRecords, colliders, stepDt, SolidBox);
     Telemetry_.Route             = FluidExecutionRoute::HeadlessCpuMirror;
     Telemetry_.RealGpuDispatched = false;
     Telemetry_.CompletedTicks   += 1ull;
@@ -1836,7 +1861,8 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
     std::span<const FluidReleaseSourceParameters> sources,
     std::span<const Frontier::SimulationSpace::ForceFields::ForceModelGpuRecord> forceRecords,
     std::span<const FluidColliderSphere> colliders,
-    float deltaTimeSeconds) noexcept
+    float deltaTimeSeconds,
+    const FluidColliderBox* SolidBox) noexcept
 {
     using namespace GeometricRaster;
     RetireCompletedCommandBuffersNonBlocking();
@@ -1862,11 +1888,7 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
     FluidVolumeUniformBlock vol {};
     vol.GridBoundary       = { static_cast<int32_t>(GridCells_[0]), static_cast<int32_t>(GridCells_[1]), static_cast<int32_t>(GridCells_[2]), static_cast<int32_t>(settings.Boundary) };
     vol.GridCentreCellSize = { CentreMeters_[0], CentreMeters_[1], CentreMeters_[2], CellSizeMeters_ };
-    vol.LookupOriginCount[3] = static_cast<int32_t>(std::min<size_t>(colliders.size(), 4u));
-    for (size_t i = 0u; i < std::min<size_t>(colliders.size(), 4u); ++i)
-    {
-        vol.Colliders[i] = { colliders[i].CentreMeters[0], colliders[i].CentreMeters[1], colliders[i].CentreMeters[2], colliders[i].RadiusMeters };
-    }
+    EncodeFluidColliderUniforms(vol, colliders, SolidBox);
 
     if (!forceRecords.empty() && BufForceRecords_.HostAddress != nullptr)
     {

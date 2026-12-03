@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -35,7 +36,8 @@ inline constexpr int32_t  kLookupExtentY         = 16;        // [-] - Sparse ti
 inline constexpr int32_t  kLookupExtentZ         = 64;        // [-] - Sparse tile lookup Z span (64x16x64)
 inline constexpr size_t   kLookupTexelCount      = 64u * 16u * 64u; // 65536 texels (64 x 1024)
 inline constexpr int32_t  kSparseOutsideCell     = -1000000;  // [-] - Sentinel cell for inactive atlas pixels
-inline constexpr uint32_t kMaximumFluidColliders = 4u;        // [-] - Analytic sphere collider slots in ColliderChunk
+inline constexpr uint32_t kMaximumFluidColliders = 4u;        // [-] - Four spheres, or one oriented box in the same four words
+inline constexpr int32_t  FluidBoxColliderEncoding = -1;      // [-] - LookupOriginCount.w selects oriented-box packing
 inline constexpr uint32_t kMaximumReleaseSources = 6u;        // [-] - ReleaseSource slots in InjectFragment (MAX_EMITTERS = 6)
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -119,6 +121,15 @@ struct FluidColliderSphere
     float                RadiusMeters = 0.5f;
 };
 
+struct FluidColliderBox
+{
+    std::array<float, 3>                CentreMeters     { 0.0f, 0.0f, 0.0f }; // [m] - Box centre in fluid Y-up coordinates
+    std::array<std::array<float, 3>, 3> Axes             {{
+        { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }
+    }};                                                                      // [-] - Orthonormal world-space box axes
+    std::array<float, 3>                HalfExtentMeters { 1.0f, 1.0f, 1.0f }; // [m] - Extent along each box axis
+};
+
 /// 1:1 native representation of FluidEditor's Gas Domain parameters (ForceGeneratorCatalog.js L405-L441).
 struct FluidRegionParameters
 {
@@ -165,10 +176,12 @@ struct alignas(16) FluidVolumeUniformBlock
     std::array<int32_t, 4>              CellOriginSparse   { -24, -48, -24, 0 };   // xyz = uCellOrigin, w = isSparse (0/1)
     std::array<int32_t, 4>              AtlasTilesTexSize  { 7, 7, 336, 672 };     // xy = uTiles, zw = uTexSize
     std::array<int32_t, 4>              SparseLayout       { 24, 7, 5, 5 };        // x = uTileCells, y = uSlotsX, z = uSliceCols, w = uSliceRows
-    std::array<int32_t, 4>              LookupOriginCount  { -32, 0, -32, 0 };     // xyz = uLookupOrigin, w = uColliderCount (0..4)
-    std::array<std::array<float, 4>, 4> Colliders          {};                     // xyz = world centre, w = radius
+    std::array<int32_t, 4>              LookupOriginCount  { -32, 0, -32, 0 };     // xyz = uLookupOrigin, w = sphere count (0..4) or oriented box (-1)
+    std::array<std::array<float, 4>, 4> Colliders          {};                     // Spheres: centre/radius; box: centre + three axis/half-extent words
 };
 static_assert(sizeof(FluidVolumeUniformBlock) == 160u, "FluidVolumeUniformBlock must be 160 bytes");
+static_assert(offsetof(FluidVolumeUniformBlock, LookupOriginCount) == 80u);
+static_assert(offsetof(FluidVolumeUniformBlock, Colliders) == 96u);
 
 //------------------------------------------------------------------------------------------------------------------------
 //                                             GRID RESOLUTION HELPERS

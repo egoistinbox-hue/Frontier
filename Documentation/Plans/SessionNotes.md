@@ -25,3 +25,32 @@ The removed `VehiclePlumeSpace` remains removed. This is an intermediate milesto
 
 The native test is available as `VehicleTyreSmokeValidation --gpu <CompiledShadersDirectory>`;
 without `--gpu` it performs CPU validation only. Render readback now selects the actual compute output image.
+
+### Chassis obstruction decision
+
+*Change risk: ✔️ = lowest; geometric accuracy: ⭐⭐⭐ = exact oriented box.*
+
+| Encoding | Geometric accuracy | Uniform/layout change risk | Decision |
+| :--- | :--- | :--- | :--- |
+| Four overlapping spheres | ⭐ | ✔️ | Replaced: does not meet the approved OBB requirement |
+| One OBB occupying the existing four `float4` collider words | ⭐⭐⭐ | ✔️ | Selected: negative collider-count tag, centre + three axes with half-extents |
+| Larger per-collider uniform array | ⭐⭐⭐ | 🚩 | Not needed for AutoSpace's single chassis |
+
+Sphere presets retain their positive-count encoding. CPU and Slang must use the same OBB packing and solid-cell test;
+the optional box takes precedence over spheres for a call. No separate solver or volume-format expansion is introduced.
+
+### Moving OBB milestone — implemented
+
+| Check | Observed result |
+| :--- | :--- |
+| Chassis obstruction | One translated/rotated OBB; pitch, roll and yaw retained across the Z-up → Y-up conversion |
+| Compatibility | Four sphere words reused; volume **160 B**, injection **560 B**, sunlight **208 B** unchanged; sphere presets remain supported |
+| Solid-cell behavior | Source injection, advection, MacCormack correction, thermodynamics and pressure projection keep solid cells empty/motionless |
+| CPU exhibit | **80 passed, 0 failed** |
+| SwiftShader Vulkan exhibit | **105 passed, 0 failed**, including readback of scalar/velocity fields against CPU-classified OBB cells |
+| Slang compilation | **28 entrypoints compiled**, including all 17 compute programs and legacy optical/overlay programs |
+| Image | [CPU box-render diagnostic](../../Exhibits/Images/VehicleTyreFluid/ChassisObstruction.png) — not an AutoSpace car capture |
+| Remaining verification | Physical-GPU timing, full AutoSpace car viewport comparison, and whole-project Linux build diagnostics |
+
+SwiftShader reported an unsupported-capability warning (`4427`) while initializing a legacy graphics program;
+the compute assertions passed. A Vulkan validation-layer run is not claimed.

@@ -1141,29 +1141,16 @@ void StepFluidSimulationCpu(
     sim.StepCount += 1u;
 }
 
-bool RelocateFluidSimulationCpu(
+namespace
+{
+
+bool ShiftFluidFieldsCpu(
     FluidCpuSimulationState& sim,
-    const std::array<float, 3>& targetMeters,
+    const SparseTileRelocationResult& reloc,
     const FluidBoundaryOrdinal boundary,
     const std::span<const FluidColliderSphere> colliders,
     const FluidColliderBox* SolidBox)
 {
-    const float cellSize = std::max(sim.TileBank.QueryCellSizeMeters(), 1.0e-5f);
-    const uint32_t tileCells = (sim.WorldTileCells > 0u) ? sim.WorldTileCells : 1u;
-    const float tileWorld = static_cast<float>(tileCells) * cellSize;
-    const auto oldCentre = sim.TileBank.QueryGridCentre();
-    const std::array<float, 3> newCentre {
-        std::round(targetMeters[0] / tileWorld) * tileWorld,
-        std::round(targetMeters[1] / tileWorld) * tileWorld,
-        std::round(targetMeters[2] / tileWorld) * tileWorld
-    };
-    const std::array<int32_t, 3> shift {
-        static_cast<int32_t>(std::lround((newCentre[0] - oldCentre[0]) / cellSize)),
-        static_cast<int32_t>(std::lround((newCentre[1] - oldCentre[1]) / cellSize)),
-        static_cast<int32_t>(std::lround((newCentre[2] - oldCentre[2]) / cellSize))
-    };
-
-    const auto reloc = sim.TileBank.RelocateFixedWindow(shift, newCentre);
     if (!reloc.Moved)
     {
         return false;
@@ -1190,6 +1177,34 @@ bool RelocateFluidSimulationCpu(
     std::swap(sim.Pressure, sim.ScratchA);
 
     return true;
+}
+
+} // namespace
+
+bool RelocateFluidSimulationCpu(
+    FluidCpuSimulationState& sim,
+    const std::array<float, 3>& targetMeters,
+    const FluidBoundaryOrdinal boundary,
+    const std::span<const FluidColliderSphere> colliders,
+    const FluidColliderBox* SolidBox)
+{
+    const float cellSize = std::max(sim.TileBank.QueryCellSizeMeters(), 1.0e-5f);
+    const uint32_t tileCells = (sim.WorldTileCells > 0u) ? sim.WorldTileCells : 1u;
+    const float tileWorld = static_cast<float>(tileCells) * cellSize;
+    const auto oldCentre = sim.TileBank.QueryGridCentre();
+    const std::array<float, 3> newCentre {
+        std::round(targetMeters[0] / tileWorld) * tileWorld,
+        std::round(targetMeters[1] / tileWorld) * tileWorld,
+        std::round(targetMeters[2] / tileWorld) * tileWorld
+    };
+    const std::array<int32_t, 3> shift {
+        static_cast<int32_t>(std::lround((newCentre[0] - oldCentre[0]) / cellSize)),
+        static_cast<int32_t>(std::lround((newCentre[1] - oldCentre[1]) / cellSize)),
+        static_cast<int32_t>(std::lround((newCentre[2] - oldCentre[2]) / cellSize))
+    };
+
+    const auto reloc = sim.TileBank.RelocateFixedWindow(shift, newCentre);
+    return ShiftFluidFieldsCpu(sim, reloc, boundary, colliders, SolidBox);
 }
 
 float MeasureMaxFluidDivergenceCpu(
@@ -1308,6 +1323,10 @@ void FluidVulkanGpuExecutor::Teardown() noexcept
     PendingShiftActive_  = false;
     StepAccumulatorSec_  = 0.0f;
     ActiveFluidTimerSec_ = 0.0f;
+    ResidentClearPending_ = false;
+    PresentationOrdinal_ = 0u;
+    PresentationLimitEnabled_ = false;
+    PresentationStepUsed_ = false;
     Telemetry_    = {};
     Initialized_  = false;
     GpuLiveReady_ = false;
@@ -1370,9 +1389,20 @@ bool FluidVulkanGpuExecutor::RelocateWorldGrid(
         headlessFallbackState.State.Height == GridCells_[1] &&
         headlessFallbackState.State.Depth == GridCells_[2])
     {
-        (void)RelocateFluidSimulationCpu(headlessFallbackState, targetWorldMeters, boundary, colliders, SolidBox);
+        const auto Relocation = headlessFallbackState.TileBank.RelocateFixedWindow(shift, CentreMeters_);
+        (void)ShiftFluidFieldsCpu(headlessFallbackState, Relocation, boundary, colliders, SolidBox);
     }
     return true;
+}
+
+void FluidVulkanGpuExecutor::ConfigurePresentationOrdinal(const uint64_t Ordinal) noexcept
+{
+    if (!PresentationLimitEnabled_ || PresentationOrdinal_ != Ordinal)
+    {
+        PresentationOrdinal_ = Ordinal;
+        PresentationStepUsed_ = false;
+    }
+    PresentationLimitEnabled_ = true;
 }
 
 void FluidVulkanGpuExecutor::ExecuteStep(
@@ -1427,6 +1457,7 @@ void FluidVulkanGpuExecutor::ExecuteStep(
     if (IdleEarlyOutEnabled_ && ActiveFluidTimerSec_ <= 0.0f)
     {
         Telemetry_.IdleSkippedTicks += 1ull;
+        ResidentClearPending_ = (Telemetry_.CompletedTicks != 0u);
         PendingShiftCells_  = { 0, 0, 0 };
         PendingShiftActive_ = false;
         return;
@@ -1443,9 +1474,18 @@ void FluidVulkanGpuExecutor::ExecuteStep(
             Telemetry_.IdleSkippedTicks += 1ull;
             return;
         }
-        StepAccumulatorSec_ -= fixedPeriod;
         stepDt = fixedPeriod;
     }
+    if (PresentationLimitEnabled_ && PresentationStepUsed_)
+    {
+        Telemetry_.IdleSkippedTicks += 1ull;
+        return;
+    }
+    if (FixedStepRateHz_ > 1.0f)
+    {
+        StepAccumulatorSec_ -= stepDt;
+    }
+    PresentationStepUsed_ = true;
 
     SimTime_ += static_cast<double>(stepDt);
     const uint32_t nextSlot = (Telemetry_.ActiveRingSlot + 1u) % kTripleBufferSlots;
@@ -1465,6 +1505,13 @@ void FluidVulkanGpuExecutor::ExecuteStep(
 #endif
 
     // Strict headless CPU fallback ONLY when VulkanInterchange is unavailable/unready
+    if (ResidentClearPending_)
+    {
+        headlessFallbackState.State.Clear();
+        headlessFallbackState.Velocity.Clear();
+        headlessFallbackState.Pressure.Clear();
+        ResidentClearPending_ = false;
+    }
     StepFluidSimulationCpu(headlessFallbackState, settings, sources, forceRecords, colliders, stepDt, SolidBox);
     Telemetry_.Route             = FluidExecutionRoute::HeadlessCpuMirror;
     Telemetry_.RealGpuDispatched = false;
@@ -1942,9 +1989,9 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
 
     FluidGradientShiftUniformBlock gradU {};
     gradU.Volume     = vol;
-    gradU.ShiftDelta = PendingShiftActive_
-        ? std::array<int32_t, 4>{ PendingShiftCells_[0], PendingShiftCells_[1], PendingShiftCells_[2], 0 }
-        : std::array<int32_t, 4>{ 0, 0, 0, 0 };
+    gradU.ShiftDelta = ResidentClearPending_
+        ? std::array<int32_t, 4>{ static_cast<int32_t>(GridCells_[0]), 0, 0, 0 }
+        : std::array<int32_t, 4>{ PendingShiftCells_[0], PendingShiftCells_[1], PendingShiftCells_[2], 0 };
     if (BufGradUbo_[slot].HostAddress) std::memcpy(BufGradUbo_[slot].HostAddress, &gradU, sizeof(gradU));
 
     FluidVorticityUniformBlock vortU {};
@@ -1970,7 +2017,7 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
     uint64_t dispatches = 0ull;
 
     // 0. World-Space Whole-Cell Rolling Relocation (keeps smoke & vortices anchored in infinite world space across turns!)
-    if (PendingShiftActive_ && ProgShift_ != UINT32_MAX)
+    if ((PendingShiftActive_ || ResidentClearPending_) && ProgShift_ != UINT32_MAX)
     {
         const auto dispatchShift = [&](const DeviceImageResource& srcImg, const DeviceImageResource& dstImg)
         {
@@ -1997,6 +2044,7 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
     }
     PendingShiftCells_  = { 0, 0, 0 };
     PendingShiftActive_ = false;
+    ResidentClearPending_ = false;
 
     // 1a. Inject State -> State[dstIdx], 1b. Inject Velocity -> Velocity[dstIdx]
     {

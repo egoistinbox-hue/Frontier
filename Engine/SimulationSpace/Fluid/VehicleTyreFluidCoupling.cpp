@@ -93,6 +93,11 @@ bool VehicleTyreFluidCoupling::Initialize(
     return true;
 }
 
+void VehicleTyreFluidCoupling::ConfigurePresentationOrdinal(const uint64_t Ordinal) noexcept
+{
+    Executor_.ConfigurePresentationOrdinal(Ordinal);
+}
+
 void VehicleTyreFluidCoupling::Teardown() noexcept
 {
     Executor_.Teardown();
@@ -285,7 +290,9 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
         // Tread fling momentum (0.35 of surface speed, capped at 9 m/s) rearward along tread + slip outwash + lift
         const float estRadiusM    = 0.34f;
         const float surfaceSpeed  = w.AngularVelocityRadS * estRadiusM;
-        const float treadFlingMps = std::clamp(surfaceSpeed * 0.35f, -9.0f, 9.0f);
+        const float CarriedSpeed = chassisLinearVelZUp.X * wheelHeadingZUp.X +
+            chassisLinearVelZUp.Y * wheelHeadingZUp.Y + chassisLinearVelZUp.Z * wheelHeadingZUp.Z;
+        const float treadFlingMps = std::clamp((surfaceSpeed - CarriedSpeed) * 0.35f, -9.0f, 9.0f);
         const Mathematics::Axis3D slipVelZUp = w.GroundSlipVelocityWorldMps;
         const float wheelLiftMps  = std::clamp(std::fabs(w.AngularVelocityRadS) * 0.055f, 0.40f, 3.4f) + fireLevel * 2.6f;
 

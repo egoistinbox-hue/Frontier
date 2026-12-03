@@ -91,6 +91,7 @@ public:
         const std::filesystem::path& compiledShaderDirectory = "CompiledShaders");
 
     void Teardown() noexcept;
+    void ConfigurePresentationOrdinal(uint64_t Ordinal) noexcept;
 
     /// Steps infinite world-space tyre smoke & fire from a Z-up PhysicsSpace::VehicleReading, relocates the world
     /// volume by exact whole-cell increments so smoke stays anchored in world space during turns/donuts, and

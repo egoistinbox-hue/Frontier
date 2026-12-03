@@ -10,6 +10,7 @@
 
 #include "Engine/Codecs/LosslessPngEncoder.h"
 #include "Engine/GeometricRaster/GlobalIllumination/TieredWorldRenderSequence.h"
+#include "Engine/Mathematics/CoordinateSpace.h"
 #include "Engine/SimulationSpace/Deformable/VehicleTireDeformBridge.h"
 #include "Engine/SimulationSpace/Fluid/FluidVolumeRenderer.h"
 #include "Engine/SimulationSpace/Fluid/VehicleTyreFluidCoupling.h"
@@ -81,6 +82,26 @@ void VerifyChassisObstructionCpu()
     using Frontier::Mathematics::Axis3D;
 
     std::cout << "\n[Test 5B] Moving Chassis Oriented-Box Obstruction\n";
+    const auto OrientationYUp = RigidBodyDynamics::NormalizeQuaternion({ 0.12f, 0.18f, 0.31f, 0.92f });
+    const auto OrientationZUp = RigidBodyDynamics::NormalizeQuaternion(
+        { OrientationYUp.X, -OrientationYUp.Z, OrientationYUp.Y, OrientationYUp.W });
+    bool QuaternionBasisParity = true;
+    for (const Axis3D LocalYUp : { Axis3D{ 1.0f, 0.0f, 0.0f }, Axis3D{ 0.0f, 1.0f, 0.0f }, Axis3D{ 0.0f, 0.0f, 1.0f } })
+    {
+        const auto ExpectedZUp = Frontier::Mathematics::ConvertVectorBetweenBases(
+            RigidBodyDynamics::RotateByQuaternion(OrientationYUp, LocalYUp),
+            Frontier::Mathematics::WorldCoordinateBasis::RightHandedYUp,
+            Frontier::Mathematics::WorldCoordinateBasis::RightHandedZUp);
+        const auto ActualZUp = RigidBodyDynamics::RotateByQuaternion(OrientationZUp,
+            Frontier::Mathematics::ConvertVectorBetweenBases(LocalYUp,
+                Frontier::Mathematics::WorldCoordinateBasis::RightHandedYUp,
+                Frontier::Mathematics::WorldCoordinateBasis::RightHandedZUp));
+        QuaternionBasisParity = QuaternionBasisParity &&
+            std::fabs(ExpectedZUp.X - ActualZUp.X) < 1.0e-5f &&
+            std::fabs(ExpectedZUp.Y - ActualZUp.Y) < 1.0e-5f &&
+            std::fabs(ExpectedZUp.Z - ActualZUp.Z) < 1.0e-5f;
+    }
+    Check(QuaternionBasisParity, "Full Jolt quaternion conversion matches vector basis conversion on all three axes");
     VehicleTyreFluidCoupling Coupling {};
     VehicleTyreFluidConfiguration Configuration {};
     Configuration.GridCells = { 12u, 8u, 12u };
@@ -167,6 +188,46 @@ void VerifyChassisObstructionCpu()
     }
     Check(SolidCells > 20u && SolidFieldsZero, "Injection, transport, thermodynamics and projection keep OBB cells empty and motionless");
     Check(OccupiedFluidCells > 100u, "Smoke remains in the fluid cells around the OBB");
+
+    FluidVulkanGpuExecutor RollingSolver {};
+    FluidCpuSimulationState RollingVolume {};
+    const std::array<float, 3> InitialCentre { 0.07f, 1.50f, 0.11f };
+    Check(RollingSolver.Initialize({ 16u, 8u, 16u }, 0.32f, InitialCentre), "Offset-centre rolling-window regression initialized");
+    RollingVolume.InitializeFixed({ 16u, 8u, 16u }, 0.32f, InitialCentre);
+    RollingVolume.State.Cells[RollingVolume.State.LinearIndex(8, 4, 8)] = { 3.0f, 0.0f, 0.0f, 0.0f };
+    RollingVolume.Pressure.Cells[RollingVolume.Pressure.LinearIndex(8, 4, 8)] = { 2.0f, 0.0f, 0.0f, 0.0f };
+    Check(RollingSolver.RelocateWorldGrid(RollingVolume, { 0.61f, 1.50f, 0.11f }, Settings.Boundary, {}),
+          "A sub-two-cell target displacement queues exactly one whole-cell translation");
+    Check(RollingVolume.TileBank.QueryGridCentre() == RollingSolver.QueryCentreMeters() &&
+          std::fabs(RollingSolver.QueryCentreMeters()[0] - 0.39f) < 1.0e-5f &&
+          RollingVolume.State.Cells[RollingVolume.State.LinearIndex(7, 4, 8)][0] == 3.0f &&
+          RollingVolume.Pressure.Cells[RollingVolume.Pressure.LinearIndex(7, 4, 8)][0] == 2.0f,
+          "CPU relocation preserves the executor's initial offset and exact integer shift for scalar and pressure fields");
+    Check(RollingSolver.RelocateWorldGrid(RollingVolume, { 10000.0f, 1.50f, 0.11f }, Settings.Boundary, {}),
+          "A distant teleport clears the rolling volume");
+    Check(std::all_of(RollingVolume.State.Cells.begin(), RollingVolume.State.Cells.end(), [](const auto& Cell) { return Cell[0] == 0.0f; }),
+          "A whole-window teleport cannot wrap stale density onto the new vehicle position");
+
+    FluidVulkanGpuExecutor SleepingSolver {};
+    FluidCpuSimulationState SleepingVolume {};
+    Check(SleepingSolver.Initialize({ 8u, 8u, 8u }, 0.20f, { 0.0f, 0.8f, 0.0f }), "Idle restart regression initialized");
+    SleepingVolume.InitializeFixed({ 8u, 8u, 8u }, 0.20f, { 0.0f, 0.8f, 0.0f });
+    SleepingSolver.SetIdleEarlyOutEnabled(true, 0.5f);
+    FluidReleaseSourceParameters SleepSource {};
+    SleepSource.PositionMeters = { 0.0f, 0.7f, 0.0f };
+    SleepSource.Density = 8.0f;
+    SleepSource.Temperature = 0.5f;
+    SleepSource.Fuel = 0.0f;
+    std::array<FluidReleaseSourceParameters, 1> SleepSources { SleepSource };
+    SleepingSolver.ExecuteStep(SleepingVolume, Settings, SleepSources, {}, {}, 1.0f / 30.0f);
+    for (uint32_t Tick = 0u; Tick < 20u; ++Tick) SleepingSolver.ExecuteStep(SleepingVolume, Settings, {}, {}, {}, 0.05f);
+    Check(!SleepingSolver.InspectTelemetry().HasActiveFluid &&
+          std::any_of(SleepingVolume.State.Cells.begin(), SleepingVolume.State.Cells.end(), [](const auto& Cell) { return Cell[0] > 0.001f; }),
+          "Sleep hides a still-resident tail without paying to clear the volume on idle ticks");
+    SleepSources[0].Density = 0.0f;
+    SleepingSolver.ExecuteStep(SleepingVolume, Settings, SleepSources, {}, {}, 1.0f / 30.0f);
+    Check(std::all_of(SleepingVolume.State.Cells.begin(), SleepingVolume.State.Cells.end(), [](const auto& Cell) { return Cell[0] == 0.0f; }),
+          "The first wake solve clears expired smoke before injecting new heat");
 
     const std::array<FluidColliderSphere, 1> Spheres { FluidColliderSphere{ { 0.0f, 1.0f, 0.0f }, 0.5f } };
     const auto SphereVolume = Coordinates.BuildVolumeUniforms(Settings.Boundary, Spheres);
@@ -537,6 +598,38 @@ void VerifyNativeFluidOcclusion(const std::filesystem::path& ShaderDirectory)
         Check(SolidCells > 20u && SolidFieldsZero, "Native Slang transport leaves every CPU-classified OBB cell empty and motionless");
         Check(OccupiedCells > 100u, "Native fluid remains active outside the OBB");
     }
+    Solver.SetIdleEarlyOutEnabled(true, 0.5f);
+    Solver.ExecuteStep(UnusedCpuFallback, Settings, Sources, {}, {}, 1.0f / 30.0f);
+    for (uint32_t Tick = 0u; Tick < 20u; ++Tick) Solver.ExecuteStep(UnusedCpuFallback, Settings, {}, {}, {}, 0.05f);
+    const auto SleepingTicks = Solver.InspectTelemetry().CompletedTicks;
+    const auto SleepingDispatches = Solver.InspectTelemetry().TotalDispatches;
+    Solver.ExecuteStep(UnusedCpuFallback, Settings, {}, {}, {}, 0.05f);
+    Check(!Solver.InspectTelemetry().HasActiveFluid && Solver.InspectTelemetry().CompletedTicks == SleepingTicks &&
+          Solver.InspectTelemetry().TotalDispatches == SleepingDispatches, "Native idle ticks dispatch no fluid work");
+    std::array<FluidReleaseSourceParameters, 1> HeatOnly { Sources[0] };
+    HeatOnly[0].Density = 0.0f;
+    HeatOnly[0].Temperature = 0.5f;
+    HeatOnly[0].Fuel = 0.0f;
+    Solver.ExecuteStep(UnusedCpuFallback, Settings, HeatOnly, {}, {}, 1.0f / 30.0f);
+    (void)Device.AwaitTimelineTick(Solver.InspectVolumeGpuFeed().LastSubmittedTimeline);
+    const bool WokenRead = ReadNativeFluidWords(Device, Solver.InspectActiveStateImage(), StateWords);
+    bool ExpiredDensityCleared = WokenRead;
+    for (size_t Word = 0u; Word < StateWords.size(); Word += 4u) ExpiredDensityCleared = ExpiredDensityCleared && (StateWords[Word] & 0x7fffu) == 0u;
+    Check(ExpiredDensityCleared, "The native wake solve clears stale smoke with the existing GPU shift program");
+    const auto BeforeBudgetTicks = Solver.InspectTelemetry().CompletedTicks;
+    Solver.ConfigurePresentationOrdinal(900u);
+    for (uint32_t Substep = 0u; Substep < 4u; ++Substep)
+    {
+        Solver.ConfigurePresentationOrdinal(900u);
+        Solver.ExecuteStep(UnusedCpuFallback, Settings, HeatOnly, {}, {}, 1.0f / 30.0f);
+    }
+    Check(Solver.InspectTelemetry().CompletedTicks == BeforeBudgetTicks + 1u,
+          "Four native fixed callbacks sharing one presentation ordinal execute exactly one solve");
+    Solver.ConfigurePresentationOrdinal(901u);
+    Solver.ExecuteStep(UnusedCpuFallback, Settings, HeatOnly, {}, {}, 1.0f / 30.0f);
+    Check(Solver.InspectTelemetry().CompletedTicks == BeforeBudgetTicks + 2u,
+          "The next native presentation ordinal permits one new solve");
+    (void)Device.AwaitTimelineTick(Solver.InspectVolumeGpuFeed().LastSubmittedTimeline);
     Optics.TeardownOverlay();
     Solver.Teardown();
     Device.ReleaseImage2D(PositionImage);
@@ -976,6 +1069,32 @@ int main(int ArgumentCount, char** Arguments)
         const auto Feed = Projection.InspectVolumeGpuFeed();
         Check(Feed.SunGridCells == std::array<uint32_t, 3>{ 6u, 4u, 6u }, "The native solver publishes half-resolution sunlight dimensions");
         Check(!Feed.GpuResident && Feed.StateViewHandle == 0u, "CPU-only validation never claims a resident GPU volume");
+
+        Corners[2].AngularVelocityRadS = 10.0f / 0.34f;
+        Projection.StepFromVehicleCorners({}, Rotation, { 10.0f, 0.0f, 0.0f }, Corners, 1.0f / 60.0f);
+        Check(std::fabs(Projection.InspectLastSources()[0].VelocityMps[0] - 2.8f) < 1.0e-4f,
+              "Rolling tread subtracts carried road speed before the 0.35 fling share");
+        Corners[2].AngularVelocityRadS = 1000.0f;
+        Projection.StepFromVehicleCorners({}, Rotation, {}, Corners, 1.0f / 60.0f);
+        Check(std::fabs(Projection.InspectLastSources()[0].VelocityMps[0] + 9.0f) < 1.0e-4f,
+              "Positive tread fling remains capped at nine metres per second");
+        Corners[2].AngularVelocityRadS = -1000.0f;
+        Projection.StepFromVehicleCorners({}, Rotation, {}, Corners, 1.0f / 60.0f);
+        Check(std::fabs(Projection.InspectLastSources()[0].VelocityMps[0] - 9.0f) < 1.0e-4f,
+              "Reverse tread fling remains capped at nine metres per second");
+        const auto BeforeBudgetTicks = Projection.InspectTelemetry().FluidStepCount;
+        Projection.ConfigurePresentationOrdinal(17u);
+        for (uint32_t Substep = 0u; Substep < 4u; ++Substep)
+        {
+            Projection.ConfigurePresentationOrdinal(17u);
+            Projection.StepFromVehicleCorners({}, Rotation, {}, Corners, 1.0f / 15.0f);
+        }
+        Check(Projection.InspectTelemetry().FluidStepCount == BeforeBudgetTicks + 1u,
+              "Fixed callbacks sharing a presentation ordinal cannot multiply solver work");
+        Projection.ConfigurePresentationOrdinal(18u);
+        Projection.StepFromVehicleCorners({}, Rotation, {}, Corners, 1.0f / 60.0f);
+        Check(Projection.InspectTelemetry().FluidStepCount == BeforeBudgetTicks + 2u,
+              "A new presentation ordinal restores the one-step solver budget");
     }
 
     VerifyChassisObstructionCpu();

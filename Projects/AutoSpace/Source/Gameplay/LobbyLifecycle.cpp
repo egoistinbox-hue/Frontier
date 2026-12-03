@@ -1255,6 +1255,11 @@ void LobbyLifecycle::ApplySimulationTime(double ElapsedSeconds) noexcept
     (void)SceneSyncBridge.FlushRebuiltTransformsToScene(WorldRegister, WorldScene);
 }
 
+void LobbyLifecycle::ConfigureFluidPresentationOrdinal(const uint64_t Ordinal) noexcept
+{
+    HeroTyreFluid.ConfigurePresentationOrdinal(Ordinal);
+}
+
 void LobbyLifecycle::TickSimulation(double FixedDeltaSeconds) noexcept
 {
     SimulationClockSeconds += FixedDeltaSeconds;
@@ -1383,13 +1388,12 @@ void LobbyLifecycle::TickSimulation(double FixedDeltaSeconds) noexcept
                     Reading->LinearVelocityWorldMps,
                     WorldCoordinateBasis::RightHandedYUp,
                     WorldCoordinateBasis::RightHandedZUp);
-                const float HalfYaw = ChassisEulerDeg.Z * Frontier::Constants::DegToRadFloat * 0.5f;
-                const Frontier::SimulationSpace::PhysicsSpace::RigidOrientationQuaternion YawQuatZUp {
-                    0.0f, 0.0f, std::sin(HalfYaw), std::cos(HalfYaw)
-                };
+                // A proper Y-up -> Z-up rotation transforms a quaternion's imaginary vector by the same basis rotation.
+                const auto ChassisOrientationZUp = Frontier::SimulationSpace::PhysicsSpace::RigidBodyDynamics::NormalizeQuaternion(
+                    { Q.X, -Q.Z, Q.Y, Q.W });
                 HeroTyreFluid.StepFromVehicleCorners(
                     WorldZUp,
-                    YawQuatZUp,
+                    ChassisOrientationZUp,
                     LinVelZUp,
                     std::span<const Frontier::SimulationSpace::PhysicsSpace::WheelCornerReading, 4u>(CornersZUp),
                     Dt,

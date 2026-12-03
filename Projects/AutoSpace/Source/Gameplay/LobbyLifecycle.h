@@ -104,6 +104,7 @@ public:
 #endif
 
     void TickSimulation(double FixedDeltaSeconds) noexcept;
+    void ConfigureFluidPresentationOrdinal(uint64_t Ordinal) noexcept;
     void ApplySimulationTime(double ElapsedSeconds) noexcept;
 
     [[nodiscard]] bool SubmitHeroVehicleDirective(

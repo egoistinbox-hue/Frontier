@@ -3,7 +3,28 @@
 Write or paste notes, feedback, or snippets here while reviewing plans.
 
 - Changes auto-save directly into `Documentation/Plans/SessionNotes.md` inside this live workspace (so you can tell the agent to read it anytime).
-- Click **Push to GitHub** in the Notepad bar to commit & push your notes straight to `origin/arena/60be9d3e-frontier`.
+- Click **Push to GitHub** in the Notepad bar to commit & push your notes to the active working branch.
+
+## 2026-12-03 — AutoSpace Fluid Integration Checks
+
+**The existing solver remains the only solver.** This follow-up closes production-call and lifetime gaps;
+AutoSpace visual sign-off and physical-GPU timing are still pending.
+
+| Change | Verification |
+| :--- | :--- |
+| Full chassis orientation | AutoSpace no longer reduces the Jolt quaternion to yaw. Normalized `(x, −z, y, w)` matches the proper Y-up → Z-up vector rotation on all three axes. |
+| One solve per presentation | AutoSpace supplies the same presentation ordinal to every fixed callback in one outer tick. Four callbacks execute one solve; the next ordinal permits another. CPU and native Vulkan checks pass. |
+| Offset-preserving relocation | CPU fallback uses the executor's exact integer-cell shift instead of independently snapping to a tile lattice. Scalar/pressure translation and distant-teleport clearing are checked. |
+| Idle restart | Idle ticks remain dispatch-free. The first wake solve clears expired density/velocity/pressure; the GPU reuses its existing shift program for the clear. |
+| Tread velocity | The 0.35 fling share subtracts carried road speed; positive and reverse fling stay capped at 9 m/s. |
+| Strict C++20 CPU exhibit | **94 passed, 0 failed** |
+| Vulkan exhibit, SwiftShader | **123 passed, 0 failed**, including the CPU checks |
+| Broader fluid regression | **32/32 passed**; all **54/54** presets evaluated and stepped, sparse expansion, projection, 8,192 tracers/debris, checkpoints and PNG output checked. |
+| Whole-project build | Local CMake Shipping `AutoSpace` build is in progress; not yet a successful-build claim. |
+| Current limits | No actual AutoSpace car PNG comparison yet; no validation-layer or physical-GPU timing claim. Paired flame seats share radius/velocity rather than the reference's independent seat parameters. |
+
+The prior OBB milestone proved that the coupling supported pitch/roll, but its production caller still supplied yaw only.
+The production-call correction above is separate from that earlier result.
 
 ## 2026-12-03 — Unified Vehicle Fluid Verification
 

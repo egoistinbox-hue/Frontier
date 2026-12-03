@@ -478,6 +478,10 @@ public:
         FixedStepRateHz_ = (hz > 1.0f) ? std::clamp(hz, 5.0f, 120.0f) : 0.0f;
     }
 
+    /// Limits multiple fixed simulation callbacks sharing one presentation ordinal to one fluid solve.
+    /// Call before each fixed callback; callers that omit it retain the existing per-call behavior.
+    void ConfigurePresentationOrdinal(uint64_t Ordinal) noexcept;
+
     /// Updates sun direction (Y-Up) and smoke extinction parameters used by the pre-integrated half-res
     /// Sun/Zenith Transmittance + atomic Coverage AABB pass (eliminates nested raymarch shadow taps!).
     void SetSunLightParameters(
@@ -511,6 +515,10 @@ private:
     std::array<int32_t, 3>  WorldCellOrigin_ { 0, 0, 0 };
     std::array<int32_t, 3>  PendingShiftCells_ { 0, 0, 0 };
     bool                    PendingShiftActive_ = false;
+    bool                    ResidentClearPending_ = false;
+    uint64_t                PresentationOrdinal_ = 0u;
+    bool                    PresentationLimitEnabled_ = false;
+    bool                    PresentationStepUsed_ = false;
     std::array<float, 3>    SunDirectionYUp_ { 0.45f, 0.80f, 0.38f };
     float                   SunDensityScale_ = 1.0f;
     float                   SunAbsorption_   = 1.2f;

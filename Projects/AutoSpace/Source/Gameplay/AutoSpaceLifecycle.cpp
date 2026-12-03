@@ -297,6 +297,7 @@ void AutoSpaceLifecycle::DispatchPresentationStep(double InterpolationAlpha, dou
 void AutoSpaceLifecycle::OnFixedSimulationStep(double FixedDeltaSeconds, uint64_t /*FixedStepOrdinal*/) noexcept
 {
     (void)WorldHost.StepRuntimeWorld(FixedDeltaSeconds);
+    Lobby.ConfigureFluidPresentationOrdinal(Metrics.PresentationTicksCount);
     Lobby.TickSimulation(FixedDeltaSeconds);
     ++Metrics.TotalFixedStepsExecuted;
     Metrics.SimulatedElapsedSeconds += FixedDeltaSeconds;

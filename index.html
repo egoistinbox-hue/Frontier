@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FRONTIER · Three Vehicle OS — Garage</title>
+<style>
+@font-face{font-family:'Space Grotesk';src:url('assets/fonts/space-grotesk-latin-500-normal.woff2') format('woff2');font-weight:500;font-display:swap}
+@font-face{font-family:'Space Grotesk';src:url('assets/fonts/space-grotesk-latin-700-normal.woff2') format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:'Inter';src:url('assets/fonts/inter-latin-400-normal.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'Inter';src:url('assets/fonts/inter-latin-600-normal.woff2') format('woff2');font-weight:600;font-display:swap}
+@font-face{font-family:'Chakra Petch';src:url('assets/fonts/chakra-petch-latin-700-normal.woff2') format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:'Sora';src:url('assets/fonts/sora-latin-700-normal.woff2') format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:'JetBrains Mono';src:url('assets/fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2');font-weight:400;font-display:swap}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#05070c;color:#eef2fa;font-family:'Inter',system-ui,sans-serif;min-height:100vh;overflow-x:hidden}
+a{text-decoration:none;color:inherit}
+#hero{position:relative;padding:72px 6vw 40px;overflow:hidden}
+#hero::before{content:'';position:absolute;inset:0;
+  background:url('assets/refs/1a277bc01141aefc6886022c4fc79849.jpg') center/cover no-repeat;
+  opacity:.16;filter:saturate(.6)}
+#hero::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,7,12,.2),rgba(5,7,12,.92) 78%,#05070c)}
+.hero-in{position:relative;z-index:2;max-width:1240px;margin:0 auto}
+.kicker{font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.4em;color:#7dd7c4;text-transform:uppercase}
+h1{font-family:'Space Grotesk',sans-serif;font-size:clamp(38px,6vw,72px);font-weight:700;line-height:1.02;margin:16px 0 14px;letter-spacing:-.01em}
+h1 em{font-style:normal;background:linear-gradient(92deg,#5cf2c8,#62b0ff 55%,#9d8cff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{max-width:640px;color:#9aa8c2;font-size:15.5px;line-height:1.75}
+.lede b{color:#dfe8f8;font-weight:600}
+.specs{display:flex;gap:26px;margin-top:26px;flex-wrap:wrap}
+.spec{font-family:'JetBrains Mono',monospace;font-size:11px;color:#67748e;letter-spacing:.08em}
+.spec b{display:block;color:#cfe9df;font-size:17px;margin-bottom:3px;font-weight:600}
+#garage{max-width:1240px;margin:0 auto;padding:26px 6vw 80px;display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.card{position:relative;border:1px solid rgba(148,180,255,.14);border-radius:24px;overflow:hidden;
+  background:#0a0e16;transition:.35s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;min-height:480px}
+.card:hover{transform:translateY(-8px);border-color:rgba(148,180,255,.35);box-shadow:0 30px 70px -30px rgba(0,0,0,.9)}
+.card .glow{position:absolute;inset:0;opacity:.85;transition:.35s}
+.card:hover .glow{opacity:1}
+.c-lumen .glow{background:radial-gradient(120% 80% at 50% -10%,rgba(92,242,200,.16),transparent 55%),radial-gradient(90% 60% at 80% 110%,rgba(98,176,255,.12),transparent 60%),#070b12}
+.c-apex .glow{background:radial-gradient(120% 80% at 50% -10%,rgba(255,45,78,.15),transparent 55%),repeating-linear-gradient(45deg,rgba(255,255,255,.02) 0 2px,transparent 2px 7px),#0b0c0e}
+.c-terra .glow{background:radial-gradient(120% 80% at 50% -10%,rgba(163,196,124,.14),transparent 55%),radial-gradient(90% 70% at 20% 110%,rgba(242,169,59,.10),transparent 60%),#0c0f0a}
+.card .body{position:relative;z-index:2;padding:30px 28px;display:flex;flex-direction:column;flex:1}
+.osname{font-size:13px;letter-spacing:.34em;font-weight:700}
+.c-lumen .osname{font-family:'Space Grotesk',sans-serif;color:#5cf2c8}
+.c-apex .osname{font-family:'Chakra Petch',sans-serif;color:#ff2d4e}
+.c-terra .osname{font-family:'Sora',sans-serif;color:#a3c47c}
+.carname{font-family:'Space Grotesk',sans-serif;font-size:30px;font-weight:700;margin:10px 0 4px}
+.vibe{font-family:'JetBrains Mono',monospace;font-size:10.5px;color:#71809c;letter-spacing:.14em;text-transform:uppercase}
+.desc{color:#93a1bb;font-size:13.5px;line-height:1.7;margin:16px 0 20px}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:24px}
+.chipx{font-family:'JetBrains Mono',monospace;font-size:9.5px;letter-spacing:.08em;color:#a9b6cd;
+  border:1px solid rgba(148,180,255,.18);border-radius:20px;padding:5px 11px;background:rgba(10,14,22,.5)}
+.enter{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:15px 20px;border-radius:16px;font-weight:600;font-size:14px;transition:.25s;border:1px solid}
+.c-lumen .enter{color:#5cf2c8;border-color:rgba(92,242,200,.4);background:rgba(92,242,200,.07)}
+.c-apex .enter{color:#ff5d75;border-color:rgba(255,45,78,.4);background:rgba(255,45,78,.07)}
+.c-terra .enter{color:#bcd79a;border-color:rgba(163,196,124,.4);background:rgba(163,196,124,.07)}
+.enter:hover{transform:translateX(4px)}
+.enter .arr{font-size:17px}
+.paint{display:flex;gap:8px;align-items:center;margin-bottom:18px}
+.paint i{width:18px;height:18px;border-radius:50%;box-shadow:inset 0 -3px 6px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.14)}
+.paint span{font-family:'JetBrains Mono',monospace;font-size:9.5px;color:#5f6c86;margin-left:6px;letter-spacing:.1em}
+#shared{max-width:1240px;margin:0 auto;padding:0 6vw 90px}
+.shared-box{border:1px dashed rgba(148,180,255,.22);border-radius:22px;padding:30px 34px;background:rgba(10,14,22,.5)}
+.shared-box h3{font-family:'Space Grotesk',sans-serif;font-size:19px;margin-bottom:8px}
+.shared-box p{color:#8b99b4;font-size:13.5px;line-height:1.75;max-width:860px}
+.shared-box p b{color:#cfe0f5}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:22px}
+.cols h4{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.26em;color:#67748e;text-transform:uppercase;margin-bottom:12px}
+.cols ul{list-style:none}
+.cols li{font-size:13px;color:#a5b2ca;padding:5px 0;display:flex;gap:10px;align-items:baseline}
+.cols li::before{content:'◆';font-size:8px;color:#5cf2c8;flex:0 0 auto}
+footer{border-top:1px solid rgba(148,180,255,.1);padding:26px 6vw 40px;text-align:center;
+  font-family:'JetBrains Mono',monospace;font-size:10.5px;color:#4d5870;letter-spacing:.12em}
+footer b{color:#7dd7c4}
+@media(max-width:980px){#garage{grid-template-columns:1fr}.cols{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<section id="hero">
+  <div class="hero-in">
+    <div class="kicker">Frontier · Vehicle OS Program</div>
+    <h1>Three cabins.<br><em>One controlled integrator.</em></h1>
+    <p class="lede">Three complete vehicle operating systems for three different cars — the <b>NOVA E1</b> city EV, the <b>VANTA GT</b> grand tourer and the <b>ROAM X</b> adventure SUV. Same apps, same physical-style controls, three unmistakable design languages. Every cabin renders the authentic <b>ControlVehicle</b> — the 25,068-triangle “Controlled Integrator” decoded live from the Frontier engine's FCT1 binaries.</p>
+    <div class="specs">
+      <div class="spec"><b>25,068</b>TRIANGLES · LIVE WEBGL</div>
+      <div class="spec"><b>6 + 6 + 6</b>APPS PER CABIN</div>
+      <div class="spec"><b>12</b>SHARED HARDWARE CONTROLS</div>
+      <div class="spec"><b>7</b>CLUSTER DESIGNS EACH</div>
+    </div>
+  </div>
+</section>
+
+<section id="garage">
+  <a class="card c-lumen" href="lumen-os.html">
+    <div class="glow"></div>
+    <div class="body">
+      <div class="osname">LUMEN OS 3.2</div>
+      <div class="carname">NOVA E1</div>
+      <div class="vibe">Urban electric · “Aurora Glass”</div>
+      <div class="paint">
+        <i style="background:#a8ded2"></i><i style="background:#20262e"></i><i style="background:#e8e4d8"></i><i style="background:#3d6ea5"></i>
+        <span>GLACIER MINT · OBSIDIAN · PEARL · FJORD</span>
+      </div>
+      <p class="desc">Calm futurism for the city: drifting aurora fields, firefly particles, frosted-glass cards and a floating control pill. The stage centres the live integrator on a mint glow ring.</p>
+      <div class="chips">
+        <span class="chipx">Vehicle · OTA</span><span class="chipx">Messages</span><span class="chipx">Navigation</span>
+        <span class="chipx">Game Center</span><span class="chipx">Store</span><span class="chipx">Feed magazine</span>
+      </div>
+      <div class="enter"><span>Enter LUMEN OS</span><span class="arr">→</span></div>
+    </div>
+  </a>
+
+  <a class="card c-apex" href="apex-os.html">
+    <div class="glow"></div>
+    <div class="body">
+      <div class="osname">APEX OS 5.1</div>
+      <div class="carname">VANTA GT</div>
+      <div class="vibe">Grand tourer · “Cockpit Carbon”</div>
+      <div class="paint">
+        <i style="background:#c2263a"></i><i style="background:#1a1d22"></i><i style="background:#c9cdd4"></i><i style="background:#274b33"></i>
+        <span>MAGMA RED · MIDNIGHT · GLACIER · BRITISH GREEN</span>
+      </div>
+      <p class="desc">Driver-first carbon cockpit: an animated tachometer with shift lights, G-force tracer, tire thermals, speed-streak particles and chamfered neon panels lit in redline amber.</p>
+      <div class="chips">
+        <span class="chipx">Vehicle · Setup</span><span class="chipx">Team radio</span><span class="chipx">Navigation</span>
+        <span class="chipx">Game Center</span><span class="chipx">Store</span><span class="chipx">Feed magazine</span>
+      </div>
+      <div class="enter"><span>Enter APEX OS</span><span class="arr">→</span></div>
+    </div>
+  </a>
+
+  <a class="card c-terra" href="terra-os.html">
+    <div class="glow"></div>
+    <div class="body">
+      <div class="osname">TERRA OS 2.4</div>
+      <div class="carname">ROAM X</div>
+      <div class="vibe">Adventure SUV · “Expedition Topo”</div>
+      <div class="paint">
+        <i style="background:#c8b08a"></i><i style="background:#4a5d43"></i><i style="background:#2b2f33"></i><i style="background:#8a4a32"></i>
+        <span>DUNE SAND · BUSH GREEN · OBSIDIAN · CANYON</span>
+      </div>
+      <p class="desc">Field instrumentation: drifting topographic contours, attitude &amp; compass tiles, elevation profiles, dust and firefly particles, terrain response and chunky hardware-feel keys.</p>
+      <div class="chips">
+        <span class="chipx">Vehicle · 4×4i</span><span class="chipx">Camp net</span><span class="chipx">Trail nav</span>
+        <span class="chipx">Game Center</span><span class="chipx">Store</span><span class="chipx">Field journal</span>
+      </div>
+      <div class="enter"><span>Enter TERRA OS</span><span class="arr">→</span></div>
+    </div>
+  </a>
+</section>
+
+<section id="shared">
+  <div class="shared-box">
+    <h3>Shared by all three cabins</h3>
+    <p><b>Same controls, same apps — different souls.</b> Each OS exposes the identical hardware-style control set and the identical six-app suite, restyled per design language. The vehicle model is the real thing: FCT1 face streams decoded with 38° creased normals, quantised to 16-bit, drawn with a hand-rolled WebGL shader (clear-coat paint, glass, alloy, emissive lamps) plus floor reflection.</p>
+    <div class="cols">
+      <div>
+        <h4>Control bar (identical everywhere)</h4>
+        <ul>
+          <li>Media prev / play-pause / next + volume</li>
+          <li>Driver &amp; passenger climate −/+ with live readouts</li>
+          <li>Blower fan 0–5 + defrost/demist</li>
+          <li>Hazard lights · door lock · Home · Back</li>
+        </ul>
+      </div>
+      <div>
+        <h4>App suite (identical everywhere)</h4>
+        <ul>
+          <li><b>Vehicle</b> — status, tires, OTA updates, settings, 7 cluster themes</li>
+          <li><b>Messages</b> — threads, quick replies, live simulated chat</li>
+          <li><b>Navigation</b> — animated route map, turns, ETA, POIs</li>
+          <li><b>Game Center</b> — library, achievements, leaderboards, playable mini-games</li>
+          <li><b>Store</b> — vehicle-certified market with install simulation</li>
+          <li><b>Feed</b> — digital magazine with full reader</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  FRONTIER VEHICLE OS PROGRAM · CONTROLLED INTEGRATOR MESH: <b>eosclient0005-crypto/Frontier- @ arena/dadbb173-frontier</b> · RENDERED LIVE WITH WEBGL
+</footer>
+
+</body>
+</html>

@@ -192,6 +192,10 @@ public:
         uint32_t                                                      AtlasTexelOffset,
         uint32_t                                                      TotalAtlasTexels);
 
+    // Returns the live Pass-1 G-Buffer world-position RGBA32F VkImageView (VK_IMAGE_LAYOUT_GENERAL) when
+    // SurfelGi rendered the active frame, or VK_NULL_HANDLE otherwise (for depth-accurate volumetric smoke occlusion).
+    [[nodiscard]] VkImageView QueryPrimaryGBufPosMatView() const noexcept;
+
 private:
     enum PrecomputeUpdateBits : uint32_t
     {

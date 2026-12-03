@@ -1802,6 +1802,9 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
         Interchange_->FreeCommandBuffer(InFlightCommands_[slot].CmdBuffer);
         InFlightCommands_[slot] = {};
     }
+    // Rotate and reset the retired descriptor ring slot so transient descriptor pools never exhaust GPU budget!
+    Encoder_.AdvanceDescriptorRing();
+    Encoder_.ResetTransientDescriptors();
     const uint32_t gx = (GridCells_[0] + 7u) / 8u;
     const uint32_t gy = (GridCells_[1] + 7u) / 8u;
     const uint32_t gz = (GridCells_[2] + 3u) / 4u;

@@ -929,6 +929,7 @@ function(frontier_compile_fluid_slang_shader SLANG_REL_PATH ENTRY_NAME SHADER_UN
             "${CMAKE_SOURCE_DIR}/Engine/Shaders/ForceFields/ForceFieldNoise.slang"
             "${CMAKE_SOURCE_DIR}/Engine/Shaders/ForceFields/ForceModelEvaluation.slang"
             "${CMAKE_SOURCE_DIR}/Engine/Shaders/Fluid/FluidVolumeAccess.slang"
+            "${CMAKE_SOURCE_DIR}/Engine/Shaders/Fluid/VehiclePlumeCommon.slang"
         COMMENT "[Slang] Compiling Fluid/${SLANG_REL_PATH} (${SHADER_UNIT}:${ENTRY_NAME}) -> ${OUT_SPV_NAME}"
         VERBATIM
     )
@@ -960,6 +961,16 @@ frontier_compile_fluid_slang_shader(FluidOverlayRasterization.slang       Tracer
 frontier_compile_fluid_slang_shader(FluidOverlayRasterization.slang       DebrisRenderVertexEntry    vertex   FluidDebrisRender.vert.spv)
 frontier_compile_fluid_slang_shader(FluidOverlayRasterization.slang       GizmoLineVertexEntry       vertex   FluidGizmoLine.vert.spv)
 frontier_compile_fluid_slang_shader(FluidOverlayRasterization.slang       OverlayColourFragmentEntry fragment FluidOverlayColour.frag.spv)
+frontier_compile_fluid_slang_shader(VehiclePlumeAdvection.slang           AdvectVelocityEntry           compute VehiclePlumeAdvectVelocity.comp.spv)
+frontier_compile_fluid_slang_shader(VehiclePlumeAdvection.slang           AdvectThermoEntry             compute VehiclePlumeAdvectThermo.comp.spv)
+frontier_compile_fluid_slang_shader(VehiclePlumeAdvection.slang           ResolveSunTransmittanceEntry  compute VehiclePlumeSunTransmittance.comp.spv)
+frontier_compile_fluid_slang_shader(VehiclePlumeVorticity.slang           ResolveCurlEntry              compute VehiclePlumeCurl.comp.spv)
+frontier_compile_fluid_slang_shader(VehiclePlumeVorticity.slang           ConfineVorticityEntry         compute VehiclePlumeConfineVorticity.comp.spv)
+frontier_compile_fluid_slang_shader(VehiclePlumePressure.slang            ResolveDivergenceEntry        compute VehiclePlumeDivergence.comp.spv)
+frontier_compile_fluid_slang_shader(VehiclePlumePressure.slang            RelaxPressureEntry            compute VehiclePlumeRelaxPressure.comp.spv)
+frontier_compile_fluid_slang_shader(VehiclePlumePressure.slang            ProjectVelocityEntry          compute VehiclePlumeProjectVelocity.comp.spv)
+frontier_compile_fluid_slang_shader(VehiclePlumeMarch.slang               MarchPlumeEntry               compute VehiclePlumeMarch.comp.spv)
+frontier_compile_fluid_slang_shader(VehiclePlumeComposite.slang           CompositePlumeEntry           compute VehiclePlumeComposite.comp.spv)
 
 function(frontier_compile_deformable_slang_shader SLANG_REL_PATH ENTRY_NAME SHADER_UNIT OUT_SPV_NAME)
     set(IN_SLANG "${CMAKE_SOURCE_DIR}/Engine/Shaders/Deformable/${SLANG_REL_PATH}")
@@ -1457,6 +1468,7 @@ set(FRONTIER_ENGINE_SOURCES
     Engine/SimulationSpace/Fluid/SparseTileBank.cpp
     Engine/SimulationSpace/Fluid/FluidGpuSolver.cpp
     Engine/SimulationSpace/Fluid/VehicleTyreFluidCoupling.cpp
+    Engine/SimulationSpace/Fluid/VehiclePlumeSpace.cpp
     Engine/SimulationSpace/Fluid/FluidVolumeRenderer.cpp
     Engine/SimulationSpace/Fluid/FluidSimulationPostOverlay.cpp
     Engine/SimulationSpace/Fluid/FluidPresetRegistry.cpp

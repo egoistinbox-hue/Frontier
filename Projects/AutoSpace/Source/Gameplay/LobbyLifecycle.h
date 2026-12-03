@@ -21,7 +21,7 @@
 #include "Engine/ParticleSpace/ParticleTemplateRegistry.h"
 #include "Engine/SimulationSpace/Deformable/VehicleTireDeformBridge.h"
 #include "Engine/SimulationSpace/EffectLayers/EffectLayerSpecification.h"
-#include "Engine/SimulationSpace/Fluid/VehicleTyreFluidCoupling.h"
+#include "Engine/SimulationSpace/Fluid/VehiclePlumeSpace.h"
 #include "Engine/SimulationSpace/PhysicsSpace/PhysicsExtension.h"
 #include "Engine/SimulationSpace/PhysicsSpace/VehicleDynamicsSolver.h"
 #include "Engine/SpatialAcceleration/ClusterPyramid.h"
@@ -114,20 +114,35 @@ public:
     [[nodiscard]] bool QueryDynamicEmissiveOrbActive() const noexcept { return DynamicEmissiveOrbClusterIdx != UINT32_MAX; }
     void               ResetHeroVehicleToSpawn() noexcept;
 
-    /// Attaches live Vulkan 1.2 GPU compute to AutoSpace's automatic infinite world-space tyre smoke & fire solver.
-#if FRONTIER_FLUID_HAS_VULKAN
+    /// Attaches live Vulkan 1.2 GPU compute to AutoSpace's toroidal tyre smoke & fire plume solver.
+#if FRONTIER_PLUME_HAS_VULKAN
     [[nodiscard]] bool AttachFluidVulkanInterchange(
         Frontier::GeometricRaster::VulkanInterchange* Device,
         const std::filesystem::path&                  CompiledShaderDirectory) noexcept;
+
+    [[nodiscard]] VkImageView RenderAndCompositeHeroPlume(
+        VkImageView                                             WorldDisplayView,
+        VkImageView                                             OptionalGBufPosMatView,
+        uint32_t                                                WidthPx,
+        uint32_t                                                HeightPx,
+        uint32_t                                                FrameIndex,
+        const Frontier::GeometricRaster::PerspectiveCameraBasis& Camera,
+        const Frontier::Mathematics::LinearRGB&                 SkyAmbientRadiance) noexcept
+    {
+        return HeroPlumeSpace.RenderAndCompositeViewport(
+            WorldDisplayView,
+            OptionalGBufPosMatView,
+            WidthPx,
+            HeightPx,
+            FrameIndex,
+            Camera,
+            SkyAmbientRadiance);
+    }
 #endif
     void               SetCameraWorldPositionZUp(const Frontier::Mathematics::Axis3D& CamPosZUp) noexcept { ActiveCameraWorldZUp = CamPosZUp; }
-    [[nodiscard]] Frontier::SimulationSpace::Fluid::VehicleTyreFluidTelemetry InspectHeroTyreFluidTelemetry() const noexcept
+    [[nodiscard]] Frontier::SimulationSpace::Fluid::VehiclePlumeTelemetry InspectHeroPlumeTelemetry() const noexcept
     {
-        return HeroTyreFluid.InspectTelemetry();
-    }
-    [[nodiscard]] Frontier::SimulationSpace::Fluid::FluidGpuVolumeFeedHandle InspectHeroTyreFluidFeed() const noexcept
-    {
-        return HeroTyreFluid.InspectVolumeGpuFeed();
+        return HeroPlumeSpace.InspectTelemetry();
     }
     [[nodiscard]] const Frontier::SimulationSpace::Deformable::VehicleTireDeformBridge& InspectHeroFemTyres() const noexcept
     {
@@ -278,11 +293,11 @@ private:
     std::unique_ptr<Frontier::SimulationSpace::PhysicsSpace::PhysicsExtension>     HeroPhysics       {};
     std::unique_ptr<Frontier::SimulationSpace::PhysicsSpace::VehiclePhysicsRig>    HeroVehicleRig    {};
     Frontier::SimulationSpace::Deformable::VehicleTireDeformBridge                 HeroFemTyres      {};
-    Frontier::SimulationSpace::Fluid::VehicleTyreFluidCoupling                     HeroTyreFluid     {};
+    Frontier::SimulationSpace::Fluid::VehiclePlumeSpace                            HeroPlumeSpace    {};
     std::array<float, 4u>                                                          HeroFemRadialSquishM { 0.0f, 0.0f, 0.0f, 0.0f };
     Frontier::Mathematics::Axis3D                                                  ActiveCameraWorldZUp { 0.0f, -6.0f, 2.0f };
     std::filesystem::path                                                          FluidShaderDirectory { "CompiledShaders" };
-#if FRONTIER_FLUID_HAS_VULKAN
+#if FRONTIER_PLUME_HAS_VULKAN
     Frontier::GeometricRaster::VulkanInterchange*                                  BoundFluidVulkanDevice = nullptr;
 #endif
 

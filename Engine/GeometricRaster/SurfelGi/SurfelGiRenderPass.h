@@ -166,7 +166,8 @@ public:
         float                    TimestampPeriodNs,
         ViewportTimingBreakdown& OutTiming) const noexcept;
 
-    [[nodiscard]] VkImage  AccessDisplayImage() const noexcept { return DisplayRgba8.ImageHandle; }
+    [[nodiscard]] VkImage     AccessDisplayImage() const noexcept { return DisplayRgba8.ImageHandle; }
+    [[nodiscard]] VkImageView AccessGBufPosMatView() const noexcept { return GBufPosMat.ViewHandle; }
     [[nodiscard]] uint32_t QueryResidentSurfelCount() const noexcept { return Field.QueryResidentCount(); }
     [[nodiscard]] uint32_t QueryHighWaterSurfelCount() const noexcept { return Field.QueryHighWater(); }
     [[nodiscard]] uint32_t QueryActiveLuminaireCount() const noexcept { return UploadedLumCount; }

@@ -16,7 +16,6 @@
 #include "Engine/GeometricRaster/GlobalIllumination/VulkanWorldRenderSequence.h"
 #include "Engine/GeometricRaster/Rasterization/ViewportSwapchainPresenter.h"
 #include "Engine/GeometricRaster/VulkanInterchange.h"
-#include "Engine/SimulationSpace/SimulationViewportOverlayPass.h"
 
 #include <algorithm>
 #include <chrono>
@@ -462,12 +461,10 @@ int main(int ArgumentCount, char** ArgumentVector)
     Frontier::GeometricRaster::VulkanInterchange            VulkanDevice {};
     Frontier::GeometricRaster::VulkanWorldRenderSequence    GpuRenderer {};
     Frontier::GeometricRaster::ViewportSwapchainPresenter   SwapchainPresenter {};
-    Frontier::SimulationSpace::SimulationViewportOverlayPass SimOverlayPass {};
     Frontier::GeometricRaster::TieredWorldRenderSequence    CpuRenderer {};
 
     bool GpuWorldReady   = false;
     bool PresenterReady  = false;
-    bool SimOverlayReady = false;
     if (!DisableGpu)
     {
         auto StartupEventPump = [&]()
@@ -505,10 +502,9 @@ int main(int ArgumentCount, char** ArgumentVector)
             }
             StartupEventPump();
 
-            // Automatically bind Vulkan 1.2 GPU compute to AutoSpace's infinite world-space tyre smoke & fire solver
-            // and prepare the zero-copy shadowed/lit volumetric composite pass (0.00 ms when idle!).
+            // Automatically bind Vulkan 1.2 GPU compute to AutoSpace's toroidal Z-up tyre smoke & fire plume solver
+            // (1:1 mirror of Experimental/VehicleHmiPrototype; 0.00 ms GPU cost when idle!).
             (void)Session.AccessLobbyLifecycle().AttachFluidVulkanInterchange(&VulkanDevice, ShaderDirectory);
-            SimOverlayReady = SimOverlayPass.InitializeOverlay(&VulkanDevice, ShaderDirectory);
             StartupEventPump();
         }
         else
@@ -1605,44 +1601,23 @@ int main(int ArgumentCount, char** ArgumentVector)
             {
                 VkImageView FinalPresentedView = WorldImageView;
 
-                // Automatic volumetric tyre smoke & fire composite (sun self-shadowing, tarmac cast shadows,
-                // multi-scattering & fire-lit smoke glow). Skipped at 0.00 ms whenever no tyre is smoking/burning!
-                const auto TyreFluidFeed = Session.InspectLobbyLifecycle().InspectHeroTyreFluidFeed();
-                if (SimOverlayReady && TyreFluidFeed.HasActiveFluid && TyreFluidFeed.GpuResident)
+                // Automatic depth-occluded half-res volumetric tyre smoke & fire composite
+                // (1:1 VehicleHmiPrototype mirror: 3-octave Wrenninge, dual-lobe HG, sun transmittance,
+                //  ground shadow & fire floor bounce). Returns VK_NULL_HANDLE at 0.00 ms when idle!
+#if FRONTIER_PLUME_HAS_VULKAN
+                if (VkImageView PlumeComposited = Session.AccessLobbyLifecycle().RenderAndCompositeHeroPlume(
+                        WorldImageView,
+                        GpuRenderer.QueryPrimaryGBufPosMatView(),
+                        (TracedW > 0u) ? TracedW : RenderWidthPx,
+                        (TracedH > 0u) ? TracedH : RenderHeightPx,
+                        PresentedCycles,
+                        ActiveCamera,
+                        Scene.SkyRadiance);
+                    PlumeComposited != VK_NULL_HANDLE)
                 {
-                    Frontier::SimulationSpace::SimulationViewportCompositeRequest OverlayReq {};
-                    OverlayReq.WorldSourceView    = WorldImageView;
-                    OverlayReq.TargetWidthPx      = (TracedW > 0u) ? TracedW : RenderWidthPx;
-                    OverlayReq.TargetHeightPx     = (TracedH > 0u) ? TracedH : RenderHeightPx;
-                    OverlayReq.Camera.EyeMeters   = { ActiveCamera.CameraOrigin.X, ActiveCamera.CameraOrigin.Z, -ActiveCamera.CameraOrigin.Y };
-                    OverlayReq.Camera.TargetMeters = { ActiveCamera.TargetPoint.X, ActiveCamera.TargetPoint.Z, -ActiveCamera.TargetPoint.Y };
-                    OverlayReq.Camera.UpAxis      = { ActiveCamera.WorldUpAxis.X, ActiveCamera.WorldUpAxis.Z, -ActiveCamera.WorldUpAxis.Y };
-                    OverlayReq.Camera.VerticalFovRad  = ActiveCamera.VerticalFovRadians;
-                    OverlayReq.Camera.NearPlaneMeters = ActiveCamera.NearClipMeters;
-                    OverlayReq.Camera.FarPlaneMeters  = ActiveCamera.FarClipMeters;
-                    OverlayReq.RenderFeed.CoordinatorTickIndex = PresentedCycles;
-                    OverlayReq.RenderFeed.FluidVolume = TyreFluidFeed;
-                    OverlayReq.DrawFluidVolume    = true;
-                    OverlayReq.DrawParticles      = false;
-                    OverlayReq.DrawDeformables    = false;
-                    OverlayReq.GroundHeightMeters = 0.0f;
-                    OverlayReq.Exposure           = 1.15f;
-                    OverlayReq.SunDirectionYUp    = { Scene.Sun.DirectionToSun.X, Scene.Sun.DirectionToSun.Z, -Scene.Sun.DirectionToSun.Y };
-                    const float SunPeak           = std::max({ Scene.Sun.SolarIrradiance.R, Scene.Sun.SolarIrradiance.G, Scene.Sun.SolarIrradiance.B, 1.0e-4f });
-                    OverlayReq.SunColor           = { Scene.Sun.SolarIrradiance.R / SunPeak, Scene.Sun.SolarIrradiance.G / SunPeak, Scene.Sun.SolarIrradiance.B / SunPeak };
-                    OverlayReq.SunIntensity       = std::clamp(SunPeak, 0.5f, 5.0f);
-                    OverlayReq.AmbientSkyColor    = { Scene.SkyRadiance.R, Scene.SkyRadiance.G, Scene.SkyRadiance.B };
-                    OverlayReq.FireLightStrength  = 2.50f;
-                    OverlayReq.FluidRaymarchSteps = 44.0f;
-                    OverlayReq.FluidShadowSteps   = 8.0f;
-
-                    Frontier::SimulationSpace::SimulationViewportCompositeResult OverlayRes {};
-                    if (SimOverlayPass.CompositeOntoGpuViewport(OverlayReq, OverlayRes) &&
-                        OverlayRes.ColorImageView != VK_NULL_HANDLE)
-                    {
-                        FinalPresentedView = OverlayRes.ColorImageView;
-                    }
+                    FinalPresentedView = PlumeComposited;
                 }
+#endif
 
                 if (PresenterReady)
                 {
@@ -1768,7 +1743,6 @@ int main(int ArgumentCount, char** ArgumentVector)
               << " IesLights=" << Metrics.LobbyTelemetry.PhotometricLightCount
               << "\n";
 
-    SimOverlayPass.TeardownOverlay();
     Session.AccessLobbyLifecycle().Shutdown();
     SwapchainPresenter.TeardownPresenter();
     GpuRenderer.TeardownSequence();

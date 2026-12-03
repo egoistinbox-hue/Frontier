@@ -8622,6 +8622,15 @@ bool VulkanWorldRenderSequence::RenderWorldViewportToGpuImage(
     return true;
 }
 
+VkImageView VulkanWorldRenderSequence::QueryPrimaryGBufPosMatView() const noexcept
+{
+    if (LastRenderedUsedSurfelGi && SurfelGiPass != nullptr && SurfelGiPass->Ready())
+    {
+        return SurfelGiPass->AccessGBufPosMatView();
+    }
+    return VK_NULL_HANDLE;
+}
+
 bool VulkanWorldRenderSequence::ExecuteWorldRenderDispatch(
     const WorldRenderConfiguration& Config,
     uint32_t                        FrameIndex,

@@ -1225,7 +1225,9 @@ bool FluidVulkanGpuExecutor::Initialize(
 {
     Teardown();
     GridCells_      = { std::max(4u, gridCells[0]), std::max(4u, gridCells[1]), std::max(4u, gridCells[2]) };
+    SunGridCells_   = { std::max(2u, (GridCells_[0] + 1u) / 2u), std::max(2u, (GridCells_[1] + 1u) / 2u), std::max(2u, (GridCells_[2] + 1u) / 2u) };
     CellSizeMeters_ = std::max(0.01f, cellSizeMeters);
+    LastPressureIdx_ = 0u;
     CentreMeters_   = centreMeters;
     WorldCellOrigin_ = {
         static_cast<int32_t>(std::floor(centreMeters[0] / CellSizeMeters_)),
@@ -1552,10 +1554,20 @@ bool FluidVulkanGpuExecutor::InitializeGpuResources(const std::filesystem::path&
     const auto spvShift  = shaderDir / "FluidShiftCompute.comp.spv";
     const auto spvTracer = shaderDir / "FluidTracerUpdateCompute.comp.spv";
     const auto spvDebris = shaderDir / "FluidDebrisUpdateCompute.comp.spv";
-    ProgMacCormack_   = std::filesystem::exists(spvMac)    ? Encoder_.RegisterProgram(spvMac,    macSlots,          "ComputeEntry")             : UINT32_MAX;
-    ProgShift_        = std::filesystem::exists(spvShift)  ? Encoder_.RegisterProgram(spvShift,  gradSlots,         "ShiftComputeEntry")        : UINT32_MAX;
-    ProgTracerUpdate_ = std::filesystem::exists(spvTracer) ? Encoder_.RegisterProgram(spvTracer, tracerDebrisSlots, "TracerUpdateComputeEntry") : UINT32_MAX;
-    ProgDebrisUpdate_ = std::filesystem::exists(spvDebris) ? Encoder_.RegisterProgram(spvDebris, tracerDebrisSlots, "DebrisUpdateComputeEntry") : UINT32_MAX;
+    const auto spvSun    = shaderDir / "FluidSunTransmittanceCompute.comp.spv";
+    const std::array<VkDescriptorType, 6> sunSlots {
+        VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+        VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+        VK_DESCRIPTOR_TYPE_SAMPLER,
+        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+    };
+    ProgMacCormack_       = std::filesystem::exists(spvMac)    ? Encoder_.RegisterProgram(spvMac,    macSlots,          "ComputeEntry")                 : UINT32_MAX;
+    ProgShift_            = std::filesystem::exists(spvShift)  ? Encoder_.RegisterProgram(spvShift,  gradSlots,         "ShiftComputeEntry")            : UINT32_MAX;
+    ProgTracerUpdate_     = std::filesystem::exists(spvTracer) ? Encoder_.RegisterProgram(spvTracer, tracerDebrisSlots, "TracerUpdateComputeEntry")     : UINT32_MAX;
+    ProgDebrisUpdate_     = std::filesystem::exists(spvDebris) ? Encoder_.RegisterProgram(spvDebris, tracerDebrisSlots, "DebrisUpdateComputeEntry")     : UINT32_MAX;
+    ProgSunTransmittance_ = std::filesystem::exists(spvSun)    ? Encoder_.RegisterProgram(spvSun,    sunSlots,          "ResolveSunTransmittanceEntry") : UINT32_MAX;
     Telemetry_.MacCormackPipelineReady = (ProgMacCormack_ != UINT32_MAX);
     Telemetry_.ShiftPipelineReady      = (ProgShift_ != UINT32_MAX);
     Telemetry_.VorticityPipelineReady  = (ProgCurl_ != UINT32_MAX && ProgVorticity_ != UINT32_MAX);
@@ -1596,6 +1608,9 @@ bool FluidVulkanGpuExecutor::InitializeGpuResources(const std::filesystem::path&
     ImgDivergence_  = allocVol();
     ImgScratchA_    = allocVol();
     ImgScratchB_    = allocVol();
+    ImgSunLight_    = Interchange_->AllocateImage3D(
+        SunGridCells_[0], SunGridCells_[1], SunGridCells_[2],
+        VK_FORMAT_R16G16B16A16_SFLOAT, volUsage, VK_IMAGE_ASPECT_COLOR_BIT);
     ImgDummy2DFloat_ = Interchange_->AllocateImage2D(
         1u, 1u, VK_FORMAT_R16G16B16A16_SFLOAT,
         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -1604,21 +1619,23 @@ bool FluidVulkanGpuExecutor::InitializeGpuResources(const std::filesystem::path&
         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
 
     if (ImgVelocity_[0].ImageHandle == VK_NULL_HANDLE || ImgState_[0].ImageHandle == VK_NULL_HANDLE ||
+        ImgSunLight_.ImageHandle == VK_NULL_HANDLE ||
         ImgDummy2DFloat_.ImageHandle == VK_NULL_HANDLE || ImgDummy2DInt_.ImageHandle == VK_NULL_HANDLE)
     {
         ReleaseGpuResources();
         return false;
     }
 
-    // One-shot Vulkan 1.2 layout transition (UNDEFINED -> GENERAL) & zero-clear for all 12 GPU images before first use.
+    // One-shot Vulkan 1.2 layout transition (UNDEFINED -> GENERAL) & zero-clear for all 13 GPU images before first use.
     if (VkCommandBuffer initCmd = Interchange_->BeginSingleTimeCommands(); initCmd != VK_NULL_HANDLE)
     {
-        const std::array<VkImage, 12> allImages {
+        const std::array<VkImage, 13> allImages {
             ImgVelocity_[0].ImageHandle, ImgVelocity_[1].ImageHandle,
             ImgState_[0].ImageHandle,    ImgState_[1].ImageHandle,
             ImgPressure_[0].ImageHandle, ImgPressure_[1].ImageHandle,
             ImgCurl_.ImageHandle,        ImgDivergence_.ImageHandle,
             ImgScratchA_.ImageHandle,    ImgScratchB_.ImageHandle,
+            ImgSunLight_.ImageHandle,
             ImgDummy2DFloat_.ImageHandle, ImgDummy2DInt_.ImageHandle
         };
 
@@ -1629,7 +1646,7 @@ bool FluidVulkanGpuExecutor::InitializeGpuResources(const std::filesystem::path&
         subRange.baseArrayLayer = 0u;
         subRange.layerCount     = 1u;
 
-        std::array<VkImageMemoryBarrier, 12> barriers {};
+        std::array<VkImageMemoryBarrier, 13> barriers {};
         for (size_t i = 0u; i < allImages.size(); ++i)
         {
             barriers[i].sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -1650,7 +1667,7 @@ bool FluidVulkanGpuExecutor::InitializeGpuResources(const std::filesystem::path&
             static_cast<uint32_t>(barriers.size()), barriers.data());
 
         VkClearColorValue zeroFloat {};
-        for (size_t i = 0u; i < 11u; ++i)
+        for (size_t i = 0u; i < 12u; ++i)
         {
             vkCmdClearColorImage(initCmd, allImages[i], VK_IMAGE_LAYOUT_GENERAL, &zeroFloat, 1u, &subRange);
         }
@@ -1680,6 +1697,20 @@ bool FluidVulkanGpuExecutor::InitializeGpuResources(const std::filesystem::path&
     BufOccupancy_    = Encoder_.AllocateDeviceLocalBuffer(
         static_cast<uint64_t>(kMaxOccupancyFloat4s) * 16ull,
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    BufCoverage_     = Encoder_.AllocateDeviceLocalBuffer(
+        32ull,
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    BufCoverageReset_ = Encoder_.AllocateHostWritableBuffer(
+        32ull,
+        VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    if (BufCoverageReset_.HostAddress != nullptr)
+    {
+        const std::array<int32_t, 8> emptyAabb {
+            2147483647, 2147483647, 2147483647, 0,
+            -2147483647, -2147483647, -2147483647, 0
+        };
+        std::memcpy(BufCoverageReset_.HostAddress, emptyAabb.data(), sizeof(emptyAabb));
+    }
     BufTracers_[0]   = Encoder_.AllocateDeviceLocalBuffer(2048ull * 16ull, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     BufTracers_[1]   = Encoder_.AllocateDeviceLocalBuffer(2048ull * 16ull, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     BufDebrisPos_[0] = Encoder_.AllocateDeviceLocalBuffer(2048ull * 16ull, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
@@ -1700,6 +1731,7 @@ bool FluidVulkanGpuExecutor::InitializeGpuResources(const std::filesystem::path&
         BufDivUbo_[s]        = Encoder_.AllocateHostWritableBuffer(sizeof(FluidDivergenceUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufPressUbo_[s]      = Encoder_.AllocateHostWritableBuffer(sizeof(FluidPressureUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufGradUbo_[s]       = Encoder_.AllocateHostWritableBuffer(sizeof(FluidGradientShiftUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        BufSunUbo_[s]        = Encoder_.AllocateHostWritableBuffer(sizeof(FluidSunTransmittanceUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufTracerUbo_[s]     = Encoder_.AllocateHostWritableBuffer(192ull, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufDebrisUbo_[s]     = Encoder_.AllocateHostWritableBuffer(512ull, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
     }
@@ -1749,6 +1781,7 @@ void FluidVulkanGpuExecutor::ReleaseGpuResources() noexcept
         relImg(ImgState_[0]);    relImg(ImgState_[1]);
         relImg(ImgPressure_[0]); relImg(ImgPressure_[1]);
         relImg(ImgCurl_); relImg(ImgDivergence_); relImg(ImgScratchA_); relImg(ImgScratchB_);
+        relImg(ImgSunLight_);
         relImg(ImgDummy2DFloat_); relImg(ImgDummy2DInt_);
 
         auto relBuf = [&](GeometricRaster::DeviceBufferResource& b)
@@ -1757,6 +1790,8 @@ void FluidVulkanGpuExecutor::ReleaseGpuResources() noexcept
         };
         relBuf(BufForceRecords_);
         relBuf(BufOccupancy_);
+        relBuf(BufCoverage_);
+        relBuf(BufCoverageReset_);
         relBuf(BufTracers_[0]);   relBuf(BufTracers_[1]);
         relBuf(BufDebrisPos_[0]); relBuf(BufDebrisPos_[1]);
         relBuf(BufDebrisVel_[0]); relBuf(BufDebrisVel_[1]);
@@ -1766,6 +1801,7 @@ void FluidVulkanGpuExecutor::ReleaseGpuResources() noexcept
             relBuf(BufAdvectUbo_[s]); relBuf(BufAdvectBwdUbo_[s]); relBuf(BufMacCormackUbo_[s]);
             relBuf(BufThermoUbo_[s]); relBuf(BufForcesUbo_[s]); relBuf(BufVortUbo_[s]);
             relBuf(BufDivUbo_[s]);    relBuf(BufPressUbo_[s]);  relBuf(BufGradUbo_[s]);
+            relBuf(BufSunUbo_[s]);
             relBuf(BufTracerUbo_[s]); relBuf(BufDebrisUbo_[s]);
         }
         if (LinearSampler_ != VK_NULL_HANDLE)
@@ -1777,7 +1813,7 @@ void FluidVulkanGpuExecutor::ReleaseGpuResources() noexcept
     Encoder_.TeardownEncoder();
     ProgInject_ = ProgAdvect_ = ProgMacCormack_ = ProgThermo_ = ProgForces_ = UINT32_MAX;
     ProgCurl_ = ProgVorticity_ = ProgDivergence_ = ProgPressure_ = ProgGradient_ = UINT32_MAX;
-    ProgShift_ = ProgOccupancy_ = ProgTracerUpdate_ = ProgDebrisUpdate_ = UINT32_MAX;
+    ProgShift_ = ProgOccupancy_ = ProgTracerUpdate_ = ProgDebrisUpdate_ = ProgSunTransmittance_ = UINT32_MAX;
     GpuLiveReady_ = false;
 }
 
@@ -2125,7 +2161,65 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
         emitBarrier();
     }
 
-    ActivePong_ = dstIdx;
+    // 8. Half-Res Pre-Integrated Sun/Zenith Transmittance + Fire Glow + Atomic Coverage AABB
+    //    Eliminates nested 8-step shadow rays during screen raymarching (~8-35x fewer 3D texture taps, zero GPU TDR).
+    if (ProgSunTransmittance_ != UINT32_MAX &&
+        ImgSunLight_.ViewHandle != VK_NULL_HANDLE &&
+        BufCoverage_.BufferHandle != VK_NULL_HANDLE &&
+        BufCoverageReset_.BufferHandle != VK_NULL_HANDLE)
+    {
+        FluidSunTransmittanceUniformBlock sunU {};
+        sunU.Volume          = vol;
+        sunU.LightGridExtent = {
+            static_cast<int32_t>(SunGridCells_[0]),
+            static_cast<int32_t>(SunGridCells_[1]),
+            static_cast<int32_t>(SunGridCells_[2]),
+            0
+        };
+        const float sunLen = std::sqrt(
+            SunDirectionYUp_[0] * SunDirectionYUp_[0] +
+            SunDirectionYUp_[1] * SunDirectionYUp_[1] +
+            SunDirectionYUp_[2] * SunDirectionYUp_[2]);
+        const float invSun = (sunLen > 1.0e-5f) ? (1.0f / sunLen) : 1.0f;
+        sunU.SunDirDensityScale = {
+            SunDirectionYUp_[0] * invSun,
+            SunDirectionYUp_[1] * invSun,
+            SunDirectionYUp_[2] * invSun,
+            SunDensityScale_
+        };
+        sunU.OpticsThreshold = { SunAbsorption_, settings.FireThreshold, settings.FireSoftness, 0.0f };
+        if (BufSunUbo_[slot].HostAddress != nullptr)
+        {
+            std::memcpy(BufSunUbo_[slot].HostAddress, &sunU, sizeof(sunU));
+        }
+
+        // Reset atomic coverage AABB before reduction
+        VkBufferCopy covCopy { 0ull, 0ull, 32ull };
+        vkCmdCopyBuffer(cmd, BufCoverageReset_.BufferHandle, BufCoverage_.BufferHandle, 1u, &covCopy);
+        VkMemoryBarrier xferBarrier {};
+        xferBarrier.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        xferBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        xferBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                             0u, 1u, &xferBarrier, 0u, nullptr, 0u, nullptr);
+
+        const std::array<ComputeSlotDescriptor, 6> sunSlots {{
+            { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufSunUbo_[slot].BufferHandle, sizeof(sunU) },
+            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgState_[dstIdx].ViewHandle,    VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgPressure_[pSrc].ViewHandle,   VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 3u, VK_DESCRIPTOR_TYPE_SAMPLER,        VK_NULL_HANDLE, 0ull, 0ull, VK_NULL_HANDLE, LinearSampler_,  VK_IMAGE_LAYOUT_GENERAL },
+            { 4u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgSunLight_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 5u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, BufCoverage_.BufferHandle,     VK_WHOLE_SIZE }
+        }};
+        const uint32_t sgx = (SunGridCells_[0] + 3u) / 4u;
+        const uint32_t sgy = (SunGridCells_[1] + 3u) / 4u;
+        const uint32_t sgz = (SunGridCells_[2] + 3u) / 4u;
+        if (Encoder_.EncodeComputeDispatch(cmd, ProgSunTransmittance_, sunSlots, sgx, sgy, sgz)) ++dispatches;
+        emitBarrier();
+    }
+
+    ActivePong_      = dstIdx;
+    LastPressureIdx_ = pSrc;
 
     const bool encodedOcc = OccupancyReadbackRing_.EncodeAsyncCopy(cmd, BufOccupancy_.BufferHandle, kMaxOccupancyFloat4s);
     const uint64_t submittedSignal = Interchange_->DispatchCommandBufferAsync(cmd);
@@ -2146,6 +2240,7 @@ FluidGpuVolumeFeedHandle FluidVulkanGpuExecutor::InspectVolumeGpuFeed() const no
     FluidGpuVolumeFeedHandle feed {};
     feed.Route                 = Telemetry_.Route;
     feed.GridCells             = GridCells_;
+    feed.SunGridCells          = SunGridCells_;
     feed.CentreMeters          = CentreMeters_;
     feed.WorldCellOrigin       = WorldCellOrigin_;
     feed.CellSizeMeters        = CellSizeMeters_;
@@ -2156,10 +2251,12 @@ FluidGpuVolumeFeedHandle FluidVulkanGpuExecutor::InspectVolumeGpuFeed() const no
 #if FRONTIER_FLUID_HAS_VULKAN
     if (GpuLiveReady_)
     {
-        feed.VelocityViewHandle = reinterpret_cast<uint64_t>(ImgVelocity_[ActivePong_].ViewHandle);
-        feed.StateViewHandle    = reinterpret_cast<uint64_t>(ImgState_[ActivePong_].ViewHandle);
-        feed.PressureViewHandle = reinterpret_cast<uint64_t>(ImgPressure_[0].ViewHandle);
-        feed.TracerBufferHandle = reinterpret_cast<uint64_t>(BufTracers_[ActivePong_].BufferHandle);
+        feed.VelocityViewHandle   = reinterpret_cast<uint64_t>(ImgVelocity_[ActivePong_].ViewHandle);
+        feed.StateViewHandle      = reinterpret_cast<uint64_t>(ImgState_[ActivePong_].ViewHandle);
+        feed.PressureViewHandle   = reinterpret_cast<uint64_t>(ImgPressure_[LastPressureIdx_].ViewHandle);
+        feed.SunLightViewHandle   = reinterpret_cast<uint64_t>(ImgSunLight_.ViewHandle);
+        feed.CoverageBufferHandle = reinterpret_cast<uint64_t>(BufCoverage_.BufferHandle);
+        feed.TracerBufferHandle   = reinterpret_cast<uint64_t>(BufTracers_[ActivePong_].BufferHandle);
     }
 #endif
     return feed;

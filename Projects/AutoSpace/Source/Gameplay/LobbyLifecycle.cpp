@@ -49,8 +49,8 @@ void LobbyLifecycle::Shutdown() noexcept
 
 void LobbyLifecycle::ClearLobbyObjects() noexcept
 {
-    HeroPlumeSpace.ClearGiFireLights(WorldScene);
-    HeroPlumeSpace.Teardown();
+    HeroTyreFluid.ClearGiFireLights(WorldScene);
+    HeroTyreFluid.Teardown();
     HeroFemRadialSquishM = { 0.0f, 0.0f, 0.0f, 0.0f };
 
     if (HeroVehicleRig && HeroPhysics)
@@ -852,25 +852,23 @@ void LobbyLifecycle::InitializeHeroVehicleSimulation() noexcept
         HeroFemTyres.Initialize(FemPolicy, nullptr);
         HeroFemRadialSquishM = { 0.0f, 0.0f, 0.0f, 0.0f };
 
-        Frontier::SimulationSpace::Fluid::VehiclePlumeSettings PlumeCfg {};
-        PlumeCfg.Enabled            = true;
-        PlumeCfg.Grade              = Frontier::SimulationSpace::Fluid::VehiclePlumeGrade::Medium;
-        PlumeCfg.EnableGiFireLights = true;
-#if FRONTIER_PLUME_HAS_VULKAN
+        Frontier::SimulationSpace::Fluid::VehicleTyreFluidConfiguration FluidCfg {};
+        FluidCfg.EnableGiFireLights = true;
+        FluidCfg.EnableIdleEarlyOut = true;
+#if FRONTIER_FLUID_HAS_VULKAN
         if (BoundFluidVulkanDevice != nullptr && BoundFluidVulkanDevice->Ready())
         {
-            (void)HeroPlumeSpace.InitializeVulkan(BoundFluidVulkanDevice, FluidShaderDirectory, PlumeCfg);
+            (void)HeroTyreFluid.AttachVulkanInterchange(BoundFluidVulkanDevice);
         }
-        else
 #endif
-        {
-            HeroPlumeSpace.Configure(PlumeCfg);
-            HeroPlumeSpace.ResetPlume();
-        }
+        (void)HeroTyreFluid.Initialize(
+            FluidCfg,
+            { HeroCurrentPositionZUp.X, HeroCurrentPositionZUp.Y, HeroCurrentPositionZUp.Z },
+            FluidShaderDirectory);
     }
 }
 
-#if FRONTIER_PLUME_HAS_VULKAN
+#if FRONTIER_FLUID_HAS_VULKAN
 bool LobbyLifecycle::AttachFluidVulkanInterchange(
     Frontier::GeometricRaster::VulkanInterchange* Device,
     const std::filesystem::path&                  CompiledShaderDirectory) noexcept
@@ -884,13 +882,19 @@ bool LobbyLifecycle::AttachFluidVulkanInterchange(
     {
         return false;
     }
+    if (!HeroTyreFluid.AttachVulkanInterchange(Device))
+    {
+        return false;
+    }
     if (HeroVehiclePhysicsActive)
     {
-        Frontier::SimulationSpace::Fluid::VehiclePlumeSettings PlumeCfg {};
-        PlumeCfg.Enabled            = true;
-        PlumeCfg.Grade              = Frontier::SimulationSpace::Fluid::VehiclePlumeGrade::Medium;
-        PlumeCfg.EnableGiFireLights = true;
-        return HeroPlumeSpace.InitializeVulkan(Device, FluidShaderDirectory, PlumeCfg);
+        Frontier::SimulationSpace::Fluid::VehicleTyreFluidConfiguration FluidCfg {};
+        FluidCfg.EnableGiFireLights = true;
+        FluidCfg.EnableIdleEarlyOut = true;
+        return HeroTyreFluid.Initialize(
+            FluidCfg,
+            { HeroCurrentPositionZUp.X, HeroCurrentPositionZUp.Y, HeroCurrentPositionZUp.Z },
+            FluidShaderDirectory);
     }
     return true;
 }
@@ -1352,74 +1356,44 @@ void LobbyLifecycle::TickSimulation(double FixedDeltaSeconds) noexcept
                 }
             }
 
-            // Automatic Toroidal Z-Up Tyre Smoke & Fire Plume (1:1 VehicleHmiPrototype mirror) + Dynamic GI Fire Lighting
+            // Automatic Infinite World-Space Tyre Smoke & Fire (Frontier FluidVulkanGpuExecutor + VehicleHmiPrototype
+            // hysteresis onset, tread fling, wheel-arch plumes, pre-integrated sun transmittance & dynamic GI fire lights)
+            if (HeroTyreFluid.Ready())
             {
+                std::array<Frontier::SimulationSpace::PhysicsSpace::WheelCornerReading, 4u> CornersZUp = Reading->Corners;
+                for (uint32_t C = 0u; C < 4u; ++C)
+                {
+                    CornersZUp[C].ContactPointWorldM = ConvertVectorBetweenBases(
+                        { Reading->Corners[C].ContactPointWorldM.X,
+                          std::max(0.0f, Reading->Corners[C].ContactPointWorldM.Y),
+                          Reading->Corners[C].ContactPointWorldM.Z },
+                        WorldCoordinateBasis::RightHandedYUp,
+                        WorldCoordinateBasis::RightHandedZUp);
+                    CornersZUp[C].GroundSlipVelocityWorldMps = ConvertVectorBetweenBases(
+                        Reading->Corners[C].GroundSlipVelocityWorldMps,
+                        WorldCoordinateBasis::RightHandedYUp,
+                        WorldCoordinateBasis::RightHandedZUp);
+                    const float SuspDeltaZ = std::clamp(
+                        Reading->Corners[C].SuspensionCompressionM - HeroSettledWheelCompM[C], -0.10f, 0.10f);
+                    Axis3D LocalHub = HeroWheelLocalHubsZUp[C];
+                    LocalHub.Z += SuspDeltaZ - HeroFemRadialSquishM[C];
+                    CornersZUp[C].WheelHubLocalMeters = LocalHub;
+                }
                 const Axis3D LinVelZUp = ConvertVectorBetweenBases(
                     Reading->LinearVelocityWorldMps,
                     WorldCoordinateBasis::RightHandedYUp,
                     WorldCoordinateBasis::RightHandedZUp);
-                const Axis3D AngVelZUp = ConvertVectorBetweenBases(
-                    Reading->AngularVelocityWorldRadS,
-                    WorldCoordinateBasis::RightHandedYUp,
-                    WorldCoordinateBasis::RightHandedZUp);
-                const float YawRad = ChassisEulerDeg.Z * Frontier::Constants::DegToRadFloat;
-
-                Frontier::SimulationSpace::Fluid::VehiclePlumeFrameInput PlumeInput {};
-                PlumeInput.VehiclePositionZUp   = WorldZUp;
-                PlumeInput.VehicleVelocityZUp   = LinVelZUp;
-                PlumeInput.VehicleYawRadiansZUp = YawRad;
-                PlumeInput.VehicleYawRateRadS   = AngVelZUp.Z;
-                PlumeInput.VehicleHalfExtentsM  = { 2.25f, 0.96f, 0.58f };
-                PlumeInput.SunDirectionZUp      = WorldScene.Sun.DirectionToSun;
-                PlumeInput.SunIlluminance       = WorldScene.Sun.SolarIrradiance;
-                PlumeInput.DisplayExposure      = 1.05f;
-
-                for (uint32_t C = 0u; C < 4u; ++C)
-                {
-                    const auto& Corner = Reading->Corners[C];
-                    const float WheelRadius = HeroVehicleSpec.Corners[C].Tire.OuterRadiusMeters;
-                    const float SuspDeltaZ  = std::clamp(Corner.SuspensionCompressionM - HeroSettledWheelCompM[C], -0.10f, 0.10f);
-                    Axis3D LocalHub = HeroWheelLocalHubsZUp[C];
-                    LocalHub.Z += SuspDeltaZ - HeroFemRadialSquishM[C];
-                    const Axis3D HubWorldZUp = WorldZUp +
-                        Frontier::Mathematics::RotateVectorByEulerZyxDegrees(LocalHub, ChassisEulerDeg);
-
-                    const Axis3D ContactZUp = ConvertVectorBetweenBases(
-                        { Corner.ContactPointWorldM.X,
-                          std::max(0.0f, Corner.ContactPointWorldM.Y),
-                          Corner.ContactPointWorldM.Z },
-                        WorldCoordinateBasis::RightHandedYUp,
-                        WorldCoordinateBasis::RightHandedZUp);
-
-                    const float WheelYaw = YawRad + Corner.SteerAngleRad;
-                    const Axis3D HeadingZUp { std::cos(WheelYaw), std::sin(WheelYaw), 0.0f };
-                    const Axis3D Arm = HubWorldZUp - WorldZUp;
-                    const Axis3D ContactVelZUp {
-                        LinVelZUp.X + (AngVelZUp.Y * Arm.Z - AngVelZUp.Z * Arm.Y),
-                        LinVelZUp.Y + (AngVelZUp.Z * Arm.X - AngVelZUp.X * Arm.Z),
-                        LinVelZUp.Z + (AngVelZUp.X * Arm.Y - AngVelZUp.Y * Arm.X)
-                    };
-                    const float SlidingPowerW = std::hypot(Corner.LongitudinalForceN, Corner.LateralForceN) * Corner.SlipSpeedMps;
-                    const bool  Ignited       = (Corner.TireFireIntensity01 > 0.05f);
-
-                    auto& OutW = PlumeInput.Wheels[C];
-                    OutW.InContact           = Corner.InContact;
-                    OutW.Shredded            = false;
-                    OutW.Burst               = Corner.BlowoutActive;
-                    OutW.Ignited             = Ignited;
-                    OutW.SlidingPowerWatts   = SlidingPowerW;
-                    OutW.SlipSpeedMps        = Corner.SlipSpeedMps;
-                    OutW.SurfaceTemperatureK = std::max(Corner.FlashTempKelvin, Corner.TreadTempKelvin);
-                    OutW.CombustionPowerW    = Ignited ? (Corner.TireFireIntensity01 * 60000.0f) : 0.0f;
-                    OutW.RadiusMeters        = WheelRadius;
-                    OutW.SurfaceSpeedMps     = Corner.AngularVelocityRadS * WheelRadius;
-                    OutW.ContactPointZUp     = ContactZUp;
-                    OutW.HubPositionZUp      = HubWorldZUp;
-                    OutW.ContactVelocityZUp  = ContactVelZUp;
-                    OutW.LongitudinalZUp     = HeadingZUp;
-                }
-
-                HeroPlumeSpace.StepFromVehicle(PlumeInput, Dt, &WorldScene);
+                const float HalfYaw = ChassisEulerDeg.Z * Frontier::Constants::DegToRadFloat * 0.5f;
+                const Frontier::SimulationSpace::PhysicsSpace::RigidOrientationQuaternion YawQuatZUp {
+                    0.0f, 0.0f, std::sin(HalfYaw), std::cos(HalfYaw)
+                };
+                HeroTyreFluid.StepFromVehicleCorners(
+                    WorldZUp,
+                    YawQuatZUp,
+                    LinVelZUp,
+                    std::span<const Frontier::SimulationSpace::PhysicsSpace::WheelCornerReading, 4u>(CornersZUp),
+                    Dt,
+                    &WorldScene);
             }
 
             SyncHeroWheelTransforms(&(*Reading));

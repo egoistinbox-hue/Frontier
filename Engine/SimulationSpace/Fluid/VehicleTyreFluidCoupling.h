@@ -30,20 +30,21 @@ namespace Frontier::SimulationSpace::Fluid
 
 struct VehicleTyreFluidConfiguration
 {
-    std::array<uint32_t, 3> GridCells            { 64u, 20u, 64u }; // Rolling world-space grid (~21.7m x 6.8m x 21.7m)
-    float                   CellSizeMeters       = 0.34f;           // [m]   - Voxel pitch (matches tyre width nicely)
+    std::array<uint32_t, 3> GridCells            { 80u, 24u, 80u }; // Rolling world-space grid (25.6m x 7.7m x 25.6m, ~12 MB VRAM)
+    float                   CellSizeMeters       = 0.32f;           // [m]   - Crisp tyre-width voxel pitch
     float                   FixedFluidStepHz     = 30.0f;           // [Hz]  - Decoupled compute cadence for 60-120+ FPS
-    uint32_t                PressureIterations   = 10u;             // [cnt] - Warm-started Jacobi iterations
-    float                   IdleSleepGraceSec    = 14.0f;           // [s]   - Allow smoke trails to drift & clear before 0-ms sleep
-    float                   SmokeGain            = 9.50f;           // [1/s] - Pyrolysis SmokeEmissionRate -> fluid density injection rate
+    uint32_t                PressureIterations   = 12u;             // [cnt] - Warm-started Jacobi iterations
+    float                   IdleSleepGraceSec    = 12.0f;           // [s]   - Allow smoke trails to drift & clear before 0-ms sleep
+    float                   SmokeGain            = 10.50f;          // [1/s] - Pyrolysis SmokeEmissionRate -> fluid density injection rate
     float                   FireFuelGain         = 11.00f;          // [1/s] - FireFuelRate -> combustible fuel injection rate
     float                   FireTempGain         = 18.00f;          // [1/s] - Flame temperature injection rate
     float                   WakeSlipstreamGain   = 0.35f;           // [-]   - Chassis rear slipstream wake strength
-    float                   VorticityConfinement = 2.40f;           // [-]   - Crisp rolling drift curl vortices
-    bool                    EnableChassisColliders = true;          // [-]   - 2 moving fuselage sphere colliders deflecting smoke
+    float                   VorticityConfinement = 2.65f;           // [-]   - Crisp rolling drift curl vortices
+    float                   WheelArchPlumeShare  = 0.35f;           // [-]   - VehicleHmiPrototype secondary rising wheel-arch plume ratio
+    bool                    EnableChassisColliders = true;          // [-]   - 4 moving chassis sphere colliders parting smoke around bodywork
     bool                    EnableGiFireLights   = true;            // [-]   - Register burning tyre lights into WorldSceneSpecification
     bool                    EnableIdleEarlyOut   = true;            // [-]   - 0.00 ms GPU & CPU when no tyre is smoking/burning
-    bool                    UseMacCormack        = false;           // [-]   - Semi-Lagrangian + vorticity = 3x faster real-time FPS
+    bool                    UseMacCormack        = true;            // [-]   - 2nd-order MacCormack advection for sharper curling plumes
 };
 
 struct VehicleTyreFluidTelemetry
@@ -157,6 +158,8 @@ private:
     uint32_t                                          ActiveColliderCount_ = 0u;
     std::array<bool, 4u>                              PrevBlowoutActive_  { false, false, false, false };
     std::array<float, 4u>                             BlowoutBurstTimer_  { 0.0f, 0.0f, 0.0f, 0.0f };
+    std::array<bool, 4u>                              WheelSmokeEngaged_  { false, false, false, false };
+    std::array<float, 4u>                             WheelSmokeOnset_    { 0.0f, 0.0f, 0.0f, 0.0f };
     double                                            SimClockSeconds_    = 0.0;
     uint32_t                                          LastGiLightCount_   = 0u;
     bool                                              Initialized_        = false;

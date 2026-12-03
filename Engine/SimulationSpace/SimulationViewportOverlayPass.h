@@ -11,6 +11,7 @@
 //                                                        INCLUDES
 //------------------------------------------------------------------------------------------------------------------------
 
+#include "Engine/GeometricRaster/Visibility/DepthPyramidSequence.h"
 #include "Engine/GeometrySpace/Deformation/CageWeightTypes.h"
 #include "Engine/SimulationSpace/SimulationGpuRenderFeed.h"
 
@@ -47,11 +48,14 @@ struct SimulationOverlayCamera
 struct SimulationViewportCompositeRequest
 {
 #if FRONTIER_SIM_OVERLAY_HAS_VULKAN
-    VkImageView                        WorldSourceView = VK_NULL_HANDLE; // Optional 3D World viewport image to composite over
+    VkImageView                        WorldSourceView     = VK_NULL_HANDLE; // Optional 3D World viewport image to composite over
+    VkImageView                        WorldGBufPosMatView = VK_NULL_HANDLE; // Optional SurfelGi G-Buffer (xyz=WorldPos Z-Up, w==0 sky)
 #endif
     uint32_t                           TargetWidthPx    = 0u;
     uint32_t                           TargetHeightPx   = 0u;
     SimulationOverlayCamera            Camera           {};
+    bool                               HasPerspectiveCamera = false;
+    GeometricRaster::PerspectiveCameraBasis PerspectiveCamera {};
     SimulationGpuRenderFeedPacket      RenderFeed       {};
     bool                               DrawFluidVolume  = true;
     bool                               DrawParticles    = true;
@@ -64,8 +68,11 @@ struct SimulationViewportCompositeRequest
     float                              SunIntensity      = 3.20f;
     std::array<float, 3>               AmbientSkyColor   { 0.24f, 0.29f, 0.38f };
     float                              FireLightStrength = 2.40f;
-    float                              FluidRaymarchSteps = 44.0f; // High-FPS IGN jittered volumetric march
-    float                              FluidShadowSteps   = 8.0f;  // Sun self-shadow & tarmac cast shadow steps
+    float                              FluidRaymarchSteps = 40.0f; // Half-res AABB-clipped IGN jittered volumetric march
+    float                              FluidShadowSteps   = 8.0f;  // Fallback shadow steps when SunLightView is absent
+    float                              FluidDetailStrength  = 0.58f; // 32^3 Value+Worley sub-cell edge erosion
+    float                              FluidDetailFrequency = 0.42f; // [1/m] detail noise frequency
+    float                              FluidMultiScatterGain = 1.0f; // Wrenninge multi-scattering strength
     float                              ParticleSizeMeters = 0.16f;
     std::array<float, 3>               ParticleColorStart { 1.00f, 0.78f, 0.32f };
     std::array<float, 3>               ParticleColorEnd   { 0.25f, 0.68f, 1.00f };
@@ -136,6 +143,7 @@ public:
 private:
     bool Ready_                  = false;
     bool FluidPipelineReady_     = false;
+    bool FluidComputeReady_      = false;
     bool ParticlePipelineReady_  = false;
     bool DeformablePipelineReady_ = false;
     uint32_t TargetWidth_        = 0u;
@@ -156,6 +164,14 @@ private:
         VkPipeline            Pipeline       = VK_NULL_HANDLE;
     };
 
+    struct ComputePipelineUnit
+    {
+        VkShaderModule        Module         = VK_NULL_HANDLE;
+        VkDescriptorSetLayout SetLayout      = VK_NULL_HANDLE;
+        VkPipelineLayout      PipeLayout     = VK_NULL_HANDLE;
+        VkPipeline            Pipeline       = VK_NULL_HANDLE;
+    };
+
     struct PendingCmdSlot
     {
         VkCommandBuffer CmdBuffer      = VK_NULL_HANDLE;
@@ -167,30 +183,48 @@ private:
     void ReleaseRenderTargets() noexcept;
     [[nodiscard]] bool BuildBlitPipeline(const std::filesystem::path& vertSpv, const std::filesystem::path& fragSpv);
     [[nodiscard]] bool BuildFluidPipeline(const std::filesystem::path& vertSpv, const std::filesystem::path& fragSpv);
+    [[nodiscard]] bool BuildFluidComputePipelines(const std::filesystem::path& marchSpv, const std::filesystem::path& compSpv);
+    [[nodiscard]] bool BuildFluidDetailAndDummyResources();
     [[nodiscard]] bool BuildParticlePipeline(const std::filesystem::path& vertSpv, const std::filesystem::path& fragSpv);
     [[nodiscard]] bool BuildDeformablePipeline(const std::filesystem::path& vertSpv, const std::filesystem::path& fragSpv);
     void DestroyPipelineUnit(GraphicsPipelineUnit& unit) noexcept;
+    void DestroyComputePipelineUnit(ComputePipelineUnit& unit) noexcept;
+    [[nodiscard]] bool ExecuteFluidComputeDepthOccludedComposite(
+        const SimulationViewportCompositeRequest& request,
+        uint32_t                                  slot,
+        SimulationViewportCompositeResult&        outResult);
 
     GeometricRaster::VulkanInterchange*   Interchange_     = nullptr;
     VkRenderPass                          RenderPass_      = VK_NULL_HANDLE;
     VkDescriptorPool                      DescriptorPool_  = VK_NULL_HANDLE;
     VkSampler                             LinearSampler_   = VK_NULL_HANDLE;
+    VkSampler                             DetailRepeatSampler_ = VK_NULL_HANDLE;
 
     GraphicsPipelineUnit                  BlitPipe_        {};
     GraphicsPipelineUnit                  FluidPipe_       {};
     GraphicsPipelineUnit                  ParticlePipe_    {};
     GraphicsPipelineUnit                  DeformablePipe_  {};
+    ComputePipelineUnit                   FluidMarchPipe_  {};
+    ComputePipelineUnit                   FluidCompPipe_   {};
 
     GeometricRaster::DeviceImageResource  ColorTarget_     {};
     GeometricRaster::DeviceImageResource  DepthTarget_     {};
     VkFramebuffer                         Framebuffer_     = VK_NULL_HANDLE;
 
+    GeometricRaster::DeviceImageResource  ImgDetailNoise32_ {};
+    GeometricRaster::DeviceImageResource  ImgDummyGBufPos_  {};
+    std::array<GeometricRaster::DeviceImageResource, kCommandRingSlots> ImgFluidMarchHalf_    {};
+    std::array<GeometricRaster::DeviceImageResource, kCommandRingSlots> ImgFluidCompositeOut_ {};
+
     std::array<GeometricRaster::DeviceBufferResource, kCommandRingSlots> FluidUbo_       {};
+    std::array<GeometricRaster::DeviceBufferResource, kCommandRingSlots> FluidMarchUbo_  {};
     std::array<GeometricRaster::DeviceBufferResource, kCommandRingSlots> ParticleUbo_    {};
     std::array<GeometricRaster::DeviceBufferResource, kCommandRingSlots> DeformVatUbo_   {};
     std::array<GeometricRaster::DeviceBufferResource, kCommandRingSlots> DeformCamUbo_   {};
     std::array<VkDescriptorSet, kCommandRingSlots>                       BlitDescSets_   {};
     std::array<VkDescriptorSet, kCommandRingSlots>                       FluidDescSets_  {};
+    std::array<VkDescriptorSet, kCommandRingSlots>                       FluidMarchSets_ {};
+    std::array<VkDescriptorSet, kCommandRingSlots>                       FluidCompSets_  {};
     std::array<VkDescriptorSet, kCommandRingSlots>                       PartDescSets_   {};
     std::array<VkDescriptorSet, kCommandRingSlots>                       DeformDescSets_ {};
 

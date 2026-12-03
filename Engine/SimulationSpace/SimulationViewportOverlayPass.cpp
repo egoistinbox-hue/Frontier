@@ -215,6 +215,137 @@ struct alignas(16) DeformableBoundVertexGpuPod
 };
 static_assert(sizeof(DeformableBoundVertexGpuPod) == 96u, "DeformableBoundVertexGpuPod must be 96 bytes.");
 
+// Matches FluidVolumeMarchCompute.slang & FluidVolumeCompositeCompute.slang (368 bytes).
+struct alignas(16) FluidVolumeMarchUniformPod
+{
+    Fluid::FluidVolumeUniformBlock Volume;             // 160 B
+    std::array<float, 4>           CamOriginFovTan;    //  16 B
+    std::array<float, 4>           CamRightAspect;     //  16 B
+    std::array<float, 4>           CamUpNear;          //  16 B
+    std::array<float, 4>           CamForwardFar;      //  16 B
+    std::array<uint32_t, 4>        DimsFrameGBuf;      //  16 B
+    std::array<uint32_t, 4>        LightGridSteps;     //  16 B
+    std::array<float, 4>           SunDirIntensity;    //  16 B
+    std::array<float, 4>           SunColorAnisotropy; //  16 B
+    std::array<float, 4>           AlbedoDensityScale; //  16 B
+    std::array<float, 4>           AmbientAbsorption;  //  16 B
+    std::array<float, 4>           FireParams;         //  16 B
+    std::array<float, 4>           DetailGroundTime;   //  16 B
+    std::array<float, 4>           ExposureOpacity;    //  16 B
+};
+static_assert(sizeof(FluidVolumeMarchUniformPod) == 368u, "FluidVolumeMarchUniformPod must be 368 bytes.");
+
+#if FRONTIER_SIM_OVERLAY_HAS_VULKAN
+// Periodic 32^3 RGBA8 Value + Worley sub-cell erosion noise (VehicleHmiPrototype detail noise)
+void BuildPeriodicDetailNoise32(std::vector<uint8_t>& outRgba8)
+{
+    constexpr uint32_t kN = 32u;
+    outRgba8.resize(static_cast<size_t>(kN) * kN * kN * 4u);
+
+    auto hash3 = [](int32_t x, int32_t y, int32_t z, uint32_t salt) noexcept -> float
+    {
+        uint32_t h = static_cast<uint32_t>(x) * 374761393u
+                   + static_cast<uint32_t>(y) * 668265263u
+                   + static_cast<uint32_t>(z) * 2147483647u
+                   + salt * 1274126177u;
+        h = (h ^ (h >> 13u)) * 1274126177u;
+        h ^= (h >> 16u);
+        return static_cast<float>(h & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
+    };
+    auto wrap = [](int32_t v, int32_t period) noexcept -> int32_t
+    {
+        int32_t r = v % period;
+        return (r < 0) ? (r + period) : r;
+    };
+    auto valuePeriodic = [&](float x, float y, float z, int32_t period, uint32_t salt) noexcept -> float
+    {
+        const float px = x * static_cast<float>(period);
+        const float py = y * static_cast<float>(period);
+        const float pz = z * static_cast<float>(period);
+        const int32_t x0 = static_cast<int32_t>(std::floor(px));
+        const int32_t y0 = static_cast<int32_t>(std::floor(py));
+        const int32_t z0 = static_cast<int32_t>(std::floor(pz));
+        float fx = px - static_cast<float>(x0);
+        float fy = py - static_cast<float>(y0);
+        float fz = pz - static_cast<float>(z0);
+        fx = fx * fx * (3.0f - 2.0f * fx);
+        fy = fy * fy * (3.0f - 2.0f * fy);
+        fz = fz * fz * (3.0f - 2.0f * fz);
+        const int32_t wx0 = wrap(x0, period), wx1 = wrap(x0 + 1, period);
+        const int32_t wy0 = wrap(y0, period), wy1 = wrap(y0 + 1, period);
+        const int32_t wz0 = wrap(z0, period), wz1 = wrap(z0 + 1, period);
+        const float c000 = hash3(wx0, wy0, wz0, salt);
+        const float c100 = hash3(wx1, wy0, wz0, salt);
+        const float c010 = hash3(wx0, wy1, wz0, salt);
+        const float c110 = hash3(wx1, wy1, wz0, salt);
+        const float c001 = hash3(wx0, wy0, wz1, salt);
+        const float c101 = hash3(wx1, wy0, wz1, salt);
+        const float c011 = hash3(wx0, wy1, wz1, salt);
+        const float c111 = hash3(wx1, wy1, wz1, salt);
+        const float c00  = c000 + (c100 - c000) * fx;
+        const float c10  = c010 + (c110 - c010) * fx;
+        const float c01  = c001 + (c101 - c001) * fx;
+        const float c11  = c011 + (c111 - c011) * fx;
+        const float c0   = c00 + (c10 - c00) * fy;
+        const float c1   = c01 + (c11 - c01) * fy;
+        return c0 + (c1 - c0) * fz;
+    };
+    auto worleyPeriodic = [&](float x, float y, float z, int32_t period, uint32_t salt) noexcept -> float
+    {
+        const float px = x * static_cast<float>(period);
+        const float py = y * static_cast<float>(period);
+        const float pz = z * static_cast<float>(period);
+        const int32_t ix = static_cast<int32_t>(std::floor(px));
+        const int32_t iy = static_cast<int32_t>(std::floor(py));
+        const int32_t iz = static_cast<int32_t>(std::floor(pz));
+        float minSq = 9.0f;
+        for (int32_t dz = -1; dz <= 1; ++dz)
+        {
+            for (int32_t dy = -1; dy <= 1; ++dy)
+            {
+                for (int32_t dx = -1; dx <= 1; ++dx)
+                {
+                    const int32_t cx = wrap(ix + dx, period);
+                    const int32_t cy = wrap(iy + dy, period);
+                    const int32_t cz = wrap(iz + dz, period);
+                    const float rx = static_cast<float>(ix + dx) + hash3(cx, cy, cz, salt + 1u) - px;
+                    const float ry = static_cast<float>(iy + dy) + hash3(cx, cy, cz, salt + 2u) - py;
+                    const float rz = static_cast<float>(iz + dz) + hash3(cx, cy, cz, salt + 3u) - pz;
+                    const float d2 = rx * rx + ry * ry + rz * rz;
+                    if (d2 < minSq) minSq = d2;
+                }
+            }
+        }
+        return std::clamp(1.0f - std::sqrt(minSq), 0.0f, 1.0f);
+    };
+
+    for (uint32_t z = 0u; z < kN; ++z)
+    {
+        const float fz = (static_cast<float>(z) + 0.5f) / static_cast<float>(kN);
+        for (uint32_t y = 0u; y < kN; ++y)
+        {
+            const float fy = (static_cast<float>(y) + 0.5f) / static_cast<float>(kN);
+            for (uint32_t x = 0u; x < kN; ++x)
+            {
+                const float fx = (static_cast<float>(x) + 0.5f) / static_cast<float>(kN);
+                const float v4 = valuePeriodic(fx, fy, fz, 4, 11u);
+                const float v8 = valuePeriodic(fx, fy, fz, 8, 29u);
+                const float w4 = worleyPeriodic(fx, fy, fz, 4, 47u);
+                const float w8 = worleyPeriodic(fx, fy, fz, 8, 83u);
+                const float r  = std::clamp(0.55f * w4 + 0.45f * v4, 0.0f, 1.0f);
+                const float g  = std::clamp(0.60f * w8 + 0.40f * v8, 0.0f, 1.0f);
+                const float b  = valuePeriodic(fx, fy, fz, 16, 131u);
+                const size_t idx = (static_cast<size_t>(z) * kN * kN + static_cast<size_t>(y) * kN + x) * 4u;
+                outRgba8[idx + 0u] = static_cast<uint8_t>(std::round(r * 255.0f));
+                outRgba8[idx + 1u] = static_cast<uint8_t>(std::round(g * 255.0f));
+                outRgba8[idx + 2u] = static_cast<uint8_t>(std::round(b * 255.0f));
+                outRgba8[idx + 3u] = 255u;
+            }
+        }
+    }
+}
+#endif
+
 } // namespace
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -267,6 +398,17 @@ void SimulationViewportOverlayPass::DestroyPipelineUnit(GraphicsPipelineUnit& un
     unit = {};
 }
 
+void SimulationViewportOverlayPass::DestroyComputePipelineUnit(ComputePipelineUnit& unit) noexcept
+{
+    if (Interchange_ == nullptr || !Interchange_->Ready()) return;
+    VkDevice dev = Interchange_->AccessDevice();
+    if (unit.Pipeline != VK_NULL_HANDLE)   vkDestroyPipeline(dev, unit.Pipeline, nullptr);
+    if (unit.PipeLayout != VK_NULL_HANDLE) vkDestroyPipelineLayout(dev, unit.PipeLayout, nullptr);
+    if (unit.SetLayout != VK_NULL_HANDLE)  vkDestroyDescriptorSetLayout(dev, unit.SetLayout, nullptr);
+    if (unit.Module != VK_NULL_HANDLE)     vkDestroyShaderModule(dev, unit.Module, nullptr);
+    unit = {};
+}
+
 void SimulationViewportOverlayPass::ReleaseRenderTargets() noexcept
 {
     if (Interchange_ == nullptr || !Interchange_->Ready()) return;
@@ -278,6 +420,11 @@ void SimulationViewportOverlayPass::ReleaseRenderTargets() noexcept
     }
     if (ColorTarget_.ImageHandle != VK_NULL_HANDLE) Interchange_->ReleaseImage2D(ColorTarget_);
     if (DepthTarget_.ImageHandle != VK_NULL_HANDLE) Interchange_->ReleaseImage2D(DepthTarget_);
+    for (uint32_t s = 0u; s < kCommandRingSlots; ++s)
+    {
+        if (ImgFluidMarchHalf_[s].ImageHandle != VK_NULL_HANDLE)    Interchange_->ReleaseImage2D(ImgFluidMarchHalf_[s]);
+        if (ImgFluidCompositeOut_[s].ImageHandle != VK_NULL_HANDLE) Interchange_->ReleaseImage2D(ImgFluidCompositeOut_[s]);
+    }
     TargetWidth_  = 0u;
     TargetHeight_ = 0u;
 }
@@ -334,9 +481,197 @@ bool SimulationViewportOverlayPass::EnsureRenderTargets(uint32_t widthPx, uint32
         return false;
     }
 
+    // Allocate per-ring-slot half-res HDR march + full-res composite targets when depth-occluded compute fluid is ready
+    if (FluidComputeReady_)
+    {
+        const uint32_t halfW = std::max(1u, (widthPx + 1u) / 2u);
+        const uint32_t halfH = std::max(1u, (heightPx + 1u) / 2u);
+        for (uint32_t s = 0u; s < kCommandRingSlots; ++s)
+        {
+            ImgFluidMarchHalf_[s] = Interchange_->AllocateImage2D(
+                halfW, halfH, VK_FORMAT_R16G16B16A16_SFLOAT,
+                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                VK_IMAGE_ASPECT_COLOR_BIT);
+            ImgFluidCompositeOut_[s] = Interchange_->AllocateImage2D(
+                widthPx, heightPx, VK_FORMAT_R8G8B8A8_UNORM,
+                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                VK_IMAGE_ASPECT_COLOR_BIT);
+            if (ImgFluidMarchHalf_[s].ImageHandle == VK_NULL_HANDLE ||
+                ImgFluidCompositeOut_[s].ImageHandle == VK_NULL_HANDLE)
+            {
+                ReleaseRenderTargets();
+                return false;
+            }
+        }
+        if (VkCommandBuffer initCmd = Interchange_->BeginSingleTimeCommands(); initCmd != VK_NULL_HANDLE)
+        {
+            std::array<VkImageMemoryBarrier, kCommandRingSlots> bs {};
+            for (uint32_t s = 0u; s < kCommandRingSlots; ++s)
+            {
+                bs[s].sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                bs[s].srcAccessMask       = 0u;
+                bs[s].dstAccessMask       = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
+                bs[s].oldLayout           = VK_IMAGE_LAYOUT_UNDEFINED;
+                bs[s].newLayout           = VK_IMAGE_LAYOUT_GENERAL;
+                bs[s].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                bs[s].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                bs[s].image               = ImgFluidMarchHalf_[s].ImageHandle;
+                bs[s].subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
+            }
+            vkCmdPipelineBarrier(initCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                 0u, 0u, nullptr, 0u, nullptr, static_cast<uint32_t>(bs.size()), bs.data());
+            const uint64_t tick = Interchange_->DispatchCommandBufferAsync(initCmd);
+            (void)Interchange_->AwaitTimelineTick(tick);
+            Interchange_->FreeCommandBuffer(initCmd);
+        }
+    }
+
     TargetWidth_  = widthPx;
     TargetHeight_ = heightPx;
     ++ImageGeneration_;
+    return true;
+}
+
+bool SimulationViewportOverlayPass::BuildFluidComputePipelines(
+    const std::filesystem::path& marchSpv,
+    const std::filesystem::path& compSpv)
+{
+    VkDevice dev = Interchange_->AccessDevice();
+    auto buildOne = [&](const std::filesystem::path& spv, const char* entry,
+                        const std::vector<VkDescriptorSetLayoutBinding>& bindings,
+                        ComputePipelineUnit& outUnit) -> bool
+    {
+        outUnit.Module = Interchange_->LoadShaderBinary(spv);
+        if (outUnit.Module == VK_NULL_HANDLE) return false;
+        VkDescriptorSetLayoutCreateInfo slCi {}; slCi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        slCi.bindingCount = static_cast<uint32_t>(bindings.size());
+        slCi.pBindings    = bindings.data();
+        if (vkCreateDescriptorSetLayout(dev, &slCi, nullptr, &outUnit.SetLayout) != VK_SUCCESS) return false;
+        VkPipelineLayoutCreateInfo plCi {}; plCi.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        plCi.setLayoutCount = 1u;
+        plCi.pSetLayouts    = &outUnit.SetLayout;
+        if (vkCreatePipelineLayout(dev, &plCi, nullptr, &outUnit.PipeLayout) != VK_SUCCESS) return false;
+        VkComputePipelineCreateInfo cpCi {}; cpCi.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+        cpCi.stage.sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        cpCi.stage.stage  = VK_SHADER_STAGE_COMPUTE_BIT;
+        cpCi.stage.module = outUnit.Module;
+        cpCi.stage.pName  = entry;
+        cpCi.layout       = outUnit.PipeLayout;
+        return vkCreateComputePipelines(dev, Interchange_->AccessSharedPipelineCache(), 1u, &cpCi, nullptr, &outUnit.Pipeline) == VK_SUCCESS;
+    };
+
+    const std::vector<VkDescriptorSetLayoutBinding> marchBindings {
+        { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 3u, VK_DESCRIPTOR_TYPE_SAMPLER,        1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 4u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 5u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 6u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 7u, VK_DESCRIPTOR_TYPE_SAMPLER,        1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 8u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }
+    };
+    const std::vector<VkDescriptorSetLayoutBinding> compBindings {
+        { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 3u, VK_DESCRIPTOR_TYPE_SAMPLER,        1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 4u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 5u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 6u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }
+    };
+    if (!buildOne(marchSpv, "MarchFluidVolumeEntry", marchBindings, FluidMarchPipe_) ||
+        !buildOne(compSpv, "CompositeFluidVolumeEntry", compBindings, FluidCompPipe_))
+    {
+        DestroyComputePipelineUnit(FluidMarchPipe_);
+        DestroyComputePipelineUnit(FluidCompPipe_);
+        return false;
+    }
+    return true;
+}
+
+bool SimulationViewportOverlayPass::BuildFluidDetailAndDummyResources()
+{
+    VkDevice dev = Interchange_->AccessDevice();
+    VkSamplerCreateInfo repCi {}; repCi.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    repCi.magFilter    = VK_FILTER_LINEAR;
+    repCi.minFilter    = VK_FILTER_LINEAR;
+    repCi.mipmapMode   = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    repCi.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    repCi.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    repCi.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    if (vkCreateSampler(dev, &repCi, nullptr, &DetailRepeatSampler_) != VK_SUCCESS) return false;
+
+    ImgDetailNoise32_ = Interchange_->AllocateImage3D(
+        32u, 32u, 32u, VK_FORMAT_R8G8B8A8_UNORM,
+        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        VK_IMAGE_ASPECT_COLOR_BIT);
+    ImgDummyGBufPos_ = Interchange_->AllocateImage2D(
+        1u, 1u, VK_FORMAT_R32G32B32A32_SFLOAT,
+        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        VK_IMAGE_ASPECT_COLOR_BIT);
+    if (ImgDetailNoise32_.ImageHandle == VK_NULL_HANDLE || ImgDummyGBufPos_.ImageHandle == VK_NULL_HANDLE)
+    {
+        return false;
+    }
+
+    std::vector<uint8_t> detailBytes;
+    BuildPeriodicDetailNoise32(detailBytes);
+    auto detailStage = Interchange_->AllocateBuffer(
+        detailBytes.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (detailStage.HostAddress == nullptr)
+    {
+        if (detailStage.BufferHandle != VK_NULL_HANDLE) Interchange_->ReleaseBuffer(detailStage);
+        return false;
+    }
+    std::memcpy(detailStage.HostAddress, detailBytes.data(), detailBytes.size());
+
+    if (VkCommandBuffer cmd = Interchange_->BeginSingleTimeCommands(); cmd != VK_NULL_HANDLE)
+    {
+        VkImageSubresourceRange range { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
+        std::array<VkImageMemoryBarrier, 2> pre {};
+        pre[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        pre[0].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        pre[0].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        pre[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        pre[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        pre[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        pre[0].image = ImgDetailNoise32_.ImageHandle;
+        pre[0].subresourceRange = range;
+        pre[1] = pre[0];
+        pre[1].newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        pre[1].image = ImgDummyGBufPos_.ImageHandle;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             0u, 0u, nullptr, 0u, nullptr, 2u, pre.data());
+
+        VkBufferImageCopy copy {};
+        copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u };
+        copy.imageExtent      = { 32u, 32u, 32u };
+        vkCmdCopyBufferToImage(cmd, detailStage.BufferHandle, ImgDetailNoise32_.ImageHandle,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &copy);
+
+        VkClearColorValue zero {};
+        vkCmdClearColorImage(cmd, ImgDummyGBufPos_.ImageHandle, VK_IMAGE_LAYOUT_GENERAL, &zero, 1u, &range);
+
+        VkImageMemoryBarrier ready {};
+        ready.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        ready.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        ready.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        ready.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        ready.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        ready.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        ready.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        ready.image = ImgDetailNoise32_.ImageHandle;
+        ready.subresourceRange = range;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                             0u, 0u, nullptr, 0u, nullptr, 1u, &ready);
+
+        const uint64_t tick = Interchange_->DispatchCommandBufferAsync(cmd);
+        (void)Interchange_->AwaitTimelineTick(tick);
+        Interchange_->FreeCommandBuffer(cmd);
+    }
+    Interchange_->ReleaseBuffer(detailStage);
     return true;
 }
 
@@ -726,15 +1061,16 @@ bool SimulationViewportOverlayPass::InitializeOverlay(
         return false;
     }
 
-    const std::array<VkDescriptorPoolSize, 5> poolSizes {{
-        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,         kCommandRingSlots * 8u },
-        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kCommandRingSlots * 12u },
-        { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,          kCommandRingSlots * 6u },
-        { VK_DESCRIPTOR_TYPE_SAMPLER,                kCommandRingSlots * 4u },
-        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kCommandRingSlots * 4u }
+    const std::array<VkDescriptorPoolSize, 6> poolSizes {{
+        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,         kCommandRingSlots * 12u },
+        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         kCommandRingSlots * 16u },
+        { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,          kCommandRingSlots * 16u },
+        { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          kCommandRingSlots * 6u  },
+        { VK_DESCRIPTOR_TYPE_SAMPLER,                kCommandRingSlots * 10u },
+        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kCommandRingSlots * 4u  }
     }};
     VkDescriptorPoolCreateInfo dpCi {}; dpCi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    dpCi.maxSets       = kCommandRingSlots * 8u;
+    dpCi.maxSets       = kCommandRingSlots * 12u;
     dpCi.poolSizeCount = static_cast<uint32_t>(poolSizes.size());
     dpCi.pPoolSizes    = poolSizes.data();
     if (vkCreateDescriptorPool(dev, &dpCi, nullptr, &DescriptorPool_) != VK_SUCCESS)
@@ -757,6 +1093,16 @@ bool SimulationViewportOverlayPass::InitializeOverlay(
         FluidPipelineReady_ = BuildFluidPipeline(fluidV, fluidF);
     }
 
+    const auto marchC = compiledShaderDirectory / "FluidVolumeMarchCompute.comp.spv";
+    const auto compC  = compiledShaderDirectory / "FluidVolumeCompositeCompute.comp.spv";
+    if (std::filesystem::exists(marchC) && std::filesystem::exists(compC))
+    {
+        if (BuildFluidComputePipelines(marchC, compC) && BuildFluidDetailAndDummyResources())
+        {
+            FluidComputeReady_ = true;
+        }
+    }
+
     const auto partV = compiledShaderDirectory / "ParticleSpriteQuad.vert.spv";
     const auto partF = compiledShaderDirectory / "ParticleSprite.frag.spv";
     if (std::filesystem::exists(partV) && std::filesystem::exists(partF))
@@ -771,7 +1117,7 @@ bool SimulationViewportOverlayPass::InitializeOverlay(
         DeformablePipelineReady_ = BuildDeformablePipeline(defV, defF);
     }
 
-    if (!FluidPipelineReady_ && !ParticlePipelineReady_ && !DeformablePipelineReady_)
+    if (!FluidPipelineReady_ && !FluidComputeReady_ && !ParticlePipelineReady_ && !DeformablePipelineReady_)
     {
         TeardownOverlay();
         return false;
@@ -788,10 +1134,11 @@ bool SimulationViewportOverlayPass::InitializeOverlay(
 
     for (uint32_t s = 0u; s < kCommandRingSlots; ++s)
     {
-        FluidUbo_[s]     = allocHostBuf(sizeof(FluidVolumeRaymarchUniformPod), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-        ParticleUbo_[s]  = allocHostBuf(sizeof(ParticleSpriteUniformPod), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-        DeformVatUbo_[s] = allocHostBuf(sizeof(DeformableVatUniformPod), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-        DeformCamUbo_[s] = allocHostBuf(sizeof(DeformableCameraUniformPod), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        FluidUbo_[s]      = allocHostBuf(sizeof(FluidVolumeRaymarchUniformPod), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        FluidMarchUbo_[s] = allocHostBuf(sizeof(FluidVolumeMarchUniformPod), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        ParticleUbo_[s]   = allocHostBuf(sizeof(ParticleSpriteUniformPod), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        DeformVatUbo_[s]  = allocHostBuf(sizeof(DeformableVatUniformPod), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        DeformCamUbo_[s]  = allocHostBuf(sizeof(DeformableCameraUniformPod), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
 
         auto allocSet = [&](VkDescriptorSetLayout layout, VkDescriptorSet& outSet)
         {
@@ -804,6 +1151,8 @@ bool SimulationViewportOverlayPass::InitializeOverlay(
         };
         allocSet(BlitPipe_.SetLayout,       BlitDescSets_[s]);
         allocSet(FluidPipe_.SetLayout,      FluidDescSets_[s]);
+        allocSet(FluidMarchPipe_.SetLayout, FluidMarchSets_[s]);
+        allocSet(FluidCompPipe_.SetLayout,  FluidCompSets_[s]);
         allocSet(ParticlePipe_.SetLayout,   PartDescSets_[s]);
         allocSet(DeformablePipe_.SetLayout, DeformDescSets_[s]);
     }
@@ -858,6 +1207,7 @@ void SimulationViewportOverlayPass::TeardownOverlay() noexcept
         for (uint32_t s = 0u; s < kCommandRingSlots; ++s)
         {
             relBuf(FluidUbo_[s]);
+            relBuf(FluidMarchUbo_[s]);
             relBuf(ParticleUbo_[s]);
             relBuf(DeformVatUbo_[s]);
             relBuf(DeformCamUbo_[s]);
@@ -866,16 +1216,26 @@ void SimulationViewportOverlayPass::TeardownOverlay() noexcept
         relBuf(DeformIndices_);
         relBuf(FallbackParticleBuf_);
 
+        if (ImgDetailNoise32_.ImageHandle != VK_NULL_HANDLE) Interchange_->ReleaseImage2D(ImgDetailNoise32_);
+        if (ImgDummyGBufPos_.ImageHandle != VK_NULL_HANDLE)  Interchange_->ReleaseImage2D(ImgDummyGBufPos_);
+
         DestroyPipelineUnit(BlitPipe_);
         DestroyPipelineUnit(FluidPipe_);
         DestroyPipelineUnit(ParticlePipe_);
         DestroyPipelineUnit(DeformablePipe_);
+        DestroyComputePipelineUnit(FluidMarchPipe_);
+        DestroyComputePipelineUnit(FluidCompPipe_);
 
         VkDevice dev = Interchange_->AccessDevice();
         if (DescriptorPool_ != VK_NULL_HANDLE)
         {
             vkDestroyDescriptorPool(dev, DescriptorPool_, nullptr);
             DescriptorPool_ = VK_NULL_HANDLE;
+        }
+        if (DetailRepeatSampler_ != VK_NULL_HANDLE)
+        {
+            vkDestroySampler(dev, DetailRepeatSampler_, nullptr);
+            DetailRepeatSampler_ = VK_NULL_HANDLE;
         }
         if (LinearSampler_ != VK_NULL_HANDLE)
         {
@@ -893,6 +1253,7 @@ void SimulationViewportOverlayPass::TeardownOverlay() noexcept
 #endif
     Ready_                   = false;
     FluidPipelineReady_      = false;
+    FluidComputeReady_       = false;
     ParticlePipelineReady_   = false;
     DeformablePipelineReady_ = false;
     DeformableIndexCount_    = 0u;
@@ -1000,6 +1361,186 @@ bool SimulationViewportOverlayPass::UploadDeformableSurfaceMesh(
 #endif
 }
 
+#if FRONTIER_SIM_OVERLAY_HAS_VULKAN
+bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
+    const SimulationViewportCompositeRequest& request,
+    uint32_t                                  slot,
+    SimulationViewportCompositeResult&        outResult)
+{
+    VkDevice dev = Interchange_->AccessDevice();
+    const auto& fv = request.RenderFeed.FluidVolume;
+    const auto basis = GeometricRaster::ComputeCameraBasis(request.PerspectiveCamera);
+    const float tanHalfFov = std::tan(std::clamp(request.PerspectiveCamera.VerticalFovRadians, 0.1f, 2.8f) * 0.5f);
+    const float aspect     = static_cast<float>(TargetWidth_) / static_cast<float>(std::max(1u, TargetHeight_));
+    const bool  hasGBuf    = (request.WorldGBufPosMatView != VK_NULL_HANDLE);
+    const VkImageView posView = hasGBuf ? request.WorldGBufPosMatView : ImgDummyGBufPos_.ViewHandle;
+
+    FluidVolumeMarchUniformPod u {};
+    u.Volume.GridBoundary = {
+        static_cast<int32_t>(fv.GridCells[0]),
+        static_cast<int32_t>(fv.GridCells[1]),
+        static_cast<int32_t>(fv.GridCells[2]),
+        0
+    };
+    u.Volume.GridCentreCellSize = { fv.CentreMeters[0], fv.CentreMeters[1], fv.CentreMeters[2], fv.CellSizeMeters };
+    u.Volume.CellOriginSparse   = { fv.WorldCellOrigin[0], fv.WorldCellOrigin[1], fv.WorldCellOrigin[2], 0 };
+
+    u.CamOriginFovTan = { basis.Origin.X,  basis.Origin.Y,  basis.Origin.Z,  tanHalfFov };
+    u.CamRightAspect  = { basis.Right.X,   basis.Right.Y,   basis.Right.Z,   aspect };
+    u.CamUpNear       = { basis.Up.X,      basis.Up.Y,      basis.Up.Z,      std::max(0.02f, request.PerspectiveCamera.NearClipMeters) };
+    u.CamForwardFar   = { basis.Forward.X, basis.Forward.Y, basis.Forward.Z, std::max(10.0f, request.PerspectiveCamera.FarClipMeters) };
+
+    u.DimsFrameGBuf   = { TargetWidth_, TargetHeight_, static_cast<uint32_t>(request.RenderFeed.CoordinatorTickIndex), hasGBuf ? 1u : 0u };
+    u.LightGridSteps  = {
+        std::max(1u, fv.SunGridCells[0]),
+        std::max(1u, fv.SunGridCells[1]),
+        std::max(1u, fv.SunGridCells[2]),
+        static_cast<uint32_t>(std::clamp(request.FluidRaymarchSteps, 16.0f, 72.0f))
+    };
+
+    const float sunLen = std::sqrt(
+        request.SunDirectionYUp[0] * request.SunDirectionYUp[0] +
+        request.SunDirectionYUp[1] * request.SunDirectionYUp[1] +
+        request.SunDirectionYUp[2] * request.SunDirectionYUp[2]);
+    const float invSun = (sunLen > 1.0e-5f) ? (1.0f / sunLen) : 1.0f;
+    u.SunDirIntensity    = { request.SunDirectionYUp[0] * invSun, request.SunDirectionYUp[1] * invSun, request.SunDirectionYUp[2] * invSun, request.SunIntensity };
+    u.SunColorAnisotropy = { request.SunColor[0], request.SunColor[1], request.SunColor[2], 0.56f };
+    u.AlbedoDensityScale = { 0.88f, 0.90f, 0.93f, 1.15f };
+    u.AmbientAbsorption  = { request.AmbientSkyColor[0], request.AmbientSkyColor[1], request.AmbientSkyColor[2], 1.35f };
+    u.FireParams         = { 4.2f, 1.15f, 2.65f, request.FireLightStrength };
+    u.DetailGroundTime   = {
+        std::clamp(request.FluidDetailStrength, 0.0f, 1.0f),
+        std::clamp(request.FluidDetailFrequency, 0.05f, 4.0f),
+        request.GroundHeightMeters,
+        static_cast<float>(request.RenderFeed.SimulationSeconds)
+    };
+    u.ExposureOpacity    = { std::max(0.25f, request.Exposure), 0.75f, std::clamp(request.FluidMultiScatterGain, 0.2f, 2.0f), 0.0f };
+
+    if (FluidMarchUbo_[slot].HostAddress != nullptr)
+    {
+        std::memcpy(FluidMarchUbo_[slot].HostAddress, &u, sizeof(u));
+    }
+
+    // Update pre-allocated static descriptors for this retired ring slot (zero per-frame allocations!)
+    const VkImageView stateView    = reinterpret_cast<VkImageView>(fv.StateViewHandle);
+    const VkImageView sunLightView = reinterpret_cast<VkImageView>(fv.SunLightViewHandle);
+    const VkBuffer    covBuf       = reinterpret_cast<VkBuffer>(fv.CoverageBufferHandle);
+
+    {
+        VkDescriptorBufferInfo bUbo  { FluidMarchUbo_[slot].BufferHandle, 0ull, sizeof(u) };
+        VkDescriptorImageInfo  iSt   { VK_NULL_HANDLE, stateView, VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorImageInfo  iSun  { VK_NULL_HANDLE, sunLightView, VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorImageInfo  iSmp  { LinearSampler_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED };
+        VkDescriptorImageInfo  iPos  { VK_NULL_HANDLE, posView, VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorBufferInfo bCov  { covBuf, 0ull, VK_WHOLE_SIZE };
+        VkDescriptorImageInfo  iDet  { VK_NULL_HANDLE, ImgDetailNoise32_.ViewHandle, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkDescriptorImageInfo  iRep  { DetailRepeatSampler_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED };
+        VkDescriptorImageInfo  iOut  { VK_NULL_HANDLE, ImgFluidMarchHalf_[slot].ViewHandle, VK_IMAGE_LAYOUT_GENERAL };
+
+        std::array<VkWriteDescriptorSet, 9> ws {};
+        ws[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 0u, 0u, 1u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &bUbo, nullptr };
+        ws[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 1u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iSt,  nullptr, nullptr };
+        ws[2] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 2u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iSun, nullptr, nullptr };
+        ws[3] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 3u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLER,        &iSmp, nullptr, nullptr };
+        ws[4] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 4u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iPos, nullptr, nullptr };
+        ws[5] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 5u, 0u, 1u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &bCov, nullptr };
+        ws[6] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 6u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iDet, nullptr, nullptr };
+        ws[7] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 7u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLER,        &iRep, nullptr, nullptr };
+        ws[8] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 8u, 0u, 1u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  &iOut, nullptr, nullptr };
+        vkUpdateDescriptorSets(dev, static_cast<uint32_t>(ws.size()), ws.data(), 0u, nullptr);
+    }
+
+    {
+        VkDescriptorBufferInfo bUbo  { FluidMarchUbo_[slot].BufferHandle, 0ull, sizeof(u) };
+        VkDescriptorImageInfo  iWld  { VK_NULL_HANDLE, request.WorldSourceView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkDescriptorImageInfo  iMrc  { VK_NULL_HANDLE, ImgFluidMarchHalf_[slot].ViewHandle, VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorImageInfo  iSmp  { LinearSampler_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED };
+        VkDescriptorImageInfo  iPos  { VK_NULL_HANDLE, posView, VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorImageInfo  iSun  { VK_NULL_HANDLE, sunLightView, VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorImageInfo  iDst  { VK_NULL_HANDLE, ImgFluidCompositeOut_[slot].ViewHandle, VK_IMAGE_LAYOUT_GENERAL };
+
+        std::array<VkWriteDescriptorSet, 7> ws {};
+        ws[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 0u, 0u, 1u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &bUbo, nullptr };
+        ws[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 1u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iWld, nullptr, nullptr };
+        ws[2] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 2u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iMrc, nullptr, nullptr };
+        ws[3] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 3u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLER,        &iSmp, nullptr, nullptr };
+        ws[4] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 4u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iPos, nullptr, nullptr };
+        ws[5] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 5u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iSun, nullptr, nullptr };
+        ws[6] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 6u, 0u, 1u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  &iDst, nullptr, nullptr };
+        vkUpdateDescriptorSets(dev, static_cast<uint32_t>(ws.size()), ws.data(), 0u, nullptr);
+    }
+
+    VkCommandBuffer cmd = Interchange_->BeginSingleTimeCommands();
+    if (cmd == VK_NULL_HANDLE) return false;
+
+    // Ensure prior fluid solver compute writes & SurfelGi G-Buffer writes are visible
+    VkMemoryBarrier preBarrier {}; preBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    preBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    preBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    vkCmdPipelineBarrier(cmd,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         0u, 1u, &preBarrier, 0u, nullptr, 0u, nullptr);
+
+    // Pass 1: Half-res depth-occluded AABB-clipped volumetric raymarch
+    const uint32_t halfW = std::max(1u, (TargetWidth_ + 1u) / 2u);
+    const uint32_t halfH = std::max(1u, (TargetHeight_ + 1u) / 2u);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, FluidMarchPipe_.Pipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, FluidMarchPipe_.PipeLayout, 0u, 1u, &FluidMarchSets_[slot], 0u, nullptr);
+    vkCmdDispatch(cmd, (halfW + 7u) / 8u, (halfH + 7u) / 8u, 1u);
+
+    // Transition ImgFluidCompositeOut_[slot] to GENERAL and make march output visible
+    VkMemoryBarrier marchToComp {}; marchToComp.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    marchToComp.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+    marchToComp.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+
+    VkImageMemoryBarrier toGen {}; toGen.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    toGen.srcAccessMask       = 0u;
+    toGen.dstAccessMask       = VK_ACCESS_SHADER_WRITE_BIT;
+    toGen.oldLayout           = VK_IMAGE_LAYOUT_UNDEFINED;
+    toGen.newLayout           = VK_IMAGE_LAYOUT_GENERAL;
+    toGen.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toGen.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toGen.image               = ImgFluidCompositeOut_[slot].ImageHandle;
+    toGen.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         0u, 1u, &marchToComp, 0u, nullptr, 1u, &toGen);
+
+    // Pass 2: Full-res linear-HDR bilinear composite + tarmac shadow & fire floor bounce
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, FluidCompPipe_.Pipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, FluidCompPipe_.PipeLayout, 0u, 1u, &FluidCompSets_[slot], 0u, nullptr);
+    vkCmdDispatch(cmd, (TargetWidth_ + 7u) / 8u, (TargetHeight_ + 7u) / 8u, 1u);
+
+    // Transition ImgFluidCompositeOut_[slot] -> SHADER_READ_ONLY_OPTIMAL for SwapchainPresenter
+    VkImageMemoryBarrier toPresent {}; toPresent.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    toPresent.srcAccessMask       = VK_ACCESS_SHADER_WRITE_BIT;
+    toPresent.dstAccessMask       = VK_ACCESS_SHADER_READ_BIT;
+    toPresent.oldLayout           = VK_IMAGE_LAYOUT_GENERAL;
+    toPresent.newLayout           = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    toPresent.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toPresent.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toPresent.image               = ImgFluidCompositeOut_[slot].ImageHandle;
+    toPresent.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         0u, 0u, nullptr, 0u, nullptr, 1u, &toPresent);
+
+    const uint64_t signal = Interchange_->DispatchCommandBufferAsync(cmd);
+    InFlightCommands_[slot].CmdBuffer      = cmd;
+    InFlightCommands_[slot].TimelineSignal = signal;
+    LastSubmittedTimeline_                 = signal;
+    ActiveSlot_ = (ActiveSlot_ + 1u) % kCommandRingSlots;
+
+    outResult.ColorImageView    = ImgFluidCompositeOut_[slot].ViewHandle;
+    outResult.ImageGeneration   = ImageGeneration_;
+    outResult.SubmittedTimeline = signal;
+    outResult.WidthPx           = TargetWidth_;
+    outResult.HeightPx          = TargetHeight_;
+    outResult.FluidPassesDrawn  = 1u;
+    return true;
+}
+#endif
+
 bool SimulationViewportOverlayPass::CompositeOntoGpuViewport(
     const SimulationViewportCompositeRequest& request,
     SimulationViewportCompositeResult&        outResult)
@@ -1047,6 +1588,25 @@ bool SimulationViewportOverlayPass::CompositeOntoGpuViewport(
                                request.RenderFeed.ParticleCloud.GpuResident &&
                                request.RenderFeed.ParticleCloud.ActiveParticleCount > 0u &&
                                request.RenderFeed.ParticleCloud.StateBufferHandle != 0ull;
+
+    // Fast path: Depth-occluded half-res compute march + linear-HDR composite (VehicleHmiPrototype optics on Frontier's fluid solver!)
+    const bool useDepthOccludedComputeFluid =
+        FluidComputeReady_ &&
+        request.DrawFluidVolume &&
+        !drawDeform &&
+        !drawParticles &&
+        request.WorldSourceView != VK_NULL_HANDLE &&
+        request.HasPerspectiveCamera &&
+        request.RenderFeed.FluidVolume.GpuResident &&
+        request.RenderFeed.FluidVolume.StateViewHandle != 0ull &&
+        request.RenderFeed.FluidVolume.SunLightViewHandle != 0ull &&
+        request.RenderFeed.FluidVolume.CoverageBufferHandle != 0ull &&
+        ImgFluidMarchHalf_[slot].ImageHandle != VK_NULL_HANDLE &&
+        ImgFluidCompositeOut_[slot].ImageHandle != VK_NULL_HANDLE;
+    if (useDepthOccludedComputeFluid)
+    {
+        return ExecuteFluidComputeDepthOccludedComposite(request, slot, outResult);
+    }
 
     // 1. Update Blit descriptor set if compositing over live World viewport texture
     if (hasWorldSource)

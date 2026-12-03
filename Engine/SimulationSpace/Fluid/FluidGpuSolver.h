@@ -367,11 +367,22 @@ struct FluidGpuExecutorTelemetry
     bool                HasActiveFluid          = false;
 };
 
-/// Read-only 3D GPU volume feed consumed by SimulationGpuRenderFeed for zero-copy FluidVolumeRaymarch.slang.
+/// Matches FluidSunTransmittanceUniformBlock in FluidSunTransmittanceCompute.slang byte-for-byte (208 bytes).
+struct alignas(16) FluidSunTransmittanceUniformBlock
+{
+    FluidVolumeUniformBlock Volume              {};
+    std::array<int32_t, 4>  LightGridExtent     { 0, 0, 0, 0 };
+    std::array<float, 4>    SunDirDensityScale  { 0.45f, 0.80f, 0.38f, 1.0f };
+    std::array<float, 4>    OpticsThreshold     { 1.2f, 1.15f, 2.65f, 0.0f };
+};
+static_assert(sizeof(FluidSunTransmittanceUniformBlock) == 208u, "FluidSunTransmittanceUniformBlock must be 208 bytes");
+
+/// Read-only 3D GPU volume feed consumed by SimulationGpuRenderFeed for zero-copy FluidVolumeRaymarch / MarchCompute.
 struct FluidGpuVolumeFeedHandle
 {
     FluidExecutionRoute     Route                 = FluidExecutionRoute::HeadlessCpuMirror;
     std::array<uint32_t, 3> GridCells             { 0u, 0u, 0u };
+    std::array<uint32_t, 3> SunGridCells          { 0u, 0u, 0u };
     std::array<float, 3>    CentreMeters          { 0.0f, 0.0f, 0.0f };
     std::array<int32_t, 3>  WorldCellOrigin       { 0, 0, 0 };
     float                   CellSizeMeters        = 0.22f;
@@ -379,6 +390,8 @@ struct FluidGpuVolumeFeedHandle
     uint64_t                VelocityViewHandle    = 0ull; // VkImageView cast to uint64_t (0 when headless)
     uint64_t                StateViewHandle       = 0ull; // VkImageView cast to uint64_t (0 when headless)
     uint64_t                PressureViewHandle    = 0ull; // VkImageView cast to uint64_t (0 when headless)
+    uint64_t                SunLightViewHandle    = 0ull; // Half-res pre-integrated (sunT, zenithT, fireGlow, peak)
+    uint64_t                CoverageBufferHandle  = 0ull; // 32B atomic Coverage AABB SSBO in SunGridCells coords
     uint64_t                TracerBufferHandle    = 0ull; // VkBuffer cast to uint64_t (0 when headless)
     uint32_t                ResidentSparseTiles   = 0u;
     bool                    GpuResident           = false;
@@ -462,6 +475,18 @@ public:
         FixedStepRateHz_ = (hz > 1.0f) ? std::clamp(hz, 5.0f, 120.0f) : 0.0f;
     }
 
+    /// Updates sun direction (Y-Up) and smoke extinction parameters used by the pre-integrated half-res
+    /// Sun/Zenith Transmittance + atomic Coverage AABB pass (eliminates nested raymarch shadow taps!).
+    void SetSunLightParameters(
+        const std::array<float, 3>& sunDirectionYUp,
+        float densityScale = 1.0f,
+        float absorption = 1.2f) noexcept
+    {
+        SunDirectionYUp_    = sunDirectionYUp;
+        SunDensityScale_    = std::clamp(densityScale, 0.05f, 16.0f);
+        SunAbsorption_      = std::clamp(absorption, 0.05f, 16.0f);
+    }
+
     /// Relocates the rolling world-space volume by exact whole-cell integer increments toward `targetWorldMeters`.
     /// Smoke & velocity vortices stay 100% locked at their true world-space coordinates across turns and kilometers!
     [[nodiscard]] bool RelocateWorldGrid(
@@ -476,11 +501,16 @@ public:
 
 private:
     std::array<uint32_t, 3> GridCells_       { 16u, 16u, 16u };
+    std::array<uint32_t, 3> SunGridCells_    { 8u, 8u, 8u };
     float                   CellSizeMeters_  = 0.22f;
     std::array<float, 3>    CentreMeters_    { 0.0f, 1.75f, 0.0f };
     std::array<int32_t, 3>  WorldCellOrigin_ { 0, 0, 0 };
     std::array<int32_t, 3>  PendingShiftCells_ { 0, 0, 0 };
     bool                    PendingShiftActive_ = false;
+    std::array<float, 3>    SunDirectionYUp_ { 0.45f, 0.80f, 0.38f };
+    float                   SunDensityScale_ = 1.0f;
+    float                   SunAbsorption_   = 1.2f;
+    uint32_t                LastPressureIdx_ = 0u;
     SparseTileBank          WorldTileBank_   {};
     double                  SimTime_         = 0.0;
     float                   FixedStepRateHz_ = 0.0f;
@@ -530,6 +560,7 @@ private:
     uint32_t                                              ProgOccupancy_     = UINT32_MAX;
     uint32_t                                              ProgTracerUpdate_  = UINT32_MAX;
     uint32_t                                              ProgDebrisUpdate_  = UINT32_MAX;
+    uint32_t                                              ProgSunTransmittance_ = UINT32_MAX;
     std::array<GeometricRaster::DeviceImageResource, 2>   ImgVelocity_       {};
     std::array<GeometricRaster::DeviceImageResource, 2>   ImgState_          {};
     std::array<GeometricRaster::DeviceImageResource, 2>   ImgPressure_       {};
@@ -537,10 +568,13 @@ private:
     GeometricRaster::DeviceImageResource                  ImgDivergence_     {};
     GeometricRaster::DeviceImageResource                  ImgScratchA_       {};
     GeometricRaster::DeviceImageResource                  ImgScratchB_       {};
+    GeometricRaster::DeviceImageResource                  ImgSunLight_       {};
     GeometricRaster::DeviceImageResource                  ImgDummy2DFloat_   {};
     GeometricRaster::DeviceImageResource                  ImgDummy2DInt_     {};
     GeometricRaster::DeviceBufferResource                 BufForceRecords_   {};
     GeometricRaster::DeviceBufferResource                 BufOccupancy_      {};
+    GeometricRaster::DeviceBufferResource                 BufCoverage_       {};
+    GeometricRaster::DeviceBufferResource                 BufCoverageReset_  {};
     std::array<GeometricRaster::DeviceBufferResource, 2>  BufTracers_        {};
     std::array<GeometricRaster::DeviceBufferResource, 2>  BufDebrisPos_      {};
     std::array<GeometricRaster::DeviceBufferResource, 2>  BufDebrisVel_      {};
@@ -555,6 +589,7 @@ private:
     std::array<GeometricRaster::DeviceBufferResource, kTripleBufferSlots> BufDivUbo_       {};
     std::array<GeometricRaster::DeviceBufferResource, kTripleBufferSlots> BufPressUbo_     {};
     std::array<GeometricRaster::DeviceBufferResource, kTripleBufferSlots> BufGradUbo_      {};
+    std::array<GeometricRaster::DeviceBufferResource, kTripleBufferSlots> BufSunUbo_       {};
     std::array<GeometricRaster::DeviceBufferResource, kTripleBufferSlots> BufTracerUbo_    {};
     std::array<GeometricRaster::DeviceBufferResource, kTripleBufferSlots> BufDebrisUbo_    {};
     std::array<PendingCmd, kTripleBufferSlots>            InFlightCommands_  {};

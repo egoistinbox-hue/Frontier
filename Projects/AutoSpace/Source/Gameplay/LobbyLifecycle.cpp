@@ -1377,7 +1377,7 @@ void LobbyLifecycle::TickSimulation(double FixedDeltaSeconds) noexcept
                 for (uint32_t C = 0u; C < 4u; ++C)
                 {
                     const auto& Corner = Reading->Corners[C];
-                    const float WheelRadius = HeroVehicleSpec.Corners[C].Tire.RadiusMeters;
+                    const float WheelRadius = HeroVehicleSpec.Corners[C].Tire.OuterRadiusMeters;
                     const float SuspDeltaZ  = std::clamp(Corner.SuspensionCompressionM - HeroSettledWheelCompM[C], -0.10f, 0.10f);
                     Axis3D LocalHub = HeroWheelLocalHubsZUp[C];
                     LocalHub.Z += SuspDeltaZ - HeroFemRadialSquishM[C];

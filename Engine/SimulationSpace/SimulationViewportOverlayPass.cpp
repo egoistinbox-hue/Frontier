@@ -1385,10 +1385,10 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
     u.Volume.GridCentreCellSize = { fv.CentreMeters[0], fv.CentreMeters[1], fv.CentreMeters[2], fv.CellSizeMeters };
     u.Volume.CellOriginSparse   = { fv.WorldCellOrigin[0], fv.WorldCellOrigin[1], fv.WorldCellOrigin[2], 0 };
 
-    u.CamOriginFovTan = { basis.Origin.X,  basis.Origin.Y,  basis.Origin.Z,  tanHalfFov };
-    u.CamRightAspect  = { basis.Right.X,   basis.Right.Y,   basis.Right.Z,   aspect };
-    u.CamUpNear       = { basis.Up.X,      basis.Up.Y,      basis.Up.Z,      std::max(0.02f, request.PerspectiveCamera.NearClipMeters) };
-    u.CamForwardFar   = { basis.Forward.X, basis.Forward.Y, basis.Forward.Z, std::max(10.0f, request.PerspectiveCamera.FarClipMeters) };
+    u.CamOriginFovTan = { basis.CameraOrigin.X, basis.CameraOrigin.Y, basis.CameraOrigin.Z, tanHalfFov };
+    u.CamRightAspect  = { basis.RightAxis.X,    basis.RightAxis.Y,    basis.RightAxis.Z,    aspect };
+    u.CamUpNear       = { basis.UpAxis.X,       basis.UpAxis.Y,       basis.UpAxis.Z,       std::max(0.02f, request.PerspectiveCamera.NearClipMeters) };
+    u.CamForwardFar   = { basis.ForwardAxis.X,  basis.ForwardAxis.Y,  basis.ForwardAxis.Z,  std::max(10.0f, request.PerspectiveCamera.FarClipMeters) };
 
     u.DimsFrameGBuf   = { TargetWidth_, TargetHeight_, static_cast<uint32_t>(request.RenderFeed.CoordinatorTickIndex), hasGBuf ? 1u : 0u };
     u.LightGridSteps  = {

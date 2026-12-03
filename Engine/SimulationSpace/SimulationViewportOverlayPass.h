@@ -137,6 +137,7 @@ public:
 
     [[nodiscard]] bool QueryReady() const noexcept { return Ready_; }
     [[nodiscard]] bool QueryFluidPipelineReady() const noexcept { return FluidPipelineReady_; }
+    [[nodiscard]] bool QueryFluidComputeReady() const noexcept { return FluidComputeReady_; }
     [[nodiscard]] bool QueryParticlePipelineReady() const noexcept { return ParticlePipelineReady_; }
     [[nodiscard]] bool QueryDeformablePipelineReady() const noexcept { return DeformablePipelineReady_; }
 
@@ -184,7 +185,7 @@ private:
     [[nodiscard]] bool BuildBlitPipeline(const std::filesystem::path& vertSpv, const std::filesystem::path& fragSpv);
     [[nodiscard]] bool BuildFluidPipeline(const std::filesystem::path& vertSpv, const std::filesystem::path& fragSpv);
     [[nodiscard]] bool BuildFluidComputePipelines(const std::filesystem::path& marchSpv, const std::filesystem::path& compSpv);
-    [[nodiscard]] bool BuildFluidDetailAndDummyResources();
+    [[nodiscard]] bool InitializeFluidOpticalResources();
     [[nodiscard]] bool BuildParticlePipeline(const std::filesystem::path& vertSpv, const std::filesystem::path& fragSpv);
     [[nodiscard]] bool BuildDeformablePipeline(const std::filesystem::path& vertSpv, const std::filesystem::path& fragSpv);
     void DestroyPipelineUnit(GraphicsPipelineUnit& unit) noexcept;
@@ -207,6 +208,7 @@ private:
     ComputePipelineUnit                   FluidMarchPipe_  {};
     ComputePipelineUnit                   FluidCompPipe_   {};
 
+    VkImage                               LastColorImage_  = VK_NULL_HANDLE;
     GeometricRaster::DeviceImageResource  ColorTarget_     {};
     GeometricRaster::DeviceImageResource  DepthTarget_     {};
     VkFramebuffer                         Framebuffer_     = VK_NULL_HANDLE;

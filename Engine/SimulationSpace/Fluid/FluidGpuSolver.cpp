@@ -160,6 +160,16 @@ float EvaluateReleaseSourceMaskCpu(
         mask = (1.0f - Frontier::Mathematics::EvaluateSmoothStep(radius - edge, radius, radial))
              * (1.0f - Frontier::Mathematics::EvaluateSmoothStep(edge * 0.6f, edge * 1.4f, along));
     }
+    else if (shape == static_cast<int32_t>(ReleaseSourceShapeOrdinal::SpherePair))
+    {
+        const float FirstDistance = std::sqrt(
+            (rx - d[0]) * (rx - d[0]) + (ry - d[1]) * (ry - d[1]) + (rz - d[2]) * (rz - d[2]));
+        const float SecondDistance = std::sqrt(
+            (rx + d[0]) * (rx + d[0]) + (ry + d[1]) * (ry + d[1]) + (rz + d[2]) * (rz + d[2]));
+        const float FirstMask = 1.0f - Frontier::Mathematics::EvaluateSmoothStep(radius - edge, radius, FirstDistance);
+        const float SecondMask = 1.0f - Frontier::Mathematics::EvaluateSmoothStep(radius - edge, radius, SecondDistance);
+        mask = FirstMask * 0.6f + SecondMask * 0.4f;
+    }
     else
     {
         const float qx = std::fabs(rx) - radius;
@@ -1358,12 +1368,16 @@ void FluidVulkanGpuExecutor::ExecuteStep(
     for (size_t i = 0u; i < sources.size(); ++i)
     {
         const auto& s = sources[i];
-        if (s.Enabled && (s.Density > 1.0e-4f || s.Fuel > 1.0e-4f || s.Temperature > 0.05f))
+        if (s.Enabled && s.EnvelopeWeight > 0.0f &&
+            (s.Density > 1.0e-4f || s.Fuel > 1.0e-4f || s.Temperature > 0.05f))
         {
             anyEmitting = true;
             if (pinnedCount < pinnedSources.size())
             {
-                pinnedSources[pinnedCount++] = { s.PositionMeters, std::max(0.25f, s.RadiusMeters) };
+                const float PairReach = (s.Shape == ReleaseSourceShapeOrdinal::SpherePair)
+                    ? std::sqrt(s.Orientation[0] * s.Orientation[0] + s.Orientation[1] * s.Orientation[1] + s.Orientation[2] * s.Orientation[2])
+                    : 0.0f;
+                pinnedSources[pinnedCount++] = { s.PositionMeters, std::max(0.25f, s.RadiusMeters + PairReach) };
             }
         }
     }
@@ -1860,16 +1874,8 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
         std::memcpy(BufForceRecords_.HostAddress, forceRecords.data(), n * sizeof(ForceFields::ForceModelGpuRecord));
     }
 
-    FluidInjectUniformBlock injectStateU {};
-    injectStateU.Volume       = vol;
-    injectStateU.InjectTiming = { 1.0f, static_cast<float>(std::min<size_t>(sources.size(), 6u)), deltaTimeSeconds, static_cast<float>(SimTime_) };
-    for (size_t i = 0u; i < std::min<size_t>(sources.size(), 6u); ++i)
-    {
-        injectStateU.SourcePosRadius[i]     = { sources[i].PositionMeters[0], sources[i].PositionMeters[1], sources[i].PositionMeters[2], sources[i].RadiusMeters };
-        injectStateU.SourceVelDensity[i]    = { sources[i].VelocityMps[0], sources[i].VelocityMps[1], sources[i].VelocityMps[2], sources[i].Density };
-        injectStateU.SourceTempFuelShape[i] = { sources[i].Temperature, sources[i].Fuel, sources[i].Jitter, static_cast<float>(sources[i].Shape) };
-        injectStateU.SourceOrientPulse[i]   = { sources[i].Orientation[0], sources[i].Orientation[1], sources[i].Orientation[2], sources[i].PulseSeconds };
-    }
+    const FluidInjectUniformBlock injectStateU = BuildFluidInjectUniforms(
+        vol, 1u, sources, deltaTimeSeconds, static_cast<float>(SimTime_));
     if (BufInjectUbo_[slot].HostAddress) std::memcpy(BufInjectUbo_[slot].HostAddress, &injectStateU, sizeof(injectStateU));
 
     FluidInjectUniformBlock injectVelU = injectStateU;
@@ -1960,7 +1966,9 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
         };
         dispatchShift(ImgState_[srcIdx],    ImgState_[dstIdx]);
         dispatchShift(ImgVelocity_[srcIdx], ImgVelocity_[dstIdx]);
-        dispatchShift(ImgPressure_[srcIdx], ImgPressure_[dstIdx]);
+        const uint32_t ShiftedPressureIndex = 1u - LastPressureIdx_;
+        dispatchShift(ImgPressure_[LastPressureIdx_], ImgPressure_[ShiftedPressureIndex]);
+        LastPressureIdx_ = ShiftedPressureIndex;
         emitBarrier();
         std::swap(srcIdx, dstIdx);
         ActivePong_ = srcIdx;
@@ -2096,8 +2104,9 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
         emitBarrier();
     }
 
-    // 6. Jacobi Pressure iterations
-    uint32_t pSrc = srcIdx;
+    // Pressure ping-pong depends on iteration parity, not velocity/state ping-pong.
+    // Start from the actual last projection result, including any rolling-window relocation.
+    uint32_t pSrc = LastPressureIdx_;
     const uint32_t jacobiIters = std::clamp(settings.PressureIterations, 2u, 48u);
     for (uint32_t iter = 0u; iter < jacobiIters; ++iter)
     {
@@ -2251,6 +2260,13 @@ FluidGpuVolumeFeedHandle FluidVulkanGpuExecutor::InspectVolumeGpuFeed() const no
 #if FRONTIER_FLUID_HAS_VULKAN
     if (GpuLiveReady_)
     {
+        // A 30 Hz solve can leave a relocation pending during a faster render tick.
+        // Publish coordinates belonging to the resident textures until the shift is submitted.
+        for (uint32_t Axis = 0u; Axis < 3u; ++Axis)
+        {
+            feed.CentreMeters[Axis] -= static_cast<float>(PendingShiftCells_[Axis]) * CellSizeMeters_;
+            feed.WorldCellOrigin[Axis] -= PendingShiftCells_[Axis];
+        }
         feed.VelocityViewHandle   = reinterpret_cast<uint64_t>(ImgVelocity_[ActivePong_].ViewHandle);
         feed.StateViewHandle      = reinterpret_cast<uint64_t>(ImgState_[ActivePong_].ViewHandle);
         feed.PressureViewHandle   = reinterpret_cast<uint64_t>(ImgPressure_[LastPressureIdx_].ViewHandle);

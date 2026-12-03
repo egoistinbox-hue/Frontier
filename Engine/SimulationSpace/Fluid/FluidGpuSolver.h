@@ -47,7 +47,7 @@ struct FluidReleaseSourceParameters
     std::array<float, 3>      PositionMeters { 0.0f, 0.0f, 0.0f };
     float                     RadiusMeters   = 0.35f;
     std::array<float, 3>      VelocityMps    { 0.0f, 2.0f, 0.0f };
-    std::array<float, 3>      Orientation    { 0.0f, 1.0f, 0.0f };
+    std::array<float, 3>      Orientation    { 0.0f, 1.0f, 0.0f }; // Disc normal, or SpherePair midpoint-to-first-seat offset [m]
     float                     Density        = 1.0f;
     float                     Temperature    = 2.0f;
     float                     Fuel           = 1.0f;

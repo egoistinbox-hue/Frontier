@@ -8,23 +8,29 @@
 //    4) 4-wheel tyre-to-fluid coupling + moving chassis colliders + automatic Dynamic GI fire light registration (0 static rebakes)
 //    5) Volumetric smoke shadow optical depth & fire lighting verification
 
+#include "Engine/Codecs/LosslessPngEncoder.h"
 #include "Engine/GeometricRaster/GlobalIllumination/TieredWorldRenderSequence.h"
 #include "Engine/SimulationSpace/Deformable/VehicleTireDeformBridge.h"
 #include "Engine/SimulationSpace/Fluid/FluidVolumeRenderer.h"
 #include "Engine/SimulationSpace/Fluid/VehicleTyreFluidCoupling.h"
 #include "Engine/SimulationSpace/PhysicsSpace/VehicleDynamicsSolver.h"
+#include "Engine/SimulationSpace/SimulationViewportOverlayPass.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <filesystem>
 #include <cstdio>
 #include <iostream>
+#include <string_view>
 #include <vector>
 
 namespace
 {
 
+int gPassed = 0;
 int gFailures = 0;
 
 void Check(bool condition, const char* label)
@@ -36,6 +42,7 @@ void Check(bool condition, const char* label)
     }
     else
     {
+        ++gPassed;
         std::cout << "  [PASS] " << label << "\n";
     }
 }
@@ -67,9 +74,245 @@ Frontier::SimulationSpace::PhysicsSpace::WheelCornerReading MakeCorner(
     return w;
 }
 
+#if FRONTIER_FLUID_HAS_VULKAN && FRONTIER_SIM_OVERLAY_HAS_VULKAN
+void VerifyNativeFluidOcclusion(const std::filesystem::path& ShaderDirectory)
+{
+    using namespace Frontier::GeometricRaster;
+    using namespace Frontier::SimulationSpace;
+    using namespace Frontier::SimulationSpace::Fluid;
+
+    std::cout << "\n[Test 6] Native Vulkan Half-Resolution Fluid Depth Occlusion\n";
+    VulkanInterchange Device {};
+    std::string Diagnostic;
+    const bool DeviceReady = Device.InitializeInterchange(".", &Diagnostic);
+    Check(DeviceReady, "Vulkan interchange initialized for native optical verification");
+    if (!DeviceReady)
+    {
+        std::cerr << Diagnostic << "\n";
+        return;
+    }
+
+    FluidVulkanGpuExecutor Solver {};
+    Check(Solver.AttachVulkanInterchange(&Device), "Native verification uses the existing Frontier solver");
+    Check(Solver.Initialize({ 32u, 16u, 32u }, 0.20f, { 0.0f, 1.5f, 0.0f }, ShaderDirectory), "Native fluid grid initialized");
+    if (Solver.InspectTelemetry().Route != FluidExecutionRoute::VulkanComputeGpu)
+    {
+        Check(false, "Native verification must never silently fall back to CPU simulation");
+        return;
+    }
+    FluidCpuSimulationState UnusedCpuFallback {};
+    FluidStepSettings Settings {};
+    Settings.Boundary = FluidBoundaryOrdinal::InfiniteFloor;
+    Settings.PressureIterations = 12u;
+    Settings.Vorticity = 2.0f;
+    Settings.FireThreshold = 1.15f;
+    Settings.FireSoftness = 2.65f;
+    std::array<FluidReleaseSourceParameters, 2u> Sources {};
+    Sources[0].PositionMeters = { -0.8f, 0.45f, 0.0f };
+    Sources[0].VelocityMps = { 0.0f, 1.6f, 0.0f };
+    Sources[0].RadiusMeters = 0.55f;
+    Sources[0].Density = 10.0f;
+    Sources[0].Temperature = 0.70f;
+    Sources[0].Fuel = 0.0f;
+    Sources[1] = Sources[0];
+    Sources[1].Shape = ReleaseSourceShapeOrdinal::SpherePair;
+    Sources[1].PositionMeters = { 0.80f, 0.45f, 0.0f };
+    Sources[1].Orientation = { 0.22f, 0.0f, 0.0f };
+    Sources[1].RadiusMeters = 0.35f;
+    Sources[1].Temperature = 8.0f;
+    Sources[1].Fuel = 4.0f;
+    Solver.SetSunLightParameters({ 0.45f, 0.80f, 0.38f }, 1.15f, 1.35f);
+    for (uint32_t Tick = 0u; Tick < 40u; ++Tick)
+    {
+        Solver.ExecuteStep(UnusedCpuFallback, Settings, Sources, {}, {}, 1.0f / 30.0f);
+    }
+    const auto Feed = Solver.InspectVolumeGpuFeed();
+    Check(Feed.GpuResident && Feed.StateViewHandle != 0u && Feed.SunLightViewHandle != 0u && Feed.CoverageBufferHandle != 0u,
+          "State, pre-integrated sunlight and active bounds are native GPU resources");
+    Check(UnusedCpuFallback.State.Cells.empty(), "The Vulkan solve never allocates or runs the CPU volume");
+    Check(Solver.InspectTelemetry().CompletedTicks == 40u && Solver.InspectTelemetry().TotalDispatches > 800u,
+          "Repeated solves wrap retired descriptor slots across hundreds of compute dispatches");
+    (void)Device.AwaitTimelineTick(Feed.LastSubmittedTimeline);
+
+    SimulationViewportOverlayPass Optics {};
+    const bool OpticsReady = Optics.InitializeOverlay(&Device, ShaderDirectory);
+    Check(OpticsReady && Optics.QueryFluidComputeReady(), "The half-resolution march and HDR stack are native Vulkan compute programs");
+    if (!OpticsReady || !Optics.QueryFluidComputeReady()) return;
+
+    constexpr uint32_t Width = 321u;
+    constexpr uint32_t Height = 181u;
+    std::vector<uint8_t> WorldPixels(Width * Height * 4u, 255u);
+    std::vector<std::array<float, 4>> Positions(Width * Height);
+    const auto ObstructedPixel = [](uint32_t X, uint32_t Y)
+    {
+        return X >= Width / 2u - 32u && X < Width / 2u + 8u && Y >= 40u && Y < Height - 10u;
+    };
+    for (uint32_t Y = 0u; Y < Height; ++Y)
+    {
+        for (uint32_t X = 0u; X < Width; ++X)
+        {
+            const size_t Pixel = (static_cast<size_t>(Y) * Width + X) * 4u;
+            WorldPixels[Pixel] = ObstructedPixel(X, Y) ? 96u : 60u;
+            WorldPixels[Pixel + 1u] = ObstructedPixel(X, Y) ? 104u : 68u;
+            WorldPixels[Pixel + 2u] = ObstructedPixel(X, Y) ? 112u : 80u;
+        }
+    }
+    auto WorldImage = Device.AllocateImage2D(Width, Height, VK_FORMAT_R8G8B8A8_UNORM,
+        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    auto PositionImage = Device.AllocateImage2D(Width, Height, VK_FORMAT_R32G32B32A32_SFLOAT,
+        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    Check(WorldImage.ImageHandle != VK_NULL_HANDLE && PositionImage.ImageHandle != VK_NULL_HANDLE,
+          "Synthetic world display and Z-up G-Buffer allocated at odd viewport dimensions");
+    if (WorldImage.ImageHandle == VK_NULL_HANDLE || PositionImage.ImageHandle == VK_NULL_HANDLE)
+    {
+        if (WorldImage.ImageHandle != VK_NULL_HANDLE) Device.ReleaseImage2D(WorldImage);
+        if (PositionImage.ImageHandle != VK_NULL_HANDLE) Device.ReleaseImage2D(PositionImage);
+        return;
+    }
+
+    const auto UploadPixels = [&](const DeviceImageResource& Image, std::span<const std::byte> Bytes,
+                                  VkImageLayout PreviousLayout, VkImageLayout FinalLayout)
+    {
+        auto Staging = Device.AllocateBuffer(Bytes.size_bytes(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        if (Staging.HostAddress == nullptr)
+        {
+            if (Staging.BufferHandle != VK_NULL_HANDLE) Device.ReleaseBuffer(Staging);
+            return false;
+        }
+        std::memcpy(Staging.HostAddress, Bytes.data(), Bytes.size_bytes());
+        VkCommandBuffer Commands = Device.BeginSingleTimeCommands();
+        if (Commands == VK_NULL_HANDLE)
+        {
+            Device.ReleaseBuffer(Staging);
+            return false;
+        }
+        VkImageMemoryBarrier Transfer { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+        Transfer.srcAccessMask = (PreviousLayout == VK_IMAGE_LAYOUT_UNDEFINED)
+            ? VkAccessFlags{ 0u }
+            : VkAccessFlags{ VK_ACCESS_SHADER_READ_BIT };
+        Transfer.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        Transfer.oldLayout = PreviousLayout;
+        Transfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        Transfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        Transfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        Transfer.image = Image.ImageHandle;
+        Transfer.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
+        vkCmdPipelineBarrier(Commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            0u, 0u, nullptr, 0u, nullptr, 1u, &Transfer);
+        VkBufferImageCopy Copy {};
+        Copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u };
+        Copy.imageExtent = { Width, Height, 1u };
+        vkCmdCopyBufferToImage(Commands, Staging.BufferHandle, Image.ImageHandle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &Copy);
+        Transfer.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        Transfer.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        Transfer.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        Transfer.newLayout = FinalLayout;
+        vkCmdPipelineBarrier(Commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            0u, 0u, nullptr, 0u, nullptr, 1u, &Transfer);
+        const uint64_t Signal = Device.DispatchCommandBufferAsync(Commands);
+        (void)Device.AwaitTimelineTick(Signal);
+        Device.FreeCommandBuffer(Commands);
+        Device.ReleaseBuffer(Staging);
+        return Signal != 0u;
+    };
+    Check(UploadPixels(WorldImage, std::as_bytes(std::span(WorldPixels)), VK_IMAGE_LAYOUT_UNDEFINED,
+                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), "World display uploaded");
+    Check(UploadPixels(PositionImage, std::as_bytes(std::span(Positions)), VK_IMAGE_LAYOUT_UNDEFINED,
+                       VK_IMAGE_LAYOUT_GENERAL), "Unobstructed G-Buffer uploaded");
+
+    SimulationViewportCompositeRequest Request {};
+    Request.WorldSourceView = WorldImage.ViewHandle;
+    Request.WorldGBufPosMatView = PositionImage.ViewHandle;
+    Request.TargetWidthPx = Width;
+    Request.TargetHeightPx = Height;
+    Request.HasPerspectiveCamera = true;
+    Request.PerspectiveCamera.CameraOrigin = { 0.0f, -8.0f, 2.7f };
+    Request.PerspectiveCamera.TargetPoint = { 0.0f, 0.0f, 0.9f };
+    Request.PerspectiveCamera.ViewportWidthPx = Width;
+    Request.PerspectiveCamera.ViewportHeightPx = Height;
+    Request.RenderFeed.FluidVolume = Feed;
+    Request.RenderFeed.SimulationSeconds = 40.0 / 30.0;
+    Request.FluidRaymarchSteps = 40.0f;
+    Request.DrawParticles = false;
+    Request.DrawDeformables = false;
+    SimulationViewportCompositeResult Result {};
+    std::vector<uint8_t> UnoccludedPixels;
+    std::vector<uint8_t> OccludedPixels;
+    uint32_t ReadWidth = 0u;
+    uint32_t ReadHeight = 0u;
+    const bool FirstStack = Optics.CompositeOntoGpuViewport(Request, Result);
+    const bool FirstReadback = FirstStack && Optics.ReadbackLastCompositeRgba8(UnoccludedPixels, ReadWidth, ReadHeight);
+    Check(FirstReadback && ReadWidth == Width && ReadHeight == Height, "Native half-resolution fluid output read back at odd dimensions");
+    const std::filesystem::path OutputDirectory = "Exhibits/Images/VehicleTyreFluid";
+    if (FirstReadback)
+    {
+        Check(Frontier::Codecs::WriteLosslessRgba8PngFile(OutputDirectory / "NativeFluidUnoccluded.png", Width, Height, UnoccludedPixels),
+              "Unoccluded native fluid diagnostic PNG written");
+    }
+
+    const auto Basis = ComputeCameraBasis(Request.PerspectiveCamera);
+    const auto NearSurface = Basis.CameraOrigin + Basis.ForwardAxis;
+    for (uint32_t Y = 0u; Y < Height; ++Y)
+    {
+        for (uint32_t X = 0u; X < Width; ++X)
+        {
+            if (ObstructedPixel(X, Y)) Positions[static_cast<size_t>(Y) * Width + X] = { NearSurface.X, NearSurface.Y, NearSurface.Z, 1.0f };
+        }
+    }
+    Check(UploadPixels(PositionImage, std::as_bytes(std::span(Positions)), VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL),
+          "Opaque Z-up foreground depths uploaded");
+    const bool SecondStack = Optics.CompositeOntoGpuViewport(Request, Result);
+    const bool SecondReadback = SecondStack && Optics.ReadbackLastCompositeRgba8(OccludedPixels, ReadWidth, ReadHeight);
+    Check(SecondReadback, "Depth-occluded native fluid output read back");
+    if (FirstReadback && SecondReadback)
+    {
+        uint32_t UnoccludedChanged = 0u;
+        uint32_t OccludedChanged = 0u;
+        uint32_t VisibleSmokePixels = 0u;
+        for (uint32_t Y = 44u; Y < Height - 14u; ++Y)
+        {
+            for (uint32_t X = 4u; X < Width - 4u; ++X)
+            {
+                const size_t Pixel = (static_cast<size_t>(Y) * Width + X) * 4u;
+                if (X >= Width / 2u - 28u && X < Width / 2u + 4u)
+                {
+                    if (std::memcmp(UnoccludedPixels.data() + Pixel, WorldPixels.data() + Pixel, 4u) != 0) ++UnoccludedChanged;
+                    if (std::memcmp(OccludedPixels.data() + Pixel, WorldPixels.data() + Pixel, 4u) != 0) ++OccludedChanged;
+                }
+                else if (X > Width / 2u + 12u && std::memcmp(OccludedPixels.data() + Pixel, WorldPixels.data() + Pixel, 4u) != 0)
+                {
+                    ++VisibleSmokePixels;
+                }
+            }
+        }
+        Check(UnoccludedChanged > 20u, "Control image contains actual native fluid over the foreground test region");
+        Check(OccludedChanged == 0u, "Opaque foreground pixels remain bit-exact after 2x2 min-depth fluid occlusion");
+        Check(VisibleSmokePixels > 20u, "Unblocked smoke/fire remains visible beside the occluder");
+        Check(std::memcmp(OccludedPixels.data(), WorldPixels.data(), 4u) == 0, "An untouched sky pixel is bit-exact through inverse/forward ACES compositing");
+        Check(Frontier::Codecs::WriteLosslessRgba8PngFile(OutputDirectory / "NativeFluidDepthOcclusion.png", Width, Height, OccludedPixels),
+              "Depth-occluded native fluid diagnostic PNG written");
+    }
+
+    Solver.SetFixedStepRateHz(30.0f);
+    Check(Solver.RelocateWorldGrid(UnusedCpuFallback, { 0.64f, 1.5f, 0.0f }, Settings.Boundary, {}), "A native rolling-window relocation is queued");
+    Solver.ExecuteStep(UnusedCpuFallback, Settings, Sources, {}, {}, 1.0f / 120.0f);
+    Check(std::fabs(Solver.InspectVolumeGpuFeed().CentreMeters[0] - Feed.CentreMeters[0]) < 1.0e-5f,
+          "A render tick before the next 30 Hz solve retains the resident volume's world coordinates");
+    for (uint32_t Tick = 0u; Tick < 3u; ++Tick) Solver.ExecuteStep(UnusedCpuFallback, Settings, Sources, {}, {}, 1.0f / 120.0f);
+    Check(Solver.InspectVolumeGpuFeed().CentreMeters[0] > Feed.CentreMeters[0] + 0.5f,
+          "The published centre advances only after the texture shift is submitted");
+    (void)Device.AwaitTimelineTick(Solver.InspectVolumeGpuFeed().LastSubmittedTimeline);
+    Optics.TeardownOverlay();
+    Solver.Teardown();
+    Device.ReleaseImage2D(PositionImage);
+    Device.ReleaseImage2D(WorldImage);
+}
+#endif
+
 } // namespace
 
-int main()
+int main(int ArgumentCount, char** Arguments)
 {
     using namespace Frontier::SimulationSpace;
     using namespace Frontier::SimulationSpace::Fluid;
@@ -256,7 +499,7 @@ int main()
         Check(telBurn.FluidActive, "FluidActive transitions true during burnout/fire");
         Check(telBurn.ActiveSmokeWheels == 2u, "Both smoking rear tyres coupled (ActiveSmokeWheels == 2)");
         Check(telBurn.ActiveFireWheels == 2u, "Both burning rear tyres coupled (ActiveFireWheels == 2)");
-        Check(telBurn.ActiveColliderCount == 2u, "2 moving vehicle fuselage colliders active");
+        Check(telBurn.ActiveColliderCount == 4u, "4 moving vehicle chassis colliders active");
         Check(telBurn.FluidStepCount >= 5ull, "30 Hz fluid cadence stepped smoothly during 60 Hz ticks");
         Check(telBurn.RelocationCount > 0ull, "Infinite world-space grid relocated by whole cells as car turned");
         Check(telBurn.ResidentSparseTiles > 0u, "SparseTileBank pinned active world tiles");
@@ -340,6 +583,176 @@ int main()
         Check(worldScene.StaticLightGeneration == initialStaticGen, "StaticLightGeneration still untouched after fire extinguish");
     }
 
-    std::cout << "\n=== Validation Complete: failures=" << gFailures << " ===\n";
+    // -----------------------------------------------------------------------------------------------------------------
+    // TEST 5: Source hysteresis, thermal separation, six-slot budgeting, paired flame seats and moving idle shutdown
+    // -----------------------------------------------------------------------------------------------------------------
+    std::cout << "\n[Test 5] Unified Fluid Source Projection Regressions\n";
+    {
+        const VehicleTyreFluidConfiguration Defaults {};
+        Check(Defaults.GridCells == std::array<uint32_t, 3>{ 80u, 24u, 80u } && Defaults.PressureIterations == 12u,
+              "AutoSpace uses the budgeted 80x24x80 grid and 12 pressure sweeps");
+        Check(Defaults.FixedFluidStepHz == 30.0f && Defaults.IdleSleepGraceSec == 12.0f && Defaults.UseMacCormack,
+              "30 Hz MacCormack solver retains the 12 second smoke tail");
+        Check(sizeof(FluidInjectUniformBlock) == 560u && sizeof(FluidSunTransmittanceUniformBlock) == 208u,
+              "Injection and sunlight shader uniform byte sizes remain compatible");
+
+        VehicleTyreFluidCoupling Projection {};
+        VehicleTyreFluidConfiguration Configuration {};
+        Configuration.GridCells          = { 12u, 8u, 12u };
+        Configuration.FixedFluidStepHz   = 0.0f;
+        Configuration.PressureIterations = 4u;
+        Configuration.IdleSleepGraceSec  = 0.5f;
+        Check(Projection.Initialize(Configuration), "Compact source-projection validation initialized");
+        WorldSceneSpecification Lighting {};
+        const uint64_t StaticGeneration = Lighting.StaticLightGeneration;
+        std::array<WheelCornerReading, 4u> Corners {};
+        for (uint32_t Corner = 0u; Corner < 4u; ++Corner)
+        {
+            Corners[Corner].InContact = true;
+            Corners[Corner].ContactPointWorldM = { (Corner < 2u) ? 1.30f : -1.30f, (Corner & 1u) ? -0.8f : 0.8f, 0.0f };
+            Corners[Corner].WheelHubLocalMeters = { Corners[Corner].ContactPointWorldM.X, Corners[Corner].ContactPointWorldM.Y, 0.34f };
+        }
+        const auto ColdCorners = Corners;
+        const RigidOrientationQuaternion Rotation { 0.0f, 0.0f, 0.0f, 1.0f };
+        const auto Advance = [&](uint32_t Ticks, const Axis3D& Velocity = Axis3D{})
+        {
+            for (uint32_t Tick = 0u; Tick < Ticks; ++Tick)
+            {
+                Projection.StepFromVehicleCorners({ 0.0f, 0.0f, 0.45f }, Rotation, Velocity, Corners, 1.0f / 60.0f, &Lighting);
+            }
+        };
+
+        Corners[2].LongitudinalForceN = 150.0f;
+        Corners[2].SlipSpeedMps = 1.0f;
+        Advance(20u);
+        Check(!Projection.InspectTelemetry().FluidActive, "150 W cannot engage a previously cold tyre");
+        Corners[2].LongitudinalForceN = 250.0f;
+        Advance(20u);
+        Check(Projection.InspectTelemetry().ActiveSmokeWheels == 1u, "250 W engages smoke without a pyrolysis reading");
+        Corners[2].LongitudinalForceN = 150.0f;
+        Advance(20u);
+        Check(Projection.InspectTelemetry().ActiveSmokeWheels == 1u, "An engaged tyre keeps smoking at 150 W (120 W release)");
+        const float PreviousFlux = Projection.InspectTelemetry().TotalSmokeFlux;
+        Corners[2].LongitudinalForceN = 0.0f;
+        Advance(1u);
+        Check(Projection.InspectTelemetry().TotalSmokeFlux > 0.0f && Projection.InspectTelemetry().TotalSmokeFlux < PreviousFlux,
+              "Release uses a falling ramp instead of an instantaneous cutoff");
+        Advance(80u);
+        Check(!Projection.InspectTelemetry().FluidActive, "The compact idle grace expires after release");
+
+        for (auto& Corner : Corners)
+        {
+            Corner.SmokeEmissionRate = 1.0f;
+            Corner.SlipSpeedMps = 0.0f;
+            Corner.FlashTempKelvin = 850.0f;
+            Corner.TreadTempKelvin = 650.0f;
+        }
+        Advance(25u);
+        const auto SmokeSources = Projection.InspectLastSources();
+        Check(SmokeSources.size() == kMaximumReleaseSources, "Four smoking tyres plus two prioritized arches fill exactly six slots");
+        float DensitySum = 0.0f;
+        bool SmokeThermalsValid = true;
+        uint32_t ArchCount = 0u;
+        for (const auto& Source : SmokeSources)
+        {
+            DensitySum += Source.Density;
+            SmokeThermalsValid = SmokeThermalsValid && Source.Fuel == 0.0f &&
+                Source.Temperature < Projection.InspectFluidStepSettings().FireThreshold * 0.65f;
+            if (Source.SourceId.starts_with("arch_")) ++ArchCount;
+        }
+        Check(ArchCount == 2u, "Arch selection respects the existing injection ABI");
+        Check(std::fabs(DensitySum - Projection.InspectTelemetry().TotalSmokeFlux * Configuration.SmokeGain) < 1.0e-3f,
+              "Unselected arch shares stay at the tyre instead of losing smoke density");
+        Check(SmokeThermalsValid, "Hot non-burning rubber cannot become incandescent fire or a fire-glow field");
+
+        for (auto& Corner : Corners)
+        {
+            Corner.TireFireIntensity01 = 0.8f;
+            Corner.FireFuelRate = 1.0f;
+        }
+        Advance(1u);
+        uint32_t FlamePairs = 0u;
+        bool FlamePairOffsetsValid = true;
+        for (const auto& Source : Projection.InspectLastSources())
+        {
+            if (Source.Shape != ReleaseSourceShapeOrdinal::SpherePair) continue;
+            ++FlamePairs;
+            const float OffsetLength = std::sqrt(Source.Orientation[0] * Source.Orientation[0] +
+                Source.Orientation[1] * Source.Orientation[1] + Source.Orientation[2] * Source.Orientation[2]);
+            FlamePairOffsetsValid = FlamePairOffsetsValid && OffsetLength > 0.15f && Source.Fuel > 0.0f;
+        }
+        Check(FlamePairs == 4u && Projection.InspectLastSources().size() <= kMaximumReleaseSources,
+              "All four burning tyres receive two flame seats without dropping a wheel or increasing the uniform ABI");
+        Check(FlamePairOffsetsValid, "Sidewall and trailing-tread flame seats are spatially separated and fueled");
+        Check(Lighting.PointLights.size() == 4u && Lighting.StaticLightGeneration == StaticGeneration,
+              "Four TFIR lights affect dynamic lighting only");
+
+        FluidReleaseSourceParameters Pair {};
+        Pair.Shape = ReleaseSourceShapeOrdinal::SpherePair;
+        Pair.PositionMeters = { 0.0f, 0.0f, 0.0f };
+        Pair.Orientation = { 0.30f, 0.0f, 0.0f };
+        Pair.RadiusMeters = 0.12f;
+        Pair.Jitter = 0.0f;
+        FluidVolumeUniformBlock Volume {};
+        Volume.GridCentreCellSize[3] = 0.05f;
+        const std::array<FluidReleaseSourceParameters, 1> PairSources { Pair };
+        const auto Uniforms = BuildFluidInjectUniforms(Volume, 1u, PairSources, 1.0f / 30.0f, 0.0f);
+        Check(std::fabs(EvaluateReleaseSourceMaskCpu(Uniforms, 0, { 0.30f, 0.0f, 0.0f }) - 0.6f) < 1.0e-5f &&
+              std::fabs(EvaluateReleaseSourceMaskCpu(Uniforms, 0, { -0.30f, 0.0f, 0.0f }) - 0.4f) < 1.0e-5f,
+              "Paired injection preserves the reference's 60/40 sidewall/tread weighting");
+        Check(EvaluateReleaseSourceMaskCpu(Uniforms, 0, { 0.0f, 0.0f, 0.0f }) == 0.0f,
+              "A paired source is two seats, not a larger replacement sphere");
+
+        constexpr uint32_t Width = 320u;
+        constexpr uint32_t Height = 96u;
+        std::vector<uint8_t> MaskPixels(Width * Height * 4u, 255u);
+        for (uint32_t Y = 0u; Y < Height; ++Y)
+        {
+            for (uint32_t X = 0u; X < Width; ++X)
+            {
+                const float Mask = EvaluateReleaseSourceMaskCpu(Uniforms, 0, {
+                    (static_cast<float>(X) + 0.5f) / static_cast<float>(Width) * 1.20f - 0.60f,
+                    (static_cast<float>(Y) + 0.5f) / static_cast<float>(Height) * 0.36f - 0.18f,
+                    0.0f
+                });
+                const size_t Pixel = (static_cast<size_t>(Y) * Width + X) * 4u;
+                MaskPixels[Pixel] = static_cast<uint8_t>(18.0f + Mask * 230.0f);
+                MaskPixels[Pixel + 1u] = static_cast<uint8_t>(20.0f + Mask * 130.0f);
+                MaskPixels[Pixel + 2u] = static_cast<uint8_t>(24.0f + Mask * 30.0f);
+            }
+        }
+        const std::filesystem::path OutputDirectory = "Exhibits/Images/VehicleTyreFluid";
+        std::filesystem::create_directories(OutputDirectory);
+        Check(Frontier::Codecs::WriteLosslessRgba8PngFile(OutputDirectory / "FlameSeatMask.png", Width, Height, MaskPixels),
+              "Deterministic paired-source mask PNG written (source-mask diagnostic, not a viewport capture)");
+
+        Corners = ColdCorners;
+        Advance(120u, { 12.0f, 0.0f, 0.0f });
+        Check(!Projection.InspectTelemetry().FluidActive && Lighting.PointLights.empty(),
+              "The momentum-only chassis wake cannot prevent sleep or retain TFIR lights while cruising");
+        const uint64_t SleepingSteps = Projection.InspectTelemetry().FluidStepCount;
+        Advance(10u, { 12.0f, 0.0f, 0.0f });
+        Check(Projection.InspectTelemetry().FluidStepCount == SleepingSteps, "Sleeping cruise ticks perform no further fluid steps");
+
+        Configuration.FixedFluidStepHz = 30.0f;
+        Check(Projection.Initialize(Configuration), "Fixed-rate source validation reinitialized");
+        Corners[2].SmokeEmissionRate = 1.0f;
+        Projection.StepFromVehicleCorners({}, Rotation, {}, Corners, 1.0f / 15.0f);
+        Check(Projection.InspectTelemetry().FluidStepCount == 1u, "A long game tick executes at most one fluid step");
+        const auto Feed = Projection.InspectVolumeGpuFeed();
+        Check(Feed.SunGridCells == std::array<uint32_t, 3>{ 6u, 4u, 6u }, "The native solver publishes half-resolution sunlight dimensions");
+        Check(!Feed.GpuResident && Feed.StateViewHandle == 0u, "CPU-only validation never claims a resident GPU volume");
+    }
+
+    if (ArgumentCount > 1 && std::string_view(Arguments[1]) == "--gpu")
+    {
+#if FRONTIER_FLUID_HAS_VULKAN && FRONTIER_SIM_OVERLAY_HAS_VULKAN
+        VerifyNativeFluidOcclusion((ArgumentCount > 2) ? std::filesystem::path(Arguments[2]) : std::filesystem::path("CompiledShaders"));
+#else
+        Check(false, "--gpu requires a build with Vulkan headers and volk");
+#endif
+    }
+
+    std::cout << "\n=== Validation Complete: passed=" << gPassed << ", failures=" << gFailures << " ===\n";
     return (gFailures == 0) ? 0 : 1;
 }

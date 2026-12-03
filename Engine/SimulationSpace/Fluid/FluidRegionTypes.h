@@ -72,9 +72,10 @@ enum class FluidFollowTargetOrdinal : uint32_t
 
 enum class ReleaseSourceShapeOrdinal : uint32_t
 {
-    Sphere = 0u,
-    Disc   = 1u,
-    Box    = 2u,
+    Sphere     = 0u,
+    Disc       = 1u,
+    Box        = 2u,
+    SpherePair = 3u, // Two weighted flame seats; Orientation holds the midpoint-to-first-seat offset in metres
 };
 
 enum class FluidDebrisKindOrdinal : uint32_t

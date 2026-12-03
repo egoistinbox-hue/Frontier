@@ -159,7 +159,7 @@ private:
     std::array<bool, 4u>                              PrevBlowoutActive_  { false, false, false, false };
     std::array<float, 4u>                             BlowoutBurstTimer_  { 0.0f, 0.0f, 0.0f, 0.0f };
     std::array<bool, 4u>                              WheelSmokeEngaged_  { false, false, false, false };
-    std::array<float, 4u>                             WheelSmokeOnset_    { 0.0f, 0.0f, 0.0f, 0.0f };
+    std::array<float, 4u>                             WheelSmokeRate_     { 0.0f, 0.0f, 0.0f, 0.0f };
     double                                            SimClockSeconds_    = 0.0;
     uint32_t                                          LastGiLightCount_   = 0u;
     bool                                              Initialized_        = false;

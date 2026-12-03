@@ -57,6 +57,14 @@ float EvaluateReleaseSourceMask(int index, float3 world)
         float radial = length(r - n * dot(r, n));
         mask = (1.0 - smoothstep(radius - edge, radius, radial)) * (1.0 - smoothstep(edge * 0.6, edge * 1.4, along));
     }
+    else if (shape == 3)
+    {
+        // Two flame seats share one of the six source slots without changing the 560-byte uniform layout.
+        // Orientation is a half-separation in metres, not a unit normal, for this shape only.
+        float FirstMask  = 1.0 - smoothstep(radius - edge, radius, length(r - d.xyz));
+        float SecondMask = 1.0 - smoothstep(radius - edge, radius, length(r + d.xyz));
+        mask = FirstMask * 0.6 + SecondMask * 0.4;
+    }
     else
     {
         float3 q = abs(r) - float3(radius, radius, radius);

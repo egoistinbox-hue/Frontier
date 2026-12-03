@@ -89,7 +89,7 @@ bool InvertMat4(const Mat4RowMajor& inM, Mat4RowMajor& outInv) noexcept
     return true;
 }
 
-void BuildVulkanViewProjection(
+[[maybe_unused]] void BuildVulkanViewProjection(
     const SimulationOverlayCamera& cam,
     float aspect,
     Mat4RowMajor& outViewProj,
@@ -411,6 +411,7 @@ void SimulationViewportOverlayPass::DestroyComputePipelineUnit(ComputePipelineUn
 
 void SimulationViewportOverlayPass::ReleaseRenderTargets() noexcept
 {
+    LastColorImage_ = VK_NULL_HANDLE;
     if (Interchange_ == nullptr || !Interchange_->Ready()) return;
     VkDevice dev = Interchange_->AccessDevice();
     if (Framebuffer_ != VK_NULL_HANDLE)
@@ -590,7 +591,7 @@ bool SimulationViewportOverlayPass::BuildFluidComputePipelines(
     return true;
 }
 
-bool SimulationViewportOverlayPass::BuildFluidDetailAndDummyResources()
+bool SimulationViewportOverlayPass::InitializeFluidOpticalResources()
 {
     VkDevice dev = Interchange_->AccessDevice();
     VkSamplerCreateInfo repCi {}; repCi.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -1097,7 +1098,7 @@ bool SimulationViewportOverlayPass::InitializeOverlay(
     const auto compC  = compiledShaderDirectory / "FluidVolumeCompositeCompute.comp.spv";
     if (std::filesystem::exists(marchC) && std::filesystem::exists(compC))
     {
-        if (BuildFluidComputePipelines(marchC, compC) && BuildFluidDetailAndDummyResources())
+        if (BuildFluidComputePipelines(marchC, compC) && InitializeFluidOpticalResources())
         {
             FluidComputeReady_ = true;
         }
@@ -1531,6 +1532,7 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
     LastSubmittedTimeline_                 = signal;
     ActiveSlot_ = (ActiveSlot_ + 1u) % kCommandRingSlots;
 
+    LastColorImage_              = ImgFluidCompositeOut_[slot].ImageHandle;
     outResult.ColorImageView    = ImgFluidCompositeOut_[slot].ViewHandle;
     outResult.ImageGeneration   = ImageGeneration_;
     outResult.SubmittedTimeline = signal;
@@ -1865,6 +1867,7 @@ bool SimulationViewportOverlayPass::CompositeOntoGpuViewport(
     LastSubmittedTimeline_                 = signal;
     ActiveSlot_ = (ActiveSlot_ + 1u) % kCommandRingSlots;
 
+    LastColorImage_              = ColorTarget_.ImageHandle;
     outResult.ColorImageView    = ColorTarget_.ViewHandle;
     outResult.ImageGeneration   = ImageGeneration_;
     outResult.SubmittedTimeline = signal;
@@ -1887,7 +1890,7 @@ bool SimulationViewportOverlayPass::ReadbackLastCompositeRgba8(
     outHeightPx = 0u;
 #if FRONTIER_SIM_OVERLAY_HAS_VULKAN
     if (!Ready_ || Interchange_ == nullptr || !Interchange_->Ready() ||
-        ColorTarget_.ImageHandle == VK_NULL_HANDLE || TargetWidth_ == 0u || TargetHeight_ == 0u)
+        LastColorImage_ == VK_NULL_HANDLE || TargetWidth_ == 0u || TargetHeight_ == 0u)
     {
         return false;
     }
@@ -1917,21 +1920,21 @@ bool SimulationViewportOverlayPass::ReadbackLastCompositeRgba8(
 
     VkImageSubresourceRange range { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
     VkImageMemoryBarrier toSrc {}; toSrc.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    toSrc.srcAccessMask       = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    toSrc.srcAccessMask       = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
     toSrc.dstAccessMask       = VK_ACCESS_TRANSFER_READ_BIT;
     toSrc.oldLayout           = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     toSrc.newLayout           = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     toSrc.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     toSrc.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toSrc.image               = ColorTarget_.ImageHandle;
+    toSrc.image               = LastColorImage_;
     toSrc.subresourceRange    = range;
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          VK_PIPELINE_STAGE_TRANSFER_BIT, 0u, 0u, nullptr, 0u, nullptr, 1u, &toSrc);
 
     VkBufferImageCopy region {};
     region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u };
     region.imageExtent      = { TargetWidth_, TargetHeight_, 1u };
-    vkCmdCopyImageToBuffer(cmd, ColorTarget_.ImageHandle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+    vkCmdCopyImageToBuffer(cmd, LastColorImage_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                            staging.BufferHandle, 1u, &region);
 
     VkImageMemoryBarrier backRead {}; backRead.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -1941,9 +1944,9 @@ bool SimulationViewportOverlayPass::ReadbackLastCompositeRgba8(
     backRead.newLayout           = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     backRead.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     backRead.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    backRead.image               = ColorTarget_.ImageHandle;
+    backRead.image               = LastColorImage_;
     backRead.subresourceRange    = range;
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          0u, 0u, nullptr, 0u, nullptr, 1u, &backRead);
 
     const uint64_t copyTick = Interchange_->DispatchCommandBufferAsync(cmd);

@@ -392,6 +392,8 @@ set(FRONTIER_UI_COMPONENT_SOURCES
     Engine/Configuration/ProjectGenerator.cpp
     Engine/Lifecycle/ProjectEditorSceneRegistry.cpp
     Engine/Lifecycle/WorkspaceLifecycle.cpp
+    Engine/SimulationSpace/EditorSimulationAdapter.cpp
+    Engine/SimulationSpace/WorldPhysicsExchange.cpp
 )
 if(NOT ANDROID)
     list(APPEND FRONTIER_UI_COMPONENT_SOURCES Engine/Lifecycle/DesktopWorkspaceLaunch.cpp)
@@ -1486,8 +1488,6 @@ set(FRONTIER_ENGINE_SOURCES
     Engine/SimulationSpace/DualLoopSimulationPools.cpp
     Engine/SimulationSpace/SimulationGpuRenderFeed.cpp
     Engine/SimulationSpace/SimulationViewportOverlayPass.cpp
-    Engine/SimulationSpace/EditorSimulationAdapter.cpp
-    Engine/SimulationSpace/WorldPhysicsExchange.cpp
     Engine/SimulationSpace/SimulationCheckpointBuffer.cpp
     Engine/SimulationSpace/SimulationBudgetGovernor.cpp
     Engine/SimulationSpace/SimulationTelemetryProfiler.cpp

@@ -20,7 +20,8 @@ AutoSpace visual sign-off and physical-GPU timing are still pending.
 | Strict C++20 CPU exhibit | **94 passed, 0 failed** |
 | Vulkan exhibit, SwiftShader | **123 passed, 0 failed**, including the CPU checks |
 | Broader fluid regression | **32/32 passed**; all **54/54** presets evaluated and stepped, sparse expansion, projection, 8,192 tracers/debris, checkpoints and PNG output checked. |
-| Whole-project build | Local CMake Shipping `AutoSpace` build is in progress; not yet a successful-build claim. |
+| Whole-project build | **CMake Shipping `AutoSpace` build passed**, including the shader target; headless CPU `--verify` capture also passed. |
+| Editor/Shipping boundary | Moved the Outliner-dependent `EditorSimulationAdapter.cpp` and `WorldPhysicsExchange.cpp` into the existing UI source list. Shipping no longer pulls ImGui headers; both units pass Editor-profile syntax checks. |
 | Current limits | No actual AutoSpace car PNG comparison yet; no validation-layer or physical-GPU timing claim. Paired flame seats share radius/velocity rather than the reference's independent seat parameters. |
 
 The prior OBB milestone proved that the coupling supported pitch/roll, but its production caller still supplied yaw only.

@@ -1,0 +1,69 @@
+{
+ "name": "Frontier Utility",
+ "source": "tools/vehicles/make_generic.py",
+ "style": "suv",
+ "length": 4.72,
+ "wheels": [
+  {
+   "id": 1,
+   "axle": "front",
+   "side": "L",
+   "x": 1.46,
+   "y": 0.8324999999999999,
+   "z": 0.392,
+   "radius": 0.392,
+   "halfWidth": 0.1325
+  },
+  {
+   "id": 2,
+   "axle": "front",
+   "side": "R",
+   "x": 1.46,
+   "y": -0.8324999999999999,
+   "z": 0.392,
+   "radius": 0.392,
+   "halfWidth": 0.1325
+  },
+  {
+   "id": 3,
+   "axle": "rear",
+   "side": "L",
+   "x": -1.3599999999999999,
+   "y": 0.8324999999999999,
+   "z": 0.392,
+   "radius": 0.392,
+   "halfWidth": 0.1325
+  },
+  {
+   "id": 4,
+   "axle": "rear",
+   "side": "R",
+   "x": -1.3599999999999999,
+   "y": -0.8324999999999999,
+   "z": 0.392,
+   "radius": 0.392,
+   "halfWidth": 0.1325
+  }
+ ],
+ "groups": {
+  "0": "paint",
+  "1": "glass",
+  "2": "rubber",
+  "3": "rim",
+  "4": "trim",
+  "5": "interior",
+  "6": "light_front",
+  "7": "light_rear",
+  "8": "accent",
+  "9": "chrome",
+  "10": "plastic",
+  "11": "brake",
+  "12": "canopy",
+  "13": "caliper"
+ },
+ "size": [
+  4.72,
+  1.98,
+  1.7290591874894152
+ ]
+}

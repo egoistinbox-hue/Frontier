@@ -1,0 +1,158 @@
+/* Frontier OS - Terra. Warm paper, forest green and terracotta, soft serif headlines, a rail on the left. */
+.terra{
+  --font-ui:'Outfit',system-ui,sans-serif;
+  --font-display:'Fraunces',Georgia,serif;
+  --font-mono:'Outfit',ui-monospace,monospace;
+  --bg:#efe8db;--text:#22302a;--muted:#637067;--faint:#949d93;
+  --line:rgba(34,48,42,.12);--surface:#fbf8f1;--surface2:rgba(34,48,42,.07);
+  --accent:#2f6b4f;--accent-ink:#fbf8f1;--accent2:#c8553d;
+  --good:#3f8f5f;--warn:#c9822b;--danger:#c2412f;
+  --radius:26px;--radius-sm:18px;--radius-xs:12px;
+  --shadow:0 14px 40px rgba(90,70,40,.16);
+  --sb-h:52px;--pad:22px;--gap:16px;--panel-w:430px;--dock-h:0px;
+  --map-land:#e8e0cf;--map-road:#fbf8f1;--map-major:#ffffff;--map-water:#b9d5d6;--map-park:#cddfc0;
+  background:#efe8db;
+}
+/* rail layout */
+.terra #ui{grid-template-columns:100px minmax(0,1fr);grid-template-rows:var(--sb-h) minmax(0,1fr)}
+.terra #dock{grid-column:1;grid-row:1/3;flex-direction:column;justify-content:flex-start;gap:6px;padding:22px 10px;background:#e7dfd0;box-shadow:inset -1px 0 0 var(--line)}
+.terra #statusbar{grid-column:2;grid-row:1}
+.terra #screen{grid-column:2;grid-row:2}
+.terra .dock-btn{width:100%;min-width:0;height:66px;border-radius:18px;gap:6px}
+.terra .dock-btn.active{background:var(--accent);color:var(--accent-ink);box-shadow:0 8px 20px rgba(47,107,79,.3)}
+.terra .dock-btn.active::after{display:none}
+.terra .dock-btn .badge{box-shadow:0 0 0 2px #e7dfd0}
+.terra .dock-cc{margin-top:auto}
+.terra #statusbar{border-bottom:1px solid var(--line)}
+.terra .sb-time{font:600 20px/1 var(--font-display)}
+.terra .sb-btn:hover{background:rgba(34,48,42,.08)}
+.terra .sb-notif.has::after{box-shadow:0 0 0 2px var(--bg)}
+.terra .sb-weather i{color:#d9932b}
+.terra .boot-bar i{background:var(--accent)}
+
+.terra .widget{box-shadow:0 1px 0 rgba(255,255,255,.8) inset,0 10px 30px rgba(90,70,40,.1);padding:16px;gap:10px}
+.terra .w-head h3{color:var(--accent);letter-spacing:.12em}
+.terra .w-time{font-size:clamp(42px,4.6vw,64px);font-weight:500;color:#1c2822}
+.terra .w-date{font-size:15px}
+.terra .ring-fg{stroke:var(--accent)}
+.terra .veh-alert{background:#f6e7cf;color:#9a5b12}
+.terra .veh-alert .btn{color:#9a5b12;box-shadow:inset 0 0 0 1px rgba(154,91,18,.4)}
+.terra .w-media{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"art t" "bar bar" "c c";gap:8px 12px;align-items:center;padding:14px}
+.terra .w-media .art{grid-area:art;width:46px;height:46px;border-radius:14px}
+.terra .w-media-t{grid-area:t}
+.terra .w-media .bar{grid-area:bar}
+.terra .w-media-c{grid-area:c;margin-top:0}
+.terra .w-media-btns .btn.play{width:38px;height:38px}
+.terra .w-nav-turn strong{font-family:var(--font-display);font-weight:600}
+.terra .turn-ico{border-radius:16px}
+.terra .w-nav-meta{font-size:12px;gap:10px}
+.terra .w-nav .btn,.terra .w-msg .btn{min-height:32px;padding:0 12px;font-size:12.5px}
+.terra .w-msg-item{background:var(--surface2);box-shadow:none}
+.terra .w-msg-item:hover{background:rgba(34,48,42,.12)}
+.terra .w-feed::before{background:linear-gradient(180deg,rgba(20,20,10,0) 10%,rgba(30,24,12,.82))}
+.terra .w-feed-body h3{font-weight:500}
+.terra .w-game{border-radius:18px;min-height:78px}
+.terra .w-quick-grid{grid-template-columns:repeat(4,1fr);gap:6px}
+.terra .w-quick-grid .toggle{flex-direction:column;justify-content:center;gap:3px;min-height:58px;padding:6px 2px;text-align:center;box-shadow:none;background:var(--surface2)}
+.terra .w-quick-grid .toggle-label{font-size:10.5px;font-weight:600;flex:none}
+.terra .w-quick-grid .toggle em{display:none}
+.terra .w-quick .seg button{min-height:32px;padding:0 4px;font-size:11.5px}
+.terra .w-quick .seg button i{display:none}
+.terra .w-store-item .app-icon{--s:36px}
+.terra .w-store-item:nth-child(n+3){display:none}
+
+/* home: a column of cards on the left, the car top right, tiles below */
+.terra .home{
+  grid-template-columns:minmax(290px,26%) repeat(4,minmax(0,1fr));
+  grid-template-rows:auto minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);
+  grid-template-areas:
+    "clock stage stage stage stage"
+    "veh stage stage stage stage"
+    "veh media nav msg feed"
+    "quick store games games games"}
+.terra .w-clock{grid-area:clock;justify-content:flex-start}
+.terra .w-media{grid-area:media}
+.terra .stage-slot{grid-area:stage}
+.terra .w-vehicle{grid-area:veh}
+.terra .w-nav{grid-area:nav}
+.terra .w-msg{grid-area:msg}
+.terra .w-feed{grid-area:feed}
+.terra .w-store{grid-area:store}
+.terra .w-games{grid-area:games}
+.terra .w-quick{grid-area:quick}
+.terra .w-msg-item:nth-child(n+2){display:none}
+.terra .w-games-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+/* apps */
+.terra .app-head{padding:12px var(--pad) 14px}
+.terra .app-title{font-weight:500}
+.terra .tab{border-radius:999px;padding:0 16px}
+.terra .tab.on{background:var(--accent);color:var(--accent-ink)}
+.terra .app-vehicle .panel{order:-1;background:var(--surface);box-shadow:var(--shadow)}
+.terra .panel-body{padding:16px}
+.terra .card{background:var(--surface2);box-shadow:none;border-radius:var(--radius-sm)}
+.terra .btn{border-radius:999px;font-weight:600}
+.terra .btn.icon{border-radius:50%}
+.terra .seg{border-radius:999px;background:var(--surface2);box-shadow:none}
+.terra .seg button{border-radius:999px}
+.terra .chip{border-radius:999px;box-shadow:none;background:var(--surface2)}
+.terra .swatch{box-shadow:inset 0 0 0 1px rgba(0,0,0,.12),inset 0 -6px 10px rgba(0,0,0,.12)}
+.terra .swatch.on{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--accent)}
+.terra .map-wrap{border-radius:var(--radius);box-shadow:var(--shadow)}
+.terra .app-nav .nav-side{order:-1;background:var(--surface);border-radius:var(--radius);padding:14px;box-shadow:var(--shadow);width:calc(var(--panel-w) - 30px)}
+.terra .turn-banner,.terra .eta-bar,.terra .map-tools .btn{background:rgba(251,248,241,.92)}
+.terra .thread-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.terra .thread-item{box-shadow:0 6px 20px rgba(90,70,40,.08)}
+.terra .thread-item:hover{transform:translateY(-2px)}
+.terra .app-messages.thread .app-body{max-width:940px;width:100%;margin:0 auto;padding-left:var(--pad);padding-right:var(--pad)}
+.terra .chat{background:var(--surface);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow)}
+.terra .bubble{background:var(--surface2);box-shadow:none}
+.terra .bubble.me{background:var(--accent)}
+.terra .composer{background:var(--surface);box-shadow:0 8px 24px rgba(90,70,40,.1)}
+.terra .mag{grid-template-columns:300px minmax(0,1fr);grid-template-areas:"issues chips" "issues lead" "issues grid";gap:16px 22px;align-items:start}
+.terra .mag-issues{grid-area:issues;grid-template-columns:1fr;gap:12px;position:sticky;top:4px}
+.terra .mag-issues+.chips{grid-area:chips}
+.terra .mag-lead{grid-area:lead;min-height:280px}
+.terra .mag-grid{grid-area:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.terra .mag-issue{min-height:150px}
+.terra .mag-lead h2,.terra .mag-card h3{font-weight:500}
+.terra .mag-tag{background:var(--accent2);color:#fff}
+.terra .mag-reader{font-family:'Fraunces',Georgia,serif;font-size:calc(19px * var(--fs,1));line-height:1.7;font-weight:400}
+.terra .mag-dek{font-weight:400}
+.terra .store-hero{border-radius:var(--radius)}
+.terra .store-grid{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.terra .store-tile,.terra .store-row,.terra .game-tile,.terra .gamer,.terra .ach,.terra .lb-row{box-shadow:0 6px 20px rgba(90,70,40,.08)}
+.terra .gamer-bar i{background:var(--accent2)}
+.terra .sheet{border-radius:30px;background:var(--surface)}
+.terra .panel{top:0;right:0;bottom:0;width:min(430px,94vw);border-radius:30px 0 0 30px;background:var(--surface);box-shadow:-20px 0 60px rgba(90,70,40,.2);-webkit-backdrop-filter:none;backdrop-filter:none;padding:24px}
+.terra .voice{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none;border-radius:30px}
+.terra .toast{background:#22302a;color:#fbf8f1;box-shadow:var(--shadow)}
+.terra .toast i{color:#e8b923}
+.terra .gl-board{background:#d9cfbc;box-shadow:none}
+.terra .gl-cell{background:rgba(34,48,42,.08)}
+.terra .game-stage{background:#22302a}
+
+@media (max-width:1180px){
+  .terra .home{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:auto minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);
+    grid-template-areas:
+      "clock clock stage stage"
+      "veh veh stage stage"
+      "media nav msg feed"
+      "quick quick store store"
+      "games games games games"}
+  .terra .mag{grid-template-columns:1fr;grid-template-areas:"issues" "chips" "lead" "grid"}
+  .terra .mag-issues{grid-template-columns:repeat(3,1fr);position:static}
+}
+@media (max-width:900px){
+  .terra #ui{grid-template-columns:76px minmax(0,1fr)}
+  .terra .dock-label{font-size:9.5px}
+  .terra .thread-list{grid-template-columns:1fr}
+}
+@media (max-width:600px){
+  .terra .home{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-auto-rows:max-content;overflow:auto;
+    grid-template-areas:"stage" "clock" "veh" "media" "nav" "msg" "feed" "quick" "store" "games"}
+  .terra .stage-slot{min-height:230px}
+}
+@media (max-height:760px){
+  .terra .home{overflow:auto;grid-template-rows:auto minmax(180px,1.2fr) minmax(150px,1fr) minmax(150px,1fr)}
+}

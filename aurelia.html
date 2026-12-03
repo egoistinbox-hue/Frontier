@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frontier OS · Aurelia</title>
+<meta name="description" content="Frontier OS in the Aurelia design: a dark, glassy cabin interface with a live 3D vehicle stage.">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="vendor/fontawesome/all.min.css">
+<link rel="stylesheet" href="os/themes/base.css">
+<link rel="stylesheet" href="os/themes/aurelia.css">
+</head>
+<body class="aurelia">
+<canvas id="stage" aria-label="3D vehicle stage"></canvas>
+<div id="ui">
+  <header id="statusbar"></header>
+  <main id="screen"></main>
+  <nav id="dock" aria-label="Apps"></nav>
+</div>
+<div id="panels"></div>
+<div id="toasts" aria-live="polite"></div>
+<canvas id="fx" aria-hidden="true"></canvas>
+<div id="dim" aria-hidden="true"></div>
+<div id="boot"><div class="boot-in"><div class="boot-mark">Frontier OS</div><div class="boot-name">Aurelia</div><div class="boot-bar"><i></i></div></div></div>
+
+<script src="assets/vehicles/vehicle-saloon.js"></script>
+<script src="vendor/three.bundle.min.js"></script>
+<script src="os/frontier-vehicle.js"></script>
+<script src="os/core/data.js"></script>
+<script src="os/core/ui.js"></script>
+<script src="os/core/apps.js"></script>
+<script src="os/core/games.js"></script>
+<script src="os/fx.js"></script>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  FOS.boot({
+    vehicle: 'saloon',
+    name: 'Frontier Saloon',
+    app: q.get('app') || 'home',
+    quality: q.has('fixed') ? { auto: false } : {},
+    stage: {
+      skyTop: '#04060b', skyHorizon: '#172033', floorNear: '#080b12', grid: '#b8923a', accent: '#e8b923', accent2: '#ffffff',
+      motes: { a: '#e8b923', b: '#ffffff', rise: 0.05, size: 9, opacity: 0.55, count: 520 },
+      flow: { a: '#e8b923', b: '#ffffff' }, xray: '#e8b923', xrayWheel: '#ff8a3c',
+      envIntensity: 0.45, exposure: 0.95, keyLight: 1.0, reflect: 0.5
+    },
+    fx: { ambient: 'dust', colors: ['#e8b923', '#fff3cf', '#ffffff'], alpha: 0.42, count: 46, trail: 'dot', burst: 'spark', burstCount: 10 },
+    bootDelay: 700
+  });
+  if (q.get('sub')) { FOS.state.ui.sub = q.get('sub'); FOS.renderScreen(true); }
+})();
+</script>
+</body>
+</html>

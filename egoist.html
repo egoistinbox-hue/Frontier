@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frontier Egoist</title>
+<meta name="description" content="The Frontier Egoist car page: a 3D showroom with finish, motion and specification controls.">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="vendor/fontawesome/all.min.css">
+<link rel="stylesheet" href="os/themes/base.css">
+<link rel="stylesheet" href="os/themes/egoist.css">
+</head>
+<body class="egoist">
+<canvas id="stage" aria-label="3D vehicle stage"></canvas>
+<div id="ui">
+  <main id="screen"></main>
+</div>
+<div id="panels"></div>
+<div id="toasts" aria-live="polite"></div>
+<canvas id="fx" aria-hidden="true"></canvas>
+<div id="dim" aria-hidden="true"></div>
+<div id="boot"><div class="boot-in"><div class="boot-mark">Frontier</div><div class="boot-name">Egoist</div><div class="boot-bar"><i></i></div></div></div>
+
+<script src="assets/vehicles/vehicle-egoist.js"></script>
+<script src="vendor/three.bundle.min.js"></script>
+<script src="os/frontier-vehicle.js"></script>
+<script src="os/core/data.js"></script>
+<script src="os/core/ui.js"></script>
+<script src="os/egoist.js"></script>
+<script src="os/fx.js"></script>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  FOS.boot({
+    vehicle: 'egoist',
+    name: 'Egoist',
+    app: 'egoist',
+    state: { vehicle: { drive: 0, scan: -1, autoRotate: false } },
+    quality: q.has('fixed') ? { auto: false } : {},
+    stage: {
+      skyTop: '#040405', skyHorizon: '#18110f', floorNear: '#090707', grid: '#e8b923', accent: '#e8b923', accent2: '#ffffff',
+      motes: { a: '#e8b923', b: '#ffffff', rise: 0.05, size: 9, opacity: 0.55, count: 460 },
+      flow: { a: '#e8b923', b: '#ffffff' }, xray: '#e8b923', xrayWheel: '#ff4d4d',
+      envIntensity: 0.45, exposure: 0.95, keyLight: 1.0, reflect: 0.5
+    },
+    fx: { ambient: 'embers', colors: ['#e8b923', '#ff5a4a', '#ffffff'], alpha: 0.45, count: 40, trail: 'dot', burst: 'spark', burstCount: 12 },
+    bootDelay: 700
+  });
+  if (q.get('sub')) { FOS.state.ui.sub = q.get('sub'); }
+  FOS.refresh();
+})();
+</script>
+</body>
+</html>

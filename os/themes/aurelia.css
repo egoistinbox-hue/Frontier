@@ -1,0 +1,140 @@
+/* Frontier OS - Aurelia. Dark, quiet and glassy: a gold accent on midnight blue, serif headlines, a floating dock. */
+.aurelia{
+  --font-ui:'Manrope',system-ui,sans-serif;
+  --font-display:'Cormorant Garamond',Georgia,serif;
+  --font-mono:'JetBrains Mono',ui-monospace,monospace;
+  --bg:#06080d;--text:#eef1f6;--muted:#a3acbb;--faint:#6f7888;
+  --line:rgba(255,255,255,.09);--surface:rgba(17,21,31,.56);--surface2:rgba(255,255,255,.09);
+  --accent:#e8b923;--accent-ink:#1a1303;--accent2:#fff3cf;
+  --good:#5fd39a;--warn:#f2b84b;--danger:#f07a6c;
+  --radius:22px;--radius-sm:14px;--radius-xs:10px;
+  --shadow:0 24px 70px rgba(0,0,0,.5);
+  --sb-h:46px;--pad:22px;--gap:16px;--panel-w:440px;--dock-h:96px;
+  --map-land:#0b0f18;--map-road:#232b3a;--map-major:#39455c;--map-water:#12304d;--map-park:#14332a;
+  background:radial-gradient(120% 90% at 50% 0%,#0d1320 0%,#06080d 60%);
+}
+.aurelia #statusbar{background:linear-gradient(180deg,rgba(6,8,13,.72),rgba(6,8,13,0));}
+.aurelia .sb-time{font:600 16px/1 var(--font-display);letter-spacing:.04em;font-size:19px}
+.aurelia .sb-btn:hover{background:rgba(255,255,255,.1)}
+
+/* floating glass dock */
+.aurelia #dock{justify-self:center;margin:0 16px 18px;padding:8px;gap:2px;border-radius:28px;background:rgba(15,19,28,.62);box-shadow:0 20px 60px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.1);-webkit-backdrop-filter:blur(26px) saturate(1.4);backdrop-filter:blur(26px) saturate(1.4)}
+.aurelia .dock-btn{min-width:78px;height:62px;border-radius:20px}
+.aurelia .dock-btn:hover{background:rgba(255,255,255,.07)}
+.aurelia .dock-btn.active{color:var(--accent2)}
+.aurelia .dock-btn.active .dock-ico{transform:translateY(-2px)}
+.aurelia .dock-btn.active::after{bottom:4px;width:18px;margin-left:-9px;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+.aurelia .dock-ico{transition:transform .25s}
+.aurelia .dock-label{font-size:10.5px;letter-spacing:.06em}
+
+/* glass everywhere */
+.aurelia .widget,.aurelia .panel,.aurelia .card,.aurelia .thread-item,.aurelia .store-tile,.aurelia .store-row,.aurelia .game-tile,.aurelia .gamer,.aurelia .ach,.aurelia .lb-row,.aurelia .notif-item,.aurelia .cc-media,.aurelia .voice,.aurelia .toast,.aurelia .turn-banner,.aurelia .eta-bar,.aurelia .map-tools .btn,.aurelia .composer,.aurelia .w-msg-item,.aurelia .poi,.aurelia .route-card{
+  -webkit-backdrop-filter:blur(22px) saturate(1.3);backdrop-filter:blur(22px) saturate(1.3)}
+.aurelia .widget{box-shadow:inset 0 0 0 1px var(--line),0 18px 50px rgba(0,0,0,.28);padding:16px;gap:10px}
+.aurelia .widget::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(160deg,rgba(255,255,255,.07),transparent 38%)}
+.aurelia .w-head h3{letter-spacing:.14em;font-size:11.5px}
+.aurelia .w-time{font-size:clamp(44px,4.7vw,70px);font-weight:500;letter-spacing:-.01em;color:#fff}
+.aurelia .w-date{font-size:15px}
+.aurelia .ring-fg{stroke:var(--accent);filter:drop-shadow(0 0 6px rgba(232,185,35,.6))}
+.aurelia .turn-ico{border-radius:50%}
+.aurelia .w-media{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"art t" "bar bar" "c c";gap:10px 12px;align-items:center}
+.aurelia .w-media .art{grid-area:art}
+.aurelia .w-media-t{grid-area:t}
+.aurelia .w-media .bar{grid-area:bar}
+.aurelia .w-media-c{grid-area:c;margin-top:0}
+.aurelia .w-media-btns .btn.play{width:40px;height:40px}
+.aurelia .w-feed{border-radius:var(--radius)}
+.aurelia .w-game{border-radius:var(--radius-sm);min-height:84px}
+.aurelia .w-quick-grid{gap:6px}
+.aurelia .w-quick-grid .toggle{min-height:40px;padding:6px 8px;gap:6px}
+.aurelia .w-quick-grid .toggle i{width:auto;font-size:13px}
+.aurelia .w-quick-grid .toggle-label{font-size:12px;white-space:nowrap}
+.aurelia .w-quick .seg button{min-height:36px;padding:0}
+.aurelia .w-quick .seg button span{display:none}
+.aurelia .w-feed-body p{display:none}
+
+/* home bento: clock and media left, the car in the middle, vehicle right, six tiles below */
+.aurelia .home{
+  grid-template-columns:repeat(12,minmax(0,1fr));
+  grid-template-rows:1.35fr 1fr 1.1fr;
+  grid-template-areas:
+    "clock clock clock stage stage stage stage stage stage veh veh veh"
+    "media media media stage stage stage stage stage stage veh veh veh"
+    "nav nav msg msg feed feed store store games games quick quick"}
+.aurelia .w-clock{grid-area:clock}
+.aurelia .w-media{grid-area:media}
+.aurelia .stage-slot{grid-area:stage}
+.aurelia .w-vehicle{grid-area:veh}
+.aurelia .w-nav{grid-area:nav}
+.aurelia .w-msg{grid-area:msg}
+.aurelia .w-feed{grid-area:feed}
+.aurelia .w-store{grid-area:store}
+.aurelia .w-games{grid-area:games}
+.aurelia .w-quick{grid-area:quick}
+.aurelia .w-msg-item:nth-child(n+2){display:none}
+.aurelia .w-store-item:nth-child(n+3){display:none}
+.aurelia .w-store-item .app-icon{--s:38px}
+.aurelia .w-msg>.btn{display:none}
+.aurelia .w-nav-meta{font-size:12px;gap:10px}
+.aurelia .w-nav .btn{min-height:32px;padding:0 12px;font-size:12.5px}
+@media (min-height:960px){
+  .aurelia .w-msg-item:nth-child(2){display:flex}
+  .aurelia .w-store-item:nth-child(3){display:flex}
+}
+
+/* apps */
+.aurelia .app-head{padding:10px var(--pad) 14px}
+.aurelia .app-title{font-weight:500;letter-spacing:.005em}
+.aurelia .tab{border-radius:18px}
+.aurelia .tab.on{background:rgba(232,185,35,.16);color:var(--accent2);box-shadow:inset 0 0 0 1px rgba(232,185,35,.35)}
+.aurelia .panel{border-radius:var(--radius);padding:0}
+.aurelia .panel-body{padding:16px}
+.aurelia .card{background:rgba(255,255,255,.045);border-radius:var(--radius-sm)}
+.aurelia .btn{border-radius:999px}
+.aurelia .btn.icon{border-radius:50%}
+.aurelia .btn.icon.play{border-radius:50%}
+.aurelia .seg{border-radius:999px;padding:4px}
+.aurelia .seg button{border-radius:999px}
+.aurelia .seg-big button{min-height:48px}
+.aurelia .chip{border-radius:999px}
+.aurelia .app-vehicle .app-body{flex-direction:row}
+.aurelia .app-vehicle .panel{order:2}
+.aurelia .map-wrap{border-radius:var(--radius)}
+.aurelia .thread-list{max-width:920px;width:100%;margin:0 auto}
+.aurelia .app-messages.thread .app-body{max-width:980px;width:100%;margin:0 auto;padding-left:var(--pad);padding-right:var(--pad)}
+.aurelia .bubble{border-radius:20px}
+.aurelia .bubble.me{border-radius:20px 20px 6px 20px}
+.aurelia .bubble.them{border-radius:20px 20px 20px 6px}
+.aurelia .mag-reader{font-family:'Cormorant Garamond',Georgia,serif;font-size:calc(20px * var(--fs,1));line-height:1.62}
+.aurelia .mag-dek{font-size:1.3em}
+.aurelia .mag-drop::first-letter{font-size:3.8em}
+.aurelia .mag-quote{font-size:1.45em}
+.aurelia .mag-lead h2,.aurelia .mag-card h3,.aurelia .mag-issue strong,.aurelia .mag-next strong{font-weight:600}
+.aurelia .store-hero{border-radius:var(--radius)}
+.aurelia .sheet{border-radius:26px}
+.aurelia .panel{animation-name:panel-in}
+.aurelia .swatch.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
+
+@media (max-width:1180px){
+  .aurelia .home{grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:1.2fr 1fr 1fr 1fr;
+    grid-template-areas:
+      "clock clock stage stage stage stage"
+      "media media stage stage stage stage"
+      "veh veh veh nav nav nav"
+      "msg msg feed feed store store"
+      "games games games quick quick quick"}
+  .aurelia .w-store-item:nth-child(n+2){display:none}
+}
+@media (max-width:600px){
+  .aurelia .home{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-auto-rows:max-content;overflow:auto;
+    grid-template-areas:"stage" "clock" "media" "veh" "nav" "msg" "feed" "store" "games" "quick"}
+  .aurelia .stage-slot{min-height:230px}
+  .aurelia #dock{margin:0 8px 10px;padding:6px}
+}
+@media (max-width:820px){
+  .aurelia .app-vehicle .app-body{flex-direction:column}
+}
+@media (max-height:760px){
+  .aurelia .home{overflow:auto;grid-template-rows:minmax(200px,1.35fr) minmax(150px,1fr) minmax(170px,1.1fr)}
+  .aurelia .w-quick-grid .toggle-label{display:none}
+}

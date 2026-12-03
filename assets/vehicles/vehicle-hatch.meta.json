@@ -1,0 +1,69 @@
+{
+ "name": "Frontier Compact",
+ "source": "tools/vehicles/make_generic.py",
+ "style": "hatch",
+ "length": 4.06,
+ "wheels": [
+  {
+   "id": 1,
+   "axle": "front",
+   "side": "L",
+   "x": 1.2299999999999998,
+   "y": 0.7675,
+   "z": 0.318,
+   "radius": 0.318,
+   "halfWidth": 0.1075
+  },
+  {
+   "id": 2,
+   "axle": "front",
+   "side": "R",
+   "x": 1.2299999999999998,
+   "y": -0.7675,
+   "z": 0.318,
+   "radius": 0.318,
+   "halfWidth": 0.1075
+  },
+  {
+   "id": 3,
+   "axle": "rear",
+   "side": "L",
+   "x": -1.3900000000000003,
+   "y": 0.7675,
+   "z": 0.318,
+   "radius": 0.318,
+   "halfWidth": 0.1075
+  },
+  {
+   "id": 4,
+   "axle": "rear",
+   "side": "R",
+   "x": -1.3900000000000003,
+   "y": -0.7675,
+   "z": 0.318,
+   "radius": 0.318,
+   "halfWidth": 0.1075
+  }
+ ],
+ "groups": {
+  "0": "paint",
+  "1": "glass",
+  "2": "rubber",
+  "3": "rim",
+  "4": "trim",
+  "5": "interior",
+  "6": "light_front",
+  "7": "light_rear",
+  "8": "accent",
+  "9": "chrome",
+  "10": "plastic",
+  "11": "brake",
+  "12": "canopy",
+  "13": "caliper"
+ },
+ "size": [
+  4.06,
+  1.8,
+  1.5091718304444952
+ ]
+}

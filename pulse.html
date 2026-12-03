@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frontier OS · Pulse</title>
+<meta name="description" content="Frontier OS in the Pulse design: a neon cockpit with cut corners, mono numerals and a full-width dock.">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="vendor/fontawesome/all.min.css">
+<link rel="stylesheet" href="os/themes/base.css">
+<link rel="stylesheet" href="os/themes/pulse.css">
+</head>
+<body class="pulse">
+<canvas id="stage" aria-label="3D vehicle stage"></canvas>
+<div id="ui">
+  <header id="statusbar"></header>
+  <main id="screen"></main>
+  <nav id="dock" aria-label="Apps"></nav>
+</div>
+<div id="panels"></div>
+<div id="toasts" aria-live="polite"></div>
+<canvas id="fx" aria-hidden="true"></canvas>
+<div id="dim" aria-hidden="true"></div>
+<div id="boot"><div class="boot-in"><div class="boot-mark">Frontier OS</div><div class="boot-name">Pulse</div><div class="boot-bar"><i></i></div></div></div>
+
+<script src="assets/vehicles/vehicle-hatch.js"></script>
+<script src="vendor/three.bundle.min.js"></script>
+<script src="os/frontier-vehicle.js"></script>
+<script src="os/core/data.js"></script>
+<script src="os/core/ui.js"></script>
+<script src="os/core/apps.js"></script>
+<script src="os/core/games.js"></script>
+<script src="os/fx.js"></script>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  FOS.boot({
+    vehicle: 'hatch',
+    name: 'Frontier Compact',
+    app: q.get('app') || 'home',
+    state: { vehicle: { paint: '#e9ebee', accent: '#22d3ee' } },
+    quality: q.has('fixed') ? { auto: false } : {},
+    stage: {
+      skyTop: '#030208', skyHorizon: '#2a0f4a', floorNear: '#07040f', grid: '#ff2e88', accent: '#00e5ff', accent2: '#ff2e88',
+      motes: { a: '#00e5ff', b: '#ff2e88', rise: 0.06, size: 9, opacity: 0.6, count: 560 },
+      flow: { a: '#00e5ff', b: '#ff2e88' }, xray: '#00e5ff', xrayWheel: '#ff2e88',
+      envIntensity: 0.45, exposure: 0.95, keyLight: 1.0, reflect: 0.5
+    },
+    fx: { ambient: 'pixels', colors: ['#00e5ff', '#ff2e88', '#ffffff'], alpha: 0.55, count: 54, trail: 'square', burst: 'square', burstCount: 10 },
+    bootDelay: 700
+  });
+  if (q.get('sub')) { FOS.state.ui.sub = q.get('sub'); FOS.renderScreen(true); }
+})();
+</script>
+</body>
+</html>

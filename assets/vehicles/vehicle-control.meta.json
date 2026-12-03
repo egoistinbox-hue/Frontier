@@ -1,0 +1,77 @@
+{
+ "name": "Frontier control vehicle",
+ "source": "ControlVehicleBody/Rim/Tyre.face",
+ "slots": [
+  "BodyCoat",
+  "CanopyGloss",
+  "VehicleGlass",
+  "VehiclePlastic",
+  "TyreRubber",
+  "RimAlloy",
+  "WheelCapAccent",
+  "BrakeDisc",
+  "VehicleTrim",
+  "HeadlightLens",
+  "TaillightLens"
+ ],
+ "wheels": [
+  {
+   "id": 1,
+   "axle": "front",
+   "side": "L",
+   "x": 1.7274,
+   "y": 1.0475,
+   "z": 0.0914,
+   "radius": 0.5086,
+   "halfWidth": 0.1979
+  },
+  {
+   "id": 2,
+   "axle": "front",
+   "side": "R",
+   "x": 1.7274,
+   "y": -1.0475,
+   "z": 0.0914,
+   "radius": 0.5086,
+   "halfWidth": 0.1979
+  },
+  {
+   "id": 3,
+   "axle": "rear",
+   "side": "L",
+   "x": -1.6686,
+   "y": 1.0475,
+   "z": 0.0914,
+   "radius": 0.5086,
+   "halfWidth": 0.1979
+  },
+  {
+   "id": 4,
+   "axle": "rear",
+   "side": "R",
+   "x": -1.6686,
+   "y": -1.0475,
+   "z": 0.0914,
+   "radius": 0.5086,
+   "halfWidth": 0.1979
+  }
+ ],
+ "zShift": 0.41715,
+ "minZ": 0.0,
+ "groups": {
+  "0": "paint",
+  "1": "glass",
+  "2": "rubber",
+  "3": "rim",
+  "4": "trim",
+  "5": "interior",
+  "6": "light_front",
+  "7": "light_rear",
+  "8": "accent",
+  "9": "chrome",
+  "10": "plastic",
+  "11": "brake",
+  "12": "canopy",
+  "13": "caliper"
+ }
+}

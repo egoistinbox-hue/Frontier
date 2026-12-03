@@ -815,151 +815,151 @@ bool ParticleUnifiedPresetRegistry::ParsePresetToml(
         }
         else if (section == "Parameters")
         {
-            if (key == "visible")             p.Visible          = ParseBoolToken(rhs);
-            else if (key == "kind")           p.Species          = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "capacity")       p.Capacity         = static_cast<uint32_t>(std::max(1, ParseIntToken(rhs, 1200)));
-            else if (key == "emitShape")      p.ReleaseShape     = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "shape")          p.SpriteShape      = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "leafMode")       p.LeafMode         = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "blend")          p.BlendMode        = (UnquoteTomlString(rhs) == "add") ? ParticleBlendModeOrdinal::Additive : ParticleBlendModeOrdinal::Alpha;
-            else if (key == "origin")         AssignVec3(p.OriginMeters, ParseFloatArray(rhs));
-            else if (key == "radius")         p.RadiusMeters     = ParseFloatToken(rhs, 0.15f);
-            else if (key == "dir")            AssignVec3(p.Direction, ParseFloatArray(rhs));
-            else if (key == "spread")         p.SpreadRadians    = ParseFloatToken(rhs, 0.65f);
-            else if (key == "boxHalf")        AssignVec3(p.BoxHalfMeters, ParseFloatArray(rhs));
-            else if (key == "simDt")          p.SimDt            = ParseFloatToken(rhs, 1.0f / 60.0f);
-            else if (key == "rate")           p.RatePerSecond    = ParseFloatToken(rhs, 0.0f);
-            else if (key == "burstCount")     p.BurstCount       = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "burstEvery")     p.BurstEverySec    = ParseFloatToken(rhs, 0.0f);
-            else if (key == "burstAtOrigin")  p.BurstAtOrigin    = ParseBoolToken(rhs);
-            else if (key == "speedMin")       p.SpeedMinMps      = ParseFloatToken(rhs, 0.0f);
-            else if (key == "speedMax")       p.SpeedMaxMps      = ParseFloatToken(rhs, 0.0f);
-            else if (key == "drag")           p.Drag             = ParseFloatToken(rhs, 0.0f);
-            else if (key == "gravity")        p.Gravity          = ParseFloatToken(rhs, 0.0f);
-            else if (key == "lifeMin")        p.LifeMinSec       = ParseFloatToken(rhs, 1.0f);
-            else if (key == "lifeMax")        p.LifeMaxSec       = ParseFloatToken(rhs, 2.0f);
-            else if (key == "sizeStart")      p.SizeStartMeters  = ParseFloatToken(rhs, 0.08f);
-            else if (key == "sizeEnd")        p.SizeEndMeters    = ParseFloatToken(rhs, 0.02f);
-            else if (key == "sizeScale")      p.SizeScale        = ParseFloatToken(rhs, 1.0f);
-            else if (key == "streakThin")     p.StreakThin       = ParseFloatToken(rhs, 1.0f);
-            else if (key == "windCoupling")   p.WindCoupling     = ParseFloatToken(rhs, 0.5f);
-            else if (key == "bounce")         p.Bounce           = ParseFloatToken(rhs, 0.35f);
-            else if (key == "buoyancy")       p.Buoyancy         = ParseFloatToken(rhs, 0.0f);
-            else if (key == "flutter")        p.Flutter          = ParseFloatToken(rhs, 0.0f);
-            else if (key == "damping")        p.Damping          = ParseFloatToken(rhs, 0.0f);
-            else if (key == "colA")           AssignVec4(p.ColourA, ParseFloatArray(rhs));
-            else if (key == "colB")           AssignVec4(p.ColourB, ParseFloatArray(rhs));
-            else if (key == "colC")           AssignVec4(p.ColourC, ParseFloatArray(rhs));
-            else if (key == "colorBy")        p.ColourRamp.Driver   = ParseColourDriver(UnquoteTomlString(rhs));
-            else if (key == "colorWrap")      p.ColourRamp.Wrap     = ParseColourWrap(UnquoteTomlString(rhs));
-            else if (key == "colorInterp")    p.ColourRamp.Interp   = ParseColourInterp(UnquoteTomlString(rhs));
-            else if (key == "colorMin")       p.ColourRamp.MinRange = ParseFloatToken(rhs, 0.0f);
-            else if (key == "colorMax")       p.ColourRamp.MaxRange = ParseFloatToken(rhs, 1.0f);
-            else if (key == "colorRepeat")    p.ColourRamp.Repeat   = ParseFloatToken(rhs, 1.0f);
-            else if (key == "colorPhase")     p.ColourRamp.Phase    = ParseFloatToken(rhs, 0.0f);
-            else if (key == "temperature")    p.Temperature      = ParseFloatToken(rhs, 1.0f);
-            else if (key == "epsilon")        p.Epsilon          = ParseFloatToken(rhs, 1.0f);
-            else if (key == "sigma")          p.Sigma            = ParseFloatToken(rhs, 0.35f);
-            else if (key == "reactRate")      p.ReactRate        = ParseFloatToken(rhs, 0.3f);
-            else if (key == "reactRadius")    p.ReactRadius      = ParseFloatToken(rhs, 0.55f);
-            else if (key == "dissociation")   p.Dissociation     = ParseFloatToken(rhs, 0.04f);
-            else if (key == "fracA")          p.FractionA        = ParseFloatToken(rhs, 0.5f);
-            else if (key == "boidsSeparate")  p.BoidsSeparate    = ParseFloatToken(rhs, 2.85f);
-            else if (key == "boidsCohere")    p.BoidsCohere      = ParseFloatToken(rhs, 1.15f);
-            else if (key == "boidsAlign")     p.BoidsAlign       = ParseFloatToken(rhs, 1.65f);
-            else if (key == "boidsSpeed")     p.BoidsSpeed       = ParseFloatToken(rhs, 3.4f);
-            else if (key == "swarmRadius")    p.SwarmRadiusM     = ParseFloatToken(rhs, 1.4f);
-            else if (key == "pulseHz")        p.PulseHz          = ParseFloatToken(rhs, 0.0f);
-            else if (key == "pulseDepth")     p.PulseDepth       = ParseFloatToken(rhs, 0.0f);
-            else if (key == "curlMode")       p.CurlMode         = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "curlFreq")       p.CurlFreq         = ParseFloatToken(rhs, 0.85f);
-            else if (key == "curlAmp")        p.CurlAmp          = ParseFloatToken(rhs, 2.2f);
-            else if (key == "curlRate")       p.CurlRate         = ParseFloatToken(rhs, 0.24f);
-            else if (key == "trailMode")      p.TrailMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "headScale")      p.HeadScale        = ParseFloatToken(rhs, 1.0f);
-            else if (key == "headStyle")      p.HeadStyle        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "shellRadius")    p.EnvelopeRadiusM  = ParseFloatToken(rhs, 1.75f);
-            else if (key == "objectShape")    p.SurfaceSolid     = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "pulseMode")      p.PulseMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "pulseAxis")      p.PulseAxis        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "pulseSpeed")     p.PulseSpeed       = ParseFloatToken(rhs, 0.34f);
-            else if (key == "pulseWidth")     p.PulseWidth       = ParseFloatToken(rhs, 0.22f);
-            else if (key == "webMode")        p.WebMode          = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "webSpokes")      p.WebSpokes        = static_cast<uint32_t>(std::max(4, ParseIntToken(rhs, 18)));
-            else if (key == "webRings")       p.WebRings         = static_cast<uint32_t>(std::max(2, ParseIntToken(rhs, 14)));
-            else if (key == "webSag")         p.WebSag           = ParseFloatToken(rhs, 0.16f);
-            else if (key == "webDew")         p.WebDew           = ParseFloatToken(rhs, 0.85f);
-            else if (key == "webSpinRate")    p.WebSpinRate      = ParseFloatToken(rhs, 1.0f);
-            else if (key == "dynMode")        p.DynMode          = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "dynRows")        p.DynRows          = static_cast<uint32_t>(std::max(1, ParseIntToken(rhs, 28)));
-            else if (key == "dynSegs")        p.DynSegs          = static_cast<uint32_t>(std::clamp(ParseIntToken(rhs, 16), 2, 32));
-            else if (key == "dynHeight")      p.DynHeightM       = ParseFloatToken(rhs, 2.4f);
-            else if (key == "dynSag")         p.DynSag           = ParseFloatToken(rhs, 0.35f);
-            else if (key == "dynStiff")       p.DynStiff         = ParseFloatToken(rhs, 1.0f);
-            else if (key == "dynSub")         p.DynSub           = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "dynTearThresh")  p.DynTearThresh    = ParseFloatToken(rhs, 0.0f);
-            else if (key == "dynWaveSpeed")   p.DynWaveSpeed     = ParseFloatToken(rhs, 2.2f);
-            else if (key == "dynAnemThick")   p.DynAnemThick     = ParseFloatToken(rhs, 1.0f);
-            else if (key == "dynCurveDebug")  p.DynCurveDebug    = ParseBoolToken(rhs);
-            else if (key == "gridMode")       p.GridMode         = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "gridSurface")    p.GridSurface      = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "gridShape")      p.GridShape        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "gridCols")       p.GridCols         = static_cast<uint32_t>(std::max(2, ParseIntToken(rhs, 24)));
-            else if (key == "gridRows")       p.GridRows         = static_cast<uint32_t>(std::max(2, ParseIntToken(rhs, 24)));
-            else if (key == "gridEffector")   p.GridEffector     = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "gridContrast")   p.GridContrast     = ParseFloatToken(rhs, 1.85f);
-            else if (key == "gridMinScale")   p.GridMinScale     = ParseFloatToken(rhs, 0.10f);
-            else if (key == "gridMaxHeight")  p.GridMaxHeightM   = ParseFloatToken(rhs, 0.95f);
-            else if (key == "gridBillboard")  p.GridBillboard    = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "objRot")         AssignVec3(p.SolidRotationDeg, ParseFloatArray(rhs));
-            else if (key == "objSampleMode")  p.SolidSampleMode  = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "objStyle")       p.SolidVisualStyle = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "showObject")     p.ShowSolidBacking = ParseBoolToken(rhs);
-            else if (key == "customMeshId")   p.CustomSolidId    = UnquoteTomlString(rhs);
-            else if (key == "customMeshName") p.CustomSolidName  = UnquoteTomlString(rhs);
-            else if (key == "effPos")         AssignVec3(p.EffectorA.CentreMeters, ParseFloatArray(rhs));
-            else if (key == "effPos2")        AssignVec3(p.EffectorB.CentreMeters, ParseFloatArray(rhs));
-            else if (key == "effSize")        { p.EffectorA.SizeMeters = ParseFloatToken(rhs, 0.0f); p.EffectorA.Enabled = (p.EffectorA.SizeMeters > 0.01f); }
-            else if (key == "effSize2")       { p.EffectorB.SizeMeters = ParseFloatToken(rhs, 0.0f); p.EffectorB.Enabled = (p.EffectorB.SizeMeters > 0.01f); }
-            else if (key == "effShape")       p.EffectorA.Shape  = static_cast<SimulationSpace::ForceFields::EffectorVolumeShapeOrdinal>(std::clamp(ParseIntToken(rhs, 0), 0, 4));
-            else if (key == "effShape2")      p.EffectorB.Shape  = static_cast<SimulationSpace::ForceFields::EffectorVolumeShapeOrdinal>(std::clamp(ParseIntToken(rhs, 0), 0, 4));
-            else if (key == "effBlend")       p.EffectorBlend    = ParseBoolToken(rhs);
-            else if (key == "beadsMode")      p.BeadsMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "seedHeadMode")   p.SeedHeadMode     = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "jellyMode")      p.JellyMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "ferroMode")      p.FerroMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "ferroSpikes")    p.FerroSpikes      = static_cast<uint32_t>(std::max(1, ParseIntToken(rhs, 520)));
-            else if (key == "ferroMagnetSpeed") p.FerroMagnetSpeed = ParseFloatToken(rhs, 1.35f);
-            else if (key == "ferroMagnetFree")  p.FerroMagnetFree  = ParseBoolToken(rhs);
-            else if (key == "crackMode")      p.CrackMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "crackSpeed")     p.CrackSpeed       = ParseFloatToken(rhs, 2.6f);
-            else if (key == "crackDepth")     p.CrackDepth       = ParseFloatToken(rhs, 0.44f);
-            else if (key == "mudSplashMode")  p.MudSplashMode    = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "carSpeed")       p.CarSpeedMps      = ParseFloatToken(rhs, 4.2f);
-            else if (key == "carTrackRadius") p.CarTrackRadiusM  = ParseFloatToken(rhs, 3.15f);
-            else if (key == "fireworkMode")   p.FireworkMode     = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "fireworkScale")  p.FireworkScale    = ParseFloatToken(rhs, 2.6f);
-            else if (key == "fireworkShape")  p.FireworkShape    = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "fireworkText")   p.FireworkText     = UnquoteTomlString(rhs);
-            else if (key == "flareMode")      p.FlareMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "arcMode")        p.ArcMode          = ParseIntToken(rhs, -1);
-            else if (key == "arcCount")       p.ArcCount         = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "arcBow")         p.ArcBow           = ParseFloatToken(rhs, 0.35f);
-            else if (key == "arcHold")        p.ArcHoldSec       = ParseFloatToken(rhs, 0.18f);
-            else if (key == "arcInterval")    p.ArcIntervalSec   = ParseFloatToken(rhs, 0.32f);
-            else if (key == "arcJitter")      p.ArcJitter        = ParseFloatToken(rhs, 0.25f);
-            else if (key == "arcLoop")        p.ArcLoop          = ParseBoolToken(rhs);
-            else if (key == "arcRate")        p.ArcRate          = ParseFloatToken(rhs, 1.0f);
-            else if (key == "showElectrodes") p.ShowElectrodes   = ParseBoolToken(rhs);
-            else if (key == "beamMode")       p.BeamMode         = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "beamPulse")      p.BeamPulse        = ParseFloatToken(rhs, 6.0f);
-            else if (key == "beamWidth")      p.BeamWidthM       = ParseFloatToken(rhs, 0.048f);
-            else if (key == "targetPos")      AssignVec3(p.TargetPosMeters, ParseFloatArray(rhs));
-            else if (key == "targetRadius")   p.TargetRadiusM    = ParseFloatToken(rhs, 0.45f);
-            else if (key == "shieldForm")     p.ShieldForm       = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs)));
-            else if (key == "shieldMask")     p.ShieldMask       = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs, 1)));
-            else if (key == "shieldSpin")     p.ShieldSpin       = ParseFloatToken(rhs, 0.20f);
-            else if (key == "glitchRate")     p.GlitchRate       = ParseFloatToken(rhs, 14.0f);
+            if (key == "visible") { p.Visible          = ParseBoolToken(rhs); continue; }
+            if (key == "kind") { p.Species          = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "capacity") { p.Capacity         = static_cast<uint32_t>(std::max(1, ParseIntToken(rhs, 1200))); continue; }
+            if (key == "emitShape") { p.ReleaseShape     = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "shape") { p.SpriteShape      = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "leafMode") { p.LeafMode         = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "blend") { p.BlendMode        = (UnquoteTomlString(rhs) == "add") ? ParticleBlendModeOrdinal::Additive : ParticleBlendModeOrdinal::Alpha; continue; }
+            if (key == "origin") { AssignVec3(p.OriginMeters, ParseFloatArray(rhs)); continue; }
+            if (key == "radius") { p.RadiusMeters     = ParseFloatToken(rhs, 0.15f); continue; }
+            if (key == "dir") { AssignVec3(p.Direction, ParseFloatArray(rhs)); continue; }
+            if (key == "spread") { p.SpreadRadians    = ParseFloatToken(rhs, 0.65f); continue; }
+            if (key == "boxHalf") { AssignVec3(p.BoxHalfMeters, ParseFloatArray(rhs)); continue; }
+            if (key == "simDt") { p.SimDt            = ParseFloatToken(rhs, 1.0f / 60.0f); continue; }
+            if (key == "rate") { p.RatePerSecond    = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "burstCount") { p.BurstCount       = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "burstEvery") { p.BurstEverySec    = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "burstAtOrigin") { p.BurstAtOrigin    = ParseBoolToken(rhs); continue; }
+            if (key == "speedMin") { p.SpeedMinMps      = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "speedMax") { p.SpeedMaxMps      = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "drag") { p.Drag             = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "gravity") { p.Gravity          = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "lifeMin") { p.LifeMinSec       = ParseFloatToken(rhs, 1.0f); continue; }
+            if (key == "lifeMax") { p.LifeMaxSec       = ParseFloatToken(rhs, 2.0f); continue; }
+            if (key == "sizeStart") { p.SizeStartMeters  = ParseFloatToken(rhs, 0.08f); continue; }
+            if (key == "sizeEnd") { p.SizeEndMeters    = ParseFloatToken(rhs, 0.02f); continue; }
+            if (key == "sizeScale") { p.SizeScale        = ParseFloatToken(rhs, 1.0f); continue; }
+            if (key == "streakThin") { p.StreakThin       = ParseFloatToken(rhs, 1.0f); continue; }
+            if (key == "windCoupling") { p.WindCoupling     = ParseFloatToken(rhs, 0.5f); continue; }
+            if (key == "bounce") { p.Bounce           = ParseFloatToken(rhs, 0.35f); continue; }
+            if (key == "buoyancy") { p.Buoyancy         = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "flutter") { p.Flutter          = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "damping") { p.Damping          = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "colA") { AssignVec4(p.ColourA, ParseFloatArray(rhs)); continue; }
+            if (key == "colB") { AssignVec4(p.ColourB, ParseFloatArray(rhs)); continue; }
+            if (key == "colC") { AssignVec4(p.ColourC, ParseFloatArray(rhs)); continue; }
+            if (key == "colorBy") { p.ColourRamp.Driver   = ParseColourDriver(UnquoteTomlString(rhs)); continue; }
+            if (key == "colorWrap") { p.ColourRamp.Wrap     = ParseColourWrap(UnquoteTomlString(rhs)); continue; }
+            if (key == "colorInterp") { p.ColourRamp.Interp   = ParseColourInterp(UnquoteTomlString(rhs)); continue; }
+            if (key == "colorMin") { p.ColourRamp.MinRange = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "colorMax") { p.ColourRamp.MaxRange = ParseFloatToken(rhs, 1.0f); continue; }
+            if (key == "colorRepeat") { p.ColourRamp.Repeat   = ParseFloatToken(rhs, 1.0f); continue; }
+            if (key == "colorPhase") { p.ColourRamp.Phase    = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "temperature") { p.Temperature      = ParseFloatToken(rhs, 1.0f); continue; }
+            if (key == "epsilon") { p.Epsilon          = ParseFloatToken(rhs, 1.0f); continue; }
+            if (key == "sigma") { p.Sigma            = ParseFloatToken(rhs, 0.35f); continue; }
+            if (key == "reactRate") { p.ReactRate        = ParseFloatToken(rhs, 0.3f); continue; }
+            if (key == "reactRadius") { p.ReactRadius      = ParseFloatToken(rhs, 0.55f); continue; }
+            if (key == "dissociation") { p.Dissociation     = ParseFloatToken(rhs, 0.04f); continue; }
+            if (key == "fracA") { p.FractionA        = ParseFloatToken(rhs, 0.5f); continue; }
+            if (key == "boidsSeparate") { p.BoidsSeparate    = ParseFloatToken(rhs, 2.85f); continue; }
+            if (key == "boidsCohere") { p.BoidsCohere      = ParseFloatToken(rhs, 1.15f); continue; }
+            if (key == "boidsAlign") { p.BoidsAlign       = ParseFloatToken(rhs, 1.65f); continue; }
+            if (key == "boidsSpeed") { p.BoidsSpeed       = ParseFloatToken(rhs, 3.4f); continue; }
+            if (key == "swarmRadius") { p.SwarmRadiusM     = ParseFloatToken(rhs, 1.4f); continue; }
+            if (key == "pulseHz") { p.PulseHz          = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "pulseDepth") { p.PulseDepth       = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "curlMode") { p.CurlMode         = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "curlFreq") { p.CurlFreq         = ParseFloatToken(rhs, 0.85f); continue; }
+            if (key == "curlAmp") { p.CurlAmp          = ParseFloatToken(rhs, 2.2f); continue; }
+            if (key == "curlRate") { p.CurlRate         = ParseFloatToken(rhs, 0.24f); continue; }
+            if (key == "trailMode") { p.TrailMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "headScale") { p.HeadScale        = ParseFloatToken(rhs, 1.0f); continue; }
+            if (key == "headStyle") { p.HeadStyle        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "shellRadius") { p.EnvelopeRadiusM  = ParseFloatToken(rhs, 1.75f); continue; }
+            if (key == "objectShape") { p.SurfaceSolid     = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "pulseMode") { p.PulseMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "pulseAxis") { p.PulseAxis        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "pulseSpeed") { p.PulseSpeed       = ParseFloatToken(rhs, 0.34f); continue; }
+            if (key == "pulseWidth") { p.PulseWidth       = ParseFloatToken(rhs, 0.22f); continue; }
+            if (key == "webMode") { p.WebMode          = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "webSpokes") { p.WebSpokes        = static_cast<uint32_t>(std::max(4, ParseIntToken(rhs, 18))); continue; }
+            if (key == "webRings") { p.WebRings         = static_cast<uint32_t>(std::max(2, ParseIntToken(rhs, 14))); continue; }
+            if (key == "webSag") { p.WebSag           = ParseFloatToken(rhs, 0.16f); continue; }
+            if (key == "webDew") { p.WebDew           = ParseFloatToken(rhs, 0.85f); continue; }
+            if (key == "webSpinRate") { p.WebSpinRate      = ParseFloatToken(rhs, 1.0f); continue; }
+            if (key == "dynMode") { p.DynMode          = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "dynRows") { p.DynRows          = static_cast<uint32_t>(std::max(1, ParseIntToken(rhs, 28))); continue; }
+            if (key == "dynSegs") { p.DynSegs          = static_cast<uint32_t>(std::clamp(ParseIntToken(rhs, 16), 2, 32)); continue; }
+            if (key == "dynHeight") { p.DynHeightM       = ParseFloatToken(rhs, 2.4f); continue; }
+            if (key == "dynSag") { p.DynSag           = ParseFloatToken(rhs, 0.35f); continue; }
+            if (key == "dynStiff") { p.DynStiff         = ParseFloatToken(rhs, 1.0f); continue; }
+            if (key == "dynSub") { p.DynSub           = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "dynTearThresh") { p.DynTearThresh    = ParseFloatToken(rhs, 0.0f); continue; }
+            if (key == "dynWaveSpeed") { p.DynWaveSpeed     = ParseFloatToken(rhs, 2.2f); continue; }
+            if (key == "dynAnemThick") { p.DynAnemThick     = ParseFloatToken(rhs, 1.0f); continue; }
+            if (key == "dynCurveDebug") { p.DynCurveDebug    = ParseBoolToken(rhs); continue; }
+            if (key == "gridMode") { p.GridMode         = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "gridSurface") { p.GridSurface      = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "gridShape") { p.GridShape        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "gridCols") { p.GridCols         = static_cast<uint32_t>(std::max(2, ParseIntToken(rhs, 24))); continue; }
+            if (key == "gridRows") { p.GridRows         = static_cast<uint32_t>(std::max(2, ParseIntToken(rhs, 24))); continue; }
+            if (key == "gridEffector") { p.GridEffector     = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "gridContrast") { p.GridContrast     = ParseFloatToken(rhs, 1.85f); continue; }
+            if (key == "gridMinScale") { p.GridMinScale     = ParseFloatToken(rhs, 0.10f); continue; }
+            if (key == "gridMaxHeight") { p.GridMaxHeightM   = ParseFloatToken(rhs, 0.95f); continue; }
+            if (key == "gridBillboard") { p.GridBillboard    = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "objRot") { AssignVec3(p.SolidRotationDeg, ParseFloatArray(rhs)); continue; }
+            if (key == "objSampleMode") { p.SolidSampleMode  = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "objStyle") { p.SolidVisualStyle = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "showObject") { p.ShowSolidBacking = ParseBoolToken(rhs); continue; }
+            if (key == "customMeshId") { p.CustomSolidId    = UnquoteTomlString(rhs); continue; }
+            if (key == "customMeshName") { p.CustomSolidName  = UnquoteTomlString(rhs); continue; }
+            if (key == "effPos") { AssignVec3(p.EffectorA.CentreMeters, ParseFloatArray(rhs)); continue; }
+            if (key == "effPos2") { AssignVec3(p.EffectorB.CentreMeters, ParseFloatArray(rhs)); continue; }
+            if (key == "effSize") { p.EffectorA.SizeMeters = ParseFloatToken(rhs, 0.0f); p.EffectorA.Enabled = (p.EffectorA.SizeMeters > 0.01f); continue; }
+            if (key == "effSize2") { p.EffectorB.SizeMeters = ParseFloatToken(rhs, 0.0f); p.EffectorB.Enabled = (p.EffectorB.SizeMeters > 0.01f); continue; }
+            if (key == "effShape") { p.EffectorA.Shape  = static_cast<SimulationSpace::ForceFields::EffectorVolumeShapeOrdinal>(std::clamp(ParseIntToken(rhs, 0), 0, 4)); continue; }
+            if (key == "effShape2") { p.EffectorB.Shape  = static_cast<SimulationSpace::ForceFields::EffectorVolumeShapeOrdinal>(std::clamp(ParseIntToken(rhs, 0), 0, 4)); continue; }
+            if (key == "effBlend") { p.EffectorBlend    = ParseBoolToken(rhs); continue; }
+            if (key == "beadsMode") { p.BeadsMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "seedHeadMode") { p.SeedHeadMode     = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "jellyMode") { p.JellyMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "ferroMode") { p.FerroMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "ferroSpikes") { p.FerroSpikes      = static_cast<uint32_t>(std::max(1, ParseIntToken(rhs, 520))); continue; }
+            if (key == "ferroMagnetSpeed") { p.FerroMagnetSpeed = ParseFloatToken(rhs, 1.35f); continue; }
+            if (key == "ferroMagnetFree") { p.FerroMagnetFree  = ParseBoolToken(rhs); continue; }
+            if (key == "crackMode") { p.CrackMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "crackSpeed") { p.CrackSpeed       = ParseFloatToken(rhs, 2.6f); continue; }
+            if (key == "crackDepth") { p.CrackDepth       = ParseFloatToken(rhs, 0.44f); continue; }
+            if (key == "mudSplashMode") { p.MudSplashMode    = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "carSpeed") { p.CarSpeedMps      = ParseFloatToken(rhs, 4.2f); continue; }
+            if (key == "carTrackRadius") { p.CarTrackRadiusM  = ParseFloatToken(rhs, 3.15f); continue; }
+            if (key == "fireworkMode") { p.FireworkMode     = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "fireworkScale") { p.FireworkScale    = ParseFloatToken(rhs, 2.6f); continue; }
+            if (key == "fireworkShape") { p.FireworkShape    = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "fireworkText") { p.FireworkText     = UnquoteTomlString(rhs); continue; }
+            if (key == "flareMode") { p.FlareMode        = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "arcMode") { p.ArcMode          = ParseIntToken(rhs, -1); continue; }
+            if (key == "arcCount") { p.ArcCount         = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "arcBow") { p.ArcBow           = ParseFloatToken(rhs, 0.35f); continue; }
+            if (key == "arcHold") { p.ArcHoldSec       = ParseFloatToken(rhs, 0.18f); continue; }
+            if (key == "arcInterval") { p.ArcIntervalSec   = ParseFloatToken(rhs, 0.32f); continue; }
+            if (key == "arcJitter") { p.ArcJitter        = ParseFloatToken(rhs, 0.25f); continue; }
+            if (key == "arcLoop") { p.ArcLoop          = ParseBoolToken(rhs); continue; }
+            if (key == "arcRate") { p.ArcRate          = ParseFloatToken(rhs, 1.0f); continue; }
+            if (key == "showElectrodes") { p.ShowElectrodes   = ParseBoolToken(rhs); continue; }
+            if (key == "beamMode") { p.BeamMode         = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "beamPulse") { p.BeamPulse        = ParseFloatToken(rhs, 6.0f); continue; }
+            if (key == "beamWidth") { p.BeamWidthM       = ParseFloatToken(rhs, 0.048f); continue; }
+            if (key == "targetPos") { AssignVec3(p.TargetPosMeters, ParseFloatArray(rhs)); continue; }
+            if (key == "targetRadius") { p.TargetRadiusM    = ParseFloatToken(rhs, 0.45f); continue; }
+            if (key == "shieldForm") { p.ShieldForm       = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs))); continue; }
+            if (key == "shieldMask") { p.ShieldMask       = static_cast<uint32_t>(std::max(0, ParseIntToken(rhs, 1))); continue; }
+            if (key == "shieldSpin") { p.ShieldSpin       = ParseFloatToken(rhs, 0.20f); continue; }
+            if (key == "glitchRate") { p.GlitchRate       = ParseFloatToken(rhs, 14.0f); continue; }
         }
     }
 

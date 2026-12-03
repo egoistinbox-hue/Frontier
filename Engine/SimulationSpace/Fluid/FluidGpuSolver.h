@@ -24,6 +24,7 @@
 #define FRONTIER_FLUID_HAS_VULKAN 0
 #endif
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>

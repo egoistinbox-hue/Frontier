@@ -14,6 +14,7 @@
 #include "Engine/SimulationSpace/Fluid/VehicleTyreFluidCoupling.h"
 #include "Engine/SimulationSpace/PhysicsSpace/VehicleDynamicsSolver.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>

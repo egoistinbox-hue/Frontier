@@ -104,10 +104,11 @@ float SmokePhase(float cosTheta, float g)
     return lerp(HenyeyGreenstein(cosTheta, -0.25), HenyeyGreenstein(cosTheta, g), 0.72) * 4.0 * 3.14159265;
 }
 
-float StableJitter(float2 pixel)
+float StableJitter(float2 pixel, int tickCounter)
 {
-    (void)pixel;
-    return 0.5;
+    // Jimenez Interleaved Gradient Noise with golden-ratio temporal offset -> zero banding at 36-48 steps
+    float2 p = pixel + float2(float(tickCounter & 63) * 5.588238, float(tickCounter & 63) * 3.141592);
+    return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));
 }
 
 float3 FireGlowColour()
@@ -186,28 +187,51 @@ float4 FragmentEntry(FullscreenVertexOutput input) : SV_Target0
     float  groundHeight  = uParams.ViewportGroundExposure.z;
 
     float sceneDepth = 1.0e9;
-    if (direction.y < -1.0e-4 && transparent == 0)
+    float groundShadowAlpha = 0.0;
+    float3 groundFireBounce = float3(0.0, 0.0, 0.0);
+    if (direction.y < -1.0e-4)
     {
         float t = (groundHeight - origin.y) / direction.y;
-        float3 hit = origin + direction * t;
-        float fade = exp(-length(hit.xz) * 0.09);
-        float3 ground = float3(0.075, 0.078, 0.088);
-        float grid = GroundGrid(hit) * fade;
-        colour = lerp(ground * fade + colour * (1.0 - fade), float3(0.32, 0.34, 0.40), grid);
-        if (showVolume == 1)
+        if (t > 0.0)
         {
+            float3 hit = origin + direction * t;
             float3 floorHalf = GridHalf(uParams.Volume);
-            float shade = exp(-SunOpticalDepth(hit, gridCentre - floorHalf, gridCentre + floorHalf));
-            colour *= lerp(0.4, 1.0, shade);
-            float3 nearCell = CellFromWorld(uParams.Volume, hit + float3(0.0, cellSize * 1.5, 0.0));
-            float3 gridF = float3(uParams.Volume.GridBoundary.xyz);
-            if (all(nearCell >= float3(0.0, 0.0, 0.0)) && all(nearCell <= gridF))
+            if (transparent == 0)
             {
-                colour += FireGlowColour() * SampleVolumeDense(gPressure, gLinearClamp, uParams.Volume, nearCell).y
-                        * fireLight * fireIntensity * 0.08 * fade;
+                float fade = exp(-length(hit.xz) * 0.09);
+                float3 ground = float3(0.075, 0.078, 0.088);
+                float grid = GroundGrid(hit) * fade;
+                colour = lerp(ground * fade + colour * (1.0 - fade), float3(0.32, 0.34, 0.40), grid);
+                if (showVolume == 1)
+                {
+                    float shade = exp(-SunOpticalDepth(hit, gridCentre - floorHalf, gridCentre + floorHalf));
+                    colour *= lerp(0.4, 1.0, shade);
+                    float3 nearCell = CellFromWorld(uParams.Volume, hit + float3(0.0, cellSize * 1.5, 0.0));
+                    float3 gridF = float3(uParams.Volume.GridBoundary.xyz);
+                    if (all(nearCell >= float3(0.0, 0.0, 0.0)) && all(nearCell <= gridF))
+                    {
+                        colour += FireGlowColour() * SampleVolumeDense(gPressure, gLinearClamp, uParams.Volume, nearCell).y
+                                * fireLight * fireIntensity * 0.08 * fade;
+                    }
+                }
             }
+            else if (showVolume == 1)
+            {
+                // Transparent 3D world overlay mode: cast volumetric smoke sun shadows & tyre-fire floor glow onto tarmac!
+                float3 boxMin = gridCentre - floorHalf;
+                float3 boxMax = gridCentre + floorHalf;
+                float groundTau = SunOpticalDepth(hit, boxMin, boxMax);
+                groundShadowAlpha = clamp((1.0 - exp(-groundTau * 0.90)) * 0.56, 0.0, 0.58);
+                float3 nearCell = CellFromWorld(uParams.Volume, hit + float3(0.0, cellSize * 1.5, 0.0));
+                float3 gridF = float3(uParams.Volume.GridBoundary.xyz);
+                if (all(nearCell >= float3(0.0, 0.0, 0.0)) && all(nearCell <= gridF))
+                {
+                    float fireField = SampleVolumeDense(gPressure, gLinearClamp, uParams.Volume, nearCell).y;
+                    groundFireBounce = FireGlowColour() * fireField * fireLight * fireIntensity * 0.14;
+                }
+            }
+            sceneDepth = t;
         }
-        sceneDepth = t;
     }
 
     int colliderCount = min(uParams.Volume.LookupOriginCount.w, kMaxFluidColliders);
@@ -239,7 +263,7 @@ float4 FragmentEntry(FullscreenVertexOutput input) : SV_Target0
         {
             int steps = max(1, int(uParams.FireOpacitySteps.y));
             float stepLen = (exitDist - entry) / float(steps);
-            float jitter = StableJitter(input.Position.xy);
+            float jitter = StableJitter(input.Position.xy, uParams.FlagsSelection.z);
             float transmittance = 1.0;
             float3 accumulated = float3(0.0, 0.0, 0.0);
 
@@ -298,13 +322,18 @@ float4 FragmentEntry(FullscreenVertexOutput input) : SV_Target0
                 accumulated += transmittance * contrib;
                 transmittance *= stepTrans;
             }
-            colour = colour * transmittance + accumulated;
-            coverage = 1.0 - transmittance;
+            colour = colour * transmittance + accumulated + groundFireBounce * transmittance;
+            coverage = 1.0 - transmittance * (1.0 - groundShadowAlpha);
+        }
+        else if (transparent == 1 && (groundShadowAlpha > 0.002 || dot(groundFireBounce, groundFireBounce) > 1.0e-5))
+        {
+            colour   = groundFireBounce;
+            coverage = groundShadowAlpha;
         }
     }
 
     colour = AcesFilm(colour * uParams.ViewportGroundExposure.w);
     colour = pow(colour, float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2));
-    float alpha = (transparent == 1) ? max(coverage, max(colour.r, max(colour.g, colour.b))) : 1.0;
+    float alpha = (transparent == 1) ? clamp(max(coverage, max(colour.r, max(colour.g, colour.b))), 0.0, 1.0) : 1.0;
     return float4(colour, alpha);
 }

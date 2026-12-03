@@ -49,6 +49,10 @@ void LobbyLifecycle::Shutdown() noexcept
 
 void LobbyLifecycle::ClearLobbyObjects() noexcept
 {
+    HeroTyreFluid.ClearGiFireLights(WorldScene);
+    HeroTyreFluid.Teardown();
+    HeroFemRadialSquishM = { 0.0f, 0.0f, 0.0f, 0.0f };
+
     if (HeroVehicleRig && HeroPhysics)
     {
         HeroVehicleRig->Finalize(*HeroPhysics);
@@ -836,7 +840,65 @@ void LobbyLifecycle::InitializeHeroVehicleSimulation() noexcept
     }
     SyncHeroPortalStraddlingProjection();
     (void)SceneSyncBridge.FlushRebuiltTransformsToScene(WorldRegister, WorldScene);
+
+    // Automatically initialize 3D Neo-Hookean FEM softbody tyres + Infinite World-Space Tyre Smoke/Fire + GI Fire Lights
+    {
+        Frontier::SimulationSpace::Deformable::VehicleTireLodPolicy FemPolicy {};
+        FemPolicy.LiveFemMaxDistanceMeters  = 18.0f;
+        FemPolicy.LiveXpbdMaxDistanceMeters = 45.0f;
+        FemPolicy.MaxRealtimeSubsteps       = 4u;
+        FemPolicy.AllowAutoLodSwitch        = true;
+        FemPolicy.AllowStationarySleepCache = true;
+        HeroFemTyres.Initialize(FemPolicy, nullptr);
+        HeroFemRadialSquishM = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+        Frontier::SimulationSpace::Fluid::VehicleTyreFluidConfiguration FluidCfg {};
+        FluidCfg.EnableGiFireLights = true;
+        FluidCfg.EnableIdleEarlyOut = true;
+#if FRONTIER_FLUID_HAS_VULKAN
+        if (BoundFluidVulkanDevice != nullptr && BoundFluidVulkanDevice->Ready())
+        {
+            (void)HeroTyreFluid.AttachVulkanInterchange(BoundFluidVulkanDevice);
+        }
+#endif
+        (void)HeroTyreFluid.Initialize(
+            FluidCfg,
+            { HeroCurrentPositionZUp.X, HeroCurrentPositionZUp.Y, HeroCurrentPositionZUp.Z },
+            FluidShaderDirectory);
+    }
 }
+
+#if FRONTIER_FLUID_HAS_VULKAN
+bool LobbyLifecycle::AttachFluidVulkanInterchange(
+    Frontier::GeometricRaster::VulkanInterchange* Device,
+    const std::filesystem::path&                  CompiledShaderDirectory) noexcept
+{
+    BoundFluidVulkanDevice = Device;
+    if (!CompiledShaderDirectory.empty())
+    {
+        FluidShaderDirectory = CompiledShaderDirectory;
+    }
+    if (Device == nullptr || !Device->Ready())
+    {
+        return false;
+    }
+    if (!HeroTyreFluid.AttachVulkanInterchange(Device))
+    {
+        return false;
+    }
+    if (HeroVehiclePhysicsActive)
+    {
+        Frontier::SimulationSpace::Fluid::VehicleTyreFluidConfiguration FluidCfg {};
+        FluidCfg.EnableGiFireLights = true;
+        FluidCfg.EnableIdleEarlyOut = true;
+        return HeroTyreFluid.Initialize(
+            FluidCfg,
+            { HeroCurrentPositionZUp.X, HeroCurrentPositionZUp.Y, HeroCurrentPositionZUp.Z },
+            FluidShaderDirectory);
+    }
+    return true;
+}
+#endif
 
 void LobbyLifecycle::ResetHeroVehicleToSpawn() noexcept
 {
@@ -951,7 +1013,7 @@ void LobbyLifecycle::SyncHeroWheelTransforms(
         }
 
         Axis3D LocalHub = HeroWheelLocalHubsZUp[C];
-        LocalHub.Z += SuspDeltaZ;
+        LocalHub.Z += SuspDeltaZ - HeroFemRadialSquishM[C];
         const Axis3D WorldHub = HeroCurrentPositionZUp +
                                 Frontier::Mathematics::RotateVectorByEulerZyxDegrees(LocalHub, ChassisEulerDeg);
 
@@ -1260,6 +1322,73 @@ void LobbyLifecycle::TickSimulation(double FixedDeltaSeconds) noexcept
                 ChassisEulerDeg.X,
                 ChassisEulerDeg.Y,
                 ChassisEulerDeg.Z);
+
+            // Automatic 3D FEM Softbody Tyre Step (live Ideal-Gas PSI, thermal softening, drift shear & blowout collapse)
+            if (HeroFemTyres.Initialized())
+            {
+                std::array<Frontier::SimulationSpace::Deformable::VehicleWheelDeformInput, 4u> FemInputs {};
+                for (uint32_t C = 0u; C < 4u; ++C)
+                {
+                    const auto& Corner                  = Reading->Corners[C];
+                    FemInputs[C].InContact              = Corner.InContact;
+                    FemInputs[C].VerticalLoadNewtons    = Corner.VerticalLoadNewtons;
+                    FemInputs[C].AngularVelocityRadS    = Corner.AngularVelocityRadS;
+                    FemInputs[C].SpinAngleRad           = Corner.SpinAngleRad;
+                    FemInputs[C].SuspensionCompressionM = Corner.SuspensionCompressionM;
+                    FemInputs[C].DynamicCamberRad       = Corner.DynamicCamberRad;
+                    FemInputs[C].SteerAngleRad          = Corner.SteerAngleRad;
+                    FemInputs[C].CarcassTempKelvin      = Corner.CarcassTempKelvin;
+                    FemInputs[C].ColdPressurePsi        = HeroVehicleSpec.Corners[C].Tire.ColdInflationPsi;
+                    FemInputs[C].LivePressurePsi        = Corner.InflationPressurePsi;
+                    FemInputs[C].LateralForceNewtons    = Corner.LateralForceN;
+                    FemInputs[C].LongitudinalForceNewtons = Corner.LongitudinalForceN;
+                    FemInputs[C].BlowoutActive          = Corner.BlowoutActive;
+                }
+                const Axis3D CamDelta = ActiveCameraWorldZUp - WorldZUp;
+                const float  CamDist  = std::sqrt(CamDelta.X * CamDelta.X + CamDelta.Y * CamDelta.Y + CamDelta.Z * CamDelta.Z);
+                HeroFemTyres.StepAllWheels(FemInputs, Dt, static_cast<float>(SimulationClockSeconds), CamDist);
+                for (uint32_t C = 0u; C < 4u; ++C)
+                {
+                    const auto& Tel = HeroFemTyres.InspectTelemetry(
+                        static_cast<Frontier::SimulationSpace::Deformable::WheelCornerOrdinal>(C));
+                    const float maxSquish = Reading->Corners[C].BlowoutActive ? 0.085f : 0.032f;
+                    HeroFemRadialSquishM[C] = std::clamp(Tel.RadialDeflectionMeters * 0.35f, 0.0f, maxSquish);
+                }
+            }
+
+            // Automatic Infinite World-Space Tyre Smoke & Fire + Dynamic GI Fire Lighting
+            if (HeroTyreFluid.Ready())
+            {
+                std::array<Frontier::SimulationSpace::PhysicsSpace::WheelCornerReading, 4u> CornersZUp = Reading->Corners;
+                for (uint32_t C = 0u; C < 4u; ++C)
+                {
+                    CornersZUp[C].ContactPointWorldM = ConvertVectorBetweenBases(
+                        { Reading->Corners[C].ContactPointWorldM.X,
+                          std::max(0.0f, Reading->Corners[C].ContactPointWorldM.Y),
+                          Reading->Corners[C].ContactPointWorldM.Z },
+                        WorldCoordinateBasis::RightHandedYUp,
+                        WorldCoordinateBasis::RightHandedZUp);
+                    CornersZUp[C].GroundSlipVelocityWorldMps = ConvertVectorBetweenBases(
+                        Reading->Corners[C].GroundSlipVelocityWorldMps,
+                        WorldCoordinateBasis::RightHandedYUp,
+                        WorldCoordinateBasis::RightHandedZUp);
+                }
+                const Axis3D LinVelZUp = ConvertVectorBetweenBases(
+                    Reading->LinearVelocityWorldMps,
+                    WorldCoordinateBasis::RightHandedYUp,
+                    WorldCoordinateBasis::RightHandedZUp);
+                const float HalfYaw = ChassisEulerDeg.Z * Frontier::Constants::DegToRadFloat * 0.5f;
+                const Frontier::SimulationSpace::PhysicsSpace::RigidOrientationQuaternion YawQuatZUp {
+                    0.0f, 0.0f, std::sin(HalfYaw), std::cos(HalfYaw)
+                };
+                HeroTyreFluid.StepFromVehicleCorners(
+                    WorldZUp,
+                    YawQuatZUp,
+                    LinVelZUp,
+                    std::span<const Frontier::SimulationSpace::PhysicsSpace::WheelCornerReading, 4u>(CornersZUp),
+                    Dt,
+                    &WorldScene);
+            }
 
             SyncHeroWheelTransforms(&(*Reading));
             SyncHeroPortalStraddlingProjection();

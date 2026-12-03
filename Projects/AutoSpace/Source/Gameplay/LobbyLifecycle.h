@@ -19,7 +19,9 @@
 #include "Engine/ParticleSpace/ParticleCloudTypes.h"
 #include "Engine/ParticleSpace/ParticleGpuSimulation.h"
 #include "Engine/ParticleSpace/ParticleTemplateRegistry.h"
+#include "Engine/SimulationSpace/Deformable/VehicleTireDeformBridge.h"
 #include "Engine/SimulationSpace/EffectLayers/EffectLayerSpecification.h"
+#include "Engine/SimulationSpace/Fluid/VehicleTyreFluidCoupling.h"
 #include "Engine/SimulationSpace/PhysicsSpace/PhysicsExtension.h"
 #include "Engine/SimulationSpace/PhysicsSpace/VehicleDynamicsSolver.h"
 #include "Engine/SpatialAcceleration/ClusterPyramid.h"
@@ -111,6 +113,26 @@ public:
     [[nodiscard]] bool QueryHeroVehiclePhysicsActive() const noexcept { return HeroVehiclePhysicsActive; }
     [[nodiscard]] bool QueryDynamicEmissiveOrbActive() const noexcept { return DynamicEmissiveOrbClusterIdx != UINT32_MAX; }
     void               ResetHeroVehicleToSpawn() noexcept;
+
+    /// Attaches live Vulkan 1.2 GPU compute to AutoSpace's automatic infinite world-space tyre smoke & fire solver.
+#if FRONTIER_FLUID_HAS_VULKAN
+    [[nodiscard]] bool AttachFluidVulkanInterchange(
+        Frontier::GeometricRaster::VulkanInterchange* Device,
+        const std::filesystem::path&                  CompiledShaderDirectory) noexcept;
+#endif
+    void               SetCameraWorldPositionZUp(const Frontier::Mathematics::Axis3D& CamPosZUp) noexcept { ActiveCameraWorldZUp = CamPosZUp; }
+    [[nodiscard]] Frontier::SimulationSpace::Fluid::VehicleTyreFluidTelemetry InspectHeroTyreFluidTelemetry() const noexcept
+    {
+        return HeroTyreFluid.InspectTelemetry();
+    }
+    [[nodiscard]] Frontier::SimulationSpace::Fluid::FluidGpuVolumeFeedHandle InspectHeroTyreFluidFeed() const noexcept
+    {
+        return HeroTyreFluid.InspectVolumeGpuFeed();
+    }
+    [[nodiscard]] const Frontier::SimulationSpace::Deformable::VehicleTireDeformBridge& InspectHeroFemTyres() const noexcept
+    {
+        return HeroFemTyres;
+    }
     void               CycleActivePortalShape() noexcept;
     void               SelectActivePortalShape(Frontier::World::PortalApertureShapeCategory Shape) noexcept;
     void               PlaceHeroVehicleForPortalStraddleTest(float PenetrationMeters) noexcept;
@@ -255,6 +277,14 @@ private:
     Frontier::SimulationSpace::PhysicsSpace::VehicleRigSpecification     HeroVehicleSpec             {};
     std::unique_ptr<Frontier::SimulationSpace::PhysicsSpace::PhysicsExtension>     HeroPhysics       {};
     std::unique_ptr<Frontier::SimulationSpace::PhysicsSpace::VehiclePhysicsRig>    HeroVehicleRig    {};
+    Frontier::SimulationSpace::Deformable::VehicleTireDeformBridge                 HeroFemTyres      {};
+    Frontier::SimulationSpace::Fluid::VehicleTyreFluidCoupling                     HeroTyreFluid     {};
+    std::array<float, 4u>                                                          HeroFemRadialSquishM { 0.0f, 0.0f, 0.0f, 0.0f };
+    Frontier::Mathematics::Axis3D                                                  ActiveCameraWorldZUp { 0.0f, -6.0f, 2.0f };
+    std::filesystem::path                                                          FluidShaderDirectory { "CompiledShaders" };
+#if FRONTIER_FLUID_HAS_VULKAN
+    Frontier::GeometricRaster::VulkanInterchange*                                  BoundFluidVulkanDevice = nullptr;
+#endif
 
     double                                                               SimulationClockSeconds       = 0.0;
     uint32_t                                                             VehicleCount                 = 0u;

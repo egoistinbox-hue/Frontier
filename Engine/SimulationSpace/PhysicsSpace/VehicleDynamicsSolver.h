@@ -109,15 +109,26 @@ struct WheelCornerReading
     float                  DriveTorqueNm          = 0.0f;   // [N*m]
     float                  BrakeTorqueNm          = 0.0f;   // [N*m]
     float                  BrakeTempKelvin        = StandardAmbientKelvin; // [K]
-    float                  TreadTempKelvin        = StandardAmbientKelvin; // [K]
-    float                  CarcassTempKelvin      = StandardAmbientKelvin; // [K]
-    float                  TreadDepthMm           = 5.5f;   // [mm]
+    float                  FlashTempKelvin        = StandardAmbientKelvin; // [K]     - Fast contact-patch rubber skin temperature
+    float                  TreadTempKelvin        = StandardAmbientKelvin; // [K]     - Bulk tread rubber temperature
+    float                  CarcassTempKelvin      = StandardAmbientKelvin; // [K]     - Structural carcass temperature
+    float                  GasTempKelvin          = StandardAmbientKelvin; // [K]     - Enclosed air cavity gas temperature
+    float                  InflationPressurePsi   = 33.0f;                 // [psi]   - Live Ideal-Gas gauge inflation pressure
+    float                  ContactPatchAreaM2     = 0.032f;                // [m^2]   - Pressure-dependent contact patch area
+    float                  ContactPatchPressureKPa= 240.0f;                // [kPa]   - Mean normal stress Fz / ContactPatchArea
+    float                  SlipSpeedMps           = 0.0f;                  // [m/s]   - Combined sliding speed magnitude at patch
+    float                  SmokeEmissionRate      = 0.0f;                  // [0..2]  - Rubber pyrolysis smoke mass flux
+    float                  FireFuelRate           = 0.0f;                  // [0..2]  - Volatile rubber combustion fuel flux
+    float                  TireFireIntensity01    = 0.0f;                  // [0..1]  - Self-sustaining burning tyre intensity
+    bool                   BlowoutActive          = false;                 // [-]     - True after structural carcass blowout
+    float                  TreadDepthMm           = 5.5f;                  // [mm]
     FrictionRegimeCategory FrictionRegime         = FrictionRegimeCategory::Kinetic;
     uint16_t               SurfaceMaterialId      = 0u;     // [id]    - Hit PhysicsMaterial identifier
     float                  SurfaceGripScale       = 1.0f;   // [-]     - Active tire grip multiplier from PhysicsMaterial
     uint8_t                ContactRayHits         = 0u;     // [cnt]   - Active ray/sweep hits contributing to contact (up to 15 in HeroThreeLaneFanArc)
     uint8_t                ContactLaneMask        = 0u;     // [mask]  - Bit 0=Left shoulder, Bit 1=Center, Bit 2=Right shoulder
     Mathematics::Axis3D    ContactPointWorldM     { 0.0f, 0.0f, 0.0f }; // [m]
+    Mathematics::Axis3D    GroundSlipVelocityWorldMps { 0.0f, 0.0f, 0.0f }; // [m/s] - World-space tyre slip velocity for smoke wake
     Mathematics::Axis3D    WheelHubLocalMeters    { 0.0f, 0.0f, 0.0f }; // [m] - Visual wheel center offset in chassis frame
 
     // Socket-free Frontier ConstraintSolver attachment pose (Spring suspension + front Steer Hinge)
@@ -319,8 +330,18 @@ private:
         float                  BrakePressurePa     = 0.0f;
         float                  BrakeTorqueNm       = 0.0f;
         float                  BrakeTempK          = StandardAmbientKelvin;
+        float                  FlashTempK          = StandardAmbientKelvin + 35.0f; // Thin surface skin temp
         float                  TreadTempK          = StandardAmbientKelvin + 35.0f; // Warm street start (~55 C)
         float                  CarcassTempK        = StandardAmbientKelvin + 30.0f;
+        float                  GasTempK            = StandardAmbientKelvin + 25.0f;
+        float                  InflationPressurePsi= 33.0f;
+        float                  ContactPatchAreaM2  = 0.032f;
+        float                  ContactPatchKPa     = 240.0f;
+        float                  SlipSpeedMps        = 0.0f;
+        float                  SmokeEmissionRate   = 0.0f;
+        float                  FireFuelRate        = 0.0f;
+        float                  TireFireIntensity01 = 0.0f;
+        bool                   BlowoutActive       = false;
         float                  TreadDepthMm        = 5.5f;
         bool                   InContact           = false;
         FrictionRegimeCategory FrictionRegime      = FrictionRegimeCategory::Kinetic;
@@ -332,6 +353,7 @@ private:
         uint8_t                ContactLaneMask     = 0u;
         Mathematics::Axis3D    ContactPointWorldM  { 0.0f, 0.0f, 0.0f };
         Mathematics::Axis3D    ContactNormalWorld  { 0.0f, 1.0f, 0.0f };
+        Mathematics::Axis3D    GroundSlipVelWorld  { 0.0f, 0.0f, 0.0f };
         Mathematics::Axis3D    HubLocalMeters      { 0.0f, 0.0f, 0.0f };
 
         // Socket-free Frontier ConstraintSolver attachment bodies & joints

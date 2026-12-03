@@ -824,8 +824,9 @@ bool VehiclePhysicsRig::Initialize(
     for (uint32_t I = 0u; I < MaxVehicleWheelCorners; ++I)
     {
         Wheels[I] = InternalWheelRuntime{};
-        Wheels[I].TreadDepthMm    = Specification.Corners[I].Tire.InitialTreadDepthMm;
-        Wheels[I].HubLocalMeters  = Specification.Corners[I].LocalMountMeters;
+        Wheels[I].TreadDepthMm         = Specification.Corners[I].Tire.InitialTreadDepthMm;
+        Wheels[I].InflationPressurePsi = Specification.Corners[I].Tire.ColdInflationPsi;
+        Wheels[I].HubLocalMeters       = Specification.Corners[I].LocalMountMeters;
     }
 
     // Spawn Jolt rigid body representing the sprung chassis hull (optional baked CompoundHull/ConvexHull or analytical Box)
@@ -2898,28 +2899,60 @@ void VehiclePhysicsRig::SolveTireTraction(
             W.AppliedFxN          = 0.0f;
             W.AppliedFyN          = 0.0f;
             W.AppliedMzNm         = 0.0f;
+            W.SlipSpeedMps        = 0.0f;
+            W.GroundSlipVelWorld  = { 0.0f, 0.0f, 0.0f };
+            W.ContactPatchAreaM2  = 0.0f;
+            W.ContactPatchKPa     = 0.0f;
+            W.FlashTempK          = std::max(StandardAmbientKelvin, W.FlashTempK - (W.FlashTempK - StandardAmbientKelvin) * std::min(1.0f, DeltaSeconds * 1.4f));
+            W.SmokeEmissionRate   = std::max(W.TireFireIntensity01 * 0.85f, W.SmokeEmissionRate * std::max(0.0f, 1.0f - DeltaSeconds * 6.0f));
+            W.FireFuelRate        = W.TireFireIntensity01 * 0.90f;
             W.FrictionRegime      = FrictionRegimeCategory::Kinetic;
             continue;
         }
 
-        // 1. Tire thermal & wear grip multiplier
+        // 1. Live Ideal-Gas cavity pressure + pressure-coupled contact patch + thermal/wear/blowout grip multiplier
+        constexpr float kPsiToKPa       = 6.894757f;
+        constexpr float kAtmGaugeOffset = 14.6959f; // [psi] - 1 atm absolute offset for Ideal Gas law
+        if (W.BlowoutActive)
+        {
+            W.InflationPressurePsi = std::max(0.0f, W.InflationPressurePsi - 45.0f * DeltaSeconds);
+        }
+        else
+        {
+            const float ColdAbsPsi = std::max(1.0f, TireSpec.ColdInflationPsi) + kAtmGaugeOffset;
+            const float HotAbsPsi  = ColdAbsPsi * (std::max(200.0f, W.GasTempK) / StandardAmbientKelvin);
+            W.InflationPressurePsi = std::clamp(HotAbsPsi - kAtmGaugeOffset, 8.0f, 68.0f);
+        }
+
+        const float PressureKPa   = W.InflationPressurePsi * kPsiToKPa + TireSpec.CarcassStructuralKPa;
+        const float RawPatchArea  = std::max(W.VerticalLoadN, 250.0f) / std::max(PressureKPa * 1000.0f, 35000.0f);
+        W.ContactPatchAreaM2      = std::clamp(RawPatchArea, 0.008f, 0.095f);
+        W.ContactPatchKPa         = (W.VerticalLoadN / std::max(W.ContactPatchAreaM2, 0.008f)) * 0.001f;
+
+        // Pressure deviation grip parabola (under-inflated -> squirm, over-inflated -> crowned narrow patch)
+        const float PsiDelta         = (W.InflationPressurePsi - TireSpec.OptimalInflationPsi) / std::max(TireSpec.OptimalInflationPsi, 10.0f);
+        const float PressureGripMult = W.BlowoutActive
+            ? 0.24f
+            : std::clamp(1.0f - 0.32f * PsiDelta * PsiDelta, 0.72f, 1.0f);
+
         float ThermalGripScale = 1.0f;
-        if (W.TreadTempK < TireSpec.OptimalTempK)
+        const float EffGripTempK = 0.75f * W.TreadTempK + 0.25f * W.FlashTempK;
+        if (EffGripTempK < TireSpec.OptimalTempK)
         {
             const float WarmFrac = std::clamp(
-                (W.TreadTempK - StandardAmbientKelvin) / std::max(TireSpec.OptimalTempK - StandardAmbientKelvin, 1.0f),
+                (EffGripTempK - StandardAmbientKelvin) / std::max(TireSpec.OptimalTempK - StandardAmbientKelvin, 1.0f),
                 0.0f,
                 1.0f);
             ThermalGripScale = Frontier::Mathematics::InterpolateScalar(TireSpec.ColdGripFloor, 1.0f, WarmFrac);
         }
-        else if (W.TreadTempK > TireSpec.OverheatTempK)
+        else if (EffGripTempK > TireSpec.OverheatTempK)
         {
-            const float ExcessK = W.TreadTempK - TireSpec.OverheatTempK;
-            ThermalGripScale = std::max(0.68f, 1.0f - 0.006f * ExcessK);
+            const float ExcessK = EffGripTempK - TireSpec.OverheatTempK;
+            ThermalGripScale = std::max(0.54f, 1.0f - 0.0045f * ExcessK);
         }
         const float WornMm       = std::max(0.0f, TireSpec.InitialTreadDepthMm - W.TreadDepthMm);
-        const float WearGripMult = std::max(0.70f, 1.0f - WornMm * TireSpec.GripLossPerMmWear);
-        const float GripScale    = ThermalGripScale * WearGripMult * W.SurfaceGripScale;
+        const float WearGripMult = std::max(0.62f, 1.0f - WornMm * TireSpec.GripLossPerMmWear);
+        const float GripScale    = ThermalGripScale * WearGripMult * PressureGripMult * W.SurfaceGripScale;
 
         // 2. Contact-patch ground velocity in steered wheel basis (projected onto contact surface plane)
         const float Cs = VehicleFastMath::FastCos(W.SteerAngleRad);
@@ -3129,26 +3162,106 @@ void VehiclePhysicsRig::SolveTireTraction(
         W.AngularVelocityRadS = std::clamp(NextOmega, -220.0f, 220.0f);
         W.SpinAngleRad       += W.AngularVelocityRadS * DeltaSeconds;
 
-        // 8. Tire two-node thermal (tread + carcass) & wear integration from slip power
+        // 8. Complete 4-Node Tyre Thermal (Flash Skin -> Bulk Tread -> Carcass -> Cavity Gas), Pyrolysis Smoke & Fire!
         const float Vsx       = W.AngularVelocityRadS * R - VxBase;
+        const float Vsy       = -VyBase;
+        W.SlipSpeedMps        = std::sqrt(Vsx * Vsx + Vsy * Vsy);
+        // World-space tangential rubber-eject velocity (direction tarmac scrapes hot smoke & sparks out of contact patch)
+        W.GroundSlipVelWorld  = AddAxis(ScaleAxis(WheelForward, -Vsx), ScaleAxis(WheelRight, -Vsy));
+
         const float SlipPowW  = std::fabs(W.FxTransientN * Vsx) + std::fabs(W.FyTransientN * VyBase);
-        const float PatchArea = TireSpec.WidthMeters * 0.22f;
-        const float CoolConvW = TireSpec.SurfaceConvectionWPerM2K * (1.0f + 0.08f * GroundSpeedMps) * PatchArea
-                              * (W.TreadTempK - StandardAmbientKelvin);
-        const float CondToCarcassW = TireSpec.TreadToCarcassWPerK * (W.TreadTempK - W.CarcassTempK);
+        // Contact pressure concentrates friction energy per unit patch area (higher PSI/load -> sharper flash heat spike)
+        const float PressureConcScale = std::clamp(W.ContactPatchKPa / 240.0f, 0.55f, 1.85f);
+        // Cyclic sidewall hysteresis flexing power (increases when under-inflated or heavily loaded)
+        const float UnderInflateMult  = std::clamp(TireSpec.OptimalInflationPsi / std::max(W.InflationPressurePsi, 12.0f), 0.75f, 2.2f);
+        const float HysteresisPowW    = 0.0085f * W.VerticalLoadN * std::fabs(VxBase) * UnderInflateMult;
+        // Self-sustaining burning rubber radiates heat back into the tread & flash skin
+        const float FireSelfHeatW     = W.TireFireIntensity01 * 5200.0f;
 
+        const float AirFlowMult       = 1.0f + 0.085f * GroundSpeedMps + 0.03f * std::fabs(W.AngularVelocityRadS * R);
+        const float ExposedAreaM2     = std::max(W.ContactPatchAreaM2 * 3.8f, TireSpec.WidthMeters * 0.24f);
+        const float FlashCoolConvW    = TireSpec.SurfaceConvectionWPerM2K * AirFlowMult * (ExposedAreaM2 * 0.45f)
+                                      * (W.FlashTempK - StandardAmbientKelvin);
+        const float TreadCoolConvW    = TireSpec.SurfaceConvectionWPerM2K * AirFlowMult * ExposedAreaM2
+                                      * (W.TreadTempK - StandardAmbientKelvin);
+        const float FlashToTreadW     = TireSpec.FlashToTreadWPerK * (W.FlashTempK - W.TreadTempK);
+        const float TreadToCarcassW   = TireSpec.TreadToCarcassWPerK * (W.TreadTempK - W.CarcassTempK);
+        const float CarcassToGasW     = TireSpec.CarcassToGasWPerK * (W.CarcassTempK - W.GasTempK);
+        const float BrakeToGasW       = 0.95f * std::max(0.0f, W.BrakeTempK - W.GasTempK);
+
+        // Node 1: Contact-patch rubber flash skin (fast drift/burnout heating!)
+        const float FlashHeatInW = SlipPowW * 0.34f * PressureConcScale + FireSelfHeatW * 0.55f;
+        W.FlashTempK = std::clamp(
+            W.FlashTempK + ((FlashHeatInW - FlashCoolConvW - FlashToTreadW) / std::max(TireSpec.FlashThermalMassJPerK, 8.0f)) * DeltaSeconds,
+            StandardAmbientKelvin,
+            840.0f);
+
+        // Node 2: Bulk tread rubber
+        const float TreadHeatInW = SlipPowW * 0.28f + FlashToTreadW + FireSelfHeatW * 0.45f;
         W.TreadTempK = std::clamp(
-            W.TreadTempK + ((SlipPowW * 0.45f - CoolConvW - CondToCarcassW) / std::max(TireSpec.TreadThermalMassJPerK, 50.0f)) * DeltaSeconds,
+            W.TreadTempK + ((TreadHeatInW - TreadCoolConvW - TreadToCarcassW) / std::max(TireSpec.TreadThermalMassJPerK, 50.0f)) * DeltaSeconds,
             StandardAmbientKelvin,
-            460.0f);
-        W.CarcassTempK = std::clamp(
-            W.CarcassTempK + ((CondToCarcassW - 8.0f * (W.CarcassTempK - StandardAmbientKelvin)) / std::max(TireSpec.CarcassThermalMassJPerK, 100.0f)) * DeltaSeconds,
-            StandardAmbientKelvin,
-            430.0f);
+            760.0f);
 
+        // Node 3: Structural carcass
+        const float CarcassCoolW = 9.0f * (1.0f + 0.04f * GroundSpeedMps) * (W.CarcassTempK - StandardAmbientKelvin);
+        W.CarcassTempK = std::clamp(
+            W.CarcassTempK + ((TreadToCarcassW + HysteresisPowW - CarcassCoolW - CarcassToGasW) / std::max(TireSpec.CarcassThermalMassJPerK, 100.0f)) * DeltaSeconds,
+            StandardAmbientKelvin,
+            640.0f);
+
+        // Node 4: Enclosed cavity air gas (drives live Ideal-Gas PSI!)
+        W.GasTempK = std::clamp(
+            W.GasTempK + ((CarcassToGasW + BrakeToGasW - 3.5f * (W.GasTempK - StandardAmbientKelvin)) / std::max(TireSpec.GasThermalMassJPerK, 25.0f)) * DeltaSeconds,
+            StandardAmbientKelvin,
+            520.0f);
+
+        // Rubber pyrolysis smoke vapor flux driven by (T_flash, T_tread, ContactPatchPressureKPa, SlipSpeed, Fz)
+        const float PyroTempK     = 0.65f * W.FlashTempK + 0.35f * W.TreadTempK;
+        const float PyroRamp      = std::clamp(
+            (PyroTempK - TireSpec.SmokeOnsetTempK) / std::max(TireSpec.SmokeFullTempK - TireSpec.SmokeOnsetTempK, 20.0f),
+            0.0f,
+            1.65f);
+        const float SlipGate      = std::clamp((W.SlipSpeedMps - 0.65f) / 3.8f, 0.0f, 1.45f);
+        const float LoadNorm      = std::clamp(W.VerticalLoadN / 3800.0f, 0.0f, 1.85f);
+        const float PressDrive    = std::clamp(W.ContactPatchKPa / 230.0f, 0.45f, 1.65f);
+        const float SlipSmokeFlux = PyroRamp * SlipGate * LoadNorm * PressDrive;
+        const float FireSmokeFlux = W.TireFireIntensity01 * 0.95f;
+        const float TargetSmoke   = std::clamp(SlipSmokeFlux + FireSmokeFlux, 0.0f, 2.0f);
+        W.SmokeEmissionRate      += (TargetSmoke - W.SmokeEmissionRate) * std::min(1.0f, DeltaSeconds * 9.0f);
+
+        // Self-sustaining rubber auto-ignition & burnout fire
+        const float PeakRubberTempK = std::max(W.FlashTempK, W.TreadTempK);
+        if (PeakRubberTempK >= TireSpec.IgnitionTempK && (W.SlipSpeedMps > 1.5f || W.TireFireIntensity01 > 0.05f))
+        {
+            const float IgniteRate = 0.42f + 0.008f * (PeakRubberTempK - TireSpec.IgnitionTempK);
+            W.TireFireIntensity01  = std::min(1.0f, W.TireFireIntensity01 + IgniteRate * DeltaSeconds);
+        }
+        else if (W.TireFireIntensity01 > 0.0f)
+        {
+            // High-speed airflow can slowly knock back a small ember; intense tyre fires stay self-sustaining until rubber depletes
+            const float DecayRate = (W.TireFireIntensity01 < 0.25f)
+                ? (0.14f + 0.010f * GroundSpeedMps)
+                : (0.025f + 0.002f * GroundSpeedMps);
+            W.TireFireIntensity01 = std::max(0.0f, W.TireFireIntensity01 - DecayRate * DeltaSeconds);
+        }
+        W.FireFuelRate = (W.TireFireIntensity01 > 0.01f)
+            ? std::clamp(W.TireFireIntensity01 * (0.95f + 0.35f * SlipGate) * (0.45f + 0.55f * PressDrive), 0.0f, 2.0f)
+            : 0.0f;
+
+        // Accelerated wear + structural carcass blowout on extreme fire / cord depletion
         const float SlipEnergyMJ = SlipPowW * DeltaSeconds * 1.0e-6f;
-        const float ThermalWear  = (W.TreadTempK > TireSpec.OverheatTempK) ? 2.5f : 1.0f;
-        W.TreadDepthMm = std::max(0.0f, W.TreadDepthMm - SlipEnergyMJ * TireSpec.WearRateMmPerMJ * ThermalWear);
+        const float ThermalWear  = (W.TreadTempK > TireSpec.OverheatTempK)
+            ? (2.5f + 2.0f * W.TireFireIntensity01)
+            : 1.0f;
+        W.TreadDepthMm = std::max(
+            0.0f,
+            W.TreadDepthMm - SlipEnergyMJ * TireSpec.WearRateMmPerMJ * ThermalWear - W.TireFireIntensity01 * 0.045f * DeltaSeconds);
+        if (!W.BlowoutActive && W.VerticalLoadN > 800.0f
+            && (W.TreadDepthMm <= 0.12f || W.CarcassTempK >= TireSpec.BlowoutTempK))
+        {
+            W.BlowoutActive = true;
+        }
 
         // 9. Apply tire forces at contact patch (with anti-dive/anti-squat vertical offset) & self-aligning torque to Jolt
         const Mathematics::Axis3D WorldTireForce = AddAxis(
@@ -3348,8 +3461,18 @@ void VehiclePhysicsRig::PublishReading(
                 R.DriveTorqueNm             = W.DriveTorqueNm;
                 R.BrakeTorqueNm             = W.BrakeTorqueNm;
                 R.BrakeTempKelvin           = W.BrakeTempK;
+                R.FlashTempKelvin           = W.FlashTempK;
                 R.TreadTempKelvin           = W.TreadTempK;
                 R.CarcassTempKelvin         = W.CarcassTempK;
+                R.GasTempKelvin             = W.GasTempK;
+                R.InflationPressurePsi      = W.InflationPressurePsi;
+                R.ContactPatchAreaM2        = W.ContactPatchAreaM2;
+                R.ContactPatchPressureKPa   = W.ContactPatchKPa;
+                R.SlipSpeedMps              = W.SlipSpeedMps;
+                R.SmokeEmissionRate         = W.SmokeEmissionRate;
+                R.FireFuelRate              = W.FireFuelRate;
+                R.TireFireIntensity01       = W.TireFireIntensity01;
+                R.BlowoutActive             = W.BlowoutActive;
                 R.TreadDepthMm              = W.TreadDepthMm;
                 R.FrictionRegime            = W.FrictionRegime;
                 R.SurfaceMaterialId         = W.SurfaceMaterialId;
@@ -3357,6 +3480,7 @@ void VehiclePhysicsRig::PublishReading(
                 R.ContactRayHits            = W.ContactRayHits;
                 R.ContactLaneMask           = W.ContactLaneMask;
                 R.ContactPointWorldM        = W.ContactPointWorldM;
+                R.GroundSlipVelocityWorldMps= W.GroundSlipVelWorld;
                 R.WheelHubLocalMeters       = W.HubLocalMeters;
                 R.SuspensionConstraintToken = W.SuspensionSpring;
                 R.SteerConstraintToken      = W.SteerHinge;

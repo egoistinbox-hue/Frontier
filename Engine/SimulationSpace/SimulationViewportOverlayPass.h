@@ -59,6 +59,13 @@ struct SimulationViewportCompositeRequest
     bool                               ShowStrainHeatmap = true;
     float                              GroundHeightMeters = 0.0f;
     float                              Exposure          = 1.25f;
+    std::array<float, 3>               SunDirectionYUp   { 0.48f, 0.78f, 0.40f };
+    std::array<float, 3>               SunColor          { 1.00f, 0.96f, 0.90f };
+    float                              SunIntensity      = 3.20f;
+    std::array<float, 3>               AmbientSkyColor   { 0.24f, 0.29f, 0.38f };
+    float                              FireLightStrength = 2.40f;
+    float                              FluidRaymarchSteps = 44.0f; // High-FPS IGN jittered volumetric march
+    float                              FluidShadowSteps   = 8.0f;  // Sun self-shadow & tarmac cast shadow steps
     float                              ParticleSizeMeters = 0.16f;
     std::array<float, 3>               ParticleColorStart { 1.00f, 0.78f, 0.32f };
     std::array<float, 3>               ParticleColorEnd   { 0.25f, 0.68f, 1.00f };

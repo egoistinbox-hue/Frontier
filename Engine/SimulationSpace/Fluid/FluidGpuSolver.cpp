@@ -1226,6 +1226,16 @@ bool FluidVulkanGpuExecutor::Initialize(
     GridCells_      = { std::max(4u, gridCells[0]), std::max(4u, gridCells[1]), std::max(4u, gridCells[2]) };
     CellSizeMeters_ = std::max(0.01f, cellSizeMeters);
     CentreMeters_   = centreMeters;
+    WorldCellOrigin_ = {
+        static_cast<int32_t>(std::floor(centreMeters[0] / CellSizeMeters_)),
+        static_cast<int32_t>(std::floor(centreMeters[1] / CellSizeMeters_)),
+        static_cast<int32_t>(std::floor(centreMeters[2] / CellSizeMeters_))
+    };
+    PendingShiftCells_   = { 0, 0, 0 };
+    PendingShiftActive_  = false;
+    StepAccumulatorSec_  = 0.0f;
+    ActiveFluidTimerSec_ = 0.0f;
+    WorldTileBank_.ConfigureInfinite(16u, CellSizeMeters_, 64u);
     SimTime_        = 0.0;
     ScratchOccupancy_.reserve(kMaxOccupancyFloat4s);
     ScratchOccupancy_.clear();
@@ -1257,9 +1267,75 @@ void FluidVulkanGpuExecutor::Teardown() noexcept
     ReleaseGpuResources();
 #endif
     ScratchOccupancy_.clear();
+    WorldTileBank_.ResetTiles();
+    PendingShiftCells_   = { 0, 0, 0 };
+    PendingShiftActive_  = false;
+    StepAccumulatorSec_  = 0.0f;
+    ActiveFluidTimerSec_ = 0.0f;
     Telemetry_    = {};
     Initialized_  = false;
     GpuLiveReady_ = false;
+}
+
+bool FluidVulkanGpuExecutor::RelocateWorldGrid(
+    FluidCpuSimulationState& headlessFallbackState,
+    const std::array<float, 3>& targetWorldMeters,
+    FluidBoundaryOrdinal boundary,
+    std::span<const FluidColliderSphere> colliders) noexcept
+{
+    if (!Initialized_) return false;
+
+    const float cell = std::max(1.0e-5f, CellSizeMeters_);
+    const std::array<int32_t, 3> shift {
+        static_cast<int32_t>(std::trunc((targetWorldMeters[0] - CentreMeters_[0]) / cell)),
+        static_cast<int32_t>(std::trunc((targetWorldMeters[1] - CentreMeters_[1]) / cell)),
+        static_cast<int32_t>(std::trunc((targetWorldMeters[2] - CentreMeters_[2]) / cell))
+    };
+    if (shift[0] == 0 && shift[1] == 0 && shift[2] == 0)
+    {
+        return false;
+    }
+
+    CentreMeters_[0]    += static_cast<float>(shift[0]) * cell;
+    CentreMeters_[1]    += static_cast<float>(shift[1]) * cell;
+    CentreMeters_[2]    += static_cast<float>(shift[2]) * cell;
+    WorldCellOrigin_[0] += shift[0];
+    WorldCellOrigin_[1] += shift[1];
+    WorldCellOrigin_[2] += shift[2];
+
+    // O(1) Idle Teleport: when idle early-out is active and no fluid exists yet, skip expensive 3D buffer shifts!
+    if (IdleEarlyOutEnabled_ && ActiveFluidTimerSec_ <= 0.0f)
+    {
+        if (headlessFallbackState.State.Width == GridCells_[0] &&
+            headlessFallbackState.State.Height == GridCells_[1] &&
+            headlessFallbackState.State.Depth == GridCells_[2])
+        {
+            (void)headlessFallbackState.TileBank.RelocateFixedWindow(shift, CentreMeters_);
+        }
+        return false;
+    }
+
+    Telemetry_.RelocationCount += 1ull;
+
+#if FRONTIER_FLUID_HAS_VULKAN
+    if (GpuLiveReady_ && Interchange_ != nullptr && Interchange_->Ready())
+    {
+        PendingShiftCells_[0] += shift[0];
+        PendingShiftCells_[1] += shift[1];
+        PendingShiftCells_[2] += shift[2];
+        PendingShiftActive_    = true;
+        return true;
+    }
+#endif
+
+    // Headless CPU mirror: relocate the CPU volume by the same exact integer whole-cell shift
+    if (headlessFallbackState.State.Width == GridCells_[0] &&
+        headlessFallbackState.State.Height == GridCells_[1] &&
+        headlessFallbackState.State.Depth == GridCells_[2])
+    {
+        (void)RelocateFluidSimulationCpu(headlessFallbackState, targetWorldMeters, boundary, colliders);
+    }
+    return true;
 }
 
 void FluidVulkanGpuExecutor::ExecuteStep(
@@ -1272,7 +1348,64 @@ void FluidVulkanGpuExecutor::ExecuteStep(
 {
     if (!Initialized_ || deltaTimeSeconds <= 0.0f) return;
 
-    SimTime_ += static_cast<double>(deltaTimeSeconds);
+    // Track active emitting sources & pin their unbounded world tiles in SparseTileBank
+    bool anyEmitting = false;
+    std::array<SparsePinnedSource, 6u> pinnedSources {};
+    size_t pinnedCount = 0u;
+    for (size_t i = 0u; i < sources.size(); ++i)
+    {
+        const auto& s = sources[i];
+        if (s.Enabled && (s.Density > 1.0e-4f || s.Fuel > 1.0e-4f || s.Temperature > 0.05f))
+        {
+            anyEmitting = true;
+            if (pinnedCount < pinnedSources.size())
+            {
+                pinnedSources[pinnedCount++] = { s.PositionMeters, std::max(0.25f, s.RadiusMeters) };
+            }
+        }
+    }
+
+    if (anyEmitting)
+    {
+        ActiveFluidTimerSec_ = IdleGraceSeconds_;
+        WorldTileBank_.ScheduleTiles(
+            std::span<const SparsePinnedSource>(pinnedSources.data(), pinnedCount),
+            Telemetry_.CompletedTicks,
+            {});
+    }
+    else if (ActiveFluidTimerSec_ > 0.0f)
+    {
+        ActiveFluidTimerSec_ = std::max(0.0f, ActiveFluidTimerSec_ - deltaTimeSeconds);
+    }
+
+    Telemetry_.HasActiveFluid      = (ActiveFluidTimerSec_ > 0.0f) || !IdleEarlyOutEnabled_;
+    Telemetry_.ResidentSparseTiles = WorldTileBank_.QueryResidentTileCount();
+
+    // Idle Early-Out: 0.00 ms GPU & 0.00 ms CPU when no tyre is emitting and existing smoke has dissipated!
+    if (IdleEarlyOutEnabled_ && ActiveFluidTimerSec_ <= 0.0f)
+    {
+        Telemetry_.IdleSkippedTicks += 1ull;
+        PendingShiftCells_  = { 0, 0, 0 };
+        PendingShiftActive_ = false;
+        return;
+    }
+
+    // Optional decoupled fixed-rate fluid stepping (e.g. 30 Hz fluid solve while game renders at 120+ FPS)
+    float stepDt = deltaTimeSeconds;
+    if (FixedStepRateHz_ > 1.0f)
+    {
+        const float fixedPeriod = 1.0f / FixedStepRateHz_;
+        StepAccumulatorSec_ = std::min(StepAccumulatorSec_ + deltaTimeSeconds, fixedPeriod * 2.0f);
+        if (StepAccumulatorSec_ < fixedPeriod)
+        {
+            Telemetry_.IdleSkippedTicks += 1ull;
+            return;
+        }
+        StepAccumulatorSec_ -= fixedPeriod;
+        stepDt = fixedPeriod;
+    }
+
+    SimTime_ += static_cast<double>(stepDt);
     const uint32_t nextSlot = (Telemetry_.ActiveRingSlot + 1u) % kTripleBufferSlots;
     Telemetry_.ActiveRingSlot = nextSlot;
 
@@ -1280,7 +1413,7 @@ void FluidVulkanGpuExecutor::ExecuteStep(
     if (GpuLiveReady_ && Interchange_ != nullptr && Interchange_->Ready())
     {
         // Real Async Vulkan 1.2 3D texture compute path: ZERO StepFluidSimulationCpu call, ZERO mid-frame stall!
-        DispatchGpuAsync(settings, sources, forceRecords, colliders, deltaTimeSeconds);
+        DispatchGpuAsync(settings, sources, forceRecords, colliders, stepDt);
         (void)OccupancyReadbackRing_.PollNonBlocking();
         Telemetry_.Route             = FluidExecutionRoute::VulkanComputeGpu;
         Telemetry_.RealGpuDispatched = true;
@@ -1290,7 +1423,7 @@ void FluidVulkanGpuExecutor::ExecuteStep(
 #endif
 
     // Strict headless CPU fallback ONLY when VulkanInterchange is unavailable/unready
-    StepFluidSimulationCpu(headlessFallbackState, settings, sources, forceRecords, colliders, deltaTimeSeconds);
+    StepFluidSimulationCpu(headlessFallbackState, settings, sources, forceRecords, colliders, stepDt);
     Telemetry_.Route             = FluidExecutionRoute::HeadlessCpuMirror;
     Telemetry_.RealGpuDispatched = false;
     Telemetry_.CompletedTicks   += 1ull;
@@ -1415,12 +1548,16 @@ bool FluidVulkanGpuExecutor::InitializeGpuResources(const std::filesystem::path&
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
     };
     const auto spvMac    = shaderDir / "FluidMacCormackCompute.comp.spv";
+    const auto spvShift  = shaderDir / "FluidShiftCompute.comp.spv";
     const auto spvTracer = shaderDir / "FluidTracerUpdateCompute.comp.spv";
     const auto spvDebris = shaderDir / "FluidDebrisUpdateCompute.comp.spv";
     ProgMacCormack_   = std::filesystem::exists(spvMac)    ? Encoder_.RegisterProgram(spvMac,    macSlots,          "ComputeEntry")             : UINT32_MAX;
+    ProgShift_        = std::filesystem::exists(spvShift)  ? Encoder_.RegisterProgram(spvShift,  gradSlots,         "ShiftComputeEntry")        : UINT32_MAX;
     ProgTracerUpdate_ = std::filesystem::exists(spvTracer) ? Encoder_.RegisterProgram(spvTracer, tracerDebrisSlots, "TracerUpdateComputeEntry") : UINT32_MAX;
     ProgDebrisUpdate_ = std::filesystem::exists(spvDebris) ? Encoder_.RegisterProgram(spvDebris, tracerDebrisSlots, "DebrisUpdateComputeEntry") : UINT32_MAX;
     Telemetry_.MacCormackPipelineReady = (ProgMacCormack_ != UINT32_MAX);
+    Telemetry_.ShiftPipelineReady      = (ProgShift_ != UINT32_MAX);
+    Telemetry_.VorticityPipelineReady  = (ProgCurl_ != UINT32_MAX && ProgVorticity_ != UINT32_MAX);
     Telemetry_.TracerDebrisReady       = (ProgTracerUpdate_ != UINT32_MAX && ProgDebrisUpdate_ != UINT32_MAX);
 
     if (ProgInject_ == UINT32_MAX || ProgAdvect_ == UINT32_MAX || ProgGradient_ == UINT32_MAX)
@@ -1639,7 +1776,7 @@ void FluidVulkanGpuExecutor::ReleaseGpuResources() noexcept
     Encoder_.TeardownEncoder();
     ProgInject_ = ProgAdvect_ = ProgMacCormack_ = ProgThermo_ = ProgForces_ = UINT32_MAX;
     ProgCurl_ = ProgVorticity_ = ProgDivergence_ = ProgPressure_ = ProgGradient_ = UINT32_MAX;
-    ProgOccupancy_ = ProgTracerUpdate_ = ProgDebrisUpdate_ = UINT32_MAX;
+    ProgShift_ = ProgOccupancy_ = ProgTracerUpdate_ = ProgDebrisUpdate_ = UINT32_MAX;
     GpuLiveReady_ = false;
 }
 
@@ -1736,8 +1873,16 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
     if (BufPressUbo_[slot].HostAddress) std::memcpy(BufPressUbo_[slot].HostAddress, &pressU, sizeof(pressU));
 
     FluidGradientShiftUniformBlock gradU {};
-    gradU.Volume = vol;
+    gradU.Volume     = vol;
+    gradU.ShiftDelta = PendingShiftActive_
+        ? std::array<int32_t, 4>{ PendingShiftCells_[0], PendingShiftCells_[1], PendingShiftCells_[2], 0 }
+        : std::array<int32_t, 4>{ 0, 0, 0, 0 };
     if (BufGradUbo_[slot].HostAddress) std::memcpy(BufGradUbo_[slot].HostAddress, &gradU, sizeof(gradU));
+
+    FluidVorticityUniformBlock vortU {};
+    vortU.Volume           = vol;
+    vortU.VorticityControl = { deltaTimeSeconds, settings.Vorticity, 0.0f, 0.0f };
+    if (BufVortUbo_[slot].HostAddress) std::memcpy(BufVortUbo_[slot].HostAddress, &vortU, sizeof(vortU));
 
     VkCommandBuffer cmd = Interchange_->BeginSingleTimeCommands();
     if (cmd == VK_NULL_HANDLE) return;
@@ -1752,9 +1897,36 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
                              0u, 1u, &mb, 0u, nullptr, 0u, nullptr);
     };
 
-    const uint32_t srcIdx = ActivePong_;
-    const uint32_t dstIdx = 1u - ActivePong_;
+    uint32_t srcIdx = ActivePong_;
+    uint32_t dstIdx = 1u - ActivePong_;
     uint64_t dispatches = 0ull;
+
+    // 0. World-Space Whole-Cell Rolling Relocation (keeps smoke & vortices anchored in infinite world space across turns!)
+    if (PendingShiftActive_ && ProgShift_ != UINT32_MAX)
+    {
+        const auto dispatchShift = [&](const DeviceImageResource& srcImg, const DeviceImageResource& dstImg)
+        {
+            const std::array<ComputeSlotDescriptor, 8> sShift {{
+                { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufGradUbo_[slot].BufferHandle, sizeof(gradU) },
+                { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, srcImg.ViewHandle,             VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+                { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+                { 3u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgDummy2DFloat_.ViewHandle,   VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+                { 4u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgDummy2DFloat_.ViewHandle,   VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+                { 5u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgDummy2DInt_.ViewHandle,     VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+                { 6u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, dstImg.ViewHandle,             VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+                { 7u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, BufOccupancy_.BufferHandle,     VK_WHOLE_SIZE }
+            }};
+            if (Encoder_.EncodeComputeDispatch(cmd, ProgShift_, sShift, gx, gy, gz)) ++dispatches;
+        };
+        dispatchShift(ImgState_[srcIdx],    ImgState_[dstIdx]);
+        dispatchShift(ImgVelocity_[srcIdx], ImgVelocity_[dstIdx]);
+        dispatchShift(ImgPressure_[srcIdx], ImgPressure_[dstIdx]);
+        emitBarrier();
+        std::swap(srcIdx, dstIdx);
+        ActivePong_ = srcIdx;
+    }
+    PendingShiftCells_  = { 0, 0, 0 };
+    PendingShiftActive_ = false;
 
     // 1a. Inject State -> State[dstIdx], 1b. Inject Velocity -> Velocity[dstIdx]
     {
@@ -1843,12 +2015,38 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
         if (Encoder_.EncodeComputeDispatch(cmd, ProgForces_, s, gx, gy, gz)) ++dispatches;
         emitBarrier();
     }
-    // 5. Divergence: Velocity[srcIdx] + State[dstIdx] -> ImgDivergence_ (distinct read-only ImgScratchA_ on unused slot 5)
+    // 4b. Vorticity Confinement: Curl(Velocity[srcIdx]) -> ImgCurl_, then Velocity[srcIdx] + ImgCurl_ -> ImgScratchB_
+    VkImageView velForProjection = ImgVelocity_[srcIdx].ViewHandle;
+    if (settings.Vorticity > 1.0e-4f && ProgCurl_ != UINT32_MAX && ProgVorticity_ != UINT32_MAX)
+    {
+        const std::array<ComputeSlotDescriptor, 4> sCurl {{
+            { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufVortUbo_[slot].BufferHandle, sizeof(vortU) },
+            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchA_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 3u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgCurl_.ViewHandle,             VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL }
+        }};
+        if (Encoder_.EncodeComputeDispatch(cmd, ProgCurl_, sCurl, gx, gy, gz)) ++dispatches;
+        emitBarrier();
+
+        const std::array<ComputeSlotDescriptor, 4> sVort {{
+            { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufVortUbo_[slot].BufferHandle, sizeof(vortU) },
+            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgCurl_.ViewHandle,             VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 3u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchB_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL }
+        }};
+        if (Encoder_.EncodeComputeDispatch(cmd, ProgVorticity_, sVort, gx, gy, gz))
+        {
+            ++dispatches;
+            velForProjection = ImgScratchB_.ViewHandle;
+        }
+        emitBarrier();
+    }
+    // 5. Divergence: velForProjection + State[dstIdx] -> ImgDivergence_ (distinct read-only ImgScratchA_ on unused slot 5)
     {
         const std::array<ComputeSlotDescriptor, 7> s {{
             { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufDivUbo_[slot].BufferHandle,   sizeof(divU) },
             { 1u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufPressUbo_[slot].BufferHandle, sizeof(pressU) },
-            { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, velForProjection,                VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 3u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgState_[dstIdx].ViewHandle,    VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 4u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgPressure_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 5u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchA_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
@@ -1867,7 +2065,7 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
         const std::array<ComputeSlotDescriptor, 7> s {{
             { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufDivUbo_[slot].BufferHandle,   sizeof(divU) },
             { 1u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufPressUbo_[slot].BufferHandle, sizeof(pressU) },
-            { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, velForProjection,                VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 3u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgState_[dstIdx].ViewHandle,    VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 4u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgPressure_[pSrc].ViewHandle,   VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 5u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgDivergence_.ViewHandle,       VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
@@ -1878,12 +2076,12 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
         pSrc = pDst;
     }
 
-    // 7. Gradient Projection: Pressure[pSrc] + Velocity[srcIdx] -> Velocity[dstIdx] (aligns with State[dstIdx]!)
+    // 7. Gradient Projection: Pressure[pSrc] + velForProjection -> Velocity[dstIdx] (aligns with State[dstIdx]!)
     {
         const std::array<ComputeSlotDescriptor, 8> s {{
             { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufGradUbo_[slot].BufferHandle, sizeof(gradU) },
             { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgPressure_[pSrc].ViewHandle,   VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
-            { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, velForProjection,                VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 3u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgDummy2DFloat_.ViewHandle,     VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 4u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgDummy2DFloat_.ViewHandle,     VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 5u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgDummy2DInt_.ViewHandle,       VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
@@ -1945,9 +2143,12 @@ FluidGpuVolumeFeedHandle FluidVulkanGpuExecutor::InspectVolumeGpuFeed() const no
     feed.Route                 = Telemetry_.Route;
     feed.GridCells             = GridCells_;
     feed.CentreMeters          = CentreMeters_;
+    feed.WorldCellOrigin       = WorldCellOrigin_;
     feed.CellSizeMeters        = CellSizeMeters_;
     feed.LastSubmittedTimeline = Telemetry_.LastSubmittedTimeline;
+    feed.ResidentSparseTiles   = Telemetry_.ResidentSparseTiles;
     feed.GpuResident           = GpuLiveReady_ && Telemetry_.RealGpuDispatched;
+    feed.HasActiveFluid        = Telemetry_.HasActiveFluid;
 #if FRONTIER_FLUID_HAS_VULKAN
     if (GpuLiveReady_)
     {

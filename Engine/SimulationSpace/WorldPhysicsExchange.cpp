@@ -1477,8 +1477,12 @@ bool WorldPhysicsExchange::SynchronizeVisualScene(
             FemInputs[C].SuspensionCompressionM = Corner.SuspensionCompressionM;
             FemInputs[C].DynamicCamberRad       = Corner.DynamicCamberRad;
             FemInputs[C].SteerAngleRad          = Corner.SteerAngleRad;
-            FemInputs[C].CarcassTempKelvin      = Corner.CarcassTempKelvin;
-            FemInputs[C].ColdPressurePsi        = LoadedTyrx_.ColdPressurePsi;
+            FemInputs[C].CarcassTempKelvin        = Corner.CarcassTempKelvin;
+            FemInputs[C].ColdPressurePsi          = LoadedTyrx_.ColdPressurePsi;
+            FemInputs[C].LivePressurePsi          = Corner.InflationPressurePsi;
+            FemInputs[C].LateralForceNewtons      = Corner.LateralForceN;
+            FemInputs[C].LongitudinalForceNewtons = Corner.LongitudinalForceN;
+            FemInputs[C].BlowoutActive            = Corner.BlowoutActive;
         }
 
         const Axis3D CamDelta = CameraOriginZUp - Reading.HeroVehicle.ChassisPositionZUp;
@@ -1583,8 +1587,9 @@ bool WorldPhysicsExchange::ApplyVisualFemToWheelPyramid(
     // Preserve rigid alloy rim/brake disc inside 68% of outer tyre radius; deform rubber sidewall & tread belt outside
     const float RimOuterR    = MaxRad * 0.68f;
     const float SidewallSpan = std::max(0.02f, MaxRad - RimOuterR);
-    const float DeflectM     = std::clamp(Tel.RadialDeflectionMeters, 0.0f, SidewallSpan * 0.55f);
-    const float PressureGain = std::clamp((Tel.EffectivePressurePsi - LoadedTyrx_.ColdPressurePsi) * 0.00045f, -0.004f, 0.008f);
+    const float DeflectM     = std::clamp(Tel.RadialDeflectionMeters, 0.0f, SidewallSpan * 0.78f);
+    const float SideShearM   = std::clamp(Tel.SidewallShearMeters, -SidewallSpan * 0.45f, SidewallSpan * 0.45f);
+    const float PressureGain = std::clamp((Tel.EffectivePressurePsi - LoadedTyrx_.ColdPressurePsi) * 0.00045f, -0.008f, 0.008f);
     const float PoissonNu    = LoadedTyrx_.CarcassPoissonRatio;
 
     const ReadingLeaseType Lease = AcquireLatestReading();
@@ -1633,11 +1638,11 @@ bool WorldPhysicsExchange::ApplyVisualFemToWheelPyramid(
         }
         else if (DefZ < -RimOuterR * 0.75f)
         {
-            // Smooth sidewall cheek bulge above contact patch
+            // Smooth sidewall cheek bulge above contact patch + drift lateral sidewall shear
             const float CheekT   = std::clamp((-DefZ - RimOuterR * 0.75f) / std::max(0.02f, MaxRad - RimOuterR * 0.75f), 0.0f, 1.0f);
             const float SideSign = (DefY >= 0.0f) ? 1.0f : -1.0f;
             DefY += SideSign * DeflectM * PoissonNu * 0.32f * std::sin(CheekT * Constants::PiFloat) * RubberWeight;
-            DefY += SlipAngle * SidewallSpan * 0.22f * CheekT * RubberWeight;
+            DefY += (SlipAngle * SidewallSpan * 0.22f + SideShearM) * CheekT * RubberWeight;
         }
 
         // Transform deformed hub position back into local wheel coordinates via Ry(-SpinRad)

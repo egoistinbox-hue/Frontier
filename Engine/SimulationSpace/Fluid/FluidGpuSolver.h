@@ -352,12 +352,18 @@ struct FluidGpuExecutorTelemetry
     FluidExecutionRoute Route                   = FluidExecutionRoute::HeadlessCpuMirror;
     uint32_t            ActiveRingSlot          = 0u;
     uint64_t            CompletedTicks          = 0ull;
+    uint64_t            IdleSkippedTicks        = 0ull;
     uint64_t            TotalDispatches         = 0ull;
+    uint64_t            RelocationCount         = 0ull;
     uint64_t            LastSubmittedTimeline   = 0ull;
     uint64_t            AllocatedImageBytes     = 0ull;
+    uint32_t            ResidentSparseTiles     = 0u;
     bool                RealGpuDispatched       = false;
     bool                MacCormackPipelineReady = false;
+    bool                ShiftPipelineReady      = false;
+    bool                VorticityPipelineReady  = false;
     bool                TracerDebrisReady       = false;
+    bool                HasActiveFluid          = false;
 };
 
 /// Read-only 3D GPU volume feed consumed by SimulationGpuRenderFeed for zero-copy FluidVolumeRaymarch.slang.
@@ -366,13 +372,16 @@ struct FluidGpuVolumeFeedHandle
     FluidExecutionRoute     Route                 = FluidExecutionRoute::HeadlessCpuMirror;
     std::array<uint32_t, 3> GridCells             { 0u, 0u, 0u };
     std::array<float, 3>    CentreMeters          { 0.0f, 0.0f, 0.0f };
+    std::array<int32_t, 3>  WorldCellOrigin       { 0, 0, 0 };
     float                   CellSizeMeters        = 0.22f;
     uint64_t                LastSubmittedTimeline = 0ull;
     uint64_t                VelocityViewHandle    = 0ull; // VkImageView cast to uint64_t (0 when headless)
     uint64_t                StateViewHandle       = 0ull; // VkImageView cast to uint64_t (0 when headless)
     uint64_t                PressureViewHandle    = 0ull; // VkImageView cast to uint64_t (0 when headless)
     uint64_t                TracerBufferHandle    = 0ull; // VkBuffer cast to uint64_t (0 when headless)
+    uint32_t                ResidentSparseTiles   = 0u;
     bool                    GpuResident           = false;
+    bool                    HasActiveFluid        = false;
 };
 
 /// Real Async Vulkan 1.2 3D Eulerian + Sparse Fluid GPU executor using VulkanInterchange::AllocateImage3D +
@@ -436,11 +445,48 @@ public:
     void SetUseMacCormackAdvection(bool enabled) noexcept { UseMacCormack_ = enabled; }
     [[nodiscard]] bool QueryUseMacCormackAdvection() const noexcept { return UseMacCormack_; }
 
+    /// Enables idle sleep early-out: skips ALL fluid compute & raymarch dispatches (0.00 ms) when no sources emit
+    /// and existing smoke trails have dissipated past `sleepGraceSeconds`.
+    void SetIdleEarlyOutEnabled(bool enabled, float sleepGraceSeconds = 14.0f) noexcept
+    {
+        IdleEarlyOutEnabled_ = enabled;
+        IdleGraceSeconds_    = std::max(0.5f, sleepGraceSeconds);
+    }
+    [[nodiscard]] bool QueryHasActiveFluid() const noexcept { return ActiveFluidTimerSec_ > 0.0f; }
+
+    /// Decouples fluid compute cadence from render FPS (e.g. 30 Hz fluid solve while game renders at 120+ FPS).
+    /// Pass 0.0f to step on every ExecuteStep call.
+    void SetFixedStepRateHz(float hz) noexcept
+    {
+        FixedStepRateHz_ = (hz > 1.0f) ? std::clamp(hz, 5.0f, 120.0f) : 0.0f;
+    }
+
+    /// Relocates the rolling world-space volume by exact whole-cell integer increments toward `targetWorldMeters`.
+    /// Smoke & velocity vortices stay 100% locked at their true world-space coordinates across turns and kilometers!
+    [[nodiscard]] bool RelocateWorldGrid(
+        FluidCpuSimulationState& headlessFallbackState,
+        const std::array<float, 3>& targetWorldMeters,
+        FluidBoundaryOrdinal boundary,
+        std::span<const FluidColliderSphere> colliders) noexcept;
+
+    [[nodiscard]] const std::array<float, 3>& QueryCentreMeters() const noexcept { return CentreMeters_; }
+    [[nodiscard]] const std::array<int32_t, 3>& QueryWorldCellOrigin() const noexcept { return WorldCellOrigin_; }
+    [[nodiscard]] const SparseTileBank& InspectWorldTileBank() const noexcept { return WorldTileBank_; }
+
 private:
     std::array<uint32_t, 3> GridCells_       { 16u, 16u, 16u };
     float                   CellSizeMeters_  = 0.22f;
     std::array<float, 3>    CentreMeters_    { 0.0f, 1.75f, 0.0f };
+    std::array<int32_t, 3>  WorldCellOrigin_ { 0, 0, 0 };
+    std::array<int32_t, 3>  PendingShiftCells_ { 0, 0, 0 };
+    bool                    PendingShiftActive_ = false;
+    SparseTileBank          WorldTileBank_   {};
     double                  SimTime_         = 0.0;
+    float                   FixedStepRateHz_ = 0.0f;
+    float                   StepAccumulatorSec_ = 0.0f;
+    bool                    IdleEarlyOutEnabled_ = false;
+    float                   IdleGraceSeconds_    = 14.0f;
+    float                   ActiveFluidTimerSec_ = 0.0f;
     FluidGpuExecutorTelemetry Telemetry_     {};
     AsyncGpuReadbackRing<std::array<float, 4>, kTripleBufferSlots> OccupancyReadbackRing_ {};
     std::vector<std::array<float, 4>> ScratchOccupancy_ {};
@@ -479,6 +525,7 @@ private:
     uint32_t                                              ProgDivergence_    = UINT32_MAX;
     uint32_t                                              ProgPressure_      = UINT32_MAX;
     uint32_t                                              ProgGradient_      = UINT32_MAX;
+    uint32_t                                              ProgShift_         = UINT32_MAX;
     uint32_t                                              ProgOccupancy_     = UINT32_MAX;
     uint32_t                                              ProgTracerUpdate_  = UINT32_MAX;
     uint32_t                                              ProgDebrisUpdate_  = UINT32_MAX;

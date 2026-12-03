@@ -1081,16 +1081,35 @@ bool SimulationViewportOverlayPass::CompositeOntoGpuViewport(
             request.RenderFeed.FluidVolume.CellSizeMeters
         };
         fu.InverseViewProjection   = invViewProj;
-        fu.CameraPositionFireLight = { request.Camera.EyeMeters[0], request.Camera.EyeMeters[1], request.Camera.EyeMeters[2], 1.6f };
+        fu.CameraPositionFireLight = {
+            request.Camera.EyeMeters[0],
+            request.Camera.EyeMeters[1],
+            request.Camera.EyeMeters[2],
+            std::max(0.0f, request.FireLightStrength)
+        };
         fu.ViewportGroundExposure  = { wF, hF, request.GroundHeightMeters, request.Exposure };
-        fu.LightDirectionIntensity = { 0.48f, 0.78f, 0.40f, 3.2f };
-        fu.LightColourAnisotropy   = { 1.00f, 0.96f, 0.90f, 0.52f };
-        fu.AlbedoDensityScale      = { 0.78f, 0.80f, 0.84f, 2.2f };
-        fu.AmbientColourAbsorption = { 0.24f, 0.29f, 0.38f, 1.35f };
-        fu.FireEmberIntensity      = { 0.95f, 0.22f, 0.03f, 2.6f };
-        fu.FireFlameThreshold      = { 1.00f, 0.56f, 0.12f, 0.45f };
-        fu.FireCoreSoftness        = { 1.00f, 0.94f, 0.76f, 0.42f };
-        fu.FireOpacitySteps        = { 1.4f, 72.0f, 12.0f, 1.0f };
+        const float sunLen = std::max(1.0e-5f, std::sqrt(
+            request.SunDirectionYUp[0] * request.SunDirectionYUp[0] +
+            request.SunDirectionYUp[1] * request.SunDirectionYUp[1] +
+            request.SunDirectionYUp[2] * request.SunDirectionYUp[2]));
+        fu.LightDirectionIntensity = {
+            request.SunDirectionYUp[0] / sunLen,
+            request.SunDirectionYUp[1] / sunLen,
+            request.SunDirectionYUp[2] / sunLen,
+            std::max(0.0f, request.SunIntensity)
+        };
+        fu.LightColourAnisotropy   = { request.SunColor[0], request.SunColor[1], request.SunColor[2], 0.56f };
+        fu.AlbedoDensityScale      = { 0.80f, 0.82f, 0.85f, 2.35f };
+        fu.AmbientColourAbsorption = { request.AmbientSkyColor[0], request.AmbientSkyColor[1], request.AmbientSkyColor[2], 1.35f };
+        fu.FireEmberIntensity      = { 0.96f, 0.24f, 0.03f, 2.85f };
+        fu.FireFlameThreshold      = { 1.00f, 0.58f, 0.12f, 0.85f };
+        fu.FireCoreSoftness        = { 1.00f, 0.95f, 0.78f, 0.55f };
+        fu.FireOpacitySteps        = {
+            1.45f,
+            std::clamp(request.FluidRaymarchSteps, 16.0f, 128.0f),
+            std::clamp(request.FluidShadowSteps, 2.0f, 16.0f),
+            1.0f
+        };
         fu.FlagsSelection          = { hasWorldSource ? 1 : 0, 0, static_cast<int32_t>(request.RenderFeed.CoordinatorTickIndex), -1 };
 
         if (FluidUbo_[slot].HostAddress != nullptr) std::memcpy(FluidUbo_[slot].HostAddress, &fu, sizeof(fu));

@@ -539,14 +539,25 @@ struct PacejkaTireSpecification
     float RCy1                      = 1.05f;    // Combined Fy shape
     float PneumaticTrailMeters      = 0.038f;   // [m] - Nominal self-aligning lever arm
 
-    // Thermal & wear dynamics
-    float TreadThermalMassJPerK     = 410.0f;   // [J/K]
-    float CarcassThermalMassJPerK   = 760.0f;   // [J/K]
-    float TreadToCarcassWPerK       = 18.0f;    // [W/K]
-    float SurfaceConvectionWPerM2K  = 46.0f;    // [W/(m^2*K)]
-    float OptimalTempK              = 358.15f;  // [K]  - 85 degC peak compound grip
-    float OverheatTempK             = 403.15f;  // [K]  - 130 degC thermal degradation
-    float ColdGripFloor             = 0.84f;    // [-]  - Minimum grip when cold (20 degC)
+    // Thermal, pneumatic pressure, rubber pyrolysis & wear dynamics
+    float ColdInflationPsi          = 33.0f;    // [psi]       - Cold gauge inflation pressure at 20 degC (293.15 K)
+    float OptimalInflationPsi       = 35.5f;    // [psi]       - Hot target gauge pressure for peak contact-patch uniformity
+    float CarcassStructuralKPa      = 38.0f;    // [kPa]       - Sidewall structural pressure contribution at 0 PSI
+    float FlashThermalMassJPerK     = 22.0f;    // [J/K]       - Thin ~0.8 mm contact-patch rubber skin mass (fast drift heating)
+    float TreadThermalMassJPerK     = 410.0f;   // [J/K]       - Bulk tread rubber thermal mass
+    float CarcassThermalMassJPerK   = 760.0f;   // [J/K]       - Steel-belt & sidewall carcass thermal mass
+    float GasThermalMassJPerK       = 95.0f;    // [J/K]       - Enclosed pressurized air cavity thermal mass
+    float FlashToTreadWPerK         = 62.0f;    // [W/K]       - Conduction from thin surface flash skin into bulk tread
+    float TreadToCarcassWPerK       = 18.0f;    // [W/K]       - Conduction from bulk tread into carcass
+    float CarcassToGasWPerK         = 14.0f;    // [W/K]       - Conduction from carcass & rim into cavity gas
+    float SurfaceConvectionWPerM2K  = 46.0f;    // [W/(m^2*K)] - Airflow cooling coefficient over exposed tread
+    float OptimalTempK              = 358.15f;  // [K]         - 85 degC peak compound grip
+    float OverheatTempK             = 403.15f;  // [K]         - 130 degC thermal degradation
+    float SmokeOnsetTempK           = 418.15f;  // [K]         - 145 degC rubber pyrolysis smoke vapor onset
+    float SmokeFullTempK            = 513.15f;  // [K]         - 240 degC dense billowing drift smoke saturation
+    float IgnitionTempK             = 613.15f;  // [K]         - 340 degC rubber auto-ignition / burnout fire onset
+    float BlowoutTempK              = 663.15f;  // [K]         - 390 degC structural carcass failure / blowout threshold
+    float ColdGripFloor             = 0.84f;    // [-]         - Minimum grip when cold (20 degC)
     float InitialTreadDepthMm       = 5.5f;     // [mm]
     float WearRateMmPerMJ           = 0.0014f;  // [mm/MJ]
     float GripLossPerMmWear         = 0.045f;   // [-/mm]

@@ -1411,6 +1411,12 @@ void VulkanWorldRenderSequence::EnsureDeviceBufferCapacity(
     if (TargetBuffer.BufferHandle != VK_NULL_HANDLE)
     {
         FlushAllAsyncDispatches();
+        if (&TargetBuffer == &GBufPosMaskBuffer || &TargetBuffer == &GBufNormAoBuffer)
+        {
+            // A later fluid composite can still be reading these borrowed buffers after the world tick retires.
+            // Synchronize only on capacity growth, never on the ordinary presentation path.
+            (void)BoundDevice->AwaitTimelineTick(BoundDevice->QueryCurrentTimelineTick(), 60000000000ull);
+        }
     }
     BoundDevice->ReleaseBuffer(TargetBuffer);
     const uint64_t PaddedBytes = std::max<uint64_t>(SafeBytes, (SafeBytes * 5ull) / 4ull);
@@ -8629,6 +8635,18 @@ VkImageView VulkanWorldRenderSequence::QueryPrimaryGBufPosMatView() const noexce
         return SurfelGiPass->AccessGBufPosMatView();
     }
     return VK_NULL_HANDLE;
+}
+
+VkBuffer VulkanWorldRenderSequence::QueryPrimaryGBufPositionBuffer() const noexcept
+{
+    return (!LastRenderedUsedSurfelGi && HasValidRadiometricPickGBuf)
+        ? GBufPosMaskBuffer.BufferHandle : VK_NULL_HANDLE;
+}
+
+VkBuffer VulkanWorldRenderSequence::QueryPrimaryGBufNormalBuffer() const noexcept
+{
+    return (!LastRenderedUsedSurfelGi && HasValidRadiometricPickGBuf)
+        ? GBufNormAoBuffer.BufferHandle : VK_NULL_HANDLE;
 }
 
 bool VulkanWorldRenderSequence::ExecuteWorldRenderDispatch(

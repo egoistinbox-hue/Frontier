@@ -231,6 +231,9 @@ int main(int ArgumentCount, char** ArgumentVector)
     std::filesystem::path ScreenshotPath      {};
     bool                  VerifyContracts     = false;
     bool                  DisableGpu          = false;
+    bool                  HeadlessWindow      = false;
+    bool                  FluidRenderingEnabled = true;
+    bool                  FluidDepthOcclusionEnabled = true;
     uint32_t              RenderCycleLimit    = 0u;
     uint32_t              OverrideWidthPx     = 0u;
     uint32_t              OverrideHeightPx    = 0u;
@@ -261,6 +264,18 @@ int main(int ArgumentCount, char** ArgumentVector)
         if (Arg == "--verify")
         {
             VerifyContracts = true;
+        }
+        else if (Arg == "--headless")
+        {
+            HeadlessWindow = true;
+        }
+        else if (Arg == "--fluid=off")
+        {
+            FluidRenderingEnabled = false;
+        }
+        else if (Arg == "--fluid-depth=off")
+        {
+            FluidDepthOcclusionEnabled = false;
         }
         else if (Arg == "--no-gpu")
         {
@@ -293,6 +308,10 @@ int main(int ArgumentCount, char** ArgumentVector)
         else if (Arg.starts_with("--screenshot="))
         {
             ScreenshotPath = std::filesystem::path(Arg.substr(13u));
+        }
+        else if (Arg.starts_with("--capture-png="))
+        {
+            ScreenshotPath = std::filesystem::path(Arg.substr(14u));
         }
         else if (Arg.starts_with("--project-root="))
         {
@@ -403,7 +422,7 @@ int main(int ArgumentCount, char** ArgumentVector)
 
     AutoSpace::AutoSpaceLifecycle Session {};
     std::string                   Diagnostic {};
-    if (!Session.Initialize(ProjectRoot, /*HeadlessWindow=*/false, Diagnostic, InitialLobby))
+    if (!Session.Initialize(ProjectRoot, HeadlessWindow, Diagnostic, InitialLobby))
     {
         std::cerr << "[AutoSpace] Initialization failed: " << Diagnostic << "\n";
         return 1;
@@ -468,6 +487,11 @@ int main(int ArgumentCount, char** ArgumentVector)
     bool GpuWorldReady   = false;
     bool PresenterReady  = false;
     bool SimOverlayReady = false;
+    VkImageView LastGpuWorldView = VK_NULL_HANDLE;
+    uint32_t LastGpuWidthPx = 0u;
+    uint32_t LastGpuHeightPx = 0u;
+    bool LastGpuFluidStackActive = false;
+    uint32_t LastGpuFluidDepthSource = 0u;
     if (!DisableGpu)
     {
         auto StartupEventPump = [&]()
@@ -797,6 +821,40 @@ int main(int ArgumentCount, char** ArgumentVector)
                ("Level_" + std::to_string(LobbyIdx) + ".png");
     };
 
+    // Screenshot/thumbnail capture reads the final GPU image, including fluid; ordinary ticks do not perform readback.
+    const auto CaptureViewportPixels = [&](std::vector<uint8_t>& Pixels, uint32_t& Width, uint32_t& Height) -> bool
+    {
+        if (PresenterReady)
+        {
+            return SwapchainPresenter.CapturePresentedRgba8(Pixels, Width, Height);
+        }
+        if (LastGpuFluidStackActive)
+        {
+            return SimOverlayPass.ReadbackLastCompositeRgba8(Pixels, Width, Height);
+        }
+        if (GpuWorldReady && SimOverlayReady && LastGpuWorldView != VK_NULL_HANDLE)
+        {
+            Frontier::SimulationSpace::SimulationViewportCompositeRequest CaptureRequest {};
+            CaptureRequest.WorldSourceView = LastGpuWorldView;
+            CaptureRequest.TargetWidthPx = LastGpuWidthPx;
+            CaptureRequest.TargetHeightPx = LastGpuHeightPx;
+            CaptureRequest.DrawFluidVolume = false;
+            CaptureRequest.DrawParticles = false;
+            CaptureRequest.DrawDeformables = false;
+            Frontier::SimulationSpace::SimulationViewportCompositeResult CaptureResult {};
+            return SimOverlayPass.CompositeOntoGpuViewport(CaptureRequest, CaptureResult) &&
+                SimOverlayPass.ReadbackLastCompositeRgba8(Pixels, Width, Height);
+        }
+        if (!LastCpuRgba8.empty() && LastCpuWidthPx > 0u && LastCpuHeightPx > 0u)
+        {
+            Pixels = LastCpuRgba8;
+            Width = LastCpuWidthPx;
+            Height = LastCpuHeightPx;
+            return true;
+        }
+        return false;
+    };
+
     auto SavePresentedThumbnailTo = [&](const std::filesystem::path& TargetPngPath) -> bool
     {
         if (TargetPngPath.empty())
@@ -806,18 +864,7 @@ int main(int ArgumentCount, char** ArgumentVector)
         std::vector<uint8_t> CaptureRgba {};
         uint32_t             CaptureW = 0u;
         uint32_t             CaptureH = 0u;
-        bool                 Captured = false;
-        if (PresenterReady)
-        {
-            Captured = SwapchainPresenter.CapturePresentedRgba8(CaptureRgba, CaptureW, CaptureH);
-        }
-        else if (!LastCpuRgba8.empty() && LastCpuWidthPx > 0u && LastCpuHeightPx > 0u)
-        {
-            CaptureRgba = LastCpuRgba8;
-            CaptureW    = LastCpuWidthPx;
-            CaptureH    = LastCpuHeightPx;
-            Captured    = true;
-        }
+        const bool Captured = CaptureViewportPixels(CaptureRgba, CaptureW, CaptureH);
         if (!Captured || CaptureW == 0u || CaptureH == 0u)
         {
             return false;
@@ -842,7 +889,7 @@ int main(int ArgumentCount, char** ArgumentVector)
     while (RuntimeLoop.QueryRunning())
     {
         const auto   NowClock = std::chrono::steady_clock::now();
-        const double WallDt   = std::clamp(
+        const double WallDt   = HeadlessWindow ? (1.0 / 60.0) : std::clamp(
             std::chrono::duration<double>(NowClock - PreviousClock).count(),
             1.0 / 240.0,
             0.05);
@@ -1604,16 +1651,26 @@ int main(int ArgumentCount, char** ArgumentVector)
                 WorldImageView != VK_NULL_HANDLE)
             {
                 VkImageView FinalPresentedView = WorldImageView;
+                LastGpuWorldView = WorldImageView;
+                LastGpuWidthPx = (TracedW > 0u) ? TracedW : RenderWidthPx;
+                LastGpuHeightPx = (TracedH > 0u) ? TracedH : RenderHeightPx;
+                LastGpuFluidStackActive = false;
+                LastGpuFluidDepthSource = 0u;
 
                 // Automatic depth-occluded half-res volumetric tyre smoke & fire composite over Frontier's live
                 // FluidVulkanGpuExecutor (3-octave Wrenninge, dual-lobe HG, pre-integrated sun transmittance,
                 // 32^3 Value+Worley erosion, SurfelGi G-Buffer occlusion, linear-HDR composite). 0.00 ms when idle!
                 const auto TyreFluidFeed = Session.InspectLobbyLifecycle().InspectHeroTyreFluidFeed();
-                if (SimOverlayReady && TyreFluidFeed.HasActiveFluid && TyreFluidFeed.GpuResident)
+                if (SimOverlayReady && FluidRenderingEnabled && TyreFluidFeed.HasActiveFluid && TyreFluidFeed.GpuResident)
                 {
                     Frontier::SimulationSpace::SimulationViewportCompositeRequest OverlayReq {};
                     OverlayReq.WorldSourceView      = WorldImageView;
-                    OverlayReq.WorldGBufPosMatView  = GpuRenderer.QueryPrimaryGBufPosMatView();
+                    OverlayReq.WorldGBufPosMatView  = FluidDepthOcclusionEnabled
+                        ? GpuRenderer.QueryPrimaryGBufPosMatView() : VK_NULL_HANDLE;
+                    OverlayReq.WorldGBufPositionBuffer = FluidDepthOcclusionEnabled
+                        ? GpuRenderer.QueryPrimaryGBufPositionBuffer() : VK_NULL_HANDLE;
+                    OverlayReq.WorldGBufNormalBuffer = FluidDepthOcclusionEnabled
+                        ? GpuRenderer.QueryPrimaryGBufNormalBuffer() : VK_NULL_HANDLE;
                     OverlayReq.TargetWidthPx        = (TracedW > 0u) ? TracedW : RenderWidthPx;
                     OverlayReq.TargetHeightPx       = (TracedH > 0u) ? TracedH : RenderHeightPx;
                     OverlayReq.HasPerspectiveCamera = true;
@@ -1648,6 +1705,8 @@ int main(int ArgumentCount, char** ArgumentVector)
                         OverlayRes.ColorImageView != VK_NULL_HANDLE)
                     {
                         FinalPresentedView = OverlayRes.ColorImageView;
+                        LastGpuFluidStackActive = true;
+                        LastGpuFluidDepthSource = OverlayRes.FluidDepthSource;
                     }
                 }
 
@@ -1732,18 +1791,7 @@ int main(int ArgumentCount, char** ArgumentVector)
         std::vector<uint8_t> CaptureRgba {};
         uint32_t             CaptureW = 0u;
         uint32_t             CaptureH = 0u;
-        bool                 Captured = false;
-        if (PresenterReady)
-        {
-            Captured = SwapchainPresenter.CapturePresentedRgba8(CaptureRgba, CaptureW, CaptureH);
-        }
-        else if (!LastCpuRgba8.empty() && LastCpuWidthPx > 0u && LastCpuHeightPx > 0u)
-        {
-            CaptureRgba = LastCpuRgba8;
-            CaptureW    = LastCpuWidthPx;
-            CaptureH    = LastCpuHeightPx;
-            Captured    = true;
-        }
+        const bool Captured = CaptureViewportPixels(CaptureRgba, CaptureW, CaptureH);
         if (Captured)
         {
             if (ScreenshotPath.has_parent_path())
@@ -1773,6 +1821,16 @@ int main(int ArgumentCount, char** ArgumentVector)
               << " Surfaces=" << Metrics.LobbyTelemetry.SurfaceInstanceCount
               << " AreaLights=" << Metrics.LobbyTelemetry.AreaLightCount
               << " IesLights=" << Metrics.LobbyTelemetry.PhotometricLightCount
+              << "\n";
+    const auto FluidTelemetry = Session.InspectLobbyLifecycle().InspectHeroTyreFluidTelemetry();
+    std::cout << "[AutoSpace Fluid] Solves=" << FluidTelemetry.FluidStepCount
+              << " Sources=" << FluidTelemetry.ActiveSourceCount
+              << " SmokeWheels=" << FluidTelemetry.ActiveSmokeWheels
+              << " FireWheels=" << FluidTelemetry.ActiveFireWheels
+              << " GpuResident=" << FluidTelemetry.GpuResident
+              << " Rendered=" << LastGpuFluidStackActive
+              << " DepthOcclusion=" << FluidDepthOcclusionEnabled
+              << " DepthSource=" << LastGpuFluidDepthSource
               << "\n";
 
     SimOverlayPass.TeardownOverlay();

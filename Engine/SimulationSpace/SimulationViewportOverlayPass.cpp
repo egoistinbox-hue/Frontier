@@ -570,7 +570,9 @@ bool SimulationViewportOverlayPass::BuildFluidComputePipelines(
         { 5u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
         { 6u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
         { 7u, VK_DESCRIPTOR_TYPE_SAMPLER,        1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
-        { 8u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }
+        { 8u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 9u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 10u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }
     };
     const std::vector<VkDescriptorSetLayoutBinding> compBindings {
         { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
@@ -579,7 +581,9 @@ bool SimulationViewportOverlayPass::BuildFluidComputePipelines(
         { 3u, VK_DESCRIPTOR_TYPE_SAMPLER,        1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
         { 4u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
         { 5u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
-        { 6u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }
+        { 6u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 7u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr },
+        { 8u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1u, VK_SHADER_STAGE_COMPUTE_BIT, nullptr }
     };
     if (!buildOne(marchSpv, "MarchFluidVolumeEntry", marchBindings, FluidMarchPipe_) ||
         !buildOne(compSpv, "CompositeFluidVolumeEntry", compBindings, FluidCompPipe_))
@@ -1374,7 +1378,14 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
     const float tanHalfFov = std::tan(std::clamp(request.PerspectiveCamera.VerticalFovRadians, 0.1f, 2.8f) * 0.5f);
     const float aspect     = static_cast<float>(TargetWidth_) / static_cast<float>(std::max(1u, TargetHeight_));
     const bool  hasGBuf    = (request.WorldGBufPosMatView != VK_NULL_HANDLE);
+    const bool BufferDepthAvailable = request.WorldGBufPositionBuffer != VK_NULL_HANDLE &&
+        request.WorldGBufNormalBuffer != VK_NULL_HANDLE;
+    const uint32_t DepthSource = hasGBuf ? 1u : (BufferDepthAvailable ? 2u : 0u);
     const VkImageView posView = hasGBuf ? request.WorldGBufPosMatView : ImgDummyGBufPos_.ViewHandle;
+    VkDescriptorBufferInfo PositionBuffer {
+        BufferDepthAvailable ? request.WorldGBufPositionBuffer : FallbackParticleBuf_.BufferHandle, 0ull, VK_WHOLE_SIZE };
+    VkDescriptorBufferInfo NormalBuffer {
+        BufferDepthAvailable ? request.WorldGBufNormalBuffer : FallbackParticleBuf_.BufferHandle, 0ull, VK_WHOLE_SIZE };
 
     FluidVolumeMarchUniformPod u {};
     u.Volume.GridBoundary = {
@@ -1391,7 +1402,7 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
     u.CamUpNear       = { basis.UpAxis.X,       basis.UpAxis.Y,       basis.UpAxis.Z,       std::max(0.02f, request.PerspectiveCamera.NearClipMeters) };
     u.CamForwardFar   = { basis.ForwardAxis.X,  basis.ForwardAxis.Y,  basis.ForwardAxis.Z,  std::max(10.0f, request.PerspectiveCamera.FarClipMeters) };
 
-    u.DimsFrameGBuf   = { TargetWidth_, TargetHeight_, static_cast<uint32_t>(request.RenderFeed.CoordinatorTickIndex), hasGBuf ? 1u : 0u };
+    u.DimsFrameGBuf   = { TargetWidth_, TargetHeight_, static_cast<uint32_t>(request.RenderFeed.CoordinatorTickIndex), DepthSource };
     u.LightGridSteps  = {
         std::max(1u, fv.SunGridCells[0]),
         std::max(1u, fv.SunGridCells[1]),
@@ -1438,7 +1449,7 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
         VkDescriptorImageInfo  iRep  { DetailRepeatSampler_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED };
         VkDescriptorImageInfo  iOut  { VK_NULL_HANDLE, ImgFluidMarchHalf_[slot].ViewHandle, VK_IMAGE_LAYOUT_GENERAL };
 
-        std::array<VkWriteDescriptorSet, 9> ws {};
+        std::array<VkWriteDescriptorSet, 11> ws {};
         ws[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 0u, 0u, 1u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &bUbo, nullptr };
         ws[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 1u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iSt,  nullptr, nullptr };
         ws[2] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 2u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iSun, nullptr, nullptr };
@@ -1448,6 +1459,8 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
         ws[6] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 6u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iDet, nullptr, nullptr };
         ws[7] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 7u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLER,        &iRep, nullptr, nullptr };
         ws[8] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 8u, 0u, 1u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  &iOut, nullptr, nullptr };
+        ws[9] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 9u, 0u, 1u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &PositionBuffer, nullptr };
+        ws[10] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidMarchSets_[slot], 10u, 0u, 1u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &NormalBuffer, nullptr };
         vkUpdateDescriptorSets(dev, static_cast<uint32_t>(ws.size()), ws.data(), 0u, nullptr);
     }
 
@@ -1460,7 +1473,7 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
         VkDescriptorImageInfo  iSun  { VK_NULL_HANDLE, sunLightView, VK_IMAGE_LAYOUT_GENERAL };
         VkDescriptorImageInfo  iDst  { VK_NULL_HANDLE, ImgFluidCompositeOut_[slot].ViewHandle, VK_IMAGE_LAYOUT_GENERAL };
 
-        std::array<VkWriteDescriptorSet, 7> ws {};
+        std::array<VkWriteDescriptorSet, 9> ws {};
         ws[0] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 0u, 0u, 1u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &bUbo, nullptr };
         ws[1] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 1u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iWld, nullptr, nullptr };
         ws[2] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 2u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iMrc, nullptr, nullptr };
@@ -1468,6 +1481,8 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
         ws[4] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 4u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iPos, nullptr, nullptr };
         ws[5] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 5u, 0u, 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  &iSun, nullptr, nullptr };
         ws[6] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 6u, 0u, 1u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  &iDst, nullptr, nullptr };
+        ws[7] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 7u, 0u, 1u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &PositionBuffer, nullptr };
+        ws[8] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, FluidCompSets_[slot], 8u, 0u, 1u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &NormalBuffer, nullptr };
         vkUpdateDescriptorSets(dev, static_cast<uint32_t>(ws.size()), ws.data(), 0u, nullptr);
     }
 
@@ -1539,6 +1554,7 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
     outResult.WidthPx           = TargetWidth_;
     outResult.HeightPx          = TargetHeight_;
     outResult.FluidPassesDrawn  = 1u;
+    outResult.FluidDepthSource  = DepthSource;
     return true;
 }
 #endif

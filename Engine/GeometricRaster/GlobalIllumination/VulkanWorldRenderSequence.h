@@ -195,6 +195,11 @@ public:
     // Returns the live Pass-1 G-Buffer world-position RGBA32F VkImageView (VK_IMAGE_LAYOUT_GENERAL) when
     // SurfelGi rendered the active frame, or VK_NULL_HANDLE otherwise (for depth-accurate volumetric smoke occlusion).
     [[nodiscard]] VkImageView QueryPrimaryGBufPosMatView() const noexcept;
+    // The portal-capable radiometric route already owns equivalent full-resolution Z-up position/normal buffers.
+    // Borrow both together for the current viewport, before the next world dispatch: normal.w carries the instance token;
+    // position.w can be zero for a valid opaque hit. Consumers must use the same viewport dimensions.
+    [[nodiscard]] VkBuffer QueryPrimaryGBufPositionBuffer() const noexcept;
+    [[nodiscard]] VkBuffer QueryPrimaryGBufNormalBuffer() const noexcept;
 
 private:
     enum PrecomputeUpdateBits : uint32_t

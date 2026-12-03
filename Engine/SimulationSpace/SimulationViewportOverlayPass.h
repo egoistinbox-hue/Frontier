@@ -48,8 +48,10 @@ struct SimulationOverlayCamera
 struct SimulationViewportCompositeRequest
 {
 #if FRONTIER_SIM_OVERLAY_HAS_VULKAN
-    VkImageView                        WorldSourceView     = VK_NULL_HANDLE; // Optional 3D World viewport image to composite over
-    VkImageView                        WorldGBufPosMatView = VK_NULL_HANDLE; // Optional SurfelGi G-Buffer (xyz=WorldPos Z-Up, w==0 sky)
+    VkImageView                        WorldSourceView         = VK_NULL_HANDLE; // [-] - Optional world viewport image
+    VkImageView                        WorldGBufPosMatView     = VK_NULL_HANDLE; // [-] - SurfelGi Z-up positions; zero w is sky
+    VkBuffer                           WorldGBufPositionBuffer = VK_NULL_HANDLE; // [-] - Borrowed radiometric Z-up positions
+    VkBuffer                           WorldGBufNormalBuffer   = VK_NULL_HANDLE; // [-] - Borrowed normals/opaque instance tokens
 #endif
     uint32_t                           TargetWidthPx    = 0u;
     uint32_t                           TargetHeightPx   = 0u;
@@ -88,6 +90,7 @@ struct SimulationViewportCompositeResult
     uint32_t    WidthPx              = 0u;
     uint32_t    HeightPx             = 0u;
     uint32_t    FluidPassesDrawn     = 0u;
+    uint32_t    FluidDepthSource     = 0u; // [ordinal] - Executed depth input: 0 none, 1 texture, 2 buffers
     uint32_t    ParticlePassesDrawn  = 0u;
     uint32_t    DeformablePassesDrawn = 0u;
 };

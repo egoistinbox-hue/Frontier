@@ -20,7 +20,7 @@ public struct FluidVolumeMarchUniformBlock
     public float4                  CamRightAspect;         // xyz = camera right (Z-Up), w = aspect (fullW / fullH)
     public float4                  CamUpNear;              // xyz = camera up (Z-Up), w = nearClip
     public float4                  CamForwardFar;          // xyz = camera forward (Z-Up), w = farClip
-    public uint4                   DimsFrameGBuf;          // x = fullW, y = fullH, z = frameIndex, w = hasGBuf (0/1)
+    public uint4                   DimsFrameGBuf;          // x = fullW, y = fullH, z = frameIndex, w = depth source (0 none, 1 texture, 2 buffers)
     public uint4                   LightGridSteps;         // xyz = half-res light grid cells, w = marchSteps
     public float4                  SunDirIntensity;        // xyz = normalized sun dir (Y-Up), w = sunIntensity
     public float4                  SunColorAnisotropy;     // xyz = sun RGB, w = anisotropy g
@@ -42,6 +42,22 @@ public struct FluidVolumeMarchUniformBlock
 [[vk::binding(8, 0)]] [format("rgba16f")] RWTexture2D<float4>      gMarchOut;   // Half-res linear HDR (inScatter.rgb, transmittance)
 
 static const float kInvPi = 0.31830988618;
+
+[[vk::binding(9, 0)]] StructuredBuffer<float4> WorldPositions;
+[[vk::binding(10, 0)]] StructuredBuffer<float4> WorldNormals;
+
+float4 LoadFluidOpaqueWorldPosition(int2 Pixel)
+{
+    if (uParams.DimsFrameGBuf.w == 2u)
+    {
+        uint Index = uint(Pixel.y) * uParams.DimsFrameGBuf.x + uint(Pixel.x);
+        float4 Position = WorldPositions[Index];
+        // Radiometric sky uses a negative position mask; opaque zero masks remain valid via normal.w's instance token.
+        bool OpaqueHit = Position.w >= 0.0 && asuint(WorldNormals[Index].w) != 0u;
+        return float4(Position.xyz, OpaqueHit ? 1.0 : 0.0);
+    }
+    return gGBufPosMat.Load(int3(Pixel, 0));
+}
 
 // Frontier Z-Up (X=fwd, Y=left, Z=up) -> Fluid Y-Up (X=fwd, Y=up, Z=-left)
 float3 WorldZUpToFluidYUp(float3 zUp)
@@ -150,7 +166,7 @@ void MarchFluidVolumeEntry(uint3 tid : SV_DispatchThreadID)
             for (uint dx = 0u; dx < 2u; ++dx)
             {
                 int2 sp = int2(min(baseX + dx, fullW - 1u), min(baseY + dy, fullH - 1u));
-                float4 pm = gGBufPosMat.Load(int3(sp, 0));
+                float4 pm = LoadFluidOpaqueWorldPosition(sp);
                 if (asuint(pm.w) != 0u)
                 {
                     float d = length(pm.xyz - camOriginZ);

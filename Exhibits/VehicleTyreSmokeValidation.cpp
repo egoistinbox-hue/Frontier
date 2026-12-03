@@ -488,7 +488,8 @@ void VerifyNativeFluidOcclusion(const std::filesystem::path& ShaderDirectory)
     uint32_t ReadHeight = 0u;
     const bool FirstStack = Optics.CompositeOntoGpuViewport(Request, Result);
     const bool FirstReadback = FirstStack && Optics.ReadbackLastCompositeRgba8(UnoccludedPixels, ReadWidth, ReadHeight);
-    Check(FirstReadback && ReadWidth == Width && ReadHeight == Height, "Native half-resolution fluid output read back at odd dimensions");
+    Check(FirstReadback && ReadWidth == Width && ReadHeight == Height && Result.FluidDepthSource == 1u,
+          "Native half-resolution fluid output read back at odd dimensions with texture-backed depth");
     const std::filesystem::path OutputDirectory = "Exhibits/Images/VehicleTyreFluid";
     if (FirstReadback)
     {
@@ -538,6 +539,40 @@ void VerifyNativeFluidOcclusion(const std::filesystem::path& ShaderDirectory)
         Check(Frontier::Codecs::WriteLosslessRgba8PngFile(OutputDirectory / "NativeFluidDepthOcclusion.png", Width, Height, OccludedPixels),
               "Depth-occluded native fluid diagnostic PNG written");
     }
+
+    auto PositionBuffer = Device.AllocateBuffer(Positions.size() * sizeof(Positions[0]), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    auto NormalBuffer = Device.AllocateBuffer(Positions.size() * sizeof(Positions[0]), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    const bool BufferDepthReady = PositionBuffer.HostAddress != nullptr && NormalBuffer.HostAddress != nullptr;
+    Check(BufferDepthReady, "Portal-route position/normal storage buffers allocated for depth parity");
+    if (BufferDepthReady)
+    {
+        auto* PositionWords = static_cast<std::array<float, 4>*>(PositionBuffer.HostAddress);
+        auto* NormalWords = static_cast<std::array<float, 4>*>(NormalBuffer.HostAddress);
+        for (size_t Pixel = 0u; Pixel < Positions.size(); ++Pixel)
+        {
+            PositionWords[Pixel] = Positions[Pixel];
+            const bool OpaqueHit = Positions[Pixel][3] != 0.0f;
+            PositionWords[Pixel][3] = OpaqueHit ? 0.0f : -1.0f;
+            // A sky position can retain a first-hit glass pick token; its negative mask must still exclude it.
+            NormalWords[Pixel] = { 0.0f, 0.0f, 1.0f, 1.0f };
+        }
+        Request.WorldGBufPosMatView = VK_NULL_HANDLE;
+        Request.WorldGBufPositionBuffer = PositionBuffer.BufferHandle;
+        Request.WorldGBufNormalBuffer = NormalBuffer.BufferHandle;
+        std::vector<uint8_t> BufferOccludedPixels {};
+        const bool BufferStack = Optics.CompositeOntoGpuViewport(Request, Result);
+        const bool BufferRead = BufferStack && Optics.ReadbackLastCompositeRgba8(BufferOccludedPixels, ReadWidth, ReadHeight);
+        Check(BufferRead && Result.FluidDepthSource == 2u, "Native buffer-backed 2x2 depth march and HDR stack read back");
+        Check(BufferRead && SecondReadback && BufferOccludedPixels == OccludedPixels,
+              "Portal-route buffers preserve opaque zero masks, ignore sky and match the SurfelGi texture result bit-exactly");
+        Request.WorldGBufPosMatView = PositionImage.ViewHandle;
+        Request.WorldGBufPositionBuffer = VK_NULL_HANDLE;
+        Request.WorldGBufNormalBuffer = VK_NULL_HANDLE;
+    }
+    if (PositionBuffer.BufferHandle != VK_NULL_HANDLE) Device.ReleaseBuffer(PositionBuffer);
+    if (NormalBuffer.BufferHandle != VK_NULL_HANDLE) Device.ReleaseBuffer(NormalBuffer);
 
     Solver.SetFixedStepRateHz(30.0f);
     Check(Solver.RelocateWorldGrid(UnusedCpuFallback, { 0.64f, 1.5f, 0.0f }, Settings.Boundary, {}), "A native rolling-window relocation is queued");

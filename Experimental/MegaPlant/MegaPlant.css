@@ -198,3 +198,9 @@ body.CleanView .TopBar,body.CleanView main>*:not(#EquipmentLabels),body.CleanVie
     .InspectorRestore{bottom:112px}
 }
 @media(max-width:370px){.ToolButton{padding:0 10px}.HeaderRight{gap:6px}.Brand>span{font-size:18px}.LevelName{font-size:7px}}
+
+/* Keep the long crane inspector operable on short displays; its caption remains reachable while scrolling. */
+.Inspector{max-height:calc(100dvh - 226px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.InspectorCaption{position:sticky;top:0;z-index:2;background:#161e1a}
+.FacilitySpecs{left:auto;right:32px;top:108px;bottom:auto;padding:10px 13px;gap:20px;background:#101913c9;border:1px solid #b2c3a222;border-radius:3px;backdrop-filter:blur(12px)}
+@media(max-width:600px){.Inspector{max-height:calc(100dvh - 270px)}}

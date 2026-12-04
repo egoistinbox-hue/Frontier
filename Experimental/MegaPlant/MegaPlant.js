@@ -156,6 +156,7 @@ function SelectEquipment(Token, Focus = false)
                 Machine.TransferClock = 0;
                 Machine[Property] = Number(Event.target.value);
                 Query(`#${Readout}`).textContent = `${Machine[Property].toFixed(1)} m`;
+                Query('#MachineOperateText').textContent = OperationText(Machine);
                 if (Paused) Announce('Machinery is paused. Press Space or Resume to move the crane.');
             });
         }
@@ -306,6 +307,7 @@ function TickMachines(Delta)
     if (Paused) return;
     SimulationSeconds += Delta;
     RenderRequested = true;
+    Renderer.shadowMap.needsUpdate = true;
     for (const Machine of Equipment)
     {
         if (!Machine.Enabled) continue;
@@ -487,6 +489,14 @@ function TickLabels()
         const Status = Paused ? 'PAUSED' : Selected.Calibration > 0 ? 'CALIBRATING' : Selected.Enabled ? 'ONLINE' : 'STANDBY';
         const StatusLabel = Query('#MachineStatus');
         if (StatusLabel) StatusLabel.textContent = Status;
+        if (Selected.Operation === 'crane' && Selected.TransferClock > 0)
+        {
+            for (const [Property, Readout] of [['Travel', 'TravelReading'], ['Traverse', 'TraverseReading'], ['Hoist', 'HoistReading']])
+            {
+                Query(`#Crane${Property}`).value = Selected[Property];
+                Query(`#${Readout}`).textContent = `${Selected[Property].toFixed(1)} m`;
+            }
+        }
     }
 }
 
@@ -757,6 +767,7 @@ async function Initialize()
     window.Ferro = {
         Ready: true, Scene, Camera, Renderer, Equipment, Architecture, Levels,
         SelectEquipment, ConfigureLevel, ConfigurePause, TickMachines,
+        QueryViewSettled: () => !Transition && !RenderRequested && Optics.QueryReady(),
         Inspect()
         {
             return {

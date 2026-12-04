@@ -1,36 +1,110 @@
-# Mega Plant — Interactive HTML Environment
+# FERRO — Interactive Mega Plant
 
-**Requested:** A separate HTML level inspired by the three supplied industrial-hangar references: enormous scale,
-realistic materials, engineering detail, interactive robots, machinery and cranes. **No people.**
+**Delivered:** [MegaPlant.html](../../MegaPlant.html), a **self-contained, offline-capable 3D factory** inspired by the three
+supplied hangar references. Four connected elevations, 16 inspectable equipment groups, original industrial geometry,
+working mechanical controls, **no people**. **71 / 71 browser checks passed.**
 
-| Scope | Implementation direction |
+## Facility
+
+| Level | Structural elevation | Main equipment / environment |
+| :--- | ---: | :--- |
+| 01 · Production hall | ±0 m | Three articulated heavy lifters, four robotic manipulators, two hydraulic presses, conveyor, autonomous cargo carts and maintenance bays. |
+| 02 · Fabrication deck | +9 m | Three guarded machining cells, two additional robotic manipulators, roller conveyor and tool-handling equipment. |
+| 03 · Engineering deck | +18 m | Eight pressure vessels and pump groups, distribution pipes, isolation valves, pressure dials, electrical equipment and a rear crosswalk. |
+| 04 · Overhead gantry | +29 m | Elevated inspection walks, connected stairs and a twin-girder travelling crane with a transverse trolley and four-fall hoist. |
+
+| Requested detail | Delivered geometry / behavior |
 | :--- | :--- |
-| Separate entry point | `MegaPlant.html`; browser-only prototype under `Experimental/MegaPlant/`. Existing AutoSpace and engine code stay untouched. |
-| Reuse | The repository's existing local Three.js and OrbitControls; existing local DM Sans / technical fonts; existing HTTP launcher. No CDN requests. |
-| Facility | Four navigable elevations in one continuous monumental manufacturing hall: production, fabrication, engineering and overhead gantry. |
-| Geometry | Original 3D lifter robots, articulated manufacturing arms, a traversing overhead crane, presses, conveyors, tanks, pipes, stairs, catwalks, cable trays, pallets and service vehicles. |
-| Visual direction | Worn graphite steel, desaturated painted machinery, safety-yellow gantries, pale overhead illumination, atmospheric depth and restrained orange/cyan indicators. |
-| Interaction | Click-to-inspect equipment, robot calibration cycles, crane travel/hoist controls, machine operation, orbit/free-flight navigation, pause, lighting and PNG capture. |
-| Detail / scope honesty | Visually engineered procedural geometry, not fabrication-ready CAD, structural certification or a safety-rated industrial simulator. |
-| Verification | Chromium/WebGL 2 initialization passed; four level views captured and inspected. Final interaction, portable-file and mobile verification underway. |
+| Robots | Segmented armour, bolts, cooling grilles, rotary bearings, hydraulic cylinders, hose bundles and articulated grippers; six-second calibration cycle. |
+| Machinery | Moving press rams, travelling conveyor cargo, rotating pump fans, moving machining heads and rotating cutters. |
+| Crane | Separate rail travel, trolley traverse and hoist controls; connected ropes; automatic lift sequence with manual interruption. |
+| Realistic industrial props | Pipe stillages with bolted flanges, cable reel, compressor, tooling benches, cabinets, racks, crates, drums, bollards and service connections. |
+| Building | Structural steel, trusses, bracing, elevated decks, stairs, guardrails, removable roof, skylights, work luminaires and floor markings. |
+| Materials / lighting | Worn metallic paint, rough steel, glazing, local environment reflections, directional PCF shadows, multisampled HDR colour, depth-based contact darkening, optical glare and atmospheric fog. |
+| No people | No human figures or human geometry authored; reference photographs are not used as a fake viewport. |
 
-Source references supplied by the user guide architectural rhythm, industrial scale and lighting; no reference screenshot
-is used as a fake 3D viewport. All facility geometry renders live in WebGL.
+## Open / Controls
 
+**Open `MegaPlant.html` directly in a current WebGL 2 browser.** No server, CDN, internet connection or installation is
+required for the delivered page. The same file is also available through the live factory preview on port **8081**.
 
-## Working Implementation — 2026-12-03
-
-| Deliverable | Result |
+| Control | Result |
 | :--- | :--- |
-| Portable page | `MegaPlant.html` embeds its complete module set, fonts and licenses; approximately 1.37 MB. |
-| Editable sources | `Experimental/MegaPlant/{MegaPlant.js,PlantGeometry.js,PlantOptics.js,MegaPlant.css}`. |
-| Rebuild | `python3 Automation/BuildMegaPlant.py`; `--check` verifies reproducibility. |
-| Equipment | 16 inspectable entries: three heavy lifters, six articulated arms, two presses, two conveyors, one travelling crane, one thermal plant and one three-cell machining group. |
-| Environment | Four structural elevations, stairs, maintenance portals, hydraulic equipment, bolted flanges, pressure dials, pipe stillages, cable reels, tool benches, compressor, cabinets, racks and autonomous carts. |
-| Rendering | Local Three.js r187, metallic/roughness materials, environment reflections, PCF directional shadows, multisampled HDR colour, depth-based contact darkening, glare and atmospheric fog. Not path-traced. |
-| Browser evidence so far | Actual Chromium screenshots inspected for production, fabrication, engineering and gantry views. Final captures will be published after equipment/mobile checks. |
-| Remaining checks | Calibration, three crane controls, machine pause/resume, picking, navigation, roof section, lighting, help/directory, PNG export, narrow layout and offline operation. |
+| Level buttons / plan sectors / `1`–`4` | Travel between the four structural elevations. |
+| Drag / right drag / scroll | Orbit / pan / zoom the real 3D camera. |
+| Explore · `W A S D`, `Q / E`, `Shift`, `Esc` | Free flight, elevation, faster movement, return to orbit; touch movement buttons on mobile. |
+| Click a machine / marker / Equipment directory | Inspect nominal specifications, focus the camera and operate the selected equipment. |
+| Crane ranges / Run lift sequence | Move the crane's three mechanisms or run a complete coupler lift/traverse/lower cycle. Manual input interrupts the sequence. |
+| Pause / `Space` | Freeze or resume machinery; camera inspection remains available. |
+| Lighting / Section / Reset / `R` | Change shift lighting, remove the roof section, restore the current level's view. |
+| Camera / Fullscreen / Help | Export the actual rendered PNG, request browser fullscreen, display navigation instructions. |
 
-Equipment capacities, pressures and positioning figures are nominal design-study specifications, not calculated or certified ratings.
-The free-flight camera is an inspection tool without walking collisions; equipment motion is kinematic, not a physics or safety simulation.
-No native engine source, AutoSpace content or fluid implementation has been changed.
+## Verification — 2026-12-03
+
+| Check | Observed result |
+| :--- | :--- |
+| Automated browser validation | **71 / 71 passed**, Chromium **158.0.8127.0**, WebGL 2 / SwiftShader. |
+| Portable operation | Loaded via `file:` with networking disabled and normal browser origin security; **zero HTTP / HTTPS / CDN requests**. |
+| Four level views | Each level reaches its prescribed camera position and selects the corresponding equipment; screenshots captured and visually inspected. |
+| Mechanical controls | Verified actual joint angles, ram displacement, cargo translation, fan/cutter rotation, crane travel, trolley position, hoist position and rope endpoints. |
+| Pause / sequence interruption | Stopped geometry holds position; resumed equipment moves; manual crane input cancels automatic motion and restores its control label. |
+| Navigation | Orbit, zoom, free-flight movement/elevation, plan selection, number shortcuts, reset, direct 3D ray picking and fullscreen handling passed. |
+| Mobile / short displays | 390 × 844 touch view, actual held-touch movement, inspector operation and level navigation passed; short-screen crane inspector remains scrollable with a reachable close control. |
+| Image export | Actual 900 × 650 drawing-buffer PNG exported successfully. |
+| Browser faults | **Zero JavaScript, shader compilation or missing-resource errors**. One optional `KHR_parallel_shader_compile` warning on software graphics; rendering and validation complete. |
+| Source checks | JavaScript syntax checks, Python compilation, reproducible HTML build check and `git diff --check` passed. |
+| Existing project isolation | No native engine, AutoSpace or fluid source changed. No Actions manually triggered. |
+
+The initial validation caught a crane-inspector overlap on short displays; its height is now bounded, with scrolling and a
+sticky caption. Validation also covers automatic crane readouts and manual sequence cancellation.
+
+### Actual browser captures
+
+![Live production hall](../../Exhibits/Images/MegaPlant/Production.png)
+
+| View | Evidence |
+| :--- | :--- |
+| Production hall | [Production.png](../../Exhibits/Images/MegaPlant/Production.png) |
+| Fabrication deck | [Fabrication.png](../../Exhibits/Images/MegaPlant/Fabrication.png) |
+| Engineering deck | [Engineering.png](../../Exhibits/Images/MegaPlant/Engineering.png) |
+| Overhead gantry / crane controls | [Gantry.png](../../Exhibits/Images/MegaPlant/Gantry.png) |
+| Articulated calibration pose | [RobotCalibration.png](../../Exhibits/Images/MegaPlant/RobotCalibration.png) |
+| Night shift | [NightShift.png](../../Exhibits/Images/MegaPlant/NightShift.png) |
+| Mobile | [MobileProduction.png](../../Exhibits/Images/MegaPlant/MobileProduction.png) |
+| Machine-readable results / HTML checksum | [Verification.json](../../Exhibits/Images/MegaPlant/Verification.json) |
+
+## Source / Reproduction
+
+| Responsibility | Existing / new location |
+| :--- | :--- |
+| Portable entry point | `MegaPlant.html` — approximately **1.37 MB**, including libraries, fonts and license notices. |
+| Original geometry / materials | `Experimental/MegaPlant/PlantGeometry.js` |
+| Navigation / equipment operation | `Experimental/MegaPlant/MegaPlant.js` |
+| Lighting / HDR display | `Experimental/MegaPlant/PlantOptics.js` |
+| Responsive appearance | `Experimental/MegaPlant/MegaPlant.css` |
+| Reused resources | Existing Three.js r187 / OrbitControls in `Experimental/ParticleEditor/Vendor/`; existing local DM Sans / Chakra Petch fonts. MIT / OFL notices embedded in the standalone page. |
+| Packaging / validation | `Automation/BuildMegaPlant.py`, `Automation/ValidateMegaPlant.mjs` |
+
+```bash
+# Rebuild the standalone page after editing its source. No npm dependency needed for packaging.
+python3 Automation/BuildMegaPlant.py
+python3 Automation/BuildMegaPlant.py --check
+
+# Optional local preview using the existing repository server.
+python3 ServeWorkbench.py 8081 MegaPlant.html
+
+# Reproduce the headless Linux browser checks. Tooling stays in ignored Build/.
+npm install --prefix Build/MegaPlantBrowser --no-audit --no-fund playwright@1.65.2 @sparticuz/chromium@158.0.0
+node Automation/ValidateMegaPlant.mjs
+```
+
+## Scope Boundaries
+
+- **Engineering-inspired visual environment, not fabrication-ready CAD.** Equipment capacities, pressures, speeds and
+  positioning figures are nominal design-study specifications, not measured or certified ratings.
+- Motion is **kinematic**, not a process, structural, rope-dynamics or industrial safety simulation. Free flight is an
+  inspection camera without walking collisions.
+- Rendering is live rasterized PBR, **not path tracing**. The original procedural scene is reference-inspired rather than a
+  pixel-for-pixel recreation of the supplied images.
+- Software graphics supplied the browser evidence. **Physical-GPU performance, other browser engines and real mobile
+  hardware were not benchmarked or certified.**

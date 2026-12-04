@@ -4,7 +4,7 @@ Every prop below is generated procedurally (no imported meshes) and stored as a 
 `.solidarc` container: TOML header, embedded component schema (all controls + conditional gates +
 colour channels), authoring parameters, and an optional baked geometry section.
 
-Generated 2026-12-04T20:54:32.867Z · 36 props · 2.62 MB total.
+Generated 2026-12-04T20:55:26.789Z · 36 props · 2.62 MB total.
 
 | Prop | Component id | Category | Params | Channels | Extents | Triangles | Built from | File |
 | --- | --- | --- | ---: | ---: | --- | ---: | --- | --- |

@@ -525,8 +525,8 @@ const dollyTrack: ComponentDefinition = {
         f('gauge', 'Gauge', 'Dimensions', 0.62, 0.4, 0.9, 0.01, { unit: 'm' }),
         f('railDiameter', 'Rail diameter', 'Dimensions', 0.05, 0.02, 0.1, 0.002, { unit: 'm' }),
         f('sleeperSpacing', 'Sleeper spacing', 'Design', 0.9, 0.3, 2, 0.05, { unit: 'm' }),
-        c('railColor', 'Rails', 'Colour', '#9aa1a8', 'polished'),
-        c('sleeperColor', 'Sleepers', 'Colour', '#2c3238', 'metal'),
+        c('railColor', 'Rails', 'Colour', '#b3b9bf', 'polished'),
+        c('sleeperColor', 'Sleepers', 'Colour', '#4a525a', 'metal'),
     ],
     channels: [],
     build: (ctx) => {

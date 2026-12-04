@@ -106,6 +106,7 @@ export function renderDefinition(definition: ComponentDefinition, options: Rende
     const right = unit(cross(forward, [0, 1, 0]));
     const up = unit(cross(right, forward));
     const light = unit([0.45, 0.9, 0.3]);
+    const rim = unit([-0.55, 0.18, -0.82]);
 
     interface Triangle {
         points: number[][];
@@ -144,7 +145,11 @@ export function renderDefinition(definition: ComponentDefinition, options: Rende
 
             const glass = channel?.finish === 'glass';
             const emissive = channel?.finish === 'emissive';
-            const shade = glass ? 1.02 : emissive ? 1.4 : 0.42 + 0.7 * Math.max(0, dot(normal, light));
+            const shade = glass
+                ? 1.08
+                : emissive
+                  ? 1.4
+                  : 0.5 + 0.66 * Math.max(0, dot(normal, light)) + 0.22 * Math.max(0, dot(normal, rim));
             const colour = base.map((value) => Math.min(255, Math.max(0, Math.round(value * shade)))) as [number, number, number];
             triangles.push({
                 points: [

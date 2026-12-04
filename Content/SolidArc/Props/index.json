@@ -1,0 +1,870 @@
+{
+  "format": "SolidArc.PropCatalogue",
+  "version": 1,
+  "generatedUtc": "2026-12-04T20:54:32.859Z",
+  "count": 36,
+  "props": [
+    {
+      "id": "ramp",
+      "name": "Access Ramp",
+      "category": "Architecture",
+      "file": "Content/SolidArc/Props/access-ramp.solidarc",
+      "description": "Straight access ramp with kerbs, cross battens and optional handrails.",
+      "parameters": 10,
+      "channels": 3,
+      "bytes": 83264,
+      "triangles": 1068,
+      "parts": 89,
+      "sizeMeters": [
+        1.25,
+        1.4,
+        4.11
+      ],
+      "kind": "generator",
+      "tags": [
+        "ramp",
+        "accessibility",
+        "slope",
+        "circulation"
+      ]
+    },
+    {
+      "id": "catwalk",
+      "name": "Catwalk",
+      "category": "Architecture",
+      "file": "Content/SolidArc/Props/catwalk.solidarc",
+      "description": "Long service walkway with grating, toe boards, hangers and continuous handrails.",
+      "parameters": 11,
+      "channels": 3,
+      "bytes": 215936,
+      "triangles": 2904,
+      "parts": 242,
+      "sizeMeters": [
+        8.12,
+        4.13,
+        0.94
+      ],
+      "kind": "generator",
+      "tags": [
+        "catwalk",
+        "walkway",
+        "industrial",
+        "access"
+      ]
+    },
+    {
+      "id": "column",
+      "name": "Column",
+      "category": "Architecture",
+      "file": "Content/SolidArc/Props/column.solidarc",
+      "description": "Classical or modern column — round, square or fluted shaft with plinth, base mouldings and capital.",
+      "parameters": 8,
+      "channels": 2,
+      "bytes": 40704,
+      "triangles": 484,
+      "parts": 7,
+      "sizeMeters": [
+        0.68,
+        3.2,
+        0.68
+      ],
+      "kind": "generator",
+      "tags": [
+        "column",
+        "pillar",
+        "structure",
+        "classical"
+      ]
+    },
+    {
+      "id": "platform",
+      "name": "Elevated Platform",
+      "category": "Architecture",
+      "file": "Content/SolidArc/Props/elevated-platform.solidarc",
+      "description": "Raised deck on braced legs with configurable guard railing on any number of sides.",
+      "parameters": 14,
+      "channels": 4,
+      "bytes": 123520,
+      "triangles": 1596,
+      "parts": 133,
+      "sizeMeters": [
+        4.04,
+        2.28,
+        2.44
+      ],
+      "kind": "generator",
+      "tags": [
+        "platform",
+        "deck",
+        "mezzanine",
+        "access"
+      ]
+    },
+    {
+      "id": "railing",
+      "name": "Guard Railing",
+      "category": "Architecture",
+      "file": "Content/SolidArc/Props/guard-railing.solidarc",
+      "description": "Free-standing guard railing module — square, tube, glass, cable or mesh infill with adjustable bay spacing.",
+      "parameters": 11,
+      "channels": 3,
+      "bytes": 18624,
+      "triangles": 156,
+      "parts": 13,
+      "sizeMeters": [
+        2.56,
+        1.08,
+        0.16
+      ],
+      "kind": "generator",
+      "tags": [
+        "railing",
+        "guardrail",
+        "handrail",
+        "safety"
+      ]
+    },
+    {
+      "id": "ladder",
+      "name": "Ladder",
+      "category": "Architecture",
+      "file": "Content/SolidArc/Props/ladder.solidarc",
+      "description": "Fixed or leaning ladder with round rungs and an optional safety cage.",
+      "parameters": 7,
+      "channels": 2,
+      "bytes": 358656,
+      "triangles": 4908,
+      "parts": 27,
+      "sizeMeters": [
+        0.58,
+        4.01,
+        0.57
+      ],
+      "kind": "generator",
+      "tags": [
+        "ladder",
+        "access",
+        "maintenance",
+        "safety"
+      ]
+    },
+    {
+      "id": "planter",
+      "name": "Planter Box",
+      "category": "Architecture",
+      "file": "Content/SolidArc/Props/planter-box.solidarc",
+      "description": "Recipe-built timber planter with rim, feet and optional soil surface — four walls generated from one wall thickness.",
+      "parameters": 10,
+      "channels": 3,
+      "bytes": 23488,
+      "triangles": 168,
+      "parts": 14,
+      "sizeMeters": [
+        1.25,
+        0.59,
+        0.54
+      ],
+      "kind": "recipe",
+      "tags": [
+        "planter",
+        "landscape",
+        "timber",
+        "recipe"
+      ]
+    },
+    {
+      "id": "arch",
+      "name": "Round Arch",
+      "category": "Architecture",
+      "file": "Content/SolidArc/Props/round-arch.solidarc",
+      "description": "Semicircular masonry arch: piers, voussoir ring, optional keystone and imposts.",
+      "parameters": 10,
+      "channels": 2,
+      "bytes": 48640,
+      "triangles": 592,
+      "parts": 20,
+      "sizeMeters": [
+        3.54,
+        3.51,
+        0.45
+      ],
+      "kind": "generator",
+      "tags": [
+        "arch",
+        "masonry",
+        "opening",
+        "portal"
+      ]
+    },
+    {
+      "id": "spiral-stair",
+      "name": "Spiral Stair",
+      "category": "Architecture",
+      "file": "Content/SolidArc/Props/spiral-stair.solidarc",
+      "description": "Helical stair around a central column with radial treads, continuous handrail and configurable sweep.",
+      "parameters": 13,
+      "channels": 3,
+      "bytes": 99328,
+      "triangles": 1272,
+      "parts": 79,
+      "sizeMeters": [
+        1.8,
+        3.77,
+        1.8
+      ],
+      "kind": "generator",
+      "tags": [
+        "stair",
+        "spiral",
+        "helical",
+        "compact"
+      ]
+    },
+    {
+      "id": "truss",
+      "name": "Steel Truss",
+      "category": "Architecture",
+      "file": "Content/SolidArc/Props/steel-truss.solidarc",
+      "description": "Parallel-chord truss beam with welded verticals and diagonals — useful for spans and gantries.",
+      "parameters": 8,
+      "channels": 2,
+      "bytes": 41728,
+      "triangles": 504,
+      "parts": 17,
+      "sizeMeters": [
+        6.04,
+        1,
+        0.26
+      ],
+      "kind": "generator",
+      "tags": [
+        "truss",
+        "structure",
+        "span",
+        "steel"
+      ]
+    },
+    {
+      "id": "stair",
+      "name": "Straight Stair",
+      "category": "Architecture",
+      "file": "Content/SolidArc/Props/straight-stair.solidarc",
+      "description": "Straight run stair with open or closed risers, stringer / closed-side / floating support, optional landing and guard railing.",
+      "parameters": 22,
+      "channels": 6,
+      "bytes": 98688,
+      "triangles": 1188,
+      "parts": 99,
+      "sizeMeters": [
+        1.22,
+        3.73,
+        3.76
+      ],
+      "kind": "generator",
+      "tags": [
+        "stair",
+        "steps",
+        "access",
+        "circulation"
+      ]
+    },
+    {
+      "id": "door",
+      "name": "Swing Door",
+      "category": "Architecture",
+      "file": "Content/SolidArc/Props/swing-door.solidarc",
+      "description": "Framed single or double leaf door with glazing, lever handle and adjustable open angle.",
+      "parameters": 15,
+      "channels": 4,
+      "bytes": 20672,
+      "triangles": 168,
+      "parts": 14,
+      "sizeMeters": [
+        1.17,
+        2.15,
+        0.49
+      ],
+      "kind": "generator",
+      "tags": [
+        "door",
+        "opening",
+        "interior",
+        "glazed"
+      ]
+    },
+    {
+      "id": "window",
+      "name": "Window",
+      "category": "Architecture",
+      "file": "Content/SolidArc/Props/window.solidarc",
+      "description": "Mullioned window with frame, transom, sill and glazing — procedural mullion count and reveal depth.",
+      "parameters": 11,
+      "channels": 3,
+      "bytes": 13632,
+      "triangles": 96,
+      "parts": 8,
+      "sizeMeters": [
+        1.74,
+        1.44,
+        0.24
+      ],
+      "kind": "generator",
+      "tags": [
+        "window",
+        "glazing",
+        "opening",
+        "facade"
+      ]
+    },
+    {
+      "id": "bench",
+      "name": "Bench",
+      "category": "Furniture",
+      "file": "Content/SolidArc/Props/bench.solidarc",
+      "description": "Public seating bench with slatted seat, optional backrest and steel or timber legs.",
+      "parameters": 9,
+      "channels": 2,
+      "bytes": 19584,
+      "triangles": 192,
+      "parts": 16,
+      "sizeMeters": [
+        1.8,
+        0.86,
+        0.53
+      ],
+      "kind": "generator",
+      "tags": [
+        "bench",
+        "seating",
+        "public",
+        "furniture"
+      ]
+    },
+    {
+      "id": "chair",
+      "name": "Chair",
+      "category": "Furniture",
+      "file": "Content/SolidArc/Props/chair.solidarc",
+      "description": "Stackable chair with four-leg, sled or pedestal frame, optional armrests.",
+      "parameters": 12,
+      "channels": 2,
+      "bytes": 16384,
+      "triangles": 132,
+      "parts": 11,
+      "sizeMeters": [
+        0.46,
+        0.86,
+        0.44
+      ],
+      "kind": "generator",
+      "tags": [
+        "chair",
+        "seat",
+        "furniture"
+      ]
+    },
+    {
+      "id": "counter",
+      "name": "Reception Counter",
+      "category": "Furniture",
+      "file": "Content/SolidArc/Props/reception-counter.solidarc",
+      "description": "Service counter with stone top, modesty panel, drawer bank and optional open shelf.",
+      "parameters": 10,
+      "channels": 3,
+      "bytes": 18432,
+      "triangles": 168,
+      "parts": 14,
+      "sizeMeters": [
+        2.2,
+        1.05,
+        0.71
+      ],
+      "kind": "generator",
+      "tags": [
+        "counter",
+        "desk",
+        "reception",
+        "furniture"
+      ]
+    },
+    {
+      "id": "shelving",
+      "name": "Shelving Unit",
+      "category": "Furniture",
+      "file": "Content/SolidArc/Props/shelving-unit.solidarc",
+      "description": "Bay shelving with adjustable shelf count, back panel and plinth — scales to any storage wall.",
+      "parameters": 11,
+      "channels": 3,
+      "bytes": 15168,
+      "triangles": 120,
+      "parts": 10,
+      "sizeMeters": [
+        1.23,
+        2,
+        0.35
+      ],
+      "kind": "generator",
+      "tags": [
+        "shelf",
+        "storage",
+        "bookcase",
+        "rack"
+      ]
+    },
+    {
+      "id": "crate",
+      "name": "Shipping Crate",
+      "category": "Furniture",
+      "file": "Content/SolidArc/Props/shipping-crate.solidarc",
+      "description": "Slatted or solid shipping crate with frame battens, feet and optional stencil band.",
+      "parameters": 11,
+      "channels": 3,
+      "bytes": 42048,
+      "triangles": 492,
+      "parts": 41,
+      "sizeMeters": [
+        0.8,
+        0.66,
+        0.6
+      ],
+      "kind": "generator",
+      "tags": [
+        "crate",
+        "box",
+        "shipping",
+        "prop"
+      ]
+    },
+    {
+      "id": "table",
+      "name": "Table",
+      "category": "Furniture",
+      "file": "Content/SolidArc/Props/table.solidarc",
+      "description": "Dining / work table with four-leg, trestle or pedestal base and optional under-shelf.",
+      "parameters": 10,
+      "channels": 2,
+      "bytes": 11200,
+      "triangles": 72,
+      "parts": 6,
+      "sizeMeters": [
+        1.88,
+        0.75,
+        0.98
+      ],
+      "kind": "generator",
+      "tags": [
+        "table",
+        "desk",
+        "furniture"
+      ]
+    },
+    {
+      "id": "workbench",
+      "name": "Workbench",
+      "category": "Furniture",
+      "file": "Content/SolidArc/Props/workbench.solidarc",
+      "description": "Recipe-built workbench: top, legs, stretchers, optional under-shelf and backboard — all dimensions are expressions.",
+      "parameters": 12,
+      "channels": 4,
+      "bytes": 20416,
+      "triangles": 108,
+      "parts": 9,
+      "sizeMeters": [
+        1.8,
+        0.9,
+        0.7
+      ],
+      "kind": "recipe",
+      "tags": [
+        "workbench",
+        "bench",
+        "workshop",
+        "recipe"
+      ]
+    },
+    {
+      "id": "bollard",
+      "name": "Bollard",
+      "category": "Industrial",
+      "file": "Content/SolidArc/Props/bollard.solidarc",
+      "description": "Impact bollard with domed or flat cap, base flange and reflective hazard bands.",
+      "parameters": 7,
+      "channels": 2,
+      "bytes": 69184,
+      "triangles": 888,
+      "parts": 5,
+      "sizeMeters": [
+        0.29,
+        1.07,
+        0.29
+      ],
+      "kind": "generator",
+      "tags": [
+        "bollard",
+        "street",
+        "safety",
+        "prop"
+      ]
+    },
+    {
+      "id": "barrier",
+      "name": "Jersey Barrier",
+      "category": "Industrial",
+      "file": "Content/SolidArc/Props/jersey-barrier.solidarc",
+      "description": "Precast traffic barrier with sloped profile, lifting eyes and reflective strips.",
+      "parameters": 8,
+      "channels": 2,
+      "bytes": 113024,
+      "triangles": 1492,
+      "parts": 5,
+      "sizeMeters": [
+        2,
+        0.83,
+        1.29
+      ],
+      "kind": "generator",
+      "tags": [
+        "barrier",
+        "traffic",
+        "concrete",
+        "safety"
+      ]
+    },
+    {
+      "id": "light-pole",
+      "name": "Light Pole",
+      "category": "Industrial",
+      "file": "Content/SolidArc/Props/light-pole.solidarc",
+      "description": "Tapered street light column with outreach arm, luminaire, base flange and optional banner brackets.",
+      "parameters": 11,
+      "channels": 3,
+      "bytes": 35648,
+      "triangles": 400,
+      "parts": 8,
+      "sizeMeters": [
+        1.96,
+        8.31,
+        0.51
+      ],
+      "kind": "generator",
+      "tags": [
+        "light",
+        "street",
+        "pole",
+        "urban"
+      ]
+    },
+    {
+      "id": "pallet-rack",
+      "name": "Pallet Rack",
+      "category": "Industrial",
+      "file": "Content/SolidArc/Props/pallet-rack.solidarc",
+      "description": "Selective pallet racking with upright frames, load beams, decking and optional pallet loads.",
+      "parameters": 12,
+      "channels": 4,
+      "bytes": 134336,
+      "triangles": 1764,
+      "parts": 147,
+      "sizeMeters": [
+        8.18,
+        5,
+        1.1
+      ],
+      "kind": "generator",
+      "tags": [
+        "rack",
+        "storage",
+        "warehouse",
+        "industrial"
+      ]
+    },
+    {
+      "id": "pipe-run",
+      "name": "Pipe Run",
+      "category": "Industrial",
+      "file": "Content/SolidArc/Props/pipe-run.solidarc",
+      "description": "Straight process pipe with flanges, supports, optional insulation and an isolation valve.",
+      "parameters": 13,
+      "channels": 4,
+      "bytes": 213504,
+      "triangles": 2856,
+      "parts": 16,
+      "sizeMeters": [
+        6.16,
+        1.32,
+        0.23
+      ],
+      "kind": "generator",
+      "tags": [
+        "pipe",
+        "process",
+        "mep",
+        "industrial"
+      ]
+    },
+    {
+      "id": "duct",
+      "name": "Rectangular Duct",
+      "category": "Industrial",
+      "file": "Content/SolidArc/Props/rectangular-duct.solidarc",
+      "description": "HVAC duct run with slip joints, hanger brackets and optional external lagging.",
+      "parameters": 12,
+      "channels": 3,
+      "bytes": 22528,
+      "triangles": 216,
+      "parts": 18,
+      "sizeMeters": [
+        4.05,
+        0.65,
+        0.74
+      ],
+      "kind": "generator",
+      "tags": [
+        "duct",
+        "hvac",
+        "mep",
+        "industrial"
+      ]
+    },
+    {
+      "id": "sign-gantry",
+      "name": "Sign Gantry",
+      "category": "Industrial",
+      "file": "Content/SolidArc/Props/sign-gantry.solidarc",
+      "description": "Overhead sign gantry with truss beam, posts, sign panel and service walkway.",
+      "parameters": 12,
+      "channels": 3,
+      "bytes": 75968,
+      "triangles": 960,
+      "parts": 31,
+      "sizeMeters": [
+        9.31,
+        7.4,
+        0.9
+      ],
+      "kind": "generator",
+      "tags": [
+        "gantry",
+        "sign",
+        "road",
+        "structure"
+      ]
+    },
+    {
+      "id": "barn-door-fresnel",
+      "name": "Barn Door Fresnel",
+      "category": "Production",
+      "file": "Content/SolidArc/Props/barn-door-fresnel.solidarc",
+      "description": "Fresnel fixture with hinged barn doors, yoke, focus knob and cable tie-off.",
+      "parameters": 8,
+      "channels": 3,
+      "bytes": 150592,
+      "triangles": 2012,
+      "parts": 15,
+      "sizeMeters": [
+        0.39,
+        0.47,
+        0.6
+      ],
+      "kind": "generator",
+      "tags": [
+        "fresnel",
+        "fixture",
+        "lighting",
+        "production"
+      ]
+    },
+    {
+      "id": "cinema-camera",
+      "name": "Cinema Camera",
+      "category": "Production",
+      "file": "Content/SolidArc/Props/cinema-camera.solidarc",
+      "description": "Large-format cinema body with lens, matte box, top handle, viewfinder and 15 mm studio rods.",
+      "parameters": 15,
+      "channels": 4,
+      "bytes": 69824,
+      "triangles": 860,
+      "parts": 24,
+      "sizeMeters": [
+        0.58,
+        0.35,
+        0.2
+      ],
+      "kind": "generator",
+      "tags": [
+        "camera",
+        "cinema",
+        "production",
+        "camera-body"
+      ]
+    },
+    {
+      "id": "dolly-carriage",
+      "name": "Dolly Carriage",
+      "category": "Production",
+      "file": "Content/SolidArc/Props/dolly-carriage.solidarc",
+      "description": "Four-wheel dolly carriage with outrigger deck, seat column, camera riser and push bar.",
+      "parameters": 11,
+      "channels": 3,
+      "bytes": 70208,
+      "triangles": 884,
+      "parts": 25,
+      "sizeMeters": [
+        1.24,
+        1.01,
+        0.82
+      ],
+      "kind": "generator",
+      "tags": [
+        "dolly",
+        "carriage",
+        "grip",
+        "production"
+      ]
+    },
+    {
+      "id": "dolly-track",
+      "name": "Dolly Track",
+      "category": "Production",
+      "file": "Content/SolidArc/Props/dolly-track.solidarc",
+      "description": "Straight or curved dolly track with steel rails, cross sleepers and levelling feet.",
+      "parameters": 9,
+      "channels": 2,
+      "bytes": 39104,
+      "triangles": 456,
+      "parts": 38,
+      "sizeMeters": [
+        6.51,
+        0.09,
+        0.88
+      ],
+      "kind": "generator",
+      "tags": [
+        "track",
+        "dolly",
+        "grip",
+        "production"
+      ]
+    },
+    {
+      "id": "fluid-head-tripod",
+      "name": "Fluid Head Tripod",
+      "category": "Production",
+      "file": "Content/SolidArc/Props/fluid-head-tripod.solidarc",
+      "description": "Three-stage tripod with spreader, levelling bowl and fluid head with pan bar.",
+      "parameters": 10,
+      "channels": 3,
+      "bytes": 92544,
+      "triangles": 1200,
+      "parts": 25,
+      "sizeMeters": [
+        1.13,
+        1.75,
+        0.99
+      ],
+      "kind": "generator",
+      "tags": [
+        "tripod",
+        "support",
+        "grip",
+        "production"
+      ]
+    },
+    {
+      "id": "led-panel",
+      "name": "LED Panel",
+      "category": "Production",
+      "file": "Content/SolidArc/Props/led-panel.solidarc",
+      "description": "Bi-colour LED soft light with yoke, barn doors, diffuser and stand receiver.",
+      "parameters": 10,
+      "channels": 3,
+      "bytes": 25664,
+      "triangles": 272,
+      "parts": 16,
+      "sizeMeters": [
+        0.86,
+        0.79,
+        0.27
+      ],
+      "kind": "generator",
+      "tags": [
+        "led",
+        "panel",
+        "lighting",
+        "production"
+      ]
+    },
+    {
+      "id": "softbox",
+      "name": "Overhead Softbox",
+      "category": "Production",
+      "file": "Content/SolidArc/Props/overhead-softbox.solidarc",
+      "description": "Rectangular softbox with diffuser, four-batten frame, speed ring and rear strobe head.",
+      "parameters": 9,
+      "channels": 3,
+      "bytes": 89088,
+      "triangles": 1156,
+      "parts": 20,
+      "sizeMeters": [
+        1.87,
+        1.26,
+        0.77
+      ],
+      "kind": "generator",
+      "tags": [
+        "softbox",
+        "modifier",
+        "lighting",
+        "production"
+      ]
+    },
+    {
+      "id": "parabolic-umbrella",
+      "name": "Parabolic Umbrella",
+      "category": "Production",
+      "file": "Content/SolidArc/Props/parabolic-umbrella.solidarc",
+      "description": "Deep parabolic modifier with ribs, centre shaft, tilt bracket and optional diffusion cover.",
+      "parameters": 8,
+      "channels": 3,
+      "bytes": 163648,
+      "triangles": 2190,
+      "parts": 22,
+      "sizeMeters": [
+        1.52,
+        1.12,
+        1.52
+      ],
+      "kind": "generator",
+      "tags": [
+        "umbrella",
+        "modifier",
+        "lighting",
+        "production"
+      ]
+    },
+    {
+      "id": "wheeled-light-stand",
+      "name": "Wheeled Light Stand",
+      "category": "Production",
+      "file": "Content/SolidArc/Props/wheeled-light-stand.solidarc",
+      "description": "Rolling combo stand with braked casters, riser column, baby pin and counterweight hook.",
+      "parameters": 8,
+      "channels": 2,
+      "bytes": 54464,
+      "triangles": 680,
+      "parts": 16,
+      "sizeMeters": [
+        0.62,
+        2.49,
+        0.72
+      ],
+      "kind": "generator",
+      "tags": [
+        "stand",
+        "grip",
+        "lighting",
+        "production"
+      ]
+    }
+  ]
+}

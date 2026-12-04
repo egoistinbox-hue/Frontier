@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="SolidArc — design procedural props and save modular parametric components as .solidarc files." />
+    <title>SolidArc · Parametric Prop Studio</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d1116'/%3E%3Cpath d='M16 5 26 11v10L16 27 6 21V11Z' fill='none' stroke='%23e5a83b' stroke-width='2'/%3E%3Cpath d='M6 11l10 6 10-6M16 17v10' fill='none' stroke='%23e5a83b' stroke-width='1.4'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand__mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32"><path d="M16 4 27 10.5v11L16 28 5 21.5v-11L16 4Z" /><path d="M5 10.5 16 17l11-6.5M16 17v11" /></svg>
+          </span>
+          <span class="brand__text">
+            <span class="brand__name">SolidArc</span>
+            <span class="brand__sub">Parametric Prop Studio</span>
+          </span>
+        </div>
+
+        <div class="docbar">
+          <input id="docTitle" class="docbar__title" type="text" spellcheck="false" aria-label="Document title" />
+          <span class="chip chip--component" id="docComponent">stair</span>
+          <span class="chip chip--format" title="Container format">.solidarc</span>
+          <span class="docbar__state" id="docState" data-tone="saved">saved</span>
+        </div>
+
+        <div class="topbar__actions">
+          <button class="btn btn--ghost" id="openButton" type="button" title="Open a .solidarc file (O)">
+            <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></svg>
+            <span>Open</span>
+          </button>
+          <button class="btn btn--ghost" id="libraryButton" type="button" title="Save to the local component library">
+            <svg viewBox="0 0 24 24"><path d="m12 4 2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 16.4 7.2 18.9l.9-5.4L4.2 9.7l5.4-.8Z" /></svg>
+            <span>Library</span>
+          </button>
+          <button class="btn btn--primary" id="saveButton" type="button" title="Save .solidarc (S)">
+            <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z" /><path d="M17 21v-8H7v8" /><path d="M7 3v5h8" /></svg>
+            <span>Save .solidarc</span>
+          </button>
+          <input id="fileInput" type="file" accept=".solidarc,application/octet-stream" hidden />
+        </div>
+
+        <button class="icon-btn" id="helpButton" type="button" title="Format & shortcuts (?)" aria-label="Format and shortcuts">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9.6 9.4A2.5 2.5 0 0 1 12 8a2.6 2.6 0 0 1 2.6 2.5c0 1-.6 1.7-1.4 2.2a2.4 2.4 0 0 0-1.2 2.1V16" /><path d="M12 19h.01" /></svg>
+        </button>
+        <button class="icon-btn topbar__drawer" id="libraryToggle" type="button" aria-label="Toggle library">
+          <svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 13 9 5 9-5" /></svg>
+        </button>
+        <button class="icon-btn topbar__drawer topbar__drawer--right" id="inspectorToggle" type="button" aria-label="Toggle inspector">
+          <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
+        </button>
+      </header>
+
+      <div class="workspace">
+        <aside class="panel panel--library" id="libraryPanel">
+          <div class="panel__head">
+            <h2>Component library</h2>
+            <span class="panel__badge" id="libraryCount">0</span>
+          </div>
+          <label class="search">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.2-3.2" /></svg>
+            <input id="searchInput" type="search" placeholder="Search props, tags, parameters…" spellcheck="false" />
+          </label>
+          <div class="chips" id="categoryChips"></div>
+          <div class="library__list" id="libraryList"></div>
+          <div class="panel__foot">
+            <span id="libraryFoot">All props are generated procedurally.</span>
+          </div>
+        </aside>
+
+        <main class="stage">
+          <div class="viewport" id="viewport"></div>
+
+          <div class="stage__tools">
+            <div class="tool-group" role="group" aria-label="Camera">
+              <button class="tool is-active" data-view="iso" type="button" title="Isometric view">ISO</button>
+              <button class="tool" data-view="front" type="button" title="Front view">FRONT</button>
+              <button class="tool" data-view="side" type="button" title="Side view">SIDE</button>
+              <button class="tool" data-view="top" type="button" title="Top view">TOP</button>
+            </div>
+            <div class="tool-group">
+              <button class="icon-btn" id="frameButton" type="button" title="Frame selection (F)">
+                <svg viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4" /></svg>
+              </button>
+              <button class="icon-btn" id="wireButton" type="button" title="Wireframe (W)">
+                <svg viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" /><path d="M12 12 4 7.5M12 12l8-4.5M12 12v9" /></svg>
+              </button>
+              <button class="icon-btn" id="gridButton" type="button" title="Grid (G)">
+                <svg viewBox="0 0 24 24"><path d="M3 9h18M3 15h18M9 3v18M15 3v18" /></svg>
+              </button>
+              <button class="icon-btn" id="spinButton" type="button" title="Turntable">
+                <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7" /><path d="M21 4v5h-5" /></svg>
+              </button>
+              <button class="icon-btn" id="shotButton" type="button" title="Download PNG snapshot">
+                <svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" /><circle cx="12" cy="13" r="3.5" /></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="stage__hud" id="stageHud"></div>
+          <div class="stage__drop" id="dropZone">Drop a <code>.solidarc</code> to open</div>
+          <div class="stage__axis" aria-hidden="true"><span class="axis axis--x">X</span><span class="axis axis--y">Y</span><span class="axis axis--z">Z</span></div>
+        </main>
+
+        <aside class="panel panel--inspector" id="inspectorPanel"></aside>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

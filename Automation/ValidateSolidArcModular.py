@@ -150,6 +150,7 @@ def main() -> int:
     parser.add_argument("--skip", action="append", default=[], help="Generator substring to skip (repeatable), e.g. 'Factory.BridgeCrane'")
     parser.add_argument("--variant", type=int, choices=[0, 1], default=-1, help="Run only default (0) or alternate (1) readings")
     parser.add_argument("--step-roundtrip", action="store_true", help="Run per-generator STEP round-trips even when filtered/skipped")
+    parser.add_argument("--skip-exhibit", action="store_true", help="Skip gate 5 when the unfiltered exhibit was already verified in this session")
     parser.add_argument("--skip-build", action="store_true", help="Do not invoke cmake --build")
     parser.add_argument("--regen-schematics", action="store_true", help="Regenerate SVG/DXF schematics instead of --check")
     parser.add_argument("--keep-reauthored", action="store_true", help="Keep timing-only .solidarc rewrites in working tree")
@@ -206,7 +207,7 @@ def main() -> int:
             return 1
 
     # 5. Mega-Factory assembled hall + close-up mechanical proofs
-    if not filtered or fast_factory:
+    if not args.skip_exhibit and (not filtered or fast_factory):
         ex_args = [str(BuildDir / "SolidArcMegaFactoryExhibit")]
         if args.cpu_only:
             ex_args.append("--cpu-only")

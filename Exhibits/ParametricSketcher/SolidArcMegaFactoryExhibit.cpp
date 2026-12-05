@@ -26,6 +26,8 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -312,6 +314,96 @@ const std::vector<HallPlacement>& PlantLayout()
 
 } // namespace
 
+
+struct BodyStyleRow
+{
+    std::string Caption;
+    std::string Matcap;
+    std::string Channel;
+};
+
+// Exact 8-corner perspective fit: guarantees every AABB corner projects inside [-Fill, +Fill] NDC
+// (FitOrbitCamera's diagonal-sphere bound leaves a flat plant hall at ~30% of the frame).
+void FitPerspectiveCameraToBounds(OrbitCamera& Cam, const Bounds3& B, double Aspect, double Fill)
+{
+    const Vector3 Centre = B.Centre();
+    Cam.Target = { Centre.X, Centre.Y, Centre.Z };
+    const double CA = std::cos(Cam.Azimuth), SA = std::sin(Cam.Azimuth);
+    const double CE = std::cos(Cam.Elevation), SE = std::sin(Cam.Elevation);
+    const Vector3 Toward  { CE * CA, CE * SA, SE };
+    const Vector3 Forward { -Toward.X, -Toward.Y, -Toward.Z };
+    const Vector3 Right   { -SA, CA, 0.0 };
+    const Vector3 Up      = Cross(Right, Forward);
+    const double TanHalf  = std::tan(0.5 * Cam.FieldOfView);
+    double Distance = 1.0, Radius = 1.0e-3;
+    for (int Mask = 0; Mask < 8; ++Mask)
+    {
+        const Vector3 Corner { (Mask & 1) ? B.High.X : B.Low.X, (Mask & 2) ? B.High.Y : B.Low.Y, (Mask & 4) ? B.High.Z : B.Low.Z };
+        const Vector3 Rel = Corner - Centre;
+        const double Z = Dot(Rel, Toward), X = std::fabs(Dot(Rel, Right)), Y = std::fabs(Dot(Rel, Up));
+        Distance = std::max({ Distance, Z + X / (Fill * TanHalf * Aspect), Z + Y / (Fill * TanHalf) });
+        Radius   = std::max(Radius, Length(Rel));
+    }
+    Cam.Distance    = Distance;
+    Cam.SceneRadius = Radius;
+}
+
+void ApplyStylesToHall(SketcherDocument& Hall, size_t BeforeCount, const std::vector<BodyStyleRow>& Styles)
+{
+    const size_t Count = std::min(Styles.size(), Hall.Regeneration.Bodies.size() - BeforeCount);
+    for (size_t K = 0; K < Count; ++K)
+    {
+        const std::string& Key = Hall.Regeneration.Bodies[BeforeCount + K].Key;
+        if (!Styles[K].Channel.empty()) Hall.Appearance.BodyColourChannels[Key] = Styles[K].Channel;
+        if (!Styles[K].Matcap.empty())  Hall.Appearance.BodyMatcaps[Key]        = Styles[K].Matcap;
+        if (!Styles[K].Caption.empty())
+        {
+            Hall.Captions[Key] = Styles[K].Caption;
+            if (BeforeCount + K < Hall.Summary.Bodies.size()) Hall.Summary.Bodies[BeforeCount + K].Caption = Styles[K].Caption;
+        }
+    }
+}
+
+std::vector<BodyStyleRow> CollectSourceStyles(const SketcherDocument& Doc)
+{
+    std::vector<BodyStyleRow> Rows;
+    for (const std::string& Key : SketcherExportBodies(Doc))
+    {
+        BodyStyleRow Row {};
+        if (const auto It = Doc.Captions.find(Key); It != Doc.Captions.end()) Row.Caption = It->second;
+        if (const auto It = Doc.Appearance.BodyMatcaps.find(Key); It != Doc.Appearance.BodyMatcaps.end()) Row.Matcap = It->second;
+        if (const auto It = Doc.Appearance.BodyColourChannels.find(Key); It != Doc.Appearance.BodyColourChannels.end()) Row.Channel = It->second;
+        if (Row.Caption.empty()) Row.Caption = SketcherBodyCaption(Doc, Key);
+        Rows.push_back(std::move(Row));
+    }
+    return Rows;
+}
+
+void WriteStyleSidecar(const std::filesystem::path& Path, const std::vector<BodyStyleRow>& Rows)
+{
+    std::ofstream Out(Path, std::ios::binary | std::ios::trunc);
+    auto Clean = [](std::string S) { for (char& C : S) if (C == '\t' || C == '\n' || C == '\r') C = ' '; return S; };
+    for (const BodyStyleRow& R : Rows) Out << Clean(R.Caption) << '\t' << Clean(R.Matcap) << '\t' << Clean(R.Channel) << '\n';
+}
+
+std::vector<BodyStyleRow> ReadStyleSidecar(const std::filesystem::path& Path)
+{
+    std::vector<BodyStyleRow> Rows;
+    std::ifstream In(Path, std::ios::binary);
+    std::string Line;
+    while (std::getline(In, Line))
+    {
+        if (!Line.empty() && Line.back() == '\r') Line.pop_back();
+        BodyStyleRow R {};
+        const size_t T0 = Line.find('\t'), T1 = T0 == std::string::npos ? std::string::npos : Line.find('\t', T0 + 1);
+        if (T0 == std::string::npos) R.Caption = Line;
+        else if (T1 == std::string::npos) { R.Caption = Line.substr(0, T0); R.Matcap = Line.substr(T0 + 1); }
+        else { R.Caption = Line.substr(0, T0); R.Matcap = Line.substr(T0 + 1, T1 - T0 - 1); R.Channel = Line.substr(T1 + 1); }
+        Rows.push_back(std::move(R));
+    }
+    return Rows;
+}
+
 void ReportUnsoundBodies(const SketcherDocument& Doc, const char* Where)
 {
     for (const SketcherBodyFigures& Fig : Doc.Summary.Bodies)
@@ -338,6 +430,7 @@ int main(int Argc, char** Argv)
 {
     bool        CpuOnly = false;
     bool        StepRoundtrip = false;
+    bool        HallOnly      = false;
     std::vector<std::string> SkipFilters {};
     std::string Filter  {};
     for (int A = 1; A < Argc; ++A)
@@ -345,6 +438,7 @@ int main(int Argc, char** Argv)
         const std::string Arg = Argv[A];
         if (Arg == "--cpu-only") CpuOnly = true;
         else if (Arg == "--step-roundtrip") StepRoundtrip = true;
+        else if (Arg == "--hall-only") HallOnly = true;
         else if (Arg == "--filter" && A + 1 < Argc) Filter = Argv[++A];
         else if (Arg == "--skip" && A + 1 < Argc) SkipFilters.emplace_back(Argv[++A]);
     }
@@ -370,12 +464,38 @@ int main(int Argc, char** Argv)
 
     SketcherDocument Hall = CreateSketcherDocument("AssembledMegaFactory");
     size_t TotalBodies = 0u;
-    const bool BuildHall = (Filter.empty() || Filter == "Factory.") && SkipFilters.empty();
+    const bool BuildHall = HallOnly || ((Filter.empty() || Filter == "Factory.") && SkipFilters.empty());
 
     for (const GeneratorExhibitSpec& Spec : ExhibitSpecs())
     {
         if (!Filter.empty() && std::string(Spec.GeneratorId).find(Filter) == std::string::npos) continue;
         if (std::any_of(SkipFilters.begin(), SkipFilters.end(), [&](const std::string& S) { return std::string(Spec.GeneratorId).find(S) != std::string::npos; })) continue;
+
+        if (HallOnly)
+        {
+            const std::string Stem = std::string(Spec.GeneratorId).substr(8);
+            const auto It = std::find_if(PlantLayout().begin(), PlantLayout().end(),
+                                         [&](const HallPlacement& P) { return std::string_view(P.GeneratorId) == Spec.GeneratorId; });
+            if (!Check(It != PlantLayout().end(), std::string("Plant layout entry for ") + Spec.GeneratorId)) return 1;
+            const SketcherStepReading Reading = ReadSketcherStepFile((WorkDir / "Steps" / (Stem + ".step")).string());
+            if (!Check(Reading.Refusal.empty(), Stem + " cached STEP read: " + Reading.Refusal)) return 1;
+            const size_t BeforeCount = Hall.Regeneration.Bodies.size();
+            const auto Imported = ImportSketcherStep(Hall, Reading);
+            if (!Check(Imported.AcceptedCondition, Stem + " cached STEP import: " + Imported.Refusal)) return 1;
+            std::vector<std::string> NewKeys;
+            for (size_t B = BeforeCount; B < Hall.Regeneration.Bodies.size(); ++B) NewKeys.push_back(Hall.Regeneration.Bodies[B].Key);
+            const double Yaw = It->YawDeg * std::numbers::pi / 180.0;
+            const double C = std::cos(Yaw), S = std::sin(Yaw);
+            AffineMapping Map {};
+            Map.ColumnX = { C, S, 0.0 }; Map.ColumnY = { -S, C, 0.0 }; Map.ColumnZ = { 0.0, 0.0, 1.0 }; Map.Shift = It->Shift;
+            const auto Placed = TransformSketcherBodies(Hall, NewKeys, Map, "Place " + Stem);
+            if (!Check(Placed.AcceptedCondition, Stem + " hall placement: " + Placed.Refusal)) return 1;
+            ApplyStylesToHall(Hall, BeforeCount, ReadStyleSidecar(WorkDir / "Steps" / (Stem + ".style.tsv")));
+            TotalBodies += NewKeys.size();
+            std::printf("[MegaFactory] cached %-22s placed bodies=%3zu\n", Stem.c_str(), NewKeys.size());
+            std::fflush(stdout);
+            continue;
+        }
 
         std::string Diag;
         SolidArcModularInstance Instance = ConstructDefaultModularInstance(Spec.GeneratorId);
@@ -502,6 +622,9 @@ int main(int Argc, char** Argv)
             Map.Shift   = It->Shift;
             const SketcherCommandOutcome Placed = TransformSketcherBodies(Hall, NewKeys, Map, "Place " + Stem);
             if (!Check(Placed.AcceptedCondition, Stem + " hall placement: " + Placed.Refusal)) return 1;
+            const auto Styles = CollectSourceStyles(Doc);
+            ApplyStylesToHall(Hall, BeforeCount, Styles);
+            WriteStyleSidecar(WorkDir / "Steps" / (Stem + ".style.tsv"), Styles);
         }
         else if (StepRoundtrip)
         {
@@ -575,13 +698,13 @@ int main(int Argc, char** Argv)
             Hero.Azimuth     = -0.92;
             Hero.Elevation   = 0.46;
             Hero.FieldOfView = 0.62;
-            FitOrbitCamera(Hero, { HallBounds.Low.X, HallBounds.Low.Y, HallBounds.Low.Z },
-                                 { HallBounds.High.X, HallBounds.High.Y, HallBounds.High.Z });
-            Hero.Distance *= 0.96;
+            FitPerspectiveCameraToBounds(Hero, HallBounds, 1920.0 / 1200.0, 0.88);
             uint32_t Fg = 0u;
-            if (!Check(RenderCameraToPng(Device, Raster, Hall, HallScene, Matcaps, Hero, 1920u, 1200u,
-                                         ImageDir / "MegaFactory_Assembled_Hero.png", true, Fg) && Fg > 150000u,
-                       "Assembled hall hero render")) return 1;
+            const bool HeroOk = RenderCameraToPng(Device, Raster, Hall, HallScene, Matcaps, Hero, 1920u, 1200u,
+                                                  ImageDir / "MegaFactory_Assembled_Hero.png", true, Fg);
+            if (!Check(HeroOk && Fg > 150000u, "Assembled hall hero render (fg=" + std::to_string(Fg) + ")")) return 1;
+            std::printf("  ↳ hall hero 1920x1200 fg=%u\n", Fg);
+            std::fflush(stdout);
 
             OrbitCamera Plan {};
             Plan.Azimuth             = -0.5 * std::numbers::pi;
@@ -592,9 +715,11 @@ int main(int Argc, char** Argv)
             Plan.SceneRadius         = 0.5 * Length(HallBounds.Span());
             Plan.Distance            = (0.56 * HallBounds.Span().X * 1200.0 / 1920.0 > 0.56 * HallBounds.Span().Y
                                         ? 0.56 * HallBounds.Span().X * 1200.0 / 1920.0 : 0.56 * HallBounds.Span().Y) / std::tan(0.31);
-            if (!Check(RenderCameraToPng(Device, Raster, Hall, HallScene, Matcaps, Plan, 1920u, 1200u,
-                                         ImageDir / "MegaFactory_Assembled_Plan.png", true, Fg) && Fg > 80000u,
-                       "Assembled hall plan render")) return 1;
+            const bool PlanOk = RenderCameraToPng(Device, Raster, Hall, HallScene, Matcaps, Plan, 1920u, 1200u,
+                                                  ImageDir / "MegaFactory_Assembled_Plan.png", true, Fg);
+            if (!Check(PlanOk && Fg > 80000u, "Assembled hall plan render (fg=" + std::to_string(Fg) + ")")) return 1;
+            std::printf("  ↳ hall plan 1920x1200 fg=%u\n", Fg);
+            std::fflush(stdout);
         }
     }
 

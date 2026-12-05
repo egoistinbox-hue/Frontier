@@ -312,9 +312,6 @@ const std::vector<HallPlacement>& PlantLayout()
     return Layout;
 }
 
-} // namespace
-
-
 struct BodyStyleRow
 {
     std::string Caption;
@@ -322,12 +319,24 @@ struct BodyStyleRow
     std::string Channel;
 };
 
-// Exact 8-corner perspective fit: guarantees every AABB corner projects inside [-Fill, +Fill] NDC
-// (FitOrbitCamera's diagonal-sphere bound leaves a flat plant hall at ~30% of the frame).
-void FitPerspectiveCameraToBounds(OrbitCamera& Cam, const Bounds3& B, double Aspect, double Fill)
+// Exact per-body-AABB silhouette perspective fit (avoids the monolithic hall AABB's empty sky corners):
+// iterates (required distance for all body corners) <-> (recentre Target on the projected NDC midpoint).
+void FitPerspectiveCameraToBodies(OrbitCamera& Cam, const SketcherScene& Scene, double Aspect, double Fill)
 {
-    const Vector3 Centre = B.Centre();
-    Cam.Target = { Centre.X, Centre.Y, Centre.Z };
+    std::vector<Vector3> Points;
+    Points.reserve(Scene.Bodies.size() * 8u);
+    Vector3 Low { +1.0e30, +1.0e30, +1.0e30 }, High { -1.0e30, -1.0e30, -1.0e30 };
+    for (const SketcherSceneBody& Body : Scene.Bodies)
+    {
+        const Bounds3 B = ComputeBodyBounds(Scene, Body);
+        if (B.Empty()) continue;
+        Low.X = std::min(Low.X, B.Low.X); Low.Y = std::min(Low.Y, B.Low.Y); Low.Z = std::min(Low.Z, B.Low.Z);
+        High.X = std::max(High.X, B.High.X); High.Y = std::max(High.Y, B.High.Y); High.Z = std::max(High.Z, B.High.Z);
+        for (int Mask = 0; Mask < 8; ++Mask)
+            Points.push_back({ (Mask & 1) ? B.High.X : B.Low.X, (Mask & 2) ? B.High.Y : B.Low.Y, (Mask & 4) ? B.High.Z : B.Low.Z });
+    }
+    if (Points.empty()) return;
+    Cam.Target = { 0.5 * (Low.X + High.X), 0.5 * (Low.Y + High.Y), 0.5 * (Low.Z + High.Z) };
     const double CA = std::cos(Cam.Azimuth), SA = std::sin(Cam.Azimuth);
     const double CE = std::cos(Cam.Elevation), SE = std::sin(Cam.Elevation);
     const Vector3 Toward  { CE * CA, CE * SA, SE };
@@ -335,17 +344,48 @@ void FitPerspectiveCameraToBounds(OrbitCamera& Cam, const Bounds3& B, double Asp
     const Vector3 Right   { -SA, CA, 0.0 };
     const Vector3 Up      = Cross(Right, Forward);
     const double TanHalf  = std::tan(0.5 * Cam.FieldOfView);
-    double Distance = 1.0, Radius = 1.0e-3;
-    for (int Mask = 0; Mask < 8; ++Mask)
+    double Distance = 1.0;
+    for (int Pass = 0; Pass < 4; ++Pass)
     {
-        const Vector3 Corner { (Mask & 1) ? B.High.X : B.Low.X, (Mask & 2) ? B.High.Y : B.Low.Y, (Mask & 4) ? B.High.Z : B.Low.Z };
-        const Vector3 Rel = Corner - Centre;
-        const double Z = Dot(Rel, Toward), X = std::fabs(Dot(Rel, Right)), Y = std::fabs(Dot(Rel, Up));
-        Distance = std::max({ Distance, Z + X / (Fill * TanHalf * Aspect), Z + Y / (Fill * TanHalf) });
-        Radius   = std::max(Radius, Length(Rel));
+        const Vector3 Target { Cam.Target[0], Cam.Target[1], Cam.Target[2] };
+        Distance = 1.0;
+        for (const Vector3& P : Points)
+        {
+            const Vector3 Rel = P - Target;
+            const double Z = Dot(Rel, Toward), X = std::fabs(Dot(Rel, Right)), Y = std::fabs(Dot(Rel, Up));
+            Distance = std::max({ Distance, Z + X / (Fill * TanHalf * Aspect), Z + Y / (Fill * TanHalf) });
+        }
+        if (Pass == 3) break;
+        double XMin = 1.0e30, XMax = -1.0e30, YMin = 1.0e30, YMax = -1.0e30;
+        for (const Vector3& P : Points)
+        {
+            const Vector3 Rel = P - Target;
+            const double Depth = std::max(1.0e-3, Distance - Dot(Rel, Toward));
+            const double XN = Dot(Rel, Right) / (Depth * TanHalf * Aspect);
+            const double YN = Dot(Rel, Up)    / (Depth * TanHalf);
+            XMin = std::min(XMin, XN); XMax = std::max(XMax, XN);
+            YMin = std::min(YMin, YN); YMax = std::max(YMax, YN);
+        }
+        const Vector3 Shift = Right * (0.5 * (XMin + XMax) * Distance * TanHalf * Aspect)
+                            + Up    * (0.5 * (YMin + YMax) * Distance * TanHalf);
+        Cam.Target = { Target.X + Shift.X, Target.Y + Shift.Y, Target.Z + Shift.Z };
     }
+    const Vector3 Centre { Cam.Target[0], Cam.Target[1], Cam.Target[2] };
+    double Radius = 1.0e-3;
+    for (const Vector3& P : Points) Radius = std::max(Radius, Length(P - Centre));
     Cam.Distance    = Distance;
     Cam.SceneRadius = Radius;
+}
+
+void MergeColourChannels(SketcherAppearance& Into, const std::vector<SketcherColourChannel>& Channels)
+{
+    for (const SketcherColourChannel& Ch : Channels)
+    {
+        const auto It = std::find_if(Into.ColourChannels.begin(), Into.ColourChannels.end(),
+                                     [&](const SketcherColourChannel& E) { return E.Name == Ch.Name; });
+        if (It == Into.ColourChannels.end()) Into.ColourChannels.push_back(Ch);
+        else *It = Ch;
+    }
 }
 
 void ApplyStylesToHall(SketcherDocument& Hall, size_t BeforeCount, const std::vector<BodyStyleRow>& Styles)
@@ -425,6 +465,8 @@ void ReportUnsoundBodies(const SketcherDocument& Doc, const char* Where)
             std::fprintf(stderr, "    finding %s %s: %s (measured=%.3e allowed=%.3e)\n", Src.Findings[I].Code, Src.Findings[I].Subject.c_str(), Src.Findings[I].Detail.c_str(), Src.Findings[I].Measured, Src.Findings[I].Allowed);
     }
 }
+
+} // namespace
 
 int main(int Argc, char** Argv)
 {
@@ -624,6 +666,7 @@ int main(int Argc, char** Argv)
             if (!Check(Placed.AcceptedCondition, Stem + " hall placement: " + Placed.Refusal)) return 1;
             const auto Styles = CollectSourceStyles(Doc);
             ApplyStylesToHall(Hall, BeforeCount, Styles);
+            MergeColourChannels(Hall.Appearance, Doc.Appearance.ColourChannels);
             WriteStyleSidecar(WorkDir / "Steps" / (Stem + ".style.tsv"), Styles);
         }
         else if (StepRoundtrip)
@@ -678,6 +721,8 @@ int main(int Argc, char** Argv)
 
     if (BuildHall)
     {
+        for (const ModularComponentDescriptor& Desc : QueryModularComponentDescriptors())
+            if (Desc.GeneratorId.rfind("Factory.", 0) == 0) MergeColourChannels(Hall.Appearance, Desc.ColourChannels);
         if (!Hall.Summary.SoundCondition) ReportUnsoundBodies(Hall, "hall");
         if (!Check(Hall.Summary.PresentCondition && Hall.Summary.SoundCondition && Hall.Summary.Bodies.size() == TotalBodies,
                    "Assembled hall manifold soundness & body conservation (" + std::to_string(Hall.Summary.Bodies.size()) +
@@ -698,10 +743,11 @@ int main(int Argc, char** Argv)
             Hero.Azimuth     = -0.92;
             Hero.Elevation   = 0.46;
             Hero.FieldOfView = 0.62;
-            FitPerspectiveCameraToBounds(Hero, HallBounds, 1920.0 / 1200.0, 0.88);
+            FitPerspectiveCameraToBodies(Hero, HallScene, 1920.0 / 1200.0, 0.90);
             uint32_t Fg = 0u;
+            // Whole-plant silhouette: the centre pixel may be open crane-bay air, so foreground coverage gates the frame.
             const bool HeroOk = RenderCameraToPng(Device, Raster, Hall, HallScene, Matcaps, Hero, 1920u, 1200u,
-                                                  ImageDir / "MegaFactory_Assembled_Hero.png", true, Fg);
+                                                  ImageDir / "MegaFactory_Assembled_Hero.png", false, Fg);
             if (!Check(HeroOk && Fg > 150000u, "Assembled hall hero render (fg=" + std::to_string(Fg) + ")")) return 1;
             std::printf("  ↳ hall hero 1920x1200 fg=%u\n", Fg);
             std::fflush(stdout);
@@ -716,7 +762,7 @@ int main(int Argc, char** Argv)
             Plan.Distance            = (0.56 * HallBounds.Span().X * 1200.0 / 1920.0 > 0.56 * HallBounds.Span().Y
                                         ? 0.56 * HallBounds.Span().X * 1200.0 / 1920.0 : 0.56 * HallBounds.Span().Y) / std::tan(0.31);
             const bool PlanOk = RenderCameraToPng(Device, Raster, Hall, HallScene, Matcaps, Plan, 1920u, 1200u,
-                                                  ImageDir / "MegaFactory_Assembled_Plan.png", true, Fg);
+                                                  ImageDir / "MegaFactory_Assembled_Plan.png", false, Fg);
             if (!Check(PlanOk && Fg > 80000u, "Assembled hall plan render (fg=" + std::to_string(Fg) + ")")) return 1;
             std::printf("  ↳ hall plan 1920x1200 fg=%u\n", Fg);
             std::fflush(stdout);

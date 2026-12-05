@@ -111,6 +111,7 @@ private:
 
     std::array<Frontier::GeometricRaster::DeviceImageResource, 2> ThermoImages {};
     std::array<Frontier::GeometricRaster::DeviceImageResource, 2> ScratchImages {};
+    std::array<Frontier::GeometricRaster::DeviceImageResource, 2> AgeImages {};
     std::array<Frontier::GeometricRaster::DeviceImageResource, 2> VelocityImages {};
     std::array<Frontier::GeometricRaster::DeviceImageResource, 2> PressureImages {};
     Frontier::GeometricRaster::DeviceImageResource CurlImage {};

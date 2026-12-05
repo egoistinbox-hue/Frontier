@@ -187,14 +187,15 @@ PlumeVramLedgerReading EvaluateFixedVramLedger(const PlumeWindowSpecification& S
     PlumeVramLedgerReading Ledger {};
     Ledger.ThermoBytes     = FineCells * BytesPerRgba16fCell * 2ull;   // ping-pong pair
     Ledger.ScratchBytes    = FineCells * BytesPerRgba16fCell * 2ull;   // MacCormack scratch pair
+    Ledger.AgeBytes        = FineCells * BytesPerRgba16fCell * 2ull;   // lifetime age pair
     Ledger.VelocityBytes   = CoarseCells * BytesPerRgba16fCell * 2ull; // ping-pong pair
     Ledger.PressureBytes   = CoarseCells * BytesPerRgba16fCell * 2ull; // ping-pong pair
     Ledger.CurlBytes       = CoarseCells * BytesPerRgba16fCell;
     Ledger.DivergenceBytes = CoarseCells * BytesPerRgba16fCell;
     Ledger.LightBytes      = CoarseCells * BytesPerRgba16fCell;
-    Ledger.TotalBytes      = Ledger.ThermoBytes + Ledger.ScratchBytes + Ledger.VelocityBytes + Ledger.PressureBytes +
+    Ledger.TotalBytes      = Ledger.ThermoBytes + Ledger.ScratchBytes + Ledger.AgeBytes + Ledger.VelocityBytes + Ledger.PressureBytes +
                              Ledger.CurlBytes + Ledger.DivergenceBytes + Ledger.LightBytes;
-    Ledger.ImageCount      = 11u;
+    Ledger.ImageCount      = 13u;
     return Ledger;
 }
 

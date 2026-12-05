@@ -68,8 +68,8 @@ void VerifyFixedVramRetirement()
     const double TotalMiB = static_cast<double>(Ledger.TotalBytes) / (1024.0 * 1024.0);
     std::cout << "  Production lattice 128x128x48 fine @ 0.20 m plus MacCormack scratch, 64x64x24 coarse @ 0.40 m: "
               << TotalMiB << " MiB across " << Ledger.ImageCount << " resident 3D images\n";
-    Check(Ledger.TotalBytes > 10ull * 1024ull * 1024ull && Ledger.TotalBytes < 34ull * 1024ull * 1024ull,
-          "Production VRAM is fixed between 10 MiB and 34 MiB (never grows with travel distance)");
+    Check(Ledger.TotalBytes > 10ull * 1024ull * 1024ull && Ledger.TotalBytes < 48ull * 1024ull * 1024ull,
+          "Production VRAM is fixed between 10 MiB and 48 MiB (never grows with travel distance)");
 
     ToroidalWindowTracker Tracker {};
     Tracker.Configure(Production, 0.0f);

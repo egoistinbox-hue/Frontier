@@ -134,11 +134,12 @@ bool PlumeVulkanSequence::Initialize(Frontier::GeometricRaster::VulkanInterchang
     ProgramDivergence     = Encoder.RegisterProgram(ShaderDirectory / "PlumeDivergence.comp.spv", ProjectionSlots, "ComputeDivergenceEntry");
     ProgramJacobi         = Encoder.RegisterProgram(ShaderDirectory / "PlumePressure.comp.spv", ProjectionSlots, "JacobiPressureEntry");
     ProgramProject        = Encoder.RegisterProgram(ShaderDirectory / "PlumeProject.comp.spv", ProjectionSlots, "ProjectVelocityEntry");
-    const std::array<VkDescriptorType, 7> MacCormackSlots {
+    const std::array<VkDescriptorType, 9> MacCormackSlots {
         VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
         VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
         VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE };
+        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE };
     ProgramMacCormackForward = Encoder.RegisterProgram(ShaderDirectory / "PlumeMacCormackForward.comp.spv", MacCormackSlots, "MacCormackForwardEntry");
     ProgramMacCormackReverse = Encoder.RegisterProgram(ShaderDirectory / "PlumeMacCormackReverse.comp.spv", MacCormackSlots, "MacCormackReverseEntry");
     ProgramMacCormackCompose = Encoder.RegisterProgram(ShaderDirectory / "PlumeMacCormackCompose.comp.spv", MacCormackSlots, "MacCormackComposeEntry");
@@ -171,12 +172,14 @@ bool PlumeVulkanSequence::Initialize(Frontier::GeometricRaster::VulkanInterchang
     }
     ScratchImages[0] = Interchange.AllocateImage3D(FineX, FineY, FineZ, VK_FORMAT_R16G16B16A16_SFLOAT, VolumeUsage, VK_IMAGE_ASPECT_COLOR_BIT);
     ScratchImages[1] = Interchange.AllocateImage3D(FineX, FineY, FineZ, VK_FORMAT_R16G16B16A16_SFLOAT, VolumeUsage, VK_IMAGE_ASPECT_COLOR_BIT);
+    AgeImages[0] = Interchange.AllocateImage3D(FineX, FineY, FineZ, VK_FORMAT_R16G16B16A16_SFLOAT, VolumeUsage, VK_IMAGE_ASPECT_COLOR_BIT);
+    AgeImages[1] = Interchange.AllocateImage3D(FineX, FineY, FineZ, VK_FORMAT_R16G16B16A16_SFLOAT, VolumeUsage, VK_IMAGE_ASPECT_COLOR_BIT);
     CurlImage       = Interchange.AllocateImage3D(CoarseX, CoarseY, CoarseZ, VK_FORMAT_R16G16B16A16_SFLOAT, VolumeUsage, VK_IMAGE_ASPECT_COLOR_BIT);
     DivergenceImage = Interchange.AllocateImage3D(CoarseX, CoarseY, CoarseZ, VK_FORMAT_R16G16B16A16_SFLOAT, VolumeUsage, VK_IMAGE_ASPECT_COLOR_BIT);
     LightImage      = Interchange.AllocateImage3D(CoarseX, CoarseY, CoarseZ, VK_FORMAT_R16G16B16A16_SFLOAT, VolumeUsage, VK_IMAGE_ASPECT_COLOR_BIT);
 
-    std::array<DeviceImageResource*, 11> VolumeImages {
-        &ThermoImages[0], &ThermoImages[1], &ScratchImages[0], &ScratchImages[1],
+    std::array<DeviceImageResource*, 13> VolumeImages {
+        &ThermoImages[0], &ThermoImages[1], &ScratchImages[0], &ScratchImages[1], &AgeImages[0], &AgeImages[1],
         &VelocityImages[0], &VelocityImages[1],
         &PressureImages[0], &PressureImages[1], &CurlImage, &DivergenceImage, &LightImage };
     for (const DeviceImageResource* Image : VolumeImages)
@@ -215,7 +218,7 @@ bool PlumeVulkanSequence::Initialize(Frontier::GeometricRaster::VulkanInterchang
         Range.baseArrayLayer = 0u;
         Range.layerCount     = 1u;
 
-        std::array<VkImageMemoryBarrier, 11> Barriers {};
+        std::array<VkImageMemoryBarrier, 13> Barriers {};
         for (std::size_t Index = 0u; Index < VolumeImages.size(); ++Index)
         {
             Barriers[Index].sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -255,6 +258,8 @@ void PlumeVulkanSequence::Finalize() noexcept
     }
     InterchangeHandle->ReleaseImage2D(ScratchImages[0]);
     InterchangeHandle->ReleaseImage2D(ScratchImages[1]);
+    InterchangeHandle->ReleaseImage2D(AgeImages[0]);
+    InterchangeHandle->ReleaseImage2D(AgeImages[1]);
     InterchangeHandle->ReleaseImage2D(CurlImage);
     InterchangeHandle->ReleaseImage2D(DivergenceImage);
     InterchangeHandle->ReleaseImage2D(LightImage);
@@ -320,7 +325,7 @@ bool PlumeVulkanSequence::Advance(float DeltaTimeSeconds, std::span<const PlumeS
     WindowBlock.StepPhysics         = { DeltaTime, 2.1f, 0.02f, 7.0f };
     WindowBlock.DissipationCooling  = { std::exp(-0.09f * DeltaTime), std::exp(-0.055f * DeltaTime), std::exp(-0.05f * DeltaTime), 0.35f };
     WindowBlock.CombustionSubgrid   = { 1.4f, 260.0f, 1.35f, WindowTracker.QueryGroundHeightZ() };
-    WindowBlock.SpongeConfiguration = { SpecificationLedger.SpongeWidthMeters, 1.1f, SpecificationLedger.EdgeFadeMeters, 0.0f };
+    WindowBlock.SpongeConfiguration = { SpecificationLedger.SpongeWidthMeters, 1.6f, SpecificationLedger.EdgeFadeMeters, 5.0f };
     WindowBlock.ChassisCentreWake   = { Chassis.Centre.X, Chassis.Centre.Y, Chassis.Centre.Z, Chassis.WakeCoupling };
     WindowBlock.ChassisAxisX        = { Chassis.AxisX.X, Chassis.AxisX.Y, Chassis.AxisX.Z, Chassis.HalfExtents.X };
     WindowBlock.ChassisAxisY        = { Chassis.AxisY.X, Chassis.AxisY.Y, Chassis.AxisY.Z, Chassis.HalfExtents.Y };
@@ -368,36 +373,42 @@ bool PlumeVulkanSequence::EncodeFluidTick(VkCommandBuffer CommandBuffer, float D
 
     // ① MacCormack thermo advection: forward semi-Lagrangian, reverse error estimate, limited correction
     {
-        const std::array<ComputeSlotDescriptor, 7> ForwardSlots {
+        const std::array<ComputeSlotDescriptor, 9> ForwardSlots {
             UniformSlot(UniformAdvectBuffer, 304ull),
             StorageBufferSlot(1u, SourceBuffer),
             SampledSlot(2u, ThermoImages[ThermoSource]),
             SampledSlot(3u, VelocityImages[VelocitySource]),
             SampledSlot(4u, ScratchImages[1]),
             SampledSlot(5u, ScratchImages[0]),
-            StorageImageSlot(6u, ScratchImages[0]) };
+            StorageImageSlot(6u, ScratchImages[0]),
+            SampledSlot(7u, AgeImages[ThermoSource]),
+            StorageImageSlot(8u, AgeImages[ThermoTarget]) };
         if (!Encoder.EncodeComputeDispatch(CommandBuffer, ProgramMacCormackForward, ForwardSlots,
                                            GroupCount(FineX, 8u), GroupCount(FineY, 8u), GroupCount(FineZ, 4u))) return false;
 
-        const std::array<ComputeSlotDescriptor, 7> ReverseSlots {
+        const std::array<ComputeSlotDescriptor, 9> ReverseSlots {
             UniformSlot(UniformAdvectBuffer, 304ull),
             StorageBufferSlot(1u, SourceBuffer),
             SampledSlot(2u, ThermoImages[ThermoSource]),
             SampledSlot(3u, VelocityImages[VelocitySource]),
             SampledSlot(4u, ScratchImages[0]),
             SampledSlot(5u, ScratchImages[1]),
-            StorageImageSlot(6u, ScratchImages[1]) };
+            StorageImageSlot(6u, ScratchImages[1]),
+            SampledSlot(7u, AgeImages[ThermoSource]),
+            StorageImageSlot(8u, AgeImages[ThermoTarget]) };
         if (!Encoder.EncodeComputeDispatch(CommandBuffer, ProgramMacCormackReverse, ReverseSlots,
                                            GroupCount(FineX, 8u), GroupCount(FineY, 8u), GroupCount(FineZ, 4u))) return false;
 
-        const std::array<ComputeSlotDescriptor, 7> ComposeSlots {
+        const std::array<ComputeSlotDescriptor, 9> ComposeSlots {
             UniformSlot(UniformAdvectBuffer, 304ull),
             StorageBufferSlot(1u, SourceBuffer),
             SampledSlot(2u, ThermoImages[ThermoSource]),
             SampledSlot(3u, VelocityImages[VelocitySource]),
             SampledSlot(4u, ScratchImages[0]),
             SampledSlot(5u, ScratchImages[1]),
-            StorageImageSlot(6u, ThermoImages[ThermoTarget]) };
+            StorageImageSlot(6u, ThermoImages[ThermoTarget]),
+            SampledSlot(7u, AgeImages[ThermoSource]),
+            StorageImageSlot(8u, AgeImages[ThermoTarget]) };
         if (!Encoder.EncodeComputeDispatch(CommandBuffer, ProgramMacCormackCompose, ComposeSlots,
                                            GroupCount(FineX, 8u), GroupCount(FineY, 8u), GroupCount(FineZ, 4u))) return false;
     }
@@ -571,7 +582,7 @@ bool PlumeVulkanSequence::RenderExhibit(const PlumeCameraReading& Camera, uint32
     WindowBlock.StepPhysics         = { 1.0f / 60.0f, 1.2f, 0.02f, 5.5f };
     WindowBlock.DissipationCooling  = { 1.0f, 1.0f, 1.0f, 0.35f };
     WindowBlock.CombustionSubgrid   = { 1.4f, 260.0f, 1.35f, WindowTracker.QueryGroundHeightZ() };
-    WindowBlock.SpongeConfiguration = { SpecificationLedger.SpongeWidthMeters, 1.1f, SpecificationLedger.EdgeFadeMeters, 0.0f };
+    WindowBlock.SpongeConfiguration = { SpecificationLedger.SpongeWidthMeters, 1.6f, SpecificationLedger.EdgeFadeMeters, 5.0f };
 
     OpticsUniformBlock OpticsHead {};
     OpticsHead.Window          = WindowBlock;

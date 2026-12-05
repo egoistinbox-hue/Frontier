@@ -20,6 +20,8 @@ struct PlumeMacCormackUniformBlock
 [[vk::binding(4, 0)]] Texture3D<float4>                            gScratchAIn;
 [[vk::binding(5, 0)]] Texture3D<float4>                            gScratchBIn;
 [[vk::binding(6, 0)]] [format("rgba16f")] RWTexture3D<float4>      gOutField;
+[[vk::binding(7, 0)]] Texture3D<float4>                            gAgeIn;
+[[vk::binding(8, 0)]] [format("rgba16f")] RWTexture3D<float4>      gAgeOut;
 
 bool QueryInsidePreviousFine(int3 WorldCell)
 {
@@ -102,6 +104,34 @@ float4 SampleCurrentScratchA(float3 WorldPosition)
     float4 BlendX10 = lerp(Corner010, Corner110, Fraction.x);
     float4 BlendX01 = lerp(Corner001, Corner101, Fraction.x);
     float4 BlendX11 = lerp(Corner011, Corner111, Fraction.x);
+    return lerp(lerp(BlendX00, BlendX10, Fraction.y), lerp(BlendX01, BlendX11, Fraction.y), Fraction.z);
+}
+
+float FetchPreviousAge(int3 WorldCell)
+{
+    if (!QueryInsidePreviousFine(WorldCell)) return 0.0;
+    int3 Slot = WrapToroidalCell3D(WorldCell, gMacCormack.Window.ThermoExtentMode.xyz);
+    return gAgeIn.Load(int4(Slot, 0)).x;
+}
+
+float SamplePreviousAge(float3 WorldPosition)
+{
+    float InversePitch = 1.0 / max(gMacCormack.Window.WindowMinPitch.w, 1.0e-5);
+    float3 LatticePosition = WorldPosition * InversePitch - 0.5;
+    int3 BaseCell = int3(floor(LatticePosition));
+    float3 Fraction = LatticePosition - float3(BaseCell);
+    float Corner000 = FetchPreviousAge(BaseCell + int3(0, 0, 0));
+    float Corner100 = FetchPreviousAge(BaseCell + int3(1, 0, 0));
+    float Corner010 = FetchPreviousAge(BaseCell + int3(0, 1, 0));
+    float Corner110 = FetchPreviousAge(BaseCell + int3(1, 1, 0));
+    float Corner001 = FetchPreviousAge(BaseCell + int3(0, 0, 1));
+    float Corner101 = FetchPreviousAge(BaseCell + int3(1, 0, 1));
+    float Corner011 = FetchPreviousAge(BaseCell + int3(0, 1, 1));
+    float Corner111 = FetchPreviousAge(BaseCell + int3(1, 1, 1));
+    float BlendX00 = lerp(Corner000, Corner100, Fraction.x);
+    float BlendX10 = lerp(Corner010, Corner110, Fraction.x);
+    float BlendX01 = lerp(Corner001, Corner101, Fraction.x);
+    float BlendX11 = lerp(Corner011, Corner111, Fraction.x);
     return lerp(lerp(BlendX00, BlendX10, Fraction.y), lerp(BlendX01, BlendX11, Fraction.y), Fraction.z);
 }
 
@@ -224,6 +254,7 @@ void MacCormackComposeEntry(uint3 DispatchThreadID : SV_DispatchThreadID)
     if (FloorSolid || QueryChassisSolidVelocity(gMacCormack.Window, WorldPosition, BodyVelocity))
     {
         gOutField[Slot] = float4(0.0, 0.0, 0.0, 0.0);
+        gAgeOut[Slot] = float4(0.0, 0.0, 0.0, 0.0);
         return;
     }
 
@@ -266,6 +297,21 @@ void MacCormackComposeEntry(uint3 DispatchThreadID : SV_DispatchThreadID)
     float CoolingRate = gMacCormack.Window.DissipationCooling.w + 0.85 * NormalisedTemperature * NormalisedTemperature * NormalisedTemperature;
     HeatKelvin *= exp(-CoolingRate * DeltaTime);
 
+    // 📝 Maximum lifetime with pre-destroy fade: every parcel dissolves smoothly between 70% and 100% of its
+    //    lifetime budget, so nothing ever reaches retirement or the window boundary still visibly dense!
+    float AdvectedAge = SamplePreviousAge(BackPosition) + DeltaTime;
+    float MaximumLifetime = gMacCormack.Window.SpongeConfiguration.w;
+    float LifetimeFade = 1.0;
+    if (MaximumLifetime > 0.01)
+    {
+        LifetimeFade = 1.0 - smoothstep(MaximumLifetime * 0.70, MaximumLifetime, AdvectedAge);
+    }
+    Rubber *= LifetimeFade;
+    Soot *= LifetimeFade;
+    Flame *= LifetimeFade;
+    HeatKelvin *= LifetimeFade;
+    float RubberBeforeInjection = Rubber;
+
     int SourceCount = gMacCormack.Window.VelocityAnchor.w;
     for (int SourceIndex = 0; SourceIndex < SourceCount; ++SourceIndex)
     {
@@ -291,6 +337,10 @@ void MacCormackComposeEntry(uint3 DispatchThreadID : SV_DispatchThreadID)
     Soot *= saturate(Soot / 0.0016);
     Flame *= saturate(Flame / 0.0022);
     if (HeatKelvin < 0.02) HeatKelvin = 0.0;
+
+    // 📝 Cell age survives only in proportion to the old mass still present; fresh injection resets it toward zero
+    float AgeRetention = clamp(RubberBeforeInjection / max(Rubber, 1.0e-5), 0.0, 1.0);
+    gAgeOut[Slot] = float4(AdvectedAge * AgeRetention, 0.0, 0.0, 0.0);
 
     gOutField[Slot] = float4(Rubber, HeatKelvin, Flame, Soot);
 }

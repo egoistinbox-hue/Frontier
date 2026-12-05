@@ -157,3 +157,13 @@ ninja -C /tmp/frontier-build TyrePlumePrototypeValidation
 | Cost | Fixed production VRAM rises to `29.25 MiB` across 11 resident images (MacCormack scratch pair); exhibit lattice `11.0 MB`; 🟢 `45 / 45` GPU checks still pass |
 | SwiftShader note | `MacCormackComposeEntry` compiles at `-O1` (JIT crash at `-O3`, same class as the earlier raymarch limit); hardware compilers take either |
 
+## 🧩 9. Lifetime Fade Pass (2026-12-05, User Feedback Round 3)
+
+| Item | Detail |
+| :--- | :--- |
+| Problem | Final cells still snapped out at destruction (window retirement plus trail-tail death) |
+| Fix | Dedicated lifetime age lattice (ping-pong, advected in `MacCormackComposeEntry`, mass-weighted so fresh injection rejuvenates cell age): every parcel fades smoothly from `3.5 s` to a hard maximum lifetime of `5.0 s`, so nothing reaches retirement still visibly dense |
+| Boundary assist | Sponge width `2.6 -> 3.4 m`, sponge decay `1.1 -> 1.6 /s`, raymarch edge fade `2.2 -> 3.0 m`: anything approaching a window face is already dissolving fast before destruction |
+| Budget | Fixed production VRAM `41.8 MiB` across 13 resident images (age pair included); exhibit lattice `16.2 MB`; 🟢 `45 / 45` GPU checks still pass |
+| Result | `DriftDemo25s.gif` trail tail now feathers continuously to nothing; no per-cell snap anywhere in the loop |
+

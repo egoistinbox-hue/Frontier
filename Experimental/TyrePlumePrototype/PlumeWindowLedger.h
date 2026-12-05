@@ -76,14 +76,15 @@ struct PlumeWindowSpecification
     PlumeInt4 FineExtentCells   { 128, 128, 48, 1 }; // [idx] - Fine thermo lattice (w unused on CPU side)
     PlumeInt4 CoarseExtentCells { 64, 64, 24, 48 };  // [idx] - Coarse velocity lattice (w = raymarch steps)
     float     FinePitchMeters   = 0.20f;             // [m] - Fine scalar pitch (coarse pitch = 2 x fine)
-    float     SpongeWidthMeters = 2.6f;              // [m] - Boundary sponge width on every window face
-    float     EdgeFadeMeters    = 2.2f;              // [m] - Raymarch spatial edge fade width
+    float     SpongeWidthMeters = 3.4f;              // [m] - Boundary sponge width on every window face
+    float     EdgeFadeMeters    = 3.0f;              // [m] - Raymarch spatial edge fade width
 };
 
 struct PlumeVramLedgerReading
 {
     uint64_t ThermoBytes    = 0ull; // [B] - Fine thermo ping-pong pair
     uint64_t ScratchBytes   = 0ull; // [B] - Fine MacCormack forward/reverse scratch pair
+    uint64_t AgeBytes       = 0ull; // [B] - Fine lifetime age ping-pong pair
     uint64_t VelocityBytes  = 0ull; // [B] - Coarse velocity ping-pong pair
     uint64_t PressureBytes  = 0ull; // [B] - Coarse pressure ping-pong pair
     uint64_t CurlBytes      = 0ull; // [B] - Coarse vorticity scratch

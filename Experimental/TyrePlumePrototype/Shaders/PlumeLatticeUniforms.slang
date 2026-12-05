@@ -240,3 +240,33 @@ float3 EvaluateControlledFlameRadiance(float flame, float heatAboveAmbientK, flo
     float intensity = radianceScale * f * (0.45 + 1.55 * tNorm * tNorm);
     return chroma * intensity;
 }
+
+float EvaluateGaussianSourceWeight(PlumeSourceEntry SourceEntry, float3 WorldPosition, float SimulationTime)
+{
+    float Radius = max(SourceEntry.PositionRadius.w, 0.08);
+    float InverseRadiusSquared = 1.0 / (Radius * Radius);
+    int ShapeCategory = int(SourceEntry.HeatFlameSootCategory.w + 0.5);
+    float Weight = 0.0;
+    if (ShapeCategory == 1)
+    {
+        float3 OffsetA = WorldPosition - (SourceEntry.PositionRadius.xyz + SourceEntry.PairOffsetWheelSpin.xyz);
+        float3 OffsetB = WorldPosition - (SourceEntry.PositionRadius.xyz - SourceEntry.PairOffsetWheelSpin.xyz);
+        Weight = 0.60 * exp(-1.75 * dot(OffsetA, OffsetA) * InverseRadiusSquared) +
+                 0.40 * exp(-1.75 * dot(OffsetB, OffsetB) * InverseRadiusSquared);
+    }
+    else
+    {
+        float3 Offset = WorldPosition - SourceEntry.PositionRadius.xyz;
+        Weight = exp(-1.75 * dot(Offset, Offset) * InverseRadiusSquared);
+    }
+    if (Weight < 1.0e-4) return 0.0;
+
+    float Jitter = saturate(SourceEntry.PairOffsetWheelSpin.w);
+    if (Jitter > 0.01)
+    {
+        float3 NoiseSample = PlumeVectorNoise(WorldPosition * (2.1 / Radius) + float3(0.0, 0.0, -SimulationTime * 2.2));
+        float Modulation = saturate(0.75 + 0.55 * NoiseSample.x);
+        Weight *= lerp(1.0, Modulation, Jitter);
+    }
+    return Weight;
+}

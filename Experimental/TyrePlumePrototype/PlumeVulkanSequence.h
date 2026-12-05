@@ -110,6 +110,7 @@ private:
     PlumeWindowSpecification                         SpecificationLedger {};
 
     std::array<Frontier::GeometricRaster::DeviceImageResource, 2> ThermoImages {};
+    std::array<Frontier::GeometricRaster::DeviceImageResource, 2> ScratchImages {};
     std::array<Frontier::GeometricRaster::DeviceImageResource, 2> VelocityImages {};
     std::array<Frontier::GeometricRaster::DeviceImageResource, 2> PressureImages {};
     Frontier::GeometricRaster::DeviceImageResource CurlImage {};
@@ -131,6 +132,9 @@ private:
 
     uint32_t ProgramAdvectVelocity = UINT32_MAX;
     uint32_t ProgramAdvectThermo   = UINT32_MAX;
+    uint32_t ProgramMacCormackForward = UINT32_MAX;
+    uint32_t ProgramMacCormackReverse = UINT32_MAX;
+    uint32_t ProgramMacCormackCompose = UINT32_MAX;
     uint32_t ProgramCurl           = UINT32_MAX;
     uint32_t ProgramVorticity      = UINT32_MAX;
     uint32_t ProgramDivergence     = UINT32_MAX;

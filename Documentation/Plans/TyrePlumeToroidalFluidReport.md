@@ -147,3 +147,13 @@ ninja -C /tmp/frontier-build TyrePlumePrototypeValidation
 | Blocky, low-FPS, linear look | Exhibit lattice was `64 x 64 x 24` at `0.30 m` with 48 march steps at 7.5 fps | Exhibit lattice raised to `96 x 96 x 32` at `0.22 m` (coarse `48 x 48 x 16` at `0.44 m`, 64 march steps, exhibit VRAM `6.47 MB`); GIF cadence `7.5 -> 10 fps` (251 frames) |
 | Result | | 🟢 `45 / 45` GPU checks still pass; `DriftDemo25s.gif` now shows a billowing, irregular, slowly-fading trail with no visible cells, no sharp tail cutoff, zero flame |
 
+## 🧩 8. MacCormack Physics Pass (2026-12-05, User Feedback Round 2)
+
+| Complaint (Repeated) | Structural Fix |
+| :--- | :--- |
+| Uniform white blob, no internal variation | MacCormack thermo advection (`PlumeMacCormack.slang`: forward semi-Lagrangian, reverse error estimate, donor-cell limited correction) replaces pure trilinear advection, restoring the gradients numerical diffusion was dissolving; ambient fill lowered (`0.32 -> 0.20`) plus rubber extinction raised (`2.6 -> 3.1`) so sun-lattice self-shadowing models darker cores |
+| Smoke hugs the ground, no kick-up | Heat self-slip coefficient raised (`0.008 -> 0.011`, cap `120 -> 220 K`), saturated-lift coefficient `0.045 -> 0.060`, buoyancy gain `1.55 -> 2.1`, movie tread kick-up `3.2 -> 4.2 m/s` |
+| Choppy low-FPS feel | GIF cadence `10 -> 15 fps` (376 frames, 67 ms per frame) |
+| Cost | Fixed production VRAM rises to `29.25 MiB` across 11 resident images (MacCormack scratch pair); exhibit lattice `11.0 MB`; 🟢 `45 / 45` GPU checks still pass |
+| SwiftShader note | `MacCormackComposeEntry` compiles at `-O1` (JIT crash at `-O3`, same class as the earlier raymarch limit); hardware compilers take either |
+

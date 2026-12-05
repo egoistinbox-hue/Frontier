@@ -83,6 +83,7 @@ struct PlumeWindowSpecification
 struct PlumeVramLedgerReading
 {
     uint64_t ThermoBytes    = 0ull; // [B] - Fine thermo ping-pong pair
+    uint64_t ScratchBytes   = 0ull; // [B] - Fine MacCormack forward/reverse scratch pair
     uint64_t VelocityBytes  = 0ull; // [B] - Coarse velocity ping-pong pair
     uint64_t PressureBytes  = 0ull; // [B] - Coarse pressure ping-pong pair
     uint64_t CurlBytes      = 0ull; // [B] - Coarse vorticity scratch

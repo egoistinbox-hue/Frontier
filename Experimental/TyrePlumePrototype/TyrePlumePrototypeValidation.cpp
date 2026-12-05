@@ -66,10 +66,10 @@ void VerifyFixedVramRetirement()
     PlumeWindowSpecification Production {};
     const auto Ledger = Frontier::TyrePlumePrototype::EvaluateFixedVramLedger(Production);
     const double TotalMiB = static_cast<double>(Ledger.TotalBytes) / (1024.0 * 1024.0);
-    std::cout << "  Production lattice 128x128x48 fine @ 0.20 m, 64x64x24 coarse @ 0.40 m: "
+    std::cout << "  Production lattice 128x128x48 fine @ 0.20 m plus MacCormack scratch, 64x64x24 coarse @ 0.40 m: "
               << TotalMiB << " MiB across " << Ledger.ImageCount << " resident 3D images\n";
-    Check(Ledger.TotalBytes > 10ull * 1024ull * 1024ull && Ledger.TotalBytes < 22ull * 1024ull * 1024ull,
-          "Production VRAM is fixed between 10 MiB and 22 MiB (never grows with travel distance)");
+    Check(Ledger.TotalBytes > 10ull * 1024ull * 1024ull && Ledger.TotalBytes < 34ull * 1024ull * 1024ull,
+          "Production VRAM is fixed between 10 MiB and 34 MiB (never grows with travel distance)");
 
     ToroidalWindowTracker Tracker {};
     Tracker.Configure(Production, 0.0f);
@@ -395,7 +395,7 @@ bool RunDriftMovie(Frontier::GeometricRaster::VulkanInterchange& Interchange,
     constexpr uint32_t MovieHeight = 360u;
     constexpr float TickSeconds    = 1.0f / 30.0f;
     constexpr int TotalTicks       = 750; // 25.0 s of sustained drift
-    constexpr int TicksPerFrame    = 3;   // 10 fps GIF cadence
+    constexpr int TicksPerFrame    = 2;   // 15 fps GIF cadence
 
     const float CircleRadius = 11.0f;
     const float Speed        = 7.0f;
@@ -436,7 +436,7 @@ bool RunDriftMovie(Frontier::GeometricRaster::VulkanInterchange& Interchange,
                 VehiclePosition.Y + Right.Y * Side + Heading.Y * -1.35f, 0.26f, 0.68f };
             Source.VelocityRubberRate = {
                 VehicleVelocity.X * 0.30f - Heading.X * 1.6f + Right.X * Side * 1.35f,
-                VehicleVelocity.Y * 0.30f - Heading.Y * 1.6f + Right.Y * Side * 1.35f, 3.2f,
+                VehicleVelocity.Y * 0.30f - Heading.Y * 1.6f + Right.Y * Side * 1.35f, 4.2f,
                 Emission.RubberRatePerSecond * 5.0f };
             Source.HeatFlameSootCategory = { Emission.HeatAboveAmbientKelvin, 0.0f, 0.0f, 1.0f };
             Source.PairOffsetWheelSpin = { Right.X * 0.26f, Right.Y * 0.26f, 0.04f, 0.65f };

@@ -96,34 +96,7 @@ float3 SampleTrilinearPrevVelocityWorld(float3 worldPos)
     return lerp(lerp(x00, x10, f.y), lerp(x01, x11, f.y), f.z);
 }
 
-float EvaluateGaussianSourceWeight(PlumeSourceEntry src, float3 worldPos, float simTime)
-{
-    float r = max(src.PositionRadius.w, 0.08);
-    float invR2 = 1.0 / (r * r);
-    int shape = int(src.HeatFlameSootCategory.w + 0.5);
-    float w = 0.0;
-    if (shape == 1)
-    {
-        float3 dA = worldPos - (src.PositionRadius.xyz + src.PairOffsetWheelSpin.xyz);
-        float3 dB = worldPos - (src.PositionRadius.xyz - src.PairOffsetWheelSpin.xyz);
-        w = 0.60 * exp(-1.75 * dot(dA, dA) * invR2) + 0.40 * exp(-1.75 * dot(dB, dB) * invR2);
-    }
-    else
-    {
-        float3 d = worldPos - src.PositionRadius.xyz;
-        w = exp(-1.75 * dot(d, d) * invR2);
-    }
-    if (w < 1.0e-4) return 0.0;
 
-    float jitter = saturate(src.PairOffsetWheelSpin.w);
-    if (jitter > 0.01)
-    {
-        float3 n = PlumeVectorNoise(worldPos * (2.1 / r) + float3(0.0, 0.0, -simTime * 2.2));
-        float mod = saturate(0.75 + 0.55 * n.x);
-        w *= lerp(1.0, mod, jitter);
-    }
-    return w;
-}
 
 //------------------------------------------------------------------------------------------------------------------------
 //                          SEQUENCE 1A: COARSE VELOCITY ADVECTION + BUOYANCY + WAKE + PRESSURE RETIRE
@@ -175,8 +148,8 @@ void AdvectVelocityEntry(uint3 dispatchThreadID : SV_DispatchThreadID)
     float soot   = thermo.w;
 
     // Saturated Boussinesq thermal lift: prevents hot tyre fire from rocketing into the sky at 100+ m/s^2!
-    float satHeat = heatK / (1.0 + 0.014 * heatK); // Asymptotes smoothly at ~71 K equivalent lift (~3.8 m/s^2 max)
-    float liftZ = gAdvect.Window.StepPhysics.y * (0.045 * satHeat + 0.85 * flame)
+    float satHeat = heatK / (1.0 + 0.014 * heatK); // Asymptotes smoothly at ~71 K equivalent lift
+    float liftZ = gAdvect.Window.StepPhysics.y * (0.060 * satHeat + 0.85 * flame)
                 - gAdvect.Window.StepPhysics.z * (rubber + 1.35 * soot);
     vel.z += liftZ * dt;
 
@@ -250,7 +223,7 @@ void AdvectThermoEntry(uint3 dispatchThreadID : SV_DispatchThreadID)
     // Sub-grid buoyant slip + curl micro-advection on fine lattice (gives crisp billowing wisps at half velocity cost!)
     float3 vCoarse = SampleTrilinearPrevVelocityWorld(worldPos);
     float4 localPrev = FetchPrevFineWorld(worldCell);
-    float subSlipZ = 0.55 * saturate(localPrev.z) + 0.008 * min(max(0.0, localPrev.y), 120.0);
+    float subSlipZ = 0.55 * saturate(localPrev.z) + 0.011 * min(max(0.0, localPrev.y), 220.0);
     float3 microCurl = (localPrev.x + localPrev.w + localPrev.z > 0.005)
         ? EvaluateSubgridCurlTurbulence(worldPos * 1.45, simTime * 1.25) * (0.38 * gAdvect.Window.CombustionSubgrid.z)
         : float3(0.0, 0.0, 0.0);

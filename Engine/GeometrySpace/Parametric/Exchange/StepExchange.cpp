@@ -505,7 +505,28 @@ StepExport WriteStep(const ModelPartition& Partition, const std::vector<BodyToke
                             AppendItem(Uses, StepWriter::Ref(Writer.Add("ORIENTED_EDGE('',*,*," + StepWriter::Ref(EdgeInstances[FinRecord.Edge.Slot]) + "," + Flag(FinRecord.Sense == Orientation::Forward) + ")")));
                             EmptyCondition = false;
                         });
-                        if (EmptyCondition) { Out.Refusal = "STEP: a face loop without edges"; return Finish(); }
+                        if (EmptyCondition)
+                        {
+                            // ISO 10303-42 degenerate bound: T2 permits a fin-less loop carrying one IsolatedVertex
+                            // (cone/sphere pole, or a collapsed sliver vertex left by an exact coplanar union). Emit a
+                            // VERTEX_LOOP (already understood by StepReading.cpp) instead of refusing an audited solid.
+                            const LoopProfile& LoopRecord = Partition.Loops.Resolve(Loop);
+                            if (!LoopRecord.IsolatedVertex.PresentCondition())
+                            {
+                                Out.Refusal = "STEP: a face loop without edges or isolated vertex";
+                                return Finish();
+                            }
+                            const VertexToken Pole = LoopRecord.IsolatedVertex;
+                            int& PoleInstance = VertexInstances[Pole.Slot];
+                            if (PoleInstance == 0)
+                            {
+                                PoleInstance = Writer.Add("VERTEX_POINT(''," + StepWriter::Ref(Writer.Point(Partition.Vertices.Resolve(Pole).Position)) + ")");
+                                ++Out.Vertices;
+                            }
+                            const int VertexLoop = Writer.Add("VERTEX_LOOP(''," + StepWriter::Ref(PoleInstance) + ")");
+                            AppendItem(Bounds, StepWriter::Ref(Writer.Add("FACE_BOUND(''," + StepWriter::Ref(VertexLoop) + "," + Flag(!VoidCondition) + ")")));
+                            continue;
+                        }
                         const int EdgeLoop = Writer.Add("EDGE_LOOP(''," + Uses + "))");
                         AppendItem(Bounds, StepWriter::Ref(Writer.Add("FACE_BOUND(''," + StepWriter::Ref(EdgeLoop) + "," + Flag(!VoidCondition) + ")")));
                     }

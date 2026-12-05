@@ -149,6 +149,7 @@ def main() -> int:
     parser.add_argument("--write-presets", action="store_true", help="Overwrite tracked Content/ presets instead of Build/Validation/ModularPresets")
     parser.add_argument("--skip", action="append", default=[], help="Generator substring to skip (repeatable), e.g. 'Factory.BridgeCrane'")
     parser.add_argument("--variant", type=int, choices=[0, 1], default=-1, help="Run only default (0) or alternate (1) readings")
+    parser.add_argument("--step-roundtrip", action="store_true", help="Run per-generator STEP round-trips even when filtered/skipped")
     parser.add_argument("--skip-build", action="store_true", help="Do not invoke cmake --build")
     parser.add_argument("--regen-schematics", action="store_true", help="Regenerate SVG/DXF schematics instead of --check")
     parser.add_argument("--keep-reauthored", action="store_true", help="Keep timing-only .solidarc rewrites in working tree")
@@ -209,6 +210,8 @@ def main() -> int:
         ex_args = [str(BuildDir / "SolidArcMegaFactoryExhibit")]
         if args.cpu_only:
             ex_args.append("--cpu-only")
+        if args.step_roundtrip:
+            ex_args.append("--step-roundtrip")
         if args.filter.startswith("Factory.") and args.filter != "Factory.":
             ex_args += ["--filter", args.filter]
         for s in args.skip:

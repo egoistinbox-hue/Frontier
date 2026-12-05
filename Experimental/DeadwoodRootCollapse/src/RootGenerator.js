@@ -1,16 +1,18 @@
-// RootGenerator.js — procedural REAL root growth (pure data, no scene graph).
+// RootGenerator.js — procedural root growth modelled on REAL surface-root systems
+// (see the reference photos: thick fluted roots radiating from a crown, creeping
+// along the soil, dipping in and out of it, forking again and again, intertwining).
 //
-// This is NOT a tube bent along a formula curve. A root here is grown the way roots
-// actually grow: a tip advances step by step, its direction a persistent random walk
-// pulled by gravity/geotropism biases, and at nodes it FORKS — daughter roots leave
-// the parent at 25–55°, thinner than the parent (Murray's law: r_parent^3 ≈ Σ r_child^3,
-// so a fork costs the parent almost nothing and daughters start at ~0.55× parent radius).
-// Radius tapers continuously to a pointed tip; the base flares where it leaves the soil.
+// Nothing here is a formula curve and nothing flies through the air in an arc.
+// A root system is GROWN: each primary root starts at a crown (underground knot),
+// pushes up through the soil, then creeps along the ground — its tip a persistent
+// random walk with sharp kinks, riding over the soil surface (target height from
+// noise), dipping below and re-emerging, and FORKING into thinner daughters
+// (Murray's law) that fork again. Roots are also hungry: strands steer toward a
+// `seek` target — the vehicle is the food source, so systems reach for its path.
 //
-// Output per eruption: a small root SYSTEM — a list of strands. Each strand is a
-// resampled centerline with per-sample radius, arc-length table and an attach point
-// (how far along its parent it forks off) so growth/collision can be revealed in
-// growth order. Deterministic per seed. Mirrors the future C++ RootGenerator 1:1.
+// Output: { kind, strands, baseRadius, totalLen } where strands are resampled
+// centerlines with per-sample radius + arc length + attachT (growth order).
+// Deterministic per seed. Mirrors the future C++ RootGenerator 1:1.
 
 import * as THREE from 'three';
 
@@ -27,16 +29,15 @@ export function makeRng(seed) {
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
-// Deterministic 1D value noise (for organic — not sinusoidal — radius/direction wobble).
+// Deterministic 1D value noise (organic wobble — never sinusoidal).
 function vnoise(x) {
   const i = Math.floor(x), f = x - i;
   const h = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
   const u = f * f * (3 - 2 * f);
-  return h(i) * (1 - u) + h(i + 1) * u; // [0,1]
+  return h(i) * (1 - u) + h(i + 1) * u;
 }
 export function noise1(x) { return vnoise(x) * 0.65 + vnoise(x * 2.13 + 7.7) * 0.35; }
 
-// Rotate a direction by `angle` around a random perpendicular axis (organic steering).
 function perturb(rng, dir, angle) {
   const axis = V3(rng() - 0.5, rng() - 0.5, rng() - 0.5).cross(dir);
   if (axis.lengthSq() < 1e-6) axis.set(1, 0, 0);
@@ -44,38 +45,47 @@ function perturb(rng, dir, angle) {
   return dir.clone().applyAxisAngle(axis, (rng() * 2 - 1) * angle);
 }
 
-// ── One strand grown tip-first ────────────────────────────────────────────────
-// cfg: { length, baseR, wander, bias(t, dir, pos) -> Vector3|null, branchProb, depth }
-// Returns raw control points + per-point radius + fork records.
+// ── One strand grown tip-first along the ground ───────────────────────────────
 function growStrand(rng, origin, dir0, cfg, forks) {
-  const step = 0.24 + rng() * 0.08;
-  const steps = Math.max(6, Math.round(cfg.length / step));
+  const step = 0.19 + rng() * 0.05;
+  const steps = Math.max(8, Math.round(cfg.length / step));
   const pts = [origin.clone()];
   const radii = [cfg.baseR];
   const dir = dir0.clone().normalize();
   let pos = origin.clone();
+  const noiseOff = rng() * 40;
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
-    // 1) persistent direction + organic wander (random walk, never a sine)
+    // persistent heading + wander, with occasional sharp kinks (real roots kink)
     dir.copy(perturb(rng, dir, cfg.wander));
-    // 2) environmental bias (gravity / surface-seeking), strength ramps with t if asked
-    const bias = cfg.bias ? cfg.bias(t, dir, pos) : null;
-    if (bias) dir.lerp(bias, cfg.biasStrength ?? 0.16).normalize();
-    // 3) advance
+    if (rng() < (cfg.kinkProb ?? 0.05)) dir.copy(perturb(rng, dir, 0.55 + rng() * 0.4));
+    // hunger: steer the tip toward the food (the vehicle / its path)
+    if (cfg.seek) {
+      const to = V3(cfg.seek.x - pos.x, 0, cfg.seek.z - pos.z);
+      if (to.lengthSq() > 0.4) dir.lerp(to.normalize(), cfg.seekStrength ?? 0.06).normalize();
+    }
+    // ride the soil: target height undulates with noise; the root dips under and
+    // re-emerges (sub-surface points are simply hidden by the ground plane)
+    const dist = i * step;
+    const targetY = 0.02 + 0.20 * noise1(dist * 0.33 + noiseOff) - (noise1(dist * 0.11 + noiseOff * 2) > 0.78 ? 0.38 : 0);
+    const dy = Math.max(-0.75, Math.min(0.75, (targetY - pos.y) * 2.0));
+    dir.y = dir.y * 0.62 + dy * 0.38;
+    dir.normalize();
     pos = pos.clone().addScaledVector(dir, step);
     pts.push(pos.clone());
-    // radius: continuous taper to a pointed tip; slight mid swell where forks leave
-    radii.push(Math.max(0.010, cfg.baseR * Math.pow(1 - t, 0.78) + 0.010));
-    // 4) fork? daughters are recorded, grown after the parent finishes
-    if (cfg.depth < 2 && i > 2 && i < steps - 3 && radii[i] > 0.045 && rng() < cfg.branchProb) {
+    // radius: continuous taper + organic swell, to a pointed tip
+    const taper = Math.pow(1 - t, 0.70);
+    radii.push(Math.max(0.010, (cfg.baseR * taper + 0.010) * (0.90 + 0.20 * noise1(i * 0.8 + noiseOff))));
+    // fork into a thinner daughter (Murray-ish), biased to keep creeping/seeking
+    if (cfg.depth < 2 && i > 2 && i < steps - 3 && radii[i] > 0.04 && rng() < cfg.branchProb) {
       const side = rng() > 0.5 ? 1 : -1;
-      const axis = V3(side, 0.15 * (rng() - 0.5), (rng() - 0.5) * 0.4).cross(dir).normalize();
-      const childDir = dir.clone().applyAxisAngle(axis.lengthSq() > 0.1 ? axis : V3(1, 0, 0),
-        (25 + rng() * 30) * Math.PI / 180);
+      const axis = V3(side, 0.1 * (rng() - 0.5), (rng() - 0.5) * 0.3).cross(dir);
+      const childDir = dir.clone().applyAxisAngle(
+        axis.lengthSq() > 0.05 ? axis.normalize() : V3(1, 0, 0), (20 + rng() * 28) * Math.PI / 180);
       forks.push({
-        atIndex: i, atPos: pos.clone(), dir: childDir,
-        baseR: radii[i] * (0.50 + rng() * 0.14),          // Murray-ish thinning
-        length: cfg.length * (0.34 + rng() * 0.30) * (1 - t * 0.4),
+        atIndex: i, atPos: pos.clone(), dir: childDir, parentSteps: steps,
+        baseR: radii[i] * (0.48 + rng() * 0.16),
+        length: cfg.length * (0.30 + rng() * 0.32) * (1 - t * 0.35),
         depth: cfg.depth + 1,
       });
     }
@@ -83,145 +93,106 @@ function growStrand(rng, origin, dir0, cfg, forks) {
   return { pts, radii };
 }
 
-// Resample a raw strand onto evenly spaced samples (smooth curve through the grown
-// points — growth is jagged at step scale, real roots are not), carrying radius along.
-function resample(raw, spacing = 0.16) {
-  const curve = new THREE.CatmullRomCurve3(raw.pts, false, 'centripetal', 0.1);
-  const approxLen = curve.getLength();
-  const n = Math.max(4, Math.min(72, Math.ceil(approxLen / spacing)));
-  const pts = curve.getSpacedPoints(n);
-  // radius at arc fraction: interpolate the raw per-point radii
-  const radii = [], cum = [0];
+// Light smoothing (keeps the kinks and meander — this is NOT a spline arc) then
+// arc-length resample for rendering/collision.
+function resample(raw, spacing = 0.15) {
+  const p = raw.pts;
+  const sm = p.map((pt, i) => {
+    if (i === 0 || i === p.length - 1) return pt.clone();
+    return pt.clone().multiplyScalar(0.5)
+      .addScaledVector(p[i - 1], 0.25).addScaledVector(p[i + 1], 0.25);
+  });
+  const cumRaw = [0];
+  for (let i = 1; i < sm.length; i++) cumRaw.push(cumRaw[i - 1] + sm[i].distanceTo(sm[i - 1]));
+  const total = cumRaw[cumRaw.length - 1];
+  const n = Math.max(4, Math.min(90, Math.ceil(total / spacing)));
+  const pts = [], radii = [], cum = [0];
   for (let i = 0; i <= n; i++) {
-    const f = (i / n) * (raw.radii.length - 1);
-    const i0 = Math.floor(f), i1 = Math.min(raw.radii.length - 1, i0 + 1);
-    radii.push(raw.radii[i0] * (1 - (f - i0)) + raw.radii[i1] * (f - i0));
+    const d = (i / n) * total;
+    let k = 1; while (k < cumRaw.length - 1 && cumRaw[k] < d) k++;
+    const f = (d - cumRaw[k - 1]) / Math.max(1e-6, cumRaw[k] - cumRaw[k - 1]);
+    pts.push(sm[k - 1].clone().lerp(sm[k], f));
+    radii.push(raw.radii[k - 1] * (1 - f) + raw.radii[k] * f);
     if (i > 0) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
   }
   return { pts, radii, cum, totalLen: cum[cum.length - 1] };
 }
 
-// ── Archetype growth configs (local space: +Z = travel, Y up, origin underground) ──
-function archetype(kind, rng) {
-  if (kind === 'riser') {
-    // Bursts up out of the soil, leans, hooks over late; the classic trap pillar.
-    const lean = V3((rng() - 0.5) * 0.5, 1, 0.25 + rng() * 0.35).normalize();
-    return {
-      dir0: lean,
-      length: 3.4 + rng() * 2.0,
-      baseR: 0.21 + rng() * 0.10,
-      wander: 0.10,
-      branchProb: 0.16,
-      biasStrength: 0.20,
-      bias: (t) => t < 0.55
-        ? V3(lean.x * 0.4, 1, lean.z * 0.4).normalize()                       // keep climbing
-        : V3(lean.x, 0.15 - t * 0.55, lean.z + 0.5).normalize(),              // hook over & dive
-    };
-  }
-  if (kind === 'arch') {
-    // Rises, travels, and dives back into the ground — a drive-under gate with
-    // rootlets dropping off its underside. Guaranteed clearance is enforced after growth.
-    const fwd = 0.55 + rng() * 0.25;
-    return {
-      dir0: V3((rng() - 0.5) * 0.2, 0.85, fwd).normalize(),
-      length: 6.4 + rng() * 3.0,
-      baseR: 0.26 + rng() * 0.12,
-      wander: 0.085,
-      branchProb: 0.13,
-      biasStrength: 0.24,
-      bias: (t, dir, pos) => {
-        if (pos.y < -0.35 && t > 0.6) return V3(0, -1, 0);                    // stay buried at the end
-        if (t < 0.30) return V3(0, 0.9, fwd).normalize();                     // climb out
-        if (t < 0.62) return V3(0, 0.05, 1).normalize();                      // travel across
-        return V3(0, -0.85, 0.55).normalize();                                // dive back in
-      },
-    };
-  }
-  // 'surface' — a surface root: erupts, then runs along the soil undulating over it,
-  // forking feeder rootlets as it goes. The maze-maker.
-  return {
-    dir0: V3((rng() - 0.5) * 0.3, 0.55, 1).normalize(),
-    length: 6.5 + rng() * 4.5,
-    baseR: 0.14 + rng() * 0.07,
-    wander: 0.17,
-    branchProb: 0.20,
-    biasStrength: 0.30,
-    bias: (t, dir, pos) => {
-      // seek the soil surface: ride at roughly one radius above ground, dipping in/out
-      const targetY = pos.y > 0.42 ? -0.55 : pos.y < 0.02 ? 0.55 : 0.0;
-      return V3(dir.x * 0.4, targetY, 1).normalize();
-    },
-  };
-}
-
-// generateRootSpec(rng, kind) -> { kind, strands, baseRadius, totalLen }
-// strands[0] is the primary; the rest are forked daughters (depth 1–2).
-export function generateRootSpec(rng, kind) {
-  const cfg = archetype(kind, rng);
-  const forks = [];
-  const rawMain = growStrand(rng, V3(0, -0.55, 0), cfg.dir0,
-    { ...cfg, depth: 0 }, forks);
-  const main = resample(rawMain);
-
-  // Clearance guarantee for arches: the crown must clear a car (~1.5 m + margin).
-  if (kind === 'arch') {
-    let maxY = -Infinity; for (const p of main.pts) maxY = Math.max(maxY, p.y);
-    if (maxY < 2.05) {
-      const s = 2.05 / Math.max(0.4, maxY);
-      for (const p of main.pts) if (p.y > 0) p.y *= s;
-    }
-  }
-
-  // A real root system always branches: top up to at least two laterals
-  // (still Murray-thinned) so no eruption is ever a bare pole.
-  for (const frac of [0.45, 0.68]) {
-    if (forks.length >= 2) break;
-    const i = Math.max(2, Math.floor(rawMain.pts.length * frac));
-    const dir = rawMain.pts[i].clone().sub(rawMain.pts[i - 1]).normalize();
-    const axis = V3(frac > 0.5 ? -1 : 1, 0.1, 0.2).cross(dir).normalize();
-    forks.push({
-      atIndex: i, atPos: rawMain.pts[i].clone(),
-      dir: dir.clone().applyAxisAngle(axis, 0.65 + frac * 0.3),
-      baseR: rawMain.radii[i] * 0.55, length: cfg.length * 0.45, depth: 1,
-    });
-  }
-
-  const strands = [{ ...main, attachT: 0, depth: 0 }];
-  // Grow daughters (and grand-daughters) from the recorded forks, in growth order.
-  const queue = forks.slice(0, 6);
-  while (queue.length && strands.length < 8) {
+function growDaughters(rng, forks, seek, strands, maxStrands) {
+  const queue = forks.slice();
+  while (queue.length && strands.length < maxStrands) {
     const f = queue.shift();
     const childForks = [];
     const raw = growStrand(rng, f.atPos, f.dir, {
-      length: f.length, baseR: f.baseR, wander: 0.15, branchProb: 0.10,
-      depth: f.depth, biasStrength: 0.22,
-      // daughters dive toward / along the soil like real laterals
-      bias: (t, dir, pos) => pos.y > 0.30 ? V3(dir.x, -0.6, dir.z).normalize()
-        : V3(dir.x * 0.5, pos.y < 0.02 ? 0.3 : -0.1, dir.z).normalize(),
+      length: f.length, baseR: f.baseR, wander: 0.24, kinkProb: 0.05,
+      branchProb: 0.13, depth: f.depth, seek, seekStrength: 0.05,
     }, childForks);
     const s = resample(raw);
-    // attachT: fraction of the PARENT strand's growth at which this fork appears
-    s.attachT = clamp01((f.atIndex / Math.max(1, rawMain.pts.length - 1)) * 0.92);
+    s.attachT = clamp01((f.atIndex / Math.max(1, f.parentSteps)) * 0.92);
     s.depth = f.depth;
     strands.push(s);
-    for (const cf of childForks) if (strands.length + queue.length < 8) queue.push(cf);
+    for (const cf of childForks) if (strands.length + queue.length < maxStrands) queue.push(cf);
   }
+}
 
-  // Base flare: roots swell where they leave the ground (only for soil-born strands).
-  for (const s of strands) {
-    if (s.depth > 0) continue;
-    for (let i = 0; i < s.radii.length; i++) {
-      const d = s.cum[i];
-      s.radii[i] *= 1 + 0.85 * Math.exp(-d * 2.4);
+// generateRootSpec(rng, kind, seekLocal)
+// kind: 'crown' (radiating system from a crown beside the road, reaching for the
+//        vehicle) | 'seeker' (one hungry root creeping in from off-path)
+// seekLocal: {x,z} in root-local space — the food target (vehicle's path point).
+export function generateRootSpec(rng, kind, seekLocal = null) {
+  const seek = seekLocal ? V3(seekLocal.x, 0, seekLocal.z) : null;
+  const strands = [];
+  const allForks = [];
+
+  if (kind === 'seeker') {
+    const toSeek = seek ? Math.atan2(seek.x, seek.z) : 0;
+    const dir0 = V3(Math.sin(toSeek), 0.35, Math.cos(toSeek)).normalize();
+    const distToSeek = seek ? Math.hypot(seek.x, seek.z) : 9;
+    const raw = growStrand(rng, V3(0, -0.5, 0), dir0, {
+      length: Math.max(6, Math.min(17, distToSeek * 1.3 + 2.5)),
+      baseR: 0.27 + rng() * 0.11, wander: 0.20, kinkProb: 0.05,
+      branchProb: 0.17, depth: 0, seek, seekStrength: 0.11,
+    }, allForks);
+    const main = resample(raw);
+    main.attachT = 0; main.depth = 0;
+    strands.push(main);
+  } else {
+    // 'crown': primaries radiate from one underground knot like the reference
+    // photos — the two longest "hunters" reach toward the food, the rest spread.
+    const seekAngle = seek ? Math.atan2(seek.x, seek.z) : rng() * Math.PI * 2;
+    const count = 5 + Math.floor(rng() * 3); // 5–7 primaries
+    const offsets = [0, 0.55, -0.6, 1.35, -1.45, 2.35, -2.5, 3.1];
+    for (let i = 0; i < count; i++) {
+      const hunter = i < 2;
+      const a = seekAngle + offsets[i % offsets.length] + (rng() - 0.5) * 0.45;
+      const dir0 = V3(Math.sin(a), 0.38, Math.cos(a)).normalize();
+      const forks = [];
+      const raw = growStrand(rng, V3((rng() - 0.5) * 0.3, -0.5, (rng() - 0.5) * 0.3), dir0, {
+        length: hunter ? 9.5 + rng() * 4.5 : 5.0 + rng() * 4.5,
+        baseR: hunter ? 0.30 + rng() * 0.13 : 0.17 + rng() * 0.12,
+        wander: 0.21, kinkProb: 0.05, branchProb: 0.15, depth: 0,
+        seek: hunter ? seek : null, seekStrength: hunter ? 0.075 : 0,
+      }, forks);
+      const s = resample(raw);
+      s.attachT = 0; s.depth = 0;
+      strands.push(s);
+      allForks.push(...forks);
     }
   }
 
-  return {
-    kind,
-    strands,
-    baseRadius: strands[0].radii[0],
-    totalLen: strands[0].totalLen,
-  };
+  growDaughters(rng, allForks, seek, strands, 12);
+
+  // Soil-line flare on ground-born primaries (swollen where they leave the crown).
+  let baseRadius = 0;
+  for (const s of strands) {
+    if (s.depth === 0) baseRadius = Math.max(baseRadius, s.radii[0]);
+    if (s.depth > 0) continue;
+    for (let i = 0; i < s.radii.length; i++) {
+      s.radii[i] *= 1 + 1.05 * Math.exp(-s.cum[i] * 1.7);
+    }
+  }
+
+  return { kind, strands, baseRadius, totalLen: strands[0].totalLen };
 }
 
 // Parallel-transport frames along a sample polyline (twist-free tube building).

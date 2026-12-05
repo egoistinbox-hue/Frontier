@@ -18,7 +18,7 @@ export function getBarkMaterial() {
   if (barkMaterial) return barkMaterial;
   const c = document.createElement('canvas'); c.width = 256; c.height = 256;
   const g = c.getContext('2d');
-  g.fillStyle = '#6d4a2e'; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = '#7d5c39'; g.fillRect(0, 0, 256, 256);
   // deep longitudinal fissures (wobbly dark cracks running along the root)
   for (let i = 0; i < 46; i++) {
     let x = Math.random() * 256; const dark = Math.random() > 0.35;
@@ -34,8 +34,11 @@ export function getBarkMaterial() {
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
   barkMaterial = new THREE.MeshStandardMaterial({
-    map: tex, bumpMap: tex, bumpScale: 0.7, vertexColors: true, roughness: 0.96, metalness: 0.0,
+    // NOTE: bumpScale stays tiny — a large value scrambles the derived normals and
+    // the roots shade almost black (seen in playtest screenshots).
+    map: tex, bumpMap: tex, bumpScale: 0.04, vertexColors: true, roughness: 0.94, metalness: 0.0,
   });
   return barkMaterial;
 }
@@ -99,7 +102,9 @@ class StrandMesh {
     for (let i = 0; i < strand.pts.length - 1; i++) {
       const r = (strand.radii[i] + strand.radii[i + 1]) * 0.5;
       const yTop = Math.max(this.worldPts[i].y, this.worldPts[i + 1].y) + r;
-      if (yTop < HULL_HEIGHT && r > 0.045) {
+      // Only above-ground, below-hull segments collide (roots dip under the soil
+      // and re-emerge; the buried parts must not become invisible walls).
+      if (yTop < HULL_HEIGHT && yTop > 0.03 && r > 0.045) {
         this.colliders.push({
           x1: this.worldPts[i].x, z1: this.worldPts[i].z,
           x2: this.worldPts[i + 1].x, z2: this.worldPts[i + 1].z,
@@ -132,20 +137,22 @@ class StrandMesh {
       }
       const tipPinch = isTip ? (1 - tipT * 0.75) : 1;
       const ground = Math.max(0, Math.min(1, (cy + 0.2) / 0.6));
-      const soilShade = 0.42 + 0.58 * ground;                                    // dark wet soil near ground
-      const dryShade = 0.82 + 0.30 * (d / Math.max(1, s.totalLen));              // drier/paler toward tip
+      const soilShade = 0.60 + 0.40 * ground;                                    // moist soil tint near ground
+      const dryShade = 0.88 + 0.24 * (d / Math.max(1, s.totalLen));              // drier/paler toward tip
       const shade = soilShade * dryShade;
       for (let j = 0; j <= SIDES; j++) {
         const a = (j / SIDES) * Math.PI * 2;
-        // irregular cross-section: low-order lobes twisting slowly along the strand + rib
+        // strongly fluted cross-section (real surface roots are ridged, never round)
         const lobe = 1
-          + 0.13 * Math.sin(a * this.lobeA + this.lobePhase + d * 1.35)
-          + 0.07 * Math.sin(a * (this.lobeA + 2) + this.lobePhase2 - d * 2.6)
-          + 0.05 * Math.sin(a * 5 + d * 6.0 + this.seed);
+          + 0.20 * Math.sin(a * this.lobeA + this.lobePhase + d * 1.35)
+          + 0.10 * Math.sin(a * (this.lobeA + 2) + this.lobePhase2 - d * 2.6)
+          + 0.06 * Math.sin(a * 5 + d * 6.0 + this.seed);
         const rr = r0 * lobe * ringNoise * rib * tipPinch;
         const vi = (i * (SIDES + 1) + j) * 3;
+        let py = cy + (N.y * Math.cos(a) + B.y * Math.sin(a)) * rr;
+        if (py < cy) py = cy + (py - cy) * 0.76;                                 // flattened underside riding the soil
         this.positions[vi]     = cx + (N.x * Math.cos(a) + B.x * Math.sin(a)) * rr;
-        this.positions[vi + 1] = cy + (N.y * Math.cos(a) + B.y * Math.sin(a)) * rr;
+        this.positions[vi + 1] = py;
         this.positions[vi + 2] = cz + (N.z * Math.cos(a) + B.z * Math.sin(a)) * rr;
         this.colors[vi] = shade; this.colors[vi + 1] = shade * 0.90; this.colors[vi + 2] = shade * 0.78;
       }
@@ -184,7 +191,7 @@ class RootInstance {
     this.state = 'warning';            // warning -> growing -> mature
     this.age = 0;
     this.warningDur = 0.7;
-    this.growDur = 1.25 + (seed % 7) * 0.12;
+    this.growDur = 0.9 + spec.totalLen * 0.13 + (seed % 5) * 0.1; // tips creep ~5-7 m/s
     this.growP = 0;                    // eased growth progress [0,1]
 
     this.burl = new THREE.Mesh(burlGeo, burlMat);
@@ -263,9 +270,15 @@ export class RootField {
     this.seedCounter = 1234567;
   }
 
-  spawn(kind, x, z, yaw) {
+  // seekWorld: the "food" the roots grow toward (vehicle path point), world XZ.
+  spawn(kind, x, z, yaw, seekWorld = null) {
     const rng = makeRng(this.seedCounter += 7919);
-    const spec = generateRootSpec(rng, kind);
+    let seekLocal = null;
+    if (seekWorld) {
+      const dx = seekWorld.x - x, dz = seekWorld.z - z;
+      seekLocal = { x: dx * Math.cos(yaw) - dz * Math.sin(yaw), z: dx * Math.sin(yaw) + dz * Math.cos(yaw) };
+    }
+    const spec = generateRootSpec(rng, kind, seekLocal);
     const root = new RootInstance(this.scene, spec, new THREE.Vector3(x, 0, z), yaw, this.material, this.seedCounter % 97);
     this.roots.push(root);
     return root;

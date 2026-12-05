@@ -1,30 +1,30 @@
-// SpawnDirector.js — PATH-TARGETED eruption triggering.
+// SpawnDirector.js — the deadwood hunts the vehicle.
 //
-// Roots no longer erupt at random corridor positions. The director continuously
-// predicts where the player is actually driving (bicycle-model extrapolation of
-// position/heading/steering, uncertainty growing with lookahead) and erupts roots
-// ON that predicted path: surface roots crossing it, arches gating over it, riser
-// pillars planted in it — alternating sides so the player must weave, but always
-// with a survivable line (arch crowns clear the car, thin strands snap, pillars
-// are single). A recent-path trail is kept for pressure spawns, and crawling still
-// lets the deadwood close in around the car.
+// The vehicle is the food source. Root systems do not erupt randomly: crowns wake
+// in the soil BESIDE the player's predicted path and their roots grow along the
+// ground TOWARD it (hunter strands steering at the path point), while single
+// "seeker" roots creep in from further off and cross the line. Spawning is sparse
+// and deliberate — a handful of big systems, gated by BOTH a timer and travelled
+// distance so roots can never stack up around one car — and it stops entirely
+// once the player is caught.
 //
-// Efficiency: prediction is ~18 points integrated per spawn event (not per frame),
-// spawning is timer-gated, and there are no world scans. C++ mirror: same predictor
-// fed by the vehicle rig's reading, same spawn patterns.
+// Prediction: bicycle-model extrapolation of heading/steering (~18 points per
+// spawn event, not per frame). No world scans. C++ mirror: same predictor fed by
+// the vehicle rig's reading.
 
 export class SpawnDirector {
   constructor(field, corridorHalfWidth = 16) {
     this.field = field;
     this.half = corridorHalfWidth;
-    this.spawnTimer = 0.8;              // first root comes quickly
-    this.weaveSide = 1;                 // alternates: force line changes
+    this.spawnTimer = 1.0;
+    this.weaveSide = 1;
     this.slowTime = 0;
     this.pressureTimer = 0;
     this.pressureActive = false;
-    this.trail = [];                    // recent driven path {x,z}
+    this.trail = [];
     this.lastTrailX = 0; this.lastTrailZ = 6;
-    this.lastPrediction = [];           // exposed for the debug overlay
+    this.lastSpawnCarX = null; this.lastSpawnCarZ = null;  // travelled-distance gate
+    this.lastPrediction = [];
     this.rngState = 987654321;
   }
 
@@ -38,20 +38,19 @@ export class SpawnDirector {
   reset(car) {
     this.trail.length = 0;
     this.lastTrailX = car.x; this.lastTrailZ = car.z;
-    this.spawnTimer = 0.6;
+    this.lastSpawnCarX = null;
+    this.spawnTimer = 0.8;
     this.slowTime = 0; this.pressureActive = false;
   }
 
   difficulty(distance) {
     const t = Math.min(1, distance / 850);
     return {
-      interval: 1.30 - 0.72 * t,        // spawn cadence 1.30 s -> 0.58 s
-      cap: 70 + Math.round(50 * t),     // live-root budget
+      interval: 2.9 - 1.2 * t,          // one event every ~2.9 s -> ~1.7 s
+      cap: 24 + Math.round(14 * t),     // live systems budget: 24 -> 38 (not hundreds)
     };
   }
 
-  // Bicycle-extrapolated future path. Steering influence decays with distance
-  // (drivers correct), speed is floored so stopped cars still get a path ahead.
   predictPath(car, horizon = 76) {
     const pts = [{ x: car.x, z: car.z, d: 0 }];
     const v = Math.max(Math.abs(car.speed), 7);
@@ -74,8 +73,7 @@ export class SpawnDirector {
       if (pred[i].d >= dist) {
         const a = pred[i - 1], b = pred[i];
         const t = (dist - a.d) / Math.max(1e-5, b.d - a.d);
-        return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t,
-                 tx: b.x - a.x, tz: b.z - a.z };
+        return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: b.x - a.x, tz: b.z - a.z };
       }
     }
     const last = pred[pred.length - 1];
@@ -84,7 +82,6 @@ export class SpawnDirector {
 
   update(dt, car) {
     const distance = Math.max(0, -car.z);
-    // Record the driven trail (used by pressure spawns + debugging).
     if (Math.hypot(car.x - this.lastTrailX, car.z - this.lastTrailZ) > 2) {
       this.trail.push({ x: car.x, z: car.z });
       if (this.trail.length > 240) this.trail.shift();
@@ -92,22 +89,27 @@ export class SpawnDirector {
     }
 
     const diff = this.difficulty(distance);
-    // (a) Path-targeted spawns on a timer.
+    // (a) Hunt spawns: timer AND travelled-distance gated (no stacking at low speed).
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = diff.interval * (0.75 + this.rng() * 0.5);
-      if (this.field.count < diff.cap && distance > 4) this.spawnOnPath(car);
+      this.spawnTimer = diff.interval * (0.8 + this.rng() * 0.45);
+      const travelled = this.lastSpawnCarX === null ? Infinity
+        : Math.hypot(car.x - this.lastSpawnCarX, car.z - this.lastSpawnCarZ);
+      if (travelled >= 12 && this.field.count < diff.cap && distance > 4) {
+        this.spawnOnPath(car);
+        this.lastSpawnCarX = car.x; this.lastSpawnCarZ = car.z;
+      }
     }
 
-    // (b) Pressure: crawling lets the deadwood close in around you.
+    // (b) Pressure: crawling lets seekers close in on the car itself.
     if (Math.abs(car.speed) < 3.0 && distance > 25) {
       this.slowTime += dt;
       if (this.slowTime > 2.2) {
         this.pressureActive = true;
         this.pressureTimer -= dt;
         if (this.pressureTimer <= 0) {
-          this.pressureTimer = 2.1;
-          this.spawnPressureRing(car);
+          this.pressureTimer = 3.4;
+          if (this.field.countWithin(car.x, car.z, 13) < 6) this.spawnPressure(car);
         }
       }
     } else {
@@ -116,63 +118,43 @@ export class SpawnDirector {
     }
   }
 
-  // Erupt one root system targeted at the predicted path.
+  // One hunting system targeted at the predicted path.
   spawnOnPath(car) {
     const speed = Math.abs(car.speed);
-    // Lookahead: far enough that warning (0.7 s) + growth (~1.3 s) completes just
-    // before arrival at speed — roots burst out of the ground as you reach them.
-    const look = Math.max(26, Math.min(64, speed * 3.1)) + (this.rng() - 0.5) * 10;
+    const look = Math.max(28, Math.min(62, speed * 3.0)) + (this.rng() - 0.5) * 8;
     const pred = this.predictPath(car);
     this.lastPrediction = pred;
     const p = this.pathPointAt(pred, look);
-    // path tangent -> perpendicular (the direction crossing roots travel)
     let tx = p.tx, tz = p.tz;
     const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-    const px = -tz, pz = tx;                       // unit perpendicular
-    const yawAcross = Math.atan2(px, pz);          // local +Z maps to (sin yaw, cos yaw)
-    // Alternate the blocked side so the player has to change line, not hold one.
-    if (this.rng() < 0.72) this.weaveSide *= -1;
+    const px = -tz, pz = tx;
+    if (this.rng() < 0.7) this.weaveSide *= -1;
     const side = this.weaveSide;
+    const food = { x: p.x + tx * 2.5, z: p.z + tz * 2.5 };   // just past the line: roots overshoot across it
 
-    const roll = this.rng();
-    if (roll < 0.40) {
-      // CROSS: surface root erupted to one side, snaking across the player's line.
-      const back = 3.0 + this.rng() * 2.2;
-      const x = p.x - px * back * side, z = p.z - pz * back * side;
-      this.field.spawn('surface', this.clampX(x), z, yawAcross + (side < 0 ? Math.PI : 0) + (this.rng() - 0.5) * 0.5);
-    } else if (roll < 0.66) {
-      // GATE: arch planted so its crown (drive-under) is over the path; pillars flank it.
-      const back = 3.2 + this.rng() * 1.4;
-      const x = p.x - px * back * side, z = p.z - pz * back * side;
-      this.field.spawn('arch', this.clampX(x), z, yawAcross + (side < 0 ? Math.PI : 0) + (this.rng() - 0.5) * 0.35);
+    if (this.rng() < 0.58) {
+      // CROWN: wakes beside the path; hunter roots reach across your line.
+      const off = 6.0 + this.rng() * 4.0;
+      const x = p.x + px * off * side + tx * (this.rng() - 0.5) * 7;
+      const z = p.z + pz * off * side + tz * (this.rng() - 0.5) * 7;
+      this.field.spawn('crown', this.clampX(x), z, this.rng() * Math.PI * 2, food);
     } else {
-      // PILLAR: riser in/near the line — dead-on sometimes, offset to force a swerve.
-      const off = this.rng() < 0.38 ? (this.rng() - 0.5) * 1.2
-                                   : side * (1.6 + this.rng() * 2.4);
-      const x = p.x + px * off, z = p.z + pz * off;
-      this.field.spawn('riser', this.clampX(x), z, this.rng() * Math.PI * 2);
-      // occasionally a second thinner riser just past it: a slalom pair
-      if (this.rng() < 0.35) {
-        const x2 = p.x - px * off * 0.8 + tx * 5, z2 = p.z - pz * off * 0.8 + tz * 5;
-        this.field.spawn('riser', this.clampX(x2), z2, this.rng() * Math.PI * 2);
-      }
+      // SEEKER: one thick hungry root creeping in from further out, aimed at you.
+      const off = 9.5 + this.rng() * 5.0;
+      const x = p.x + px * off * side + tx * (3 + this.rng() * 6);
+      const z = p.z + pz * off * side + tz * (3 + this.rng() * 6);
+      this.field.spawn('seeker', this.clampX(x), z, this.rng() * Math.PI * 2, food);
     }
   }
 
   clampX(x) { return Math.max(-this.half + 0.5, Math.min(this.half - 0.5, x)); }
 
-  spawnPressureRing(car) {
-    // Roots erupt around a dawdling car and lean/grow inward: a closing cage.
-    const n = 3 + Math.floor(this.rng() * 3);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + this.rng() * 0.8;
-      const r = 6.0 + this.rng() * 3.5;
-      const x = car.x + Math.cos(a) * r;
-      const z = car.z + Math.sin(a) * r;
-      const kind = this.rng() < 0.55 ? 'surface' : 'riser';
-      // local +Z (growth travel) points back at the car
-      const yaw = Math.atan2(-Math.cos(a), -Math.sin(a));
-      this.field.spawn(kind, this.clampX(x), z, yaw + (this.rng() - 0.5) * 0.7);
-    }
+  spawnPressure(car) {
+    // A seeker wakes near a dawdling car and grows straight at it.
+    const a = this.rng() * Math.PI * 2;
+    const r = 7.5 + this.rng() * 2.5;
+    const x = car.x + Math.cos(a) * r;
+    const z = car.z + Math.sin(a) * r;
+    this.field.spawn('seeker', this.clampX(x), z, this.rng() * Math.PI * 2, { x: car.x, z: car.z });
   }
 }

@@ -97,8 +97,10 @@ function frame() {
   elapsed += dt;
   const input = readInput();
 
-  if (!stuck) car.update(dt, input);
-  director.update(dt, car);
+  if (!stuck) {
+    car.update(dt, input);
+    director.update(dt, car);      // hunting stops the moment you're caught
+  }
   field.update(dt, car.z);
   world.update(car);
 

@@ -6,12 +6,14 @@ rebuilt as a **small modular component set** so it can be ported to C++ once the
 
 ## The fantasy
 
-You drive the ControlVehicle stand-in down a dirt corridor while dead roots **erupt out of the
-ground in realtime** and weave a maze around you. Roots arc up and back into the soil (drive
-under the high ones, dodge the pillars), snake low across the track, and spear up with hooks.
-Thin rootlets **snap** when you hit them; thick trunks stop you dead and kick the car sideways.
-Keep your speed up — crawl for too long and the SpawnDirector starts erupting a ring around
-you. Get fully caged at walking pace and **the roots have you** (press `R`).
+You drive the ControlVehicle stand-in down a dirt corridor while root systems **erupt out of
+the ground in realtime** and hunt you — the vehicle is the food source. Crowns wake in the soil
+beside your predicted path and radiate thick, fluted roots along the ground (like exposed tree
+roots: creeping, dipping under and re-emerging, forking again and again), their hunter strands
+steering across your line; lone seekers creep in from further out aimed at you. Thin strands
+**snap** when you hit them; thick primaries stop you dead and kick the car sideways. Keep your
+speed up — crawl for too long and seekers start growing straight at the car. Get fully caged at
+walking pace and **the roots have you** (press `R`). Spawning stops the moment you're caught.
 
 ## Controls
 
@@ -30,20 +32,18 @@ you. Get fully caged at walking pace and **the roots have you** (press `R`).
    Here every strand segment below hull height (1.18 m) becomes a **capsule collider**, revealed
    progressively as the root grows, resolved with a two-circle car solver (push-out + tangential
    slide + impact events). Overhead arch spans don't collide; their pillars do.
-2. **Fake root shapes** — formula tubes (sine arches/hooks) never look like roots, no matter
-   how much gnarl you modulate onto them. Here roots are **grown, not drawn**: a tip advances
-   as a persistent random walk under gravity/surface biases, **forks** into Murray-thinned
-   daughters (and grand-daughters) at nodes, tapers continuously to a pointed tip, and flares
-   at the soil line. Rendering adds irregular 2–3-lobed cross-sections, longitudinal fissure
-   bark (map + bump), per-ring lump noise, soil-stain→dry-tip colour grading, and a pointed
-   growing tip — daughters appear only when growth reaches their fork, and snap individually.
-3. **Random spawning** — roots used to erupt at random corridor positions around a wandering
-   "gap". Now the `SpawnDirector` **predicts the player's path** (bicycle extrapolation of
-   heading + steering, decaying with distance) and erupts roots *on it*: surface roots crossing
-   the line, arches gating over it, riser pillars planted in it — alternating sides so you must
-   weave, at a lookahead timed so the eruption finishes just as you arrive.
-4. **No pressure** — difficulty ramps spawn cadence (1.30 s → 0.58 s), and dawdling triggers
-   ring eruptions around the car until it is genuinely stuck.
+2. **Fake root shapes** — formula tubes (sine arches/hooks) never look like roots. Neither do
+   airborne arcs of any kind: real surface roots **hug the ground**. Here roots are **grown,
+   not drawn**: from a crown at the soil line, tips creep along the surface as persistent
+   random walks with sharp kinks, riding noise-undulated soil height, dipping below ground
+   and re-emerging, **forking** into Murray-thinned daughters that fork again. Rendering:
+   thick soil-line flare, strongly fluted (2–3-lobed) cross-sections with flattened
+   undersides, fissure bark, lump noise, soil→dry-tip grading, pointed growing tips.
+3. **Random spawning** — the `SpawnDirector` **predicts the player's path** (bicycle
+   extrapolation of heading + steering) and wakes root systems *beside* it, whose hunter
+   strands grow *toward* it — the vehicle is the food source. One deliberate event every
+   ~2–3 s, gated by travelled distance so systems can never stack up around one car.
+4. **No pressure** — dawdling sends seekers growing straight at the car until it is caged.
 
 ## Module map (the C++ port contract)
 

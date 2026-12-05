@@ -1,0 +1,134 @@
+# Tyre Plume Toroidal Fluid — Root-Cause Report plus Architecture Plan
+
+**Date**: 2026-12-05
+**Branch**: `arena/a2523367-frontier`
+**Scope**: `Experimental/TyrePlumePrototype/` standalone C++20 plus Vulkan 1.2 (`.slang`) prototype. `Engine/` untouched.
+
+---
+
+## 🧩 TL;DR
+
+| Question | Answer |
+| :--- | :--- |
+| Production fluid today | `80 x 24 x 80` cells at `0.32 m`, `30 Hz`, `12.44 MB` VRAM, hard box edges, instant fire, unbounded tile growth in the editor prototype (up to `2.26 GB`) |
+| Prototype replacement | Dual-rate toroidal window: fine thermo `128 x 128 x 48` at `0.20 m` plus coarse velocity/pressure/light `64 x 64 x 24` at `0.40 m`, fixed `17.25 MiB` for life |
+| Verification | `45 / 45` checks pass (26 CPU ledger proofs plus 19 Vulkan GPU checks on SwiftShader), 4 rendered PNG exhibits visually inspected |
+| Remaining work | Hardware-GPU timing, Lobby 4 live Jolt vehicle wiring, production `VulkanWorldRenderSequence` G-buffer hookup (prototype uses an analytic exhibit scene fixture) |
+
+---
+
+## 🔍 1. Baseline Audit (Measured)
+
+| Item | Baseline Reading | Source |
+| :--- | :--- | :--- |
+| Solver lattice | `80 x 24 x 80` = 153,600 voxels at `0.32 m` (`25.6 x 7.68 x 25.6 m`) | `Engine/SimulationSpace/Fluid/VehicleTyreFluidCoupling.h` |
+| Solver VRAM | 10 x `RGBA16F` 3D textures = `12.29 MB` plus sun lattice `0.15 MB` = **`12.44 MB`** | Solver allocation ledger |
+| Cadence | `30 Hz` fixed, 12 Jacobi sweeps | Coupling configuration |
+| Editor infinite grid | Tile pool up to 256 slots x 7–10 `RGBA16F` atlases = up to **`2.26 GB`**, synchronous `gl.readPixels` stalls, 16-tile vertical cap | `Experimental/FluidEditor/Engine/FluidSolver.js` |
+| Fire ignition | First tick with flash temperature `>= 613.15 K` (`< 0.4 s`), `5200 W` self-heating feedback | `VehicleDynamicsSolver.cpp` |
+| Fire extinguish | Decay `0.025 / s` (30–40 s tail) | `VehicleDynamicsSolver.cpp` |
+| Composite | Half-resolution `2 x 2` minimum-depth upsample, depth-blind bilinear | `FluidVolumeCompositeCompute.slang` |
+
+---
+
+## 🐛 2. Root Causes plus Remedies
+
+| # | Criterion | Exact Root Cause | Prototype Remedy | Proof |
+| :---: | :--- | :--- | :--- | :--- |
+| 1 | Bounded VRAM, lifecycle recycling | Editor tile pool grows without bound plus returns "no slot" once residual density blocks retirement; whole-cell window shift pops `0.32 m` slices | Fixed dual-rate toroidal ring (9 resident 3D images, `17.25 MiB` forever); cells entering the window read exact zero via previous-anchor retirement in the advection shaders; idle sleep skips the GPU sequence at `0.00 ms` when empty | CPU Proof 1 plus GPU Scenario E: rubber `24.04 -> 0.00` after one-window teleport |
+| 2 | Depth occlusion | Depth-blind bilinear upsample smears background smoke 2–4 px over foreground bodywork | Half-resolution march records termination depth; full-resolution stack reweights every tap with `exp(-excess^2 x 8)` against the G-buffer pixel depth | CPU Proof 2 plus DriftSmoke exhibit: plume wraps behind the car body with zero halo on the red bodywork |
+| 3 | No Z ceiling | `InfiniteFloor` treats lattice `y < 0` as ground plus a fixed lattice roof traps smoke mid-air | Full 3D XYZ window tracking; only `worldZ <= groundHeight` is solid; all 6 faces open Dirichlet outflow when airborne | CPU Proof 3 plus GPU Scenario D: centroid `6.92 m`, window top `9.9 m` |
+| 4 | Drift/fire physics | Instant ignition, linear unbounded buoyancy (`50–100+ m/s^2`), `1 / sigma` emission blow-out, 30–40 s extinguish | Sustained exposure ledger (`>= 623.15 K` for `4.0 s` while drifting), compact flame (radius `0.42 m`, rate cap `0.55 / s`), saturated buoyancy, bounded radiance (max `2 x` scale), rapid extinguish below `473.15 K` | CPU Proof 4 (9 checks) plus GPU Scenario C: flame capped at `0.144`, centroid `0.86 m`, 1,091 orange flame pixels, no blow-out |
+| 5 | Resolution, boundary fade, dynamics | `0.32 m` cells plus plateau-clamped spherical injection reads as uniform balls; sponge disabled on `InfiniteFloor`; zero edge fade slices dense smoke at the box face | Fine `0.20 m` scalars at half the velocity cost, Gaussian dual-seat wheel-arch sources, 2-octave curl turbulence, Fedkiw vorticity confinement, tangential tread kick-up, chassis OBB wake drag, smooth ellipsoidal sponge plus raymarch edge fade | CPU Proof 5 (continuous fade, max step `0.034`) plus DriftSmoke exhibit billows |
+
+---
+
+## 🧩 3. Prototype Architecture
+
+| Unit | File | Responsibility |
+| :--- | :--- | :--- |
+| `PlumeLatticeUniforms.slang` | `Experimental/TyrePlumePrototype/Shaders/` | Z-up dual-rate toroidal addressing, interior fade, chassis OBB solid plus wake query, curl turbulence, controlled flame chromaticity (`1050–2100 K`) |
+| `PlumeAdvection.slang` | `Shaders/` | RK2 semi-Lagrangian advection, wrap retirement, Gaussian injection, saturated buoyancy, flame-only combustion, `T^4` cooling, 3D sponge |
+| `PlumeProjection.slang` | `Shaders/` | Curl, vorticity confinement, divergence, warm-started Jacobi (10 sweeps), open-boundary projection |
+| `PlumeLightMarch.slang` | `Shaders/` | Coarse sun/zenith light lattice plus occupied-extent atomics, half-resolution jittered raymarch (rubber albedo `0.88`, soot albedo `0.05`, dual-lobe HG, multi-scatter), bilateral depth stack |
+| `ToroidalWindowTracker` | `PlumeWindowLedger.{h,cpp}` | Anchor tracking on all 3 axes, retirement counting, fixed VRAM ledger (`EvaluateFixedVramLedger`), idle-sleep rule |
+| `TyreSlipFireLedger` | `TyreSlipFireLedger.{h,cpp}` | Drift gate (slip speed `> 2.5 m/s`, slip power `> 4000 W`, load `> 500 N`), sustained fire exposure, compact flame, bounded radiance mirror |
+| `PlumeVulkanSequence` | `PlumeVulkanSequence.{h,cpp}` | Vulkan 1.2 host sequence on `VulkanInterchange` plus `ComputeDispatchEncoder`; 10 registered `.slang` programs; thermo statistics readback |
+| Runner | `TyrePlumePrototypeValidation.cpp` | 5 CPU proofs plus 5 GPU scenarios; registered in root `CMakeLists.txt` as `TyrePlumePrototypeValidation` |
+
+### VRAM Ledger (Production Specification)
+
+| Lattice | Dimensions | Pitch | Images | Bytes |
+| :--- | :--- | :---: | :---: | :---: |
+| Fine thermo (ping-pong) | `128 x 128 x 48` | `0.20 m` | 2 | `12.58 MB` |
+| Coarse velocity (ping-pong) | `64 x 64 x 24` | `0.40 m` | 2 | `1.57 MB` |
+| Coarse pressure (ping-pong) | `64 x 64 x 24` | `0.40 m` | 2 | `1.57 MB` |
+| Curl, divergence, light | `64 x 64 x 24` | `0.40 m` | 3 | `2.36 MB` |
+| **Total** | | | **9** | **`17.25 MiB` fixed** |
+
+### 💡 Design Decisions
+
+| Decision | Rationale |
+| :--- | :--- |
+| Dual-rate lattices | Scalars carry the visible detail; velocity plus pressure at half resolution cuts projection cost ~8x |
+| Toroidal world addressing | Window motion never shifts texels, so there is no cell-pop; retirement is a shader-side range test, not a copy |
+| Exposure-integral fire | Temperature spikes during ordinary cornering decay (`2 x` leak) instead of igniting; only sustained sliding soaks to ignition |
+| Bounded flame radiance | Emission integrates over the step without dividing by extinction, deleting the thin-edge `1 / sigma` explosion by construction |
+| Bilateral stack | Foreground protection lives at full resolution where the silhouette actually is; the half-resolution march stays cheap |
+| Storage image formats | Every `RWTexture` carries `[format("rgba16f")]` / `[format("r32f")]` (baseline convention); missing formats crash SwiftShader (`texelSize: 0`) |
+
+---
+
+## ✔️ 4. Verification Results (2026-12-05, SwiftShader)
+
+| Check Group | Result |
+| :--- | :--- |
+| CPU Proofs 1–5 (VRAM, occlusion weights, height, drift/fire, fade) | 🟢 `26 / 26` |
+| GPU Scenario A Drift (rubber `180.3`, 859 occupied cells, zero flame, 15,921 plume pixels) | 🟢 Pass |
+| GPU Scenario B Grip (lattice exactly empty, idle sleep, clean exhibit) | 🟢 Pass |
+| GPU Scenario C Fire (flame `0.144` capped, centroid `0.86 m`, 1,091 orange pixels) | 🟢 Pass |
+| GPU Scenario D Airborne (centroid `6.92 m`, window top `9.9 m`) | 🟢 Pass |
+| GPU Scenario E Wrap retirement (rubber `24.04 -> 0.00`) | 🟢 Pass |
+| **Total** | 🟢 **`45 / 45`** |
+
+### Exhibits (visually inspected)
+
+| Exhibit | Reading |
+| :--- | :--- |
+| `Exhibits/Images/TyrePlumePrototype/DriftSmoke.png` | White plume billows from the rear tyres, wraps behind the body, zero halo over foreground paint |
+| `Exhibits/Images/TyrePlumePrototype/GripClean.png` | Bit-clean scene, zero phantom smoke |
+| `Exhibits/Images/TyrePlumePrototype/SustainedFire.png` | Compact warm soot column plus tyre-height glow; no roof column, no white blow-out |
+| `Exhibits/Images/TyrePlumePrototype/AirbornePlume.png` | Vehicle mid-air with plume glow beneath the chassis, far above the ground plane |
+
+### Reproduction
+
+```bash
+bash Experimental/TyrePlumePrototype/CompilePlumeShaders.sh /tmp/tyreplume-spv
+cmake -S . -B /tmp/frontier-build -G Ninja -DFRONTIER_PROFILE=Editor -DBUILD_TESTING=ON
+ninja -C /tmp/frontier-build TyrePlumePrototypeValidation
+/tmp/frontier-build/TyrePlumePrototypeValidation --gpu --spv /tmp/tyreplume-spv --out Exhibits/Images/TyrePlumePrototype
+```
+
+---
+
+## 🚧 5. Honest Limitations plus Production Path
+
+| Item | Status |
+| :--- | :--- |
+| GPU timing | 🔴 SwiftShader only in this sandbox; hardware ms timings pending a physical adapter |
+| Exhibit lattice | Reduced `64 x 64 x 24` at `0.30 m` (`2.16 MB`) for SwiftShader speed; production specification proven arithmetically (CPU Proof 1) plus the identical code path |
+| Scene fixture | Analytic sky/checker/OBB fixture feeds the G-buffer inputs; production wiring binds `QueryPrimaryGBufPosMatView` / `QueryPrimaryGBufPositionBuffer` from `VulkanWorldRenderSequence` (depth mode 1 / 2 already implemented in the march shader) |
+| Vehicle input | Synthetic slip readings drive `TyreSlipFireLedger`; production wiring feeds Jolt wheel readings via `LobbyLifecycle` (`Lobby4TrainingGroundLevel`) hero vehicle hooks |
+| March quad depth | Diagonal 2-tap range (SwiftShader JIT inlining limit at 4 taps); foreground safety is unaffected because the stack re-tests depth per full-resolution pixel |
+| `Engine/` integration | Deliberately zero; promotion path is a follow-up plan once hardware timing lands |
+
+---
+
+## 🧩 6. Production Integration Sequence (Follow-Up)
+
+| Step | Work |
+| :---: | :--- |
+| 1 | Bind production G-buffer (`VulkanWorldRenderSequence` mode 1/2) plus `LobbyLifecycle` Jolt wheel readings into `PlumeVulkanSequence` |
+| 2 | Measure hardware frame cost at the production lattice on GTX-class plus integrated adapters; tune Jacobi sweeps plus march steps |
+| 3 | Promote shaders into `Engine/Shaders/` plus the sequence into `Engine/SimulationSpace/` behind the three-profile build gates |
+| 4 | Lobby 4 drive-cycle exhibit: drift, ramp jump, mid-air flip, wrap teleport at full vehicle speed |

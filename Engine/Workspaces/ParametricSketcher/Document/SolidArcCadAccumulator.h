@@ -10,10 +10,16 @@
 //------------------------------------------------------------------------------------------------------------------------
 
 #include "Engine/Workspaces/ParametricSketcher/Document/SketcherKnife.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SolidArcEdgeQuery.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SketcherScene.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcModularComponent.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstdio>
+#if defined(__linux__)
+#include <sys/resource.h>
+#endif
 #include <cmath>
 #include <numbers>
 #include <string>
@@ -88,6 +94,44 @@ struct SolidArcCadAccumulator
     std::string&      Diagnostic;
     bool              HealthyCondition = true;
 
+    // 📝 A parametric generator emits hundreds–thousands of atomic sketch/extrude/matcap commands for ONE logical
+    //    component. Retaining an undo snapshot per atomic command stores O(steps^2) FeatureTrees + per-body appearance
+    //    maps (multi-GB on precision plant equipment). Suspend prior history during generation and retain ONLY the
+    //    pre-generation snapshot so the whole component undoes in a single Ctrl+Z with O(steps) peak memory.
+    SolidArcCadAccumulator(SketcherDocument& Doc, std::string& Diag, bool Healthy = true) noexcept
+        : Document(Doc), Diagnostic(Diag), HealthyCondition(Healthy)
+    {
+        PriorUndo.swap(Document.UndoEntries);
+    }
+
+    SolidArcCadAccumulator(const SolidArcCadAccumulator&)            = delete;
+    SolidArcCadAccumulator& operator=(const SolidArcCadAccumulator&) = delete;
+
+    ~SolidArcCadAccumulator()
+    {
+        if (!Document.UndoEntries.empty())
+        {
+            SketcherHistoryEntry PreGeneration = std::move(Document.UndoEntries.front());
+            Document.UndoEntries.clear();
+            PriorUndo.push_back(std::move(PreGeneration));
+        }
+        Document.UndoEntries.swap(PriorUndo);
+        Document.RedoEntries.clear();
+    }
+
+    void CoalesceUndo() noexcept
+    {
+        if (Document.UndoEntries.size() > 1)
+        {
+            Document.UndoEntries.resize(1);
+        }
+    }
+
+private:
+    std::vector<SketcherHistoryEntry> PriorUndo {};
+
+public:
+
     [[nodiscard]] double ReadScalar(std::string_view Key, double Fallback) const noexcept
     {
         return Document.Modular.ActiveCondition ? Document.Modular.QueryReading(Key, Fallback) : Fallback;
@@ -105,6 +149,21 @@ struct SolidArcCadAccumulator
 
     bool AccumulateOutcome(const SketcherCommandOutcome& Outcome, const char* CadStepLabel)
     {
+        CoalesceUndo();
+        static const bool TraceCad = std::getenv("FRONTIER_CAD_TRACE") != nullptr;
+        if (TraceCad)
+        {
+            long RssMb = 0;
+#if defined(__linux__)
+            struct rusage Ru {};
+            if (getrusage(RUSAGE_SELF, &Ru) == 0) RssMb = Ru.ru_maxrss / 1024;
+#endif
+            std::fprintf(stderr, "[cad-trace] rss=%ldMB undo=%zu steps=%zu bodies=%zu last='%s' cmd='%s' ok=%d\n",
+                         RssMb, Document.UndoEntries.size(),
+                         Document.Tree.Steps.size(), Document.Summary.Bodies.size(),
+                         Document.Tree.Steps.empty() ? "-" : Document.Tree.Steps.back().Label.c_str(),
+                         CadStepLabel ? CadStepLabel : "-", Outcome.AcceptedCondition ? 1 : 0);
+        }
         if (!HealthyCondition)
         {
             return false;
@@ -153,6 +212,7 @@ struct SolidArcCadAccumulator
         Document.Selection        = {};
         Document.Selection.Bodies = { BodyKey };
         const SketcherCommandOutcome Out = AssignSketcherMatcap(Document, MatcapName);
+        CoalesceUndo();
         if (!Out.AcceptedCondition && Out.Refusal.find("already show") == std::string::npos)
         {
             HealthyCondition = false;
@@ -734,52 +794,8 @@ struct SolidArcCadAccumulator
         {
             return;
         }
-        const SketcherScene Scene  = BuildSketcherScene(Document);
-        bool FoundBodyCondition    = false;
-        uint32_t TargetBodyIndex   = 0u;
-        for (std::size_t Idx = 0u; Idx < Scene.Bodies.size(); ++Idx)
-        {
-            if (Scene.Bodies[Idx].Key == TargetBody)
-            {
-                TargetBodyIndex    = static_cast<uint32_t>(Idx);
-                FoundBodyCondition = true;
-                break;
-            }
-        }
-        if (!FoundBodyCondition)
-        {
-            return;
-        }
-
-        std::vector<std::string> CandidateEdges {};
-        for (const SketcherSceneEdge& Edge : Scene.Edges)
-        {
-            if (Edge.Body != TargetBodyIndex || Edge.SegmentCount == 0u)
-            {
-                continue;
-            }
-            const SketcherSceneSegment& FirstSeg = Scene.Segments[static_cast<std::size_t>(Edge.FirstSegment)];
-            const SketcherSceneSegment& LastSeg  = Scene.Segments[static_cast<std::size_t>(Edge.FirstSegment + Edge.SegmentCount - 1u)];
-            const SketcherSceneSegment& MidSeg   = Scene.Segments[static_cast<std::size_t>(Edge.FirstSegment + Edge.SegmentCount / 2u)];
-            const Vector3 StartPt { double(FirstSeg.Start[0]), double(FirstSeg.Start[1]), double(FirstSeg.Start[2]) };
-            const Vector3 EndPt   { double(LastSeg.End[0]), double(LastSeg.End[1]), double(LastSeg.End[2]) };
-            const Vector3 MidPt   {
-                0.5 * (double(MidSeg.Start[0]) + double(MidSeg.End[0])),
-                0.5 * (double(MidSeg.Start[1]) + double(MidSeg.End[1])),
-                0.5 * (double(MidSeg.Start[2]) + double(MidSeg.End[2])),
-            };
-            const double ChordLen = Length(EndPt - StartPt);
-            if (ChordLen < MinEdgeLength)
-            {
-                continue;
-            }
-            if (MidPt.X >= BoxMin.X && MidPt.X <= BoxMax.X &&
-                MidPt.Y >= BoxMin.Y && MidPt.Y <= BoxMax.Y &&
-                MidPt.Z >= BoxMin.Z && MidPt.Z <= BoxMax.Z)
-            {
-                CandidateEdges.push_back(Edge.Name);
-            }
-        }
+        const std::vector<std::string> CandidateEdges = CollectBodyEdgeNamesInBox(
+            Document, TargetBody, BoxMin, BoxMax, MinEdgeLength);
 
         if (CandidateEdges.empty())
         {

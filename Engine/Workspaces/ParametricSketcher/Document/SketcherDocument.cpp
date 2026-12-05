@@ -8,6 +8,7 @@
 //------------------------------------------------------------------------------------------------------------------------
 
 #include "Engine/Workspaces/ParametricSketcher/Document/SketcherDocument.h"
+#include <cstdlib>
 
 #include "Engine/GeometrySpace/Parametric/Surfacing/CurveFitting.h"
 #include "Engine/GeometrySpace/Parametric/Surfacing/SurfaceAlgebra.h"
@@ -706,6 +707,7 @@ void RegenerateSketcherDocumentDeferred(SketcherDocument& Document, bool Capture
 
 void SummarizeSketcherDocument(SketcherDocument& Document)
 {
+    static const bool TraceSummary = std::getenv("FRONTIER_CAD_TRACE") != nullptr;
     FRONTIER_TRACE_SCOPE("Document", "SummarizeSketcherDocument");
     // Every step (and modifier stack when non-empty) restored from the checkpoint the summary was measured on:
     // the bodies are those bodies (same records), so the audit / volume figures still hold; only captions refresh.
@@ -713,6 +715,7 @@ void SummarizeSketcherDocument(SketcherDocument& Document)
                                                         ? Document.Replay.ModifierCheckpoint
                                                         : (Document.Replay.Checkpoints.empty() ? nullptr : Document.Replay.Checkpoints.back());
     const bool ReusedCondition = Final && Document.SummaryCheckpoint == Final && Document.Regeneration.Resumed == static_cast<int>(Document.Tree.Steps.size());
+    const std::shared_ptr<const ReplayCheckpoint> PriorCheckpoint = Document.SummaryCheckpoint;
     Document.SummaryCheckpoint = Final;
     SketcherBodySummary& Summary = Document.Summary;
     if (ReusedCondition)
@@ -722,6 +725,24 @@ void SummarizeSketcherDocument(SketcherDocument& Document)
     }
     else
     {
+        // 📝 Incremental append / tip edit resumed from SummaryCheckpoint: untouched bodies carry the SAME BodyToken in
+        //    the restored partition copy, so their inventory/audit/volume figures are bit-identical. Re-audit only new
+        //    or modified tokens instead of re-auditing every body in a multi-hundred-body plant on every atomic step.
+        const int ResumedIndex = Document.Regeneration.Resumed - 1;
+        const std::shared_ptr<const ReplayCheckpoint> ResumeBase =
+            (ResumedIndex >= 0 && static_cast<size_t>(ResumedIndex) < Document.Replay.Checkpoints.size())
+            ? Document.Replay.Checkpoints[static_cast<size_t>(ResumedIndex)] : nullptr;
+        const bool ReuseUnchanged = ResumeBase && ResumeBase == PriorCheckpoint &&
+                                    !Document.Summary.Bodies.empty() && !Document.Regeneration.UnchangedFromResume.empty();
+        SketcherBodySummary PriorSummary;
+        std::set<std::string> UnchangedKeys;
+        if (ReuseUnchanged)
+        {
+            PriorSummary  = Document.Summary;
+            UnchangedKeys = std::set<std::string>(Document.Regeneration.UnchangedFromResume.begin(),
+                                                  Document.Regeneration.UnchangedFromResume.end());
+        }
+
         Summary                      = {};
         Summary.RegenerationMs       = Document.Regeneration.Milliseconds;
         Summary.SoundCondition       = true;
@@ -729,8 +750,34 @@ void SummarizeSketcherDocument(SketcherDocument& Document)
         {
             const BodyToken Body = Regenerated.Body;
             if (!Body.PresentCondition() || !Document.Partition->Bodies.Authenticate(Body)) continue;
+            if (ReuseUnchanged)
+            {
+                const auto PrevFig = std::find_if(PriorSummary.Bodies.begin(), PriorSummary.Bodies.end(),
+                                                  [&](const SketcherBodyFigures& Entry) { return Entry.Key == Regenerated.Key; });
+                if (PrevFig != PriorSummary.Bodies.end() && UnchangedKeys.contains(Regenerated.Key))
+                {
+                    SketcherBodyFigures Figures = *PrevFig;
+                    Figures.Caption      = SketcherBodyCaption(Document, Regenerated.Key);
+                    Summary.PresentCondition = true;
+                    Summary.SoundCondition   = Summary.SoundCondition && Figures.SoundCondition;
+                    Summary.SheetCondition   = Summary.SheetCondition || Figures.SheetCondition;
+                    Summary.Faces           += Figures.Faces;
+                    Summary.Edges           += Figures.Edges;
+                    Summary.Vertices        += Figures.Vertices;
+                    Summary.Genus            = (Summary.Genus < 0 ? 0 : Summary.Genus) + Figures.Genus;
+                    if (!Document.Appearance.LiveCutters.contains(Figures.Key)) Summary.Volume += Figures.Volume;
+                    Summary.Bodies.push_back(std::move(Figures));
+                    continue;
+                }
+            }
             const BodyInventory Inventory = Document.Partition->CollectInventory(Body);
             if (Inventory.Faces.empty()) continue;
+            if (TraceSummary)
+            {
+                std::fprintf(stderr, "[cad-trace] summarize steps=%zu resumed=%d reuse=%d audit='%s' (%s) faces=%zu\n",
+                             Document.Tree.Steps.size(), Document.Regeneration.Resumed, int(ReuseUnchanged),
+                             Regenerated.Key.c_str(), SketcherBodyCaption(Document, Regenerated.Key).c_str(), Inventory.Faces.size());
+            }
             const auto KnownAudit  = std::find_if(Document.Regeneration.Audits.rbegin(), Document.Regeneration.Audits.rend(),
                                                   [&](const auto& Entry) { return Entry.first == Body; });
             const AuditReport   Audit     = KnownAudit != Document.Regeneration.Audits.rend() ? KnownAudit->second : AuditBody(*Document.Partition, Body);

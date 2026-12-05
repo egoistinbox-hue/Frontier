@@ -1334,6 +1334,9 @@ set(FRONTIER_ENGINE_SOURCES
     Engine/Workspaces/ParametricSketcher/Document/SolidArcArchitecturalProps.cpp
     Engine/Workspaces/ParametricSketcher/Document/SolidArcPlasticCones.cpp
     Engine/Workspaces/ParametricSketcher/Document/SolidArcFactoryEquipment.cpp
+    Engine/Workspaces/ParametricSketcher/Document/SolidArcFactoryAccess.cpp
+    Engine/Workspaces/ParametricSketcher/Document/SolidArcFactoryCranes.cpp
+    Engine/Workspaces/ParametricSketcher/Document/SolidArcFactoryPlantProps.cpp
     Engine/Workspaces/ParametricSketcher/Document/SolidArcWorkshopProps.cpp
     Engine/Workspaces/ParametricSketcher/Document/SketcherDocumentCodec.cpp
     Engine/Workspaces/ParametricSketcher/Document/SketcherDrawingSheet.cpp
@@ -1902,6 +1905,7 @@ if(BUILD_TESTING)
     frontier_register_exhibit(SolidArcUnifiedContainerValidation        Exhibits/ParametricSketcher/SolidArcUnifiedContainerValidation.cpp)
     frontier_register_exhibit(SolidArcProductionEquipmentValidation     Exhibits/ParametricSketcher/SolidArcProductionEquipmentValidation.cpp)
     frontier_register_exhibit(SolidArcModularComponentValidation      Exhibits/ParametricSketcher/SolidArcModularComponentValidation.cpp)
+    frontier_register_exhibit(SolidArcMegaFactoryExhibit            Exhibits/ParametricSketcher/SolidArcMegaFactoryExhibit.cpp)
     add_executable(SerializationValidation Exhibits/SerializationValidation.cpp)
     target_include_directories(SerializationValidation PRIVATE "${CMAKE_SOURCE_DIR}/ExternalPackages/stb")
     target_compile_definitions(SerializationValidation PRIVATE "FRONTIER_REPO_ROOT_DIR=\"${CMAKE_SOURCE_DIR}\"")

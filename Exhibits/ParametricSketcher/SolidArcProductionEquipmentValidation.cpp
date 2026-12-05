@@ -111,11 +111,16 @@ bool RenderDocumentViewToBuffer(
 
     VkCommandBuffer Cmd = Device.BeginSingleTimeCommands();
     Raster.Record(Cmd, Basis, Style, true, static_cast<int>(WidthPx / 2u), static_cast<int>(HeightPx / 2u));
-    vkEndCommandBuffer(Cmd);
 
-    const uint64_t Tick = Device.DispatchCommandBufferAsync(Cmd);
-    if (!Device.AwaitTimelineTick(Tick))
+    const uint64_t Tick = Device.DispatchCommandBufferAsync(Cmd); // DispatchCommandBufferAsync owns vkEndCommandBuffer
+    if (Tick == 0ull)
     {
+        Device.FreeCommandBuffer(Cmd);
+        return false;
+    }
+    if (!Device.AwaitTimelineTick(Tick, ~0ull))
+    {
+        Device.WaitQueueIdleSafe();
         Device.FreeCommandBuffer(Cmd);
         return false;
     }

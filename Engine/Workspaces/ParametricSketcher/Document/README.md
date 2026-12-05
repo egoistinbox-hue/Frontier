@@ -31,6 +31,13 @@
 | `SketcherScene.h` | Display arrays of the current body (per-face corners, edge segments, name tables) and the CPU ray pick |
 | `SketcherSpecimen.cpp` | The bracket specimen: one modelling session (tiles, boolean, picks, fillet, chamfer) shared by validation and captures |
 | `SketcherSpecimen.h` | The bracket specimen: one modelling session (tiles, boolean, picks, fillet, chamfer) shared by validation and captures |
+| `SolidArcModularComponent.{h,cpp}` | 47-template modular registry (gated control descriptors, defaults/presets, variable capture & carry, SDF/voxel-free preset saving) |
+| `SolidArcCadAccumulator.h` | Shared B-rep authoring helpers (centered plates, revolved sections, basis math, caption & colour-channel styling) |
+| `SolidArcEdgeQuery.h` | Exact persistent edge-name queries in world AABBs (`CollectBodyEdgeNamesInBox`) from body inventory + curve midpoints |
+| `SolidArcFactoryEquipment.{h,cpp}` | Dispatcher for the 10 `Factory.*` mega-plant generators (CMAA cranes, EN ISO 14122 access, CEMA conveyor, silo, MCC, rack) |
+| `SolidArcFactoryDetail.h` | Shared plant fabrication details: DIN 536 A45 crane rail, `AddExactBentPipe2D` (cylinders + torus elbows, no spline ringing), coped stair stringers, anchor piers, caged ladders |
+| `SolidArcFactoryAccess.cpp` / `SolidArcFactoryCranes.cpp` / `SolidArcFactoryPlantProps.cpp` | Split TUs for access steelwork (stair / crossover / caged ladder), lifting equipment (EOT / jib / gantry), and plant props (conveyor / silo / switchgear / pallet rack) |
+| `SolidArcArchitecturalProps` / `SolidArcWorkshopProps` / `SolidArcPlasticCones` / `SolidArcProductionEquipment` | Remaining modular generators (7 architecture, 8 workshop, 10 cones, 12 production rigs) |
 
 ## Namespaces & Primary Types
 

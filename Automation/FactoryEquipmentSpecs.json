@@ -1,0 +1,132 @@
+{
+  "SchemaVersion": 1,
+  "Units": "mm",
+  "SheetSize": "A2 (594 x 420 mm)",
+  "GeneratorNamespace": "Factory.*",
+  "Standards": [
+    "EN ISO 14122-1/-2/-3/-4 (Permanent means of access to machinery)",
+    "CMAA Specification No. 70 (Top-running double-girder EOT cranes)",
+    "DIN 15018 / DIN 536 A45 / P43 crane rail & portal gantry geometry",
+    "DIN 15401-1 No. 4 forged single hook (a1=71, b1=63, d1=48, h1=80, h2=67, l1=285, M42)",
+    "Spanco / Gorbel FS300 freestanding pillar jib (2 t: 406 mm mast, W16x45 boom, 12 x M30 anchors)",
+    "CEMA 3-roll troughing idlers (0/20/35/45 deg) & 400 mm head/tail pulleys",
+    "IEC 61439-1/-2 Form 4b MCC (ABB MNS-MCC: H=2200, W=600, D=600, 150 mm 6E grid, 100 mm plinth)",
+    "Mass-flow silo design (60 deg cone from horizontal, 20 deg roof, I-section ring girder)",
+    "Selective teardrop pallet racking (2700 mm beams, 1100 mm frames, EUR 1200x800x144 pallet, 200 L drum 585x880)"
+  ],
+  "Drawings": [
+    {
+      "Number": "FF-MF-01",
+      "GeneratorId": "Factory.BridgeCrane",
+      "Title": "Double-Girder EOT Bridge Crane in Portal-Framed Bay",
+      "Standard": "CMAA 70 / DIN 536 A45 / EN ISO 14122-3",
+      "Params": {
+        "Span": 12000, "RunwayHeight": 7000, "RunwayLength": 14000, "GirderDepth": 1200,
+        "GirderWidth": 500, "GirderWebT": 10, "GirderFlangeT": 18, "TrolleyGauge": 1800,
+        "WheelRadius": 250, "Wheelbase": 3600, "ColumnH": 420, "ColumnB": 360,
+        "WalkwayWidth": 800, "HookDrop": 3500, "RailHeight": 140, "RailFoot": 125, "RailHead": 55
+      }
+    },
+    {
+      "Number": "FF-MF-02",
+      "GeneratorId": "Factory.JibCrane",
+      "Title": "Freestanding Pillar Jib Crane (2 t Tie-Rod Class)",
+      "Standard": "Spanco / Gorbel FS300 / DIN 15401-1",
+      "Params": {
+        "HeightUnderBoom": 4200, "BoomSpan": 4500, "MastDiameter": 406, "MastWall": 18,
+        "BoomDepth": 383, "BoomFlangeWidth": 161, "BaseRadius": 703, "AnchorCount": 12,
+        "AnchorCircleFactor": 0.84, "GussetCount": 6, "GussetHeight": 720, "TieRodRadius": 32,
+        "FoundationHeight": 240, "GroutT": 20, "BasePlateT": 45, "ChainDrop": 1800
+      }
+    },
+    {
+      "Number": "FF-MF-03",
+      "GeneratorId": "Factory.GantryCrane",
+      "Title": "Rail-Mounted Portal Gantry Crane",
+      "Standard": "DIN 15018 / DIN 536 A45 / EN ISO 14122-4",
+      "Params": {
+        "ClearSpan": 8000, "ClearHeight": 5500, "GirderOverhang": 1200, "BogieWheelbase": 3200,
+        "GirderDepth": 720, "TrolleyGauge": 1400, "WheelRadius": 220, "LegBatter": 300,
+        "LegWidth": 360, "LegDepth": 400, "SleeperWidth": 700, "RailTopZ": 320, "HookDrop": 2500
+      }
+    },
+    {
+      "Number": "FF-MF-04",
+      "GeneratorId": "Factory.IndustrialStair",
+      "Title": "Industrial Access Stair with Top Landing",
+      "Standard": "EN ISO 14122-2 / -3 (30-45 deg, 600 <= 2h+g <= 650)",
+      "Params": {
+        "TotalRise": 2800, "InclineDeg": 40.0, "ClearWidth": 1000, "GuardrailHeight": 1100,
+        "KneeRailHeight": 550, "ToeboardHeight": 100, "HandrailOD": 42.4, "KneeRailOD": 33.7,
+        "MaxPostPitch": 1350, "GratingBarH": 30, "GratingBarT": 3, "GratingClearGap": 28,
+        "LandingDepth": 1200, "LandingChannelH": 200, "SupportColumnSHS": 120
+      }
+    },
+    {
+      "Number": "FF-MF-05",
+      "GeneratorId": "Factory.CrossoverPlatform",
+      "Title": "Crossover Stair Bridge over Belt Conveyor",
+      "Standard": "EN ISO 14122-2 / -3",
+      "Params": {
+        "ClearanceHeight": 2200, "BridgeSpan": 3000, "DeckWidth": 1200, "InclineDeg": 42.0,
+        "EdgeChannelH": 200, "SupportColumnSHS": 140, "ConveyorTop": 1350, "ConveyorBeltWidth": 800
+      }
+    },
+    {
+      "Number": "FF-MF-06",
+      "GeneratorId": "Factory.CagedLadder",
+      "Title": "Fixed Caged Ladder with Host Frame & Arrival Deck",
+      "Standard": "EN ISO 14122-4:2016",
+      "Params": {
+        "ClimbHeight": 6000, "RungPitch": 280, "ClearWidth": 500, "StileWidth": 65, "StileT": 12,
+        "RungSHS": 30, "CageDiameter": 750, "CageStartHeight": 2400, "HoopSpacing": 1000,
+        "HoopFlatBar": [50, 5], "StrapFlatBar": [40, 5], "StrapCount": 6,
+        "RungToCageBack": 700, "GrabExtension": 1100, "HostStandoff": 260, "LandingDepth": 1000
+      }
+    },
+    {
+      "Number": "FF-MF-07",
+      "GeneratorId": "Factory.BeltConveyor",
+      "Title": "CEMA 35-deg Troughed Lattice Belt Conveyor",
+      "Standard": "CEMA 3-roll troughing idlers / 400 mm pulleys",
+      "Params": {
+        "Length": 9000, "BeltWidth": 800, "BeltHeight": 1600, "InclineDeg": 0.0,
+        "TroughAngleDeg": 35.0, "DrumRadius": 200, "RollerRadius": 48, "BeltT": 12,
+        "IdlerPitch": 1050, "TrussDepth": 320, "SupportBays": 3, "SupportLegSHS": 100
+      }
+    },
+    {
+      "Number": "FF-MF-08",
+      "GeneratorId": "Factory.StorageSilo",
+      "Title": "Bolted Bulk Silo with 60-deg Mass-Flow Hopper",
+      "Standard": "Mass-flow hopper / EN ISO 14122-3/-4 access",
+      "Params": {
+        "Diameter": 3000, "CylinderHeight": 6000, "GroundClearance": 1400, "HopperAngleDeg": 60.0,
+        "WallT": 10, "SupportLegs": 4, "LegSHS": 160, "RingGirderH": 320, "RoofAngleDeg": 20.0,
+        "EaveWalkwayWidth": 560, "GuardrailHeight": 1100
+      }
+    },
+    {
+      "Number": "FF-MF-09",
+      "GeneratorId": "Factory.SwitchgearLineup",
+      "Title": "Form 4b Motor Control Centre Lineup",
+      "Standard": "IEC 61439-1/-2 / ABB MNS-MCC",
+      "Params": {
+        "BayCount": 4, "BayWidth": 600, "Height": 2200, "Depth": 600, "PlinthHeight": 100,
+        "BusbarZoneH": 260, "GlandZoneH": 200, "WirewayWidth": 100, "SheetT": 2,
+        "DrawerCount": 5, "PilotLampBezelD": 28, "PilotLampD": 22
+      }
+    },
+    {
+      "Number": "FF-MF-10",
+      "GeneratorId": "Factory.PalletRack",
+      "Title": "Selective Teardrop Pallet Rack with EUR Loads",
+      "Standard": "EN 15512 / EUR-EPAL 1200x800x144 / 200 L ISO drum",
+      "Params": {
+        "BayCount": 2, "BayWidth": 2700, "RackDepth": 1100, "LevelCount": 3, "LevelPitch": 1350,
+        "UprightX": 90, "UprightY": 70, "BoxBeamH": 120, "BoxBeamW": 50,
+        "PalletX": 800, "PalletY": 1200, "PalletH": 144, "DrumDiameter": 585, "DrumHeight": 880
+      }
+    }
+  ]
+}

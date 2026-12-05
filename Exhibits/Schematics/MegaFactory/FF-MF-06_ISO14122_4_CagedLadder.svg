@@ -1,0 +1,252 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="594.0mm" height="420.0mm" viewBox="0 0 594.0 420.0">
+<rect width="594" height="420" fill="#ffffff"/>
+<style>text{font-family:"DejaVu Sans",Arial,sans-serif;fill:#111827;} .dimtext{fill:#b91c1c;font-weight:600;} .title{font-weight:700;}</style>
+<rect x="20" y="10" width="564" height="400" fill="none" stroke="#111827" stroke-width="0.8"/>
+<rect x="23" y="13" width="558" height="394" fill="none" stroke="#111827" stroke-width="0.3"/>
+<line x1="90.50" y1="10" x2="90.50" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="55.25" y="9" font-size="2.4" text-anchor="middle">8</text>
+<line x1="161.00" y1="10" x2="161.00" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="125.75" y="9" font-size="2.4" text-anchor="middle">7</text>
+<line x1="231.50" y1="10" x2="231.50" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="196.25" y="9" font-size="2.4" text-anchor="middle">6</text>
+<line x1="302.00" y1="10" x2="302.00" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="266.75" y="9" font-size="2.4" text-anchor="middle">5</text>
+<line x1="372.50" y1="10" x2="372.50" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="337.25" y="9" font-size="2.4" text-anchor="middle">4</text>
+<line x1="443.00" y1="10" x2="443.00" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="407.75" y="9" font-size="2.4" text-anchor="middle">3</text>
+<line x1="513.50" y1="10" x2="513.50" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="478.25" y="9" font-size="2.4" text-anchor="middle">2</text>
+<text x="16.5" y="60.80" font-size="2.6" text-anchor="middle">D</text>
+<text x="16.5" y="160.80" font-size="2.6" text-anchor="middle">C</text>
+<text x="16.5" y="260.80" font-size="2.6" text-anchor="middle">B</text>
+<text x="16.5" y="360.80" font-size="2.6" text-anchor="middle">A</text>
+<text x="26.00" y="32.50" font-size="3.1" class="title">LADDER &amp; HOST FRAME ELEVATION   [SCALE 1:25]</text>
+<line x1="24.00" y1="33.40" x2="294.00" y2="33.40" stroke="#6b7280" stroke-width="0.2"/>
+<g id="LADDER_HOST_FRAME_ELEVAT_STEEL" stroke="#1f2937" stroke-width="0.45" fill="none">
+<line x1="135.100" y1="328.020" x2="141.500" y2="328.020"/>
+<line x1="141.500" y1="328.020" x2="141.500" y2="96.300"/>
+<line x1="141.500" y1="96.300" x2="135.100" y2="96.300"/>
+<line x1="135.100" y1="96.300" x2="135.100" y2="328.020"/>
+<line x1="147.020" y1="334.060" x2="147.020" y2="50.300"/>
+<line x1="175.100" y1="328.020" x2="181.500" y2="328.020"/>
+<line x1="181.500" y1="328.020" x2="181.500" y2="96.300"/>
+<line x1="181.500" y1="96.300" x2="175.100" y2="96.300"/>
+<line x1="175.100" y1="96.300" x2="175.100" y2="328.020"/>
+<line x1="169.580" y1="334.060" x2="169.580" y2="50.300"/>
+<line x1="138.300" y1="254.300" x2="178.300" y2="254.300"/>
+<line x1="138.300" y1="174.300" x2="178.300" y2="174.300"/>
+<line x1="138.300" y1="94.300" x2="178.300" y2="94.300"/>
+<line x1="134.300" y1="102.300" x2="182.300" y2="102.300"/>
+<line x1="182.300" y1="102.300" x2="182.300" y2="94.300"/>
+<line x1="182.300" y1="94.300" x2="134.300" y2="94.300"/>
+<line x1="134.300" y1="94.300" x2="134.300" y2="102.300"/>
+</g>
+<g id="LADDER_HOST_FRAME_ELEVAT_OUTLINE" stroke="#111827" stroke-width="0.55" fill="none">
+<line x1="114.300" y1="334.300" x2="202.300" y2="334.300"/>
+</g>
+<g id="LADDER_HOST_FRAME_ELEVAT_SAFETY" stroke="#b45309" stroke-width="0.4" fill="none">
+<line x1="142.500" y1="238.300" x2="174.100" y2="238.300"/>
+<line x1="142.500" y1="198.300" x2="174.100" y2="198.300"/>
+<line x1="142.500" y1="158.300" x2="174.100" y2="158.300"/>
+<line x1="142.500" y1="118.300" x2="174.100" y2="118.300"/>
+<line x1="142.500" y1="78.300" x2="174.100" y2="78.300"/>
+<line x1="147.020" y1="238.300" x2="147.020" y2="72.300"/>
+<line x1="169.580" y1="238.300" x2="169.580" y2="72.300"/>
+</g>
+<g id="LADDER_HOST_FRAME_ELEVAT_MACHINED" stroke="#1d4ed8" stroke-width="0.35" fill="none">
+<line x1="147.260" y1="323.100" x2="169.340" y2="323.100"/>
+<line x1="147.260" y1="311.900" x2="169.340" y2="311.900"/>
+<line x1="147.260" y1="300.700" x2="169.340" y2="300.700"/>
+<line x1="147.260" y1="289.500" x2="169.340" y2="289.500"/>
+<line x1="147.260" y1="278.300" x2="169.340" y2="278.300"/>
+<line x1="147.260" y1="267.100" x2="169.340" y2="267.100"/>
+<line x1="147.260" y1="255.900" x2="169.340" y2="255.900"/>
+<line x1="147.260" y1="244.700" x2="169.340" y2="244.700"/>
+<line x1="147.260" y1="233.500" x2="169.340" y2="233.500"/>
+<line x1="147.260" y1="222.300" x2="169.340" y2="222.300"/>
+<line x1="147.260" y1="211.100" x2="169.340" y2="211.100"/>
+<line x1="147.260" y1="199.900" x2="169.340" y2="199.900"/>
+<line x1="147.260" y1="188.700" x2="169.340" y2="188.700"/>
+<line x1="147.260" y1="177.500" x2="169.340" y2="177.500"/>
+<line x1="147.260" y1="166.300" x2="169.340" y2="166.300"/>
+<line x1="147.260" y1="155.100" x2="169.340" y2="155.100"/>
+<line x1="147.260" y1="143.900" x2="169.340" y2="143.900"/>
+<line x1="147.260" y1="132.700" x2="169.340" y2="132.700"/>
+<line x1="147.260" y1="121.500" x2="169.340" y2="121.500"/>
+<line x1="147.260" y1="110.300" x2="169.340" y2="110.300"/>
+<line x1="147.260" y1="99.100" x2="169.340" y2="99.100"/>
+<line x1="147.020" y1="254.300" x2="141.500" y2="254.300"/>
+<line x1="169.580" y1="254.300" x2="175.100" y2="254.300"/>
+<line x1="147.020" y1="174.300" x2="141.500" y2="174.300"/>
+<line x1="169.580" y1="174.300" x2="175.100" y2="174.300"/>
+<line x1="147.020" y1="94.300" x2="141.500" y2="94.300"/>
+<line x1="169.580" y1="94.300" x2="175.100" y2="94.300"/>
+</g>
+<g id="LADDER_HOST_FRAME_ELEVAT_CONCRETE" stroke="#6b7280" stroke-width="0.35" fill="none">
+<line x1="129.100" y1="334.300" x2="147.500" y2="334.300"/>
+<line x1="147.500" y1="334.300" x2="147.500" y2="329.500"/>
+<line x1="147.500" y1="329.500" x2="129.100" y2="329.500"/>
+<line x1="129.100" y1="329.500" x2="129.100" y2="334.300"/>
+<line x1="169.100" y1="334.300" x2="187.500" y2="334.300"/>
+<line x1="187.500" y1="334.300" x2="187.500" y2="329.500"/>
+<line x1="187.500" y1="329.500" x2="169.100" y2="329.500"/>
+<line x1="169.100" y1="329.500" x2="169.100" y2="334.300"/>
+</g>
+<g id="LADDER_HOST_FRAME_ELEVAT_HATCH" stroke="#9ca3af" stroke-width="0.16" fill="none">
+<line x1="114.300" y1="334.300" x2="110.700" y2="338.700"/>
+<line x1="123.100" y1="334.300" x2="119.500" y2="338.700"/>
+<line x1="131.900" y1="334.300" x2="128.300" y2="338.700"/>
+<line x1="140.700" y1="334.300" x2="137.100" y2="338.700"/>
+<line x1="149.500" y1="334.300" x2="145.900" y2="338.700"/>
+<line x1="158.300" y1="334.300" x2="154.700" y2="338.700"/>
+<line x1="167.100" y1="334.300" x2="163.500" y2="338.700"/>
+<line x1="175.900" y1="334.300" x2="172.300" y2="338.700"/>
+<line x1="184.700" y1="334.300" x2="181.100" y2="338.700"/>
+<line x1="193.500" y1="334.300" x2="189.900" y2="338.700"/>
+<line x1="129.100" y1="333.100" x2="132.700" y2="329.500"/>
+<line x1="131.500" y1="334.300" x2="136.300" y2="329.500"/>
+<line x1="135.100" y1="334.300" x2="139.900" y2="329.500"/>
+<line x1="138.700" y1="334.300" x2="143.500" y2="329.500"/>
+<line x1="142.300" y1="334.300" x2="147.100" y2="329.500"/>
+<line x1="147.500" y1="332.700" x2="145.900" y2="334.300"/>
+<line x1="169.100" y1="333.100" x2="172.700" y2="329.500"/>
+<line x1="171.500" y1="334.300" x2="176.300" y2="329.500"/>
+<line x1="175.100" y1="334.300" x2="179.900" y2="329.500"/>
+<line x1="178.700" y1="334.300" x2="183.500" y2="329.500"/>
+<line x1="182.300" y1="334.300" x2="187.100" y2="329.500"/>
+<line x1="187.500" y1="332.700" x2="185.900" y2="334.300"/>
+</g>
+<g id="LADDER_HOST_FRAME_ELEVAT_DIM" stroke="#b91c1c" stroke-width="0.2" fill="none">
+<line x1="148.300" y1="278.940" x2="148.300" y2="297.900"/>
+<line x1="168.300" y1="278.940" x2="168.300" y2="297.900"/>
+<line x1="148.300" y1="296.300" x2="168.300" y2="296.300"/>
+<polygon points="148.300,296.300 151.100,295.404 151.100,297.196" fill="#b91c1c" stroke="none"/>
+<polygon points="168.300,296.300 165.500,295.404 165.500,297.196" fill="#b91c1c" stroke="none"/>
+<text x="158.300" y="295.200" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none">500 clear</text>
+<line x1="182.940" y1="334.300" x2="199.900" y2="334.300"/>
+<line x1="182.940" y1="94.300" x2="199.900" y2="94.300"/>
+<line x1="198.300" y1="334.300" x2="198.300" y2="94.300"/>
+<polygon points="198.300,334.300 199.196,331.500 197.404,331.500" fill="#b91c1c" stroke="none"/>
+<polygon points="198.300,94.300 199.196,97.100 197.404,97.100" fill="#b91c1c" stroke="none"/>
+<text x="197.400" y="214.300" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none" transform="rotate(-90 197.400 214.300)">Climb = 6000</text>
+<line x1="146.380" y1="334.300" x2="120.700" y2="334.300"/>
+<line x1="146.380" y1="238.300" x2="120.700" y2="238.300"/>
+<line x1="122.300" y1="334.300" x2="122.300" y2="238.300"/>
+<polygon points="122.300,334.300 123.196,331.500 121.404,331.500" fill="#b91c1c" stroke="none"/>
+<polygon points="122.300,238.300 123.196,241.100 121.404,241.100" fill="#b91c1c" stroke="none"/>
+<text x="121.400" y="286.300" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none" transform="rotate(-90 121.400 286.300)">Cage start 2400</text>
+<line x1="170.220" y1="94.300" x2="193.900" y2="94.300"/>
+<line x1="170.220" y1="50.300" x2="193.900" y2="50.300"/>
+<line x1="192.300" y1="94.300" x2="192.300" y2="50.300"/>
+<polygon points="192.300,94.300 193.196,91.500 191.404,91.500" fill="#b91c1c" stroke="none"/>
+<polygon points="192.300,50.300 193.196,53.100 191.404,53.100" fill="#b91c1c" stroke="none"/>
+<text x="191.400" y="72.300" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none" transform="rotate(-90 191.400 72.300)">1100 grab</text>
+</g>
+<text x="308.00" y="32.50" font-size="3.1" class="title">CAGE PLAN SECTION (RUNG-TO-BACK = 700 mm)   [SCALE 1:8]</text>
+<line x1="306.00" y1="33.40" x2="570.00" y2="33.40" stroke="#6b7280" stroke-width="0.2"/>
+<g id="CAGE_PLAN_SECTION_RUNG_T_STEEL" stroke="#1f2937" stroke-width="0.45" fill="none">
+<line x1="384.137" y1="78.250" x2="392.262" y2="78.250"/>
+<line x1="392.262" y1="78.250" x2="392.262" y2="76.750"/>
+<line x1="392.262" y1="76.750" x2="384.137" y2="76.750"/>
+<line x1="384.137" y1="76.750" x2="384.137" y2="78.250"/>
+<line x1="448.012" y1="78.250" x2="456.137" y2="78.250"/>
+<line x1="456.137" y1="78.250" x2="456.137" y2="76.750"/>
+<line x1="456.137" y1="76.750" x2="448.012" y2="76.750"/>
+<line x1="448.012" y1="76.750" x2="448.012" y2="78.250"/>
+<line x1="355.137" y1="45.000" x2="485.137" y2="45.000"/>
+</g>
+<g id="CAGE_PLAN_SECTION_RUNG_T_SAFETY" stroke="#b45309" stroke-width="0.4" fill="none">
+<polyline points="382.514,146.085 384.205,148.227 386.018,150.267 387.946,152.198 389.984,154.014 392.124,155.708 394.358,157.275 396.681,158.709 399.082,160.005 401.555,161.159 404.091,162.168 406.682,163.027 409.318,163.734 411.990,164.287 414.691,164.682 417.409,164.921 420.137,165.000 422.866,164.921 425.584,164.682 428.285,164.287 430.957,163.734 433.593,163.027 436.184,162.168 438.720,161.159 441.193,160.005 443.594,158.709 445.917,157.275 448.151,155.708 450.291,154.014 452.329,152.198 454.257,150.267 456.070,148.227 457.761,146.085"/>
+<polyline points="382.012,146.458 383.726,148.628 385.563,150.696 387.517,152.653 389.582,154.493 391.750,156.209 394.015,157.797 396.368,159.250 398.801,160.563 401.307,161.733 403.877,162.755 406.502,163.626 409.173,164.342 411.882,164.902 414.618,165.303 417.373,165.544 420.137,165.625 422.902,165.544 425.657,165.303 428.393,164.902 431.102,164.342 433.773,163.626 436.398,162.755 438.968,161.733 441.474,160.563 443.907,159.250 446.260,157.797 448.525,156.209 450.693,154.493 452.758,152.653 454.712,150.696 456.549,148.628 458.262,146.458"/>
+<circle cx="382.263" cy="146.271" r="1.125"/>
+<circle cx="395.111" cy="158.129" r="1.125"/>
+<circle cx="411.395" cy="164.496" r="1.125"/>
+<circle cx="428.880" cy="164.496" r="1.125"/>
+<circle cx="445.164" cy="158.129" r="1.125"/>
+<circle cx="458.012" cy="146.271" r="1.125"/>
+</g>
+<g id="CAGE_PLAN_SECTION_RUNG_T_MACHINED" stroke="#1d4ed8" stroke-width="0.35" fill="none">
+<line x1="385.637" y1="79.375" x2="454.637" y2="79.375"/>
+<line x1="454.637" y1="79.375" x2="454.637" y2="75.625"/>
+<line x1="454.637" y1="75.625" x2="385.637" y2="75.625"/>
+<line x1="385.637" y1="75.625" x2="385.637" y2="79.375"/>
+</g>
+<g id="CAGE_PLAN_SECTION_RUNG_T_DIM" stroke="#b91c1c" stroke-width="0.2" fill="none">
+<line x1="373.262" y1="165.640" x2="373.262" y2="189.100"/>
+<line x1="467.012" y1="165.640" x2="467.012" y2="189.100"/>
+<line x1="373.262" y1="187.500" x2="467.012" y2="187.500"/>
+<polygon points="373.262,187.500 376.062,186.604 376.062,188.396" fill="#b91c1c" stroke="none"/>
+<polygon points="467.012,187.500 464.212,186.604 464.212,188.396" fill="#b91c1c" stroke="none"/>
+<text x="420.137" y="186.400" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none">Hoop ID = 750</text>
+<line x1="420.777" y1="165.000" x2="501.112" y2="165.000"/>
+<line x1="420.777" y1="75.625" x2="501.112" y2="75.625"/>
+<line x1="499.512" y1="165.000" x2="499.512" y2="75.625"/>
+<polygon points="499.512,165.000 500.409,162.200 498.616,162.200" fill="#b91c1c" stroke="none"/>
+<polygon points="499.512,75.625 500.409,78.425 498.616,78.425" fill="#b91c1c" stroke="none"/>
+<text x="498.612" y="120.312" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none" transform="rotate(-90 498.612 120.312)">700</text>
+<polyline points="420.137,71.250 494.512,37.500 498.512,37.500"/>
+<circle cx="420.137" cy="71.250" r="0.55" fill="#b91c1c" stroke="none"/>
+<text x="494.512" y="36.600" font-size="2.4" text-anchor="start" class="dimtext" stroke="none">6 x FB40x5 straps</text>
+</g>
+<text x="308.00" y="212.50" font-size="3.1" class="title">STILE, RUNG &amp; STANDOFF DETAIL   [SCALE 1:2.5]</text>
+<line x1="306.00" y1="213.40" x2="570.00" y2="213.40" stroke="#6b7280" stroke-width="0.2"/>
+<g id="STILE_RUNG_STANDOFF_DETA_STEEL" stroke="#1f2937" stroke-width="0.45" fill="none">
+<line x1="418.450" y1="328.400" x2="444.450" y2="328.400"/>
+<line x1="444.450" y1="328.400" x2="444.450" y2="323.600"/>
+<line x1="444.450" y1="323.600" x2="418.450" y2="323.600"/>
+<line x1="418.450" y1="323.600" x2="418.450" y2="328.400"/>
+</g>
+<g id="STILE_RUNG_STANDOFF_DETA_SAFETY" stroke="#b45309" stroke-width="0.4" fill="none">
+<line x1="431.450" y1="328.400" x2="431.450" y2="332.000"/>
+</g>
+<g id="STILE_RUNG_STANDOFF_DETA_MACHINED" stroke="#1d4ed8" stroke-width="0.35" fill="none">
+<line x1="425.450" y1="332.000" x2="437.450" y2="332.000"/>
+<line x1="437.450" y1="332.000" x2="437.450" y2="320.000"/>
+<line x1="437.450" y1="320.000" x2="425.450" y2="320.000"/>
+<line x1="425.450" y1="320.000" x2="425.450" y2="332.000"/>
+<line x1="421.450" y1="323.600" x2="441.450" y2="323.600"/>
+<line x1="441.450" y1="323.600" x2="441.450" y2="222.000"/>
+<line x1="441.450" y1="222.000" x2="421.450" y2="222.000"/>
+<line x1="421.450" y1="222.000" x2="421.450" y2="323.600"/>
+<line x1="411.450" y1="224.400" x2="451.450" y2="224.400"/>
+<line x1="451.450" y1="224.400" x2="451.450" y2="220.400"/>
+<line x1="451.450" y1="220.400" x2="411.450" y2="220.400"/>
+<line x1="411.450" y1="220.400" x2="411.450" y2="224.400"/>
+</g>
+<g id="STILE_RUNG_STANDOFF_DETA_DIM" stroke="#b91c1c" stroke-width="0.2" fill="none">
+<line x1="418.450" y1="322.960" x2="418.450" y2="288.400"/>
+<line x1="444.450" y1="322.960" x2="444.450" y2="288.400"/>
+<line x1="418.450" y1="290.000" x2="444.450" y2="290.000"/>
+<polygon points="418.450,290.000 421.250,289.104 421.250,290.896" fill="#b91c1c" stroke="none"/>
+<polygon points="444.450,290.000 441.650,289.104 441.650,290.896" fill="#b91c1c" stroke="none"/>
+<text x="431.450" y="288.900" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none">65 x 12 FB stile</text>
+<polyline points="437.450,320.000 479.450,350.000 483.450,350.000"/>
+<circle cx="437.450" cy="320.000" r="0.55" fill="#b91c1c" stroke="none"/>
+<text x="479.450" y="349.100" font-size="2.4" text-anchor="start" class="dimtext" stroke="none">30x30 SHS flat-up rung</text>
+<line x1="420.810" y1="326.000" x2="369.850" y2="326.000"/>
+<line x1="420.810" y1="222.000" x2="369.850" y2="222.000"/>
+<line x1="371.450" y1="326.000" x2="371.450" y2="222.000"/>
+<polygon points="371.450,326.000 372.346,323.200 370.554,323.200" fill="#b91c1c" stroke="none"/>
+<polygon points="371.450,222.000 372.346,224.800 370.554,224.800" fill="#b91c1c" stroke="none"/>
+<text x="370.550" y="274.000" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none" transform="rotate(-90 370.550 274.000)">260</text>
+</g>
+<rect x="23" y="363" width="369" height="44" fill="#f9fafb" stroke="#111827" stroke-width="0.35"/>
+<text x="26" y="368.5" font-size="2.9" class="title">DESIGN &amp; FABRICATION NOTES (ALL DIMENSIONS IN MILLIMETRES)</text>
+<text x="26" y="373.60" font-size="2.45">1. Rolled FB50x5 C-hoops (exact partial revolve) + 6 FB40x5 straps welded to hoop outer face.</text>
+<text x="26" y="378.80" font-size="2.45">2. Anchored SHS160 host mast frame receives all standoff brackets and top arrival landing.</text>
+<text x="26" y="384.00" font-size="2.45">3. Optional cantilever rest platform w/ knee brackets and 2-bar self-closing spring gate.</text>
+<text x="26" y="389.80" font-size="2.35" fill="#374151">4. Live parametric B-rep generator: <tspan font-weight="700">Factory.CagedLadder</tspan> — SolidArc Modular Inspector → Factory chip. Nominal design-study geometry, not a certified fabrication release.</text>
+<rect x="392.0" y="363.0" width="189.0" height="44.0" fill="#ffffff" stroke="#111827" stroke-width="0.5"/>
+<line x1="392.0" y1="373.0" x2="581.0" y2="373.0" stroke="#111827" stroke-width="0.3"/>
+<line x1="392.0" y1="388.0" x2="581.0" y2="388.0" stroke="#111827" stroke-width="0.3"/>
+<line x1="392.0" y1="397.0" x2="581.0" y2="397.0" stroke="#111827" stroke-width="0.3"/>
+<text x="395.0" y="369.8" font-size="4.0" class="title">FRONTIER · SolidArc MEGA-FACTORY</text>
+<text x="395.0" y="378.8" font-size="3.0" class="title">Fixed Caged Ladder with Host Frame &amp; Arrival Deck</text>
+<text x="395.0" y="384.5" font-size="2.45">EN ISO 14122-4:2016</text>
+<line x1="510.0" y1="388.0" x2="510.0" y2="407.0" stroke="#111827" stroke-width="0.3"/>
+<text x="395.0" y="394.5" font-size="2.4">UNITS: mm   ·   SCALE: AS NOTED   ·   SHEET: A2</text>
+<text x="395.0" y="403.5" font-size="2.4">SOURCE: Automation/FactoryEquipmentSpecs.json  ·  REV C</text>
+<text x="513.0" y="394.5" font-size="2.3">DWG NO.</text>
+<text x="513.0" y="403.2" font-size="5.2" class="title">FF-MF-06</text>
+</svg>

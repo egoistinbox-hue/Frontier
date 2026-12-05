@@ -164,7 +164,10 @@ namespace
                 }
                 const auto* Traced = std::get_if<IntersectionCurve>(&Curve);
                 if (Traced == nullptr || !Traced->Trace) return;
-                Noise = std::max({ Noise, MeasureDerivativeNoise(Traced->Trace->First), MeasureDerivativeNoise(Traced->Trace->Second) });
+                // CorrectOntoBoth terminates Newton at 1e-13*(1+Scale) (up to 24 steps, with tangential central differences):
+                // the curve's τ-derivative therefore carries ~1e-10 corrector jitter even between analytic/NURBS carriers.
+                // Treating that jitter as exact zero forced adaptive quadrature to chase noise down to the 2048-split cap.
+                Noise = std::max({ Noise, 1.0e-10, MeasureDerivativeNoise(Traced->Trace->First), MeasureDerivativeNoise(Traced->Trace->Second) });
                 if (ProceduralSurfaceCondition(Traced->Trace->First) || ProceduralSurfaceCondition(Traced->Trace->Second))
                     Noise = std::max(Noise, RollingBallDerivativeNoise);
             });
@@ -448,7 +451,7 @@ namespace
 //                                                    PUBLIC FUNCTIONS
 //------------------------------------------------------------------------------------------------------------------------
 
-SolidVolumeMeasure MeasureShellVolume(const ModelPartition& Partition, SolidShellToken SolidShell)
+SolidVolumeMeasure MeasureShellVolume(const ModelPartition& Partition, SolidShellToken SolidShell, double RelativeFloor)
 {
     // ⚠️ The noise floor 10⁻¹⁵ · Σ∫|G 𝑣′| is taken over the whole shell, never one face: a plane through the origin
     //    has flux density P·n ≡ 0, so its own magnitude is round-off and a per-face floor never stops the refinement.
@@ -463,16 +466,16 @@ SolidVolumeMeasure MeasureShellVolume(const ModelPartition& Partition, SolidShel
     {
         const FaceToken Face  = Faces[Index];
         const double Noise = MeasureFaceNoise(Partition, Face);
-        const double Flux  = IntegrateFaceFlux(Partition, Face, std::max(1.0e-15 * Magnitude, Noise * FaceMagnitudes[Index]), false);  // [len³] - Face flux
+        const double Flux  = IntegrateFaceFlux(Partition, Face, std::max({ 1.0e-15 * Magnitude, Noise * FaceMagnitudes[Index], RelativeFloor * Magnitude }), false);  // [len³] - Face flux
         Measure.Volume        += Flux;
         Measure.FluxMagnitude += std::fabs(Flux);
     }
     return Measure;
 }
 
-double IntegrateShellVolume(const ModelPartition& Partition, SolidShellToken SolidShell)
+double IntegrateShellVolume(const ModelPartition& Partition, SolidShellToken SolidShell, double RelativeFloor)
 {
-    return MeasureShellVolume(Partition, SolidShell).Volume;
+    return MeasureShellVolume(Partition, SolidShell, RelativeFloor).Volume;
 }
 
 static double IntegrateBodyVolumeUntraced(const ModelPartition& Partition, BodyToken Body)

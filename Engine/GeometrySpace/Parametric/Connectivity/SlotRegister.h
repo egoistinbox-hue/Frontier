@@ -1,7 +1,7 @@
 /*====================================================================================================================================
                                                          RECORDSTORE.H
 ====================================================================================================================================*/
-// 🧩 Dense slot store with generation-checked tokens (TokenIssuer / TokenAuthentication) and a vacancy table
+// 🧩 Paged copy-on-write slot store with generation-checked tokens (TokenIssuer / TokenAuthentication) and a vacancy table
 
 #pragma once
 
@@ -9,8 +9,10 @@
 //                                                    INCLUDES
 //------------------------------------------------------------------------------------------------------------------------
 
+#include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace Frontier::GeometrySpace::Parametric
@@ -37,6 +39,11 @@ struct RecordToken
 //                                                    STORE
 //------------------------------------------------------------------------------------------------------------------------
 
+// 📝 Copy-on-write paged slots: replay checkpoints copy a ModelPartition on save and restore every step. Sharing the block
+//    pointer table (and each 128-slot block) makes those copies O(blocks) pointer copies instead of deep-copying every
+//    fin's SP-curve, face loop list and NURBS pole array in the whole assembly; a write detaches the table once per step
+//    and clones only the block it touches. Tokens (slot, generation) and Profile& stability are unchanged: blocks never
+//    move once allocated, so a reference into one block survives appends and edits to any other block.
 template <typename Tag, typename Profile>
 class SlotRegister
 {
@@ -46,54 +53,95 @@ public:
     // TokenIssuer: place a profile in a vacant slot (or append) and issue its token.
     Token Issue(Profile Payload)
     {
-        if (!VacancyTable.empty())
+        State& S = WriteState();
+        if (!S.VacancyTable.empty())
         {
-            const uint32_t Slot = VacancyTable.back();                                       // [idx] - Recycled slot
-            VacancyTable.pop_back();
-            SlotTable[Slot].Payload       = std::move(Payload);
-            SlotTable[Slot].OccupiedState = true;
-            return { Slot, SlotTable[Slot].Generation };
+            const uint32_t Slot = S.VacancyTable.back();                                     // [idx] - Recycled slot
+            S.VacancyTable.pop_back();
+            SlotEntry& Entry       = MutableEntry(S, Slot);
+            Entry.Payload          = std::move(Payload);
+            Entry.OccupiedState    = true;
+            return { Slot, Entry.Generation };
         }
-        SlotTable.push_back({ std::move(Payload), 0u, true });
-        return { static_cast<uint32_t>(SlotTable.size() - 1), 0u };
+        const uint32_t Slot = S.Size++;
+        const size_t    Page = static_cast<size_t>(Slot) >> PageShift;
+        if (Page >= S.Blocks.size())
+        {
+            S.Blocks.push_back(std::make_shared<Block>());
+        }
+        else if (!S.Blocks[Page].unique())
+        {
+            S.Blocks[Page] = std::make_shared<Block>(*S.Blocks[Page]);
+        }
+        SlotEntry& Entry    = S.Blocks[Page]->Entries[Slot & PageMask];
+        Entry.Payload       = std::move(Payload);
+        Entry.Generation    = 0u;
+        Entry.OccupiedState = true;
+        return { Slot, 0u };
     }
 
     // TokenAuthentication: the token names a live occupant of the generation it was issued for.
     [[nodiscard]] bool Authenticate(Token Candidate) const noexcept
     {
-        return Candidate.Slot < SlotTable.size() && SlotTable[Candidate.Slot].OccupiedState &&
-               SlotTable[Candidate.Slot].Generation == Candidate.Generation;
+        const State& S = ReadState();
+        if (Candidate.Slot >= S.Size) return false;
+        const SlotEntry& Entry = S.Blocks[Candidate.Slot >> PageShift]->Entries[Candidate.Slot & PageMask];
+        return Entry.OccupiedState && Entry.Generation == Candidate.Generation;
     }
 
     // ⚠️ Callers must authenticate first when the token's provenance is external; internal links are audited instead.
-    [[nodiscard]] Profile&       Resolve(Token Target)       noexcept { return SlotTable[Target.Slot].Payload; }
-    [[nodiscard]] const Profile& Resolve(Token Target) const noexcept { return SlotTable[Target.Slot].Payload; }
+    [[nodiscard]] Profile& Resolve(Token Target)
+    {
+        State& S = WriteState();
+        return MutableEntry(S, Target.Slot).Payload;
+    }
+    [[nodiscard]] const Profile& Resolve(Token Target) const noexcept
+    {
+        const State& S = ReadState();
+        return S.Blocks[Target.Slot >> PageShift]->Entries[Target.Slot & PageMask].Payload;
+    }
 
     // GarbageReclamation of one slot: advance the generation and record the vacancy.
     void Reclaim(Token Target)
     {
         if (!Authenticate(Target)) return;
-        SlotTable[Target.Slot].OccupiedState = false;
-        SlotTable[Target.Slot].Generation   += 1;
-        SlotTable[Target.Slot].Payload       = Profile{};
-        VacancyTable.push_back(Target.Slot);
+        State& S               = WriteState();
+        SlotEntry& Entry       = MutableEntry(S, Target.Slot);
+        Entry.OccupiedState    = false;
+        Entry.Generation      += 1;
+        Entry.Payload          = Profile{};
+        S.VacancyTable.push_back(Target.Slot);
     }
 
     // Enumerate live tokens in slot order (deterministic).
     void Enumerate(const std::function<void(Token)>& Visitor) const
     {
-        for (uint32_t Slot = 0; Slot < SlotTable.size(); ++Slot)
+        const State& S = ReadState();
+        for (uint32_t Slot = 0; Slot < S.Size; ++Slot)
         {
-            if (SlotTable[Slot].OccupiedState) Visitor({ Slot, SlotTable[Slot].Generation });
+            const SlotEntry& Entry = S.Blocks[Slot >> PageShift]->Entries[Slot & PageMask];
+            if (Entry.OccupiedState) Visitor({ Slot, Entry.Generation });
         }
     }
 
     // Token of the current occupant of a slot (persistent names are keyed by slot; the generation is re-attached here).
-    [[nodiscard]] Token TokenAt(uint32_t Slot) const noexcept { return { Slot, Slot < SlotTable.size() ? SlotTable[Slot].Generation : 0u }; }
+    [[nodiscard]] Token TokenAt(uint32_t Slot) const noexcept
+    {
+        const State& S = ReadState();
+        return { Slot, Slot < S.Size ? S.Blocks[Slot >> PageShift]->Entries[Slot & PageMask].Generation : 0u };
+    }
 
-    [[nodiscard]] size_t OccupiedCount() const noexcept { return SlotTable.size() - VacancyTable.size(); }
+    [[nodiscard]] size_t OccupiedCount() const noexcept
+    {
+        const State& S = ReadState();
+        return static_cast<size_t>(S.Size) - S.VacancyTable.size();
+    }
 
 private:
+    static constexpr uint32_t PageShift = 7u;                                                // 128 slots per shared block
+    static constexpr size_t   PageSize  = size_t{ 1u } << PageShift;
+    static constexpr uint32_t PageMask  = static_cast<uint32_t>(PageSize - 1u);
+
     struct SlotEntry
     {
         Profile  Payload       = {};                                                         // [-] - Occupant profile
@@ -101,8 +149,39 @@ private:
         bool     OccupiedState = false;                                                      // [-] - Slot holds a live occupant
     };
 
-    std::vector<SlotEntry> SlotTable;                                                        // [-] - Dense slots
-    std::vector<uint32_t>  VacancyTable;                                                     // [idx] - Reclaimed slots
+    struct Block
+    {
+        std::array<SlotEntry, PageSize> Entries = {};
+    };
+
+    struct State
+    {
+        std::vector<std::shared_ptr<Block>> Blocks       = {};                               // [-] - Paged slots
+        uint32_t                            Size         = 0u;                               // [idx] - Dense slot count
+        std::vector<uint32_t>               VacancyTable = {};                               // [idx] - Reclaimed slots
+    };
+
+    [[nodiscard]] const State& ReadState() const noexcept
+    {
+        static const State Empty {};
+        return Data ? *Data : Empty;
+    }
+
+    [[nodiscard]] State& WriteState()
+    {
+        if (!Data) Data = std::make_shared<State>();
+        else if (!Data.unique()) Data = std::make_shared<State>(*Data);
+        return *Data;
+    }
+
+    [[nodiscard]] SlotEntry& MutableEntry(State& S, uint32_t Slot)
+    {
+        std::shared_ptr<Block>& Page = S.Blocks[Slot >> PageShift];
+        if (!Page.unique()) Page = std::make_shared<Block>(*Page);
+        return Page->Entries[Slot & PageMask];
+    }
+
+    std::shared_ptr<State> Data = {};                                                        // [-] - Shared until written
 };
 
 } // namespace Frontier::GeometrySpace::Parametric

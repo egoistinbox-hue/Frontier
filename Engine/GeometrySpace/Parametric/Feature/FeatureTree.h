@@ -311,6 +311,7 @@ struct RegenerationOutcome
     std::vector<RegeneratedJoint>      Joints       = {};                                    // [-]  - Joints whose bodies still exist, in tree order
     int                                Refused      = 0;                                     // [-]  - Steps refused
     int                                Resumed      = 0;                                     // [-]  - First step replayed (earlier ones restored from a checkpoint)
+    std::vector<std::string>           UnchangedFromResume = {};                            // [-]  - Keys with identical BodyToken at the resumed checkpoint (no modifiers)
     std::vector<std::pair<BodyToken, double>>      Volumes = {};                             // [len³] - Volumes a step already integrated (a moved body's image), by body token
     std::vector<std::pair<BodyToken, AuditReport>> Audits  = {};                             // [-]    - Full audits already verified by a step (Blend / FaceOperation), by body token
     double                             Milliseconds = 0.0;                                   // [ms] - Whole replay
@@ -320,9 +321,10 @@ struct RegenerationOutcome
 struct ReplayCheckpoint;
 
 // 📝 Incremental replay memory, owned by the caller and handed to every regeneration of one tree. Step k is restored
-//    from Checkpoints[k] when the digests of steps 0..k all match (and every Duplicate snapshot a restored step must
-//    take is in the restored state); replay resumes at the first mismatch. Checkpoints are immutable and shared, so
-//    copying a cache (a preview clone) costs no partition copies.
+//    from the newest retained Checkpoints[k-1] at or before the first digest mismatch k (when steps 0..k-1 match and
+//    every Duplicate snapshot a restored step must take is in the restored state). Only a trailing window of checkpoints
+//    is retained so memory stays O(window x partition) rather than O(steps x partition); editing an evicted early step
+//    replays once from step 0. Checkpoints are immutable and shared, so copying a cache costs no partition copies.
 struct RegenerationCache
 {
     std::vector<std::string>                             Digests            = {};            // [-] - DigestFeatureStep per step, after its replay

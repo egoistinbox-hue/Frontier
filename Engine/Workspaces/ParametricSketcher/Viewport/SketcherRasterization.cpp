@@ -887,7 +887,12 @@ void SketcherRasterization::AwaitPendingWork() const noexcept
     }
     if (LastSubmittedTick != 0ull)
     {
-        (void)Device->AwaitTimelineTick(LastSubmittedTick);
+        // Blocking resource reuse: never fall through on a 5 s software-rasterizer timeout while the queue
+        // is still reading CornerBuffer / SegmentBuffer / state SSBOs (default timeout is interactive-only).
+        if (!Device->AwaitTimelineTick(LastSubmittedTick, ~0ull))
+        {
+            Device->WaitQueueIdleSafe();
+        }
     }
     else
     {

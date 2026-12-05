@@ -8,6 +8,9 @@
 //------------------------------------------------------------------------------------------------------------------------
 
 #include "Engine/GeometrySpace/Parametric/Intersection/IntersectionCurve.h"
+#include <cstdint>
+#include <cstring>
+#include <type_traits>
 
 #include "Engine/GeometrySpace/Parametric/Intersection/ImplicitSurface.h"
 #include "Engine/GeometrySpace/Parametric/Geometry/NurbsCarrier.h"
@@ -505,7 +508,7 @@ namespace
     }
 }
 
-CurveSample EvaluateIntersectionCurve(const TracedIntersection& Trace, double τ) noexcept
+static CurveSample EvaluateIntersectionCurveUncached(const TracedIntersection& Trace, double τ) noexcept
 {
     if (Trace.Law)
     {
@@ -654,6 +657,133 @@ std::vector<double> CollectIntersectionCurveKnots(const TracedIntersection& Trac
 double MeasureIntersectionCurveScale(const TracedIntersection& Trace) noexcept
 {
     return Trace.Closed ? Trace.Perimeter / FullTurn : 1.0;
+}
+
+
+// 📝 Pure deterministic map of (Trace, τ): parametric area, shell-volume magnitude + value passes, fin/SP-curve audit and
+//    tessellation all probe the same quadrature abscissae. Memoizing the last 4096 (Trace content, τ) samples per thread
+//    avoids re-running 3D Newton + NURBS foot projection at identical abscissae across those passes.
+// ⚠️ NEVER key on raw &Trace alone: consecutive documents / COW partitions recycle identical heap blocks for their
+//    TracedIntersection records, so a bare address hit can return a dead document's curve sample during STEP export.
+//    Pinning First/Second/Law shared_ptr copies in the entry keeps immutable definitions alive (their addresses cannot
+//    be recycled while cached), and a 64-bit FNV-1a fingerprint over the guide knots/points/tangents/feet + endpoint
+//    verification makes lookups content-addressed and ABA-proof.
+namespace
+{
+    template <typename T>
+    [[nodiscard]] bool SameAnalyticSurface(const T& A, const T& B) noexcept
+    {
+        static_assert(std::is_trivially_copyable_v<T> && std::is_standard_layout_v<T>);
+        static_assert(sizeof(T) % sizeof(double) == 0); // double-only aggregates: zero tail padding
+        return std::memcmp(&A, &B, sizeof(T)) == 0;
+    }
+
+    [[nodiscard]] bool SameSurfaceIdentity(const SurfaceGeometry& A, const SurfaceGeometry& B) noexcept
+    {
+        if (A.index() != B.index()) return false;
+        switch (A.index())
+        {
+        case 0: return SameAnalyticSurface(std::get<PlaneSurface>(A), std::get<PlaneSurface>(B));
+        case 1: return SameAnalyticSurface(std::get<CylinderSurface>(A), std::get<CylinderSurface>(B));
+        case 2: return SameAnalyticSurface(std::get<ConeSurface>(A), std::get<ConeSurface>(B));
+        case 3: return SameAnalyticSurface(std::get<SphereSurface>(A), std::get<SphereSurface>(B));
+        case 4: return SameAnalyticSurface(std::get<TorusSurface>(A), std::get<TorusSurface>(B));
+        case 5: return std::get<RollingBallSurface>(A).Definition == std::get<RollingBallSurface>(B).Definition;
+        case 6: return std::get<NurbsSurface>(A).Definition == std::get<NurbsSurface>(B).Definition;
+        case 7: return std::get<ParallelSurface>(A).Definition == std::get<ParallelSurface>(B).Definition;
+        default: return false;
+        }
+    }
+
+    [[nodiscard]] bool SamePoint(const Vector3& A, const Vector3& B) noexcept
+    {
+        return A.X == B.X && A.Y == B.Y && A.Z == B.Z;
+    }
+
+    inline void HashBytes(uint64_t& H, const void* Data, size_t Bytes) noexcept
+    {
+        const auto* P = static_cast<const unsigned char*>(Data);
+        for (size_t I = 0; I < Bytes; ++I) { H ^= P[I]; H *= 1099511628211ull; }
+    }
+
+    template <typename T>
+    inline void HashVector(uint64_t& H, const std::vector<T>& V) noexcept
+    {
+        static_assert(std::is_trivially_copyable_v<T>);
+        const size_t Count = V.size();
+        HashBytes(H, &Count, sizeof(Count));
+        if (Count > 0) HashBytes(H, V.data(), Count * sizeof(T));
+    }
+
+    [[nodiscard]] uint64_t FingerprintTrace(const TracedIntersection& Trace) noexcept
+    {
+        uint64_t H = 1469598103934665603ull;
+        const uint8_t ClosedByte = Trace.Closed ? 1u : 0u;
+        HashBytes(H, &ClosedByte, sizeof(ClosedByte));
+        HashBytes(H, &Trace.Perimeter, sizeof(Trace.Perimeter));
+        HashVector(H, Trace.Knots);
+        HashVector(H, Trace.Points);
+        HashVector(H, Trace.Tangents);
+        HashVector(H, Trace.Feet);
+        return H;
+    }
+
+    [[nodiscard]] bool SameEndpoints(const TracedIntersection& Trace, size_t Count,
+                                     Vector3 FirstPoint, Vector3 LastPoint,
+                                     double FirstKnot, double LastKnot) noexcept
+    {
+        return Trace.Points.size() == Count && Trace.Knots.size() == Count &&
+               (Count == 0 || (SamePoint(Trace.Points.front(), FirstPoint) && SamePoint(Trace.Points.back(), LastPoint) &&
+                               Trace.Knots.front() == FirstKnot && Trace.Knots.back() == LastKnot));
+    }
+} // namespace
+
+CurveSample EvaluateIntersectionCurve(const TracedIntersection& Trace, double τ) noexcept
+{
+    struct Entry
+    {
+        SurfaceGeometry                         First      = PlaneSurface{};
+        SurfaceGeometry                         Second     = PlaneSurface{};
+        std::shared_ptr<const BallBlendProfile> Law        = {};
+        uint64_t                                GuideHash  = 0;
+        uint64_t                                Bits       = 0;
+        size_t                                  Count      = 0;
+        Vector3                                 FirstPoint = {};
+        Vector3                                 LastPoint  = {};
+        double                                  FirstKnot  = 0.0;
+        double                                  LastKnot   = 0.0;
+        bool                                    Valid      = false;
+        CurveSample                             Value      = {};
+    };
+    static thread_local std::array<Entry, 4096> Cache {};
+    uint64_t Bits = 0;
+    static_assert(sizeof(Bits) == sizeof(τ));
+    std::memcpy(&Bits, &τ, sizeof(Bits));
+    const uint64_t GuideHash = FingerprintTrace(Trace);
+    const size_t Slot = (Bits ^ GuideHash ^ (GuideHash >> 32)) & (Cache.size() - 1u);
+    Entry& SlotEntry = Cache[Slot];
+    const size_t Count = Trace.Points.size();
+    if (SlotEntry.Valid && SlotEntry.Bits == Bits && SlotEntry.GuideHash == GuideHash &&
+        SlotEntry.Law.get() == Trace.Law.get() &&
+        SameSurfaceIdentity(SlotEntry.First, Trace.First) && SameSurfaceIdentity(SlotEntry.Second, Trace.Second) &&
+        SameEndpoints(Trace, SlotEntry.Count, SlotEntry.FirstPoint, SlotEntry.LastPoint, SlotEntry.FirstKnot, SlotEntry.LastKnot))
+    {
+        return SlotEntry.Value;
+    }
+    const CurveSample Computed = EvaluateIntersectionCurveUncached(Trace, τ);
+    SlotEntry.First      = Trace.First;
+    SlotEntry.Second     = Trace.Second;
+    SlotEntry.Law        = Trace.Law;
+    SlotEntry.GuideHash  = GuideHash;
+    SlotEntry.Bits       = Bits;
+    SlotEntry.Count      = Count;
+    SlotEntry.FirstPoint = Count > 0 ? Trace.Points.front() : Vector3{};
+    SlotEntry.LastPoint  = Count > 0 ? Trace.Points.back()  : Vector3{};
+    SlotEntry.FirstKnot  = Count > 0 ? Trace.Knots.front()  : 0.0;
+    SlotEntry.LastKnot   = Count > 0 ? Trace.Knots.back()   : 0.0;
+    SlotEntry.Value      = Computed;
+    SlotEntry.Valid      = true;
+    return Computed;
 }
 
 } // namespace Frontier::GeometrySpace::Parametric

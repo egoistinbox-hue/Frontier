@@ -167,7 +167,9 @@ ArrangementOutcome AssembleBody(ModelPartition& Partition, const BodyBlueprint& 
     for (size_t Index = 0; Index < ShellOrder.size(); ++Index)
     {
         const SolidShellToken SolidShell = ShellOrder[Index];
-        const double Volume = KnownVolumesCondition ? Blueprint.ShellVolumes[Index] : IntegrateShellVolume(Partition, SolidShell);  // [len³] - Signed
+        // Assembly needs only the shell sign (outer vs cavity) and relative cavity-owner size: 1e-5 relative is nine orders
+        // tighter than the G6 degeneracy bound (1e-10) and avoids full 1e-14 refinement on every intermediate assembly.
+        const double Volume = KnownVolumesCondition ? Blueprint.ShellVolumes[Index] : IntegrateShellVolume(Partition, SolidShell, 1.0e-5);  // [len³] - Signed
         Outcome.ShellVolumes.push_back(Volume);
         if (Volume > 0.0) { OuterShells.push_back(SolidShell); OuterVolumes.push_back(Volume); }
         else CavityShells.push_back(SolidShell);

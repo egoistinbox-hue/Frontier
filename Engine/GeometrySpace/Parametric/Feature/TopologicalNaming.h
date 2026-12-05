@@ -16,6 +16,8 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -31,11 +33,90 @@ namespace Frontier::GeometrySpace::Parametric
 //      face   ·  Extrude#2.Side(Line3) · Extrude#2.Cap(End) · Extrude#4.Side(Circle1)/1 (split piece) · Blend#5.Strip(…)
 //      edge   ·  Edge(A|B)            (sorted face names; A|∅ laminar, A|A seam; #k when one face pair has several)
 //      vertex ·  Vertex(A|B|C)        (sorted incident face set; #k when repeated)
+// 📝 Copy-on-write ordered map for persistent naming: replay checkpoints carry every body's BodyNaming (three maps of
+//    slot → persistent name) in both Bodies and step reports. Sharing the backing map until a write makes copying a
+//    RegeneratedBody / ReplayCheckpoint O(1) per naming table instead of reallocating tens of thousands of map nodes.
+template <typename Key, typename Value, typename Compare = std::less<Key>>
+class CowMap
+{
+public:
+    using Map               = std::map<Key, Value, Compare>;
+    using key_type          = Key;
+    using mapped_type       = Value;
+    using value_type        = typename Map::value_type;
+    using size_type         = typename Map::size_type;
+    using iterator          = typename Map::iterator;
+    using const_iterator    = typename Map::const_iterator;
+
+    CowMap() = default;
+    CowMap(std::initializer_list<value_type> Init) : Data(std::make_shared<Map>(Init)) {}
+
+    [[nodiscard]] bool      empty() const noexcept { return !Data || Data->empty(); }
+    [[nodiscard]] size_type size() const noexcept  { return Data ? Data->size() : 0u; }
+
+    [[nodiscard]] const_iterator begin() const noexcept  { return Read().begin(); }
+    [[nodiscard]] const_iterator end() const noexcept    { return Read().end(); }
+    [[nodiscard]] const_iterator cbegin() const noexcept { return Read().begin(); }
+    [[nodiscard]] const_iterator cend() const noexcept   { return Read().end(); }
+    iterator begin() { return Write().begin(); }
+    iterator end()   { return Write().end(); }
+
+    [[nodiscard]] const_iterator find(const Key& K) const { return Read().find(K); }
+    iterator find(const Key& K) { return Write().find(K); }
+    [[nodiscard]] size_type count(const Key& K) const     { return Read().count(K); }
+    [[nodiscard]] bool      contains(const Key& K) const  { return Read().contains(K); }
+
+    [[nodiscard]] const Value& at(const Key& K) const { return Read().at(K); }
+    Value& at(const Key& K) { return Write().at(K); }
+    Value& operator[](const Key& K) { return Write()[K]; }
+    Value& operator[](Key&& K) { return Write()[std::move(K)]; }
+
+    template <typename... Args>
+    std::pair<iterator, bool> emplace(Args&&... Params) { return Write().emplace(std::forward<Args>(Params)...); }
+    template <typename M>
+    std::pair<iterator, bool> insert_or_assign(const Key& K, M&& Obj) { return Write().insert_or_assign(K, std::forward<M>(Obj)); }
+    size_type erase(const Key& K) { return Write().erase(K); }
+    iterator  erase(const_iterator Pos)
+    {
+        if (!Data || Pos == Data->end()) { Map& M = Write(); return M.end(); }
+        const Key K = Pos->first;
+        Map& M = Write();
+        return M.erase(M.find(K));
+    }
+    void clear() noexcept { Data.reset(); }
+    void swap(CowMap& Other) noexcept { Data.swap(Other.Data); }
+
+    // Implicit views keep existing helpers taking (const) std::map& source-compatible; mutable view detaches first.
+    operator const Map&() const noexcept { return Read(); }
+    operator Map&() { return Write(); }
+
+    [[nodiscard]] bool operator==(const CowMap& Other) const
+    {
+        if (Data == Other.Data) return true;
+        return Read() == Other.Read();
+    }
+
+private:
+    [[nodiscard]] const Map& Read() const noexcept
+    {
+        static const Map Empty {};
+        return Data ? *Data : Empty;
+    }
+    [[nodiscard]] Map& Write()
+    {
+        if (!Data) Data = std::make_shared<Map>();
+        else if (!Data.unique()) Data = std::make_shared<Map>(*Data);
+        return *Data;
+    }
+
+    std::shared_ptr<Map> Data = {};
+};
+
 struct BodyNaming
 {
-    std::map<uint32_t, std::string> Faces    = {};                                           // [-] - Face slot → name
-    std::map<uint32_t, std::string> Edges    = {};                                           // [-] - Edge slot → name
-    std::map<uint32_t, std::string> Vertices = {};                                           // [-] - Vertex slot → name
+    CowMap<uint32_t, std::string> Faces    = {};                                             // [-] - Face slot → name
+    CowMap<uint32_t, std::string> Edges    = {};                                             // [-] - Edge slot → name
+    CowMap<uint32_t, std::string> Vertices = {};                                             // [-] - Vertex slot → name
 };
 
 enum class ReferenceCategory : uint8_t

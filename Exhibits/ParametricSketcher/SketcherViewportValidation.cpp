@@ -147,11 +147,12 @@ int main()
 
     VkCommandBuffer Cmd = Device.BeginSingleTimeCommands();
     Raster.Record(Cmd, Frame, Style, true, 320, 180);
-    vkEndCommandBuffer(Cmd);
 
     const uint64_t Tick = Device.DispatchCommandBufferAsync(Cmd);
-    if (!VerifyCheck(Device.AwaitTimelineTick(Tick), "Await GPU viewport render timeline tick"))
+    if (Tick == 0ull || !VerifyCheck(Device.AwaitTimelineTick(Tick, ~0ull), "Await GPU viewport render timeline tick"))
     {
+        Device.WaitQueueIdleSafe();
+        Device.FreeCommandBuffer(Cmd);
         return 1;
     }
     Device.FreeCommandBuffer(Cmd);
@@ -193,9 +194,13 @@ int main()
     GizmoStyle.Gizmo = BuildGizmoGeometry(Pose, Frame, GizmoHandle::None, GizmoHandle::None);
     VkCommandBuffer GizmoCmd = Device.BeginSingleTimeCommands();
     Raster.Record(GizmoCmd, Frame, GizmoStyle, true, -1, -1);
-    vkEndCommandBuffer(GizmoCmd);
     const uint64_t GizmoTick = Device.DispatchCommandBufferAsync(GizmoCmd);
-    if (!VerifyCheck(Device.AwaitTimelineTick(GizmoTick), "Await isolated transform-gizmo render")) return 1;
+    if (GizmoTick == 0ull || !VerifyCheck(Device.AwaitTimelineTick(GizmoTick, ~0ull), "Await isolated transform-gizmo render"))
+    {
+        Device.WaitQueueIdleSafe();
+        Device.FreeCommandBuffer(GizmoCmd);
+        return 1;
+    }
     Device.FreeCommandBuffer(GizmoCmd);
     const uint32_t* GizmoPixelsOut = Raster.ReadbackColour();
     const uint32_t BackgroundPixel = GizmoPixelsOut[0];
@@ -346,10 +351,11 @@ int main()
         RetopoStyle.GridEnabled = true;
         VkCommandBuffer RetopoCmd = Device.BeginSingleTimeCommands();
         Raster.Record(RetopoCmd, RetopoFrame, RetopoStyle, true, 640, 360);
-        vkEndCommandBuffer(RetopoCmd);
         const uint64_t RetopoTick = Device.DispatchCommandBufferAsync(RetopoCmd);
-        if (!VerifyCheck(Device.AwaitTimelineTick(RetopoTick), "Await curved retopology GPU render"))
+        if (RetopoTick == 0ull || !VerifyCheck(Device.AwaitTimelineTick(RetopoTick, ~0ull), "Await curved retopology GPU render"))
         {
+            Device.WaitQueueIdleSafe();
+            Device.FreeCommandBuffer(RetopoCmd);
             return 1;
         }
         Device.FreeCommandBuffer(RetopoCmd);

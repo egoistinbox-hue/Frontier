@@ -632,7 +632,7 @@ struct ReplayCheckpoint
 {
     ModelPartition                                                  Partition = {};          // [-] - Records after the step
     RegenerationOutcome                                             Outcome   = {};          // [-] - Steps / Sketches / Curves / Refused so far
-    std::map<std::string, SolvedSketch>                             Sketches  = {};          // [-] - Solved sketches so far
+    std::map<std::string, std::shared_ptr<const SolvedSketch>>      Sketches  = {};          // [-] - Solved sketches so far
     std::vector<RegeneratedBody>                                    Bodies    = {};          // [-] - Bodies so far
     int                                                             Active    = -1;          // [-] - Active body index
     int                                                             PanelBody = -1;          // [-] - Panel-built body index
@@ -648,7 +648,7 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
     FRONTIER_TRACE_SCOPE("Replay", "RegenerateFeatureTree · " + std::to_string(Tree.Steps.size()) + " step(s)" + (CaptureCondition ? " · capture" : ""));
     const auto Started = Clock::now();
     RegenerationOutcome Outcome;
-    std::map<std::string, SolvedSketch> Sketches;
+    std::map<std::string, std::shared_ptr<const SolvedSketch>> Sketches;
     std::vector<RegeneratedBody> Bodies;                                                     // Every body so far, in creation order
     int         Active    = -1;                                                              // Index of the active body (−1: none yet)
     int         PanelBody = -1;                                                              // Index of the panel-built body (−1: none)
@@ -805,14 +805,37 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
         return {};
     };
 
-    // Incremental replay: restore the longest unchanged prefix (same digests, captured when capturing).
+    // 📝 Retain only a trailing window of full ModelPartition checkpoints: each checkpoint owns every vertex/edge/face/
+    //    surface of every body by value, so an unbounded per-step history grows O(steps^2) in RAM (multi-GB past ~500
+    //    precision steps). Appends and tip edits resume from the newest retained checkpoint in O(1) steps; editing an
+    //    evicted earlier step replays once from step 0 (or the newest usable checkpoint <= the edit) with bounded RAM.
+    constexpr size_t ReplayCheckpointWindow = 4;
+    auto CapturedThrough = [&](size_t End) noexcept -> bool
+    {
+        if (!CaptureCondition) return true;
+        for (size_t Index = 0; Index < End; ++Index)
+            if (!Cache->Captured[Index]) return false;
+        return true;
+    };
+    auto NewestUsableCheckpoint = [&](size_t AtMost) noexcept -> size_t
+    {
+        for (size_t Candidate = AtMost; Candidate > 0; --Candidate)
+        {
+            if (Cache->Checkpoints[Candidate - 1] && CapturedThrough(Candidate)) return Candidate;
+        }
+        return 0;
+    };
+
+    // Incremental replay: restore from the newest retained checkpoint at or before the first digest mismatch.
     size_t Resume = 0;
     if (Cache && Cache->EnabledCondition)
     {
         const size_t Limit = std::min({ Tree.Steps.size(), Cache->Digests.size(), Cache->Checkpoints.size(), Cache->Captured.size() });
-        while (Resume < Limit && Cache->Checkpoints[Resume] && Cache->Digests[Resume] == DigestFeatureStep(Tree, Tree.Steps[Resume])) ++Resume;
+        size_t Unchanged = 0;
+        while (Unchanged < Limit && Cache->Digests[Unchanged] == DigestFeatureStep(Tree, Tree.Steps[Unchanged])) ++Unchanged;
+        Resume = NewestUsableCheckpoint(Unchanged);
         // A Duplicate snapshot due after a restored step (a newly added Duplicate) must be in the restored state; else
-        // resume at that step. Snapshots no longer requested are harmless (nothing reads them).
+        // resume at that step (or the newest usable checkpoint at/before it).
         for (bool Lowered = true; Lowered && Resume > 0;)
         {
             Lowered = false;
@@ -824,7 +847,7 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
                 for (const std::string& Key : Requested->second)
                 {
                     if (Saved.Served.count({ Requested->first, Key }) != 0) continue;
-                    Resume  = Index;
+                    Resume  = NewestUsableCheckpoint(Index);
                     Lowered = true;
                     break;
                 }
@@ -840,6 +863,7 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
         for (size_t Index = 0; Index < Resume; ++Index)
         {
             if (Cache->Captured[Index]) continue;
+            if (Index > 0 && (!Cache->Checkpoints[Index - 1] || !Cache->Checkpoints[Index])) continue;
             FeatureStep& Step = Tree.Steps[Index];
             const ModelPartition& Before = Index == 0 ? Empty : Cache->Checkpoints[Index - 1]->Partition;
             const std::vector<ResolvedReference>& Resolutions = Cache->Checkpoints[Index]->Outcome.Steps[Index].Resolutions;
@@ -859,9 +883,12 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
             Cache->Captured[Index] = true;
         }
     }
+    std::vector<std::pair<std::string, BodyToken>> ResumedBodyTokens;
     if (Resume > 0)
     {
         const ReplayCheckpoint& Saved = *Cache->Checkpoints[Resume - 1];
+        ResumedBodyTokens.reserve(Saved.Bodies.size());
+        for (const RegeneratedBody& Entry : Saved.Bodies) ResumedBodyTokens.emplace_back(Entry.Key, Entry.Body);
         Partition = Saved.Partition;
         Outcome   = Saved.Outcome;
         Sketches  = Saved.Sketches;
@@ -919,7 +946,7 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
             for (std::string& Note : ProjectSketchLinks(Solved.Model, Solved.Plane, [&](const std::string& Label)
             {
                 const auto Found = Sketches.find(Label);
-                return Found == Sketches.end() || Label == Step.Label ? LinkedSketchSource{} : LinkedSketchSource{ &Found->second.Model, Found->second.Plane };
+                return Found == Sketches.end() || Label == Step.Label ? LinkedSketchSource{} : LinkedSketchSource{ &Found->second->Model, Found->second->Plane };
             })) Report.Notes.push_back(std::move(Note));
             if (BoundCondition)
             {
@@ -930,7 +957,7 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
             }
             Solved.FillCondition = Step.FillCondition;
             Outcome.Sketches[Step.Label] = Solved.Model;
-            Sketches[Step.Label] = Solved;
+            Sketches[Step.Label] = std::make_shared<const SolvedSketch>(std::move(Solved));
             break;
         }
         case FeatureStepCategory::Extrude:
@@ -939,8 +966,8 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
         {
             // ② Sweep the profile into a tool body named by role, then combine.
             const auto Found = Sketches.find(Step.Profile);
-            if (Found == Sketches.end() || !Found->second.UsableCondition) { Refuse(std::string(Verb) + ": profile sketch " + Step.Profile + " is unavailable"); break; }
-            const SolvedSketch& Solved  = Found->second;
+            if (Found == Sketches.end() || !Found->second->UsableCondition) { Refuse(std::string(Verb) + ": profile sketch " + Step.Profile + " is unavailable"); break; }
+            const SolvedSketch& Solved  = *Found->second;
             const SketchProfile Profile = ExtractSketchProfile(Solved.Model);
             SweepOutcome Sweep;
             // An unfilled profile (Plasticity's fresh curves) extrudes into walls: an open sheet, a body of its own.
@@ -974,10 +1001,10 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
                 std::string Problem;
                 if (const auto Curve = Outcome.Curves.find(Step.Path); Curve != Outcome.Curves.end()) Path = Curve->second.Curve;
                 else if (Step.Path == Step.Profile) Problem = "Evolution: the path must be another sketch than the profile";
-                else if (const auto Source = Sketches.find(Step.Path); Source == Sketches.end() || !Source->second.UsableCondition) Problem = "Evolution: path " + (Step.Path.empty() ? std::string("(none)") : Step.Path) + " is unavailable";
+                else if (const auto Source = Sketches.find(Step.Path); Source == Sketches.end() || !Source->second->UsableCondition) Problem = "Evolution: path " + (Step.Path.empty() ? std::string("(none)") : Step.Path) + " is unavailable";
                 else
                 {
-                    const SolvedSketch& Carrier = Source->second;
+                    const SolvedSketch& Carrier = *Source->second;
                     std::vector<int> Drawn;
                     for (size_t Index = 0; Index < Carrier.Model.Curves.size(); ++Index) if (!Carrier.Model.Curves[Index].Construction) Drawn.push_back(static_cast<int>(Index));
                     if (Drawn.size() != 1) Problem = "Evolution: path sketch " + Step.Path + " has " + std::to_string(Drawn.size()) + " curves (🚧 one line, arc or spline; J joins a chain into a spline first)";
@@ -1423,8 +1450,8 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
             {
                 NurbsCurve Guide;
                 if (auto It=Outcome.Curves.find(Step.CurveOffsetGuide);It!=Outcome.Curves.end()) Guide=It->second.Curve;
-                else if (auto It=Sketches.find(Step.CurveOffsetGuide);It!=Sketches.end() && It->second.UsableCondition) {
-                    const auto Section=ComposeSketchSection(It->second.Model,It->second.Plane);
+                else if (auto It=Sketches.find(Step.CurveOffsetGuide);It!=Sketches.end() && It->second->UsableCondition) {
+                    const auto Section=ComposeSketchSection(It->second->Model,It->second->Plane);
                     if (Section.Curve) Guide=*Section.Curve;
                 }
                 const auto Body=std::find_if(Bodies.begin(),Bodies.end(),[&](const auto& B){return B.Key==Step.CurveOffsetBody;});
@@ -1465,8 +1492,8 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
             {
                 if (const auto Found = Outcome.Curves.find(Section); Found != Outcome.Curves.end()) { Sections.push_back(Found->second.Curve); continue; }
                 const auto Drawn = Sketches.find(Section);
-                if (Drawn == Sketches.end() || !Drawn->second.UsableCondition) { Refuse("Loft: section " + Section + " is unavailable"); break; }
-                const SketchSectionOutcome Composed = ComposeSketchSection(Drawn->second.Model, Drawn->second.Plane);
+                if (Drawn == Sketches.end() || !Drawn->second->UsableCondition) { Refuse("Loft: section " + Section + " is unavailable"); break; }
+                const SketchSectionOutcome Composed = ComposeSketchSection(Drawn->second->Model, Drawn->second->Plane);
                 if (!Composed.Curve) { Refuse("Loft: section " + Section + ": " + Composed.Refusal); break; }
                 Sections.push_back(*Composed.Curve);
             }
@@ -1859,10 +1886,10 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
             else
             {
                 const auto Found = Sketches.find(Step.Profile);
-                if (Found == Sketches.end() || !Found->second.UsableCondition) { Refuse("Cut: cutting sketch " + Step.Profile + " is unavailable"); break; }
-                Plane   = Found->second.Plane;
+                if (Found == Sketches.end() || !Found->second->UsableCondition) { Refuse("Cut: cutting sketch " + Step.Profile + " is unavailable"); break; }
+                Plane   = Found->second->Plane;
                 Reach   = MeasureCutReach(Partition, Current, Plane);
-                Profile = BuildSketchCutProfile(Found->second.Model, Reach);
+                Profile = BuildSketchCutProfile(Found->second->Model, Reach);
             }
             const BodyCutOutcome Cut = CutBody(Partition, Current, Profile, Plane, Reach);
             if (!Cut.Refusal.empty()) { Refuse(Cut.Refusal); break; }
@@ -1885,10 +1912,10 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
             if (!Load(Step.Target)) { Refuse("Imprint: no body named " + (Step.Target.empty() ? std::string("(active)") : Step.Target)); break; }
             if (Partition.Bodies.Resolve(Current).Category == BodyCategory::Sheet) { Refuse("Imprint: the body is a sheet (🚧 imprints on sheets)"); break; }
             const auto Found = Sketches.find(Step.Profile);
-            if (Found == Sketches.end() || !Found->second.UsableCondition) { Refuse("Imprint: sketch " + Step.Profile + " is unavailable"); break; }
-            const OrthonormalBasis& Plane   = Found->second.Plane;
+            if (Found == Sketches.end() || !Found->second->UsableCondition) { Refuse("Imprint: sketch " + Step.Profile + " is unavailable"); break; }
+            const OrthonormalBasis& Plane   = Found->second->Plane;
             const double            Reach   = MeasureCutReach(Partition, Current, Plane);
-            const SketchProfile     Profile = BuildSketchCutProfile(Found->second.Model, Reach);
+            const SketchProfile     Profile = BuildSketchCutProfile(Found->second->Model, Reach);
             if (!Profile.Refusal.empty()) { Refuse("Imprint: " + Profile.Refusal); break; }
             const double Lift  = std::max(1.0e-2 * Reach, 1.0e-4) * (EvaluateFeatureValue(Tree, Step.Extent) < 0.0 ? -1.0 : 1.0);   // [len] - Tool height
             const SweepOutcome Sweep = ExtrudeProfile(Partition, Profile, Plane, Lift, true);
@@ -2098,8 +2125,8 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
             else
             {
                 const auto Found = Sketches.find(Step.Profile);
-                if (Found == Sketches.end() || !Found->second.UsableCondition) { Refuse("Pipe: path sketch " + Step.Profile + " is unavailable"); break; }
-                const SolvedSketch& Solved = Found->second;
+                if (Found == Sketches.end() || !Found->second->UsableCondition) { Refuse("Pipe: path sketch " + Step.Profile + " is unavailable"); break; }
+                const SolvedSketch& Solved = *Found->second;
                 std::vector<int> Drawn;
                 for (size_t Index = 0; Index < Solved.Model.Curves.size(); ++Index) if (!Solved.Model.Curves[Index].Construction) Drawn.push_back(static_cast<int>(Index));
                 if (Drawn.size() != 1) { Refuse("Pipe: path sketch " + Step.Profile + " has " + std::to_string(Drawn.size()) + " curves (🚧 one line, arc, circle or spline; chains with corners need mitred joints)"); break; }
@@ -2194,12 +2221,27 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
             Cache->Checkpoints[StepIndex] = std::move(Saved);
             Cache->Digests[StepIndex]     = DigestFeatureStep(Tree, Step);
             Cache->Captured[StepIndex]    = CaptureCondition || (Step.References.empty() && Step.SizeAnchors.empty());   // Capture writes reference signatures only
+            if (StepIndex >= ReplayCheckpointWindow)
+            {
+                Cache->Checkpoints[StepIndex - ReplayCheckpointWindow].reset();
+            }
         }
     }
 
     // ㉑ Post-step non-destructive Modifier Stack (Live Booleans, Bevel + Edge Weight Groups, Arrays, Curve Bend).
     if (Tree.Modifiers.empty() && Tree.EdgeGroups.empty())
     {
+        if (!ResumedBodyTokens.empty())
+        {
+            Outcome.UnchangedFromResume.reserve(ResumedBodyTokens.size());
+            for (const RegeneratedBody& Entry : Bodies)
+            {
+                const auto It = std::find_if(ResumedBodyTokens.begin(), ResumedBodyTokens.end(),
+                                             [&](const auto& Pair) { return Pair.first == Entry.Key; });
+                if (It != ResumedBodyTokens.end() && It->second == Entry.Body)
+                    Outcome.UnchangedFromResume.push_back(Entry.Key);
+            }
+        }
         if (Cache)
         {
             Cache->ModifierCheckpoint.reset();
@@ -2252,9 +2294,9 @@ RegenerationOutcome RegenerateFeatureTree(ModelPartition& Partition, FeatureTree
                     OutClosed = Poles.size() >= 2 && Distance(Poles.front(), Poles.back()) <= 1.0e-7 * (1.0 + Length(Poles.front()));
                     return true;
                 }
-                if (const auto Drawn = Sketches.find(Name); Drawn != Sketches.end() && Drawn->second.UsableCondition)
+                if (const auto Drawn = Sketches.find(Name); Drawn != Sketches.end() && Drawn->second->UsableCondition)
                 {
-                    const SketchSectionOutcome Composed = ComposeSketchSection(Drawn->second.Model, Drawn->second.Plane);
+                    const SketchSectionOutcome Composed = ComposeSketchSection(Drawn->second->Model, Drawn->second->Plane);
                     if (!Composed.Curve) { OutProblem = Composed.Refusal; return false; }
                     OutCurve  = *Composed.Curve;
                     OutClosed = Composed.ClosedCondition;

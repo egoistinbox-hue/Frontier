@@ -8,6 +8,7 @@
 //------------------------------------------------------------------------------------------------------------------------
 
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcProductionEquipment.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SolidArcEdgeQuery.h"
 
 #include "Engine/Workspaces/ParametricSketcher/Document/SketcherScene.h"
 
@@ -710,52 +711,8 @@ struct EquipmentBuildRecorder
         {
             return;
         }
-        const SketcherScene Scene  = BuildSketcherScene(Document);
-        bool FoundBodyCondition    = false;
-        uint32_t TargetBodyIndex   = 0u;
-        for (std::size_t Idx = 0u; Idx < Scene.Bodies.size(); ++Idx)
-        {
-            if (Scene.Bodies[Idx].Key == TargetBody)
-            {
-                TargetBodyIndex    = static_cast<uint32_t>(Idx);
-                FoundBodyCondition = true;
-                break;
-            }
-        }
-        if (!FoundBodyCondition)
-        {
-            return;
-        }
-
-        std::vector<std::string> CandidateEdges {};
-        for (const SketcherSceneEdge& Edge : Scene.Edges)
-        {
-            if (Edge.Body != TargetBodyIndex || Edge.SegmentCount == 0u)
-            {
-                continue;
-            }
-            const SketcherSceneSegment& FirstSeg = Scene.Segments[static_cast<std::size_t>(Edge.FirstSegment)];
-            const SketcherSceneSegment& LastSeg  = Scene.Segments[static_cast<std::size_t>(Edge.FirstSegment + Edge.SegmentCount - 1u)];
-            const SketcherSceneSegment& MidSeg   = Scene.Segments[static_cast<std::size_t>(Edge.FirstSegment + Edge.SegmentCount / 2u)];
-            const Vector3 StartPt { double(FirstSeg.Start[0]), double(FirstSeg.Start[1]), double(FirstSeg.Start[2]) };
-            const Vector3 EndPt   { double(LastSeg.End[0]), double(LastSeg.End[1]), double(LastSeg.End[2]) };
-            const Vector3 MidPt   {
-                0.5 * (double(MidSeg.Start[0]) + double(MidSeg.End[0])),
-                0.5 * (double(MidSeg.Start[1]) + double(MidSeg.End[1])),
-                0.5 * (double(MidSeg.Start[2]) + double(MidSeg.End[2])),
-            };
-            const double ChordLen = Length(EndPt - StartPt);
-            if (ChordLen < MinEdgeLength)
-            {
-                continue;
-            }
-            if (MidPt.X >= BoxMin.X && MidPt.X <= BoxMax.X &&
-                MidPt.Y >= BoxMin.Y && MidPt.Y <= BoxMax.Y &&
-                MidPt.Z >= BoxMin.Z && MidPt.Z <= BoxMax.Z)
-            {
-                CandidateEdges.push_back(Edge.Name);
-            }
-        }
+        const std::vector<std::string> CandidateEdges = CollectBodyEdgeNamesInBox(
+            Document, TargetBody, BoxMin, BoxMax, MinEdgeLength);
 
         if (CandidateEdges.empty())
         {

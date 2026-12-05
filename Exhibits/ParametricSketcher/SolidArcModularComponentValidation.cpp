@@ -108,10 +108,15 @@ bool RenderDocumentViewToBuffer(
 
     VkCommandBuffer Cmd = Device.BeginSingleTimeCommands();
     Raster.Record(Cmd, Basis, Style, true, static_cast<int>(WidthPx / 2u), static_cast<int>(HeightPx / 2u));
-    vkEndCommandBuffer(Cmd);
-    const uint64_t Tick = Device.DispatchCommandBufferAsync(Cmd);
-    if (!Device.AwaitTimelineTick(Tick))
+    const uint64_t Tick = Device.DispatchCommandBufferAsync(Cmd); // DispatchCommandBufferAsync owns vkEndCommandBuffer
+    if (Tick == 0ull)
     {
+        Device.FreeCommandBuffer(Cmd);
+        return false;
+    }
+    if (!Device.AwaitTimelineTick(Tick, ~0ull))
+    {
+        Device.WaitQueueIdleSafe();
         Device.FreeCommandBuffer(Cmd);
         return false;
     }
@@ -326,6 +331,7 @@ void ApplyAlternateReadings(std::string_view GeneratorId, SolidArcModularInstanc
         Instance.AssignReading("HookDrop", 5.0);
         Instance.AssignReading("ServiceWalkwayEnabled", 0.0);
         Instance.AssignReading("OperatorCabEnabled", 1.0);
+        Instance.AssignReading("PortalTiesEnabled", 0.0);
     }
     else if (GeneratorId == "Factory.JibCrane")
     {
@@ -368,6 +374,7 @@ void ApplyAlternateReadings(std::string_view GeneratorId, SolidArcModularInstanc
         Instance.AssignReading("InclineDeg", 38.0);
         Instance.AssignReading("ToeBoardsEnabled", 0.0);
         Instance.AssignReading("ColumnBracingEnabled", 0.0);
+        Instance.AssignReading("UnderpassConveyorEnabled", 0.0);
     }
     else if (GeneratorId == "Factory.CagedLadder")
     {
@@ -379,6 +386,7 @@ void ApplyAlternateReadings(std::string_view GeneratorId, SolidArcModularInstanc
         Instance.AssignReading("RestPlatformEnabled", 1.0);
         Instance.AssignReading("RestPlatformHeight", 4.20);
         Instance.AssignReading("SelfClosingGateEnabled", 1.0);
+        Instance.AssignReading("HostSupportFrameEnabled", 0.0);
     }
     else if (GeneratorId == "Factory.BeltConveyor")
     {
@@ -438,10 +446,26 @@ void ApplyAlternateReadings(std::string_view GeneratorId, SolidArcModularInstanc
 
 int main(int Argc, char** Argv)
 {
-    const bool CpuOnly = Argc > 1 && std::string(Argv[1]) == "--cpu-only";
+    bool        CpuOnly     = false;
+    bool        WritePresets = false;
+    int         OnlyVariant = -1;
+    std::vector<std::string> SkipFilters {};
+    std::string Filter      {};
+    for (int A = 1; A < Argc; ++A)
+    {
+        const std::string Arg = Argv[A];
+        if (Arg == "--cpu-only") CpuOnly = true;
+        else if (Arg == "--write-presets") WritePresets = true;
+        else if (Arg == "--filter" && A + 1 < Argc) Filter = Argv[++A];
+        else if (Arg == "--skip" && A + 1 < Argc) SkipFilters.emplace_back(Argv[++A]);
+        else if (Arg == "--variant" && A + 1 < Argc) OnlyVariant = std::atoi(Argv[++A]);
+    }
     const std::filesystem::path RepoRoot   = FRONTIER_REPO_ROOT_DIR;
     const std::filesystem::path ShaderDir  = FRONTIER_COMPILED_SHADER_DIR;
-    const std::filesystem::path PresetRoot = RepoRoot / ModularLibrarySubdir;
+    // Re-authored presets carry baked preview meshes (hundreds of MB across high-body-count plant systems): validate
+    // full save → load → re-author round-trips in Build/Validation/ModularPresets unless --write-presets opts into Content/.
+    const std::filesystem::path PresetRoot = WritePresets ? (RepoRoot / ModularLibrarySubdir)
+                                                          : (RepoRoot / "Build/Validation/ModularPresets");
     const std::filesystem::path ImageDir   = RepoRoot / "Exhibits/Images/SolidArcModularComponents";
 
     std::filesystem::create_directories(PresetRoot / "Architecture");
@@ -450,8 +474,33 @@ int main(int Argc, char** Argv)
     std::filesystem::create_directories(PresetRoot / "Factory");
     std::filesystem::create_directories(ImageDir);
 
-    // ── 1. Registry & Stair conditional visibility matrix ─────────────────────────────────────────────────────────
     const auto& Registry = QueryModularComponentDescriptors();
+    // ── 2. Vulkan / SwiftShader device ────────────────────────────────────────────────────────────────────────────
+    GeometricRaster::VulkanInterchange Device {};
+    SketcherRasterization Raster {};
+    SketcherMatcapLibrary Matcaps {};
+    if (!CpuOnly)
+    {
+        std::string VulkanDiag {};
+        if (!VerifyCondition(Device.InitializeInterchange(RepoRoot, &VulkanDiag), "Initialize headless Vulkan / SwiftShader"))
+        {
+            std::fprintf(stderr, "Vulkan init: %s\n", VulkanDiag.c_str());
+            return 1;
+        }
+        std::string RasterRefusal {};
+        if (!VerifyCondition(Raster.Create(Device, ShaderDir, RasterRefusal), "Initialize SketcherRasterization"))
+        {
+            std::fprintf(stderr, "Raster: %s\n", RasterRefusal.c_str());
+            return 1;
+        }
+        Matcaps = AssembleSketcherMatcaps(SketcherAppearance {});
+        Raster.UploadMatcaps(Matcaps.Pictures);
+    }
+
+    SketcherDocument CapturedTileDocument;
+    if (Filter.empty())
+    {
+    // ── 1. Registry & Stair conditional visibility matrix ─────────────────────────────────────────────────────────
     if (!VerifyCondition(Registry.size() == 47u, "Registry holds 7 architecture + 8 workshop + 10 factory + 10 cones + 12 production descriptors")) return 1;
 
     const ModularComponentDescriptor* StairDesc = FindModularComponentDescriptor("Architectural.Stair");
@@ -545,28 +594,6 @@ int main(int Argc, char** Argv)
         }
         std::printf("[SolidArcModular] Factory conditional visibility matrix passed.\n");
         std::fflush(stdout);
-    }
-
-    // ── 2. Vulkan / SwiftShader device ────────────────────────────────────────────────────────────────────────────
-    GeometricRaster::VulkanInterchange Device {};
-    SketcherRasterization Raster {};
-    SketcherMatcapLibrary Matcaps {};
-    if (!CpuOnly)
-    {
-        std::string VulkanDiag {};
-        if (!VerifyCondition(Device.InitializeInterchange(RepoRoot, &VulkanDiag), "Initialize headless Vulkan / SwiftShader"))
-        {
-            std::fprintf(stderr, "Vulkan init: %s\n", VulkanDiag.c_str());
-            return 1;
-        }
-        std::string RasterRefusal {};
-        if (!VerifyCondition(Raster.Create(Device, ShaderDir, RasterRefusal), "Initialize SketcherRasterization"))
-        {
-            std::fprintf(stderr, "Raster: %s\n", RasterRefusal.c_str());
-            return 1;
-        }
-        Matcaps = AssembleSketcherMatcaps(SketcherAppearance {});
-        Raster.UploadMatcaps(Matcaps.Pictures);
     }
 
     // ── 3. Stair reference end-to-end: factory → re-author → colour edit → .solidarc roundtrip ───────────────────
@@ -711,7 +738,6 @@ int main(int Argc, char** Argv)
     }
 
     // ── 4. User CAD capture as modular component (.solidarc CustomControls) ──────────────────────────────────────
-    SketcherDocument CapturedTileDocument;
     {
         SketcherDocument Hand = CreateSketcherDocument("Adjustable Plinth");
         SketcherConstructRequest BoxReq {};
@@ -865,6 +891,8 @@ int main(int Argc, char** Argv)
         std::fflush(stdout);
     }
 
+    } // end full-suite sections 1..4 (skipped under --filter)
+
     // ── 5. All 35 B-rep generators (Architecture, Workshop, Factory, Cones): default + alternate readings + presets + contact sheets ──
     constexpr uint32_t TileW  = 480u;
     constexpr uint32_t TileH  = 320u;
@@ -884,16 +912,21 @@ int main(int Argc, char** Argv)
     for (const ModularComponentDescriptor& Desc : Registry)
     {
         if (Desc.Category == "Production") continue;
+        if (!Filter.empty() && Desc.GeneratorId.find(Filter) == std::string::npos) continue;
+        if (std::any_of(SkipFilters.begin(), SkipFilters.end(), [&](const std::string& S) { return Desc.GeneratorId.find(S) != std::string::npos; })) continue;
         const bool Arch = Desc.Category == "Architecture";
         const bool Cone = Desc.Category == "Cones";
         const bool Factory = Desc.Category == "Factory";
 
         for (int Variant = 0; Variant < 2; ++Variant)
         {
+            if (OnlyVariant >= 0 && Variant != OnlyVariant) continue;
             SolidArcModularInstance Instance = ConstructDefaultModularInstance(Desc.GeneratorId);
             if (Variant == 1) ApplyAlternateReadings(Desc.GeneratorId, Instance);
             NormalizeModularReadings(Desc, Instance);
 
+            if (std::getenv("FRONTIER_CAD_TRACE") != nullptr)
+                std::fprintf(stderr, "[cad-trace] === %s variant=%d ===\n", Desc.GeneratorId.c_str(), Variant);
             std::string Diag;
             SketcherDocument Doc = ConstructModularComponentDocument(Instance, nullptr, Diag);
             if (!Diag.empty())
@@ -944,7 +977,7 @@ int main(int Argc, char** Argv)
     }
 
     // Fill 8th architecture tile with the captured user plinth.
-    if (!CpuOnly)
+    if (!CpuOnly && Filter.empty())
     {
         const SketcherScene Scene = BuildSketcherScene(CapturedTileDocument);
         std::vector<uint32_t> TilePixels {};
@@ -965,7 +998,7 @@ int main(int Argc, char** Argv)
     }
 
     // Cone tiles 11 & 12: collapsed Pack-A-Cone state + dimension-driven LinearArray 28PVCS preset
-    if (!CpuOnly)
+    if (!CpuOnly && Filter.empty())
     {
         std::vector<SketcherDocument> BonusDocs;
         {
@@ -1016,6 +1049,10 @@ int main(int Argc, char** Argv)
         if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularConesSheet.png").string(), SheetW, ConeSheetH, ConeSheet.data()),
                              "Write ModularConesSheet.png")) return 1;
 
+    }
+
+    if (!CpuOnly && (Filter.empty() || Filter == "Factory."))
+    {
         // Factory tiles 11 & 12: cantilever jib crane preset + cab-equipped bridge crane preset
         std::vector<SketcherDocument> FactoryBonus;
         {
@@ -1066,7 +1103,7 @@ int main(int Argc, char** Argv)
         if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularFactorySheet.png").string(), SheetW, ConeSheetH, FactorySheet.data()),
                              "Write ModularFactorySheet.png")) return 1;
     }
-    else
+    else if (Filter.empty() || Filter == "Factory.")
     {
         // CPU-only also verifies the two bonus factory presets build & save cleanly
         for (int Style = 0; Style < 2; ++Style)
@@ -1081,8 +1118,18 @@ int main(int Argc, char** Argv)
         }
     }
 
-    if (!VerifyCondition(BuiltGenerators == 35u, "All 35 non-production generators built x2 variants")) return 1;
-    if (!CpuOnly && !VerifyCondition(ArchTile == 8u && ShopTile == 8u && ConeTile == 12u && FactoryTile == 12u, "Arch 8 + Shop 8 + Cones 12 + Factory 12 tiles rendered")) return 1;
+    const uint32_t ExpectedGenerators = (OnlyVariant >= 0 && !Filter.empty()) ? BuiltGenerators : (Filter.empty() ? 35u : (Filter == "Factory." ? 10u : BuiltGenerators));
+    if (!VerifyCondition(BuiltGenerators == ExpectedGenerators && BuiltGenerators > 0u, "Expected generator count built x2 variants")) return 1;
+    if (!CpuOnly && Filter.empty() && !VerifyCondition(ArchTile == 8u && ShopTile == 8u && ConeTile == 12u && FactoryTile == 12u, "Arch 8 + Shop 8 + Cones 12 + Factory 12 tiles rendered")) return 1;
+    if (!CpuOnly && Filter == "Factory." && !VerifyCondition(FactoryTile == 12u, "Factory 12 tiles rendered")) return 1;
+
+    if (!Filter.empty())
+    {
+        if (!CpuOnly) { Raster.Destroy(); Device.TeardownInterchange(); }
+        std::printf("[SolidArcModularComponentValidation] FILTERED SUITE PASSED (filter=%s, %u generators x2 variants).\n",
+                    Filter.c_str(), BuiltGenerators);
+        return 0;
+    }
 
     const auto Presets = EnumerateModularComponentPresets(PresetRoot);
     if (!VerifyCondition(Presets.size() >= 41u, "EnumerateModularComponentPresets discovers all saved .solidarc presets")) return 1;

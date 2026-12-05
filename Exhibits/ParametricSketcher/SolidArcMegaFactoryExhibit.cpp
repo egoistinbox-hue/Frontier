@@ -1,0 +1,567 @@
+/*============================================================================================================================================
+                                                   SOLIDARCMEGAFACTORYEXHIBIT.CPP
+============================================================================================================================================*/
+// 🏭 Precision Mega-Factory exhibit & load-path proof gate:
+//    1. Every Factory.* generator: sound manifold solids only (zero open sheets), >= 25 bodies, grounded on the Z = 0 slab.
+//    2. EOT hollow welded box-girder mass check: plate volume < 20% of the equivalent solid billet (no 155 t billet error).
+//    3. Auto-framed orthographic mechanical close-ups on named mated subassemblies (centre-pixel identity hit required).
+//    4. Assembled Z = 0 plant hall (all 10 systems placed through STEP round-trip + rigid transforms) → sound B-rep,
+//       .solidarc container round-trip under Build/Validation/MegaFactory, hero + orthographic plan captures.
+
+#include "Engine/Codecs/SolidArcContainerCodec.h"
+#include "Engine/GeometricRaster/VulkanInterchange.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SketcherDocumentCodec.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SketcherExchange.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SketcherMatcap.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SketcherScene.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SolidArcModularComponent.h"
+#include "Engine/Workspaces/ParametricSketcher/Viewport/SketcherPortableImage.h"
+#include "Engine/Workspaces/ParametricSketcher/Viewport/SketcherRasterization.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <initializer_list>
+#include <string>
+#include <vector>
+
+namespace
+{
+
+using namespace Frontier;
+using namespace Frontier::GeometrySpace::Parametric;
+using namespace Frontier::Workspaces::Sketcher;
+
+struct Bounds3
+{
+    Vector3 Low  { +1.0e30, +1.0e30, +1.0e30 };
+    Vector3 High { -1.0e30, -1.0e30, -1.0e30 };
+
+    void Include(Vector3 P) noexcept
+    {
+        Low.X  = std::min(Low.X,  P.X); Low.Y  = std::min(Low.Y,  P.Y); Low.Z  = std::min(Low.Z,  P.Z);
+        High.X = std::max(High.X, P.X); High.Y = std::max(High.Y, P.Y); High.Z = std::max(High.Z, P.Z);
+    }
+    [[nodiscard]] bool Empty() const noexcept { return Low.X > High.X; }
+    [[nodiscard]] Vector3 Centre() const noexcept { return (Low + High) * 0.5; }
+    [[nodiscard]] Vector3 Span() const noexcept { return High - Low; }
+};
+
+bool Check(bool Condition, const std::string& Label)
+{
+    if (!Condition)
+    {
+        std::fprintf(stderr, "[SolidArcMegaFactoryExhibit] FAILED: %s\n", Label.c_str());
+        return false;
+    }
+    return true;
+}
+
+Bounds3 ComputeSceneBounds(const SketcherScene& Scene)
+{
+    Bounds3 B;
+    for (const SketcherSceneCorner& C : Scene.Corners)
+        B.Include({ C.Position[0], C.Position[1], C.Position[2] });
+    return B;
+}
+
+Bounds3 ComputeBodyBounds(const SketcherScene& Scene, const SketcherSceneBody& Body)
+{
+    Bounds3 B;
+    const uint32_t End = std::min<uint32_t>(static_cast<uint32_t>(Scene.Faces.size()), Body.FirstFace + Body.FaceCount);
+    for (uint32_t F = Body.FirstFace; F < End; ++F)
+    {
+        const SketcherSceneFace& Face = Scene.Faces[F];
+        const uint32_t CEnd = std::min<uint32_t>(static_cast<uint32_t>(Scene.Corners.size()), Face.FirstCorner + Face.CornerCount);
+        for (uint32_t C = Face.FirstCorner; C < CEnd; ++C)
+        {
+            const SketcherSceneCorner& Corner = Scene.Corners[C];
+            B.Include({ Corner.Position[0], Corner.Position[1], Corner.Position[2] });
+        }
+    }
+    return B;
+}
+
+// Exact world AABB of all bodies whose caption contains any needle (proves the named subassembly actually exists).
+Bounds3 ComputeCaptionBounds(const SketcherScene& Scene, const std::vector<const char*>& Needles, size_t& OutMatches)
+{
+    Bounds3 B;
+    OutMatches = 0u;
+    for (const SketcherSceneBody& Body : Scene.Bodies)
+    {
+        bool Match = false;
+        for (const char* Needle : Needles)
+            if (Body.Caption.find(Needle) != std::string::npos) { Match = true; break; }
+        if (!Match) continue;
+        ++OutMatches;
+        const Bounds3 BB = ComputeBodyBounds(Scene, Body);
+        if (!BB.Empty()) { B.Include(BB.Low); B.Include(BB.High); }
+    }
+    return B;
+}
+
+// Local physical joint cluster: symmetric assemblies (±X sills, ±Y shoe plates, ±X box girders) have a combined AABB
+// centred in empty air between them. Anchor on the most local matching part (smallest AABB diagonal), gather matching
+// bodies within ClusterRadius of that anchor, and return a real surface corner nearest the cluster centre so the camera
+// can always re-aim onto actual metal if the biased centre ray passes through a gap.
+Bounds3 ComputeClusterBounds(const SketcherScene& Scene, const std::vector<const char*>& Needles, double ClusterRadius,
+                             size_t& OutMatches, Vector3& OutSurfacePoint)
+{
+    struct Matched { const SketcherSceneBody* Body; Bounds3 Box; double Diag; };
+    std::vector<Matched> All;
+    for (const SketcherSceneBody& Body : Scene.Bodies)
+    {
+        bool Match = false;
+        for (const char* Needle : Needles)
+            if (Body.Caption.find(Needle) != std::string::npos) { Match = true; break; }
+        if (!Match) continue;
+        const Bounds3 BB = ComputeBodyBounds(Scene, Body);
+        if (BB.Empty()) continue;
+        All.push_back({ &Body, BB, Length(BB.Span()) });
+    }
+    OutMatches = All.size();
+    if (All.empty()) return {};
+    const size_t AnchorIdx = static_cast<size_t>(std::min_element(All.begin(), All.end(),
+        [](const Matched& A, const Matched& B) { return A.Diag < B.Diag; }) - All.begin());
+    const Vector3 AnchorCentre = All[AnchorIdx].Box.Centre();
+    Bounds3 Cluster;
+    std::vector<const SketcherSceneBody*> InCluster;
+    for (const Matched& M : All)
+    {
+        if (Length(M.Box.Centre() - AnchorCentre) > ClusterRadius) continue;
+        Cluster.Include(M.Box.Low);
+        Cluster.Include(M.Box.High);
+        InCluster.push_back(M.Body);
+    }
+    const Vector3 Centre = Cluster.Centre();
+    double BestGap = 1.0e300;
+    OutSurfacePoint = AnchorCentre;
+    for (const SketcherSceneBody* Body : InCluster)
+    {
+        const uint32_t End = std::min<uint32_t>(static_cast<uint32_t>(Scene.Faces.size()), Body->FirstFace + Body->FaceCount);
+        for (uint32_t F = Body->FirstFace; F < End; ++F)
+        {
+            const SketcherSceneFace& Face = Scene.Faces[F];
+            const uint32_t CEnd = std::min<uint32_t>(static_cast<uint32_t>(Scene.Corners.size()), Face.FirstCorner + Face.CornerCount);
+            for (uint32_t C = Face.FirstCorner; C < CEnd; ++C)
+            {
+                const Vector3 P { Scene.Corners[C].Position[0], Scene.Corners[C].Position[1], Scene.Corners[C].Position[2] };
+                const double Gap = Length(P - Centre);
+                if (Gap < BestGap) { BestGap = Gap; OutSurfacePoint = P; }
+            }
+        }
+    }
+    return Cluster;
+}
+
+bool RenderCameraToPng(
+    GeometricRaster::VulkanInterchange& Device,
+    SketcherRasterization&              Raster,
+    const SketcherDocument&             Document,
+    const SketcherScene&                Scene,
+    const SketcherMatcapLibrary&        Matcaps,
+    const OrbitCamera&                  Cam,
+    uint32_t                            WidthPx,
+    uint32_t                            HeightPx,
+    const std::filesystem::path&        OutPath,
+    bool                                RequireCentreHit,
+    uint32_t&                           OutForeground)
+{
+    const OrbitCameraBasis Basis = FrameOrbitCamera(Cam, double(WidthPx), double(HeightPx));
+    Raster.Resize(WidthPx, HeightPx);
+    Raster.UploadScene(Scene);
+    const std::vector<uint32_t> FaceWords = ComposeSketcherMatcapLayers(Scene, Document.Appearance, Matcaps);
+    const std::vector<uint32_t> EdgeWords(Scene.Edges.size(), 0u);
+    Raster.AssignStates(FaceWords, EdgeWords);
+    Raster.AssignColourChannels(ComposeSketcherColourChannelBlocks(Document.Appearance));
+
+    SketcherViewportStyle Style {};
+    Style.GridEnabled     = false;
+    Style.EdgesEnabled    = true;
+    Style.SurfacesEnabled = true;
+    Style.EdgeStroke      = 0.75f;
+
+    VkCommandBuffer Cmd = Device.BeginSingleTimeCommands();
+    Raster.Record(Cmd, Basis, Style, true, static_cast<int>(WidthPx / 2u), static_cast<int>(HeightPx / 2u));
+    // DispatchCommandBufferAsync owns vkEndCommandBuffer: ending Cmd here first left SwiftShader's command array with
+    // null Command* slots on the second end, segfaulting its queue thread in CommandBuffer::submit.
+    const uint64_t Tick = Device.DispatchCommandBufferAsync(Cmd);
+    if (Tick == 0ull)
+    {
+        Device.FreeCommandBuffer(Cmd);
+        return false;
+    }
+    if (!Device.AwaitTimelineTick(Tick, ~0ull))
+    {
+        Device.WaitQueueIdleSafe();
+        Device.FreeCommandBuffer(Cmd);
+        return false;
+    }
+    Device.FreeCommandBuffer(Cmd);
+
+    const uint32_t* Colour   = Raster.ReadbackColour();
+    const uint32_t* Identity = Raster.ReadbackIdentity();
+    if (!Colour || !Identity) return false;
+    const size_t Total = static_cast<size_t>(WidthPx) * HeightPx;
+    OutForeground = 0u;
+    for (size_t I = 0; I < Total; ++I)
+        if (Identity[I] != 0u) ++OutForeground;
+    if (RequireCentreHit)
+    {
+        // 3x3 centre patch must hit real geometry (never an empty-air framing on a missing/floating joint).
+        bool CentreHit = false;
+        for (int DY = -1; DY <= 1 && !CentreHit; ++DY)
+            for (int DX = -1; DX <= 1 && !CentreHit; ++DX)
+                if (Identity[(static_cast<size_t>(HeightPx / 2u + DY) * WidthPx) + WidthPx / 2u + DX] != 0u)
+                    CentreHit = true;
+        if (!CentreHit) return false;
+    }
+    std::filesystem::create_directories(OutPath.parent_path());
+    return WriteSketcherPng(OutPath.string(), WidthPx, HeightPx, Colour);
+}
+
+struct CloseUpSpec
+{
+    const char*                     FileStem;
+    std::vector<const char*>         Needles; // owning container (initializer_list member in static storage dangles!)
+    double                          MinHalfHeight;
+    double                          ContextScale;
+    double                          Azimuth;
+    double                          Elevation;
+    Vector3                         Bias; // shift target to include mating structure
+    double                          ClusterRadius = 1.8;
+};
+
+struct GeneratorExhibitSpec
+{
+    const char*             GeneratorId;
+    std::vector<CloseUpSpec> CloseUps;
+};
+
+const std::vector<GeneratorExhibitSpec>& ExhibitSpecs()
+{
+    static const std::vector<GeneratorExhibitSpec> Specs = {
+        { "Factory.BridgeCrane", {
+            { "01_EOT_RunwayCorbel_RailClip_EndTruck", { "BridgeTravelWheel", "CorbelSeatPlate" }, 1.25, 2.2, -2.35, 0.30, { 0.0, 0.0, -0.15 } },
+            { "02_EOT_GroovedDrum_HookBlock_Reeving",  { "Din15401ForgedHook", "BlockCheek" },      0.75, 2.2, -1.15, 0.20, { 0.0, 0.0,  0.15 } },
+        } },
+        { "Factory.JibCrane", {
+            { "03_Jib_HexBasePlate_M30Anchors_Gussets", { "DrilledHexBasePlate", "M30FoundationAnchor" }, 0.85, 1.6, -0.90, 0.38, { 0.0, 0.0, 0.30 } },
+            { "04_Jib_TieRodTurnbuckle_HoistTrolley",   { "TieRodTurnbuckleBarrel", "ElectricChainHoistHousing" }, 1.10, 1.5, -1.05, 0.22, { 0.0, 0.0, 0.0 } },
+        } },
+        { "Factory.GantryCrane", {
+            { "05_Gantry_Bogie_SillShoe_BatteredLeg", { "LegToSillShoePlate", "GantryBogieWheel" }, 0.60, 1.35, -0.95, 0.28, { 0.0, 0.0, 0.22 }, 1.10 },
+        } },
+        { "Factory.IndustrialStair", {
+            { "06_Stair_CopedStringer_GratingTread_Stanchion", { "SafetyNosing", "Tread" }, 0.70, 1.25, -1.05, 0.30, { 0.0, 0.0, 0.30 }, 1.10 },
+        } },
+        { "Factory.CrossoverPlatform", {
+            { "07_Crossover_TransverseBent_ClearTunnel", { "ColumnCapPlate", "BentCentreGusset" }, 0.95, 1.30, -0.95, 0.22, { 0.0, 0.0, 0.20 }, 1.80 },
+        } },
+        { "Factory.CagedLadder", {
+            { "08_Ladder_CHoop_Standoff_RestGate", { "SelfClosingGateBar", "GateHingePost", "HoopFB50x5" }, 0.80, 1.35, -1.10, 0.24, { 0.0, 0.0, -0.15 }, 1.40 },
+        } },
+        { "Factory.BeltConveyor", {
+            { "09_Conveyor_CEMA_TroughIdlers_PillowBlock", { "HeadPlummerBlock", "HeadDrivePulley400" }, 0.70, 1.40, -1.10, 0.30, { -0.25, 0.0, -0.10 }, 1.40 },
+            { "10_Conveyor_WingRoller_Tangency_TorqueArm", { "CentreIdlerRoll", "WingIdlerRoll" },       0.60, 1.30, -0.55, 0.26, { 0.0, 0.0, -0.08 }, 1.30 },
+        } },
+        { "Factory.StorageSilo", {
+            { "11_Silo_RingGirder_Hopper_XBracedPiers", { "SiloLegSHS160", "SiloXBraceA" }, 1.30, 1.25, -0.85, 0.20, { 0.0, 0.0, 0.25 }, 2.40 },
+            { "12_Silo_EaveWalkway_Cantilever_RingRail", { "EaveCantileverBracket", "EaveDiagonalKnee", "ShellBracketClipPad" }, 0.75, 1.35, -0.95, 0.26, { 0.0, 0.0, 0.45 }, 1.30 },
+        } },
+        { "Factory.SwitchgearLineup", {
+            { "13_MCC_Incomer_ACB_HMI_Drawers_Plinth", { "MainIncomerACBDoor", "WithdrawableDrawerFront" }, 1.00, 1.30, -0.75, 0.18, { 0.0, 0.0, 0.0 }, 1.50 },
+        } },
+        { "Factory.PalletRack", {
+            { "14_Rack_3HookConnector_EURPallet_Drums", { "ThreeHookEndConnector", "EurPallet1200x800" }, 0.80, 1.30, -0.95, 0.26, { 0.20, 0.0, 0.25 }, 1.40 },
+        } },
+    };
+    return Specs;
+}
+
+struct HallPlacement
+{
+    const char* GeneratorId;
+    Vector3     Shift;
+    double      YawDeg;
+};
+
+// Z = 0 slab plant layout: EOT hall at origin; crossover rotated 90 deg so its clear tunnel aligns with the X-running
+// belt conveyor feeding the silo yard; gantry on outdoor rails; jib + MCC + selective rack in the maintenance/stores bay.
+const std::vector<HallPlacement>& PlantLayout()
+{
+    static const std::vector<HallPlacement> Layout = {
+        { "Factory.BridgeCrane",       {   0.0,   0.0, 0.0 },   0.0 },
+        { "Factory.BeltConveyor",      {   0.0,  13.5, 0.0 },   0.0 },
+        { "Factory.CrossoverPlatform", {   0.0,  13.5, 0.0 },  90.0 },
+        { "Factory.StorageSilo",       {   9.5,  13.5, 0.0 },   0.0 },
+        { "Factory.GantryCrane",       { -14.5,  14.0, 0.0 },   0.0 },
+        { "Factory.JibCrane",          {  11.0,   3.0, 0.0 }, -35.0 },
+        { "Factory.SwitchgearLineup",  {  10.5,  -3.5, 0.0 },  90.0 },
+        { "Factory.PalletRack",        {   0.0, -11.0, 0.0 },   0.0 },
+        { "Factory.IndustrialStair",   {  -9.0,  -4.0, 0.0 },   0.0 },
+        { "Factory.CagedLadder",       {  -9.5,   4.0, 0.0 },   0.0 },
+    };
+    return Layout;
+}
+
+} // namespace
+
+int main(int Argc, char** Argv)
+{
+    bool        CpuOnly = false;
+    bool        StepRoundtrip = false;
+    std::vector<std::string> SkipFilters {};
+    std::string Filter  {};
+    for (int A = 1; A < Argc; ++A)
+    {
+        const std::string Arg = Argv[A];
+        if (Arg == "--cpu-only") CpuOnly = true;
+        else if (Arg == "--step-roundtrip") StepRoundtrip = true;
+        else if (Arg == "--filter" && A + 1 < Argc) Filter = Argv[++A];
+        else if (Arg == "--skip" && A + 1 < Argc) SkipFilters.emplace_back(Argv[++A]);
+    }
+
+    const std::filesystem::path RepoRoot = FRONTIER_REPO_ROOT_DIR;
+    const std::filesystem::path ShaderDir = FRONTIER_COMPILED_SHADER_DIR;
+    const std::filesystem::path ImageDir  = RepoRoot / "Exhibits/Images/SolidArcMegaFactory";
+    const std::filesystem::path WorkDir   = RepoRoot / "Build/Validation/MegaFactory";
+    std::filesystem::create_directories(WorkDir / "Steps");
+    if (!CpuOnly) std::filesystem::create_directories(ImageDir);
+
+    GeometricRaster::VulkanInterchange Device {};
+    SketcherRasterization              Raster {};
+    SketcherMatcapLibrary              Matcaps {};
+    if (!CpuOnly)
+    {
+        std::string Diag;
+        if (!Check(Device.InitializeInterchange(RepoRoot, &Diag), "Vulkan init: " + Diag)) return 1;
+        if (!Check(Raster.Create(Device, ShaderDir, Diag), "Raster init: " + Diag)) return 1;
+        Matcaps = AssembleSketcherMatcaps(SketcherAppearance {});
+        Raster.UploadMatcaps(Matcaps.Pictures);
+    }
+
+    SketcherDocument Hall = CreateSketcherDocument("AssembledMegaFactory");
+    size_t TotalBodies = 0u;
+    const bool BuildHall = (Filter.empty() || Filter == "Factory.") && SkipFilters.empty();
+
+    for (const GeneratorExhibitSpec& Spec : ExhibitSpecs())
+    {
+        if (!Filter.empty() && std::string(Spec.GeneratorId).find(Filter) == std::string::npos) continue;
+        if (std::any_of(SkipFilters.begin(), SkipFilters.end(), [&](const std::string& S) { return std::string(Spec.GeneratorId).find(S) != std::string::npos; })) continue;
+
+        std::string Diag;
+        SolidArcModularInstance Instance = ConstructDefaultModularInstance(Spec.GeneratorId);
+        if (std::string_view(Spec.GeneratorId) == "Factory.StorageSilo") Instance.AssignReading("AccessLadderEnabled", 1.0);
+        if (std::string_view(Spec.GeneratorId) == "Factory.GantryCrane") Instance.AssignReading("AccessLadderEnabled", 1.0);
+        if (std::string_view(Spec.GeneratorId) == "Factory.CagedLadder") Instance.AssignReading("RestPlatformEnabled", 1.0);
+        SketcherDocument Doc = ConstructModularComponentDocument(Instance, nullptr, Diag);
+        if (!Check(Diag.empty(), std::string(Spec.GeneratorId) + " build: " + Diag)) return 1;
+        if (!Check(Doc.Summary.PresentCondition && Doc.Summary.SoundCondition, std::string(Spec.GeneratorId) + " manifold soundness")) return 1;
+        if (!Check(!Doc.Summary.SheetCondition, std::string(Spec.GeneratorId) + " contains only closed solids (zero open sheets)")) return 1;
+        if (!Check(Doc.Summary.Bodies.size() >= 25u, std::string(Spec.GeneratorId) + " high-fidelity body count >= 25")) return 1;
+
+        const SketcherScene Scene = BuildSketcherScene(Doc);
+        const Bounds3 Whole = ComputeSceneBounds(Scene);
+        if (!Whole.Empty() && (Whole.Low.Z < -0.003 || Whole.Low.Z > 0.20))
+        {
+            for (const SketcherSceneBody& Body : Scene.Bodies)
+            {
+                const Bounds3 BB = ComputeBodyBounds(Scene, Body);
+                if (!BB.Empty() && BB.Low.Z < -0.0005)
+                    std::fprintf(stderr, "  [below-slab] %s minZ=%.6f\n", Body.Caption.c_str(), BB.Low.Z);
+            }
+        }
+        if (!Check(!Whole.Empty() && Whole.Low.Z >= -0.003 && Whole.Low.Z <= 0.20,
+                   std::string(Spec.GeneratorId) + " grounded on Z=0 slab (min Z = " + std::to_string(Whole.Low.Z) + ")")) return 1;
+
+        // Hollow welded plate box girder check (no solid-billet mass error).
+        if (std::string_view(Spec.GeneratorId) == "Factory.BridgeCrane")
+        {
+            double GirderVol = 0.0, BilletVol = 0.0;
+            for (const SketcherSceneBody& Body : Scene.Bodies)
+            {
+                if (Body.Caption.find("MainBoxGirderWeldment") == std::string::npos) continue;
+                size_t Matched = 0u;
+                const Bounds3 GB = ComputeCaptionBounds(Scene, std::vector<const char*>{ Body.Caption.c_str() }, Matched);
+                const Vector3  S = GB.Span();
+                BilletVol += S.X * S.Y * S.Z;
+                for (const SketcherBodyFigures& Fig : Doc.Summary.Bodies)
+                    if (Fig.Key == Body.Key) GirderVol += Fig.Volume;
+            }
+            const double Fraction = BilletVol > 0.0 ? GirderVol / BilletVol : 1.0;
+            if (!Check(BilletVol > 0.0 && Fraction > 0.02 && Fraction < 0.20,
+                       "EOT main box girders are hollow plate weldments (steel/billet = " + std::to_string(Fraction) + ")")) return 1;
+            std::printf("[MegaFactory] EOT box girder steel fraction = %.1f%% of solid billet (hollow 10/18 mm plate).\n", 100.0 * Fraction);
+        }
+
+        std::printf("[MegaFactory] %-26s bodies=%4zu faces=%6d volume=%8.3f m^3 minZ=%.3f maxZ=%.2f\n",
+                    Spec.GeneratorId, Doc.Summary.Bodies.size(), Doc.Summary.Faces, Doc.Summary.Volume, Whole.Low.Z, Whole.High.Z);
+        std::fflush(stdout);
+        TotalBodies += Doc.Summary.Bodies.size();
+
+        if (!CpuOnly)
+        {
+            for (const CloseUpSpec& CU : Spec.CloseUps)
+            {
+                size_t Matches = 0u;
+                Vector3 SurfacePoint {};
+                const Bounds3 Joint = ComputeClusterBounds(Scene, CU.Needles, CU.ClusterRadius, Matches, SurfacePoint);
+                if (!Check(Matches > 0u && !Joint.Empty(), std::string("Close-up target missing on ") + Spec.GeneratorId + ": " + CU.FileStem)) return 1;
+                const Vector3 Span   = Joint.Span();
+                const double  HalfH  = std::max({ CU.MinHalfHeight, 0.5 * Span.Z * CU.ContextScale, 0.5 * Span.Y * CU.ContextScale, 0.5 * Span.X * CU.ContextScale * (double(800) / 1280.0) });
+                OrbitCamera Cam {};
+                Cam.Target              = { Joint.Centre().X + CU.Bias.X, Joint.Centre().Y + CU.Bias.Y, Joint.Centre().Z + CU.Bias.Z };
+                Cam.Azimuth             = CU.Azimuth;
+                Cam.Elevation           = CU.Elevation;
+                Cam.FieldOfView         = 0.62;
+                Cam.OrthographicEnabled = true;
+                Cam.SceneRadius         = HalfH * 3.0;
+                Cam.Distance            = HalfH / std::tan(0.5 * Cam.FieldOfView);
+                uint32_t Fg = 0u;
+                const auto Path = ImageDir / (std::string(CU.FileStem) + ".png");
+                bool Rendered = RenderCameraToPng(Device, Raster, Doc, Scene, Matcaps, Cam, 1280u, 800u, Path, true, Fg);
+                if (!Rendered)
+                {
+                    Cam.Target = { SurfacePoint.X, SurfacePoint.Y, SurfacePoint.Z };
+                    Rendered   = RenderCameraToPng(Device, Raster, Doc, Scene, Matcaps, Cam, 1280u, 800u, Path, true, Fg);
+                }
+                if (!Check(Rendered && Fg > 20000u,
+                           std::string("Close-up render + centre hit: ") + CU.FileStem + " (fg=" + std::to_string(Fg) + ")")) return 1;
+                std::printf("  ↳ close-up %-44s matches=%3zu fg=%7u\n", CU.FileStem, Matches, Fg);
+                std::fflush(stdout);
+            }
+        }
+
+        if (BuildHall)
+        {
+            const auto It = std::find_if(PlantLayout().begin(), PlantLayout().end(),
+                                         [&](const HallPlacement& P) { return std::string_view(P.GeneratorId) == Spec.GeneratorId; });
+            if (!Check(It != PlantLayout().end(), std::string("Plant layout entry for ") + Spec.GeneratorId)) return 1;
+            const std::string Stem = std::string(Spec.GeneratorId).substr(8);
+            const auto StepPath = (WorkDir / "Steps" / (Stem + ".step")).string();
+            const SketcherExportOutcome Exported = ExportSketcherBodies(Doc, StepPath);
+            if (!Exported.Refusal.empty())
+            {
+                for (const auto& B : Doc.Regeneration.Bodies)
+                {
+                    const auto One = ExportSketcherBodies(Doc, (WorkDir / "Steps" / "_probe.step").string(), { B.Key });
+                    if (!One.Refusal.empty())
+                    {
+                        const auto SB = std::find_if(Scene.Bodies.begin(), Scene.Bodies.end(),
+                                                     [&](const SketcherSceneBody& S) { return S.Key == B.Key; });
+                        std::fprintf(stderr, "  [step-export-fail] key=%s caption=%s -> %s\n",
+                                     B.Key.c_str(), SB != Scene.Bodies.end() ? SB->Caption.c_str() : "?", One.Refusal.c_str());
+                    }
+                }
+            }
+            if (!Check(Exported.Refusal.empty(), Stem + " STEP export: " + Exported.Refusal)) return 1;
+            const SketcherStepReading Reading = ReadSketcherStepFile(StepPath);
+            if (!Check(Reading.Refusal.empty(), Stem + " STEP read: " + Reading.Refusal)) return 1;
+
+            const size_t BeforeCount = Hall.Regeneration.Bodies.size();
+            const SketcherCommandOutcome Imported = ImportSketcherStep(Hall, Reading);
+            if (!Check(Imported.AcceptedCondition, Stem + " STEP import: " + Imported.Refusal)) return 1;
+            std::vector<std::string> NewKeys;
+            for (size_t B = BeforeCount; B < Hall.Regeneration.Bodies.size(); ++B)
+                NewKeys.push_back(Hall.Regeneration.Bodies[B].Key);
+
+            const double Yaw = It->YawDeg * std::numbers::pi / 180.0;
+            const double C = std::cos(Yaw), S = std::sin(Yaw);
+            AffineMapping Map {};
+            Map.ColumnX = { C, S, 0.0 };
+            Map.ColumnY = { -S, C, 0.0 };
+            Map.ColumnZ = { 0.0, 0.0, 1.0 };
+            Map.Shift   = It->Shift;
+            const SketcherCommandOutcome Placed = TransformSketcherBodies(Hall, NewKeys, Map, "Place " + Stem);
+            if (!Check(Placed.AcceptedCondition, Stem + " hall placement: " + Placed.Refusal)) return 1;
+        }
+        else if (StepRoundtrip)
+        {
+            const std::string Stem = std::string(Spec.GeneratorId).substr(8);
+            const auto StepPath = (WorkDir / "Steps" / (Stem + ".step")).string();
+            const SketcherExportOutcome Exported = ExportSketcherBodies(Doc, StepPath);
+            if (!Exported.Refusal.empty())
+            {
+                for (const auto& B : Doc.Regeneration.Bodies)
+                {
+                    const auto One = ExportSketcherBodies(Doc, (WorkDir / "Steps" / "_probe.step").string(), { B.Key });
+                    if (!One.Refusal.empty())
+                    {
+                        const auto SB = std::find_if(Scene.Bodies.begin(), Scene.Bodies.end(),
+                                                     [&](const SketcherSceneBody& S) { return S.Key == B.Key; });
+                        std::fprintf(stderr, "  [step-export-fail] key=%s caption=%s -> %s\n",
+                                     B.Key.c_str(), SB != Scene.Bodies.end() ? SB->Caption.c_str() : "?", One.Refusal.c_str());
+                    }
+                }
+            }
+            if (!Check(Exported.Refusal.empty(), Stem + " STEP export: " + Exported.Refusal)) return 1;
+            const SketcherStepReading Reading = ReadSketcherStepFile(StepPath);
+            if (!Check(Reading.Refusal.empty(), Stem + " STEP read: " + Reading.Refusal)) return 1;
+            SketcherDocument Scratch;
+            const SketcherCommandOutcome Imported = ImportSketcherStep(Scratch, Reading);
+            if (!Check(Imported.AcceptedCondition, Stem + " STEP import: " + Imported.Refusal)) return 1;
+            RegenerateSketcherDocument(Scratch);
+            if (!Check(Scratch.Summary.PresentCondition && Scratch.Summary.SoundCondition &&
+                       Scratch.Summary.Bodies.size() == Doc.Summary.Bodies.size(),
+                       Stem + " STEP round-trip body conservation & soundness")) return 1;
+            std::printf("  ↳ STEP round-trip %-39s bodies=%zu sound=1\n", Stem.c_str(), Scratch.Summary.Bodies.size());
+            std::fflush(stdout);
+        }
+    }
+
+    if (BuildHall)
+    {
+        if (!Check(Hall.Summary.PresentCondition && Hall.Summary.SoundCondition && Hall.Summary.Bodies.size() == TotalBodies,
+                   "Assembled hall manifold soundness & body conservation (" + std::to_string(Hall.Summary.Bodies.size()) +
+                   " vs " + std::to_string(TotalBodies) + ")")) return 1;
+        const Bounds3 HallBounds = ComputeSceneBounds(BuildSketcherScene(Hall));
+        if (!Check(HallBounds.Low.Z >= -0.003 && HallBounds.Low.Z <= 0.05, "Assembled hall rests on shared Z=0 slab")) return 1;
+
+        std::string SaveDiag;
+        const auto ContainerPath = WorkDir / "AssembledMegaFactory.solidarc";
+        if (!Check(SaveModularComponentPreset(Hall, ContainerPath, SaveDiag), "Save assembled hall .solidarc: " + SaveDiag)) return 1;
+        std::printf("[MegaFactory] Assembled hall: %zu sound bodies, %d faces, %.1f m^3 → %s\n",
+                    Hall.Summary.Bodies.size(), Hall.Summary.Faces, Hall.Summary.Volume, ContainerPath.c_str());
+
+        if (!CpuOnly)
+        {
+            const SketcherScene HallScene = BuildSketcherScene(Hall);
+            OrbitCamera Hero {};
+            Hero.Azimuth     = -0.92;
+            Hero.Elevation   = 0.46;
+            Hero.FieldOfView = 0.62;
+            FitOrbitCamera(Hero, { HallBounds.Low.X, HallBounds.Low.Y, HallBounds.Low.Z },
+                                 { HallBounds.High.X, HallBounds.High.Y, HallBounds.High.Z });
+            Hero.Distance *= 0.96;
+            uint32_t Fg = 0u;
+            if (!Check(RenderCameraToPng(Device, Raster, Hall, HallScene, Matcaps, Hero, 1920u, 1200u,
+                                         ImageDir / "MegaFactory_Assembled_Hero.png", true, Fg) && Fg > 150000u,
+                       "Assembled hall hero render")) return 1;
+
+            OrbitCamera Plan {};
+            Plan.Azimuth             = -0.5 * std::numbers::pi;
+            Plan.Elevation           =  0.5 * std::numbers::pi - 1.0e-4;
+            Plan.FieldOfView         =  0.62;
+            Plan.OrthographicEnabled = true;
+            Plan.Target              = { HallBounds.Centre().X, HallBounds.Centre().Y, 0.0 };
+            Plan.SceneRadius         = 0.5 * Length(HallBounds.Span());
+            Plan.Distance            = (0.56 * HallBounds.Span().X * 1200.0 / 1920.0 > 0.56 * HallBounds.Span().Y
+                                        ? 0.56 * HallBounds.Span().X * 1200.0 / 1920.0 : 0.56 * HallBounds.Span().Y) / std::tan(0.31);
+            if (!Check(RenderCameraToPng(Device, Raster, Hall, HallScene, Matcaps, Plan, 1920u, 1200u,
+                                         ImageDir / "MegaFactory_Assembled_Plan.png", true, Fg) && Fg > 80000u,
+                       "Assembled hall plan render")) return 1;
+        }
+    }
+
+    if (!CpuOnly)
+    {
+        Raster.Destroy();
+        Device.TeardownInterchange();
+    }
+    std::printf("[SolidArcMegaFactoryExhibit] ALL CHECKS PASSED (%zu component bodies verified).\n", TotalBodies);
+    return 0;
+}

@@ -157,8 +157,14 @@ bool RenderVehicleView(
 
     Raster.Record(Cmd, Basis, Style, true, int(RenderWidth / 2u), int(RenderHeight / 2u));
     const uint64_t Tick = Device.DispatchCommandBufferAsync(Cmd);
-    if (!Device.AwaitTimelineTick(Tick))
+    if (Tick == 0ull)
     {
+        Device.FreeCommandBuffer(Cmd);
+        return false;
+    }
+    if (!Device.AwaitTimelineTick(Tick, ~0ull))
+    {
+        Device.WaitQueueIdleSafe();
         Device.FreeCommandBuffer(Cmd);
         return false;
     }

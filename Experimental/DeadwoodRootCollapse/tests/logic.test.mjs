@@ -154,5 +154,20 @@ check(spawns.filter((s) => s.kind === 'arch').every((s) => Math.abs(s.x - 2) < 8
   check(archFrac >= 0.55 && archFrac <= 0.85, `spawn mix is arch-led (arch ${(archFrac * 100).toFixed(0)}% of ${kinds.length})`);
 }
 
+// Rise-gate audit: across many systems, almost no mid-strand point may stay low.
+{
+  let low = 0, tot = 0;
+  for (const kind of ['crown', 'seeker', 'arch']) {
+    for (let seed = 1; seed <= 20; seed++) {
+      const s = generateRootSpec(makeRng(seed * 131), kind, { x: 6, z: 10 });
+      for (const d of s.strands) {
+        if (kind === 'arch' && d.depth === 0) continue;
+        d.pts.forEach((p, i, a) => { const f = i / (a.length - 1); if (f >= 0.06 && f <= 0.94) { tot++; if (p.y < 0.28) low++; } });
+      }
+    }
+  }
+  check(low / tot < 0.08, `rise gate: only ${(100 * low / tot).toFixed(1)}% of mid-strand points stay low across 60 systems`);
+}
+
 console.log(fail === 0 ? 'ALL LOGIC TESTS PASSED' : `FAILURES: ${fail}`);
 process.exit(fail === 0 ? 0 : 1);

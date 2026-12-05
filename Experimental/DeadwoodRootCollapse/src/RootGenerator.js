@@ -317,6 +317,28 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
 
   growDaughters(rng, allForks, seek, strands, 16);
 
+  // ── RISE GATE ─────────────────────────────────────────────────────────────
+  // Post-generation quality gate: no strand may stay low. Whatever the random
+  // walk did, every section (feet excluded) is lifted to at least an undulating
+  // minimum height profile, so flat ground sprawl is rejected by construction.
+  // The arch PRIMARY is exempt (its silhouette is already gated for clearance);
+  // its daughters are not.
+  for (let si = 0; si < strands.length; si++) {
+    const s = strands[si];
+    if (kind === 'arch' && s.depth === 0) continue;
+    const phase = si * 7.3 + s.totalLen;
+    const n = s.pts.length;
+    for (let i = 0; i < n; i++) {
+      const f = i / Math.max(1, n - 1);
+      if (f < 0.06 || f > 0.94) continue;             // feet/emergence stay buried
+      // Floor is thickness-relative: the strand's underside must ride at
+      // 0.10–0.40 m (undulating), so thick roots hump high and thin ones
+      // stay grounded instead of floating.
+      const minY = 0.10 + 0.30 * noise1(f * 5.0 + s.cum[i] * 0.22 + phase) + s.radii[i] * 0.75;
+      if (s.pts[i].y < minY) s.pts[i].y = minY;
+    }
+  }
+
   // Soil-line flare on ground-born primaries (swollen where they leave the crown).
   let baseRadius = 0;
   for (const s of strands) {

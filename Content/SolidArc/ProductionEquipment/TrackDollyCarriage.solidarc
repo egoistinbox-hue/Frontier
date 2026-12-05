@@ -126,7 +126,7 @@ RemovedCurves = [ 'Sketch#67', 'Sketch#70', 'Sketch#73', 'Sketch#76', 'Sketch#79
 AuditSampledPoints = 64
 BezierPatchCount = 2040
 BodyCount = 26
-CompileMilliseconds = 1838.396493
+CompileMilliseconds = 2365.1584979999998
 MeanAbsoluteErrorMeters = 0.00019923353102058172
 ParametricCurveCount = 1101
 Percentile95ErrorMeters = 0.0016832500696182251
@@ -5457,7 +5457,7 @@ Profile = 'Sketch#91'
     [Steps.Extent]
     Literal = 0.0
 # === FRONTIER_BINARY_BOUNDARY ===
-                                                         # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
+                                                  # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
 ['.DocumentHeader']
 AuthoringWorkspace = 'Frontier.Geometry'
 BinaryAlignmentBytes = 64

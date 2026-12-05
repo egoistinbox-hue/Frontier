@@ -1172,10 +1172,12 @@ int main()
 
         // ── Factory library chip (ModCat2): ISO 14122 Steel Access Stair + gated Top Landing + Jib slew ──────────
         const bool FactoryTab = ClickWidget("ModCat2") && State.Modular.LibraryCategory == 2;
+        const ModularComponentDescriptor* FactoryStairDesc = FindModularComponentDescriptor("Factory.IndustrialStair");
         const bool BuiltFactoryStair = ClickWidget("ModGen:Factory.IndustrialStair") &&
                                        State.Document.Modular.GeneratorId == "Factory.IndustrialStair" &&
                                        State.Document.Summary.SoundCondition &&
-                                       State.Document.Appearance.ColourChannels.size() == 6u;
+                                       FactoryStairDesc != nullptr && !FactoryStairDesc->ColourChannels.empty() &&
+                                       State.Document.Appearance.ColourChannels.size() == FactoryStairDesc->ColourChannels.size();
         State.Widgets.RequestReveal("ModScalar:TotalRise");
         for (int Tick = 0; Tick < 8; ++Tick) StepModFrame([]() {});
         const bool FactoryLandingVisible = State.Widgets.Find("ModScalar:LandingDepth") != nullptr &&
@@ -1208,10 +1210,12 @@ int main()
         ConesLibraryCanvas.RasterizeImGuiBatches(ImGui::GetDrawData());
         const bool WroteConesLibraryPng = ConesLibraryCanvas.WritePngFile(UiDir / "ModularCones_Library_UI.png");
 
+        const ModularComponentDescriptor* ConeDesc = FindModularComponentDescriptor("Cones.MutcdStandard28");
         const bool BuiltCone = ClickWidget("ModGen:Cones.MutcdStandard28") &&
                                State.Document.Modular.GeneratorId == "Cones.MutcdStandard28" &&
                                State.Document.Summary.SoundCondition &&
-                               State.Document.Appearance.ColourChannels.size() == 6u;
+                               ConeDesc != nullptr && !ConeDesc->ColourChannels.empty() &&
+                               State.Document.Appearance.ColourChannels.size() == ConeDesc->ColourChannels.size();
         State.Widgets.RequestReveal("ModScalar:Height");
         for (int Tick = 0; Tick < 8; ++Tick) StepModFrame([]() {});
         const bool ConeControlsVisible = State.Widgets.Find("ModScalar:Height") != nullptr &&
@@ -1240,7 +1244,7 @@ int main()
         std::string ModLabel = AddedArray ? State.Document.Tree.Modifiers[0].Label : std::string{};
         GeometrySpace::Parametric::FeatureModifier TightArray = AddedArray ? State.Document.Tree.Modifiers[0] : GeometrySpace::Parametric::FeatureModifier{};
         TightArray.Distance = GeometrySpace::Parametric::FeatureScalar{ 0.55 };
-        if (AddedArray) UpdateSketcherModifier(State.Document, ModLabel, TightArray);
+        const bool UpdatedTightArray = !AddedArray || UpdateSketcherModifier(State.Document, ModLabel, TightArray).AcceptedCondition;
         RefreshSketcherScene(State, false);
         StepModFrame([]() {});
         const bool ClickedModMark = AddedArray && ClickWidget("ModMarkVar:" + ModLabel + ":Count");
@@ -1324,7 +1328,7 @@ int main()
             !VerifyCheck(PreviewRouted && PreviewCleared, "Staged modular preview routes scene + colour appearance") ||
             !VerifyCheck(ConesTab && BuiltCone && ConeControlsVisible && RecessGatedInitially && RecessReauthored && RecessRevealed &&
                          WroteConesLibraryPng && WroteConesPng, "Cones library chip + MUTCD 28PVCS dual-gated RecessDepth UI + PNG captures") ||
-            !VerifyCheck(AddedArray && ClickedModMark && ModUserParamExists && SurvivedReauthor && WroteModVarPng,
+            !VerifyCheck(AddedArray && UpdatedTightArray && ClickedModMark && ModUserParamExists && SurvivedReauthor && WroteModVarPng,
                          "History → Modifier stack Var button marks Count as user variable and survives re-author") ||
             !VerifyCheck(AddedDims && ClickedDimMark && !DimVar.empty() && BoundDimControl && DroveDim && DimDriveUiVisible && WroteDimVarPng,
                          "Dimension card Mark as Variable -> bind BaseThickness -> drive 0.065 m UI"))

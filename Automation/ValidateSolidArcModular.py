@@ -20,6 +20,7 @@
 #      python3 Automation/ValidateSolidArcModular.py --cpu-only --filter Factory. --variant 0
 #      python3 Automation/ValidateSolidArcModular.py --filter Factory.            # Factory CPU + GPU sheet + close-ups
 #      python3 Automation/ValidateSolidArcModular.py --skip-build                 # rerun gates without recompiling
+#      python3 Automation/ValidateSolidArcModular.py --gates 6,7                   # UI + Production + artifact hygiene only
 
 from __future__ import annotations
 
@@ -47,6 +48,26 @@ MutableImagePrefixes = (
 )
 
 TimingLinePattern = re.compile(rb"(?m)^CompileMilliseconds\s*=.*(?:\r?\n|$)")
+
+GateTargets = {
+    3: "SolidArcModularComponentValidation",
+    4: "SolidArcModularComponentValidation",
+    5: "SolidArcMegaFactoryExhibit",
+    6: "SketcherWorkspaceValidation",
+    7: "SolidArcProductionEquipmentValidation",
+    8: "SketcherDocumentValidation",
+    9: "SolidArcUnifiedContainerValidation",
+}
+
+GateNames = {
+    3: "3 · Modular CPU B-rep & Round-trip Gate",
+    4: "4 · Modular GPU Contact Sheets & Colour Channels",
+    5: "5 · Assembled Mega-Factory & Mechanical Close-Ups",
+    6: "6 · Sketcher Workspace & Modular UI Gate",
+    7: "7 · Production Equipment Regression Gate",
+    8: "8 · Sketcher Document / Kernel Gate",
+    9: "9 · Unified .solidarc Container Gate",
+}
 
 
 @dataclass
@@ -151,6 +172,7 @@ def main() -> int:
     parser.add_argument("--variant", type=int, choices=[0, 1], default=-1, help="Run only default (0) or alternate (1) readings")
     parser.add_argument("--step-roundtrip", action="store_true", help="Run per-generator STEP round-trips even when filtered/skipped")
     parser.add_argument("--skip-exhibit", action="store_true", help="Skip gate 5 when the unfiltered exhibit was already verified in this session")
+    parser.add_argument("--gates", default="", help="Comma-separated gate numbers to run (3..9); gates 1 & 10 always run")
     parser.add_argument("--skip-build", action="store_true", help="Do not invoke cmake --build")
     parser.add_argument("--regen-schematics", action="store_true", help="Regenerate SVG/DXF schematics instead of --check")
     parser.add_argument("--keep-reauthored", action="store_true", help="Keep timing-only .solidarc rewrites in working tree")
@@ -165,6 +187,20 @@ def main() -> int:
     results: list[GateResult] = []
     filtered = bool(args.filter) or bool(args.skip) or args.variant >= 0
     fast_factory = args.filter == "Factory." or args.filter.startswith("Factory.")
+    selected_gates: set[int] | None = None
+    if args.gates:
+        try:
+            selected_gates = {int(tok.strip()) for tok in args.gates.split(",") if tok.strip()}
+        except ValueError:
+            raise SystemExit("--gates expects comma-separated integers in 3..9")
+        invalid = sorted(selected_gates - set(GateTargets))
+        if not selected_gates or invalid:
+            raise SystemExit(f"--gates must be non-empty within 3..9 (invalid: {invalid})")
+        if filtered:
+            raise SystemExit("--gates cannot be combined with --filter/--skip/--variant")
+
+    def Wants(number: int, default_condition: bool) -> bool:
+        return (number in selected_gates) if selected_gates is not None else default_condition
 
     # 1. Schematics
     sch_cmd = [sys.executable, "Automation/BuildFactorySchematics.py"] + ([] if args.regen_schematics else ["--check"])
@@ -173,41 +209,47 @@ def main() -> int:
         return 1
 
     # 2. Build
-    targets = ["SolidArcModularComponentValidation", "SolidArcMegaFactoryExhibit"]
-    if not filtered:
-        targets += ["SketcherWorkspaceValidation", "SolidArcProductionEquipmentValidation",
-                    "SketcherDocumentValidation", "SolidArcUnifiedContainerValidation"]
-    if not args.skip_build:
+    if selected_gates is not None:
+        targets = sorted({GateTargets[g] for g in selected_gates})
+    else:
+        targets = ["SolidArcModularComponentValidation"]
+        if not args.skip_exhibit:
+            targets.append("SolidArcMegaFactoryExhibit")
+        if not filtered:
+            targets += ["SketcherWorkspaceValidation", "SolidArcProductionEquipmentValidation",
+                        "SketcherDocumentValidation", "SolidArcUnifiedContainerValidation"]
+    if not args.skip_build and targets:
         results.append(RunGate("2 · CMake Build", [FindCmake(), "--build", str(BuildDir), "-j", str(max(1, args.jobs))]
                                + sum((["--target", t] for t in targets), []), log_dir, env))
         if not results[-1].Passed:
             return 1
 
     # 3. Modular CPU
-    mod_args = [str(BuildDir / "SolidArcModularComponentValidation"), "--cpu-only"]
-    if args.filter:
-        mod_args += ["--filter", args.filter]
-    if args.write_presets:
-        mod_args += ["--write-presets"]
-    for s in args.skip:
-        mod_args += ["--skip", s]
-    if args.variant >= 0:
-        mod_args += ["--variant", str(args.variant)]
-    results.append(RunGate("3 · Modular CPU B-rep & Round-trip Gate", mod_args, log_dir, env))
-    if not results[-1].Passed:
-        return 1
+    if Wants(3, True):
+        mod_args = [str(BuildDir / "SolidArcModularComponentValidation"), "--cpu-only"]
+        if args.filter:
+            mod_args += ["--filter", args.filter]
+        if args.write_presets:
+            mod_args += ["--write-presets"]
+        for s in args.skip:
+            mod_args += ["--skip", s]
+        if args.variant >= 0:
+            mod_args += ["--variant", str(args.variant)]
+        results.append(RunGate(GateNames[3], mod_args, log_dir, env))
+        if not results[-1].Passed:
+            return 1
 
     # 4. Modular GPU (only full or whole-category filters; single-generator filter has no complete sheet)
-    if not args.cpu_only and (not filtered or args.filter == "Factory."):
+    if Wants(4, not args.cpu_only and (not filtered or args.filter == "Factory.")):
         gpu_args = [str(BuildDir / "SolidArcModularComponentValidation")]
         if args.filter == "Factory.":
             gpu_args += ["--filter", "Factory."]
-        results.append(RunGate("4 · Modular GPU Contact Sheets & Colour Channels", gpu_args, log_dir, env))
+        results.append(RunGate(GateNames[4], gpu_args, log_dir, env))
         if not results[-1].Passed:
             return 1
 
     # 5. Mega-Factory assembled hall + close-up mechanical proofs
-    if not args.skip_exhibit and (not filtered or fast_factory):
+    if Wants(5, not args.skip_exhibit and (not filtered or fast_factory)):
         ex_args = [str(BuildDir / "SolidArcMegaFactoryExhibit")]
         if args.cpu_only:
             ex_args.append("--cpu-only")
@@ -217,23 +259,23 @@ def main() -> int:
             ex_args += ["--filter", args.filter]
         for s in args.skip:
             ex_args += ["--skip", s]
-        results.append(RunGate("5 · Assembled Mega-Factory & Mechanical Close-Ups", ex_args, log_dir, env))
+        results.append(RunGate(GateNames[5], ex_args, log_dir, env))
         if not results[-1].Passed:
             return 1
 
-    if not filtered:
-        # 6..9 Full regression suites
-        results.append(RunGate("6 · Sketcher Workspace & Modular UI Gate", [str(BuildDir / "SketcherWorkspaceValidation")], log_dir, env))
-        results.append(RunGate("7 · Production Equipment Regression Gate", [str(BuildDir / "SolidArcProductionEquipmentValidation")], log_dir, env))
-        results.append(RunGate("8 · Sketcher Document / Kernel Gate", [str(BuildDir / "SketcherDocumentValidation")], log_dir, env))
-        results.append(RunGate("9 · Unified .solidarc Container Gate", [str(BuildDir / "SolidArcUnifiedContainerValidation")], log_dir, env))
+    # 6..9 Full regression suites
+    for number in (6, 7, 8, 9):
+        if Wants(number, not filtered):
+            results.append(RunGate(GateNames[number], [str(BuildDir / GateTargets[number])], log_dir, env))
 
     failed = [r.Name for r in results if not r.Passed]
+    executed_names = {r.Name for r in results}
+    skipped_gates = [GateNames[g] for g in sorted(GateNames) if GateNames[g] not in executed_names]
 
     # 10. Artifact integrity & timing-only preset cleanup
     restored, substantive = RestoreTimingOnlyPresets(args.keep_reauthored)
     unexpected, mutable_changed = VerifyUntouchedArtifacts()
-    if not filtered and unexpected:
+    if unexpected:
         failed.append("10 · Untouched Artifact Integrity: " + ", ".join(unexpected[:6]))
 
     report = {
@@ -241,6 +283,8 @@ def main() -> int:
         "FailedGates": failed,
         "Filter": args.filter,
         "Variant": args.variant,
+        "SelectedGates": sorted(selected_gates) if selected_gates is not None else None,
+        "SkippedGates": skipped_gates,
         "RestoredTimingOnlyPresets": restored if not args.keep_reauthored else [],
         "SubstantivePresetChanges": substantive,
         "IntentionalImageChanges": mutable_changed,
@@ -251,6 +295,8 @@ def main() -> int:
     ReportPath.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
     print("\n" + "=" * 78)
+    if skipped_gates:
+        print(f"Skipped gates ({len(skipped_gates)}): " + "; ".join(skipped_gates))
     if restored and not args.keep_reauthored:
         print(f"Restored {len(restored)} timing-only .solidarc preset rewrite(s) (CompileMilliseconds).")
     if substantive:

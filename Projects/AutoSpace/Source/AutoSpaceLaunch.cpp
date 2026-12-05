@@ -126,6 +126,8 @@ void PrintDrivingControlsLegend()
         << "  B                    Burnout Line-Lock (front brake + full rear throttle)\n"
         << "  E / Q or Shift/Ctrl  Manual Gear Shift Up / Down\n"
         << "  T                    Cycle Assists (Sport -> Drift/Off -> Safe)\n"
+        << "  Numpad 0             Cycle Headlights (Off -> Low Beam -> High Beam)\n"
+        << "  Numpad 1             Toggle Fog Lights (brake/tail lamps are automatic)\n"
         << "  C / V / Tab          Cycle Camera (Chase / Drift / Interior Cockpit / HMI / Orbit / Portal B)\n"
         << "  P / O                Cycle 2D Portal Shape (Rect/Circle/Hex/Octagon/Cutout) / Toggle World B Cam\n"
         << "  H                    Toggle HMI Touchscreen Focus View (click 3D HMI buttons with mouse)\n"
@@ -550,6 +552,8 @@ int main(int ArgumentCount, char** ArgumentVector)
     float          ChaseDistanceScale      = 1.0f;
     float          SmoothedSteerInput      = 0.0f;
     uint32_t       AssistModeIndex         = 0u; // 0 = Sport, 1 = Drift (TCS/ESC Off), 2 = Safe
+    uint32_t       HeadlightModeIndex      = 0u; // 0 = Off, 1 = Low Beam, 2 = High Beam (Numpad 0 cycles)
+    bool           FogLightsEnabled        = false; // Numpad 1 toggles (independent of beam mode)
     double         TitleRefreshAccumSec    = 0.0;
 
     auto SeedCameraFromActivePreset = [&]()
@@ -1068,6 +1072,41 @@ int main(int ArgumentCount, char** ArgumentVector)
                 AssistCmd.EscEnabled  = true;
             }
             (void)Session.AccessLobbyLifecycle().SubmitHeroVehicleDirective(AssistCmd);
+        }
+
+        // Exterior lighting (Numpad 0: Off -> Low -> High beam cycle; Numpad 1: fog toggle).
+        // Brake/tail lamps need no key: tail lamps follow the beam mode and brake lamps follow the pedal.
+        if (InputReading.QueryKeyPressed(Frontier::Input::InputLogicalKey::Keypad0) &&
+            Session.InspectLobbyLifecycle().QueryHeroVehiclePhysicsActive())
+        {
+            HeadlightModeIndex = (HeadlightModeIndex + 1u) % 3u;
+            Frontier::SimulationSpace::PhysicsSpace::VehicleControlDirective LightCmd {};
+            LightCmd.Category         = Frontier::SimulationSpace::PhysicsSpace::VehicleDirectiveCategory::AssignVehicleLighting;
+            LightCmd.HeadlightMode    = (HeadlightModeIndex == 1u)
+                ? Frontier::SimulationSpace::PhysicsSpace::VehicleHeadlightMode::LowBeam
+                : (HeadlightModeIndex == 2u)
+                    ? Frontier::SimulationSpace::PhysicsSpace::VehicleHeadlightMode::HighBeam
+                    : Frontier::SimulationSpace::PhysicsSpace::VehicleHeadlightMode::Off;
+            LightCmd.FogLightsEnabled = FogLightsEnabled;
+            (void)Session.AccessLobbyLifecycle().SubmitHeroVehicleDirective(LightCmd);
+            std::cout << "[Lighting] Headlights -> "
+                      << (HeadlightModeIndex == 1u ? "LOW BEAM" : (HeadlightModeIndex == 2u ? "HIGH BEAM" : "OFF"))
+                      << (FogLightsEnabled ? " (fog on)" : "") << "\n";
+        }
+        if (InputReading.QueryKeyPressed(Frontier::Input::InputLogicalKey::Keypad1) &&
+            Session.InspectLobbyLifecycle().QueryHeroVehiclePhysicsActive())
+        {
+            FogLightsEnabled = !FogLightsEnabled;
+            Frontier::SimulationSpace::PhysicsSpace::VehicleControlDirective LightCmd {};
+            LightCmd.Category         = Frontier::SimulationSpace::PhysicsSpace::VehicleDirectiveCategory::AssignVehicleLighting;
+            LightCmd.HeadlightMode    = (HeadlightModeIndex == 1u)
+                ? Frontier::SimulationSpace::PhysicsSpace::VehicleHeadlightMode::LowBeam
+                : (HeadlightModeIndex == 2u)
+                    ? Frontier::SimulationSpace::PhysicsSpace::VehicleHeadlightMode::HighBeam
+                    : Frontier::SimulationSpace::PhysicsSpace::VehicleHeadlightMode::Off;
+            LightCmd.FogLightsEnabled = FogLightsEnabled;
+            (void)Session.AccessLobbyLifecycle().SubmitHeroVehicleDirective(LightCmd);
+            std::cout << "[Lighting] Fog lights -> " << (FogLightsEnabled ? "ON" : "OFF") << "\n";
         }
 
         // Portal 2D shape cycling (P key: Hexagon -> Circle -> Rectangle -> Concave Cutout -> Octagon)

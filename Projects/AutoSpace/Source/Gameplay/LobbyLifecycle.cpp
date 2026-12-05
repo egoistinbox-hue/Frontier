@@ -89,6 +89,11 @@ void LobbyLifecycle::ClearLobbyObjects() noexcept
     DynamicEmissiveOrbToken      = {};
     DynamicEmissiveOrbClusterIdx = UINT32_MAX;
     DynamicEmissiveOrbMatSlot    = 0u;
+    HeroHeadlightLensMatSlot     = 0xFFFFu;
+    HeroTaillightLensMatSlot     = 0xFFFFu;
+    HeroLightingRadiatorFirst    = UINT32_MAX;
+    HeroLastHeadlightNits        = -1.0f;
+    HeroLastTaillightNits        = -1.0f;
     WorldScene.Portals.clear();
 
     // Destroy RAII CategoryInstanceHandles before clearing WorldRegister or unbinding Outliner
@@ -702,6 +707,154 @@ void LobbyLifecycle::UpdateDynamicEmissiveOrb(double ElapsedSeconds) noexcept
         Mat.PorosityLight.BlackbodyTemperatureKelvin = 0.0f;
         (void)WorldScene.MaterialRegister.UpdateMaterialSlot(DynamicEmissiveOrbMatSlot, Mat);
     }
+}
+
+void LobbyLifecycle::ResolveHeroLightingAssets() noexcept
+{
+    // (Re)discover the hero car's private lens materials (registered by the lobby builder under these names)
+    auto& MaterialRegister = WorldScene.MaterialRegister;
+    auto FindLensSlot = [&MaterialRegister](uint16_t Current, const char* Name) noexcept -> uint16_t
+    {
+        if (Current != 0xFFFFu && Current < MaterialRegister.QuerySlotCount() &&
+            MaterialRegister.InspectAuthoredMaterial(Current).MaterialName == Name)
+        {
+            return Current;
+        }
+        for (uint32_t S = 0u; S < MaterialRegister.QuerySlotCount(); ++S)
+        {
+            if (MaterialRegister.InspectAuthoredMaterial(static_cast<uint16_t>(S)).MaterialName == Name)
+            {
+                return static_cast<uint16_t>(S);
+            }
+        }
+        return 0xFFFFu;
+    };
+    HeroHeadlightLensMatSlot = FindLensSlot(HeroHeadlightLensMatSlot, "HeroHeadlightOptic");
+    HeroTaillightLensMatSlot = FindLensSlot(HeroTaillightLensMatSlot, "HeroTaillightOptic");
+
+    // Append the hero car's five dynamic beam radiators once per scene build (tagged via LightRigGroupId)
+    constexpr uint32_t HeroLampGroup = 0x484C4954u; // "HLIT"
+    auto& Radiators = WorldScene.PhotometricRadiators;
+    const bool RadiatorsLive = HeroLightingRadiatorFirst != UINT32_MAX &&
+        (HeroLightingRadiatorFirst + 4u) < Radiators.size() &&
+        Radiators[HeroLightingRadiatorFirst].LightRigGroupId == HeroLampGroup;
+    if (!RadiatorsLive)
+    {
+        HeroLightingRadiatorFirst = static_cast<uint32_t>(Radiators.size());
+        for (uint32_t L = 0u; L < 5u; ++L)
+        {
+            Frontier::GeometricRaster::PhotometricPointRadiator Lamp {};
+            Lamp.PeakIntensityRgb = { 0.0f, 0.0f, 0.0f };
+            Lamp.RangeMeters      = 48.0f;
+            Lamp.RadiusMeters     = 0.09f;
+            Lamp.ProfileOrdinal   = 2u;
+            Lamp.Mobility         = Frontier::GeometricRaster::LightMobility::Dynamic;
+            Lamp.LightRigGroupId  = HeroLampGroup;
+            Radiators.push_back(Lamp);
+        }
+    }
+}
+
+void LobbyLifecycle::UpdateHeroVehicleLighting(
+    const Frontier::SimulationSpace::PhysicsSpace::VehicleReading& Reading,
+    const Axis3D&                                                  ChassisPosZUp,
+    const Axis3D&                                                  AxisForwardZUp,
+    const Axis3D&                                                  AxisLeftZUp,
+    const Axis3D&                                                  AxisUpZUp) noexcept
+{
+    ResolveHeroLightingAssets();
+
+    const float HeadI  = std::clamp(Reading.HeadlightIntensity01, 0.0f, 1.0f);
+    const float FogI   = std::clamp(Reading.FogLightIntensity01, 0.0f, 1.0f);
+    const float TailI  = std::clamp(Reading.TailLightIntensity01, 0.0f, 1.0f);
+    const float BrakeI = std::clamp(Reading.BrakeLightIntensity01, 0.0f, 1.0f);
+    const bool  High   = (Reading.HeadlightMode == Frontier::SimulationSpace::PhysicsSpace::VehicleHeadlightMode::HighBeam);
+
+    auto LocalToWorld = [&](float FwdM, float LeftM, float UpM) noexcept -> Axis3D
+    {
+        return {
+            ChassisPosZUp.X + AxisForwardZUp.X * FwdM + AxisLeftZUp.X * LeftM + AxisUpZUp.X * UpM,
+            ChassisPosZUp.Y + AxisForwardZUp.Y * FwdM + AxisLeftZUp.Y * LeftM + AxisUpZUp.Y * UpM,
+            ChassisPosZUp.Z + AxisForwardZUp.Z * FwdM + AxisLeftZUp.Z * LeftM + AxisUpZUp.Z * UpM,
+        };
+    };
+    auto BeamAxis = [&](float PitchDrop) noexcept -> Axis3D
+    {
+        return Frontier::Mathematics::NormalizeAxis(
+            { AxisForwardZUp.X - AxisUpZUp.X * PitchDrop,
+              AxisForwardZUp.Y - AxisUpZUp.Y * PitchDrop,
+              AxisForwardZUp.Z - AxisUpZUp.Z * PitchDrop },
+            AxisForwardZUp);
+    };
+
+    // Beam geometry per mode: dipped beam is shorter with a steeper cutoff pitch; main beam reaches
+    // farther on a flatter axis. Fog sits low, drops steeply, and dies quickly in clear air.
+    const float BeamPitchDrop  = High ? 0.006f : 0.018f;
+    const float BeamRange      = High ? 95.0f : 48.0f;
+    const float BeamPeak       = HeadI * (High ? 58.0f : 43.0f); // Low target 0.7 -> ~30 W/sr effective
+    const Axis3D BeamDir       = BeamAxis(BeamPitchDrop);
+    const Axis3D FogDir        = BeamAxis(0.045f);
+    const Axis3D TailDir       = { -AxisForwardZUp.X, -AxisForwardZUp.Y, -AxisForwardZUp.Z };
+
+    auto AzimuthRef = [&](const Axis3D& Beam) noexcept -> Axis3D
+    {
+        const float D = AxisLeftZUp.X * Beam.X + AxisLeftZUp.Y * Beam.Y + AxisLeftZUp.Z * Beam.Z;
+        return Frontier::Mathematics::NormalizeAxis(
+            { AxisLeftZUp.X - Beam.X * D, AxisLeftZUp.Y - Beam.Y * D, AxisLeftZUp.Z - Beam.Z * D },
+            AxisLeftZUp);
+    };
+
+    if (HeroLightingRadiatorFirst != UINT32_MAX)
+    {
+        auto& Radiators = WorldScene.PhotometricRadiators;
+        auto SetLamp = [&](uint32_t Idx, const Axis3D& Pos, const Axis3D& Dir, float Range, const Frontier::Mathematics::LinearRGB& Peak) noexcept
+        {
+            if (Idx >= Radiators.size())
+            {
+                return;
+            }
+            auto& Lamp          = Radiators[Idx];
+            Lamp.PositionWorld  = Pos;
+            Lamp.BeamAxis       = Dir;
+            Lamp.ZeroAzimuthAxis = AzimuthRef(Dir);
+            Lamp.RangeMeters    = Range;
+            Lamp.PeakIntensityRgb = Peak;
+        };
+        const Frontier::Mathematics::LinearRGB BeamPeakRgb { BeamPeak * 0.96f, BeamPeak * 0.97f, BeamPeak * 1.00f };
+        const float FogPeak = FogI * 15.0f;
+        const Frontier::Mathematics::LinearRGB FogPeakRgb { FogPeak * 0.95f, FogPeak * 0.96f, FogPeak * 1.00f };
+        SetLamp(HeroLightingRadiatorFirst + 0u, LocalToWorld(2.95f,  0.78f, 0.60f), BeamDir, BeamRange, BeamPeakRgb);
+        SetLamp(HeroLightingRadiatorFirst + 1u, LocalToWorld(2.95f, -0.78f, 0.60f), BeamDir, BeamRange, BeamPeakRgb);
+        SetLamp(HeroLightingRadiatorFirst + 2u, LocalToWorld(2.92f,  0.86f, 0.34f), FogDir, 26.0f, FogPeakRgb);
+        SetLamp(HeroLightingRadiatorFirst + 3u, LocalToWorld(2.92f, -0.86f, 0.34f), FogDir, 26.0f, FogPeakRgb);
+        const float TailPower = 2.5f * TailI + 24.0f * BrakeI;
+        SetLamp(HeroLightingRadiatorFirst + 4u, LocalToWorld(-3.02f, 0.0f, 0.80f), TailDir, 9.0f,
+            { TailPower, TailPower * 0.05f, TailPower * 0.03f });
+    }
+
+    // Lens emission: headlamp cluster glows with beam output (fog shares the front cluster), tail lens
+    // sits dim as position lamp and flares hard under braking. Only touch the register on real changes.
+    const float HeadlightNits = 52000.0f * HeadI + 14000.0f * FogI;
+    const float TaillightNits = 2400.0f * TailI + 9500.0f * BrakeI;
+    auto DriveLens = [this](uint16_t Slot, float Nits, float& LastNits, const Frontier::Mathematics::LinearRGB& Tint) noexcept
+    {
+        if (Slot == 0xFFFFu || Slot >= WorldScene.MaterialRegister.QuerySlotCount())
+        {
+            return;
+        }
+        if (std::fabs(Nits - LastNits) <= std::max(2.0f, 0.02f * LastNits) && LastNits >= 0.0f)
+        {
+            return;
+        }
+        LastNits = Nits;
+        Frontier::MaterialSpace::SurfaceMaterial Mat = WorldScene.MaterialRegister.InspectAuthoredMaterial(Slot);
+        Mat.PorosityLight.EmissionTint               = Tint;
+        Mat.PorosityLight.EmissionLuminanceNits      = Nits;
+        Mat.PorosityLight.BlackbodyTemperatureKelvin = 0.0f;
+        (void)WorldScene.MaterialRegister.UpdateMaterialSlot(Slot, Mat);
+    };
+    DriveLens(HeroHeadlightLensMatSlot, HeadlightNits, HeroLastHeadlightNits, { 1.00f, 0.96f, 0.88f });
+    DriveLens(HeroTaillightLensMatSlot, TaillightNits, HeroLastTaillightNits, { 1.00f, 0.05f, 0.03f });
 }
 
 void LobbyLifecycle::InitializeHeroVehicleSimulation() noexcept
@@ -1401,6 +1554,7 @@ void LobbyLifecycle::TickSimulation(double FixedDeltaSeconds) noexcept
             }
 
             SyncHeroWheelTransforms(&(*Reading));
+            UpdateHeroVehicleLighting(*Reading, WorldZUp, UnitXZUp, UnitYZUp, UnitZZUp);
             SyncHeroPortalStraddlingProjection();
         }
     }

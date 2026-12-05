@@ -2450,7 +2450,9 @@ StudioBuiltMesh BuildAssembledControlVehicleSurface(
     uint16_t                                         BrakeCaliperMaterialSlot,
     const StudioMeshBakeTransform&                   Transform,
     std::string_view                                 MeshTitle,
-    bool                                             IncludeCockpitInterior)
+    bool                                             IncludeCockpitInterior,
+    uint16_t                                         HeadlightLensMaterialSlotOverride,
+    uint16_t                                         TaillightLensMaterialSlotOverride)
 {
     using namespace Frontier::Codecs;
 
@@ -2520,9 +2522,13 @@ StudioBuiltMesh BuildAssembledControlVehicleSurface(
             case VehicleSurfaceSlot::VehicleTrim:
                 return Palette.Resolve(StudioMaterialCode::VehicleTrimMetal);
             case VehicleSurfaceSlot::HeadlightLens:
-                return Palette.Resolve(StudioMaterialCode::VehicleHeadlightOptic);
+                return (HeadlightLensMaterialSlotOverride != 0xFFFFu)
+                     ? HeadlightLensMaterialSlotOverride
+                     : Palette.Resolve(StudioMaterialCode::VehicleHeadlightOptic);
             case VehicleSurfaceSlot::TaillightLens:
-                return Palette.Resolve(StudioMaterialCode::VehicleTaillightOptic);
+                return (TaillightLensMaterialSlotOverride != 0xFFFFu)
+                     ? TaillightLensMaterialSlotOverride
+                     : Palette.Resolve(StudioMaterialCode::VehicleTaillightOptic);
             default:
                 return BodyPaintMaterialSlot;
         }
@@ -2842,7 +2848,9 @@ StudioBuiltMesh BuildControlVehicleChassisSurface(
     uint16_t                                         BrakeCaliperMaterialSlot,
     const StudioMeshBakeTransform&                   Transform,
     std::string_view                                 MeshTitle,
-    bool                                             IncludeCockpitInterior)
+    bool                                             IncludeCockpitInterior,
+    uint16_t                                         HeadlightLensMaterialSlotOverride,
+    uint16_t                                         TaillightLensMaterialSlotOverride)
 {
     using namespace Frontier::Codecs;
 
@@ -2898,7 +2906,9 @@ StudioBuiltMesh BuildControlVehicleChassisSurface(
         BrakeCaliperMaterialSlot,
         Transform,
         MeshTitle,
-        IncludeCockpitInterior);
+        IncludeCockpitInterior,
+        HeadlightLensMaterialSlotOverride,
+        TaillightLensMaterialSlotOverride);
 
     // Restore exact sprung ride height above the tyre ground plane (BuildAssembledControlVehicleSurface subtracted ChassisMinZ)
     if (std::isfinite(FullVehicleMinZ) && std::isfinite(ChassisMinZ))

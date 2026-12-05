@@ -1117,6 +1117,64 @@ bool ValidateControlVehicleFullSuite(const ControlVehicleBuildResult& Built)
                 && VP.QueryLastPhysicsTelemetry().VehicleActive && VP.QueryLastPhysicsTelemetry().SpeedKmh > 80.0f,
                 "PhysicsDebugLog journal & F3 ViewportPanel Physics/Vehicle telemetry tabs render live")) return false;
 
+        //--------------------------------------------------------------------------------------------------------------
+        // 9. EXTERIOR LIGHTING (per-car beam/fog selection + brake-driven rear lamps)
+        //--------------------------------------------------------------------------------------------------------------
+        {
+            VehicleControlDirective StopInput {};
+            StopInput.Category = VehicleDirectiveCategory::DriverInput;
+            (void)Rig.SubmitControlDirective(StopInput);
+
+            VehicleControlDirective Lights {};
+            Lights.Category         = VehicleDirectiveCategory::AssignVehicleLighting;
+            Lights.HeadlightMode    = VehicleHeadlightMode::LowBeam;
+            Lights.FogLightsEnabled = true;
+            (void)Rig.SubmitControlDirective(Lights);
+            for (uint32_t Step = 0u; Step < 60u; ++Step) StepCouple(Physics, Rig, FixedDt); // 0.5 s lamp strike
+            const auto LowReading = Rig.AcquireVehicleReading();
+            std::printf("[INFO] Lighting Low: Mode=%d Head=%.3f Fog=%.3f Tail=%.3f Brake=%.3f\n",
+                static_cast<int>(LowReading->HeadlightMode), LowReading->HeadlightIntensity01,
+                LowReading->FogLightIntensity01, LowReading->TailLightIntensity01, LowReading->BrakeLightIntensity01);
+            if (!CheckCondition(LowReading->HeadlightMode == VehicleHeadlightMode::LowBeam && LowReading->FogLightsEnabled,
+                    "Lighting directive selects LowBeam + fog on the rig")) return false;
+            if (!CheckCondition(LowReading->HeadlightIntensity01 > 0.55f && LowReading->HeadlightIntensity01 < 0.85f,
+                    "Low beam lamp output ramps to dipped level (~0.7)")) return false;
+            if (!CheckCondition(LowReading->FogLightIntensity01 > 0.9f && LowReading->TailLightIntensity01 > 0.9f,
+                    "Fog lamps strike and tail lamps accompany the beam mode")) return false;
+            if (!CheckCondition(!LowReading->BrakeLightsActive && LowReading->BrakeLightIntensity01 < 0.05f,
+                    "Brake lamps stay dark with no pedal input")) return false;
+
+            Lights.HeadlightMode = VehicleHeadlightMode::HighBeam;
+            (void)Rig.SubmitControlDirective(Lights);
+            for (uint32_t Step = 0u; Step < 60u; ++Step) StepCouple(Physics, Rig, FixedDt);
+            const auto HighReading = Rig.AcquireVehicleReading();
+            if (!CheckCondition(HighReading->HeadlightMode == VehicleHeadlightMode::HighBeam && HighReading->HeadlightIntensity01 > 0.9f,
+                    "High beam lamp output ramps to full level")) return false;
+
+            VehicleControlDirective BrakeInput {};
+            BrakeInput.Category          = VehicleDirectiveCategory::DriverInput;
+            BrakeInput.BrakeNormalized   = 1.0f;
+            (void)Rig.SubmitControlDirective(BrakeInput);
+            for (uint32_t Step = 0u; Step < 12u; ++Step) StepCouple(Physics, Rig, FixedDt); // 0.1 s
+            const auto BrakeReading = Rig.AcquireVehicleReading();
+            std::printf("[INFO] Lighting Brake: Active=%d BrakeI=%.3f\n",
+                BrakeReading->BrakeLightsActive ? 1 : 0, BrakeReading->BrakeLightIntensity01);
+            if (!CheckCondition(BrakeReading->BrakeLightsActive && BrakeReading->BrakeLightIntensity01 > 0.75f,
+                    "Brake lamps snap on within 100 ms of pedal application")) return false;
+
+            BrakeInput.BrakeNormalized = 0.0f;
+            (void)Rig.SubmitControlDirective(BrakeInput);
+            Lights.HeadlightMode    = VehicleHeadlightMode::Off;
+            Lights.FogLightsEnabled = false;
+            (void)Rig.SubmitControlDirective(Lights);
+            for (uint32_t Step = 0u; Step < 60u; ++Step) StepCouple(Physics, Rig, FixedDt);
+            const auto OffReading = Rig.AcquireVehicleReading();
+            if (!CheckCondition(OffReading->HeadlightMode == VehicleHeadlightMode::Off
+                    && OffReading->HeadlightIntensity01 < 0.05f && OffReading->FogLightIntensity01 < 0.05f
+                    && OffReading->TailLightIntensity01 < 0.05f && OffReading->BrakeLightIntensity01 < 0.10f,
+                    "All lamps extinguish cleanly after Off + pedal release")) return false;
+        }
+
         Rig.Finalize(Physics);
         Physics.Finalize();
     }

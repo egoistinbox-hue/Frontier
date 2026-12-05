@@ -294,8 +294,22 @@ private:
     uint32_t                                                             DynamicEmissiveOrbClusterIdx = UINT32_MAX;
     uint16_t                                                             DynamicEmissiveOrbMatSlot    = 0u;
 
+    // Hero-car exterior lighting render coupling (per-frame lens emission + dynamic beam radiators)
+    uint16_t                                                             HeroHeadlightLensMatSlot   = 0xFFFFu;
+    uint16_t                                                             HeroTaillightLensMatSlot   = 0xFFFFu;
+    uint32_t                                                             HeroLightingRadiatorFirst  = UINT32_MAX; // [idx] - WorldScene.PhotometricRadiators[First..First+4]
+    float                                                                HeroLastHeadlightNits      = -1.0f;
+    float                                                                HeroLastTaillightNits      = -1.0f;
+
     void UpdateDynamicEmissiveOrb(double ElapsedSeconds) noexcept;
     void InitializeHeroVehicleSimulation() noexcept;
+    void ResolveHeroLightingAssets() noexcept;
+    void UpdateHeroVehicleLighting(
+        const Frontier::SimulationSpace::PhysicsSpace::VehicleReading& Reading,
+        const Frontier::Mathematics::Axis3D&                           ChassisPosZUp,
+        const Frontier::Mathematics::Axis3D&                           AxisForwardZUp,
+        const Frontier::Mathematics::Axis3D&                           AxisLeftZUp,
+        const Frontier::Mathematics::Axis3D&                           AxisUpZUp) noexcept;
     void SyncHeroWheelTransforms(const Frontier::SimulationSpace::PhysicsSpace::VehicleReading* Reading) noexcept;
     void SyncHeroPortalStraddlingProjection() noexcept;
 

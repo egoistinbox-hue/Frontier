@@ -374,6 +374,8 @@ struct VehicleCockpitAnchorLayout
 [[nodiscard]] VehicleCockpitAnchorLayout QueryControlVehicleCockpitLayout() noexcept;
 
 // Convert decoded FCT1 25,068-tri vehicle into a scaled/rotated multi-material StudioBuiltMesh resting flush at Z >= 0
+// Lens slot overrides (0xFFFF = shared palette optic) let one car (the hero) own private headlight/taillight
+// materials whose emission the lighting state machine drives per-frame without lighting up parked cars.
 [[nodiscard]] StudioBuiltMesh BuildAssembledControlVehicleSurface(
     const Frontier::Codecs::AssembledControlVehicle& Vehicle,
     const StudioMaterialPalette&                     Palette,
@@ -381,7 +383,9 @@ struct VehicleCockpitAnchorLayout
     uint16_t                                         BrakeCaliperMaterialSlot,
     const StudioMeshBakeTransform&                   Transform = {},
     std::string_view                                 MeshTitle = "StudioVehicle",
-    bool                                             IncludeCockpitInterior = false);
+    bool                                             IncludeCockpitInterior = false,
+    uint16_t                                         HeadlightLensMaterialSlotOverride = 0xFFFFu,
+    uint16_t                                         TaillightLensMaterialSlotOverride = 0xFFFFu);
 
 // Sprung chassis + glass + lights + optional GT cockpit WITHOUT the 4 wheel/tyre subassemblies (for articulated driving!)
 [[nodiscard]] StudioBuiltMesh BuildControlVehicleChassisSurface(
@@ -391,7 +395,9 @@ struct VehicleCockpitAnchorLayout
     uint16_t                                         BrakeCaliperMaterialSlot,
     const StudioMeshBakeTransform&                   Transform = {},
     std::string_view                                 MeshTitle = "StudioVehicleChassis",
-    bool                                             IncludeCockpitInterior = false);
+    bool                                             IncludeCockpitInterior = false,
+    uint16_t                                         HeadlightLensMaterialSlotOverride = 0xFFFFu,
+    uint16_t                                         TaillightLensMaterialSlotOverride = 0xFFFFu);
 
 // Single wheel/tyre corner (0=FL, 1=FR, 2=RL, 3=RR) centered around its exact axle hub (0,0,0) with OutLocalHubZUp returned
 [[nodiscard]] StudioBuiltMesh BuildControlVehicleWheelCornerSurface(

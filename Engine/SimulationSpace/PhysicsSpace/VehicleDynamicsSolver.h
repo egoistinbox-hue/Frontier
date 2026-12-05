@@ -42,6 +42,15 @@ struct VehicleSimulationTelemetry
 //                                        CROSS-THREAD VEHICLE CONTROL DIRECTIVE
 //------------------------------------------------------------------------------------------------------------------------
 
+// Per-vehicle exterior lighting modes (front beam selection; fog is an independent toggle,
+// tail lamps follow the beam selection and brake lamps follow the brake pedal / handbrake)
+enum class VehicleHeadlightMode : uint8_t
+{
+    Off     = 0u, // All front beams off (tail lamps off, brake lamps still live)
+    LowBeam = 1u, // Dipped beam + tail lamps
+    HighBeam= 2u, // Main beam (longer range, flatter pitch) + tail lamps
+};
+
 enum class VehicleDirectiveCategory : uint8_t
 {
     DriverInput             = 0u, // Continuous throttle/brake/steer/handbrake/clutch & shift triggers
@@ -50,6 +59,7 @@ enum class VehicleDirectiveCategory : uint8_t
     RefuelTank              = 3u, // Add fuel liters (or reset to full tank when <= 0)
     AssignRearWingAttached  = 4u, // Couple RearWing Dock rupture/relatch into aero package
     AssignDriverAssists     = 5u, // Toggle ABS / TCS / ESC at runtime
+    AssignVehicleLighting   = 6u, // Set headlight mode (Off/Low/High) + fog lamp toggle (per-car)
 };
 
 struct VehicleControlDirective
@@ -81,6 +91,10 @@ struct VehicleControlDirective
     bool                           AbsEnabled              = true;
     TractionAssistCategory         TcsCategory             = TractionAssistCategory::Sport;
     bool                           EscEnabled              = true;
+
+    // Exterior lighting payload (AssignVehicleLighting)
+    VehicleHeadlightMode           HeadlightMode           = VehicleHeadlightMode::Off;
+    bool                           FogLightsEnabled        = false;
 };
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -227,6 +241,15 @@ struct VehicleReading
     bool                           AbsIntervening              = false;
     bool                           TcsIntervening              = false;
     bool                           EscIntervening              = false;
+
+    // Exterior lighting state (per-car; intensities are smoothed lamp outputs for render coupling)
+    VehicleHeadlightMode           HeadlightMode               = VehicleHeadlightMode::Off;
+    bool                           FogLightsEnabled            = false;
+    bool                           BrakeLightsActive           = false; // Brake pedal or handbrake applied
+    float                          HeadlightIntensity01        = 0.0f;  // [0..1] - Beam lens/beam output (Low ramps to 0.7, High to 1.0)
+    float                          FogLightIntensity01         = 0.0f;  // [0..1]
+    float                          TailLightIntensity01        = 0.0f;  // [0..1] - Rear position lamps (on with any beam mode)
+    float                          BrakeLightIntensity01       = 0.0f;  // [0..1] - Rear brake lamps
 
     // Per-corner telemetry (0=FL, 1=FR, 2=RL, 3=RR)
     std::array<WheelCornerReading, MaxVehicleWheelCorners> Corners {};
@@ -451,6 +474,9 @@ private:
         const RigidBodyReading& Body,
         float                   StepComputeUs) noexcept;
 
+    // Exterior lighting state machine: beam/fog selection + brake-driven rear lamps with lamp ramp smoothing
+    void UpdateVehicleLighting(float DeltaSeconds) noexcept;
+
     [[nodiscard]] float EvaluatePacejkaPureFx(uint32_t CornerIdx, float Kappa, float CamberRad, float GripScale) const noexcept;
     [[nodiscard]] float EvaluatePacejkaPureFy(uint32_t CornerIdx, float AlphaRad, float CamberRad, float GripScale) const noexcept;
     void                EvaluatePacejkaCombined(
@@ -575,6 +601,15 @@ private:
     bool                    TcsIntervening       = false;
     bool                    EscIntervening       = false;
     float                   TcsTorqueScale       = 1.0f;
+
+    // Exterior lighting runtime (per-car instance state; brake lamps derive from pedal/handbrake each step)
+    VehicleHeadlightMode    LightingHeadlightMode = VehicleHeadlightMode::Off;
+    bool                    LightingFogEnabled    = false;
+    bool                    BrakeLightsActive     = false;
+    float                   HeadlightIntensity01  = 0.0f;
+    float                   FogLightIntensity01   = 0.0f;
+    float                   TailLightIntensity01  = 0.0f;
+    float                   BrakeLightIntensity01 = 0.0f;
 
     // Per-corner runtime
     std::array<InternalWheelRuntime, MaxVehicleWheelCorners> Wheels {};

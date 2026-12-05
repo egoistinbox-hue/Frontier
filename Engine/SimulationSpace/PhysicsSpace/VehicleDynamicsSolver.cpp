@@ -1460,7 +1460,45 @@ void VehiclePhysicsRig::ApplyDirective(const VehicleControlDirective& Directive)
             Specification.Assists.TcsCategory = Directive.TcsCategory;
             Specification.Assists.EscEnabled  = Directive.EscEnabled;
             break;
+
+        case VehicleDirectiveCategory::AssignVehicleLighting:
+            LightingHeadlightMode = Directive.HeadlightMode;
+            LightingFogEnabled    = Directive.FogLightsEnabled;
+            break;
     }
+}
+
+//------------------------------------------------------------------------------------------------------------------------
+//                            EXTERIOR LIGHTING (PER-CAR BEAM / FOG / TAIL / BRAKE LAMPS)
+//------------------------------------------------------------------------------------------------------------------------
+
+void VehiclePhysicsRig::UpdateVehicleLighting(float DeltaSeconds) noexcept
+{
+    // Lamp output targets: dipped beam is deliberately softer than main beam; tail (position) lamps
+    // accompany any beam mode; brake lamps are driven purely by pedal / handbrake application so the
+    // rear of the car signals braking exactly like the real lamp switch circuit.
+    const float HeadlightTarget = (LightingHeadlightMode == VehicleHeadlightMode::HighBeam) ? 1.0f
+                                : (LightingHeadlightMode == VehicleHeadlightMode::LowBeam)  ? 0.7f
+                                                                                             : 0.0f;
+    const float FogTarget       = LightingFogEnabled ? 1.0f : 0.0f;
+    const float TailTarget      = (LightingHeadlightMode != VehicleHeadlightMode::Off) ? 1.0f : 0.0f;
+
+    BrakeLightsActive           = (InputBrake > 0.04f) || (InputHandbrake > 0.04f);
+    const float BrakeTarget     = BrakeLightsActive ? 1.0f : 0.0f;
+
+    // First-order lamp ramps: brake lamps snap on in ~25 ms (safety signal), beams/fog strike in ~90 ms,
+    // all extinguish slightly slower than they strike (filament/LED driver decay, no popping).
+    auto RampLamp = [DeltaSeconds](float Current, float Target, float RiseRatePerSec, float FallRatePerSec) noexcept -> float
+    {
+        const float Rate  = (Target > Current) ? RiseRatePerSec : FallRatePerSec;
+        const float Blend = std::clamp(Rate * DeltaSeconds, 0.0f, 1.0f);
+        return Current + (Target - Current) * Blend;
+    };
+
+    HeadlightIntensity01  = RampLamp(HeadlightIntensity01,  HeadlightTarget, 11.0f, 14.0f);
+    FogLightIntensity01   = RampLamp(FogLightIntensity01,   FogTarget,       11.0f, 14.0f);
+    TailLightIntensity01  = RampLamp(TailLightIntensity01,  TailTarget,      12.0f, 16.0f);
+    BrakeLightIntensity01 = RampLamp(BrakeLightIntensity01, BrakeTarget,     42.0f, 26.0f);
 }
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -3544,6 +3582,14 @@ void VehiclePhysicsRig::PublishReading(
             Out.TcsIntervening              = TcsIntervening;
             Out.EscIntervening              = EscIntervening;
 
+            Out.HeadlightMode               = LightingHeadlightMode;
+            Out.FogLightsEnabled            = LightingFogEnabled;
+            Out.BrakeLightsActive           = BrakeLightsActive;
+            Out.HeadlightIntensity01        = HeadlightIntensity01;
+            Out.FogLightIntensity01         = FogLightIntensity01;
+            Out.TailLightIntensity01        = TailLightIntensity01;
+            Out.BrakeLightIntensity01       = BrakeLightIntensity01;
+
             for (uint32_t I = 0u; I < MaxVehicleWheelCorners; ++I)
             {
                 const auto& W = Wheels[I];
@@ -3908,6 +3954,7 @@ void VehiclePhysicsRig::StepOnPhysicsThread(PhysicsExtension& Physics, double Fi
     SolveDrivetrainTorque(ForwardSpeedMps, SmoothedLatG, Dt);
     SolveTireTraction(Physics, Body, AxisForward, AxisUp, AxisRight, ForwardSpeedMps, Dt);
     SolveFuelThermalBalance(Physics, EngineRpm * VehicleRpmToRadPerSec, EngineTorqueNm, GroundSpeedMps, Dt);
+    UpdateVehicleLighting(Dt);
 
     ++CompletedSteps;
     SimulatedSeconds += static_cast<double>(Dt);

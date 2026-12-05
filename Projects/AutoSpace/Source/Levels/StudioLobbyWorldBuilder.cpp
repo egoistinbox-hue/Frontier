@@ -136,6 +136,31 @@ void AppendSplitControlVehicleToLobby(
     const StudioMeshBakeTransform LocalUnrotated { HtmlTransform.UniformScale, 0.0f, 0.0f, 0.0f };
     const Axis3D VehicleEulerDeg = ConvertHtmlBakeRotationToWorldEulerDegrees(HtmlTransform);
 
+    // The drivable hero car owns private headlight/taillight lens materials so its lighting state machine
+    // can drive lens emission per-frame without switching the parked cars' shared optic materials.
+    uint16_t HeroHeadlightLensSlot = 0xFFFFu;
+    uint16_t HeroTaillightLensSlot = 0xFFFFu;
+    if (StableIdPrefix == "vehicle-hero")
+    {
+        auto& MaterialRegister = Ctx.AccessWorldScene().MaterialRegister;
+        auto CloneOpticMaterial = [&MaterialRegister](uint16_t SourceSlot, const char* CloneName) noexcept -> uint16_t
+        {
+            for (uint32_t S = 0u; S < MaterialRegister.QuerySlotCount(); ++S)
+            {
+                if (MaterialRegister.InspectAuthoredMaterial(static_cast<uint16_t>(S)).MaterialName == CloneName)
+                {
+                    return static_cast<uint16_t>(S); // Idempotent across lobby rebuilds
+                }
+            }
+            Frontier::MaterialSpace::SurfaceMaterial Clone = MaterialRegister.InspectAuthoredMaterial(SourceSlot);
+            Clone.MaterialName = CloneName;
+            Clone.PorosityLight.EmissionLuminanceNits = 0.0f; // Lamps start dark; the rig state machine strikes them
+            return MaterialRegister.RegisterMaterial(Clone);
+        };
+        HeroHeadlightLensSlot = CloneOpticMaterial(Palette.Resolve(StudioMaterialCode::VehicleHeadlightOptic), "HeroHeadlightOptic");
+        HeroTaillightLensSlot = CloneOpticMaterial(Palette.Resolve(StudioMaterialCode::VehicleTaillightOptic), "HeroTaillightOptic");
+    }
+
     const Frontier::World::InstanceToken ChassisTok = Ctx.AppendSurfaceEntity(
         StableIdPrefix,
         DisplayTitlePrefix,
@@ -147,7 +172,9 @@ void AppendSplitControlVehicleToLobby(
             BrakeCaliperSlot,
             LocalUnrotated,
             std::string(DisplayTitlePrefix) + "_Chassis",
-            IncludeCockpitInterior),
+            IncludeCockpitInterior,
+            HeroHeadlightLensSlot,
+            HeroTaillightLensSlot),
         WorldOriginZUp,
         BodyPaintSlot,
         EnclosingFolder,

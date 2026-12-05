@@ -286,3 +286,36 @@ but are unused by this ICE car and were not ported — by design, not omission.
 - Re-validated: `ControlVehiclePhysicsValidation` **ALL CHECKS PASSED** (incl. Test 3B cruise regression and
   hydraulic braking), `VehicleTyreSmokeValidation` 108/108, `TyrePlumePrototypeValidation` 26/26,
   `PhysicsSpaceValidation` PASS.
+
+## 💡 13. Per-Car Exterior Lighting (2026-12-05, User Feedback Round 7)
+
+Switchable vehicle lighting, state owned **per car** by each `VehiclePhysicsRig` instance (no globals — every
+car carries its own lamp state, published in its `VehicleReading`).
+
+**Controls (AutoSpace):**
+- **Numpad 0** — cycle front beams: Off → Low Beam → High Beam.
+- **Numpad 1** — toggle fog lamps (independent of beam mode).
+- **Rear lamps are automatic**: tail (position) lamps accompany any beam mode; brake lamps are driven purely
+  by brake pedal / handbrake application, exactly like a real lamp switch circuit. No key needed.
+
+**Rig layer** (`VehicleDynamicsSolver.{h,cpp}`):
+- New directive category `AssignVehicleLighting` with `VehicleHeadlightMode {Off, LowBeam, HighBeam}` + fog flag.
+- `UpdateVehicleLighting` runs every physics step: dipped beam targets 0.7 output, main beam 1.0; brake lamps
+  snap on at 42 /s (~25 ms, safety signal), beams/fog strike at 11 /s, all decay slightly slower (no popping).
+- Reading publishes mode, fog flag, `BrakeLightsActive`, and the four smoothed intensities
+  (headlight / fog / tail / brake) for render coupling.
+
+**Render coupling** (`LobbyLifecycle`, `StudioLobbyWorldBuilder`, `StudioProceduralSurface`):
+- The hero car gets **private** lens materials (`HeroHeadlightOptic` / `HeroTaillightOptic`, cloned from the
+  shared palette optics) so its lens emission never lights up the parked cars sharing the palette materials.
+- Five dynamic `PhotometricPointRadiator` beams are appended per scene (tagged group `HLIT`): headlight L/R
+  (48 m range dipped with 1.0° cutoff pitch; 95 m main beam at 0.35°), fog L/R (low, steep 2.6° drop, 26 m),
+  and one rearward red tail radiator scaled by tail+brake intensity. Positions/axes follow the chassis basis
+  every frame; the renderer re-uploads on its per-frame photometric signature hash.
+- Lens emission: headlight cluster to 52,000 nits × beam intensity (+14,000 × fog), tail lens 2,400 nits
+  position + 9,500 nits brake flare, updated only on >2% change.
+
+**Validation:** new Section 9 in `ControlVehiclePhysicsValidation` — directive selects Low+fog
+(0.698 / 0.997 / tail 0.998 after 0.5 s), High > 0.9, brake lamps 0.994 within 100 ms of pedal, all lamps
+< 0.05 after Off. Suite: **ALL CHECKS PASSED**; smoke 108/108, prototype 26/26, PhysicsSpace PASS;
+`AutoSpaceProject` (incl. LobbyLifecycle / AutoSpaceLaunch / StudioLobbyWorldBuilder TUs) compiles clean.

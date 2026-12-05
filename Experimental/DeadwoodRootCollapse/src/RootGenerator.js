@@ -216,16 +216,40 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
     const offsets = [0, 0.55, -0.6, 1.35, -1.45, 2.35, -2.5, 3.1];
     for (let i = 0; i < count; i++) {
       const hunter = i < 2;
+      const isLooper = i === 2;   // one primary per crown rises into a low loop and dives back
       const a = seekAngle + offsets[i % offsets.length] + (rng() - 0.5) * 0.45;
       const dir0 = V3(Math.sin(a), 0.38, Math.cos(a)).normalize();
       const forks = [];
-      const raw = growStrand(rng, V3((rng() - 0.5) * 0.3, -0.5, (rng() - 0.5) * 0.3), dir0, {
-        length: hunter ? 9.5 + rng() * 4.5 : 5.0 + rng() * 4.5,
-        baseR: hunter ? 0.36 + rng() * 0.14 : 0.22 + rng() * 0.11,
-        wander: 0.21, kinkProb: 0.05, branchProb: 0.15, depth: 0,
-        seek: hunter ? seek : null, seekStrength: hunter ? 0.075 : 0,
-      }, forks);
+      let cfgP;
+      if (isLooper) {
+        const phL = rng() * 20, phL2 = rng() * 20;
+        cfgP = {
+          length: 5.5 + rng() * 2.5, baseR: 0.26 + rng() * 0.10,
+          wander: 0.13, kinkProb: 0.05, branchProb: 0.12, depth: 0,
+          groundRide: false, biasStrength: 0.30, taperPow: 0.55,
+          bias: (t) => {
+            const lat = (noise1(t * 3.0 + phL) - 0.5) * 1.2;
+            if (t < 0.30) return V3(lat * 0.3, 1, 0.4).normalize();
+            if (t < 0.62) return V3(lat, (noise1(t * 4.0 + phL2) - 0.5) * 1.4, 1).normalize();
+            if (t < 0.85) return V3(lat * 0.5, -0.6, 0.8).normalize();
+            return V3(0, -1, 0.3).normalize();
+          },
+        };
+      } else {
+        cfgP = {
+          length: hunter ? 9.5 + rng() * 4.5 : 5.0 + rng() * 4.5,
+          baseR: hunter ? 0.36 + rng() * 0.14 : 0.22 + rng() * 0.11,
+          wander: 0.21, kinkProb: 0.05, branchProb: 0.15, depth: 0,
+          seek: hunter ? seek : null, seekStrength: hunter ? 0.075 : 0,
+        };
+      }
+      const raw = growStrand(rng, V3((rng() - 0.5) * 0.3, -0.5, (rng() - 0.5) * 0.3), dir0, cfgP, forks);
       const s = resample(raw);
+      if (isLooper) {
+        s.looper = true;
+        let maxY = -Infinity; for (const p of s.pts) maxY = Math.max(maxY, p.y);
+        if (maxY < 1.25) { const k = 1.25 / Math.max(0.4, maxY); for (const p of s.pts) if (p.y > 0) p.y *= k; }
+      }
       s.attachT = 0; s.depth = 0;
       strands.push(s);
       allForks.push(...forks);
@@ -236,7 +260,10 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
   // biases do. The 'arch' kind is exempt — it is *supposed* to rise and dive,
   // but its daughters still ground-ride from wherever they fork off.
   if (kind !== 'arch') {
-    for (const s of strands) for (const p of s.pts) p.y = Math.max(-0.65, Math.min(0.75, p.y));
+    for (const s of strands) {
+      if (s.looper) continue;   // the crown's rising loop is exempt from the ground clamp
+      for (const p of s.pts) p.y = Math.max(-0.65, Math.min(0.75, p.y));
+    }
   }
 
   growDaughters(rng, allForks, seek, strands, 12);

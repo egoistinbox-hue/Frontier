@@ -79,7 +79,9 @@ class StrandMesh {
     const idx = [];
     for (let i = 0; i < rings - 1; i++) for (let j = 0; j < SIDES; j++) {
       const a = i * (SIDES + 1) + j, b = a + SIDES + 1;
-      idx.push(a, b, a + 1, a + 1, b, b + 1);
+      // Winding matters: (a, a+1, b) makes computeVertexNormals point OUTWARD.
+      // The previous order pointed them into the tube — roots shaded inside-out.
+      idx.push(a, a + 1, b, a + 1, b + 1, b);
     }
     for (let i = 0; i < rings; i++)
       for (let j = 0; j <= SIDES; j++) { uvs[(i * (SIDES + 1) + j) * 2] = j / SIDES; uvs[(i * (SIDES + 1) + j) * 2 + 1] = strand.cum[i] * 0.5; }

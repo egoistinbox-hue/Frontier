@@ -20,10 +20,14 @@ for (const kind of ['crown', 'seeker']) {
   check(s.strands.length >= 4, `${kind}: branched system (${s.strands.length} strands)`);
   check(tipR < s.baseRadius * 0.30, `${kind}: tapers to a point (base ${s.baseRadius.toFixed(2)} -> tip ${tipR.toFixed(3)})`);
   check(s.baseRadius >= 0.25, `${kind}: thick at the base (r=${s.baseRadius.toFixed(2)} m)`);
-  // NO ARCS: the whole system hugs the ground — almost no point above knee height
-  const allPts = s.strands.flatMap((d) => d.pts);
+  // Ground strands hug the soil (the crown's single rising "looper" is exempt)
+  const allPts = s.strands.filter((d) => !d.looper).flatMap((d) => d.pts);
   const airborne = allPts.filter((p) => p.y > 1.0).length / allPts.length;
-  check(airborne < 0.02, `${kind}: ground-hugging, no arcs (${(airborne * 100).toFixed(1)}% of points above 1 m)`);
+  check(airborne < 0.02, `${kind}: ground strands hug the soil (${(airborne * 100).toFixed(1)}% of points above 1 m)`);
+  if (kind === 'crown') {
+    const looper = s.strands.find((d) => d.looper);
+    check(!!looper && Math.max(...looper.pts.map((p) => p.y)) >= 1.1, 'crown: one primary loops up above the ground and dives back');
+  }
   const nearGround = allPts.filter((p) => p.y > -0.65 && p.y < 0.85).length / allPts.length;
   check(nearGround > 0.85, `${kind}: rides the soil surface (${(nearGround * 100).toFixed(0)}% of points near ground)`);
   // Organic: non-uniform curvature (kinks/wander, not a constant formula arc)
@@ -126,6 +130,16 @@ check(hunters.every((s) => Math.hypot(s.x - s.seek.x, s.z - s.seek.z) > 4),
   'crowns/seekers wake BESIDE the path and reach in (origin >4 m from target)');
 check(spawns.filter((s) => s.kind === 'arch').every((s) => Math.abs(s.x - 2) < 8),
   'arch gates are planted on the path (drive-under crowns)');
+
+// Spawn mix: arch gates are the main event, ground systems the support act.
+{
+  const kinds = [];
+  const d3 = new SpawnDirector({ count: 0, countWithin: () => 0, spawn(k) { kinds.push(k); } });
+  const c = { x: 0, z: -200, heading: Math.PI, speed: 15, steerVis: 0 };
+  for (let i = 0; i < 80; i++) d3.spawnOnPath(c);
+  const archFrac = kinds.filter((k) => k === 'arch').length / kinds.length;
+  check(archFrac >= 0.4 && archFrac <= 0.75, `spawn mix is arch-led (arch ${(archFrac * 100).toFixed(0)}% of ${kinds.length})`);
+}
 
 console.log(fail === 0 ? 'ALL LOGIC TESTS PASSED' : `FAILURES: ${fail}`);
 process.exit(fail === 0 ? 0 : 1);

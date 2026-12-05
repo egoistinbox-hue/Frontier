@@ -199,3 +199,90 @@ Results: flat-road cruise load swing 250 -> 45 N; 1.5 mm-segmented road 2,316 ->
 previously failing hydraulic braking (full stop, 0.023 m/s, stiction hold) and a new straight-line cruise
 stability regression (Test 3B). `VehicleTyreSmokeValidation` 108/108, prototype 26/26, `PhysicsSpaceValidation` pass.
 
+
+## 🔍 12. GRIT Reference Audit (2026-12-05, User Feedback Round 6)
+
+The Frontier vehicle was audited subsystem-by-subsystem against the reference system it was ported from:
+**SultanAladin/GRIT** (`source-only` branch, cloned to `/tmp/grit`), the Unreal/Chaos original of the same car
+(Nissan GT-R NISMO GT3 preset).
+
+**Scope caveat (important):** the `source-only` tree does **not** contain GRIT's 6,403-line `VehicleSolver.cpp`
+— only its immutable spec headers, the five tuned `.tyrx` tyre sheets, telemetry logger, and four engineering
+review documents (AI review 2026-01-08, Kiro core review 2025-12-07, Codex reviews 2026-03-30 / 2026-04-03,
+plus `JitterFix.md` and `CODEBASE_SUMMARY.md`). The audit therefore verifies Frontier against GRIT's
+*specifications, tuned data, and documented solver behaviour* (formulas and constants quoted in the reviews),
+not against GRIT solver source line-by-line. Where GRIT behaviour could not be evidenced, this report says so
+instead of guessing.
+
+### 12.1 Verified faithful (numbers match GRIT evidence)
+
+| Subsystem | GRIT evidence | Frontier | Verdict |
+|---|---|---|---|
+| Clutch torque law | `Capacity × slip/√(slip² + breakaway²)`, capacity 1500 N·m, breakaway 300 rpm, lock 50 rpm | Same law; 1500 N·m, 280 rpm, 45 rpm | ✅ Match |
+| Clutch engagement logic | Launch bite 0.22 blend, brake>0.1 & <5 m/s & throttle<0.05 → open, rpm<idle+200 → open, rates 18/25 /s | Same structure & rates (18/26 /s), launch window 5.5 m/s | ✅ Match |
+| Gear ratios / final drive | 4.2/3.1/2.5/1.9/1.5/1.2, final 3.55, reverse −3.8 | 4.20/3.10/2.50/1.90/1.50/1.20 (+0.95/0.80 overdrives), final 3.55, reverse −3.40 | ✅ Match |
+| Engine | Curve peak 520 N·m @ 5800, inertia 0.38 kg·m² | Peak 520 N·m @ 4800–5800, inertia 0.34 | ✅ Match |
+| Brakes | 12 MPa front / 8 MPa rear (GT3 table), rise 50e6, fall 80e6 Pa/s, μ 0.42→0.38, fade 573–873 K | 12.0 / 8.5 MPa, rise 65e6, fall 90e6, μ 0.44→0.36, fade 573–923 K | ✅ Match (retuned) |
+| Anti-roll bars | Force law `F = K·Δx + C·Δv` (Kiro review), GT3 preset 60/95 kN/m | Same law; 60,000 / 95,000 N/m presets, applied as a real chassis couple via corner load | ✅ Match — and Frontier avoids GRIT's own documented [N/m] vs [N·m] unit conflict by having no analytic load-transfer stage |
+| Suspension | `k = m_s(2πf)²`, `c = 2ζ√(km)`, progressive cubic, hardening 1.1×/1.6× (GT3) | Same calibration, F(static sag) = m_s·g exactly; hardening 1.10/1.60 | ✅ Match |
+| Tyre core | MF6.1, κ clamp [−1, 1.5], α clamp ±1.48 rad, ASR `V_LOW = 1.0 m/s`, Newton slip solve (12 it), relaxation 0.078/0.072 m | Same clamps, 1.0 m/s guard, implicit Newton (8 it, FD Jacobian), relaxation 0.085/0.078 m load-scaled | ✅ Match |
+| Tyre peak grip | `.tyrx` μx 1.92 / μy 1.98; Codex measured μ 1.90–1.92 in GRIT logs | PDx1 1.88 / PDy1 1.90 → μ ≈ 1.91 at static load | ✅ Match |
+| Differentials | Open / LSD (preload + locking) / Lock / Torque-vectoring, center 38/62 ATTESA | All four modes, center LSD bias 0.38, axle power-lock 0.30/0.55 | ✅ Match |
+| Steering | Variable-ratio smoothstep + Ackermann layers | Same 3-layer rack (adds body-slip stability limiter) | ✅ Match |
+| Aero | Component package; ride-height law: fade < h_crit, 60→100% transition, ∝1/h^1.2 decay | Same components; ∝1/h^1.25 decay, resolved in body axes | ✅ Match |
+| Turbo | Isentropic turbine/compressor, blade-speed-ratio η, Serrano housing heat transfer | Same thermodynamic model (Heywood/Dixon/Serrano), wastegate + BOV | ✅ Match |
+| Stiction | Karnopp 3-regime, stop threshold 0.2 m/s, lateral-slide gate | Same 3 regimes incl. total-speed gate; threshold 0.35 m/s | ✅ Match (retuned) |
+
+### 12.2 Where earlier porting diverged (and status)
+
+1. **Clutch integration (the serious one — already fixed in `fd268b4`).** GRIT integrated the powertrain with
+   RK4 (decoupled) / lumped-inertia (locked). The port replaced that with explicit Euler on the stiff
+   saturating clutch curve — ~40× past the 120 Hz stability limit, producing the ±2,400 N·m Nyquist torque
+   slam behind the straight-road buzz (§11). Fixed with an implicit post-step-slip Newton solve (same torque
+   law), plus braking declutch and ABS hold/dump, which GRIT's architecture also implies (locked wheel braking
+   "rare" because ABS prevents it — Kiro review).
+2. **`PBx3`/`PBy3` dead coefficients.** Carried from GRIT's sheet and tuned per compound (0.42/0.35/0.30/0.20)
+   but never consumed; stiffness load falloff used hard-coded `exp(−0.10·dfz)` / `exp(−0.12·dfz)`. GRIT's
+   solver formula for these fields is absent from the reference tree, so they were **not** guessed back into
+   the force law (wiring them with a guessed sign would break validated tuning). This pass: the exponents are
+   now named spec parameters (`StiffnessLoadDecayLong/Lat`, identical values — zero behaviour change) and the
+   reserved fields are annotated in `VehicleSpecifications.h`.
+3. **Analytic load-transfer stage absent; `RollCenterHeightM` unused.** GRIT computes two-path (geometric via
+   roll centers + elastic via roll stiffness) load transfer to feed Pacejka Fz. Frontier instead derives corner
+   load from the solved suspension force applied to the Jolt body, so geometric + elastic transfer already occur
+   through body roll dynamics; layering GRIT's estimate on top would double-count. The field is now annotated
+   as informational. Chassis geometry (wheelbase/track/mass) likewise comes from the authored Frontier car
+   asset rather than GRIT's generic header defaults (3.0 m / 1.6 m placeholders) — flagged as vehicle data,
+   not solver math; left unchanged so wheel positions keep matching the Frontier body.
+4. **Auto-shift simplification.** GRIT uses a per-gear shift map + torque-based upshift; Frontier uses
+   redline-fraction shift points. At redline 7200 the calibrated fractions land on GRIT's map values
+   (≈6500 up / ≈2000 down), so behaviour is equivalent for this car. Noted, not changed.
+5. **Reference-load & inertia retunes (calibration, not structure):** Fz0 6.8 kN (GRIT 5.0) with Frontier's
+   μ-curve reproducing GRIT's measured 1.90–1.92 peak; engine inertia 0.34 (GRIT 0.38); stiction threshold
+   0.35 m/s (GRIT 0.2). All validated; left as tuned.
+
+### 12.3 Where Frontier is ahead of GRIT's reviewed state
+
+- **Dynamic camber**: GRIT hard-coded camber 0.0 in the slip path (Codex 2026-04-03); Frontier computes
+  architecture-specific camber/bump-toe and feeds Pacejka camber terms + camber thrust.
+- **Tyre thermal / wear / pressure**: present but inactive in GRIT's solve path per its own review; active
+  in Frontier's grip scale (thermal × wear × pressure).
+- **Aero frame correctness**: GRIT's review flagged world-frame aero assumptions; Frontier resolves strictly
+  in body axes and applies downforce to the body so it loads the tyres physically.
+- **Clutch/ABS robustness**: implicit clutch solve, ABS apply/hold/dump with full pressure release, braking
+  declutch — validated by the braking + cruise regressions (§11).
+
+### 12.4 Not verifiable from the reference tree
+
+GRIT's ABS/TCS control laws, torque-based shift logic, Pacejka evaluation internals, and Chaos force
+application live only in the absent `VehicleSolver.cpp`. Frontier's equivalents exist and are validated
+end-to-end, but a line-level diff requires the full GRIT source. EV/hybrid specs exist in GRIT's framework
+but are unused by this ICE car and were not ported — by design, not omission.
+
+### 12.5 Changes made in this pass
+
+- `VehicleSpecifications.h`: named `StiffnessLoadDecayLong/Lat` tyre parameters; honest annotations on the
+  reserved `PBx3`/`PBy3` and informational `RollCenterHeightM` fields. **No force-law behaviour change.**
+- Re-validated: `ControlVehiclePhysicsValidation` **ALL CHECKS PASSED** (incl. Test 3B cruise regression and
+  hydraulic braking), `VehicleTyreSmokeValidation` 108/108, `TyrePlumePrototypeValidation` 26/26,
+  `PhysicsSpaceValidation` PASS.

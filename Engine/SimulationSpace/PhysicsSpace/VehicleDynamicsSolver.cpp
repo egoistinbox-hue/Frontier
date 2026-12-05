@@ -2919,7 +2919,7 @@ float VehiclePhysicsRig::EvaluatePacejkaPureFy(
     const float MuY        = std::max(0.25f, (Tire.Compiled.PDy1Scaled + Tire.PDy2 * Dfz) * (1.0f - Tire.PDy3 * CamberRad * CamberRad) * LoadFactor * GripScale);
     const float Dy         = MuY * FzN;
     const float Cy         = Tire.Compiled.CyScaled;
-    const float Ky         = FzN * (Tire.PBy1 + Tire.PBy2 * Dfz) * std::exp(-0.12f * Dfz);
+    const float Ky         = FzN * (Tire.PBy1 + Tire.PBy2 * Dfz) * std::exp(Tire.StiffnessLoadDecayLat * Dfz);
     const float By         = Ky / std::max(Cy * Dy, 1.0f);
     const float Ey         = std::min(0.98f, (Tire.PEy1 + Tire.PEy2 * Dfz) * (1.0f - Tire.PEy3 * ((AlphaRad >= 0.0f) ? 1.0f : -1.0f)));
 

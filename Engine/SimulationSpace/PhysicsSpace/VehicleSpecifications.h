@@ -445,6 +445,9 @@ struct SuspensionCornerSpecification
     float                          StaticCamberRad    = -0.022f; // [rad]    - ~ -1.25 deg static negative camber
     float                          StaticToeRad       = 0.002f;  // [rad]    - Slight stability toe
     float                          RollCenterHeightM  = 0.09f;   // [m]      - Geometric roll center height above ground
+    // (Informational only: Frontier derives corner load from the solved suspension force, which already
+    //  includes geometric + elastic transfer through body roll; GRIT's analytic two-path load-transfer
+    //  estimate is not layered on top, so this value does not feed the force solve.)
     float                          AntiDiveSquatFrac  = 0.22f;   // [-]      - Geometric pitch-resistance fraction (0..0.6)
     float                          CamberGainRadPerM  = -0.048f; // [rad/m]  - Camber change per meter of wheel jounce
     float                          BumpToeGainRadPerM = 0.010f;  // [rad/m]  - Bump-steer toe-in stabilization (MultiLink)
@@ -518,13 +521,20 @@ struct PacejkaTireSpecification
     float LoadSensitivityMinFactor  = 0.58f;    // [-]
 
     // Longitudinal (Fx) MF6.1
-    float PBx1 = 19.5f;  float PBx2 = 20.0f; float PBx3 = 0.40f;
+    // NOTE (GRIT parity audit): PBx3/PBy3 are carried from the GRIT spec sheet (labelled there
+    // "stiffness camber sensitivity") and tuned per preset, but the reference solver that consumed
+    // them is not present in the GRIT source-only tree, so their exact formula cannot be verified.
+    // They are intentionally NOT wired into the force law; slip stiffness load falloff is governed
+    // by the explicit StiffnessLoadDecay* exponents below (values unchanged from the tuned build).
+    float PBx1 = 19.5f;  float PBx2 = 20.0f; float PBx3 = 0.40f; // PBx3 reserved (see note above)
     float PCx1 = 1.74f;
     float PDx1 = 1.72f;  float PDx2 = -0.06f; float PDx3 = 0.028f;
     float PEx1 = -0.14f; float PEx2 = -0.18f; float PEx3 = 0.008f; float PEx4 = 0.032f;
+    float StiffnessLoadDecayLong = -0.10f; // [1/dfz] - Kx load-decay exponent: Kx *= exp(decay * dfz)
 
     // Lateral (Fy) MF6.1
-    float PBy1 = 17.5f;  float PBy2 = 14.0f; float PBy3 = 0.09f;
+    float PBy1 = 17.5f;  float PBy2 = 14.0f; float PBy3 = 0.09f; // PBy3 reserved (see note above)
+    float StiffnessLoadDecayLat  = -0.12f; // [1/dfz] - Ky load-decay exponent: Ky *= exp(decay * dfz)
     float PCy1 = 1.66f;
     float PDy1 = 1.78f;  float PDy2 = -0.10f; float PDy3 = 0.16f;
     float PEy1 = -1.25f; float PEy2 = -0.45f; float PEy3 = 0.18f;

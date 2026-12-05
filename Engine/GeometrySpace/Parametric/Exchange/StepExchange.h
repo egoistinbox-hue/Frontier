@@ -30,7 +30,7 @@ namespace Frontier::GeometrySpace::Parametric
 struct StepRequest
 {
     double      ModelUnitMillimetres   = 1.0;                                                // [mm]  - Length of one model unit
-    double      ApproximationTolerance = 1.0e-6;                                             // [len] - Stand-in deviation bound (model units)
+    double      ApproximationTolerance = 1.0e-8;                                             // [len] - Stand-in deviation bound (SessionPrecision = 10 nm; 1 um broke G2/G3 on re-import)
     std::string Name                   = "Frontier";                                         // [-]   - PRODUCT name and file name
     std::string Timestamp              = {};                                                 // [-]   - ISO 8601, FILE_NAME time_stamp
 };

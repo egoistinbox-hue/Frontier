@@ -18,6 +18,8 @@
 #include "Engine/Workspaces/ParametricSketcher/Viewport/SketcherPortableImage.h"
 #include "Engine/Workspaces/ParametricSketcher/Viewport/SketcherRasterization.h"
 
+#include "Engine/GeometrySpace/Parametric/Audit/ModelAudit.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -310,6 +312,28 @@ const std::vector<HallPlacement>& PlantLayout()
 
 } // namespace
 
+void ReportUnsoundBodies(const SketcherDocument& Doc, const char* Where)
+{
+    for (const SketcherBodyFigures& Fig : Doc.Summary.Bodies)
+    {
+        if (Fig.SoundCondition) continue;
+        const auto RB = std::find_if(Doc.Regeneration.Bodies.begin(), Doc.Regeneration.Bodies.end(),
+                                     [&](const RegeneratedBody& B) { return B.Key == Fig.Key; });
+        std::fprintf(stderr, "  [unsound:%s] key=%s caption=%s faces=%d foundBody=%d\n",
+                     Where, Fig.Key.c_str(), Fig.Caption.c_str(), Fig.Faces, RB != Doc.Regeneration.Bodies.end() ? 1 : 0);
+        if (RB == Doc.Regeneration.Bodies.end() || !Doc.Partition) continue;
+        const auto Fresh = AuditBody(*Doc.Partition, RB->Body);
+        const auto Known = std::find_if(Doc.Regeneration.Audits.rbegin(), Doc.Regeneration.Audits.rend(),
+                                        [&](const auto& E) { return E.first == RB->Body; });
+        std::fprintf(stderr, "    freshSound=%d knownAuditPresent=%d knownSound=%d\n",
+                     Fresh.SoundCondition() ? 1 : 0, Known != Doc.Regeneration.Audits.rend() ? 1 : 0,
+                     Known != Doc.Regeneration.Audits.rend() ? (Known->second.SoundCondition() ? 1 : 0) : -1);
+        const auto& Src = (Known != Doc.Regeneration.Audits.rend() && !Known->second.SoundCondition()) ? Known->second : Fresh;
+        for (size_t I = 0; I < std::min<size_t>(3u, Src.Findings.size()); ++I)
+            std::fprintf(stderr, "    finding %s %s: %s (measured=%.3e allowed=%.3e)\n", Src.Findings[I].Code, Src.Findings[I].Subject.c_str(), Src.Findings[I].Detail.c_str(), Src.Findings[I].Measured, Src.Findings[I].Allowed);
+    }
+}
+
 int main(int Argc, char** Argv)
 {
     bool        CpuOnly = false;
@@ -504,7 +528,23 @@ int main(int Argc, char** Argv)
             SketcherDocument Scratch;
             const SketcherCommandOutcome Imported = ImportSketcherStep(Scratch, Reading);
             if (!Check(Imported.AcceptedCondition, Stem + " STEP import: " + Imported.Refusal)) return 1;
-            RegenerateSketcherDocument(Scratch);
+            std::vector<std::string> ScratchKeys;
+            for (const auto& B : Scratch.Regeneration.Bodies) ScratchKeys.push_back(B.Key);
+            const auto PlaceIt = std::find_if(PlantLayout().begin(), PlantLayout().end(),
+                                              [&](const HallPlacement& P) { return std::string_view(P.GeneratorId) == Spec.GeneratorId; });
+            if (PlaceIt != PlantLayout().end())
+            {
+                const double Yaw = PlaceIt->YawDeg * std::numbers::pi / 180.0;
+                const double C = std::cos(Yaw), S = std::sin(Yaw);
+                AffineMapping Map {};
+                Map.ColumnX = { C, S, 0.0 };
+                Map.ColumnY = { -S, C, 0.0 };
+                Map.ColumnZ = { 0.0, 0.0, 1.0 };
+                Map.Shift   = PlaceIt->Shift;
+                const auto Placed = TransformSketcherBodies(Scratch, ScratchKeys, Map, "Place " + Stem);
+                if (!Check(Placed.AcceptedCondition, Stem + " placement: " + Placed.Refusal)) return 1;
+            }
+            if (!Scratch.Summary.SoundCondition) ReportUnsoundBodies(Scratch, Stem.c_str());
             if (!Check(Scratch.Summary.PresentCondition && Scratch.Summary.SoundCondition &&
                        Scratch.Summary.Bodies.size() == Doc.Summary.Bodies.size(),
                        Stem + " STEP round-trip body conservation & soundness")) return 1;
@@ -515,6 +555,7 @@ int main(int Argc, char** Argv)
 
     if (BuildHall)
     {
+        if (!Hall.Summary.SoundCondition) ReportUnsoundBodies(Hall, "hall");
         if (!Check(Hall.Summary.PresentCondition && Hall.Summary.SoundCondition && Hall.Summary.Bodies.size() == TotalBodies,
                    "Assembled hall manifold soundness & body conservation (" + std::to_string(Hall.Summary.Bodies.size()) +
                    " vs " + std::to_string(TotalBodies) + ")")) return 1;

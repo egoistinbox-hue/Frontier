@@ -69,12 +69,17 @@ function growStrand(rng, origin, dir0, cfg, forks) {
       const b = cfg.bias(t, dir, pos);
       if (b) dir.lerp(b, cfg.biasStrength ?? 0.18).normalize();
     }
-    // ride the soil: target height undulates with noise; the root dips under and
-    // re-emerges (sub-surface points are simply hidden by the ground plane)
+    // Ride the soil — but roots HUMP as they creep: slow noise swells lift the
+    // strand up toward vehicle height and drop it back (dipping under to
+    // re-emerge elsewhere). Thick sections may rise highest; thin tips stay low.
     if (cfg.groundRide !== false) {
       const dist = i * step;
-      const targetY = 0.06 + 0.20 * noise1(dist * 0.33 + noiseOff) - (noise1(dist * 0.11 + noiseOff * 2) > 0.78 ? 0.38 : 0);
-      const dy = Math.max(-0.75, Math.min(0.75, (targetY - pos.y) * 2.0));
+      const estR = cfg.baseR * Math.pow(1 - t, cfg.taperPow ?? 0.62);
+      const swell = noise1(dist * 0.20 + noiseOff);
+      let targetY = 0.08 + 0.88 * Math.pow(swell, 1.6) + 0.10 * noise1(dist * 0.45 + noiseOff * 1.7);
+      targetY = Math.min(targetY, estR * 1.5 + 0.42);
+      if (noise1(dist * 0.11 + noiseOff * 2) > 0.80) targetY -= 0.42;   // dive under, re-emerge later
+      const dy = Math.max(-0.8, Math.min(0.8, (targetY - pos.y) * 2.0));
       dir.y = dir.y * 0.62 + dy * 0.38;
       dir.normalize();
     }
@@ -216,7 +221,7 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
     const offsets = [0, 0.55, -0.6, 1.35, -1.45, 2.35, -2.5, 3.1];
     for (let i = 0; i < count; i++) {
       const hunter = i < 2;
-      const isLooper = i === 2;   // one primary per crown rises into a low loop and dives back
+      const isLooper = i === 2 || i === 4;   // two primaries per crown rise into low loops and dive back
       const a = seekAngle + offsets[i % offsets.length] + (rng() - 0.5) * 0.45;
       const dir0 = V3(Math.sin(a), 0.38, Math.cos(a)).normalize();
       const forks = [];
@@ -247,8 +252,10 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
       const s = resample(raw);
       if (isLooper) {
         s.looper = true;
+        // Loops rise to roughly vehicle height (car ~1.35 m): imposing, not gates.
         let maxY = -Infinity; for (const p of s.pts) maxY = Math.max(maxY, p.y);
-        if (maxY < 1.25) { const k = 1.25 / Math.max(0.4, maxY); for (const p of s.pts) if (p.y > 0) p.y *= k; }
+        if (maxY < 1.15) { const k = 1.15 / Math.max(0.4, maxY); for (const p of s.pts) if (p.y > 0) p.y *= k; }
+        if (maxY > 1.55) { const k = 1.55 / maxY; for (const p of s.pts) if (p.y > 0) p.y *= k; }
       }
       s.attachT = 0; s.depth = 0;
       strands.push(s);
@@ -261,8 +268,8 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
   // but its daughters still ground-ride from wherever they fork off.
   if (kind !== 'arch') {
     for (const s of strands) {
-      if (s.looper) continue;   // the crown's rising loop is exempt from the ground clamp
-      for (const p of s.pts) p.y = Math.max(-0.65, Math.min(0.75, p.y));
+      if (s.looper) continue;   // the crown's rising loops are exempt from the ground clamp
+      for (const p of s.pts) p.y = Math.max(-0.65, Math.min(1.02, p.y));
     }
   }
 

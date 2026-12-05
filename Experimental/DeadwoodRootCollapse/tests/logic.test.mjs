@@ -20,13 +20,18 @@ for (const kind of ['crown', 'seeker']) {
   check(s.strands.length >= 4, `${kind}: branched system (${s.strands.length} strands)`);
   check(tipR < s.baseRadius * 0.30, `${kind}: tapers to a point (base ${s.baseRadius.toFixed(2)} -> tip ${tipR.toFixed(3)})`);
   check(s.baseRadius >= 0.25, `${kind}: thick at the base (r=${s.baseRadius.toFixed(2)} m)`);
-  // Ground strands hug the soil (the crown's single rising "looper" is exempt)
+  // Ground strands creep AND hump: they rise toward vehicle height on swells,
+  // but never gate-height (the crown's rising "loopers" are exempt + capped).
   const allPts = s.strands.filter((d) => !d.looper).flatMap((d) => d.pts);
-  const airborne = allPts.filter((p) => p.y > 1.0).length / allPts.length;
-  check(airborne < 0.02, `${kind}: ground strands hug the soil (${(airborne * 100).toFixed(1)}% of points above 1 m)`);
+  const risen = allPts.filter((p) => p.y > 0.5).length / allPts.length;
+  const tooHigh = allPts.filter((p) => p.y > 1.45).length / allPts.length;
+  check(risen > 0.15, `${kind}: roots come UP as they creep (${(risen * 100).toFixed(0)}% of points above 0.5 m)`);
+  check(tooHigh < 0.02, `${kind}: ground strands stay below gate height (${(tooHigh * 100).toFixed(1)}% above 1.45 m)`);
   if (kind === 'crown') {
-    const looper = s.strands.find((d) => d.looper);
-    check(!!looper && Math.max(...looper.pts.map((p) => p.y)) >= 1.1, 'crown: one primary loops up above the ground and dives back');
+    const loopers = s.strands.filter((d) => d.looper);
+    const peaks = loopers.map((d) => Math.max(...d.pts.map((p) => p.y)));
+    check(loopers.length >= 2 && peaks.every((pk) => pk >= 1.1 && pk <= 1.6),
+      `crown: ${loopers.length} loopers rise to vehicle height (peaks ${peaks.map((p) => p.toFixed(2)).join(', ')} m)`);
   }
   const nearGround = allPts.filter((p) => p.y > -0.65 && p.y < 0.85).length / allPts.length;
   check(nearGround > 0.85, `${kind}: rides the soil surface (${(nearGround * 100).toFixed(0)}% of points near ground)`);

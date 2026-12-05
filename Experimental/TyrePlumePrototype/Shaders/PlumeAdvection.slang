@@ -19,8 +19,8 @@ struct PlumeAdvectUniformBlock
 [[vk::binding(2, 0)]] Texture3D<float4>                       gThermoPrev;
 [[vk::binding(3, 0)]] Texture3D<float4>                       gVelocityPrev;
 [[vk::binding(4, 0)]] Texture3D<float4>                       gPressurePrev;
-[[vk::binding(5, 0)]] RWTexture3D<float4>                     gOutPrimary;   // ThermoNext or VelocityNext
-[[vk::binding(6, 0)]] RWTexture3D<float4>                     gOutSecondary; // PressureRetireOut (in coarse sequence)
+[[vk::binding(5, 0)]] [format("rgba16f")] RWTexture3D<float4>                     gOutPrimary;   // ThermoNext or VelocityNext
+[[vk::binding(6, 0)]] [format("rgba16f")] RWTexture3D<float4>                     gOutSecondary; // PressureRetireOut (in coarse sequence)
 
 bool QueryInsidePreviousFineWindow(int3 worldCell)
 {

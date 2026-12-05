@@ -1852,6 +1852,10 @@ if(BUILD_TESTING)
     frontier_register_exhibit(ParticleGpuPhysicsValidation              Exhibits/ParticleGpuPhysicsValidation.cpp)
     frontier_register_exhibit(FluidSolverValidation                     Exhibits/FluidSolverValidation.cpp)
     frontier_register_exhibit(VehicleTyreSmokeValidation                Exhibits/VehicleTyreSmokeValidation.cpp)
+    frontier_register_exhibit(TyrePlumePrototypeValidation              Experimental/TyrePlumePrototype/TyrePlumePrototypeValidation.cpp
+                                                                        Experimental/TyrePlumePrototype/PlumeWindowLedger.cpp
+                                                                        Experimental/TyrePlumePrototype/TyreSlipFireLedger.cpp
+                                                                        Experimental/TyrePlumePrototype/PlumeVulkanSequence.cpp)
     frontier_register_exhibit(SimulationCodecValidation                 Exhibits/SimulationCodecValidation.cpp)
     frontier_register_exhibit(DeformableSolverValidation                Exhibits/DeformableSolverValidation.cpp)
     frontier_register_exhibit(VertexMotionAtlasValidation               Exhibits/VertexMotionAtlasValidation.cpp)

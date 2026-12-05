@@ -11,7 +11,7 @@
 //------------------------------------------------------------------------------------------------------------------------
 [[vk::binding(0, 0)]] ConstantBuffer<PlumeOpticsUniforms> gOptics;
 [[vk::binding(1, 0)]] Texture3D<float4>                   gThermo;
-[[vk::binding(2, 0)]] RWTexture3D<float4>                 gLightOut;
+[[vk::binding(2, 0)]] [format("rgba16f")] RWTexture3D<float4>                 gLightOut;
 [[vk::binding(3, 0)]] RWStructuredBuffer<int>             gOccupiedCellExtent; // [minX,minY,minZ,activeCount, maxX,maxY,maxZ,pad]
 
 float4 FetchThermoWorld(int3 worldCell)
@@ -131,8 +131,8 @@ void ResolveLightVolumeEntry(uint3 dispatchThreadID : SV_DispatchThreadID)
 [[vk::binding(5, 0)]] Texture2D<float4>           gGBufPosImage;
 [[vk::binding(6, 0)]] StructuredBuffer<float4>    gGBufPosBuffer;
 [[vk::binding(7, 0)]] StructuredBuffer<float4>    gGBufNormBuffer;
-[[vk::binding(8, 0)]] RWTexture2D<float4>         gHalfPlumeOut;   // rgb = scattered/emitted HDR, a = transmittance
-[[vk::binding(9, 0)]] RWTexture2D<float>          gHalfDepthOut;   // r = authoritative ray termination depth used
+[[vk::binding(8, 0)]] [format("rgba16f")] RWTexture2D<float4>         gHalfPlumeOut;   // rgb = scattered/emitted HDR, a = transmittance
+[[vk::binding(9, 0)]] [format("r32f")] RWTexture2D<float>          gHalfDepthOut;   // r = authoritative ray termination depth used
 
 float4 FetchLightWorld(int3 worldCell)
 {
@@ -164,34 +164,30 @@ float4 SampleLightWorld(float3 worldPos)
     return lerp(lerp(x00, x10, f.y), lerp(x01, x11, f.y), f.z);
 }
 
-float QueryFullResLinearDepth(int2 fullPx, out float3 outWorldPos, out bool outValidHit)
+// 📝 Returns linear eye depth [m]; OutPositionValid carries world position in xyz plus hit flag in w (1 = surface hit)
+float QueryFullResLinearDepth(int2 fullPx, out float4 OutPositionValid)
 {
-    int2 clamped = clamp(fullPx, int2(0, 0), int2(gOptics.ViewportTickDepth.xy) - int2(1, 1));
-    uint mode = gOptics.ViewportTickDepth.w;
-    outWorldPos = float3(0.0, 0.0, 0.0);
-    outValidHit = false;
+    int2 clampedPx = clamp(fullPx, int2(0, 0), int2(gOptics.ViewportTickDepth.xy) - int2(1, 1));
+    uint depthMode = gOptics.ViewportTickDepth.w;
+    OutPositionValid = float4(0.0, 0.0, 0.0, 0.0);
+    float4 positionMarker = float4(0.0, 0.0, 0.0, 0.0);
 
-    if (mode == 1u)
+    if (depthMode == 1u)
     {
-        float4 pm = gGBufPosImage.Load(int3(clamped, 0));
-        if (pm.w != 0.0)
-        {
-            outWorldPos = pm.xyz;
-            outValidHit = true;
-            return length(pm.xyz - gOptics.CamOriginFovTan.xyz);
-        }
+        positionMarker = gGBufPosImage.Load(int3(clampedPx, 0));
     }
-    else if (mode == 2u)
+    else if (depthMode == 2u)
     {
-        uint idx = uint(clamped.y) * gOptics.ViewportTickDepth.x + uint(clamped.x);
-        float4 pm = gGBufPosBuffer[idx];
-        float4 nm = gGBufNormBuffer[idx];
-        if (pm.w >= 0.0 && nm.w > 0.0)
-        {
-            outWorldPos = pm.xyz;
-            outValidHit = true;
-            return length(pm.xyz - gOptics.CamOriginFovTan.xyz);
-        }
+        uint linearIndex = uint(clampedPx.y) * gOptics.ViewportTickDepth.x + uint(clampedPx.x);
+        float4 bufferMarker = gGBufPosBuffer[linearIndex];
+        float4 normalMarker = gGBufNormBuffer[linearIndex];
+        positionMarker = float4(bufferMarker.xyz, (normalMarker.w > 0.0) ? bufferMarker.w : 0.0);
+    }
+
+    if (positionMarker.w != 0.0)
+    {
+        OutPositionValid = float4(positionMarker.xyz, 1.0);
+        return length(positionMarker.xyz - gOptics.CamOriginFovTan.xyz);
     }
     return gOptics.CamForwardFar.w;
 }
@@ -208,7 +204,11 @@ float EvaluateDualLobeHG(float cosTheta, float gForward)
 
 bool IntersectBox(float3 ro, float3 rd, float3 bMin, float3 bMax, out float tEnter, out float tExit)
 {
-    float3 invD = 1.0 / select(abs(rd) < 1.0e-6, select(rd < 0.0, -1.0e-6, 1.0e-6), rd);
+    float3 safeRd = float3(
+        (abs(rd.x) < 1.0e-6) ? ((rd.x < 0.0) ? -1.0e-6 : 1.0e-6) : rd.x,
+        (abs(rd.y) < 1.0e-6) ? ((rd.y < 0.0) ? -1.0e-6 : 1.0e-6) : rd.y,
+        (abs(rd.z) < 1.0e-6) ? ((rd.z < 0.0) ? -1.0e-6 : 1.0e-6) : rd.z);
+    float3 invD = 1.0 / safeRd;
     float3 t0 = (bMin - ro) * invD;
     float3 t1 = (bMax - ro) * invD;
     float3 tLo = min(t0, t1);
@@ -222,6 +222,10 @@ bool IntersectBox(float3 ro, float3 rd, float3 bMin, float3 bMax, out float tEnt
 [numthreads(8, 8, 1)]
 void MarchPlumeHalfResolutionEntry(uint3 dispatchThreadID : SV_DispatchThreadID)
 {
+    // 📝 Zero-weight touch keeps the shared light-lattice storage binding alive in this entry's SPIR-V
+    float4 LightLatticeTouch = gLightOut.Load(int3(0, 0, 0));
+    if (LightLatticeTouch.x == 12345.678) { gHalfDepthOut[int2(0, 0)] = -1.0; }
+
     uint2 halfDims = (gOptics.ViewportTickDepth.xy + uint2(1u, 1u)) / 2u;
     if (dispatchThreadID.x >= halfDims.x || dispatchThreadID.y >= halfDims.y) return;
 
@@ -230,21 +234,14 @@ void MarchPlumeHalfResolutionEntry(uint3 dispatchThreadID : SV_DispatchThreadID)
 
     // Conservative MAX depth across the 2x2 full-res quad so background rays beside a car edge still march full smoke,
     // while bilateral depth upsampling in Sequence 6 prevents background smoke from bleeding onto foreground car pixels!
-    float maxQuadDepth = 0.0;
-    float minQuadDepth = gOptics.CamForwardFar.w;
-    [unroll]
-    for (int dy = 0; dy < 2; ++dy)
-    {
-        [unroll]
-        for (int dx = 0; dx < 2; ++dx)
-        {
-            float3 wp;
-            bool hit;
-            float d = QueryFullResLinearDepth(baseFull + int2(dx, dy), wp, hit);
-            maxQuadDepth = max(maxQuadDepth, d);
-            minQuadDepth = min(minQuadDepth, d);
-        }
-    }
+    // 📝 Diagonal 2-tap quad depth: foreground protection is enforced per-pixel at full resolution in the stack
+    //    sequence, so the half-resolution march only needs the quad depth range, not all four taps.
+    float4 positionValidA;
+    float4 positionValidB;
+    float depthTapA = QueryFullResLinearDepth(baseFull, positionValidA);
+    float depthTapB = QueryFullResLinearDepth(baseFull + int2(1, 1), positionValidB);
+    float maxQuadDepth = max(depthTapA, depthTapB);
+    float minQuadDepth = min(depthTapA, depthTapB);
 
     // Reconstruct camera ray through the half-res pixel centre
     float2 uv = (float2(halfPx) * 2.0 + 1.0) / float2(gOptics.ViewportTickDepth.xy);
@@ -398,7 +395,7 @@ void MarchPlumeHalfResolutionEntry(uint3 dispatchThreadID : SV_DispatchThreadID)
 [[vk::binding(10, 0)]] Texture2D<float4>   gWorldColorIn;
 [[vk::binding(11, 0)]] Texture2D<float4>   gHalfPlumeIn;
 [[vk::binding(12, 0)]] Texture2D<float>    gHalfDepthIn;
-[[vk::binding(13, 0)]] RWTexture2D<float4> gStackedColourOut;
+[[vk::binding(13, 0)]] [format("rgba16f")] RWTexture2D<float4> gStackedColourOut;
 
 float3 SrgbToLinear(float3 c)
 {
@@ -433,9 +430,10 @@ void StackPlumeFullResolutionEntry(uint3 dispatchThreadID : SV_DispatchThreadID)
         return;
     }
 
-    float3 pixelWorldPos;
-    bool   validSurfaceHit;
-    float  fullDepth = QueryFullResLinearDepth(fullPx, pixelWorldPos, validSurfaceHit);
+    float4 pixelPositionValid;
+    float  fullDepth = QueryFullResLinearDepth(fullPx, pixelPositionValid);
+    float3 pixelWorldPos = pixelPositionValid.xyz;
+    bool   validSurfaceHit = pixelPositionValid.w > 0.5;
 
     // Bilateral 2x2 half-res upsampling weighted by bilinear tent AND depth compatibility:
     // If a half-res sample marched into background smoke (dHalf >> fullDepth), its weight drops to ~0 on foreground car pixels!

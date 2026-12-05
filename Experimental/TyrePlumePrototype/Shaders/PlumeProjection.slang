@@ -8,7 +8,7 @@
 [[vk::binding(0, 0)]] ConstantBuffer<PlumeWindowUniforms> gWindow;
 [[vk::binding(1, 0)]] Texture3D<float4>                   gInFieldA;  // Velocity or Pressure
 [[vk::binding(2, 0)]] Texture3D<float4>                   gInFieldB;  // Curl, Thermo, or Divergence
-[[vk::binding(3, 0)]] RWTexture3D<float4>                 gOutField;
+[[vk::binding(3, 0)]] [format("rgba16f")] RWTexture3D<float4>                 gOutField;
 
 float4 FetchCoarseWorld(Texture3D<float4> tex, int3 worldCell)
 {

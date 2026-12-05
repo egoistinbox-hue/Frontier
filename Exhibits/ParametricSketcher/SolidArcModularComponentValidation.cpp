@@ -315,6 +315,112 @@ void ApplyAlternateReadings(std::string_view GeneratorId, SolidArcModularInstanc
         Instance.AssignReading("WeightedBaseSleeve", 1.0);
         Instance.AssignReading("CollarStyle", 0.0);
     }
+    else if (GeneratorId == "Factory.BridgeCrane")
+    {
+        Instance.AssignReading("Span", 16.0);
+        Instance.AssignReading("RunwayHeight", 9.0);
+        Instance.AssignReading("RunwayLength", 12.0);
+        Instance.AssignReading("GirderDepth", 1.45);
+        Instance.AssignReading("BridgePosition", 0.45);
+        Instance.AssignReading("TrolleyPosition", -0.40);
+        Instance.AssignReading("HookDrop", 5.0);
+        Instance.AssignReading("ServiceWalkwayEnabled", 0.0);
+        Instance.AssignReading("OperatorCabEnabled", 1.0);
+    }
+    else if (GeneratorId == "Factory.JibCrane")
+    {
+        Instance.AssignReading("HeightUnderBoom", 3.40);
+        Instance.AssignReading("BoomSpan", 3.60);
+        Instance.AssignReading("MastDiameter", 0.324);
+        Instance.AssignReading("BoomYawDeg", -40.0);
+        Instance.AssignReading("HoistPosition", 0.60);
+        Instance.AssignReading("ChainDrop", 1.20);
+        Instance.AssignReading("BraceStyle", 1.0); // Underbrace strut
+        Instance.AssignReading("FestoonEnabled", 0.0);
+    }
+    else if (GeneratorId == "Factory.GantryCrane")
+    {
+        Instance.AssignReading("ClearSpan", 12.0);
+        Instance.AssignReading("ClearHeight", 7.5);
+        Instance.AssignReading("GirderOverhang", 2.0);
+        Instance.AssignReading("BogieWheelbase", 4.2);
+        Instance.AssignReading("TrolleyPosition", 0.35);
+        Instance.AssignReading("HookDrop", 4.0);
+        Instance.AssignReading("AccessLadderEnabled", 0.0);
+        Instance.AssignReading("PortalBracingEnabled", 0.0);
+        Instance.AssignReading("FloorRailsEnabled", 0.0);
+    }
+    else if (GeneratorId == "Factory.IndustrialStair")
+    {
+        Instance.AssignReading("TotalRise", 3.60);
+        Instance.AssignReading("InclineDeg", 45.0);
+        Instance.AssignReading("ClearWidth", 0.80);
+        Instance.AssignReading("RailSides", 1.0); // Right only
+        Instance.AssignReading("ToeBoardsEnabled", 0.0);
+        Instance.AssignReading("LandingDepth", 1.50);
+        Instance.AssignReading("LandingSupportPosts", 0.0);
+    }
+    else if (GeneratorId == "Factory.CrossoverPlatform")
+    {
+        Instance.AssignReading("ClearanceHeight", 2.80);
+        Instance.AssignReading("BridgeSpan", 4.50);
+        Instance.AssignReading("DeckWidth", 1.00);
+        Instance.AssignReading("InclineDeg", 38.0);
+        Instance.AssignReading("ToeBoardsEnabled", 0.0);
+        Instance.AssignReading("ColumnBracingEnabled", 0.0);
+    }
+    else if (GeneratorId == "Factory.CagedLadder")
+    {
+        Instance.AssignReading("ClimbHeight", 8.40);
+        Instance.AssignReading("RungPitch", 0.30);
+        Instance.AssignReading("ClearWidth", 0.45);
+        Instance.AssignReading("CageDiameter", 0.80);
+        Instance.AssignReading("HoopSpacing", 1.20);
+        Instance.AssignReading("RestPlatformEnabled", 1.0);
+        Instance.AssignReading("RestPlatformHeight", 4.20);
+        Instance.AssignReading("SelfClosingGateEnabled", 1.0);
+    }
+    else if (GeneratorId == "Factory.BeltConveyor")
+    {
+        Instance.AssignReading("Length", 12.0);
+        Instance.AssignReading("BeltWidth", 1.00);
+        Instance.AssignReading("BeltHeight", 2.00);
+        Instance.AssignReading("InclineDeg", 12.0);
+        Instance.AssignReading("SupportBays", 4.0);
+        Instance.AssignReading("TroughAngleDeg", 3.0); // 45 deg trough
+        Instance.AssignReading("DriveGuardEnabled", 0.0);
+        Instance.AssignReading("WeatherHoodEnabled", 1.0);
+    }
+    else if (GeneratorId == "Factory.StorageSilo")
+    {
+        Instance.AssignReading("Diameter", 3.60);
+        Instance.AssignReading("CylinderHeight", 7.50);
+        Instance.AssignReading("HopperAngleDeg", 55.0);
+        Instance.AssignReading("GroundClearance", 1.80);
+        Instance.AssignReading("SupportLegs", 6.0);
+        Instance.AssignReading("RoofGuardrailEnabled", 0.0);
+        Instance.AssignReading("LadderCageEnabled", 0.0);
+    }
+    else if (GeneratorId == "Factory.SwitchgearLineup")
+    {
+        Instance.AssignReading("BayCount", 5.0);
+        Instance.AssignReading("BayWidth", 0.80);
+        Instance.AssignReading("Height", 2.30);
+        Instance.AssignReading("Depth", 0.80);
+        Instance.AssignReading("PlinthEnabled", 0.0);
+        Instance.AssignReading("IncomerHmiEnabled", 0.0);
+        Instance.AssignReading("StatusLampsLit", 0.0);
+        Instance.AssignReading("TopCableTrunkingEnabled", 1.0);
+    }
+    else if (GeneratorId == "Factory.PalletRack")
+    {
+        Instance.AssignReading("BayWidth", 3.00);
+        Instance.AssignReading("RackDepth", 1.20);
+        Instance.AssignReading("LevelPitch", 1.50);
+        Instance.AssignReading("LoadStyle", 1.0); // 200 L steel drums
+        Instance.AssignReading("FrameGuardsEnabled", 0.0);
+    }
+
 
 }
 
@@ -341,11 +447,12 @@ int main(int Argc, char** Argv)
     std::filesystem::create_directories(PresetRoot / "Architecture");
     std::filesystem::create_directories(PresetRoot / "Workshop");
     std::filesystem::create_directories(PresetRoot / "Cones");
+    std::filesystem::create_directories(PresetRoot / "Factory");
     std::filesystem::create_directories(ImageDir);
 
     // ── 1. Registry & Stair conditional visibility matrix ─────────────────────────────────────────────────────────
     const auto& Registry = QueryModularComponentDescriptors();
-    if (!VerifyCondition(Registry.size() == 37u, "Registry holds 7 architecture + 8 workshop + 10 cones + 12 production descriptors")) return 1;
+    if (!VerifyCondition(Registry.size() == 47u, "Registry holds 7 architecture + 8 workshop + 10 factory + 10 cones + 12 production descriptors")) return 1;
 
     const ModularComponentDescriptor* StairDesc = FindModularComponentDescriptor("Architectural.Stair");
     if (!VerifyCondition(StairDesc != nullptr && StairDesc->ColourChannels.size() == 4u, "Stair descriptor exposes 4 colour channels")) return 1;
@@ -398,6 +505,45 @@ int main(int Argc, char** Argv)
         if (!VerifyCondition(HeavyVisible("BeaconEnabled") && !HeavyVisible("BeaconLit") && !HeavyVisible("BeaconHeight"),
                              "HeavyDuty36: BeaconEnabled=false stays visible (re-enableable) while hiding BeaconLit/BeaconHeight")) return 1;
         std::printf("[SolidArcModular] Cones dual-gate visibility matrix passed.\n");
+        std::fflush(stdout);
+    }
+
+    {
+        const ModularComponentDescriptor* LadderDesc = FindModularComponentDescriptor("Factory.CagedLadder");
+        const ModularComponentDescriptor* SiloDesc   = FindModularComponentDescriptor("Factory.StorageSilo");
+        const ModularComponentDescriptor* JibDesc    = FindModularComponentDescriptor("Factory.JibCrane");
+        if (!VerifyCondition(LadderDesc && SiloDesc && JibDesc, "Factory descriptors registered")) return 1;
+        SolidArcModularInstance Ladder = ConstructDefaultModularInstance("Factory.CagedLadder");
+        auto LadderVisible = [&](std::string_view Key) noexcept -> bool
+        {
+            for (const ModularControlDescriptor& C : LadderDesc->Controls)
+                if (C.Key == Key) return QueryModularControlVisible(*LadderDesc, C, Ladder);
+            return false;
+        };
+        if (!VerifyCondition(LadderVisible("CageDiameter") && LadderVisible("HoopSpacing") && !LadderVisible("RestPlatformHeight"),
+                             "CagedLadder default: cage controls visible, rest platform controls hidden")) return 1;
+        Ladder.AssignReading("CageEnabled", 0.0);
+        Ladder.AssignReading("RestPlatformEnabled", 1.0);
+        if (!VerifyCondition(!LadderVisible("CageDiameter") && !LadderVisible("HoopSpacing") &&
+                             LadderVisible("RestPlatformHeight") && LadderVisible("SelfClosingGateEnabled"),
+                             "CagedLadder gates: CageEnabled=false hides cage dims; RestPlatformEnabled=true reveals rest controls")) return 1;
+
+        SolidArcModularInstance Silo = ConstructDefaultModularInstance("Factory.StorageSilo");
+        for (const ModularControlDescriptor& C : SiloDesc->Controls)
+            if (C.Key == "LadderCageEnabled" && !VerifyCondition(QueryModularControlVisible(*SiloDesc, C, Silo), "Silo ladder cage visible by default")) return 1;
+        Silo.AssignReading("LadderEnabled", 0.0);
+        for (const ModularControlDescriptor& C : SiloDesc->Controls)
+            if (C.Key == "LadderCageEnabled" && !VerifyCondition(!QueryModularControlVisible(*SiloDesc, C, Silo), "Silo LadderEnabled=false hides LadderCageEnabled")) return 1;
+
+        SolidArcModularInstance Jib = ConstructDefaultModularInstance("Factory.JibCrane");
+        for (int Style = 0; Style < 3; ++Style)
+        {
+            Jib.AssignReading("BraceStyle", double(Style));
+            for (const ModularControlDescriptor& C : JibDesc->Controls)
+                if (C.Key == "TieRodRadius" && !VerifyCondition(QueryModularControlVisible(*JibDesc, C, Jib) == (Style == 0),
+                                                                "Jib TieRodRadius visible only for tie-rod style")) return 1;
+        }
+        std::printf("[SolidArcModular] Factory conditional visibility matrix passed.\n");
         std::fflush(stdout);
     }
 
@@ -617,7 +763,6 @@ int main(int Argc, char** Argv)
         SketcherDocument ConeDoc = ConstructModularComponentDocument(ConeInst, nullptr, Diag);
         if (!VerifyCondition(Diag.empty() && ConeDoc.Summary.SoundCondition, Diag.c_str())) return 1;
         const double FactoryVolume = ConeDoc.Summary.Volume;
-        const size_t FactoryBodies = ConeDoc.Summary.Bodies.size();
 
         // (a) Modifier stack: non-destructive LinearArray on the cone shell, then mark Count + Dist as variables
         const std::string ShellBody = ConeDoc.Summary.Bodies[1].Key; // [0]=base, [1]=shell
@@ -720,7 +865,7 @@ int main(int Argc, char** Argv)
         std::fflush(stdout);
     }
 
-    // ── 5. All 25 B-rep generators (Architecture, Workshop, Cones): factory + alternate + presets + contact sheets ──: factory + alternate readings + preset save + contact sheets ──────────────────
+    // ── 5. All 35 B-rep generators (Architecture, Workshop, Factory, Cones): default + alternate readings + presets + contact sheets ──
     constexpr uint32_t TileW  = 480u;
     constexpr uint32_t TileH  = 320u;
     constexpr uint32_t SheetW = TileW * 4u;
@@ -729,9 +874,11 @@ int main(int Argc, char** Argv)
     std::vector<uint32_t> ArchSheet(static_cast<std::size_t>(SheetW) * SheetH, 0xFF181A1Eu);
     std::vector<uint32_t> ShopSheet(static_cast<std::size_t>(SheetW) * SheetH, 0xFF181A1Eu);
     std::vector<uint32_t> ConeSheet(static_cast<std::size_t>(SheetW) * ConeSheetH, 0xFF181A1Eu);
+    std::vector<uint32_t> FactorySheet(static_cast<std::size_t>(SheetW) * ConeSheetH, 0xFF181A1Eu);
     uint32_t ArchTile = 0u;
     uint32_t ShopTile = 0u;
     uint32_t ConeTile = 0u;
+    uint32_t FactoryTile = 0u;
     uint32_t BuiltGenerators = 0u;
 
     for (const ModularComponentDescriptor& Desc : Registry)
@@ -739,6 +886,7 @@ int main(int Argc, char** Argv)
         if (Desc.Category == "Production") continue;
         const bool Arch = Desc.Category == "Architecture";
         const bool Cone = Desc.Category == "Cones";
+        const bool Factory = Desc.Category == "Factory";
 
         for (int Variant = 0; Variant < 2; ++Variant)
         {
@@ -762,7 +910,7 @@ int main(int Argc, char** Argv)
 
             if (Variant == 0)
             {
-                const std::filesystem::path Folder = PresetRoot / (Arch ? "Architecture" : (Cone ? "Cones" : "Workshop"));
+                const std::filesystem::path Folder = PresetRoot / (Arch ? "Architecture" : (Factory ? "Factory" : (Cone ? "Cones" : "Workshop")));
                 const std::filesystem::path Target = Folder / (StemFromGeneratorId(Desc.GeneratorId) + ".solidarc");
                 if (!VerifyCondition(SaveModularComponentPreset(Doc, Target, Diag), Diag.c_str())) return 1;
 
@@ -770,13 +918,13 @@ int main(int Argc, char** Argv)
                 std::vector<uint32_t> TilePixels {};
                 uint32_t Hits = 0u;
                 if (!CpuOnly && !VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, Doc, Scene, Matcaps,
-                                     Desc.OrbitYawRadians, Desc.OrbitPitchRadians, Cone ? 1.16 : 1.08, TileW, TileH, TilePixels, Hits) && Hits > 500u,
+                                     Desc.OrbitYawRadians, Desc.OrbitPitchRadians, Cone ? 1.16 : (Factory ? ((Desc.GeneratorId == "Factory.CagedLadder" || Desc.GeneratorId == "Factory.StorageSilo") ? 0.99 : 0.88) : 1.08), TileW, TileH, TilePixels, Hits) && Hits > 500u,
                                      "Render generator preview tile")) return 1;
 
                 if (!CpuOnly)
                 {
-                    auto& Sheet = Arch ? ArchSheet : (Cone ? ConeSheet : ShopSheet);
-                    const uint32_t TileIndex = Arch ? ArchTile++ : (Cone ? ConeTile++ : ShopTile++);
+                    auto& Sheet = Arch ? ArchSheet : (Factory ? FactorySheet : (Cone ? ConeSheet : ShopSheet));
+                    const uint32_t TileIndex = Arch ? ArchTile++ : (Factory ? FactoryTile++ : (Cone ? ConeTile++ : ShopTile++));
                     const uint32_t Col = TileIndex % 4u;
                     const uint32_t Row = TileIndex / 4u;
                     for (uint32_t Y = 0u; Y < TileH; ++Y)
@@ -867,13 +1015,77 @@ int main(int Argc, char** Argv)
                              "Write ModularWorkshopSheet.png")) return 1;
         if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularConesSheet.png").string(), SheetW, ConeSheetH, ConeSheet.data()),
                              "Write ModularConesSheet.png")) return 1;
+
+        // Factory tiles 11 & 12: cantilever jib crane preset + cab-equipped bridge crane preset
+        std::vector<SketcherDocument> FactoryBonus;
+        {
+            std::string Diag;
+            SolidArcModularInstance CantJib = ConstructDefaultModularInstance("Factory.JibCrane");
+            CantJib.PresetName = "Cantilever Jib 3.5m Haunch";
+            CantJib.AssignReading("BraceStyle", 2.0);
+            CantJib.AssignReading("BoomSpan", 3.50);
+            CantJib.AssignReading("BoomYawDeg", -20.0);
+            CantJib.AssignReading("FestoonEnabled", 0.0);
+            SketcherDocument CantDoc = ConstructModularComponentDocument(CantJib, nullptr, Diag);
+            if (!VerifyCondition(Diag.empty() && CantDoc.Summary.SoundCondition, Diag.c_str())) return 1;
+            if (!VerifyCondition(SaveModularComponentPreset(CantDoc, PresetRoot / "Factory" / "CantileverJib35.solidarc", Diag), Diag.c_str())) return 1;
+            FactoryBonus.push_back(std::move(CantDoc));
+        }
+        {
+            std::string Diag;
+            SolidArcModularInstance CabEot = ConstructDefaultModularInstance("Factory.BridgeCrane");
+            CabEot.PresetName = "EOT 20t Cab + Walkway Low Hook";
+            CabEot.AssignReading("OperatorCabEnabled", 1.0);
+            CabEot.AssignReading("ServiceWalkwayEnabled", 1.0);
+            CabEot.AssignReading("TrolleyPosition", -0.25);
+            CabEot.AssignReading("HookDrop", 5.2);
+            SketcherDocument CabDoc = ConstructModularComponentDocument(CabEot, nullptr, Diag);
+            if (!VerifyCondition(Diag.empty() && CabDoc.Summary.SoundCondition, Diag.c_str())) return 1;
+            if (!VerifyCondition(SaveModularComponentPreset(CabDoc, PresetRoot / "Factory" / "BridgeCrane20tCab.solidarc", Diag), Diag.c_str())) return 1;
+            FactoryBonus.push_back(std::move(CabDoc));
+        }
+        for (const SketcherDocument& Bonus : FactoryBonus)
+        {
+            const SketcherScene Scene = BuildSketcherScene(Bonus);
+            std::vector<uint32_t> TilePixels {};
+            uint32_t Hits = 0u;
+            const bool IsBridge = Bonus.Modular.GeneratorId == "Factory.BridgeCrane";
+            if (!VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, Bonus, Scene, Matcaps,
+                                 IsBridge ? -0.78 : -0.85, IsBridge ? 0.24 : 0.26, 0.88, TileW, TileH, TilePixels, Hits) && Hits > 500u,
+                                 "Render bonus factory tile")) return 1;
+            const uint32_t Col = FactoryTile % 4u;
+            const uint32_t Row = FactoryTile / 4u;
+            for (uint32_t Y = 0u; Y < TileH; ++Y)
+            {
+                std::memcpy(&FactorySheet[(static_cast<std::size_t>(Row * TileH + Y) * SheetW) + Col * TileW],
+                            &TilePixels[static_cast<std::size_t>(Y) * TileW],
+                            sizeof(uint32_t) * TileW);
+            }
+            ++FactoryTile;
+        }
+        if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularFactorySheet.png").string(), SheetW, ConeSheetH, FactorySheet.data()),
+                             "Write ModularFactorySheet.png")) return 1;
+    }
+    else
+    {
+        // CPU-only also verifies the two bonus factory presets build & save cleanly
+        for (int Style = 0; Style < 2; ++Style)
+        {
+            std::string Diag;
+            SolidArcModularInstance Bonus = ConstructDefaultModularInstance(Style == 0 ? "Factory.JibCrane" : "Factory.BridgeCrane");
+            if (Style == 0) { Bonus.PresetName = "Cantilever Jib 3.5m Haunch"; Bonus.AssignReading("BraceStyle", 2.0); Bonus.AssignReading("BoomSpan", 3.50); Bonus.AssignReading("BoomYawDeg", -20.0); }
+            else { Bonus.PresetName = "EOT 20t Cab + Walkway Low Hook"; Bonus.AssignReading("OperatorCabEnabled", 1.0); Bonus.AssignReading("HookDrop", 5.2); }
+            SketcherDocument BonusDoc = ConstructModularComponentDocument(Bonus, nullptr, Diag);
+            if (!VerifyCondition(Diag.empty() && BonusDoc.Summary.SoundCondition, Diag.c_str())) return 1;
+            if (!VerifyCondition(SaveModularComponentPreset(BonusDoc, PresetRoot / "Factory" / (Style == 0 ? "CantileverJib35.solidarc" : "BridgeCrane20tCab.solidarc"), Diag), Diag.c_str())) return 1;
+        }
     }
 
-    if (!VerifyCondition(BuiltGenerators == 25u, "All 25 non-production generators built x2 variants")) return 1;
-    if (!CpuOnly && !VerifyCondition(ArchTile == 8u && ShopTile == 8u && ConeTile == 12u, "Arch 8 + Shop 8 + Cones 12 tiles rendered")) return 1;
+    if (!VerifyCondition(BuiltGenerators == 35u, "All 35 non-production generators built x2 variants")) return 1;
+    if (!CpuOnly && !VerifyCondition(ArchTile == 8u && ShopTile == 8u && ConeTile == 12u && FactoryTile == 12u, "Arch 8 + Shop 8 + Cones 12 + Factory 12 tiles rendered")) return 1;
 
     const auto Presets = EnumerateModularComponentPresets(PresetRoot);
-    if (!VerifyCondition(Presets.size() >= 29u, "EnumerateModularComponentPresets discovers all saved .solidarc presets")) return 1;
+    if (!VerifyCondition(Presets.size() >= 41u, "EnumerateModularComponentPresets discovers all saved .solidarc presets")) return 1;
     size_t ModularPresetCount = 0u;
     for (const ModularPresetEntry& Preset : Presets)
         if (!Preset.GeneratorId.empty() && !Preset.Title.empty()) ++ModularPresetCount;

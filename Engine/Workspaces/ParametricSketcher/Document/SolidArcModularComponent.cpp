@@ -7,6 +7,7 @@
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcArchitecturalProps.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcWorkshopProps.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcPlasticCones.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SolidArcFactoryEquipment.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcProductionEquipment.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SketcherDocument.h"
 #include "Engine/Codecs/SolidArcContainerCodec.h"
@@ -140,6 +141,10 @@ const std::vector<ModularComponentDescriptor>& QueryModularComponentDescriptors(
         All.insert(All.end(),
                    std::make_move_iterator(Workshop.begin()),
                    std::make_move_iterator(Workshop.end()));
+        std::vector<ModularComponentDescriptor> Factory = QueryFactoryEquipmentDescriptors();
+        All.insert(All.end(),
+                   std::make_move_iterator(Factory.begin()),
+                   std::make_move_iterator(Factory.end()));
         std::vector<ModularComponentDescriptor> Cones = QueryPlasticConeDescriptors();
         All.insert(All.end(),
                    std::make_move_iterator(Cones.begin()),
@@ -317,6 +322,10 @@ SketcherDocument ConstructModularComponentDocument(
     else if (Id.starts_with("Workshop."))
     {
         PopulateWorkshopPropDocument(Document, OutDiagnostic);
+    }
+    else if (Id.starts_with("Factory."))
+    {
+        PopulateFactoryEquipmentDocument(Document, OutDiagnostic);
     }
     else if (Id.starts_with("Cones."))
     {

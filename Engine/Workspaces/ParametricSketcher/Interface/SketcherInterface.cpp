@@ -21647,19 +21647,19 @@ void DrawModularComponentCards(SketcherWorkspaceStatus& State)
     }
 
     // ── 4. Component library: generators + saved presets ────────────────────────────────────────────────────────
-    BeginCard("Library", "37 templates");
-    const char* Categories[] = { "Architecture", "Workshop", "Cones", "Production", "Presets" };
-    Session.LibraryCategory = std::clamp(Session.LibraryCategory, 0, 4);
+    BeginCard("Library", "47 templates");
+    const char* Categories[] = { "Architecture", "Workshop", "Factory", "Cones", "Production", "Presets" };
+    Session.LibraryCategory = std::clamp(Session.LibraryCategory, 0, 5);
     const float ChipAvail   = ImGui::GetContentRegionAvail().x;
-    const int ChipsPerRow   = ChipAvail >= 420.0f ? 5 : (ChipAvail >= 300.0f ? 3 : 2);
-    for (int Cat = 0; Cat < 5; ++Cat)
+    const int ChipsPerRow   = ChipAvail >= 250.0f ? 3 : 2;
+    for (int Cat = 0; Cat < 6; ++Cat)
     {
         if (Cat % ChipsPerRow != 0) ImGui::SameLine();
         if (ToggleButton(State, (std::string(Categories[Cat]) + "###ModCat" + std::to_string(Cat)).c_str(),
                          Session.LibraryCategory == Cat, RowSpan(ChipsPerRow)))
         {
             Session.LibraryCategory = Cat;
-            if (Cat == 4) EnsureModularPresetsScanned(State);
+            if (Cat == 5) EnsureModularPresetsScanned(State);
         }
     }
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 68.0f - Spacing);
@@ -21682,7 +21682,7 @@ void DrawModularComponentCards(SketcherWorkspaceStatus& State)
     ImGui::PopStyleColor();
     std::string           PendingGeneratorId;
     std::filesystem::path PendingPresetPath;
-    if (Session.LibraryCategory < 4)
+    if (Session.LibraryCategory < 5)
     {
         const char* Wanted = Categories[Session.LibraryCategory];
         for (const ModularComponentDescriptor& Desc : QueryModularComponentDescriptors())

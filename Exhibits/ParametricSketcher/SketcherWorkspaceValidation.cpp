@@ -1170,9 +1170,39 @@ int main()
         StairCanvas.RasterizeImGuiBatches(ImGui::GetDrawData());
         const bool WroteStairPng = StairCanvas.WritePngFile(UiDir / "ModularInspector_Stair_UI.png");
 
-        // ── Cones library chip (ModCat2): MUTCD 28PVCS + dual-gated recessed collar control ──────────────────────
-        const bool ConesTab = ClickWidget("ModCat2") && State.Modular.LibraryCategory == 2;
+        // ── Factory library chip (ModCat2): ISO 14122 Steel Access Stair + gated Top Landing + Jib slew ──────────
+        const bool FactoryTab = ClickWidget("ModCat2") && State.Modular.LibraryCategory == 2;
+        const bool BuiltFactoryStair = ClickWidget("ModGen:Factory.IndustrialStair") &&
+                                       State.Document.Modular.GeneratorId == "Factory.IndustrialStair" &&
+                                       State.Document.Summary.SoundCondition &&
+                                       State.Document.Appearance.ColourChannels.size() == 6u;
+        State.Widgets.RequestReveal("ModScalar:TotalRise");
+        for (int Tick = 0; Tick < 8; ++Tick) StepModFrame([]() {});
+        const bool FactoryLandingVisible = State.Widgets.Find("ModScalar:LandingDepth") != nullptr &&
+                                           State.Widgets.Find("ModToggle:LandingSupportPosts") != nullptr;
+        Exhibits::SoftwareRasterCanvas FactoryCanvas(1440u, 900u, { 16u, 17u, 20u, 255u });
+        FactoryCanvas.RasterizeImGuiBatches(ImGui::GetDrawData());
+        const bool WroteFactoryPng = FactoryCanvas.WritePngFile(UiDir / "ModularFactory_Inspector_UI.png");
+
         State.Widgets.RequestReveal("ModCat2");
+        for (int Tick = 0; Tick < 8; ++Tick) StepModFrame([]() {});
+        Exhibits::SoftwareRasterCanvas FactoryLibCanvas(1440u, 900u, { 16u, 17u, 20u, 255u });
+        FactoryLibCanvas.RasterizeImGuiBatches(ImGui::GetDrawData());
+        const bool WroteFactoryLibPng = FactoryLibCanvas.WritePngFile(UiDir / "ModularFactory_Library_UI.png");
+
+        const size_t FactoryBodiesWithLanding = State.Document.Summary.Bodies.size();
+        const bool FactoryLandingToggledOff = ClickWidget("ModToggle:TopLandingEnabled") &&
+                                              State.Document.Summary.SoundCondition &&
+                                              State.Document.Summary.Bodies.size() < FactoryBodiesWithLanding;
+        StepModFrame([]() {});
+        const bool FactoryLandingGatedOff = State.Widgets.Find("ModScalar:LandingDepth") == nullptr &&
+                                            State.Widgets.Find("ModToggle:LandingSupportPosts") == nullptr;
+        const bool FactoryLandingRestored = ClickWidget("ModToggle:TopLandingEnabled") &&
+                                            State.Document.Summary.Bodies.size() == FactoryBodiesWithLanding;
+
+        // ── Cones library chip (ModCat3): MUTCD 28PVCS + dual-gated recessed collar control ──────────────────────
+        const bool ConesTab = ClickWidget("ModCat3") && State.Modular.LibraryCategory == 3;
+        State.Widgets.RequestReveal("ModCat3");
         for (int Tick = 0; Tick < 8; ++Tick) StepModFrame([]() {});
         Exhibits::SoftwareRasterCanvas ConesLibraryCanvas(1440u, 900u, { 16u, 17u, 20u, 255u });
         ConesLibraryCanvas.RasterizeImGuiBatches(ImGui::GetDrawData());
@@ -1288,6 +1318,9 @@ int main()
             !VerifyCheck(ToggledSingleBank && SplitHiddenWhenSingle, "DoubleBank toggle re-authors ToolChest and hides BankSplitRatio") ||
             !VerifyCheck(UndoRestoredBank, "Ctrl+Z restores modular reading and body count") ||
             !VerifyCheck(BuiltStair && ColourUiPresent && WroteChestPng && WroteLibraryPng && WroteStairPng, "Colour channel UI + Inspector PNG captures written") ||
+            !VerifyCheck(FactoryTab && BuiltFactoryStair && FactoryLandingVisible && FactoryLandingToggledOff &&
+                         FactoryLandingGatedOff && FactoryLandingRestored && WroteFactoryPng && WroteFactoryLibPng,
+                         "Factory library chip + ISO 14122 stair gated Top Landing UI + PNG captures") ||
             !VerifyCheck(PreviewRouted && PreviewCleared, "Staged modular preview routes scene + colour appearance") ||
             !VerifyCheck(ConesTab && BuiltCone && ConeControlsVisible && RecessGatedInitially && RecessReauthored && RecessRevealed &&
                          WroteConesLibraryPng && WroteConesPng, "Cones library chip + MUTCD 28PVCS dual-gated RecessDepth UI + PNG captures") ||

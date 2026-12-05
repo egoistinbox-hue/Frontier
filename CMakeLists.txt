@@ -1333,6 +1333,7 @@ set(FRONTIER_ENGINE_SOURCES
     Engine/Workspaces/ParametricSketcher/Document/SolidArcModularComponent.cpp
     Engine/Workspaces/ParametricSketcher/Document/SolidArcArchitecturalProps.cpp
     Engine/Workspaces/ParametricSketcher/Document/SolidArcPlasticCones.cpp
+    Engine/Workspaces/ParametricSketcher/Document/SolidArcFactoryEquipment.cpp
     Engine/Workspaces/ParametricSketcher/Document/SolidArcWorkshopProps.cpp
     Engine/Workspaces/ParametricSketcher/Document/SketcherDocumentCodec.cpp
     Engine/Workspaces/ParametricSketcher/Document/SketcherDrawingSheet.cpp

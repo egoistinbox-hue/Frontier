@@ -1467,6 +1467,7 @@ set(FRONTIER_ENGINE_SOURCES
     Engine/SimulationSpace/Fluid/SparseTileBank.cpp
     Engine/SimulationSpace/Fluid/FluidGpuSolver.cpp
     Engine/SimulationSpace/Fluid/VehicleTyreFluidCoupling.cpp
+    Engine/SimulationSpace/Fluid/TyreSmokeEmissionLedger.cpp
     Engine/SimulationSpace/Fluid/FluidVolumeRenderer.cpp
     Engine/SimulationSpace/Fluid/FluidSimulationPostOverlay.cpp
     Engine/SimulationSpace/Fluid/FluidPresetRegistry.cpp

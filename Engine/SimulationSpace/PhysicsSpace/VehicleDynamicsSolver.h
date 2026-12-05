@@ -124,6 +124,7 @@ struct WheelCornerReading
     float                  TreadDepthMm           = 5.5f;                  // [mm]
     FrictionRegimeCategory FrictionRegime         = FrictionRegimeCategory::Kinetic;
     uint16_t               SurfaceMaterialId      = 0u;     // [id]    - Hit PhysicsMaterial identifier
+    SurfaceMaterialCategory SurfaceCategory       = SurfaceMaterialCategory::Asphalt; // [-] - Hit surface class (material-pair smoke yields)
     float                  SurfaceGripScale       = 1.0f;   // [-]     - Active tire grip multiplier from PhysicsMaterial
     uint8_t                ContactRayHits         = 0u;     // [cnt]   - Active ray/sweep hits contributing to contact (up to 15 in HeroThreeLaneFanArc)
     uint8_t                ContactLaneMask        = 0u;     // [mask]  - Bit 0=Left shoulder, Bit 1=Center, Bit 2=Right shoulder
@@ -346,7 +347,9 @@ private:
         bool                   InContact           = false;
         FrictionRegimeCategory FrictionRegime      = FrictionRegimeCategory::Kinetic;
         uint16_t               SurfaceMaterialId   = 0u;
+        SurfaceMaterialCategory SurfaceCategory     = SurfaceMaterialCategory::Asphalt;
         uint16_t               PrevSurfaceMatId    = 0u;
+        float                  FireExposureSeconds = 0.0f; // [s] - Sustained >= ignition-temperature slide exposure
         float                  SurfaceGripScale    = 1.0f;
         float                  SurfaceRollingScale = 1.0f;
         uint8_t                ContactRayHits      = 0u;

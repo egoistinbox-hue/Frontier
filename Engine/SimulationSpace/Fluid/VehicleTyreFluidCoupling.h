@@ -14,6 +14,7 @@
 
 #include "Engine/GeometricRaster/GlobalIllumination/TieredWorldRenderSequence.h"
 #include "Engine/SimulationSpace/Fluid/FluidGpuSolver.h"
+#include "Engine/SimulationSpace/Fluid/TyreSmokeEmissionLedger.h"
 #include "Engine/SimulationSpace/PhysicsSpace/VehicleDynamicsSolver.h"
 
 #include <array>
@@ -45,6 +46,7 @@ struct VehicleTyreFluidConfiguration
     bool                    EnableGiFireLights   = true;            // [-]   - Register burning tyre lights into WorldSceneSpecification
     bool                    EnableIdleEarlyOut   = true;            // [-]   - 0.00 ms GPU & CPU when no tyre is smoking/burning
     bool                    UseMacCormack        = true;            // [-]   - 2nd-order MacCormack advection for sharper curling plumes
+    TyreRubberCompoundProfile RubberCompound     {};                // [-]   - Fitted tyre compound (pair yield vs surface material)
 };
 
 struct VehicleTyreFluidTelemetry
@@ -59,6 +61,8 @@ struct VehicleTyreFluidTelemetry
     uint64_t FluidStepCount         = 0ull;  // [cnt] - Completed fluid compute ticks
     uint64_t IdleSkippedTicks       = 0ull;  // [cnt] - Ticks skipped at 0.00 ms via idle early-out / cadence
     float    TotalSmokeFlux         = 0.0f;  // [-]   - Sum of active smoke emission across all 4 tyres
+    float    PeakSmokeRatePerSecond = 0.0f;  // [1/s] - Strongest single-tyre emission rate this tick
+    uint32_t DriftingWheels         = 0u;    // [cnt] - Smoking wheels whose slip is lateral-dominant (genuine drift)
     float    PeakFireIntensity01    = 0.0f;  // [0..1]- Highest active tyre fire intensity
     float    PeakTreadTempKelvin    = 293.15f;
     bool     FluidActive            = false; // [-]   - True when volumetric smoke/fire should be rendered
@@ -159,8 +163,7 @@ private:
     uint32_t                                          ActiveColliderCount_ = 0u;
     std::array<bool, 4u>                              PrevBlowoutActive_  { false, false, false, false };
     std::array<float, 4u>                             BlowoutBurstTimer_  { 0.0f, 0.0f, 0.0f, 0.0f };
-    std::array<bool, 4u>                              WheelSmokeEngaged_  { false, false, false, false };
-    std::array<float, 4u>                             WheelSmokeRate_     { 0.0f, 0.0f, 0.0f, 0.0f };
+    std::array<TyreSmokeEmissionLedger, 4u>           WheelEmission_      {};
     double                                            SimClockSeconds_    = 0.0;
     uint32_t                                          LastGiLightCount_   = 0u;
     bool                                              Initialized_        = false;

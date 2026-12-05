@@ -83,8 +83,7 @@ bool VehicleTyreFluidCoupling::Initialize(
 
     PrevBlowoutActive_  = { false, false, false, false };
     BlowoutBurstTimer_  = { 0.0f, 0.0f, 0.0f, 0.0f };
-    WheelSmokeEngaged_  = { false, false, false, false };
-    WheelSmokeRate_     = { 0.0f, 0.0f, 0.0f, 0.0f };
+    WheelEmission_      = {};
     SimClockSeconds_    = 0.0;
     LastGiLightCount_   = 0u;
     Telemetry_          = {};
@@ -189,16 +188,11 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
     static constexpr const char* kArchSourceIds[4u] = {
         "arch_fl", "arch_fr", "arch_rl", "arch_rr"
     };
-    static constexpr float kEngagePowerW  = 200.0f;
-    static constexpr float kReleasePowerW = 120.0f; // 0.60 release hysteresis ratio
-    static constexpr float kFullPowerW    = 18000.0f;
-    static constexpr float kMinSlipMps    = 0.35f;
-    static constexpr float kOnsetRiseSec  = 0.05f;
-    static constexpr float kOnsetFallSec  = 0.08f;
-
     ActiveSourceCount_               = 0u;
     uint32_t activeSmokeWheels       = 0u;
     uint32_t activeFireWheels        = 0u;
+    uint32_t driftingWheels          = 0u;
+    float    peakSmokeRate           = 0.0f;
     float    totalSmokeFlux          = 0.0f;
     float    peakFireIntensity01     = 0.0f;
     float    peakTreadTempK          = 293.15f;
@@ -234,33 +228,47 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
             BlowoutBurstTimer_[i] = std::max(0.0f, BlowoutBurstTimer_[i] - dt);
         }
 
-        // Hysteresis onset combining VehicleHmiPrototype sliding power (W) & physics pyrolysis SmokeEmissionRate
-        const float slidingPowerW = std::hypot(w.LongitudinalForceN, w.LateralForceN) * w.SlipSpeedMps;
-        const float rawSmokeRate  = std::max(0.0f, w.SmokeEmissionRate);
-        const bool  powerEligible = w.InContact && (w.SlipSpeedMps >= kMinSlipMps) &&
-            (slidingPowerW >= (WheelSmokeEngaged_[i] ? kReleasePowerW : kEngagePowerW));
-        const bool  pyroEligible  = (rawSmokeRate > 0.015f) || (BlowoutBurstTimer_[i] > 0.0f);
-        WheelSmokeEngaged_[i]     = powerEligible || pyroEligible;
-
-        const float PowerSmokeRate = powerEligible
-            ? std::max(0.035f, std::clamp((slidingPowerW - kReleasePowerW) / (kFullPowerW - kReleasePowerW), 0.0f, 1.8f) * 1.15f)
-            : 0.0f;
-        const float TargetSmokeRate = std::max(rawSmokeRate, PowerSmokeRate);
-        const float RampSeconds = (TargetSmokeRate > WheelSmokeRate_[i]) ? kOnsetRiseSec : kOnsetFallSec;
-        const float RampWeight = 1.0f - std::exp(-dt / RampSeconds);
-        WheelSmokeRate_[i] += (TargetSmokeRate - WheelSmokeRate_[i]) * RampWeight;
-        if (WheelSmokeRate_[i] < 0.005f && !WheelSmokeEngaged_[i])
+        // Realistic emission (TyreSmokeEmissionLedger): genuine-slip gate with hysteresis, friction-power severity,
+        // pyrolysis temperature ramp, and rubber-compound x surface-material pair yields. Grip rolling emits nothing.
+        const float steerForSlipC = std::cos(w.SteerAngleRad);
+        const float steerForSlipS = std::sin(w.SteerAngleRad);
+        const Mathematics::Axis3D headingForSlipZUp = fwdWorldZUp * steerForSlipC + leftWorldZUp * steerForSlipS;
+        const Mathematics::Axis3D slipVectorZUp = w.GroundSlipVelocityWorldMps;
+        float longitudinalSlipMps = slipVectorZUp.X * headingForSlipZUp.X +
+            slipVectorZUp.Y * headingForSlipZUp.Y + slipVectorZUp.Z * headingForSlipZUp.Z;
+        float lateralSlipMps = slipVectorZUp.X * leftWorldZUp.X +
+            slipVectorZUp.Y * leftWorldZUp.Y + slipVectorZUp.Z * leftWorldZUp.Z;
+        if (std::hypot(longitudinalSlipMps, lateralSlipMps) < 1.0e-4f && w.SlipSpeedMps > 0.0f)
         {
-            WheelSmokeRate_[i] = 0.0f;
+            // Readings without a slip vector: attribute the combined speed to the dominant force direction.
+            if (std::fabs(w.LateralForceN) > std::fabs(w.LongitudinalForceN)) lateralSlipMps = w.SlipSpeedMps;
+            else longitudinalSlipMps = w.SlipSpeedMps;
         }
 
-        // Filter the rate itself: an onset multiplier would otherwise cut smoke instantly below 200 W,
-        // bypassing both the 120 W release threshold and the requested 80 ms falling ramp.
-        const float smokeFlux = WheelSmokeRate_[i] + ((BlowoutBurstTimer_[i] > 0.0f) ? 1.45f : 0.0f);
-        const float fireLevel      = std::clamp(w.TireFireIntensity01, 0.0f, 1.0f);
-        const float fuelFlux       = std::max(0.0f, w.FireFuelRate);
+        TyreSmokeEmissionInput EmissionInput {};
+        EmissionInput.ContactActive               = w.InContact;
+        EmissionInput.VerticalLoadNewtons         = w.VerticalLoadNewtons;
+        EmissionInput.LongitudinalSlipSpeedMps    = longitudinalSlipMps;
+        EmissionInput.LateralSlipSpeedMps         = lateralSlipMps;
+        EmissionInput.LongitudinalForceNewtons    = w.LongitudinalForceN;
+        EmissionInput.LateralForceNewtons         = w.LateralForceN;
+        EmissionInput.ContactPatchAreaSquareMeters = w.ContactPatchAreaM2;
+        EmissionInput.FlashTemperatureKelvin      = w.FlashTempKelvin;
+        EmissionInput.TreadTemperatureKelvin      = w.TreadTempKelvin;
+        EmissionInput.UpstreamFireIntensity01     = w.TireFireIntensity01;
+        EmissionInput.SurfaceCategory             = w.SurfaceCategory;
+        const TyreSmokeEmissionReading Emission =
+            WheelEmission_[i].Advance(EmissionInput, Config_.RubberCompound, dt);
+
+        const float smokeFlux = Emission.RubberRatePerSecond + Emission.DustRatePerSecond +
+            ((BlowoutBurstTimer_[i] > 0.0f) ? 1.45f : 0.0f);
+        const float fireLevel      = std::clamp(std::max(w.TireFireIntensity01,
+            Emission.FlameRatePerSecond / TyreSmokeEmissionLedger::CompactFlameRateMaximum), 0.0f, 1.0f);
+        const float fuelFlux       = std::max(std::max(0.0f, w.FireFuelRate), Emission.FlameRatePerSecond);
         const bool  isSmoking      = smokeFlux > 0.015f;
-        const bool  isBurning      = (fireLevel > 0.015f) || (fuelFlux > 0.03f);
+        const bool  isBurning      = Emission.FireActive || (fireLevel > 0.015f) || (fuelFlux > 0.03f);
+        if (isSmoking && Emission.LateralSlipShare > 0.5f) ++driftingWheels;
+        peakSmokeRate = std::max(peakSmokeRate, smokeFlux);
 
         if (isSmoking) ++activeSmokeWheels;
         if (isBurning) ++activeFireWheels;
@@ -313,7 +321,7 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
         }
 
         // Thermal buoyancy + ignition temperature rate (FluidInjectCompute integrates state += dt * mask * rate)
-        const float tempExcessNorm = std::clamp((std::max(w.FlashTempKelvin, w.TreadTempKelvin) - 390.0f) / 260.0f, 0.0f, 1.0f);
+        const float tempExcessNorm = std::clamp(Emission.HeatAboveAmbientKelvin / 420.0f, 0.0f, 1.0f);
         const float fluidTemp      = isBurning
             ? (6.5f + fireLevel * Config_.FireTempGain)
             : (0.40f + tempExcessNorm * 0.30f); // Warm smoke stays below ignition and visible incandescence
@@ -466,6 +474,8 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
     Telemetry_.FluidStepCount         = execTel.CompletedTicks;
     Telemetry_.IdleSkippedTicks       = execTel.IdleSkippedTicks;
     Telemetry_.TotalSmokeFlux         = totalSmokeFlux;
+    Telemetry_.PeakSmokeRatePerSecond = peakSmokeRate;
+    Telemetry_.DriftingWheels         = driftingWheels;
     Telemetry_.PeakFireIntensity01    = peakFireIntensity01;
     Telemetry_.PeakTreadTempKelvin    = peakTreadTempK;
     Telemetry_.FluidActive            = execTel.HasActiveFluid;

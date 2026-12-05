@@ -1724,6 +1724,7 @@ void VehiclePhysicsRig::SolveSuspensionKinematics(
 
         const PhysicsMaterialSpecification SurfaceMat = Physics.InspectPhysicsMaterial(HitMatId);
         WheelPortalGripScale[I] = PortalGripScale;
+        W.SurfaceCategory       = SurfaceMat.Category;
         W.SurfaceGripScale      = std::clamp(SurfaceMat.TireGripScale * PortalGripScale, 0.12f, 2.0f);
         W.SurfaceRollingScale   = std::clamp(SurfaceMat.RollingResistScale, 0.5f, 6.0f);
 
@@ -3230,9 +3231,19 @@ void VehiclePhysicsRig::SolveTireTraction(
         const float TargetSmoke   = std::clamp(SlipSmokeFlux + FireSmokeFlux, 0.0f, 2.0f);
         W.SmokeEmissionRate      += (TargetSmoke - W.SmokeEmissionRate) * std::min(1.0f, DeltaSeconds * 9.0f);
 
-        // Self-sustaining rubber auto-ignition & burnout fire
+        // Self-sustaining rubber auto-ignition: a 4 s sustained-exposure integral at ignition temperature, never an
+        // instant threshold crossing (brief hot flashes in ordinary cornering decay away at twice the build rate).
         const float PeakRubberTempK = std::max(W.FlashTempK, W.TreadTempK);
-        if (PeakRubberTempK >= TireSpec.IgnitionTempK && (W.SlipSpeedMps > 1.5f || W.TireFireIntensity01 > 0.05f))
+        if (PeakRubberTempK >= TireSpec.IgnitionTempK && W.SlipSpeedMps > 1.5f)
+        {
+            W.FireExposureSeconds = std::min(W.FireExposureSeconds + DeltaSeconds, 8.0f);
+        }
+        else
+        {
+            W.FireExposureSeconds = std::max(W.FireExposureSeconds - DeltaSeconds * 2.0f, 0.0f);
+        }
+        if ((W.FireExposureSeconds >= 4.0f && PeakRubberTempK >= TireSpec.IgnitionTempK) ||
+            (W.TireFireIntensity01 > 0.05f && PeakRubberTempK >= TireSpec.IgnitionTempK && W.SlipSpeedMps > 1.5f))
         {
             const float IgniteRate = 0.42f + 0.008f * (PeakRubberTempK - TireSpec.IgnitionTempK);
             W.TireFireIntensity01  = std::min(1.0f, W.TireFireIntensity01 + IgniteRate * DeltaSeconds);
@@ -3476,6 +3487,7 @@ void VehiclePhysicsRig::PublishReading(
                 R.TreadDepthMm              = W.TreadDepthMm;
                 R.FrictionRegime            = W.FrictionRegime;
                 R.SurfaceMaterialId         = W.SurfaceMaterialId;
+                R.SurfaceCategory           = W.SurfaceCategory;
                 R.SurfaceGripScale          = W.SurfaceGripScale;
                 R.ContactRayHits            = W.ContactRayHits;
                 R.ContactLaneMask           = W.ContactLaneMask;

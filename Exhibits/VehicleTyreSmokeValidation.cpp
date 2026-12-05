@@ -13,6 +13,7 @@
 #include "Engine/Mathematics/CoordinateSpace.h"
 #include "Engine/SimulationSpace/Deformable/VehicleTireDeformBridge.h"
 #include "Engine/SimulationSpace/Fluid/FluidVolumeRenderer.h"
+#include "Engine/SimulationSpace/Fluid/TyreSmokeEmissionLedger.h"
 #include "Engine/SimulationSpace/Fluid/VehicleTyreFluidCoupling.h"
 #include "Engine/SimulationSpace/PhysicsSpace/VehicleDynamicsSolver.h"
 #include "Engine/SimulationSpace/SimulationViewportOverlayPass.h"
@@ -984,18 +985,26 @@ int main(int ArgumentCount, char** Arguments)
             }
         };
 
-        Corners[2].LongitudinalForceN = 150.0f;
-        Corners[2].SlipSpeedMps = 1.0f;
+        // Realistic gate: 1 m/s creep sliding under load is grip, not smoke (the legacy 200 W onset smoked here).
+        Corners[2].GroundSlipVelocityWorldMps = { 0.0f, 1.0f, 0.0f };
+        Corners[2].LateralForceN = 900.0f;
+        Corners[2].VerticalLoadNewtons = 4200.0f;
         Advance(20u);
-        Check(!Projection.InspectTelemetry().FluidActive, "150 W cannot engage a previously cold tyre");
-        Corners[2].LongitudinalForceN = 250.0f;
+        Check(!Projection.InspectTelemetry().FluidActive, "Sub-threshold creep sliding cannot engage a previously cold tyre");
+        // Genuine drift: 6 m/s lateral slide, 3200 N lateral force (19.2 kW dissipated), hot tread.
+        Corners[2].GroundSlipVelocityWorldMps = { 0.0f, 6.0f, 0.0f };
+        Corners[2].LateralForceN = 3200.0f;
+        Corners[2].FlashTempKelvin = 560.0f;
+        Corners[2].TreadTempKelvin = 520.0f;
         Advance(20u);
-        Check(Projection.InspectTelemetry().ActiveSmokeWheels == 1u, "250 W engages smoke without a pyrolysis reading");
-        Corners[2].LongitudinalForceN = 150.0f;
+        Check(Projection.InspectTelemetry().ActiveSmokeWheels == 1u && Projection.InspectTelemetry().DriftingWheels == 1u,
+              "A loaded, hot, 6 m/s lateral slide engages drift smoke");
+        Corners[2].LateralForceN = 300.0f; // 1.8 kW: above the 1.6 kW release, below the 3 kW engage threshold
         Advance(20u);
-        Check(Projection.InspectTelemetry().ActiveSmokeWheels == 1u, "An engaged tyre keeps smoking at 150 W (120 W release)");
+        Check(Projection.InspectTelemetry().ActiveSmokeWheels == 1u, "An engaged tyre keeps smoking inside the hysteresis band");
         const float PreviousFlux = Projection.InspectTelemetry().TotalSmokeFlux;
-        Corners[2].LongitudinalForceN = 0.0f;
+        Corners[2].LateralForceN = 0.0f;
+        Corners[2].GroundSlipVelocityWorldMps = { 0.0f, 0.0f, 0.0f };
         Advance(1u);
         Check(Projection.InspectTelemetry().TotalSmokeFlux > 0.0f && Projection.InspectTelemetry().TotalSmokeFlux < PreviousFlux,
               "Release uses a falling ramp instead of an instantaneous cutoff");
@@ -1004,8 +1013,9 @@ int main(int ArgumentCount, char** Arguments)
 
         for (auto& Corner : Corners)
         {
-            Corner.SmokeEmissionRate = 1.0f;
-            Corner.SlipSpeedMps = 0.0f;
+            Corner.GroundSlipVelocityWorldMps = { 0.0f, 5.0f, 0.0f };
+            Corner.LateralForceN = 2600.0f;
+            Corner.VerticalLoadNewtons = 4200.0f;
             Corner.FlashTempKelvin = 850.0f;
             Corner.TreadTempKelvin = 650.0f;
         }
@@ -1098,7 +1108,11 @@ int main(int ArgumentCount, char** Arguments)
 
         Configuration.FixedFluidStepHz = 30.0f;
         Check(Projection.Initialize(Configuration), "Fixed-rate source validation reinitialized");
-        Corners[2].SmokeEmissionRate = 1.0f;
+        Corners[2].GroundSlipVelocityWorldMps = { 0.0f, 6.0f, 0.0f };
+        Corners[2].LateralForceN = 3000.0f;
+        Corners[2].VerticalLoadNewtons = 4200.0f;
+        Corners[2].FlashTempKelvin = 520.0f;
+        Corners[2].TreadTempKelvin = 500.0f;
         Projection.StepFromVehicleCorners({}, Rotation, {}, Corners, 1.0f / 15.0f);
         Check(Projection.InspectTelemetry().FluidStepCount == 1u, "A long game tick executes at most one fluid step");
         const auto Feed = Projection.InspectVolumeGpuFeed();
@@ -1130,6 +1144,123 @@ int main(int ArgumentCount, char** Arguments)
         Projection.StepFromVehicleCorners({}, Rotation, {}, Corners, 1.0f / 60.0f);
         Check(Projection.InspectTelemetry().FluidStepCount == BeforeBudgetTicks + 2u,
               "A new presentation ordinal restores the one-step solver budget");
+    }
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // TEST 5C: Realistic Tyre Smoke Emission (genuine-slip gate, amount scaling, rubber x surface material pair, fire timing)
+    // -----------------------------------------------------------------------------------------------------------------
+    std::cout << "\n[Test 5C] Realistic Tyre Smoke Emission Model\n";
+    {
+        using namespace Frontier::SimulationSpace::Fluid;
+        using Surface = Frontier::SimulationSpace::PhysicsSpace::SurfaceMaterialCategory;
+        const TyreRubberCompoundProfile StreetCompound {};
+        const float Tick = 1.0f / 60.0f;
+        const auto DriftInput = [](float LateralSlip, float FlashK)
+        {
+            TyreSmokeEmissionInput Input {};
+            Input.ContactActive = true;
+            Input.VerticalLoadNewtons = 4200.0f;
+            Input.LateralSlipSpeedMps = LateralSlip;
+            Input.LateralForceNewtons = 3200.0f;
+            Input.FlashTemperatureKelvin = FlashK;
+            Input.TreadTemperatureKelvin = FlashK - 40.0f;
+            return Input;
+        };
+        const auto SettledRate = [&](TyreSmokeEmissionInput Input, const TyreRubberCompoundProfile& Compound)
+        {
+            TyreSmokeEmissionLedger Ledger {};
+            TyreSmokeEmissionReading Reading {};
+            for (uint32_t Step = 0u; Step < 90u; ++Step) Reading = Ledger.Advance(Input, Compound, Tick);
+            return Reading;
+        };
+
+        // Grip cornering: real lateral force at creep slip speeds must emit exactly nothing.
+        {
+            auto Grip = DriftInput(0.8f, 370.0f);
+            Grip.LongitudinalSlipSpeedMps = 0.3f;
+            Grip.LongitudinalForceNewtons = 1200.0f;
+            const auto Reading = SettledRate(Grip, StreetCompound);
+            Check(!Reading.SmokeEngaged && Reading.RubberRatePerSecond == 0.0f && Reading.DustRatePerSecond == 0.0f,
+                  "Grip cornering (0.8 m/s creep slip, loaded, warm) emits exactly zero smoke");
+        }
+
+        // Amount follows slide severity monotonically; burnout is longitudinal, drift is lateral.
+        const auto MildDrift = SettledRate(DriftInput(3.0f, 560.0f), StreetCompound);
+        const auto HardDrift = SettledRate(DriftInput(6.0f, 560.0f), StreetCompound);
+        const auto WildDrift = SettledRate(DriftInput(9.0f, 560.0f), StreetCompound);
+        Check(MildDrift.RubberRatePerSecond > 0.05f &&
+              HardDrift.RubberRatePerSecond > MildDrift.RubberRatePerSecond &&
+              WildDrift.RubberRatePerSecond > HardDrift.RubberRatePerSecond,
+              "Smoke amount grows monotonically with lateral slide speed (3 < 6 < 9 m/s)");
+        Check(HardDrift.LateralSlipShare > 0.95f && HardDrift.SmokeEngaged, "Lateral slide classifies as drift");
+        {
+            auto Burnout = DriftInput(0.0f, 560.0f);
+            Burnout.LongitudinalSlipSpeedMps = 8.0f;
+            Burnout.LongitudinalForceNewtons = 3200.0f;
+            const auto Reading = SettledRate(Burnout, StreetCompound);
+            Check(Reading.SmokeEngaged && Reading.RubberRatePerSecond > 0.05f && Reading.LateralSlipShare < 0.05f,
+                  "Longitudinal wheelspin (burnout) smokes without any lateral slide");
+        }
+
+        // Temperature: cold sliding tears only faint mechanical aerosol; pyrolysis heat makes real vapour.
+        const auto ColdSlide = SettledRate(DriftInput(9.0f, 330.0f), StreetCompound);
+        Check(ColdSlide.RubberRatePerSecond > 0.0f && ColdSlide.RubberRatePerSecond < WildDrift.RubberRatePerSecond * 0.45f,
+              "Cold extreme sliding yields only faint mechanical rubber aerosol");
+
+        // Material pair: same slide, same tyre — surface decides vapour vs dust.
+        const auto OnAsphalt = SettledRate(DriftInput(6.0f, 560.0f), StreetCompound);
+        auto WetInput = DriftInput(6.0f, 560.0f);  WetInput.SurfaceCategory = Surface::WetAsphalt;
+        auto IceInput = DriftInput(6.0f, 560.0f);  IceInput.SurfaceCategory = Surface::Ice;
+        auto GravelInput = DriftInput(6.0f, 560.0f); GravelInput.SurfaceCategory = Surface::Gravel;
+        const auto OnWet = SettledRate(WetInput, StreetCompound);
+        const auto OnIce = SettledRate(IceInput, StreetCompound);
+        const auto OnGravel = SettledRate(GravelInput, StreetCompound);
+        Check(OnAsphalt.RubberRatePerSecond > OnWet.RubberRatePerSecond &&
+              OnWet.RubberRatePerSecond > OnIce.RubberRatePerSecond,
+              "Material pair orders rubber vapour asphalt > wet asphalt > ice for the identical slide");
+        Check(OnGravel.RubberRatePerSecond < OnAsphalt.RubberRatePerSecond * 0.4f &&
+              OnGravel.DustRatePerSecond > OnAsphalt.DustRatePerSecond * 3.0f,
+              "Gravel swaps rubber vapour for loose-surface dust");
+
+        // Compound pair: soft volatile slick out-smokes a hard rally tyre in the identical slide.
+        const auto SlickCompound = ConstructTyreRubberCompoundProfile(Frontier::SimulationSpace::PhysicsSpace::TirePresetCategory::Gt3SlickDry);
+        const auto RallyCompound = ConstructTyreRubberCompoundProfile(Frontier::SimulationSpace::PhysicsSpace::TirePresetCategory::OffroadRallyDirt);
+        Check(SettledRate(DriftInput(6.0f, 560.0f), SlickCompound).RubberRatePerSecond >
+              SettledRate(DriftInput(6.0f, 560.0f), RallyCompound).RubberRatePerSecond,
+              "Soft GT3 slick yields more smoke than a hard rally compound in the identical slide");
+
+        // Load and contact: unloaded or airborne tyres cannot smoke at any slip speed.
+        {
+            auto Unloaded = DriftInput(9.0f, 560.0f);
+            Unloaded.VerticalLoadNewtons = 200.0f;
+            Check(SettledRate(Unloaded, StreetCompound).RubberRatePerSecond == 0.0f,
+                  "An unloaded tyre (200 N) emits nothing even at 9 m/s slide");
+            auto Airborne = DriftInput(9.0f, 560.0f);
+            Airborne.ContactActive = false;
+            Check(SettledRate(Airborne, StreetCompound).RubberRatePerSecond == 0.0f,
+                  "An airborne tyre emits nothing (smoke starts at touchdown sliding)");
+            auto LightLoad = DriftInput(6.0f, 560.0f);
+            LightLoad.VerticalLoadNewtons = 1500.0f;
+            Check(SettledRate(LightLoad, StreetCompound).RubberRatePerSecond < OnAsphalt.RubberRatePerSecond,
+                  "Heavier contact load lays down more smoke for the identical slide");
+        }
+
+        // Fire timing: 3.9 s of 660 K sliding must NOT ignite; past 4 s it must; cool grip kills it within ~1.5 s.
+        {
+            TyreSmokeEmissionLedger Ledger {};
+            TyreSmokeEmissionReading Reading {};
+            const auto HotSlide = DriftInput(6.0f, 660.0f);
+            for (uint32_t Step = 0u; Step < 234u; ++Step) Reading = Ledger.Advance(HotSlide, StreetCompound, Tick);
+            Check(!Reading.FireActive, "3.9 s of sustained 660 K sliding has not yet ignited the tyre");
+            for (uint32_t Step = 0u; Step < 30u; ++Step) Reading = Ledger.Advance(HotSlide, StreetCompound, Tick);
+            Check(Reading.FireActive && Reading.FlameRadiusMeters <= 0.45f && Reading.FlameRatePerSecond <= 0.55f,
+                  "Past 4 s sustained exposure the tyre ignites with a compact capped flame");
+            auto Cooled = DriftInput(0.0f, 420.0f);
+            Cooled.LateralForceNewtons = 0.0f;
+            for (uint32_t Step = 0u; Step < 90u; ++Step) Reading = Ledger.Advance(Cooled, StreetCompound, Tick);
+            Check(!Reading.FireActive && Reading.RubberRatePerSecond == 0.0f,
+                  "Cooled grip running extinguishes the fire and stops smoke within 1.5 s");
+        }
     }
 
     VerifyChassisObstructionCpu();

@@ -167,3 +167,19 @@ ninja -C /tmp/frontier-build TyrePlumePrototypeValidation
 | Budget | Fixed production VRAM `41.8 MiB` across 13 resident images (age pair included); exhibit lattice `16.2 MB`; 🟢 `45 / 45` GPU checks still pass |
 | Result | `DriftDemo25s.gif` trail tail now feathers continuously to nothing; no per-cell snap anywhere in the loop |
 
+## 🚗 10. Production Tyre Integration (2026-12-05, User Feedback Round 4)
+
+The prototype gate is now the production emission authority in `Engine/SimulationSpace/Fluid/TyreSmokeEmissionLedger.{h,cpp}`,
+wired into `VehicleTyreFluidCoupling` (the AutoSpace hero-car path via `LobbyLifecycle::StepFromVehicleCorners`).
+The legacy coupling onset (200 W / 0.35 m/s, which smoked in ordinary cornering) is deleted.
+
+| Realism Rule | Implementation |
+| :--- | :--- |
+| Smoke only when it should | Stateful hysteresis gate per wheel: contact + load > 500 N + combined slide >= 2.0 m/s + dissipated friction power >= 3000 W to engage; release at 1.3 m/s / 1600 W. Grip cornering emits exactly zero |
+| Amount depends on how much | Saturating severity curves in slide speed (full at ~9 m/s) and friction power `P = |Fx*Vsx| + |Fy*Vsy|` (half at 9 kW), load factor `(Fz/3800)^0.7`, plus pyrolysis ramp over the compound window (0.65 flash + 0.35 tread) |
+| Rubber material matters | `TyreRubberCompoundProfile` factory per Pacejka preset: GT3 slick (volatile 1.30, onset 428 K) out-smokes hard rally (0.80, onset 408 K); street profiles between |
+| Asphalt (surface) material matters | `TyreSurfacePairProfile` per `SurfaceMaterialCategory` (now published on `WheelCornerReading`): vapour yield asphalt 1.00 > concrete 0.92 > wet 0.38 > gravel 0.15 > ice 0.05; loose surfaces swap vapour for cold dust (gravel dust 1.00 vs asphalt 0.10); wet also strips plume heat (0.55) |
+| Cold sliding | Below pyrolysis onset only faint mechanical tread aerosol (<= 35% factor at extreme slide/power, scaled by compound softness x surface abrasiveness) |
+| Fire stays disciplined | Same 4 s / 623.15 K sustained-exposure integral, 473.15 K / ~1 s extinguish, 0.55 /s capped flame at 0.42 m radius; the physics solver's own ignition is now exposure-gated too (no instant threshold ignition) |
+| Validation | `VehicleTyreSmokeValidation` 108/108 including new Test 5C (gate, monotonic amount, burnout vs drift share, material ordering, compound ordering, load/contact, fire timing). Pre-existing unrelated `ControlVehiclePhysicsValidation` hydraulic-braking failure confirmed present on the clean tree |
+

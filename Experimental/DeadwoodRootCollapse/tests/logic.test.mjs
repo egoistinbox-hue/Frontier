@@ -46,6 +46,14 @@ for (const kind of ['crown', 'seeker']) {
   const variance = turns.reduce((a, b) => a + (b - mean) * (b - mean), 0) / turns.length;
   check(variance > 1e-4, `${kind}: kinked organic path (curvature var ${variance.toExponential(1)})`);
   check(s.strands.slice(1).every((d) => d.depth > 0 ? d.radii[0] < s.baseRadius : true), `${kind}: daughters thinner than primaries`);
+  // Recursive Y-splitting: sub-branches of sub-branches (depth >= 2 strands exist)
+  check(Math.max(...s.strands.map((d) => d.depth)) >= 2, `${kind}: recursive branching (max depth ${Math.max(...s.strands.map((d) => d.depth))})`);
+  // "Keeps going low" regression: almost no strand belly-flops on the soil
+  if (kind !== 'arch') {
+    let low = 0, tot = 0;
+    for (const d of s.strands) { if (d.looper) continue; d.pts.forEach((p, i) => { if (i > 4) { tot++; if (p.y < 0.12) low++; } }); }
+    check(tot === 0 || low / tot < 0.20, `${kind}: does not sprawl low (${(100 * low / Math.max(1, tot)).toFixed(0)}% of points under 0.12 m)`);
+  }
 
   if (kind === 'crown') {
     check(primaries.length >= 5, `crown: radiates ${primaries.length} primaries from one knot`);

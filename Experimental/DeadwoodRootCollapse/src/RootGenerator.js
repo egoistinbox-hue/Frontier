@@ -76,9 +76,11 @@ function growStrand(rng, origin, dir0, cfg, forks) {
       const dist = i * step;
       const estR = cfg.baseR * Math.pow(1 - t, cfg.taperPow ?? 0.62);
       const swell = noise1(dist * 0.20 + noiseOff);
-      let targetY = 0.08 + 0.88 * Math.pow(swell, 1.6) + 0.10 * noise1(dist * 0.45 + noiseOff * 1.7);
-      targetY = Math.min(targetY, estR * 1.5 + 0.42);
-      if (noise1(dist * 0.11 + noiseOff * 2) > 0.80) targetY -= 0.42;   // dive under, re-emerge later
+      // Floor is UP: strands ride at root-top height and hump higher — they do
+      // not flatten onto the soil (playtest: "it keeps going low").
+      let targetY = 0.24 + 0.85 * Math.pow(swell, 1.5) + 0.10 * noise1(dist * 0.45 + noiseOff * 1.7);
+      targetY = Math.min(targetY, estR * 1.5 + 0.46);
+      if (noise1(dist * 0.11 + noiseOff * 2) > 0.88) targetY -= 0.30;   // occasional shallow dip, never a sprawl
       const dy = Math.max(-0.8, Math.min(0.8, (targetY - pos.y) * 2.0));
       dir.y = dir.y * 0.62 + dy * 0.38;
       dir.normalize();
@@ -88,16 +90,32 @@ function growStrand(rng, origin, dir0, cfg, forks) {
     // radius: continuous taper + organic swell, to a pointed tip
     const taper = Math.pow(1 - t, cfg.taperPow ?? 0.62);
     radii.push(Math.max(0.012, (cfg.baseR * taper + 0.012) * (0.90 + 0.20 * noise1(i * 0.8 + noiseOff))));
-    // fork into a thinner daughter (Murray-ish), biased to keep creeping/seeking
-    if (cfg.depth < 2 && i > 2 && i < steps - 3 && radii[i] > 0.04 && rng() < cfg.branchProb) {
+    // Forking — two kinds, like real roots:
+    //  (a) Y-SPLIT: the leader divides; BOTH arms keep travelling (shallow angle,
+    //      thick child), so the system extends much further and looks tree-grown.
+    //  (b) LATERAL: a thinner daughter leaves at 20–48° (Murray-ish thinning).
+    // Forks recurse to depth 3 (sub-branches of sub-branches).
+    if (cfg.depth < 3 && i > 2 && i < steps - 3 && radii[i] > 0.04 && rng() < cfg.branchProb) {
+      const forkAxis = (side) => {
+        const ax = V3(side, 0.1 * (rng() - 0.5), (rng() - 0.5) * 0.3).cross(dir);
+        return ax.lengthSq() > 0.05 ? ax.normalize() : V3(1, 0, 0);
+      };
+      if (rng() < 0.42) {
+        const side = rng() > 0.5 ? 1 : -1;
+        forks.push({
+          atIndex: i, atPos: pos.clone(), parentSteps: steps,
+          dir: dir.clone().applyAxisAngle(forkAxis(side), (10 + rng() * 13) * Math.PI / 180),
+          baseR: radii[i] * (0.66 + rng() * 0.14),                       // Y arm stays thick
+          length: cfg.length * (0.52 + rng() * 0.30) * (1 - t * 0.20),   // and travels far
+          depth: cfg.depth + 1,
+        });
+      }
       const side = rng() > 0.5 ? 1 : -1;
-      const axis = V3(side, 0.1 * (rng() - 0.5), (rng() - 0.5) * 0.3).cross(dir);
-      const childDir = dir.clone().applyAxisAngle(
-        axis.lengthSq() > 0.05 ? axis.normalize() : V3(1, 0, 0), (20 + rng() * 28) * Math.PI / 180);
       forks.push({
-        atIndex: i, atPos: pos.clone(), dir: childDir, parentSteps: steps,
+        atIndex: i, atPos: pos.clone(), parentSteps: steps,
+        dir: dir.clone().applyAxisAngle(forkAxis(side), (20 + rng() * 28) * Math.PI / 180),
         baseR: radii[i] * (0.48 + rng() * 0.16),
-        length: cfg.length * (0.30 + rng() * 0.32) * (1 - t * 0.35),
+        length: cfg.length * (0.40 + rng() * 0.36) * (1 - t * 0.25),
         depth: cfg.depth + 1,
       });
     }
@@ -131,19 +149,23 @@ function resample(raw, spacing = 0.15) {
 }
 
 function growDaughters(rng, forks, seek, strands, maxStrands) {
+  // Depth-first (stack): Y-split chains extend to sub-sub-branches before the
+  // system bushes out sideways — longer, more tree-like root systems.
   const queue = forks.slice();
   while (queue.length && strands.length < maxStrands) {
-    const f = queue.shift();
+    const f = queue.pop();
     const childForks = [];
     const raw = growStrand(rng, f.atPos, f.dir, {
       length: f.length, baseR: f.baseR, wander: 0.24, kinkProb: 0.05,
-      branchProb: 0.13, depth: f.depth, seek, seekStrength: 0.05,
+      branchProb: 0.16, depth: f.depth, seek, seekStrength: 0.05,
     }, childForks);
     const s = resample(raw);
     s.attachT = clamp01((f.atIndex / Math.max(1, f.parentSteps)) * 0.92);
     s.depth = f.depth;
     strands.push(s);
-    for (const cf of childForks) if (strands.length + queue.length < maxStrands) queue.push(cf);
+    // Always enqueue children: the stack pops them BEFORE older breadth forks,
+    // so Y-chains reach depth 3 instead of the budget filling with depth-1 twigs.
+    for (const cf of childForks) queue.push(cf);
   }
 }
 
@@ -293,7 +315,7 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
     }
   }
 
-  growDaughters(rng, allForks, seek, strands, 12);
+  growDaughters(rng, allForks, seek, strands, 16);
 
   // Soil-line flare on ground-born primaries (swollen where they leave the crown).
   let baseRadius = 0;

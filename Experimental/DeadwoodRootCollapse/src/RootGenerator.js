@@ -180,7 +180,12 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
     }
   }
 
+  // Hard guarantee, whatever the growth biases do: surface roots NEVER leave the
+  // ground. No arcs, no pillars — the tallest legal point is 0.75 m.
+  for (const s of strands) for (const p of s.pts) p.y = Math.max(-0.65, Math.min(0.75, p.y));
+
   growDaughters(rng, allForks, seek, strands, 12);
+  for (const s of strands) for (const p of s.pts) p.y = Math.max(-0.65, Math.min(0.75, p.y));
 
   // Soil-line flare on ground-born primaries (swollen where they leave the crown).
   let baseRadius = 0;

@@ -60,7 +60,7 @@ const clodMat = new THREE.MeshStandardMaterial({ color: 0x3d2a18, roughness: 1.0
 
 // One renderable strand: pre-allocated tube, rebuilt in place while it grows.
 class StrandMesh {
-  constructor(parentGroup, strand, worldOrigin, yawRot, material, seed) {
+  constructor(parentGroup, strand, worldOrigin, yawRot, material, seed, collidable = false) {
     this.strand = strand;
     this.frames = computeFrames(strand.pts);
     this.seed = seed;
@@ -102,14 +102,23 @@ class StrandMesh {
     for (let i = 0; i < strand.pts.length - 1; i++) {
       const r = (strand.radii[i] + strand.radii[i + 1]) * 0.5;
       const yTop = Math.max(this.worldPts[i].y, this.worldPts[i + 1].y) + r;
-      // Only above-ground, below-hull segments collide (roots dip under the soil
-      // and re-emerge; the buried parts must not become invisible walls).
+      // Collision policy (playtest-driven): only ARCH PILLARS block the car.
+      // Ground roots are driven OVER — thick ones never push, thin ones are
+      // trampled (snap, no force). Buried segments never collide either.
       if (yTop < HULL_HEIGHT && yTop > 0.03 && r > 0.045) {
-        this.colliders.push({
-          x1: this.worldPts[i].x, z1: this.worldPts[i].z,
-          x2: this.worldPts[i + 1].x, z2: this.worldPts[i + 1].z,
-          r, thin: r < SNAP_RADIUS, d: strand.cum[i + 1], strand: this,
-        });
+        if (collidable) {
+          this.colliders.push({
+            x1: this.worldPts[i].x, z1: this.worldPts[i].z,
+            x2: this.worldPts[i + 1].x, z2: this.worldPts[i + 1].z,
+            r, thin: r < SNAP_RADIUS, d: strand.cum[i + 1], strand: this,
+          });
+        } else if (r < SNAP_RADIUS) {
+          this.colliders.push({
+            x1: this.worldPts[i].x, z1: this.worldPts[i].z,
+            x2: this.worldPts[i + 1].x, z2: this.worldPts[i + 1].z,
+            r, thin: true, trample: true, d: strand.cum[i + 1], strand: this,
+          });
+        }
       }
     }
   }
@@ -184,8 +193,10 @@ class RootInstance {
     scene.add(this.group);
 
     const rot = new THREE.Matrix4().makeRotationY(yaw);
+    // Only the arch primary's pillars are solid; every ground strand is drive-over.
     this.strands = spec.strands.map((s, i) =>
-      new StrandMesh(this.group, s, origin, rot, material, seed + i * 13.7));
+      new StrandMesh(this.group, s, origin, rot, material, seed + i * 13.7,
+        i === 0 && spec.kind === 'arch'));
     this.broken = false;
 
     this.state = 'warning';            // warning -> growing -> mature

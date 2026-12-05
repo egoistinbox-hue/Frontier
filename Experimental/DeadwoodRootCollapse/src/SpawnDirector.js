@@ -51,7 +51,7 @@ export class SpawnDirector {
     };
   }
 
-  predictPath(car, horizon = 76) {
+  predictPath(car, horizon = 92) {
     const pts = [{ x: car.x, z: car.z, d: 0 }];
     const v = Math.max(Math.abs(car.speed), 7);
     let x = car.x, z = car.z, h = car.heading;
@@ -121,7 +121,9 @@ export class SpawnDirector {
   // One hunting system targeted at the predicted path.
   spawnOnPath(car) {
     const speed = Math.abs(car.speed);
-    const look = Math.max(28, Math.min(62, speed * 3.0)) + (this.rng() - 0.5) * 8;
+    // Spawn well ahead of the vehicle (like the original demo): eruption +
+    // growth finish before the car arrives, never on top of it.
+    const look = Math.max(34, Math.min(78, speed * 3.6)) + (this.rng() - 0.5) * 8;
     const pred = this.predictPath(car);
     this.lastPrediction = pred;
     const p = this.pathPointAt(pred, look);

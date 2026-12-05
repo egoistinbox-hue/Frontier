@@ -30,6 +30,15 @@ export function resolveCollisions(car, colliders, events) {
         const vn = car.vx * nx + car.vz * nz;
         const approach = -vn; // > 0 when moving into the root
 
+        if (seg.trample) {
+          // Ground root under the wheels: thin ones snap, but NOTHING pushes the car.
+          if (approach > 2.2 && seg.strand) {
+            seg.strand.snap();
+            events.push({ nx, nz, strength: approach * 0.15, snappedRoot: seg.root });
+          }
+          continue;
+        }
+
         if (seg.thin && approach > 2.2 && seg.strand) {
           // Thin strand snaps off its parent instead of blocking the car.
           seg.strand.snap();

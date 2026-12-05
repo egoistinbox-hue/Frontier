@@ -68,6 +68,28 @@ for (const kind of ['crown', 'seeker']) {
   const peakIdx = main.pts.indexOf(main.pts.reduce((a, b) => (b.y > a.y ? b : a)));
   check(peakIdx > 2 && peakIdx < main.pts.length - 3, 'arch: peak is a grown crest, not an endpoint');
 }
+// Aggregate: arches must be NATURALLY irregular — undulating crests (up/in/up),
+// lateral twist — never a fleet of identical clean arcs.
+{
+  let irregular = 0; const N = 40;
+  for (let seed = 1; seed <= N; seed++) {
+    const m = generateRootSpec(makeRng(seed * 77), 'arch', null).strands[0];
+    const ys = m.pts.map((p) => p.y);
+    const peak = Math.max(...ys), pi = ys.indexOf(peak);
+    let minAfter = peak, dipped = false, rerose = false;
+    for (let i = pi; i < ys.length; i++) {
+      if (ys[i] < minAfter) minAfter = ys[i];
+      if (peak - minAfter > 0.45) dipped = true;
+      if (dipped && ys[i] > minAfter + 0.3) { rerose = true; break; }
+    }
+    const a = m.pts[0], b = m.pts[m.pts.length - 1];
+    const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
+    let dev = 0;
+    for (const p of m.pts) dev = Math.max(dev, Math.abs((p.x - a.x) * dz - (p.z - a.z) * dx) / L);
+    if (rerose || dev > 0.35) irregular++;
+  }
+  check(irregular >= N * 0.3, `arches naturally irregular (undulation/twist in ${irregular}/${N})`);
+}
 
 // ── Collision: thick blocks, thin snaps ───────────────────────────────────────
 const car = { x: 0, z: 0, vx: 0, vz: -10, circles: [{ x: 0, z: 0.5, r: 0.98 }, { x: 0, z: -0.5, r: 0.98 }],
@@ -81,6 +103,12 @@ let strandSnapped = false;
 const car2 = { x: 0, z: 0, vx: 0, vz: -8, circles: [{ x: 0, z: 0, r: 0.98 }], syncCircles() {} };
 resolveCollisions(car2, [{ x1: -3, z1: -0.9, x2: 3, z2: -0.9, r: 0.10, thin: true, strand: { snap() { strandSnapped = true; } }, root: {} }], []);
 check(strandSnapped, 'thin strand snaps off instead of blocking');
+
+// Ground roots: trample = snap thin ones, but the car is NEVER pushed.
+let trampleSnapped = false;
+const car3 = { x: 0, z: 0, vx: 0, vz: -8, circles: [{ x: 0, z: 0, r: 0.98 }], syncCircles() {} };
+resolveCollisions(car3, [{ x1: -3, z1: -0.9, x2: 3, z2: -0.9, r: 0.10, thin: true, trample: true, strand: { snap() { trampleSnapped = true; } }, root: {} }], []);
+check(trampleSnapped && car3.z === 0 && car3.vz === -8, 'ground roots trample-snap without pushing the car');
 
 // ── SpawnDirector: sparse hunting spawns aimed at the predicted path ──────────
 const spawns = [];

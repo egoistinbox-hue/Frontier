@@ -168,15 +168,24 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
     // with wander/kinks/branches, not drawn as a smooth formula arc. Asymmetric:
     // steep rise, long crest, quicker dive. Daughters fork off and ground-ride.
     const fwd = 0.75 + rng() * 0.35;
+    const ph = rng() * 20, ph2 = rng() * 20;
+    const doubleHump = rng() < 0.45;   // some arches dip back in and rise again
     const raw = growStrand(rng, V3(0, -0.55, 0), V3((rng() - 0.5) * 0.18, 1, 0.42).normalize(), {
       length: 7.5 + rng() * 3.5,
       baseR: 0.31 + rng() * 0.13, wander: 0.115, kinkProb: 0.045,
-      branchProb: 0.13, depth: 0, groundRide: false, biasStrength: 0.20, taperPow: 0.55,
+      branchProb: 0.13, depth: 0, groundRide: false, biasStrength: 0.30, taperPow: 0.55,
       bias: (t, dir, pos) => {
-        if (t < 0.28) return V3(0, 1, fwd * 0.5).normalize();        // climb out
-        if (t < 0.55) return V3(0, 0.22, 1).normalize();             // crest
-        if (t < 0.82) return V3(0, -0.55, 0.8).normalize();          // descend
-        return V3(0, -1, 0.35).normalize();                          // bury the tip
+        // NOT a clean arc: the crest undulates (up, in, up again) on noise and
+        // twists sideways as it travels; double-hump arches dive back toward
+        // the soil mid-span and climb out a second time.
+        const lat = (noise1(t * 3.1 + ph) - 0.5) * 1.45;                 // lateral twist
+        const crestY = (noise1(t * 4.2 + ph2) - 0.5) * 1.7;            // up / in / up
+        if (t < 0.26) return V3(lat * 0.3, 1, fwd * 0.5).normalize();    // climb out
+        if (doubleHump && t >= 0.40 && t < 0.56) return V3(lat * 0.5, -0.85, 0.75).normalize(); // dive back in
+        if (doubleHump && t >= 0.56 && t < 0.74) return V3(lat * 0.5, 0.55, 0.85).normalize();  // rise again
+        if (t < 0.62) return V3(lat, crestY, 1).normalize();             // undulating crest
+        if (t < 0.84) return V3(lat * 0.6, -0.55, 0.8).normalize();      // descend
+        return V3(0, -1, 0.35).normalize();                              // bury the tip
       },
     }, allForks);
     const main = resample(raw);
@@ -184,6 +193,10 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
     let maxY = -Infinity; for (const p of main.pts) maxY = Math.max(maxY, p.y);
     if (maxY < 2.0) { const s = 2.0 / Math.max(0.5, maxY); for (const p of main.pts) if (p.y > 0) p.y *= s; }
     const nPts = main.pts.length;
+    // Even when the crest dips back in, the middle span stays drive-under height.
+    for (let i = Math.floor(nPts * 0.25); i < Math.floor(nPts * 0.75); i++) {
+      main.pts[i].y = Math.max(main.pts[i].y, 1.30);
+    }
     for (let i = Math.floor(nPts * 0.88); i < nPts; i++) {
       const k = (i - Math.floor(nPts * 0.88)) / Math.max(1, nPts - Math.floor(nPts * 0.88));
       main.pts[i].y = main.pts[i].y * (1 - k) + (-0.45) * k;

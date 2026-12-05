@@ -245,7 +245,77 @@ void ApplyAlternateReadings(std::string_view GeneratorId, SolidArcModularInstanc
         Instance.AssignReading("PostHeight", 2.40);
         Instance.AssignReading("ApproachRampsEnabled", 0.0);
         Instance.AssignReading("RollingJackEnabled", 0.0);
+    }    else if (GeneratorId == "Cones.UkOnePiece750")
+    {
+        Instance.AssignReading("Height", 0.460); // Melba 46
+        Instance.AssignReading("BaseWidth", 0.290);
+        Instance.AssignReading("BaseBlackout", 0.0);
+        Instance.AssignReading("SleeveLayout", 3.0);
+        Instance.AssignReading("HandleEnabled", 0.0);
     }
+    else if (GeneratorId == "Cones.UkTwoPieceStarlite")
+    {
+        Instance.AssignReading("SizeClass", 1.0);
+        Instance.AssignReading("Height", 1.000);
+        Instance.AssignReading("BaseThickness", 0.080);
+        Instance.AssignReading("StackingLugCount", 0.0);
+        Instance.AssignReading("HandleEnabled", 0.0);
+    }
+    else if (GeneratorId == "Cones.MutcdStandard28")
+    {
+        Instance.AssignReading("ModelVariant", 2.0); // 28PVCS-R recessed collars
+        Instance.AssignReading("RecessDepth", 0.0018);
+    }
+    else if (GeneratorId == "Cones.HeavyDuty36")
+    {
+        Instance.AssignReading("Height", 1.050);
+        Instance.AssignReading("StripeLayout", 1.0);
+        Instance.AssignReading("AltStripeCount", 4.0);
+        Instance.AssignReading("LampMountEnabled", 1.0);
+        Instance.AssignReading("BeaconEnabled", 1.0);
+    }
+    else if (GeneratorId == "Cones.GrabberTHandle")
+    {
+        Instance.AssignReading("StemSize", 0.0);
+        Instance.AssignReading("Height", 0.7112);
+        Instance.AssignReading("BaseThickness", 0.048);
+        Instance.AssignReading("KeyholeSlots", 0.0);
+        Instance.AssignReading("RecessedCollars", 0.0);
+    }
+    else if (GeneratorId == "Cones.CollapsibleLed28")
+    {
+        Instance.AssignReading("Extension", 0.45); // half-deployed telescoping state
+        Instance.AssignReading("SpringCoils", 7.0);
+    }
+    else if (GeneratorId == "Cones.SlottedHurdle50")
+    {
+        Instance.AssignReading("SlotRows", 3.0);
+        Instance.AssignReading("CrossbarRow", 3.0);
+        Instance.AssignReading("CrossbarLength", 0.65);
+    }
+    else if (GeneratorId == "Cones.SaucerDisc")
+    {
+        Instance.AssignReading("Diameter", 0.150);
+        Instance.AssignReading("Height", 0.042);
+        Instance.AssignReading("CutTopNotches", 0.0);
+        Instance.AssignReading("CentrePoleHole", 1.0);
+    }
+    else if (GeneratorId == "Cones.DomeMarker")
+    {
+        Instance.AssignReading("Diameter", 0.200);
+        Instance.AssignReading("Height", 0.100);
+        Instance.AssignReading("PoleHoleCount", 6.0);
+        Instance.AssignReading("GripNubCount", 6.0);
+    }
+    else if (GeneratorId == "Cones.ParkingSport18")
+    {
+        Instance.AssignReading("Height", 0.3048); // 12PVCS
+        Instance.AssignReading("BaseWidth", 0.20955);
+        Instance.AssignReading("BaseShape", 1.0); // Octagon
+        Instance.AssignReading("WeightedBaseSleeve", 1.0);
+        Instance.AssignReading("CollarStyle", 0.0);
+    }
+
 }
 
 [[nodiscard]] std::string StemFromGeneratorId(std::string_view GeneratorId)
@@ -260,8 +330,9 @@ void ApplyAlternateReadings(std::string_view GeneratorId, SolidArcModularInstanc
 //                                                      ENTRY POINT
 //------------------------------------------------------------------------------------------------------------------------
 
-int main()
+int main(int Argc, char** Argv)
 {
+    const bool CpuOnly = Argc > 1 && std::string(Argv[1]) == "--cpu-only";
     const std::filesystem::path RepoRoot   = FRONTIER_REPO_ROOT_DIR;
     const std::filesystem::path ShaderDir  = FRONTIER_COMPILED_SHADER_DIR;
     const std::filesystem::path PresetRoot = RepoRoot / ModularLibrarySubdir;
@@ -269,11 +340,12 @@ int main()
 
     std::filesystem::create_directories(PresetRoot / "Architecture");
     std::filesystem::create_directories(PresetRoot / "Workshop");
+    std::filesystem::create_directories(PresetRoot / "Cones");
     std::filesystem::create_directories(ImageDir);
 
     // ── 1. Registry & Stair conditional visibility matrix ─────────────────────────────────────────────────────────
     const auto& Registry = QueryModularComponentDescriptors();
-    if (!VerifyCondition(Registry.size() == 27u, "Registry holds 7 architecture + 8 workshop + 12 production descriptors")) return 1;
+    if (!VerifyCondition(Registry.size() == 37u, "Registry holds 7 architecture + 8 workshop + 10 cones + 12 production descriptors")) return 1;
 
     const ModularComponentDescriptor* StairDesc = FindModularComponentDescriptor("Architectural.Stair");
     if (!VerifyCondition(StairDesc != nullptr && StairDesc->ColourChannels.size() == 4u, "Stair descriptor exposes 4 colour channels")) return 1;
@@ -307,23 +379,49 @@ int main()
     std::printf("[SolidArcModular] Stair conditional visibility matrix passed.\n");
     std::fflush(stdout);
 
+    {
+        const ModularComponentDescriptor* HeavyDesc = FindModularComponentDescriptor("Cones.HeavyDuty36");
+        if (!VerifyCondition(HeavyDesc != nullptr, "Cones.HeavyDuty36 descriptor registered")) return 1;
+        SolidArcModularInstance Heavy = ConstructDefaultModularInstance("Cones.HeavyDuty36");
+        auto HeavyVisible = [&](std::string_view Key) noexcept -> bool
+        {
+            for (const ModularControlDescriptor& Control : HeavyDesc->Controls)
+                if (Control.Key == Key) return QueryModularControlVisible(*HeavyDesc, Control, Heavy);
+            return false;
+        };
+        if (!VerifyCondition(!HeavyVisible("BeaconEnabled") && !HeavyVisible("BeaconLit") && !HeavyVisible("BeaconHeight"),
+                             "HeavyDuty36: LampMountEnabled=false hides all warning-lamp controls")) return 1;
+        Heavy.AssignReading("LampMountEnabled", 1.0);
+        if (!VerifyCondition(HeavyVisible("BeaconEnabled") && HeavyVisible("BeaconLit") && HeavyVisible("BeaconHeight"),
+                             "HeavyDuty36: LampMountEnabled=true + BeaconEnabled=true reveals beacon controls")) return 1;
+        Heavy.AssignReading("BeaconEnabled", 0.0);
+        if (!VerifyCondition(HeavyVisible("BeaconEnabled") && !HeavyVisible("BeaconLit") && !HeavyVisible("BeaconHeight"),
+                             "HeavyDuty36: BeaconEnabled=false stays visible (re-enableable) while hiding BeaconLit/BeaconHeight")) return 1;
+        std::printf("[SolidArcModular] Cones dual-gate visibility matrix passed.\n");
+        std::fflush(stdout);
+    }
+
     // ── 2. Vulkan / SwiftShader device ────────────────────────────────────────────────────────────────────────────
     GeometricRaster::VulkanInterchange Device {};
-    std::string VulkanDiag {};
-    if (!VerifyCondition(Device.InitializeInterchange(RepoRoot, &VulkanDiag), "Initialize headless Vulkan / SwiftShader"))
-    {
-        std::fprintf(stderr, "Vulkan init: %s\n", VulkanDiag.c_str());
-        return 1;
-    }
     SketcherRasterization Raster {};
-    std::string RasterRefusal {};
-    if (!VerifyCondition(Raster.Create(Device, ShaderDir, RasterRefusal), "Initialize SketcherRasterization"))
+    SketcherMatcapLibrary Matcaps {};
+    if (!CpuOnly)
     {
-        std::fprintf(stderr, "Raster: %s\n", RasterRefusal.c_str());
-        return 1;
+        std::string VulkanDiag {};
+        if (!VerifyCondition(Device.InitializeInterchange(RepoRoot, &VulkanDiag), "Initialize headless Vulkan / SwiftShader"))
+        {
+            std::fprintf(stderr, "Vulkan init: %s\n", VulkanDiag.c_str());
+            return 1;
+        }
+        std::string RasterRefusal {};
+        if (!VerifyCondition(Raster.Create(Device, ShaderDir, RasterRefusal), "Initialize SketcherRasterization"))
+        {
+            std::fprintf(stderr, "Raster: %s\n", RasterRefusal.c_str());
+            return 1;
+        }
+        Matcaps = AssembleSketcherMatcaps(SketcherAppearance {});
+        Raster.UploadMatcaps(Matcaps.Pictures);
     }
-    const SketcherMatcapLibrary Matcaps = AssembleSketcherMatcaps(SketcherAppearance {});
-    Raster.UploadMatcaps(Matcaps.Pictures);
 
     // ── 3. Stair reference end-to-end: factory → re-author → colour edit → .solidarc roundtrip ───────────────────
     {
@@ -334,14 +432,18 @@ int main()
         if (!VerifyCondition(Diag.empty() && FactoryDoc.Summary.SoundCondition, Diag.c_str())) return 1;
         const size_t FactoryBodies = FactoryDoc.Summary.Bodies.size();
 
+        uint32_t Hits = 0u;
+        if (!CpuOnly)
+        {
         SketcherScene FactoryScene = BuildSketcherScene(FactoryDoc);
         std::vector<uint32_t> FactoryHero {};
-        uint32_t Hits = 0u;
         if (!VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, FactoryDoc, FactoryScene, Matcaps,
                              -0.95, 0.34, 1.02, 960u, 600u, FactoryHero, Hits) && Hits > 4000u,
                              "Render factory stair hero")) return 1;
         if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularStair_Factory_Hero.png").string(), 960u, 600u, FactoryHero.data()),
                              "Write ModularStair_Factory_Hero.png")) return 1;
+
+        }
 
         SolidArcModularInstance RailedStair = ConstructDefaultModularInstance("Architectural.Stair");
         RailedStair.PresetName = "Railed Sawtooth Stair";
@@ -364,12 +466,14 @@ int main()
         if (!VerifyCondition(RedoSketcherCommand(FactoryDoc) && FactoryDoc.Modular.QueryCount("StepCount", 0) == 14,
                              "Redo restores 14-step modular readings")) return 1;
 
-        // Baseline colour render then repaint Treads to vivid cyan & Railing to brushed brass via appearance-only command
-        const SketcherScene RailedScene = BuildSketcherScene(FactoryDoc);
         std::vector<uint32_t> BeforeColour {};
-        if (!VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, FactoryDoc, RailedScene, Matcaps,
-                             -0.95, 0.34, 0.92, 480u, 320u, BeforeColour, Hits) && Hits > 1500u,
-                             "Render railed stair before colour edit")) return 1;
+        if (!CpuOnly)
+        {
+            const SketcherScene RailedScene = BuildSketcherScene(FactoryDoc);
+            if (!VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, FactoryDoc, RailedScene, Matcaps,
+                                 -0.95, 0.34, 0.92, 480u, 320u, BeforeColour, Hits) && Hits > 1500u,
+                                 "Render railed stair before colour edit")) return 1;
+        }
 
         for (const SketcherColourChannel& Channel : FactoryDoc.Appearance.ColourChannels)
         {
@@ -395,17 +499,22 @@ int main()
         const uint64_t RevisionBeforeColour = FactoryDoc.Revision;
         (void)RevisionBeforeColour;
 
-        std::vector<uint32_t> AfterColour {};
-        if (!VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, FactoryDoc, RailedScene, Matcaps,
-                             -0.95, 0.34, 0.92, 480u, 320u, AfterColour, Hits), "Render railed stair after colour edit")) return 1;
-        const double ColourDelta = MeanAbsolutePixelDelta(BeforeColour, AfterColour);
-        if (!VerifyCondition(ColourDelta > 2.0, "GPU colour channels visibly change shaded pixels")) return 1;
+        double ColourDelta = 0.0;
+        if (!CpuOnly)
+        {
+            const SketcherScene RailedScene = BuildSketcherScene(FactoryDoc);
+            std::vector<uint32_t> AfterColour {};
+            if (!VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, FactoryDoc, RailedScene, Matcaps,
+                                 -0.95, 0.34, 0.92, 480u, 320u, AfterColour, Hits), "Render railed stair after colour edit")) return 1;
+            ColourDelta = MeanAbsolutePixelDelta(BeforeColour, AfterColour);
+            if (!VerifyCondition(ColourDelta > 2.0, "GPU colour channels visibly change shaded pixels")) return 1;
 
-        std::vector<uint32_t> RailedHero {};
-        if (!VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, FactoryDoc, RailedScene, Matcaps,
-                             -0.95, 0.34, 1.02, 960u, 600u, RailedHero, Hits), "Render railed stair hero")) return 1;
-        if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularStair_RailedSawtooth_Hero.png").string(), 960u, 600u, RailedHero.data()),
-                             "Write ModularStair_RailedSawtooth_Hero.png")) return 1;
+            std::vector<uint32_t> RailedHero {};
+            if (!VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, FactoryDoc, RailedScene, Matcaps,
+                                 -0.95, 0.34, 1.02, 960u, 600u, RailedHero, Hits), "Render railed stair hero")) return 1;
+            if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularStair_RailedSawtooth_Hero.png").string(), 960u, 600u, RailedHero.data()),
+                                 "Write ModularStair_RailedSawtooth_Hero.png")) return 1;
+        }
 
         const std::filesystem::path StairPreset = PresetRoot / "Architecture" / "RailedSawtoothStair.solidarc";
         if (!VerifyCondition(SaveModularComponentPreset(FactoryDoc, StairPreset, Diag), Diag.c_str())) return 1;
@@ -442,12 +551,15 @@ int main()
         MonoStair.AssignReading("BalustersEnabled", 1.0);
         SketcherDocument MonoDoc = ConstructModularComponentDocument(MonoStair, nullptr, Diag);
         if (!VerifyCondition(Diag.empty() && MonoDoc.Summary.SoundCondition, Diag.c_str())) return 1;
-        const SketcherScene MonoScene = BuildSketcherScene(MonoDoc);
-        std::vector<uint32_t> MonoHero {};
-        if (!VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, MonoDoc, MonoScene, Matcaps,
-                             -1.05, 0.30, 1.02, 960u, 600u, MonoHero, Hits), "Render mono-spine stair hero")) return 1;
-        if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularStair_MonoSpineOpen_Hero.png").string(), 960u, 600u, MonoHero.data()),
-                             "Write ModularStair_MonoSpineOpen_Hero.png")) return 1;
+        if (!CpuOnly)
+        {
+            const SketcherScene MonoScene = BuildSketcherScene(MonoDoc);
+            std::vector<uint32_t> MonoHero {};
+            if (!VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, MonoDoc, MonoScene, Matcaps,
+                                 -1.05, 0.30, 1.02, 960u, 600u, MonoHero, Hits), "Render mono-spine stair hero")) return 1;
+            if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularStair_MonoSpineOpen_Hero.png").string(), 960u, 600u, MonoHero.data()),
+                                 "Write ModularStair_MonoSpineOpen_Hero.png")) return 1;
+        }
         if (!VerifyCondition(SaveModularComponentPreset(MonoDoc, PresetRoot / "Architecture" / "OpenMonoSpineStair.solidarc", Diag),
                              Diag.c_str())) return 1;
     }
@@ -498,21 +610,135 @@ int main()
         std::fflush(stdout);
     }
 
-    // ── 5. All 15 B-rep generators: factory + alternate readings + preset save + contact sheets ──────────────────
+    // ── 4b. Modifier-stack "Mark as variable" + Dimension "Mark as variable" → drive modular control → .solidarc ──
+    {
+        std::string Diag;
+        SolidArcModularInstance ConeInst = ConstructDefaultModularInstance("Cones.MutcdStandard28");
+        SketcherDocument ConeDoc = ConstructModularComponentDocument(ConeInst, nullptr, Diag);
+        if (!VerifyCondition(Diag.empty() && ConeDoc.Summary.SoundCondition, Diag.c_str())) return 1;
+        const double FactoryVolume = ConeDoc.Summary.Volume;
+        const size_t FactoryBodies = ConeDoc.Summary.Bodies.size();
+
+        // (a) Modifier stack: non-destructive LinearArray on the cone shell, then mark Count + Dist as variables
+        const std::string ShellBody = ConeDoc.Summary.Bodies[1].Key; // [0]=base, [1]=shell
+        FeatureModifier ArrayMod {};
+        ArrayMod.Label            = "LinearArray#1";
+        ArrayMod.Kind             = ModifierCategory::LinearArray;
+        ArrayMod.Target           = ShellBody;
+        ArrayMod.Direction        = { 1.0, 0.0, 0.0 };
+        ArrayMod.Count.Literal    = 3.0;
+        ArrayMod.Distance.Literal = 0.55;
+        if (!VerifyCondition(AddSketcherModifier(ConeDoc, ArrayMod).AcceptedCondition, "Add LinearArray modifier to cone shell")) return 1;
+        if (!VerifyCondition(SaveModifierValueAsVariable(ConeDoc, "LinearArray#1", "Count", "ConeRowCount").AcceptedCondition,
+                             "Modifier stack: mark Count as variable ConeRowCount")) return 1;
+        if (!VerifyCondition(SaveModifierValueAsVariable(ConeDoc, "LinearArray#1", "Dist", "ConeSpacing").AcceptedCondition,
+                             "Modifier stack: mark Dist as variable ConeSpacing")) return 1;
+        if (!VerifyCondition(ConeDoc.Tree.Modifiers[0].Count.Parameter == "ConeRowCount" &&
+                             ConeDoc.Tree.Modifiers[0].Distance.Parameter == "ConeSpacing",
+                             "Modifier FeatureScalars reference user parameters")) return 1;
+        auto ArrayInstances = [](const SketcherDocument& Doc) noexcept -> int
+        {
+            return Doc.Regeneration.Modifiers.empty() ? 0 : Doc.Regeneration.Modifiers[0].Instances;
+        };
+        auto SceneSpanX = [](const SketcherDocument& Doc)
+        {
+            const SketcherScene S = BuildSketcherScene(Doc);
+            return S.BoundsHigh[0] - S.BoundsLow[0];
+        };
+        const double ArrayVolume = ConeDoc.Summary.Volume;
+        if (!VerifyCondition(ArrayInstances(ConeDoc) == 3 && ArrayVolume > FactoryVolume * 1.20 && SceneSpanX(ConeDoc) > 1.20,
+                             "LinearArray count=3 compounds 3 shells (>1.20 m X span & larger volume)")) return 1;
+
+        // (b) Dimension tool: measure base W/D/H from selection, mark H as variable & bind to Height control
+        ConeDoc.Selection = {};
+        ConeDoc.Selection.Bodies = { ConeDoc.Summary.Bodies[0].Key };
+        if (!VerifyCondition(AddSketcherDimensionFromSelection(ConeDoc, std::nullopt, 0.12).AcceptedCondition,
+                             "Add W/D/H dimensions from base body selection")) return 1;
+        std::string HeightDimId;
+        for (const SketcherDimension& Dim : ConeDoc.Dimensions)
+            if (Dim.AxisFilter == 2) HeightDimId = Dim.Id;
+        if (!VerifyCondition(!HeightDimId.empty(), "Body selection produced Z-axis height dimension")) return 1;
+        if (!VerifyCondition(MarkSketcherDimensionAsVariable(ConeDoc, HeightDimId, "BaseHeight").AcceptedCondition,
+                             "Dimension: mark Z dimension as variable BaseHeight")) return 1;
+        if (!VerifyCondition(FormatSketcherDimension(ConeDoc.Dimensions.back()).starts_with("fx "),
+                             "Bound dimension formats with fx prefix")) return 1;
+        if (!VerifyCondition(BindSketcherDimensionControl(ConeDoc, HeightDimId, "Height").AcceptedCondition,
+                             "Dimension: bind Z dimension to modular Height control")) return 1;
+
+        // (c) Drive dimension → re-authors cone taller AND keeps user modifier stack + user variables alive
+        if (!VerifyCondition(DriveSketcherDimensionValue(ConeDoc, HeightDimId, 0.90, true).AcceptedCondition,
+                             "Drive dimension value 0.90 m rebuilds modular cone")) return 1;
+        if (!VerifyCondition(std::abs(ConeDoc.Modular.QueryReading("Height", 0.0) - 0.90) < 1.0e-9,
+                             "Driving dimension updated modular Height reading")) return 1;
+        if (!VerifyCondition(ConeDoc.Tree.Modifiers.size() == 1u &&
+                             ConeDoc.Tree.Modifiers[0].Count.Parameter == "ConeRowCount",
+                             "User LinearArray modifier + variable binding survive modular re-author")) return 1;
+        if (!VerifyCondition(ConeDoc.Summary.SoundCondition && ArrayInstances(ConeDoc) == 3 &&
+                             SceneSpanX(ConeDoc) > 1.20 && ConeDoc.Summary.Volume > ArrayVolume * 1.08,
+                             "Driven taller cone array regenerates sound bodies, 3 array instances & larger volume")) return 1;
+        bool FoundBaseHeightVar = false;
+        for (const FeatureParameter& Param : ConeDoc.Tree.Parameters)
+            if (Param.Name == "BaseHeight" && std::abs(Param.Value - 0.90) < 1.0e-9) FoundBaseHeightVar = true;
+        if (!VerifyCondition(FoundBaseHeightVar, "Bound FeatureParameter seeded to 0.90 before regeneration")) return 1;
+
+        // Assigning the bound FeatureParameter from History → Variables also drives the modular control
+        if (!VerifyCondition(AssignSketcherParameter(ConeDoc, "BaseHeight", 0.80).AcceptedCondition &&
+                             std::abs(ConeDoc.Modular.QueryReading("Height", 0.0) - 0.80) < 1.0e-9,
+                             "AssignSketcherParameter redirects through bound driving dimension")) return 1;
+
+        // Modifier variable still drives array instances after modular re-author
+        if (!VerifyCondition(AssignSketcherParameter(ConeDoc, "ConeRowCount", 4.0).AcceptedCondition &&
+                             ArrayInstances(ConeDoc) == 4,
+                             "ConeRowCount variable drives modifier array to 4 instances")) return 1;
+
+        // (d) .solidarc round-trip preserves dimensions' VariableName / DrivingControl, user params & modifier bindings
+        const std::filesystem::path DrivenPath = PresetRoot / "Cones" / "DrivenArray28PVCS.solidarc";
+        if (!VerifyCondition(SaveModularComponentPreset(ConeDoc, DrivenPath, Diag), Diag.c_str())) return 1;
+        const SketcherDocumentFile Reloaded = LoadSketcherDocumentFile(DrivenPath.string());
+        if (!VerifyCondition(Reloaded.Refusal.empty(), Reloaded.Refusal.c_str())) return 1;
+        bool DimBindingSurvived = false;
+        for (const SketcherDimension& Dim : Reloaded.Dimensions)
+            if (Dim.Id == HeightDimId && Dim.VariableName == "BaseHeight" && Dim.DrivingControl == "Height") DimBindingSurvived = true;
+        if (!VerifyCondition(DimBindingSurvived, ".solidarc round-trip preserves dimension VariableName + DrivingControl")) return 1;
+        if (!VerifyCondition(!Reloaded.Tree.Modifiers.empty() && Reloaded.Tree.Modifiers[0].Count.Parameter == "ConeRowCount",
+                             ".solidarc round-trip preserves modifier variable binding")) return 1;
+
+        SketcherDocument LiveDoc = ConstructModularComponentDocument(Reloaded.Modular, &Reloaded.Appearance, Diag);
+        LiveDoc.Tree       = Reloaded.Tree;
+        LiveDoc.Dimensions = Reloaded.Dimensions;
+        RegenerateSketcherDocument(LiveDoc);
+        if (!VerifyCondition(DriveSketcherDimensionValue(LiveDoc, HeightDimId, 0.85, true).AcceptedCondition &&
+                             std::abs(LiveDoc.Modular.QueryReading("Height", 0.0) - 0.85) < 1.0e-9 &&
+                             LiveDoc.Tree.Modifiers.size() == 1u,
+                             "Reloaded .solidarc dimension still drives modular Height with modifier stack intact")) return 1;
+
+        // Undo restores previous Height reading & parameter
+        if (!VerifyCondition(UndoSketcherCommand(LiveDoc) && std::abs(LiveDoc.Modular.QueryReading("Height", 0.0) - 0.80) < 1.0e-9,
+                             "Undo restores pre-drive modular reading")) return 1;
+
+        std::printf("[SolidArcModular] Modifier Mark-as-Variable + Dimension Mark/Bind/Drive + .solidarc round-trip OK.\n");
+        std::fflush(stdout);
+    }
+
+    // ── 5. All 25 B-rep generators (Architecture, Workshop, Cones): factory + alternate + presets + contact sheets ──: factory + alternate readings + preset save + contact sheets ──────────────────
     constexpr uint32_t TileW  = 480u;
     constexpr uint32_t TileH  = 320u;
     constexpr uint32_t SheetW = TileW * 4u;
     constexpr uint32_t SheetH = TileH * 2u;
+    constexpr uint32_t ConeSheetH = TileH * 3u;
     std::vector<uint32_t> ArchSheet(static_cast<std::size_t>(SheetW) * SheetH, 0xFF181A1Eu);
     std::vector<uint32_t> ShopSheet(static_cast<std::size_t>(SheetW) * SheetH, 0xFF181A1Eu);
+    std::vector<uint32_t> ConeSheet(static_cast<std::size_t>(SheetW) * ConeSheetH, 0xFF181A1Eu);
     uint32_t ArchTile = 0u;
     uint32_t ShopTile = 0u;
+    uint32_t ConeTile = 0u;
     uint32_t BuiltGenerators = 0u;
 
     for (const ModularComponentDescriptor& Desc : Registry)
     {
         if (Desc.Category == "Production") continue;
         const bool Arch = Desc.Category == "Architecture";
+        const bool Cone = Desc.Category == "Cones";
 
         for (int Variant = 0; Variant < 2; ++Variant)
         {
@@ -536,26 +762,29 @@ int main()
 
             if (Variant == 0)
             {
-                const std::filesystem::path Folder = PresetRoot / (Arch ? "Architecture" : "Workshop");
+                const std::filesystem::path Folder = PresetRoot / (Arch ? "Architecture" : (Cone ? "Cones" : "Workshop"));
                 const std::filesystem::path Target = Folder / (StemFromGeneratorId(Desc.GeneratorId) + ".solidarc");
                 if (!VerifyCondition(SaveModularComponentPreset(Doc, Target, Diag), Diag.c_str())) return 1;
 
                 const SketcherScene Scene = BuildSketcherScene(Doc);
                 std::vector<uint32_t> TilePixels {};
                 uint32_t Hits = 0u;
-                if (!VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, Doc, Scene, Matcaps,
-                                     Desc.OrbitYawRadians, Desc.OrbitPitchRadians, 1.08, TileW, TileH, TilePixels, Hits) && Hits > 500u,
+                if (!CpuOnly && !VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, Doc, Scene, Matcaps,
+                                     Desc.OrbitYawRadians, Desc.OrbitPitchRadians, Cone ? 1.16 : 1.08, TileW, TileH, TilePixels, Hits) && Hits > 500u,
                                      "Render generator preview tile")) return 1;
 
-                auto& Sheet = Arch ? ArchSheet : ShopSheet;
-                const uint32_t TileIndex = Arch ? ArchTile++ : ShopTile++;
-                const uint32_t Col = TileIndex % 4u;
-                const uint32_t Row = TileIndex / 4u;
-                for (uint32_t Y = 0u; Y < TileH; ++Y)
+                if (!CpuOnly)
                 {
-                    std::memcpy(&Sheet[(static_cast<std::size_t>(Row * TileH + Y) * SheetW) + Col * TileW],
-                                &TilePixels[static_cast<std::size_t>(Y) * TileW],
-                                sizeof(uint32_t) * TileW);
+                    auto& Sheet = Arch ? ArchSheet : (Cone ? ConeSheet : ShopSheet);
+                    const uint32_t TileIndex = Arch ? ArchTile++ : (Cone ? ConeTile++ : ShopTile++);
+                    const uint32_t Col = TileIndex % 4u;
+                    const uint32_t Row = TileIndex / 4u;
+                    for (uint32_t Y = 0u; Y < TileH; ++Y)
+                    {
+                        std::memcpy(&Sheet[(static_cast<std::size_t>(Row * TileH + Y) * SheetW) + Col * TileW],
+                                    &TilePixels[static_cast<std::size_t>(Y) * TileW],
+                                    sizeof(uint32_t) * TileW);
+                    }
                 }
                 std::printf("[SolidArcModular] %-28s | steps=%3zu bodies=%3zu faces=%4d volume=%8.4f m^3\n",
                             Desc.GeneratorId.c_str(), Doc.Tree.Steps.size(), Doc.Summary.Bodies.size(),
@@ -567,6 +796,7 @@ int main()
     }
 
     // Fill 8th architecture tile with the captured user plinth.
+    if (!CpuOnly)
     {
         const SketcherScene Scene = BuildSketcherScene(CapturedTileDocument);
         std::vector<uint32_t> TilePixels {};
@@ -586,21 +816,70 @@ int main()
         }
     }
 
-    if (!VerifyCondition(BuiltGenerators == 15u && ArchTile == 8u && ShopTile == 8u, "All 15 generators + captured part tiled")) return 1;
-    if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularArchitectureSheet.png").string(), SheetW, SheetH, ArchSheet.data()),
-                         "Write ModularArchitectureSheet.png")) return 1;
-    if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularWorkshopSheet.png").string(), SheetW, SheetH, ShopSheet.data()),
-                         "Write ModularWorkshopSheet.png")) return 1;
+    // Cone tiles 11 & 12: collapsed Pack-A-Cone state + dimension-driven LinearArray 28PVCS preset
+    if (!CpuOnly)
+    {
+        std::vector<SketcherDocument> BonusDocs;
+        {
+            std::string Diag;
+            SolidArcModularInstance Collapsed = ConstructDefaultModularInstance("Cones.CollapsibleLed28");
+            Collapsed.PresetName = "Pack-A-Cone 28 Collapsed (55 mm)";
+            Collapsed.AssignReading("Deployed", 0.0);
+            SketcherDocument CollapsedDoc = ConstructModularComponentDocument(Collapsed, nullptr, Diag);
+            if (!VerifyCondition(Diag.empty() && CollapsedDoc.Summary.SoundCondition, Diag.c_str())) return 1;
+            BonusDocs.push_back(std::move(CollapsedDoc));
+        }
+        {
+            std::string Diag;
+            SolidArcModularInstance Beacon36 = ConstructDefaultModularInstance("Cones.HeavyDuty36");
+            Beacon36.PresetName = "36PVCH Alternating + Amber Beacon";
+            Beacon36.AssignReading("StripeLayout", 1.0);
+            Beacon36.AssignReading("AltStripeCount", 3.0);
+            Beacon36.AssignReading("LampMountEnabled", 1.0);
+            Beacon36.AssignReading("BeaconEnabled", 1.0);
+            Beacon36.AssignReading("BeaconLit", 1.0);
+            SketcherDocument BeaconDoc = ConstructModularComponentDocument(Beacon36, nullptr, Diag);
+            if (!VerifyCondition(Diag.empty() && BeaconDoc.Summary.SoundCondition, Diag.c_str())) return 1;
+            if (!VerifyCondition(SaveModularComponentPreset(BeaconDoc, PresetRoot / "Cones" / "Heavy36Beacon.solidarc", Diag), Diag.c_str())) return 1;
+            BonusDocs.push_back(std::move(BeaconDoc));
+        }
+        for (const SketcherDocument& Bonus : BonusDocs)
+        {
+            const SketcherScene Scene = BuildSketcherScene(Bonus);
+            std::vector<uint32_t> TilePixels {};
+            uint32_t Hits = 0u;
+            if (!VerifyCondition(RenderDocumentViewToBuffer(Device, Raster, Bonus, Scene, Matcaps,
+                                 -0.85, 0.32, 1.16, TileW, TileH, TilePixels, Hits) && Hits > 500u,
+                                 "Render bonus cone tile")) return 1;
+            const uint32_t Col = ConeTile % 4u;
+            const uint32_t Row = ConeTile / 4u;
+            for (uint32_t Y = 0u; Y < TileH; ++Y)
+            {
+                std::memcpy(&ConeSheet[(static_cast<std::size_t>(Row * TileH + Y) * SheetW) + Col * TileW],
+                            &TilePixels[static_cast<std::size_t>(Y) * TileW],
+                            sizeof(uint32_t) * TileW);
+            }
+            ++ConeTile;
+        }
+        if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularArchitectureSheet.png").string(), SheetW, SheetH, ArchSheet.data()),
+                             "Write ModularArchitectureSheet.png")) return 1;
+        if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularWorkshopSheet.png").string(), SheetW, SheetH, ShopSheet.data()),
+                             "Write ModularWorkshopSheet.png")) return 1;
+        if (!VerifyCondition(WriteSketcherPng((ImageDir / "ModularConesSheet.png").string(), SheetW, ConeSheetH, ConeSheet.data()),
+                             "Write ModularConesSheet.png")) return 1;
+    }
+
+    if (!VerifyCondition(BuiltGenerators == 25u, "All 25 non-production generators built x2 variants")) return 1;
+    if (!CpuOnly && !VerifyCondition(ArchTile == 8u && ShopTile == 8u && ConeTile == 12u, "Arch 8 + Shop 8 + Cones 12 tiles rendered")) return 1;
 
     const auto Presets = EnumerateModularComponentPresets(PresetRoot);
-    if (!VerifyCondition(Presets.size() >= 18u, "EnumerateModularComponentPresets discovers all saved .solidarc presets")) return 1;
+    if (!VerifyCondition(Presets.size() >= 29u, "EnumerateModularComponentPresets discovers all saved .solidarc presets")) return 1;
     size_t ModularPresetCount = 0u;
     for (const ModularPresetEntry& Preset : Presets)
         if (!Preset.GeneratorId.empty() && !Preset.Title.empty()) ++ModularPresetCount;
     if (!VerifyCondition(ModularPresetCount == Presets.size(), "Every discovered preset carries GeneratorId + Title")) return 1;
 
-    Raster.Destroy();
-    Device.TeardownInterchange();
+    if (!CpuOnly) { Raster.Destroy(); Device.TeardownInterchange(); }
     std::printf("[SolidArcModularComponentValidation] ALL SUITES PASSED (%u generators x2 variants, %zu presets).\n",
                 BuiltGenerators, Presets.size());
     return 0;

@@ -1643,6 +1643,19 @@ SketcherCommandOutcome InsetSketcherSelection(SketcherDocument& Document, double
 
 SketcherCommandOutcome AssignSketcherParameter(SketcherDocument& Document, const std::string& Name, double Value)
 {
+    if (Document.Modular.ActiveCondition && std::isfinite(Value))
+    {
+        for (const SketcherDimension& Dim : Document.Dimensions)
+        {
+            if (Dim.VariableName == Name && !Dim.DrivingControl.empty())
+            {
+                const double ControlReading = Dim.Kind == SketcherDimensionCategory::Angular
+                                            ? Value * 180.0 / std::numbers::pi
+                                            : Value;
+                return DriveSketcherDimensionValue(Document, Dim.Id, ControlReading, true);
+            }
+        }
+    }
     return RunCommand(Document, Name + " = " + FormatAmount(Value), false, [&]() -> std::string
     {
         if (!AssignFeatureParameter(Document.Tree, Name, Value)) return "no parameter named " + Name;
@@ -7120,6 +7133,24 @@ namespace
         return nullptr;
     }
 
+    [[nodiscard]] FeatureScalar* ResolveMutableModifierField(FeatureModifier& Modifier, const std::string& Field)
+    {
+        if (Field == "Offset")                      return &Modifier.Offset;
+        if (Field == "Size")                        return &Modifier.Size;
+        if (Field == "Angle")                       return &Modifier.Angle;
+        if (Field == "Count" || Field == "CountU")  return &Modifier.Count;
+        if (Field == "Count2" || Field == "CountV") return &Modifier.SecondaryCount;
+        if (Field == "Dist")                        return &Modifier.Distance;
+        if (Field == "Dist2")                       return &Modifier.SecondaryDistance;
+        if (Field == "Margin")                      return &Modifier.Margin;
+        return nullptr;
+    }
+
+    [[nodiscard]] bool ModifierCountFieldCondition(std::string_view Field) noexcept
+    {
+        return Field == "Count" || Field == "Count2" || Field == "CountU" || Field == "CountV";
+    }
+
     template <typename Visitor>
     void VisitAllFeatureValues(FeatureTree& Tree, Visitor&& Visit)
     {
@@ -7198,6 +7229,8 @@ SketcherCommandOutcome DeleteSketcherVariable(SketcherDocument& Document, const 
         for (FeatureStep& Step : Document.Tree.Steps)
             for (SketchConstraint& Constraint : Step.Sketch.Constraints)
                 if (Constraint.Parameter == Name) { Constraint.Value = Found->Value; Constraint.Parameter.clear(); }
+        for (SketcherDimension& Dim : Document.Dimensions)
+            if (Dim.VariableName == Name) Dim.VariableName.clear();
         Document.Tree.Parameters.erase(Found);
         return {};
     });
@@ -7223,6 +7256,8 @@ SketcherCommandOutcome RenameSketcherVariable(SketcherDocument& Document, const 
         for (FeatureStep& Step : Document.Tree.Steps)
             for (SketchConstraint& Constraint : Step.Sketch.Constraints)
                 if (Constraint.Parameter == OldName) Constraint.Parameter = NewName;
+        for (SketcherDimension& Dim : Document.Dimensions)
+            if (Dim.VariableName == OldName) Dim.VariableName = NewName;
         return {};
     });
 }
@@ -7278,6 +7313,78 @@ SketcherCommandOutcome SaveStepValueAsVariable(SketcherDocument& Document, const
             const double Span = std::max(10.0, std::fabs(Current) * 4.0);
             Document.Tree.Parameters.push_back({ VariableName, Current, Current < 0.0 ? Current - Span : 0.0, Current + Span,
                                                  CaptionOrLabel(Document, StepLabel) + " " + Field });
+        }
+        else ParamIt->Value = Current;
+        *Target = ParameterValue(VariableName);
+        Target->Literal = Current;
+        return {};
+    }, 0);
+}
+
+SketcherCommandOutcome BindSketcherModifierValue(SketcherDocument& Document, const std::string& ModifierLabel, const std::string& Field,
+                                                 const std::string& ParameterName, double Factor, double Offset)
+{
+    const std::string Caption = ParameterName.empty() ? ("Unbind " + ModifierLabel + "." + Field)
+                                                      : ("Bind " + ModifierLabel + "." + Field + " ← " + ParameterName);
+    return RunCommand(Document, Caption, false, [&]() -> std::string
+    {
+        const auto ModIt = std::find_if(Document.Tree.Modifiers.begin(), Document.Tree.Modifiers.end(),
+                                        [&](const FeatureModifier& Mod) { return Mod.Label == ModifierLabel; });
+        if (ModIt == Document.Tree.Modifiers.end()) return "no modifier labelled '" + ModifierLabel + "'";
+        FeatureScalar* Target = ResolveMutableModifierField(*ModIt, Field);
+        if (!Target) return "modifier field '" + Field + "' cannot be bound";
+        if (ParameterName.empty())
+        {
+            const double Current = EvaluateFeatureValue(Document.Tree, *Target);
+            *Target = FeatureScalar{ std::isfinite(Current) ? Current : Target->Literal };
+            return {};
+        }
+        const auto ParamIt = std::find_if(Document.Tree.Parameters.begin(), Document.Tree.Parameters.end(),
+                                          [&](const FeatureParameter& Param) { return Param.Name == ParameterName; });
+        if (ParamIt == Document.Tree.Parameters.end()) return "no variable or parameter named '" + ParameterName + "'";
+        Target->Literal         = ParamIt->Value * Factor + Offset;
+        Target->Parameter       = ParameterName;
+        Target->Factor          = Factor;
+        Target->Offset          = Offset;
+        Target->SecondParameter.clear();
+        Target->SecondFactor    = 0.0;
+        return {};
+    }, 0);
+}
+
+SketcherCommandOutcome SaveModifierValueAsVariable(SketcherDocument& Document, const std::string& ModifierLabel, const std::string& Field,
+                                                   const std::string& VariableName)
+{
+    return RunCommand(Document, "Mark " + ModifierLabel + "." + Field + " as " + VariableName, false, [&]() -> std::string
+    {
+        if (!ValidVariableIdentifier(VariableName)) return "variable name '" + VariableName + "' must be a valid identifier";
+        const auto ModIt = std::find_if(Document.Tree.Modifiers.begin(), Document.Tree.Modifiers.end(),
+                                        [&](const FeatureModifier& Mod) { return Mod.Label == ModifierLabel; });
+        if (ModIt == Document.Tree.Modifiers.end()) return "no modifier labelled '" + ModifierLabel + "'";
+        FeatureScalar* Target = ResolveMutableModifierField(*ModIt, Field);
+        if (!Target) return "modifier field '" + Field + "' is unknown";
+        const double Current = EvaluateFeatureValue(Document.Tree, *Target);
+        if (!std::isfinite(Current)) return "current value of " + Field + " is not finite";
+        const auto ParamIt = std::find_if(Document.Tree.Parameters.begin(), Document.Tree.Parameters.end(),
+                                          [&](const FeatureParameter& Param) { return Param.Name == VariableName; });
+        if (ParamIt == Document.Tree.Parameters.end())
+        {
+            double Low  = 0.0;
+            double High = Current + std::max(0.25, std::fabs(Current) * 3.0);
+            if (ModifierCountFieldCondition(Field))
+            {
+                Low  = 1.0;
+                High = std::max(8.0, std::ceil(Current) * 2.0 + 4.0);
+            }
+            else if (Field == "Margin")
+            {
+                Low  = 0.0;
+                High = 0.45;
+            }
+            else if (Current < 0.0) Low = Current - std::max(0.25, std::fabs(Current) * 3.0);
+            High = std::max(High, Low + 1.0e-6);
+            Document.Tree.Parameters.push_back({ VariableName, Current, Low, High,
+                                                 CaptionOrLabel(Document, ModifierLabel) + " " + Field });
         }
         else ParamIt->Value = Current;
         *Target = ParameterValue(VariableName);
@@ -8697,8 +8804,11 @@ const char* SketcherDimensionKindLabel(SketcherDimensionCategory Kind) noexcept
 
 std::string FormatSketcherDimension(const SketcherDimension& Dimension)
 {
-    char Buffer[96];
-    const std::string Prefix = Dimension.Note.empty() ? std::string{} : (Dimension.Note + " ");
+    char Buffer[160];
+    const bool        Driving = !Dimension.VariableName.empty() || !Dimension.DrivingControl.empty();
+    const std::string Tag     = Dimension.Note.empty() ? (Driving ? "fx " : std::string{})
+                                                       : ((Driving ? "fx " : "") + Dimension.Note + " ");
+    const std::string& Prefix = Tag;
     switch (Dimension.Kind)
     {
     case SketcherDimensionCategory::Angular:
@@ -9134,6 +9244,154 @@ SketcherCommandOutcome UpdateSketcherDimensionNote(SketcherDocument& Document, c
         }
         return "no dimension " + Id;
     });
+}
+
+SketcherCommandOutcome MarkSketcherDimensionAsVariable(SketcherDocument& Document, const std::string& Id, const std::string& VariableName)
+{
+    return RunCommand(Document, "Mark " + Id + " as variable " + VariableName, false, [&]() -> std::string
+    {
+        if (!ValidVariableIdentifier(VariableName)) return "variable name '" + VariableName + "' must be a valid identifier";
+        for (SketcherDimension& Dim : Document.Dimensions)
+        {
+            if (Dim.Id != Id) continue;
+            if (!std::isfinite(Dim.Value)) return "dimension " + Id + " has no finite measured value";
+            const double Stored = Dim.Kind == SketcherDimensionCategory::Angular ? Dim.Value * std::numbers::pi / 180.0 : Dim.Value;
+            const auto ParamIt = std::find_if(Document.Tree.Parameters.begin(), Document.Tree.Parameters.end(),
+                                              [&](const FeatureParameter& Param) { return Param.Name == VariableName; });
+            if (ParamIt == Document.Tree.Parameters.end())
+            {
+                double Low  = 0.0;
+                double High = std::max(Stored + std::max(0.25, std::fabs(Stored) * 2.0), 5.0);
+                if (Dim.Kind == SketcherDimensionCategory::Angular)
+                {
+                    Low  = std::min(0.0, Stored - 0.5 * std::numbers::pi);
+                    High = std::max(std::numbers::pi, Stored + 0.5 * std::numbers::pi);
+                }
+                else if (Stored < 0.0) Low = Stored - std::max(0.10, std::fabs(Stored) * 2.0);
+                High = std::max(High, Low + 1.0e-6);
+                Document.Tree.Parameters.push_back({ VariableName, Stored, Low, High,
+                                                     "Driving dimension " + Id + " (" + SketcherDimensionKindLabel(Dim.Kind) + ")" });
+            }
+            Dim.VariableName = VariableName;
+            return {};
+        }
+        return "no dimension " + Id;
+    }, 0);
+}
+
+SketcherCommandOutcome BindSketcherDimensionControl(SketcherDocument& Document, const std::string& Id, const std::string& ControlKey)
+{
+    if (ControlKey.empty())
+    {
+        return RunCommand(Document, "Unlink " + Id + " modular control", false, [&]() -> std::string
+        {
+            for (SketcherDimension& Dim : Document.Dimensions)
+                if (Dim.Id == Id) { Dim.DrivingControl.clear(); return {}; }
+            return "no dimension " + Id;
+        }, 0);
+    }
+    if (!Document.Modular.ActiveCondition) return { false, {}, "Bind modular control requires an active modular component", 0.0 };
+
+    ModularComponentDescriptor Captured {};
+    const ModularComponentDescriptor* Desc = FindModularComponentDescriptor(Document.Modular.GeneratorId);
+    if (!Desc && Document.Modular.GeneratorId == "Custom.TreeVariables")
+    {
+        Captured = DescribeCapturedModularComponent(Document);
+        Desc = &Captured;
+    }
+    if (!Desc) return { false, {}, "Unknown modular generator " + Document.Modular.GeneratorId, 0.0 };
+
+    const ModularControlDescriptor* Control = nullptr;
+    for (const ModularControlDescriptor& C : Desc->Controls)        if (C.Key == ControlKey) Control = &C;
+    for (const ModularControlDescriptor& C : Document.Modular.CustomControls) if (C.Key == ControlKey) Control = &C;
+    if (!Control) return { false, {}, "Modular component has no control '" + ControlKey + "'", 0.0 };
+    if (Control->Category != ModularControlCategory::Scalar && Control->Category != ModularControlCategory::Count)
+        return { false, {}, "Control '" + ControlKey + "' is not a dimensional scalar", 0.0 };
+
+    for (const SketcherDimension& Dim : Document.Dimensions)
+    {
+        if (Dim.Id != Id) continue;
+        const bool AngularDim = Dim.Kind == SketcherDimensionCategory::Angular;
+        const bool AngularCtl = Control->Unit == "deg";
+        if (AngularDim != AngularCtl)
+            return { false, {}, AngularDim ? "Angular dimension requires a deg control" : "Length/radius dimension requires a metre control", 0.0 };
+        const double Reading = Document.Modular.QueryReading(ControlKey, Control->DefaultReading);
+        const std::string VarName = Dim.VariableName.empty() ? ControlKey : Dim.VariableName;
+        if (!ValidVariableIdentifier(VarName)) return { false, {}, "variable name '" + VarName + "' must be a valid identifier", 0.0 };
+        const double StoredReading = AngularCtl ? Reading * std::numbers::pi / 180.0 : Reading;
+        const double StoredMin     = AngularCtl ? Control->Minimum * std::numbers::pi / 180.0 : Control->Minimum;
+        const double StoredMax     = AngularCtl ? Control->Maximum * std::numbers::pi / 180.0 : Control->Maximum;
+        return RunCommand(Document, Id + " drives " + ControlKey, false, [&]() -> std::string
+        {
+            auto ParamIt = std::find_if(Document.Tree.Parameters.begin(), Document.Tree.Parameters.end(),
+                                        [&](const FeatureParameter& P) { return P.Name == VarName; });
+            if (ParamIt == Document.Tree.Parameters.end())
+            {
+                Document.Tree.Parameters.push_back({ VarName, StoredReading, StoredMin, StoredMax,
+                                                     "Driving dimension " + Id + " -> " + Control->Caption });
+            }
+            else
+            {
+                ParamIt->Value   = StoredReading;
+                ParamIt->Low  = std::min(ParamIt->Low,  StoredMin);
+                ParamIt->High = std::max(ParamIt->High, StoredMax);
+            }
+            for (SketcherDimension& Mutable : Document.Dimensions)
+            {
+                if (Mutable.Id != Id) continue;
+                Mutable.VariableName   = VarName;
+                Mutable.DrivingControl = ControlKey;
+            }
+            return {};
+        }, 0);
+    }
+    return { false, {}, "no dimension " + Id, 0.0 };
+}
+
+SketcherCommandOutcome UnbindSketcherDimensionVariable(SketcherDocument& Document, const std::string& Id)
+{
+    return RunCommand(Document, "Unmark " + Id + " variable", false, [&]() -> std::string
+    {
+        for (SketcherDimension& Dim : Document.Dimensions)
+        {
+            if (Dim.Id != Id) continue;
+            Dim.VariableName.clear();
+            Dim.DrivingControl.clear();
+            return {};
+        }
+        return "no dimension " + Id;
+    }, 0);
+}
+
+SketcherCommandOutcome DriveSketcherDimensionValue(SketcherDocument& Document, const std::string& Id, double Value, bool PushUndo)
+{
+    if (!std::isfinite(Value)) return { false, {}, "driving dimension value must be finite", 0.0 };
+    const SketcherDimension* Found = nullptr;
+    for (const SketcherDimension& Dim : Document.Dimensions)
+        if (Dim.Id == Id) { Found = &Dim; break; }
+    if (!Found) return { false, {}, "no dimension " + Id, 0.0 };
+
+    const std::string VarName     = Found->VariableName;
+    const std::string ControlKey  = Found->DrivingControl;
+    const double      ParamValue  = Found->Kind == SketcherDimensionCategory::Angular ? Value * std::numbers::pi / 180.0 : Value;
+    const std::string Label       = Id + " = " + FormatAmount(Value) + (Found->Kind == SketcherDimensionCategory::Angular ? "°" : " m");
+
+    if (!ControlKey.empty() && Document.Modular.ActiveCondition)
+    {
+        SolidArcModularInstance Next = Document.Modular;
+        Next.AssignReading(ControlKey, Value);
+        // CarryModularUserState seeds the bound variable from Next.Readings before regenerating modifiers & steps.
+        return ReauthorModularComponent(Document, Next, Label, PushUndo);
+    }
+    if (!VarName.empty())
+    {
+        return RunCommand(Document, Label, false, [&]() -> std::string
+        {
+            if (!AssignFeatureParameter(Document.Tree, VarName, ParamValue)) return "no parameter named " + VarName;
+            return {};
+        }, std::numeric_limits<size_t>::max(), PushUndo);
+    }
+    return { false, {}, "dimension " + Id + " is not bound to a variable or modular control", 0.0 };
 }
 
 SketcherCommandOutcome ToggleSketcherDimensionVisibility(SketcherDocument& Document, const std::string& Id)

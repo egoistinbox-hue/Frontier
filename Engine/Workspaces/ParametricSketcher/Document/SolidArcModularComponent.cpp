@@ -6,6 +6,7 @@
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcModularComponent.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcArchitecturalProps.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcWorkshopProps.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SolidArcPlasticCones.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcProductionEquipment.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SketcherDocument.h"
 #include "Engine/Codecs/SolidArcContainerCodec.h"
@@ -15,6 +16,7 @@
 #include <cctype>
 #include <cmath>
 #include <fstream>
+#include <numbers>
 #include <set>
 #include <system_error>
 #include <utility>
@@ -138,6 +140,10 @@ const std::vector<ModularComponentDescriptor>& QueryModularComponentDescriptors(
         All.insert(All.end(),
                    std::make_move_iterator(Workshop.begin()),
                    std::make_move_iterator(Workshop.end()));
+        std::vector<ModularComponentDescriptor> Cones = QueryPlasticConeDescriptors();
+        All.insert(All.end(),
+                   std::make_move_iterator(Cones.begin()),
+                   std::make_move_iterator(Cones.end()));
 
         for (const ProductionEquipmentDescriptor& Equipment : QueryProductionEquipmentDescriptors())
         {
@@ -173,7 +179,7 @@ bool QueryModularControlVisible(
     const SolidArcModularInstance&    Instance,
     uint32_t                          Depth) noexcept
 {
-    if (Control.Visibility == ModularVisibilityRule::Always && Control.GatingKey.empty()) return true;
+    if (Control.Visibility == ModularVisibilityRule::Always && Control.GatingKey.empty() && Control.SecondaryGatingKey.empty()) return true;
     if (Depth >= 8u) return false;
 
     auto EvaluateGate = [&](const std::string& GatingKey, ModularVisibilityRule Rule, double Threshold) noexcept -> bool
@@ -312,6 +318,10 @@ SketcherDocument ConstructModularComponentDocument(
     {
         PopulateWorkshopPropDocument(Document, OutDiagnostic);
     }
+    else if (Id.starts_with("Cones."))
+    {
+        PopulatePlasticConeDocument(Document, OutDiagnostic);
+    }
     else if (Id == "Custom.TreeVariables" && SavedAppearance)
     {
         Document.Appearance = *SavedAppearance;
@@ -329,6 +339,60 @@ SketcherDocument ConstructModularComponentDocument(
     }
     Document.Selection = {};
     return Document;
+}
+
+void CarryModularUserState(const SketcherDocument& Source, SketcherDocument& Fresh)
+{
+    using GeometrySpace::Parametric::FeatureParameter;
+    constexpr double Pi = std::numbers::pi;
+    bool TreeExtendedCondition = false;
+
+    // User variables survive rebuilds; if bound to a driving dimension linked to a modular control, seed the new value
+    // BEFORE regeneration so modifier arrays / user steps evaluate against the driven reading.
+    for (const FeatureParameter& UserParam : Source.Tree.Parameters)
+    {
+        if (!SketcherUserVariableCondition(UserParam)) continue;
+        FeatureParameter Carried = UserParam;
+        for (const SketcherDimension& Dim : Source.Dimensions)
+        {
+            if (Dim.VariableName != UserParam.Name || Dim.DrivingControl.empty()) continue;
+            const double Reading = Fresh.Modular.QueryReading(Dim.DrivingControl, Carried.Value);
+            Carried.Value = Dim.Kind == SketcherDimensionCategory::Angular ? Reading * Pi / 180.0 : Reading;
+        }
+        const auto Existing = std::find_if(Fresh.Tree.Parameters.begin(), Fresh.Tree.Parameters.end(),
+                                           [&](const FeatureParameter& P) { return P.Name == UserParam.Name; });
+        if (Existing == Fresh.Tree.Parameters.end())
+        {
+            Fresh.Tree.Parameters.push_back(std::move(Carried));
+        }
+        else if (SketcherUserVariableCondition(*Existing) && Existing->Value != Carried.Value)
+        {
+            Existing->Value = Carried.Value;
+            TreeExtendedCondition = true;
+        }
+    }
+
+    for (const auto& Group : Source.Tree.EdgeGroups)
+    {
+        const bool Exists = std::any_of(Fresh.Tree.EdgeGroups.begin(), Fresh.Tree.EdgeGroups.end(),
+                                        [&](const auto& G) { return G.Name == Group.Name; });
+        if (!Exists)
+        {
+            Fresh.Tree.EdgeGroups.push_back(Group);
+            TreeExtendedCondition = true;
+        }
+    }
+    for (const auto& Modifier : Source.Tree.Modifiers)
+    {
+        const bool Exists = std::any_of(Fresh.Tree.Modifiers.begin(), Fresh.Tree.Modifiers.end(),
+                                        [&](const auto& M) { return M.Label == Modifier.Label; });
+        if (!Exists)
+        {
+            Fresh.Tree.Modifiers.push_back(Modifier);
+            TreeExtendedCondition = true;
+        }
+    }
+    if (TreeExtendedCondition) RegenerateSketcherDocument(Fresh);
 }
 
 SketcherCommandOutcome ReauthorModularComponent(
@@ -366,6 +430,7 @@ SketcherCommandOutcome ReauthorModularComponent(
     }
 
     Fresh.Title = Document.Title;
+    CarryModularUserState(Document, Fresh);
     Fresh.DrawingSheet      = Document.DrawingSheet;
     Fresh.ImagePlanes       = Document.ImagePlanes;
     Fresh.ReferenceSurfaces = Document.ReferenceSurfaces;

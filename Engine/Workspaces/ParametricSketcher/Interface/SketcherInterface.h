@@ -789,6 +789,8 @@ struct SketcherDimensionSession
     bool                                        ExplicitSelectCondition = false;             // [-]   - SelectedId chosen explicitly in viewport/Inspector
     std::string                                 DraggingId          = {};                    // [-]   - Dimension ID being LMB-dragged in viewport
     std::string                                 EditingId           = {};                    // [-]   - Placed dimension ID in modal Cutter/G/X/Y/Z slide mode
+    std::string                                 TypedValue          = {};                    // [-]   - Typed driving value on a selected bound dimension (fx)
+    double                                      LastValueStageClock = -1.0e9;                // [s]   - ImGui time of last driving-value preview staging
     double                                      DragLiveOffset      = 0.0;                   // [len] - Live dragged offset before release/click commit
     GeometrySpace::Parametric::Vector3                 DragLiveDirection   = { 1.0, 0.0, 0.0 };     // [-]   - Live dragged radial direction before release commit
     int                                         DragLiveSlideAxis   = -1;                    // [-]   - Live slide axis during placed-dimension edit/drag

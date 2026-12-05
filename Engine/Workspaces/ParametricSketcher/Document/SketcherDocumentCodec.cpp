@@ -914,6 +914,8 @@ std::string EncodeSketcherDocument(const SketcherDocument& Document)
                                { "SlideAxis", static_cast<int64_t>(Dim.SlideAxis) },
                                { "Visible", Dim.VisibleCondition },
                                { "Note", Dim.Note } };
+            if (!Dim.VariableName.empty())   Table.insert("VariableName", Dim.VariableName);
+            if (!Dim.DrivingControl.empty()) Table.insert("DrivingControl", Dim.DrivingControl);
             Dimensions.push_back(std::move(Table));
         }
         Root.insert("Dimensions", std::move(Dimensions));
@@ -1240,6 +1242,8 @@ SketcherDocumentFile DecodeSketcherDocument(const std::string& Text)
             Dim.SlideAxis        = static_cast<int>(std::clamp<int64_t>(View["SlideAxis"].value_or(int64_t{ -1 }), -1, 2));
             Dim.VisibleCondition = View["Visible"].value_or(true);
             Dim.Note             = View["Note"].value_or(std::string{});
+            Dim.VariableName     = View["VariableName"].value_or(std::string{});
+            Dim.DrivingControl   = View["DrivingControl"].value_or(std::string{});
             File.Dimensions.push_back(std::move(Dim));
         }
     }

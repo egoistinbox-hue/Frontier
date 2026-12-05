@@ -326,6 +326,8 @@ struct SketcherDimension
     int                         SlideAxis        = -1;                                       // [-]     - -1 plane-perpendicular, 0 slide X, 1 slide Y, 2 slide Z
     bool                        VisibleCondition = true;                                     // [-]     - Drawn in the 3D viewport
     std::string                 Note             = {};                                       // [-]     - Optional prefix / tag ("W", "D", "H")
+    std::string                 VariableName     = {};                                       // [-]     - Bound user FeatureParameter ("Mark as variable")
+    std::string                 DrivingControl   = {};                                       // [-]     - Modular control key driven by this dimension (empty: variable only)
 };
 
 struct SketcherHistoryEntry
@@ -1013,6 +1015,10 @@ struct SketcherEdgePath
                                                            const std::string& ParameterName, double Factor = 1.0, double Offset = 0.0);
 [[nodiscard]] SketcherCommandOutcome SaveStepValueAsVariable(SketcherDocument& Document, const std::string& StepLabel, const std::string& Field,
                                                              const std::string& VariableName);
+[[nodiscard]] SketcherCommandOutcome BindSketcherModifierValue(SketcherDocument& Document, const std::string& ModifierLabel, const std::string& Field,
+                                                               const std::string& ParameterName, double Factor = 1.0, double Offset = 0.0);
+[[nodiscard]] SketcherCommandOutcome SaveModifierValueAsVariable(SketcherDocument& Document, const std::string& ModifierLabel, const std::string& Field,
+                                                                 const std::string& VariableName);
 [[nodiscard]] SketcherCommandOutcome SetSketcherStepOffsetAxis(SketcherDocument& Document, const std::string& StepLabel, GeometrySpace::Parametric::Vector3 Axis);
 
 // 💡 Live Booleans: non-destructive Boolean modifiers whose cutter bodies stay in the scene as semitransparent selectable &
@@ -1100,6 +1106,10 @@ void                                                RefreshSketcherDimensions(Sk
 [[nodiscard]] SketcherCommandOutcome                UpdateSketcherDimensionSlideAxis(SketcherDocument& Document, const std::string& Id, int SlideAxis);
 [[nodiscard]] SketcherCommandOutcome                UpdateSketcherDimensionAxisFilter(SketcherDocument& Document, const std::string& Id, int AxisFilter);
 [[nodiscard]] SketcherCommandOutcome                UpdateSketcherDimensionNote(SketcherDocument& Document, const std::string& Id, const std::string& Note);
+[[nodiscard]] SketcherCommandOutcome                MarkSketcherDimensionAsVariable(SketcherDocument& Document, const std::string& Id, const std::string& VariableName);
+[[nodiscard]] SketcherCommandOutcome                BindSketcherDimensionControl(SketcherDocument& Document, const std::string& Id, const std::string& ControlKey);
+[[nodiscard]] SketcherCommandOutcome                UnbindSketcherDimensionVariable(SketcherDocument& Document, const std::string& Id);
+[[nodiscard]] SketcherCommandOutcome                DriveSketcherDimensionValue(SketcherDocument& Document, const std::string& Id, double Value, bool PushUndo = true);
 [[nodiscard]] SketcherCommandOutcome                ToggleSketcherDimensionVisibility(SketcherDocument& Document, const std::string& Id);
 [[nodiscard]] SketcherCommandOutcome                ToggleSketcherDimensionRadialKind(SketcherDocument& Document, const std::string& Id);
 [[nodiscard]] SketcherCommandOutcome                RemoveSketcherDimension(SketcherDocument& Document, const std::string& Id);

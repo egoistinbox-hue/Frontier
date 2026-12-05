@@ -365,6 +365,7 @@ void AdoptDocument(SketcherWorkspaceStatus& State, SketcherDocument Document, bo
     State.DimensionTool      = {};
     State.Modular.DragKey.clear();
     State.Modular.Preview.reset();
+    State.DimensionTool.TypedValue.clear();
     State.Outliner.AnchorKey = {};
     State.Document           = std::move(Document);
     State.FocusedStep        = {};
@@ -3305,6 +3306,8 @@ void ApplyCut(SketcherWorkspaceStatus& State)
     if (State.SketchPoints.DragCondition && State.SketchPoints.Preview && State.SketchPoints.Refusal.empty()) return *State.SketchPoints.Preview;
     if (State.Gizmo.DragCondition && State.Gizmo.Preview && State.Gizmo.Refusal.empty()) return *State.Gizmo.Preview;
     if (State.Transform.ActiveCondition && State.Transform.SketchCondition && State.Transform.Preview && State.Transform.Refusal.empty()) return *State.Transform.Preview;
+    if (State.ParameterDrag.Preview) return *State.ParameterDrag.Preview;
+    if (State.Modular.Preview)       return *State.Modular.Preview;
     return State.Document;
 }
 
@@ -12755,16 +12758,21 @@ void DrawSelectedDimensionCard(SketcherWorkspaceStatus& State)
     EndCard();
 }
 
+void StageModularPreview(SketcherWorkspaceStatus& State, const SolidArcModularInstance& Next);
+void StageDrivingDimensionPreview(SketcherWorkspaceStatus& State, const std::string& Id, double Value);
+
 void DrawDimensionsCard(SketcherWorkspaceStatus& State)
 {
-    if (!State.DimensionTool.ActiveCondition && State.Document.Dimensions.empty()) return;
+    // Keep + From Selection / Dimension Tool discoverable in Geometry even before the first dimension exists;
+    // only hide while actively drawing sketch/surface curves with no placed dimensions.
+    if (State.Drawing.ActiveCondition && !State.DimensionTool.ActiveCondition && State.Document.Dimensions.empty()) return;
     BeginCard("Dimensions", "CAD ANNOTATIONS");
     const float Full = ImGui::GetContentRegionAvail().x;
     const float Half = std::max(40.0f, 0.5f * (Full - ImGui::GetStyle().ItemSpacing.x));
-    if (ToggleButton(State, "Dimension Tool (D)###DimTwoPoint", State.DimensionTool.ActiveCondition, ImVec2(Half, 0)))
+    if (ToggleButton(State, "Dimension (D)###DimTwoPoint", State.DimensionTool.ActiveCondition, ImVec2(Half, 0)))
         ToggleDimensionSession(State);
     ImGui::SameLine();
-    if (PressButton(State, "+ From Selection###DimFromSel", ImVec2(Half, 0)))
+    if (PressButton(State, "+ From Sel###DimFromSel", ImVec2(Half, 0)))
     {
         const SketcherCommandOutcome Out = AddSketcherDimensionFromSelection(State.Document);
         if (Out.AcceptedCondition)
@@ -12840,11 +12848,13 @@ void DrawDimensionsCard(SketcherWorkspaceStatus& State)
                 {
                     State.DimensionTool.SelectedId.clear();
                     State.DimensionTool.EditingId.clear();
+                    State.DimensionTool.TypedValue.clear();
                     State.DimensionTool.ExplicitSelectCondition = false;
                 }
                 else
                 {
                     ClearSketcherSelection(State.Document);
+                    if (State.DimensionTool.SelectedId != Dim.Id) State.DimensionTool.TypedValue.clear();
                     State.DimensionTool.SelectedId              = Dim.Id;
                     State.DimensionTool.ExplicitSelectCondition = true;
                 }
@@ -12870,6 +12880,128 @@ void DrawDimensionsCard(SketcherWorkspaceStatus& State)
                 {
                     if (UpdateSketcherDimensionOffset(State.Document, Dim.Id, double(OffsetVal)).AcceptedCondition) MarkDirty(State);
                 }
+
+                const bool Bound = !Dim.VariableName.empty() || !Dim.DrivingControl.empty();
+                if (!Bound)
+                {
+                    if (PressButton(State, ("Mark as Variable###DimMarkVar:" + Dim.Id).c_str(), RowSpan(1)))
+                    {
+                        std::string Stem;
+                        const std::string Seed = Dim.Note.empty() ? Dim.Id : (Dim.Id + "_" + Dim.Note);
+                        for (const unsigned char Ch : Seed)
+                            if (std::isalnum(Ch)) Stem.push_back(char(Ch));
+                            else if (!Stem.empty() && Stem.back() != '_') Stem.push_back('_');
+                        if (Stem.empty() || std::isdigit(static_cast<unsigned char>(Stem.front()))) Stem = "Dim_" + Stem;
+                        const std::string Base = Stem + (Dim.Kind == SketcherDimensionCategory::Angular ? "_Angle" :
+                                                         Dim.Kind == SketcherDimensionCategory::Diameter ? "_Dia" :
+                                                         Dim.Kind == SketcherDimensionCategory::Radius ? "_Rad" : "_Len");
+                        std::string Candidate = Base;
+                        for (int Suffix = 2; ; ++Suffix)
+                        {
+                            const bool Taken = std::any_of(State.Document.Tree.Parameters.begin(), State.Document.Tree.Parameters.end(),
+                                                           [&](const FeatureParameter& P) { return P.Name == Candidate; });
+                            if (!Taken) break;
+                            Candidate = Base + "_" + std::to_string(Suffix);
+                        }
+                        Conclude(State, MarkSketcherDimensionAsVariable(State.Document, Dim.Id, Candidate));
+                    }
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Create a driving user variable from this measured value (History > Variables / Modular).");
+                }
+                else
+                {
+                    const bool Angular = Dim.Kind == SketcherDimensionCategory::Angular;
+                    double Current = Dim.Value;
+                    if (!Dim.DrivingControl.empty())
+                        Current = State.Document.Modular.QueryReading(Dim.DrivingControl, Current);
+                    else if (!Dim.VariableName.empty())
+                        for (const FeatureParameter& P : State.Document.Tree.Parameters)
+                            if (P.Name == Dim.VariableName) Current = Angular ? P.Value * 180.0 / std::numbers::pi : P.Value;
+
+                    const std::string TargetCaption = !Dim.DrivingControl.empty() ? Dim.DrivingControl : Dim.VariableName;
+                    ImGui::TextColored(Tint(ActiveColour), "fx %s -> %s", Dim.Id.c_str(), TargetCaption.c_str());
+                    double DriveVal = Current;
+                    if (State.DimensionTool.SelectedId == Dim.Id && !State.DimensionTool.TypedValue.empty())
+                    {
+                        double Parsed = Current;
+                        if (ParseTypedAmount(State.DimensionTool.TypedValue, Parsed)) DriveVal = Parsed;
+                    }
+                    const float ValueLabelW = ImGui::CalcTextSize("Value").x + ImGui::GetStyle().ItemSpacing.x;
+                    ImGui::SetNextItemWidth(std::max(40.0f, Full - 70.0f - ImGui::GetStyle().ItemSpacing.x - ValueLabelW));
+                    const std::string DriveKey = "Value###DimDriveVal:" + Dim.Id;
+                    const bool DriveEdited = ImGui::DragScalar(DriveKey.c_str(), ImGuiDataType_Double, &DriveVal,
+                                                               Angular ? 0.5 : 0.005, nullptr, nullptr,
+                                                               Angular ? "%.2f°" : "%.4f m");
+                    RegisterWidget(State, ("DimDriveVal:" + Dim.Id).c_str());
+                    if (DriveEdited && std::abs(DriveVal - Current) > 1.0e-12)
+                    {
+                        const double Now = ImGui::GetTime();
+                        if (Now - State.DimensionTool.LastValueStageClock >= 0.18)
+                        {
+                            State.DimensionTool.LastValueStageClock = Now;
+                            StageDrivingDimensionPreview(State, Dim.Id, DriveVal);
+                        }
+                        State.DimensionTool.SelectedId  = Dim.Id;
+                        State.DimensionTool.TypedValue  = Compose(Angular ? "%.4f" : "%.6f", DriveVal);
+                    }
+                    if (ImGui::IsItemDeactivated() && State.DimensionTool.SelectedId == Dim.Id && !State.DimensionTool.TypedValue.empty())
+                    {
+                        double Parsed = DriveVal;
+                        (void)ParseTypedAmount(State.DimensionTool.TypedValue, Parsed);
+                        State.DimensionTool.TypedValue.clear();
+                        State.Modular.Preview.reset();
+                        State.ParameterDrag.Preview.reset();
+                        if (std::isfinite(Parsed)) Conclude(State, DriveSketcherDimensionValue(State.Document, Dim.Id, Parsed));
+                    }
+                    ImGui::SameLine();
+                    if (PressButton(State, ("Unmark###DimUnmark:" + Dim.Id).c_str(), ImVec2(70.0f, 0)))
+                    {
+                        State.DimensionTool.TypedValue.clear();
+                        Conclude(State, UnbindSketcherDimensionVariable(State.Document, Dim.Id));
+                    }
+
+                    if (State.Document.Modular.ActiveCondition)
+                    {
+                        ModularComponentDescriptor Captured {};
+                        const ModularComponentDescriptor* Desc = FindModularComponentDescriptor(State.Document.Modular.GeneratorId);
+                        if (!Desc && State.Document.Modular.GeneratorId == "Custom.TreeVariables")
+                        {
+                            Captured = DescribeCapturedModularComponent(State.Document);
+                            Desc = &Captured;
+                        }
+                        if (Desc)
+                        {
+                            ImGui::SetNextItemWidth(Full);
+                            const std::string CtlPreview = Dim.DrivingControl.empty() ? "Drive: variable only" : ("Drive: " + Dim.DrivingControl);
+                            const std::string CtlKey = "###DimDriveCtl:" + Dim.Id;
+                            if (ImGui::BeginCombo(CtlKey.c_str(), CtlPreview.c_str()))
+                            {
+                                RegisterWidget(State, ("DimDriveCtl:" + Dim.Id).c_str());
+                                std::string PendingCtl;
+                                bool HasPending = false;
+                                if (ImGui::Selectable("[Variable only]", Dim.DrivingControl.empty())) { PendingCtl.clear(); HasPending = true; }
+                                auto OfferControls = [&](const std::vector<ModularControlDescriptor>& List)
+                                {
+                                    for (const ModularControlDescriptor& C : List)
+                                    {
+                                        if (C.Category != ModularControlCategory::Scalar && C.Category != ModularControlCategory::Count) continue;
+                                        if ((C.Unit == "deg") != Angular) continue;
+                                        if (ImGui::Selectable((C.Caption + "  [" + C.Key + "]").c_str(), Dim.DrivingControl == C.Key))
+                                        { PendingCtl = C.Key; HasPending = true; }
+                                    }
+                                };
+                                OfferControls(Desc->Controls);
+                                OfferControls(State.Document.Modular.CustomControls);
+                                ImGui::EndCombo();
+                                if (HasPending) Conclude(State, BindSketcherDimensionControl(State.Document, Dim.Id, PendingCtl));
+                            }
+                            else RegisterWidget(State, ("DimDriveCtl:" + Dim.Id).c_str());
+                        }
+                    }
+                    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + Full);
+                    ImGui::TextDisabled("Type a number in viewport + Enter, or drag Value.");
+                    ImGui::PopTextWrapPos();
+                }
             }
             ImGui::PopID();
         }
@@ -12887,6 +13019,38 @@ void DrawDimensionsCard(SketcherWorkspaceStatus& State)
         }
     }
     EndCard();
+}
+
+// Live-stages a bound dimension edit: modular controls rebuild the generator (preserving colour channels & user vars),
+// standalone user variables replay bound steps / modifiers / sketch constraints.
+void StageDrivingDimensionPreview(SketcherWorkspaceStatus& State, const std::string& Id, double Value)
+{
+    if (!std::isfinite(Value)) return;
+    const SketcherDimension* Dim = nullptr;
+    for (const SketcherDimension& D : State.Document.Dimensions)
+        if (D.Id == Id) { Dim = &D; break; }
+    if (!Dim) return;
+
+    if (!Dim->DrivingControl.empty() && State.Document.Modular.ActiveCondition)
+    {
+        SolidArcModularInstance Next = State.Document.Modular;
+        Next.AssignReading(Dim->DrivingControl, Value);
+        StageModularPreview(State, Next);
+        return;
+    }
+    if (!Dim->VariableName.empty())
+    {
+        const double Stored = Dim->Kind == SketcherDimensionCategory::Angular ? Value * std::numbers::pi / 180.0 : Value;
+        auto Staged = std::make_unique<SketcherDocument>(CloneSketcherDocument(State.Document));
+        const SketcherCommandOutcome Out = AssignSketcherParameter(*Staged, Dim->VariableName, Stored);
+        if (Out.AcceptedCondition)
+        {
+            State.ParameterDrag.PreviewScene = BuildSketcherScene(*Staged);
+            State.ParameterDrag.Preview      = std::move(Staged);
+            ++State.ParameterDrag.Stagings;
+        }
+        else State.ParameterDrag.Preview.reset();
+    }
 }
 
 void DrawCadArrowhead(ImDrawList* Canvas, ImVec2 Tip, ImVec2 DirectionIntoTip, ImU32 Colour, float LengthPx = 8.5f, float HalfWidthPx = 3.1f)
@@ -13492,6 +13656,16 @@ void DrawDimensionsOverlay(SketcherWorkspaceStatus& State, ImDrawList* Canvas, c
                 }
             }
             DrawSingleDimensionGraphic(State, Canvas, Frame, Dim, false, Highlighted, PrimaryPaneCondition);
+            if (PrimaryPaneCondition && Tool.SelectedId == Dim.Id && !Tool.TypedValue.empty())
+            {
+                const std::string Target = !Dim.DrivingControl.empty() ? Dim.DrivingControl : Dim.VariableName;
+                const std::string Unit   = Dim.Kind == SketcherDimensionCategory::Angular ? "°" : " m";
+                const ImVec2 Mouse       = ImGui::GetMousePos();
+                ImVec2 PillPos(Mouse.x + 18.0f, Mouse.y - 30.0f);
+                DrawStatusPill(Canvas, PillPos,
+                               Dim.Id + " -> " + Target + " = " + Tool.TypedValue + Unit + "  [Enter]",
+                               IM_COL32(0x9c, 0xb8, 0xff, 0xff));
+            }
         }
     }
 
@@ -19260,29 +19434,65 @@ void DrawStepCard(SketcherWorkspaceStatus& State)
 
 namespace
 {
-    bool DrawModifierValueRow(SketcherWorkspaceStatus& State, const char* Caption, const std::string& IdKey,
-                              FeatureScalar& Val, bool IntegerCondition = false, const char* Format = "%.4f")
+    // Returns 0 = untouched · 1 = Copy mutated (caller commits UpdateSketcherModifier) · 2 = document command already concluded.
+    int DrawModifierValueRow(SketcherWorkspaceStatus& State, const char* Caption, const std::string& IdKey,
+                             FeatureScalar& Val, bool IntegerCondition = false, const char* Format = "%.4f")
     {
         bool Changed = false;
+        const size_t Colon = IdKey.rfind(':');
+        const std::string ModLabel = Colon == std::string::npos ? IdKey : IdKey.substr(0, Colon);
+        const std::string FieldKey = Colon == std::string::npos ? std::string("Value") : IdKey.substr(Colon + 1);
+
         std::vector<std::string> UserVars;
         for (const FeatureParameter& Param : State.Document.Tree.Parameters)
             if (SketcherUserVariableCondition(Param)) UserVars.push_back(Param.Name);
 
+        auto MarkAsVariable = [&]() -> int
+        {
+            std::string Stem;
+            for (const unsigned char Ch : ModLabel)
+                if (std::isalnum(Ch)) Stem.push_back(char(Ch));
+                else if (!Stem.empty() && Stem.back() != '_') Stem.push_back('_');
+            if (!Stem.empty() && Stem.back() == '_') Stem.pop_back();
+            if (Stem.empty() || std::isdigit(static_cast<unsigned char>(Stem.front()))) Stem = "Mod_" + Stem;
+            const std::string Base = Stem + "_" + FieldKey;
+            std::string Candidate = Base;
+            for (int Suffix = 2; ; ++Suffix)
+            {
+                const bool Taken = std::any_of(State.Document.Tree.Parameters.begin(), State.Document.Tree.Parameters.end(),
+                                               [&](const FeatureParameter& P) { return P.Name == Candidate; });
+                if (!Taken) break;
+                Candidate = Base + "_" + std::to_string(Suffix);
+            }
+            Conclude(State, SaveModifierValueAsVariable(State.Document, ModLabel, FieldKey, Candidate));
+            return 2;
+        };
+
         const double Evaluated = EvaluateFeatureValue(State.Document.Tree, Val);
+        const float  Spacing   = ImGui::GetStyle().ItemSpacing.x;
+        const float  Avail     = ImGui::GetContentRegionAvail().x;
+        const float  MarkW     = 30.0f;
+        const float  BindW     = 68.0f;
+        const float  CaptionW  = std::min(66.0f, std::max(38.0f, ImGui::CalcTextSize(Caption).x));
+        const float  BoxW      = std::max(32.0f, Avail - CaptionW - MarkW - BindW - 3.0f * Spacing);
+
+        // Exact width budget [Caption | BoxW | Var/fx | Bind] + 3 gaps == Avail: zero horizontal overflow on narrow panes.
+        ImGui::TextDisabled("%s", Caption);
+        ImGui::SameLine();
         if (Val.Parameter.empty())
         {
-            ImGui::SetNextItemWidth(115);
+            ImGui::SetNextItemWidth(BoxW);
             if (IntegerCondition)
             {
                 int IntVal = std::max(1, static_cast<int>(std::llround(Val.Literal)));
-                if (ImGui::InputInt((std::string(Caption) + "###ModVal:" + IdKey).c_str(), &IntVal))
+                if (ImGui::InputInt((std::string("###ModVal:") + IdKey).c_str(), &IntVal))
                     Val.Literal = static_cast<double>(std::max(1, IntVal));
                 if (ImGui::IsItemDeactivatedAfterEdit()) Changed = true;
             }
             else
             {
                 double Num = Val.Literal;
-                if (ImGui::InputDouble((std::string(Caption) + "###ModVal:" + IdKey).c_str(), &Num, 0.0, 0.0, Format) && ImGui::IsItemDeactivatedAfterEdit())
+                if (ImGui::InputDouble((std::string("###ModVal:") + IdKey).c_str(), &Num, 0.0, 0.0, Format) && ImGui::IsItemDeactivatedAfterEdit())
                 {
                     Val.Literal = Num;
                     Changed     = true;
@@ -19292,33 +19502,62 @@ namespace
         }
         else
         {
-            ImGui::Text("%s  =%s (%.4g)", Caption, Val.Parameter.c_str(), Evaluated);
+            char ValueBuf[48];
+            std::snprintf(ValueBuf, sizeof(ValueBuf), "%.4g", Evaluated);
+            const ImVec2 BoxMin = ImGui::GetCursorScreenPos();
+            const float  FrameH = ImGui::GetFrameHeight();
+            ImGui::Dummy(ImVec2(BoxW, FrameH));
+            ImGui::PushClipRect(BoxMin, ImVec2(BoxMin.x + BoxW, BoxMin.y + FrameH), true);
+            ImGui::GetWindowDrawList()->AddText(
+                ImVec2(BoxMin.x, BoxMin.y + 0.5f * (FrameH - ImGui::GetTextLineHeight())),
+                ImGui::GetColorU32(ImGuiCol_Text), ValueBuf);
+            ImGui::PopClipRect();
         }
-        if (!UserVars.empty() || !Val.Parameter.empty())
+
+        ImGui::SameLine();
+        const std::string MarkKey = (Val.Parameter.empty() ? "Var" : "fx") + std::string("###ModMarkVar:") + IdKey;
+        if (PressButton(State, MarkKey.c_str(), ImVec2(MarkW, 0)))
+            return MarkAsVariable();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", Val.Parameter.empty()
+                ? "Mark as variable: create a driving user variable from this modifier field"
+                : ("Re-save current value into variable " + Val.Parameter).c_str());
+
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(BindW);
+        const std::string Preview = Val.Parameter.empty() ? std::string("Bind…") : std::string("Bound");
+        const std::string BindKey = "###ModBind:" + IdKey;
+        if (ImGui::BeginCombo(BindKey.c_str(), Preview.c_str()))
         {
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(82);
-            const std::string Preview = Val.Parameter.empty() ? std::string("var…") : ("=" + Val.Parameter);
-            if (ImGui::BeginCombo(("###ModBind:" + IdKey).c_str(), Preview.c_str()))
+            RegisterWidget(State, ("ModBind:" + IdKey).c_str());
+            if (ImGui::Selectable("[Literal]", Val.Parameter.empty()))
             {
-                if (ImGui::Selectable("[Literal]", Val.Parameter.empty()))
+                Val = FeatureScalar{ std::isfinite(Evaluated) ? Evaluated : Val.Literal };
+                Changed = true;
+            }
+            for (const std::string& Var : UserVars)
+            {
+                if (ImGui::Selectable(("=" + Var).c_str(), Val.Parameter == Var))
                 {
-                    Val = FeatureScalar{ std::isfinite(Evaluated) ? Evaluated : Val.Literal };
+                    Val = ParameterValue(Var);
+                    Val.Literal = std::isfinite(Evaluated) ? Evaluated : 0.0;
                     Changed = true;
                 }
-                for (const std::string& Var : UserVars)
-                {
-                    if (ImGui::Selectable(("=" + Var).c_str(), Val.Parameter == Var))
-                    {
-                        Val = ParameterValue(Var);
-                        Val.Literal = std::isfinite(Evaluated) ? Evaluated : 0.0;
-                        Changed = true;
-                    }
-                }
-                ImGui::EndCombo();
             }
+            ImGui::Separator();
+            if (ImGui::Selectable("+ Mark as variable"))
+            {
+                ImGui::EndCombo();
+                return MarkAsVariable();
+            }
+            ImGui::EndCombo();
         }
-        return Changed;
+        else RegisterWidget(State, ("ModBind:" + IdKey).c_str());
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", Val.Parameter.empty()
+                ? "Bind this field to a user variable (or literal)"
+                : ("Bound to variable = " + Val.Parameter).c_str());
+        return Changed ? 1 : 0;
     }
 } // namespace
 
@@ -19336,9 +19575,20 @@ void DrawVariablesCard(SketcherWorkspaceStatus& State)
         double                 Dragged = Mine ? Drag.Value : Var.Value;
         const float AvailW = ImGui::GetContentRegionAvail().x;
         const float DelW   = 26.0f;
-        const float DragW  = std::max(72.0f, std::floor((AvailW - DelW - ImGui::GetStyle().ItemSpacing.x) * 0.58f));
+        const float DragW  = std::max(48.0f, AvailW - DelW - ImGui::GetStyle().ItemSpacing.x);
+        // Render variable name as a clipped header instead of DragScalar's trailing label so long names never widen the pane.
+        {
+            const ImVec2 NameMin = ImGui::GetCursorScreenPos();
+            const float  NameH   = ImGui::GetTextLineHeight();
+            ImGui::Dummy(ImVec2(AvailW, NameH));
+            ImGui::PushClipRect(NameMin, ImVec2(NameMin.x + AvailW, NameMin.y + NameH), true);
+            ImGui::GetWindowDrawList()->AddText(NameMin, ImGui::GetColorU32(ImGuiCol_TextDisabled), Var.Name.c_str());
+            ImGui::PopClipRect();
+            if (ImGui::IsItemHovered() && !Var.Description.empty()) ImGui::SetTooltip("%s — %s", Var.Name.c_str(), Var.Description.c_str());
+            else if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Var.Name.c_str());
+        }
         ImGui::SetNextItemWidth(DragW);
-        const std::string SliderKey = Var.Name + "###Variable:" + Var.Name;
+        const std::string SliderKey = "###Variable:" + Var.Name;
         const bool Edited = ImGui::DragScalar(SliderKey.c_str(), ImGuiDataType_Double, &Dragged, 0.005f, nullptr, nullptr, "%.4f");
         RegisterWidget(State, ("Variable:" + Var.Name).c_str());
         if (Edited && Dragged != (Mine ? Drag.Value : Var.Value))
@@ -19562,14 +19812,16 @@ void DrawModifierStackCard(SketcherWorkspaceStatus& State)
             break;
         }
         RegisterWidget(State, ("ModEnable:" + ModLabel).c_str());
+        ImGui::Dummy(ImVec2(0.0f, 0.0f)); // Sheet toggle leaves cursor after its label: commit line before action buttons
 
-        if (PressButton(State, ("▲###ModUp:" + ModLabel).c_str(), ImVec2(26, 0), Index > 0))
+        // Compact action row on its own line: Sheet toggle spans full width, so sharing its row overflows narrow panes.
+        if (PressButton(State, ("Up###ModUp:" + ModLabel).c_str(), ImVec2(26, 0), Index > 0))
         {
             Conclude(State, MoveSketcherModifier(State.Document, ModLabel, -1));
             break;
         }
         ImGui::SameLine();
-        if (PressButton(State, ("▼###ModDown:" + ModLabel).c_str(), ImVec2(26, 0), Index + 1 < State.Document.Tree.Modifiers.size()))
+        if (PressButton(State, ("Dn###ModDown:" + ModLabel).c_str(), ImVec2(26, 0), Index + 1 < State.Document.Tree.Modifiers.size()))
         {
             Conclude(State, MoveSketcherModifier(State.Document, ModLabel, 1));
             break;
@@ -19581,7 +19833,7 @@ void DrawModifierStackCard(SketcherWorkspaceStatus& State)
             break;
         }
         ImGui::SameLine();
-        if (PressButton(State, ("✕###ModRemove:" + ModLabel).c_str(), ImVec2(26, 0)))
+        if (PressButton(State, ("×###ModRemove:" + ModLabel).c_str(), ImVec2(26, 0)))
         {
             Conclude(State, RemoveSketcherModifier(State.Document, ModLabel));
             break;
@@ -19597,22 +19849,23 @@ void DrawModifierStackCard(SketcherWorkspaceStatus& State)
             }
         }
 
-        bool Edited = false;
+        bool Edited    = false;
+        int  RowResult = 0;
         ImGui::TextDisabled("Target: %s", SketcherBodyCaption(State.Document, Copy.Target.empty() ? State.Document.Regeneration.Active : Copy.Target).c_str());
 
         if (Copy.Kind == ModifierCategory::LinearArray)
         {
-            Edited |= DrawModifierValueRow(State, "Count X", ModLabel + ":Count", Copy.Count, true);
-            Edited |= DrawModifierValueRow(State, "Step X (m)", ModLabel + ":Dist", Copy.Distance);
-            Edited |= DrawModifierValueRow(State, "Count Y", ModLabel + ":Count2", Copy.SecondaryCount, true);
-            Edited |= DrawModifierValueRow(State, "Step Y (m)", ModLabel + ":Dist2", Copy.SecondaryDistance);
+            RowResult = std::max(RowResult, DrawModifierValueRow(State, "Count X", ModLabel + ":Count", Copy.Count, true));
+            RowResult = std::max(RowResult, DrawModifierValueRow(State, "Step X (m)", ModLabel + ":Dist", Copy.Distance));
+            RowResult = std::max(RowResult, DrawModifierValueRow(State, "Count Y", ModLabel + ":Count2", Copy.SecondaryCount, true));
+            RowResult = std::max(RowResult, DrawModifierValueRow(State, "Step Y (m)", ModLabel + ":Dist2", Copy.SecondaryDistance));
             bool Merge = Copy.MergeCondition;
             if (SketcherAuthoringToggle(State, ("Merge overlapping###ModMerge:" + ModLabel).c_str(), &Merge)) { Copy.MergeCondition = Merge; Edited = true; }
         }
         else if (Copy.Kind == ModifierCategory::CircularArray)
         {
-            Edited |= DrawModifierValueRow(State, "Count", ModLabel + ":Count", Copy.Count, true);
-            Edited |= DrawModifierValueRow(State, "Sweep (rad)", ModLabel + ":Angle", Copy.Angle);
+            RowResult = std::max(RowResult, DrawModifierValueRow(State, "Count", ModLabel + ":Count", Copy.Count, true));
+            RowResult = std::max(RowResult, DrawModifierValueRow(State, "Sweep (rad)", ModLabel + ":Angle", Copy.Angle));
             static const struct { const char* Name; Vector3 Vec; } Axes[] = {
                 { "X", { 1.0, 0.0, 0.0 } }, { "Y", { 0.0, 1.0, 0.0 } }, { "Z", { 0.0, 0.0, 1.0 } } };
             for (int Ax = 0; Ax < 3; ++Ax)
@@ -19640,8 +19893,8 @@ void DrawModifierStackCard(SketcherWorkspaceStatus& State)
                     Edited     = true;
                 }
             }
-            Edited |= DrawModifierValueRow(State, "Count", ModLabel + ":Count", Copy.Count, true);
-            Edited |= DrawModifierValueRow(State, "Spacing (0=fit)", ModLabel + ":Dist", Copy.Distance);
+            RowResult = std::max(RowResult, DrawModifierValueRow(State, "Count", ModLabel + ":Count", Copy.Count, true));
+            RowResult = std::max(RowResult, DrawModifierValueRow(State, "Spacing (0=fit)", ModLabel + ":Dist", Copy.Distance));
             bool Orient = Copy.AlignCondition;
             if (SketcherAuthoringToggle(State, ("Follow curve frame###ModOrient:" + ModLabel).c_str(), &Orient)) { Copy.AlignCondition = Orient; Edited = true; }
         }
@@ -19660,9 +19913,9 @@ void DrawModifierStackCard(SketcherWorkspaceStatus& State)
                     Edited          = true;
                 }
             }
-            Edited |= DrawModifierValueRow(State, "Count U", ModLabel + ":CountU", Copy.Count, true);
-            Edited |= DrawModifierValueRow(State, "Count V", ModLabel + ":CountV", Copy.SecondaryCount, true);
-            Edited |= DrawModifierValueRow(State, "Margin", ModLabel + ":Margin", Copy.Margin);
+            RowResult = std::max(RowResult, DrawModifierValueRow(State, "Count U", ModLabel + ":CountU", Copy.Count, true));
+            RowResult = std::max(RowResult, DrawModifierValueRow(State, "Count V", ModLabel + ":CountV", Copy.SecondaryCount, true));
+            RowResult = std::max(RowResult, DrawModifierValueRow(State, "Margin", ModLabel + ":Margin", Copy.Margin));
         }
         else if (Copy.Kind == ModifierCategory::CurveBend)
         {
@@ -19702,7 +19955,7 @@ void DrawModifierStackCard(SketcherWorkspaceStatus& State)
                 Copy.Shape = BlendProfile::Chamfer;
                 Edited     = true;
             }
-            Edited |= DrawModifierValueRow(State, "Radius / Size", ModLabel + ":Size", Copy.Size);
+            RowResult = std::max(RowResult, DrawModifierValueRow(State, "Radius / Size", ModLabel + ":Size", Copy.Size));
             ImGui::SetNextItemWidth(135);
             const std::string GrpPreview = Copy.LimitMode == BevelLimitMode::EdgeGroup ? (Copy.EdgeGroup.empty() ? std::string("[Edge Group]") : Copy.EdgeGroup)
                                          : (Copy.LimitMode == BevelLimitMode::Picked ? std::string("[Picked Edges]") : std::string("[By Angle]"));
@@ -19720,7 +19973,7 @@ void DrawModifierStackCard(SketcherWorkspaceStatus& State)
                 ImGui::EndCombo();
             }
             if (Copy.LimitMode == BevelLimitMode::Angle)
-                Edited |= DrawModifierValueRow(State, "Crease Angle (rad)", ModLabel + ":Angle", Copy.Angle);
+                RowResult = std::max(RowResult, DrawModifierValueRow(State, "Crease Angle (rad)", ModLabel + ":Angle", Copy.Angle));
             if (Copy.LimitMode == BevelLimitMode::Picked && !State.Document.Selection.Edges.empty())
             {
                 if (PressButton(State, ("Use Picked Edges###ModPickEdges:" + ModLabel).c_str(), RowSpan()))
@@ -19745,7 +19998,7 @@ void DrawModifierStackCard(SketcherWorkspaceStatus& State)
                     Edited = true;
                 }
             }
-            Edited |= DrawModifierValueRow(State, "Offset (m)", ModLabel + ":Offset", Copy.Offset);
+            RowResult = std::max(RowResult, DrawModifierValueRow(State, "Offset (m)", ModLabel + ":Offset", Copy.Offset));
             if (!Copy.Tool.empty())
             {
                 const bool Wire = State.Document.Appearance.LiveCutters.contains(Copy.Tool);
@@ -19757,7 +20010,8 @@ void DrawModifierStackCard(SketcherWorkspaceStatus& State)
             }
         }
 
-        if (Edited)
+        if (RowResult == 2) break;  // Mark-as-variable / bind command already concluded on State.Document
+        if (Edited || RowResult == 1)
         {
             Conclude(State, UpdateSketcherModifier(State.Document, ModLabel, Copy));
             break;
@@ -21050,6 +21304,12 @@ void StageModularPreview(SketcherWorkspaceStatus& State, const SolidArcModularIn
     else
     {
         Staged = std::make_unique<SketcherDocument>(ConstructModularComponentDocument(Next, &State.Document.Appearance, Diag));
+        if (Diag.empty())
+        {
+            Staged->Title = State.Document.Title;
+            CarryModularUserState(State.Document, *Staged);
+            Staged->DrawingSheet = State.Document.DrawingSheet;
+        }
     }
     if (!Diag.empty() || !Staged->Summary.PresentCondition)
     {
@@ -21387,18 +21647,19 @@ void DrawModularComponentCards(SketcherWorkspaceStatus& State)
     }
 
     // ── 4. Component library: generators + saved presets ────────────────────────────────────────────────────────
-    BeginCard("Library", "27 templates");
-    const char* Categories[] = { "Architecture", "Workshop", "Production", "Presets" };
-    Session.LibraryCategory = std::clamp(Session.LibraryCategory, 0, 3);
-    const int ChipsPerRow = ImGui::GetContentRegionAvail().x >= 300.0f ? 4 : 2;
-    for (int Cat = 0; Cat < 4; ++Cat)
+    BeginCard("Library", "37 templates");
+    const char* Categories[] = { "Architecture", "Workshop", "Cones", "Production", "Presets" };
+    Session.LibraryCategory = std::clamp(Session.LibraryCategory, 0, 4);
+    const float ChipAvail   = ImGui::GetContentRegionAvail().x;
+    const int ChipsPerRow   = ChipAvail >= 420.0f ? 5 : (ChipAvail >= 300.0f ? 3 : 2);
+    for (int Cat = 0; Cat < 5; ++Cat)
     {
         if (Cat % ChipsPerRow != 0) ImGui::SameLine();
         if (ToggleButton(State, (std::string(Categories[Cat]) + "###ModCat" + std::to_string(Cat)).c_str(),
                          Session.LibraryCategory == Cat, RowSpan(ChipsPerRow)))
         {
             Session.LibraryCategory = Cat;
-            if (Cat == 3) EnsureModularPresetsScanned(State);
+            if (Cat == 4) EnsureModularPresetsScanned(State);
         }
     }
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 68.0f - Spacing);
@@ -21421,7 +21682,7 @@ void DrawModularComponentCards(SketcherWorkspaceStatus& State)
     ImGui::PopStyleColor();
     std::string           PendingGeneratorId;
     std::filesystem::path PendingPresetPath;
-    if (Session.LibraryCategory < 3)
+    if (Session.LibraryCategory < 4)
     {
         const char* Wanted = Categories[Session.LibraryCategory];
         for (const ModularComponentDescriptor& Desc : QueryModularComponentDescriptors())
@@ -22634,6 +22895,51 @@ void ApplyShortcuts(SketcherWorkspaceStatus& State)
             }
         }
         return;
+    }
+
+    // Selected bound driving dimension (fx): type a number to preview, Enter commits into its variable / modular control, Esc cancels.
+    if (!State.DimensionTool.ActiveCondition && State.DimensionTool.EditingId.empty() && State.DimensionTool.DraggingId.empty() &&
+        State.DimensionTool.ExplicitSelectCondition && !State.DimensionTool.SelectedId.empty() && !Control && !Alternate && !Shift)
+    {
+        const std::string DimId = State.DimensionTool.SelectedId;
+        const SketcherDimension* Dim = nullptr;
+        for (const SketcherDimension& D : State.Document.Dimensions)
+            if (D.Id == DimId) { Dim = &D; break; }
+        if (Dim && (!Dim->VariableName.empty() || !Dim->DrivingControl.empty()))
+        {
+            if (OperationInput.CancelPressed() && !State.DimensionTool.TypedValue.empty())
+            {
+                State.DimensionTool.TypedValue.clear();
+                State.Modular.Preview.reset();
+                State.ParameterDrag.Preview.reset();
+                Announce(State, "Cancelled " + DimId + " value edit");
+                return;
+            }
+            if (OperationInput.ConfirmPressed() && !State.DimensionTool.TypedValue.empty())
+            {
+                double Parsed = 0.0;
+                const bool Valid = ParseTypedAmount(State.DimensionTool.TypedValue, Parsed) && std::isfinite(Parsed);
+                State.DimensionTool.TypedValue.clear();
+                State.Modular.Preview.reset();
+                State.ParameterDrag.Preview.reset();
+                if (Valid) Conclude(State, DriveSketcherDimensionValue(State.Document, DimId, Parsed));
+                return;
+            }
+            if (CollectTypedAmount(State.DimensionTool.TypedValue))
+            {
+                double Parsed = 0.0;
+                if (ParseTypedAmount(State.DimensionTool.TypedValue, Parsed) && std::isfinite(Parsed))
+                {
+                    const double Now = ImGui::GetTime();
+                    if (Now - State.DimensionTool.LastValueStageClock >= 0.18)
+                    {
+                        State.DimensionTool.LastValueStageClock = Now;
+                        StageDrivingDimensionPreview(State, DimId, Parsed);
+                    }
+                }
+                return;
+            }
+        }
     }
 
     // Interactive Dimension Tool session (D): X/Y/Z locks 3D world slide axis, Shift+X/Y/Z locks dX/dY/dZ span, A resets, R toggles Ø/R, Enter commits.

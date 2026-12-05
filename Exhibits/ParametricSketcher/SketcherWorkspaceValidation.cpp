@@ -1170,6 +1170,109 @@ int main()
         StairCanvas.RasterizeImGuiBatches(ImGui::GetDrawData());
         const bool WroteStairPng = StairCanvas.WritePngFile(UiDir / "ModularInspector_Stair_UI.png");
 
+        // ── Cones library chip (ModCat2): MUTCD 28PVCS + dual-gated recessed collar control ──────────────────────
+        const bool ConesTab = ClickWidget("ModCat2") && State.Modular.LibraryCategory == 2;
+        State.Widgets.RequestReveal("ModCat2");
+        for (int Tick = 0; Tick < 8; ++Tick) StepModFrame([]() {});
+        Exhibits::SoftwareRasterCanvas ConesLibraryCanvas(1440u, 900u, { 16u, 17u, 20u, 255u });
+        ConesLibraryCanvas.RasterizeImGuiBatches(ImGui::GetDrawData());
+        const bool WroteConesLibraryPng = ConesLibraryCanvas.WritePngFile(UiDir / "ModularCones_Library_UI.png");
+
+        const bool BuiltCone = ClickWidget("ModGen:Cones.MutcdStandard28") &&
+                               State.Document.Modular.GeneratorId == "Cones.MutcdStandard28" &&
+                               State.Document.Summary.SoundCondition &&
+                               State.Document.Appearance.ColourChannels.size() == 6u;
+        State.Widgets.RequestReveal("ModScalar:Height");
+        for (int Tick = 0; Tick < 8; ++Tick) StepModFrame([]() {});
+        const bool ConeControlsVisible = State.Widgets.Find("ModScalar:Height") != nullptr &&
+                                         State.Widgets.Find("ModScalar:TopHoleDiameter") != nullptr &&
+                                         State.Widgets.Find("ModToggle:ReflectiveCollars") != nullptr;
+        const bool RecessGatedInitially = State.Widgets.Find("ModScalar:RecessDepth") == nullptr;
+        Exhibits::SoftwareRasterCanvas ConesCanvas(1440u, 900u, { 16u, 17u, 20u, 255u });
+        ConesCanvas.RasterizeImGuiBatches(ImGui::GetDrawData());
+        const bool WroteConesPng = ConesCanvas.WritePngFile(UiDir / "ModularCones_Inspector_UI.png");
+
+        SolidArcModularInstance RecessedCone = State.Document.Modular;
+        RecessedCone.AssignReading("ModelVariant", 2.0);
+        const bool RecessReauthored = ReauthorModularComponent(State.Document, RecessedCone, "28PVCS-R recessed").AcceptedCondition;
+        RefreshSketcherScene(State, false);
+        State.Widgets.RequestReveal("ModScalar:RecessDepth");
+        for (int Tick = 0; Tick < 10; ++Tick) StepModFrame([]() {});
+        const bool RecessRevealed = State.Widgets.Find("ModScalar:RecessDepth") != nullptr;
+
+        // ── History → Modifiers: click "+ Add" (Linear Array) then click "Var" (Mark as variable) on Count X ────
+        State.AddModifierKind         = 2; // LinearArray
+        State.InspectorTab            = SketcherInspectorTab::History;
+        State.Document.Selection      = {};
+        State.Document.Selection.Bodies = { State.Document.Summary.Bodies[1].Key }; // PVC shell
+        StepModFrame([]() {});
+        const bool AddedArray = ClickWidget("ModifierAdd") && State.Document.Tree.Modifiers.size() == 1u;
+        std::string ModLabel = AddedArray ? State.Document.Tree.Modifiers[0].Label : std::string{};
+        GeometrySpace::Parametric::FeatureModifier TightArray = AddedArray ? State.Document.Tree.Modifiers[0] : GeometrySpace::Parametric::FeatureModifier{};
+        TightArray.Distance = GeometrySpace::Parametric::FeatureScalar{ 0.55 };
+        if (AddedArray) UpdateSketcherModifier(State.Document, ModLabel, TightArray);
+        RefreshSketcherScene(State, false);
+        StepModFrame([]() {});
+        const bool ClickedModMark = AddedArray && ClickWidget("ModMarkVar:" + ModLabel + ":Count");
+        std::string BoundModVar = State.Document.Tree.Modifiers.empty() ? std::string{} : State.Document.Tree.Modifiers[0].Count.Parameter;
+        bool ModUserParamExists = false;
+        for (const GeometrySpace::Parametric::FeatureParameter& P : State.Document.Tree.Parameters)
+            if (!BoundModVar.empty() && P.Name == BoundModVar && SketcherUserVariableCondition(P)) ModUserParamExists = true;
+        // Re-author cone height and confirm the UI-created modifier + variable binding survive
+        SolidArcModularInstance TallerCone = State.Document.Modular;
+        TallerCone.AssignReading("Height", 0.80);
+        const bool SurvivedReauthor = ReauthorModularComponent(State.Document, TallerCone, "Height 0.80").AcceptedCondition &&
+                                      State.Document.Tree.Modifiers.size() == 1u &&
+                                      State.Document.Tree.Modifiers[0].Count.Parameter == BoundModVar;
+        RefreshSketcherScene(State, false);
+        State.Document.Selection = {};
+        FitOrbitCamera(State.Camera, State.Scene.BoundsLow, State.Scene.BoundsHigh);
+        State.Camera.Azimuth   = -0.85;
+        State.Camera.Elevation = 0.28;
+        FitOrbitCamera(State.Camera, State.Scene.BoundsLow, State.Scene.BoundsHigh);
+        State.Camera.Distance *= 1.18;
+        State.Widgets.RequestReveal("ModEnable:" + ModLabel);
+        for (int Tick = 0; Tick < 10; ++Tick) StepModFrame([]() {});
+        Exhibits::SoftwareRasterCanvas ModVarCanvas(1440u, 900u, { 16u, 17u, 20u, 255u });
+        ModVarCanvas.RasterizeImGuiBatches(ImGui::GetDrawData());
+        const bool WroteModVarPng = ModVarCanvas.WritePngFile(UiDir / "ModifierStack_MarkAsVariable_UI.png");
+
+        // ── Geometry → Dimensions: "+ From Selection" on base → click "Mark as Variable" → bind & drive ──────────
+        State.Document.Selection        = {};
+        State.Document.Selection.Bodies = { State.Document.Summary.Bodies[0].Key };
+        State.Drawing.ActiveCondition        = false;
+        State.SurfaceTraceEnabled            = false;
+        State.DimensionTool.ActiveCondition  = true;
+        State.InspectorTab                   = SketcherInspectorTab::Geometry;
+        for (int Tick = 0; Tick < 4; ++Tick) StepModFrame([]() {});
+        const size_t DimsBefore = State.Document.Dimensions.size();
+        const bool AddedDims    = ClickWidget("DimFromSel") && State.Document.Dimensions.size() >= DimsBefore + 3u;
+        std::string ZDimId;
+        for (const SketcherDimension& Dim : State.Document.Dimensions)
+            if (Dim.AxisFilter == 2) ZDimId = Dim.Id;
+        const bool ClickedDimMark = !ZDimId.empty() && ClickWidget("DimMarkVar:" + ZDimId);
+        std::string DimVar;
+        for (const SketcherDimension& Dim : State.Document.Dimensions)
+            if (Dim.Id == ZDimId) DimVar = Dim.VariableName;
+        const bool BoundDimControl = BindSketcherDimensionControl(State.Document, ZDimId, "BaseThickness").AcceptedCondition;
+        const bool DroveDim        = DriveSketcherDimensionValue(State.Document, ZDimId, 0.065, true).AcceptedCondition &&
+                                     std::abs(State.Document.Modular.QueryReading("BaseThickness", 0.0) - 0.065) < 1.0e-9;
+        State.DimensionTool.ActiveCondition = false; // leave 2-point placement mode after creating dimensions
+        State.Drawing                       = {};
+        State.SurfaceTraceEnabled           = false;
+        RefreshSketcherScene(State, false);
+        State.Document.Selection = {};
+        State.Camera.Azimuth   = -0.85;
+        State.Camera.Elevation = 0.28;
+        FitOrbitCamera(State.Camera, State.Scene.BoundsLow, State.Scene.BoundsHigh);
+        State.Camera.Distance *= 1.22;
+        State.Widgets.RequestReveal("DimTwoPoint");
+        for (int Tick = 0; Tick < 12; ++Tick) StepModFrame([]() {});
+        const bool DimDriveUiVisible = State.Widgets.Find("DimDriveVal:" + ZDimId) != nullptr;
+        Exhibits::SoftwareRasterCanvas DimVarCanvas(1440u, 900u, { 16u, 17u, 20u, 255u });
+        DimVarCanvas.RasterizeImGuiBatches(ImGui::GetDrawData());
+        const bool WroteDimVarPng = DimVarCanvas.WritePngFile(UiDir / "DimensionTool_DrivingVariable_UI.png");
+
         // Live preview routing: DisplayedSketcherScene / DisplayedSketcherAppearance follow staged modular preview.
         State.Modular.Preview = std::make_unique<SketcherDocument>(CloneSketcherDocument(State.Document));
         State.Modular.Preview->Appearance.ColourChannels.front().Emissive = 5.0f;
@@ -1185,7 +1288,13 @@ int main()
             !VerifyCheck(ToggledSingleBank && SplitHiddenWhenSingle, "DoubleBank toggle re-authors ToolChest and hides BankSplitRatio") ||
             !VerifyCheck(UndoRestoredBank, "Ctrl+Z restores modular reading and body count") ||
             !VerifyCheck(BuiltStair && ColourUiPresent && WroteChestPng && WroteLibraryPng && WroteStairPng, "Colour channel UI + Inspector PNG captures written") ||
-            !VerifyCheck(PreviewRouted && PreviewCleared, "Staged modular preview routes scene + colour appearance"))
+            !VerifyCheck(PreviewRouted && PreviewCleared, "Staged modular preview routes scene + colour appearance") ||
+            !VerifyCheck(ConesTab && BuiltCone && ConeControlsVisible && RecessGatedInitially && RecessReauthored && RecessRevealed &&
+                         WroteConesLibraryPng && WroteConesPng, "Cones library chip + MUTCD 28PVCS dual-gated RecessDepth UI + PNG captures") ||
+            !VerifyCheck(AddedArray && ClickedModMark && ModUserParamExists && SurvivedReauthor && WroteModVarPng,
+                         "History → Modifier stack Var button marks Count as user variable and survives re-author") ||
+            !VerifyCheck(AddedDims && ClickedDimMark && !DimVar.empty() && BoundDimControl && DroveDim && DimDriveUiVisible && WroteDimVarPng,
+                         "Dimension card Mark as Variable -> bind BaseThickness -> drive 0.065 m UI"))
         {
             Host.Finalize();
             Dock.Finalize();

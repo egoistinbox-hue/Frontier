@@ -141,6 +141,10 @@ void NormalizeModularReadings(const ModularComponentDescriptor& Descriptor, Soli
     const SketcherAppearance*      SavedAppearance,
     std::string&                   OutDiagnostic);
 
+// Carries user variables (synced from bound driving dimensions), user modifier stack & edge groups into a freshly built
+// modular document, regenerating if non-destructive modifiers were carried over.
+void CarryModularUserState(const SketcherDocument& Source, SketcherDocument& Fresh);
+
 // Atomic undoable re-authoring of an existing document from updated readings (PushUndo = false coalesces live drags).
 [[nodiscard]] SketcherCommandOutcome ReauthorModularComponent(
     SketcherDocument&             Document,
@@ -171,7 +175,7 @@ void NormalizeModularReadings(const ModularComponentDescriptor& Descriptor, Soli
 [[nodiscard]] std::vector<ModularPresetEntry> EnumerateModularComponentPresets(
     const std::filesystem::path& LibraryDirectory);
 
-// Populates Architectural.* and Workshop.* B-rep bodies through SolidArcCadRecorder (defined in their translation units).
+// Populates Architectural.*, Workshop.* and Cones.* B-rep bodies through SolidArcCadAccumulator (defined in their translation units).
 void PopulateArchitecturalPropDocument(SketcherDocument& Document, std::string& OutDiagnostic);
 void PopulateWorkshopPropDocument(SketcherDocument& Document, std::string& OutDiagnostic);
 

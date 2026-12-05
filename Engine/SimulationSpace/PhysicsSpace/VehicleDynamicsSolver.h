@@ -90,7 +90,8 @@ struct VehicleControlDirective
 struct WheelCornerReading
 {
     bool                   InContact              = false;
-    float                  SuspensionCompressionM = 0.0f;   // [m]     - Positive upward compression from full droop
+    float                  SuspensionCompressionM = 0.0f;   // [m]     - Positive upward suspension travel from full droop
+    float                  TyreDeflectionM        = 0.0f;   // [m]     - Tyre carcass vertical deflection (series compliance)
     float                  SuspensionVelocityMps  = 0.0f;   // [m/s]   - Positive = compressing (jounce)
     float                  SpringForceNewtons     = 0.0f;   // [N]
     float                  DamperForceNewtons     = 0.0f;   // [N]
@@ -339,6 +340,9 @@ private:
         float                  ContactPatchAreaM2  = 0.032f;
         float                  ContactPatchKPa     = 240.0f;
         float                  SlipSpeedMps        = 0.0f;
+        float                  TyreDeflectionM     = 0.0f;
+        float                  PrevTyreDeflectionM = 0.0f;
+        float                  CompressionVelFilteredMps = 0.0f; // [m/s] - Low-passed finite-difference travel rate for the damper
         float                  SmokeEmissionRate   = 0.0f;
         float                  FireFuelRate        = 0.0f;
         float                  TireFireIntensity01 = 0.0f;

@@ -183,3 +183,19 @@ The legacy coupling onset (200 W / 0.35 m/s, which smoked in ordinary cornering)
 | Fire stays disciplined | Same 4 s / 623.15 K sustained-exposure integral, 473.15 K / ~1 s extinguish, 0.55 /s capped flame at 0.42 m radius; the physics solver's own ignition is now exposure-gated too (no instant threshold ignition) |
 | Validation | `VehicleTyreSmokeValidation` 108/108 including new Test 5C (gate, monotonic amount, burnout vs drift share, material ordering, compound ordering, load/contact, fire timing). Pre-existing unrelated `ControlVehiclePhysicsValidation` hydraulic-braking failure confirmed present on the clean tree |
 
+## 🩺 11. Phantom-Bounce Diagnosis & Fix (2026-12-05, User Feedback Round 5)
+
+Symptom: car bounces as if on bumps while driving straight. Instrumented diagnosis (flat box vs segmented road,
+per-tick wheel / clutch / load traces) found three stacked defects, none of them the road itself:
+
+| # | Root Cause | Evidence | Fix |
+| :--- | :--- | :--- | :--- |
+| 1 | **Explicit clutch integration instability (primary)** — saturating clutch slip-torque between crank and reflected wheel inertia is ~40x past the explicit stability limit at 120 Hz | Wheel speed flipped 55.1 <-> 47.4 rad/s every tick; drive torque slammed +2,610 <-> -2,245 Nm; Fx +2,380 <-> -1,740 N on a flat road | Implicit clutch solve (`SolveDrivetrainTorque`): Newton-solve plate torque against post-step slip with reflected driven inertia + previous-step road reaction; locked mode solves post-step slip to zero. Wheel-speed tick step now <= 0.116 rad/s |
+| 2 | **Rigid tyre + max-ray ground sampling** — every millimetre of road-segment joint stepped straight into spring travel; damper finite-difference turned steps into force impulses near the 2.35 Hz ride resonance | 1.5 mm joints on 4 m segments: +-1,200 N load swings, 5.8 mm travel oscillation | Tyre carcass vertical compliance in series with the spring (`VerticalStiffnessNPerM` 220 kN/m, damping 140 N*s/m, deflection published on the reading), contact-patch enveloping (soft-max fan average instead of hard max ray), 25 ms low-pass on the damper finite-difference velocity |
+| 3 | **ABS lock trap + clutch fighting brakes (pre-existing braking-test failure)** — 15% ABS pressure floor still exceeded tyre reaction torque, so locked wheels never spun back up; locked clutch then dumped flywheel energy into locked wheels | Wheels locked at 38 m/s sliding at -0.65 g; at crawl, Fx flipped to +3,900 N driving against the brakes | Real ABS apply / hold / dump (full dump on deep slip, hold between target and release), plus braking declutch (throttle closed + brake pressed opens the clutch, as real automatics do) |
+
+Results: flat-road cruise load swing 250 -> 45 N; 1.5 mm-segmented road 2,316 -> 608 N; chassis heave
+1.31 mm peak-to-peak at 25 m/s cruise. `ControlVehiclePhysicsValidation` now passes **all** checks including the
+previously failing hydraulic braking (full stop, 0.023 m/s, stiction hold) and a new straight-line cruise
+stability regression (Test 3B). `VehicleTyreSmokeValidation` 108/108, prototype 26/26, `PhysicsSpaceValidation` pass.
+

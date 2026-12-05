@@ -1609,8 +1609,21 @@ void VehiclePhysicsRig::SolveSuspensionKinematics(
             if (HitCount > 0u)
             {
                 HasContact     = true;
-                RawCompression = BestComp;
-                GroundDistM    = BestDist;
+                // Tyre-patch enveloping: soft-max weighted mean of the fan compressions (10 mm temperature).
+                // A hard max hands over between rays at road-segment joints as a step input; the weighted
+                // patch average is what a real 200 mm contact patch actually feels.
+                float EnvelopWeightSum = 0.0f;
+                float EnvelopWeightedCompression = 0.0f;
+                for (int Idx = 0; Idx < SampleCount; ++Idx)
+                {
+                    if (!RayHit[Idx]) continue;
+                    const float EnvelopWeight = std::exp(-(BestComp - RayComp[Idx]) / 0.010f);
+                    EnvelopWeightSum += EnvelopWeight;
+                    EnvelopWeightedCompression += EnvelopWeight * RayComp[Idx];
+                }
+                RawCompression = (EnvelopWeightSum > 1.0e-6f)
+                    ? (EnvelopWeightedCompression / EnvelopWeightSum) : BestComp;
+                GroundDistM    = FullDroopReach - RawCompression;
                 ContactPoint   = BestPoint;
                 HitMatId       = BestMatId;
 
@@ -1702,6 +1715,9 @@ void VehiclePhysicsRig::SolveSuspensionKinematics(
             W.ContactRayHits     = 0u;
             W.ContactLaneMask    = 0u;
             W.CompressionM       = 0.0f;
+            W.TyreDeflectionM    = 0.0f;
+            W.PrevTyreDeflectionM = 0.0f;
+            W.CompressionVelFilteredMps = 0.0f;
             W.CompressionVelMps  = 0.0f;
             W.SpringForceN       = 0.0f;
             W.DamperForceN       = 0.0f;
@@ -1742,15 +1758,40 @@ void VehiclePhysicsRig::SolveSuspensionKinematics(
         }
         W.PrevSurfaceMatId = HitMatId;
 
-        W.CompressionM = std::clamp(RawCompression, 0.0f, TotalStrokeM);
+        // Series compliance split: geometric penetration = suspension travel + tyre carcass deflection.
+        // A rigid tyre would feed every millimetre of road step straight into the spring (phantom bumps on
+        // straight segmented roads); the carcass absorbs short-wavelength steps like a real tyre.
+        const float PenetrationM = std::clamp(RawCompression, 0.0f, TotalStrokeM + 0.05f);
+        const float TyreStiffness = std::max(TireSpec.VerticalStiffnessNPerM, 10000.0f);
+        float SuspTravelM = std::clamp(W.CompressionM, 0.0f, TotalStrokeM);
+        for (int Iter = 0; Iter < 4; ++Iter)
+        {
+            float IterForce = EvaluateSpringForceFromSpec(SuspSpec, SuspTravelM);
+            const float IterBumpThreshold = TotalStrokeM * SuspSpec.BumpStopEngagement;
+            if (SuspTravelM > IterBumpThreshold)
+            {
+                const float IterExcess = SuspTravelM - IterBumpThreshold;
+                IterForce += SuspSpec.BumpStopStiffness * IterExcess * (1.0f + 12.0f * IterExcess);
+            }
+            SuspTravelM = std::clamp(PenetrationM - IterForce / TyreStiffness, 0.0f, TotalStrokeM);
+        }
+        W.PrevTyreDeflectionM = W.TyreDeflectionM;
+        W.TyreDeflectionM     = std::clamp(PenetrationM - SuspTravelM, 0.0f, 0.060f);
+        W.CompressionM = SuspTravelM;
 
         // Compute contact-point chassis vertical velocity for low-noise damper velocity
         const Mathematics::Axis3D MountWorld = AddAxis(Body.PositionMeters, RotateByQuaternion(Body.Orientation, CornerSpec.LocalMountMeters));
         const Mathematics::Axis3D ArmWorld   = SubAxis(MountWorld, Body.PositionMeters);
         const Mathematics::Axis3D MountVel   = AddAxis(Body.LinearVelocity, CrossAxis(Body.AngularVelocity, ArmWorld));
         const float ChassisRelVelIntoGround  = -DotAxis(MountVel, AxisUp);
-        const float FiniteDiffVel            = (W.CompressionM - W.PrevCompressionM) / std::max(DeltaSeconds, 1.0e-4f);
-        W.CompressionVelMps                  = 0.5f * ChassisRelVelIntoGround + 0.5f * std::clamp(FiniteDiffVel, -6.0f, 6.0f);
+        // The finite-difference travel rate must be low-passed (25 ms): at cruise the car advances ~0.2 m per
+        // tick, so raw differencing turns every road-segment joint into a one-tick velocity spike and the
+        // damper answers with a force impulse (phantom bump on a straight road).
+        const float FiniteDiffVel            = std::clamp(
+            (W.CompressionM - W.PrevCompressionM) / std::max(DeltaSeconds, 1.0e-4f), -6.0f, 6.0f);
+        W.CompressionVelFilteredMps         += (FiniteDiffVel - W.CompressionVelFilteredMps) *
+            std::min(1.0f, DeltaSeconds / 0.025f);
+        W.CompressionVelMps                  = 0.5f * ChassisRelVelIntoGround + 0.5f * W.CompressionVelFilteredMps;
 
         // True underbody floor clearance above ground at this corner
         const float CornerFloorHeight = std::max(
@@ -1791,9 +1832,13 @@ void VehiclePhysicsRig::SolveSuspensionKinematics(
             DamperF = SuspSpec.DerivedReboundDamperNsPerM * V;
         }
 
+        const float TyreDeflectionRateMps = std::clamp(
+            (W.TyreDeflectionM - W.PrevTyreDeflectionM) / std::max(DeltaSeconds, 1.0e-4f), -3.0f, 3.0f);
+        const float TyreDampingF = TireSpec.VerticalDampingNsPerM * TyreDeflectionRateMps;
+
         W.SpringForceN = SpringF;
         W.DamperForceN = DamperF;
-        W.VerticalLoadN = ClampFinite(SpringF + DamperF, 0.0f, W.SprungMassKg * Gravity * 6.0f);
+        W.VerticalLoadN = ClampFinite(SpringF + DamperF + TyreDampingF, 0.0f, W.SprungMassKg * Gravity * 6.0f);
     }
 
     FloorClearanceM = (MinFloorClearance < 1.49f) ? MinFloorClearance : 0.60f;
@@ -2376,14 +2421,19 @@ void VehiclePhysicsRig::SolveBrakeHydraulics(
         {
             if (W.LongSlipKappa < Assists.AbsReleaseSlipRatio)
             {
-                TargetPa *= 0.15f;
+                // Deep-slip / locked wheel: dump line pressure entirely. A fixed 15% floor still exceeds the
+                // tyre reaction torque with high-capacity brakes, so the wheel could never spin back up and
+                // the car slid on locked tyres at kinetic friction. Pressure rebuilds at the rise rate as
+                // soon as slip recovers past the target, cycling around peak grip like a real ABS.
+                TargetPa = 0.0f;
                 AbsIntervening = true;
             }
             else if (W.LongSlipKappa < Assists.AbsTargetSlipRatio)
             {
-                const float T = (W.LongSlipKappa - Assists.AbsTargetSlipRatio)
-                              / std::min(Assists.AbsReleaseSlipRatio - Assists.AbsTargetSlipRatio, -0.01f);
-                TargetPa *= Frontier::Mathematics::InterpolateScalar(1.0f, 0.25f, std::clamp(T, 0.0f, 1.0f));
+                // Hold phase (real ABS apply / hold / dump): between target and release slip, freeze line
+                // pressure instead of re-applying full pedal pressure. Bang-bang apply/dump spends most of
+                // each cycle under-braked while pressure slews back, wasting stopping distance.
+                TargetPa = W.BrakePressurePa;
                 AbsIntervening = true;
             }
         }
@@ -2612,6 +2662,14 @@ void VehiclePhysicsRig::SolveDrivetrainTorque(
         const float ThrotAlpha = VehicleFastMath::SmoothUnitStep((InputThrottle - 0.02f) / 0.28f);
         TargetEngagement       = std::clamp(Frontier::Mathematics::InterpolateScalar(CSpec.LaunchBiteEngagement, 1.0f, RpmAlpha) * ThrotAlpha, 0.0f, 1.0f);
     }
+    else if (InputBrake > 0.30f && InputThrottle < 0.05f)
+    {
+        // Braking declutch (every real automatic / DCT): with the pedal down and throttle closed the clutch
+        // opens so ABS owns the wheels outright. A locked clutch under braking lets each wheel-lock event
+        // dump flywheel energy back into the tyre (drive torque fighting the brakes) and stall-drags the
+        // engine at crawl speed. Brake-boost launches keep the clutch (throttle is open there).
+        TargetEngagement = 0.0f;
+    }
     else if ((InputBrake > 0.10f && std::fabs(ForwardSpeedMpsIn) < CSpec.LaunchSpeedThresholdMps && InputThrottle < 0.05f)
           || (EngineRpm < ESpec.IdleRpm + 180.0f && InputThrottle < 0.05f))
     {
@@ -2635,14 +2693,52 @@ void VehiclePhysicsRig::SolveDrivetrainTorque(
 
     if (CapacityNm > 1.0e-3f)
     {
+        // Implicit clutch solve: the saturating slip-torque curve is a stiff damping coupling between the crank
+        // (small inertia) and the driven wheels reflected through the gear ratio. Integrated explicitly it is
+        // ~40x past the stability limit at 120 Hz and slams drive torque +-2,400 Nm at Nyquist (visible straight-
+        // road buzz through the whole chassis). Solve T so the post-step slip is consistent with T itself.
         const float BreakawayRadS = std::max(CSpec.BreakawaySlipRpm * VehicleRpmToRadPerSec, 1.0f);
-        const float Sat           = SlipOmega / std::sqrt(SlipOmega * SlipOmega + BreakawayRadS * BreakawayRadS);
-        ClutchTorqueNm            = CapacityNm * Sat;
+        const float EngineInertia = std::max(ESpec.EngineInertiaKgM2, 0.08f);
+        float DrivenInertiaKgM2 = 0.02f; // [kg*m^2] - Gearbox / shaft allowance on the engine side of the clutch
+        float ReflectedRoadTorqueNm = 0.0f;
+        for (uint32_t I = 0u; I < MaxVehicleWheelCorners; ++I)
+        {
+            if (!Specification.Corners[I].Driven) continue;
+            DrivenInertiaKgM2 += Specification.Corners[I].Tire.WheelInertiaKgM2 /
+                std::max(TotalRatioAbs * TotalRatioAbs, 0.01f);
+            ReflectedRoadTorqueNm += Wheels[I].FxTransientN * Specification.Corners[I].Tire.OuterRadiusMeters /
+                std::max(TotalRatioAbs, 0.01f) * ((TotalRatio >= 0.0f) ? 1.0f : -1.0f);
+        }
+        const float InvInertiaSum = 1.0f / EngineInertia + 1.0f / std::max(DrivenInertiaKgM2, 0.005f);
+        const auto PredictPostStepSlip = [&](float TorqueCandidateNm) noexcept -> float
+        {
+            return SlipOmega + DeltaSeconds * ((EngineTorqueNm - TorqueCandidateNm) / EngineInertia -
+                (TorqueCandidateNm - ReflectedRoadTorqueNm) / std::max(DrivenInertiaKgM2, 0.005f));
+        };
+
+        float SolvedTorqueNm = ClutchTorqueNm;
         if (ClutchLocked)
         {
-            // When locked, blend direct flywheel torque smoothly with elastic slip damping
-            ClutchTorqueNm = std::clamp(EngineTorqueNm + SlipOmega * 12.0f, -CapacityNm, CapacityNm);
+            // Locked: choose the torque that drives post-step slip to zero, clamped to plate capacity.
+            SolvedTorqueNm = (SlipOmega / std::max(DeltaSeconds, 1.0e-4f) +
+                EngineTorqueNm / EngineInertia + ReflectedRoadTorqueNm / std::max(DrivenInertiaKgM2, 0.005f)) /
+                InvInertiaSum;
         }
+        else
+        {
+            for (int Iter = 0; Iter < 4; ++Iter)
+            {
+                const float PostSlip = PredictPostStepSlip(SolvedTorqueNm);
+                const float SatValue = PostSlip / std::sqrt(PostSlip * PostSlip + BreakawayRadS * BreakawayRadS);
+                const float Residual = SolvedTorqueNm - CapacityNm * SatValue;
+                if (std::fabs(Residual) < 0.05f) break;
+                const float SatSlope = (BreakawayRadS * BreakawayRadS) /
+                    std::pow(PostSlip * PostSlip + BreakawayRadS * BreakawayRadS, 1.5f);
+                const float Derivative = 1.0f + CapacityNm * SatSlope * DeltaSeconds * InvInertiaSum;
+                SolvedTorqueNm -= Residual / std::max(Derivative, 1.0e-3f);
+            }
+        }
+        ClutchTorqueNm = std::clamp(SolvedTorqueNm, -CapacityNm, CapacityNm);
     }
     else
     {
@@ -3454,6 +3550,7 @@ void VehiclePhysicsRig::PublishReading(
                 auto&       R = Out.Corners[I];
                 R.InContact                 = W.InContact;
                 R.SuspensionCompressionM    = W.CompressionM;
+                R.TyreDeflectionM           = W.TyreDeflectionM;
                 R.SuspensionVelocityMps     = W.CompressionVelMps;
                 R.SpringForceNewtons        = W.SpringForceN;
                 R.DamperForceNewtons        = W.DamperForceN;

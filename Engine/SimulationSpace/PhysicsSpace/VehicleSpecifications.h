@@ -557,6 +557,8 @@ struct PacejkaTireSpecification
     float SmokeFullTempK            = 513.15f;  // [K]         - 240 degC dense billowing drift smoke saturation
     float IgnitionTempK             = 613.15f;  // [K]         - 340 degC rubber auto-ignition / burnout fire onset
     float BlowoutTempK              = 663.15f;  // [K]         - 390 degC structural carcass failure / blowout threshold
+    float VerticalStiffnessNPerM    = 220000.0f; // [N/m]      - Tyre carcass vertical stiffness (series compliance with the spring)
+    float VerticalDampingNsPerM     = 140.0f;   // [N*s/m]     - Tyre carcass vertical damping (kills joint-step ringing)
     float ColdGripFloor             = 0.84f;    // [-]         - Minimum grip when cold (20 degC)
     float InitialTreadDepthMm       = 5.5f;     // [mm]
     float WearRateMmPerMJ           = 0.0014f;  // [mm/MJ]

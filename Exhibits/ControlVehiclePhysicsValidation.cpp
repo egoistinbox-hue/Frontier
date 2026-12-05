@@ -227,6 +227,89 @@ bool ValidateControlVehicleFullSuite(const ControlVehicleBuildResult& Built)
     }
 
     //------------------------------------------------------------------------------------------------------------------
+    // 3B. STRAIGHT-LINE CRUISE RIDE STABILITY (phantom-bounce regression: implicit clutch + tyre compliance)
+    //------------------------------------------------------------------------------------------------------------------
+    {
+        PhysicsSimulationParameters Params {};
+        Params.GravityMps2 = { 0.0f, -9.80665f, 0.0f };
+        Params.FixedStepHz = 120.0f;
+        PhysicsExtension Physics(Params);
+        if (!CheckCondition(Physics.Initialize(), "PhysicsExtension initialized for straight-line cruise stability")) return false;
+
+        // Straight road assembled from 4 m segments with alternating 1.5 mm joint mismatch (real segmented roads).
+        for (int Seg = 0; Seg < 400; ++Seg)
+        {
+            RigidBodyDescriptor SegDesc {};
+            SegDesc.Shape.ShapeCategory = CollisionShapeCategory::Box;
+            SegDesc.Shape.HalfExtentsMeters = { 2.0f, 0.5f, 400.0f };
+            SegDesc.MotionCategory = RigidMotionCategory::Static;
+            SegDesc.PositionMeters = { (static_cast<float>(Seg) - 40.0f) * 4.0f + 2.0f, -0.5f + ((Seg % 2) ? 0.0015f : 0.0f), 0.0f };
+            SegDesc.CollisionChannel = 1u;
+            (void)Physics.IssueRigidBody(SegDesc);
+        }
+
+        VehicleRigSpecification Spec = VehiclePhysicsRig::ConstructSpecificationFromControlVehicle(ControlVehicleDef);
+        VehiclePhysicsRig Rig {};
+        if (!CheckCondition(Rig.Initialize(Physics, Spec, { 0.0f, SpawnY, 0.0f }), "Cruise stability rig initialized")) return false;
+        for (uint32_t Step = 0u; Step < 240u; ++Step) StepCouple(Physics, Rig, FixedDt);
+
+        float LoadMin[4] { 1.0e9f, 1.0e9f, 1.0e9f, 1.0e9f };
+        float LoadMax[4] { -1.0e9f, -1.0e9f, -1.0e9f, -1.0e9f };
+        float CompMin[4] { 1.0e9f, 1.0e9f, 1.0e9f, 1.0e9f };
+        float CompMax[4] { -1.0e9f, -1.0e9f, -1.0e9f, -1.0e9f };
+        float ChassisMinY = 1.0e9f;
+        float ChassisMaxY = -1.0e9f;
+        float MaxOmegaStep = 0.0f;
+        float PrevOmega[4] { 0.0f, 0.0f, 0.0f, 0.0f };
+        bool HavePrevOmega = false;
+        for (uint32_t Step = 0u; Step < 120u * 14u; ++Step)
+        {
+            // Throttle-only cruise control targeting 25 m/s (joint frequency is speed-dependent).
+            if ((Step % 15u) == 0u)
+            {
+                const auto Now = Rig.AcquireVehicleReading();
+                VehicleControlDirective Cruise {};
+                Cruise.Category = VehicleDirectiveCategory::DriverInput;
+                Cruise.ThrottleNormalized = std::clamp(0.30f + (25.0f - Now->GroundSpeedMps) * 0.02f, 0.0f, 0.85f);
+                (void)Rig.SubmitControlDirective(Cruise);
+            }
+            StepCouple(Physics, Rig, FixedDt);
+            if (Step < 120u * 8u) continue; // steady-state window: final 6 s
+            const auto R = Rig.AcquireVehicleReading();
+            ChassisMinY = std::min(ChassisMinY, R->WorldPositionMeters.Y);
+            ChassisMaxY = std::max(ChassisMaxY, R->WorldPositionMeters.Y);
+            for (uint32_t C = 0u; C < 4u; ++C)
+            {
+                LoadMin[C] = std::min(LoadMin[C], R->Corners[C].VerticalLoadNewtons);
+                LoadMax[C] = std::max(LoadMax[C], R->Corners[C].VerticalLoadNewtons);
+                CompMin[C] = std::min(CompMin[C], R->Corners[C].SuspensionCompressionM);
+                CompMax[C] = std::max(CompMax[C], R->Corners[C].SuspensionCompressionM);
+                if (HavePrevOmega) MaxOmegaStep = std::max(MaxOmegaStep, std::fabs(R->Corners[C].AngularVelocityRadS - PrevOmega[C]));
+                PrevOmega[C] = R->Corners[C].AngularVelocityRadS;
+            }
+            HavePrevOmega = true;
+        }
+        float WorstLoadSwingN = 0.0f;
+        float WorstCompSwingMm = 0.0f;
+        for (uint32_t C = 0u; C < 4u; ++C)
+        {
+            WorstLoadSwingN = std::max(WorstLoadSwingN, LoadMax[C] - LoadMin[C]);
+            WorstCompSwingMm = std::max(WorstCompSwingMm, (CompMax[C] - CompMin[C]) * 1000.0f);
+        }
+        const auto Cruise = Rig.AcquireVehicleReading();
+        std::printf("[INFO] Cruise 25 m/s on 1.5 mm-segmented road: chassisY p2p=%.2f mm, worst load swing=%.0f N, worst travel swing=%.2f mm, max wheel-speed step=%.3f rad/s, speed=%.1f km/h\n",
+            (ChassisMaxY - ChassisMinY) * 1000.0f, WorstLoadSwingN, WorstCompSwingMm, MaxOmegaStep, Cruise->SpeedKph);
+        if (!CheckCondition(Cruise->GroundSpeedMps > 20.0f, "Cruise stability run reached steady 25 m/s cruise")) return false;
+        if (!CheckCondition(MaxOmegaStep < 1.0f, "Driven wheel speed has no tick-to-tick sign-flip oscillation at cruise (implicit clutch)")) return false;
+        if (!CheckCondition(WorstLoadSwingN < 900.0f, "Wheel load swing on segmented straight road stays under 900 N (no phantom bumps)")) return false;
+        if (!CheckCondition(WorstCompSwingMm < 4.5f && (ChassisMaxY - ChassisMinY) < 0.003f,
+                "Suspension travel and chassis heave stay calm on a straight segmented road")) return false;
+
+        Rig.Finalize(Physics);
+        Physics.Finalize();
+    }
+
+    //------------------------------------------------------------------------------------------------------------------
     // 4. FORCED INDUCTION MATRIX: ROOTS / TWINSCREW / CENTRIFUGAL SUPERCHARGER + TWINCHARGED
     //------------------------------------------------------------------------------------------------------------------
     {

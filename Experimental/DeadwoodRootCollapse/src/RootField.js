@@ -1,39 +1,171 @@
-// RootField.js — live root entities: growth animation, mesh building, snapping, colliders.
-// Owns every root currently in the world. SpawnDirector decides *when/where*; this module
-// decides *how a root looks and grows*. Future C++ mirror: RootFieldComponent.
+// RootField.js — live root systems: eruption, growth reveal, snapping, colliders.
+// A "root" here is the whole branched system RootGenerator grew (primary + forked
+// daughters). Each strand gets its own tube mesh with an irregular lobed cross-section
+// (real roots are never round: 2–4 longitudinal lobes, ribbed, tapering to a point),
+// revealed tip-first in growth order — daughters only appear once growth reaches
+// their fork. SpawnDirector decides *when/where*; this module decides *how it looks
+// and collides*. Future C++ mirror: RootFieldComponent.
 
 import * as THREE from 'three';
-import { generateRootSpec, computeFrames, makeRng } from './RootGenerator.js';
+import { generateRootSpec, computeFrames, makeRng, noise1 } from './RootGenerator.js';
 
-const SIDES = 8;               // radial segments (9 verts with wrap)
-const MAX_RINGS = 30;
+const SIDES = 12;              // radial segments (13 verts with wrap) — enough for lobes
 const HULL_HEIGHT = 1.18;      // [m] segments whose top stays below this can hit the car body
-export const SNAP_RADIUS = 0.135; // [m] roots thinner than this snap instead of blocking
+export const SNAP_RADIUS = 0.135; // [m] strands thinner than this snap instead of blocking
 
-let barkTexture = null;
+let barkMaterial = null;
 export function getBarkMaterial() {
-  if (!barkTexture) {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
-    const g = c.getContext('2d');
-    g.fillStyle = '#6d4a2e'; g.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 900; i++) { // longitudinal bark streaks + speckle
-      const x = Math.random() * 256, y = Math.random() * 256, l = 12 + Math.random() * 60;
-      g.strokeStyle = Math.random() > 0.5 ? 'rgba(46,29,16,0.35)' : 'rgba(146,108,70,0.30)';
-      g.lineWidth = 1 + Math.random() * 2.2;
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 4, y + l); g.stroke();
-    }
-    barkTexture = new THREE.CanvasTexture(c);
-    barkTexture.wrapS = barkTexture.wrapT = THREE.RepeatWrapping;
+  if (barkMaterial) return barkMaterial;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#6d4a2e'; g.fillRect(0, 0, 256, 256);
+  // deep longitudinal fissures (wobbly dark cracks running along the root)
+  for (let i = 0; i < 46; i++) {
+    let x = Math.random() * 256; const dark = Math.random() > 0.35;
+    g.strokeStyle = dark ? 'rgba(38,22,11,0.55)' : 'rgba(150,112,72,0.35)';
+    g.lineWidth = dark ? 1.5 + Math.random() * 2.5 : 1 + Math.random() * 1.5;
+    g.beginPath(); g.moveTo(x, -10);
+    for (let y = 0; y <= 266; y += 22) { x += (Math.random() - 0.5) * 7; g.lineTo(x, y); }
+    g.stroke();
   }
-  return new THREE.MeshStandardMaterial({
-    map: barkTexture, vertexColors: true, roughness: 0.94, metalness: 0.0,
+  for (let i = 0; i < 2400; i++) { // speckle / lichen-ish dry flecks
+    g.fillStyle = Math.random() > 0.5 ? 'rgba(160,128,84,0.28)' : 'rgba(30,18,9,0.30)';
+    g.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2.5, 1 + Math.random() * 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  barkMaterial = new THREE.MeshStandardMaterial({
+    map: tex, bumpMap: tex, bumpScale: 0.7, vertexColors: true, roughness: 0.96, metalness: 0.0,
   });
+  return barkMaterial;
 }
 
-const moundGeo = new THREE.SphereGeometry(1, 10, 6);
+const moundGeo = new THREE.SphereGeometry(1, 11, 7);
+{ // make the heave mound lumpy, not a sphere
+  const p = moundGeo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const k = 1 + (noise1(i * 0.37) - 0.5) * 0.55;
+    p.setXYZ(i, p.getX(i) * k, p.getY(i) * (1 + (noise1(i * 0.91) - 0.5) * 0.4), p.getZ(i) * k);
+  }
+  moundGeo.computeVertexNormals();
+}
 const moundMat = new THREE.MeshStandardMaterial({ color: 0x4a3421, roughness: 1.0 });
 const burlGeo = new THREE.IcosahedronGeometry(1, 1);
 const burlMat = new THREE.MeshStandardMaterial({ color: 0x5d3f27, roughness: 0.95 });
+const clodGeo = new THREE.IcosahedronGeometry(0.09, 0);
+const clodMat = new THREE.MeshStandardMaterial({ color: 0x3d2a18, roughness: 1.0 });
+
+// One renderable strand: pre-allocated tube, rebuilt in place while it grows.
+class StrandMesh {
+  constructor(parentGroup, strand, worldOrigin, yawRot, material, seed) {
+    this.strand = strand;
+    this.frames = computeFrames(strand.pts);
+    this.seed = seed;
+    this.reveal = 0;               // [m] grown length so far
+    this.snapped = false;
+    this.snapAnim = 0;
+    this.lobeA = 1.5 + Math.floor(seed % 3);        // 2–3 longitudinal lobes
+    this.lobePhase = seed * 1.7;
+    this.lobePhase2 = seed * 4.3;
+
+    const rings = strand.pts.length;
+    const verts = rings * (SIDES + 1);
+    this.positions = new Float32Array(verts * 3);
+    this.colors = new Float32Array(verts * 3);
+    const uvs = new Float32Array(verts * 2);
+    const idx = [];
+    for (let i = 0; i < rings - 1; i++) for (let j = 0; j < SIDES; j++) {
+      const a = i * (SIDES + 1) + j, b = a + SIDES + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+    for (let i = 0; i < rings; i++)
+      for (let j = 0; j <= SIDES; j++) { uvs[(i * (SIDES + 1) + j) * 2] = j / SIDES; uvs[(i * (SIDES + 1) + j) * 2 + 1] = strand.cum[i] * 0.5; }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.setIndex(idx);
+    geo.setDrawRange(0, 0);
+    this.geo = geo;
+    this.mesh = new THREE.Mesh(geo, material);
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
+    this.mesh.frustumCulled = false;
+    parentGroup.add(this.mesh);
+
+    // Colliders for this strand in world space (built once; revealed by `d`).
+    this.worldPts = strand.pts.map((p) => p.clone().applyMatrix4(yawRot).add(worldOrigin));
+    this.colliders = [];
+    for (let i = 0; i < strand.pts.length - 1; i++) {
+      const r = (strand.radii[i] + strand.radii[i + 1]) * 0.5;
+      const yTop = Math.max(this.worldPts[i].y, this.worldPts[i + 1].y) + r;
+      if (yTop < HULL_HEIGHT && r > 0.045) {
+        this.colliders.push({
+          x1: this.worldPts[i].x, z1: this.worldPts[i].z,
+          x2: this.worldPts[i + 1].x, z2: this.worldPts[i + 1].z,
+          r, thin: r < SNAP_RADIUS, d: strand.cum[i + 1], strand: this,
+        });
+      }
+    }
+  }
+
+  // Rebuild tube vertices up to `reveal` metres of arc length.
+  rebuild(reveal, thicken) {
+    this.reveal = reveal;
+    const s = this.strand, frames = this.frames;
+    let rings = 0;
+    while (rings < s.pts.length && s.cum[rings] <= reveal) rings++;
+    rings = Math.max(2, rings);
+    // fractional tip: extend the last ring part-way to the next sample, pinched to a point
+    const tipT = rings < s.pts.length
+      ? Math.min(1, Math.max(0, (reveal - s.cum[rings - 1]) / Math.max(1e-5, s.cum[rings] - s.cum[rings - 1]))) : 1;
+    for (let i = 0; i < rings; i++) {
+      const isTip = i === rings - 1 && rings < s.pts.length;
+      const d = s.cum[i];
+      const r0 = s.radii[i] * thicken;
+      const ringNoise = 1 + (noise1(d * 2.9 + this.seed * 3.1) - 0.5) * 0.16;   // lumpy along length
+      const rib = 1 + 0.05 * Math.sin(d * 21.0 + this.seed) + 0.03 * Math.sin(d * 47.0 + this.seed * 2.0);
+      let cx = s.pts[i].x, cy = s.pts[i].y, cz = s.pts[i].z;
+      let N = frames.normals[i], B = frames.binormals[i];
+      if (isTip) { // pinch toward the next point: a growing pointed tip, not a flat cut
+        cx += (s.pts[i + 1].x - cx) * tipT; cy += (s.pts[i + 1].y - cy) * tipT; cz += (s.pts[i + 1].z - cz) * tipT;
+      }
+      const tipPinch = isTip ? (1 - tipT * 0.75) : 1;
+      const ground = Math.max(0, Math.min(1, (cy + 0.2) / 0.6));
+      const soilShade = 0.42 + 0.58 * ground;                                    // dark wet soil near ground
+      const dryShade = 0.82 + 0.30 * (d / Math.max(1, s.totalLen));              // drier/paler toward tip
+      const shade = soilShade * dryShade;
+      for (let j = 0; j <= SIDES; j++) {
+        const a = (j / SIDES) * Math.PI * 2;
+        // irregular cross-section: low-order lobes twisting slowly along the strand + rib
+        const lobe = 1
+          + 0.13 * Math.sin(a * this.lobeA + this.lobePhase + d * 1.35)
+          + 0.07 * Math.sin(a * (this.lobeA + 2) + this.lobePhase2 - d * 2.6)
+          + 0.05 * Math.sin(a * 5 + d * 6.0 + this.seed);
+        const rr = r0 * lobe * ringNoise * rib * tipPinch;
+        const vi = (i * (SIDES + 1) + j) * 3;
+        this.positions[vi]     = cx + (N.x * Math.cos(a) + B.x * Math.sin(a)) * rr;
+        this.positions[vi + 1] = cy + (N.y * Math.cos(a) + B.y * Math.sin(a)) * rr;
+        this.positions[vi + 2] = cz + (N.z * Math.cos(a) + B.z * Math.sin(a)) * rr;
+        this.colors[vi] = shade; this.colors[vi + 1] = shade * 0.90; this.colors[vi + 2] = shade * 0.78;
+      }
+    }
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.color.needsUpdate = true;
+    this.geo.setDrawRange(0, (rings - 1) * SIDES * 6);
+    this.geo.computeVertexNormals();
+    this.geo.computeBoundingSphere();
+  }
+
+  snap() {
+    if (this.snapped) return;
+    this.snapped = true;
+    this.snapAnim = 0;
+    this.colliders.length = 0;
+  }
+
+  dispose() { this.geo.dispose(); }
+}
 
 class RootInstance {
   constructor(scene, spec, origin, yaw, material, seed) {
@@ -44,114 +176,37 @@ class RootInstance {
     this.group.rotation.y = yaw;
     scene.add(this.group);
 
-    // World-space spine (for colliders) computed once; mesh geometry is local.
     const rot = new THREE.Matrix4().makeRotationY(yaw);
-    this.worldSpine = spec.spine.map((p) => p.clone().applyMatrix4(rot).add(origin));
-    this.frames = computeFrames(spec.spine);
-
-    this.state = 'warning';            // warning -> growing -> mature ( -> snapped )
-    this.age = 0;
-    this.warningDur = 0.65;
-    this.growDur = 1.15 + (seed % 7) * 0.13;
-    this.growLen = 0;                  // [m] currently revealed spine length
+    this.strands = spec.strands.map((s, i) =>
+      new StrandMesh(this.group, s, origin, rot, material, seed + i * 13.7));
     this.broken = false;
-    this.snapAnim = 0;
-    this.colliders = [];
-    this._rebuildColliders();
 
-    // Pre-allocated tube buffers (rebuilt in place while growing — like the reference, but twist-free).
-    const verts = MAX_RINGS * (SIDES + 1);
-    this.positions = new Float32Array(verts * 3);
-    this.colors = new Float32Array(verts * 3);
-    const uvs = new Float32Array(verts * 2);
-    const idx = [];
-    for (let i = 0; i < MAX_RINGS - 1; i++) {
-      for (let j = 0; j < SIDES; j++) {
-        const a = i * (SIDES + 1) + j, b = a + SIDES + 1;
-        idx.push(a, b, a + 1, a + 1, b, b + 1);
-      }
-    }
-    for (let i = 0; i < MAX_RINGS; i++)
-      for (let j = 0; j <= SIDES; j++) { uvs[(i * (SIDES + 1) + j) * 2] = j / SIDES; uvs[(i * (SIDES + 1) + j) * 2 + 1] = i * 0.55; }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geo.setIndex(idx);
-    this.geo = geo;
-    this.mesh = new THREE.Mesh(geo, material);
-    this.mesh.castShadow = true;
-    this.mesh.receiveShadow = true;
-    this.mesh.visible = false;
-    this.group.add(this.mesh);
+    this.state = 'warning';            // warning -> growing -> mature
+    this.age = 0;
+    this.warningDur = 0.7;
+    this.growDur = 1.25 + (seed % 7) * 0.12;
+    this.growP = 0;                    // eased growth progress [0,1]
 
-    // Base knuckle (burl) + soil mound that heaves up during the warning phase.
     this.burl = new THREE.Mesh(burlGeo, burlMat);
-    this.burl.visible = false;
+    this.burl.scale.setScalar(0.01);
     this.group.add(this.burl);
     this.mound = new THREE.Mesh(moundGeo, moundMat);
     this.mound.scale.set(0.01, 0.01, 0.01);
-    this.mound.position.y = -0.06;
+    this.mound.position.y = -0.05;
     this.group.add(this.mound);
-
-    // Tendrils as small pre-built tubes revealed by scale once the spine passes their attach point.
-    this.tendrilMeshes = spec.tendrils.map((t) => {
-      const tg = buildStaticTube(t.pts, t.r0, material);
-      tg.visible = false;
-      this.group.add(tg);
-      return { mesh: tg, attachT: t.attachT };
-    });
-  }
-
-  _rebuildColliders() {
-    this.colliders.length = 0;
-    if (this.broken) return;
-    const s = this.spec, w = this.worldSpine;
-    for (let i = 0; i < w.length - 1; i++) {
-      const tMid = ((s.cum[i] + s.cum[i + 1]) * 0.5) / s.totalLen;
-      const r = s.radiusAt(tMid);
-      const yTop = Math.max(w[i].y, w[i + 1].y) + r;
-      if (yTop < HULL_HEIGHT && r > 0.05) {
-        this.colliders.push({
-          x1: w[i].x, z1: w[i].z, x2: w[i + 1].x, z2: w[i + 1].z,
-          r, root: this, thin: r < SNAP_RADIUS, d: s.cum[i + 1], // revealed once growth passes this arc length
-        });
-      }
+    // dirt clods scattered by the eruption
+    this.clods = [];
+    const crng = makeRng(seed * 31 + 7);
+    for (let i = 0; i < 6; i++) {
+      const clod = new THREE.Mesh(clodGeo, clodMat);
+      const a = crng() * Math.PI * 2, r = 0.35 + crng() * 0.85;
+      clod.position.set(Math.cos(a) * r, 0.03, Math.sin(a) * r);
+      clod.rotation.set(crng() * 3, crng() * 3, crng() * 3);
+      clod.scale.setScalar(0.5 + crng() * 1.1);
+      clod.visible = false;
+      this.group.add(clod);
+      this.clods.push(clod);
     }
-  }
-
-  // Rebuild tube vertices up to revealed length. Cheap: only while growing.
-  _rebuildTube() {
-    const s = this.spec, frames = this.frames;
-    const reveal = Math.min(this.growLen, s.totalLen);
-    // find ring count by arc length
-    let rings = 1;
-    while (rings < s.spine.length && s.cum[rings] < reveal) rings++;
-    rings = Math.min(rings, MAX_RINGS);
-    const maturity = 0.45 + 0.55 * Math.min(1, this.age / (this.growDur * 1.6)); // thickens after emergence
-    for (let i = 0; i < rings; i++) {
-      const d = s.cum[i];
-      const t = d / s.totalLen;
-      const rib = 1.0 + 0.09 * Math.sin(d * 6.3 + this.seed) + 0.05 * Math.sin(d * 15.7 + this.seed * 2.0);
-      const r = s.radiusAt(t) * rib * maturity;
-      const c = s.spine[i], N = frames.normals[i], B = frames.binormals[i];
-      const ground = Math.max(0, Math.min(1, (c.y + 0.15) / 0.55));       // dark soil staining near ground
-      const shade = 0.45 + 0.55 * ground;
-      for (let j = 0; j <= SIDES; j++) {
-        const a = (j / SIDES) * Math.PI * 2;
-        const gnarl = 1.0 + 0.10 * Math.sin(a * 3 + d * 4.0 + this.seed);  // tri-lobed woody cross-section
-        const rr = r * gnarl;
-        const vi = (i * (SIDES + 1) + j) * 3;
-        this.positions[vi]     = c.x + (N.x * Math.cos(a) + B.x * Math.sin(a)) * rr;
-        this.positions[vi + 1] = c.y + (N.y * Math.cos(a) + B.y * Math.sin(a)) * rr;
-        this.positions[vi + 2] = c.z + (N.z * Math.cos(a) + B.z * Math.sin(a)) * rr;
-        this.colors[vi] = shade; this.colors[vi + 1] = shade * 0.92; this.colors[vi + 2] = shade * 0.82;
-      }
-    }
-    this.geo.attributes.position.needsUpdate = true;
-    this.geo.setDrawRange(0, Math.max(0, (rings - 1) * SIDES * 6));
-    this.geo.computeVertexNormals();
-    this.geo.computeBoundingSphere();
   }
 
   update(dt) {
@@ -159,74 +214,45 @@ class RootInstance {
     if (this.state === 'warning') {
       const k = Math.min(1, this.age / this.warningDur);
       const s = 0.55 + 0.5 * Math.sin(k * Math.PI * 3) * (1 - k);   // soil heave tremble
-      this.mound.scale.set(1.15 * s + 0.3, 0.34 * s + 0.05, 1.15 * s + 0.3);
-      if (k >= 1) { this.state = 'growing'; this.age = 0; this.mesh.visible = true; this.burl.visible = true; }
+      this.mound.scale.set(1.25 * s + 0.35, 0.36 * s + 0.05, 1.25 * s + 0.35);
+      if (k > 0.45) for (const c of this.clods) c.visible = true;   // clods breached the surface
+      if (k >= 1) { this.state = 'growing'; this.age = 0; }
       return;
     }
     if (this.state === 'growing') {
       const raw = Math.min(1, this.age / this.growDur);
-      const ease = 1 - Math.pow(1 - raw, 2.2);                       // fast burst, settling tip
-      this.growLen = ease * this.spec.totalLen;
-      this._rebuildTube();
-      const br = this.spec.baseRadius * (0.5 + 0.5 * raw) * 1.3;
-      this.burl.scale.set(br, br * 0.7, br);
-      for (const t of this.tendrilMeshes) {
-        const on = raw > t.attachT;
-        t.mesh.visible = on;
-        if (on) { const k = Math.min(1, (raw - t.attachT) * 4); t.mesh.scale.setScalar(0.3 + 0.7 * k); }
+      this.growP = 1 - Math.pow(1 - raw, 2.0);                     // fast burst, settling tips
+      const thicken = 0.55 + 0.45 * Math.min(1, raw * 1.5);        // strands thicken as they mature
+      const mainLen = this.spec.totalLen;
+      for (const sm of this.strands) {
+        const startP = sm.strand.attachT * 0.82;                   // daughters fork off in growth order
+        const localP = Math.max(0, Math.min(1, (this.growP - startP) / Math.max(0.05, 1 - startP)));
+        if (localP > 0) sm.rebuild(localP * sm.strand.totalLen, thicken);
       }
-      if (raw >= 1) { this.state = 'mature'; this._rebuildTube(); this._rebuildColliders(); }
-    } else if (this.state === 'snapped') {
-      this.snapAnim += dt;
-      const k = Math.min(1, this.snapAnim / 0.55);
-      this.group.rotation.x = 0.35 * k;                              // limp tip-over
-      this.group.position.y = -0.16 * k;
-      if (k >= 1) this.state = 'dead';
+      const br = this.spec.baseRadius * (0.45 + 0.55 * raw) * 1.25;
+      this.burl.scale.set(br, br * 0.65, br);
+      this.mound.scale.multiplyScalar(Math.max(0.90, 1 - dt * 0.7)); // mound settles back
+      if (raw >= 1) this.state = 'mature';
+    }
+    // snapped strands slump (each strand independently)
+    for (const sm of this.strands) {
+      if (sm.snapped && sm.snapAnim < 1) {
+        sm.snapAnim = Math.min(1, sm.snapAnim + dt / 0.5);
+        // rotate the strand mesh around its base is wrong for forks; sink+tilt slightly instead
+        sm.mesh.position.y = -0.13 * sm.snapAnim;
+        sm.mesh.rotation.x = 0.22 * sm.snapAnim;
+      }
     }
   }
 
-  snap() {
-    if (this.broken) return;
-    this.broken = true;
-    this.state = 'snapped';
-    this.snapAnim = 0;
-    this.colliders.length = 0;
-  }
+  // A thin strand was hit hard: it snaps (called from Collision via the segment).
+  snapStrand(sm) { sm.snap(); }
 
-  get alive() { return this.state !== 'dead'; }
+  get alive() { return true; } // roots are recycled by distance, not by snap state
   dispose(scene) {
     scene.remove(this.group);
-    this.geo.dispose();
-    for (const t of this.tendrilMeshes) t.mesh.geometry.dispose();
+    for (const sm of this.strands) sm.dispose();
   }
-}
-
-function buildStaticTube(pts, r0, material) {
-  const frames = computeFrames(pts);
-  const rings = pts.length, pos = [], col = [], uv = [], idx = [];
-  for (let i = 0; i < rings; i++) {
-    const t = i / (rings - 1);
-    const r = r0 * (1 - t * 0.8) + 0.008;
-    for (let j = 0; j <= SIDES; j++) {
-      const a = (j / SIDES) * Math.PI * 2;
-      pos.push(
-        pts[i].x + (frames.normals[i].x * Math.cos(a) + frames.binormals[i].x * Math.sin(a)) * r,
-        pts[i].y + (frames.normals[i].y * Math.cos(a) + frames.binormals[i].y * Math.sin(a)) * r,
-        pts[i].z + (frames.normals[i].z * Math.cos(a) + frames.binormals[i].z * Math.sin(a)) * r);
-      col.push(0.5, 0.46, 0.4); uv.push(j / SIDES, i * 0.4);
-    }
-  }
-  for (let i = 0; i < rings - 1; i++) for (let j = 0; j < SIDES; j++) {
-    const a = i * (SIDES + 1) + j, b = a + SIDES + 1; idx.push(a, b, a + 1, a + 1, b, b + 1);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, material);
-  m.castShadow = true;
-  return m;
 }
 
 export class RootField {
@@ -245,22 +271,11 @@ export class RootField {
     return root;
   }
 
-  spawnTangle(x, z) {
-    const arms = 3 + Math.floor(Math.random() * 2);
-    const spawned = [];
-    for (let i = 0; i < arms; i++) {
-      const kind = i === 0 ? 'arc' : 'crawler';
-      spawned.push(this.spawn(kind, x + (Math.random() - 0.5) * 1.2, z + (Math.random() - 0.5) * 1.2,
-        (i / arms) * Math.PI * 2 + Math.random() * 0.7));
-    }
-    return spawned;
-  }
-
   update(dt, carZ) {
     for (let i = this.roots.length - 1; i >= 0; i--) {
       const r = this.roots[i];
       r.update(dt);
-      if (!r.alive || r.group.position.z > carZ + 42) {  // behind the car: recycle
+      if (r.group.position.z > carZ + 42) {  // behind the car: recycle
         r.dispose(this.scene);
         this.roots.splice(i, 1);
       }
@@ -270,8 +285,12 @@ export class RootField {
   collectColliders(out) {
     out.length = 0;
     for (const r of this.roots) {
-      const revealed = r.state === 'mature' ? Infinity : r.growLen;
-      for (const c of r.colliders) if (c.d <= revealed) out.push(c);
+      if (r.state === 'warning') continue;
+      for (const sm of r.strands) {
+        if (sm.snapped) continue;
+        const revealed = r.state === 'mature' ? Infinity : sm.reveal;
+        for (const c of sm.colliders) if (c.d <= revealed) { c.root = r; out.push(c); }
+      }
     }
     return out;
   }

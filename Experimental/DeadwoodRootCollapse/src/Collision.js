@@ -30,9 +30,9 @@ export function resolveCollisions(car, colliders, events) {
         const vn = car.vx * nx + car.vz * nz;
         const approach = -vn; // > 0 when moving into the root
 
-        if (seg.thin && approach > 2.2 && seg.root) {
-          // Thin rootlet snaps instead of blocking (reference mechanic, kept).
-          seg.root.snap();
+        if (seg.thin && approach > 2.2 && seg.strand) {
+          // Thin strand snaps off its parent instead of blocking the car.
+          seg.strand.snap();
           events.push({ nx, nz, strength: approach * 0.25, snappedRoot: seg.root });
           continue;
         }

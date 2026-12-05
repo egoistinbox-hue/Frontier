@@ -81,7 +81,7 @@ const events = [];
 function resetToCheckpoint() {
   car.reset(0, checkpointZ);
   field.clearRadius(0, checkpointZ - 6, 30);
-  director.nextChunkZ = checkpointZ - 30;
+  director.reset(car);
   stuck = false; stuckTime = 0;
   banner.style.display = 'none';
 }
@@ -162,7 +162,7 @@ function frame() {
   pressureBar.style.width = `${Math.min(100, director.slowTime / 2.2 * 100)}%`;
   warn.style.display = director.pressureActive && !stuck ? 'block' : 'none';
 
-  // Collider debug draw
+  // Collider debug draw (+ predicted path the director is targeting)
   if (debugOn) {
     const pos = debugGeo.attributes.position.array;
     let w = 0;
@@ -170,6 +170,12 @@ function frame() {
       if (w >= pos.length - 6) break;
       pos[w++] = c.x1; pos[w++] = 0.35; pos[w++] = c.z1;
       pos[w++] = c.x2; pos[w++] = 0.35; pos[w++] = c.z2;
+    }
+    const pred = director.lastPrediction;
+    for (let i = 1; i < pred.length; i++) {
+      if (w >= pos.length - 6) break;
+      pos[w++] = pred[i - 1].x; pos[w++] = 0.6; pos[w++] = pred[i - 1].z;
+      pos[w++] = pred[i].x; pos[w++] = 0.6; pos[w++] = pred[i].z;
     }
     debugGeo.setDrawRange(0, w / 3);
     debugGeo.attributes.position.needsUpdate = true;

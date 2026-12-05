@@ -27,25 +27,31 @@ you. Get fully caged at walking pace and **the roots have you** (press `R`).
 
 1. **Collision that wasn't felt** — the reference registered 3 obstacle *spheres* per branch,
    sampled at fixed fractions and silently parked 25 m underground when out of hull height.
-   Here every spine segment below hull height (1.18 m) becomes a **capsule collider**, revealed
+   Here every strand segment below hull height (1.18 m) becomes a **capsule collider**, revealed
    progressively as the root grows, resolved with a two-circle car solver (push-out + tangential
    slide + impact events). Overhead arch spans don't collide; their pillars do.
-2. **Terrible root shapes** — the reference branches were formula tubes (arch/hook/twist sine
-   curves, 7 sides, gnarl = one sine). Here spines are parametric per archetype with layered
-   wander, the tube uses **twist-free parallel-transport frames**, tri-lobed gnarl cross-sections,
-   ribbed radius modulation, base flare + ground soil-stain vertex darkening, and 2–3 feeder
-   tendrils per root.
-3. **No pressure** — the reference maze was static dressing around a corridor. Here difficulty
-   ramps (gap 6.6 m → 3.2 m, 2 → 5 eruptions/chunk, more tangles), and dawdling triggers ring
-   eruptions around the car until it is genuinely stuck.
+2. **Fake root shapes** — formula tubes (sine arches/hooks) never look like roots, no matter
+   how much gnarl you modulate onto them. Here roots are **grown, not drawn**: a tip advances
+   as a persistent random walk under gravity/surface biases, **forks** into Murray-thinned
+   daughters (and grand-daughters) at nodes, tapers continuously to a pointed tip, and flares
+   at the soil line. Rendering adds irregular 2–3-lobed cross-sections, longitudinal fissure
+   bark (map + bump), per-ring lump noise, soil-stain→dry-tip colour grading, and a pointed
+   growing tip — daughters appear only when growth reaches their fork, and snap individually.
+3. **Random spawning** — roots used to erupt at random corridor positions around a wandering
+   "gap". Now the `SpawnDirector` **predicts the player's path** (bicycle extrapolation of
+   heading + steering, decaying with distance) and erupts roots *on it*: surface roots crossing
+   the line, arches gating over it, riser pillars planted in it — alternating sides so you must
+   weave, at a lookahead timed so the eruption finishes just as you arrive.
+4. **No pressure** — difficulty ramps spawn cadence (1.30 s → 0.58 s), and dawdling triggers
+   ring eruptions around the car until it is genuinely stuck.
 
 ## Module map (the C++ port contract)
 
 | File | Responsibility | Future C++ mirror |
 |---|---|---|
-| `src/RootGenerator.js` | Pure shape data: spine, radius profile, tendrils, collider arc-lengths. Deterministic per seed. | `RootGenerator` (same inputs/outputs) |
-| `src/RootField.js` | Live roots: warning heave → growth reveal → maturity, snapping, collider extraction, recycling. | `RootFieldComponent` |
-| `src/SpawnDirector.js` | **Efficient triggering**: chunk-boundary crossings + slow-player pressure timer. No per-frame world scans. | Trigger volume + timer component |
+| `src/RootGenerator.js` | Stochastic root growth: tip random-walk + biases, forking strands, taper/flare, resampled centerlines. Deterministic per seed. | `RootGenerator` (same inputs/outputs) |
+| `src/RootField.js` | Live root systems: warning heave → tip-first growth reveal per strand, per-strand snapping, collider extraction, recycling. | `RootFieldComponent` |
+| `src/SpawnDirector.js` | **Path-targeted triggering**: bicycle-model path prediction + spawn patterns on the line; slow-player pressure timer. No world scans. | Predictor fed by the vehicle rig reading |
 | `src/Collision.js` | Capsule-vs-circle resolution, thin-root snap rule. | Physics query + solver |
 | `src/Vehicle.js` | Arcade stand-in for the ControlVehicle rig. | Real `VehiclePhysicsRig` |
 | `src/World.js` | Dirt corridor, snags, light/fog. | Level environment |

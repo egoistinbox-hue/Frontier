@@ -185,7 +185,39 @@ class StrandMesh {
   dispose() { this.geo.dispose(); }
 }
 
-class RootInstance {
+// How high the root surface is at a ground point (for lifting the vehicle).
+// Only revealed, un-snapped, low (<=1 m) strand sections count — arch crests
+// overhead must not levitate the car. Returns top-of-root height [m], 0 if none.
+export function sampleRootHeight(roots, x, z) {
+  let best = 0;
+  for (const r of roots) {
+    if (r.state === 'warning') continue;
+    if (Math.abs(r.group.position.x - x) > 19 || Math.abs(r.group.position.z - z) > 19) continue;
+    for (const sm of r.strands) {
+      if (sm.snapped) continue;
+      const pts = sm.worldPts, strand = sm.strand;
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (strand.cum[i + 1] > sm.reveal) continue;      // not grown yet
+        const ax = pts[i].x, az = pts[i].z, bx = pts[i + 1].x, bz = pts[i + 1].z;
+        const dx = bx - ax, dz = bz - az;
+        const len2 = dx * dx + dz * dz || 1e-6;
+        let t = ((x - ax) * dx + (z - az) * dz) / len2;
+        t = Math.max(0, Math.min(1, t));
+        const px = ax + dx * t, pz = az + dz * t;
+        const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+        if (d2 > 1.0) continue;                            // within ~1 m of the strand
+        const y = pts[i].y + (pts[i + 1].y - pts[i].y) * t;
+        if (y > 1.0) continue;                             // overhead arch: no lift
+        const rad = strand.radii[i] + (strand.radii[i + 1] - strand.radii[i]) * t;
+        const h = y + rad * 0.92;
+        if (h > best) best = h;
+      }
+    }
+  }
+  return best;
+}
+
+export class RootInstance {
   constructor(scene, spec, origin, yaw, material, seed) {
     this.spec = spec;
     this.seed = seed;
@@ -307,6 +339,10 @@ export class RootField {
       }
     }
   }
+
+  // Root-surface height under a point — a root growing beneath the vehicle
+  // picks it up (the car rides onto the root) instead of clipping through.
+  surfaceHeightAt(x, z) { return sampleRootHeight(this.roots, x, z); }
 
   collectColliders(out) {
     out.length = 0;

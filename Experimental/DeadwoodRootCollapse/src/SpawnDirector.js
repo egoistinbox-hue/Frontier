@@ -24,6 +24,7 @@ export class SpawnDirector {
     this.trail = [];
     this.lastTrailX = 0; this.lastTrailZ = 6;
     this.lastSpawnCarX = null; this.lastSpawnCarZ = null;  // travelled-distance gate
+    this.recentSpawns = [];               // density gate memory (last 8 origins)
     this.lastPrediction = [];
     this.rngState = 987654321;
   }
@@ -39,6 +40,7 @@ export class SpawnDirector {
     this.trail.length = 0;
     this.lastTrailX = car.x; this.lastTrailZ = car.z;
     this.lastSpawnCarX = null;
+    this.recentSpawns.length = 0;
     this.spawnTimer = 0.8;
     this.slowTime = 0; this.pressureActive = false;
   }
@@ -96,8 +98,9 @@ export class SpawnDirector {
       const travelled = this.lastSpawnCarX === null ? Infinity
         : Math.hypot(car.x - this.lastSpawnCarX, car.z - this.lastSpawnCarZ);
       if (travelled >= 12 && this.field.count < diff.cap && distance > 4) {
-        this.spawnOnPath(car);
-        this.lastSpawnCarX = car.x; this.lastSpawnCarZ = car.z;
+        if (this.spawnOnPath(car)) {   // density gate inside may veto this one
+          this.lastSpawnCarX = car.x; this.lastSpawnCarZ = car.z;
+        }
       }
     }
 
@@ -109,7 +112,7 @@ export class SpawnDirector {
         this.pressureTimer -= dt;
         if (this.pressureTimer <= 0) {
           this.pressureTimer = 3.4;
-          if (this.field.countWithin(car.x, car.z, 13) < 6) this.spawnPressure(car);
+          if (this.field.countWithin(car.x, car.z, 13) < 4) this.spawnPressure(car);
         }
       }
     } else {
@@ -118,7 +121,18 @@ export class SpawnDirector {
     }
   }
 
-  // One hunting system targeted at the predicted path.
+  // Density gate: never stack systems in one place — veto if established roots
+  // already crowd the candidate origin or a recent spawn landed close by.
+  tooCrowded(x, z) {
+    if (this.field.countWithin && this.field.countWithin(x, z, 14) >= 2) return true;
+    for (const s of this.recentSpawns) {
+      if (Math.hypot(s.x - x, s.z - z) < 13) return true;
+    }
+    return false;
+  }
+
+  // One hunting system targeted at the predicted path. Returns false if the
+  // density gate vetoed it (caller then retries on the next tick).
   spawnOnPath(car) {
     const speed = Math.abs(car.speed);
     // Spawn well ahead of the vehicle (like the original demo): eruption +
@@ -134,28 +148,38 @@ export class SpawnDirector {
     const side = this.weaveSide;
     const food = { x: p.x + tx * 2.5, z: p.z + tz * 2.5 };   // just past the line: roots overshoot across it
 
+    let kind, x, z, yaw, seek = food;
     const roll = this.rng();
     if (roll < 0.15) {
       // CROWN: wakes beside the path; hunter roots reach across your line.
+      kind = 'crown';
       const off = 6.0 + this.rng() * 4.0;
-      const x = p.x + px * off * side + tx * (this.rng() - 0.5) * 7;
-      const z = p.z + pz * off * side + tz * (this.rng() - 0.5) * 7;
-      this.field.spawn('crown', this.clampX(x), z, this.rng() * Math.PI * 2, food);
+      x = p.x + px * off * side + tx * (this.rng() - 0.5) * 7;
+      z = p.z + pz * off * side + tz * (this.rng() - 0.5) * 7;
+      yaw = this.rng() * Math.PI * 2;
     } else if (roll < 0.85) {
       // GATE: an arch erupts with its drive-under crown over your line —
       // pillars flank the path, the crest clears the car.
+      kind = 'arch'; seek = null;
       const back = 2.7 + this.rng() * 1.5;
-      const x = p.x - px * back * side + tx * (this.rng() - 0.5) * 3;
-      const z = p.z - pz * back * side + tz * (this.rng() - 0.5) * 3;
-      const yawAcross = Math.atan2(px * side, pz * side);
-      this.field.spawn('arch', this.clampX(x), z, yawAcross + (this.rng() - 0.5) * 0.4, null);
+      x = p.x - px * back * side + tx * (this.rng() - 0.5) * 3;
+      z = p.z - pz * back * side + tz * (this.rng() - 0.5) * 3;
+      yaw = Math.atan2(px * side, pz * side) + (this.rng() - 0.5) * 0.4;
     } else {
       // SEEKER: one thick hungry root creeping in from further out, aimed at you.
+      kind = 'seeker';
       const off = 9.5 + this.rng() * 5.0;
-      const x = p.x + px * off * side + tx * (3 + this.rng() * 6);
-      const z = p.z + pz * off * side + tz * (3 + this.rng() * 6);
-      this.field.spawn('seeker', this.clampX(x), z, this.rng() * Math.PI * 2, food);
+      x = p.x + px * off * side + tx * (3 + this.rng() * 6);
+      z = p.z + pz * off * side + tz * (3 + this.rng() * 6);
+      yaw = this.rng() * Math.PI * 2;
     }
+
+    x = this.clampX(x);
+    if (this.tooCrowded(x, z)) return false;
+    this.field.spawn(kind, x, z, yaw, seek);
+    this.recentSpawns.push({ x, z });
+    if (this.recentSpawns.length > 8) this.recentSpawns.shift();
+    return true;
   }
 
   clampX(x) { return Math.max(-this.half + 0.5, Math.min(this.half - 0.5, x)); }

@@ -6,6 +6,8 @@
 import { generateRootSpec, makeRng } from '../src/RootGenerator.js';
 import { resolveCollisions } from '../src/Collision.js';
 import { SpawnDirector } from '../src/SpawnDirector.js';
+import * as THREE from 'three';
+const awaitImportRootField = await import('../src/RootField.js');
 
 let fail = 0;
 const check = (ok, msg) => { console.log(ok ? 'OK  ' : 'BAD ', msg); if (!ok) fail++; };
@@ -149,7 +151,7 @@ check(spawns.filter((s) => s.kind === 'arch').every((s) => Math.abs(s.x - 2) < 8
   const kinds = [];
   const d3 = new SpawnDirector({ count: 0, countWithin: () => 0, spawn(k) { kinds.push(k); } });
   const c = { x: 0, z: -200, heading: Math.PI, speed: 15, steerVis: 0 };
-  for (let i = 0; i < 80; i++) d3.spawnOnPath(c);
+  for (let i = 0; i < 80; i++) { d3.spawnOnPath(c); c.z -= 20; }  // keep driving: origins must not stack
   const archFrac = kinds.filter((k) => k === 'arch').length / kinds.length;
   check(archFrac >= 0.55 && archFrac <= 0.85, `spawn mix is arch-led (arch ${(archFrac * 100).toFixed(0)}% of ${kinds.length})`);
 }
@@ -167,6 +169,28 @@ check(spawns.filter((s) => s.kind === 'arch').every((s) => Math.abs(s.x - 2) < 8
     }
   }
   check(low / tot < 0.08, `rise gate: only ${(100 * low / tot).toFixed(1)}% of mid-strand points stay low across 60 systems`);
+}
+
+// ── Lift: a root under the car picks it up; density gate vetoes stacking ─────
+{
+  const { RootInstance, sampleRootHeight } = awaitImportRootField;
+  const spec = generateRootSpec(makeRng(99), 'crown', { x: 4, z: 8 });
+  const fakeScene = { add() {} };
+  const inst = new RootInstance(fakeScene, spec, new THREE.Vector3(0, 0, 0), 0, undefined, 5);
+  for (let i = 0; i < 14; i++) inst.update(0.5);   // through warning + growth to maturity
+  const hNear = sampleRootHeight([inst], 0.4, 0.4);
+  const hFar = sampleRootHeight([inst], 40, 40);
+  check(hNear > 0.25, `root surface lifts near the crown (h=${hNear.toFixed(2)} m)`);
+  check(hFar === 0, 'no phantom lift away from roots');
+
+  let spawned = 0;
+  const crowdedField = { count: 0, countWithin: () => 5, spawn() { spawned++; } };
+  const dCrowd = new SpawnDirector(crowdedField);
+  const c = { x: 0, z: -200, heading: Math.PI, speed: 15, steerVis: 0 };
+  check(dCrowd.spawnOnPath(c) === false && spawned === 0, 'density gate vetoes spawning into a crowded spot');
+  const openField = { count: 0, countWithin: () => 0, spawn() { spawned++; } };
+  const dOpen = new SpawnDirector(openField);
+  check(dOpen.spawnOnPath(c) === true && spawned === 1, 'density gate allows spawning into open ground');
 }
 
 console.log(fail === 0 ? 'ALL LOGIC TESTS PASSED' : `FAILURES: ${fail}`);

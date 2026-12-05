@@ -13,6 +13,9 @@ export class Vehicle {
     this.steerVis = 0;
     this.yawKick = 0;
     this.wheelSpin = 0;
+    this.liftY = 0;              // root growing underneath picks the car up
+    this.liftPitch = 0;
+    this.liftRoll = 0;
     this.circles = [{ x: 0, z: 0, r: 0.98 }, { x: 0, z: 0, r: 0.98 }];
     this.syncCircles();
     this.mesh = buildCarMesh();
@@ -78,6 +81,18 @@ export class Vehicle {
     this.updateMesh(dt);
   }
 
+  // Roots under the car lift it: ride up onto the root surface (smoothed),
+  // pitching/rolling with the height difference across the four contact patches.
+  setLift(hF, hR, hL, hRt, dt) {
+    const targetY = Math.max(hF, hR, hL, hRt) * 0.94;
+    const k = Math.min(1, dt * 6.5);
+    this.liftY += (targetY - this.liftY) * k;
+    const pitch = THREE.MathUtils.clamp(Math.atan2(hF - hR, 2.04), -0.45, 0.45);
+    const roll = THREE.MathUtils.clamp(Math.atan2(hL - hRt, 1.7), -0.45, 0.45);
+    this.liftPitch += (pitch - this.liftPitch) * k;
+    this.liftRoll += (roll - this.liftRoll) * k;
+  }
+
   applyImpact(ev) {
     // Scrub velocity into the root, add a yaw kick proportional to offset of the hit.
     const scrub = Math.min(0.55, 0.10 + ev.strength * 0.02);
@@ -93,24 +108,26 @@ export class Vehicle {
   reset(x, z) {
     this.x = x; this.z = z; this.heading = Math.PI;
     this.vx = 0; this.vz = 0; this.speed = 0; this.yawKick = 0;
+    this.liftY = 0; this.liftPitch = 0; this.liftRoll = 0;
     this.syncCircles();
     this.updateMesh(0);
   }
 
   updateMesh() {
-    this.mesh.position.set(this.x, 0, this.z);
+    this.mesh.position.set(this.x, this.liftY, this.z);
     const f0 = this.forward();
     this.mesh.rotation.y = Math.atan2(-f0.x, -f0.z); // mesh nose is local -Z
+    this.mesh.rotation.x = this.liftPitch;           // nose up/down over roots
     const w = this.mesh.userData.wheels;
     if (w) {
       for (const wheel of w) wheel.rotation.x = this.wheelSpin;
       if (w[0]) w[0].parent.rotation.y = this.steerVis * 0.9;
       if (w[1]) w[1].parent.rotation.y = this.steerVis * 0.9;
     }
-    // body roll/pitch flavour from lateral slide + accel
+    // body roll flavour from lateral slide + root-lift roll
     const fwd = this.forward();
     const latV = this.vx * fwd.z - this.vz * fwd.x;
-    this.mesh.rotation.z = THREE.MathUtils.clamp(latV * 0.012, -0.06, 0.06);
+    this.mesh.rotation.z = THREE.MathUtils.clamp(latV * 0.012, -0.06, 0.06) + this.liftRoll;
   }
 }
 

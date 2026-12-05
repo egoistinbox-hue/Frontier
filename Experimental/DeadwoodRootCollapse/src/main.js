@@ -118,6 +118,18 @@ function frame() {
     }
   }
 
+  // Root lift: a root growing under the car picks it up (ride onto it).
+  {
+    const f = car.forward();
+    const rx = -f.z, rz = f.x;   // right vector
+    const hF = field.surfaceHeightAt(car.circles[0].x, car.circles[0].z);
+    const hR = field.surfaceHeightAt(car.circles[1].x, car.circles[1].z);
+    const hL = field.surfaceHeightAt(car.x - rx * 0.85, car.z - rz * 0.85);
+    const hRt = field.surfaceHeightAt(car.x + rx * 0.85, car.z + rz * 0.85);
+    car.setLift(hF, hR, hL, hRt, dt);
+    car.updateMesh(0);
+  }
+
   // Checkpoints + best distance
   const distance = Math.max(0, -car.z + 6);
   if (-car.z > -checkpointZ + 150) checkpointZ = car.z + 2;

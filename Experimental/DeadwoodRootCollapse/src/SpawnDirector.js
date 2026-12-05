@@ -13,14 +13,14 @@
 // the vehicle rig's reading.
 
 export class SpawnDirector {
-  constructor(field, corridorHalfWidth = 16) {
+  constructor(field, trees = null, corridorHalfWidth = 16) {
     this.field = field;
+    this.trees = trees;                 // FallingTreeField (optional)
+    this.lastTreeDist = -120;           // [m] distance of the last tree event
+    this.treeVariantCursor = 0;
     this.half = corridorHalfWidth;
     this.spawnTimer = 1.0;
     this.weaveSide = 1;
-    this.slowTime = 0;
-    this.pressureTimer = 0;
-    this.pressureActive = false;
     this.trail = [];
     this.lastTrailX = 0; this.lastTrailZ = 6;
     this.lastSpawnCarX = null; this.lastSpawnCarZ = null;  // travelled-distance gate
@@ -42,7 +42,6 @@ export class SpawnDirector {
     this.lastSpawnCarX = null;
     this.recentSpawns.length = 0;
     this.spawnTimer = 0.8;
-    this.slowTime = 0; this.pressureActive = false;
   }
 
   difficulty(distance) {
@@ -98,27 +97,21 @@ export class SpawnDirector {
       const travelled = this.lastSpawnCarX === null ? Infinity
         : Math.hypot(car.x - this.lastSpawnCarX, car.z - this.lastSpawnCarZ);
       if (travelled >= 12 && this.field.count < diff.cap && distance > 4) {
-        if (this.spawnOnPath(car)) {   // density gate inside may veto this one
+        // Occasionally the event is a FALLING TREE instead of roots: staged far
+        // ahead, it crashes across the path as the car closes in.
+        if (this.trees && distance - this.lastTreeDist > 110 && this.rng() < 0.30) {
+          if (this.spawnTreeOnPath(car)) {
+            this.lastTreeDist = distance;
+            this.lastSpawnCarX = car.x; this.lastSpawnCarZ = car.z;
+          }
+        } else if (this.spawnOnPath(car)) {   // density gate inside may veto this one
           this.lastSpawnCarX = car.x; this.lastSpawnCarZ = car.z;
         }
       }
     }
 
-    // (b) Pressure: crawling lets seekers close in on the car itself.
-    if (Math.abs(car.speed) < 3.0 && distance > 25) {
-      this.slowTime += dt;
-      if (this.slowTime > 2.2) {
-        this.pressureActive = true;
-        this.pressureTimer -= dt;
-        if (this.pressureTimer <= 0) {
-          this.pressureTimer = 3.4;
-          if (this.field.countWithin(car.x, car.z, 13) < 4) this.spawnPressure(car);
-        }
-      }
-    } else {
-      this.slowTime = Math.max(0, this.slowTime - dt * 1.6);
-      if (this.slowTime <= 0) this.pressureActive = false;
-    }
+    // NOTE: no stop-triggered pressure — root pressure means roots spawning
+    // AHEAD on the track blocking the path (the hunt spawns above), per design.
   }
 
   // Density gate: never stack systems in one place — veto if established roots
@@ -182,14 +175,27 @@ export class SpawnDirector {
     return true;
   }
 
+  // Stage a tree beside the predicted path, aimed to fall across it.
+  spawnTreeOnPath(car) {
+    const speed = Math.abs(car.speed);
+    const look = Math.max(52, Math.min(88, speed * 4.2)) + (this.rng() - 0.5) * 10;
+    const pred = this.predictPath(car, 110);
+    const p = this.pathPointAt(pred, look);
+    let tx = p.tx, tz = p.tz;
+    const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+    const px = -tz, pz = tx;
+    if (this.rng() < 0.7) this.weaveSide *= -1;
+    const side = this.weaveSide;
+    // butt planted off the drive line; crown crashes across it, gap at the far end
+    const off = 7.5 + this.rng() * 3.0;
+    const x = this.clampX(p.x + px * off * side + tx * (this.rng() - 0.5) * 5);
+    const z = p.z + pz * off * side + tz * (this.rng() - 0.5) * 5;
+    const fx = -px * side + tx * 0.22, fz = -pz * side + tz * 0.22;
+    const fl = Math.hypot(fx, fz) || 1;
+    const tree = this.trees.spawn(x, z, { x: fx / fl, z: fz / fl }, this.treeVariantCursor++);
+    return !!tree;
+  }
+
   clampX(x) { return Math.max(-this.half + 0.5, Math.min(this.half - 0.5, x)); }
 
-  spawnPressure(car) {
-    // A seeker wakes near a dawdling car and grows straight at it.
-    const a = this.rng() * Math.PI * 2;
-    const r = 7.5 + this.rng() * 2.5;
-    const x = car.x + Math.cos(a) * r;
-    const z = car.z + Math.sin(a) * r;
-    this.field.spawn('seeker', this.clampX(x), z, this.rng() * Math.PI * 2, { x: car.x, z: car.z });
-  }
 }

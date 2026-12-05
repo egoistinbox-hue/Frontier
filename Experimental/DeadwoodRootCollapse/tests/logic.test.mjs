@@ -193,5 +193,35 @@ check(spawns.filter((s) => s.kind === 'arch').every((s) => Math.abs(s.x - 2) < 8
   check(dOpen.spawnOnPath(c) === true && spawned === 1, 'density gate allows spawning into open ground');
 }
 
+// ── Falling trees: 5 baked variants, staged fall, fracture, colliders ───────
+{
+  const { TreeField, TREE_VARIANTS } = await import('../src/FallingTrees.js');
+  check(TREE_VARIANTS.length === 5, `5 baked tree variants (${TREE_VARIANTS.map((v) => v.name).join(', ')})`);
+  check(TREE_VARIANTS.some((v) => v.fractureAt === null) && TREE_VARIANTS.some((v) => v.fractureAt !== null),
+    'variant table mixes fractured and intact fallers');
+  const fakeScene = { add() {}, attach(o) { this.add(o); }, remove() {} };
+  const tf = new TreeField(fakeScene);
+  const tree = tf.spawn(8, -60, { x: -1, z: 0 }, 0);   // 'classic', fractures at 55%
+  const carFar = { x: 0, z: 0, speed: 10 };
+  for (let i = 0; i < 10; i++) tf.update(0.2, carFar);
+  check(tree.state === 'standing', 'tree waits while the car is far away');
+  const cols = [];
+  tree.collectColliders(cols);
+  check(cols.length === 0, 'standing tree has no road collider');
+  const carNear = { x: 8, z: -32, speed: 10 };
+  for (let i = 0; i < 30 && tree.state !== 'landed'; i++) tf.update(0.2, carNear);
+  check(tree.state === 'landed', `tree falls when the car closes in (state=${tree.state})`);
+  check(tree.split === true, 'baked fracture separates the top mid-fall');
+  check(tf.landedCount === 1, 'landing counted for the HUD');
+  const cols2 = [];
+  tf.collectColliders(cols2);
+  check(cols2.length === 2 && cols2.every((c) => !c.thin && c.r > 0.3), `landed fractured trunk = 2 solid colliders (got ${cols2.length})`);
+  const tree2 = tf.spawn(-9, -80, { x: 1, z: 0 }, 3);   // 'intact'
+  for (let i = 0; i < 40 && tree2.state !== 'landed'; i++) tree2.update(0.2, { x: -9, z: -50, speed: 10 }, i);
+  const cols3 = [];
+  tree2.collectColliders(cols3);
+  check(tree2.state === 'landed' && tree2.split === false && cols3.length === 1, 'intact variant falls whole (1 collider)');
+}
+
 console.log(fail === 0 ? 'ALL LOGIC TESTS PASSED' : `FAILURES: ${fail}`);
 process.exit(fail === 0 ? 0 : 1);

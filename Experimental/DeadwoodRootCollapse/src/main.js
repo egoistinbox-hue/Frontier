@@ -2,7 +2,7 @@
 // Module map (each mirrors a future C++ component):
 //   RootGenerator  — procedural root shapes (spine/radii/tendrils/colliders data)
 //   RootField      — live roots: growth, snapping, collider extraction
-//   SpawnDirector  — efficient triggers (chunk crossings + slow-player pressure)
+//   SpawnDirector  — path-prediction triggers + falling-tree scheduling
 //   Collision      — capsule-vs-circle solver
 //   Vehicle        — small arcade control vehicle
 //   World          — dirt corridor environment
@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { createWorld } from './World.js';
 import { RootField } from './RootField.js';
 import { SpawnDirector } from './SpawnDirector.js';
+import { TreeField } from './FallingTrees.js';
 import { Vehicle } from './Vehicle.js';
 import { resolveCollisions } from './Collision.js';
 
@@ -29,13 +30,14 @@ camera.position.set(0, 4, 14);
 
 const world = createWorld(scene);
 const field = new RootField(scene);
-const director = new SpawnDirector(field);
+const trees = new TreeField(scene);
+const director = new SpawnDirector(field, trees);
+trees.onLand = (dist) => { if (dist < 48) shake = Math.min(0.9, shake + 0.35); };
 const car = new Vehicle(scene);
 
 const el = (id) => document.getElementById(id);
 const hudDist = el('hudDist'), hudSpeed = el('hudSpeed'), hudRoots = el('hudRoots'),
-      hudSnapped = el('hudSnapped'), hudBest = el('hudBest'),
-      pressureBar = el('pressureBar'), warn = el('warn'),
+      hudSnapped = el('hudSnapped'), hudBest = el('hudBest'), hudTrees = el('hudTrees'),
       banner = el('banner'), flash = el('flash');
 
 // Collider debug overlay
@@ -102,10 +104,12 @@ function frame() {
     director.update(dt, car);      // hunting stops the moment you're caught
   }
   field.update(dt, car.z);
+  trees.update(dt, car);
   world.update(car);
 
   // Collisions (car circles vs root capsules)
   field.collectColliders(colliders);
+  trees.collectColliders(colliders);
   if (!stuck && colliders.length) {
     resolveCollisions(car, colliders, events);
     for (const ev of events) {
@@ -173,8 +177,7 @@ function frame() {
   hudRoots.textContent = `${field.count}`;
   hudSnapped.textContent = `${snappedCount}`;
   hudBest.textContent = `${Math.floor(best)} m`;
-  pressureBar.style.width = `${Math.min(100, director.slowTime / 2.2 * 100)}%`;
-  warn.style.display = director.pressureActive && !stuck ? 'block' : 'none';
+  hudTrees.textContent = `${trees.landedCount}`;
 
   // Collider debug draw (+ predicted path the director is targeting)
   if (debugOn) {

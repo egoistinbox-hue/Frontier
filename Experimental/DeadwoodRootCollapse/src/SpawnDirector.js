@@ -132,12 +132,21 @@ export class SpawnDirector {
     const side = this.weaveSide;
     const food = { x: p.x + tx * 2.5, z: p.z + tz * 2.5 };   // just past the line: roots overshoot across it
 
-    if (this.rng() < 0.58) {
+    const roll = this.rng();
+    if (roll < 0.38) {
       // CROWN: wakes beside the path; hunter roots reach across your line.
       const off = 6.0 + this.rng() * 4.0;
       const x = p.x + px * off * side + tx * (this.rng() - 0.5) * 7;
       const z = p.z + pz * off * side + tz * (this.rng() - 0.5) * 7;
       this.field.spawn('crown', this.clampX(x), z, this.rng() * Math.PI * 2, food);
+    } else if (roll < 0.68) {
+      // GATE: an arch erupts with its drive-under crown over your line —
+      // pillars flank the path, the crest clears the car.
+      const back = 2.7 + this.rng() * 1.5;
+      const x = p.x - px * back * side + tx * (this.rng() - 0.5) * 3;
+      const z = p.z - pz * back * side + tz * (this.rng() - 0.5) * 3;
+      const yawAcross = Math.atan2(px * side, pz * side);
+      this.field.spawn('arch', this.clampX(x), z, yawAcross + (this.rng() - 0.5) * 0.4, null);
     } else {
       // SEEKER: one thick hungry root creeping in from further out, aimed at you.
       const off = 9.5 + this.rng() * 5.0;

@@ -54,6 +54,21 @@ for (const kind of ['crown', 'seeker']) {
   }
 }
 
+// ── Arch: rises into a drive-under gate, but GROWN (irregular, branched) ─────
+{
+  const s = generateRootSpec(makeRng(7), 'arch', null);
+  const main = s.strands[0];
+  const maxY = Math.max(...main.pts.map((p) => p.y));
+  check(maxY >= 1.95, `arch: crown rises to drive-under height (${maxY.toFixed(2)} m)`);
+  check(main.pts[0].y < 0 && main.pts[main.pts.length - 1].y < 0, 'arch: both feet buried in the soil');
+  check(s.strands.length >= 3, `arch: branched, not a bare tube (${s.strands.length} strands)`);
+  const midR = main.radii[Math.floor(main.radii.length / 2)];
+  check(midR >= 0.10, `arch: stays thick over the crest (mid r=${midR.toFixed(2)} m)`);
+  // Asymmetric grown silhouette: rise and fall spans differ (no formula semicircle)
+  const peakIdx = main.pts.indexOf(main.pts.reduce((a, b) => (b.y > a.y ? b : a)));
+  check(peakIdx > 2 && peakIdx < main.pts.length - 3, 'arch: peak is a grown crest, not an endpoint');
+}
+
 // ── Collision: thick blocks, thin snaps ───────────────────────────────────────
 const car = { x: 0, z: 0, vx: 0, vz: -10, circles: [{ x: 0, z: 0.5, r: 0.98 }, { x: 0, z: -0.5, r: 0.98 }],
   syncCircles() { this.circles[0].z = this.z + 0.5; this.circles[1].z = this.z - 0.5; this.circles[0].x = this.x; this.circles[1].x = this.x; } };
@@ -75,11 +90,14 @@ const director = new SpawnDirector(mockField);
 const mockCar = { x: 2, z: -100, heading: Math.PI, speed: 15, steerVis: 0 };
 for (let i = 0; i < 100; i++) { director.update(0.1, mockCar); mockCar.z -= 1.5; } // 10 s driving
 check(spawns.length >= 2 && spawns.length <= 5, `sparse spawning: ${spawns.length} systems in 10 s (not a flood)`);
-check(spawns.every((s) => s.seek && Math.abs(s.seek.x - 2) < 3.5),
-  `every system's food target is the predicted path (seek x: ${spawns.map((s) => s.seek?.x.toFixed(1)).join(',')})`);
-check(spawns.every((s) => s.seek.z < -100 - 20), 'targets are ahead of the car');
-check(spawns.every((s) => Math.hypot(s.x - s.seek.x, s.z - s.seek.z) > 4),
+const hunters = spawns.filter((s) => s.kind !== 'arch');
+check(hunters.length > 0 && hunters.every((s) => s.seek && Math.abs(s.seek.x - 2) < 3.5),
+  `hunting systems target the predicted path (seek x: ${hunters.map((s) => s.seek?.x.toFixed(1)).join(',')})`);
+check(hunters.every((s) => s.seek.z < -100 - 20), 'targets are ahead of the car');
+check(hunters.every((s) => Math.hypot(s.x - s.seek.x, s.z - s.seek.z) > 4),
   'crowns/seekers wake BESIDE the path and reach in (origin >4 m from target)');
+check(spawns.filter((s) => s.kind === 'arch').every((s) => Math.abs(s.x - 2) < 8),
+  'arch gates are planted on the path (drive-under crowns)');
 
 console.log(fail === 0 ? 'ALL LOGIC TESTS PASSED' : `FAILURES: ${fail}`);
 process.exit(fail === 0 ? 0 : 1);

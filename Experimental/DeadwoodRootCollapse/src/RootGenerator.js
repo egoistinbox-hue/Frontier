@@ -64,18 +64,25 @@ function growStrand(rng, origin, dir0, cfg, forks) {
       const to = V3(cfg.seek.x - pos.x, 0, cfg.seek.z - pos.z);
       if (to.lengthSq() > 0.4) dir.lerp(to.normalize(), cfg.seekStrength ?? 0.06).normalize();
     }
+    // archetype bias (e.g. the arch's climb -> crest -> dive profile)
+    if (cfg.bias) {
+      const b = cfg.bias(t, dir, pos);
+      if (b) dir.lerp(b, cfg.biasStrength ?? 0.18).normalize();
+    }
     // ride the soil: target height undulates with noise; the root dips under and
     // re-emerges (sub-surface points are simply hidden by the ground plane)
-    const dist = i * step;
-    const targetY = 0.02 + 0.20 * noise1(dist * 0.33 + noiseOff) - (noise1(dist * 0.11 + noiseOff * 2) > 0.78 ? 0.38 : 0);
-    const dy = Math.max(-0.75, Math.min(0.75, (targetY - pos.y) * 2.0));
-    dir.y = dir.y * 0.62 + dy * 0.38;
-    dir.normalize();
+    if (cfg.groundRide !== false) {
+      const dist = i * step;
+      const targetY = 0.06 + 0.20 * noise1(dist * 0.33 + noiseOff) - (noise1(dist * 0.11 + noiseOff * 2) > 0.78 ? 0.38 : 0);
+      const dy = Math.max(-0.75, Math.min(0.75, (targetY - pos.y) * 2.0));
+      dir.y = dir.y * 0.62 + dy * 0.38;
+      dir.normalize();
+    }
     pos = pos.clone().addScaledVector(dir, step);
     pts.push(pos.clone());
     // radius: continuous taper + organic swell, to a pointed tip
-    const taper = Math.pow(1 - t, 0.70);
-    radii.push(Math.max(0.010, (cfg.baseR * taper + 0.010) * (0.90 + 0.20 * noise1(i * 0.8 + noiseOff))));
+    const taper = Math.pow(1 - t, cfg.taperPow ?? 0.62);
+    radii.push(Math.max(0.012, (cfg.baseR * taper + 0.012) * (0.90 + 0.20 * noise1(i * 0.8 + noiseOff))));
     // fork into a thinner daughter (Murray-ish), biased to keep creeping/seeking
     if (cfg.depth < 2 && i > 2 && i < steps - 3 && radii[i] > 0.04 && rng() < cfg.branchProb) {
       const side = rng() > 0.5 ? 1 : -1;
@@ -150,10 +157,42 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
     const distToSeek = seek ? Math.hypot(seek.x, seek.z) : 9;
     const raw = growStrand(rng, V3(0, -0.5, 0), dir0, {
       length: Math.max(6, Math.min(17, distToSeek * 1.3 + 2.5)),
-      baseR: 0.27 + rng() * 0.11, wander: 0.20, kinkProb: 0.05,
+      baseR: 0.32 + rng() * 0.12, wander: 0.20, kinkProb: 0.05,
       branchProb: 0.17, depth: 0, seek, seekStrength: 0.11,
     }, allForks);
     const main = resample(raw);
+    main.attachT = 0; main.depth = 0;
+    strands.push(main);
+  } else if (kind === 'arch') {
+    // A root that bursts up, arches over, and dives back into the soil — but GROWN
+    // with wander/kinks/branches, not drawn as a smooth formula arc. Asymmetric:
+    // steep rise, long crest, quicker dive. Daughters fork off and ground-ride.
+    const fwd = 0.75 + rng() * 0.35;
+    const raw = growStrand(rng, V3(0, -0.55, 0), V3((rng() - 0.5) * 0.18, 1, 0.42).normalize(), {
+      length: 7.5 + rng() * 3.5,
+      baseR: 0.31 + rng() * 0.13, wander: 0.115, kinkProb: 0.045,
+      branchProb: 0.13, depth: 0, groundRide: false, biasStrength: 0.20, taperPow: 0.55,
+      bias: (t, dir, pos) => {
+        if (t < 0.28) return V3(0, 1, fwd * 0.5).normalize();        // climb out
+        if (t < 0.55) return V3(0, 0.22, 1).normalize();             // crest
+        if (t < 0.82) return V3(0, -0.55, 0.8).normalize();          // descend
+        return V3(0, -1, 0.35).normalize();                          // bury the tip
+      },
+    }, allForks);
+    const main = resample(raw);
+    // Drive-under guarantee: crown >= ~2.0 m, both feet buried.
+    let maxY = -Infinity; for (const p of main.pts) maxY = Math.max(maxY, p.y);
+    if (maxY < 2.0) { const s = 2.0 / Math.max(0.5, maxY); for (const p of main.pts) if (p.y > 0) p.y *= s; }
+    const nPts = main.pts.length;
+    for (let i = Math.floor(nPts * 0.88); i < nPts; i++) {
+      const k = (i - Math.floor(nPts * 0.88)) / Math.max(1, nPts - Math.floor(nPts * 0.88));
+      main.pts[i].y = main.pts[i].y * (1 - k) + (-0.45) * k;
+    }
+    // Second-foot flare where it re-enters the soil.
+    for (let i = 0; i < main.radii.length; i++) {
+      const dEnd = main.totalLen - main.cum[i];
+      main.radii[i] *= 1 + 0.65 * Math.exp(-dEnd * 1.8);
+    }
     main.attachT = 0; main.depth = 0;
     strands.push(main);
   } else {
@@ -169,7 +208,7 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
       const forks = [];
       const raw = growStrand(rng, V3((rng() - 0.5) * 0.3, -0.5, (rng() - 0.5) * 0.3), dir0, {
         length: hunter ? 9.5 + rng() * 4.5 : 5.0 + rng() * 4.5,
-        baseR: hunter ? 0.30 + rng() * 0.13 : 0.17 + rng() * 0.12,
+        baseR: hunter ? 0.36 + rng() * 0.14 : 0.22 + rng() * 0.11,
         wander: 0.21, kinkProb: 0.05, branchProb: 0.15, depth: 0,
         seek: hunter ? seek : null, seekStrength: hunter ? 0.075 : 0,
       }, forks);
@@ -180,12 +219,14 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
     }
   }
 
-  // Hard guarantee, whatever the growth biases do: surface roots NEVER leave the
-  // ground. No arcs, no pillars — the tallest legal point is 0.75 m.
-  for (const s of strands) for (const p of s.pts) p.y = Math.max(-0.65, Math.min(0.75, p.y));
+  // Ground kinds (crown/seeker) NEVER leave the soil: hard clamp whatever the
+  // biases do. The 'arch' kind is exempt — it is *supposed* to rise and dive,
+  // but its daughters still ground-ride from wherever they fork off.
+  if (kind !== 'arch') {
+    for (const s of strands) for (const p of s.pts) p.y = Math.max(-0.65, Math.min(0.75, p.y));
+  }
 
   growDaughters(rng, allForks, seek, strands, 12);
-  for (const s of strands) for (const p of s.pts) p.y = Math.max(-0.65, Math.min(0.75, p.y));
 
   // Soil-line flare on ground-born primaries (swollen where they leave the crown).
   let baseRadius = 0;

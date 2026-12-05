@@ -99,6 +99,7 @@
 | `Exhibits/Images/TyrePlumePrototype/GripClean.png` | Bit-clean scene, zero phantom smoke |
 | `Exhibits/Images/TyrePlumePrototype/SustainedFire.png` | Compact warm soot column plus tyre-height glow; no roof column, no white blow-out |
 | `Exhibits/Images/TyrePlumePrototype/AirbornePlume.png` | Vehicle mid-air with plume glow beneath the chassis, far above the ground plane |
+| `Exhibits/Images/TyrePlumePrototype/DriftDemo25s.gif` | 25-second sustained circular drift (188 frames at 7.5 fps, chase camera): smoke emits only at the rear tyres, lays a low wide trail behind the sliding car, lingers, dissipates, plus stays depth-occluded by the body throughout; zero flame at 600 K flash (below the sustained-ignition gate) |
 
 ### Reproduction
 
@@ -107,6 +108,7 @@ bash Experimental/TyrePlumePrototype/CompilePlumeShaders.sh /tmp/tyreplume-spv
 cmake -S . -B /tmp/frontier-build -G Ninja -DFRONTIER_PROFILE=Editor -DBUILD_TESTING=ON
 ninja -C /tmp/frontier-build TyrePlumePrototypeValidation
 /tmp/frontier-build/TyrePlumePrototypeValidation --gpu --spv /tmp/tyreplume-spv --out Exhibits/Images/TyrePlumePrototype
+/tmp/frontier-build/TyrePlumePrototypeValidation --gif --spv /tmp/tyreplume-spv --out Exhibits/Images/TyrePlumePrototype  # 25 s drift frames for GIF assembly
 ```
 
 ---

@@ -28,11 +28,11 @@ namespace Frontier::TyrePlumePrototype
 
 struct PlumeChassisReading
 {
-    PlumeFloat3 Centre          {};    // [m] - Chassis OBB centre (Z-up world)
+    PlumeFloat3 Centre          { 0.0f, 0.0f, 0.78f }; // [m] - Chassis OBB centre (Z-up world)
     PlumeFloat3 AxisX           { 1.0f, 0.0f, 0.0f }; // [-] - OBB X axis
     PlumeFloat3 AxisY           { 0.0f, 1.0f, 0.0f }; // [-] - OBB Y axis
     PlumeFloat3 AxisZ           { 0.0f, 0.0f, 1.0f }; // [-] - OBB Z axis
-    PlumeFloat3 HalfExtents     { 2.2f, 0.9f, 0.55f }; // [m] - OBB half extents
+    PlumeFloat3 HalfExtents     { 0.80f, 2.05f, 0.40f }; // [m] - OBB half extents (undertray sits above the contact patch)
     PlumeFloat3 LinearVelocity  {};    // [m/s] - Chassis linear velocity
     PlumeFloat3 AngularVelocity {};    // [rad/s] - Chassis angular velocity
     float       WakeCoupling    = 6.0f; // [1/s] - Wake entrainment strength

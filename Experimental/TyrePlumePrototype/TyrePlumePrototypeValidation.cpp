@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
@@ -368,6 +369,123 @@ uint32_t CountPlumePixels(const std::vector<uint8_t>& Rendered, const ExhibitSce
     return Count;
 }
 
+
+//------------------------------------------------------------------------------------------------------------------------
+// GPU MOVIE: 25-SECOND SUSTAINED CIRCULAR DRIFT (CHASE CAMERA, PNG FRAME EXPORT FOR GIF ASSEMBLY)
+//------------------------------------------------------------------------------------------------------------------------
+bool RunDriftMovie(Frontier::GeometricRaster::VulkanInterchange& Interchange,
+                   const std::filesystem::path& ShaderDirectory,
+                   const std::filesystem::path& FrameDirectory)
+{
+    using namespace Frontier::TyrePlumePrototype;
+    PlumeWindowSpecification MovieSpec {};
+    MovieSpec.FineExtentCells   = { 64, 64, 24, 1 };
+    MovieSpec.CoarseExtentCells = { 32, 32, 12, 48 };
+    MovieSpec.FinePitchMeters   = 0.30f;
+
+    PlumeVulkanSequence Sequence {};
+    if (!Sequence.Initialize(Interchange, ShaderDirectory, MovieSpec, 0.0f))
+    {
+        std::cout << "  [FAIL] Drift movie sequence initialized\n";
+        return false;
+    }
+    std::filesystem::create_directories(FrameDirectory);
+
+    constexpr uint32_t MovieWidth  = 480u;
+    constexpr uint32_t MovieHeight = 270u;
+    constexpr float TickSeconds    = 1.0f / 30.0f;
+    constexpr int TotalTicks       = 750; // 25.0 s of sustained drift
+    constexpr int TicksPerFrame    = 4;   // 7.5 fps GIF cadence
+
+    const float CircleRadius = 11.0f;
+    const float Speed        = 7.0f;
+    const float AngularRate  = Speed / CircleRadius;
+    const float SlipAngle    = 30.0f * 3.14159265f / 180.0f;
+
+    TyreSlipFireLedger Ledger {};
+    TyreSlipReading Drift {};
+    Drift.ContactActive = true;
+    Drift.ContactLoadNewtons = 3200.0f;
+    Drift.LateralSlipSpeedMetersPerSecond = 6.5f;
+    Drift.SlipPowerWatts = 32000.0f;
+    Drift.FlashTemperatureKelvin = 600.0f;
+
+    int FrameIndex = 0;
+    bool TicksOk = true;
+    for (int Tick = 0; Tick < TotalTicks; ++Tick)
+    {
+        const float TimeSeconds = Tick * TickSeconds;
+        const float CircleAngle = -1.5707963f + AngularRate * TimeSeconds;
+        const PlumeFloat3 VehiclePosition { CircleRadius * std::cos(CircleAngle), CircleRadius * std::sin(CircleAngle), 0.0f };
+        const PlumeFloat3 Tangent { -std::sin(CircleAngle), std::cos(CircleAngle), 0.0f };
+        const PlumeFloat3 CentreDirection { -std::cos(CircleAngle), -std::sin(CircleAngle), 0.0f };
+        const PlumeFloat3 Heading {
+            Tangent.X * std::cos(SlipAngle) + CentreDirection.X * std::sin(SlipAngle),
+            Tangent.Y * std::cos(SlipAngle) + CentreDirection.Y * std::sin(SlipAngle), 0.0f };
+        const float HeadingAngle = std::atan2(-Heading.X, Heading.Y);
+        const PlumeFloat3 Right { std::cos(HeadingAngle), std::sin(HeadingAngle), 0.0f };
+        const PlumeFloat3 VehicleVelocity { Tangent.X * Speed, Tangent.Y * Speed, 0.0f };
+
+        const auto Emission = Ledger.Advance(Drift, TickSeconds);
+        std::vector<PlumeSourceEntryBlock> Sources;
+        for (const float Side : { -0.82f, 0.82f })
+        {
+            PlumeSourceEntryBlock Source {};
+            Source.PositionRadius = {
+                VehiclePosition.X + Right.X * Side + Heading.X * -1.35f,
+                VehiclePosition.Y + Right.Y * Side + Heading.Y * -1.35f, 0.26f, 0.68f };
+            Source.VelocityRubberRate = {
+                VehicleVelocity.X * 0.30f - Heading.X * 1.6f,
+                VehicleVelocity.Y * 0.30f - Heading.Y * 1.6f, 3.2f,
+                Emission.RubberRatePerSecond * 5.0f };
+            Source.HeatFlameSootCategory = { Emission.HeatAboveAmbientKelvin, 0.0f, 0.0f, 1.0f };
+            Source.PairOffsetWheelSpin = { Right.X * 0.26f, Right.Y * 0.26f, 0.04f, 0.65f };
+            Sources.push_back(Source);
+        }
+
+        PlumeChassisReading Chassis {};
+        Chassis.Centre = { VehiclePosition.X, VehiclePosition.Y, 0.78f };
+        Chassis.AxisX = Right;
+        Chassis.AxisY = Heading;
+        Chassis.AxisZ = { 0.0f, 0.0f, 1.0f };
+        Chassis.HalfExtents = { 0.80f, 2.05f, 0.40f };
+        Chassis.LinearVelocity = VehicleVelocity;
+        Chassis.AngularVelocity = { 0.0f, 0.0f, AngularRate };
+        TicksOk = Sequence.Advance(TickSeconds, Sources, Chassis,
+                                   { VehiclePosition.X, VehiclePosition.Y, 0.5f }, 1.0f) && TicksOk;
+
+        if ((Tick + 1) % TicksPerFrame == 0 || Tick == 0)
+        {
+            const PlumeFloat3 CameraOrigin {
+                VehiclePosition.X - Heading.X * 7.0f + Right.X * 3.0f,
+                VehiclePosition.Y - Heading.Y * 7.0f + Right.Y * 3.0f, 3.0f };
+            const PlumeFloat3 CameraTarget {
+                VehiclePosition.X + Heading.X * 1.6f,
+                VehiclePosition.Y + Heading.Y * 1.6f, 0.55f };
+            const ExhibitScene Scene = ConstructExhibitScene(MovieWidth, MovieHeight, CameraOrigin, CameraTarget,
+                                                             { VehiclePosition.X, VehiclePosition.Y, 0.75f }, HeadingAngle);
+            std::vector<uint8_t> Rendered {};
+            if (Sequence.RenderExhibit(Scene.Camera, MovieWidth, MovieHeight, Scene.ColourRgba, Scene.PositionRgba, Rendered))
+            {
+                char FrameName[64];
+                std::snprintf(FrameName, sizeof(FrameName), "frame_%03d.png", FrameIndex);
+                Frontier::Codecs::WriteLosslessRgba8PngFile(FrameDirectory / FrameName, MovieWidth, MovieHeight, Rendered);
+                ++FrameIndex;
+                if (FrameIndex % 25 == 0)
+                {
+                    std::cout << "  Drift movie: " << FrameIndex << " frames (" << (Tick + 1) / 30 << " s simulated)\n" << std::flush;
+                }
+            }
+        }
+    }
+    PlumeThermoStatistics Statistics {};
+    Sequence.ReadbackThermoStatistics(Statistics);
+    std::cout << "  Drift movie finished: " << FrameIndex << " frames, occupied=" << Statistics.OccupiedCellCount
+              << " rubber=" << Statistics.TotalRubber << " maxFlame=" << Statistics.MaximumFlame << "\n";
+    Sequence.Finalize();
+    return TicksOk && FrameIndex > 100;
+}
+
 } // namespace
 
 int main(int ArgumentCount, char** Arguments)
@@ -380,12 +498,14 @@ int main(int ArgumentCount, char** Arguments)
     VerifySmoothBoundaryFade();
 
     bool GpuRequested = false;
+    bool MovieRequested = false;
     std::filesystem::path ShaderDirectory = "TyrePlumeSpv";
     std::filesystem::path OutputDirectory = "Exhibits/Images/TyrePlumePrototype";
     for (int Index = 1; Index < ArgumentCount; ++Index)
     {
         const std::string Argument = Arguments[Index];
         if (Argument == "--gpu") GpuRequested = true;
+        else if (Argument == "--gif") { GpuRequested = true; MovieRequested = true; }
         else if (Argument == "--spv" && Index + 1 < ArgumentCount) ShaderDirectory = Arguments[++Index];
         else if (Argument == "--out" && Index + 1 < ArgumentCount) OutputDirectory = Arguments[++Index];
     }
@@ -403,6 +523,11 @@ int main(int ArgumentCount, char** Arguments)
         else
         {
             std::cout << "  Adapter: " << Interchange.QueryAdapterName() << "\n";
+            if (MovieRequested)
+            {
+                Check(RunDriftMovie(Interchange, ShaderDirectory, OutputDirectory / "DriftMovieFrames"),
+                      "25-second drift movie frames rendered");
+            }
             PlumeWindowSpecification ExhibitSpec {};
             ExhibitSpec.FineExtentCells   = { 64, 64, 24, 1 };
             ExhibitSpec.CoarseExtentCells = { 32, 32, 12, 48 };
@@ -423,6 +548,7 @@ int main(int ArgumentCount, char** Arguments)
             //----------------------------------------------------------------------------------------------
             // GPU SCENARIO A: DRIFT SMOKE (NO FIRE)
             //----------------------------------------------------------------------------------------------
+            if (!MovieRequested)
             {
                 Frontier::TyrePlumePrototype::PlumeVulkanSequence Sequence {};
                 const bool Ready = Sequence.Initialize(Interchange, ShaderDirectory, ExhibitSpec, 0.0f);
@@ -447,7 +573,7 @@ int main(int ArgumentCount, char** Arguments)
                         {
                             PlumeSourceEntryBlock Source {};
                             Source.PositionRadius      = { Side, -1.35f, 0.30f, 0.68f };
-                            Source.VelocityRubberRate  = { 2.8f, -1.0f, 1.6f, Emission.RubberRatePerSecond * 2.4f };
+                            Source.VelocityRubberRate  = { 2.8f, -1.0f, 1.6f, Emission.RubberRatePerSecond * 5.0f };
                             Source.HeatFlameSootCategory = { Emission.HeatAboveAmbientKelvin, 0.0f, 0.0f, 1.0f };
                             Source.PairOffsetWheelSpin = { 0.0f, 0.28f, 0.05f, 0.65f };
                             Sources.push_back(Source);

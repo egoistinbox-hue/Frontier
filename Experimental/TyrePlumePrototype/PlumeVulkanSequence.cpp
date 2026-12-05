@@ -303,9 +303,9 @@ bool PlumeVulkanSequence::Advance(float DeltaTimeSeconds, std::span<const PlumeS
 
     WindowTracker.Advance(FocusWorldPosition);
     PlumeWindowUniformBlock WindowBlock = WindowTracker.ConstructUniformBlock(FloorEnabled);
-    WindowBlock.StepPhysics         = { DeltaTime, 1.2f, 0.02f, 5.5f };
-    WindowBlock.DissipationCooling  = { std::exp(-0.22f * DeltaTime), std::exp(-0.10f * DeltaTime), std::exp(-0.05f * DeltaTime), 0.35f };
-    WindowBlock.CombustionSubgrid   = { 1.4f, 260.0f, 0.85f, WindowTracker.QueryGroundHeightZ() };
+    WindowBlock.StepPhysics         = { DeltaTime, 1.55f, 0.02f, 7.0f };
+    WindowBlock.DissipationCooling  = { std::exp(-0.09f * DeltaTime), std::exp(-0.055f * DeltaTime), std::exp(-0.05f * DeltaTime), 0.35f };
+    WindowBlock.CombustionSubgrid   = { 1.4f, 260.0f, 1.35f, WindowTracker.QueryGroundHeightZ() };
     WindowBlock.SpongeConfiguration = { SpecificationLedger.SpongeWidthMeters, 1.1f, SpecificationLedger.EdgeFadeMeters, 0.0f };
     WindowBlock.ChassisCentreWake   = { Chassis.Centre.X, Chassis.Centre.Y, Chassis.Centre.Z, Chassis.WakeCoupling };
     WindowBlock.ChassisAxisX        = { Chassis.AxisX.X, Chassis.AxisX.Y, Chassis.AxisX.Z, Chassis.HalfExtents.X };
@@ -534,7 +534,7 @@ bool PlumeVulkanSequence::RenderExhibit(const PlumeCameraReading& Camera, uint32
     PlumeWindowUniformBlock WindowBlock = WindowTracker.ConstructUniformBlock(1.0f);
     WindowBlock.StepPhysics         = { 1.0f / 60.0f, 1.2f, 0.02f, 5.5f };
     WindowBlock.DissipationCooling  = { 1.0f, 1.0f, 1.0f, 0.35f };
-    WindowBlock.CombustionSubgrid   = { 1.4f, 260.0f, 0.85f, WindowTracker.QueryGroundHeightZ() };
+    WindowBlock.CombustionSubgrid   = { 1.4f, 260.0f, 1.35f, WindowTracker.QueryGroundHeightZ() };
     WindowBlock.SpongeConfiguration = { SpecificationLedger.SpongeWidthMeters, 1.1f, SpecificationLedger.EdgeFadeMeters, 0.0f };
 
     OpticsUniformBlock OpticsHead {};

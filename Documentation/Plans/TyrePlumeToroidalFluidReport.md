@@ -134,3 +134,16 @@ ninja -C /tmp/frontier-build TyrePlumePrototypeValidation
 | 2 | Measure hardware frame cost at the production lattice on GTX-class plus integrated adapters; tune Jacobi sweeps plus march steps |
 | 3 | Promote shaders into `Engine/Shaders/` plus the sequence into `Engine/SimulationSpace/` behind the three-profile build gates |
 | 4 | Lobby 4 drive-cycle exhibit: drift, ramp jump, mid-air flip, wrap teleport at full vehicle speed |
+
+---
+
+## 🧩 7. Fidelity Pass (2026-12-05, User Feedback Round)
+
+| Complaint | Root Cause Found | Fix Applied |
+| :--- | :--- | :--- |
+| Smoke disappears in cells, one at a time | Hard density retirement thresholds (`4e-4`) popped final wisps to zero per-cell, plus the raymarch occupied-box was clipped from the coarse light lattice in `0.6 m` steps (faint trail ends fell outside the box abruptly) | Soft-knee quadratic fade to zero in `PlumeAdvection.slang`; light-lattice activity threshold `0.002 -> 0.0004`; occupied-box padding `2/3 -> 6/7` coarse cells so the clip plane sits in zero-density air |
+| No turbulence from the wheels | Sub-grid curl strength plus vorticity confinement were tuned too low to read on screen; injection was purely rearward | Curl turbulence `0.85 -> 1.35`, vorticity confinement `5.5 -> 7.0`, per-tyre outward tread fling (`1.35 m/s` sideways off each contact patch) plus stronger tangential kick-up |
+| No buoyancy | Saturated lift was present but weak against the fast uniform dissipation | Buoyancy gain `1.2 -> 1.55`; rubber dissipation `0.22 -> 0.09 /s` plus soot `0.10 -> 0.055 /s` so hot smoke lives ~11 s, rises, then fades gradually within the fixed budget |
+| Blocky, low-FPS, linear look | Exhibit lattice was `64 x 64 x 24` at `0.30 m` with 48 march steps at 7.5 fps | Exhibit lattice raised to `96 x 96 x 32` at `0.22 m` (coarse `48 x 48 x 16` at `0.44 m`, 64 march steps, exhibit VRAM `6.47 MB`); GIF cadence `7.5 -> 10 fps` (251 frames) |
+| Result | | 🟢 `45 / 45` GPU checks still pass; `DriftDemo25s.gif` now shows a billowing, irregular, slowly-fading trail with no visible cells, no sharp tail cutoff, zero flame |
+

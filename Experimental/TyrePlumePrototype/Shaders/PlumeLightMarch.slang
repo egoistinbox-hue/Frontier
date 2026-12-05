@@ -69,7 +69,7 @@ void ResolveLightVolumeEntry(uint3 dispatchThreadID : SV_DispatchThreadID)
     float4 centreThermo = SampleThermoWorld(worldPos);
 
     float activeMetric = centreThermo.x + centreThermo.w + centreThermo.z;
-    if (activeMetric > 0.002)
+    if (activeMetric > 0.0004)
     {
         int3 rel = wc - gOptics.Window.VelocityAnchor.xyz;
         InterlockedMin(gOccupiedCellExtent[0], rel.x);
@@ -275,13 +275,13 @@ void MarchPlumeHalfResolutionEntry(uint3 dispatchThreadID : SV_DispatchThreadID)
     float vh = gOptics.Window.WindowMaxVelocityPitch.w;
     float3 anchorWorld = float3(gOptics.Window.VelocityAnchor.xyz) * vh;
     float3 OccupiedMin = max(gOptics.Window.WindowMinPitch.xyz, anchorWorld + float3(
-        float(max(0, gOccupiedCellExtent[0] - 2)),
-        float(max(0, gOccupiedCellExtent[1] - 2)),
-        float(max(0, gOccupiedCellExtent[2] - 2))) * vh);
+        float(max(0, gOccupiedCellExtent[0] - 6)),
+        float(max(0, gOccupiedCellExtent[1] - 6)),
+        float(max(0, gOccupiedCellExtent[2] - 6))) * vh);
     float3 OccupiedMax = min(gOptics.Window.WindowMaxVelocityPitch.xyz, anchorWorld + float3(
-        float(min(gOptics.Window.VelocityExtentSteps.x, gOccupiedCellExtent[4] + 3)),
-        float(min(gOptics.Window.VelocityExtentSteps.y, gOccupiedCellExtent[5] + 3)),
-        float(min(gOptics.Window.VelocityExtentSteps.z, gOccupiedCellExtent[6] + 3))) * vh);
+        float(min(gOptics.Window.VelocityExtentSteps.x, gOccupiedCellExtent[4] + 7)),
+        float(min(gOptics.Window.VelocityExtentSteps.y, gOccupiedCellExtent[5] + 7)),
+        float(min(gOptics.Window.VelocityExtentSteps.z, gOccupiedCellExtent[6] + 7))) * vh);
 
     float tEnter, tExit;
     if (!IntersectBox(ro, rd, OccupiedMin, OccupiedMax, tEnter, tExit))

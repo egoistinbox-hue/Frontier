@@ -379,9 +379,9 @@ bool RunDriftMovie(Frontier::GeometricRaster::VulkanInterchange& Interchange,
 {
     using namespace Frontier::TyrePlumePrototype;
     PlumeWindowSpecification MovieSpec {};
-    MovieSpec.FineExtentCells   = { 64, 64, 24, 1 };
-    MovieSpec.CoarseExtentCells = { 32, 32, 12, 48 };
-    MovieSpec.FinePitchMeters   = 0.30f;
+    MovieSpec.FineExtentCells   = { 96, 96, 32, 1 };
+    MovieSpec.CoarseExtentCells = { 48, 48, 16, 64 };
+    MovieSpec.FinePitchMeters   = 0.22f;
 
     PlumeVulkanSequence Sequence {};
     if (!Sequence.Initialize(Interchange, ShaderDirectory, MovieSpec, 0.0f))
@@ -395,7 +395,7 @@ bool RunDriftMovie(Frontier::GeometricRaster::VulkanInterchange& Interchange,
     constexpr uint32_t MovieHeight = 360u;
     constexpr float TickSeconds    = 1.0f / 30.0f;
     constexpr int TotalTicks       = 750; // 25.0 s of sustained drift
-    constexpr int TicksPerFrame    = 4;   // 7.5 fps GIF cadence
+    constexpr int TicksPerFrame    = 3;   // 10 fps GIF cadence
 
     const float CircleRadius = 11.0f;
     const float Speed        = 7.0f;
@@ -435,8 +435,8 @@ bool RunDriftMovie(Frontier::GeometricRaster::VulkanInterchange& Interchange,
                 VehiclePosition.X + Right.X * Side + Heading.X * -1.35f,
                 VehiclePosition.Y + Right.Y * Side + Heading.Y * -1.35f, 0.26f, 0.68f };
             Source.VelocityRubberRate = {
-                VehicleVelocity.X * 0.30f - Heading.X * 1.6f,
-                VehicleVelocity.Y * 0.30f - Heading.Y * 1.6f, 3.2f,
+                VehicleVelocity.X * 0.30f - Heading.X * 1.6f + Right.X * Side * 1.35f,
+                VehicleVelocity.Y * 0.30f - Heading.Y * 1.6f + Right.Y * Side * 1.35f, 3.2f,
                 Emission.RubberRatePerSecond * 5.0f };
             Source.HeatFlameSootCategory = { Emission.HeatAboveAmbientKelvin, 0.0f, 0.0f, 1.0f };
             Source.PairOffsetWheelSpin = { Right.X * 0.26f, Right.Y * 0.26f, 0.04f, 0.65f };
@@ -526,9 +526,9 @@ int main(int ArgumentCount, char** Arguments)
                       "25-second drift movie frames rendered");
             }
             PlumeWindowSpecification ExhibitSpec {};
-            ExhibitSpec.FineExtentCells   = { 64, 64, 24, 1 };
-            ExhibitSpec.CoarseExtentCells = { 32, 32, 12, 48 };
-            ExhibitSpec.FinePitchMeters   = 0.30f;
+            ExhibitSpec.FineExtentCells   = { 96, 96, 32, 1 };
+            ExhibitSpec.CoarseExtentCells = { 48, 48, 16, 64 };
+            ExhibitSpec.FinePitchMeters   = 0.22f;
             constexpr uint32_t ExhibitWidth  = 640u;
             constexpr uint32_t ExhibitHeight = 360u;
             constexpr float TickSeconds = 1.0f / 30.0f;

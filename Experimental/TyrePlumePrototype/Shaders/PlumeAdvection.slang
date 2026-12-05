@@ -307,11 +307,12 @@ void AdvectThermoEntry(uint3 dispatchThreadID : SV_DispatchThreadID)
     flame  *= edgeFade * edgeFade;
     soot   *= edgeFade;
 
-    // Hard retirement threshold so sub-perceptual wisps cleanly reach exact zero and never accumulate
-    if (rubber < 4.0e-4) rubber = 0.0;
-    if (heatK  < 0.05)   heatK  = 0.0;
-    if (flame  < 8.0e-4) flame  = 0.0;
-    if (soot   < 4.0e-4) soot   = 0.0;
+    // Soft-knee fade to zero: density shrinks quadratically through the last visible range so the final
+    // wisps dissolve continuously instead of popping out cell-by-cell at a hard threshold!
+    rubber *= saturate(rubber / 0.0016);
+    soot   *= saturate(soot   / 0.0016);
+    flame  *= saturate(flame  / 0.0022);
+    if (heatK < 0.02) heatK = 0.0;
 
     gOutPrimary[slot] = float4(rubber, heatK, flame, soot);
 }

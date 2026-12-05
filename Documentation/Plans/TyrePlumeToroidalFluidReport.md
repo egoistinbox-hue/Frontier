@@ -99,7 +99,7 @@
 | `Exhibits/Images/TyrePlumePrototype/GripClean.png` | Bit-clean scene, zero phantom smoke |
 | `Exhibits/Images/TyrePlumePrototype/SustainedFire.png` | Compact warm soot column plus tyre-height glow; no roof column, no white blow-out |
 | `Exhibits/Images/TyrePlumePrototype/AirbornePlume.png` | Vehicle mid-air with plume glow beneath the chassis, far above the ground plane |
-| `Exhibits/Images/TyrePlumePrototype/DriftDemo25s.gif` | 25-second sustained circular drift (188 frames at 7.5 fps, chase camera): smoke emits only at the rear tyres, lays a low wide trail behind the sliding car, lingers, dissipates, plus stays depth-occluded by the body throughout; zero flame at 600 K flash (below the sustained-ignition gate) |
+| `Exhibits/Images/TyrePlumePrototype/DriftDemo25s.gif` | 25-second sustained circular drift (188 frames at 7.5 fps, fixed wide overview framing the full 22 m circle): smoke emits only at the rear tyres, arcs behind the sliding car for a bounded trail length, lingers, then fades to nothing — no stale ring survives a full lap; zero flame at 600 K flash (below the sustained-ignition gate) |
 
 ### Reproduction
 

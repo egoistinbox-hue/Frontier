@@ -391,8 +391,8 @@ bool RunDriftMovie(Frontier::GeometricRaster::VulkanInterchange& Interchange,
     }
     std::filesystem::create_directories(FrameDirectory);
 
-    constexpr uint32_t MovieWidth  = 480u;
-    constexpr uint32_t MovieHeight = 270u;
+    constexpr uint32_t MovieWidth  = 640u;
+    constexpr uint32_t MovieHeight = 360u;
     constexpr float TickSeconds    = 1.0f / 30.0f;
     constexpr int TotalTicks       = 750; // 25.0 s of sustained drift
     constexpr int TicksPerFrame    = 4;   // 7.5 fps GIF cadence
@@ -456,12 +456,9 @@ bool RunDriftMovie(Frontier::GeometricRaster::VulkanInterchange& Interchange,
 
         if ((Tick + 1) % TicksPerFrame == 0 || Tick == 0)
         {
-            const PlumeFloat3 CameraOrigin {
-                VehiclePosition.X - Heading.X * 7.0f + Right.X * 3.0f,
-                VehiclePosition.Y - Heading.Y * 7.0f + Right.Y * 3.0f, 3.0f };
-            const PlumeFloat3 CameraTarget {
-                VehiclePosition.X + Heading.X * 1.6f,
-                VehiclePosition.Y + Heading.Y * 1.6f, 0.55f };
+            // 📝 Fixed wide overview: the whole 22 m drift circle stays framed so trail extent plus fade read in one view.
+            const PlumeFloat3 CameraOrigin { -20.0f, -20.0f, 13.0f };
+            const PlumeFloat3 CameraTarget { 0.0f, 0.0f, 0.6f };
             const ExhibitScene Scene = ConstructExhibitScene(MovieWidth, MovieHeight, CameraOrigin, CameraTarget,
                                                              { VehiclePosition.X, VehiclePosition.Y, 0.75f }, HeadingAngle);
             std::vector<uint8_t> Rendered {};

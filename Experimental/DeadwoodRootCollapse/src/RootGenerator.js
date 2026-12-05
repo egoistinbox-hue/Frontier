@@ -160,12 +160,29 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
     const toSeek = seek ? Math.atan2(seek.x, seek.z) : 0;
     const dir0 = V3(Math.sin(toSeek), 0.35, Math.cos(toSeek)).normalize();
     const distToSeek = seek ? Math.hypot(seek.x, seek.z) : 9;
+    const rises = rng() < 0.65;   // most seekers rear up into a loop as they close in
+    const phS = rng() * 20;
     const raw = growStrand(rng, V3(0, -0.5, 0), dir0, {
       length: Math.max(6, Math.min(17, distToSeek * 1.3 + 2.5)),
       baseR: 0.32 + rng() * 0.12, wander: 0.20, kinkProb: 0.05,
       branchProb: 0.17, depth: 0, seek, seekStrength: 0.11,
+      groundRide: !rises, biasStrength: 0.26,
+      bias: rises ? (t, dir) => {
+        const px = -dir.z, pz = dir.x;
+        const lat = (noise1(t * 3.0 + phS) - 0.5) * 0.9;
+        if (t < 0.40) return V3(dir.x, -0.30, dir.z).normalize();          // creep low first
+        if (t < 0.58) return V3(dir.x * 0.35 + px * lat * 0.3, 1, dir.z * 0.35 + pz * lat * 0.3).normalize(); // rear up
+        if (t < 0.78) return V3(dir.x + px * lat, 0.1, dir.z + pz * lat).normalize();                          // crest
+        return V3(dir.x * 0.4, -0.9, dir.z * 0.4).normalize();              // dive back in
+      } : null,
     }, allForks);
     const main = resample(raw);
+    if (rises) {
+      main.looper = true;   // exempt from the ground clamp
+      let maxY = -Infinity; for (const p of main.pts) maxY = Math.max(maxY, p.y);
+      if (maxY < 1.5) { const k = 1.5 / Math.max(0.4, maxY); for (const p of main.pts) if (p.y > 0) p.y *= k; }
+      if (maxY > 2.3) { const k = 2.3 / maxY; for (const p of main.pts) if (p.y > 0) p.y *= k; }
+    }
     main.attachT = 0; main.depth = 0;
     strands.push(main);
   } else if (kind === 'arch') {
@@ -220,8 +237,8 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
     const count = 5 + Math.floor(rng() * 3); // 5–7 primaries
     const offsets = [0, 0.55, -0.6, 1.35, -1.45, 2.35, -2.5, 3.1];
     for (let i = 0; i < count; i++) {
-      const hunter = i < 2;
-      const isLooper = i === 2 || i === 4;   // two primaries per crown rise into low loops and dive back
+      const hunter = i === 0;
+      const isLooper = i === 1 || i === 2 || i === 4;   // most primaries RISE into tall loops (image-2 form)
       const a = seekAngle + offsets[i % offsets.length] + (rng() - 0.5) * 0.45;
       const dir0 = V3(Math.sin(a), 0.38, Math.cos(a)).normalize();
       const forks = [];
@@ -229,15 +246,18 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
       if (isLooper) {
         const phL = rng() * 20, phL2 = rng() * 20;
         cfgP = {
-          length: 5.5 + rng() * 2.5, baseR: 0.26 + rng() * 0.10,
+          length: 6.0 + rng() * 3.0, baseR: 0.28 + rng() * 0.12,
           wander: 0.13, kinkProb: 0.05, branchProb: 0.12, depth: 0,
           groundRide: false, biasStrength: 0.30, taperPow: 0.55,
-          bias: (t) => {
+          // Direction-relative bias: crown primaries radiate, so "forward" is
+          // wherever the tip is already heading — climb, crest, dive from there.
+          bias: (t, dir) => {
+            const px = -dir.z, pz = dir.x;   // horizontal perpendicular (the twist)
             const lat = (noise1(t * 3.0 + phL) - 0.5) * 1.2;
-            if (t < 0.30) return V3(lat * 0.3, 1, 0.4).normalize();
-            if (t < 0.62) return V3(lat, (noise1(t * 4.0 + phL2) - 0.5) * 1.4, 1).normalize();
-            if (t < 0.85) return V3(lat * 0.5, -0.6, 0.8).normalize();
-            return V3(0, -1, 0.3).normalize();
+            if (t < 0.30) return V3(dir.x * 0.35 + px * lat * 0.3, 1, dir.z * 0.35 + pz * lat * 0.3).normalize();
+            if (t < 0.62) return V3(dir.x + px * lat, (noise1(t * 4.0 + phL2) - 0.5) * 1.4, dir.z + pz * lat).normalize();
+            if (t < 0.85) return V3(dir.x * 0.7 + px * lat * 0.5, -0.6, dir.z * 0.7 + pz * lat * 0.5).normalize();
+            return V3(dir.x * 0.3, -1, dir.z * 0.3).normalize();
           },
         };
       } else {
@@ -252,10 +272,10 @@ export function generateRootSpec(rng, kind, seekLocal = null) {
       const s = resample(raw);
       if (isLooper) {
         s.looper = true;
-        // Loops rise to roughly vehicle height (car ~1.35 m): imposing, not gates.
+        // Tall loops like the reference arch: peak pinned to 1.6–2.3 m.
         let maxY = -Infinity; for (const p of s.pts) maxY = Math.max(maxY, p.y);
-        if (maxY < 1.15) { const k = 1.15 / Math.max(0.4, maxY); for (const p of s.pts) if (p.y > 0) p.y *= k; }
-        if (maxY > 1.55) { const k = 1.55 / maxY; for (const p of s.pts) if (p.y > 0) p.y *= k; }
+        if (maxY < 1.6) { const k = 1.6 / Math.max(0.4, maxY); for (const p of s.pts) if (p.y > 0) p.y *= k; }
+        if (maxY > 2.3) { const k = 2.3 / maxY; for (const p of s.pts) if (p.y > 0) p.y *= k; }
       }
       s.attachT = 0; s.depth = 0;
       strands.push(s);

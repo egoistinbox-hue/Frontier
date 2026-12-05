@@ -30,8 +30,8 @@ for (const kind of ['crown', 'seeker']) {
   if (kind === 'crown') {
     const loopers = s.strands.filter((d) => d.looper);
     const peaks = loopers.map((d) => Math.max(...d.pts.map((p) => p.y)));
-    check(loopers.length >= 2 && peaks.every((pk) => pk >= 1.1 && pk <= 1.6),
-      `crown: ${loopers.length} loopers rise to vehicle height (peaks ${peaks.map((p) => p.toFixed(2)).join(', ')} m)`);
+    check(loopers.length >= 3 && peaks.every((pk) => pk >= 1.55 && pk <= 2.35),
+      `crown: ${loopers.length} loopers rise tall (peaks ${peaks.map((p) => p.toFixed(2)).join(', ')} m)`);
   }
   const nearGround = allPts.filter((p) => p.y > -0.65 && p.y < 0.85).length / allPts.length;
   check(nearGround > 0.85, `${kind}: rides the soil surface (${(nearGround * 100).toFixed(0)}% of points near ground)`);
@@ -143,7 +143,7 @@ check(spawns.filter((s) => s.kind === 'arch').every((s) => Math.abs(s.x - 2) < 8
   const c = { x: 0, z: -200, heading: Math.PI, speed: 15, steerVis: 0 };
   for (let i = 0; i < 80; i++) d3.spawnOnPath(c);
   const archFrac = kinds.filter((k) => k === 'arch').length / kinds.length;
-  check(archFrac >= 0.4 && archFrac <= 0.75, `spawn mix is arch-led (arch ${(archFrac * 100).toFixed(0)}% of ${kinds.length})`);
+  check(archFrac >= 0.55 && archFrac <= 0.85, `spawn mix is arch-led (arch ${(archFrac * 100).toFixed(0)}% of ${kinds.length})`);
 }
 
 console.log(fail === 0 ? 'ALL LOGIC TESTS PASSED' : `FAILURES: ${fail}`);

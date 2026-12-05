@@ -135,13 +135,13 @@ export class SpawnDirector {
     const food = { x: p.x + tx * 2.5, z: p.z + tz * 2.5 };   // just past the line: roots overshoot across it
 
     const roll = this.rng();
-    if (roll < 0.25) {
+    if (roll < 0.15) {
       // CROWN: wakes beside the path; hunter roots reach across your line.
       const off = 6.0 + this.rng() * 4.0;
       const x = p.x + px * off * side + tx * (this.rng() - 0.5) * 7;
       const z = p.z + pz * off * side + tz * (this.rng() - 0.5) * 7;
       this.field.spawn('crown', this.clampX(x), z, this.rng() * Math.PI * 2, food);
-    } else if (roll < 0.80) {
+    } else if (roll < 0.85) {
       // GATE: an arch erupts with its drive-under crown over your line —
       // pillars flank the path, the crest clears the car.
       const back = 2.7 + this.rng() * 1.5;

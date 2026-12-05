@@ -93,7 +93,10 @@ def GitHeadBytes(rel_path: str) -> bytes | None:
 
 
 def NormalizeSolidArc(data: bytes) -> bytes:
-    return TimingLinePattern.sub(b"CompileMilliseconds = <timing>\n", data)
+    normalized = TimingLinePattern.sub(b"CompileMilliseconds = <timing>\n", data)
+    # Container pillar alignment absorbs CompileMilliseconds digit-count changes in trailing NUL padding before the
+    # embedded .Space header; section ByteLength + ChecksumFnv1a64 already authenticate the payload itself.
+    return re.sub(rb"\x00+(?=# Frontier Two-Tier Hybrid)", b"", normalized)
 
 
 def RunGate(name: str, command: list[str], log_dir: Path, env: dict | None = None) -> GateResult:

@@ -274,19 +274,7 @@ SketcherDocument ConstructModularComponentDocument(
     if (Normalized.PresetName.empty())
         Normalized.PresetName = Descriptor ? Descriptor->Caption : std::string("Modular Component");
 
-    SketcherDocument Document;
-    if (Descriptor && Descriptor->ProductionOrdinal >= 0)
-    {
-        Document = ConstructProductionEquipmentDocument(
-            static_cast<ProductionEquipmentOrdinal>(Descriptor->ProductionOrdinal), OutDiagnostic);
-        if (!OutDiagnostic.empty()) return Document;
-        Document.Modular = Normalized;
-        Document.Title     = Normalized.PresetName;
-        Document.Tree.Name = Normalized.PresetName;
-        return Document;
-    }
-
-    Document = CreateSketcherDocument(Normalized.PresetName);
+    SketcherDocument Document = CreateSketcherDocument(Normalized.PresetName);
     Document.Modular = Normalized;
     if (Descriptor)
     {
@@ -330,6 +318,11 @@ SketcherDocument ConstructModularComponentDocument(
     else if (Id.starts_with("Cones."))
     {
         PopulatePlasticConeDocument(Document, OutDiagnostic);
+    }
+    else if (Descriptor && Descriptor->ProductionOrdinal >= 0)
+    {
+        PopulateProductionEquipmentDocument(
+            static_cast<ProductionEquipmentOrdinal>(Descriptor->ProductionOrdinal), Document, OutDiagnostic);
     }
     else if (Id == "Custom.TreeVariables" && SavedAppearance)
     {

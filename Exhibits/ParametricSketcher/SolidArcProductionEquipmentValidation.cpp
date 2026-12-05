@@ -153,8 +153,19 @@ bool RenderDocumentViewToBuffer(
 //                                                      ENTRY POINT
 //------------------------------------------------------------------------------------------------------------------------
 
-int main()
+int main(int Argc, char** Argv)
 {
+    bool        CpuOnly = false;
+    std::string Filter {};
+    std::vector<std::string> SkipFilters {};
+    for (int A = 1; A < Argc; ++A)
+    {
+        const std::string Arg = Argv[A];
+        if (Arg == "--cpu-only") CpuOnly = true;
+        else if (Arg == "--filter" && A + 1 < Argc) Filter = Argv[++A];
+        else if (Arg == "--skip" && A + 1 < Argc) SkipFilters.emplace_back(Argv[++A]);
+    }
+    const bool Filtered = !Filter.empty() || !SkipFilters.empty();
     const std::filesystem::path RepoRoot     = FRONTIER_REPO_ROOT_DIR;
     const std::filesystem::path ShaderDir    = FRONTIER_COMPILED_SHADER_DIR;
     const std::filesystem::path ContainerDir = RepoRoot / "Content/SolidArc/ProductionEquipment";
@@ -164,20 +175,21 @@ int main()
     std::filesystem::create_directories(ImageDir);
 
     GeometricRaster::VulkanInterchange Device {};
-    std::string VulkanDiag {};
-    const bool GpuReady = Device.InitializeInterchange(RepoRoot, &VulkanDiag);
-    if (!GpuReady)
-    {
-        std::fprintf(stderr, "[SolidArcProductionEquipmentValidation] FAILED Vulkan init: %s\n", VulkanDiag.c_str());
-        return 1;
-    }
-
     SketcherRasterization Raster {};
-    std::string RasterRefusal {};
-    if (!VerifyCondition(Raster.Create(Device, ShaderDir, RasterRefusal), "Initialize SketcherRasterization SPIR-V pipelines"))
+    if (!CpuOnly)
     {
-        std::fprintf(stderr, "Raster refusal: %s\n", RasterRefusal.c_str());
-        return 1;
+        std::string VulkanDiag {};
+        if (!Device.InitializeInterchange(RepoRoot, &VulkanDiag))
+        {
+            std::fprintf(stderr, "[SolidArcProductionEquipmentValidation] FAILED Vulkan init: %s\n", VulkanDiag.c_str());
+            return 1;
+        }
+        std::string RasterRefusal {};
+        if (!VerifyCondition(Raster.Create(Device, ShaderDir, RasterRefusal), "Initialize SketcherRasterization SPIR-V pipelines"))
+        {
+            std::fprintf(stderr, "Raster refusal: %s\n", RasterRefusal.c_str());
+            return 1;
+        }
     }
 
     SketcherAppearance DefaultAppearance {};
@@ -196,6 +208,9 @@ int main()
     for (std::size_t Index = 0u; Index < Descriptors.size(); ++Index)
     {
         const ProductionEquipmentDescriptor& Desc = Descriptors[Index];
+        if (!Filter.empty() && std::string(Desc.Identifier).find(Filter) == std::string::npos) continue;
+        if (std::any_of(SkipFilters.begin(), SkipFilters.end(),
+                        [&](const std::string& S) { return std::string(Desc.Identifier).find(S) != std::string::npos; })) continue;
         std::string BuildDiag {};
         SketcherDocument Document = ConstructProductionEquipmentDocument(Desc.Ordinal, BuildDiag);
         if (!BuildDiag.empty())
@@ -228,7 +243,7 @@ int main()
         // 1. Render 480x320 thumbnail for both ContactSheet and embedded .solidarc PreviewPngBytes
         std::vector<uint32_t> TilePixels {};
         uint32_t TileHits = 0u;
-        if (!VerifyCondition(
+        if (!CpuOnly && !VerifyCondition(
                 RenderDocumentViewToBuffer(
                     Device,
                     Raster,
@@ -260,7 +275,7 @@ int main()
         // 2. Render 960x600 hero inspection frame
         std::vector<uint32_t> HeroPixels {};
         uint32_t HeroHits = 0u;
-        if (!VerifyCondition(
+        if (!CpuOnly && !VerifyCondition(
                 RenderDocumentViewToBuffer(
                     Device,
                     Raster,
@@ -285,10 +300,10 @@ int main()
         }
 
         // Render reverse-quarter engineering views for key multi-sided assemblies
-        if (Desc.Ordinal == ProductionEquipmentOrdinal::CinemaCamera ||
+        if (!CpuOnly && (Desc.Ordinal == ProductionEquipmentOrdinal::CinemaCamera ||
             Desc.Ordinal == ProductionEquipmentOrdinal::AssembledTrackCameraRig ||
             Desc.Ordinal == ProductionEquipmentOrdinal::BarnDoorFresnel ||
-            Desc.Ordinal == ProductionEquipmentOrdinal::LedRimPanel)
+            Desc.Ordinal == ProductionEquipmentOrdinal::LedRimPanel))
         {
             std::vector<uint32_t> RearPixels {};
             uint32_t RearHits = 0u;
@@ -393,15 +408,22 @@ int main()
         ++ValidatedCount;
     }
 
-    const std::filesystem::path SheetPath = ImageDir / "CommercialProductionSuiteSheet.png";
-    if (!VerifyCondition(WriteSketcherPng(SheetPath.string(), SheetW, SheetH, ContactSheetPixels.data()),
-                         "Write 4x3 CommercialProductionSuiteSheet.png"))
+    if (!CpuOnly && !Filtered)
     {
-        return 1;
+        const std::filesystem::path SheetPath = ImageDir / "CommercialProductionSuiteSheet.png";
+        if (!VerifyCondition(WriteSketcherPng(SheetPath.string(), SheetW, SheetH, ContactSheetPixels.data()),
+                             "Write 4x3 CommercialProductionSuiteSheet.png"))
+        {
+            return 1;
+        }
     }
 
-    Raster.Destroy();
-    Device.TeardownInterchange();
+    if (!CpuOnly)
+    {
+        Raster.Destroy();
+        Device.TeardownInterchange();
+    }
+    if (!VerifyCondition(ValidatedCount > 0u, "At least one production rig matched filter")) return 1;
 
     std::printf("[SolidArcProductionEquipmentValidation] ALL %u COMMERCIAL SOLIDARC DOCUMENTS VALIDATED.\n", ValidatedCount);
     return 0;

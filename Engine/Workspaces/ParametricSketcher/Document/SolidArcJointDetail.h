@@ -1,0 +1,767 @@
+/*============================================================================================================================================
+                                                       SOLIDARCJOINTDETAIL.H
+============================================================================================================================================*/
+// 🧩 Clean joint architecture shared by the SolidArc Studio set (Phase F) & Mega-Factory weldment retrofit:
+//    • Same-finish weldments / machined housings: WeldmentBuilder unions every plate, boss, web & gusset into ONE
+//      manifold solid (first feature Separate, all later features FeatureCombination::Union on the retained body key),
+//      then applies post-union 3D rolling-ball fillets (weld roots) & chamfers (machined edge breaks).
+//    • Mixed-finish / moving / bolted joints: physical gusseted brackets, clevis + pin joints, drilled flanges with
+//      hex bolt/washer/nut assemblies, split pinch clamps on telescoping risers, 5/8" baby & 1-1/8" junior spigot
+//      receivers, and trunnion rosette tilt locks — separate bodies meet face-to-face or with radial pin clearance,
+//      never as bare interpenetrating boxes.
+//    • CollectAabbInterferences: validation-only broad-phase detector for unintended volumetric overlap between
+//      separate bodies (call from exhibits/validators, never inside feature-tree construction).
+
+#pragma once
+
+#include "Engine/Workspaces/ParametricSketcher/Document/SolidArcCadAccumulator.h"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <vector>
+
+namespace Frontier::Workspaces::Sketcher::JointDetail
+{
+
+constexpr double DefaultWeldOverlap = 0.0025; // [m] - 2.5 mm volumetric interpenetration for manifold Union
+constexpr double CutOverrun         = 0.0020; // [m] - cutter overhang past both faces (avoids coplanar cut slivers)
+constexpr double PinRadialClearance = 0.0002; // [m] - 0.2 mm running clearance between pin & clevis/bearing bore
+
+// Sketch basis whose extrusion +Z runs along Dir from P0; sketch X/Y span the cross-section using UpHint.
+[[nodiscard]] inline OrthonormalBasis MemberBasis(Vector3 Origin, Vector3 Direction, Vector3 UpHint) noexcept
+{
+    const Vector3 Dir  = Normalize(Direction);
+    Vector3       Side = Cross(UpHint, Dir);
+    if (Length(Side) < 1.0e-7)
+    {
+        const Vector3 Fallback = (std::abs(Dir.X) < 0.9) ? Vector3{ 1.0, 0.0, 0.0 } : Vector3{ 0.0, 1.0, 0.0 };
+        Side = Cross(Fallback, Dir);
+    }
+    Side = Normalize(Side);
+    const Vector3 Up = Normalize(Cross(Dir, Side));
+    return ConstructCustomBasis(Origin, Side, Up);
+}
+
+// Meridian basis for RevolveMeridian / RevolveCircleSection: sketch +Y = world AxisDir (revolution axis),
+// sketch +X = radial direction, sketch (u, v) = (radius >= 0, axial offset along AxisDir).
+[[nodiscard]] inline OrthonormalBasis MeridianBasis(
+    Vector3 Origin,
+    Vector3 AxisDir,
+    Vector3 RadialHint = { 1.0, 0.0, 0.0 }) noexcept
+{
+    const Vector3 Axis = Normalize(AxisDir);
+    Vector3       Radial = RadialHint - Axis * Dot(RadialHint, Axis);
+    if (Length(Radial) < 1.0e-7)
+    {
+        const Vector3 Fallback = (std::abs(Axis.X) < 0.9) ? Vector3{ 1.0, 0.0, 0.0 } : Vector3{ 0.0, 1.0, 0.0 };
+        Radial = Fallback - Axis * Dot(Fallback, Axis);
+    }
+    return ConstructCustomBasis(Origin, Radial, Axis);
+}
+
+[[nodiscard]] inline Vector3 BasisPoint(const OrthonormalBasis& Basis, double U, double V, double W = 0.0) noexcept
+{
+    return Basis.Origin + Basis.XAxis * U + Basis.YAxis * V + Basis.ZAxis * W;
+}
+
+[[nodiscard]] inline std::string IndexedTag(std::string_view Prefix, int Index)
+{
+    return std::string(Prefix) + std::to_string(Index);
+}
+
+struct BlendRegion
+{
+    Vector3      Low {};
+    Vector3      High {};
+    BlendProfile Profile = BlendProfile::Chamfer;
+    double       Size = 0.001;
+    double       MinEdgeLength = 0.004;
+};
+
+// Accumulates same-finish features into ONE solid body key, then applies post-union blends & styling once.
+class WeldmentBuilder
+{
+public:
+    WeldmentBuilder(
+        SolidArcCadAccumulator& AccumulatorRef,
+        std::string             Caption,
+        std::string             Matcap,
+        std::string             Channel,
+        double                  Overlap = DefaultWeldOverlap) noexcept
+        : Accumulator(AccumulatorRef),
+          CaptionText(std::move(Caption)),
+          MatcapName(std::move(Matcap)),
+          ChannelName(std::move(Channel)),
+          WeldOverlap(std::max(0.0015, Overlap))
+    {
+    }
+
+    [[nodiscard]] const std::string& Key() const noexcept { return TargetKey; }
+    [[nodiscard]] bool ActiveCondition() const noexcept { return !TargetKey.empty() && Accumulator.HealthyCondition; }
+    [[nodiscard]] double Overlap() const noexcept { return WeldOverlap; }
+
+    void ExpandBounds(Vector3 Low, Vector3 High) noexcept
+    {
+        if (!BoundsValid)
+        {
+            BoundsLow = Low; BoundsHigh = High; BoundsValid = true;
+            return;
+        }
+        BoundsLow.X = std::min(BoundsLow.X, Low.X); BoundsLow.Y = std::min(BoundsLow.Y, Low.Y); BoundsLow.Z = std::min(BoundsLow.Z, Low.Z);
+        BoundsHigh.X = std::max(BoundsHigh.X, High.X); BoundsHigh.Y = std::max(BoundsHigh.Y, High.Y); BoundsHigh.Z = std::max(BoundsHigh.Z, High.Z);
+    }
+
+    void ExpandBoxAround(Vector3 Center, Vector3 Size) noexcept
+    {
+        ExpandBounds(Center - Size * 0.5, Center + Size * 0.5);
+    }
+
+    void ExpandSegment(Vector3 P0, Vector3 P1, double Radius) noexcept
+    {
+        const Vector3 Pad { Radius, Radius, Radius };
+        ExpandBounds(
+            { std::min(P0.X, P1.X) - Pad.X, std::min(P0.Y, P1.Y) - Pad.Y, std::min(P0.Z, P1.Z) - Pad.Z },
+            { std::max(P0.X, P1.X) + Pad.X, std::max(P0.Y, P1.Y) + Pad.Y, std::max(P0.Z, P1.Z) + Pad.Z });
+    }
+
+    // Axis-aligned box (Union on existing weldment, or initial Separate body).
+    std::string Plate(const char* Tag, Vector3 Center, Vector3 Size, double CornerRadius = 0.0, SketchCornerShape Shape = SketchCornerShape::Fillet)
+    {
+        if (!Accumulator.HealthyCondition) return {};
+        const bool Initial = TargetKey.empty();
+        const std::string Key = Accumulator.ExtrudeCenteredRect(
+            ConstructBasisXY({ Center.X, Center.Y, Center.Z - 0.5 * Size.Z }),
+            0.0, 0.0,
+            std::max(0.002, Size.X), std::max(0.002, Size.Y),
+            std::min(std::max(0.0, CornerRadius), 0.42 * std::min(Size.X, Size.Y)), Shape,
+            std::max(0.002, Size.Z),
+            Initial ? FeatureCombination::Separate : FeatureCombination::Union, TargetKey, Tag);
+        if (Initial) TargetKey = Key;
+        ExpandBoxAround(Center, Size);
+        return TargetKey;
+    }
+
+    // Extruded rectangle on an arbitrary basis starting at Base.Origin, extending +Z by Length.
+    std::string BoxOn(
+        const char* Tag,
+        const OrthonormalBasis& Base,
+        double Cu, double Cv,
+        double SpanU, double SpanV,
+        double Length,
+        double CornerRadius = 0.0,
+        SketchCornerShape Shape = SketchCornerShape::Fillet)
+    {
+        if (!Accumulator.HealthyCondition) return {};
+        const bool Initial = TargetKey.empty();
+        const double SafeU = std::max(0.0015, SpanU), SafeV = std::max(0.0015, SpanV), SafeL = std::max(0.0015, Length);
+        const std::string Key = Accumulator.ExtrudeCenteredRect(
+            Base, Cu, Cv, SafeU, SafeV,
+            std::min(std::max(0.0, CornerRadius), 0.42 * std::min(SafeU, SafeV)), Shape, SafeL,
+            Initial ? FeatureCombination::Separate : FeatureCombination::Union, TargetKey, Tag);
+        if (Initial) TargetKey = Key;
+        ExpandSegment(BasisPoint(Base, Cu, Cv, 0.0), BasisPoint(Base, Cu, Cv, SafeL), 0.5 * std::hypot(SafeU, SafeV));
+        return TargetKey;
+    }
+
+    // Closed 2D contour (gussets, coped webs, cheek plates, clevis ears) extruded along Base.+Z by Length.
+    std::string Contour(const char* Tag, const OrthonormalBasis& Base, const std::vector<Vector2>& Points, double Length, double CornerRadius = 0.0)
+    {
+        if (!Accumulator.HealthyCondition || Points.size() < 3u) return {};
+        const bool Initial = TargetKey.empty();
+        const std::string Key = Accumulator.ExtrudeClosedPolyline(
+            Base, Points, std::max(0.0, CornerRadius), SketchCornerShape::Fillet, std::max(0.0015, Length),
+            Initial ? FeatureCombination::Separate : FeatureCombination::Union, TargetKey, Tag);
+        if (Initial) TargetKey = Key;
+        for (const Vector2& P : Points)
+            ExpandSegment(BasisPoint(Base, P.X, P.Y, 0.0), BasisPoint(Base, P.X, P.Y, std::max(0.0015, Length)), 0.0);
+        return TargetKey;
+    }
+
+    std::string Member(
+        const char* Tag, Vector3 P0, Vector3 P1,
+        double Width, double Depth, Vector3 UpHint = { 0.0, 0.0, 1.0 }, double CornerRadius = 0.0)
+    {
+        const double Len = Length(P1 - P0);
+        if (Len < 1.0e-4) return TargetKey;
+        return BoxOn(Tag, MemberBasis(P0, P1 - P0, UpHint), 0.0, 0.0, Width, Depth, Len, CornerRadius);
+    }
+
+    std::string RoundBar(const char* Tag, Vector3 P0, Vector3 P1, double Radius)
+    {
+        if (!Accumulator.HealthyCondition) return {};
+        const double Len = Length(P1 - P0);
+        if (Len < 1.0e-4) return TargetKey;
+        const bool Initial = TargetKey.empty();
+        const double R = std::max(0.0008, Radius);
+        const std::string Key = Accumulator.ExtrudeCircle(
+            MemberBasis(P0, P1 - P0, { 0.0, 0.0, 1.0 }), 0.0, 0.0, R, Len,
+            Initial ? FeatureCombination::Separate : FeatureCombination::Union, TargetKey, Tag);
+        if (Initial) TargetKey = Key;
+        ExpandSegment(P0, P1, R);
+        return TargetKey;
+    }
+
+    std::string HexPrism(const char* Tag, Vector3 P0, Vector3 P1, double AcrossFlats, double CornerRadius = 0.0)
+    {
+        if (!Accumulator.HealthyCondition) return {};
+        const double Len = Length(P1 - P0);
+        if (Len < 1.0e-4) return TargetKey;
+        const bool Initial = TargetKey.empty();
+        const double CircumR = std::max(0.001, AcrossFlats) / 1.7320508075688772; // AF / sqrt(3)
+        const std::string Key = Accumulator.ExtrudeRegularPolygon(
+            MemberBasis(P0, P1 - P0, { 0.0, 0.0, 1.0 }), 0.0, 0.0, CircumR, 6, 0.0,
+            std::min(std::max(0.0, CornerRadius), 0.3 * AcrossFlats), Len,
+            Initial ? FeatureCombination::Separate : FeatureCombination::Union, TargetKey, Tag);
+        if (Initial) TargetKey = Key;
+        ExpandSegment(P0, P1, CircumR);
+        return TargetKey;
+    }
+
+    // Revolves closed meridian {(radius, axial), ...} around AxisDir through Origin.
+    std::string Revolve(
+        const char* Tag, Vector3 Origin, Vector3 AxisDir,
+        const std::vector<Vector2>& Meridian,
+        double Angle = TwoPiConstant,
+        Vector3 RadialHint = { 1.0, 0.0, 0.0 })
+    {
+        if (!Accumulator.HealthyCondition || Meridian.size() < 3u) return {};
+        const bool Initial = TargetKey.empty();
+        const std::string Key = Accumulator.RevolveMeridian(
+            MeridianBasis(Origin, AxisDir, RadialHint), Meridian, Angle,
+            Initial ? FeatureCombination::Separate : FeatureCombination::Union, TargetKey, Tag);
+        if (Initial) TargetKey = Key;
+        double MaxR = 0.0, MinH = 1.0e30, MaxH = -1.0e30;
+        for (const Vector2& P : Meridian)
+        {
+            MaxR = std::max(MaxR, std::abs(P.X));
+            MinH = std::min(MinH, P.Y); MaxH = std::max(MaxH, P.Y);
+        }
+        const Vector3 Axis = Normalize(AxisDir);
+        ExpandSegment(Origin + Axis * MinH, Origin + Axis * MaxH, MaxR);
+        return TargetKey;
+    }
+
+    // Annular ring (outer/inner radius, axial span [H0, H1]) unioned as one revolved meridian — washers, collars, bezels.
+    std::string Ring(
+        const char* Tag, Vector3 Origin, Vector3 AxisDir,
+        double InnerRadius, double OuterRadius, double H0, double H1,
+        Vector3 RadialHint = { 1.0, 0.0, 0.0 })
+    {
+        const double Ri = std::max(0.0, InnerRadius), Ro = std::max(Ri + 0.001, OuterRadius);
+        return Revolve(Tag, Origin, AxisDir, { { Ri, H0 }, { Ro, H0 }, { Ro, H1 }, { Ri, H1 } }, TwoPiConstant, RadialHint);
+    }
+
+    void CutBox(const char* Tag, const OrthonormalBasis& Base, double Cu, double Cv, double SpanU, double SpanV, double Length, double CornerRadius = 0.0)
+    {
+        if (!ActiveCondition()) return;
+        const double SafeU = std::max(0.0015, SpanU), SafeV = std::max(0.0015, SpanV);
+        (void)Accumulator.ExtrudeCenteredRect(
+            Base, Cu, Cv, SafeU, SafeV,
+            std::min(std::max(0.0, CornerRadius), 0.42 * std::min(SafeU, SafeV)), SketchCornerShape::Fillet,
+            std::max(0.0015, Length), FeatureCombination::Difference, TargetKey, Tag);
+    }
+
+    void CutBore(const char* Tag, Vector3 P0, Vector3 P1, double Radius)
+    {
+        if (!ActiveCondition()) return;
+        const double Len = Length(P1 - P0);
+        if (Len < 1.0e-4) return;
+        (void)Accumulator.ExtrudeCircle(
+            MemberBasis(P0, P1 - P0, { 0.0, 0.0, 1.0 }), 0.0, 0.0, std::max(0.0005, Radius), Len,
+            FeatureCombination::Difference, TargetKey, Tag);
+    }
+
+    void CutSlot(const char* Tag, const OrthonormalBasis& Base, Vector2 A, Vector2 B, double HalfWidth, double Length)
+    {
+        if (!ActiveCondition()) return;
+        (void)Accumulator.ExtrudeSlot(
+            Base, A, B, std::max(0.0005, HalfWidth), std::max(0.0015, Length),
+            FeatureCombination::Difference, TargetKey, Tag);
+    }
+
+    void Blend(const BlendRegion& Region)
+    {
+        if (!ActiveCondition() || Region.Size <= 1.0e-5) return;
+        Accumulator.ApplyRollingBallBevelsInBox(
+            TargetKey, Region.Low, Region.High, Region.Profile, Region.Size, Region.MinEdgeLength);
+    }
+
+    void BlendAll(BlendProfile Profile, double Size, double MinEdgeLength = 0.004)
+    {
+        if (!BoundsValid) return;
+        const Vector3 Pad { 0.002, 0.002, 0.002 };
+        Blend({ BoundsLow - Pad, BoundsHigh + Pad, Profile, Size, MinEdgeLength });
+    }
+
+    std::string Finish(BlendProfile Profile = BlendProfile::Chamfer, double Size = 0.0, double MinEdgeLength = 0.004)
+    {
+        if (Size > 1.0e-5) BlendAll(Profile, Size, MinEdgeLength);
+        if (!TargetKey.empty()) Accumulator.LabelAndStyleBody(TargetKey, CaptionText, MatcapName, ChannelName);
+        return TargetKey;
+    }
+
+    std::string FinishRegions(const std::vector<BlendRegion>& Regions)
+    {
+        for (const BlendRegion& Region : Regions) Blend(Region);
+        if (!TargetKey.empty()) Accumulator.LabelAndStyleBody(TargetKey, CaptionText, MatcapName, ChannelName);
+        return TargetKey;
+    }
+
+private:
+    SolidArcCadAccumulator& Accumulator;
+    std::string             TargetKey {};
+    std::string             CaptionText {};
+    std::string             MatcapName {};
+    std::string             ChannelName {};
+    double                  WeldOverlap = DefaultWeldOverlap;
+    Vector3                 BoundsLow {};
+    Vector3                 BoundsHigh {};
+    bool                    BoundsValid = false;
+};
+
+//------------------------------------------------------------------------------------------------------------------------
+//                                      PHYSICAL BRACKET & FASTENER HARDWARE
+//------------------------------------------------------------------------------------------------------------------------
+
+// Hex bolt + head unioned as ONE fastener solid (bearing face sits on SurfacePoint, shank runs along IntoDir).
+// Optional washer + hex nut at grip depth so bolted brackets show real clamping hardware, never bare floating studs.
+inline std::string AddHexBoltAssembly(
+    SolidArcCadAccumulator& Acc,
+    const std::string&      Tag,
+    Vector3                 SurfacePoint,
+    Vector3                 IntoDir,
+    double                  GripLength,
+    double                  ShankDiameter,
+    const char*             Channel = "Hardware",
+    const char*             Matcap  = "CncAluminium",
+    bool                    IncludeNutAndWashers = true)
+{
+    const Vector3 Axis  = Normalize(IntoDir);
+    const double  Shank = std::max(0.003, ShankDiameter);
+    const double  AF    = 1.65 * Shank;
+    const double  HeadH = 0.65 * Shank;
+    const double  WashT = std::max(0.0012, 0.16 * Shank);
+    const double  WashR = 1.05 * Shank;
+    const Vector3 P0    = SurfacePoint + Axis * (IncludeNutAndWashers ? WashT : 0.0);
+
+    WeldmentBuilder Bolt(Acc, Tag, Matcap, Channel);
+    Bolt.RoundBar((Tag + "Shank").c_str(), P0 - Axis * 0.0015, P0 + Axis * (GripLength + (IncludeNutAndWashers ? WashT + HeadH + 0.002 : 0.002)), 0.5 * Shank);
+    Bolt.HexPrism((Tag + "Head").c_str(), P0 - Axis * 0.0015, P0 - Axis * (0.0015 + HeadH), AF, 0.0004);
+    Bolt.Finish(BlendProfile::Chamfer, 0.0004, 0.002);
+
+    if (IncludeNutAndWashers)
+    {
+        // Head-side washer (contacts flange at SurfacePoint; 0.1 mm radial clearance over shank).
+        WeldmentBuilder HeadWash(Acc, Tag + "HeadWasher", Matcap, Channel);
+        HeadWash.Ring((Tag + "HWash").c_str(), SurfacePoint, Axis, 0.5 * Shank + 0.0001, WashR, 0.0, WashT);
+        HeadWash.Finish(BlendProfile::Chamfer, 0.0002, 0.002);
+
+        const Vector3 FarFace = SurfacePoint + Axis * GripLength;
+        WeldmentBuilder NutWash(Acc, Tag + "NutWasher", Matcap, Channel);
+        NutWash.Ring((Tag + "NWash").c_str(), FarFace, Axis, 0.5 * Shank + 0.0001, WashR, 0.0, WashT);
+        NutWash.Finish(BlendProfile::Chamfer, 0.0002, 0.002);
+
+        // Hex nut with clearance bore (single manifold ring solid via WeldmentBuilder + CutBore).
+        WeldmentBuilder Nut(Acc, Tag + "Nut", Matcap, Channel);
+        Nut.HexPrism((Tag + "NutHex").c_str(), FarFace + Axis * WashT, FarFace + Axis * (WashT + 0.8 * Shank), AF, 0.0004);
+        Nut.CutBore((Tag + "NutBore").c_str(), FarFace + Axis * (WashT - CutOverrun), FarFace + Axis * (WashT + 0.8 * Shank + CutOverrun), 0.5 * Shank + 0.0002);
+        Nut.Finish(BlendProfile::Chamfer, 0.0004, 0.002);
+    }
+    return Bolt.Key();
+}
+
+// Gusseted L/T mounting bracket: base flange + upright web + two triangular gussets unioned into ONE filleted solid,
+// with clearance bores in base & web. Base bottom sits at BaseOrigin; bracket faces +FacingDir; web rises along UpDir.
+struct GussetedBracketSpec
+{
+    Vector3 BaseOrigin {};
+    Vector3 FacingDir { 0.0, 1.0, 0.0 };   // horizontal direction from web toward the free end of the base flange
+    Vector3 UpDir     { 0.0, 0.0, 1.0 };
+    double  Width     = 0.060;             // along Side = FacingDir x UpDir
+    double  BaseReach = 0.055;
+    double  WebHeight = 0.065;
+    double  Thickness = 0.008;
+    double  GussetThickness = 0.006;
+    double  BaseHolePitch   = 0.034;       // across Width
+    double  BaseHoleOffset  = 0.036;       // from web outer face along FacingDir
+    double  WebHoleHeight   = 0.040;
+    double  HoleDiameter    = 0.0085;      // M8 clearance
+    double  FilletRadius    = 0.003;
+};
+
+inline std::string AddGussetedBracket(
+    SolidArcCadAccumulator& Acc,
+    const std::string&      Tag,
+    const GussetedBracketSpec& Spec,
+    const char*             Channel = "BracketSteel",
+    const char*             Matcap  = "GunmetalAnodized",
+    bool                    AddFasteners = true,
+    const char*             FastenerChannel = "Hardware")
+{
+    const Vector3 Fwd  = Normalize(Spec.FacingDir);
+    const Vector3 Up   = Normalize(Spec.UpDir - Fwd * Dot(Spec.UpDir, Fwd));
+    const Vector3 Side = Normalize(Cross(Fwd, Up));
+    const double  T    = std::max(0.004, Spec.Thickness);
+    const double  Ov   = DefaultWeldOverlap;
+
+    WeldmentBuilder Bracket(Acc, Tag, Matcap, Channel);
+    // Base flange from -T (behind web face) to BaseReach along Fwd.
+    const Vector3 BaseCenter = Spec.BaseOrigin + Fwd * (0.5 * (Spec.BaseReach - T)) + Up * (0.5 * T);
+    Bracket.BoxOn((Tag + "Base").c_str(), ConstructCustomBasis(Spec.BaseOrigin - Fwd * T, Fwd, Side),
+                  0.5 * (Spec.BaseReach + T), 0.0, Spec.BaseReach + T, Spec.Width, T, 0.002);
+    // Upright web overlaps base by Ov.
+    const Vector3 WebBase = Spec.BaseOrigin - Fwd * T + Up * (T - Ov);
+    Bracket.BoxOn((Tag + "Web").c_str(), ConstructCustomBasis(WebBase, Side, Up),
+                  0.0, 0.5 * (Spec.WebHeight - (T - Ov)), Spec.Width, Spec.WebHeight - (T - Ov), T, 0.002);
+    // Two triangular gusset ribs in the Fwd-Up plane at +/- (Width/2 - GussetThickness).
+    const double Reach = Spec.BaseReach * 0.72, Rise = Spec.WebHeight * 0.62;
+    for (int S = -1; S <= 1; S += 2)
+    {
+        const double Offset = S * (0.5 * Spec.Width - Spec.GussetThickness);
+        const Vector3 GussetOrigin = Spec.BaseOrigin + Side * (S > 0 ? Offset - Spec.GussetThickness : Offset) + Up * (T - Ov);
+        // Sketch X = Fwd, Sketch Y = Up, Extrude +Z = Side.
+        const OrthonormalBasis GussetPlane = ConstructCustomBasis(GussetOrigin, Fwd, Up);
+        Bracket.Contour((Tag + (S > 0 ? "GussetR" : "GussetL")).c_str(), GussetPlane,
+                        { { -Ov, 0.0 }, { Reach, 0.0 }, { -Ov, Rise - (T - Ov) } }, Spec.GussetThickness, 0.0015);
+    }
+
+    // Base clearance bores (2 across Width).
+    for (int S = -1; S <= 1; S += 2)
+    {
+        const Vector3 HoleTop = Spec.BaseOrigin + Fwd * Spec.BaseHoleOffset + Side * (S * 0.5 * Spec.BaseHolePitch);
+        Bracket.CutBore((Tag + (S > 0 ? "BaseBoreR" : "BaseBoreL")).c_str(),
+                        HoleTop - Up * CutOverrun, HoleTop + Up * (T + CutOverrun), 0.5 * Spec.HoleDiameter);
+    }
+    // Web clearance bore (through web along Fwd).
+    const Vector3 WebHole = Spec.BaseOrigin + Up * Spec.WebHoleHeight - Fwd * (T + CutOverrun);
+    Bracket.CutBore((Tag + "WebBore").c_str(), WebHole, WebHole + Fwd * (T + 2.0 * CutOverrun), 0.5 * Spec.HoleDiameter);
+
+    // Post-union weld-root fillets on the concave web/base junction & chamfers on machined outer edges.
+    const Vector3 RootCenter = Spec.BaseOrigin + Fwd * (0.25 * Spec.BaseReach) + Up * T;
+    Bracket.Blend({ RootCenter - Vector3{ Spec.BaseReach, Spec.Width, T },
+                    RootCenter + Vector3{ Spec.BaseReach, Spec.Width, T },
+                    BlendProfile::Fillet, Spec.FilletRadius, 0.004 });
+    std::string Key = Bracket.Finish(BlendProfile::Chamfer, 0.0008, 0.006);
+    (void)BaseCenter;
+
+    if (AddFasteners)
+    {
+        for (int S = -1; S <= 1; S += 2)
+        {
+            const Vector3 Seat = Spec.BaseOrigin + Fwd * Spec.BaseHoleOffset + Side * (S * 0.5 * Spec.BaseHolePitch) + Up * T;
+            AddHexBoltAssembly(Acc, Tag + (S > 0 ? "BaseBoltR" : "BaseBoltL"), Seat, -Up, T, Spec.HoleDiameter - 0.0008,
+                               FastenerChannel, "CncAluminium", false);
+        }
+        const Vector3 WebSeat = Spec.BaseOrigin + Up * Spec.WebHoleHeight;
+        AddHexBoltAssembly(Acc, Tag + "WebBolt", WebSeat, -Fwd, T, Spec.HoleDiameter - 0.0008,
+                           FastenerChannel, "CncAluminium", false);
+    }
+    return Key;
+}
+
+// U-clevis bracket (base web + twin ears unioned, coaxial pin bores, chamfered) + separate shouldered clevis pin.
+// Clevis base sits on BaseOrigin; ears rise along UpDir; pin axis runs along SideDir (perpendicular to UpDir).
+struct ClevisJointSpec
+{
+    Vector3 BaseOrigin {};
+    Vector3 UpDir       { 0.0, 0.0, 1.0 };
+    Vector3 SideDir     { 1.0, 0.0, 0.0 }; // pin axis
+    double  InnerGap    = 0.022;           // clear gap between ears (mating tang width <= InnerGap - 0.001)
+    double  EarThickness = 0.008;
+    double  EarWidth    = 0.034;           // along Fwd = Up x Side
+    double  PinHeight   = 0.032;           // from BaseOrigin to pin axis
+    double  BaseThickness = 0.010;
+    double  PinDiameter = 0.010;
+};
+
+inline std::string AddClevisJoint(
+    SolidArcCadAccumulator& Acc,
+    const std::string&      Tag,
+    const ClevisJointSpec&  Spec,
+    const char*             BracketChannel = "BracketSteel",
+    const char*             BracketMatcap  = "GunmetalAnodized",
+    const char*             PinChannel     = "Hardware")
+{
+    const Vector3 Up   = Normalize(Spec.UpDir);
+    const Vector3 Side = Normalize(Spec.SideDir - Up * Dot(Spec.SideDir, Up));
+    const Vector3 Fwd  = Normalize(Cross(Up, Side));
+    const double  T    = Spec.EarThickness;
+    const double  Ov   = DefaultWeldOverlap;
+    const double  Top  = Spec.PinHeight + 0.5 * Spec.EarWidth;
+
+    WeldmentBuilder Clevis(Acc, Tag + "ClevisBracket", BracketMatcap, BracketChannel);
+    Clevis.BoxOn((Tag + "ClevisBase").c_str(), ConstructCustomBasis(Spec.BaseOrigin, Side, Fwd),
+                 0.0, 0.0, Spec.InnerGap + 2.0 * T, Spec.EarWidth, Spec.BaseThickness, 0.002);
+    for (int S = -1; S <= 1; S += 2)
+    {
+        const double EarCenter = S * (0.5 * Spec.InnerGap + 0.5 * T);
+        const Vector3 EarOrigin = Spec.BaseOrigin + Side * (EarCenter - 0.5 * T) + Up * (Spec.BaseThickness - Ov);
+        // Rounded-top ear: lower rectangle + revolved/cylinder crown unioned before boring.
+        const double RectTop = Spec.PinHeight - (Spec.BaseThickness - Ov);
+        Clevis.BoxOn((Tag + (S > 0 ? "EarR" : "EarL")).c_str(), ConstructCustomBasis(EarOrigin, Side, Fwd),
+                     0.0, 0.5 * RectTop, T, Spec.EarWidth, RectTop, 0.0015);
+        const Vector3 PinAxisPt = Spec.BaseOrigin + Up * Spec.PinHeight + Side * (EarCenter - 0.5 * T);
+        Clevis.RoundBar((Tag + (S > 0 ? "CrownR" : "CrownL")).c_str(),
+                        PinAxisPt, PinAxisPt + Side * T, 0.5 * Spec.EarWidth);
+        (void)Top;
+    }
+    const Vector3 BoreCenter = Spec.BaseOrigin + Up * Spec.PinHeight;
+    const double  SpanAll    = Spec.InnerGap + 2.0 * T;
+    Clevis.CutBore((Tag + "PinBore").c_str(),
+                   BoreCenter - Side * (0.5 * SpanAll + CutOverrun),
+                   BoreCenter + Side * (0.5 * SpanAll + CutOverrun),
+                   0.5 * Spec.PinDiameter + PinRadialClearance);
+    Clevis.Finish(BlendProfile::Chamfer, 0.0008, 0.004);
+
+    // Shouldered clevis pin + domed head on one side + retaining ring groove collar on the other.
+    const double PinR = 0.5 * Spec.PinDiameter;
+    WeldmentBuilder Pin(Acc, Tag + "ClevisPin", "CncAluminium", PinChannel);
+    Pin.RoundBar((Tag + "PinShaft").c_str(),
+                 BoreCenter - Side * (0.5 * SpanAll + 0.003),
+                 BoreCenter + Side * (0.5 * SpanAll + 0.004), PinR);
+    Pin.Revolve((Tag + "PinHead").c_str(), BoreCenter - Side * (0.5 * SpanAll + 0.003), -Side,
+                { { 0.0, -0.0005 }, { PinR * 1.55, -0.0005 }, { PinR * 1.55, 0.0025 }, { PinR * 1.1, 0.0045 }, { 0.0, 0.0045 } });
+    Pin.Ring((Tag + "PinClip").c_str(), BoreCenter + Side * (0.5 * SpanAll + 0.0008), Side,
+             PinR * 0.60, PinR * 1.35, 0.0, 0.0018);
+    Pin.Finish(BlendProfile::Chamfer, 0.0003, 0.002);
+    return Clevis.Key();
+}
+
+// Split pinch clamp around a telescoping riser: bored collar + two pinch ears unioned, slit cut on one side,
+// cross bolt + T-knob tightening the ears. Eliminates bare overlapping riser tubes with no visible lock.
+inline std::string AddTubePinchClamp(
+    SolidArcCadAccumulator& Acc,
+    const std::string&      Tag,
+    Vector3                 CollarBottom,
+    Vector3                 RiserAxis,
+    Vector3                 EarDir,
+    double                  InnerTubeRadius,
+    double                  CollarHeight,
+    const char*             CollarChannel = "BracketSteel",
+    const char*             CollarMatcap  = "GunmetalAnodized",
+    const char*             KnobChannel   = "ControlAccent")
+{
+    const Vector3 Axis = Normalize(RiserAxis);
+    const Vector3 Ears = Normalize(EarDir - Axis * Dot(EarDir, Axis));
+    const Vector3 BoltAxis = Normalize(Cross(Axis, Ears));
+    const double  Ri   = InnerTubeRadius + 0.00015;
+    const double  Ro   = InnerTubeRadius + std::max(0.004, 0.28 * InnerTubeRadius);
+    const double  Wall = Ro - Ri;
+    const double  EarT = std::max(0.005, 0.65 * Wall);
+    const double  Slit = 0.0018;
+    const double  EarReach = Ro + 0.011;
+
+    WeldmentBuilder Clamp(Acc, Tag + "PinchCollar", CollarMatcap, CollarChannel);
+    Clamp.Ring((Tag + "CollarRing").c_str(), CollarBottom, Axis, Ri, Ro, 0.0, CollarHeight, Ears);
+    const double EarRoot = Ri + 0.45 * Wall; // embed inside collar wall, never protruding into the finished bore
+    for (int S = -1; S <= 1; S += 2)
+    {
+        // Ears straddle the slit on the +Ears side: slit half-width = 0.5*Slit, ear from (0.5*Slit) to (0.5*Slit + EarT).
+        const double V0 = S > 0 ? 0.5 * Slit : -(0.5 * Slit + EarT);
+        const OrthonormalBasis EarBase = ConstructCustomBasis(CollarBottom + Ears * EarRoot, Ears, BoltAxis);
+        Clamp.BoxOn((Tag + (S > 0 ? "EarU" : "EarL")).c_str(), EarBase,
+                    0.5 * (EarReach - EarRoot), V0 + 0.5 * EarT,
+                    EarReach - EarRoot, EarT, CollarHeight, 0.001);
+    }
+    // Finish line-bore after unioning the cast ears, then slit & drill pinch holes.
+    Clamp.CutBore((Tag + "FinishBore").c_str(), CollarBottom - Axis * CutOverrun,
+                  CollarBottom + Axis * (CollarHeight + CutOverrun), Ri);
+    // Through slit from bore to outside of ears so the two ears are genuinely separated by 1.8 mm.
+    const OrthonormalBasis SlitBase = ConstructCustomBasis(CollarBottom - Axis * CutOverrun, Ears, BoltAxis);
+    Clamp.CutBox((Tag + "Slit").c_str(), SlitBase, 0.5 * (EarReach + 0.004), 0.0, EarReach + 0.004, Slit, CollarHeight + 2.0 * CutOverrun);
+    // Pinch bolt bore through both ears at 0.5*CollarHeight.
+    const double  BoltR  = std::max(0.0025, 0.42 * EarT);
+    const Vector3 BoltC  = CollarBottom + Ears * (Ro + 0.005) + Axis * (0.5 * CollarHeight);
+    Clamp.CutBore((Tag + "PinchBore").c_str(), BoltC - BoltAxis * (EarT + 0.006), BoltC + BoltAxis * (EarT + 0.006), BoltR + 0.0002);
+    Clamp.Finish(BlendProfile::Chamfer, 0.0006, 0.003);
+
+    // Pinch bolt + cast T-handle knob on the upper ear.
+    AddHexBoltAssembly(Acc, Tag + "PinchBolt", BoltC - BoltAxis * (0.5 * Slit + EarT), BoltAxis,
+                       2.0 * EarT + Slit, 2.0 * BoltR, "Hardware", "CncAluminium", false);
+    const double KnobR = std::max(0.009, 2.1 * BoltR);
+    const double KnobH = std::max(0.008, 2.4 * BoltR);
+    const Vector3 KnobSeat = BoltC + BoltAxis * (0.5 * Slit + EarT);
+    WeldmentBuilder Knob(Acc, Tag + "THandleKnob", "GlossBlackPlastic", KnobChannel);
+    Knob.Revolve((Tag + "KnobHub").c_str(), KnobSeat, BoltAxis,
+                 { { 0.0, 0.0 }, { 0.55 * KnobR, 0.0 }, { 0.55 * KnobR, 0.8 * KnobH }, { 0.35 * KnobR, KnobH }, { 0.0, KnobH } });
+    Knob.Member((Tag + "KnobWings").c_str(),
+                KnobSeat + BoltAxis * (0.65 * KnobH) - Ears * (1.6 * KnobR),
+                KnobSeat + BoltAxis * (0.65 * KnobH) + Ears * (1.6 * KnobR),
+                0.65 * KnobR, 0.7 * KnobH, BoltAxis, 0.0025);
+    Knob.RoundBar((Tag + "KnobTipA").c_str(),
+                  KnobSeat + BoltAxis * (0.3 * KnobH) - Ears * (1.6 * KnobR),
+                  KnobSeat + BoltAxis * KnobH - Ears * (1.6 * KnobR), 0.34 * KnobR);
+    Knob.RoundBar((Tag + "KnobTipB").c_str(),
+                  KnobSeat + BoltAxis * (0.3 * KnobH) + Ears * (1.6 * KnobR),
+                  KnobSeat + BoltAxis * KnobH + Ears * (1.6 * KnobR), 0.34 * KnobR);
+    Knob.CutBore((Tag + "KnobInsert").c_str(), KnobSeat - BoltAxis * CutOverrun, KnobSeat + BoltAxis * (0.45 * KnobH), BoltR + 0.0002);
+    Knob.Finish(BlendProfile::Fillet, 0.0012, 0.003);
+    return Clamp.Key();
+}
+
+// Studio 5/8" (16 mm) baby pin or 1-1/8" (28.575 mm) junior stud + receiver barrel with radial locking boss & T-knob.
+// Receiver mounts on MountTop (e.g. stand top or yoke base) facing MountNormal (usually +Z); spigot inserts with 0.15 mm clearance.
+inline void AddSpigotReceiver(
+    SolidArcCadAccumulator& Acc,
+    const std::string&      Tag,
+    Vector3                 MountTop,
+    Vector3                 MountNormal,
+    Vector3                 KnobDir,
+    bool                    Junior,
+    double                  ReceiverLength,
+    const char*             ReceiverChannel = "BracketSteel",
+    const char*             ReceiverMatcap  = "GunmetalAnodized",
+    const char*             PinChannel      = "Hardware")
+{
+    const Vector3 Axis = Normalize(MountNormal);
+    const double  PinR = Junior ? 0.028575 * 0.5 : 0.015875 * 0.5;
+    const double  BoreR = PinR + 0.00015;
+    const double  OuterR = BoreR + (Junior ? 0.009 : 0.006);
+    const double  Len = std::max(0.035, ReceiverLength);
+
+    // Receiver body caption includes TiltMount so AutoSpace treats it as stationary when tilting the luminaire head.
+    WeldmentBuilder Receiver(Acc, Tag + "SwivelBracketSpigotReceiver", ReceiverMatcap, ReceiverChannel);
+    Receiver.Ring((Tag + "ReceiverBarrel").c_str(), MountTop, Axis, BoreR, OuterR, -DefaultWeldOverlap, Len);
+    Receiver.Revolve((Tag + "ReceiverFlange").c_str(), MountTop, Axis,
+                     { { BoreR, -DefaultWeldOverlap }, { OuterR + 0.008, -DefaultWeldOverlap },
+                       { OuterR + 0.008, 0.006 }, { OuterR, 0.008 } });
+    const Vector3 BossDir = Normalize(KnobDir - Axis * Dot(KnobDir, Axis));
+    const double  BossR = Junior ? 0.008 : 0.006;
+    const Vector3 BossBase = MountTop + Axis * (0.62 * Len);
+    Receiver.RoundBar((Tag + "LockBoss").c_str(), BossBase + BossDir * (OuterR - DefaultWeldOverlap),
+                      BossBase + BossDir * (OuterR + 0.012), BossR);
+    Receiver.CutBore((Tag + "LockScrewBore").c_str(), BossBase + BossDir * (OuterR - 0.004),
+                     BossBase + BossDir * (OuterR + 0.014), 0.0032);
+    Receiver.Finish(BlendProfile::Chamfer, 0.0008, 0.003);
+
+    // Turned spigot pin with safety groove (tilts WITH the fixture when mounted in a yoke receiver; on a stand top
+    // callers pass PinCaption containing TiltMount so AutoSpace keeps it with the stand).
+    const double PinLen = Junior ? 0.11 : 0.085;
+    WeldmentBuilder Pin(Acc, Tag + "TiltMountSpigotPin", "ClassAChrome", PinChannel);
+    Pin.Revolve((Tag + "SpigotProfile").c_str(), MountTop + Axis * (Len - 0.015), Axis,
+                { { 0.0, 0.0 }, { PinR, 0.0 }, { PinR, 0.35 * PinLen },
+                  { PinR * 0.86, 0.38 * PinLen }, { PinR * 0.86, 0.42 * PinLen }, { PinR, 0.45 * PinLen },
+                  { PinR, PinLen - 0.004 }, { PinR * 0.75, PinLen }, { 0.0, PinLen } });
+    Pin.Finish(BlendProfile::Chamfer, 0.0004, 0.002);
+
+    // Locking T-knob seated on boss end.
+    const Vector3 KnobSeat = BossBase + BossDir * (OuterR + 0.012);
+    WeldmentBuilder LockKnob(Acc, Tag + "RatchetLockSpigotKnob", "GlossBlackPlastic", "ControlAccent");
+    LockKnob.RoundBar((Tag + "LockStud").c_str(), KnobSeat - BossDir * (0.012 + OuterR - BoreR), KnobSeat + BossDir * 0.004, 0.003);
+    LockKnob.Member((Tag + "LockLever").c_str(), KnobSeat - Axis * 0.016, KnobSeat + Axis * 0.016, 0.009, 0.007, BossDir, 0.003);
+    LockKnob.RoundBar((Tag + "LockTipA").c_str(), KnobSeat - BossDir * 0.0035 - Axis * 0.016, KnobSeat + BossDir * 0.0035 - Axis * 0.016, 0.0048);
+    LockKnob.RoundBar((Tag + "LockTipB").c_str(), KnobSeat - BossDir * 0.0035 + Axis * 0.016, KnobSeat + BossDir * 0.0035 + Axis * 0.016, 0.0048);
+    LockKnob.Finish(BlendProfile::Fillet, 0.001, 0.0025);
+}
+
+// Scalloped / knurled thumb knob on a boss (e.g. battery latch, matte-box flag lock, monitor arm friction knob).
+inline std::string AddScallopedKnob(
+    SolidArcCadAccumulator& Acc,
+    const std::string&      Tag,
+    Vector3                 SeatPoint,
+    Vector3                 OutwardAxis,
+    double                  Radius,
+    double                  Height,
+    const char*             Channel = "ControlAccent",
+    const char*             Matcap  = "GlossBlackPlastic")
+{
+    const Vector3 Axis = Normalize(OutwardAxis);
+    const double  R    = std::max(0.005, Radius);
+    const double  H    = std::max(0.004, Height);
+    WeldmentBuilder Knob(Acc, Tag, Matcap, Channel);
+    Knob.Revolve((Tag + "Blank").c_str(), SeatPoint, Axis,
+                 { { 0.0, -0.0015 }, { 0.86 * R, -0.0015 }, { R, 0.25 * H }, { R, 0.80 * H }, { 0.80 * R, H }, { 0.0, H } });
+    // 8 axial grip flutes around the rim (Difference cylinders outside the core).
+    const OrthonormalBasis Frame = MeridianBasis(SeatPoint, Axis);
+    for (int K = 0; K < 8; ++K)
+    {
+        const double A = TwoPiConstant * (double(K) / 8.0);
+        const Vector3 Radial = Frame.XAxis * std::cos(A) + Frame.ZAxis * std::sin(A);
+        const Vector3 FluteBase = SeatPoint + Radial * (1.13 * R) - Axis * CutOverrun;
+        Knob.CutBore(IndexedTag(Tag + "Flute", K).c_str(), FluteBase, FluteBase + Axis * (0.82 * H + CutOverrun), 0.26 * R);
+    }
+    return Knob.Finish(BlendProfile::Fillet, std::min(0.001, 0.08 * R), 0.002);
+}
+
+//------------------------------------------------------------------------------------------------------------------------
+//                                   VALIDATION-ONLY INTERFERENCE BROAD PHASE
+//------------------------------------------------------------------------------------------------------------------------
+
+struct JointBounds3
+{
+    Vector3 Low  { +1.0e30, +1.0e30, +1.0e30 };
+    Vector3 High { -1.0e30, -1.0e30, -1.0e30 };
+
+    void Include(Vector3 P) noexcept
+    {
+        Low.X  = std::min(Low.X,  P.X); Low.Y  = std::min(Low.Y,  P.Y); Low.Z  = std::min(Low.Z,  P.Z);
+        High.X = std::max(High.X, P.X); High.Y = std::max(High.Y, P.Y); High.Z = std::max(High.Z, P.Z);
+    }
+    [[nodiscard]] bool Empty() const noexcept { return Low.X > High.X; }
+    [[nodiscard]] Vector3 Centre() const noexcept { return (Low + High) * 0.5; }
+    [[nodiscard]] Vector3 Span() const noexcept { return High - Low; }
+};
+
+[[nodiscard]] inline JointBounds3 ComputeSceneBodyBounds(const SketcherScene& Scene, const SketcherSceneBody& Body) noexcept
+{
+    JointBounds3 Box {};
+    const uint32_t End = std::min<uint32_t>(static_cast<uint32_t>(Scene.Faces.size()), Body.FirstFace + Body.FaceCount);
+    for (uint32_t F = Body.FirstFace; F < End; ++F)
+    {
+        const SketcherSceneFace& Face = Scene.Faces[F];
+        const uint32_t CEnd = std::min<uint32_t>(static_cast<uint32_t>(Scene.Corners.size()), Face.FirstCorner + Face.CornerCount);
+        for (uint32_t C = Face.FirstCorner; C < CEnd; ++C)
+        {
+            const SketcherSceneCorner& Corner = Scene.Corners[C];
+            Box.Include({ Corner.Position[0], Corner.Position[1], Corner.Position[2] });
+        }
+    }
+    return Box;
+}
+
+struct BodyInterferencePair
+{
+    std::string FirstKey;
+    std::string FirstCaption;
+    std::string SecondKey;
+    std::string SecondCaption;
+    Vector3     OverlapSpan {};
+};
+
+// Reports separate-body pairs whose world AABBs overlap by > MinOverlap in all three axes. Pin-in-bore / nested-riser
+// joints appear here too and are whitelisted explicitly in validators; structural plates interpenetrating without a
+// Union or bracket show up immediately.
+[[nodiscard]] inline std::vector<BodyInterferencePair> CollectAabbInterferences(
+    const SketcherDocument& Doc,
+    double                  MinOverlap = 0.0005)
+{
+    std::vector<BodyInterferencePair> Pairs {};
+    const SketcherScene Scene = BuildSketcherScene(Doc);
+    struct BoxEntry { std::string Key; std::string Caption; JointBounds3 Box; };
+    std::vector<BoxEntry> Boxes {};
+    Boxes.reserve(Scene.Bodies.size());
+    for (const SketcherSceneBody& Body : Scene.Bodies)
+    {
+        const JointBounds3 Box = ComputeSceneBodyBounds(Scene, Body);
+        if (!Box.Empty()) Boxes.push_back({ Body.Key, Body.Caption, Box });
+    }
+    for (std::size_t I = 0; I < Boxes.size(); ++I)
+    {
+        for (std::size_t J = I + 1; J < Boxes.size(); ++J)
+        {
+            const JointBounds3& A = Boxes[I].Box;
+            const JointBounds3& B = Boxes[J].Box;
+            const Vector3 Span {
+                std::min(A.High.X, B.High.X) - std::max(A.Low.X, B.Low.X),
+                std::min(A.High.Y, B.High.Y) - std::max(A.Low.Y, B.Low.Y),
+                std::min(A.High.Z, B.High.Z) - std::max(A.Low.Z, B.Low.Z),
+            };
+            if (Span.X > MinOverlap && Span.Y > MinOverlap && Span.Z > MinOverlap)
+                Pairs.push_back({ Boxes[I].Key, Boxes[I].Caption, Boxes[J].Key, Boxes[J].Caption, Span });
+        }
+    }
+    return Pairs;
+}
+
+} // namespace Frontier::Workspaces::Sketcher::JointDetail

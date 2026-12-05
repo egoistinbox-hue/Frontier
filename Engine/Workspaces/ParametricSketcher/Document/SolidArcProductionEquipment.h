@@ -63,6 +63,13 @@ QueryProductionEquipmentDescriptors() noexcept;
 [[nodiscard]] const ProductionEquipmentDescriptor&
 RetrieveProductionEquipmentDescriptor(ProductionEquipmentOrdinal Ordinal) noexcept;
 
+// Populates an existing document whose Modular readings & Appearance.ColourChannels are already installed
+// (used by ConstructModularComponentDocument so Production.* rigs obey sliders, toggles & swatch channels).
+void PopulateProductionEquipmentDocument(
+    ProductionEquipmentOrdinal Ordinal,
+    SketcherDocument&          Document,
+    std::string&               OutFailureDiagnostic);
+
 [[nodiscard]] SketcherDocument
 ConstructProductionEquipmentDocument(ProductionEquipmentOrdinal Ordinal, std::string& OutFailureDiagnostic);
 

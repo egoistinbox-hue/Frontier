@@ -65,12 +65,19 @@ public:
 
     /// Composites active GPU simulation domains (Fluid 3D volume, Particle cloud, Deformable mesh) over `worldSourceView`
     /// with zero CPU readback. Returns `worldSourceView` unchanged when no GPU simulation domain is active.
+    /// `perspectiveCamera` (when non-null) and the optional World G-Buffer position/normal sources enable the same
+    /// depth-occluded half-res compute fluid march used by AutoSpace's live viewport, so Editor-previewed tyre smoke
+    /// is correctly occluded by the underlying World geometry instead of always drawing on top of it.
     [[nodiscard]] VkImageView CompositeOverWorldImage(
         const WorldSimulationSession&  worldSession,
         VkImageView                    worldSourceView,
         uint32_t                       widthPx,
         uint32_t                       heightPx,
-        const SimulationOverlayCamera& camera) noexcept;
+        const SimulationOverlayCamera& camera,
+        const GeometricRaster::PerspectiveCameraBasis* perspectiveCamera    = nullptr,
+        VkImageView                                    worldGBufPosMatView     = VK_NULL_HANDLE,
+        VkBuffer                                       worldGBufPositionBuffer = VK_NULL_HANDLE,
+        VkBuffer                                       worldGBufNormalBuffer   = VK_NULL_HANDLE) noexcept;
 #endif
 
     /// Synchronizes Editor Viewport toolbar Play / Pause / Step / Stop state with `worldSession`.

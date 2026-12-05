@@ -1559,15 +1559,11 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
 }
 #endif
 
-bool SimulationViewportOverlayPass::CompositeOntoGpuViewport(
+#if FRONTIER_SIM_OVERLAY_HAS_VULKAN
+bool SimulationViewportOverlayPass::ExecuteRasterOverlayComposite(
     const SimulationViewportCompositeRequest& request,
     SimulationViewportCompositeResult&        outResult)
 {
-    outResult = {};
-#if FRONTIER_SIM_OVERLAY_HAS_VULKAN
-    if (!Ready_ || Interchange_ == nullptr || !Interchange_->Ready()) return false;
-    if (!EnsureRenderTargets(request.TargetWidthPx, request.TargetHeightPx)) return false;
-
     RetireCompletedCommandBuffersNonBlocking();
 
     const uint32_t slot = ActiveSlot_;
@@ -1606,25 +1602,6 @@ bool SimulationViewportOverlayPass::CompositeOntoGpuViewport(
                                request.RenderFeed.ParticleCloud.GpuResident &&
                                request.RenderFeed.ParticleCloud.ActiveParticleCount > 0u &&
                                request.RenderFeed.ParticleCloud.StateBufferHandle != 0ull;
-
-    // Fast path: Depth-occluded half-res compute march + linear-HDR composite (VehicleHmiPrototype optics on Frontier's fluid solver!)
-    const bool useDepthOccludedComputeFluid =
-        FluidComputeReady_ &&
-        request.DrawFluidVolume &&
-        !drawDeform &&
-        !drawParticles &&
-        request.WorldSourceView != VK_NULL_HANDLE &&
-        request.HasPerspectiveCamera &&
-        request.RenderFeed.FluidVolume.GpuResident &&
-        request.RenderFeed.FluidVolume.StateViewHandle != 0ull &&
-        request.RenderFeed.FluidVolume.SunLightViewHandle != 0ull &&
-        request.RenderFeed.FluidVolume.CoverageBufferHandle != 0ull &&
-        ImgFluidMarchHalf_[slot].ImageHandle != VK_NULL_HANDLE &&
-        ImgFluidCompositeOut_[slot].ImageHandle != VK_NULL_HANDLE;
-    if (useDepthOccludedComputeFluid)
-    {
-        return ExecuteFluidComputeDepthOccludedComposite(request, slot, outResult);
-    }
 
     // 1. Update Blit descriptor set if compositing over live World viewport texture
     if (hasWorldSource)
@@ -1890,6 +1867,99 @@ bool SimulationViewportOverlayPass::CompositeOntoGpuViewport(
     outResult.WidthPx           = TargetWidth_;
     outResult.HeightPx          = TargetHeight_;
     return true;
+}
+#endif
+
+bool SimulationViewportOverlayPass::CompositeOntoGpuViewport(
+    const SimulationViewportCompositeRequest& request,
+    SimulationViewportCompositeResult&        outResult)
+{
+    outResult = {};
+#if FRONTIER_SIM_OVERLAY_HAS_VULKAN
+    if (!Ready_ || Interchange_ == nullptr || !Interchange_->Ready()) return false;
+    if (!EnsureRenderTargets(request.TargetWidthPx, request.TargetHeightPx)) return false;
+
+    const bool drawDeform = request.DrawDeformables && DeformablePipelineReady_ &&
+                            DeformableIndexCount_ >= 3u &&
+                            request.RenderFeed.HeroDeformable.GpuResident &&
+                            request.RenderFeed.HeroDeformable.PositionBufferHandle != 0ull &&
+                            request.RenderFeed.HeroDeformable.CofactorBufferHandle != 0ull;
+    const bool drawParticles = request.DrawParticles && ParticlePipelineReady_ &&
+                               request.RenderFeed.ParticleCloud.GpuResident &&
+                               request.RenderFeed.ParticleCloud.ActiveParticleCount > 0u &&
+                               request.RenderFeed.ParticleCloud.StateBufferHandle != 0ull;
+
+    // Depth-occluded half-res compute march + linear-HDR composite capability (VehicleHmiPrototype optics on
+    // Frontier's fluid solver!). Previously this fast path was skipped entirely whenever a Deformable mesh or a
+    // Particle cloud was ALSO active this frame, silently falling back to the unoccluded FluidVolumeRaymarch
+    // raster pass (which binds no scene depth at all) even when a valid World G-Buffer position/normal source was
+    // supplied. Now the depth-occluded compute composite always runs first when capable, and any Deformable /
+    // Particle raster passes composite ON TOP of its already-occluded result instead of forcing the whole frame
+    // onto the unoccluded fallback path.
+    const bool depthOccludedComputeFluidCapable =
+        FluidComputeReady_ &&
+        request.DrawFluidVolume &&
+        request.WorldSourceView != VK_NULL_HANDLE &&
+        request.HasPerspectiveCamera &&
+        request.RenderFeed.FluidVolume.GpuResident &&
+        request.RenderFeed.FluidVolume.StateViewHandle != 0ull &&
+        request.RenderFeed.FluidVolume.SunLightViewHandle != 0ull &&
+        request.RenderFeed.FluidVolume.CoverageBufferHandle != 0ull;
+
+    if (depthOccludedComputeFluidCapable)
+    {
+        RetireCompletedCommandBuffersNonBlocking();
+        const uint32_t fluidSlot = ActiveSlot_;
+        // Triple-buffer ring guard: only wait if CPU wrapped 3 full frames ahead of GPU on this slot.
+        if (InFlightCommands_[fluidSlot].CmdBuffer != VK_NULL_HANDLE)
+        {
+            if (InFlightCommands_[fluidSlot].TimelineSignal > 0ull)
+            {
+                (void)Interchange_->AwaitTimelineTick(InFlightCommands_[fluidSlot].TimelineSignal);
+            }
+            Interchange_->FreeCommandBuffer(InFlightCommands_[fluidSlot].CmdBuffer);
+            InFlightCommands_[fluidSlot] = {};
+        }
+        if (ImgFluidMarchHalf_[fluidSlot].ImageHandle != VK_NULL_HANDLE &&
+            ImgFluidCompositeOut_[fluidSlot].ImageHandle != VK_NULL_HANDLE)
+        {
+            if (!drawDeform && !drawParticles)
+            {
+                // Fluid-only fast path (unchanged): single depth-occluded compute march + composite, early return.
+                return ExecuteFluidComputeDepthOccludedComposite(request, fluidSlot, outResult);
+            }
+            if (BlitPipe_.Pipeline != VK_NULL_HANDLE)
+            {
+                // Combined path: Fluid + Deformable and/or Particle passes are all active this frame. Run the
+                // depth-occluded compute fluid composite FIRST (correctly clipped against the live World G-Buffer
+                // depth), then hand its output image to the raster overlay pass as the new WorldSourceView so the
+                // Deformable mesh / Particle sprites composite ON TOP of correctly-occluded smoke instead of the
+                // whole frame falling back to the unoccluded FluidVolumeRaymarch raster pass.
+                SimulationViewportCompositeResult fluidResult {};
+                if (ExecuteFluidComputeDepthOccludedComposite(request, fluidSlot, fluidResult) &&
+                    fluidResult.ColorImageView != VK_NULL_HANDLE)
+                {
+                    SimulationViewportCompositeRequest followUp = request;
+                    followUp.WorldSourceView = fluidResult.ColorImageView;
+                    followUp.DrawFluidVolume = false;
+
+                    SimulationViewportCompositeResult rasterResult {};
+                    if (ExecuteRasterOverlayComposite(followUp, rasterResult))
+                    {
+                        outResult                  = rasterResult;
+                        outResult.FluidPassesDrawn = fluidResult.FluidPassesDrawn;
+                        outResult.FluidDepthSource = fluidResult.FluidDepthSource;
+                        return true;
+                    }
+                    outResult = fluidResult;
+                    return true;
+                }
+                // Fluid compute composite failed: fall through to the plain (unoccluded) raster overlay below.
+            }
+        }
+    }
+
+    return ExecuteRasterOverlayComposite(request, outResult);
 #else
     (void)request;
     return false;

@@ -158,7 +158,11 @@ VkImageView EditorSimulationAdapter::CompositeOverWorldImage(
     VkImageView                    worldSourceView,
     uint32_t                       widthPx,
     uint32_t                       heightPx,
-    const SimulationOverlayCamera& camera) noexcept
+    const SimulationOverlayCamera& camera,
+    const GeometricRaster::PerspectiveCameraBasis* perspectiveCamera,
+    VkImageView                    worldGBufPosMatView,
+    VkBuffer                       worldGBufPositionBuffer,
+    VkBuffer                       worldGBufNormalBuffer) noexcept
 {
     if (!OverlayPass_.QueryReady() || worldSourceView == VK_NULL_HANDLE || widthPx == 0u || heightPx == 0u)
     {
@@ -206,6 +210,14 @@ VkImageView EditorSimulationAdapter::CompositeOverWorldImage(
     req.TargetHeightPx  = heightPx;
     req.Camera          = camera;
     req.RenderFeed      = ReusableFeedPacket_;
+    if (perspectiveCamera != nullptr)
+    {
+        req.HasPerspectiveCamera = true;
+        req.PerspectiveCamera    = *perspectiveCamera;
+    }
+    req.WorldGBufPosMatView     = worldGBufPosMatView;
+    req.WorldGBufPositionBuffer = worldGBufPositionBuffer;
+    req.WorldGBufNormalBuffer   = worldGBufNormalBuffer;
 
     SimulationViewportCompositeResult res {};
     if (OverlayPass_.CompositeOntoGpuViewport(req, res) && res.ColorImageView != VK_NULL_HANDLE)

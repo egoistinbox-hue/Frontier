@@ -3487,7 +3487,11 @@ void EditorLifecycle::RefreshGizmoOverlayFromCachedWorld()
             SimCam.NearPlaneMeters = Cam.NearClipMeters;
             SimCam.FarPlaneMeters  = Cam.FarClipMeters;
             ComposedWorldView = SimulationAdapter.CompositeOverWorldImage(
-                WorldSimulation, LastWorldImageView, LastTargetWidthPx, LastTargetHeightPx, SimCam);
+                WorldSimulation, LastWorldImageView, LastTargetWidthPx, LastTargetHeightPx, SimCam,
+                &ShowcaseBundle->EditorCamera,
+                GpuWorldRenderer->QueryPrimaryGBufPosMatView(),
+                GpuWorldRenderer->QueryPrimaryGBufPositionBuffer(),
+                GpuWorldRenderer->QueryPrimaryGBufNormalBuffer());
         }
 #endif
 
@@ -3867,7 +3871,11 @@ void EditorLifecycle::RefreshShowcaseViewportRaster()
                 SimCam.NearPlaneMeters = Cam.NearClipMeters;
                 SimCam.FarPlaneMeters  = Cam.FarClipMeters;
                 ComposedWorldView = SimulationAdapter.CompositeOverWorldImage(
-                    WorldSimulation, WorldView, TracedW, TracedH, SimCam);
+                    WorldSimulation, WorldView, TracedW, TracedH, SimCam,
+                    &ShowcaseBundle->EditorCamera,
+                    GpuWorldRenderer->QueryPrimaryGBufPosMatView(),
+                    GpuWorldRenderer->QueryPrimaryGBufPositionBuffer(),
+                    GpuWorldRenderer->QueryPrimaryGBufNormalBuffer());
             }
 #endif
 

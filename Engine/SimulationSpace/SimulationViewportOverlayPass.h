@@ -198,6 +198,14 @@ private:
         uint32_t                                  slot,
         SimulationViewportCompositeResult&        outResult);
 
+    /// Records and asynchronously submits the raster overlay composite (World blit -> optional unoccluded Fluid
+    /// raymarch -> Deformable cage-skinned mesh -> Particle billboard sprites). Used directly when the depth-occluded
+    /// compute fluid fast path is unavailable, and as the second step (compositing Deformable/Particle passes ON TOP
+    /// of an already depth-occluded fluid image) when Fluid, Deformables, and/or Particles are all active at once.
+    [[nodiscard]] bool ExecuteRasterOverlayComposite(
+        const SimulationViewportCompositeRequest& request,
+        SimulationViewportCompositeResult&        outResult);
+
     GeometricRaster::VulkanInterchange*   Interchange_     = nullptr;
     VkRenderPass                          RenderPass_      = VK_NULL_HANDLE;
     VkDescriptorPool                      DescriptorPool_  = VK_NULL_HANDLE;

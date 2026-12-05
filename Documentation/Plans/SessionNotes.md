@@ -5,6 +5,25 @@ Write or paste notes, feedback, or snippets here while reviewing plans.
 - Changes auto-save directly into `Documentation/Plans/SessionNotes.md` inside this live workspace (so you can tell the agent to read it anytime).
 - Click **Push to GitHub** in the Notepad bar to commit & push your notes to the active working branch.
 
+## 2026-12-05 — Depth-Occluded Fluid Reachability in Editor & Combined Overlay Requests
+
+`SimulationViewportOverlayPass::CompositeOntoGpuViewport` previously skipped its depth-occluded half-res compute
+march (`ExecuteFluidComputeDepthOccludedComposite`) whenever a Deformable mesh or a Particle cloud was also active in
+the same request, silently falling back to the unoccluded `FluidVolumeRaymarch` raster path (no scene depth binding at
+all) even when a valid World G-Buffer position/normal source was supplied. Separately,
+`EditorSimulationAdapter::CompositeOverWorldImage` never forwarded a `PerspectiveCameraBasis` or any World G-Buffer
+source, so the Editor's simulation preview could never reach the depth-occluded path regardless of what
+`VulkanWorldRenderSequence` had just rendered — `AutoSpaceLaunch.cpp`'s live viewport path already did this correctly.
+
+| Change | Verification |
+| :--- | :--- |
+| Combined-path restructure | `CompositeOntoGpuViewport` now tests depth-occluded compute capability independently of `DrawDeformables`/`DrawParticles`. When `DrawFluidVolume`, `DrawDeformables`, and/or `DrawParticles` are all requested at once, the depth-occluded compute march runs first and its output image becomes the `WorldSourceView` for a follow-up call to the newly extracted `ExecuteRasterOverlayComposite` (verbatim relocation of the old inline raster body), so Deformable/Particle geometry composites on top of correctly occluded smoke instead of the whole frame falling back to unoccluded `FluidVolumeRaymarch`. |
+| Fluid-only fast path | Unchanged: `!drawDeform && !drawParticles` still returns `ExecuteFluidComputeDepthOccludedComposite` directly, preserving every existing assertion in `VehicleTyreSmokeValidation` (`FluidDepthSource == 1u` texture / `== 2u` buffer parity) and `SimulationLiveVulkanValidation` (`FluidPassesDrawn`/`DeformablePassesDrawn`/`ParticlePassesDrawn == 1u`; that exhibit supplies no `WorldSourceView` and no `HasPerspectiveCamera`, so it never enters the new branch). |
+| Editor G-Buffer plumbing | `EditorSimulationAdapter::CompositeOverWorldImage` gained optional `perspectiveCamera`, `worldGBufPosMatView`, `worldGBufPositionBuffer`, `worldGBufNormalBuffer` parameters (all defaulted, source-compatible with every other caller). `EditorLifecycle.cpp`'s two call sites now forward `ShowcaseBundle->EditorCamera` and `GpuWorldRenderer->QueryPrimaryGBufPosMatView()`/`QueryPrimaryGBufPositionBuffer()`/`QueryPrimaryGBufNormalBuffer()`, matching what `AutoSpaceLaunch.cpp` already did for its live viewport path. |
+| Local build/test | **Not run** — this sandbox has no `cmake`, `ninja`, Vulkan loader, or `slangc`. Verification was limited to full-function structural review, brace/`#if`-balance checks across all five touched files, and grepping every caller of each changed signature (`CompositeOverWorldImage`: 2 sites, both updated; `CompositeOntoGpuViewport`: confirmed no caller depends on the removed inline `useDepthOccludedComputeFluid` local). |
+| CI status | Pending — this turn's diff is committed and pushed to `arena/c938d2c6-frontier` to trigger `Frontier CI` (Editor + Shipping profile build, plus `AutoSpace --verify --frames=1 --no-gpu`). That workflow does **not** invoke `VehicleTyreSmokeValidation`, `FluidSolverValidation`, or `SimulationLiveVulkanValidation`; those remain source-review-only this turn, not a claimed test pass. |
+| Still outstanding | Tracer/Debris dispatch gating (`ProgTracerUpdate_`/`ProgDebrisUpdate_` running unconditionally per fluid tick), the `SparseTileBank` dead-slot leak, `bCoverage`-driven retirement versus the blind 12 s `IdleSleepGraceSec` timer, toroidal zero-copy window recentring (eliminating the three full-grid `ShiftComputeEntry` copies per relocation), and source-capacity expansion beyond `kMaximumReleaseSources = 6` toward the reference's 24-source budget are all unchanged this turn and remain open. |
+
 ## 2026-12-03 — AutoSpace Fluid Integration Checks
 
 **The existing solver remains the only solver.** This follow-up closes production-call and lifetime gaps.

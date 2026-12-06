@@ -185,9 +185,44 @@ bool NetworkingExtension::ConfigureEpicIdentity(const EpicSessionCredentials& Cr
     return EpicChannel.ConfigureCredentials(Credentials);
 }
 
+bool NetworkingExtension::BeginEpicLogin() noexcept
+{
+    return EpicChannel.BeginEpicLogin();
+}
+
 bool NetworkingExtension::BeginEpicAccountPortalLogin() noexcept
 {
     return EpicChannel.BeginEpicAccountPortalLogin();
+}
+
+void NetworkingExtension::SignOutEpicIdentity() noexcept
+{
+    // 🔴 Reverse order: the match session leaves before identity teardown
+    (void)ExecuteGracefulSessionTeardown();
+    EpicChannel.SignOut();
+}
+
+SignedInSessionReading NetworkingExtension::EvaluateSignedInSessionReadiness() const noexcept
+{
+    SignedInSessionInputs Inputs{};
+    Inputs.PlatformCompiled = EpicOnlineTransport::QuerySdkCompiled();
+    const EpicIdentityPhase Phase = EpicChannel.QueryIdentityPhase();
+    Inputs.CredentialsAccepted = Phase != EpicIdentityPhase::Unconfigured;
+    Inputs.SignInInFlight = Phase == EpicIdentityPhase::AuthPending || Phase == EpicIdentityPhase::ConnectPending;
+    Inputs.ConsentPending = Phase == EpicIdentityPhase::ProductUserConsentRequired;
+    Inputs.SignInRefused = Phase == EpicIdentityPhase::Failed;
+    Inputs.IdentityEstablished = Phase == EpicIdentityPhase::Authenticated;
+    Inputs.ProductUserEstablished = EpicChannel.QueryIdentityPhase() == EpicIdentityPhase::Authenticated &&
+                                    !EpicChannel.QueryProductUserIdentifier().empty();
+    Inputs.TransportLinkLive = EpicChannel.QueryChannelOperational() || PhotonChannel.QueryChannelOperational() ||
+                               SocketChannel.QueryChannelOperational() || LoopbackChannel.QueryChannelOperational();
+    return EvaluateSignedInSession(Inputs);
+}
+
+void NetworkingExtension::ForgetSavedEpicProfile() noexcept
+{
+    (void)ExecuteGracefulSessionTeardown();
+    EpicChannel.SignOutAndForgetSavedProfile();
 }
 
 bool NetworkingExtension::ResolveEpicProductUserConsent(bool CreateNewProductUser) noexcept

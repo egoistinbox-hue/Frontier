@@ -1422,6 +1422,7 @@ set(FRONTIER_ENGINE_SOURCES
     Engine/Codecs/MaterialCodec.cpp
     Engine/Codecs/VectorCodec.cpp
     Engine/Codecs/NetworkCodec.cpp
+    Engine/Codecs/EpicLoginCodec.cpp
     Engine/Codecs/ComponentSpaceCodec.cpp
     Engine/Codecs/PhotometricProfile.cpp
     Engine/Codecs/PhotometrySpaceCodec.cpp
@@ -1524,6 +1525,7 @@ set(FRONTIER_ENGINE_SOURCES
     Engine/NetworkingSpace/Policies/TransportSelectionPolicy.cpp
     Engine/NetworkingSpace/Policies/ReplicationPolicy.cpp
     Engine/NetworkingSpace/Policies/SessionLifecyclePolicy.cpp
+    Engine/NetworkingSpace/Policies/SignedInSessionPolicy.cpp
     Engine/NetworkingSpace/Transports/LoopbackTransport.cpp
     Engine/NetworkingSpace/Transports/SocketTransport.cpp
     Engine/Workspaces/Revision/ContentRegion.cpp

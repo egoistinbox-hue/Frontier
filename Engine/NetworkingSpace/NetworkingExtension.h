@@ -16,6 +16,7 @@
 #include "Engine/NetworkingSpace/PacketSerializer.h"
 #include "Engine/NetworkingSpace/Policies/AuthenticationScopePolicy.h"
 #include "Engine/NetworkingSpace/Policies/ReplicationPolicy.h"
+#include "Engine/NetworkingSpace/Policies/SignedInSessionPolicy.h"
 #include "Engine/NetworkingSpace/Policies/SessionLifecyclePolicy.h"
 #include "Engine/NetworkingSpace/Policies/TransportSelectionPolicy.h"
 #include "Engine/NetworkingSpace/RemoteDirectiveRouter.h"
@@ -66,8 +67,12 @@ public:
     void               ConfigureNetworkSpace(const Codecs::NetworkSpaceConfiguration& Configuration, uint32_t LocalEndpointIdentifier = 1u);
     void               AttachSharedLoopbackSwitch(LoopbackPacketSwitch* SharedSwitch, uint32_t LocalEndpointIdentifier) noexcept;
     [[nodiscard]] bool ConfigureEpicIdentity(const EpicSessionCredentials& Credentials);
+    [[nodiscard]] bool BeginEpicLogin() noexcept;
     [[nodiscard]] bool BeginEpicAccountPortalLogin() noexcept;
     [[nodiscard]] bool ResolveEpicProductUserConsent(bool CreateNewProductUser) noexcept;
+    void               SignOutEpicIdentity() noexcept;
+    void               ForgetSavedEpicProfile() noexcept;
+    [[nodiscard]] SignedInSessionReading EvaluateSignedInSessionReadiness() const noexcept;
 
     [[nodiscard]] TransportChannelCategory ActivatePreferredOrFallbackTransport() noexcept;
     [[nodiscard]] TransportChannelCategory TriggerTransportFailover() noexcept;

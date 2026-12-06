@@ -23,6 +23,7 @@ namespace Frontier::NetworkingSpace
 //------------------------------------------------------------------------------------------------------------------------
 
 inline constexpr double   ContinuanceApprovalTimeoutSeconds = 180.0; // [s] - Maximum explicit profile-creation consent window
+inline constexpr double   AccountPortalLoginTimeoutSeconds = 300.0;  // [s] - Maximum time the portal may stay open before the attempt is refused
 inline constexpr uint32_t RequiredHexStorageKeyCharacters   = 64u;   // [count] - Exact hexadecimal characters for cloud cipher key
 
 //------------------------------------------------------------------------------------------------------------------------

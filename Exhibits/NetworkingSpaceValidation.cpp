@@ -7,6 +7,7 @@
 //                                                        INCLUDES
 //------------------------------------------------------------------------------------------------------------------------
 
+#include "Engine/Codecs/EpicLoginCodec.h"
 #include "Engine/Codecs/NetworkCodec.h"
 #include "Engine/Codecs/SpaceContainerCodec.h"
 #include "Engine/Lifecycle/LifecycleSequence.h"
@@ -16,6 +17,7 @@
 #include "Engine/NetworkingSpace/PacketSerializer.h"
 #include "Engine/NetworkingSpace/Policies/AuthenticationScopePolicy.h"
 #include "Engine/NetworkingSpace/Policies/ReplicationPolicy.h"
+#include "Engine/NetworkingSpace/Policies/SignedInSessionPolicy.h"
 #include "Engine/NetworkingSpace/Policies/SessionLifecyclePolicy.h"
 #include "Engine/NetworkingSpace/Policies/TransportSelectionPolicy.h"
 #include "Engine/NetworkingSpace/RemoteDirectiveRouter.h"
@@ -285,6 +287,7 @@ bool RenderNetworkingExhibitPng(const ExhibitTelemetrySummary& Summary, const st
 int main()
 {
     using namespace Frontier;
+    using namespace Frontier::Codecs;
     using namespace Frontier::NetworkingSpace;
 
     ValidationScoreboard    Board{};
@@ -390,6 +393,90 @@ int main()
             FallbackOutcome.Resolution == SessionRegistrationResolution::LifecycleOnlyClientPolicySkip &&
             FallbackOutcome.UnregisteredMode,
             "Client-policy restriction code degrades cleanly to unregistered lifecycle-only session mode");
+
+        // Epic sign-in readiness ladder: one explicit outcome per gate, no silent skips
+        SignedInSessionInputs IdentityInputs{};
+        Board.Verify(
+            EvaluateSignedInSession(IdentityInputs).Readiness == SignedInSessionReadiness::PlatformNotCompiled,
+            "Sign-in ladder refuses to invent identity when the SDK build is the open-source stub");
+        IdentityInputs.PlatformCompiled = true;
+        Board.Verify(
+            EvaluateSignedInSession(IdentityInputs).Readiness == SignedInSessionReadiness::CredentialsMissing,
+            "Sign-in ladder blocks sign-in until product/sandbox/deployment credentials are accepted");
+        IdentityInputs.CredentialsAccepted = true;
+        Board.Verify(
+            EvaluateSignedInSession(IdentityInputs).Readiness == SignedInSessionReadiness::SignInRequired &&
+            EvaluateSignedInSession(IdentityInputs).SignInControlVisible,
+            "Sign-in ladder exposes the sign-in control once credentials validate");
+        IdentityInputs.SignInInFlight = true;
+        Board.Verify(
+            EvaluateSignedInSession(IdentityInputs).Readiness == SignedInSessionReadiness::SignInInFlight,
+            "Sign-in ladder reports saved-profile or portal sign-in as in flight");
+        IdentityInputs.SignInInFlight = false;
+        IdentityInputs.ConsentPending = true;
+        Board.Verify(
+            EvaluateSignedInSession(IdentityInputs).Readiness == SignedInSessionReadiness::ConsentRequired &&
+            EvaluateSignedInSession(IdentityInputs).ConsentPromptVisible,
+            "Sign-in ladder surfaces the explicit product-user creation prompt");
+        IdentityInputs.ConsentPending = false;
+        IdentityInputs.SignInRefused = true;
+        Board.Verify(
+            EvaluateSignedInSession(IdentityInputs).Readiness == SignedInSessionReadiness::SignInRefused,
+            "Sign-in ladder refuses automatic retry after a cancel, failure, or timeout");
+        IdentityInputs.SignInRefused = false;
+        IdentityInputs.IdentityEstablished = true;
+        Board.Verify(
+            EvaluateSignedInSession(IdentityInputs).Readiness == SignedInSessionReadiness::ProductUserPending,
+            "Sign-in ladder waits for the Connect product-user exchange");
+        IdentityInputs.ProductUserEstablished = true;
+        Board.Verify(
+            EvaluateSignedInSession(IdentityInputs).Readiness == SignedInSessionReadiness::TransportNotLinked,
+            "Sign-in ladder refuses SessionReady while no packet channel is open");
+        IdentityInputs.TransportLinkLive = true;
+        Board.Verify(
+            EvaluateSignedInSession(IdentityInputs).Readiness == SignedInSessionReadiness::SessionReady,
+            "Sign-in ladder reaches SessionReady only with identity, product user, and a live packet channel");
+
+        // Local Epic sign-in document: required keys, placeholder refusal, and secret-free diagnostics
+        const EpicLoginDocumentOutcome AbsentDocument = DecodeEpicLoginDocument("# empty document\n");
+        Board.Verify(
+            !AbsentDocument.DocumentAccepted &&
+            std::find(AbsentDocument.MissingKeys.begin(), AbsentDocument.MissingKeys.end(), std::string("ProductId")) !=
+                AbsentDocument.MissingKeys.end(),
+            "Epic sign-in document rejects a template with no product/sandbox/deployment/client keys");
+
+        const std::string PlaceholderDocument =
+            "ProductId = \"frontier-prod\"\n"
+            "SandboxId = \"frontier-sbx\"\n"
+            "DeploymentId = \"frontier-dep\"\n"
+            "ClientId = \"frontier-client\"\n"
+            "ClientSecret = \"changeme\"\n";
+        const EpicLoginDocumentOutcome PlaceholderOutcome = DecodeEpicLoginDocument(PlaceholderDocument);
+        Board.Verify(
+            !PlaceholderOutcome.SecretAccepted && !PlaceholderOutcome.DocumentAccepted &&
+            PlaceholderOutcome.DiagnosticNote.find("changeme") == std::string::npos,
+            "Epic sign-in document refuses a placeholder secret and never echoes it in the diagnostic");
+
+        const std::string CompleteDocument =
+            "[EpicIdentity]\n"
+            "ProductId = \"frontier-prod\"\n"
+            "SandboxId = \"frontier-sbx\"\n"
+            "DeploymentId = \"frontier-dep\"\n"
+            "ClientId = \"frontier-client\"\n"
+            "ClientSecret = \"s3cret-Value_9\"\n"
+            "LoginMethod = \"account_portal\"\n"
+            "Overlay = 0\n";
+        const EpicLoginDocumentOutcome CompleteOutcome = DecodeEpicLoginDocument(CompleteDocument);
+        Board.Verify(
+            CompleteOutcome.DocumentAccepted &&
+            CompleteOutcome.Credentials.LoginMethod == EpicLoginMethod::AccountPortalAlways &&
+            !CompleteOutcome.Credentials.EnableEpicOverlay &&
+            CompleteOutcome.DiagnosticNote.find("s3cret-Value_9") == std::string::npos,
+            "Epic sign-in document decodes a complete identity file, honours login method, and keeps the secret out of diagnostics");
+
+        Board.Verify(
+            ResolveDefaultEpicLoginDocumentPath("/repo") == std::filesystem::path("/repo/Configuration/EpicLogin.secrets.toml"),
+            "Epic sign-in document resolves only to the Git-ignored Configuration/EpicLogin.secrets.toml path");
     }
 
     //--------------------------------------------------------------------------------------------------------------------

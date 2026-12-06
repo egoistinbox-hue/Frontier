@@ -18,17 +18,36 @@
 namespace Frontier::NetworkingSpace
 {
 
+enum class EpicLoginMethod : uint8_t
+{
+    AutomaticSavedProfile,   // [-] - Saved refresh token first, one Account Portal fallback when the token is absent or rejected
+    AccountPortalAlways,     // [-] - Skip the saved token and open the Epic Account Portal every launch
+    DeveloperCredential,     // [-] - Local developer identity (host:port + credential name); never a shipped-player path
+};
+
 struct EpicSessionCredentials
 {
-    std::string ProductIdentifier{};
-    std::string SandboxIdentifier{};
-    std::string DeploymentIdentifier{};
-    std::string ClientIdentifier{};
-    std::string ClientSecret{}; // Local secret only. Never put this in project TOML or source control.
-    std::string ProductName{"Frontier"};
-    std::string ProductVersion{"1.0.0"};
-    std::string EncryptionHexKey{};
-    uint32_t RequestedScopeMask = static_cast<uint32_t>(IdentityScopeMask::EnableMandatoryPortalMask);
+    std::string     ProductIdentifier{};
+    std::string     SandboxIdentifier{};
+    std::string     DeploymentIdentifier{};
+    std::string     ClientIdentifier{};
+    std::string     ClientSecret{}; // Local secret only. Never put this in project TOML or source control.
+    std::string     ProductName{"Frontier"};
+    std::string     ProductVersion{"1.0.0"};
+    std::string     EncryptionHexKey{};
+    uint32_t        RequestedScopeMask = static_cast<uint32_t>(IdentityScopeMask::EnableMandatoryPortalMask);
+    EpicLoginMethod LoginMethod       = EpicLoginMethod::AutomaticSavedProfile;
+    bool            EnableEpicOverlay = true;                    // [-] - Account Portal browser window vs. headless PIN grant
+    std::string     DeveloperHost     = "localhost:6547";        // [-] - Developer login identity host (Developer method only)
+    std::string     DeveloperName     {};                        // [-] - Developer login credential name (Developer method only)
+};
+
+struct EpicAccountReading
+{
+    bool        ProfileQueried  = false; // [-] - A profile query reached EOS and completed
+    std::string DisplayName     {};      // [-] - Portal display name (empty until the query completes)
+    std::string CountryCode     {};      // [-] - ISO country code granted by the mandatory scope
+    std::string PreferredLanguage {};    // [-] - ISO 639 preferred language
 };
 
 enum class EpicIdentityPhase : uint8_t
@@ -50,6 +69,7 @@ enum class EpicSessionPhase : uint8_t
     Starting,
     Searching,
     Joining,
+    Registering,
     Active,
     Leaving,
     Failed,
@@ -68,12 +88,23 @@ public:
 
     [[nodiscard]] bool ConfigureCredentials(const EpicSessionCredentials& Credentials);
     [[nodiscard]] bool InitializeSdk() noexcept;
+    [[nodiscard]] bool BeginEpicLogin() noexcept;
     [[nodiscard]] bool BeginEpicAccountPortalLogin() noexcept;
     [[nodiscard]] bool ResolveProductUserConsent(bool CreateNewProductUser) noexcept;
     void               SignOut() noexcept;
+    void               SignOutAndForgetSavedProfile() noexcept;
     [[nodiscard]] EpicIdentityPhase QueryIdentityPhase() const noexcept { return IdentityPhase; }
     [[nodiscard]] std::string_view QueryProductUserIdentifier() const noexcept { return ProductUserIdentifier; }
+    [[nodiscard]] std::string_view QueryEpicAccountIdentifier() const noexcept { return EpicAccountIdentifier; }
+    [[nodiscard]] EpicLoginMethod  QueryActiveLoginMethod() const noexcept { return ActiveLoginMethod; }
+    [[nodiscard]] bool             QuerySavedProfileFallbackUsed() const noexcept { return SavedProfileFallbackUsed; }
+    [[nodiscard]] bool             QueryLoginTimedOut() const noexcept { return LoginTimedOut; }
     [[nodiscard]] std::string       CopyEpicIdentityJwt() const;
+
+    [[nodiscard]] bool          ReadAccountProfile() noexcept;
+    [[nodiscard]] bool          QuerySessionRegistrationDegraded() const noexcept { return SessionRegistrationDegraded; }
+    [[nodiscard]] std::string_view InspectSessionRegistrationNote() const noexcept { return SessionRegistrationNote; }
+    [[nodiscard]] EpicAccountReading InspectAccountProfile() const noexcept { return AccountProfile; }
 
     [[nodiscard]] bool RegisterPeer(uint32_t EndpointIdentifier, std::string_view ProductUserIdentifier);
     void               UnregisterPeer(uint32_t EndpointIdentifier) noexcept;
@@ -106,6 +137,8 @@ public:
     [[nodiscard]] std::string_view InspectRedactedDiagnostic() const noexcept { return RedactedDiagnostic; }
 
 private:
+    [[nodiscard]] bool IssueEpicLogin() noexcept;
+
     struct SdkState;
     std::unique_ptr<SdkState> Sdk;
     EpicSessionCredentials Credentials{};
@@ -113,11 +146,18 @@ private:
     uint32_t LocalEndpoint = 1u;
     EpicIdentityPhase IdentityPhase = EpicIdentityPhase::Unconfigured;
     EpicSessionPhase SessionPhase = EpicSessionPhase::None;
+    EpicLoginMethod ActiveLoginMethod = EpicLoginMethod::AutomaticSavedProfile;
+    EpicAccountReading AccountProfile{};
     std::string ProductUserIdentifier{};
+    std::string EpicAccountIdentifier{};
     std::string ActiveSessionName{};
     std::string RedactedDiagnostic{"eos=unconfigured"};
     uint32_t SessionSearchResultCount = 0u;
     bool CredentialsValid = false;
+    bool SavedProfileFallbackUsed = false;
+    bool LoginTimedOut = false;
+    bool SessionRegistrationDegraded = false;
+    std::string SessionRegistrationNote{};
     bool ChannelOpen = false;
 };
 

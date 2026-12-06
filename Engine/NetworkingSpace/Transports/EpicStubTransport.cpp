@@ -41,9 +41,32 @@ bool EpicOnlineTransport::ConfigureCredentials(const EpicSessionCredentials& Can
 }
 
 bool EpicOnlineTransport::InitializeSdk() noexcept { return false; }
-bool EpicOnlineTransport::BeginEpicAccountPortalLogin() noexcept { return false; }
+bool EpicOnlineTransport::BeginEpicLogin() noexcept
+{
+    RedactedDiagnostic = "eos=sdk_not_compiled; cloud_login_unavailable";
+    return false;
+}
+bool EpicOnlineTransport::BeginEpicAccountPortalLogin() noexcept
+{
+    RedactedDiagnostic = "eos=sdk_not_compiled; cloud_login_unavailable";
+    return false;
+}
+bool EpicOnlineTransport::IssueEpicLogin() noexcept { return false; }
+bool EpicOnlineTransport::ReadAccountProfile() noexcept { return false; }
 bool EpicOnlineTransport::ResolveProductUserConsent([[maybe_unused]] bool CreateNewProductUser) noexcept { return false; }
-void EpicOnlineTransport::SignOut() noexcept { ChannelOpen = false; IdentityPhase = EpicIdentityPhase::Unconfigured; }
+void EpicOnlineTransport::SignOut() noexcept
+{
+    ChannelOpen = false;
+    ProductUserIdentifier.clear();
+    EpicAccountIdentifier.clear();
+    AccountProfile = EpicAccountReading{};
+    IdentityPhase = EpicIdentityPhase::Unconfigured;
+}
+void EpicOnlineTransport::SignOutAndForgetSavedProfile() noexcept
+{
+    SignOut();
+    RedactedDiagnostic = "eos=sdk_not_compiled; saved_profile_unavailable";
+}
 std::string EpicOnlineTransport::CopyEpicIdentityJwt() const { return {}; }
 bool EpicOnlineTransport::RegisterPeer([[maybe_unused]] uint32_t EndpointIdentifier, [[maybe_unused]] std::string_view ProductId) { return false; }
 void EpicOnlineTransport::UnregisterPeer([[maybe_unused]] uint32_t EndpointIdentifier) noexcept {}

@@ -40,7 +40,11 @@ bool UntitledLifecycle::Initialize(
     ReferenceVehicle          = {};
     ReferenceVehicle.ActorIdentifier = 1001u;
 
-    if (!RuntimeLoop.BootFromProjectRoot(ProjectRootPath, OutDiagnostic, ForceHeadlessWindow))
+    if (!RuntimeLoop.BootFromProjectRoot(
+            ProjectRootPath,
+            OutDiagnostic,
+            ForceHeadlessWindow,
+            Policies.ExecutionPolicy.EnabledDomains))
     {
         return false;
     }
@@ -55,6 +59,7 @@ bool UntitledLifecycle::Initialize(
     Metrics.BootLoadedFromDisk    = Reading.BootLoadedFromDisk;
     Metrics.WorkerChannelsRunning = Reading.CadenceMetrics.WorkerChannelsActive;
     Metrics.AssetStreamRunning    = Reading.CadenceMetrics.AssetStreamActive;
+    Metrics.NetworkingRunning     = Reading.CadenceMetrics.NetworkingActive;
 
     // Load Frontier's .botanical species library (Ferns -> Palms -> Oak) & populate WorldPartition grove
     BotanicalRegistry  = {};

@@ -23,16 +23,24 @@ bool NetworkingExtension::Initialize() noexcept
         return true;
     }
 
-    ElapsedRuntimeSeconds   = 0.0;
-    FailedTransportBitmask  = 0u;
-    UnregisteredOutSequence = 0u;
-    ExtensionSuspended      = false;
+    ElapsedRuntimeSeconds     = 0.0;
+    FailedTransportBitmask    = 0u;
+    UnregisteredOutSequence   = 0u;
+    ExtensionSuspended        = false;
+    PreviousEpicIdentityPhase = EpicChannel.QueryIdentityPhase();
 
     if (!LoopbackChannel.QueryPacketSwitchAttached())
     {
         LoopbackChannel.AttachPacketSwitch(&OwnedFallbackSwitch, LocalEndpointId);
     }
     SocketChannel.ConfigureBindPort(0u, LocalEndpointId);
+
+    if (PreviousEpicIdentityPhase == EpicIdentityPhase::Authenticated &&
+        !ActiveConfiguration.PhotonApplicationIdentifier.empty() &&
+        !PhotonChannel.QueryChannelReady())
+    {
+        (void)BindPhotonRoomFromEpicIdentity();
+    }
 
     ExtensionInitialized = true;
     (void)ActivatePreferredOrFallbackTransport();
@@ -58,14 +66,31 @@ void NetworkingExtension::Tick(double Δt) noexcept
 
     // EOS owns asynchronous Auth/Connect and Sessions callbacks even when Photon or UDP is the active datagram route.
     EpicChannel.AdvanceChannel(Δt);
-    if (EpicOnlineTransport::QuerySdkCompiled() && EpicChannel.QueryIdentityPhase() == EpicIdentityPhase::Authenticated &&
-        EpicChannel.QueryChannelReady() &&
-        ActiveConfiguration.PreferredTransport == TransportChannelCategory::None &&
-        ActiveCategory != TransportChannelCategory::EpicOnline && ActiveCategory != TransportChannelCategory::PhotonRealtime)
+    const EpicIdentityPhase CurrentIdentityPhase = EpicChannel.QueryIdentityPhase();
+    if (PreviousEpicIdentityPhase != EpicIdentityPhase::Authenticated &&
+        CurrentIdentityPhase == EpicIdentityPhase::Authenticated)
     {
-        FailedTransportBitmask &= static_cast<uint8_t>(~DeriveTransportBit(TransportChannelCategory::EpicOnline));
-        (void)ActivatePreferredOrFallbackTransport();
+        if (!ActiveConfiguration.PhotonApplicationIdentifier.empty() && !PhotonChannel.QueryChannelReady())
+        {
+            (void)BindPhotonRoomFromEpicIdentity();
+        }
+        if (EpicChannel.QueryChannelReady())
+        {
+            FailedTransportBitmask &= static_cast<uint8_t>(~DeriveTransportBit(TransportChannelCategory::EpicOnline));
+        }
+        if (PhotonChannel.QueryChannelReady())
+        {
+            FailedTransportBitmask &= static_cast<uint8_t>(~DeriveTransportBit(TransportChannelCategory::PhotonRealtime));
+        }
+        if (ActiveConfiguration.PreferredTransport == TransportChannelCategory::None ||
+            ActiveConfiguration.PreferredTransport == TransportChannelCategory::PhotonRealtime ||
+            ActiveConfiguration.PreferredTransport == TransportChannelCategory::EpicOnline)
+        {
+            (void)ActivatePreferredOrFallbackTransport();
+        }
     }
+    PreviousEpicIdentityPhase = CurrentIdentityPhase;
+
     switch (ActiveCategory)
     {
     case TransportChannelCategory::Loopback:        LoopbackChannel.AdvanceChannel(Δt); break;
@@ -73,6 +98,13 @@ void NetworkingExtension::Tick(double Δt) noexcept
     case TransportChannelCategory::EpicOnline:      break;
     case TransportChannelCategory::PhotonRealtime:  PhotonChannel.AdvanceChannel(Δt);   break;
     case TransportChannelCategory::None:            break;
+    }
+
+    if ((ActiveCategory == TransportChannelCategory::PhotonRealtime &&
+         (PhotonChannel.QueryRoomPhase() == PhotonRoomPhase::Failed || !PhotonChannel.QueryChannelOperational())) ||
+        (ActiveCategory == TransportChannelCategory::EpicOnline && !EpicChannel.QueryChannelOperational()))
+    {
+        (void)TriggerTransportFailover();
     }
 
     PacketDatagram RawDatagram{};
@@ -162,8 +194,9 @@ void NetworkingExtension::Finalize() noexcept
     InboundEnvelopeQueue.clear();
     CompletedChunkQueue.clear();
 
-    ExtensionSuspended   = false;
-    ExtensionInitialized = false;
+    PreviousEpicIdentityPhase = EpicIdentityPhase::Unconfigured;
+    ExtensionSuspended        = false;
+    ExtensionInitialized      = false;
 }
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -249,9 +282,18 @@ bool NetworkingExtension::ConfigureEpicLoginFromDirectory(
     }
     ConsentGate.ExplicitOptIn = MergedSpec.ExplicitCreationOptIn;
 
+    const bool HasLocalClientSecret = !MergedSpec.ClientSecret.empty();
+    const bool ExplicitLocalClientId =
+        (MergedSpec.PopulatedFieldMask & static_cast<uint32_t>(PortableCredentialFieldMask::EnableClientIdentifier)) != 0u;
+    if (!HasLocalClientSecret && !ExplicitLocalClientId)
+    {
+        MergedSpec.ClientIdentifier.clear();
+    }
+    const bool HasFullClientPair = !MergedSpec.ClientIdentifier.empty() && HasLocalClientSecret;
+
     const bool ConfiguredOk = EpicChannel.ConfigureFromPortableSpecification(MergedSpec);
     ResetPortableCredentialSpecification(MergedSpec);
-    if (ConfiguredOk && EpicOnlineTransport::QuerySdkCompiled())
+    if (ConfiguredOk && HasFullClientPair && EpicOnlineTransport::QuerySdkCompiled())
     {
         if (!EpicChannel.InitializeSdk())
         {
@@ -259,7 +301,9 @@ bool NetworkingExtension::ConfigureEpicLoginFromDirectory(
             return false;
         }
     }
-    OutRedactedDiagnostic = std::string(EpicChannel.InspectRedactedDiagnostic());
+    OutRedactedDiagnostic = (!HasFullClientPair && ConfiguredOk)
+                                ? std::string("eos=client_secret_absent; offline_transport_ready")
+                                : std::string(EpicChannel.InspectRedactedDiagnostic());
     return ConfiguredOk;
 }
 
@@ -331,7 +375,7 @@ uint8_t NetworkingExtension::ComputeTransportAvailabilityMask() const noexcept
     {
         Mask |= static_cast<uint8_t>(TransportLinkAvailabilityMask::EnableEpicOnline);
     }
-    if (PhotonRealtimeTransport::QuerySdkCompiled() || PhotonChannel.QueryChannelReady() || PhotonChannel.QueryChannelOperational())
+    if (PhotonChannel.QueryChannelReady() || PhotonChannel.QueryChannelOperational())
     {
         Mask |= static_cast<uint8_t>(TransportLinkAvailabilityMask::EnablePhotonRealtime);
     }

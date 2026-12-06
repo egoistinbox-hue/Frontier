@@ -86,12 +86,12 @@ namespace
 
 [[nodiscard]] bool InterpretBooleanToken(std::string_view Token, bool& OutBoolean) noexcept
 {
-    if (Token == "1" || Token == "true" || Token == "yes")
+    if (Token == "1" || Token == "true" || Token == "yes" || Token == "on")
     {
         OutBoolean = true;
         return true;
     }
-    if (Token == "0" || Token == "false" || Token == "no")
+    if (Token == "0" || Token == "false" || Token == "no" || Token == "off")
     {
         OutBoolean = false;
         return true;
@@ -532,13 +532,16 @@ bool ResolvePortableCredentialFile(
     const std::filesystem::path BaseDirectory = SearchRootDirectory.empty()
         ? std::filesystem::current_path()
         : SearchRootDirectory;
-    const std::filesystem::path EnclosingDirectory = BaseDirectory.parent_path();
+    const std::filesystem::path EnclosingDirectory   = BaseDirectory.parent_path();
+    const std::filesystem::path GrandparentDirectory = EnclosingDirectory.parent_path();
 
-    const std::array<std::filesystem::path, 4u> CandidatePaths = {{
-        BaseDirectory      / "Frontier.local.ini",
-        EnclosingDirectory / "Frontier.local.ini",
-        BaseDirectory      / "Charge.local.ini",
-        EnclosingDirectory / "Charge.local.ini",
+    const std::array<std::filesystem::path, 6u> CandidatePaths = {{
+        BaseDirectory        / "Frontier.local.ini",
+        EnclosingDirectory   / "Frontier.local.ini",
+        GrandparentDirectory / "Frontier.local.ini",
+        BaseDirectory        / "Charge.local.ini",
+        EnclosingDirectory   / "Charge.local.ini",
+        GrandparentDirectory / "Charge.local.ini",
     }};
 
     for (const std::filesystem::path& FilePath : CandidatePaths)
@@ -607,8 +610,10 @@ bool ResolveEnvironmentCredentials(
         !ReadAsciiEnv("FRONTIER_EOS_SANDBOX_ID",     InOutSpecification.SandboxIdentifier,           PortableCredentialFieldMask::EnableSandboxIdentifier)    ||
         !ReadAsciiEnv("FRONTIER_EOS_DEPLOYMENT_ID",  InOutSpecification.DeploymentIdentifier,        PortableCredentialFieldMask::EnableDeploymentIdentifier) ||
         !ReadAsciiEnv("FRONTIER_EOS_CLIENT_ID",      InOutSpecification.ClientIdentifier,            PortableCredentialFieldMask::EnableClientIdentifier)     ||
+        !ReadAsciiEnv("EOS_CLIENT_SECRET",           InOutSpecification.ClientSecret,                PortableCredentialFieldMask::EnableClientSecret)         ||
         !ReadAsciiEnv("FRONTIER_EOS_CLIENT_SECRET",  InOutSpecification.ClientSecret,                PortableCredentialFieldMask::EnableClientSecret)         ||
         !ReadAsciiEnv("FRONTIER_EOS_DEV_CREDENTIAL", InOutSpecification.DeveloperCredentialName,     PortableCredentialFieldMask::EnableDeveloperCredential)  ||
+        !ReadAsciiEnv("PHOTON_APP_ID",               InOutSpecification.PhotonApplicationIdentifier, PortableCredentialFieldMask::EnablePhotonApplicationId)  ||
         !ReadAsciiEnv("FRONTIER_PHOTON_APP_ID",      InOutSpecification.PhotonApplicationIdentifier, PortableCredentialFieldMask::EnablePhotonApplicationId))
     {
         ResetPortableCredentialSpecification(InOutSpecification);
@@ -616,7 +621,10 @@ bool ResolveEnvironmentCredentials(
         return false;
     }
 
-    if (const char* HexEnv = std::getenv("FRONTIER_EOS_STORAGE_KEY"); HexEnv != nullptr && HexEnv[0] != '\0')
+    const char* PrimaryHexEnv  = std::getenv("FRONTIER_EOS_STORAGE_KEY");
+    const char* FallbackHexEnv = std::getenv("EOS_ENCRYPTION_KEY");
+    if (const char* HexEnv = (PrimaryHexEnv != nullptr && PrimaryHexEnv[0] != '\0') ? PrimaryHexEnv : FallbackHexEnv;
+        HexEnv != nullptr && HexEnv[0] != '\0')
     {
         const std::string_view HexSlice(HexEnv);
         if (!VerifyHexStorageKeyFormat(HexSlice))
@@ -659,6 +667,28 @@ bool ResolveEnvironmentCredentials(
 
     OutRedactedDiagnostic = "environment_credentials=verified";
     return true;
+}
+
+bool QueryPremiumMultiplayerEnvironmentEnabled() noexcept
+{
+    const char* RawValue = std::getenv("FRONTIER_PREMIUM_MULTIPLAYER");
+    if (RawValue == nullptr || RawValue[0] == '\0')
+    {
+        return false;
+    }
+    bool ParsedFlag = false;
+    return InterpretBooleanToken(RawValue, ParsedFlag) && ParsedFlag;
+}
+
+bool QueryAutoStartEpicLoginEnvironmentEnabled() noexcept
+{
+    const char* RawValue = std::getenv("FRONTIER_EOS_AUTO_LOGIN");
+    if (RawValue == nullptr || RawValue[0] == '\0')
+    {
+        return false;
+    }
+    bool ParsedFlag = false;
+    return InterpretBooleanToken(RawValue, ParsedFlag) && ParsedFlag;
 }
 
 //------------------------------------------------------------------------------------------------------------------------

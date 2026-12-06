@@ -88,6 +88,7 @@ public:
 
     [[nodiscard]] bool ConfigureRoomAuthentication(const PhotonRoomConfiguration& Candidate);
     void               AttachSimulatedBridgeSwitch(LoopbackPacketSwitch* BridgeSwitch, uint32_t LocalEndpointIdentifier) noexcept;
+    [[nodiscard]] bool InjectSimulatedRoomFailure() noexcept;
     void               RegisterParticipantNumber(uint32_t EndpointIdentifier, int32_t RoomParticipantNumber) noexcept;
     void               ClearParticipantNumbers() noexcept;
     void               ScrubIdentityToken() noexcept;

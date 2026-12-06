@@ -43,6 +43,7 @@ struct AutoSpaceLoopMetrics
     bool                    MainWorldLoaded          = false;// [-]     - True when Content/Worlds/MainWorld.WorldSpace loaded cleanly
     bool                    WorkerChannelsRunning    = false;// [-]     - True when opt-in ExecutionChannels are active
     bool                    AssetStreamRunning       = false;// [-]     - True when opt-in AssetStreamThread is active
+    bool                    NetworkingRunning        = false;// [-]     - True when opt-in NetworkingExtension (EOS + Photon + UDP) is active
     LobbyLifecycleTelemetry LobbyTelemetry           {};   // [-]     - Active LobbyPolicy geometry, lights, particles & Outliner counts
 };
 

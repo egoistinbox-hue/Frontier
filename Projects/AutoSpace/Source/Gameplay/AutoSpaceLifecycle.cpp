@@ -73,7 +73,11 @@ bool AutoSpaceLifecycle::Initialize(
     }
     RepositoryRoot = LocateFrontierRepositoryRoot(EffectiveProjectRoot);
 
-    if (!RuntimeLoop.BootFromProjectRoot(EffectiveProjectRoot, OutDiagnostic, ForceHeadlessWindow))
+    if (!RuntimeLoop.BootFromProjectRoot(
+            EffectiveProjectRoot,
+            OutDiagnostic,
+            ForceHeadlessWindow,
+            Policies.ExecutionPolicy.EnabledDomains))
     {
         return false;
     }
@@ -140,6 +144,7 @@ bool AutoSpaceLifecycle::Initialize(
     Metrics.BootLoadedFromDisk    = Reading.BootLoadedFromDisk;
     Metrics.WorkerChannelsRunning = Reading.CadenceMetrics.WorkerChannelsActive;
     Metrics.AssetStreamRunning    = Reading.CadenceMetrics.AssetStreamActive;
+    Metrics.NetworkingRunning     = Reading.CadenceMetrics.NetworkingActive;
     Metrics.LobbyTelemetry        = Lobby.InspectTelemetry();
     Initialized                   = true;
     OutDiagnostic.clear();

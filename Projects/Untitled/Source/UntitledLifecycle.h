@@ -42,6 +42,7 @@ struct UntitledLoopMetrics
     bool     BootLoadedFromDisk       = false;// [-]     - True when Projects/Untitled/ TOML chain loaded cleanly
     bool     WorkerChannelsRunning    = false;// [-]     - True when opt-in ExecutionChannels are active
     bool     AssetStreamRunning       = false;// [-]     - True when opt-in AssetStreamThread is active
+    bool     NetworkingRunning        = false;// [-]     - True when opt-in NetworkingExtension (EOS + Photon + UDP) is active
     uint32_t BotanicalSpeciesLoaded   = 0u;   // [count] - Number of .botanical species resolved into Projects/Untitled
     uint32_t BotanicalPlantsActive    = 0u;   // [count] - Total botanical plants registered in WorldPartition
     uint32_t BotanicalCpuCells        = 0u;   // [count] - 16m x 16m WorldPartition cells on Deterministic CPU simulation

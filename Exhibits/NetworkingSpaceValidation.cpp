@@ -1028,7 +1028,168 @@ int main()
     }
 
     //--------------------------------------------------------------------------------------------------------------------
-    //                                PHASE 10: GENERATE DIAGNOSTIC PNG EXHIBIT
+    //             PHASE 10: PROJECT .NETWORKSPACE ASSETS & AUTOMATIC EOS -> PHOTON HANDOFF + ASYNC FAILOVER
+    //--------------------------------------------------------------------------------------------------------------------
+    {
+        const std::filesystem::path RepoRootPath = std::filesystem::path(FRONTIER_REPO_ROOT_DIR);
+
+        auto EnsureProjectNetworkSpaceAsset = [&](
+            const std::filesystem::path& ProjectRelativeDir,
+            const char*                  SessionProfileName,
+            uint32_t                     VehicleContractId) -> Codecs::NetworkSpaceConfiguration
+        {
+            const std::filesystem::path AssetPath =
+                RepoRootPath / ProjectRelativeDir / "Content" / "Networking" / "MainSession.NetworkSpace";
+            std::error_code FsError{};
+            if (!std::filesystem::is_regular_file(AssetPath, FsError) || FsError)
+            {
+                std::filesystem::create_directories(AssetPath.parent_path(), FsError);
+                Codecs::NetworkSpaceConfiguration AuthorConfig{};
+                AuthorConfig.SessionProfileName          = SessionProfileName;
+                AuthorConfig.PreferredTransport          = TransportChannelCategory::None;
+                AuthorConfig.AccessTier                  = EntitlementAccessTier::StandardAccess;
+                AuthorConfig.PreferredRelayCluster       = RelayRegionCluster::EuCentralFrankfurt;
+                AuthorConfig.SimulationTickRateHz        = 60u;
+                AuthorConfig.MaximumRealPeers            = 16u;
+                AuthorConfig.StunServerHostname          = "stun.frontier.invalid";
+                AuthorConfig.StunServerPort              = 3478u;
+                AuthorConfig.AllowEncryptedRelay         = true;
+                AuthorConfig.EpicProductIdentifier       = "fbf3442817da41bda43997bd3d87e875";
+                AuthorConfig.EpicSandboxIdentifier       = "p-ewz29ujngay2pm7t5twt8drcvbr8ru";
+                AuthorConfig.EpicDeploymentIdentifier    = "bb5140b152114e8b92021b0afd8c9df1";
+                AuthorConfig.EpicClientIdentifier        = "xyza7891AKjtZj8wTzcmI5F3oc1zLU4s";
+                AuthorConfig.PhotonApplicationIdentifier = "08ec2e74-b472-42d4-942e-27894128e8fb";
+                AuthorConfig.EnablePersistentAutoLogin   = true;
+                AuthorConfig.ReplicationContracts.push_back(BuildRealtimeKinematicContract(VehicleContractId, 30.0f));
+
+                std::string WriteDiagnostic{};
+                (void)Codecs::NetworkEncoder::EncodeToFile(AssetPath, AuthorConfig, WriteDiagnostic);
+            }
+
+            Codecs::NetworkSpaceConfiguration Decoded{};
+            std::string                       DecodeDiagnostic{};
+            Board.Verify(
+                Codecs::NetworkDecoder::DecodeFromFile(AssetPath, Decoded, DecodeDiagnostic) &&
+                Decoded.SessionProfileName == SessionProfileName &&
+                Decoded.EpicProductIdentifier == "fbf3442817da41bda43997bd3d87e875" &&
+                Decoded.EpicSandboxIdentifier == "p-ewz29ujngay2pm7t5twt8drcvbr8ru" &&
+                Decoded.EpicDeploymentIdentifier == "bb5140b152114e8b92021b0afd8c9df1" &&
+                Decoded.EpicClientIdentifier == "xyza7891AKjtZj8wTzcmI5F3oc1zLU4s" &&
+                Decoded.PhotonApplicationIdentifier == "08ec2e74-b472-42d4-942e-27894128e8fb" &&
+                Decoded.EnablePersistentAutoLogin &&
+                Decoded.ReplicationContracts.size() == 1u &&
+                Decoded.ReplicationContracts[0].ContractIdentifier == VehicleContractId,
+                "Project Content/Networking/MainSession.NetworkSpace decodes EOS + Photon portal IDs cleanly");
+            return Decoded;
+        };
+
+        Codecs::NetworkSpaceConfiguration AutoSpaceNetConfig =
+            EnsureProjectNetworkSpaceAsset("Projects/AutoSpace", "AutoSpace", 2001u);
+        (void)EnsureProjectNetworkSpaceAsset("Projects/Untitled", "Untitled", 1001u);
+
+        // Elevate session to PremiumAccess to exercise automatic EOS -> Photon handoff + async cloud failover
+        AutoSpaceNetConfig.AccessTier = EntitlementAccessTier::PremiumAccess;
+
+        LoopbackPacketSwitch AutoPhotonBridge{};
+        LoopbackPacketSwitch AutoEpicBridge{};
+        NetworkingExtension  AutoHost{};
+        NetworkingExtension  AutoClient{};
+
+        AutoHost.ConfigureNetworkSpace(AutoSpaceNetConfig, 1u);
+        AutoClient.ConfigureNetworkSpace(AutoSpaceNetConfig, 2u);
+
+        std::string HostLoginDiag{};
+        std::string ClientLoginDiag{};
+        Board.Verify(
+            AutoHost.ConfigureEpicLoginFromDirectory(RepoRootPath / "Projects" / "AutoSpace", HostLoginDiag) &&
+            AutoClient.ConfigureEpicLoginFromDirectory(RepoRootPath / "Projects" / "AutoSpace", ClientLoginDiag),
+            "ConfigureEpicLoginFromDirectory merges .NetworkSpace portal IDs cleanly from project directory");
+
+        // Before EOS signs in, Photon has no JWT yet -> Initialize() starts cleanly on SovereignSocket without failing Photon
+        Board.Verify(
+            AutoHost.Initialize() &&
+            AutoClient.Initialize() &&
+            AutoHost.QueryActiveTransportCategory() == TransportChannelCategory::SovereignSocket &&
+            AutoHost.InspectPhotonTransport().QueryRoomPhase() == PhotonRoomPhase::Unconfigured,
+            "Before EOS authentication, PremiumAccess NetworkingExtension starts on SovereignSocket cleanly");
+
+        AutoHost.AccessPhotonTransport().AttachSimulatedBridgeSwitch(&AutoPhotonBridge, 1u);
+        AutoClient.AccessPhotonTransport().AttachSimulatedBridgeSwitch(&AutoPhotonBridge, 2u);
+        AutoHost.AccessEpicTransport().AttachSimulatedBridgeSwitch(&AutoEpicBridge, 1u);
+        AutoClient.AccessEpicTransport().AttachSimulatedBridgeSwitch(&AutoEpicBridge, 2u);
+
+        // Simulate asynchronous EOS_Auth_Login + EOS_Connect_Login completion -> rising-edge Tick() must bind Photon & promote!
+        Board.Verify(
+            AutoHost.AccessEpicTransport().InjectSimulatedAuthenticatedIdentity(
+                "0002aabbccddeeff0011223344556677",
+                "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhdXRvX2hvc3QifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+                "AutoSpaceHost") &&
+            AutoClient.AccessEpicTransport().InjectSimulatedAuthenticatedIdentity(
+                "0002ffeeddccbbaa7766554433221100",
+                "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhdXRvX2NsaWVudCJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+                "AutoSpaceClient"),
+            "Simulated asynchronous EOS Connect authentication completes on Host and Client");
+
+        AutoHost.Tick(1.0 / 60.0);
+        AutoClient.Tick(1.0 / 60.0);
+
+        Board.Verify(
+            AutoHost.QueryActiveTransportCategory() == TransportChannelCategory::PhotonRealtime &&
+            AutoClient.QueryActiveTransportCategory() == TransportChannelCategory::PhotonRealtime &&
+            AutoHost.InspectPhotonTransport().QueryRoomPhase() == PhotonRoomPhase::ActiveInRoom &&
+            AutoHost.InspectPhotonTransport().InspectActiveRoomName() == "AutoSpace",
+            "NetworkingExtension::Tick automatically hands EOS JWT to Photon and promotes transport to PhotonRealtime");
+
+        const std::array<uint8_t, 6u> PhotonPayload = {{ 0x46u, 0x52u, 0x4Eu, 0x54u, 0x01u, 0x02u }};
+        Board.Verify(
+            AutoHost.SendEnvelopePayload(2u, PacketMessageCategory::ReliableDirectiveBatch, DeliveryChannel::ReliableOrdered, 10u, PhotonPayload),
+            "Host transmits ReliableOrdered FP1 envelope over promoted PhotonRealtime room");
+        AutoPhotonBridge.AdvanceSwitchClock(0.016);
+        AutoClient.Tick(1.0 / 60.0);
+
+        std::vector<InboundEnvelopeEntry> PhotonInbound{};
+        AutoClient.DrainReceivedEnvelopes(PhotonInbound);
+        Board.Verify(
+            PhotonInbound.size() == 1u &&
+            PhotonInbound[0].Datagram.Payload.size() == PhotonPayload.size() &&
+            std::equal(PhotonPayload.begin(), PhotonPayload.end(), PhotonInbound[0].Datagram.Payload.begin()),
+            "Client receives verified FP1 envelope over promoted PhotonRealtime room");
+
+        // Simulate asynchronous Photon room drop -> Tick() must automatically fail over to EpicOnline without manual call!
+        Board.Verify(
+            AutoHost.AccessPhotonTransport().InjectSimulatedRoomFailure() &&
+            AutoClient.AccessPhotonTransport().InjectSimulatedRoomFailure(),
+            "Injected asynchronous Photon room failure on Host and Client");
+
+        AutoHost.Tick(1.0 / 60.0);
+        AutoClient.Tick(1.0 / 60.0);
+
+        Board.Verify(
+            AutoHost.QueryActiveTransportCategory() == TransportChannelCategory::EpicOnline &&
+            AutoClient.QueryActiveTransportCategory() == TransportChannelCategory::EpicOnline,
+            "NetworkingExtension::Tick automatically fails over from failed PhotonRealtime to EpicOnline");
+
+        const std::array<uint8_t, 4u> EpicFallbackPayload = {{ 0xE0u, 0x55u, 0xAAu, 0x11u }};
+        Board.Verify(
+            AutoHost.SendEnvelopePayload(2u, PacketMessageCategory::ReliableDirectiveBatch, DeliveryChannel::ReliableOrdered, 11u, EpicFallbackPayload),
+            "Host transmits seamless post-failover FP1 envelope over EpicOnline P2P");
+        AutoEpicBridge.AdvanceSwitchClock(0.016);
+        AutoClient.Tick(1.0 / 60.0);
+
+        std::vector<InboundEnvelopeEntry> EpicInbound{};
+        AutoClient.DrainReceivedEnvelopes(EpicInbound);
+        Board.Verify(
+            EpicInbound.size() == 1u &&
+            EpicInbound[0].Datagram.Payload.size() == EpicFallbackPayload.size() &&
+            std::equal(EpicFallbackPayload.begin(), EpicFallbackPayload.end(), EpicInbound[0].Datagram.Payload.begin()),
+            "Client receives seamless post-failover FP1 envelope over EpicOnline P2P");
+
+        AutoHost.Finalize();
+        AutoClient.Finalize();
+    }
+
+    //--------------------------------------------------------------------------------------------------------------------
+    //                                PHASE 11: GENERATE DIAGNOSTIC PNG EXHIBIT
     //--------------------------------------------------------------------------------------------------------------------
     ExhibitSummary.TotalChecksPassed = Board.PassedChecks + 1u;
     const std::filesystem::path ExhibitPngPath =

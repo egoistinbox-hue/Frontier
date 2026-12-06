@@ -82,6 +82,21 @@ void PhotonRealtimeTransport::AttachSimulatedBridgeSwitch(LoopbackPacketSwitch* 
     LocalEndpoint   = (LocalEndpointIdentifier != 0u) ? LocalEndpointIdentifier : 1u;
 }
 
+bool PhotonRealtimeTransport::InjectSimulatedRoomFailure() noexcept
+{
+    if (SimulatedBridge == nullptr)
+    {
+        return false;
+    }
+    ChannelOpen            = false;
+    LocalParticipantNumber = 0;
+    RoomParticipantCount   = 0u;
+    ActiveRoomName.clear();
+    RoomPhase              = PhotonRoomPhase::Failed;
+    RedactedDiagnostic     = "photon=simulated_room_failure";
+    return true;
+}
+
 void PhotonRealtimeTransport::RegisterParticipantNumber(uint32_t EndpointIdentifier, int32_t RoomParticipantNumber) noexcept
 {
     if (EndpointIdentifier == 0u || RoomParticipantNumber <= 0 || !Sdk)

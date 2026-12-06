@@ -254,6 +254,8 @@ int main(int ArgumentCount, char** ArgumentVector)
     std::string           InitialClusterTheme {};
     std::string           InitialHmiPage      {};
     bool                  TriggerInitialClusterBoot = false;
+    bool                  RequestEosLogin           = false;
+    bool                  RequestEosPortal          = false;
 
     for (int Idx = 1; Idx < ArgumentCount; ++Idx)
     {
@@ -418,6 +420,14 @@ int main(int ArgumentCount, char** ArgumentVector)
         {
             TriggerInitialClusterBoot = true;
         }
+        else if (Arg == "--eos-login")
+        {
+            RequestEosLogin = true;
+        }
+        else if (Arg == "--eos-portal")
+        {
+            RequestEosPortal = true;
+        }
     }
 
     const std::filesystem::path ProjectRoot = ResolveProjectRootDirectory(ExplicitProjectRoot, ExecutablePath);
@@ -428,6 +438,17 @@ int main(int ArgumentCount, char** ArgumentVector)
     {
         std::cerr << "[AutoSpace] Initialization failed: " << Diagnostic << "\n";
         return 1;
+    }
+    if (auto* Networking = Session.AccessRuntimeLoop().AccessNetworking())
+    {
+        if (RequestEosPortal)
+        {
+            (void)Networking->BeginEpicAccountPortalLogin();
+        }
+        else if (RequestEosLogin)
+        {
+            (void)Networking->BeginEpicAuthentication();
+        }
     }
     if (InitialSimTimeSec >= 0.0)
     {
@@ -1871,6 +1892,13 @@ int main(int ArgumentCount, char** ArgumentVector)
               << " DepthOcclusion=" << FluidDepthOcclusionEnabled
               << " DepthSource=" << LastGpuFluidDepthSource
               << "\n";
+    if (const auto* Networking = Session.AccessRuntimeLoop().InspectNetworking())
+    {
+        std::cout << "[AutoSpace Networking] ActiveTransport=" << static_cast<uint32_t>(Networking->QueryActiveTransportCategory())
+                  << " EosDiag=" << Networking->InspectEpicTransport().InspectRedactedDiagnostic()
+                  << " PhotonDiag=" << Networking->InspectPhotonTransport().InspectRedactedDiagnostic()
+                  << "\n";
+    }
 
     SimOverlayPass.TeardownOverlay();
     Session.AccessLobbyLifecycle().Shutdown();

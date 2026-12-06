@@ -117,6 +117,10 @@ public:
     [[nodiscard]] bool                              RegisterPeer(uint32_t EndpointIdentifier, std::string_view RemoteProductUserText);
     void                                            UnregisterPeer(uint32_t EndpointIdentifier) noexcept;
     void                                            AttachSimulatedBridgeSwitch(LoopbackPacketSwitch* BridgeSwitch, uint32_t LocalEndpointIdentifier) noexcept;
+    [[nodiscard]] bool                              InjectSimulatedAuthenticatedIdentity(
+        std::string_view SimulatedProductUserId,
+        std::string_view SimulatedJwtToken,
+        std::string_view SimulatedDisplayName);
 
     // Backend Match Session operations
     [[nodiscard]] bool                              CreateMatchSession(std::string_view SessionName, std::string_view BucketIdentifier, uint32_t MaxPlayers) noexcept;
@@ -158,6 +162,7 @@ private:
     EpicIdentityPhase                   IdentityPhase            = EpicIdentityPhase::Unconfigured;
     EpicSessionPhase                    SessionPhase             = EpicSessionPhase::None;
     std::string                         ProductUserIdentifier    {};
+    std::string                         SimulatedIdentityJwt     {};
     std::string                         ActiveSessionName        {};
     std::string                         RedactedDiagnostic       {"eos=unconfigured"};
     uint32_t                            SessionSearchResultCount = 0u;

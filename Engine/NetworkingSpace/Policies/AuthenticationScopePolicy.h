@@ -161,6 +161,9 @@ void                             ZeroSensitiveBytes(std::span<char> SensitiveBuf
     PortableCredentialSpecification& InOutSpecification,
     std::string&                     OutRedactedDiagnostic);
 
+[[nodiscard]] bool               QueryPremiumMultiplayerEnvironmentEnabled() noexcept;
+[[nodiscard]] bool               QueryAutoStartEpicLoginEnvironmentEnabled() noexcept;
+
 void                             ResetPortableCredentialSpecification(PortableCredentialSpecification& Specification) noexcept;
 
 [[nodiscard]] uint32_t           ClassifyPlatformDiagnosticMessage(std::string_view RawSdkMessage) noexcept;

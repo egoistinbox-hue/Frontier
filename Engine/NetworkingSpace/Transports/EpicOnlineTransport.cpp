@@ -918,6 +918,11 @@ void EpicOnlineTransport::SignOut() noexcept
 {
     CloseChannel();
     ClearSignedInProfileReading();
+    if (!SimulatedIdentityJwt.empty())
+    {
+        ZeroSensitiveBytes(std::span<char>(SimulatedIdentityJwt.data(), SimulatedIdentityJwt.size()));
+        SimulatedIdentityJwt.clear();
+    }
     if (Sdk)
     {
         Sdk->ClearIdentitySessionHandles();
@@ -937,6 +942,10 @@ void EpicOnlineTransport::SignOut() noexcept
 
 std::string EpicOnlineTransport::CopyEpicIdentityJwt() const
 {
+    if (SimulatedBridge != nullptr && !SimulatedIdentityJwt.empty())
+    {
+        return SimulatedIdentityJwt;
+    }
     return Sdk ? Sdk->IdentityJwt : std::string{};
 }
 
@@ -968,6 +977,28 @@ void EpicOnlineTransport::AttachSimulatedBridgeSwitch(LoopbackPacketSwitch* Brid
 {
     SimulatedBridge = BridgeSwitch;
     LocalEndpoint   = (LocalEndpointIdentifier != 0u) ? LocalEndpointIdentifier : 1u;
+}
+
+bool EpicOnlineTransport::InjectSimulatedAuthenticatedIdentity(
+    std::string_view SimulatedProductUserId,
+    std::string_view SimulatedJwtToken,
+    std::string_view SimulatedDisplayName)
+{
+    if (SimulatedBridge == nullptr || !CredentialsValid || SimulatedProductUserId.empty() || !VerifyJwtTokenCharacters(SimulatedJwtToken))
+    {
+        return false;
+    }
+    if (!SimulatedIdentityJwt.empty())
+    {
+        ZeroSensitiveBytes(std::span<char>(SimulatedIdentityJwt.data(), SimulatedIdentityJwt.size()));
+    }
+    ProductUserIdentifier                = std::string(SimulatedProductUserId);
+    SimulatedIdentityJwt                 = std::string(SimulatedJwtToken);
+    SignedInProfile.SanitizedDisplayName = std::string(SimulatedDisplayName);
+    SignedInProfile.ReadingAvailable     = true;
+    IdentityPhase                        = EpicIdentityPhase::Authenticated;
+    RedactedDiagnostic                   = "eos=simulated_authenticated";
+    return true;
 }
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -1178,7 +1209,8 @@ void EpicOnlineTransport::ScrubSensitiveCredentials() noexcept
     for (std::string* SecretField : {
         &Credentials.ClientSecret,
         &Credentials.EncryptionHexKey,
-        &Credentials.DeveloperCredentialName
+        &Credentials.DeveloperCredentialName,
+        &SimulatedIdentityJwt
     })
     {
         if (!SecretField->empty())

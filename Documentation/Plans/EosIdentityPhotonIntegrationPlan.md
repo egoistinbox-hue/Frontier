@@ -17,7 +17,7 @@
 
 ---
 
-## 🧭 2. Google Drive Folder Access & Inventory (`Y / Y`)
+## 🔍 2. Google Drive Folder Access & Inventory (`Y / Y`)
 
 | Drive Folder ID | Folder Name | Accessible | Usable | Verified Contents |
 | :--- | :--- | :---: | :---: | :--- |
@@ -41,7 +41,7 @@
 
 ---
 
-## 🛠️ 4. Local CMake & Runtime Activation Reference
+## 📝 4. Local CMake & Runtime Activation Reference
 
 ```bash
 # Configure with locally staged (git-ignored) EOS 1.19.2.1 + Photon Realtime Core 6.0.0-preview-347 packages
@@ -67,12 +67,12 @@ login_method=persistent
 
 ---
 
-## 🚀 5. Testing Workflow: Source Checkout vs. Built App
+## 🏁 5. Testing Workflow: Source Checkout vs. Built App
 
 | Scenario | Do You Need to Download SDK Binaries? | What Happens |
 | :--- | :---: | :--- |
 | **1. Building from Git source (`git clone`)** | ✔️ **Yes (once, locally)** | Proprietary EOS (`1.19.2.1`) and Photon (`6.0.0-preview-347`) SDKs are **never committed to Git**. Download your `EOS Flattened` + `photon-realtime-core-6.0.0-preview-347` folders from Google Drive into a local folder outside Git (or `ExternalPackages/` which is git-ignored) and pass `-DFRONTIER_ENABLE_EOS_SDK=ON -DFRONTIER_EOS_SDK_ROOT=... -DFRONTIER_ENABLE_PHOTON_SDK=ON -DFRONTIER_PHOTON_SDK_ROOT=...` to CMake. *(Without those flags, Frontier compiles cleanly using the open-source stubs + Sovereign UDP / Loopback.)* |
-| **2. Running a compiled / shipped app build** | ❌ **No** | CMake links Photon statically and `frontier_stage_eos_runtime()` automatically copies `EOSSDK-Win64-Shipping.dll` / `libEOSSDK-Linux-Shipping.so` / `libEOSSDK-Mac-Shipping.dylib` right next to `AutoSpace`, `Untitled`, `Frontier`, and `NetworkingSpaceValidation` (`$ORIGIN` / `@loader_path` / side-by-side DLL). End users receive the runtime binary inside the built app folder. |
+| **2. Running a compiled / shipped app build** | 🔴 **No** | CMake links Photon statically and `frontier_stage_eos_runtime()` automatically copies `EOSSDK-Win64-Shipping.dll` / `libEOSSDK-Linux-Shipping.so` / `libEOSSDK-Mac-Shipping.dylib` right next to `AutoSpace`, `Untitled`, `Frontier`, and `NetworkingSpaceValidation` (`$ORIGIN` / `@loader_path` / side-by-side DLL). End users receive the runtime binary inside the built app folder. |
 
 ### Quick End-to-End EOS + Photon Test Steps
 
@@ -82,14 +82,14 @@ login_method=persistent
 
 ---
 
-## 🏪 6. Publishing to Game Stores (Epic Games Store, Steam, itch.io)
+## 🏷️ 6. Publishing to Game Stores (Epic Games Store, Steam, itch.io)
 
 ### Why EOS Uses a Client Secret on Player Builds (and Why It Is Safe)
 
 | Epic Portal Client Policy | Shipped to Players? | Allowed Capabilities |
 | :--- | :---: | :--- |
 | **`Peer2Peer` / `GameClient` Policy** | ✔️ **Yes (Store Build)** | **Least-privilege player scope only:** initiate `EOS_Auth` / `EOS_Connect` user sign-in, P2P relay, and player session join/search. Cannot mint tokens, grant items, ban users, or bypass Photon Custom Authentication (which cryptographically verifies the signed player Epic JWT). |
-| **`TrustedServer` Policy** | ❌ **Never** | Dedicated backend servers only — never embed or distribute in any client build. |
+| **`TrustedServer` Policy** | 🔴 **Never** | Dedicated backend servers only — never embed or distribute in any client build. |
 
 ### How Frontier Packages Store Builds (Zero `.local.ini`, Zero Git Secrets, Zero Plaintext Binary Strings)
 

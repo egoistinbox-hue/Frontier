@@ -182,7 +182,82 @@ void NetworkingExtension::ConfigureNetworkSpace(
 
 bool NetworkingExtension::ConfigureEpicIdentity(const EpicSessionCredentials& Credentials)
 {
+    ConsentGate.ExplicitOptIn = Credentials.ExplicitCreationOptIn;
     return EpicChannel.ConfigureCredentials(Credentials);
+}
+
+bool NetworkingExtension::ConfigureEpicLoginFromDirectory(
+    const std::filesystem::path& SearchRootDirectory,
+    std::string&                 OutRedactedDiagnostic)
+{
+    PortableCredentialSpecification MergedSpec{};
+    MergedSpec.ProductIdentifier           = ActiveConfiguration.EpicProductIdentifier;
+    MergedSpec.SandboxIdentifier           = ActiveConfiguration.EpicSandboxIdentifier;
+    MergedSpec.DeploymentIdentifier        = ActiveConfiguration.EpicDeploymentIdentifier;
+    MergedSpec.ClientIdentifier            = ActiveConfiguration.EpicClientIdentifier;
+    MergedSpec.PhotonApplicationIdentifier = ActiveConfiguration.PhotonApplicationIdentifier;
+    MergedSpec.LoginMethod                 = ActiveConfiguration.EnablePersistentAutoLogin
+                                                 ? EpicLoginCredentialMethod::PersistentWithPortalFallback
+                                                 : EpicLoginCredentialMethod::AccountPortalInteractive;
+
+    PortableCredentialSpecification FileSpec{};
+    std::string                     FileDiagnostic{};
+    if (ResolvePortableCredentialFile(SearchRootDirectory, FileSpec, FileDiagnostic))
+    {
+        if (!FileSpec.ProductIdentifier.empty())           MergedSpec.ProductIdentifier           = FileSpec.ProductIdentifier;
+        if (!FileSpec.SandboxIdentifier.empty())           MergedSpec.SandboxIdentifier           = FileSpec.SandboxIdentifier;
+        if (!FileSpec.DeploymentIdentifier.empty())        MergedSpec.DeploymentIdentifier        = FileSpec.DeploymentIdentifier;
+        if (!FileSpec.ClientIdentifier.empty())            MergedSpec.ClientIdentifier            = FileSpec.ClientIdentifier;
+        if (!FileSpec.ClientSecret.empty())                MergedSpec.ClientSecret                = FileSpec.ClientSecret;
+        if (!FileSpec.EncryptionHexKey.empty())            MergedSpec.EncryptionHexKey            = FileSpec.EncryptionHexKey;
+        if (!FileSpec.PhotonApplicationIdentifier.empty()) MergedSpec.PhotonApplicationIdentifier = FileSpec.PhotonApplicationIdentifier;
+        if (!FileSpec.DeveloperCredentialName.empty())     MergedSpec.DeveloperCredentialName     = FileSpec.DeveloperCredentialName;
+        if ((FileSpec.PopulatedFieldMask & static_cast<uint32_t>(PortableCredentialFieldMask::EnableDeveloperToolHost)) != 0u)
+        {
+            MergedSpec.DeveloperToolHost = FileSpec.DeveloperToolHost;
+        }
+        if ((FileSpec.PopulatedFieldMask & static_cast<uint32_t>(PortableCredentialFieldMask::EnableLoginMethod)) != 0u)
+        {
+            MergedSpec.LoginMethod = FileSpec.LoginMethod;
+        }
+        if ((FileSpec.PopulatedFieldMask & static_cast<uint32_t>(PortableCredentialFieldMask::EnableExplicitConsentOptIn)) != 0u)
+        {
+            MergedSpec.ExplicitCreationOptIn = FileSpec.ExplicitCreationOptIn;
+        }
+        MergedSpec.PopulatedFieldMask |= FileSpec.PopulatedFieldMask;
+        ResetPortableCredentialSpecification(FileSpec);
+    }
+    else if (FileDiagnostic != "credential_file=absent")
+    {
+        ResetPortableCredentialSpecification(FileSpec);
+        ResetPortableCredentialSpecification(MergedSpec);
+        OutRedactedDiagnostic = FileDiagnostic;
+        return false;
+    }
+
+    std::string EnvDiagnostic{};
+    if (!ResolveEnvironmentCredentials(MergedSpec, EnvDiagnostic))
+    {
+        ResetPortableCredentialSpecification(MergedSpec);
+        OutRedactedDiagnostic = EnvDiagnostic;
+        return false;
+    }
+
+    if (!MergedSpec.PhotonApplicationIdentifier.empty())
+    {
+        ActiveConfiguration.PhotonApplicationIdentifier = MergedSpec.PhotonApplicationIdentifier;
+    }
+    ConsentGate.ExplicitOptIn = MergedSpec.ExplicitCreationOptIn;
+
+    const bool ConfiguredOk = EpicChannel.ConfigureFromPortableSpecification(MergedSpec);
+    ResetPortableCredentialSpecification(MergedSpec);
+    OutRedactedDiagnostic = std::string(EpicChannel.InspectRedactedDiagnostic());
+    return ConfiguredOk;
+}
+
+bool NetworkingExtension::BeginEpicAuthentication() noexcept
+{
+    return EpicChannel.BeginEpicAuthentication();
 }
 
 bool NetworkingExtension::BeginEpicAccountPortalLogin() noexcept
@@ -193,6 +268,31 @@ bool NetworkingExtension::BeginEpicAccountPortalLogin() noexcept
 bool NetworkingExtension::ResolveEpicProductUserConsent(bool CreateNewProductUser) noexcept
 {
     return EpicChannel.ResolveProductUserConsent(CreateNewProductUser);
+}
+
+bool NetworkingExtension::RevokeEpicPersistentAuthentication() noexcept
+{
+    return EpicChannel.RevokePersistentAuthentication();
+}
+
+bool NetworkingExtension::BindPhotonRoomFromEpicIdentity()
+{
+    if (EpicChannel.QueryIdentityPhase() != EpicIdentityPhase::Authenticated ||
+        ActiveConfiguration.PhotonApplicationIdentifier.empty())
+    {
+        return false;
+    }
+    PhotonRoomConfiguration RoomConfig{};
+    RoomConfig.ApplicationIdentifier = ActiveConfiguration.PhotonApplicationIdentifier;
+    RoomConfig.EpicIdentityJwtToken  = EpicChannel.CopyEpicIdentityJwt();
+    RoomConfig.BoundRegionCluster    = ActiveConfiguration.PreferredRelayCluster;
+    const bool ConfiguredOk          = PhotonChannel.ConfigureRoomAuthentication(RoomConfig);
+    if (!RoomConfig.EpicIdentityJwtToken.empty())
+    {
+        ZeroSensitiveBytes(std::span<char>(RoomConfig.EpicIdentityJwtToken.data(), RoomConfig.EpicIdentityJwtToken.size()));
+        RoomConfig.EpicIdentityJwtToken.clear();
+    }
+    return ConfiguredOk;
 }
 
 void NetworkingExtension::AttachSharedLoopbackSwitch(

@@ -38,3 +38,4 @@ Experimental/FrontierEditor/dist/
 # Local Project Details / EOS / Photon secrets must never enter source control
 **/ProjectSettings.local.toml
 **/*.secrets.toml
+**/*.local.ini

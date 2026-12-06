@@ -8,9 +8,9 @@
 
 | File | Purpose |
 | :--- | :--- |
-| `EpicOnlineTransport.cpp` | EOS SDK-backed Account Portal Auth, Connect product-user consent, P2P packet send/receive, and Sessions create/start/search/join/end/destroy operations; compiled only when `FRONTIER_ENABLE_EOS_SDK=ON` |
-| `EpicOnlineTransport.h` | SDK-neutral identity/session state API, credential inputs, explicit product-user consent, endpoint-to-ProductUserId mapping, and packet transport |
-| `EpicStubTransport.cpp` | Open-source no-SDK implementation; it reports cloud login/session APIs unavailable and supports only the explicit loopback test bridge |
+| `EpicOnlineTransport.cpp` | EOS SDK-backed `PersistentAuth -> AccountPortal` / `DeveloperTool` Auth, Connect product-user consent, `EOS_UserInfo` profile reading, P2P datagrams, and Sessions operations; compiled when `FRONTIER_ENABLE_EOS_SDK=ON` |
+| `EpicOnlineTransport.h` | SDK-neutral identity/session API, `EpicSessionCredentials`, `EpicSignedInProfileReading`, explicit product-user consent, endpoint-to-ProductUserId mapping, and packet transport |
+| `EpicStubTransport.cpp` | Open-source no-SDK implementation validating 1..64 ASCII credentials, 64-hex cipher keys, and 4-scope policy without claiming live cloud authentication |
 | `LoopbackTransport.cpp` | Deterministic SplitMix64 intra-application packet switch and zero-socket LoopbackTransport implementation |
 | `LoopbackTransport.h` | Deterministic intra-application packet switch with SplitMix64 latency, jitter, reordering, and loss simulation for offline/CI runs |
 | `PhotonRealtimeTransport.cpp` | SDK-gated Photon translation unit; currently validates configuration and keeps a loopback seam, but live client, room, and event wiring remains unfinished |

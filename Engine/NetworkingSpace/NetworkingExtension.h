@@ -25,7 +25,9 @@
 #include "Engine/NetworkingSpace/Transports/SocketTransport.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace Frontier::NetworkingSpace
@@ -66,8 +68,12 @@ public:
     void               ConfigureNetworkSpace(const Codecs::NetworkSpaceConfiguration& Configuration, uint32_t LocalEndpointIdentifier = 1u);
     void               AttachSharedLoopbackSwitch(LoopbackPacketSwitch* SharedSwitch, uint32_t LocalEndpointIdentifier) noexcept;
     [[nodiscard]] bool ConfigureEpicIdentity(const EpicSessionCredentials& Credentials);
+    [[nodiscard]] bool ConfigureEpicLoginFromDirectory(const std::filesystem::path& SearchRootDirectory, std::string& OutRedactedDiagnostic);
+    [[nodiscard]] bool BeginEpicAuthentication() noexcept;
     [[nodiscard]] bool BeginEpicAccountPortalLogin() noexcept;
     [[nodiscard]] bool ResolveEpicProductUserConsent(bool CreateNewProductUser) noexcept;
+    [[nodiscard]] bool RevokeEpicPersistentAuthentication() noexcept;
+    [[nodiscard]] bool BindPhotonRoomFromEpicIdentity();
 
     [[nodiscard]] TransportChannelCategory ActivatePreferredOrFallbackTransport() noexcept;
     [[nodiscard]] TransportChannelCategory TriggerTransportFailover() noexcept;

@@ -1,14 +1,18 @@
 /*============================================================================================================================================
                                                             EPICSTUBTRANSPORT.CPP
 ============================================================================================================================================*/
-// Open-source EOS stub. It never authenticates or claims cloud readiness; the explicit loopback bridge exists only for tests.
+// 🧩 Open-source zero-SDK EOS stub validating credential bounds/scopes/redaction without claiming live cloud authentication
+
+//------------------------------------------------------------------------------------------------------------------------
+//                                                        INCLUDES
+//------------------------------------------------------------------------------------------------------------------------
 
 #include "Engine/NetworkingSpace/Transports/EpicOnlineTransport.h"
 
 namespace Frontier::NetworkingSpace
 {
 
-struct EpicOnlineTransport::SdkState {};
+struct EpicOnlineTransport::SdkRuntimeInstance {};
 
 EpicOnlineTransport::EpicOnlineTransport() = default;
 
@@ -23,29 +27,95 @@ bool EpicOnlineTransport::QuerySdkCompiled() noexcept
     return false;
 }
 
+void EpicOnlineTransport::ClearSignedInProfileReading() noexcept
+{
+    for (std::string* PersonalField : {
+        &SignedInProfile.SanitizedDisplayName,
+        &SignedInProfile.IsoCountryCode,
+        &SignedInProfile.PreferredLanguageTag
+    })
+    {
+        if (!PersonalField->empty())
+        {
+            ZeroSensitiveBytes(std::span<char>(PersonalField->data(), PersonalField->size()));
+            PersonalField->clear();
+        }
+    }
+    SignedInProfile = EpicSignedInProfileReading{};
+}
+
 bool EpicOnlineTransport::ConfigureCredentials(const EpicSessionCredentials& Candidate)
 {
     ScrubSensitiveCredentials();
-    if (Candidate.ProductIdentifier.empty() || Candidate.SandboxIdentifier.empty() ||
-        Candidate.DeploymentIdentifier.empty() || !VerifyMandatoryIdentityScopes(Candidate.RequestedScopeMask) ||
+
+    const bool ClientPairAbsent = Candidate.ClientIdentifier.empty() && Candidate.ClientSecret.empty();
+    const bool ClientPairValid  = VerifyAsciiCredentialToken(Candidate.ClientIdentifier) &&
+                                  VerifyAsciiCredentialToken(Candidate.ClientSecret);
+    const bool DeveloperValid   = (Candidate.LoginMethod != EpicLoginCredentialMethod::DeveloperToolEndpoint) ||
+                                  (VerifyDeveloperEndpointAddress(Candidate.DeveloperToolHost) &&
+                                   VerifyAsciiCredentialToken(Candidate.DeveloperCredentialName));
+
+    if (!VerifyAsciiCredentialToken(Candidate.ProductIdentifier) ||
+        !VerifyAsciiCredentialToken(Candidate.SandboxIdentifier) ||
+        !VerifyAsciiCredentialToken(Candidate.DeploymentIdentifier) ||
+        (!ClientPairAbsent && !ClientPairValid) ||
+        !DeveloperValid ||
+        !VerifyMandatoryIdentityScopes(Candidate.RequestedScopeMask) ||
         (!Candidate.EncryptionHexKey.empty() && !VerifyHexStorageKeyFormat(Candidate.EncryptionHexKey)))
     {
+        IdentityPhase      = EpicIdentityPhase::Failed;
         RedactedDiagnostic = "eos=stub_rejected_invalid_configuration";
         return false;
     }
-    Credentials = Candidate;
-    CredentialsValid = true;
-    IdentityPhase = EpicIdentityPhase::PlatformReady;
+
+    Credentials        = Candidate;
+    CredentialsValid   = true;
+    IdentityPhase      = EpicIdentityPhase::PlatformReady;
     RedactedDiagnostic = "eos=sdk_not_compiled; cloud_login_unavailable";
     return true;
 }
 
+bool EpicOnlineTransport::ConfigureFromPortableSpecification(const PortableCredentialSpecification& Specification)
+{
+    EpicSessionCredentials Mapped{};
+    Mapped.ProductIdentifier       = Specification.ProductIdentifier;
+    Mapped.SandboxIdentifier       = Specification.SandboxIdentifier;
+    Mapped.DeploymentIdentifier    = Specification.DeploymentIdentifier;
+    Mapped.ClientIdentifier        = Specification.ClientIdentifier;
+    Mapped.ClientSecret            = Specification.ClientSecret;
+    Mapped.EncryptionHexKey        = Specification.EncryptionHexKey;
+    Mapped.DeveloperToolHost       = Specification.DeveloperToolHost;
+    Mapped.DeveloperCredentialName = Specification.DeveloperCredentialName;
+    Mapped.LoginMethod             = Specification.LoginMethod;
+    Mapped.ExplicitCreationOptIn   = Specification.ExplicitCreationOptIn;
+    const bool ConfiguredOk        = ConfigureCredentials(Mapped);
+    if (!Mapped.ClientSecret.empty())
+    {
+        ZeroSensitiveBytes(std::span<char>(Mapped.ClientSecret.data(), Mapped.ClientSecret.size()));
+    }
+    if (!Mapped.EncryptionHexKey.empty())
+    {
+        ZeroSensitiveBytes(std::span<char>(Mapped.EncryptionHexKey.data(), Mapped.EncryptionHexKey.size()));
+    }
+    return ConfiguredOk;
+}
+
 bool EpicOnlineTransport::InitializeSdk() noexcept { return false; }
+bool EpicOnlineTransport::BeginEpicAuthentication() noexcept { return false; }
 bool EpicOnlineTransport::BeginEpicAccountPortalLogin() noexcept { return false; }
 bool EpicOnlineTransport::ResolveProductUserConsent([[maybe_unused]] bool CreateNewProductUser) noexcept { return false; }
-void EpicOnlineTransport::SignOut() noexcept { ChannelOpen = false; IdentityPhase = EpicIdentityPhase::Unconfigured; }
+bool EpicOnlineTransport::RevokePersistentAuthentication() noexcept { return false; }
+bool EpicOnlineTransport::RefreshSignedInProfileReading() noexcept { return false; }
+
+void EpicOnlineTransport::SignOut() noexcept
+{
+    ChannelOpen = false;
+    ClearSignedInProfileReading();
+    IdentityPhase = CredentialsValid ? EpicIdentityPhase::PlatformReady : EpicIdentityPhase::Unconfigured;
+}
+
 std::string EpicOnlineTransport::CopyEpicIdentityJwt() const { return {}; }
-bool EpicOnlineTransport::RegisterPeer([[maybe_unused]] uint32_t EndpointIdentifier, [[maybe_unused]] std::string_view ProductId) { return false; }
+bool EpicOnlineTransport::RegisterPeer([[maybe_unused]] uint32_t EndpointIdentifier, [[maybe_unused]] std::string_view RemoteProductUserText) { return false; }
 void EpicOnlineTransport::UnregisterPeer([[maybe_unused]] uint32_t EndpointIdentifier) noexcept {}
 bool EpicOnlineTransport::CreateMatchSession([[maybe_unused]] std::string_view SessionName, [[maybe_unused]] std::string_view BucketIdentifier, [[maybe_unused]] uint32_t MaxPlayers) noexcept { return false; }
 bool EpicOnlineTransport::StartMatchSession() noexcept { return false; }
@@ -56,28 +126,37 @@ bool EpicOnlineTransport::LeaveMatchSession() noexcept { return false; }
 void EpicOnlineTransport::AttachSimulatedBridgeSwitch(LoopbackPacketSwitch* BridgeSwitch, uint32_t LocalEndpointIdentifier) noexcept
 {
     SimulatedBridge = BridgeSwitch;
-    LocalEndpoint = LocalEndpointIdentifier != 0u ? LocalEndpointIdentifier : 1u;
+    LocalEndpoint   = (LocalEndpointIdentifier != 0u) ? LocalEndpointIdentifier : 1u;
 }
 
 void EpicOnlineTransport::ScrubSensitiveCredentials() noexcept
 {
-    for (std::string* Secret : {&Credentials.ClientSecret, &Credentials.EncryptionHexKey})
+    ClearSignedInProfileReading();
+    for (std::string* SecretField : {
+        &Credentials.ClientSecret,
+        &Credentials.EncryptionHexKey,
+        &Credentials.DeveloperCredentialName
+    })
     {
-        if (!Secret->empty())
+        if (!SecretField->empty())
         {
-            ZeroSensitiveBytes(std::span<char>(Secret->data(), Secret->size()));
-            Secret->clear();
+            ZeroSensitiveBytes(std::span<char>(SecretField->data(), SecretField->size()));
+            SecretField->clear();
         }
     }
     CredentialsValid = false;
     if (IdentityPhase != EpicIdentityPhase::Failed)
+    {
         IdentityPhase = EpicIdentityPhase::Unconfigured;
+    }
 }
 
 bool EpicOnlineTransport::OpenChannel() noexcept
 {
     if (SimulatedBridge == nullptr || !CredentialsValid)
+    {
         return false;
+    }
     ChannelOpen = true;
     return true;
 }

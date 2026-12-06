@@ -32,6 +32,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <numeric>
 #include <string>
 #include <vector>
@@ -310,15 +311,21 @@ int main()
             ".replicationpolicy sub-format normalizes to .ReplicationPolicy");
 
         Codecs::NetworkSpaceConfiguration SourceConfig{};
-        SourceConfig.SessionProfileName    = "GlobalCrossRegionSession";
-        SourceConfig.PreferredTransport    = TransportChannelCategory::PhotonRealtime;
-        SourceConfig.AccessTier            = EntitlementAccessTier::PremiumAccess;
-        SourceConfig.PreferredRelayCluster = RelayRegionCluster::EuCentralFrankfurt;
-        SourceConfig.SimulationTickRateHz  = 60u;
-        SourceConfig.MaximumRealPeers      = 8u;
-        SourceConfig.StunServerHostname    = "stun.frontier-network.example";
-        SourceConfig.StunServerPort        = 3478u;
-        SourceConfig.AllowEncryptedRelay   = true;
+        SourceConfig.SessionProfileName          = "GlobalCrossRegionSession";
+        SourceConfig.PreferredTransport          = TransportChannelCategory::PhotonRealtime;
+        SourceConfig.AccessTier                  = EntitlementAccessTier::PremiumAccess;
+        SourceConfig.PreferredRelayCluster       = RelayRegionCluster::EuCentralFrankfurt;
+        SourceConfig.SimulationTickRateHz        = 60u;
+        SourceConfig.MaximumRealPeers            = 8u;
+        SourceConfig.StunServerHostname          = "stun.frontier-network.example";
+        SourceConfig.StunServerPort              = 3478u;
+        SourceConfig.AllowEncryptedRelay         = true;
+        SourceConfig.EpicProductIdentifier       = "fbf3442817da41bda43997bd3d87e875";
+        SourceConfig.EpicSandboxIdentifier       = "p-ewz29ujngay2pm7t5twt8drcvbr8ru";
+        SourceConfig.EpicDeploymentIdentifier    = "bb5140b152114e8b92021b0afd8c9df1";
+        SourceConfig.EpicClientIdentifier        = "xyza7891AKjtZj8wTzcmI5F3oc1zLU4s";
+        SourceConfig.PhotonApplicationIdentifier = "08ec2e74-b472-42d4-942e-27894128e8fb";
+        SourceConfig.EnablePersistentAutoLogin   = true;
         SourceConfig.ReplicationContracts.push_back(BuildRealtimeKinematicContract(101u, 30.0f));
         SourceConfig.ReplicationContracts.push_back(BuildCollaborativeRevisionContract(202u, 20.0f));
 
@@ -328,6 +335,15 @@ int main()
             !EncodedContainer.empty(),
             "NetworkEncoder encodes non-empty .NetworkSpace Two-Tier Hybrid container");
 
+        const std::string_view RawContainerChars(
+            reinterpret_cast<const char*>(EncodedContainer.data()),
+            EncodedContainer.size());
+        Board.Verify(
+            RawContainerChars.find("client_secret") == std::string_view::npos &&
+            RawContainerChars.find("ClientSecret") == std::string_view::npos &&
+            RawContainerChars.find("EncryptionHexKey") == std::string_view::npos,
+            ".NetworkSpace container stores non-secret application IDs only and zero secret keys");
+
         Codecs::NetworkSpaceConfiguration DecodedConfig{};
         Board.Verify(
             Codecs::NetworkDecoder::DecodeFromBytes(EncodedContainer, DecodedConfig, CodecDiagnostic) &&
@@ -335,10 +351,16 @@ int main()
             DecodedConfig.PreferredTransport == TransportChannelCategory::PhotonRealtime &&
             DecodedConfig.AccessTier == EntitlementAccessTier::PremiumAccess &&
             DecodedConfig.SimulationTickRateHz == 60u &&
+            DecodedConfig.EpicProductIdentifier == "fbf3442817da41bda43997bd3d87e875" &&
+            DecodedConfig.EpicSandboxIdentifier == "p-ewz29ujngay2pm7t5twt8drcvbr8ru" &&
+            DecodedConfig.EpicDeploymentIdentifier == "bb5140b152114e8b92021b0afd8c9df1" &&
+            DecodedConfig.EpicClientIdentifier == "xyza7891AKjtZj8wTzcmI5F3oc1zLU4s" &&
+            DecodedConfig.PhotonApplicationIdentifier == "08ec2e74-b472-42d4-942e-27894128e8fb" &&
+            DecodedConfig.EnablePersistentAutoLogin &&
             DecodedConfig.ReplicationContracts.size() == 2u &&
             DecodedConfig.ReplicationContracts[0].ContractIdentifier == 101u &&
             DecodedConfig.ReplicationContracts[1].Channel == DeliveryChannel::ReliableOrdered,
-            "NetworkDecoder round-trips TOML .SessionRouting and 64B-aligned .ReplicationPolicy contracts bit-identically");
+            "NetworkDecoder round-trips TOML .SessionRouting (including non-secret EOS/Photon IDs) and .ReplicationPolicy contracts");
     }
 
     //--------------------------------------------------------------------------------------------------------------------
@@ -374,6 +396,92 @@ int main()
         const std::string ValidHexKey(64u, 'a');
         const std::string ShortHexKey(63u, 'a');
         Board.Verify(VerifyHexStorageKeyFormat(ValidHexKey) && !VerifyHexStorageKeyFormat(ShortHexKey), "64-hex storage key format check");
+
+        // Verify EOS <= 64-character printable ASCII credential bounds (catches >64-char platform refusal bug)
+        const std::string ValidSecret64(64u, 'S');
+        const std::string OversizedSecret65(65u, 'S');
+        Board.Verify(
+            VerifyAsciiCredentialToken(ValidSecret64) &&
+            !VerifyAsciiCredentialToken(OversizedSecret65) &&
+            !VerifyAsciiCredentialToken("") &&
+            !VerifyAsciiCredentialToken("secret with space"),
+            "VerifyAsciiCredentialToken enforces 1..64 printable non-whitespace ASCII characters");
+
+        // Verify Charge.local.ini + Frontier.local.ini portable credential parser and volatile wipe
+        PortableCredentialSpecification ParsedChargeSpec{};
+        std::string                     CredentialDiag{};
+        const std::string               ChargeIniSample =
+            "# Portable local EOS credentials\n"
+            "version=1\n"
+            "client_id=xyza7891AKjtZj8wTzcmI5F3oc1zLU4s\n"
+            "client_secret=SyntheticSecretValue_0123456789\n"
+            "storage_key=" + ValidHexKey + "\n";
+        Board.Verify(
+            InterpretPortableCredentialText(ChargeIniSample, ParsedChargeSpec, CredentialDiag) &&
+            ParsedChargeSpec.ClientIdentifier == "xyza7891AKjtZj8wTzcmI5F3oc1zLU4s" &&
+            ParsedChargeSpec.LoginMethod == EpicLoginCredentialMethod::PersistentWithPortalFallback &&
+            CredentialDiag.find("SyntheticSecretValue") == std::string::npos,
+            "InterpretPortableCredentialText parses Charge.local.ini format without leaking secrets into diagnostics");
+        ResetPortableCredentialSpecification(ParsedChargeSpec);
+        Board.Verify(
+            ParsedChargeSpec.ClientSecret.empty() && ParsedChargeSpec.EncryptionHexKey.empty(),
+            "ResetPortableCredentialSpecification scrubs secrets from memory");
+
+        PortableCredentialSpecification RejectedOversizedSpec{};
+        const std::string               OversizedIniSample =
+            "version=1\n"
+            "client_id=xyza7891AKjtZj8wTzcmI5F3oc1zLU4s\n"
+            "client_secret=" + OversizedSecret65 + "\n";
+        Board.Verify(
+            !InterpretPortableCredentialText(OversizedIniSample, RejectedOversizedSpec, CredentialDiag) &&
+            RejectedOversizedSpec.ClientSecret.empty(),
+            "InterpretPortableCredentialText rejects >64-char client_secret and scrubs candidate buffer");
+
+        // Verify redacted SDK platform creation warning classifier
+        const uint32_t ClassifiedMask =
+            ClassifyPlatformDiagnosticMessage("EOS_Platform_Create: Invalid ClientCredentials.ClientSecret=TopSecret123") |
+            ClassifyPlatformDiagnosticMessage("EOS_Platform_Create: EncryptionKey requires valid CacheDirectory=/home/user");
+        const std::string PlatformDiagSummary = FormatPlatformRefusalDiagnostic(ClassifiedMask);
+        Board.Verify(
+            PlatformDiagSummary.find("client_credentials") != std::string::npos &&
+            PlatformDiagSummary.find("encryption_or_storage_directory") != std::string::npos &&
+            PlatformDiagSummary.find("TopSecret123") == std::string::npos &&
+            PlatformDiagSummary.find("/home/user") == std::string::npos,
+            "FormatPlatformRefusalDiagnostic emits fixed categories and never leaks raw SDK secrets or paths");
+
+        // Verify NetworkingExtension::ConfigureEpicLoginFromDirectory merges .NetworkSpace + Frontier.local.ini cleanly
+        const std::filesystem::path TempCredDir = std::filesystem::temp_directory_path() / "FrontierEosConfigValidation";
+        std::filesystem::create_directories(TempCredDir);
+        {
+            std::ofstream IniOut(TempCredDir / "Frontier.local.ini", std::ios::binary | std::ios::trunc);
+            IniOut << "[EOS]\n"
+                   << "version=1\n"
+                   << "client_id=xyza7891AKjtZj8wTzcmI5F3oc1zLU4s\n"
+                   << "client_secret=SyntheticRuntimeSecret_42\n"
+                   << "storage_key=" << ValidHexKey << "\n"
+                   << "photon_app_id=08ec2e74-b472-42d4-942e-27894128e8fb\n"
+                   << "login_method=persistent\n";
+        }
+        NetworkingExtension ConfiguredExt;
+        Codecs::NetworkSpaceConfiguration BaseNetCfg{};
+        BaseNetCfg.EpicProductIdentifier    = "fbf3442817da41bda43997bd3d87e875";
+        BaseNetCfg.EpicSandboxIdentifier    = "p-ewz29ujngay2pm7t5twt8drcvbr8ru";
+        BaseNetCfg.EpicDeploymentIdentifier = "bb5140b152114e8b92021b0afd8c9df1";
+        ConfiguredExt.ConfigureNetworkSpace(BaseNetCfg, 1u);
+
+        std::string ExtCredDiag{};
+        Board.Verify(
+            ConfiguredExt.ConfigureEpicLoginFromDirectory(TempCredDir, ExtCredDiag) &&
+            ConfiguredExt.AccessEpicTransport().QueryIdentityPhase() == EpicIdentityPhase::PlatformReady &&
+            ConfiguredExt.AccessEpicTransport().QueryConfiguredLoginMethod() == EpicLoginCredentialMethod::PersistentWithPortalFallback &&
+            ExtCredDiag.find("SyntheticRuntimeSecret_42") == std::string::npos,
+            "NetworkingExtension::ConfigureEpicLoginFromDirectory merges .NetworkSpace IDs + Frontier.local.ini secrets safely");
+        ConfiguredExt.AccessEpicTransport().SignOut();
+        Board.Verify(
+            ConfiguredExt.AccessEpicTransport().QueryIdentityPhase() == EpicIdentityPhase::PlatformReady,
+            "SignOut preserves validated platform readiness before explicit ScrubSensitiveCredentials");
+        std::error_code CleanupErr;
+        std::filesystem::remove_all(TempCredDir, CleanupErr);
 
         const std::string SampleJwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyXzQyIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
         const std::string RawLog    = "connect storage_key=" + ValidHexKey + " jwt=" + SampleJwt;
@@ -896,13 +1004,13 @@ int main()
     //--------------------------------------------------------------------------------------------------------------------
     ExhibitSummary.TotalChecksPassed = Board.PassedChecks + 1u;
     const std::filesystem::path ExhibitPngPath =
-        std::filesystem::path(FRONTIER_REPO_ROOT_DIR) / "Exhibits" / "Images" / "NetworkingSpace" / "NetworkingSpace_GlobalRoutingAndPolicies.png";
+        std::filesystem::path(FRONTIER_REPO_ROOT_DIR) / "Exhibits" / "Images" / "NetworkingSpace" / "NetworkingSpaceRoutingExhibit.png";
 
     Board.Verify(
         RenderNetworkingExhibitPng(ExhibitSummary, ExhibitPngPath) &&
         std::filesystem::exists(ExhibitPngPath) &&
         std::filesystem::file_size(ExhibitPngPath) > 8192u,
-        "Rendered Exhibits/Images/NetworkingSpace/NetworkingSpace_GlobalRoutingAndPolicies.png");
+        "Rendered Exhibits/Images/NetworkingSpace/NetworkingSpaceRoutingExhibit.png");
 
     std::printf(
         "[NetworkingSpaceValidation] Completed: %u passed, %u failed -> %s\n",

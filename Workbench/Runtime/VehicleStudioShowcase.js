@@ -138,7 +138,7 @@ layout(location = 3) in float aFamily;
 
 uniform mat4 uViewProj;
 uniform mat4 uModel;
-uniform int  uPassKind;
+uniform highp int uPassKind;
 
 out vec3  vWorldPos;
 out vec3  vWorldNormal;
@@ -175,7 +175,7 @@ in vec4  vColorRoughness;
 in float vFamily;
 
 uniform vec3  uCameraPos;
-uniform int   uPassKind;         // 0 = solid/translucent mesh, 1 = studio/highway floor
+uniform highp int uPassKind;  // 0 = solid/translucent mesh, 1 = studio/highway floor
 uniform int   uFloorMode;        // 1 = Home transparent, 2 = Lighting, 3 = Suspension, 4 = Surround, 5 = Outrun, 6 = Cutaway, 7 = Drift Arena, 8 = Slalom Bay
 uniform int   uHeadlampMode;     // 0 = Off, 1 = Low, 2 = Matrix, 3 = Laser
 uniform int   uAmberDrl;         // 0 / 1

@@ -1,0 +1,32 @@
+#==============================================================================
+#                    FRONTIER EPIC IDENTITY — TEMPLATE ONLY
+#==============================================================================
+# Copy this file to Configuration/EpicLogin.secrets.toml and fill in the values
+# from the Epic Dev Portal (Product Settings -> Product / Sandbox / Deployment,
+# then Clients). EpicLogin.secrets.toml is Git-ignored and must never be pushed.
+#
+# Values below are placeholders. The decoder refuses <...> and filler secrets,
+# so an unfilled copy of this template can never be mistaken for a live one.
+#------------------------------------------------------------------------------
+
+[EpicIdentity]
+ProductId      = "<product-id>"
+SandboxId      = "<sandbox-id>"
+DeploymentId   = "<deployment-id>"
+ClientId       = "<client-id>"
+ClientSecret   = "<client-secret>"
+
+# Optional: 64 hexadecimal characters for EOS P2P/player-data encryption.
+# EncryptionKey = "0000000000000000000000000000000000000000000000000000000000000000"
+
+# saved_profile  -> reuse the refresh token this device stored (recommended)
+# account_portal -> open the Epic Account Portal on every launch
+# developer      -> local developer identity, never shipped to players
+LoginMethod    = "saved_profile"
+
+# 0 opens a headless PIN-grant login instead of the portal window
+Overlay        = 1
+
+# Developer credential identity (LoginMethod = "developer" only)
+# DeveloperHost = "localhost:6547"
+# DeveloperName = "<developer-credential-name>"

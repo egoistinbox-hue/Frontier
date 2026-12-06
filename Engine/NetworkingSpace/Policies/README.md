@@ -14,13 +14,15 @@
 | `ReplicationPolicy.h` | Authority ownership, transport delivery reliability channels, component publication masks, and rate-limited publish scheduling |
 | `SessionLifecyclePolicy.cpp` | Strict Lobby vs. Match-Session separation, synthetic participant filtering, and reverse-order teardown transitions |
 | `SessionLifecyclePolicy.h` | Strict Lobby vs. Match-Session separation, synthetic participant isolation, and mandatory reverse-order teardown enforcement |
+| `SignedInSessionPolicy.cpp` | Pure readiness ladder: identity, consent, product user, and packet-channel gates with one next-step directive each |
+| `SignedInSessionPolicy.h` | Signed-in session readiness outcomes and inputs, SDK-free so SDK, stub, and headless builds share one rule |
 | `TransportSelectionPolicy.cpp` | Minimax global relay cluster selection (US <-> China <-> Egypt) and transport display metadata |
 | `TransportSelectionPolicy.h` | Pure deterministic transport selection, entitlement routing, minimax global relay cluster choice, and failover policy |
 
 ## Namespaces & Primary Types
 
 - **Namespaces**: `Frontier::NetworkingSpace`
-- **Primary Types**: `IdentityScopeMask`, `ContinuanceConsentPhase`, `SessionRegistrationResolution`, `ContinuanceConsentGate`, `SessionRegistrationOutcome`, `AuthorityMode`, `DeliveryChannel`, `ReplicationComponentMask`, `ReplicationScheduleSpec`, `LobbyLifecyclePhase`, `MatchSessionPhase`, `SessionParticipantOrigin`, `SessionParticipantCandidate`, `SessionLifecycleLedger`, `TransportChannelCategory`, `EntitlementAccessTier`, `TransportLinkAvailabilityMask`, `RelayRegionCluster` (+3 more)
+- **Primary Types**: `IdentityScopeMask`, `ContinuanceConsentPhase`, `SessionRegistrationResolution`, `ContinuanceConsentGate`, `SessionRegistrationOutcome`, `AuthorityMode`, `DeliveryChannel`, `ReplicationComponentMask`, `ReplicationScheduleSpec`, `LobbyLifecyclePhase`, `MatchSessionPhase`, `SessionParticipantOrigin`, `SessionParticipantCandidate`, `SessionLifecycleLedger`, `TransportChannelCategory`, `EntitlementAccessTier`, `TransportLinkAvailabilityMask`, `RelayRegionCluster`, `SignedInSessionReadiness`, `SignedInSessionInputs`, `SignedInSessionReading`
 
 ## Usage
 

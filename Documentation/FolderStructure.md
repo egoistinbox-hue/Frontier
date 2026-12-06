@@ -635,7 +635,8 @@ Frontier/
         │   ├── AuthenticationScopePolicy.{h,cpp}  // 4-scope mandate, 180 s consent gate, redaction & policy fallback
         │   ├── TransportSelectionPolicy.{h,cpp}   // Deterministic transport failover & minimax global relay cluster
         │   ├── ReplicationPolicy.{h,cpp}          // Authority modes, delivery channels & publish-rate contracts
-        │   └── SessionLifecyclePolicy.{h,cpp}     // Lobby vs. MatchSession separation & reverse-order teardown
+        │   ├── SessionLifecyclePolicy.{h,cpp}     // Lobby vs. MatchSession separation & reverse-order teardown
+        │   └── SignedInSessionPolicy.{h,cpp}      // Sign-in → consent → product user → packet channel readiness ladder
         └── Transports/                            // Zero-vtable PacketTransportChannel implementations & SDK stubs
             ├── TransportInterface.h               // C++20 PacketTransportChannel concept & PacketDatagram carrier
             ├── LoopbackTransport.{h,cpp}          // SplitMix64 deterministic latency/jitter/loss packet switch

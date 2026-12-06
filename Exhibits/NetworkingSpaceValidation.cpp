@@ -932,6 +932,38 @@ int main()
         Board.Verify(HostExtension.AccessPhotonTransport().ConfigureRoomAuthentication(PhotonAuth), "Host Photon JWT configured");
         HostExtension.AccessPhotonTransport().AttachSimulatedBridgeSwitch(&SharedSwitch, 1u);
 
+        // Photon room contract: AppId shape, token hygiene, actor-to-endpoint binding, and honest stub reporting
+        PhotonRoomConfiguration MalformedAppIdentifier = PhotonAuth;
+        MalformedAppIdentifier.ApplicationIdentifier  = "not-a-guid";
+        Board.Verify(
+            !ClientExtension.AccessPhotonTransport().ConfigureRoomAuthentication(MalformedAppIdentifier),
+            "Photon configuration refuses a non-GUID application identifier");
+        PhotonRoomConfiguration MalformedToken = PhotonAuth;
+        MalformedToken.EpicIdentityJwtToken    = "eyJhbGciOiJIUzI1;not+a+jwt";
+        Board.Verify(
+            !ClientExtension.AccessPhotonTransport().ConfigureRoomAuthentication(MalformedToken),
+            "Photon configuration refuses a malformed Epic identity token");
+        Board.Verify(
+            HostExtension.AccessPhotonTransport().InspectRedactedDiagnostic().find("SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c") ==
+                std::string_view::npos,
+            "Photon configuration reading never echoes the Epic identity token");
+        // 📝 The no-SDK build validates configuration, then reports Ready plus an explicit not-compiled reading
+        Board.Verify(
+            ClientExtension.AccessPhotonTransport().ConfigureRoomAuthentication(PhotonAuth) &&
+            !ClientExtension.AccessPhotonTransport().QuerySdkCompiled() &&
+            ClientExtension.AccessPhotonTransport().QueryRoomPhase() == PhotonRoomPhase::Ready &&
+            ClientExtension.AccessPhotonTransport().InspectRedactedDiagnostic().find("cloud_room_unavailable") != std::string_view::npos,
+            "Photon stub reports Ready with an explicit cloud-room-unavailable reading, never a false Joined");
+
+        PhotonEndpointMapping RoomBindingCheck{};
+        RoomBindingCheck.RoomActorIdentifier = 4u;
+        RoomBindingCheck.EndpointIdentifier  = 2u;
+        HostExtension.AccessPhotonTransport().BindRoomActor(RoomBindingCheck.RoomActorIdentifier, RoomBindingCheck.EndpointIdentifier);
+        Board.Verify(
+            HostExtension.AccessPhotonTransport().QueryEndpointForRoomActor(4u) == 2u &&
+            HostExtension.AccessPhotonTransport().QueryEndpointForRoomActor(9u) == 0u,
+            "Photon room actor binding resolves known cloud actors and rejects unknown ones");
+
         EpicSessionCredentials EpicCreds{};
         EpicCreds.ProductIdentifier    = "frontier-prod";
         EpicCreds.SandboxIdentifier    = "frontier-sbx";

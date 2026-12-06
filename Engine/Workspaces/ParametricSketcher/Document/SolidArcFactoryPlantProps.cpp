@@ -181,26 +181,29 @@ void BuildFactoryBeltConveyor(SolidArcCadAccumulator& Rec)
     for (int SY = -1; SY <= 1; SY += 2)
     {
         const double Y = double(SY) * FrameY;
+        // ONE welded truss side frame per side (StructureBlue): C200 top chord + SHS bottom chord + Warren diagonals + posts.
+        JointDetail::WeldmentBuilder Truss(Rec, IndexedTag("ConveyorTrussWeldment", SY), SketcherStudioMatcap, "StructureBlue");
         AddChannel(Rec, "Factory.ConveyorChord", IndexedTag("TrussTopChordC200", SY),
                    { -HalfL, Y, ZAt(-HalfL) - 0.18 }, { HalfL, Y, ZAt(HalfL) - 0.18 },
-                   0.20, 0.075, 0.008, 0.011, { 0.0, 0.0, 1.0 }, "StructureBlue");
-        AddBoxMember(Rec, "Factory.ConveyorBottomChord", IndexedTag("TrussBottomChordSHS80", SY),
+                   0.20, 0.075, 0.008, 0.011, { 0.0, 0.0, 1.0 }, "StructureBlue", &Truss);
+        Truss.Member(IndexedTag("TrussBottomChordSHS80", SY).c_str(),
                      { -HalfL + 0.15, Y, ZAt(-HalfL + 0.15) - 0.50 }, { HalfL - 0.15, Y, ZAt(HalfL - 0.15) - 0.50 },
-                     0.08, 0.08, { 0.0, 0.0, 1.0 }, "StructureBlue");
+                     0.08, 0.08, { 0.0, 0.0, 1.0 }, 0.0);
         const int Panels = std::max(2, int(std::ceil((Len - 0.30) / 1.10)));
         for (int P = 0; P < Panels; ++P)
         {
             const double X0 = -HalfL + 0.15 + (Len - 0.30) * double(P) / double(Panels);
             const double X1 = -HalfL + 0.15 + (Len - 0.30) * double(P + 1) / double(Panels);
             const bool UpRight = (P % 2 == 0);
-            AddBoxMember(Rec, "Factory.ConveyorLattice", IndexedTag("WarrenDiagonal", (SY + 1) * 64 + P),
+            Truss.Member(IndexedTag("WarrenDiagonal", (SY + 1) * 64 + P).c_str(),
                          { X0, Y, ZAt(X0) - (UpRight ? 0.48 : 0.12) },
                          { X1, Y, ZAt(X1) - (UpRight ? 0.12 : 0.48) },
-                         0.045, 0.045, { 0.0, 1.0, 0.0 }, "StructureBlue");
-            AddBoxMember(Rec, "Factory.TrussVertical", IndexedTag("TrussVerticalPost", (SY + 1) * 64 + P),
+                         0.045, 0.045, { 0.0, 1.0, 0.0 }, 0.0);
+            Truss.Member(IndexedTag("TrussVerticalPost", (SY + 1) * 64 + P).c_str(),
                          { X0, Y, ZAt(X0) - 0.49 }, { X0, Y, ZAt(X0) - 0.10 },
-                         0.045, 0.045, { 0.0, 1.0, 0.0 }, "StructureBlue");
+                         0.045, 0.045, { 0.0, 1.0, 0.0 }, 0.0);
         }
+        (void)Truss.Finish(BlendProfile::Chamfer, 0.0008, 0.005);
     }
 
     // Head & tail drums + shafts + pillow blocks + exact 180-deg belt wraps tangent to carrying & return runs.
@@ -311,30 +314,33 @@ void BuildFactoryBeltConveyor(SolidArcCadAccumulator& Rec)
     {
         const double BX   = -HalfL + 0.75 + (Len - 1.50) * double(B) / double(Bays - 1);
         const double BentZ= ZAt(BX) - 0.54;
-        AddBoxMember(Rec, "Factory.BentCapBeam", IndexedTag("BentCapChannel", B),
-                     { BX, -FrameY - 0.06, BentZ - 0.03 }, { BX, FrameY + 0.06, BentZ - 0.03 },
-                     0.10, 0.10, { 0.0, 0.0, 1.0 }, "StructureGrey");
+        // ONE welded bent per bay (StructureGrey): cap beam + two legs + knee braces + cross tie.
+        JointDetail::WeldmentBuilder BentFrame(Rec, IndexedTag("ConveyorBentWeldment", B), SketcherStudioMatcap, "StructureGrey");
+        BentFrame.Member(IndexedTag("BentCapChannel", B).c_str(),
+                         { BX, -FrameY - 0.06, BentZ - 0.03 }, { BX, FrameY + 0.06, BentZ - 0.03 },
+                         0.10, 0.10, { 0.0, 0.0, 1.0 }, 0.0);
         for (int SY = -1; SY <= 1; SY += 2)
         {
             const double LY = double(SY) * FrameY;
             const PierFootingResult Foot = AddConcretePierFooting(
                 Rec, IndexedTag("ConveyorPier", B * 2 + (SY + 1) / 2), { BX, LY, 0.0 }, 0.24, 0.24, 0.10, 0.020);
-            AddBoxMember(Rec, "Factory.ConveyorLeg", IndexedTag("SupportLegSHS100", B * 2 + (SY + 1) / 2),
-                         { BX, LY, Foot.SteelTopZ - WeldOverlap }, { BX, LY, BentZ + 0.02 },
-                         0.10, 0.10, { 0.0, 0.0, 1.0 }, "StructureGrey");
+            BentFrame.Member(IndexedTag("SupportLegSHS100", B * 2 + (SY + 1) / 2).c_str(),
+                             { BX, LY, Foot.SteelTopZ - WeldOverlap }, { BX, LY, BentZ + 0.02 },
+                             0.10, 0.10, { 0.0, 0.0, 1.0 }, 0.0);
             if (BentZ > 0.85)
             {
-                AddBoxMember(Rec, "Factory.BentKnee", IndexedTag("BentKneeBrace", B * 2 + (SY + 1) / 2),
-                             { BX, LY, BentZ - 0.45 }, { BX, LY - double(SY) * 0.38, BentZ - 0.05 },
-                             0.06, 0.06, { 0.0, 0.0, 1.0 }, "StructureGrey");
+                BentFrame.Member(IndexedTag("BentKneeBrace", B * 2 + (SY + 1) / 2).c_str(),
+                                 { BX, LY, BentZ - 0.45 }, { BX, LY - double(SY) * 0.38, BentZ - 0.05 },
+                                 0.06, 0.06, { 0.0, 0.0, 1.0 }, 0.0);
             }
         }
         if (BentZ > 0.70)
         {
-            AddBoxMember(Rec, "Factory.BentCrossTie", IndexedTag("BentHorizontalTie", B),
-                         { BX, -FrameY, 0.45 * BentZ }, { BX, FrameY, 0.45 * BentZ },
-                         0.07, 0.07, { 0.0, 0.0, 1.0 }, "StructureGrey");
+            BentFrame.Member(IndexedTag("BentHorizontalTie", B).c_str(),
+                             { BX, -FrameY, 0.45 * BentZ }, { BX, FrameY, 0.45 * BentZ },
+                             0.07, 0.07, { 0.0, 0.0, 1.0 }, 0.0);
         }
+        (void)BentFrame.Finish(BlendProfile::Chamfer, 0.0008, 0.005);
     }
 
     // Head drive: welded drive stool tied directly into +Y head truss + finned shaft-mounted gearmotor + louvred guard.
@@ -453,13 +459,17 @@ void BuildFactoryStorageSilo(SolidArcCadAccumulator& Rec)
         }
     }
 
-    // Structural I-section ring girder (one closed I meridian revolved 360 deg) carrying shell onto legs
+    // Structural I-section ring girder + legs + X-bracing + struts = ONE shop-welded support frame (StructureBlue).
     const double RgIn = R - 0.08, RgOut = R + 0.10, RgH = 0.32, Fg = 0.020, Wg = 0.014;
     const double RgZ0 = ZHop1 - 0.30;
+    // The ring girder REVOLVE stays a separate body: tessellation of the leg-unioned periodic revolve folds its chart
+    // (face with loops crossing in chart space) even though the B-rep is kernel-sound. Legs/braces/struts weld into ONE
+    // straight-member shop weldment (same finish), which meshes clean — the ring carries them as a bolted/welded seat.
     AddVerticalRevolve(Rec, "Factory.SiloRingGirder", "ISectionSupportRingGirder", { 0.0, 0.0, RgZ0 },
                        { { RgIn, 0.0 }, { RgOut, 0.0 }, { RgOut, Fg }, { R + Wg, Fg }, { R + Wg, RgH - Fg },
                          { RgOut, RgH - Fg }, { RgOut, RgH }, { RgIn, RgH }, { RgIn, RgH - Fg }, { R - Wg, RgH - Fg },
                          { R - Wg, Fg }, { RgIn, Fg } }, "StructureBlue");
+    JointDetail::WeldmentBuilder SiloFrame(Rec, "SiloSupportFrameWeldment", SketcherStudioMatcap, "StructureBlue");
 
     // Hollow 20-deg conical roof annulus (r = 0.18 .. R+0.02) closed at apex by bolted fill-manway flange -> no axis self-cross.
     const double RApex = 0.18;
@@ -493,30 +503,34 @@ void BuildFactoryStorageSilo(SolidArcCadAccumulator& Rec)
     const double LegR = R + 0.04;
     for (int L = 0; L < Legs; ++L)
     {
-        const double A0 = TwoPiConstant * double(L) / double(Legs);
-        const double A1 = TwoPiConstant * double(L + 1) / double(Legs);
+        // Half-pitch azimuth offset: leg 0 must not straddle the revolve seam (+X) of the periodic ring faces.
+        const double A0 = TwoPiConstant * double(L) / double(Legs) + std::numbers::pi / double(Legs);
+        const double A1 = TwoPiConstant * double(L + 1) / double(Legs) + std::numbers::pi / double(Legs);
         const Vector3 P0 { LegR * std::cos(A0), LegR * std::sin(A0), 0.0 };
         const Vector3 P1 { LegR * std::cos(A1), LegR * std::sin(A1), 0.0 };
         const PierFootingResult Foot = AddConcretePierFooting(
             Rec, IndexedTag("SiloPier", L), P0, 0.34, 0.34, 0.15, 0.024);
-        AddBoxMember(Rec, "Factory.SiloLeg", IndexedTag("SiloLegSHS160", L),
-                     { P0.X, P0.Y, Foot.SteelTopZ - WeldOverlap }, { P0.X, P0.Y, RgZ0 + 0.04 },
-                     0.16, 0.16, { -std::sin(A0), std::cos(A0), 0.0 }, "StructureBlue");
+        // Leg tongues run the FULL height of the I-ring (buried into the shell course above it) so the
+        // union overlaps every ring plate — a 40 mm tip poking into the thin web slab boolean-fails.
+        SiloFrame.Member(IndexedTag("SiloLegSHS160", L).c_str(),
+                         { P0.X, P0.Y, Foot.SteelTopZ - WeldOverlap }, { P0.X, P0.Y, RgZ0 + 0.34 },
+                         0.16, 0.16, { -std::sin(A0), std::cos(A0), 0.0 }, 0.0);
         const double ZB = std::max(Foot.SteelTopZ + 0.25, 0.45);
         const double ZT = RgZ0 - 0.05;
         const double ZM = 0.5 * (ZB + ZT);
         if (ZT > ZB + 0.35)
         {
             const Vector3 RadialMid = Normalize({ P0.X + P1.X, P0.Y + P1.Y, 0.0 });
-            AddBoxMember(Rec, "Factory.SiloXBrace", IndexedTag("SiloXBraceA", L),
-                         { P0.X, P0.Y, ZB }, { P1.X, P1.Y, ZT }, 0.055, 0.055, RadialMid, "StructureBlue");
-            AddBoxMember(Rec, "Factory.SiloXBrace", IndexedTag("SiloXBraceB", L),
-                         Vector3{ P1.X, P1.Y, ZB } - RadialMid * 0.008, Vector3{ P0.X, P0.Y, ZT } - RadialMid * 0.008,
-                         0.055, 0.055, RadialMid, "StructureBlue");
-            AddBoxMember(Rec, "Factory.SiloTieStrut", IndexedTag("SiloHorizontalStrut", L),
-                         { P0.X, P0.Y, ZM }, { P1.X, P1.Y, ZM }, 0.07, 0.07, RadialMid, "StructureBlue");
+            SiloFrame.Member(IndexedTag("SiloXBraceA", L).c_str(),
+                             { P0.X, P0.Y, ZB }, { P1.X, P1.Y, ZT }, 0.055, 0.055, RadialMid, 0.0);
+            SiloFrame.Member(IndexedTag("SiloXBraceB", L).c_str(),
+                             Vector3{ P1.X, P1.Y, ZB } - RadialMid * 0.008, Vector3{ P0.X, P0.Y, ZT } - RadialMid * 0.008,
+                             0.055, 0.055, RadialMid, 0.0);
+            SiloFrame.Member(IndexedTag("SiloHorizontalStrut", L).c_str(),
+                             { P0.X, P0.Y, ZM }, { P1.X, P1.Y, ZM }, 0.07, 0.07, RadialMid, 0.0);
         }
     }
+    (void)SiloFrame.Finish(BlendProfile::Chamfer, 0.0006, 0.006);
 
     // Eave walkway ring at ZTop (R+0.02 .. R+0.58) on radial cantilever brackets + radial open bars + banding rings.
     // Roof perimeter guardrail stands ON this walkway outer band — never punched through a sloped cone!
@@ -613,20 +627,35 @@ void BuildFactorySwitchgearLineup(SolidArcCadAccumulator& Rec)
 
     if (Plinth)
     {
-        // True C100 longitudinal channels front & rear + cross members + floor anchor bolts (not a solid block)
-        for (int SY = -1; SY <= 1; SY += 2)
-        {
-            AddChannel(Rec, "Factory.MccPlinthChannel", IndexedTag("PlinthC100", SY),
-                       { -0.5 * TotalW - 0.01, double(SY) * (0.5 * Depth - 0.025), 0.050 },
-                       {  0.5 * TotalW + 0.01, double(SY) * (0.5 * Depth - 0.025), 0.050 },
-                       0.100, 0.050, 0.006, 0.008, { 0.0, 0.0, 1.0 }, "StructureGrey");
-        }
+        // True C100 longitudinal channels front & rear + cross members: assembled base frame — cross members are
+        // BOLTED to both channel webs (M12 hex bolts through web + SHS, visible on the plinth face), floor anchored.
+        // Toe-in channel orientation (rear channel flipped 180 deg), webs mirror-symmetric at |y| = 0.297..0.300.
+        AddChannel(Rec, "Factory.MccPlinthChannel", "PlinthC100-1",
+                   { -0.5 * TotalW - 0.01, -(0.5 * Depth - 0.025), 0.050 },
+                   {  0.5 * TotalW + 0.01, -(0.5 * Depth - 0.025), 0.050 },
+                   0.100, 0.050, 0.006, 0.008, { 0.0, 0.0, 1.0 }, "StructureGrey");
+        AddChannel(Rec, "Factory.MccPlinthChannel", "PlinthC100-2",
+                   {  0.5 * TotalW + 0.01,  (0.5 * Depth - 0.025), 0.050 },
+                   { -0.5 * TotalW - 0.01,  (0.5 * Depth - 0.025), 0.050 },
+                   0.100, 0.050, 0.006, 0.008, { 0.0, 0.0, 1.0 }, "StructureGrey");
         for (int B = 0; B <= Bays; ++B)
         {
             const double X = -0.5 * TotalW + double(B) * BayW;
             AddBoxMember(Rec, "Factory.PlinthCross", IndexedTag("PlinthCrossMember", B),
-                         { X, -0.5 * Depth + 0.04, 0.045 }, { X, 0.5 * Depth - 0.04, 0.045 },
+                         { X, -0.5 * Depth + 0.0135, 0.045 }, { X, 0.5 * Depth - 0.0135, 0.045 },
                          0.05, 0.09, { 0.0, 0.0, 1.0 }, "StructureGrey");
+            for (int SY = -1; SY <= 1; SY += 2)
+            {
+                // Head on the outer web face; shank through web + SHS end (6 mm grip, no far nut needed).
+                const double Wy = double(SY) * (0.5 * Depth + 0.0015);
+                JointDetail::AddHexBoltAssembly(Rec, IndexedTag("PlinthCrossBolt", B * 2 + (SY + 1) / 2),
+                                                { X, Wy, 0.050 }, { 0.0, -double(SY), 0.0 },
+                                                0.022, 0.010, "Hardware", "CncAluminium", false);
+            }
+        }
+        for (int B = 0; B <= Bays; ++B)
+        {
+            const double X = -0.5 * TotalW + double(B) * BayW;
             if (B == 0 || B == Bays)
             {
                 for (int SY = -1; SY <= 1; SY += 2)
@@ -795,26 +824,28 @@ void BuildFactoryPalletRack(SolidArcCadAccumulator& Rec)
     const double HalfD  = 0.5 * Depth;
     const double TopZ   = double(Levels) * Pitch + 0.45;
 
-    // Upright frames: 90x70 lipped blue channels with teardrop/slot rows at connector levels, lattice bracing, anchored footplates
+    // Upright frames: 90x70 lipped blue channels with teardrop/slot rows at connector levels, lattice bracing, anchored footplates.
+    // Each frame position is ONE WeldedBlue frame (uprights + horizontal rungs + diagonal struts), slots punched afterwards.
     for (int F = 0; F <= Bays; ++F)
     {
         const double FX = -0.5 * TotalW + double(F) * BayW;
+        JointDetail::WeldmentBuilder RackFrame(Rec, IndexedTag("RackUprightFrameWeldment", F), SketcherStudioMatcap, "StructureBlue");
         for (int SY = -1; SY <= 1; SY += 2)
         {
             const double FY = double(SY) * (HalfD - 0.035);
             const int    Id = F * 2 + (SY + 1) / 2;
             AddDrilledBasePlate(Rec, IndexedTag("UprightFootplate", Id), { FX, FY, 0.0 },
                                 0.0, 0.15, 0.14, 0.010, 0.018, { { -0.052, 0.0 }, { 0.052, 0.0 } }, 0.009);
-            const std::string UpKey = AddChannel(Rec, "Factory.RackUpright", IndexedTag("RackUpright90x70", Id),
-                                                 { FX, FY, 0.010 - WeldOverlap }, { FX, FY, TopZ },
-                                                 0.090, 0.070, 0.005, 0.005, { 1.0, 0.0, 0.0 }, "StructureBlue");
+            AddChannel(Rec, "Factory.RackUpright", IndexedTag("RackUpright90x70", Id),
+                       { FX, FY, 0.010 - WeldOverlap }, { FX, FY, TopZ },
+                       0.090, 0.070, 0.005, 0.005, { 1.0, 0.0, 0.0 }, "StructureBlue", &RackFrame);
             // Punched teardrop-equivalent connector slots along the column at 50 mm pitch at each beam joint zone
             for (int L = 1; L <= Levels; ++L)
             {
                 for (int S = -1; S <= 0; ++S)
                 {
                     const double ZS = double(L) * Pitch - 0.09 + double(S + 1) * 0.05;
-                    FeatureBoxAt(Rec, UpKey, { FX, FY - 0.030, ZS }, { 0.016, 0.020, 0.022 },
+                    FeatureBoxAt(Rec, RackFrame.Key(), { FX, FY - 0.030, ZS }, { 0.016, 0.020, 0.022 },
                                  FeatureCombination::Difference, "Factory.UprightConnectorSlot");
                 }
             }
@@ -841,13 +872,14 @@ void BuildFactoryPalletRack(SolidArcCadAccumulator& Rec)
         {
             const double ZA = 0.14 + (TopZ - 0.28) * double(PIdx) / double(Panels);
             const double ZB = 0.14 + (TopZ - 0.28) * double(PIdx + 1) / double(Panels);
-            AddBoxMember(Rec, "Factory.RackHoriz", IndexedTag("FrameHorizStrut", F * 16 + PIdx),
-                         { FX, -HalfD + 0.035, ZA }, { FX, HalfD - 0.035, ZA }, 0.035, 0.035, { 0.0, 0.0, 1.0 }, "StructureBlue");
-            AddBoxMember(Rec, "Factory.RackDiag", IndexedTag("FrameDiagStrut", F * 16 + PIdx),
-                         { FX, (PIdx % 2 == 0) ? -HalfD + 0.035 : HalfD - 0.035, ZA },
-                         { FX, (PIdx % 2 == 0) ?  HalfD - 0.035 : -HalfD + 0.035, ZB },
-                         0.030, 0.030, { 1.0, 0.0, 0.0 }, "StructureBlue");
+            RackFrame.Member(IndexedTag("FrameHorizStrut", F * 16 + PIdx).c_str(),
+                             { FX, -HalfD + 0.035, ZA }, { FX, HalfD - 0.035, ZA }, 0.035, 0.035, { 0.0, 0.0, 1.0 }, 0.0);
+            RackFrame.Member(IndexedTag("FrameDiagStrut", F * 16 + PIdx).c_str(),
+                             { FX, (PIdx % 2 == 0) ? -HalfD + 0.035 : HalfD - 0.035, ZA },
+                             { FX, (PIdx % 2 == 0) ?  HalfD - 0.035 : -HalfD + 0.035, ZB },
+                             0.030, 0.030, { 1.0, 0.0, 0.0 }, 0.0);
         }
+        (void)RackFrame.Finish(BlendProfile::Chamfer, 0.0006, 0.006);
     }
 
     // Stepped seam-welded orange box beams on 3-hook end connectors + red safety lock pins + open wire-mesh waterfall decks

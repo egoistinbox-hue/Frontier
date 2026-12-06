@@ -68,6 +68,8 @@ StairFlightResult AddStairFlight(
     const double HalfW = 0.5 * ClearWidth;
     const double StrY  = HalfW + 0.025;
     const double StrHv = std::clamp(0.20 + 0.012 * Sol.Run, 0.20, 0.28);
+    // One shop-welded stringer solid per side: coped blank + pocket mill + every same-finish tread seat/web tab union.
+    std::string StringerKeys[2] = { {}, {} }; // indexed (Side + 1) / 2
 
     // Concrete curb pads + drilled baseplates under both stringer feet (nothing below Z=0, real anchored bearing).
     for (int Side = -1; Side <= 1; Side += 2)
@@ -84,7 +86,7 @@ StairFlightResult AddStairFlight(
         {
             Sol.FootSeatZ = Start.Z;
         }
-        AddCopedStairStringer(
+        StringerKeys[(Side + 1) / 2] = AddCopedStairStringer(
             Rec, IndexedTag((Prefix + "StringerC").c_str(), Side),
             Start.X, Start.Z, DirSign, Y, Sol.FootSeatZ, Sol.Run, RiseTotal, StrHv);
     }
@@ -103,7 +105,23 @@ StairFlightResult AddStairFlight(
         const double ZTop  = Start.Z + double(Step) * Sol.RiserH;
         AddPrecisionStairTread(
             Rec, IndexedTag((Prefix + "Tread").c_str(), Step),
-            Start.X, Start.Z, Sol.Run, RiseTotal, XNose, DirSign, Start.Y, ZTop, TreadDepth, ClearWidth);
+            Start.X, Start.Z, Sol.Run, RiseTotal, XNose, DirSign, Start.Y, ZTop, TreadDepth, ClearWidth,
+            "Galvanized", "SafetyNosing", "StructureGrey", StringerKeys);
+    }
+
+    // Every tread attachment is unioned in — one rolled-edge chamfer pass finishes each stringer as a single manifold solid.
+    const double LowX = std::min(Start.X, Start.X + DirSign * (Sol.Run + 0.02)) - 0.12;
+    const double HighX = std::max(Start.X, Start.X + DirSign * (Sol.Run + 0.02)) + 0.12;
+    for (int Side = -1; Side <= 1; Side += 2)
+    {
+        const std::string& SKey = StringerKeys[(Side + 1) / 2];
+        if (SKey.empty()) continue;
+        const double Y = Start.Y + double(Side) * StrY;
+        (void)JointDetail::FinishBodyRegion(
+            Rec, SKey,
+            { LowX, Y - 0.10, std::max(0.0, Sol.FootSeatZ - 0.02) },
+            { HighX, Y + 0.10, Start.Z + RiseTotal + 0.03 },
+            BlendProfile::Chamfer, 0.0009, 0.006);
     }
 
     // Stanchions mounted on outer stringer flange line: strictly vertical, continuous G1 closed-return rails.
@@ -386,8 +404,8 @@ void BuildFactoryCagedLadder(SolidArcCadAccumulator& Rec)
     const double LandW = std::max(1.20, Width + 0.60);
     const double LandD = 1.00;
     const double HostY = Host ? 0.26 : 0.22;
-    AddCagedLadderAssembly(Rec, "FixedLadder", { 0.0, 0.0, 0.0 }, ClimbH, Width, Pitch,
-                           Cage, CageD, HoopGap, HostY, Host, "StructureGrey", "CraneYellow");
+    const LadderGeometry LadGeo = AddCagedLadderAssembly(Rec, "FixedLadder", { 0.0, 0.0, 0.0 }, ClimbH, Width, Pitch,
+                                                         Cage, CageD, HoopGap, HostY, Host, "StructureGrey", "CraneYellow");
 
     // Real host structure behind the ladder (+Y): two anchored HSS 160 columns + horizontal ties at 2.2 m centres
     // carrying both ladder standoffs AND the top arrival platform (no brackets ending in air!).
@@ -443,13 +461,27 @@ void BuildFactoryCagedLadder(SolidArcCadAccumulator& Rec)
             AddChannel(Rec, "Factory.RestEdgeChannel", IndexedTag("RestEdgeC160", SX),
                        { X, RY1, RestZ - 0.08 }, { X, RY0, RestZ - 0.08 },
                        0.16, 0.065, 0.007, 0.010, { 0.0, 0.0, 1.0 }, "StructureGrey");
-            // Cantilever knee bracket back to ladder stile / host tie so rest platform is structurally supported
-            AddBoxMember(Rec, "Factory.RestKnee", IndexedTag("RestKneeBracket", SX),
-                         { X * 0.5, -0.02, RestZ - 0.75 }, { X, RY1 + 0.08, RestZ - 0.14 },
-                         0.07, 0.07, { 0.0, 1.0, 0.0 }, "StructureGrey");
-            AddBoxMember(Rec, "Factory.RestTieArm", IndexedTag("RestTieArm", SX),
-                         { X * 0.45, 0.0, RestZ - 0.10 }, { X, RY1 + 0.04, RestZ - 0.10 },
-                         0.06, 0.12, { 0.0, 0.0, 1.0 }, "StructureGrey");
+            // Cantilever knee bracket back to ladder stile / host tie so rest platform is structurally supported.
+            // Knee + tie arm are ONE shop-welded support arm (StructureGrey); the stile connection is a real
+            // bolted joint (hex head on the climber face), not a coplanar kiss into the ladder weldment.
+            const Vector3 KneeP0 { X * 0.5, -0.02, RestZ - 0.75 }, KneeP1 { X, RY1 + 0.08, RestZ - 0.14 };
+            const Vector3 TieP0  { X * 0.45, 0.0, RestZ - 0.10 }, TieP1  { X, RY1 + 0.04, RestZ - 0.10 };
+            const Vector3 KneeExt = Normalize(KneeP1 - KneeP0) * 0.055;
+            const Vector3 TieExt  = Normalize(TieP1 - TieP0) * 0.055;
+            JointDetail::WeldmentBuilder RestArm(Rec, IndexedTag("RestSideWeldment", SX), SketcherStudioMatcap, "StructureGrey");
+            RestArm.Member(IndexedTag("RestKneeBracket", SX).c_str(), KneeP0 - KneeExt, KneeP1,
+                           0.07, 0.07, { 0.0, 1.0, 0.0 }, 0.0);
+            RestArm.Member(IndexedTag("RestTieArm", SX).c_str(), TieP0 - TieExt, TieP1,
+                           0.06, 0.12, { 0.0, 0.0, 1.0 }, 0.0);
+            (void)RestArm.Finish(BlendProfile::Chamfer, 0.0012, 0.004);
+            (void)LadGeo; // ladder solid intentionally finished before the rest-platform package is fitted
+            const double BoltZ = std::min(KneeP0.Z, TieP0.Z) + 0.02;
+            JointDetail::AddHexBoltAssembly(Rec, IndexedTag("RestArmWebBolt", SX * 2 + 0),
+                                            { X - 0.045, -0.0065, BoltZ }, { 0.0, 1.0, 0.0 },
+                                            0.018, 0.011, "Hardware", "CncAluminium", false);
+            JointDetail::AddHexBoltAssembly(Rec, IndexedTag("RestArmWebBolt", SX * 2 + 1),
+                                            { X + 0.045, -0.0065, BoltZ }, { 0.0, 1.0, 0.0 },
+                                            0.018, 0.011, "Hardware", "CncAluminium", false);
         }
         AddGratingArea(Rec, "RestPlatform", { 0.0, 0.5 * (RY0 + RY1), RestZ }, RestZ, RW, RD, true);
         AddGuardrailRun(Rec, "RestFrontRail",

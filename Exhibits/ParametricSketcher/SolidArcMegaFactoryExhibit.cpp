@@ -772,8 +772,11 @@ int main(int Argc, char** Argv)
             Map.Shift   = It->Shift;
             const auto Styles = CollectSourceStyles(Doc);
             ApplyStylesToHall(Hall, BeforeCount, Styles, Stem);
-            const SketcherCommandOutcome Placed = TransformSketcherBodies(Hall, NewKeys, Map, "Place " + Stem);
+            const auto Placed = TransformSketcherBodies(Hall, NewKeys, Map, "Place " + Stem);
             if (!Check(Placed.AcceptedCondition, Stem + " hall placement: " + Placed.Refusal)) return 1;
+            // STEP writes one solid per region, so one B-rep body can place as several STEP solids (style sidecars
+            // carry caption/channel/matcap onto each split region 1:1). Conservation therefore counts placed solids.
+            TotalBodies += NewKeys.size() - Doc.Summary.Bodies.size();
             MergeColourChannels(Hall.Appearance, Doc.Appearance.ColourChannels);
             WriteStyleSidecar(WorkDir / "Steps" / (Stem + ".style.tsv"), Styles);
         }
@@ -840,7 +843,10 @@ int main(int Argc, char** Argv)
 
         std::string SaveDiag;
         const auto ContainerPath = WorkDir / "AssembledMegaFactory.solidarc";
-        if (!Check(SaveModularComponentPreset(Hall, ContainerPath, SaveDiag), "Save assembled hall .solidarc: " + SaveDiag)) return 1;
+        // Evaluate the save before the label reads SaveDiag — argument evaluation order is unspecified, so building the
+        // diagnostic message inside the same call expression can capture the pre-call (empty) string.
+        const bool HallSaved = SaveModularComponentPreset(Hall, ContainerPath, SaveDiag);
+        if (!Check(HallSaved, "Save assembled hall .solidarc: " + SaveDiag)) return 1;
         std::printf("[MegaFactory] Assembled hall: %zu sound bodies, %d faces, %.1f m^3 → %s\n",
                     Hall.Summary.Bodies.size(), Hall.Summary.Faces, Hall.Summary.Volume, ContainerPath.c_str());
 

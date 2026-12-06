@@ -83,6 +83,74 @@ struct BlendRegion
     double       MinEdgeLength = 0.004;
 };
 
+// Batch rolling-ball blend on the given body key over a world-space box; longest-edge fallback if the batch refuses.
+// Shared by WeldmentBuilder::Blend and one-shot post-union weld-root/edge-break passes over separately accumulated bodies.
+inline bool BlendBodyEdgesInBox(
+    SolidArcCadAccumulator&     Accumulator,
+    const std::string&          BodyKey,
+    const BlendRegion&          Region,
+    std::size_t                 MaxIndividualFallback = 10u)
+{
+    if (BodyKey.empty() || Region.Size <= 1.0e-5) return false;
+    std::vector<std::string> Edges = CollectBodyEdgeNamesInBox(
+        Accumulator.Document, BodyKey, Region.Low, Region.High, Region.MinEdgeLength);
+    if (Edges.empty()) return false;
+    Accumulator.Document.Selection       = {};
+    Accumulator.Document.Selection.Edges = Edges;
+    const SketcherCommandOutcome Batch = BlendSketcherSelection(Accumulator.Document, Region.Profile, Region.Size);
+    Accumulator.Document.Selection       = {};
+    if (Batch.AcceptedCondition) { Accumulator.CoalesceUndo(); return true; }
+
+    // Rank by exact curve span so structural silhouette edges win over tiny boolean intersection fragments.
+    struct Ranked { double Len; std::string Name; };
+    std::vector<Ranked> Scored;
+    Scored.reserve(Edges.size());
+    for (const std::string& Name : Edges)
+    {
+        double Best = 0.0;
+        for (const auto& Regen : Accumulator.Document.Regeneration.Bodies)
+        {
+            if (Regen.Key != BodyKey) continue;
+            for (const auto& [Slot, EdgeName] : Regen.Naming.Edges)
+            {
+                if (EdgeName != Name || !Accumulator.Document.Partition) continue;
+                const auto& Rec = Accumulator.Document.Partition->Edges.Resolve(GeometrySpace::Parametric::EdgeToken{ Slot });
+                const Vector3 A = Accumulator.Document.Partition->Vertices.Resolve(Rec.Start).Position;
+                const Vector3 B = Accumulator.Document.Partition->Vertices.Resolve(Rec.End).Position;
+                Best = Length(B - A);
+                break;
+            }
+            break;
+        }
+        Scored.push_back({ Best, Name });
+    }
+    std::sort(Scored.begin(), Scored.end(), [](const Ranked& X, const Ranked& Y) { return X.Len > Y.Len; });
+    const std::size_t Limit = std::min(MaxIndividualFallback, Scored.size());
+    for (std::size_t K = 0; K < Limit; ++K)
+    {
+        Accumulator.Document.Selection       = {};
+        Accumulator.Document.Selection.Edges = { Scored[K].Name };
+        (void)BlendSketcherSelection(Accumulator.Document, Region.Profile, Region.Size);
+    }
+    Accumulator.Document.Selection = {};
+    Accumulator.CoalesceUndo();
+    return true;
+}
+
+// One-shot chamfer/fillet break on an arbitrary accumulated body (ex-shop-welded weldment) — no WeldmentBuilder lifetime needed.
+inline bool FinishBodyRegion(
+    SolidArcCadAccumulator& Accumulator,
+    const std::string&      BodyKey,
+    Vector3                 Low,
+    Vector3                 High,
+    BlendProfile            Profile,
+    double                  Size,
+    double                  MinEdgeLength)
+{
+    const Vector3 Pad { 0.002, 0.002, 0.002 };
+    return BlendBodyEdgesInBox(Accumulator, BodyKey, { Low - Pad, High + Pad, Profile, Size, MinEdgeLength });
+}
+
 // Accumulates same-finish features into ONE solid body key, then applies post-union blends & styling once.
 class WeldmentBuilder
 {
@@ -180,6 +248,16 @@ public:
         for (const Vector2& P : Points)
             ExpandSegment(BasisPoint(Base, P.X, P.Y, 0.0), BasisPoint(Base, P.X, P.Y, std::max(0.0015, Length)), 0.0);
         return TargetKey;
+    }
+
+    // Cuts a closed 2D contour out of the weldment solid (Difference on the retained body key).
+    // Used for poché profiles milled after the blank is unioned, e.g. coped stair-stringer channel mills.
+    void CutContour(const char* Tag, const OrthonormalBasis& Base, const std::vector<Vector2>& Points, double Length, double CornerRadius = 0.0)
+    {
+        if (!ActiveCondition() || Points.size() < 3u) return;
+        (void)Accumulator.ExtrudeClosedPolyline(
+            Base, Points, std::max(0.0, CornerRadius), SketchCornerShape::Fillet, std::max(0.0015, Length),
+            FeatureCombination::Difference, TargetKey, Tag);
     }
 
     // Oriented rectangular member from P0 to P1: Width spans (UpHint x Dir) [side], Depth spans UpHint [up].
@@ -296,49 +374,8 @@ public:
     // Batch rolling-ball blend first; if any corner refuses, retry only the longest edges (bounded replay cost).
     void Blend(const BlendRegion& Region, std::size_t MaxIndividualFallback = 10u)
     {
-        if (!ActiveCondition() || Region.Size <= 1.0e-5) return;
-        std::vector<std::string> Edges = CollectBodyEdgeNamesInBox(
-            Accumulator.Document, TargetKey, Region.Low, Region.High, Region.MinEdgeLength);
-        if (Edges.empty()) return;
-        Accumulator.Document.Selection       = {};
-        Accumulator.Document.Selection.Edges = Edges;
-        const SketcherCommandOutcome Batch = BlendSketcherSelection(Accumulator.Document, Region.Profile, Region.Size);
-        Accumulator.Document.Selection       = {};
-        if (Batch.AcceptedCondition) { Accumulator.CoalesceUndo(); return; }
-
-        // Rank by exact curve span so structural silhouette edges win over tiny boolean intersection fragments.
-        struct Ranked { double Len; std::string Name; };
-        std::vector<Ranked> Scored;
-        Scored.reserve(Edges.size());
-        for (const std::string& Name : Edges)
-        {
-            double Best = 0.0;
-            for (const auto& Regen : Accumulator.Document.Regeneration.Bodies)
-            {
-                if (Regen.Key != TargetKey) continue;
-                for (const auto& [Slot, EdgeName] : Regen.Naming.Edges)
-                {
-                    if (EdgeName != Name || !Accumulator.Document.Partition) continue;
-                    const auto& Rec = Accumulator.Document.Partition->Edges.Resolve(GeometrySpace::Parametric::EdgeToken{ Slot });
-                    const Vector3 A = Accumulator.Document.Partition->Vertices.Resolve(Rec.Start).Position;
-                    const Vector3 B = Accumulator.Document.Partition->Vertices.Resolve(Rec.End).Position;
-                    Best = Length(B - A);
-                    break;
-                }
-                break;
-            }
-            Scored.push_back({ Best, Name });
-        }
-        std::sort(Scored.begin(), Scored.end(), [](const Ranked& X, const Ranked& Y) { return X.Len > Y.Len; });
-        const std::size_t Limit = std::min(MaxIndividualFallback, Scored.size());
-        for (std::size_t K = 0; K < Limit; ++K)
-        {
-            Accumulator.Document.Selection       = {};
-            Accumulator.Document.Selection.Edges = { Scored[K].Name };
-            (void)BlendSketcherSelection(Accumulator.Document, Region.Profile, Region.Size);
-        }
-        Accumulator.Document.Selection = {};
-        Accumulator.CoalesceUndo();
+        if (!ActiveCondition()) return;
+        (void)BlendBodyEdgesInBox(Accumulator, TargetKey, Region, MaxIndividualFallback);
     }
 
     void BlendAll(BlendProfile Profile, double Size, double MinEdgeLength = 0.004)

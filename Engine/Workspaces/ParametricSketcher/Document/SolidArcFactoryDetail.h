@@ -9,6 +9,7 @@
 #pragma once
 
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcCadAccumulator.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SolidArcJointDetail.h"
 
 #include <algorithm>
 #include <cmath>
@@ -234,6 +235,32 @@ inline void FeatureBoxAt(
         Combination, TargetBody, StepTag);
 }
 
+// Oriented rectangular member (Width across UpHint x Dir, Depth along UpHint) UNIONED into TargetBody.
+// Same-finish welded attachments (knee braces, tie arms) join an existing weldment instead of floating as separate bodies.
+inline bool FeatureMemberAt(
+    SolidArcCadAccumulator& Rec,
+    const std::string&      TargetBody,
+    const char*             StepTag,
+    Vector3                 P0,
+    Vector3                 P1,
+    double                  Width,
+    double                  Depth,
+    Vector3                 UpHint,
+    double                  CornerRadius = 0.0)
+{
+    if (TargetBody.empty()) return false;
+    const double Len = Length(P1 - P0);
+    if (Len < 1.0e-4) return false;
+    const std::string Key = Rec.ExtrudeCenteredRect(
+        BeamBasis(P0, P1 - P0, UpHint),
+        0.0, 0.0,
+        std::max(0.002, Width), std::max(0.002, Depth),
+        std::min(CornerRadius, 0.42 * std::min(Width, Depth)),
+        CornerRadius > 0.0 ? SketchCornerShape::Fillet : SketchCornerShape::Chamfer, Len,
+        FeatureCombination::Union, TargetBody, StepTag);
+    return !Key.empty();
+}
+
 inline std::string AddBoxMember(
     SolidArcCadAccumulator& Rec,
     const char*          StepTag,
@@ -290,8 +317,10 @@ inline void AddExactBentPipe2D(
     const std::vector<Vector2>& Waypoints,
     double                      BendRadius,
     double                      TubeRadius,
-    const char*                 Channel)
+    const char*                 Channel,
+    const std::string*          UnionTarget = nullptr)
 {
+    const bool UseUnion = UnionTarget != nullptr && !UnionTarget->empty();
     if (Waypoints.size() < 2u) return;
     std::vector<Vector3> Pts;
     Pts.reserve(Waypoints.size());
@@ -301,8 +330,21 @@ inline void AddExactBentPipe2D(
     int     Piece  = 0;
     auto AddStraight = [&](const Vector3& To, bool Primary)
     {
-        if (Length(To - Cursor) < 1.0e-4) return;
-        AddRoundMember(Rec, StepTag, Primary ? Caption : IndexedTag((Caption + "Span").c_str(), Piece++), Cursor, To, TubeRadius, Channel);
+        const double PieceLen = Length(To - Cursor);
+        if (PieceLen < 1.0e-4) return;
+        if (UseUnion)
+        {
+            // Embed both ends 3 mm into the neighbouring elbow/solid: tangent G1 kisses boolean-union into degenerate slivers.
+            const Vector3 Dir = (To - Cursor) * (1.0 / PieceLen);
+            const double  Overlap = std::min(0.003, 0.25 * PieceLen);
+            (void)Rec.ExtrudeCircle(BeamBasis(Cursor - Dir * Overlap, To - Cursor + Dir * (2.0 * Overlap), { 0.0, 0.0, 1.0 }), 0.0, 0.0,
+                                    std::max(0.001, TubeRadius), PieceLen + 2.0 * Overlap,
+                                    FeatureCombination::Union, *UnionTarget, StepTag);
+        }
+        else
+        {
+            AddRoundMember(Rec, StepTag, Primary ? Caption : IndexedTag((Caption + "Span").c_str(), Piece++), Cursor, To, TubeRadius, Channel);
+        }
         Cursor = To;
     };
     for (size_t I = 1u; I + 1u < Pts.size(); ++I)
@@ -336,8 +378,11 @@ inline void AddExactBentPipe2D(
         // sweeps Ctr + R (cos phi Radial0 + sin phi D0) from T0 to T1 with exact G1 tangency at both ends.
         const OrthonormalBasis Meridian = ConstructCustomBasis(Centre, Radial0, Axis);
         const std::string      ElbowKey = Rec.RevolveCircleSection(
-            Meridian, R, 0.0, TubeRadius, std::atan2(SinT, CosT), FeatureCombination::Separate, {}, StepTag);
-        Rec.LabelAndStyleBody(ElbowKey, IndexedTag((Caption + "Elbow").c_str(), Piece++), SketcherStudioMatcap, Channel);
+            Meridian, R, 0.0, TubeRadius, std::atan2(SinT, CosT),
+            UseUnion ? FeatureCombination::Union : FeatureCombination::Separate,
+            UseUnion ? *UnionTarget : std::string{}, StepTag);
+        if (!UseUnion && !ElbowKey.empty())
+            Rec.LabelAndStyleBody(ElbowKey, IndexedTag((Caption + "Elbow").c_str(), Piece++), SketcherStudioMatcap, Channel);
         Cursor = T1;
     }
     AddStraight(Pts.back(), Piece == 0);
@@ -501,7 +546,8 @@ inline std::string AddIBeam(
     double               WebT,
     double               FlangeT,
     Vector3              UpHint,
-    const char*          Channel)
+    const char*          Channel,
+    JointDetail::WeldmentBuilder* UnionInto = nullptr)
 {
     const double Len = Length(P1 - P0);
     if (Len < 1.0e-4) return {};
@@ -515,6 +561,11 @@ inline std::string AddIBeam(
     };
     // Explicit root + toe rounding via sketch corner fillets (concave & convex both supported by CutSketchCorners).
     const double RootR = std::min(0.30 * std::min(WebT, FlangeT), 0.008);
+    if (UnionInto)
+    {
+        UnionInto->Contour(StepTag, BeamBasis(P0, P1 - P0, UpHint), Contour, Len, RootR);
+        return UnionInto->Key();
+    }
     const std::string Key = ExtrudeProfile(Rec, 
         BeamBasis(P0, P1 - P0, UpHint), Contour, RootR, SketchCornerShape::Fillet, Len,
         FeatureCombination::Separate, {}, StepTag);
@@ -534,7 +585,8 @@ inline std::string AddChannel(
     double               WebT,
     double               FlangeT,
     Vector3              UpHint,
-    const char*          Channel)
+    const char*          Channel,
+    JointDetail::WeldmentBuilder* UnionInto = nullptr)
 {
     const double Len = Length(P1 - P0);
     if (Len < 1.0e-4) return {};
@@ -546,6 +598,11 @@ inline std::string AddChannel(
         { -b + w, h - f }, { b, h - f }, { b, h }, { -b, h },
     };
     const double RootR = std::min(0.30 * std::min(WebT, FlangeT), 0.006);
+    if (UnionInto)
+    {
+        UnionInto->Contour(StepTag, BeamBasis(P0, P1 - P0, UpHint), Contour, Len, RootR);
+        return UnionInto->Key();
+    }
     const std::string Key = ExtrudeProfile(Rec, 
         BeamBasis(P0, P1 - P0, UpHint), Contour, RootR, SketchCornerShape::Fillet, Len,
         FeatureCombination::Separate, {}, StepTag);
@@ -957,9 +1014,10 @@ inline std::string AddCopedStairStringer(
     }
     if (Area2 < 0.0) std::reverse(Profile.begin(), Profile.end());
 
-    const std::string Key = ExtrudeProfile(Rec, 
-        SidePlane, Profile, 0.0, SketchCornerShape::Chamfer, FlangeWidth,
-        FeatureCombination::Separate, {}, "Factory.CopedStringerBlank");
+    // ONE shop-welded manifold solid: coped blank unioned with whatever same-finish attachments the caller adds
+    // via FeatureBoxAt/FeatureMemberAt before calling FinishBodyRegion (AddStairFlight unions tread seat/web tabs).
+    JointDetail::WeldmentBuilder Stringer(Rec, Caption, SketcherStudioMatcap, Channel);
+    Stringer.Contour("Factory.CopedStringerBlank", SidePlane, Profile, FlangeWidth, 0.0);
 
     // Mill the C-channel pocket from the inner face: leaves WebT outer web + FlangeT top/bottom flanges.
     const double P0x = StartX - DirSign * 0.20, P1x = StartX + DirSign * (Run + 0.15);
@@ -981,12 +1039,11 @@ inline std::string AddCopedStairStringer(
         if (PArea2 < 0.0) std::reverse(Pocket.begin(), Pocket.end());
         OrthonormalBasis PocketPlane = SidePlane;
         PocketPlane.Origin.Y = (DirSign > 0.0) ? (CenterY - 0.5 * FlangeWidth - 0.006) : (CenterY + 0.5 * FlangeWidth + 0.006);
-        (void)ExtrudeProfile(Rec, 
-            PocketPlane, Pocket, 0.0, SketchCornerShape::Chamfer, FlangeWidth - WebT + 0.006,
-            FeatureCombination::Difference, Key, "Factory.StringerChannelMill");
+        Stringer.CutContour("Factory.StringerChannelMill", PocketPlane, Pocket, FlangeWidth - WebT + 0.006, 0.0);
     }
-    Rec.LabelAndStyleBody(Key, Caption, SketcherStudioMatcap, Channel);
-    return Key;
+    if (Stringer.Key().empty()) return {};
+    Rec.LabelAndStyleBody(Stringer.Key(), Caption, SketcherStudioMatcap, Channel);
+    return Stringer.Key();
 }
 
 // Bolted stair tread: open 30x3 grating (bearing bars spanning Y between stringers), serrated L-angle contrast nosing
@@ -1006,7 +1063,8 @@ inline void AddPrecisionStairTread(
     double                  ClearWidth,
     const char*             GratingChannel = "Galvanized",
     const char*             NosingChannel  = "SafetyNosing",
-    const char*             SteelChannel   = "StructureGrey")
+    const char*             SteelChannel   = "StructureGrey",
+    const std::string*      StringerKeys   = nullptr)
 {
     const double CX = XNose - DirSign * 0.5 * TreadDepth;
     AddOpenGratingPanel(Rec, Prefix + "Grating30x3", { CX, CenterY, 0.0 }, TopZ,
@@ -1039,9 +1097,21 @@ inline void AddPrecisionStairTread(
     {
         const double Y = CenterY + double(S) * (0.5 * ClearWidth + 0.025);
         const double ZSeatBot = TopZ - 0.038;
+        const double TabH = std::max(0.025, ZSeatBot - (StrTopZ - 0.015));
+        if (StringerKeys && !StringerKeys[(S + 1) / 2].empty())
+        {
+            // Same-finish shop-welded attachments: seat angle unions deeper into the sloped stringer top flange,
+            // web tab embeds past it — plain face-on-face kisses boolean-union into degenerate slivers.
+            FeatureBoxAt(Rec, StringerKeys[(S + 1) / 2],
+                         { BrackX, Y, ZSeatBot + 0.000 }, { 0.095, 0.050, 0.016 },
+                         FeatureCombination::Union, "Factory.TreadSeat");
+            FeatureBoxAt(Rec, StringerKeys[(S + 1) / 2],
+                         { BrackX, Y, ZSeatBot - 0.5 * TabH + 0.002 }, { 0.085, 0.006, TabH },
+                         FeatureCombination::Union, "Factory.TreadWebTab");
+            continue;
+        }
         AddBoxAt(Rec, "Factory.TreadSeat", IndexedTag((Prefix + "SeatAngle").c_str(), S),
                  { BrackX, Y, ZSeatBot + 0.004 }, { 0.095, 0.050, 0.008 }, SteelChannel);
-        const double TabH = std::max(0.025, ZSeatBot - (StrTopZ - 0.003));
         AddBoxAt(Rec, "Factory.TreadWebTab", IndexedTag((Prefix + "WebTab").c_str(), S),
                  { BrackX, Y, ZSeatBot - 0.5 * TabH + 0.002 }, { 0.085, 0.006, TabH }, SteelChannel);
     }
@@ -1053,12 +1123,13 @@ inline void AddPrecisionStairTread(
 
 struct LadderGeometry
 {
-    double TopZ     = 0.0;
-    double StileX   = 0.28;
-    double CageCY   = -0.32;
-    double CageROut = 0.40;
-    double CageZ0   = 2.40;
-    double AngMax   = 1.0;
+    double      TopZ     = 0.0;
+    double      StileX   = 0.28;
+    double      CageCY   = -0.32;
+    double      CageROut = 0.40;
+    double      CageZ0   = 2.40;
+    double      AngMax   = 1.0;
+    std::string WeldKey  {}; // Finished stile/cage weldment body — same-finish extras weld straight into it.
 };
 
 // Fixed ladder facing -Y (climber on -Y side, host structure toward +HostReach in +Y).
@@ -1083,23 +1154,43 @@ inline LadderGeometry AddCagedLadderAssembly(
     const double TopZ   = Base.Z + ClimbH;
     const double ExtH   = 1.10;
     const double StileX = HalfW + 0.032;
+
+    // ONE shop-welded manifold solid: stiles + rungs + walk-through grab posts + (cage hoops/wings/straps) are all
+    // unioned; per-member finishes collapse into the ladder's single painted finish. Mixed-finish interfaces
+    // (stile foot plates, standoff arms onto the host frame) stay separate bolted joints with visible hardware.
+    JointDetail::WeldmentBuilder Ladder(Rec, Prefix + "Weldment", SketcherStudioMatcap, SteelChannel);
+
     for (int Side = -1; Side <= 1; Side += 2)
     {
         const double X = Base.X + double(Side) * StileX;
         // 65 x 12 flat-bar stile on footplate at base
-        AddBoxMember(Rec, "Factory.LadderStile", IndexedTag((Prefix + "Stile65x12").c_str(), Side),
-                     { X, Base.Y, Base.Z + 0.006 }, { X, Base.Y, TopZ + 0.12 },
-                     0.065, 0.012, { 0.0, 1.0, 0.0 }, SteelChannel);
-        // G1 cranked walk-through grab extension curving +0.32 m toward arrival landing and up to +1.10 m
+        Ladder.Member(IndexedTag((Prefix + "Stile65x12").c_str(), Side).c_str(),
+                      { X, Base.Y, Base.Z + 0.006 }, { X, Base.Y, TopZ + 0.12 },
+                      0.065, 0.012, { 0.0, 1.0, 0.0 }, 0.0);
+        // G1 cranked walk-through grab extension curving +0.32 m toward arrival landing and up to +1.10 m (shop-welded to stile top)
         const OrthonormalBasis SidePlane = ConstructCustomBasis(
             { X, Base.Y, TopZ }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 });
+        // Grab post is a loose slip-over tube: mixed-finish (CraneYellow RailChannel) over the grey stile —
+        // a tangent-welded G1 pipe would sliver the boolean, so the clamping story is a real set-screw, not a weld.
         AddExactBentPipe2D(Rec, "Factory.LadderWalkthroughGrab", IndexedTag((Prefix + "WalkthroughGrab").c_str(), Side),
                            SidePlane, { { 0.0, -0.04 }, { 0.0, 0.52 }, { 0.34, 0.52 }, { 0.34, ExtH } },
                            0.14, 0.0212, RailChannel);
+        JointDetail::AddHexBoltAssembly(Rec, IndexedTag((Prefix + "GrabSetScrew").c_str(), (Side + 1) / 2),
+                                        { X, Base.Y - 0.0065, TopZ - 0.022 }, { 0.0, 1.0, 0.0 },
+                                        0.008, 0.009, "Hardware", "CncAluminium", false);
         if (Base.Z < 0.05)
         {
+            const std::vector<Vector2> StileFootHoles = {
+                { -0.035, -0.035 }, { 0.035, -0.035 }, { 0.035, 0.035 }, { -0.035, 0.035 }
+            };
             AddDrilledBasePlate(Rec, IndexedTag((Prefix + "StileFoot").c_str(), Side), { X, Base.Y, 0.0 },
-                                0.0, 0.12, 0.12, 0.010, 0.015, {}, 0.0);
+                                0.0, 0.12, 0.12, 0.010, 0.015, StileFootHoles, 0.0088);
+            int FootBolt = 0;
+            for (const Vector2& H : StileFootHoles)
+            {
+                AddHexAnchorBolt(Rec, IndexedTag((Prefix + "StileFootAnchor").c_str(), (Side + 1) * 10 + FootBolt++),
+                                 { X + H.X, Base.Y + H.Y, 0.002 }, 0.010, 0.002, 0.016);
+            }
         }
     }
 
@@ -1108,10 +1199,10 @@ inline LadderGeometry AddCagedLadderAssembly(
     for (int R = 1; R < Spaces; ++R)
     {
         const double Z = Base.Z + double(R) * Pitch;
-        AddBoxMember(Rec, "Factory.LadderRung", IndexedTag((Prefix + "RungSHS30").c_str(), R),
-                     { Base.X - HalfW - 0.026, Base.Y - 0.006, Z },
-                     { Base.X + HalfW + 0.026, Base.Y - 0.006, Z },
-                     0.030, 0.030, { 0.0, 0.0, 1.0 }, "Galvanized", 0.003);
+        Ladder.Member(IndexedTag((Prefix + "RungSHS30").c_str(), R).c_str(),
+                      { Base.X - HalfW - 0.026, Base.Y - 0.006, Z },
+                      { Base.X + HalfW + 0.026, Base.Y - 0.006, Z },
+                      0.030, 0.030, { 0.0, 0.0, 1.0 }, 0.003);
     }
 
     if (Standoffs && HostFaceY > Base.Y + 0.05)
@@ -1120,23 +1211,39 @@ inline LadderGeometry AddCagedLadderAssembly(
         for (int B = 0; B < Brackets; ++B)
         {
             const double Z = Base.Z + 0.30 + (ClimbH - 0.40) * double(B) / double(Brackets - 1);
-            // Cross-tie behind stiles + two outriggers reaching host face + bolted host wall plates
-            AddBoxMember(Rec, "Factory.LadderTie", IndexedTag((Prefix + "StandoffTie").c_str(), B),
-                         { Base.X - StileX - 0.02, Base.Y + 0.012, Z }, { Base.X + StileX + 0.02, Base.Y + 0.012, Z },
-                         0.050, 0.008, { 0.0, 0.0, 1.0 }, "Hardware");
+            // Cross-tie + outrigger arms + host clip plates: ONE welded clamp bracket per level (Hardware),
+            // then a real hex bolt through each clip plate into the host face (mixed-finish, visible hardware).
+            JointDetail::WeldmentBuilder Standoff(Rec, IndexedTag((Prefix + "StandoffBracket").c_str(), B),
+                                                  SketcherStudioMatcap, "Hardware");
+            Standoff.Member(IndexedTag((Prefix + "StandoffTie").c_str(), B).c_str(),
+                            { Base.X - StileX - 0.02, Base.Y + 0.012, Z }, { Base.X + StileX + 0.02, Base.Y + 0.012, Z },
+                            0.050, 0.008, { 0.0, 0.0, 1.0 }, 0.0);
             for (int Side = -1; Side <= 1; Side += 2)
             {
                 const double X = Base.X + double(Side) * StileX;
-                AddBoxMember(Rec, "Factory.LadderBracket", IndexedTag((Prefix + "StandoffArm").c_str(), B * 2 + (Side + 1) / 2),
-                             { X, Base.Y + 0.008, Z }, { X, HostFaceY - 0.006, Z },
-                             0.050, 0.008, { 0.0, 0.0, 1.0 }, "Hardware");
-                AddBoxAt(Rec, "Factory.LadderWallPlate", IndexedTag((Prefix + "HostClipPlate").c_str(), B * 2 + (Side + 1) / 2),
-                         { X, HostFaceY - 0.003, Z }, { 0.10, 0.010, 0.12 }, "Hardware");
+                Standoff.Member(IndexedTag((Prefix + "StandoffArm").c_str(), B * 2 + (Side + 1) / 2).c_str(),
+                                { X, Base.Y + 0.008, Z }, { X, HostFaceY - 0.006, Z },
+                                0.050, 0.008, { 0.0, 0.0, 1.0 }, 0.0);
+                Standoff.Plate(IndexedTag((Prefix + "HostClipPlate").c_str(), B * 2 + (Side + 1) / 2).c_str(),
+                               { X, HostFaceY - 0.003, Z }, { 0.10, 0.010, 0.12 }, 0.0015, SketchCornerShape::Chamfer);
+            }
+            (void)Standoff.Finish(BlendProfile::Chamfer, 0.0006, 0.004);
+            for (int Side = -1; Side <= 1; Side += 2)
+            {
+                const double X = Base.X + double(Side) * StileX;
+                // Host-side: hex bolt through the clip plate into the host face.
+                JointDetail::AddHexBoltAssembly(Rec, IndexedTag((Prefix + "StandoffBolt").c_str(), B * 2 + (Side + 1) / 2),
+                                   { X, HostFaceY - 0.008, Z }, { 0.0, 1.0, 0.0 },
+                                   0.016, 0.011, "Hardware", "CncAluminium", false);
+                // Ladder-side: hex bolt through the stile web into the clamp tie — visible mixed-finish fastening on the climber side too.
+                JointDetail::AddHexBoltAssembly(Rec, IndexedTag((Prefix + "StandoffWebBolt").c_str(), B * 2 + (Side + 1) / 2),
+                                   { X, Base.Y - 0.007, Z }, { 0.0, 1.0, 0.0 },
+                                   0.020, 0.011, "Hardware", "CncAluminium", false);
             }
         }
     }
 
-    LadderGeometry Geo { TopZ, StileX, Base.Y - 0.32, 0.40, Base.Z + 2.40, 1.0 };
+    LadderGeometry Geo { TopZ, StileX, Base.Y - 0.32, 0.40, Base.Z + 2.40, 1.0, {} };
     if (Cage && ClimbH > 2.6)
     {
         const double ZStart = Base.Z + std::min(2.40, 0.45 * ClimbH);
@@ -1153,18 +1260,19 @@ inline LadderGeometry AddCagedLadderAssembly(
         for (int HIdx = 0; HIdx <= Hoops; ++HIdx)
         {
             const double Z = ZStart + (ZEnd - ZStart) * double(HIdx) / double(Hoops);
-            AddVerticalRevolve(Rec, "Factory.RolledCageHoop", IndexedTag((Prefix + "HoopFB50x5").c_str(), HIdx),
-                               { Base.X, CY, Z - 0.025 },
-                               { { RIn, 0.0 }, { ROut, 0.0 }, { ROut, 0.050 }, { RIn, 0.050 } },
-                               RailChannel, SweepA, StartA);
+            Ladder.Revolve("HoopFB50x5", { Base.X, CY, Z - 0.025 }, { 0.0, 0.0, 1.0 },
+                           { { RIn, 0.0 }, { ROut, 0.0 }, { ROut, 0.050 }, { RIn, 0.050 } },
+                           SweepA, { std::cos(StartA), std::sin(StartA), 0.0 });
             // Cage-to-stile flat-bar wings at both hoop ends so cage is welded to ladder, not floating around it
             for (int Side = -1; Side <= 1; Side += 2)
             {
                 const double XHoop = Base.X + double(Side) * HalfCh;
                 const double YHoop = CY + ROut * std::sin(-HalfPiConstant - AngMax);
-                AddBoxMember(Rec, "Factory.CageWing", IndexedTag((Prefix + "CageWing").c_str(), HIdx * 2 + (Side + 1) / 2),
-                             { Base.X + double(Side) * StileX, Base.Y - 0.004, Z },
-                             { XHoop, YHoop + 0.004, Z }, 0.040, 0.005, { 0.0, 0.0, 1.0 }, RailChannel);
+                const Vector3 WingP0 { Base.X + double(Side) * StileX, Base.Y - 0.004, Z };
+                const Vector3 WingP1 { XHoop, YHoop + 0.004, Z };
+                const Vector3 WingDir = Normalize(WingP1 - WingP0);
+                Ladder.Member(IndexedTag((Prefix + "CageWing").c_str(), HIdx * 2 + (Side + 1) / 2).c_str(),
+                              WingP0, WingP1 + WingDir * 0.020, 0.040, 0.005, { 0.0, 0.0, 1.0 }, 0.0);
             }
         }
         // 6 vertical 40x5 straps seated on hoop outer face (overlap 2 mm into hoop radial thickness)
@@ -1175,12 +1283,14 @@ inline LadderGeometry AddCagedLadderAssembly(
             const double RR = ROut - 0.002;
             const double X  = Base.X + RR * std::cos(A);
             const double Y  = CY + RR * std::sin(A);
-            AddBoxMember(Rec, "Factory.CageStrap", IndexedTag((Prefix + "CageStrapFB40").c_str(), S),
-                         { X, Y, ZStart - 0.02 }, { X, Y, ZEnd + 0.02 },
-                         0.040, 0.005, { -std::sin(A), std::cos(A), 0.0 }, RailChannel);
+            Ladder.Member(IndexedTag((Prefix + "CageStrap").c_str(), S).c_str(),
+                          { X, Y, ZStart - 0.02 }, { X, Y, ZEnd + 0.02 },
+                          0.040, 0.005, { -std::sin(A), std::cos(A), 0.0 }, 0.0);
         }
-        Geo = { TopZ, StileX, CY, ROut, ZStart, AngMax };
+        Geo = { TopZ, StileX, CY, ROut, ZStart, AngMax, {} };
     }
+    (void)Ladder.Finish(BlendProfile::Chamfer, 0.0006, 0.006);
+    Geo.WeldKey = Ladder.Key();
     return Geo;
 }
 

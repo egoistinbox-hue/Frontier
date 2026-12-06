@@ -144,21 +144,24 @@ double AddCrabMachinery(
     const double FrameBZ = RailTopZ + 2.0 * WheelR + 0.02;
     const double FrameT  = 0.16;
     const double FrameTZ = FrameBZ + FrameT;
+    // ONE shop-welded crab frame: sills + cross members unioned (same finish StructureBlue), chamfered toes.
+    JointDetail::WeldmentBuilder CrabFrame(Rec, Prefix + "CrabFrameWeldment", SketcherStudioMatcap, "StructureBlue");
     for (int SX = -1; SX <= 1; SX += 2)
     {
         const double X = TX + double(SX) * (0.5 * CrabLen - 0.08);
-        AddWeldedBoxGirder(Rec, IndexedTag((Prefix + "CrabSill").c_str(), SX),
-                           { X, BridgeY - 0.5 * GaugeK - 0.12, FrameBZ + 0.5 * FrameT },
-                           { X, BridgeY + 0.5 * GaugeK + 0.12, FrameBZ + 0.5 * FrameT },
-                           0.14, FrameT, 0.008, 0.012, { 0.0, 0.0, 1.0 }, "StructureBlue");
+        CrabFrame.Member(IndexedTag((Prefix + "CrabSill").c_str(), SX).c_str(),
+                         { X, BridgeY - 0.5 * GaugeK - 0.12, FrameBZ + 0.5 * FrameT },
+                         { X, BridgeY + 0.5 * GaugeK + 0.12, FrameBZ + 0.5 * FrameT },
+                         0.14, FrameT, { 0.0, 0.0, 1.0 }, 0.0);
     }
     for (int SY = -1; SY <= 1; SY += 2)
     {
-        AddBoxMember(Rec, "Factory.CrabCrossMember", IndexedTag((Prefix + "CrabCross").c_str(), SY),
-                     { TX - 0.5 * CrabLen, BridgeY + double(SY) * (0.5 * GaugeK - 0.06), FrameBZ + 0.5 * FrameT },
-                     { TX + 0.5 * CrabLen, BridgeY + double(SY) * (0.5 * GaugeK - 0.06), FrameBZ + 0.5 * FrameT },
-                     0.12, FrameT, { 0.0, 0.0, 1.0 }, "StructureBlue");
+        CrabFrame.Member(IndexedTag((Prefix + "CrabCross").c_str(), SY).c_str(),
+                         { TX - 0.5 * CrabLen, BridgeY + double(SY) * (0.5 * GaugeK - 0.06), FrameBZ + 0.5 * FrameT },
+                         { TX + 0.5 * CrabLen, BridgeY + double(SY) * (0.5 * GaugeK - 0.06), FrameBZ + 0.5 * FrameT },
+                         0.12, FrameT, { 0.0, 0.0, 1.0 }, 0.0);
     }
+    (void)CrabFrame.Finish(BlendProfile::Chamfer, 0.0010, 0.006);
     AddBoxAt(Rec, "Factory.CrabDeck", Prefix + "MachineryDeck",
              { TX, BridgeY, FrameTZ + 0.008 }, { CrabLen - 0.10, GaugeK - 0.10, 0.016 }, "Hardware", 0.01, SketchCornerShape::Chamfer);
 
@@ -441,14 +444,19 @@ void BuildFactoryBridgeCrane(SolidArcCadAccumulator& Rec)
             AddIBeam(Rec, "Factory.RunwayColumn", IndexedTag("RunwayHColumn", Id),
                      { ColX, ColY, Foot.SteelTopZ - WeldOverlap }, { ColX, ColY, ColTopZ },
                      0.42, 0.36, 0.014, 0.022, { 1.0, 0.0, 0.0 }, "StructureGrey");
-            // Welded corbel seat + triangular stiffener under runway girder (real load path column -> corbel -> girder!)
-            AddBoxAt(Rec, "Factory.CorbelSeat", IndexedTag("CorbelSeatPlate", Id),
-                     { 0.5 * (ColX + RailX) - double(SX) * 0.06, ColY, BeamTopZ - RunwayH - 0.012 },
-                     { 0.56, 0.28, 0.024 }, "StructureGrey");
-            const double Inward = -double(SX);
-            AddVerticalPlate(Rec, "Factory.CorbelGusset", IndexedTag("CorbelWebStiffener", Id),
-                             { ColX + Inward * 0.17, ColY - 0.010, BeamTopZ - RunwayH - 0.022 }, { Inward, 0.0, 0.0 },
-                             { { 0.0, 0.0 }, { 0.40, 0.0 }, { 0.0, 0.65 } }, 0.020, "StructureGrey", 0.03);
+            // Welded corbel seat + triangular stiffener under runway girder: ONE welded bracket (same finish StructureGrey).
+            {
+                JointDetail::WeldmentBuilder Corbel(Rec, IndexedTag("CorbelWeldment", Id), SketcherStudioMatcap, "StructureGrey");
+                Corbel.Plate("CorbelSeatPlate",
+                             { 0.5 * (ColX + RailX) - double(SX) * 0.06, ColY, BeamTopZ - RunwayH - 0.012 },
+                             { 0.56, 0.28, 0.024 }, 0.002);
+                const double Inward = -double(SX);
+                const OrthonormalBasis GussetPlane = ConstructCustomBasis(
+                    { ColX + Inward * 0.17, ColY - 0.010, BeamTopZ - RunwayH - 0.022 }, { Inward, 0.0, 0.0 }, { 0.0, 0.0, 1.0 });
+                Corbel.Contour("CorbelWebStiffener", GussetPlane,
+                               { { 0.0, 0.0 }, { 0.40, 0.0 }, { 0.0, 0.65 } }, 0.020, 0.015);
+                (void)Corbel.Finish(BlendProfile::Chamfer, 0.0008, 0.006);
+            }
             // Longitudinal knee brace between column and runway girder along Y
             if (C < RunBays)
             {
@@ -678,40 +686,47 @@ void BuildFactoryJibCrane(SolidArcCadAccumulator& Rec)
     AddVerticalRevolve(Rec, "Factory.JibGrout", "LevellingGroutBed", { 0.0, 0.0, 0.239 },
                        { { 0.0, 0.0 }, { BaseR + 0.02, 0.0 }, { BaseR + 0.02, 0.021 }, { 0.0, 0.021 } }, "Concrete");
     const double PlateZ = 0.260, PlateT = 0.045;
-    const std::string BaseKey = Rec.ExtrudeRegularPolygon(
-        ConstructBasisXY({ 0.0, 0.0, PlateZ }), 0.0, 0.0, BaseR, 6, PiConstant / 6.0, 0.0, PlateT,
-        FeatureCombination::Separate, {}, "Factory.JibBasePlate");
-    for (int B = 0; B < 12; ++B)
-    {
-        const double A = TwoPiConstant * double(B) / 12.0;
-        const double BR = 0.84 * BaseR;
-        (void)Rec.ExtrudeCircle(ConstructBasisXY({ BR * std::cos(A), BR * std::sin(A), PlateZ - 0.006 }),
-                                0.0, 0.0, 0.017, PlateT + 0.012, FeatureCombination::Difference, BaseKey, "Factory.AnchorBore");
-    }
-    Rec.LabelAndStyleBody(BaseKey, "DrilledHexBasePlate", SketcherStudioMatcap, "CraneYellow");
     const double SteelSeatZ = PlateZ + PlateT;
+    // ONE welded base cluster (CraneYellow): hex base plate + 12 anchor bores + 6 triangular knee gussets + hollow pipe mast,
+    // unioned solid-on-solid and chamfered at the weld toes. (Previously 9 separate kisses; the gusset weld is now real geometry.)
+    JointDetail::WeldmentBuilder BaseMast(Rec, "JibBaseAndMastWeldment", SketcherStudioMatcap, "CraneYellow");
+    {
+        std::vector<Vector2> Hex;
+        Hex.reserve(6);
+        for (int B = 0; B < 6; ++B)
+        {
+            const double A = TwoPiConstant * double(B) / 6.0 + PiConstant / 6.0;
+            Hex.push_back({ BaseR * std::cos(A), BaseR * std::sin(A) });
+        }
+        BaseMast.Contour("Factory.JibBasePlate", ConstructBasisXY({ 0.0, 0.0, PlateZ }), Hex, PlateT, 0.012);
+        for (int B = 0; B < 12; ++B)
+        {
+            const double A = TwoPiConstant * double(B) / 12.0;
+            const double BR = 0.84 * BaseR;
+            BaseMast.CutBore("Factory.AnchorBore",
+                             { BR * std::cos(A), BR * std::sin(A), PlateZ - 0.006 },
+                             { BR * std::cos(A), BR * std::sin(A), PlateZ + PlateT + 0.006 }, 0.017);
+        }
+        for (int G = 0; G < 6; ++G)
+        {
+            const double A = TwoPiConstant * double(G) / 6.0;
+            const Vector3 Rad { std::cos(A), std::sin(A), 0.0 };
+            const double R0 = MastR - 0.003, R1 = 0.76 * BaseR, GH = 0.72;
+            const OrthonormalBasis GussetPlane = ConstructCustomBasis({ 0.0, 0.0, SteelSeatZ - 0.030 }, Rad, { 0.0, 0.0, 1.0 });
+            BaseMast.Contour(IndexedTag("MastTriangularGusset", G).c_str(), GussetPlane,
+                             { { R0, 0.0 }, { R1, 0.0 }, { R0, GH } }, 0.016, 0.015);
+        }
+        BaseMast.Revolve("Factory.JibMast", { 0.0, 0.0, SteelSeatZ - WeldOverlap }, { 0.0, 0.0, 1.0 },
+                         { { MastR - 0.018, 0.0 }, { MastR, 0.0 }, { MastR, MastTopZ - SteelSeatZ + WeldOverlap },
+                           { MastR - 0.018, MastTopZ - SteelSeatZ + WeldOverlap } }, TwoPiConstant, { 1.0, 0.0, 0.0 });
+    }
+    (void)BaseMast.Finish(BlendProfile::Chamfer, 0.0008, 0.008);
     for (int B = 0; B < 12; ++B)
     {
         const double A = TwoPiConstant * double(B) / 12.0;
         AddHexAnchorBolt(Rec, IndexedTag("M30FoundationAnchor", B), { 0.84 * BaseR * std::cos(A), 0.84 * BaseR * std::sin(A), 0.0 },
                          SteelSeatZ, 0.20, 0.030);
     }
-
-    // 6 true triangular flat knee gussets (with snipped outer top corner) welded between baseplate and mast
-    for (int G = 0; G < 6; ++G)
-    {
-        const double A = TwoPiConstant * double(G) / 6.0;
-        const Vector3 Rad { std::cos(A), std::sin(A), 0.0 };
-        const double R0 = MastR - 0.003, R1 = 0.76 * BaseR, GH = 0.72;
-        AddVerticalPlate(Rec, "Factory.MastGusset", IndexedTag("MastTriangularGusset", G),
-                         { 0.0, -0.008, SteelSeatZ - 0.002 }, Rad,
-                         { { R0, 0.0 }, { R1, 0.0 }, { R0, GH } }, 0.016, "CraneYellow", 0.035);
-    }
-
-    // Hollow pipe mast + welded base ring + top Timken bearing housing + 360 slip-ring collector
-    AddVerticalRevolve(Rec, "Factory.JibMast", "HollowPipeMast406", { 0.0, 0.0, SteelSeatZ - WeldOverlap },
-                       { { MastR - 0.018, 0.0 }, { MastR, 0.0 }, { MastR, MastTopZ - SteelSeatZ + WeldOverlap },
-                         { MastR - 0.018, MastTopZ - SteelSeatZ + WeldOverlap } }, "CraneYellow");
     AddVerticalRevolve(Rec, "Factory.JibPivot", "SteppedTopBearingHousing", { 0.0, 0.0, MastTopZ - 0.04 },
                        { { 0.0, 0.0 }, { 0.72 * MastR, 0.0 }, { 0.72 * MastR, 0.06 }, { 0.56 * MastR, 0.08 },
                          { 0.56 * MastR, 0.18 }, { 0.0, 0.18 } }, "MachinedSteel");
@@ -928,9 +943,18 @@ void BuildFactoryGantryCrane(SolidArcCadAccumulator& Rec)
 
             const Vector3 LegFoot { XFoot, WY * 0.90, SillTZ + 0.014 };
             const Vector3 LegTop  { XTop, double(SY) * 0.5 * GaugeK, Height + 0.02 };
-            // Bolted shoe plate on sill top directly under leg foot
+            // Bolted shoe plate on sill top directly under leg foot (+ 4 visible M20 bolts into the bogie sill).
             AddBoxAt(Rec, "Factory.LegShoe", IndexedTag("LegToSillShoePlate", (SX + 1) + (SY + 1) / 2),
                      { LegFoot.X, LegFoot.Y, SillTZ + 0.007 }, { 0.52, 0.50, 0.016 }, "Hardware", 0.015, SketchCornerShape::Chamfer);
+            for (int BX = -1; BX <= 1; BX += 2)
+            {
+                for (int BY = -1; BY <= 1; BY += 2)
+                {
+                    JointDetail::AddHexBoltAssembly(Rec, IndexedTag("ShoeBoltM", (SX + 1) * 8 + (SY + 1) * 2 + (BX + 1) + (BY + 1) / 2),
+                                                    { LegFoot.X + double(BX) * 0.185, LegFoot.Y + double(BY) * 0.175, SillTZ + 0.015 },
+                                                    { 0.0, 0.0, 1.0 }, 0.030, 0.016, "Hardware", "CncAluminium", false);
+                }
+            }
             AddWeldedBoxGirder(Rec, IndexedTag("BatteredPortalLeg", (SX + 1) + (SY + 1) / 2),
                                LegFoot, LegTop, 0.36, 0.40, 0.010, 0.016, { 0.0, 1.0, 0.0 }, "CraneYellow");
             // Portal knee brace landed on leg & girder soffit
@@ -952,6 +976,9 @@ void BuildFactoryGantryCrane(SolidArcCadAccumulator& Rec)
                          0.08, 0.08, { 1.0, 0.0, 0.0 }, "StructureGrey");
             AddBoxMember(Rec, "Factory.SideTie", IndexedTag("SideHorizontalNodeStrut", SX),
                          { XL, -YT, ZHigh }, { XL, YT, ZHigh }, 0.08, 0.08, { 0.0, 0.0, 1.0 }, "StructureGrey");
+            AddBoxAt(Rec, "Factory.LatticeNodePlate", IndexedTag("SideLatticeCrossingGusset", SX),
+                     { XL - double(SX) * 0.006, 0.0, 0.5 * (ZLow + ZHigh) },
+                     { 0.012, 0.30, 0.30 }, "Hardware", 0.015, SketchCornerShape::Chamfer);
         }
         AddFootMountedGearmotor(Rec, IndexedTag("GantryTravelDrive", SX),
                                 { XFoot, -HalfWB + 0.45, SillTZ + 0.13 }, { 0.0, 1.0, 0.0 }, 0.095, 0.38, SillTZ);
@@ -978,21 +1005,23 @@ void BuildFactoryGantryCrane(SolidArcCadAccumulator& Rec)
         const double PlatZ  = Height + GirderH;
         const double OuterY = -0.5 * GaugeK - 0.82;
         const double MidY   = -0.5 * GaugeK - 0.52;
-        AddBoxMember(Rec, "Factory.GantryWalkwayStringer", "GantryTopWalkwayStringer",
-                     { -HalfS + 0.2, OuterY + 0.04, PlatZ - 0.07 }, { HalfS - 0.2, OuterY + 0.04, PlatZ - 0.07 },
-                     0.07, 0.14, { 0.0, 0.0, 1.0 }, "StructureGrey");
-        AddGratingArea(Rec, "GantryTopWalkway", { 0.0, MidY, PlatZ }, PlatZ, Span - 0.40, 0.60, false);
-        AddGuardrailRun(Rec, "GantryTopRail",
-                        { -HalfS + 0.22, OuterY + 0.02, PlatZ }, { HalfS - 0.22, OuterY + 0.02, PlatZ }, 1.10,
-                        { 0.0, -1.0, 0.0 }, true, true, "CraneYellow", "CraneYellow", 1.50);
+        JointDetail::WeldmentBuilder WalkwayFrame(Rec, "GantryTopWalkwayWeldment", SketcherStudioMatcap, "StructureGrey");
+        WalkwayFrame.Member("GantryTopWalkwayStringer",
+                            { -HalfS + 0.2, OuterY + 0.04, PlatZ - 0.07 }, { HalfS - 0.2, OuterY + 0.04, PlatZ - 0.07 },
+                            0.07, 0.14, { 0.0, 0.0, 1.0 }, 0.0);
         const int WB = std::max(2, int(std::ceil(Span / 2.0)));
         for (int B = 0; B <= WB; ++B)
         {
             const double BX = -HalfS + 0.25 + (Span - 0.50) * double(B) / double(WB);
-            AddBoxMember(Rec, "Factory.GantryWalkwayArm", IndexedTag("TopWalkwayCantilever", B),
-                         { BX, -0.5 * GaugeK + 0.05, PlatZ - 0.06 }, { BX, OuterY + 0.03, PlatZ - 0.06 },
-                         0.06, 0.10, { 0.0, 0.0, 1.0 }, "StructureGrey");
+            WalkwayFrame.Member(IndexedTag("TopWalkwayCantilever", B).c_str(),
+                                { BX, -0.5 * GaugeK + 0.05, PlatZ - 0.06 }, { BX, OuterY + 0.03, PlatZ - 0.06 },
+                                0.06, 0.10, { 0.0, 0.0, 1.0 }, 0.0);
         }
+        (void)WalkwayFrame.Finish(BlendProfile::Chamfer, 0.0008, 0.006);
+        AddGratingArea(Rec, "GantryTopWalkway", { 0.0, MidY, PlatZ }, PlatZ, Span - 0.40, 0.60, false);
+        AddGuardrailRun(Rec, "GantryTopRail",
+                        { -HalfS + 0.22, OuterY + 0.02, PlatZ }, { HalfS - 0.22, OuterY + 0.02, PlatZ }, 1.10,
+                        { 0.0, -1.0, 0.0 }, true, true, "CraneYellow", "CraneYellow", 1.50);
 
         // Ladder climbs outboard of +X leg at Y = -0.5*GaugeK - 0.25, standoff brackets bolt to real outrigger arms from leg.
         const double LBaseX = XFootAbs + 0.62;

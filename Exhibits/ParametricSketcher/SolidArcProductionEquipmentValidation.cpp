@@ -12,6 +12,7 @@
 #include "Engine/Workspaces/ParametricSketcher/Document/SketcherDocumentCodec.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SketcherMatcap.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SketcherScene.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SolidArcJointDetail.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcProductionEquipment.h"
 #include "Engine/Workspaces/ParametricSketcher/Viewport/SketcherPortableImage.h"
 #include "Engine/Workspaces/ParametricSketcher/Viewport/SketcherRasterization.h"
@@ -156,12 +157,14 @@ bool RenderDocumentViewToBuffer(
 int main(int Argc, char** Argv)
 {
     bool        CpuOnly = false;
+    bool        CheckVariants = false;
     std::string Filter {};
     std::vector<std::string> SkipFilters {};
     for (int A = 1; A < Argc; ++A)
     {
         const std::string Arg = Argv[A];
         if (Arg == "--cpu-only") CpuOnly = true;
+        else if (Arg == "--variants") CheckVariants = true;
         else if (Arg == "--filter" && A + 1 < Argc) Filter = Argv[++A];
         else if (Arg == "--skip" && A + 1 < Argc) SkipFilters.emplace_back(Argv[++A]);
     }
@@ -194,7 +197,7 @@ int main(int Argc, char** Argv)
 
     SketcherAppearance DefaultAppearance {};
     const SketcherMatcapLibrary Matcaps = AssembleSketcherMatcaps(DefaultAppearance);
-    Raster.UploadMatcaps(Matcaps.Pictures);
+    if (!CpuOnly) Raster.UploadMatcaps(Matcaps.Pictures);
 
     constexpr uint32_t TileW  = 480u;
     constexpr uint32_t TileH  = 320u;
@@ -262,14 +265,17 @@ int main(int Argc, char** Argv)
             return 1;
         }
 
-        const uint32_t TileCol = static_cast<uint32_t>(Index % 4u);
-        const uint32_t TileRow = static_cast<uint32_t>(Index / 4u);
-        for (uint32_t Row = 0u; Row < TileH; ++Row)
+        if (!CpuOnly)
         {
-            std::memcpy(
-                &ContactSheetPixels[(static_cast<std::size_t>(TileRow * TileH + Row) * SheetW) + TileCol * TileW],
-                &TilePixels[static_cast<std::size_t>(Row) * TileW],
-                sizeof(uint32_t) * TileW);
+            const uint32_t TileCol = static_cast<uint32_t>(Index % 4u);
+            const uint32_t TileRow = static_cast<uint32_t>(Index / 4u);
+            for (uint32_t Row = 0u; Row < TileH; ++Row)
+            {
+                std::memcpy(
+                    &ContactSheetPixels[(static_cast<std::size_t>(TileRow * TileH + Row) * SheetW) + TileCol * TileW],
+                    &TilePixels[static_cast<std::size_t>(Row) * TileW],
+                    sizeof(uint32_t) * TileW);
+            }
         }
 
         // 2. Render 960x600 hero inspection frame
@@ -294,7 +300,7 @@ int main(int Argc, char** Argv)
             return 1;
         }
         const std::filesystem::path HeroPath = ImageDir / (std::string(Desc.Identifier) + "_Hero.png");
-        if (!VerifyCondition(WriteSketcherPng(HeroPath.string(), 960u, 600u, HeroPixels.data()), "Write Hero PNG"))
+        if (!CpuOnly && !VerifyCondition(WriteSketcherPng(HeroPath.string(), 960u, 600u, HeroPixels.data()), "Write Hero PNG"))
         {
             return 1;
         }
@@ -307,7 +313,7 @@ int main(int Argc, char** Argv)
         {
             std::vector<uint32_t> RearPixels {};
             uint32_t RearHits = 0u;
-            if (RenderDocumentViewToBuffer(
+            if (!VerifyCondition(RenderDocumentViewToBuffer(
                     Device,
                     Raster,
                     Document,
@@ -319,11 +325,27 @@ int main(int Argc, char** Argv)
                     960u,
                     600u,
                     RearPixels,
-                    RearHits) && RearHits > 1200u)
+                    RearHits) && RearHits > 1200u, "Render GPU MatCap rear-quarter frame"))
             {
-                const std::filesystem::path RearPath = ImageDir / (std::string(Desc.Identifier) + "_RearQuarter.png");
-                (void)WriteSketcherPng(RearPath.string(), 960u, 600u, RearPixels.data());
+                return 1;
             }
+            const std::filesystem::path RearPath = ImageDir / (std::string(Desc.Identifier) + "_RearQuarter.png");
+            if (!VerifyCondition(WriteSketcherPng(RearPath.string(), 960u, 600u, RearPixels.data()), "Write rear-quarter PNG"))
+            {
+                return 1;
+            }
+        }
+
+        if (std::getenv("FRONTIER_VERBOSE_BODIES") && Document.Partition)
+        {
+            for (const auto& Regen : Document.Regeneration.Bodies)
+            {
+                const auto Cap = Document.Captions.find(Regen.Key);
+                std::fprintf(stderr, "  [body] %-38s faces=%4zu\n",
+                             Cap != Document.Captions.end() ? Cap->second.c_str() : Regen.Key.c_str(),
+                             Document.Partition->CollectInventory(Regen.Body).Faces.size());
+            }
+            std::fflush(stderr);
         }
 
         // 3a. Audit exact 'BSDF' CompiledSurfaceDistanceField sign accuracy in RAM
@@ -349,10 +371,78 @@ int main(int Argc, char** Argv)
                 "Compile & audit exact BSDF signed distance field"))
         {
             std::fprintf(stderr, "[%s] BSDF compile error: %s\n", std::string(Desc.Identifier).c_str(), BsdfDiag.c_str());
+            std::size_t FaceOrdinal = 0u;
+            if (std::sscanf(BsdfDiag.c_str(), "Body tessellation failed: face %zu", &FaceOrdinal) == 1 && Document.Partition)
+            {
+                for (const auto& Regen : Document.Regeneration.Bodies)
+                {
+                    const auto Inv = Document.Partition->CollectInventory(Regen.Body);
+                    const bool Owns = std::any_of(Inv.Faces.begin(), Inv.Faces.end(),
+                                                  [&](GeometrySpace::Parametric::FaceToken F) { return F.Slot == FaceOrdinal; });
+                    if (Owns)
+                    {
+                        const auto Cap = Document.Captions.find(Regen.Key);
+                        const auto& FRec = Document.Partition->Faces.Resolve(GeometrySpace::Parametric::FaceToken{ static_cast<uint32_t>(FaceOrdinal) });
+                        std::fprintf(stderr, "  [face-locator] face slot %zu belongs to body '%s' (%s), surface kind=%d, total body faces=%zu\n",
+                                     FaceOrdinal, Cap != Document.Captions.end() ? Cap->second.c_str() : "?",
+                                     Regen.Key.c_str(), static_cast<int>(Document.Partition->Surfaces.Resolve(FRec.Surface).index()), Inv.Faces.size());
+                        break;
+                    }
+                }
+            }
             return 1;
         }
 
-        // 3b. Persist compact runtime .solidarc container (TOML FeatureTree + GeometrySpace + ParametricCurves)
+        // 3b. Broad-phase interference audit: separate bodies may only share AABBs inside a mechanical nest.
+        if (!std::getenv("FRONTIER_SKIP_INTERFERENCE"))
+        {
+            const auto Overlaps = JointDetail::CollectAabbInterferences(Document, 0.00035);
+            const auto Has = [](std::string_view S, std::initializer_list<std::string_view> Tokens) noexcept {
+                for (std::string_view Tok : Tokens) if (S.find(Tok) != std::string_view::npos) return true;
+                return false;
+            };
+            const auto Both = [&](std::string_view A, std::string_view B,
+                                  std::initializer_list<std::string_view> X,
+                                  std::initializer_list<std::string_view> Y) noexcept {
+                return (Has(A, X) && Has(B, Y)) || (Has(A, Y) && Has(B, X));
+            };
+            uint32_t Unexplained = 0u;
+            for (const auto& Pair : Overlaps)
+            {
+                const std::string_view A = Pair.FirstCaption, B = Pair.SecondCaption;
+                const bool FastenerA = Has(A, { "Screw", "Bolt", "Washer", "Nut", "Stud", "Knob", "Latch", "Button" });
+                const bool FastenerB = Has(B, { "Screw", "Bolt", "Washer", "Nut", "Stud", "Knob", "Latch", "Button" });
+                const bool Nest =
+                    (FastenerA != FastenerB) ||
+                    (FastenerA && FastenerB && (Both(A, B, { "Washer" }, { "Nut", "Bolt" }) || Both(A, B, { "Knob" }, { "Stud", "Screw", "Bolt" }))) ||
+                    Both(A, B, { "Pin", "Shaft", "Axle", "Riser", "Rod", "Stem", "Tube" },
+                               { "Clevis", "Bearing", "Collar", "Bore", "Saddle", "Receiver", "Bracket", "Yoke", "Bogie", "Spreader", "Hub",
+                                 "Holder", "Guide", "Mount", "Trunnion", "Clamp", "Block", "Spider", "Crown", "Base", "Sleeve", "Grip",
+                                 "Gearbox", "Swing", "Tang", "Ankle", "Socket", "Drum", "Housing", "Frame", "Platform", "Knuckle", "Flag", "Sleeper" }) ||
+                    Both(A, B, { "Roller", "Wheel", "Caster" }, { "Rail", "Axle", "Bogie", "Fork", "Bracket", "Yoke" }) ||
+                    Both(A, B, { "Optic", "Screen", "Diffuser", "Silk", "Sleeve", "Pad" },
+                               { "Bezel", "Housing", "Frame", "Barrel", "Lens", "Baffle", "Monitor", "Handle", "Bar", "Lug" }) ||
+                    Both(A, B, { "Gear", "Pinion" }, { "Gear", "Pinion", "Shaft", "Lens", "Barrel", "FollowFocus" }) ||
+                    Both(A, B, { "FollowFocus" }, { "Lens", "Rod", "Baseplate" }) ||
+                    Both(A, B, { "Frame", "Bracket" }, { "Hood", "Battery", "Deck", "Sideboard" }) ||
+                    Both(A, B, { "FluidHead" }, { "FluidHead", "TripodSpider", "TripodTieDown", "TripodBowl", "TripodLegTopTang" }) ||
+                    Both(A, B, { "TripodSpiderCrown" }, { "TripodLegTopTang" }) ||
+                    Both(A, B, { "UpperCarbonTube" }, { "LowerRiserTube" }) ||
+                    Both(A, B, { "FootSpigotPin" }, { "LowerRiserTube", "RubberBallFoot", "AnkleBlock" }) ||
+                    Both(A, B, { "Spreader" }, { "TripodTieDown", "Spreader" }) ||
+                    Both(A, B, { "FrenchFlag" }, { "FilterFrame", "HingePin" }) ||
+                    Both(A, B, { "VMountWedgePlate" }, { "CameraBodyChassis", "VMountBatteryPack" });
+                if (Nest) continue;
+                ++Unexplained;
+                if (Unexplained <= 12u)
+                    std::fprintf(stderr, "  [interference] %s <-> %s (overlap %.2f x %.2f x %.2f mm)\n",
+                                 Pair.FirstCaption.c_str(), Pair.SecondCaption.c_str(),
+                                 Pair.OverlapSpan.X * 1e3, Pair.OverlapSpan.Y * 1e3, Pair.OverlapSpan.Z * 1e3);
+            }
+            if (!VerifyCondition(Unexplained == 0u, "Zero unexplained separate-body AABB interferences")) return 1;
+        }
+
+        // 3c. Persist compact runtime .solidarc container (TOML FeatureTree + GeometrySpace + ParametricCurves)
         const std::filesystem::path ContainerPath = ContainerDir / std::string(Desc.ContainerFilename);
         SolidArcCompileSettings DiskSettings = BsdfAuditSettings;
         DiskSettings.BakeSurfaceDistanceField = false;
@@ -404,6 +494,43 @@ int main(int Argc, char** Argv)
             Audit.SignAgreementPercent,
             static_cast<double>(std::filesystem::file_size(ContainerPath)) / 1024.0);
         std::fflush(stdout);
+
+        if (CheckVariants && !Desc.Controls.empty())
+        {
+            SolidArcModularInstance Alt = ConstructDefaultModularInstance("Production." + std::string(Desc.Identifier));
+            for (const ModularControlDescriptor& C : Desc.Controls)
+            {
+                if (C.Category == ModularControlCategory::Toggle)
+                    Alt.AssignReading(C.Key, C.DefaultReading > 0.5 ? 0.0 : 1.0);
+                else if (C.Category == ModularControlCategory::Choice || C.Category == ModularControlCategory::Count)
+                    Alt.AssignReading(C.Key, C.Maximum);
+                else
+                    Alt.AssignReading(C.Key, C.Minimum + 0.80 * (C.Maximum - C.Minimum));
+            }
+            std::string AltDiag {};
+            SketcherDocument AltDoc = ConstructModularComponentDocument(Alt, nullptr, AltDiag);
+            if (!VerifyCondition(AltDiag.empty() && AltDoc.Summary.SoundCondition && AltDoc.Summary.Faces > 0,
+                                 "Alternate modular control readings produce sound B-rep"))
+            {
+                std::fprintf(stderr, "[%s alternate] %s\n", std::string(Desc.Identifier).c_str(), AltDiag.c_str());
+                return 1;
+            }
+            SolidArcFieldAuditMetrics AltAudit {};
+            std::vector<std::byte> AltBytes {};
+            if (!VerifyCondition(
+                    SolidArcContainerEncoder::EncodeDocumentToBytes(AltDoc, BsdfAuditSettings, {}, AltBytes, &AltAudit, AltDiag) &&
+                    AltAudit.SignAgreementPercent >= 95.0,
+                    "Alternate readings BSDF sign audit >= 95%"))
+            {
+                std::fprintf(stderr, "[%s alternate] %s\n", std::string(Desc.Identifier).c_str(), AltDiag.c_str());
+                return 1;
+            }
+            const auto AltOverlaps = JointDetail::CollectAabbInterferences(AltDoc, 0.0005);
+            std::printf("[SolidArcEquipment] %-24s | ALTERNATE readings OK: bodies=%zu faces=%d sign=%.1f%% broad-nests=%zu\n",
+                        std::string(Desc.Identifier).c_str(), AltDoc.Summary.Bodies.size(), AltDoc.Summary.Faces,
+                        AltAudit.SignAgreementPercent, AltOverlaps.size());
+            std::fflush(stdout);
+        }
 
         ++ValidatedCount;
     }

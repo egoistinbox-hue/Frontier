@@ -154,9 +154,11 @@ const std::vector<ModularComponentDescriptor>& QueryModularComponentDescriptors(
         {
             ModularComponentDescriptor D {};
             D.GeneratorId        = "Production." + std::string(Equipment.Identifier);
-            D.Caption            = std::string(Equipment.Identifier);
+            D.Caption            = std::string(Equipment.Caption);
             D.Category           = "Production";
             D.Summary            = std::string(Equipment.EngineeringSummary);
+            D.Controls           = Equipment.Controls;
+            D.ColourChannels     = Equipment.ColourChannels;
             D.OrbitYawRadians    = Equipment.OrbitYawRadians;
             D.OrbitPitchRadians  = Equipment.OrbitPitchRadians;
             D.ProductionOrdinal  = static_cast<int>(Equipment.Ordinal);

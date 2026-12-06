@@ -10,6 +10,8 @@
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcProductionEquipment.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcCadAccumulator.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcJointDetail.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SolidArcStudioCameras.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SolidArcStudioPalette.h"
 
 #include <algorithm>
 #include <cmath>
@@ -45,1442 +47,6 @@ struct EquipmentBuildRecorder : SolidArcCadAccumulator
         return AccumulateOutcome(Outcome, ContextLabel);
     }
 };
-
-//------------------------------------------------------------------------------------------------------------------------
-//                              1. CINEMA CAMERA (BODY + PRIME LENS + MATTE BOX + HANDLE + MONITOR)
-//------------------------------------------------------------------------------------------------------------------------
-
-void PopulateCinemaCameraSubassembly(EquipmentBuildRecorder& Rec, Vector3 BaseOffset)
-{
-    // Optical axis runs along -Y at Z = BaseOffset.Z + 0.095 m; baseplate rests flush on Z = BaseOffset.Z
-    const double Z0     = BaseOffset.Z;
-    const double ZOptic = Z0 + 0.095;
-    const double X0     = BaseOffset.X;
-    const double Y0     = BaseOffset.Y;
-
-    // 1. CNC Billet Camera Chassis: rounded-corner YZ side profile extruded across X, then Boolean-machined
-    std::string ChassisKey = Rec.ExtrudeCenteredRect(
-        ConstructBasisXY({ X0, Y0 + 0.015, Z0 + 0.014 }),
-        0.0,
-        0.0,
-        0.156,
-        0.236,
-        0.016,
-        SketchCornerShape::Fillet,
-        0.162,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.ChassisBlock");
-
-    // Union integrated bottom dovetail baseplate & rod clamp block (overlaps chassis by 4 mm for manifold Union)
-    (void)Rec.ExtrudeCenteredRect(
-        ConstructBasisXY({ X0, Y0, Z0 }),
-        0.0,
-        0.0,
-        0.128,
-        0.250,
-        0.008,
-        SketchCornerShape::Chamfer,
-        0.018,
-        FeatureCombination::Union,
-        ChassisKey,
-        "CinemaCamera.DovetailBaseplate");
-
-    // Union front PL turret boss onto front face (Y = Y0 - 0.103)
-    (void)Rec.ExtrudeCircle(
-        ConstructBasisXZ({ X0, Y0 - 0.098, ZOptic }),
-        0.0,
-        0.0,
-        0.056,
-        0.022,
-        FeatureCombination::Union,
-        ChassisKey,
-        "CinemaCamera.FrontTurretBoss");
-
-    // Union top NATO / cheeseplate rail onto top of chassis
-    (void)Rec.ExtrudeCenteredRect(
-        ConstructBasisXY({ X0, Y0 + 0.010, Z0 + 0.172 }),
-        0.0,
-        0.0,
-        0.096,
-        0.196,
-        0.006,
-        SketchCornerShape::Chamfer,
-        0.012,
-        FeatureCombination::Union,
-        ChassisKey,
-        "CinemaCamera.TopCheeseplate");
-
-    // Difference: deep sensor throat bore into front turret
-    (void)Rec.ExtrudeCircle(
-        ConstructBasisXZ({ X0, Y0 - 0.124, ZOptic }),
-        0.0,
-        0.0,
-        0.036,
-        0.042,
-        FeatureCombination::Difference,
-        ChassisKey,
-        "CinemaCamera.SensorThroatBore");
-
-    // Difference: 15mm LWS twin rod through-bores in baseplate
-    for (const double RodX : { -0.030, +0.030 })
-    {
-        (void)Rec.ExtrudeCircle(
-            ConstructBasisXZ({ X0 + RodX, Y0 + 0.130, Z0 + 0.009 }),
-            0.0,
-            0.0,
-            0.0075,
-            0.265,
-            FeatureCombination::Difference,
-            ChassisKey,
-            "CinemaCamera.BaseplateRodBore");
-    }
-
-    // Difference: left & right CNC side cooling louver slots (4 slots per side)
-    for (int SlotIdx = 0; SlotIdx < 4; ++SlotIdx)
-    {
-        const double SlotY = Y0 - 0.045 + double(SlotIdx) * 0.034;
-        (void)Rec.ExtrudeSlot(
-            ConstructBasisYZ({ X0 + 0.068, SlotY, ZOptic }),
-            { 0.0, -0.034 },
-            { 0.0, +0.034 },
-            0.0055,
-            0.016,
-            FeatureCombination::Difference,
-            ChassisKey,
-            "CinemaCamera.RightCoolingSlot");
-        (void)Rec.ExtrudeSlot(
-            ConstructBasisYZ({ X0 - 0.084, SlotY, ZOptic }),
-            { 0.0, -0.034 },
-            { 0.0, +0.034 },
-            0.0055,
-            0.016,
-            FeatureCombination::Difference,
-            ChassisKey,
-            "CinemaCamera.LeftCoolingSlot");
-    }
-
-    // Compound CNC cutters: 4 top cheeseplate counterbore mounting sockets + side operator recessed pocket
-    for (const double BoltY : { -0.060, -0.020, +0.040, +0.080 })
-    {
-        OrthonormalBasis TopSpot = ConstructBasisXY({ X0 + 0.032, Y0 + BoltY, Z0 + 0.184 });
-        (void)Rec.MachineCompoundCutter(
-            SketcherCompoundCutterCategory::Counterbore,
-            ChassisKey,
-            TopSpot,
-            0.0065,
-            0.004,
-            0.0035,
-            0.008,
-            0.0,
-            "CinemaCamera.CheeseplateCounterboreR");
-        TopSpot.Origin.X = X0 - 0.032;
-        (void)Rec.MachineCompoundCutter(
-            SketcherCompoundCutterCategory::Counterbore,
-            ChassisKey,
-            TopSpot,
-            0.0065,
-            0.004,
-            0.0035,
-            0.008,
-            0.0,
-            "CinemaCamera.CheeseplateCounterboreL");
-    }
-
-    // 3D rolling-ball chamfer on top cheeseplate perimeter
-    Rec.ApplyRollingBallBevelsInBox(
-        ChassisKey,
-        { X0 - 0.060, Y0 - 0.105, Z0 + 0.180 },
-        { X0 + 0.060, Y0 + 0.120, Z0 + 0.188 },
-        BlendProfile::Chamfer,
-        0.0025,
-        0.040);
-    Rec.LabelAndStyleBody(ChassisKey, "CameraChassis", "GunmetalAnodized");
-
-    // 2. Swept Tubular Top Carry Handle (Pipe along bent U-arch + Union rear kick-up hook)
-    const OrthonormalBasis HandlePlane = ConstructCustomBasis(
-        { X0, Y0 + 0.005, Z0 + 0.180 },
-        { 0.0, 1.0, 0.0 },
-        { 0.0, 0.0, 1.0 });
-    std::string HandleKey = Rec.SweepBentPipe(
-        HandlePlane,
-        {
-            { -0.072, 0.0 },
-            { -0.072, 0.062 },
-            { +0.082, 0.062 },
-            { +0.082, 0.0 },
-        },
-        0.022,
-        0.0105,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.TopCarryHandlePipe");
-    Rec.LabelAndStyleBody(HandleKey, "TopCarryHandle", "VulcanRubber");
-
-    // 3. Stainless PL Bayonet Locking Mount Ring (Revolved stepped collar + radial locking tabs)
-    const OrthonormalBasis LensMeridianPlane = ConstructCustomBasis(
-        { X0, Y0 - 0.118, ZOptic },
-        { 1.0, 0.0, 0.0 },
-        { 0.0, -1.0, 0.0 });
-    std::string PlMountKey = Rec.RevolveMeridian(
-        LensMeridianPlane,
-        {
-            { 0.036, -0.003 },
-            { 0.054, -0.003 },
-            { 0.054, +0.010 },
-            { 0.049, +0.010 },
-            { 0.049, +0.018 },
-            { 0.036, +0.018 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.PlBayonetCollar");
-    // Union 2 opposing bayonet ear levers onto PL collar
-    (void)Rec.ExtrudeCenteredRect(
-        ConstructBasisXZ({ X0, Y0 - 0.121, ZOptic }),
-        0.0,
-        0.0,
-        0.136,
-        0.014,
-        0.003,
-        SketchCornerShape::Fillet,
-        0.008,
-        FeatureCombination::Union,
-        PlMountKey,
-        "CinemaCamera.PlLockingEars");
-    Rec.LabelAndStyleBody(PlMountKey, "StainlessPlMount", "ClassAChrome");
-
-    // 4. Master Cinema Prime Lens Barrel: single 12-point revolved stepped solid with deep recessed optical cavity
-    std::string LensBarrelKey = Rec.RevolveMeridian(
-        LensMeridianPlane,
-        {
-            { 0.035, +0.016 },
-            { 0.047, +0.016 },
-            { 0.052, +0.034 },
-            { 0.052, +0.132 },
-            { 0.057, +0.144 },
-            { 0.057, +0.178 },
-            { 0.051, +0.178 },
-            { 0.051, +0.156 },
-            { 0.043, +0.146 },
-            { 0.043, +0.128 },
-            { 0.000, +0.128 },
-            { 0.000, +0.016 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.PrimeLensBarrel");
-    Rec.LabelAndStyleBody(LensBarrelKey, "PrimeLensBarrel", "CncAluminium");
-
-    // 5. Geared 0.8-Mod Focus & Iris Rings: revolved collar + radial gear tooth grooves
-    std::string GearRingsKey = Rec.RevolveMeridian(
-        LensMeridianPlane,
-        {
-            { 0.050, +0.046 },
-            { 0.0585, +0.046 },
-            { 0.0585, +0.072 },
-            { 0.050, +0.072 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.IrisGearRing");
-    // Second ring (focus gear) in same subassembly via Separate then Combine Union after overlap bridge, or Separate ring
-    std::string FocusRingKey = Rec.RevolveMeridian(
-        LensMeridianPlane,
-        {
-            { 0.050, +0.090 },
-            { 0.060, +0.090 },
-            { 0.060, +0.124 },
-            { 0.050, +0.124 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.FocusGearRing");
-    // Machine axial gear tooth flutes into the focus ring (phase-shifted by +0.5 pitch to stay clear of the theta = 0 cylinder seam)
-    for (int Tooth = 0; Tooth < 16; ++Tooth)
-    {
-        const double Angle = TwoPiValue * (double(Tooth) + 0.5) / 16.0;
-        const double Gx    = 0.0602 * std::cos(Angle);
-        const double Gz    = 0.0602 * std::sin(Angle);
-        (void)Rec.ExtrudeCircle(
-            ConstructBasisXZ({ X0 + Gx, Y0 - 0.118 - 0.088, ZOptic + Gz }),
-            0.0,
-            0.0,
-            0.0024,
-            0.038,
-            FeatureCombination::Difference,
-            FocusRingKey,
-            "CinemaCamera.FocusGearFlute");
-    }
-    Rec.LabelAndStyleBody(GearRingsKey, "IrisGearRing", "TurnedBrass");
-    Rec.LabelAndStyleBody(FocusRingKey, "FocusGearRing", "VulcanRubber");
-
-    // 6. Multi-Coated Convex Optical Front Glass Element (Revolved optical meniscus seated in barrel throat)
-    std::string OpticGlassKey = Rec.RevolveMeridian(
-        LensMeridianPlane,
-        {
-            { 0.000, +0.129 },
-            { 0.042, +0.129 },
-            { 0.042, +0.141 },
-            { 0.028, +0.147 },
-            { 0.000, +0.149 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.FrontOpticalElement");
-    Rec.LabelAndStyleBody(OpticGlassKey, "FrontGlassOptic", "SteelBlue");
-
-    // 7. Carbon-Fibre Tapered Matte Box Shroud: coplanar-free XZ x YZ draft frustum Intersection minus inner cavity + hinged Top Glare Visor
-    std::string MatteBoxKey = Rec.ExtrudeClosedPolyline(
-        ConstructBasisXY({ X0, Y0, ZOptic - 0.110 }),
-        {
-            { -0.068, -0.285 },
-            { +0.068, -0.285 },
-            { +0.136, -0.376 },
-            { -0.136, -0.376 },
-        },
-        0.0,
-        SketchCornerShape::Fillet,
-        0.220,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.MatteBoxHorizontalTaper");
-    // Extend Y bounds by 8 mm past [-0.376, -0.285] along the exact draft slope so front/rear endcaps are never coplanar!
-    (void)Rec.ExtrudeClosedPolyline(
-        ConstructBasisYZ({ X0 - 0.155, Y0, ZOptic }),
-        {
-            { -0.277, -0.057 },
-            { -0.384, -0.095 },
-            { -0.384, +0.095 },
-            { -0.277, +0.057 },
-        },
-        0.0,
-        SketchCornerShape::Fillet,
-        0.310,
-        FeatureCombination::Intersection,
-        MatteBoxKey,
-        "CinemaCamera.MatteBoxVerticalTaper");
-
-    std::string MatteInnerKey = Rec.ExtrudeClosedPolyline(
-        ConstructBasisXY({ X0, Y0, ZOptic - 0.100 }),
-        {
-            { -0.058, -0.295 },
-            { +0.058, -0.295 },
-            { +0.126, -0.382 },
-            { -0.126, -0.382 },
-        },
-        0.0,
-        SketchCornerShape::Fillet,
-        0.200,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.MatteBoxInnerHoriz");
-    (void)Rec.ExtrudeClosedPolyline(
-        ConstructBasisYZ({ X0 - 0.145, Y0, ZOptic }),
-        {
-            { -0.287, -0.047 },
-            { -0.390, -0.085 },
-            { -0.390, +0.085 },
-            { -0.287, +0.047 },
-        },
-        0.0,
-        SketchCornerShape::Fillet,
-        0.290,
-        FeatureCombination::Intersection,
-        MatteInnerKey,
-        "CinemaCamera.MatteBoxInnerVert");
-    (void)Rec.RecordOutcome(
-        CombineSketcherBodies(Rec.Document, MatteBoxKey, { MatteInnerKey }, FeatureCombination::Difference),
-        "CinemaCamera.HollowMatteBox");
-
-    // Difference circular rear clamp opening through matte box bulkhead so prime lens sees clear through
-    (void)Rec.ExtrudeCircle(
-        ConstructBasisXZ({ X0, Y0 - 0.278, ZOptic }),
-        0.0,
-        0.0,
-        0.052,
-        0.026,
-        FeatureCombination::Difference,
-        MatteBoxKey,
-        "CinemaCamera.MatteBoxLensPort");
-    Rec.LabelAndStyleBody(MatteBoxKey, "CarbonMatteBox", "CarbonFibre");
-
-    // Articulated Top Glare Visor mounted along upper front hinge bar (centered symmetrically across X in [-0.134, +0.134])
-    const OrthonormalBasis VisorLeafPlane = ConstructCustomBasis(
-        { X0, Y0 - 0.372, ZOptic + 0.094 },
-        { 1.0, 0.0, 0.0 },
-        { 0.0, -0.91, +0.41 });
-    std::string GlareVisorKey = Rec.ExtrudeClosedPolyline(
-        VisorLeafPlane,
-        {
-            { -0.134, 0.000 },
-            { +0.134, 0.000 },
-            { +0.156, 0.102 },
-            { -0.156, 0.102 },
-        },
-        0.006,
-        SketchCornerShape::Fillet,
-        0.0045,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.TopGlareVisor");
-    Rec.LabelAndStyleBody(GlareVisorKey, "TopGlareVisor", "CarbonFibre");
-
-    // 8. Rear V-Mount Cinema Battery Pack (ribbed housing + D-Tap counterbore)
-    std::string BatteryKey = Rec.ExtrudeCenteredRect(
-        ConstructBasisXY({ X0, Y0 + 0.156, Z0 + 0.036 }),
-        0.0,
-        0.0,
-        0.106,
-        0.062,
-        0.010,
-        SketchCornerShape::Fillet,
-        0.134,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.BatteryPack");
-    for (int Rib = 0; Rib < 3; ++Rib)
-    {
-        const double RibZ = Z0 + 0.064 + double(Rib) * 0.028;
-        (void)Rec.ExtrudeCenteredRect(
-            ConstructBasisXZ({ X0, Y0 + 0.192, RibZ }),
-            0.0,
-            0.0,
-            0.084,
-            0.010,
-            0.002,
-            SketchCornerShape::Fillet,
-            0.010,
-            FeatureCombination::Difference,
-            BatteryKey,
-            "CinemaCamera.BatteryGripGroove");
-    }
-    Rec.LabelAndStyleBody(BatteryKey, "VMountBatteryPack", "SatinPlastic");
-
-    // 9. Articulated 5.5" SDI Field Monitor + OLED Screen + Red Tally Optic
-    const OrthonormalBasis ArmPlane = ConstructCustomBasis(
-        { X0 - 0.036, Y0 - 0.035, Z0 + 0.180 },
-        { -1.0, 0.0, 0.0 },
-        { 0.0, 0.0, 1.0 });
-    std::string MonitorArmKey = Rec.SweepBentPipe(
-        ArmPlane,
-        {
-            { 0.0, 0.0 },
-            { 0.0, 0.042 },
-            { 0.092, 0.042 },
-            { 0.092, 0.068 },
-        },
-        0.014,
-        0.0065,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.MonitorSupportArm");
-    Rec.LabelAndStyleBody(MonitorArmKey, "MonitorSupportArm", "ClassAChrome");
-
-    const OrthonormalBasis MonPlane = ConstructCustomBasis(
-        { X0 - 0.128, Y0 - 0.035, Z0 + 0.278 },
-        { 1.0, 0.25, 0.0 },
-        { 0.0, 0.0, 1.0 });
-    std::string MonitorBodyKey = Rec.ExtrudeCenteredRect(
-        MonPlane,
-        0.0,
-        0.0,
-        0.148,
-        0.092,
-        0.008,
-        SketchCornerShape::Fillet,
-        0.020,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.FieldMonitorHousing");
-    // Recessed screen bezel pocket facing the operator (+Y side of MonPlane -> ZAxis points ~ -Y, so cut from back face +Y)
-    OrthonormalBasis MonScreenCutPlane = MonPlane;
-    MonScreenCutPlane.Origin           = MonPlane.Origin - MonPlane.ZAxis * 0.003;
-    (void)Rec.ExtrudeCenteredRect(
-        MonScreenCutPlane,
-        0.0,
-        0.0,
-        0.132,
-        0.076,
-        0.004,
-        SketchCornerShape::Fillet,
-        0.007,
-        FeatureCombination::Difference,
-        MonitorBodyKey,
-        "CinemaCamera.MonitorBezelPocket");
-    Rec.LabelAndStyleBody(MonitorBodyKey, "FieldMonitorHousing", "GunmetalAnodized");
-
-    OrthonormalBasis MonPanelPlane = MonPlane;
-    MonPanelPlane.Origin           = MonPlane.Origin + MonPlane.ZAxis * 0.003;
-    std::string MonitorScreenKey   = Rec.ExtrudeCenteredRect(
-        MonPanelPlane,
-        0.0,
-        0.0,
-        0.130,
-        0.074,
-        0.003,
-        SketchCornerShape::Fillet,
-        0.003,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.OledDisplayPanel");
-    Rec.LabelAndStyleBody(MonitorScreenKey, "OledDisplayPanel", "CarFlakeBlue");
-
-    // Front Ruby Tally Bar on top-left of matte box / chassis
-    std::string TallyKey = Rec.ExtrudeCenteredRect(
-        ConstructBasisXZ({ X0 - 0.056, Y0 - 0.100, Z0 + 0.162 }),
-        0.0,
-        0.0,
-        0.022,
-        0.009,
-        0.003,
-        SketchCornerShape::Fillet,
-        0.012,
-        FeatureCombination::Separate,
-        {},
-        "CinemaCamera.RecordTallyOptic");
-    Rec.LabelAndStyleBody(TallyKey, "RecordTallyOptic", "CarFlakeRuby");
-}
-
-//------------------------------------------------------------------------------------------------------------------------
-//                          2. FLUID-HEAD BOWL CINEMA TRIPOD (SPIDER + TWIN LEGS + SPREADER + HEAD)
-//------------------------------------------------------------------------------------------------------------------------
-
-void PopulateFluidHeadSubassembly(EquipmentBuildRecorder& Rec, Vector3 BowlOrigin)
-{
-    const double X0 = BowlOrigin.X;
-    const double Y0 = BowlOrigin.Y;
-    const double Z0 = BowlOrigin.Z; // Bowl seat at Z0; top of quick-release dovetail plate at Z0 + 0.140 m
-
-    // 1. Revolved 100mm Half-Ball Bowl Base & Pan Drum + Tie-Down Shaft underneath
-    const OrthonormalBasis VertRevPlane = ConstructCustomBasis(
-        { X0, Y0, Z0 },
-        { 1.0, 0.0, 0.0 },
-        { 0.0, 0.0, 1.0 });
-    std::string BowlDrumKey = Rec.RevolveMeridian(
-        VertRevPlane,
-        {
-            { 0.000, -0.078 },
-            { 0.022, -0.078 },
-            { 0.022, -0.048 },
-            { 0.014, -0.048 },
-            { 0.014, -0.022 },
-            { 0.048, -0.004 },
-            { 0.062, +0.014 },
-            { 0.062, +0.036 },
-            { 0.000, +0.036 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "FluidHead.BowlPanDrum");
-    Rec.LabelAndStyleBody(BowlDrumKey, "BowlPanBase", "CncAluminium");
-
-    // 2. Boolean U-Fork Fluid Head Housing: rounded block minus central tilt cradle cutout + side drag dial recesses
-    std::string HeadForkKey = Rec.ExtrudeCenteredRect(
-        ConstructBasisXY({ X0, Y0, Z0 + 0.032 }),
-        0.0,
-        0.0,
-        0.146,
-        0.124,
-        0.018,
-        SketchCornerShape::Fillet,
-        0.094,
-        FeatureCombination::Separate,
-        {},
-        "FluidHead.UForkBlock");
-    // Subtract central U-cradle channel so left/right fluid-damping towers form a true one-piece U-yoke
-    (void)Rec.ExtrudeCenteredRect(
-        ConstructBasisXY({ X0, Y0, Z0 + 0.064 }),
-        0.0,
-        0.0,
-        0.074,
-        0.140,
-        0.008,
-        SketchCornerShape::Fillet,
-        0.070,
-        FeatureCombination::Difference,
-        HeadForkKey,
-        "FluidHead.UCradleCutout");
-    // Side fluid-drag dial recesses via Compound Counterbore on +X and -X towers
-    (void)Rec.MachineCompoundCutter(
-        SketcherCompoundCutterCategory::Counterbore,
-        HeadForkKey,
-        ConstructBasisYZ({ X0 + 0.073, Y0, Z0 + 0.092 }),
-        0.026,
-        0.006,
-        0.012,
-        0.010,
-        0.0,
-        "FluidHead.RightDragDialPocket");
-    Rec.LabelAndStyleBody(HeadForkKey, "FluidHeadHousing", "GunmetalAnodized");
-
-    // 3. Brass Fluid-Drag & Tilt Lock Dials on side of fluid head
-    const OrthonormalBasis SideDialPlane = ConstructCustomBasis(
-        { X0 - 0.071, Y0, Z0 + 0.092 },
-        { 0.0, 1.0, 0.0 },
-        { -1.0, 0.0, 0.0 });
-    std::string DragKnobKey = Rec.RevolveMeridian(
-        SideDialPlane,
-        {
-            { 0.000, 0.000 },
-            { 0.028, 0.000 },
-            { 0.028, 0.012 },
-            { 0.020, 0.016 },
-            { 0.020, 0.024 },
-            { 0.000, 0.024 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "FluidHead.BrassDragDial");
-    Rec.LabelAndStyleBody(DragKnobKey, "FluidDragDial", "TurnedBrass");
-
-    // 4. Tilt Platform + Machined Dovetail Mounting Plate (top sits at Z0 + 0.140 m!)
-    std::string BridgePlateKey = Rec.ExtrudeCenteredRect(
-        ConstructBasisXY({ X0, Y0, Z0 + 0.114 }),
-        0.0,
-        0.0,
-        0.116,
-        0.188,
-        0.008,
-        SketchCornerShape::Chamfer,
-        0.026,
-        FeatureCombination::Separate,
-        {},
-        "FluidHead.DovetailBridgePlate");
-    // Machine central weight-relief slot in top face without changing Z0 + 0.140 outer rail height
-    (void)Rec.ExtrudeSlot(
-        ConstructBasisXY({ X0, Y0, Z0 + 0.142 }),
-        { 0.0, -0.058 },
-        { 0.0, +0.058 },
-        0.016,
-        -0.010,
-        FeatureCombination::Difference,
-        BridgePlateKey,
-        "FluidHead.BridgeTieSlot");
-    Rec.LabelAndStyleBody(BridgePlateKey, "DovetailBridgePlate", "ClassAChrome");
-
-    // 5. Ergonomic Swept Pan Bar Arm + Rubber Operator Grip (extends toward +Y operator side and downward)
-    const OrthonormalBasis PanBarPlane = ConstructCustomBasis(
-        { X0 + 0.074, Y0 + 0.020, Z0 + 0.104 },
-        { 0.22, 0.975, 0.0 },
-        { 0.0, 0.0, -1.0 });
-    std::string PanBarKey = Rec.SweepBentPipe(
-        PanBarPlane,
-        {
-            { 0.000, 0.000 },
-            { 0.115, 0.025 },
-            { 0.265, 0.155 },
-            { 0.345, 0.240 },
-        },
-        0.045,
-        0.0085,
-        FeatureCombination::Separate,
-        {},
-        "FluidHead.PanBarPipe");
-    Rec.LabelAndStyleBody(PanBarKey, "PanBarArm", "VulcanRubber");
-}
-
-void ConstructFluidHeadTripodImpl(EquipmentBuildRecorder& Rec)
-{
-    constexpr double CrownZ      = 1.240;
-    constexpr double SinSpread   = 0.3907311284892737; // sin(23 deg)
-    constexpr double CosSpread   = 0.9205048534524404; // cos(23 deg)
-    constexpr double HingeR      = 0.082;
-    constexpr double UpperLen    = 0.680;
-    constexpr double LowerLen    = 0.675; // Reaches Z = 0.018 rubber foot pad
-
-    // 1. Cast 3-Lobe Magnesium Spider Bowl Crown: rounded 3-sided polygon + central conical 100mm bowl bore + 3 clevis slots
-    std::string SpiderKey = Rec.ExtrudeRegularPolygon(
-        ConstructBasisXY({ 0.0, 0.0, CrownZ - 0.044 }),
-        0.0,
-        0.0,
-        0.122,
-        3,
-        HalfPi,
-        0.026,
-        0.048,
-        FeatureCombination::Separate,
-        {},
-        "Tripod.SpiderCrownTriBlock");
-
-    // Subtract conical 100mm bowl seat through center of spider crown via revolved cutter!
-    const OrthonormalBasis CrownRevPlane = ConstructCustomBasis(
-        { 0.0, 0.0, CrownZ - 0.048 },
-        { 1.0, 0.0, 0.0 },
-        { 0.0, 0.0, 1.0 });
-    (void)Rec.RevolveMeridian(
-        CrownRevPlane,
-        {
-            { 0.000, 0.000 },
-            { 0.036, 0.000 },
-            { 0.036, 0.018 },
-            { 0.056, 0.056 },
-            { 0.000, 0.056 },
-        },
-        TwoPiValue,
-        FeatureCombination::Difference,
-        SpiderKey,
-        "Tripod.ConicalBowlSeatBore");
-
-    // Subtract 3 radial leg-hinge clevis slots at 90°, 210°, 330°
-    for (int LegIdx = 0; LegIdx < 3; ++LegIdx)
-    {
-        const double Azimuth = HalfPi + double(LegIdx) * (TwoPiValue / 3.0);
-        const Vector3 RadDir { std::cos(Azimuth), std::sin(Azimuth), 0.0 };
-        const Vector3 TanDir { -std::sin(Azimuth), std::cos(Azimuth), 0.0 };
-        const OrthonormalBasis SlotPlane = ConstructCustomBasis(
-            RadDir * (HingeR + 0.010) + Vector3{ 0.0, 0.0, CrownZ - 0.048 },
-            RadDir,
-            TanDir);
-        (void)Rec.ExtrudeCenteredRect(
-            SlotPlane,
-            0.0,
-            0.0,
-            0.052,
-            0.028,
-            0.004,
-            SketchCornerShape::Fillet,
-            0.036,
-            FeatureCombination::Difference,
-            SpiderKey,
-            "Tripod.LegClevisSlot");
-    }
-    Rec.LabelAndStyleBody(SpiderKey, "SpiderBowlCrown", "GunmetalAnodized");
-
-    // 2. Three Twin-Tube Carbon Legs + Cam-Lock Clamps + Splayed Rubber Feet on Z = 0
-    for (int LegIdx = 0; LegIdx < 3; ++LegIdx)
-    {
-        const double Azimuth = HalfPi + double(LegIdx) * (TwoPiValue / 3.0);
-        const Vector3 RadDir { std::cos(Azimuth), std::sin(Azimuth), 0.0 };
-        const Vector3 TanDir { -std::sin(Azimuth), std::cos(Azimuth), 0.0 };
-        // Leg axis points downward and radially outward from hinge point
-        const Vector3 HingePt        = RadDir * HingeR + Vector3{ 0.0, 0.0, CrownZ - 0.022 };
-        const Vector3 LegDir         = Normalize(RadDir * SinSpread + Vector3{ 0.0, 0.0, -CosSpread });
-        const Vector3 LegInPlanePerp = Normalize(Cross(LegDir, TanDir));
-
-        // Leg cross-section plane perpendicular to LegDir (TanDir x (LegDir x TanDir) = +LegDir!)
-        const OrthonormalBasis LegPlane = ConstructCustomBasis(HingePt, TanDir, LegInPlanePerp);
-
-        // Upper hinge bridge yoke + twin Ø18mm carbon tubes + mid cam-lock clamp fused into one rigid upper leg body!
-        std::string LegBodyKey = Rec.ExtrudeCenteredRect(
-            LegPlane,
-            0.0,
-            0.0,
-            0.068,
-            0.028,
-            0.007,
-            SketchCornerShape::Fillet,
-            0.036,
-            FeatureCombination::Separate,
-            {},
-            "Tripod.UpperHingeBridge");
-        for (const double TubeOffsetU : { -0.021, +0.021 })
-        {
-            (void)Rec.ExtrudeCircle(
-                LegPlane,
-                TubeOffsetU,
-                0.0,
-                0.0095,
-                UpperLen,
-                FeatureCombination::Union,
-                LegBodyKey,
-                "Tripod.UpperTwinCarbonTube");
-        }
-
-        // Mid-stage cam-lock collar at UpperLen - 0.030
-        OrthonormalBasis MidPlane = LegPlane;
-        MidPlane.Origin           = HingePt + LegDir * (UpperLen - 0.032);
-        (void)Rec.ExtrudeCenteredRect(
-            MidPlane,
-            0.0,
-            0.0,
-            0.072,
-            0.032,
-            0.008,
-            SketchCornerShape::Fillet,
-            0.044,
-            FeatureCombination::Union,
-            LegBodyKey,
-            "Tripod.MidStageClampCollar");
-
-        // Single Ø20mm lower telescopic tube extending down to foot pad
-        OrthonormalBasis LowerPlane = LegPlane;
-        LowerPlane.Origin           = HingePt + LegDir * UpperLen;
-        (void)Rec.ExtrudeCircle(
-            LowerPlane,
-            0.0,
-            0.0,
-            0.011,
-            LowerLen,
-            FeatureCombination::Union,
-            LegBodyKey,
-            "Tripod.LowerTelescopicTube");
-        Rec.LabelAndStyleBody(LegBodyKey, "CarbonTwinLeg" + std::to_string(LegIdx + 1), "CarbonFibre");
-
-        // Flat vulcanized rubber foot pad sitting flush on studio floor Z = 0
-        const Vector3 FootTouchPt = HingePt + LegDir * (UpperLen + LowerLen);
-        const OrthonormalBasis FootRevPlane = ConstructCustomBasis(
-            { FootTouchPt.X, FootTouchPt.Y, 0.0 },
-            { 1.0, 0.0, 0.0 },
-            { 0.0, 0.0, 1.0 });
-        std::string FootPadKey = Rec.RevolveMeridian(
-            FootRevPlane,
-            {
-                { 0.000, 0.000 },
-                { 0.038, 0.000 },
-                { 0.034, 0.014 },
-                { 0.016, 0.022 },
-                { 0.016, 0.034 },
-                { 0.000, 0.034 },
-            },
-            TwoPiValue,
-            FeatureCombination::Separate,
-            {},
-            "Tripod.VulcanRubberFootPad");
-        Rec.LabelAndStyleBody(FootPadKey, "RubberFootPad" + std::to_string(LegIdx + 1), "VulcanRubber");
-    }
-
-    // 3. Mid-Level Telescopic Spreader Star (central hub ring + 3 slotted aluminum arms at Z_mid)
-    const Vector3 SampleMidPt = Vector3{ 0.0, 1.0, 0.0 } * (HingeR + SinSpread * (UpperLen - 0.010)) +
-                                Vector3{ 0.0, 0.0, CrownZ - 0.022 - CosSpread * (UpperLen - 0.010) };
-    const double SpreaderZ    = SampleMidPt.Z;
-    const double SpreaderSpan = std::hypot(SampleMidPt.X, SampleMidPt.Y) - 0.018;
-
-    std::string SpreaderKey = Rec.ExtrudeCircle(
-        ConstructBasisXY({ 0.0, 0.0, SpreaderZ - 0.012 }),
-        0.0,
-        0.0,
-        0.042,
-        0.024,
-        FeatureCombination::Separate,
-        {},
-        "Tripod.SpreaderCenterHub");
-    for (int LegIdx = 0; LegIdx < 3; ++LegIdx)
-    {
-        const double Azimuth = HalfPi + double(LegIdx) * (TwoPiValue / 3.0);
-        const Vector3 RadDir { std::cos(Azimuth), std::sin(Azimuth), 0.0 };
-        const Vector3 TanDir { -std::sin(Azimuth), std::cos(Azimuth), 0.0 };
-        const OrthonormalBasis ArmPlane = ConstructCustomBasis(
-            { 0.0, 0.0, SpreaderZ - 0.008 },
-            RadDir,
-            TanDir);
-        (void)Rec.ExtrudeCenteredRect(
-            ArmPlane,
-            0.5 * (0.026 + SpreaderSpan),
-            0.0,
-            SpreaderSpan - 0.026,
-            0.022,
-            0.004,
-            SketchCornerShape::Fillet,
-            0.016,
-            FeatureCombination::Union,
-            SpreaderKey,
-            "Tripod.SpreaderArm");
-        // Weight-relief slot in each spreader arm
-        const OrthonormalBasis CutPlane = ConstructCustomBasis(
-            { 0.0, 0.0, SpreaderZ - 0.012 },
-            RadDir,
-            TanDir);
-        (void)Rec.ExtrudeSlot(
-            CutPlane,
-            { 0.072, 0.0 },
-            { SpreaderSpan - 0.042, 0.0 },
-            0.0045,
-            0.024,
-            FeatureCombination::Difference,
-            SpreaderKey,
-            "Tripod.SpreaderWeightSlot");
-    }
-    // Center pull-ring bore
-    (void)Rec.ExtrudeCircle(
-        ConstructBasisXY({ 0.0, 0.0, SpreaderZ - 0.016 }),
-        0.0,
-        0.0,
-        0.016,
-        0.032,
-        FeatureCombination::Difference,
-        SpreaderKey,
-        "Tripod.SpreaderRingBore");
-    Rec.LabelAndStyleBody(SpreaderKey, "MidLevelSpreader", "CncAluminium");
-
-    // 4. Populate 100mm Bowl Fluid Head atop CrownZ (dovetail bridge plate top lands at Z = 1.380 m)
-    PopulateFluidHeadSubassembly(Rec, { 0.0, 0.0, CrownZ });
-}
-
-//------------------------------------------------------------------------------------------------------------------------
-//                      3. STRAIGHT MODULAR DOLLY TRACK (2.40 M, TWIN Ø38MM RAILS, SADDLE CROSS-TIES)
-//------------------------------------------------------------------------------------------------------------------------
-
-void PopulateStraightDollyTrackSubassembly(EquipmentBuildRecorder& Rec, Vector3 TrackCenter)
-{
-    constexpr double HalfGauge   = 0.310;
-    constexpr double RailRadius  = 0.019;
-    constexpr double RailZ       = 0.068;
-    constexpr double HalfLength  = 1.200;
-
-    const double X0 = TrackCenter.X;
-    const double Y0 = TrackCenter.Y;
-    const double Z0 = TrackCenter.Z;
-
-    // 1. Precision Twin Stainless-Steel Tubular Rails: revolved hollow tubes with integral stepped male alignment spigots
-    for (int Side = 0; Side < 2; ++Side)
-    {
-        const double RailX = X0 + (Side == 0 ? -HalfGauge : +HalfGauge);
-        const OrthonormalBasis RailRevPlane = ConstructCustomBasis(
-            { RailX, Y0 + HalfLength, Z0 + RailZ },
-            { 1.0, 0.0, 0.0 },
-            { 0.0, -1.0, 0.0 });
-        // Single revolved meridian creates hollow Ø38mm pipe + solid stepped Ø24mm male end spigot at Y0 - HalfLength!
-        std::string RailKey = Rec.RevolveMeridian(
-            RailRevPlane,
-            {
-                { 0.012, 0.000 },
-                { RailRadius, 0.000 },
-                { RailRadius, 2.0 * HalfLength },
-                { 0.012, 2.0 * HalfLength },
-                { 0.012, 2.0 * HalfLength + 0.038 },
-                { 0.005, 2.0 * HalfLength + 0.042 },
-                { 0.005, 2.0 * HalfLength - 0.030 },
-                { 0.012, 2.0 * HalfLength - 0.030 },
-            },
-            TwoPiValue,
-            FeatureCombination::Separate,
-            {},
-            "StraightTrack.PrecisionStainlessRail");
-        Rec.LabelAndStyleBody(RailKey, Side == 0 ? "LeftStainlessRail" : "RightStainlessRail", "ClassAChrome");
-    }
-
-    // 2. Five CNC Saddle-Machined Cross-Tie Sleepers + Leveling Foot Pads
-    for (int TieIdx = 0; TieIdx < 5; ++TieIdx)
-    {
-        const double TieY = Y0 - 1.040 + double(TieIdx) * 0.520;
-
-        // Cross-tie extruded beam (Z = 0.020 .. 0.068)
-        std::string TieKey = Rec.ExtrudeCenteredRect(
-            ConstructBasisXY({ X0, TieY, Z0 + 0.020 }),
-            0.0,
-            0.0,
-            0.760,
-            0.064,
-            0.008,
-            SketchCornerShape::Chamfer,
-            0.048,
-            FeatureCombination::Separate,
-            {},
-            "StraightTrack.CrossTieBeam");
-
-        // Machine twin semicircular Ø39mm rail saddle cradles into the top of the cross-tie!
-        for (const double SaddleX : { -HalfGauge, +HalfGauge })
-        {
-            (void)Rec.ExtrudeCircle(
-                ConstructBasisXZ({ X0 + SaddleX, TieY + 0.040, Z0 + RailZ }),
-                0.0,
-                0.0,
-                RailRadius + 0.0008,
-                0.080,
-                FeatureCombination::Difference,
-                TieKey,
-                "StraightTrack.RailSaddleCradle");
-        }
-
-        // Machine 2 web weight-relief pockets in the cross-tie span between rails
-        for (const double PocketX : { -0.130, +0.130 })
-        {
-            (void)Rec.ExtrudeSlot(
-                ConstructBasisXY({ X0, TieY, Z0 + 0.070 }),
-                { PocketX - 0.055, 0.0 },
-                { PocketX + 0.055, 0.0 },
-                0.015,
-                -0.024,
-                FeatureCombination::Difference,
-                TieKey,
-                "StraightTrack.TieLighteningPocket");
-        }
-        Rec.LabelAndStyleBody(TieKey, "MachinedCrossTie" + std::to_string(TieIdx + 1), "GunmetalAnodized");
-
-        // Twin vulcanized floor leveling discs under outer ends of each sleeper (flush on Z = Z0)
-        for (int FootSide = 0; FootSide < 2; ++FootSide)
-        {
-            const double FootX = X0 + (FootSide == 0 ? -0.320 : +0.320);
-            const OrthonormalBasis FootPlane = ConstructCustomBasis(
-                { FootX, TieY, Z0 },
-                { 1.0, 0.0, 0.0 },
-                { 0.0, 0.0, 1.0 });
-            std::string FootKey = Rec.RevolveMeridian(
-                FootPlane,
-                {
-                    { 0.000, 0.000 },
-                    { 0.036, 0.000 },
-                    { 0.032, 0.012 },
-                    { 0.014, 0.014 },
-                    { 0.014, 0.024 },
-                    { 0.000, 0.024 },
-                },
-                TwoPiValue,
-                FeatureCombination::Separate,
-                {},
-                "StraightTrack.LevelingFootPad");
-            Rec.LabelAndStyleBody(
-                FootKey,
-                "LevelingPad" + std::to_string(TieIdx * 2 + FootSide + 1),
-                "VulcanRubber");
-        }
-    }
-}
-
-//------------------------------------------------------------------------------------------------------------------------
-//                  4. CURVED CAR-REVEAL DOLLY TRACK (45° PARTIAL-TORUS REVOLVED RAILS, R = 3.20 M)
-//------------------------------------------------------------------------------------------------------------------------
-
-void PopulateCurvedDollyTrackSubassembly(EquipmentBuildRecorder& Rec, Vector3 TangentStartOrigin)
-{
-    // Starts tangent at TangentStartOrigin with rails at X = Origin.X ± 0.310 m, curving +X/-Y around CurveCenter!
-    constexpr double CurveRadius = 3.200;
-    constexpr double HalfGauge   = 0.310;
-    constexpr double RailRadius  = 0.019;
-    constexpr double RailZ       = 0.068;
-    constexpr double ArcAngle    = 45.0 * DegToRad;
-
-    const Vector3 CurveCenter {
-        TangentStartOrigin.X + CurveRadius,
-        TangentStartOrigin.Y,
-        TangentStartOrigin.Z + RailZ,
-    };
-
-    // Meridian plane at CurveCenter:
-    // Sketch +X points from CurveCenter toward TangentStartOrigin (-WorldX), Sketch +Y points +WorldZ.
-    // Right-hand cross: SketchX (-X) x SketchY (+Z) = +WorldY!
-    // Revolving around Sketch +Y (+WorldZ) by +45° sweeps from (-X, 0) toward (-X cos45, -Y sin45) — forward into -Y!
-    const OrthonormalBasis ArcMeridianPlane = ConstructCustomBasis(
-        CurveCenter,
-        { -1.0, 0.0, 0.0 },
-        { 0.0, 0.0, 1.0 });
-
-    // 1. Inner (R = 2.890 m) & Outer (R = 3.510 m) 45-degree Revolved Partial-Torus Stainless Rails!
-    const double Radii[2] = { CurveRadius - HalfGauge, CurveRadius + HalfGauge };
-    for (int RailIdx = 0; RailIdx < 2; ++RailIdx)
-    {
-        std::string CurvedRailKey = Rec.RevolveCircleSection(
-            ArcMeridianPlane,
-            Radii[RailIdx],
-            0.0,
-            RailRadius,
-            ArcAngle,
-            FeatureCombination::Separate,
-            {},
-            "CurvedTrack.PartialTorusRail");
-        Rec.LabelAndStyleBody(
-            CurvedRailKey,
-            RailIdx == 0 ? "InnerCurvedStainlessRail" : "OuterCurvedStainlessRail",
-            "ClassAChrome");
-    }
-
-    // 2. Five Radially Oriented Saddle-Machined Cross-Tie Sleepers + Leveling Feet along the 45° arc
-    for (int TieIdx = 0; TieIdx < 5; ++TieIdx)
-    {
-        const double Theta = (4.5 + double(TieIdx) * 9.0) * DegToRad;
-        // Radial unit vector from CurveCenter into the track at angle Theta
-        const Vector3 RadialOut { -std::cos(Theta), -std::sin(Theta), 0.0 };
-        const Vector3 TangentFwd { std::sin(Theta), -std::cos(Theta), 0.0 };
-        const Vector3 TieCenter = Vector3{ CurveCenter.X, CurveCenter.Y, TangentStartOrigin.Z } + RadialOut * CurveRadius;
-
-        const OrthonormalBasis TieXYPlane = ConstructCustomBasis(
-            TieCenter + Vector3{ 0.0, 0.0, 0.020 },
-            RadialOut,
-            TangentFwd);
-        std::string TieKey = Rec.ExtrudeCenteredRect(
-            TieXYPlane,
-            0.0,
-            0.0,
-            0.760,
-            0.064,
-            0.008,
-            SketchCornerShape::Chamfer,
-            0.048,
-            FeatureCombination::Separate,
-            {},
-            "CurvedTrack.RadialCrossTie");
-
-        // Machine semicircular Ø39.6mm rail saddle cradles perpendicular to local rail tangent!
-        for (const double GaugeOffset : { -HalfGauge, +HalfGauge })
-        {
-            const Vector3 SaddleOrigin = TieCenter + RadialOut * GaugeOffset + TangentFwd * (-0.040) + Vector3{ 0.0, 0.0, RailZ };
-            const OrthonormalBasis SaddlePlane = ConstructCustomBasis(
-                SaddleOrigin,
-                RadialOut,
-                { 0.0, 0.0, 1.0 }); // ZAxis = RadialOut x +Z = -TangentFwd? Wait: (-cos,-sin,0) x (0,0,1) = (-sin, cos, 0) = -TangentFwd -> extrude -0.080 or flip!
-            (void)Rec.ExtrudeCircle(
-                SaddlePlane,
-                0.0,
-                0.0,
-                RailRadius + 0.0012,
-                -0.080,
-                FeatureCombination::Difference,
-                TieKey,
-                "CurvedTrack.RadialRailSaddle");
-        }
-
-        // Central lightening slot in radial sleeper
-        OrthonormalBasis TieTopPlane = TieXYPlane;
-        TieTopPlane.Origin.Z         = TangentStartOrigin.Z + 0.070;
-        (void)Rec.ExtrudeSlot(
-            TieTopPlane,
-            { -0.145, 0.0 },
-            { +0.145, 0.0 },
-            0.015,
-            -0.024,
-            FeatureCombination::Difference,
-            TieKey,
-            "CurvedTrack.RadialTiePocket");
-        Rec.LabelAndStyleBody(TieKey, "RadialCrossTie" + std::to_string(TieIdx + 1), "GunmetalAnodized");
-
-        // Leveling feet at inner & outer ends of radial sleeper
-        for (int FootSide = 0; FootSide < 2; ++FootSide)
-        {
-            const Vector3 FootPos = TieCenter + RadialOut * (FootSide == 0 ? -0.320 : +0.320);
-            const OrthonormalBasis FootPlane = ConstructCustomBasis(
-                FootPos,
-                { 1.0, 0.0, 0.0 },
-                { 0.0, 0.0, 1.0 });
-            std::string FootKey = Rec.RevolveMeridian(
-                FootPlane,
-                {
-                    { 0.000, 0.000 },
-                    { 0.036, 0.000 },
-                    { 0.032, 0.012 },
-                    { 0.014, 0.014 },
-                    { 0.014, 0.024 },
-                    { 0.000, 0.024 },
-                },
-                TwoPiValue,
-                FeatureCombination::Separate,
-                {},
-                "CurvedTrack.LevelingFootPad");
-            Rec.LabelAndStyleBody(
-                FootKey,
-                "CurvedLevelingPad" + std::to_string(TieIdx * 2 + FootSide + 1),
-                "VulcanRubber");
-        }
-    }
-}
-
-//------------------------------------------------------------------------------------------------------------------------
-//           5. TRACK DOLLY CARRIAGE (MILLED DECK + 4 BOGIE TRUCKS + 16 GROOVED WHEELS + BAZOOKA + PUSH BAR)
-//------------------------------------------------------------------------------------------------------------------------
-
-void PopulateTrackDollyCarriageSubassembly(EquipmentBuildRecorder& Rec, Vector3 CarriageOrigin)
-{
-    constexpr double HalfGauge  = 0.310;
-    constexpr double RailZ      = 0.068;
-    constexpr double DeckLowZ   = 0.146;
-    constexpr double DeckThick  = 0.038;
-    constexpr double DeckTopZ   = DeckLowZ + DeckThick; // 0.184 m
-
-    const double X0 = CarriageOrigin.X;
-    const double Y0 = CarriageOrigin.Y;
-    const double Z0 = CarriageOrigin.Z;
-
-    // 1. Heavy CNC-Machined Octagonal Platform Deck + Mitchell Bore + 4 Anti-Slip Pockets + 4 Swivel Bolsters
-    std::string DeckKey = Rec.ExtrudeCenteredRect(
-        ConstructBasisXY({ X0, Y0, Z0 + DeckLowZ }),
-        0.0,
-        0.0,
-        0.780,
-        0.900,
-        0.085,
-        SketchCornerShape::Chamfer,
-        DeckThick,
-        FeatureCombination::Separate,
-        {},
-        "DollyCarriage.PlatformDeckSlab");
-
-    // Union 4 corner bogie swivel bolsters underneath deck (Z = 0.118 .. 0.152)
-    for (const double Bx : { -HalfGauge, +HalfGauge })
-    {
-        for (const double By : { -0.320, +0.320 })
-        {
-            (void)Rec.ExtrudeCircle(
-                ConstructBasisXY({ X0 + Bx, Y0 + By, Z0 + 0.118 }),
-                0.0,
-                0.0,
-                0.044,
-                0.034,
-                FeatureCombination::Union,
-                DeckKey,
-                "DollyCarriage.BogieSwivelBolster");
-        }
-    }
-
-    // Machine central Mitchell receiver through-bore
-    (void)Rec.ExtrudeCircle(
-        ConstructBasisXY({ X0, Y0, Z0 + DeckLowZ - 0.004 }),
-        0.0,
-        0.0,
-        0.046,
-        DeckThick + 0.008,
-        FeatureCombination::Difference,
-        DeckKey,
-        "DollyCarriage.MitchellCenterBore");
-
-    // Machine 4 recessed anti-slip operator foot pockets in top of deck
-    for (const double Px : { -0.215, +0.215 })
-    {
-        for (const double Py : { -0.210, +0.210 })
-        {
-            (void)Rec.ExtrudeCenteredRect(
-                ConstructBasisXY({ X0 + Px, Y0 + Py, Z0 + DeckTopZ + 0.003 }),
-                0.0,
-                0.0,
-                0.195,
-                0.260,
-                0.018,
-                SketchCornerShape::Fillet,
-                -0.011,
-                FeatureCombination::Difference,
-                DeckKey,
-                "DollyCarriage.AntiSlipDeckPocket");
-        }
-    }
-
-    // Machine left & right grip tie-down carry slots
-    for (const double SideX : { -0.345, +0.345 })
-    {
-        (void)Rec.ExtrudeSlot(
-            ConstructBasisXY({ X0 + SideX, Y0, Z0 + DeckTopZ + 0.004 }),
-            { 0.0, -0.110 },
-            { 0.0, +0.110 },
-            0.014,
-            -(DeckThick + 0.008),
-            FeatureCombination::Difference,
-            DeckKey,
-            "DollyCarriage.SideCarrySlot");
-    }
-    Rec.LabelAndStyleBody(DeckKey, "DollyPlatformDeck", "GunmetalAnodized");
-
-    // 2. Four Dual-Wheel Skate Bogie Trucks + Angled Revolved V-Groove Polyurethane Track Rollers
-    // Each bogie sits at (X = ±0.310, Y = ±0.320) straddling the Z = 0.068 rail with 2 angled ±45° skate rollers!
-    int BogieOrdinal = 0;
-    for (const double Bx : { -HalfGauge, +HalfGauge })
-    {
-        for (const double By : { -0.320, +0.320 })
-        {
-            ++BogieOrdinal;
-            // Inverted-V bogie carrier block (extruded along Y from By - 0.088 to By + 0.088, Boolean V-arch cutout underneath!)
-            std::string BogieForkKey = Rec.ExtrudeClosedPolyline(
-                ConstructBasisXZ({ X0 + Bx, Y0 + By + 0.086, Z0 + RailZ }),
-                {
-                    { -0.068, +0.006 },
-                    { -0.068, +0.032 },
-                    { -0.032, +0.054 },
-                    { +0.032, +0.054 },
-                    { +0.068, +0.032 },
-                    { +0.068, +0.006 },
-                    { +0.044, -0.014 },
-                    { +0.024, +0.022 },
-                    { -0.024, +0.022 },
-                    { -0.044, -0.014 },
-                },
-                0.0,
-                SketchCornerShape::Fillet,
-                0.172,
-                FeatureCombination::Separate,
-                {},
-                "DollyCarriage.BogieTruckYoke");
-            Rec.LabelAndStyleBody(BogieForkKey, "BogieTruckYoke" + std::to_string(BogieOrdinal), "CncAluminium");
-
-            // Pair of ±45° angled revolved V-groove polyurethane skate wheels riding directly on the Ø38mm rail!
-            // Rail surface is at radial distance 0.019 m from (X0 + Bx, Z0 + RailZ); wheel groove root radius = 0.022 m -> axle at 0.042 m!
-            int RollerSideIdx = 0;
-            for (const double SideSign : { -1.0, +1.0 })
-            {
-                ++RollerSideIdx;
-                // Place tandem pair at Y = By - 0.048 and By + 0.048 -> 2 × 2 = 4 rollers per bogie (16 total!)
-                for (int Tandem = 0; Tandem < 2; ++Tandem)
-                {
-                    const double Wy        = Y0 + By + (Tandem == 0 ? -0.048 : +0.048);
-                    const Vector3 Rad45    = Normalize(Vector3{ SideSign, 0.0, 1.0 });
-                    const Vector3 AxleAxis = Normalize(Vector3{ -SideSign, 0.0, 1.0 });
-                    const Vector3 WheelCtr = Vector3{ X0 + Bx, Wy, Z0 + RailZ } + Rad45 * 0.043;
-
-                    const OrthonormalBasis WheelMeridianPlane = ConstructCustomBasis(
-                        WheelCtr,
-                        { 0.0, 1.0, 0.0 },
-                        AxleAxis);
-                    std::string WheelKey = Rec.RevolveMeridian(
-                        WheelMeridianPlane,
-                        {
-                            { 0.007, -0.013 },
-                            { 0.028, -0.013 },
-                            { 0.028, -0.006 },
-                            { 0.022,  0.000 },
-                            { 0.028, +0.006 },
-                            { 0.028, +0.013 },
-                            { 0.007, +0.013 },
-                        },
-                        TwoPiValue,
-                        FeatureCombination::Separate,
-                        {},
-                        "DollyCarriage.GroovedSkateRoller");
-                    Rec.LabelAndStyleBody(
-                        WheelKey,
-                        "SkateRoller" + std::to_string((BogieOrdinal - 1) * 4 + (RollerSideIdx - 1) * 2 + Tandem + 1),
-                        "SteelBlue");
-                }
-            }
-        }
-    }
-
-    // 3. Central Flanged Cinema Bazooka Column Riser (Z = DeckTopZ .. Z0 + 0.900 m bowl receiver!)
-    const OrthonormalBasis BazookaRevPlane = ConstructCustomBasis(
-        { X0, Y0, Z0 + DeckTopZ - 0.002 },
-        { 1.0, 0.0, 0.0 },
-        { 0.0, 0.0, 1.0 });
-    std::string BazookaOuterKey = Rec.RevolveMeridian(
-        BazookaRevPlane,
-        {
-            { 0.026, 0.000 },
-            { 0.118, 0.000 },
-            { 0.118, 0.022 },
-            { 0.064, 0.036 },
-            { 0.056, 0.036 },
-            { 0.056, 0.420 },
-            { 0.068, 0.432 },
-            { 0.068, 0.468 },
-            { 0.038, 0.468 },
-            { 0.038, 0.030 },
-            { 0.026, 0.030 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "DollyCarriage.BazookaOuterColumn");
-
-    // Machine 6 hex-socket counterbores around the bazooka mounting flange!
-    for (int Bolt = 0; Bolt < 6; ++Bolt)
-    {
-        const double Angle = TwoPiValue * double(Bolt) / 6.0;
-        const OrthonormalBasis FlangeSpot = ConstructBasisXY({
-            X0 + 0.092 * std::cos(Angle),
-            Y0 + 0.092 * std::sin(Angle),
-            Z0 + DeckTopZ + 0.020,
-        });
-        (void)Rec.MachineCompoundCutter(
-            SketcherCompoundCutterCategory::Counterbore,
-            BazookaOuterKey,
-            FlangeSpot,
-            0.009,
-            0.007,
-            0.005,
-            0.012,
-            0.0,
-            "DollyCarriage.BazookaFlangeBolt");
-    }
-    Rec.LabelAndStyleBody(BazookaOuterKey, "BazookaOuterColumn", "GunmetalAnodized");
-
-    // Telescopic Chrome Inner Riser + Top 100mm Bowl Crown Receiver (top at Z0 + 0.900 m!)
-    std::string BazookaInnerKey = Rec.RevolveMeridian(
-        BazookaRevPlane,
-        {
-            { 0.018, 0.450 },
-            { 0.042, 0.450 },
-            { 0.042, 0.672 },
-            { 0.078, 0.692 },
-            { 0.078, 0.718 },
-            { 0.054, 0.718 },
-            { 0.036, 0.684 },
-            { 0.018, 0.684 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "DollyCarriage.BazookaTelescopicCrown");
-    Rec.LabelAndStyleBody(BazookaInnerKey, "BazookaChromeRiser", "ClassAChrome");
-
-    // Turned Brass Bazooka Clamp Ring & Star Knobs
-    std::string BazookaCollarKey = Rec.RevolveMeridian(
-        BazookaRevPlane,
-        {
-            { 0.054, 0.466 },
-            { 0.074, 0.466 },
-            { 0.074, 0.494 },
-            { 0.054, 0.494 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "DollyCarriage.BazookaBrassCollar");
-    Rec.LabelAndStyleBody(BazookaCollarKey, "BazookaLockingCollar", "TurnedBrass");
-
-    // 4. Swept Rear Operator Push/Pull T-Bar Handle rising from rear (+Y) of deck!
-    const OrthonormalBasis PushPlane = ConstructCustomBasis(
-        { X0, Y0 + 0.380, Z0 + DeckTopZ - 0.004 },
-        { 1.0, 0.0, 0.0 },
-        { 0.0, 0.18, 0.9836 });
-    std::string PushBarKey = Rec.SweepBentPipe(
-        PushPlane,
-        {
-            { -0.210, 0.000 },
-            { -0.210, 0.760 },
-            { +0.210, 0.760 },
-            { +0.210, 0.000 },
-        },
-        0.048,
-        0.0135,
-        FeatureCombination::Separate,
-        {},
-        "DollyCarriage.OperatorPushBar");
-    Rec.LabelAndStyleBody(PushBarKey, "OperatorPushBar", "ClassAChrome");
-
-    // Vulcanized rubber foam grip sleeve along top crossbar of push handle
-    const Vector3 CrossbarCenter = Vector3{ X0, Y0 + 0.380, Z0 + DeckTopZ - 0.004 } +
-                                   Normalize(Vector3{ 0.0, 0.18, 0.9836 }) * 0.760;
-    const OrthonormalBasis GripRevPlane = ConstructCustomBasis(
-        CrossbarCenter + Vector3{ -0.145, 0.0, 0.0 },
-        { 0.0, 1.0, 0.0 },
-        { 1.0, 0.0, 0.0 });
-    std::string PushGripKey = Rec.RevolveMeridian(
-        GripRevPlane,
-        {
-            { 0.013, 0.000 },
-            { 0.019, 0.006 },
-            { 0.019, 0.284 },
-            { 0.013, 0.290 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "DollyCarriage.PushBarGripSleeve");
-    Rec.LabelAndStyleBody(PushGripKey, "PushBarRubberGrip", "VulcanRubber");
-}
-
-//------------------------------------------------------------------------------------------------------------------------
-//      6. ASSEMBLED TRACK CAMERA RIG (STRAIGHT + CURVED TRACK + ROLLING DOLLY + BAZOOKA + FLUID HEAD + CAMERA)
-//------------------------------------------------------------------------------------------------------------------------
-
-void ConstructAssembledTrackCameraRigImpl(EquipmentBuildRecorder& Rec)
-{
-    // Straight 2.40 m track section spanning Y in [0.000 m, +2.400 m] (centered at Y = +1.200 m)
-    PopulateStraightDollyTrackSubassembly(Rec, { 0.0, +1.200, 0.0 });
-
-    // Curved 45-degree car-reveal track section mating seamlessly at Y = 0.000 m and curving forward into -Y / +X!
-    PopulateCurvedDollyTrackSubassembly(Rec, { 0.0, 0.000, 0.0 });
-
-    // Rolling 4-bogie dolly carriage riding at Y = +0.550 m approaching the straight-to-curve transition!
-    PopulateTrackDollyCarriageSubassembly(Rec, { 0.0, +0.550, 0.0 });
-
-    // 100mm Bowl Fluid Head seated inside the Bazooka column crown at Z = 0.900 m (bridge plate top at Z = 1.040 m)
-    PopulateFluidHeadSubassembly(Rec, { 0.0, +0.550, 0.900 });
-
-    // Production Cinema Camera clamped flush atop the fluid-head dovetail bridge plate at Z = 1.040 m!
-    PopulateCinemaCameraSubassembly(Rec, { 0.0, +0.550, 1.040 });
-}
 
 //------------------------------------------------------------------------------------------------------------------------
 //                 7. BARN-DOOR HMI FRESNEL SPOTLIGHT (FINNED REVOLVED BARREL + STEPPED OPTIC + 4 LEAVES)
@@ -2594,102 +1160,138 @@ void ConstructParabolicUmbrellaImpl(EquipmentBuildRecorder& Rec)
 const std::array<ProductionEquipmentDescriptor, static_cast<std::size_t>(ProductionEquipmentOrdinal::Count)>&
 QueryProductionEquipmentDescriptors() noexcept
 {
-    static constexpr std::array<ProductionEquipmentDescriptor, static_cast<std::size_t>(ProductionEquipmentOrdinal::Count)> Descriptors {{
+    static const std::array<ProductionEquipmentDescriptor, static_cast<std::size_t>(ProductionEquipmentOrdinal::Count)> Descriptors {{
         {
             ProductionEquipmentOrdinal::CinemaCamera,
             "CinemaCamera",
             "CinemaCamera.solidarc",
-            "CNC billet camera body with Boolean louvers, revolved prime lens, hollow lofted carbon matte box, piped handle, SDI monitor",
+            "Cinema Camera",
+            "Unioned CNC chassis + dovetail/LWS base, geared cine prime, follow focus, sliding 2-stage carbon matte box, NATO handle, V-mount & rosette monitor",
             -2.12,
             0.34,
+            StudioCameras::CinemaCameraControls(),
+            StudioPalette::Channels(),
         },
         {
             ProductionEquipmentOrdinal::FluidHeadTripod,
             "FluidHeadTripod",
             "FluidHeadTripod.solidarc",
-            "3-lobe cast spider with conical 100mm bowl bore, twin-tube carbon legs, slotted spreader, Boolean U-fork fluid head, pan bar",
+            "Fluid Head Tripod",
+            "Filleted 3-clevis spider w/ shouldered pins, hollow twin-tube carbon legs, twin-bore cam clamps, mid spreader & 100 mm fluid head",
             -0.96,
             0.30,
+            StudioCameras::FluidHeadTripodControls(),
+            StudioPalette::Channels(),
         },
         {
             ProductionEquipmentOrdinal::StraightDollyTrack,
             "StraightDollyTrack",
             "StraightDollyTrack.solidarc",
-            "2.40 m precision twin stainless tubular rails with revolved male spigots, 5 saddle-machined CNC cross-ties, leveling pads",
+            "Straight Dolly Track",
+            "Spigoted Ø38 mm stainless rails on saddle-coped, post-union filleted welded sleepers with M12 leveling feet",
             -0.88,
             0.42,
+            StudioCameras::StraightDollyTrackControls(),
+            StudioPalette::Channels(),
         },
         {
             ProductionEquipmentOrdinal::CurvedDollyTrack,
             "CurvedDollyTrack",
             "CurvedDollyTrack.solidarc",
-            "45-degree car-reveal partial-torus revolved stainless rails (R = 3.20 m), 5 radial saddle-machined sleepers, leveling pads",
+            "Curved Dolly Track",
+            "Partial-torus stainless rails (R = 3.20 m) on radial saddle-coped, filleted welded sleepers with M12 leveling feet",
             -1.05,
             0.46,
+            StudioCameras::CurvedDollyTrackControls(),
+            StudioPalette::Channels(),
         },
         {
             ProductionEquipmentOrdinal::TrackDollyCarriage,
             "TrackDollyCarriage",
             "TrackDollyCarriage.solidarc",
-            "Pocket-milled platform deck, 4 inverted-V bogie yokes, 16 revolved V-groove skate rollers, flanged bazooka column, push bar",
+            "Track Dolly Carriage",
+            "Pocket-milled deck, 4 welded kingpin bogies w/ 16 V-groove rollers, gusseted & bolted bazooka, welded push bar in bored sockets",
             -0.92,
             0.36,
+            StudioCameras::TrackDollyCarriageControls(),
+            StudioPalette::Channels(),
         },
         {
             ProductionEquipmentOrdinal::AssembledTrackCameraRig,
             "AssembledTrackCameraRig",
             "AssembledTrackCameraRig.solidarc",
-            "Unified car-reveal curved + straight tubular track with rolling 16-wheel bogie dolly, bazooka riser, fluid head, cinema camera",
+            "Assembled Track Camera Rig",
+            "Complete straight + curved track, 16-roller dolly, gusseted bazooka, 100 mm fluid head & full cine camera package",
             -2.18,
             0.34,
+            StudioCameras::AssembledTrackCameraRigControls(),
+            StudioPalette::Channels(),
         },
         {
             ProductionEquipmentOrdinal::BarnDoorFresnel,
             "BarnDoorFresnel",
             "BarnDoorFresnel.solidarc",
+            "Barn Door Fresnel",
             "Revolved finned HMI lamp barrel, concentric stepped sawtooth Fresnel optic, 4 lofted flared barn doors, piped stirrup yoke",
             -1.02,
             0.32,
+            {},
+            StudioPalette::Channels(),
         },
         {
             ProductionEquipmentOrdinal::WheeledLightStand,
             "WheeledLightStand",
             "WheeledLightStand.solidarc",
+            "Wheeled Light Stand",
             "Splayed folding square-leg roller base, 3 revolved locking casters, 3 stepped chrome risers, clamp-on DMX power ballast",
             -0.94,
             0.28,
+            {},
+            StudioPalette::Channels(),
         },
         {
             ProductionEquipmentOrdinal::OverheadSoftboxBank,
             "OverheadSoftboxBank",
             "OverheadSoftboxBank.solidarc",
+            "Overhead Softbox Bank",
             "7.2 m x 4.0 m hollow lofted pyramid softbox skirt, recessed silk diffuser, 6-bay lightened aluminum truss, drop hardware",
             -0.95,
             -0.38,
+            {},
+            StudioPalette::Channels(),
         },
         {
             ProductionEquipmentOrdinal::OctabankStrobe,
             "OctabankStrobe",
             "OctabankStrobe.solidarc",
+            "Octabank Strobe",
             "Louvered monolight strobe with piped grab handle, hollow 3-station 8-sided lofted canopy, recessed octagonal silk baffle",
             -1.04,
             0.28,
+            {},
+            StudioPalette::Channels(),
         },
         {
             ProductionEquipmentOrdinal::LedRimPanel,
             "LedRimPanel",
             "LedRimPanel.solidarc",
+            "Led Rim Panel",
             "9-channel heatsink-milled CNC chassis, recessed opal RGBWW diffuser, 6-cell honeycomb louver bezel, piped stirrup yoke",
             -1.06,
             0.26,
+            {},
+            StudioPalette::Channels(),
         },
         {
             ProductionEquipmentOrdinal::ParabolicUmbrella,
             "ParabolicUmbrella",
             "ParabolicUmbrella.solidarc",
+            "Parabolic Umbrella",
             "Hollow 3-station 16-sided deep parabolic silver bounce canopy, chromed center shaft, inward-aimed focal monolight strobe",
             -1.02,
             0.26,
+            {},
+            StudioPalette::Channels(),
         },
     }};
     return Descriptors;
@@ -2713,28 +1315,29 @@ void PopulateProductionEquipmentDocument(
     const ProductionEquipmentDescriptor& Desc = RetrieveProductionEquipmentDescriptor(Ordinal);
     if (Document.Appearance.BodyMatcap.empty() || Document.Appearance.BodyMatcap == SketcherStudioMatcap)
         Document.Appearance.BodyMatcap = "GunmetalAnodized";
+    StudioPalette::EnsureInstalled(Document.Appearance);
 
     EquipmentBuildRecorder Recorder { Document, OutFailureDiagnostic, true };
 
     switch (Ordinal)
     {
         case ProductionEquipmentOrdinal::CinemaCamera:
-            PopulateCinemaCameraSubassembly(Recorder, { 0.0, 0.0, 0.0 });
+            StudioCameras::BuildCinemaCameraRig(Recorder);
             break;
         case ProductionEquipmentOrdinal::FluidHeadTripod:
-            ConstructFluidHeadTripodImpl(Recorder);
+            StudioCameras::BuildFluidHeadTripod(Recorder);
             break;
         case ProductionEquipmentOrdinal::StraightDollyTrack:
-            PopulateStraightDollyTrackSubassembly(Recorder, { 0.0, 0.0, 0.0 });
+            StudioCameras::BuildStraightDollyTrack(Recorder);
             break;
         case ProductionEquipmentOrdinal::CurvedDollyTrack:
-            PopulateCurvedDollyTrackSubassembly(Recorder, { 0.0, 0.0, 0.0 });
+            StudioCameras::BuildCurvedDollyTrack(Recorder);
             break;
         case ProductionEquipmentOrdinal::TrackDollyCarriage:
-            PopulateTrackDollyCarriageSubassembly(Recorder, { 0.0, 0.0, 0.0 });
+            StudioCameras::BuildTrackDollyCarriage(Recorder);
             break;
         case ProductionEquipmentOrdinal::AssembledTrackCameraRig:
-            ConstructAssembledTrackCameraRigImpl(Recorder);
+            StudioCameras::BuildAssembledTrackCameraRig(Recorder);
             break;
         case ProductionEquipmentOrdinal::BarnDoorFresnel:
             ConstructBarnDoorFresnelImpl(Recorder);

@@ -15,8 +15,10 @@
 #pragma once
 
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcCadAccumulator.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SolidArcEdgeQuery.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -272,6 +274,14 @@ public:
             FeatureCombination::Difference, TargetKey, Tag);
     }
 
+    // Consumes ToolBody via Q (Combine · Difference) — used for lofted cavities that Extrude* cutters cannot express.
+    void SubtractBody(const char* Tag, const std::string& ToolBody)
+    {
+        if (!ActiveCondition() || ToolBody.empty()) return;
+        (void)Accumulator.AccumulateOutcome(
+            CombineSketcherBodies(Accumulator.Document, TargetKey, { ToolBody }, FeatureCombination::Difference), Tag);
+    }
+
     void CutSlot(const char* Tag, const OrthonormalBasis& Base, Vector2 A, Vector2 B, double HalfWidth, double Length)
     {
         if (!ActiveCondition()) return;
@@ -280,11 +290,52 @@ public:
             FeatureCombination::Difference, TargetKey, Tag);
     }
 
-    void Blend(const BlendRegion& Region)
+    // Batch rolling-ball blend first; if any corner refuses, retry only the longest edges (bounded replay cost).
+    void Blend(const BlendRegion& Region, std::size_t MaxIndividualFallback = 10u)
     {
         if (!ActiveCondition() || Region.Size <= 1.0e-5) return;
-        Accumulator.ApplyRollingBallBevelsInBox(
-            TargetKey, Region.Low, Region.High, Region.Profile, Region.Size, Region.MinEdgeLength);
+        std::vector<std::string> Edges = CollectBodyEdgeNamesInBox(
+            Accumulator.Document, TargetKey, Region.Low, Region.High, Region.MinEdgeLength);
+        if (Edges.empty()) return;
+        Accumulator.Document.Selection       = {};
+        Accumulator.Document.Selection.Edges = Edges;
+        const SketcherCommandOutcome Batch = BlendSketcherSelection(Accumulator.Document, Region.Profile, Region.Size);
+        Accumulator.Document.Selection       = {};
+        if (Batch.AcceptedCondition) { Accumulator.CoalesceUndo(); return; }
+
+        // Rank by exact curve span so structural silhouette edges win over tiny boolean intersection fragments.
+        struct Ranked { double Len; std::string Name; };
+        std::vector<Ranked> Scored;
+        Scored.reserve(Edges.size());
+        for (const std::string& Name : Edges)
+        {
+            double Best = 0.0;
+            for (const auto& Regen : Accumulator.Document.Regeneration.Bodies)
+            {
+                if (Regen.Key != TargetKey) continue;
+                for (const auto& [Slot, EdgeName] : Regen.Naming.Edges)
+                {
+                    if (EdgeName != Name || !Accumulator.Document.Partition) continue;
+                    const auto& Rec = Accumulator.Document.Partition->Edges.Resolve(GeometrySpace::Parametric::EdgeToken{ Slot });
+                    const Vector3 A = Accumulator.Document.Partition->Vertices.Resolve(Rec.Start).Position;
+                    const Vector3 B = Accumulator.Document.Partition->Vertices.Resolve(Rec.End).Position;
+                    Best = Length(B - A);
+                    break;
+                }
+                break;
+            }
+            Scored.push_back({ Best, Name });
+        }
+        std::sort(Scored.begin(), Scored.end(), [](const Ranked& X, const Ranked& Y) { return X.Len > Y.Len; });
+        const std::size_t Limit = std::min(MaxIndividualFallback, Scored.size());
+        for (std::size_t K = 0; K < Limit; ++K)
+        {
+            Accumulator.Document.Selection       = {};
+            Accumulator.Document.Selection.Edges = { Scored[K].Name };
+            (void)BlendSketcherSelection(Accumulator.Document, Region.Profile, Region.Size);
+        }
+        Accumulator.Document.Selection = {};
+        Accumulator.CoalesceUndo();
     }
 
     void BlendAll(BlendProfile Profile, double Size, double MinEdgeLength = 0.004)
@@ -347,7 +398,7 @@ inline std::string AddHexBoltAssembly(
 
     WeldmentBuilder Bolt(Acc, Tag, Matcap, Channel);
     Bolt.RoundBar((Tag + "Shank").c_str(), P0 - Axis * 0.0015, P0 + Axis * (GripLength + (IncludeNutAndWashers ? WashT + HeadH + 0.002 : 0.002)), 0.5 * Shank);
-    Bolt.HexPrism((Tag + "Head").c_str(), P0 - Axis * 0.0015, P0 - Axis * (0.0015 + HeadH), AF, 0.0004);
+    Bolt.HexPrism((Tag + "Head").c_str(), P0 + Axis * DefaultWeldOverlap, P0 - Axis * HeadH, AF, 0.0004);
     Bolt.Finish(BlendProfile::Chamfer, 0.0004, 0.002);
 
     if (IncludeNutAndWashers)
@@ -413,7 +464,7 @@ inline std::string AddGussetedBracket(
     // Upright web overlaps base by Ov.
     const Vector3 WebBase = Spec.BaseOrigin - Fwd * T + Up * (T - Ov);
     Bracket.BoxOn((Tag + "Web").c_str(), ConstructCustomBasis(WebBase, Side, Up),
-                  0.0, 0.5 * (Spec.WebHeight - (T - Ov)), Spec.Width, Spec.WebHeight - (T - Ov), T, 0.002);
+                  0.0, 0.5 * (Spec.WebHeight - (T - Ov)), Spec.Width - 0.0012, Spec.WebHeight - (T - Ov), T, 0.002);
     // Two triangular gusset ribs in the Fwd-Up plane at +/- (Width/2 - GussetThickness).
     const double Reach = Spec.BaseReach * 0.72, Rise = Spec.WebHeight * 0.62;
     for (int S = -1; S <= 1; S += 2)
@@ -423,7 +474,7 @@ inline std::string AddGussetedBracket(
         // Sketch X = Fwd, Sketch Y = Up, Extrude +Z = Side.
         const OrthonormalBasis GussetPlane = ConstructCustomBasis(GussetOrigin, Fwd, Up);
         Bracket.Contour((Tag + (S > 0 ? "GussetR" : "GussetL")).c_str(), GussetPlane,
-                        { { -Ov, 0.0 }, { Reach, 0.0 }, { -Ov, Rise - (T - Ov) } }, Spec.GussetThickness, 0.0015);
+                        { { -Ov, 0.0 }, { Reach, 0.0 }, { -Ov, Rise - (T - Ov) } }, Spec.GussetThickness, 0.0);
     }
 
     // Base clearance bores (2 across Width).
@@ -492,15 +543,16 @@ inline std::string AddClevisJoint(
 
     WeldmentBuilder Clevis(Acc, Tag + "ClevisBracket", BracketMatcap, BracketChannel);
     Clevis.BoxOn((Tag + "ClevisBase").c_str(), ConstructCustomBasis(Spec.BaseOrigin, Side, Fwd),
-                 0.0, 0.0, Spec.InnerGap + 2.0 * T, Spec.EarWidth, Spec.BaseThickness, 0.002);
+                 0.0, 0.0, Spec.InnerGap + 2.0 * T + 0.0012, Spec.EarWidth, Spec.BaseThickness, 0.002);
     for (int S = -1; S <= 1; S += 2)
     {
         const double EarCenter = S * (0.5 * Spec.InnerGap + 0.5 * T);
         const Vector3 EarOrigin = Spec.BaseOrigin + Side * (EarCenter - 0.5 * T) + Up * (Spec.BaseThickness - Ov);
         // Rounded-top ear: lower rectangle + revolved/cylinder crown unioned before boring.
         const double RectTop = Spec.PinHeight - (Spec.BaseThickness - Ov);
+        // Box outer face stays 25% inside crown radius so the cylinder forms a clean non-tangent rounded ear crown.
         Clevis.BoxOn((Tag + (S > 0 ? "EarR" : "EarL")).c_str(), ConstructCustomBasis(EarOrigin, Side, Fwd),
-                     0.0, 0.5 * RectTop, T, Spec.EarWidth, RectTop, 0.0015);
+                     0.0, 0.5 * RectTop - 0.125 * Spec.EarWidth, T, 0.75 * Spec.EarWidth, RectTop, 0.0);
         const Vector3 PinAxisPt = Spec.BaseOrigin + Up * Spec.PinHeight + Side * (EarCenter - 0.5 * T);
         Clevis.RoundBar((Tag + (S > 0 ? "CrownR" : "CrownL")).c_str(),
                         PinAxisPt, PinAxisPt + Side * T, 0.5 * Spec.EarWidth);
@@ -521,7 +573,7 @@ inline std::string AddClevisJoint(
                  BoreCenter - Side * (0.5 * SpanAll + 0.003),
                  BoreCenter + Side * (0.5 * SpanAll + 0.004), PinR);
     Pin.Revolve((Tag + "PinHead").c_str(), BoreCenter - Side * (0.5 * SpanAll + 0.003), -Side,
-                { { 0.0, -0.0005 }, { PinR * 1.55, -0.0005 }, { PinR * 1.55, 0.0025 }, { PinR * 1.1, 0.0045 }, { 0.0, 0.0045 } });
+                { { 0.0, -DefaultWeldOverlap }, { PinR * 1.55, -DefaultWeldOverlap }, { PinR * 1.55, 0.0025 }, { PinR * 1.1, 0.0045 }, { 0.0, 0.0045 } });
     Pin.Ring((Tag + "PinClip").c_str(), BoreCenter + Side * (0.5 * SpanAll + 0.0008), Side,
              PinR * 0.60, PinR * 1.35, 0.0, 0.0018);
     Pin.Finish(BlendProfile::Chamfer, 0.0003, 0.002);
@@ -559,10 +611,10 @@ inline std::string AddTubePinchClamp(
     {
         // Ears straddle the slit on the +Ears side: slit half-width = 0.5*Slit, ear from (0.5*Slit) to (0.5*Slit + EarT).
         const double V0 = S > 0 ? 0.5 * Slit : -(0.5 * Slit + EarT);
-        const OrthonormalBasis EarBase = ConstructCustomBasis(CollarBottom + Ears * EarRoot, Ears, BoltAxis);
+        const OrthonormalBasis EarBase = ConstructCustomBasis(CollarBottom + Ears * EarRoot + Axis * 0.0006, Ears, BoltAxis);
         Clamp.BoxOn((Tag + (S > 0 ? "EarU" : "EarL")).c_str(), EarBase,
                     0.5 * (EarReach - EarRoot), V0 + 0.5 * EarT,
-                    EarReach - EarRoot, EarT, CollarHeight, 0.001);
+                    EarReach - EarRoot, EarT, CollarHeight - 0.0012, 0.001);
     }
     // Finish line-bore after unioning the cast ears, then slit & drill pinch holes.
     Clamp.CutBore((Tag + "FinishBore").c_str(), CollarBottom - Axis * CutOverrun,
@@ -582,21 +634,32 @@ inline std::string AddTubePinchClamp(
     const double KnobR = std::max(0.009, 2.1 * BoltR);
     const double KnobH = std::max(0.008, 2.4 * BoltR);
     const Vector3 KnobSeat = BoltC + BoltAxis * (0.5 * Slit + EarT);
-    WeldmentBuilder Knob(Acc, Tag + "THandleKnob", "GlossBlackPlastic", KnobChannel);
+    WeldmentBuilder Knob(Acc, Tag + "StarKnob", "GlossBlackPlastic", KnobChannel);
     Knob.Revolve((Tag + "KnobHub").c_str(), KnobSeat, BoltAxis,
-                 { { 0.0, 0.0 }, { 0.55 * KnobR, 0.0 }, { 0.55 * KnobR, 0.8 * KnobH }, { 0.35 * KnobR, KnobH }, { 0.0, KnobH } });
-    Knob.Member((Tag + "KnobWings").c_str(),
-                KnobSeat + BoltAxis * (0.65 * KnobH) - Ears * (1.6 * KnobR),
-                KnobSeat + BoltAxis * (0.65 * KnobH) + Ears * (1.6 * KnobR),
-                0.65 * KnobR, 0.7 * KnobH, BoltAxis, 0.0025);
-    Knob.RoundBar((Tag + "KnobTipA").c_str(),
-                  KnobSeat + BoltAxis * (0.3 * KnobH) - Ears * (1.6 * KnobR),
-                  KnobSeat + BoltAxis * KnobH - Ears * (1.6 * KnobR), 0.34 * KnobR);
-    Knob.RoundBar((Tag + "KnobTipB").c_str(),
-                  KnobSeat + BoltAxis * (0.3 * KnobH) + Ears * (1.6 * KnobR),
-                  KnobSeat + BoltAxis * KnobH + Ears * (1.6 * KnobR), 0.34 * KnobR);
+                 { { 0.0, 0.0 }, { 0.58 * KnobR, 0.0 }, { 0.58 * KnobR, 0.85 * KnobH }, { 0.40 * KnobR, KnobH }, { 0.0, KnobH } });
+    const Vector3 Across = Normalize(Cross(BoltAxis, Ears));
+    const Vector3 WingCtr = KnobSeat + BoltAxis * (0.52 * KnobH);
+    const double  Reach = 1.55 * KnobR, TipR = 0.28 * KnobR;
+    for (int W = 0; W < 3; ++W)
+    {
+        const double A  = PiConstant * double(W) / 3.0;
+        const Vector3 D = Ears * std::cos(A) + Across * std::sin(A);
+        Knob.Member(IndexedTag(Tag + "Wing", W).c_str(), WingCtr - D * Reach, WingCtr + D * Reach,
+                    0.52 * KnobR, 0.58 * KnobH, BoltAxis, 0.0);
+        for (int S = -1; S <= 1; S += 2)
+        {
+            std::vector<Vector2> Sph;
+            for (int K = 0; K <= 6; ++K)
+            {
+                const double Phi = -HalfPiConstant + PiConstant * (double(K) / 6.0);
+                Sph.push_back({ TipR * std::cos(Phi), TipR * std::sin(Phi) });
+            }
+            Knob.Revolve(IndexedTag(Tag + (S > 0 ? "TipP" : "TipM"), W).c_str(),
+                         WingCtr + D * (S * (Reach - 0.85 * TipR)), BoltAxis, Sph);
+        }
+    }
     Knob.CutBore((Tag + "KnobInsert").c_str(), KnobSeat - BoltAxis * CutOverrun, KnobSeat + BoltAxis * (0.45 * KnobH), BoltR + 0.0002);
-    Knob.Finish(BlendProfile::Fillet, 0.0012, 0.003);
+    Knob.Finish(BlendProfile::Fillet, 0.0008, 0.004);
     return Clamp.Key();
 }
 
@@ -622,7 +685,7 @@ inline void AddSpigotReceiver(
 
     // Receiver body caption includes TiltMount so AutoSpace treats it as stationary when tilting the luminaire head.
     WeldmentBuilder Receiver(Acc, Tag + "SwivelBracketSpigotReceiver", ReceiverMatcap, ReceiverChannel);
-    Receiver.Ring((Tag + "ReceiverBarrel").c_str(), MountTop, Axis, BoreR, OuterR, -DefaultWeldOverlap, Len);
+    Receiver.Ring((Tag + "ReceiverBarrel").c_str(), MountTop, Axis, BoreR, OuterR, 0.0, Len);
     Receiver.Revolve((Tag + "ReceiverFlange").c_str(), MountTop, Axis,
                      { { BoreR, -DefaultWeldOverlap }, { OuterR + 0.008, -DefaultWeldOverlap },
                        { OuterR + 0.008, 0.006 }, { OuterR, 0.008 } });
@@ -670,18 +733,14 @@ inline std::string AddScallopedKnob(
     const double  R    = std::max(0.005, Radius);
     const double  H    = std::max(0.004, Height);
     WeldmentBuilder Knob(Acc, Tag, Matcap, Channel);
-    Knob.Revolve((Tag + "Blank").c_str(), SeatPoint, Axis,
-                 { { 0.0, -0.0015 }, { 0.86 * R, -0.0015 }, { R, 0.25 * H }, { R, 0.80 * H }, { 0.80 * R, H }, { 0.0, H } });
-    // 8 axial grip flutes around the rim (Difference cylinders outside the core).
-    const OrthonormalBasis Frame = MeridianBasis(SeatPoint, Axis);
-    for (int K = 0; K < 8; ++K)
-    {
-        const double A = TwoPiConstant * (double(K) / 8.0);
-        const Vector3 Radial = Frame.XAxis * std::cos(A) + Frame.ZAxis * std::sin(A);
-        const Vector3 FluteBase = SeatPoint + Radial * (1.13 * R) - Axis * CutOverrun;
-        Knob.CutBore(IndexedTag(Tag + "Flute", K).c_str(), FluteBase, FluteBase + Axis * (0.82 * H + CutOverrun), 0.26 * R);
-    }
-    return Knob.Finish(BlendProfile::Fillet, std::min(0.001, 0.08 * R), 0.002);
+    // Face-to-face seat: blank starts at axial 0.0 on SeatPoint (never sinks into the host AABB).
+    // Single turned meridian with end chamfers & two annular grip grooves (no per-flute Boolean replays).
+    Knob.Revolve((Tag + "TurnedProfile").c_str(), SeatPoint, Axis,
+                 { { 0.0, 0.0 }, { 0.84 * R, 0.0 }, { R, 0.16 * H }, { R, 0.34 * H },
+                   { 0.90 * R, 0.38 * H }, { 0.90 * R, 0.46 * H }, { R, 0.50 * H },
+                   { R, 0.64 * H }, { 0.90 * R, 0.68 * H }, { 0.90 * R, 0.76 * H },
+                   { R, 0.80 * H }, { 0.80 * R, H }, { 0.0, H } });
+    return Knob.Finish();
 }
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -729,36 +788,221 @@ struct BodyInterferencePair
     Vector3     OverlapSpan {};
 };
 
-// Reports separate-body pairs whose world AABBs overlap by > MinOverlap in all three axes. Pin-in-bore / nested-riser
-// joints appear here too and are whitelisted explicitly in validators; structural plates interpenetrating without a
-// Union or bracket show up immediately.
+
+namespace Detail
+{
+struct ClashTri
+{
+    Vector3 A {}, B {}, C {};
+    JointBounds3 Box {};
+};
+
+[[nodiscard]] inline std::vector<ClashTri> GatherBodyTriangles(
+    const SketcherScene& Scene, const SketcherSceneBody& Body)
+{
+    std::vector<ClashTri> Tris;
+    const uint32_t End = std::min<uint32_t>(static_cast<uint32_t>(Scene.Faces.size()), Body.FirstFace + Body.FaceCount);
+    Tris.reserve(End - Body.FirstFace);
+    for (uint32_t F = Body.FirstFace; F < End; ++F)
+    {
+        const SketcherSceneFace& Face = Scene.Faces[F];
+        if (Face.FirstCorner + 2u >= Scene.Corners.size()) continue;
+        ClashTri T {};
+        const auto& C0 = Scene.Corners[Face.FirstCorner];
+        const auto& C1 = Scene.Corners[Face.FirstCorner + 1u];
+        const auto& C2 = Scene.Corners[Face.FirstCorner + 2u];
+        T.A = { C0.Position[0], C0.Position[1], C0.Position[2] };
+        T.B = { C1.Position[0], C1.Position[1], C1.Position[2] };
+        T.C = { C2.Position[0], C2.Position[1], C2.Position[2] };
+        T.Box.Include(T.A); T.Box.Include(T.B); T.Box.Include(T.C);
+        Tris.push_back(T);
+    }
+    return Tris;
+}
+
+[[nodiscard]] inline bool BoxesOverlapTol(const JointBounds3& A, const JointBounds3& B, double Tol) noexcept
+{
+    return A.Low.X <= B.High.X + Tol && A.High.X + Tol >= B.Low.X &&
+           A.Low.Y <= B.High.Y + Tol && A.High.Y + Tol >= B.Low.Y &&
+           A.Low.Z <= B.High.Z + Tol && A.High.Z + Tol >= B.Low.Z;
+}
+
+// Moller-Trumbore ray/segment vs triangle; returns parametric t along Dir if hit within (Tol, MaxT - Tol).
+[[nodiscard]] inline bool RayHitsTri(Vector3 Orig, Vector3 Dir, double MaxT, double Tol, const ClashTri& T, double& OutT) noexcept
+{
+    const Vector3 E1 = T.B - T.A, E2 = T.C - T.A;
+    const Vector3 P  = Cross(Dir, E2);
+    const double  Det = Dot(E1, P);
+    if (std::abs(Det) < 1.0e-14) return false;
+    const double InvDet = 1.0 / Det;
+    const Vector3 S = Orig - T.A;
+    const double U = Dot(S, P) * InvDet;
+    if (U < 0.0 || U >= 1.0) return false;
+    const Vector3 Q = Cross(S, E1);
+    const double V = Dot(Dir, Q) * InvDet;
+    // Half-open barycentric rule: shared triangle edges counted exactly once for watertight odd-parity rays.
+    if (V < 0.0 || U + V >= 1.0) return false;
+    const double TParam = Dot(E2, Q) * InvDet;
+    if (TParam <= Tol || TParam >= MaxT - Tol) return false;
+    OutT = TParam;
+    return true;
+}
+
+[[nodiscard]] inline bool PointStrictlyInside(Vector3 P, const JointBounds3& PBox, double Tol) noexcept
+{
+    return P.X > PBox.Low.X + Tol && P.X < PBox.High.X - Tol &&
+           P.Y > PBox.Low.Y + Tol && P.Y < PBox.High.Y - Tol &&
+           P.Z > PBox.Low.Z + Tol && P.Z < PBox.High.Z - Tol;
+}
+
+[[nodiscard]] inline bool VertexInsideMesh(Vector3 P, const std::vector<ClashTri>& Tris, double Tol) noexcept
+{
+    // Irrational-slope ray avoids grazing mesh edges/vertices on axis-aligned CAD parts.
+    const Vector3 Dir = Normalize(Vector3{ 1.0, 0.371931, 0.529173 });
+    int Hits = 0;
+    JointBounds3 RayBox {};
+    RayBox.Include(P);
+    RayBox.Include(P + Dir * 100.0);
+    for (const ClashTri& T : Tris)
+    {
+        if (!BoxesOverlapTol(RayBox, T.Box, 0.0)) continue;
+        double Param = 0.0;
+        if (RayHitsTri(P, Dir, 1.0e30, Tol, T, Param)) ++Hits;
+    }
+    return (Hits % 2) == 1;
+}
+
+[[nodiscard]] inline bool MeshesPenetrate(
+    const std::vector<ClashTri>& A, const JointBounds3& BoxA,
+    const std::vector<ClashTri>& B, const JointBounds3& BoxB,
+    double Tol) noexcept
+{
+    // 1. Edge of A pierces triangle of B (interior of segment & interior of face, beyond Tol from endpoints).
+    const auto EdgesPierce = [&](const std::vector<ClashTri>& Src, const std::vector<ClashTri>& Dst, const JointBounds3& DstBox) noexcept {
+        for (const ClashTri& TA : Src)
+        {
+            if (!BoxesOverlapTol(TA.Box, DstBox, -Tol)) continue;
+            const Vector3 V[3] = { TA.A, TA.B, TA.C };
+            for (int E = 0; E < 3; ++E)
+            {
+                const Vector3 P0 = V[E], P1 = V[(E + 1) % 3];
+                const Vector3 D  = P1 - P0;
+                const double  L  = Length(D);
+                if (L <= 3.0 * Tol) continue;
+                JointBounds3 SegBox {}; SegBox.Include(P0); SegBox.Include(P1);
+                for (const ClashTri& TB : Dst)
+                {
+                    if (!BoxesOverlapTol(SegBox, TB.Box, -Tol)) continue;
+                    double Param = 0.0;
+                    if (RayHitsTri(P0, D, L, Tol, TB, Param)) return true;
+                }
+            }
+        }
+        return false;
+    };
+    if (EdgesPierce(A, B, BoxB) || EdgesPierce(B, A, BoxA)) return true;
+
+    // 2. Full containment (one closed shell strictly inside the other without edge crossings).
+    std::vector<Vector3> SampleA, SampleB;
+    for (const ClashTri& T : A) if (PointStrictlyInside(T.A, BoxB, Tol)) SampleA.push_back(T.A);
+    for (const ClashTri& T : B) if (PointStrictlyInside(T.A, BoxA, Tol)) SampleB.push_back(T.A);
+    const std::size_t StrideA = std::max<std::size_t>(1u, SampleA.size() / 12u);
+    for (std::size_t I = 0; I < SampleA.size(); I += StrideA)
+        if (VertexInsideMesh(SampleA[I], B, Tol)) return true;
+    const std::size_t StrideB = std::max<std::size_t>(1u, SampleB.size() / 12u);
+    for (std::size_t I = 0; I < SampleB.size(); I += StrideB)
+        if (VertexInsideMesh(SampleB[I], A, Tol)) return true;
+    return false;
+}
+} // namespace Detail
+
+// Reports separate-body pairs whose 13-axis Discrete Oriented Polytopes (26-DOP: XYZ + 6 face diagonals + 4 body
+// diagonals) overlap by > MinOverlap along EVERY axis. Far tighter than world AABB on splayed tubes/ legs while
+// remaining a conservative bound (true volumetric intersections always overlap on all 13 axes). Mechanical nests
+// (pin-in-bore, telescoping risers, bolt-in-flange) are whitelisted explicitly by caption role in validators.
 [[nodiscard]] inline std::vector<BodyInterferencePair> CollectAabbInterferences(
     const SketcherDocument& Doc,
     double                  MinOverlap = 0.0005)
 {
+    constexpr std::size_t AxisCount = 13u;
+    const double InvSq2 = 0.70710678118654752, InvSq3 = 0.57735026918962576;
+    const std::array<Vector3, AxisCount> Axes {{
+        { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 },
+        { InvSq2, InvSq2, 0.0 }, { InvSq2, -InvSq2, 0.0 },
+        { InvSq2, 0.0, InvSq2 }, { InvSq2, 0.0, -InvSq2 },
+        { 0.0, InvSq2, InvSq2 }, { 0.0, InvSq2, -InvSq2 },
+        { InvSq3, InvSq3, InvSq3 }, { InvSq3, InvSq3, -InvSq3 },
+        { InvSq3, -InvSq3, InvSq3 }, { -InvSq3, InvSq3, InvSq3 },
+    }};
+
     std::vector<BodyInterferencePair> Pairs {};
     const SketcherScene Scene = BuildSketcherScene(Doc);
-    struct BoxEntry { std::string Key; std::string Caption; JointBounds3 Box; };
-    std::vector<BoxEntry> Boxes {};
-    Boxes.reserve(Scene.Bodies.size());
+    struct DopEntry
+    {
+        std::string Key, Caption;
+        JointBounds3 Box {};
+        std::array<double, AxisCount> Low {}, High {};
+        uint32_t    BodyIndex = 0u;
+    };
+    std::vector<DopEntry> Entries {};
+    Entries.reserve(Scene.Bodies.size());
     for (const SketcherSceneBody& Body : Scene.Bodies)
     {
-        const JointBounds3 Box = ComputeSceneBodyBounds(Scene, Body);
-        if (!Box.Empty()) Boxes.push_back({ Body.Key, Body.Caption, Box });
-    }
-    for (std::size_t I = 0; I < Boxes.size(); ++I)
-    {
-        for (std::size_t J = I + 1; J < Boxes.size(); ++J)
+        DopEntry E {};
+        E.Key = Body.Key;
+        E.Caption = Body.Caption;
+        E.BodyIndex = static_cast<uint32_t>(&Body - Scene.Bodies.data());
+        E.Low.fill(+1.0e30);
+        E.High.fill(-1.0e30);
+        const uint32_t End = std::min<uint32_t>(static_cast<uint32_t>(Scene.Faces.size()), Body.FirstFace + Body.FaceCount);
+        for (uint32_t F = Body.FirstFace; F < End; ++F)
         {
-            const JointBounds3& A = Boxes[I].Box;
-            const JointBounds3& B = Boxes[J].Box;
+            const SketcherSceneFace& Face = Scene.Faces[F];
+            const uint32_t CEnd = std::min<uint32_t>(static_cast<uint32_t>(Scene.Corners.size()), Face.FirstCorner + Face.CornerCount);
+            for (uint32_t C = Face.FirstCorner; C < CEnd; ++C)
+            {
+                const SketcherSceneCorner& Corner = Scene.Corners[C];
+                const Vector3 P { Corner.Position[0], Corner.Position[1], Corner.Position[2] };
+                E.Box.Include(P);
+                for (std::size_t K = 0; K < AxisCount; ++K)
+                {
+                    const double D = Dot(P, Axes[K]);
+                    E.Low[K]  = std::min(E.Low[K], D);
+                    E.High[K] = std::max(E.High[K], D);
+                }
+            }
+        }
+        if (!E.Box.Empty()) Entries.push_back(std::move(E));
+    }
+
+    for (std::size_t I = 0; I < Entries.size(); ++I)
+    {
+        for (std::size_t J = I + 1; J < Entries.size(); ++J)
+        {
+            const DopEntry& A = Entries[I];
+            const DopEntry& B = Entries[J];
             const Vector3 Span {
-                std::min(A.High.X, B.High.X) - std::max(A.Low.X, B.Low.X),
-                std::min(A.High.Y, B.High.Y) - std::max(A.Low.Y, B.Low.Y),
-                std::min(A.High.Z, B.High.Z) - std::max(A.Low.Z, B.Low.Z),
+                std::min(A.Box.High.X, B.Box.High.X) - std::max(A.Box.Low.X, B.Box.Low.X),
+                std::min(A.Box.High.Y, B.Box.High.Y) - std::max(A.Box.Low.Y, B.Box.Low.Y),
+                std::min(A.Box.High.Z, B.Box.High.Z) - std::max(A.Box.Low.Z, B.Box.Low.Z),
             };
-            if (Span.X > MinOverlap && Span.Y > MinOverlap && Span.Z > MinOverlap)
-                Pairs.push_back({ Boxes[I].Key, Boxes[I].Caption, Boxes[J].Key, Boxes[J].Caption, Span });
+            if (Span.X <= MinOverlap || Span.Y <= MinOverlap || Span.Z <= MinOverlap) continue;
+            bool AllAxesOverlap = true;
+            for (std::size_t K = 0; K < AxisCount; ++K)
+            {
+                if (std::min(A.High[K], B.High[K]) - std::max(A.Low[K], B.Low[K]) <= MinOverlap)
+                {
+                    AllAxesOverlap = false;
+                    break;
+                }
+            }
+            if (!AllAxesOverlap) continue;
+            // Exact narrow-phase on tessellated solids: disjoint skew tubes & clearance-bore pins never pierce/contain.
+            const double Tol = std::min(0.00025, 0.5 * MinOverlap);
+            const auto TrisA = Detail::GatherBodyTriangles(Scene, Scene.Bodies[A.BodyIndex]);
+            const auto TrisB = Detail::GatherBodyTriangles(Scene, Scene.Bodies[B.BodyIndex]);
+            if (Detail::MeshesPenetrate(TrisA, A.Box, TrisB, B.Box, Tol))
+                Pairs.push_back({ A.Key, A.Caption, B.Key, B.Caption, Span });
         }
     }
     return Pairs;

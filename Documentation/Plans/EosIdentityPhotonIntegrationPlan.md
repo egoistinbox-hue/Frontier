@@ -13,7 +13,7 @@
 | **Step 2** | **Google Drive Access & SDK Staging (`EOS Flattened` + `photon-realtime-core-6.0.0-preview-347`)** | 🟢 | **Both folders accessible (`Y`) & staged outside Git**; `libEOSSDK-Linux-Shipping.so` SHA-256 `05c88b7adb10bfe3dc89d133af7318422838ab6909c06dcd3e74bd2af4ac2309` verified |
 | **Step 3** | **Real EOS `1.19.2.1` SDK Build & Live `EOS_Platform_Create` Runtime Check** | 🟢 | Fixed `EOS_Sessions_JoinSessionCallbackInfo` ABI mismatch; live `EOS_Initialize` -> `EOS_Platform_Create` -> `EOS_Shutdown` verified (`0` warnings) |
 | **Step 4** | **Photon Realtime `6.0.0-preview-347` (`RealtimeClient` + Epic JWT + Room Events)** | 🟢 | C++20 `RealtimeClient` + `CustomAuthenticationType::Epic` + `ResolvePhotonRegionCode` (`878369c`) |
-| **Step 5** | **End-to-End Hookup (`NetworkingExtension` Auto-Handoff/Failover + `RuntimeLifecycle` + Projects)** | 🟢 | **`317 / 317`** CTest assertions + standalone `Untitled` (`Networking=on`) verified in **both** Stub and Dual-SDK modes + [NetworkingSpaceRoutingExhibit.png](../../Exhibits/Images/NetworkingSpace/NetworkingSpaceRoutingExhibit.png) |
+| **Step 5** | **End-to-End Hookup (`NetworkingExtension` Auto-Handoff/Failover + `RuntimeLifecycle` + Projects)** | 🟢 | **`319 / 319`** CTest assertions + standalone `Untitled` (`Networking=on`) + Store XOR-masked build (`0` plaintext strings, `-AUTH_TYPE=exchangecode`) verified in **both** Stub and Dual-SDK modes + [NetworkingSpaceRoutingExhibit.png](../../Exhibits/Images/NetworkingSpace/NetworkingSpaceRoutingExhibit.png) |
 
 ---
 
@@ -77,6 +77,41 @@ login_method=persistent
 ### Quick End-to-End EOS + Photon Test Steps
 
 1. **Stage SDKs once on your dev machine** (from your two Google Drive folders) and run the CMake configure command in Section 4, then build `NetworkingSpaceValidation` and `AutoSpace` (or `Untitled`).
-2. **Verify automated CTest suite (`317 / 317`)**: run `./Build/NetworkingSpaceValidation` (tests real `EOS_Platform_Create`, `RealtimeClient` construction, automatic EOS JWT -> Photon room handoff, and `Photon -> EOS -> UDP -> Loopback` failover).
+2. **Verify automated CTest suite (`319 / 319`)**: run `./Build/NetworkingSpaceValidation` (tests real `EOS_Platform_Create`, `RealtimeClient` construction, automatic EOS JWT -> Photon room handoff, `Photon -> EOS -> UDP -> Loopback` failover, SplitMix64 XOR store-credential masking, and `-AUTH_TYPE=exchangecode` parsing).
 3. **Test live Epic Account login + Photon room promotion**: create `Frontier.local.ini` at the repo root (or next to the built executable) with your `client_secret` and `64`-hex `storage_key`, then launch `FRONTIER_PREMIUM_MULTIPLAYER=1 ./Build/Projects/AutoSpace/AutoSpace --eos-login` (tries saved `PersistentAuth` first, falls back once to Epic Account Portal in your browser, then automatically injects the Epic JWT into Photon Realtime).
+
+---
+
+## 🏪 6. Publishing to Game Stores (Epic Games Store, Steam, itch.io)
+
+### Why EOS Uses a Client Secret on Player Builds (and Why It Is Safe)
+
+| Epic Portal Client Policy | Shipped to Players? | Allowed Capabilities |
+| :--- | :---: | :--- |
+| **`Peer2Peer` / `GameClient` Policy** | ✔️ **Yes (Store Build)** | **Least-privilege player scope only:** initiate `EOS_Auth` / `EOS_Connect` user sign-in, P2P relay, and player session join/search. Cannot mint tokens, grant items, ban users, or bypass Photon Custom Authentication (which cryptographically verifies the signed player Epic JWT). |
+| **`TrustedServer` Policy** | ❌ **Never** | Dedicated backend servers only — never embed or distribute in any client build. |
+
+### How Frontier Packages Store Builds (Zero `.local.ini`, Zero Git Secrets, Zero Plaintext Binary Strings)
+
+1. **Create a `Peer2Peer` / `GameClient` Client Policy** in Epic Developer Portal (`Product Settings -> Clients`) — never `TrustedServer`.
+2. **Build your `Shipping` store package with `-DFRONTIER_EMBED_SHIPPING_CREDENTIALS=ON`**:
+   ```bash
+   export FRONTIER_EOS_CLIENT_SECRET="<GameClient-Policy-Secret>"
+   export FRONTIER_EOS_STORAGE_KEY="<64-hex-local-cache-cipher-key>"
+
+   cmake -B BuildShipping -G Ninja \
+     -DFRONTIER_PROFILE=Shipping \
+     -DFRONTIER_ENABLE_EOS_SDK=ON \
+     -DFRONTIER_EOS_SDK_ROOT="<path-to-EOS-Flattened>" \
+     -DFRONTIER_ENABLE_PHOTON_SDK=ON \
+     -DFRONTIER_PHOTON_SDK_ROOT="<path-to-photon-realtime-core-6.0.0-preview-347>" \
+     -DFRONTIER_EMBED_SHIPPING_CREDENTIALS=ON
+   cmake --build BuildShipping --target AutoSpace
+   ```
+   - `Automation/EmbedStoreCredentials.py` reads the environment variables directly (never writing secrets into `CMakeCache.txt` or Git) and emits `BuildShipping/Generated/FrontierEmbeddedCredentials.h` masked with a per-build 64-bit SplitMix64 XOR stream (`0` plaintext matches in `strings AutoSpace`).
+   - At startup, `ResolveEmbeddedShippingCredentials()` unmasks the bytes in RAM just long enough for `EOS_Platform_Create`, then wipes all stack/heap copies via volatile `ZeroSensitiveBytes()`. **Players receive a normal single store folder (`AutoSpace` + staged `EOSSDK` library + `Content/`) with zero `.local.ini` file.**
+3. **Automatic Store Launcher Sign-In Across Storefronts**:
+   - **Epic Games Store**: Epic Games Launcher automatically passes `-AUTH_LOGIN=unused -AUTH_PASSWORD=<one_time_code> -AUTH_TYPE=exchangecode` -> `NetworkingExtension::ApplyStoreLauncherArguments()` consumes it immediately via `EOS_LCT_ExchangeCode` (silent instant sign-in, zero browser popup) and scrubs the token from RAM.
+   - **Steam / itch.io / Standalone**: No exchange code is passed -> `RuntimeLifecycle` automatically runs `EOS_LCT_PersistentAuth` -> one-time `EOS_LCT_AccountPortal` overlay/browser sign-in -> hands the Epic JWT to Photon Realtime.
+
 

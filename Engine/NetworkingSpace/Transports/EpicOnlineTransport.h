@@ -67,6 +67,7 @@ struct EpicSessionCredentials
     std::string               PersistentStorageDirectory {};                                                        // [-]    - Optional local directory for encrypted SDK data
     std::string               DeveloperToolHost          {"localhost:6547"};                                        // [-]    - Developer Auth Tool host:port
     std::string               DeveloperCredentialName    {};                                                        // [-]    - Developer Auth Tool credential token
+    std::string               LauncherExchangeCode       {};                                                        // [-]    - One-time EGS Launcher exchange code; wiped
     EpicLoginCredentialMethod LoginMethod                = EpicLoginCredentialMethod::PersistentWithPortalFallback; // [-]    - Auth credential method
     uint32_t                  RequestedScopeMask         = static_cast<uint32_t>(IdentityScopeMask::EnableMandatoryPortalMask); // [mask] - Mandatory 4-scope mask
     bool                      ExplicitCreationOptIn      = false;                                                   // [-]    - Auto-approve new ProductUser only if true
@@ -102,6 +103,7 @@ public:
     [[nodiscard]] bool                              InitializeSdk() noexcept;
     [[nodiscard]] bool                              BeginEpicAuthentication() noexcept;
     [[nodiscard]] bool                              BeginEpicAccountPortalLogin() noexcept;
+    [[nodiscard]] bool                              BeginEpicExchangeCodeLogin(std::string_view OneTimeExchangeCode);
     [[nodiscard]] bool                              ResolveProductUserConsent(bool CreateNewProductUser) noexcept;
     [[nodiscard]] bool                              RevokePersistentAuthentication() noexcept;
     [[nodiscard]] bool                              RefreshSignedInProfileReading() noexcept;

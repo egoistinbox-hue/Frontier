@@ -233,6 +233,14 @@ bool NetworkingExtension::ConfigureEpicLoginFromDirectory(
                                                  ? EpicLoginCredentialMethod::PersistentWithPortalFallback
                                                  : EpicLoginCredentialMethod::AccountPortalInteractive;
 
+    std::string EmbeddedDiagnostic{};
+    if (!ResolveEmbeddedShippingCredentials(MergedSpec, EmbeddedDiagnostic))
+    {
+        ResetPortableCredentialSpecification(MergedSpec);
+        OutRedactedDiagnostic = EmbeddedDiagnostic;
+        return false;
+    }
+
     PortableCredentialSpecification FileSpec{};
     std::string                     FileDiagnostic{};
     if (ResolvePortableCredentialFile(SearchRootDirectory, FileSpec, FileDiagnostic))
@@ -305,6 +313,32 @@ bool NetworkingExtension::ConfigureEpicLoginFromDirectory(
                                 ? std::string("eos=client_secret_absent; offline_transport_ready")
                                 : std::string(EpicChannel.InspectRedactedDiagnostic());
     return ConfiguredOk;
+}
+
+bool NetworkingExtension::ApplyStoreLauncherArguments(int ArgumentCount, const char* const* ArgumentVector)
+{
+    if (ArgumentCount <= 1 || ArgumentVector == nullptr)
+    {
+        return false;
+    }
+    std::vector<std::string_view> Slices;
+    Slices.reserve(static_cast<std::size_t>(ArgumentCount - 1));
+    for (int Index = 1; Index < ArgumentCount; ++Index)
+    {
+        if (ArgumentVector[Index] != nullptr)
+        {
+            Slices.emplace_back(ArgumentVector[Index]);
+        }
+    }
+    std::string ExchangeCode{};
+    if (!ExtractStoreLauncherExchangeCode(Slices, ExchangeCode))
+    {
+        return false;
+    }
+    const bool Started = EpicChannel.BeginEpicExchangeCodeLogin(ExchangeCode);
+    ZeroSensitiveBytes(std::span<char>(ExchangeCode.data(), ExchangeCode.size()));
+    ExchangeCode.clear();
+    return Started;
 }
 
 bool NetworkingExtension::BeginEpicAuthentication() noexcept

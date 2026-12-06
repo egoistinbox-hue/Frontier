@@ -69,6 +69,7 @@ public:
     void               AttachSharedLoopbackSwitch(LoopbackPacketSwitch* SharedSwitch, uint32_t LocalEndpointIdentifier) noexcept;
     [[nodiscard]] bool ConfigureEpicIdentity(const EpicSessionCredentials& Credentials);
     [[nodiscard]] bool ConfigureEpicLoginFromDirectory(const std::filesystem::path& SearchRootDirectory, std::string& OutRedactedDiagnostic);
+    [[nodiscard]] bool ApplyStoreLauncherArguments(int ArgumentCount, const char* const* ArgumentVector);
     [[nodiscard]] bool BeginEpicAuthentication() noexcept;
     [[nodiscard]] bool BeginEpicAccountPortalLogin() noexcept;
     [[nodiscard]] bool ResolveEpicProductUserConsent(bool CreateNewProductUser) noexcept;

@@ -20,8 +20,9 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(FRONTIER_PROFILE "Editor" CACHE STRING "Active Frontier build profile (Editor, Development, Shipping)")
 set_property(CACHE FRONTIER_PROFILE PROPERTY STRINGS Editor Development Shipping)
 
-option(FRONTIER_ENABLE_EOS_SDK    "Compile the EOS Auth/Connect/P2P/Sessions adapter" OFF)
-option(FRONTIER_ENABLE_PHOTON_SDK "Compile proprietary Photon Realtime C++ transport adapter instead of open-source stub" OFF)
+option(FRONTIER_ENABLE_EOS_SDK               "Compile the EOS Auth/Connect/P2P/Sessions adapter" OFF)
+option(FRONTIER_ENABLE_PHOTON_SDK            "Compile proprietary Photon Realtime C++ transport adapter instead of open-source stub" OFF)
+option(FRONTIER_EMBED_SHIPPING_CREDENTIALS   "Embed SplitMix64-XOR masked GameClient EOS credentials from build environment" OFF)
 set(FRONTIER_EOS_SDK_ROOT "" CACHE PATH "Authorized local EOS SDK root (SDK files are never vendored into Git)")
 set(FRONTIER_PHOTON_SDK_ROOT "" CACHE PATH "Authorized local Photon Realtime Core package root (SDK files are never vendored into Git)")
 
@@ -1685,6 +1686,19 @@ add_custom_target(FrontierGitRevisionStamp ALL
     VERBATIM
 )
 add_dependencies(FrontierEngine FrontierGitRevisionStamp)
+if(FRONTIER_EMBED_SHIPPING_CREDENTIALS)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    set(_FRONTIER_EMBEDDED_CREDS_HEADER "${FRONTIER_GENERATED_INCLUDE_DIR}/FrontierEmbeddedCredentials.h")
+    execute_process(
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/Automation/EmbedStoreCredentials.py"
+                --output "${_FRONTIER_EMBEDDED_CREDS_HEADER}"
+        RESULT_VARIABLE _FRONTIER_EMBED_CREDS_RESULT
+    )
+    if(NOT _FRONTIER_EMBED_CREDS_RESULT EQUAL 0)
+        message(FATAL_ERROR "FRONTIER_EMBED_SHIPPING_CREDENTIALS=ON failed: export FRONTIER_EOS_CLIENT_SECRET (and optional FRONTIER_EOS_STORAGE_KEY) in build environment.")
+    endif()
+    target_compile_definitions(FrontierEngine PRIVATE FRONTIER_HAS_EMBEDDED_CREDENTIALS=1)
+endif()
 target_compile_definitions(FrontierEngine PUBLIC
     "FRONTIER_COMPILED_SHADER_DIR=\"${FRONTIER_COMPILED_SHADER_DIR}\""
     "FRONTIER_REPO_ROOT_DIR=\"${CMAKE_SOURCE_DIR}\""

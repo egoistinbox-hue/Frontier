@@ -9,6 +9,10 @@
 
 #include "Engine/NetworkingSpace/Policies/AuthenticationScopePolicy.h"
 
+#if defined(FRONTIER_HAS_EMBEDDED_CREDENTIALS) && (FRONTIER_HAS_EMBEDDED_CREDENTIALS != 0)
+#include "FrontierEmbeddedCredentials.h"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -81,7 +85,21 @@ namespace
         OutMethod = EpicLoginCredentialMethod::DeveloperToolEndpoint;
         return true;
     }
+    if (Token == "exchangecode" || Token == "exchange_code")
+    {
+        OutMethod = EpicLoginCredentialMethod::LauncherExchangeCode;
+        return true;
+    }
     return false;
+}
+
+[[nodiscard]] constexpr uint64_t AdvanceSplitMix64(uint64_t& State) noexcept
+{
+    State += 0x9E3779B97F4A7C15ull;
+    uint64_t Mixed = State;
+    Mixed = (Mixed ^ (Mixed >> 30u)) * 0xBF58476D1CE4E5B9ull;
+    Mixed = (Mixed ^ (Mixed >> 27u)) * 0x94D049BB133111EBull;
+    return Mixed ^ (Mixed >> 31u);
 }
 
 [[nodiscard]] bool InterpretBooleanToken(std::string_view Token, bool& OutBoolean) noexcept
@@ -265,12 +283,14 @@ bool VerifyJwtTokenCharacters(std::string_view CandidateJwt) noexcept
 
 std::string RedactCredentialText(std::string_view RawDiagnosticText)
 {
-    static constexpr std::array<std::string_view, 9u> SensitiveKeyPrefixes = {{
+    static constexpr std::array<std::string_view, 11u> SensitiveKeyPrefixes = {{
         "token=",
         "id_token=",
         "secret=",
         "client_secret=",
         "dev_auth_credential=",
+        "auth_password=",
+        "exchange_code=",
         "password=",
         "storage_key=",
         "continuance=",
@@ -349,7 +369,8 @@ void ResetPortableCredentialSpecification(PortableCredentialSpecification& Speci
     for (std::string* SecretField : {
         &Specification.ClientSecret,
         &Specification.EncryptionHexKey,
-        &Specification.DeveloperCredentialName
+        &Specification.DeveloperCredentialName,
+        &Specification.LauncherExchangeCode
     })
     {
         if (!SecretField->empty())
@@ -666,6 +687,136 @@ bool ResolveEnvironmentCredentials(
     }
 
     OutRedactedDiagnostic = "environment_credentials=verified";
+    return true;
+}
+
+std::vector<uint8_t> EncodeObfuscatedCredentialBytes(
+    std::string_view PlaintextSecret,
+    uint64_t         ObfuscationSeed)
+{
+    std::vector<uint8_t> Masked(PlaintextSecret.size(), 0u);
+    uint64_t             StreamState = ObfuscationSeed ^ 0xA5A55A5AF0F00F0Full;
+    for (std::size_t Index = 0u; Index < PlaintextSecret.size(); ++Index)
+    {
+        const uint8_t PadByte = static_cast<uint8_t>((AdvanceSplitMix64(StreamState) >> ((Index & 7u) * 8u)) & 0xFFu);
+        Masked[Index]         = static_cast<uint8_t>(static_cast<uint8_t>(PlaintextSecret[Index]) ^ PadByte);
+    }
+    return Masked;
+}
+
+std::string DecodeObfuscatedCredentialBytes(
+    std::span<const uint8_t> MaskedBytes,
+    uint64_t                 ObfuscationSeed)
+{
+    std::string Decoded(MaskedBytes.size(), '\0');
+    uint64_t    StreamState = ObfuscationSeed ^ 0xA5A55A5AF0F00F0Full;
+    for (std::size_t Index = 0u; Index < MaskedBytes.size(); ++Index)
+    {
+        const uint8_t PadByte = static_cast<uint8_t>((AdvanceSplitMix64(StreamState) >> ((Index & 7u) * 8u)) & 0xFFu);
+        Decoded[Index]        = static_cast<char>(MaskedBytes[Index] ^ PadByte);
+    }
+    return Decoded;
+}
+
+bool ResolveEmbeddedShippingCredentials(
+    [[maybe_unused]] PortableCredentialSpecification& InOutSpecification,
+    std::string&                                      OutRedactedDiagnostic)
+{
+#if defined(FRONTIER_HAS_EMBEDDED_CREDENTIALS) && (FRONTIER_HAS_EMBEDDED_CREDENTIALS != 0)
+    if (InOutSpecification.ClientSecret.empty() && !EmbeddedCredentials::MaskedClientSecret.empty())
+    {
+        std::string UnmaskedSecret = DecodeObfuscatedCredentialBytes(
+            EmbeddedCredentials::MaskedClientSecret,
+            EmbeddedCredentials::ClientSecretSeed);
+        const bool SecretValid = VerifyAsciiCredentialToken(UnmaskedSecret);
+        if (SecretValid)
+        {
+            InOutSpecification.ClientSecret = UnmaskedSecret;
+            InOutSpecification.PopulatedFieldMask |= static_cast<uint32_t>(PortableCredentialFieldMask::EnableClientSecret);
+        }
+        ZeroSensitiveBytes(std::span<char>(UnmaskedSecret.data(), UnmaskedSecret.size()));
+        if (!SecretValid)
+        {
+            ResetPortableCredentialSpecification(InOutSpecification);
+            OutRedactedDiagnostic = "embedded_credentials=rejected_invalid_client_secret";
+            return false;
+        }
+    }
+    if (InOutSpecification.EncryptionHexKey.empty() && !EmbeddedCredentials::MaskedStorageKey.empty())
+    {
+        std::string UnmaskedKey = DecodeObfuscatedCredentialBytes(
+            EmbeddedCredentials::MaskedStorageKey,
+            EmbeddedCredentials::StorageKeySeed);
+        const bool KeyValid = VerifyHexStorageKeyFormat(UnmaskedKey);
+        if (KeyValid)
+        {
+            InOutSpecification.EncryptionHexKey = UnmaskedKey;
+            InOutSpecification.PopulatedFieldMask |= static_cast<uint32_t>(PortableCredentialFieldMask::EnableEncryptionHexKey);
+        }
+        ZeroSensitiveBytes(std::span<char>(UnmaskedKey.data(), UnmaskedKey.size()));
+        if (!KeyValid)
+        {
+            ResetPortableCredentialSpecification(InOutSpecification);
+            OutRedactedDiagnostic = "embedded_credentials=rejected_invalid_storage_key";
+            return false;
+        }
+    }
+    OutRedactedDiagnostic = "embedded_credentials=verified";
+    return true;
+#else
+    OutRedactedDiagnostic = "embedded_credentials=absent";
+    return true;
+#endif
+}
+
+bool ExtractStoreLauncherExchangeCode(
+    std::span<const std::string_view> CommandLineArguments,
+    std::string&                      OutExchangeCode)
+{
+    if (!OutExchangeCode.empty())
+    {
+        ZeroSensitiveBytes(std::span<char>(OutExchangeCode.data(), OutExchangeCode.size()));
+        OutExchangeCode.clear();
+    }
+
+    bool             ExchangeTypeConfirmed = false;
+    std::string_view CandidateToken        {};
+    for (std::string_view RawArgument : CommandLineArguments)
+    {
+        if (RawArgument.empty())
+        {
+            continue;
+        }
+        const std::size_t Offset = (RawArgument.size() >= 2u && RawArgument[0] == '-' && RawArgument[1] == '-')
+                                       ? 2u
+                                       : ((RawArgument[0] == '-') ? 1u : 0u);
+        if (MatchCaseInsensitivePrefix(RawArgument, Offset, "auth_type="))
+        {
+            const std::string_view TypeValue = RawArgument.substr(Offset + 10u);
+            if (MatchCaseInsensitivePrefix(TypeValue, 0u, "exchangecode") && TypeValue.size() == 12u)
+            {
+                ExchangeTypeConfirmed = true;
+            }
+        }
+        else if (MatchCaseInsensitivePrefix(RawArgument, Offset, "auth_password="))
+        {
+            CandidateToken = RawArgument.substr(Offset + 14u);
+        }
+    }
+
+    if (!ExchangeTypeConfirmed || CandidateToken.empty() || CandidateToken.size() > 512u)
+    {
+        return false;
+    }
+    for (char Character : CandidateToken)
+    {
+        const auto Byte = static_cast<unsigned char>(Character);
+        if (Byte <= 0x20u || Byte >= 0x7Fu)
+        {
+            return false;
+        }
+    }
+    OutExchangeCode.assign(CandidateToken.data(), CandidateToken.size());
     return true;
 }
 

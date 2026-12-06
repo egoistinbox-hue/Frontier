@@ -103,6 +103,7 @@ bool EpicOnlineTransport::ConfigureFromPortableSpecification(const PortableCrede
 bool EpicOnlineTransport::InitializeSdk() noexcept { return false; }
 bool EpicOnlineTransport::BeginEpicAuthentication() noexcept { return false; }
 bool EpicOnlineTransport::BeginEpicAccountPortalLogin() noexcept { return false; }
+bool EpicOnlineTransport::BeginEpicExchangeCodeLogin([[maybe_unused]] std::string_view OneTimeExchangeCode) { return false; }
 bool EpicOnlineTransport::ResolveProductUserConsent([[maybe_unused]] bool CreateNewProductUser) noexcept { return false; }
 bool EpicOnlineTransport::RevokePersistentAuthentication() noexcept { return false; }
 bool EpicOnlineTransport::RefreshSignedInProfileReading() noexcept { return false; }
@@ -167,6 +168,7 @@ void EpicOnlineTransport::ScrubSensitiveCredentials() noexcept
         &Credentials.ClientSecret,
         &Credentials.EncryptionHexKey,
         &Credentials.DeveloperCredentialName,
+        &Credentials.LauncherExchangeCode,
         &SimulatedIdentityJwt
     })
     {

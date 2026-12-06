@@ -274,6 +274,15 @@ struct EpicOnlineTransport::SdkRuntimeInstance
             AttemptingPersistentToken = false;
             Owner->RedactedDiagnostic = "eos=developer_auth_login_pending";
         }
+        else if (ActiveMethod == EpicLoginCredentialMethod::LauncherExchangeCode &&
+                 !Owner->Credentials.LauncherExchangeCode.empty())
+        {
+            AuthCredentials.Type      = EOS_ELoginCredentialType::EOS_LCT_ExchangeCode;
+            AuthCredentials.Id        = nullptr;
+            AuthCredentials.Token     = Owner->Credentials.LauncherExchangeCode.c_str();
+            AttemptingPersistentToken = true;
+            Owner->RedactedDiagnostic = "eos=launcher_exchange_code_login_pending";
+        }
         else
         {
             AuthCredentials.Type      = EOS_ELoginCredentialType::EOS_LCT_AccountPortal;
@@ -289,6 +298,11 @@ struct EpicOnlineTransport::SdkRuntimeInstance
         LoginOptions.ScopeFlags  = static_cast<EOS_EAuthScopeFlags>(ConvertToEosScopeMask(Owner->Credentials.RequestedScopeMask));
         Owner->IdentityPhase     = EpicIdentityPhase::AuthPending;
         EOS_Auth_Login(Auth, &LoginOptions, this, ReceiveAuthCallback);
+        if (!Owner->Credentials.LauncherExchangeCode.empty())
+        {
+            ZeroSensitiveBytes(std::span<char>(Owner->Credentials.LauncherExchangeCode.data(), Owner->Credentials.LauncherExchangeCode.size()));
+            Owner->Credentials.LauncherExchangeCode.clear();
+        }
     }
 
     static void EOS_CALL ReceiveAuthCallback(const EOS_Auth_LoginCallbackInfo* Completion)
@@ -733,16 +747,22 @@ bool EpicOnlineTransport::ConfigureFromPortableSpecification(const PortableCrede
     Mapped.EncryptionHexKey        = Specification.EncryptionHexKey;
     Mapped.DeveloperToolHost       = Specification.DeveloperToolHost;
     Mapped.DeveloperCredentialName = Specification.DeveloperCredentialName;
+    Mapped.LauncherExchangeCode    = Specification.LauncherExchangeCode;
     Mapped.LoginMethod             = Specification.LoginMethod;
     Mapped.ExplicitCreationOptIn   = Specification.ExplicitCreationOptIn;
     const bool ConfiguredOk        = ConfigureCredentials(Mapped);
-    if (!Mapped.ClientSecret.empty())
+    for (std::string* TempSecret : {
+        &Mapped.ClientSecret,
+        &Mapped.EncryptionHexKey,
+        &Mapped.DeveloperCredentialName,
+        &Mapped.LauncherExchangeCode
+    })
     {
-        ZeroSensitiveBytes(std::span<char>(Mapped.ClientSecret.data(), Mapped.ClientSecret.size()));
-    }
-    if (!Mapped.EncryptionHexKey.empty())
-    {
-        ZeroSensitiveBytes(std::span<char>(Mapped.EncryptionHexKey.data(), Mapped.EncryptionHexKey.size()));
+        if (!TempSecret->empty())
+        {
+            ZeroSensitiveBytes(std::span<char>(TempSecret->data(), TempSecret->size()));
+            TempSecret->clear();
+        }
     }
     return ConfiguredOk;
 }
@@ -853,6 +873,25 @@ bool EpicOnlineTransport::BeginEpicAccountPortalLogin() noexcept
     }
     ClearSignedInProfileReading();
     Sdk->IssueAuthLoginRequest(EpicLoginCredentialMethod::AccountPortalInteractive);
+    return true;
+}
+
+bool EpicOnlineTransport::BeginEpicExchangeCodeLogin(std::string_view OneTimeExchangeCode)
+{
+    if (OneTimeExchangeCode.empty() || OneTimeExchangeCode.size() > 512u ||
+        !InitializeSdk() ||
+        IdentityPhase == EpicIdentityPhase::AuthPending ||
+        IdentityPhase == EpicIdentityPhase::ConnectPending)
+    {
+        return false;
+    }
+    if (!Credentials.LauncherExchangeCode.empty())
+    {
+        ZeroSensitiveBytes(std::span<char>(Credentials.LauncherExchangeCode.data(), Credentials.LauncherExchangeCode.size()));
+    }
+    Credentials.LauncherExchangeCode.assign(OneTimeExchangeCode.data(), OneTimeExchangeCode.size());
+    ClearSignedInProfileReading();
+    Sdk->IssueAuthLoginRequest(EpicLoginCredentialMethod::LauncherExchangeCode);
     return true;
 }
 
@@ -1210,6 +1249,7 @@ void EpicOnlineTransport::ScrubSensitiveCredentials() noexcept
         &Credentials.ClientSecret,
         &Credentials.EncryptionHexKey,
         &Credentials.DeveloperCredentialName,
+        &Credentials.LauncherExchangeCode,
         &SimulatedIdentityJwt
     })
     {

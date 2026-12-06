@@ -74,13 +74,16 @@ int main(int ArgumentCount, char** ArgumentVector)
     }
     if (auto* Networking = Session.AccessRuntimeLoop().AccessNetworking())
     {
-        if (RequestEosPortal)
+        if (!Networking->ApplyStoreLauncherArguments(ArgumentCount, ArgumentVector))
         {
-            (void)Networking->BeginEpicAccountPortalLogin();
-        }
-        else if (RequestEosLogin)
-        {
-            (void)Networking->BeginEpicAuthentication();
+            if (RequestEosPortal)
+            {
+                (void)Networking->BeginEpicAccountPortalLogin();
+            }
+            else if (RequestEosLogin)
+            {
+                (void)Networking->BeginEpicAuthentication();
+            }
         }
     }
 

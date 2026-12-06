@@ -1186,6 +1186,40 @@ int main()
 
         AutoHost.Finalize();
         AutoClient.Finalize();
+
+        // Store-build XOR obfuscation + Epic Games Store Launcher -AUTH_TYPE=exchangecode verification
+        const std::string SampleStoreSecret = "GameClientPolicySecret_NonAdmin_9981";
+        const std::vector<uint8_t> MaskedSecret =
+            EncodeObfuscatedCredentialBytes(SampleStoreSecret, 0xCAFEBABE12345678ull);
+        const std::string MaskedAsString(reinterpret_cast<const char*>(MaskedSecret.data()), MaskedSecret.size());
+        const std::string RestoredSecret =
+            DecodeObfuscatedCredentialBytes(MaskedSecret, 0xCAFEBABE12345678ull);
+        Board.Verify(
+            MaskedSecret.size() == SampleStoreSecret.size() &&
+            MaskedAsString.find("GameClientPolicy") == std::string::npos &&
+            RestoredSecret == SampleStoreSecret,
+            "SplitMix64 XOR store-credential obfuscation hides plaintext and round-trips bit-exactly");
+
+        const std::array<std::string_view, 4u> EgsLauncherArgs = {{
+            "-AUTH_LOGIN=unused",
+            "-AUTH_PASSWORD=egs_one_time_exchange_token_77",
+            "-AUTH_TYPE=exchangecode",
+            "-epicapp=AutoSpace",
+        }};
+        const std::array<std::string_view, 2u> NonExchangeArgs = {{
+            "-AUTH_PASSWORD=ignored_token",
+            "-AUTH_TYPE=password",
+        }};
+        std::string ExtractedExchange{};
+        std::string RejectedExchange{};
+        const std::string RedactedCli = RedactCredentialText("-AUTH_PASSWORD=egs_one_time_exchange_token_77");
+        Board.Verify(
+            ExtractStoreLauncherExchangeCode(EgsLauncherArgs, ExtractedExchange) &&
+            ExtractedExchange == "egs_one_time_exchange_token_77" &&
+            !ExtractStoreLauncherExchangeCode(NonExchangeArgs, RejectedExchange) &&
+            RedactedCli.find("egs_one_time_exchange_token_77") == std::string::npos,
+            "Store launcher -AUTH_TYPE=exchangecode parser extracts one-time token and RedactCredentialText scrubs it");
+        ZeroSensitiveBytes(std::span<char>(ExtractedExchange.data(), ExtractedExchange.size()));
     }
 
     //--------------------------------------------------------------------------------------------------------------------

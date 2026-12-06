@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Frontier::NetworkingSpace
 {
@@ -47,6 +48,7 @@ enum class EpicLoginCredentialMethod : uint8_t
     PersistentWithPortalFallback = 0, // [-] - Try saved desktop PersistentAuth token first; fall back once to AccountPortal
     AccountPortalInteractive     = 1, // [-] - Open Epic Account Portal directly without trying saved desktop token
     DeveloperToolEndpoint        = 2, // [-] - Authenticate against local Epic Developer Auth Tool host + credential name
+    LauncherExchangeCode         = 3, // [-] - Consume one-time Epic Games Store Launcher -AUTH_TYPE=exchangecode token
 };
 
 enum class PortableCredentialFieldMask : uint32_t
@@ -64,6 +66,7 @@ enum class PortableCredentialFieldMask : uint32_t
     EnableDeveloperCredential  = 1u << 9,  // [mask] - dev_auth_credential parsed
     EnableLoginMethod          = 1u << 10, // [mask] - login_method parsed
     EnableExplicitConsentOptIn = 1u << 11, // [mask] - explicit_profile_consent parsed
+    EnableLauncherExchangeCode = 1u << 12, // [mask] - store launcher -AUTH_PASSWORD exchange code parsed
 };
 
 enum class PlatformRefusalDiagnosticMask : uint32_t
@@ -122,6 +125,7 @@ struct PortableCredentialSpecification
     std::string               PhotonApplicationIdentifier {};                                                            // [-]    - Non-secret Photon Realtime AppId
     std::string               DeveloperToolHost           {"localhost:6547"};                                            // [-]    - Developer Auth Tool host:port
     std::string               DeveloperCredentialName     {};                                                            // [-]    - Developer Auth Tool credential name
+    std::string               LauncherExchangeCode        {};                                                            // [-]    - One-time store launcher exchange code; wiped
     EpicLoginCredentialMethod LoginMethod                 = EpicLoginCredentialMethod::PersistentWithPortalFallback;     // [-]    - Selected EOS Auth login method
     uint32_t                  PopulatedFieldMask          = 0u;                                                          // [mask] - PortableCredentialFieldMask bits
     bool                      ExplicitCreationOptIn       = false;                                                       // [-]    - Pre-authorized new ProductUser opt-in
@@ -160,6 +164,22 @@ void                             ZeroSensitiveBytes(std::span<char> SensitiveBuf
 [[nodiscard]] bool               ResolveEnvironmentCredentials(
     PortableCredentialSpecification& InOutSpecification,
     std::string&                     OutRedactedDiagnostic);
+
+[[nodiscard]] bool               ResolveEmbeddedShippingCredentials(
+    PortableCredentialSpecification& InOutSpecification,
+    std::string&                     OutRedactedDiagnostic);
+
+[[nodiscard]] std::vector<uint8_t> EncodeObfuscatedCredentialBytes(
+    std::string_view PlaintextSecret,
+    uint64_t         ObfuscationSeed);
+
+[[nodiscard]] std::string        DecodeObfuscatedCredentialBytes(
+    std::span<const uint8_t> MaskedBytes,
+    uint64_t                 ObfuscationSeed);
+
+[[nodiscard]] bool               ExtractStoreLauncherExchangeCode(
+    std::span<const std::string_view> CommandLineArguments,
+    std::string&                      OutExchangeCode);
 
 [[nodiscard]] bool               QueryPremiumMultiplayerEnvironmentEnabled() noexcept;
 [[nodiscard]] bool               QueryAutoStartEpicLoginEnvironmentEnabled() noexcept;

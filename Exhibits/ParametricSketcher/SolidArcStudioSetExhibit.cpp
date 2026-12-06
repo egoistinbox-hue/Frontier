@@ -1084,9 +1084,11 @@ int main(int Argc, char** Argv)
             if (SetCloseUps().size() < 12u || !RenderCloseUps(Device, Raster, Set, SetScene, Matcaps, SetCloseUps(), ImageDir, CloseUpCount))
                 return 1;
 
+            // Open front-left (-X,+Y) 3/4: looks INTO the white back wall + +X L-return and across the whole
+            // lighting plot (az=-0.68 sat behind the 4.2 m cyc back wall and hid every fixture).
             OrbitCamera Hero {};
-            Hero.Azimuth     = -0.68;
-            Hero.Elevation   = 0.38;
+            Hero.Azimuth     = 2.25;
+            Hero.Elevation   = 0.44;
             Hero.FieldOfView = 0.62;
             FitPerspectiveCameraToBodies(Hero, SetScene, 1920.0 / 1200.0, 0.90);
             uint32_t Fg = 0u;
@@ -1095,6 +1097,21 @@ int main(int Argc, char** Argv)
                        "Assembled studio set hero 1920x1200 (fg=" + std::to_string(Fg) + ")")) return 1;
             std::printf("  ↳ set hero 1920x1200 fg=%u\n", Fg);
             std::fflush(stdout);
+
+            // Floor lighting plot: hide the suspended OverheadBank (Z=3.024..4.70) via Appearance.HiddenBodies
+            // (BuildSketcherScene skips hidden bodies & remaps Face.Body) so its 6.4 x 3.6 m diffusion skin does
+            // not blanket the key/kicker/fill stands, C-stand flags & sandbags beneath it in top-down plan.
+            std::vector<std::string> OverheadKeys;
+            for (const auto& RB : Set.Regeneration.Bodies)
+                if (SketcherBodyCaption(Set, RB.Key).rfind("OverheadBank:", 0) == 0)
+                {
+                    OverheadKeys.push_back(RB.Key);
+                    Set.Appearance.HiddenBodies.insert(RB.Key);
+                }
+            const SketcherScene PlanScene = BuildSketcherScene(Set);
+            for (const std::string& K : OverheadKeys) Set.Appearance.HiddenBodies.erase(K);
+            if (!Check(!OverheadKeys.empty() && PlanScene.Refusal.empty(),
+                       "Assembled plan scene build (hid " + std::to_string(OverheadKeys.size()) + " overhead bodies)")) return 1;
 
             OrbitCamera Plan {};
             Plan.Azimuth             = -0.5 * Pi;
@@ -1105,7 +1122,7 @@ int main(int Argc, char** Argv)
             Plan.SceneRadius         = 0.5 * Length(SetBounds.Span());
             Plan.Distance            = std::max(0.56 * SetBounds.Span().X * 1200.0 / 1920.0,
                                                 0.56 * SetBounds.Span().Y) / std::tan(0.31);
-            if (!Check(RenderCameraToPng(Device, Raster, Set, SetScene, Matcaps, Plan, 1920u, 1200u,
+            if (!Check(RenderCameraToPng(Device, Raster, Set, PlanScene, Matcaps, Plan, 1920u, 1200u,
                                          ImageDir / "StudioSet_Assembled_Plan.png", false, Fg) && Fg > 150000u,
                        "Assembled studio set plan 1920x1200 (fg=" + std::to_string(Fg) + ")")) return 1;
             std::printf("  ↳ set plan 1920x1200 fg=%u\n", Fg);

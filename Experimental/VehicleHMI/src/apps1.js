@@ -308,7 +308,7 @@ export const radioApp = {
         <div>
           <div class="card"><h3>CHANNEL</h3><div id="chSeg"></div>
             <div style="text-align:center;margin:26px 0 8px">
-              <button class="ptt" id="pttBtn">🎙️</button>
+              <button class="ptt" id="pttBtn" aria-label="Push to talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.8" width="6" height="11" rx="3"/><path d="M5.5 11.3a6.5 6.5 0 0 0 13 0M12 17.8V21M8.5 21h7"/></svg></button>
               <div class="small dim" style="margin-top:8px">Hold to talk (or hold <span class="kbd">T</span>)</div>
               <div id="pttState" class="small" style="height:18px"></div>
             </div>

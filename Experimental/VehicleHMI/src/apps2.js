@@ -110,7 +110,7 @@ export const gamesApp = {
     body.innerHTML = `
       <div class="grid2">
         <div class="card">
-          <h3>🎮 DEADWOOD DRIFT</h3>
+          <h3>DEADWOOD DRIFT</h3>
           <div class="small dim">Top-down checkpoint racer. Clear all 10 gates, 3 laps. Your car wears your current Paint.</div>
           <div class="row" style="margin-top:10px"><button class="btn" id="playDrift">Play</button>
           ${S.bestLapMs ? `<span class="chip green">BEST ${(S.bestLapMs / 1000).toFixed(1)}s</span>` : '<span class="chip grey">NO TIME SET</span>'}</div>

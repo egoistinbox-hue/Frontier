@@ -11,6 +11,18 @@ cd Experimental/VehicleHMI
 python3 serve.py        # port 8125, caching disabled
 ```
 
+## Design system
+
+`src/hmi.css` is the single design token layer: layered-glass panels with
+accent-glow ambient light, tabular-numeral stat blocks, and micro-interactions
+(hover lift, press scale, staggered tile entrance) that respect the OS
+"reduce motion" setting. All app icons are a hand-drawn single-weight stroke
+SVG family (white on coloured gradient tiles) — no emoji. The Home vehicle
+widget is a top-down SVG car in the owner's paint/roof colours with
+parking-sensor arcs and corner tyre-pressure chips, mirroring the cluster
+reference imagery. Settings accent/wallpaper/font/brightness re-tokenise the
+whole OS live via CSS variables.
+
 ## The OS
 
 - **Launcher** modelled on the reference car-theme icon packs: status bar

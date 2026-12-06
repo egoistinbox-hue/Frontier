@@ -89,16 +89,22 @@ if(FRONTIER_ENABLE_EOS_SDK)
         set_target_properties(FrontierEOSSDK PROPERTIES IMPORTED_LOCATION "${FRONTIER_EOS_RUNTIME}")
     endif()
     get_filename_component(FRONTIER_EOS_RUNTIME_DIR "${FRONTIER_EOS_RUNTIME}" DIRECTORY)
-    list(APPEND CMAKE_BUILD_RPATH "${FRONTIER_EOS_RUNTIME_DIR}")
+    if(APPLE)
+        list(APPEND CMAKE_BUILD_RPATH "@loader_path" "${FRONTIER_EOS_RUNTIME_DIR}")
+        list(APPEND CMAKE_INSTALL_RPATH "@loader_path")
+    elseif(UNIX)
+        list(APPEND CMAKE_BUILD_RPATH "$ORIGIN" "${FRONTIER_EOS_RUNTIME_DIR}")
+        list(APPEND CMAKE_INSTALL_RPATH "$ORIGIN")
+    endif()
     message(STATUS "EOS SDK enabled from local package: ${FRONTIER_EOS_SDK_ROOT}")
 endif()
 
 function(frontier_stage_eos_runtime TargetName)
-    if(FRONTIER_ENABLE_EOS_SDK AND WIN32)
+    if(FRONTIER_ENABLE_EOS_SDK)
         add_custom_command(TARGET ${TargetName} POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "$<TARGET_FILE:FrontierEOSSDK>" "$<TARGET_FILE_DIR:${TargetName}>"
-            COMMENT "Staging EOSSDK-Win64-Shipping.dll beside ${TargetName}")
+            COMMENT "Staging EOS runtime library beside ${TargetName}")
     endif()
 endfunction()
 

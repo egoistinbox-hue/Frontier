@@ -64,3 +64,19 @@ storage_key=<64-character hex cipher key>
 photon_app_id=08ec2e74-b472-42d4-942e-27894128e8fb
 login_method=persistent
 ```
+
+---
+
+## 🚀 5. Testing Workflow: Source Checkout vs. Built App
+
+| Scenario | Do You Need to Download SDK Binaries? | What Happens |
+| :--- | :---: | :--- |
+| **1. Building from Git source (`git clone`)** | ✔️ **Yes (once, locally)** | Proprietary EOS (`1.19.2.1`) and Photon (`6.0.0-preview-347`) SDKs are **never committed to Git**. Download your `EOS Flattened` + `photon-realtime-core-6.0.0-preview-347` folders from Google Drive into a local folder outside Git (or `ExternalPackages/` which is git-ignored) and pass `-DFRONTIER_ENABLE_EOS_SDK=ON -DFRONTIER_EOS_SDK_ROOT=... -DFRONTIER_ENABLE_PHOTON_SDK=ON -DFRONTIER_PHOTON_SDK_ROOT=...` to CMake. *(Without those flags, Frontier compiles cleanly using the open-source stubs + Sovereign UDP / Loopback.)* |
+| **2. Running a compiled / shipped app build** | ❌ **No** | CMake links Photon statically and `frontier_stage_eos_runtime()` automatically copies `EOSSDK-Win64-Shipping.dll` / `libEOSSDK-Linux-Shipping.so` / `libEOSSDK-Mac-Shipping.dylib` right next to `AutoSpace`, `Untitled`, `Frontier`, and `NetworkingSpaceValidation` (`$ORIGIN` / `@loader_path` / side-by-side DLL). End users receive the runtime binary inside the built app folder. |
+
+### Quick End-to-End EOS + Photon Test Steps
+
+1. **Stage SDKs once on your dev machine** (from your two Google Drive folders) and run the CMake configure command in Section 4, then build `NetworkingSpaceValidation` and `AutoSpace` (or `Untitled`).
+2. **Verify automated CTest suite (`317 / 317`)**: run `./Build/NetworkingSpaceValidation` (tests real `EOS_Platform_Create`, `RealtimeClient` construction, automatic EOS JWT -> Photon room handoff, and `Photon -> EOS -> UDP -> Loopback` failover).
+3. **Test live Epic Account login + Photon room promotion**: create `Frontier.local.ini` at the repo root (or next to the built executable) with your `client_secret` and `64`-hex `storage_key`, then launch `FRONTIER_PREMIUM_MULTIPLAYER=1 ./Build/Projects/AutoSpace/AutoSpace --eos-login` (tries saved `PersistentAuth` first, falls back once to Epic Account Portal in your browser, then automatically injects the Epic JWT into Photon Realtime).
+

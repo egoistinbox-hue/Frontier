@@ -576,52 +576,28 @@ void EvaluateEdgeCandidateGpu(
     }
 }
 
-public GpuSolidArcDistanceSample QuerySolidArcFieldGpu(
+void EvaluateSolidArcCandidateSetGpu(
     float3                                      P,
-    GpuSolidArcFieldHeader                      Header,
+    float                                       TieTol,
+    uint                                        SurfOffset,
+    uint                                        SurfCount,
+    uint                                        EdgeOffset,
+    uint                                        EdgeCount,
+    bool                                        FullScan,
     StructuredBuffer<GpuSolidArcSurface128>     Surfaces,
     StructuredBuffer<GpuSolidArcTrimSegment32>  TrimSegments,
     StructuredBuffer<GpuSolidArcBezierPatch256> BezierPatches,
     StructuredBuffer<GpuSolidArcConicArc64>     ConicArcs,
     StructuredBuffer<GpuSolidArcEdge80>         Edges,
-    StructuredBuffer<GpuSolidArcMacroCell16>    MacroCells,
     StructuredBuffer<uint>                      CellSurfaceIndices,
-    StructuredBuffer<uint>                      CellEdgeIndices)
+    StructuredBuffer<uint>                      CellEdgeIndices,
+    inout float                                 BestDistSq,
+    inout float3                                BestFoot,
+    inout float3                                BestNormal)
 {
-    GpuSolidArcDistanceSample Result;
-    Result.SignedDistance  = Header.GridCellSize.w;
-    Result.OutwardGradient = float3(0.0f, 1.0f, 0.0f);
-
-    uint3 GridDims = Header.GridDims.xyz;
-    if (GridDims.x == 0u || GridDims.y == 0u || GridDims.z == 0u)
-    {
-        return Result;
-    }
-
-    float3 RelCell = (P - Header.GridOriginCell.xyz) / Header.GridCellSize.xyz;
-    int3   Coord   = clamp(int3(floor(RelCell)), int3(0), int3(GridDims) - int3(1));
-    uint   FlatIdx = (uint(Coord.z) * GridDims.y + uint(Coord.y)) * GridDims.x + uint(Coord.x);
-
-    GpuSolidArcMacroCell16 Cell = MacroCells[FlatIdx];
-    float CenterDist = asfloat(Cell.CenterDistanceBits);
-    uint  SurfOffset = Cell.FirstSurfaceEntry;
-    uint  SurfCount  = Cell.PackedCounts & 0xFFFFu;
-    uint  EdgeCount  = (Cell.PackedCounts >> 16u) & 0xFFFFu;
-    uint  EdgeOffset = Cell.FirstEdgeEntry;
-
-    if (SurfCount == 0u && EdgeCount == 0u)
-    {
-        Result.SignedDistance = CenterDist;
-        return Result;
-    }
-
-    float  BestDistSq = 1.0e30f;
-    float3 BestFoot   = P;
-    float3 BestNormal = float3(0.0f, 1.0f, 0.0f);
-
     for (uint Slot = 0u; Slot < SurfCount; ++Slot)
     {
-        uint SurfIdx = CellSurfaceIndices[SurfOffset + Slot];
+        uint SurfIdx = FullScan ? Slot : CellSurfaceIndices[SurfOffset + Slot];
         GpuSolidArcSurface128 Surf = Surfaces[SurfIdx];
         if (BoxDistanceSq(P, Surf.BoundsLowCategory.xyz, Surf.BoundsHighPatch.xyz) >= BestDistSq)
         {
@@ -650,23 +626,119 @@ public GpuSolidArcDistanceSample QuerySolidArcFieldGpu(
         BestNormal = OutNormal;
     }
 
-    float TieTol = Header.GridOriginCell.w;
     for (uint Slot = 0u; Slot < EdgeCount; ++Slot)
     {
-        uint EdgeIdx = CellEdgeIndices[EdgeOffset + Slot];
+        uint EdgeIdx = FullScan ? Slot : CellEdgeIndices[EdgeOffset + Slot];
         EvaluateEdgeCandidateGpu(P, Edges[EdgeIdx], ConicArcs, TieTol, BestDistSq, BestFoot, BestNormal);
     }
+}
 
-    if (BestDistSq >= 1.0e29f)
+public GpuSolidArcDistanceSample QuerySolidArcFieldGpu(
+    float3                                      P,
+    GpuSolidArcFieldHeader                      Header,
+    StructuredBuffer<GpuSolidArcSurface128>     Surfaces,
+    StructuredBuffer<GpuSolidArcTrimSegment32>  TrimSegments,
+    StructuredBuffer<GpuSolidArcBezierPatch256> BezierPatches,
+    StructuredBuffer<GpuSolidArcConicArc64>     ConicArcs,
+    StructuredBuffer<GpuSolidArcEdge80>         Edges,
+    StructuredBuffer<GpuSolidArcMacroCell16>    MacroCells,
+    StructuredBuffer<uint>                      CellSurfaceIndices,
+    StructuredBuffer<uint>                      CellEdgeIndices)
+{
+    GpuSolidArcDistanceSample Result;
+    float CellRadius = Header.GridCellSize.w;
+    Result.SignedDistance  = CellRadius;
+    Result.OutwardGradient = float3(0.0f, 1.0f, 0.0f);
+
+    uint3 GridDims = Header.GridDims.xyz;
+    if (GridDims.x == 0u || GridDims.y == 0u || GridDims.z == 0u)
     {
-        Result.SignedDistance = CenterDist;
         return Result;
     }
 
-    float3 Diff     = P - BestFoot;
-    float  Unsigned = sqrt(max(0.0f, BestDistSq));
-    float  Orient   = dot(Diff, BestNormal);
+    float3 BMin = Header.GridOriginCell.xyz;
+    float3 BMax = BMin + Header.GridCellSize.xyz * float3(GridDims);
+    float3 ClampedP = clamp(P, BMin, BMax);
+    float3 OutDelta = P - ClampedP;
+    float  OutDistSq = dot(OutDelta, OutDelta);
+    if (OutDistSq > 0.0f)
+    {
+        float OutDist = sqrt(OutDistSq);
+        Result.SignedDistance  = OutDist + 0.005f;
+        Result.OutwardGradient = OutDelta / max(OutDist, 1.0e-12f);
+        return Result;
+    }
+
+    float3 RelCell = (P - BMin) / Header.GridCellSize.xyz;
+    int3   Coord   = clamp(int3(floor(RelCell)), int3(0), int3(GridDims) - int3(1));
+    uint   FlatIdx = (uint(Coord.z) * GridDims.y + uint(Coord.y)) * GridDims.x + uint(Coord.x);
+
+    GpuSolidArcMacroCell16 Cell = MacroCells[FlatIdx];
+    float CenterDist = asfloat(Cell.CenterDistanceBits);
+    float AbsCenter  = abs(CenterDist);
+    uint  SurfOffset = Cell.FirstSurfaceEntry;
+    uint  SurfCount  = Cell.PackedCounts & 0xFFFFu;
+    uint  EdgeCount  = (Cell.PackedCounts >> 16u) & 0xFFFFu;
+    uint  EdgeOffset = Cell.FirstEdgeEntry;
+
+    if (SurfCount == 0u && EdgeCount == 0u)
+    {
+        if (AbsCenter > CellRadius)
+        {
+            Result.SignedDistance = ((CenterDist < 0.0f) ? -1.0f : 1.0f) * max(AbsCenter - CellRadius, CellRadius * 0.30f);
+            return Result;
+        }
+        SurfOffset = 0u;
+        EdgeOffset = 0u;
+        SurfCount  = Header.GridDims.w;
+        EdgeCount  = Header.BufferCounts.x;
+    }
+
+    float  BestDistSq = 1.0e30f;
+    float3 BestFoot   = P;
+    float3 BestNormal = float3(0.0f, 1.0f, 0.0f);
+    float  TieTol     = Header.GridOriginCell.w;
+    bool   FullScan   = (SurfOffset == 0u && SurfCount == Header.GridDims.w && AbsCenter <= CellRadius);
+
+    EvaluateSolidArcCandidateSetGpu(P, TieTol, SurfOffset, SurfCount, EdgeOffset, EdgeCount, FullScan,
+                                    Surfaces, TrimSegments, BezierPatches, ConicArcs, Edges,
+                                    CellSurfaceIndices, CellEdgeIndices, BestDistSq, BestFoot, BestNormal);
+
+    if (BestDistSq >= 1.0e29f)
+    {
+        if (AbsCenter > CellRadius)
+        {
+            Result.SignedDistance = ((CenterDist < 0.0f) ? -1.0f : 1.0f) * max(AbsCenter - CellRadius, CellRadius * 0.30f);
+            return Result;
+        }
+        EvaluateSolidArcCandidateSetGpu(P, TieTol, 0u, Header.GridDims.w, 0u, Header.BufferCounts.x, true,
+                                        Surfaces, TrimSegments, BezierPatches, ConicArcs, Edges,
+                                        CellSurfaceIndices, CellEdgeIndices, BestDistSq, BestFoot, BestNormal);
+    }
+
+    float  Unsigned = (BestDistSq < 1.0e29f) ? sqrt(max(0.0f, BestDistSq)) : (1.0e30f);
+    float  Orient   = dot(P - BestFoot, BestNormal);
     float  SignVal  = (abs(Orient) > 1.0e-9f) ? ((Orient >= 0.0f) ? 1.0f : -1.0f) : ((CenterDist >= 0.0f) ? 1.0f : -1.0f);
+
+    // Lipschitz certificate: true |d(P)| <= |CenterDist| + CellRadius; if |CenterDist| > CellRadius
+    // the entire cell shares CenterDist's sign. Culled side walls of large trimmed faces can violate
+    // this on the cell-restricted candidate subset -> re-evaluate across the full B-rep.
+    if (!FullScan &&
+        (Unsigned > AbsCenter + CellRadius + 1.0e-4f ||
+         (AbsCenter > CellRadius && (SignVal < 0.0f) != (CenterDist < 0.0f))))
+    {
+        BestDistSq = 1.0e30f;
+        BestFoot   = P;
+        BestNormal = float3(0.0f, 1.0f, 0.0f);
+        EvaluateSolidArcCandidateSetGpu(P, TieTol, 0u, Header.GridDims.w, 0u, Header.BufferCounts.x, true,
+                                        Surfaces, TrimSegments, BezierPatches, ConicArcs, Edges,
+                                        CellSurfaceIndices, CellEdgeIndices, BestDistSq, BestFoot, BestNormal);
+        Unsigned = sqrt(max(0.0f, BestDistSq));
+        Orient   = dot(P - BestFoot, BestNormal);
+        SignVal  = (abs(Orient) > 1.0e-9f) ? ((Orient >= 0.0f) ? 1.0f : -1.0f) : ((CenterDist >= 0.0f) ? 1.0f : -1.0f);
+    }
+
+    float3 Diff          = P - BestFoot;
     Result.SignedDistance  = SignVal * Unsigned;
     Result.OutwardGradient = (Unsigned > 1.0e-8f) ? ((SignVal / Unsigned) * Diff) : normalize(BestNormal);
     return Result;

@@ -1713,18 +1713,26 @@ RemovedCurves = [ 'Sketch#1373', 'Sketch#1380' ]
     Name = 'CableBlack'
     Roughness = 0.69999998807907104
 
+    [[Appearance.ColourChannels]]
+    Caption = 'HMI Plasma / RGBWW Phosphor'
+    Emissive = 3.5
+    LinearRgb = [ 1.0, 0.911407470703125, 0.7677687406539917 ]
+    Metallic = 0.0
+    Name = 'LampEmissive'
+    Roughness = 0.25
+
 [SolidArcCompiledSummary]
 AuditSampledPoints = 64
 BezierPatchCount = 76
 BodyCount = 196
-CompileMilliseconds = 13913.122857
+CompileMilliseconds = 14110.761227999999
 MeanAbsoluteErrorMeters = 5.5748387239873409e-08
 ParametricCurveCount = 9521
 Percentile95ErrorMeters = 1.7881393432617188e-07
 Percentile99ErrorMeters = 8.6426734924316406e-07
 PolygonFaceCount = 61860
 PseudoNormalEdgeCount = 37223
-SignAgreementPercent = 98.4375
+SignAgreementPercent = 100.0
 SurfacePrimitiveCount = 3818
 
 [['.EmbeddedPillar']]
@@ -93852,7 +93860,7 @@ Target = 'Extrude#1644'
     Position = [ 0.12349402739333187, -0.35965263330303132, 1.3420000000000001 ]
     Size = 0.14874000000000001
 # === FRONTIER_BINARY_BOUNDARY ===
-                                     # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
+                                                              # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
 ['.DocumentHeader']
 AuthoringWorkspace = 'Frontier.Geometry'
 BinaryAlignmentBytes = 64

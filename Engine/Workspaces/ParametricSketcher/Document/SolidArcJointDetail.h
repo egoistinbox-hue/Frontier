@@ -19,6 +19,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -180,6 +182,7 @@ public:
         return TargetKey;
     }
 
+    // Oriented rectangular member from P0 to P1: Width spans (UpHint x Dir) [side], Depth spans UpHint [up].
     std::string Member(
         const char* Tag, Vector3 P0, Vector3 P1,
         double Width, double Depth, Vector3 UpHint = { 0.0, 0.0, 1.0 }, double CornerRadius = 0.0)
@@ -802,20 +805,24 @@ struct ClashTri
 {
     std::vector<ClashTri> Tris;
     const uint32_t End = std::min<uint32_t>(static_cast<uint32_t>(Scene.Faces.size()), Body.FirstFace + Body.FaceCount);
-    Tris.reserve(End - Body.FirstFace);
+    Tris.reserve((End - Body.FirstFace) * 8u);
     for (uint32_t F = Body.FirstFace; F < End; ++F)
     {
         const SketcherSceneFace& Face = Scene.Faces[F];
-        if (Face.FirstCorner + 2u >= Scene.Corners.size()) continue;
-        ClashTri T {};
-        const auto& C0 = Scene.Corners[Face.FirstCorner];
-        const auto& C1 = Scene.Corners[Face.FirstCorner + 1u];
-        const auto& C2 = Scene.Corners[Face.FirstCorner + 2u];
-        T.A = { C0.Position[0], C0.Position[1], C0.Position[2] };
-        T.B = { C1.Position[0], C1.Position[1], C1.Position[2] };
-        T.C = { C2.Position[0], C2.Position[1], C2.Position[2] };
-        T.Box.Include(T.A); T.Box.Include(T.B); T.Box.Include(T.C);
-        Tris.push_back(T);
+        const uint32_t CEnd = std::min<uint32_t>(static_cast<uint32_t>(Scene.Corners.size()), Face.FirstCorner + Face.CornerCount);
+        for (uint32_t C = Face.FirstCorner; C + 2u < CEnd; C += 3u)
+        {
+            ClashTri T {};
+            const auto& C0 = Scene.Corners[C];
+            const auto& C1 = Scene.Corners[C + 1u];
+            const auto& C2 = Scene.Corners[C + 2u];
+            T.A = { C0.Position[0], C0.Position[1], C0.Position[2] };
+            T.B = { C1.Position[0], C1.Position[1], C1.Position[2] };
+            T.C = { C2.Position[0], C2.Position[1], C2.Position[2] };
+            if (Length(Cross(T.B - T.A, T.C - T.A)) < 1.0e-14) continue; // skip degenerate facets
+            T.Box.Include(T.A); T.Box.Include(T.B); T.Box.Include(T.C);
+            Tris.push_back(T);
+        }
     }
     return Tris;
 }
@@ -828,12 +835,41 @@ struct ClashTri
 }
 
 // Moller-Trumbore ray/segment vs triangle; returns parametric t along Dir if hit within (Tol, MaxT - Tol).
+[[nodiscard]] inline double PointTriDistSq(Vector3 P, const ClashTri& T) noexcept
+{
+    const Vector3 AB = T.B - T.A, AC = T.C - T.A, AP = P - T.A;
+    const double D1 = Dot(AB, AP), D2 = Dot(AC, AP);
+    if (D1 <= 0.0 && D2 <= 0.0) return Dot(AP, AP);
+    const Vector3 BP = P - T.B;
+    const double D3 = Dot(AB, BP), D4 = Dot(AC, BP);
+    if (D3 >= 0.0 && D4 <= D3) return Dot(BP, BP);
+    const double Vc = D1 * D4 - D3 * D2;
+    if (Vc <= 0.0 && D1 >= 0.0 && D3 <= 0.0) { const double V = D1 / (D1 - D3); const Vector3 Q = AP - AB * V; return Dot(Q, Q); }
+    const Vector3 CP = P - T.C;
+    const double D5 = Dot(AB, CP), D6 = Dot(AC, CP);
+    if (D6 >= 0.0 && D5 <= D6) return Dot(CP, CP);
+    const double Vb = D5 * D2 - D1 * D6;
+    if (Vb <= 0.0 && D2 >= 0.0 && D6 <= 0.0) { const double W = D2 / (D2 - D6); const Vector3 Q = AP - AC * W; return Dot(Q, Q); }
+    const double Va = D3 * D6 - D5 * D4;
+    if (Va <= 0.0 && (D4 - D3) >= 0.0 && (D5 - D6) >= 0.0)
+    {
+        const double W = (D4 - D3) / ((D4 - D3) + (D5 - D6));
+        const Vector3 Q = BP - (T.C - T.B) * W; return Dot(Q, Q);
+    }
+    const Vector3 N = Cross(AB, AC);
+    const double N2 = Dot(N, N);
+    if (N2 < 1.0e-24) return Dot(AP, AP);
+    const double Dist = Dot(AP, N);
+    return (Dist * Dist) / N2;
+}
+
 [[nodiscard]] inline bool RayHitsTri(Vector3 Orig, Vector3 Dir, double MaxT, double Tol, const ClashTri& T, double& OutT) noexcept
 {
     const Vector3 E1 = T.B - T.A, E2 = T.C - T.A;
     const Vector3 P  = Cross(Dir, E2);
     const double  Det = Dot(E1, P);
-    if (std::abs(Det) < 1.0e-14) return false;
+    const double  Scale = Length(Dir) * Length(P);
+    if (Scale < 1.0e-30 || std::abs(Det) <= 1.0e-9 * Scale) return false; // reject near-parallel noise
     const double InvDet = 1.0 / Det;
     const Vector3 S = Orig - T.A;
     const double U = Dot(S, P) * InvDet;
@@ -844,6 +880,7 @@ struct ClashTri
     if (V < 0.0 || U + V >= 1.0) return false;
     const double TParam = Dot(E2, Q) * InvDet;
     if (TParam <= Tol || TParam >= MaxT - Tol) return false;
+    if (PointTriDistSq(Orig + Dir * TParam, T) > 1.0e-12) return false; // 1 um geometric verification
     OutT = TParam;
     return true;
 }
@@ -853,6 +890,18 @@ struct ClashTri
     return P.X > PBox.Low.X + Tol && P.X < PBox.High.X - Tol &&
            P.Y > PBox.Low.Y + Tol && P.Y < PBox.High.Y - Tol &&
            P.Z > PBox.Low.Z + Tol && P.Z < PBox.High.Z - Tol;
+}
+
+
+[[nodiscard]] inline bool NearMeshSurface(Vector3 P, const std::vector<ClashTri>& Tris, double Tol) noexcept
+{
+    JointBounds3 Query {};
+    const Vector3 Pad { Tol, Tol, Tol };
+    Query.Include(P - Pad); Query.Include(P + Pad);
+    const double TolSq = Tol * Tol;
+    for (const ClashTri& T : Tris)
+        if (BoxesOverlapTol(Query, T.Box, 0.0) && PointTriDistSq(P, T) <= TolSq) return true;
+    return false;
 }
 
 [[nodiscard]] inline bool VertexInsideMesh(Vector3 P, const std::vector<ClashTri>& Tris, double Tol) noexcept
@@ -875,7 +924,7 @@ struct ClashTri
 [[nodiscard]] inline bool MeshesPenetrate(
     const std::vector<ClashTri>& A, const JointBounds3& BoxA,
     const std::vector<ClashTri>& B, const JointBounds3& BoxB,
-    double Tol) noexcept
+    double Tol, Vector3* OutHit = nullptr, int* OutKind = nullptr) noexcept
 {
     // 1. Edge of A pierces triangle of B (interior of segment & interior of face, beyond Tol from endpoints).
     const auto EdgesPierce = [&](const std::vector<ClashTri>& Src, const std::vector<ClashTri>& Dst, const JointBounds3& DstBox) noexcept {
@@ -894,7 +943,25 @@ struct ClashTri
                 {
                     if (!BoxesOverlapTol(SegBox, TB.Box, -Tol)) continue;
                     double Param = 0.0;
-                    if (RayHitsTri(P0, D, L, Tol, TB, Param)) return true;
+                    if (RayHitsTri(P0, D, 1.0, Tol / L, TB, Param)) // D unnormalized -> t in [0,1]
+                    {
+                        // Confirm true volumetric penetration (>0.5 mm inside Dst) vs coplanar contact kiss / chordal graze.
+                        const auto DeeplyInside = [&](Vector3 Q) noexcept {
+                            return !NearMeshSurface(Q, Dst, 0.0005) && VertexInsideMesh(Q, Dst, Tol);
+                        };
+                        const Vector3 H = P0 + D * Param;
+                        const Vector3 UDir = D * (1.0 / L);
+                        const double StepF = std::min((1.0 - Param) * L, 0.0008);
+                        const double StepB = std::min(Param * L, 0.0008);
+                        const bool Deep =
+                            (StepF > 0.0007 && DeeplyInside(H + UDir * StepF)) ||
+                            (StepB > 0.0007 && DeeplyInside(H - UDir * StepB)) ||
+                            DeeplyInside(P0) || DeeplyInside(P1);
+                        if (!Deep) continue;
+                        if (OutHit) *OutHit = H;
+                        if (OutKind) *OutKind = 1;
+                        return true;
+                    }
                 }
             }
         }
@@ -908,10 +975,20 @@ struct ClashTri
     for (const ClashTri& T : B) if (PointStrictlyInside(T.A, BoxA, Tol)) SampleB.push_back(T.A);
     const std::size_t StrideA = std::max<std::size_t>(1u, SampleA.size() / 12u);
     for (std::size_t I = 0; I < SampleA.size(); I += StrideA)
-        if (VertexInsideMesh(SampleA[I], B, Tol)) return true;
+        if (!NearMeshSurface(SampleA[I], B, 4.0 * Tol) && VertexInsideMesh(SampleA[I], B, Tol))
+        {
+            if (OutHit) *OutHit = SampleA[I];
+            if (OutKind) *OutKind = 2;
+            return true;
+        }
     const std::size_t StrideB = std::max<std::size_t>(1u, SampleB.size() / 12u);
     for (std::size_t I = 0; I < SampleB.size(); I += StrideB)
-        if (VertexInsideMesh(SampleB[I], A, Tol)) return true;
+        if (!NearMeshSurface(SampleB[I], A, 4.0 * Tol) && VertexInsideMesh(SampleB[I], A, Tol))
+        {
+            if (OutHit) *OutHit = SampleB[I];
+            if (OutKind) *OutKind = 3;
+            return true;
+        }
     return false;
 }
 } // namespace Detail
@@ -1001,8 +1078,14 @@ struct ClashTri
             const double Tol = std::min(0.00025, 0.5 * MinOverlap);
             const auto TrisA = Detail::GatherBodyTriangles(Scene, Scene.Bodies[A.BodyIndex]);
             const auto TrisB = Detail::GatherBodyTriangles(Scene, Scene.Bodies[B.BodyIndex]);
-            if (Detail::MeshesPenetrate(TrisA, A.Box, TrisB, B.Box, Tol))
+            Vector3 HitP {}; int HitKind = 0;
+            if (Detail::MeshesPenetrate(TrisA, A.Box, TrisB, B.Box, Tol, &HitP, &HitKind))
+            {
+                if (std::getenv("FRONTIER_VERBOSE_CLASH") != nullptr)
+                    std::fprintf(stderr, "    [clash] %s <-> %s kind=%d hit=(%.4f, %.4f, %.4f)\n",
+                                 A.Caption.c_str(), B.Caption.c_str(), HitKind, HitP.X, HitP.Y, HitP.Z);
                 Pairs.push_back({ A.Key, A.Caption, B.Key, B.Caption, Span });
+            }
         }
     }
     return Pairs;

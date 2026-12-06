@@ -615,11 +615,19 @@ BodyMatcap = 'GunmetalAnodized'
     Name = 'CableBlack'
     Roughness = 0.69999998807907104
 
+    [[Appearance.ColourChannels]]
+    Caption = 'HMI Plasma / RGBWW Phosphor'
+    Emissive = 3.5
+    LinearRgb = [ 1.0, 0.911407470703125, 0.7677687406539917 ]
+    Metallic = 0.0
+    Name = 'LampEmissive'
+    Roughness = 0.25
+
 [SolidArcCompiledSummary]
 AuditSampledPoints = 64
 BezierPatchCount = 106
 BodyCount = 59
-CompileMilliseconds = 5605.6603400000004
+CompileMilliseconds = 5661.2987249999996
 MeanAbsoluteErrorMeters = 1.3445969671010971e-08
 ParametricCurveCount = 2457
 Percentile95ErrorMeters = 5.9604644775390625e-08
@@ -20084,7 +20092,7 @@ Target = 'Extrude#417'
     [Steps.Extent]
     Literal = 0.10099999999999996
 # === FRONTIER_BINARY_BOUNDARY ===
-   # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
+                                # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
 ['.DocumentHeader']
 AuthoringWorkspace = 'Frontier.Geometry'
 BinaryAlignmentBytes = 64

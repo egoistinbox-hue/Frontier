@@ -1323,6 +1323,23 @@ void AuditCompiledSurfaceField(
         {
             ++SignMatches;
         }
+        else if (std::getenv("FRONTIER_VERBOSE_SIGN") != nullptr)
+        {
+            std::size_t HitBody = BodyContainments.size();
+            for (std::size_t Bi = 0; Bi < BodyContainments.size(); ++Bi)
+            {
+                if (ClassifySolidPointScreened(BodyContainments[Bi], PosPart).Membership != PointMembership::Outside)
+                {
+                    HitBody = Bi;
+                    break;
+                }
+            }
+            const auto Ex = Field.QueryExactUnaccelerated(PosM, EvalSettings);
+            const auto& W = Ex.ClosestSurfacePoint;
+            std::fprintf(stderr, "    [sign-mismatch] body=%zu expected=%d accel=%.6g exact=%.6g winBody=%u cat=%d foot=(%.4f, %.4f, %.4f) pos=(%.4f, %.4f, %.4f)\n",
+                         HitBody, int(ExpectedInside), double(AccelSigned), double(Ex.SignedDistanceMeters),
+                         Ex.WinningBodyOrdinal, int(Ex.WinningCategory), W.X, W.Y, W.Z, PosPart.X, PosPart.Y, PosPart.Z);
+        }
 
         // Exact per-body signed reference distance combined via min_b SDF_b(p)
         double BestSignedExactMeters = 1.0e30;

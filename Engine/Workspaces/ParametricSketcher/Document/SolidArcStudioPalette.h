@@ -33,6 +33,7 @@ namespace Frontier::Workspaces::Sketcher::StudioPalette
         ConstructSrgbColourChannel("SandbagCanvas",   "Ballistic Nylon Saddle Bag",   0.120f, 0.115f, 0.095f, 0.00f, 0.88f),
         ConstructSrgbColourChannel("CycWhite",        "Seamless Cyclorama Paint",     0.880f, 0.880f, 0.860f, 0.00f, 0.65f),
         ConstructSrgbColourChannel("CableBlack",      "Neoprene Power / SDI Cable",   0.035f, 0.035f, 0.038f, 0.00f, 0.70f),
+        ConstructSrgbColourChannel("LampEmissive",    "HMI Plasma / RGBWW Phosphor",  1.000f, 0.960f, 0.890f, 0.00f, 0.25f, 3.50f),
     };
 }
 

@@ -11,6 +11,7 @@
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcCadAccumulator.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcJointDetail.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcStudioCameras.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SolidArcStudioLighting.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcStudioPalette.h"
 
 #include <algorithm>
@@ -47,419 +48,6 @@ struct EquipmentBuildRecorder : SolidArcCadAccumulator
         return AccumulateOutcome(Outcome, ContextLabel);
     }
 };
-
-//------------------------------------------------------------------------------------------------------------------------
-//                 7. BARN-DOOR HMI FRESNEL SPOTLIGHT (FINNED REVOLVED BARREL + STEPPED OPTIC + 4 LEAVES)
-//------------------------------------------------------------------------------------------------------------------------
-
-void ConstructBarnDoorFresnelImpl(EquipmentBuildRecorder& Rec)
-{
-    // Bottom 28mm junior mounting spigot base rests on Z = 0.000 m; optical axis at Z = 0.340 m aiming along -Y
-    constexpr double ZOptic = 0.340;
-
-    // 1. Revolved Cylindrical Lamp Housing with 5 Integral Radial Cooling Fins & Recessed Reflector Cavity!
-    const OrthonormalBasis BarrelRevPlane = ConstructCustomBasis(
-        { 0.0, +0.165, ZOptic },
-        { 1.0, 0.0, 0.0 },
-        { 0.0, -1.0, 0.0 });
-    std::string BarrelKey = Rec.RevolveMeridian(
-        BarrelRevPlane,
-        {
-            { 0.000, 0.000 },
-            { 0.105, 0.000 },
-            { 0.132, 0.022 },
-            { 0.132, 0.044 },
-            { 0.152, 0.044 },
-            { 0.152, 0.060 },
-            { 0.132, 0.060 },
-            { 0.132, 0.082 },
-            { 0.152, 0.082 },
-            { 0.152, 0.098 },
-            { 0.132, 0.098 },
-            { 0.132, 0.120 },
-            { 0.152, 0.120 },
-            { 0.152, 0.136 },
-            { 0.132, 0.136 },
-            { 0.132, 0.158 },
-            { 0.152, 0.158 },
-            { 0.152, 0.174 },
-            { 0.132, 0.174 },
-            { 0.132, 0.196 },
-            { 0.152, 0.196 },
-            { 0.152, 0.212 },
-            { 0.136, 0.212 },
-            { 0.146, 0.228 },
-            { 0.146, 0.310 },
-            { 0.126, 0.310 },
-            { 0.126, 0.258 },
-            { 0.000, 0.258 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "Fresnel.FinnedRevolvedBarrel");
-
-    // Union rear HMI igniter ballast box + side trunnion mounting bosses
-    (void)Rec.ExtrudeCenteredRect(
-        ConstructBasisXZ({ 0.0, +0.235, ZOptic }),
-        0.0,
-        0.0,
-        0.136,
-        0.148,
-        0.012,
-        SketchCornerShape::Fillet,
-        0.082,
-        FeatureCombination::Union,
-        BarrelKey,
-        "Fresnel.RearIgniterBox");
-    (void)Rec.ExtrudeCircle(
-        ConstructBasisYZ({ -0.172, +0.015, ZOptic }),
-        0.0,
-        0.0,
-        0.026,
-        0.344,
-        FeatureCombination::Union,
-        BarrelKey,
-        "Fresnel.TrunnionAxleBosses");
-    Rec.LabelAndStyleBody(BarrelKey, "FinnedFresnelHousing", "GunmetalAnodized");
-
-    // 2. Single-Piece Revolved Concentric Stepped Sawtooth Glass Fresnel Lens!
-    std::string FresnelOpticKey = Rec.RevolveMeridian(
-        BarrelRevPlane,
-        {
-            { 0.000, 0.260 },
-            { 0.124, 0.260 },
-            { 0.124, 0.284 },
-            { 0.102, 0.274 },
-            { 0.102, 0.286 },
-            { 0.074, 0.275 },
-            { 0.074, 0.288 },
-            { 0.044, 0.276 },
-            { 0.044, 0.290 },
-            { 0.000, 0.294 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "Fresnel.SteppedConcentricOptic");
-    Rec.LabelAndStyleBody(FresnelOpticKey, "SteppedFresnelLens", "Ceramic");
-
-    // 3. Rotating Barn-Door Accessory Ring + 4 Lofted Flared Trapezoidal Barn-Door Leaves!
-    std::string BarnRingKey = Rec.RevolveMeridian(
-        BarrelRevPlane,
-        {
-            { 0.128, 0.304 },
-            { 0.158, 0.304 },
-            { 0.158, 0.326 },
-            { 0.128, 0.326 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "Fresnel.BarnDoorAccessoryRing");
-    Rec.LabelAndStyleBody(BarnRingKey, "BarnDoorAccessoryRing", "CarbonFibre");
-
-    // Four flared trapezoidal barn-door leaves at 0°, 90°, 180°, 270° around -Y optical axis (exact planar trapezoidal plates!)
-    for (int LeafIdx = 0; LeafIdx < 4; ++LeafIdx)
-    {
-        const double RollAngle  = double(LeafIdx) * HalfPi;
-        const bool   WideLeaf   = (LeafIdx % 2 == 0);
-        const Vector3 RadOut    { std::sin(RollAngle), 0.0, std::cos(RollAngle) };
-        const Vector3 HingeAxis { std::cos(RollAngle), 0.0, -std::sin(RollAngle) };
-        const double FlareRad   = 34.0 * DegToRad;
-        const Vector3 LeafFwd   = Normalize(Vector3{ 0.0, -1.0, 0.0 } * std::cos(FlareRad) + RadOut * std::sin(FlareRad));
-
-        const Vector3 HingeOrigin = RadOut * 0.146 + Vector3{ 0.0, -0.154, ZOptic };
-        const OrthonormalBasis LeafPlane = ConstructCustomBasis(HingeOrigin, HingeAxis, LeafFwd);
-        const double BaseHalfW  = WideLeaf ? 0.094 : 0.078;
-        const double TipHalfW   = WideLeaf ? 0.155 : 0.119;
-        const double LeafLen    = WideLeaf ? 0.195 : 0.165;
-
-        std::string LeafKey = Rec.ExtrudeClosedPolyline(
-            LeafPlane,
-            {
-                { -BaseHalfW, 0.000 },
-                { +BaseHalfW, 0.000 },
-                { +TipHalfW,  LeafLen },
-                { -TipHalfW,  LeafLen },
-            },
-            0.008,
-            SketchCornerShape::Fillet,
-            0.005,
-            FeatureCombination::Separate,
-            {},
-            "Fresnel.BarnLeafTrapezoid");
-        Rec.LabelAndStyleBody(LeafKey, "BarnDoorLeaf" + std::to_string(LeafIdx + 1), "CarbonFibre");
-    }
-
-    // 4. Swept Tubular Stirrup U-Yoke + 28mm Junior Spigot (spigot base flush on Z = 0.000 m!) + Brass Rosette Knobs
-    const OrthonormalBasis YokePlane = ConstructCustomBasis(
-        { 0.0, +0.015, 0.095 },
-        { 1.0, 0.0, 0.0 },
-        { 0.0, 0.0, 1.0 });
-    std::string YokeKey = Rec.SweepBentPipe(
-        YokePlane,
-        {
-            { -0.186, ZOptic - 0.095 + 0.022 },
-            { -0.186, 0.000 },
-            { +0.186, 0.000 },
-            { +0.186, ZOptic - 0.095 + 0.022 },
-        },
-        0.042,
-        0.013,
-        FeatureCombination::Separate,
-        {},
-        "Fresnel.StirrupYokePipe");
-
-    // Union bottom 28mm Junior Mounting Spigot (Z = 0.000 .. 0.105 m) into yoke base!
-    const OrthonormalBasis SpigotPlane = ConstructCustomBasis(
-        { 0.0, +0.015, 0.000 },
-        { 1.0, 0.0, 0.0 },
-        { 0.0, 0.0, 1.0 });
-    (void)Rec.RevolveMeridian(
-        SpigotPlane,
-        {
-            { 0.000, 0.000 },
-            { 0.014, 0.000 },
-            { 0.014, 0.056 },
-            { 0.028, 0.056 },
-            { 0.028, 0.104 },
-            { 0.000, 0.104 },
-        },
-        TwoPiValue,
-        FeatureCombination::Union,
-        YokeKey,
-        "Fresnel.JuniorReceiverSpigot");
-    Rec.LabelAndStyleBody(YokeKey, "StirrupYokeBracket", "CncAluminium");
-
-    // Brass Rosette Tilt-Lock Knobs on left & right yoke trunnions
-    for (int Side = 0; Side < 2; ++Side)
-    {
-        const double SignX = (Side == 0 ? -1.0 : +1.0);
-        const OrthonormalBasis KnobPlane = ConstructCustomBasis(
-            { SignX * 0.196, +0.015, ZOptic },
-            { 0.0, 1.0, 0.0 },
-            { SignX, 0.0, 0.0 });
-        std::string KnobKey = Rec.RevolveMeridian(
-            KnobPlane,
-            {
-                { 0.000, 0.000 },
-                { 0.032, 0.000 },
-                { 0.032, 0.014 },
-                { 0.018, 0.020 },
-                { 0.024, 0.032 },
-                { 0.000, 0.032 },
-            },
-            TwoPiValue,
-            FeatureCombination::Separate,
-            {},
-            "Fresnel.BrassTiltLockKnob");
-        Rec.LabelAndStyleBody(KnobKey, Side == 0 ? "LeftTiltLockKnob" : "RightTiltLockKnob", "TurnedBrass");
-    }
-}
-
-//------------------------------------------------------------------------------------------------------------------------
-//        8. WHEELED JUNIOR ROLLER LIGHT STAND (FOLDING BASE + CASTERS + 3 RISERS + CLAMP DMX BALLAST, Z = 1.860 M)
-//------------------------------------------------------------------------------------------------------------------------
-
-void ConstructWheeledLightStandImpl(EquipmentBuildRecorder& Rec)
-{
-    // Caster wheels touch Z = 0.000 m; top 28mm junior receiver collar sits at Z = 1.860 m!
-    constexpr double BaseHubZ = 0.240;
-    constexpr double TopZ     = 1.860;
-
-    // 1. Stepped Concentric Telescopic Riser Column + Die-Cast Locking Collars (Z = 0.110 m .. 1.860 m)
-    const OrthonormalBasis ColRevPlane = ConstructCustomBasis(
-        { 0.0, 0.0, 0.0 },
-        { 1.0, 0.0, 0.0 },
-        { 0.0, 0.0, 1.0 });
-    std::string MainColumnKey = Rec.RevolveMeridian(
-        ColRevPlane,
-        {
-            { 0.000, 0.110 },
-            { 0.026, 0.110 },
-            { 0.026, 0.880 },
-            { 0.034, 0.880 },
-            { 0.034, 0.935 },
-            { 0.022, 0.935 },
-            { 0.022, 1.410 },
-            { 0.030, 1.410 },
-            { 0.030, 1.460 },
-            { 0.018, 1.460 },
-            { 0.018, 1.815 },
-            { 0.028, 1.815 },
-            { 0.028, TopZ },
-            { 0.0145, TopZ },
-            { 0.0145, TopZ - 0.052 },
-            { 0.000, TopZ - 0.052 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "LightStand.TelescopicRiserColumn");
-    Rec.LabelAndStyleBody(MainColumnKey, "TelescopicRiserColumn", "ClassAChrome");
-
-    // 2. Folding 3-Leg Roller Base + Diagonal Braces (fused into rigid dark-anodized base structure)
-    std::string BaseLegsKey = Rec.RevolveMeridian(
-        ColRevPlane,
-        {
-            { 0.025, BaseHubZ - 0.035 },
-            { 0.046, BaseHubZ - 0.035 },
-            { 0.046, BaseHubZ + 0.035 },
-            { 0.025, BaseHubZ + 0.035 },
-        },
-        TwoPiValue,
-        FeatureCombination::Separate,
-        {},
-        "LightStand.SlidingSpiderCollar");
-
-    for (int LegIdx = 0; LegIdx < 3; ++LegIdx)
-    {
-        const double Azimuth = HalfPi + double(LegIdx) * (TwoPiValue / 3.0);
-        const Vector3 RadDir { std::cos(Azimuth), std::sin(Azimuth), 0.0 };
-        const Vector3 TanDir { -std::sin(Azimuth), std::cos(Azimuth), 0.0 };
-
-        // Sloped square leg tube from (R = 0.036, Z = BaseHubZ) down to caster fork post at (R = 0.460, Z = 0.092)
-        const Vector3 LegStart = RadDir * 0.034 + Vector3{ 0.0, 0.0, BaseHubZ };
-        const Vector3 LegEnd   = RadDir * 0.460 + Vector3{ 0.0, 0.0, 0.096 };
-        const Vector3 LegVec   = LegEnd - LegStart;
-        const double  LegLen   = Length(LegVec);
-        const Vector3 LegAxis  = Normalize(LegVec);
-        const Vector3 LegPerp  = Normalize(Cross(LegAxis, TanDir));
-
-        const OrthonormalBasis LegPlane = ConstructCustomBasis(LegStart, TanDir, LegPerp);
-        (void)Rec.ExtrudeCenteredRect(
-            LegPlane,
-            0.0,
-            0.0,
-            0.028,
-            0.028,
-            0.004,
-            SketchCornerShape::Fillet,
-            LegLen,
-            FeatureCombination::Union,
-            BaseLegsKey,
-            "LightStand.FoldingSquareLeg");
-
-        // Vertical caster kingpin boss at end of leg (Z = 0.052 .. 0.118)
-        (void)Rec.ExtrudeCircle(
-            ConstructBasisXY({ LegEnd.X, LegEnd.Y, 0.052 }),
-            0.0,
-            0.0,
-            0.022,
-            0.064,
-            FeatureCombination::Union,
-            BaseLegsKey,
-            "LightStand.CasterKingpinSocket");
-
-        // Lower horizontal spreader strut from bottom collar (Z = 0.132) out to mid-leg!
-        const Vector3 BraceStart = RadDir * 0.022 + Vector3{ 0.0, 0.0, 0.132 };
-        const Vector3 BraceEnd   = LegStart + LegAxis * (0.56 * LegLen);
-        const Vector3 BraceVec   = BraceEnd - BraceStart;
-        const OrthonormalBasis BracePlane = ConstructCustomBasis(
-            BraceStart,
-            TanDir,
-            Normalize(Cross(Normalize(BraceVec), TanDir)));
-        (void)Rec.ExtrudeCircle(
-            BracePlane,
-            0.0,
-            0.0,
-            0.009,
-            Length(BraceVec),
-            FeatureCombination::Union,
-            BaseLegsKey,
-            "LightStand.SpreaderBraceStrut");
-
-        // Swivel Caster Fork + Revolved Ø72mm Locking Polyurethane Wheel touching Z = 0.000 m!
-        const Vector3 WheelCenter { LegEnd.X + TanDir.X * 0.014, LegEnd.Y + TanDir.Y * 0.014, 0.036 };
-        const OrthonormalBasis WheelPlane = ConstructCustomBasis(
-            WheelCenter,
-            TanDir,
-            RadDir); // Revolve axis = RadDir (horizontal axle), so wheel rolls tangentially and bottom touches Z = 0.000 m!
-        std::string CasterWheelKey = Rec.RevolveMeridian(
-            WheelPlane,
-            {
-                { 0.000, -0.014 },
-                { 0.036, -0.014 },
-                { 0.036, +0.014 },
-                { 0.000, +0.014 },
-            },
-            TwoPiValue,
-            FeatureCombination::Separate,
-            {},
-            "LightStand.LockingCasterWheel");
-        Rec.LabelAndStyleBody(CasterWheelKey, "LockingCasterWheel" + std::to_string(LegIdx + 1), "VulcanRubber");
-    }
-    Rec.LabelAndStyleBody(BaseLegsKey, "FoldingRollerLegBase", "GunmetalAnodized");
-
-    // 3. Turned Brass T-Handle Riser Clamp Screws
-    for (int ClampIdx = 0; ClampIdx < 3; ++ClampIdx)
-    {
-        const double ClampZ = (ClampIdx == 0) ? 0.908 : (ClampIdx == 1 ? 1.435 : 1.838);
-        const OrthonormalBasis ScrewPlane = ConstructCustomBasis(
-            { 0.026, 0.0, ClampZ },
-            { 0.0, 1.0, 0.0 },
-            { 1.0, 0.0, 0.0 });
-        std::string ScrewKey = Rec.RevolveMeridian(
-            ScrewPlane,
-            {
-                { 0.000, 0.000 },
-                { 0.007, 0.000 },
-                { 0.007, 0.024 },
-                { 0.020, 0.028 },
-                { 0.020, 0.038 },
-                { 0.000, 0.038 },
-            },
-            TwoPiValue,
-            FeatureCombination::Separate,
-            {},
-            "LightStand.BrassClampKnob");
-        Rec.LabelAndStyleBody(ScrewKey, "RiserClampKnob" + std::to_string(ClampIdx + 1), "TurnedBrass");
-    }
-
-    // 4. Clamp-On Commercial DMX Ballast Power Supply + Recessed OLED Status Screen (Z = 0.440 .. 0.720 m)
-    std::string BallastKey = Rec.ExtrudeCenteredRect(
-        ConstructBasisXY({ 0.0, +0.072, 0.440 }),
-        0.0,
-        0.0,
-        0.148,
-        0.112,
-        0.014,
-        SketchCornerShape::Fillet,
-        0.268,
-        FeatureCombination::Separate,
-        {},
-        "LightStand.DmxBallastPack");
-    // Subtract cooling heatsink fins on back (+Y) of DMX ballast
-    for (int Fin = 0; Fin < 4; ++Fin)
-    {
-        const double FinX = -0.045 + double(Fin) * 0.030;
-        (void)Rec.ExtrudeSlot(
-            ConstructBasisXZ({ FinX, +0.132, 0.574 }),
-            { 0.0, -0.088 },
-            { 0.0, +0.088 },
-            0.005,
-            0.012,
-            FeatureCombination::Difference,
-            BallastKey,
-            "LightStand.BallastCoolingGroove");
-    }
-    Rec.LabelAndStyleBody(BallastKey, "DmxPowerBallast", "SatinPlastic");
-
-    std::string BallastScreenKey = Rec.ExtrudeCenteredRect(
-        ConstructBasisYZ({ +0.073, +0.072, 0.615 }),
-        0.0,
-        0.0,
-        0.064,
-        0.044,
-        0.004,
-        SketchCornerShape::Fillet,
-        0.004,
-        FeatureCombination::Separate,
-        {},
-        "LightStand.BallastOledScreen");
-    Rec.LabelAndStyleBody(BallastScreenKey, "BallastStatusDisplay", "CarFlakeBlue");
-}
 
 //------------------------------------------------------------------------------------------------------------------------
 //            9. OVERHEAD SILK SOFTBOX BANK (7.2 M X 4.0 M TRUSS + HOLLOW PYRAMID SKIRT + RECESSED DIFFUSER)
@@ -811,192 +399,6 @@ void ConstructOctabankStrobeImpl(EquipmentBuildRecorder& Rec)
 }
 
 //------------------------------------------------------------------------------------------------------------------------
-//             11. RGBWW LED RIM PANEL (HEATSINK CNC CHASSIS + OPAL DIFFUSER + LOUVER BEZEL + PIPED YOKE)
-//------------------------------------------------------------------------------------------------------------------------
-
-void ConstructLedRimPanelImpl(EquipmentBuildRecorder& Rec)
-{
-    // Spigot base at Z = 0.000 m; panel center at Z = 0.480 m aiming along -Y (1.08 m wide x 0.64 m tall)
-    constexpr double ZCenter = 0.480;
-    constexpr double PanelW  = 1.080;
-    constexpr double PanelH  = 0.640;
-
-    // 1. CNC Aluminum Panel Chassis: rounded rectangle with recessed front diffuser pocket + 9 rear heatsink channels!
-    std::string ChassisKey = Rec.ExtrudeCenteredRect(
-        ConstructBasisXZ({ 0.0, +0.058, ZCenter }),
-        0.0,
-        0.0,
-        PanelW,
-        PanelH,
-        0.028,
-        SketchCornerShape::Fillet,
-        0.116,
-        FeatureCombination::Separate,
-        {},
-        "LedPanel.CncChassisSlab");
-
-    // Subtract front diffuser recess pocket (-Y side, starting at Y = -0.062 extruding -0.028 inward? Wait: ConstructBasisXZ ZAxis = -Y!
-    // So Origin Y = +0.058 extruded +0.116 along -Y spans Y in [-0.058, +0.058]!)
-    // Cut front cavity from Y = -0.062 back toward +Y (Distance = -0.028 along ZAxis = -Y -> moves +0.028 in +Y!)
-    (void)Rec.ExtrudeCenteredRect(
-        ConstructBasisXZ({ 0.0, -0.062, ZCenter }),
-        0.0,
-        0.0,
-        PanelW - 0.068,
-        PanelH - 0.068,
-        0.014,
-        SketchCornerShape::Fillet,
-        -0.032,
-        FeatureCombination::Difference,
-        ChassisKey,
-        "LedPanel.FrontDiffuserCavity");
-
-    // Subtract 9 vertical rear heatsink cooling channels on back face (Y = +0.062 extruded +0.030 along -Y -> cuts to Y = +0.032!)
-    for (int FinIdx = 0; FinIdx < 9; ++FinIdx)
-    {
-        const double FinX = -0.380 + double(FinIdx) * 0.095;
-        (void)Rec.ExtrudeSlot(
-            ConstructBasisXZ({ FinX, +0.062, ZCenter }),
-            { 0.0, -0.245 },
-            { 0.0, +0.245 },
-            0.018,
-            0.030,
-            FeatureCombination::Difference,
-            ChassisKey,
-            "LedPanel.RearHeatsinkChannel");
-    }
-    Rec.LabelAndStyleBody(ChassisKey, "HeatsinkPanelChassis", "GunmetalAnodized");
-
-    // 2. Opal RGBWW Diffuser Face seated inside the front cavity
-    std::string DiffuserKey = Rec.ExtrudeCenteredRect(
-        ConstructBasisXZ({ 0.0, -0.032, ZCenter }),
-        0.0,
-        0.0,
-        PanelW - 0.072,
-        PanelH - 0.072,
-        0.012,
-        SketchCornerShape::Fillet,
-        0.014,
-        FeatureCombination::Separate,
-        {},
-        "LedPanel.OpalDiffuserSlab");
-    Rec.LabelAndStyleBody(DiffuserKey, "RgbwwOpalDiffuser", "Ceramic");
-
-    // 3. Snap-On 6-Cell Honeycomb Eggcrate Louver Bezel across front aperture!
-    std::string LouverKey = Rec.ExtrudeCenteredRect(
-        ConstructBasisXZ({ 0.0, -0.050, ZCenter }),
-        0.0,
-        0.0,
-        PanelW - 0.036,
-        PanelH - 0.036,
-        0.018,
-        SketchCornerShape::Fillet,
-        0.028,
-        FeatureCombination::Separate,
-        {},
-        "LedPanel.LouverGridFrame");
-    for (int Row = 0; Row < 2; ++Row)
-    {
-        const double CellZ = (Row == 0 ? -0.136 : +0.136);
-        for (int Col = 0; Col < 3; ++Col)
-        {
-            const double CellX = -0.322 + double(Col) * 0.322;
-            (void)Rec.ExtrudeCenteredRect(
-                ConstructBasisXZ({ CellX, -0.046, ZCenter + CellZ }),
-                0.0,
-                0.0,
-                0.288,
-                0.242,
-                0.010,
-                SketchCornerShape::Fillet,
-                0.038,
-                FeatureCombination::Difference,
-                LouverKey,
-                "LedPanel.LouverCellOpening");
-        }
-    }
-    Rec.LabelAndStyleBody(LouverKey, "EggcrateLouverBezel", "CarbonFibre");
-
-    // 4. Swept Tubular Aluminum Stirrup U-Yoke + Junior Spigot on Z = 0.000 m + Brass Locks + Yoke DMX Controller
-    const OrthonormalBasis YokePlane = ConstructCustomBasis(
-        { 0.0, 0.0, 0.105 },
-        { 1.0, 0.0, 0.0 },
-        { 0.0, 0.0, 1.0 });
-    std::string YokeKey = Rec.SweepBentPipe(
-        YokePlane,
-        {
-            { -0.585, ZCenter - 0.105 + 0.024 },
-            { -0.585, 0.000 },
-            { +0.585, 0.000 },
-            { +0.585, ZCenter - 0.105 + 0.024 },
-        },
-        0.055,
-        0.015,
-        FeatureCombination::Separate,
-        {},
-        "LedPanel.TubularStirrupYoke");
-
-    const OrthonormalBasis SpigotPlane = ConstructCustomBasis(
-        { 0.0, 0.0, 0.000 },
-        { 1.0, 0.0, 0.0 },
-        { 0.0, 0.0, 1.0 });
-    (void)Rec.RevolveMeridian(
-        SpigotPlane,
-        {
-            { 0.000, 0.000 },
-            { 0.014, 0.000 },
-            { 0.014, 0.056 },
-            { 0.028, 0.056 },
-            { 0.028, 0.114 },
-            { 0.000, 0.114 },
-        },
-        TwoPiValue,
-        FeatureCombination::Union,
-        YokeKey,
-        "LedPanel.JuniorSpigot");
-    Rec.LabelAndStyleBody(YokeKey, "PanelStirrupYoke", "CncAluminium");
-
-    for (int Side = 0; Side < 2; ++Side)
-    {
-        const double SignX = (Side == 0 ? -1.0 : +1.0);
-        const OrthonormalBasis KnobPlane = ConstructCustomBasis(
-            { SignX * 0.595, 0.0, ZCenter },
-            { 0.0, 1.0, 0.0 },
-            { SignX, 0.0, 0.0 });
-        std::string KnobKey = Rec.RevolveMeridian(
-            KnobPlane,
-            {
-                { 0.000, 0.000 },
-                { 0.036, 0.000 },
-                { 0.036, 0.016 },
-                { 0.020, 0.022 },
-                { 0.026, 0.036 },
-                { 0.000, 0.036 },
-            },
-            TwoPiValue,
-            FeatureCombination::Separate,
-            {},
-            "LedPanel.BrassYokeKnob");
-        Rec.LabelAndStyleBody(KnobKey, Side == 0 ? "LeftYokeRosetteKnob" : "RightYokeRosetteKnob", "TurnedBrass");
-    }
-
-    // Yoke-mounted DMX Controller Box on lower right arm
-    std::string DmxBoxKey = Rec.ExtrudeCenteredRect(
-        ConstructBasisXY({ +0.265, +0.032, 0.088 }),
-        0.0,
-        0.0,
-        0.168,
-        0.084,
-        0.012,
-        SketchCornerShape::Fillet,
-        0.072,
-        FeatureCombination::Separate,
-        {},
-        "LedPanel.YokeDmxController");
-    Rec.LabelAndStyleBody(DmxBoxKey, "DmxControllerModule", "SatinPlastic");
-}
-
-//------------------------------------------------------------------------------------------------------------------------
 //      12. PARABOLIC SILVER BOUNCE UMBRELLA (HOLLOW 16-FACET DEEP LOFTED CANOPY + CENTER SHAFT + INWARD STROBE)
 //------------------------------------------------------------------------------------------------------------------------
 
@@ -1232,10 +634,10 @@ QueryProductionEquipmentDescriptors() noexcept
             "BarnDoorFresnel",
             "BarnDoorFresnel.solidarc",
             "Barn Door Fresnel",
-            "Revolved finned HMI lamp barrel, concentric stepped sawtooth Fresnel optic, 4 lofted flared barn doors, piped stirrup yoke",
+            "Die-cast 12-fin HMI barrel, strap-hinged stepped Fresnel optic on spot/flood carriage, planar hinged 4-leaf barn doors, welded stirrup yoke & inserted junior spigot",
             -1.02,
             0.32,
-            {},
+            StudioLighting::BarnDoorFresnelControls(),
             StudioPalette::Channels(),
         },
         {
@@ -1243,10 +645,10 @@ QueryProductionEquipmentDescriptors() noexcept
             "WheeledLightStand",
             "WheeledLightStand.solidarc",
             "Wheeled Light Stand",
-            "Splayed folding square-leg roller base, 3 revolved locking casters, 3 stepped chrome risers, clamp-on DMX power ballast",
+            "Kinematic clevis folding legs & spreader struts, braked swivel casters, pinch-clamped chrome risers, blind junior receiver, bolted DMX ballast & counterweight",
             -0.94,
             0.28,
-            {},
+            StudioLighting::WheeledLightStandControls(),
             StudioPalette::Channels(),
         },
         {
@@ -1276,10 +678,10 @@ QueryProductionEquipmentDescriptors() noexcept
             "LedRimPanel",
             "LedRimPanel.solidarc",
             "Led Rim Panel",
-            "9-channel heatsink-milled CNC chassis, recessed opal RGBWW diffuser, 6-cell honeycomb louver bezel, piped stirrup yoke",
+            "CNC chassis with unioned rear heatsink fins, phosphor & opal diffuser stack, 45 mm eggcrate louver, forward-offset trunnion stirrup yoke & DMX module",
             -1.06,
             0.26,
-            {},
+            StudioLighting::LedRimPanelControls(),
             StudioPalette::Channels(),
         },
         {
@@ -1340,10 +742,10 @@ void PopulateProductionEquipmentDocument(
             StudioCameras::BuildAssembledTrackCameraRig(Recorder);
             break;
         case ProductionEquipmentOrdinal::BarnDoorFresnel:
-            ConstructBarnDoorFresnelImpl(Recorder);
+            StudioLighting::BuildBarnDoorFresnel(Recorder);
             break;
         case ProductionEquipmentOrdinal::WheeledLightStand:
-            ConstructWheeledLightStandImpl(Recorder);
+            StudioLighting::BuildWheeledLightStand(Recorder);
             break;
         case ProductionEquipmentOrdinal::OverheadSoftboxBank:
             ConstructOverheadSoftboxBankImpl(Recorder);
@@ -1352,7 +754,7 @@ void PopulateProductionEquipmentDocument(
             ConstructOctabankStrobeImpl(Recorder);
             break;
         case ProductionEquipmentOrdinal::LedRimPanel:
-            ConstructLedRimPanelImpl(Recorder);
+            StudioLighting::BuildLedRimPanel(Recorder);
             break;
         case ProductionEquipmentOrdinal::ParabolicUmbrella:
             ConstructParabolicUmbrellaImpl(Recorder);

@@ -786,7 +786,7 @@ struct PerBodyCandidateSlot
 
 struct PerBodyCandidateAccumulator
 {
-    static constexpr std::size_t MaxTrackedBodies = 16u;
+    static constexpr std::size_t MaxTrackedBodies = 64u;
     std::array<PerBodyCandidateSlot, MaxTrackedBodies> Slots {};
     std::size_t ActiveCount = 0u;
 
@@ -1028,14 +1028,30 @@ SurfaceDistanceSample CompiledSurfaceField::QuerySignedDistance(
         }
     }
 
+    const float CenterDist = std::bit_cast<float>(Cell.CenterDistanceBits);
+    const float AbsCenter  = std::abs(CenterDist);
     if (BodyAccum.EmptyCondition())
     {
-        const float CenterDist = std::bit_cast<float>(Cell.CenterDistanceBits);
-        Result.SignedDistanceMeters = CenterDist;
+        if (AbsCenter > CellRadiusMeters)
+        {
+            Result.SignedDistanceMeters = (CenterDist < 0.0f ? -1.0f : 1.0f) *
+                                          std::max(AbsCenter - CellRadiusMeters, CellRadiusMeters * 0.30f);
+            return FinalizeHollowWallThickness(Result, Settings);
+        }
+        Result = QueryExactUnaccelerated(PositionMeters, Settings);
         return FinalizeHollowWallThickness(Result, Settings);
     }
 
     BodyAccum.ResolveExactUnion(PositionMeters, EdgeTieTolerance, Result);
+
+    // Lipschitz certificate against culled side walls/edges of large trimmed faces: CenterDist is the
+    // exact SDF at the cell center, so true |d(pos)| <= |CenterDist| + CellRadius, and if |CenterDist| >
+    // CellRadius the whole cell shares CenterDist's sign. Re-query globally if the cell subset violates it.
+    if (std::abs(Result.SignedDistanceMeters) > AbsCenter + CellRadiusMeters + 1.0e-4f ||
+        (AbsCenter > CellRadiusMeters && (Result.SignedDistanceMeters < 0.0f) != (CenterDist < 0.0f)))
+    {
+        Result = QueryExactUnaccelerated(PositionMeters, Settings);
+    }
     return FinalizeHollowWallThickness(Result, Settings);
 }
 

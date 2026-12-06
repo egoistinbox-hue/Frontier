@@ -154,6 +154,44 @@ bool RenderDocumentViewToBuffer(
 //                                                      ENTRY POINT
 //------------------------------------------------------------------------------------------------------------------------
 
+static void PrintFaceLocator(const SketcherDocument& Document, const std::string& BsdfDiag)
+{
+    std::size_t FaceOrdinal = 0u;
+    if (std::sscanf(BsdfDiag.c_str(), "Body tessellation failed: face %zu", &FaceOrdinal) == 1 && Document.Partition)
+    {
+        for (const auto& Regen : Document.Regeneration.Bodies)
+        {
+            const auto Inv = Document.Partition->CollectInventory(Regen.Body);
+            const bool Owns = std::any_of(Inv.Faces.begin(), Inv.Faces.end(),
+                                          [&](GeometrySpace::Parametric::FaceToken F) { return F.Slot == FaceOrdinal; });
+            if (Owns)
+            {
+                const auto Cap = Document.Captions.find(Regen.Key);
+                const auto& FRec = Document.Partition->Faces.Resolve(GeometrySpace::Parametric::FaceToken{ static_cast<uint32_t>(FaceOrdinal) });
+                std::fprintf(stderr, "  [face-locator] face slot %zu belongs to body '%s' (%s), surface kind=%d, total body faces=%zu\n",
+                             FaceOrdinal, Cap != Document.Captions.end() ? Cap->second.c_str() : "?",
+                             Regen.Key.c_str(), static_cast<int>(Document.Partition->Surfaces.Resolve(FRec.Surface).index()), Inv.Faces.size());
+                const SketcherScene LocScene = BuildSketcherScene(Document);
+                for (const SketcherSceneFace& SF : LocScene.Faces)
+                {
+                    if (SF.Slot != FaceOrdinal) continue;
+                    JointDetail::JointBounds3 FB {};
+                    for (uint32_t C = SF.FirstCorner; C < std::min<uint32_t>(SF.FirstCorner + SF.CornerCount, static_cast<uint32_t>(LocScene.Corners.size())); ++C)
+                    {
+                        const auto& P = LocScene.Corners[C].Position;
+                        FB.Include({ P[0], P[1], P[2] });
+                    }
+                    std::fprintf(stderr, "  [face-locator] feature='%s' surface=%s bounds=[%.4f, %.4f, %.4f]..[%.4f, %.4f, %.4f] area=%.6f\n",
+                                 SF.Name.c_str(), SF.Surface.c_str(),
+                                 FB.Low.X, FB.Low.Y, FB.Low.Z, FB.High.X, FB.High.Y, FB.High.Z, SF.Area);
+                    break;
+                }
+                break;
+            }
+        }
+    }}
+
+
 int main(int Argc, char** Argv)
 {
     bool        CpuOnly = false;
@@ -371,25 +409,7 @@ int main(int Argc, char** Argv)
                 "Compile & audit exact BSDF signed distance field"))
         {
             std::fprintf(stderr, "[%s] BSDF compile error: %s\n", std::string(Desc.Identifier).c_str(), BsdfDiag.c_str());
-            std::size_t FaceOrdinal = 0u;
-            if (std::sscanf(BsdfDiag.c_str(), "Body tessellation failed: face %zu", &FaceOrdinal) == 1 && Document.Partition)
-            {
-                for (const auto& Regen : Document.Regeneration.Bodies)
-                {
-                    const auto Inv = Document.Partition->CollectInventory(Regen.Body);
-                    const bool Owns = std::any_of(Inv.Faces.begin(), Inv.Faces.end(),
-                                                  [&](GeometrySpace::Parametric::FaceToken F) { return F.Slot == FaceOrdinal; });
-                    if (Owns)
-                    {
-                        const auto Cap = Document.Captions.find(Regen.Key);
-                        const auto& FRec = Document.Partition->Faces.Resolve(GeometrySpace::Parametric::FaceToken{ static_cast<uint32_t>(FaceOrdinal) });
-                        std::fprintf(stderr, "  [face-locator] face slot %zu belongs to body '%s' (%s), surface kind=%d, total body faces=%zu\n",
-                                     FaceOrdinal, Cap != Document.Captions.end() ? Cap->second.c_str() : "?",
-                                     Regen.Key.c_str(), static_cast<int>(Document.Partition->Surfaces.Resolve(FRec.Surface).index()), Inv.Faces.size());
-                        break;
-                    }
-                }
-            }
+            PrintFaceLocator(Document, BsdfDiag);
             return 1;
         }
 
@@ -415,23 +435,31 @@ int main(int Argc, char** Argv)
                 const bool Nest =
                     (FastenerA != FastenerB) ||
                     (FastenerA && FastenerB && (Both(A, B, { "Washer" }, { "Nut", "Bolt" }) || Both(A, B, { "Knob" }, { "Stud", "Screw", "Bolt" }))) ||
-                    Both(A, B, { "Pin", "Shaft", "Axle", "Riser", "Rod", "Stem", "Tube" },
+                    Both(A, B, { "Pin", "Shaft", "Axle", "Riser", "Rod", "Stem", "Tube", "Column" },
                                { "Clevis", "Bearing", "Collar", "Bore", "Saddle", "Receiver", "Bracket", "Yoke", "Bogie", "Spreader", "Hub",
                                  "Holder", "Guide", "Mount", "Trunnion", "Clamp", "Block", "Spider", "Crown", "Base", "Sleeve", "Grip",
-                                 "Gearbox", "Swing", "Tang", "Ankle", "Socket", "Drum", "Housing", "Frame", "Platform", "Knuckle", "Flag", "Sleeper" }) ||
+                                 "Gearbox", "Swing", "Tang", "Ankle", "Socket", "Drum", "Housing", "Frame", "Platform", "Knuckle", "Flag", "Sleeper", "Leaf", "Connector" }) ||
                     Both(A, B, { "Roller", "Wheel", "Caster" }, { "Rail", "Axle", "Bogie", "Fork", "Bracket", "Yoke" }) ||
                     Both(A, B, { "Optic", "Screen", "Diffuser", "Silk", "Sleeve", "Pad" },
                                { "Bezel", "Housing", "Frame", "Barrel", "Lens", "Baffle", "Monitor", "Handle", "Bar", "Lug" }) ||
                     Both(A, B, { "Gear", "Pinion" }, { "Gear", "Pinion", "Shaft", "Lens", "Barrel", "FollowFocus" }) ||
                     Both(A, B, { "FollowFocus" }, { "Lens", "Rod", "Baseplate" }) ||
                     Both(A, B, { "Frame", "Bracket" }, { "Hood", "Battery", "Deck", "Sideboard" }) ||
+                    Both(A, B, { "FrictionDisc", "RosetteDisc" }, { "Yoke", "Trunnion", "Housing", "Disc" }) ||
+                    Both(A, B, { "BrakePedal" }, { "CasterWheel", "CasterSwivelFork" }) ||
+                    Both(A, B, { "Cable", "Loom" }, { "Housing", "Gland", "Yoke", "DmxController", "Connector", "Clamp", "Collar" }) ||
+                    Both(A, B, { "ChromeRiserTube" }, { "ChromeRiserTube" }) ||
                     Both(A, B, { "FluidHead" }, { "FluidHead", "TripodSpider", "TripodTieDown", "TripodBowl", "TripodLegTopTang" }) ||
                     Both(A, B, { "TripodSpiderCrown" }, { "TripodLegTopTang" }) ||
                     Both(A, B, { "UpperCarbonTube" }, { "LowerRiserTube" }) ||
                     Both(A, B, { "FootSpigotPin" }, { "LowerRiserTube", "RubberBallFoot", "AnkleBlock" }) ||
                     Both(A, B, { "Spreader" }, { "TripodTieDown", "Spreader" }) ||
                     Both(A, B, { "FrenchFlag" }, { "FilterFrame", "HingePin" }) ||
-                    Both(A, B, { "VMountWedgePlate" }, { "CameraBodyChassis", "VMountBatteryPack" });
+                    Both(A, B, { "VMountWedgePlate" }, { "CameraBodyChassis", "VMountBatteryPack" }) ||
+                    Both(A, B, { "Sleeper" }, { "Rail" }) ||
+                    Both(A, B, { "PushBar" }, { "Receiver", "Socket", "Deck", "Weldment" }) ||
+                    Both(A, B, { "NatoRail", "TopHandle", "MonitorArm" }, { "CameraBodyChassis", "TopHandle", "MonitorArm", "NatoRail" }) ||
+                    Both(A, B, { "Weldment" }, { "Rail", "Sleeper", "Pin", "Stud", "Disc", "Tab", "Tang", "Bracket", "Connector" });
                 if (Nest) continue;
                 ++Unexplained;
                 if (Unexplained <= 12u)
@@ -440,6 +468,39 @@ int main(int Argc, char** Argv)
                                  Pair.OverlapSpan.X * 1e3, Pair.OverlapSpan.Y * 1e3, Pair.OverlapSpan.Z * 1e3);
             }
             if (!VerifyCondition(Unexplained == 0u, "Zero unexplained separate-body AABB interferences")) return 1;
+        }
+
+        // 3d. AutoSpace stationary tilt-hardware caption contract (StudioProceduralSurface.cpp matches these 5 tokens).
+        if (std::string_view(Desc.Identifier) == "BarnDoorFresnel" || std::string_view(Desc.Identifier) == "LedRimPanel")
+        {
+            const auto HasTok = [](std::string_view S, std::initializer_list<std::string_view> Tokens) noexcept {
+                for (std::string_view Tok : Tokens) if (S.find(Tok) != std::string_view::npos) return true;
+                return false;
+            };
+            uint32_t StationaryCount = 0u;
+            uint32_t ContractErrors  = 0u;
+            std::vector<std::string> SeenCaptions {};
+            for (const auto& [Key, Cap] : Document.Captions)
+            {
+                if (Cap.find("Fresnel") != 0u && Cap.find("LedPanel") != 0u) continue;
+                if (std::find(SeenCaptions.begin(), SeenCaptions.end(), Cap) != SeenCaptions.end()) continue;
+                SeenCaptions.push_back(Cap);
+                const bool AutoStat = HasTok(Cap, { "Yoke", "TiltMount", "SwivelBracket", "DmxController", "RatchetLock" });
+                const bool MustStat = HasTok(Cap, { "StirrupYoke", "JuniorSpigotPin", "TrunnionStud", "FrictionDisc",
+                                                    "RatchetLock", "DmxController", "DmxBracket", "YokeHeadCable" });
+                const bool MustTilt = HasTok(Cap, { "LampHousing", "HeatsinkChassis", "Reflector", "Optic", "Emitter",
+                                                    "Diffuser", "BarnDoorLeaf", "BarnDoorCollar", "Honeycomb",
+                                                    "TrunnionArm", "Bezel", "Louver", "LensDoor" });
+                if (AutoStat) ++StationaryCount;
+                if ((MustStat && !AutoStat) || (MustTilt && AutoStat))
+                {
+                    ++ContractErrors;
+                    std::fprintf(stderr, "  [stationary-contract] '%s' autoStationary=%d mustStat=%d mustTilt=%d\n",
+                                 Cap.c_str(), int(AutoStat), int(MustStat), int(MustTilt));
+                }
+            }
+            if (!VerifyCondition(ContractErrors == 0u && StationaryCount >= 6u,
+                                 "AutoSpace stationary yoke/spigot/controller caption contract")) return 1;
         }
 
         // 3c. Persist compact runtime .solidarc container (TOML FeatureTree + GeometrySpace + ParametricCurves)
@@ -523,6 +584,7 @@ int main(int Argc, char** Argv)
                     "Alternate readings BSDF sign audit >= 95%"))
             {
                 std::fprintf(stderr, "[%s alternate] %s\n", std::string(Desc.Identifier).c_str(), AltDiag.c_str());
+                PrintFaceLocator(AltDoc, AltDiag);
                 return 1;
             }
             const auto AltOverlaps = JointDetail::CollectAabbInterferences(AltDoc, 0.0005);

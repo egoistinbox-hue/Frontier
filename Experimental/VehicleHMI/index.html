@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frontier HMI — Vehicle OS (HTML/WebGPU prototype)</title>
+<link rel="stylesheet" href="./src/hmi.css">
+</head>
+<body>
+<div id="display">
+  <div id="wallpaper" class="carbon"></div>
+
+  <div id="statusbar">
+    <span>🚗 <b>Frontier HMI</b></span>
+    <span class="sb-ico"><span class="dot"></span> Vehicle linked</span>
+    <span class="spacer"></span>
+    <span class="sb-ico" id="sb-lobby">Lobby 4/6</span>
+    <span class="sb-ico">📶 5G</span>
+    <span class="sb-ico">🎧 BT</span>
+    <span class="sb-ico">🔋 <b id="sb-batt">82%</b></span>
+    <span><b id="sb-clock">--:--</b></span>
+  </div>
+
+  <!-- HOME -->
+  <div id="home" class="screen">
+    <div id="widgets">
+      <div class="widget" id="w-vehicle"></div>
+      <div class="widget" id="w-nav"></div>
+      <div class="widget" id="w-lobby"></div>
+    </div>
+    <div id="icon-grid"></div>
+  </div>
+
+  <div id="dock"></div>
+
+  <!-- APP WINDOW -->
+  <div id="app-window" class="hidden">
+    <div id="app-header">
+      <button class="back" id="backBtn">‹</button>
+      <div>
+        <h2 id="app-title">App</h2>
+        <div class="sub" id="app-sub"></div>
+      </div>
+      <div style="flex:1"></div>
+      <span class="chip" id="app-chip">FRONTIER OS</span>
+    </div>
+    <div id="app-body"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <div id="brightness-veil"></div>
+  <div id="homebar" title="Home"></div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -117,7 +117,7 @@ out vec2 vQuadUv;
 
 void main()
 {
-    const vec2 kCorners[6] = vec2[6](
+    vec2 kCorners[6] = vec2[6](
         vec2(-1.0, -1.0),
         vec2( 1.0, -1.0),
         vec2( 1.0,  1.0),

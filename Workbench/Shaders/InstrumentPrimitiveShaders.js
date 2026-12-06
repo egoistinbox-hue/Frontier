@@ -28,7 +28,7 @@ flat out vec4 vClipScissor;
 
 void main()
 {
-    const vec2 kCorners[6] = vec2[6](
+    vec2 kCorners[6] = vec2[6](
         vec2(-1.0, -1.0),
         vec2( 1.0, -1.0),
         vec2( 1.0,  1.0),
@@ -161,7 +161,7 @@ float unevenDropSdf(vec2 pos, float r1, float r2, float h)
 
 float lightningPolygonSdf(vec2 pos)
 {
-    const vec2 v[6] = vec2[6](
+    vec2 v[6] = vec2[6](
         vec2( 0.16, -0.84),
         vec2(-0.54,  0.08),
         vec2(-0.04,  0.08),
@@ -186,7 +186,7 @@ float lightningPolygonSdf(vec2 pos)
 
 float croppedLightningBoltSdf(vec2 pixelPos, vec2 cardHalfExt)
 {
-    const vec2 nv[7] = vec2[7](
+    vec2 nv[7] = vec2[7](
         vec2( 0.52, -1.08),
         vec2( 1.28, -1.08),
         vec2( 0.62, -0.10),

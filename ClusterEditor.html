@@ -7,6 +7,36 @@
   <link rel="stylesheet" href="./Workbench/Editor/ProjectZeroEditor.css" />
 </head>
 <body>
+    <!-- Boot diagnostics (temporary): surface WebGL2/init failures visibly instead of a black canvas. -->
+    <div id="BootDiag" style="display:none; position:fixed; top:64px; left:50%; transform:translateX(-50%); z-index:9999; max-width:640px; width:calc(100% - 40px); background:rgba(20,10,8,.94); border:1px solid #b3543a; border-radius:10px; padding:14px 18px; font:13px/1.5 'Segoe UI',system-ui,sans-serif; color:#f3d9c8; box-shadow:0 18px 50px rgba(0,0,0,.6);">
+        <div style="font-weight:700; letter-spacing:.08em; color:#ff9a6a; margin-bottom:6px;">\u26a0 BOOT DIAGNOSTICS</div>
+        <div id="BootDiagBody" style="white-space:pre-wrap; word-break:break-word;">Booting\u2026</div>
+        <div style="margin-top:8px; color:#b9a08e;">Screenshot this panel and share it \u2014 it names the exact failure.</div>
+    </div>
+    <script>
+      (function () {
+        var box = document.getElementById('BootDiag');
+        var body = document.getElementById('BootDiagBody');
+        var lines = [];
+        function show(msg) { if (msg) lines.push(msg); body.textContent = lines.join('\n'); box.style.display = 'block'; }
+        try {
+          var gl = document.createElement('canvas').getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+          if (!gl) show('WebGL2 is NOT available in this browser/view. This demo renders with WebGL2, so the canvas stays black.\nTry Chrome/Edge with hardware acceleration enabled, or open the page outside the embedded preview.');
+          else window.__bootWebGl2 = gl.getParameter(gl.VERSION) + ' \u00b7 ' + gl.getParameter(gl.RENDERER);
+        } catch (e) { show('WebGL2 probe threw: ' + (e && e.message)); }
+        window.addEventListener('error', function (e) { show('Error: ' + (e.message || e.type)); });
+        window.addEventListener('unhandledrejection', function (e) { show('Init failed: ' + ((e.reason && (e.reason.message || e.reason)) || 'unknown')); });
+        var origError = console.error.bind(console);
+        console.error = function () {
+          try {
+            var msg = Array.prototype.map.call(arguments, function (a) { return a && a.message ? a.message : String(a); }).join(' ');
+            if (/Cockpit|Cluster|Initialization|WebGL|shader|Tablet/i.test(msg)) show(msg);
+          } catch (_) {}
+          return origError.apply(null, arguments);
+        };
+      })();
+    </script>
+
   <!-- Top Project-Zero Control Center Notch -->
   <button type="button" class="notch-handle" id="TopNotchButton" aria-label="Open Project-Zero Control Center">
     <svg viewBox="0 0 200 36" preserveAspectRatio="none" aria-hidden="true">

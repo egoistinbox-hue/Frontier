@@ -187,7 +187,7 @@ precision highp float;
 uniform vec4 uRectNdc;
 out vec2 vUv;
 void main() {
-    const vec2 kCorners[6] = vec2[6](vec2(0,0), vec2(1,0), vec2(1,1), vec2(0,0), vec2(1,1), vec2(0,1));
+    vec2 kCorners[6] = vec2[6](vec2(0,0), vec2(1,0), vec2(1,1), vec2(0,0), vec2(1,1), vec2(0,1));
     vec2 c = kCorners[gl_VertexID % 6];
     vUv = c;
     gl_Position = vec4(mix(uRectNdc.xy, uRectNdc.zw, c), 0.0, 1.0);

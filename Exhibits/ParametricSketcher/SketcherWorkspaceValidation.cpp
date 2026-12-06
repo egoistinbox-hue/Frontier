@@ -1234,6 +1234,43 @@ int main()
         for (int Tick = 0; Tick < 10; ++Tick) StepModFrame([]() {});
         const bool RecessRevealed = State.Widgets.Find("ModScalar:RecessDepth") != nullptr;
 
+        // ── Studio library chip (ModCat5): C-Stand + 40" Grip Arm dual-gated FlagVariant + COB Spotlight ───────
+        const bool StudioTab = ClickWidget("ModCat5") && State.Modular.LibraryCategory == 5;
+        State.Widgets.RequestReveal("ModCat5");
+        for (int Tick = 0; Tick < 8; ++Tick) StepModFrame([]() {});
+        Exhibits::SoftwareRasterCanvas StudioLibCanvas(1440u, 900u, { 16u, 17u, 20u, 255u });
+        StudioLibCanvas.RasterizeImGuiBatches(ImGui::GetDrawData());
+        const bool WroteStudioLibPng = StudioLibCanvas.WritePngFile(UiDir / "ModularStudio_Library_UI.png");
+
+        const ModularComponentDescriptor* CStandDesc = FindModularComponentDescriptor("Studio.CStandGripKit");
+        const bool BuiltCStand = ClickWidget("ModGen:Studio.CStandGripKit") &&
+                                 State.Document.Modular.GeneratorId == "Studio.CStandGripKit" &&
+                                 State.Document.Summary.SoundCondition &&
+                                 CStandDesc != nullptr && !CStandDesc->ColourChannels.empty() &&
+                                 State.Document.Appearance.ColourChannels.size() == CStandDesc->ColourChannels.size();
+        State.Widgets.RequestReveal("ModChoice:FlagVariant");
+        for (int Tick = 0; Tick < 8; ++Tick) StepModFrame([]() {});
+        const bool StudioFlagVariantVisible = State.Widgets.Find("ModChoice:FlagVariant") != nullptr &&
+                                              State.Widgets.Find("ModScalar:StandHeight") != nullptr;
+        Exhibits::SoftwareRasterCanvas StudioCanvas(1440u, 900u, { 16u, 17u, 20u, 255u });
+        StudioCanvas.RasterizeImGuiBatches(ImGui::GetDrawData());
+        const bool WroteStudioPng = StudioCanvas.WritePngFile(UiDir / "ModularStudio_Inspector_UI.png");
+
+        const size_t CStandBodiesWithFlag = State.Document.Summary.Bodies.size();
+        const bool StudioFlagToggledOff   = ClickWidget("ModToggle:FlagEnabled") &&
+                                            State.Document.Summary.SoundCondition &&
+                                            State.Document.Summary.Bodies.size() < CStandBodiesWithFlag;
+        StepModFrame([]() {});
+        const bool StudioFlagVariantGatedOff = State.Widgets.Find("ModChoice:FlagVariant") == nullptr &&
+                                               State.Widgets.Find("ModToggle:FlagEnabled") != nullptr; // secondary gate hides child, keeps parent
+        const bool StudioFlagRestored = ClickWidget("ModToggle:FlagEnabled") &&
+                                        State.Document.Summary.Bodies.size() == CStandBodiesWithFlag;
+        State.Widgets.RequestReveal("ModCat5");
+        for (int Tick = 0; Tick < 4; ++Tick) StepModFrame([]() {});
+        const bool BuiltCob = ClickWidget("ModGen:Studio.CobSpotlight") &&
+                              State.Document.Modular.GeneratorId == "Studio.CobSpotlight" &&
+                              State.Document.Summary.SoundCondition;
+
         // ── History → Modifiers: click "+ Add" (Linear Array) then click "Var" (Mark as variable) on Count X ────
         State.AddModifierKind         = 2; // LinearArray
         State.InspectorTab            = SketcherInspectorTab::History;
@@ -1325,6 +1362,9 @@ int main()
             !VerifyCheck(FactoryTab && BuiltFactoryStair && FactoryLandingVisible && FactoryLandingToggledOff &&
                          FactoryLandingGatedOff && FactoryLandingRestored && WroteFactoryPng && WroteFactoryLibPng,
                          "Factory library chip + ISO 14122 stair gated Top Landing UI + PNG captures") ||
+            !VerifyCheck(StudioTab && BuiltCStand && StudioFlagVariantVisible && StudioFlagToggledOff &&
+                         StudioFlagVariantGatedOff && StudioFlagRestored && BuiltCob && WroteStudioLibPng && WroteStudioPng,
+                         "Studio library chip (ModCat5) + C-Stand dual-gated FlagVariant + COB Spotlight UI + PNG captures") ||
             !VerifyCheck(PreviewRouted && PreviewCleared, "Staged modular preview routes scene + colour appearance") ||
             !VerifyCheck(ConesTab && BuiltCone && ConeControlsVisible && RecessGatedInitially && RecessReauthored && RecessRevealed &&
                          WroteConesLibraryPng && WroteConesPng, "Cones library chip + MUTCD 28PVCS dual-gated RecessDepth UI + PNG captures") ||

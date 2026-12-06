@@ -21647,19 +21647,19 @@ void DrawModularComponentCards(SketcherWorkspaceStatus& State)
     }
 
     // ── 4. Component library: generators + saved presets ────────────────────────────────────────────────────────
-    BeginCard("Library", "47 templates");
-    const char* Categories[] = { "Architecture", "Workshop", "Factory", "Cones", "Production", "Presets" };
-    Session.LibraryCategory = std::clamp(Session.LibraryCategory, 0, 5);
+    BeginCard("Library", "51 templates");
+    const char* Categories[] = { "Architecture", "Workshop", "Factory", "Cones", "Production", "Studio", "Presets" };
+    Session.LibraryCategory = std::clamp(Session.LibraryCategory, 0, 6);
     const float ChipAvail   = ImGui::GetContentRegionAvail().x;
     const int ChipsPerRow   = ChipAvail >= 250.0f ? 3 : 2;
-    for (int Cat = 0; Cat < 6; ++Cat)
+    for (int Cat = 0; Cat < 7; ++Cat)
     {
         if (Cat % ChipsPerRow != 0) ImGui::SameLine();
         if (ToggleButton(State, (std::string(Categories[Cat]) + "###ModCat" + std::to_string(Cat)).c_str(),
                          Session.LibraryCategory == Cat, RowSpan(ChipsPerRow)))
         {
             Session.LibraryCategory = Cat;
-            if (Cat == 5) EnsureModularPresetsScanned(State);
+            if (Cat == 6) EnsureModularPresetsScanned(State);
         }
     }
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 68.0f - Spacing);
@@ -21682,10 +21682,10 @@ void DrawModularComponentCards(SketcherWorkspaceStatus& State)
     ImGui::PopStyleColor();
     std::string           PendingGeneratorId;
     std::filesystem::path PendingPresetPath;
-    if (Session.LibraryCategory < 5)
+    if (Session.LibraryCategory < 6)
     {
         const char* Wanted = Categories[Session.LibraryCategory];
-        for (const ModularComponentDescriptor& Desc : QueryModularComponentDescriptors())
+        for (const ModularComponentDescriptor& Desc : QueryExtendedModularComponentDescriptors())
         {
             if (Desc.Category != Wanted || !MatchesFilter(Desc.Caption + " " + Desc.GeneratorId)) continue;
             const std::string RowKey = Desc.Caption + "###ModGen:" + Desc.GeneratorId;

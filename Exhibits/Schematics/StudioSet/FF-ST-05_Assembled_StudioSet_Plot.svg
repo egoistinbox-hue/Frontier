@@ -1,0 +1,254 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="594.0mm" height="420.0mm" viewBox="0 0 594.0 420.0">
+<rect width="594" height="420" fill="#ffffff"/>
+<style>text{font-family:"DejaVu Sans",Arial,sans-serif;fill:#111827;} .dimtext{fill:#b91c1c;font-weight:600;} .title{font-weight:700;}</style>
+<rect x="20" y="10" width="564" height="400" fill="none" stroke="#111827" stroke-width="0.8"/>
+<rect x="23" y="13" width="558" height="394" fill="none" stroke="#111827" stroke-width="0.3"/>
+<line x1="90.50" y1="10" x2="90.50" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="55.25" y="9" font-size="2.4" text-anchor="middle">8</text>
+<line x1="161.00" y1="10" x2="161.00" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="125.75" y="9" font-size="2.4" text-anchor="middle">7</text>
+<line x1="231.50" y1="10" x2="231.50" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="196.25" y="9" font-size="2.4" text-anchor="middle">6</text>
+<line x1="302.00" y1="10" x2="302.00" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="266.75" y="9" font-size="2.4" text-anchor="middle">5</text>
+<line x1="372.50" y1="10" x2="372.50" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="337.25" y="9" font-size="2.4" text-anchor="middle">4</text>
+<line x1="443.00" y1="10" x2="443.00" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="407.75" y="9" font-size="2.4" text-anchor="middle">3</text>
+<line x1="513.50" y1="10" x2="513.50" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="478.25" y="9" font-size="2.4" text-anchor="middle">2</text>
+<text x="16.5" y="60.80" font-size="2.6" text-anchor="middle">D</text>
+<text x="16.5" y="160.80" font-size="2.6" text-anchor="middle">C</text>
+<text x="16.5" y="260.80" font-size="2.6" text-anchor="middle">B</text>
+<text x="16.5" y="360.80" font-size="2.6" text-anchor="middle">A</text>
+<text x="28.00" y="30.50" font-size="3.1" class="title">LIGHTING &amp; GRIP PLOT — PLAN ON Z=0 SLAB   [SCALE 1:30]</text>
+<line x1="26.00" y1="31.40" x2="386.00" y2="31.40" stroke="#6b7280" stroke-width="0.2"/>
+<g id="LIGHTING_GRIP_PLOT_PLAN__STEEL" stroke="#1f2937" stroke-width="0.45" fill="none">
+<line x1="56.000" y1="304.517" x2="356.000" y2="304.517"/>
+<line x1="356.000" y1="304.517" x2="356.000" y2="287.517"/>
+<line x1="356.000" y1="287.517" x2="56.000" y2="287.517"/>
+<line x1="56.000" y1="287.517" x2="56.000" y2="304.517"/>
+<line x1="238.333" y1="153.750" x2="263.667" y2="153.750"/>
+<line x1="238.333" y1="127.083" x2="263.667" y2="127.083"/>
+<line x1="238.333" y1="100.417" x2="263.667" y2="100.417"/>
+<line x1="238.333" y1="73.750" x2="263.667" y2="73.750"/>
+<line x1="238.333" y1="47.083" x2="263.667" y2="47.083"/>
+<circle cx="127.667" cy="183.750" r="2.000"/>
+<circle cx="297.667" cy="190.417" r="2.000"/>
+<circle cx="124.333" cy="127.083" r="2.000"/>
+<circle cx="167.667" cy="160.417" r="1.200"/>
+<circle cx="267.667" cy="167.083" r="1.200"/>
+<line x1="170.133" y1="150.301" x2="174.861" y2="167.945"/>
+<line x1="174.861" y1="167.945" x2="181.300" y2="166.219"/>
+<line x1="181.300" y1="166.219" x2="176.573" y2="148.575"/>
+<line x1="176.573" y1="148.575" x2="170.133" y2="150.301"/>
+<line x1="264.745" y1="157.089" x2="277.661" y2="170.005"/>
+<line x1="277.661" y1="170.005" x2="282.375" y2="165.291"/>
+<line x1="282.375" y1="165.291" x2="269.459" y2="152.375"/>
+<line x1="269.459" y1="152.375" x2="264.745" y2="157.089"/>
+<line x1="233.467" y1="53.750" x2="215.200" y2="53.750"/>
+<line x1="215.200" y1="53.750" x2="215.200" y2="60.417"/>
+<line x1="215.200" y1="60.417" x2="233.467" y2="60.417"/>
+<line x1="233.467" y1="60.417" x2="233.467" y2="53.750"/>
+<line x1="110.576" y1="202.963" x2="94.757" y2="212.097"/>
+<line x1="94.757" y1="212.097" x2="98.090" y2="217.870"/>
+<line x1="98.090" y1="217.870" x2="113.910" y2="208.737"/>
+<line x1="113.910" y1="208.737" x2="110.576" y2="202.963"/>
+</g>
+<g id="LIGHTING_GRIP_PLOT_PLAN__OUTLINE" stroke="#111827" stroke-width="0.55" fill="none">
+<line x1="56.000" y1="286.917" x2="356.000" y2="286.917"/>
+<line x1="356.000" y1="286.917" x2="356.000" y2="285.417"/>
+<line x1="356.000" y1="285.417" x2="56.000" y2="285.417"/>
+<line x1="56.000" y1="285.417" x2="56.000" y2="286.917"/>
+<line x1="354.500" y1="286.917" x2="356.000" y2="286.917"/>
+<line x1="356.000" y1="286.917" x2="356.000" y2="206.917"/>
+<line x1="356.000" y1="206.917" x2="354.500" y2="206.917"/>
+<line x1="354.500" y1="206.917" x2="354.500" y2="286.917"/>
+<line x1="238.333" y1="122.083" x2="263.667" y2="122.083"/>
+<line x1="263.667" y1="122.083" x2="263.667" y2="100.083"/>
+<line x1="263.667" y1="100.083" x2="238.333" y2="100.083"/>
+<line x1="238.333" y1="100.083" x2="238.333" y2="122.083"/>
+<line x1="136.014" y1="178.244" x2="146.375" y2="177.001"/>
+<line x1="146.375" y1="177.001" x2="137.826" y2="200.848"/>
+<line x1="137.826" y1="200.848" x2="130.615" y2="193.305"/>
+<line x1="130.615" y1="193.305" x2="136.014" y2="178.244"/>
+<line x1="294.271" y1="199.823" x2="286.713" y2="207.017"/>
+<line x1="286.713" y1="207.017" x2="279.297" y2="182.793"/>
+<line x1="279.297" y1="182.793" x2="289.588" y2="184.523"/>
+<line x1="289.588" y1="184.523" x2="294.271" y2="199.823"/>
+<line x1="134.205" y1="125.486" x2="144.164" y2="128.602"/>
+<line x1="144.164" y1="128.602" x2="126.585" y2="146.844"/>
+<line x1="126.585" y1="146.844" x2="123.103" y2="137.007"/>
+<line x1="123.103" y1="137.007" x2="134.205" y2="125.486"/>
+<line x1="167.667" y1="160.417" x2="185.415" y2="147.989"/>
+<line x1="267.667" y1="167.083" x2="260.256" y2="187.443"/>
+</g>
+<g id="LIGHTING_GRIP_PLOT_PLAN__SAFETY" stroke="#b45309" stroke-width="0.4" fill="none">
+<line x1="190.615" y1="155.416" x2="179.144" y2="139.033"/>
+<line x1="251.736" y1="184.342" x2="270.530" y2="191.183"/>
+<circle cx="216.000" cy="215.417" r="3.000"/>
+<line x1="211.333" y1="215.417" x2="220.667" y2="215.417"/>
+<line x1="216.000" y1="220.083" x2="216.000" y2="210.750"/>
+</g>
+<g id="LIGHTING_GRIP_PLOT_PLAN__MACHINED" stroke="#1d4ed8" stroke-width="0.35" fill="none">
+<line x1="240.667" y1="153.750" x2="240.667" y2="47.083"/>
+<line x1="261.333" y1="153.750" x2="261.333" y2="47.083"/>
+</g>
+<g id="LIGHTING_GRIP_PLOT_PLAN__CENTER" stroke="#0e7490" stroke-width="0.18" fill="none" stroke-dasharray="3,1,0.6,1">
+<line x1="251.000" y1="111.083" x2="216.000" y2="215.417"/>
+<circle cx="127.667" cy="183.750" r="14.667"/>
+<line x1="142.101" y1="188.924" x2="216.000" y2="215.417"/>
+<circle cx="297.667" cy="190.417" r="14.667"/>
+<line x1="283.005" y1="194.905" x2="216.000" y2="215.417"/>
+<circle cx="124.333" cy="127.083" r="14.667"/>
+<line x1="135.375" y1="137.723" x2="216.000" y2="215.417"/>
+<circle cx="167.667" cy="160.417" r="13.333"/>
+<circle cx="267.667" cy="167.083" r="13.333"/>
+</g>
+<g id="LIGHTING_GRIP_PLOT_PLAN__HIDDEN" stroke="#9ca3af" stroke-width="0.18" fill="none" stroke-dasharray="2,1">
+<line x1="56.000" y1="245.417" x2="356.000" y2="245.417"/>
+<line x1="314.500" y1="285.417" x2="314.500" y2="206.917"/>
+<line x1="294.500" y1="285.417" x2="294.500" y2="206.917"/>
+<line x1="106.000" y1="267.083" x2="319.333" y2="267.083"/>
+<line x1="319.333" y1="267.083" x2="319.333" y2="147.083"/>
+<line x1="319.333" y1="147.083" x2="106.000" y2="147.083"/>
+<line x1="106.000" y1="147.083" x2="106.000" y2="267.083"/>
+</g>
+<g id="LIGHTING_GRIP_PLOT_PLAN__DIM" stroke="#b91c1c" stroke-width="0.2" fill="none">
+<line x1="56.000" y1="305.157" x2="56.000" y2="314.517"/>
+<line x1="356.000" y1="305.157" x2="356.000" y2="314.517"/>
+<line x1="56.000" y1="312.917" x2="356.000" y2="312.917"/>
+<polygon points="56.000,312.917 58.800,312.021 58.800,313.813" fill="#b91c1c" stroke="none"/>
+<polygon points="356.000,312.917 353.200,312.021 353.200,313.813" fill="#b91c1c" stroke="none"/>
+<text x="206.000" y="311.817" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none">9000</text>
+</g>
+<g id="LIGHTING_GRIP_PLOT_PLAN__TEXT" stroke="#111827" stroke-width="0.2" fill="none">
+<text x="206.000" y="266.083" font-size="2.80" text-anchor="middle" stroke="none">9.0 m SEAMLESS CYCLORAMA + 2.4 m L-RETURN</text>
+<text x="212.667" y="157.083" font-size="2.40" text-anchor="middle" stroke="none">OVERHEAD BANK 6.4 x 3.6 m @ Z=3250 (ABOVE)</text>
+<text x="271.000" y="100.417" font-size="2.40" text-anchor="start" stroke="none">DOLLY + FLUID HEAD + CINE CAM</text>
+<text x="127.667" y="202.083" font-size="2.40" text-anchor="middle" stroke="none">KEY: COB + 7in DISH</text>
+<text x="297.667" y="208.750" font-size="2.40" text-anchor="middle" stroke="none">KICKER: HMI FRESNEL</text>
+<text x="124.333" y="145.417" font-size="2.40" text-anchor="middle" stroke="none">FILL: OCTABANK</text>
+<text x="167.667" y="177.750" font-size="2.40" text-anchor="middle" stroke="none">CUTTER C-STAND 18x24</text>
+<text x="267.667" y="184.417" font-size="2.40" text-anchor="middle" stroke="none">SILK C-STAND 24x36</text>
+<text x="221.333" y="213.417" font-size="2.40" text-anchor="start" stroke="none">SUBJECT MARK</text>
+</g>
+<text x="398.00" y="30.50" font-size="3.1" class="title">STAGE ELEVATION — WORKING HEIGHTS ABOVE Z=0   [SCALE 1:75]</text>
+<line x1="396.00" y1="31.40" x2="582.00" y2="31.40" stroke="#6b7280" stroke-width="0.2"/>
+<g id="STAGE_ELEVATION_WORKING__STEEL" stroke="#1f2937" stroke-width="0.45" fill="none">
+<line x1="450.433" y1="211.000" x2="450.433" y2="183.267"/>
+<line x1="518.433" y1="211.000" x2="518.433" y2="181.667"/>
+<line x1="499.767" y1="211.000" x2="499.767" y2="192.933"/>
+</g>
+<g id="STAGE_ELEVATION_WORKING__OUTLINE" stroke="#111827" stroke-width="0.55" fill="none">
+<line x1="421.767" y1="211.000" x2="541.767" y2="211.000"/>
+<line x1="441.767" y1="167.667" x2="527.100" y2="167.667"/>
+<line x1="527.100" y1="167.667" x2="527.100" y2="160.733"/>
+<line x1="527.100" y1="160.733" x2="441.767" y2="160.733"/>
+<line x1="441.767" y1="160.733" x2="441.767" y2="167.667"/>
+</g>
+<g id="STAGE_ELEVATION_WORKING__SAFETY" stroke="#b45309" stroke-width="0.4" fill="none">
+<circle cx="450.433" cy="183.267" r="1.467"/>
+<circle cx="518.433" cy="181.667" r="1.467"/>
+<circle cx="499.767" cy="192.933" r="1.467"/>
+<circle cx="485.767" cy="194.333" r="1.600"/>
+</g>
+<g id="STAGE_ELEVATION_WORKING__MACHINED" stroke="#1d4ed8" stroke-width="0.35" fill="none">
+<line x1="466.433" y1="211.000" x2="466.433" y2="167.000"/>
+<line x1="506.433" y1="211.000" x2="506.433" y2="164.333"/>
+</g>
+<g id="STAGE_ELEVATION_WORKING__HATCH" stroke="#9ca3af" stroke-width="0.16" fill="none">
+<line x1="421.767" y1="211.000" x2="420.567" y2="212.467"/>
+<line x1="424.700" y1="211.000" x2="423.500" y2="212.467"/>
+<line x1="427.633" y1="211.000" x2="426.433" y2="212.467"/>
+<line x1="430.567" y1="211.000" x2="429.367" y2="212.467"/>
+<line x1="433.500" y1="211.000" x2="432.300" y2="212.467"/>
+<line x1="436.433" y1="211.000" x2="435.233" y2="212.467"/>
+<line x1="439.367" y1="211.000" x2="438.167" y2="212.467"/>
+<line x1="442.300" y1="211.000" x2="441.100" y2="212.467"/>
+<line x1="445.233" y1="211.000" x2="444.033" y2="212.467"/>
+<line x1="448.167" y1="211.000" x2="446.967" y2="212.467"/>
+<line x1="451.100" y1="211.000" x2="449.900" y2="212.467"/>
+<line x1="454.033" y1="211.000" x2="452.833" y2="212.467"/>
+<line x1="456.967" y1="211.000" x2="455.767" y2="212.467"/>
+<line x1="459.900" y1="211.000" x2="458.700" y2="212.467"/>
+<line x1="462.833" y1="211.000" x2="461.633" y2="212.467"/>
+<line x1="465.767" y1="211.000" x2="464.567" y2="212.467"/>
+<line x1="468.700" y1="211.000" x2="467.500" y2="212.467"/>
+<line x1="471.633" y1="211.000" x2="470.433" y2="212.467"/>
+<line x1="474.567" y1="211.000" x2="473.367" y2="212.467"/>
+<line x1="477.500" y1="211.000" x2="476.300" y2="212.467"/>
+<line x1="480.433" y1="211.000" x2="479.233" y2="212.467"/>
+<line x1="483.367" y1="211.000" x2="482.167" y2="212.467"/>
+<line x1="486.300" y1="211.000" x2="485.100" y2="212.467"/>
+<line x1="489.233" y1="211.000" x2="488.033" y2="212.467"/>
+<line x1="492.167" y1="211.000" x2="490.967" y2="212.467"/>
+<line x1="495.100" y1="211.000" x2="493.900" y2="212.467"/>
+<line x1="498.033" y1="211.000" x2="496.833" y2="212.467"/>
+<line x1="500.967" y1="211.000" x2="499.767" y2="212.467"/>
+<line x1="503.900" y1="211.000" x2="502.700" y2="212.467"/>
+<line x1="506.833" y1="211.000" x2="505.633" y2="212.467"/>
+<line x1="509.767" y1="211.000" x2="508.567" y2="212.467"/>
+<line x1="512.700" y1="211.000" x2="511.500" y2="212.467"/>
+<line x1="515.633" y1="211.000" x2="514.433" y2="212.467"/>
+<line x1="518.567" y1="211.000" x2="517.367" y2="212.467"/>
+<line x1="521.500" y1="211.000" x2="520.300" y2="212.467"/>
+<line x1="524.433" y1="211.000" x2="523.233" y2="212.467"/>
+<line x1="527.367" y1="211.000" x2="526.167" y2="212.467"/>
+<line x1="530.300" y1="211.000" x2="529.100" y2="212.467"/>
+<line x1="533.233" y1="211.000" x2="532.033" y2="212.467"/>
+<line x1="536.167" y1="211.000" x2="534.967" y2="212.467"/>
+<line x1="539.100" y1="211.000" x2="537.900" y2="212.467"/>
+</g>
+<g id="STAGE_ELEVATION_WORKING__CENTER" stroke="#0e7490" stroke-width="0.18" fill="none" stroke-dasharray="3,1,0.6,1">
+<line x1="450.433" y1="183.267" x2="485.767" y2="194.333"/>
+<line x1="518.433" y1="181.667" x2="485.767" y2="194.333"/>
+<line x1="499.767" y1="192.933" x2="485.767" y2="194.333"/>
+</g>
+<g id="STAGE_ELEVATION_WORKING__HIDDEN" stroke="#9ca3af" stroke-width="0.18" fill="none" stroke-dasharray="2,1">
+<line x1="421.767" y1="211.000" x2="541.767" y2="211.000"/>
+<line x1="541.767" y1="211.000" x2="541.767" y2="155.000"/>
+<line x1="541.767" y1="155.000" x2="421.767" y2="155.000"/>
+<line x1="421.767" y1="155.000" x2="421.767" y2="211.000"/>
+</g>
+<g id="STAGE_ELEVATION_WORKING__DIM" stroke="#b91c1c" stroke-width="0.2" fill="none">
+<line x1="449.793" y1="211.000" x2="441.500" y2="211.000"/>
+<line x1="449.793" y1="186.200" x2="441.500" y2="186.200"/>
+<line x1="443.100" y1="211.000" x2="443.100" y2="186.200"/>
+<polygon points="443.100,211.000 443.996,208.200 442.204,208.200" fill="#b91c1c" stroke="none"/>
+<polygon points="443.100,186.200 443.996,189.000 442.204,189.000" fill="#b91c1c" stroke="none"/>
+<text x="442.200" y="198.600" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none" transform="rotate(-90 442.200 198.600)">1860 MOUNT</text>
+<line x1="527.740" y1="211.000" x2="535.367" y2="211.000"/>
+<line x1="527.740" y1="167.667" x2="535.367" y2="167.667"/>
+<line x1="533.767" y1="211.000" x2="533.767" y2="167.667"/>
+<polygon points="533.767,211.000 534.663,208.200 532.871,208.200" fill="#b91c1c" stroke="none"/>
+<polygon points="533.767,167.667 534.663,170.467 532.871,170.467" fill="#b91c1c" stroke="none"/>
+<text x="532.867" y="189.333" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none" transform="rotate(-90 532.867 189.333)">3250 BANK</text>
+<line x1="542.407" y1="211.000" x2="550.033" y2="211.000"/>
+<line x1="542.407" y1="155.000" x2="550.033" y2="155.000"/>
+<line x1="548.433" y1="211.000" x2="548.433" y2="155.000"/>
+<polygon points="548.433,211.000 549.329,208.200 547.537,208.200" fill="#b91c1c" stroke="none"/>
+<polygon points="548.433,155.000 549.329,157.800 547.537,157.800" fill="#b91c1c" stroke="none"/>
+<text x="547.533" y="183.000" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none" transform="rotate(-90 547.533 183.000)">4200 CYC</text>
+</g>
+<rect x="23" y="363" width="369" height="44" fill="#f9fafb" stroke="#111827" stroke-width="0.35"/>
+<text x="26" y="368.5" font-size="2.9" class="title">DESIGN &amp; FABRICATION NOTES (ALL DIMENSIONS IN MILLIMETRES)</text>
+<text x="26" y="373.60" font-size="2.45">1. 1. Every component placed exclusively via STEP AP214 export → read → import → rigid Z-yaw + translation on shared Z=0 slab.</text>
+<text x="26" y="378.80" font-size="2.45">2. 2. Luminaires mate onto roller-stand junior receivers at Z=1860 mm (Ø28.4 mm pin in Ø28.875 mm blind receiver bore).</text>
+<text x="26" y="384.00" font-size="2.45">3. 3. Sandbags draped across C-stand turtle legs at r=170 mm with valley perpendicular to leg axis (zero mesh penetration).</text>
+<text x="26" y="389.20" font-size="2.45">4. 4. Camera dolly straight track 3.2 m along Y at X=1350 mm; optical axis -Y toward subject mark (300, 900, 1250).</text>
+<text x="26" y="394.40" font-size="2.45">5. 5. Verified by SolidArcStudioSetExhibit: body conservation, full-set exact clash audit, &gt;=12 set close-ups, 1920x1200 hero &amp; plan.</text>
+<text x="26" y="400.20" font-size="2.35" fill="#374151">4. Live parametric B-rep generator: <tspan font-weight="700">StudioSet.AssembledSoundstage</tspan> — SolidArc Modular Inspector → Factory chip. Nominal design-study geometry, not a certified fabrication release.</text>
+<rect x="392.0" y="363.0" width="189.0" height="44.0" fill="#ffffff" stroke="#111827" stroke-width="0.5"/>
+<line x1="392.0" y1="373.0" x2="581.0" y2="373.0" stroke="#111827" stroke-width="0.3"/>
+<line x1="392.0" y1="388.0" x2="581.0" y2="388.0" stroke="#111827" stroke-width="0.3"/>
+<line x1="392.0" y1="397.0" x2="581.0" y2="397.0" stroke="#111827" stroke-width="0.3"/>
+<text x="395.0" y="369.8" font-size="4.0" class="title">FRONTIER · SolidArc MEGA-FACTORY</text>
+<text x="395.0" y="378.8" font-size="3.0" class="title">Assembled Z=0 Studio Set — Lighting, Grip, Ballast &amp; Dolly Camera Plot (STEP AP214 Placed)</text>
+<text x="395.0" y="384.5" font-size="2.45">SolidArcStudioSetExhibit placement table / shared Z=0 slab / 1.860 m junior mounts</text>
+<line x1="510.0" y1="388.0" x2="510.0" y2="407.0" stroke="#111827" stroke-width="0.3"/>
+<text x="395.0" y="394.5" font-size="2.4">UNITS: mm   ·   SCALE: AS NOTED   ·   SHEET: A2</text>
+<text x="395.0" y="403.5" font-size="2.4">SOURCE: Automation/FactoryEquipmentSpecs.json  ·  REV C</text>
+<text x="513.0" y="394.5" font-size="2.3">DWG NO.</text>
+<text x="513.0" y="403.2" font-size="5.2" class="title">FF-ST-05</text>
+</svg>

@@ -416,6 +416,22 @@ BodyMatcap = 'GunmetalAnodized'
     Roughness = 0.80000001192092896
 
     [[Appearance.ColourChannels]]
+    Caption = 'Matte Duvetyne Flag Cloth'
+    Emissive = 0.0
+    LinearRgb = [ 0.0013931888388469815, 0.0013931888388469815, 0.0015479875728487968 ]
+    Metallic = 0.0
+    Name = 'DuvetyneBlack'
+    Roughness = 0.93999999761581421
+
+    [[Appearance.ColourChannels]]
+    Caption = 'Seamless Cyclorama Plaster'
+    Emissive = 0.0
+    LinearRgb = [ 0.63828319311141968, 0.65593063831329346, 0.69207108020782471 ]
+    Metallic = 0.0
+    Name = 'CycWhite'
+    Roughness = 0.87999999523162842
+
+    [[Appearance.ColourChannels]]
     Caption = 'Duvetyne Black Flag Cloth'
     Emissive = 0.0
     LinearRgb = [ 0.0019349845824763179, 0.0019349845824763179, 0.0021671827416867018 ]
@@ -430,14 +446,6 @@ BodyMatcap = 'GunmetalAnodized'
     Metallic = 0.0
     Name = 'SandbagCanvas'
     Roughness = 0.87999999523162842
-
-    [[Appearance.ColourChannels]]
-    Caption = 'Seamless Cyclorama Paint'
-    Emissive = 0.0
-    LinearRgb = [ 0.74841409921646118, 0.74841409921646118, 0.71056652069091797 ]
-    Metallic = 0.0
-    Name = 'CycWhite'
-    Roughness = 0.64999997615814209
 
     [[Appearance.ColourChannels]]
     Caption = 'Neoprene Power / SDI Cable'
@@ -459,7 +467,7 @@ BodyMatcap = 'GunmetalAnodized'
 AuditSampledPoints = 64
 BezierPatchCount = 0
 BodyCount = 37
-CompileMilliseconds = 1158.312983
+CompileMilliseconds = 1161.2914470000001
 MeanAbsoluteErrorMeters = 1.2748932931572199e-07
 ParametricCurveCount = 1686
 Percentile95ErrorMeters = 2.2351741790771484e-07
@@ -17751,7 +17759,7 @@ Target = 'Extrude#322'
     Position = [ 0.55274510683683353, -2.4174609485271055, 0.059999999999999998 ]
     Size = 0.0098149545762238333
 # === FRONTIER_BINARY_BOUNDARY ===
-                                       # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
+                    # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
 ['.DocumentHeader']
 AuthoringWorkspace = 'Frontier.Geometry'
 BinaryAlignmentBytes = 64

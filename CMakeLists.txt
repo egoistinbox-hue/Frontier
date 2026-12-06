@@ -1333,6 +1333,7 @@ set(FRONTIER_ENGINE_SOURCES
     Engine/Workspaces/ParametricSketcher/Document/SolidArcStudioCameras.cpp
     Engine/Workspaces/ParametricSketcher/Document/SolidArcStudioLighting.cpp
     Engine/Workspaces/ParametricSketcher/Document/SolidArcStudioModifiers.cpp
+    Engine/Workspaces/ParametricSketcher/Document/SolidArcStudioGrip.cpp
     Engine/Workspaces/ParametricSketcher/Document/SolidArcModularComponent.cpp
     Engine/Workspaces/ParametricSketcher/Document/SolidArcArchitecturalProps.cpp
     Engine/Workspaces/ParametricSketcher/Document/SolidArcPlasticCones.cpp
@@ -1909,6 +1910,7 @@ if(BUILD_TESTING)
     frontier_register_exhibit(SolidArcProductionEquipmentValidation     Exhibits/ParametricSketcher/SolidArcProductionEquipmentValidation.cpp)
     frontier_register_exhibit(SolidArcModularComponentValidation      Exhibits/ParametricSketcher/SolidArcModularComponentValidation.cpp)
     frontier_register_exhibit(SolidArcMegaFactoryExhibit            Exhibits/ParametricSketcher/SolidArcMegaFactoryExhibit.cpp)
+    frontier_register_exhibit(SolidArcStudioSetExhibit              Exhibits/ParametricSketcher/SolidArcStudioSetExhibit.cpp)
     add_executable(SerializationValidation Exhibits/SerializationValidation.cpp)
     target_include_directories(SerializationValidation PRIVATE "${CMAKE_SOURCE_DIR}/ExternalPackages/stb")
     target_compile_definitions(SerializationValidation PRIVATE "FRONTIER_REPO_ROOT_DIR=\"${CMAKE_SOURCE_DIR}\"")

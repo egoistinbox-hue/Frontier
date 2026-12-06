@@ -27,6 +27,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <sstream>
 #include <initializer_list>
 #include <string>
@@ -69,6 +70,14 @@ Bounds3 ComputeSceneBounds(const SketcherScene& Scene)
     Bounds3 B;
     for (const SketcherSceneCorner& C : Scene.Corners)
         B.Include({ C.Position[0], C.Position[1], C.Position[2] });
+    return B;
+}
+
+Bounds3 ComputePartitionBodyBounds(const ModelPartition& Partition, BodyToken Body)
+{
+    Bounds3 B;
+    const BodyInventory Inv = Partition.CollectInventory(Body);
+    for (VertexToken V : Inv.Vertices) B.Include(Partition.Vertices.Resolve(V).Position);
     return B;
 }
 
@@ -317,6 +326,9 @@ struct BodyStyleRow
     std::string Caption;
     std::string Matcap;
     std::string Channel;
+    bool        HasBounds = false;                                                       // Local B-rep vertex AABB (mm)
+    double      LowMm[3]  = {};
+    double      HighMm[3] = {};
 };
 
 // Exact per-body-AABB silhouette perspective fit (avoids the monolithic hall AABB's empty sky corners):
@@ -388,20 +400,80 @@ void MergeColourChannels(SketcherAppearance& Into, const std::vector<SketcherCol
     }
 }
 
-void ApplyStylesToHall(SketcherDocument& Hall, size_t BeforeCount, const std::vector<BodyStyleRow>& Styles)
+// Must run BEFORE TransformSketcherBodies so imported solids are still in the generator's local frame.
+void ApplyStylesToHall(SketcherDocument& Hall, size_t BeforeCount, const std::vector<BodyStyleRow>& Styles, std::string_view Stem)
 {
-    const size_t Count = std::min(Styles.size(), Hall.Regeneration.Bodies.size() - BeforeCount);
+    const size_t Count = Hall.Regeneration.Bodies.size() - BeforeCount;
+    if (Styles.empty() || Count == 0u || !Hall.Partition) return;
+    const bool Bounded = std::all_of(Styles.begin(), Styles.end(), [](const BodyStyleRow& R) { return R.HasBounds; });
+    const auto Axis = [](const Vector3& V, int A) noexcept { return A == 0 ? V.X : (A == 1 ? V.Y : V.Z); };
+    std::vector<Bounds3> LocalMm(Count);
     for (size_t K = 0; K < Count; ++K)
     {
-        const std::string& Key = Hall.Regeneration.Bodies[BeforeCount + K].Key;
-        if (!Styles[K].Channel.empty()) Hall.Appearance.BodyColourChannels[Key] = Styles[K].Channel;
-        if (!Styles[K].Matcap.empty())  Hall.Appearance.BodyMatcaps[Key]        = Styles[K].Matcap;
-        if (!Styles[K].Caption.empty())
+        const Bounds3 B = ComputePartitionBodyBounds(*Hall.Partition, Hall.Regeneration.Bodies[BeforeCount + K].Body);
+        LocalMm[K] = { B.Low * 1.0e3, B.High * 1.0e3 };
+    }
+    // STEP emits one solid per region: match exact local vertex AABB first (1:1), then tightest containing source AABB
+    // so split solids inherit their parent body's caption/channel/matcap instead of shifting every later row.
+    std::vector<int> Assignment(Count, -1);
+    std::vector<bool> Claimed(Styles.size(), false);
+    if (Bounded)
+    {
+        for (size_t K = 0; K < Count; ++K)
         {
-            Hall.Captions[Key] = Styles[K].Caption;
-            if (BeforeCount + K < Hall.Summary.Bodies.size()) Hall.Summary.Bodies[BeforeCount + K].Caption = Styles[K].Caption;
+            double Best = 0.02;                                                          // [mm] - 20 µm exact-match gate
+            int    BestRow = -1;
+            for (size_t R = 0; R < Styles.size(); ++R)
+            {
+                if (Claimed[R]) continue;
+                double Err = 0.0;
+                for (int A = 0; A < 3; ++A)
+                    Err = std::max({ Err, std::fabs(Axis(LocalMm[K].Low, A) - Styles[R].LowMm[A]),
+                                          std::fabs(Axis(LocalMm[K].High, A) - Styles[R].HighMm[A]) });
+                if (Err < Best) { Best = Err; BestRow = static_cast<int>(R); }
+            }
+            if (BestRow >= 0) { Assignment[K] = BestRow; Claimed[size_t(BestRow)] = true; }
+        }
+        for (size_t K = 0; K < Count; ++K)
+        {
+            if (Assignment[K] >= 0) continue;
+            double BestVolume = 1.0e300;
+            int    BestRow = -1;
+            for (size_t R = 0; R < Styles.size(); ++R)
+            {
+                bool Contains = true;
+                for (int A = 0; A < 3; ++A)
+                    if (Axis(LocalMm[K].Low, A) < Styles[R].LowMm[A] - 0.05 || Axis(LocalMm[K].High, A) > Styles[R].HighMm[A] + 0.05) Contains = false;
+                if (!Contains) continue;
+                const double Vol = (Styles[R].HighMm[0] - Styles[R].LowMm[0]) *
+                                   (Styles[R].HighMm[1] - Styles[R].LowMm[1]) *
+                                   (Styles[R].HighMm[2] - Styles[R].LowMm[2]);
+                if (Vol < BestVolume) { BestVolume = Vol; BestRow = static_cast<int>(R); }
+            }
+            if (BestRow >= 0) Assignment[K] = BestRow;
         }
     }
+    for (size_t K = 0; K < Count; ++K)
+    {
+        if (Assignment[K] < 0)
+        {
+            for (size_t R = 0; R < Styles.size(); ++R)
+                if (!Claimed[R]) { Assignment[K] = static_cast<int>(R); Claimed[R] = true; break; }
+        }
+        const int Row = Assignment[K] >= 0 ? Assignment[K] : static_cast<int>(std::min(K, Styles.size() - 1u));
+        const BodyStyleRow& Style = Styles[size_t(Row)];
+        const std::string& Key = Hall.Regeneration.Bodies[BeforeCount + K].Key;
+        if (!Style.Channel.empty()) Hall.Appearance.BodyColourChannels[Key] = Style.Channel;
+        if (!Style.Matcap.empty())  Hall.Appearance.BodyMatcaps[Key]        = Style.Matcap;
+        if (!Style.Caption.empty())
+        {
+            Hall.Captions[Key] = Style.Caption;
+            if (BeforeCount + K < Hall.Summary.Bodies.size()) Hall.Summary.Bodies[BeforeCount + K].Caption = Style.Caption;
+        }
+    }
+    if (Styles.size() != Count)
+        std::printf("  [style-match] %.*s: %zu source bodies → %zu STEP solids (matched by local AABB)\n",
+                    int(Stem.size()), Stem.data(), Styles.size(), Count);
 }
 
 std::vector<BodyStyleRow> CollectSourceStyles(const SketcherDocument& Doc)
@@ -414,6 +486,17 @@ std::vector<BodyStyleRow> CollectSourceStyles(const SketcherDocument& Doc)
         if (const auto It = Doc.Appearance.BodyMatcaps.find(Key); It != Doc.Appearance.BodyMatcaps.end()) Row.Matcap = It->second;
         if (const auto It = Doc.Appearance.BodyColourChannels.find(Key); It != Doc.Appearance.BodyColourChannels.end()) Row.Channel = It->second;
         if (Row.Caption.empty()) Row.Caption = SketcherBodyCaption(Doc, Key);
+        const auto RB = std::find_if(Doc.Regeneration.Bodies.begin(), Doc.Regeneration.Bodies.end(),
+                                     [&](const RegeneratedBody& B) { return B.Key == Key; });
+        if (RB != Doc.Regeneration.Bodies.end() && Doc.Partition)
+        {
+            const Bounds3 BB = ComputePartitionBodyBounds(*Doc.Partition, RB->Body);
+            if (!BB.Empty())
+            {
+                Row.HasBounds = true;
+                for (int A = 0; A < 3; ++A) { Row.LowMm[A] = (A == 0 ? BB.Low.X : (A == 1 ? BB.Low.Y : BB.Low.Z)) * 1.0e3; Row.HighMm[A] = (A == 0 ? BB.High.X : (A == 1 ? BB.High.Y : BB.High.Z)) * 1.0e3; }
+            }
+        }
         Rows.push_back(std::move(Row));
     }
     return Rows;
@@ -423,7 +506,14 @@ void WriteStyleSidecar(const std::filesystem::path& Path, const std::vector<Body
 {
     std::ofstream Out(Path, std::ios::binary | std::ios::trunc);
     auto Clean = [](std::string S) { for (char& C : S) if (C == '\t' || C == '\n' || C == '\r') C = ' '; return S; };
-    for (const BodyStyleRow& R : Rows) Out << Clean(R.Caption) << '\t' << Clean(R.Matcap) << '\t' << Clean(R.Channel) << '\n';
+    Out << std::setprecision(12);
+    for (const BodyStyleRow& R : Rows)
+    {
+        Out << Clean(R.Caption) << '\t' << Clean(R.Matcap) << '\t' << Clean(R.Channel);
+        if (R.HasBounds)
+            for (int A = 0; A < 3; ++A) Out << '\t' << R.LowMm[A] << '\t' << R.HighMm[A];
+        Out << '\n';
+    }
 }
 
 std::vector<BodyStyleRow> ReadStyleSidecar(const std::filesystem::path& Path)
@@ -438,7 +528,25 @@ std::vector<BodyStyleRow> ReadStyleSidecar(const std::filesystem::path& Path)
         const size_t T0 = Line.find('\t'), T1 = T0 == std::string::npos ? std::string::npos : Line.find('\t', T0 + 1);
         if (T0 == std::string::npos) R.Caption = Line;
         else if (T1 == std::string::npos) { R.Caption = Line.substr(0, T0); R.Matcap = Line.substr(T0 + 1); }
-        else { R.Caption = Line.substr(0, T0); R.Matcap = Line.substr(T0 + 1, T1 - T0 - 1); R.Channel = Line.substr(T1 + 1); }
+        else
+        {
+            R.Caption = Line.substr(0, T0); R.Matcap = Line.substr(T0 + 1, T1 - T0 - 1);
+            const size_t T2 = Line.find('\t', T1 + 1);
+            R.Channel = Line.substr(T1 + 1, T2 == std::string::npos ? std::string::npos : T2 - T1 - 1);
+            if (T2 != std::string::npos)
+            {
+                std::istringstream Tail(Line.substr(T2 + 1));
+                std::string Tok;
+                double Vals[6] = {};
+                int N = 0;
+                while (N < 6 && std::getline(Tail, Tok, '\t')) Vals[N++] = std::strtod(Tok.c_str(), nullptr);
+                if (N == 6)
+                {
+                    R.HasBounds = true;
+                    for (int A = 0; A < 3; ++A) { R.LowMm[A] = Vals[2 * A]; R.HighMm[A] = Vals[2 * A + 1]; }
+                }
+            }
+        }
         Rows.push_back(std::move(R));
     }
     return Rows;
@@ -530,9 +638,9 @@ int main(int Argc, char** Argv)
             const double C = std::cos(Yaw), S = std::sin(Yaw);
             AffineMapping Map {};
             Map.ColumnX = { C, S, 0.0 }; Map.ColumnY = { -S, C, 0.0 }; Map.ColumnZ = { 0.0, 0.0, 1.0 }; Map.Shift = It->Shift;
+            ApplyStylesToHall(Hall, BeforeCount, ReadStyleSidecar(WorkDir / "Steps" / (Stem + ".style.tsv")), Stem);
             const auto Placed = TransformSketcherBodies(Hall, NewKeys, Map, "Place " + Stem);
             if (!Check(Placed.AcceptedCondition, Stem + " hall placement: " + Placed.Refusal)) return 1;
-            ApplyStylesToHall(Hall, BeforeCount, ReadStyleSidecar(WorkDir / "Steps" / (Stem + ".style.tsv")));
             TotalBodies += NewKeys.size();
             std::printf("[MegaFactory] cached %-22s placed bodies=%3zu\n", Stem.c_str(), NewKeys.size());
             std::fflush(stdout);
@@ -662,10 +770,10 @@ int main(int Argc, char** Argv)
             Map.ColumnY = { -S, C, 0.0 };
             Map.ColumnZ = { 0.0, 0.0, 1.0 };
             Map.Shift   = It->Shift;
+            const auto Styles = CollectSourceStyles(Doc);
+            ApplyStylesToHall(Hall, BeforeCount, Styles, Stem);
             const SketcherCommandOutcome Placed = TransformSketcherBodies(Hall, NewKeys, Map, "Place " + Stem);
             if (!Check(Placed.AcceptedCondition, Stem + " hall placement: " + Placed.Refusal)) return 1;
-            const auto Styles = CollectSourceStyles(Doc);
-            ApplyStylesToHall(Hall, BeforeCount, Styles);
             MergeColourChannels(Hall.Appearance, Doc.Appearance.ColourChannels);
             WriteStyleSidecar(WorkDir / "Steps" / (Stem + ".style.tsv"), Styles);
         }

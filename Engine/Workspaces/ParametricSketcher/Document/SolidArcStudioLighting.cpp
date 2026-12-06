@@ -189,7 +189,9 @@ void PopulateLightStand(SolidArcCadAccumulator& Acc, Vector3 BaseOffset, const L
 
         WeldmentBuilder LockKnob(Acc, "StandRatchetLockJuniorKnob", "GlossBlackPlastic", "ControlAccent");
         const Vector3 Seat = BossBase + Vector3{ 0.037, 0.0, 0.0 };
-        LockKnob.RoundBar("JuniorLockScrew", Seat - Vector3{ 0.024, 0.0, 0.0 }, Seat + Vector3{ 0.004, 0.0, 0.0 }, 0.003);
+        // Tip stops at X = +0.0148 (just outside the Ø28.875 junior bore wall): clears an inserted Ø28.4 junior
+        // spigot & its safety groove by ≥0.6 mm instead of penetrating 1.2 mm into the mated pin.
+        LockKnob.RoundBar("JuniorLockScrew", Seat - Vector3{ 0.0222, 0.0, 0.0 }, Seat + Vector3{ 0.004, 0.0, 0.0 }, 0.003);
         LockKnob.Member("JuniorLockTBar", Seat + Vector3{ 0.005, -0.018, 0.0 }, Seat + Vector3{ 0.005, +0.018, 0.0 },
                         0.011, 0.012, { 1.0, 0.0, 0.0 }, 0.002);
         LockKnob.RoundBar("JuniorLockTipA", Seat + Vector3{ 0.0015, -0.017, 0.0 }, Seat + Vector3{ 0.0085, -0.017, 0.0 }, 0.0048);

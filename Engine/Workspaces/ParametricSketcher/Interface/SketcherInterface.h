@@ -848,7 +848,7 @@ struct SketcherParameterDrag
 // 📝 Modular Inspector tab session: library category/filter, saved .solidarc presets, throttled live slider re-authoring.
 struct SketcherModularSession
 {
-    int                               LibraryCategory  = 0;                                    // [-]   - 0 Architecture · 1 Workshop · 2 Factory · 3 Cones · 4 Production · 5 Saved presets
+    int                               LibraryCategory  = 0;                                    // [-]   - 0 Architecture · 1 Workshop · 2 Factory · 3 Cones · 4 Production · 5 Studio · 6 Saved presets
     std::array<char, 128>             FilterText       = {};                                   // [-]   - Case-insensitive name filter
     std::array<char, 128>             PresetNameText   = {};                                   // [-]   - Save / capture preset title
     std::string                       DragKey          = {};                                   // [-]   - Control key currently dragged

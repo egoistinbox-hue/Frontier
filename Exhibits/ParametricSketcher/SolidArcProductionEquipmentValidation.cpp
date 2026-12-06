@@ -420,52 +420,11 @@ int main(int Argc, char** Argv)
         if (!std::getenv("FRONTIER_SKIP_INTERFERENCE"))
         {
             const auto Overlaps = JointDetail::CollectAabbInterferences(Document, 0.00035);
-            const auto Has = [](std::string_view S, std::initializer_list<std::string_view> Tokens) noexcept {
-                for (std::string_view Tok : Tokens) if (S.find(Tok) != std::string_view::npos) return true;
-                return false;
-            };
-            const auto Both = [&](std::string_view A, std::string_view B,
-                                  std::initializer_list<std::string_view> X,
-                                  std::initializer_list<std::string_view> Y) noexcept {
-                return (Has(A, X) && Has(B, Y)) || (Has(A, Y) && Has(B, X));
-            };
             uint32_t Unexplained = 0u;
             for (const auto& Pair : Overlaps)
             {
                 const std::string_view A = Pair.FirstCaption, B = Pair.SecondCaption;
-                const bool FastenerA = Has(A, { "Screw", "Bolt", "Washer", "Nut", "Stud", "Knob", "Latch", "Button" });
-                const bool FastenerB = Has(B, { "Screw", "Bolt", "Washer", "Nut", "Stud", "Knob", "Latch", "Button" });
-                const bool Nest =
-                    (FastenerA != FastenerB) ||
-                    (FastenerA && FastenerB && (Both(A, B, { "Washer" }, { "Nut", "Bolt" }) || Both(A, B, { "Knob" }, { "Stud", "Screw", "Bolt" }))) ||
-                    Both(A, B, { "Pin", "Shaft", "Axle", "Riser", "Rod", "Stem", "Tube", "Column" },
-                               { "Clevis", "Bearing", "Collar", "Bore", "Saddle", "Receiver", "Bracket", "Yoke", "Bogie", "Spreader", "Hub",
-                                 "Holder", "Guide", "Mount", "Trunnion", "Clamp", "Block", "Spider", "Crown", "Base", "Sleeve", "Grip",
-                                 "Gearbox", "Swing", "Tang", "Ankle", "Socket", "Drum", "Housing", "Frame", "Platform", "Knuckle", "Flag", "Sleeper", "Leaf", "Connector", "Speedring", "Canopy", "Ferrule", "Slider", "Cuff" }) ||
-                    Both(A, B, { "Roller", "Wheel", "Caster" }, { "Rail", "Axle", "Bogie", "Fork", "Bracket", "Yoke" }) ||
-                    Both(A, B, { "RibRod", "Speedring" }, { "Canopy", "Speedring", "Housing", "RibRod", "Cradle" }) ||
-                    Both(A, B, { "DropRod", "RiggingClevis" }, { "Truss", "DropRod", "RiggingClevis", "Pin" }) ||
-                    Both(A, B, { "LedEngineBar" }, { "Truss", "Spine", "Rib" }) ||
-                    Both(A, B, { "Optic", "Screen", "Diffuser", "Silk", "Sleeve", "Pad", "Sock", "Tab" },
-                               { "Bezel", "Housing", "Frame", "Barrel", "Lens", "Baffle", "Monitor", "Handle", "Bar", "Lug", "Canopy", "Skirt", "Diffuser", "Silk" }) ||
-                    Both(A, B, { "Gear", "Pinion" }, { "Gear", "Pinion", "Shaft", "Lens", "Barrel", "FollowFocus" }) ||
-                    Both(A, B, { "FollowFocus" }, { "Lens", "Rod", "Baseplate" }) ||
-                    Both(A, B, { "Frame", "Bracket" }, { "Hood", "Battery", "Deck", "Sideboard" }) ||
-                    Both(A, B, { "FrictionDisc", "RosetteDisc" }, { "Yoke", "Trunnion", "Housing", "Disc" }) ||
-                    Both(A, B, { "BrakePedal" }, { "CasterWheel", "CasterSwivelFork" }) ||
-                    Both(A, B, { "Cable", "Loom" }, { "Housing", "Gland", "Yoke", "DmxController", "Connector", "Clamp", "Collar" }) ||
-                    Both(A, B, { "ChromeRiserTube" }, { "ChromeRiserTube" }) ||
-                    Both(A, B, { "FluidHead" }, { "FluidHead", "TripodSpider", "TripodTieDown", "TripodBowl", "TripodLegTopTang" }) ||
-                    Both(A, B, { "TripodSpiderCrown" }, { "TripodLegTopTang" }) ||
-                    Both(A, B, { "UpperCarbonTube" }, { "LowerRiserTube" }) ||
-                    Both(A, B, { "FootSpigotPin" }, { "LowerRiserTube", "RubberBallFoot", "AnkleBlock" }) ||
-                    Both(A, B, { "Spreader" }, { "TripodTieDown", "Spreader" }) ||
-                    Both(A, B, { "FrenchFlag" }, { "FilterFrame", "HingePin" }) ||
-                    Both(A, B, { "VMountWedgePlate" }, { "CameraBodyChassis", "VMountBatteryPack" }) ||
-                    Both(A, B, { "Sleeper" }, { "Rail" }) ||
-                    Both(A, B, { "PushBar" }, { "Receiver", "Socket", "Deck", "Weldment" }) ||
-                    Both(A, B, { "NatoRail", "TopHandle", "MonitorArm" }, { "CameraBodyChassis", "TopHandle", "MonitorArm", "NatoRail" }) ||
-                    Both(A, B, { "Weldment" }, { "Rail", "Sleeper", "Pin", "Stud", "Disc", "Tab", "Tang", "Bracket", "Connector" });
+                const bool Nest = JointDetail::IsMechanicalNest(A, B);
                 if (Nest) continue;
                 ++Unexplained;
                 if (Unexplained <= 12u)

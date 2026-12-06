@@ -490,6 +490,22 @@ RemovedCurves = [ 'Sketch#79', 'Sketch#86' ]
     Roughness = 0.80000001192092896
 
     [[Appearance.ColourChannels]]
+    Caption = 'Matte Duvetyne Flag Cloth'
+    Emissive = 0.0
+    LinearRgb = [ 0.0013931888388469815, 0.0013931888388469815, 0.0015479875728487968 ]
+    Metallic = 0.0
+    Name = 'DuvetyneBlack'
+    Roughness = 0.93999999761581421
+
+    [[Appearance.ColourChannels]]
+    Caption = 'Seamless Cyclorama Plaster'
+    Emissive = 0.0
+    LinearRgb = [ 0.63828319311141968, 0.65593063831329346, 0.69207108020782471 ]
+    Metallic = 0.0
+    Name = 'CycWhite'
+    Roughness = 0.87999999523162842
+
+    [[Appearance.ColourChannels]]
     Caption = 'Duvetyne Black Flag Cloth'
     Emissive = 0.0
     LinearRgb = [ 0.0019349845824763179, 0.0019349845824763179, 0.0021671827416867018 ]
@@ -504,14 +520,6 @@ RemovedCurves = [ 'Sketch#79', 'Sketch#86' ]
     Metallic = 0.0
     Name = 'SandbagCanvas'
     Roughness = 0.87999999523162842
-
-    [[Appearance.ColourChannels]]
-    Caption = 'Seamless Cyclorama Paint'
-    Emissive = 0.0
-    LinearRgb = [ 0.74841409921646118, 0.74841409921646118, 0.71056652069091797 ]
-    Metallic = 0.0
-    Name = 'CycWhite'
-    Roughness = 0.64999997615814209
 
     [[Appearance.ColourChannels]]
     Caption = 'Neoprene Power / SDI Cable'
@@ -533,7 +541,7 @@ RemovedCurves = [ 'Sketch#79', 'Sketch#86' ]
 AuditSampledPoints = 64
 BezierPatchCount = 0
 BodyCount = 46
-CompileMilliseconds = 3384.8829940000001
+CompileMilliseconds = 3386.336992
 MeanAbsoluteErrorMeters = 4.8403308028355241e-09
 ParametricCurveCount = 2697
 Percentile95ErrorMeters = 1.4901161193847656e-08
@@ -26369,7 +26377,7 @@ Target = 'Extrude#351'
     Position = [ 0.12363046073767667, 0.070049330010824487, 0.30200000000000005 ]
     Size = 0.14874000000000001
 # === FRONTIER_BINARY_BOUNDARY ===
-                                             # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
+                                        # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
 ['.DocumentHeader']
 AuthoringWorkspace = 'Frontier.Geometry'
 BinaryAlignmentBytes = 64

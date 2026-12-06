@@ -1,0 +1,88 @@
+{
+  "SchemaVersion": 1,
+  "Units": "mm",
+  "SheetSize": "A2 (594 x 420 mm)",
+  "GeneratorNamespace": "Studio.*",
+  "Standards": [
+    "Bowens S-type 3-lug bayonet mount (100 mm throat, 127 mm flange, 3 x 18 mm lugs)",
+    "1-1/8 in (28.575 mm) junior spigot / 5/8 in (15.875 mm) baby pin grip interface (T12 / DIN 15566 practice)",
+    "Matthews 40 in Century stand & 2.5 in double gobo grip head (staggered nesting spring-steel turtle legs)",
+    "18x24 in single cutter & 24x36 in duvetyne flag / diffusion silk on 7 mm stainless frame",
+    "1000D Cordura saddle sandbag (5 / 10 / 15 / 20 kg shot fill) w/ stainless D-ring & carabiner",
+    "Modular 45 mm GRP seamless cyclorama cove on SHS rear frame w/ M12 floor anchors & 48.3 mm schedule-40 border batten"
+  ],
+  "Drawings": [
+    {
+      "Number": "FF-ST-01",
+      "GeneratorId": "Studio.CobSpotlight",
+      "Title": "600W COB Spotlight Monolight — Bowens S-Mount, Stirrup Yoke & Yoke DMX Pack",
+      "Standard": "Bowens S-type / 28.4 mm junior pin / AutoSpace stationary yoke contract",
+      "Params": {
+        "PivotZ": 220.0,
+        "ArmX": 118.0,
+        "ArmWidth": 18.0,
+        "BarrelRearR": 86.0,
+        "ThroatR": 56.0,
+        "DishR": 98.0,
+        "DishFrontS": 203.3,
+        "PinDrop": 50.0
+      }
+    },
+    {
+      "Number": "FF-ST-02",
+      "GeneratorId": "Studio.CStandGripKit",
+      "Title": "40 in Century Stand — Nesting Turtle Base, 3-Stage Risers, Double Gobo Head & 24x36 Flag",
+      "Standard": "Matthews 40 in C-stand / 2.5 in gobo head / 15.8 mm baby pin",
+      "Params": {
+        "StandHeight": 2500.0,
+        "LegSpreadRadius": 440.0,
+        "TurtleYawDeg": 15.0,
+        "Clamp1Z": 1220.0,
+        "GripArmLength": 1020.0,
+        "GripArmYawDeg": -35.0,
+        "GripArmPitchDeg": 12.0,
+        "FlagWidth": 600.0,
+        "FlagHeight": 900.0
+      }
+    },
+    {
+      "Number": "FF-ST-03",
+      "GeneratorId": "Studio.Sandbag",
+      "Title": "15 kg Saddle Sandbag — 1000D Cordura Wings, Filler Flaps, Carry Handle, D-Ring & Carabiner",
+      "Standard": "Studio ballast practice / Z=0 flat-bottom wings / drape-lift saddle",
+      "Params": {
+        "FillMassKg": 15.0,
+        "WingHeight": 104.0,
+        "HalfWidth": 274.0,
+        "Depth": 200.0,
+        "SaddleLift": 0.0
+      }
+    },
+    {
+      "Number": "FF-ST-04",
+      "GeneratorId": "Studio.CycloramaCove",
+      "Title": "8.0 m Seamless Cyclorama Cove — 45 mm GRP Shell, L-Return, SHS Rear Frame & Border Batten",
+      "Standard": "EN 1991 studio framing practice / M12 anchored knee braces / 1:6 apron ramp",
+      "Params": {
+        "Width": 8000.0,
+        "WallHeight": 4200.0,
+        "CoveRadius": 1200.0,
+        "Thickness": 45.0,
+        "ReturnDepth": 2400.0,
+        "BaySpacing": 1600.0
+      }
+    },
+    {
+      "Number": "FF-ST-05",
+      "GeneratorId": "StudioSet.AssembledSoundstage",
+      "Title": "Assembled Z=0 Studio Set — Lighting, Grip, Ballast & Dolly Camera Plot (STEP AP214 Placed)",
+      "Standard": "SolidArcStudioSetExhibit placement table / shared Z=0 slab / 1.860 m junior mounts",
+      "Params": {
+        "SubjectX": 300.0,
+        "SubjectY": 900.0,
+        "MountHeight": 1860.0,
+        "OverheadZ": 3250.0
+      }
+    }
+  ]
+}

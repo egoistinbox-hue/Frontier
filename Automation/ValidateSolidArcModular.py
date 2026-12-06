@@ -5,15 +5,16 @@
 # 🏭 Reproducible build + CPU/GPU/UI/regression gate runner for SolidArc modular & Mega-Factory precision B-rep CAD.
 #
 #    Full gate (default):
-#      1. Schematic sync check  — Automation/BuildFactorySchematics.py --check (10 A2 SVG + 10 1:1 mm DXF R12)
+#      1. Schematic sync check  — BuildFactorySchematics.py --check (20 files) + BuildStudioSchematics.py --check (10 files)
 #      2. CMake build (-j2)     — all 6 SolidArc / Sketcher validation binaries (bounded RAM on 4 GB workers)
 #      3. Modular CPU gate      — 35 generators x 2 variants, visibility matrices, .solidarc round-trips, re-authoring
 #      4. Modular GPU gate      — Vulkan/SwiftShader contact sheets (Arch 8, Shop 8, Cones 12, Factory 12) + colour deltas
 #      5. Mega-Factory exhibit  — assembled Z=0 plant hall + grounding/load-path checks + mechanical close-up captures
-#      6. Workspace UI gate     — Modular Library 6-chip UI + Factory dual-gate inspector (ModCat5 / ModGen / ModToggle)
+#      6. Workspace UI gate     — Modular Library 7-chip UI + Factory/Cones/Studio dual-gate inspectors (ModCat2/3/5 / ModGen / ModToggle)
 #      7. Production gate       — 12 production generators + untouched-PNG SHA-256 check vs git HEAD (no /tmp state)
 #      8. Document gate         — SketcherDocumentValidation (B-rep kernel, Duplicate, blends, history, modifiers)
 #      9. Container gate        — SolidArcUnifiedContainerValidation (.solidarc container codec)
+#     11. Studio Set gate        — 4 Studio.* generators (BSDF/clash/contract) + assembled Z=0 soundstage STEP AP214 & close-ups
 #     10. Artifact hygiene      — restores timing-only .solidarc rewrites (CompileMilliseconds) unless --keep-reauthored
 #
 #    Fast iteration examples:
@@ -45,6 +46,7 @@ ReportPath     = BuildDir / "Validation" / "SolidArcModularReport.json"
 MutableImagePrefixes = (
     "Exhibits/Images/SolidArcModularComponents/",
     "Exhibits/Images/SolidArcMegaFactory/",
+    "Exhibits/Images/SolidArcStudioSet/",
 )
 
 TimingLinePattern = re.compile(rb"(?m)^CompileMilliseconds\s*=.*(?:\r?\n|$)")
@@ -57,6 +59,7 @@ GateTargets = {
     7: "SolidArcProductionEquipmentValidation",
     8: "SketcherDocumentValidation",
     9: "SolidArcUnifiedContainerValidation",
+    11: "SolidArcStudioSetExhibit",
 }
 
 GateNames = {
@@ -67,6 +70,7 @@ GateNames = {
     7: "7 · Production Equipment Regression Gate",
     8: "8 · Sketcher Document / Kernel Gate",
     9: "9 · Unified .solidarc Container Gate",
+    11: "11 · Studio Grip & Assembled Z=0 Studio Set Gate",
 }
 
 
@@ -145,7 +149,7 @@ def RestoreTimingOnlyPresets(keep_reauthored: bool) -> tuple[list[str], list[str
 
 
 def VerifyUntouchedArtifacts() -> tuple[list[str], list[str]]:
-    """Every tracked PNG outside the intended Modular/MegaFactory outputs must match HEAD byte-for-byte."""
+    """Every tracked PNG outside the intended Modular/MegaFactory/StudioSet outputs must match HEAD byte-for-byte."""
     proc = subprocess.run(["git", "status", "--porcelain", "--", "Exhibits/Images", "Content"],
                           cwd=RepositoryRoot, capture_output=True, text=True, check=True)
     unexpected, mutable_changed = [], []
@@ -175,7 +179,9 @@ def main() -> int:
     parser.add_argument("--variant", type=int, choices=[0, 1], default=-1, help="Run only default (0) or alternate (1) readings")
     parser.add_argument("--step-roundtrip", action="store_true", help="Run per-generator STEP round-trips even when filtered/skipped")
     parser.add_argument("--skip-exhibit", action="store_true", help="Skip gate 5 when the unfiltered exhibit was already verified in this session")
-    parser.add_argument("--gates", default="", help="Comma-separated gate numbers to run (3..9); gates 1 & 10 always run")
+    parser.add_argument("--skip-studio-set", action="store_true", help="Skip gate 11 when the unfiltered Studio Set exhibit was already verified")
+    parser.add_argument("--studio-variants", action="store_true", help="Also run Studio.* alternate & optical/flag variant matrix in gate 11")
+    parser.add_argument("--gates", default="", help="Comma-separated gate numbers to run (3..9, 11); gates 1 & 10 always run")
     parser.add_argument("--skip-build", action="store_true", help="Do not invoke cmake --build")
     parser.add_argument("--regen-schematics", action="store_true", help="Regenerate SVG/DXF schematics instead of --check")
     parser.add_argument("--keep-reauthored", action="store_true", help="Keep timing-only .solidarc rewrites in working tree")
@@ -190,15 +196,16 @@ def main() -> int:
     results: list[GateResult] = []
     filtered = bool(args.filter) or bool(args.skip) or args.variant >= 0
     fast_factory = args.filter == "Factory." or args.filter.startswith("Factory.")
+    fast_studio = args.filter == "Studio." or args.filter.startswith("Studio.")
     selected_gates: set[int] | None = None
     if args.gates:
         try:
             selected_gates = {int(tok.strip()) for tok in args.gates.split(",") if tok.strip()}
         except ValueError:
-            raise SystemExit("--gates expects comma-separated integers in 3..9")
+            raise SystemExit("--gates expects comma-separated integers in 3..9, 11")
         invalid = sorted(selected_gates - set(GateTargets))
         if not selected_gates or invalid:
-            raise SystemExit(f"--gates must be non-empty within 3..9 (invalid: {invalid})")
+            raise SystemExit(f"--gates must be non-empty within 3..9, 11 (invalid: {invalid})")
         if filtered:
             raise SystemExit("--gates cannot be combined with --filter/--skip/--variant")
 
@@ -210,6 +217,10 @@ def main() -> int:
     results.append(RunGate("1 · Mega-Factory Schematics (SVG + 1:1 DXF)", sch_cmd, log_dir, env))
     if not results[-1].Passed:
         return 1
+    stu_sch_cmd = [sys.executable, "Automation/BuildStudioSchematics.py"] + ([] if args.regen_schematics else ["--check"])
+    results.append(RunGate("1b · Studio Set Schematics (SVG + 1:1 DXF)", stu_sch_cmd, log_dir, env))
+    if not results[-1].Passed:
+        return 1
 
     # 2. Build
     if selected_gates is not None:
@@ -218,6 +229,8 @@ def main() -> int:
         targets = ["SolidArcModularComponentValidation"]
         if not args.skip_exhibit:
             targets.append("SolidArcMegaFactoryExhibit")
+        if not args.skip_studio_set:
+            targets.append("SolidArcStudioSetExhibit")
         if not filtered:
             targets += ["SketcherWorkspaceValidation", "SolidArcProductionEquipmentValidation",
                         "SketcherDocumentValidation", "SolidArcUnifiedContainerValidation"]
@@ -263,6 +276,25 @@ def main() -> int:
         for s in args.skip:
             ex_args += ["--skip", s]
         results.append(RunGate(GateNames[5], ex_args, log_dir, env))
+        if not results[-1].Passed:
+            return 1
+
+    # 11. Studio.* generator gates + assembled Z=0 soundstage via STEP AP214 + joint close-ups
+    if Wants(11, not args.skip_studio_set and (not filtered or fast_studio)):
+        st_args = [str(BuildDir / "SolidArcStudioSetExhibit")]
+        if args.cpu_only:
+            st_args.append("--cpu-only")
+        if args.step_roundtrip:
+            st_args.append("--step-roundtrip")
+        if args.studio_variants:
+            st_args.append("--variants")
+        if args.write_presets:
+            st_args.append("--write-presets")
+        if fast_studio and args.filter != "Studio.":
+            st_args += ["--generators-only", "--filter", args.filter]
+        for s in args.skip:
+            st_args += ["--skip", s]
+        results.append(RunGate(GateNames[11], st_args, log_dir, env))
         if not results[-1].Passed:
             return 1
 

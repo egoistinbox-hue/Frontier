@@ -1091,4 +1091,64 @@ struct ClashTri
     return Pairs;
 }
 
+
+// Semantic mechanical-nest predicate layered on top of CollectAabbInterferences' exact narrow-phase mesh test.
+// Only returns true for genuine pin-in-bore, fastener-in-clearance, soft-goods-seam, or optical/clamp seat pairs.
+[[nodiscard]] inline bool IsMechanicalNest(std::string_view A, std::string_view B) noexcept
+{
+    const auto Has = [](std::string_view S, std::initializer_list<std::string_view> Tokens) noexcept {
+        for (std::string_view Tok : Tokens) if (S.find(Tok) != std::string_view::npos) return true;
+        return false;
+    };
+    const auto Both = [&](std::string_view X, std::string_view Y,
+                          std::initializer_list<std::string_view> L,
+                          std::initializer_list<std::string_view> R) noexcept {
+        return (Has(X, L) && Has(Y, R)) || (Has(X, R) && Has(Y, L));
+    };
+    const bool FastenerA = Has(A, { "Screw", "Bolt", "Washer", "Nut", "Stud", "Knob", "Latch", "Button", "Grommet" });
+    const bool FastenerB = Has(B, { "Screw", "Bolt", "Washer", "Nut", "Stud", "Knob", "Latch", "Button", "Grommet" });
+    return
+        (FastenerA != FastenerB) ||
+        (FastenerA && FastenerB && (Both(A, B, { "Washer" }, { "Nut", "Bolt" }) || Both(A, B, { "Knob" }, { "Stud", "Screw", "Bolt" }))) ||
+        Both(A, B, { "Pin", "Shaft", "Axle", "Riser", "Rod", "Stem", "Tube", "Column", "BabyPin" },
+                   { "Clevis", "Bearing", "Collar", "Bore", "Saddle", "Receiver", "Bracket", "Yoke", "Bogie", "Spreader", "Hub",
+                     "Holder", "Guide", "Mount", "Trunnion", "Clamp", "Block", "Spider", "Crown", "Base", "Sleeve", "Grip",
+                     "Gearbox", "Swing", "Tang", "Ankle", "Socket", "Drum", "Housing", "Frame", "Platform", "Knuckle", "Flag",
+                     "Sleeper", "Leaf", "Connector", "Speedring", "Canopy", "Ferrule", "Slider", "Cuff", "Gobo", "Weldment", "Batten" }) ||
+        Both(A, B, { "Roller", "Wheel", "Caster" }, { "Rail", "Axle", "Bogie", "Fork", "Bracket", "Yoke" }) ||
+        Both(A, B, { "RibRod", "Speedring" }, { "Canopy", "Speedring", "Housing", "RibRod", "Cradle", "ReflectorDish", "FresnelAttachment", "Snoot" }) ||
+        Both(A, B, { "ReflectorDish", "FresnelAttachment", "Snoot", "UmbrellaShaft" }, { "Speedring", "Housing", "Knob" }) ||
+        Both(A, B, { "DropRod", "RiggingClevis" }, { "Truss", "DropRod", "RiggingClevis", "Pin" }) ||
+        Both(A, B, { "LedEngineBar" }, { "Truss", "Spine", "Rib" }) ||
+        Both(A, B, { "Optic", "Screen", "Diffuser", "Silk", "Sleeve", "Pad", "Sock", "Tab", "Emitter", "Cup" },
+                   { "Bezel", "Housing", "Frame", "Barrel", "Lens", "Baffle", "Monitor", "Handle", "Bar", "Lug", "Canopy",
+                     "Skirt", "Diffuser", "Silk", "FresnelAttachment", "Cup" }) ||
+        Both(A, B, { "Gear", "Pinion" }, { "Gear", "Pinion", "Shaft", "Lens", "Barrel", "FollowFocus" }) ||
+        Both(A, B, { "FollowFocus" }, { "Lens", "Rod", "Baseplate" }) ||
+        Both(A, B, { "Frame", "Bracket" }, { "Hood", "Battery", "Deck", "Sideboard", "Batten", "ShellWeldment" }) ||
+        Both(A, B, { "FrictionDisc", "RosetteDisc" }, { "Yoke", "Trunnion", "Housing", "Disc", "Casting", "Stud" }) ||
+        Both(A, B, { "BrakePedal" }, { "CasterWheel", "CasterSwivelFork" }) ||
+        Both(A, B, { "Cable", "Loom" }, { "Housing", "Gland", "Yoke", "DmxController", "Connector", "Clamp", "Collar" }) ||
+        Both(A, B, { "ChromeRiserTube", "ChromeColumn" }, { "ChromeRiserTube", "ChromeColumn", "HubWeldment" }) ||
+        Both(A, B, { "FluidHead" }, { "FluidHead", "TripodSpider", "TripodTieDown", "TripodBowl", "TripodLegTopTang" }) ||
+        Both(A, B, { "TripodSpiderCrown" }, { "TripodLegTopTang" }) ||
+        Both(A, B, { "UpperCarbonTube" }, { "LowerRiserTube" }) ||
+        Both(A, B, { "FootSpigotPin" }, { "LowerRiserTube", "RubberBallFoot", "AnkleBlock" }) ||
+        Both(A, B, { "Spreader" }, { "TripodTieDown", "Spreader" }) ||
+        Both(A, B, { "FrenchFlag" }, { "FilterFrame", "HingePin" }) ||
+        Both(A, B, { "VMountWedgePlate" }, { "CameraBodyChassis", "VMountBatteryPack" }) ||
+        Both(A, B, { "Sleeper" }, { "Rail" }) ||
+        Both(A, B, { "PushBar" }, { "Receiver", "Socket", "Deck", "Weldment" }) ||
+        Both(A, B, { "NatoRail", "TopHandle", "MonitorArm" }, { "CameraBodyChassis", "TopHandle", "MonitorArm", "NatoRail" }) ||
+        Both(A, B, { "TurtleLegWeldment" }, { "TurtleBaseHubWeldment", "LegPivotPin", "RubberFootPad" }) ||
+        Both(A, B, { "GripHead" }, { "GripArm", "GripHead", "RiserTube", "FlagMountStud" }) ||
+        Both(A, B, { "GripArmBar" }, { "GripArmEndHead" }) ||
+        Both(A, B, { "FlagMountStud" }, { "GripArmEndHead", "FlagFrameWeldment" }) ||
+        Both(A, B, { "FlagDuvetynePanel", "FlagSilkDiffuser" }, { "FlagFrameWeldment", "FlagWebbingTab" }) ||
+        Both(A, B, { "FlagWebbingTab" }, { "FlagFrameWeldment" }) ||
+        Both(A, B, { "Sandbag" }, { "Sandbag" }) || // sewn piping / flap / grommet / handle / D-ring / carabiner soft-goods nests
+        Both(A, B, { "Batten" }, { "Batten", "ShellWeldment" }) ||
+        Both(A, B, { "Weldment" }, { "Rail", "Sleeper", "Pin", "Stud", "Disc", "Tab", "Tang", "Bracket", "Connector", "ShellWeldment", "AnchorPlate" });
+}
+
 } // namespace Frontier::Workspaces::Sketcher::JointDetail

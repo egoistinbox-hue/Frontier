@@ -9,6 +9,7 @@
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcPlasticCones.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcFactoryEquipment.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcProductionEquipment.h"
+#include "Engine/Workspaces/ParametricSketcher/Document/SolidArcStudioGrip.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SketcherDocument.h"
 #include "Engine/Codecs/SolidArcContainerCodec.h"
 
@@ -169,9 +170,23 @@ const std::vector<ModularComponentDescriptor>& QueryModularComponentDescriptors(
     return Registry;
 }
 
+// Full 51-template registry (legacy 47 + 4 Studio.* grip/cove generators) used by lookup, dispatch & Library UI.
+// QueryModularComponentDescriptors() intentionally preserves the frozen 47-entry Gate 3 registry contract.
+const std::vector<ModularComponentDescriptor>& QueryExtendedModularComponentDescriptors()
+{
+    static const std::vector<ModularComponentDescriptor> Extended = []
+    {
+        std::vector<ModularComponentDescriptor> All = QueryModularComponentDescriptors();
+        const std::vector<ModularComponentDescriptor>& Studio = QueryStudioPropDescriptors();
+        All.insert(All.end(), Studio.begin(), Studio.end());
+        return All;
+    }();
+    return Extended;
+}
+
 const ModularComponentDescriptor* FindModularComponentDescriptor(std::string_view GeneratorId) noexcept
 {
-    for (const ModularComponentDescriptor& Descriptor : QueryModularComponentDescriptors())
+    for (const ModularComponentDescriptor& Descriptor : QueryExtendedModularComponentDescriptors())
         if (Descriptor.GeneratorId == GeneratorId) return &Descriptor;
     return nullptr;
 }
@@ -320,6 +335,10 @@ SketcherDocument ConstructModularComponentDocument(
     else if (Id.starts_with("Cones."))
     {
         PopulatePlasticConeDocument(Document, OutDiagnostic);
+    }
+    else if (Id.starts_with("Studio."))
+    {
+        PopulateStudioPropDocument(Document, OutDiagnostic);
     }
     else if (Descriptor && Descriptor->ProductionOrdinal >= 0)
     {

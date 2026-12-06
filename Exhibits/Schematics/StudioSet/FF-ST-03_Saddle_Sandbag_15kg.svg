@@ -1,0 +1,222 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="594.0mm" height="420.0mm" viewBox="0 0 594.0 420.0">
+<rect width="594" height="420" fill="#ffffff"/>
+<style>text{font-family:"DejaVu Sans",Arial,sans-serif;fill:#111827;} .dimtext{fill:#b91c1c;font-weight:600;} .title{font-weight:700;}</style>
+<rect x="20" y="10" width="564" height="400" fill="none" stroke="#111827" stroke-width="0.8"/>
+<rect x="23" y="13" width="558" height="394" fill="none" stroke="#111827" stroke-width="0.3"/>
+<line x1="90.50" y1="10" x2="90.50" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="55.25" y="9" font-size="2.4" text-anchor="middle">8</text>
+<line x1="161.00" y1="10" x2="161.00" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="125.75" y="9" font-size="2.4" text-anchor="middle">7</text>
+<line x1="231.50" y1="10" x2="231.50" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="196.25" y="9" font-size="2.4" text-anchor="middle">6</text>
+<line x1="302.00" y1="10" x2="302.00" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="266.75" y="9" font-size="2.4" text-anchor="middle">5</text>
+<line x1="372.50" y1="10" x2="372.50" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="337.25" y="9" font-size="2.4" text-anchor="middle">4</text>
+<line x1="443.00" y1="10" x2="443.00" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="407.75" y="9" font-size="2.4" text-anchor="middle">3</text>
+<line x1="513.50" y1="10" x2="513.50" y2="13" stroke="#111827" stroke-width="0.3"/>
+<text x="478.25" y="9" font-size="2.4" text-anchor="middle">2</text>
+<text x="16.5" y="60.80" font-size="2.6" text-anchor="middle">D</text>
+<text x="16.5" y="160.80" font-size="2.6" text-anchor="middle">C</text>
+<text x="16.5" y="260.80" font-size="2.6" text-anchor="middle">B</text>
+<text x="16.5" y="360.80" font-size="2.6" text-anchor="middle">A</text>
+<text x="28.00" y="30.50" font-size="3.1" class="title">FRONT ELEVATION — SADDLE DRAPE &amp; HARDWARE   [SCALE 1:4]</text>
+<line x1="26.00" y1="31.40" x2="298.00" y2="31.40" stroke="#6b7280" stroke-width="0.2"/>
+<g id="FRONT_ELEVATION_SADDLE_D_STEEL" stroke="#1f2937" stroke-width="0.45" fill="none">
+<line x1="145.750" y1="101.303" x2="187.750" y2="101.303"/>
+<line x1="187.750" y1="101.303" x2="187.750" y2="99.303"/>
+<line x1="187.750" y1="99.303" x2="145.750" y2="99.303"/>
+<line x1="145.750" y1="99.303" x2="145.750" y2="101.303"/>
+<line x1="152.750" y1="99.303" x2="156.750" y2="88.303"/>
+<line x1="156.750" y1="88.303" x2="176.750" y2="88.303"/>
+<line x1="176.750" y1="88.303" x2="180.750" y2="99.303"/>
+</g>
+<g id="FRONT_ELEVATION_SADDLE_D_OUTLINE" stroke="#111827" stroke-width="0.55" fill="none">
+<line x1="147.250" y1="116.423" x2="103.250" y2="116.423"/>
+<line x1="103.250" y1="116.423" x2="99.250" y2="111.923"/>
+<line x1="99.250" y1="111.923" x2="98.250" y2="102.123"/>
+<line x1="98.250" y1="102.123" x2="103.250" y2="94.063"/>
+<line x1="103.250" y1="94.063" x2="114.750" y2="90.423"/>
+<line x1="114.750" y1="90.423" x2="140.250" y2="91.983"/>
+<line x1="140.250" y1="91.983" x2="148.750" y2="96.143"/>
+<line x1="148.750" y1="96.143" x2="152.250" y2="104.723"/>
+<line x1="152.250" y1="104.723" x2="149.750" y2="112.423"/>
+<line x1="149.750" y1="112.423" x2="147.250" y2="116.423"/>
+<line x1="186.250" y1="116.423" x2="230.250" y2="116.423"/>
+<line x1="230.250" y1="116.423" x2="234.250" y2="111.923"/>
+<line x1="234.250" y1="111.923" x2="235.250" y2="102.123"/>
+<line x1="235.250" y1="102.123" x2="230.250" y2="94.063"/>
+<line x1="230.250" y1="94.063" x2="218.750" y2="90.423"/>
+<line x1="218.750" y1="90.423" x2="193.250" y2="91.983"/>
+<line x1="193.250" y1="91.983" x2="184.750" y2="96.143"/>
+<line x1="184.750" y1="96.143" x2="181.250" y2="104.723"/>
+<line x1="181.250" y1="104.723" x2="183.750" y2="112.423"/>
+<line x1="183.750" y1="112.423" x2="186.250" y2="116.423"/>
+<line x1="93.250" y1="116.423" x2="240.250" y2="116.423"/>
+</g>
+<g id="FRONT_ELEVATION_SADDLE_D_MACHINED" stroke="#1d4ed8" stroke-width="0.35" fill="none">
+<line x1="163.750" y1="88.303" x2="169.750" y2="88.303"/>
+<line x1="169.750" y1="88.303" x2="169.648" y2="87.526"/>
+<line x1="169.648" y1="87.526" x2="169.348" y2="86.803"/>
+<line x1="169.348" y1="86.803" x2="168.871" y2="86.181"/>
+<line x1="168.871" y1="86.181" x2="168.250" y2="85.704"/>
+<line x1="168.250" y1="85.704" x2="167.526" y2="85.405"/>
+<line x1="167.526" y1="85.405" x2="166.750" y2="85.303"/>
+<line x1="166.750" y1="85.303" x2="165.974" y2="85.405"/>
+<line x1="165.974" y1="85.405" x2="165.250" y2="85.704"/>
+<line x1="165.250" y1="85.704" x2="164.629" y2="86.181"/>
+<line x1="164.629" y1="86.181" x2="164.152" y2="86.803"/>
+<line x1="164.152" y1="86.803" x2="163.852" y2="87.526"/>
+<line x1="163.852" y1="87.526" x2="163.750" y2="88.303"/>
+<line x1="166.750" y1="85.253" x2="166.750" y2="76.903"/>
+</g>
+<g id="FRONT_ELEVATION_SADDLE_D_HATCH" stroke="#9ca3af" stroke-width="0.16" fill="none">
+<line x1="93.250" y1="116.423" x2="70.750" y2="143.923"/>
+<line x1="148.250" y1="116.423" x2="125.750" y2="143.923"/>
+<line x1="203.250" y1="116.423" x2="180.750" y2="143.923"/>
+</g>
+<g id="FRONT_ELEVATION_SADDLE_D_DIM" stroke="#b91c1c" stroke-width="0.2" fill="none">
+<line x1="98.250" y1="117.063" x2="98.250" y2="126.023"/>
+<line x1="235.250" y1="117.063" x2="235.250" y2="126.023"/>
+<line x1="98.250" y1="124.423" x2="235.250" y2="124.423"/>
+<polygon points="98.250,124.423 101.050,123.527 101.050,125.319" fill="#b91c1c" stroke="none"/>
+<polygon points="235.250,124.423 232.450,123.527 232.450,125.319" fill="#b91c1c" stroke="none"/>
+<text x="166.750" y="123.323" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none">548 OAW</text>
+<line x1="235.890" y1="116.423" x2="245.850" y2="116.423"/>
+<line x1="235.890" y1="90.423" x2="245.850" y2="90.423"/>
+<line x1="244.250" y1="116.423" x2="244.250" y2="90.423"/>
+<polygon points="244.250,116.423 245.146,113.623 243.354,113.623" fill="#b91c1c" stroke="none"/>
+<polygon points="244.250,90.423 245.146,93.223 243.354,93.223" fill="#b91c1c" stroke="none"/>
+<text x="243.350" y="103.423" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none" transform="rotate(-90 243.350 103.423)">104 (15 kg)</text>
+<line x1="166.110" y1="116.423" x2="135.150" y2="116.423"/>
+<line x1="166.110" y1="99.303" x2="135.150" y2="99.303"/>
+<line x1="136.750" y1="116.423" x2="136.750" y2="99.303"/>
+<polygon points="136.750,116.423 137.646,113.623 135.854,113.623" fill="#b91c1c" stroke="none"/>
+<polygon points="136.750,99.303 137.646,102.103 135.854,102.103" fill="#b91c1c" stroke="none"/>
+<text x="135.850" y="107.863" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none" transform="rotate(-90 135.850 107.863)">68.5 SADDLE TOP</text>
+<polyline points="166.750,81.078 184.250,73.078 188.250,73.078"/>
+<circle cx="166.750" cy="81.078" r="0.55" fill="#b91c1c" stroke="none"/>
+<text x="184.250" y="72.178" font-size="2.4" text-anchor="start" class="dimtext" stroke="none">Ø32 D-ring + carabiner</text>
+</g>
+<text x="28.00" y="190.50" font-size="3.1" class="title">PLAN — FILLER FLAPS, GROMMETS &amp; PIPING   [SCALE 1:2.5]</text>
+<line x1="26.00" y1="191.40" x2="298.00" y2="191.40" stroke="#6b7280" stroke-width="0.2"/>
+<g id="PLAN_FILLER_FLAPS_GROMME_STEEL" stroke="#1f2937" stroke-width="0.45" fill="none">
+<line x1="135.500" y1="269.000" x2="167.500" y2="269.000"/>
+<line x1="167.500" y1="269.000" x2="167.500" y2="257.000"/>
+<line x1="167.500" y1="257.000" x2="135.500" y2="257.000"/>
+<line x1="135.500" y1="257.000" x2="135.500" y2="269.000"/>
+</g>
+<g id="PLAN_FILLER_FLAPS_GROMME_OUTLINE" stroke="#111827" stroke-width="0.55" fill="none">
+<line x1="41.900" y1="303.000" x2="261.100" y2="303.000"/>
+<line x1="261.100" y1="303.000" x2="261.100" y2="223.000"/>
+<line x1="261.100" y1="223.000" x2="41.900" y2="223.000"/>
+<line x1="41.900" y1="223.000" x2="41.900" y2="303.000"/>
+</g>
+<g id="PLAN_FILLER_FLAPS_GROMME_SAFETY" stroke="#b45309" stroke-width="0.4" fill="none">
+<line x1="62.300" y1="269.400" x2="104.700" y2="269.400"/>
+<line x1="104.700" y1="269.400" x2="104.700" y2="256.600"/>
+<line x1="104.700" y1="256.600" x2="62.300" y2="256.600"/>
+<line x1="62.300" y1="256.600" x2="62.300" y2="269.400"/>
+<line x1="198.300" y1="269.400" x2="240.700" y2="269.400"/>
+<line x1="240.700" y1="269.400" x2="240.700" y2="256.600"/>
+<line x1="240.700" y1="256.600" x2="198.300" y2="256.600"/>
+<line x1="198.300" y1="256.600" x2="198.300" y2="269.400"/>
+</g>
+<g id="PLAN_FILLER_FLAPS_GROMME_MACHINED" stroke="#1d4ed8" stroke-width="0.35" fill="none">
+<circle cx="69.900" cy="263.000" r="3.200"/>
+<circle cx="69.900" cy="263.000" r="1.800"/>
+<circle cx="233.100" cy="263.000" r="3.200"/>
+<circle cx="233.100" cy="263.000" r="1.800"/>
+</g>
+<g id="PLAN_FILLER_FLAPS_GROMME_CENTER" stroke="#0e7490" stroke-width="0.18" fill="none" stroke-dasharray="3,1,0.6,1">
+<line x1="128.300" y1="303.000" x2="128.300" y2="223.000"/>
+<line x1="174.700" y1="303.000" x2="174.700" y2="223.000"/>
+</g>
+<g id="PLAN_FILLER_FLAPS_GROMME_HIDDEN" stroke="#9ca3af" stroke-width="0.18" fill="none" stroke-dasharray="2,1">
+<line x1="117.900" y1="302.600" x2="185.100" y2="302.600"/>
+<line x1="185.100" y1="302.600" x2="185.100" y2="223.400"/>
+<line x1="185.100" y1="223.400" x2="117.900" y2="223.400"/>
+<line x1="117.900" y1="223.400" x2="117.900" y2="302.600"/>
+</g>
+<g id="PLAN_FILLER_FLAPS_GROMME_DIM" stroke="#b91c1c" stroke-width="0.2" fill="none">
+<line x1="261.740" y1="303.000" x2="274.700" y2="303.000"/>
+<line x1="261.740" y1="223.000" x2="274.700" y2="223.000"/>
+<line x1="273.100" y1="303.000" x2="273.100" y2="223.000"/>
+<polygon points="273.100,303.000 273.996,300.200 272.204,300.200" fill="#b91c1c" stroke="none"/>
+<polygon points="273.100,223.000 273.996,225.800 272.204,225.800" fill="#b91c1c" stroke="none"/>
+<text x="272.200" y="263.000" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none" transform="rotate(-90 272.200 263.000)">200</text>
+<line x1="198.300" y1="255.960" x2="198.300" y2="242.200"/>
+<line x1="240.700" y1="255.960" x2="240.700" y2="242.200"/>
+<line x1="198.300" y1="243.800" x2="240.700" y2="243.800"/>
+<polygon points="198.300,243.800 201.100,242.904 201.100,244.696" fill="#b91c1c" stroke="none"/>
+<polygon points="240.700,243.800 237.900,242.904 237.900,244.696" fill="#b91c1c" stroke="none"/>
+<text x="219.500" y="242.700" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none">106 FLAP</text>
+</g>
+<text x="314.00" y="30.50" font-size="3.1" class="title">SIDE ELEVATION &amp; C-STAND LEG DRAPE DETAIL   [SCALE 1:2]</text>
+<line x1="312.00" y1="31.40" x2="582.00" y2="31.40" stroke="#6b7280" stroke-width="0.2"/>
+<g id="SIDE_ELEVATION_C_STAND_L_STEEL" stroke="#1f2937" stroke-width="0.45" fill="none">
+<line x1="410.500" y1="87.180" x2="509.500" y2="87.180"/>
+<line x1="509.500" y1="87.180" x2="509.500" y2="83.180"/>
+<line x1="509.500" y1="83.180" x2="410.500" y2="83.180"/>
+<line x1="410.500" y1="83.180" x2="410.500" y2="87.180"/>
+</g>
+<g id="SIDE_ELEVATION_C_STAND_L_OUTLINE" stroke="#111827" stroke-width="0.55" fill="none">
+<line x1="410.000" y1="259.000" x2="510.000" y2="259.000"/>
+<line x1="510.000" y1="259.000" x2="510.000" y2="207.000"/>
+<line x1="510.000" y1="207.000" x2="410.000" y2="207.000"/>
+<line x1="410.000" y1="207.000" x2="410.000" y2="259.000"/>
+<line x1="410.000" y1="129.000" x2="510.000" y2="129.000"/>
+<line x1="510.000" y1="129.000" x2="510.000" y2="68.000"/>
+<line x1="510.000" y1="68.000" x2="410.000" y2="68.000"/>
+<line x1="410.000" y1="68.000" x2="410.000" y2="129.000"/>
+<line x1="400.000" y1="129.000" x2="520.000" y2="129.000"/>
+<line x1="400.000" y1="259.000" x2="520.000" y2="259.000"/>
+</g>
+<g id="SIDE_ELEVATION_C_STAND_L_MACHINED" stroke="#1d4ed8" stroke-width="0.35" fill="none">
+<line x1="410.000" y1="95.525" x2="510.000" y2="95.525"/>
+<line x1="510.000" y1="95.525" x2="510.000" y2="91.275"/>
+<line x1="510.000" y1="91.275" x2="410.000" y2="91.275"/>
+<line x1="410.000" y1="91.275" x2="410.000" y2="95.525"/>
+</g>
+<g id="SIDE_ELEVATION_C_STAND_L_HATCH" stroke="#9ca3af" stroke-width="0.16" fill="none">
+<line x1="400.000" y1="129.000" x2="355.000" y2="184.000"/>
+<line x1="510.000" y1="129.000" x2="465.000" y2="184.000"/>
+<line x1="400.000" y1="259.000" x2="355.000" y2="314.000"/>
+<line x1="510.000" y1="259.000" x2="465.000" y2="314.000"/>
+</g>
+<g id="SIDE_ELEVATION_C_STAND_L_HIDDEN" stroke="#9ca3af" stroke-width="0.18" fill="none" stroke-dasharray="2,1">
+<line x1="410.000" y1="228.760" x2="510.000" y2="228.760"/>
+</g>
+<g id="SIDE_ELEVATION_C_STAND_L_DIM" stroke="#b91c1c" stroke-width="0.2" fill="none">
+<line x1="510.640" y1="91.275" x2="531.600" y2="91.275"/>
+<line x1="510.640" y1="87.180" x2="531.600" y2="87.180"/>
+<line x1="530.000" y1="91.275" x2="530.000" y2="87.180"/>
+<polygon points="530.000,91.275 530.896,88.475 529.104,88.475" fill="#b91c1c" stroke="none"/>
+<polygon points="530.000,87.180 530.896,89.980 529.104,89.980" fill="#b91c1c" stroke="none"/>
+<text x="529.100" y="89.228" font-size="2.50" text-anchor="middle" class="dimtext" stroke="none" transform="rotate(-90 529.100 89.228)">8.2 CLEAR</text>
+</g>
+<g id="SIDE_ELEVATION_C_STAND_L_TEXT" stroke="#111827" stroke-width="0.2" fill="none">
+<text x="460.000" y="55.000" font-size="2.60" text-anchor="middle" stroke="none">20 kg DRAPE OVER C-STAND LEG @ r=250</text>
+</g>
+<rect x="23" y="363" width="369" height="44" fill="#f9fafb" stroke="#111827" stroke-width="0.35"/>
+<text x="26" y="368.5" font-size="2.9" class="title">DESIGN &amp; FABRICATION NOTES (ALL DIMENSIONS IN MILLIMETRES)</text>
+<text x="26" y="373.60" font-size="2.45">1. 1. Both plump 1000D Cordura wings rest flat on Z=0; wing crown H = 68 / 86 / 104 / 122 mm for 5 / 10 / 15 / 20 kg shot fill.</text>
+<text x="26" y="378.80" font-size="2.45">2. 2. SaddleLift (0–45 mm) drapes centre web over stand legs while wing soles remain grounded on Z=0.</text>
+<text x="26" y="384.00" font-size="2.45">3. 3. Flat-bottom forged stainless D-ring seats flush on the webbing handle crown; perpendicular YZ spring-gate carabiner interlocks with 0.2 mm clearance.</text>
+<text x="26" y="389.20" font-size="2.45">4. 4. Orange hook-and-loop filler flaps seat on machined-flat pouch pockets; Ø16 mm eyelet grommets open into Ø9 mm filler throats.</text>
+<text x="26" y="394.40" font-size="2.45">5. 5. 20 kg bag with 12 mm lift clears C-stand leg at r=170 mm by 8.2 mm (verified in assembled set exact narrow phase).</text>
+<text x="26" y="400.20" font-size="2.35" fill="#374151">4. Live parametric B-rep generator: <tspan font-weight="700">Studio.Sandbag</tspan> — SolidArc Modular Inspector → Factory chip. Nominal design-study geometry, not a certified fabrication release.</text>
+<rect x="392.0" y="363.0" width="189.0" height="44.0" fill="#ffffff" stroke="#111827" stroke-width="0.5"/>
+<line x1="392.0" y1="373.0" x2="581.0" y2="373.0" stroke="#111827" stroke-width="0.3"/>
+<line x1="392.0" y1="388.0" x2="581.0" y2="388.0" stroke="#111827" stroke-width="0.3"/>
+<line x1="392.0" y1="397.0" x2="581.0" y2="397.0" stroke="#111827" stroke-width="0.3"/>
+<text x="395.0" y="369.8" font-size="4.0" class="title">FRONTIER · SolidArc MEGA-FACTORY</text>
+<text x="395.0" y="378.8" font-size="3.0" class="title">15 kg Saddle Sandbag — 1000D Cordura Wings, Filler Flaps, Carry Handle, D-Ring &amp; Carabiner</text>
+<text x="395.0" y="384.5" font-size="2.45">Studio ballast practice / Z=0 flat-bottom wings / drape-lift saddle</text>
+<line x1="510.0" y1="388.0" x2="510.0" y2="407.0" stroke="#111827" stroke-width="0.3"/>
+<text x="395.0" y="394.5" font-size="2.4">UNITS: mm   ·   SCALE: AS NOTED   ·   SHEET: A2</text>
+<text x="395.0" y="403.5" font-size="2.4">SOURCE: Automation/FactoryEquipmentSpecs.json  ·  REV C</text>
+<text x="513.0" y="394.5" font-size="2.3">DWG NO.</text>
+<text x="513.0" y="403.2" font-size="5.2" class="title">FF-ST-03</text>
+</svg>

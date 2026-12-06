@@ -1351,6 +1351,47 @@ public:
             VertexGap[Made.Start] = std::max({ VertexGap[Made.Start], StartGap > Threshold ? 2.0 * StartGap : 0.0, Tube });
             VertexGap[Made.End]   = std::max({ VertexGap[Made.End], EndGap > Threshold ? 2.0 * EndGap : 0.0, Tube });
         }
+        // Post-fit SP-curve pass: FitFaceSurfaceCurves approximates projected charts with smooth 2D splines. On tight
+        // rolling-ball / sphere-cylinder fillet corners the fitted SP-curve can drift slightly further from the 3D edge
+        // and shared vertex than the raw surface projections measured above. Measure the actual SP-curves that G3/G4
+        // audit so local edge & vertex precisions reflect real imported residuals (never an audit exemption).
+        for (const BlueprintFace& Face : Blueprint.Faces)
+        {
+            for (const auto& Loop : Face.Loops)
+            {
+                for (const BlueprintUse& Use : Loop)
+                {
+                    BlueprintEdge& Made = Blueprint.Edges[Use.Edge];
+                    if (!(Made.High > Made.Low)) continue;
+                    const bool WasTolerant = !std::isnan(Made.Precision);
+                    double SpGap = WasTolerant ? 0.5 * Made.Precision : 0.0;
+                    for (int Step = 0; Step <= 16; ++Step)
+                    {
+                        const double Tau    = Made.Low + (Made.High - Made.Low) * (static_cast<double>(Step) / 16.0);
+                        const Vector2 UV    = EvaluateParameterCurve(Use.SurfaceCurve, Tau).Position;
+                        const Vector3 OnSurf = EvaluateSurface(Face.Surface, UV).Position;
+                        SpGap = std::max(SpGap, Distance(OnSurf, EvaluateCurve(Made.Curve, Tau).Position));
+                        if (Step == 0 || Step == 16)
+                        {
+                            const int    VIdx      = (Step == 0) ? Made.Start : Made.End;
+                            const double CornerGap = Distance(OnSurf, Blueprint.Vertices[VIdx].Position);
+                            if (CornerGap > Threshold) VertexGap[VIdx] = std::max(VertexGap[VIdx], 2.0 * CornerGap);
+                        }
+                    }
+                    if (SpGap > Threshold)
+                    {
+                        const double Needed = 2.0 * SpGap;
+                        if (!WasTolerant || Needed > Made.Precision)
+                        {
+                            if (!WasTolerant) ++Out.TolerantEdges;
+                            Made.Precision = Needed;
+                        }
+                        VertexGap[Made.Start] = std::max(VertexGap[Made.Start], Made.Precision);
+                        VertexGap[Made.End]   = std::max(VertexGap[Made.End], Made.Precision);
+                    }
+                }
+            }
+        }
         for (size_t Index = 0; Index < Blueprint.Vertices.size(); ++Index)
             if (VertexGap[Index] > 0.0)
             {
@@ -1496,6 +1537,42 @@ StepImport ReadStep(ModelPartition& Partition, const std::string& Bytes, const S
             if (!Audit.SoundCondition())
             {
                 const AuditFinding& Finding = Audit.Findings.front();
+                if (std::getenv("FRONTIER_STEP_DIAG") != nullptr)
+                {
+                    // Opt-in exchange diagnostics: dump every audit finding plus the (u, v) arrival/departure of G4 gaps.
+                    for (const auto& F : Audit.Findings)
+                        std::fprintf(stderr, "[StepDiag] solid %zu %s on %s: %s (measured=%.9g allowed=%.9g)\n",
+                                     Index + 1, F.Code, F.Subject.c_str(), F.Detail.c_str(), F.Measured, F.Allowed);
+                    const BodyInventory DiagInv = Scratch.CollectInventory(Assembly.Body);
+                    for (const auto& F : Audit.Findings)
+                    {
+                        if (std::string_view(F.Code) != "G4" || F.Subject.rfind("Fn", 0) != 0) continue;
+                        for (LoopToken Loop : DiagInv.Loops)
+                        {
+                            Scratch.EnumerateLoopFins(Loop, [&](FinToken Fin)
+                            {
+                                if (LabelToken("Fn", Fin) != F.Subject) return;
+                                const FinProfile&     FinRec = Scratch.Fins.Resolve(Fin);
+                                const FaceToken       Face   = Scratch.Loops.Resolve(FinRec.Loop).Face;
+                                const SurfaceGeometry& Surf  = Scratch.Surfaces.Resolve(Scratch.Faces.Resolve(Face).Surface);
+                                const Vector2 Arrival   = EvaluateParameterCurve(*FinRec.SurfaceCurve, Scratch.FinParameterEnd(Fin)).Position;
+                                const Vector2 Departure = EvaluateParameterCurve(*Scratch.Fins.Resolve(FinRec.Successor).SurfaceCurve,
+                                                                                 Scratch.FinParameterStart(FinRec.Successor)).Position;
+                                const VertexProfile& Corner = Scratch.Vertices.Resolve(Scratch.FinEnd(Fin));
+                                const Vector3      PA = EvaluateSurface(Surf, Arrival).Position;
+                                const Vector3      PD = EvaluateSurface(Surf, Departure).Position;
+                                std::fprintf(stderr,
+                                             "[StepDiag]   surface=%s var=%zu arrival=(%.12g,%.12g) departure=(%.12g,%.12g) "
+                                             "|S(arr)-V|=%.6g |S(dep)-V|=%.6g vPrec=%.6g ePrec=%.6g\n",
+                                             LabelToken("S", Scratch.Faces.Resolve(Face).Surface).c_str(), Surf.index(),
+                                             Arrival.X, Arrival.Y, Departure.X, Departure.Y,
+                                             Distance(PA, Corner.Position), Distance(PD, Corner.Position),
+                                             ResolvePrecision(Corner.Precision),
+                                             ResolvePrecision(Scratch.Edges.Resolve(FinRec.Edge).Precision));
+                            });
+                        }
+                    }
+                }
                 return Finish("solid " + std::to_string(Index + 1) + " (#" + std::to_string(Roots[Index]) + ") fails audit " + Finding.Code + " on " + Finding.Subject + ": " + Finding.Detail + " ("
                               + std::to_string(Audit.Findings.size()) + " findings)");
             }

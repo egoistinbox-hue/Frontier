@@ -30,9 +30,10 @@ namespace Frontier::Workspaces::Sketcher::StudioPalette
         ConstructSrgbColourChannel("DiffuserSilk",    "Front Diffusion Silk",         0.940f, 0.930f, 0.900f, 0.00f, 0.72f),
         ConstructSrgbColourChannel("BacklitSilk",     "Backlit Diffusion Silk",       0.940f, 0.930f, 0.900f, 0.00f, 0.72f, 0.55f),
         ConstructSrgbColourChannel("SoftboxFabric",   "Black Ripstop Softbox Shell",  0.045f, 0.045f, 0.052f, 0.00f, 0.80f),
+        ConstructSrgbColourChannel("DuvetyneBlack",   "Matte Duvetyne Flag Cloth",    0.075f, 0.075f, 0.080f, 0.00f, 0.94f),
         ConstructSrgbColourChannel("FlagCloth",       "Duvetyne Black Flag Cloth",    0.025f, 0.025f, 0.028f, 0.00f, 0.90f),
         ConstructSrgbColourChannel("SandbagCanvas",   "Ballistic Nylon Saddle Bag",   0.120f, 0.115f, 0.095f, 0.00f, 0.88f),
-        ConstructSrgbColourChannel("CycWhite",        "Seamless Cyclorama Paint",     0.880f, 0.880f, 0.860f, 0.00f, 0.65f),
+        ConstructSrgbColourChannel("CycWhite",        "Seamless Cyclorama Plaster",   0.840f, 0.850f, 0.870f, 0.00f, 0.82f),
         ConstructSrgbColourChannel("CableBlack",      "Neoprene Power / SDI Cable",   0.035f, 0.035f, 0.038f, 0.00f, 0.70f),
         ConstructSrgbColourChannel("LampEmissive",    "HMI Plasma / RGBWW Phosphor",  1.000f, 0.960f, 0.890f, 0.00f, 0.25f, 3.50f),
     };

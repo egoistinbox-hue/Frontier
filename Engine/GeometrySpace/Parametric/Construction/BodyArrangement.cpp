@@ -21,6 +21,33 @@
 namespace Frontier::GeometrySpace::Parametric
 {
 
+namespace
+{
+    // Translate a fitted SP-curve by a constant (𝑢, 𝑣) offset (whole surface periods) without re-fitting its shape.
+    [[nodiscard]] ParameterCurve OffsetParameterCurve(const ParameterCurve& Curve, Vector2 Offset)
+    {
+        if (const auto* Line = std::get_if<ParameterLine>(&Curve))
+        {
+            ParameterLine Moved = *Line;
+            Moved.Origin = Moved.Origin + Offset;
+            return Moved;
+        }
+        if (const auto* Ellipse = std::get_if<ParameterEllipse>(&Curve))
+        {
+            ParameterEllipse Moved = *Ellipse;
+            Moved.Centre = Moved.Centre + Offset;
+            return Moved;
+        }
+        if (const auto* Projection = std::get_if<ParameterProjection>(&Curve); Projection && Projection->Projection)
+        {
+            auto Moved = std::make_shared<ProjectedParameterCurve>(*Projection->Projection);
+            for (Vector2& Sample : Moved->Unwrap) Sample = Sample + Offset;
+            return ParameterProjection{ std::move(Moved) };
+        }
+        return Curve;
+    }
+}
+
 //------------------------------------------------------------------------------------------------------------------------
 //                                                    PUBLIC FUNCTIONS
 //------------------------------------------------------------------------------------------------------------------------
@@ -276,6 +303,50 @@ void FitFaceSurfaceCurves(const BodyBlueprint& Blueprint, BlueprintFace& Face)
             Track.Direction = Track.Samples[Steps / 2 + 1] - Track.Samples[Steps / 2 - 1];
             Tracks[Loop].push_back(std::move(Track));
         }
+
+        // Enforce exact chart continuity across every non-singular corner of the loop. A fin leaving a cone apex or
+        // sphere pole inherits an arbitrary azimuth at the singular sample; on its first regular sample FoldNearest
+        // can sit on an exact antipodal tie and flip that fin by one whole period (breaking G4 closure and inverting
+        // G5 signed area). Singular rows absorb any azimuth jump freely; regular corners must meet without a period jump.
+        const auto SingularAt = [&](Vector2 UV)
+        {
+            const SurfaceSample Sample = EvaluateSurface(Face.Surface, UV);
+            const double Du = Length(Sample.DerivativeU), Dv = Length(Sample.DerivativeV);
+            return Length(Cross(Sample.DerivativeU, Sample.DerivativeV)) <= 1.0e-10 * Du * Dv + 1.0e-12;
+        };
+        const auto FoldNearUV = [&](Vector2 Value, Vector2 Reference)
+        {
+            return Vector2{ Period.PeriodU > 0.0 ? Value.X - Period.PeriodU * std::round((Value.X - Reference.X) / Period.PeriodU) : Value.X,
+                            Period.PeriodV > 0.0 ? Value.Y - Period.PeriodV * std::round((Value.Y - Reference.Y) / Period.PeriodV) : Value.Y };
+        };
+        size_t StartIndex = 0;
+        bool   FoundCut   = false;
+        const size_t Count = Tracks[Loop].size();
+        for (size_t K = 0; K < Count; ++K)
+        {
+            UseTrack& Track = Tracks[Loop][K];
+            if (Track.Samples.size() < 2) continue;
+            if (SingularAt(Track.Samples.front())) Track.Samples.front() = FoldNearUV(Track.Samples.front(), Track.Samples[1]);
+            if (SingularAt(Track.Samples.back()))  Track.Samples.back()  = FoldNearUV(Track.Samples.back(),  Track.Samples[Track.Samples.size() - 2]);
+            const size_t Next = (K + 1) % Count;
+            if (!FoundCut && SingularAt(Track.Samples.back())) { StartIndex = Next; FoundCut = true; }
+        }
+        std::vector<Vector2> Carried(Count, Vector2{});
+        for (size_t StepIndex = 0; StepIndex < Count; ++StepIndex)
+        {
+            const size_t Curr = (StartIndex + StepIndex) % Count;
+            const size_t Next = (Curr + 1) % Count;
+            if (StepIndex > 0)
+            {
+                for (Vector2& Sample2 : Tracks[Loop][Curr].Samples) Sample2 = Sample2 + Carried[Curr];
+                Tracks[Loop][Curr].Anchor = Tracks[Loop][Curr].Anchor + Carried[Curr];
+            }
+            if (StepIndex + 1 >= Count) break;                                             // Close back at the cut
+            const Vector2 EndUV = Tracks[Loop][Curr].Samples.back();
+            const Vector2 BegUV = Tracks[Loop][Next].Samples.front();
+            if (SingularAt(EndUV) || SingularAt(BegUV)) { Carried[Next] = Carried[Curr]; continue; }
+            Carried[Next] = FoldNearUV(BegUV, EndUV) - BegUV;
+        }
     }
 
     // ② Seams: an edge used twice by this face. When both images coincide in the seam coordinate, the interior side
@@ -364,6 +435,18 @@ void FitFaceSurfaceCurves(const BodyBlueprint& Blueprint, BlueprintFace& Face)
             const Vector2        Anchor = Tracks[Loop][Index].Anchor + Shift;
             if (Tracks[Loop][Index].ExactIso) Use.SurfaceCurve = *Tracks[Loop][Index].ExactIso;
             else Use.SurfaceCurve = FitSurfaceCurve(Face.Surface, Edge.Curve, Edge.Low, Edge.High, { Anchor - Vector2{ 1.0, 1.0 }, Anchor + Vector2{ 1.0, 1.0 } }, Anchor);
+            // FitSurfaceCurve seeds its unwrap table at the edge midpoint folded into [Anchor − P/2, Anchor + P/2).
+            // A full-turn closed edge (e.g. a cylinder's circular rim) has its midpoint on that half-period branch cut,
+            // so round-off can shift the whole fitted SP-curve by one period relative to its neighbour fins. Snap it by
+            // whole periods onto the continuous Track branch at the regular midpoint (never at an apex/pole endpoint,
+            // whose azimuth is undefined and must not choose the fin's period branch).
+            const double  MidTau       = 0.5 * (Edge.Low + Edge.High);
+            const Vector2 TrackedMid   = Anchor;
+            const Vector2 FittedMid    = EvaluateParameterCurve(Use.SurfaceCurve, MidTau).Position;
+            const Vector2 PeriodShift{
+                Period.PeriodU > 0.0 ? std::round((TrackedMid.X - FittedMid.X) / Period.PeriodU) * Period.PeriodU : 0.0,
+                Period.PeriodV > 0.0 ? std::round((TrackedMid.Y - FittedMid.Y) / Period.PeriodV) * Period.PeriodV : 0.0 };
+            if (PeriodShift.X != 0.0 || PeriodShift.Y != 0.0) Use.SurfaceCurve = OffsetParameterCurve(Use.SurfaceCurve, PeriodShift);
         }
     }
 }

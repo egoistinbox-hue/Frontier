@@ -124,6 +124,7 @@ struct ModularPresetEntry
 //------------------------------------------------------------------------------------------------------------------------
 
 [[nodiscard]] const std::vector<ModularComponentDescriptor>& QueryModularComponentDescriptors();
+[[nodiscard]] const std::vector<ModularComponentDescriptor>& QueryExtendedModularComponentDescriptors();
 [[nodiscard]] const ModularComponentDescriptor* FindModularComponentDescriptor(std::string_view GeneratorId) noexcept;
 
 [[nodiscard]] bool QueryModularControlVisible(

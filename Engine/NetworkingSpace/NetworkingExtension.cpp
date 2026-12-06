@@ -251,6 +251,14 @@ bool NetworkingExtension::ConfigureEpicLoginFromDirectory(
 
     const bool ConfiguredOk = EpicChannel.ConfigureFromPortableSpecification(MergedSpec);
     ResetPortableCredentialSpecification(MergedSpec);
+    if (ConfiguredOk && EpicOnlineTransport::QuerySdkCompiled())
+    {
+        if (!EpicChannel.InitializeSdk())
+        {
+            OutRedactedDiagnostic = std::string(EpicChannel.InspectRedactedDiagnostic());
+            return false;
+        }
+    }
     OutRedactedDiagnostic = std::string(EpicChannel.InspectRedactedDiagnostic());
     return ConfiguredOk;
 }
@@ -282,15 +290,24 @@ bool NetworkingExtension::BindPhotonRoomFromEpicIdentity()
     {
         return false;
     }
-    PhotonRoomConfiguration RoomConfig{};
-    RoomConfig.ApplicationIdentifier = ActiveConfiguration.PhotonApplicationIdentifier;
-    RoomConfig.EpicIdentityJwtToken  = EpicChannel.CopyEpicIdentityJwt();
-    RoomConfig.BoundRegionCluster    = ActiveConfiguration.PreferredRelayCluster;
-    const bool ConfiguredOk          = PhotonChannel.ConfigureRoomAuthentication(RoomConfig);
-    if (!RoomConfig.EpicIdentityJwtToken.empty())
+    const EpicSignedInProfileReading& Profile = EpicChannel.InspectSignedInProfile();
+
+    PhotonRoomConfiguration RoomConfiguration{};
+    RoomConfiguration.ApplicationIdentifier = ActiveConfiguration.PhotonApplicationIdentifier;
+    RoomConfiguration.EpicIdentityJwtToken  = EpicChannel.CopyEpicIdentityJwt();
+    RoomConfiguration.BoundRegionCluster    = ActiveConfiguration.PreferredRelayCluster;
+    RoomConfiguration.EpicUserIdentifier    = std::string(EpicChannel.QueryProductUserIdentifier());
+    RoomConfiguration.DisplayName           = Profile.SanitizedDisplayName;
+    if (!ActiveConfiguration.SessionProfileName.empty())
     {
-        ZeroSensitiveBytes(std::span<char>(RoomConfig.EpicIdentityJwtToken.data(), RoomConfig.EpicIdentityJwtToken.size()));
-        RoomConfig.EpicIdentityJwtToken.clear();
+        RoomConfiguration.RoomName = ActiveConfiguration.SessionProfileName;
+    }
+
+    const bool ConfiguredOk = PhotonChannel.ConfigureRoomAuthentication(RoomConfiguration);
+    if (!RoomConfiguration.EpicIdentityJwtToken.empty())
+    {
+        ZeroSensitiveBytes(std::span<char>(RoomConfiguration.EpicIdentityJwtToken.data(), RoomConfiguration.EpicIdentityJwtToken.size()));
+        RoomConfiguration.EpicIdentityJwtToken.clear();
     }
     return ConfiguredOk;
 }

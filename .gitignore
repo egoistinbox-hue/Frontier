@@ -39,3 +39,5 @@ Experimental/FrontierEditor/dist/
 **/ProjectSettings.local.toml
 **/*.secrets.toml
 **/*.local.ini
+google_drive/
+

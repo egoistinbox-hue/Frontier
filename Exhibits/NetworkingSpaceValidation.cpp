@@ -945,12 +945,34 @@ int main()
         HostExtension.AttachSharedLoopbackSwitch(&SharedSwitch, 1u);
         ClientExtension.AttachSharedLoopbackSwitch(&SharedSwitch, 2u);
 
-        // Configure Photon + EOS stubs with valid credentials + simulated bridges so full 4-tier cascade runs live!
+        // Configure Photon + EOS transports with valid credentials + simulated switches so full 4-tier cascade runs live!
+        Board.Verify(
+            ResolvePhotonRegionCode(RelayRegionCluster::UsEastVirginia) == "us" &&
+            ResolvePhotonRegionCode(RelayRegionCluster::EuCentralFrankfurt) == "eu" &&
+            ResolvePhotonRegionCode(RelayRegionCluster::AsiaSingapore) == "asia" &&
+            ResolvePhotonRegionCode(RelayRegionCluster::AsiaTokyo) == "jp",
+            "ResolvePhotonRegionCode maps all four minimax relay clusters to canonical Photon region codes");
+
+        std::string PhotonSdkDiag{};
+        Board.Verify(
+            !PhotonRealtimeTransport::QuerySdkCompiled() ||
+            PhotonRealtimeTransport::VerifySdkClientConstruction("08ec2e74-b472-42d4-942e-27894128e8fb", PhotonSdkDiag),
+            "PhotonRealtimeTransport verifies RealtimeClient C++20 construction when linked against Photon Realtime SDK");
+
         PhotonRoomConfiguration PhotonAuth{};
-        PhotonAuth.ApplicationIdentifier = "frontier-photon-app";
-        PhotonAuth.EpicIdentityJwtToken  = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJob3N0In0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
-        PhotonAuth.BoundRegionCluster    = RelayRegionCluster::EuCentralFrankfurt;
-        Board.Verify(HostExtension.AccessPhotonTransport().ConfigureRoomAuthentication(PhotonAuth), "Host Photon JWT configured");
+        PhotonAuth.ApplicationIdentifier   = "08ec2e74-b472-42d4-942e-27894128e8fb";
+        PhotonAuth.EpicIdentityJwtToken    = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJob3N0In0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+        PhotonAuth.BoundRegionCluster      = RelayRegionCluster::EuCentralFrankfurt;
+        PhotonAuth.EpicUserIdentifier      = "0002aabbccddeeff0011223344556677";
+        PhotonAuth.DisplayName             = "FrontierHost";
+        PhotonAuth.RoomName                = "GlobalCrossRegionSession";
+        PhotonAuth.MaximumRoomParticipants = 16u;
+        Board.Verify(
+            HostExtension.AccessPhotonTransport().ConfigureRoomAuthentication(PhotonAuth) &&
+            HostExtension.AccessPhotonTransport().QueryRoomPhase() == PhotonRoomPhase::ConfiguredReady &&
+            HostExtension.AccessPhotonTransport().InspectRedactedDiagnostic().find("SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c") == std::string::npos,
+            "Host Photon JWT configured into ConfiguredReady phase with redacted diagnostic");
+        HostExtension.AccessPhotonTransport().RegisterParticipantNumber(2u, 2);
         HostExtension.AccessPhotonTransport().AttachSimulatedBridgeSwitch(&SharedSwitch, 1u);
 
         EpicSessionCredentials EpicCreds{};
@@ -967,8 +989,10 @@ int main()
 
         Board.Verify(Sequence.Initialize(), "LifecycleSequence initializes Host and Client NetworkingExtensions");
         Board.Verify(
-            HostExtension.QueryActiveTransportCategory() == TransportChannelCategory::PhotonRealtime,
-            "Host NetworkingExtension opens PhotonRealtime initially");
+            HostExtension.QueryActiveTransportCategory() == TransportChannelCategory::PhotonRealtime &&
+            HostExtension.AccessPhotonTransport().QueryRoomPhase() == PhotonRoomPhase::ActiveInRoom &&
+            HostExtension.AccessPhotonTransport().InspectActiveRoomName() == "GlobalCrossRegionSession",
+            "Host NetworkingExtension opens PhotonRealtime into ActiveInRoom phase");
 
         // Trigger live cascading failover across all 4 tiers: Photon -> EOS -> SovereignSocket -> Loopback
         const TransportChannelCategory FirstFailover = HostExtension.TriggerTransportFailover();
@@ -997,6 +1021,10 @@ int main()
         Board.Verify(Sequence.Suspend() && HostExtension.QueryExtensionSuspended(), "Suspend suspends NetworkingExtension");
         Board.Verify(Sequence.Resume() && !HostExtension.QueryExtensionSuspended(), "Resume resumes NetworkingExtension");
         Sequence.Finalize();
+        Board.Verify(
+            HostExtension.AccessPhotonTransport().QueryRoomPhase() == PhotonRoomPhase::Unconfigured &&
+            !HostExtension.AccessPhotonTransport().QueryChannelReady(),
+            "Finalize scrubs Photon JWT and returns PhotonRealtimeTransport to Unconfigured");
     }
 
     //--------------------------------------------------------------------------------------------------------------------

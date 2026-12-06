@@ -595,16 +595,15 @@ struct EpicOnlineTransport::SdkRuntimeInstance
         {
             return;
         }
-        auto& Runtime                     = *static_cast<SdkRuntimeInstance*>(Completion->ClientData);
-        const std::string JoinedLocalName = (Completion->SessionName != nullptr) ? Completion->SessionName : "";
+        auto& Runtime = *static_cast<SdkRuntimeInstance*>(Completion->ClientData);
         Runtime.ReleaseSearch();
         if (Completion->ResultCode != EOS_EResult::EOS_Success)
         {
+            Runtime.Owner->ActiveSessionName.clear();
             Runtime.Owner->SessionPhase       = EpicSessionPhase::Failed;
             Runtime.Owner->RedactedDiagnostic = FormatRedactedEosResult("session_join_failed", Completion->ResultCode);
             return;
         }
-        Runtime.Owner->ActiveSessionName  = JoinedLocalName;
         Runtime.Owner->SessionPhase       = EpicSessionPhase::Active;
         Runtime.Owner->RedactedDiagnostic = "eos=session_joined";
     }

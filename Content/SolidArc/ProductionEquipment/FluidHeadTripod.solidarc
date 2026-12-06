@@ -594,18 +594,10 @@ BodyMatcap = 'GunmetalAnodized'
     [[Appearance.ColourChannels]]
     Caption = 'Matte Duvetyne Flag Cloth'
     Emissive = 0.0
-    LinearRgb = [ 0.0013931888388469815, 0.0013931888388469815, 0.0015479875728487968 ]
+    LinearRgb = [ 0.0065714041702449322, 0.0065714041702449322, 0.0071944091469049454 ]
     Metallic = 0.0
     Name = 'DuvetyneBlack'
     Roughness = 0.93999999761581421
-
-    [[Appearance.ColourChannels]]
-    Caption = 'Seamless Cyclorama Plaster'
-    Emissive = 0.0
-    LinearRgb = [ 0.63828319311141968, 0.65593063831329346, 0.69207108020782471 ]
-    Metallic = 0.0
-    Name = 'CycWhite'
-    Roughness = 0.87999999523162842
 
     [[Appearance.ColourChannels]]
     Caption = 'Duvetyne Black Flag Cloth'
@@ -622,6 +614,14 @@ BodyMatcap = 'GunmetalAnodized'
     Metallic = 0.0
     Name = 'SandbagCanvas'
     Roughness = 0.87999999523162842
+
+    [[Appearance.ColourChannels]]
+    Caption = 'Seamless Cyclorama Plaster'
+    Emissive = 0.0
+    LinearRgb = [ 0.67385947704315186, 0.69207108020782471, 0.7293471097946167 ]
+    Metallic = 0.0
+    Name = 'CycWhite'
+    Roughness = 0.81999999284744263
 
     [[Appearance.ColourChannels]]
     Caption = 'Neoprene Power / SDI Cable'
@@ -643,7 +643,7 @@ BodyMatcap = 'GunmetalAnodized'
 AuditSampledPoints = 64
 BezierPatchCount = 106
 BodyCount = 59
-CompileMilliseconds = 5792.6475460000001
+CompileMilliseconds = 6026.5656479999998
 MeanAbsoluteErrorMeters = 1.3445969671010971e-08
 ParametricCurveCount = 2457
 Percentile95ErrorMeters = 5.9604644775390625e-08
@@ -20108,7 +20108,7 @@ Target = 'Extrude#417'
     [Steps.Extent]
     Literal = 0.10099999999999996
 # === FRONTIER_BINARY_BOUNDARY ===
-     # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
+      # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
 ['.DocumentHeader']
 AuthoringWorkspace = 'Frontier.Geometry'
 BinaryAlignmentBytes = 64

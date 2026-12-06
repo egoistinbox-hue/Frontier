@@ -1271,6 +1271,16 @@ int main()
                               State.Document.Modular.GeneratorId == "Studio.CobSpotlight" &&
                               State.Document.Summary.SoundCondition;
 
+        // ── Re-stage Cones document — driving-variable stages target the MUTCD cone (PVC shell + BaseThickness);
+        //    the Studio stage left Studio.CobSpotlight active, which has no BaseThickness reading ─────────────────
+        State.InspectorTab            = SketcherInspectorTab::Modular;
+        State.Widgets.RequestReveal("ModCat3");
+        const bool RestageCone = ClickWidget("ModCat3") && State.Modular.LibraryCategory == 3 &&
+                                 ClickWidget("ModGen:Cones.MutcdStandard28") &&
+                                 State.Document.Modular.GeneratorId == "Cones.MutcdStandard28" &&
+                                 State.Document.Summary.SoundCondition;
+        for (int Tick = 0; Tick < 8; ++Tick) StepModFrame([]() {});
+
         // ── History → Modifiers: click "+ Add" (Linear Array) then click "Var" (Mark as variable) on Count X ────
         State.AddModifierKind         = 2; // LinearArray
         State.InspectorTab            = SketcherInspectorTab::History;
@@ -1370,7 +1380,7 @@ int main()
                          WroteConesLibraryPng && WroteConesPng, "Cones library chip + MUTCD 28PVCS dual-gated RecessDepth UI + PNG captures") ||
             !VerifyCheck(AddedArray && UpdatedTightArray && ClickedModMark && ModUserParamExists && SurvivedReauthor && WroteModVarPng,
                          "History → Modifier stack Var button marks Count as user variable and survives re-author") ||
-            !VerifyCheck(AddedDims && ClickedDimMark && !DimVar.empty() && BoundDimControl && DroveDim && DimDriveUiVisible && WroteDimVarPng,
+            !VerifyCheck(RestageCone && AddedDims && ClickedDimMark && !DimVar.empty() && BoundDimControl && DroveDim && DimDriveUiVisible && WroteDimVarPng,
                          "Dimension card Mark as Variable -> bind BaseThickness -> drive 0.065 m UI"))
         {
             Host.Finalize();

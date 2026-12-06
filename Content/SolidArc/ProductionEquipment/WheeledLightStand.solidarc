@@ -634,7 +634,7 @@ BodyMatcap = 'GunmetalAnodized'
     [[Appearance.ColourChannels]]
     Caption = 'Matte Duvetyne Flag Cloth'
     Emissive = 0.0
-    LinearRgb = [ 0.0013931888388469815, 0.0013931888388469815, 0.0015479875728487968 ]
+    LinearRgb = [ 0.0065714041702449322, 0.0065714041702449322, 0.0071944091469049454 ]
     Metallic = 0.0
     Name = 'DuvetyneBlack'
     Roughness = 0.93999999761581421
@@ -683,7 +683,7 @@ BodyMatcap = 'GunmetalAnodized'
 AuditSampledPoints = 64
 BezierPatchCount = 560
 BodyCount = 64
-CompileMilliseconds = 9849.4766849999996
+CompileMilliseconds = 9905.7792050000007
 MeanAbsoluteErrorMeters = 1.391163095831871e-08
 ParametricCurveCount = 4385
 Percentile95ErrorMeters = 5.9604644775390625e-08

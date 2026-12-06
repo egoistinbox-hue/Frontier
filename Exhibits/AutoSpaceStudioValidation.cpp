@@ -628,7 +628,7 @@ int main(int Argc, char** Argv)
         Tracker.Check(Tel.CameraRigCount == 3u && Tel.ParticleCloudCount == 0u && Tel.TotalMeshTriangles >= 85000u,
             "Lobby 1 rigs & mesh budget verified (3 camera rigs, 0 particles, >= 85k tris)");
 #if FRONTIER_PROFILE_EDITOR
-        Tracker.Check(Tel.OutlinerRowCount == 53u,
+        Tracker.Check(Tel.OutlinerRowCount == 58u,
             "Lobby 1 Editor Outliner populated cleanly via WorldInstanceEditorBridge (rows=" + std::to_string(Tel.OutlinerRowCount) + ")");
 #else
         Tracker.Check(Tel.OutlinerRowCount == 0u, "Lobby 1 Shipping build carries 0 Editor Outliner rows");

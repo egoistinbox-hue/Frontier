@@ -100,7 +100,7 @@ void BuildLobby1CycloramaLevel(IStudioLobbySceneBuilderContext& Ctx, const Lobby
             Palette.Resolve(StudioMaterialCode::CeilingRib), ArchFolder, false);
     }
 
-    // 3. Lighting Rigs Folder (5 physical SolidArc B-rep rigs + 3 Area + 2 IES luminaires)
+    // 3. Lighting Rigs Folder (7 physical SolidArc B-rep rigs incl. Studio.* COB key & C-stand cutter flag + 3 Area + 2 IES luminaires)
     const InstanceToken LightingFolder = Ctx.CreateFolderEntry("Lights", "Hierarchical SolidArc CAD stands, modifiers & native lights", {});
     if (Policy.EnableStudioLightingRigs)
     {
@@ -248,6 +248,43 @@ void BuildLobby1CycloramaLevel(IStudioLobbySceneBuilderContext& Ctx, const Lobby
         }
     }
 
+        // Studio.* COB key on its own wheeled stand (stage-right front, hard dual key with the HMI Fresnel)
+        {
+            const Axis3D CobTripodHtml { 1.05f, 0.0f, 2.35f };
+            constexpr float MountH = 1.80f;
+            const HtmlAimAngles Aim = ComputeHtmlAimAngles({ CobTripodHtml.X, MountH, CobTripodHtml.Z }, HeroAimHtml);
+            const Axis3D RigEuler = ConvertHtmlBakeRotationToWorldEulerDegrees({ 1.0f, Aim.YawDeg, 0.0f, 0.0f });
+
+            const InstanceToken CobTripodTok = Ctx.AppendSurfaceEntity(
+                "rig-cob-stand", "COB Key Light Stand",
+                "SolidArc B-rep CAD WheeledLightStand.solidarc · 3-riser wheeled junior light stand",
+                ConstructSolidArcEquipmentSurface("WheeledLightStand.solidarc", Palette),
+                ConvertHtmlPositionToWorldZUp(CobTripodHtml.X, CobTripodHtml.Y, CobTripodHtml.Z),
+                Palette.Resolve(StudioMaterialCode::DarkMetal), LightingFolder, true, RigEuler);
+
+            const Axis3D FixPos = ConvertHtmlPositionToWorldZUp(CobTripodHtml.X, MountH, CobTripodHtml.Z);
+            const InstanceToken CobTok = Ctx.AppendSurfaceEntity(
+                "rig-cob-fixture", "COB Key Monolight",
+                "SolidArc B-rep CAD CobSpotlight.solidarc (Studio.*) · 300 W bicolour COB monolight, Bowens speedring, reflector dish",
+                ConstructSolidArcEquipmentSurface("CobSpotlight.solidarc", Palette, 12.0f, 0.22f),
+                FixPos, Palette.Resolve(StudioMaterialCode::DarkMetal), CobTripodTok, false, RigEuler);
+            (void)CobTok;
+        }
+
+        // Studio.* C-stand with 18x24 cutter flag (stage-left, outside the HMI Fresnel, trims stray cove spill)
+        {
+            const Axis3D CStandHtml { -4.60f, 0.0f, 0.40f };
+            const HtmlAimAngles Aim = ComputeHtmlAimAngles({ CStandHtml.X, 2.10f, CStandHtml.Z }, HeroAimHtml);
+            const Axis3D RigEuler = ConvertHtmlBakeRotationToWorldEulerDegrees({ 1.0f, Aim.YawDeg, 0.0f, 0.0f });
+
+            const InstanceToken CStandTok = Ctx.AppendSurfaceEntity(
+                "rig-cstand-flag", "Cutter Flag C-Stand",
+                "SolidArc B-rep CAD CStandGripKit.solidarc (Studio.*) · full-risen C-stand, 2.5 inch gobo head & 18x24 cutter on 40 in arm",
+                ConstructSolidArcEquipmentSurface("CStandGripKit.solidarc", Palette),
+                ConvertHtmlPositionToWorldZUp(CStandHtml.X, 0.0f, CStandHtml.Z),
+                Palette.Resolve(StudioMaterialCode::DarkMetal), LightingFolder, true, RigEuler);
+            (void)CStandTok;
+        }
     // 4. Camera Rigs Folder
     const InstanceToken CameraFolder = Ctx.CreateFolderEntry("Camera Rigs", "Editor camera, fluid-head tripods & modular cinema dolly track rig", {});
     {
@@ -365,6 +402,22 @@ void BuildLobby1CycloramaLevel(IStudioLobbySceneBuilderContext& Ctx, const Lobby
             BuildWorkstationSurface({ 1.0f, 0.55f, 0.65f, false, true, true }, Palette, { 1.0f, 0.0f, 0.0f, 0.0f }),
             ConvertHtmlPositionToWorldZUp(-6.4f, 0.0f, 6.25f), Palette.Resolve(StudioMaterialCode::PelicanCase), PropsFolder, true,
             ConvertHtmlBakeRotationToWorldEulerDegrees({ 1.0f, 24.0f, 0.0f, 0.0f }));
+
+        // Studio.* sandbags draped on the floor against the C-stand turtle legs
+        const Axis3D SandbagAEuler = ConvertHtmlBakeRotationToWorldEulerDegrees({ 1.0f, -28.0f, 0.0f, 0.0f });
+        const InstanceToken SandbagATok = Ctx.AppendSurfaceEntity(
+            "prop-sandbag-cstand-a", "Sandbag · C-Stand Leg (Bowl)",
+            "SolidArc B-rep CAD Sandbag.solidarc (Studio.*) · 20 kg saddle-pouch ballistic canvas sandbag bracing the cutter C-stand",
+            ConstructSolidArcEquipmentSurface("Sandbag.solidarc", Palette),
+            ConvertHtmlPositionToWorldZUp(-4.32f, 0.0f, 0.78f), Palette.Resolve(StudioMaterialCode::BlackFlag), PropsFolder, true, SandbagAEuler);
+        (void)SandbagATok;
+        const Axis3D SandbagBEuler = ConvertHtmlBakeRotationToWorldEulerDegrees({ 1.0f, 32.0f, 0.0f, 0.0f });
+        const InstanceToken SandbagBTok = Ctx.AppendSurfaceEntity(
+            "prop-sandbag-cstand-b", "Sandbag · C-Stand Leg (Crown)",
+            "SolidArc B-rep CAD Sandbag.solidarc (Studio.*) · 20 kg saddle-pouch ballistic canvas sandbag bracing the cutter C-stand",
+            ConstructSolidArcEquipmentSurface("Sandbag.solidarc", Palette),
+            ConvertHtmlPositionToWorldZUp(-5.02f, 0.0f, 0.30f), Palette.Resolve(StudioMaterialCode::BlackFlag), PropsFolder, true, SandbagBEuler);
+        (void)SandbagBTok;
     }
 
     // 6. World Atmosphere (Darkroom indoor stage)

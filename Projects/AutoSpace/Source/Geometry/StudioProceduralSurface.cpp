@@ -3287,11 +3287,91 @@ struct CachedSolidArcEquipmentEntry
     bool                                      ValidCondition = false;
 };
 
+[[nodiscard]] StudioMaterialCode ResolveMaterialCodeFromMatcap(std::string_view MatcapName) noexcept;
+
+[[nodiscard]] StudioMaterialCode ResolveChannelSubstance(const Frontier::Workspaces::Sketcher::SketcherColourChannel& Channel) noexcept
+{
+    const std::string& N = Channel.Name;
+    if (N == "CycWhite" || N == "DiffuserSilk")
+    {
+        return StudioMaterialCode::Cyclorama; // matte plaster / unlit white silk proxy
+    }
+    if (N == "SoftboxFabric" || N == "DuvetyneBlack" || N == "FlagCloth" || N == "RipstopNylon" || N == "SandbagCanvas")
+    {
+        return StudioMaterialCode::BlackFlag; // matte opaque woven cloth (emissive only via channel Emissive > 0)
+    }
+    if (N == "RubberGrip" || N == "CableBlack")
+    {
+        return StudioMaterialCode::RubberMat; // vulcanized rubber / neoprene jacket
+    }
+    if (N == "ReflectorSilver")
+    {
+        return StudioMaterialCode::UmbrellaSilver; // spun specular reflector
+    }
+    if (N == "Hardware" || N == "MachinedAlu")
+    {
+        return StudioMaterialCode::ChromeMetal; // fasteners & bead-blasted aluminium
+    }
+    if (N == "BracketSteel" || N == "BodyAnodized")
+    {
+        return StudioMaterialCode::DarkMetal; // powder-coat cast magnesium / anodized
+    }
+    if (N == "CarbonWeave")
+    {
+        return StudioMaterialCode::CockpitCarbonTrim; // 3K twill composite
+    }
+    if (N == "ControlAccent")
+    {
+        return StudioMaterialCode::CherryRedTool; // safety-red lock levers / handles
+    }
+    if (N == "OpticGlass")
+    {
+        return StudioMaterialCode::VehicleGlass; // multi-coated cine optic
+    }
+    return StudioMaterialCode::Count; // unknown channel -> matcap fallback
+}
+
+[[nodiscard]] StudioMaterialCode ResolveBodyMaterialCode(
+    const Frontier::Workspaces::Sketcher::SketcherDocumentFile& ParsedDoc,
+    const std::unordered_map<std::string, const Frontier::Workspaces::Sketcher::SketcherColourChannel*>& ChannelsByName,
+    std::string_view MatcapName,
+    std::string_view BodyKey) noexcept
+{
+    // 1) An emissive channel outranks everything: only channels whose [Appearance.ColourChannels] Emissive > 0 glow.
+    const auto BodyChannelIt = ParsedDoc.Appearance.BodyColourChannels.find(std::string(BodyKey));
+    if (BodyChannelIt != ParsedDoc.Appearance.BodyColourChannels.end())
+    {
+        const auto ChannelIt = ChannelsByName.find(BodyChannelIt->second);
+        if (ChannelIt != ChannelsByName.end())
+        {
+            if (ChannelIt->second->Emissive > 0.0f)
+            {
+                return StudioMaterialCode::EmissiveDiffuser;
+            }
+            const StudioMaterialCode Substance = ResolveChannelSubstance(*ChannelIt->second);
+            if (Substance != StudioMaterialCode::Count)
+            {
+                return Substance;
+            }
+        }
+    }
+    // 2) Matcap fallback (author-time matcap hint) — matte-cloth matcaps never read as emissive.
+    return ResolveMaterialCodeFromMatcap(MatcapName);
+}
+
 [[nodiscard]] StudioMaterialCode ResolveMaterialCodeFromMatcap(std::string_view MatcapName) noexcept
 {
-    if (MatcapName == "Ceramic" || MatcapName == "RipstopNylon")
+    if (MatcapName == "Ceramic")
     {
-        return StudioMaterialCode::EmissiveDiffuser;
+        return StudioMaterialCode::Cyclorama; // matte white ceramic / diffuser shell
+    }
+    if (MatcapName == "RipstopNylon" || MatcapName == "WovenFabric")
+    {
+        return StudioMaterialCode::BlackFlag; // matte opaque woven cloth
+    }
+    if (MatcapName == "GlossBlackPlastic")
+    {
+        return StudioMaterialCode::PelicanCase; // gloss black polymer housing
     }
     if (MatcapName == "ClassAChrome" || MatcapName == "CncAluminium" || MatcapName == "TurnedBrass")
     {
@@ -3328,34 +3408,55 @@ struct CachedSolidArcEquipmentEntry
     return StudioMaterialCode::DarkMetal;
 }
 
-[[nodiscard]] std::filesystem::path LocateSolidArcEquipmentPath(std::string_view ContainerFilename)
+[[nodiscard]] std::filesystem::path FindSolidArcEquipmentPathUnderRoot(
+    const std::filesystem::path& ContentSolidArcRoot,
+    std::string_view             ContainerFilename)
 {
     std::error_code Ec {};
-#ifdef AUTOSPACE_PROJECT_ROOT_DIR
+    for (const char* SubFolder : { "Studio", "ProductionEquipment" })
     {
-        const std::filesystem::path Candidate =
-            std::filesystem::path(AUTOSPACE_PROJECT_ROOT_DIR).parent_path().parent_path() /
-            "Content" / "SolidArc" / "ProductionEquipment" / std::string(ContainerFilename);
+        const std::filesystem::path Candidate = ContentSolidArcRoot / SubFolder / std::string(ContainerFilename);
         if (std::filesystem::exists(Candidate, Ec))
         {
             return Candidate;
         }
     }
+    return {};
+}
+
+[[nodiscard]] std::filesystem::path LocateSolidArcEquipmentPath(std::string_view ContainerFilename)
+{
+    std::error_code Ec {};
+#ifdef AUTOSPACE_PROJECT_ROOT_DIR
+    if (const std::filesystem::path Found =
+            FindSolidArcEquipmentPathUnderRoot(
+                std::filesystem::path(AUTOSPACE_PROJECT_ROOT_DIR).parent_path().parent_path() / "Content" / "SolidArc",
+                ContainerFilename);
+        !Found.empty())
+    {
+        return Found;
+    }
 #endif
     std::filesystem::path Cursor = std::filesystem::current_path(Ec);
     for (int Depth = 0; Depth < 8; ++Depth)
     {
-        const std::filesystem::path Candidate =
-            Cursor / "Content" / "SolidArc" / "ProductionEquipment" / std::string(ContainerFilename);
-        if (std::filesystem::exists(Candidate, Ec))
+        if (const std::filesystem::path Found =
+                FindSolidArcEquipmentPathUnderRoot(Cursor / "Content" / "SolidArc", ContainerFilename);
+            !Found.empty())
         {
-            return Candidate;
+            return Found;
         }
         if (!Cursor.has_parent_path() || Cursor.parent_path() == Cursor)
         {
             break;
         }
         Cursor = Cursor.parent_path();
+    }
+    if (const std::filesystem::path Found =
+            FindSolidArcEquipmentPathUnderRoot(std::filesystem::path("Content") / "SolidArc", ContainerFilename);
+        !Found.empty())
+    {
+        return Found;
     }
     return std::filesystem::path("Content") / "SolidArc" / "ProductionEquipment" / std::string(ContainerFilename);
 }
@@ -3406,6 +3507,13 @@ struct CachedSolidArcEquipmentEntry
         const Frontier::Workspaces::Sketcher::SketcherDocumentFile ParsedDoc =
             Frontier::Workspaces::Sketcher::DecodeSketcherDocument(TomlPrefix);
 
+        std::unordered_map<std::string, const Frontier::Workspaces::Sketcher::SketcherColourChannel*> ChannelsByName {};
+        ChannelsByName.reserve(ParsedDoc.Appearance.ColourChannels.size());
+        for (const Frontier::Workspaces::Sketcher::SketcherColourChannel& Channel : ParsedDoc.Appearance.ColourChannels)
+        {
+            ChannelsByName.emplace(Channel.Name, &Channel);
+        }
+
         const std::size_t SlotCount = Loaded.Runtime.Geometry.SurfaceSlots.size();
         Loaded.GroupMaterials.assign(std::max<std::size_t>(SlotCount, 1u), StudioMaterialCode::DarkMetal);
         Loaded.GroupStationaryBase.assign(std::max<std::size_t>(SlotCount, 1u), false);
@@ -3417,7 +3525,7 @@ struct CachedSolidArcEquipmentEntry
             const std::string& Matcap  = (FoundMatcap != ParsedDoc.Appearance.BodyMatcaps.end())
                                            ? FoundMatcap->second
                                            : ParsedDoc.Appearance.BodyMatcap;
-            Loaded.GroupMaterials[SlotIdx] = ResolveMaterialCodeFromMatcap(Matcap);
+            Loaded.GroupMaterials[SlotIdx] = ResolveBodyMaterialCode(ParsedDoc, ChannelsByName, Matcap, BodyKey);
 
             const auto FoundCaption = ParsedDoc.Captions.find(BodyKey);
             if (FoundCaption != ParsedDoc.Captions.end())

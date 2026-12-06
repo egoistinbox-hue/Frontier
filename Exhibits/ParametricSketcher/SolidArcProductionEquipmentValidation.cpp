@@ -347,7 +347,10 @@ int main(int Argc, char** Argv)
         if (!CpuOnly && (Desc.Ordinal == ProductionEquipmentOrdinal::CinemaCamera ||
             Desc.Ordinal == ProductionEquipmentOrdinal::AssembledTrackCameraRig ||
             Desc.Ordinal == ProductionEquipmentOrdinal::BarnDoorFresnel ||
-            Desc.Ordinal == ProductionEquipmentOrdinal::LedRimPanel))
+            Desc.Ordinal == ProductionEquipmentOrdinal::LedRimPanel ||
+            Desc.Ordinal == ProductionEquipmentOrdinal::OctabankStrobe ||
+            Desc.Ordinal == ProductionEquipmentOrdinal::ParabolicUmbrella ||
+            Desc.Ordinal == ProductionEquipmentOrdinal::OverheadSoftboxBank))
         {
             std::vector<uint32_t> RearPixels {};
             uint32_t RearHits = 0u;
@@ -357,8 +360,8 @@ int main(int Argc, char** Argv)
                     Document,
                     Scene,
                     Matcaps,
-                    Desc.OrbitYawRadians + 2.85,
-                    0.30,
+                    Desc.OrbitYawRadians + (Desc.Ordinal == ProductionEquipmentOrdinal::OverheadSoftboxBank ? 3.14159265 : 2.85),
+                    (Desc.Ordinal == ProductionEquipmentOrdinal::OverheadSoftboxBank) ? 0.72 : 0.30,
                     0.92,
                     960u,
                     600u,
@@ -438,10 +441,13 @@ int main(int Argc, char** Argv)
                     Both(A, B, { "Pin", "Shaft", "Axle", "Riser", "Rod", "Stem", "Tube", "Column" },
                                { "Clevis", "Bearing", "Collar", "Bore", "Saddle", "Receiver", "Bracket", "Yoke", "Bogie", "Spreader", "Hub",
                                  "Holder", "Guide", "Mount", "Trunnion", "Clamp", "Block", "Spider", "Crown", "Base", "Sleeve", "Grip",
-                                 "Gearbox", "Swing", "Tang", "Ankle", "Socket", "Drum", "Housing", "Frame", "Platform", "Knuckle", "Flag", "Sleeper", "Leaf", "Connector" }) ||
+                                 "Gearbox", "Swing", "Tang", "Ankle", "Socket", "Drum", "Housing", "Frame", "Platform", "Knuckle", "Flag", "Sleeper", "Leaf", "Connector", "Speedring", "Canopy", "Ferrule", "Slider", "Cuff" }) ||
                     Both(A, B, { "Roller", "Wheel", "Caster" }, { "Rail", "Axle", "Bogie", "Fork", "Bracket", "Yoke" }) ||
-                    Both(A, B, { "Optic", "Screen", "Diffuser", "Silk", "Sleeve", "Pad" },
-                               { "Bezel", "Housing", "Frame", "Barrel", "Lens", "Baffle", "Monitor", "Handle", "Bar", "Lug" }) ||
+                    Both(A, B, { "RibRod", "Speedring" }, { "Canopy", "Speedring", "Housing", "RibRod", "Cradle" }) ||
+                    Both(A, B, { "DropRod", "RiggingClevis" }, { "Truss", "DropRod", "RiggingClevis", "Pin" }) ||
+                    Both(A, B, { "LedEngineBar" }, { "Truss", "Spine", "Rib" }) ||
+                    Both(A, B, { "Optic", "Screen", "Diffuser", "Silk", "Sleeve", "Pad", "Sock", "Tab" },
+                               { "Bezel", "Housing", "Frame", "Barrel", "Lens", "Baffle", "Monitor", "Handle", "Bar", "Lug", "Canopy", "Skirt", "Diffuser", "Silk" }) ||
                     Both(A, B, { "Gear", "Pinion" }, { "Gear", "Pinion", "Shaft", "Lens", "Barrel", "FollowFocus" }) ||
                     Both(A, B, { "FollowFocus" }, { "Lens", "Rod", "Baseplate" }) ||
                     Both(A, B, { "Frame", "Bracket" }, { "Hood", "Battery", "Deck", "Sideboard" }) ||
@@ -471,7 +477,8 @@ int main(int Argc, char** Argv)
         }
 
         // 3d. AutoSpace stationary tilt-hardware caption contract (StudioProceduralSurface.cpp matches these 5 tokens).
-        if (std::string_view(Desc.Identifier) == "BarnDoorFresnel" || std::string_view(Desc.Identifier) == "LedRimPanel")
+        if (std::string_view(Desc.Identifier) == "BarnDoorFresnel" || std::string_view(Desc.Identifier) == "LedRimPanel" ||
+            std::string_view(Desc.Identifier) == "OctabankStrobe" || std::string_view(Desc.Identifier) == "ParabolicUmbrella")
         {
             const auto HasTok = [](std::string_view S, std::initializer_list<std::string_view> Tokens) noexcept {
                 for (std::string_view Tok : Tokens) if (S.find(Tok) != std::string_view::npos) return true;
@@ -482,7 +489,7 @@ int main(int Argc, char** Argv)
             std::vector<std::string> SeenCaptions {};
             for (const auto& [Key, Cap] : Document.Captions)
             {
-                if (Cap.find("Fresnel") != 0u && Cap.find("LedPanel") != 0u) continue;
+                if (Cap.find("Fresnel") != 0u && Cap.find("LedPanel") != 0u && Cap.find("Octabank") != 0u && Cap.find("Parabolic") != 0u) continue;
                 if (std::find(SeenCaptions.begin(), SeenCaptions.end(), Cap) != SeenCaptions.end()) continue;
                 SeenCaptions.push_back(Cap);
                 const bool AutoStat = HasTok(Cap, { "Yoke", "TiltMount", "SwivelBracket", "DmxController", "RatchetLock" });

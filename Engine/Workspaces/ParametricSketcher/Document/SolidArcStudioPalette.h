@@ -28,6 +28,7 @@ namespace Frontier::Workspaces::Sketcher::StudioPalette
         ConstructSrgbColourChannel("MonitorGlass",    "Tether Monitor LCD",           0.055f, 0.135f, 0.200f, 0.15f, 0.10f, 0.18f),
         ConstructSrgbColourChannel("ReflectorSilver", "Spun Specular Reflector",      0.840f, 0.860f, 0.890f, 0.95f, 0.16f),
         ConstructSrgbColourChannel("DiffuserSilk",    "Front Diffusion Silk",         0.940f, 0.930f, 0.900f, 0.00f, 0.72f),
+        ConstructSrgbColourChannel("BacklitSilk",     "Backlit Diffusion Silk",       0.940f, 0.930f, 0.900f, 0.00f, 0.72f, 0.55f),
         ConstructSrgbColourChannel("SoftboxFabric",   "Black Ripstop Softbox Shell",  0.045f, 0.045f, 0.052f, 0.00f, 0.80f),
         ConstructSrgbColourChannel("FlagCloth",       "Duvetyne Black Flag Cloth",    0.025f, 0.025f, 0.028f, 0.00f, 0.90f),
         ConstructSrgbColourChannel("SandbagCanvas",   "Ballistic Nylon Saddle Bag",   0.120f, 0.115f, 0.095f, 0.00f, 0.88f),

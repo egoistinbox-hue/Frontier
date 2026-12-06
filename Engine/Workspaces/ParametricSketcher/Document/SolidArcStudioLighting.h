@@ -8,6 +8,7 @@
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcCadAccumulator.h"
 #include "Engine/Workspaces/ParametricSketcher/Document/SolidArcControlDescriptors.h"
 
+#include <string>
 #include <vector>
 
 namespace Frontier::Workspaces::Sketcher::StudioLighting
@@ -47,6 +48,21 @@ struct LedPanelOptions
     double BarnDoorDeg    = 30.0;
     bool   LampLit        = true;
 };
+
+
+// Shared studio mount hardware (used by F1b luminaires, F1c modifiers & F2 grip/COB builders).
+[[nodiscard]] GeometrySpace::Parametric::Vector3 RotateAroundX(GeometrySpace::Parametric::Vector3 P, GeometrySpace::Parametric::Vector3 Pivot, double AngleRad) noexcept;
+void AddShoulderedPin(
+    SolidArcCadAccumulator& Acc, const std::string& Tag, GeometrySpace::Parametric::Vector3 Center, GeometrySpace::Parametric::Vector3 AxisIn,
+    double HalfSpan, double Radius, const char* Channel = "Hardware");
+void AddJuniorSpigotPin(SolidArcCadAccumulator& Acc, const std::string& Tag, GeometrySpace::Parametric::Vector3 MountFace);
+std::string AddStirrupYoke(
+    SolidArcCadAccumulator& Acc, const std::string& Tag, GeometrySpace::Parametric::Vector3 MountFace,
+    double ArmX, double ArmWidth, double YokeDepth, double PivotZ,
+    double CrossbarZ, double CrossbarH, double BossRadius, double TrunnionBoreR);
+void AddYokeTiltLock(
+    SolidArcCadAccumulator& Acc, const std::string& Tag, GeometrySpace::Parametric::Vector3 Pivot, int Side,
+    double YokeOuterFaceX, double YokeInnerFaceX, double HeadOuterFaceX, double DiscR, double KnobR);
 
 void PopulateLightStand(SolidArcCadAccumulator& Acc, GeometrySpace::Parametric::Vector3 BaseOffset, const LightStandOptions& Opt);
 void PopulateBarnDoorFresnel(SolidArcCadAccumulator& Acc, GeometrySpace::Parametric::Vector3 MountOffset, const FresnelOptions& Opt);

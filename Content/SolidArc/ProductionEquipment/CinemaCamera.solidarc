@@ -474,6 +474,14 @@ RemovedCurves = [ 'Sketch#79', 'Sketch#86' ]
     Roughness = 0.72000002861022949
 
     [[Appearance.ColourChannels]]
+    Caption = 'Backlit Diffusion Silk'
+    Emissive = 0.55000001192092896
+    LinearRgb = [ 0.86889940500259399, 0.84808826446533203, 0.78741222620010376 ]
+    Metallic = 0.0
+    Name = 'BacklitSilk'
+    Roughness = 0.72000002861022949
+
+    [[Appearance.ColourChannels]]
     Caption = 'Black Ripstop Softbox Shell'
     Emissive = 0.0
     LinearRgb = [ 0.0035010161809623241, 0.0035010161809623241, 0.0041182735003530979 ]
@@ -525,7 +533,7 @@ RemovedCurves = [ 'Sketch#79', 'Sketch#86' ]
 AuditSampledPoints = 64
 BezierPatchCount = 0
 BodyCount = 46
-CompileMilliseconds = 3409.5358219999998
+CompileMilliseconds = 3384.8829940000001
 MeanAbsoluteErrorMeters = 4.8403308028355241e-09
 ParametricCurveCount = 2697
 Percentile95ErrorMeters = 1.4901161193847656e-08
@@ -26361,7 +26369,7 @@ Target = 'Extrude#351'
     Position = [ 0.12363046073767667, 0.070049330010824487, 0.30200000000000005 ]
     Size = 0.14874000000000001
 # === FRONTIER_BINARY_BOUNDARY ===
-                                                            # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
+                                             # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
 ['.DocumentHeader']
 AuthoringWorkspace = 'Frontier.Geometry'
 BinaryAlignmentBytes = 64

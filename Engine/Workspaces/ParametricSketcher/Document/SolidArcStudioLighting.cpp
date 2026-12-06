@@ -31,6 +31,8 @@ namespace
 constexpr double JuniorPinRadius  = 0.0142;   // 28.4 mm turned pin in 28.875 mm (1-1/8" + 0.3 mm) receiver bore
 constexpr double JuniorBoreRadius = 0.0144375;
 
+} // namespace
+
 [[nodiscard]] Vector3 RotateAroundX(Vector3 P, Vector3 Pivot, double AngleRad) noexcept
 {
     const double C = std::cos(AngleRad), S = std::sin(AngleRad);
@@ -41,7 +43,7 @@ constexpr double JuniorBoreRadius = 0.0144375;
 // Shouldered clevis / hinge pin along arbitrary axis with domed head & retaining clip (R shaft, bore = R + 0.2 mm).
 void AddShoulderedPin(
     SolidArcCadAccumulator& Acc, const std::string& Tag, Vector3 Center, Vector3 AxisIn,
-    double HalfSpan, double Radius, const char* Channel = "Hardware")
+    double HalfSpan, double Radius, const char* Channel)
 {
     const Vector3 Axis = Normalize(AxisIn);
     WeldmentBuilder Pin(Acc, Tag, "CncAluminium", Channel);
@@ -136,8 +138,6 @@ void AddYokeTiltLock(
     AddScallopedKnob(Acc, Tag + (Side > 0 ? "RatchetLockTiltKnobRight" : "RatchetLockTiltKnobLeft"),
                      Pivot + Out * (YokeOuterFaceX + 0.002), Out, KnobR, 0.024, "ControlAccent", "GlossBlackPlastic");
 }
-
-} // namespace
 
 //------------------------------------------------------------------------------------------------------------------------
 //                                      1. WHEELED 3-RISER JUNIOR ROLLER LIGHT STAND

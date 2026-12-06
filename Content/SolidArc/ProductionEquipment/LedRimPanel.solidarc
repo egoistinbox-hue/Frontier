@@ -376,6 +376,14 @@ BodyMatcap = 'GunmetalAnodized'
     Roughness = 0.72000002861022949
 
     [[Appearance.ColourChannels]]
+    Caption = 'Backlit Diffusion Silk'
+    Emissive = 0.55000001192092896
+    LinearRgb = [ 0.86889940500259399, 0.84808826446533203, 0.78741222620010376 ]
+    Metallic = 0.0
+    Name = 'BacklitSilk'
+    Roughness = 0.72000002861022949
+
+    [[Appearance.ColourChannels]]
     Caption = 'Black Ripstop Softbox Shell'
     Emissive = 0.0
     LinearRgb = [ 0.0035010161809623241, 0.0035010161809623241, 0.0041182735003530979 ]
@@ -427,7 +435,7 @@ BodyMatcap = 'GunmetalAnodized'
 AuditSampledPoints = 64
 BezierPatchCount = 0
 BodyCount = 34
-CompileMilliseconds = 1686.040452
+CompileMilliseconds = 1692.098301
 MeanAbsoluteErrorMeters = 1.9802200768026523e-08
 ParametricCurveCount = 2088
 Percentile95ErrorMeters = 2.9802322387695312e-08
@@ -19444,7 +19452,7 @@ Target = 'Extrude#205'
     Position = [ 0.33850000000000002, -0.26200000000000001, 0.78400000000000003 ]
     Size = 0.014399999999999994
 # === FRONTIER_BINARY_BOUNDARY ===
-                                                         # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
+                                          # Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
 ['.DocumentHeader']
 AuthoringWorkspace = 'Frontier.Geometry'
 BinaryAlignmentBytes = 64

@@ -7,6 +7,7 @@
 //   2: "Lobby 3: Racing Pit Garage"
 
 import {
+  StudioMaterialCode,
   StudioMaterialRegister,
   BlackbodyKelvinToLinearRgb,
   SrgbHexToLinearRgb,
@@ -37,6 +38,7 @@ import {
   buildCornerCycloramaSurface,
   buildIndustrialHvacCeilingSurface,
   buildChamferedOverheadSoftboxSurface,
+  buildEditorialHairpinDeskSurface,
 } from "../Geometry/StudioProceduralSurface.js";
 import {
   LuminaireCategory,
@@ -1476,146 +1478,169 @@ function finalizeEntityDefaults(lobby, lampSockets) {
 }
 
 /*====================================================================================================================================
-  STUDIO 1: EDITORIAL BTS CYCLORAMA (Modeled after Reference Photo 1)
-  - Micro-cement grey plaster cyclorama + crisp rectangular white stage pad inset on dark burnished concrete floor
-  - Razor-thin 9.8m x 4.6m suspended overhead silk lightbox
-  - Foreground left cinema tripod + matte-box camera & flight cases; left LED barn-door panel; right wheeled Fresnel;
-    foreground right hairpin-leg tethering desk with glowing laptop & dual strobe rig
-  - Hero Chalk Alpine White sports coupe (side/rear-quarter GT pose on stage pad)
+  STUDIO 1: EDITORIAL BTS CYCLORAMA (Reference Photos 3 & 4)
+  - Pitch-black acoustic steel ceiling + cool plaster cyclorama + semi-gloss luminous white stage pad inset in dark charcoal concrete
+  - Razor-thin 10.2m x 4.8m matte-black suspended overhead silk lightbox (pure 255 white diffuser, zero concert truss clutter)
+  - Clean peripheral BTS framing: left foreground camera tripod, right foreground matte-black hairpin-leg tethering table & laptop,
+    far-left barn-door LED stand, deep-right Fresnel spot, and far-right parabolic strobe
+  - Chalk Alpine White GT coupe with Satin Forged Black wheels & Guards Red brake calipers
 ====================================================================================================================================*/
 export function buildStudio1EditorialBts(lampSockets) {
   const materials = new StudioMaterialRegister();
 
+  // Studio-grade vehicle wheel & non-glare crystal optic calibration (Satin Forged Black rims + Guards Red calipers!)
+  materials.materials[StudioMaterialCode.VehicleRimAlloy] = {
+    ...materials.materials[StudioMaterialCode.VehicleRimAlloy],
+    name: "ForgedSatinBlackRim",
+    albedo: SrgbHexToLinearRgb(0x16191d),
+    roughness: 0.24,
+    metalness: 0.88,
+    coatWeight: 0.55,
+    coatRoughness: 0.10,
+  };
+  materials.materials[StudioMaterialCode.VehicleHeadlightOptic] = {
+    ...materials.materials[StudioMaterialCode.VehicleHeadlightOptic],
+    emission: [0.18, 0.20, 0.24],
+  };
+  materials.materials[StudioMaterialCode.VehicleTaillightOptic] = {
+    ...materials.materials[StudioMaterialCode.VehicleTaillightOptic],
+    emission: [0.35, 0.02, 0.02],
+  };
+
   const microCementSlot = materials.registerCustomMaterial({
-    name: "MicroCementCove",
-    albedo: SrgbHexToLinearRgb(0xcfd3d8),
-    roughness: 0.80,
+    name: "EditorialPlasterCove",
+    albedo: SrgbHexToLinearRgb(0xdcdfe4),
+    roughness: 0.74,
     metalness: 0.0,
-    coatWeight: 0.02,
-    coatRoughness: 0.45,
+    coatWeight: 0.04,
+    coatRoughness: 0.38,
   });
   const stagePadWhiteSlot = materials.registerCustomMaterial({
-    name: "EditorialStagePadWhite",
-    albedo: SrgbHexToLinearRgb(0xebedf0),
-    roughness: 0.58,
+    name: "EditorialSemiGlossStagePad",
+    albedo: SrgbHexToLinearRgb(0xf2f4f7),
+    roughness: 0.34,
     metalness: 0.0,
-    coatWeight: 0.08,
-    coatRoughness: 0.35,
+    coatWeight: 0.28,
+    coatRoughness: 0.11,
   });
   const darkBurnishedConcreteSlot = materials.registerCustomMaterial({
-    name: "EditorialDarkConcrete",
-    albedo: SrgbHexToLinearRgb(0x373a3e),
-    roughness: 0.34,
+    name: "EditorialCharcoalConcrete",
+    albedo: SrgbHexToLinearRgb(0x23262a),
+    roughness: 0.30,
     metalness: 0.02,
-    coatWeight: 0.24,
-    coatRoughness: 0.28,
+    coatWeight: 0.22,
+    coatRoughness: 0.26,
   });
   const silkDiffuserSlot = materials.registerCustomMaterial({
     name: "EditorialSilkDiffuser",
-    albedo: [0.96, 0.97, 0.99],
-    roughness: 0.90,
+    albedo: [0.98, 0.99, 1.0],
+    roughness: 0.88,
     metalness: 0.0,
-    emission: scaleRgb(BlackbodyKelvinToLinearRgb(5650), 4.8),
+    emission: scaleRgb(BlackbodyKelvinToLinearRgb(5650), 18.5),
   });
-  const chalkWhitePaint = materials.registerVehiclePaint("Chalk Alpine White", SrgbHexToLinearRgb(0xf1f3f5), 0.08, 0.13, 0.98);
-  const crimsonCaliper  = materials.registerCaliperPaint("Guards Red Caliper", SrgbHexToLinearRgb(0xc81d25));
+  const chalkWhitePaint = materials.registerVehiclePaint("Chalk Alpine White", SrgbHexToLinearRgb(0xf4f6f8), 0.06, 0.11, 1.0);
+  const crimsonCaliper  = materials.registerCaliperPaint("Guards Red Caliper", SrgbHexToLinearRgb(0xd41c24));
 
   const builder = createTaggedSceneBuilder();
 
-  builder.addMesh("Dark Burnished Concrete Studio Floor", "room", false, buildBurnishedConcreteFloorSurface({
+  builder.addMesh("Dark Charcoal Concrete Studio Floor", "room", false, buildBurnishedConcreteFloorSurface({
     floorWidth: 46.0,
     floorDepth: 40.0,
     floorMat: darkBurnishedConcreteSlot,
     expansionJoints: true,
-    jointPitch: 5.2,
-    jointStartZ: 4.15,
+    jointPitch: 5.4,
+    jointStartZ: 4.55,
   }));
 
-  builder.addMesh("Micro-Cement Cyclorama & White Stage Pad", "room", true, buildStagePadCycloramaSurface({
+  builder.addMesh("Plaster Cyclorama & Semi-Gloss White Stage Pad", "room", true, buildStagePadCycloramaSurface({
     wallWidth: 23.0,
     wallHeight: 6.95,
     backZ: -6.4,
     coveRadius: 1.95,
     wallMat: microCementSlot,
     padMat: stagePadWhiteSlot,
-    padWidth: 12.6,
+    padWidth: 13.6,
     padDepth: 8.2,
     padCenterZ: -0.25,
+    edgeTrim: false,
   }));
 
-  builder.addMesh("Acoustic Black Studio Ceiling", "truss", false, buildCeilingTrussSurface({
-    spanWidth: 24.0,
+  builder.addMesh("Pitch-Black Acoustic Studio Ceiling", "truss", false, buildCeilingTrussSurface({
+    spanWidth: 26.0,
     spanDepth: 22.0,
     ceilingHeight: 6.95,
-    beamCols: 5,
-    beamRows: 5,
-    beamThickness: 0.038,
-    catwalk: false,
+    ribCount: 14,
+    trussGrid: false,
+    ceilingMat: StudioMaterialCode.BlackFlag,
   }));
 
-  // Movable StudioKit CAD Props & Overhead Silk Lightbox (every single one pickable & 3D-gizmo-manipulable!)
+  // Clean razor-thin matte-black architectural overhead silk (no concert box-truss on top!)
   const overheadSilkMesh = buildArchitecturalSilkLightboxSurface({
-    width: 9.8,
-    depth: 4.6,
-    frameHeight: 0.11,
+    width: 10.2,
+    depth: 4.8,
+    frameHeight: 0.10,
     rimThickness: 0.068,
-    suspensionDrop: 2.95,
+    suspensionDrop: 3.02,
     diffuserMat: silkDiffuserSlot,
   });
 
-  const silkNeutral = BlackbodyKelvinToLinearRgb(5650);
-  const coolRim     = BlackbodyKelvinToLinearRgb(6100);
-  const keyWarm     = BlackbodyKelvinToLinearRgb(5350);
-  const heroTargetS1 = [0.05, 0.82, -0.32];
+  const hairpinDeskMesh = buildEditorialHairpinDeskSurface({
+    tableWidth: 1.18,
+    tableDepth: 0.62,
+    tableHeight: 0.76,
+  });
+
+  const silkNeutral  = BlackbodyKelvinToLinearRgb(5650);
+  const coolRim      = BlackbodyKelvinToLinearRgb(6100);
+  const keyWarm      = BlackbodyKelvinToLinearRgb(5450);
+  const heroTargetS1 = [0.05, 0.80, -0.35];
 
   const movableProps = [
     {
       id: "s1_overhead_silk",
-      name: "Overhead Silk Lightbox & StudioKit Truss (9.8×4.6m)",
+      name: "Overhead Architectural Silk Lightbox (10.2×4.8m)",
       category: "softbox",
-      castShadows: false, // emissive silk casts area illumination without self-occluding its own quad!
+      castShadows: false,
       translation: [0.0, 3.82, -0.25],
       yawRad: 0.0,
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.06, 0.0],
-      extraMesh: overheadSilkMesh,
-      studioKitRig: STUDIO_KIT_RIGS.TwinTrussRiggingBar,
-      kitOffset: [0.0, 0.14, 0.0],
+      gizmoPivotLocal: [0.0, 0.05, 0.0],
+      mesh: overheadSilkMesh,
       attachedLights: [
         {
           id: "s1_silk_down",
-          name: "Overhead Silk Key (5650K · 9.8×4.6m)",
+          name: "Overhead Silk Key (5650K · 10.2×4.8m)",
           group: "rig",
           kind: "areaDown",
           localPos: [0.0, -0.02, 0.0],
-          width: 9.7,
-          depth: 4.5,
-          range: 20.0,
-          radiance: scaleRgb(silkNeutral, 4.35),
+          width: 10.0,
+          depth: 4.7,
+          range: 22.0,
+          radiance: scaleRgb(silkNeutral, 6.55),
           twoSided: false,
         },
         {
           id: "s1_silk_cove_wash",
-          name: "Cyclorama Wall Wash (5650K)",
+          name: "Cyclorama Wall Gradient Wash (5650K)",
           group: "rig",
           kind: "areaAimed",
           localPos: [0.0, 0.25, 1.8],
-          localTarget: [0.0, 2.4, -6.2],
-          width: 7.5,
-          height: 1.4,
-          range: 18.0,
-          radiance: scaleRgb(silkNeutral, 1.65),
+          localTarget: [0.0, 2.3, -6.2],
+          width: 8.4,
+          height: 1.6,
+          range: 19.0,
+          radiance: scaleRgb(silkNeutral, 2.75),
           twoSided: false,
         },
       ],
     },
     {
       id: "s1_fg_camera",
-      name: "StudioKit Production Cinema Camera & Fluid Tripod",
+      name: "StudioKit Foreground Cinema Tripod & Camera",
       category: "tripod",
       castShadows: true,
-      translation: [-2.05, 0.0, 4.18],
-      yawRad: aimStudioKitYawRad([-2.05, 0.0, 4.18], heroTargetS1),
+      translation: [-1.72, 0.0, 5.42],
+      yawRad: aimStudioKitYawRad([-1.72, 0.0, 5.42], heroTargetS1),
       scale: 1.0,
       gizmoPivotLocal: [0.0, 1.15, 0.0],
       studioKitRig: STUDIO_KIT_RIGS.TripodProductionCamera,
@@ -1623,37 +1648,37 @@ export function buildStudio1EditorialBts(lampSockets) {
     },
     {
       id: "s1_tether_desk",
-      name: "StudioKit Video Village Monitor Cart",
+      name: "Minimalist Hairpin-Leg Tethering Table & Laptop",
       category: "workstation",
       castShadows: true,
-      translation: [2.15, 0.0, 4.05],
-      yawRad: aimStudioKitYawRad([2.15, 0.0, 4.05], heroTargetS1),
+      translation: [2.32, 0.0, 5.22],
+      yawRad: aimStudioKitYawRad([2.32, 0.0, 5.22], heroTargetS1),
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.95, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.VideoVillageCart,
+      gizmoPivotLocal: [0.0, 0.78, 0.0],
+      mesh: hairpinDeskMesh,
       attachedLights: [
         {
           id: "s1_laptop_glow",
-          name: "Video Village 24-Inch Monitor Glow",
+          name: "Capture Laptop Screen Glow",
           group: "practical",
           kind: "areaAimed",
-          localPos: [-0.42, 1.42, 0.0],
-          localTarget: [-1.55, 1.32, 0.0],
-          width: 0.52,
-          height: 0.32,
-          range: 4.2,
-          radiance: [1.8, 3.2, 5.8],
+          localPos: [0.05, 0.90, -0.06],
+          localTarget: [-1.15, 0.84, -0.06],
+          width: 0.34,
+          height: 0.22,
+          range: 3.2,
+          radiance: [1.6, 2.8, 4.8],
           twoSided: false,
         },
       ],
     },
     {
       id: "s1_left_led_stand",
-      name: "StudioKit Barn-Door Bi-Color LED Panel",
+      name: "StudioKit Far-Left Barn-Door LED Panel",
       category: "fixture",
       castShadows: true,
-      translation: [-5.15, 0.015, -1.15],
-      yawRad: aimStudioKitYawRad([-5.15, 0.015, -1.15], heroTargetS1),
+      translation: [-5.65, 0.016, -0.35],
+      yawRad: aimStudioKitYawRad([-5.65, 0.016, -0.35], heroTargetS1),
       scale: 1.0,
       gizmoPivotLocal: [0.0, 1.35, 0.0],
       studioKitRig: STUDIO_KIT_RIGS.LedPanel,
@@ -1664,91 +1689,67 @@ export function buildStudio1EditorialBts(lampSockets) {
           group: "key",
           kind: "areaAimed",
           localPos: [0.54, 1.54, 0.0],
-          localTarget: [5.25, 0.85, 0.0],
+          localTarget: [5.65, 0.82, 0.0],
           width: 0.68,
           height: 0.62,
           range: 16.0,
-          radiance: scaleRgb(coolRim, 11.5),
+          radiance: scaleRgb(coolRim, 9.5),
           twoSided: false,
         },
       ],
     },
     {
       id: "s1_right_fresnel",
-      name: "StudioKit 2kW Stepped-Lens Fresnel Spot",
+      name: "StudioKit Background Fresnel Spot",
       category: "fixture",
       castShadows: true,
-      translation: [4.25, 0.015, -1.45],
-      yawRad: aimStudioKitYawRad([4.25, 0.015, -1.45], heroTargetS1),
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.25, 0.0],
+      translation: [3.05, 0.016, -3.55],
+      yawRad: aimStudioKitYawRad([3.05, 0.016, -3.55], heroTargetS1),
+      scale: 0.92,
+      gizmoPivotLocal: [0.0, 1.20, 0.0],
       studioKitRig: STUDIO_KIT_RIGS.FresnelSpot,
       attachedLights: [
         {
           id: "s1_right_fresnel_ies",
-          name: "Right Fresnel Nose Accent (5350K)",
+          name: "Right Fresnel Nose Accent (5450K)",
           group: "key",
           kind: "iesAimed",
           localPos: [0.58, 1.54, 0.0],
-          localTarget: [4.40, 0.85, 0.0],
+          localTarget: [4.50, 0.82, 0.0],
           iesProfileId: IesProfileId.StudioFresnelSpot,
           outerConeDeg: 34.0,
           innerConeDeg: 18.0,
           sourceRadius: 0.14,
           range: 16.0,
-          intensity: scaleRgb(keyWarm, 78.0),
+          intensity: scaleRgb(keyWarm, 62.0),
         },
       ],
     },
     {
       id: "s1_right_strobe",
-      name: "StudioKit Deep Parabolic Softbox",
+      name: "StudioKit Far-Right Parabolic Strobe",
       category: "fixture",
       castShadows: true,
-      translation: [3.65, 0.0, 2.05],
-      yawRad: aimStudioKitYawRad([3.65, 0.0, 2.05], heroTargetS1),
+      translation: [5.35, 0.016, 0.85],
+      yawRad: aimStudioKitYawRad([5.35, 0.016, 0.85], heroTargetS1),
       scale: 1.0,
       gizmoPivotLocal: [0.0, 1.35, 0.0],
       studioKitRig: STUDIO_KIT_RIGS.ParabolicSoftbox,
       attachedLights: [
         {
           id: "s1_right_strobe_fill",
-          name: "Right Parabolic Softbox Fill",
+          name: "Right Parabolic Strobe Fill",
           group: "rig",
           kind: "areaAimed",
           localPos: [0.90, 1.54, 0.0],
-          localTarget: [4.30, 0.85, 0.0],
+          localTarget: [5.30, 0.82, 0.0],
           width: 0.96,
           height: 0.96,
-          range: 14.0,
-          radiance: scaleRgb(silkNeutral, 4.8),
+          range: 15.0,
+          radiance: scaleRgb(silkNeutral, 4.2),
           twoSided: false,
         },
       ],
-    },
-    {
-      id: "s1_cstand_flag",
-      name: "StudioKit 40-Inch C-Stand & Cutter Flag",
-      category: "prop",
-      castShadows: true,
-      translation: [-3.95, 0.0, 1.95],
-      yawRad: aimStudioKitYawRad([-3.95, 0.0, 1.95], heroTargetS1),
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.25, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.CStandCutterFlag,
-      attachedLights: [],
-    },
-    {
-      id: "s1_flight_cases",
-      name: "StudioKit Apple-Boxes, Sandbag & Cable Coil",
-      category: "prop",
-      castShadows: true,
-      translation: [-3.65, 0.0, 3.85],
-      yawRad: 18.0 * DegToRad,
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.25, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.GripAppleBoxPack,
-      attachedLights: [],
     },
   ];
 
@@ -1757,10 +1758,10 @@ export function buildStudio1EditorialBts(lampSockets) {
       id: "s1_hero_car",
       name: "Hero Coupe · Chalk Alpine White",
       controllable: true,
-      translation: [0.05, 0.016, -0.32],
-      prevTranslation: [0.05, 0.016, -0.32],
-      yawRad: 17.5 * DegToRad,
-      prevYawRad: 17.5 * DegToRad,
+      translation: [0.05, 0.016, -0.35],
+      prevTranslation: [0.05, 0.016, -0.35],
+      yawRad: 21.0 * DegToRad,
+      prevYawRad: 21.0 * DegToRad,
       scale: 1.0,
       bodyPaintSlot: chalkWhitePaint,
       caliperSlot: crimsonCaliper,
@@ -1772,151 +1773,165 @@ export function buildStudio1EditorialBts(lampSockets) {
   return finalizeEntityDefaults({
     id: 0,
     title: "Studio 1: Editorial BTS Cyclorama",
-    subtitle: "Micro-Cement Cove, Inset White Stage Pad, 9.8×4.6m Thin Silk Lightbox, Foreground Tripod & Tethering Desk",
+    subtitle: "Black Studio Deck, Semi-Gloss White Stage Pad, 10.2×4.8m Razor-Thin Silk, Foreground Tripod & Hairpin Tethering Table",
     worldBounds: { min: [-16.0, -0.3, -10.0], max: [16.0, 7.3, 12.0] },
-    skyAmbientTop: [0.16, 0.17, 0.19],
-    skyAmbientGround: [0.06, 0.062, 0.066],
+    skyAmbientTop: [0.025, 0.028, 0.032],
+    skyAmbientGround: [0.012, 0.013, 0.015],
     dustMotes: false,
-    exposureEv: 0.02,
+    exposureEv: 0.04,
     materials,
     ...built,
     movableProps,
     vehicles,
     luminaires: [],
     cameraPresets: [
-      { name: "BTS Framing · Tripod & Tethering Desk", position: [0.18, 1.34, 6.85], target: [0.05, 1.12, -0.30], fovDeg: 40 },
-      { name: "Stage Pad Profile · Chalk White GT", position: [-0.35, 1.18, 4.55], target: [0.05, 0.86, -0.32], fovDeg: 36 },
-      { name: "Rear-Quarter Clearcoat & Silk Specular", position: [-3.95, 1.24, 3.15], target: [0.15, 0.78, -0.35], fovDeg: 35 },
-      { name: "Wide Production Soundstage Overview", position: [5.45, 2.45, 7.65], target: [-0.25, 1.10, -0.45], fovDeg: 43 },
+      { name: "Editorial BTS · Tripod & Hairpin Tethering Table", position: [0.18, 1.22, 7.15], target: [0.05, 1.15, -0.32], fovDeg: 39 },
+      { name: "Clean Stage Pad · Chalk White GT Profile", position: [-0.25, 1.08, 4.65], target: [0.05, 0.82, -0.35], fovDeg: 36 },
+      { name: "Semi-Gloss Pad Reflection & Clearcoat 3/4", position: [3.25, 1.00, 3.55], target: [0.05, 0.76, -0.35], fovDeg: 35 },
+      { name: "Wide Editorial Soundstage Architecture", position: [-4.85, 1.62, 7.45], target: [0.15, 1.12, -0.35], fovDeg: 42 },
     ],
   }, lampSockets);
 }
 
 /*====================================================================================================================================
-  STUDIO 2: SYMMETRICAL TWIN-BOUNCE HMI CYCLORAMA (Modeled after Reference Photo 2)
-  - Pure white 3-wall wrap-around infinity cove meeting dark expansion-joint concrete forecourt + front cable snake
-  - Full-span 11.2m x 5.4m skirted overhead space silk with center mast
-  - Symmetrical Left & Right 38-deg white poly bounce boards on slotted black apple-boxes + twin low-floor barn-door HMI floods
-  - Symmetrical Left & Right tall blue-anodized Arri HMI Fresnel stands
-  - Deep Obsidian Metallic hero coupe (-32 deg 3/4 front-right pose)
+  STUDIO 2: SYMMETRICAL TWIN-BOUNCE HMI CYCLORAMA (Reference Photo 2)
+  - Smooth luminous white 3-wall wrap-around infinity cove + white studio ceiling meeting dark concrete forecourt + front cable snake
+  - Full-span 11.6m x 5.6m black-skirted overhead space silk with thin center mast (zero silver concert truss)
+  - Symmetrical wide-flanking 38-deg rectangular white poly bounce boards + slotted black risers & twin low-floor barn-door floods
+  - Symmetrical tall blue COB HMI Fresnel stands behind each angled bounce board
+  - Deep Obsidian Metallic Black coupe (-32 deg 3/4 front-right pose) on wide-open white cyclorama center
 ====================================================================================================================================*/
 export function buildStudio2SymmetricalBounceHmi(lampSockets) {
   const materials = new StudioMaterialRegister();
 
+  materials.materials[StudioMaterialCode.VehicleRimAlloy] = {
+    ...materials.materials[StudioMaterialCode.VehicleRimAlloy],
+    name: "MachinedTitaniumRim",
+    albedo: SrgbHexToLinearRgb(0xcad0d8),
+    roughness: 0.16,
+    metalness: 0.96,
+  };
+  materials.materials[StudioMaterialCode.VehicleHeadlightOptic] = {
+    ...materials.materials[StudioMaterialCode.VehicleHeadlightOptic],
+    emission: [0.20, 0.22, 0.26],
+  };
+  materials.materials[StudioMaterialCode.VehicleTaillightOptic] = {
+    ...materials.materials[StudioMaterialCode.VehicleTaillightOptic],
+    emission: [0.35, 0.02, 0.02],
+  };
+
   const pureWhiteCoveSlot = materials.registerCustomMaterial({
     name: "PureWhiteStudioCove",
-    albedo: SrgbHexToLinearRgb(0xf3f5f8),
-    roughness: 0.72,
+    albedo: SrgbHexToLinearRgb(0xf5f7fa),
+    roughness: 0.66,
     metalness: 0.0,
-    coatWeight: 0.04,
-    coatRoughness: 0.42,
+    coatWeight: 0.06,
+    coatRoughness: 0.36,
   });
   const bounceBoardWhiteSlot = materials.registerCustomMaterial({
     name: "PolyBounceBoardWhite",
-    albedo: [0.95, 0.95, 0.96],
-    roughness: 0.62,
+    albedo: [0.97, 0.98, 0.99],
+    roughness: 0.52,
     metalness: 0.0,
-    emission: [0.42, 0.43, 0.45], // subtle self-luminous front scatter from the twin HMI floods!
+    emission: [1.55, 1.58, 1.62], // crisp front-lit bounce glow visible in car doors & direct view (Photo 2!)
   });
   const rawForecourtSlot = materials.registerCustomMaterial({
-    name: "ExpansionJointConcrete",
-    albedo: SrgbHexToLinearRgb(0x464a50),
-    roughness: 0.48,
-    metalness: 0.01,
-    coatWeight: 0.14,
-    coatRoughness: 0.36,
-  });
-  const arriAnodizedBlueSlot = materials.registerCustomMaterial({
-    name: "ArriAnodizedBlue",
-    albedo: SrgbHexToLinearRgb(0x28649c),
+    name: "ExpansionJointDarkConcrete",
+    albedo: SrgbHexToLinearRgb(0x26292e),
     roughness: 0.34,
-    metalness: 0.72,
-    coatWeight: 0.25,
-    coatRoughness: 0.22,
+    metalness: 0.02,
+    coatWeight: 0.18,
+    coatRoughness: 0.30,
   });
   const spaceSilkSlot = materials.registerCustomMaterial({
     name: "FullSpanSpaceSilk",
-    albedo: [0.97, 0.98, 1.0],
+    albedo: [0.98, 0.99, 1.0],
     roughness: 0.88,
     metalness: 0.0,
-    emission: scaleRgb(BlackbodyKelvinToLinearRgb(5600), 4.6),
+    emission: scaleRgb(BlackbodyKelvinToLinearRgb(5600), 18.5),
   });
-  const obsidianBlackPaint = materials.registerVehiclePaint("Obsidian Metallic Black", SrgbHexToLinearRgb(0x111317), 0.78, 0.09, 1.0);
+  const obsidianBlackPaint = materials.registerVehiclePaint("Obsidian Metallic Black", SrgbHexToLinearRgb(0x0b0d11), 0.72, 0.08, 1.0);
   const silverCaliper      = materials.registerCaliperPaint("Titanium Silver Caliper", SrgbHexToLinearRgb(0xc8cdd4));
 
   const builder = createTaggedSceneBuilder();
 
-  // Dark expansion-joint concrete forecourt + front horizontal power cable snake (Z = +5.15m, exact match to Photo 2!)
+  // Dark expansion-joint concrete forecourt + front horizontal power cable snake (Z = +4.95m, exact match to Photo 2!)
   builder.addMesh("Expansion-Joint Concrete Forecourt & Cable Snake", "room", false, buildBurnishedConcreteFloorSurface({
     floorWidth: 48.0,
     floorDepth: 42.0,
     floorMat: rawForecourtSlot,
     expansionJoints: true,
-    jointPitch: 4.5,
-    jointStartZ: 4.75,
+    jointPitch: 4.6,
+    jointStartZ: 4.65,
     frontCableSnake: true,
-    cableSnakeZ: 5.05,
-    cableSnakeSpan: 11.4,
+    cableSnakeZ: 4.95,
+    cableSnakeSpan: 12.2,
   }));
 
-  // Pure white 3-wall wrap-around infinity cyclorama (floor apron ends cleanly at Z = +4.75m meeting the dark concrete!)
+  // Pure white 3-wall wrap-around infinity cyclorama (floor apron ends cleanly at Z = +4.65m meeting the dark concrete!)
   const coveRaw = buildCycloramaSurface(
-    { coveWidth: 19.6, floorDepth: 11.2, wallHeight: 6.85, coveRadius: 2.35, curveSegments: 22, wrapWalls: "3-Wall U-Cove", entranceLip: true },
+    { coveWidth: 19.6, floorDepth: 11.0, wallHeight: 6.85, coveRadius: 2.35, curveSegments: 22, wrapWalls: "3-Wall U-Cove", entranceLip: true },
     {},
     [0, 0.014, -0.85]
   );
   coveRaw.materialSlots.fill(pureWhiteCoveSlot);
   builder.addMesh("Pure White 3-Wall Infinity Cyclorama", "room", true, coveRaw);
 
-  // White studio ceiling above the cove so overhead silk softly illuminates the upper volume (just like Photo 2!)
-  builder.addMesh("White Studio Ceiling & Rigging Grid", "truss", false, buildCeilingTrussSurface({
+  // Smooth Pure White Studio Ceiling (trussGrid: false, ceilingMat: pureWhiteCoveSlot) so upper volume glows softly like Photo 2!
+  builder.addMesh("Smooth White Studio Ceiling", "truss", false, buildCeilingTrussSurface({
     spanWidth: 22.0,
     spanDepth: 18.0,
     ceilingHeight: 6.85,
-    beamCols: 5,
-    beamRows: 4,
-    beamThickness: 0.035,
-    catwalk: false,
+    ribCount: 0,
+    trussGrid: false,
+    ceilingMat: pureWhiteCoveSlot,
   }));
 
   const spaceSilkMesh = buildArchitecturalSilkLightboxSurface({
-    width: 11.2,
-    depth: 5.4,
-    frameHeight: 0.24,
-    rimThickness: 0.085,
-    suspensionDrop: 2.65,
+    width: 11.6,
+    depth: 5.6,
+    frameHeight: 0.16,
+    rimThickness: 0.075,
+    suspensionDrop: 2.70,
     centerMast: true,
     diffuserMat: spaceSilkSlot,
   });
 
+  // Signature 38-deg angled white poly bounce board on slotted black studio risers + twin low-floor barn-door floods (Photo 2!)
+  const bounceBoardRigMesh = buildBounceBoardFloodRigSurface({
+    boardWidth: 2.55,
+    boardLength: 1.85,
+    tiltDeg: 38.0,
+    boardMat: bounceBoardWhiteSlot,
+  });
+
   const daylight5600 = BlackbodyKelvinToLinearRgb(5600);
-  const bounce5400   = BlackbodyKelvinToLinearRgb(5450);
-  const heroTargetS2 = [0.0, 0.78, -0.42];
+  const bounce5500   = BlackbodyKelvinToLinearRgb(5500);
+  const heroTargetS2 = [0.0, 0.78, -0.45];
+  const aimLocalPlusZ = (from, to) => Math.atan2(to[0] - from[0], to[2] - from[2]);
 
   const movableProps = [
     {
       id: "s2_space_silk",
-      name: "Full-Span Space Silk & StudioKit Truss (11.2×5.4m)",
+      name: "Full-Span Space Silk Frame (11.6×5.6m)",
       category: "softbox",
       castShadows: false,
       translation: [0.0, 4.02, -0.35],
       yawRad: 0.0,
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.12, 0.0],
-      extraMesh: spaceSilkMesh,
-      studioKitRig: STUDIO_KIT_RIGS.TwinTrussRiggingBar,
-      kitOffset: [0.0, 0.28, 0.0],
+      gizmoPivotLocal: [0.0, 0.09, 0.0],
+      mesh: spaceSilkMesh,
       attachedLights: [
         {
           id: "s2_silk_down",
-          name: "Full-Span Space Silk Key (11.2×5.4m)",
+          name: "Full-Span Space Silk Key (11.6×5.6m)",
           group: "rig",
           kind: "areaDown",
           localPos: [0.0, -0.02, 0.0],
-          width: 11.0,
-          depth: 5.2,
-          range: 22.0,
-          radiance: scaleRgb(daylight5600, 4.45),
+          width: 11.4,
+          depth: 5.4,
+          range: 23.0,
+          radiance: scaleRgb(daylight5600, 6.25),
           twoSided: false,
         },
         {
@@ -1925,99 +1940,90 @@ export function buildStudio2SymmetricalBounceHmi(lampSockets) {
           group: "rig",
           kind: "areaAimed",
           localPos: [0.0, 0.35, 1.5],
-          localTarget: [0.0, 2.6, -6.4],
-          width: 9.6,
-          height: 1.8,
-          range: 19.0,
-          radiance: scaleRgb(daylight5600, 2.35),
+          localTarget: [0.0, 2.5, -6.4],
+          width: 10.2,
+          height: 1.9,
+          range: 20.0,
+          radiance: scaleRgb(daylight5600, 3.35),
+          twoSided: false,
+        },
+        {
+          id: "s2_ceiling_up_wash",
+          name: "Upper White Ceiling Soft Bounce",
+          group: "rig",
+          kind: "areaAimed",
+          localPos: [0.0, 0.25, 0.0],
+          localTarget: [0.0, 6.85, 0.0],
+          width: 10.4,
+          height: 4.8,
+          range: 14.0,
+          radiance: scaleRgb(daylight5600, 2.25),
           twoSided: false,
         },
       ],
     },
     {
       id: "s2_left_bounce_rig",
-      name: "StudioKit Left Rectangular Softbox Bank",
+      name: "Left 38° White Bounce Board & Twin Floor Floods",
       category: "fixture",
       castShadows: true,
-      translation: [-4.25, 0.015, 1.05],
-      yawRad: aimStudioKitYawRad([-4.25, 0.015, 1.05], heroTargetS2),
+      translation: [-5.05, 0.015, 1.10],
+      yawRad: aimLocalPlusZ([-5.05, 0.015, 1.10], heroTargetS2),
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.25, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.RectangularSoftbox,
+      gizmoPivotLocal: [0.0, 0.65, 0.0],
+      mesh: bounceBoardRigMesh,
+      rigKey: "s2_shared_bounce_board_rig",
       attachedLights: [
         {
           id: "s2_left_bounce_quad",
-          name: "Left Rectangular Softbox Fill",
+          name: "Left 38° Bounce Board Beltline Fill",
           group: "key",
           kind: "areaAimed",
-          localPos: [0.68, 1.48, 0.0],
-          localTarget: [4.40, 0.78, 0.0],
-          width: 2.05,
-          height: 1.35,
+          localPos: [0.0, 0.72, 0.28],
+          localTarget: [0.0, 0.78, 5.20],
+          width: 2.45,
+          height: 1.45,
           range: 16.0,
-          radiance: scaleRgb(bounce5400, 4.65),
+          radiance: scaleRgb(bounce5500, 4.35),
           twoSided: false,
         },
       ],
     },
     {
       id: "s2_right_bounce_rig",
-      name: "StudioKit Right Rectangular Softbox Bank",
+      name: "Right 38° White Bounce Board & Twin Floor Floods",
       category: "fixture",
       castShadows: true,
-      translation: [4.25, 0.015, 1.05],
-      yawRad: aimStudioKitYawRad([4.25, 0.015, 1.05], heroTargetS2),
+      translation: [5.05, 0.015, 1.10],
+      yawRad: aimLocalPlusZ([5.05, 0.015, 1.10], heroTargetS2),
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.25, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.RectangularSoftbox,
+      gizmoPivotLocal: [0.0, 0.65, 0.0],
+      mesh: bounceBoardRigMesh,
+      rigKey: "s2_shared_bounce_board_rig",
       attachedLights: [
         {
           id: "s2_right_bounce_quad",
-          name: "Right Rectangular Softbox Fill",
+          name: "Right 38° Bounce Board Beltline Fill",
           group: "key",
           kind: "areaAimed",
-          localPos: [0.68, 1.48, 0.0],
-          localTarget: [4.40, 0.78, 0.0],
-          width: 2.05,
-          height: 1.35,
+          localPos: [0.0, 0.72, 0.28],
+          localTarget: [0.0, 0.78, 5.20],
+          width: 2.45,
+          height: 1.45,
           range: 16.0,
-          radiance: scaleRgb(bounce5400, 4.65),
+          radiance: scaleRgb(bounce5500, 4.35),
           twoSided: false,
         },
       ],
-    },
-    {
-      id: "s2_left_reflector",
-      name: "StudioKit Left 1.1m Silver Round Reflector",
-      category: "fixture",
-      castShadows: true,
-      translation: [-3.35, 0.015, 2.25],
-      yawRad: aimStudioKitYawRad([-3.35, 0.015, 2.25], heroTargetS2),
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.35, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.RoundReflector,
-      attachedLights: [],
-    },
-    {
-      id: "s2_right_reflector",
-      name: "StudioKit Right 1.1m Silver Round Reflector",
-      category: "fixture",
-      castShadows: true,
-      translation: [3.35, 0.015, 2.25],
-      yawRad: aimStudioKitYawRad([3.35, 0.015, 2.25], heroTargetS2),
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.35, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.RoundReflector,
-      attachedLights: [],
     },
     {
       id: "s2_left_arri_hmi",
       name: "StudioKit Left Blue COB HMI Fresnel Stand",
       category: "fixture",
       castShadows: true,
-      translation: [-5.15, 0.015, -1.05],
-      yawRad: aimStudioKitYawRad([-5.15, 0.015, -1.05], heroTargetS2),
-      scale: 1.0,
+      translation: [-5.35, 0.015, -0.95],
+      yawRad: aimStudioKitYawRad([-5.35, 0.015, -0.95], heroTargetS2),
+      scale: 1.08,
       gizmoPivotLocal: [0.0, 1.35, 0.0],
       studioKitRig: STUDIO_KIT_RIGS.CobMonolightFresnel,
       attachedLights: [
@@ -2027,13 +2033,13 @@ export function buildStudio2SymmetricalBounceHmi(lampSockets) {
           group: "key",
           kind: "iesAimed",
           localPos: [0.58, 1.56, 0.0],
-          localTarget: [5.20, 0.90, 0.0],
+          localTarget: [5.40, 0.88, 0.0],
           iesProfileId: IesProfileId.StudioFresnelSpot,
           outerConeDeg: 38.0,
           innerConeDeg: 20.0,
           sourceRadius: 0.16,
           range: 19.0,
-          intensity: scaleRgb(daylight5600, 95.0),
+          intensity: scaleRgb(daylight5600, 88.0),
         },
       ],
     },
@@ -2042,9 +2048,9 @@ export function buildStudio2SymmetricalBounceHmi(lampSockets) {
       name: "StudioKit Right Blue COB HMI Fresnel Stand",
       category: "fixture",
       castShadows: true,
-      translation: [5.15, 0.015, -1.05],
-      yawRad: aimStudioKitYawRad([5.15, 0.015, -1.05], heroTargetS2),
-      scale: 1.0,
+      translation: [5.35, 0.015, -0.95],
+      yawRad: aimStudioKitYawRad([5.35, 0.015, -0.95], heroTargetS2),
+      scale: 1.08,
       gizmoPivotLocal: [0.0, 1.35, 0.0],
       studioKitRig: STUDIO_KIT_RIGS.CobMonolightFresnel,
       attachedLights: [
@@ -2054,27 +2060,15 @@ export function buildStudio2SymmetricalBounceHmi(lampSockets) {
           group: "key",
           kind: "iesAimed",
           localPos: [0.58, 1.56, 0.0],
-          localTarget: [5.20, 0.90, 0.0],
+          localTarget: [5.40, 0.88, 0.0],
           iesProfileId: IesProfileId.StudioFresnelSpot,
           outerConeDeg: 38.0,
           innerConeDeg: 20.0,
           sourceRadius: 0.16,
           range: 19.0,
-          intensity: scaleRgb(daylight5600, 95.0),
+          intensity: scaleRgb(daylight5600, 88.0),
         },
       ],
-    },
-    {
-      id: "s2_forecourt_cable",
-      name: "StudioKit Forecourt Cable Coil & Sandbag",
-      category: "prop",
-      castShadows: true,
-      translation: [0.0, 0.0, 5.18],
-      yawRad: 8.0 * DegToRad,
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.10, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.ForecourtCableSandbag,
-      attachedLights: [],
     },
   ];
 
@@ -2083,8 +2077,8 @@ export function buildStudio2SymmetricalBounceHmi(lampSockets) {
       id: "s2_hero_car",
       name: "Hero Coupe · Deep Obsidian Metallic",
       controllable: true,
-      translation: [0.0, 0.016, -0.42],
-      prevTranslation: [0.0, 0.016, -0.42],
+      translation: [0.0, 0.016, -0.45],
+      prevTranslation: [0.0, 0.016, -0.45],
       yawRad: -32.0 * DegToRad,
       prevYawRad: -32.0 * DegToRad,
       scale: 1.0,
@@ -2098,105 +2092,119 @@ export function buildStudio2SymmetricalBounceHmi(lampSockets) {
   return finalizeEntityDefaults({
     id: 1,
     title: "Studio 2: Symmetrical Bounce HMI",
-    subtitle: "Pure White 3-Wall Cove, Concrete Seam & Cable Snake, Twin 38° Poly Bounce Boards + Dual Floor Floods & Blue Arri HMIs",
+    subtitle: "Pure White 3-Wall Cove & Ceiling, Dark Concrete Seam & Cable Snake, Twin 38° White Bounce Flats & Blue HMI Stands",
     worldBounds: { min: [-16.0, -0.3, -10.5], max: [16.0, 7.2, 12.5] },
-    skyAmbientTop: [0.26, 0.28, 0.31],
-    skyAmbientGround: [0.09, 0.095, 0.105],
+    skyAmbientTop: [0.12, 0.13, 0.14],
+    skyAmbientGround: [0.035, 0.038, 0.042],
     dustMotes: false,
-    exposureEv: 0.06,
+    exposureEv: 0.04,
     materials,
     ...built,
     movableProps,
     vehicles,
     luminaires: [],
     cameraPresets: [
-      { name: "Symmetrical Wide · Concrete Seam & Twin Bounce Rigs", position: [0.0, 1.18, 8.45], target: [0.0, 1.12, -0.45], fovDeg: 42 },
-      { name: "Hero 3/4 · Obsidian Clearcoat Horizon Beltline", position: [2.85, 1.10, 4.45], target: [-0.05, 0.78, -0.42], fovDeg: 35 },
-      { name: "Left 38° Bounce Board, Apple-Boxes & Floor Floods", position: [-1.45, 1.15, 4.55], target: [-4.15, 0.85, 0.75], fovDeg: 40 },
-      { name: "Elevated Soundstage Symmetry Overview", position: [0.0, 2.95, 9.65], target: [0.0, 1.05, -0.60], fovDeg: 44 },
+      { name: "Symmetrical Wide · Concrete Seam & Twin Bounce Rigs", position: [0.0, 1.12, 8.65], target: [0.0, 1.18, -0.45], fovDeg: 42 },
+      { name: "Hero 3/4 · Obsidian Clearcoat Horizon Beltline", position: [2.85, 1.06, 4.35], target: [-0.05, 0.78, -0.45], fovDeg: 35 },
+      { name: "Left 38° Bounce Board & Blue HMI Stand", position: [-1.35, 1.12, 4.65], target: [-4.95, 0.92, 0.45], fovDeg: 40 },
+      { name: "Elevated Soundstage Symmetry Overview", position: [0.0, 2.65, 9.55], target: [0.0, 1.05, -0.55], fovDeg: 44 },
     ],
   }, lampSockets);
 }
 
 /*====================================================================================================================================
-  STUDIO 3: WAREHOUSE HVAC CORNER COVE
-  - Freestanding sculptural L-corner curved white infinity cove (0.22m wall thickness) with Studio 1 Editorial stage-pad finish & trim
-  - Studio 1 Dark Burnished Concrete floor (0x373a3e, foreground expansion joints)
-  - Exposed industrial timber/steel roof trusses + galvanized rectangular & twin spiral round HVAC ductwork
-  - Studio 1 Razor-thin 9.8m x 4.6m suspended overhead silk lightbox + Studio 1 StudioKit photography prop set (no fan, table, or garage gear)
-  - British Racing Heritage Green hero coupe (-146 deg 3/4 front-left pose)
+  STUDIO 3: WAREHOUSE HVAC CORNER COVE (Reference Photos 1 & 5 — Pure Architectural Gallery Minimalism)
+  - Freestanding sculptural L-corner curved white infinity cove (0.20m wall thickness, seamless white floor apron)
+  - Smooth dark satin burnished warehouse concrete floor (0x24272b)
+  - Moody low-key timber/steel roof trusses + galvanized rectangular & twin spiral round HVAC ductwork
+  - Monumental matte-black 8.6m x 4.5m architectural overhead softbox hung on thin black rods (zero silver truss, zero floor clutter)
+  - British Racing Heritage Green hero coupe (-145 deg 3/4 front-left pose) with polished classic silver rims
 ====================================================================================================================================*/
 export function buildStudio3WarehouseCornerCove(lampSockets) {
   const materials = new StudioMaterialRegister();
 
-  // Exact Studio 1 floor & stage-pad material calibration
-  const darkBurnishedConcreteSlot = materials.registerCustomMaterial({
-    name: "EditorialDarkConcrete",
-    albedo: SrgbHexToLinearRgb(0x373a3e),
-    roughness: 0.34,
+  materials.materials[StudioMaterialCode.VehicleRimAlloy] = {
+    ...materials.materials[StudioMaterialCode.VehicleRimAlloy],
+    name: "PolishedHeritageSilverRim",
+    albedo: SrgbHexToLinearRgb(0xd6dce2),
+    roughness: 0.14,
+    metalness: 0.96,
+  };
+  materials.materials[StudioMaterialCode.VehicleHeadlightOptic] = {
+    ...materials.materials[StudioMaterialCode.VehicleHeadlightOptic],
+    emission: [0.22, 0.24, 0.28],
+  };
+  materials.materials[StudioMaterialCode.VehicleTaillightOptic] = {
+    ...materials.materials[StudioMaterialCode.VehicleTaillightOptic],
+    emission: [0.35, 0.02, 0.02],
+  };
+
+  const darkWarehouseConcreteSlot = materials.registerCustomMaterial({
+    name: "DarkBurnishedWarehouseConcrete",
+    albedo: SrgbHexToLinearRgb(0x23262a),
+    roughness: 0.29,
     metalness: 0.02,
     coatWeight: 0.24,
-    coatRoughness: 0.28,
-  });
-  const stagePadWhiteSlot = materials.registerCustomMaterial({
-    name: "EditorialStagePadWhite",
-    albedo: SrgbHexToLinearRgb(0xebedf0),
-    roughness: 0.58,
-    metalness: 0.0,
-    coatWeight: 0.08,
-    coatRoughness: 0.35,
+    coatRoughness: 0.26,
   });
   const cornerCoveWhiteSlot = materials.registerCustomMaterial({
     name: "SculpturalCornerCoveWhite",
-    albedo: SrgbHexToLinearRgb(0xf0f1ee),
-    roughness: 0.76,
+    albedo: SrgbHexToLinearRgb(0xf4f5f3),
+    roughness: 0.66,
     metalness: 0.0,
-    coatWeight: 0.03,
-    coatRoughness: 0.45,
+    coatWeight: 0.06,
+    coatRoughness: 0.36,
+  });
+  const darkWarehouseTimberSlot = materials.registerCustomMaterial({
+    name: "AgedWarehouseTimber",
+    albedo: SrgbHexToLinearRgb(0x261a11),
+    roughness: 0.68,
+    metalness: 0.0,
   });
   const galvanizedHvacSlot = materials.registerCustomMaterial({
     name: "GalvanizedSheetMetalHvac",
-    albedo: SrgbHexToLinearRgb(0x9aa1a8),
-    roughness: 0.32,
-    metalness: 0.86,
-    coatWeight: 0.12,
-    coatRoughness: 0.28,
+    albedo: SrgbHexToLinearRgb(0x98a0a8),
+    roughness: 0.28,
+    metalness: 0.88,
+    coatWeight: 0.14,
+    coatRoughness: 0.24,
   });
   const silkDiffuserSlot = materials.registerCustomMaterial({
-    name: "EditorialSilkDiffuser",
-    albedo: [0.96, 0.97, 0.99],
-    roughness: 0.90,
+    name: "ArchitecturalOverheadSilk",
+    albedo: [0.98, 0.99, 1.0],
+    roughness: 0.88,
     metalness: 0.0,
-    emission: scaleRgb(BlackbodyKelvinToLinearRgb(5650), 4.8),
+    emission: scaleRgb(BlackbodyKelvinToLinearRgb(5550), 18.5),
   });
-  const racingGreenPaint = materials.registerVehiclePaint("British Racing Heritage Green", SrgbHexToLinearRgb(0x152e20), 0.46, 0.11, 1.0);
+  const racingGreenPaint = materials.registerVehiclePaint("British Racing Heritage Green", SrgbHexToLinearRgb(0x142c1e), 0.44, 0.09, 1.0);
   const goldBronzeCaliper = materials.registerCaliperPaint("Champagne Gold Caliper", SrgbHexToLinearRgb(0xc6a355));
 
   const builder = createTaggedSceneBuilder();
 
-  // Studio 1 Dark Burnished Concrete Floor (clean stage area, foreground expansion joints starting at Z = 4.80m)
-  builder.addMesh("Dark Burnished Concrete Studio Floor", "room", false, buildBurnishedConcreteFloorSurface({
+  // Smooth dark satin burnished warehouse concrete floor (clean unjointed foreground, subtle joints only far back at Z >= 6.8m)
+  builder.addMesh("Dark Burnished Warehouse Concrete Floor", "room", false, buildBurnishedConcreteFloorSurface({
     floorWidth: 52.0,
     floorDepth: 44.0,
-    floorMat: darkBurnishedConcreteSlot,
+    floorMat: darkWarehouseConcreteSlot,
     expansionJoints: true,
-    jointPitch: 5.2,
-    jointStartZ: 4.80,
+    jointPitch: 5.8,
+    jointStartZ: 6.80,
   }));
 
-  // Warehouse Freestanding L-Corner White Infinity Cove with Studio 1 White Stage Pad & Dark Metal Perimeter Trim
+  // Freestanding Sculptural L-Corner White Infinity Cove (seamless white floor apron & sculpted curved end-caps like Photos 1 & 5!)
   builder.addMesh("Freestanding L-Corner White Infinity Cove", "room", true, buildCornerCycloramaSurface({
-    leftX: -7.2,
-    rightX: 8.6,
+    leftX: -7.4,
+    rightX: 10.2,
     backZ: -5.6,
-    frontZ: 4.65,
-    wallHeight: 4.95,
-    cornerRadius: 3.25,
-    coveRadius: 1.75,
-    wallThickness: 0.22,
+    frontZ: 4.55,
+    wallHeight: 4.85,
+    cornerRadius: 3.35,
+    coveRadius: 1.85,
+    wallThickness: 0.20,
     coveMat: cornerCoveWhiteSlot,
-    padMat: stagePadWhiteSlot,
-    edgeTrim: true,
+    padMat: cornerCoveWhiteSlot,
+    outerMat: cornerCoveWhiteSlot,
+    edgeTrim: false,
   }));
 
   builder.addMesh("Warehouse Timber/Steel Trusses & Galvanized HVAC Ducts", "truss", true, buildIndustrialHvacCeilingSurface({
@@ -2204,220 +2212,74 @@ export function buildStudio3WarehouseCornerCove(lampSockets) {
     spanDepth: 28.0,
     ceilingHeight: 7.35,
     ductMat: galvanizedHvacSlot,
+    timberMat: darkWarehouseTimberSlot,
   }));
 
-  // Studio 1 Razor-Thin 9.8m x 4.6m Suspended Overhead Silk Lightbox (replaces chamfered softbox)
-  const overheadSilkMesh = buildArchitecturalSilkLightboxSurface({
-    width: 9.8,
-    depth: 4.6,
-    frameHeight: 0.11,
-    rimThickness: 0.068,
-    suspensionDrop: 3.40,
+  // Clean Matte-Black Architectural Overhead Softbox (8.6m x 4.5m, crisp 0.22m black frame on thin rods — no truss, no floor clutter!)
+  const overheadSoftboxMesh = buildArchitecturalSilkLightboxSurface({
+    width: 8.6,
+    depth: 4.5,
+    frameHeight: 0.22,
+    rimThickness: 0.085,
+    suspensionDrop: 3.48,
     diffuserMat: silkDiffuserSlot,
   });
 
-  const silkNeutral       = BlackbodyKelvinToLinearRgb(5650);
-  const coolRim           = BlackbodyKelvinToLinearRgb(6100);
-  const keyWarm           = BlackbodyKelvinToLinearRgb(5350);
+  const studioDay5550     = BlackbodyKelvinToLinearRgb(5550);
   const warehouseSkylight = BlackbodyKelvinToLinearRgb(6200);
-  const heroTargetS3      = [0.35, 0.82, -0.45];
 
-  // Studio 1 StudioKit Prop Set + Overhead Silk Lightbox (zero fan, zero workbench/table, zero garage equipment)
   const movableProps = [
     {
       id: "s3_overhead_silk",
-      name: "Overhead Silk Lightbox & StudioKit Truss (9.8×4.6m)",
+      name: "Architectural Overhead Softbox (8.6×4.5m)",
       category: "softbox",
       castShadows: false,
-      translation: [0.35, 3.82, -0.45],
-      yawRad: 0.0,
+      translation: [0.35, 3.62, -0.45],
+      yawRad: -12.0 * DegToRad,
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.06, 0.0],
-      extraMesh: overheadSilkMesh,
-      studioKitRig: STUDIO_KIT_RIGS.TwinTrussRiggingBar,
-      kitOffset: [0.0, 0.14, 0.0],
+      gizmoPivotLocal: [0.0, 0.11, 0.0],
+      mesh: overheadSoftboxMesh,
       attachedLights: [
         {
           id: "s3_silk_down",
-          name: "Overhead Silk Key (5650K · 9.8×4.6m)",
+          name: "Overhead Softbox Key (5550K · 8.6×4.5m)",
           group: "rig",
           kind: "areaDown",
           localPos: [0.0, -0.02, 0.0],
-          width: 9.7,
-          depth: 4.5,
-          range: 21.0,
-          radiance: scaleRgb(silkNeutral, 4.45),
+          width: 8.5,
+          depth: 4.4,
+          range: 22.0,
+          radiance: scaleRgb(studioDay5550, 6.85),
           twoSided: false,
         },
         {
           id: "s3_cove_corner_wash",
-          name: "L-Corner Infinity Cove Bounce Wash (5650K)",
+          name: "L-Corner Infinity Cove Halo Wash (5550K)",
           group: "rig",
           kind: "areaAimed",
-          localPos: [0.8, 0.25, 1.6],
-          localTarget: [-2.6, 2.3, -3.8],
-          width: 7.5,
-          height: 1.5,
-          range: 18.0,
-          radiance: scaleRgb(silkNeutral, 1.85),
+          localPos: [0.9, 0.25, 1.5],
+          localTarget: [-2.4, 2.1, -3.9],
+          width: 7.6,
+          height: 1.6,
+          range: 19.0,
+          radiance: scaleRgb(studioDay5550, 2.85),
           twoSided: false,
         },
       ],
-    },
-    {
-      id: "s3_fg_camera",
-      name: "StudioKit Production Cinema Camera & Fluid Tripod",
-      category: "tripod",
-      castShadows: true,
-      translation: [-2.05, 0.0, 5.15],
-      yawRad: aimStudioKitYawRad([-2.05, 0.0, 5.15], heroTargetS3),
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.15, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.TripodProductionCamera,
-      attachedLights: [],
-    },
-    {
-      id: "s3_video_village",
-      name: "StudioKit Video Village Monitor Cart",
-      category: "workstation",
-      castShadows: true,
-      translation: [2.45, 0.0, 5.05],
-      yawRad: aimStudioKitYawRad([2.45, 0.0, 5.05], heroTargetS3),
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.95, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.VideoVillageCart,
-      attachedLights: [
-        {
-          id: "s3_monitor_glow",
-          name: "Video Village 24-Inch Monitor Glow",
-          group: "practical",
-          kind: "areaAimed",
-          localPos: [-0.42, 1.42, 0.0],
-          localTarget: [-1.55, 1.32, 0.0],
-          width: 0.52,
-          height: 0.32,
-          range: 4.2,
-          radiance: [1.8, 3.2, 5.8],
-          twoSided: false,
-        },
-      ],
-    },
-    {
-      id: "s3_left_led_stand",
-      name: "StudioKit Barn-Door Bi-Color LED Panel",
-      category: "fixture",
-      castShadows: true,
-      translation: [-4.85, 0.019, -1.15],
-      yawRad: aimStudioKitYawRad([-4.85, 0.019, -1.15], heroTargetS3),
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.35, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.LedPanel,
-      attachedLights: [
-        {
-          id: "s3_left_led_light",
-          name: "Left LED Rear-Quarter Rim (6100K)",
-          group: "key",
-          kind: "areaAimed",
-          localPos: [0.54, 1.54, 0.0],
-          localTarget: [5.25, 0.85, 0.0],
-          width: 0.68,
-          height: 0.62,
-          range: 16.0,
-          radiance: scaleRgb(coolRim, 11.5),
-          twoSided: false,
-        },
-      ],
-    },
-    {
-      id: "s3_right_fresnel",
-      name: "StudioKit 2kW Stepped-Lens Fresnel Spot",
-      category: "fixture",
-      castShadows: true,
-      translation: [4.65, 0.019, -1.45],
-      yawRad: aimStudioKitYawRad([4.65, 0.019, -1.45], heroTargetS3),
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.25, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.FresnelSpot,
-      attachedLights: [
-        {
-          id: "s3_right_fresnel_ies",
-          name: "Right Fresnel Nose Accent (5350K)",
-          group: "key",
-          kind: "iesAimed",
-          localPos: [0.58, 1.54, 0.0],
-          localTarget: [4.40, 0.85, 0.0],
-          iesProfileId: IesProfileId.StudioFresnelSpot,
-          outerConeDeg: 34.0,
-          innerConeDeg: 18.0,
-          sourceRadius: 0.14,
-          range: 16.0,
-          intensity: scaleRgb(keyWarm, 78.0),
-        },
-      ],
-    },
-    {
-      id: "s3_right_strobe",
-      name: "StudioKit Deep Parabolic Softbox",
-      category: "fixture",
-      castShadows: true,
-      translation: [4.05, 0.019, 2.05],
-      yawRad: aimStudioKitYawRad([4.05, 0.019, 2.05], heroTargetS3),
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.35, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.ParabolicSoftbox,
-      attachedLights: [
-        {
-          id: "s3_right_strobe_fill",
-          name: "Right Parabolic Softbox Fill",
-          group: "rig",
-          kind: "areaAimed",
-          localPos: [0.90, 1.54, 0.0],
-          localTarget: [4.30, 0.85, 0.0],
-          width: 0.96,
-          height: 0.96,
-          range: 14.0,
-          radiance: scaleRgb(silkNeutral, 4.8),
-          twoSided: false,
-        },
-      ],
-    },
-    {
-      id: "s3_cstand_flag",
-      name: "StudioKit 40-Inch C-Stand & Cutter Flag",
-      category: "prop",
-      castShadows: true,
-      translation: [-3.85, 0.019, 1.95],
-      yawRad: aimStudioKitYawRad([-3.85, 0.019, 1.95], heroTargetS3),
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.25, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.CStandCutterFlag,
-      attachedLights: [],
-    },
-    {
-      id: "s3_flight_cases",
-      name: "StudioKit Apple-Boxes, Sandbag & Cable Coil",
-      category: "prop",
-      castShadows: true,
-      translation: [-3.65, 0.0, 4.95],
-      yawRad: 18.0 * DegToRad,
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.25, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.GripAppleBoxPack,
-      attachedLights: [],
     },
   ];
 
-  // Subtle overhead warehouse ambient rafters bounce so galvanized HVAC ducts gleam just like Photo 3!
+  // Whisper-subtle overhead warehouse glint so rafters stay dark charcoal while galvanized HVAC ducts catch metallic speculars!
   const staticRafterLights = [
     makeAimedAreaQuadLight({
       id: "s3_warehouse_rafter_fill",
-      name: "Warehouse Rafters & Galvanized HVAC Fill",
+      name: "Warehouse Galvanized HVAC Specular Glint",
       group: "emissive",
-      center: [2.2, 6.95, 4.5],
-      aimTarget: [1.5, 5.2, -1.5],
-      width: 10.0,
-      height: 4.0,
-      radiance: scaleRgb(warehouseSkylight, 0.85),
+      center: [2.2, 6.95, 4.8],
+      aimTarget: [1.5, 5.4, -1.5],
+      width: 9.0,
+      height: 3.5,
+      radiance: scaleRgb(warehouseSkylight, 0.26),
     }),
   ];
 
@@ -2426,10 +2288,10 @@ export function buildStudio3WarehouseCornerCove(lampSockets) {
       id: "s3_hero_car",
       name: "Hero Coupe · British Racing Green",
       controllable: true,
-      translation: [0.35, 0.020, -0.45],
-      prevTranslation: [0.35, 0.020, -0.45],
-      yawRad: -146.0 * DegToRad,
-      prevYawRad: -146.0 * DegToRad,
+      translation: [0.35, 0.018, -0.45],
+      prevTranslation: [0.35, 0.018, -0.45],
+      yawRad: -145.0 * DegToRad,
+      prevYawRad: -145.0 * DegToRad,
       scale: 1.0,
       bodyPaintSlot: racingGreenPaint,
       caliperSlot: goldBronzeCaliper,
@@ -2441,22 +2303,22 @@ export function buildStudio3WarehouseCornerCove(lampSockets) {
   return finalizeEntityDefaults({
     id: 2,
     title: "Studio 3: Warehouse HVAC Corner Cove",
-    subtitle: "Sculptural L-Corner White Cove, Studio 1 Burnished Concrete Floor, Galvanized HVAC Ducts & 9.8×4.6m Silk Lightbox",
+    subtitle: "Sculptural L-Corner White Infinity Cove, Dark Burnished Concrete, Galvanized HVAC Rafters & 8.6×4.5m Black Softbox",
     worldBounds: { min: [-15.5, -0.3, -11.5], max: [16.5, 7.7, 13.0] },
-    skyAmbientTop: [0.19, 0.21, 0.23],
-    skyAmbientGround: [0.065, 0.070, 0.072],
+    skyAmbientTop: [0.022, 0.025, 0.028],
+    skyAmbientGround: [0.010, 0.011, 0.013],
     dustMotes: false,
-    exposureEv: 0.06,
+    exposureEv: 0.04,
     materials,
     ...built,
     movableProps,
     vehicles,
     luminaires: staticRafterLights,
     cameraPresets: [
-      { name: "Warehouse L-Corner Cove & Exposed HVAC", position: [-4.55, 1.38, 8.35], target: [0.75, 1.62, -0.85], fovDeg: 43 },
-      { name: "Hero 3/4 · British Racing Green Clearcoat", position: [-3.15, 1.14, 3.85], target: [0.35, 0.78, -0.45], fovDeg: 36 },
-      { name: "Galvanized Spiral HVAC Ducts & Overhead Silk", position: [-3.85, 1.55, 6.45], target: [1.65, 4.35, -1.25], fovDeg: 44 },
-      { name: "Right Sculptural Cove Return & Studio Floor", position: [6.85, 1.52, 7.85], target: [0.25, 1.25, -0.85], fovDeg: 42 },
+      { name: "Warehouse L-Corner Cove & Exposed HVAC", position: [-4.35, 1.26, 8.15], target: [0.65, 1.52, -0.65], fovDeg: 42 },
+      { name: "Architectural Corner Pad · 3/4 Perspective", position: [3.95, 1.30, 6.15], target: [-0.05, 1.12, -0.55], fovDeg: 39 },
+      { name: "Hero 3/4 · British Racing Green Clearcoat", position: [-2.95, 1.06, 3.75], target: [0.35, 0.76, -0.45], fovDeg: 35 },
+      { name: "Galvanized Spiral HVAC & Softbox Silhouette", position: [-3.65, 1.44, 6.55], target: [1.35, 3.85, -1.05], fovDeg: 44 },
     ],
   }, lampSockets);
 }

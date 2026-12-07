@@ -59,11 +59,11 @@ fn AgxStudioNeutralTonemap(hdrIn: vec3f) -> vec3f {
   var v = max(vec3f(1e-6), m * hdrIn);
   // Log2 encoding [-12.47 .. +4.02] -> [0 .. 1]
   v = clamp((log2(v) + 12.47393) / 16.5, vec3f(0.0), vec3f(1.0));
-  // Smooth S-curve
+  // Smooth S-curve + Studio Photographic Contrast Toe (deep charcoal blacks & pure 255 softbox whites)
   let v2 = v * v;
   let v4 = v2 * v2;
   v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
-  var linOut = max(vec3f(0.0), mInv * pow(max(vec3f(0.0), v), vec3f(2.2)));
+  var linOut = max(vec3f(0.0), mInv * pow(max(vec3f(0.0), v), vec3f(2.58)));
   // Subtle saturation restore (Studio Punch)
   let luma = dot(linOut, vec3f(0.2126, 0.7152, 0.0722));
   linOut = max(vec3f(0.0), mix(vec3f(luma), linOut, 1.12));

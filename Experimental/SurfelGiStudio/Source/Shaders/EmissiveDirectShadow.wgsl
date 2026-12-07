@@ -199,7 +199,7 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
 
   let scalarVis = select(1.0, clamp(shadowedLumaSum / max(1e-4, unoccludedLumaSum), 0.0, 1.0), unoccludedLumaSum > 1e-4);
   // Modulate residual minor lights by aggregate local shadow visibility so occluded crevices never glow
-  let residScale = mix(0.25, 1.0, scalarVis);
+  let residScale = mix(0.06, 1.0, scalarVis);
   shadowedDiff += residualDiff * residScale;
   shadowedSpec += residualSpec * residScale;
 

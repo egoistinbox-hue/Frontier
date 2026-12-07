@@ -362,12 +362,13 @@ export function buildCeilingTrussSurface(params = {}, transform = {}, translatio
   const W = params.spanWidth ?? 34.0;
   const D = params.spanDepth ?? 28.0;
   const H = params.ceilingHeight ?? 7.25;
-  const ribs = Math.max(4, Math.min(24, params.ribCount ?? 16));
+  const ribs = Math.max(0, Math.min(24, params.ribCount ?? 16));
+  const ceilingMat = params.ceilingMat ?? C.CeilingRib;
 
-  B.addBox([0, H + 0.14, 0], [W * 0.5, 0.08, D * 0.5], C.CeilingRib);
+  B.addBox([0, H + 0.14, 0], [W * 0.5, 0.08, D * 0.5], ceilingMat);
   for (let i = 0; i < ribs; i++) {
-    const z = -D * 0.45 + (i / (ribs - 1)) * (D * 0.9);
-    B.addBox([0, H, z], [W * 0.48, 0.09, 0.07], C.CeilingRib);
+    const z = -D * 0.45 + (i / Math.max(1, ribs - 1)) * (D * 0.9);
+    B.addBox([0, H, z], [W * 0.48, 0.09, 0.07], ceilingMat);
   }
   if (params.trussGrid ?? true) {
     for (const tx of [-5.6, -2.8, 0.0, 2.8, 5.6]) {
@@ -1448,11 +1449,12 @@ export function buildStagePadCycloramaSurface(params = {}, transform = {}, trans
       B.pushTri([xa, padY, zb], [xb, padY, za], [xa, padY, za], upN, upN, upN, padMat);
     }
   }
-  // Low-profile beveled dark metal edge trim around stage pad
-  B.addBox([0, padY * 0.5, z1], [hpw + 0.018, padY * 0.5, 0.018], C.DarkMetal);
-  B.addBox([0, padY * 0.5, z0], [hpw + 0.018, padY * 0.5, 0.018], C.DarkMetal);
-  B.addBox([-hpw, padY * 0.5, padCenterZ], [0.018, padY * 0.5, hpd], C.DarkMetal);
-  B.addBox([ hpw, padY * 0.5, padCenterZ], [0.018, padY * 0.5, hpd], C.DarkMetal);
+  // Crisp low-profile perimeter step edge around stage pad
+  const lipMat = params.edgeTrim ? C.DarkMetal : padMat;
+  B.addBox([0, padY * 0.5, z1], [hpw + 0.008, padY * 0.5, 0.008], lipMat);
+  B.addBox([0, padY * 0.5, z0], [hpw + 0.008, padY * 0.5, 0.008], lipMat);
+  B.addBox([-hpw, padY * 0.5, padCenterZ], [0.008, padY * 0.5, hpd], lipMat);
+  B.addBox([ hpw, padY * 0.5, padCenterZ], [0.008, padY * 0.5, hpd], lipMat);
 
   return B.finish();
 }
@@ -1991,6 +1993,55 @@ export function buildChamferedOverheadSoftboxSurface(params = {}, transform = {}
       }
     }
   }
+
+  return B.finish();
+}
+
+/**
+ * Studio 1 Editorial Minimalist Matte-Black Hairpin-Leg Tethering Table & Capture Laptop (Reference Photo 3!).
+ * Local +X points toward the stage / subject; photographer stands on the -X side viewing the glowing laptop screen.
+ */
+export function buildEditorialHairpinDeskSurface(params = {}, transform = {}, translation = [0, 0, 0]) {
+  const C = StudioMaterialCode;
+  const B = new StudioMeshBuilder("EditorialHairpinDesk", transform, translation);
+  const topW = params.tableDepth ?? 0.62;  // along X
+  const topL = params.tableWidth ?? 1.16;  // along Z
+  const topH = params.tableHeight ?? 0.76;
+  const thick = 0.016; // half-height -> 32mm sleek matte-black beveled slab
+
+  // Sleek matte-black tabletop slab
+  B.addBox([0, topH - thick, 0], [topW * 0.5, thick, topL * 0.5], C.BlackFlag);
+
+  // 4 Slender two-prong angled black steel hairpin legs
+  const legR = 0.0065;
+  const mountY = topH - thick * 2.0;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const mx = sx * (topW * 0.5 - 0.08);
+      const mz = sz * (topL * 0.5 - 0.09);
+      const fx = sx * (topW * 0.5 + 0.03);
+      const fz = sz * (topL * 0.5 + 0.03);
+      B.addBox([mx, mountY - 0.004, mz], [0.045, 0.004, 0.045], C.DarkMetal);
+      B.addTube([mx - sx * 0.032, mountY - 0.006, mz], [fx, 0.010, fz], legR, legR, 7, C.BlackFlag);
+      B.addTube([mx, mountY - 0.006, mz - sz * 0.032], [fx, 0.010, fz], legR, legR, 7, C.BlackFlag);
+      B.addTube([fx, 0.0, fz], [fx, 0.014, fz], 0.010, 0.010, 8, C.RubberMat);
+    }
+  }
+
+  // Ultra-slim open capture laptop centered on tabletop (lid open at 108 deg facing -X / camera!)
+  const lapX = 0.04, lapZ = -0.06;
+  const baseW = 0.24, baseL = 0.35;
+  B.addBox([lapX, topH + 0.005, lapZ], [baseW * 0.5, 0.005, baseL * 0.5], C.DarkMetal);
+  B.addBox([lapX - 0.01, topH + 0.0105, lapZ], [baseW * 0.36, 0.001, baseL * 0.42], C.BlackFlag);
+
+  const tilt = 18.0 * DEG2RAD; // leans +X from hinge at +lapX + baseW*0.46
+  const hingeX = lapX + baseW * 0.46;
+  const lidH = 0.23;
+  const sinT = Math.sin(tilt), cosT = Math.cos(tilt);
+  const lidCx = hingeX + sinT * lidH * 0.5;
+  const lidCy = topH + 0.008 + cosT * lidH * 0.5;
+  B.addBox([lidCx, lidCy, lapZ], [0.0035, lidH * 0.5, baseL * 0.49], C.DarkMetal, 0, 0, -tilt);
+  B.addBox([lidCx - 0.0042 * cosT, lidCy + 0.0042 * sinT, lapZ], [0.001, lidH * 0.45, baseL * 0.45], C.TetherScreen, 0, 0, -tilt);
 
   return B.finish();
 }

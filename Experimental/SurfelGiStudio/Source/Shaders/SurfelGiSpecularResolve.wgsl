@@ -141,30 +141,30 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
       let cOrig = worldPos + geomN * clamp(0.002 + camDist * 0.0004, 0.002, 0.012);
       let cHit  = TraceClosestHit(cOrig, cDir, 0.004, contactRange, true);
       if (cHit.hit) {
-        let prox = pow(1.0 - clamp(cHit.distance / contactRange, 0.0, 1.0), 1.5);
+        let prox = pow(1.0 - clamp(cHit.distance / contactRange, 0.0, 1.0), 1.45);
         let nearRadiance = min(EvaluateSecondarySurfaceLitRadiance(cHit, cDir), vec3f(4.0));
         let nearIrr = nearRadiance * PI;
-        indirectIrradiance = mix(indirectIrradiance, nearIrr, prox * 0.28);
-        contactAo = 1.0 - prox * 0.38;
+        indirectIrradiance = mix(indirectIrradiance, nearIrr, prox * 0.72);
+        contactAo = 1.0 - prox * 0.68;
       }
     }
   }
 
-  // 3. BVH4 Glossy & Clearcoat 3D Reflections (rock-solid deterministic lobe on smooth clearcoat/tile floors!)
+  // 3. BVH4 Glossy & Clearcoat 3D Reflections (razor-sharp mirror on clearcoat <= 0.12, smooth satin sheen on burnished concrete!)
   var rawReflRadiance = vec3f(0.0);
   var glassTransmitted = vec3f(0.0);
   let isThinGlass = (mat.flags & MAT_FLAG_THIN_GLASS) != 0u;
 
-  let effRough = select(mat.roughness, min(mat.roughness, mat.coatRoughness), mat.coatWeight > 0.25);
+  let effRough = select(mat.roughness, min(mat.roughness, mat.coatRoughness), mat.coatWeight > 0.35);
   let mirrorDir = reflect(-viewDir, shadeN);
-  let didTraceReflRay = enableRefl && (isThinGlass || mat.coatWeight > 0.10 || mat.metalness > 0.20 || mat.roughness < 0.36);
+  let didTraceReflRay = enableRefl && (isThinGlass || mat.coatWeight > 0.10 || mat.metalness > 0.20 || mat.roughness < 0.40);
   if (didTraceReflRay) {
     var reflDir = mirrorDir;
-    // Only perturb reflection ray when roughness > 0.14, using gentle bounded STBN so glossy studio floors never shimmer!
-    if (effRough > 0.14) {
+    // Pure mirror reflection on automotive clearcoat/glass (effRough <= 0.12); smooth satin lobe on burnished studio floors!
+    if (effRough > 0.12) {
       let basisR = BuildOrthonormalBasis(mirrorDir);
-      let bnRefl = select(bnStatic, SampleBlueNoise2D(gid.xy, stbnPhase + 17u), effRough > 0.22);
-      let lobeSpread = (effRough - 0.14) * effRough * 0.12;
+      let bnRefl = select(bnStatic, SampleBlueNoise2D(gid.xy, stbnPhase + 17u), effRough > 0.16);
+      let lobeSpread = (effRough - 0.12) * (0.28 + effRough * 0.52);
       let rAng = TAU * bnRefl.x;
       let rRad = sqrt(bnRefl.y) * lobeSpread;
       reflDir = normalize(mirrorDir + (basisR[0] * cos(rAng) + basisR[1] * sin(rAng)) * rRad);
@@ -181,7 +181,7 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
     } else {
       rawReflRadiance = EvaluateSkyEnvironment(reflDir);
     }
-    rawReflRadiance = min(rawReflRadiance, vec3f(16.0));
+    rawReflRadiance = min(rawReflRadiance, vec3f(22.0));
   } else {
     let roughSpecIrr = EvaluateWorldSurfelGi(worldPos, normalize(mix(mirrorDir, shadeN, 0.55)), geomN, instIdx, vec2f(0.0), false);
     rawReflRadiance = roughSpecIrr.irradiance * INV_PI;
@@ -284,7 +284,7 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
     fullPbr    = glassTransmitted * tint * (1.0 - glassF) + min(resolvedRefl, vec3f(10.0)) * glassF + directSpecular * 0.16;
   } else {
     let directTerm   = (diffuseReflectance * INV_PI) * directIrradiance + directSpecular * directSpecDedup;
-    let indirectDiff = (diffuseReflectance * INV_PI) * resolvedGi;
+    let indirectDiff = (diffuseReflectance * INV_PI) * resolvedGi * mix(1.0, resolvedAo, 0.65);
     let indirectSpec = resolvedRefl * mix(fresnelV * (1.0 - mat.roughness * 0.68), vec3f(1.0), coatF) * uFrame.QualityKnobs.z * resolvedAo;
     fullPbr          = mat.emission + directTerm + indirectDiff + indirectSpec;
   }

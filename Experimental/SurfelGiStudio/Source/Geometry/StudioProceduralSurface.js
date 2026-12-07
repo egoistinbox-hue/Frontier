@@ -1517,58 +1517,70 @@ export function buildArchitecturalSilkLightboxSurface(params = {}, transform = {
 
 /**
  * Studio 2 Signature Rig: Angled White Poly Bounce Board + Slotted Apple-Box Stand + Dual Low-Floor Barn-Door Floods + Ballast!
- * Local +Z points toward the hero car (the front white reflective side of the bounce board).
+ * Local +Z points INWARD toward the hero car:
+ *   - Inner edge (+Z) rests flat on the studio floor (y = 0.018m) closest to the car.
+ *   - Outer edge (-Z) slopes UPWARD (y ~ 0.92m) resting on slotted black studio apple-box risers.
+ *   - Upper white face normal points UP (+Y) and INWARD (+Z) toward the car & overhead space silk.
  */
 export function buildBounceBoardFloodRigSurface(params = {}, transform = {}, translation = [0, 0, 0]) {
   const C = StudioMaterialCode;
   const B = new StudioMeshBuilder("StudioBounceBoardFloodRig", transform, translation);
-  const boardW = params.boardWidth ?? 2.45;
-  const boardL = params.boardLength ?? 1.85;
-  const tiltRad = (params.tiltDeg ?? 38.0) * DEG2RAD; // board leans back from bottom (+Z) to top (-Z, +Y)
+  const boardW  = params.boardWidth ?? 2.15;
+  const boardL  = params.boardLength ?? 1.68;
+  const tiltRad = (params.tiltDeg ?? 33.0) * DEG2RAD;
   const boardMat = params.boardMat ?? C.TrackPaintWhite;
   const backMat  = params.backMat ?? C.BlackFlag;
+  const lampGlowMat = params.lampGlowMat ?? C.EmissiveDiffuser;
 
   const sinT = Math.sin(tiltRad), cosT = Math.cos(tiltRad);
-  // Bottom edge rests on studio floor at z = +0.62, leaning back to z = +0.62 - boardL*cosT, y = boardL*sinT
-  const zFront = 0.62;
-  const centerZ = zFront - 0.5 * boardL * cosT;
-  const centerY = 0.02 + 0.5 * boardL * sinT;
+  // In rotateYUp(pt, +tiltRad, 0, 0): ny = y*cosT - z*sinT, nz = y*sinT + z*cosT.
+  // So +z (inner car-side edge) drops to y = centerY - 0.5*boardL*sinT = 0.018m (on the floor!),
+  // and -z (outer rear edge) rises to y = centerY + 0.5*boardL*sinT = 0.93m (propped on black slotted riser boxes!).
+  const zInnerFloor = 0.70;
+  const centerZ = zInnerFloor - 0.5 * boardL * cosT;
+  const centerY = 0.018 + 0.5 * boardL * sinT;
 
-  // Crisp white poly bounce panel (thin 28mm rigid foamcore with black backing)
-  B.addBox([0, centerY, centerZ], [boardW * 0.5, 0.012, boardL * 0.5], boardMat, -tiltRad, 0, 0);
-  B.addBox([0, centerY - 0.016 * cosT, centerZ - 0.016 * sinT], [boardW * 0.495, 0.006, boardL * 0.495], backMat, -tiltRad, 0, 0);
+  // Crisp white poly bounce panel (top +Y face normal = [0, +cosT, +sinT] -> UP and INWARD toward the car!)
+  B.addBox([0, centerY, centerZ], [boardW * 0.5, 0.011, boardL * 0.5], boardMat, +tiltRad, 0, 0);
+  // Matte-black rear/underside backing sheet offset along -normal ([0, -cosT, -sinT])
+  B.addBox([0, centerY - 0.014 * cosT, centerZ - 0.014 * sinT], [boardW * 0.495, 0.005, boardL * 0.495], backMat, +tiltRad, 0, 0);
 
-  // Slotted black studio apple-box / riser support frames on left & right behind the board
-  const suppZ = centerZ - 0.14;
-  const suppH = Math.max(0.45, centerY * 0.92);
-  for (const sx of [-boardW * 0.34, boardW * 0.34]) {
-    B.addBox([sx, suppH * 0.5, suppZ], [0.16, suppH * 0.5, 0.22], C.DarkMetal);
-    // Side weight-relief cutouts aesthetic bars
+  // Vertical slotted black studio apple-box risers supporting the HIGH outer (-Z) end of the white board (Photo 2!)
+  const zOuterTop = zInnerFloor - boardL * cosT;
+  const suppZ = zOuterTop + 0.22;
+  const suppH = Math.max(0.48, (0.018 + boardL * sinT) * 0.84);
+  for (const sx of [-boardW * 0.36, boardW * 0.36]) {
+    B.addBox([sx, suppH * 0.5, suppZ], [0.15, suppH * 0.5, 0.20], C.BlackFlag);
+    // Slotted hand-hold cutouts & dark steel frame trim
     for (let r = 0; r < 3; r++) {
       const ry = 0.14 + r * (suppH * 0.28);
-      B.addBox([sx + (sx > 0 ? 0.165 : -0.165), ry, suppZ], [0.008, 0.04, 0.14], C.BlackFlag);
+      B.addBox([sx + (sx > 0 ? 0.154 : -0.154), ry, suppZ], [0.008, 0.036, 0.12], C.DarkMetal);
     }
-    // Rear diagonal A-brace + sandbag
-    B.addTube([sx, suppH * 0.85, suppZ], [sx, 0.02, suppZ - 0.52], 0.016, 0.016, 8, C.DarkMetal);
-    B.addBox([sx, 0.055, suppZ - 0.38], [0.15, 0.055, 0.11], C.RubberMat, 0, 0.18, 0);
+    B.addBox([sx, 0.050, suppZ - 0.26], [0.14, 0.050, 0.10], C.RubberMat, 0, 0.16, 0);
   }
 
-  // Twin low-floor 4-leaf barn-door HMI floods behind the board, aimed into/past the reflector (Photo 2!)
-  for (const fx of [-0.56, 0.56]) {
-    const fz = suppZ - 0.72;
-    // Low floor turtle stand
+  // Twin low-floor 4-leaf barn-door HMI floods OUTSIDE (-Z) the black risers, aimed UP 38 deg & OUTWARD (-Z) into the side cove walls (Photo 2!)
+  const floodBodyMat = params.blueMat ?? C.StadiumSkyBlue;
+  for (const fx of [-0.46, 0.46]) {
+    const fz = zOuterTop - 0.44;
     for (let l = 0; l < 3; l++) {
       const a = (l / 3) * TAU + 0.5;
-      B.addTube([fx, 0.08, fz], [fx + Math.cos(a) * 0.28, 0.02, fz + Math.sin(a) * 0.28], 0.014, 0.012, 6, C.ChromeMetal);
+      B.addTube([fx, 0.07, fz], [fx + Math.cos(a) * 0.24, 0.018, fz + Math.sin(a) * 0.24], 0.013, 0.011, 6, C.ChromeMetal);
     }
-    B.addTube([fx, 0.06, fz], [fx, 0.36, fz], 0.020, 0.018, 8, C.ChromeMetal);
+    B.addTube([fx, 0.05, fz], [fx, 0.28, fz], 0.018, 0.016, 8, C.ChromeMetal);
     const floodMesh = buildLightFixtureSurface(
-      { fixtureStyle: "Barn-Door Fresnel", apertureWidth: 0.40, apertureHeight: 0.40, housingDepth: 0.34, yokeTiltDeg: -26.0, barnDoorFlare: 38.0 },
-      { yawDeg: fx < 0 ? 12.0 : -12.0 },
-      [fx, 0.34, fz]
+      { fixtureStyle: "Barn-Door Fresnel", apertureWidth: 0.36, apertureHeight: 0.36, housingDepth: 0.30, yokeTiltDeg: -38.0, barnDoorFlare: 38.0 },
+      { yawDeg: 180.0 + (fx < 0 ? -12.0 : 12.0) },
+      [fx, 0.26, fz]
     );
     for (let t = 0; t < floodMesh.triangleCount; t++) {
       const p = t * 9;
+      let mSlot = floodMesh.materialSlots[t];
+      if (mSlot === C.EmissiveDiffuser) {
+        mSlot = lampGlowMat;
+      } else if (t < 40 && mSlot === C.DarkMetal) {
+        mSlot = C.ChromeMetal;
+      }
       B.pushTri(
         [floodMesh.positions[p], floodMesh.positions[p + 1], floodMesh.positions[p + 2]],
         [floodMesh.positions[p + 3], floodMesh.positions[p + 4], floodMesh.positions[p + 5]],
@@ -1576,15 +1588,18 @@ export function buildBounceBoardFloodRigSurface(params = {}, transform = {}, tra
         [floodMesh.normals[p], floodMesh.normals[p + 1], floodMesh.normals[p + 2]],
         [floodMesh.normals[p + 3], floodMesh.normals[p + 4], floodMesh.normals[p + 5]],
         [floodMesh.normals[p + 6], floodMesh.normals[p + 7], floodMesh.normals[p + 8]],
-        floodMesh.materialSlots[t]
+        mSlot
       );
     }
+    // Blue anodized rear cooling collar on floor HMI flood
+    B.addTube([fx, 0.17, fz + 0.08], [fx, 0.26, fz - 0.02], 0.145, 0.150, 14, floodBodyMat);
   }
 
-  // Electronic HMI ballast pack + coiled cable behind the rig
-  B.addBox([0.0, 0.14, suppZ - 1.05], [0.18, 0.14, 0.14], C.PelicanCase, 0, 0.15, 0);
-  B.addTube([-0.56, 0.02, suppZ - 0.72], [0.0, 0.02, suppZ - 1.02], 0.012, 0.012, 6, C.RubberMat, false);
-  B.addTube([ 0.56, 0.02, suppZ - 0.72], [0.0, 0.02, suppZ - 1.02], 0.012, 0.012, 6, C.RubberMat, false);
+  // Outer floor HMI ballast pack + power cables at far outer edge (Photo 2 far-left & far-right corners!)
+  const balZ = zOuterTop - 0.86;
+  B.addBox([0.0, 0.12, balZ], [0.16, 0.12, 0.13], C.PelicanCase, 0, 0.12, 0);
+  B.addTube([-0.48, 0.018, zOuterTop - 0.42], [0.0, 0.018, balZ + 0.04], 0.011, 0.011, 6, C.RubberMat, false);
+  B.addTube([ 0.48, 0.018, zOuterTop - 0.42], [0.0, 0.018, balZ + 0.04], 0.011, 0.011, 6, C.RubberMat, false);
 
   return B.finish();
 }

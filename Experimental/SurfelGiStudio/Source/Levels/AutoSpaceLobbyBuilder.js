@@ -2119,22 +2119,32 @@ export function buildStudio2SymmetricalBounceHmi(lampSockets) {
 }
 
 /*====================================================================================================================================
-  STUDIO 3: WAREHOUSE HVAC CORNER COVE (Modeled after Reference Photo 3)
-  - Freestanding sculptural L-corner curved white infinity cove (0.22m wall thickness) on dark burnished concrete warehouse floor
+  STUDIO 3: WAREHOUSE HVAC CORNER COVE
+  - Freestanding sculptural L-corner curved white infinity cove (0.22m wall thickness) with Studio 1 Editorial stage-pad finish & trim
+  - Studio 1 Dark Burnished Concrete floor (0x373a3e, foreground expansion joints)
   - Exposed industrial timber/steel roof trusses + galvanized rectangular & twin spiral round HVAC ductwork
-  - Deep 7.5m x 4.25m x 0.52m chamfered matte-black overhead softbox bank hung on 4 steel rods
-  - British Racing Heritage Green hero coupe (-146 deg 3/4 front-left pose) + movable warehouse gaffer rigs
+  - Studio 1 Razor-thin 9.8m x 4.6m suspended overhead silk lightbox + Studio 1 StudioKit photography prop set (no fan, table, or garage gear)
+  - British Racing Heritage Green hero coupe (-146 deg 3/4 front-left pose)
 ====================================================================================================================================*/
 export function buildStudio3WarehouseCornerCove(lampSockets) {
   const materials = new StudioMaterialRegister();
 
-  const warehouseFloorSlot = materials.registerCustomMaterial({
-    name: "DarkWarehouseBurnishedConcrete",
-    albedo: SrgbHexToLinearRgb(0x282b2f),
-    roughness: 0.30,
-    metalness: 0.03,
-    coatWeight: 0.28,
-    coatRoughness: 0.24,
+  // Exact Studio 1 floor & stage-pad material calibration
+  const darkBurnishedConcreteSlot = materials.registerCustomMaterial({
+    name: "EditorialDarkConcrete",
+    albedo: SrgbHexToLinearRgb(0x373a3e),
+    roughness: 0.34,
+    metalness: 0.02,
+    coatWeight: 0.24,
+    coatRoughness: 0.28,
+  });
+  const stagePadWhiteSlot = materials.registerCustomMaterial({
+    name: "EditorialStagePadWhite",
+    albedo: SrgbHexToLinearRgb(0xebedf0),
+    roughness: 0.58,
+    metalness: 0.0,
+    coatWeight: 0.08,
+    coatRoughness: 0.35,
   });
   const cornerCoveWhiteSlot = materials.registerCustomMaterial({
     name: "SculpturalCornerCoveWhite",
@@ -2152,37 +2162,41 @@ export function buildStudio3WarehouseCornerCove(lampSockets) {
     coatWeight: 0.12,
     coatRoughness: 0.28,
   });
-  const chamferSilkSlot = materials.registerCustomMaterial({
-    name: "ChamferSoftboxDiffuser",
-    albedo: [0.97, 0.97, 0.96],
+  const silkDiffuserSlot = materials.registerCustomMaterial({
+    name: "EditorialSilkDiffuser",
+    albedo: [0.96, 0.97, 0.99],
     roughness: 0.90,
     metalness: 0.0,
-    emission: scaleRgb(BlackbodyKelvinToLinearRgb(5450), 5.0),
+    emission: scaleRgb(BlackbodyKelvinToLinearRgb(5650), 4.8),
   });
   const racingGreenPaint = materials.registerVehiclePaint("British Racing Heritage Green", SrgbHexToLinearRgb(0x152e20), 0.46, 0.11, 1.0);
   const goldBronzeCaliper = materials.registerCaliperPaint("Champagne Gold Caliper", SrgbHexToLinearRgb(0xc6a355));
 
   const builder = createTaggedSceneBuilder();
 
-  builder.addMesh("Dark Burnished Warehouse Concrete Floor", "room", false, buildBurnishedConcreteFloorSurface({
+  // Studio 1 Dark Burnished Concrete Floor (clean stage area, foreground expansion joints starting at Z = 4.80m)
+  builder.addMesh("Dark Burnished Concrete Studio Floor", "room", false, buildBurnishedConcreteFloorSurface({
     floorWidth: 52.0,
     floorDepth: 44.0,
-    floorMat: warehouseFloorSlot,
+    floorMat: darkBurnishedConcreteSlot,
     expansionJoints: true,
-    jointPitch: 5.5,
-    jointStartZ: -8.0,
+    jointPitch: 5.2,
+    jointStartZ: 4.80,
   }));
 
+  // Warehouse Freestanding L-Corner White Infinity Cove with Studio 1 White Stage Pad & Dark Metal Perimeter Trim
   builder.addMesh("Freestanding L-Corner White Infinity Cove", "room", true, buildCornerCycloramaSurface({
     leftX: -7.2,
-    rightX: 10.4,
+    rightX: 8.6,
     backZ: -5.6,
-    frontZ: 4.85,
+    frontZ: 4.65,
     wallHeight: 4.95,
     cornerRadius: 3.25,
     coveRadius: 1.75,
     wallThickness: 0.22,
     coveMat: cornerCoveWhiteSlot,
+    padMat: stagePadWhiteSlot,
+    edgeTrim: true,
   }));
 
   builder.addMesh("Warehouse Timber/Steel Trusses & Galvanized HVAC Ducts", "truss", true, buildIndustrialHvacCeilingSurface({
@@ -2192,133 +2206,203 @@ export function buildStudio3WarehouseCornerCove(lampSockets) {
     ductMat: galvanizedHvacSlot,
   }));
 
-  const chamferSoftboxMesh = buildChamferedOverheadSoftboxSurface({
-    width: 7.5,
-    depth: 4.25,
-    housingDepth: 0.52,
-    bevel: 0.24,
-    suspensionDrop: 3.30,
-    diffuserMat: chamferSilkSlot,
+  // Studio 1 Razor-Thin 9.8m x 4.6m Suspended Overhead Silk Lightbox (replaces chamfered softbox)
+  const overheadSilkMesh = buildArchitecturalSilkLightboxSurface({
+    width: 9.8,
+    depth: 4.6,
+    frameHeight: 0.11,
+    rimThickness: 0.068,
+    suspensionDrop: 3.40,
+    diffuserMat: silkDiffuserSlot,
   });
 
-  const warmDay5450 = BlackbodyKelvinToLinearRgb(5450);
+  const silkNeutral       = BlackbodyKelvinToLinearRgb(5650);
+  const coolRim           = BlackbodyKelvinToLinearRgb(6100);
+  const keyWarm           = BlackbodyKelvinToLinearRgb(5350);
   const warehouseSkylight = BlackbodyKelvinToLinearRgb(6200);
-  const heroTargetS3 = [0.35, 0.78, -0.45];
+  const heroTargetS3      = [0.35, 0.82, -0.45];
 
+  // Studio 1 StudioKit Prop Set + Overhead Silk Lightbox (zero fan, zero workbench/table, zero garage equipment)
   const movableProps = [
     {
-      id: "s3_chamfer_softbox",
-      name: "Chamfered Overhead Softbox & StudioKit Truss (7.5×4.25m)",
+      id: "s3_overhead_silk",
+      name: "Overhead Silk Lightbox & StudioKit Truss (9.8×4.6m)",
       category: "softbox",
       castShadows: false,
-      translation: [0.35, 3.56, -0.45],
-      yawRad: -12.0 * DegToRad,
+      translation: [0.35, 3.82, -0.45],
+      yawRad: 0.0,
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.24, 0.0],
-      extraMesh: chamferSoftboxMesh,
+      gizmoPivotLocal: [0.0, 0.06, 0.0],
+      extraMesh: overheadSilkMesh,
       studioKitRig: STUDIO_KIT_RIGS.TwinTrussRiggingBar,
-      kitOffset: [0.0, 0.54, 0.0],
+      kitOffset: [0.0, 0.14, 0.0],
       attachedLights: [
         {
-          id: "s3_softbox_key",
-          name: "Chamfered Softbox Key (5450K · 7.5×4.25m)",
+          id: "s3_silk_down",
+          name: "Overhead Silk Key (5650K · 9.8×4.6m)",
           group: "rig",
           kind: "areaDown",
           localPos: [0.0, -0.02, 0.0],
-          width: 7.4,
-          depth: 4.15,
+          width: 9.7,
+          depth: 4.5,
           range: 21.0,
-          radiance: scaleRgb(warmDay5450, 5.15),
+          radiance: scaleRgb(silkNeutral, 4.45),
           twoSided: false,
         },
         {
           id: "s3_cove_corner_wash",
-          name: "L-Corner Infinity Cove Bounce Wash",
+          name: "L-Corner Infinity Cove Bounce Wash (5650K)",
           group: "rig",
           kind: "areaAimed",
-          localPos: [1.2, 0.25, 1.4],
-          localTarget: [-2.8, 2.2, -3.6],
-          width: 6.4,
-          height: 1.6,
+          localPos: [0.8, 0.25, 1.6],
+          localTarget: [-2.6, 2.3, -3.8],
+          width: 7.5,
+          height: 1.5,
           range: 18.0,
-          radiance: scaleRgb(warmDay5450, 2.05),
+          radiance: scaleRgb(silkNeutral, 1.85),
           twoSided: false,
         },
       ],
     },
     {
-      id: "s3_wing_kicker_hmi",
-      name: "StudioKit Ellipsoidal Profile Spot Kicker",
-      category: "fixture",
+      id: "s3_fg_camera",
+      name: "StudioKit Production Cinema Camera & Fluid Tripod",
+      category: "tripod",
       castShadows: true,
-      translation: [-8.65, 0.0, 3.85],
-      yawRad: aimStudioKitYawRad([-8.65, 0.0, 3.85], heroTargetS3),
+      translation: [-2.05, 0.0, 5.15],
+      yawRad: aimStudioKitYawRad([-2.05, 0.0, 5.15], heroTargetS3),
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.45, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.EllipsoidalSpot,
+      gizmoPivotLocal: [0.0, 1.15, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.TripodProductionCamera,
+      attachedLights: [],
+    },
+    {
+      id: "s3_video_village",
+      name: "StudioKit Video Village Monitor Cart",
+      category: "workstation",
+      castShadows: true,
+      translation: [2.45, 0.0, 5.05],
+      yawRad: aimStudioKitYawRad([2.45, 0.0, 5.05], heroTargetS3),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.95, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.VideoVillageCart,
       attachedLights: [
         {
-          id: "s3_wing_kicker_ies",
-          name: "Warehouse Wing Rim Kicker (5450K)",
-          group: "key",
-          kind: "iesAimed",
-          localPos: [0.50, 1.62, 0.0],
-          localTarget: [9.50, 0.85, 0.0],
-          iesProfileId: IesProfileId.StudioFresnelSpot,
-          outerConeDeg: 36.0,
-          innerConeDeg: 18.0,
-          sourceRadius: 0.15,
-          range: 18.0,
-          intensity: scaleRgb(warmDay5450, 72.0),
+          id: "s3_monitor_glow",
+          name: "Video Village 24-Inch Monitor Glow",
+          group: "practical",
+          kind: "areaAimed",
+          localPos: [-0.42, 1.42, 0.0],
+          localTarget: [-1.55, 1.32, 0.0],
+          width: 0.52,
+          height: 0.32,
+          range: 4.2,
+          radiance: [1.8, 3.2, 5.8],
+          twoSided: false,
         },
       ],
     },
     {
-      id: "s3_dolly_camera",
-      name: "StudioKit 2m Slider Track & Compact Cinema Camera",
-      category: "tripod",
+      id: "s3_left_led_stand",
+      name: "StudioKit Barn-Door Bi-Color LED Panel",
+      category: "fixture",
       castShadows: true,
-      translation: [-2.85, 0.0, 7.15],
-      yawRad: aimStudioKitYawRad([-2.85, 0.0, 7.15], heroTargetS3),
+      translation: [-4.85, 0.019, -1.15],
+      yawRad: aimStudioKitYawRad([-4.85, 0.019, -1.15], heroTargetS3),
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.65, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.SliderCompactCinemaCamera,
-      attachedLights: [],
+      gizmoPivotLocal: [0.0, 1.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.LedPanel,
+      attachedLights: [
+        {
+          id: "s3_left_led_light",
+          name: "Left LED Rear-Quarter Rim (6100K)",
+          group: "key",
+          kind: "areaAimed",
+          localPos: [0.54, 1.54, 0.0],
+          localTarget: [5.25, 0.85, 0.0],
+          width: 0.68,
+          height: 0.62,
+          range: 16.0,
+          radiance: scaleRgb(coolRim, 11.5),
+          twoSided: false,
+        },
+      ],
     },
     {
-      id: "s3_drum_fan",
-      name: "StudioKit Warehouse Drum Wind Machine",
+      id: "s3_right_fresnel",
+      name: "StudioKit 2kW Stepped-Lens Fresnel Spot",
+      category: "fixture",
+      castShadows: true,
+      translation: [4.65, 0.019, -1.45],
+      yawRad: aimStudioKitYawRad([4.65, 0.019, -1.45], heroTargetS3),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.25, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.FresnelSpot,
+      attachedLights: [
+        {
+          id: "s3_right_fresnel_ies",
+          name: "Right Fresnel Nose Accent (5350K)",
+          group: "key",
+          kind: "iesAimed",
+          localPos: [0.58, 1.54, 0.0],
+          localTarget: [4.40, 0.85, 0.0],
+          iesProfileId: IesProfileId.StudioFresnelSpot,
+          outerConeDeg: 34.0,
+          innerConeDeg: 18.0,
+          sourceRadius: 0.14,
+          range: 16.0,
+          intensity: scaleRgb(keyWarm, 78.0),
+        },
+      ],
+    },
+    {
+      id: "s3_right_strobe",
+      name: "StudioKit Deep Parabolic Softbox",
+      category: "fixture",
+      castShadows: true,
+      translation: [4.05, 0.019, 2.05],
+      yawRad: aimStudioKitYawRad([4.05, 0.019, 2.05], heroTargetS3),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.ParabolicSoftbox,
+      attachedLights: [
+        {
+          id: "s3_right_strobe_fill",
+          name: "Right Parabolic Softbox Fill",
+          group: "rig",
+          kind: "areaAimed",
+          localPos: [0.90, 1.54, 0.0],
+          localTarget: [4.30, 0.85, 0.0],
+          width: 0.96,
+          height: 0.96,
+          range: 14.0,
+          radiance: scaleRgb(silkNeutral, 4.8),
+          twoSided: false,
+        },
+      ],
+    },
+    {
+      id: "s3_cstand_flag",
+      name: "StudioKit 40-Inch C-Stand & Cutter Flag",
       category: "prop",
       castShadows: true,
-      translation: [8.85, 0.0, 5.45],
-      yawRad: aimStudioKitYawRad([8.85, 0.0, 5.45], heroTargetS3),
+      translation: [-3.85, 0.019, 1.95],
+      yawRad: aimStudioKitYawRad([-3.85, 0.019, 1.95], heroTargetS3),
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.72, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.LargeDrumSetFan,
+      gizmoPivotLocal: [0.0, 1.25, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.CStandCutterFlag,
       attachedLights: [],
     },
     {
-      id: "s3_gaffer_workbench",
-      name: "StudioKit Warehouse Workbench & Vice",
-      category: "workstation",
-      castShadows: true,
-      translation: [11.85, 0.0, 1.65],
-      yawRad: -90.0 * DegToRad,
-      scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.55, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.Workbench,
-      attachedLights: [],
-    },
-    {
-      id: "s3_gaffer_cart",
-      name: "StudioKit Rolling Tool Cabinet",
+      id: "s3_flight_cases",
+      name: "StudioKit Apple-Boxes, Sandbag & Cable Coil",
       category: "prop",
       castShadows: true,
-      translation: [11.65, 0.0, 3.85],
-      yawRad: -90.0 * DegToRad,
+      translation: [-3.65, 0.0, 4.95],
+      yawRad: 18.0 * DegToRad,
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.55, 0.0],
-      studioKitRig: STUDIO_KIT_RIGS.RollingToolCabinet,
+      gizmoPivotLocal: [0.0, 0.25, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.GripAppleBoxPack,
       attachedLights: [],
     },
   ];
@@ -2357,12 +2441,12 @@ export function buildStudio3WarehouseCornerCove(lampSockets) {
   return finalizeEntityDefaults({
     id: 2,
     title: "Studio 3: Warehouse HVAC Corner Cove",
-    subtitle: "Sculptural L-Corner White Infinity Cove, Dark Burnished Warehouse Floor, Galvanized HVAC Ducts & Chamfered Softbox",
+    subtitle: "Sculptural L-Corner White Cove, Studio 1 Burnished Concrete Floor, Galvanized HVAC Ducts & 9.8×4.6m Silk Lightbox",
     worldBounds: { min: [-15.5, -0.3, -11.5], max: [16.5, 7.7, 13.0] },
     skyAmbientTop: [0.19, 0.21, 0.23],
     skyAmbientGround: [0.065, 0.070, 0.072],
     dustMotes: false,
-    exposureEv: 0.08,
+    exposureEv: 0.06,
     materials,
     ...built,
     movableProps,
@@ -2371,8 +2455,8 @@ export function buildStudio3WarehouseCornerCove(lampSockets) {
     cameraPresets: [
       { name: "Warehouse L-Corner Cove & Exposed HVAC", position: [-4.55, 1.38, 8.35], target: [0.75, 1.62, -0.85], fovDeg: 43 },
       { name: "Hero 3/4 · British Racing Green Clearcoat", position: [-3.15, 1.14, 3.85], target: [0.35, 0.78, -0.45], fovDeg: 36 },
-      { name: "Galvanized Spiral HVAC Ducts & Chamfered Softbox", position: [-3.85, 1.55, 6.45], target: [1.65, 4.35, -1.25], fovDeg: 44 },
-      { name: "Right Sculptural Cove Return & Warehouse Floor", position: [6.85, 1.52, 7.85], target: [0.25, 1.25, -0.85], fovDeg: 42 },
+      { name: "Galvanized Spiral HVAC Ducts & Overhead Silk", position: [-3.85, 1.55, 6.45], target: [1.65, 4.35, -1.25], fovDeg: 44 },
+      { name: "Right Sculptural Cove Return & Studio Floor", position: [6.85, 1.52, 7.85], target: [0.25, 1.25, -0.85], fovDeg: 42 },
     ],
   }, lampSockets);
 }

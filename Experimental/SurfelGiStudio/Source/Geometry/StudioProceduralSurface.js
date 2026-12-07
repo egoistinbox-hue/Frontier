@@ -1758,6 +1758,7 @@ export function buildCornerCycloramaSurface(params = {}, transform = {}, transla
   // Flat white cove floor apron extending from the inner toe of the cove out to (rightX, frontZ)
   // Parametrize from each plan point's cove-toe `(toeX, plinthY, toeZ)` to the front-right corner `(rightX, plinthY, frontZ)`!
   const cornerFrontRight = [rightX, plinthY, frontZ];
+  const padMat = params.padMat ?? coveMat;
   const upN = [0, 1, 0];
   const lastVp = vProf[vProf.length - 1];
   const floorRings = 5;
@@ -1770,9 +1771,18 @@ export function buildCornerCycloramaSurface(params = {}, transform = {}, transla
       const q10 = [t1[0] + (cornerFrontRight[0] - t1[0]) * f0, plinthY, t1[2] + (cornerFrontRight[2] - t1[2]) * f0];
       const q11 = [t1[0] + (cornerFrontRight[0] - t1[0]) * f1, plinthY, t1[2] + (cornerFrontRight[2] - t1[2]) * f1];
       const q01 = [t0[0] + (cornerFrontRight[0] - t0[0]) * f1, plinthY, t0[2] + (cornerFrontRight[2] - t0[2]) * f1];
-      B.pushTri(q00, q10, q11, upN, upN, upN, coveMat);
-      B.pushTri(q00, q11, q01, upN, upN, upN, coveMat);
+      B.pushTri(q00, q10, q11, upN, upN, upN, padMat);
+      B.pushTri(q00, q11, q01, upN, upN, upN, padMat);
     }
+  }
+
+  if (params.edgeTrim) {
+    const frontToeX = leftX + coveR;
+    const rightToeZ = backZ + coveR;
+    const frontLen  = rightX - frontToeX;
+    const rightLen  = frontZ - rightToeZ;
+    B.addBox([frontToeX + frontLen * 0.5, plinthY * 0.5, frontZ], [frontLen * 0.5 + 0.018, plinthY * 0.5, 0.018], C.DarkMetal);
+    B.addBox([rightX, plinthY * 0.5, rightToeZ + rightLen * 0.5], [0.018, plinthY * 0.5, rightLen * 0.5 + 0.018], C.DarkMetal);
   }
 
   // Outer freestanding shell back-face, top thickness rim, and left/right sculpted end-caps (visible in Photo 3!)

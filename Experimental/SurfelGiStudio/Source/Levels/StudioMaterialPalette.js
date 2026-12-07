@@ -38,7 +38,19 @@ export const StudioMaterialCode = Object.freeze({
   VehicleHeadlightOptic: 31,
   VehicleTaillightOptic: 32,
   VehicleBrakeCaliper:   33,
-  BaseCount:             34,
+  KitAnodizedBlack:      34,
+  KitSatinAluminium:     35,
+  KitBrushedSteel:       36,
+  KitTurnedBrass:        37,
+  KitAnodizedBlue:       38,
+  KitFresnelOptic:       39,
+  KitLampEmissive:       40,
+  KitDiffusionSilk:      41,
+  KitSilverBounce:       42,
+  KitPowderWhite:        43,
+  KitTrafficOrange:      44,
+  KitMattPolymer:        45,
+  BaseCount:             46,
 });
 
 export const MaterialFlag = Object.freeze({
@@ -349,6 +361,88 @@ export class StudioMaterialRegister {
       metalness: 0.35,
       coatWeight: 0.85,
     });
+    // StudioKit Calibrated SolidArc PBR + Emissive Finishes [34..45]
+    this._addMaterial(C.KitAnodizedBlack, {
+      name: "KitAnodizedBlack",
+      albedo: [0.082, 0.085, 0.092],
+      roughness: 0.36,
+      metalness: 0.94,
+    });
+    this._addMaterial(C.KitSatinAluminium, {
+      name: "KitSatinAluminium",
+      albedo: [0.76, 0.78, 0.82],
+      roughness: 0.32,
+      metalness: 0.96,
+    });
+    this._addMaterial(C.KitBrushedSteel, {
+      name: "KitBrushedSteel",
+      albedo: [0.60, 0.62, 0.65],
+      roughness: 0.28,
+      metalness: 0.96,
+    });
+    this._addMaterial(C.KitTurnedBrass, {
+      name: "KitTurnedBrass",
+      albedo: [0.85, 0.67, 0.33],
+      roughness: 0.28,
+      metalness: 0.98,
+    });
+    this._addMaterial(C.KitAnodizedBlue, {
+      name: "KitAnodizedBlue",
+      albedo: [0.086, 0.228, 0.430],
+      roughness: 0.30,
+      metalness: 0.90,
+      coatWeight: 0.28,
+      coatRoughness: 0.18,
+    });
+    this._addMaterial(C.KitFresnelOptic, {
+      name: "KitFresnelOptic",
+      albedo: [0.88, 0.91, 0.94],
+      roughness: 0.10,
+      ior: 1.52,
+      coatWeight: 0.90,
+      coatRoughness: 0.04,
+      emission: [3.2, 3.0, 2.6],
+      flags: MaterialFlag.EmissiveSurface,
+    });
+    this._addMaterial(C.KitLampEmissive, {
+      name: "KitLampEmissive",
+      albedo: [0.98, 0.96, 0.93],
+      roughness: 0.32,
+      emission: [6.2, 5.8, 5.1],
+      flags: MaterialFlag.EmissiveSurface,
+    });
+    this._addMaterial(C.KitDiffusionSilk, {
+      name: "KitDiffusionSilk",
+      albedo: [0.94, 0.95, 0.97],
+      roughness: 0.88,
+      emission: [4.1, 4.15, 4.25],
+      flags: MaterialFlag.EmissiveSurface,
+    });
+    this._addMaterial(C.KitSilverBounce, {
+      name: "KitSilverBounce",
+      albedo: [0.86, 0.87, 0.90],
+      roughness: 0.36,
+      metalness: 0.58,
+    });
+    this._addMaterial(C.KitPowderWhite, {
+      name: "KitPowderWhite",
+      albedo: [0.90, 0.91, 0.92],
+      roughness: 0.58,
+      metalness: 0.02,
+      coatWeight: 0.12,
+    });
+    this._addMaterial(C.KitTrafficOrange, {
+      name: "KitTrafficOrange",
+      albedo: [0.92, 0.25, 0.045],
+      roughness: 0.32,
+      coatWeight: 0.20,
+    });
+    this._addMaterial(C.KitMattPolymer, {
+      name: "KitMattPolymer",
+      albedo: [0.048, 0.050, 0.056],
+      roughness: 0.48,
+      metalness: 0.04,
+    });
   }
 
   registerCustomMaterial(spec) {
@@ -412,4 +506,115 @@ export class StudioMaterialRegister {
     }
     return out;
   }
+}
+
+const STUDIO_KIT_MATERIAL_TABLE = Object.freeze({
+  PolishedChrome:       StudioMaterialCode.ChromeMetal,
+  AnodizedBlack:        StudioMaterialCode.KitAnodizedBlack,
+  CameraShell:          StudioMaterialCode.KitAnodizedBlack,
+  GunBlue:              StudioMaterialCode.KitAnodizedBlack,
+  RobotGraphite:        StudioMaterialCode.KitAnodizedBlack,
+  WeatheredSteel:       StudioMaterialCode.DarkMetal,
+  MillScaleSteel:       StudioMaterialCode.DarkMetal,
+  ExhaustMetal:         StudioMaterialCode.DarkMetal,
+  SatinAluminium:       StudioMaterialCode.KitSatinAluminium,
+  TrussAluminium:       StudioMaterialCode.KitSatinAluminium,
+  NaturalMetal:         StudioMaterialCode.KitSatinAluminium,
+  ReeferSkin:           StudioMaterialCode.KitSatinAluminium,
+  BrushedSteel:         StudioMaterialCode.KitBrushedSteel,
+  GalvanisedSteel:      StudioMaterialCode.KitBrushedSteel,
+  MachinedAlloy:        StudioMaterialCode.KitBrushedSteel,
+  EngineAlloy:          StudioMaterialCode.KitBrushedSteel,
+  TurnedBrass:          StudioMaterialCode.KitTurnedBrass,
+  ArchitecturalBronze:  StudioMaterialCode.KitTurnedBrass,
+  CopperElectrode:      StudioMaterialCode.KitTurnedBrass,
+  ShipBronze:           StudioMaterialCode.KitTurnedBrass,
+  AnodizedBlue:         StudioMaterialCode.KitAnodizedBlue,
+  CobaltBlue:           StudioMaterialCode.KitAnodizedBlue,
+  CobaltWebbing:        StudioMaterialCode.KitAnodizedBlue,
+  ContainerBlue:        StudioMaterialCode.KitAnodizedBlue,
+  WashBristle:          StudioMaterialCode.KitAnodizedBlue,
+  FresnelGlass:         StudioMaterialCode.KitFresnelOptic,
+  PrismaticWing:        StudioMaterialCode.KitFresnelOptic,
+  LensGlass:            StudioMaterialCode.VehicleGlass,
+  SensorGlass:          StudioMaterialCode.VehicleGlass,
+  CanopyGlass:          StudioMaterialCode.VehicleGlass,
+  ContainerGlazing:     StudioMaterialCode.VehicleGlass,
+  LampEmissive:         StudioMaterialCode.KitLampEmissive,
+  CobPhosphor:          StudioMaterialCode.KitLampEmissive,
+  OpalDiffuser:         StudioMaterialCode.KitLampEmissive,
+  CoolDaylightDiffuser: StudioMaterialCode.KitLampEmissive,
+  CreamEnamel:          StudioMaterialCode.KitLampEmissive,
+  AmberDiffuser:        StudioMaterialCode.KitLampEmissive,
+  DiffusionCloth:       StudioMaterialCode.KitDiffusionSilk,
+  SilverFabric:         StudioMaterialCode.KitSilverBounce,
+  ReflectiveTape:       StudioMaterialCode.KitSilverBounce,
+  BlackFabric:          StudioMaterialCode.BlackFlag,
+  MattPlastic:          StudioMaterialCode.KitMattPolymer,
+  PowderCoatBlack:      StudioMaterialCode.KitMattPolymer,
+  CarbonFibre:          StudioMaterialCode.KitMattPolymer,
+  HazardStripe:         StudioMaterialCode.KitMattPolymer,
+  PropBlade:            StudioMaterialCode.KitMattPolymer,
+  GripRubber:           StudioMaterialCode.RubberMat,
+  CableJacket:          StudioMaterialCode.RubberMat,
+  ConeRubber:           StudioMaterialCode.RubberMat,
+  TyreRubber:           StudioMaterialCode.VehicleTireRubber,
+  JointSeal:            StudioMaterialCode.RubberMat,
+  DressPack:            StudioMaterialCode.RubberMat,
+  Plywood:              StudioMaterialCode.TimberBench,
+  WalnutTimber:         StudioMaterialCode.TimberBench,
+  FanWalnut:            StudioMaterialCode.TimberBench,
+  DeckPlank:            StudioMaterialCode.TimberBench,
+  ShipOak:              StudioMaterialCode.TimberBench,
+  CradleTimber:         StudioMaterialCode.TimberBench,
+  SignalRed:            StudioMaterialCode.CherryRedTool,
+  SignalRedLight:       StudioMaterialCode.VehicleTaillightOptic,
+  RoundelRed:           StudioMaterialCode.CherryRedTool,
+  ContainerOxide:       StudioMaterialCode.CherryRedTool,
+  TrafficOrange:        StudioMaterialCode.KitTrafficOrange,
+  RobotOrange:          StudioMaterialCode.KitTrafficOrange,
+  RobotYellow:          StudioMaterialCode.SafetyYellow,
+  FluoroLime:           StudioMaterialCode.SafetyYellow,
+  PropTip:              StudioMaterialCode.SafetyYellow,
+  InsigniaYellow:       StudioMaterialCode.SafetyYellow,
+  ScreenPanel:          StudioMaterialCode.TetherScreen,
+  PowderCoatWhite:      StudioMaterialCode.KitPowderWhite,
+  LampCeramic:          StudioMaterialCode.KitPowderWhite,
+  SignFace:             StudioMaterialCode.KitPowderWhite,
+  RobotWhite:           StudioMaterialCode.KitPowderWhite,
+  ContainerIvory:       StudioMaterialCode.KitPowderWhite,
+  PowderCoatGrey:       StudioMaterialCode.Cyclorama,
+  NeutralGrey:          StudioMaterialCode.Cyclorama,
+  CraneYellow:          StudioMaterialCode.SafetyYellow,
+  CraneOrange:          StudioMaterialCode.KitTrafficOrange,
+  WireRope:             StudioMaterialCode.DarkMetal,
+  ForgedSteel:          StudioMaterialCode.KitBrushedSteel,
+  ContainerSlate:       StudioMaterialCode.DarkMetal,
+  ContainerGreen:       StudioMaterialCode.ForestBackdrop,
+  OliveDrab:            StudioMaterialCode.ForestBackdrop,
+  RafDarkGreen:         StudioMaterialCode.ForestBackdrop,
+  CockpitGreen:         StudioMaterialCode.ForestBackdrop,
+  WarningAmber:         StudioMaterialCode.KitLampEmissive,
+  StatusLamp:           StudioMaterialCode.TetherScreen,
+  PortalCyan:           StudioMaterialCode.TetherScreen,
+  SeaBlueGloss:         StudioMaterialCode.KitAnodizedBlue,
+  IntermediateBlue:     StudioMaterialCode.StadiumSkyBlue,
+  RoundelBlue:          StudioMaterialCode.KitAnodizedBlue,
+  InsigniaWhite:        StudioMaterialCode.KitPowderWhite,
+  DesertSand:           StudioMaterialCode.TimberBench,
+  DesertShadow:         StudioMaterialCode.TimberBench,
+  ShipCanvas:           StudioMaterialCode.KitPowderWhite,
+  TarredRope:           StudioMaterialCode.TimberBench,
+  Terracotta:           StudioMaterialCode.CherryRedTool,
+  TrackSteel:           StudioMaterialCode.DarkMetal,
+  ShipPitch:            StudioMaterialCode.RubberMat,
+  RafOceanGrey:         StudioMaterialCode.Cyclorama,
+  SkyUnderside:         StudioMaterialCode.Cyclorama,
+});
+
+export function resolveStudioKitMaterialSlot(materialName) {
+  if (materialName && STUDIO_KIT_MATERIAL_TABLE[materialName] !== undefined) {
+    return STUDIO_KIT_MATERIAL_TABLE[materialName];
+  }
+  return StudioMaterialCode.DarkMetal;
 }

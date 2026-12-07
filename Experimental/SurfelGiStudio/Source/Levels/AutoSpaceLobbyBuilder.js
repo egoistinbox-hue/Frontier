@@ -70,6 +70,94 @@ function rotateYaw3(localPt, scale, yawRad) {
 }
 
 /**
+ * Computes yawRad so a StudioKit .glb prop (+X forward optical/lens axis) aims horizontally from `fromPos` toward `toTarget`.
+ */
+function aimStudioKitYawRad(fromPos, toTarget) {
+  const dx = toTarget[0] - fromPos[0];
+  const dz = toTarget[2] - fromPos[2];
+  return Math.atan2(-dz, dx);
+}
+
+const STUDIO_KIT_RIGS = Object.freeze({
+  FresnelSpot: { rigKey: "FresnelSpotLight", file: "FresnelSpotLight.glb" },
+  CobMonolightFresnel: { rigKey: "CobMonolightFresnel", file: "CobMonolightFresnel.glb" },
+  EllipsoidalSpot: { rigKey: "EllipsoidalProfileSpot", file: "EllipsoidalProfileSpot.glb" },
+  LedPanel: { rigKey: "LedPanelLight", file: "LedPanelLight.glb" },
+  ParabolicSoftbox: { rigKey: "ParabolicSoftbox", file: "ParabolicSoftbox.glb" },
+  RectangularSoftbox: { rigKey: "RectangularSoftbox", file: "RectangularSoftbox.glb" },
+  SlimSoftbox: { rigKey: "SlimSoftbox", file: "SlimSoftbox.glb" },
+  StripSoftbox: { rigKey: "StripSoftbox", file: "StripSoftbox.glb" },
+  RoundReflector: { rigKey: "RoundReflector", file: "RoundReflector.glb" },
+  TwinHeadWorkLight: { rigKey: "TwinHeadWorkLight", file: "TwinHeadWorkLight.glb" },
+  VideoVillageCart: { rigKey: "VideoVillageCart", file: "VideoVillageCart.glb" },
+  LargeDrumSetFan: { rigKey: "LargeDrumSetFan", file: "LargeDrumSetFan.glb" },
+  PedestalSetFan: { rigKey: "PedestalSetFan", file: "PedestalSetFan.glb" },
+  FloorTurboFan: { rigKey: "FloorTurboFan", file: "FloorTurboFan.glb" },
+  TwoPostVehicleLift: { rigKey: "TwoPostVehicleLift", file: "TwoPostVehicleLift.glb" },
+  Workbench: { rigKey: "Workbench", file: "Workbench.glb" },
+  RollingToolCabinet: { rigKey: "RollingToolCabinet", file: "RollingToolCabinet.glb" },
+  TyreCarouselRack: { rigKey: "TyreCarouselRack", file: "TyreCarouselRack.glb" },
+  HydraulicFloorJack: { rigKey: "HydraulicFloorJack", file: "HydraulicFloorJack.glb" },
+  GasCylinderTrolley: { rigKey: "GasCylinderTrolley", file: "GasCylinderTrolley.glb" },
+  RacingPylon: { rigKey: "RacingPylon", file: "RacingPylon.glb" },
+  WarningCone: { rigKey: "WarningCone", file: "WarningCone.glb" },
+  TripodProductionCamera: {
+    rigKey: "Tripod_ProductionCinemaCamera",
+    parts: [
+      { file: "CameraTripod.glb", offset: [0.0, 0.0, 0.0], yawDeg: 0.0 },
+      { file: "ProductionCinemaCamera.glb", offset: [0.0, 1.415, 0.0], yawDeg: 0.0 },
+    ],
+  },
+  TripodMediumFormatCamera: {
+    rigKey: "Tripod_MediumFormatStudioCamera",
+    parts: [
+      { file: "BallHeadTravelTripod.glb", offset: [0.0, 0.0, 0.0], yawDeg: 0.0 },
+      { file: "MediumFormatStudioCamera.glb", offset: [0.0, 1.475, 0.0], yawDeg: 0.0 },
+    ],
+  },
+  SliderCompactCinemaCamera: {
+    rigKey: "Slider_CompactCinemaCamera",
+    parts: [
+      { file: "CameraSliderTrack.glb", offset: [0.0, 0.0, 0.0], yawDeg: 90.0 },
+      { file: "CompactCinemaCamera.glb", offset: [0.0, 0.568, 0.300], yawDeg: 0.0 },
+    ],
+  },
+  CStandCutterFlag: {
+    rigKey: "CStand_SolidFlag",
+    parts: [
+      { file: "CStandGripArm.glb", offset: [0.0, 0.0, 0.0], yawDeg: 0.0 },
+      { file: "SolidFlag.glb", offset: [0.96, 1.24, 0.0], yawDeg: 90.0 },
+      { file: "SandBag.glb", offset: [-0.22, 0.02, 0.14], yawDeg: 28.0 },
+    ],
+  },
+  GripAppleBoxPack: {
+    rigKey: "Grip_AppleBox_SandBag_CableCoil",
+    parts: [
+      { file: "AppleBox.glb", offset: [0.0, 0.0, 0.0], yawDeg: 0.0 },
+      { file: "AppleBox.glb", offset: [0.02, 0.202, 0.01], yawDeg: 14.0 },
+      { file: "SandBag.glb", offset: [0.42, 0.0, -0.18], yawDeg: -22.0 },
+      { file: "CableCoil.glb", offset: [-0.46, 0.0, 0.24], yawDeg: 18.0 },
+    ],
+  },
+  TwinTrussRiggingBar: {
+    rigKey: "Twin_LightingTruss_Span",
+    parts: [
+      { file: "LightingTruss.glb", offset: [-1.57, 0.0, -1.35], yawDeg: 0.0 },
+      { file: "LightingTruss.glb", offset: [1.57, 0.0, -1.35], yawDeg: 0.0 },
+      { file: "LightingTruss.glb", offset: [-1.57, 0.0, 1.35], yawDeg: 0.0 },
+      { file: "LightingTruss.glb", offset: [1.57, 0.0, 1.35], yawDeg: 0.0 },
+    ],
+  },
+  ForecourtCableSandbag: {
+    rigKey: "Forecourt_CableCoil_SandBag",
+    parts: [
+      { file: "CableCoil.glb", offset: [-0.28, 0.0, 0.0], yawDeg: 10.0 },
+      { file: "SandBag.glb", offset: [0.28, 0.0, 0.06], yawDeg: -16.0 },
+    ],
+  },
+});
+
+/**
  * Appends automotive emissive lamps (ECE Low-Beam headlamps + Linear DRL strips + Ruby Tail linear bars)
  * transformed from vehicle local lampSockets (`headLeft, headRight, tailLeft, tailRight`) into world space.
  */
@@ -259,154 +347,13 @@ export function buildLobby1Cyclorama(lampSockets) {
     buildCeilingTrussSurface({ spanWidth: 34.0, spanDepth: 28.0, ceilingHeight: 7.25, ribCount: 16, trussGrid: true }, {}, [0.0, 0.0, -0.5])
   );
 
-  // 2. Hierarchical Lighting Rigs (5 physical rigs + luminaires)
+  // 2. StudioKit Lighting Rigs, Camera Rigs & Video Village (All Gizmo-Movable!)
   const luminaires = [];
-
-  // Overhead Softbox Bank (7.2 x 4.0 m)
-  builder.addMesh(
-    "Overhead Softbox Bank",
-    "luminaire_shell",
-    false,
-    buildLightFixtureSurface({ fixtureStyle: "Overhead Softbox", apertureWidth: 7.2, apertureHeight: 4.0, housingDepth: 0.30 }, {}, [0.0, 4.22, -0.25])
+  const overheadSilkMesh = buildLightFixtureSurface(
+    { fixtureStyle: "Overhead Softbox", apertureWidth: 7.2, apertureHeight: 4.0, housingDepth: 0.30 },
+    {},
+    [0.0, 0.0, 0.0]
   );
-  luminaires.push(
-    makeAimedAreaQuadLight({
-      id: "l1_overhead_softbox",
-      name: "Overhead Softbox Area Light (7.2x4.0m)",
-      group: "studio",
-      center: [0.0, 3.98, -0.25],
-      aimTarget: [0.0, 0.40, -0.25],
-      width: 7.2,
-      height: 4.0,
-      radiance: [3.25, 3.42, 3.70],
-    })
-  );
-
-  // Key Fresnel Tripod + Barn-Door Fresnel + Key Fresnel IES Light
-  {
-    const base = [-3.65, 0.0, 1.55];
-    const tp = { standHeight: 1.58, columnLift: 0.34, legSpreadDeg: 27.0, tubeRadius: 0.017, legSegments: 3, spreader: true, casters: true, floorMat: false, powerCable: true };
-    const mountH = computeTripodMountHeight(tp);
-    const aim = computeHtmlAimAngles([base[0], mountH, base[2]], heroAim);
-    tp.headTiltDeg = aim.pitchDeg;
-    builder.addMesh("Key Fresnel Tripod", "thin_prop", true, buildTripodSurface(tp, { yawDeg: aim.yawDeg }, base));
-    const fixPos = [base[0], mountH, base[2]];
-    builder.addMesh(
-      "Barn-Door Fresnel Fixture",
-      "luminaire_shell",
-      false,
-      buildLightFixtureSurface({ fixtureStyle: "Barn-Door Fresnel", apertureWidth: 0.48, apertureHeight: 0.48, housingDepth: 0.42, yokeTiltDeg: aim.pitchDeg }, { yawDeg: aim.yawDeg }, fixPos)
-    );
-    const aimDir = normalize3([heroAim[0] - fixPos[0], heroAim[1] - fixPos[1], heroAim[2] - fixPos[2]]);
-    const lampPos = [fixPos[0] + aimDir[0] * 0.34, fixPos[1] + 0.28 + aimDir[1] * 0.34, fixPos[2] + aimDir[2] * 0.34];
-    luminaires.push(
-      makeAimedPhotometricLight({
-        id: "l1_key_fresnel",
-        name: "Key Fresnel IES Light (5400K)",
-        group: "studio",
-        position: lampPos,
-        aimTarget: heroAim,
-        intensityRgb: [64.0, 59.0, 52.0],
-        range: 22.0,
-        lensRadius: 0.16,
-        profileId: IesProfileId.StudioFresnel,
-      })
-    );
-  }
-
-  // Umbrella Fill Tripod + Parabolic Umbrella + Umbrella Bounce Area Light
-  {
-    const base = [3.45, 0.0, 1.85];
-    const tp = { standHeight: 1.56, columnLift: 0.32, legSpreadDeg: 28.0, tubeRadius: 0.016, legSegments: 3, spreader: true, casters: false, floorMat: false, powerCable: true };
-    const mountH = computeTripodMountHeight(tp);
-    const aim = computeHtmlAimAngles([base[0], mountH, base[2]], heroAim);
-    tp.headTiltDeg = aim.pitchDeg;
-    builder.addMesh("Umbrella Fill Tripod", "thin_prop", true, buildTripodSurface(tp, { yawDeg: aim.yawDeg }, base));
-    const fixPos = [base[0], mountH, base[2]];
-    builder.addMesh(
-      "Parabolic Umbrella Modifier",
-      "luminaire_shell",
-      false,
-      buildLightFixtureSurface({ fixtureStyle: "Parabolic Umbrella", apertureWidth: 1.48, apertureHeight: 1.48, housingDepth: 0.48, yokeTiltDeg: aim.pitchDeg }, { yawDeg: aim.yawDeg }, fixPos)
-    );
-    const aimDir = normalize3([heroAim[0] - fixPos[0], heroAim[1] - fixPos[1], heroAim[2] - fixPos[2]]);
-    const lampPos = [fixPos[0] + aimDir[0] * 0.28, fixPos[1] + 0.24 + aimDir[1] * 0.28, fixPos[2] + aimDir[2] * 0.28];
-    luminaires.push(
-      makeAimedAreaQuadLight({
-        id: "l1_umbrella_fill",
-        name: "Umbrella Bounce Area Light (5800K)",
-        group: "studio",
-        center: lampPos,
-        aimTarget: heroAim,
-        width: 1.55,
-        height: 1.55,
-        radiance: [4.8, 5.15, 5.75],
-      })
-    );
-  }
-
-  // Back-Left Rim Tripod + Rim LED Panel + Rim LED Area Light
-  {
-    const base = [-4.35, 0.0, -2.65];
-    const tp = { standHeight: 1.72, columnLift: 0.38, legSpreadDeg: 26.0, tubeRadius: 0.017, legSegments: 3, spreader: true, casters: true, floorMat: false, powerCable: true };
-    const mountH = computeTripodMountHeight(tp);
-    const aim = computeHtmlAimAngles([base[0], mountH, base[2]], heroAim);
-    tp.headTiltDeg = aim.pitchDeg;
-    builder.addMesh("Back-Left Rim Tripod", "thin_prop", true, buildTripodSurface(tp, { yawDeg: aim.yawDeg }, base));
-    const fixPos = [base[0], mountH, base[2]];
-    builder.addMesh(
-      "Rim LED Panel Fixture",
-      "luminaire_shell",
-      false,
-      buildLightFixtureSurface({ fixtureStyle: "Studio LED Panel", apertureWidth: 1.15, apertureHeight: 0.68, housingDepth: 0.14, yokeTiltDeg: aim.pitchDeg }, { yawDeg: aim.yawDeg }, fixPos)
-    );
-    const aimDir = normalize3([heroAim[0] - fixPos[0], heroAim[1] - fixPos[1], heroAim[2] - fixPos[2]]);
-    const lampPos = [fixPos[0] + aimDir[0] * 0.22, fixPos[1] + 0.34 + aimDir[1] * 0.22, fixPos[2] + aimDir[2] * 0.22];
-    luminaires.push(
-      makeAimedAreaQuadLight({
-        id: "l1_rim_led",
-        name: "Rim LED Area Light (6300K)",
-        group: "emissive",
-        center: lampPos,
-        aimTarget: heroAim,
-        width: 1.15,
-        height: 0.68,
-        radiance: [8.2, 9.4, 11.4],
-      })
-    );
-  }
-
-  // Back-Right Accent Tripod + Octa Softbox Strobe + Accent Strobe IES Light
-  {
-    const base = [4.55, 0.0, -2.40];
-    const tp = { standHeight: 1.66, columnLift: 0.36, legSpreadDeg: 26.0, tubeRadius: 0.016, legSegments: 3, spreader: true, casters: true, floorMat: false, powerCable: true };
-    const mountH = computeTripodMountHeight(tp);
-    const aim = computeHtmlAimAngles([base[0], mountH, base[2]], heroAim);
-    tp.headTiltDeg = aim.pitchDeg;
-    builder.addMesh("Back-Right Accent Tripod", "thin_prop", true, buildTripodSurface(tp, { yawDeg: aim.yawDeg }, base));
-    const fixPos = [base[0], mountH, base[2]];
-    builder.addMesh(
-      "Octa Softbox Strobe",
-      "luminaire_shell",
-      false,
-      buildLightFixtureSurface({ fixtureStyle: "Octa Softbox", apertureWidth: 0.96, apertureHeight: 0.96, housingDepth: 0.42, yokeTiltDeg: aim.pitchDeg }, { yawDeg: aim.yawDeg }, fixPos)
-    );
-    const aimDir = normalize3([heroAim[0] - fixPos[0], heroAim[1] - fixPos[1], heroAim[2] - fixPos[2]]);
-    const lampPos = [fixPos[0] + aimDir[0] * 0.32, fixPos[1] + 0.22 + aimDir[1] * 0.32, fixPos[2] + aimDir[2] * 0.32];
-    luminaires.push(
-      makeAimedPhotometricLight({
-        id: "l1_accent_strobe",
-        name: "Accent Strobe IES Light (5600K)",
-        group: "studio",
-        position: lampPos,
-        aimTarget: heroAim,
-        intensityRgb: [48.0, 50.0, 56.0],
-        range: 22.0,
-        lensRadius: 0.18,
-        profileId: IesProfileId.FocusedSunStrobe,
-      })
-    );
-  }
 
   // Outer-bay studio downlights so Left/Right companion cars on outer glossy slate also cast crisp shadows + GI
   luminaires.push(
@@ -432,50 +379,196 @@ export function buildLobby1Cyclorama(lampSockets) {
     })
   );
 
-  // 3. Mounted Studio Camera Rigs
-  {
-    const camABase = [-3.25, 0.0, 5.75];
-    const tpA = { standHeight: 1.38, columnLift: 0.20, legSpreadDeg: 24.0, tubeRadius: 0.020, legSegments: 3, spreader: true, casters: false, floorMat: true, powerCable: true };
-    const mA = computeTripodMountHeight(tpA);
-    const aimA = computeHtmlAimAngles([camABase[0], mA, camABase[2]], heroAim);
-    tpA.headTiltDeg = aimA.pitchDeg;
-    builder.addMesh("Cinema Tripod A", "thin_prop", true, buildTripodSurface(tpA, { yawDeg: aimA.yawDeg }, camABase));
-    builder.addMesh("Cinema Camera A", "prop", true, buildCinemaCameraSurface({ cameraStyle: "Cinema Matte Box", lensLength: 0.34, reelRadius: 0.13, pitchDeg: aimA.pitchDeg }, { yawDeg: aimA.yawDeg }, [camABase[0], mA, camABase[2]]));
-
-    const camBBase = [2.55, 0.0, 5.65];
-    const tpB = { standHeight: 1.24, columnLift: 0.18, legSpreadDeg: 25.0, tubeRadius: 0.018, legSegments: 3, spreader: true, casters: false, floorMat: true, powerCable: true };
-    const mB = computeTripodMountHeight(tpB);
-    const aimB = computeHtmlAimAngles([camBBase[0], mB, camBBase[2]], heroAim);
-    tpB.headTiltDeg = aimB.pitchDeg;
-    builder.addMesh("Cinema Tripod B", "thin_prop", true, buildTripodSurface(tpB, { yawDeg: aimB.yawDeg }, camBBase));
-    builder.addMesh("Medium Format Camera B", "prop", true, buildCinemaCameraSurface({ cameraStyle: "Medium Format Tether", lensLength: 0.24, reelRadius: 0.08, pitchDeg: aimB.pitchDeg }, { yawDeg: aimB.yawDeg }, [camBBase[0], mB, camBBase[2]]));
-  }
-
-  // 4. Studio Props & Crew + Emissive Tether Laptop Display
-  builder.addMesh(
-    "Tether Workstation & Desk",
-    "prop",
-    true,
-    buildWorkstationSurface({ deskWidth: 1.48, deskDepth: 0.72, deskHeight: 0.78, hasDesk: true, flightCases: true, coiledCables: true }, { yawDeg: -28.0 }, [5.9, 0.0, 6.45])
-  );
-  builder.addMesh(
-    "Grip Cases & Floor Mats",
-    "prop",
-    true,
-    buildWorkstationSurface({ deskWidth: 1.0, deskDepth: 0.55, deskHeight: 0.65, hasDesk: false, flightCases: true, coiledCables: true }, { yawDeg: 24.0 }, [-6.2, 0.0, 6.1])
-  );
-  luminaires.push(
-    makeAimedAreaQuadLight({
-      id: "l1_tether_lcd",
-      name: "Tether Laptop Emissive Screen",
-      group: "emissive",
-      center: [5.74, 0.94, 6.36],
-      aimTarget: [5.10, 0.92, 7.15],
-      width: 0.40,
-      height: 0.24,
-      radiance: [2.2, 3.8, 6.4],
-    })
-  );
+  const movableProps = [
+    {
+      id: "c1_overhead_softbox",
+      name: "Overhead Softbox & StudioKit Truss (7.2×4.0m)",
+      category: "softbox",
+      castShadows: false,
+      translation: [0.0, 4.22, -0.25],
+      yawRad: 0.0,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.15, 0.0],
+      extraMesh: overheadSilkMesh,
+      studioKitRig: STUDIO_KIT_RIGS.TwinTrussRiggingBar,
+      kitOffset: [0.0, 0.34, 0.0],
+      attachedLights: [
+        {
+          id: "l1_overhead_softbox",
+          name: "Overhead Softbox Area Light (7.2×4.0m)",
+          group: "studio",
+          kind: "areaDown",
+          localPos: [0.0, -0.22, 0.0],
+          width: 7.2,
+          depth: 4.0,
+          range: 20.0,
+          radiance: [3.25, 3.42, 3.70],
+          twoSided: false,
+        },
+      ],
+    },
+    {
+      id: "c1_key_fresnel",
+      name: "StudioKit 2kW Fresnel Spot Light",
+      category: "fixture",
+      castShadows: true,
+      translation: [-3.65, 0.0, 1.55],
+      yawRad: aimStudioKitYawRad([-3.65, 0.0, 1.55], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.25, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.FresnelSpot,
+      attachedLights: [
+        {
+          id: "l1_key_fresnel",
+          name: "Key Fresnel IES Light (5400K)",
+          group: "studio",
+          kind: "iesAimed",
+          localPos: [0.58, 1.54, 0.0],
+          localTarget: [4.50, 0.88, 0.0],
+          iesProfileId: IesProfileId.StudioFresnel,
+          sourceRadius: 0.16,
+          range: 22.0,
+          intensity: [64.0, 59.0, 52.0],
+        },
+      ],
+    },
+    {
+      id: "c1_parabolic_fill",
+      name: "StudioKit Deep Parabolic Softbox",
+      category: "fixture",
+      castShadows: true,
+      translation: [3.45, 0.0, 1.85],
+      yawRad: aimStudioKitYawRad([3.45, 0.0, 1.85], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.ParabolicSoftbox,
+      attachedLights: [
+        {
+          id: "l1_umbrella_fill",
+          name: "Parabolic Softbox Area Light (5800K)",
+          group: "studio",
+          kind: "areaAimed",
+          localPos: [0.90, 1.54, 0.0],
+          localTarget: [4.40, 0.88, 0.0],
+          width: 1.35,
+          height: 1.35,
+          range: 18.0,
+          radiance: [4.8, 5.15, 5.75],
+        },
+      ],
+    },
+    {
+      id: "c1_rim_led",
+      name: "StudioKit Barn-Door Bi-Color LED Panel",
+      category: "fixture",
+      castShadows: true,
+      translation: [-4.35, 0.0, -2.65],
+      yawRad: aimStudioKitYawRad([-4.35, 0.0, -2.65], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.LedPanel,
+      attachedLights: [
+        {
+          id: "l1_rim_led",
+          name: "Rim LED Area Light (6300K)",
+          group: "emissive",
+          kind: "areaAimed",
+          localPos: [0.54, 1.54, 0.0],
+          localTarget: [5.10, 0.88, 0.0],
+          width: 1.05,
+          height: 0.68,
+          range: 18.0,
+          radiance: [8.2, 9.4, 11.4],
+        },
+      ],
+    },
+    {
+      id: "c1_accent_strip",
+      name: "StudioKit Strip Softbox Rim Strobe",
+      category: "fixture",
+      castShadows: true,
+      translation: [4.55, 0.0, -2.40],
+      yawRad: aimStudioKitYawRad([4.55, 0.0, -2.40], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.StripSoftbox,
+      attachedLights: [
+        {
+          id: "l1_accent_strobe",
+          name: "Accent Strip Strobe IES Light (5600K)",
+          group: "studio",
+          kind: "iesAimed",
+          localPos: [0.74, 1.52, 0.0],
+          localTarget: [5.10, 0.88, 0.0],
+          iesProfileId: IesProfileId.FocusedSunStrobe,
+          sourceRadius: 0.18,
+          range: 22.0,
+          intensity: [48.0, 50.0, 56.0],
+        },
+      ],
+    },
+    {
+      id: "c1_cinema_cam_a",
+      name: "StudioKit Production Cinema Camera & Tripod",
+      category: "tripod",
+      castShadows: true,
+      translation: [-3.25, 0.0, 5.75],
+      yawRad: aimStudioKitYawRad([-3.25, 0.0, 5.75], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.15, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.TripodProductionCamera,
+      attachedLights: [],
+    },
+    {
+      id: "c1_medium_format_b",
+      name: "StudioKit Medium-Format Camera & Tripod",
+      category: "tripod",
+      castShadows: true,
+      translation: [2.55, 0.0, 5.65],
+      yawRad: aimStudioKitYawRad([2.55, 0.0, 5.65], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.15, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.TripodMediumFormatCamera,
+      attachedLights: [],
+    },
+    {
+      id: "c1_video_village",
+      name: "StudioKit Video Village Monitor Cart",
+      category: "workstation",
+      castShadows: true,
+      translation: [5.90, 0.0, 6.45],
+      yawRad: aimStudioKitYawRad([5.90, 0.0, 6.45], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.95, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.VideoVillageCart,
+      attachedLights: [
+        {
+          id: "l1_tether_lcd",
+          name: "Video Village 24-Inch Monitor Glow",
+          group: "emissive",
+          kind: "areaAimed",
+          localPos: [-0.42, 1.42, 0.0],
+          localTarget: [-1.60, 1.32, 0.0],
+          width: 0.52,
+          height: 0.32,
+          range: 4.5,
+          radiance: [2.2, 3.8, 6.4],
+        },
+      ],
+    },
+    {
+      id: "c1_grip_pack",
+      name: "StudioKit Apple-Boxes, Sandbag & Cable Coil",
+      category: "prop",
+      castShadows: true,
+      translation: [-5.65, 0.0, 5.85],
+      yawRad: 24.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.25, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.GripAppleBoxPack,
+      attachedLights: [],
+    },
+  ];
 
   // 5. Vehicles (Exact 3 vehicles from Lobby1CycloramaLevel.cpp)
   const heroBrake = materials.registerCaliperPaint("HeroCrimsonCaliper", SrgbHexToLinearRgb(0xb81d24));
@@ -532,6 +625,7 @@ export function buildLobby1Cyclorama(lampSockets) {
     exposureEv: 0.18,
     materials,
     ...built,
+    movableProps,
     vehicles,
     luminaires,
     cameraPresets: [
@@ -571,19 +665,7 @@ export function buildLobby2ForestStage(lampSockets) {
     buildCeilingTrussSurface({ spanWidth: 26.0, spanDepth: 22.0, ceilingHeight: 7.25, ribCount: 14, trussGrid: true }, {}, [0.0, 0.0, -0.8])
   );
 
-  // 2. Studio Wind Fan (Blower)
-  {
-    const fanBase = [-5.25, 0.0, 1.65];
-    const aimFan = computeHtmlAimAngles([fanBase[0], 1.28, fanBase[2]], heroAim);
-    builder.addMesh(
-      "Studio Wind Fan (Blower)",
-      "prop",
-      true,
-      buildStudioFanSurface({ standHeight: 1.28, fanRadius: 0.52, tiltDeg: -4.0 }, { yawDeg: aimFan.yawDeg }, fanBase)
-    );
-  }
-
-  // 3. Lighting Rigs + Emissive Forest LED Volume Panels
+  // 2. Emissive Forest LED Volume Panels + Gizmo-Movable StudioKit Set Fans, Rigs & Video Village
   const luminaires = [
     // Backlit 12.4m x 6.2m Forest LED Volume Screen at Z = -5.63m (3 contiguous emerald/canopy panels casting huge green emissive shadows!)
     makeAimedAreaQuadLight({
@@ -618,91 +700,188 @@ export function buildLobby2ForestStage(lampSockets) {
     }),
   ];
 
-  // Overhead Softbox Bank (6.4 x 3.8 m)
-  builder.addMesh(
-    "Overhead Softbox Bank",
-    "luminaire_shell",
-    false,
-    buildLightFixtureSurface({ fixtureStyle: "Overhead Softbox", apertureWidth: 6.4, apertureHeight: 3.8, housingDepth: 0.30 }, {}, [0.0, 4.42, -0.45])
-  );
-  luminaires.push(
-    makeAimedAreaQuadLight({
-      id: "l2_overhead_softbox",
-      name: "Overhead Softbox Area Light (6.4x3.8m)",
-      group: "studio",
-      center: [0.0, 4.18, -0.45],
-      aimTarget: heroAim,
-      width: 6.4,
-      height: 3.8,
-      radiance: [3.10, 3.35, 3.55],
-    }),
-    makeAimedPhotometricLight({
-      id: "l2_sun_fresnel",
-      name: "Key Sun Fresnel IES Light (3450K)",
-      group: "studio",
-      position: [-4.75, 2.70, 1.45],
-      aimTarget: heroAim,
-      intensityRgb: [76.0, 56.0, 34.0],
-      range: 24.0,
-      lensRadius: 0.18,
-      profileId: IesProfileId.StudioFresnel,
-    }),
-    makeAimedAreaQuadLight({
-      id: "l2_umbrella_fill",
-      name: "Umbrella Bounce Area Light",
-      group: "studio",
-      center: [4.85, 2.35, 2.15],
-      aimTarget: heroAim,
-      width: 1.55,
-      height: 1.55,
-      radiance: [4.2, 4.65, 4.95],
-    }),
-    makeAimedAreaQuadLight({
-      id: "l2_rim_led",
-      name: "Canopy Edge Rim LED Light",
-      group: "emissive",
-      center: [-4.95, 2.75, -2.55],
-      aimTarget: heroAim,
-      width: 1.05,
-      height: 0.62,
-      radiance: [6.8, 7.8, 9.2],
-    }),
-    makeAimedPhotometricLight({
-      id: "l2_accent_strobe",
-      name: "Warm Sun-Rim Backlight IES (3250K)",
-      group: "studio",
-      position: [5.05, 2.65, -2.25],
-      aimTarget: heroAim,
-      intensityRgb: [62.0, 44.0, 26.5],
-      range: 22.0,
-      lensRadius: 0.18,
-      profileId: IesProfileId.FocusedSunStrobe,
-    })
+  const forestSoftboxMesh = buildLightFixtureSurface(
+    { fixtureStyle: "Overhead Softbox", apertureWidth: 6.4, apertureHeight: 3.8, housingDepth: 0.30 },
+    {},
+    [0.0, 0.0, 0.0]
   );
 
-  // Physical stands for the stage key & rim lights so thin legs cast woodland shadows
-  {
-    const keyBase = [-4.75, 0.0, 1.45];
-    const tp = { standHeight: 2.10, columnLift: 0.42, legSpreadDeg: 27.0, tubeRadius: 0.017, legSegments: 3, spreader: true, casters: true, floorMat: false, powerCable: true };
-    const aim = computeHtmlAimAngles([keyBase[0], 2.60, keyBase[2]], heroAim);
-    tp.headTiltDeg = aim.pitchDeg;
-    builder.addMesh("Sun Fresnel Stand", "thin_prop", true, buildTripodSurface(tp, { yawDeg: aim.yawDeg }, keyBase));
-    builder.addMesh("Sun Fresnel Housing", "luminaire_shell", false, buildLightFixtureSurface({ fixtureStyle: "Barn-Door Fresnel", apertureWidth: 0.50, apertureHeight: 0.50, housingDepth: 0.42, yokeTiltDeg: aim.pitchDeg }, { yawDeg: aim.yawDeg }, [-4.75, 2.60, 1.45]));
-  }
-
-  // 4. Crew Props
-  builder.addMesh(
-    "Tether Workstation & Desk",
-    "prop",
-    true,
-    buildWorkstationSurface({ deskWidth: 1.48, deskDepth: 0.72, deskHeight: 0.78, hasDesk: true, flightCases: true, coiledCables: true }, { yawDeg: -28.0 }, [6.4, 0.0, 6.85])
-  );
-  builder.addMesh(
-    "Grip Cases & Cables",
-    "prop",
-    true,
-    buildWorkstationSurface({ deskWidth: 1.0, deskDepth: 0.55, deskHeight: 0.65, hasDesk: false, flightCases: true, coiledCables: true }, { yawDeg: 22.0 }, [-6.8, 0.0, 6.55])
-  );
+  const movableProps = [
+    {
+      id: "c2_overhead_softbox",
+      name: "Overhead Softbox & StudioKit Truss (6.4×3.8m)",
+      category: "softbox",
+      castShadows: false,
+      translation: [0.0, 4.42, -0.45],
+      yawRad: 0.0,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.15, 0.0],
+      extraMesh: forestSoftboxMesh,
+      studioKitRig: STUDIO_KIT_RIGS.TwinTrussRiggingBar,
+      kitOffset: [0.0, 0.34, 0.0],
+      attachedLights: [
+        {
+          id: "l2_overhead_softbox",
+          name: "Overhead Softbox Area Light (6.4×3.8m)",
+          group: "studio",
+          kind: "areaDown",
+          localPos: [0.0, -0.22, 0.0],
+          width: 6.4,
+          depth: 3.8,
+          range: 20.0,
+          radiance: [3.10, 3.35, 3.55],
+        },
+      ],
+    },
+    {
+      id: "c2_drum_wind_fan",
+      name: "StudioKit Large Drum Set Wind Machine",
+      category: "prop",
+      castShadows: true,
+      translation: [-5.25, 0.0, 1.65],
+      yawRad: aimStudioKitYawRad([-5.25, 0.0, 1.65], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.72, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.LargeDrumSetFan,
+      attachedLights: [],
+    },
+    {
+      id: "c2_pedestal_fan",
+      name: "StudioKit Pedestal Set Wind Fan",
+      category: "prop",
+      castShadows: true,
+      translation: [-3.95, 0.0, 3.15],
+      yawRad: aimStudioKitYawRad([-3.95, 0.0, 3.15], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.05, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.PedestalSetFan,
+      attachedLights: [],
+    },
+    {
+      id: "c2_sun_fresnel",
+      name: "StudioKit Warm Sun COB Fresnel",
+      category: "fixture",
+      castShadows: true,
+      translation: [-4.75, 0.0, 1.45],
+      yawRad: aimStudioKitYawRad([-4.75, 0.0, 1.45], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.CobMonolightFresnel,
+      attachedLights: [
+        {
+          id: "l2_sun_fresnel",
+          name: "Key Sun Fresnel IES Light (3450K)",
+          group: "studio",
+          kind: "iesAimed",
+          localPos: [0.58, 1.56, 0.0],
+          localTarget: [5.10, 1.10, 0.0],
+          iesProfileId: IesProfileId.StudioFresnel,
+          sourceRadius: 0.18,
+          range: 24.0,
+          intensity: [76.0, 56.0, 34.0],
+        },
+      ],
+    },
+    {
+      id: "c2_parabolic_fill",
+      name: "StudioKit Parabolic Fill Softbox",
+      category: "fixture",
+      castShadows: true,
+      translation: [4.85, 0.0, 2.15],
+      yawRad: aimStudioKitYawRad([4.85, 0.0, 2.15], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.ParabolicSoftbox,
+      attachedLights: [
+        {
+          id: "l2_umbrella_fill",
+          name: "Parabolic Bounce Area Light",
+          group: "studio",
+          kind: "areaAimed",
+          localPos: [0.90, 1.54, 0.0],
+          localTarget: [5.40, 1.10, 0.0],
+          width: 1.45,
+          height: 1.45,
+          range: 20.0,
+          radiance: [4.2, 4.65, 4.95],
+        },
+      ],
+    },
+    {
+      id: "c2_canopy_rim_led",
+      name: "StudioKit Canopy Edge Rim LED",
+      category: "fixture",
+      castShadows: true,
+      translation: [-4.95, 0.0, -2.55],
+      yawRad: aimStudioKitYawRad([-4.95, 0.0, -2.55], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.LedPanel,
+      attachedLights: [
+        {
+          id: "l2_rim_led",
+          name: "Canopy Edge Rim LED Light",
+          group: "emissive",
+          kind: "areaAimed",
+          localPos: [0.54, 1.54, 0.0],
+          localTarget: [5.40, 1.10, 0.0],
+          width: 1.05,
+          height: 0.62,
+          range: 18.0,
+          radiance: [6.8, 7.8, 9.2],
+        },
+      ],
+    },
+    {
+      id: "c2_warm_backlight",
+      name: "StudioKit Warm Sun-Rim Ellipsoidal Spot",
+      category: "fixture",
+      castShadows: true,
+      translation: [5.05, 0.0, -2.25],
+      yawRad: aimStudioKitYawRad([5.05, 0.0, -2.25], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.45, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.EllipsoidalSpot,
+      attachedLights: [
+        {
+          id: "l2_accent_strobe",
+          name: "Warm Sun-Rim Backlight IES (3250K)",
+          group: "studio",
+          kind: "iesAimed",
+          localPos: [0.50, 1.62, 0.0],
+          localTarget: [5.40, 1.10, 0.0],
+          iesProfileId: IesProfileId.FocusedSunStrobe,
+          sourceRadius: 0.18,
+          range: 22.0,
+          intensity: [62.0, 44.0, 26.5],
+        },
+      ],
+    },
+    {
+      id: "c2_video_village",
+      name: "StudioKit Video Village Monitor Cart",
+      category: "workstation",
+      castShadows: true,
+      translation: [6.40, 0.0, 6.85],
+      yawRad: aimStudioKitYawRad([6.40, 0.0, 6.85], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.95, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.VideoVillageCart,
+      attachedLights: [],
+    },
+    {
+      id: "c2_cinema_camera",
+      name: "StudioKit Production Cinema Camera & Tripod",
+      category: "tripod",
+      castShadows: true,
+      translation: [-2.85, 0.0, 6.35],
+      yawRad: aimStudioKitYawRad([-2.85, 0.0, 6.35], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.15, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.TripodProductionCamera,
+      attachedLights: [],
+    },
+  ];
 
   // 5. 4 Vehicles (Exact from Lobby2ForestStageLevel.cpp)
   const sageBrake = materials.registerCaliperPaint("SageCaliper", SrgbHexToLinearRgb(0x8c9c7a));
@@ -770,6 +949,7 @@ export function buildLobby2ForestStage(lampSockets) {
     exposureEv: 0.25,
     materials,
     ...built,
+    movableProps,
     vehicles,
     luminaires,
     cameraPresets: [
@@ -803,26 +983,147 @@ export function buildLobby3RacingGarage(lampSockets) {
     buildGarageShellSurface({ garageWidth: 22.0, garageDepth: 18.0, garageHeight: 7.15, showMezzanine: true, showLinearLeds: true }, {}, [0.0, 0.0, 0.0])
   );
   builder.addMesh(
-    "Hydraulic 4-Post Car Lift (Y=2.12m)",
-    "thin_prop",
-    true,
-    buildCarLiftSurface({ liftHeight: 2.12, postHeight: 3.85 }, { yawDeg: 90.0 }, [-5.55, 0.0, -1.55])
-  );
-  builder.addMesh(
     "Polished Concrete Pit Floor",
     "architecture",
     false,
     buildTiledFloorSurface({ floorWidth: 44.0, floorDepth: 24.8, tilePitch: 2.2, checkerTiles: true }, {}, [0.0, 0.0, 6.2])
   );
 
-  // 2. Mechanics Equipment & Serpentine Hoses
-  builder.addMesh("Double-Bank Cherry-Red Tool Chest", "prop", true, buildGaragePropsSurface({ propVariant: "tool-chest" }, { yawDeg: -85.0 }, [7.10, 0.0, -2.40]));
-  builder.addMesh("Rolling Cherry-Red Tool Cart", "prop", true, buildGaragePropsSurface({ propVariant: "tool-cart" }, { yawDeg: -32.0 }, [5.35, 0.0, 2.20]));
-  builder.addMesh("Mechanic's Workbench & Pegboard", "prop", true, buildGaragePropsSurface({ propVariant: "workbench" }, { yawDeg: -90.0 }, [9.75, 0.0, -0.35]));
-  builder.addMesh("Air Compressor & Welding Cart", "prop", true, buildGaragePropsSurface({ propVariant: "air-compressor" }, { yawDeg: 90.0 }, [-9.65, 0.0, 3.85]));
-  builder.addMesh("Racing Slick Tire Rack & Jack", "prop", true, buildGaragePropsSurface({ propVariant: "tire-rack" }, { yawDeg: 0.0 }, [4.05, 0.0, -4.55]));
-  builder.addMesh("Diagnostic Telemetry Cabinet", "prop", true, buildGaragePropsSurface({ propVariant: "diag-cabinet" }, { yawDeg: 18.0 }, [-1.55, 0.0, -4.65]));
-  builder.addMesh("Floor Air Hoses & Cable Ramp", "thin_prop", true, buildGarageCablesSurface({ cableSpan: 11.5 }, {}, [0.0, 0.0, 0.0]));
+  // 2. Gizmo-Movable StudioKit Pit Garage Equipment (Rotary Two-Post Lift, Workbench, Rolling Tool Cabinets, Tyre Carousel, Floor Jack, Gas Trolley, Fans & Cones)
+  const garageMovableProps = [
+    {
+      id: "c3_two_post_lift",
+      name: "StudioKit Rotary Two-Post Vehicle Lift",
+      category: "prop",
+      castShadows: true,
+      translation: [-5.55, 0.0, -1.55],
+      yawRad: 0.0,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.65, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.TwoPostVehicleLift,
+      attachedLights: [],
+    },
+    {
+      id: "c3_workbench",
+      name: "StudioKit Mechanic Workbench & Vice",
+      category: "workstation",
+      castShadows: true,
+      translation: [9.55, 0.0, -0.35],
+      yawRad: -90.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.55, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.Workbench,
+      attachedLights: [],
+    },
+    {
+      id: "c3_tool_cabinet_a",
+      name: "StudioKit Rolling Tool Cabinet · Main Bay",
+      category: "prop",
+      castShadows: true,
+      translation: [7.10, 0.0, -2.40],
+      yawRad: -85.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.55, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.RollingToolCabinet,
+      attachedLights: [],
+    },
+    {
+      id: "c3_tool_cabinet_b",
+      name: "StudioKit Rolling Tool Cabinet · Pit Apron",
+      category: "prop",
+      castShadows: true,
+      translation: [5.35, 0.0, 2.20],
+      yawRad: -32.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.55, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.RollingToolCabinet,
+      attachedLights: [],
+    },
+    {
+      id: "c3_tyre_carousel",
+      name: "StudioKit Racing Slick Tyre Carousel Rack",
+      category: "prop",
+      castShadows: true,
+      translation: [4.05, 0.0, -4.55],
+      yawRad: 0.0,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.15, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.TyreCarouselRack,
+      attachedLights: [],
+    },
+    {
+      id: "c3_floor_jack",
+      name: "StudioKit Low-Profile Hydraulic Floor Jack",
+      category: "prop",
+      castShadows: true,
+      translation: [2.35, 0.0, 1.55],
+      yawRad: 148.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.25, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.HydraulicFloorJack,
+      attachedLights: [],
+    },
+    {
+      id: "c3_gas_trolley",
+      name: "StudioKit Twin-Bottle Welding Gas Trolley",
+      category: "prop",
+      castShadows: true,
+      translation: [-9.45, 0.0, 3.65],
+      yawRad: 72.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.72, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.GasCylinderTrolley,
+      attachedLights: [],
+    },
+    {
+      id: "c3_telemetry_cart",
+      name: "StudioKit Pit Telemetry Monitor Cart",
+      category: "workstation",
+      castShadows: true,
+      translation: [-1.55, 0.0, -4.55],
+      yawRad: aimStudioKitYawRad([-1.55, 0.0, -4.55], [-2.55, 0.0, -9.5]),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.95, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.VideoVillageCart,
+      attachedLights: [],
+    },
+    {
+      id: "c3_floor_blower",
+      name: "StudioKit Pit Brake-Cooling Turbo Fan",
+      category: "prop",
+      castShadows: true,
+      translation: [-2.15, 0.0, 2.05],
+      yawRad: aimStudioKitYawRad([-2.15, 0.0, 2.05], heroAim),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.40, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.FloorTurboFan,
+      attachedLights: [],
+    },
+    {
+      id: "c3_pylon_left",
+      name: "StudioKit Pit Lane Racing Pylon · Left",
+      category: "prop",
+      castShadows: true,
+      translation: [-7.25, 0.0, -5.85],
+      yawRad: 0.0,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.RacingPylon,
+      attachedLights: [],
+    },
+    {
+      id: "c3_pylon_right",
+      name: "StudioKit Pit Lane Warning Cone · Right",
+      category: "prop",
+      castShadows: true,
+      translation: [-1.15, 0.0, -5.85],
+      yawRad: 18.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.WarningCone,
+      attachedLights: [],
+    },
+  ];
 
   // 3. Unified Emissive & Direct Luminaires
   const luminaires = [];
@@ -958,9 +1259,9 @@ export function buildLobby3RacingGarage(lampSockets) {
       driveable: false,
     },
     {
-      name: "Track Coupe · Elevated on Hydraulic Lift (Y=2.12m)",
+      name: "Track Coupe · Elevated on Rotary Two-Post Lift (Y=1.06m)",
       isVehicle: true,
-      translation: [-5.55, 2.12, -1.55],
+      translation: [-5.55, 1.06, -1.55],
       yawRad: 90.0 * DegToRad,
       scale: 0.74,
       bodyPaintSlot: obsidianPaint,
@@ -978,7 +1279,7 @@ export function buildLobby3RacingGarage(lampSockets) {
   return {
     id: 5,
     title: "Classic 3: Racing Pit Garage",
-    subtitle: "9 Emissive Linear LED Bars, Open Pit Archway to 150m FIA Circuit, Hydraulic Lift (Y=2.12m) & 4 Cars",
+    subtitle: "9 Emissive Linear LED Bars, Open Pit Archway to 150m FIA Circuit, StudioKit Two-Post Lift, Tyre Carousel & 4 Cars",
     worldBounds: { min: [-22.0, -0.4, -18.0], max: [22.0, 7.6, 19.5] },
     skyAmbientTop: [0.18, 0.24, 0.36],
     skyAmbientGround: [0.045, 0.050, 0.055],
@@ -986,7 +1287,7 @@ export function buildLobby3RacingGarage(lampSockets) {
     exposureEv: 0.15,
     materials,
     ...built,
-    movableProps: [],
+    movableProps: garageMovableProps,
     vehicles,
     luminaires,
     cameraPresets: [
@@ -1142,6 +1443,7 @@ export function syncLobbyDynamicLuminaires(lobby, lampSockets) {
 
 function finalizeEntityDefaults(lobby, lampSockets) {
   lobby.movableProps = (lobby.movableProps || []).map((p, idx) => ({
+    ...p,
     id: p.id || `prop_${idx}`,
     name: p.name,
     category: p.category || "prop",
@@ -1157,7 +1459,7 @@ function finalizeEntityDefaults(lobby, lampSockets) {
     hidden: !!p.hidden,
     gizmoPivotLocal: p.gizmoPivotLocal || [0.0, 0.65, 0.0],
     attachedLights: p.attachedLights || [],
-    mesh: p.mesh,
+    mesh: p.mesh || null,
   }));
   lobby.vehicles = (lobby.vehicles || []).map((v, idx) => ({
     ...v,
@@ -1168,7 +1470,7 @@ function finalizeEntityDefaults(lobby, lampSockets) {
     initialScale: v.scale ?? 1.0,
     gizmoPivotLocal: v.gizmoPivotLocal || [0.0, 0.68, 0.0],
   }));
-  lobby.staticLuminaires = [...(lobby.luminaires || [])];
+  lobby.staticLuminaires = (lobby.luminaires || []).filter((l) => l.group !== "vehicle");
   syncLobbyDynamicLuminaires(lobby, lampSockets);
   return lobby;
 }
@@ -1251,7 +1553,7 @@ export function buildStudio1EditorialBts(lampSockets) {
     catwalk: false,
   }));
 
-  // Movable Studio Props & Rigs (every single one pickable & gizmo-manipulable!)
+  // Movable StudioKit CAD Props & Overhead Silk Lightbox (every single one pickable & 3D-gizmo-manipulable!)
   const overheadSilkMesh = buildArchitecturalSilkLightboxSurface({
     width: 9.8,
     depth: 4.6,
@@ -1261,89 +1563,24 @@ export function buildStudio1EditorialBts(lampSockets) {
     diffuserMat: silkDiffuserSlot,
   });
 
-  // Foreground Left Cinema Tripod + Matte-Box Camera (frames left side of Photo 1!)
-  const fgCamParams = { standHeight: 1.56, columnLift: 0.24, legSpreadDeg: 27, tubeRadius: 0.017, spreader: true, headTiltDeg: 4 };
-  const fgCamMountY = computeTripodMountHeight(fgCamParams);
-  const fgTripodAndCam = mergeLocalMeshes([
-    buildTripodSurface(fgCamParams),
-    buildCinemaCameraSurface(
-      { bodyLength: 0.34, lensLength: 0.24, matteBoxWidth: 0.26, topHandle: true, monitorTiltDeg: 18 },
-      {},
-      [0, fgCamMountY + 0.02, 0]
-    ),
-  ]);
-
-  // Foreground Left Pelican / Ballast Cases
-  const leftCasesMesh = buildGaragePropsSurface({
-    includeChest: false,
-    includeTires: false,
-    includeExtinguisher: false,
-    includeCones: false,
-    includeCases: true,
-  });
-
-  // Left Cove Square LED Barn-Door Rig on C-Stand
-  const ledStandParams = { standHeight: 1.72, columnLift: 0.32, legSpreadDeg: 25, tubeRadius: 0.016, spreader: true, powerCable: true, headTiltDeg: 12 };
-  const ledMountY = computeTripodMountHeight(ledStandParams);
-  const leftLedRigMesh = mergeLocalMeshes([
-    buildTripodSurface(ledStandParams),
-    buildLightFixtureSurface(
-      { fixtureStyle: "LED Flat Panel", apertureWidth: 0.68, apertureHeight: 0.62, housingDepth: 0.14, yokeTiltDeg: 12, barnDoorFlare: 36 },
-      {},
-      [0, ledMountY, 0]
-    ),
-  ]);
-
-  // Right Cove Wheeled Fresnel Spot on Rolling Stand
-  const rightFresnelParams = { standHeight: 1.48, columnLift: 0.28, legSpreadDeg: 25, tubeRadius: 0.016, casters: true, spreader: true, powerCable: true, headTiltDeg: 8 };
-  const rightFresnelMountY = computeTripodMountHeight(rightFresnelParams);
-  const rightFresnelRigMesh = mergeLocalMeshes([
-    buildTripodSurface(rightFresnelParams),
-    buildLightFixtureSurface(
-      { fixtureStyle: "Barn-Door Fresnel", apertureWidth: 0.44, apertureHeight: 0.44, housingDepth: 0.36, yokeTiltDeg: 8, barnDoorFlare: 34 },
-      {},
-      [0, rightFresnelMountY, 0]
-    ),
-  ]);
-
-  // Foreground Right Hairpin-Leg Tethering Desk + Glowing Laptop (signature foreground right element in Photo 1!)
-  const tetherDeskMesh = buildWorkstationSurface({
-    deskWidth: 1.24,
-    deskDepth: 0.66,
-    deskHeight: 0.76,
-    screenOpenDeg: 110,
-    includeChair: false,
-    flightCase: false,
-    coffeeMug: true,
-  });
-
-  // Right Dual Strobe / Octabox Stand
-  const rightStrobeParams = { standHeight: 1.62, columnLift: 0.34, legSpreadDeg: 24, tubeRadius: 0.015, spreader: true, powerCable: true, headTiltDeg: 10 };
-  const rightStrobeMountY = computeTripodMountHeight(rightStrobeParams);
-  const rightStrobeMesh = mergeLocalMeshes([
-    buildTripodSurface(rightStrobeParams),
-    buildLightFixtureSurface(
-      { fixtureStyle: "Octabox Softbox", apertureWidth: 0.92, apertureHeight: 0.92, housingDepth: 0.34, yokeTiltDeg: 10 },
-      {},
-      [0, rightStrobeMountY, 0]
-    ),
-  ]);
-
   const silkNeutral = BlackbodyKelvinToLinearRgb(5650);
   const coolRim     = BlackbodyKelvinToLinearRgb(6100);
   const keyWarm     = BlackbodyKelvinToLinearRgb(5350);
+  const heroTargetS1 = [0.05, 0.82, -0.32];
 
   const movableProps = [
     {
       id: "s1_overhead_silk",
-      name: "Overhead Silk Lightbox (9.8×4.6m)",
+      name: "Overhead Silk Lightbox & StudioKit Truss (9.8×4.6m)",
       category: "softbox",
       castShadows: false, // emissive silk casts area illumination without self-occluding its own quad!
       translation: [0.0, 3.82, -0.25],
       yawRad: 0.0,
       scale: 1.0,
       gizmoPivotLocal: [0.0, 0.06, 0.0],
-      mesh: overheadSilkMesh,
+      extraMesh: overheadSilkMesh,
+      studioKitRig: STUDIO_KIT_RIGS.TwinTrussRiggingBar,
+      kitOffset: [0.0, 0.14, 0.0],
       attachedLights: [
         {
           id: "s1_silk_down",
@@ -1374,37 +1611,37 @@ export function buildStudio1EditorialBts(lampSockets) {
     },
     {
       id: "s1_fg_camera",
-      name: "BTS Cinema Tripod & Matte-Box",
+      name: "StudioKit Production Cinema Camera & Fluid Tripod",
       category: "tripod",
       castShadows: true,
       translation: [-2.05, 0.0, 4.18],
-      yawRad: 26.0 * DegToRad,
+      yawRad: aimStudioKitYawRad([-2.05, 0.0, 4.18], heroTargetS1),
       scale: 1.0,
       gizmoPivotLocal: [0.0, 1.15, 0.0],
-      mesh: fgTripodAndCam,
+      studioKitRig: STUDIO_KIT_RIGS.TripodProductionCamera,
       attachedLights: [],
     },
     {
       id: "s1_tether_desk",
-      name: "Tethering Desk & Capture Laptop",
+      name: "StudioKit Video Village Monitor Cart",
       category: "workstation",
       castShadows: true,
       translation: [2.15, 0.0, 4.05],
-      yawRad: -158.0 * DegToRad,
+      yawRad: aimStudioKitYawRad([2.15, 0.0, 4.05], heroTargetS1),
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.76, 0.0],
-      mesh: tetherDeskMesh,
+      gizmoPivotLocal: [0.0, 0.95, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.VideoVillageCart,
       attachedLights: [
         {
           id: "s1_laptop_glow",
-          name: "Capture Laptop Display Glow",
+          name: "Video Village 24-Inch Monitor Glow",
           group: "practical",
           kind: "areaAimed",
-          localPos: [-0.14, 0.90, -0.14],
-          localTarget: [-0.14, 0.85, 0.65],
-          width: 0.34,
-          height: 0.22,
-          range: 3.4,
+          localPos: [-0.42, 1.42, 0.0],
+          localTarget: [-1.55, 1.32, 0.0],
+          width: 0.52,
+          height: 0.32,
+          range: 4.2,
           radiance: [1.8, 3.2, 5.8],
           twoSided: false,
         },
@@ -1412,22 +1649,22 @@ export function buildStudio1EditorialBts(lampSockets) {
     },
     {
       id: "s1_left_led_stand",
-      name: "Left Cove Barn-Door LED Panel",
+      name: "StudioKit Barn-Door Bi-Color LED Panel",
       category: "fixture",
       castShadows: true,
-      translation: [-5.35, 0.015, -1.15],
-      yawRad: 72.0 * DegToRad,
+      translation: [-5.15, 0.015, -1.15],
+      yawRad: aimStudioKitYawRad([-5.15, 0.015, -1.15], heroTargetS1),
       scale: 1.0,
       gizmoPivotLocal: [0.0, 1.35, 0.0],
-      mesh: leftLedRigMesh,
+      studioKitRig: STUDIO_KIT_RIGS.LedPanel,
       attachedLights: [
         {
           id: "s1_left_led_light",
           name: "Left LED Rear-Quarter Rim (6100K)",
           group: "key",
           kind: "areaAimed",
-          localPos: [0.0, ledMountY + 0.12, 0.22],
-          localTarget: [0.0, ledMountY - 0.55, 4.5],
+          localPos: [0.54, 1.54, 0.0],
+          localTarget: [5.25, 0.85, 0.0],
           width: 0.68,
           height: 0.62,
           range: 16.0,
@@ -1438,22 +1675,22 @@ export function buildStudio1EditorialBts(lampSockets) {
     },
     {
       id: "s1_right_fresnel",
-      name: "Right Wheeled Barn-Door Fresnel",
+      name: "StudioKit 2kW Stepped-Lens Fresnel Spot",
       category: "fixture",
       castShadows: true,
       translation: [4.25, 0.015, -1.45],
-      yawRad: -70.0 * DegToRad,
+      yawRad: aimStudioKitYawRad([4.25, 0.015, -1.45], heroTargetS1),
       scale: 1.0,
       gizmoPivotLocal: [0.0, 1.25, 0.0],
-      mesh: rightFresnelRigMesh,
+      studioKitRig: STUDIO_KIT_RIGS.FresnelSpot,
       attachedLights: [
         {
           id: "s1_right_fresnel_ies",
           name: "Right Fresnel Nose Accent (5350K)",
           group: "key",
           kind: "iesAimed",
-          localPos: [0.0, rightFresnelMountY + 0.14, 0.26],
-          localTarget: [0.0, rightFresnelMountY - 0.35, 4.4],
+          localPos: [0.58, 1.54, 0.0],
+          localTarget: [4.40, 0.85, 0.0],
           iesProfileId: IesProfileId.StudioFresnelSpot,
           outerConeDeg: 34.0,
           innerConeDeg: 18.0,
@@ -1465,24 +1702,24 @@ export function buildStudio1EditorialBts(lampSockets) {
     },
     {
       id: "s1_right_strobe",
-      name: "Right Foreground Octabox Stand",
+      name: "StudioKit Deep Parabolic Softbox",
       category: "fixture",
       castShadows: true,
       translation: [3.65, 0.0, 2.05],
-      yawRad: -116.0 * DegToRad,
+      yawRad: aimStudioKitYawRad([3.65, 0.0, 2.05], heroTargetS1),
       scale: 1.0,
       gizmoPivotLocal: [0.0, 1.35, 0.0],
-      mesh: rightStrobeMesh,
+      studioKitRig: STUDIO_KIT_RIGS.ParabolicSoftbox,
       attachedLights: [
         {
           id: "s1_right_strobe_fill",
-          name: "Right Foreground Octabox Fill",
+          name: "Right Parabolic Softbox Fill",
           group: "rig",
           kind: "areaAimed",
-          localPos: [0.0, rightStrobeMountY + 0.10, 0.28],
-          localTarget: [0.0, rightStrobeMountY - 0.45, 4.2],
-          width: 0.88,
-          height: 0.88,
+          localPos: [0.90, 1.54, 0.0],
+          localTarget: [4.30, 0.85, 0.0],
+          width: 0.96,
+          height: 0.96,
           range: 14.0,
           radiance: scaleRgb(silkNeutral, 4.8),
           twoSided: false,
@@ -1490,15 +1727,27 @@ export function buildStudio1EditorialBts(lampSockets) {
       ],
     },
     {
-      id: "s1_flight_cases",
-      name: "Foreground Pelican & Ballast Cases",
+      id: "s1_cstand_flag",
+      name: "StudioKit 40-Inch C-Stand & Cutter Flag",
       category: "prop",
       castShadows: true,
-      translation: [-3.95, 0.0, 3.65],
+      translation: [-3.95, 0.0, 1.95],
+      yawRad: aimStudioKitYawRad([-3.95, 0.0, 1.95], heroTargetS1),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.25, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.CStandCutterFlag,
+      attachedLights: [],
+    },
+    {
+      id: "s1_flight_cases",
+      name: "StudioKit Apple-Boxes, Sandbag & Cable Coil",
+      category: "prop",
+      castShadows: true,
+      translation: [-3.65, 0.0, 3.85],
       yawRad: 18.0 * DegToRad,
       scale: 1.0,
-      gizmoPivotLocal: [0.6, 0.35, 0.0],
-      mesh: leftCasesMesh,
+      gizmoPivotLocal: [0.0, 0.25, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.GripAppleBoxPack,
       attachedLights: [],
     },
   ];
@@ -1640,34 +1889,23 @@ export function buildStudio2SymmetricalBounceHmi(lampSockets) {
     diffuserMat: spaceSilkSlot,
   });
 
-  const bounceRigMesh = buildBounceBoardFloodRigSurface({
-    boardWidth: 2.45,
-    boardLength: 1.85,
-    tiltDeg: 38.0,
-    boardMat: bounceBoardWhiteSlot,
-  });
-
-  const arriHmiMesh = buildArriHmiStandSurface({
-    standHeight: 1.92,
-    columnLift: 0.44,
-    headPitchDeg: 10.0,
-    blueMat: arriAnodizedBlueSlot,
-  });
-
   const daylight5600 = BlackbodyKelvinToLinearRgb(5600);
   const bounce5400   = BlackbodyKelvinToLinearRgb(5450);
+  const heroTargetS2 = [0.0, 0.78, -0.42];
 
   const movableProps = [
     {
       id: "s2_space_silk",
-      name: "Full-Span Overhead Space Silk (11.2×5.4m)",
+      name: "Full-Span Space Silk & StudioKit Truss (11.2×5.4m)",
       category: "softbox",
       castShadows: false,
       translation: [0.0, 4.02, -0.35],
       yawRad: 0.0,
       scale: 1.0,
       gizmoPivotLocal: [0.0, 0.12, 0.0],
-      mesh: spaceSilkMesh,
+      extraMesh: spaceSilkMesh,
+      studioKitRig: STUDIO_KIT_RIGS.TwinTrussRiggingBar,
+      kitOffset: [0.0, 0.28, 0.0],
       attachedLights: [
         {
           id: "s2_silk_down",
@@ -1698,24 +1936,24 @@ export function buildStudio2SymmetricalBounceHmi(lampSockets) {
     },
     {
       id: "s2_left_bounce_rig",
-      name: "Left Angled Bounce Board & Dual Floor Floods",
+      name: "StudioKit Left Rectangular Softbox Bank",
       category: "fixture",
       castShadows: true,
       translation: [-4.25, 0.015, 1.05],
-      yawRad: 62.0 * DegToRad,
+      yawRad: aimStudioKitYawRad([-4.25, 0.015, 1.05], heroTargetS2),
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.65, 0.0],
-      mesh: bounceRigMesh,
+      gizmoPivotLocal: [0.0, 1.25, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.RectangularSoftbox,
       attachedLights: [
         {
           id: "s2_left_bounce_quad",
-          name: "Left Angled Poly Bounce Fill (2.4×1.8m)",
+          name: "Left Rectangular Softbox Fill",
           group: "key",
           kind: "areaAimed",
-          localPos: [0.0, 0.68, 0.25],
-          localTarget: [0.0, 0.62, 4.2],
-          width: 2.35,
-          height: 1.45,
+          localPos: [0.68, 1.48, 0.0],
+          localTarget: [4.40, 0.78, 0.0],
+          width: 2.05,
+          height: 1.35,
           range: 16.0,
           radiance: scaleRgb(bounce5400, 4.65),
           twoSided: false,
@@ -1724,24 +1962,24 @@ export function buildStudio2SymmetricalBounceHmi(lampSockets) {
     },
     {
       id: "s2_right_bounce_rig",
-      name: "Right Angled Bounce Board & Dual Floor Floods",
+      name: "StudioKit Right Rectangular Softbox Bank",
       category: "fixture",
       castShadows: true,
       translation: [4.25, 0.015, 1.05],
-      yawRad: -62.0 * DegToRad,
+      yawRad: aimStudioKitYawRad([4.25, 0.015, 1.05], heroTargetS2),
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.65, 0.0],
-      mesh: bounceRigMesh,
+      gizmoPivotLocal: [0.0, 1.25, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.RectangularSoftbox,
       attachedLights: [
         {
           id: "s2_right_bounce_quad",
-          name: "Right Angled Poly Bounce Fill (2.4×1.8m)",
+          name: "Right Rectangular Softbox Fill",
           group: "key",
           kind: "areaAimed",
-          localPos: [0.0, 0.68, 0.25],
-          localTarget: [0.0, 0.62, 4.2],
-          width: 2.35,
-          height: 1.45,
+          localPos: [0.68, 1.48, 0.0],
+          localTarget: [4.40, 0.78, 0.0],
+          width: 2.05,
+          height: 1.35,
           range: 16.0,
           radiance: scaleRgb(bounce5400, 4.65),
           twoSided: false,
@@ -1749,23 +1987,47 @@ export function buildStudio2SymmetricalBounceHmi(lampSockets) {
       ],
     },
     {
+      id: "s2_left_reflector",
+      name: "StudioKit Left 1.1m Silver Round Reflector",
+      category: "fixture",
+      castShadows: true,
+      translation: [-3.35, 0.015, 2.25],
+      yawRad: aimStudioKitYawRad([-3.35, 0.015, 2.25], heroTargetS2),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.RoundReflector,
+      attachedLights: [],
+    },
+    {
+      id: "s2_right_reflector",
+      name: "StudioKit Right 1.1m Silver Round Reflector",
+      category: "fixture",
+      castShadows: true,
+      translation: [3.35, 0.015, 2.25],
+      yawRad: aimStudioKitYawRad([3.35, 0.015, 2.25], heroTargetS2),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.RoundReflector,
+      attachedLights: [],
+    },
+    {
       id: "s2_left_arri_hmi",
-      name: "Left Blue Arri HMI Fresnel Stand",
+      name: "StudioKit Left Blue COB HMI Fresnel Stand",
       category: "fixture",
       castShadows: true,
       translation: [-5.15, 0.015, -1.05],
-      yawRad: 56.0 * DegToRad,
+      yawRad: aimStudioKitYawRad([-5.15, 0.015, -1.05], heroTargetS2),
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.45, 0.0],
-      mesh: arriHmiMesh,
+      gizmoPivotLocal: [0.0, 1.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.CobMonolightFresnel,
       attachedLights: [
         {
           id: "s2_left_hmi_ies",
-          name: "Left Arri 1.8kW HMI Rim & Cove Kick",
+          name: "Left COB 1.8kW HMI Rim & Cove Kick",
           group: "key",
           kind: "iesAimed",
-          localPos: [0.0, 2.55, 0.34],
-          localTarget: [0.0, 1.15, 5.2],
+          localPos: [0.58, 1.56, 0.0],
+          localTarget: [5.20, 0.90, 0.0],
           iesProfileId: IesProfileId.StudioFresnelSpot,
           outerConeDeg: 38.0,
           innerConeDeg: 20.0,
@@ -1777,22 +2039,22 @@ export function buildStudio2SymmetricalBounceHmi(lampSockets) {
     },
     {
       id: "s2_right_arri_hmi",
-      name: "Right Blue Arri HMI Fresnel Stand",
+      name: "StudioKit Right Blue COB HMI Fresnel Stand",
       category: "fixture",
       castShadows: true,
       translation: [5.15, 0.015, -1.05],
-      yawRad: -56.0 * DegToRad,
+      yawRad: aimStudioKitYawRad([5.15, 0.015, -1.05], heroTargetS2),
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.45, 0.0],
-      mesh: arriHmiMesh,
+      gizmoPivotLocal: [0.0, 1.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.CobMonolightFresnel,
       attachedLights: [
         {
           id: "s2_right_hmi_ies",
-          name: "Right Arri 1.8kW HMI Nose & Cove Kick",
+          name: "Right COB 1.8kW HMI Nose & Cove Kick",
           group: "key",
           kind: "iesAimed",
-          localPos: [0.0, 2.55, 0.34],
-          localTarget: [0.0, 1.15, 5.2],
+          localPos: [0.58, 1.56, 0.0],
+          localTarget: [5.20, 0.90, 0.0],
           iesProfileId: IesProfileId.StudioFresnelSpot,
           outerConeDeg: 38.0,
           innerConeDeg: 20.0,
@@ -1801,6 +2063,18 @@ export function buildStudio2SymmetricalBounceHmi(lampSockets) {
           intensity: scaleRgb(daylight5600, 95.0),
         },
       ],
+    },
+    {
+      id: "s2_forecourt_cable",
+      name: "StudioKit Forecourt Cable Coil & Sandbag",
+      category: "prop",
+      castShadows: true,
+      translation: [0.0, 0.0, 5.18],
+      yawRad: 8.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.10, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.ForecourtCableSandbag,
+      attachedLights: [],
     },
   ];
 
@@ -1927,47 +2201,23 @@ export function buildStudio3WarehouseCornerCove(lampSockets) {
     diffuserMat: chamferSilkSlot,
   });
 
-  // Movable Warehouse Studio Rigs outside the cove perimeter (ready to drag onto the stage with the 3D Gizmo!)
-  const dollyCamParams = { standHeight: 1.48, columnLift: 0.22, legSpreadDeg: 26, tubeRadius: 0.017, casters: true, spreader: true, headTiltDeg: 5 };
-  const dollyMountY = computeTripodMountHeight(dollyCamParams);
-  const dollyCameraMesh = mergeLocalMeshes([
-    buildTripodSurface(dollyCamParams),
-    buildCinemaCameraSurface(
-      { bodyLength: 0.34, lensLength: 0.22, matteBoxWidth: 0.25, topHandle: true, monitorTiltDeg: 15 },
-      {},
-      [0, dollyMountY + 0.02, 0]
-    ),
-  ]);
-
-  const cornerSpotMesh = buildArriHmiStandSurface({
-    standHeight: 1.80,
-    columnLift: 0.36,
-    casters: true,
-    headPitchDeg: 12.0,
-  });
-
-  const gafferCartMesh = buildGaragePropsSurface({
-    includeChest: true,
-    includeTires: false,
-    includeExtinguisher: true,
-    includeCones: false,
-    includeCases: true,
-  });
-
   const warmDay5450 = BlackbodyKelvinToLinearRgb(5450);
   const warehouseSkylight = BlackbodyKelvinToLinearRgb(6200);
+  const heroTargetS3 = [0.35, 0.78, -0.45];
 
   const movableProps = [
     {
       id: "s3_chamfer_softbox",
-      name: "Chamfered Overhead Softbox (7.5×4.25m)",
+      name: "Chamfered Overhead Softbox & StudioKit Truss (7.5×4.25m)",
       category: "softbox",
       castShadows: false,
       translation: [0.35, 3.56, -0.45],
       yawRad: -12.0 * DegToRad,
       scale: 1.0,
       gizmoPivotLocal: [0.0, 0.24, 0.0],
-      mesh: chamferSoftboxMesh,
+      extraMesh: chamferSoftboxMesh,
+      studioKitRig: STUDIO_KIT_RIGS.TwinTrussRiggingBar,
+      kitOffset: [0.0, 0.54, 0.0],
       attachedLights: [
         {
           id: "s3_softbox_key",
@@ -1998,22 +2248,22 @@ export function buildStudio3WarehouseCornerCove(lampSockets) {
     },
     {
       id: "s3_wing_kicker_hmi",
-      name: "Warehouse Wing Kicker HMI Stand",
+      name: "StudioKit Ellipsoidal Profile Spot Kicker",
       category: "fixture",
       castShadows: true,
       translation: [-8.65, 0.0, 3.85],
-      yawRad: 112.0 * DegToRad,
+      yawRad: aimStudioKitYawRad([-8.65, 0.0, 3.85], heroTargetS3),
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.35, 0.0],
-      mesh: cornerSpotMesh,
+      gizmoPivotLocal: [0.0, 1.45, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.EllipsoidalSpot,
       attachedLights: [
         {
           id: "s3_wing_kicker_ies",
           name: "Warehouse Wing Rim Kicker (5450K)",
           group: "key",
           kind: "iesAimed",
-          localPos: [0.0, 2.38, 0.34],
-          localTarget: [0.0, 1.05, 6.2],
+          localPos: [0.50, 1.62, 0.0],
+          localTarget: [9.50, 0.85, 0.0],
           iesProfileId: IesProfileId.StudioFresnelSpot,
           outerConeDeg: 36.0,
           innerConeDeg: 18.0,
@@ -2025,26 +2275,50 @@ export function buildStudio3WarehouseCornerCove(lampSockets) {
     },
     {
       id: "s3_dolly_camera",
-      name: "Rolling Cinema Dolly Camera",
+      name: "StudioKit 2m Slider Track & Compact Cinema Camera",
       category: "tripod",
       castShadows: true,
-      translation: [-2.85, 0.0, 7.25],
-      yawRad: 158.0 * DegToRad,
+      translation: [-2.85, 0.0, 7.15],
+      yawRad: aimStudioKitYawRad([-2.85, 0.0, 7.15], heroTargetS3),
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 1.15, 0.0],
-      mesh: dollyCameraMesh,
+      gizmoPivotLocal: [0.0, 0.65, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.SliderCompactCinemaCamera,
+      attachedLights: [],
+    },
+    {
+      id: "s3_drum_fan",
+      name: "StudioKit Warehouse Drum Wind Machine",
+      category: "prop",
+      castShadows: true,
+      translation: [8.85, 0.0, 5.45],
+      yawRad: aimStudioKitYawRad([8.85, 0.0, 5.45], heroTargetS3),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.72, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.LargeDrumSetFan,
+      attachedLights: [],
+    },
+    {
+      id: "s3_gaffer_workbench",
+      name: "StudioKit Warehouse Workbench & Vice",
+      category: "workstation",
+      castShadows: true,
+      translation: [11.85, 0.0, 1.65],
+      yawRad: -90.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.55, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.Workbench,
       attachedLights: [],
     },
     {
       id: "s3_gaffer_cart",
-      name: "Warehouse Gaffer Chest & Flight Cases",
+      name: "StudioKit Rolling Tool Cabinet",
       category: "prop",
       castShadows: true,
-      translation: [11.65, 0.0, 2.85],
+      translation: [11.65, 0.0, 3.85],
       yawRad: -90.0 * DegToRad,
       scale: 1.0,
-      gizmoPivotLocal: [0.0, 0.65, 0.0],
-      mesh: gafferCartMesh,
+      gizmoPivotLocal: [0.0, 0.55, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.RollingToolCabinet,
       attachedLights: [],
     },
   ];

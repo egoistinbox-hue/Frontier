@@ -14,6 +14,34 @@ import { ClipmapLevels } from "./ToroidalSurfelClipmap.js";
 
 /** Extracts the minimal structured-clone-friendly lobby payload the residency core needs. */
 export function makeResidencyLobbyPayload(lobby) {
+  const uniquePropSurfaces = [];
+  const seenRigKeys = new Set();
+  const movableProps = (lobby.movableProps || []).map((p, idx) => {
+    const rigKey = p.rigKey || p.id || `prop_${idx}`;
+    if (!seenRigKeys.has(rigKey)) {
+      seenRigKeys.add(rigKey);
+      uniquePropSurfaces.push({
+        rigKey,
+        category: p.category || "prop",
+        mesh: {
+          triangleCount: p.mesh.triangleCount,
+          positions: p.mesh.positions,
+          normals: p.mesh.normals,
+          materialSlots: p.mesh.materialSlots,
+        },
+      });
+    }
+    return {
+      rigKey,
+      name: p.name,
+      category: p.category,
+      translation: [...p.translation],
+      yawRad: p.yawRad,
+      scale: p.scale,
+      hidden: !!p.hidden,
+    };
+  });
+
   return {
     staticMesh: {
       triangleCount: lobby.staticMesh.triangleCount,
@@ -23,20 +51,8 @@ export function makeResidencyLobbyPayload(lobby) {
     },
     objectRanges: lobby.objectRanges.map((r) => ({ name: r.name, category: r.category, startTri: r.startTri, triCount: r.triCount })),
     materials: { materials: lobby.materials.materials.map((m) => ({ ...m })) },
-    movableProps: (lobby.movableProps || []).map((p) => ({
-      name: p.name,
-      category: p.category,
-      translation: [...p.translation],
-      yawRad: p.yawRad,
-      scale: p.scale,
-      hidden: !!p.hidden,
-      mesh: {
-        triangleCount: p.mesh.triangleCount,
-        positions: p.mesh.positions,
-        normals: p.mesh.normals,
-        materialSlots: p.mesh.materialSlots,
-      },
-    })),
+    uniquePropSurfaces,
+    movableProps,
     vehicles: lobby.vehicles.map((v) => ({
       translation: [...v.translation],
       yawRad: v.yawRad,

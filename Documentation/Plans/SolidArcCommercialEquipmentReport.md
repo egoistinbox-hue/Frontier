@@ -90,3 +90,124 @@ All 12 `.solidarc` documents pass `SolidArcProductionEquipmentValidation` with `
 ![Lobby1Hero34](../../Exhibits/Images/AutoSpace/studio-lobby-Hero34-VulkanGi.png)
 
 ![NativeSpaceRoundTripProof](../../Exhibits/Images/AutoSpace/NativeSpaceResourceRoundTripProof.png)
+
+---
+
+## 🧰 5. Python StudioKit Prop Catalogue (`2026-12-05`)
+
+Alongside the 12 exact B-rep documents above, the pure-stdlib Python toolchain in `Automation/StudioKit`
+(authors feature-tree `.solidarc` documents directly, tessellates them, and validates every solid) now carries
+a 74-part prop catalogue in `Content/SolidArc/StudioKit/` + `Content/Geometry/StudioKit/` (`.glb`, previews,
+`StudioKitManifest.json`). Eight modular studio-production parts were added on 2026-12-05, each built to the
+same watertight/single-island standard and verified with `InspectKit` (0 assembly faults):
+
+| Part | Bodies | Triangles | Envelope (mm) | Mechanism |
+| :--- | ---: | ---: | :--- | :--- |
+| `EllipsoidalProfileSpot` | `92` | `46,356` | `807 x 738 x 2156` | Bored lamp barrel, reflector sealed in the rear bore, four-blade shutter on a hub, live lens-tube/beam-angle parameters, hanging yoke + C-clamp |
+| `StripSoftbox` | `200` | `46,734` | `997 x 1022 x 2183` | Lofted 30 x 120 cm skin over a six-rod cage, honeycomb grid, Bowens speedring, bored cable gland |
+| `CobMonolightFresnel` | `195` | `54,264` | `869 x 945 x 1922` | Lofted COB shell, taper-following vents, fan grille, Bowens ring, focusing Fresnel front tube with sealed rear lens |
+| `TwinHeadWorkLight` | `114` | `12,660` | `826 x 948 x 1728` | Twin 20 W heads on per-side pivot stubs, telescopic bored column, braced tripod |
+| `BallHeadTravelTripod` | `92` | `11,688` | `886 x 773 x 1484` | Four-stage legs butt-jointed in bored collars, ball head with pan base and quick-release plate |
+| `CameraSliderRail` | `79` | `7,268` | `944 x 347 x 358` | Twin rods over a telescoping inner rail, stepper motor hard on the rear face, wheeled carriage, three splayed stands |
+| `CStandGripArm` | `61` | `20,496` | `1591 x 895 x 2584` | Turtle base, three bored telescoping risers, GripHead with tilted jaw, knurled-pin grip arm, 5/8-inch baby pin |
+| `MirrorlessCameraBody` | `77` | `21,208` | `167 x 137 x 138` | Lofted shell and deep grip, EVF hump + hot shoe, tilting rear LCD, knurled dials, bored E-mount flange ring, compact prime, quick-release dovetail base |
+
+Full-catalogue gates (`BuildStudioKit.py` + `InspectKit.py`): **74 parts · 6,844 bodies · 1,609,836 triangles ·
+0 assembly faults**, every document passing the Sketcher decoder rules with every solid closed. The `.obj`/`.mtl`
+DCC exports are regenerable build outputs and are git-ignored. Pending follow-up: porting these eight parts into
+the C++ `SolidArcProductionEquipment` builder set (and the validation-exhibit contact sheet) so they join the
+12/12 B-rep suite above.
+
+### 5.1 Garage Equipment Addendum (`2026-12-05`, second batch)
+
+Eight garage/workshop props were added to the same Python catalogue, each dimensioned from manufacturer data
+and verified to the same 0-fault standard (`InspectKit`), bringing the catalogue to **82 parts · 7,405 bodies ·
+1,693,586 triangles**. A follow-up batch added two rectangular-frame carousels rotating about the horizontal
+X axis (chain-carrier vertical and single-shaft horizontal-axle patterns), taking the catalogue to **84 parts ·
+7,817 bodies · 1,750,014 triangles**, still 0 assembly faults across the full catalogue. A third batch rigged
+all three carousels for animation (`Spin` about the mast, `Spin` about the horizontal shaft, and a 14-link
+`CarouselRun` that walks the vertical carousel's carriers around the chain loop on lift/shift joint pairs) and
+added a two-post vehicle lift with a `LiftCycle` clip (arms swing out, carriages rise, lower, stow), taking the
+catalogue to **85 parts · 7,915 bodies · 1,759,286 triangles**. A fourth batch added an original circular
+rotator crane (twin-rail gantry, ring-gear slew, telescopic mast, roll yoke) with a 30 s `RotatorCycle`
+choreography — travel in, yaw 90°, lower, roll a full turn, raise, travel home — taking the catalogue to
+**86 parts · 8,081 bodies · 1,778,770 triangles**, still 0 assembly faults:
+
+| Part | Bodies | Triangles | Envelope (mm) | Mechanism |
+| :--- | ---: | ---: | :--- | :--- |
+| `CordlessDrill` | `28` | `7,872` | `270 x 62 x 196` | 18 V drill/driver on its battery pack, knurled torque collar, keyless chuck, live bit length |
+| `HydraulicFloorJack` | `45` | `5,090` | `667 x 260 x 497` | 2-tonne trolley jack, serrated saddle, chrome ram, arm angle from a live saddle-height parameter |
+| `JackStandPair` | `50` | `6,352` | `401 x 230 x 310` | Ratchet stands, serrated bars, toothed saddles, release levers |
+| `GasCylinderTrolley` | `53` | `9,472` | `783 x 808 x 1506` | Twin 50 L bottles (Ø229 mm × 1.45 m) chained to a dual cart, regulator with twin gauges, draped hose |
+| `RollingToolCabinet` | `110` | `13,772` | `1030 x 780 x 1072` | 36-inch roll cabinet, top drawer open on live slides, tools inside and laid out on the mat |
+| `Workbench` | `70` | `9,428` | `1800 x 751 x 1085` | 1.8 m bench, blue engineer's vice with live jaw opening, drawer bank, shelf stores |
+| `TyreCarouselRack` | `196` | `29,092` | `1560 x 1560 x 2378` | Rotating carousel, tyres upright on pegged tiers around a mast, live tier count |
+| `HighBayLight` | `9` | `2,672` | `364 x 364 x 1096` | Finned UFO pendant, opal diffuser, stem suspension, live drop |
+| `VerticalTyreCarousel` | `248` | `30,804` | `2740 x 1380 x 2890` | Rectangular portal frame, chain-driven carriers between top and bottom sprocket shafts (Vidir pattern), six three-tyre cradles, geared motor drive, animated `CarouselRun` loop |
+| `HorizontalAxleTyreCarousel` | `164` | `19,624` | `2356 x 2319 x 2710` | Rectangular portal frames, one horizontal X shaft, four diagonal cradle arms with pipe cradles and limiter bars, twelve tyres captive, animated `Spin` |
+| `TwoPostVehicleLift` | `98` | `9,272` | `3815 x 1779 x 3560` | Rotary-class symmetric two-post lift (SPO12 dimensions), travelling carriages, four two-stage swing arms, overhead beam, power unit; animated `LiftCycle` |
+| `CircularRotatorCrane` | `167` | `19,688` | `7260 x 2560 x 5680` | Original overhead body rotator: twin-rail gantry, trolley, ring-gear slew with drive pods and octagonal crown, telescopic mast, orange arch roll-yoke with sill grippers; animated `RotatorCycle` |
+| `WheelCarryFitRobot` | `139` | `23,292` | `2429 x 1725 x 1376` | Wheel-change AGV carrying its own spare: v1 mast, telescopic boom, three-jaw rim handler and indexing nut runner, plus a three-axis deck shuttle (forward rails, transverse slide, lift cradle) that presents the spare coaxially and seats it on the hub; animated `RemoveAndFitWheel` |
+
+Kernel note from this batch: cylinder/prism/block extrusions sweep from `Start` to `Height` (the `Height`
+argument is the end coordinate, not the length), so every builder here places frame origins at the start of
+each extrusion and leaves `Start` at zero — the authored `.solidarc` and the tessellation then agree exactly.
+
+### 5.2 Studio Lighting & Modern Camera Suite (`2026-12-06`)
+
+Starting from the `f0b724b` `StudioKit` prop-kit baseline, two studio softbox modifiers (`RectangularSoftbox`
+and the ultra-compact pancake `SlimSoftbox`) were added to `Lighting`, and all five legacy camera bodies were
+replaced with four redesigned modern camera rigs (`MirrorlessHybridCamera`, `CompactCinemaCamera`,
+`ProductionCinemaCamera`, and `MediumFormatStudioCamera`) while keeping all tripods and sliders intact. Full
+catalogue verification (`BuildStudioKit.py`, `InspectKit.py`, and `SmokeTest.mjs`) passes at **88 parts ·
+8,469 bodies · 471 live modifiers · 1,790,630 triangles**, with **0 assembly faults** and **88/88** GLBs
+validated:
+
+| Part | Bodies | Triangles | Envelope (mm) | Mechanism |
+| :--- | ---: | ---: | :--- | :--- |
+| `MirrorlessHybridCamera` | `48` | `16,148` | `222 x 142 x 117` | Full-frame hybrid body with sculpted right-hand grip, tapered EVF prism + deep ocular glass and rubber eyecup, machined hot-shoe, knurled dials, AF joystick + rear wheel, tilting 3.2" OLED screen, bored E-mount + red collar, 24-70mm f/2.8 zoom with ribbed collars and four-petal tulip hood |
+| `CompactCinemaCamera` | `67` | `18,612` | `224 x 145 x 238` | Cinema-Line rangefinder brick with machined cheese-plate deck, cooling grille, tally bar, BNC/HDMI port bay, detachable XLR audio top handle + shock-mounted shotgun mic, tilting 5" daylight monitor with sunhood, 35mm T1.5 cine prime with dual 0.8 MOD gears |
+| `ProductionCinemaCamera` | `80` | `21,248` | `444 x 255 x 258` | Super-35/LF modular brain with red-anodized heatsink louvres, 1st-AC status OLED + jog wheel, CFexpress media bay, micro V-Lock battery with 4-LED fuel gauge, twin wireless antennas, 15 mm carbon LWS rods, wireless FIZ focus motor on 50mm T1.3 master prime, flared two-stage carbon matte box with hinged French flag |
+| `MediumFormatStudioCamera` | `37` | `12,206` | `230 x 156 x 112` | Two-tone machined-alloy top crown over dark leatherette body, angled turned-brass shutter release, shoulder OLED, stepped 100MP digital back with tilting 3.6" touchscreen, 80mm f/1.9 leaf-shutter lens and rectangular bayonet studio shade |
+| `RectangularSoftbox` | `250` | `61,260` | `1164 x 1079 x 1965` | Landscape 900 x 600 mm key/fill softbox (480 mm deep): subdivided twist-free hood loft, open recessed `DiffusionCloth` face inside a 48 mm velcro-lined valance lip with silver inner baffle trim, four bowed spring-steel corner rods in angled bored Bowens speedring sockets with quick-release thumb latches, COB monolight, column-clamped V-mount ballast, three-riser stand |
+| `SlimSoftbox` | `189` | `48,000` | `1003 x 907 x 1930` | Shallow 800 x 520 mm pancake softbox (235 mm deep) with ultra-compact Ø92 × 74 mm 60W pocket COB LED puck head (~1/7th the monolight head volume of `RectangularSoftbox`), 124 mm mini-yoke, low-profile mini speedring, recessed diffusion face, slim USB-C PD power brick and light stand |
+
+
+### 5.3 Architectural Lighting Set and Viewer Resize (`2026-12-06`)
+
+Translated the 17 architectural fixtures from `streamlinkinbox/Frontier` branch
+`arena/2878f9b6-frontier` into SolidArc assemblies under `Parts/ArchitecturalLighting.py`, alongside
+the eight existing fixtures. The four redesigned cameras, both added softboxes, and camera supports remain
+unchanged. `StudioKitViewer` now sizes the WebGL canvas to its stage and observes container resizes;
+framing accounts for both horizontal and vertical fields of view.
+
+Verification: the full 105-part build passes SolidArc validation (9,092 bodies, 472 modifiers,
+2,026,854 triangles); each of the 17 new assemblies passes `InspectKit.py` with one island and no
+reported assembly faults; the viewer loader smoke test parses 105/105 GLBs. Preview PNGs are provided
+for the new fixtures, including underside views where needed.
+
+
+### 5.4 Set Wind Machines and Countdown Signals
+
+Removed the ten Airlocks assets from the catalogue and workspace. Added three guarded production-set
+wind machines (`PedestalSetFan`, `FloorTurboFan`, `LargeDrumSetFan`) with looping rotor rigs. Added
+portable and street-post countdown signals, with an illustrative 12-second STOP/GO/WAIT cycle and
+seconds-remaining display. StudioKitViewer plays their signal cycle on selection; GLB files contain the
+rest pose and rig and use the manifest clips in the viewer rather than baked glTF animation. These are
+set props, not certified traffic controllers. The signals use occluded moving display elements and thus
+are not expected to pass the physical contact/island inspector.
+
+The 100-part build passes SolidArc validation; the three fans pass five-pose assembly inspection, and
+the signal timing is checked by `Automation/StudioKit/tests/test_set_props.py`.
+
+
+### 5.5 Street Traffic Signal Set
+
+Added `VisoredStreetSignal`, `MastArmCountdownSignal`, and `CrosswalkCountdownSignal`: street-scale
+hooded vehicle lights with two-digit countdowns and changing STOP/GO/WAIT messages. The crossing has a
+separate animated WALK/STOP symbol and timer that is complementary to the vehicle head. Visual inspiration
+came from Pinterest's [traffic light design ideas](https://www.pinterest.com/ideas/futuristic-traffic-light-design/922209316030/)
+and a [pedestrian countdown signal](https://www.pinterest.com/pin/two-traffic-lights-with-red-and-green-timer-countdown-seconds-on-pedestrian-traffic-light-prohibition-and-permission-o--824018063089132124/);
+these models are original scene props, not copies or certified devices. Tests check each second of the
+phase schedule, displayed digits, messages, and the static structural assembly; animated display graphics
+are intentionally occluded and are not physical joints.

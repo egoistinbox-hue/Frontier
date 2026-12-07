@@ -118,18 +118,16 @@ export function compileLobbyAdaptiveSurfels(lobby, vehicleForest, densityOptions
   const staticForest = buildSurfelLodForest(objects, { maxSpacing: ForestMaxSpacing });
   const vehicleEff = clampDensity(globalDensity * vehMult, 0.20, 4.0);
 
-  const propForests = [];
-  const movableProps = lobby.movableProps || [];
-  movableProps.forEach((prop, pIdx) => {
-    const p = selectLatticeParamsForObject(prop.category || "prop");
-    const objMult = clampDensity(objectDensityMap[prop.name] ?? 1.0, 0.20, 3.0);
-    const eff = clampDensity(globalDensity * objMult, 0.20, 4.0);
-    const invSqrtEff = 1.0 / Math.sqrt(eff);
-    const finest = p.finestSpacing * invSqrtEff;
+  // Build one shared SurfelLodForest per unique StudioKit / procedural rigKey
+  const sharedRigForests = new Map();
+  const uniqueSurfaces = lobby.uniquePropSurfaces || [];
+  for (const entry of uniqueSurfaces) {
+    const p = selectLatticeParamsForObject(entry.category || "prop");
+    const finest = p.finestSpacing / Math.sqrt(clampDensity(globalDensity, 0.20, 4.0));
     const leaves = generateLatticeSurfelsForRange({
-      mesh: prop.mesh,
+      mesh: entry.mesh,
       startTri: 0,
-      triCount: prop.mesh.triangleCount,
+      triCount: entry.mesh.triangleCount,
       materialsList,
       spacing: finest,
       maxPerVoxel: p.maxPerVoxel,
@@ -138,21 +136,54 @@ export function compileLobbyAdaptiveSurfels(lobby, vehicleForest, densityOptions
       [{ objIdx: 0, leaves, finestSpacing: finest, radiusRatio: p.radiusRatio, maxPerVoxel: p.maxPerVoxel }],
       { maxSpacing: ForestMaxSpacing }
     );
-    propForests.push({
-      forest,
-      objScale: invSqrtEff,
-      instanceIdx: 1 + pIdx,
-      prop,
-    });
-    objectBreakdown.push({
-      key: prop.name,
-      objIdx: -2 - pIdx,
-      name: prop.name,
-      category: prop.category || "prop",
-      multiplier: objMult,
-      leafCount: leaves.length,
-      residentCount: 0,
-    });
+    sharedRigForests.set(entry.rigKey, { forest, leafCount: leaves.length });
+  }
+
+  const propForests = [];
+  const movableProps = lobby.movableProps || [];
+  movableProps.forEach((prop, pIdx) => {
+    const rigKey = prop.rigKey || prop.id || `prop_${pIdx}`;
+    const objMult = clampDensity(objectDensityMap[prop.name] ?? 1.0, 0.20, 3.0);
+    const eff = clampDensity(globalDensity * objMult, 0.20, 4.0);
+    const invSqrtEff = 1.0 / Math.sqrt(eff);
+
+    let shared = sharedRigForests.get(rigKey);
+    if (!shared && prop.mesh) {
+      const p = selectLatticeParamsForObject(prop.category || "prop");
+      const finest = p.finestSpacing * invSqrtEff;
+      const leaves = generateLatticeSurfelsForRange({
+        mesh: prop.mesh,
+        startTri: 0,
+        triCount: prop.mesh.triangleCount,
+        materialsList,
+        spacing: finest,
+        maxPerVoxel: p.maxPerVoxel,
+      });
+      const forest = buildSurfelLodForest(
+        [{ objIdx: 0, leaves, finestSpacing: finest, radiusRatio: p.radiusRatio, maxPerVoxel: p.maxPerVoxel }],
+        { maxSpacing: ForestMaxSpacing }
+      );
+      shared = { forest, leafCount: leaves.length };
+      sharedRigForests.set(rigKey, shared);
+    }
+
+    if (shared) {
+      propForests.push({
+        forest: shared.forest,
+        objScale: invSqrtEff,
+        instanceIdx: 1 + pIdx,
+        prop,
+      });
+      objectBreakdown.push({
+        key: prop.name,
+        objIdx: -2 - pIdx,
+        name: prop.name,
+        category: prop.category || "prop",
+        multiplier: objMult,
+        leafCount: shared.leafCount,
+        residentCount: 0,
+      });
+    }
   });
 
   return new AdaptiveSurfelField({

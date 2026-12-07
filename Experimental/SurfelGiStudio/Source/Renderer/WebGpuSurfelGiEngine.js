@@ -17,6 +17,7 @@
 
 import { StudioMaterialRegister, SrgbHexToLinearRgb } from "../Levels/StudioMaterialPalette.js";
 import { loadControlVehicleFromAssets } from "../Geometry/VehicleFacetDecoder.js";
+import { StudioKitPropRepository, combineStudioKitParts } from "../Geometry/StudioKitPropLoader.js";
 import {
   buildMeshBlas4,
   assembleMultiBlasSceneBvh,
@@ -261,6 +262,7 @@ export class WebGpuSurfelGiEngine {
 
     onProgress("Building shared 64B 4-Wide Vehicle BLAS4...");
     this.baseVehicleMaterialPalette = new StudioMaterialRegister();
+    this.studioKitRepo = new StudioKitPropRepository();
     this.vehicleBlas = buildMeshBlas4(this.vehicleMesh, this.baseVehicleMaterialPalette.materials);
 
     // Upload BlueNoise (padded to at least 16KB)
@@ -292,8 +294,8 @@ export class WebGpuSurfelGiEngine {
     // Allocate viewport render targets
     this.resize(this.canvas.clientWidth || 1280, this.canvas.clientHeight || 720);
 
-    onProgress("Building Lobby 1: Cyclorama Studio & warming 3D Multi-Bounce Surfel Cloud...");
-    await this.loadLobby(0);
+    onProgress("Loading StudioKit CAD props & warming 3D Multi-Bounce Surfel Cloud...");
+    await this.loadLobby(0, onProgress);
     onProgress("Ready");
   }
 
@@ -502,13 +504,45 @@ export class WebGpuSurfelGiEngine {
     this._rebuildBindGroups();
   }
 
-  async loadLobby(lobbyIndex) {
+  async loadLobby(lobbyIndex, onProgress = null) {
     this._loadingLobby = true;
     try {
       const t0 = performance.now();
       this.activeLobbyIndex = lobbyIndex;
       this.dynamicSceneFramesRemaining = 0;
       this.lobby = buildLobbyByIndex(lobbyIndex, this.vehicleMesh.lampSockets);
+
+    // Resolve any StudioKit .glb CAD prop rigs referenced by movableProps
+    const movableProps = this.lobby.movableProps || [];
+    const glbFilesNeeded = [];
+    for (const prop of movableProps) {
+      if (prop.studioKitRig) {
+        if (prop.studioKitRig.file) glbFilesNeeded.push(prop.studioKitRig.file);
+        for (const pt of (prop.studioKitRig.parts || [])) {
+          if (pt.file) glbFilesNeeded.push(pt.file);
+        }
+      }
+    }
+    if (glbFilesNeeded.length > 0) {
+      await this.studioKitRepo.ensureFilesLoaded(glbFilesNeeded, onProgress);
+    }
+    for (const prop of movableProps) {
+      if (prop.studioKitRig) {
+        const kitSurface = this.studioKitRepo.resolveRigSurface(prop.studioKitRig);
+        if (prop.extraMesh) {
+          prop.mesh = combineStudioKitParts([
+            { surface: prop.extraMesh, offset: [0, 0, 0], scale: 1.0, yawDeg: 0.0 },
+            { surface: kitSurface, offset: prop.kitOffset || [0, 0, 0], scale: prop.kitScale ?? 1.0, yawDeg: prop.kitYawDeg ?? 0.0 },
+          ]);
+          prop.rigKey = `${prop.studioKitRig.rigKey}__withExtra_${prop.id}`;
+        } else {
+          prop.mesh = kitSurface;
+          prop.rigKey = prop.studioKitRig.rigKey;
+        }
+      } else if (!prop.rigKey) {
+        prop.rigKey = prop.id || prop.name;
+      }
+    }
 
     // Destroy previous lobby GPU buffers cleanly
     for (const key of [
@@ -521,10 +555,24 @@ export class WebGpuSurfelGiEngine {
       }
     }
 
-    // 1. Static BLAS4 + Movable Studio Prop BLAS4s + Unified Triangle Buffer
-    const movableProps = this.lobby.movableProps || [];
+    // 1. Static BLAS4 + Deduplicated Shared StudioKit Prop BLAS4s + Unified Triangle Buffer
     this.staticBlas = buildMeshBlas4(this.lobby.staticMesh, this.lobby.materials.materials, this.lobby.staticCastShadows);
-    this.propBlases = movableProps.map((prop) => buildMeshBlas4(prop.mesh, this.lobby.materials.materials, null));
+
+    this.uniquePropBlases = [];
+    const rigKeyToUniqueSlot = new Map();
+    for (const prop of movableProps) {
+      let uSlot = rigKeyToUniqueSlot.get(prop.rigKey);
+      if (uSlot === undefined) {
+        const canShareCached = !!(prop.studioKitRig && !prop.extraMesh);
+        const blas = canShareCached
+          ? this.studioKitRepo.getOrBuildRigBlas(prop.rigKey, prop.mesh)
+          : buildMeshBlas4(prop.mesh, this.lobby.materials.materials, null);
+        uSlot = this.uniquePropBlases.length;
+        this.uniquePropBlases.push(blas);
+        rigKeyToUniqueSlot.set(prop.rigKey, uSlot);
+      }
+      prop.uniqueBlasSlot = uSlot;
+    }
 
     this.staticRasterVb = this._createBufferWithData(
       this.staticBlas.rasterVerts,
@@ -532,17 +580,17 @@ export class WebGpuSurfelGiEngine {
       "StaticRasterVB"
     );
 
-    this.propDrawRanges = [];
-    if (this.propBlases.length > 0) {
+    this.uniquePropDrawRanges = [];
+    if (this.uniquePropBlases.length > 0) {
       let totalPropRasterFloats = 0;
-      for (const pb of this.propBlases) totalPropRasterFloats += pb.rasterVerts.length;
+      for (const pb of this.uniquePropBlases) totalPropRasterFloats += pb.rasterVerts.length;
       const combinedPropVerts = new Float32Array(Math.max(8, totalPropRasterFloats));
       let floatCursor = 0;
       let vertCursor = 0;
-      for (const pb of this.propBlases) {
+      for (const pb of this.uniquePropBlases) {
         combinedPropVerts.set(pb.rasterVerts, floatCursor);
         const vCount = pb.triangleCount * 3;
-        this.propDrawRanges.push({ firstVertex: vertCursor, vertexCount: vCount });
+        this.uniquePropDrawRanges.push({ firstVertex: vertCursor, vertexCount: vCount });
         floatCursor += pb.rasterVerts.length;
         vertCursor += vCount;
       }
@@ -553,7 +601,7 @@ export class WebGpuSurfelGiEngine {
       );
     }
 
-    const allBlases = [this.staticBlas, ...this.propBlases, this.vehicleBlas];
+    const allBlases = [this.staticBlas, ...this.uniquePropBlases, this.vehicleBlas];
     let totalTriFloats = 0;
     for (const bl of allBlases) totalTriFloats += bl.orderedTris.length;
     const combinedTris = new Float32Array(totalTriFloats);
@@ -569,7 +617,7 @@ export class WebGpuSurfelGiEngine {
       p.prevTranslation = [...p.translation];
       p.prevYawRad = p.yawRad;
       p.instanceIndex = 1 + idx;
-      p.blasRef = this.propBlases[idx];
+      p.blasRef = this.uniquePropBlases[p.uniqueBlasSlot];
       p.entityKind = "prop";
     });
     this.lobby.vehicles.forEach((v, idx) => {
@@ -623,14 +671,16 @@ export class WebGpuSurfelGiEngine {
     const initBounces = Math.max(4, Math.min(24, this.settings.bakeBounceCount || 7));
     await this._runWarmupSurfelBounces(initBounces, true);
 
-    let propTriTotal = 0;
+    let propTriInstances = 0;
     let propWideNodes = 0;
-    for (const pb of this.propBlases) {
-      propTriTotal += pb.triangleCount;
+    for (const p of movableProps) {
+      if (p.blasRef) propTriInstances += p.blasRef.triangleCount;
+    }
+    for (const pb of this.uniquePropBlases) {
       propWideNodes += pb.wideNodeCount;
     }
     this.metrics.lobbyBuildMs = performance.now() - t0;
-    this.metrics.totalTriangles = this.lobby.staticMesh.triangleCount + propTriTotal + this.lobby.vehicles.length * this.vehicleMesh.triangleCount;
+    this.metrics.totalTriangles = this.lobby.staticMesh.triangleCount + propTriInstances + this.lobby.vehicles.length * this.vehicleMesh.triangleCount;
     this.metrics.wideNodeCount = this.staticBlas.wideNodeCount + propWideNodes + this.vehicleBlas.wideNodeCount;
     this.metrics.activeLuminaires = this.lightPack.activeCount;
     this.metrics.lastBakeBounces = initBounces;
@@ -922,13 +972,14 @@ export class WebGpuSurfelGiEngine {
 
   _buildCanonicalInstances() {
     const props = this.lobby.movableProps || [];
-    const vehBlasIdx = 1 + props.length;
+    const uniquePropCount = (this.uniquePropBlases || []).length;
+    const vehBlasIdx = 1 + uniquePropCount;
     const instances = [
       { blasIndex: 0, translation: [0, 0, 0], yawRad: 0.0, scale: 1.0, castShadows: true, hidden: false },
     ];
-    props.forEach((p, idx) => {
+    props.forEach((p) => {
       instances.push({
-        blasIndex: 1 + idx,
+        blasIndex: 1 + (p.uniqueBlasSlot ?? 0),
         translation: p.translation,
         prevTranslation: p.prevTranslation || p.translation,
         yawRad: p.yawRad,
@@ -1395,13 +1446,14 @@ export class WebGpuSurfelGiEngine {
       gpass.setVertexBuffer(0, this.staticRasterVb);
       gpass.draw(this.lobby.staticMesh.triangleCount * 3, 1, 0, 0);
 
-      // Instances 1..P: Movable Studio Rigs & Props
+      // Instances 1..P: Movable Studio Rigs & StudioKit Props (sharing deduplicated uniquePropDrawRanges)
       const movableProps = this.lobby.movableProps || [];
       if (this.propRasterVb && movableProps.length > 0) {
         gpass.setVertexBuffer(0, this.propRasterVb);
         for (let pIdx = 0; pIdx < movableProps.length; pIdx++) {
-          if (movableProps[pIdx].hidden) continue;
-          const rng = this.propDrawRanges[pIdx];
+          const prop = movableProps[pIdx];
+          if (prop.hidden) continue;
+          const rng = this.uniquePropDrawRanges[prop.uniqueBlasSlot ?? 0];
           if (rng && rng.vertexCount > 0) {
             gpass.draw(rng.vertexCount, 1, rng.firstVertex, 1 + pIdx);
           }

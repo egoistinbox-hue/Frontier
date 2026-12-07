@@ -427,9 +427,9 @@ export async function bootSurfelStudioApp() {
     }
 
     overlay.classList.remove("hidden");
-    statusEl.textContent = `Loading Studio Environment ${idx + 1}...`;
+    statusEl.textContent = `Loading Studio Environment ${idx + 1} & StudioKit CAD Props...`;
     await new Promise((r) => setTimeout(r, 20));
-    await engine.loadLobby(idx);
+    await engine.loadLobby(idx, (msg) => { statusEl.textContent = msg; });
     syncOrbitFromEngineCamera();
     refreshLobbyUi();
     overlay.classList.add("hidden");

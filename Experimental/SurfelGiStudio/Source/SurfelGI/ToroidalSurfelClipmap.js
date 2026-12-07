@@ -65,7 +65,7 @@ export class AdaptiveSurfelField {
    * @param {Array} p.materialsList
    * @param {Array} p.objectBreakdown
    */
-  constructor({ staticForest, staticObjScale, vehicleForest, vehicleObjScale, vehicles, materialsList, objectBreakdown,
+  constructor({ staticForest, staticObjScale, propForests = [], vehicleForest, vehicleObjScale, vehicles, materialsList, objectBreakdown,
                 capacity = SurfelPoolCapacity, vehicleSentinels = [62, 63] }) {
     this.capacity = capacity;
     this.materialsList = materialsList;
@@ -84,11 +84,15 @@ export class AdaptiveSurfelField {
     this.residentCount = 0;
 
     this.forests = [];
-    this.forests.push(this._makeForestState(staticForest, staticObjScale, 0, null));
+    this.forests.push(this._makeForestState(staticForest, staticObjScale, 0, null, null));
+    propForests.forEach((pf, pIdx) => {
+      this.forests.push(this._makeForestState(pf.forest, Float32Array.of(pf.objScale), pf.instanceIdx, pf.prop, -2 - pIdx));
+    });
+    const vehBaseInst = 1 + propForests.length;
     if (vehicleForest) {
       const scaleArr = Float32Array.of(vehicleObjScale);
       vehicles.forEach((veh, vIdx) => {
-        this.forests.push(this._makeForestState(vehicleForest, scaleArr, 1 + vIdx, veh));
+        this.forests.push(this._makeForestState(vehicleForest, scaleArr, vehBaseInst + vIdx, veh, -1));
       });
     }
 
@@ -130,16 +134,17 @@ export class AdaptiveSurfelField {
     };
   }
 
-  _makeForestState(forest, objScale, instanceIdx, vehicle) {
+  _makeForestState(forest, objScale, instanceIdx, vehicle, breakdownKey = null) {
     return {
       forest,
       objScale,
       instanceIdx,
       vehicle,
+      breakdownKey,
       slotOf: new Int32Array(forest.nodeCount).fill(-1),
       selEpoch: new Uint32Array(forest.nodeCount),
       resident: [],
-      lastPose: vehicle ? [vehicle.translation[0], vehicle.translation[1], vehicle.translation[2], vehicle.yawRad, vehicle.scale] : null,
+      lastPose: vehicle ? [vehicle.translation[0], vehicle.translation[1], vehicle.translation[2], vehicle.yawRad, vehicle.scale, vehicle.hidden ? 1 : 0] : null,
     };
   }
 
@@ -284,6 +289,7 @@ export class AdaptiveSurfelField {
     LOD CUT SELECTION
   ----------------------------------------------------------------------------------------------------------------------------------*/
   _selectForest(fs, epoch, lodDetail) {
+    if (fs.vehicle && fs.vehicle.hidden) return [];
     const F = fs.forest;
     const sel = [];
     const stack = this._stack;
@@ -380,16 +386,18 @@ export class AdaptiveSurfelField {
   update({ cameraPos, lodDetail = 1.0, freezeLod = false, force = false }) {
     const t0 = performance.now();
 
-    // Vehicle pose changes
+    // Vehicle / movable-prop pose changes
     const movedVehicle = [];
     for (const fs of this.forests) {
       if (!fs.vehicle) continue;
       const v = fs.vehicle;
       const lp = fs.lastPose;
+      const hid = v.hidden ? 1 : 0;
       const moved = lp[0] !== v.translation[0] || lp[1] !== v.translation[1] || lp[2] !== v.translation[2] ||
-                    lp[3] !== v.yawRad || lp[4] !== v.scale;
+                    lp[3] !== v.yawRad || lp[4] !== v.scale || lp[5] !== hid;
       if (moved) {
-        lp[0] = v.translation[0]; lp[1] = v.translation[1]; lp[2] = v.translation[2]; lp[3] = v.yawRad; lp[4] = v.scale;
+        lp[0] = v.translation[0]; lp[1] = v.translation[1]; lp[2] = v.translation[2];
+        lp[3] = v.yawRad; lp[4] = v.scale; lp[5] = hid;
         movedVehicle.push(fs);
       }
     }
@@ -806,7 +814,7 @@ export class AdaptiveSurfelField {
       const F = fs.forest;
       for (const n of fs.resident) {
         levelHist[Math.min(7, F.level[n])]++;
-        const key = fs.vehicle ? -1 : F.objIdx[n];
+        const key = fs.breakdownKey !== null ? fs.breakdownKey : F.objIdx[n];
         perObject.set(key, (perObject.get(key) || 0) + 1);
       }
     }

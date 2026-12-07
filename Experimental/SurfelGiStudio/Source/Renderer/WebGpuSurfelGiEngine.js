@@ -17,10 +17,15 @@
 
 import { StudioMaterialRegister, SrgbHexToLinearRgb } from "../Levels/StudioMaterialPalette.js";
 import { loadControlVehicleFromAssets } from "../Geometry/VehicleFacetDecoder.js";
-import { buildMeshBlas4, assembleTwoLevelSceneBvh } from "../Geometry/WideBoundingVolumeHierarchy.js";
+import {
+  buildMeshBlas4,
+  assembleMultiBlasSceneBvh,
+  buildMultiBlasTlasTail,
+  raycastBlasLocal,
+} from "../Geometry/WideBoundingVolumeHierarchy.js";
 import { buildPhotometricCatalog } from "../Lighting/PhotometricCatalog.js";
 import { packUnifiedMaterialsAndLightsBuffer } from "../Lighting/EmissiveLightHierarchy.js";
-import { buildLobbyByIndex, buildVehicleOpticLuminaires } from "../Levels/AutoSpaceLobbyBuilder.js";
+import { buildLobbyByIndex, syncLobbyDynamicLuminaires } from "../Levels/AutoSpaceLobbyBuilder.js";
 import { SurfelResidencyHost } from "../SurfelGI/SurfelResidencyHost.js";
 import { SurfelPoolCapacity, ClipmapBaseCellSize, ClipmapLevels, TransferRecordWords } from "../SurfelGI/ToroidalSurfelClipmap.js";
 
@@ -506,38 +511,84 @@ export class WebGpuSurfelGiEngine {
       this.lobby = buildLobbyByIndex(lobbyIndex, this.vehicleMesh.lampSockets);
 
     // Destroy previous lobby GPU buffers cleanly
-    for (const key of ["staticRasterVb", "bvhBuffer", "triBuffer", "matLightBuffer", "surfelGeomBuffer", "surfelGridBuffer", "surfelIrrA", "surfelIrrB"]) {
+    for (const key of [
+      "staticRasterVb", "propRasterVb", "bvhBuffer", "triBuffer",
+      "matLightBuffer", "surfelGeomBuffer", "surfelGridBuffer", "surfelIrrA", "surfelIrrB",
+    ]) {
       if (this[key]) {
         this[key].destroy();
         this[key] = null;
       }
     }
 
-    // 1. Static BLAS4 + Unified Triangle Buffer (Static + Shared ControlVehicle)
+    // 1. Static BLAS4 + Movable Studio Prop BLAS4s + Unified Triangle Buffer
+    const movableProps = this.lobby.movableProps || [];
     this.staticBlas = buildMeshBlas4(this.lobby.staticMesh, this.lobby.materials.materials, this.lobby.staticCastShadows);
+    this.propBlases = movableProps.map((prop) => buildMeshBlas4(prop.mesh, this.lobby.materials.materials, null));
+
     this.staticRasterVb = this._createBufferWithData(
       this.staticBlas.rasterVerts,
       GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
       "StaticRasterVB"
     );
 
-    const combinedTris = new Float32Array(this.staticBlas.orderedTris.length + this.vehicleBlas.orderedTris.length);
-    combinedTris.set(this.staticBlas.orderedTris, 0);
-    combinedTris.set(this.vehicleBlas.orderedTris, this.staticBlas.orderedTris.length);
+    this.propDrawRanges = [];
+    if (this.propBlases.length > 0) {
+      let totalPropRasterFloats = 0;
+      for (const pb of this.propBlases) totalPropRasterFloats += pb.rasterVerts.length;
+      const combinedPropVerts = new Float32Array(Math.max(8, totalPropRasterFloats));
+      let floatCursor = 0;
+      let vertCursor = 0;
+      for (const pb of this.propBlases) {
+        combinedPropVerts.set(pb.rasterVerts, floatCursor);
+        const vCount = pb.triangleCount * 3;
+        this.propDrawRanges.push({ firstVertex: vertCursor, vertexCount: vCount });
+        floatCursor += pb.rasterVerts.length;
+        vertCursor += vCount;
+      }
+      this.propRasterVb = this._createBufferWithData(
+        combinedPropVerts,
+        GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+        "MovablePropsRasterVB"
+      );
+    }
+
+    const allBlases = [this.staticBlas, ...this.propBlases, this.vehicleBlas];
+    let totalTriFloats = 0;
+    for (const bl of allBlases) totalTriFloats += bl.orderedTris.length;
+    const combinedTris = new Float32Array(totalTriFloats);
+    let triCursor = 0;
+    for (const bl of allBlases) {
+      combinedTris.set(bl.orderedTris, triCursor);
+      triCursor += bl.orderedTris.length;
+    }
     this.triBuffer = this._createBufferWithData(combinedTris, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST, "SceneTriangles");
 
-    // 2. Two-Level TLAS4 + Canonical Instance Records [0 = Static, 1..N = Vehicles]
-    this.lobby.vehicles.forEach((v) => {
+    // 2. Multi-BLAS Two-Level TLAS4 + Canonical Instance Records [0 = Static, 1..P = Props, 1+P.. = Vehicles]
+    movableProps.forEach((p, idx) => {
+      p.prevTranslation = [...p.translation];
+      p.prevYawRad = p.yawRad;
+      p.instanceIndex = 1 + idx;
+      p.blasRef = this.propBlases[idx];
+      p.entityKind = "prop";
+    });
+    this.lobby.vehicles.forEach((v, idx) => {
       v.prevTranslation = [...v.translation];
       v.prevYawRad = v.yawRad;
+      v.instanceIndex = 1 + movableProps.length + idx;
+      v.blasRef = this.vehicleBlas;
+      v.entityKind = "vehicle";
     });
-    const instances = [
-      { isVehicle: false, translation: [0, 0, 0], yawRad: 0.0, scale: 1.0, castShadows: true },
+
+    this.selectableEntities = [
       ...this.lobby.vehicles,
+      ...movableProps,
     ];
-    this.tlasState = assembleTwoLevelSceneBvh(this.staticBlas, this.vehicleBlas, instances);
-    // Pad BVH buffer slightly so dynamic TLAS rebuilds fit in-place
-    const bvhCapacityWords = Math.ceil(this.tlasState.bvhWords.length * 1.15);
+
+    const instances = this._buildCanonicalInstances();
+    this.tlasState = assembleMultiBlasSceneBvh(allBlases, instances);
+    // Reserve generous tail headroom so dynamic TLAS rebuilds always stream in-place
+    const bvhCapacityWords = Math.ceil(this.tlasState.bvhWords.length * 1.15) + 2048;
     this.bvhBuffer = this.device.createBuffer({
       label: "SceneBvh",
       size: bvhCapacityWords * 4,
@@ -572,9 +623,15 @@ export class WebGpuSurfelGiEngine {
     const initBounces = Math.max(4, Math.min(24, this.settings.bakeBounceCount || 7));
     await this._runWarmupSurfelBounces(initBounces, true);
 
+    let propTriTotal = 0;
+    let propWideNodes = 0;
+    for (const pb of this.propBlases) {
+      propTriTotal += pb.triangleCount;
+      propWideNodes += pb.wideNodeCount;
+    }
     this.metrics.lobbyBuildMs = performance.now() - t0;
-    this.metrics.totalTriangles = this.lobby.staticMesh.triangleCount + this.lobby.vehicles.length * this.vehicleMesh.triangleCount;
-    this.metrics.wideNodeCount = this.staticBlas.wideNodeCount + this.vehicleBlas.wideNodeCount;
+    this.metrics.totalTriangles = this.lobby.staticMesh.triangleCount + propTriTotal + this.lobby.vehicles.length * this.vehicleMesh.triangleCount;
+    this.metrics.wideNodeCount = this.staticBlas.wideNodeCount + propWideNodes + this.vehicleBlas.wideNodeCount;
     this.metrics.activeLuminaires = this.lightPack.activeCount;
     this.metrics.lastBakeBounces = initBounces;
     this.metrics.lastBakeRays = Math.max(8, this.settings.giRaysPerSurfel);
@@ -782,13 +839,14 @@ export class WebGpuSurfelGiEngine {
     };
   }
 
-  /** Posts the camera / vehicles to the residency worker and applies every delta that has arrived (in order). */
+  /** Posts the camera / movable props / vehicles to the residency worker and applies every delta that has arrived. */
   _pumpAdaptiveSurfels() {
     for (const d of this.surfelHost.takeDeltas()) this._applyResidencyDelta(d);
     this.surfelHost.requestUpdate({
       cameraPos: this.camera.position,
       lodDetail: this.settings.lodDetail,
       freezeLod: this.settings.freezeLod,
+      props: this.lobby.movableProps || [],
       vehicles: this.lobby.vehicles,
     });
   }
@@ -804,6 +862,7 @@ export class WebGpuSurfelGiEngine {
         cameraPos: this.camera.position,
         lodDetail: this.settings.lodDetail,
         freezeLod: this.settings.freezeLod,
+        props: this.lobby.movableProps || [],
         vehicles: this.lobby.vehicles,
       });
       await this.surfelHost.flush();
@@ -861,47 +920,168 @@ export class WebGpuSurfelGiEngine {
     }
   }
 
+  _buildCanonicalInstances() {
+    const props = this.lobby.movableProps || [];
+    const vehBlasIdx = 1 + props.length;
+    const instances = [
+      { blasIndex: 0, translation: [0, 0, 0], yawRad: 0.0, scale: 1.0, castShadows: true, hidden: false },
+    ];
+    props.forEach((p, idx) => {
+      instances.push({
+        blasIndex: 1 + idx,
+        translation: p.translation,
+        prevTranslation: p.prevTranslation || p.translation,
+        yawRad: p.yawRad,
+        prevYawRad: p.prevYawRad ?? p.yawRad,
+        scale: p.scale,
+        castShadows: p.castShadows !== false,
+        hidden: !!p.hidden,
+      });
+    });
+    this.lobby.vehicles.forEach((v) => {
+      instances.push({
+        blasIndex: vehBlasIdx,
+        translation: v.translation,
+        prevTranslation: v.prevTranslation || v.translation,
+        yawRad: v.yawRad,
+        prevYawRad: v.prevYawRad ?? v.yawRad,
+        scale: v.scale,
+        castShadows: v.castShadows !== false,
+        hidden: !!v.hidden,
+        bodyPaintSlot: v.bodyPaintSlot,
+        caliperSlot: v.caliperSlot,
+      });
+    });
+    return instances;
+  }
+
+  /**
+   * Real-time dynamic sync for 3D Transform Gizmo drags, visibility toggles, and WASD vehicle driving:
+   *   1. Rebuilds & uploads ONLY the ~1.5 KB TLAS4 + InstanceRecords tail (keeping all BLAS4s untouched!).
+   *   2. Re-evaluates all coupled studio rig luminaires + vehicle lamps in world space.
+   *   3. Streams updated poses to the off-thread SurfelResidencyHost on the next frame.
+   */
+  syncDynamicEntities() {
+    if (!this.lobby || !this.tlasState || !this.bvhBuffer) return;
+    const instances = this._buildCanonicalInstances();
+    const tail = buildMultiBlasTlasTail(this.tlasState.layout, instances);
+    this.tlasState.tlasRootNode = tail.tlasRootNode;
+    this.tlasState.instanceTableWordOffset = tail.instanceTableWordOffset;
+    const byteOffset = tail.tailWordOffset * 4;
+    if (byteOffset + tail.tailWords.byteLength <= this.bvhBuffer.size) {
+      this.device.queue.writeBuffer(this.bvhBuffer, byteOffset, tail.tailWords);
+    } else {
+      const allBlases = this.tlasState.layout.blasList;
+      this.tlasState = assembleMultiBlasSceneBvh(allBlases, instances);
+      this.bvhBuffer.destroy();
+      this.bvhBuffer = this.device.createBuffer({
+        label: "SceneBvh",
+        size: (this.tlasState.bvhWords.length + 2048) * 4,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      this.device.queue.writeBuffer(this.bvhBuffer, 0, this.tlasState.bvhWords);
+      this._rebuildBindGroups();
+    }
+
+    syncLobbyDynamicLuminaires(this.lobby, this.vehicleMesh.lampSockets);
+    this.refreshMaterialsAndLights(0);
+    this.dynamicSceneFramesRemaining = 14;
+  }
+
+  getViewProjMatrix(aspectOverride = null) {
+    const aspect = aspectOverride ?? (this.width / Math.max(1, this.height));
+    const view = lookAtRh(this.camera.position, this.camera.target, [0, 1, 0]);
+    const proj = perspectiveRhZeroToOne((this.camera.fovDeg * Math.PI) / 180.0, aspect, 0.12, 260.0);
+    return multiplyMat4(proj, view);
+  }
+
+  computeWorldRayFromNdc(ndcX, ndcY, aspectOverride = null) {
+    const vp = this.getViewProjMatrix(aspectOverride);
+    const invVp = invertMat4(vp);
+    const unproject = (zClip) => {
+      const x = invVp[0] * ndcX + invVp[4] * ndcY + invVp[8] * zClip + invVp[12];
+      const y = invVp[1] * ndcX + invVp[5] * ndcY + invVp[9] * zClip + invVp[13];
+      const z = invVp[2] * ndcX + invVp[6] * ndcY + invVp[10] * zClip + invVp[14];
+      const w = invVp[3] * ndcX + invVp[7] * ndcY + invVp[11] * zClip + invVp[15];
+      const iw = 1.0 / (Math.abs(w) > 1e-8 ? w : 1e-8);
+      return [x * iw, y * iw, z * iw];
+    };
+    const pNear = unproject(0.0);
+    const pFar  = unproject(1.0);
+    let dx = pFar[0] - pNear[0], dy = pFar[1] - pNear[1], dz = pFar[2] - pNear[2];
+    const len = Math.hypot(dx, dy, dz) || 1.0;
+    return { orig: pNear, dir: [dx / len, dy / len, dz / len] };
+  }
+
+  /**
+   * Sub-millisecond exact triangle raycast against all visible movable studio rigs & vehicles!
+   */
+  pickSelectableEntity(ndcX, ndcY, aspectOverride = null) {
+    if (!this.lobby || !this.selectableEntities) return null;
+    const { orig, dir } = this.computeWorldRayFromNdc(ndcX, ndcY, aspectOverride);
+
+    // Check static wall occlusion so clicking through walls doesn't select occluded props behind cyclorama
+    let bestT = Infinity;
+    if (this.staticBlas) {
+      const staticT = raycastBlasLocal(orig, dir, this.staticBlas, Infinity);
+      if (staticT > 0.0) bestT = staticT + 0.03;
+    }
+
+    let picked = null;
+    for (const ent of this.selectableEntities) {
+      if (ent.hidden || !ent.blasRef) continue;
+      const sc = Math.max(1e-5, ent.scale);
+      const invSc = 1.0 / sc;
+      const cosY = Math.cos(ent.yawRad);
+      const sinY = Math.sin(ent.yawRad);
+      const rx = orig[0] - ent.translation[0];
+      const ry = orig[1] - ent.translation[1];
+      const rz = orig[2] - ent.translation[2];
+
+      // Inverse yaw + inverse uniform scale into local BLAS space
+      const localOrig = [
+        ( rx * cosY - rz * sinY) * invSc,
+        ry * invSc,
+        ( rx * sinY + rz * cosY) * invSc,
+      ];
+      const localDir = [
+        ( dir[0] * cosY - dir[2] * sinY) * invSc,
+        dir[1] * invSc,
+        ( dir[0] * sinY + dir[2] * cosY) * invSc,
+      ];
+      const tHit = raycastBlasLocal(localOrig, localDir, ent.blasRef, bestT);
+      if (tHit > 0.0 && tHit < bestT) {
+        bestT = tHit;
+        picked = ent;
+      }
+    }
+    if (!picked) return null;
+    return {
+      entity: picked,
+      distance: bestT,
+      hitPoint: [orig[0] + dir[0] * bestT, orig[1] + dir[1] * bestT, orig[2] + dir[2] * bestT],
+    };
+  }
+
   /**
    * Drives the Hero Vehicle (`vehicles[0]`) in real time, updating TLAS4 + Vehicle Optical Luminaires + Dynamic 3D Surfels!
    */
   stepHeroVehicleDrive(forwardMeters, steerRad) {
-    if (!this.lobby || !this.lobby.vehicles.length) return;
+    if (!this.lobby || !this.lobby.vehicles.length) return false;
     const hero = this.lobby.vehicles[0];
-    hero.prevTranslation = [...hero.translation];
-    hero.prevYawRad = hero.yawRad;
-
+    if (hero.hidden) return false;
     if (Math.abs(forwardMeters) < 1e-5 && Math.abs(steerRad) < 1e-5) {
-      return;
+      return false;
     }
 
     hero.yawRad += steerRad;
     const fwdX = Math.cos(hero.yawRad);
     const fwdZ = -Math.sin(hero.yawRad);
-    hero.translation[0] = Math.max(-16.0, Math.min(16.0, hero.translation[0] + fwdX * forwardMeters));
-    hero.translation[2] = Math.max(-12.0, Math.min(12.0, hero.translation[2] + fwdZ * forwardMeters));
-    this.dynamicSceneFramesRemaining = 12;
+    hero.translation[0] = Math.max(-18.0, Math.min(18.0, hero.translation[0] + fwdX * forwardMeters));
+    hero.translation[2] = Math.max(-14.0, Math.min(14.0, hero.translation[2] + fwdZ * forwardMeters));
 
-    // 1. Rebuild TLAS4 + InstanceRecords in <0.05ms
-    const instances = [
-      { isVehicle: false, translation: [0, 0, 0], yawRad: 0.0, scale: 1.0, castShadows: true },
-      ...this.lobby.vehicles,
-    ];
-    this.tlasState = assembleTwoLevelSceneBvh(this.staticBlas, this.vehicleBlas, instances);
-    this.device.queue.writeBuffer(this.bvhBuffer, 0, this.tlasState.bvhWords);
-
-    // 2. Sync hero vehicle's 6 optical luminaires (ECE Headlamps + DRLs + Ruby Taillights)
-    const nonHeroLights = this.lobby.luminaires.filter((l) => !l.id.startsWith("veh_0_"));
-    const updatedHeroLights = buildVehicleOpticLuminaires(hero, 0, this.vehicleMesh.lampSockets);
-    // Preserve enabled flags
-    for (const nl of updatedHeroLights) {
-      const old = this.lobby.luminaires.find((o) => o.id === nl.id);
-      if (old) nl.enabled = old.enabled;
-    }
-    this.lobby.luminaires = [...nonHeroLights, ...updatedHeroLights];
-    this.refreshMaterialsAndLights(0);
-
-    // 3. Vehicle surfels follow automatically: the residency worker receives the new pose with the next frame request,
-    //    re-selects the vehicle's LOD cut and streams the moved records + re-registered clipmap levels.
+    this.syncDynamicEntities();
+    return true;
   }
 
   _rebuildBindGroups() {
@@ -1215,10 +1395,28 @@ export class WebGpuSurfelGiEngine {
       gpass.setVertexBuffer(0, this.staticRasterVb);
       gpass.draw(this.lobby.staticMesh.triangleCount * 3, 1, 0, 0);
 
-      // Instances 1..N: Shared ControlVehicle Template
+      // Instances 1..P: Movable Studio Rigs & Props
+      const movableProps = this.lobby.movableProps || [];
+      if (this.propRasterVb && movableProps.length > 0) {
+        gpass.setVertexBuffer(0, this.propRasterVb);
+        for (let pIdx = 0; pIdx < movableProps.length; pIdx++) {
+          if (movableProps[pIdx].hidden) continue;
+          const rng = this.propDrawRanges[pIdx];
+          if (rng && rng.vertexCount > 0) {
+            gpass.draw(rng.vertexCount, 1, rng.firstVertex, 1 + pIdx);
+          }
+        }
+      }
+
+      // Instances 1+P..1+P+V-1: Shared ControlVehicle Template
       if (this.lobby.vehicles.length > 0) {
         gpass.setVertexBuffer(0, this.vehicleRasterVb);
-        gpass.draw(this.vehicleMesh.triangleCount * 3, this.lobby.vehicles.length, 0, 1);
+        const vehVerts = this.vehicleMesh.triangleCount * 3;
+        const vehBaseInst = 1 + movableProps.length;
+        for (let vIdx = 0; vIdx < this.lobby.vehicles.length; vIdx++) {
+          if (this.lobby.vehicles[vIdx].hidden) continue;
+          gpass.draw(vehVerts, 1, 0, vehBaseInst + vIdx);
+        }
       }
       gpass.end();
     }
@@ -1280,6 +1478,19 @@ export class WebGpuSurfelGiEngine {
     this.historyValid = true;
     this.pingPong = 1 - cur;
     this.frameIndex++;
+
+    // Advance per-instance previous-frame pose so temporal motion vectors track Gizmo drags & WASD motion cleanly
+    if (this.selectableEntities) {
+      for (const ent of this.selectableEntities) {
+        if (!ent.prevTranslation) ent.prevTranslation = [...ent.translation];
+        else {
+          ent.prevTranslation[0] = ent.translation[0];
+          ent.prevTranslation[1] = ent.translation[1];
+          ent.prevTranslation[2] = ent.translation[2];
+        }
+        ent.prevYawRad = ent.yawRad;
+      }
+    }
 
     const dt = performance.now() - t0;
     this.metrics.frameCpuMs = this.metrics.frameCpuMs * 0.9 + dt * 0.1;

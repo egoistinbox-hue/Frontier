@@ -3,222 +3,120 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AutoSpace · 3D Surfel GI &amp; Emissive Shadows (WebGPU)</title>
+  <title>AutoSpace · Studio Lobbies &amp; Interactive 3D Staging (WebGPU)</title>
   <link rel="stylesheet" href="./Styles/StudioTheme.css" />
 </head>
 <body>
   <div id="viewport-root">
     <canvas id="webgpu-canvas" width="1280" height="720"></canvas>
+    <canvas id="gizmo-canvas" width="1280" height="720"></canvas>
 
-    <!-- Top Header & 3 Demonstration Lobby Tabs -->
+    <!-- Top Header & 3 Photography Studio Lobby Tabs (+ Classic Sets Selector) -->
     <header class="top-bar">
       <div class="brand-block">
-        <span class="arch-badge">3D SURFEL GI · BVH4 · WEBGPU</span>
+        <span class="arch-badge">AUTOSPACE · STUDIO STAGING</span>
         <div class="brand-titles">
-          <h1>World-Complete 3D Surfel Global Illumination &amp; Emissive Shadows</h1>
-          <p id="lobby-subtitle">Loading studio architecture, photometry &amp; 3D surfel manifold...</p>
+          <h1 id="lobby-title">Studio 1: Editorial BTS Cyclorama</h1>
+          <p id="lobby-subtitle">Loading studio architecture, photometry &amp; interactive rigs...</p>
         </div>
       </div>
 
-      <nav class="lobby-tabs" aria-label="Demonstration Lobbies">
-        <button class="lobby-tab active" data-lobby="0">Lobby 1: Cyclorama Studio</button>
-        <button class="lobby-tab" data-lobby="1">Lobby 2: Forest Soundstage</button>
-        <button class="lobby-tab" data-lobby="2">Lobby 3: Racing Pit Garage</button>
+      <nav class="lobby-tabs" aria-label="Studio Lobbies">
+        <button class="lobby-tab active" data-lobby="0">Studio 1 · Editorial BTS</button>
+        <button class="lobby-tab" data-lobby="1">Studio 2 · Symmetrical Bounce</button>
+        <button class="lobby-tab" data-lobby="2">Studio 3 · Warehouse HVAC</button>
+        <select id="classic-lobby-select" class="classic-lobby-select" aria-label="Classic Demonstration Lobbies">
+          <option value="">Classic Sets…</option>
+          <option value="3">Classic 1 · Cyclorama</option>
+          <option value="4">Classic 2 · Forest Stage</option>
+          <option value="5">Classic 3 · Pit Garage</option>
+        </select>
       </nav>
     </header>
 
-    <!-- Bottom Camera Presets & Live GPU Telemetry -->
+    <!-- Floating Viewport 3D Transform Gizmo Toolbar -->
+    <div class="gizmo-toolbar" id="gizmo-toolbar" role="toolbar" aria-label="3D Transform Gizmo">
+      <button type="button" class="gizmo-tool-btn active" data-gizmo-mode="universal" title="Universal Move + Yaw Gizmo (Key 1)">1 · Universal</button>
+      <button type="button" class="gizmo-tool-btn" data-gizmo-mode="translate" title="Translate X / Y / Z / Planar (Key 2)">2 · Move</button>
+      <button type="button" class="gizmo-tool-btn" data-gizmo-mode="rotate" title="Rotate Yaw Ring (Key 3)">3 · Rotate</button>
+      <button type="button" class="gizmo-tool-btn" data-gizmo-mode="scale" title="Uniform Scale (Key 4)">4 · Scale</button>
+      <span class="gizmo-divider"></span>
+      <button type="button" class="gizmo-tool-btn" id="gizmo-space-btn" title="Toggle World vs Local Axes (Key L)">World</button>
+      <button type="button" class="gizmo-tool-btn" id="gizmo-snap-btn" title="Snap 0.10m / 5° (Hold Shift or Key X)">Snap</button>
+      <button type="button" class="gizmo-tool-btn" id="gizmo-focus-btn" title="Frame Camera on Selected Object (Key F)">Focus</button>
+      <button type="button" class="gizmo-tool-btn" id="gizmo-hide-btn" title="Show / Hide 3D Gizmo Overlay (Key G)">Gizmo On</button>
+    </div>
+
+    <!-- Bottom Camera Presets & Live Telemetry -->
     <footer class="bottom-hud">
       <div class="preset-strip" id="preset-strip"></div>
       <div class="telemetry-pills">
         <span>Perf: <strong id="stat-fps">--</strong></span>
-        <span>3D Surfels: <strong id="stat-surfels">--</strong></span>
+        <span style="display:none">Surfels: <strong id="stat-surfels">--</strong></span>
         <span>Emitters: <strong id="stat-lights">--</strong></span>
-        <span>BVH4 Tris: <strong id="stat-tris">--</strong></span>
+        <span>Scene Tris: <strong id="stat-tris">--</strong></span>
       </div>
     </footer>
 
     <!-- Right Studio Inspector -->
     <aside class="inspector-dock">
+      <!-- Interactive Scene Objects & 3D Transform Inspector -->
       <section class="panel-section">
         <div class="section-header">
+          <span>Scene Objects &amp; 3D Gizmo</span>
+          <span class="header-pill" id="outliner-count-pill">--</span>
+        </div>
+        <div class="outliner-list" id="scene-outliner-list"></div>
+
+        <div class="transform-box" id="transform-inspector">
+          <div class="subsection-title">
+            <span id="selected-entity-label">Selected Transform</span>
+            <span id="selected-entity-kind">Click object in 3D</span>
+          </div>
+          <div class="xyz-grid">
+            <label class="num-field axis-x">
+              <span>X</span>
+              <input type="number" id="tf-pos-x" step="0.05" value="0.00" />
+            </label>
+            <label class="num-field axis-y">
+              <span>Y</span>
+              <input type="number" id="tf-pos-y" step="0.05" value="0.00" />
+            </label>
+            <label class="num-field axis-z">
+              <span>Z</span>
+              <input type="number" id="tf-pos-z" step="0.05" value="0.00" />
+            </label>
+          </div>
+          <div class="yr-grid">
+            <label class="num-field axis-yaw">
+              <span>Yaw °</span>
+              <input type="number" id="tf-yaw-deg" step="1" value="0.0" />
+            </label>
+            <label class="num-field axis-scale">
+              <span>Scale ×</span>
+              <input type="number" id="tf-scale" step="0.05" min="0.25" max="3.0" value="1.00" />
+            </label>
+          </div>
+          <div class="bake-btn-row">
+            <button type="button" class="action-btn" id="reset-selected-btn" title="Restore selected object to its authored studio pose (Key R)">Reset Selected</button>
+            <button type="button" class="action-btn" id="reset-all-props-btn" title="Restore all vehicles &amp; studio rigs to default layout">Reset Studio</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Hidden Surfel GI Diagnostic Modes (hidden per studio UI configuration) -->
+      <section class="panel-section is-hidden" id="surfel-modes-section" hidden>
+        <div class="section-header">
           <span>Surfel GI &amp; Shadow Modes</span>
-          <span>Keys 1–9</span>
+          <span>Diagnostic</span>
         </div>
         <div class="mode-grid" id="mode-grid"></div>
         <div class="control-row" id="split-wipe-row" style="display:none; margin-top:4px;">
           <div class="control-label">
-            <span>Split Wipe (Surfel GI vs Off)</span>
+            <span>Split Wipe</span>
             <span id="split-wipe-val">52%</span>
           </div>
           <input type="range" id="split-wipe-slider" min="0.05" max="0.95" step="0.01" value="0.52" />
-        </div>
-      </section>
-
-      <section class="panel-section">
-        <div class="section-header">
-          <span>3D Surfel GI &amp; Area Penumbrae</span>
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>Multi-Bounce Surfel GI Gain</span>
-            <span id="gi-boost-val">1.15</span>
-          </div>
-          <input type="range" id="gi-boost-slider" min="0.0" max="2.5" step="0.05" value="1.15" />
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>Emissive Aperture Softness</span>
-            <span id="shadow-soft-val">1.00</span>
-          </div>
-          <input type="range" id="shadow-soft-slider" min="0.15" max="1.85" step="0.05" value="1.00" />
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>Studio Exposure Bias</span>
-            <span id="exposure-val">+0.00 EV</span>
-          </div>
-          <input type="range" id="exposure-slider" min="-2.0" max="2.0" step="0.05" value="0.0" />
-        </div>
-        <label class="toggle-row">
-          <span>BVH4 3D Glossy &amp; Coat Reflections</span>
-          <input type="checkbox" id="toggle-reflections" checked />
-        </label>
-        <label class="toggle-row">
-          <span>Sub-Surfel Crevice Contact Ray</span>
-          <input type="checkbox" id="toggle-contact-ray" checked />
-        </label>
-      </section>
-
-      <section class="panel-section">
-        <div class="section-header">
-          <span>Adaptive Surfel LOD · Toroidal Clipmap</span>
-          <span id="lod-mode-pill" class="header-pill">--</span>
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>LOD Detail (error threshold)</span>
-            <span id="lod-detail-val">1.00x</span>
-          </div>
-          <input type="range" id="lod-detail-slider" min="0.50" max="2.00" step="0.05" value="1.00" />
-        </div>
-        <label class="toggle-row">
-          <span>Freeze LOD Cut &amp; Clipmap (inspect)</span>
-          <input type="checkbox" id="toggle-freeze-lod" />
-        </label>
-        <div class="lod-stats" id="lod-stats">
-          <div class="lod-stat-line"><span>Resident / Pool</span><strong id="lod-resident">--</strong></div>
-          <div class="lod-stat-line"><span>Last Stream (split / merge)</span><strong id="lod-stream">--</strong></div>
-          <div class="lod-stat-line"><span>Residency Update</span><strong id="lod-update-ms">--</strong></div>
-          <div class="subsection-title"><span>Resident Surfels by LOD Level</span><span>L0 = finest</span></div>
-          <div class="lod-histogram" id="lod-level-hist"></div>
-          <div class="subsection-title"><span>Resident Surfels by Clipmap Ring</span><span>0.4 m · 2^L cells</span></div>
-          <div class="lod-histogram" id="lod-ring-hist"></div>
-        </div>
-      </section>
-
-      <section class="panel-section">
-        <div class="section-header">
-          <span>3D Surfel Density &amp; Baking</span>
-          <span id="surfel-budget-pill" class="header-pill">-- / 65.5k</span>
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>Global Surfel Density (finest LOD)</span>
-            <span id="global-density-val">1.00x</span>
-          </div>
-          <input type="range" id="global-density-slider" min="0.40" max="2.20" step="0.05" value="1.00" />
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>Multi-Bounce Bake Passes</span>
-            <span id="bake-bounces-val">7 bounces</span>
-          </div>
-          <input type="range" id="bake-bounces-slider" min="2" max="24" step="1" value="7" />
-        </div>
-        <div class="bake-btn-row">
-          <button type="button" class="action-btn primary" id="bake-hq-btn">Bake HQ Surfels (16r)</button>
-          <button type="button" class="action-btn" id="reset-obj-density-btn" title="Reset all per-object density multipliers to 1.00x">Reset 1.0x</button>
-        </div>
-        <label class="toggle-row">
-          <span>Freeze Baked Surfels (0 ms Static GI)</span>
-          <input type="checkbox" id="toggle-freeze-bake" />
-        </label>
-        <div class="bake-status-note" id="bake-status-note">Converged 7-bounce SH1 cloud active</div>
-
-        <div class="subsection-title">
-          <span>Per-Object Surfel Density</span>
-          <span>0.25x – 2.50x</span>
-        </div>
-        <div class="object-density-list" id="object-density-list"></div>
-      </section>
-
-      <section class="panel-section">
-        <div class="section-header">
-          <span>GI Ray Trace &amp; Solver Settings</span>
-          <span>BVH4</span>
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>Live Hemisphere Rays / Surfel</span>
-            <span id="gi-rays-val">4 rays</span>
-          </div>
-          <input type="range" id="gi-rays-slider" min="1" max="16" step="1" value="4" />
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>GI Bounce Max Trace Dist</span>
-            <span id="gi-dist-val">45 m</span>
-          </div>
-          <input type="range" id="gi-dist-slider" min="4" max="120" step="1" value="45" />
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>Sub-Surfel Contact Ray Range</span>
-            <span id="contact-range-val">0.62 m</span>
-          </div>
-          <input type="range" id="contact-range-slider" min="0.00" max="2.00" step="0.02" value="0.62" />
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>3D Coplanar Surfel Diffusion</span>
-            <span id="surfel-diff-val">0.24</span>
-          </div>
-          <input type="range" id="surfel-diff-slider" min="0.00" max="0.85" step="0.01" value="0.24" />
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>BVH4 Reflection Trace Dist</span>
-            <span id="refl-dist-val">65 m</span>
-          </div>
-          <input type="range" id="refl-dist-slider" min="5" max="150" step="1" value="65" />
-        </div>
-      </section>
-
-      <section class="panel-section">
-        <div class="section-header">
-          <span>Emitter &amp; Emissive Groups</span>
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>Emissive Panels &amp; Linear LEDs</span>
-            <span id="emissive-group-val">1.00</span>
-          </div>
-          <input type="range" id="emissive-group-slider" min="0.0" max="2.5" step="0.05" value="1.00" />
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>Studio Softboxes &amp; IES Rigs</span>
-            <span id="studio-group-val">1.00</span>
-          </div>
-          <input type="range" id="studio-group-slider" min="0.0" max="2.5" step="0.05" value="1.00" />
-        </div>
-        <div class="control-row">
-          <div class="control-label">
-            <span>Vehicle ECE Lamps &amp; Ruby Tails</span>
-            <span id="vehicle-group-val">1.00</span>
-          </div>
-          <input type="range" id="vehicle-group-slider" min="0.0" max="2.5" step="0.05" value="1.00" />
         </div>
       </section>
 
@@ -231,20 +129,129 @@
 
       <section class="panel-section">
         <div class="section-header">
-          <span>Active Luminaires &amp; Emitters</span>
+          <span>Studio Camera &amp; Lighting</span>
+        </div>
+        <div class="control-row">
+          <div class="control-label">
+            <span>Studio Exposure Bias</span>
+            <span id="exposure-val">+0.00 EV</span>
+          </div>
+          <input type="range" id="exposure-slider" min="-2.0" max="2.0" step="0.05" value="0.0" />
+        </div>
+        <div class="control-row">
+          <div class="control-label">
+            <span>Indirect Bounce Fill</span>
+            <span id="gi-boost-val">1.15</span>
+          </div>
+          <input type="range" id="gi-boost-slider" min="0.0" max="2.5" step="0.05" value="1.15" />
+        </div>
+        <div class="control-row">
+          <div class="control-label">
+            <span>Softbox Penumbra Softness</span>
+            <span id="shadow-soft-val">1.00</span>
+          </div>
+          <input type="range" id="shadow-soft-slider" min="0.15" max="1.85" step="0.05" value="1.00" />
+        </div>
+        <label class="toggle-row">
+          <span>Clearcoat &amp; Floor Reflections</span>
+          <input type="checkbox" id="toggle-reflections" checked />
+        </label>
+        <label class="toggle-row">
+          <span>Contact Crevice Occlusion</span>
+          <input type="checkbox" id="toggle-contact-ray" checked />
+        </label>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header">
+          <span>Rig &amp; Emitter Dimmers</span>
+        </div>
+        <div class="control-row">
+          <div class="control-label">
+            <span>Overhead Silks &amp; Bounce Rigs</span>
+            <span id="studio-group-val">1.00</span>
+          </div>
+          <input type="range" id="studio-group-slider" min="0.0" max="2.5" step="0.05" value="1.00" />
+        </div>
+        <div class="control-row">
+          <div class="control-label">
+            <span>Practical Screens &amp; Architectural</span>
+            <span id="emissive-group-val">1.00</span>
+          </div>
+          <input type="range" id="emissive-group-slider" min="0.0" max="2.5" step="0.05" value="1.00" />
+        </div>
+        <div class="control-row">
+          <div class="control-label">
+            <span>Vehicle ECE Lamps &amp; Ruby Tails</span>
+            <span id="vehicle-group-val">1.00</span>
+          </div>
+          <input type="range" id="vehicle-group-slider" min="0.0" max="2.5" step="0.05" value="1.00" />
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-header">
+          <span>Active Studio Luminaires</span>
         </div>
         <div class="luminaire-list" id="luminaire-list"></div>
       </section>
 
+      <!-- Hidden Internal Surfel GI Telemetry & Solver Sections -->
+      <section class="panel-section is-hidden" hidden>
+        <div class="section-header">
+          <span>Adaptive Surfel LOD · Toroidal Clipmap</span>
+          <span id="lod-mode-pill" class="header-pill">--</span>
+        </div>
+        <div class="control-row">
+          <div class="control-label">
+            <span>LOD Detail</span>
+            <span id="lod-detail-val">1.00x</span>
+          </div>
+          <input type="range" id="lod-detail-slider" min="0.50" max="2.00" step="0.05" value="1.00" />
+        </div>
+        <label class="toggle-row">
+          <span>Freeze LOD Cut</span>
+          <input type="checkbox" id="toggle-freeze-lod" />
+        </label>
+        <div class="lod-stats" id="lod-stats">
+          <div class="lod-stat-line"><span>Resident / Pool</span><strong id="lod-resident">--</strong></div>
+          <div class="lod-stat-line"><span>Last Stream</span><strong id="lod-stream">--</strong></div>
+          <div class="lod-stat-line"><span>Residency Update</span><strong id="lod-update-ms">--</strong></div>
+          <div class="lod-histogram" id="lod-level-hist"></div>
+          <div class="lod-histogram" id="lod-ring-hist"></div>
+        </div>
+      </section>
+
+      <section class="panel-section is-hidden" hidden>
+        <div class="section-header">
+          <span>3D Surfel Density &amp; Baking</span>
+          <span id="surfel-budget-pill" class="header-pill">-- / 65.5k</span>
+        </div>
+        <input type="range" id="global-density-slider" min="0.40" max="2.20" step="0.05" value="1.00" />
+        <span id="global-density-val">1.00x</span>
+        <input type="range" id="bake-bounces-slider" min="2" max="24" step="1" value="7" />
+        <span id="bake-bounces-val">7 bounces</span>
+        <button type="button" id="bake-hq-btn">Bake HQ</button>
+        <button type="button" id="reset-obj-density-btn">Reset</button>
+        <input type="checkbox" id="toggle-freeze-bake" />
+        <div id="bake-status-note"></div>
+        <div id="object-density-list"></div>
+        <input type="range" id="gi-rays-slider" min="1" max="16" step="1" value="4" /><span id="gi-rays-val">4 rays</span>
+        <input type="range" id="gi-dist-slider" min="4" max="120" step="1" value="45" /><span id="gi-dist-val">45 m</span>
+        <input type="range" id="contact-range-slider" min="0.00" max="2.00" step="0.02" value="0.62" /><span id="contact-range-val">0.62 m</span>
+        <input type="range" id="surfel-diff-slider" min="0.00" max="0.85" step="0.01" value="0.24" /><span id="surfel-diff-val">0.24</span>
+        <input type="range" id="refl-dist-slider" min="5" max="150" step="1" value="65" /><span id="refl-dist-val">65 m</span>
+      </section>
+
       <div class="controls-hint">
-        <strong>Navigation:</strong> Left-drag Orbit · Right/Shift-drag Pan · Wheel Zoom · <strong>WASD</strong> Drive Hero Car (live 3D Surfel + TLAS4 sync) · <strong>9</strong> Surfel LOD view (zoom in to watch surfels split)
+        <strong>Click Object</strong> Select &amp; Show 3D Gizmo · <strong>Drag Arrows / Ring</strong> Move &amp; Rotate Lights, Bounce Boards &amp; Cars · <strong>Keys 1–4</strong> Gizmo Tool · <strong>Shift</strong> Snap · <strong>F</strong> Focus · <strong>WASD</strong> Drive Car
       </div>
     </aside>
 
     <!-- Boot Status Overlay -->
     <div class="boot-overlay" id="boot-overlay">
       <div class="boot-spinner"></div>
-      <div class="boot-status" id="boot-status">Initializing WebGPU 3D Surfel GI Engine...</div>
+      <div class="boot-status" id="boot-status">Initializing AutoSpace WebGPU Studio Engine...</div>
     </div>
   </div>
 

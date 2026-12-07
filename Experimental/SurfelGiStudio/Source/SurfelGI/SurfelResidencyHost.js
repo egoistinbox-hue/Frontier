@@ -100,15 +100,26 @@ export class SurfelResidencyHost {
     return Promise.resolve(this.core.init(msg));
   }
 
-  /** Posts the current camera / LOD settings / vehicle poses (cheap; the worker coalesces). */
-  requestUpdate({ cameraPos, lodDetail, freezeLod, vehicles }) {
+  /** Posts the current camera / LOD settings / prop & vehicle poses (cheap; the worker coalesces). */
+  requestUpdate({ cameraPos, lodDetail, freezeLod, props = [], vehicles }) {
     const req = {
       type: "frame",
       jobId: this.jobId,
       camera: [cameraPos[0], cameraPos[1], cameraPos[2]],
       lodDetail,
       freezeLod,
-      vehicles: vehicles.map((v) => ({ translation: [v.translation[0], v.translation[1], v.translation[2]], yawRad: v.yawRad, scale: v.scale })),
+      props: props.map((p) => ({
+        translation: [p.translation[0], p.translation[1], p.translation[2]],
+        yawRad: p.yawRad,
+        scale: p.scale,
+        hidden: !!p.hidden,
+      })),
+      vehicles: vehicles.map((v) => ({
+        translation: [v.translation[0], v.translation[1], v.translation[2]],
+        yawRad: v.yawRad,
+        scale: v.scale,
+        hidden: !!v.hidden,
+      })),
     };
     if (this.mode === "worker") {
       this.worker.postMessage(req);

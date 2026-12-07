@@ -23,10 +23,25 @@ export function makeResidencyLobbyPayload(lobby) {
     },
     objectRanges: lobby.objectRanges.map((r) => ({ name: r.name, category: r.category, startTri: r.startTri, triCount: r.triCount })),
     materials: { materials: lobby.materials.materials.map((m) => ({ ...m })) },
+    movableProps: (lobby.movableProps || []).map((p) => ({
+      name: p.name,
+      category: p.category,
+      translation: [...p.translation],
+      yawRad: p.yawRad,
+      scale: p.scale,
+      hidden: !!p.hidden,
+      mesh: {
+        triangleCount: p.mesh.triangleCount,
+        positions: p.mesh.positions,
+        normals: p.mesh.normals,
+        materialSlots: p.mesh.materialSlots,
+      },
+    })),
     vehicles: lobby.vehicles.map((v) => ({
       translation: [...v.translation],
       yawRad: v.yawRad,
       scale: v.scale,
+      hidden: !!v.hidden,
       bodyPaintSlot: v.bodyPaintSlot,
       caliperSlot: v.caliperSlot,
     })),
@@ -74,13 +89,28 @@ export class SurfelResidencyCore {
     const delta = this._makeDelta(result, true);
     delta.compileMs = compileMs;
     delta.objectBreakdown = this.field.objectBreakdown.map((o) => ({ ...o }));
-    delta.forestNodes = this.field.forests[0].forest.nodeCount + (vehicleForest ? vehicleForest.nodeCount * this.lobby.vehicles.length : 0);
+    let totalNodes = 0;
+    for (const fs of this.field.forests) totalNodes += fs.forest.nodeCount;
+    delta.forestNodes = totalNodes;
     return delta;
   }
 
   /** Applies a per-frame request; returns a delta or null when nothing changed. */
-  update({ camera, lodDetail, freezeLod, vehicles }) {
+  update({ camera, lodDetail, freezeLod, props, vehicles }) {
     if (!this.field) return null;
+    if (props && this.lobby.movableProps) {
+      const np = Math.min(props.length, this.lobby.movableProps.length);
+      for (let i = 0; i < np; i++) {
+        const dst = this.lobby.movableProps[i];
+        const src = props[i];
+        dst.translation[0] = src.translation[0];
+        dst.translation[1] = src.translation[1];
+        dst.translation[2] = src.translation[2];
+        dst.yawRad = src.yawRad;
+        dst.scale = src.scale;
+        dst.hidden = !!src.hidden;
+      }
+    }
     if (vehicles) {
       const n = Math.min(vehicles.length, this.lobby.vehicles.length);
       for (let i = 0; i < n; i++) {
@@ -91,6 +121,7 @@ export class SurfelResidencyCore {
         dst.translation[2] = src.translation[2];
         dst.yawRad = src.yawRad;
         dst.scale = src.scale;
+        dst.hidden = !!src.hidden;
       }
     }
     const result = this.field.update({ cameraPos: camera, lodDetail, freezeLod, force: false });

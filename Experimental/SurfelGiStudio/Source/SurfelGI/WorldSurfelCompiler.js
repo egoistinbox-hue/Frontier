@@ -118,9 +118,47 @@ export function compileLobbyAdaptiveSurfels(lobby, vehicleForest, densityOptions
   const staticForest = buildSurfelLodForest(objects, { maxSpacing: ForestMaxSpacing });
   const vehicleEff = clampDensity(globalDensity * vehMult, 0.20, 4.0);
 
+  const propForests = [];
+  const movableProps = lobby.movableProps || [];
+  movableProps.forEach((prop, pIdx) => {
+    const p = selectLatticeParamsForObject(prop.category || "prop");
+    const objMult = clampDensity(objectDensityMap[prop.name] ?? 1.0, 0.20, 3.0);
+    const eff = clampDensity(globalDensity * objMult, 0.20, 4.0);
+    const invSqrtEff = 1.0 / Math.sqrt(eff);
+    const finest = p.finestSpacing * invSqrtEff;
+    const leaves = generateLatticeSurfelsForRange({
+      mesh: prop.mesh,
+      startTri: 0,
+      triCount: prop.mesh.triangleCount,
+      materialsList,
+      spacing: finest,
+      maxPerVoxel: p.maxPerVoxel,
+    });
+    const forest = buildSurfelLodForest(
+      [{ objIdx: 0, leaves, finestSpacing: finest, radiusRatio: p.radiusRatio, maxPerVoxel: p.maxPerVoxel }],
+      { maxSpacing: ForestMaxSpacing }
+    );
+    propForests.push({
+      forest,
+      objScale: invSqrtEff,
+      instanceIdx: 1 + pIdx,
+      prop,
+    });
+    objectBreakdown.push({
+      key: prop.name,
+      objIdx: -2 - pIdx,
+      name: prop.name,
+      category: prop.category || "prop",
+      multiplier: objMult,
+      leafCount: leaves.length,
+      residentCount: 0,
+    });
+  });
+
   return new AdaptiveSurfelField({
     staticForest,
     staticObjScale: objScale,
+    propForests,
     vehicleForest,
     vehicleObjScale: 1.0 / Math.sqrt(vehicleEff),
     vehicles: lobby.vehicles,

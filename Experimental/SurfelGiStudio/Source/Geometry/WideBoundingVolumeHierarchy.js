@@ -652,3 +652,204 @@ export function assembleTwoLevelSceneBvh(staticBlas, vehicleBlas, instances) {
     vehicleTriOffset,
   };
 }
+
+/**
+ * Patches a BLAS's internal wide-node child links by `+nodeOffset`.
+ */
+function cloneAndOffsetBlasWords(blas, nodeOffset) {
+  const words = blas.wideWords.slice();
+  if (nodeOffset === 0) return words;
+  for (let n = 0; n < blas.wideNodeCount; n++) {
+    const base = n * WideNodeWords;
+    const c01 = words[base + 10], c23 = words[base + 11];
+    const counts = [c01 & 0xffff, c01 >>> 16, c23 & 0xffff, c23 >>> 16];
+    for (let c = 0; c < 4; c++) {
+      const lnk = words[base + 12 + c];
+      if (lnk !== EmptyLink && counts[c] === 0) {
+        words[base + 12 + c] = (lnk + nodeOffset) >>> 0;
+      }
+    }
+  }
+  return words;
+}
+
+/**
+ * Builds ONLY the dynamic TLAS4 + InstanceRecords tail words starting at `layout.tlasNodeOffset`.
+ */
+export function buildMultiBlasTlasTail(layout, instances) {
+  const instanceCount = instances.length;
+  const instPrimBounds = new Float32Array(instanceCount * 6);
+  for (let i = 0; i < instanceCount; i++) {
+    const inst = instances[i];
+    if (inst.hidden) {
+      const b = i * 6;
+      const offY = -9999.0 - i * 2.0;
+      instPrimBounds[b + 0] = -0.001; instPrimBounds[b + 1] = offY;          instPrimBounds[b + 2] = -0.001;
+      instPrimBounds[b + 3] =  0.001; instPrimBounds[b + 4] = offY + 0.002;  instPrimBounds[b + 5] =  0.001;
+      continue;
+    }
+    const blas = layout.blasList[inst.blasIndex];
+    const box = computeInstanceWorldAabb(blas.bounds, inst.scale, inst.yawRad, inst.translation);
+    instPrimBounds.set(box, i * 6);
+  }
+
+  const tlasNodeOffset = layout.tlasNodeOffset;
+  const tlasBin = buildBinarySahBvh(instPrimBounds, instanceCount, 1);
+  const tlasWide = collapseBinaryToWideBvh4(tlasBin.nodes, tlasNodeOffset, 0);
+  for (let n = 0; n < tlasWide.wideNodeCount; n++) {
+    const base = n * WideNodeWords;
+    const c01 = tlasWide.wideWords[base + 10], c23 = tlasWide.wideWords[base + 11];
+    const counts = [c01 & 0xffff, c01 >>> 16, c23 & 0xffff, c23 >>> 16];
+    for (let c = 0; c < 4; c++) {
+      const lnk = tlasWide.wideWords[base + 12 + c];
+      if (lnk !== EmptyLink && counts[c] > 0) {
+        tlasWide.wideWords[base + 12 + c] = tlasBin.order[lnk] >>> 0;
+      }
+    }
+  }
+
+  const tailNodeCount = tlasWide.wideNodeCount + instanceCount;
+  const tailWords = new Uint32Array(tailNodeCount * WideNodeWords);
+  tailWords.set(tlasWide.wideWords, 0);
+
+  const instRelWordsOffset = tlasWide.wideNodeCount * WideNodeWords;
+  const tailFloats = new Float32Array(tailWords.buffer);
+
+  for (let slotIdx = 0; slotIdx < instanceCount; slotIdx++) {
+    const inst = instances[slotIdx];
+    const wBase = instRelWordsOffset + slotIdx * InstanceRecordWords;
+    const hidden = !!inst.hidden;
+    const tx = hidden ? 0.0 : inst.translation[0];
+    const ty = hidden ? (-9999.0 - slotIdx * 2.0) : inst.translation[1];
+    const tz = hidden ? 0.0 : inst.translation[2];
+    const scale = hidden ? 1e-5 : inst.scale;
+    const invScale = 1.0 / Math.max(1e-6, scale);
+    const cosY = Math.cos(inst.yawRad);
+    const sinY = Math.sin(inst.yawRad);
+
+    tailFloats[wBase + 0] = tx;
+    tailFloats[wBase + 1] = ty;
+    tailFloats[wBase + 2] = tz;
+    tailFloats[wBase + 3] = scale;
+
+    tailFloats[wBase + 4] = cosY;
+    tailFloats[wBase + 5] = sinY;
+    tailFloats[wBase + 6] = invScale;
+    tailFloats[wBase + 7] = (!hidden && inst.castShadows !== false) ? 1.0 : 0.0;
+
+    const blasIdx = inst.blasIndex;
+    tailWords[wBase + 8]  = layout.nodeOffsets[blasIdx] >>> 0;
+    tailWords[wBase + 9]  = layout.triOffsets[blasIdx] >>> 0;
+    tailWords[wBase + 10] = inst.bodyPaintSlot ?? VehicleBodyPaintSentinel;
+    tailWords[wBase + 11] = inst.caliperSlot   ?? VehicleBrakeCaliperSentinel;
+
+    const prevT = hidden ? [tx, ty, tz] : (inst.prevTranslation || inst.translation);
+    tailFloats[wBase + 12] = prevT[0];
+    tailFloats[wBase + 13] = prevT[1];
+    tailFloats[wBase + 14] = prevT[2];
+    tailFloats[wBase + 15] = inst.prevYawRad ?? inst.yawRad;
+  }
+
+  return {
+    tailWords,
+    tailWordOffset: tlasNodeOffset * WideNodeWords,
+    tlasRootNode: tlasNodeOffset,
+    instanceTableWordOffset: (tlasNodeOffset + tlasWide.wideNodeCount) * (WideNodeWords / 4),
+    instanceCount,
+  };
+}
+
+/**
+ * Packs an arbitrary list of BLAS4 meshes (`[staticBlas, ...propBlases, vehicleBlas]`) + dynamic TLAS4 + InstanceRecords.
+ */
+export function assembleMultiBlasSceneBvh(blasList, instances) {
+  const nodeOffsets = new Uint32Array(blasList.length);
+  const triOffsets  = new Uint32Array(blasList.length);
+  let totalBlasNodes = 0;
+  let totalTris = 0;
+  for (let i = 0; i < blasList.length; i++) {
+    nodeOffsets[i] = totalBlasNodes;
+    triOffsets[i]  = totalTris;
+    totalBlasNodes += blasList[i].wideNodeCount;
+    totalTris      += blasList[i].triangleCount;
+  }
+
+  const layout = {
+    blasList,
+    nodeOffsets,
+    triOffsets,
+    tlasNodeOffset: totalBlasNodes,
+    totalTriangles: totalTris,
+  };
+
+  const tail = buildMultiBlasTlasTail(layout, instances);
+  const bvhWords = new Uint32Array(tail.tailWordOffset + tail.tailWords.length);
+  for (let i = 0; i < blasList.length; i++) {
+    const patched = cloneAndOffsetBlasWords(blasList[i], nodeOffsets[i]);
+    bvhWords.set(patched, nodeOffsets[i] * WideNodeWords);
+  }
+  bvhWords.set(tail.tailWords, tail.tailWordOffset);
+
+  return {
+    layout,
+    bvhWords,
+    tlasRootNode: tail.tlasRootNode,
+    instanceTableWordOffset: tail.instanceTableWordOffset,
+    instanceCount: instances.length,
+  };
+}
+
+/**
+ * Fast CPU raycast against a local-space `blas` (`binaryNodes` + `orderedTris`) for viewport gizmo picking.
+ */
+export function raycastBlasLocal(orig, dir, blas, tMaxInit = Infinity) {
+  const nodes = blas.binaryNodes;
+  if (!nodes || nodes.length === 0) return -1.0;
+  const invX = 1.0 / (Math.abs(dir[0]) > 1e-9 ? dir[0] : (dir[0] >= 0 ? 1e-9 : -1e-9));
+  const invY = 1.0 / (Math.abs(dir[1]) > 1e-9 ? dir[1] : (dir[1] >= 0 ? 1e-9 : -1e-9));
+  const invZ = 1.0 / (Math.abs(dir[2]) > 1e-9 ? dir[2] : (dir[2] >= 0 ? 1e-9 : -1e-9));
+
+  const tris = blas.orderedTris;
+  let bestT = tMaxInit;
+  const stack = [0];
+
+  while (stack.length > 0) {
+    const idx = stack.pop();
+    const n = nodes[idx];
+    const tx0 = (n.minX - orig[0]) * invX, tx1 = (n.maxX - orig[0]) * invX;
+    const ty0 = (n.minY - orig[1]) * invY, ty1 = (n.maxY - orig[1]) * invY;
+    const tz0 = (n.minZ - orig[2]) * invZ, tz1 = (n.maxZ - orig[2]) * invZ;
+    const tEnter = Math.max(0.0, Math.min(tx0, tx1), Math.min(ty0, ty1), Math.min(tz0, tz1));
+    const tExit  = Math.min(bestT, Math.max(tx0, tx1), Math.max(ty0, ty1), Math.max(tz0, tz1));
+    if (tExit < tEnter) continue;
+
+    if (n.count > 0) {
+      for (let i = n.first; i < n.first + n.count; i++) {
+        const o = i * 16;
+        const v0x = tris[o],     v0y = tris[o + 1], v0z = tris[o + 2];
+        const e1x = tris[o + 4], e1y = tris[o + 5], e1z = tris[o + 6];
+        const e2x = tris[o + 8], e2y = tris[o + 9], e2z = tris[o + 10];
+        const px = dir[1] * e2z - dir[2] * e2y;
+        const py = dir[2] * e2x - dir[0] * e2z;
+        const pz = dir[0] * e2y - dir[1] * e2x;
+        const det = e1x * px + e1y * py + e1z * pz;
+        if (Math.abs(det) < 1e-9) continue;
+        const invDet = 1.0 / det;
+        const tx = orig[0] - v0x, ty = orig[1] - v0y, tz = orig[2] - v0z;
+        const u = (tx * px + ty * py + tz * pz) * invDet;
+        if (u < 0.0 || u > 1.0) continue;
+        const qx = ty * e1z - tz * e1y;
+        const qy = tz * e1x - tx * e1z;
+        const qz = tx * e1y - ty * e1x;
+        const v = (dir[0] * qx + dir[1] * qy + dir[2] * qz) * invDet;
+        if (v < 0.0 || u + v > 1.0) continue;
+        const t = (e2x * qx + e2y * qy + e2z * qz) * invDet;
+        if (t > 1e-4 && t < bestT) bestT = t;
+      }
+    } else {
+      if (n.right >= 0) stack.push(n.right);
+      if (n.left >= 0)  stack.push(n.left);
+    }
+  }
+  return bestT < tMaxInit ? bestT : -1.0;
+}

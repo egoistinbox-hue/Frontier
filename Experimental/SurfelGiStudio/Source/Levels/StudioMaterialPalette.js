@@ -351,6 +351,10 @@ export class StudioMaterialRegister {
     });
   }
 
+  registerCustomMaterial(spec) {
+    return this._addMaterial(null, spec);
+  }
+
   registerVehiclePaint(name, linearRgb, metalness, roughness, clearcoatWeight = 0.98) {
     return this._addMaterial(null, {
       name,

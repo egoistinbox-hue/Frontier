@@ -1295,3 +1295,692 @@ export function buildRaceTrackSurface(params = {}, transform = {}, translation =
   }
   return B.finish();
 }
+
+/*====================================================================================================================================
+  BESPOKE PHOTOGRAPHY STUDIO LOBBIES (STUDIOS 1-3) PROCEDURAL GEOMETRY BUILDERS
+====================================================================================================================================*/
+
+/**
+ * Merges multiple local-space procedural meshes into one unified movable studio rig mesh.
+ */
+export function mergeLocalMeshes(meshes) {
+  let totalTris = 0;
+  for (const m of meshes) {
+    if (m && m.triangleCount > 0) totalTris += m.triangleCount;
+  }
+  const positions = new Float32Array(totalTris * 9);
+  const normals = new Float32Array(totalTris * 9);
+  const materialSlots = new Uint16Array(totalTris);
+  let cursor = 0;
+  for (const m of meshes) {
+    if (!m || m.triangleCount <= 0) continue;
+    positions.set(m.positions, cursor * 9);
+    normals.set(m.normals, cursor * 9);
+    materialSlots.set(m.materialSlots, cursor);
+    cursor += m.triangleCount;
+  }
+  return { triangleCount: totalTris, positions, normals, materialSlots };
+}
+
+/**
+ * Studio 1 & 2 Continuous Burnished Concrete Studio Floor with optional poured-slab expansion seams and cable snake.
+ */
+export function buildBurnishedConcreteFloorSurface(params = {}, transform = {}, translation = [0, 0, 0]) {
+  const C = StudioMaterialCode;
+  const B = new StudioMeshBuilder("StudioBurnishedConcreteFloor", transform, translation);
+  const w = params.floorWidth ?? 48.0;
+  const d = params.floorDepth ?? 42.0;
+  const floorMat = params.floorMat ?? C.ConcreteGarage;
+  const seamMat = params.seamMat ?? C.BlackFlag;
+  const subX = params.subdivX ?? 12;
+  const subZ = params.subdivZ ?? 12;
+  const upN = [0, 1, 0];
+
+  for (let ix = 0; ix < subX; ix++) {
+    const x0 = -w * 0.5 + (ix / subX) * w;
+    const x1 = -w * 0.5 + ((ix + 1) / subX) * w;
+    for (let iz = 0; iz < subZ; iz++) {
+      const z0 = -d * 0.5 + (iz / subZ) * d;
+      const z1 = -d * 0.5 + ((iz + 1) / subZ) * d;
+      B.pushTri([x0, 0, z1], [x1, 0, z1], [x1, 0, z0], upN, upN, upN, floorMat);
+      B.pushTri([x0, 0, z1], [x1, 0, z0], [x0, 0, z0], upN, upN, upN, floorMat);
+    }
+  }
+
+  if (params.expansionJoints ?? true) {
+    const pitch = params.jointPitch ?? 4.8;
+    for (let x = -w * 0.42; x <= w * 0.42; x += pitch) {
+      B.addBox([x, 0.0025, 2.5], [0.009, 0.002, d * 0.38], seamMat);
+    }
+    for (let z = params.jointStartZ ?? 4.6; z <= d * 0.45; z += pitch * 0.85) {
+      B.addBox([0, 0.0025, z], [w * 0.46, 0.002, 0.009], seamMat);
+    }
+  }
+
+  if (params.frontCableSnake ?? false) {
+    const zBase = params.cableSnakeZ ?? 5.35;
+    const span = params.cableSnakeSpan ?? 11.2;
+    const pts = [];
+    const steps = 28;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = -span * 0.5 + t * span;
+      const z = zBase + Math.sin(t * Math.PI * 5.5) * 0.085 + Math.cos(t * Math.PI * 2.0) * 0.05;
+      pts.push([x, 0.019, z]);
+    }
+    for (let i = 0; i + 1 < pts.length; i++) {
+      B.addTube(pts[i], pts[i + 1], 0.019, 0.019, 7, C.RubberMat, false);
+      B.addTube(
+        [pts[i][0], 0.014, pts[i][2] + 0.042],
+        [pts[i + 1][0], 0.014, pts[i + 1][2] + 0.042],
+        0.012, 0.012, 6, C.RubberMat, false
+      );
+    }
+  }
+
+  return B.finish();
+}
+
+/**
+ * Studio 1: Architectural Micro-Cement Cyclorama Wall + Inset Rectangular White Stage Pad.
+ */
+export function buildStagePadCycloramaSurface(params = {}, transform = {}, translation = [0, 0, 0]) {
+  const C = StudioMaterialCode;
+  const B = new StudioMeshBuilder("StudioStagePadCyclorama", transform, translation);
+  const wallW = params.wallWidth ?? 24.0;
+  const wallH = params.wallHeight ?? 6.85;
+  const backZ = params.backZ ?? -6.6;
+  const coveR = params.coveRadius ?? 1.95;
+  const wallMat = params.wallMat ?? C.Cyclorama;
+  const padMat  = params.padMat ?? C.TrackPaintWhite;
+
+  // Wide micro-cement back wall + gentle base cove
+  const halfWallW = wallW * 0.5;
+  const coveStartZ = backZ + coveR;
+  const profile = [];
+  const segs = 20;
+  for (let i = 0; i <= segs; i++) {
+    const a = (i / segs) * (Math.PI * 0.5);
+    profile.push({
+      z: coveStartZ - Math.sin(a) * coveR,
+      y: 0.004 + coveR - Math.cos(a) * coveR,
+      nz: Math.sin(a),
+      ny: Math.cos(a),
+    });
+  }
+  profile.push({ z: backZ, y: wallH, nz: 1.0, ny: 0.0 });
+
+  const xSegs = 14;
+  for (let ix = 0; ix < xSegs; ix++) {
+    const x0 = -halfWallW + (ix / xSegs) * wallW;
+    const x1 = -halfWallW + ((ix + 1) / xSegs) * wallW;
+    for (let p = 0; p + 1 < profile.length; p++) {
+      const p0 = profile[p], p1 = profile[p + 1];
+      const na = [0, p0.ny, p0.nz], nb = [0, p1.ny, p1.nz];
+      B.pushTri([x0, p0.y, p0.z], [x1, p0.y, p0.z], [x1, p1.y, p1.z], na, na, nb, wallMat);
+      B.pushTri([x0, p0.y, p0.z], [x1, p1.y, p1.z], [x0, p1.y, p1.z], na, nb, nb, wallMat);
+    }
+  }
+
+  // Subtle side acoustic studio walls
+  const sideDepth = 16.0;
+  for (const side of [-1, 1]) {
+    const sx = side * halfWallW;
+    B.addBox([sx + side * 0.12, wallH * 0.5, backZ + sideDepth * 0.5], [0.12, wallH * 0.5, sideDepth * 0.5], wallMat);
+  }
+
+  // Crisp rectangular inset white stage pad in the center of the dark concrete floor (Reference Photo 1!)
+  const padW = params.padWidth ?? 12.6;
+  const padD = params.padDepth ?? 8.4;
+  const padCenterZ = params.padCenterZ ?? -0.25;
+  const padY = 0.015;
+  const hpw = padW * 0.5, hpd = padD * 0.5;
+  const z0 = padCenterZ - hpd, z1 = padCenterZ + hpd;
+  const upN = [0, 1, 0];
+  const pSegX = 8, pSegZ = 6;
+  for (let ix = 0; ix < pSegX; ix++) {
+    const xa = -hpw + (ix / pSegX) * padW;
+    const xb = -hpw + ((ix + 1) / pSegX) * padW;
+    for (let iz = 0; iz < pSegZ; iz++) {
+      const za = z0 + (iz / pSegZ) * padD;
+      const zb = z0 + ((iz + 1) / pSegZ) * padD;
+      B.pushTri([xa, padY, zb], [xb, padY, zb], [xb, padY, za], upN, upN, upN, padMat);
+      B.pushTri([xa, padY, zb], [xb, padY, za], [xa, padY, za], upN, upN, upN, padMat);
+    }
+  }
+  // Low-profile beveled dark metal edge trim around stage pad
+  B.addBox([0, padY * 0.5, z1], [hpw + 0.018, padY * 0.5, 0.018], C.DarkMetal);
+  B.addBox([0, padY * 0.5, z0], [hpw + 0.018, padY * 0.5, 0.018], C.DarkMetal);
+  B.addBox([-hpw, padY * 0.5, padCenterZ], [0.018, padY * 0.5, hpd], C.DarkMetal);
+  B.addBox([ hpw, padY * 0.5, padCenterZ], [0.018, padY * 0.5, hpd], C.DarkMetal);
+
+  return B.finish();
+}
+
+/**
+ * Ultra-clean architectural suspended ceiling silk lightbox (Studio 1 thin razor frame & Studio 2 wide skirted space silk).
+ * Local origin (0, 0, 0) is at the silk diffuser center so gizmo dragging & area-light sync align 1:1.
+ */
+export function buildArchitecturalSilkLightboxSurface(params = {}, transform = {}, translation = [0, 0, 0]) {
+  const C = StudioMaterialCode;
+  const B = new StudioMeshBuilder("ArchitecturalSilkLightbox", transform, translation);
+  const w = params.width ?? 9.8;
+  const d = params.depth ?? 4.6;
+  const frameH = params.frameHeight ?? 0.12;
+  const rimT = params.rimThickness ?? 0.075;
+  const drop = params.suspensionDrop ?? 2.9;
+  const diffuserMat = params.diffuserMat ?? C.EmissiveDiffuser;
+  const frameMat = params.frameMat ?? C.BlackFlag;
+
+  const hw = w * 0.5, hd = d * 0.5;
+  const midY = frameH * 0.5;
+
+  // Perimeter matte-black aluminum frame + top backing baffle
+  B.addBox([0, frameH + 0.018, 0], [hw + rimT, 0.018, hd + rimT], frameMat);
+  B.addBox([0, midY,  hd + rimT * 0.5], [hw + rimT, frameH * 0.5, rimT * 0.5], frameMat);
+  B.addBox([0, midY, -hd - rimT * 0.5], [hw + rimT, frameH * 0.5, rimT * 0.5], frameMat);
+  B.addBox([ hw + rimT * 0.5, midY, 0], [rimT * 0.5, frameH * 0.5, hd], frameMat);
+  B.addBox([-hw - rimT * 0.5, midY, 0], [rimT * 0.5, frameH * 0.5, hd], frameMat);
+
+  // Downward luminous silk diffuser sheet at Y = 0.008
+  const dn = [0, -1, 0];
+  const sx = 6, sz = 3;
+  for (let ix = 0; ix < sx; ix++) {
+    const x0 = -hw + (ix / sx) * w;
+    const x1 = -hw + ((ix + 1) / sx) * w;
+    for (let iz = 0; iz < sz; iz++) {
+      const z0 = -hd + (iz / sz) * d;
+      const z1 = -hd + ((iz + 1) / sz) * d;
+      B.pushTri([x0, 0.008, z0], [x1, 0.008, z0], [x1, 0.008, z1], dn, dn, dn, diffuserMat);
+      B.pushTri([x0, 0.008, z0], [x1, 0.008, z1], [x0, 0.008, z1], dn, dn, dn, diffuserMat);
+    }
+  }
+
+  // Thin aircraft suspension cables + optional center mast (Photo 2)
+  if (drop > 0.15) {
+    for (const bx of [-hw * 0.88, 0.0, hw * 0.88]) {
+      for (const bz of [-hd * 0.84, hd * 0.84]) {
+        B.addTube([bx, frameH + 0.02, bz], [bx, frameH + drop, bz], 0.008, 0.008, 6, C.DarkMetal, false);
+        B.addTube([bx, frameH + 0.01, bz], [bx, frameH + 0.08, bz], 0.020, 0.016, 8, C.ChromeMetal);
+      }
+    }
+    if (params.centerMast ?? false) {
+      B.addTube([0, frameH + 0.02, 0], [0, frameH + drop, 0], 0.028, 0.028, 10, C.DarkMetal);
+      B.addBox([0, frameH + 0.06, 0], [0.32, 0.04, 0.22], C.DarkMetal);
+    }
+  }
+
+  return B.finish();
+}
+
+/**
+ * Studio 2 Signature Rig: Angled White Poly Bounce Board + Slotted Apple-Box Stand + Dual Low-Floor Barn-Door Floods + Ballast!
+ * Local +Z points toward the hero car (the front white reflective side of the bounce board).
+ */
+export function buildBounceBoardFloodRigSurface(params = {}, transform = {}, translation = [0, 0, 0]) {
+  const C = StudioMaterialCode;
+  const B = new StudioMeshBuilder("StudioBounceBoardFloodRig", transform, translation);
+  const boardW = params.boardWidth ?? 2.45;
+  const boardL = params.boardLength ?? 1.85;
+  const tiltRad = (params.tiltDeg ?? 38.0) * DEG2RAD; // board leans back from bottom (+Z) to top (-Z, +Y)
+  const boardMat = params.boardMat ?? C.TrackPaintWhite;
+  const backMat  = params.backMat ?? C.BlackFlag;
+
+  const sinT = Math.sin(tiltRad), cosT = Math.cos(tiltRad);
+  // Bottom edge rests on studio floor at z = +0.62, leaning back to z = +0.62 - boardL*cosT, y = boardL*sinT
+  const zFront = 0.62;
+  const centerZ = zFront - 0.5 * boardL * cosT;
+  const centerY = 0.02 + 0.5 * boardL * sinT;
+
+  // Crisp white poly bounce panel (thin 28mm rigid foamcore with black backing)
+  B.addBox([0, centerY, centerZ], [boardW * 0.5, 0.012, boardL * 0.5], boardMat, -tiltRad, 0, 0);
+  B.addBox([0, centerY - 0.016 * cosT, centerZ - 0.016 * sinT], [boardW * 0.495, 0.006, boardL * 0.495], backMat, -tiltRad, 0, 0);
+
+  // Slotted black studio apple-box / riser support frames on left & right behind the board
+  const suppZ = centerZ - 0.14;
+  const suppH = Math.max(0.45, centerY * 0.92);
+  for (const sx of [-boardW * 0.34, boardW * 0.34]) {
+    B.addBox([sx, suppH * 0.5, suppZ], [0.16, suppH * 0.5, 0.22], C.DarkMetal);
+    // Side weight-relief cutouts aesthetic bars
+    for (let r = 0; r < 3; r++) {
+      const ry = 0.14 + r * (suppH * 0.28);
+      B.addBox([sx + (sx > 0 ? 0.165 : -0.165), ry, suppZ], [0.008, 0.04, 0.14], C.BlackFlag);
+    }
+    // Rear diagonal A-brace + sandbag
+    B.addTube([sx, suppH * 0.85, suppZ], [sx, 0.02, suppZ - 0.52], 0.016, 0.016, 8, C.DarkMetal);
+    B.addBox([sx, 0.055, suppZ - 0.38], [0.15, 0.055, 0.11], C.RubberMat, 0, 0.18, 0);
+  }
+
+  // Twin low-floor 4-leaf barn-door HMI floods behind the board, aimed into/past the reflector (Photo 2!)
+  for (const fx of [-0.56, 0.56]) {
+    const fz = suppZ - 0.72;
+    // Low floor turtle stand
+    for (let l = 0; l < 3; l++) {
+      const a = (l / 3) * TAU + 0.5;
+      B.addTube([fx, 0.08, fz], [fx + Math.cos(a) * 0.28, 0.02, fz + Math.sin(a) * 0.28], 0.014, 0.012, 6, C.ChromeMetal);
+    }
+    B.addTube([fx, 0.06, fz], [fx, 0.36, fz], 0.020, 0.018, 8, C.ChromeMetal);
+    const floodMesh = buildLightFixtureSurface(
+      { fixtureStyle: "Barn-Door Fresnel", apertureWidth: 0.40, apertureHeight: 0.40, housingDepth: 0.34, yokeTiltDeg: -26.0, barnDoorFlare: 38.0 },
+      { yawDeg: fx < 0 ? 12.0 : -12.0 },
+      [fx, 0.34, fz]
+    );
+    for (let t = 0; t < floodMesh.triangleCount; t++) {
+      const p = t * 9;
+      B.pushTri(
+        [floodMesh.positions[p], floodMesh.positions[p + 1], floodMesh.positions[p + 2]],
+        [floodMesh.positions[p + 3], floodMesh.positions[p + 4], floodMesh.positions[p + 5]],
+        [floodMesh.positions[p + 6], floodMesh.positions[p + 7], floodMesh.positions[p + 8]],
+        [floodMesh.normals[p], floodMesh.normals[p + 1], floodMesh.normals[p + 2]],
+        [floodMesh.normals[p + 3], floodMesh.normals[p + 4], floodMesh.normals[p + 5]],
+        [floodMesh.normals[p + 6], floodMesh.normals[p + 7], floodMesh.normals[p + 8]],
+        floodMesh.materialSlots[t]
+      );
+    }
+  }
+
+  // Electronic HMI ballast pack + coiled cable behind the rig
+  B.addBox([0.0, 0.14, suppZ - 1.05], [0.18, 0.14, 0.14], C.PelicanCase, 0, 0.15, 0);
+  B.addTube([-0.56, 0.02, suppZ - 0.72], [0.0, 0.02, suppZ - 1.02], 0.012, 0.012, 6, C.RubberMat, false);
+  B.addTube([ 0.56, 0.02, suppZ - 0.72], [0.0, 0.02, suppZ - 1.02], 0.012, 0.012, 6, C.RubberMat, false);
+
+  return B.finish();
+}
+
+/**
+ * Studio 2 Signature Tall Blue-Anodized Arri HMI Fresnel Stand (chrome C-stand + blue ribbed lamp drum + 4 black barn doors).
+ * Local +Z is the optical beam direction.
+ */
+export function buildArriHmiStandSurface(params = {}, transform = {}, translation = [0, 0, 0]) {
+  const C = StudioMaterialCode;
+  const standH = params.standHeight ?? 1.88;
+  const lift   = params.columnLift ?? 0.42;
+  const pitchDeg = params.headPitchDeg ?? 14.0;
+  const blueMat = params.blueMat ?? C.StadiumSkyBlue;
+
+  const tp = {
+    standHeight: standH,
+    columnLift: lift,
+    legSpreadDeg: 25.0,
+    tubeRadius: 0.017,
+    legSegments: 3,
+    spreader: true,
+    casters: params.casters ?? false,
+    floorMat: false,
+    powerCable: true,
+    headTiltDeg: pitchDeg,
+  };
+  const tripodMesh = buildTripodSurface(tp);
+  const mountY = computeTripodMountHeight(tp);
+
+  const B = new StudioMeshBuilder("StudioArriHmiHead", transform, translation);
+  const radius = params.headRadius ?? 0.23;
+  const depth  = params.housingDepth ?? 0.46;
+  const tilt   = pitchDeg * DEG2RAD;
+  const flare  = 34.0 * DEG2RAD;
+
+  // Silver steel yoke
+  B.addTube([0, mountY, 0], [0, mountY + 0.11, 0], 0.020, 0.020, 8, C.ChromeMetal);
+  B.addBox([0, mountY + 0.10, 0], [radius + 0.07, 0.015, 0.024], C.ChromeMetal);
+  B.addBox([-(radius + 0.06), mountY + 0.27, 0], [0.015, 0.18, 0.024], C.ChromeMetal);
+  B.addBox([  radius + 0.06,  mountY + 0.27, 0], [0.015, 0.18, 0.024], C.ChromeMetal);
+
+  const cy = mountY + 0.31;
+  const cosT = Math.cos(tilt), sinT = Math.sin(tilt);
+  const fwd = [0, -sinT, cosT];
+  const up  = [0,  cosT, sinT];
+  const backPt  = [0, cy - fwd[1] * depth * 0.56, -fwd[2] * depth * 0.56];
+  const frontPt = [0, cy + fwd[1] * depth * 0.44,  fwd[2] * depth * 0.44];
+
+  // Blue anodized HMI cooling drum + silver rear cap & front ring
+  B.addTube(backPt, frontPt, radius * 0.92, radius * 0.96, 20, blueMat);
+  const rearCap = [0, backPt[1] - fwd[1] * 0.06, backPt[2] - fwd[2] * 0.06];
+  B.addTube(rearCap, backPt, radius * 0.78, radius * 0.90, 18, C.ChromeMetal);
+  const lensPt = [0, frontPt[1] + fwd[1] * 0.024, frontPt[2] + fwd[2] * 0.024];
+  B.addTube(frontPt, lensPt, radius * 0.98, radius * 0.98, 20, C.DarkMetal);
+  B.addTube(frontPt, [0, lensPt[1] + fwd[1] * 0.006, lensPt[2] + fwd[2] * 0.006], radius * 0.82, radius * 0.82, 18, C.EmissiveDiffuser);
+
+  // 4 matte-black barn-door leaves
+  const leafLen = radius * 1.28;
+  for (const sy of [-1.0, 1.0]) {
+    const center = [
+      0,
+      lensPt[1] + up[1] * sy * (radius + leafLen * 0.42 * Math.sin(flare)) + fwd[1] * leafLen * 0.48 * Math.cos(flare),
+      lensPt[2] + up[2] * sy * (radius + leafLen * 0.42 * Math.sin(flare)) + fwd[2] * leafLen * 0.48 * Math.cos(flare),
+    ];
+    B.addBox(center, [radius * 1.05, 0.008, leafLen * 0.5], C.BlackFlag, tilt - sy * flare, 0, 0);
+  }
+  for (const sx of [-1.0, 1.0]) {
+    const center = [
+      sx * (radius + leafLen * 0.42 * Math.sin(flare)),
+      lensPt[1] + fwd[1] * leafLen * 0.48 * Math.cos(flare),
+      lensPt[2] + fwd[2] * leafLen * 0.48 * Math.cos(flare),
+    ];
+    B.addBox(center, [0.008, radius * 1.05, leafLen * 0.5], C.BlackFlag, tilt, sx * flare, 0);
+  }
+
+  // Blue HMI ballast box at stand base
+  B.addBox([0.26, 0.14, -0.32], [0.13, 0.14, 0.16], blueMat, 0, 0.25, 0);
+
+  return mergeLocalMeshes([tripodMesh, B.finish()]);
+}
+
+/**
+ * Studio 3: Sculptural Freestanding L-Corner White Infinity Cove (Reference Photo 3!).
+ * Left wing wall + sweeping vertical corner curve + long right/back wall + double-curved floor cove + visible outer wall thickness.
+ */
+export function buildCornerCycloramaSurface(params = {}, transform = {}, translation = [0, 0, 0]) {
+  const C = StudioMaterialCode;
+  const B = new StudioMeshBuilder("StudioCornerCyclorama", transform, translation);
+  const coveMat  = params.coveMat ?? C.TrackPaintWhite;
+  const outerMat = params.outerMat ?? C.Cyclorama;
+
+  const leftX   = params.leftX ?? -7.4;
+  const rightX  = params.rightX ?? 10.6;
+  const backZ   = params.backZ ?? -5.8;
+  const frontZ  = params.frontZ ?? 5.2;
+  const wallH   = params.wallHeight ?? 5.15;
+  const cornerR = params.cornerRadius ?? 3.2;   // horizontal plan fillet between left wall & back wall
+  const coveR   = params.coveRadius ?? 1.75;    // vertical floor-to-wall cove radius
+  const thick   = params.wallThickness ?? 0.22; // sculptural freestanding plaster shell thickness
+  const plinthY = 0.018;
+
+  // Build smooth plan centerline path (s = 0 at left-front edge -> corner arc -> right-back end)
+  // Inner wall face points + inward unit horizontal normal (nx, nz):
+  //   Segment A (left wing): x = leftX, z from frontZ down to (backZ + cornerR), inward normal = (+1, 0)
+  //   Segment B (corner arc): center = (leftX + cornerR, backZ + cornerR), angle theta from PI to PI/2:
+  //     x = cx + cos(theta)*cornerR, z = cz - sin(theta)*cornerR -> at theta=PI: (leftX, backZ+cornerR), inward=(+1,0)
+  //     at theta=PI/2: (leftX+cornerR, backZ), inward=(0,+1)
+  //   Segment C (back wall): z = backZ, x from (leftX + cornerR) to rightX, inward normal = (0, +1)
+  const planPts = [];
+  const segA = 8;
+  for (let i = 0; i < segA; i++) {
+    const t = i / segA;
+    const z = frontZ + (backZ + cornerR - frontZ) * t;
+    planPts.push({ x: leftX, z, nx: 1.0, nz: 0.0 });
+  }
+  const segB = 16;
+  const cx = leftX + cornerR, cz = backZ + cornerR;
+  for (let i = 0; i <= segB; i++) {
+    const t = i / segB;
+    const ang = Math.PI * (1.0 - 0.5 * t); // PI -> PI/2
+    const nx = -Math.cos(ang);             // 1 -> 0
+    const nz = Math.sin(ang);              // 0 -> 1
+    planPts.push({
+      x: cx + Math.cos(ang) * cornerR,
+      z: cz - Math.sin(ang) * cornerR,
+      nx,
+      nz,
+    });
+  }
+  const segC = 12;
+  for (let i = 1; i <= segC; i++) {
+    const t = i / segC;
+    const x = (leftX + cornerR) + (rightX - (leftX + cornerR)) * t;
+    planPts.push({ x, z: backZ, nx: 0.0, nz: 1.0 });
+  }
+
+  // Vertical profile along inward normal distance `u` from wall plane:
+  //   v=0: top of wall (u = 0, y = wallH, nHoriz = 1, ny = 0)
+  //   v=1: top of cove arc (u = 0, y = plinthY + coveR, nHoriz = 1, ny = 0)
+  //   cove arc a in [0 .. PI/2]: u = coveR * (1 - cos(a)), y = plinthY + coveR * (1 - sin(a)), nHoriz = cos(a), ny = sin(a)
+  const vProf = [{ u: 0.0, y: wallH, nh: 1.0, ny: 0.0 }];
+  const coveSegs = 18;
+  for (let k = 0; k <= coveSegs; k++) {
+    const a = (k / coveSegs) * (Math.PI * 0.5);
+    vProf.push({
+      u: coveR * (1.0 - Math.cos(a)),
+      y: plinthY + coveR * (1.0 - Math.sin(a)),
+      nh: Math.cos(a),
+      ny: Math.sin(a),
+    });
+  }
+
+  const evalInner = (p, vp) => ({
+    pos: [p.x + p.nx * vp.u, vp.y, p.z + p.nz * vp.u],
+    nrm: normalize3([p.nx * vp.nh, vp.ny, p.nz * vp.nh]),
+  });
+
+  // Inner seamless white cove + wall sweep
+  for (let i = 0; i + 1 < planPts.length; i++) {
+    const p0 = planPts[i], p1 = planPts[i + 1];
+    for (let k = 0; k + 1 < vProf.length; k++) {
+      const a00 = evalInner(p0, vProf[k]);
+      const a10 = evalInner(p1, vProf[k]);
+      const a11 = evalInner(p1, vProf[k + 1]);
+      const a01 = evalInner(p0, vProf[k + 1]);
+      // Check orientation against average normal; pushTri auto-fixes winding to match normal!
+      B.pushTri(a00.pos, a10.pos, a11.pos, a00.nrm, a10.nrm, a11.nrm, coveMat);
+      B.pushTri(a00.pos, a11.pos, a01.pos, a00.nrm, a11.nrm, a01.nrm, coveMat);
+    }
+  }
+
+  // Flat white cove floor apron extending from the inner toe of the cove out to (rightX, frontZ)
+  // Parametrize from each plan point's cove-toe `(toeX, plinthY, toeZ)` to the front-right corner `(rightX, plinthY, frontZ)`!
+  const cornerFrontRight = [rightX, plinthY, frontZ];
+  const upN = [0, 1, 0];
+  const lastVp = vProf[vProf.length - 1];
+  const floorRings = 5;
+  for (let i = 0; i + 1 < planPts.length; i++) {
+    const t0 = evalInner(planPts[i], lastVp).pos;
+    const t1 = evalInner(planPts[i + 1], lastVp).pos;
+    for (let r = 0; r < floorRings; r++) {
+      const f0 = r / floorRings, f1 = (r + 1) / floorRings;
+      const q00 = [t0[0] + (cornerFrontRight[0] - t0[0]) * f0, plinthY, t0[2] + (cornerFrontRight[2] - t0[2]) * f0];
+      const q10 = [t1[0] + (cornerFrontRight[0] - t1[0]) * f0, plinthY, t1[2] + (cornerFrontRight[2] - t1[2]) * f0];
+      const q11 = [t1[0] + (cornerFrontRight[0] - t1[0]) * f1, plinthY, t1[2] + (cornerFrontRight[2] - t1[2]) * f1];
+      const q01 = [t0[0] + (cornerFrontRight[0] - t0[0]) * f1, plinthY, t0[2] + (cornerFrontRight[2] - t0[2]) * f1];
+      B.pushTri(q00, q10, q11, upN, upN, upN, coveMat);
+      B.pushTri(q00, q11, q01, upN, upN, upN, coveMat);
+    }
+  }
+
+  // Outer freestanding shell back-face, top thickness rim, and left/right sculpted end-caps (visible in Photo 3!)
+  for (let i = 0; i + 1 < planPts.length; i++) {
+    const p0 = planPts[i], p1 = planPts[i + 1];
+    const in0 = [p0.x, wallH, p0.z], in1 = [p1.x, wallH, p1.z];
+    const out0 = [p0.x - p0.nx * thick, wallH, p0.z - p0.nz * thick];
+    const out1 = [p1.x - p1.nx * thick, wallH, p1.z - p1.nz * thick];
+    const bot0 = [out0[0], 0.0, out0[2]];
+    const bot1 = [out1[0], 0.0, out1[2]];
+    // Top rim
+    B.pushTri(in0, in1, out1, upN, upN, upN, outerMat);
+    B.pushTri(in0, out1, out0, upN, upN, upN, outerMat);
+    // Outer vertical plaster wall
+    const on0 = [-p0.nx, 0, -p0.nz], on1 = [-p1.nx, 0, -p1.nz];
+    B.pushTri(out0, out1, bot1, on0, on1, on1, outerMat);
+    B.pushTri(out0, bot1, bot0, on0, on1, on0, outerMat);
+  }
+
+  // Left-front sculpted end-cap (at z = frontZ, showing the curved cove cross-section thickness just like Photo 3!)
+  {
+    const pL = planPts[0];
+    const nFront = [0, 0, 1];
+    const outerTop = [pL.x - thick, wallH, frontZ];
+    const outerBot = [pL.x - thick, 0.0, frontZ];
+    for (let k = 0; k + 1 < vProf.length; k++) {
+      const v0 = evalInner(pL, vProf[k]).pos;
+      const v1 = evalInner(pL, vProf[k + 1]).pos;
+      const anchor = k === 0 ? outerTop : outerBot;
+      B.pushTri(outerBot, v0, v1, nFront, nFront, nFront, outerMat);
+      if (k === 0) {
+        B.pushTri(outerBot, outerTop, v0, nFront, nFront, nFront, outerMat);
+      }
+    }
+  }
+  // Right-back sculpted end-cap (at x = rightX, showing curved cove return on right edge just like Photo 3!)
+  {
+    const pR = planPts[planPts.length - 1];
+    const nRight = [1, 0, 0];
+    const outerTop = [rightX, wallH, pR.z - thick];
+    const outerBot = [rightX, 0.0, pR.z - thick];
+    for (let k = 0; k + 1 < vProf.length; k++) {
+      const v0 = evalInner(pR, vProf[k]).pos;
+      const v1 = evalInner(pR, vProf[k + 1]).pos;
+      B.pushTri(outerBot, v0, v1, nRight, nRight, nRight, outerMat);
+      if (k === 0) {
+        B.pushTri(outerBot, outerTop, v0, nRight, nRight, nRight, outerMat);
+      }
+    }
+  }
+  // Low 18mm plinth lip along front & right floor edge
+  B.addBox([(leftX + coveR + rightX) * 0.5, plinthY * 0.5, frontZ], [(rightX - (leftX + coveR)) * 0.5, plinthY * 0.5, 0.015], outerMat);
+  B.addBox([rightX, plinthY * 0.5, (backZ + coveR + frontZ) * 0.5], [0.015, plinthY * 0.5, (frontZ - (backZ + coveR)) * 0.5], outerMat);
+
+  // Dark warehouse background enclosure walls behind/around the freestanding cove
+  const whW = 24.0, whH = 7.45;
+  B.addBox([1.5, whH * 0.5, -10.5], [whW, whH * 0.5, 0.25], C.CeilingRib);
+  B.addBox([-12.5, whH * 0.5, 1.0], [0.25, whH * 0.5, 14.0], C.CeilingRib);
+  B.addBox([ 15.5, whH * 0.5, 1.0], [0.25, whH * 0.5, 14.0], C.CeilingRib);
+
+  return B.finish();
+}
+
+/**
+ * Studio 3: Industrial Warehouse Ceiling with Timber/Steel Trusses, Galvanized Rectangular + Twin Spiral Round HVAC Ducts!
+ */
+export function buildIndustrialHvacCeilingSurface(params = {}, transform = {}, translation = [0, 0, 0]) {
+  const C = StudioMaterialCode;
+  const B = new StudioMeshBuilder("IndustrialHvacCeiling", transform, translation);
+  const W = params.spanWidth ?? 34.0;
+  const D = params.spanDepth ?? 28.0;
+  const H = params.ceilingHeight ?? 7.35;
+  const ductMat = params.ductMat ?? C.ChromeMetal;
+  const timberMat = params.timberMat ?? C.TimberBench;
+
+  // Dark acoustic/timber deck + rafters
+  B.addBox([1.5, H + 0.16, 0.0], [W * 0.52, 0.10, D * 0.52], C.CeilingRib);
+  for (let iz = -6; iz <= 6; iz++) {
+    const z = iz * 2.15;
+    B.addBox([1.5, H - 0.04, z], [W * 0.5, 0.11, 0.07], timberMat);
+  }
+  // Steel longitudinal I-beams & web trusses
+  for (const bx of [-8.2, -2.4, 3.4, 9.2]) {
+    B.addBox([bx, H - 0.24, 0.0], [0.09, 0.14, D * 0.48], C.DarkMetal);
+    for (let j = -5; j < 5; j++) {
+      const z0 = j * 2.4, z1 = (j + 1) * 2.4;
+      B.addTube([bx, H - 0.14, z0], [bx, H - 0.48, (z0 + z1) * 0.5], 0.022, 0.022, 6, C.DarkMetal, false);
+      B.addTube([bx, H - 0.48, (z0 + z1) * 0.5], [bx, H - 0.14, z1], 0.022, 0.022, 6, C.DarkMetal, false);
+    }
+    B.addBox([bx, H - 0.50, 0.0], [0.06, 0.04, D * 0.46], C.DarkMetal);
+  }
+
+  // Rectangular galvanized HVAC trunk duct + flange seams + side louver registers (diagonal/longitudinal overhead!)
+  const rectY = H - 0.88;
+  const rectX = 1.15;
+  for (let seg = -5; seg < 5; seg++) {
+    const za = seg * 2.35, zb = (seg + 1) * 2.35;
+    const zm = (za + zb) * 0.5;
+    B.addBox([rectX, rectY, zm], [0.46, 0.26, 1.16], ductMat);
+    // Raised sheet-metal flange collar every 2.35m
+    B.addBox([rectX, rectY, zb], [0.49, 0.29, 0.024], C.DarkMetal);
+    // Hanger rods
+    B.addTube([rectX - 0.50, rectY - 0.28, zb], [rectX - 0.50, H, zb], 0.010, 0.010, 6, C.DarkMetal, false);
+    B.addTube([rectX + 0.50, rectY - 0.28, zb], [rectX + 0.50, H, zb], 0.010, 0.010, 6, C.DarkMetal, false);
+    if ((seg & 1) === 0) {
+      // Side supply diffuser box
+      B.addBox([rectX - 0.52, rectY - 0.04, zm], [0.08, 0.13, 0.28], C.DarkMetal);
+    }
+  }
+  // Cross-branch rectangular HVAC duct running across X at Z = -1.8
+  B.addBox([-3.6, rectY + 0.04, -1.85], [4.4, 0.22, 0.36], ductMat);
+  for (const fx of [-7.2, -4.8, -2.4, 0.0]) {
+    B.addBox([fx, rectY + 0.04, -1.85], [0.024, 0.25, 0.39], C.DarkMetal);
+  }
+
+  // Twin parallel spiral-seam round galvanized HVAC ducts on the right (signature detail at top-right of Photo 3!)
+  for (const dx of [3.85, 4.75]) {
+    const dy = H - 0.82;
+    B.addTube([dx, dy, -11.5], [dx, dy, 11.5], 0.24, 0.24, 16, ductMat);
+    for (let z = -10.0; z <= 10.0; z += 1.45) {
+      // Spiral rib collar rings + trapeze straps
+      B.addTube([dx, dy, z - 0.02], [dx, dy, z + 0.02], 0.256, 0.256, 14, C.DarkMetal);
+      if (Math.abs(z % 2.9) < 0.8) {
+        B.addTube([dx, dy + 0.24, z], [dx, H, z], 0.009, 0.009, 6, C.DarkMetal, false);
+      }
+    }
+  }
+
+  // Industrial suspended shop louver panels (non- overpowering dark housings in rafters)
+  for (const [lx, lz] of [[-4.8, 0.8], [5.8, -2.2], [-1.2, 4.2]]) {
+    B.addBox([lx, H - 0.62, lz], [0.28, 0.045, 0.95], C.DarkMetal);
+    B.addTube([lx, H - 0.58, lz - 0.7], [lx, H, lz - 0.7], 0.008, 0.008, 5, C.DarkMetal, false);
+    B.addTube([lx, H - 0.58, lz + 0.7], [lx, H, lz + 0.7], 0.008, 0.008, 5, C.DarkMetal, false);
+  }
+
+  return B.finish();
+}
+
+/**
+ * Studio 3: Thick Chamfered / Beveled Matte-Black Overhead Softbox Bank (`7.5m x 4.25m x 0.50m`) hung on chains/rods.
+ * Local origin (0, 0, 0) is at the bottom luminous silk diffuser plane.
+ */
+export function buildChamferedOverheadSoftboxSurface(params = {}, transform = {}, translation = [0, 0, 0]) {
+  const C = StudioMaterialCode;
+  const B = new StudioMeshBuilder("ChamferedOverheadSoftbox", transform, translation);
+  const w = params.width ?? 7.5;
+  const d = params.depth ?? 4.25;
+  const h = params.housingDepth ?? 0.52;
+  const bevel = params.bevel ?? 0.24;
+  const drop = params.suspensionDrop ?? 3.45;
+  const diffuserMat = params.diffuserMat ?? C.EmissiveDiffuser;
+  const shellMat = params.shellMat ?? C.BlackFlag;
+
+  const hwIn = w * 0.5, hdIn = d * 0.5;
+  const hwOut = hwIn + bevel, hdOut = hdIn + bevel;
+  const yBot = 0.0;
+  const yMid1 = h * 0.32;
+  const yMid2 = h * 0.78;
+  const yTop = h;
+
+  // Sculpted 3-ring chamfered / pillowed perimeter shell (flares out from silk aperture, vertical waist, tapers in to top cap)
+  const ringLoop = (rx, rz, y) => {
+    const c = 0.28; // corner chamfer
+    return [
+      [-rx + c, y,  rz], [ rx - c, y,  rz], [ rx, y,  rz - c], [ rx, y, -rz + c],
+      [ rx - c, y, -rz], [-rx + c, y, -rz], [-rx, y, -rz + c], [-rx, y,  rz - c],
+    ];
+  };
+  const r0 = ringLoop(hwIn, hdIn, yBot);
+  const r1 = ringLoop(hwOut, hdOut, yMid1);
+  const r2 = ringLoop(hwOut, hdOut, yMid2);
+  const r3 = ringLoop(hwIn + bevel * 0.35, hdIn + bevel * 0.35, yTop);
+  const rings = [r0, r1, r2, r3];
+
+  for (let ri = 0; ri + 1 < rings.length; ri++) {
+    const A = rings[ri], Bnd = rings[ri + 1];
+    for (let s = 0; s < A.length; s++) {
+      const s1 = (s + 1) % A.length;
+      B.addQuadFlat(A[s], A[s1], Bnd[s1], Bnd[s], shellMat);
+    }
+  }
+  // Top cap
+  B.addBox([0, yTop - 0.02, 0], [hwIn + bevel * 0.25, 0.025, hdIn + bevel * 0.25], shellMat);
+  B.addBox([0, yTop + 0.07, 0], [hwIn * 0.78, 0.055, 0.16], C.DarkMetal);
+
+  // Recessed bright white silk diffuser at y = 0.025
+  const dn = [0, -1, 0];
+  const sx = 6, sz = 3;
+  for (let ix = 0; ix < sx; ix++) {
+    const x0 = -hwIn + (ix / sx) * w;
+    const x1 = -hwIn + ((ix + 1) / sx) * w;
+    for (let iz = 0; iz < sz; iz++) {
+      const z0 = -hdIn + (iz / sz) * d;
+      const z1 = -hdIn + ((iz + 1) / sz) * d;
+      B.pushTri([x0, 0.025, z0], [x1, 0.025, z0], [x1, 0.025, z1], dn, dn, dn, diffuserMat);
+      B.pushTri([x0, 0.025, z0], [x1, 0.025, z1], [x0, 0.025, z1], dn, dn, dn, diffuserMat);
+    }
+  }
+
+  // 4 Heavy Steel Rigging Rods + Turnbuckles up to warehouse trusses
+  if (drop > 0.15) {
+    for (const bx of [-hwIn * 0.72, hwIn * 0.72]) {
+      for (const bz of [-hdIn * 0.68, hdIn * 0.68]) {
+        B.addBox([bx, yTop + 0.04, bz], [0.06, 0.04, 0.06], C.DarkMetal);
+        B.addTube([bx, yTop + 0.06, bz], [bx, yTop + drop, bz], 0.015, 0.015, 8, C.DarkMetal);
+      }
+    }
+  }
+
+  return B.finish();
+}

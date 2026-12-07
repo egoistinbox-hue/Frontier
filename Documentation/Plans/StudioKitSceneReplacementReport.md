@@ -32,14 +32,14 @@ Imported the SolidArc **StudioKit** equipment library (`Automation/StudioKit/`, 
 
 ## 📊 Scene-by-Scene StudioKit Prop Replacement Summary
 
-| Index | Scene | StudioKit `.glb` Props Active | Prop Instances | Prop Triangles | Active Luminaires |
-| :---: | :--- | :--- | :---: | :---: | :---: |
-| `0` | **Studio 1: Editorial BTS Cyclorama** | 1:1 SI coupe (`4.60×1.31m`), pitch-black ceiling, semi-gloss white stage pad, `8.8×4.2m` razor-thin Overhead Silk, `CameraTripod` + `ProductionCinemaCamera`, Minimalist Hairpin Tethering Table & Laptop, peripheral `LedPanelLight`, `FresnelSpotLight`, `ParabolicSoftbox` | `6` | `151,148` | `6` |
-| `1` | **Studio 2: Symmetrical Bounce HMI** | 1:1 SI coupe (`4.60×1.31m`), smooth white 3-wall cove & white ceiling, dark concrete seam & cable snake, `10.2×4.9m` Space Silk, symmetrical non-inverted `33°` White Bounce Boards (inner edge on floor, outer edge on slotted black risers) + outward/upward Floor Floods, `2×` back-cove-aimed Blue Arri HMI Stands | `5` | `3,572` | `8` |
-| `2` | **Studio 3: Warehouse HVAC Corner Cove** | 1:1 SI coupe (`4.60×1.31m`), sculptural L-corner white infinity cove, dark satin burnished warehouse concrete, exposed rafters & galvanized HVAC ducts, gallery-clean `7.6×4.0m` black Architectural Overhead Softbox | `1` | `164` | `3` |
-| `3` | **Classic 1: Cyclorama Studio** | `FresnelSpotLight`, `ParabolicSoftbox`, `LedPanelLight`, `StripSoftbox`, `CameraTripod` + `ProductionCinemaCamera`, `BallHeadTravelTripod` + `MediumFormatStudioCamera`, `VideoVillageCart`, `AppleBox` + `SandBag` + `CableCoil`, `LightingTruss` | `9` | `309,946` | `26` |
-| `4` | **Classic 2: Forest Soundstage** | `LargeDrumSetFan`, `PedestalSetFan`, `CobMonolightFresnel`, `ParabolicSoftbox`, `LedPanelLight`, `EllipsoidalProfileSpot`, `VideoVillageCart`, `CameraTripod` + `ProductionCinemaCamera`, `LightingTruss` | `9` | `315,810` | `32` |
-| `5` | **Classic 3: Racing Pit Garage** | `TwoPostVehicleLift`, `Workbench`, `2× RollingToolCabinet`, `TyreCarouselRack`, `HydraulicFloorJack`, `GasCylinderTrolley`, `VideoVillageCart`, `FloorTurboFan`, `RacingPylon`, `WarningCone` | `11` | `128,078` | `39` |
+| Index | Scene | StudioKit `.glb` Cameras & Props Active | Camera Presets | Camera Rigs | Total Props | Active Luminaires |
+| :---: | :--- | :--- | :---: | :---: | :---: | :---: |
+| `0` | **Studio 1: Editorial BTS Cyclorama** | `TripodProductionCamera`, `TripodMediumFormatCamera`, `SliderCompactCinemaCamera`, `8.8×4.2m` Overhead Silk, Hairpin Tethering Table & Laptop, `LedPanelLight`, `FresnelSpotLight`, `ParabolicSoftbox`, `CStandCutterFlag`, `GripAppleBoxPack` | `6` | `3` | `10` | `6` |
+| `1` | **Studio 2: Symmetrical Bounce HMI** | `TripodMediumFormatCamera`, `TripodProductionCamera`, `SliderCompactCinemaCamera`, `VideoVillageCart`, `GripAppleBoxPack`, `10.2×4.9m` Space Silk, `2×` `33°` White Bounce Boards + Outward Floor Floods, `2×` Back-Cove-Aimed Blue Arri HMIs | `6` | `3` | `10` | `9` |
+| `2` | **Studio 3: Warehouse HVAC Corner Cove** | `TripodMediumFormatCamera`, `TripodProductionCamera`, `SliderCompactCinemaCamera`, `7.6×4.0m` Black Overhead Softbox, `FresnelSpotLight`, `ParabolicSoftbox`, `StripSoftbox`, `CStandCutterFlag`, `GripAppleBoxPack` (zero fans, tables, or garage gear) | `6` | `3` | `9` | `6` |
+| `3` | **Classic 1: Cyclorama Studio** | `TripodProductionCamera`, `TripodMediumFormatCamera`, `SliderCompactCinemaCamera`, `FresnelSpotLight`, `ParabolicSoftbox`, `LedPanelLight`, `StripSoftbox`, `VideoVillageCart`, `CStandCutterFlag`, `RoundReflector`, `GripAppleBoxPack`, `LightingTruss` | `6` | `3` | `12` | `26` |
+| `4` | **Classic 2: Forest Soundstage** | `TripodProductionCamera`, `TripodMediumFormatCamera`, `SliderCompactCinemaCamera`, `LargeDrumSetFan`, `PedestalSetFan`, `CobMonolightFresnel`, `ParabolicSoftbox`, `LedPanelLight`, `EllipsoidalProfileSpot`, `VideoVillageCart`, `CStandCutterFlag`, `GripAppleBoxPack`, `LightingTruss` | `6` | `3` | `13` | `32` |
+| `5` | **Classic 3: Racing Pit Garage** | `TripodProductionCamera`, `TripodMirrorlessCamera`, `SliderCompactCinemaCamera`, `TwinHeadWorkLight`, `TwoPostVehicleLift`, `Workbench`, `2× RollingToolCabinet`, `TyreCarouselRack`, `HydraulicFloorJack`, `GasCylinderTrolley`, `VideoVillageCart`, `FloorTurboFan`, `RacingPylon`, `WarningCone` | `6` | `3` | `15` | `40` |
 
 ---
 

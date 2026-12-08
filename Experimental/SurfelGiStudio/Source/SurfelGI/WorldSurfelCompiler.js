@@ -38,8 +38,11 @@ export function selectLatticeParamsForObject(category) {
       // 150m FIA circuit, ocean horizon & warship hull
       return { finestSpacing: 1.20, radiusRatio: 2.33, maxPerVoxel: 2 };
     case "carrier_deck":
-      // 184m x 52m naval flight-deck motorsport circuit, FIA curbing & pit apron
+      // 204m x 62m naval flight-deck motorsport circuit, FIA curbing & pit apron
       return { finestSpacing: 0.54, radiusRatio: 2.34, maxPerVoxel: 2 };
+    case "carrier_superstructure":
+      // 44m-tall CVN-74 Island, Aft SPS-49 Radar Tower, CIWS sponsons & perimeter catwalks
+      return { finestSpacing: 0.68, radiusRatio: 2.34, maxPerVoxel: 2 };
     case "architecture":
     default:
       return { finestSpacing: 0.24, radiusRatio: 2.26, maxPerVoxel: 3 };

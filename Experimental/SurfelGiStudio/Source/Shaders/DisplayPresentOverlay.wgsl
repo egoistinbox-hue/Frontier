@@ -106,7 +106,7 @@ fn EvaluateAtmosphericDustMotes(uv: vec2f, linearCamDist: f32) -> vec3f {
     if (rnd > 0.968) {
       let center = (cell + vec3f(0.5)) / 5.5;
       let d = length(wp - center) * 5.5;
-      let glow = smoothstep(0.18, 0.02, d) * (rnd - 0.968) * 28.0;
+      let glow = (1.0 - smoothstep(0.02, 0.18, d)) * (rnd - 0.968) * 28.0;
       acc += vec3f(1.0, 0.88, 0.68) * glow * 0.22;
     }
   }

@@ -146,7 +146,7 @@ fn MaritimeFbm4(pIn: vec2f) -> f32 {
 }
 
 fn CarrierWaterlineHalfBeamWgsl(z: f32) -> f32 {
-  let u = clamp((z + 104.0) / 206.0, 0.0, 1.0);
+  let u = clamp((z + 98.5) / 200.5, 0.0, 1.0);
   let bowGrow = pow(sin(min(1.0, u / 0.38) * (PI * 0.5)), 0.82);
   let sternTaper = 1.0 - 0.19 * smoothstep(0.76, 1.0, u);
   return 0.55 + 16.25 * bowGrow * sternTaper;
@@ -206,7 +206,7 @@ fn ComputeMaritimeOceanState(xz: vec2f, time: f32, camDist: f32) -> MaritimeOcea
   let ax = abs(xz.x);
   let z  = xz.y;
   let wlHalf = CarrierWaterlineHalfBeamWgsl(z);
-  let inHullLen = smoothstep(-107.0, -102.5, z) * (1.0 - smoothstep(100.5, 104.5, z));
+  let inHullLen = smoothstep(-101.5, -97.5, z) * (1.0 - smoothstep(100.5, 104.5, z));
   let dSide = ax - wlHalf;
 
   let foamFbmA = MaritimeFbm4(xz * 0.28 + vec2f(0.0, -time * 1.35));
@@ -216,8 +216,8 @@ fn ComputeMaritimeOceanState(xz: vec2f, time: f32, camDist: f32) -> MaritimeOcea
   var foam : f32 = 0.0;
   var propTurb : f32 = 0.0;
 
-  // 1. Churning bow wave crest & outward spray around the raked stem (z in [-108 .. -70])
-  let bowZone = smoothstep(-109.0, -103.5, z) * (1.0 - smoothstep(-90.0, -64.0, z));
+  // 1. Churning bow wave crest & outward spray around the bulbous bow & raked stem (z in [-108 .. -64])
+  let bowZone = smoothstep(-108.0, -101.5, z) * (1.0 - smoothstep(-88.0, -62.0, z));
   if (bowZone > 0.001 && dSide > -1.2 && dSide < 12.0) {
     let bowEnv = exp(-max(0.0, dSide) * 0.26) * bowZone;
     let outSign = select(-1.0, 1.0, xz.x >= 0.0);

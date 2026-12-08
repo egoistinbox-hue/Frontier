@@ -243,7 +243,13 @@ void PatternStampToolHeaderPane::AttachVulkanRasterizer(GeometricRaster::VectorC
             {
                 return Result;
             }
-            if (Rasterizer->RasterizeVectorCanvas(PlanarW, PlanarH, *Session, &Interactor.InspectGizmo2D(), &LatestCanvasRGBA))
+            const bool ZeroCopyGpuPresent = (ImGuiPresenter != nullptr);
+            if (Rasterizer->RasterizeVectorCanvas(
+                    PlanarW,
+                    PlanarH,
+                    *Session,
+                    &Interactor.InspectGizmo2D(),
+                    ZeroCopyGpuPresent ? nullptr : &LatestCanvasRGBA))
             {
                 LatestCanvasW = PlanarW;
                 LatestCanvasH = PlanarH;
@@ -251,7 +257,22 @@ void PatternStampToolHeaderPane::AttachVulkanRasterizer(GeometricRaster::VectorC
                 Session->InstancesEvaluated = static_cast<int32_t>(Metrics.TotalInstancesEvaluated);
                 Session->MinScaleReading    = Metrics.MinNoiseScale;
                 Session->MaxScaleReading    = Metrics.MaxNoiseScale;
-                Result.Planar2D = ViewportRasterBuffer{ LatestCanvasRGBA.data(), LatestCanvasW, LatestCanvasH };
+
+                uint64_t DirectHandle = 0ull;
+                if (ZeroCopyGpuPresent && Rasterizer->QueryFinalColorView() != VK_NULL_HANDLE)
+                {
+                    const uint64_t ExternalKey = 0x5645435354414D50ull ^ reinterpret_cast<uintptr_t>(this);
+                    DirectHandle = ImGuiPresenter->RegisterOrUpdateExternalImage(
+                        ExternalKey,
+                        Rasterizer->QueryFinalTargetGeneration(),
+                        Rasterizer->QueryFinalColorView());
+                }
+                Result.Planar2D = ViewportRasterBuffer{
+                    (DirectHandle != 0ull) ? nullptr : LatestCanvasRGBA.data(),
+                    LatestCanvasW,
+                    LatestCanvasH,
+                    DirectHandle
+                };
             }
             return Result;
         });
@@ -629,56 +650,6 @@ void PatternStampToolHeaderPane::Render(
     {
         const bool AllowCanvasInput = !SheetLock && !NameEditBuffer.Active && !ZoomBox.Contains(Cursor);
         ProjectionPane.RenderViewportCanvas(Surface, CanvasRegion, Input, AllowCanvasInput, &LatestCanvasLogicalRect);
-
-        // Viewport-placed Linear Gradient handle line & Point Field numbered pins (fill-linear-scene.png & fill-point-field.png parity)
-        if (const PatternStampLayerSpec* SelLayer = Session->InspectSelectedLayer())
-        {
-            const float TileX0 = CanvasRegion.X + RulerMetrics.TileMinX;
-            const float TileY0 = CanvasRegion.Y + RulerMetrics.TileMinY;
-            const float TileS  = RulerMetrics.TileSpanPx;
-
-            Surface.PushClip(CanvasRegion);
-            if (SelLayer->FillSource == PatternStampFillSourceMode::LinearGradient)
-            {
-                const float AngRad = SelLayer->GradientAngleDeg * Frontier::Constants::DegToRadFloat;
-                const float Cx     = TileX0 + TileS * 0.50f;
-                const float Cy     = TileY0 + TileS * 0.50f;
-                const float HalfL  = TileS * 0.35f;
-                const Point2D P0{ Cx - std::cos(AngRad) * HalfL, Cy - std::sin(AngRad) * HalfL };
-                const Point2D P1{ Cx + std::cos(AngRad) * HalfL, Cy + std::sin(AngRad) * HalfL };
-                const Point2D Pm{ (P0.X + P1.X) * 0.5f, (P0.Y + P1.Y) * 0.5f };
-
-                Surface.StrokeLine(P0, P1, ColorRgba{ 16u, 17u, 20u, 200u }, 3.5f);
-                Surface.StrokeLine(P0, P1, ColorRgba{ 248u, 248u, 250u, 235u }, 1.8f);
-
-                Surface.FillCircle(P0, 9.0f, SelLayer->FillTint);
-                Surface.StrokeCircle(P0, 9.0f, ColorRgba{ 255u, 255u, 255u, 245u }, 2.0f);
-                Surface.FillCircle(Pm, 6.5f, ColorRgba{
-                    static_cast<uint8_t>((SelLayer->FillTint.Red   + SelLayer->FillTintB.Red)   / 2u),
-                    static_cast<uint8_t>((SelLayer->FillTint.Green + SelLayer->FillTintB.Green) / 2u),
-                    static_cast<uint8_t>((SelLayer->FillTint.Blue  + SelLayer->FillTintB.Blue)  / 2u),
-                    255u });
-                Surface.StrokeCircle(Pm, 6.5f, ColorRgba{ 255u, 255u, 255u, 230u }, 1.5f);
-                Surface.FillCircle(P1, 9.0f, SelLayer->FillTintB);
-                Surface.StrokeCircle(P1, 9.0f, ColorRgba{ 255u, 255u, 255u, 245u }, 2.0f);
-            }
-            else if (SelLayer->FillSource == PatternStampFillSourceMode::PointField || Session->ActiveTool == PatternStampToolCategory::PointGradient)
-            {
-                for (std::size_t PIdx = 0u; PIdx < 4u; ++PIdx)
-                {
-                    const auto& Pin = SelLayer->PointFieldPins[PIdx];
-                    const Point2D PinPt{ TileX0 + Pin.NormX * TileS, TileY0 + Pin.NormY * TileS };
-                    Surface.StrokeCircle(PinPt, 18.0f, ColorRgba{ Pin.Tint.Red, Pin.Tint.Green, Pin.Tint.Blue, 130u }, 1.5f);
-                    Surface.FillCircle(PinPt, 10.0f, Pin.Tint);
-                    Surface.StrokeCircle(PinPt, 10.0f, ColorRgba{ 255u, 255u, 255u, 240u }, 1.8f);
-                    char NumBuf[16];
-                    std::snprintf(NumBuf, sizeof(NumBuf), "%zu", PIdx + 1u);
-                    WorkspaceAppearance::ConstructWeightedText(
-                        Surface, FontWeightClass::Bold, { PinPt.X - 3.2f, PinPt.Y - 6.0f }, 9.0f, ColorRgba{ 16u, 17u, 20u, 255u }, NumBuf);
-                }
-            }
-            Surface.PopClip();
-        }
     }
     else
     {

@@ -83,11 +83,13 @@ constexpr std::array<AddLayerOptionSpec, 8u> AddLayerCatalog {{
 }
 
 void ConstructLayerThumbnailTile(
-    PixelSpace&                 Surface,
-    const TexturePaintSession&  Session,
-    const PaintLayerEntry&      Layer,
-    Rectangle2D                 ThumbBounds,
-    const TexturingThemeColors& Theme) noexcept
+    PixelSpace&                                          Surface,
+    const TexturePaintSession&                           Session,
+    const PaintLayerEntry&                               Layer,
+    Rectangle2D                                          ThumbBounds,
+    const TexturingThemeColors&                          Theme,
+    const GeometricRaster::VulkanTexturePaintRasterizer* GpuRasterizer,
+    uint64_t                                             LayerStripNativeHandle) noexcept
 {
     if (Layer.Category == PaintLayerCategory::Folder)
     {
@@ -100,32 +102,27 @@ void ConstructLayerThumbnailTile(
         return;
     }
 
-    constexpr uint32_t GridN = 8u;
-    std::vector<uint8_t> ThumbRgba;
-    Session.RenderLayerThumbnailRgba8(Layer, GridN, ThumbRgba);
-
     Surface.FillRectangle(ThumbBounds, Theme.WellSurface, 6.0f);
-    const float CellW = (ThumbBounds.Width - 2.0f) / static_cast<float>(GridN);
-    const float CellH = (ThumbBounds.Height - 2.0f) / static_cast<float>(GridN);
-    for (uint32_t Gy = 0u; Gy < GridN; ++Gy)
+    float U0 = 0.0f;
+    float U1 = 1.0f;
+    if (LayerStripNativeHandle != 0ull && GpuRasterizer != nullptr && GpuRasterizer->QueryLayerStripUvRect(Layer.Id, U0, U1))
     {
-        for (uint32_t Gx = 0u; Gx < GridN; ++Gx)
-        {
-            const std::size_t Idx = (static_cast<std::size_t>(Gy) * GridN + Gx) * 4u;
-            const ColorRgba CellColor{
-                ThumbRgba[Idx + 0u],
-                ThumbRgba[Idx + 1u],
-                ThumbRgba[Idx + 2u],
-                255u
-            };
-            Surface.FillRectangle(
-                { ThumbBounds.X + 1.0f + static_cast<float>(Gx) * CellW,
-                  ThumbBounds.Y + 1.0f + static_cast<float>(Gy) * CellH,
-                  CellW + 0.4f,
-                  CellH + 0.4f },
-                CellColor,
-                (Gx == 0u || Gx + 1u == GridN || Gy == 0u || Gy + 1u == GridN) ? 1.5f : 0.0f);
-        }
+        Surface.FillTexturedRectangle(
+            { ThumbBounds.X + 1.0f, ThumbBounds.Y + 1.0f, ThumbBounds.Width - 2.0f, ThumbBounds.Height - 2.0f },
+            nullptr,
+            LayerStripNativeHandle,
+            ColorRgba{ 255u, 255u, 255u, 255u },
+            { U0, 0.0f },
+            { U1, 1.0f },
+            5.0f);
+    }
+    else
+    {
+        Surface.FillRectangle(
+            { ThumbBounds.X + 2.0f, ThumbBounds.Y + 2.0f, ThumbBounds.Width - 4.0f, ThumbBounds.Height - 4.0f },
+            Layer.PrimerTint,
+            5.0f);
+        (void)Session;
     }
     Surface.StrokeRectangle(ThumbBounds, Theme.BorderStrong, 6.0f, 1.0f);
 }
@@ -415,7 +412,26 @@ void TexturePaintLayerStackPane::Render(
         false);
     RowY += RowH + 2.0f;
 
-    // 4C. Layer Rows (Top of the stack first: rbegin -> rend)
+    // 4C. Layer Rows (Top of the stack first: rbegin -> rend) — zero-copy GPU LayerStripThumbImage
+    uint64_t LayerStripNativeHandle = 0ull;
+    if (GpuRasterizer != nullptr && GpuRasterizer->Ready())
+    {
+        if (LastThumbRevision != Session->ContentRevision || GpuRasterizer->QueryLayerStripView() == VK_NULL_HANDLE)
+        {
+            if (GpuRasterizer->RenderWorkspaceThumbnailsGpu(*Session, false))
+            {
+                LastThumbRevision = Session->ContentRevision;
+            }
+        }
+        if (ImGuiPresenter != nullptr && GpuRasterizer->QueryLayerStripView() != VK_NULL_HANDLE)
+        {
+            LayerStripNativeHandle = ImGuiPresenter->RegisterOrUpdateExternalImage(
+                0xF700'7001'0000'0004ull,
+                GpuRasterizer->QueryLayerStripGeneration(),
+                GpuRasterizer->QueryLayerStripView());
+        }
+    }
+
     const auto& ChannelReg = TexturePaintSession::QueryChannelRegistry();
     for (auto It = Session->Layers.rbegin(); It != Session->Layers.rend(); ++It)
     {
@@ -489,7 +505,7 @@ void TexturePaintLayerStackPane::Render(
             AllowTreeClicks && Input.DoubleClicked,
             &IconSlotR);
 
-        ConstructLayerThumbnailTile(Surface, *Session, Layer, IconSlotR, Theme);
+        ConstructLayerThumbnailTile(Surface, *Session, Layer, IconSlotR, Theme, GpuRasterizer, LayerStripNativeHandle);
 
         if (RenamingLayerId == Layer.Id)
         {

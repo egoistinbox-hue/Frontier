@@ -383,6 +383,13 @@ int LaunchDesktopWorkspace(
             InitialOptions.OpenProjectBrowser = false;
             InitialOptions.WindowTitle        = "Frontier Baking";
         }
+        else if (Arg == "--standalone-paint" || Arg == "--standalone=paint" || Arg == "--workspace=paint" || Arg == "--workspace=texturepaint" || Arg == "--paint")
+        {
+            InitialOptions.InitialWorkspace   = WorkspaceCategory::TexturePaint;
+            InitialOptions.OpenWorldEditor    = false;
+            InitialOptions.OpenProjectBrowser = false;
+            InitialOptions.WindowTitle        = "Frontier Texture Paint";
+        }
         else if (Arg == "--standalone-material" || Arg == "--standalone=material" || Arg == "--workspace=material" || Arg == "--material")
         {
             InitialOptions.OpenWorldEditor    = false;
@@ -488,7 +495,8 @@ int LaunchDesktopWorkspace(
     };
 
     const bool StandaloneTexturePaintLaunch =
-        (EngineConfig.QueryWorkspaceCategory() == WorkspaceCategory::TexturePaint) &&
+        (EngineConfig.QueryWorkspaceCategory() == WorkspaceCategory::TexturePaint ||
+         (InitialOptions.InitialWorkspace == WorkspaceCategory::TexturePaint && !InitialOptions.OpenWorldEditor && !InitialOptions.OpenProjectBrowser)) &&
         !InitialOptions.OpenWorldEditor &&
         !InitialOptions.OpenProjectBrowser;
     const bool StandaloneVectorLaunch =
@@ -881,6 +889,41 @@ int LaunchDesktopWorkspace(
         return true;
     };
 
+    auto EnsureTexturePaintHostReady = [&](const std::filesystem::path& OptionalAssetPath = {}) -> bool
+    {
+        EnsureSharedControlCentreReady();
+        if (!TexturePaintHostReady)
+        {
+            if (!TexturePaintHostPtr) TexturePaintHostPtr = std::make_unique<Workspaces::TexturePaintWorkspaceHost>();
+            if (!TexturePaintBrowserPtr) TexturePaintBrowserPtr = std::make_unique<Editor::Explorer::ContentBrowser>();
+            TexturePaintHostPtr->Initialize(&EngineConfig);
+            TexturePaintHostPtr->ConfigureRepositoryRoot(RepositoryRootPath);
+
+            std::string PaintVkDiag {};
+            if (!TexturePaintHostPtr->AttachVulkanDevice(&DeviceInterchange, CompiledShaderDir, RepositoryRootPath, &PaintVkDiag))
+            {
+                std::fprintf(stderr, "[FrontierHost] VulkanTexturePaintRasterizer initialization warning: %s\n", PaintVkDiag.c_str());
+            }
+            TexturePaintHostPtr->AttachImGuiPresenter(&SwapchainPresenter);
+
+            TexturePaintBrowserPtr->AttachThemeRepository(&StandaloneControlCentre.QueryThemeRepository());
+            TexturePaintHostPtr->AttachContentBrowser(TexturePaintBrowserPtr.get());
+            TexturePaintBrowserPtr->AccessPanel().ConfigureShelfExtent(
+                InitialOptions.OpenContentBrowser ? ContentShelfExtent::SplitHalf : ContentShelfExtent::Closed,
+                true);
+            (void)TexturePaintBrowserPtr->AccessPanel().ActivateCategory(ContentCategory::Colours);
+            TexturePaintHostReady = true;
+        }
+
+        const std::filesystem::path PathToLoad = OptionalAssetPath.empty() ? InitialOptions.StartupImportPath : OptionalAssetPath;
+        if (!PathToLoad.empty() && std::filesystem::exists(PathToLoad))
+        {
+            std::string ImportDiag {};
+            (void)TexturePaintHostPtr->IntakeExternalFileDrop(PathToLoad, ImportDiag);
+        }
+        return true;
+    };
+
     auto EnsurePatternHostReady = [&](const std::filesystem::path& VectorPath) -> bool
     {
         if (!EnsureVectorStackReady())
@@ -895,6 +938,20 @@ int LaunchDesktopWorkspace(
             PatternHostPtr->ConfigureLaunchPolicy(EngineConfig);
             PatternHostPtr->ConfigureRepositoryRoot(RepositoryRootPath);
             PatternHostPtr->AttachVulkanRasterizer(&VectorRasterizer);
+            PatternHostPtr->AttachImGuiPresenter(&SwapchainPresenter);
+            PatternHostPtr->AssignExternalBridgeCallback([&](std::string_view CommandTag)
+            {
+                if (CommandTag == "bridge.paint_pattern" && EnsureTexturePaintHostReady())
+                {
+                    (void)VectorRasterizer.RasterizeVectorCanvas(512u, 512u, PatternHostPtr->InspectSession(), nullptr, nullptr);
+                    (void)TexturePaintHostPtr->ReceivePatternFromVectorRasterizer(
+                        VectorRasterizer, PatternHostPtr->InspectSession().Document.DocumentName);
+                    if (!InitialOptions.IsolateStandaloneWorkspace)
+                    {
+                        CurrentSurface = ActiveHostSurface::TexturePaintWorkspaceSurface;
+                    }
+                }
+            });
 
             ThemeRepository ThemeRepo {};
             (void)PatternDock.Initialize(
@@ -939,6 +996,20 @@ int LaunchDesktopWorkspace(
             StampHostPtr->ConfigureLaunchPolicy(EngineConfig);
             StampHostPtr->ConfigureRepositoryRoot(RepositoryRootPath);
             StampHostPtr->AttachVulkanRasterizer(&VectorRasterizer);
+            StampHostPtr->AttachImGuiPresenter(&SwapchainPresenter);
+            StampHostPtr->AssignExternalBridgeCallback([&](std::string_view CommandTag)
+            {
+                if (CommandTag == "bridge.paint_stamp" && EnsureTexturePaintHostReady())
+                {
+                    (void)VectorRasterizer.RasterizeVectorCanvas(512u, 512u, StampHostPtr->InspectSession(), nullptr, nullptr);
+                    (void)TexturePaintHostPtr->ReceiveStampFromVectorRasterizer(
+                        VectorRasterizer, StampHostPtr->InspectSession().Document.DocumentName);
+                    if (!InitialOptions.IsolateStandaloneWorkspace)
+                    {
+                        CurrentSurface = ActiveHostSurface::TexturePaintWorkspaceSurface;
+                    }
+                }
+            });
 
             ThemeRepository ThemeRepo {};
             (void)StampDock.Initialize(
@@ -1004,24 +1075,6 @@ int LaunchDesktopWorkspace(
             {
                 (void)BakingHostPtr->IntakeExternalFileDrop(PathToLoad.string(), false, ImportDiag);
             }
-        }
-        return true;
-    };
-
-    auto EnsureTexturePaintHostReady = [&]() -> bool
-    {
-        EnsureSharedControlCentreReady();
-        if (!TexturePaintHostReady)
-        {
-            if (!TexturePaintHostPtr) TexturePaintHostPtr = std::make_unique<Workspaces::TexturePaintWorkspaceHost>();
-            if (!TexturePaintBrowserPtr) TexturePaintBrowserPtr = std::make_unique<Editor::Explorer::ContentBrowser>();
-            TexturePaintHostPtr->Initialize(&EngineConfig);
-            TexturePaintBrowserPtr->AttachThemeRepository(&StandaloneControlCentre.QueryThemeRepository());
-            TexturePaintBrowserPtr->AccessPanel().ConfigureShelfExtent(
-                InitialOptions.OpenContentBrowser ? ContentShelfExtent::SplitHalf : ContentShelfExtent::Closed,
-                true);
-            (void)TexturePaintBrowserPtr->AccessPanel().ActivateCategory(ContentCategory::Colours);
-            TexturePaintHostReady = true;
         }
         return true;
     };
@@ -1213,6 +1266,13 @@ int LaunchDesktopWorkspace(
             if (EnsureMaterialHostReady())
             {
                 CurrentSurface = ActiveHostSurface::MaterialWorkspaceSurface;
+            }
+        }
+        else if (Directive.TargetWorkspace == Workspaces::HostWorkspaceTarget::TexturePaintWorkspace)
+        {
+            if (EnsureTexturePaintHostReady(Directive.SelectedFilePath))
+            {
+                CurrentSurface = ActiveHostSurface::TexturePaintWorkspaceSurface;
             }
         }
         else
@@ -1613,6 +1673,14 @@ int LaunchDesktopWorkspace(
             {
                 std::string DropDiag {};
                 (void)SketcherHostPtr->IntakeExternalFileDrop(DropFile, &DropDiag);
+            }
+        }
+        else if (CurrentSurface == ActiveHostSurface::TexturePaintWorkspaceSurface && TexturePaintHostReady && TexturePaintHostPtr)
+        {
+            for (const std::string& DropFile : DroppedPaths)
+            {
+                std::string DropDiag {};
+                (void)TexturePaintHostPtr->IntakeExternalFileDrop(DropFile, DropDiag);
             }
         }
 #else

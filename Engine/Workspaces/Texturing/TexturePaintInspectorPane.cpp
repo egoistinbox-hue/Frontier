@@ -155,9 +155,21 @@ void TexturePaintInspectorPane::Render(
         Session->ResetDefaults();
     }
     HBtnX -= 26.0f;
-    (void)ConstructHeaderIconButton(Surface, { HBtnX, HBtnY, 24.0f, 24.0f }, ControlIcon::DownloadExport, false, true, Theme, Cursor, Pressed);
+    if (ConstructHeaderIconButton(Surface, { HBtnX, HBtnY, 24.0f, 24.0f }, ControlIcon::DownloadExport, false, true, Theme, Cursor, Pressed))
+    {
+        if (ExportActionCallback)
+        {
+            ExportActionCallback();
+        }
+    }
     HBtnX -= 26.0f;
-    (void)ConstructHeaderIconButton(Surface, { HBtnX, HBtnY, 24.0f, 24.0f }, ControlIcon::UploadImport, false, true, Theme, Cursor, Pressed);
+    if (ConstructHeaderIconButton(Surface, { HBtnX, HBtnY, 24.0f, 24.0f }, ControlIcon::UploadImport, false, true, Theme, Cursor, Pressed))
+    {
+        if (ImportActionCallback)
+        {
+            ImportActionCallback();
+        }
+    }
     HBtnX -= 26.0f;
     if (ConstructHeaderIconButton(Surface, { HBtnX, HBtnY, 24.0f, 24.0f }, ControlIcon::RedoArrow, false, Session->QueryRedoAvailable(), Theme, Cursor, Pressed))
     {
@@ -644,6 +656,28 @@ void TexturePaintInspectorPane::Render(
             }
             else if (SelLayer->Category == PaintLayerCategory::Fill)
             {
+                constexpr std::array<const char*, 5u> FillModeLabels {{ "Solid", "Linear", "Radial", "Checker", "Grid" }};
+                uint32_t FillModeIdx = std::min<uint32_t>(4u, SelLayer->FillPatternMode);
+                if (ConstructSegmentedCapsuleRow(
+                        Surface, { Bounds.X + PadX, Sy, InnerW, 26.0f },
+                        FillModeLabels.data(), 5u, FillModeIdx, Theme, Cursor, AllowBodyClicks && Pressed))
+                {
+                    SelLayer->FillPatternMode = FillModeIdx;
+                    Session->MarkContentModified();
+                }
+                Sy += 32.0f;
+
+                if (Session->Brush.UseCustomGpuPattern || SelLayer->UseCustomPattern)
+                {
+                    if (ConstructSwitchControlRow(
+                            Surface, { Bounds.X + PadX, Sy, InnerW, 28.0f },
+                            "Use GPU Pattern Tile", SelLayer->UseCustomPattern, Theme, Cursor, AllowBodyClicks && Pressed))
+                    {
+                        Session->MarkContentModified();
+                    }
+                    Sy += 32.0f;
+                }
+
                 if (ConstructColourSwatchRow(
                         Surface,
                         { Bounds.X + PadX, Sy, InnerW, 32.0f },
@@ -658,10 +692,33 @@ void TexturePaintInspectorPane::Render(
                     Session->MarkContentModified();
                 }
                 Sy += 36.0f;
+
+                if (SelLayer->FillPatternMode > 0u)
+                {
+                    if (ConstructColourSwatchRow(
+                            Surface,
+                            { Bounds.X + PadX, Sy, InnerW, 32.0f },
+                            "Secondary colour",
+                            SelLayer->SecondaryFillTint,
+                            TexturePaintSession::QueryBrushQuickSwatches(),
+                            Theme,
+                            Cursor,
+                            AllowBodyClicks && Pressed))
+                    {
+                        Session->MarkContentModified();
+                    }
+                    Sy += 36.0f;
+                }
+
                 float RepVal = static_cast<float>(SelLayer->PatternRepeats);
                 if (ConstructSliderReadoutRow(Surface, { Bounds.X + PadX, Sy, InnerW, 44.0f }, "Pattern repeats", RepVal, 1.0f, 16.0f, "%.0fx", 1.0f, BodyInput, Theme))
                 {
                     SelLayer->PatternRepeats = static_cast<int32_t>(std::lround(RepVal));
+                    Session->MarkContentModified();
+                }
+                Sy += 48.0f;
+                if (ConstructSliderReadoutRow(Surface, { Bounds.X + PadX, Sy, InnerW, 44.0f }, "Rotation", SelLayer->PatternRotationDeg, -180.0f, 180.0f, "%.0f deg", 1.0f, BodyInput, Theme))
+                {
                     Session->MarkContentModified();
                 }
                 Sy += 48.0f;
@@ -673,6 +730,45 @@ void TexturePaintInspectorPane::Render(
             }
             else if (SelLayer->Category == PaintLayerCategory::Material)
             {
+                const auto& MatLabels = TexturePaintSession::QueryMaterialPresetLabels();
+                const float ChipW = (InnerW - 6.0f) * 0.5f;
+                for (std::size_t M = 0u; M < MatLabels.size(); ++M)
+                {
+                    const Rectangle2D ChipR{
+                        Bounds.X + PadX + static_cast<float>(M % 2u) * (ChipW + 6.0f),
+                        Sy + static_cast<float>(M / 2u) * 26.0f,
+                        ChipW,
+                        23.0f
+                    };
+                    const bool ActiveM = (SelLayer->PresetIndex == static_cast<uint32_t>(M));
+                    const bool HoverM  = ChipR.Contains(Cursor);
+                    Surface.FillRectangle(ChipR, ActiveM ? Theme.AccentSoft : (HoverM ? Theme.HoverSurface : Theme.WellSurface), 6.0f);
+                    WorkspaceAppearance::ConstructTruncatedText(
+                        Surface, ActiveM ? FontWeightClass::SemiBold : FontWeightClass::Regular,
+                        { ChipR.X + 8.0f, ChipR.Y + 4.0f }, ChipR.Width - 14.0f, 8.4f, Theme.TextPrimary, MatLabels[M]);
+                    if (AllowBodyClicks && Pressed && HoverM)
+                    {
+                        SelLayer->PresetIndex = static_cast<uint32_t>(M);
+                        static constexpr std::array<ColorRgba, 12u> PresetAlbedo {{
+                            { 226u, 224u, 218u, 255u }, { 176u, 182u, 190u, 255u }, { 208u, 122u,  84u, 255u }, { 118u, 146u, 196u, 255u },
+                            { 196u,  34u,  48u, 255u }, {  96u,  44u, 118u, 255u }, {  76u, 168u, 128u, 255u }, {  54u,  56u,  62u, 255u },
+                            { 188u, 154u,  82u, 255u }, {  36u,  38u,  42u, 255u }, { 238u, 198u,  96u, 255u }, { 214u, 232u, 245u, 255u },
+                        }};
+                        static constexpr std::array<float, 12u> PresetRough {{ 0.14f, 0.28f, 0.34f, 0.24f, 0.18f, 0.78f, 0.26f, 0.86f, 0.42f, 0.32f, 0.12f, 0.22f }};
+                        static constexpr std::array<float, 12u> PresetMetal {{ 0.00f, 0.94f, 0.92f, 0.88f, 0.25f, 0.00f, 0.00f, 0.04f, 0.82f, 0.18f, 0.98f, 0.00f }};
+                        SelLayer->PrimerTint = PresetAlbedo[M];
+                        SelLayer->ChannelTints[static_cast<std::size_t>(PaintSurfaceChannel::Albedo)]      = PresetAlbedo[M];
+                        SelLayer->ChannelScalars[static_cast<std::size_t>(PaintSurfaceChannel::Roughness)] = PresetRough[M];
+                        SelLayer->ChannelScalars[static_cast<std::size_t>(PaintSurfaceChannel::Metalness)] = PresetMetal[M];
+                        SelLayer->ActiveChannels[static_cast<std::size_t>(PaintSurfaceChannel::Clearcoat)] = (M == 0u || M == 4u || M == 9u);
+                        SelLayer->ChannelScalars[static_cast<std::size_t>(PaintSurfaceChannel::Clearcoat)] = (M == 0u || M == 4u || M == 9u) ? 0.85f : 0.0f;
+                        SelLayer->ActiveChannels[static_cast<std::size_t>(PaintSurfaceChannel::Sheen)]     = (M == 5u);
+                        SelLayer->ChannelScalars[static_cast<std::size_t>(PaintSurfaceChannel::Sheen)]     = (M == 5u) ? 0.85f : 0.0f;
+                        Session->MarkContentModified();
+                    }
+                }
+                Sy += 6.0f * 26.0f + 8.0f;
+
                 if (ConstructSliderReadoutRow(Surface, { Bounds.X + PadX, Sy, InnerW, 44.0f }, "Grain scale", SelLayer->GrainScale, 1.0f, 32.0f, "%.0fx", 1.0f, BodyInput, Theme))
                 {
                     Session->MarkContentModified();
@@ -686,6 +782,19 @@ void TexturePaintInspectorPane::Render(
             }
             else if (SelLayer->Category == PaintLayerCategory::WearGen)
             {
+                constexpr std::array<const char*, 4u> WearLabels {{ "Edge", "Crevice", "Top Dust", "Grunge" }};
+                uint32_t WearIdx = (SelLayer->WearPreset == PaintMaskGenerator::None)
+                    ? 0u
+                    : std::min<uint32_t>(3u, static_cast<uint32_t>(SelLayer->WearPreset) - 1u);
+                if (ConstructSegmentedCapsuleRow(
+                        Surface, { Bounds.X + PadX, Sy, InnerW, 26.0f },
+                        WearLabels.data(), 4u, WearIdx, Theme, Cursor, AllowBodyClicks && Pressed))
+                {
+                    SelLayer->WearPreset = static_cast<PaintMaskGenerator>(WearIdx + 1u);
+                    Session->MarkContentModified();
+                }
+                Sy += 32.0f;
+
                 if (ConstructSliderReadoutRow(Surface, { Bounds.X + PadX, Sy, InnerW, 44.0f }, "Threshold", SelLayer->GeneratorThreshold, 0.05f, 0.95f, "%.0f %%", 100.0f, BodyInput, Theme))
                 {
                     Session->MarkContentModified();
@@ -696,11 +805,119 @@ void TexturePaintInspectorPane::Render(
                     Session->MarkContentModified();
                 }
                 Sy += 48.0f;
+                if (ConstructSliderReadoutRow(Surface, { Bounds.X + PadX, Sy, InnerW, 44.0f }, "Noise scale", SelLayer->NoiseScale, 1.0f, 24.0f, "%.1fx", 1.0f, BodyInput, Theme))
+                {
+                    Session->MarkContentModified();
+                }
+                Sy += 48.0f;
                 if (ConstructSwitchControlRow(Surface, { Bounds.X + PadX, Sy, InnerW, 30.0f }, "Invert wear", SelLayer->GeneratorInvert, Theme, Cursor, AllowBodyClicks && Pressed))
                 {
                     Session->MarkContentModified();
                 }
                 Sy += 34.0f;
+            }
+            else if (SelLayer->Category == PaintLayerCategory::Stamp || SelLayer->Category == PaintLayerCategory::Text)
+            {
+                const bool IsTxtCat = (SelLayer->Category == PaintLayerCategory::Text);
+                const float BtnThirdW = (InnerW - 12.0f) / 3.0f;
+                if (ConstructHeaderActionCapsule(
+                        Surface, { Bounds.X + PadX, Sy, BtnThirdW, 26.0f },
+                        ControlIcon::PlusAdd, IsTxtCat ? "Add Text" : "Add Stamp", false, false, Theme, Cursor, AllowBodyClicks && Pressed))
+                {
+                    Session->AddStampToSelectedLayer(IsTxtCat);
+                }
+                if (ConstructHeaderActionCapsule(
+                        Surface, { Bounds.X + PadX + BtnThirdW + 6.0f, Sy, BtnThirdW, 26.0f },
+                        ControlIcon::StampTool, "Studio...", false, false, Theme, Cursor, AllowBodyClicks && Pressed))
+                {
+                    Session->SelectTool(IsTxtCat ? PaintToolCategory::Text : PaintToolCategory::Stamp);
+                    if (OpenBrushStudioCallback) OpenBrushStudioCallback();
+                }
+                if (ConstructHeaderActionCapsule(
+                        Surface, { Bounds.X + PadX + (BtnThirdW + 6.0f) * 2.0f, Sy, BtnThirdW, 26.0f },
+                        ControlIcon::TrashDelete, "Remove", false, false, Theme, Cursor, AllowBodyClicks && Pressed))
+                {
+                    if (SelLayer->SelectedStampId != 0u)
+                    {
+                        Session->RemoveStampFromSelectedLayer(SelLayer->SelectedStampId);
+                    }
+                }
+                Sy += 32.0f;
+
+                PaintStampPlacement* ActiveStamp = nullptr;
+                for (auto& St : SelLayer->Stamps)
+                {
+                    if (St.Id == SelLayer->SelectedStampId)
+                    {
+                        ActiveStamp = &St;
+                        break;
+                    }
+                }
+                if (ActiveStamp == nullptr && !SelLayer->Stamps.empty())
+                {
+                    ActiveStamp = &SelLayer->Stamps.back();
+                    SelLayer->SelectedStampId = ActiveStamp->Id;
+                }
+
+                if (ActiveStamp != nullptr)
+                {
+                    if (ActiveStamp->SourceKind == 2u || IsTxtCat)
+                    {
+                        const std::string& CurTxt = !ActiveStamp->GlyphText.empty() ? ActiveStamp->GlyphText : ActiveStamp->Name;
+                        if (!StampTextBuffer.Active && std::string_view(StampTextBuffer.Text, StampTextBuffer.Length) != CurTxt)
+                        {
+                            StampTextBuffer.Begin(CurTxt.c_str());
+                            StampTextBuffer.Active = false;
+                        }
+                        const Rectangle2D TxtBoxR{ Bounds.X + PadX, Sy, InnerW, 28.0f };
+                        Surface.FillRectangle(TxtBoxR, Theme.WellSurface, 8.0f);
+                        Surface.StrokeRectangle(TxtBoxR, Theme.BorderSubtle, 8.0f, 1.0f);
+                        const ControlContact TxtAct = TextInputField::Construct(
+                            Surface, { TxtBoxR.X + 8.0f, TxtBoxR.Y + 2.0f, TxtBoxR.Width - 16.0f, TxtBoxR.Height - 4.0f },
+                            StampTextBuffer, BodyInput.PrimaryPointer, 9.6f);
+                        if ((TxtAct.Clicked || StampTextBuffer.Active || StampTextBuffer.Finalized) && StampTextBuffer.Length > 0u)
+                        {
+                            ActiveStamp->GlyphText.assign(StampTextBuffer.Text, StampTextBuffer.Length);
+                            ActiveStamp->Name         = ActiveStamp->GlyphText;
+                            SelLayer->TextContent     = ActiveStamp->GlyphText;
+                            Session->Brush.TextContent = ActiveStamp->GlyphText;
+                            Session->MarkContentModified();
+                        }
+                        Sy += 34.0f;
+                    }
+
+                    if (ConstructColourSwatchRow(
+                            Surface, { Bounds.X + PadX, Sy, InnerW, 30.0f },
+                            "Tint", ActiveStamp->TintColor,
+                            TexturePaintSession::QueryBrushQuickSwatches(),
+                            Theme, Cursor, AllowBodyClicks && Pressed))
+                    {
+                        Session->MarkContentModified();
+                    }
+                    Sy += 34.0f;
+
+                    if (ConstructSliderReadoutRow(Surface, { Bounds.X + PadX, Sy, InnerW, 42.0f }, "Scale", ActiveStamp->Scale, 0.04f, 1.50f, "%.0f %%", 100.0f, BodyInput, Theme))
+                    {
+                        ActiveStamp->WorldRadius = ActiveStamp->Scale * 0.55f;
+                        Session->MarkContentModified();
+                    }
+                    Sy += 46.0f;
+                    if (ConstructSliderReadoutRow(Surface, { Bounds.X + PadX, Sy, InnerW, 42.0f }, "Rotation", ActiveStamp->RotationDeg, -180.0f, 180.0f, "%.0f deg", 1.0f, BodyInput, Theme))
+                    {
+                        Session->MarkContentModified();
+                    }
+                    Sy += 46.0f;
+                    if (ConstructSliderReadoutRow(Surface, { Bounds.X + PadX, Sy, InnerW, 42.0f }, "Relief height", ActiveStamp->HeightGain, -1.0f, 1.0f, "%.0f %%", 100.0f, BodyInput, Theme))
+                    {
+                        Session->MarkContentModified();
+                    }
+                    Sy += 46.0f;
+                    if (ConstructSwitchControlRow(Surface, { Bounds.X + PadX, Sy, InnerW, 28.0f }, "3D planar projection", ActiveStamp->ThreeDProj, Theme, Cursor, AllowBodyClicks && Pressed))
+                    {
+                        Session->MarkContentModified();
+                    }
+                    Sy += 32.0f;
+                }
             }
         }
     }
@@ -1065,6 +1282,17 @@ void TexturePaintInspectorPane::Render(
     }
     else
     {
+        constexpr std::array<const char*, 5u> MaskGenLabels {{ "Manual", "Edge", "Crevice", "Dust", "Grunge" }};
+        uint32_t MaskGenIdx = std::min<uint32_t>(4u, static_cast<uint32_t>(SelLayer->Mask.Generator));
+        if (ConstructSegmentedCapsuleRow(
+                Surface, { Bounds.X + PadX, Sy, InnerW, 26.0f },
+                MaskGenLabels.data(), 5u, MaskGenIdx, Theme, Cursor, AllowBodyClicks && Pressed))
+        {
+            SelLayer->Mask.Generator = static_cast<PaintMaskGenerator>(MaskGenIdx);
+            Session->MarkContentModified();
+        }
+        Sy += 32.0f;
+
         if (ConstructSwitchControlRow(Surface, { Bounds.X + PadX, Sy, InnerW, 30.0f }, "Mask enabled", SelLayer->Mask.Enabled, Theme, Cursor, AllowBodyClicks && Pressed))
         {
             Session->MarkContentModified();
@@ -1080,6 +1308,19 @@ void TexturePaintInspectorPane::Render(
             Session->MarkContentModified();
         }
         Sy += 48.0f;
+        if (SelLayer->Mask.Generator != PaintMaskGenerator::None)
+        {
+            if (ConstructSliderReadoutRow(Surface, { Bounds.X + PadX, Sy, InnerW, 44.0f }, "Generator threshold", SelLayer->Mask.Threshold, 0.05f, 0.95f, "%.0f %%", 100.0f, BodyInput, Theme))
+            {
+                Session->MarkContentModified();
+            }
+            Sy += 48.0f;
+            if (ConstructSliderReadoutRow(Surface, { Bounds.X + PadX, Sy, InnerW, 44.0f }, "Generator softness", SelLayer->Mask.Softness, 0.05f, 0.95f, "%.0f %%", 100.0f, BodyInput, Theme))
+            {
+                Session->MarkContentModified();
+            }
+            Sy += 48.0f;
+        }
     }
 
     const float ContentH = (Sy + ScrollOffsetY) - BodyViewportR.Y + 12.0f;

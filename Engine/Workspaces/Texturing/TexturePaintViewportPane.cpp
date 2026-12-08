@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -323,6 +324,37 @@ void ConstructBrushStrokePreviewWave(
     (void)Theme;
 }
 
+[[nodiscard]] bool ContainsCaseInsensitive(std::string_view Haystack, std::string_view Needle) noexcept
+{
+    if (Needle.empty())
+    {
+        return true;
+    }
+    if (Needle.size() > Haystack.size())
+    {
+        return false;
+    }
+    for (std::size_t Offset = 0u; Offset + Needle.size() <= Haystack.size(); ++Offset)
+    {
+        bool Match = true;
+        for (std::size_t K = 0u; K < Needle.size(); ++K)
+        {
+            const unsigned char ChA = static_cast<unsigned char>(Haystack[Offset + K]);
+            const unsigned char ChB = static_cast<unsigned char>(Needle[K]);
+            if (std::tolower(ChA) != std::tolower(ChB))
+            {
+                Match = false;
+                break;
+            }
+        }
+        if (Match)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 TexturePaintViewportPane::~TexturePaintViewportPane() noexcept
@@ -515,6 +547,11 @@ void TexturePaintViewportPane::Render(
         Session->ApplyRedo();
     }
 
+    if (!Input.PrimaryPointer.Down)
+    {
+        Session->StrokeActive = false;
+    }
+
     const float StatusW = WorkspaceAppearance::MeasureWeightedTextWidth(Surface, FontWeightClass::Medium, 8.6f, Session->StatusBanner) + 26.0f;
     const Rectangle2D StatusPillR{ Band2R.Right() - 12.0f - StatusW, B2Y + 1.0f, StatusW, 24.0f };
     Surface.FillRectangle(StatusPillR, ColorRgba{ 19u, 20u, 23u, 255u }, 12.0f);
@@ -523,17 +560,25 @@ void TexturePaintViewportPane::Render(
         Surface, FontWeightClass::Medium, { StatusPillR.X + 18.0f, StatusPillR.Y + 5.5f }, 8.6f, Theme.TextMuted, Session->StatusBanner);
 
     const Rectangle2D ExportBtnR{ StatusPillR.X - 6.0f - 84.0f, B2Y, 84.0f, 26.0f };
-    (void)ConstructHeaderActionCapsule(Surface, ExportBtnR, ControlIcon::DownloadExport, "Export PNG", false, false, Theme, Cursor, Pressed);
+    if (ConstructHeaderActionCapsule(Surface, ExportBtnR, ControlIcon::DownloadExport, "Export PNG", false, false, Theme, Cursor, Pressed))
+    {
+        if (ExportActionCallback)
+        {
+            ExportActionCallback(0u);
+        }
+    }
 
     const Rectangle2D SaveBtnR{ ExportBtnR.X - 6.0f - 58.0f, B2Y, 58.0f, 26.0f };
     if (ConstructHeaderActionCapsule(Surface, SaveBtnR, ControlIcon::Count, "Save", true, SaveSheetOpen, Theme, Cursor, Pressed))
     {
-        SaveSheetOpen         = !SaveSheetOpen;
-        Session->StatusBanner = "Saved project";
+        SaveSheetOpen       = !SaveSheetOpen;
+        ResolutionSheetOpen = false;
+        ViewModeSheetOpen   = false;
+        MoreToolsSheetOpen  = false;
     }
 
     //======================================================================================================================
-    // 3. VIEWPORT STAGE (3D Mesh Only | 3D + 2D UV Split | 2D UV Only)
+    // 3. VIEWPORT STAGE (3D Mesh Only | 3D + 2D UV Split | 2D UV Only) — 100% Zero-Copy GPU Presentation
     //======================================================================================================================
     const Rectangle2D StageOuterR{
         Bounds.X + 10.0f,
@@ -562,35 +607,39 @@ void TexturePaintViewportPane::Render(
 
     if (LastSpatialCanvasRect.Width > 24.0f && LastSpatialCanvasRect.Height > 24.0f)
     {
-        const uint32_t TargetW = std::clamp(static_cast<uint32_t>(LastSpatialCanvasRect.Width * 0.72f), 192u, 520u);
-        const uint32_t TargetH = std::clamp(static_cast<uint32_t>(LastSpatialCanvasRect.Height * 0.72f), 192u, 460u);
-        const bool NeedsReRender =
-            (SpatialTexture.Pixels == nullptr) ||
-            (SpatialTexWidth != TargetW) ||
-            (SpatialTexHeight != TargetH) ||
-            (SpatialTexRevision != Session->ContentRevision) ||
-            (std::abs(CachedYaw - Session->CameraYawRadians) > 1.0e-4f) ||
-            (std::abs(CachedPitch - Session->CameraPitchRadians) > 1.0e-4f) ||
-            (std::abs(CachedDistance - Session->CameraDistanceMeters) > 1.0e-4f) ||
-            (CachedViewChannel != Session->ViewChannelIndex) ||
-            (CachedWireframe != Session->WireframeOverlay);
+        const float PixelScale = std::max(1.0f, Surface.QueryScale());
+        const uint32_t TargetW = std::clamp(static_cast<uint32_t>(LastSpatialCanvasRect.Width  * PixelScale), 192u, 2048u);
+        const uint32_t TargetH = std::clamp(static_cast<uint32_t>(LastSpatialCanvasRect.Height * PixelScale), 192u, 2048u);
 
-        if (NeedsReRender)
+        if (GpuRasterizer != nullptr && GpuRasterizer->Ready() && ImGuiPresenter != nullptr)
         {
-            if (Session->RenderSpatialViewportRgba8(TargetW, TargetH, SpatialRgbaBuffer))
+            if (GpuRasterizer->RenderSpatialViewport(TargetW, TargetH, *Session, nullptr) &&
+                GpuRasterizer->QuerySpatialViewportView() != VK_NULL_HANDLE)
             {
-                UploadViewportTexturePixels(SpatialTexture, SpatialTexWidth, SpatialTexHeight, TargetW, TargetH, SpatialRgbaBuffer);
-                SpatialTexRevision = Session->ContentRevision;
-                CachedYaw          = Session->CameraYawRadians;
-                CachedPitch        = Session->CameraPitchRadians;
-                CachedDistance     = Session->CameraDistanceMeters;
-                CachedViewChannel  = Session->ViewChannelIndex;
-                CachedWireframe    = Session->WireframeOverlay;
+                const uint64_t SpatialHandle = ImGuiPresenter->RegisterOrUpdateExternalImage(
+                    0xF700'7001'0000'0001ull,
+                    GpuRasterizer->QuerySpatialGeneration(),
+                    GpuRasterizer->QuerySpatialViewportView());
+                if (SpatialHandle != 0ull)
+                {
+                    Surface.FillTexturedRectangle(
+                        LastSpatialCanvasRect,
+                        nullptr,
+                        SpatialHandle,
+                        ColorRgba{ 255u, 255u, 255u, 255u },
+                        { 0.0f, 0.0f },
+                        { 1.0f, 1.0f },
+                        10.0f);
+                }
             }
         }
-        if (SpatialTexture.Pixels != nullptr)
+        else if (Session->RenderSpatialViewportRgba8(TargetW, TargetH, SpatialRgbaBuffer))
         {
-            Surface.FillTexturedRectangle(LastSpatialCanvasRect, &SpatialTexture, { 0.0f, 0.0f }, { 1.0f, 1.0f }, 0.0f);
+            UploadViewportTexturePixels(SpatialTexture, SpatialTexWidth, SpatialTexHeight, TargetW, TargetH, SpatialRgbaBuffer);
+            if (SpatialTexture.Pixels != nullptr)
+            {
+                Surface.FillTexturedRectangle(LastSpatialCanvasRect, &SpatialTexture, { 0.0f, 0.0f }, { 1.0f, 1.0f }, 10.0f);
+            }
         }
         Surface.StrokeRectangle(LastSpatialCanvasRect, Theme.BorderSubtle, 10.0f, 1.0f);
 
@@ -601,6 +650,24 @@ void TexturePaintViewportPane::Render(
         WorkspaceAppearance::ConstructWeightedText(
             Surface, FontWeightClass::SemiBold, { ViewportTagPillR.X + 10.0f, ViewportTagPillR.Y + 4.5f }, 7.8f, Theme.TextMuted, "3D SURFACE VIEWPORT");
 
+        // Floating HUD Curve Commit / Clear bar when Curve3D knots are placed
+        bool ConsumedCurveHudClick = false;
+        if (Session->ActiveTool == PaintToolCategory::Curve3D && !Session->ActiveCurvePoints3D.empty())
+        {
+            const Rectangle2D CommitBtnR{ LastSpatialCanvasRect.Right() - 188.0f, LastSpatialCanvasRect.Y + 12.0f, 108.0f, 24.0f };
+            const Rectangle2D ClearBtnR { LastSpatialCanvasRect.Right() - 74.0f,  LastSpatialCanvasRect.Y + 12.0f, 62.0f,  24.0f };
+            if (ConstructHeaderActionCapsule(Surface, CommitBtnR, ControlIcon::CircleCheck, "Commit Curve", false, true, Theme, Cursor, !PopupOpen && Pressed))
+            {
+                (void)Session->CommitActiveCurve3DStroke();
+                ConsumedCurveHudClick = true;
+            }
+            if (ConstructHeaderActionCapsule(Surface, ClearBtnR, ControlIcon::CloseCross, "Clear", false, false, Theme, Cursor, !PopupOpen && Pressed))
+            {
+                Session->ClearActiveCurve3DStroke();
+                ConsumedCurveHudClick = true;
+            }
+        }
+
         // Bottom HUD hint + active tool size readout (cards-paint.png parity)
         WorkspaceAppearance::ConstructTruncatedText(
             Surface,
@@ -609,74 +676,34 @@ void TexturePaintViewportPane::Render(
             LastSpatialCanvasRect.Width - 150.0f,
             8.2f,
             Theme.TextFaint,
-            "Drag paint · Hold Shift straight line · U 3D Curve · D 3D Gradient · T Text · Righ-click Brush Studio");
+            "Drag paint · Right-drag orbit · Wheel zoom · U 3D Curve · D 3D Gradient · T Text · Right-click tool Studio");
 
         const char* ActiveToolTag = "Brush";
-        if (Session->ActiveTool == PaintToolCategory::Eraser)          ActiveToolTag = "Eraser";
-        else if (Session->ActiveTool == PaintToolCategory::Fill)       ActiveToolTag = "Fill";
-        else if (Session->ActiveTool == PaintToolCategory::Gradient3D) ActiveToolTag = "3D Gradient";
-        else if (Session->ActiveTool == PaintToolCategory::Curve3D)    ActiveToolTag = "3D Curve";
-        else if (Session->ActiveTool == PaintToolCategory::Stamp)      ActiveToolTag = "Stamp";
-        else if (Session->ActiveTool == PaintToolCategory::Text)       ActiveToolTag = "Text";
-        else if (Session->ActiveTool == PaintToolCategory::Move)       ActiveToolTag = "Transform";
+        int32_t ActiveSizePx = Session->Brush.PixelRadius;
+        if (Session->ActiveTool == PaintToolCategory::Eraser)          { ActiveToolTag = "Eraser";      ActiveSizePx = Session->Brush.EraserRadius; }
+        else if (Session->ActiveTool == PaintToolCategory::Fill)       { ActiveToolTag = "Fill";        ActiveSizePx = Session->Brush.FillTolerance; }
+        else if (Session->ActiveTool == PaintToolCategory::Gradient3D) { ActiveToolTag = "3D Gradient"; }
+        else if (Session->ActiveTool == PaintToolCategory::Curve3D)    { ActiveToolTag = "3D Curve";    }
+        else if (Session->ActiveTool == PaintToolCategory::Stamp)      { ActiveToolTag = "Stamp";       ActiveSizePx = Session->Brush.StampSizePx; }
+        else if (Session->ActiveTool == PaintToolCategory::Text)       { ActiveToolTag = "Text";        ActiveSizePx = Session->Brush.TextSizePx;  }
+        else if (Session->ActiveTool == PaintToolCategory::Sample)     { ActiveToolTag = "Eyedropper";  ActiveSizePx = 1; }
+        else if (Session->ActiveTool == PaintToolCategory::Move)       { ActiveToolTag = "Transform";   ActiveSizePx = Session->Brush.MoveScalePct; }
         char ToolReadoutBuf[48];
-        std::snprintf(ToolReadoutBuf, sizeof(ToolReadoutBuf), "%s · %dpx", ActiveToolTag, static_cast<int>(Session->Brush.PixelRadius));
+        std::snprintf(ToolReadoutBuf, sizeof(ToolReadoutBuf), "%s · %dpx", ActiveToolTag, static_cast<int>(ActiveSizePx));
         WorkspaceAppearance::ConstructWeightedText(
             Surface,
             FontWeightClass::Medium,
-            { LastSpatialCanvasRect.Right() - 96.0f, LastSpatialCanvasRect.Bottom() - 20.0f },
+            { LastSpatialCanvasRect.Right() - 104.0f, LastSpatialCanvasRect.Bottom() - 20.0f },
             8.4f,
             Theme.TextMuted,
             ToolReadoutBuf);
 
-        // 3D Gradient Point Gizmos ("1", "2", ... + prominent ring on active point matching paint-gradient-points.png)
-        const PaintLayerEntry* SelLayer = Session->InspectSelectedLayer();
-        if (SelLayer != nullptr && (SelLayer->Category == PaintLayerCategory::Gradient || Session->ActiveTool == PaintToolCategory::Gradient3D))
+        // NOTE: 3D Gradient Point spheres/rings, 3D Curve knots, and 3D Surface Brush/Stamp cursors are rendered 100% on the GPU in PaintSpatialViewport.slang!
+        if (!PopupOpen && !ConsumedCurveHudClick && LastSpatialCanvasRect.Contains(Cursor))
         {
-            for (std::size_t PtIdx = 0u; PtIdx < SelLayer->GradientPoints.size(); ++PtIdx)
-            {
-                const auto& Pt = SelLayer->GradientPoints[PtIdx];
-                Point2D LocalPt {};
-                if (Session->ProjectWorldPointToViewport(
-                        Pt.PositionX,
-                        Pt.PositionY,
-                        Pt.PositionZ,
-                        LastSpatialCanvasRect.Width,
-                        LastSpatialCanvasRect.Height,
-                        LocalPt))
-                {
-                    const Point2D ScreenPt{ LastSpatialCanvasRect.X + LocalPt.X, LastSpatialCanvasRect.Y + LocalPt.Y };
-                    if (LastSpatialCanvasRect.Contains(ScreenPt))
-                    {
-                        const bool PtSelected = (SelLayer->SelectedGradientPointIndex == static_cast<int32_t>(PtIdx));
-                        if (PtSelected)
-                        {
-                            Surface.FillCircle(ScreenPt, 24.0f, ColorRgba{ 255u, 255u, 255u, 220u });
-                            Surface.FillCircle(ScreenPt, 19.0f, Pt.TintColor);
-                            Surface.StrokeCircle(ScreenPt, 24.0f, ColorRgba{ 18u, 19u, 22u, 180u }, 1.5f);
-                        }
-                        else
-                        {
-                            Surface.FillCircle(ScreenPt, 7.5f, Pt.TintColor);
-                            Surface.StrokeCircle(ScreenPt, 7.5f, ColorRgba{ 255u, 255u, 255u, 210u }, 1.5f);
-                        }
+            const float NormX = std::clamp((Cursor.X - LastSpatialCanvasRect.X) / std::max(1.0f, LastSpatialCanvasRect.Width),  0.0f, 1.0f);
+            const float NormY = std::clamp((Cursor.Y - LastSpatialCanvasRect.Y) / std::max(1.0f, LastSpatialCanvasRect.Height), 0.0f, 1.0f);
 
-                        const float HitDx = Cursor.X - ScreenPt.X;
-                        const float HitDy = Cursor.Y - ScreenPt.Y;
-                        if (!PopupOpen && Pressed && (HitDx * HitDx + HitDy * HitDy <= 576.0f))
-                        {
-                            if (auto* MutLayer = Session->AccessSelectedLayer())
-                            {
-                                MutLayer->SelectedGradientPointIndex = static_cast<int32_t>(PtIdx);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (!PopupOpen && LastSpatialCanvasRect.Contains(Cursor))
-        {
             if (std::abs(Input.WheelDeltaY) > 1.0e-4f)
             {
                 Session->ZoomCameraByFactor(Input.WheelDeltaY > 0.0f ? 0.91f : 1.10f);
@@ -685,54 +712,110 @@ void TexturePaintViewportPane::Render(
             {
                 Session->OrbitCameraByDelta(-Input.PointerDeltaX * 0.011f, Input.PointerDeltaY * 0.011f);
             }
+            else if (Input.MiddleDown)
+            {
+                Session->PanCameraByDelta(-Input.PointerDeltaX * 0.0035f, Input.PointerDeltaY * 0.0035f);
+            }
             else if (Input.PrimaryPointer.Pressed || Input.PrimaryPointer.Down)
             {
-                const float NormX = (Cursor.X - LastSpatialCanvasRect.X) / std::max(1.0f, LastSpatialCanvasRect.Width);
-                const float NormY = (Cursor.Y - LastSpatialCanvasRect.Y) / std::max(1.0f, LastSpatialCanvasRect.Height);
                 if (!Session->ApplyViewportPointerStroke(NormX, NormY, Input.PrimaryPointer.Pressed, false) &&
                     Input.PrimaryPointer.Down &&
+                    !Session->StrokeActive &&
                     (std::abs(Input.PointerDeltaX) > 0.1f || std::abs(Input.PointerDeltaY) > 0.1f))
                 {
                     Session->OrbitCameraByDelta(-Input.PointerDeltaX * 0.010f, Input.PointerDeltaY * 0.010f);
                 }
+            }
+            else if (GpuRasterizer != nullptr && GpuRasterizer->Ready() &&
+                     (std::abs(NormX - LastHoverNormX) > 0.002f || std::abs(NormY - LastHoverNormY) > 0.002f))
+            {
+                LastHoverNormX = NormX;
+                LastHoverNormY = NormY;
+                const uint32_t ViewW = std::max(1u, GpuRasterizer->QuerySpatialWidthPx());
+                const uint32_t ViewH = std::max(1u, GpuRasterizer->QuerySpatialHeightPx());
+                const int32_t  Px    = std::clamp(static_cast<int32_t>(NormX * static_cast<float>(ViewW)), 0, static_cast<int32_t>(ViewW) - 1);
+                const int32_t  Py    = std::clamp(static_cast<int32_t>(NormY * static_cast<float>(ViewH)), 0, static_cast<int32_t>(ViewH) - 1);
+                Session->HoverSurfaceHit = GpuRasterizer->PickSpatialSurfaceGpu(Px, Py);
             }
         }
     }
 
     if (LastUvCanvasRect.Width > 24.0f && LastUvCanvasRect.Height > 24.0f)
     {
-        constexpr uint32_t UvDim = 256u;
-        if (UvCanvasTexture.Pixels == nullptr || UvTexRevision != Session->ContentRevision)
+        const float PixelScale = std::max(1.0f, Surface.QueryScale());
+        const uint32_t UvW = std::clamp(static_cast<uint32_t>(LastUvCanvasRect.Width  * PixelScale), 192u, 2048u);
+        const uint32_t UvH = std::clamp(static_cast<uint32_t>(LastUvCanvasRect.Height * PixelScale), 192u, 2048u);
+
+        if (GpuRasterizer != nullptr && GpuRasterizer->Ready() && ImGuiPresenter != nullptr)
         {
-            if (Session->RenderUvCanvasRgba8(UvDim, UvDim, UvRgbaBuffer))
+            if (GpuRasterizer->RenderUvCanvasViewport(UvW, UvH, *Session, nullptr) &&
+                GpuRasterizer->QueryUvViewportView() != VK_NULL_HANDLE)
             {
-                UploadViewportTexturePixels(UvCanvasTexture, UvTexWidth, UvTexHeight, UvDim, UvDim, UvRgbaBuffer);
-                UvTexRevision = Session->ContentRevision;
+                const uint64_t UvHandle = ImGuiPresenter->RegisterOrUpdateExternalImage(
+                    0xF700'7001'0000'0002ull,
+                    GpuRasterizer->QueryUvGeneration(),
+                    GpuRasterizer->QueryUvViewportView());
+                if (UvHandle != 0ull)
+                {
+                    Surface.FillTexturedRectangle(
+                        LastUvCanvasRect,
+                        nullptr,
+                        UvHandle,
+                        ColorRgba{ 255u, 255u, 255u, 255u },
+                        { 0.0f, 0.0f },
+                        { 1.0f, 1.0f },
+                        10.0f);
+                }
             }
         }
-        if (UvCanvasTexture.Pixels != nullptr)
+        else if (Session->RenderUvCanvasRgba8(UvW, UvH, UvRgbaBuffer))
         {
-            Surface.FillTexturedRectangle(LastUvCanvasRect, &UvCanvasTexture, { 0.0f, 0.0f }, { 1.0f, 1.0f }, 0.0f);
+            UploadViewportTexturePixels(UvCanvasTexture, UvTexWidth, UvTexHeight, UvW, UvH, UvRgbaBuffer);
+            if (UvCanvasTexture.Pixels != nullptr)
+            {
+                Surface.FillTexturedRectangle(LastUvCanvasRect, &UvCanvasTexture, { 0.0f, 0.0f }, { 1.0f, 1.0f }, 10.0f);
+            }
         }
         Surface.StrokeRectangle(LastUvCanvasRect, Theme.BorderSubtle, 10.0f, 1.0f);
-        WorkspaceAppearance::ConstructWeightedText(
-            Surface,
-            FontWeightClass::SemiBold,
-            { LastUvCanvasRect.X + 10.0f, LastUvCanvasRect.Y + 8.0f },
-            8.5f,
-            Theme.TextMuted,
-            "2D UV ATLAS");
 
-        if (!PopupOpen && LastUvCanvasRect.Contains(Cursor) && (Input.PrimaryPointer.Pressed || Input.PrimaryPointer.Down))
+        const Rectangle2D UvTagPillR{ LastUvCanvasRect.X + 12.0f, LastUvCanvasRect.Y + 12.0f, 102.0f, 22.0f };
+        Surface.FillRectangle(UvTagPillR, ColorRgba{ 16u, 17u, 20u, 210u }, 11.0f);
+        Surface.StrokeRectangle(UvTagPillR, Theme.BorderSubtle, 11.0f, 1.0f);
+        WorkspaceAppearance::ConstructWeightedText(
+            Surface, FontWeightClass::SemiBold, { UvTagPillR.X + 10.0f, UvTagPillR.Y + 4.5f }, 7.8f, Theme.TextMuted, "2D UV ATLAS");
+
+        if (!PopupOpen && LastUvCanvasRect.Contains(Cursor))
         {
-            const float NormX = (Cursor.X - LastUvCanvasRect.X) / std::max(1.0f, LastUvCanvasRect.Width);
-            const float NormY = (Cursor.Y - LastUvCanvasRect.Y) / std::max(1.0f, LastUvCanvasRect.Height);
-            (void)Session->ApplyViewportPointerStroke(NormX, NormY, Input.PrimaryPointer.Pressed, true);
+            const float NormX = std::clamp((Cursor.X - LastUvCanvasRect.X) / std::max(1.0f, LastUvCanvasRect.Width),  0.0f, 1.0f);
+            const float NormY = std::clamp((Cursor.Y - LastUvCanvasRect.Y) / std::max(1.0f, LastUvCanvasRect.Height), 0.0f, 1.0f);
+            if (std::abs(Input.WheelDeltaY) > 1.0e-4f)
+            {
+                Session->UvZoomFraction = std::clamp(Session->UvZoomFraction * (Input.WheelDeltaY > 0.0f ? 1.12f : 0.89f), 0.35f, 6.0f);
+            }
+            if (Input.SecondaryDown || Input.MiddleDown)
+            {
+                const float Zoom = std::max(0.2f, Session->UvZoomFraction);
+                Session->UvPanOffsetU = std::clamp(Session->UvPanOffsetU + Input.PointerDeltaX / ( std::max(64.0f, LastUvCanvasRect.Width)  * Zoom), -0.85f, 0.85f);
+                Session->UvPanOffsetV = std::clamp(Session->UvPanOffsetV + Input.PointerDeltaY / ( std::max(64.0f, LastUvCanvasRect.Height) * Zoom), -0.85f, 0.85f);
+            }
+            else if (Input.PrimaryPointer.Pressed || Input.PrimaryPointer.Down)
+            {
+                (void)Session->ApplyViewportPointerStroke(NormX, NormY, Input.PrimaryPointer.Pressed, true);
+            }
+            else
+            {
+                const float Zoom = std::max(0.15f, Session->UvZoomFraction);
+                const float RawU = (NormX - 0.5f) / Zoom + 0.5f - Session->UvPanOffsetU;
+                const float RawV = (NormY - 0.5f) / Zoom + 0.5f - Session->UvPanOffsetV;
+                Session->HoverSurfaceHit.Hit = (RawU >= 0.0f && RawU <= 1.0f && RawV >= 0.0f && RawV <= 1.0f);
+                Session->HoverSurfaceHit.U   = std::clamp(RawU, 0.0f, 1.0f);
+                Session->HoverSurfaceHit.V   = std::clamp(RawV, 0.0f, 1.0f);
+            }
         }
     }
 
     //======================================================================================================================
-    // 4. HEADER DROPDOWN SHEETS (Resolution, View Mode, More Tools)
+    // 4. HEADER DROPDOWN SHEETS (Resolution, View Mode [All 22 OpenPBR Channels], More Tools, Save & Export)
     //======================================================================================================================
     if (ResolutionSheetOpen)
     {
@@ -768,40 +851,58 @@ void TexturePaintViewportPane::Render(
 
     if (ViewModeSheetOpen)
     {
-        struct ViewModeOptionSpec
-        {
-            const char*         Label;
-            PaintViewportLayout Layout;
-            uint32_t            ChannelIdx;
+        const auto& ChLabels = TexturePaintSession::QueryViewChannelLabels();
+        const float SheetW = 296.0f;
+        const float SheetH = 336.0f;
+        const Rectangle2D SheetR{
+            std::min(ViewBtnR.X, Bounds.Right() - SheetW - 8.0f),
+            ViewBtnR.Bottom() + 4.0f,
+            SheetW,
+            SheetH
         };
-        constexpr std::array<ViewModeOptionSpec, 8u> ViewItems {{
-            { "3D Mesh (Lit PBR)", PaintViewportLayout::ThreeDOnly, 0u },
-            { "3D + 2D Split",     PaintViewportLayout::SplitView,  0u },
-            { "2D UV Only",        PaintViewportLayout::TwoDOnly,   0u },
-            { "Channel: Albedo",   PaintViewportLayout::ThreeDOnly, 1u },
-            { "Channel: Roughness",PaintViewportLayout::ThreeDOnly, 2u },
-            { "Channel: Metalness",PaintViewportLayout::ThreeDOnly, 3u },
-            { "Channel: Height",   PaintViewportLayout::ThreeDOnly, 4u },
-            { "Channel: Normal",   PaintViewportLayout::ThreeDOnly, 5u },
-        }};
-        const Rectangle2D SheetR{ ViewBtnR.X, ViewBtnR.Bottom() + 4.0f, 154.0f, static_cast<float>(ViewItems.size()) * 25.0f + 10.0f };
         Surface.FillRectangle(SheetR, Theme.NestedSurface, 10.0f);
         Surface.StrokeRectangle(SheetR, Theme.BorderStrong, 10.0f, 1.0f);
-        for (std::size_t I = 0u; I < ViewItems.size(); ++I)
+
+        float Vy = SheetR.Y + 6.0f;
+        WorkspaceAppearance::ConstructWeightedText(Surface, FontWeightClass::Bold, { SheetR.X + 10.0f, Vy }, 7.6f, Theme.TextFaint, "VIEWPORT LAYOUT");
+        Vy += 14.0f;
+
+        constexpr std::array<const char*, 3u> LayoutNames {{ "3D Only", "3D + 2D", "2D UV" }};
+        uint32_t LayoutOrd = static_cast<uint32_t>(Session->ViewportLayout);
+        if (ConstructSegmentedCapsuleRow(Surface, { SheetR.X + 8.0f, Vy, SheetR.Width - 16.0f, 24.0f }, LayoutNames.data(), 3u, LayoutOrd, Theme, Cursor, Pressed))
         {
-            const Rectangle2D RowR{ SheetR.X + 5.0f, SheetR.Y + 5.0f + static_cast<float>(I) * 25.0f, SheetR.Width - 10.0f, 23.0f };
-            const bool Active = (Session->ViewportLayout == ViewItems[I].Layout && Session->ViewChannelIndex == ViewItems[I].ChannelIdx);
+            Session->ViewportLayout = static_cast<PaintViewportLayout>(LayoutOrd);
+            ViewModeSheetOpen       = false;
+        }
+        Vy += 32.0f;
+
+        WorkspaceAppearance::ConstructWeightedText(Surface, FontWeightClass::Bold, { SheetR.X + 10.0f, Vy }, 7.6f, Theme.TextFaint, "SURFACE INSPECTION (LIT PBR + 22 CHANNELS)");
+        Vy += 14.0f;
+
+        const float ColW = (SheetR.Width - 20.0f) * 0.5f;
+        for (std::size_t CIdx = 0u; CIdx < ChLabels.size(); ++CIdx)
+        {
+            const std::size_t Col = CIdx % 2u;
+            const std::size_t Row = CIdx / 2u;
+            const Rectangle2D RowR{
+                SheetR.X + 8.0f + static_cast<float>(Col) * (ColW + 4.0f),
+                Vy + static_cast<float>(Row) * 22.0f,
+                ColW,
+                20.0f
+            };
+            const bool Active = (Session->ViewChannelIndex == static_cast<uint32_t>(CIdx));
             const bool Hover  = RowR.Contains(Cursor);
             if (Active || Hover)
             {
-                Surface.FillRectangle(RowR, Active ? Theme.AccentSoft : Theme.HoverSurface, 6.0f);
+                Surface.FillRectangle(RowR, Active ? Theme.AccentSoft : Theme.HoverSurface, 5.0f);
             }
-            WorkspaceAppearance::ConstructWeightedText(
-                Surface, Active ? FontWeightClass::SemiBold : FontWeightClass::Regular, { RowR.X + 8.0f, RowR.Y + 4.0f }, 9.4f, Theme.TextPrimary, ViewItems[I].Label);
+            WorkspaceAppearance::ConstructTruncatedText(
+                Surface, Active ? FontWeightClass::SemiBold : FontWeightClass::Regular,
+                { RowR.X + 6.0f, RowR.Y + 3.0f }, RowR.Width - 10.0f, 8.6f, Theme.TextPrimary,
+                CIdx == 0u ? "Lit OpenPBR" : ChLabels[CIdx]);
             if (Pressed && Hover)
             {
-                Session->ViewportLayout   = ViewItems[I].Layout;
-                Session->ViewChannelIndex = ViewItems[I].ChannelIdx;
+                Session->ViewChannelIndex = static_cast<uint32_t>(CIdx);
                 ViewModeSheetOpen         = false;
                 break;
             }
@@ -812,10 +913,52 @@ void TexturePaintViewportPane::Render(
         }
     }
 
+    if (SaveSheetOpen)
+    {
+        const Rectangle2D SheetR{ SaveBtnR.Right() - 204.0f, SaveBtnR.Bottom() + 4.0f, 204.0f, 108.0f };
+        Surface.FillRectangle(SheetR, Theme.NestedSurface, 10.0f);
+        Surface.StrokeRectangle(SheetR, Theme.BorderStrong, 10.0f, 1.0f);
+
+        struct SaveOptionSpec { const char* Label; uint32_t Action; bool IsExport; };
+        constexpr std::array<SaveOptionSpec, 4u> SaveItems {{
+            { "Save Project (.PaintSpace)",    0u, false },
+            { "Save .TextureSpace Asset",      1u, false },
+            { "Export Active Map (PNG)",       0u, true  },
+            { "Export All PBR Maps (PNG)",     1u, true  },
+        }};
+        for (std::size_t I = 0u; I < SaveItems.size(); ++I)
+        {
+            const Rectangle2D RowR{ SheetR.X + 5.0f, SheetR.Y + 5.0f + static_cast<float>(I) * 25.0f, SheetR.Width - 10.0f, 23.0f };
+            if (RowR.Contains(Cursor))
+            {
+                Surface.FillRectangle(RowR, Theme.HoverSurface, 6.0f);
+            }
+            WorkspaceAppearance::ConstructWeightedText(
+                Surface, FontWeightClass::Medium, { RowR.X + 8.0f, RowR.Y + 4.0f }, 9.0f, Theme.TextPrimary, SaveItems[I].Label);
+            if (Pressed && RowR.Contains(Cursor))
+            {
+                if (SaveItems[I].IsExport)
+                {
+                    if (ExportActionCallback) ExportActionCallback(SaveItems[I].Action);
+                }
+                else
+                {
+                    if (SaveActionCallback) SaveActionCallback(SaveItems[I].Action);
+                }
+                SaveSheetOpen = false;
+                break;
+            }
+        }
+        if (Pressed && !SheetR.Contains(Cursor) && !SaveBtnR.Contains(Cursor))
+        {
+            SaveSheetOpen = false;
+        }
+    }
+
     if (MoreToolsSheetOpen)
     {
         const auto& Studies = TexturePaintSession::QueryStudyRegistry();
-        const Rectangle2D SheetR{ MoreToolsBtnR.Right() - 172.0f, MoreToolsBtnR.Bottom() + 4.0f, 172.0f, 210.0f };
+        const Rectangle2D SheetR{ MoreToolsBtnR.Right() - 184.0f, MoreToolsBtnR.Bottom() + 4.0f, 184.0f, 236.0f };
         Surface.FillRectangle(SheetR, Theme.NestedSurface, 10.0f);
         Surface.StrokeRectangle(SheetR, Theme.BorderStrong, 10.0f, 1.0f);
 
@@ -825,7 +968,7 @@ void TexturePaintViewportPane::Render(
         for (std::size_t I = 0u; I < Studies.size(); ++I)
         {
             const Rectangle2D RowR{ SheetR.X + 5.0f, Sy, SheetR.Width - 10.0f, 23.0f };
-            const bool Active = (Session->Study == Studies[I].Asset);
+            const bool Active = (Session->Study == Studies[I].Asset && Session->CustomStudyMeshPath.empty());
             const bool Hover  = RowR.Contains(Cursor);
             if (Active || Hover)
             {
@@ -855,7 +998,22 @@ void TexturePaintViewportPane::Render(
             Session->WireframeOverlay = !Session->WireframeOverlay;
             MoreToolsSheetOpen        = false;
         }
-        Sy += 26.0f;
+        Sy += 25.0f;
+
+        const Rectangle2D ImpRowR{ SheetR.X + 5.0f, Sy, SheetR.Width - 10.0f, 24.0f };
+        if (ImpRowR.Contains(Cursor))
+        {
+            Surface.FillRectangle(ImpRowR, Theme.HoverSurface, 6.0f);
+        }
+        WorkspaceAppearance::ConstructWeightedText(
+            Surface, FontWeightClass::Medium, { ImpRowR.X + 8.0f, ImpRowR.Y + 4.5f }, 9.2f, Theme.TextPrimary, "Import Mesh / Stamp...");
+        if (Pressed && ImpRowR.Contains(Cursor))
+        {
+            if (ImportActionCallback) ImportActionCallback();
+            MoreToolsSheetOpen = false;
+        }
+        Sy += 25.0f;
+
         const Rectangle2D StudioRowR{ SheetR.X + 5.0f, Sy, SheetR.Width - 10.0f, 24.0f };
         if (StudioRowR.Contains(Cursor))
         {
@@ -1201,24 +1359,57 @@ void TexturePaintViewportPane::Render(
                 Gy += RowCardH + 6.0f;
             }
         }
-        else if (IsStampStudio && (Session->InspectorSubTab == BrushDetailSubTab::LibraryGrid || Session->InspectorSubTab == BrushDetailSubTab::Shape))
+        else if (IsStampStudio && Session->InspectorSubTab == BrushDetailSubTab::LibraryGrid)
         {
-            // Stamp Studio 16-shape 4x4 grid (cards-brush-stamp.png & studio-stamp-decals.png parity)
+            // Stamp Studio 16-shape 4x4 GPU StampSheetView grid (cards-brush-stamp.png & studio-stamp-decals.png parity)
             VectorIconRepository::ConstructControl(
                 Surface, ControlIcon::LayersSlabs, VectorIconPlacement{ CPadX, ContentY + 3.0f, 15.0f, Theme.TextMuted, 1.7f });
             WorkspaceAppearance::ConstructWeightedText(
                 Surface, FontWeightClass::Bold, { CPadX + 24.0f, ContentY - 2.0f }, 13.0f, Theme.TextPrimary, "Stamps");
             WorkspaceAppearance::ConstructWeightedText(
-                Surface, FontWeightClass::Regular, { CPadX + 24.0f, ContentY + 15.0f }, 8.6f, Theme.TextFaint, "16 presets · Stamp Studio");
+                Surface, FontWeightClass::Regular, { CPadX + 24.0f, ContentY + 15.0f }, 8.6f, Theme.TextFaint, "16 GPU decals + SVG/Stamp bridge");
+
+            const Rectangle2D ImpStampBtnR{ RightPaneR.Right() - 122.0f, ContentY + 1.0f, 106.0f, 24.0f };
+            if (ConstructHeaderActionCapsule(Surface, ImpStampBtnR, ControlIcon::DownloadExport, "Import Stamp", false, false, Theme, Cursor, Pressed))
+            {
+                if (ImportActionCallback) ImportActionCallback();
+            }
             ContentY += 32.0f;
 
             const Rectangle2D SearchR{ CPadX, ContentY, CInnerW, 26.0f };
             Surface.FillRectangle(SearchR, Theme.WellSurface, 8.0f);
             VectorIconRepository::ConstructControl(
                 Surface, ControlIcon::SearchGlass, VectorIconPlacement{ SearchR.X + 9.0f, SearchR.Y + 6.5f, 13.0f, Theme.TextFaint, 1.65f });
-            WorkspaceAppearance::ConstructWeightedText(
-                Surface, FontWeightClass::Regular, { SearchR.X + 28.0f, SearchR.Y + 5.5f }, 9.2f, Theme.TextFaint, "Search stamps");
+            if (StampSearchBuffer.Length == 0u && !StampSearchBuffer.Active)
+            {
+                WorkspaceAppearance::ConstructWeightedText(
+                    Surface, FontWeightClass::Regular, { SearchR.X + 28.0f, SearchR.Y + 5.5f }, 9.2f, Theme.TextFaint, "Search stamps");
+            }
+            (void)TextInputField::Construct(
+                Surface,
+                { SearchR.X + 24.0f, SearchR.Y + 1.0f, SearchR.Width - 32.0f, SearchR.Height - 2.0f },
+                StampSearchBuffer,
+                Input.PrimaryPointer,
+                9.2f);
             ContentY += 32.0f;
+
+            if (GpuRasterizer != nullptr && GpuRasterizer->Ready() && GpuRasterizer->HasCustomGpuStamp())
+            {
+                const Rectangle2D CustomRowR{ CPadX, ContentY, CInnerW, 28.0f };
+                const bool CustomActive = Session->Brush.UseCustomGpuStamp;
+                Surface.FillRectangle(CustomRowR, CustomActive ? Theme.AccentSoft : Theme.SectionSurface, 8.0f);
+                Surface.StrokeRectangle(CustomRowR, CustomActive ? ColorRgba{ 88u, 214u, 141u, 230u } : Theme.BorderSubtle, 8.0f, 1.0f);
+                const std::string CustomLabel = Session->Brush.CustomStampTitle.empty()
+                    ? "Custom GPU Bridge Stamp (Active)"
+                    : ("Custom GPU Stamp: " + Session->Brush.CustomStampTitle);
+                WorkspaceAppearance::ConstructTruncatedText(
+                    Surface, FontWeightClass::SemiBold, { CustomRowR.X + 10.0f, CustomRowR.Y + 6.0f }, CustomRowR.Width - 20.0f, 8.8f, Theme.TextPrimary, CustomLabel);
+                if (Pressed && CustomRowR.Contains(Cursor))
+                {
+                    Session->Brush.UseCustomGpuStamp = !Session->Brush.UseCustomGpuStamp;
+                }
+                ContentY += 34.0f;
+            }
 
             WorkspaceAppearance::ConstructWeightedText(
                 Surface, FontWeightClass::SemiBold, { CPadX, ContentY }, 9.4f, Theme.TextPrimary, "Shapes");
@@ -1226,14 +1417,31 @@ void TexturePaintViewportPane::Render(
                 Surface, FontWeightClass::Medium, { RightPaneR.Right() - 28.0f, ContentY }, 8.8f, Theme.TextFaint, "16");
             ContentY += 18.0f;
 
+            uint64_t StampSheetHandle = 0ull;
+            if (GpuRasterizer != nullptr && GpuRasterizer->Ready() && ImGuiPresenter != nullptr &&
+                GpuRasterizer->QueryStampSheetView() != VK_NULL_HANDLE)
+            {
+                StampSheetHandle = ImGuiPresenter->RegisterOrUpdateExternalImage(
+                    0xF700'7001'0000'0003ull,
+                    GpuRasterizer->QueryStampSheetGeneration(),
+                    GpuRasterizer->QueryStampSheetView());
+            }
+
+            const std::string_view QueryNeedle(StampSearchBuffer.Text, StampSearchBuffer.Length);
             const float CardGap = 8.0f;
             const float CardW   = (CInnerW - CardGap * 3.0f) / 4.0f;
             const float CardH   = 68.0f;
 
+            std::size_t VisibleSlot = 0u;
             for (std::size_t S = 0u; S < StampShapeCatalog.size(); ++S)
             {
-                const std::size_t Col = S % 4u;
-                const std::size_t Row = S / 4u;
+                if (!ContainsCaseInsensitive(StampShapeCatalog[S], QueryNeedle))
+                {
+                    continue;
+                }
+                const std::size_t Col = VisibleSlot % 4u;
+                const std::size_t Row = VisibleSlot / 4u;
+                ++VisibleSlot;
                 const Rectangle2D CardR{
                     CPadX + static_cast<float>(Col) * (CardW + CardGap),
                     ContentY + static_cast<float>(Row) * (CardH + CardGap),
@@ -1242,7 +1450,7 @@ void TexturePaintViewportPane::Render(
                 };
                 if (CardR.Bottom() > RightPaneR.Bottom() + 30.0f) continue;
 
-                const bool ActiveStamp = (Session->Brush.ActiveStampName == StampShapeCatalog[S]);
+                const bool ActiveStamp = (!Session->Brush.UseCustomGpuStamp && Session->Brush.ActiveStampName == StampShapeCatalog[S]);
                 const bool HoverStamp  = CardR.Contains(Cursor);
                 Surface.FillRectangle(CardR, ActiveStamp ? StudioRowSelected : Theme.SectionSurface, 9.0f);
                 Surface.StrokeRectangle(
@@ -1253,7 +1461,32 @@ void TexturePaintViewportPane::Render(
 
                 const Rectangle2D WellR{ CardR.X + 5.0f, CardR.Y + 5.0f, CardR.Width - 10.0f, 44.0f };
                 Surface.FillRectangle(WellR, ColorRgba{ 12u, 13u, 15u, 255u }, 6.0f);
-                ConstructProceduralStampPreview(Surface, WellR, S);
+                if (StampSheetHandle != 0ull)
+                {
+                    const float TileCol = static_cast<float>(S % 4u);
+                    const float TileRow = static_cast<float>(S / 4u);
+                    const float WellAspect = std::max(1.0f, WellR.Width / std::max(1.0f, WellR.Height));
+                    const float IconSide   = std::min(WellR.Width, WellR.Height) - 4.0f;
+                    (void)WellAspect;
+                    const Rectangle2D SquareIconR{
+                        WellR.X + (WellR.Width  - IconSide) * 0.5f,
+                        WellR.Y + (WellR.Height - IconSide) * 0.5f,
+                        IconSide,
+                        IconSide
+                    };
+                    Surface.FillTexturedRectangle(
+                        SquareIconR,
+                        nullptr,
+                        StampSheetHandle,
+                        ColorRgba{ 255u, 255u, 255u, 255u },
+                        { TileCol * 0.25f, TileRow * 0.25f },
+                        { (TileCol + 1.0f) * 0.25f, (TileRow + 1.0f) * 0.25f },
+                        4.0f);
+                }
+                else
+                {
+                    ConstructProceduralStampPreview(Surface, WellR, S);
+                }
 
                 WorkspaceAppearance::ConstructTruncatedText(
                     Surface,
@@ -1266,9 +1499,46 @@ void TexturePaintViewportPane::Render(
 
                 if (Pressed && HoverStamp)
                 {
-                    Session->Brush.ActiveStampName = StampShapeCatalog[S];
+                    Session->Brush.ActiveStampName    = StampShapeCatalog[S];
+                    Session->Brush.ActiveStampOrdinal = static_cast<uint32_t>(S);
+                    Session->Brush.UseCustomGpuStamp  = false;
                 }
             }
+        }
+        else if (IsStampStudio)
+        {
+            // Stamp Studio Decal / Transform / Look / About parameter panels
+            VectorIconRepository::ConstructControl(
+                Surface, ControlIcon::StampTool, VectorIconPlacement{ CPadX, ContentY + 3.0f, 15.0f, StudioIconTint, 1.7f });
+            WorkspaceAppearance::ConstructWeightedText(
+                Surface, FontWeightClass::Bold, { CPadX + 24.0f, ContentY - 2.0f }, 13.0f, Theme.TextPrimary, "Stamp Parameters");
+            WorkspaceAppearance::ConstructWeightedText(
+                Surface, FontWeightClass::Regular, { CPadX + 24.0f, ContentY + 15.0f }, 8.6f, Theme.TextFaint, "GPU tangent-plane decal & PBR relief");
+            ContentY += 38.0f;
+
+            constexpr std::array<const char*, 2u> ProjSegs {{ "3D Tangent Decal", "2D UV Space" }};
+            uint32_t ProjIdx = Session->Brush.StampThreeDProj ? 0u : 1u;
+            if (ConstructSegmentedCapsuleRow(Surface, { CPadX, ContentY, CInnerW, 28.0f }, ProjSegs.data(), 2u, ProjIdx, Theme, Cursor, Pressed))
+            {
+                Session->Brush.StampThreeDProj = (ProjIdx == 0u);
+            }
+            ContentY += 38.0f;
+
+            float StampSz = static_cast<float>(Session->Brush.StampSizePx);
+            if (ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Stamp Size", StampSz, 8.0f, 256.0f, "%.0f px", 1.0f, Input, Theme))
+            {
+                Session->Brush.StampSizePx = static_cast<int32_t>(std::lround(StampSz));
+            }
+            ContentY += 48.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Rotation", Session->Brush.StampRotationDeg, -180.0f, 180.0f, "%.0f deg", 1.0f, Input, Theme);
+            ContentY += 48.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Opacity", Session->Brush.Opacity, 0.0f, 1.0f, "%.0f %%", 100.0f, Input, Theme);
+            ContentY += 48.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Height Relief", Session->Brush.HeightRelief, -1.0f, 1.0f, "%.2f", 1.0f, Input, Theme);
+            ContentY += 48.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Roughness", Session->Brush.Roughness, 0.02f, 1.0f, "%.0f %%", 100.0f, Input, Theme);
+            ContentY += 48.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Metalness", Session->Brush.Metalness, 0.0f, 1.0f, "%.0f %%", 100.0f, Input, Theme);
         }
         else if (IsEraseStudio)
         {
@@ -1331,9 +1601,18 @@ void TexturePaintViewportPane::Render(
             ContentY += 16.0f;
 
             constexpr std::array<const char*, 2u> FillWithSegs {{ "Colour", "Grain" }};
-            uint32_t FillWithIdx = 0u;
-            (void)ConstructSegmentedCapsuleRow(Surface, { CPadX, ContentY, CInnerW, 28.0f }, FillWithSegs.data(), 2u, FillWithIdx, Theme, Cursor, Pressed);
+            uint32_t FillWithIdx = Session->Brush.FillUseGrain ? 1u : 0u;
+            if (ConstructSegmentedCapsuleRow(Surface, { CPadX, ContentY, CInnerW, 28.0f }, FillWithSegs.data(), 2u, FillWithIdx, Theme, Cursor, Pressed))
+            {
+                Session->Brush.FillUseGrain = (FillWithIdx == 1u);
+            }
             ContentY += 36.0f;
+
+            if (Session->Brush.FillUseGrain)
+            {
+                (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 40.0f }, "Grain Scale", Session->Brush.GrainScale, 0.05f, 2.0f, "%.2f", 1.0f, Input, Theme);
+                ContentY += 44.0f;
+            }
 
             WorkspaceAppearance::ConstructWeightedText(
                 Surface, FontWeightClass::Regular, { CPadX, ContentY }, 8.8f, Theme.TextMuted, "Colour");
@@ -1589,10 +1868,17 @@ void TexturePaintViewportPane::Render(
                         Surface, FontWeightClass::Medium, { FontDropR.X + 10.0f, FontDropR.Y + 5.0f }, 8.4f, Theme.TextPrimary, ActiveFontLabel);
                     VectorIconRepository::ConstructControl(
                         Surface, ControlIcon::ChevronDown, VectorIconPlacement{ FontDropR.Right() - 16.0f, FontDropR.Y + 7.5f, 9.0f, Theme.TextMuted, 1.5f });
+                    if (Pressed && FontDropR.Contains(Cursor))
+                    {
+                        Session->SelectTextFont((Session->Brush.TextFontIndex + 1u) % static_cast<uint32_t>(Fonts.size()));
+                    }
 
                     constexpr std::array<const char*, 4u> WeightSegs {{ "300", "400", "600", "800" }};
-                    uint32_t WeightIdx = 2u;
-                    (void)ConstructSegmentedCapsuleRow(Surface, { Tx + HalfW + 10.0f, Ty, HalfW, 24.0f }, WeightSegs.data(), 4u, WeightIdx, Theme, Cursor, Pressed);
+                    uint32_t WeightIdx = std::min(3u, Session->Brush.TextWeightIndex);
+                    if (ConstructSegmentedCapsuleRow(Surface, { Tx + HalfW + 10.0f, Ty, HalfW, 24.0f }, WeightSegs.data(), 4u, WeightIdx, Theme, Cursor, Pressed))
+                    {
+                        Session->Brush.TextWeightIndex = WeightIdx;
+                    }
                     Ty += 30.0f;
 
                     // Italic toggle + Align segmented bar
@@ -1601,12 +1887,23 @@ void TexturePaintViewportPane::Render(
                         WorkspaceAppearance::ConstructWeightedText(
                             Surface, FontWeightClass::Medium, { Tx, Ty + 4.0f }, 8.4f, Theme.TextPrimary, "Italic");
                         const Rectangle2D SwR{ Tx + HalfW - 32.0f, Ty + 3.0f, 32.0f, 18.0f };
-                        Surface.FillRectangle(SwR, ColorRgba{ 12u, 13u, 15u, 255u }, 9.0f);
-                        Surface.FillCircle({ SwR.X + 9.0f, SwR.Y + 9.0f }, 6.5f, ColorRgba{ 165u, 167u, 173u, 255u });
+                        const bool ItalicOn = Session->Brush.TextItalic;
+                        Surface.FillRectangle(SwR, ItalicOn ? ColorRgba{ 255u, 255u, 255u, 255u } : ColorRgba{ 12u, 13u, 15u, 255u }, 9.0f);
+                        Surface.FillCircle(
+                            { ItalicOn ? (SwR.Right() - 9.0f) : (SwR.X + 9.0f), SwR.Y + 9.0f },
+                            6.5f,
+                            ItalicOn ? ColorRgba{ 17u, 17u, 17u, 255u } : ColorRgba{ 165u, 167u, 173u, 255u });
+                        if (Pressed && SwR.Contains(Cursor))
+                        {
+                            Session->Brush.TextItalic = !Session->Brush.TextItalic;
+                        }
 
                         constexpr std::array<const char*, 3u> AlignSegs {{ "Left", "Centre", "Right" }};
-                        uint32_t AlignIdx = 1u;
-                        (void)ConstructSegmentedCapsuleRow(Surface, { Tx + HalfW + 10.0f, Ty, HalfW, 24.0f }, AlignSegs.data(), 3u, AlignIdx, Theme, Cursor, Pressed);
+                        uint32_t AlignIdx = std::min(2u, Session->Brush.TextAlignIndex);
+                        if (ConstructSegmentedCapsuleRow(Surface, { Tx + HalfW + 10.0f, Ty, HalfW, 24.0f }, AlignSegs.data(), 3u, AlignIdx, Theme, Cursor, Pressed))
+                        {
+                            Session->Brush.TextAlignIndex = AlignIdx;
+                        }
                     }
                 }
             }
@@ -1624,13 +1921,25 @@ void TexturePaintViewportPane::Render(
                 Surface.FillRectangle(SearchR, ColorRgba{ 19u, 20u, 23u, 255u }, 13.0f);
                 VectorIconRepository::ConstructControl(
                     Surface, ControlIcon::SearchGlass, VectorIconPlacement{ SearchR.X + 9.0f, SearchR.Y + 7.0f, 12.0f, Theme.TextFaint, 1.6f });
-                WorkspaceAppearance::ConstructWeightedText(
-                    Surface, FontWeightClass::Regular, { SearchR.X + 27.0f, SearchR.Y + 5.5f }, 9.0f, Theme.TextFaint, "Search brushes");
+                if (BrushSearchBuffer.Length == 0u && !BrushSearchBuffer.Active)
+                {
+                    WorkspaceAppearance::ConstructWeightedText(
+                        Surface, FontWeightClass::Regular, { SearchR.X + 27.0f, SearchR.Y + 5.5f }, 9.0f, Theme.TextFaint, "Search brushes");
+                }
+                (void)TextInputField::Construct(
+                    Surface,
+                    { SearchR.X + 24.0f, SearchR.Y + 1.0f, SearchR.Width - 32.0f, SearchR.Height - 2.0f },
+                    BrushSearchBuffer,
+                    Input.PrimaryPointer,
+                    9.0f);
                 ContentY += 32.0f;
 
                 // Category filter pills ("All 27 | Oil 4 | Pencil 3 | Ink 3 | Paint 4 | Water 2 | FX 6 | Tech 5", matching cards-brush-library.png)
                 static constexpr std::array<const char*, 8u> CatPills {{
                     "All 27", "Oil 4", "Pencil 3", "Ink 3", "Paint 4", "Water 2", "FX 6", "Tech 5"
+                }};
+                static constexpr std::array<const char*, 8u> CatKeys {{
+                    "", "Oil", "Pencil", "Ink", "Paint", "Water", "FX", "Tech"
                 }};
                 float PillX = CPadX;
                 for (std::size_t C = 0u; C < CatPills.size(); ++C)
@@ -1638,11 +1947,15 @@ void TexturePaintViewportPane::Render(
                     const float Pw = WorkspaceAppearance::MeasureWeightedTextWidth(Surface, FontWeightClass::Medium, 7.8f, CatPills[C]) + 14.0f;
                     if (PillX + Pw > CPadX + CInnerW) break;
                     const Rectangle2D PillR{ PillX, ContentY, Pw, 19.0f };
-                    const bool ActC = (C == 0u);
+                    const bool ActC = (Session->Brush.LibraryCategoryFilter == static_cast<uint32_t>(C));
                     Surface.FillRectangle(PillR, ActC ? ColorRgba{ 46u, 36u, 42u, 255u } : ColorRgba{ 30u, 31u, 36u, 255u }, 9.5f);
                     WorkspaceAppearance::ConstructWeightedText(
                         Surface, ActC ? FontWeightClass::SemiBold : FontWeightClass::Medium,
                         { PillR.X + 7.0f, PillR.Y + 3.0f }, 7.8f, ActC ? Theme.TextPrimary : Theme.TextMuted, CatPills[C]);
+                    if (Pressed && PillR.Contains(Cursor))
+                    {
+                        Session->Brush.LibraryCategoryFilter = static_cast<uint32_t>(C);
+                    }
                     PillX += Pw + 4.0f;
                 }
                 ContentY += 25.0f;
@@ -1651,18 +1964,33 @@ void TexturePaintViewportPane::Render(
                 WorkspaceAppearance::ConstructWeightedText(
                     Surface, FontWeightClass::SemiBold, { CPadX + 14.0f, ContentY }, 9.2f, Theme.TextPrimary, "Brushes & Inks");
                 WorkspaceAppearance::ConstructWeightedText(
-                    Surface, FontWeightClass::Medium, { RightPaneR.Right() - 28.0f, ContentY }, 8.6f, Theme.TextFaint, "12");
+                    Surface, FontWeightClass::Medium, { RightPaneR.Right() - 28.0f, ContentY }, 8.6f, Theme.TextFaint, "27");
                 ContentY += 18.0f;
 
                 // 4-column S-curve brush library grid (cards-brush-library.png 1:1 parity)
+                const std::string_view BrushNeedle(BrushSearchBuffer.Text, BrushSearchBuffer.Length);
+                const std::size_t CatIdx = std::min<std::size_t>(Session->Brush.LibraryCategoryFilter, CatKeys.size() - 1u);
+                const std::string_view CatNeedle(CatKeys[CatIdx]);
                 const float CardGap = 6.0f;
                 const float CardW   = (CInnerW - CardGap * 3.0f) / 4.0f;
                 const float CardH   = 84.0f;
 
+                std::size_t VisibleSlot = 0u;
                 for (std::size_t P = 0u; P < Presets.size(); ++P)
                 {
-                    const std::size_t Col = P % 4u;
-                    const std::size_t Row = P / 4u;
+                    if (!CatNeedle.empty() && !ContainsCaseInsensitive(Presets[P].CategoryTag, CatNeedle) &&
+                        !ContainsCaseInsensitive(Presets[P].Label, CatNeedle))
+                    {
+                        continue;
+                    }
+                    if (!ContainsCaseInsensitive(Presets[P].Label, BrushNeedle) &&
+                        !ContainsCaseInsensitive(Presets[P].CategoryTag, BrushNeedle))
+                    {
+                        continue;
+                    }
+                    const std::size_t Col = VisibleSlot % 4u;
+                    const std::size_t Row = VisibleSlot / 4u;
+                    ++VisibleSlot;
                     const Rectangle2D CardR{
                         CPadX + static_cast<float>(Col) * (CardW + CardGap),
                         ContentY + static_cast<float>(Row) * (CardH + CardGap),
@@ -1744,52 +2072,191 @@ void TexturePaintViewportPane::Render(
         }
         else if (IsTextStudio)
         {
-            // Text Studio Type & Layout (studio-text.png parity)
+            // Text Studio Content, Type & Layout (studio-text.png parity — rasterized via GPU VectorCanvasRasterizer)
             VectorIconRepository::ConstructControl(
                 Surface, ControlIcon::TextType, VectorIconPlacement{ CPadX, ContentY + 3.0f, 15.0f, StudioIconTint, 1.7f });
             WorkspaceAppearance::ConstructWeightedText(
-                Surface, FontWeightClass::Bold, { CPadX + 24.0f, ContentY - 2.0f }, 13.0f, Theme.TextPrimary, "Type");
+                Surface, FontWeightClass::Bold, { CPadX + 24.0f, ContentY - 2.0f }, 13.0f, Theme.TextPrimary, "Text & Type");
             WorkspaceAppearance::ConstructWeightedText(
-                Surface, FontWeightClass::Regular, { CPadX + 24.0f, ContentY + 15.0f }, 8.6f, Theme.TextFaint, "Font, weight, italic, align");
-            ContentY += 38.0f;
+                Surface, FontWeightClass::Regular, { CPadX + 24.0f, ContentY + 15.0f }, 8.6f, Theme.TextFaint, "GPU glyph stamp · font, weight, italic, align");
+            ContentY += 34.0f;
 
             WorkspaceAppearance::ConstructWeightedText(
-                Surface, FontWeightClass::Bold, { CPadX, ContentY }, 8.2f, Theme.TextFaint, "TYPE");
-            ContentY += 16.0f;
-            WorkspaceAppearance::ConstructWeightedText(
-                Surface, FontWeightClass::Regular, { CPadX, ContentY }, 8.8f, Theme.TextMuted, "Font");
-            ContentY += 16.0f;
+                Surface, FontWeightClass::Bold, { CPadX, ContentY }, 8.0f, Theme.TextFaint, "TEXT CONTENT");
+            ContentY += 15.0f;
+            if (!StampTextBuffer.Active && std::string_view(StampTextBuffer.Text, StampTextBuffer.Length) != Session->Brush.TextContent)
+            {
+                StampTextBuffer.Begin(Session->Brush.TextContent.c_str());
+                StampTextBuffer.Active = false;
+            }
+            const Rectangle2D TxtInputR{ CPadX, ContentY, CInnerW, 28.0f };
+            Surface.FillRectangle(TxtInputR, Theme.WellSurface, 8.0f);
+            Surface.StrokeRectangle(TxtInputR, Theme.BorderSubtle, 8.0f, 1.0f);
+            const ControlContact TxtContact = TextInputField::Construct(
+                Surface,
+                { TxtInputR.X + 8.0f, TxtInputR.Y + 2.0f, TxtInputR.Width - 16.0f, TxtInputR.Height - 4.0f },
+                StampTextBuffer,
+                Input.PrimaryPointer,
+                9.6f);
+            if ((TxtContact.Clicked || StampTextBuffer.Finalized || StampTextBuffer.Active) && StampTextBuffer.Length > 0u)
+            {
+                Session->Brush.TextContent.assign(StampTextBuffer.Text, StampTextBuffer.Length);
+            }
+            ContentY += 36.0f;
 
             const auto& Fonts = TexturePaintSession::QueryFontLabels();
             const char* ActiveFontName = Fonts[std::min<std::size_t>(Session->Brush.TextFontIndex, Fonts.size() - 1u)];
-            (void)ConstructHeaderActionCapsule(Surface, { CPadX, ContentY, CInnerW, 30.0f }, ControlIcon::Count, ActiveFontName, true, false, Theme, Cursor, Pressed);
-            ContentY += 38.0f;
+            if (ConstructHeaderActionCapsule(Surface, { CPadX, ContentY, CInnerW, 28.0f }, ControlIcon::Count, ActiveFontName, true, false, Theme, Cursor, Pressed))
+            {
+                Session->SelectTextFont((Session->Brush.TextFontIndex + 1u) % static_cast<uint32_t>(Fonts.size()));
+            }
+            ContentY += 34.0f;
 
-            WorkspaceAppearance::ConstructWeightedText(
-                Surface, FontWeightClass::Regular, { CPadX, ContentY }, 8.8f, Theme.TextMuted, "Weight");
-            ContentY += 16.0f;
             constexpr std::array<const char*, 4u> WeightSegs {{ "300", "400", "600", "800" }};
-            uint32_t WeightIdx = 2u;
-            (void)ConstructSegmentedCapsuleRow(Surface, { CPadX, ContentY, CInnerW, 28.0f }, WeightSegs.data(), 4u, WeightIdx, Theme, Cursor, Pressed);
-            ContentY += 36.0f;
+            uint32_t WeightIdx = std::min(3u, Session->Brush.TextWeightIndex);
+            if (ConstructSegmentedCapsuleRow(Surface, { CPadX, ContentY, CInnerW, 26.0f }, WeightSegs.data(), 4u, WeightIdx, Theme, Cursor, Pressed))
+            {
+                Session->Brush.TextWeightIndex = WeightIdx;
+            }
+            ContentY += 32.0f;
 
-            bool ItalicFlag = false;
-            (void)ConstructSwitchControlRow(Surface, { CPadX, ContentY, CInnerW, 30.0f }, "Italic", ItalicFlag, Theme, Cursor, Pressed);
-            ContentY += 36.0f;
+            (void)ConstructSwitchControlRow(Surface, { CPadX, ContentY, CInnerW, 28.0f }, "Italic", Session->Brush.TextItalic, Theme, Cursor, Pressed);
+            ContentY += 32.0f;
 
-            WorkspaceAppearance::ConstructWeightedText(
-                Surface, FontWeightClass::Regular, { CPadX, ContentY }, 8.8f, Theme.TextMuted, "Align");
-            ContentY += 16.0f;
             constexpr std::array<const char*, 3u> AlignSegs {{ "Left", "Centre", "Right" }};
-            uint32_t AlignIdx = 1u;
-            (void)ConstructSegmentedCapsuleRow(Surface, { CPadX, ContentY, CInnerW, 28.0f }, AlignSegs.data(), 3u, AlignIdx, Theme, Cursor, Pressed);
-            ContentY += 38.0f;
+            uint32_t AlignIdx = std::min(2u, Session->Brush.TextAlignIndex);
+            if (ConstructSegmentedCapsuleRow(Surface, { CPadX, ContentY, CInnerW, 26.0f }, AlignSegs.data(), 3u, AlignIdx, Theme, Cursor, Pressed))
+            {
+                Session->Brush.TextAlignIndex = AlignIdx;
+            }
+            ContentY += 34.0f;
 
             float TxtSz = static_cast<float>(Session->Brush.TextSizePx);
-            if (ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Font size", TxtSz, 12.0f, 160.0f, "%.0f px", 1.0f, Input, Theme))
+            if (ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 42.0f }, "Font size", TxtSz, 12.0f, 160.0f, "%.0f px", 1.0f, Input, Theme))
             {
                 Session->Brush.TextSizePx = static_cast<int32_t>(std::lround(TxtSz));
             }
+            ContentY += 44.0f;
+
+            float TrackingPx = static_cast<float>(Session->Brush.TextLetterSpacingPx);
+            if (ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 42.0f }, "Letter spacing", TrackingPx, -8.0f, 32.0f, "%.0f px", 1.0f, Input, Theme))
+            {
+                Session->Brush.TextLetterSpacingPx = static_cast<int32_t>(std::lround(TrackingPx));
+            }
+            ContentY += 44.0f;
+
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 42.0f }, "Rotation", Session->Brush.StampRotationDeg, -180.0f, 180.0f, "%.0f deg", 1.0f, Input, Theme);
+            ContentY += 44.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 42.0f }, "Emboss Height", Session->Brush.HeightRelief, -1.0f, 1.0f, "%.2f", 1.0f, Input, Theme);
+        }
+        else if (IsCurveStudio)
+        {
+            VectorIconRepository::ConstructControl(
+                Surface, ControlIcon::VectorCurve, VectorIconPlacement{ CPadX, ContentY + 3.0f, 15.0f, StudioIconTint, 1.7f });
+            WorkspaceAppearance::ConstructWeightedText(
+                Surface, FontWeightClass::Bold, { CPadX + 24.0f, ContentY - 2.0f }, 13.0f, Theme.TextPrimary, "3D Surface Curve");
+            WorkspaceAppearance::ConstructWeightedText(
+                Surface, FontWeightClass::Regular, { CPadX + 24.0f, ContentY + 15.0f }, 8.6f, Theme.TextFaint, "Catmull-Rom spline dabs projected onto 3D mesh");
+            ContentY += 38.0f;
+
+            float RadiusFloat = static_cast<float>(Session->Brush.PixelRadius);
+            if (ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Stroke Radius", RadiusFloat, 2.0f, 128.0f, "%.0f px", 1.0f, Input, Theme))
+            {
+                Session->Brush.PixelRadius = static_cast<int32_t>(std::lround(RadiusFloat));
+            }
+            ContentY += 48.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Dab Spacing", Session->Brush.Spacing, 0.02f, 0.6f, "%.0f%%", 100.0f, Input, Theme);
+            ContentY += 48.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Opacity", Session->Brush.Opacity, 0.0f, 1.0f, "%.0f%%", 100.0f, Input, Theme);
+            ContentY += 48.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Height Relief", Session->Brush.HeightRelief, -1.0f, 1.0f, "%.2f", 1.0f, Input, Theme);
+            ContentY += 54.0f;
+
+            const float HalfBtnW = (CInnerW - 8.0f) * 0.5f;
+            if (ConstructHeaderActionCapsule(Surface, { CPadX, ContentY, HalfBtnW, 28.0f }, ControlIcon::CircleCheck, "Commit Curve", false, !Session->ActiveCurvePoints3D.empty(), Theme, Cursor, Pressed))
+            {
+                (void)Session->CommitActiveCurve3DStroke();
+            }
+            if (ConstructHeaderActionCapsule(Surface, { CPadX + HalfBtnW + 8.0f, ContentY, HalfBtnW, 28.0f }, ControlIcon::CloseCross, "Clear Knots", false, false, Theme, Cursor, Pressed))
+            {
+                Session->ClearActiveCurve3DStroke();
+            }
+        }
+        else if (IsMoveStudio)
+        {
+            VectorIconRepository::ConstructControl(
+                Surface, ControlIcon::MoveArrows, VectorIconPlacement{ CPadX, ContentY + 3.0f, 15.0f, StudioIconTint, 1.7f });
+            WorkspaceAppearance::ConstructWeightedText(
+                Surface, FontWeightClass::Bold, { CPadX + 24.0f, ContentY - 2.0f }, 13.0f, Theme.TextPrimary, "Layer UV Transform");
+            WorkspaceAppearance::ConstructWeightedText(
+                Surface, FontWeightClass::Regular, { CPadX + 24.0f, ContentY + 15.0f }, 8.6f, Theme.TextFaint, "Non-destructive GPU compositor UV offset, scale & rotation");
+            ContentY += 38.0f;
+
+            if (PaintLayerEntry* ActiveLayer = Session->AccessSelectedLayer())
+            {
+                bool Changed = false;
+                Changed |= ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Offset U", ActiveLayer->LayerOffsetU, -1.0f, 1.0f, "%.2f", 1.0f, Input, Theme);
+                ContentY += 48.0f;
+                Changed |= ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Offset V", ActiveLayer->LayerOffsetV, -1.0f, 1.0f, "%.2f", 1.0f, Input, Theme);
+                ContentY += 48.0f;
+                Changed |= ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "UV Scale", ActiveLayer->LayerScaleUv, 0.2f, 4.0f, "%.2fx", 1.0f, Input, Theme);
+                ContentY += 48.0f;
+                Changed |= ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Rotation", ActiveLayer->LayerRotationDeg, -180.0f, 180.0f, "%.0f deg", 1.0f, Input, Theme);
+                ContentY += 54.0f;
+                if (ConstructHeaderActionCapsule(Surface, { CPadX, ContentY, CInnerW, 28.0f }, ControlIcon::RefreshCycle, "Reset Layer UV Transform", false, false, Theme, Cursor, Pressed))
+                {
+                    ActiveLayer->LayerOffsetU     = 0.0f;
+                    ActiveLayer->LayerOffsetV     = 0.0f;
+                    ActiveLayer->LayerScaleUv     = 1.0f;
+                    ActiveLayer->LayerRotationDeg = 0.0f;
+                    Changed                       = true;
+                }
+                if (Changed)
+                {
+                    Session->MarkContentModified();
+                }
+            }
+        }
+        else if (Session->InspectorSubTab == BrushDetailSubTab::Shape)
+        {
+            WorkspaceAppearance::ConstructWeightedText(
+                Surface, FontWeightClass::Bold, { CPadX, ContentY }, 10.5f, Theme.TextPrimary, "Brush Tip Shape");
+            ContentY += 22.0f;
+
+            constexpr std::array<const char*, 5u> TipNames {{ "Round", "Chisel", "Chalk", "Splatter", "Sponge" }};
+            uint32_t TipOrd = std::min(4u, static_cast<uint32_t>(Session->Brush.TipShape));
+            if (ConstructSegmentedCapsuleRow(Surface, { CPadX, ContentY, CInnerW, 28.0f }, TipNames.data(), 5u, TipOrd, Theme, Cursor, Pressed))
+            {
+                Session->Brush.TipShape = static_cast<BrushTipShape>(TipOrd);
+            }
+            ContentY += 38.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Tip Angle", Session->Brush.TipAngleDeg, -180.0f, 180.0f, "%.0f deg", 1.0f, Input, Theme);
+            ContentY += 48.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Roundness", Session->Brush.TipRoundness, 0.1f, 1.0f, "%.0f%%", 100.0f, Input, Theme);
+            ContentY += 48.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Hardness", Session->Brush.Hardness, 0.0f, 1.0f, "%.0f%%", 100.0f, Input, Theme);
+            ContentY += 48.0f;
+            (void)ConstructSwitchControlRow(Surface, { CPadX, ContentY, CInnerW, 28.0f }, "Follow Stroke Direction", Session->Brush.FollowStrokeDirection, Theme, Cursor, Pressed);
+        }
+        else if (Session->InspectorSubTab == BrushDetailSubTab::Grain)
+        {
+            WorkspaceAppearance::ConstructWeightedText(
+                Surface, FontWeightClass::Bold, { CPadX, ContentY }, 10.5f, Theme.TextPrimary, "Surface Grain & Height Relief");
+            ContentY += 24.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Grain Depth", Session->Brush.GrainDepth, 0.0f, 1.0f, "%.0f%%", 100.0f, Input, Theme);
+            ContentY += 48.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Grain Scale", Session->Brush.GrainScale, 0.05f, 2.0f, "%.2f", 1.0f, Input, Theme);
+            ContentY += 48.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Height Relief", Session->Brush.HeightRelief, -1.0f, 1.0f, "%.2f", 1.0f, Input, Theme);
+        }
+        else if (Session->InspectorSubTab == BrushDetailSubTab::Taper)
+        {
+            WorkspaceAppearance::ConstructWeightedText(
+                Surface, FontWeightClass::Bold, { CPadX, ContentY }, 10.5f, Theme.TextPrimary, "Stroke Taper");
+            ContentY += 24.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Taper Size", Session->Brush.TaperSize, 0.0f, 1.0f, "%.0f%%", 100.0f, Input, Theme);
+            ContentY += 48.0f;
+            (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Taper Opacity", Session->Brush.TaperOpacity, 0.0f, 1.0f, "%.0f%%", 100.0f, Input, Theme);
         }
         else
         {

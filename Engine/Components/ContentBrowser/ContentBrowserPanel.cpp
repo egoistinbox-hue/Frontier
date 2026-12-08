@@ -2754,12 +2754,13 @@ void ContentBrowserPanel::RenderWithInput(
     }
     else
     {
-        constexpr std::array<std::pair<WorkspaceCategory, const char*>, 5> QuickWorkspaces = {{
-            { WorkspaceCategory::SceneWorld, "Scene"      },
-            { WorkspaceCategory::UV,         "UV"         },
-            { WorkspaceCategory::Material,   "Material"   },
-            { WorkspaceCategory::Simulation, "Simulation" },
-            { WorkspaceCategory::Audio,      "Audio"      },
+        constexpr std::array<std::pair<WorkspaceCategory, const char*>, 6> QuickWorkspaces = {{
+            { WorkspaceCategory::SceneWorld,   "Scene"      },
+            { WorkspaceCategory::UV,           "UV"         },
+            { WorkspaceCategory::Material,     "Material"   },
+            { WorkspaceCategory::TexturePaint, "Paint"      },
+            { WorkspaceCategory::Simulation,   "Simulation" },
+            { WorkspaceCategory::Audio,        "Audio"      },
         }};
         float WsTotalW = 6.0f;
         for (std::size_t Idx = 0u; Idx < QuickWorkspaces.size(); ++Idx)

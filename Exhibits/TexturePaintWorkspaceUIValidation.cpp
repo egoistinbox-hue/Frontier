@@ -1,14 +1,18 @@
 /*==========================================================================================================================================
                                                  TEXTUREPAINTWORKSPACEUIVALIDATION.CPP
 ==========================================================================================================================================*/
-// 🧪 Headless Vulkan + Dear ImGui validation exhibit for the C++ Texture Paint Studio workspace, 3D/2D PBR rasterizer & Brush Studio modal.
+// 🧪 Headless Vulkan 1.3 + .slang + Dear ImGui validation exhibit for the 100% GPU Texture Paint Studio workspace,
+//    zero-copy VkImageView 3D/2D OpenPBR viewport, GPU StampSheet/LayerStrip thumbnails, Brush/Stamp Studio, and Stamp -> Paint GPU bridge.
 
 #include "Engine/Components/Appearance/ThemeRepository.h"
 #include "Engine/Components/Appearance/TypographyRepository.h"
 #include "Engine/Components/Docking/WorkspaceDockContainer.h"
 #include "Engine/Configuration/EngineConfiguration.h"
 #include "Engine/GeometricRaster/Rasterization/ImGuiOverlayRasterization.h"
+#include "Engine/GeometricRaster/Vector/VectorCanvasRasterizer.h"
 #include "Engine/GeometricRaster/VulkanInterchange.h"
+#include "Engine/Workspaces/Texturing/StampWorkspaceHost.h"
+#include "Engine/Codecs/LosslessPngEncoder.h"
 #include "Engine/Workspaces/Texturing/TexturePaintWorkspaceHost.h"
 
 #include <algorithm>
@@ -18,8 +22,6 @@
 #include <filesystem>
 #include <imgui.h>
 #include <imgui_internal.h>
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include <stb_image_write.h>
 #include <string>
 #include <vector>
 
@@ -46,20 +48,18 @@ bool SaveExhibitPng(
     }
     std::error_code Ec {};
     std::filesystem::create_directories(OutputPath.parent_path(), Ec);
-    return stbi_write_png(
-               OutputPath.string().c_str(),
-               static_cast<int>(Width),
-               static_cast<int>(Height),
-               4,
-               RgbaPixels.data(),
-               static_cast<int>(Width * 4u)) != 0;
+    return Frontier::Codecs::WriteLosslessRgba8PngFile(OutputPath, Width, Height, RgbaPixels);
 }
 
-bool ValidateSessionSemantics()
+bool ValidateGpuSessionSemantics(
+    Frontier::Workspaces::TexturePaintWorkspaceHost& Host,
+    Frontier::GeometricRaster::VulkanInterchange&    Device,
+    const std::filesystem::path&                     RepoRoot,
+    const std::filesystem::path&                     ShaderDir)
 {
     using namespace Frontier::Workspaces;
 
-    TexturePaintSession Session {};
+    auto& Session = Host.AccessSession();
     if (Session.DocumentName != "Teapot Paint" ||
         Session.ResolutionPx != 512u ||
         Session.Layers.size() != 2u ||
@@ -72,37 +72,71 @@ bool ValidateSessionSemantics()
         return false;
     }
 
-    // Verify 3D spatial & 2D UV rasterization produce non-empty shaded images
+    // Verify 100% GPU 3D spatial, 2D UV, and LayerStrip thumbnail rasterization produce non-empty shaded images
     std::vector<uint8_t> SpatialRgba {};
     if (!Session.RenderSpatialViewportRgba8(256u, 256u, SpatialRgba) || SpatialRgba.size() != 256u * 256u * 4u)
     {
-        std::fprintf(stderr, "[TexturePaintValidation] RenderSpatialViewportRgba8 failed.\n");
+        std::fprintf(stderr, "[TexturePaintValidation] GPU RenderSpatialViewportRgba8 failed.\n");
         return false;
     }
     std::vector<uint8_t> UvRgba {};
     if (!Session.RenderUvCanvasRgba8(128u, 128u, UvRgba) || UvRgba.size() != 128u * 128u * 4u)
     {
-        std::fprintf(stderr, "[TexturePaintValidation] RenderUvCanvasRgba8 failed.\n");
+        std::fprintf(stderr, "[TexturePaintValidation] GPU RenderUvCanvasRgba8 failed.\n");
         return false;
     }
     std::vector<uint8_t> ThumbRgba {};
     Session.RenderLayerThumbnailRgba8(Session.Layers.back(), 16u, ThumbRgba);
     if (ThumbRgba.size() != 16u * 16u * 4u)
     {
-        std::fprintf(stderr, "[TexturePaintValidation] RenderLayerThumbnailRgba8 failed.\n");
+        std::fprintf(stderr, "[TexturePaintValidation] GPU RenderLayerThumbnailRgba8 failed.\n");
         return false;
     }
 
-    // Verify interactive 3D surface stroke application at center of teapot
+    // Verify interactive GPU 3D surface picking + GPU stroke dab dispatch at center of teapot
     const std::size_t InitialDabs = Session.AccessSelectedLayer()->StrokeDabs.size();
     if (!Session.ApplyViewportPointerStroke(0.50f, 0.55f, true, false) ||
         Session.AccessSelectedLayer()->StrokeDabs.size() <= InitialDabs)
     {
-        std::fprintf(stderr, "[TexturePaintValidation] 3D surface stroke application failed.\n");
+        std::fprintf(stderr, "[TexturePaintValidation] GPU 3D surface stroke application failed.\n");
         return false;
     }
+    Session.StrokeActive = false;
 
-    // Verify adding Gradient layer, adding/removing gradient points, mask attachment & undo/redo
+    // Verify zero-CPU-readback GPU Stamp Studio -> Texture Paint bridge (VkImage -> VkImage)
+    {
+        Frontier::GeometricRaster::VectorCanvasRasterizer VecRaster {};
+        if (!VecRaster.InitializeRasterizer(&Device, ShaderDir))
+        {
+            std::fprintf(stderr, "[TexturePaintValidation] VectorCanvasRasterizer init for Stamp bridge failed.\n");
+            return false;
+        }
+        StampWorkspaceHost StampHost {};
+        StampHost.ConfigureRepositoryRoot(RepoRoot);
+        StampHost.AttachVulkanRasterizer(&VecRaster);
+        StampHost.AccessSession().LoadPresetByIndex(1u); // Starburst Emblem / Decal
+        if (!VecRaster.RasterizeVectorCanvas(512u, 512u, StampHost.InspectSession(), nullptr, nullptr) ||
+            !Host.ReceiveStampFromVectorRasterizer(VecRaster, StampHost.InspectSession().Document.DocumentName) ||
+            Host.QueryGpuRasterizer() == nullptr ||
+            !Host.QueryGpuRasterizer()->HasCustomGpuStamp() ||
+            !Session.Brush.UseCustomGpuStamp)
+        {
+            std::fprintf(stderr, "[TexturePaintValidation] GPU ReceiveStampFromVectorRasterizer bridge failed.\n");
+            return false;
+        }
+        // Place GPU decal stamp onto 3D Teapot surface
+        Session.Brush.StampSizePx = 96;
+        if (!Session.ApplyViewportPointerStroke(0.46f, 0.52f, true, false))
+        {
+            std::fprintf(stderr, "[TexturePaintValidation] GPU 3D Stamp placement failed.\n");
+            return false;
+        }
+        Session.StrokeActive = false;
+        Session.Brush.UseCustomGpuStamp = false;
+        Session.SelectTool(PaintToolCategory::Brush);
+    }
+
+    // Verify Gradient layer, gradient points, mask attachment & undo/redo
     Session.AddLayer(PaintLayerCategory::Gradient);
     if (Session.Layers.size() != 3u ||
         Session.AccessSelectedLayer()->Category != PaintLayerCategory::Gradient ||
@@ -137,6 +171,18 @@ bool ValidateSessionSemantics()
         return false;
     }
 
+    // Verify .PaintSpace + .TextureSpace + PBR PNG export round-trip
+    const std::filesystem::path ScratchExportDir = RepoRoot / "Saved/ValidationScratch/TexturePaint";
+    std::string IoDiag {};
+    if (!Host.SavePaintSessionSnapshot(ScratchExportDir / "TeapotValidation.PaintSpace", &IoDiag) ||
+        !Host.ExportPbrChannelMapsPng(true, ScratchExportDir, &IoDiag))
+    {
+        std::fprintf(stderr, "[TexturePaintValidation] Save/Export validation failed: %s\n", IoDiag.c_str());
+        return false;
+    }
+
+    // Restore clean initial 2-layer Teapot Paint state for visual baseline exhibits 12..20
+    Session.ResetDefaults();
     return true;
 }
 
@@ -144,11 +190,6 @@ bool ValidateSessionSemantics()
 
 int main()
 {
-    if (!ValidateSessionSemantics())
-    {
-        return 1;
-    }
-
     const std::filesystem::path RepoRoot(FRONTIER_REPO_ROOT_DIR);
     const std::filesystem::path ShaderDir(FRONTIER_COMPILED_SHADER_DIR);
     const std::filesystem::path ExhibitsOutDir = RepoRoot / "Exhibits/Images/Texturing";
@@ -200,6 +241,22 @@ int main()
     Frontier::Configuration::EngineConfiguration Config {};
     Frontier::Workspaces::TexturePaintWorkspaceHost Host {};
     Host.Initialize(&Config);
+    if (!Host.AttachVulkanDevice(&Device, ShaderDir, RepoRoot, &VkDiag))
+    {
+        std::fprintf(stderr, "[TexturePaintValidation] VulkanTexturePaintRasterizer init failed: %s\n", VkDiag.c_str());
+        Presenter.TeardownOverlay();
+        ImGui::DestroyContext(GuiCtx);
+        return 1;
+    }
+    Host.AttachImGuiPresenter(&Presenter);
+
+    if (!ValidateGpuSessionSemantics(Host, Device, RepoRoot, ShaderDir))
+    {
+        Host.Shutdown();
+        Presenter.TeardownOverlay();
+        ImGui::DestroyContext(GuiCtx);
+        return 1;
+    }
 
     auto RenderAndCaptureState = [&](const std::string& FileName) -> bool
     {
@@ -231,6 +288,7 @@ int main()
     // State 1: Main Texture Paint Workspace (cards-paint.png parity)
     if (!RenderAndCaptureState("12-TexturePaintWorkspaceMain.png"))
     {
+        Host.Shutdown();
         Presenter.TeardownOverlay();
         ImGui::DestroyContext(GuiCtx);
         return 1;
@@ -253,6 +311,7 @@ int main()
         ViewportWin->Pos.x + ViewportWin->Size.x > InspectorWin->Pos.x + 2.0f)
     {
         std::fprintf(stderr, "[TexturePaintValidation] 3-column dock geometry check failed.\n");
+        Host.Shutdown();
         Presenter.TeardownOverlay();
         ImGui::DestroyContext(GuiCtx);
         return 1;
@@ -264,23 +323,25 @@ int main()
     Host.AccessViewportPane().ConfigureBrushInspectorOpen(true);
     if (!RenderAndCaptureState("13-TexturePaintBrushInspector.png"))
     {
+        Host.Shutdown();
         Presenter.TeardownOverlay();
         ImGui::DestroyContext(GuiCtx);
         return 1;
     }
 
-    // State 3: Gradient Layer with 3D Point Handles + Outliner Footer '+' Add Layer Menu (paint-gradient-layer.png & outliner-footer-paint.png parity)
+    // State 3: Gradient Layer with GPU 3D Point Handles + Outliner Footer '+' Add Layer Menu
     Host.AccessViewportPane().ConfigureBrushInspectorOpen(false);
     Host.AccessSession().AddLayer(Frontier::Workspaces::PaintLayerCategory::Gradient);
     Host.AccessLayerStackPane().ConfigureFooterAddSheetOpen(true);
     if (!RenderAndCaptureState("14-TexturePaintAddLayerAndMask.png"))
     {
+        Host.Shutdown();
         Presenter.TeardownOverlay();
         ImGui::DestroyContext(GuiCtx);
         return 1;
     }
 
-    // State 4: 3D + 2D UV Split View + Text Studio Fonts Modal (brush-menu-text.png parity)
+    // State 4: 3D + 2D UV Split View + Text Studio Fonts Modal
     Host.AccessLayerStackPane().ConfigureFooterAddSheetOpen(false);
     Host.AccessSession().ViewportLayout = Frontier::Workspaces::PaintViewportLayout::SplitView;
     Host.AccessSession().SelectTool(Frontier::Workspaces::PaintToolCategory::Text);
@@ -288,62 +349,93 @@ int main()
     Host.AccessViewportPane().ConfigureBrushInspectorOpen(true);
     if (!RenderAndCaptureState("15-TexturePaintSplitUvAndCurves.png"))
     {
+        Host.Shutdown();
         Presenter.TeardownOverlay();
         ImGui::DestroyContext(GuiCtx);
         return 1;
     }
 
-    // State 5: Stamp Studio Context Menu (cards-brush-stamp.png & studio-stamp-decals.png parity — 16 procedural stamp shapes in 4x4 grid)
+    // State 5: Stamp Studio Context Menu (16 GPU StampSheetView decals in 4x4 grid)
     Host.AccessSession().ViewportLayout = Frontier::Workspaces::PaintViewportLayout::ThreeDOnly;
     Host.AccessSession().SelectTool(Frontier::Workspaces::PaintToolCategory::Stamp);
     Host.AccessSession().InspectorSubTab = Frontier::Workspaces::BrushDetailSubTab::LibraryGrid;
     Host.AccessViewportPane().ConfigureBrushInspectorOpen(true);
     if (!RenderAndCaptureState("16-TexturePaintStampStudio.png"))
     {
+        Host.Shutdown();
         Presenter.TeardownOverlay();
         ImGui::DestroyContext(GuiCtx);
         return 1;
     }
 
-    // State 6: Eraser Studio Context Menu (studio-eraser.png parity — Tip Size, Strength, Flow, Hardness & Soft|Hard|Grain edge)
+    // State 6: Eraser Studio Context Menu
     Host.AccessSession().SelectTool(Frontier::Workspaces::PaintToolCategory::Eraser);
     Host.AccessSession().InspectorSubTab = Frontier::Workspaces::BrushDetailSubTab::Shape;
     Host.AccessViewportPane().ConfigureBrushInspectorOpen(true);
     if (!RenderAndCaptureState("17-TexturePaintEraserStudio.png"))
     {
+        Host.Shutdown();
         Presenter.TeardownOverlay();
         ImGui::DestroyContext(GuiCtx);
         return 1;
     }
 
-    // State 7: Fill Studio Context Menu (studio-fill.png parity — Source Colour|Grain, #D9A441 swatch, Opacity & Scope)
+    // State 7: Fill Studio Context Menu
     Host.AccessSession().SelectTool(Frontier::Workspaces::PaintToolCategory::Fill);
     Host.AccessSession().InspectorSubTab = Frontier::Workspaces::BrushDetailSubTab::Shape;
     Host.AccessViewportPane().ConfigureBrushInspectorOpen(true);
     if (!RenderAndCaptureState("18-TexturePaintFillStudio.png"))
     {
+        Host.Shutdown();
         Presenter.TeardownOverlay();
         ImGui::DestroyContext(GuiCtx);
         return 1;
     }
 
-    // State 8: Gradient Studio Context Menu (studio-gradient.png parity — 10 multi-stop ramp presets & Stops bar)
+    // State 8: Gradient Studio Context Menu
     Host.AccessSession().SelectTool(Frontier::Workspaces::PaintToolCategory::Gradient3D);
     Host.AccessSession().InspectorSubTab = Frontier::Workspaces::BrushDetailSubTab::ColourDynamics;
     Host.AccessViewportPane().ConfigureBrushInspectorOpen(true);
     if (!RenderAndCaptureState("19-TexturePaintGradientStudio.png"))
     {
+        Host.Shutdown();
         Presenter.TeardownOverlay();
         ImGui::DestroyContext(GuiCtx);
         return 1;
     }
 
-    // State 9: Brush Studio Materials / 22-Channel Stack (channels-brush.png parity)
+    // State 9: Brush Studio Materials / 22-Channel Stack
     Host.AccessSession().SelectTool(Frontier::Workspaces::PaintToolCategory::Brush);
     Host.AccessSession().InspectorSubTab = Frontier::Workspaces::BrushDetailSubTab::Channels;
     Host.AccessViewportPane().ConfigureBrushInspectorOpen(true);
     if (!RenderAndCaptureState("20-TexturePaintBrushChannels.png"))
     {
+        Host.Shutdown();
+        Presenter.TeardownOverlay();
+        ImGui::DestroyContext(GuiCtx);
+        return 1;
+    }
+
+    // State 10: GPU 3D Brush Strokes + GPU Stamp Decal + GPU Text Stamp on Split 3D + 2D UV Viewport
+    Host.AccessViewportPane().ConfigureBrushInspectorOpen(false);
+    Host.AccessSession().SelectedLayerId = Host.AccessSession().Layers.back().Id;
+    Host.AccessSession().ViewportLayout = Frontier::Workspaces::PaintViewportLayout::SplitView;
+    Host.AccessSession().SelectTool(Frontier::Workspaces::PaintToolCategory::Stamp);
+    Host.AccessSession().Brush.ActiveStampName    = "Gear";
+    Host.AccessSession().Brush.ActiveStampOrdinal = 8u;
+    Host.AccessSession().Brush.StampSizePx        = 92;
+    Host.AccessSession().Brush.StampTint          = Frontier::ColorRgba{ 255u, 196u, 72u, 255u };
+    (void)Host.AccessSession().ApplyViewportPointerStroke(0.50f, 0.54f, true, false);
+    Host.AccessSession().StrokeActive = false;
+    Host.AccessSession().SelectTool(Frontier::Workspaces::PaintToolCategory::Text);
+    Host.AccessSession().Brush.TextContent = "FRONTIER";
+    Host.AccessSession().Brush.InkColor    = Frontier::ColorRgba{ 92u, 214u, 255u, 255u };
+    Host.AccessSession().Brush.TextSizePx  = 54;
+    (void)Host.AccessSession().ApplyViewportPointerStroke(0.52f, 0.38f, true, false);
+    Host.AccessSession().StrokeActive = false;
+    if (!RenderAndCaptureState("26-TexturePaintGpuStampTextSplit.png"))
+    {
+        Host.Shutdown();
         Presenter.TeardownOverlay();
         ImGui::DestroyContext(GuiCtx);
         return 1;
@@ -354,6 +446,6 @@ int main()
     Frontier::TypographyRepository::AssignCurrent(nullptr);
     ImGui::DestroyContext(GuiCtx);
 
-    std::printf("[TexturePaintValidation] All Texture Paint workspace checks and 9 PNG exhibits succeeded.\n");
+    std::printf("[TexturePaintValidation] All 100%% GPU Texture Paint + Stamp checks and 10 PNG exhibits succeeded.\n");
     return 0;
 }

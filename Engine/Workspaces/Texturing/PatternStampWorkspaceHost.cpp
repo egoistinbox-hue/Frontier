@@ -513,6 +513,10 @@ void PatternStampWorkspaceHost::ExecuteCanvasCommandBridge(std::string_view Comm
         {
             Session.StatusNotice = "Saved " + Session.Document.DocumentName + " (.VectorSpace) to ContentBrowser";
         }
+        if (ExternalBridgeCallback)
+        {
+            ExternalBridgeCallback(CommandTag);
+        }
     }
 }
 

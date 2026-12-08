@@ -1069,6 +1069,45 @@ frontier_compile_baking_slang_shader(ExtractSdfSectionCompute.slang  ComputeEntr
 frontier_compile_baking_slang_shader(BakeViewportPreview.slang       VertexEntry   vertex   BakeViewportPreview.vert.spv       FALSE)
 frontier_compile_baking_slang_shader(BakeViewportPreview.slang       FragmentEntry fragment BakeViewportPreview.frag.spv       FALSE)
 
+function(frontier_compile_texturing_slang_shader SLANG_REL_PATH ENTRY_NAME SHADER_UNIT OUT_SPV_NAME)
+    set(IN_SLANG "${CMAKE_SOURCE_DIR}/Engine/Shaders/Texturing/${SLANG_REL_PATH}")
+    set(OUT_SPV "${FRONTIER_COMPILED_SHADER_DIR}/${OUT_SPV_NAME}")
+    add_custom_command(
+        OUTPUT "${OUT_SPV}"
+        COMMAND "${FRONTIER_SLANGC_BIN}"
+            "${IN_SLANG}"
+            -I "${CMAKE_SOURCE_DIR}/Engine/Shaders/Texturing"
+            -I "${FRONTIER_SHADER_SRC_DIR}"
+            -target spirv
+            -profile spirv_1_3
+            -emit-spirv-directly
+            -fvk-use-entrypoint-name
+            -matrix-layout-row-major
+            ${FRONTIER_SLANG_SPIRV_OPT_FLAG}
+            -entry "${ENTRY_NAME}"
+            -stage "${SHADER_UNIT}"
+            -o "${OUT_SPV}"
+        DEPENDS
+            "${IN_SLANG}"
+            "${CMAKE_SOURCE_DIR}/Engine/Shaders/Texturing/TexturePaintShaderLayouts.slang"
+        COMMENT "[Slang] Compiling Texturing/${SLANG_REL_PATH} (${SHADER_UNIT}:${ENTRY_NAME}) -> ${OUT_SPV_NAME}"
+        VERBATIM
+    )
+    set(FRONTIER_SPV_OUTPUTS ${FRONTIER_SPV_OUTPUTS} "${OUT_SPV}" PARENT_SCOPE)
+endfunction()
+
+frontier_compile_texturing_slang_shader(TexturePaintUvSurfaceRasterization.slang VertexEntry     vertex   TexturePaintUvSurfaceRasterization.vert.spv)
+frontier_compile_texturing_slang_shader(TexturePaintUvSurfaceRasterization.slang FragmentEntry   fragment TexturePaintUvSurfaceRasterization.frag.spv)
+frontier_compile_texturing_slang_shader(TexturePaintSpatialRasterization.slang   VertexEntry     vertex   TexturePaintSpatialRasterization.vert.spv)
+frontier_compile_texturing_slang_shader(TexturePaintSpatialRasterization.slang   FragmentEntry   fragment TexturePaintSpatialRasterization.frag.spv)
+frontier_compile_texturing_slang_shader(TexturePaintStrokeStampCompute.slang     ComputeEntry    compute  TexturePaintStrokeStampCompute.comp.spv)
+frontier_compile_texturing_slang_shader(TexturePaintLayerStackCompute.slang      CompositeEntry  compute  TexturePaintLayerStackCompute.comp.spv)
+frontier_compile_texturing_slang_shader(TexturePaintLayerStackCompute.slang      DilateEntry     compute  TexturePaintUvDilationCompute.comp.spv)
+frontier_compile_texturing_slang_shader(TexturePaintViewportResolveCompute.slang SpatialEntry    compute  TexturePaintSpatialResolveCompute.comp.spv)
+frontier_compile_texturing_slang_shader(TexturePaintViewportResolveCompute.slang UvEntry         compute  TexturePaintUvResolveCompute.comp.spv)
+frontier_compile_texturing_slang_shader(TexturePaintThumbnailCompute.slang       StampSheetEntry compute  TexturePaintStampSheetThumb.comp.spv)
+frontier_compile_texturing_slang_shader(TexturePaintThumbnailCompute.slang       LayerStripEntry compute  TexturePaintLayerStripThumb.comp.spv)
+
 function(frontier_compile_component_editor_slang_shader SLANG_STEM ENTRY_NAME SHADER_UNIT OUT_SPV_NAME)
     set(IN_SLANG "${CMAKE_SOURCE_DIR}/Engine/Shaders/ComponentEditor/${SLANG_STEM}.slang")
     set(OUT_SPV "${FRONTIER_COMPILED_SHADER_DIR}/${OUT_SPV_NAME}")
@@ -1393,6 +1432,7 @@ set(FRONTIER_ENGINE_SOURCES
     Engine/GeometricRaster/Baking/GpuTextureBaker.cpp
     Engine/GeometricRaster/Baking/GpuSdfBaker.cpp
     Engine/GeometricRaster/Baking/TextureBakerRasterizer.cpp
+    Engine/GeometricRaster/Texturing/VulkanTexturePaintRasterizer.cpp
     Engine/GeometricRaster/ComponentEditor/ComponentGizmoGeometry.cpp
     Engine/GeometricRaster/ComponentEditor/ComponentViewportRenderer.cpp
     Engine/GeometricRaster/ComponentEditor/ComponentSpecimenBaker.cpp
@@ -1797,8 +1837,11 @@ if(NOT ANDROID AND FRONTIER_PROFILE STREQUAL "Editor")
         endif()
     endfunction()
 
-    frontier_register_desktop_app(Frontier         Engine/Lifecycle/FrontierHostLaunch.cpp)
-    frontier_register_desktop_app(FrontierSketcher Engine/Lifecycle/FrontierSketcherLaunch.cpp)
+    frontier_register_desktop_app(Frontier             Engine/Lifecycle/FrontierHostLaunch.cpp)
+    frontier_register_desktop_app(FrontierSketcher     Engine/Lifecycle/FrontierSketcherLaunch.cpp)
+    frontier_register_desktop_app(FrontierTexturePaint Engine/Lifecycle/FrontierTexturePaintLaunch.cpp)
+    frontier_register_desktop_app(FrontierStamp        Engine/Lifecycle/FrontierStampLaunch.cpp)
+    frontier_register_desktop_app(FrontierPattern      Engine/Lifecycle/FrontierPatternLaunch.cpp)
 
     add_executable(FrontierDefaultContentGenerator EXCLUDE_FROM_ALL Engine/Tools/DefaultContentGeneratorMain.cpp)
     target_compile_definitions(FrontierDefaultContentGenerator PRIVATE "FRONTIER_REPO_ROOT_DIR=\"${CMAKE_SOURCE_DIR}\"")
@@ -1939,6 +1982,8 @@ if(BUILD_TESTING)
     frontier_register_exhibit(RuntimeWorldHostValidation                Exhibits/RuntimeWorldHostValidation.cpp)
     if(FRONTIER_PROFILE STREQUAL "Editor")
         frontier_register_exhibit(SketcherWorkspaceValidation           Exhibits/ParametricSketcher/SketcherWorkspaceValidation.cpp)
+        frontier_register_exhibit(TexturePaintWorkspaceUIValidation     Exhibits/TexturePaintWorkspaceUIValidation.cpp)
+        frontier_register_exhibit(PatternStampWorkspaceUIValidation     Exhibits/PatternStampWorkspaceUIValidation.cpp)
         frontier_register_exhibit(WorldInstanceEditorBridgeValidation   Exhibits/WorldInstanceEditorBridgeValidation.cpp)
         frontier_register_exhibit(OutlinerWorldLifecycleValidation      Exhibits/OutlinerWorldLifecycleValidation.cpp)
     endif()
@@ -2086,6 +2131,18 @@ if(BUILD_TESTING)
         add_test(
             NAME FrontierSketcherExecutableSmoke
             COMMAND FrontierSketcher --frames=1
+        )
+        add_test(
+            NAME FrontierTexturePaintExecutableSmoke
+            COMMAND FrontierTexturePaint --frames=3
+        )
+        add_test(
+            NAME FrontierStampExecutableSmoke
+            COMMAND FrontierStamp --frames=3
+        )
+        add_test(
+            NAME FrontierPatternExecutableSmoke
+            COMMAND FrontierPattern --frames=3
         )
     endif()
 endif()

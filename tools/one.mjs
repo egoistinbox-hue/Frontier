@@ -1,0 +1,16 @@
+import { createCanvas } from '@napi-rs/canvas';
+import './setup.mjs';
+import { buildModel, drawFish } from '../src/renderer/fish.js';
+import { SPECIES } from '../src/data/species.js';
+import fs from 'node:fs';
+const id = process.argv[2] || 'carp';
+const sp = SPECIES.find(s=>s.id===id);
+const W=1100,H=700;
+const canvas=createCanvas(W,H); const ctx=canvas.getContext('2d');
+ctx.fillStyle='#0a2530'; ctx.fillRect(0,0,W,H);
+ctx.save(); ctx.translate(W/2,H/2+20); ctx.scale(760,760);
+const m=buildModel(sp,0); m.seed=1;
+m.def.amp=0.05; m.def.phase=1.1;
+drawFish(ctx,m,{t:1.2,stroke:0.15,blink:0,mouth:0.1,def:m.def});
+ctx.restore();
+fs.writeFileSync(`preview/${id}.png`, canvas.toBuffer('image/png'));

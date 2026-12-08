@@ -1,0 +1,28 @@
+{
+  "name": "frontier",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "preview": "vite preview --host 0.0.0.0",
+    "build": "vite build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/egoistinbox-hue/Frontier.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/egoistinbox-hue/Frontier/issues"
+  },
+  "homepage": "https://github.com/egoistinbox-hue/Frontier#readme",
+  "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "jsdom": "^31.0.1",
+    "vite": "^8.4.2"
+  },
+  "type": "module"
+}

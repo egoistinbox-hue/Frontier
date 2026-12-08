@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#04161f" />
+    <title>Frontier — A Library of Living Fish</title>
+    <meta name="description" content="An interactive library of real fish species, each drawn and animated from its own morphology." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Inter:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%2304161f'/%3E%3Cpath d='M7 20c5-7.5 13-9 20-5.8l6-4-1.2 6.6 1.2 6.6-6-4C20 26.5 12 25 7 20z' fill='none' stroke='%237fe3d4' stroke-width='1.8'/%3E%3Ccircle cx='13.4' cy='18.8' r='1.4' fill='%237fe3d4'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- ambient tank -->
+      <canvas id="tank" aria-hidden="true"></canvas>
+
+      <!-- ───────────── header ───────────── -->
+      <header class="topbar">
+        <div class="brand">
+          <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
+            <path d="M4 20c6-9 16-11 24-7l7-5-1.5 8 1.5 8-7-5c-8 4-18 2-24-7z" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <circle cx="12" cy="18.4" r="1.4" fill="currentColor" />
+          </svg>
+          <div class="brand-text">
+            <h1>Frontier</h1>
+            <p>A library of living fish</p>
+          </div>
+        </div>
+
+        <nav class="biomes" id="biomes" aria-label="Habitat">
+          <button data-biome="river">River</button>
+          <button data-biome="reef" class="on">Reef</button>
+          <button data-biome="pond">Pond</button>
+          <button data-biome="deep">Open ocean</button>
+        </nav>
+
+        <div class="tools">
+          <button id="btn-ambient" class="icon on" title="Release the whole collection" aria-pressed="true">
+            <span class="dot"></span><span class="lbl">Ambient</span>
+          </button>
+          <button id="btn-info" class="icon" title="How this works">About</button>
+        </div>
+      </header>
+
+      <!-- ───────────── the library rail ───────────── -->
+      <aside class="rail" id="rail">
+        <div class="rail-head">
+          <h2>Species</h2>
+          <p id="count">18 specimens</p>
+          <div class="filters" id="filters">
+            <button data-filter="all" class="on">All</button>
+            <button data-filter="fresh">Freshwater</button>
+            <button data-filter="reef">Reef</button>
+            <button data-filter="ocean">Ocean</button>
+          </div>
+        </div>
+        <div class="rail-list" id="species-list"></div>
+      </aside>
+
+      <!-- ───────────── inspector card ───────────── -->
+      <section class="card" id="card" aria-live="polite">
+        <div class="card-preview"><canvas id="preview" width="640" height="320"></canvas></div>
+        <div class="card-body">
+          <div class="card-titles">
+            <h3 id="c-name">—</h3>
+            <p id="c-latin">—</p>
+          </div>
+          <div class="chips" id="c-chips"></div>
+          <p class="fact" id="c-fact"></p>
+          <dl class="meta">
+            <div><dt>Habitat</dt><dd id="c-habitat"></dd></div>
+            <div><dt>Size</dt><dd id="c-size"></dd></div>
+            <div><dt>Diet</dt><dd id="c-diet"></dd></div>
+            <div><dt>Swim</dt><dd id="c-swim"></dd></div>
+          </dl>
+          <div class="variants" id="c-variants"></div>
+          <div class="card-actions">
+            <button id="btn-add" class="primary">Add to tank</button>
+            <button id="btn-tap" class="ghost" title="Tap the water to spook nearby fish">Tap water</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="hint" id="hint">Tap the water — the fish will scatter.</div>
+
+      <!-- about dialog -->
+      <dialog id="about" class="about">
+        <h3>How these fish are made</h3>
+        <p>
+          Every fish here is generated from data, not drawn by hand. Each species describes its own
+          body profile, fin placement, markings and swimming style. From that the rig builds a spine,
+          a set of fin membranes and a travelling-wave swim solver, so the motion is specific to the
+          animal: a tuna carves with its tail, a puffer sculls with its pectorals, a lionfish hovers.
+        </p>
+        <p>
+          Proportions, fin counts and patterns follow the real animals as closely as a set of
+          parameters allows. It is an illustration of morphology, not a scientific reference.
+        </p>
+        <button class="primary" id="about-close">Back to the water</button>
+      </dialog>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

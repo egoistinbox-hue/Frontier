@@ -1,0 +1,25 @@
+import { createCanvas } from '@napi-rs/canvas';
+import './setup.mjs';
+import { buildBody, makeDef, lateral } from '../src/renderer/morph.js';
+import { buildMedianFin, buildCaudal, buildPectoral, buildPelvic } from '../src/renderer/fins.js';
+import { pathFromPoints } from '../src/renderer/kit.js';
+import { SPECIES } from '../src/data/species.js';
+import fs from 'node:fs';
+const sp = SPECIES.find(s=>s.id===(process.argv[2]||'carp'));
+const rig = buildBody(sp.shape); const def = makeDef(); def.amp=0.05; def.phase=1.1;
+const dy = (u)=>lateral(rig.spine,def,u,0);
+const W=1000,H=600,c=createCanvas(W,H),ctx=c.getContext('2d');
+ctx.fillStyle='#0a2530';ctx.fillRect(0,0,W,H);
+ctx.save();ctx.translate(W/2,H/2);ctx.scale(600,600);
+const body=pathFromPoints(rig.outline,true,true);
+body.replay(ctx); ctx.fillStyle='rgba(90,140,150,0.5)';ctx.fill();
+const f=sp.fins;
+const draw=(built,color,name)=>{ if(!built)return; built.path.replay(ctx); ctx.fillStyle=color; ctx.fill(); ctx.strokeStyle='#fff';ctx.lineWidth=0.002;ctx.stroke(); };
+if(f.dorsal2) draw(buildMedianFin(rig,f.dorsal2,-1,dy,1,{}),'rgba(255,90,90,0.75)');
+if(f.dorsal) draw(buildMedianFin(rig,f.dorsal,-1,dy,1,{}),'rgba(255,160,60,0.75)');
+if(f.anal2) draw(buildMedianFin(rig,f.anal2,1,dy,1,{}),'rgba(120,255,150,0.75)');
+if(f.anal) draw(buildMedianFin(rig,f.anal,1,dy,1,{}),'rgba(60,255,220,0.75)');
+if(f.caudal) draw(buildCaudal(rig,f.caudal,dy,1,0,{}),'rgba(190,120,255,0.8)');
+if(f.pectoral) { ctx.save();ctx.globalAlpha=0.9; draw(buildPectoral(rig,f.pectoral,dy,1,0.15,{}),'rgba(255,255,120,0.7)'); ctx.restore(); }
+if(f.pelvic) draw(buildPelvic(rig,f.pelvic,dy,1),'rgba(255,120,220,0.7)');
+fs.writeFileSync('preview/findbg.png',c.toBuffer('image/png'));

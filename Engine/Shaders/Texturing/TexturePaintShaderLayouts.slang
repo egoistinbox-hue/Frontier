@@ -46,12 +46,17 @@ struct GpuPaintStrokeDab
     float4 PbrPackB;                // x = Clearcoat, y = Sheen, z = Emissive, w = Specular
     float4 TipAngleRoundGrainErase; // x = TipAngleRad, y = TipRoundness, z = GrainDepth, w = EraseStrength (0 = paint, >0 = erase)
     float4 ExtraScalars;            // x = GrainScale, y = TipFalloffOrd, z = TargetPartPlusOne, w = CustomStampMode
+    float4 CameraEyeProjFlags;      // xyz = CameraEyeWorld, w = CameraProjMode (1.0 = CameraScreenProj, 0.0 = TangentFallback)
+    float4 CameraRightSpanX;        // xyz = CameraRight, w = ScreenHalfSpanNormX
+    float4 CameraUpSpanY;           // xyz = CameraUp, w = ScreenHalfSpanNormY
+    float4 CameraForwardTanFov;     // xyz = CameraForward, w = TanHalfFovY
+    float4 ScreenCenterAspectOcc;   // xy = ScreenCenterNorm, z = AspectRatio, w = DepthOcclusionEnabled
 };
 
 struct GpuPaintStampInstance
 {
     float4 UvCenterScaleRot;        // x = U, y = V, z = ScaleUv, w = RotationRad
-    float4 WorldPosProjRadius;      // xyz = WorldPos, w = RadiusWorld (>0 = 3D tangent-plane projection)
+    float4 WorldPosProjRadius;      // xyz = WorldPos, w = RadiusWorld (>0 = 3D projection)
     float4 WorldNormalAspect;       // xyz = WorldNormal, w = AspectRatio (Width / Height)
     float4 WorldTangentHeight;      // xyz = WorldTangent, w = HeightGain
     float4 TintRgba;                // rgb = AlbedoTint, a = Opacity
@@ -59,6 +64,11 @@ struct GpuPaintStampInstance
     float4 PbrPackB;                // x = Occlusion, y = Emissive, z = GlowPower, w = Clearcoat
     float4 PbrPackC;                // x = CoatRough, y = Sheen, z = SheenRough, w = Specular
     float4 ShapeFlagsCustom;        // x = ShapeOrdinal (0..15), y = SourceKind (0=Preset, 1=CustomGpuTex, 2=GlyphTex), z = TargetPartPlusOne, w = Seed
+    float4 CameraEyeProjFlags;      // xyz = CameraEyeWorld, w = CameraProjMode (1.0 = CameraScreenProj, 0.0 = TangentFallback)
+    float4 CameraRightSpanX;        // xyz = CameraRight, w = ScreenHalfSpanNormX
+    float4 CameraUpSpanY;           // xyz = CameraUp, w = ScreenHalfSpanNormY
+    float4 CameraForwardTanFov;     // xyz = CameraForward, w = TanHalfFovY
+    float4 ScreenCenterAspectOcc;   // xy = ScreenCenterNorm, z = AspectRatio, w = DepthOcclusionEnabled
 };
 
 struct GpuPaintStrokeDispatchConfig
@@ -122,6 +132,8 @@ struct GpuPaintSpatialResolveConfig
     float4   GradScreenPoints[8];   // xy = ScreenPx, z = ClipDepth, w = WorldRadiusPx
     float4   GradPointColors[8];    // rgb = PointColor, a = VisibleFrontFacing
     float4   CurveScreenPoints[16]; // xy = ScreenPx, z = RadiusPx, w = ValidFlag
+    float4   CursorScreenMetrics;   // xy = CursorScreenPx, z = CursorHalfRadiusPx, w = StampAspectRatio
+    float4   CameraForwardBasis;    // xyz = CameraForward, w = CameraProjectivePreview
 };
 
 //------------------------------------------------------------------------------------------------------------------------

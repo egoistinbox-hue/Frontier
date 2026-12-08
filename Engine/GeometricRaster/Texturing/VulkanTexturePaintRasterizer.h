@@ -163,6 +163,13 @@ public:
 
     [[nodiscard]] VkImageView QueryUvViewportView() const noexcept        { return UvViewportImage.ViewHandle; }
     [[nodiscard]] uint64_t    QueryUvGeneration() const noexcept          { return UvTargetGeneration; }
+    [[nodiscard]] uint32_t    QueryUvWidthPx() const noexcept             { return UvViewportImage.WidthPx; }
+    [[nodiscard]] uint32_t    QueryUvHeightPx() const noexcept            { return UvViewportImage.HeightPx; }
+    [[nodiscard]] uint32_t    QueryActiveMeshUvIslandCount() const noexcept
+    {
+        return (CachedUvSetIndex == 1u) ? CachedStudyGeometry.Uv1IslandCount : CachedStudyGeometry.UvIslandCount;
+    }
+    [[nodiscard]] uint32_t    QueryActiveMeshPartCount() const noexcept   { return CachedStudyGeometry.PartGroupCount; }
 
     [[nodiscard]] VkImageView QueryStampSheetView() const noexcept        { return StampSheetThumbImage.ViewHandle; }
     [[nodiscard]] uint64_t    QueryStampSheetGeneration() const noexcept  { return ThumbnailGeneration; }
@@ -246,6 +253,10 @@ private:
 
     [[nodiscard]] bool EnsureSpatialTargets(uint32_t WidthPx, uint32_t HeightPx);
     void               ReleaseSpatialTargets() noexcept;
+    [[nodiscard]] bool RenderSpatialVisibilityForCamera(
+        uint32_t WidthPx,
+        uint32_t HeightPx,
+        const void* SpatialConfigPtr);
 
     [[nodiscard]] bool EnsureUvViewportImage(uint32_t WidthPx, uint32_t HeightPx);
     [[nodiscard]] bool EnsureThumbnailTargets();
@@ -304,9 +315,15 @@ private:
     Baking::PreparedStudyPair CachedStudyGeometry     {};
     Workspaces::PaintStudyAsset CachedStudyAsset      = Workspaces::PaintStudyAsset::Count;
     std::filesystem::path     CachedCustomMeshPath    {};
+    uint32_t                  CachedUvSetIndex        = UINT32_MAX;
     DeviceBufferResource      MeshVertexBuffer        {};
     uint32_t                  MeshVertexCount         = 0u;
     bool                      UvGBufferDirty          = true;
+    bool                      SpatialVisibilityValid  = false;
+    float                     LastVisCamEye[3]        { 0.0f, 0.0f, 0.0f };
+    float                     LastVisCamFwd[3]        { 0.0f, 1.0f, 0.0f };
+    uint32_t                  LastVisWidthPx          = 0u;
+    uint32_t                  LastVisHeightPx         = 0u;
 
     // UV-Space G-Buffer + Persistent Layer Arrays + 22-Channel Composited Stack
     UvSurfaceGBuffer          UvGBuffer               {};

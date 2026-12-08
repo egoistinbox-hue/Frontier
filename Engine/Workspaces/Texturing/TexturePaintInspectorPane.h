@@ -51,10 +51,12 @@ private:
     float                 MaxScrollY              = 0.0f;
     bool                  KindSectionOpen         = false;
     bool                  LayerSwitcherOpen       = false;
-    bool                  BlendDropdownOpen       = false;
-    bool                  PartDropdownOpen        = false;
-    bool                  MaskGenDropdownOpen     = false;
-    TextEditBuffer        LayerNameBuffer         {};
+    bool                  BlendDropdownOpen        = false;
+    bool                  PartDropdownOpen         = false;
+    bool                  MaskGenDropdownOpen      = false;
+    bool                  InspectorContextMenuOpen = false;
+    Point2D               InspectorContextMenuPos  {};
+    TextEditBuffer        LayerNameBuffer          {};
     TextEditBuffer        ChannelSearchBuffer     {};
     TextEditBuffer        StampTextBuffer         {};
 };

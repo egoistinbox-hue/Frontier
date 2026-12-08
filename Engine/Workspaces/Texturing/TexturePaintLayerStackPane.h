@@ -52,9 +52,11 @@ private:
     GeometricRaster::ImGuiOverlayRasterization*    ImGuiPresenter     = nullptr;
     uint64_t                                       LastThumbRevision  = 0ull;
     bool                                           AddLayerSheetOpen  = false;
-    bool                 FooterAddSheetOpen = false;
-    bool                 FilterSheetOpen    = false;
-    float                ScrollOffsetY      = 0.0f;
+    bool                 FooterAddSheetOpen   = false;
+    bool                 FilterSheetOpen      = false;
+    bool                 LayerContextMenuOpen = false;
+    Point2D              LayerContextMenuPos  {};
+    float                ScrollOffsetY        = 0.0f;
     float                MaxScrollY         = 0.0f;
     uint32_t             RenamingLayerId    = 0u;
     TextEditBuffer       SearchBuffer       {};

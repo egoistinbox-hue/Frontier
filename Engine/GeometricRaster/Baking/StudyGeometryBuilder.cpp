@@ -12,6 +12,7 @@
 #include "Engine/GeometrySpace/Primitives/AnalyticPrimitives.h"
 #include "Engine/GeometrySpace/Primitives/RevolutionSweepPrimitives.h"
 #include "Engine/GeometrySpace/Selection/IslandFloodSelection.h"
+#include "Engine/Interchange/GeometryInterchange.h"
 #include "Engine/Constants/MathConstants.h"
 
 #include <algorithm>
@@ -122,6 +123,237 @@ void AssignBoxAutoUVsIfDegenerate(PolygonNetwork& Network)
         }
     }
     Network.LinkOppositeEdges(true);
+}
+
+void IsolateOverlappingPartUvTiles(PolygonNetwork& Network)
+{
+    if (Network.Faces.empty() || Network.Edges.empty())
+    {
+        return;
+    }
+
+    struct PartUvBox
+    {
+        float    MinU  =  1.0e30f;
+        float    MinV  =  1.0e30f;
+        float    MaxU  = -1.0e30f;
+        float    MaxV  = -1.0e30f;
+        uint32_t Faces = 0u;
+    };
+
+    std::unordered_map<uint16_t, PartUvBox> PartBoxes;
+    for (const Face& F : Network.Faces)
+    {
+        if (F.BoundaryLoopEdgeIndex == InvalidNetworkIndex || F.CornerCount < 3u)
+        {
+            continue;
+        }
+        PartUvBox& Box = PartBoxes[F.PartGroupOrdinal];
+        ++Box.Faces;
+        uint32_t Walk = F.BoundaryLoopEdgeIndex;
+        for (uint16_t Step = 0u; Step < F.CornerCount && Walk < Network.Edges.size(); ++Step)
+        {
+            const UVAxes Uv = Network.Edges[Walk].ParameterUV;
+            Box.MinU = std::min(Box.MinU, Uv.U);
+            Box.MinV = std::min(Box.MinV, Uv.V);
+            Box.MaxU = std::max(Box.MaxU, Uv.U);
+            Box.MaxV = std::max(Box.MaxV, Uv.V);
+            Walk = Network.Edges[Walk].NextEdgeIndex;
+        }
+    }
+
+    if (PartBoxes.size() <= 1u)
+    {
+        // Wrap single-part UDIM tiles (>1.0 or <0.0) cleanly into [0.02..0.98]^2 if needed
+        const PartUvBox& Only = PartBoxes.begin()->second;
+        if (Only.MinU < -0.02f || Only.MinV < -0.02f || Only.MaxU > 1.02f || Only.MaxV > 1.02f)
+        {
+            const float SpanU = std::max(1.0e-4f, Only.MaxU - Only.MinU);
+            const float SpanV = std::max(1.0e-4f, Only.MaxV - Only.MinV);
+            for (DirectedEdge& E : Network.Edges)
+            {
+                E.ParameterUV.U = 0.02f + ((E.ParameterUV.U - Only.MinU) / SpanU) * 0.96f;
+                E.ParameterUV.V = 0.02f + ((E.ParameterUV.V - Only.MinV) / SpanV) * 0.96f;
+            }
+            Network.LinkOppositeEdges(true);
+        }
+        return;
+    }
+
+    std::vector<uint16_t> SortedParts;
+    SortedParts.reserve(PartBoxes.size());
+    for (const auto& [PartId, Box] : PartBoxes)
+    {
+        if (Box.Faces > 0u)
+        {
+            SortedParts.push_back(PartId);
+        }
+    }
+    std::sort(SortedParts.begin(), SortedParts.end());
+
+    bool HasCrossPartOverlapOrOutOfUnit = false;
+    for (std::size_t I = 0u; I < SortedParts.size() && !HasCrossPartOverlapOrOutOfUnit; ++I)
+    {
+        const PartUvBox& A = PartBoxes[SortedParts[I]];
+        if (A.MinU < -0.01f || A.MinV < -0.01f || A.MaxU > 1.01f || A.MaxV > 1.01f)
+        {
+            HasCrossPartOverlapOrOutOfUnit = true;
+            break;
+        }
+        for (std::size_t J = I + 1u; J < SortedParts.size(); ++J)
+        {
+            const PartUvBox& B = PartBoxes[SortedParts[J]];
+            const float OverU = std::min(A.MaxU, B.MaxU) - std::max(A.MinU, B.MinU);
+            const float OverV = std::min(A.MaxV, B.MaxV) - std::max(A.MinV, B.MinV);
+            if (OverU > 0.04f && OverV > 0.04f)
+            {
+                HasCrossPartOverlapOrOutOfUnit = true;
+                break;
+            }
+        }
+    }
+
+    if (!HasCrossPartOverlapOrOutOfUnit)
+    {
+        return;
+    }
+
+    const uint32_t PartCount = static_cast<uint32_t>(SortedParts.size());
+    const uint32_t GridCols  = std::max(1u, static_cast<uint32_t>(std::ceil(std::sqrt(static_cast<double>(PartCount)))));
+    const uint32_t GridRows  = (PartCount + GridCols - 1u) / GridCols;
+    const float    CellSpanU = 1.0f / static_cast<float>(GridCols);
+    const float    CellSpanV = 1.0f / static_cast<float>(GridRows);
+    const float    MarginU   = CellSpanU * 0.06f;
+    const float    MarginV   = CellSpanV * 0.06f;
+
+    std::unordered_map<uint16_t, uint32_t> PartSlotLookup;
+    for (uint32_t Slot = 0u; Slot < PartCount; ++Slot)
+    {
+        PartSlotLookup[SortedParts[Slot]] = Slot;
+    }
+
+    for (Face& F : Network.Faces)
+    {
+        if (F.BoundaryLoopEdgeIndex == InvalidNetworkIndex || F.CornerCount < 3u)
+        {
+            continue;
+        }
+        const uint32_t Slot = PartSlotLookup[F.PartGroupOrdinal];
+        const PartUvBox& Box = PartBoxes[F.PartGroupOrdinal];
+        const float SpanU = std::max(1.0e-4f, Box.MaxU - Box.MinU);
+        const float SpanV = std::max(1.0e-4f, Box.MaxV - Box.MinV);
+        const float BaseU = static_cast<float>(Slot % GridCols) * CellSpanU + MarginU;
+        const float BaseV = static_cast<float>(Slot / GridCols) * CellSpanV + MarginV;
+        const float FitU  = std::max(1.0e-4f, CellSpanU - 2.0f * MarginU);
+        const float FitV  = std::max(1.0e-4f, CellSpanV - 2.0f * MarginV);
+
+        uint32_t Walk = F.BoundaryLoopEdgeIndex;
+        for (uint16_t Step = 0u; Step < F.CornerCount && Walk < Network.Edges.size(); ++Step)
+        {
+            const float NormU = std::clamp((Network.Edges[Walk].ParameterUV.U - Box.MinU) / SpanU, 0.0f, 1.0f);
+            const float NormV = std::clamp((Network.Edges[Walk].ParameterUV.V - Box.MinV) / SpanV, 0.0f, 1.0f);
+            Network.Edges[Walk].ParameterUV = { BaseU + NormU * FitU, BaseV + NormV * FitV };
+            Walk = Network.Edges[Walk].NextEdgeIndex;
+        }
+    }
+    Network.LinkOppositeEdges(true);
+}
+
+void SynthesizeDisconnectedSecondaryUvSet(PolygonNetwork& Network)
+{
+    if (Network.Faces.empty() || Network.Edges.empty())
+    {
+        return;
+    }
+    if (Network.HasSecondaryUVSet())
+    {
+        return;
+    }
+
+    Axis3D BMin { 1.0e30f, 1.0e30f, 1.0e30f };
+    Axis3D BMax { -1.0e30f, -1.0e30f, -1.0e30f };
+    for (const Vertex& V : Network.Vertices)
+    {
+        BMin.X = std::min(BMin.X, V.Axes.X);
+        BMin.Y = std::min(BMin.Y, V.Axes.Y);
+        BMin.Z = std::min(BMin.Z, V.Axes.Z);
+        BMax.X = std::max(BMax.X, V.Axes.X);
+        BMax.Y = std::max(BMax.Y, V.Axes.Y);
+        BMax.Z = std::max(BMax.Z, V.Axes.Z);
+    }
+    const float Span = std::max({ 1.0e-4f, BMax.X - BMin.X, BMax.Y - BMin.Y, BMax.Z - BMin.Z });
+
+    uint32_t MaxPart = 0u;
+    for (const Face& F : Network.Faces)
+    {
+        MaxPart = std::max<uint32_t>(MaxPart, F.PartGroupOrdinal);
+    }
+    const uint32_t PartCount  = std::min(8u, MaxPart + 1u);
+    const uint32_t TotalTiles = PartCount * 6u;
+    const uint32_t Cols       = std::max(2u, static_cast<uint32_t>(std::ceil(std::sqrt(static_cast<double>(TotalTiles)))));
+    const uint32_t Rows       = (TotalTiles + Cols - 1u) / Cols;
+    const float    CellW      = 1.0f / static_cast<float>(Cols);
+    const float    CellH      = 1.0f / static_cast<float>(Rows);
+    const float    PadW       = CellW * 0.08f;
+    const float    PadH       = CellH * 0.08f;
+
+    Network.SecondaryCornerUVs.assign(Network.Edges.size(), UVAxes{ 0.5f, 0.5f });
+
+    for (const Face& F : Network.Faces)
+    {
+        if (F.BoundaryLoopEdgeIndex == InvalidNetworkIndex || F.CornerCount < 3u)
+        {
+            continue;
+        }
+        const Axis3D GN = SafeNormalize(F.GeometricNormal);
+        const float Ax = std::fabs(GN.X);
+        const float Ay = std::fabs(GN.Y);
+        const float Az = std::fabs(GN.Z);
+
+        uint32_t AxisOctant = 0u;
+        if (Ax >= Ay && Ax >= Az)      AxisOctant = (GN.X >= 0.0f) ? 0u : 1u;
+        else if (Ay >= Ax && Ay >= Az) AxisOctant = (GN.Y >= 0.0f) ? 2u : 3u;
+        else                           AxisOctant = (GN.Z >= 0.0f) ? 4u : 5u;
+
+        const uint32_t ClampedPart = std::min(PartCount - 1u, static_cast<uint32_t>(F.PartGroupOrdinal));
+        const uint32_t TileIdx     = ClampedPart * 6u + AxisOctant;
+        const float    BaseU       = static_cast<float>(TileIdx % Cols) * CellW + PadW;
+        const float    BaseV       = static_cast<float>(TileIdx / Cols) * CellH + PadH;
+        const float    InnerW      = std::max(1.0e-4f, CellW - 2.0f * PadW);
+        const float    InnerH      = std::max(1.0e-4f, CellH - 2.0f * PadH);
+
+        uint32_t Walk = F.BoundaryLoopEdgeIndex;
+        for (uint16_t Step = 0u; Step < F.CornerCount && Walk < Network.Edges.size(); ++Step)
+        {
+            const Axis3D P = Network.Vertices[Network.Edges[Walk].OriginVertexIndex].Axes;
+            const Axis3D Q = {
+                std::clamp((P.X - BMin.X) / Span, 0.0f, 1.0f),
+                std::clamp((P.Y - BMin.Y) / Span, 0.0f, 1.0f),
+                std::clamp((P.Z - BMin.Z) / Span, 0.0f, 1.0f),
+            };
+            float LocalU = 0.0f;
+            float LocalV = 0.0f;
+            switch (AxisOctant)
+            {
+                case 0u: LocalU = Q.Y;        LocalV = Q.Z;        break;
+                case 1u: LocalU = 1.0f - Q.Y; LocalV = Q.Z;        break;
+                case 2u: LocalU = 1.0f - Q.X; LocalV = Q.Z;        break;
+                case 3u: LocalU = Q.X;        LocalV = Q.Z;        break;
+                case 4u: LocalU = Q.X;        LocalV = Q.Y;        break;
+                default: LocalU = Q.X;        LocalV = 1.0f - Q.Y; break;
+            }
+            // Intentional 90-degree chart orientation alternation on odd octants to prove camera-projection rotational invariance across disconnected UV1 islands
+            if ((AxisOctant & 1u) != 0u)
+            {
+                std::swap(LocalU, LocalV);
+            }
+            Network.SecondaryCornerUVs[Walk] = {
+                BaseU + LocalU * InnerW,
+                BaseV + LocalV * InnerH,
+            };
+            Walk = Network.Edges[Walk].NextEdgeIndex;
+        }
+    }
 }
 
 void AppendSculptedBox(
@@ -650,6 +882,7 @@ void NormalizeNetworkToStudioPedestal(PolygonNetwork& Network)
 
     std::vector<Axis3D> TempPositions;
     std::vector<UVAxes> TempUVs;
+    std::vector<UVAxes> TempUV1s;
     std::unordered_map<std::string, uint16_t> PartIndexByName;
     uint16_t ActivePartOrdinal = 0u;
 
@@ -673,6 +906,12 @@ void NormalizeNetworkToStudioPedestal(PolygonNetwork& Network)
             Iss >> U >> V;
             TempUVs.push_back({ U, V });
         }
+        else if (Tag == "vt1")
+        {
+            float U1 = 0.0f, V1 = 0.0f;
+            Iss >> U1 >> V1;
+            TempUV1s.push_back({ U1, V1 });
+        }
         else if (Tag == "g" || Tag == "o" || Tag == "usemtl")
         {
             std::string Name;
@@ -695,6 +934,7 @@ void NormalizeNetworkToStudioPedestal(PolygonNetwork& Network)
         {
             std::vector<uint32_t> FaceVerts;
             std::vector<UVAxes>   FaceUVs;
+            std::vector<UVAxes>   FaceUV1s;
             std::string Token;
             while (Iss >> Token)
             {
@@ -729,7 +969,8 @@ void NormalizeNetworkToStudioPedestal(PolygonNetwork& Network)
                     (void)OutNetwork.AppendVertex(TempPositions[OutNetwork.Vertices.size()]);
                 }
                 FaceVerts.push_back(static_cast<uint32_t>(ResolvedP));
-                UVAxes CornerUV { 0.5f, 0.5f };
+                UVAxes CornerUV  { 0.5f, 0.5f };
+                UVAxes CornerUV1 { 0.5f, 0.5f };
                 if (TIdx != 0)
                 {
                     const int ResolvedT = (TIdx < 0) ? (static_cast<int>(TempUVs.size()) + TIdx) : (TIdx - 1);
@@ -737,12 +978,22 @@ void NormalizeNetworkToStudioPedestal(PolygonNetwork& Network)
                     {
                         CornerUV = TempUVs[static_cast<std::size_t>(ResolvedT)];
                     }
+                    const int ResolvedT1 = (TIdx < 0) ? (static_cast<int>(TempUV1s.size()) + TIdx) : (TIdx - 1);
+                    if (ResolvedT1 >= 0 && ResolvedT1 < static_cast<int>(TempUV1s.size()))
+                    {
+                        CornerUV1 = TempUV1s[static_cast<std::size_t>(ResolvedT1)];
+                    }
                 }
                 FaceUVs.push_back(CornerUV);
+                FaceUV1s.push_back(CornerUV1);
             }
             if (FaceVerts.size() >= 3u)
             {
-                (void)OutNetwork.AppendFace(FaceVerts, FaceUVs, {}, ActivePartOrdinal, ActivePartOrdinal);
+                const uint32_t NewFace = OutNetwork.AppendFace(FaceVerts, FaceUVs, {}, ActivePartOrdinal, ActivePartOrdinal);
+                if (!TempUV1s.empty() && NewFace != InvalidNetworkIndex)
+                {
+                    OutNetwork.AssignSecondaryCornerUVLoop(NewFace, FaceUV1s);
+                }
             }
         }
     }
@@ -865,12 +1116,30 @@ void ExtractNetworkTriangulation(
     std::vector<GpuBakeTriangle>*      OutRichTris,
     std::vector<SpatialAcceleration::RayTrianglePrimitive>* OutBvhPrims,
     std::vector<Axis3D>*               OutFlatPositions,
-    uint32_t&                          OutTriCount)
+    uint32_t&                          OutTriCount,
+    bool                               UseSecondaryUvChannel = false)
 {
-    // Compute MikkTSpace-style area/angle weighted vertex tangent & bitangent sums keyed per vertex
-    const std::size_t VertexCount = Network.Vertices.size();
-    std::vector<Axis3D> AccumTangent(VertexCount, Axis3D{ 0.0f, 0.0f, 0.0f });
-    std::vector<Axis3D> AccumBitangent(VertexCount, Axis3D{ 0.0f, 0.0f, 0.0f });
+    // Compute MikkTSpace-style area-weighted vertex tangent & bitangent sums keyed per (VertexIndex, IslandOrdinal)
+    // so tangents NEVER cancel out or average across disconnected UV seams!
+    struct SeamVertexKey
+    {
+        uint32_t VertexIdx = 0u;
+        uint32_t IslandIdx = 0u;
+        bool operator==(const SeamVertexKey&) const noexcept = default;
+    };
+    struct SeamVertexHash
+    {
+        std::size_t operator()(const SeamVertexKey& Key) const noexcept
+        {
+            return (static_cast<std::size_t>(Key.VertexIdx) * 2654435761ull) ^
+                   (static_cast<std::size_t>(Key.IslandIdx) * 40503ull);
+        }
+    };
+    std::unordered_map<SeamVertexKey, Axis3D, SeamVertexHash> AccumTangent;
+    std::unordered_map<SeamVertexKey, Axis3D, SeamVertexHash> AccumBitangent;
+    AccumTangent.reserve(Network.Vertices.size() * 2u);
+    AccumBitangent.reserve(Network.Vertices.size() * 2u);
+    const bool ReadSecondary = UseSecondaryUvChannel && Network.HasSecondaryUVSet();
 
     struct RawTriangle
     {
@@ -896,7 +1165,8 @@ void ExtractNetworkTriangulation(
         for (uint16_t Step = 0u; Step < F.CornerCount && Walk < Network.Edges.size(); ++Step)
         {
             const DirectedEdge& E = Network.Edges[Walk];
-            Loop.push_back({ E.OriginVertexIndex, E.ParameterUV });
+            const UVAxes ChosenUv = ReadSecondary ? Network.SecondaryCornerUVs[Walk] : E.ParameterUV;
+            Loop.push_back({ E.OriginVertexIndex, ChosenUv });
             Walk = E.NextEdgeIndex;
         }
         const uint32_t Island = (FaceIdx < FaceToIsland.size()) ? FaceToIsland[FaceIdx] : 0u;
@@ -939,8 +1209,9 @@ void ExtractNetworkTriangulation(
                 };
                 for (int K = 0; K < 3; ++K)
                 {
-                    AccumTangent[RT.V[K]]   = AccumTangent[RT.V[K]] + Tang;
-                    AccumBitangent[RT.V[K]] = AccumBitangent[RT.V[K]] + Bitan;
+                    const SeamVertexKey Key { RT.V[K], Island };
+                    AccumTangent[Key]   = AccumTangent[Key] + Tang;
+                    AccumBitangent[Key] = AccumBitangent[Key] + Bitan;
                 }
             }
         }
@@ -980,11 +1251,15 @@ void ExtractNetworkTriangulation(
             Axis3D FallbackB {};
             BuildFrisvadOrtho(VN, FallbackT, FallbackB);
 
-            const Axis3D RawT = AccumTangent[VIdx];
+            const SeamVertexKey SeamKey { VIdx, RT.IslandOrdinal };
+            const auto TangIt  = AccumTangent.find(SeamKey);
+            const auto BitanIt = AccumBitangent.find(SeamKey);
+            const Axis3D RawT  = (TangIt  != AccumTangent.end())   ? TangIt->second  : Axis3D{};
+            const Axis3D RawB  = (BitanIt != AccumBitangent.end()) ? BitanIt->second : Axis3D{};
             const float  NdotT = EvaluateDot(VN, RawT);
             const Axis3D OrthoT = SafeNormalize({ RawT.X - VN.X * NdotT, RawT.Y - VN.Y * NdotT, RawT.Z - VN.Z * NdotT }, FallbackT);
             const Axis3D OrthoB = SafeNormalize(EvaluateCross(VN, OrthoT), FallbackB);
-            const float  Handed = (EvaluateDot(EvaluateCross(VN, OrthoT), AccumBitangent[VIdx]) < 0.0f) ? -1.0f : 1.0f;
+            const float  Handed = (EvaluateDot(EvaluateCross(VN, OrthoT), RawB) < 0.0f) ? -1.0f : 1.0f;
 
             GpuLowSurfaceVertex GV {};
             GV.Position[0]     = Pos.X;
@@ -1117,9 +1392,26 @@ bool StudyGeometryBuilder::ImportPolygonNetworkFromFile(
     {
         Loaded = ParseStlFile(FilePath, OutNetwork, OutDiagnostic);
     }
+    else if (Ext == ".gltf" || Ext == ".glb" || Ext == ".ply" || Ext == ".facet")
+    {
+        ConstructedSampleAsset ImportedAsset {};
+        std::string InterchangeDiag {};
+        Loaded = Interchange::GeometryInterchange::ImportAssetFromFile(FilePath, ImportedAsset, InterchangeDiag);
+        if (Loaded)
+        {
+            OutNetwork = std::move(ImportedAsset.Network);
+        }
+        else if (OutDiagnostic != nullptr)
+        {
+            *OutDiagnostic = InterchangeDiag;
+        }
+    }
     else
     {
-        if (OutDiagnostic != nullptr) *OutDiagnostic = "Unsupported study format (use .obj or .stl): " + FilePath.string();
+        if (OutDiagnostic != nullptr)
+        {
+            *OutDiagnostic = "Unsupported study format (use .obj, .stl, .gltf, .glb, or .ply): " + FilePath.string();
+        }
         return false;
     }
 
@@ -1135,6 +1427,8 @@ bool StudyGeometryBuilder::ImportPolygonNetworkFromFile(
     OutNetwork.RecomputeNormals();
     OutNetwork.LinkOppositeEdges(true);
     AssignBoxAutoUVsIfDegenerate(OutNetwork);
+    IsolateOverlappingPartUvTiles(OutNetwork);
+    SynthesizeDisconnectedSecondaryUvSet(OutNetwork);
     OutNetwork.RecomputeNormals();
     return true;
 }
@@ -1150,6 +1444,7 @@ PreparedStudyPair StudyGeometryBuilder::PrepareFromPolygonNetworks(
     LowNetwork.LinkOppositeEdges(true);
     LowNetwork.RecomputeNormals();
     AssignBoxAutoUVsIfDegenerate(LowNetwork);
+    SynthesizeDisconnectedSecondaryUvSet(LowNetwork);
 
     HighNetwork.LinkOppositeEdges(true);
     HighNetwork.RecomputeNormals();
@@ -1168,6 +1463,35 @@ PreparedStudyPair StudyGeometryBuilder::PrepareFromPolygonNetworks(
         }
     }
     Result.UvIslandCount = static_cast<uint32_t>(std::max<std::size_t>(1u, LowIslands.size()));
+
+    // Secondary UV1 (TEXCOORD_1 / multi-island chart layout) seam-bounded flood-fill
+    std::vector<uint32_t> LowFaceToIslandUv1(LowNetwork.Faces.size(), 0u);
+    if (LowNetwork.HasSecondaryUVSet())
+    {
+        PolygonNetwork SecondaryProbe = LowNetwork;
+        for (std::size_t E = 0u; E < SecondaryProbe.Edges.size(); ++E)
+        {
+            SecondaryProbe.Edges[E].ParameterUV = SecondaryProbe.SecondaryCornerUVs[E];
+        }
+        SecondaryProbe.LinkOppositeEdges(true);
+        const std::vector<ExtractedUVIsland> Uv1Islands = ExtractSeamBoundedIslands(SecondaryProbe);
+        for (const ExtractedUVIsland& Isl : Uv1Islands)
+        {
+            for (uint32_t FIdx : Isl.FaceIndices)
+            {
+                if (FIdx < LowFaceToIslandUv1.size())
+                {
+                    LowFaceToIslandUv1[FIdx] = Isl.IslandOrdinal;
+                }
+            }
+        }
+        Result.Uv1IslandCount = static_cast<uint32_t>(std::max<std::size_t>(1u, Uv1Islands.size()));
+    }
+    else
+    {
+        LowFaceToIslandUv1    = LowFaceToIsland;
+        Result.Uv1IslandCount = Result.UvIslandCount;
+    }
 
     std::vector<uint32_t> HighFaceToIsland(HighNetwork.Faces.size(), 0u);
     uint16_t MaxPart = 0u;
@@ -1188,7 +1512,19 @@ PreparedStudyPair StudyGeometryBuilder::PrepareFromPolygonNetworks(
         nullptr,
         nullptr,
         nullptr,
-        Result.LowTriangleCount);
+        Result.LowTriangleCount,
+        false);
+
+    uint32_t Uv1TriCount = 0u;
+    ExtractNetworkTriangulation(
+        LowNetwork,
+        LowFaceToIslandUv1,
+        Result.LowSurfaceVerticesUv1,
+        nullptr,
+        nullptr,
+        nullptr,
+        Uv1TriCount,
+        true);
 
     ExtractNetworkTriangulation(
         HighNetwork,

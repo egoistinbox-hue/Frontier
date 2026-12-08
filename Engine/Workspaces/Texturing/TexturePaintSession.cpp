@@ -242,10 +242,146 @@ void InitializeDefaultLayerChannels(PaintLayerEntry& Layer) noexcept
     float Ty = A.TangentY + (B.TangentY - A.TangentY) * T;
     float Tz = A.TangentZ + (B.TangentZ - A.TangentZ) * T;
     const float TLen = std::max(1.0e-5f, std::sqrt(Tx * Tx + Ty * Ty + Tz * Tz));
-    Out.TangentX = Tx / TLen;
-    Out.TangentY = Ty / TLen;
-    Out.TangentZ = Tz / TLen;
+    Out.TangentX       = Tx / TLen;
+    Out.TangentY       = Ty / TLen;
+    Out.TangentZ       = Tz / TLen;
+    Out.ScreenNormX    = A.ScreenNormX + (B.ScreenNormX - A.ScreenNormX) * T;
+    Out.ScreenNormY    = A.ScreenNormY + (B.ScreenNormY - A.ScreenNormY) * T;
+    Out.FromThreeDView = A.FromThreeDView || B.FromThreeDView;
     return Out;
+}
+
+struct EvaluatedCameraProjectionFrame
+{
+    Mathematics::Axis3D Eye        {};
+    Mathematics::Axis3D Right      {};
+    Mathematics::Axis3D Up         {};
+    Mathematics::Axis3D Forward    {};
+    float               TanHalfFov = 0.378868f; // tan(41.5 deg * 0.5)
+    float               Aspect     = 1.333333f;
+    uint32_t            ViewW      = 1024u;
+    uint32_t            ViewH      = 768u;
+};
+
+[[nodiscard]] EvaluatedCameraProjectionFrame EvaluateSessionCameraProjection(
+    const TexturePaintSession&                            Session,
+    const GeometricRaster::VulkanTexturePaintRasterizer* Rasterizer) noexcept
+{
+    EvaluatedCameraProjectionFrame Frame {};
+    if (Rasterizer != nullptr)
+    {
+        Frame.ViewW = std::max(128u, Rasterizer->QuerySpatialWidthPx());
+        Frame.ViewH = std::max(128u, Rasterizer->QuerySpatialHeightPx());
+    }
+    Frame.Aspect     = static_cast<float>(Frame.ViewW) / static_cast<float>(Frame.ViewH);
+    Frame.TanHalfFov = std::tan(41.5f * 0.5f * Frontier::Constants::DegToRadFloat);
+
+    const Mathematics::Axis3D Pivot { Session.CameraPivotX, Session.CameraPivotY, Session.CameraPivotZ };
+    const Mathematics::WorldCoordinateBasis Basis = Mathematics::WorldCoordinateBasis::RightHandedZUp;
+    Frame.Eye = Pivot + Mathematics::EvaluateOrbitOffsetFromAngles(
+        Session.CameraDistanceMeters, Session.CameraYawRadians, Session.CameraPitchRadians, Basis);
+    Mathematics::EvaluateOrthonormalCameraBasis(Frame.Eye, Pivot, Basis, Frame.Right, Frame.Up, Frame.Forward);
+    return Frame;
+}
+
+void PopulateDabCameraProjection(
+    PaintStrokeDabSpec&                  Dab,
+    const EvaluatedCameraProjectionFrame& Cam,
+    const PaintBrushProfile&             Brush,
+    float                                PixelRadius,
+    float                                ScreenNormX,
+    float                                ScreenNormY,
+    bool                                 UseExplicitScreenCenter) noexcept
+{
+    Dab.CameraEyeX            = Cam.Eye.X;
+    Dab.CameraEyeY            = Cam.Eye.Y;
+    Dab.CameraEyeZ            = Cam.Eye.Z;
+    Dab.CameraRightX          = Cam.Right.X;
+    Dab.CameraRightY          = Cam.Right.Y;
+    Dab.CameraRightZ          = Cam.Right.Z;
+    Dab.CameraUpX             = Cam.Up.X;
+    Dab.CameraUpY             = Cam.Up.Y;
+    Dab.CameraUpZ             = Cam.Up.Z;
+    Dab.CameraForwardX        = Cam.Forward.X;
+    Dab.CameraForwardY        = Cam.Forward.Y;
+    Dab.CameraForwardZ        = Cam.Forward.Z;
+    Dab.CameraTanHalfFov      = Cam.TanHalfFov;
+    Dab.CameraAspect          = Cam.Aspect;
+    Dab.ViewportWidthPx       = Cam.ViewW;
+    Dab.ViewportHeightPx      = Cam.ViewH;
+    Dab.HasCameraProjection   = true;
+    Dab.DepthOcclusionEnabled = Brush.CameraOcclusionEnabled;
+
+    const float ClampedRadiusPx = std::clamp(PixelRadius, 2.0f, 384.0f);
+    Dab.ScreenHalfSpanNormX = ClampedRadiusPx / static_cast<float>(Cam.ViewW);
+    Dab.ScreenHalfSpanNormY = ClampedRadiusPx / static_cast<float>(Cam.ViewH);
+
+    if (UseExplicitScreenCenter)
+    {
+        Dab.ScreenCenterNormX = ScreenNormX;
+        Dab.ScreenCenterNormY = ScreenNormY;
+    }
+    else
+    {
+        const float Rx = Dab.WorldX - Cam.Eye.X;
+        const float Ry = Dab.WorldY - Cam.Eye.Y;
+        const float Rz = Dab.WorldZ - Cam.Eye.Z;
+        const float Cz = std::max(0.05f, Rx * Cam.Forward.X + Ry * Cam.Forward.Y + Rz * Cam.Forward.Z);
+        const float Cx = Rx * Cam.Right.X + Ry * Cam.Right.Y + Rz * Cam.Right.Z;
+        const float Cy = Rx * Cam.Up.X    + Ry * Cam.Up.Y    + Rz * Cam.Up.Z;
+        Dab.ScreenCenterNormX = 0.5f + 0.5f * (Cx / (Cz * Cam.Aspect * Cam.TanHalfFov));
+        Dab.ScreenCenterNormY = 0.5f - 0.5f * (Cy / (Cz * Cam.TanHalfFov));
+    }
+}
+
+void PopulateStampCameraProjection(
+    PaintStampPlacement&                 St,
+    const EvaluatedCameraProjectionFrame& Cam,
+    const PaintBrushProfile&             Brush,
+    float                                ScreenNormX,
+    float                                ScreenNormY,
+    bool                                 UseExplicitScreenCenter) noexcept
+{
+    St.CameraEyeX            = Cam.Eye.X;
+    St.CameraEyeY            = Cam.Eye.Y;
+    St.CameraEyeZ            = Cam.Eye.Z;
+    St.CameraRightX          = Cam.Right.X;
+    St.CameraRightY          = Cam.Right.Y;
+    St.CameraRightZ          = Cam.Right.Z;
+    St.CameraUpX             = Cam.Up.X;
+    St.CameraUpY             = Cam.Up.Y;
+    St.CameraUpZ             = Cam.Up.Z;
+    St.CameraForwardX        = Cam.Forward.X;
+    St.CameraForwardY        = Cam.Forward.Y;
+    St.CameraForwardZ        = Cam.Forward.Z;
+    St.CameraTanHalfFov      = Cam.TanHalfFov;
+    St.CameraAspect          = Cam.Aspect;
+    St.ViewportWidthPx       = Cam.ViewW;
+    St.ViewportHeightPx      = Cam.ViewH;
+    St.HasCameraProjection   = true;
+    St.DepthOcclusionEnabled = Brush.CameraOcclusionEnabled;
+
+    const float MinDim      = static_cast<float>(std::min(Cam.ViewW, Cam.ViewH));
+    const float HalfSizePx  = std::max(6.0f, St.Scale * 0.28f * MinDim);
+    St.ScreenHalfSpanNormX  = HalfSizePx / static_cast<float>(Cam.ViewW);
+    St.ScreenHalfSpanNormY  = HalfSizePx / static_cast<float>(Cam.ViewH);
+
+    if (UseExplicitScreenCenter)
+    {
+        St.ScreenCenterNormX = ScreenNormX;
+        St.ScreenCenterNormY = ScreenNormY;
+    }
+    else
+    {
+        const float Rx = St.WorldX - Cam.Eye.X;
+        const float Ry = St.WorldY - Cam.Eye.Y;
+        const float Rz = St.WorldZ - Cam.Eye.Z;
+        const float Cz = std::max(0.05f, Rx * Cam.Forward.X + Ry * Cam.Forward.Y + Rz * Cam.Forward.Z);
+        const float Cx = Rx * Cam.Right.X + Ry * Cam.Right.Y + Rz * Cam.Right.Z;
+        const float Cy = Rx * Cam.Up.X    + Ry * Cam.Up.Y    + Rz * Cam.Up.Z;
+        St.ScreenCenterNormX = 0.5f + 0.5f * (Cx / (Cz * Cam.Aspect * Cam.TanHalfFov));
+        St.ScreenCenterNormY = 0.5f - 0.5f * (Cy / (Cz * Cam.TanHalfFov));
+    }
 }
 
 [[nodiscard]] PaintStrokeDabSpec ConstructStrokeDabFromBrush(
@@ -646,7 +782,7 @@ void TexturePaintSession::PushUndoSnapshot() noexcept
     {
         UndoHistory.erase(UndoHistory.begin());
     }
-    UndoHistory.push_back(PaintDocumentSnapshot{ Layers, SelectedLayerId, NextLayerId, ResolutionPx });
+    UndoHistory.push_back(PaintDocumentSnapshot{ Layers, SelectedLayerId, NextLayerId, ResolutionPx, ActiveUvSetIndex });
     RedoHistory.clear();
 }
 
@@ -656,14 +792,15 @@ bool TexturePaintSession::ApplyUndo() noexcept
     {
         return false;
     }
-    RedoHistory.push_back(PaintDocumentSnapshot{ Layers, SelectedLayerId, NextLayerId, ResolutionPx });
+    RedoHistory.push_back(PaintDocumentSnapshot{ Layers, SelectedLayerId, NextLayerId, ResolutionPx, ActiveUvSetIndex });
     PaintDocumentSnapshot Prev = std::move(UndoHistory.back());
     UndoHistory.pop_back();
-    Layers          = std::move(Prev.Layers);
-    SelectedLayerId = Prev.SelectedLayerId;
-    NextLayerId     = Prev.NextLayerId;
-    ResolutionPx    = Prev.ResolutionPx;
-    InspectorStatus = "Undone";
+    Layers           = std::move(Prev.Layers);
+    SelectedLayerId  = Prev.SelectedLayerId;
+    NextLayerId      = Prev.NextLayerId;
+    ResolutionPx     = Prev.ResolutionPx;
+    ActiveUvSetIndex = Prev.ActiveUvSetIndex;
+    InspectorStatus  = "Undone";
     ++UndoEpoch;
     ++ContentRevision;
     return true;
@@ -675,17 +812,53 @@ bool TexturePaintSession::ApplyRedo() noexcept
     {
         return false;
     }
-    UndoHistory.push_back(PaintDocumentSnapshot{ Layers, SelectedLayerId, NextLayerId, ResolutionPx });
+    UndoHistory.push_back(PaintDocumentSnapshot{ Layers, SelectedLayerId, NextLayerId, ResolutionPx, ActiveUvSetIndex });
     PaintDocumentSnapshot Next = std::move(RedoHistory.back());
     RedoHistory.pop_back();
-    Layers          = std::move(Next.Layers);
-    SelectedLayerId = Next.SelectedLayerId;
-    NextLayerId     = Next.NextLayerId;
-    ResolutionPx    = Next.ResolutionPx;
-    InspectorStatus = "Redone";
+    Layers           = std::move(Next.Layers);
+    SelectedLayerId  = Next.SelectedLayerId;
+    NextLayerId      = Next.NextLayerId;
+    ResolutionPx     = Next.ResolutionPx;
+    ActiveUvSetIndex = Next.ActiveUvSetIndex;
+    InspectorStatus  = "Redone";
     ++UndoEpoch;
     ++ContentRevision;
     return true;
+}
+
+void TexturePaintSession::SelectActiveUvSet(uint32_t UvSetOrdinal) noexcept
+{
+    const uint32_t Clamped = (UvSetOrdinal != 0u) ? 1u : 0u;
+    if (ActiveUvSetIndex == Clamped)
+    {
+        return;
+    }
+    PushUndoSnapshot();
+    ActiveUvSetIndex = Clamped;
+    HoverSurfaceHit  = PaintSurfaceHitReading{};
+    StrokeActive     = false;
+    InspectorStatus  = (ActiveUvSetIndex == 1u)
+        ? "UV1 active · non-overlapping disconnected islands"
+        : "UV0 active · primary mesh UV channel";
+    ++UndoEpoch;
+    ++ContentRevision;
+}
+
+void TexturePaintSession::ClearSelectedLayerPaint() noexcept
+{
+    auto* Sel = AccessSelectedLayer();
+    if (Sel == nullptr || Sel->Locked || Sel->Category == PaintLayerCategory::Folder)
+    {
+        return;
+    }
+    PushUndoSnapshot();
+    Sel->StrokeDabs.clear();
+    Sel->Stamps.clear();
+    Sel->FloodFills.clear();
+    Sel->SelectedStampId = 0u;
+    InspectorStatus      = "Layer paint cleared";
+    ++UndoEpoch;
+    ++ContentRevision;
 }
 
 void TexturePaintSession::AddLayer(PaintLayerCategory Category) noexcept
@@ -1101,17 +1274,29 @@ void TexturePaintSession::AddStampToSelectedLayer(bool TextStampMode) noexcept
     Placement.ThreeDProj  = false;
     if (HoverSurfaceHit.Hit)
     {
-        Placement.U        = HoverSurfaceHit.U;
-        Placement.V        = HoverSurfaceHit.V;
-        Placement.WorldX   = HoverSurfaceHit.WorldX;
-        Placement.WorldY   = HoverSurfaceHit.WorldY;
-        Placement.WorldZ   = HoverSurfaceHit.WorldZ;
-        Placement.NormalX  = HoverSurfaceHit.NormalX;
-        Placement.NormalY  = HoverSurfaceHit.NormalY;
-        Placement.NormalZ  = HoverSurfaceHit.NormalZ;
-        Placement.TangentX = HoverSurfaceHit.TangentX;
-        Placement.TangentY = HoverSurfaceHit.TangentY;
-        Placement.TangentZ = HoverSurfaceHit.TangentZ;
+        Placement.U          = HoverSurfaceHit.U;
+        Placement.V          = HoverSurfaceHit.V;
+        Placement.WorldX     = HoverSurfaceHit.WorldX;
+        Placement.WorldY     = HoverSurfaceHit.WorldY;
+        Placement.WorldZ     = HoverSurfaceHit.WorldZ;
+        Placement.NormalX    = HoverSurfaceHit.NormalX;
+        Placement.NormalY    = HoverSurfaceHit.NormalY;
+        Placement.NormalZ    = HoverSurfaceHit.NormalZ;
+        Placement.TangentX   = HoverSurfaceHit.TangentX;
+        Placement.TangentY   = HoverSurfaceHit.TangentY;
+        Placement.TangentZ   = HoverSurfaceHit.TangentZ;
+        Placement.ThreeDProj = HoverSurfaceHit.FromThreeDView && Brush.StampThreeDProj;
+        if (Placement.ThreeDProj)
+        {
+            const EvaluatedCameraProjectionFrame Cam = EvaluateSessionCameraProjection(*this, AttachedGpuRasterizer);
+            PopulateStampCameraProjection(
+                Placement,
+                Cam,
+                Brush,
+                HoverSurfaceHit.ScreenNormX,
+                HoverSurfaceHit.ScreenNormY,
+                true);
+        }
     }
     Sel->Stamps.push_back(std::move(Placement));
     Sel->SelectedStampId = Sel->Stamps.back().Id;
@@ -1249,6 +1434,7 @@ bool TexturePaintSession::CommitActiveCurve3DStroke() noexcept
         return Sample;
     };
 
+    const EvaluatedCameraProjectionFrame CurveCam = EvaluateSessionCameraProjection(*this, AttachedGpuRasterizer);
     const float StepWorld = std::max(0.008f, Brush.SizeMeters * 0.40f * std::max(0.06f, Brush.Spacing) * (static_cast<float>(Brush.PixelRadius) / 26.0f));
     for (std::size_t Seg = 0u; Seg + 1u < Count; ++Seg)
     {
@@ -1259,6 +1445,11 @@ bool TexturePaintSession::CommitActiveCurve3DStroke() noexcept
         const float Dz = B.WorldZ - A.WorldZ;
         const float SegDist = std::sqrt(Dx * Dx + Dy * Dy + Dz * Dz);
         const uint32_t SubSteps = std::clamp(static_cast<uint32_t>(std::ceil(SegDist / StepWorld)), 4u, 96u);
+        const float dSx = (B.ScreenNormX - A.ScreenNormX) * static_cast<float>(CurveCam.ViewW);
+        const float dSy = (B.ScreenNormY - A.ScreenNormY) * static_cast<float>(CurveCam.ViewH);
+        const float SegAngleRad = (dSx * dSx + dSy * dSy > 1.0e-4f)
+            ? std::atan2(dSy, dSx)
+            : std::atan2(B.V - A.V, B.U - A.U);
         for (uint32_t S = 0u; S <= SubSteps; ++S)
         {
             if (Seg > 0u && S == 0u)
@@ -1267,13 +1458,12 @@ bool TexturePaintSession::CommitActiveCurve3DStroke() noexcept
             }
             const float LocalT = static_cast<float>(S) / static_cast<float>(SubSteps);
             const PaintSurfaceHitReading SampleHit = EvalCatmullRom(Seg, LocalT);
-            const float AngleRad = std::atan2(B.V - A.V, B.U - A.U);
             PaintStrokeDabSpec Dab = ConstructStrokeDabFromBrush(
                 Brush,
                 SampleHit,
                 false,
                 true,
-                AngleRad,
+                SegAngleRad,
                 GeometryCache->StrokeDabSequenceCounter++);
 
             // Apply smooth endpoint taper
@@ -1282,6 +1472,14 @@ bool TexturePaintSession::CommitActiveCurve3DStroke() noexcept
             const float TaperFactor    = std::clamp(1.0f - Brush.TaperSize * (1.0f - std::min(1.0f, EndEdge * 2.5f)), 0.18f, 1.0f);
             Dab.RadiusUv    *= TaperFactor;
             Dab.WorldRadius *= TaperFactor;
+            PopulateDabCameraProjection(
+                Dab,
+                CurveCam,
+                Brush,
+                static_cast<float>(Brush.PixelRadius) * TaperFactor,
+                SampleHit.ScreenNormX,
+                SampleHit.ScreenNormY,
+                false);
             if (Brush.TaperOpacity > 0.01f)
             {
                 Dab.Opacity *= std::clamp(1.0f - Brush.TaperOpacity * (1.0f - std::min(1.0f, EndEdge * 2.5f)), 0.10f, 1.0f);
@@ -1392,20 +1590,40 @@ bool TexturePaintSession::ApplyViewportPointerStroke(
     PaintSurfaceHitReading Hit {};
     if (TwoDUvSpace)
     {
-        const float Zoom = std::max(0.15f, UvZoomFraction);
-        const float RawU = (NormX - 0.5f) / Zoom + 0.5f - UvPanOffsetU;
-        const float RawV = (NormY - 0.5f) / Zoom + 0.5f - UvPanOffsetV;
-        if (RawU < 0.0f || RawU > 1.0f || RawV < 0.0f || RawV > 1.0f)
+        float Aspect = 1.0f;
+        if (AttachedGpuRasterizer != nullptr && AttachedGpuRasterizer->QueryUvHeightPx() > 0u)
+        {
+            Aspect = static_cast<float>(std::max(1u, AttachedGpuRasterizer->QueryUvWidthPx())) /
+                     static_cast<float>(std::max(1u, AttachedGpuRasterizer->QueryUvHeightPx()));
+        }
+        const float Zoom    = std::max(0.15f, UvZoomFraction);
+        const float ScaleX  = std::max(1.0f, Aspect);
+        const float ScaleY  = std::max(1.0f, 1.0f / std::max(1.0e-4f, Aspect));
+        const float SampleX = ((NormX - 0.5f) * ScaleX) / Zoom + 0.5f - UvPanOffsetU;
+        const float SampleY = ((NormY - 0.5f) * ScaleY) / Zoom + 0.5f - UvPanOffsetV;
+        if (SampleX < 0.0f || SampleX > 1.0f || SampleY < 0.0f || SampleY > 1.0f)
         {
             return false;
         }
+        const float RawU = SampleX;
+        const float RawV = 1.0f - SampleY; // Canonical mesh V = 1.0 at top of 2D UV canvas (SampleY = 0.0)
         if (AttachedGpuRasterizer != nullptr && AttachedGpuRasterizer->Ready())
         {
             Hit = AttachedGpuRasterizer->QueryUvSurfaceAttributesGpu(RawU, RawV);
+            if (!Hit.Hit && ActiveTool != PaintToolCategory::Move)
+            {
+                return false;
+            }
         }
-        Hit.Hit = true;
-        Hit.U   = std::clamp(RawU, 0.0f, 1.0f);
-        Hit.V   = std::clamp(RawV, 0.0f, 1.0f);
+        else
+        {
+            Hit.Hit = true;
+        }
+        Hit.U              = std::clamp(RawU, 0.0f, 1.0f);
+        Hit.V              = std::clamp(RawV, 0.0f, 1.0f);
+        Hit.ScreenNormX    = NormX;
+        Hit.ScreenNormY    = NormY;
+        Hit.FromThreeDView = false;
     }
     else
     {
@@ -1422,6 +1640,9 @@ bool TexturePaintSession::ApplyViewportPointerStroke(
         {
             return false;
         }
+        Hit.ScreenNormX    = NormX;
+        Hit.ScreenNormY    = NormY;
+        Hit.FromThreeDView = true;
     }
 
     HoverSurfaceHit = Hit;
@@ -1670,6 +1891,11 @@ bool TexturePaintSession::ApplyViewportPointerStroke(
                 Placement.TintColor    = Brush.StampTint;
             }
             Placement.WorldRadius = Placement.Scale * 0.55f;
+            if (Placement.ThreeDProj)
+            {
+                const EvaluatedCameraProjectionFrame Cam = EvaluateSessionCameraProjection(*this, AttachedGpuRasterizer);
+                PopulateStampCameraProjection(Placement, Cam, Brush, Hit.ScreenNormX, Hit.ScreenNormY, true);
+            }
             Sel->Stamps.push_back(std::move(Placement));
             Sel->SelectedStampId = Sel->Stamps.back().Id;
             InspectorStatus      = IsText ? "GPU text stamp projected" : "GPU decal stamp projected";
@@ -1690,6 +1916,11 @@ bool TexturePaintSession::ApplyViewportPointerStroke(
             ActiveSt.TangentX = Hit.TangentX;
             ActiveSt.TangentY = Hit.TangentY;
             ActiveSt.TangentZ = Hit.TangentZ;
+            if (ActiveSt.ThreeDProj && !TwoDUvSpace)
+            {
+                const EvaluatedCameraProjectionFrame Cam = EvaluateSessionCameraProjection(*this, AttachedGpuRasterizer);
+                PopulateStampCameraProjection(ActiveSt, Cam, Brush, Hit.ScreenNormX, Hit.ScreenNormY, true);
+            }
             ++ContentRevision;
             return true;
         }
@@ -1708,55 +1939,107 @@ bool TexturePaintSession::ApplyViewportPointerStroke(
 
     const bool EraserMode      = (ActiveTool == PaintToolCategory::Eraser);
     const bool ThreeDProjected = !TwoDUvSpace;
+    const int32_t BasePxRadius = EraserMode ? Brush.EraserRadius : Brush.PixelRadius;
+    const EvaluatedCameraProjectionFrame StrokeCam = ThreeDProjected
+        ? EvaluateSessionCameraProjection(*this, AttachedGpuRasterizer)
+        : EvaluatedCameraProjectionFrame{};
 
     if (InitialPress || !StrokeActive)
     {
         PushUndoSnapshot();
         StrokeActive      = true;
         PreviousStrokeHit = Hit;
-        Sel->StrokeDabs.push_back(ConstructStrokeDabFromBrush(
+        PaintStrokeDabSpec FirstDab = ConstructStrokeDabFromBrush(
             Brush,
             Hit,
             EraserMode,
             ThreeDProjected,
             0.0f,
-            GeometryCache->StrokeDabSequenceCounter++));
+            GeometryCache->StrokeDabSequenceCounter++);
+        if (ThreeDProjected)
+        {
+            PopulateDabCameraProjection(
+                FirstDab,
+                StrokeCam,
+                Brush,
+                static_cast<float>(BasePxRadius),
+                Hit.ScreenNormX,
+                Hit.ScreenNormY,
+                true);
+        }
+        Sel->StrokeDabs.push_back(FirstDab);
         ++ContentRevision;
         return true;
     }
 
     // Apply stabilizer smoothing toward the incoming GPU surface hit
     const float SmoothAlpha = std::clamp(1.0f - Brush.Stabilizer * 0.78f, 0.15f, 1.0f);
-    const PaintSurfaceHitReading SmoothedHit = InterpolateSurfaceHit(PreviousStrokeHit, Hit, SmoothAlpha);
+    PaintSurfaceHitReading SmoothedHit = InterpolateSurfaceHit(PreviousStrokeHit, Hit, SmoothAlpha);
+    if (ThreeDProjected && AttachedGpuRasterizer != nullptr && AttachedGpuRasterizer->Ready())
+    {
+        const int32_t SmPx = std::clamp(static_cast<int32_t>(SmoothedHit.ScreenNormX * static_cast<float>(StrokeCam.ViewW)), 0, static_cast<int32_t>(StrokeCam.ViewW) - 1);
+        const int32_t SmPy = std::clamp(static_cast<int32_t>(SmoothedHit.ScreenNormY * static_cast<float>(StrokeCam.ViewH)), 0, static_cast<int32_t>(StrokeCam.ViewH) - 1);
+        const PaintSurfaceHitReading PickedSmoothed = AttachedGpuRasterizer->PickSpatialSurfaceGpu(SmPx, SmPy);
+        if (PickedSmoothed.Hit)
+        {
+            const float SavedSx = SmoothedHit.ScreenNormX;
+            const float SavedSy = SmoothedHit.ScreenNormY;
+            SmoothedHit                = PickedSmoothed;
+            SmoothedHit.ScreenNormX    = SavedSx;
+            SmoothedHit.ScreenNormY    = SavedSy;
+            SmoothedHit.FromThreeDView = true;
+        }
+    }
 
-    const int32_t BasePxRadius = EraserMode ? Brush.EraserRadius : Brush.PixelRadius;
-    const float   RadiusUv     = std::clamp(static_cast<float>(BasePxRadius) / 380.0f, 0.004f, 0.35f);
-    const float   WorldRadius  = std::clamp(Brush.SizeMeters * 0.42f * (static_cast<float>(BasePxRadius) / 26.0f), 0.012f, 0.85f);
+    const float RadiusUv = std::clamp(static_cast<float>(BasePxRadius) / 380.0f, 0.004f, 0.35f);
 
     if (ThreeDProjected)
     {
-        const float Dx       = SmoothedHit.WorldX - PreviousStrokeHit.WorldX;
-        const float Dy       = SmoothedHit.WorldY - PreviousStrokeHit.WorldY;
-        const float Dz       = SmoothedHit.WorldZ - PreviousStrokeHit.WorldZ;
-        const float Dist3D   = std::sqrt(Dx * Dx + Dy * Dy + Dz * Dz);
-        const float Step3D   = std::max(0.004f, WorldRadius * std::max(0.06f, Brush.Spacing * 1.6f));
-        if (Dist3D < Step3D * 0.45f)
+        const float dScreenPxX = (SmoothedHit.ScreenNormX - PreviousStrokeHit.ScreenNormX) * static_cast<float>(StrokeCam.ViewW);
+        const float dScreenPxY = (SmoothedHit.ScreenNormY - PreviousStrokeHit.ScreenNormY) * static_cast<float>(StrokeCam.ViewH);
+        const float DistPx     = std::sqrt(dScreenPxX * dScreenPxX + dScreenPxY * dScreenPxY);
+        const float StepPx     = std::max(1.5f, static_cast<float>(BasePxRadius) * std::max(0.08f, Brush.Spacing * 1.4f));
+        if (DistPx < StepPx * 0.45f)
         {
             return false;
         }
-        const uint32_t Steps    = std::clamp(static_cast<uint32_t>(std::ceil(Dist3D / Step3D)), 1u, 32u);
-        const float    AngleRad = std::atan2(SmoothedHit.V - PreviousStrokeHit.V, SmoothedHit.U - PreviousStrokeHit.U);
+        const uint32_t Steps    = std::clamp(static_cast<uint32_t>(std::ceil(DistPx / StepPx)), 1u, 32u);
+        const float    AngleRad = std::atan2(dScreenPxY, dScreenPxX);
         for (uint32_t S = 1u; S <= Steps; ++S)
         {
             const float T = static_cast<float>(S) / static_cast<float>(Steps);
-            const PaintSurfaceHitReading StepHit = InterpolateSurfaceHit(PreviousStrokeHit, SmoothedHit, T);
-            Sel->StrokeDabs.push_back(ConstructStrokeDabFromBrush(
+            PaintSurfaceHitReading StepHit = InterpolateSurfaceHit(PreviousStrokeHit, SmoothedHit, T);
+            if (AttachedGpuRasterizer != nullptr && AttachedGpuRasterizer->Ready())
+            {
+                const int32_t SPx = std::clamp(static_cast<int32_t>(StepHit.ScreenNormX * static_cast<float>(StrokeCam.ViewW)), 0, static_cast<int32_t>(StrokeCam.ViewW) - 1);
+                const int32_t SPy = std::clamp(static_cast<int32_t>(StepHit.ScreenNormY * static_cast<float>(StrokeCam.ViewH)), 0, static_cast<int32_t>(StrokeCam.ViewH) - 1);
+                const PaintSurfaceHitReading PickedStep = AttachedGpuRasterizer->PickSpatialSurfaceGpu(SPx, SPy);
+                if (PickedStep.Hit)
+                {
+                    const float StepSx = StepHit.ScreenNormX;
+                    const float StepSy = StepHit.ScreenNormY;
+                    StepHit                = PickedStep;
+                    StepHit.ScreenNormX    = StepSx;
+                    StepHit.ScreenNormY    = StepSy;
+                    StepHit.FromThreeDView = true;
+                }
+            }
+            PaintStrokeDabSpec Dab = ConstructStrokeDabFromBrush(
                 Brush,
                 StepHit,
                 EraserMode,
                 true,
                 AngleRad,
-                GeometryCache->StrokeDabSequenceCounter++));
+                GeometryCache->StrokeDabSequenceCounter++);
+            PopulateDabCameraProjection(
+                Dab,
+                StrokeCam,
+                Brush,
+                static_cast<float>(BasePxRadius),
+                StepHit.ScreenNormX,
+                StepHit.ScreenNormY,
+                true);
+            Sel->StrokeDabs.push_back(Dab);
         }
     }
     else

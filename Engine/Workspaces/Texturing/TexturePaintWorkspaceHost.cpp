@@ -457,6 +457,7 @@ bool TexturePaintWorkspaceHost::SavePaintSessionSnapshot(
     Out << "FRONTIER_PAINTSPACE_V1\n";
     Out << "DocumentName=" << Session.DocumentName << "\n";
     Out << "ResolutionPx=" << Session.ResolutionPx << "\n";
+    Out << "ActiveUvSetIndex=" << Session.ActiveUvSetIndex << "\n";
     Out << "Study=" << static_cast<uint32_t>(Session.Study) << "\n";
     Out << "CustomStudyMeshPath=" << Session.CustomStudyMeshPath.string() << "\n";
     Out << "Camera=" << Session.CameraYawRadians << " " << Session.CameraPitchRadians << " " << Session.CameraDistanceMeters << "\n";
@@ -537,6 +538,10 @@ bool TexturePaintWorkspaceHost::LoadPaintSessionSnapshot(
         {
             const uint32_t Res = static_cast<uint32_t>(std::strtoul(Line.c_str() + 13u, nullptr, 10));
             if (Res >= 256u && Res <= 4096u) Session.AssignResolution(Res);
+        }
+        else if (Line.starts_with("ActiveUvSetIndex="))
+        {
+            Session.ActiveUvSetIndex = (std::strtoul(Line.c_str() + 17u, nullptr, 10) != 0ul) ? 1u : 0u;
         }
         else if (Line.starts_with("Study="))
         {
@@ -818,7 +823,7 @@ bool TexturePaintWorkspaceHost::IntakeExternalFileDrop(
         return true;
     }
 
-    if (Ext == ".obj" || Ext == ".gltf" || Ext == ".glb")
+    if (Ext == ".obj" || Ext == ".gltf" || Ext == ".glb" || Ext == ".ply" || Ext == ".facet")
     {
         if (ActiveGpuRasterizer == nullptr || !ActiveGpuRasterizer->Ready())
         {

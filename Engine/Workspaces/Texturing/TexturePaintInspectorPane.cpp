@@ -327,7 +327,16 @@ void TexturePaintInspectorPane::Render(
     //======================================================================================================================
     constexpr float FooterH = 28.0f;
     const Rectangle2D BodyViewportR{ Bounds.X, CurY, Bounds.Width, std::max(48.0f, Bounds.Bottom() - FooterH - CurY) };
-    const bool PopupOpen = LayerSwitcherOpen || BlendDropdownOpen || PartDropdownOpen || MaskGenDropdownOpen;
+    const bool PopupOpen = LayerSwitcherOpen || BlendDropdownOpen || PartDropdownOpen || MaskGenDropdownOpen || InspectorContextMenuOpen;
+    if (Input.EscapePressed && InspectorContextMenuOpen)
+    {
+        InspectorContextMenuOpen = false;
+    }
+    if (!PopupOpen && Input.SecondaryReleased && BodyViewportR.Contains(Cursor))
+    {
+        InspectorContextMenuOpen = true;
+        InspectorContextMenuPos  = Cursor;
+    }
 
     if (!PopupOpen && BodyViewportR.Contains(Cursor) && std::abs(Input.WheelDeltaY) > 1.0e-4f)
     {
@@ -1433,6 +1442,78 @@ void TexturePaintInspectorPane::Render(
         if (Pressed && !SheetR.Contains(Cursor) && !PartBtnR.Contains(Cursor))
         {
             PartDropdownOpen = false;
+        }
+    }
+
+    if (InspectorContextMenuOpen)
+    {
+        constexpr float MenuW = 216.0f;
+        constexpr float MenuH = 188.0f;
+        const Rectangle2D MenuR{
+            std::clamp(InspectorContextMenuPos.X, Bounds.X + 6.0f, std::max(Bounds.X + 6.0f, Bounds.Right()  - MenuW - 6.0f)),
+            std::clamp(InspectorContextMenuPos.Y, Bounds.Y + 6.0f, std::max(Bounds.Y + 6.0f, Bounds.Bottom() - MenuH - 6.0f)),
+            MenuW,
+            MenuH
+        };
+        WorkspaceAppearance::AppendOverlayPointerShield(Surface.ToPhysical(MenuR));
+
+        Surface.FillRectangle(MenuR, Theme.NestedSurface, 10.0f);
+        Surface.StrokeRectangle(MenuR, Theme.BorderStrong, 10.0f, 1.0f);
+
+        struct InspMenuAction { const char* Label; uint32_t Code; };
+        const std::array<InspMenuAction, 7u> Actions {{
+            { "Reset Layer Opacity (100%)", 1u },
+            { "Blend Mode: Normal", 2u },
+            { "Blend Mode: Multiply", 3u },
+            { "Blend Mode: Overlay", 4u },
+            { "Enable Primary 4 PBR Channels", 5u },
+            { "Enable All 22 OpenPBR Channels", 6u },
+            { Session->ActiveUvSetIndex == 1u ? "Switch Active UV Set -> UV0" : "Switch Active UV Set -> UV1", 7u },
+        }};
+
+        float My = MenuR.Y + 6.0f;
+        for (const auto& Act : Actions)
+        {
+            const Rectangle2D RowR{ MenuR.X + 5.0f, My, MenuW - 10.0f, 24.0f };
+            const bool Hover = RowR.Contains(Cursor);
+            if (Hover)
+            {
+                Surface.FillRectangle(RowR, Theme.HoverSurface, 6.0f);
+            }
+            WorkspaceAppearance::ConstructTruncatedText(
+                Surface, FontWeightClass::Medium, { RowR.X + 8.0f, RowR.Y + 4.5f }, RowR.Width - 14.0f, 9.0f, Theme.TextPrimary, Act.Label);
+            if (Pressed && Hover)
+            {
+                if (Act.Code == 1u)      { SelLayer->Opacity = 1.0f; Session->MarkContentModified(); }
+                else if (Act.Code == 2u) { SelLayer->BlendMethod = PaintBlendMethod::Normal;   Session->MarkContentModified(); }
+                else if (Act.Code == 3u) { SelLayer->BlendMethod = PaintBlendMethod::Multiply; Session->MarkContentModified(); }
+                else if (Act.Code == 4u) { SelLayer->BlendMethod = PaintBlendMethod::Overlay;  Session->MarkContentModified(); }
+                else if (Act.Code == 5u)
+                {
+                    SelLayer->ActiveChannels.fill(false);
+                    SelLayer->ActiveChannels[static_cast<std::size_t>(PaintSurfaceChannel::Albedo)]    = true;
+                    SelLayer->ActiveChannels[static_cast<std::size_t>(PaintSurfaceChannel::Roughness)] = true;
+                    SelLayer->ActiveChannels[static_cast<std::size_t>(PaintSurfaceChannel::Metalness)] = true;
+                    SelLayer->ActiveChannels[static_cast<std::size_t>(PaintSurfaceChannel::Height)]    = true;
+                    Session->MarkContentModified();
+                }
+                else if (Act.Code == 6u)
+                {
+                    SelLayer->ActiveChannels.fill(true);
+                    Session->MarkContentModified();
+                }
+                else if (Act.Code == 7u)
+                {
+                    Session->SelectActiveUvSet(Session->ActiveUvSetIndex == 1u ? 0u : 1u);
+                }
+                InspectorContextMenuOpen = false;
+                break;
+            }
+            My += 25.0f;
+        }
+        if ((Pressed || Input.SecondaryPressed) && !MenuR.Contains(Cursor))
+        {
+            InspectorContextMenuOpen = false;
         }
     }
 

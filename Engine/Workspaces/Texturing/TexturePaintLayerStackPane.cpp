@@ -482,9 +482,10 @@ void TexturePaintLayerStackPane::Render(
 
         Rectangle2D IconSlotR {};
         const std::string SubtitleStr = Layer.FormatSubtitle();
+        const Rectangle2D RowBounds{ Bounds.X + 8.0f, RowY, Bounds.Width - 16.0f, RowH };
         const OutlinerRowInteraction RowAct = ConstructOutlinerTreeRow(
             Surface,
-            { Bounds.X + 8.0f, RowY, Bounds.Width - 16.0f, RowH },
+            RowBounds,
             DepthLevel,
             HasNested,
             IsExpanded,
@@ -501,9 +502,16 @@ void TexturePaintLayerStackPane::Render(
             Layer.Visible ? 1 : 0,
             Theme,
             Cursor,
-            AllowTreeClicks && Pressed,
-            AllowTreeClicks && Input.DoubleClicked,
+            AllowTreeClicks && !LayerContextMenuOpen && Pressed,
+            AllowTreeClicks && !LayerContextMenuOpen && Input.DoubleClicked,
             &IconSlotR);
+
+        if (AllowTreeClicks && Input.SecondaryReleased && RowBounds.Contains(Cursor))
+        {
+            Session->SelectedLayerId = Layer.Id;
+            LayerContextMenuOpen     = true;
+            LayerContextMenuPos      = Cursor;
+        }
 
         ConstructLayerThumbnailTile(Surface, *Session, Layer, IconSlotR, Theme, GpuRasterizer, LayerStripNativeHandle);
 
@@ -948,6 +956,78 @@ void TexturePaintLayerStackPane::Render(
         if (Pressed && !SheetR.Contains(Cursor) && !FilterBtnR.Contains(Cursor))
         {
             FilterSheetOpen = false;
+        }
+    }
+
+    if (Input.EscapePressed && LayerContextMenuOpen)
+    {
+        LayerContextMenuOpen = false;
+    }
+    if (!LayerContextMenuOpen && Input.SecondaryReleased && Bounds.Contains(Cursor) && !AddLayerSheetOpen && !FooterAddSheetOpen && !FilterSheetOpen)
+    {
+        LayerContextMenuOpen = true;
+        LayerContextMenuPos  = Cursor;
+    }
+
+    if (LayerContextMenuOpen)
+    {
+        constexpr float MenuW = 196.0f;
+        constexpr float MenuH = 238.0f;
+        const Rectangle2D MenuR{
+            std::clamp(LayerContextMenuPos.X, Bounds.X + 6.0f, std::max(Bounds.X + 6.0f, Bounds.Right()  - MenuW - 6.0f)),
+            std::clamp(LayerContextMenuPos.Y, Bounds.Y + 6.0f, std::max(Bounds.Y + 6.0f, Bounds.Bottom() - MenuH - 6.0f)),
+            MenuW,
+            MenuH
+        };
+        WorkspaceAppearance::AppendOverlayPointerShield(Surface.ToPhysical(MenuR));
+
+        Surface.FillRectangle(MenuR, Theme.NestedSurface, 10.0f);
+        Surface.StrokeRectangle(MenuR, Theme.BorderStrong, 10.0f, 1.0f);
+
+        struct LayerMenuAction { const char* Label; uint32_t Code; };
+        constexpr std::array<LayerMenuAction, 9u> Actions {{
+            { "Duplicate Selected Layer", 1u },
+            { "Clear Selected Layer Paint", 2u },
+            { "Toggle Layer Visibility", 3u },
+            { "Toggle / Create Layer Mask", 4u },
+            { "Move Layer Up", 5u },
+            { "Move Layer Down", 6u },
+            { "+ Add Paint Layer", 7u },
+            { "+ Add Fill / Material Layer", 8u },
+            { "Delete Selected Layer", 9u },
+        }};
+
+        float My = MenuR.Y + 6.0f;
+        for (const auto& Act : Actions)
+        {
+            const Rectangle2D RowR{ MenuR.X + 5.0f, My, MenuW - 10.0f, 24.0f };
+            const bool Hover = RowR.Contains(Cursor);
+            if (Hover)
+            {
+                Surface.FillRectangle(RowR, Theme.HoverSurface, 6.0f);
+            }
+            WorkspaceAppearance::ConstructTruncatedText(
+                Surface, FontWeightClass::Medium, { RowR.X + 8.0f, RowR.Y + 4.5f }, RowR.Width - 14.0f, 9.0f,
+                Act.Code == 9u ? ColorRgba{ 245u, 118u, 112u, 255u } : Theme.TextPrimary, Act.Label);
+            if (Pressed && Hover)
+            {
+                if (Act.Code == 1u)      Session->DuplicateSelectedLayer();
+                else if (Act.Code == 2u) Session->ClearSelectedLayerPaint();
+                else if (Act.Code == 3u) { if (auto* L = Session->AccessSelectedLayer()) { L->Visible = !L->Visible; Session->MarkContentModified(); } }
+                else if (Act.Code == 4u) Session->ToggleOrCreateMaskOnSelectedLayer();
+                else if (Act.Code == 5u) (void)Session->MoveSelectedLayerUp();
+                else if (Act.Code == 6u) (void)Session->MoveSelectedLayerDown();
+                else if (Act.Code == 7u) Session->AddLayer(PaintLayerCategory::Paint);
+                else if (Act.Code == 8u) Session->AddLayer(PaintLayerCategory::Material);
+                else if (Act.Code == 9u) Session->DeleteSelectedLayer();
+                LayerContextMenuOpen = false;
+                break;
+            }
+            My += 25.0f;
+        }
+        if ((Pressed || Input.SecondaryPressed) && !MenuR.Contains(Cursor))
+        {
+            LayerContextMenuOpen = false;
         }
     }
 

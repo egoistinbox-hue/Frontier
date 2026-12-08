@@ -752,6 +752,7 @@ namespace
 
     const int PosAccIdx = ExtractJsonIntField(GltfJsonText, "POSITION", -1);
     const int UVAccIdx  = ExtractJsonIntField(GltfJsonText, "TEXCOORD_0", -1);
+    const int UV1AccIdx = ExtractJsonIntField(GltfJsonText, "TEXCOORD_1", -1);
     const int IndAccIdx = ExtractJsonIntField(GltfJsonText, "indices", -1);
 
     int PosCount = 0;
@@ -766,6 +767,10 @@ namespace
     int UVCount = 0;
     int UVType  = 0;
     const uint8_t* UVBytes = ResolveAccessorBytes(UVAccIdx, UVCount, UVType, sizeof(float) * 2u);
+
+    int UV1Count = 0;
+    int UV1Type  = 0;
+    const uint8_t* UV1Bytes = (UV1AccIdx >= 0) ? ResolveAccessorBytes(UV1AccIdx, UV1Count, UV1Type, sizeof(float) * 2u) : nullptr;
 
     // Weld identical 3D positions so UV-split glTF vertices reconstruct a connected half-edge PolygonNetwork
     struct QuantizedPos
@@ -788,9 +793,11 @@ namespace
     std::unordered_map<QuantizedPos, uint32_t, QuantizedHash> WeldedLookup {};
     std::vector<uint32_t>      RemappedVerts(static_cast<std::size_t>(PosCount));
     std::vector<Mathematics::UVAxes> RawUVs(static_cast<std::size_t>(PosCount), { 0.0f, 0.0f });
+    std::vector<Mathematics::UVAxes> RawUV1s(static_cast<std::size_t>(PosCount), { 0.0f, 0.0f });
 
     const float* PosFloats = reinterpret_cast<const float*>(PosBytes);
     const float* UVFloats  = (UVBytes != nullptr && UVType == 5126) ? reinterpret_cast<const float*>(UVBytes) : nullptr;
+    const float* UV1Floats = (UV1Bytes != nullptr && UV1Type == 5126) ? reinterpret_cast<const float*>(UV1Bytes) : nullptr;
 
     for (int Idx = 0; Idx < PosCount; ++Idx)
     {
@@ -832,6 +839,16 @@ namespace
         else
         {
             RawUVs[static_cast<std::size_t>(Idx)] = { P.X * 0.5f + 0.5f, P.Z * 0.5f + 0.5f };
+        }
+
+        if (UV1Floats != nullptr && Idx < UV1Count)
+        {
+            const float U1 = UV1Floats[Idx * 2 + 0];
+            const float V1 = UV1Floats[Idx * 2 + 1];
+            if (std::isfinite(U1) && std::isfinite(V1) && std::abs(U1) <= 100000.0f && std::abs(V1) <= 100000.0f)
+            {
+                RawUV1s[static_cast<std::size_t>(Idx)] = { U1, 1.0f - V1 };
+            }
         }
     }
 
@@ -898,7 +915,12 @@ namespace
             continue;
         }
         const std::array<Mathematics::UVAxes, 3u> LoopUV {{ RawUVs[RawI[0]], RawUVs[RawI[1]], RawUVs[RawI[2]] }};
-        (void)OutAsset.Network.AppendFace(LoopV, LoopUV, {}, ImportedLayer, 0u);
+        const uint32_t AppendedFace = OutAsset.Network.AppendFace(LoopV, LoopUV, {}, ImportedLayer, 0u);
+        if (UV1Floats != nullptr && AppendedFace != GeometrySpace::InvalidNetworkIndex)
+        {
+            const std::array<Mathematics::UVAxes, 3u> LoopUV1 {{ RawUV1s[RawI[0]], RawUV1s[RawI[1]], RawUV1s[RawI[2]] }};
+            OutAsset.Network.AssignSecondaryCornerUVLoop(AppendedFace, LoopUV1);
+        }
     }
 
     if (OutAsset.Network.Faces.empty())

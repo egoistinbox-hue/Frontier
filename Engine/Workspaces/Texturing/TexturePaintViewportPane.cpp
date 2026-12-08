@@ -412,7 +412,11 @@ void TexturePaintViewportPane::Render(
     const Point2D Cursor       { Input.PrimaryPointer.X, Input.PrimaryPointer.Y };
     const bool    Pressed      = Input.PrimaryPointer.Pressed;
     const bool    RightPressed = Input.SecondaryPressed;
-    const bool    PopupOpen    = BrushStudioModalOpen || ResolutionSheetOpen || ViewModeSheetOpen || MoreToolsSheetOpen || SaveSheetOpen;
+    const bool    PopupOpen    = BrushStudioModalOpen || ResolutionSheetOpen || ViewModeSheetOpen || MoreToolsSheetOpen || SaveSheetOpen || ViewportContextMenuOpen;
+    if (Input.EscapePressed && ViewportContextMenuOpen)
+    {
+        ViewportContextMenuOpen = false;
+    }
 
     //======================================================================================================================
     // 1. TOP HEADER BAND 1 (Document Name "Teapot Paint" | RESOLUTION [512 PX v]) — matches cards-paint.png 1:1
@@ -451,10 +455,44 @@ void TexturePaintViewportPane::Render(
     const Rectangle2D ResBtnR{ LeftX, Band1MidY, 74.0f, 26.0f };
     if (ConstructHeaderActionCapsule(Surface, ResBtnR, ControlIcon::Count, ResBtnText, true, ResolutionSheetOpen, Theme, Cursor, Pressed))
     {
-        ResolutionSheetOpen = !ResolutionSheetOpen;
-        ViewModeSheetOpen   = false;
-        MoreToolsSheetOpen  = false;
-        SaveSheetOpen       = false;
+        ResolutionSheetOpen     = !ResolutionSheetOpen;
+        ViewModeSheetOpen       = false;
+        MoreToolsSheetOpen      = false;
+        SaveSheetOpen           = false;
+        ViewportContextMenuOpen = false;
+    }
+    LeftX = ResBtnR.Right() + 12.0f;
+
+    // Dual-UV Channel Selector (UV0 Primary vs UV1 Disconnected Non-Overlapping Islands)
+    WorkspaceAppearance::ConstructWeightedText(
+        Surface, FontWeightClass::Bold, { LeftX, Band1MidY + 7.5f }, 7.6f, Theme.TextFaint, "UV SET");
+    LeftX += 38.0f;
+    constexpr std::array<const char*, 2u> UvSetLabels {{ "UV0", "UV1" }};
+    uint32_t ActiveUvOrd = Session->ActiveUvSetIndex;
+    const Rectangle2D UvSetSegR{ LeftX, Band1MidY + 1.0f, 88.0f, 24.0f };
+    if (ConstructSegmentedCapsuleRow(Surface, UvSetSegR, UvSetLabels.data(), 2u, ActiveUvOrd, Theme, Cursor, Pressed))
+    {
+        Session->SelectActiveUvSet(ActiveUvOrd);
+    }
+    LeftX = UvSetSegR.Right() + 8.0f;
+
+    const char* OccLabel = Session->Brush.CameraOcclusionEnabled ? "Depth Occ ON" : "Depth Occ OFF";
+    const Rectangle2D OccBtnR{ LeftX, Band1MidY, 92.0f, 26.0f };
+    if (ConstructHeaderActionCapsule(Surface, OccBtnR, ControlIcon::Count, OccLabel, false, Session->Brush.CameraOcclusionEnabled, Theme, Cursor, Pressed))
+    {
+        Session->Brush.CameraOcclusionEnabled = !Session->Brush.CameraOcclusionEnabled;
+        Session->InspectorStatus = Session->Brush.CameraOcclusionEnabled
+            ? "Camera depth occlusion enabled"
+            : "Camera through-projection enabled";
+    }
+    LeftX = OccBtnR.Right() + 8.0f;
+
+    if (GpuRasterizer != nullptr && LeftX + 86.0f < Band1R.Right() - 160.0f)
+    {
+        char IslandBadge[40];
+        std::snprintf(IslandBadge, sizeof(IslandBadge), "%u UV islands", GpuRasterizer->QueryActiveMeshUvIslandCount());
+        WorkspaceAppearance::ConstructWeightedText(
+            Surface, FontWeightClass::Medium, { LeftX, Band1MidY + 6.5f }, 8.0f, Theme.TextFaint, IslandBadge);
     }
 
     //======================================================================================================================
@@ -708,9 +746,28 @@ void TexturePaintViewportPane::Render(
             {
                 Session->ZoomCameraByFactor(Input.WheelDeltaY > 0.0f ? 0.91f : 1.10f);
             }
-            if (Input.SecondaryDown)
+            if (Input.SecondaryPressed)
             {
-                Session->OrbitCameraByDelta(-Input.PointerDeltaX * 0.011f, Input.PointerDeltaY * 0.011f);
+                SecondaryPressInCanvas = true;
+                SecondaryDragDistPx    = 0.0f;
+            }
+            if (Input.SecondaryDown && SecondaryPressInCanvas)
+            {
+                SecondaryDragDistPx += std::hypot(Input.PointerDeltaX, Input.PointerDeltaY);
+                if (SecondaryDragDistPx > 4.0f)
+                {
+                    Session->OrbitCameraByDelta(-Input.PointerDeltaX * 0.011f, Input.PointerDeltaY * 0.011f);
+                }
+            }
+            else if (Input.SecondaryReleased && SecondaryPressInCanvas)
+            {
+                if (SecondaryDragDistPx <= 4.0f)
+                {
+                    ViewportContextMenuOpen = true;
+                    ViewportContextMenuPos  = Cursor;
+                }
+                SecondaryPressInCanvas = false;
+                SecondaryDragDistPx    = 0.0f;
             }
             else if (Input.MiddleDown)
             {
@@ -727,7 +784,7 @@ void TexturePaintViewportPane::Render(
                 }
             }
             else if (GpuRasterizer != nullptr && GpuRasterizer->Ready() &&
-                     (std::abs(NormX - LastHoverNormX) > 0.002f || std::abs(NormY - LastHoverNormY) > 0.002f))
+                     (std::abs(NormX - LastHoverNormX) > 0.001f || std::abs(NormY - LastHoverNormY) > 0.001f))
             {
                 LastHoverNormX = NormX;
                 LastHoverNormY = NormY;
@@ -735,7 +792,10 @@ void TexturePaintViewportPane::Render(
                 const uint32_t ViewH = std::max(1u, GpuRasterizer->QuerySpatialHeightPx());
                 const int32_t  Px    = std::clamp(static_cast<int32_t>(NormX * static_cast<float>(ViewW)), 0, static_cast<int32_t>(ViewW) - 1);
                 const int32_t  Py    = std::clamp(static_cast<int32_t>(NormY * static_cast<float>(ViewH)), 0, static_cast<int32_t>(ViewH) - 1);
-                Session->HoverSurfaceHit = GpuRasterizer->PickSpatialSurfaceGpu(Px, Py);
+                Session->HoverSurfaceHit                = GpuRasterizer->PickSpatialSurfaceGpu(Px, Py);
+                Session->HoverSurfaceHit.ScreenNormX    = NormX;
+                Session->HoverSurfaceHit.ScreenNormY    = NormY;
+                Session->HoverSurfaceHit.FromThreeDView = true;
             }
         }
     }
@@ -778,11 +838,16 @@ void TexturePaintViewportPane::Render(
         }
         Surface.StrokeRectangle(LastUvCanvasRect, Theme.BorderSubtle, 10.0f, 1.0f);
 
-        const Rectangle2D UvTagPillR{ LastUvCanvasRect.X + 12.0f, LastUvCanvasRect.Y + 12.0f, 102.0f, 22.0f };
+        const Rectangle2D UvTagPillR{ LastUvCanvasRect.X + 12.0f, LastUvCanvasRect.Y + 12.0f, 128.0f, 22.0f };
         Surface.FillRectangle(UvTagPillR, ColorRgba{ 16u, 17u, 20u, 210u }, 11.0f);
         Surface.StrokeRectangle(UvTagPillR, Theme.BorderSubtle, 11.0f, 1.0f);
         WorkspaceAppearance::ConstructWeightedText(
-            Surface, FontWeightClass::SemiBold, { UvTagPillR.X + 10.0f, UvTagPillR.Y + 4.5f }, 7.8f, Theme.TextMuted, "2D UV ATLAS");
+            Surface,
+            FontWeightClass::SemiBold,
+            { UvTagPillR.X + 10.0f, UvTagPillR.Y + 4.5f },
+            7.8f,
+            Theme.TextMuted,
+            Session->ActiveUvSetIndex == 1u ? "2D UV1 ATLAS (AUTO)" : "2D UV0 ATLAS");
 
         if (!PopupOpen && LastUvCanvasRect.Contains(Cursor))
         {
@@ -792,11 +857,36 @@ void TexturePaintViewportPane::Render(
             {
                 Session->UvZoomFraction = std::clamp(Session->UvZoomFraction * (Input.WheelDeltaY > 0.0f ? 1.12f : 0.89f), 0.35f, 6.0f);
             }
-            if (Input.SecondaryDown || Input.MiddleDown)
+            if (Input.SecondaryPressed)
+            {
+                SecondaryPressInCanvas = true;
+                SecondaryDragDistPx    = 0.0f;
+            }
+            if (Input.SecondaryDown && SecondaryPressInCanvas)
+            {
+                SecondaryDragDistPx += std::hypot(Input.PointerDeltaX, Input.PointerDeltaY);
+                if (SecondaryDragDistPx > 4.0f)
+                {
+                    const float Zoom = std::max(0.2f, Session->UvZoomFraction);
+                    Session->UvPanOffsetU = std::clamp(Session->UvPanOffsetU + Input.PointerDeltaX / (std::max(64.0f, LastUvCanvasRect.Width)  * Zoom), -0.85f, 0.85f);
+                    Session->UvPanOffsetV = std::clamp(Session->UvPanOffsetV + Input.PointerDeltaY / (std::max(64.0f, LastUvCanvasRect.Height) * Zoom), -0.85f, 0.85f);
+                }
+            }
+            else if (Input.SecondaryReleased && SecondaryPressInCanvas)
+            {
+                if (SecondaryDragDistPx <= 4.0f)
+                {
+                    ViewportContextMenuOpen = true;
+                    ViewportContextMenuPos  = Cursor;
+                }
+                SecondaryPressInCanvas = false;
+                SecondaryDragDistPx    = 0.0f;
+            }
+            else if (Input.MiddleDown)
             {
                 const float Zoom = std::max(0.2f, Session->UvZoomFraction);
-                Session->UvPanOffsetU = std::clamp(Session->UvPanOffsetU + Input.PointerDeltaX / ( std::max(64.0f, LastUvCanvasRect.Width)  * Zoom), -0.85f, 0.85f);
-                Session->UvPanOffsetV = std::clamp(Session->UvPanOffsetV + Input.PointerDeltaY / ( std::max(64.0f, LastUvCanvasRect.Height) * Zoom), -0.85f, 0.85f);
+                Session->UvPanOffsetU = std::clamp(Session->UvPanOffsetU + Input.PointerDeltaX / (std::max(64.0f, LastUvCanvasRect.Width)  * Zoom), -0.85f, 0.85f);
+                Session->UvPanOffsetV = std::clamp(Session->UvPanOffsetV + Input.PointerDeltaY / (std::max(64.0f, LastUvCanvasRect.Height) * Zoom), -0.85f, 0.85f);
             }
             else if (Input.PrimaryPointer.Pressed || Input.PrimaryPointer.Down)
             {
@@ -804,12 +894,28 @@ void TexturePaintViewportPane::Render(
             }
             else
             {
-                const float Zoom = std::max(0.15f, Session->UvZoomFraction);
-                const float RawU = (NormX - 0.5f) / Zoom + 0.5f - Session->UvPanOffsetU;
-                const float RawV = (NormY - 0.5f) / Zoom + 0.5f - Session->UvPanOffsetV;
-                Session->HoverSurfaceHit.Hit = (RawU >= 0.0f && RawU <= 1.0f && RawV >= 0.0f && RawV <= 1.0f);
-                Session->HoverSurfaceHit.U   = std::clamp(RawU, 0.0f, 1.0f);
-                Session->HoverSurfaceHit.V   = std::clamp(RawV, 0.0f, 1.0f);
+                const float Aspect  = std::max(1.0f, LastUvCanvasRect.Width) / std::max(1.0f, LastUvCanvasRect.Height);
+                const float Zoom    = std::max(0.15f, Session->UvZoomFraction);
+                const float ScaleX  = std::max(1.0f, Aspect);
+                const float ScaleY  = std::max(1.0f, 1.0f / std::max(1.0e-4f, Aspect));
+                const float SampleX = ((NormX - 0.5f) * ScaleX) / Zoom + 0.5f - Session->UvPanOffsetU;
+                const float SampleY = ((NormY - 0.5f) * ScaleY) / Zoom + 0.5f - Session->UvPanOffsetV;
+                const float RawU    = SampleX;
+                const float RawV    = 1.0f - SampleY;
+                if (SampleX >= 0.0f && SampleX <= 1.0f && SampleY >= 0.0f && SampleY <= 1.0f &&
+                    GpuRasterizer != nullptr && GpuRasterizer->Ready())
+                {
+                    Session->HoverSurfaceHit = GpuRasterizer->QueryUvSurfaceAttributesGpu(RawU, RawV);
+                }
+                else
+                {
+                    Session->HoverSurfaceHit = PaintSurfaceHitReading{};
+                }
+                Session->HoverSurfaceHit.U              = std::clamp(RawU, 0.0f, 1.0f);
+                Session->HoverSurfaceHit.V              = std::clamp(RawV, 0.0f, 1.0f);
+                Session->HoverSurfaceHit.ScreenNormX    = NormX;
+                Session->HoverSurfaceHit.ScreenNormY    = NormY;
+                Session->HoverSurfaceHit.FromThreeDView = false;
             }
         }
     }
@@ -2283,6 +2389,8 @@ void TexturePaintViewportPane::Render(
             (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Roughness", Session->Brush.Roughness, 0.02f, 1.0f, "%.0f%%", 100.0f, Input, Theme);
             ContentY += 48.0f;
             (void)ConstructSliderReadoutRow(Surface, { CPadX, ContentY, CInnerW, 44.0f }, "Metalness", Session->Brush.Metalness, 0.0f, 1.0f, "%.0f%%", 100.0f, Input, Theme);
+            ContentY += 48.0f;
+            (void)ConstructSwitchControlRow(Surface, { CPadX, ContentY, CInnerW, 28.0f }, "Camera Depth Occlusion", Session->Brush.CameraOcclusionEnabled, Theme, Cursor, Pressed);
         }
 
         Surface.PopClip();
@@ -2290,6 +2398,132 @@ void TexturePaintViewportPane::Render(
         if (Pressed && !ModalR.Contains(Cursor))
         {
             BrushStudioModalOpen = false;
+        }
+    }
+
+    //======================================================================================================================
+    // 6. STATIONARY RIGHT-CLICK VIEWPORT CONTEXT MENU (Clamped in-bounds + Pointer Shielded)
+    //======================================================================================================================
+    if (ViewportContextMenuOpen)
+    {
+        constexpr float MenuW = 246.0f;
+        constexpr float MenuH = 342.0f;
+        const Rectangle2D MenuR{
+            std::clamp(ViewportContextMenuPos.X, Bounds.X + 8.0f, std::max(Bounds.X + 8.0f, Bounds.Right()  - MenuW - 8.0f)),
+            std::clamp(ViewportContextMenuPos.Y, Bounds.Y + 8.0f, std::max(Bounds.Y + 8.0f, Bounds.Bottom() - MenuH - 8.0f)),
+            MenuW,
+            MenuH
+        };
+        WorkspaceAppearance::AppendOverlayPointerShield(Surface.ToPhysical(MenuR));
+
+        Surface.FillRectangle(MenuR, Theme.NestedSurface, 10.0f);
+        Surface.StrokeRectangle(MenuR, Theme.BorderStrong, 10.0f, 1.0f);
+
+        float My = MenuR.Y + 8.0f;
+        WorkspaceAppearance::ConstructWeightedText(Surface, FontWeightClass::Bold, { MenuR.X + 10.0f, My }, 7.6f, Theme.TextFaint, "QUICK TOOL");
+        My += 14.0f;
+        constexpr std::array<const char*, 5u> QuickTools {{ "Brush", "Eraser", "Stamp", "Fill", "Sample" }};
+        constexpr std::array<PaintToolCategory, 5u> QuickToolCats {{
+            PaintToolCategory::Brush, PaintToolCategory::Eraser, PaintToolCategory::Stamp, PaintToolCategory::Fill, PaintToolCategory::Sample
+        }};
+        uint32_t ActiveQuickOrd = 99u;
+        for (uint32_t Qi = 0u; Qi < 5u; ++Qi)
+        {
+            if (Session->ActiveTool == QuickToolCats[Qi]) ActiveQuickOrd = Qi;
+        }
+        if (ConstructSegmentedCapsuleRow(Surface, { MenuR.X + 8.0f, My, MenuW - 16.0f, 24.0f }, QuickTools.data(), 5u, ActiveQuickOrd, Theme, Cursor, Pressed))
+        {
+            if (ActiveQuickOrd < 5u)
+            {
+                Session->SelectTool(QuickToolCats[ActiveQuickOrd]);
+            }
+            ViewportContextMenuOpen = false;
+        }
+        My += 30.0f;
+
+        WorkspaceAppearance::ConstructWeightedText(Surface, FontWeightClass::Bold, { MenuR.X + 10.0f, My }, 7.6f, Theme.TextFaint, "RADIUS PRESETS");
+        My += 14.0f;
+        constexpr std::array<const char*, 5u> SizeLabels {{ "8px", "18px", "36px", "64px", "112px" }};
+        constexpr std::array<int32_t, 5u>     SizePxVals {{ 8, 18, 36, 64, 112 }};
+        uint32_t ActiveSizeOrd = 99u;
+        const int32_t CurRad = (Session->ActiveTool == PaintToolCategory::Eraser) ? Session->Brush.EraserRadius : Session->Brush.PixelRadius;
+        for (uint32_t Si = 0u; Si < 5u; ++Si)
+        {
+            if (CurRad == SizePxVals[Si]) ActiveSizeOrd = Si;
+        }
+        if (ConstructSegmentedCapsuleRow(Surface, { MenuR.X + 8.0f, My, MenuW - 16.0f, 22.0f }, SizeLabels.data(), 5u, ActiveSizeOrd, Theme, Cursor, Pressed))
+        {
+            if (ActiveSizeOrd < 5u)
+            {
+                if (Session->ActiveTool == PaintToolCategory::Eraser) Session->Brush.EraserRadius = SizePxVals[ActiveSizeOrd];
+                else                                                  Session->Brush.PixelRadius  = SizePxVals[ActiveSizeOrd];
+                Session->Brush.StampSizePx = SizePxVals[ActiveSizeOrd] * 3;
+            }
+            ViewportContextMenuOpen = false;
+        }
+        My += 28.0f;
+
+        WorkspaceAppearance::ConstructWeightedText(Surface, FontWeightClass::Bold, { MenuR.X + 10.0f, My }, 7.6f, Theme.TextFaint, "OPACITY PRESETS");
+        My += 14.0f;
+        constexpr std::array<const char*, 4u> OpLabels {{ "25%", "50%", "75%", "100%" }};
+        constexpr std::array<float, 4u>       OpVals   {{ 0.25f, 0.50f, 0.75f, 1.00f }};
+        uint32_t ActiveOpOrd = 99u;
+        for (uint32_t Oi = 0u; Oi < 4u; ++Oi)
+        {
+            if (std::fabs(Session->Brush.Opacity - OpVals[Oi]) < 0.03f) ActiveOpOrd = Oi;
+        }
+        if (ConstructSegmentedCapsuleRow(Surface, { MenuR.X + 8.0f, My, MenuW - 16.0f, 22.0f }, OpLabels.data(), 4u, ActiveOpOrd, Theme, Cursor, Pressed))
+        {
+            if (ActiveOpOrd < 4u) Session->Brush.Opacity = OpVals[ActiveOpOrd];
+            ViewportContextMenuOpen = false;
+        }
+        My += 28.0f;
+
+        Surface.StrokeLine({ MenuR.X + 8.0f, My }, { MenuR.Right() - 8.0f, My }, Theme.BorderSubtle, 1.0f);
+        My += 5.0f;
+
+        struct CtxActionRow
+        {
+            const char* Label;
+            uint32_t    Code;
+        };
+        const std::array<CtxActionRow, 7u> CtxRows {{
+            { Session->ActiveUvSetIndex == 1u ? "Switch to UV0 (Primary Mesh UV)" : "Switch to UV1 (Disconnected Auto-Tile)", 1u },
+            { Session->Brush.CameraOcclusionEnabled ? "Camera Depth Occlusion: ON (Click OFF)" : "Camera Depth Occlusion: OFF (Click ON)", 2u },
+            { Session->WireframeOverlay ? "Hide Mesh Wireframe Overlay" : "Show Mesh Wireframe Overlay", 3u },
+            { "Reset Stamp Rotation (0 deg)", 4u },
+            { "Reset 3D Orbit Camera & UV Pan", 5u },
+            { "Clear Selected Layer Paint", 6u },
+            { "Open Brush Studio...", 7u },
+        }};
+        for (const auto& Row : CtxRows)
+        {
+            const Rectangle2D RowR{ MenuR.X + 6.0f, My, MenuW - 12.0f, 23.0f };
+            const bool Hover = RowR.Contains(Cursor);
+            if (Hover)
+            {
+                Surface.FillRectangle(RowR, Theme.HoverSurface, 6.0f);
+            }
+            WorkspaceAppearance::ConstructTruncatedText(
+                Surface, FontWeightClass::Medium, { RowR.X + 8.0f, RowR.Y + 4.0f }, RowR.Width - 14.0f, 9.0f, Theme.TextPrimary, Row.Label);
+            if (Pressed && Hover)
+            {
+                if (Row.Code == 1u)      Session->SelectActiveUvSet(Session->ActiveUvSetIndex == 1u ? 0u : 1u);
+                else if (Row.Code == 2u) Session->Brush.CameraOcclusionEnabled = !Session->Brush.CameraOcclusionEnabled;
+                else if (Row.Code == 3u) Session->WireframeOverlay = !Session->WireframeOverlay;
+                else if (Row.Code == 4u) { Session->Brush.StampRotationDeg = 0.0f; Session->Brush.TipAngleDeg = 0.0f; }
+                else if (Row.Code == 5u) Session->ResetOrbitCamera();
+                else if (Row.Code == 6u) Session->ClearSelectedLayerPaint();
+                else if (Row.Code == 7u) BrushStudioModalOpen = true;
+                ViewportContextMenuOpen = false;
+                break;
+            }
+            My += 24.0f;
+        }
+
+        if ((Pressed || RightPressed) && !MenuR.Contains(Cursor))
+        {
+            ViewportContextMenuOpen = false;
         }
     }
 

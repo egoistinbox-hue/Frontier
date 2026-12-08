@@ -459,13 +459,11 @@ void DilateEntry(uint3 Tid : SV_DispatchThreadID)
         return;
     }
 
-    float4 SumCol = float4(0.0);
-    float4 SumPa  = float4(0.0);
-    float4 SumPb  = float4(0.0);
-    float4 SumPc  = float4(0.0);
-    float4 SumPd  = float4(0.0);
-    float4 SumPe  = float4(0.0);
-    float  Weight = 0.0;
+    // Voronoi nearest-island gutter padding: copy strictly from the closest populated UV surface texel
+    // so narrow inter-island gutters NEVER blend or leak color across disconnected UV islands!
+    int    BestDistSq = 999999;
+    int2   BestCoord  = Coord;
+    bool   FoundNear  = false;
 
     for (int Dy = -2; Dy <= 2; ++Dy)
     {
@@ -482,26 +480,24 @@ void DilateEntry(uint3 Tid : SV_DispatchThreadID)
             }
             if (UvPosMaskTex.Load(int3(NCoord, 0)).w > 0.25)
             {
-                float W = 1.0 / max(1.0, length(float2(Dx, Dy)));
-                SumCol += StackedColor[NCoord] * W;
-                SumPa  += StackedPbrPackA[NCoord] * W;
-                SumPb  += StackedPbrPackB[NCoord] * W;
-                SumPc  += StackedPbrPackC[NCoord] * W;
-                SumPd  += StackedPbrPackD[NCoord] * W;
-                SumPe  += StackedPbrExtra[NCoord] * W;
-                Weight += W;
+                int DistSq = Dx * Dx + Dy * Dy;
+                if (DistSq < BestDistSq)
+                {
+                    BestDistSq = DistSq;
+                    BestCoord  = NCoord;
+                    FoundNear  = true;
+                }
             }
         }
     }
 
-    if (Weight > 1.0e-4)
+    if (FoundNear)
     {
-        float InvW = 1.0 / Weight;
-        StackedColor[Coord]    = float4((SumCol * InvW).rgb, 1.0);
-        StackedPbrPackA[Coord] = SumPa * InvW;
-        StackedPbrPackB[Coord] = SumPb * InvW;
-        StackedPbrPackC[Coord] = SumPc * InvW;
-        StackedPbrPackD[Coord] = SumPd * InvW;
-        StackedPbrExtra[Coord] = SumPe * InvW;
+        StackedColor[Coord]    = float4(StackedColor[BestCoord].rgb, 1.0);
+        StackedPbrPackA[Coord] = StackedPbrPackA[BestCoord];
+        StackedPbrPackB[Coord] = StackedPbrPackB[BestCoord];
+        StackedPbrPackC[Coord] = StackedPbrPackC[BestCoord];
+        StackedPbrPackD[Coord] = StackedPbrPackD[BestCoord];
+        StackedPbrExtra[Coord] = StackedPbrExtra[BestCoord];
     }
 }

@@ -250,28 +250,32 @@ void SpatialEntry(uint3 Tid : SV_DispatchThreadID)
             OutRgb = lerp(OutRgb, float3(0.86, 0.90, 0.98), saturate(WireAlpha * 0.52));
         }
 
-        // 100% GPU Surface-Projected 3D Brush / Eraser / Stamp Live Decal Preview Ring
-        uint ToolPreview = uint(SpatialCfg.CursorUvAndTool.w + 0.5);
-        float CursorRadW = SpatialCfg.CursorWorldPosRadius.w;
+        // 100% GPU Camera-Projected 3D Brush / Eraser / Stamp Live Decal Preview Ring (exact match with StrokeStampCompute!)
+        uint  ToolPreview = uint(SpatialCfg.CursorUvAndTool.w + 0.5);
+        float CursorRadW  = SpatialCfg.CursorWorldPosRadius.w;
         if (ToolPreview > 0u && CursorRadW > 1.0e-4)
         {
-            float3 CurPos  = SpatialCfg.CursorWorldPosRadius.xyz;
-            float3 CurNorm = normalize(SpatialCfg.CursorWorldNormalRot.xyz);
-            float3 DeltaW  = VisPosW.xyz - CurPos;
-            float  DistW   = length(DeltaW);
-            float  Facing  = saturate(dot(GeomN, CurNorm));
+            float3 CurPos     = SpatialCfg.CursorWorldPosRadius.xyz;
+            float3 CurNorm    = normalize(SpatialCfg.CursorWorldNormalRot.xyz);
+            float3 CamEye     = SpatialCfg.CameraEyeLayout.xyz;
+            float3 CamFwd     = normalize(SpatialCfg.CameraForwardBasis.xyz);
+            float  CamFacing  = dot(GeomN, normalize(CamEye - VisPosW.xyz));
+            float  DepthJump  = abs(dot(VisPosW.xyz - CurPos, CamFwd));
+            float  StampAsp   = max(0.15, SpatialCfg.CursorScreenMetrics.w);
+            float  MaxDepth   = max(0.08, CursorRadW * max(1.0, StampAsp) * 1.95);
+            float  HalfRadPx  = max(1.5, SpatialCfg.CursorScreenMetrics.z);
+            float2 ScreenLoc  = (PixelP - SpatialCfg.CursorScreenMetrics.xy) / HalfRadPx;
+            float  ScreenDist = length(float2(ScreenLoc.x / ((ToolPreview == 2u) ? StampAsp : 1.0), ScreenLoc.y));
 
-            if (DistW <= CursorRadW * 1.25 && Facing > 0.05)
+            if (ScreenDist <= 1.25 && CamFacing > 0.06 && dot(GeomN, CurNorm) > -0.25 && DepthJump <= MaxDepth)
             {
-                float RingBand = 1.0 - smoothstep(0.0, max(0.035, CursorRadW * 0.08), abs(DistW - CursorRadW));
-                if (ToolPreview == 2u) // Live GPU Stamp Silhouette Preview right on the 3D surface!
+                float Facing = smoothstep(0.06, 0.26, CamFacing) * (1.0 - smoothstep(MaxDepth * 0.65, MaxDepth, DepthJump));
+                float RingBand = 1.0 - smoothstep(0.0, max(1.6 / HalfRadPx, 0.055), abs(ScreenDist - 1.0));
+                if (ToolPreview == 2u) // Live GPU Camera-Projected Stamp Silhouette Preview right on the 3D surface!
                 {
-                    float3 Axis = (abs(CurNorm.z) < 0.85) ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
-                    float3 CurT = normalize(cross(Axis, CurNorm));
-                    float3 CurB = normalize(cross(CurNorm, CurT));
                     float  Rot  = SpatialCfg.CursorWorldNormalRot.w;
-                    float2 Loc  = float2(dot(DeltaW, CurT), -dot(DeltaW, CurB)) / CursorRadW;
-                    float2 RotP = float2(Loc.x * cos(Rot) + Loc.y * sin(Rot), -Loc.x * sin(Rot) + Loc.y * cos(Rot));
+                    float2 RotP = float2(ScreenLoc.x * cos(Rot) + ScreenLoc.y * sin(Rot), -ScreenLoc.x * sin(Rot) + ScreenLoc.y * cos(Rot));
+                    RotP.x /= StampAsp;
                     uint   StOrd = uint(SpatialCfg.CursorTintShape.a + 0.5);
                     float  PreviewCov = 0.0;
                     if (StOrd == 16u)
@@ -294,7 +298,7 @@ void SpatialEntry(uint3 Tid : SV_DispatchThreadID)
                     {
                         PreviewCov = EvaluateStampPresetGpu(RotP, StOrd, 0x1234u).x;
                     }
-                    OutRgb = lerp(OutRgb, SpatialCfg.CursorTintShape.rgb, PreviewCov * 0.52 * Facing);
+                    OutRgb = lerp(OutRgb, SpatialCfg.CursorTintShape.rgb, PreviewCov * 0.55 * Facing);
                 }
                 float3 RingCol = (ToolPreview == 3u) ? float3(0.96, 0.46, 0.40) : float3(0.95, 0.96, 0.84);
                 OutRgb = lerp(OutRgb, RingCol, RingBand * 0.82 * Facing);

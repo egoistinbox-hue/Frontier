@@ -45,22 +45,32 @@ struct alignas(16) GPUPaintStrokeDab
     float PbrPackB[4]                {};
     float TipAngleRoundGrainErase[4] {};
     float ExtraScalars[4]            {};
+    float CameraEyeProjFlags[4]      {};
+    float CameraRightSpanX[4]        {};
+    float CameraUpSpanY[4]           {};
+    float CameraForwardTanFov[4]     {};
+    float ScreenCenterAspectOcc[4]   {};
 };
-static_assert(sizeof(GPUPaintStrokeDab) == 128u);
+static_assert(sizeof(GPUPaintStrokeDab) == 208u);
 
 struct alignas(16) GPUPaintStampInstance
 {
-    float UvCenterScaleRot[4]   {};
-    float WorldPosProjRadius[4] {};
-    float WorldNormalAspect[4]  {};
-    float WorldTangentHeight[4] {};
-    float TintRgba[4]           {};
-    float PbrPackA[4]           {};
-    float PbrPackB[4]           {};
-    float PbrPackC[4]           {};
-    float ShapeFlagsCustom[4]   {};
+    float UvCenterScaleRot[4]      {};
+    float WorldPosProjRadius[4]    {};
+    float WorldNormalAspect[4]     {};
+    float WorldTangentHeight[4]    {};
+    float TintRgba[4]              {};
+    float PbrPackA[4]              {};
+    float PbrPackB[4]              {};
+    float PbrPackC[4]              {};
+    float ShapeFlagsCustom[4]      {};
+    float CameraEyeProjFlags[4]    {};
+    float CameraRightSpanX[4]      {};
+    float CameraUpSpanY[4]         {};
+    float CameraForwardTanFov[4]   {};
+    float ScreenCenterAspectOcc[4] {};
 };
-static_assert(sizeof(GPUPaintStampInstance) == 144u);
+static_assert(sizeof(GPUPaintStampInstance) == 224u);
 
 struct alignas(16) GPUPaintStrokeDispatchConfig
 {
@@ -118,8 +128,10 @@ struct alignas(16) GPUPaintSpatialResolveConfig
     float    GradScreenPoints[8][4]    {};
     float    GradPointColors[8][4]     {};
     float    CurveScreenPoints[16][4]  {};
+    float    CursorScreenMetrics[4]    {};
+    float    CameraForwardBasis[4]     {};
 };
-static_assert(sizeof(GPUPaintSpatialResolveConfig) == 704u);
+static_assert(sizeof(GPUPaintSpatialResolveConfig) == 736u);
 
 struct alignas(16) GPUPaintThumbnailConfig
 {
@@ -436,7 +448,7 @@ bool VulkanTexturePaintRasterizer::InitializeRasterizer(
     }
 
     // Register all 7 compute kernels
-    const std::array<VkDescriptorType, 13u> StrokeSlots {{
+    const std::array<VkDescriptorType, 15u> StrokeSlots {{
         VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
         VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
         VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
@@ -450,6 +462,8 @@ bool VulkanTexturePaintRasterizer::InitializeRasterizer(
         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+        VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
     }};
     StrokeStampProgram = ComputeEncoder.RegisterProgram(
         ShaderDirectory / "TexturePaintStrokeStampCompute.comp.spv", StrokeSlots, "ComputeEntry");
@@ -1181,6 +1195,7 @@ void VulkanTexturePaintRasterizer::ReleaseSpatialTargets() noexcept
     DeviceInterchange->ReleaseImage2D(SpatialTarget.NormalHandImage);
     DeviceInterchange->ReleaseImage2D(SpatialTarget.TangentHitImage);
     DeviceInterchange->ReleaseImage2D(SpatialTarget.PickImage);
+    SpatialVisibilityValid = false;
     DeviceInterchange->ReleaseImage2D(SpatialTarget.DepthImage);
     DeviceInterchange->ReleaseImage2D(SpatialViewportImage);
     SpatialTarget.WidthPx  = 0u;
@@ -1383,56 +1398,71 @@ bool VulkanTexturePaintRasterizer::ImportStudyMeshFromDisk(
     }
 
     CachedCustomMeshPath = FilePath;
+    CachedStudyAsset     = Workspaces::PaintStudyAsset::Count;
+    CachedUvSetIndex     = UINT32_MAX; // Force EnsureStudyMeshUploaded to upload active UV0 / UV1 vertex stream
     MeshVertexCount      = static_cast<uint32_t>(CachedStudyGeometry.LowSurfaceVertices.size());
     const uint64_t Bytes = CachedStudyGeometry.LowSurfaceVertices.size() * sizeof(Baking::GpuLowSurfaceVertex);
     DeviceInterchange->ReleaseBuffer(MeshVertexBuffer);
     MeshVertexBuffer = ComputeEncoder.AllocateHostWritableBuffer(Bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     ComputeEncoder.UploadSpanToBuffer<Baking::GpuLowSurfaceVertex>(MeshVertexBuffer, CachedStudyGeometry.LowSurfaceVertices);
     UvGBufferDirty          = true;
+    SpatialVisibilityValid  = false;
     LastCompositedSignature = 0ull;
+    LayerProgress.clear();
     return true;
 }
 
 bool VulkanTexturePaintRasterizer::EnsureStudyMeshUploaded(const Workspaces::TexturePaintSession& Session)
 {
+    const uint32_t DesiredUvSet = (Session.ActiveUvSetIndex != 0u) ? 1u : 0u;
+    bool GeometryRebuilt = false;
+
     if (!Session.CustomStudyMeshPath.empty())
     {
-        if (Session.CustomStudyMeshPath != CachedCustomMeshPath || MeshVertexCount == 0u)
+        if (Session.CustomStudyMeshPath != CachedCustomMeshPath || CachedStudyGeometry.LowSurfaceVertices.empty())
         {
-            if (ImportStudyMeshFromDisk(Session.CustomStudyMeshPath, nullptr))
+            if (!ImportStudyMeshFromDisk(Session.CustomStudyMeshPath, nullptr))
             {
-                return true;
+                return false;
             }
-        }
-        else
-        {
-            return true;
+            GeometryRebuilt = true;
         }
     }
+    else if (!CachedCustomMeshPath.empty() || CachedStudyAsset != Session.Study || CachedStudyGeometry.LowSurfaceVertices.empty())
+    {
+        CachedCustomMeshPath.clear();
+        CachedStudyGeometry = Baking::StudyGeometryBuilder::ConstructStudioStudy(MapStudyAsset(Session.Study));
+        CachedStudyAsset    = Session.Study;
+        CachedUvSetIndex    = UINT32_MAX;
+        GeometryRebuilt     = true;
+    }
 
-    if (CachedCustomMeshPath.empty() && CachedStudyAsset == Session.Study && MeshVertexCount > 0u)
+    if (!GeometryRebuilt && CachedUvSetIndex == DesiredUvSet && MeshVertexCount > 0u)
     {
         return true;
     }
 
-    CachedCustomMeshPath.clear();
-    CachedStudyGeometry = Baking::StudyGeometryBuilder::ConstructStudioStudy(MapStudyAsset(Session.Study));
-    CachedStudyAsset    = Session.Study;
-    MeshVertexCount     = static_cast<uint32_t>(CachedStudyGeometry.LowSurfaceVertices.size());
+    const auto& ChosenVertices = (DesiredUvSet == 1u && !CachedStudyGeometry.LowSurfaceVerticesUv1.empty())
+        ? CachedStudyGeometry.LowSurfaceVerticesUv1
+        : CachedStudyGeometry.LowSurfaceVertices;
+    MeshVertexCount = static_cast<uint32_t>(ChosenVertices.size());
     if (MeshVertexCount == 0u)
     {
         return false;
     }
 
-    const uint64_t Bytes = CachedStudyGeometry.LowSurfaceVertices.size() * sizeof(Baking::GpuLowSurfaceVertex);
+    const uint64_t Bytes = ChosenVertices.size() * sizeof(Baking::GpuLowSurfaceVertex);
     if (MeshVertexBuffer.ByteCapacity < Bytes)
     {
         DeviceInterchange->ReleaseBuffer(MeshVertexBuffer);
         MeshVertexBuffer = ComputeEncoder.AllocateHostWritableBuffer(Bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     }
-    ComputeEncoder.UploadSpanToBuffer<Baking::GpuLowSurfaceVertex>(MeshVertexBuffer, CachedStudyGeometry.LowSurfaceVertices);
+    ComputeEncoder.UploadSpanToBuffer<Baking::GpuLowSurfaceVertex>(MeshVertexBuffer, ChosenVertices);
+    CachedUvSetIndex        = DesiredUvSet;
     UvGBufferDirty          = true;
+    SpatialVisibilityValid  = false;
     LastCompositedSignature = 0ull;
+    LayerProgress.clear();
     return true;
 }
 
@@ -1847,7 +1877,14 @@ bool VulkanTexturePaintRasterizer::SynchronizeLayerStackGpu(const Workspaces::Te
             ComputeEncoder.UploadSpanToBuffer<GPUPaintStampInstance>(StampBatchBuffer, Stamps);
         }
 
-        const std::array<ComputeSlotDescriptor, 13u> Slots {{
+        const VkImageView VisWorldView = (SpatialTarget.WorldPosWireImage.ViewHandle != VK_NULL_HANDLE)
+            ? SpatialTarget.WorldPosWireImage.ViewHandle
+            : CustomStampColor.ViewHandle;
+        const VkImageView VisHitView = (SpatialTarget.TangentHitImage.ViewHandle != VK_NULL_HANDLE)
+            ? SpatialTarget.TangentHitImage.ViewHandle
+            : CustomStampColor.ViewHandle;
+
+        const std::array<ComputeSlotDescriptor, 15u> Slots {{
             { 0u,  VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, StrokeConfigBuffer.BufferHandle, sizeof(GPUPaintStrokeDispatchConfig), 0ull },
             { 1u,  VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, UvGBuffer.PosMaskImage.ViewHandle,    VK_NULL_HANDLE,     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
             { 2u,  VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, UvGBuffer.NormPartImage.ViewHandle,   VK_NULL_HANDLE,     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
@@ -1861,6 +1898,8 @@ bool VulkanTexturePaintRasterizer::SynchronizeLayerStackGpu(const Workspaces::Te
             { 10u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, PersistentColors.SliceViews[SliceIdx], VK_NULL_HANDLE,    VK_IMAGE_LAYOUT_GENERAL },
             { 11u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, PersistentPbrA.SliceViews[SliceIdx],   VK_NULL_HANDLE,    VK_IMAGE_LAYOUT_GENERAL },
             { 12u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, PersistentPbrB.SliceViews[SliceIdx],   VK_NULL_HANDLE,    VK_IMAGE_LAYOUT_GENERAL },
+            { 13u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, VisWorldView,                         VK_NULL_HANDLE,     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+            { 14u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, VisHitView,                           VK_NULL_HANDLE,     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
         }};
 
         VkCommandBuffer Cmd = DeviceInterchange->BeginSingleTimeCommands();
@@ -1868,6 +1907,54 @@ bool VulkanTexturePaintRasterizer::SynchronizeLayerStackGpu(const Workspaces::Te
         const uint64_t Sig = DeviceInterchange->DispatchCommandBufferAsync(Cmd);
         (void)DeviceInterchange->AwaitTimelineTick(Sig);
         DeviceInterchange->FreeCommandBuffer(Cmd);
+    };
+
+    // Helper ensuring SpatialTarget holds the exact camera depth/visibility G-Buffer for any 3D camera-projected batch
+    auto EnsureCameraVisibilityReady = [&](
+        float    EyeX, float EyeY, float EyeZ,
+        float    RightX, float RightY, float RightZ,
+        float    UpX, float UpY, float UpZ,
+        float    FwdX, float FwdY, float FwdZ,
+        float    TanHalfFov,
+        float    Aspect,
+        uint32_t PrefW,
+        uint32_t PrefH)
+    {
+        const uint32_t TargetW = std::max(128u, (SpatialTarget.WidthPx  >= 128u) ? SpatialTarget.WidthPx  : PrefW);
+        const uint32_t TargetH = std::max(128u, (SpatialTarget.HeightPx >= 128u) ? SpatialTarget.HeightPx : PrefH);
+        const float DEye = std::fabs(EyeX - LastVisCamEye[0]) + std::fabs(EyeY - LastVisCamEye[1]) + std::fabs(EyeZ - LastVisCamEye[2]);
+        const float DFwd = std::fabs(FwdX - LastVisCamFwd[0]) + std::fabs(FwdY - LastVisCamFwd[1]) + std::fabs(FwdZ - LastVisCamFwd[2]);
+        if (SpatialVisibilityValid && LastVisWidthPx == TargetW && LastVisHeightPx == TargetH && DEye < 1.0e-4f && DFwd < 1.0e-4f)
+        {
+            return;
+        }
+
+        GPUPaintSpatialResolveConfig CamCfg {};
+        const float VerticalFovDeg = 2.0f * std::atan(std::max(1.0e-4f, TanHalfFov)) * (180.0f / Frontier::Constants::PiFloat);
+        const float SafeAspect = (Aspect > 0.1f) ? Aspect : (static_cast<float>(TargetW) / static_cast<float>(TargetH));
+        const Mathematics::ClipTransform4x4 Clip = Mathematics::ConstructVulkanPerspectiveViewClip(
+            { EyeX, EyeY, EyeZ },
+            { RightX, RightY, RightZ },
+            { UpX, UpY, UpZ },
+            { FwdX, FwdY, FwdZ },
+            VerticalFovDeg,
+            SafeAspect,
+            0.04f,
+            64.0f);
+        for (int R = 0; R < 4; ++R)
+        {
+            for (int C = 0; C < 4; ++C)
+            {
+                CamCfg.ViewProjMatrix[R * 4 + C] = Clip.Rows[R][C];
+            }
+        }
+        CamCfg.CameraEyeLayout[0]   = EyeX;
+        CamCfg.CameraEyeLayout[1]   = EyeY;
+        CamCfg.CameraEyeLayout[2]   = EyeZ;
+        CamCfg.CameraForwardBasis[0] = FwdX;
+        CamCfg.CameraForwardBasis[1] = FwdY;
+        CamCfg.CameraForwardBasis[2] = FwdZ;
+        (void)RenderSpatialVisibilityForCamera(TargetW, TargetH, &CamCfg);
     };
 
     // 1. Update persistent GPU slices incrementally for every layer that owns dabs, stamps, or flood fills
@@ -1892,6 +1979,9 @@ bool VulkanTexturePaintRasterizer::SynchronizeLayerStackGpu(const Workspaces::Te
             StampHash = MixSignatureBytes(StampHash, &St.Scale,        sizeof(St.Scale) * 5u);
             StampHash = MixSignatureBytes(StampHash, &St.TintColor,    sizeof(St.TintColor));
             StampHash = MixSignatureBytes(StampHash, &St.ShapeOrdinal, sizeof(St.ShapeOrdinal) * 2u);
+            StampHash = MixSignatureBytes(StampHash, &St.HasCameraProjection, sizeof(St.HasCameraProjection));
+            StampHash = MixSignatureBytes(StampHash, &St.DepthOcclusionEnabled, sizeof(St.DepthOcclusionEnabled));
+            StampHash = MixSignatureBytes(StampHash, &St.ScreenCenterNormX, sizeof(float) * 4u);
             StampHash = MixSignatureBytes(StampHash, St.Name.data(),   St.Name.size());
             StampHash = MixSignatureBytes(StampHash, St.GlyphText.data(), St.GlyphText.size());
         }
@@ -1947,11 +2037,48 @@ bool VulkanTexturePaintRasterizer::SynchronizeLayerStackGpu(const Workspaces::Te
             AnySliceUpdated = true;
         }
 
-        // Dispatch newly added Brush / Eraser Dabs on GPU (chunked up to 1024 dabs per dispatch)
+        // Dispatch newly added Brush / Eraser Dabs on GPU (chunked per camera pose up to 1024 dabs per dispatch)
         while (It->second.ProcessedDabs < Layer.StrokeDabs.size())
         {
             const std::size_t Start = It->second.ProcessedDabs;
-            const std::size_t BatchN = std::min<std::size_t>(1024u, Layer.StrokeDabs.size() - Start);
+            const auto& FirstDab = Layer.StrokeDabs[Start];
+            std::size_t BatchN = 1u;
+            while (BatchN < 1024u && (Start + BatchN) < Layer.StrokeDabs.size())
+            {
+                const auto& Cand = Layer.StrokeDabs[Start + BatchN];
+                if (Cand.HasCameraProjection != FirstDab.HasCameraProjection)
+                {
+                    break;
+                }
+                if (Cand.HasCameraProjection)
+                {
+                    const float DEye = std::fabs(Cand.CameraEyeX - FirstDab.CameraEyeX) +
+                                       std::fabs(Cand.CameraEyeY - FirstDab.CameraEyeY) +
+                                       std::fabs(Cand.CameraEyeZ - FirstDab.CameraEyeZ);
+                    const float DFwd = std::fabs(Cand.CameraForwardX - FirstDab.CameraForwardX) +
+                                       std::fabs(Cand.CameraForwardY - FirstDab.CameraForwardY) +
+                                       std::fabs(Cand.CameraForwardZ - FirstDab.CameraForwardZ);
+                    if (DEye > 1.0e-3f || DFwd > 1.0e-3f)
+                    {
+                        break;
+                    }
+                }
+                ++BatchN;
+            }
+
+            if (FirstDab.ThreeDProj && FirstDab.HasCameraProjection && FirstDab.DepthOcclusionEnabled)
+            {
+                EnsureCameraVisibilityReady(
+                    FirstDab.CameraEyeX, FirstDab.CameraEyeY, FirstDab.CameraEyeZ,
+                    FirstDab.CameraRightX, FirstDab.CameraRightY, FirstDab.CameraRightZ,
+                    FirstDab.CameraUpX, FirstDab.CameraUpY, FirstDab.CameraUpZ,
+                    FirstDab.CameraForwardX, FirstDab.CameraForwardY, FirstDab.CameraForwardZ,
+                    FirstDab.CameraTanHalfFov,
+                    FirstDab.CameraAspect,
+                    FirstDab.ViewportWidthPx,
+                    FirstDab.ViewportHeightPx);
+            }
+
             std::vector<GPUPaintStrokeDab> GpuDabs(BatchN);
             for (std::size_t K = 0u; K < BatchN; ++K)
             {
@@ -1994,6 +2121,27 @@ bool VulkanTexturePaintRasterizer::SynchronizeLayerStackGpu(const Workspaces::Te
                 Dst.ExtraScalars[1] = 0.0f;
                 Dst.ExtraScalars[2] = (Src.PartFilter >= 0) ? static_cast<float>(Src.PartFilter + 1) : 0.0f;
                 Dst.ExtraScalars[3] = Src.UseCustomTip ? 1.0f : 0.0f;
+
+                Dst.CameraEyeProjFlags[0]    = Src.CameraEyeX;
+                Dst.CameraEyeProjFlags[1]    = Src.CameraEyeY;
+                Dst.CameraEyeProjFlags[2]    = Src.CameraEyeZ;
+                Dst.CameraEyeProjFlags[3]    = (Src.ThreeDProj && Src.HasCameraProjection) ? 1.0f : 0.0f;
+                Dst.CameraRightSpanX[0]      = Src.CameraRightX;
+                Dst.CameraRightSpanX[1]      = Src.CameraRightY;
+                Dst.CameraRightSpanX[2]      = Src.CameraRightZ;
+                Dst.CameraRightSpanX[3]      = std::max(0.002f, Src.ScreenHalfSpanNormX);
+                Dst.CameraUpSpanY[0]         = Src.CameraUpX;
+                Dst.CameraUpSpanY[1]         = Src.CameraUpY;
+                Dst.CameraUpSpanY[2]         = Src.CameraUpZ;
+                Dst.CameraUpSpanY[3]         = std::max(0.002f, Src.ScreenHalfSpanNormY);
+                Dst.CameraForwardTanFov[0]   = Src.CameraForwardX;
+                Dst.CameraForwardTanFov[1]   = Src.CameraForwardY;
+                Dst.CameraForwardTanFov[2]   = Src.CameraForwardZ;
+                Dst.CameraForwardTanFov[3]   = std::max(0.05f, Src.CameraTanHalfFov);
+                Dst.ScreenCenterAspectOcc[0] = Src.ScreenCenterNormX;
+                Dst.ScreenCenterAspectOcc[1] = Src.ScreenCenterNormY;
+                Dst.ScreenCenterAspectOcc[2] = std::max(0.10f, Src.CameraAspect);
+                Dst.ScreenCenterAspectOcc[3] = Src.DepthOcclusionEnabled ? 1.0f : 0.0f;
             }
 
             GPUPaintStrokeDispatchConfig DabCfg {};
@@ -2007,11 +2155,9 @@ bool VulkanTexturePaintRasterizer::SynchronizeLayerStackGpu(const Workspaces::Te
             AnySliceUpdated = true;
         }
 
-        // Dispatch Placed Stamps & Typography Glyph Stamps on GPU
+        // Dispatch Placed Stamps & Typography Glyph Stamps on GPU (individually when camera pose differs so occlusion is exact!)
         if (It->second.ProcessedStamps < Layer.Stamps.size())
         {
-            std::vector<GPUPaintStampInstance> GpuStamps {};
-            GpuStamps.reserve(Layer.Stamps.size() - It->second.ProcessedStamps);
             for (std::size_t SIdx = It->second.ProcessedStamps; SIdx < Layer.Stamps.size(); ++SIdx)
             {
                 const auto& St = Layer.Stamps[SIdx];
@@ -2024,6 +2170,19 @@ bool VulkanTexturePaintRasterizer::SynchronizeLayerStackGpu(const Workspaces::Te
                 {
                     const std::string& Txt = !St.GlyphText.empty() ? St.GlyphText : (!St.Name.empty() ? St.Name : Layer.TextContent);
                     (void)EnsureGlyphStampTexture(Txt, St.TextFontIndex, St.TextWeightIndex, St.TextItalic, St.TextAlignIndex);
+                }
+
+                if (St.ThreeDProj && St.HasCameraProjection && St.DepthOcclusionEnabled)
+                {
+                    EnsureCameraVisibilityReady(
+                        St.CameraEyeX, St.CameraEyeY, St.CameraEyeZ,
+                        St.CameraRightX, St.CameraRightY, St.CameraRightZ,
+                        St.CameraUpX, St.CameraUpY, St.CameraUpZ,
+                        St.CameraForwardX, St.CameraForwardY, St.CameraForwardZ,
+                        St.CameraTanHalfFov,
+                        St.CameraAspect,
+                        St.ViewportWidthPx,
+                        St.ViewportHeightPx);
                 }
 
                 GPUPaintStampInstance GSt {};
@@ -2071,17 +2230,34 @@ bool VulkanTexturePaintRasterizer::SynchronizeLayerStackGpu(const Workspaces::Te
                 GSt.ShapeFlagsCustom[2]  = (Layer.PartFilter >= 0) ? static_cast<float>(Layer.PartFilter + 1) : 0.0f;
                 GSt.ShapeFlagsCustom[3]  = static_cast<float>(St.Id * 97u + 13u);
 
-                GpuStamps.push_back(GSt);
-            }
+                GSt.CameraEyeProjFlags[0]    = St.CameraEyeX;
+                GSt.CameraEyeProjFlags[1]    = St.CameraEyeY;
+                GSt.CameraEyeProjFlags[2]    = St.CameraEyeZ;
+                GSt.CameraEyeProjFlags[3]    = (St.ThreeDProj && St.HasCameraProjection) ? 1.0f : 0.0f;
+                GSt.CameraRightSpanX[0]      = St.CameraRightX;
+                GSt.CameraRightSpanX[1]      = St.CameraRightY;
+                GSt.CameraRightSpanX[2]      = St.CameraRightZ;
+                GSt.CameraRightSpanX[3]      = std::max(0.002f, St.ScreenHalfSpanNormX);
+                GSt.CameraUpSpanY[0]         = St.CameraUpX;
+                GSt.CameraUpSpanY[1]         = St.CameraUpY;
+                GSt.CameraUpSpanY[2]         = St.CameraUpZ;
+                GSt.CameraUpSpanY[3]         = std::max(0.002f, St.ScreenHalfSpanNormY);
+                GSt.CameraForwardTanFov[0]   = St.CameraForwardX;
+                GSt.CameraForwardTanFov[1]   = St.CameraForwardY;
+                GSt.CameraForwardTanFov[2]   = St.CameraForwardZ;
+                GSt.CameraForwardTanFov[3]   = std::max(0.05f, St.CameraTanHalfFov);
+                GSt.ScreenCenterAspectOcc[0] = St.ScreenCenterNormX;
+                GSt.ScreenCenterAspectOcc[1] = St.ScreenCenterNormY;
+                GSt.ScreenCenterAspectOcc[2] = std::max(0.10f, St.CameraAspect);
+                GSt.ScreenCenterAspectOcc[3] = St.DepthOcclusionEnabled ? 1.0f : 0.0f;
 
-            if (!GpuStamps.empty())
-            {
                 GPUPaintStrokeDispatchConfig StampCfg {};
                 StampCfg.HeaderCounts[0] = ResPx;
                 StampCfg.HeaderCounts[1] = 2u; // StampBatch
-                StampCfg.HeaderCounts[2] = static_cast<uint32_t>(GpuStamps.size());
+                StampCfg.HeaderCounts[2] = 1u;
                 StampCfg.HeaderCounts[3] = ChMask;
-                ExecuteLayerSliceOp(SliceIdx, StampCfg, {}, GpuStamps);
+                const std::array<GPUPaintStampInstance, 1u> SingleStamp {{ GSt }};
+                ExecuteLayerSliceOp(SliceIdx, StampCfg, {}, SingleStamp);
                 AnySliceUpdated = true;
             }
             It->second.ProcessedStamps = Layer.Stamps.size();
@@ -2336,6 +2512,11 @@ void VulkanTexturePaintRasterizer::ConstructSpatialViewportConfig(
     OutCfg.CameraEyeLayout[2] = Eye.Z;
     OutCfg.CameraEyeLayout[3] = static_cast<float>(Session.ViewChannelIndex);
 
+    OutCfg.CameraForwardBasis[0] = Fwd.X;
+    OutCfg.CameraForwardBasis[1] = Fwd.Y;
+    OutCfg.CameraForwardBasis[2] = Fwd.Z;
+    OutCfg.CameraForwardBasis[3] = 1.0f;
+
     OutCfg.ViewportMetrics[0] = static_cast<float>(WidthPx);
     OutCfg.ViewportMetrics[1] = static_cast<float>(HeightPx);
     OutCfg.ViewportMetrics[2] = std::clamp(Session.UvZoomFraction, 0.25f, 6.0f);
@@ -2346,41 +2527,88 @@ void VulkanTexturePaintRasterizer::ConstructSpatialViewportConfig(
     OutCfg.UvPanAndLight[2] = Session.LightAzimuthRadians;
     OutCfg.UvPanAndLight[3] = 1.0f;
 
+    auto ProjectPointToPixels = [&](float Wx, float Wy, float Wz, float& OutPxX, float& OutPxY, float& OutClipW) noexcept -> bool
+    {
+        const float Cx = Clip.Rows[0][0] * Wx + Clip.Rows[0][1] * Wy + Clip.Rows[0][2] * Wz + Clip.Rows[0][3];
+        const float Cy = Clip.Rows[1][0] * Wx + Clip.Rows[1][1] * Wy + Clip.Rows[1][2] * Wz + Clip.Rows[1][3];
+        const float Cw = Clip.Rows[3][0] * Wx + Clip.Rows[3][1] * Wy + Clip.Rows[3][2] * Wz + Clip.Rows[3][3];
+        if (Cw <= 0.08f)
+        {
+            return false;
+        }
+        OutPxX   = ((Cx / Cw) * 0.5f + 0.5f) * static_cast<float>(WidthPx);
+        OutPxY   = ((Cy / Cw) * 0.5f + 0.5f) * static_cast<float>(HeightPx);
+        OutClipW = Cw;
+        return true;
+    };
+
     // Live GPU surface cursor decal / brush ring preview
     if (Session.HoverSurfaceHit.Hit)
     {
         uint32_t PreviewMode = 0u;
-        float WorldRad = 0.0f;
-        float UvRad    = 0.0f;
+        float WorldRad  = 0.0f;
+        float UvRad     = 0.0f;
+        float HalfRadPx = 18.0f;
+        float StampAsp  = 1.0f;
+        const float MinDim = std::max(128.0f, static_cast<float>(std::min(WidthPx, HeightPx)));
         if (Session.ActiveTool == Workspaces::PaintToolCategory::Brush)
         {
             PreviewMode = 1u;
+            HalfRadPx   = std::clamp(static_cast<float>(Session.Brush.PixelRadius), 3.0f, 256.0f);
             UvRad       = std::clamp(static_cast<float>(Session.Brush.PixelRadius) / 380.0f, 0.01f, 0.25f);
             WorldRad    = UvRad * std::max(0.6f, CachedStudyGeometry.BoundsDiagMeters * 0.65f);
         }
         else if (Session.ActiveTool == Workspaces::PaintToolCategory::Stamp ||
                  Session.ActiveTool == Workspaces::PaintToolCategory::Text)
         {
+            const bool IsTextTool = (Session.ActiveTool == Workspaces::PaintToolCategory::Text);
             PreviewMode = 2u;
-            UvRad       = std::clamp(static_cast<float>(Session.Brush.StampSizePx) / 512.0f, 0.02f, 0.45f);
-            WorldRad    = UvRad * std::max(0.6f, CachedStudyGeometry.BoundsDiagMeters * 0.72f);
+            StampAsp    = IsTextTool ? 2.0f : 1.0f;
+            const float RawScale = IsTextTool
+                ? std::clamp(static_cast<float>(Session.Brush.TextSizePx) / 180.0f, 0.06f, 1.50f)
+                : std::clamp(static_cast<float>(Session.Brush.StampSizePx) / 256.0f, 0.04f, 1.50f);
+            HalfRadPx   = std::max(6.0f, RawScale * 0.28f * MinDim);
+            UvRad       = std::clamp(RawScale * 0.5f, 0.02f, 0.45f);
+            WorldRad    = std::max(0.04f, RawScale * 0.55f);
         }
         else if (Session.ActiveTool == Workspaces::PaintToolCategory::Eraser)
         {
             PreviewMode = 3u;
+            HalfRadPx   = std::clamp(static_cast<float>(Session.Brush.EraserRadius), 3.0f, 256.0f);
             UvRad       = std::clamp(static_cast<float>(Session.Brush.EraserRadius) / 380.0f, 0.01f, 0.25f);
             WorldRad    = UvRad * std::max(0.6f, CachedStudyGeometry.BoundsDiagMeters * 0.65f);
         }
+
+        float CurSx = Session.HoverSurfaceHit.ScreenNormX * static_cast<float>(WidthPx);
+        float CurSy = Session.HoverSurfaceHit.ScreenNormY * static_cast<float>(HeightPx);
+        float CurCw = 1.0f;
+        if (!Session.HoverSurfaceHit.FromThreeDView)
+        {
+            (void)ProjectPointToPixels(
+                Session.HoverSurfaceHit.WorldX,
+                Session.HoverSurfaceHit.WorldY,
+                Session.HoverSurfaceHit.WorldZ,
+                CurSx,
+                CurSy,
+                CurCw);
+        }
+        OutCfg.CursorScreenMetrics[0] = CurSx;
+        OutCfg.CursorScreenMetrics[1] = CurSy;
+        OutCfg.CursorScreenMetrics[2] = HalfRadPx;
+        OutCfg.CursorScreenMetrics[3] = StampAsp;
 
         OutCfg.CursorWorldPosRadius[0] = Session.HoverSurfaceHit.WorldX;
         OutCfg.CursorWorldPosRadius[1] = Session.HoverSurfaceHit.WorldY;
         OutCfg.CursorWorldPosRadius[2] = Session.HoverSurfaceHit.WorldZ;
         OutCfg.CursorWorldPosRadius[3] = WorldRad;
 
+        const float PreviewRotDeg = (Session.ActiveTool == Workspaces::PaintToolCategory::Text)
+            ? Session.Brush.TextArcDeg
+            : ((Session.ActiveTool == Workspaces::PaintToolCategory::Stamp) ? Session.Brush.StampRotationDeg : Session.Brush.TipAngleDeg);
         OutCfg.CursorWorldNormalRot[0] = Session.HoverSurfaceHit.NormalX;
         OutCfg.CursorWorldNormalRot[1] = Session.HoverSurfaceHit.NormalY;
         OutCfg.CursorWorldNormalRot[2] = Session.HoverSurfaceHit.NormalZ;
-        OutCfg.CursorWorldNormalRot[3] = Session.Brush.StampRotationDeg * Frontier::Constants::DegToRadFloat;
+        OutCfg.CursorWorldNormalRot[3] = PreviewRotDeg * Frontier::Constants::DegToRadFloat;
 
         OutCfg.CursorUvAndTool[0] = Session.HoverSurfaceHit.U;
         OutCfg.CursorUvAndTool[1] = Session.HoverSurfaceHit.V;
@@ -2404,21 +2632,6 @@ void VulkanTexturePaintRasterizer::ConstructSpatialViewportConfig(
             OutCfg.CursorTintShape[3] = static_cast<float>(ResolveStampPresetOrdinal(Session.Brush.ActiveStampName));
         }
     }
-
-    auto ProjectPointToPixels = [&](float Wx, float Wy, float Wz, float& OutPxX, float& OutPxY, float& OutClipW) noexcept -> bool
-    {
-        const float Cx = Clip.Rows[0][0] * Wx + Clip.Rows[0][1] * Wy + Clip.Rows[0][2] * Wz + Clip.Rows[0][3];
-        const float Cy = Clip.Rows[1][0] * Wx + Clip.Rows[1][1] * Wy + Clip.Rows[1][2] * Wz + Clip.Rows[1][3];
-        const float Cw = Clip.Rows[3][0] * Wx + Clip.Rows[3][1] * Wy + Clip.Rows[3][2] * Wz + Clip.Rows[3][3];
-        if (Cw <= 0.08f)
-        {
-            return false;
-        }
-        OutPxX   = ((Cx / Cw) * 0.5f + 0.5f) * static_cast<float>(WidthPx);
-        OutPxY   = ((Cy / Cw) * 0.5f + 0.5f) * static_cast<float>(HeightPx);
-        OutClipW = Cw;
-        return true;
-    };
 
     // Pack 3D Gradient Point Gizmos for 100% GPU rendering (zero ImDrawList!)
     if (const auto* Sel = Session.InspectSelectedLayer())
@@ -2468,24 +2681,20 @@ void VulkanTexturePaintRasterizer::ConstructSpatialViewportConfig(
     }
 }
 
-bool VulkanTexturePaintRasterizer::RenderSpatialViewport(
-    uint32_t                               WidthPx,
-    uint32_t                               HeightPx,
-    const Workspaces::TexturePaintSession& Session,
-    std::vector<uint8_t>*                  OptionalOutRgba8)
+bool VulkanTexturePaintRasterizer::RenderSpatialVisibilityForCamera(
+    uint32_t    WidthPx,
+    uint32_t    HeightPx,
+    const void* SpatialConfigPtr)
 {
-    if (!SynchronizeLayerStackGpu(Session) || !EnsureSpatialTargets(WidthPx, HeightPx))
+    if (!EnsureSpatialTargets(WidthPx, HeightPx) || MeshVertexCount == 0u || SpatialConfigPtr == nullptr)
     {
         return false;
     }
 
+    const auto& SpatialCfg = *static_cast<const GPUPaintSpatialResolveConfig*>(SpatialConfigPtr);
     const uint32_t W = SpatialTarget.WidthPx;
     const uint32_t H = SpatialTarget.HeightPx;
 
-    GPUPaintSpatialResolveConfig SpatialCfg {};
-    ConstructSpatialViewportConfig(W, H, Session, &SpatialCfg);
-
-    ComputeEncoder.ResetTransientDescriptors();
     ComputeEncoder.UploadSpanToBuffer<GPUPaintSpatialResolveConfig>(
         SpatialConfigBuffer, std::array<GPUPaintSpatialResolveConfig, 1u>{ SpatialCfg });
 
@@ -2508,8 +2717,6 @@ bool VulkanTexturePaintRasterizer::RenderSpatialViewport(
     vkUpdateDescriptorSets(Device, 2u, Writes.data(), 0u, nullptr);
 
     VkCommandBuffer Cmd = DeviceInterchange->BeginSingleTimeCommands();
-
-    // Pass 1: Hardware 3D Visibility & Pick G-Buffer Rasterization
     std::array<VkClearValue, 6u> Clears {};
     Clears[5].depthStencil = { 1.0f, 0u };
 
@@ -2529,6 +2736,72 @@ bool VulkanTexturePaintRasterizer::RenderSpatialViewport(
     vkCmdBindDescriptorSets(Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, SpatialVisPipeline.ProgramLayout, 0u, 1u, &VisSet, 0u, nullptr);
     vkCmdDraw(Cmd, MeshVertexCount, 1u, 0u, 0u);
     vkCmdEndRenderPass(Cmd);
+
+    const uint64_t Sig = DeviceInterchange->DispatchCommandBufferAsync(Cmd);
+    (void)DeviceInterchange->AwaitTimelineTick(Sig);
+    DeviceInterchange->FreeCommandBuffer(Cmd);
+
+    SpatialVisibilityValid = true;
+    LastVisCamEye[0]       = SpatialCfg.CameraEyeLayout[0];
+    LastVisCamEye[1]       = SpatialCfg.CameraEyeLayout[1];
+    LastVisCamEye[2]       = SpatialCfg.CameraEyeLayout[2];
+    LastVisCamFwd[0]       = SpatialCfg.CameraForwardBasis[0];
+    LastVisCamFwd[1]       = SpatialCfg.CameraForwardBasis[1];
+    LastVisCamFwd[2]       = SpatialCfg.CameraForwardBasis[2];
+    LastVisWidthPx         = W;
+    LastVisHeightPx        = H;
+    return true;
+}
+
+bool VulkanTexturePaintRasterizer::RenderSpatialViewport(
+    uint32_t                               WidthPx,
+    uint32_t                               HeightPx,
+    const Workspaces::TexturePaintSession& Session,
+    std::vector<uint8_t>*                  OptionalOutRgba8)
+{
+    if (!EnsureStudyMeshUploaded(Session) || !EnsureSpatialTargets(WidthPx, HeightPx))
+    {
+        return false;
+    }
+
+    const uint32_t W = SpatialTarget.WidthPx;
+    const uint32_t H = SpatialTarget.HeightPx;
+
+    GPUPaintSpatialResolveConfig SpatialCfg {};
+    ConstructSpatialViewportConfig(W, H, Session, &SpatialCfg);
+
+    // Pass 1: Render Hardware 3D Visibility & Pick G-Buffer FIRST so camera depth occlusion is ready for strokes/stamps!
+    if (!RenderSpatialVisibilityForCamera(W, H, &SpatialCfg))
+    {
+        return false;
+    }
+
+    // Pass 1.5: Synchronize incremental GPU strokes, stamps & 22-channel layer stack (using SpatialTarget occlusion!)
+    if (!SynchronizeLayerStackGpu(Session))
+    {
+        return false;
+    }
+
+    // If a full historical replay switched SpatialTarget to an earlier stroke's camera, restore current viewport visibility
+    const float DEye = std::fabs(SpatialCfg.CameraEyeLayout[0] - LastVisCamEye[0]) +
+                       std::fabs(SpatialCfg.CameraEyeLayout[1] - LastVisCamEye[1]) +
+                       std::fabs(SpatialCfg.CameraEyeLayout[2] - LastVisCamEye[2]);
+    const float DFwd = std::fabs(SpatialCfg.CameraForwardBasis[0] - LastVisCamFwd[0]) +
+                       std::fabs(SpatialCfg.CameraForwardBasis[1] - LastVisCamFwd[1]) +
+                       std::fabs(SpatialCfg.CameraForwardBasis[2] - LastVisCamFwd[2]);
+    if (!SpatialVisibilityValid || LastVisWidthPx != W || LastVisHeightPx != H || DEye > 1.0e-4f || DFwd > 1.0e-4f)
+    {
+        if (!RenderSpatialVisibilityForCamera(W, H, &SpatialCfg))
+        {
+            return false;
+        }
+    }
+
+    ComputeEncoder.ResetTransientDescriptors();
+    ComputeEncoder.UploadSpanToBuffer<GPUPaintSpatialResolveConfig>(
+        SpatialConfigBuffer, std::array<GPUPaintSpatialResolveConfig, 1u>{ SpatialCfg });
+
+    VkCommandBuffer Cmd = DeviceInterchange->BeginSingleTimeCommands();
 
     // Pass 2: 22-Channel OpenPBR 1.1 Surface Shading + GPU 3D Overlays
     EncodeImageBarrierSimple(

@@ -274,8 +274,30 @@ struct PaintStrokeDabSpec
     float         GrainDepth    = 0.0f;
     float         GrainScale    = 8.0f;
     float         EraseStrength = 1.0f;
-    int32_t       PartFilter    = -1;
-    bool          UseCustomTip  = false;
+    int32_t       PartFilter            = -1;
+    bool          UseCustomTip          = false;
+    bool          HasCameraProjection   = false;
+    bool          DepthOcclusionEnabled = true;
+    float         CameraEyeX            = 0.0f;
+    float         CameraEyeY            = -2.0f;
+    float         CameraEyeZ            = 0.5f;
+    float         CameraRightX          = 1.0f;
+    float         CameraRightY          = 0.0f;
+    float         CameraRightZ          = 0.0f;
+    float         CameraUpX             = 0.0f;
+    float         CameraUpY             = 0.0f;
+    float         CameraUpZ             = 1.0f;
+    float         CameraForwardX        = 0.0f;
+    float         CameraForwardY        = 1.0f;
+    float         CameraForwardZ        = 0.0f;
+    float         CameraTanHalfFov      = 0.37887f;
+    float         CameraAspect          = 1.0f;
+    float         ScreenCenterNormX     = 0.5f;
+    float         ScreenCenterNormY     = 0.5f;
+    float         ScreenHalfSpanNormX   = 0.05f;
+    float         ScreenHalfSpanNormY   = 0.05f;
+    uint32_t      ViewportWidthPx       = 512u;
+    uint32_t      ViewportHeightPx      = 512u;
 };
 
 struct PaintStampPlacement
@@ -311,6 +333,28 @@ struct PaintStampPlacement
     uint32_t    TextWeightIndex = 2u;
     uint32_t    TextAlignIndex  = 1u;
     bool        TextItalic      = false;
+    bool        HasCameraProjection   = false;
+    bool        DepthOcclusionEnabled = true;
+    float       CameraEyeX            = 0.0f;
+    float       CameraEyeY            = -2.0f;
+    float       CameraEyeZ            = 0.5f;
+    float       CameraRightX          = 1.0f;
+    float       CameraRightY          = 0.0f;
+    float       CameraRightZ          = 0.0f;
+    float       CameraUpX             = 0.0f;
+    float       CameraUpY             = 0.0f;
+    float       CameraUpZ             = 1.0f;
+    float       CameraForwardX        = 0.0f;
+    float       CameraForwardY        = 1.0f;
+    float       CameraForwardZ        = 0.0f;
+    float       CameraTanHalfFov      = 0.37887f;
+    float       CameraAspect          = 1.0f;
+    float       ScreenCenterNormX     = 0.5f;
+    float       ScreenCenterNormY     = 0.5f;
+    float       ScreenHalfSpanNormX   = 0.08f;
+    float       ScreenHalfSpanNormY   = 0.08f;
+    uint32_t    ViewportWidthPx       = 512u;
+    uint32_t    ViewportHeightPx      = 512u;
 };
 
 struct PaintFloodFillCommand
@@ -342,6 +386,9 @@ struct PaintSurfaceHitReading
     float    TangentZ      = 0.0f;
     uint32_t PartOrdinal   = 0u;
     uint32_t IslandOrdinal = 0u;
+    float    ScreenNormX   = 0.5f;
+    float    ScreenNormY   = 0.5f;
+    bool     FromThreeDView = false;
 };
 
 struct PaintGradientPointSpec
@@ -516,7 +563,8 @@ struct PaintBrushProfile
     std::string                    CustomStampTitle      {};
     bool                           UseCustomGpuPattern   = false;
     std::string                    CustomPatternTitle    {};
-    bool                           StampThreeDProj       = true;
+    bool                           StampThreeDProj        = true;
+    bool                           CameraOcclusionEnabled = true;
     ColorRgba                      StampTint             { 70u, 210u, 103u, 255u };
     int32_t                        StampSizePx           = 84;
     float                          StampRotationDeg      = 0.0f;
@@ -543,10 +591,11 @@ struct PaintBrushProfile
 
 struct PaintDocumentSnapshot
 {
-    std::vector<PaintLayerEntry> Layers          {};
-    uint32_t                     SelectedLayerId = 1u;
-    uint32_t                     NextLayerId     = 3u;
-    uint32_t                     ResolutionPx    = 512u;
+    std::vector<PaintLayerEntry> Layers           {};
+    uint32_t                     SelectedLayerId  = 1u;
+    uint32_t                     NextLayerId      = 3u;
+    uint32_t                     ResolutionPx     = 512u;
+    uint32_t                     ActiveUvSetIndex = 0u;
 };
 
 struct PaintGeometryCacheStorage;
@@ -563,6 +612,7 @@ public:
 
     std::string                  DocumentName      = "Teapot Paint";
     uint32_t                     ResolutionPx      = 512u;
+    uint32_t                     ActiveUvSetIndex  = 0u; // 0 = UV0 (Primary), 1 = UV1 (Secondary Multi-Island)
     PaintStudyAsset              Study             = PaintStudyAsset::UtahTeapot;
     PaintViewportLayout          ViewportLayout    = PaintViewportLayout::ThreeDOnly;
     uint32_t                     ViewChannelIndex  = 0u; // 0 = Lit PBR, 1..22 = individual channel
@@ -632,6 +682,7 @@ public:
     void ResetDefaults() noexcept;
     void SelectTool(PaintToolCategory Tool) noexcept;
     void SelectStudy(PaintStudyAsset NextStudy) noexcept;
+    void SelectActiveUvSet(uint32_t NextUvSetIndex) noexcept;
     void AssignResolution(uint32_t NextResPx) noexcept;
     void SelectBrushPreset(uint32_t PresetIndex) noexcept;
     void SelectTextFont(uint32_t FontIndex) noexcept;
@@ -639,6 +690,7 @@ public:
     void AddLayer(PaintLayerCategory Category) noexcept;
     void DuplicateSelectedLayer() noexcept;
     void DeleteSelectedLayer() noexcept;
+    void ClearSelectedLayerPaint() noexcept;
     bool MoveSelectedLayerUp() noexcept;
     bool MoveSelectedLayerDown() noexcept;
     void ToggleOrCreateMaskOnSelectedLayer() noexcept;

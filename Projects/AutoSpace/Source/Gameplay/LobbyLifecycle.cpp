@@ -1005,15 +1005,15 @@ void LobbyLifecycle::InitializeHeroVehicleSimulation() noexcept
         HeroFemTyres.Initialize(FemPolicy, nullptr);
         HeroFemRadialSquishM = { 0.0f, 0.0f, 0.0f, 0.0f };
 
-        Frontier::SimulationSpace::Fluid::VehicleTyreFluidConfiguration FluidCfg {};
-        FluidCfg.EnableGiFireLights = true;
-        FluidCfg.EnableIdleEarlyOut = true;
+        uint64_t FluidVramBytes = 0ull;
 #if FRONTIER_FLUID_HAS_VULKAN
         if (BoundFluidVulkanDevice != nullptr && BoundFluidVulkanDevice->Ready())
         {
+            FluidVramBytes = BoundFluidVulkanDevice->QueryDeviceLocalVramBytes();
             (void)HeroTyreFluid.AttachVulkanInterchange(BoundFluidVulkanDevice);
         }
 #endif
+        const auto FluidCfg = Frontier::SimulationSpace::Fluid::VehicleTyreFluidConfiguration::ForHardwareVramBytes(FluidVramBytes);
         (void)HeroTyreFluid.Initialize(
             FluidCfg,
             { HeroCurrentPositionZUp.X, HeroCurrentPositionZUp.Y, HeroCurrentPositionZUp.Z },
@@ -1041,9 +1041,8 @@ bool LobbyLifecycle::AttachFluidVulkanInterchange(
     }
     if (HeroVehiclePhysicsActive)
     {
-        Frontier::SimulationSpace::Fluid::VehicleTyreFluidConfiguration FluidCfg {};
-        FluidCfg.EnableGiFireLights = true;
-        FluidCfg.EnableIdleEarlyOut = true;
+        const auto FluidCfg = Frontier::SimulationSpace::Fluid::VehicleTyreFluidConfiguration::ForHardwareVramBytes(
+            Device->QueryDeviceLocalVramBytes());
         return HeroTyreFluid.Initialize(
             FluidCfg,
             { HeroCurrentPositionZUp.X, HeroCurrentPositionZUp.Y, HeroCurrentPositionZUp.Z },

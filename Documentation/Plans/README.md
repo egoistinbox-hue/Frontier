@@ -54,7 +54,7 @@
 | :--- | :--- |
 | [ProjectBrowserWorkspacePlan.md](ProjectBrowserWorkspacePlan.md) · [ProjectBrowserWorkspaceImplementationReport.md](ProjectBrowserWorkspaceImplementationReport.md) | `ProjectBrowser` |
 | [UVWorkspaceArchitecturePlan.md](UVWorkspaceArchitecturePlan.md) · [UVWorkspaceHtmlPortProgress.md](UVWorkspaceHtmlPortProgress.md) · [UVWorkspaceSyncViewportReport.md](UVWorkspaceSyncViewportReport.md) · [UVWorkspaceFullCompletionReport.md](UVWorkspaceFullCompletionReport.md) | `UVWorkspace` |
-| [VectorGraphicsWorkspacePlan.md](VectorGraphicsWorkspacePlan.md) · [BakingHardwareClusterIconPlan.md](BakingHardwareClusterIconPlan.md) | `PatternWorkspace` · `StampWorkspace` · `BakingWorkspace` |
+| [VectorGraphicsWorkspacePlan.md](VectorGraphicsWorkspacePlan.md) · [BakingHardwareClusterIconPlan.md](BakingHardwareClusterIconPlan.md) · [VulkanGpuTexturePaintWorkspaceReport.md](VulkanGpuTexturePaintWorkspaceReport.md) | `TexturePaintWorkspace` · `PatternWorkspace` · `StampWorkspace` · `BakingWorkspace` |
 | [FractureWorkspaceImplementationPlan.md](FractureWorkspaceImplementationPlan.md) | `FractureWorkspace` |
 | [ParametricSketcherIntegrationPlan.md](ParametricSketcherIntegrationPlan.md) · [ParametricSketcherOverhaulPlan.md](ParametricSketcherOverhaulPlan.md) | `SketcherWorkspace` (`ParametricSketcher`) |
 | [ComponentEditorArchitecturePlan.md](ComponentEditorArchitecturePlan.md) | `ComponentEditor` |
@@ -80,6 +80,7 @@
 | [AuditRemediationReport.md](AuditRemediationReport.md) | Historical cross-repo naming & structural audit report (`2026-11-15`) |
 | [UnrealComparisonVulkanOptimizationCycloramaAudit.md](UnrealComparisonVulkanOptimizationCycloramaAudit.md) | Frontier vs UE5 low-end GPU comparison, `FrontierTiming-4.log` spike audit, Vulkan roadmap & Lobby 1 Cyclorama wall root-cause/fix plan |
 | [GeometryCompilerFindingsReport.md](GeometryCompilerFindingsReport.md) | Geometry compiler audit & diagnostic findings |
+| [AutoSpaceTyreSmokeRemediationReport.md](AutoSpaceTyreSmokeRemediationReport.md) | `AutoSpace` `GTX 1650 SUPER` burnout-smoke Vulkan sync/TDR crash root cause & bounded OBB SDF + bilateral plume realism report |
 | [VehicleHmiRendererReflectionReport.md](VehicleHmiRendererReflectionReport.md) | Vehicle HMI renderer reflection & parity notes |
 | [Note-1608.md](Note-1608.md) | Engineering note 1608 |
 | [SessionNotes.md](SessionNotes.md) | Live Markdown Studio session notepad |

@@ -22,7 +22,7 @@
 [[vk::binding(13, 0)]] Texture2D<float4>                            SpatialWorldPosTex;
 [[vk::binding(14, 0)]] Texture2D<float4>                            SpatialTangentHitTex;
 
-bool EvaluateCameraProjectedFootprint(
+float3 EvaluateCameraProjectedFootprint(
     float3 SurfPos,
     float3 SurfNorm,
     float3 HitPos,
@@ -37,92 +37,72 @@ bool EvaluateCameraProjectedFootprint(
     float2 ScreenCenterNorm,
     float2 ScreenHalfSpanNorm,
     float  MaxScreenExtentScale,
-    bool   EnableDepthOcclusion,
-    out float2 OutScreenLocal,
-    out float  OutFacingAtten)
+    bool   EnableDepthOcclusion)
 {
-    OutScreenLocal = float2(10.0, 10.0);
-    OutFacingAtten = 0.0;
+    float3 RelCam      = SurfPos - CamEye;
+    float  CamZ        = dot(RelCam, CamFwd);
+    float  SafeCamZ    = max(0.04, CamZ);
+    float3 ViewToCam   = -normalize(RelCam);
+    float  WindingSign = (dot(HitNorm, normalize(CamEye - HitPos)) < 0.0) ? -1.0 : 1.0;
+    float3 EffSurfNorm = SurfNorm * WindingSign;
+    float3 EffHitNorm  = HitNorm  * WindingSign;
+    float  CamFacing   = dot(EffSurfNorm, ViewToCam);
 
-    float3 RelCam = SurfPos - CamEye;
-    float  CamZ   = dot(RelCam, CamFwd);
-    if (CamZ <= 0.04)
-    {
-        return false;
-    }
-
-    float3 ViewToCam = -RelCam * rsqrt(max(1.0e-10, dot(RelCam, RelCam)));
-    float  CamFacing = dot(SurfNorm, ViewToCam);
-    if (CamFacing <= 0.06 || dot(SurfNorm, HitNorm) <= -0.25)
-    {
-        return false;
-    }
-
-    float  InvScaleY = 1.0 / max(1.0e-5, CamZ * max(1.0e-4, TanHalfFov));
+    float  InvScaleY = 1.0 / max(1.0e-5, SafeCamZ * max(1.0e-4, TanHalfFov));
     float  InvScaleX = InvScaleY / max(1.0e-4, Aspect);
     float2 SurfScreenNorm = float2(
         0.5 + 0.5 * dot(RelCam, CamRight) * InvScaleX,
         0.5 - 0.5 * dot(RelCam, CamUp)    * InvScaleY);
 
     float2 SafeHalfSpan = max(float2(1.0e-4, 1.0e-4), ScreenHalfSpanNorm);
-    OutScreenLocal = (SurfScreenNorm - ScreenCenterNorm) / SafeHalfSpan;
-    if (abs(OutScreenLocal.x) > MaxScreenExtentScale || abs(OutScreenLocal.y) > MaxScreenExtentScale)
-    {
-        return false;
-    }
+    float2 ScreenLocal  = (SurfScreenNorm - ScreenCenterNorm) / SafeHalfSpan;
 
     float HitCamZ      = dot(HitPos - CamEye, CamFwd);
     float DepthJump    = abs(CamZ - HitCamZ);
     float MaxDepthSpan = max(0.08, ProjRadiusWorld * 1.95);
-    if (DepthJump > MaxDepthSpan)
-    {
-        return false;
-    }
 
-    if (EnableDepthOcclusion)
+    bool Valid = (CamZ > 0.04) &&
+                 (CamFacing > 0.06) &&
+                 (dot(EffSurfNorm, EffHitNorm) > -0.25) &&
+                 (abs(ScreenLocal.x) <= MaxScreenExtentScale) &&
+                 (abs(ScreenLocal.y) <= MaxScreenExtentScale) &&
+                 (DepthJump <= MaxDepthSpan);
+
+    if (Valid && EnableDepthOcclusion)
     {
-        if (SurfScreenNorm.x < 0.0 || SurfScreenNorm.x > 1.0 || SurfScreenNorm.y < 0.0 || SurfScreenNorm.y > 1.0)
+        bool InViewport = (SurfScreenNorm.x >= 0.0 && SurfScreenNorm.x <= 1.0 &&
+                           SurfScreenNorm.y >= 0.0 && SurfScreenNorm.y <= 1.0);
+        int SpW = int(max(0.0, DispatchCfg.ShiftTransform.x) + 0.5);
+        int SpH = int(max(0.0, DispatchCfg.ShiftTransform.y) + 0.5);
+        if (!InViewport)
         {
-            return false;
+            Valid = false;
         }
-        uint SpW = 0u;
-        uint SpH = 0u;
-        SpatialWorldPosTex.GetDimensions(SpW, SpH);
-        if (SpW >= 8u && SpH >= 8u)
+        else if (SpW >= 8 && SpH >= 8)
         {
-            int2 MaxPx    = int2(int(SpW) - 1, int(SpH) - 1);
-            int2 CenterPx = clamp(int2(SurfScreenNorm * float2(float(SpW), float(SpH))), int2(0, 0), MaxPx);
+            int2  MaxPx    = int2(SpW - 1, SpH - 1);
+            int2  CenterPx = clamp(int2(SurfScreenNorm * float2(float(SpW), float(SpH))), int2(0, 0), MaxPx);
             float SurfDist = length(RelCam);
-            float DepthTol = max(0.016, min(0.068, ProjRadiusWorld * 0.16)) / max(0.22, CamFacing);
-            bool VisibleFromCamera = false;
-            [unroll]
-            for (int Dy = -1; Dy <= 1; ++Dy)
-            {
-                [unroll]
-                for (int Dx = -1; Dx <= 1; ++Dx)
-                {
-                    int2 SamplePx = clamp(CenterPx + int2(Dx, Dy), int2(0, 0), MaxPx);
-                    if (SpatialTangentHitTex.Load(int3(SamplePx, 0)).w > 0.5)
-                    {
-                        float3 VisWorldPos = SpatialWorldPosTex.Load(int3(SamplePx, 0)).xyz;
-                        float  VisDist     = length(VisWorldPos - CamEye);
-                        if (SurfDist <= VisDist + DepthTol)
-                        {
-                            VisibleFromCamera = true;
-                        }
-                    }
-                }
-            }
-            if (!VisibleFromCamera)
-            {
-                return false;
-            }
+            float DepthTol = max(0.018, min(0.072, ProjRadiusWorld * 0.18)) / max(0.22, CamFacing);
+
+            int2 P0 = CenterPx;
+            int2 P1 = clamp(CenterPx + int2(-1,  0), int2(0, 0), MaxPx);
+            int2 P2 = clamp(CenterPx + int2( 1,  0), int2(0, 0), MaxPx);
+            int2 P3 = clamp(CenterPx + int2( 0, -1), int2(0, 0), MaxPx);
+            int2 P4 = clamp(CenterPx + int2( 0,  1), int2(0, 0), MaxPx);
+
+            bool Vis0 = (SpatialTangentHitTex.Load(int3(P0, 0)).w > 0.5) && (SurfDist <= length(SpatialWorldPosTex.Load(int3(P0, 0)).xyz - CamEye) + DepthTol);
+            bool Vis1 = (SpatialTangentHitTex.Load(int3(P1, 0)).w > 0.5) && (SurfDist <= length(SpatialWorldPosTex.Load(int3(P1, 0)).xyz - CamEye) + DepthTol);
+            bool Vis2 = (SpatialTangentHitTex.Load(int3(P2, 0)).w > 0.5) && (SurfDist <= length(SpatialWorldPosTex.Load(int3(P2, 0)).xyz - CamEye) + DepthTol);
+            bool Vis3 = (SpatialTangentHitTex.Load(int3(P3, 0)).w > 0.5) && (SurfDist <= length(SpatialWorldPosTex.Load(int3(P3, 0)).xyz - CamEye) + DepthTol);
+            bool Vis4 = (SpatialTangentHitTex.Load(int3(P4, 0)).w > 0.5) && (SurfDist <= length(SpatialWorldPosTex.Load(int3(P4, 0)).xyz - CamEye) + DepthTol);
+            Valid = (Vis0 || Vis1 || Vis2 || Vis3 || Vis4);
         }
     }
 
     float DepthFeather = 1.0 - smoothstep(MaxDepthSpan * 0.65, MaxDepthSpan, DepthJump);
-    OutFacingAtten = smoothstep(0.06, 0.26, CamFacing) * DepthFeather;
-    return OutFacingAtten > 1.0e-3;
+    float Atten        = Valid ? (smoothstep(0.06, 0.26, CamFacing) * DepthFeather) : 0.0;
+    return float3(ScreenLocal.x, ScreenLocal.y, Atten);
 }
 
 void BuildOrthonormalFrame(float3 NormalDir, float3 HintTangent, out float3 OutT, out float3 OutB)
@@ -314,27 +294,28 @@ void ComputeEntry(uint3 Tid : SV_DispatchThreadID)
                 if (Dab.CameraEyeProjFlags.w > 0.5)
                 {
                     float2 ScreenHalfSpan = float2(Dab.CameraRightSpanX.w, Dab.CameraUpSpanY.w);
-                    if (!EvaluateCameraProjectedFootprint(
-                            SurfPos,
-                            SurfNorm,
-                            Dab.WorldPosProjRadius.xyz,
-                            DabNorm,
-                            ProjRadiusWorld,
-                            Dab.CameraEyeProjFlags.xyz,
-                            Dab.CameraRightSpanX.xyz,
-                            Dab.CameraUpSpanY.xyz,
-                            Dab.CameraForwardTanFov.xyz,
-                            Dab.CameraForwardTanFov.w,
-                            Dab.ScreenCenterAspectOcc.z,
-                            Dab.ScreenCenterAspectOcc.xy,
-                            ScreenHalfSpan,
-                            1.45,
-                            Dab.ScreenCenterAspectOcc.w > 0.5,
-                            LocalP,
-                            NormalFacing))
+                    float3 ProjEval = EvaluateCameraProjectedFootprint(
+                        SurfPos,
+                        SurfNorm,
+                        Dab.WorldPosProjRadius.xyz,
+                        DabNorm,
+                        ProjRadiusWorld,
+                        Dab.CameraEyeProjFlags.xyz,
+                        Dab.CameraRightSpanX.xyz,
+                        Dab.CameraUpSpanY.xyz,
+                        Dab.CameraForwardTanFov.xyz,
+                        Dab.CameraForwardTanFov.w,
+                        Dab.ScreenCenterAspectOcc.z,
+                        Dab.ScreenCenterAspectOcc.xy,
+                        ScreenHalfSpan,
+                        1.45,
+                        Dab.ScreenCenterAspectOcc.w > 0.5);
+                    if (ProjEval.z <= 1.0e-3)
                     {
                         continue;
                     }
+                    LocalP       = ProjEval.xy;
+                    NormalFacing = ProjEval.z;
                 }
                 else
                 {
@@ -470,27 +451,28 @@ void ComputeEntry(uint3 Tid : SV_DispatchThreadID)
                 {
                     float2 ScreenHalfSpan = float2(St.CameraRightSpanX.w, St.CameraUpSpanY.w);
                     float  MaxSpanScale   = max(1.35, StampAspect * 1.35);
-                    if (!EvaluateCameraProjectedFootprint(
-                            SurfPos,
-                            SurfNorm,
-                            St.WorldPosProjRadius.xyz,
-                            StampN,
-                            ProjRadiusW * max(1.0, StampAspect),
-                            St.CameraEyeProjFlags.xyz,
-                            St.CameraRightSpanX.xyz,
-                            St.CameraUpSpanY.xyz,
-                            St.CameraForwardTanFov.xyz,
-                            St.CameraForwardTanFov.w,
-                            St.ScreenCenterAspectOcc.z,
-                            St.ScreenCenterAspectOcc.xy,
-                            ScreenHalfSpan,
-                            MaxSpanScale,
-                            St.ScreenCenterAspectOcc.w > 0.5,
-                            LocalP,
-                            FacingAtten))
+                    float3 ProjEval = EvaluateCameraProjectedFootprint(
+                        SurfPos,
+                        SurfNorm,
+                        St.WorldPosProjRadius.xyz,
+                        StampN,
+                        ProjRadiusW * max(1.0, StampAspect),
+                        St.CameraEyeProjFlags.xyz,
+                        St.CameraRightSpanX.xyz,
+                        St.CameraUpSpanY.xyz,
+                        St.CameraForwardTanFov.xyz,
+                        St.CameraForwardTanFov.w,
+                        St.ScreenCenterAspectOcc.z,
+                        St.ScreenCenterAspectOcc.xy,
+                        ScreenHalfSpan,
+                        MaxSpanScale,
+                        St.ScreenCenterAspectOcc.w > 0.5);
+                    if (ProjEval.z <= 1.0e-3)
                     {
                         continue;
                     }
+                    LocalP      = ProjEval.xy;
+                    FacingAtten = ProjEval.z;
                 }
                 else
                 {

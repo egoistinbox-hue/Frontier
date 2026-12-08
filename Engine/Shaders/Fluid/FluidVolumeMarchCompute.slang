@@ -247,22 +247,35 @@ void MarchFluidVolumeEntry(uint3 tid : SV_DispatchThreadID)
         float3 p = originY + dirY * t;
 
         float3 coord = CellFromWorld(uParams.Volume, p);
-        float4 state = SampleVolumeDense(gState, gLinearClamp, uParams.Volume, coord);
-        float  rawDensity = max(state.x, 0.0) * densityScale;
+        float  windowFade  = EvaluateWindowSpongeFade(uParams.Volume, coord);
+        if (windowFade <= 0.001) continue;
+
+        float  chassisSdf  = SolidSignedDistanceMeters(uParams.Volume, p);
+        float  chassisFade = smoothstep(-0.02, max(uParams.Volume.GridCentreCellSize.w * 1.45, 0.14), chassisSdf);
+        float  softBound   = windowFade * chassisFade;
+        if (softBound <= 0.001) continue;
+
+        float4 state      = SampleVolumeDense(gState, gLinearClamp, uParams.Volume, coord);
+        float  rawDensity = max(state.x, 0.0) * densityScale * softBound;
         float  temp       = state.y;
-        float  fire       = smoothstep(fireThresh * 0.70, fireThresh * 1.15, temp);
+        float  fire       = smoothstep(fireThresh * 0.70, fireThresh * 1.15, temp) * softBound;
         if (rawDensity < 0.002 && fire < 0.002) continue;
 
-        // 32^3 periodic Value+Worley sub-cell edge erosion (VehicleHmiPrototype billowy wisps!)
+        // 2-octave swirling sub-cell Value+Worley billow + fine wisp erosion (eliminates coarse voxel grid artifacts!)
         float density = rawDensity;
         if (detailStr > 0.001 && density > 0.002)
         {
-            float3 advectUv = p * detailFreq + float3(0.0, -simTime * 0.28, 0.0);
-            float4 det      = gDetailNoise.SampleLevel(gDetailRepeat, advectUv, 0.0);
-            float  fbm      = det.r * 0.62 + det.g * 0.28 + det.b * 0.10;
-            // Carve more strongly at translucent plume fringes while keeping dense tyre-contact core solid
-            float  edgeMask = 1.0 - smoothstep(0.15, 1.60, density);
-            float  erosion  = lerp(1.0, clamp(0.45 + 0.95 * fbm, 0.12, 1.38), detailStr * (0.35 + 0.65 * edgeMask));
+            float3 swirlPos  = float3(p.x + 0.18 * sin(p.y * 1.7 + simTime * 0.9), p.y, p.z + 0.18 * cos(p.x * 1.5 - simTime * 0.8));
+            float3 advectUv0 = swirlPos * detailFreq + float3(0.05 * simTime, -simTime * 0.28, -0.04 * simTime);
+            float3 advectUv1 = swirlPos.zyx * (detailFreq * 2.35) + float3(-0.09 * simTime, -simTime * 0.52, 0.07 * simTime);
+            float4 det0      = gDetailNoise.SampleLevel(gDetailRepeat, advectUv0, 0.0);
+            float4 det1      = gDetailNoise.SampleLevel(gDetailRepeat, advectUv1, 0.0);
+            float  fbm0      = det0.r * 0.58 + det0.g * 0.30 + det0.b * 0.12;
+            float  fbm1      = det1.g * 0.60 + det1.b * 0.40;
+            float  billow    = clamp(fbm0 * 0.72 + fbm1 * 0.28, 0.0, 1.0);
+            // Carve wispy eddies at translucent plume fringes while keeping dense tyre-contact core cohesive
+            float  edgeMask  = 1.0 - smoothstep(0.12, 1.55, density);
+            float  erosion   = lerp(1.0, smoothstep(0.16, 0.86, billow) * 1.32, detailStr * (0.32 + 0.68 * edgeMask));
             density *= erosion;
         }
 

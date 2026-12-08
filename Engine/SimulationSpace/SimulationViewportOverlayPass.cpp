@@ -425,6 +425,7 @@ void SimulationViewportOverlayPass::ReleaseRenderTargets() noexcept
     {
         if (ImgFluidMarchHalf_[s].ImageHandle != VK_NULL_HANDLE)    Interchange_->ReleaseImage2D(ImgFluidMarchHalf_[s]);
         if (ImgFluidCompositeOut_[s].ImageHandle != VK_NULL_HANDLE) Interchange_->ReleaseImage2D(ImgFluidCompositeOut_[s]);
+        FluidCompositeOutLayouts_[s] = VK_IMAGE_LAYOUT_UNDEFINED;
     }
     TargetWidth_  = 0u;
     TargetHeight_ = 0u;
@@ -1489,12 +1490,17 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
     VkCommandBuffer cmd = Interchange_->BeginSingleTimeCommands();
     if (cmd == VK_NULL_HANDLE) return false;
 
-    // Ensure prior fluid solver compute writes & SurfelGi G-Buffer writes are visible
+    // Ensure prior fluid solver compute writes, SurfelGi G-Buffer writes, and WorldSourceView color writes are visible
     VkMemoryBarrier preBarrier {}; preBarrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
-    preBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    preBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT |
+                               VK_ACCESS_TRANSFER_WRITE_BIT |
+                               VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
     preBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
     vkCmdPipelineBarrier(cmd,
-                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                         VK_PIPELINE_STAGE_TRANSFER_BIT |
+                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          0u, 1u, &preBarrier, 0u, nullptr, 0u, nullptr);
 
@@ -1505,29 +1511,36 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, FluidMarchPipe_.PipeLayout, 0u, 1u, &FluidMarchSets_[slot], 0u, nullptr);
     vkCmdDispatch(cmd, (halfW + 7u) / 8u, (halfH + 7u) / 8u, 1u);
 
-    // Transition ImgFluidCompositeOut_[slot] to GENERAL and make march output visible
+    // Transition ImgFluidCompositeOut_[slot] from its tracked layout (including prior SwapchainPresenter FRAGMENT read!) -> GENERAL
     VkMemoryBarrier marchToComp {}; marchToComp.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
     marchToComp.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     marchToComp.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 
+    const VkImageLayout prevCompLayout = FluidCompositeOutLayouts_[slot];
     VkImageMemoryBarrier toGen {}; toGen.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    toGen.srcAccessMask       = 0u;
+    toGen.srcAccessMask       = (prevCompLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+        ? VkAccessFlags{ VK_ACCESS_SHADER_READ_BIT }
+        : VkAccessFlags{ 0u };
     toGen.dstAccessMask       = VK_ACCESS_SHADER_WRITE_BIT;
-    toGen.oldLayout           = VK_IMAGE_LAYOUT_UNDEFINED;
+    toGen.oldLayout           = prevCompLayout;
     toGen.newLayout           = VK_IMAGE_LAYOUT_GENERAL;
     toGen.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     toGen.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     toGen.image               = ImgFluidCompositeOut_[slot].ImageHandle;
     toGen.subresourceRange    = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u };
-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+    vkCmdPipelineBarrier(cmd,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          0u, 1u, &marchToComp, 0u, nullptr, 1u, &toGen);
 
-    // Pass 2: Full-res linear-HDR bilinear composite + tarmac shadow & fire floor bounce
+    // Pass 2: Full-res linear-HDR bilateral composite + tarmac shadow & fire floor bounce
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, FluidCompPipe_.Pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, FluidCompPipe_.PipeLayout, 0u, 1u, &FluidCompSets_[slot], 0u, nullptr);
     vkCmdDispatch(cmd, (TargetWidth_ + 7u) / 8u, (TargetHeight_ + 7u) / 8u, 1u);
 
-    // Transition ImgFluidCompositeOut_[slot] -> SHADER_READ_ONLY_OPTIMAL for SwapchainPresenter
+    // Transition ImgFluidCompositeOut_[slot] -> SHADER_READ_ONLY_OPTIMAL for SwapchainPresenter / ImGui
     VkImageMemoryBarrier toPresent {}; toPresent.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
     toPresent.srcAccessMask       = VK_ACCESS_SHADER_WRITE_BIT;
     toPresent.dstAccessMask       = VK_ACCESS_SHADER_READ_BIT;
@@ -1540,6 +1553,7 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
                          0u, 0u, nullptr, 0u, nullptr, 1u, &toPresent);
+    FluidCompositeOutLayouts_[slot] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
     const uint64_t signal = Interchange_->DispatchCommandBufferAsync(cmd);
     InFlightCommands_[slot].CmdBuffer      = cmd;
@@ -1549,7 +1563,7 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
 
     LastColorImage_              = ImgFluidCompositeOut_[slot].ImageHandle;
     outResult.ColorImageView    = ImgFluidCompositeOut_[slot].ViewHandle;
-    outResult.ImageGeneration   = ImageGeneration_;
+    outResult.ImageGeneration   = (ImageGeneration_ << 3u) | (static_cast<uint64_t>(slot) + 1ull);
     outResult.SubmittedTimeline = signal;
     outResult.WidthPx           = TargetWidth_;
     outResult.HeightPx          = TargetHeight_;

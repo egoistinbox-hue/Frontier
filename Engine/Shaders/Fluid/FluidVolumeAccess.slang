@@ -210,6 +210,41 @@ public bool SolidAtCell(FluidVolumeUniformBlock vol, int3 cell)
     return SolidAtWorld(vol, WorldFromCell(vol, float3(cell) + 0.5));
 }
 
+/// Exact exterior signed distance (metres) to the active oriented chassis box or sphere colliders (> 100 m when none active).
+public float SolidSignedDistanceMeters(FluidVolumeUniformBlock vol, float3 world)
+{
+    if (vol.LookupOriginCount.w == FluidBoxColliderEncoding)
+    {
+        float3 offset = world - vol.Colliders[0].xyz;
+        float3 localQ = float3(
+            abs(dot(offset, vol.Colliders[1].xyz)) - vol.Colliders[1].w,
+            abs(dot(offset, vol.Colliders[2].xyz)) - vol.Colliders[2].w,
+            abs(dot(offset, vol.Colliders[3].xyz)) - vol.Colliders[3].w);
+        return length(max(localQ, float3(0.0, 0.0, 0.0))) + min(max(localQ.x, max(localQ.y, localQ.z)), 0.0);
+    }
+    int count = min(vol.LookupOriginCount.w, kMaxFluidColliders);
+    if (count <= 0) return 1000.0;
+    float best = 1000.0;
+    for (int i = 0; i < kMaxFluidColliders; ++i)
+    {
+        if (i >= count) break;
+        best = min(best, distance(world, vol.Colliders[i].xyz) - vol.Colliders[i].w);
+    }
+    return best;
+}
+
+/// Smooth bounded-window perimeter & ceiling sponge fade (dissolves plumes organically before box walls while keeping tarmac Y=0 crisp).
+public float EvaluateWindowSpongeFade(FluidVolumeUniformBlock vol, float3 coord)
+{
+    float3 ext  = float3(vol.GridBoundary.xyz);
+    float  minX = min(coord.x, ext.x - coord.x);
+    float  minZ = min(coord.z, ext.z - coord.z);
+    float  topY = ext.y - coord.y;
+    float  edge = min(min(minX, minZ), topY);
+    float  band = clamp(min(ext.x, ext.z) * 0.09, 2.0, 5.5);
+    return smoothstep(0.35, band, edge);
+}
+
 public bool OpenFace(FluidVolumeUniformBlock vol, int3 neighbour)
 {
     int mode = vol.GridBoundary.w;

@@ -229,12 +229,28 @@ bool ViewportSwapchainPresenter::ConstructBlitResources(VkFormat TargetFormat, s
     Subunit.colorAttachmentCount = 1u;
     Subunit.pColorAttachments    = &ColorRef;
 
+    VkSubpassDependency ExternalDep {};
+    ExternalDep.srcSubpass    = VK_SUBPASS_EXTERNAL;
+    ExternalDep.dstSubpass    = 0u;
+    ExternalDep.srcStageMask  = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                VK_PIPELINE_STAGE_TRANSFER_BIT;
+    ExternalDep.dstStageMask  = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    ExternalDep.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT |
+                                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                VK_ACCESS_TRANSFER_WRITE_BIT;
+    ExternalDep.dstAccessMask = VK_ACCESS_SHADER_READ_BIT |
+                                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+
     VkRenderPassCreateInfo RenderSpec {};
     RenderSpec.sType           = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
     RenderSpec.attachmentCount = 1u;
     RenderSpec.pAttachments    = &ColorAttach;
     RenderSpec.subpassCount    = 1u;
     RenderSpec.pSubpasses      = &Subunit;
+    RenderSpec.dependencyCount = 1u;
+    RenderSpec.pDependencies   = &ExternalDep;
     if (vkCreateRenderPass(LogicalVk, &RenderSpec, nullptr, &BlitRenderUnit) != VK_SUCCESS)
     {
         return false;
@@ -650,6 +666,22 @@ bool ViewportSwapchainPresenter::PresentImageView(
         LastDiagnostic = "Unable to allocate Vulkan command buffer for swapchain blit.";
         return false;
     }
+
+    VkMemoryBarrier SourceVisBarrier {};
+    SourceVisBarrier.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+    SourceVisBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    SourceVisBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(
+        Cmd,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+        0u,
+        1u,
+        &SourceVisBarrier,
+        0u,
+        nullptr,
+        0u,
+        nullptr);
 
     VkClearValue ClearVal {};
     ClearVal.color = { { 0.02f, 0.02f, 0.025f, 1.0f } };

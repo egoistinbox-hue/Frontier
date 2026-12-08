@@ -255,19 +255,22 @@ void SpatialEntry(uint3 Tid : SV_DispatchThreadID)
         float CursorRadW  = SpatialCfg.CursorWorldPosRadius.w;
         if (ToolPreview > 0u && CursorRadW > 1.0e-4)
         {
-            float3 CurPos     = SpatialCfg.CursorWorldPosRadius.xyz;
-            float3 CurNorm    = normalize(SpatialCfg.CursorWorldNormalRot.xyz);
-            float3 CamEye     = SpatialCfg.CameraEyeLayout.xyz;
-            float3 CamFwd     = normalize(SpatialCfg.CameraForwardBasis.xyz);
-            float  CamFacing  = dot(GeomN, normalize(CamEye - VisPosW.xyz));
-            float  DepthJump  = abs(dot(VisPosW.xyz - CurPos, CamFwd));
-            float  StampAsp   = max(0.15, SpatialCfg.CursorScreenMetrics.w);
-            float  MaxDepth   = max(0.08, CursorRadW * max(1.0, StampAsp) * 1.95);
-            float  HalfRadPx  = max(1.5, SpatialCfg.CursorScreenMetrics.z);
-            float2 ScreenLoc  = (PixelP - SpatialCfg.CursorScreenMetrics.xy) / HalfRadPx;
-            float  ScreenDist = length(float2(ScreenLoc.x / ((ToolPreview == 2u) ? StampAsp : 1.0), ScreenLoc.y));
+            float3 CurPos      = SpatialCfg.CursorWorldPosRadius.xyz;
+            float3 CurNorm     = normalize(SpatialCfg.CursorWorldNormalRot.xyz);
+            float3 CamEye      = SpatialCfg.CameraEyeLayout.xyz;
+            float3 CamFwd      = normalize(SpatialCfg.CameraForwardBasis.xyz);
+            float  WindingSign = (dot(CurNorm, normalize(CamEye - CurPos)) < 0.0) ? -1.0 : 1.0;
+            float3 EffGeomN    = GeomN * WindingSign;
+            float3 EffCurNorm  = CurNorm * WindingSign;
+            float  CamFacing   = dot(EffGeomN, normalize(CamEye - VisPosW.xyz));
+            float  DepthJump   = abs(dot(VisPosW.xyz - CurPos, CamFwd));
+            float  StampAsp    = max(0.15, SpatialCfg.CursorScreenMetrics.w);
+            float  MaxDepth    = max(0.08, CursorRadW * max(1.0, StampAsp) * 1.95);
+            float  HalfRadPx   = max(1.5, SpatialCfg.CursorScreenMetrics.z);
+            float2 ScreenLoc   = (PixelP - SpatialCfg.CursorScreenMetrics.xy) / HalfRadPx;
+            float  ScreenDist  = length(float2(ScreenLoc.x / ((ToolPreview == 2u) ? StampAsp : 1.0), ScreenLoc.y));
 
-            if (ScreenDist <= 1.25 && CamFacing > 0.06 && dot(GeomN, CurNorm) > -0.25 && DepthJump <= MaxDepth)
+            if (ScreenDist <= 1.25 && CamFacing > 0.06 && dot(EffGeomN, EffCurNorm) > -0.25 && DepthJump <= MaxDepth)
             {
                 float Facing = smoothstep(0.06, 0.26, CamFacing) * (1.0 - smoothstep(MaxDepth * 0.65, MaxDepth, DepthJump));
                 float RingBand = 1.0 - smoothstep(0.0, max(1.6 / HalfRadPx, 0.055), abs(ScreenDist - 1.0));

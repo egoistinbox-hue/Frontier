@@ -81,6 +81,27 @@ float3 LinearToSrgb(float3 c)
     return pow(clamp(c, float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0)), float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2));
 }
 
+float EvaluateHalfBlockMinDepth(uint2 halfCoord, uint fullW, uint fullH, float3 camOriginZ, float farClip)
+{
+    float minD  = farClip;
+    uint  baseX = halfCoord.x * 2u;
+    uint  baseY = halfCoord.y * 2u;
+    for (uint dy = 0u; dy < 2u; ++dy)
+    {
+        for (uint dx = 0u; dx < 2u; ++dx)
+        {
+            int2   sp = int2(min(baseX + dx, fullW - 1u), min(baseY + dy, fullH - 1u));
+            float4 pm = LoadFluidOpaqueWorldPosition(sp);
+            if (asuint(pm.w) != 0u)
+            {
+                float d = length(pm.xyz - camOriginZ);
+                if (d > 0.05) minD = min(minD, d);
+            }
+        }
+    }
+    return minD;
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void CompositeFluidVolumeEntry(uint3 tid : SV_DispatchThreadID)
@@ -94,6 +115,45 @@ void CompositeFluidVolumeEntry(uint3 tid : SV_DispatchThreadID)
     float4 worldSrgb = gWorldDisplay.Load(int3(px, 0));
     float4 plume     = gPlumeMarch.SampleLevel(gLinearClamp, uv, 0.0);
 
+    // Depth-aware bilateral 2x2 upsampling when G-Buffer depth is active (eliminates 2x2 blocky silhouette halos!)
+    float4 fullPosMat = float4(0.0, 0.0, 0.0, 0.0);
+    if (uParams.DimsFrameGBuf.w != 0u)
+    {
+        fullPosMat = LoadFluidOpaqueWorldPosition(px);
+        uint   halfW      = max((fullW + 1u) >> 1u, 1u);
+        uint   halfH      = max((fullH + 1u) >> 1u, 1u);
+        float3 camOriginZ = uParams.CamOriginFovTan.xyz;
+        float  farClip    = uParams.CamForwardFar.w;
+        float  fullDepth  = (asuint(fullPosMat.w) != 0u) ? max(0.05, length(fullPosMat.xyz - camOriginZ)) : farClip;
+
+        float2 halfPos = (float2(px) + 0.5) * 0.5 - 0.5;
+        int2   h0      = int2(floor(halfPos));
+        float2 fracH   = halfPos - float2(h0);
+
+        float4 accumPlume = float4(0.0, 0.0, 0.0, 0.0);
+        float  weightSum  = 0.0;
+        float  depthScale = 1.0 / max(0.25, fullDepth * 0.06);
+        for (int oy = 0; oy <= 1; ++oy)
+        {
+            float wy = (oy == 0) ? (1.0 - fracH.y) : fracH.y;
+            uint  hy = uint(clamp(h0.y + oy, 0, int(halfH) - 1));
+            for (int ox = 0; ox <= 1; ++ox)
+            {
+                float wx       = (ox == 0) ? (1.0 - fracH.x) : fracH.x;
+                uint  hx       = uint(clamp(h0.x + ox, 0, int(halfW) - 1));
+                float tapDepth = EvaluateHalfBlockMinDepth(uint2(hx, hy), fullW, fullH, camOriginZ, farClip);
+                float wDepth   = exp(-abs(fullDepth - tapDepth) * depthScale);
+                float w        = wx * wy * wDepth;
+                accumPlume    += gPlumeMarch.Load(int3(int(hx), int(hy), 0)) * w;
+                weightSum     += w;
+            }
+        }
+        if (weightSum > 1.0e-4)
+        {
+            plume = accumPlume / weightSum;
+        }
+    }
+
     float3 inScatter     = max(plume.rgb, float3(0.0, 0.0, 0.0));
     float  transmittance = clamp(plume.a, 0.0, 1.0);
 
@@ -102,7 +162,7 @@ void CompositeFluidVolumeEntry(uint3 tid : SV_DispatchThreadID)
     float3 floorBounce = float3(0.0, 0.0, 0.0);
     if (uParams.DimsFrameGBuf.w != 0u)
     {
-        float4 pm = LoadFluidOpaqueWorldPosition(px);
+        float4 pm = fullPosMat;
         if (asuint(pm.w) != 0u)
         {
             float3 worldY     = WorldZUpToFluidYUp(pm.xyz);

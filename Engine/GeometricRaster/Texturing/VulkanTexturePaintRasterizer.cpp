@@ -1853,9 +1853,17 @@ bool VulkanTexturePaintRasterizer::SynchronizeLayerStackGpu(const Workspaces::Te
         std::span<const GPUPaintStrokeDab>     Dabs,
         std::span<const GPUPaintStampInstance> Stamps)
     {
+        GPUPaintStrokeDispatchConfig LocalCfg = Cfg;
+        if (LocalCfg.HeaderCounts[1] != 4u)
+        {
+            const bool HasVis = (SpatialTarget.WorldPosWireImage.ViewHandle != VK_NULL_HANDLE &&
+                                 SpatialTarget.TangentHitImage.ViewHandle   != VK_NULL_HANDLE);
+            LocalCfg.ShiftTransform[0] = HasVis ? static_cast<float>(SpatialTarget.WidthPx)  : 0.0f;
+            LocalCfg.ShiftTransform[1] = HasVis ? static_cast<float>(SpatialTarget.HeightPx) : 0.0f;
+        }
         ComputeEncoder.ResetTransientDescriptors();
         ComputeEncoder.UploadSpanToBuffer<GPUPaintStrokeDispatchConfig>(
-            StrokeConfigBuffer, std::array<GPUPaintStrokeDispatchConfig, 1u>{ Cfg });
+            StrokeConfigBuffer, std::array<GPUPaintStrokeDispatchConfig, 1u>{ LocalCfg });
         if (!Dabs.empty())
         {
             const uint64_t NeedBytes = Dabs.size() * sizeof(GPUPaintStrokeDab);
@@ -2318,8 +2326,15 @@ bool VulkanTexturePaintRasterizer::SynchronizeLayerStackGpu(const Workspaces::Te
             ? 0u
             : (static_cast<uint32_t>(L.WearPreset) - 1u);
 
+        const bool UsesTiledPatternRepeats =
+            (L.Category == Workspaces::PaintLayerCategory::Material) ||
+            (L.Category == Workspaces::PaintLayerCategory::Fill && (L.UseCustomPattern || L.FillPatternMode >= 3u));
+        const float RepeatDivisor = UsesTiledPatternRepeats
+            ? std::max(1.0f, static_cast<float>(std::max(1, L.PatternRepeats)) * (L.Category == Workspaces::PaintLayerCategory::Fill && L.FillPatternMode >= 3u ? 0.25f : 1.0f))
+            : 1.0f;
+
         Desc.OpacityAndUvXform[0] = std::clamp(L.Opacity * FolderOpacity, 0.0f, 1.0f);
-        Desc.OpacityAndUvXform[1] = std::max(0.05f, L.LayerScaleUv / std::max(1.0f, static_cast<float>(std::max(1, L.PatternRepeats)) * (L.Category == Workspaces::PaintLayerCategory::Fill && L.FillPatternMode >= 3u ? 0.25f : 1.0f)));
+        Desc.OpacityAndUvXform[1] = std::max(0.05f, L.LayerScaleUv / RepeatDivisor);
         Desc.OpacityAndUvXform[2] = (L.LayerRotationDeg + L.PatternRotationDeg) * Frontier::Constants::DegToRadFloat;
         Desc.OpacityAndUvXform[3] = L.LayerOffsetU;
 

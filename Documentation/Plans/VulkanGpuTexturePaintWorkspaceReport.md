@@ -43,22 +43,35 @@ All 11 Texturing SPIR-V 1.3 shader entry points plus `VectorGuideOverlay.slang` 
 
 ---
 
-## 3. CTest & Standalone Verification Results
+## 3. Dual-UV (`UV0` / `UV1`) Isotropic Chart Synthesis, Camera-Projected 3D Strokes & Stationary Studio Menus (`2026-12-06`)
 
-| Target | Result | Coverage |
-| :--- | :---: | :--- |
-| `TexturePaintWorkspaceUIValidation` | **PASSED** | 100% GPU `VulkanTexturePaintRasterizer` + `ImGuiOverlayRasterization`: 3D picking, GPU brush strokes, GPU `StampWorkspaceHost` -> `ReceiveStampFromVectorRasterizer` decal placement, GPU Text stamp, 3D Point Gradient, Curvature Mask, GPU Undo/Redo, `.PaintSpace` / `.TextureSpace` / PNG export, and 10 PNG exhibits (`12..20`, `26`) |
-| `PatternStampWorkspaceUIValidation` | **PASSED** | 78 `ControlIcon` contours + 100% GPU zero-copy `PatternWorkspaceHost` & `StampWorkspaceHost` presentation + `.slang` `VectorGuideOverlay` LinearGradient gizmo (`05..08`, `21..25`) |
-| `FrontierTexturePaintExecutableSmoke` | **PASSED** | Standalone `FrontierTexturePaint --frames=3` Vulkan 1.3 + `ContentBrowser` boot & teardown |
-| `FrontierStampExecutableSmoke` | **PASSED** | Standalone `FrontierStamp --frames=3` Vulkan 1.3 + `ContentBrowser` boot & teardown |
-| `FrontierPatternExecutableSmoke` | **PASSED** | Standalone `FrontierPattern --frames=3` Vulkan 1.3 + `ContentBrowser` boot & teardown |
-| `WorkspacePanesValidation` & `WorkspaceRevisionValidation` | **PASSED** | Core workspace docking & revision invariants |
+| Capability | Concrete GPU / Workspace Implementation |
+| :--- | :--- |
+| **Dual-UV Channel Pipeline (`UV0` + `UV1`)** | `StudyGeometryBuilder::SynthesizeDisconnectedSecondaryUvSet` classifies faces by `(PartGroupOrdinal, NormalAxisOctant)` (`6` octants/part), normalizes each populated chart isotropically to its tight bounding span (`UniformSpan`), and packs non-overlapping padded islands into `UV1` (`TEXCOORD_1`). Header bar exposes instant `UV0` \| `UV1` switching + live island badge. |
+| **3D Camera-Screen Footprint Projection & 5-Tap Depth Occlusion** | `EvaluateCameraProjectedFootprint` (`TexturePaintStrokeStampCompute.slang`) projects surface world positions through the active stroke camera basis (`41.5 deg` vertical FOV, `RightHandedZUp`), enforces double-sided `WindingSign` facing, and cross-checks 5-tap hardware visibility depth (`SpatialWorldPosTex` / `SpatialTangentHitTex`) so front strokes never bleed through to 180-deg occluded back walls. |
+| **Full-Atlas Persistent Layer UV Scale & Voronoi Gutter Dilation** | `SynchronizeLayerStackGpu` restricts `PatternRepeats` UV division strictly to tiled `Fill` (`FillPatternMode >= 3` / `UseCustomPattern`) and `Material` layers so `Paint`, `Stamp`, and `Text` layers map `1:1` across `[0, 1]^2`; `DilateEntry` performs nearest-texel Voronoi seam padding without blending across narrow inter-island gutters, and `ApplyViewportPointerStroke` rejects empty UV-gutter clicks (`QueryUvSurfaceAttributesGpu`). |
+| **2D UV Pan/Zoom Picking Parity & Stationary Right-Click Studio Menus** | `PickUvSurface` matches `TexturePaintViewportResolveCompute.slang` (`UvEntry`) aspect/zoom/pan transform (`RawV = 1 - Sample.y`); right-click drag orbits/pans while stationary right-click (`< 5 px`) opens contextual `PixelSpace` Studio cards (`Brush` / `Eraser` / `Fill` / `Stamp` / `Text` / `Gradient` / `Curve` / `Viewport` / `2D UV`). |
 
 ---
 
-## 4. Visual Proofs (`Exhibits/Images/Texturing/`)
+## 4. CTest & Standalone Verification Results
 
-### 4.1 `FrontierTexturePaint` Standalone Desktop Application (`27-FrontierTexturePaintStandaloneApp.png`)
+| Target | Result | Coverage |
+| :--- | :---: | :--- |
+| `TexturePaintWorkspaceUIValidation` | 🟢 **PASSED** | 100% GPU `VulkanTexturePaintRasterizer` + `ImGuiOverlayRasterization`: 3D picking, camera-projected strokes, 180-deg back-wall depth occlusion (`PeakFrontDelta >= 25`, `BackDelta <= 3`), custom multi-part overlapping-`UV0` Wavefront OBJ `UV1` isolation (`PeakLeftDelta >= 40`, `PeakRightDelta == 0`), GPU `Stamp` bridge, Text stamp, 3D Gradient, Mask, Undo/Redo, `.PaintSpace` / `.TextureSpace` / PNG export, and 11 PNG exhibits (`12..20`, `26`, `30`) |
+| `PatternStampWorkspaceUIValidation` | 🟢 **PASSED** | 78 `ControlIcon` contours + 100% GPU zero-copy `PatternWorkspaceHost` & `StampWorkspaceHost` presentation + `.slang` `VectorGuideOverlay` LinearGradient gizmo (`05..08`, `21..25`) |
+| `FrontierTexturePaintExecutableSmoke` | 🟢 **PASSED** | Standalone `FrontierTexturePaint --frames=3` Vulkan 1.3 + `ContentBrowser` boot & teardown |
+| `FrontierStampExecutableSmoke` | 🟢 **PASSED** | Standalone `FrontierStamp --frames=3` Vulkan 1.3 + `ContentBrowser` boot & teardown |
+| `FrontierPatternExecutableSmoke` | 🟢 **PASSED** | Standalone `FrontierPattern --frames=3` Vulkan 1.3 + `ContentBrowser` boot & teardown |
+
+---
+
+## 5. Visual Proofs (`Exhibits/Images/Texturing/`)
+
+### 5.1 Non-Overlapping `UV1` Disconnected Island Atlas + Camera-Projected Stroke & 22-deg Star Decal (`30-TexturePaintProjectedUv1Split.png`)
+![Projected UV1 Split View](../../Exhibits/Images/Texturing/30-TexturePaintProjectedUv1Split.png)
+
+### 5.2 `FrontierTexturePaint` Standalone Desktop Application (`27-FrontierTexturePaintStandaloneApp.png`)
 ![FrontierTexturePaint Standalone Desktop Application](../../Exhibits/Images/Texturing/27-FrontierTexturePaintStandaloneApp.png)
 
 ### 4.2 GPU 3D Surface + 2D UV Split with Projected GPU Text, Stamp & Point Gradient (`26-TexturePaintGpuStampTextSplit.png`)

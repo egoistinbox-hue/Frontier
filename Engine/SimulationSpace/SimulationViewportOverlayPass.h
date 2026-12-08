@@ -102,7 +102,7 @@ struct SimulationViewportCompositeResult
 class SimulationViewportOverlayPass
 {
 public:
-    static constexpr uint32_t kCommandRingSlots = 3u;
+    static constexpr uint32_t kCommandRingSlots = 4u;
 
     SimulationViewportOverlayPass() = default;
     ~SimulationViewportOverlayPass();
@@ -218,8 +218,9 @@ private:
 
     GeometricRaster::DeviceImageResource  ImgDetailNoise32_ {};
     GeometricRaster::DeviceImageResource  ImgDummyGBufPos_  {};
-    std::array<GeometricRaster::DeviceImageResource, kCommandRingSlots> ImgFluidMarchHalf_    {};
-    std::array<GeometricRaster::DeviceImageResource, kCommandRingSlots> ImgFluidCompositeOut_ {};
+    std::array<GeometricRaster::DeviceImageResource, kCommandRingSlots> ImgFluidMarchHalf_         {};
+    std::array<GeometricRaster::DeviceImageResource, kCommandRingSlots> ImgFluidCompositeOut_      {};
+    std::array<VkImageLayout, kCommandRingSlots>                        FluidCompositeOutLayouts_  {};
 
     std::array<GeometricRaster::DeviceBufferResource, kCommandRingSlots> FluidUbo_       {};
     std::array<GeometricRaster::DeviceBufferResource, kCommandRingSlots> FluidMarchUbo_  {};

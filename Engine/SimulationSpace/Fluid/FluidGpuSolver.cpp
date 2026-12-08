@@ -1463,12 +1463,13 @@ void FluidVulkanGpuExecutor::ExecuteStep(
         return;
     }
 
-    // Optional decoupled fixed-rate fluid stepping (e.g. 30 Hz fluid solve while game renders at 120+ FPS)
+    // Optional decoupled fixed-rate fluid stepping (e.g. 30 Hz fluid solve while game renders at 120+ FPS).
+    // Clamp accumulator to 1.15x period so CPU/HDD stalls never trigger back-to-back catch-up bursts (prevents LowVRAM WDDM TDR).
     float stepDt = deltaTimeSeconds;
     if (FixedStepRateHz_ > 1.0f)
     {
         const float fixedPeriod = 1.0f / FixedStepRateHz_;
-        StepAccumulatorSec_ = std::min(StepAccumulatorSec_ + deltaTimeSeconds, fixedPeriod * 2.0f);
+        StepAccumulatorSec_ = std::min(StepAccumulatorSec_ + deltaTimeSeconds, fixedPeriod * 1.15f);
         if (StepAccumulatorSec_ < fixedPeriod)
         {
             Telemetry_.IdleSkippedTicks += 1ull;
@@ -1778,8 +1779,6 @@ bool FluidVulkanGpuExecutor::InitializeGpuResources(const std::filesystem::path&
         InitCommand_.TimelineSignal = Interchange_->DispatchCommandBufferAsync(initCmd);
     }
 
-    BufForceRecords_ = Encoder_.AllocateHostWritableBuffer(
-        64ull * sizeof(ForceFields::ForceModelGpuRecord), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     BufOccupancy_    = Encoder_.AllocateDeviceLocalBuffer(
         static_cast<uint64_t>(kMaxOccupancyFloat4s) * 16ull,
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
@@ -1806,6 +1805,7 @@ bool FluidVulkanGpuExecutor::InitializeGpuResources(const std::filesystem::path&
 
     for (uint32_t s = 0u; s < kTripleBufferSlots; ++s)
     {
+        BufForceRecords_[s]  = Encoder_.AllocateHostWritableBuffer(64ull * sizeof(ForceFields::ForceModelGpuRecord), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         BufInjectUbo_[s]     = Encoder_.AllocateHostWritableBuffer(sizeof(FluidInjectUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufInjectVelUbo_[s]  = Encoder_.AllocateHostWritableBuffer(sizeof(FluidInjectUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufAdvectUbo_[s]     = Encoder_.AllocateHostWritableBuffer(sizeof(FluidAdvectUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
@@ -1874,7 +1874,6 @@ void FluidVulkanGpuExecutor::ReleaseGpuResources() noexcept
         {
             if (b.BufferHandle != VK_NULL_HANDLE) Interchange_->ReleaseBuffer(b);
         };
-        relBuf(BufForceRecords_);
         relBuf(BufOccupancy_);
         relBuf(BufCoverage_);
         relBuf(BufCoverageReset_);
@@ -1883,6 +1882,7 @@ void FluidVulkanGpuExecutor::ReleaseGpuResources() noexcept
         relBuf(BufDebrisVel_[0]); relBuf(BufDebrisVel_[1]);
         for (uint32_t s = 0u; s < kTripleBufferSlots; ++s)
         {
+            relBuf(BufForceRecords_[s]);
             relBuf(BufInjectUbo_[s]); relBuf(BufInjectVelUbo_[s]);
             relBuf(BufAdvectUbo_[s]); relBuf(BufAdvectBwdUbo_[s]); relBuf(BufMacCormackUbo_[s]);
             relBuf(BufThermoUbo_[s]); relBuf(BufForcesUbo_[s]); relBuf(BufVortUbo_[s]);
@@ -1937,10 +1937,10 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
     vol.GridCentreCellSize = { CentreMeters_[0], CentreMeters_[1], CentreMeters_[2], CellSizeMeters_ };
     EncodeFluidColliderUniforms(vol, colliders, SolidBox);
 
-    if (!forceRecords.empty() && BufForceRecords_.HostAddress != nullptr)
+    if (!forceRecords.empty() && BufForceRecords_[slot].HostAddress != nullptr)
     {
         const size_t n = std::min<size_t>(forceRecords.size(), 64u);
-        std::memcpy(BufForceRecords_.HostAddress, forceRecords.data(), n * sizeof(ForceFields::ForceModelGpuRecord));
+        std::memcpy(BufForceRecords_[slot].HostAddress, forceRecords.data(), n * sizeof(ForceFields::ForceModelGpuRecord));
     }
 
     const FluidInjectUniformBlock injectStateU = BuildFluidInjectUniforms(
@@ -2124,10 +2124,10 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
     // 4. Forces: Velocity[dstIdx] + State[dstIdx] -> Velocity[srcIdx]
     {
         const std::array<ComputeSlotDescriptor, 5> s {{
-            { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufForcesUbo_[slot].BufferHandle, sizeof(forcesU) },
+            { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufForcesUbo_[slot].BufferHandle,    sizeof(forcesU) },
             { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[dstIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgState_[dstIdx].ViewHandle,    VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
-            { 3u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, BufForceRecords_.BufferHandle,    VK_WHOLE_SIZE },
+            { 3u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, BufForceRecords_[slot].BufferHandle, VK_WHOLE_SIZE },
             { 4u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL }
         }};
         if (Encoder_.EncodeComputeDispatch(cmd, ProgForces_, s, gx, gy, gz)) ++dispatches;

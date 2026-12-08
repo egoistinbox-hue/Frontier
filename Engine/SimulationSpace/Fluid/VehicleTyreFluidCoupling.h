@@ -47,6 +47,34 @@ struct VehicleTyreFluidConfiguration
     bool                    EnableIdleEarlyOut   = true;            // [-]   - 0.00 ms GPU & CPU when no tyre is smoking/burning
     bool                    UseMacCormack        = true;            // [-]   - 2nd-order MacCormack advection for sharper curling plumes
     TyreRubberCompoundProfile RubberCompound     {};                // [-]   - Fitted tyre compound (pair yield vs surface material)
+
+    /// Selects a bounded local plume window sized to the active GPU's device-local VRAM budget:
+    /// - LowVRAM (<= 5 GiB, e.g., GTX 1650 SUPER 4144 MiB): 80x28x80 @ 0.22 m (14.3 MB fixed VRAM), 8 warm-started Jacobi sweeps,
+    ///   semi-Lagrangian + high vorticity confinement (prevents WDDM TDR while keeping crisp 0.22 m tyre-width smoke!).
+    /// - Standard (> 5 GiB): 96x32x96 @ 0.22 m (23.6 MB fixed VRAM), 10 warm-started Jacobi sweeps, MacCormack advection.
+    [[nodiscard]] static VehicleTyreFluidConfiguration ForHardwareVramBytes(uint64_t DeviceLocalVramBytes) noexcept
+    {
+        VehicleTyreFluidConfiguration Cfg {};
+        Cfg.CellSizeMeters       = 0.22f;
+        Cfg.FixedFluidStepHz     = 30.0f;
+        Cfg.EnableGiFireLights   = true;
+        Cfg.EnableIdleEarlyOut   = true;
+        if (DeviceLocalVramBytes > 0ull && DeviceLocalVramBytes <= (5ull << 30u))
+        {
+            Cfg.GridCells            = { 80u, 28u, 80u }; // 17.6m x 6.16m x 17.6m (~14.3 MB fixed VRAM)
+            Cfg.PressureIterations   = 8u;
+            Cfg.UseMacCormack        = false;
+            Cfg.VorticityConfinement = 2.95f;
+        }
+        else
+        {
+            Cfg.GridCells            = { 96u, 32u, 96u }; // 21.1m x 7.04m x 21.1m (~23.6 MB fixed VRAM)
+            Cfg.PressureIterations   = 10u;
+            Cfg.UseMacCormack        = true;
+            Cfg.VorticityConfinement = 2.85f;
+        }
+        return Cfg;
+    }
 };
 
 struct VehicleTyreFluidTelemetry

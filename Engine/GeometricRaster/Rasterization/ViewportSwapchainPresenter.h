@@ -92,7 +92,7 @@ public:
     }
 
 private:
-    static constexpr std::size_t PresentSlotCount = 2u;
+    static constexpr std::size_t PresentSlotCount = 3u;
 
     [[nodiscard]] bool ConstructBlitResources(VkFormat TargetFormat, std::string* OptionalDiagnostic);
     [[nodiscard]] bool RebuildTargetAttachments(uint32_t WidthPx, uint32_t HeightPx);
@@ -114,7 +114,7 @@ private:
     VkRenderPass                      BlitRenderUnit     = VK_NULL_HANDLE;
     VkDescriptorSetLayout             DescriptorLayout   = VK_NULL_HANDLE;
     VkDescriptorPool                  DescriptorAllocator = VK_NULL_HANDLE;
-    std::array<VkDescriptorSet, PresentSlotCount> BlitDescriptors { VK_NULL_HANDLE, VK_NULL_HANDLE };
+    std::array<VkDescriptorSet, PresentSlotCount> BlitDescriptors {};
     VkPipelineLayout                  BlitLayout         = VK_NULL_HANDLE;
     VkPipeline                        BlitRasterUnit     = VK_NULL_HANDLE;
     VkSampler                         LinearSampler      = VK_NULL_HANDLE;
@@ -122,10 +122,10 @@ private:
     DeviceBufferResource              TransferBuffer     {};
     DeviceImageResource               UploadedColorImage {};
 
-    std::array<VkSemaphore, PresentSlotCount>     AcquireSemaphores  { VK_NULL_HANDLE, VK_NULL_HANDLE };
+    std::array<VkSemaphore, PresentSlotCount>     AcquireSemaphores  {};
     std::vector<VkSemaphore>                      RenderDoneSemaphores {};
-    std::array<VkFence, PresentSlotCount>         PresentSyncSignals { VK_NULL_HANDLE, VK_NULL_HANDLE };
-    std::array<VkCommandBuffer, PresentSlotCount> InFlightCommands   { VK_NULL_HANDLE, VK_NULL_HANDLE };
+    std::array<VkFence, PresentSlotCount>         PresentSyncSignals {};
+    std::array<VkCommandBuffer, PresentSlotCount> InFlightCommands   {};
     std::vector<VkFence>                          ImageSyncSignals   {};
 
     uint32_t                  ActiveSlotIndex         = 0u;

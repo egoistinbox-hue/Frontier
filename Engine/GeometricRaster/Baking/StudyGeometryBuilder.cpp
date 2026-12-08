@@ -270,45 +270,55 @@ void SynthesizeDisconnectedSecondaryUvSet(PolygonNetwork& Network)
         return;
     }
 
-    Axis3D BMin { 1.0e30f, 1.0e30f, 1.0e30f };
-    Axis3D BMax { -1.0e30f, -1.0e30f, -1.0e30f };
-    for (const Vertex& V : Network.Vertices)
-    {
-        BMin.X = std::min(BMin.X, V.Axes.X);
-        BMin.Y = std::min(BMin.Y, V.Axes.Y);
-        BMin.Z = std::min(BMin.Z, V.Axes.Z);
-        BMax.X = std::max(BMax.X, V.Axes.X);
-        BMax.Y = std::max(BMax.Y, V.Axes.Y);
-        BMax.Z = std::max(BMax.Z, V.Axes.Z);
-    }
-    const float Span = std::max({ 1.0e-4f, BMax.X - BMin.X, BMax.Y - BMin.Y, BMax.Z - BMin.Z });
-
     uint32_t MaxPart = 0u;
     for (const Face& F : Network.Faces)
     {
         MaxPart = std::max<uint32_t>(MaxPart, F.PartGroupOrdinal);
     }
-    const uint32_t PartCount  = std::min(8u, MaxPart + 1u);
-    const uint32_t TotalTiles = PartCount * 6u;
-    const uint32_t Cols       = std::max(2u, static_cast<uint32_t>(std::ceil(std::sqrt(static_cast<double>(TotalTiles)))));
-    const uint32_t Rows       = (TotalTiles + Cols - 1u) / Cols;
-    const float    CellW      = 1.0f / static_cast<float>(Cols);
-    const float    CellH      = 1.0f / static_cast<float>(Rows);
-    const float    PadW       = CellW * 0.08f;
-    const float    PadH       = CellH * 0.08f;
+    const uint32_t PartCount    = std::min(16u, MaxPart + 1u);
+    const uint32_t BucketCount  = PartCount * 6u;
 
-    Network.SecondaryCornerUVs.assign(Network.Edges.size(), UVAxes{ 0.5f, 0.5f });
-
-    for (const Face& F : Network.Faces)
+    struct OctantBucketBounds
     {
+        float    MinU       =  1.0e30f;
+        float    MinV       =  1.0e30f;
+        float    MaxU       = -1.0e30f;
+        float    MaxV       = -1.0e30f;
+        uint32_t FaceCount  = 0u;
+        uint32_t PackedTile = 0u;
+    };
+    std::vector<OctantBucketBounds> Buckets(BucketCount);
+    std::vector<uint32_t>           FaceBuckets(Network.Faces.size(), UINT32_MAX);
+
+    auto ProjectPointForOctant = [](const Axis3D& P, uint32_t AxisOctant, float& OutU, float& OutV) noexcept
+    {
+        switch (AxisOctant)
+        {
+            case 0u: OutU =  P.Y; OutV =  P.Z; break;
+            case 1u: OutU = -P.Y; OutV =  P.Z; break;
+            case 2u: OutU = -P.X; OutV =  P.Z; break;
+            case 3u: OutU =  P.X; OutV =  P.Z; break;
+            case 4u: OutU =  P.X; OutV =  P.Y; break;
+            default: OutU =  P.X; OutV = -P.Y; break;
+        }
+        // Intentional 90-degree chart orientation alternation on odd octants to prove camera-projection rotational invariance
+        if ((AxisOctant & 1u) != 0u)
+        {
+            std::swap(OutU, OutV);
+        }
+    };
+
+    for (std::size_t FIdx = 0u; FIdx < Network.Faces.size(); ++FIdx)
+    {
+        const Face& F = Network.Faces[FIdx];
         if (F.BoundaryLoopEdgeIndex == InvalidNetworkIndex || F.CornerCount < 3u)
         {
             continue;
         }
         const Axis3D GN = SafeNormalize(F.GeometricNormal);
-        const float Ax = std::fabs(GN.X);
-        const float Ay = std::fabs(GN.Y);
-        const float Az = std::fabs(GN.Z);
+        const float  Ax = std::fabs(GN.X);
+        const float  Ay = std::fabs(GN.Y);
+        const float  Az = std::fabs(GN.Z);
 
         uint32_t AxisOctant = 0u;
         if (Ax >= Ay && Ax >= Az)      AxisOctant = (GN.X >= 0.0f) ? 0u : 1u;
@@ -316,37 +326,76 @@ void SynthesizeDisconnectedSecondaryUvSet(PolygonNetwork& Network)
         else                           AxisOctant = (GN.Z >= 0.0f) ? 4u : 5u;
 
         const uint32_t ClampedPart = std::min(PartCount - 1u, static_cast<uint32_t>(F.PartGroupOrdinal));
-        const uint32_t TileIdx     = ClampedPart * 6u + AxisOctant;
-        const float    BaseU       = static_cast<float>(TileIdx % Cols) * CellW + PadW;
-        const float    BaseV       = static_cast<float>(TileIdx / Cols) * CellH + PadH;
-        const float    InnerW      = std::max(1.0e-4f, CellW - 2.0f * PadW);
-        const float    InnerH      = std::max(1.0e-4f, CellH - 2.0f * PadH);
+        const uint32_t BucketIdx   = ClampedPart * 6u + AxisOctant;
+        FaceBuckets[FIdx]          = BucketIdx;
+
+        OctantBucketBounds& B = Buckets[BucketIdx];
+        ++B.FaceCount;
+        uint32_t Walk = F.BoundaryLoopEdgeIndex;
+        for (uint16_t Step = 0u; Step < F.CornerCount && Walk < Network.Edges.size(); ++Step)
+        {
+            const Axis3D P = Network.Vertices[Network.Edges[Walk].OriginVertexIndex].Axes;
+            float RawU = 0.0f, RawV = 0.0f;
+            ProjectPointForOctant(P, AxisOctant, RawU, RawV);
+            B.MinU = std::min(B.MinU, RawU);
+            B.MinV = std::min(B.MinV, RawV);
+            B.MaxU = std::max(B.MaxU, RawU);
+            B.MaxV = std::max(B.MaxV, RawV);
+            Walk   = Network.Edges[Walk].NextEdgeIndex;
+        }
+    }
+
+    uint32_t ActiveTileCount = 0u;
+    for (OctantBucketBounds& B : Buckets)
+    {
+        if (B.FaceCount > 0u)
+        {
+            B.PackedTile = ActiveTileCount++;
+        }
+    }
+    if (ActiveTileCount == 0u)
+    {
+        return;
+    }
+
+    const uint32_t Cols   = std::max(1u, static_cast<uint32_t>(std::ceil(std::sqrt(static_cast<double>(ActiveTileCount)))));
+    const uint32_t Rows   = (ActiveTileCount + Cols - 1u) / Cols;
+    const float    CellW  = 1.0f / static_cast<float>(Cols);
+    const float    CellH  = 1.0f / static_cast<float>(Rows);
+    const float    PadW   = CellW * 0.075f;
+    const float    PadH   = CellH * 0.075f;
+    const float    InnerW = std::max(1.0e-4f, CellW - 2.0f * PadW);
+    const float    InnerH = std::max(1.0e-4f, CellH - 2.0f * PadH);
+
+    Network.SecondaryCornerUVs.assign(Network.Edges.size(), UVAxes{ 0.5f, 0.5f });
+
+    for (std::size_t FIdx = 0u; FIdx < Network.Faces.size(); ++FIdx)
+    {
+        const uint32_t BucketIdx = FaceBuckets[FIdx];
+        if (BucketIdx == UINT32_MAX)
+        {
+            continue;
+        }
+        const Face&               F          = Network.Faces[FIdx];
+        const OctantBucketBounds& B          = Buckets[BucketIdx];
+        const uint32_t            AxisOctant = BucketIdx % 6u;
+        const uint32_t            TileIdx    = B.PackedTile;
+        const float               BaseU      = static_cast<float>(TileIdx % Cols) * CellW + PadW;
+        const float               BaseV      = static_cast<float>(TileIdx / Cols) * CellH + PadH;
+        const float               SpanU      = B.MaxU - B.MinU;
+        const float               SpanV      = B.MaxV - B.MinV;
+        const float               UniformSpan = std::max({ 1.0e-4f, SpanU, SpanV });
+        const float               CenterU    = 0.5f * (B.MinU + B.MaxU);
+        const float               CenterV    = 0.5f * (B.MinV + B.MaxV);
 
         uint32_t Walk = F.BoundaryLoopEdgeIndex;
         for (uint16_t Step = 0u; Step < F.CornerCount && Walk < Network.Edges.size(); ++Step)
         {
             const Axis3D P = Network.Vertices[Network.Edges[Walk].OriginVertexIndex].Axes;
-            const Axis3D Q = {
-                std::clamp((P.X - BMin.X) / Span, 0.0f, 1.0f),
-                std::clamp((P.Y - BMin.Y) / Span, 0.0f, 1.0f),
-                std::clamp((P.Z - BMin.Z) / Span, 0.0f, 1.0f),
-            };
-            float LocalU = 0.0f;
-            float LocalV = 0.0f;
-            switch (AxisOctant)
-            {
-                case 0u: LocalU = Q.Y;        LocalV = Q.Z;        break;
-                case 1u: LocalU = 1.0f - Q.Y; LocalV = Q.Z;        break;
-                case 2u: LocalU = 1.0f - Q.X; LocalV = Q.Z;        break;
-                case 3u: LocalU = Q.X;        LocalV = Q.Z;        break;
-                case 4u: LocalU = Q.X;        LocalV = Q.Y;        break;
-                default: LocalU = Q.X;        LocalV = 1.0f - Q.Y; break;
-            }
-            // Intentional 90-degree chart orientation alternation on odd octants to prove camera-projection rotational invariance across disconnected UV1 islands
-            if ((AxisOctant & 1u) != 0u)
-            {
-                std::swap(LocalU, LocalV);
-            }
+            float RawU = 0.0f, RawV = 0.0f;
+            ProjectPointForOctant(P, AxisOctant, RawU, RawV);
+            const float LocalU = std::clamp(0.5f + (RawU - CenterU) / UniformSpan, 0.0f, 1.0f);
+            const float LocalV = std::clamp(0.5f + (RawV - CenterV) / UniformSpan, 0.0f, 1.0f);
             Network.SecondaryCornerUVs[Walk] = {
                 BaseU + LocalU * InnerW,
                 BaseV + LocalV * InnerH,

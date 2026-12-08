@@ -20,6 +20,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <vector>
@@ -456,7 +458,7 @@ bool TexturePaintWorkspaceHost::SavePaintSessionSnapshot(
     Out << "DocumentName=" << Session.DocumentName << "\n";
     Out << "ResolutionPx=" << Session.ResolutionPx << "\n";
     Out << "Study=" << static_cast<uint32_t>(Session.Study) << "\n";
-    Out << "CustomStudyMeshPath=" << Session.CustomStudyMeshPath << "\n";
+    Out << "CustomStudyMeshPath=" << Session.CustomStudyMeshPath.string() << "\n";
     Out << "Camera=" << Session.CameraYawRadians << " " << Session.CameraPitchRadians << " " << Session.CameraDistanceMeters << "\n";
     Out << "LayerCount=" << Session.Layers.size() << "\n";
     for (const auto& Layer : Session.Layers)
@@ -657,7 +659,7 @@ bool TexturePaintWorkspaceHost::SaveTextureSpaceToBrowser(
     Codecs::TextureSpaceDocumentModel Model {};
     Model.DocumentTitle     = Session.DocumentName.empty() ? "TexturePaintAsset" : Session.DocumentName;
     Model.ChannelPackLayout = "RGBA16F_Linear";
-    Model.LinkedUVSpacePath = Session.CustomStudyMeshPath.empty() ? "Study.UVSpace" : Session.CustomStudyMeshPath;
+    Model.LinkedUVSpacePath = Session.CustomStudyMeshPath.empty() ? std::string("Study.UVSpace") : Session.CustomStudyMeshPath.string();
     Model.TileLayers.push_back(Codecs::TextureTileLayerEntry{ 1001u, 1u, ExtentPx });
 
     const std::size_t TexelCount = static_cast<std::size_t>(ExtentPx) * ExtentPx;

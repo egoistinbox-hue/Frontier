@@ -65,6 +65,15 @@ float EvaluateReleaseSourceMask(int index, float3 world)
         float SecondMask = 1.0 - smoothstep(radius - edge, radius, length(r + d.xyz));
         mask = FirstMask * 0.6 + SecondMask * 0.4;
     }
+    else if (shape == 4)
+    {
+        // Continuous swept capsule along (prevPos - currPos) stored in Orientation (eliminates discrete sprite puffs at speed!)
+        float3 seg     = d.xyz;
+        float  segLen2 = dot(seg, seg);
+        float  tSeg    = (segLen2 > 1.0e-6) ? saturate(dot(r, seg) / segLen2) : 0.0;
+        float  dist    = length(r - seg * tSeg);
+        mask = 1.0 - smoothstep(radius - edge, radius, dist);
+    }
     else
     {
         float3 q = abs(r) - float3(radius, radius, radius);
@@ -77,7 +86,8 @@ float EvaluateReleaseSourceMask(int index, float3 world)
     if (jitter > 0.0)
     {
         float n = ValueNoise(world * (2.2 / radius) + float3(0.0, simTime * 1.6, simTime * 0.9));
-        mask *= lerp(1.0, smoothstep(0.25, 0.8, n) * 1.4, clamp(jitter, 0.0, 1.0));
+        float mod = (shape == 4) ? (0.76 + 0.48 * n) : (smoothstep(0.25, 0.8, n) * 1.4);
+        mask *= lerp(1.0, mod, clamp(jitter, 0.0, 1.0));
     }
 
     float pulse = d.w;

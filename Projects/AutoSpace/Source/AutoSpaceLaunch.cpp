@@ -628,25 +628,38 @@ int main(int ArgumentCount, char** ArgumentVector)
                 Lobby.TickSimulation(TestDt);
             }
         }
-        else if (DriveTestScenario == "drift")
+        else if (DriveTestScenario == "drift" || DriveTestScenario == "drift-dissipate")
         {
             Frontier::SimulationSpace::PhysicsSpace::VehicleControlDirective Cmd {};
             Cmd.Category           = Frontier::SimulationSpace::PhysicsSpace::VehicleDirectiveCategory::DriverInput;
             Cmd.ThrottleNormalized = 1.0f;
             (void)Lobby.SubmitHeroVehicleDirective(Cmd);
-            for (int Step = 0; Step < 84; ++Step)
+            for (int Step = 0; Step < 42; ++Step)
             {
                 Lobby.TickSimulation(TestDt);
             }
-            // Initiate drift with steering + momentary handbrake then sustained throttle oversteer
+            // Initiate wide-open proving-ground drift with steering + handbrake flick then sustained power oversteer
             for (int Step = 0; Step < 96; ++Step)
             {
                 Cmd.ThrottleNormalized  = 1.0f;
                 Cmd.BrakeNormalized     = 0.0f;
-                Cmd.SteeringNormalized  = (Step < 66) ? 0.85f : -0.30f;
+                Cmd.SteeringNormalized  = (Step < 66) ? 0.88f : -0.32f;
                 Cmd.HandbrakeNormalized = (Step < 22) ? 0.90f : 0.0f;
                 (void)Lobby.SubmitHeroVehicleDirective(Cmd);
                 Lobby.TickSimulation(TestDt);
+            }
+            if (DriveTestScenario == "drift-dissipate")
+            {
+                // Release throttle/slip and brake smoothly to rest beside the lingering smoke plume (2.5 s = 150 ticks)
+                for (int Step = 0; Step < 150; ++Step)
+                {
+                    Cmd.ThrottleNormalized  = 0.0f;
+                    Cmd.BrakeNormalized     = (Step < 48) ? 0.45f : 0.0f;
+                    Cmd.SteeringNormalized  = 0.0f;
+                    Cmd.HandbrakeNormalized = 0.0f;
+                    (void)Lobby.SubmitHeroVehicleDirective(Cmd);
+                    Lobby.TickSimulation(TestDt);
+                }
             }
         }
         else if (DriveTestScenario == "launch")
@@ -1268,7 +1281,7 @@ int main(int ArgumentCount, char** ArgumentVector)
         }
         else if (!DriveTestScenario.empty())
         {
-            LastThrottle01  = 1.0f;
+            LastThrottle01  = (DriveTestScenario == "drift-dissipate") ? 0.0f : 1.0f;
             LastBrake01     = (DriveTestScenario == "burnout") ? 0.42f : 0.0f;
             LastHandbrake01 = 0.0f;
         }

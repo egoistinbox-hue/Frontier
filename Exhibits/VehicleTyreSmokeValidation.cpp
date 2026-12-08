@@ -288,7 +288,8 @@ bool ReadNativeFluidWords(
         Device.ReleaseBuffer(Staging);
         return false;
     }
-    VkImageMemoryBarrier Transfer { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+    VkImageMemoryBarrier Transfer {};
+    Transfer.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
     Transfer.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
     Transfer.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
     Transfer.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
@@ -433,7 +434,8 @@ void VerifyNativeFluidOcclusion(const std::filesystem::path& ShaderDirectory)
             Device.ReleaseBuffer(Staging);
             return false;
         }
-        VkImageMemoryBarrier Transfer { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+        VkImageMemoryBarrier Transfer {};
+        Transfer.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         Transfer.srcAccessMask = (PreviousLayout == VK_IMAGE_LAYOUT_UNDEFINED)
             ? VkAccessFlags{ 0u }
             : VkAccessFlags{ VK_ACCESS_SHADER_READ_BIT };
@@ -670,6 +672,234 @@ void VerifyNativeFluidOcclusion(const std::filesystem::path& ShaderDirectory)
     Solver.Teardown();
     Device.ReleaseImage2D(PositionImage);
     Device.ReleaseImage2D(WorldImage);
+}
+
+[[nodiscard]] float DecodeFp16(uint16_t HalfWord) noexcept
+{
+    const uint32_t Sign = static_cast<uint32_t>(HalfWord & 0x8000u) << 16u;
+    const uint32_t Exp  = (HalfWord >> 10u) & 0x1fu;
+    const uint32_t Mant = HalfWord & 0x03ffu;
+    uint32_t Bits = 0u;
+    if (Exp == 0u)
+    {
+        if (Mant != 0u)
+        {
+            float Value = std::ldexp(static_cast<float>(Mant), -24);
+            return (Sign != 0u) ? -Value : Value;
+        }
+        Bits = Sign;
+    }
+    else if (Exp == 31u)
+    {
+        Bits = Sign | 0x7f800000u | (Mant << 13u);
+    }
+    else
+    {
+        Bits = Sign | ((Exp + 112u) << 23u) | (Mant << 13u);
+    }
+    float Result = 0.0f;
+    std::memcpy(&Result, &Bits, sizeof(float));
+    return Result;
+}
+
+void VerifyNativeMovingDriftTrajectory(const std::filesystem::path& ShaderDirectory)
+{
+    using namespace Frontier::GeometricRaster;
+    using namespace Frontier::SimulationSpace;
+    using namespace Frontier::SimulationSpace::Fluid;
+    using namespace Frontier::SimulationSpace::PhysicsSpace;
+    using namespace Frontier::Mathematics;
+
+    std::cout << "\n[Test 7] Native Vulkan High-Speed Swept-Ribbon Drift & End-of-Simulation Tail Decay\n";
+    VulkanInterchange Device {};
+    std::string Diagnostic;
+    if (!Device.InitializeInterchange(".", &Diagnostic))
+    {
+        Check(false, "Vulkan interchange initialized for moving drift trajectory verification");
+        return;
+    }
+
+    // Exercise the GTX 1650 SUPER LowVRAM (4 GiB) AutoSpace pipeline on live Vulkan compute (compact 48x20x48 @ 0.22 m window for fast CI SwiftShader runtime)!
+    VehicleTyreFluidCoupling Coupling {};
+    Check(Coupling.AttachVulkanInterchange(&Device), "VehicleTyreFluidCoupling attached to live VulkanInterchange");
+    VehicleTyreFluidConfiguration LowVramCfg = VehicleTyreFluidConfiguration::ForHardwareVramBytes(4ull << 30u);
+    Check(LowVramCfg.GridCells == std::array<uint32_t, 3>{ 80u, 28u, 80u } &&
+          LowVramCfg.FixedFluidStepHz == 40.0f && !LowVramCfg.UseMacCormack && LowVramCfg.PressureIterations == 8u,
+          "ForHardwareVramBytes(4 GiB) selects 80x28x80 @ 0.22 m, 40 Hz LowVRAM profile");
+    LowVramCfg.GridCells         = { 48u, 20u, 48u };
+    LowVramCfg.IdleSleepGraceSec = 4.5f;
+    Check(Coupling.Initialize(LowVramCfg, { 0.0f, 0.0f, 0.45f }, ShaderDirectory),
+          "LowVRAM GPU tyre fluid coupling initialized");
+
+    const RigidOrientationQuaternion YawDrift { 0.0f, 0.0f, 0.130526f, 0.991445f }; // ~15 deg drift yaw
+    Axis3D ChassisPos { 0.0f, 0.0f, 0.45f };
+    const Axis3D DriftVel { 22.0f, 3.2f, 0.0f }; // ~80 km/h high-speed power slide (~0.56 m/solve-tick > Sphere radius!)
+
+    auto BuildCorners = [&](bool Smoking, bool PortalJumpWheel = false)
+    {
+        std::array<WheelCornerReading, 4u> Corners {};
+        for (uint32_t i = 0u; i < 4u; ++i)
+        {
+            const Axis3D LocalAxle { (i < 2u) ? 1.35f : -1.35f, (i & 1u) ? -0.82f : 0.82f, -0.11f };
+            const Axis3D WorldAxle = ChassisPos + RigidBodyDynamics::RotateByQuaternion(YawDrift, LocalAxle);
+            Corners[i].InContact = true;
+            Corners[i].WheelHubLocalMeters = LocalAxle;
+            Corners[i].ContactPointWorldM = { WorldAxle.X, WorldAxle.Y, 0.0f };
+            Corners[i].VerticalLoadNewtons = 4300.0f;
+            if (PortalJumpWheel && i == 2u)
+            {
+                // Simulate Lobby 4 split-portal straddle where Jolt reports wheel contact 680 m up in World B!
+                Corners[i].ContactPointWorldM = { WorldAxle.X, WorldAxle.Y, 680.0f };
+            }
+            if (Smoking && i >= 2u)
+            {
+                Corners[i].AngularVelocityRadS       = 118.0f;
+                Corners[i].GroundSlipVelocityWorldMps = { -9.5f, 6.5f, 0.0f };
+                Corners[i].LongitudinalForceN        = 4100.0f;
+                Corners[i].LateralForceN             = 3600.0f;
+                Corners[i].FlashTempKelvin           = 620.0f;
+                Corners[i].TreadTempKelvin           = 555.0f;
+            }
+        }
+        return Corners;
+    };
+
+    // 7A. High-speed drift across 60 frames (1.0 s -> ~22 m world travel & ~100 whole-cell rolling-grid shifts)
+    uint32_t SweptCapsuleCount = 0u;
+    for (uint32_t Frame = 0u; Frame < 60u; ++Frame)
+    {
+        const float Dt = 1.0f / 60.0f;
+        ChassisPos.X += DriftVel.X * Dt;
+        ChassisPos.Y += DriftVel.Y * Dt;
+        Coupling.ConfigurePresentationOrdinal(Frame + 1u);
+        const auto Corners = BuildCorners(true, Frame == 30u);
+        Coupling.StepFromVehicleCorners(ChassisPos, YawDrift, DriftVel, Corners, Dt, nullptr);
+
+        for (const auto& Src : Coupling.InspectLastSources())
+        {
+            if (Src.Shape == ReleaseSourceShapeOrdinal::SweptCapsule) ++SweptCapsuleCount;
+            if (Frame == 30u)
+            {
+                // Split-portal wheel contact jump (Z=680m) must remain anchored near chassis Y-up ground (0..2 m)
+                Check(std::fabs(Src.PositionMeters[1]) < 2.5f,
+                      "Split-portal wheel contact jump stays clamped to local axle height instead of spawning at Z=680m");
+            }
+        }
+    }
+    Check(SweptCapsuleCount >= 40u, "High-speed moving tyres emit continuous SweptCapsule ribbons across ticks");
+    Check(Coupling.InspectTelemetry().RelocationCount >= 25u, "Rolling world window relocated smoothly across 22 m high-speed drift");
+
+    (void)Device.AwaitTimelineTick(Coupling.InspectVolumeGpuFeed().LastSubmittedTimeline);
+    std::vector<uint16_t> StateWords {};
+    std::vector<uint16_t> VelWords {};
+    Check(ReadNativeFluidWords(Device, Coupling.InspectExecutor().InspectActiveStateImage(), StateWords) &&
+          ReadNativeFluidWords(Device, Coupling.InspectExecutor().InspectActiveVelocityImage(), VelWords),
+          "Active LowVRAM GPU state & velocity 3D textures read back after high-speed drift");
+
+    const auto& Grid = LowVramCfg.GridCells;
+    const auto InspectGridMetrics = [&](double& OutVisibleFrac, float& OutPeakDensity, float& OutPeakSpeed, bool& OutFinite)
+    {
+        size_t VisibleCells = 0u;
+        OutPeakDensity = 0.0f;
+        OutPeakSpeed   = 0.0f;
+        OutFinite      = true;
+        const size_t TotalCells = static_cast<size_t>(Grid[0]) * Grid[1] * Grid[2];
+        for (size_t Cell = 0u; Cell < TotalCells; ++Cell)
+        {
+            const float D  = DecodeFp16(StateWords[Cell * 4u + 0u]);
+            const float T  = DecodeFp16(StateWords[Cell * 4u + 1u]);
+            const float Vx = DecodeFp16(VelWords[Cell * 4u + 0u]);
+            const float Vy = DecodeFp16(VelWords[Cell * 4u + 1u]);
+            const float Vz = DecodeFp16(VelWords[Cell * 4u + 2u]);
+            if (!std::isfinite(D) || !std::isfinite(T) || !std::isfinite(Vx) || !std::isfinite(Vy) || !std::isfinite(Vz))
+            {
+                OutFinite = false;
+                continue;
+            }
+            OutPeakDensity = std::max(OutPeakDensity, D);
+            OutPeakSpeed   = std::max(OutPeakSpeed, std::sqrt(Vx * Vx + Vy * Vy + Vz * Vz));
+            if (D > 0.045f) ++VisibleCells;
+        }
+        OutVisibleFrac = static_cast<double>(VisibleCells) / static_cast<double>(TotalCells);
+    };
+
+    double ActiveVisibleFrac = 0.0;
+    float  ActivePeakDensity = 0.0f;
+    float  ActivePeakSpeed   = 0.0f;
+    bool   ActiveFinite      = false;
+    InspectGridMetrics(ActiveVisibleFrac, ActivePeakDensity, ActivePeakSpeed, ActiveFinite);
+
+    // Check longitudinal ribbon continuity across 12 consecutive X-planes behind the rear axle (no 0-density sprite gaps!)
+    uint32_t NonEmptyWakePlanes = 0u;
+    for (uint32_t PlaneOffset = 7u; PlaneOffset < 19u; ++PlaneOffset)
+    {
+        const uint32_t TargetX = (Grid[0] / 2u > PlaneOffset) ? (Grid[0] / 2u - PlaneOffset) : 0u;
+        float PlaneMaxD = 0.0f;
+        for (uint32_t Z = 6u; Z < Grid[2] - 6u; ++Z)
+        {
+            for (uint32_t Y = 0u; Y < 14u; ++Y)
+            {
+                const size_t Word = ((static_cast<size_t>(Z) * Grid[1] + Y) * Grid[0] + TargetX) * 4u;
+                PlaneMaxD = std::max(PlaneMaxD, DecodeFp16(StateWords[Word]));
+            }
+        }
+        if (PlaneMaxD > 0.045f) ++NonEmptyWakePlanes;
+    }
+    std::cout << "    [Info] Active high-speed drift: visibleFrac=" << ActiveVisibleFrac
+              << ", peakD=" << ActivePeakDensity << ", peakSpeed=" << ActivePeakSpeed
+              << ", continuousWakePlanes=" << NonEmptyWakePlanes << "/12\n";
+    Check(ActiveFinite, "Zero NaN/Inf in GPU state or velocity during high-speed rolling drift");
+    Check(NonEmptyWakePlanes >= 10u, "Wake behind 80 km/h drifting wheels forms a continuous ribbon without sprite-puff gaps");
+    Check(ActiveVisibleFrac > 0.005 && ActiveVisibleFrac < 0.35,
+          "Open InfiniteFloor boundaries vent rising plume cleanly without filling the sealed volume box");
+    Check(ActivePeakSpeed <= 24.5f, "GPU velocity stays strictly bounded under saturated vorticity + speed clamp");
+
+    // 7B. End-of-Simulation Spin-to-Stop & Parked-in-Cloud Dissipation (0..5.5 s after throttle/slip release)
+    double TailFrac1s = 1.0, TailFrac25s = 1.0, TailFrac45s = 1.0;
+    float  TailPeakD1s = 0.0f, TailPeakD25s = 0.0f, TailPeakD45s = 0.0f;
+    float  TailSpeed1s = 0.0f, TailSpeed25s = 0.0f, TailSpeed45s = 0.0f;
+    bool   AllTailFinite = true;
+
+    Axis3D CoastVel = DriftVel * 0.25f; // Rapid braking to a full stop right beside the lingering smoke plume!
+    for (uint32_t PostFrame = 0u; PostFrame < 335u; ++PostFrame) // ~5.58 seconds post-release (covers release ramp + 4.5s grace)
+    {
+        const float Dt = 1.0f / 60.0f;
+        CoastVel = CoastVel * 0.90f;
+        ChassisPos.X += CoastVel.X * Dt;
+        ChassisPos.Y += CoastVel.Y * Dt;
+        Coupling.ConfigurePresentationOrdinal(200u + PostFrame);
+        const auto ColdCorners = BuildCorners(false, false);
+        Coupling.StepFromVehicleCorners(ChassisPos, YawDrift, CoastVel, ColdCorners, Dt, nullptr);
+
+        if (PostFrame == 60u || PostFrame == 150u || PostFrame == 270u) // +1.0s, +2.5s, and +4.5s parked in cloud
+        {
+            (void)Device.AwaitTimelineTick(Coupling.InspectVolumeGpuFeed().LastSubmittedTimeline);
+            if (ReadNativeFluidWords(Device, Coupling.InspectExecutor().InspectActiveStateImage(), StateWords) &&
+                ReadNativeFluidWords(Device, Coupling.InspectExecutor().InspectActiveVelocityImage(), VelWords))
+            {
+                double Frac = 0.0; float PeakD = 0.0f, PeakS = 0.0f; bool Fin = false;
+                InspectGridMetrics(Frac, PeakD, PeakS, Fin);
+                AllTailFinite = AllTailFinite && Fin;
+                if (PostFrame == 60u)       { TailFrac1s  = Frac; TailPeakD1s  = PeakD; TailSpeed1s  = PeakS; }
+                else if (PostFrame == 150u) { TailFrac25s = Frac; TailPeakD25s = PeakD; TailSpeed25s = PeakS; }
+                else                        { TailFrac45s = Frac; TailPeakD45s = PeakD; TailSpeed45s = PeakS; }
+            }
+        }
+    }
+    std::cout << "    [Info] Parked-in-cloud +1.0s: visibleFrac=" << TailFrac1s  << ", peakD=" << TailPeakD1s  << ", peakSpeed=" << TailSpeed1s  << "\n"
+              << "    [Info] Parked-in-cloud +2.5s: visibleFrac=" << TailFrac25s << ", peakD=" << TailPeakD25s << ", peakSpeed=" << TailSpeed25s << "\n"
+              << "    [Info] Parked-in-cloud +4.5s: visibleFrac=" << TailFrac45s << ", peakD=" << TailPeakD45s << ", peakSpeed=" << TailSpeed45s << "\n";
+    Check(AllTailFinite, "Zero NaN/Inf throughout parked-in-cloud post-drift dissipation tail");
+    Check(TailPeakD1s > 0.08f && TailFrac1s < 0.25,
+          "Lingering smoke plume stays cohesive at +1.0s without filling the sealed volume box");
+    Check(TailFrac25s <= TailFrac1s + 0.02 && TailPeakD25s < TailPeakD1s,
+          "Buoyant plume vents cleanly out the open sky & side faces (+2.5s monotonic peak decay)");
+    Check(TailFrac45s < 0.02 && TailPeakD45s < 0.12f && TailSpeed45s < 3.5f,
+          "Residual smoke & velocity dissipate cleanly before sleep (+4.5s zero blob grid or velocity blowup)");
+    Check(!Coupling.InspectTelemetry().FluidActive,
+          "Fluid coupling transitions cleanly to 0.00 ms idle sleep after tail dissipation");
+
+    Coupling.Teardown();
 }
 #endif
 
@@ -1268,7 +1498,9 @@ int main(int ArgumentCount, char** Arguments)
     if (ArgumentCount > 1 && std::string_view(Arguments[1]) == "--gpu")
     {
 #if FRONTIER_FLUID_HAS_VULKAN && FRONTIER_SIM_OVERLAY_HAS_VULKAN
-        VerifyNativeFluidOcclusion((ArgumentCount > 2) ? std::filesystem::path(Arguments[2]) : std::filesystem::path("CompiledShaders"));
+        const std::filesystem::path ShaderDir = (ArgumentCount > 2) ? std::filesystem::path(Arguments[2]) : std::filesystem::path("CompiledShaders");
+        VerifyNativeFluidOcclusion(ShaderDir);
+        VerifyNativeMovingDriftTrajectory(ShaderDir);
 #else
         Check(false, "--gpu requires a build with Vulkan headers and volk");
 #endif

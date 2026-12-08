@@ -170,6 +170,18 @@ float EvaluateReleaseSourceMaskCpu(
         const float SecondMask = 1.0f - Frontier::Mathematics::EvaluateSmoothStep(radius - edge, radius, SecondDistance);
         mask = FirstMask * 0.6f + SecondMask * 0.4f;
     }
+    else if (shape == static_cast<int32_t>(ReleaseSourceShapeOrdinal::SweptCapsule))
+    {
+        const float segLen2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        const float tSeg = (segLen2 > 1.0e-6f)
+            ? Frontier::Mathematics::ClampScalar((rx * d[0] + ry * d[1] + rz * d[2]) / segLen2, 0.0f, 1.0f)
+            : 0.0f;
+        const float dx = rx - d[0] * tSeg;
+        const float dy = ry - d[1] * tSeg;
+        const float dz = rz - d[2] * tSeg;
+        const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+        mask = 1.0f - Frontier::Mathematics::EvaluateSmoothStep(radius - edge, radius, dist);
+    }
     else
     {
         const float qx = std::fabs(rx) - radius;
@@ -189,7 +201,10 @@ float EvaluateReleaseSourceMaskCpu(
             worldPos[1] * scale + simTime * 1.6f,
             worldPos[2] * scale + simTime * 0.9f
         });
-        mask *= Frontier::Mathematics::InterpolateScalar(1.0f, Frontier::Mathematics::EvaluateSmoothStep(0.25f, 0.8f, n) * 1.4f, Frontier::Mathematics::ClampScalar(jitter, 0.0f, 1.0f));
+        const float mod = (shape == static_cast<int32_t>(ReleaseSourceShapeOrdinal::SweptCapsule))
+            ? (0.76f + 0.48f * n)
+            : (Frontier::Mathematics::EvaluateSmoothStep(0.25f, 0.8f, n) * 1.4f);
+        mask *= Frontier::Mathematics::InterpolateScalar(1.0f, mod, Frontier::Mathematics::ClampScalar(jitter, 0.0f, 1.0f));
     }
 
     const float pulse = d[3];
@@ -529,14 +544,14 @@ namespace
     const int32_t cy,
     const int32_t cz) noexcept
 {
-    if (vol.GridBoundary[3] == 3)
+    if (vol.GridBoundary[3] == 3 && vol.CellOriginSparse[3] != 0)
     {
         return 1.0f;
     }
     const int32_t gx = vol.GridBoundary[0];
     const int32_t gy = vol.GridBoundary[1];
     const int32_t gz = vol.GridBoundary[2];
-    const float band = std::max(3.0f, static_cast<float>(std::max({ gx, gy, gz })) * 0.07f);
+    const float band = std::max(3.5f, static_cast<float>(std::max({ gx, gy, gz })) * 0.085f);
     float keep = 1.0f;
 
     if (IsOpenFluidFace(vol, { cx, gy, cz })) keep *= Frontier::Mathematics::EvaluateSmoothStep(0.0f, band, static_cast<float>(gy - 1 - cy));
@@ -546,7 +561,7 @@ namespace
     if (IsOpenFluidFace(vol, { cx, cy, gz })) keep *= Frontier::Mathematics::EvaluateSmoothStep(0.0f, band, static_cast<float>(gz - 1 - cz));
     if (IsOpenFluidFace(vol, { cx, cy, -1 })) keep *= Frontier::Mathematics::EvaluateSmoothStep(0.0f, band, static_cast<float>(cz));
 
-    return Frontier::Mathematics::InterpolateScalar(0.82f, 1.0f, keep);
+    return Frontier::Mathematics::InterpolateScalar(0.74f, 1.0f, keep);
 }
 
 [[nodiscard]] float SampleVelocityAxisCpu(
@@ -1429,7 +1444,8 @@ void FluidVulkanGpuExecutor::ExecuteStep(
             anyEmitting = true;
             if (pinnedCount < pinnedSources.size())
             {
-                const float PairReach = (s.Shape == ReleaseSourceShapeOrdinal::SpherePair)
+                const float PairReach = (s.Shape == ReleaseSourceShapeOrdinal::SpherePair ||
+                                         s.Shape == ReleaseSourceShapeOrdinal::SweptCapsule)
                     ? std::sqrt(s.Orientation[0] * s.Orientation[0] + s.Orientation[1] * s.Orientation[1] + s.Orientation[2] * s.Orientation[2])
                     : 0.0f;
                 pinnedSources[pinnedCount++] = { s.PositionMeters, std::max(0.25f, s.RadiusMeters + PairReach) };
@@ -1808,6 +1824,7 @@ bool FluidVulkanGpuExecutor::InitializeGpuResources(const std::filesystem::path&
         BufForceRecords_[s]  = Encoder_.AllocateHostWritableBuffer(64ull * sizeof(ForceFields::ForceModelGpuRecord), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         BufInjectUbo_[s]     = Encoder_.AllocateHostWritableBuffer(sizeof(FluidInjectUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufInjectVelUbo_[s]  = Encoder_.AllocateHostWritableBuffer(sizeof(FluidInjectUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        BufVelAdvectUbo_[s]  = Encoder_.AllocateHostWritableBuffer(sizeof(FluidAdvectUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufAdvectUbo_[s]     = Encoder_.AllocateHostWritableBuffer(sizeof(FluidAdvectUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufAdvectBwdUbo_[s]  = Encoder_.AllocateHostWritableBuffer(sizeof(FluidAdvectUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufMacCormackUbo_[s] = Encoder_.AllocateHostWritableBuffer(sizeof(FluidMacCormackUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
@@ -1815,6 +1832,7 @@ bool FluidVulkanGpuExecutor::InitializeGpuResources(const std::filesystem::path&
         BufForcesUbo_[s]     = Encoder_.AllocateHostWritableBuffer(sizeof(FluidForcesUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufVortUbo_[s]       = Encoder_.AllocateHostWritableBuffer(sizeof(FluidVorticityUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufDivUbo_[s]        = Encoder_.AllocateHostWritableBuffer(sizeof(FluidDivergenceUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+        BufPressIter0Ubo_[s] = Encoder_.AllocateHostWritableBuffer(sizeof(FluidPressureUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufPressUbo_[s]      = Encoder_.AllocateHostWritableBuffer(sizeof(FluidPressureUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufGradUbo_[s]       = Encoder_.AllocateHostWritableBuffer(sizeof(FluidGradientShiftUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         BufSunUbo_[s]        = Encoder_.AllocateHostWritableBuffer(sizeof(FluidSunTransmittanceUniformBlock), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
@@ -1884,9 +1902,10 @@ void FluidVulkanGpuExecutor::ReleaseGpuResources() noexcept
         {
             relBuf(BufForceRecords_[s]);
             relBuf(BufInjectUbo_[s]); relBuf(BufInjectVelUbo_[s]);
+            relBuf(BufVelAdvectUbo_[s]);
             relBuf(BufAdvectUbo_[s]); relBuf(BufAdvectBwdUbo_[s]); relBuf(BufMacCormackUbo_[s]);
             relBuf(BufThermoUbo_[s]); relBuf(BufForcesUbo_[s]); relBuf(BufVortUbo_[s]);
-            relBuf(BufDivUbo_[s]);    relBuf(BufPressUbo_[s]);  relBuf(BufGradUbo_[s]);
+            relBuf(BufDivUbo_[s]);    relBuf(BufPressIter0Ubo_[s]); relBuf(BufPressUbo_[s]);  relBuf(BufGradUbo_[s]);
             relBuf(BufSunUbo_[s]);
             relBuf(BufTracerUbo_[s]); relBuf(BufDebrisUbo_[s]);
         }
@@ -1935,6 +1954,12 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
     FluidVolumeUniformBlock vol {};
     vol.GridBoundary       = { static_cast<int32_t>(GridCells_[0]), static_cast<int32_t>(GridCells_[1]), static_cast<int32_t>(GridCells_[2]), static_cast<int32_t>(settings.Boundary) };
     vol.GridCentreCellSize = { CentreMeters_[0], CentreMeters_[1], CentreMeters_[2], CellSizeMeters_ };
+    vol.CellOriginSparse   = {
+        static_cast<int32_t>(std::lround(CentreMeters_[0] / std::max(1.0e-5f, CellSizeMeters_) - 0.5f * static_cast<float>(GridCells_[0]))),
+        static_cast<int32_t>(std::lround(CentreMeters_[1] / std::max(1.0e-5f, CellSizeMeters_) - 0.5f * static_cast<float>(GridCells_[1]))),
+        static_cast<int32_t>(std::lround(CentreMeters_[2] / std::max(1.0e-5f, CellSizeMeters_) - 0.5f * static_cast<float>(GridCells_[2]))),
+        0
+    };
     EncodeFluidColliderUniforms(vol, colliders, SolidBox);
 
     if (!forceRecords.empty() && BufForceRecords_[slot].HostAddress != nullptr)
@@ -1950,6 +1975,11 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
     FluidInjectUniformBlock injectVelU = injectStateU;
     injectVelU.InjectTiming[0] = 0.0f; // mode 0 = velocity injection
     if (BufInjectVelUbo_[slot].HostAddress) std::memcpy(BufInjectVelUbo_[slot].HostAddress, &injectVelU, sizeof(injectVelU));
+
+    FluidAdvectUniformBlock velAdvU {};
+    velAdvU.Volume       = vol;
+    velAdvU.AdvectParams = { deltaTimeSeconds, settings.VelocityDissipation, 1.0f, 0.0f };
+    if (BufVelAdvectUbo_[slot].HostAddress) std::memcpy(BufVelAdvectUbo_[slot].HostAddress, &velAdvU, sizeof(velAdvU));
 
     FluidAdvectUniformBlock advU {};
     advU.Volume       = vol;
@@ -1981,6 +2011,11 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
     divU.Volume            = vol;
     divU.DivergenceControl = { settings.Expansion, settings.FireThreshold, settings.FireSoftness, 0.0f };
     if (BufDivUbo_[slot].HostAddress) std::memcpy(BufDivUbo_[slot].HostAddress, &divU, sizeof(divU));
+
+    FluidPressureUniformBlock pressIter0U {};
+    pressIter0U.Volume          = vol;
+    pressIter0U.PressureControl = { 0.94f, 0.0f, 0.0f, 0.0f };
+    if (BufPressIter0Ubo_[slot].HostAddress) std::memcpy(BufPressIter0Ubo_[slot].HostAddress, &pressIter0U, sizeof(pressIter0U));
 
     FluidPressureUniformBlock pressU {};
     pressU.Volume          = vol;
@@ -2063,13 +2098,25 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
         if (Encoder_.EncodeComputeDispatch(cmd, ProgInject_, sVel, gx, gy, gz)) ++dispatches;
         emitBarrier();
     }
-    // 2. Advect State[dstIdx] -> State[srcIdx] using Velocity[dstIdx]
+    // 2a. Self-advect & dissipate Velocity[dstIdx] -> Velocity[srcIdx] (matches CPU StepFluidGridCpu & PlumeAdvection!)
+    {
+        const std::array<ComputeSlotDescriptor, 5> sVelAdv {{
+            { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufVelAdvectUbo_[slot].BufferHandle, sizeof(velAdvU) },
+            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[dstIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[dstIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 3u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 4u, VK_DESCRIPTOR_TYPE_SAMPLER,        VK_NULL_HANDLE, 0ull, 0ull, VK_NULL_HANDLE,                  LinearSampler_, VK_IMAGE_LAYOUT_GENERAL }
+        }};
+        if (Encoder_.EncodeComputeDispatch(cmd, ProgAdvect_, sVelAdv, gx, gy, gz)) ++dispatches;
+        emitBarrier();
+    }
+    // 2b. Advect State[dstIdx] -> State[srcIdx] using self-advected Velocity[srcIdx]
     if (UseMacCormack_ && ProgMacCormack_ != UINT32_MAX)
     {
         // Selle et al. (2008) 3-pass MacCormack advection: forward (+dt) -> ScratchA, backward (-dt) -> ScratchB, correct -> State[srcIdx]
         const std::array<ComputeSlotDescriptor, 5> sFwd {{
             { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufAdvectUbo_[slot].BufferHandle, sizeof(advU) },
-            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[dstIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgState_[dstIdx].ViewHandle,    VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 3u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchA_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 4u, VK_DESCRIPTOR_TYPE_SAMPLER,        VK_NULL_HANDLE, 0ull, 0ull, VK_NULL_HANDLE,                  LinearSampler_, VK_IMAGE_LAYOUT_GENERAL }
@@ -2079,7 +2126,7 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
 
         const std::array<ComputeSlotDescriptor, 5> sBwd {{
             { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufAdvectBwdUbo_[slot].BufferHandle, sizeof(advBwdU) },
-            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[dstIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchA_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 3u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchB_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 4u, VK_DESCRIPTOR_TYPE_SAMPLER,        VK_NULL_HANDLE, 0ull, 0ull, VK_NULL_HANDLE,                  LinearSampler_, VK_IMAGE_LAYOUT_GENERAL }
@@ -2089,7 +2136,7 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
 
         const std::array<ComputeSlotDescriptor, 7> sCor {{
             { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufMacCormackUbo_[slot].BufferHandle, sizeof(macU) },
-            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[dstIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgState_[dstIdx].ViewHandle,    VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 3u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchA_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 4u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchB_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
@@ -2103,7 +2150,7 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
     {
         const std::array<ComputeSlotDescriptor, 5> s {{
             { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufAdvectUbo_[slot].BufferHandle, sizeof(advU) },
-            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[dstIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgState_[dstIdx].ViewHandle,    VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 3u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgState_[srcIdx].ViewHandle,    VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 4u, VK_DESCRIPTOR_TYPE_SAMPLER,        VK_NULL_HANDLE, 0ull, 0ull, VK_NULL_HANDLE,                  LinearSampler_, VK_IMAGE_LAYOUT_GENERAL }
@@ -2121,26 +2168,26 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
         if (Encoder_.EncodeComputeDispatch(cmd, ProgThermo_, s, gx, gy, gz)) ++dispatches;
         emitBarrier();
     }
-    // 4. Forces: Velocity[dstIdx] + State[dstIdx] -> Velocity[srcIdx]
+    // 4. Forces: Velocity[srcIdx] + State[dstIdx] -> ImgScratchA_ (distinct from ImgVelocity_[dstIdx] for zero-alias Step 7)
     {
         const std::array<ComputeSlotDescriptor, 5> s {{
             { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufForcesUbo_[slot].BufferHandle,    sizeof(forcesU) },
-            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[dstIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgState_[dstIdx].ViewHandle,    VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 3u, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, BufForceRecords_[slot].BufferHandle, VK_WHOLE_SIZE },
-            { 4u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL }
+            { 4u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchA_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL }
         }};
         if (Encoder_.EncodeComputeDispatch(cmd, ProgForces_, s, gx, gy, gz)) ++dispatches;
         emitBarrier();
     }
-    // 4b. Vorticity Confinement: Curl(Velocity[srcIdx]) -> ImgCurl_, then Velocity[srcIdx] + ImgCurl_ -> ImgScratchB_
-    VkImageView velForProjection = ImgVelocity_[srcIdx].ViewHandle;
+    // 4b. Vorticity Confinement: Curl(ImgScratchA_) -> ImgCurl_, then ImgScratchA_ + ImgCurl_ -> ImgScratchB_
+    VkImageView velForProjection = ImgScratchA_.ViewHandle;
     if (settings.Vorticity > 1.0e-4f && ProgCurl_ != UINT32_MAX && ProgVorticity_ != UINT32_MAX)
     {
         const std::array<ComputeSlotDescriptor, 4> sCurl {{
             { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufVortUbo_[slot].BufferHandle, sizeof(vortU) },
-            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
-            { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchA_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchA_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchB_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 3u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgCurl_.ViewHandle,             VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL }
         }};
         if (Encoder_.EncodeComputeDispatch(cmd, ProgCurl_, sCurl, gx, gy, gz)) ++dispatches;
@@ -2148,7 +2195,7 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
 
         const std::array<ComputeSlotDescriptor, 4> sVort {{
             { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufVortUbo_[slot].BufferHandle, sizeof(vortU) },
-            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgVelocity_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 1u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchA_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgCurl_.ViewHandle,             VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 3u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchB_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL }
         }};
@@ -2159,7 +2206,7 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
         }
         emitBarrier();
     }
-    // 5. Divergence: velForProjection + State[dstIdx] -> ImgDivergence_ (distinct read-only ImgScratchA_ on unused slot 5)
+    // 5. Divergence: velForProjection + State[dstIdx] -> ImgDivergence_ (distinct read-only ImgCurl_ on unused slot 5)
     {
         const std::array<ComputeSlotDescriptor, 7> s {{
             { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufDivUbo_[slot].BufferHandle,   sizeof(divU) },
@@ -2167,7 +2214,7 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
             { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, velForProjection,                VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 3u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgState_[dstIdx].ViewHandle,    VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 4u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgPressure_[srcIdx].ViewHandle, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
-            { 5u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgScratchA_.ViewHandle,         VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
+            { 5u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgCurl_.ViewHandle,             VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 6u, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgDivergence_.ViewHandle,       VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL }
         }};
         if (Encoder_.EncodeComputeDispatch(cmd, ProgDivergence_, s, gx, gy, gz)) ++dispatches;
@@ -2175,15 +2222,16 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
     }
 
     // Pressure ping-pong depends on iteration parity, not velocity/state ping-pong.
-    // Start from the actual last projection result, including any rolling-window relocation.
+    // Sweep 0 gently damps warm-started pressure (0.94) so trapped null-modes decay when open boundaries shift.
     uint32_t pSrc = LastPressureIdx_;
     const uint32_t jacobiIters = std::clamp(settings.PressureIterations, 2u, 48u);
     for (uint32_t iter = 0u; iter < jacobiIters; ++iter)
     {
         const uint32_t pDst = 1u - pSrc;
+        const VkBuffer pressBuf = (iter == 0u) ? BufPressIter0Ubo_[slot].BufferHandle : BufPressUbo_[slot].BufferHandle;
         const std::array<ComputeSlotDescriptor, 7> s {{
-            { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufDivUbo_[slot].BufferHandle,   sizeof(divU) },
-            { 1u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufPressUbo_[slot].BufferHandle, sizeof(pressU) },
+            { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, BufDivUbo_[slot].BufferHandle, sizeof(divU) },
+            { 1u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, pressBuf,                      sizeof(pressU) },
             { 2u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, velForProjection,                VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 3u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgState_[dstIdx].ViewHandle,    VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },
             { 4u, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  VK_NULL_HANDLE, 0ull, 0ull, ImgPressure_[pSrc].ViewHandle,   VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL },

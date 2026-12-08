@@ -36,13 +36,14 @@ void VehicleTyreFluidCoupling::ConfigureTyreFluidStepSettings() noexcept
 {
     StepSettings_ = {};
     StepSettings_.Boundary             = FluidBoundaryOrdinal::InfiniteFloor;
-    StepSettings_.Dissipation          = 0.986f; // Lingering rubber smoke trail in world space
-    StepSettings_.Buoyancy             = 2.15f;  // Hot tyre smoke & flames rise cleanly off the tarmac
-    StepSettings_.Gravity              = 0.14f;  // Cool dense tyre smoke hugs asphalt before lifting
+    StepSettings_.Dissipation          = 0.988f; // Natural lingering rubber smoke trail (rises & vents cleanly through open sky)
+    StepSettings_.VelocityDissipation  = 0.984f; // Essential momentum decay so vortices settle smoothly after drifting stops
+    StepSettings_.Buoyancy             = 1.95f;  // Hot tyre smoke & flames rise cleanly off the tarmac
+    StepSettings_.Gravity              = 0.16f;  // Cool dense tyre smoke hugs asphalt before lifting
     StepSettings_.AmbientTemperature   = 0.0f;
-    StepSettings_.Cooling              = 0.58f;  // Natural flame-to-soot thermal cooling
+    StepSettings_.Cooling              = 0.68f;  // Natural flame-to-soot thermal cooling
     StepSettings_.Combustion           = 1.65f;  // Volatile rubber fuel ignites into hot buoyant flames
-    StepSettings_.Expansion            = 0.85f;  // Thermal expansion pressure impulse in burning rubber
+    StepSettings_.Expansion            = 0.70f;  // Thermal expansion pressure impulse in burning rubber
     StepSettings_.FireThreshold        = 1.15f;
     StepSettings_.FireSoftness         = 2.65f;
     StepSettings_.Vorticity            = Config_.VorticityConfinement;
@@ -81,14 +82,19 @@ bool VehicleTyreFluidCoupling::Initialize(
         HeadlessState_.InitializeFixed(Config_.GridCells, Config_.CellSizeMeters, initialCentreYUp);
     }
 
-    PrevBlowoutActive_  = { false, false, false, false };
-    BlowoutBurstTimer_  = { 0.0f, 0.0f, 0.0f, 0.0f };
-    WheelEmission_      = {};
-    SimClockSeconds_    = 0.0;
-    LastGiLightCount_   = 0u;
-    Telemetry_          = {};
+    PrevBlowoutActive_     = { false, false, false, false };
+    BlowoutBurstTimer_     = { 0.0f, 0.0f, 0.0f, 0.0f };
+    PrevWheelEmitPosYUp_   = {};
+    PrevArchEmitPosYUp_    = {};
+    WheelEmitStreakActive_ = { false, false, false, false };
+    ArchEmitStreakActive_  = { false, false, false, false };
+    LastCommittedSteps_    = 0ull;
+    WheelEmission_         = {};
+    SimClockSeconds_       = 0.0;
+    LastGiLightCount_      = 0u;
+    Telemetry_             = {};
     Telemetry_.GridCentreYUp = initialCentreYUp;
-    Initialized_        = true;
+    Initialized_           = true;
     return true;
 }
 
@@ -276,6 +282,8 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
 
         if (!isSmoking && !isBurning)
         {
+            WheelEmitStreakActive_[i] = false;
+            ArchEmitStreakActive_[i]  = false;
             continue;
         }
 
@@ -291,9 +299,16 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
         const Mathematics::Axis3D hubWorldZUp = (w.InContact && AxleOffsetSquared < 1.0e-8f)
             ? w.ContactPointWorldM + upWorldZUp * 0.34f
             : chassisPosZUp + PhysicsSpace::RigidBodyDynamics::RotateByQuaternion(chassisOrientZUp, w.WheelHubLocalMeters);
-        const Mathematics::Axis3D emitPosZUp = w.InContact
+
+        // Guard against split-portal straddling where Jolt's ContactPointWorldM jumps 680 m into World B while chassis stays in World A
+        const float contactToAxleDx = w.ContactPointWorldM.X - hubWorldZUp.X;
+        const float contactToAxleDy = w.ContactPointWorldM.Y - hubWorldZUp.Y;
+        const float contactToAxleDz = w.ContactPointWorldM.Z - hubWorldZUp.Z;
+        const float contactToAxleDistSq = contactToAxleDx * contactToAxleDx + contactToAxleDy * contactToAxleDy + contactToAxleDz * contactToAxleDz;
+        const bool  validLocalContact   = w.InContact && (AxleOffsetSquared < 1.0e-8f || contactToAxleDistSq <= (1.45f * 1.45f));
+        const Mathematics::Axis3D emitPosZUp = validLocalContact
             ? (w.ContactPointWorldM + Mathematics::Axis3D{ 0.0f, 0.0f, 0.14f })
-            : hubWorldZUp;
+            : (hubWorldZUp - upWorldZUp * 0.20f);
 
         // Tread fling momentum (0.35 of surface speed, capped at 9 m/s) rearward along tread + slip outwash + lift
         const float estRadiusM    = 0.34f;
@@ -333,21 +348,38 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
             ? std::clamp(Config_.WheelArchPlumeShare, 0.0f, 0.45f)
             : 0.0f;
 
+        const std::array<float, 3> currEmitYUp = WorldZUpToFluidYUp(emitPosZUp);
+
         FluidReleaseSourceParameters& src = ActiveSources_[ActiveSourceCount_++];
         src                = {};
         src.SourceId       = kCornerSourceIds[i];
         src.Enabled        = true;
         src.Shape          = ReleaseSourceShapeOrdinal::Sphere;
-        src.PositionMeters = WorldZUpToFluidYUp(emitPosZUp);
-        src.RadiusMeters   = std::clamp(0.40f + smokeFlux * 0.09f + fireLevel * 0.16f, 0.36f, 0.72f);
+        src.PositionMeters = currEmitYUp;
+        src.RadiusMeters   = std::clamp(0.42f + smokeFlux * 0.09f + fireLevel * 0.16f, 0.38f, 0.72f);
         src.VelocityMps    = WorldZUpToFluidYUp(ejectVelZUp);
         src.Orientation    = { 0.0f, 1.0f, 0.0f };
         src.Density        = totalDensity; // Transfer the arch share only when a secondary slot is available
         src.Temperature    = fluidTemp;
         src.Fuel           = fluidFuel;
-        src.Jitter         = 0.38f + fireLevel * 0.25f;
+        src.Jitter         = 0.30f + fireLevel * 0.25f;
         src.PulseSeconds   = (BlowoutBurstTimer_[i] > 0.0f) ? 0.12f : 0.0f;
         src.EnvelopeWeight = 1.0f;
+
+        if (!isBurning && WheelEmitStreakActive_[i])
+        {
+            const std::array<float, 3> segDelta {
+                PrevWheelEmitPosYUp_[i][0] - currEmitYUp[0],
+                PrevWheelEmitPosYUp_[i][1] - currEmitYUp[1],
+                PrevWheelEmitPosYUp_[i][2] - currEmitYUp[2]
+            };
+            const float segLen = std::sqrt(segDelta[0] * segDelta[0] + segDelta[1] * segDelta[1] + segDelta[2] * segDelta[2]);
+            if (segLen >= 0.02f && segLen <= 2.80f)
+            {
+                src.Shape       = ReleaseSourceShapeOrdinal::SweptCapsule;
+                src.Orientation = segDelta;
+            }
+        }
 
         if (isBurning)
         {
@@ -382,7 +414,11 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
             };
             arch.Density   = totalDensity * archShare;
             arch.Temp      = isBurning ? (fluidTemp * 0.55f) : (fluidTemp * 0.85f);
-            arch.RadiusM   = std::clamp(0.38f + smokeFlux * 0.07f, 0.34f, 0.58f);
+            arch.RadiusM   = std::clamp(0.40f + smokeFlux * 0.07f, 0.36f, 0.60f);
+        }
+        else
+        {
+            ArchEmitStreakActive_[i] = false;
         }
     }
 
@@ -404,29 +440,45 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
         {
             const PendingArchPlume& arch = pendingArches[k];
             ActiveSources_[arch.PrimarySourceIndex].Density -= arch.Density;
+            const std::array<float, 3> currArchYUp = WorldZUpToFluidYUp(arch.PosZUp);
             FluidReleaseSourceParameters& s = ActiveSources_[ActiveSourceCount_++];
             s                = {};
             s.SourceId       = kArchSourceIds[arch.CornerIdx];
             s.Enabled        = true;
             s.Shape          = ReleaseSourceShapeOrdinal::Sphere;
-            s.PositionMeters = WorldZUpToFluidYUp(arch.PosZUp);
+            s.PositionMeters = currArchYUp;
             s.RadiusMeters   = arch.RadiusM;
             s.VelocityMps    = WorldZUpToFluidYUp(arch.VelZUp);
             s.Orientation    = { 0.0f, 1.0f, 0.0f };
             s.Density        = arch.Density;
             s.Temperature    = arch.Temp;
             s.Fuel           = 0.0f;
-            s.Jitter         = 0.42f;
+            s.Jitter         = 0.34f;
             s.EnvelopeWeight = 1.0f;
+
+            if (ArchEmitStreakActive_[arch.CornerIdx])
+            {
+                const std::array<float, 3> segDelta {
+                    PrevArchEmitPosYUp_[arch.CornerIdx][0] - currArchYUp[0],
+                    PrevArchEmitPosYUp_[arch.CornerIdx][1] - currArchYUp[1],
+                    PrevArchEmitPosYUp_[arch.CornerIdx][2] - currArchYUp[2]
+                };
+                const float segLen = std::sqrt(segDelta[0] * segDelta[0] + segDelta[1] * segDelta[1] + segDelta[2] * segDelta[2]);
+                if (segLen >= 0.02f && segLen <= 2.80f)
+                {
+                    s.Shape       = ReleaseSourceShapeOrdinal::SweptCapsule;
+                    s.Orientation = segDelta;
+                }
+            }
         }
     }
 
-    // 4. Optional rear aerodynamic slipstream wake source when car is moving while smoking
+    // 4. Optional rear aerodynamic slipstream wake source ONLY while tyres are actively smoking/burning
     const float speedMps = std::sqrt(
         chassisLinearVelZUp.X * chassisLinearVelZUp.X +
         chassisLinearVelZUp.Y * chassisLinearVelZUp.Y);
     if (Config_.WakeSlipstreamGain > 1.0e-4f && speedMps > 6.0f &&
-        (ActiveSourceCount_ > 0u || Executor_.QueryHasActiveFluid()) && ActiveSourceCount_ < ActiveSources_.size())
+        (activeSmokeWheels > 0u || activeFireWheels > 0u) && ActiveSourceCount_ < ActiveSources_.size())
     {
         const Mathematics::Axis3D wakePosZUp  = chassisPosZUp - fwdWorldZUp * 2.15f + Mathematics::Axis3D{ 0.0f, 0.0f, 0.55f };
         const Mathematics::Axis3D wakeVelZUp  {
@@ -451,9 +503,34 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
         wake.EnvelopeWeight = 1.0f;
     }
 
-    // 5. Step FluidVulkanGpuExecutor (0.00 ms early-out when idle; 30 Hz decoupled compute when active)
+    // 5. Step FluidVulkanGpuExecutor (0.00 ms early-out when idle; 40 Hz decoupled compute when active)
+    const uint64_t prevCompletedSteps = Executor_.InspectTelemetry().CompletedTicks;
     const auto sourceSpan = std::span<const FluidReleaseSourceParameters>(ActiveSources_.data(), ActiveSourceCount_);
     Executor_.ExecuteStep(HeadlessState_, StepSettings_, sourceSpan, {}, {}, dt, ChassisBox);
+
+    // Record committed world-space tyre & arch contact anchors whenever a fluid solve tick actually executed
+    const uint64_t newCompletedSteps = Executor_.InspectTelemetry().CompletedTicks;
+    if (newCompletedSteps != prevCompletedSteps || newCompletedSteps != LastCommittedSteps_)
+    {
+        LastCommittedSteps_ = newCompletedSteps;
+        for (uint32_t sIdx = 0u; sIdx < ActiveSourceCount_; ++sIdx)
+        {
+            const auto& src = ActiveSources_[sIdx];
+            for (uint32_t c = 0u; c < 4u; ++c)
+            {
+                if (src.SourceId == kCornerSourceIds[c])
+                {
+                    PrevWheelEmitPosYUp_[c]   = src.PositionMeters;
+                    WheelEmitStreakActive_[c] = (src.Shape != ReleaseSourceShapeOrdinal::SpherePair);
+                }
+                else if (src.SourceId == kArchSourceIds[c])
+                {
+                    PrevArchEmitPosYUp_[c]   = src.PositionMeters;
+                    ArchEmitStreakActive_[c] = true;
+                }
+            }
+        }
+    }
 
     // 6. Automatically register / update / remove burning-tyre dynamic GI point lights in WorldSceneSpecification
     uint32_t giLightCount = 0u;

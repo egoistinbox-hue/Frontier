@@ -248,8 +248,38 @@ public float EvaluateWindowSpongeFade(FluidVolumeUniformBlock vol, float3 coord)
 public bool OpenFace(FluidVolumeUniformBlock vol, int3 neighbour)
 {
     int mode = vol.GridBoundary.w;
-    if (mode == 3) return (neighbour.y + vol.CellOriginSparse.y) >= 0;
+    if (mode == 3)
+    {
+        if (vol.CellOriginSparse.w != 0)
+        {
+            return (neighbour.y + vol.CellOriginSparse.y) >= 0;
+        }
+        return WorldFromCell(vol, float3(neighbour) + 0.5).y >= 0.0;
+    }
     if (mode == 2) return true;
     if (mode == 1 && neighbour.y >= vol.GridBoundary.y) return true;
     return false;
+}
+
+/// Returns 1.0 inside the dense volume and on closed walls (e.g., Y=0 tarmac floor), fading cleanly to 0.0
+/// outside open boundary faces so inward advection backtraces draw clean empty outside air instead of wall smoke.
+public float EvaluateOpenBoundaryInflowWeight(FluidVolumeUniformBlock vol, float3 coordinate)
+{
+    float3 ext  = float3(vol.GridBoundary.xyz);
+    int3   base = clamp(int3(floor(coordinate)), int3(0, 0, 0), vol.GridBoundary.xyz - int3(1, 1, 1));
+    float  outsideDist = 0.0;
+
+    if (coordinate.x < 0.0   && OpenFace(vol, int3(-1, base.y, base.z)))             outsideDist = max(outsideDist, -coordinate.x);
+    if (coordinate.x > ext.x && OpenFace(vol, int3(vol.GridBoundary.x, base.y, base.z))) outsideDist = max(outsideDist, coordinate.x - ext.x);
+    if (coordinate.y < 0.0   && OpenFace(vol, int3(base.x, -1, base.z)))             outsideDist = max(outsideDist, -coordinate.y);
+    if (coordinate.y > ext.y && OpenFace(vol, int3(base.x, vol.GridBoundary.y, base.z))) outsideDist = max(outsideDist, coordinate.y - ext.y);
+    if (coordinate.z < 0.0   && OpenFace(vol, int3(base.x, base.y, -1)))             outsideDist = max(outsideDist, -coordinate.z);
+    if (coordinate.z > ext.z && OpenFace(vol, int3(base.x, base.y, vol.GridBoundary.z))) outsideDist = max(outsideDist, coordinate.z - ext.z);
+
+    return saturate(1.0 - outsideDist);
+}
+
+public float4 SampleVolumeDenseOpenAware(Texture3D<float4> field, SamplerState linearClamp, FluidVolumeUniformBlock vol, float3 coordinate)
+{
+    return SampleVolumeDense(field, linearClamp, vol, coordinate) * EvaluateOpenBoundaryInflowWeight(vol, coordinate);
 }

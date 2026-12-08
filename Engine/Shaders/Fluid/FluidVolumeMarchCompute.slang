@@ -256,27 +256,29 @@ void MarchFluidVolumeEntry(uint3 tid : SV_DispatchThreadID)
         if (softBound <= 0.001) continue;
 
         float4 state      = SampleVolumeDense(gState, gLinearClamp, uParams.Volume, coord);
-        float  rawDensity = max(state.x, 0.0) * densityScale * softBound;
+        float  rawStateD  = max(state.x, 0.0);
+        float  lowFade    = smoothstep(0.008, 0.045, rawStateD);
+        float  rawDensity = rawStateD * lowFade * densityScale * softBound;
         float  temp       = state.y;
         float  fire       = smoothstep(fireThresh * 0.70, fireThresh * 1.15, temp) * softBound;
-        if (rawDensity < 0.002 && fire < 0.002) continue;
+        if (rawDensity < 0.003 && fire < 0.002) continue;
 
-        // 2-octave swirling sub-cell Value+Worley billow + fine wisp erosion (eliminates coarse voxel grid artifacts!)
+        // 2-octave swirling sub-cell Value+Worley billow + fine wisp erosion (subtractive only so faint haze never forms Worley dots!)
         float density = rawDensity;
-        if (detailStr > 0.001 && density > 0.002)
+        if (detailStr > 0.001 && density > 0.003)
         {
-            float3 swirlPos  = float3(p.x + 0.18 * sin(p.y * 1.7 + simTime * 0.9), p.y, p.z + 0.18 * cos(p.x * 1.5 - simTime * 0.8));
-            float3 advectUv0 = swirlPos * detailFreq + float3(0.05 * simTime, -simTime * 0.28, -0.04 * simTime);
-            float3 advectUv1 = swirlPos.zyx * (detailFreq * 2.35) + float3(-0.09 * simTime, -simTime * 0.52, 0.07 * simTime);
+            float3 swirlPos  = float3(p.x + 0.14 * sin(p.y * 1.5 + simTime * 0.7), p.y, p.z + 0.14 * cos(p.x * 1.4 - simTime * 0.6));
+            float3 advectUv0 = swirlPos * (detailFreq * 0.78) + float3(0.04 * simTime, -simTime * 0.22, -0.03 * simTime);
+            float3 advectUv1 = swirlPos.zyx * (detailFreq * 1.85) + float3(-0.07 * simTime, -simTime * 0.40, 0.05 * simTime);
             float4 det0      = gDetailNoise.SampleLevel(gDetailRepeat, advectUv0, 0.0);
             float4 det1      = gDetailNoise.SampleLevel(gDetailRepeat, advectUv1, 0.0);
-            float  fbm0      = det0.r * 0.58 + det0.g * 0.30 + det0.b * 0.12;
-            float  fbm1      = det1.g * 0.60 + det1.b * 0.40;
+            float  fbm0      = det0.b * 0.45 + det0.r * 0.35 + det0.g * 0.20;
+            float  fbm1      = det1.b * 0.55 + det1.g * 0.45;
             float  billow    = clamp(fbm0 * 0.72 + fbm1 * 0.28, 0.0, 1.0);
-            // Carve wispy eddies at translucent plume fringes while keeping dense tyre-contact core cohesive
-            float  edgeMask  = 1.0 - smoothstep(0.12, 1.55, density);
-            float  erosion   = lerp(1.0, smoothstep(0.16, 0.86, billow) * 1.32, detailStr * (0.32 + 0.68 * edgeMask));
-            density *= erosion;
+            // Subtractive-only edge feathering: preserves continuous plume body while curling outer fringes organically
+            float  edgeMask  = 1.0 - smoothstep(0.18, 1.35, density);
+            float  carve     = (1.0 - smoothstep(0.22, 0.88, billow)) * clamp(detailStr, 0.0, 0.85) * (0.18 + 0.54 * edgeMask);
+            density *= max(0.0, 1.0 - carve);
         }
 
         float sigmaSmoke = density * absorption;

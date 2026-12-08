@@ -82,7 +82,19 @@ bool IsOpenFluidFace(
     const std::array<int32_t, 3>& neighbourCell) noexcept
 {
     const int32_t mode = uniforms.GridBoundary[3];
-    if (mode == 3) return (neighbourCell[1] + uniforms.CellOriginSparse[1]) >= 0;
+    if (mode == 3)
+    {
+        if (uniforms.CellOriginSparse[3] != 0)
+        {
+            return (neighbourCell[1] + uniforms.CellOriginSparse[1]) >= 0;
+        }
+        const auto world = WorldFromFluidCell(uniforms, {
+            static_cast<float>(neighbourCell[0]) + 0.5f,
+            static_cast<float>(neighbourCell[1]) + 0.5f,
+            static_cast<float>(neighbourCell[2]) + 0.5f
+        });
+        return world[1] >= 0.0f;
+    }
     if (mode == 2) return true;
     if (mode == 1 && neighbourCell[1] >= uniforms.GridBoundary[1]) return true;
     return false;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency HTTP/1.1 preview server bound to 0.0.0.0 with WebGPU/.wgsl/.facet/.ies/.glb MIME support."""
+"""High-concurrency HTTP/1.1 preview server bound to 0.0.0.0 with persistent keep-alive and 512-slot TCP backlog."""
 
 import argparse
 import mimetypes
@@ -17,10 +17,18 @@ mimetypes.add_type("text/plain", ".ies")
 
 STUDIO_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(STUDIO_DIR, "..", ".."))
-STUDIO_KIT_DIR = os.path.join(REPO_ROOT, "Content", "Geometry", "StudioKit")
+STUDIO_KIT_DIR = os.path.realpath(os.path.join(REPO_ROOT, "Content", "Geometry", "StudioKit"))
+
+
+class HighConcurrencyHttpServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+    request_queue_size = 512
 
 
 class StudioNoCacheHandler(SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def translate_path(self, path):
         parsed = urllib.parse.urlsplit(path).path
         clean = urllib.parse.unquote(parsed)
@@ -28,7 +36,7 @@ class StudioNoCacheHandler(SimpleHTTPRequestHandler):
             if clean.startswith(prefix):
                 rel = clean[len(prefix):]
                 candidate = os.path.realpath(os.path.join(STUDIO_KIT_DIR, rel))
-                if candidate.startswith(os.path.realpath(STUDIO_KIT_DIR) + os.sep):
+                if candidate.startswith(STUDIO_KIT_DIR + os.sep):
                     return candidate
         return super().translate_path(path)
 
@@ -36,6 +44,12 @@ class StudioNoCacheHandler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store, max-age=0")
         self.send_header("Access-Control-Allow-Origin", "*")
         super().end_headers()
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
 
     def log_message(self, fmt, *args):
         pass
@@ -48,8 +62,12 @@ def main():
     args = parser.parse_args()
 
     os.chdir(STUDIO_DIR)
-    server = ThreadingHTTPServer((args.host, args.port), StudioNoCacheHandler)
-    print(f"AutoSpace 3D Surfel GI WebGPU Server listening on http://{args.host}:{args.port}/", flush=True)
+    server = HighConcurrencyHttpServer((args.host, args.port), StudioNoCacheHandler)
+    print(
+        f"AutoSpace 3D Surfel GI WebGPU HTTP/1.1 Server (backlog={server.request_queue_size}) "
+        f"listening on http://{args.host}:{args.port}/",
+        flush=True,
+    )
     server.serve_forever()
 
 

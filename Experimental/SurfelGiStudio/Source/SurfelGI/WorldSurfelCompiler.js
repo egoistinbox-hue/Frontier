@@ -35,8 +35,11 @@ export function selectLatticeParamsForObject(category) {
     case "emissive_architecture":
       return { finestSpacing: 0.24, radiusRatio: 2.58, maxPerVoxel: 4 };
     case "exterior":
-      // 150m FIA circuit, kerbs & grandstands
+      // 150m FIA circuit, ocean horizon & warship hull
       return { finestSpacing: 1.20, radiusRatio: 2.33, maxPerVoxel: 2 };
+    case "carrier_deck":
+      // 184m x 52m naval flight-deck motorsport circuit, FIA curbing & pit apron
+      return { finestSpacing: 0.54, radiusRatio: 2.34, maxPerVoxel: 2 };
     case "architecture":
     default:
       return { finestSpacing: 0.24, radiusRatio: 2.26, maxPerVoxel: 3 };

@@ -295,7 +295,9 @@ export class WebGpuSurfelGiEngine {
     this.resize(this.canvas.clientWidth || 1280, this.canvas.clientHeight || 720);
 
     onProgress("Loading StudioKit CAD props & warming 3D Multi-Bounce Surfel Cloud...");
-    await this.loadLobby(0, onProgress);
+    const urlLobby = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("lobby") : null;
+    const initialLobby = (urlLobby !== null && urlLobby !== "" && Number.isFinite(Number(urlLobby))) ? Number(urlLobby) : 6;
+    await this.loadLobby(initialLobby, onProgress);
     onProgress("Ready");
   }
 
@@ -1042,7 +1044,8 @@ export class WebGpuSurfelGiEngine {
   getViewProjMatrix(aspectOverride = null) {
     const aspect = aspectOverride ?? (this.width / Math.max(1, this.height));
     const view = lookAtRh(this.camera.position, this.camera.target, [0, 1, 0]);
-    const proj = perspectiveRhZeroToOne((this.camera.fovDeg * Math.PI) / 180.0, aspect, 0.12, 260.0);
+    const zFar = this.lobby?.zFar || 260.0;
+    const proj = perspectiveRhZeroToOne((this.camera.fovDeg * Math.PI) / 180.0, aspect, 0.12, zFar);
     return multiplyMat4(proj, view);
   }
 
@@ -1128,8 +1131,16 @@ export class WebGpuSurfelGiEngine {
     hero.yawRad += steerRad;
     const fwdX = Math.cos(hero.yawRad);
     const fwdZ = -Math.sin(hero.yawRad);
-    hero.translation[0] = Math.max(-18.0, Math.min(18.0, hero.translation[0] + fwdX * forwardMeters));
-    hero.translation[2] = Math.max(-14.0, Math.min(14.0, hero.translation[2] + fwdZ * forwardMeters));
+    const nextX = hero.translation[0] + fwdX * forwardMeters;
+    const nextZ = hero.translation[2] + fwdZ * forwardMeters;
+    if (typeof this.lobby.clampDrivePosition === "function") {
+      const [cx, cz] = this.lobby.clampDrivePosition(nextX, nextZ);
+      hero.translation[0] = cx;
+      hero.translation[2] = cz;
+    } else {
+      hero.translation[0] = Math.max(-18.0, Math.min(18.0, nextX));
+      hero.translation[2] = Math.max(-14.0, Math.min(14.0, nextZ));
+    }
 
     this.syncDynamicEntities();
     return true;
@@ -1283,7 +1294,8 @@ export class WebGpuSurfelGiEngine {
 
     const aspect = this.width / Math.max(1, this.height);
     const view = lookAtRh(this.camera.position, this.camera.target, [0, 1, 0]);
-    const proj = perspectiveRhZeroToOne((this.camera.fovDeg * Math.PI) / 180.0, aspect, 0.12, 260.0);
+    const zFar = this.lobby?.zFar || 260.0;
+    const proj = perspectiveRhZeroToOne((this.camera.fovDeg * Math.PI) / 180.0, aspect, 0.12, zFar);
     const viewProj = multiplyMat4(proj, view);
     const invViewProj = invertMat4(viewProj);
     const prevVp = this.prevViewProj || viewProj;

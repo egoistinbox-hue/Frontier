@@ -8,10 +8,17 @@
 
 import {
   StudioMaterialCode,
+  MaterialFlag,
   StudioMaterialRegister,
   BlackbodyKelvinToLinearRgb,
   SrgbHexToLinearRgb,
 } from "./StudioMaterialPalette.js";
+import {
+  buildCarrierOceanAndHullSurface,
+  buildCarrierDeckAndTrackSurface,
+  buildCarrierIslandAndRiggingSurface,
+  clampCarrierDeckDrivePosition,
+} from "../Geometry/CarrierTrackArenaBuilder.js";
 import {
   computeHtmlAimAngles,
   computeTripodMountHeight,
@@ -129,6 +136,15 @@ const STUDIO_KIT_RIGS = Object.freeze({
     parts: [
       { file: "CameraSliderTrack.glb", offset: [0.0, 0.0, 0.0], yawDeg: 90.0 },
       { file: "CompactCinemaCamera.glb", offset: [0.0, 0.566, 0.419], yawDeg: 0.0 },
+    ],
+  },
+  SlalomGatePylons: {
+    rigKey: "Carrier_SlalomGatePylons",
+    parts: [
+      { file: "RacingPylon.glb", offset: [0.0, 0.0, -1.65], yawDeg: 0.0 },
+      { file: "DrivingCone.glb", offset: [0.0, 0.0, -1.15], yawDeg: 18.0 },
+      { file: "RacingPylon.glb", offset: [0.0, 0.0,  1.65], yawDeg: 0.0 },
+      { file: "DrivingCone.glb", offset: [0.0, 0.0,  1.15], yawDeg: -18.0 },
     ],
   },
   CStandCutterFlag: {
@@ -2798,6 +2814,7 @@ export function buildStudio3WarehouseCornerCove(lampSockets) {
 }
 
 export const StudioLobbyCatalog = [
+  { index: 6, shortLabel: "Carrier · Track Arena", title: "CVN-74: Naval Carrier Track Arena" },
   { index: 0, shortLabel: "Studio 1 · Editorial BTS", title: "Studio 1: Editorial BTS Cyclorama" },
   { index: 1, shortLabel: "Studio 2 · Twin Bounce HMI", title: "Studio 2: Symmetrical Bounce HMI" },
   { index: 2, shortLabel: "Studio 3 · Warehouse HVAC", title: "Studio 3: Warehouse HVAC Corner Cove" },
@@ -2806,6 +2823,554 @@ export const StudioLobbyCatalog = [
   { index: 5, shortLabel: "Classic 3 · Pit Garage", title: "Classic 3: Racing Pit Garage" },
 ];
 
+/*====================================================================================================================================
+  LOBBY 6: CVN-74 NAVAL SUPERCARRIER MOTORSPORT TRAINING ARENA ("THE ULTIMATE RACETRACK" FLIGHT-DECK CIRCUIT)
+  - Full 184m x 52m Nimitz/Ford-inspired naval supercarrier at sea (zero aircraft — dedicated closed-loop FIA training circuit!)
+  - Continuous 8.4m high-grip tarmac circuit with crisp white boundary stripes, dashed centerline, 3D beveled red/white FIA
+    sawtooth apex & exit curbs, braking-zone distance boards (150/100/50m), rubber groove & drift skid arcs, checkered Start/Finish
+    line, overhead FIA starting-light gantry, P1-P6 starting grid boxes, and armored Starboard Pit Lane with 3 training bays
+  - Realistic Haze-Grey flared warship hull, waterline boot-topping, under-deck sponson girders, flush deck-edge elevators,
+    recessed catwalks, life-raft canisters, Mk-15 Phalanx CIWS white radomes, RIM-116 RAM launchers, JBDs & "74" Island Tower
+====================================================================================================================================*/
+export function buildCarrierTrackTrainingArena(lampSockets) {
+  const C = StudioMaterialCode;
+  const materials = new StudioMaterialRegister();
+
+  // Calibrate built-in sky zenith & rim finishes for open-ocean golden-hour sunlight
+  const zenithCol = SrgbHexToLinearRgb(0x3a6aa4);
+  materials.materials[C.StadiumSkyDome] = {
+    ...materials.materials[C.StadiumSkyDome],
+    name: "MaritimeSkyZenith",
+    albedo: zenithCol,
+    roughness: 0.95,
+    emission: [zenithCol[0] * 0.62, zenithCol[1] * 0.68, zenithCol[2] * 0.78],
+    flags: MaterialFlag.SkyDome,
+  };
+  materials.materials[C.VehicleRimAlloy] = {
+    ...materials.materials[C.VehicleRimAlloy],
+    name: "ForgedMotorsportBiToneRim",
+    albedo: SrgbHexToLinearRgb(0xb8c0ca),
+    roughness: 0.16,
+    metalness: 0.94,
+  };
+
+  // Register custom naval warship, ocean & motorsport track materials (staying strictly within 64-slot GPU table)
+  const oceanDeep = materials.registerCustomMaterial({
+    name: "PacificDeepOcean",
+    albedo: SrgbHexToLinearRgb(0x0b263e),
+    roughness: 0.14,
+    metalness: 0.04,
+    coatWeight: 0.86,
+    coatRoughness: 0.08,
+  });
+  const oceanFoam = materials.registerCustomMaterial({
+    name: "CarrierKelvinWakeFoam",
+    albedo: SrgbHexToLinearRgb(0xebf2f7),
+    roughness: 0.72,
+    emission: [0.22, 0.25, 0.28],
+  });
+  const horizonCol = SrgbHexToLinearRgb(0xa8c2dc);
+  const skyHorizon = materials.registerCustomMaterial({
+    name: "MaritimeGoldenHorizon",
+    albedo: horizonCol,
+    roughness: 0.95,
+    emission: [horizonCol[0] * 0.92, horizonCol[1] * 0.86, horizonCol[2] * 0.80],
+    flags: MaterialFlag.SkyDome,
+  });
+  const hazeGreyHull = materials.registerCustomMaterial({
+    name: "UsNavyHazeGrey26270",
+    albedo: SrgbHexToLinearRgb(0x707983),
+    roughness: 0.56,
+    metalness: 0.18,
+  });
+  const hazeGreyDark = materials.registerCustomMaterial({
+    name: "NavalStructuralSteelGrey",
+    albedo: SrgbHexToLinearRgb(0x414852),
+    roughness: 0.60,
+    metalness: 0.28,
+  });
+  const nonSkidDeck = materials.registerCustomMaterial({
+    name: "CarrierNonSkidDeckCoating",
+    albedo: SrgbHexToLinearRgb(0x2b3037),
+    roughness: 0.84,
+    metalness: 0.06,
+  });
+  const trackAsphalt = materials.registerCustomMaterial({
+    name: "CarrierMotorsportGripTarmac",
+    albedo: SrgbHexToLinearRgb(0x14171c),
+    roughness: 0.42,
+    metalness: 0.02,
+    coatWeight: 0.18,
+    coatRoughness: 0.28,
+  });
+  const rubberGroove = materials.registerCustomMaterial({
+    name: "RubberizedApexRacingLine",
+    albedo: SrgbHexToLinearRgb(0x0b0d10),
+    roughness: 0.30,
+    coatWeight: 0.24,
+    coatRoughness: 0.22,
+  });
+  const islandNumeralWhite = materials.registerCustomMaterial({
+    name: "FloodlitIsland74Numeral",
+    albedo: [0.98, 0.99, 1.0],
+    roughness: 0.40,
+    emission: [2.15, 2.18, 2.24],
+  });
+  const floodEmissive = materials.registerCustomMaterial({
+    name: "NavalStadiumFloodAperture",
+    albedo: [0.98, 0.99, 1.0],
+    roughness: 0.25,
+    emission: scaleRgb(BlackbodyKelvinToLinearRgb(5750), 16.5),
+  });
+  const priFlyConsoleGlow = materials.registerCustomMaterial({
+    name: "PriFlyRadarConsoleGlow",
+    albedo: [0.15, 0.85, 0.72],
+    roughness: 0.30,
+    emission: [0.35, 2.65, 2.25],
+  });
+  const redBeaconGlow = materials.registerCustomMaterial({
+    name: "MastheadObstructionBeacon",
+    albedo: [0.95, 0.12, 0.08],
+    roughness: 0.25,
+    emission: [12.0, 0.55, 0.35],
+  });
+  const greenStartGlow = materials.registerCustomMaterial({
+    name: "FiaStartGantryGreenSignal",
+    albedo: [0.12, 0.95, 0.25],
+    roughness: 0.25,
+    emission: [0.45, 11.5, 1.65],
+  });
+
+  // 4 Fleet Liveries + Calipers (62/64 total slots!)
+  const austinGoldPaint   = materials.registerVehiclePaint("Austin Gold Metallic", SrgbHexToLinearRgb(0xd6a319), 0.74, 0.11, 1.0);
+  const navalStealthPaint = materials.registerVehiclePaint("Naval Tactical Grey", SrgbHexToLinearRgb(0x4c5560), 0.52, 0.18, 0.85);
+  const interceptorWhite  = materials.registerVehiclePaint("Interceptor Pace White", SrgbHexToLinearRgb(0xf1f4f8), 0.14, 0.12, 1.0);
+  const apexCrimsonPaint  = materials.registerVehiclePaint("Guards Apex Crimson", SrgbHexToLinearRgb(0xc81d25), 0.45, 0.11, 1.0);
+  const ceramicGoldBrake  = materials.registerCaliperPaint("Carbon Ceramic Gold", SrgbHexToLinearRgb(0xd49b24));
+
+  const carrierMatRefs = {
+    oceanDeep,
+    oceanFoam,
+    skyHorizon,
+    skyZenith: C.StadiumSkyDome,
+    hazeGreyHull,
+    hazeGreyDark,
+    nonSkidDeck,
+    safetyYellow: C.SafetyYellow,
+    trackPaintWhite: C.TrackPaintWhite,
+    trackAsphalt,
+    rubberGroove,
+    curbRed: C.CherryRedTool,
+    islandNumeralWhite,
+    floodEmissive,
+    priFlyConsoleGlow,
+    redBeaconGlow,
+    greenStartGlow,
+  };
+
+  const builder = createTaggedSceneBuilder();
+  builder.addMesh("Pacific Ocean, Kelvin Wake, Sky Dome & Lower Warship Hull", "exterior", false, buildCarrierOceanAndHullSurface(carrierMatRefs));
+  builder.addMesh("Carrier Flight Deck, 8.4m FIA Circuit, Curbs & Pit Lane", "carrier_deck", true, buildCarrierDeckAndTrackSurface(carrierMatRefs));
+  const { islandAndRiggingMesh, emissivePanelsMesh } = buildCarrierIslandAndRiggingSurface(carrierMatRefs);
+  builder.addMesh("CVN-74 Island Superstructure, Gantry, Catwalks & CIWS Sponsons", "rigging", true, islandAndRiggingMesh);
+  builder.addMesh("Island 74 Floodbars, Pri-Fly Consoles & Start Gantry Signals", "emissive_architecture", false, emissivePanelsMesh);
+
+  const heroGridTarget = [3.55, 0.66, 9.20];
+  const sponsonDriftTarget = [-19.8, 0.66, -22.5];
+
+  // 14 Gizmo-Movable StudioKit Camera Rigs & Motorsport Driver-Training Props
+  const movableProps = [
+    {
+      id: "c74_pitwall_cinema_cam",
+      name: "StudioKit Pit-Wall Broadcast Cinema Camera",
+      category: "tripod",
+      castShadows: true,
+      translation: [11.95, 0.008, 6.85],
+      yawRad: aimStudioKitYawRad([11.95, 0.008, 6.85], heroGridTarget),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.15, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.TripodProductionCamera,
+      attachedLights: [],
+    },
+    {
+      id: "c74_island_stills_cam",
+      name: "StudioKit Pri-Fly Apron Medium-Format Camera",
+      category: "tripod",
+      castShadows: true,
+      translation: [12.35, 0.008, -7.85],
+      yawRad: aimStudioKitYawRad([12.35, 0.008, -7.85], [5.2, 0.66, -1.5]),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.15, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.TripodMediumFormatCamera,
+      attachedLights: [],
+    },
+    {
+      id: "c74_sponson_slider_cam",
+      name: "StudioKit Sponson Esses Curbside Slider Camera",
+      category: "tripod",
+      castShadows: true,
+      translation: [-25.15, 0.008, -17.50],
+      yawRad: aimStudioKitYawRad([-25.15, 0.008, -17.50], sponsonDriftTarget),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.58, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.SliderCompactCinemaCamera,
+      attachedLights: [],
+    },
+    {
+      id: "c74_bow_mirrorless_cam",
+      name: "StudioKit Bow Hairpin Telemetry Camera",
+      category: "tripod",
+      castShadows: true,
+      translation: [8.85, 0.008, -73.50],
+      yawRad: aimStudioKitYawRad([8.85, 0.008, -73.50], [-2.6, 0.66, -78.2]),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.15, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.TripodMirrorlessCamera,
+      attachedLights: [],
+    },
+    {
+      id: "c74_slalom_gate_1",
+      name: "StudioKit Chicane Precision Slalom Gate · Entry",
+      category: "prop",
+      castShadows: true,
+      translation: [-11.85, 0.010, 11.50],
+      yawRad: -28.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.SlalomGatePylons,
+      attachedLights: [],
+    },
+    {
+      id: "c74_slalom_gate_2",
+      name: "StudioKit Chicane Precision Slalom Gate · Exit",
+      category: "prop",
+      castShadows: true,
+      translation: [-14.15, 0.010, 24.50],
+      yawRad: 22.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.SlalomGatePylons,
+      attachedLights: [],
+    },
+    {
+      id: "c74_pit_entry_cone",
+      name: "StudioKit Pit-Entry Commitment Warning Cone",
+      category: "prop",
+      castShadows: true,
+      translation: [10.55, 0.008, 29.20],
+      yawRad: 0.0,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.WarningCone,
+      attachedLights: [],
+    },
+    {
+      id: "c74_pit_exit_pylon",
+      name: "StudioKit Pit-Exit Blend Line Pylon",
+      category: "prop",
+      castShadows: true,
+      translation: [10.55, 0.008, -26.20],
+      yawRad: 0.0,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.30, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.RacingPylon,
+      attachedLights: [],
+    },
+    {
+      id: "c74_telemetry_village",
+      name: "StudioKit Track Marshal Telemetry Monitor Cart",
+      category: "workstation",
+      castShadows: true,
+      translation: [15.45, 0.008, 4.20],
+      yawRad: aimStudioKitYawRad([15.45, 0.008, 4.20], [5.2, 0.8, 4.2]),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.95, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.VideoVillageCart,
+      attachedLights: [
+        {
+          id: "c74_telemetry_lcd",
+          name: "Track Timing Telemetry LCD Glow",
+          group: "practical",
+          kind: "areaAimed",
+          localPos: [-0.42, 1.42, 0.0],
+          localTarget: [-1.60, 1.32, 0.0],
+          width: 0.52,
+          height: 0.32,
+          range: 4.5,
+          radiance: [1.8, 3.6, 5.8],
+          twoSided: false,
+        },
+      ],
+    },
+    {
+      id: "c74_pit_tyre_rack",
+      name: "StudioKit Pit Lane Slick-Tyre Carousel",
+      category: "prop",
+      castShadows: true,
+      translation: [15.65, 0.008, -10.60],
+      yawRad: 90.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.15, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.TyreCarouselRack,
+      attachedLights: [],
+    },
+    {
+      id: "c74_pit_tool_chest",
+      name: "StudioKit Pit Crew Rolling Tool Cabinet",
+      category: "prop",
+      castShadows: true,
+      translation: [15.65, 0.008, -6.40],
+      yawRad: 180.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.55, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.RollingToolCabinet,
+      attachedLights: [],
+    },
+    {
+      id: "c74_pit_work_light",
+      name: "StudioKit Pit Bay Twin-Head Work Stand",
+      category: "fixture",
+      castShadows: true,
+      translation: [12.55, 0.008, -4.60],
+      yawRad: aimStudioKitYawRad([12.55, 0.008, -4.60], [14.15, 0.8, -2.0]),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.15, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.TwinHeadWorkLight,
+      attachedLights: [
+        {
+          id: "c74_pit_work_fill",
+          name: "Pit Bay Twin-Head Halogen Fill (3800K)",
+          group: "rig",
+          kind: "areaAimed",
+          localPos: [0.24, 1.56, 0.0],
+          localTarget: [3.20, 0.90, 0.0],
+          width: 0.58,
+          height: 0.28,
+          range: 12.0,
+          radiance: [5.4, 4.3, 3.1],
+          twoSided: false,
+        },
+      ],
+    },
+    {
+      id: "c74_grid_key_fresnel",
+      name: "StudioKit Start-Grid Key HMI Flood Stand",
+      category: "fixture",
+      castShadows: true,
+      translation: [-0.85, 0.008, 6.85],
+      yawRad: aimStudioKitYawRad([-0.85, 0.008, 6.85], heroGridTarget),
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 1.35, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.CobMonolightFresnel,
+      attachedLights: [
+        {
+          id: "c74_grid_hmi_ies",
+          name: "Start-Grid COB HMI Clearcoat Accent (5600K)",
+          group: "key",
+          kind: "iesAimed",
+          localPos: [0.58, 1.56, 0.0],
+          localTarget: [5.20, 0.72, 0.0],
+          iesProfileId: IesProfileId.StudioFresnelSpot,
+          outerConeDeg: 40.0,
+          innerConeDeg: 22.0,
+          sourceRadius: 0.16,
+          range: 18.0,
+          intensity: scaleRgb(BlackbodyKelvinToLinearRgb(5600), 95.0),
+        },
+      ],
+    },
+    {
+      id: "c74_crew_grip_pack",
+      name: "StudioKit Pit Apron Apple-Boxes, Sandbag & Cable",
+      category: "prop",
+      castShadows: true,
+      translation: [15.55, 0.008, 17.60],
+      yawRad: 18.0 * DegToRad,
+      scale: 1.0,
+      gizmoPivotLocal: [0.0, 0.25, 0.0],
+      studioKitRig: STUDIO_KIT_RIGS.GripAppleBoxPack,
+      attachedLights: [],
+    },
+  ];
+
+  // Static Maritime Golden-Hour Sun + Naval Island & Stadium Floodlight Banks
+  const flood5800 = BlackbodyKelvinToLinearRgb(5800);
+  const sunWarm   = BlackbodyKelvinToLinearRgb(4950);
+  const staticCarrierLights = [
+    makeAimedPhotometricLight({
+      id: "c74_maritime_sun_grid",
+      name: "Golden-Hour Maritime Sun · Start Grid & Island",
+      group: "key",
+      position: [-26.0, 19.5, 22.0],
+      aimTarget: [5.5, 0.8, 4.0],
+      intensityRgb: scaleRgb(sunWarm, 265.0),
+      range: 64.0,
+      lensRadius: 0.45,
+      profileId: IesProfileId.FocusedSunStrobe,
+    }),
+    makeAimedPhotometricLight({
+      id: "c74_maritime_sun_sponson",
+      name: "Golden-Hour Maritime Sun · Port Sponson & Bow",
+      group: "key",
+      position: [-34.0, 21.0, -28.0],
+      aimTarget: [-14.0, 0.5, -36.0],
+      intensityRgb: scaleRgb(sunWarm, 240.0),
+      range: 68.0,
+      lensRadius: 0.48,
+      profileId: IesProfileId.FocusedSunStrobe,
+    }),
+    makeAimedAreaQuadLight({
+      id: "c74_island_74_flood",
+      name: "CVN-74 Island Superstructure Floodlight Bank",
+      group: "rig",
+      center: [16.35, 11.85, -0.80],
+      aimTarget: [5.20, 0.40, 4.50],
+      width: 6.8,
+      height: 0.85,
+      radiance: scaleRgb(flood5800, 9.2),
+    }),
+    makeAimedAreaQuadLight({
+      id: "c74_island_74_sign_wash",
+      name: "Island Hull Number '74' Framing Wash",
+      group: "emissive",
+      center: [15.75, 12.05, -0.80],
+      aimTarget: [16.90, 9.60, -0.80],
+      width: 6.4,
+      height: 0.40,
+      radiance: scaleRgb(flood5800, 7.5),
+    }),
+    makeAimedAreaQuadLight({
+      id: "c74_bow_mast_flood",
+      name: "Bow Hairpin High-Mast Naval Floodlight",
+      group: "rig",
+      center: [12.6, 11.75, -56.0],
+      aimTarget: [-2.0, 0.2, -76.5],
+      width: 2.5,
+      height: 0.75,
+      radiance: scaleRgb(flood5800, 14.0),
+    }),
+    makeAimedAreaQuadLight({
+      id: "c74_sponson_mast_flood",
+      name: "Port Sponson Esses High-Mast Naval Floodlight",
+      group: "rig",
+      center: [-24.9, 11.75, -40.0],
+      aimTarget: [-19.2, 0.2, -21.0],
+      width: 2.5,
+      height: 0.75,
+      radiance: scaleRgb(flood5800, 14.0),
+    }),
+    makeAimedAreaQuadLight({
+      id: "c74_stern_mast_flood",
+      name: "Stern Fantail High-Mast Naval Floodlight",
+      group: "rig",
+      center: [12.6, 11.75, 56.0],
+      aimTarget: [-1.5, 0.2, 75.5],
+      width: 2.5,
+      height: 0.75,
+      radiance: scaleRgb(flood5800, 13.5),
+    }),
+    makeAimedAreaQuadLight({
+      id: "c74_sky_deck_fill",
+      name: "Open-Ocean Sky Dome Deck Bounce",
+      group: "rig",
+      center: [0.0, 26.0, 0.0],
+      aimTarget: [0.0, 0.0, 0.0],
+      width: 34.0,
+      height: 44.0,
+      radiance: [1.35, 1.55, 1.88],
+    }),
+  ];
+
+  // 4 Fleet Vehicles (1:1 SI Metric Scale = 0.74 -> 4.60m x 1.31m x 1.85m; Hero Car WASD-Driveable around the ENTIRE Carrier!)
+  const vehicles = [
+    {
+      id: "c74_hero_car",
+      name: "Hero GT · Austin Gold Metallic (Pole P1 · Driveable)",
+      controllable: true,
+      lampsActive: true,
+      translation: [3.55, 0.014, 9.20],
+      prevTranslation: [3.55, 0.014, 9.20],
+      yawRad: 90.0 * DegToRad,
+      prevYawRad: 90.0 * DegToRad,
+      scale: 0.74,
+      bodyPaintSlot: austinGoldPaint,
+      caliperSlot: ceramicGoldBrake,
+      castShadows: true,
+    },
+    {
+      id: "c74_apex_chaser",
+      name: "Apex Chaser · Guards Crimson (Port Sponson Esses)",
+      controllable: false,
+      lampsActive: true,
+      translation: [-19.80, 0.014, -22.50],
+      prevTranslation: [-19.80, 0.014, -22.50],
+      yawRad: -78.0 * DegToRad,
+      prevYawRad: -78.0 * DegToRad,
+      scale: 0.74,
+      bodyPaintSlot: apexCrimsonPaint,
+      caliperSlot: ceramicGoldBrake,
+      castShadows: true,
+    },
+    {
+      id: "c74_stealth_pit_car",
+      name: "Tactical Spec GT · Naval Haze Grey (Pit Bay 01)",
+      controllable: false,
+      lampsActive: true,
+      translation: [14.15, 0.012, -2.00],
+      prevTranslation: [14.15, 0.012, -2.00],
+      yawRad: 90.0 * DegToRad,
+      prevYawRad: 90.0 * DegToRad,
+      scale: 0.74,
+      bodyPaintSlot: navalStealthPaint,
+      caliperSlot: ceramicGoldBrake,
+      castShadows: true,
+    },
+    {
+      id: "c74_pace_pit_car",
+      name: "Track Marshal Pace GT · Interceptor White (Pit Bay 02)",
+      controllable: false,
+      lampsActive: true,
+      translation: [14.15, 0.012, 12.00],
+      prevTranslation: [14.15, 0.012, 12.00],
+      yawRad: 90.0 * DegToRad,
+      prevYawRad: 90.0 * DegToRad,
+      scale: 0.74,
+      bodyPaintSlot: interceptorWhite,
+      caliperSlot: ceramicGoldBrake,
+      castShadows: true,
+    },
+  ];
+
+  const built = builder.finalize();
+  return finalizeEntityDefaults({
+    id: 6,
+    title: "CVN-74: Naval Carrier Track Arena",
+    subtitle: "184m Supercarrier Motorsport Circuit, FIA Sawtooth Curbs & Checkered Grid, Floodlit '74' Island, Pit Lane & 4 Cars",
+    worldBounds: { min: [-42.0, -15.5, -105.0], max: [42.0, 30.0, 105.0] },
+    zFar: 580.0,
+    maxOrbitDistance: 145.0,
+    driveSpeedMultiplier: 3.4,
+    clampDrivePosition: clampCarrierDeckDrivePosition,
+    skyAmbientTop: [0.22, 0.30, 0.44],
+    skyAmbientGround: [0.055, 0.068, 0.085],
+    dustMotes: false,
+    exposureEv: 0.08,
+    materials,
+    ...built,
+    movableProps,
+    vehicles,
+    luminaires: staticCarrierLights,
+    cameraPresets: [
+      { name: "Start Grid, Checkered Gantry & CVN-74 Island", position: [0.45, 1.65, 17.80], target: [7.60, 2.85, -1.50], fovDeg: 43 },
+      { name: "Helicopter Overview · Full Warship & Circuit", position: [-42.0, 28.5, 76.0], target: [2.0, 1.5, -8.0], fovDeg: 45 },
+      { name: "Hurricane Bow '74' Hairpin & Ocean Drop-Off", position: [-10.8, 2.35, -62.5], target: [-1.2, 0.45, -82.5], fovDeg: 42 },
+      { name: "Port Angled-Deck Esses · Apex Drift & Slider Cam", position: [-23.8, 1.55, -8.8], target: [-18.5, 0.75, -24.5], fovDeg: 40 },
+      { name: "Starboard Pit Lane, JBDs & Pri-Fly Tower", position: [13.2, 1.85, 22.5], target: [15.8, 3.8, -3.5], fovDeg: 42 },
+      { name: "Fantail Wake Hairpin & Full Deck Straight", position: [1.5, 3.65, 86.5], target: [4.5, 2.2, 18.0], fovDeg: 42 },
+    ],
+  }, lampSockets);
+}
+
 export function buildLobbyByIndex(lobbyIndex, lampSockets) {
   switch (lobbyIndex) {
     case 0: return buildStudio1EditorialBts(lampSockets);
@@ -2813,7 +3378,8 @@ export function buildLobbyByIndex(lobbyIndex, lampSockets) {
     case 2: return buildStudio3WarehouseCornerCove(lampSockets);
     case 3: return finalizeEntityDefaults({ ...buildLobby1Cyclorama(lampSockets), id: 3, title: "Classic 1: Cyclorama Studio" }, lampSockets);
     case 4: return finalizeEntityDefaults({ ...buildLobby2ForestStage(lampSockets), id: 4, title: "Classic 2: Forest Soundstage" }, lampSockets);
-    case 5:
-    default: return finalizeEntityDefaults(buildLobby3RacingGarage(lampSockets), lampSockets);
+    case 5: return finalizeEntityDefaults(buildLobby3RacingGarage(lampSockets), lampSockets);
+    case 6:
+    default: return buildCarrierTrackTrainingArena(lampSockets);
   }
 }

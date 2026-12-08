@@ -76,7 +76,7 @@ export function computeFlatNormal(a, b, c) {
   return normalize3(cross3(sub3(b, a), sub3(c, a)), [0, 1, 0]);
 }
 
-class StudioMeshBuilder {
+export class StudioMeshBuilder {
   constructor(name, transform = {}, translation = [0, 0, 0]) {
     this.name = name;
     this.scale = transform.scale ?? 1.0;

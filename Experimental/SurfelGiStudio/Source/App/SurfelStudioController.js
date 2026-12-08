@@ -16,12 +16,13 @@ function lodLevelCss(level) {
 }
 
 const HeroPaintSwatches = [
-  { name: "Alpine White",     hex: 0xf1f3f5, metal: 0.06, rough: 0.13 },
-  { name: "Obsidian Black",   hex: 0x111317, metal: 0.24, rough: 0.08 },
-  { name: "Heritage Green",   hex: 0x152e20, metal: 0.32, rough: 0.10 },
-  { name: "Liquid Silver",    hex: 0xc5ccd6, metal: 0.90, rough: 0.14 },
-  { name: "Guards Crimson",   hex: 0xc8191e, metal: 0.35, rough: 0.11 },
-  { name: "Signal Orange",    hex: 0xe86512, metal: 0.62, rough: 0.13 },
+  { name: "Austin Gold",     hex: 0xd6a319, metal: 0.74, rough: 0.11 },
+  { name: "Alpine White",    hex: 0xf1f3f5, metal: 0.06, rough: 0.13 },
+  { name: "Obsidian Black",  hex: 0x111317, metal: 0.24, rough: 0.08 },
+  { name: "Heritage Green",  hex: 0x152e20, metal: 0.32, rough: 0.10 },
+  { name: "Liquid Silver",   hex: 0xc5ccd6, metal: 0.90, rough: 0.14 },
+  { name: "Guards Crimson",  hex: 0xc8191e, metal: 0.35, rough: 0.11 },
+  { name: "Signal Orange",   hex: 0xe86512, metal: 0.62, rough: 0.13 },
   { name: "Gulf Racing Blue", hex: 0x2b7cc4, metal: 0.52, rough: 0.13 },
 ];
 
@@ -372,8 +373,22 @@ export async function bootSurfelStudioApp() {
     swatchRowEl.appendChild(dot);
   });
 
+  function syncLobbySelectorTabs(idx) {
+    document.querySelectorAll(".lobby-tab").forEach((t) => {
+      t.classList.toggle("active", Number(t.dataset.lobby) === idx);
+    });
+    if (idx >= 3 && idx <= 5) {
+      classicSelectEl.value = String(idx);
+      classicSelectEl.classList.add("active");
+    } else {
+      classicSelectEl.value = "";
+      classicSelectEl.classList.remove("active");
+    }
+  }
+
   function refreshLobbyUi() {
     const lobby = engine.lobby;
+    syncLobbySelectorTabs(engine.activeLobbyIndex);
     lobbyTitleEl.textContent = lobby.title;
     lobbySubtitleEl.textContent = lobby.subtitle;
 
@@ -415,19 +430,10 @@ export async function bootSurfelStudioApp() {
   ----------------------------------------------------------------------------------------------------------------------------------*/
   async function switchStudioLobby(idx) {
     if (idx === engine.activeLobbyIndex) return;
-    document.querySelectorAll(".lobby-tab").forEach((t) => {
-      t.classList.toggle("active", Number(t.dataset.lobby) === idx);
-    });
-    if (idx >= 3) {
-      classicSelectEl.value = String(idx);
-      classicSelectEl.classList.add("active");
-    } else {
-      classicSelectEl.value = "";
-      classicSelectEl.classList.remove("active");
-    }
+    syncLobbySelectorTabs(idx);
 
     overlay.classList.remove("hidden");
-    statusEl.textContent = `Loading Studio Environment ${idx + 1} & StudioKit CAD Props...`;
+    statusEl.textContent = `Loading Environment & StudioKit CAD Props...`;
     await new Promise((r) => setTimeout(r, 20));
     await engine.loadLobby(idx, (msg) => { statusEl.textContent = msg; });
     syncOrbitFromEngineCamera();
@@ -560,7 +566,8 @@ export async function bootSurfelStudioApp() {
 
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
-    orbit.distance = Math.max(1.5, Math.min(48.0, orbit.distance * Math.exp(e.deltaY * 0.001)));
+    const maxDist = engine.lobby?.maxOrbitDistance || 48.0;
+    orbit.distance = Math.max(1.5, Math.min(maxDist, orbit.distance * Math.exp(e.deltaY * 0.001)));
     applyOrbitToEngineCamera();
   }, { passive: false });
 
@@ -638,11 +645,12 @@ export async function bootSurfelStudioApp() {
     lastFrameT = now;
 
     if (!engine.paused) {
+      const spdMul = engine.lobby?.driveSpeedMultiplier || 1.0;
       let fwd = 0, steer = 0;
-      if (keysDown.has("KeyW") || keysDown.has("ArrowUp"))    fwd += 3.6 * dtSec;
-      if (keysDown.has("KeyS") || keysDown.has("ArrowDown"))  fwd -= 3.2 * dtSec;
-      if (keysDown.has("KeyA") || keysDown.has("ArrowLeft"))  steer += 1.35 * dtSec;
-      if (keysDown.has("KeyD") || keysDown.has("ArrowRight")) steer -= 1.35 * dtSec;
+      if (keysDown.has("KeyW") || keysDown.has("ArrowUp"))    fwd += 3.6 * spdMul * dtSec;
+      if (keysDown.has("KeyS") || keysDown.has("ArrowDown"))  fwd -= 3.2 * spdMul * dtSec;
+      if (keysDown.has("KeyA") || keysDown.has("ArrowLeft"))  steer += 1.45 * dtSec;
+      if (keysDown.has("KeyD") || keysDown.has("ArrowRight")) steer -= 1.45 * dtSec;
       if ((fwd !== 0 || steer !== 0) && engine.stepHeroVehicleDrive(fwd, steer)) {
         if (gizmo.selectedEntity === engine.lobby.vehicles[0]) {
           syncTransformInputsFromSelected();

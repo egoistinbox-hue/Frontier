@@ -50,8 +50,89 @@ fn EvaluateSecondarySurfaceLitRadiance(hit: ClosestHitResult, incomingDir: vec3f
   if ((hMat.flags & MAT_FLAG_SKYDOME) != 0u) {
     return EvaluateSkyEnvironment(incomingDir);
   }
+  if ((hMat.flags & MAT_FLAG_OCEAN_WATER) != 0u) {
+    let st = ComputeMaritimeOceanState(hit.worldPos.xz, uFrame.CameraPosAndTime.w, hit.distance);
+    let rDir = reflect(incomingDir, st.normal);
+    let skyR = EvaluateSkyEnvironment(vec3f(rDir.x, max(0.015, rDir.y), rDir.z));
+    let fres = clamp(0.02 + 0.98 * pow(1.0 - max(0.0, dot(st.normal, -incomingDir)), 5.0), 0.02, 0.96);
+    let deepCol = mix(vec3f(0.006, 0.026, 0.058), vec3f(0.038, 0.21, 0.23), st.propTurb * 0.65);
+    let baseWater = mix(deepCol, skyR, fres);
+    return mix(baseWater, vec3f(0.76, 0.80, 0.84), st.foam * 0.82);
+  }
   let gi = EvaluateWorldSurfelGi(hit.worldPos, hit.worldNormal, hit.geomNormal, hit.instanceIdx, vec2f(0.0), false);
   return max(hMat.emission, gi.totalRadiosity);
+}
+
+fn ShadeMaritimeOceanSurface(worldPos: vec3f, viewDir: vec3f, camDist: f32, sunVis: f32, traceShipRefl: bool) -> vec3f {
+  let time = uFrame.CameraPosAndTime.w;
+  let st = ComputeMaritimeOceanState(worldPos.xz, time, camDist);
+  var oceanN = st.normal;
+  if (dot(oceanN, viewDir) < 0.03) {
+    oceanN = normalize(mix(oceanN, vec3f(0.0, 1.0, 0.0), 0.58));
+  }
+  let nDotV = max(1e-3, dot(oceanN, viewDir));
+
+  // Mirror/wave reflection ray against real 3D BVH4 supercarrier hull, sponsons, hangar bay & island!
+  var reflDir = reflect(-viewDir, oceanN);
+  if (reflDir.y < 0.005) {
+    reflDir = normalize(vec3f(reflDir.x, max(0.005, -reflDir.y * 0.35), reflDir.z));
+  }
+  var reflRadiance = EvaluateSkyEnvironment(reflDir);
+  if (traceShipRefl && camDist < 380.0) {
+    let rOrig = vec3f(worldPos.x, MARITIME_OCEAN_Y + 0.09, worldPos.z);
+    let rHit = TraceClosestHit(rOrig, reflDir, 0.12, 230.0, false);
+    if (rHit.hit && (LoadMaterial(rHit.matSlot).flags & MAT_FLAG_OCEAN_WATER) == 0u) {
+      reflRadiance = min(EvaluateSecondarySurfaceLitRadiance(rHit, reflDir), vec3f(18.0));
+    }
+  }
+
+  // Deep abyssal navy-cobalt water + emerald-turquoise sunlit wave-crest subsurface scatter + propwash aeration
+  let sunDir = normalize(MARITIME_SUN_DIR);
+  let sunLitScale = mix(0.22, 1.0, sunVis);
+  let backScatter = pow(clamp(dot(-viewDir, sunDir) * 0.5 + 0.5, 0.0, 1.0), 3.0) * st.crest;
+  let deepBody = vec3f(0.0045, 0.021, 0.052) * (0.45 + 0.55 * sunLitScale);
+  let emeraldCrest = vec3f(0.016, 0.142, 0.155) * (0.28 + 0.95 * backScatter) * sunLitScale;
+  let propPlumeCol = vec3f(0.048, 0.255, 0.275) * sunLitScale;
+  var waterBody = deepBody + emeraldCrest * (0.35 + 0.65 * st.crest);
+  waterBody = mix(waterBody, propPlumeCol, st.propTurb * 0.68);
+
+  // Exact dielectric water Fresnel (IOR = 1.333 -> F0 = 0.020)
+  let fresnel = clamp(0.020 + 0.980 * pow(1.0 - nDotV, 5.0), 0.020, 0.965);
+  var col = mix(waterBody, reflRadiance, fresnel * (1.0 - st.foam * 0.65));
+
+  // Dual-lobe GGX Solar Glitter Path dancing across the animated swells & capillary chop
+  let nDotL = max(0.0, dot(oceanN, sunDir));
+  if (nDotL > 0.0 && sunVis > 0.01) {
+    let h = normalize(viewDir + sunDir);
+    let nDotH = max(0.0, dot(oceanN, h));
+    let vDotH = max(0.0, dot(viewDir, h));
+    let fSun  = F_Schlick(vDotH, vec3f(0.020));
+
+    let aSharp = st.distRough;
+    let dSharp = D_GGX(nDotH, aSharp);
+    let vSharp = V_SmithGGXCorrelatedFast(nDotV, nDotL, aSharp);
+
+    let aBroad = clamp(st.distRough * 2.8, 0.11, 0.36);
+    let dBroad = D_GGX(nDotH, aBroad);
+    let vBroad = V_SmithGGXCorrelatedFast(nDotV, nDotL, aBroad);
+
+    let sunIr = vec3f(4.4, 3.35, 2.25) * sunVis;
+    let glint = min(vec3f(18.0), sunIr * fSun * (dSharp * vSharp * 0.68 + dBroad * vBroad * 0.38) * nDotL);
+    col += glint * (1.0 - st.foam * 0.72);
+  }
+
+  // Aerated whitewater bow spray, waterline wash, Kelvin wake & whitecaps (shadowed by overhanging flight deck!)
+  if (st.foam > 0.002) {
+    let foamLit = vec3f(0.92, 0.90, 0.86) * (0.28 + 0.88 * max(0.18, dot(oceanN, sunDir)) * sunLitScale)
+                + vec3f(0.09, 0.14, 0.22);
+    col = mix(col, foamLit, st.foam);
+  }
+
+  // Maritime aerial perspective horizon mist so ocean melts seamlessly into the distant horizon sky
+  let hazeT = 1.0 - exp(-camDist * 0.00032);
+  let horizDir = normalize(vec3f(-viewDir.x, 0.004, -viewDir.z));
+  let horizSky = EvaluateSkyEnvironment(horizDir);
+  return mix(col, horizSky, clamp(hazeT, 0.0, 0.94));
 }
 
 fn HeatmapTurbo(tIn: f32) -> vec3f {
@@ -86,9 +167,21 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
   let camPos    = uFrame.CameraPosAndTime.xyz;
   let primaryRayDir = normalize(farWorld - camPos);
 
+  let flagsMask        = u32(uFrame.SkyGroundAndFlags.w + 0.5);
+  let enableRefl       = (flagsMask & 2u) != 0u;
+  let enableContactRay = (flagsMask & 4u) != 0u;
+  let isMaritimeEnv    = (flagsMask & 8u) != 0u;
+
   if (normDep.w <= 0.0 || normDep.w >= 1e5) {
-    let sky = EvaluateSkyEnvironment(primaryRayDir);
-    textureStore(outResolvedHdr,  px, vec4f(sky, 1.0));
+    var envHdr = EvaluateSkyEnvironment(primaryRayDir);
+    if (isMaritimeEnv && primaryRayDir.y < -0.00018 && camPos.y > MARITIME_OCEAN_Y + 0.05) {
+      let tSea = (MARITIME_OCEAN_Y - camPos.y) / primaryRayDir.y;
+      if (tSea > 0.0) {
+        let seaPos = camPos + primaryRayDir * tSea;
+        envHdr = ShadeMaritimeOceanSurface(seaPos, -primaryRayDir, tSea, 1.0, enableRefl);
+      }
+    }
+    textureStore(outResolvedHdr,  px, vec4f(envHdr, 1.0));
     textureStore(outNextHistGi,   px, vec4f(0.0));
     textureStore(outNextHistRefl, px, vec4f(0.0));
     return;
@@ -117,11 +210,17 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
   let viewDir = toCam / max(1e-5, camDist);
   let nDotV   = max(1e-4, dot(shadeN, viewDir));
 
+  if ((mat.flags & MAT_FLAG_OCEAN_WATER) != 0u) {
+    let sunShadowVis = clamp(textureLoad(tFilteredSpec, px, 0).w, 0.0, 1.0);
+    let oceanCol = ShadeMaritimeOceanSurface(worldPos, viewDir, camDist, sunShadowVis, enableRefl);
+    textureStore(outResolvedHdr,  px, vec4f(oceanCol, 1.0));
+    textureStore(outNextHistGi,   px, vec4f(0.0));
+    textureStore(outNextHistRefl, px, vec4f(0.0));
+    return;
+  }
+
   let frameIdx = uFrame.ViewportAndFrame.z;
   let renderModeUniform = uFrame.ViewportAndFrame.w;
-  let flagsMask = u32(uFrame.SkyGroundAndFlags.w + 0.5);
-  let enableRefl       = (flagsMask & 2u) != 0u;
-  let enableContactRay = (flagsMask & 4u) != 0u;
 
   let needDiscVis = (renderModeUniform == 4u) || (renderModeUniform == 7u) || (renderModeUniform == 8u);
   let stbnPhase = frameIdx & 15u;

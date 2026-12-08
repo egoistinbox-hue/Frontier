@@ -54,10 +54,11 @@ export const StudioMaterialCode = Object.freeze({
 });
 
 export const MaterialFlag = Object.freeze({
-  None:           0,
-  ThinDielectric: 1 << 0,
+  None:            0,
+  ThinDielectric:  1 << 0,
   EmissiveSurface: 1 << 1,
-  SkyDome:        1 << 2,
+  SkyDome:         1 << 2,
+  OceanWater:      1 << 3,
 });
 
 export function SrgbChannelToLinear(c) {

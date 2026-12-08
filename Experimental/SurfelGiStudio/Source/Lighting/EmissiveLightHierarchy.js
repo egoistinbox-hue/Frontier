@@ -7,6 +7,7 @@ export const LuminaireCategory = Object.freeze({
   AreaQuad:       0,
   PhotometricIes: 1,
   LinearTube:     2,
+  DirectionalSun: 3,
 });
 
 function normalize3(v, fb = [0, -1, 0]) {
@@ -137,6 +138,40 @@ export function makeLinearTubeLight({
     extra: 1.0,
     fluxPower: (radiance[0] * 0.2126 + radiance[1] * 0.7152 + radiance[2] * 0.0722) * (2.0 * halfLen * 2.0 * tubeRadius) * Math.PI,
     boundRadius: halfLen + tubeRadius,
+  };
+}
+
+export function makeDirectionalSunLight({
+  id = "maritime_sun",
+  name = "Golden-Hour Maritime Sun",
+  group = "sun",
+  sunDirection = [-0.624695, 0.341882, -0.702081],
+  angularRadius = 0.0095,
+  irradiance = [4.2, 3.45, 2.55],
+  solarDistance = 1200.0,
+  enabled = true,
+}) {
+  const sunDir = normalize3(sunDirection, [-0.624695, 0.341882, -0.702081]);
+  const refUp = Math.abs(sunDir[1]) < 0.95 ? [0, 1, 0] : [0, 0, -1];
+  const right = normalize3(cross3(refUp, sunDir), [1, 0, 0]);
+  const center = [sunDir[0] * solarDistance, sunDir[1] * solarDistance, sunDir[2] * solarDistance];
+  const luma = irradiance[0] * 0.2126 + irradiance[1] * 0.7152 + irradiance[2] * 0.0722;
+  return {
+    id,
+    name,
+    group,
+    enabled,
+    category: LuminaireCategory.DirectionalSun,
+    center,
+    axisU: right,
+    paramU: angularRadius,
+    axisV: sunDir,
+    paramV: solarDistance,
+    emitNormal: [-sunDir[0], -sunDir[1], -sunDir[2]],
+    radiance: [...irradiance],
+    extra: 1.0,
+    fluxPower: luma * 50000.0,
+    boundRadius: solarDistance * angularRadius + 1.0,
   };
 }
 

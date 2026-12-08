@@ -1363,7 +1363,8 @@ export class WebGpuSurfelGiEngine {
     const flags =
       ((this.lobby.dustMotes && this.settings.enableDustMotes) ? 1 : 0) |
       (this.settings.enableReflections ? 2 : 0) |
-      ((this.settings.enableSubSurfelContact && this.settings.subSurfelContactRange > 0.01) ? 4 : 0);
+      ((this.settings.enableSubSurfelContact && this.settings.subSurfelContactRange > 0.01) ? 4 : 0) |
+      (this.lobby.maritimeEnvironment ? 8 : 0);
     f[84] = this.lobby.skyAmbientGround[0];
     f[85] = this.lobby.skyAmbientGround[1];
     f[86] = this.lobby.skyAmbientGround[2];
@@ -1377,9 +1378,9 @@ export class WebGpuSurfelGiEngine {
 
     // GiTraceKnobs [92..95]
     f[92] = this.settings.giRaysPerSurfel;
-    f[93] = this.settings.giMaxTraceDist;
+    f[93] = this.lobby.maritimeEnvironment ? Math.max(120.0, this.settings.giMaxTraceDist) : this.settings.giMaxTraceDist;
     f[94] = this.settings.surfelDiffusionStrength;
-    f[95] = this.settings.reflMaxTraceDist;
+    f[95] = this.lobby.maritimeEnvironment ? Math.max(220.0, this.settings.reflMaxTraceDist) : this.settings.reflMaxTraceDist;
 
     // ClipmapMeta [96..99] + ClipmapOrigin[6] [100..123] (toroidal window origins in per-level cell units)
     f[96] = ClipmapBaseCellSize;

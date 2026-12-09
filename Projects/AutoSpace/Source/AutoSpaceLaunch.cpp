@@ -1771,10 +1771,10 @@ int main(int ArgumentCount, char** ArgumentVector)
                     OverlayReq.SunIntensity       = std::clamp(SunPeak, 0.5f, 5.0f);
                     OverlayReq.AmbientSkyColor    = { Scene.SkyRadiance.R, Scene.SkyRadiance.G, Scene.SkyRadiance.B };
                     OverlayReq.FireLightStrength  = 2.40f;
-                    OverlayReq.FluidRaymarchSteps = 40.0f;
-                    OverlayReq.FluidDetailStrength  = 0.58f;
-                    OverlayReq.FluidDetailFrequency = 0.42f;
-                    OverlayReq.FluidMultiScatterGain = 1.0f;
+                    OverlayReq.FluidRaymarchSteps = 56.0f;
+                    OverlayReq.FluidDetailStrength  = 0.76f;
+                    OverlayReq.FluidDetailFrequency = 0.48f;
+                    OverlayReq.FluidMultiScatterGain = 0.82f;
 
                     Frontier::SimulationSpace::SimulationViewportCompositeResult OverlayRes {};
                     if (SimOverlayPass.CompositeOntoGpuViewport(OverlayReq, OverlayRes) &&

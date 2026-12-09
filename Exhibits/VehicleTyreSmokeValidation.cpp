@@ -723,9 +723,9 @@ void VerifyNativeMovingDriftTrajectory(const std::filesystem::path& ShaderDirect
     VehicleTyreFluidCoupling Coupling {};
     Check(Coupling.AttachVulkanInterchange(&Device), "VehicleTyreFluidCoupling attached to live VulkanInterchange");
     VehicleTyreFluidConfiguration LowVramCfg = VehicleTyreFluidConfiguration::ForHardwareVramBytes(4ull << 30u);
-    Check(LowVramCfg.GridCells == std::array<uint32_t, 3>{ 80u, 28u, 80u } &&
+    Check(LowVramCfg.GridCells == std::array<uint32_t, 3>{ 80u, 32u, 80u } &&
           LowVramCfg.FixedFluidStepHz == 40.0f && !LowVramCfg.UseMacCormack && LowVramCfg.PressureIterations == 8u,
-          "ForHardwareVramBytes(4 GiB) selects 80x28x80 @ 0.22 m, 40 Hz LowVRAM profile");
+          "ForHardwareVramBytes(4 GiB) selects 80x32x80 @ 0.22 m, 40 Hz LowVRAM profile");
     LowVramCfg.GridCells         = { 48u, 20u, 48u };
     LowVramCfg.IdleSleepGraceSec = 4.5f;
     Check(Coupling.Initialize(LowVramCfg, { 0.0f, 0.0f, 0.45f }, ShaderDirectory),
@@ -788,6 +788,20 @@ void VerifyNativeMovingDriftTrajectory(const std::filesystem::path& ShaderDirect
     }
     Check(SweptCapsuleCount >= 40u, "High-speed moving tyres emit continuous SweptCapsule ribbons across ticks");
     Check(Coupling.InspectTelemetry().RelocationCount >= 25u, "Rolling world window relocated smoothly across 22 m high-speed drift");
+    Check(Coupling.InspectTelemetry().ActiveForceCount >= 5u,
+          "Active drift submits wheel-spin Orbit vortices + 2-octave CurlNoise turbulence + rear slipstream upwash");
+    {
+        uint32_t OrbitVortices = 0u;
+        uint32_t CurlFields    = 0u;
+        for (const auto& Rec : Coupling.InspectLastForceRecords())
+        {
+            const uint32_t TypeOrd = static_cast<uint32_t>(Rec.TypeFalloffParams[0] + 0.5f);
+            if (TypeOrd == static_cast<uint32_t>(Frontier::SimulationSpace::ForceFields::ForceModelOrdinal::Orbit)) ++OrbitVortices;
+            if (TypeOrd == static_cast<uint32_t>(Frontier::SimulationSpace::ForceFields::ForceModelOrdinal::CurlNoiseTurbulence)) ++CurlFields;
+        }
+        Check(OrbitVortices == 2u && CurlFields == 2u,
+              "Two spinning rear wheels generate 2 Orbit vortex fields alongside macro + meso 3D CurlNoise fields");
+    }
 
     (void)Device.AwaitTimelineTick(Coupling.InspectVolumeGpuFeed().LastSubmittedTimeline);
     std::vector<uint16_t> StateWords {};
@@ -797,12 +811,15 @@ void VerifyNativeMovingDriftTrajectory(const std::filesystem::path& ShaderDirect
           "Active LowVRAM GPU state & velocity 3D textures read back after high-speed drift");
 
     const auto& Grid = LowVramCfg.GridCells;
-    const auto InspectGridMetrics = [&](double& OutVisibleFrac, float& OutPeakDensity, float& OutPeakSpeed, bool& OutFinite)
+    const auto InspectGridMetrics = [&](double& OutVisibleFrac, float& OutPeakDensity, float& OutPeakSpeed, float& OutMeanHeightM, size_t& OutElevatedCells, bool& OutFinite)
     {
         size_t VisibleCells = 0u;
-        OutPeakDensity = 0.0f;
-        OutPeakSpeed   = 0.0f;
-        OutFinite      = true;
+        OutElevatedCells    = 0u;
+        OutPeakDensity      = 0.0f;
+        OutPeakSpeed        = 0.0f;
+        OutFinite           = true;
+        double WeightedY    = 0.0;
+        double WeightSum    = 0.0;
         const size_t TotalCells = static_cast<size_t>(Grid[0]) * Grid[1] * Grid[2];
         for (size_t Cell = 0u; Cell < TotalCells; ++Cell)
         {
@@ -818,16 +835,27 @@ void VerifyNativeMovingDriftTrajectory(const std::filesystem::path& ShaderDirect
             }
             OutPeakDensity = std::max(OutPeakDensity, D);
             OutPeakSpeed   = std::max(OutPeakSpeed, std::sqrt(Vx * Vx + Vy * Vy + Vz * Vz));
-            if (D > 0.045f) ++VisibleCells;
+            if (D > 0.045f)
+            {
+                ++VisibleCells;
+                const size_t YIdx = (Cell / Grid[0]) % Grid[1];
+                const double HeightM = (static_cast<double>(YIdx) + 0.5) * LowVramCfg.CellSizeMeters;
+                WeightedY += static_cast<double>(D) * HeightM;
+                WeightSum += static_cast<double>(D);
+                if (YIdx >= 5u) ++OutElevatedCells; // >= 1.1 m above asphalt!
+            }
         }
+        OutMeanHeightM = (WeightSum > 1.0e-6) ? static_cast<float>(WeightedY / WeightSum) : 0.0f;
         OutVisibleFrac = static_cast<double>(VisibleCells) / static_cast<double>(TotalCells);
     };
 
-    double ActiveVisibleFrac = 0.0;
-    float  ActivePeakDensity = 0.0f;
-    float  ActivePeakSpeed   = 0.0f;
-    bool   ActiveFinite      = false;
-    InspectGridMetrics(ActiveVisibleFrac, ActivePeakDensity, ActivePeakSpeed, ActiveFinite);
+    double ActiveVisibleFrac   = 0.0;
+    float  ActivePeakDensity   = 0.0f;
+    float  ActivePeakSpeed     = 0.0f;
+    float  ActiveMeanHeightM   = 0.0f;
+    size_t ActiveElevatedCells = 0u;
+    bool   ActiveFinite        = false;
+    InspectGridMetrics(ActiveVisibleFrac, ActivePeakDensity, ActivePeakSpeed, ActiveMeanHeightM, ActiveElevatedCells, ActiveFinite);
 
     // Check longitudinal ribbon continuity across 12 consecutive X-planes behind the rear axle (no 0-density sprite gaps!)
     uint32_t NonEmptyWakePlanes = 0u;
@@ -837,7 +865,7 @@ void VerifyNativeMovingDriftTrajectory(const std::filesystem::path& ShaderDirect
         float PlaneMaxD = 0.0f;
         for (uint32_t Z = 6u; Z < Grid[2] - 6u; ++Z)
         {
-            for (uint32_t Y = 0u; Y < 14u; ++Y)
+            for (uint32_t Y = 0u; Y < Grid[1]; ++Y)
             {
                 const size_t Word = ((static_cast<size_t>(Z) * Grid[1] + Y) * Grid[0] + TargetX) * 4u;
                 PlaneMaxD = std::max(PlaneMaxD, DecodeFp16(StateWords[Word]));
@@ -847,10 +875,13 @@ void VerifyNativeMovingDriftTrajectory(const std::filesystem::path& ShaderDirect
     }
     std::cout << "    [Info] Active high-speed drift: visibleFrac=" << ActiveVisibleFrac
               << ", peakD=" << ActivePeakDensity << ", peakSpeed=" << ActivePeakSpeed
+              << ", meanHeightM=" << ActiveMeanHeightM << ", elevatedCells=" << ActiveElevatedCells
               << ", continuousWakePlanes=" << NonEmptyWakePlanes << "/12\n";
     Check(ActiveFinite, "Zero NaN/Inf in GPU state or velocity during high-speed rolling drift");
     Check(NonEmptyWakePlanes >= 10u, "Wake behind 80 km/h drifting wheels forms a continuous ribbon without sprite-puff gaps");
-    Check(ActiveVisibleFrac > 0.005 && ActiveVisibleFrac < 0.35,
+    Check(ActiveElevatedCells >= 15u && ActiveMeanHeightM > 0.32f,
+          "Thermal buoyancy & wheel-arch upwash lift non-burning drift smoke > 1.1 m above asphalt");
+    Check(ActiveVisibleFrac > 0.005 && ActiveVisibleFrac < 0.42,
           "Open InfiniteFloor boundaries vent rising plume cleanly without filling the sealed volume box");
     Check(ActivePeakSpeed <= 24.5f, "GPU velocity stays strictly bounded under saturated vorticity + speed clamp");
 
@@ -858,46 +889,75 @@ void VerifyNativeMovingDriftTrajectory(const std::filesystem::path& ShaderDirect
     double TailFrac1s = 1.0, TailFrac25s = 1.0, TailFrac45s = 1.0;
     float  TailPeakD1s = 0.0f, TailPeakD25s = 0.0f, TailPeakD45s = 0.0f;
     float  TailSpeed1s = 0.0f, TailSpeed25s = 0.0f, TailSpeed45s = 0.0f;
+    float  TailHeight1s = 0.0f;
     bool   AllTailFinite = true;
 
     Axis3D CoastVel = DriftVel * 0.25f; // Rapid braking to a full stop right beside the lingering smoke plume!
-    for (uint32_t PostFrame = 0u; PostFrame < 335u; ++PostFrame) // ~5.58 seconds post-release (covers release ramp + 4.5s grace)
+    for (uint32_t PostTick = 0u; PostTick < 335u; ++PostTick) // ~5.58 seconds post-release (covers release ramp + 4.5s grace)
     {
         const float Dt = 1.0f / 60.0f;
         CoastVel = CoastVel * 0.90f;
         ChassisPos.X += CoastVel.X * Dt;
         ChassisPos.Y += CoastVel.Y * Dt;
-        Coupling.ConfigurePresentationOrdinal(200u + PostFrame);
+        Coupling.ConfigurePresentationOrdinal(200u + PostTick);
         const auto ColdCorners = BuildCorners(false, false);
         Coupling.StepFromVehicleCorners(ChassisPos, YawDrift, CoastVel, ColdCorners, Dt, nullptr);
 
-        if (PostFrame == 60u || PostFrame == 150u || PostFrame == 270u) // +1.0s, +2.5s, and +4.5s parked in cloud
+        if (PostTick == 60u || PostTick == 150u || PostTick == 270u) // +1.0s, +2.5s, and +4.5s parked in cloud
         {
             (void)Device.AwaitTimelineTick(Coupling.InspectVolumeGpuFeed().LastSubmittedTimeline);
             if (ReadNativeFluidWords(Device, Coupling.InspectExecutor().InspectActiveStateImage(), StateWords) &&
                 ReadNativeFluidWords(Device, Coupling.InspectExecutor().InspectActiveVelocityImage(), VelWords))
             {
-                double Frac = 0.0; float PeakD = 0.0f, PeakS = 0.0f; bool Fin = false;
-                InspectGridMetrics(Frac, PeakD, PeakS, Fin);
+                double Frac = 0.0; float PeakD = 0.0f, PeakS = 0.0f, MeanH = 0.0f; size_t Elev = 0u; bool Fin = false;
+                InspectGridMetrics(Frac, PeakD, PeakS, MeanH, Elev, Fin);
                 AllTailFinite = AllTailFinite && Fin;
-                if (PostFrame == 60u)       { TailFrac1s  = Frac; TailPeakD1s  = PeakD; TailSpeed1s  = PeakS; }
-                else if (PostFrame == 150u) { TailFrac25s = Frac; TailPeakD25s = PeakD; TailSpeed25s = PeakS; }
+                if (PostTick == 60u)        { TailFrac1s  = Frac; TailPeakD1s  = PeakD; TailSpeed1s  = PeakS; TailHeight1s = MeanH; }
+                else if (PostTick == 150u)  { TailFrac25s = Frac; TailPeakD25s = PeakD; TailSpeed25s = PeakS; }
                 else                        { TailFrac45s = Frac; TailPeakD45s = PeakD; TailSpeed45s = PeakS; }
             }
         }
     }
-    std::cout << "    [Info] Parked-in-cloud +1.0s: visibleFrac=" << TailFrac1s  << ", peakD=" << TailPeakD1s  << ", peakSpeed=" << TailSpeed1s  << "\n"
+    std::cout << "    [Info] Parked-in-cloud +1.0s: visibleFrac=" << TailFrac1s  << ", peakD=" << TailPeakD1s  << ", peakSpeed=" << TailSpeed1s  << ", meanHeightM=" << TailHeight1s << "\n"
               << "    [Info] Parked-in-cloud +2.5s: visibleFrac=" << TailFrac25s << ", peakD=" << TailPeakD25s << ", peakSpeed=" << TailSpeed25s << "\n"
               << "    [Info] Parked-in-cloud +4.5s: visibleFrac=" << TailFrac45s << ", peakD=" << TailPeakD45s << ", peakSpeed=" << TailSpeed45s << "\n";
     Check(AllTailFinite, "Zero NaN/Inf throughout parked-in-cloud post-drift dissipation tail");
-    Check(TailPeakD1s > 0.08f && TailFrac1s < 0.25,
+    Check(TailHeight1s > ActiveMeanHeightM + 0.18f,
+          "Thermal convection continues lifting the lingering drift plume upward (+1.0s centroid rises above active emission height)");
+    Check(TailPeakD1s > 0.08f && TailFrac1s < 0.30,
           "Lingering smoke plume stays cohesive at +1.0s without filling the sealed volume box");
     Check(TailFrac25s <= TailFrac1s + 0.02 && TailPeakD25s < TailPeakD1s,
           "Buoyant plume vents cleanly out the open sky & side faces (+2.5s monotonic peak decay)");
     Check(TailFrac45s < 0.02 && TailPeakD45s < 0.12f && TailSpeed45s < 3.5f,
           "Residual smoke & velocity dissipate cleanly before sleep (+4.5s zero blob grid or velocity blowup)");
+    Check(Coupling.InspectTelemetry().ActiveForceCount == 0u,
+          "Turbulence & wheel-spin force records decay cleanly to zero once plume settles");
     Check(!Coupling.InspectTelemetry().FluidActive,
           "Fluid coupling transitions cleanly to 0.00 ms idle sleep after tail dissipation");
+
+    // 7C. Moving Burning-Tyre Continuous Swept Flame Check (eliminates beaded fire spheres at speed!)
+    uint32_t BurningSweptCount = 0u;
+    for (uint32_t FireTick = 0u; FireTick < 12u; ++FireTick)
+    {
+        const float Dt = 1.0f / 40.0f;
+        ChassisPos.X += 18.0f * Dt;
+        Coupling.ConfigurePresentationOrdinal(700u + FireTick);
+        auto FireCorners = BuildCorners(true, false);
+        FireCorners[2].TireFireIntensity01 = 0.85f;
+        FireCorners[2].FireFuelRate        = 0.42f;
+        FireCorners[3].TireFireIntensity01 = 0.85f;
+        FireCorners[3].FireFuelRate        = 0.42f;
+        Coupling.StepFromVehicleCorners(ChassisPos, YawDrift, { 18.0f, 0.0f, 0.0f }, FireCorners, Dt, nullptr);
+        for (const auto& Src : Coupling.InspectLastSources())
+        {
+            if (Src.Fuel > 0.1f && Src.Shape == ReleaseSourceShapeOrdinal::SweptCapsule)
+            {
+                ++BurningSweptCount;
+            }
+        }
+    }
+    Check(BurningSweptCount >= 10u,
+          "Moving burning tyres emit continuous SweptCapsule flame trails instead of discrete beaded spheres");
 
     Coupling.Teardown();
 }

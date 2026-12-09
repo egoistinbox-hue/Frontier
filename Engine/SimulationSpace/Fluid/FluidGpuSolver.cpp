@@ -180,7 +180,20 @@ float EvaluateReleaseSourceMaskCpu(
         const float dy = ry - d[1] * tSeg;
         const float dz = rz - d[2] * tSeg;
         const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-        mask = 1.0f - Frontier::Mathematics::EvaluateSmoothStep(radius - edge, radius, dist);
+        const float jit  = c[2];
+        float wobble = 0.0f;
+        if (jit > 0.0f)
+        {
+            const float wScale = 1.35f / radius;
+            const float tNow   = uniforms.InjectTiming[3];
+            const float wn     = Frontier::SimulationSpace::ForceFields::ValueNoise({
+                worldPos[0] * wScale + tNow * 1.3f,
+                worldPos[1] * wScale - tNow * 1.7f,
+                worldPos[2] * wScale
+            });
+            wobble = (wn - 0.5f) * radius * 0.52f * Frontier::Mathematics::ClampScalar(jit, 0.0f, 1.0f);
+        }
+        mask = 1.0f - Frontier::Mathematics::EvaluateSmoothStep(radius - edge, radius, std::max(0.0f, dist + wobble));
     }
     else
     {
@@ -202,7 +215,7 @@ float EvaluateReleaseSourceMaskCpu(
             worldPos[2] * scale + simTime * 0.9f
         });
         const float mod = (shape == static_cast<int32_t>(ReleaseSourceShapeOrdinal::SweptCapsule))
-            ? (0.76f + 0.48f * n)
+            ? (0.46f + 0.90f * Frontier::Mathematics::EvaluateSmoothStep(0.18f, 0.86f, n))
             : (Frontier::Mathematics::EvaluateSmoothStep(0.25f, 0.8f, n) * 1.4f);
         mask *= Frontier::Mathematics::InterpolateScalar(1.0f, mod, Frontier::Mathematics::ClampScalar(jitter, 0.0f, 1.0f));
     }
@@ -423,11 +436,18 @@ void RunFluidInjectCpu(
                     if (mask <= 0.0f) continue;
                     const auto& b = uniforms.SourceVelDensity[static_cast<size_t>(i)];
                     const auto& c = uniforms.SourceTempFuelShape[static_cast<size_t>(i)];
+                    const auto& d = uniforms.SourceOrientPulse[static_cast<size_t>(i)];
+                    const int32_t srcShape = static_cast<int32_t>(c[3] + 0.5f);
+                    const float segLen = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                    const float sweptGain = (srcShape == static_cast<int32_t>(ReleaseSourceShapeOrdinal::SweptCapsule))
+                        ? std::clamp(1.0f + segLen * 3.8f, 1.0f, 3.6f)
+                        : 1.0f;
+                    const float effBlend = std::min(1.0f, blend * sweptGain);
                     if (mode == 0)
                     {
                         if (b[0] * b[0] + b[1] * b[1] + b[2] * b[2] > 0.0f)
                         {
-                            const float w = mask * blend;
+                            const float w = std::min(1.0f, mask * effBlend);
                             value[0] = Frontier::Mathematics::InterpolateScalar(value[0], b[0], w);
                             value[1] = Frontier::Mathematics::InterpolateScalar(value[1], b[1], w);
                             value[2] = Frontier::Mathematics::InterpolateScalar(value[2], b[2], w);
@@ -436,7 +456,7 @@ void RunFluidInjectCpu(
                     else
                     {
                         value[0] = std::min(value[0] + mask * b[3] * dt * 6.0f, std::max(value[0], b[3] * 1.5f));
-                        value[1] = Frontier::Mathematics::InterpolateScalar(value[1], std::max(value[1], c[0]), mask * blend);
+                        value[1] = Frontier::Mathematics::InterpolateScalar(value[1], std::max(value[1], c[0]), std::min(1.0f, mask * effBlend));
                         value[2] = std::min(value[2] + mask * c[1] * dt * 6.0f, std::max(value[2], c[1] * 1.5f));
                     }
                 }

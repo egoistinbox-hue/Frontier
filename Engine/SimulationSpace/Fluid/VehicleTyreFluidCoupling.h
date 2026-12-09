@@ -40,7 +40,7 @@ struct VehicleTyreFluidConfiguration
     float                   FireFuelGain         = 11.00f;          // [1/s] - FireFuelRate -> combustible fuel injection rate
     float                   FireTempGain         = 18.00f;          // [1/s] - Flame temperature injection rate
     float                   WakeSlipstreamGain   = 0.30f;           // [-]   - Chassis rear slipstream wake strength
-    float                   VorticityConfinement = 1.65f;           // [-]   - Stable rolling drift curl vortices (zero lattice blowup)
+    float                   VorticityConfinement = 2.45f;           // [-]   - Coherent 3D rolling drift curl vortices
     float                   WheelArchPlumeShare  = 0.35f;           // [-]   - VehicleHmiPrototype secondary rising wheel-arch plume ratio
     bool                    EnableChassisColliders = true;          // [-]   - Moving chassis OBB parts smoke around bodywork
     bool                    EnableGiFireLights   = true;            // [-]   - Register burning tyre lights into WorldSceneSpecification
@@ -49,9 +49,9 @@ struct VehicleTyreFluidConfiguration
     TyreRubberCompoundProfile RubberCompound     {};                // [-]   - Fitted tyre compound (pair yield vs surface material)
 
     /// Selects a bounded local plume window sized to the active GPU's device-local VRAM budget:
-    /// - LowVRAM (<= 5 GiB, e.g., GTX 1650 SUPER 4144 MiB): 80x28x80 @ 0.22 m (14.3 MB fixed VRAM), 8 warm-started Jacobi sweeps,
-    ///   40 Hz swept-capsule semi-Lagrangian + saturated vorticity confinement (prevents WDDM TDR & eliminates sprite puffing).
-    /// - Standard (> 5 GiB): 96x32x96 @ 0.22 m (23.6 MB fixed VRAM), 10 warm-started Jacobi sweeps, MacCormack advection.
+    /// - LowVRAM (<= 5 GiB, e.g., GTX 1650 SUPER 4144 MiB): 80x32x80 @ 0.22 m (16.3 MB fixed VRAM), 8 warm-started Jacobi sweeps,
+    ///   40 Hz swept-capsule semi-Lagrangian + 3D curl turbulence & buoyant lift (prevents WDDM TDR & eliminates flat ribbons).
+    /// - Standard (> 5 GiB): 96x36x96 @ 0.22 m (26.5 MB fixed VRAM), 10 warm-started Jacobi sweeps, MacCormack advection.
     [[nodiscard]] static VehicleTyreFluidConfiguration ForHardwareVramBytes(uint64_t DeviceLocalVramBytes) noexcept
     {
         VehicleTyreFluidConfiguration Cfg {};
@@ -62,17 +62,17 @@ struct VehicleTyreFluidConfiguration
         Cfg.EnableIdleEarlyOut   = true;
         if (DeviceLocalVramBytes > 0ull && DeviceLocalVramBytes <= (5ull << 30u))
         {
-            Cfg.GridCells            = { 80u, 28u, 80u }; // 17.6m x 6.16m x 17.6m (~14.3 MB fixed VRAM)
+            Cfg.GridCells            = { 80u, 32u, 80u }; // 17.6m x 7.04m x 17.6m (~16.3 MB fixed VRAM)
             Cfg.PressureIterations   = 8u;
             Cfg.UseMacCormack        = false;
-            Cfg.VorticityConfinement = 1.65f;
+            Cfg.VorticityConfinement = 2.65f;
         }
         else
         {
-            Cfg.GridCells            = { 96u, 32u, 96u }; // 21.1m x 7.04m x 21.1m (~23.6 MB fixed VRAM)
+            Cfg.GridCells            = { 96u, 36u, 96u }; // 21.1m x 7.92m x 21.1m (~26.5 MB fixed VRAM)
             Cfg.PressureIterations   = 10u;
             Cfg.UseMacCormack        = true;
-            Cfg.VorticityConfinement = 1.75f;
+            Cfg.VorticityConfinement = 2.85f;
         }
         return Cfg;
     }
@@ -84,6 +84,7 @@ struct VehicleTyreFluidTelemetry
     uint32_t ActiveFireWheels       = 0u;    // [cnt] - Wheels currently on fire (0..4)
     uint32_t RegisteredGiFireLights = 0u;    // [cnt] - Dynamic GI point lights currently active (0..4)
     uint32_t ActiveSourceCount      = 0u;    // [cnt] - FluidReleaseSourceParameters submitted this tick
+    uint32_t ActiveForceCount       = 0u;    // [cnt] - Wheel-spin vortex + 3D curl turbulence ForceModelGpuRecords submitted
     uint32_t ActiveColliderCount    = 0u;    // [cnt] - Moving vehicle chassis colliders submitted this tick
     uint32_t ResidentSparseTiles    = 0u;    // [cnt] - Active world tiles pinned in SparseTileBank
     uint64_t RelocationCount        = 0ull;  // [cnt] - Whole-cell world-space grid shifts performed
@@ -163,6 +164,10 @@ public:
     {
         return std::span<const FluidReleaseSourceParameters>(ActiveSources_.data(), ActiveSourceCount_);
     }
+    [[nodiscard]] std::span<const ForceFields::ForceModelGpuRecord> InspectLastForceRecords() const noexcept
+    {
+        return std::span<const ForceFields::ForceModelGpuRecord>(ActiveForceRecords_.data(), ActiveForceCount_);
+    }
     [[nodiscard]] const FluidColliderBox* InspectChassisBox() const noexcept
     {
         return (ActiveColliderCount_ != 0u) ? &ActiveChassisBox_ : nullptr;
@@ -187,14 +192,19 @@ private:
     FluidCpuSimulationState                           HeadlessState_      {};
     VehicleTyreFluidTelemetry                         Telemetry_          {};
     std::array<FluidReleaseSourceParameters, 6u>      ActiveSources_      {};
+    std::array<ForceFields::ForceModelGpuRecord, 8u>  ActiveForceRecords_ {};
     FluidColliderBox                                  ActiveChassisBox_   {};
     uint32_t                                          ActiveSourceCount_  = 0u;
+    uint32_t                                          ActiveForceCount_   = 0u;
     uint32_t                                          ActiveColliderCount_ = 0u;
+    float                                             TurbulenceEnvelope_ = 0.0f;
     std::array<bool, 4u>                              PrevBlowoutActive_     { false, false, false, false };
     std::array<float, 4u>                             BlowoutBurstTimer_     { 0.0f, 0.0f, 0.0f, 0.0f };
     std::array<std::array<float, 3>, 4u>              PrevWheelEmitPosYUp_   {};
+    std::array<std::array<float, 3>, 4u>              PrevBurnAnchorYUp_     {};
     std::array<std::array<float, 3>, 4u>              PrevArchEmitPosYUp_    {};
     std::array<bool, 4u>                              WheelEmitStreakActive_ { false, false, false, false };
+    std::array<bool, 4u>                              BurnStreakActive_      { false, false, false, false };
     std::array<bool, 4u>                              ArchEmitStreakActive_  { false, false, false, false };
     uint64_t                                          LastCommittedSteps_    = 0ull;
     std::array<TyreSmokeEmissionLedger, 4u>           WheelEmission_         {};

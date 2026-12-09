@@ -72,9 +72,9 @@ struct SimulationViewportCompositeRequest
     float                              FireLightStrength = 2.40f;
     float                              FluidRaymarchSteps = 40.0f; // Half-res AABB-clipped IGN jittered volumetric march
     float                              FluidShadowSteps   = 8.0f;  // Fallback shadow steps when SunLightView is absent
-    float                              FluidDetailStrength  = 0.58f; // 32^3 Value+Worley sub-cell edge erosion
-    float                              FluidDetailFrequency = 0.42f; // [1/m] detail noise frequency
-    float                              FluidMultiScatterGain = 1.0f; // Wrenninge multi-scattering strength
+    float                              FluidDetailStrength  = 0.74f; // 32^3 Value+Worley 3D billow warp & edge erosion
+    float                              FluidDetailFrequency = 0.46f; // [1/m] detail noise frequency
+    float                              FluidMultiScatterGain = 0.85f; // Wrenninge multi-scattering strength
     float                              ParticleSizeMeters = 0.16f;
     std::array<float, 3>               ParticleColorStart { 1.00f, 0.78f, 0.32f };
     std::array<float, 3>               ParticleColorEnd   { 0.25f, 0.68f, 1.00f };

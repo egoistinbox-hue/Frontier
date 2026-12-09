@@ -67,12 +67,15 @@ float EvaluateReleaseSourceMask(int index, float3 world)
     }
     else if (shape == 4)
     {
-        // Continuous swept capsule along (prevPos - currPos) stored in Orientation (eliminates discrete sprite puffs at speed!)
+        // Continuous swept capsule along (prevPos - currPos) with turbulent radial lobe undulation (zero ruler-straight walls!)
         float3 seg     = d.xyz;
         float  segLen2 = dot(seg, seg);
         float  tSeg    = (segLen2 > 1.0e-6) ? saturate(dot(r, seg) / segLen2) : 0.0;
         float  dist    = length(r - seg * tSeg);
-        mask = 1.0 - smoothstep(radius - edge, radius, dist);
+        float  wobble  = (c.z > 0.0)
+            ? ((ValueNoise(world * (1.35 / radius) + float3(uParams.InjectTiming.w * 1.3, -uParams.InjectTiming.w * 1.7, 0.0)) - 0.5) * radius * 0.52 * clamp(c.z, 0.0, 1.0))
+            : 0.0;
+        mask = 1.0 - smoothstep(radius - edge, radius, max(0.0, dist + wobble));
     }
     else
     {
@@ -86,7 +89,7 @@ float EvaluateReleaseSourceMask(int index, float3 world)
     if (jitter > 0.0)
     {
         float n = ValueNoise(world * (2.2 / radius) + float3(0.0, simTime * 1.6, simTime * 0.9));
-        float mod = (shape == 4) ? (0.76 + 0.48 * n) : (smoothstep(0.25, 0.8, n) * 1.4);
+        float mod = (shape == 4) ? (0.46 + 0.90 * smoothstep(0.18, 0.86, n)) : (smoothstep(0.25, 0.8, n) * 1.4);
         mask *= lerp(1.0, mod, clamp(jitter, 0.0, 1.0));
     }
 
@@ -130,17 +133,20 @@ void ComputeEntry(uint3 dispatchThreadId : SV_DispatchThreadID)
         {
             float4 b = uParams.SourceVelDensity[i];
             float4 c = uParams.SourceTempFuelShape[i];
+            float4 d = uParams.SourceOrientPulse[i];
+            float  sweptGain = (int(c.w + 0.5) == 4) ? clamp(1.0 + length(d.xyz) * 3.8, 1.0, 3.6) : 1.0;
+            float  effBlend  = min(1.0, blend * sweptGain);
             if (mode == 0)
             {
                 if (dot(b.xyz, b.xyz) > 0.0)
                 {
-                    value.xyz = lerp(value.xyz, b.xyz, mask * blend);
+                    value.xyz = lerp(value.xyz, b.xyz, min(1.0, mask * effBlend));
                 }
             }
             else
             {
                 value.x = min(value.x + mask * b.w * dt * 6.0, max(value.x, b.w * 1.5));
-                value.y = lerp(value.y, max(value.y, c.x), mask * blend);
+                value.y = lerp(value.y, max(value.y, c.x), min(1.0, mask * effBlend));
                 value.z = min(value.z + mask * c.y * dt * 6.0, max(value.z, c.y * 1.5));
             }
         }

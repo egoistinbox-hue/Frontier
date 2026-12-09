@@ -38,16 +38,16 @@ void VehicleTyreFluidCoupling::ConfigureTyreFluidStepSettings() noexcept
     StepSettings_.Boundary             = FluidBoundaryOrdinal::InfiniteFloor;
     StepSettings_.Dissipation          = 0.988f; // Natural lingering rubber smoke trail (rises & vents cleanly through open sky)
     StepSettings_.VelocityDissipation  = 0.984f; // Essential momentum decay so vortices settle smoothly after drifting stops
-    StepSettings_.Buoyancy             = 1.95f;  // Hot tyre smoke & flames rise cleanly off the tarmac
-    StepSettings_.Gravity              = 0.16f;  // Cool dense tyre smoke hugs asphalt before lifting
+    StepSettings_.Buoyancy             = 11.20f; // Genuine Boussinesq thermal convection so warm rubber smoke billows upward
+    StepSettings_.Gravity              = 0.030f; // Keeps cool heavy vapour grounded briefly at contact before buoyant lift dominates
     StepSettings_.AmbientTemperature   = 0.0f;
-    StepSettings_.Cooling              = 0.68f;  // Natural flame-to-soot thermal cooling
+    StepSettings_.Cooling              = 0.30f;  // Sustains thermal buoyancy across 3+ seconds of rising drift wake
     StepSettings_.Combustion           = 1.65f;  // Volatile rubber fuel ignites into hot buoyant flames
-    StepSettings_.Expansion            = 0.70f;  // Thermal expansion pressure impulse in burning rubber
+    StepSettings_.Expansion            = 0.85f;  // Thermal expansion pressure impulse in burning rubber
     StepSettings_.FireThreshold        = 1.15f;
     StepSettings_.FireSoftness         = 2.65f;
     StepSettings_.Vorticity            = Config_.VorticityConfinement;
-    StepSettings_.ForceResponse        = 1.0f;
+    StepSettings_.ForceResponse        = 0.68f;  // Self-saturating eddy & wheel-spin force ceiling
     StepSettings_.PressureIterations   = std::clamp(Config_.PressureIterations, 4u, 24u);
 }
 
@@ -85,11 +85,16 @@ bool VehicleTyreFluidCoupling::Initialize(
     PrevBlowoutActive_     = { false, false, false, false };
     BlowoutBurstTimer_     = { 0.0f, 0.0f, 0.0f, 0.0f };
     PrevWheelEmitPosYUp_   = {};
+    PrevBurnAnchorYUp_     = {};
     PrevArchEmitPosYUp_    = {};
     WheelEmitStreakActive_ = { false, false, false, false };
+    BurnStreakActive_      = { false, false, false, false };
     ArchEmitStreakActive_  = { false, false, false, false };
     LastCommittedSteps_    = 0ull;
     WheelEmission_         = {};
+    ActiveForceRecords_    = {};
+    ActiveForceCount_      = 0u;
+    TurbulenceEnvelope_    = 0.0f;
     SimClockSeconds_       = 0.0;
     LastGiLightCount_      = 0u;
     Telemetry_             = {};
@@ -108,7 +113,9 @@ void VehicleTyreFluidCoupling::Teardown() noexcept
     Executor_.Teardown();
     HeadlessState_       = {};
     ActiveSourceCount_   = 0u;
+    ActiveForceCount_    = 0u;
     ActiveColliderCount_ = 0u;
+    TurbulenceEnvelope_  = 0.0f;
     Telemetry_           = {};
     LastGiLightCount_    = 0u;
     Initialized_         = false;
@@ -172,8 +179,8 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
     {
         Executor_.SetSunLightParameters(
             WorldZUpToFluidYUp(optionalWorldScene->Sun.DirectionToSun),
-            1.15f,
-            1.35f);
+            1.20f,
+            1.95f);
     }
 
     // 2. Relocate the infinite rolling world-space volume by exact whole-cell integer shifts (keeps smoke anchored in world!)
@@ -283,8 +290,13 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
         if (!isSmoking && !isBurning)
         {
             WheelEmitStreakActive_[i] = false;
+            BurnStreakActive_[i]      = false;
             ArchEmitStreakActive_[i]  = false;
             continue;
+        }
+        if (!isBurning)
+        {
+            BurnStreakActive_[i] = false;
         }
 
         // Wheel heading & outward fender direction (even corners 0,2 = left +Y; odd corners 1,3 = right -Y)
@@ -296,54 +308,59 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
 
         const float AxleOffsetSquared = w.WheelHubLocalMeters.X * w.WheelHubLocalMeters.X +
             w.WheelHubLocalMeters.Y * w.WheelHubLocalMeters.Y + w.WheelHubLocalMeters.Z * w.WheelHubLocalMeters.Z;
-        const Mathematics::Axis3D hubWorldZUp = (w.InContact && AxleOffsetSquared < 1.0e-8f)
+        const Mathematics::Axis3D axleWorldZUp = (w.InContact && AxleOffsetSquared < 1.0e-8f)
             ? w.ContactPointWorldM + upWorldZUp * 0.34f
             : chassisPosZUp + PhysicsSpace::RigidBodyDynamics::RotateByQuaternion(chassisOrientZUp, w.WheelHubLocalMeters);
 
         // Guard against split-portal straddling where Jolt's ContactPointWorldM jumps 680 m into World B while chassis stays in World A
-        const float contactToAxleDx = w.ContactPointWorldM.X - hubWorldZUp.X;
-        const float contactToAxleDy = w.ContactPointWorldM.Y - hubWorldZUp.Y;
-        const float contactToAxleDz = w.ContactPointWorldM.Z - hubWorldZUp.Z;
+        const float contactToAxleDx = w.ContactPointWorldM.X - axleWorldZUp.X;
+        const float contactToAxleDy = w.ContactPointWorldM.Y - axleWorldZUp.Y;
+        const float contactToAxleDz = w.ContactPointWorldM.Z - axleWorldZUp.Z;
         const float contactToAxleDistSq = contactToAxleDx * contactToAxleDx + contactToAxleDy * contactToAxleDy + contactToAxleDz * contactToAxleDz;
         const bool  validLocalContact   = w.InContact && (AxleOffsetSquared < 1.0e-8f || contactToAxleDistSq <= (1.45f * 1.45f));
         const Mathematics::Axis3D emitPosZUp = validLocalContact
             ? (w.ContactPointWorldM + Mathematics::Axis3D{ 0.0f, 0.0f, 0.14f })
-            : (hubWorldZUp - upWorldZUp * 0.20f);
+            : (axleWorldZUp - upWorldZUp * 0.20f);
 
-        // Tread fling momentum (0.35 of surface speed, capped at 9 m/s) rearward along tread + slip outwash + lift
+        // Tread fling momentum (0.35 of surface speed, capped at 9 m/s) rearward along tread + wheel-arch outwash + spin lift
         const float estRadiusM    = 0.34f;
         const float surfaceSpeed  = w.AngularVelocityRadS * estRadiusM;
         const float CarriedSpeed = chassisLinearVelZUp.X * wheelHeadingZUp.X +
             chassisLinearVelZUp.Y * wheelHeadingZUp.Y + chassisLinearVelZUp.Z * wheelHeadingZUp.Z;
         const float treadFlingMps = std::clamp((surfaceSpeed - CarriedSpeed) * 0.35f, -9.0f, 9.0f);
         const Mathematics::Axis3D slipVelZUp = w.GroundSlipVelocityWorldMps;
-        const float wheelLiftMps  = std::clamp(std::fabs(w.AngularVelocityRadS) * 0.055f, 0.40f, 3.4f) + fireLevel * 2.6f;
+        const float spinPhase     = static_cast<float>(SimClockSeconds_) *
+            (9.5f + std::min(std::fabs(w.AngularVelocityRadS) * 0.24f, 18.0f)) + static_cast<float>(i) * 1.57f;
+        const float wheelLiftMps  = std::clamp(std::fabs(w.AngularVelocityRadS) * 0.082f, 0.95f, 4.40f) +
+            smokeFlux * 0.60f + fireLevel * 2.50f + 0.45f * std::sin(spinPhase);
+        const float outwashMps    = (1.10f + smokeFlux * 0.80f + std::min(std::fabs(lateralSlipMps) * 0.16f, 2.00f)) *
+            (0.85f + 0.28f * std::cos(spinPhase * 0.83f));
 
         Mathematics::Axis3D ejectVelZUp {
-            chassisLinearVelZUp.X * 0.28f - wheelHeadingZUp.X * treadFlingMps - slipVelZUp.X * 0.30f + outwardZUp.X * (0.65f + smokeFlux * 0.45f),
-            chassisLinearVelZUp.Y * 0.28f - wheelHeadingZUp.Y * treadFlingMps - slipVelZUp.Y * 0.30f + outwardZUp.Y * (0.65f + smokeFlux * 0.45f),
+            chassisLinearVelZUp.X * 0.28f - wheelHeadingZUp.X * treadFlingMps - slipVelZUp.X * 0.30f + outwardZUp.X * outwashMps,
+            chassisLinearVelZUp.Y * 0.28f - wheelHeadingZUp.Y * treadFlingMps - slipVelZUp.Y * 0.30f + outwardZUp.Y * outwashMps,
             wheelLiftMps
         };
 
         // Clamp ejection speed for CFL numerical stability on the rolling world grid
         const float velMag = std::sqrt(ejectVelZUp.X * ejectVelZUp.X + ejectVelZUp.Y * ejectVelZUp.Y + ejectVelZUp.Z * ejectVelZUp.Z);
-        if (velMag > 14.0f)
+        if (velMag > 15.0f)
         {
-            const float invScale = 14.0f / velMag;
+            const float invScale = 15.0f / velMag;
             ejectVelZUp.X *= invScale;
             ejectVelZUp.Y *= invScale;
             ejectVelZUp.Z *= invScale;
         }
 
-        // Thermal buoyancy + ignition temperature rate (FluidInjectCompute integrates state += dt * mask * rate)
+        // Thermal buoyancy + compact flame seat heat (warm smoke stays strictly below FireThreshold * 0.65 while driving buoyant lift)
         const float tempExcessNorm = std::clamp(Emission.HeatAboveAmbientKelvin / 420.0f, 0.0f, 1.0f);
         const float fluidTemp      = isBurning
-            ? (6.5f + fireLevel * Config_.FireTempGain)
-            : (0.40f + tempExcessNorm * 0.30f); // Warm smoke stays below ignition and visible incandescence
+            ? (3.85f + fireLevel * (Config_.FireTempGain * 0.36f))
+            : (0.58f + tempExcessNorm * 0.14f);
         const float fluidFuel      = isBurning
-            ? std::clamp(fuelFlux * Config_.FireFuelGain + fireLevel * 6.5f, 1.0f, 18.0f)
+            ? std::clamp(fuelFlux * (Config_.FireFuelGain * 0.50f) + fireLevel * 3.20f, 0.85f, 7.80f)
             : 0.0f;
-        const float totalDensity   = std::clamp(smokeFlux * Config_.SmokeGain + fireLevel * 3.5f, 0.0f, 18.0f);
+        const float totalDensity   = std::clamp(smokeFlux * Config_.SmokeGain + fireLevel * 3.8f, 0.0f, 18.0f);
         const float archShare      = (Config_.WheelArchPlumeShare > 0.01f && isSmoking)
             ? std::clamp(Config_.WheelArchPlumeShare, 0.0f, 0.45f)
             : 0.0f;
@@ -356,13 +373,13 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
         src.Enabled        = true;
         src.Shape          = ReleaseSourceShapeOrdinal::Sphere;
         src.PositionMeters = currEmitYUp;
-        src.RadiusMeters   = std::clamp(0.42f + smokeFlux * 0.09f + fireLevel * 0.16f, 0.38f, 0.72f);
+        src.RadiusMeters   = std::clamp(0.44f + smokeFlux * 0.10f + fireLevel * 0.14f, 0.40f, 0.76f);
         src.VelocityMps    = WorldZUpToFluidYUp(ejectVelZUp);
         src.Orientation    = { 0.0f, 1.0f, 0.0f };
         src.Density        = totalDensity; // Transfer the arch share only when a secondary slot is available
         src.Temperature    = fluidTemp;
         src.Fuel           = fluidFuel;
-        src.Jitter         = 0.30f + fireLevel * 0.25f;
+        src.Jitter         = 0.42f + fireLevel * 0.25f;
         src.PulseSeconds   = (BlowoutBurstTimer_[i] > 0.0f) ? 0.12f : 0.0f;
         src.EnvelopeWeight = 1.0f;
 
@@ -383,19 +400,45 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
 
         if (isBurning)
         {
-            // Air-facing sidewall and trailing tread seats, with the reference's 60/40 heat split.
-            // A paired mask retains all four burning tyres inside the existing six-source GPU ABI.
-            const Mathematics::Axis3D SidewallSeatZUp = hubWorldZUp + outwardZUp * 0.24f - upWorldZUp * (0.30f * estRadiusM);
-            const Mathematics::Axis3D TrailingSeatZUp = hubWorldZUp - wheelHeadingZUp * (estRadiusM + 0.12f)
+            // Air-facing sidewall / trailing tread seats; sweep continuously when driving at speed so burning tyres
+            // never leave discrete beaded spheres, while keeping stationary SpherePair seats when parked.
+            const Mathematics::Axis3D SidewallSeatZUp = axleWorldZUp + outwardZUp * 0.24f - upWorldZUp * (0.30f * estRadiusM);
+            const Mathematics::Axis3D TrailingSeatZUp = axleWorldZUp - wheelHeadingZUp * (estRadiusM + 0.12f)
                 - upWorldZUp * (0.15f * estRadiusM);
-            src.Shape          = ReleaseSourceShapeOrdinal::SpherePair;
-            src.PositionMeters = WorldZUpToFluidYUp((SidewallSeatZUp + TrailingSeatZUp) * 0.5f);
-            src.Orientation    = WorldZUpToFluidYUp((SidewallSeatZUp - TrailingSeatZUp) * 0.5f);
-            src.RadiusMeters   = std::max(Config_.CellSizeMeters, 0.30f);
+            const std::array<float, 3> burnAnchorYUp = WorldZUpToFluidYUp((SidewallSeatZUp + TrailingSeatZUp) * 0.5f);
+            float burnSegLen = 0.0f;
+            std::array<float, 3> burnSegDelta { 0.0f, 0.0f, 0.0f };
+            if (BurnStreakActive_[i])
+            {
+                burnSegDelta = {
+                    PrevBurnAnchorYUp_[i][0] - burnAnchorYUp[0],
+                    PrevBurnAnchorYUp_[i][1] - burnAnchorYUp[1],
+                    PrevBurnAnchorYUp_[i][2] - burnAnchorYUp[2]
+                };
+                burnSegLen = std::sqrt(
+                    burnSegDelta[0] * burnSegDelta[0] +
+                    burnSegDelta[1] * burnSegDelta[1] +
+                    burnSegDelta[2] * burnSegDelta[2]);
+            }
+
+            if (burnSegLen >= 0.10f && burnSegLen <= 2.80f)
+            {
+                src.Shape          = ReleaseSourceShapeOrdinal::SweptCapsule;
+                src.PositionMeters = burnAnchorYUp;
+                src.Orientation    = burnSegDelta;
+                src.RadiusMeters   = std::clamp(0.36f + fireLevel * 0.12f, 0.34f, 0.52f);
+            }
+            else
+            {
+                src.Shape          = ReleaseSourceShapeOrdinal::SpherePair;
+                src.PositionMeters = burnAnchorYUp;
+                src.Orientation    = WorldZUpToFluidYUp((SidewallSeatZUp - TrailingSeatZUp) * 0.5f);
+                src.RadiusMeters   = std::max(Config_.CellSizeMeters, 0.32f);
+            }
             src.VelocityMps    = WorldZUpToFluidYUp({
-                chassisLinearVelZUp.X * 0.28f + outwardZUp.X * 0.24f,
-                chassisLinearVelZUp.Y * 0.28f + outwardZUp.Y * 0.24f,
-                2.60f
+                ejectVelZUp.X * 0.85f,
+                ejectVelZUp.Y * 0.85f,
+                std::max(wheelLiftMps, 3.40f)
             });
         }
 
@@ -406,15 +449,15 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
             arch.CornerIdx = i;
             arch.PrimarySourceIndex = ActiveSourceCount_ - 1u;
             arch.Strength  = smokeFlux;
-            arch.PosZUp    = hubWorldZUp + upWorldZUp * (0.52f * estRadiusM) + outwardZUp * (0.38f * estRadiusM);
+            arch.PosZUp    = axleWorldZUp + upWorldZUp * (0.56f * estRadiusM) + outwardZUp * (0.40f * estRadiusM);
             arch.VelZUp    = {
-                chassisLinearVelZUp.X * 0.35f + outwardZUp.X * (1.15f + smokeFlux * 0.65f),
-                chassisLinearVelZUp.Y * 0.35f + outwardZUp.Y * (1.15f + smokeFlux * 0.65f),
-                1.65f + smokeFlux * 0.95f + fireLevel * 1.8f
+                chassisLinearVelZUp.X * 0.30f + outwardZUp.X * (1.75f + smokeFlux * 0.95f),
+                chassisLinearVelZUp.Y * 0.30f + outwardZUp.Y * (1.75f + smokeFlux * 0.95f),
+                2.55f + smokeFlux * 1.25f + fireLevel * 2.1f
             };
             arch.Density   = totalDensity * archShare;
-            arch.Temp      = isBurning ? (fluidTemp * 0.55f) : (fluidTemp * 0.85f);
-            arch.RadiusM   = std::clamp(0.40f + smokeFlux * 0.07f, 0.36f, 0.60f);
+            arch.Temp      = isBurning ? (fluidTemp * 0.55f) : (fluidTemp * 0.92f);
+            arch.RadiusM   = std::clamp(0.42f + smokeFlux * 0.08f, 0.38f, 0.64f);
         }
         else
         {
@@ -503,10 +546,143 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
         wake.EnvelopeWeight = 1.0f;
     }
 
+    // 4B. Build live 3D rotational wheel-spin vortices + divergence-free 2-octave curl-noise plume turbulence +
+    //     rear low-pressure aerodynamic upwash (decays smoothly to 0 once emission stops so idle dissipation stays clean!)
+    ActiveForceCount_ = 0u;
+    if (activeSmokeWheels > 0u || activeFireWheels > 0u)
+    {
+        const float targetEnv = std::clamp(
+            0.50f + totalSmokeFlux * 0.34f + static_cast<float>(activeFireWheels) * 0.35f,
+            0.50f,
+            1.0f);
+        TurbulenceEnvelope_ += (targetEnv - TurbulenceEnvelope_) * (1.0f - std::exp(-dt / 0.10f));
+    }
+    else if (TurbulenceEnvelope_ > 0.0f)
+    {
+        TurbulenceEnvelope_ *= std::exp(-dt / 1.05f);
+        if (TurbulenceEnvelope_ < 0.025f)
+        {
+            TurbulenceEnvelope_ = 0.0f;
+        }
+    }
+
+    if (TurbulenceEnvelope_ > 0.025f)
+    {
+        constexpr float kGasMask = static_cast<float>(static_cast<uint32_t>(ForceFields::ForceTargetChannelBits::Gas));
+
+        // Per-wheel rotational tyre-spin + centrifugal outwash vortex (ForceModelOrdinal::Orbit = 10)
+        if (activeSmokeWheels > 0u || activeFireWheels > 0u)
+        {
+            for (uint32_t i = 0u; i < 4u && ActiveForceCount_ < ActiveForceRecords_.size(); ++i)
+            {
+                const PhysicsSpace::WheelCornerReading& w = corners[i];
+                const float absOmega = std::fabs(w.AngularVelocityRadS);
+                if (absOmega < 6.0f)
+                {
+                    continue;
+                }
+                const float steerC = std::cos(w.SteerAngleRad);
+                const float steerS = std::sin(w.SteerAngleRad);
+                const Mathematics::Axis3D wheelLeftZUp = leftWorldZUp * steerC - fwdWorldZUp * steerS;
+                const Mathematics::Axis3D spinAxisZUp  = wheelLeftZUp * ((w.AngularVelocityRadS >= 0.0f) ? 1.0f : -1.0f);
+                const float axleOffsetSq = w.WheelHubLocalMeters.X * w.WheelHubLocalMeters.X +
+                    w.WheelHubLocalMeters.Y * w.WheelHubLocalMeters.Y + w.WheelHubLocalMeters.Z * w.WheelHubLocalMeters.Z;
+                const Mathematics::Axis3D axleWorldZUp = (w.InContact && axleOffsetSq < 1.0e-8f)
+                    ? (w.ContactPointWorldM + upWorldZUp * 0.34f)
+                    : (chassisPosZUp + PhysicsSpace::RigidBodyDynamics::RotateByQuaternion(chassisOrientZUp, w.WheelHubLocalMeters));
+                const std::array<float, 3> axleYUp     = WorldZUpToFluidYUp(axleWorldZUp);
+                const std::array<float, 3> spinAxisYUp = WorldZUpToFluidYUp(spinAxisZUp);
+                const float spinStrength = std::clamp(absOmega * 0.34f * 1.15f, 2.5f, 16.5f) * TurbulenceEnvelope_;
+
+                ActiveForceRecords_[ActiveForceCount_++] = ForceFields::ForceModelGpuRecord{
+                    { axleYUp[0], axleYUp[1], axleYUp[2], 1.05f },
+                    { spinAxisYUp[0], spinAxisYUp[1], spinAxisYUp[2], spinStrength },
+                    {
+                        static_cast<float>(static_cast<uint32_t>(ForceFields::ForceModelOrdinal::Orbit)),
+                        static_cast<float>(static_cast<uint32_t>(ForceFields::ForceFalloffOrdinal::SmoothStep)),
+                        0.0f,
+                        -0.28f // Centrifugal outward fling from spinning tyre tread
+                    },
+                    { 0.0f, 0.0f, kGasMask, 1.0f }
+                };
+            }
+        }
+
+        const Mathematics::Axis3D trailBackZUp = (speedMps > 1.0f)
+            ? Mathematics::Axis3D{ -chassisLinearVelZUp.X / speedMps, -chassisLinearVelZUp.Y / speedMps, 0.0f }
+            : (fwdWorldZUp * -1.0f);
+
+        // Macro 3D divergence-free CurlNoise billow field (~1.85 m rolling clouds in rising wake)
+        if (ActiveForceCount_ < ActiveForceRecords_.size())
+        {
+            const Mathematics::Axis3D macroCentreZUp = chassisPosZUp +
+                trailBackZUp * std::clamp(speedMps * 0.24f, 0.5f, 3.8f) +
+                Mathematics::Axis3D{ 0.0f, 0.0f, 1.45f };
+            const std::array<float, 3> macroYUp = WorldZUpToFluidYUp(macroCentreZUp);
+            ActiveForceRecords_[ActiveForceCount_++] = ForceFields::ForceModelGpuRecord{
+                { macroYUp[0], macroYUp[1], macroYUp[2], 10.5f },
+                { 0.0f, 1.0f, 0.0f, 28.0f * TurbulenceEnvelope_ },
+                {
+                    static_cast<float>(static_cast<uint32_t>(ForceFields::ForceModelOrdinal::CurlNoiseTurbulence)),
+                    static_cast<float>(static_cast<uint32_t>(ForceFields::ForceFalloffOrdinal::Plateau)),
+                    0.56f,
+                    1.65f
+                },
+                { 0.0f, 0.0f, kGasMask, 1.0f }
+            };
+        }
+
+        // Meso 3D divergence-free CurlNoise shear field (~0.72 m crisp eddies tearing smooth ribbons apart)
+        if (ActiveForceCount_ < ActiveForceRecords_.size())
+        {
+            const Mathematics::Axis3D mesoCentreZUp = chassisPosZUp +
+                trailBackZUp * 0.95f +
+                Mathematics::Axis3D{ 0.0f, 0.0f, 0.85f };
+            const std::array<float, 3> mesoYUp = WorldZUpToFluidYUp(mesoCentreZUp);
+            ActiveForceRecords_[ActiveForceCount_++] = ForceFields::ForceModelGpuRecord{
+                { mesoYUp[0], mesoYUp[1], mesoYUp[2], 7.5f },
+                { 0.0f, 1.0f, 0.0f, 22.0f * TurbulenceEnvelope_ },
+                {
+                    static_cast<float>(static_cast<uint32_t>(ForceFields::ForceModelOrdinal::CurlNoiseTurbulence)),
+                    static_cast<float>(static_cast<uint32_t>(ForceFields::ForceFalloffOrdinal::SmoothStep)),
+                    1.42f,
+                    2.60f
+                },
+                { 0.0f, 0.0f, kGasMask, 1.0f }
+            };
+        }
+
+        // Rear spoiler / Kammback low-pressure aerodynamic upwash vortex when moving
+        if (speedMps > 2.5f && ActiveForceCount_ < ActiveForceRecords_.size())
+        {
+            const Mathematics::Axis3D wakeVortexZUp = chassisPosZUp +
+                trailBackZUp * 2.30f +
+                Mathematics::Axis3D{ 0.0f, 0.0f, 1.05f };
+            const std::array<float, 3> wakeYUp = WorldZUpToFluidYUp(wakeVortexZUp);
+            ActiveForceRecords_[ActiveForceCount_++] = ForceFields::ForceModelGpuRecord{
+                { wakeYUp[0], wakeYUp[1], wakeYUp[2], 5.0f },
+                {
+                    0.0f,
+                    1.0f,
+                    0.0f,
+                    std::clamp(speedMps * 0.36f, 1.4f, 5.5f) * TurbulenceEnvelope_
+                },
+                {
+                    static_cast<float>(static_cast<uint32_t>(ForceFields::ForceModelOrdinal::RotationalColumn)),
+                    static_cast<float>(static_cast<uint32_t>(ForceFields::ForceFalloffOrdinal::SmoothStep)),
+                    0.24f,
+                    std::clamp(speedMps * 0.56f, 1.8f, 6.8f) * TurbulenceEnvelope_
+                },
+                { 0.0f, 0.0f, kGasMask, 1.0f }
+            };
+        }
+    }
+
     // 5. Step FluidVulkanGpuExecutor (0.00 ms early-out when idle; 40 Hz decoupled compute when active)
     const uint64_t prevCompletedSteps = Executor_.InspectTelemetry().CompletedTicks;
     const auto sourceSpan = std::span<const FluidReleaseSourceParameters>(ActiveSources_.data(), ActiveSourceCount_);
-    Executor_.ExecuteStep(HeadlessState_, StepSettings_, sourceSpan, {}, {}, dt, ChassisBox);
+    const auto forceSpan  = std::span<const ForceFields::ForceModelGpuRecord>(ActiveForceRecords_.data(), ActiveForceCount_);
+    Executor_.ExecuteStep(HeadlessState_, StepSettings_, sourceSpan, forceSpan, {}, dt, ChassisBox);
 
     // Record committed world-space tyre & arch contact anchors whenever a fluid solve tick actually executed
     const uint64_t newCompletedSteps = Executor_.InspectTelemetry().CompletedTicks;
@@ -520,8 +696,16 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
             {
                 if (src.SourceId == kCornerSourceIds[c])
                 {
-                    PrevWheelEmitPosYUp_[c]   = src.PositionMeters;
-                    WheelEmitStreakActive_[c] = (src.Shape != ReleaseSourceShapeOrdinal::SpherePair);
+                    if (src.Fuel > 0.0f)
+                    {
+                        PrevBurnAnchorYUp_[c] = src.PositionMeters;
+                        BurnStreakActive_[c]  = true;
+                    }
+                    else
+                    {
+                        PrevWheelEmitPosYUp_[c]   = src.PositionMeters;
+                        WheelEmitStreakActive_[c] = true;
+                    }
                 }
                 else if (src.SourceId == kArchSourceIds[c])
                 {
@@ -545,6 +729,7 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
     Telemetry_.ActiveFireWheels       = activeFireWheels;
     Telemetry_.RegisteredGiFireLights = giLightCount;
     Telemetry_.ActiveSourceCount      = ActiveSourceCount_;
+    Telemetry_.ActiveForceCount       = ActiveForceCount_;
     Telemetry_.ActiveColliderCount    = ActiveColliderCount_;
     Telemetry_.ResidentSparseTiles    = execTel.ResidentSparseTiles;
     Telemetry_.RelocationCount        = execTel.RelocationCount;

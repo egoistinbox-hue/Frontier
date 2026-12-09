@@ -111,10 +111,14 @@ float3 ResolveFluidFireRadiance(float fluidTemp)
     return ResolveBlackbodyColour(tempK) * (r * r * r * r) * (0.18 + 2.8 * norm * norm);
 }
 
-float StableIgnJitter(uint2 px, uint frameIdx)
+float StableIgnJitter(uint2 px, uint cycleIdx)
 {
-    float2 p = float2(px) + float2(float(frameIdx & 63u) * 5.588238, float(frameIdx & 63u) * 3.141592);
-    return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));
+    uint h = (px.x * 1664525u) ^ (px.y * 1013904223u) ^ ((cycleIdx & 63u) * 374761393u);
+    h ^= h >> 15u;
+    h *= 2246822519u;
+    h ^= h >> 13u;
+    float r2 = frac(0.5 + float(px.x) * 0.7548776662 + float(px.y) * 0.5698402910 + float(cycleIdx & 63u) * 0.6180339887);
+    return frac(r2 + float(h & 0x0000FFFFu) * (0.28 / 65535.0));
 }
 
 float4 SampleSunLightVolume(float3 worldPosYUp, float3 boxMin, float3 boxMax)
@@ -197,8 +201,8 @@ void MarchFluidVolumeEntry(uint3 tid : SV_DispatchThreadID)
 
     // Tight world-space AABB from GPU atomic Coverage (padded by 1 light cell on each face for trilinear safety)
     float3 lightExtentF = float3(max(uParams.LightGridSteps.xyz, uint3(1u, 1u, 1u)));
-    float3 minUvw       = clamp((float3(covMin) - 1.0) / lightExtentF, float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));
-    float3 maxUvw       = clamp((float3(covMax) + 2.0) / lightExtentF, float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));
+    float3 minUvw       = clamp((float3(covMin) - 3.0) / lightExtentF, float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));
+    float3 maxUvw       = clamp((float3(covMax) + 4.0) / lightExtentF, float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));
     float3 activeMin    = lerp(volMin, volMax, minUvw);
     float3 activeMax    = lerp(volMin, volMax, maxUvw);
 
@@ -211,8 +215,11 @@ void MarchFluidVolumeEntry(uint3 tid : SV_DispatchThreadID)
         return;
     }
 
-    uint   steps        = clamp(uParams.LightGridSteps.w, 16u, 72u);
-    float  stepLen      = (tFar - tNear) / float(steps);
+    float  cellSize     = max(uParams.Volume.GridCentreCellSize.w, 1.0e-4);
+    uint   maxSteps     = clamp(uParams.LightGridSteps.w, 16u, 72u);
+    float  raySpan      = tFar - tNear;
+    float  stepLen      = max(cellSize * 0.78, raySpan / float(maxSteps));
+    uint   steps        = min(maxSteps, uint(ceil(raySpan / stepLen)));
     float  jitter       = StableIgnJitter(tid.xy, uParams.DimsFrameGBuf.z);
 
     float3 sunDirY      = normalize(uParams.SunDirIntensity.xyz + float3(0.0, 1.0e-5, 0.0));
@@ -233,58 +240,70 @@ void MarchFluidVolumeEntry(uint3 tid : SV_DispatchThreadID)
     float  fireLightStr = uParams.FireParams.w;
     float  detailStr    = uParams.DetailGroundTime.x;
     float  detailFreq   = uParams.DetailGroundTime.y;
+    float  groundY      = uParams.DetailGroundTime.z;
     float  simTime      = uParams.DetailGroundTime.w;
     float  fireOpacity  = uParams.ExposureOpacity.y;
     float  multiScat    = max(uParams.ExposureOpacity.z, 0.2);
+    float  nyquistFade  = clamp((cellSize * 1.45) / max(stepLen, 1.0e-3), 0.55, 1.0);
 
     float3 accumulated   = float3(0.0, 0.0, 0.0);
     float  transmittance = 1.0;
 
     for (uint i = 0u; i < 72u; ++i)
     {
-        if (i >= steps || transmittance < 0.008) break;
+        if (i >= steps) break;
         float  t = tNear + (float(i) + jitter) * stepLen;
-        float3 p = originY + dirY * t;
+        if (t >= tFar || transmittance < 0.008) break;
+        float  ds = min(stepLen, tFar - t);
+        float3 p  = originY + dirY * t;
 
         float3 coord = CellFromWorld(uParams.Volume, p);
         float  windowFade  = EvaluateWindowSpongeFade(uParams.Volume, coord);
         if (windowFade <= 0.001) continue;
 
         float  chassisSdf  = SolidSignedDistanceMeters(uParams.Volume, p);
-        float  chassisFade = smoothstep(-0.02, max(uParams.Volume.GridCentreCellSize.w * 1.45, 0.14), chassisSdf);
+        float  chassisFade = smoothstep(-0.02, max(cellSize * 1.45, 0.14), chassisSdf);
         float  softBound   = windowFade * chassisFade;
         if (softBound <= 0.001) continue;
 
-        float4 state      = SampleVolumeDense(gState, gLinearClamp, uParams.Volume, coord);
-        float  rawStateD  = max(state.x, 0.0);
-        float  lowFade    = smoothstep(0.008, 0.045, rawStateD);
-        float  rawDensity = rawStateD * lowFade * densityScale * softBound;
-        float  temp       = state.y;
-        float  fire       = smoothstep(fireThresh * 0.70, fireThresh * 1.15, temp) * softBound;
+        // 2-octave divergence-free 3D curl offset (GBA) + Schneider cumulus Worley-FBM (R)
+        float3 warpedP = p;
+        float4 det0    = float4(0.8, 0.5, 0.5, 0.5);
+        float4 det1    = float4(0.8, 0.5, 0.5, 0.5);
+        if (detailStr > 0.001)
+        {
+            float3 uv0 = p * (detailFreq * 0.44) + float3(0.03 * simTime, -simTime * 0.24, -0.03 * simTime);
+            float3 uv1 = p.zyx * (detailFreq * 1.18) + float3(-0.06 * simTime, -simTime * 0.48, 0.05 * simTime);
+            det0 = gDetailNoise.SampleLevel(gDetailRepeat, uv0, 0.0);
+            det1 = gDetailNoise.SampleLevel(gDetailRepeat, uv1, 0.0);
+            float3 curlDisp  = (det0.gba * 2.0 - 1.0) * 0.72 + (det1.gba * 2.0 - 1.0) * (0.28 * nyquistFade);
+            float  warpScale = cellSize * 3.10 * clamp(detailStr, 0.0, 1.0) * (0.72 + 0.28 * nyquistFade);
+            warpedP = clamp(p + curlDisp * warpScale, volMin + cellSize * 0.5, volMax - cellSize * 0.5);
+            warpedP.y = max(warpedP.y, groundY + 0.03);
+        }
+
+        float3 sampleCoord = CellFromWorld(uParams.Volume, warpedP);
+        float4 state       = SampleVolumeDense(gState, gLinearClamp, uParams.Volume, sampleCoord);
+        float  rawStateD   = max(state.x, 0.0);
+        float  lowFade     = smoothstep(0.010, 0.052, rawStateD);
+        float  rawDensity  = rawStateD * lowFade * densityScale * softBound;
+        float  temp        = state.y;
+        float  fire        = smoothstep(fireThresh * 0.78, fireThresh * 1.20, temp) * softBound;
         if (rawDensity < 0.003 && fire < 0.002) continue;
 
-        // 2-octave swirling sub-cell Value+Worley billow + fine wisp erosion (subtractive only so faint haze never forms Worley dots!)
+        // Subtractive-only Schneider cumulus Worley-FBM billow carving (zero Worley dots in empty air!)
         float density = rawDensity;
         if (detailStr > 0.001 && density > 0.003)
         {
-            float3 swirlPos  = float3(p.x + 0.14 * sin(p.y * 1.5 + simTime * 0.7), p.y, p.z + 0.14 * cos(p.x * 1.4 - simTime * 0.6));
-            float3 advectUv0 = swirlPos * (detailFreq * 0.78) + float3(0.04 * simTime, -simTime * 0.22, -0.03 * simTime);
-            float3 advectUv1 = swirlPos.zyx * (detailFreq * 1.85) + float3(-0.07 * simTime, -simTime * 0.40, 0.05 * simTime);
-            float4 det0      = gDetailNoise.SampleLevel(gDetailRepeat, advectUv0, 0.0);
-            float4 det1      = gDetailNoise.SampleLevel(gDetailRepeat, advectUv1, 0.0);
-            float  fbm0      = det0.b * 0.45 + det0.r * 0.35 + det0.g * 0.20;
-            float  fbm1      = det1.b * 0.55 + det1.g * 0.45;
-            float  billow    = clamp(fbm0 * 0.72 + fbm1 * 0.28, 0.0, 1.0);
-            // Subtractive-only edge feathering: preserves continuous plume body while curling outer fringes organically
-            float  edgeMask  = 1.0 - smoothstep(0.18, 1.35, density);
-            float  carve     = (1.0 - smoothstep(0.22, 0.88, billow)) * clamp(detailStr, 0.0, 0.85) * (0.18 + 0.54 * edgeMask);
+            float  billow   = clamp(det0.r * 0.68 + det1.r * 0.32, 0.0, 1.0);
+            float  edgeMask = 1.0 - smoothstep(0.10, 1.95, density);
+            float  carve    = (1.0 - billow) * clamp(detailStr, 0.0, 0.92) * (0.36 + 0.60 * edgeMask);
             density *= max(0.0, 1.0 - carve);
         }
 
         float sigmaSmoke = density * absorption;
         float sigmaFire  = fire * fireOpacity;
-        float sigma      = sigmaSmoke + sigmaFire;
-        if (sigma < 1.0e-4 && fire < 0.002) continue;
+        if (sigmaSmoke < 1.0e-4 && fire < 0.002) continue;
 
         float3 emission = (fire > 0.002)
             ? (ResolveFluidFireRadiance(temp) * fireInt * fire)
@@ -293,36 +312,41 @@ void MarchFluidVolumeEntry(uint3 tid : SV_DispatchThreadID)
         float3 scattering = float3(0.0, 0.0, 0.0);
         if (sigmaSmoke > 1.0e-4)
         {
-            // Single-tap pre-integrated sun transmittance, zenith sky occlusion, and local fire glow!
-            float4 lightSample = SampleSunLightVolume(p, volMin, volMax);
-            float  sunT        = clamp(lightSample.r, 0.0, 1.0);
-            float  zenithT     = clamp(lightSample.g, 0.0, 1.0);
-            float  fireGlow    = max(lightSample.b, 0.0);
+            // Coarse pre-integrated transmittance + Worley-sculpted directional self-shadow across billow crests!
+            float4 lightSample  = SampleSunLightVolume(warpedP, volMin, volMax);
+            float3 sunSamplePos = clamp(warpedP + sunDirY * (cellSize * 2.15), volMin + cellSize * 0.5, volMax - cellSize * 0.5);
+            float  sunRawD      = max(SampleVolumeDense(gState, gLinearClamp, uParams.Volume, CellFromWorld(uParams.Volume, sunSamplePos)).x, 0.0);
+            float  sunBillow    = (detailStr > 0.001)
+                ? gDetailNoise.SampleLevel(gDetailRepeat, sunSamplePos * (detailFreq * 0.44) + float3(0.03 * simTime, -simTime * 0.24, -0.03 * simTime), 0.0).r
+                : 1.0;
+            float  sunSculptD   = sunRawD * lerp(1.0, sunBillow, 0.65);
+            float  localSunOcc  = exp(-sunSculptD * densityScale * absorption * cellSize * 3.65);
+            float  sunT         = clamp(lightSample.r, 0.0, 1.0) * localSunOcc;
+            float  zenithT      = clamp(lightSample.g, 0.0, 1.0);
+            float  fireGlow     = max(lightSample.b, 0.0);
 
-            // 3-octave Wrenninge multiple scattering directly from sunT (sunT, sunT^0.5, sunT^0.25)
-            float sunT2 = sqrt(max(sunT, 1.0e-5));
-            float sunT3 = sqrt(sunT2);
-            float sunScatter = (octavePhase.x * sunT
-                              + 0.50 * octavePhase.y * sunT2 * multiScat
-                              + 0.25 * octavePhase.z * sunT3 * multiScat) / 1.75;
+            // High-contrast dual-octave scattering (preserves deep slate shadow creases between sunlit cumulus billows!)
+            float sunTSoft   = pow(max(sunT, 1.0e-5), 0.72);
+            float sunScatter = (octavePhase.x * sunT + 0.22 * octavePhase.y * sunTSoft * multiScat) / 1.22;
 
-            // Powder darkening (gives dense billowing folds rich self-shadow contrast instead of flat cotton)
-            float powder = 1.0 - 0.42 * exp(-sigmaSmoke * 2.1);
-
-            // Slight height-dependent soot/rubber tint (warm grey-white near rubber contact, soft bright sunlit top)
-            float3 warmFireCol = float3(1.0, 0.44, 0.10) * fireGlow * fireLightStr * max(fireInt, 0.5) * 0.42;
-            scattering = albedo * (ambientCol * (0.28 + 0.72 * zenithT) + sunLight * sunScatter * powder + warmFireCol);
+            float  powder      = 1.0 - 0.45 * exp(-sigmaSmoke * 2.1);
+            float  sootBlend   = smoothstep(fireThresh * 0.72, fireThresh * 1.45, temp) * 0.72;
+            float3 localAlbedo = lerp(albedo, float3(0.14, 0.14, 0.15), sootBlend);
+            float3 skyTerm     = ambientCol * (0.14 + 0.72 * zenithT * (0.36 + 0.64 * localSunOcc));
+            float3 warmFireCol = float3(1.0, 0.42, 0.09) * fireGlow * fireLightStr * max(fireInt, 0.5) * 0.36;
+            scattering = localAlbedo * (skyTerm + sunLight * sunScatter * powder + warmFireCol);
         }
 
-        // Soft depth feather near opaque car/tarmac surfaces so there's zero hard staircase seam
-        float depthFade = clamp((sceneDepth - t) / max(stepLen * 1.15, 0.08), 0.0, 1.0);
-        float3 source   = (scattering * sigmaSmoke + emission * (1.0 + sigmaFire)) * depthFade;
-        float  effSigma = sigma * depthFade;
-        float  stepT    = exp(-effSigma * stepLen);
-        float3 contrib  = (effSigma > 1.0e-4) ? (source * (1.0 - stepT) / effSigma) : (source * stepLen);
+        // Energy-conserving scattering + direct optical-path flame emission (avoids 1/sigma blow-out on thin flames!)
+        float  depthFade    = clamp((sceneDepth - t) / max(ds * 1.15, 0.08), 0.0, 1.0);
+        float  effSmokeSig  = sigmaSmoke * depthFade;
+        float  stepSmokeT   = exp(-effSmokeSig * ds);
+        float3 stepScatter  = scattering * (1.0 - stepSmokeT);
+        float3 stepEmission = emission * ds * depthFade * exp(-effSmokeSig * ds * 0.50);
+        float  stepFireT    = exp(-sigmaFire * depthFade * ds * 0.38);
 
-        accumulated   += transmittance * contrib;
-        transmittance *= stepT;
+        accumulated   += transmittance * (stepScatter + stepEmission);
+        transmittance *= stepSmokeT * stepFireT;
     }
 
     gMarchOut[int2(tid.xy)] = float4(accumulated, clamp(transmittance, 0.0, 1.0));

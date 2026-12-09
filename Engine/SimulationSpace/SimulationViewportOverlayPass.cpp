@@ -236,10 +236,10 @@ struct alignas(16) FluidVolumeMarchUniformPod
 static_assert(sizeof(FluidVolumeMarchUniformPod) == 368u, "FluidVolumeMarchUniformPod must be 368 bytes.");
 
 #if FRONTIER_SIM_OVERLAY_HAS_VULKAN
-// Periodic 32^3 RGBA8 Value + Worley sub-cell erosion noise (VehicleHmiPrototype detail noise)
+// Periodic 48^3 RGBA8 Cumulus Worley-FBM (R) + 3D Divergence-Free Curl Vector (GBA) detail volume
 void BuildPeriodicDetailNoise32(std::vector<uint8_t>& outRgba8)
 {
-    constexpr uint32_t kN = 32u;
+    constexpr uint32_t kN = 48u;
     outRgba8.resize(static_cast<size_t>(kN) * kN * kN * 4u);
 
     auto hash3 = [](int32_t x, int32_t y, int32_t z, uint32_t salt) noexcept -> float
@@ -319,6 +319,9 @@ void BuildPeriodicDetailNoise32(std::vector<uint8_t>& outRgba8)
         return std::clamp(1.0f - std::sqrt(minSq), 0.0f, 1.0f);
     };
 
+    // Precompute 3 independent periodic scalar potentials on 48^3 to take exact central-difference 3D curl
+    const size_t totalCells = static_cast<size_t>(kN) * kN * kN;
+    std::vector<std::array<float, 3>> pot(totalCells);
     for (uint32_t z = 0u; z < kN; ++z)
     {
         const float fz = (static_cast<float>(z) + 0.5f) / static_cast<float>(kN);
@@ -328,18 +331,59 @@ void BuildPeriodicDetailNoise32(std::vector<uint8_t>& outRgba8)
             for (uint32_t x = 0u; x < kN; ++x)
             {
                 const float fx = (static_cast<float>(x) + 0.5f) / static_cast<float>(kN);
-                const float v4 = valuePeriodic(fx, fy, fz, 4, 11u);
-                const float v8 = valuePeriodic(fx, fy, fz, 8, 29u);
-                const float w4 = worleyPeriodic(fx, fy, fz, 4, 47u);
-                const float w8 = worleyPeriodic(fx, fy, fz, 8, 83u);
-                const float r  = std::clamp(0.55f * w4 + 0.45f * v4, 0.0f, 1.0f);
-                const float g  = std::clamp(0.60f * w8 + 0.40f * v8, 0.0f, 1.0f);
-                const float b  = valuePeriodic(fx, fy, fz, 16, 131u);
+                const size_t cell = (static_cast<size_t>(z) * kN + y) * kN + x;
+                pot[cell][0] = 0.68f * valuePeriodic(fx, fy, fz, 3, 19u) + 0.32f * valuePeriodic(fx, fy, fz, 6, 53u);
+                pot[cell][1] = 0.68f * valuePeriodic(fx, fy, fz, 3, 97u) + 0.32f * valuePeriodic(fx, fy, fz, 6, 149u);
+                pot[cell][2] = 0.68f * valuePeriodic(fx, fy, fz, 3, 193u) + 0.32f * valuePeriodic(fx, fy, fz, 6, 251u);
+            }
+        }
+    }
+
+    auto fetchPot = [&](int32_t x, int32_t y, int32_t z) noexcept -> const std::array<float, 3>&
+    {
+        const int32_t wx = wrap(x, static_cast<int32_t>(kN));
+        const int32_t wy = wrap(y, static_cast<int32_t>(kN));
+        const int32_t wz = wrap(z, static_cast<int32_t>(kN));
+        return pot[(static_cast<size_t>(wz) * kN + static_cast<size_t>(wy)) * kN + static_cast<size_t>(wx)];
+    };
+
+    const float curlGain = static_cast<float>(kN) * 0.22f;
+    for (uint32_t z = 0u; z < kN; ++z)
+    {
+        const float fz = (static_cast<float>(z) + 0.5f) / static_cast<float>(kN);
+        for (uint32_t y = 0u; y < kN; ++y)
+        {
+            const float fy = (static_cast<float>(y) + 0.5f) / static_cast<float>(kN);
+            for (uint32_t x = 0u; x < kN; ++x)
+            {
+                const float fx = (static_cast<float>(x) + 0.5f) / static_cast<float>(kN);
+                // High-contrast 3-octave Schneider cumulus Worley-FBM (crisp round billows + deep inter-lobe creases)
+                const float w3  = worleyPeriodic(fx, fy, fz, 3, 47u);
+                const float w6  = worleyPeriodic(fx, fy, fz, 6, 83u);
+                const float w12 = worleyPeriodic(fx, fy, fz, 12, 137u);
+                const float worleyFbm = 0.625f * w3 + 0.250f * w6 + 0.125f * w12;
+                const float t = std::clamp((worleyFbm - 0.30f) / (0.78f - 0.30f), 0.0f, 1.0f);
+                const float billowR = t * t * (3.0f - 2.0f * t);
+
+                // Divergence-free 3D curl vector in GBA (zero-mean around 0.5, full [-1, +1] amplitude)
+                const int32_t ix = static_cast<int32_t>(x);
+                const int32_t iy = static_cast<int32_t>(y);
+                const int32_t iz = static_cast<int32_t>(z);
+                const auto& xp = fetchPot(ix + 1, iy, iz);
+                const auto& xm = fetchPot(ix - 1, iy, iz);
+                const auto& yp = fetchPot(ix, iy + 1, iz);
+                const auto& ym = fetchPot(ix, iy - 1, iz);
+                const auto& zp = fetchPot(ix, iy, iz + 1);
+                const auto& zm = fetchPot(ix, iy, iz - 1);
+                const float cx = ((yp[2] - ym[2]) - (zp[1] - zm[1])) * curlGain;
+                const float cy = ((zp[0] - zm[0]) - (xp[2] - xm[2])) * curlGain;
+                const float cz = ((xp[1] - xm[1]) - (yp[0] - ym[0])) * curlGain;
+
                 const size_t idx = (static_cast<size_t>(z) * kN * kN + static_cast<size_t>(y) * kN + x) * 4u;
-                outRgba8[idx + 0u] = static_cast<uint8_t>(std::round(r * 255.0f));
-                outRgba8[idx + 1u] = static_cast<uint8_t>(std::round(g * 255.0f));
-                outRgba8[idx + 2u] = static_cast<uint8_t>(std::round(b * 255.0f));
-                outRgba8[idx + 3u] = 255u;
+                outRgba8[idx + 0u] = static_cast<uint8_t>(std::round(billowR * 255.0f));
+                outRgba8[idx + 1u] = static_cast<uint8_t>(std::round((0.5f + 0.5f * std::tanh(cx)) * 255.0f));
+                outRgba8[idx + 2u] = static_cast<uint8_t>(std::round((0.5f + 0.5f * std::tanh(cy)) * 255.0f));
+                outRgba8[idx + 3u] = static_cast<uint8_t>(std::round((0.5f + 0.5f * std::tanh(cz)) * 255.0f));
             }
         }
     }
@@ -609,7 +653,7 @@ bool SimulationViewportOverlayPass::InitializeFluidOpticalResources()
     if (vkCreateSampler(dev, &repCi, nullptr, &DetailRepeatSampler_) != VK_SUCCESS) return false;
 
     ImgDetailNoise32_ = Interchange_->AllocateImage3D(
-        32u, 32u, 32u, VK_FORMAT_R8G8B8A8_UNORM,
+        48u, 48u, 48u, VK_FORMAT_R8G8B8A8_UNORM,
         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
         VK_IMAGE_ASPECT_COLOR_BIT);
     ImgDummyGBufPos_ = Interchange_->AllocateImage2D(
@@ -653,7 +697,7 @@ bool SimulationViewportOverlayPass::InitializeFluidOpticalResources()
 
         VkBufferImageCopy copy {};
         copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u };
-        copy.imageExtent      = { 32u, 32u, 32u };
+        copy.imageExtent      = { 48u, 48u, 48u };
         vkCmdCopyBufferToImage(cmd, detailStage.BufferHandle, ImgDetailNoise32_.ImageHandle,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &copy);
 
@@ -1418,9 +1462,9 @@ bool SimulationViewportOverlayPass::ExecuteFluidComputeDepthOccludedComposite(
     const float invSun = (sunLen > 1.0e-5f) ? (1.0f / sunLen) : 1.0f;
     u.SunDirIntensity    = { request.SunDirectionYUp[0] * invSun, request.SunDirectionYUp[1] * invSun, request.SunDirectionYUp[2] * invSun, request.SunIntensity };
     u.SunColorAnisotropy = { request.SunColor[0], request.SunColor[1], request.SunColor[2], 0.56f };
-    u.AlbedoDensityScale = { 0.88f, 0.90f, 0.93f, 1.15f };
-    u.AmbientAbsorption  = { request.AmbientSkyColor[0], request.AmbientSkyColor[1], request.AmbientSkyColor[2], 1.35f };
-    u.FireParams         = { 4.2f, 1.15f, 2.65f, request.FireLightStrength };
+    u.AlbedoDensityScale = { 0.87f, 0.89f, 0.92f, 1.20f };
+    u.AmbientAbsorption  = { request.AmbientSkyColor[0], request.AmbientSkyColor[1], request.AmbientSkyColor[2], 1.95f };
+    u.FireParams         = { 3.4f, 1.15f, 2.65f, request.FireLightStrength };
     u.DetailGroundTime   = {
         std::clamp(request.FluidDetailStrength, 0.0f, 1.0f),
         std::clamp(request.FluidDetailFrequency, 0.05f, 4.0f),

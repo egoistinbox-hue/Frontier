@@ -858,6 +858,11 @@ const MATERIAL_SHADES = {
   curbStone:       { ext: [0.720, 0.710, 0.680], cut: [0.540, 0.530, 0.510] },
   alleyAsphalt:    { ext: [0.430, 0.425, 0.430], cut: [0.320, 0.315, 0.320] },
   yardPad:         { ext: [0.560, 0.555, 0.535], cut: [0.420, 0.415, 0.400] },
+  lampHead:        { ext: [0.94, 0.92, 0.80], cut: [0.80, 0.78, 0.68] },
+  signalRed:       { ext: [0.82, 0.16, 0.13], cut: [0.60, 0.12, 0.10] },
+  signalAmber:     { ext: [0.90, 0.60, 0.12], cut: [0.66, 0.44, 0.09] },
+  signalGreen:     { ext: [0.16, 0.66, 0.30], cut: [0.12, 0.48, 0.22] },
+  waterSurface:    { ext: [0.26, 0.44, 0.55], cut: [0.19, 0.32, 0.40] },
   timberWarm:      { ext: [0.63, 0.46, 0.30], cut: [0.45, 0.34, 0.23] },
   facadePaintBlue:     { ext: [0.56, 0.64, 0.79], cut: [0.40, 0.46, 0.57] },
   facadePaintBlueDeep: { ext: [0.29, 0.41, 0.64], cut: [0.21, 0.30, 0.46] },
@@ -2382,15 +2387,7 @@ function constructCityGroundNetwork(metaOut, plan, seed) {
   const crossXs = plan.outerXs.concat(plan.corridorXs).sort((a, b) => a - b);
 
   // Building footprint polygons (plinth grown by the deepest facade projection)
-  const FOOT_MARGIN = {
-    curtain: 0.15, pilaster: 0.95, ribbon: 0.25, balcony: 1.45, tiered_grid: 0.15,
-    diagrid_exo: 0.45, brutalist_coffer: 0.88, brise_soleil: 0.72, arched_palazzo: 0.78,
-    cantilever_pods: 0.92, sawtooth_pleated: 0.62, vertical_fins: 0.90, oriel_bay: 0.85,
-    double_skygarden: 0.66, art_deco_stepped: 0.35, wavecast_ribbon: 0.32, pinched_bowtie: 0.36,
-    origami_diamond: 0.30, coral_accent_curtain: 0.30, timber_slat_screen: 0.36,
-    painted_panel_shutter: 0.22, charcoal_brick_teal: 0.30, verdant_canted_bay: 0.26,
-    copper_fold_shroud: 0.36
-  };
+  const FOOT_MARGIN = FACADE_FOOT_MARGIN;
   const footRects = metaOut.map(b => {
     const m = FOOT_MARGIN[b.code] || 0.3;
     return { x0: b.cx - (b.W + 0.6) / 2 - m, x1: b.cx + (b.W + 0.6) / 2 + m, z0: b.cz - (b.D + 0.6) / 2 - m, z1: b.cz + (b.D + 0.6) / 2 + m };
@@ -2594,6 +2591,235 @@ function constructCityGroundNetwork(metaOut, plan, seed) {
     pushCurbRun(list, "z", xc - roadHalf - curbW * 0.5, 8.0, crossZ, gaps, -1);
     pushCurbRun(list, "z", xc + roadHalf + curbW * 0.5, crossZ * -1, -8.0, gaps, -1);
     pushCurbRun(list, "z", xc + roadHalf + curbW * 0.5, 8.0, crossZ, gaps, -1);
+  }
+
+  return list;
+}
+
+/* ========================================================================== */
+/* 6.5 CITY STREET PROPS: concrete & metal bollards, street lamps, traffic    */
+/* lights, benches, fountains & manholes - all placed on the ground network,  */
+/* all carved by the noisy-sphere boolean + line-crack system like buildings! */
+/* ========================================================================== */
+const FACADE_FOOT_MARGIN = {
+  curtain: 0.15, pilaster: 0.95, ribbon: 0.25, balcony: 1.45, tiered_grid: 0.15,
+  diagrid_exo: 0.45, brutalist_coffer: 0.88, brise_soleil: 0.72, arched_palazzo: 0.78,
+  cantilever_pods: 0.92, sawtooth_pleated: 0.62, vertical_fins: 0.90, oriel_bay: 0.85,
+  double_skygarden: 0.66, art_deco_stepped: 0.35, wavecast_ribbon: 0.32, pinched_bowtie: 0.36,
+  origami_diamond: 0.30, coral_accent_curtain: 0.30, timber_slat_screen: 0.36,
+  painted_panel_shutter: 0.22, charcoal_brick_teal: 0.30, verdant_canted_bay: 0.26,
+  copper_fold_shroud: 0.36
+};
+
+function regularPolygonXZ(cx, cz, radius, sides, phase = 0) {
+  const pts = [];
+  for (let i = 0; i < sides; i++) {
+    const a = phase + (i / sides) * Math.PI * 2;
+    pts.push([cx + Math.cos(a) * radius, cz + Math.sin(a) * radius]);
+  }
+  return pts;
+}
+
+function propBlockedXZ(x, z, footRects, margin) {
+  for (const r of footRects) {
+    if (x > r.x0 - margin && x < r.x1 + margin && z > r.z0 - margin && z < r.z1 + margin) return true;
+  }
+  return false;
+}
+
+// Squat protective concrete bollard (sheared ones sprout rebar via role spandrel!)
+function pushConcreteBollard(list, x, z, bldgId) {
+  const base = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.26, 8, Math.PI / 8), 0.52, 0.46, "slabConcrete", bldgId, "spandrel");
+  if (base) list.push(base);
+  const shaft = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.19, 8, Math.PI / 8), 0.98, 0.60, "slabConcrete", bldgId, "spandrel");
+  if (shaft) list.push(shaft);
+  const cap = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.22, 8, Math.PI / 8), 1.06, 0.10, "slabConcrete", bldgId, "spandrel");
+  if (cap) list.push(cap);
+}
+
+// Slim galvanized metal bollard with domed cap
+function pushMetalBollard(list, x, z, bldgId) {
+  const shaft = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.10, 8, Math.PI / 8), 1.04, 0.98, "mullionMetal", bldgId, "prop");
+  if (shaft) list.push(shaft);
+  const cap = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.115, 8, Math.PI / 8), 1.12, 0.10, "mullionMetal", bldgId, "prop");
+  if (cap) list.push(cap);
+  const band = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.13, 8, Math.PI / 8), 0.86, 0.07, "facadeBronze", bldgId, "prop");
+  if (band) list.push(band);
+}
+
+// Street lamp: octagonal base, tapered pole, mast arm over the road, head & light panel
+function pushStreetLamp(list, x, z, roadDirZ, bldgId) {
+  const base = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.30, 8, Math.PI / 8), 0.52, 0.46, "mullionMetal", bldgId, "prop");
+  if (base) list.push(base);
+  const pole = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.13, 8, Math.PI / 8), 5.55, 5.05, "mullionMetal", bldgId, "prop");
+  if (pole) list.push(pole);
+  const armZ0 = z, armZ1 = z - roadDirZ * 1.75;
+  const arm = constructStrutPolyhedron([x, 5.28, armZ0], [x, 5.20, armZ1], 0.14, 0.12, [0, 0, 1], "mullionMetal", bldgId, "prop");
+  if (arm) list.push(arm);
+  list.push(constructBoxPolyhedron(x, 5.12, armZ1 - roadDirZ * 0.18, 0.92, 0.16, 0.46, "mullionMetal", bldgId, "prop"));
+  list.push(constructBoxPolyhedron(x, 5.00, armZ1 - roadDirZ * 0.18, 0.74, 0.06, 0.32, "lampHead", bldgId, "prop"));
+}
+
+// Traffic light: pole + mast arm over the roadway + 3-aspect signal head facing traffic
+function pushTrafficLight(list, x, z, roadDirZ, bldgId) {
+  const base = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.26, 8, Math.PI / 8), 0.44, 0.38, "mullionMetal", bldgId, "prop");
+  if (base) list.push(base);
+  const pole = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.11, 8, Math.PI / 8), 4.55, 4.15, "mullionMetal", bldgId, "prop");
+  if (pole) list.push(pole);
+  const armZ1 = z - roadDirZ * 2.15;
+  const arm = constructStrutPolyhedron([x, 4.34, z], [x, 4.30, armZ1], 0.13, 0.11, [0, 0, 1], "mullionMetal", bldgId, "prop");
+  if (arm) list.push(arm);
+  list.push(constructBoxPolyhedron(x, 3.62, armZ1, 0.40, 1.16, 0.42, "mullionMetal", bldgId, "prop"));
+  list.push(constructBoxPolyhedron(x, 4.00, armZ1, 0.10, 0.26, 0.30, "signalRed", bldgId, "prop"));
+  list.push(constructBoxPolyhedron(x, 3.62, armZ1, 0.10, 0.26, 0.30, "signalAmber", bldgId, "prop"));
+  list.push(constructBoxPolyhedron(x, 3.24, armZ1, 0.10, 0.26, 0.30, "signalGreen", bldgId, "prop"));
+}
+
+// Public bench: twin metal legs, 3 timber seat slats & backrest slab
+function pushStreetBench(list, x, z, faceDirZ, bldgId) {
+  for (const s of [-1, 1]) {
+    list.push(constructBoxPolyhedron(x + s * 0.82, 0.30, z, 0.09, 0.48, 0.52, "mullionMetal", bldgId, "prop"));
+  }
+  for (let s2 = 0; s2 < 3; s2++) {
+    list.push(constructBoxPolyhedron(x, 0.52, z - 0.17 + s2 * 0.17, 1.96, 0.06, 0.14, "timberWarm", bldgId, "prop"));
+  }
+  list.push(constructBoxPolyhedron(x, 0.74, z + faceDirZ * 0.26, 1.96, 0.40, 0.06, "timberWarm", bldgId, "prop"));
+  for (const s of [-1, 1]) {
+    list.push(constructBoxPolyhedron(x + s * 0.82, 0.62, z + faceDirZ * 0.26, 0.07, 0.22, 0.07, "mullionMetal", bldgId, "prop"));
+  }
+}
+
+// Two-level cast-metal manhole cover set flush into the roadway
+function pushManholeCover(list, x, z, bldgId) {
+  const rim = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.58, 8, Math.PI / 8), 0.152, 0.10, "mullionMetal", bldgId, "prop");
+  if (rim) list.push(rim);
+  const lid = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.44, 8, Math.PI / 8), 0.144, 0.10, "mullionMetal", bldgId, "prop");
+  if (lid) list.push(lid);
+}
+
+// Plaza fountain: circular stone basin, water surface, center pedestal & upper bowl
+function pushPlazaFountain(list, x, z, radius, bldgId) {
+  const basin = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, radius, 16), 0.80, 0.74, "curbStone", bldgId, "prop");
+  if (basin) list.push(basin);
+  const water = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, radius - 0.28, 14), 0.64, 0.58, "waterSurface", bldgId, "prop");
+  if (water) list.push(water);
+  const pedestal = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.30, 8, Math.PI / 8), 1.42, 1.36, "curbStone", bldgId, "prop");
+  if (pedestal) list.push(pedestal);
+  const bowl = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.78, 10), 1.52, 0.12, "curbStone", bldgId, "prop");
+  if (bowl) list.push(bowl);
+  const bowlWater = constructExtrudedPolygonPrism(regularPolygonXZ(x, z, 0.56, 10), 1.46, 0.10, "waterSurface", bldgId, "prop");
+  if (bowlWater) list.push(bowlWater);
+}
+
+/*
+ * CITY STREET PROP PLACEMENT: bollards guard entrances & alley driveways,
+ * lamps line both sidewalks, traffic lights flank every junction, benches face
+ * the roadway, manholes dot the asphalt & fountains fill the block yards.
+ */
+function constructCityStreetProps(metaOut, plan, seed) {
+  const list = [];
+  const rng = createRng(seed + 9917);
+  const roadHalf = 4.25, curbW = 0.28, pavOut = 8.0;
+  const alleyNear = 23.6, alleyFar = 27.0, crossZ = alleyFar + 2.9, crossHalf = 7.25;
+
+  const xEnd = plan.totalHalf + 2 * crossHalf + 0.3;
+  const crossXs = plan.outerXs.concat(plan.corridorXs).sort((a, b) => a - b);
+  const footRects = metaOut.map(b => {
+    const m = FACADE_FOOT_MARGIN[b.code] || 0.3;
+    return { x0: b.cx - (b.W + 0.6) / 2 - m, x1: b.cx + (b.W + 0.6) / 2 + m, z0: b.cz - (b.D + 0.6) / 2 - m, z1: b.cz + (b.D + 0.6) / 2 + m };
+  });
+
+  // mid-block pedestrian ramp positions (mirrors the ground-network loop)
+  const midRampXs = [];
+  for (let mx = -xEnd + 14; mx < xEnd - 12; mx += 24) {
+    let nearCorridor = false;
+    for (const xc of crossXs) if (Math.abs(mx - xc) < 10) nearCorridor = true;
+    if (!nearCorridor) midRampXs.push(mx);
+  }
+  const nearAny = (x, xs, dist) => xs.some(v => Math.abs(x - v) < dist);
+
+  // ---- STREET LAMPS: two per slot edge per side, arms reaching over the road ----
+  for (const slot of plan.slotSpans) {
+    for (const rowSgn of [-1, 1]) {
+      for (const lx of [slot.x0 + 2.9, slot.x1 - 2.9]) {
+        if (nearAny(lx, midRampXs, 3.5) || propBlockedXZ(lx, rowSgn * 5.35, footRects, 0.5)) continue;
+        pushStreetLamp(list, lx, rowSgn * 5.35, rowSgn, -1);
+      }
+    }
+  }
+
+  // ---- TRAFFIC LIGHTS: diagonal corner pair at every junction ----
+  for (const xc of crossXs) {
+    pushTrafficLight(list, xc - 6.6, 5.0, 1, -1);
+    pushTrafficLight(list, xc + 6.6, -5.0, -1, -1);
+  }
+
+  // ---- METAL BOLLARDS: entrance guard rows in front of every lobby ----
+  for (const b of metaOut) {
+    const frontZ = b.streetDirZ > 0 ? 4.98 : -4.98;
+    for (const off of [-2.7, -1.9, 1.9, 2.7]) {
+      const bx = b.cx + off;
+      if (nearAny(bx, midRampXs, 3.0) || nearAny(bx, crossXs, roadHalf + 2.1)) continue;
+      pushMetalBollard(list, bx, frontZ, b.id);
+    }
+  }
+
+  // ---- CONCRETE BOLLARDS: flanking every rear-alley driveway mouth ----
+  for (const xc of crossXs) {
+    for (const az of [-1, 1]) {
+      for (const sx of [-1, 1]) {
+        const bx = xc + sx * (roadHalf + curbW + 0.42);
+        const bz = az * (alleyNear - 0.55);
+        if (propBlockedXZ(bx, bz, footRects, 0.3)) continue;
+        pushConcreteBollard(list, bx, bz, -1);
+      }
+    }
+  }
+
+  // ---- BENCHES: one per slot side facing the street ----
+  for (const slot of plan.slotSpans) {
+    for (const rowSgn of [-1, 1]) {
+      const bx = (slot.x0 + slot.x1) * 0.5;
+      const bz = rowSgn * 6.0;
+      if (nearAny(bx, midRampXs, 3.5) || propBlockedXZ(bx, bz, footRects, 0.5)) continue;
+      pushStreetBench(list, bx, bz, rowSgn, -1);
+    }
+  }
+
+  // ---- MANHOLES: staggered down the main roadway + along cross streets ----
+  let mhIdx = 0;
+  for (let mx2 = -xEnd + 9; mx2 < xEnd - 8; mx2 += 17.5) {
+    const mz = (mhIdx % 2 === 0) ? 1.55 : -1.55;
+    if (!nearAny(mx2, crossXs, roadHalf + 1.6)) pushManholeCover(list, mx2, mz, -1);
+    mhIdx++;
+  }
+  for (const xc of crossXs) {
+    for (let mz2 = -crossZ + 11; mz2 < crossZ - 9; mz2 += 15) {
+      if (Math.abs(mz2) < roadHalf + 1.4) continue;
+      pushManholeCover(list, xc + (mhIdx % 2 === 0 ? 1.55 : -1.55), mz2, -1);
+      mhIdx++;
+    }
+  }
+
+  // ---- FOUNTAINS: center of each block-yard strip that has room ----
+  for (const slot of plan.slotSpans) {
+    for (const rowSgn of [-1, 1]) {
+      const rowMeta = metaOut.filter(b => (rowSgn > 0 ? b.cz > 0 : b.cz < 0) && b.cx + b.W * 0.5 > slot.x0 && b.cx - b.W * 0.5 < slot.x1);
+      if (!rowMeta.length) continue;
+      let footEdge = rowSgn > 0 ? Infinity : -Infinity;
+      for (const b of rowMeta) {
+        const m = FACADE_FOOT_MARGIN[b.code] || 0.3;
+        const z0 = b.cz + b.streetDirZ * ((b.D + 0.6) / 2 + m);
+        footEdge = rowSgn > 0 ? Math.min(footEdge, z0) : Math.max(footEdge, z0);
+      }
+      const band = Math.abs(footEdge) - pavOut;
+      if (band < 2.6) continue;
+      const fr = Math.min(1.9, band * 0.5 - 0.5);
+      const fz = rowSgn * (pavOut + band * 0.5);
+      const fx = (slot.x0 + slot.x1) * 0.5;
+      if (nearAny(fx, crossXs, pavOut + fr + 1.0)) continue;
+      pushPlazaFountain(list, fx, fz, fr, -1);
+    }
   }
 
   return list;
@@ -2803,6 +3029,7 @@ function constructStreetBuildings(presetMode, seed) {
   // with the placed buildings (paving N-gon clips around every plinth!)
   if (specs.groundPlan) {
     solids.push(...constructCityGroundNetwork(metaOut, specs.groundPlan, seed));
+    solids.push(...constructCityStreetProps(metaOut, specs.groundPlan, seed));
   }
 
   return { solids, buildingMeta: metaOut };

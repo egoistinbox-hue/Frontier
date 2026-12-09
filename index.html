@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HSV-09 LEVIATHAN — Serpent Mecha Engineering Dossier</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='88'>🐍</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="scene"></canvas>
+  <div id="labels"></div>
+
+  <!-- ═══ TOP BAR ═══ -->
+  <header id="topbar">
+    <div class="tb-left">
+      <div class="hex-mark">
+        <svg viewBox="0 0 64 64" width="40" height="40">
+          <polygon points="32,2 60,17 60,47 32,62 4,47 4,17" fill="none" stroke="#57f2e5" stroke-width="3.4"/>
+          <path d="M14 40 q9 -20 18 -6 q4 6 8 6 q5 0 10 -12" fill="none" stroke="#ffb454" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="46" cy="22" r="3.6" fill="#57f2e5"/>
+        </svg>
+      </div>
+      <div class="tb-titles">
+        <h1>HSV-09 <span>LEVIATHAN</span></h1>
+        <p>Herald-class littoral siege serpent · engineering design dossier · rev 4.2</p>
+      </div>
+    </div>
+    <div class="tb-right">
+      <div class="chip"><i class="dot ok"></i>PWR <b id="chipPwr">87%</b></div>
+      <div class="chip"><i class="dot ok"></i>HULL <b id="chipHull">98%</b></div>
+      <div class="chip amber"><i class="dot warn"></i>SEA STATE <b>6</b></div>
+      <div class="chip ghost">CLEARANCE <b>NSA-K</b></div>
+    </div>
+  </header>
+
+  <!-- ═══ LEFT DOSSIER PANEL ═══ -->
+  <aside id="panel">
+    <nav id="tabs">
+      <button class="tab-btn active" data-tab="design">DESIGN</button>
+      <button class="tab-btn" data-tab="hydraulics">HYDRAULICS</button>
+      <button class="tab-btn" data-tab="grippers">GRIPPERS<br>&amp; FIXTURES</button>
+      <button class="tab-btn" data-tab="structure">STRUCTURE</button>
+      <button class="tab-btn" data-tab="render">RENDER<br>&amp; MOTION</button>
+    </nav>
+    <div id="tab-scroll">
+
+      <!-- ════ DESIGN TAB ════ -->
+      <section class="tab active" id="tab-design">
+        <h2 class="sec-title">01 · Design Overview</h2>
+        <p class="lede">Autonomous deep-littoral siege platform built around a fully articulated serpentine spine.
+        One primary turbine-optic skull, two AKS seeker heads, forty-four load-bearing vertebrae and a
+        420-bar dual-circuit hydraulic nervous system. Surfaced in the reference frame below at free-swim rehearsal, sea state 6.</p>
+
+        <div class="stat-grid">
+          <div class="stat"><label>Length OA</label><b>84.6 <small>m</small></b></div>
+          <div class="stat"><label>Body Ø max</label><b>9.2 <small>m</small></b></div>
+          <div class="stat"><label>Displacement</label><b>1 480 <small>t</small></b></div>
+          <div class="stat"><label>Spine segments</label><b>44 <small>+ TALON</small></b></div>
+          <div class="stat"><label>Propulsion</label><b>2×3.4 <small>MW turbo-elec</small></b></div>
+          <div class="stat"><label>Battery</label><b>44 <small>MWh</small></b></div>
+          <div class="stat"><label>Surface speed</label><b>31 <small>kn</small></b></div>
+          <div class="stat"><label>Endurance</label><b>96 <small>h sprint</small></b></div>
+          <div class="stat"><label>Crew</label><b>3 <small>+ autonomy</small></b></div>
+        </div>
+
+        <h3 class="sub-title">Mission profile</h3>
+        <ul class="spec-list">
+          <li><span>Role</span><span>Littoral bombardment, denial of fleet anchorage, counter-structure breaching</span></li>
+          <li><span>Approach</span><span>Submerged gait at 14 m/s; vertical beachhead rear at 12 m/s ascent</span></li>
+          <li><span>Sensor</span><span>Turbine-optic FLIR, passive flank-array sonar, lidar crown</span></li>
+          <li><span>Armament</span><span>2× LR-90 “Pike” ejector tubes · dazzler/sonic deterrent · mine-plough tail</span></li>
+        </ul>
+
+        <h3 class="sub-title">Head arrangement</h3>
+        <ul class="spec-list">
+          <li><span>Primary skull</span><span>Turbine-optic array, mandible gripper, ram-shaped prow</span></li>
+          <li><span>AKS seeker · port</span><span>Independent EW/FLIR head, jaw-actuated grappler, neck-mounted</span></li>
+          <li><span>AKS seeker · stbd</span><span>Acquisition / laser telemetry head, redundant data-link</span></li>
+        </ul>
+
+        <div class="note"><b>Design intent.</b> Every exposed fitting on the hull is a line-replaceable unit (LRU):
+        pistons, wedge-lock fasteners, shear pins and clevis brackets swap dockside in under 40 minutes per station.</div>
+      </section>
+
+      <!-- ════ HYDRAULICS TAB ════ -->
+      <section class="tab" id="tab-hydraulics">
+        <h2 class="sec-title">02 · Hydraulic Circuit &amp; Telemetry</h2>
+
+        <svg class="diagram" viewBox="0 0 380 236" role="img" aria-label="Dual circuit hydraulic schematic">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#57f2e5"/></marker>
+          </defs>
+          <rect x="8" y="14" width="86" height="46" class="svg-box"/>
+          <text x="51" y="33" class="svg-t" text-anchor="middle">HPU-1/2</text>
+          <text x="51" y="49" class="svg-s" text-anchor="middle">2× axial piston</text>
+          <rect x="8" y="86" width="86" height="34" class="svg-box amber-box"/>
+          <text x="51" y="101" class="svg-t" text-anchor="middle">ACC ×8</text>
+          <text x="51" y="115" class="svg-s" text-anchor="middle">10 L N₂ · 420 bar</text>
+          <rect x="150" y="14" width="86" height="46" class="svg-box"/>
+          <text x="193" y="33" class="svg-t" text-anchor="middle">RV-420 SERVO</text>
+          <text x="193" y="49" class="svg-s" text-anchor="middle">4WRDE-type prop. valve</text>
+          <rect x="150" y="86" width="86" height="34" class="svg-box"/>
+          <text x="193" y="101" class="svg-t" text-anchor="middle">FILTER 6 µm</text>
+          <text x="193" y="115" class="svg-s" text-anchor="middle">βₓ≥1000 · duplex</text>
+          <rect x="288" y="8" width="84" height="28" class="svg-box hot"/>
+          <text x="330" y="25" class="svg-t" text-anchor="middle">LIFT RAMS ×12</text>
+          <rect x="288" y="46" width="84" height="28" class="svg-box hot"/>
+          <text x="330" y="63" class="svg-t" text-anchor="middle">NECK TENDONS</text>
+          <rect x="288" y="84" width="84" height="28" class="svg-box hot"/>
+          <text x="330" y="101" class="svg-t" text-anchor="middle">JAW ACTUATORS</text>
+          <rect x="288" y="122" width="84" height="28" class="svg-box hot"/>
+          <text x="330" y="139" class="svg-t" text-anchor="middle">GRIPPER CLAMPS</text>
+          <rect x="150" y="150" width="222" height="26" class="svg-box tank"/>
+          <text x="261" y="167" class="svg-s" text-anchor="middle">RESERVOIR · 1 900 L phosphate-ester (Fyrquel-type)</text>
+          <line x1="94" y1="37" x2="150" y2="37" class="svg-line" marker-end="url(#arr)"/>
+          <line x1="236" y1="22" x2="288" y2="22" class="svg-line" marker-end="url(#arr)"/>
+          <line x1="236" y1="36" x2="288" y2="60" class="svg-line" marker-end="url(#arr)"/>
+          <line x1="236" y1="46" x2="288" y2="98" class="svg-line" marker-end="url(#arr)"/>
+          <line x1="236" y1="56" x2="288" y2="136" class="svg-line" marker-end="url(#arr)"/>
+          <line x1="51" y1="60" x2="51" y2="86" class="svg-line" marker-end="url(#arr)"/>
+          <line x1="94" y1="103" x2="150" y2="45" class="svg-line" marker-end="url(#arr)"/>
+          <line x1="193" y1="60" x2="193" y2="86" class="svg-line" marker-end="url(#arr)"/>
+          <line x1="330" y1="150" x2="330" y2="176" class="svg-line dim"/>
+          <line x1="193" y1="120" x2="193" y2="150" class="svg-line dim"/>
+          <line x1="51" y1="120" x2="51" y2="150" class="svg-line dim"/>
+          <text x="10" y="215" class="svg-s">PRESSURE RAIL — 420 bar primary · 210 bar secondary (gripper/jaw) · return &lt; 25 bar</text>
+        </svg>
+
+        <div class="telemetry">
+          <div class="tele-row"><div class="tele-head"><span>MAIN LIFT RAMS</span><b id="tvLift">—</b></div><div class="bar"><div class="fill cyan" id="tbLift"></div></div></div>
+          <div class="tele-row"><div class="tele-head"><span>NECK TENDON ACTUATORS</span><b id="tvNeck">—</b></div><div class="bar"><div class="fill amber" id="tbNeck"></div></div></div>
+          <div class="tele-row"><div class="tele-head"><span>JAW ACTUATOR LOOP</span><b id="tvJaw">—</b></div><div class="bar"><div class="fill cyan" id="tbJaw"></div></div></div>
+          <div class="tele-row"><div class="tele-head"><span>GRIPPER CLAMP PRESSURE</span><b id="tvGrip">—</b></div><div class="bar"><div class="fill red" id="tbGrip"></div></div></div>
+          <div class="tele-row"><div class="tele-head"><span>SPINE SEGMENT ΔL (stroke)</span><b id="tvStroke">—</b></div><div class="bar"><div class="fill amber" id="tbStroke"></div></div></div>
+        </div>
+
+        <h3 class="sub-title">Circuit specification</h3>
+        <table class="spec-table">
+          <tr><th>Parameter</th><th>Value</th></tr>
+          <tr><td>Primary rail</td><td>380–420 bar · 96 L/min combined</td></tr>
+          <tr><td>Secondary rail (jaw / grip)</td><td>210 bar · 34 L/min</td></tr>
+          <tr><td>Fluid</td><td>Phosphate-ester, fire-resistant, 6 µm filtered</td></tr>
+          <tr><td>Accumulators</td><td>8× 10 L N₂ bladder, pre-charge 240 bar</td></tr>
+          <tr><td>Line work</td><td>Ø19 4-spiral wire reinforced · 630 bar proof</td></tr>
+          <tr><td>Seal kit</td><td>PTFE + bronze, −40…+135 °C</td></tr>
+          <tr><td>Stroke (main rams)</td><td>±120 mm · 28 Hz servo bandwidth</td></tr>
+          <tr><td>Failure mode</td><td>Fail-frozen with spring-applied joint brakes</td></tr>
+        </table>
+      </section>
+
+      <!-- ════ GRIPPERS & FIXTURES TAB ════ -->
+      <section class="tab" id="tab-grippers">
+        <h2 class="sec-title">03 · Grippers, Fixtures &amp; Fasteners</h2>
+
+        <div class="grip-cards">
+          <div class="grip-card">
+            <svg viewBox="0 0 120 84" class="grip-svg">
+              <path d="M20 8 L56 30 L56 44 L20 66 L30 44 L30 30 Z" fill="none" stroke="#57f2e5" stroke-width="3" stroke-linejoin="round"/>
+              <path d="M100 8 L64 30 L64 44 L100 66 L90 44 L90 30 Z" fill="none" stroke="#57f2e5" stroke-width="3" stroke-linejoin="round"/>
+              <rect x="52" y="28" width="16" height="18" fill="rgba(87,242,229,.15)" stroke="#ffb454" stroke-width="2"/>
+            </svg>
+            <div><b>Mandible gripper “HYDREX-9”</b><span>Self-locking worm drive · 38 t clamp @ 210 bar · 480 mm throat · interchangeable carbide beaks</span></div>
+          </div>
+          <div class="grip-card">
+            <svg viewBox="0 0 120 84" class="grip-svg">
+              <circle cx="60" cy="42" r="26" fill="none" stroke="#ffb454" stroke-width="3" stroke-dasharray="6 5"/>
+              <circle cx="60" cy="42" r="11" fill="none" stroke="#57f2e5" stroke-width="3"/>
+              <circle cx="60" cy="42" r="3.4" fill="#57f2e5"/>
+            </svg>
+            <div><b>Turbine-optic retention fixture</b><span>Tri-lobe bayonet + Nord-Lock wedge pair · 3× M24 Ti Gr.5 · 310 N·m torque-verified</span></div>
+          </div>
+          <div class="grip-card">
+            <svg viewBox="0 0 120 84" class="grip-svg">
+              <rect x="24" y="16" width="72" height="14" fill="none" stroke="#cfd8e3" stroke-width="2.6"/>
+              <rect x="24" y="54" width="72" height="14" fill="none" stroke="#cfd8e3" stroke-width="2.6"/>
+              <path d="M14 23 h10 M14 61 h10 M96 23 h10 M96 61 h10" stroke="#ffb454" stroke-width="4"/>
+            </svg>
+            <div><b>Clevis bracket ASM-7 (piston pin mount)</b><span>42CrMo4, nitrided, TiN-coated bore · Ø30 mm heim joint · PTFE-lined, maintenance-free 5 000 h</span></div>
+          </div>
+        </div>
+
+        <h3 class="sub-title">Fastener &amp; hardware bill of materials</h3>
+        <table class="spec-table bom">
+          <tr><th>Item</th><th>Spec</th><th>Qty</th></tr>
+          <tr><td>M24×3.0 cap screw</td><td>Ti Gr.5 · class 10.9 equiv · dry-film MoS₂</td><td>214</td></tr>
+          <tr><td>M16×2.0 flange bolt</td><td>A4-80 stainless · salt-fog 1 500 h</td><td>388</td></tr>
+          <tr><td>Wedge-lock pair</td><td>Nord-Lock type · all M16/M24 positions</td><td>428</td></tr>
+          <tr><td>Heim joint Ø30</td><td>30 kN axial · PTFE liner · sealed</td><td>156</td></tr>
+          <tr><td>Clevis bracket ASM-7</td><td>42CrMo4 nitrided · bore Ø30 H7</td><td>98</td></tr>
+          <tr><td>Shear pin S-13</td><td>Al-Zn sacrificial · snaps at 9.2 t overload</td><td>64</td></tr>
+          <tr><td>Torque-seal stripe</td><td>Hi-vis witness lacquer · QA tracked</td><td>all</td></tr>
+          <tr><td>P-clamp hydraulic line</td><td>Elastomer-isolated · anti-chafe boot</td><td>240</td></tr>
+        </table>
+
+        <h3 class="sub-title">Fixture notes</h3>
+        <ul class="spec-list">
+          <li><span>Pin retention</span><span>All main-ram pins double-secured: bolt + positive keeper plate; loss of one cannot eject the pin</span></li>
+          <li><span>Expansion</span><span>Floating clevises on every 4th vertebra absorb ±0.4% thermal growth of the 84 m spine</span></li>
+          <li><span>Inspection</span><span>Torque witness stripes + RFID tag per bracket; scan time 3 s per station</span></li>
+        </ul>
+      </section>
+
+      <!-- ════ STRUCTURE TAB ════ -->
+      <section class="tab" id="tab-structure">
+        <h2 class="sec-title">04 · Structure &amp; Survivability</h2>
+
+        <h3 class="sub-title">Armor layer stack (frontal)</h3>
+        <div class="layers">
+          <div class="layer" style="--w:96%"><i>L1</i>NERA composite panel · 60 mm · defeats 127 mm KE</div>
+          <div class="layer" style="--w:78%"><i>L2</i>TiB₂ ceramic-steel lattice · 40 mm · multi-hit</div>
+          <div class="layer" style="--w:61%"><i>L3</i>Ti-6Al-4V honeycomb core · 35 mm · energy bleed</div>
+          <div class="layer" style="--w:44%"><i>L4</i>Spall liner + aramid wrap · 12 mm</div>
+          <div class="layer" style="--w:30%"><i>L5</i>Pressure hull · 28 mm HY-130 equivalent</div>
+        </div>
+
+        <h3 class="sub-title">Material schedule</h3>
+        <table class="spec-table">
+          <tr><th>Zone</th><th>Material</th></tr>
+          <tr><td>Vertebra core</td><td>Ti-6Al-4V forged · HIP’d · ultrasonic A-scan</td></tr>
+          <tr><td>Dorsal armour rib</td><td>Face-hardened RHA 480 · bolted, sacrificial</td></tr>
+          <tr><td>Side plates</td><td>Weathered naval-brass hybrid cladding</td></tr>
+          <tr><td>Spine backbone</td><td>CFRP torsion tube · 240 mm Ø · 9.1 GPa bending</td></tr>
+          <tr><td>Piston barrels</td><td>34CrNiMo6 honed · Ra 0.2 · chrome-free ceramic bore</td></tr>
+          <tr><td>Eye ring / hub</td><td>Inconel 718 · balance G2.5 @ 4 200 rpm</td></tr>
+        </table>
+
+        <h3 class="sub-title">Damage tolerance</h3>
+        <ul class="spec-list">
+          <li><span>Spine</span><span>Survives loss of any 2 adjacent vertebrae; gait degrades to limp mode</span></li>
+          <li><span>Redundancy</span><span>Dual HPU cross-line valve; either side of spine powers full gait</span></li>
+          <li><span>Buoyancy</span><span>Segmented foam cells in 3 bays — stable with one bay flooded</span></li>
+          <li><span>Fire</span><span>Phosphate-ester fluid, self-extinguishing; zero hydrocarbon fuel</span></li>
+        </ul>
+        <div class="note"><b>X-ray mode.</b> Open the RENDER tab and enable <i>X-ray armour</i> to peel the L1/L2 skin
+        and inspect the vertebra lattice, backbone tube and piston routing in the live model.</div>
+      </section>
+
+      <!-- ════ RENDER TAB ════ -->
+      <section class="tab" id="tab-render">
+        <h2 class="sec-title">05 · Render &amp; Motion Lab</h2>
+
+        <h3 class="sub-title">Camera presets</h3>
+        <div class="preset-grid" id="presetGrid">
+          <button data-preset="hero" class="active">HERO</button>
+          <button data-preset="profile">PROFILE</button>
+          <button data-preset="top">TOP</button>
+          <button data-preset="head">HEAD CLOSE-UP</button>
+          <button data-preset="deck">SWELL LEVEL</button>
+          <button data-preset="wake">WAKE QUARTER</button>
+        </div>
+
+        <h3 class="sub-title">Exploded view</h3>
+        <div class="slider-row">
+          <span>ASSEMBLED</span>
+          <input type="range" id="explode" min="0" max="100" value="0">
+          <span>EXPLODED</span>
+        </div>
+        <div class="slider-val"><b id="explodeVal">0%</b> · armour plates, dorsal ribs, eye stack, jaw &amp; fins separate along service axes</div>
+
+        <h3 class="sub-title">Swim motion</h3>
+        <div class="slider-row tight"><span>GAIT RATE</span><input type="range" id="gait" min="20" max="220" value="100"><b class="mono" id="gaitVal">1.00×</b></div>
+        <div class="slider-row tight"><span>SWAY AMP</span><input type="range" id="amp" min="20" max="200" value="110"><b class="mono" id="ampVal">1.10×</b></div>
+
+        <h3 class="sub-title">Visual systems</h3>
+        <div class="toggles">
+          <label class="toggle"><input type="checkbox" id="tglLabels" checked><i></i>Component callouts</label>
+          <label class="toggle"><input type="checkbox" id="tglXray"><i></i>X-ray armour</label>
+          <label class="toggle"><input type="checkbox" id="tglWire"><i></i>Wireframe skin</label>
+          <label class="toggle"><input type="checkbox" id="tglRain" checked><i></i>Rain &amp; storm</label>
+          <label class="toggle"><input type="checkbox" id="tglSpin"><i></i>Slow orbit</label>
+          <label class="toggle"><input type="checkbox" id="tglPause"><i></i>Freeze gait</label>
+        </div>
+        <div class="note"><b>Tip.</b> Drag to orbit · scroll to zoom · right-drag to pan. Toggle X-ray, then drag the
+        exploded slider — fasteners and plate stacks separate cleanly along their pull directions.</div>
+      </section>
+    </div>
+  </aside>
+
+  <div id="hint">DRAG orbit &nbsp;·&nbsp; SCROLL zoom &nbsp;·&nbsp; RIGHT-DRAG pan</div>
+  <div id="loading"><div class="load-ring"></div>BUILDING SPINE…</div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

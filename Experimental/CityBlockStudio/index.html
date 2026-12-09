@@ -1,0 +1,171 @@
+<!doctype html>
+<!--==========================================================================================================================================
+                                                    CITYBLOCKSTUDIO / INDEX.HTML
+===========================================================================================================================================-->
+<!-- Frontier · City Block Studio — procedural war-damaged building generator + blast fracture lab.
+     Stage 1: batch building architecture.  Stage 2: per-building realistic blast fracture.
+     Styled 1:1 in the Experimental Remastered studio UI system. -->
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b0b0b" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <title>City Block Studio — Frontier Experimental</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23161616'/%3E%3Cpath d='M5 25V13l5-4 5 4v12z' fill='%23e8c27a'/%3E%3Cpath d='M17 25V9l5-3 5 3v16z' fill='%23eff4cf' fill-opacity='0.6'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./CityBlockStudio.css?v=20261130d" />
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "./Vendor/three.module.min.js?v=20261130d",
+            "./Engine/GeometryMath.js": "./Engine/GeometryMath.js?v=20261130d",
+            "./Engine/MeshBuilder.js": "./Engine/MeshBuilder.js?v=20261130d",
+            "./Engine/FacadeKit.js": "./Engine/FacadeKit.js?v=20261130d",
+            "./Engine/BuildingGenerator.js": "./Engine/BuildingGenerator.js?v=20261130d",
+            "./Engine/FractureEngine.js": "./Engine/FractureEngine.js?v=20261130d",
+            "./Engine/StageRenderer.js": "./Engine/StageRenderer.js?v=20261130d",
+            "./Engine/CityExporter.js": "./Engine/CityExporter.js?v=20261130d",
+            "./Vendor/OrbitControls.js": "./Vendor/OrbitControls.js?v=20261130d",
+            "./Vendor/GLTFExporter.js": "./Vendor/GLTFExporter.js?v=20261130d",
+            "./Vendor/TextureUtils.js": "./Vendor/TextureUtils.js?v=20261130d"
+        }
+    }
+    </script>
+    <script type="module" src="./CityBlockStudio.js?v=20261130d"></script>
+</head>
+<body>
+    <div id="app">
+        <!-- Top Studio Header -->
+        <header class="app-header">
+            <div class="brand">
+                <span class="brand-mark">frontier<span class="brand-dot">.</span></span>
+                <span class="experimental">CITY BLOCK STUDIO</span>
+            </div>
+
+            <div class="document-dock">
+                <div id="stage-tabs" class="document-tabs" role="tablist" aria-label="Pipeline stage">
+                    <button class="document-tab active" data-stage="buildings" role="tab" aria-selected="true">
+                        <span>1 · Buildings</span><small id="tab-building-count">0</small>
+                    </button>
+                    <button class="document-tab" data-stage="fracture" role="tab" aria-selected="false">
+                        <span>2 · Fracture</span><small id="tab-fragment-count">0</small>
+                    </button>
+                </div>
+            </div>
+
+            <nav class="top-nav" aria-label="Workspace views">
+                <button class="nav-button active" id="nav-batch" type="button">Building Batch</button>
+                <button class="nav-button" id="nav-isolate" type="button">Detail View</button>
+                <button class="nav-button" id="nav-explode" type="button">Blast Preview</button>
+                <a class="nav-button" href="../TerrainWorldEditor/index.html" style="text-decoration:none">Terrain Studio ↗</a>
+            </nav>
+
+            <div class="header-end">
+                <span class="live-engine-tag" id="engine-pill"><i></i><span id="engine-pill-text">IDLE</span></span>
+                <button id="generate-btn" class="button primary" type="button" title="Generate a fresh batch of buildings (G)">Generate Batch</button>
+                <button id="export-btn" class="button export-button" type="button" title="Export the selected building or fractured pieces">Export</button>
+            </div>
+        </header>
+
+        <main class="workspace" id="studio-workspace">
+            <!-- LEFT: Outliner / building list + generation settings -->
+            <aside class="left-panel" id="left-panel">
+                <div class="outliner-heading">
+                    <div>
+                        <h1 id="left-panel-title">Buildings</h1>
+                        <span class="outliner-subtitle" id="outliner-subtitle">No batch generated</span>
+                    </div>
+                    <div class="outliner-heading-actions">
+                        <button id="compact-outliner" class="icon-button" type="button" title="Compact outliner" aria-label="Compact outliner" aria-pressed="false"></button>
+                        <button id="batch-settings-btn" class="icon-button" type="button" title="Batch generation settings" aria-label="Batch settings" aria-expanded="false"></button>
+                    </div>
+                </div>
+
+                <!-- Batch generation controls -->
+                <div class="panel-scroll" id="outliner-scroll">
+                    <div class="property-group" id="batch-group">
+                        <details open>
+                            <summary><span class="section-glyph"></span>Batch Generator<span class="section-badge">Stage 1</span></summary>
+                            <div class="group-body" id="batch-controls"></div>
+                        </details>
+                    </div>
+
+                    <div class="list-heading">
+                        <span id="building-list-title">Generated architecture</span>
+                        <span class="list-count" id="building-list-count">0</span>
+                    </div>
+                    <div id="building-list" class="item-list" role="listbox" aria-label="Generated buildings"></div>
+
+                    <div class="list-heading" id="fragment-heading" hidden>
+                        <span>Fractured pieces</span>
+                        <span class="list-count" id="fragment-list-count">0</span>
+                    </div>
+                    <div id="fragment-list" class="item-list compact" role="listbox" aria-label="Fractured fragments" hidden></div>
+                </div>
+            </aside>
+
+            <!-- CENTER: 3D Stage -->
+            <section class="stage-panel" id="stage-panel">
+                <div class="stage-canvas-host" id="stage-host">
+                    <canvas id="stage-canvas"></canvas>
+                    <div class="stage-hud" id="stage-hud">
+                        <div class="hud-row" id="hud-title">City Block Studio</div>
+                        <div class="hud-row muted" id="hud-subtitle">Generate a batch to begin</div>
+                    </div>
+                    <div class="stage-toolrail" role="toolbar" aria-label="Stage tools">
+                        <button class="icon-button" id="tool-orbit" type="button" title="Orbit camera (O)" aria-pressed="true"></button>
+                        <button class="icon-button" id="tool-focus" type="button" title="Focus selection (F)" aria-label="Focus selection"></button>
+                        <button class="icon-button" id="tool-grid" type="button" title="Toggle ground grid" aria-pressed="true"></button>
+                        <button class="icon-button" id="tool-wire" type="button" title="Toggle edge overlay" aria-pressed="false"></button>
+                        <button class="icon-button" id="tool-shot" type="button" title="Save a stage screenshot (PNG)" aria-label="Screenshot"></button>
+                    </div>
+                    <div class="stage-footer" id="stage-footer">
+                        <span id="footer-stats">—</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- RIGHT: Contextual inspector -->
+            <aside class="right-panel" id="right-panel">
+                <div class="inspector-heading">
+                    <div>
+                        <h1 id="inspector-title">Inspector</h1>
+                        <span class="outliner-subtitle" id="inspector-subtitle">Nothing selected</span>
+                    </div>
+                </div>
+                <div class="panel-scroll" id="inspector-scroll"></div>
+            </aside>
+        </main>
+
+        <!-- Bottom stage dock: fracture timeline + controls -->
+        <footer class="stage-dock" id="stage-dock">
+            <div class="dock-section dock-left">
+                <span class="dock-label">Fracture</span>
+                <button id="fracture-btn" class="button primary small" type="button" title="Fracture the selected building (X)">Fracture Selected</button>
+                <button id="fracture-all-btn" class="button small" type="button" title="Fracture every building in the batch">Fracture Batch</button>
+                <select id="fracture-preset" class="dock-select" title="Blast model">
+                    <option value="artillery">Artillery near-miss</option>
+                    <option value="aerialBomb" selected>Aerial bomb (500 kg)</option>
+                    <option value="demolition">Controlled demolition</option>
+                    <option value="shear">Shear / progressive collapse</option>
+                    <option value="shatter">Catastrophic shatter</option>
+                </select>
+            </div>
+            <div class="dock-section dock-center">
+                <button id="play-btn" class="icon-button round" type="button" title="Play / pause blast preview (Space)" aria-pressed="false"></button>
+                <input id="timeline" class="timeline" type="range" min="0" max="1000" value="0" step="1" aria-label="Blast timeline" />
+                <span class="dock-readout" id="timeline-readout">t = 0.00 s</span>
+            </div>
+            <div class="dock-section dock-right">
+                <label class="dock-toggle"><input type="checkbox" id="toggle-trails" /> Flight arcs</label>
+                <label class="dock-toggle"><input type="checkbox" id="toggle-ghost" checked /> Ghost shell</label>
+                <label class="dock-toggle"><input type="checkbox" id="toggle-debris" checked /> Debris landing</label>
+            </div>
+        </footer>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

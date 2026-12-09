@@ -36,12 +36,12 @@ void VehicleTyreFluidCoupling::ConfigureTyreFluidStepSettings() noexcept
 {
     StepSettings_ = {};
     StepSettings_.Boundary             = FluidBoundaryOrdinal::InfiniteFloor;
-    StepSettings_.Dissipation          = 0.988f; // Natural lingering rubber smoke trail (rises & vents cleanly through open sky)
-    StepSettings_.VelocityDissipation  = 0.984f; // Essential momentum decay so vortices settle smoothly after drifting stops
-    StepSettings_.Buoyancy             = 11.20f; // Genuine Boussinesq thermal convection so warm rubber smoke billows upward
-    StepSettings_.Gravity              = 0.030f; // Keeps cool heavy vapour grounded briefly at contact before buoyant lift dominates
+    StepSettings_.Dissipation          = 0.977f; // Rich 3s rising vapour plume that fades smoothly to zero before sleep
+    StepSettings_.VelocityDissipation  = 0.983f; // Smooth aerodynamic drag so drift smoke slows relative to air and rises cleanly
+    StepSettings_.Buoyancy             = 28.50f; // Strong clean Boussinesq thermal convection so drift & burnout plumes rise naturally
+    StepSettings_.Gravity              = 0.016f; // Keeps cool fringe vapour grounded briefly before hot convective cores surge upward
     StepSettings_.AmbientTemperature   = 0.0f;
-    StepSettings_.Cooling              = 0.30f;  // Sustains thermal buoyancy across 3+ seconds of rising drift wake
+    StepSettings_.Cooling              = 0.20f;  // Sustains thermal buoyancy across 4.0+ seconds of rising drift wake
     StepSettings_.Combustion           = 1.65f;  // Volatile rubber fuel ignites into hot buoyant flames
     StepSettings_.Expansion            = 0.85f;  // Thermal expansion pressure impulse in burning rubber
     StepSettings_.FireThreshold        = 1.15f;
@@ -60,10 +60,11 @@ bool VehicleTyreFluidCoupling::Initialize(
     Config_ = config;
     ConfigureTyreFluidStepSettings();
 
-    const float halfHeightY = static_cast<float>(Config_.GridCells[1]) * Config_.CellSizeMeters * 0.5f;
+    const float halfHeightY    = static_cast<float>(Config_.GridCells[1]) * Config_.CellSizeMeters * 0.5f;
+    const float initialGroundZ = std::max(0.0f, initialVehiclePosZUp[2] - 0.45f);
     const std::array<float, 3> initialCentreYUp {
         initialVehiclePosZUp[0],
-        initialVehiclePosZUp[2] + halfHeightY - Config_.CellSizeMeters * 0.5f,
+        initialGroundZ + halfHeightY,
         -initialVehiclePosZUp[1]
     };
 
@@ -166,11 +167,12 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
     ActiveColliderCount_ = 0u;
     if (Config_.EnableChassisColliders)
     {
-        ActiveChassisBox_.CentreMeters = WorldZUpToFluidYUp(chassisPosZUp + upWorldZUp * 0.40f);
+        // Keep wheel wells (|lateral| > 0.58 m) open fluid cells so burnout smoke wraps freely around spinning tyres!
+        ActiveChassisBox_.CentreMeters = WorldZUpToFluidYUp(chassisPosZUp + upWorldZUp * 0.56f);
         ActiveChassisBox_.Axes = {
             WorldZUpToFluidYUp(fwdWorldZUp), WorldZUpToFluidYUp(leftWorldZUp), WorldZUpToFluidYUp(upWorldZUp)
         };
-        ActiveChassisBox_.HalfExtentMeters = { 2.15f, 0.78f, 0.48f };
+        ActiveChassisBox_.HalfExtentMeters = { 1.88f, 0.58f, 0.38f };
         ActiveColliderCount_ = 1u;
     }
 
@@ -183,11 +185,22 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
             1.95f);
     }
 
-    // 2. Relocate the infinite rolling world-space volume by exact whole-cell integer shifts (keeps smoke anchored in world!)
+    // 2. Relocate the infinite rolling world-space volume by exact whole-cell integer shifts, anchored vertically on
+    //    local tarmac contact height (NOT chassis CoM +0.45m!) so cell Y=0 captures the bottom tyre contact fling!
+    float groundFloorZ  = std::max(0.0f, chassisPosZUp.Z - 0.45f);
+    bool  foundContactZ = false;
+    for (uint32_t i = 0u; i < 4u; ++i)
+    {
+        if (corners[i].InContact && std::fabs(corners[i].ContactPointWorldM.Z - chassisPosZUp.Z) < 1.6f)
+        {
+            groundFloorZ  = foundContactZ ? std::min(groundFloorZ, corners[i].ContactPointWorldM.Z) : corners[i].ContactPointWorldM.Z;
+            foundContactZ = true;
+        }
+    }
     const float halfHeightY = static_cast<float>(Config_.GridCells[1]) * Config_.CellSizeMeters * 0.5f;
     const std::array<float, 3> targetCentreYUp {
         chassisPosZUp.X,
-        chassisPosZUp.Z + halfHeightY - Config_.CellSizeMeters * 0.5f,
+        groundFloorZ + halfHeightY,
         -chassisPosZUp.Y
     };
     const FluidColliderBox* ChassisBox = InspectChassisBox();
@@ -318,23 +331,46 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
         const float contactToAxleDz = w.ContactPointWorldM.Z - axleWorldZUp.Z;
         const float contactToAxleDistSq = contactToAxleDx * contactToAxleDx + contactToAxleDy * contactToAxleDy + contactToAxleDz * contactToAxleDz;
         const bool  validLocalContact   = w.InContact && (AxleOffsetSquared < 1.0e-8f || contactToAxleDistSq <= (1.45f * 1.45f));
-        const Mathematics::Axis3D emitPosZUp = validLocalContact
-            ? (w.ContactPointWorldM + Mathematics::Axis3D{ 0.0f, 0.0f, 0.14f })
-            : (axleWorldZUp - upWorldZUp * 0.20f);
 
-        // Tread fling momentum (0.35 of surface speed, capped at 9 m/s) rearward along tread + wheel-arch outwash + spin lift
+        // Tread fling momentum rearward along tread + wheel-arch outwash + spin lift
         const float estRadiusM    = 0.34f;
         const float surfaceSpeed  = w.AngularVelocityRadS * estRadiusM;
-        const float CarriedSpeed = chassisLinearVelZUp.X * wheelHeadingZUp.X +
+        const float CarriedSpeed  = chassisLinearVelZUp.X * wheelHeadingZUp.X +
             chassisLinearVelZUp.Y * wheelHeadingZUp.Y + chassisLinearVelZUp.Z * wheelHeadingZUp.Z;
         const float treadFlingMps = std::clamp((surfaceSpeed - CarriedSpeed) * 0.35f, -9.0f, 9.0f);
         const Mathematics::Axis3D slipVelZUp = w.GroundSlipVelocityWorldMps;
-        const float spinPhase     = static_cast<float>(SimClockSeconds_) *
-            (9.5f + std::min(std::fabs(w.AngularVelocityRadS) * 0.24f, 18.0f)) + static_cast<float>(i) * 1.57f;
-        const float wheelLiftMps  = std::clamp(std::fabs(w.AngularVelocityRadS) * 0.082f, 0.95f, 4.40f) +
-            smokeFlux * 0.60f + fireLevel * 2.50f + 0.45f * std::sin(spinPhase);
-        const float outwashMps    = (1.10f + smokeFlux * 0.80f + std::min(std::fabs(lateralSlipMps) * 0.16f, 2.00f)) *
-            (0.85f + 0.28f * std::cos(spinPhase * 0.83f));
+
+        // Distinguish low-speed high-wheelspin burnout (smoke wraps & rotates around wheel first, then rises!)
+        // from high-speed drift (smoke vents cleanly out of wheel arch and rises naturally upward!).
+        const float chassisGroundSpeedMps = std::sqrt(
+            chassisLinearVelZUp.X * chassisLinearVelZUp.X + chassisLinearVelZUp.Y * chassisLinearVelZUp.Y);
+        const float rimSpeedMps       = std::fabs(surfaceSpeed);
+        const float burnoutSpinRatio  = std::clamp((rimSpeedMps - chassisGroundSpeedMps * 0.85f) / 6.0f, 0.0f, 1.0f) *
+            std::clamp(1.0f - (chassisGroundSpeedMps - 5.5f) / 10.5f, 0.0f, 1.0f);
+
+        // During burnout, release at Z=+0.14m right off the contact patch so bottom wheel-wrap rotation is captured;
+        // during fast drift, vent at Z=+0.38m out of the wheel arch so ambient air entrains freely underneath the
+        // capsule without impermeable-floor pressure suction pinning the smoke sheet to the road!
+        const float driftHeightBoostM = 0.24f * (1.0f - burnoutSpinRatio) * std::clamp(chassisGroundSpeedMps / 10.0f, 0.0f, 1.0f);
+        const Mathematics::Axis3D emitPosZUp = validLocalContact
+            ? (w.ContactPointWorldM + Mathematics::Axis3D{ 0.0f, 0.0f, 0.14f + driftHeightBoostM })
+            : (axleWorldZUp - upWorldZUp * (0.20f - 0.5f * driftHeightBoostM));
+
+        // 3-frequency Golden-ratio irrational modulation so no two emitted puffs share a periodic shape!
+        const float chaosTime   = static_cast<float>(SimClockSeconds_);
+        const float wheelSeed   = static_cast<float>(i);
+        const float chaoticShed = 0.46f * std::sin(chaosTime * 2.71f + wheelSeed * 2.399f)
+            + 0.33f * std::sin(chaosTime * 6.13f + wheelSeed * 4.188f)
+            + 0.21f * std::sin(chaosTime * 11.47f + wheelSeed * 1.131f);
+
+        // During burnout, keep initial ground lift modest (0.48..0.85 m/s) so smoke wraps around the spinning tyre first;
+        // during drift, strong wheel-arch suction + convective lift (3.8..7.8 m/s) lofts smoke immediately into rising clouds!
+        const float driftLiftMps   = 3.85f + smokeFlux * 1.45f + std::min(chassisGroundSpeedMps * 0.14f, 2.85f);
+        const float burnoutLiftMps = 0.48f + smokeFlux * 0.30f;
+        const float wheelLiftMps   = (driftLiftMps * (1.0f - burnoutSpinRatio) + burnoutLiftMps * burnoutSpinRatio)
+            + fireLevel * 2.10f + 0.65f * chaoticShed * (1.0f - 0.55f * burnoutSpinRatio);
+        const float outwashMps     = (1.05f + smokeFlux * 0.70f + std::min(std::fabs(lateralSlipMps) * 0.16f, 1.85f)) *
+            (1.0f + 0.26f * chaoticShed) * (1.0f - 0.30f * burnoutSpinRatio);
 
         Mathematics::Axis3D ejectVelZUp {
             chassisLinearVelZUp.X * 0.28f - wheelHeadingZUp.X * treadFlingMps - slipVelZUp.X * 0.30f + outwardZUp.X * outwashMps,
@@ -356,13 +392,13 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
         const float tempExcessNorm = std::clamp(Emission.HeatAboveAmbientKelvin / 420.0f, 0.0f, 1.0f);
         const float fluidTemp      = isBurning
             ? (3.85f + fireLevel * (Config_.FireTempGain * 0.36f))
-            : (0.58f + tempExcessNorm * 0.14f);
+            : (0.60f + tempExcessNorm * 0.13f);
         const float fluidFuel      = isBurning
             ? std::clamp(fuelFlux * (Config_.FireFuelGain * 0.50f) + fireLevel * 3.20f, 0.85f, 7.80f)
             : 0.0f;
         const float totalDensity   = std::clamp(smokeFlux * Config_.SmokeGain + fireLevel * 3.8f, 0.0f, 18.0f);
         const float archShare      = (Config_.WheelArchPlumeShare > 0.01f && isSmoking)
-            ? std::clamp(Config_.WheelArchPlumeShare, 0.0f, 0.45f)
+            ? std::clamp(Config_.WheelArchPlumeShare + 0.10f * burnoutSpinRatio, 0.0f, 0.48f)
             : 0.0f;
 
         const std::array<float, 3> currEmitYUp = WorldZUpToFluidYUp(emitPosZUp);
@@ -373,13 +409,16 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
         src.Enabled        = true;
         src.Shape          = ReleaseSourceShapeOrdinal::Sphere;
         src.PositionMeters = currEmitYUp;
-        src.RadiusMeters   = std::clamp(0.44f + smokeFlux * 0.10f + fireLevel * 0.14f, 0.40f, 0.76f);
+        src.RadiusMeters   = std::clamp(
+            (0.45f + smokeFlux * 0.10f + fireLevel * 0.14f) * (1.0f + 0.15f * chaoticShed),
+            0.38f,
+            0.78f);
         src.VelocityMps    = WorldZUpToFluidYUp(ejectVelZUp);
         src.Orientation    = { 0.0f, 1.0f, 0.0f };
         src.Density        = totalDensity; // Transfer the arch share only when a secondary slot is available
         src.Temperature    = fluidTemp;
         src.Fuel           = fluidFuel;
-        src.Jitter         = 0.42f + fireLevel * 0.25f;
+        src.Jitter         = std::clamp(0.36f + 0.12f * chaoticShed + fireLevel * 0.22f, 0.20f, 0.85f);
         src.PulseSeconds   = (BlowoutBurstTimer_[i] > 0.0f) ? 0.12f : 0.0f;
         src.EnvelopeWeight = 1.0f;
 
@@ -442,22 +481,33 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
             });
         }
 
-        // Queue secondary wheel-arch rising plume (VehicleHmiPrototype: bills out from top/side of fender!)
+        // Queue secondary wheel-arch plume: during burnout, completes the top-of-tyre forward rotation loop (+wheelHeading)
+        // before buoyancy lifts the rotating column upward; during drift, vents cleanly upward out of the fender!
         if (archShare > 0.01f && pendingArchCount < 4u)
         {
-            PendingArchPlume& arch = pendingArches[pendingArchCount++];
-            arch.CornerIdx = i;
-            arch.PrimarySourceIndex = ActiveSourceCount_ - 1u;
-            arch.Strength  = smokeFlux;
-            arch.PosZUp    = axleWorldZUp + upWorldZUp * (0.56f * estRadiusM) + outwardZUp * (0.40f * estRadiusM);
-            arch.VelZUp    = {
-                chassisLinearVelZUp.X * 0.30f + outwardZUp.X * (1.75f + smokeFlux * 0.95f),
-                chassisLinearVelZUp.Y * 0.30f + outwardZUp.Y * (1.75f + smokeFlux * 0.95f),
-                2.55f + smokeFlux * 1.25f + fireLevel * 2.1f
+            const float spinDirSign       = (w.AngularVelocityRadS >= 0.0f) ? 1.0f : -1.0f;
+            const float archTangentialMps = spinDirSign * std::min(rimSpeedMps * 0.34f, 5.4f) * burnoutSpinRatio;
+            PendingArchPlume& arch        = pendingArches[pendingArchCount++];
+            arch.CornerIdx                = i;
+            arch.PrimarySourceIndex       = ActiveSourceCount_ - 1u;
+            arch.Strength                 = smokeFlux * (1.0f + 0.25f * burnoutSpinRatio) * ((i >= 2u) ? 1.35f : 1.0f);
+            arch.PosZUp = axleWorldZUp
+                - wheelHeadingZUp * (0.20f * burnoutSpinRatio)
+                + upWorldZUp * (0.72f * estRadiusM)
+                + outwardZUp * (0.34f * estRadiusM);
+            const float archUpMps = (3.45f + smokeFlux * 1.35f + std::min(chassisGroundSpeedMps * 0.11f, 2.25f)) * (1.0f - burnoutSpinRatio)
+                + (2.15f + smokeFlux * 0.95f) * burnoutSpinRatio + fireLevel * 2.0f + 0.45f * chaoticShed;
+            arch.VelZUp = {
+                chassisLinearVelZUp.X * 0.28f + wheelHeadingZUp.X * archTangentialMps + outwardZUp.X * (1.25f + smokeFlux * 0.70f),
+                chassisLinearVelZUp.Y * 0.28f + wheelHeadingZUp.Y * archTangentialMps + outwardZUp.Y * (1.25f + smokeFlux * 0.70f),
+                archUpMps
             };
-            arch.Density   = totalDensity * archShare;
-            arch.Temp      = isBurning ? (fluidTemp * 0.55f) : (fluidTemp * 0.92f);
-            arch.RadiusM   = std::clamp(0.42f + smokeFlux * 0.08f, 0.38f, 0.64f);
+            arch.Density = totalDensity * archShare;
+            arch.Temp    = isBurning ? (fluidTemp * 0.58f) : (fluidTemp * 0.96f);
+            arch.RadiusM = std::clamp(
+                (0.45f + smokeFlux * 0.09f) * (1.0f - 0.16f * chaoticShed),
+                0.36f,
+                0.68f);
         }
         else
         {
@@ -496,7 +546,7 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
             s.Density        = arch.Density;
             s.Temperature    = arch.Temp;
             s.Fuel           = 0.0f;
-            s.Jitter         = 0.34f;
+            s.Jitter         = 0.28f;
             s.EnvelopeWeight = 1.0f;
 
             if (ArchEmitStreakActive_[arch.CornerIdx])
@@ -546,7 +596,7 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
         wake.EnvelopeWeight = 1.0f;
     }
 
-    // 4B. Build live 3D rotational wheel-spin vortices + divergence-free 2-octave curl-noise plume turbulence +
+    // 4B. Build live 3D rotational wheel-spin vortices + gentle high-plume atmospheric drift +
     //     rear low-pressure aerodynamic upwash (decays smoothly to 0 once emission stops so idle dissipation stays clean!)
     ActiveForceCount_ = 0u;
     if (activeSmokeWheels > 0u || activeFireWheels > 0u)
@@ -570,7 +620,9 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
     {
         constexpr float kGasMask = static_cast<float>(static_cast<uint32_t>(ForceFields::ForceTargetChannelBits::Gas));
 
-        // Per-wheel rotational tyre-spin + centrifugal outwash vortex (ForceModelOrdinal::Orbit = 10)
+        // Per-wheel rotational tyre-spin orbital shear (ForceModelOrdinal::Orbit = 10):
+        // During burnout (wheelRimMps >> speedMps), positive rimCapture (+0.20) wraps smoke tightly around the spinning
+        // rear wheel (bottom backward -> rear upward -> top forward) before thermal buoyancy lifts the column skyward!
         if (activeSmokeWheels > 0u || activeFireWheels > 0u)
         {
             for (uint32_t i = 0u; i < 4u && ActiveForceCount_ < ActiveForceRecords_.size(); ++i)
@@ -592,16 +644,21 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
                     : (chassisPosZUp + PhysicsSpace::RigidBodyDynamics::RotateByQuaternion(chassisOrientZUp, w.WheelHubLocalMeters));
                 const std::array<float, 3> axleYUp     = WorldZUpToFluidYUp(axleWorldZUp);
                 const std::array<float, 3> spinAxisYUp = WorldZUpToFluidYUp(spinAxisZUp);
-                const float spinStrength = std::clamp(absOmega * 0.34f * 1.15f, 2.5f, 16.5f) * TurbulenceEnvelope_;
+                const float wheelRimMps       = absOmega * 0.34f;
+                const float wheelBurnoutRatio = std::clamp((wheelRimMps - speedMps * 0.85f) / 6.0f, 0.0f, 1.0f) *
+                    std::clamp(1.0f - (speedMps - 5.5f) / 10.5f, 0.0f, 1.0f);
+                const float spinStrength = std::clamp(wheelRimMps * (0.08f + 1.65f * wheelBurnoutRatio), 1.4f, 22.0f) * TurbulenceEnvelope_;
+                const float spinRadiusM  = 0.84f + 0.48f * wheelBurnoutRatio;
+                const float rimCapture   = 0.20f * wheelBurnoutRatio - 0.04f * (1.0f - wheelBurnoutRatio);
 
                 ActiveForceRecords_[ActiveForceCount_++] = ForceFields::ForceModelGpuRecord{
-                    { axleYUp[0], axleYUp[1], axleYUp[2], 1.05f },
+                    { axleYUp[0], axleYUp[1], axleYUp[2], spinRadiusM },
                     { spinAxisYUp[0], spinAxisYUp[1], spinAxisYUp[2], spinStrength },
                     {
                         static_cast<float>(static_cast<uint32_t>(ForceFields::ForceModelOrdinal::Orbit)),
                         static_cast<float>(static_cast<uint32_t>(ForceFields::ForceFalloffOrdinal::SmoothStep)),
                         0.0f,
-                        -0.28f // Centrifugal outward fling from spinning tyre tread
+                        rimCapture
                     },
                     { 0.0f, 0.0f, kGasMask, 1.0f }
                 };
@@ -612,66 +669,68 @@ void VehicleTyreFluidCoupling::StepFromVehicleCorners(
             ? Mathematics::Axis3D{ -chassisLinearVelZUp.X / speedMps, -chassisLinearVelZUp.Y / speedMps, 0.0f }
             : (fwdWorldZUp * -1.0f);
 
-        // Macro 3D divergence-free CurlNoise billow field (~1.85 m rolling clouds in rising wake)
+        // Gentle high-altitude atmospheric breeze (6x softer than before so rising drift smoke never contorts into weird noise shapes!)
         if (ActiveForceCount_ < ActiveForceRecords_.size())
         {
             const Mathematics::Axis3D macroCentreZUp = chassisPosZUp +
-                trailBackZUp * std::clamp(speedMps * 0.24f, 0.5f, 3.8f) +
-                Mathematics::Axis3D{ 0.0f, 0.0f, 1.45f };
+                trailBackZUp * std::clamp(speedMps * 0.28f, 0.8f, 4.5f) +
+                Mathematics::Axis3D{ 0.0f, 0.0f, 2.35f };
             const std::array<float, 3> macroYUp = WorldZUpToFluidYUp(macroCentreZUp);
             ActiveForceRecords_[ActiveForceCount_++] = ForceFields::ForceModelGpuRecord{
-                { macroYUp[0], macroYUp[1], macroYUp[2], 10.5f },
-                { 0.0f, 1.0f, 0.0f, 28.0f * TurbulenceEnvelope_ },
-                {
-                    static_cast<float>(static_cast<uint32_t>(ForceFields::ForceModelOrdinal::CurlNoiseTurbulence)),
-                    static_cast<float>(static_cast<uint32_t>(ForceFields::ForceFalloffOrdinal::Plateau)),
-                    0.56f,
-                    1.65f
-                },
-                { 0.0f, 0.0f, kGasMask, 1.0f }
-            };
-        }
-
-        // Meso 3D divergence-free CurlNoise shear field (~0.72 m crisp eddies tearing smooth ribbons apart)
-        if (ActiveForceCount_ < ActiveForceRecords_.size())
-        {
-            const Mathematics::Axis3D mesoCentreZUp = chassisPosZUp +
-                trailBackZUp * 0.95f +
-                Mathematics::Axis3D{ 0.0f, 0.0f, 0.85f };
-            const std::array<float, 3> mesoYUp = WorldZUpToFluidYUp(mesoCentreZUp);
-            ActiveForceRecords_[ActiveForceCount_++] = ForceFields::ForceModelGpuRecord{
-                { mesoYUp[0], mesoYUp[1], mesoYUp[2], 7.5f },
-                { 0.0f, 1.0f, 0.0f, 22.0f * TurbulenceEnvelope_ },
+                { macroYUp[0], macroYUp[1], macroYUp[2], 11.5f },
+                { 0.0f, 1.0f, 0.0f, 4.6f * TurbulenceEnvelope_ },
                 {
                     static_cast<float>(static_cast<uint32_t>(ForceFields::ForceModelOrdinal::CurlNoiseTurbulence)),
                     static_cast<float>(static_cast<uint32_t>(ForceFields::ForceFalloffOrdinal::SmoothStep)),
-                    1.42f,
-                    2.60f
+                    0.24f,
+                    0.85f
                 },
                 { 0.0f, 0.0f, kGasMask, 1.0f }
             };
         }
 
-        // Rear spoiler / Kammback low-pressure aerodynamic upwash vortex when moving
+        // Subtle mid-plume shear breakup (softly varies older rising cloud tops without periodic lattice corkscrews)
+        if (ActiveForceCount_ < ActiveForceRecords_.size())
+        {
+            const Mathematics::Axis3D mesoCentreZUp = chassisPosZUp +
+                trailBackZUp * std::clamp(speedMps * 0.18f, 0.6f, 3.0f) +
+                Mathematics::Axis3D{ 0.0f, 0.0f, 1.65f };
+            const std::array<float, 3> mesoYUp = WorldZUpToFluidYUp(mesoCentreZUp);
+            ActiveForceRecords_[ActiveForceCount_++] = ForceFields::ForceModelGpuRecord{
+                { mesoYUp[0], mesoYUp[1], mesoYUp[2], 8.0f },
+                { 0.0f, 1.0f, 0.0f, 3.1f * TurbulenceEnvelope_ },
+                {
+                    static_cast<float>(static_cast<uint32_t>(ForceFields::ForceModelOrdinal::CurlNoiseTurbulence)),
+                    static_cast<float>(static_cast<uint32_t>(ForceFields::ForceFalloffOrdinal::SmoothStep)),
+                    0.58f,
+                    1.25f
+                },
+                { 0.0f, 0.0f, kGasMask, 1.0f }
+            };
+        }
+
+        // Rear spoiler / Kammback low-pressure aerodynamic upward suction + gusting convective lift when moving!
+        // Uses pure upward DirectionalWind (+Y) with 0.48 multi-octave ValueNoise gusts so drift smoke rises naturally
+        // behind the car in varied organic billows without artificial tornado twisting!
         if (speedMps > 2.5f && ActiveForceCount_ < ActiveForceRecords_.size())
         {
-            const Mathematics::Axis3D wakeVortexZUp = chassisPosZUp +
-                trailBackZUp * 2.30f +
-                Mathematics::Axis3D{ 0.0f, 0.0f, 1.05f };
-            const std::array<float, 3> wakeYUp = WorldZUpToFluidYUp(wakeVortexZUp);
+            const Mathematics::Axis3D wakeUpdraftZUp = chassisPosZUp +
+                trailBackZUp * std::clamp(speedMps * 0.16f, 1.2f, 3.6f) +
+                Mathematics::Axis3D{ 0.0f, 0.0f, 0.85f };
+            const std::array<float, 3> wakeYUp = WorldZUpToFluidYUp(wakeUpdraftZUp);
             ActiveForceRecords_[ActiveForceCount_++] = ForceFields::ForceModelGpuRecord{
-                { wakeYUp[0], wakeYUp[1], wakeYUp[2], 5.0f },
+                { wakeYUp[0], wakeYUp[1], wakeYUp[2], 7.8f },
                 {
                     0.0f,
                     1.0f,
                     0.0f,
-                    std::clamp(speedMps * 0.36f, 1.4f, 5.5f) * TurbulenceEnvelope_
+                    std::clamp(speedMps * 1.12f, 3.5f, 18.5f) * TurbulenceEnvelope_
                 },
                 {
-                    static_cast<float>(static_cast<uint32_t>(ForceFields::ForceModelOrdinal::RotationalColumn)),
+                    static_cast<float>(static_cast<uint32_t>(ForceFields::ForceModelOrdinal::DirectionalWind)),
                     static_cast<float>(static_cast<uint32_t>(ForceFields::ForceFalloffOrdinal::SmoothStep)),
-                    0.24f,
-                    std::clamp(speedMps * 0.56f, 1.8f, 6.8f) * TurbulenceEnvelope_
+                    1.20f,
+                    0.62f
                 },
                 { 0.0f, 0.0f, kGasMask, 1.0f }
             };

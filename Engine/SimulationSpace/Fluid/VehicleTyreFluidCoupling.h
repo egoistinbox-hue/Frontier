@@ -65,14 +65,14 @@ struct VehicleTyreFluidConfiguration
             Cfg.GridCells            = { 80u, 32u, 80u }; // 17.6m x 7.04m x 17.6m (~16.3 MB fixed VRAM)
             Cfg.PressureIterations   = 8u;
             Cfg.UseMacCormack        = false;
-            Cfg.VorticityConfinement = 2.65f;
+            Cfg.VorticityConfinement = 2.85f;
         }
         else
         {
             Cfg.GridCells            = { 96u, 36u, 96u }; // 21.1m x 7.92m x 21.1m (~26.5 MB fixed VRAM)
             Cfg.PressureIterations   = 10u;
             Cfg.UseMacCormack        = true;
-            Cfg.VorticityConfinement = 2.85f;
+            Cfg.VorticityConfinement = 3.10f;
         }
         return Cfg;
     }

@@ -1772,7 +1772,7 @@ int main(int ArgumentCount, char** ArgumentVector)
                     OverlayReq.AmbientSkyColor    = { Scene.SkyRadiance.R, Scene.SkyRadiance.G, Scene.SkyRadiance.B };
                     OverlayReq.FireLightStrength  = 2.40f;
                     OverlayReq.FluidRaymarchSteps = 56.0f;
-                    OverlayReq.FluidDetailStrength  = 0.76f;
+                    OverlayReq.FluidDetailStrength  = 0.68f;
                     OverlayReq.FluidDetailFrequency = 0.48f;
                     OverlayReq.FluidMultiScatterGain = 0.82f;
 

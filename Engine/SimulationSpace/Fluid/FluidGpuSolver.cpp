@@ -173,8 +173,9 @@ float EvaluateReleaseSourceMaskCpu(
     else if (shape == static_cast<int32_t>(ReleaseSourceShapeOrdinal::SweptCapsule))
     {
         const float segLen2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        const float proj    = rx * d[0] + ry * d[1] + rz * d[2];
         const float tSeg = (segLen2 > 1.0e-6f)
-            ? Frontier::Mathematics::ClampScalar((rx * d[0] + ry * d[1] + rz * d[2]) / segLen2, 0.0f, 1.0f)
+            ? Frontier::Mathematics::ClampScalar(proj / segLen2, 0.0f, 1.0f)
             : 0.0f;
         const float dx = rx - d[0] * tSeg;
         const float dy = ry - d[1] * tSeg;
@@ -184,16 +185,25 @@ float EvaluateReleaseSourceMaskCpu(
         float wobble = 0.0f;
         if (jit > 0.0f)
         {
-            const float wScale = 1.35f / radius;
-            const float tNow   = uniforms.InjectTiming[3];
-            const float wn     = Frontier::SimulationSpace::ForceFields::ValueNoise({
-                worldPos[0] * wScale + tNow * 1.3f,
-                worldPos[1] * wScale - tNow * 1.7f,
-                worldPos[2] * wScale
+            const float wScale  = 0.95f / radius;
+            const float tNow    = uniforms.InjectTiming[3];
+            const float srcSeed = static_cast<float>(sourceIndex) * 17.13f;
+            const float wn      = Frontier::SimulationSpace::ForceFields::ValueNoise({
+                worldPos[0] * wScale + srcSeed + tNow * 0.83f,
+                worldPos[1] * wScale - tNow * 1.19f,
+                worldPos[2] * wScale + srcSeed * 0.61f
             });
-            wobble = (wn - 0.5f) * radius * 0.52f * Frontier::Mathematics::ClampScalar(jit, 0.0f, 1.0f);
+            wobble = (wn - 0.5f) * radius * 0.16f * Frontier::Mathematics::ClampScalar(jit, 0.0f, 1.0f);
         }
-        mask = 1.0f - Frontier::Mathematics::EvaluateSmoothStep(radius - edge, radius, std::max(0.0f, dist + wobble));
+        float tailFade = 1.0f;
+        if (segLen2 > 1.0e-4f)
+        {
+            const float segLen = std::sqrt(segLen2);
+            const float overlapSpan = std::min(radius * 0.70f, segLen * 0.48f);
+            tailFade = 1.0f - Frontier::Mathematics::EvaluateSmoothStep(
+                segLen2 - segLen * overlapSpan, segLen2 + segLen * 0.18f, proj);
+        }
+        mask = (1.0f - Frontier::Mathematics::EvaluateSmoothStep(radius - edge, radius, std::max(0.0f, dist + wobble))) * tailFade;
     }
     else
     {
@@ -208,14 +218,15 @@ float EvaluateReleaseSourceMaskCpu(
     const float jitter  = c[2];
     if (jitter > 0.0f)
     {
-        const float scale = 2.2f / radius;
+        const float scale    = 1.45f / radius;
+        const float srcPhase = static_cast<float>(sourceIndex) * 11.71f;
         const float n = Frontier::SimulationSpace::ForceFields::ValueNoise({
-            worldPos[0] * scale,
-            worldPos[1] * scale + simTime * 1.6f,
-            worldPos[2] * scale + simTime * 0.9f
+            worldPos[0] * scale + srcPhase,
+            worldPos[1] * scale + simTime * 1.27f,
+            worldPos[2] * scale - simTime * 0.79f + srcPhase * 0.37f
         });
         const float mod = (shape == static_cast<int32_t>(ReleaseSourceShapeOrdinal::SweptCapsule))
-            ? (0.46f + 0.90f * Frontier::Mathematics::EvaluateSmoothStep(0.18f, 0.86f, n))
+            ? (0.80f + 0.40f * Frontier::Mathematics::EvaluateSmoothStep(0.20f, 0.82f, n))
             : (Frontier::Mathematics::EvaluateSmoothStep(0.25f, 0.8f, n) * 1.4f);
         mask *= Frontier::Mathematics::InterpolateScalar(1.0f, mod, Frontier::Mathematics::ClampScalar(jitter, 0.0f, 1.0f));
     }
@@ -407,6 +418,7 @@ void RunFluidInjectCpu(
     const int32_t mode  = static_cast<int32_t>(uniforms.InjectTiming[0] + 0.5f);
     const int32_t count = std::min(static_cast<int32_t>(uniforms.InjectTiming[1] + 0.5f), static_cast<int32_t>(kMaximumReleaseSources));
     const float dt      = uniforms.InjectTiming[2];
+    const float simTime = uniforms.InjectTiming[3];
     const float blend   = std::min(1.0f, dt * 10.0f);
 
     for (uint32_t z = 0u; z < D; ++z)
@@ -443,20 +455,41 @@ void RunFluidInjectCpu(
                         ? std::clamp(1.0f + segLen * 3.8f, 1.0f, 3.6f)
                         : 1.0f;
                     const float effBlend = std::min(1.0f, blend * sweptGain);
+
+                    const float nCoarse = ForceFields::ValueNoise({
+                        world[0] * 0.46f + static_cast<float>(i) * 7.31f,
+                        world[1] * 0.46f - simTime * 0.58f,
+                        world[2] * 0.46f + simTime * 0.37f
+                    });
+                    const float nMed = ForceFields::ValueNoise({
+                        world[0] * 1.28f - simTime * 0.91f,
+                        world[1] * 1.28f + static_cast<float>(i) * 13.17f,
+                        world[2] * 1.28f - simTime * 0.53f
+                    });
+                    const float thermalPuff = std::clamp(nCoarse * 0.64f + nMed * 0.36f, 0.0f, 1.0f);
+                    const float tPlume = std::clamp((thermalPuff - 0.36f) / (0.64f - 0.36f), 0.0f, 1.0f);
+                    const float plumeLift = tPlume * tPlume * (3.0f - 2.0f * tPlume);
+                    const bool smokePlumeActive = (c[1] <= 0.01f && c[0] > 0.04f);
+
                     if (mode == 0)
                     {
                         if (b[0] * b[0] + b[1] * b[1] + b[2] * b[2] > 0.0f)
                         {
                             const float w = std::min(1.0f, mask * effBlend);
+                            const float targetVy = (smokePlumeActive && b[1] > 0.0f)
+                                ? (b[1] * (0.42f + 1.30f * plumeLift))
+                                : b[1];
                             value[0] = Frontier::Mathematics::InterpolateScalar(value[0], b[0], w);
-                            value[1] = Frontier::Mathematics::InterpolateScalar(value[1], b[1], w);
+                            value[1] = Frontier::Mathematics::InterpolateScalar(value[1], targetVy, w);
                             value[2] = Frontier::Mathematics::InterpolateScalar(value[2], b[2], w);
                         }
                     }
                     else
                     {
-                        value[0] = std::min(value[0] + mask * b[3] * dt * 6.0f, std::max(value[0], b[3] * 1.5f));
-                        value[1] = Frontier::Mathematics::InterpolateScalar(value[1], std::max(value[1], c[0]), std::min(1.0f, mask * effBlend));
+                        const float densRate = b[3] * (smokePlumeActive ? (0.76f + 0.48f * plumeLift) : 1.0f);
+                        const float tempVal  = c[0] * (smokePlumeActive ? (0.42f + 0.94f * plumeLift) : 1.0f);
+                        value[0] = std::min(value[0] + mask * densRate * dt * 6.0f, std::max(value[0], densRate * 1.5f));
+                        value[1] = Frontier::Mathematics::InterpolateScalar(value[1], std::max(value[1], tempVal), std::min(1.0f, mask * effBlend));
                         value[2] = std::min(value[2] + mask * c[1] * dt * 6.0f, std::max(value[2], c[1] * 1.5f));
                     }
                 }
@@ -1585,8 +1618,10 @@ bool FluidVulkanGpuExecutor::PollAsyncOccupancyReadback() noexcept
 void FluidVulkanGpuExecutor::RetireCompletedCommandBuffersNonBlocking() noexcept
 {
     if (Interchange_ == nullptr || !Interchange_->Ready()) return;
+    const uint64_t latestSubmitted = Interchange_->QueryCurrentTimelineTick();
     if (InitCommand_.CmdBuffer != VK_NULL_HANDLE &&
-        Interchange_->QueryTimelineReached(InitCommand_.TimelineSignal))
+        InitCommand_.TimelineSignal < latestSubmitted &&
+        Interchange_->QueryTimelineReached(InitCommand_.TimelineSignal + 1ull))
     {
         Interchange_->FreeCommandBuffer(InitCommand_.CmdBuffer);
         InitCommand_ = {};
@@ -1594,7 +1629,8 @@ void FluidVulkanGpuExecutor::RetireCompletedCommandBuffersNonBlocking() noexcept
     for (auto& pending : InFlightCommands_)
     {
         if (pending.CmdBuffer != VK_NULL_HANDLE &&
-            Interchange_->QueryTimelineReached(pending.TimelineSignal))
+            pending.TimelineSignal < latestSubmitted &&
+            Interchange_->QueryTimelineReached(pending.TimelineSignal + 1ull))
         {
             Interchange_->FreeCommandBuffer(pending.CmdBuffer);
             pending.CmdBuffer      = VK_NULL_HANDLE;
@@ -1882,7 +1918,10 @@ void FluidVulkanGpuExecutor::ReleaseGpuResources() noexcept
         if (maxPendingTick > 0ull)
         {
             // Teardown-only synchronization so in-flight GPU command buffers complete before destroying resources.
-            (void)Interchange_->AwaitTimelineTick(maxPendingTick);
+            if (!Interchange_->AwaitTimelineTick(maxPendingTick, 60000000000ull))
+            {
+                Interchange_->WaitQueueIdleSafe();
+            }
         }
         if (InitCommand_.CmdBuffer != VK_NULL_HANDLE)
         {
@@ -1959,7 +1998,11 @@ void FluidVulkanGpuExecutor::DispatchGpuAsync(
     {
         if (InFlightCommands_[slot].TimelineSignal > 0ull)
         {
-            (void)Interchange_->AwaitTimelineTick(InFlightCommands_[slot].TimelineSignal);
+            if (!Interchange_->AwaitTimelineTick(InFlightCommands_[slot].TimelineSignal, 60000000000ull) &&
+                !Interchange_->QueryDeviceLost())
+            {
+                return;
+            }
         }
         Interchange_->FreeCommandBuffer(InFlightCommands_[slot].CmdBuffer);
         InFlightCommands_[slot] = {};

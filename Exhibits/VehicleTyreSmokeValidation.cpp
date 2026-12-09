@@ -959,6 +959,91 @@ void VerifyNativeMovingDriftTrajectory(const std::filesystem::path& ShaderDirect
     Check(BurningSweptCount >= 10u,
           "Moving burning tyres emit continuous SweptCapsule flame trails instead of discrete beaded spheres");
 
+    // 7D. Stationary Line-Lock Burnout Wheel-Wrap Rotation -> Upward Plume Check:
+    // Verifies that during a burnout (chassis speed = 0, rear wheels spinning fast), smoke first rotates around the
+    // spinning wheel (backward fling at ground Vx < 0 -> upward lift + forward top-arch wrap Vx_top > Vx_bottom)
+    // and then rises cleanly upward into an elevated plume!
+    VehicleTyreFluidCoupling BurnoutCoupling {};
+    Check(BurnoutCoupling.AttachVulkanInterchange(&Device), "Burnout rotation GPU coupling attached");
+    Check(BurnoutCoupling.Initialize(LowVramCfg, { 0.0f, 0.0f, 0.45f }, ShaderDirectory), "Burnout rotation GPU coupling initialized");
+    const RigidOrientationQuaternion IdentityYaw { 0.0f, 0.0f, 0.0f, 1.0f };
+    const Axis3D ParkedChassis { 0.0f, 0.0f, 0.45f };
+    std::array<WheelCornerReading, 4u> BurnoutCorners {};
+    for (uint32_t i = 0u; i < 4u; ++i)
+    {
+        const Axis3D LocalAxle { (i < 2u) ? 1.35f : -1.35f, (i & 1u) ? -0.82f : 0.82f, -0.11f };
+        BurnoutCorners[i].InContact          = true;
+        BurnoutCorners[i].WheelHubLocalMeters = LocalAxle;
+        BurnoutCorners[i].ContactPointWorldM  = { LocalAxle.X, LocalAxle.Y, 0.0f };
+        BurnoutCorners[i].VerticalLoadNewtons = 4400.0f;
+        if (i >= 2u)
+        {
+            BurnoutCorners[i].AngularVelocityRadS       = 105.0f;
+            BurnoutCorners[i].GroundSlipVelocityWorldMps = { -16.0f, 0.0f, 0.0f };
+            BurnoutCorners[i].LongitudinalForceN        = 4800.0f;
+            BurnoutCorners[i].FlashTempKelvin           = 635.0f;
+            BurnoutCorners[i].TreadTempKelvin           = 570.0f;
+        }
+    }
+    for (uint32_t SpinTick = 0u; SpinTick < 42u; ++SpinTick)
+    {
+        BurnoutCoupling.ConfigurePresentationOrdinal(900u + SpinTick);
+        BurnoutCoupling.StepFromVehicleCorners(ParkedChassis, IdentityYaw, {}, BurnoutCorners, 1.0f / 60.0f, nullptr);
+    }
+    (void)Device.AwaitTimelineTick(BurnoutCoupling.InspectVolumeGpuFeed().LastSubmittedTimeline);
+    std::vector<uint16_t> BurnVolumeWords {}, BurnVelWords {};
+    if (ReadNativeFluidWords(Device, BurnoutCoupling.InspectExecutor().InspectActiveStateImage(), BurnVolumeWords) &&
+        ReadNativeFluidWords(Device, BurnoutCoupling.InspectExecutor().InspectActiveVelocityImage(), BurnVelWords))
+    {
+        double BottomVxSum = 0.0, BottomW = 0.0;
+        double TopVxSum = 0.0, TopVySum = 0.0, TopW = 0.0;
+        size_t BurnElevatedCells = 0u;
+        const auto FeedB = BurnoutCoupling.InspectVolumeGpuFeed();
+        for (uint32_t Z = 0u; Z < Grid[2]; ++Z)
+        {
+            for (uint32_t Y = 0u; Y < Grid[1]; ++Y)
+            {
+                for (uint32_t X = 0u; X < Grid[0]; ++X)
+                {
+                    const size_t Idx = ((static_cast<size_t>(Z) * Grid[1] + Y) * Grid[0] + X) * 4u;
+                    const float D  = DecodeFp16(BurnVolumeWords[Idx]);
+                    if (D < 0.045f) continue;
+                    const float Vx = DecodeFp16(BurnVelWords[Idx]);
+                    const float Vy = DecodeFp16(BurnVelWords[Idx + 1u]);
+                    const float Wx = FeedB.CentreMeters[0] + ((static_cast<float>(X) + 0.5f) - static_cast<float>(Grid[0]) * 0.5f) * FeedB.CellSizeMeters;
+                    const float Wy = FeedB.CentreMeters[1] + ((static_cast<float>(Y) + 0.5f) - static_cast<float>(Grid[1]) * 0.5f) * FeedB.CellSizeMeters;
+                    if (Y >= 5u) ++BurnElevatedCells;
+                    // Check smoke velocity right around the rear wheels (X in [-2.35 .. -0.45 m])
+                    if (Wx >= -2.35f && Wx <= -0.45f)
+                    {
+                        if (Wy < 0.30f)
+                        {
+                            BottomVxSum += static_cast<double>(D * Vx);
+                            BottomW     += static_cast<double>(D);
+                        }
+                        else if (Wy >= 0.45f && Wy <= 0.98f)
+                        {
+                            TopVxSum += static_cast<double>(D * Vx);
+                            TopVySum += static_cast<double>(D * Vy);
+                            TopW     += static_cast<double>(D);
+                        }
+                    }
+                }
+            }
+        }
+        const double MeanBottomVx = (BottomW > 1.0e-5) ? (BottomVxSum / BottomW) : 0.0;
+        const double MeanTopVx    = (TopW > 1.0e-5)    ? (TopVxSum / TopW)       : 0.0;
+        const double MeanTopVy    = (TopW > 1.0e-5)    ? (TopVySum / TopW)       : 0.0;
+        std::cout << "    [Telemetry] Stationary burnout wheel-wrap: bottomVx=" << MeanBottomVx
+                  << ", topArchVx=" << MeanTopVx << ", topArchVy=" << MeanTopVy
+                  << ", elevatedCells=" << BurnElevatedCells << "\n";
+        Check(MeanBottomVx < -0.6 && MeanTopVx > MeanBottomVx + 1.2 && MeanTopVy > 0.6,
+              "Burnout smoke rotates around the spinning wheel (backward at contact -> upward & forward over arch)");
+        Check(BurnElevatedCells >= 12u,
+              "After rotating around the spinning wheel, burnout smoke rises into an elevated thermal plume");
+    }
+    BurnoutCoupling.Teardown();
+
     Coupling.Teardown();
 }
 #endif

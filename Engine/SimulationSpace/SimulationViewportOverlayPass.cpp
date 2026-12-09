@@ -332,9 +332,9 @@ void BuildPeriodicDetailNoise32(std::vector<uint8_t>& outRgba8)
             {
                 const float fx = (static_cast<float>(x) + 0.5f) / static_cast<float>(kN);
                 const size_t cell = (static_cast<size_t>(z) * kN + y) * kN + x;
-                pot[cell][0] = 0.68f * valuePeriodic(fx, fy, fz, 3, 19u) + 0.32f * valuePeriodic(fx, fy, fz, 6, 53u);
-                pot[cell][1] = 0.68f * valuePeriodic(fx, fy, fz, 3, 97u) + 0.32f * valuePeriodic(fx, fy, fz, 6, 149u);
-                pot[cell][2] = 0.68f * valuePeriodic(fx, fy, fz, 3, 193u) + 0.32f * valuePeriodic(fx, fy, fz, 6, 251u);
+                pot[cell][0] = 0.64f * valuePeriodic(fx, fy, fz, 5, 19u) + 0.36f * valuePeriodic(fx, fy, fz, 11, 53u);
+                pot[cell][1] = 0.64f * valuePeriodic(fx, fy, fz, 5, 97u) + 0.36f * valuePeriodic(fx, fy, fz, 11, 149u);
+                pot[cell][2] = 0.64f * valuePeriodic(fx, fy, fz, 5, 193u) + 0.36f * valuePeriodic(fx, fy, fz, 11, 251u);
             }
         }
     }
@@ -347,7 +347,7 @@ void BuildPeriodicDetailNoise32(std::vector<uint8_t>& outRgba8)
         return pot[(static_cast<size_t>(wz) * kN + static_cast<size_t>(wy)) * kN + static_cast<size_t>(wx)];
     };
 
-    const float curlGain = static_cast<float>(kN) * 0.22f;
+    const float curlGain = static_cast<float>(kN) * 0.16f;
     for (uint32_t z = 0u; z < kN; ++z)
     {
         const float fz = (static_cast<float>(z) + 0.5f) / static_cast<float>(kN);
@@ -357,12 +357,12 @@ void BuildPeriodicDetailNoise32(std::vector<uint8_t>& outRgba8)
             for (uint32_t x = 0u; x < kN; ++x)
             {
                 const float fx = (static_cast<float>(x) + 0.5f) / static_cast<float>(kN);
-                // High-contrast 3-octave Schneider cumulus Worley-FBM (crisp round billows + deep inter-lobe creases)
-                const float w3  = worleyPeriodic(fx, fy, fz, 3, 47u);
-                const float w6  = worleyPeriodic(fx, fy, fz, 6, 83u);
-                const float w12 = worleyPeriodic(fx, fy, fz, 12, 137u);
-                const float worleyFbm = 0.625f * w3 + 0.250f * w6 + 0.125f * w12;
-                const float t = std::clamp((worleyFbm - 0.30f) / (0.78f - 0.30f), 0.0f, 1.0f);
+                // Fine-grained 3-octave periodic Worley-FBM (periods 5, 11, 21 -> 125 cloudlets/tile, zero repeating macro blobs)
+                const float w5  = worleyPeriodic(fx, fy, fz, 5, 47u);
+                const float w11 = worleyPeriodic(fx, fy, fz, 11, 83u);
+                const float w21 = worleyPeriodic(fx, fy, fz, 21, 137u);
+                const float worleyFbm = 0.48f * w5 + 0.34f * w11 + 0.18f * w21;
+                const float t = std::clamp((worleyFbm - 0.24f) / (0.82f - 0.24f), 0.0f, 1.0f);
                 const float billowR = t * t * (3.0f - 2.0f * t);
 
                 // Divergence-free 3D curl vector in GBA (zero-mean around 0.5, full [-1, +1] amplitude)
@@ -405,10 +405,12 @@ SimulationViewportOverlayPass::~SimulationViewportOverlayPass()
 void SimulationViewportOverlayPass::RetireCompletedCommandBuffersNonBlocking() noexcept
 {
     if (Interchange_ == nullptr || !Interchange_->Ready()) return;
+    const uint64_t latestSubmitted = Interchange_->QueryCurrentTimelineTick();
     for (auto& pending : InFlightCommands_)
     {
         if (pending.CmdBuffer != VK_NULL_HANDLE &&
-            Interchange_->QueryTimelineReached(pending.TimelineSignal))
+            pending.TimelineSignal < latestSubmitted &&
+            Interchange_->QueryTimelineReached(pending.TimelineSignal + 1ull))
         {
             Interchange_->FreeCommandBuffer(pending.CmdBuffer);
             pending = {};
@@ -418,7 +420,8 @@ void SimulationViewportOverlayPass::RetireCompletedCommandBuffersNonBlocking() n
     while (it != OverflowPending_.end())
     {
         if (it->CmdBuffer != VK_NULL_HANDLE &&
-            Interchange_->QueryTimelineReached(it->TimelineSignal))
+            it->TimelineSignal < latestSubmitted &&
+            Interchange_->QueryTimelineReached(it->TimelineSignal + 1ull))
         {
             Interchange_->FreeCommandBuffer(it->CmdBuffer);
             it = OverflowPending_.erase(it);
@@ -1634,7 +1637,11 @@ bool SimulationViewportOverlayPass::CompositeOntoGpuViewport(
     {
         if (InFlightCommands_[slot].TimelineSignal > 0ull)
         {
-            (void)Interchange_->AwaitTimelineTick(InFlightCommands_[slot].TimelineSignal);
+            if (!Interchange_->AwaitTimelineTick(InFlightCommands_[slot].TimelineSignal, 60000000000ull) &&
+                !Interchange_->QueryDeviceLost())
+            {
+                return false;
+            }
         }
         Interchange_->FreeCommandBuffer(InFlightCommands_[slot].CmdBuffer);
         InFlightCommands_[slot] = {};

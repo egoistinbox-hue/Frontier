@@ -266,20 +266,38 @@ void MarchFluidVolumeEntry(uint3 tid : SV_DispatchThreadID)
         float  softBound   = windowFade * chassisFade;
         if (softBound <= 0.001) continue;
 
-        // 2-octave divergence-free 3D curl offset (GBA) + Schneider cumulus Worley-FBM (R)
-        float3 warpedP = p;
-        float4 det0    = float4(0.8, 0.5, 0.5, 0.5);
-        float4 det1    = float4(0.8, 0.5, 0.5, 0.5);
+        // Early-skip empty voxels before detail texture taps; preserve true Navier-Stokes silhouette & interior!
+        float4 unwarpedSample = SampleVolumeDense(gState, gLinearClamp, uParams.Volume, coord);
+        if (unwarpedSample.x < 0.005 && unwarpedSample.y < fireThresh * 0.72) continue;
+
+        float  edgeWisp = 1.0 - smoothstep(0.06, 1.45, max(unwarpedSample.x, 0.0) * densityScale);
+        float3 warpedP  = p;
+        float  billow   = 0.75;
         if (detailStr > 0.001)
         {
-            float3 uv0 = p * (detailFreq * 0.44) + float3(0.03 * simTime, -simTime * 0.24, -0.03 * simTime);
-            float3 uv1 = p.zyx * (detailFreq * 1.18) + float3(-0.06 * simTime, -simTime * 0.48, 0.05 * simTime);
-            det0 = gDetailNoise.SampleLevel(gDetailRepeat, uv0, 0.0);
-            det1 = gDetailNoise.SampleLevel(gDetailRepeat, uv1, 0.0);
-            float3 curlDisp  = (det0.gba * 2.0 - 1.0) * 0.72 + (det1.gba * 2.0 - 1.0) * (0.28 * nyquistFade);
-            float  warpScale = cellSize * 3.10 * clamp(detailStr, 0.0, 1.0) * (0.72 + 0.28 * nyquistFade);
+            static const float3x3 kRotA = float3x3(
+                 0.00,  0.80,  0.60,
+                -0.80,  0.36, -0.48,
+                -0.60, -0.48,  0.64);
+            static const float3x3 kRotB = float3x3(
+                 0.36, -0.48,  0.80,
+                 0.80,  0.60,  0.00,
+                -0.48,  0.64,  0.60);
+
+            // 3 incommensurate irrational-rotated octaves drifting upward with buoyant rise (>85m repeat -> zero uniform grid tiling!)
+            float3 uv0 = mul(kRotA, p) * (detailFreq * 0.213) + float3(0.017 * simTime, -simTime * 0.34, -0.023 * simTime);
+            float3 uv1 = mul(kRotB, p) * (detailFreq * 0.491) + float3(-0.031 * simTime, -simTime * 0.58, 0.029 * simTime);
+            float3 uv2 = p.yzx * (detailFreq * 1.073) + float3(0.043 * simTime, -simTime * 0.82, -0.037 * simTime);
+            float4 det0 = gDetailNoise.SampleLevel(gDetailRepeat, uv0, 0.0);
+            float4 det1 = gDetailNoise.SampleLevel(gDetailRepeat, uv1, 0.0);
+            float  det2R = gDetailNoise.SampleLevel(gDetailRepeat, uv2, 0.0).r;
+
+            // Sub-voxel & outer-edge organic billow sculpting (never bends rising smoke columns into weird S-curves!)
+            float3 curlDisp  = (det0.gba * 2.0 - 1.0) * 0.58 + (det1.gba * 2.0 - 1.0) * (0.42 * nyquistFade);
+            float  warpScale = cellSize * 0.95 * clamp(detailStr, 0.0, 1.0) * (0.28 + 0.72 * edgeWisp) * nyquistFade;
             warpedP = clamp(p + curlDisp * warpScale, volMin + cellSize * 0.5, volMax - cellSize * 0.5);
-            warpedP.y = max(warpedP.y, groundY + 0.03);
+            warpedP.y = max(warpedP.y, groundY + 0.02);
+            billow = clamp(det0.r * 0.44 + det1.r * 0.36 + det2R * 0.20, 0.0, 1.0);
         }
 
         float3 sampleCoord = CellFromWorld(uParams.Volume, warpedP);
@@ -291,13 +309,12 @@ void MarchFluidVolumeEntry(uint3 tid : SV_DispatchThreadID)
         float  fire        = smoothstep(fireThresh * 0.78, fireThresh * 1.20, temp) * softBound;
         if (rawDensity < 0.003 && fire < 0.002) continue;
 
-        // Subtractive-only Schneider cumulus Worley-FBM billow carving (zero Worley dots in empty air!)
+        // Multi-scale non-repeating cumulus billow feathering (varied fluffy cloud puffs without cookie-cutter holes!)
         float density = rawDensity;
         if (detailStr > 0.001 && density > 0.003)
         {
-            float  billow   = clamp(det0.r * 0.68 + det1.r * 0.32, 0.0, 1.0);
-            float  edgeMask = 1.0 - smoothstep(0.10, 1.95, density);
-            float  carve    = (1.0 - billow) * clamp(detailStr, 0.0, 0.92) * (0.36 + 0.60 * edgeMask);
+            float fineEdge = 1.0 - smoothstep(0.10, 1.85, density);
+            float carve    = (1.0 - billow) * clamp(detailStr, 0.0, 0.88) * (0.14 + 0.54 * fineEdge);
             density *= max(0.0, 1.0 - carve);
         }
 
@@ -312,27 +329,26 @@ void MarchFluidVolumeEntry(uint3 tid : SV_DispatchThreadID)
         float3 scattering = float3(0.0, 0.0, 0.0);
         if (sigmaSmoke > 1.0e-4)
         {
-            // Coarse pre-integrated transmittance + Worley-sculpted directional self-shadow across billow crests!
+            // Coarse pre-integrated transmittance + 2-tap real solver-density directional self-shadowing
             float4 lightSample  = SampleSunLightVolume(warpedP, volMin, volMax);
-            float3 sunSamplePos = clamp(warpedP + sunDirY * (cellSize * 2.15), volMin + cellSize * 0.5, volMax - cellSize * 0.5);
-            float  sunRawD      = max(SampleVolumeDense(gState, gLinearClamp, uParams.Volume, CellFromWorld(uParams.Volume, sunSamplePos)).x, 0.0);
-            float  sunBillow    = (detailStr > 0.001)
-                ? gDetailNoise.SampleLevel(gDetailRepeat, sunSamplePos * (detailFreq * 0.44) + float3(0.03 * simTime, -simTime * 0.24, -0.03 * simTime), 0.0).r
-                : 1.0;
-            float  sunSculptD   = sunRawD * lerp(1.0, sunBillow, 0.65);
-            float  localSunOcc  = exp(-sunSculptD * densityScale * absorption * cellSize * 3.65);
+            float3 sunNearPos   = clamp(warpedP + sunDirY * (cellSize * 1.45), volMin + cellSize * 0.5, volMax - cellSize * 0.5);
+            float3 sunFarPos    = clamp(warpedP + sunDirY * (cellSize * 3.35), volMin + cellSize * 0.5, volMax - cellSize * 0.5);
+            float  sunNearD     = max(SampleVolumeDense(gState, gLinearClamp, uParams.Volume, CellFromWorld(uParams.Volume, sunNearPos)).x, 0.0);
+            float  sunFarD      = max(SampleVolumeDense(gState, gLinearClamp, uParams.Volume, CellFromWorld(uParams.Volume, sunFarPos)).x, 0.0);
+            float  sunTauLocal  = (sunNearD * 0.60 + sunFarD * 0.40) * lerp(1.0, billow, 0.18) * densityScale * absorption * cellSize * 2.55;
+            float  localSunOcc  = exp(-sunTauLocal);
             float  sunT         = clamp(lightSample.r, 0.0, 1.0) * localSunOcc;
             float  zenithT      = clamp(lightSample.g, 0.0, 1.0);
             float  fireGlow     = max(lightSample.b, 0.0);
 
-            // High-contrast dual-octave scattering (preserves deep slate shadow creases between sunlit cumulus billows!)
-            float sunTSoft   = pow(max(sunT, 1.0e-5), 0.72);
-            float sunScatter = (octavePhase.x * sunT + 0.22 * octavePhase.y * sunTSoft * multiScat) / 1.22;
+            // Soft natural cloud scattering with warm sunlit tops and smooth silver-slate underside shading
+            float sunTSoft   = pow(max(sunT, 1.0e-5), 0.55);
+            float sunScatter = (octavePhase.x * sunT + 0.34 * octavePhase.y * sunTSoft * multiScat) / 1.34;
 
-            float  powder      = 1.0 - 0.45 * exp(-sigmaSmoke * 2.1);
+            float  powder      = 1.0 - 0.32 * exp(-sigmaSmoke * 1.9);
             float  sootBlend   = smoothstep(fireThresh * 0.72, fireThresh * 1.45, temp) * 0.72;
             float3 localAlbedo = lerp(albedo, float3(0.14, 0.14, 0.15), sootBlend);
-            float3 skyTerm     = ambientCol * (0.14 + 0.72 * zenithT * (0.36 + 0.64 * localSunOcc));
+            float3 skyTerm     = ambientCol * (0.20 + 0.72 * zenithT * (0.45 + 0.55 * localSunOcc));
             float3 warmFireCol = float3(1.0, 0.42, 0.09) * fireGlow * fireLightStr * max(fireInt, 0.5) * 0.36;
             scattering = localAlbedo * (skyTerm + sunLight * sunScatter * powder + warmFireCol);
         }

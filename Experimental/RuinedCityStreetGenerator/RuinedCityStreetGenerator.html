@@ -1112,6 +1112,220 @@ function pushUArchWindowSet(list, cfg) {
   }
 }
 
+/* ========================================================================== */
+/* Distinct Ground-Floor ENTRANCE DOOR SYSTEMS (sliding, revolving, swing,    */
+/* monumental pivot & airlock vestibule) + interior lobby stairs!             */
+/* ========================================================================== */
+const LOBBY_ENTRANCE_KIND = {
+  curtain: "revolving",       pilaster: "pivot",         ribbon: "sliding",
+  balcony: "swing",           tiered_grid: "revolving",  diagrid_exo: "sliding",
+  brutalist_coffer: "swing",  brise_soleil: "sliding",   arched_palazzo: "pivot",
+  cantilever_pods: "swing",   sawtooth_pleated: "sliding", vertical_fins: "swing",
+  oriel_bay: "swing",         double_skygarden: "vestibule", art_deco_stepped: "pivot",
+  wavecast_ribbon: "sliding", pinched_bowtie: "sliding", origami_diamond: "swing",
+  coral_accent_curtain: "sliding", timber_slat_screen: "pivot",
+  painted_panel_shutter: "swing", charcoal_brick_teal: "swing",
+  verdant_canted_bay: "sliding", copper_fold_shroud: "revolving"
+};
+
+const LOBBY_FLOOR_MAT = {
+  curtain: "facadeSlate", pilaster: "facadeLimestone", balcony: "facadeCream",
+  ribbon: "facadeWarmStone", tiered_grid: "facadeSlate", diagrid_exo: "facadeSilverTech",
+  brutalist_coffer: "facadeBrutalist", brise_soleil: "facadeBronze",
+  arched_palazzo: "facadeLimestone", cantilever_pods: "facadeWhiteMod",
+  sawtooth_pleated: "facadeVerdigris", vertical_fins: "facadeTerracotta",
+  oriel_bay: "facadeHeritage", double_skygarden: "facadeSilverTech",
+  art_deco_stepped: "facadeLimestone", wavecast_ribbon: "facadeWavecast",
+  pinched_bowtie: "facadeWhiteMod", origami_diamond: "timberWarm",
+  coral_accent_curtain: "facadeCharcoal", timber_slat_screen: "timberWarm",
+  painted_panel_shutter: "facadePaintPale", charcoal_brick_teal: "facadeCharcoal",
+  verdant_canted_bay: "facadeVerdant", copper_fold_shroud: "copperPanel"
+};
+
+// Automatic twin-leaf sliding glass doors: offset track pair, overhead header,
+// fixed display sidelites & brushed floor channel!
+function buildSlidingDoorEntrance(list, bx, frontZ, streetDirZ, fStep, doorH, facadeMat, bldgId) {
+  const dz = streetDirZ;
+  const leafW = fStep * 0.27;
+  const doorZ = frontZ - dz * 0.16;
+  // Overhead header rail housing the sliding track
+  list.push(constructBoxPolyhedron(bx, doorH + 0.24, frontZ - dz * 0.10, fStep * 0.96, 0.36, 0.22, "mullionMetal", bldgId, "mullion"));
+  list.push(constructBoxPolyhedron(bx, doorH + 0.05, frontZ - dz * 0.10, fStep * 0.96, 0.06, 0.14, "mullionMetal", bldgId, "mullion"));
+  // Twin sliding leaves on offset front/back tracks (parted in the middle!)
+  list.push(constructBoxPolyhedron(bx - leafW * 0.62, doorH * 0.5, doorZ + dz * 0.055, leafW, doorH, 0.055, "glass", bldgId, "glass"));
+  list.push(constructBoxPolyhedron(bx + leafW * 0.62, doorH * 0.5, doorZ - dz * 0.055, leafW, doorH, 0.055, "glass", bldgId, "glass"));
+  for (const [sx, zOff] of [[-1, 0.055], [1, -0.055]]) {
+    list.push(constructBoxPolyhedron(bx + sx * (leafW * 0.62 + leafW * 0.5), doorH * 0.5, doorZ + dz * zOff, 0.09, doorH, 0.10, "mullionMetal", bldgId, "mullion"));
+    list.push(constructBoxPolyhedron(bx + sx * (leafW * 0.62 + leafW * 0.30), 1.05, doorZ + dz * zOff, 0.42, 0.09, 0.09, "mullionMetal", bldgId, "mullion"));
+  }
+  // Fixed display sidelites flanking the slider
+  for (const s of [-1, 1]) {
+    list.push(constructBoxPolyhedron(bx + s * (leafW * 1.30 + fStep * 0.10), doorH * 0.5 + 0.04, doorZ, fStep * 0.24, doorH - 0.08, 0.06, "glass", bldgId, "glass"));
+    list.push(constructBoxPolyhedron(bx + s * (leafW * 1.18), doorH * 0.5, doorZ, 0.10, doorH, 0.14, "mullionMetal", bldgId, "mullion"));
+  }
+  // Floor guide channel
+  list.push(constructBoxPolyhedron(bx, 0.24, doorZ, fStep * 0.62, 0.07, 0.16, "mullionMetal", bldgId, "mullion"));
+}
+
+// 4-wing revolving glass door: 8-segment glass drum with open street quadrants,
+// rotating cross wings, pivot column, cap ring & flanking exit sidelites!
+function buildRevolvingDoorEntrance(list, bx, frontZ, streetDirZ, fStep, doorH, facadeMat, bldgId) {
+  const dz = streetDirZ;
+  const R = Math.min(fStep * 0.44, 1.02);
+  const doorZ = frontZ - dz * 0.20;
+  const nDrum = 8, chord = 2 * R * Math.tan(Math.PI / nDrum) * 1.10;
+  for (let k = 0; k < nDrum; k++) {
+    const a = (k / nDrum) * Math.PI * 2 + Math.PI / nDrum;
+    const px = bx + Math.cos(a) * R, pz = doorZ + Math.sin(a) * R;
+    const yaw = -a - Math.PI / 2;
+    if (Math.abs(Math.cos(a)) > 0.42) {
+      list.push(constructYawBoxPolyhedron(px, doorH * 0.5, pz, chord, doorH - 0.16, 0.05, yaw, "glass", bldgId, "glass"));
+    }
+    // Top & bottom metal ring bands (continuous, seal the drum!)
+    list.push(constructYawBoxPolyhedron(px, doorH - 0.04, pz, chord, 0.10, 0.11, yaw, "mullionMetal", bldgId, "mullion"));
+    list.push(constructYawBoxPolyhedron(px, 0.14, pz, chord, 0.12, 0.11, yaw, "mullionMetal", bldgId, "mullion"));
+  }
+  // Rotating cross wings + center pivot column
+  list.push(constructBoxPolyhedron(bx, doorH * 0.5 - 0.03, doorZ, R * 1.94, doorH - 0.24, 0.045, "glass", bldgId, "glass"));
+  list.push(constructYawBoxPolyhedron(bx, doorH * 0.5 - 0.03, doorZ, R * 1.94, doorH - 0.24, 0.045, Math.PI / 2, "glass", bldgId, "glass"));
+  list.push(constructBoxPolyhedron(bx, doorH * 0.5, doorZ, 0.15, doorH, 0.15, "mullionMetal", bldgId, "mullion"));
+  // Drum cap + interior ceiling cone hint
+  list.push(constructBoxPolyhedron(bx, doorH + 0.12, doorZ, R * 2 + 0.28, 0.20, R * 2 + 0.28, "mullionMetal", bldgId, "mullion"));
+  // Flanking fixed sidelites
+  for (const s of [-1, 1]) {
+    list.push(constructBoxPolyhedron(bx + s * (R + fStep * 0.18), doorH * 0.5 + 0.04, frontZ - dz * 0.16, fStep * 0.26, doorH - 0.08, 0.06, "glass", bldgId, "glass"));
+  }
+}
+
+// Paired glazed swing doors pushed slightly ajar inward, with push rails,
+// transom glass & fixed sidelites!
+function buildSwingDoorEntrance(list, bx, frontZ, streetDirZ, fStep, doorH, facadeMat, bldgId) {
+  const dz = streetDirZ;
+  const leafW = Math.min(fStep * 0.24, 0.62);
+  const doorZ = frontZ - dz * 0.16;
+  const theta = 0.24;
+  for (const s of [-1, 1]) {
+    const hx = bx + s * leafW; // hinge stile
+    const cx2 = hx - s * (leafW * 0.5) * Math.cos(theta);
+    const cz2 = doorZ - dz * (leafW * 0.5) * Math.sin(theta);
+    list.push(constructYawBoxPolyhedron(cx2, doorH * 0.5, cz2, leafW - 0.03, doorH - 0.10, 0.055, -s * dz * theta, "glass", bldgId, "glass"));
+    // Push rails at barrier height on both faces
+    list.push(constructYawBoxPolyhedron(cx2, 1.06, cz2 - dz * 0.045, leafW - 0.10, 0.09, 0.05, -s * dz * theta, "mullionMetal", bldgId, "mullion"));
+    list.push(constructYawBoxPolyhedron(cx2, 1.06, cz2 + dz * 0.045, leafW - 0.10, 0.09, 0.05, -s * dz * theta, "mullionMetal", bldgId, "mullion"));
+    // Hinge stiles + top rail
+    list.push(constructBoxPolyhedron(hx, doorH * 0.5, doorZ, 0.10, doorH, 0.13, "mullionMetal", bldgId, "mullion"));
+    list.push(constructBoxPolyhedron(bx, doorH - 0.02, doorZ, leafW * 2, 0.10, 0.10, "mullionMetal", bldgId, "mullion"));
+    // Fixed sidelites
+    list.push(constructBoxPolyhedron(bx + s * (leafW + fStep * 0.20), doorH * 0.5 + 0.04, doorZ, fStep * 0.26, doorH - 0.08, 0.06, "glass", bldgId, "glass"));
+  }
+  // Transom band above the swing pair
+  list.push(constructBoxPolyhedron(bx, doorH + (lobbyTransomH(doorH) * 0.5), frontZ - dz * 0.16, fStep * 0.80, lobbyTransomH(doorH), 0.06, "glass", bldgId, "glass"));
+  list.push(constructBoxPolyhedron(bx, doorH + lobbyTransomH(doorH), frontZ - dz * 0.14, fStep * 0.86, 0.14, 0.16, "mullionMetal", bldgId, "mullion"));
+}
+function lobbyTransomH(doorH) { return Math.max(0.35, doorH * 0.30); }
+
+// Monumental full-height pivot portals (1 closed slab + 1 opened inward slab)
+// with heavy bronze stiles & grand lintel!
+function buildPivotDoorEntrance(list, bx, frontZ, streetDirZ, fStep, doorH, facadeMat, bldgId) {
+  const dz = streetDirZ;
+  const panelW = fStep * 0.42;
+  const doorZ = frontZ - dz * 0.18;
+  const theta = 0.30;
+  // Closed monumental panel (bronze frame + glass infill)
+  list.push(constructBoxPolyhedron(bx + panelW * 0.5, doorH * 0.5, doorZ, panelW - 0.04, doorH - 0.06, 0.09, "glass", bldgId, "glass"));
+  for (const s of [-1, 1]) {
+    list.push(constructBoxPolyhedron(bx + panelW * 0.5 + s * (panelW * 0.5 - 0.05), doorH * 0.5, doorZ, 0.10, doorH, 0.16, "facadeBronze", bldgId, "mullion"));
+  }
+  list.push(constructBoxPolyhedron(bx + panelW * 0.5, doorH - 0.02, doorZ, panelW, 0.12, 0.14, "facadeBronze", bldgId, "mullion"));
+  list.push(constructBoxPolyhedron(bx + panelW * 0.5, 1.10, doorZ, panelW - 0.18, 0.10, 0.14, "facadeBronze", bldgId, "mullion"));
+  // Opened panel swung inward around its outer pivot stile
+  const hx = bx - panelW;
+  const cx2 = hx + (panelW * 0.5) * Math.cos(theta);
+  const cz2 = doorZ - dz * (panelW * 0.5) * Math.sin(theta);
+  list.push(constructYawBoxPolyhedron(cx2, doorH * 0.5, cz2, panelW - 0.04, doorH - 0.06, 0.09, dz * theta, "glass", bldgId, "glass"));
+  list.push(constructYawBoxPolyhedron(cx2, 1.10, cz2 - dz * 0.06, panelW - 0.18, 0.10, 0.13, dz * theta, "facadeBronze", bldgId, "mullion"));
+  list.push(constructBoxPolyhedron(hx, doorH * 0.5, doorZ, 0.16, doorH, 0.18, "facadeBronze", bldgId, "mullion"));
+  // Grand lintel + flanking bronze-framed display glazing
+  list.push(constructBoxPolyhedron(bx, doorH + 0.20, frontZ - dz * 0.12, fStep * 0.96, 0.34, 0.26, facadeMat, bldgId, "spandrel"));
+  list.push(constructBoxPolyhedron(bx, doorH + lobbyTransomH(doorH) * 0.5 + 0.34, frontZ - dz * 0.14, fStep * 0.84, lobbyTransomH(doorH), 0.06, "glass", bldgId, "glass"));
+  for (const s of [-1, 1]) {
+    list.push(constructBoxPolyhedron(bx + s * (panelW + fStep * 0.17), doorH * 0.5 + 0.04, frontZ - dz * 0.16, fStep * 0.24, doorH - 0.08, 0.06, "glass", bldgId, "glass"));
+  }
+}
+
+// Double-entry airlock vestibule: outer & inner glazed door lines with side
+// glass walls, roof slab & inner swing leaves!
+function buildVestibuleEntrance(list, bx, frontZ, streetDirZ, fStep, doorH, facadeMat, bldgId) {
+  const dz = streetDirZ;
+  const doorZOut = frontZ - dz * 0.12;
+  const doorZIn = frontZ - dz * 1.55;
+  const leafW = fStep * 0.22;
+  for (const [zLine, openAng] of [[doorZOut, 0.10], [doorZIn, 0.22]]) {
+    list.push(constructBoxPolyhedron(bx, doorH * 0.5, zLine, leafW * 2 + 0.10, doorH - 0.06, 0.06, "glass", bldgId, "glass"));
+    for (const s of [-1, 1]) {
+      const hx = bx + s * leafW;
+      const cx2 = hx - s * (leafW * 0.5) * Math.cos(openAng);
+      const cz2 = zLine - dz * (leafW * 0.5) * Math.sin(openAng);
+      list.push(constructYawBoxPolyhedron(cx2, doorH * 0.5, cz2, leafW - 0.04, doorH - 0.12, 0.05, -s * dz * openAng, "glass", bldgId, "glass"));
+      list.push(constructBoxPolyhedron(hx, doorH * 0.5, zLine, 0.09, doorH, 0.12, "mullionMetal", bldgId, "mullion"));
+      list.push(constructBoxPolyhedron(bx + s * (leafW + fStep * 0.14), doorH * 0.5, zLine, fStep * 0.22, doorH, 0.06, "glass", bldgId, "glass"));
+    }
+    list.push(constructBoxPolyhedron(bx, doorH - 0.02, zLine, leafW * 2 + 0.1, 0.10, 0.10, "mullionMetal", bldgId, "mullion"));
+  }
+  // Vestibule side glass walls + roof
+  const vDepth = Math.abs(doorZOut - doorZIn);
+  for (const s of [-1, 1]) {
+    list.push(constructBoxPolyhedron(bx + s * (leafW + fStep * 0.14), doorH * 0.5, (doorZOut + doorZIn) * 0.5, 0.06, doorH, vDepth, "glass", bldgId, "glass"));
+  }
+  list.push(constructBoxPolyhedron(bx, doorH + 0.10, (doorZOut + doorZIn) * 0.5, (leafW + fStep * 0.14) * 2 + 0.10, 0.16, vDepth + 0.30, facadeMat, bldgId, "slab"));
+}
+
+// Proper interior lobby staircase climbing to the mezzanine gallery slab:
+// tread slabs on twin sloped stringers with dual handrails & baluster posts!
+function addLobbyStair(list, cx, cz, W, D, lobbyH, streetDirZ, bldgId) {
+  const inset = 2.0;
+  const lw = W - inset * 2, ld = D - inset * 2;
+  const mezzY = lobbyH * 0.54 + 0.13;
+  const stairX = cx - lw * 0.5 + 1.05;
+  const treadW = 1.34;
+  const zStart = cz + streetDirZ * (ld * 0.5 - 1.15);
+  const zTopEdge = cz - streetDirZ * (ld * 0.07);
+  const run = streetDirZ * (zStart - zTopEdge);
+  if (run < 3.2) return;
+  const rise = mezzY - 0.30;
+  const n = Math.max(12, Math.round(rise / 0.185));
+  const going = run / n;
+
+  // Twin sloped stringers carrying the flight
+  for (const s of [-1, 1]) {
+    const st = constructStrutPolyhedron(
+      [stairX + s * (treadW * 0.5), 0.34, zStart + streetDirZ * 0.12],
+      [stairX + s * (treadW * 0.5), mezzY + 0.34, zTopEdge - streetDirZ * 0.06],
+      0.30, 0.24, [0, 0, 1], "slabConcrete", bldgId, "spandrel");
+    if (st) list.push(st);
+  }
+  // Treads (overlapping slabs = gap-free flight!)
+  for (let i = 0; i < n; i++) {
+    const treadTop = 0.30 + (i + 1) * rise / n;
+    const zc = zStart - streetDirZ * (i + 0.5) * going;
+    list.push(constructBoxPolyhedron(stairX, treadTop - 0.07, zc, treadW, 0.14, going * 1.34, "slabConcrete", bldgId, "slab"));
+  }
+  // Dual sloped handrails + vertical baluster posts
+  for (const s of [-1, 1]) {
+    const rx = stairX + s * (treadW * 0.5 + 0.07);
+    const rail = constructStrutPolyhedron(
+      [rx, 1.32, zStart + streetDirZ * 0.12],
+      [rx, mezzY + 1.32, zTopEdge - streetDirZ * 0.06],
+      0.07, 0.07, [0, 0, 1], "mullionMetal", bldgId, "mullion");
+    if (rail) list.push(rail);
+    for (const frac of [0.22, 0.52, 0.82]) {
+      const py = 0.30 + rise * frac;
+      const pz = zStart - streetDirZ * run * frac;
+      list.push(constructBoxPolyhedron(rx, py + 0.51, pz, 0.05, 1.02, 0.05, "mullionMetal", bldgId, "mullion"));
+    }
+  }
+}
+
 // Proper Ground-Floor Architectural Lobby + Archetype-Specific Portals (V-Pilotis, Arched Arcade, Art-Deco Ziggurat Portal, etc.)
 function addGroundLobbyEnclosure(list, cx, cz, W, D, lobbyH, inset, streetDirZ, styleCode, facadeMat, colMat, bldgId) {
   const lw = W - inset * 2;
@@ -1126,12 +1340,19 @@ function addGroundLobbyEnclosure(list, cx, cz, W, D, lobbyH, inset, streetDirZ, 
 
   const nFrontBays = Math.max(3, Math.round(lw / bayW));
   const fStep = lw / nFrontBays;
+  const entranceKind = LOBBY_ENTRANCE_KIND[styleCode] || "sliding";
+  const doorH = Math.min(2.75, lobbyH - 0.55);
   for (let i = 0; i < nFrontBays; i++) {
     const bx = cx - lw * 0.5 + (i + 0.5) * fStep;
     const portalZone = Math.abs(bx - cx) < fStep * 0.95;
     if (portalZone) {
       list.push(constructBoxPolyhedron(bx, 3.55, frontZ, fStep, 0.18, 0.35, "mullionMetal", bldgId, "mullion"));
-      list.push(constructBoxPolyhedron(bx, 3.65 + (lobbyH - 3.65) * 0.5, frontZ, fStep - 0.14, lobbyH - 3.75, glassT, "glass", bldgId, "glass"));
+      // Distinct ground-floor entrance door assembly (sliding / revolving / swing / pivot / vestibule)!
+      if (entranceKind === "revolving")      buildRevolvingDoorEntrance(list, bx, frontZ, streetDirZ, fStep, doorH, facadeMat, bldgId);
+      else if (entranceKind === "swing")     buildSwingDoorEntrance(list, bx, frontZ, streetDirZ, fStep, doorH, facadeMat, bldgId);
+      else if (entranceKind === "pivot")     buildPivotDoorEntrance(list, bx, frontZ, streetDirZ, fStep, doorH, facadeMat, bldgId);
+      else if (entranceKind === "vestibule") buildVestibuleEntrance(list, bx, frontZ, streetDirZ, fStep, doorH, facadeMat, bldgId);
+      else                                   buildSlidingDoorEntrance(list, bx, frontZ, streetDirZ, fStep, doorH, facadeMat, bldgId);
     } else {
       const midY = lobbyH * 0.56;
       list.push(constructBoxPolyhedron(bx, midY * 0.5, frontZ, fStep - 0.12, midY - 0.08, glassT, "glass", bldgId, "glass"));
@@ -1163,6 +1384,13 @@ function addGroundLobbyEnclosure(list, cx, cz, W, D, lobbyH, inset, streetDirZ, 
   list.push(constructBoxPolyhedron(cx, 0.62, cz + streetDirZ * 1.8, 3.4, 1.15, 0.95, facadeMat, bldgId, "spandrel"));
   pushTiledSlab(list, cx, lobbyH * 0.54, cz - streetDirZ * (ld * 0.26), lw - 0.4, 0.26, ld * 0.38, "slabConcrete", bldgId, "slab", 2.2,
     { x0: cx - 2.3, x1: cx + 2.3, z0: cz - 2.2, z1: cz + 2.2 });
+
+  // Distinct per-archetype polished lobby floor finish (steps up 0.12m from plinth!)
+  pushTiledSlab(list, cx, 0.30, cz - streetDirZ * 0.20, lw - 0.1, 0.12, ld - 0.5, LOBBY_FLOOR_MAT[styleCode] || "slabConcrete", bldgId, "slab", 2.2,
+    { x0: cx - 2.3, x1: cx + 2.3, z0: cz - 2.2, z1: cz + 2.2 });
+
+  // Proper interior staircase climbing to the mezzanine gallery (treads, stringers, handrails)!
+  addLobbyStair(list, cx, cz, W, D, lobbyH, streetDirZ, bldgId);
 
   // Watertight ground-floor reveal closures: seal the side & back slots and the front
   // recess soffit so NO see-through gaps remain around the recessed lobby glazing!

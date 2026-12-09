@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Procedural Moving Concrete Maze — Multi-Level Vehicle Gauntlet</title>
+<title>Colossal Procedural Moving Concrete Maze — Maze Runner Gauntlet</title>
 <style>
   :root {
-    --panel-bg: rgba(15, 17, 20, 0.84);
-    --panel-border: rgba(245, 178, 72, 0.30);
+    --panel-bg: rgba(14, 16, 20, 0.85);
+    --panel-border: rgba(245, 178, 72, 0.32);
     --text-main: #f0f2f5;
     --text-dim: #9aa3af;
     --accent-amber: #f5b248;
@@ -18,7 +18,7 @@
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
   html, body {
     width: 100%; height: 100%; overflow: hidden;
-    background: #111317;
+    background: #101216;
     font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
     color: var(--text-main);
   }
@@ -28,14 +28,14 @@
 
   #hud {
     position: fixed; top: 14px; left: 14px; z-index: 20;
-    width: 342px; max-height: calc(100vh - 28px); overflow-y: auto;
+    width: 348px; max-height: calc(100vh - 28px); overflow-y: auto;
     padding: 13px 15px;
     background: var(--panel-bg);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     border: 1px solid var(--panel-border);
     border-radius: 10px;
-    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.7);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72);
     transition: opacity 0.22s ease, transform 0.22s ease;
   }
   body.clean-view #hud, body.clean-view #minimapWrap, body.clean-view #hintBar {
@@ -46,7 +46,7 @@
     text-transform: uppercase; color: #ffffff; margin-bottom: 3px;
   }
   .hud-sub {
-    font-size: 10.5px; color: var(--text-dim); line-height: 1.38;
+    font-size: 10.4px; color: var(--text-dim); line-height: 1.38;
     margin-bottom: 9px; padding-bottom: 8px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.10);
   }
@@ -55,9 +55,7 @@
     text-transform: uppercase; color: var(--accent-amber);
     margin: 8px 0 5px;
   }
-  .seed-row {
-    display: flex; gap: 5px; margin-bottom: 5px;
-  }
+  .seed-row { display: flex; gap: 5px; margin-bottom: 5px; }
   input[type="text"] {
     flex: 1; min-width: 0;
     background: rgba(255, 255, 255, 0.06);
@@ -71,10 +69,7 @@
     display: flex; align-items: center; justify-content: space-between;
     margin-bottom: 3px; font-size: 11px; color: var(--text-dim);
   }
-  .control-row span.val {
-    font-variant-numeric: tabular-nums; color: var(--text-main);
-    font-weight: 600;
-  }
+  .control-row span.val { font-variant-numeric: tabular-nums; color: var(--text-main); font-weight: 600; }
   input[type="range"] {
     width: 100%; margin: 1px 0 5px;
     accent-color: var(--accent-amber); cursor: pointer; height: 4px;
@@ -86,8 +81,8 @@
     background: rgba(255, 255, 255, 0.06);
     color: var(--text-main);
     border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 6px; padding: 6px 7px;
-    font-size: 10.7px; font-weight: 600;
+    border-radius: 6px; padding: 6px 6px;
+    font-size: 10.5px; font-weight: 600;
     cursor: pointer; transition: all 0.14s ease;
   }
   button:hover {
@@ -99,21 +94,16 @@
     border-color: var(--accent-amber);
     color: #ffffff;
   }
-  button.btn-green {
-    background: rgba(70, 230, 140, 0.14);
-    border-color: rgba(70, 230, 140, 0.42);
-    color: #c8ffe1;
-  }
-  button.btn-green.active, button.btn-green:hover {
-    background: rgba(70, 230, 140, 0.28);
-    border-color: var(--accent-green);
+  button.freelook-on {
+    background: rgba(87, 224, 255, 0.26);
+    border-color: var(--accent-cyan);
     color: #ffffff;
   }
   .telemetry {
     margin-top: 9px; padding-top: 8px;
     border-top: 1px solid rgba(255, 255, 255, 0.10);
     display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px;
-    font-size: 10.5px; color: var(--text-dim);
+    font-size: 10.4px; color: var(--text-dim);
   }
   .telemetry b { color: var(--text-main); font-weight: 600; font-variant-numeric: tabular-nums; }
   .telemetry b.amber { color: var(--accent-amber); }
@@ -146,7 +136,7 @@
     margin-bottom: 6px;
   }
   #minimap {
-    display: block; width: 204px; height: 204px;
+    display: block; width: 214px; height: 214px;
     border-radius: 6px; background: #0c0e11;
     border: 1px solid rgba(255, 255, 255, 0.08);
   }
@@ -162,14 +152,24 @@
   #warningBanner {
     position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
     z-index: 25; padding: 7px 18px; border-radius: 999px;
-    background: rgba(200, 26, 26, 0.88);
-    border: 1px solid rgba(255, 160, 160, 0.65);
+    background: rgba(200, 26, 26, 0.90);
+    border: 1px solid rgba(255, 160, 160, 0.68);
     color: #fff; font-size: 11.5px; font-weight: 800; letter-spacing: 0.09em;
     text-transform: uppercase;
     box-shadow: 0 8px 28px rgba(220, 30, 30, 0.45);
     opacity: 0; pointer-events: none; transition: opacity 0.14s ease;
   }
   #warningBanner.visible { opacity: 1; }
+
+  #freelookBadge {
+    position: fixed; top: 52px; left: 50%; transform: translateX(-50%);
+    z-index: 25; padding: 6px 16px; border-radius: 999px;
+    background: rgba(14, 34, 48, 0.90);
+    border: 1px solid rgba(87, 224, 255, 0.65);
+    color: #cff6ff; font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+    opacity: 0; pointer-events: none; transition: opacity 0.15s ease;
+  }
+  #freelookBadge.visible { opacity: 1; }
 
   #statusOverlay {
     position: fixed; inset: 0; z-index: 40;
@@ -179,7 +179,7 @@
   }
   #statusOverlay.visible { display: flex; }
   .overlay-card {
-    width: 420px; max-width: calc(100vw - 32px);
+    width: 430px; max-width: calc(100vw - 32px);
     padding: 24px 26px; border-radius: 12px;
     background: rgba(18, 20, 25, 0.94);
     border: 1px solid rgba(255, 255, 255, 0.18);
@@ -209,7 +209,7 @@
   #hintBar {
     position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
     z-index: 20; padding: 7px 16px; border-radius: 999px;
-    background: rgba(14, 16, 20, 0.82);
+    background: rgba(14, 16, 20, 0.84);
     border: 1px solid rgba(245, 178, 72, 0.28);
     backdrop-filter: blur(8px);
     font-size: 11px; color: var(--text-dim);
@@ -245,23 +245,24 @@
 
 <button id="toggleUiBtn" title="Toggle HUD (H)">Hide HUD (H)</button>
 <div id="warningBanner">CRUSHER WALL CLOSING -> &lt;-</div>
+<div id="freelookBadge">UNREAL FREELOOK · Drag Mouse to Look · WASD/Arrows Fly · E/Space Up · Q/C Down · Shift 3× · F Exit</div>
 
 <div id="hud">
-  <div class="hud-title">Kinetic Concrete Maze</div>
+  <div class="hud-title">Colossal Concrete Maze</div>
   <div class="hud-sub">
-    Procedural multi-level brutalist labyrinth · moving concrete walls, sliding doors, inclining/declining tunnels, overpasses &amp; -&gt; &lt;- hydraulic crushers.
+    Maze-Runner scale multi-level labyrinth · undulating [up|flat|down] &amp; [up|down|up|down] roads, wide halls &amp; tight pinches, moving walls, sliding doors &amp; dead-end crushers.
   </div>
 
-  <div class="sec-label">Procedural Iteration &amp; Seed</div>
+  <div class="sec-label">Procedural Iteration &amp; Colossal Scale</div>
   <div class="seed-row">
-    <input id="seedInput" type="text" value="CONCRETE-01" spellcheck="false" />
+    <input id="seedInput" type="text" value="RUNNER-704" spellcheck="false" />
     <button id="applySeedBtn">Load</button>
     <button id="newSeedBtn" class="active" title="Generate brand new maze (N)">New (N)</button>
   </div>
   <div class="btn-grid-3">
-    <button class="size-btn" data-size="9">9 × 9</button>
-    <button class="size-btn active" data-size="11">11 × 11</button>
-    <button class="size-btn" data-size="13">13 × 13</button>
+    <button class="size-btn" data-size="19">19×19 (380m)</button>
+    <button class="size-btn active" data-size="25">25×25 (500m)</button>
+    <button class="size-btn" data-size="33">33×33 (660m)</button>
   </div>
 
   <div class="sec-label">Entrances (Spawn Bay) · Multiple Exits Active</div>
@@ -272,13 +273,14 @@
     <button class="ent-btn" data-ent="3">E4</button>
   </div>
 
-  <div class="sec-label">Dynamics &amp; Camera</div>
-  <div class="control-row"><span>Hazard Speed (Doors / Crushers)</span><span class="val" id="valSpeed">1.00×</span></div>
+  <div class="sec-label">Dynamics &amp; Camera (Unreal Freelook: F)</div>
+  <div class="control-row"><span>Hazard Speed (Moving Walls / Crushers)</span><span class="val" id="valSpeed">1.00×</span></div>
   <input id="speedSlider" type="range" min="0.50" max="1.80" step="0.05" value="1.00" />
-  <div class="btn-grid-3">
+  <div class="btn-grid-4">
     <button class="cam-btn active" data-cam="chase">Chase</button>
     <button class="cam-btn" data-cam="hood">Hood</button>
     <button class="cam-btn" data-cam="top">Tactical</button>
+    <button class="cam-btn" data-cam="free" id="freelookBtn">Freelook</button>
   </div>
   <div class="btn-grid" style="margin-top:5px;">
     <button id="headlightsBtn" class="active">Headlights: ON (L)</button>
@@ -289,11 +291,11 @@
     <div>Speed: <b id="telSpeed" class="amber">0 km/h</b></div>
     <div>Elevation: <b id="telElev">L0 · 0.0 m</b></div>
     <div>Surface: <b id="telSurface" class="cyan">Flat Deck</b></div>
-    <div>Boost: <b id="telBoost" class="green">100%</b></div>
+    <div>Corridor: <b id="telWidth">Standard</b></div>
     <div>Nearest Exit: <b id="telExitDist">0 m</b></div>
-    <div>Run Time: <b id="telTime">0.0 s</b></div>
-    <div>Iteration: <b id="telIter">#1</b></div>
-    <div>FPS: <b id="telFps">60</b></div>
+    <div>Boost: <b id="telBoost" class="green">100%</b></div>
+    <div>Scale: <b id="telScale">500×500 m</b></div>
+    <div>Run / FPS: <b id="telTime">0.0s · 60</b></div>
   </div>
 </div>
 
@@ -302,12 +304,12 @@
     <span>3D Maze Radar</span>
     <span id="mmLevelTag">L0 · 0.0m</span>
   </div>
-  <canvas id="minimap" width="204" height="204"></canvas>
+  <canvas id="minimap" width="214" height="214"></canvas>
   <div class="mm-legend">
     <div><span class="mm-dot" style="background:#46e68c"></span>Entrances (E1–E4)</div>
     <div><span class="mm-dot" style="background:#57e0ff"></span>Exits (X1–X4)</div>
-    <div><span class="mm-dot" style="background:#f5b248"></span>Ramps / Tunnels</div>
-    <div><span class="mm-dot" style="background:#ff5454"></span>Crushers -&gt;&lt;-</div>
+    <div><span class="mm-dot" style="background:#f5b248"></span>Ramps / Waves</div>
+    <div><span class="mm-dot" style="background:#ff5454"></span>Crushers / Traps</div>
   </div>
 </div>
 
@@ -318,7 +320,7 @@
     <p id="overlayDesc">Caught between opposing hydraulic concrete walls.</p>
     <div class="overlay-stats">
       <div><span>Time</span><b id="ovTime">0.0 s</b></div>
-      <div><span>Seed</span><b id="ovSeed">CONCRETE-01</b></div>
+      <div><span>Seed</span><b id="ovSeed">RUNNER-704</b></div>
       <div><span>Peak Speed</span><b id="ovPeak">0 km/h</b></div>
       <div><span>Outcome</span><b id="ovOutcome">—</b></div>
     </div>
@@ -330,7 +332,7 @@
 </div>
 
 <div id="hintBar">
-  <b>W/S</b> Drive · <b>A/D</b> Steer · <b>Shift</b> Turbo Boost · <b>Space</b> Handbrake · <b>V</b> Cycle Entrance · <b>C</b> Camera · <b>N</b> New Maze · <b>R</b> Retry
+  <b>W/S</b> Drive · <b>A/D</b> Steer · <b>Shift</b> Boost · <b>F</b> Unreal Freelook · <b>C</b> Camera · <b>V</b> Entrance · <b>N</b> New Maze · <b>R</b> Retry
 </div>
 
 <script type="module">
@@ -339,14 +341,14 @@ import * as THREE from "three";
 // ============================================================================
 // 1. CONSTANTS & SEEDED PRNG
 // ============================================================================
-const CELL = 16.0;
-const WALL_T = 2.0;
-const WALL_H = 4.6;
-const LEVEL_H = 4.8;
-const SLAB_T = 0.65;
-const VEHICLE_W = 2.05;
-const VEHICLE_L = 4.20;
-const VEHICLE_R = 1.18;
+const CELL = 20.0;       // Colossal 20m grid modules (25x25 = 500m x 500m!)
+const WALL_T = 2.2;
+const WALL_H = 14.5;     // Towering Maze Runner concrete canyon walls
+const LEVEL_H = 6.0;     // 6m per vertical deck tier (16.7° slope over 20m)
+const SLAB_T = 0.75;
+const VEHICLE_W = 2.15;
+const VEHICLE_L = 4.35;
+const VEHICLE_R = 1.24;
 
 const DX = [0, 1, 0, -1];
 const DZ = [-1, 0, 1, 0];
@@ -362,7 +364,7 @@ function hashString(str) {
 }
 
 function makeRng(seedStr) {
-  let s = hashString(seedStr || "CONCRETE") || 1337;
+  let s = hashString(seedStr || "RUNNER") || 1337;
   return function () {
     s = (s + 0x6D2B79F5) >>> 0;
     let t = Math.imul(s ^ (s >>> 15), 1 | s);
@@ -372,7 +374,7 @@ function makeRng(seedStr) {
 }
 
 function randomSeedString() {
-  const words = ["BRUTAL", "MONOLITH", "PISTON", "BUNKER", "REBAR", "CONDUIT", "SLAB", "VAULT", "BASALT", "RAMPART"];
+  const words = ["RUNNER", "GLADE", "MONOLITH", "CANYON", "PISTON", "BUNKER", "REBAR", "SECTOR", "VAULT", "COLOSSUS"];
   const w = words[Math.floor(Math.random() * words.length)];
   const n = Math.floor(100 + Math.random() * 900);
   return `${w}-${n}`;
@@ -392,19 +394,18 @@ renderer.toneMappingExposure = 1.15;
 viewport.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1b2028);
-scene.fog = new THREE.FogExp2(0x1b2028, 0.0046);
+scene.background = new THREE.Color(0x1a1f27);
+scene.fog = new THREE.FogExp2(0x1a1f27, 0.0022);
 
-const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.25, 520);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.3, 1400);
 
-// Procedural studio/industrial environment reflection map
 function buildEnvironmentTexture() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x28303c);
+  envScene.background = new THREE.Color(0x28313d);
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(40, 24, 16),
-    new THREE.MeshBasicMaterial({ color: 0x3b4656, side: THREE.BackSide })
+    new THREE.MeshBasicMaterial({ color: 0x3b4758, side: THREE.BackSide })
   );
   envScene.add(sky);
   const sunPanel = new THREE.Mesh(
@@ -414,42 +415,32 @@ function buildEnvironmentTexture() {
   sunPanel.position.set(16, 22, 12);
   sunPanel.lookAt(0, 0, 0);
   envScene.add(sunPanel);
-  const coolPanel = new THREE.Mesh(
-    new THREE.PlaneGeometry(24, 12),
-    new THREE.MeshBasicMaterial({ color: 0x6ea0cc })
-  );
-  coolPanel.position.set(-18, 12, -16);
-  coolPanel.lookAt(0, 0, 0);
-  envScene.add(coolPanel);
   const rt = pmrem.fromScene(envScene, 0.04);
   pmrem.dispose();
   return rt.texture;
 }
 scene.environment = buildEnvironmentTexture();
 
-// Lights
-const hemiLight = new THREE.HemisphereLight(0xaec3dc, 0x383c42, 0.78);
+const hemiLight = new THREE.HemisphereLight(0xb2c8e4, 0x34383f, 0.85);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xffe9ca, 2.25);
-sunLight.position.set(55, 92, 42);
+const sunLight = new THREE.DirectionalLight(0xffe9c8, 2.35);
+sunLight.position.set(80, 140, 65);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(2048, 2048);
-sunLight.shadow.camera.near = 10;
-sunLight.shadow.camera.far = 260;
-const shadowSpan = 72;
+sunLight.shadow.camera.near = 12;
+sunLight.shadow.camera.far = 360;
+const shadowSpan = 105;
 sunLight.shadow.camera.left = -shadowSpan;
 sunLight.shadow.camera.right = shadowSpan;
 sunLight.shadow.camera.top = shadowSpan;
 sunLight.shadow.camera.bottom = -shadowSpan;
 sunLight.shadow.bias = -0.0005;
-sunLight.shadow.normalBias = 0.025;
+sunLight.shadow.normalBias = 0.03;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
-// Procedural PBR Concrete & Industrial Texture Generator
 function createConcreteTextures() {
-  // 1) Cast Architectural Concrete Wall (formwork seams + tie-rod holes + aggregate)
   const wCan = document.createElement("canvas");
   wCan.width = 512; wCan.height = 512;
   const wCtx = wCan.getContext("2d");
@@ -458,13 +449,12 @@ function createConcreteTextures() {
   wbCan.width = 512; wbCan.height = 512;
   const wbCtx = wbCan.getContext("2d");
 
-  wCtx.fillStyle = "#8a8d91";
+  wCtx.fillStyle = "#8c8f94";
   wCtx.fillRect(0, 0, 512, 512);
   wbCtx.fillStyle = "#808080";
   wbCtx.fillRect(0, 0, 512, 512);
 
-  const rng = makeRng("TEX-CONCRETE");
-  // Mottled concrete patches
+  const rng = makeRng("TEX-RUNNER");
   for (let i = 0; i < 650; i++) {
     const x = rng() * 512, y = rng() * 512, r = 8 + rng() * 34;
     const v = 114 + Math.floor(rng() * 44);
@@ -474,28 +464,25 @@ function createConcreteTextures() {
     wbCtx.fillStyle = `rgba(${bv},${bv},${bv},0.16)`;
     wbCtx.beginPath(); wbCtx.arc(x, y, r * 0.85, 0, Math.PI * 2); wbCtx.fill();
   }
-  // Fine mineral grain & pits
   for (let i = 0; i < 6500; i++) {
     const x = rng() * 512, y = rng() * 512, sz = 1 + rng() * 2.2;
     const dark = rng() < 0.55;
-    wCtx.fillStyle = dark ? "rgba(42,45,48,0.22)" : "rgba(218,220,224,0.16)";
+    wCtx.fillStyle = dark ? "rgba(40,43,47,0.22)" : "rgba(218,220,224,0.16)";
     wCtx.fillRect(x, y, sz, sz);
     wbCtx.fillStyle = dark ? "rgba(35,35,35,0.35)" : "rgba(210,210,210,0.22)";
     wbCtx.fillRect(x, y, sz, sz);
   }
-  // Vertical weather/water streaking
-  for (let i = 0; i < 65; i++) {
-    const x = rng() * 512, h = 60 + rng() * 260, w = 2 + rng() * 8;
+  for (let i = 0; i < 75; i++) {
+    const x = rng() * 512, h = 80 + rng() * 300, w = 2 + rng() * 9;
     const g = wCtx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, "rgba(38,42,46,0.18)");
-    g.addColorStop(1, "rgba(38,42,46,0.0)");
+    g.addColorStop(0, "rgba(34,38,42,0.22)");
+    g.addColorStop(1, "rgba(34,38,42,0.0)");
     wCtx.fillStyle = g;
     wCtx.fillRect(x, 0, w, h);
   }
-  // Formwork panel joints (2x2 panels)
-  wCtx.strokeStyle = "rgba(40,42,46,0.55)";
+  wCtx.strokeStyle = "rgba(36,38,42,0.58)";
   wCtx.lineWidth = 3;
-  wbCtx.strokeStyle = "rgba(25,25,25,0.85)";
+  wbCtx.strokeStyle = "rgba(22,22,22,0.85)";
   wbCtx.lineWidth = 3;
   for (const p of [0, 256]) {
     wCtx.beginPath(); wCtx.moveTo(p, 0); wCtx.lineTo(p, 512); wCtx.stroke();
@@ -503,16 +490,11 @@ function createConcreteTextures() {
     wbCtx.beginPath(); wbCtx.moveTo(p, 0); wbCtx.lineTo(p, 512); wbCtx.stroke();
     wbCtx.beginPath(); wbCtx.moveTo(0, p); wbCtx.lineTo(512, p); wbCtx.stroke();
   }
-  // Formwork tie-rod holes
   for (const px of [44, 212, 300, 468]) {
     for (const py of [44, 212, 300, 468]) {
-      wCtx.fillStyle = "rgba(30,32,35,0.8)";
+      wCtx.fillStyle = "rgba(28,30,34,0.82)";
       wCtx.beginPath(); wCtx.arc(px, py, 5.2, 0, Math.PI * 2); wCtx.fill();
-      wCtx.strokeStyle = "rgba(185,188,192,0.35)";
-      wCtx.lineWidth = 1.5;
-      wCtx.beginPath(); wCtx.arc(px, py, 7, 0, Math.PI * 2); wCtx.stroke();
-
-      wbCtx.fillStyle = "rgba(15,15,15,0.95)";
+      wbCtx.fillStyle = "rgba(14,14,14,0.95)";
       wbCtx.beginPath(); wbCtx.arc(px, py, 5.5, 0, Math.PI * 2); wbCtx.fill();
     }
   }
@@ -526,11 +508,10 @@ function createConcreteTextures() {
   wallBump.wrapS = wallBump.wrapT = THREE.RepeatWrapping;
   wallBump.anisotropy = 8;
 
-  // 2) Floor Concrete Slab Texture (expansion joints + tire wear + grit)
   const fCan = document.createElement("canvas");
   fCan.width = 512; fCan.height = 512;
   const fCtx = fCan.getContext("2d");
-  fCtx.fillStyle = "#5a5e63";
+  fCtx.fillStyle = "#5b5f65";
   fCtx.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 700; i++) {
     const x = rng() * 512, y = rng() * 512, r = 6 + rng() * 28;
@@ -543,8 +524,7 @@ function createConcreteTextures() {
     fCtx.fillStyle = rng() < 0.5 ? "rgba(30,32,35,0.22)" : "rgba(170,174,178,0.12)";
     fCtx.fillRect(x, y, sz, sz);
   }
-  // Expansion grid lines
-  fCtx.strokeStyle = "rgba(25,27,30,0.65)";
+  fCtx.strokeStyle = "rgba(24,26,29,0.68)";
   fCtx.lineWidth = 3;
   for (let g = 0; g <= 512; g += 128) {
     fCtx.beginPath(); fCtx.moveTo(g, 0); fCtx.lineTo(g, 512); fCtx.stroke();
@@ -555,24 +535,18 @@ function createConcreteTextures() {
   floorMap.colorSpace = THREE.SRGBColorSpace;
   floorMap.anisotropy = 8;
 
-  // 3) Ribbed Ramp Concrete Deck Texture (traction grooves + directional chevrons)
   const rCan = document.createElement("canvas");
   rCan.width = 512; rCan.height = 512;
   const rCtx = rCan.getContext("2d");
   rCtx.drawImage(fCan, 0, 0);
-  // Side yellow guide lines
   rCtx.fillStyle = "rgba(235, 175, 45, 0.72)";
-  rCtx.fillRect(26, 0, 12, 512);
-  rCtx.fillRect(474, 0, 12, 512);
-  // Ribbed traction bars
+  rCtx.fillRect(24, 0, 12, 512);
+  rCtx.fillRect(476, 0, 12, 512);
   for (let y = 0; y < 512; y += 24) {
-    rCtx.fillStyle = "rgba(22,24,26,0.42)";
-    rCtx.fillRect(48, y, 416, 6);
-    rCtx.fillStyle = "rgba(180,185,190,0.16)";
-    rCtx.fillRect(48, y + 6, 416, 3);
+    rCtx.fillStyle = "rgba(22,24,26,0.44)";
+    rCtx.fillRect(46, y, 420, 6);
   }
-  // Subtle directional ramp arrows
-  rCtx.strokeStyle = "rgba(245, 185, 65, 0.45)";
+  rCtx.strokeStyle = "rgba(245, 185, 65, 0.48)";
   rCtx.lineWidth = 10;
   for (const cy of [130, 386]) {
     rCtx.beginPath();
@@ -586,7 +560,6 @@ function createConcreteTextures() {
   rampMap.colorSpace = THREE.SRGBColorSpace;
   rampMap.anisotropy = 8;
 
-  // 4) Industrial Hazard Chevron Stripes (Doors, Crusher Jaws, Shifting Wall Tracks)
   const hCan = document.createElement("canvas");
   hCan.width = 256; hCan.height = 256;
   const hCtx = hCan.getContext("2d");
@@ -595,12 +568,9 @@ function createConcreteTextures() {
   hCtx.fillStyle = "#181a1d";
   for (let i = -256; i < 512; i += 48) {
     hCtx.beginPath();
-    hCtx.moveTo(i, 0);
-    hCtx.lineTo(i + 24, 0);
-    hCtx.lineTo(i + 280, 256);
-    hCtx.lineTo(i + 256, 256);
-    hCtx.closePath();
-    hCtx.fill();
+    hCtx.moveTo(i, 0); hCtx.lineTo(i + 24, 0);
+    hCtx.lineTo(i + 280, 256); hCtx.lineTo(i + 256, 256);
+    hCtx.closePath(); hCtx.fill();
   }
   const hazardMap = new THREE.CanvasTexture(hCan);
   hazardMap.wrapS = hazardMap.wrapT = THREE.RepeatWrapping;
@@ -612,95 +582,40 @@ function createConcreteTextures() {
 
 const TEX = createConcreteTextures();
 
-// Shared Materials
 const MAT = {
   wall: new THREE.MeshStandardMaterial({
-    map: TEX.wallMap,
-    bumpMap: TEX.wallBump,
-    bumpScale: 0.08,
-    roughness: 0.86,
-    metalness: 0.04,
+    map: TEX.wallMap, bumpMap: TEX.wallBump, bumpScale: 0.09, roughness: 0.86, metalness: 0.04,
   }),
   wallDark: new THREE.MeshStandardMaterial({
-    map: TEX.wallMap,
-    bumpMap: TEX.wallBump,
-    bumpScale: 0.09,
-    color: 0xbec3c9,
-    roughness: 0.90,
-    metalness: 0.06,
+    map: TEX.wallMap, bumpMap: TEX.wallBump, bumpScale: 0.10, color: 0xb6bbc2, roughness: 0.90, metalness: 0.06,
   }),
   floor: new THREE.MeshStandardMaterial({
-    map: TEX.floorMap,
-    bumpMap: TEX.wallBump,
-    bumpScale: 0.04,
-    roughness: 0.88,
-    metalness: 0.05,
+    map: TEX.floorMap, bumpMap: TEX.wallBump, bumpScale: 0.04, roughness: 0.88, metalness: 0.05,
   }),
   ramp: new THREE.MeshStandardMaterial({
-    map: TEX.rampMap,
-    bumpMap: TEX.wallBump,
-    bumpScale: 0.07,
-    roughness: 0.80,
-    metalness: 0.06,
+    map: TEX.rampMap, bumpMap: TEX.wallBump, bumpScale: 0.07, roughness: 0.80, metalness: 0.06,
   }),
-  steel: new THREE.MeshStandardMaterial({
-    color: 0x3b424d,
-    roughness: 0.42,
-    metalness: 0.78,
-  }),
-  chrome: new THREE.MeshStandardMaterial({
-    color: 0xc2cbd6,
-    roughness: 0.22,
-    metalness: 0.92,
-  }),
-  hazard: new THREE.MeshStandardMaterial({
-    map: TEX.hazardMap,
-    roughness: 0.58,
-    metalness: 0.20,
-  }),
+  steel: new THREE.MeshStandardMaterial({ color: 0x3b424d, roughness: 0.42, metalness: 0.78 }),
+  chrome: new THREE.MeshStandardMaterial({ color: 0xc2cbd6, roughness: 0.22, metalness: 0.92 }),
+  hazard: new THREE.MeshStandardMaterial({ map: TEX.hazardMap, roughness: 0.58, metalness: 0.20 }),
   doorLeaf: new THREE.MeshStandardMaterial({
-    map: TEX.wallMap,
-    bumpMap: TEX.wallBump,
-    bumpScale: 0.06,
-    color: 0x8d959e,
-    roughness: 0.62,
-    metalness: 0.42,
+    map: TEX.wallMap, bumpMap: TEX.wallBump, bumpScale: 0.06, color: 0x8d959e, roughness: 0.62, metalness: 0.42,
   }),
   crusherJaw: new THREE.MeshStandardMaterial({
-    map: TEX.wallMap,
-    bumpMap: TEX.wallBump,
-    bumpScale: 0.12,
-    color: 0x998e86,
-    roughness: 0.76,
-    metalness: 0.22,
+    map: TEX.wallMap, bumpMap: TEX.wallBump, bumpScale: 0.12, color: 0x998e86, roughness: 0.76, metalness: 0.22,
   }),
   shifterWall: new THREE.MeshStandardMaterial({
-    map: TEX.wallMap,
-    bumpMap: TEX.wallBump,
-    bumpScale: 0.10,
-    color: 0xd0baa0,
-    roughness: 0.78,
-    metalness: 0.12,
+    map: TEX.wallMap, bumpMap: TEX.wallBump, bumpScale: 0.10, color: 0xd0baa0, roughness: 0.78, metalness: 0.12,
   }),
-  emissiveGreen: new THREE.MeshStandardMaterial({
-    color: 0x208048, emissive: 0x38ff8c, emissiveIntensity: 1.9, roughness: 0.3,
-  }),
-  emissiveCyan: new THREE.MeshStandardMaterial({
-    color: 0x1d7088, emissive: 0x4ae4ff, emissiveIntensity: 2.0, roughness: 0.3,
-  }),
-  emissiveAmber: new THREE.MeshStandardMaterial({
-    color: 0x8a5210, emissive: 0xffa632, emissiveIntensity: 2.0, roughness: 0.3,
-  }),
-  emissiveRed: new THREE.MeshStandardMaterial({
-    color: 0x8a1818, emissive: 0xff3b3b, emissiveIntensity: 2.2, roughness: 0.3,
-  }),
-  tunnelLight: new THREE.MeshStandardMaterial({
-    color: 0xffe0b2, emissive: 0xffaa44, emissiveIntensity: 2.5, roughness: 0.2,
-  }),
+  emissiveGreen: new THREE.MeshStandardMaterial({ color: 0x208048, emissive: 0x38ff8c, emissiveIntensity: 1.9, roughness: 0.3 }),
+  emissiveCyan: new THREE.MeshStandardMaterial({ color: 0x1d7088, emissive: 0x4ae4ff, emissiveIntensity: 2.0, roughness: 0.3 }),
+  emissiveAmber: new THREE.MeshStandardMaterial({ color: 0x8a5210, emissive: 0xffa632, emissiveIntensity: 2.0, roughness: 0.3 }),
+  emissiveRed: new THREE.MeshStandardMaterial({ color: 0x8a1818, emissive: 0xff3b3b, emissiveIntensity: 2.2, roughness: 0.3 }),
+  tunnelLight: new THREE.MeshStandardMaterial({ color: 0xffe0b2, emissive: 0xffaa44, emissiveIntensity: 2.5, roughness: 0.2 }),
 };
 
 // ============================================================================
-// 3. PROCEDURAL 3D MULTI-LEVEL MAZE GENERATOR
+// 3. PROCEDURAL COLOSSAL 3D MAZE GENERATOR (MULTI-LEVEL, WAVES, PINCHES, TRAPS)
 // ============================================================================
 function generateMaze(seedStr, N) {
   const rng = makeRng(seedStr);
@@ -710,18 +625,28 @@ function generateMaze(seedStr, N) {
     for (let z = 0; z < N; z++) {
       cells[x][z] = {
         x, z,
-        open: [false, false, false, false], // N, E, S, W
+        open: [false, false, false, false],
         level: 0,
         isRamp: false,
-        rampDir: -1, // Direction pointing UPHILL (low -> high)
+        rampDir: -1,
+        // Undulating road wave segments (both [up|flat|down] and [up|down|up|down]):
+        // yStart & yEnd are relative to level * LEVEL_H along waveDir!
+        isWave: false,
+        waveDir: -1,
+        yStart: 0,
+        yEnd: 0,
+        waveTag: "", // "UP", "FLAT", "DOWN"
+        corridorStyle: "STANDARD", // "WIDE" | "STANDARD" | "NARROW"
         isTunnel: false,
-        isOverpass: false, // Two-layer cell: tunnel below (underAxis), bridge above (overAxis)
+        isOverpass: false,
         underLevel: 0,
         overLevel: 1,
-        underAxis: 0, // 0 = N-S, 1 = E-W
+        underAxis: 0,
         entranceId: -1,
         exitId: -1,
-        surfaces: [], // Built below
+        isDeadEndTrap: false,
+        trapOpenDir: -1,
+        surfaces: [],
       };
     }
   }
@@ -755,11 +680,11 @@ function generateMaze(seedStr, N) {
     if (!moved) stack.pop();
   }
 
-  // Braid loops (~36% extra openings) so moving walls & crushers offer real tactical routing
+  // Braid loops (~36% extra openings) leaving ~18% intentional dead-end ambush alcoves!
   for (let x = 0; x < N; x++) {
     for (let z = 0; z < N; z++) {
       const deg = cells[x][z].open.filter(Boolean).length;
-      if (deg === 1 || rng() < 0.24) {
+      if ((deg === 1 && rng() < 0.72) || (deg >= 2 && rng() < 0.24)) {
         const closed = [0, 1, 2, 3].filter(d => {
           const nx = x + DX[d], nz = z + DZ[d];
           return inBounds(nx, nz) && !cells[x][z].open[d];
@@ -774,59 +699,50 @@ function generateMaze(seedStr, N) {
     }
   }
 
-  // Step 3B: Elevation Plateaus (0, 1, 2) via seeded Voronoi regions
+  // Step 3B: Multi-tier Voronoi Elevation Zones (0, 1, 2)
   const seedPts = [];
-  const zoneCount = Math.max(5, Math.floor(N * 0.65));
+  const zoneCount = Math.max(8, Math.floor(N * 0.75));
   for (let i = 0; i < zoneCount; i++) {
-    seedPts.push({
-      x: rng() * (N - 1),
-      z: rng() * (N - 1),
-      level: i % 3, // Guarantees mix of L0, L1, L2 across every seed
-    });
+    seedPts.push({ x: rng() * (N - 1), z: rng() * (N - 1), level: i % 3 });
   }
   for (let x = 0; x < N; x++) {
     for (let z = 0; z < N; z++) {
       let bestD = Infinity, bestL = 0;
       for (const sp of seedPts) {
-        const d2 = (x - sp.x) * (x - sp.x) + (z - sp.z) * (z - sp.z);
+        const d2 = (x - sp.x) ** 2 + (z - sp.z) ** 2;
         if (d2 < bestD) { bestD = d2; bestL = sp.level; }
       }
       cells[x][z].level = bestL;
     }
   }
 
-  // Step 3C: Place Multiple Entrances (4 perimeter slots) and Multiple Exits (4 perimeter slots)
+  // Step 3C: Place 4 Perimeter Entrances & 4 Perimeter Exits
   const mid = Math.floor(N / 2);
-  const entOffset1 = Math.max(1, Math.min(N - 2, mid - 2 + Math.floor(rng() * 2)));
-  const entOffset2 = Math.max(1, Math.min(N - 2, mid + 1 + Math.floor(rng() * 2)));
+  const entOff1 = Math.max(2, Math.min(N - 3, mid - 3 + Math.floor(rng() * 3)));
+  const entOff2 = Math.max(2, Math.min(N - 3, mid + 2 + Math.floor(rng() * 3)));
 
   const entrances = [
-    { id: 0, label: "E1", x: 0, z: entOffset1, dir: 3, level: 0 }, // West
-    { id: 1, label: "E2", x: entOffset2, z: N - 1, dir: 2, level: 1 }, // South
-    { id: 2, label: "E3", x: N - 1, z: entOffset1, dir: 1, level: 2 }, // East
-    { id: 3, label: "E4", x: entOffset1, z: 0, dir: 0, level: 1 }, // North
+    { id: 0, label: "E1", x: 0, z: entOff1, dir: 3, level: 0 },
+    { id: 1, label: "E2", x: entOff2, z: N - 1, dir: 2, level: 1 },
+    { id: 2, label: "E3", x: N - 1, z: entOff1, dir: 1, level: 2 },
+    { id: 3, label: "E4", x: entOff1, z: 0, dir: 0, level: 1 },
   ];
-  // Exits placed on distinct perimeter cells away from entrances
   const exitCandidates = [
-    { x: 0, z: N - 2, dir: 3, level: 1 },
-    { x: N - 2, z: N - 1, dir: 2, level: 0 },
-    { x: N - 1, z: N - 2, dir: 1, level: 1 },
-    { x: N - 2, z: 0, dir: 0, level: 2 },
+    { x: 0, z: N - 3, dir: 3, level: 1 },
+    { x: N - 3, z: N - 1, dir: 2, level: 0 },
+    { x: N - 1, z: N - 3, dir: 1, level: 1 },
+    { x: N - 3, z: 0, dir: 0, level: 2 },
   ];
-  // Rotate/shuffle exit levels slightly per seed while keeping multi-height exits
   const exits = exitCandidates.map((e, idx) => {
-    const cx = e.x, cz = e.z;
-    // Avoid collision with entrance cell
-    const clash = entrances.some(ent => ent.x === cx && ent.z === cz);
-    const fx = clash ? Math.max(1, Math.min(N - 2, cx === 0 || cx === N - 1 ? cx : cx - 1)) : cx;
-    const fz = clash ? Math.max(1, Math.min(N - 2, cz === 0 || cz === N - 1 ? cz : cz - 1)) : cz;
+    const clash = entrances.some(ent => ent.x === e.x && ent.z === e.z);
+    const fx = clash ? Math.max(1, Math.min(N - 2, e.x === 0 || e.x === N - 1 ? e.x : e.x - 1)) : e.x;
+    const fz = clash ? Math.max(1, Math.min(N - 2, e.z === 0 || e.z === N - 1 ? e.z : e.z - 1)) : e.z;
     return { id: idx, label: `X${idx + 1}`, x: fx, z: fz, dir: e.dir, level: (e.level + Math.floor(rng() * 2)) % 3 };
   });
 
   for (const ent of entrances) {
     cells[ent.x][ent.z].entranceId = ent.id;
     cells[ent.x][ent.z].level = ent.level;
-    // Ensure at least 1 inward opening
     const inDir = OPP[ent.dir];
     const nx = ent.x + DX[inDir], nz = ent.z + DZ[inDir];
     if (inBounds(nx, nz)) {
@@ -845,13 +761,9 @@ function generateMaze(seedStr, N) {
     }
   }
 
-  // Step 3D: Clean Multi-Level Ramp & Transition Synthesis
-  // Rule: Every open passage (A <-> B) with A.level != B.level MUST either:
-  //   (a) convert a clean straight non-terminal cell into a degree-2 Ramp Cell (|delta| == 1), OR
-  //   (b) smooth/bridge level differences so there are NEVER vertical step cliffs!
   const isProtected = (x, z) => cells[x][z].entranceId >= 0 || cells[x][z].exitId >= 0;
 
-  // First smooth any |delta| == 2 across adjacent connected cells
+  // Step 3D: Clean Multi-Level Ramp & Transition Synthesis
   for (let pass = 0; pass < 6; pass++) {
     let changed = false;
     for (let x = 0; x < N; x++) {
@@ -860,70 +772,13 @@ function generateMaze(seedStr, N) {
           if (!cells[x][z].open[d]) continue;
           const nx = x + DX[d], nz = z + DZ[d];
           if (Math.abs(cells[x][z].level - cells[nx][nz].level) >= 2) {
-            if (!isProtected(nx, nz)) {
-              cells[nx][nz].level = 1;
-              changed = true;
-            } else if (!isProtected(x, z)) {
-              cells[x][z].level = 1;
-              changed = true;
-            }
+            if (!isProtected(nx, nz)) { cells[nx][nz].level = 1; changed = true; }
+            else if (!isProtected(x, z)) { cells[x][z].level = 1; changed = true; }
           }
         }
       }
     }
     if (!changed) break;
-  }
-
-  // Helper: check if cell (x,z) can become a straight Ramp rising in direction upDir
-  const rampLocked = new Set();
-  const isLevelLocked = (x, z) => isProtected(x, z) || rampLocked.has(`${x},${z}`);
-
-  function tryMakeRamp(x, z, upDir) {
-    if (!inBounds(x, z) || isLevelLocked(x, z) || cells[x][z].isRamp) return false;
-    const lowDir = OPP[upDir];
-    const hx = x + DX[upDir], hz = z + DZ[upDir];
-    const lx = x + DX[lowDir], lz = z + DZ[lowDir];
-    if (!inBounds(hx, hz) || !inBounds(lx, lz)) return false;
-    if (cells[hx][hz].isRamp || cells[lx][lz].isRamp) return false;
-    if (cells[hx][hz].level - cells[lx][lz].level !== 1) return false;
-
-    // Make (x,z) a strict degree-2 ramp cell: open ONLY along lowDir and upDir
-    const cell = cells[x][z];
-    const savedOpen = [...cell.open];
-    const savedHighOpen = cells[hx][hz].open[OPP[upDir]];
-    const savedLowOpen = cells[lx][lz].open[OPP[lowDir]];
-    const perp1 = (upDir + 1) & 3;
-    const perp2 = (upDir + 3) & 3;
-    const p1x = x + DX[perp1], p1z = z + DZ[perp1];
-    const p2x = x + DX[perp2], p2z = z + DZ[perp2];
-    const savedP1Open = inBounds(p1x, p1z) ? cells[p1x][p1z].open[OPP[perp1]] : false;
-    const savedP2Open = inBounds(p2x, p2z) ? cells[p2x][p2z].open[OPP[perp2]] : false;
-
-    cell.open = [false, false, false, false];
-    cell.open[upDir] = true;
-    cell.open[lowDir] = true;
-    cells[hx][hz].open[OPP[upDir]] = true;
-    cells[lx][lz].open[OPP[lowDir]] = true;
-    if (inBounds(p1x, p1z)) cells[p1x][p1z].open[OPP[perp1]] = false;
-    if (inBounds(p2x, p2z)) cells[p2x][p2z].open[OPP[perp2]] = false;
-
-    // Verify full graph connectivity wasn't broken
-    if (!isGraphFullyConnected()) {
-      cell.open = savedOpen;
-      cells[hx][hz].open[OPP[upDir]] = savedHighOpen;
-      cells[lx][lz].open[OPP[lowDir]] = savedLowOpen;
-      if (inBounds(p1x, p1z)) cells[p1x][p1z].open[OPP[perp1]] = savedP1Open;
-      if (inBounds(p2x, p2z)) cells[p2x][p2z].open[OPP[perp2]] = savedP2Open;
-      return false;
-    }
-
-    cell.isRamp = true;
-    cell.rampDir = upDir;
-    cell.level = cells[lx][lz].level; // Base low level
-    rampLocked.add(`${x},${z}`);
-    rampLocked.add(`${hx},${hz}`);
-    rampLocked.add(`${lx},${lz}`);
-    return true;
   }
 
   function isGraphFullyConnected() {
@@ -946,7 +801,54 @@ function generateMaze(seedStr, N) {
     return count === N * N;
   }
 
-  // Convert boundary corridors between elevation zones into smooth straight Ramp Cells!
+  const rampLocked = new Set();
+  const isLevelLocked = (x, z) => isProtected(x, z) || rampLocked.has(`${x},${z}`);
+
+  function tryMakeRamp(x, z, upDir) {
+    if (!inBounds(x, z) || isLevelLocked(x, z) || cells[x][z].isRamp) return false;
+    const lowDir = OPP[upDir];
+    const hx = x + DX[upDir], hz = z + DZ[upDir];
+    const lx = x + DX[lowDir], lz = z + DZ[lowDir];
+    if (!inBounds(hx, hz) || !inBounds(lx, lz)) return false;
+    if (cells[hx][hz].isRamp || cells[lx][lz].isRamp) return false;
+    if (cells[hx][hz].level - cells[lx][lz].level !== 1) return false;
+
+    const cell = cells[x][z];
+    const savedOpen = [...cell.open];
+    const savedHighOpen = cells[hx][hz].open[OPP[upDir]];
+    const savedLowOpen = cells[lx][lz].open[OPP[lowDir]];
+    const perp1 = (upDir + 1) & 3, perp2 = (upDir + 3) & 3;
+    const p1x = x + DX[perp1], p1z = z + DZ[perp1];
+    const p2x = x + DX[perp2], p2z = z + DZ[perp2];
+    const savedP1Open = inBounds(p1x, p1z) ? cells[p1x][p1z].open[OPP[perp1]] : false;
+    const savedP2Open = inBounds(p2x, p2z) ? cells[p2x][p2z].open[OPP[perp2]] : false;
+
+    cell.open = [false, false, false, false];
+    cell.open[upDir] = true;
+    cell.open[lowDir] = true;
+    cells[hx][hz].open[OPP[upDir]] = true;
+    cells[lx][lz].open[OPP[lowDir]] = true;
+    if (inBounds(p1x, p1z)) cells[p1x][p1z].open[OPP[perp1]] = false;
+    if (inBounds(p2x, p2z)) cells[p2x][p2z].open[OPP[perp2]] = false;
+
+    if (!isGraphFullyConnected()) {
+      cell.open = savedOpen;
+      cells[hx][hz].open[OPP[upDir]] = savedHighOpen;
+      cells[lx][lz].open[OPP[lowDir]] = savedLowOpen;
+      if (inBounds(p1x, p1z)) cells[p1x][p1z].open[OPP[perp1]] = savedP1Open;
+      if (inBounds(p2x, p2z)) cells[p2x][p2z].open[OPP[perp2]] = savedP2Open;
+      return false;
+    }
+
+    cell.isRamp = true;
+    cell.rampDir = upDir;
+    cell.level = cells[lx][lz].level;
+    rampLocked.add(`${x},${z}`);
+    rampLocked.add(`${hx},${hz}`);
+    rampLocked.add(`${lx},${lz}`);
+    return true;
+  }
+
   const candidates = [];
   for (let x = 1; x < N - 1; x++) {
     for (let z = 1; z < N - 1; z++) {
@@ -954,20 +856,13 @@ function generateMaze(seedStr, N) {
         const hx = x + DX[d], hz = z + DZ[d];
         const lx = x + DX[OPP[d]], lz = z + DZ[OPP[d]];
         if (!inBounds(hx, hz) || !inBounds(lx, lz)) continue;
-        if (cells[hx][hz].level - cells[lx][lz].level === 1) {
-          candidates.push({ x, z, d, score: rng() });
-        }
+        if (cells[hx][hz].level - cells[lx][lz].level === 1) candidates.push({ x, z, d, score: rng() });
       }
     }
   }
   candidates.sort((a, b) => a.score - b.score);
-  for (const c of candidates) {
-    tryMakeRamp(c.x, c.z, c.d);
-  }
+  for (const c of candidates) tryMakeRamp(c.x, c.z, c.d);
 
-  // Ensure every non-ramp open edge connects EQUAL levels!
-  // First try sealing redundant non-ramp level mismatches while keeping graph connected;
-  // for any remaining edge needed for connectivity, propagate level smoothly so ZERO vertical cliffs exist.
   for (let x = 0; x < N; x++) {
     for (let z = 0; z < N; z++) {
       const c = cells[x][z];
@@ -978,20 +873,15 @@ function generateMaze(seedStr, N) {
         const nb = cells[nx][nz];
         if (nb.isRamp) continue;
         if (c.level !== nb.level) {
-          c.open[d] = false;
-          nb.open[OPP[d]] = false;
-          if (!isGraphFullyConnected()) {
-            c.open[d] = true;
-            nb.open[OPP[d]] = true;
-          }
+          c.open[d] = false; nb.open[OPP[d]] = false;
+          if (!isGraphFullyConnected()) { c.open[d] = true; nb.open[OPP[d]] = true; }
         }
       }
     }
   }
 
   function harmonizeAndValidateLevels() {
-    for (let iter = 0; iter < 40; iter++) {
-      // Find connected components over non-ramp open edges
+    for (let iter = 0; iter < N * N; iter++) {
       const compId = Array.from({ length: N }, () => Array(N).fill(-1));
       const comps = [];
       for (let sx = 0; sx < N; sx++) {
@@ -1016,7 +906,6 @@ function generateMaze(seedStr, N) {
         }
       }
 
-      // Check if any component is forced to two conflicting levels by attached ramps
       let demotedRamp = false;
       for (let x = 0; x < N && !demotedRamp; x++) {
         for (let z = 0; z < N && !demotedRamp; z++) {
@@ -1025,16 +914,12 @@ function generateMaze(seedStr, N) {
           const hx = x + DX[r.rampDir], hz = z + DZ[r.rampDir];
           const lx = x + DX[OPP[r.rampDir]], lz = z + DZ[OPP[r.rampDir]];
           if (!inBounds(hx, hz) || !inBounds(lx, lz) || compId[hx][hz] === compId[lx][lz]) {
-            // A ramp whose high & low sides belong to the same flat component cannot span two heights -> flatten it
-            r.isRamp = false;
-            r.rampDir = -1;
-            demotedRamp = true;
+            r.isRamp = false; r.rampDir = -1; demotedRamp = true;
           }
         }
       }
       if (demotedRamp) continue;
 
-      // Propagate consistent levels across components linked by ramps (BFS over component-ramp DAG; demote cycle-conflicting ramps)
       const compLevel = Array(comps.length).fill(null);
       const rampEdges = [];
       for (let x = 0; x < N; x++) {
@@ -1050,7 +935,6 @@ function generateMaze(seedStr, N) {
       let conflict = false;
       for (let c0 = 0; c0 < comps.length && !conflict; c0++) {
         if (compLevel[c0] !== null) continue;
-        // Seed component c0 with its initial Voronoi level (clamped so ramp neighbors stay in [0, 2])
         const [fx, fz] = comps[c0][0];
         compLevel[c0] = cells[fx][fz].level;
         const cq = [c0];
@@ -1059,49 +943,29 @@ function generateMaze(seedStr, N) {
           for (const re of rampEdges) {
             if (re.lowComp === cur) {
               const target = compLevel[cur] + 1;
-              if (compLevel[re.highComp] === null) {
-                compLevel[re.highComp] = target;
-                cq.push(re.highComp);
-              } else if (compLevel[re.highComp] !== target) {
-                cells[re.rx][re.rz].isRamp = false;
-                cells[re.rx][re.rz].rampDir = -1;
-                conflict = true;
-                break;
-              }
+              if (compLevel[re.highComp] === null) { compLevel[re.highComp] = target; cq.push(re.highComp); }
+              else if (compLevel[re.highComp] !== target) { cells[re.rx][re.rz].isRamp = false; cells[re.rx][re.rz].rampDir = -1; conflict = true; break; }
             } else if (re.highComp === cur) {
               const target = compLevel[cur] - 1;
-              if (compLevel[re.lowComp] === null) {
-                compLevel[re.lowComp] = target;
-                cq.push(re.lowComp);
-              } else if (compLevel[re.lowComp] !== target) {
-                cells[re.rx][re.rz].isRamp = false;
-                cells[re.rx][re.rz].rampDir = -1;
-                conflict = true;
-                break;
-              }
+              if (compLevel[re.lowComp] === null) { compLevel[re.lowComp] = target; cq.push(re.lowComp); }
+              else if (compLevel[re.lowComp] !== target) { cells[re.rx][re.rz].isRamp = false; cells[re.rx][re.rz].rampDir = -1; conflict = true; break; }
             }
           }
         }
       }
       if (conflict) continue;
 
-      // Shift each ramp-connected island into [0..2] if any component drifted < 0 or > 2, or demote over-tall chains
       let minL = Infinity, maxL = -Infinity;
       for (const lv of compLevel) { if (lv < minL) minL = lv; if (lv > maxL) maxL = lv; }
       if (maxL - minL > 2) {
-        // Too many stacked ramps in one chain: demote one extreme ramp and retry
         for (const re of rampEdges) {
           if (compLevel[re.highComp] === maxL || compLevel[re.lowComp] === minL) {
-            cells[re.rx][re.rz].isRamp = false;
-            cells[re.rx][re.rz].rampDir = -1;
-            break;
+            cells[re.rx][re.rz].isRamp = false; cells[re.rx][re.rz].rampDir = -1; break;
           }
         }
         continue;
       }
       const shift = minL < 0 ? -minL : maxL > 2 ? 2 - maxL : 0;
-
-      // Commit uniform component levels & exact ramp base levels
       for (let cid = 0; cid < comps.length; cid++) {
         const lv = Math.max(0, Math.min(2, compLevel[cid] + shift));
         for (const [cx, cz] of comps[cid]) cells[cx][cz].level = lv;
@@ -1117,28 +981,21 @@ function generateMaze(seedStr, N) {
 
   harmonizeAndValidateLevels();
 
-  // Guarantee at least 4 ramps exist so every iteration clearly showcases multi-level driving!
+  // Ensure rich multi-level ramps even on seeds where Voronoi flattened out
   let rampCount = 0;
   for (let x = 0; x < N; x++) for (let z = 0; z < N; z++) if (cells[x][z].isRamp) rampCount++;
-
-  if (rampCount < 4) {
-    // Carve an elevated central terrace + ramps if Voronoi happened to flatten out
-    const cx0 = Math.floor(N / 2) - 1, cx1 = Math.floor(N / 2) + 1;
+  if (rampCount < 6) {
+    const cx0 = Math.floor(N / 3), cx1 = Math.floor((N * 2) / 3);
     for (let x = cx0; x <= cx1; x++) {
       for (let z = cx0; z <= cx1; z++) {
-        if (!isProtected(x, z) && !cells[x][z].isRamp) {
-          cells[x][z].level = 1;
-        }
+        if (!isProtected(x, z) && !cells[x][z].isRamp) cells[x][z].level = 1;
       }
     }
     for (let x = 1; x < N - 1; x++) {
       for (let z = 1; z < N - 1; z++) {
-        for (let d = 0; d < 4; d++) {
-          tryMakeRamp(x, z, d);
-        }
+        for (let d = 0; d < 4; d++) tryMakeRamp(x, z, d);
       }
     }
-    // Seal redundant mismatched edges if graph stays connected, then harmonize cleanly
     for (let x = 0; x < N; x++) {
       for (let z = 0; z < N; z++) {
         const c = cells[x][z];
@@ -1158,21 +1015,18 @@ function generateMaze(seedStr, N) {
     harmonizeAndValidateLevels();
   }
 
-  // Re-sync portal bay levels in case harmonization smoothed an entrance/exit boundary
   for (const ent of entrances) ent.level = cells[ent.x][ent.z].level;
   for (const ex of exits) ex.level = cells[ex.x][ex.z].level;
 
-  // Step 3E: Build 3D Overpass/Underpass Bridges (Level_over crossing directly above a Level_under Tunnel!)
+  // Step 3E: 3D Overpass / Underpass Crossings
   const overpasses = [];
   for (let x = 1; x < N - 1; x++) {
     for (let z = 1; z < N - 1; z++) {
       const c = cells[x][z];
       if (c.isRamp || isProtected(x, z) || c.level >= 2) continue;
       for (const underAxis of [0, 1]) {
-        const dA = underAxis === 0 ? 0 : 1; // N/S or E/W
-        const dB = OPP[dA];
+        const dA = underAxis === 0 ? 0 : 1, dB = OPP[dA];
         const p1 = (dA + 1) & 3, p2 = (dA + 3) & 3;
-        // Require straight corridor along underAxis and closed sideways
         if (!(c.open[dA] && c.open[dB] && !c.open[p1] && !c.open[p2])) continue;
         const n1 = cells[x + DX[p1]][z + DZ[p1]];
         const n2 = cells[x + DX[p2]][z + DZ[p2]];
@@ -1182,37 +1036,146 @@ function generateMaze(seedStr, N) {
           c.underLevel = c.level;
           c.overLevel = c.level + 1;
           c.underAxis = underAxis;
-          c.isTunnel = true; // Lower deck is a tunnel beneath the overpass!
-          // Open upper bridge onto n1 and n2
+          c.isTunnel = true;
           n1.open[OPP[p1]] = true;
           n2.open[OPP[p2]] = true;
           overpasses.push({ x, z, underLevel: c.underLevel, overLevel: c.overLevel, underAxis });
           break;
         }
       }
-      if (overpasses.length >= 5) break;
+      if (overpasses.length >= 8) break;
     }
-    if (overpasses.length >= 5) break;
+    if (overpasses.length >= 8) break;
   }
 
-  // Step 3F: Mark Flat & Inclined/Declined Concrete Tunnels
-  for (let x = 0; x < N; x++) {
-    for (let z = 0; z < N; z++) {
-      const c = cells[x][z];
-      if (isProtected(x, z) || c.isOverpass) continue;
-      if (c.isRamp) {
-        if (rng() < 0.50) c.isTunnel = true; // Sloped inclining/declining concrete tunnels!
-      } else if (c.level <= 1) {
-        const deg = c.open.filter(Boolean).length;
-        if (deg >= 2 && rng() < 0.34) c.isTunnel = true;
+  // Step 3F: Undulating Road Waves on Straight Corridors!
+  // Supports both:
+  //   [UP | NORMAL | DOWN]       (3-cell mesa wave: 0 -> +3.8m -> +3.8m -> 0)
+  //   [UP | DOWN | UP | DOWN]    (4-cell roller-coaster wave: 0 -> +3.4m -> 0 -> +3.4m -> 0)
+  const waveUsed = new Set();
+  function isStraightFlatWaveCandidate(x, z, axis) {
+    if (!inBounds(x, z) || isProtected(x, z)) return false;
+    const c = cells[x][z];
+    if (c.isRamp || c.isOverpass || c.isWave || waveUsed.has(`${x},${z}`)) return false;
+    const dFwd = axis === 0 ? 2 : 1; // +Z or +X
+    const dBack = OPP[dFwd];
+    const p1 = (dFwd + 1) & 3, p2 = (dFwd + 3) & 3;
+    return c.open[dFwd] && c.open[dBack] && !c.open[p1] && !c.open[p2];
+  }
+
+  let waveCount = 0;
+  for (let pass = 0; pass < 3; pass++) {
+    for (let x = 1; x < N - 1; x++) {
+      for (let z = 1; z < N - 1; z++) {
+        for (const axis of [0, 1]) {
+          const dFwd = axis === 0 ? 2 : 1;
+          const p1 = (dFwd + 1) & 3, p2 = (dFwd + 3) & 3;
+          // Pass 0: 4-cell [UP|DOWN|UP|DOWN], Pass 1: 3-cell [UP|NORMAL|DOWN], Pass 2: fallback pinch side branches if waveCount < 3
+          const wantLen = (pass === 0) ? 4 : 3;
+          if (pass === 2 && waveCount >= 3) continue;
+          const chain = [];
+          let ok = true;
+          for (let k = 0; k < wantLen; k++) {
+            const cx = x + DX[dFwd] * k, cz = z + DZ[dFwd] * k;
+            if (pass < 2) {
+              if (!isStraightFlatWaveCandidate(cx, cz, axis)) { ok = false; break; }
+            } else {
+              if (!inBounds(cx, cz) || isProtected(cx, cz)) { ok = false; break; }
+              const cc = cells[cx][cz];
+              if (cc.isRamp || cc.isOverpass || cc.isWave || waveUsed.has(`${cx},${cz}`)) { ok = false; break; }
+              if (!cc.open[dFwd] || !cc.open[OPP[dFwd]]) { ok = false; break; }
+            }
+            if (k > 0 && cells[cx][cz].level !== cells[x][z].level) { ok = false; break; }
+            chain.push(cells[cx][cz]);
+          }
+          if (!ok) continue;
+          if (pass < 2 && waveCount >= 6 && rng() > 0.65) continue;
+
+          if (pass === 2) {
+            // Safely close side exits along the 3-cell strip if graph stays connected
+            const closedPairs = [];
+            let allSafe = true;
+            for (const cc of chain) {
+              for (const sd of [p1, p2]) {
+                if (!cc.open[sd]) continue;
+                const nx = cc.x + DX[sd], nz = cc.z + DZ[sd];
+                if (!inBounds(nx, nz) || isProtected(nx, nz)) { allSafe = false; break; }
+                cc.open[sd] = false;
+                cells[nx][nz].open[OPP[sd]] = false;
+                closedPairs.push([cc, sd, cells[nx][nz]]);
+                if (!isGraphFullyConnected()) { allSafe = false; break; }
+              }
+              if (!allSafe) break;
+            }
+            if (!allSafe) {
+              for (const [cc, sd, nb] of closedPairs) { cc.open[sd] = true; nb.open[OPP[sd]] = true; }
+              continue;
+            }
+          }
+
+          const tunnelWave = rng() < 0.45;
+          if (wantLen === 4) {
+            // [UP | DOWN | UP | DOWN]
+            const H = 3.5;
+            const prof = [
+              { s: 0, e: H, tag: "UP" },
+              { s: H, e: 0, tag: "DOWN" },
+              { s: 0, e: H, tag: "UP" },
+              { s: H, e: 0, tag: "DOWN" },
+            ];
+            for (let k = 0; k < 4; k++) {
+              chain[k].isWave = true;
+              chain[k].waveDir = dFwd;
+              chain[k].yStart = prof[k].s;
+              chain[k].yEnd = prof[k].e;
+              chain[k].waveTag = prof[k].tag;
+              chain[k].isTunnel = tunnelWave;
+              waveUsed.add(`${chain[k].x},${chain[k].z}`);
+            }
+          } else {
+            // [UP | NORMAL | DOWN]
+            const H = 3.8;
+            const prof = [
+              { s: 0, e: H, tag: "UP" },
+              { s: H, e: H, tag: "NORMAL" },
+              { s: H, e: 0, tag: "DOWN" },
+            ];
+            for (let k = 0; k < 3; k++) {
+              chain[k].isWave = true;
+              chain[k].waveDir = dFwd;
+              chain[k].yStart = prof[k].s;
+              chain[k].yEnd = prof[k].e;
+              chain[k].waveTag = prof[k].tag;
+              chain[k].isTunnel = tunnelWave;
+              waveUsed.add(`${chain[k].x},${chain[k].z}`);
+            }
+          }
+          waveCount++;
+        }
       }
     }
   }
 
-  // Build authoritative floor surfaces per cell
+  // Step 3G: Corridor Wall Width Profiles (WIDE [   ] vs NARROW [ ] vs STANDARD) & Tunnels
   for (let x = 0; x < N; x++) {
     for (let z = 0; z < N; z++) {
       const c = cells[x][z];
+      if (!isProtected(x, z) && !c.isOverpass && !c.isWave) {
+        if (c.isRamp) {
+          if (rng() < 0.48) c.isTunnel = true;
+        } else {
+          const deg = c.open.filter(Boolean).length;
+          if (deg >= 2 && c.level <= 1 && rng() < 0.30) c.isTunnel = true;
+          const straightNS = c.open[0] && c.open[2] && !c.open[1] && !c.open[3];
+          const straightEW = c.open[1] && c.open[3] && !c.open[0] && !c.open[2];
+          if (straightNS || straightEW) {
+            const roll = rng();
+            if (roll < 0.28) c.corridorStyle = "WIDE";         // Extra-wide 17.8m hall
+            else if (roll < 0.54) c.corridorStyle = "NARROW";  // Narrow 8.4m pinched concrete canyon
+          }
+        }
+      }
+
       if (c.isOverpass) {
         c.surfaces = [
           { layer: 0, level: c.underLevel, y: c.underLevel * LEVEL_H, isRamp: false, isTunnel: true, isOverpass: false, axis: c.underAxis },
@@ -1222,28 +1185,60 @@ function generateMaze(seedStr, N) {
         c.surfaces = [
           { layer: 0, level: c.level, y: c.level * LEVEL_H, isRamp: true, rampDir: c.rampDir, isTunnel: c.isTunnel, isOverpass: false },
         ];
+      } else if (c.isWave) {
+        c.surfaces = [
+          { layer: 0, level: c.level, y: c.level * LEVEL_H, isRamp: false, isWave: true, waveDir: c.waveDir, yStart: c.yStart, yEnd: c.yEnd, waveTag: c.waveTag, isTunnel: c.isTunnel, isOverpass: false },
+        ];
       } else {
         c.surfaces = [
-          { layer: 0, level: c.level, y: c.level * LEVEL_H, isRamp: false, isTunnel: c.isTunnel, isOverpass: false },
+          { layer: 0, level: c.level, y: c.level * LEVEL_H, isRamp: false, isWave: false, isTunnel: c.isTunnel, isOverpass: false },
         ];
       }
     }
   }
 
-  // Step 3G: Populate Dynamic Mechanisms (Moving Concrete Walls, Sliding Doors, Opposing Crushers -> <-)
+  // Step 3H: Dynamic Mechanisms — Moving Concrete Walls, Sliding Doors, Opposing Crushers (-> <-), & Dead-End Closing Traps!
   const shifters = [];
   const doors = [];
   const crushers = [];
+  const deadEndTraps = [];
   const usedCell = new Set();
   for (const e of entrances) usedCell.add(`${e.x},${e.z}`);
   for (const e of exits) usedCell.add(`${e.x},${e.z}`);
 
-  // Collect candidate flat corridor cells & boundary gates (interior preferred, perimeter straight fallback)
+  // Dead-End Ambush Crushers: dead-ends (deg === 1) close in with a sweeping concrete ram wall!
+  for (let x = 0; x < N; x++) {
+    for (let z = 0; z < N; z++) {
+      const c = cells[x][z];
+      if (isProtected(x, z) || c.isRamp || c.isWave || c.isOverpass || usedCell.has(`${x},${z}`)) continue;
+      const openDirs = [0, 1, 2, 3].filter(d => c.open[d]);
+      if (openDirs.length === 1) {
+        c.isDeadEndTrap = true;
+        c.trapOpenDir = openDirs[0];
+        usedCell.add(`${x},${z}`);
+        deadEndTraps.push({
+          id: deadEndTraps.length,
+          x, z,
+          level: c.level,
+          y: c.level * LEVEL_H,
+          openDir: openDirs[0],
+          progress: 0, // 0 = retracted at back wall, 1 = slammed across entire dead-end cell!
+          triggered: false,
+          timer: 0,
+          state: "ARMED", // "ARMED" | "CLOSING" | "CRUSH" | "RETRACTING"
+          ramMesh: null,
+          gateMesh: null,
+          beaconMat: null,
+        });
+      }
+    }
+  }
+
   const flatCandidates = [];
   for (let x = 0; x < N; x++) {
     for (let z = 0; z < N; z++) {
       const c = cells[x][z];
-      if (c.isRamp || c.isOverpass || usedCell.has(`${x},${z}`)) continue;
+      if (c.isRamp || c.isWave || c.isOverpass || usedCell.has(`${x},${z}`)) continue;
       const straightNS = c.open[0] && c.open[2] && !c.open[1] && !c.open[3];
       const straightEW = c.open[1] && c.open[3] && !c.open[0] && !c.open[2];
       const junction = c.open.filter(Boolean).length >= 3;
@@ -1252,22 +1247,24 @@ function generateMaze(seedStr, N) {
       if (straightNS || straightEW || junction || (!onRim && deg2)) {
         flatCandidates.push({
           x, z,
-          axis: straightEW || (c.open[1] && c.open[3]) ? 1 : 0, // 0 = corridor runs N-S, 1 = corridor runs E-W
+          axis: straightEW || (c.open[1] && c.open[3]) ? 1 : 0,
           straight: straightNS || straightEW,
+          narrow: c.corridorStyle === "NARROW",
+          wide: c.corridorStyle === "WIDE",
           junction,
           onRim,
-          score: rng() + (onRim ? 1.5 : 0),
+          score: rng() + (onRim ? 1.5 : 0) - (c.corridorStyle === "NARROW" ? 0.35 : 0),
         });
       }
     }
   }
   flatCandidates.sort((a, b) => a.score - b.score);
 
-  const targetCrushers = Math.min(7, Math.max(4, Math.floor(N * 0.55)));
-  const targetShifters = Math.min(8, Math.max(5, Math.floor(N * 0.65)));
-  const targetDoors = Math.min(8, Math.max(5, Math.floor(N * 0.65)));
+  const targetCrushers = Math.min(20, Math.max(8, Math.floor(N * 0.65)));
+  const targetShifters = Math.min(26, Math.max(12, Math.floor(N * 0.90)));
+  const targetDoors = Math.min(24, Math.max(10, Math.floor(N * 0.85)));
 
-  // 1) Opposing Crushing Walls (-> <-) on straight corridors first, then remaining open corridors if sparse
+  // 1) Opposing Crushing Walls (-> <-) — prioritize narrow pinch gauntlets & straight corridors!
   for (const passStraightOnly of [true, false]) {
     for (const cand of flatCandidates) {
       if (crushers.length >= targetCrushers) break;
@@ -1275,27 +1272,25 @@ function generateMaze(seedStr, N) {
       const key = `${cand.x},${cand.z}`;
       if (usedCell.has(key)) continue;
       usedCell.add(key);
+      const laneW = cand.narrow ? 8.8 : cand.wide ? 17.6 : (CELL - WALL_T);
       crushers.push({
         id: crushers.length,
-        x: cand.x,
-        z: cand.z,
+        x: cand.x, z: cand.z,
         level: cells[cand.x][cand.z].level,
         y: cells[cand.x][cand.z].level * LEVEL_H,
-        axis: cand.axis, // Corridor travel axis: 0 = N-S (jaws crush along X), 1 = E-W (jaws crush along Z)
+        axis: cand.axis,
+        laneW,
+        narrow: cand.narrow,
         phase: rng(),
-        freq: 0.17 + rng() * 0.05,
-        gap: 10.6,
+        freq: 0.16 + rng() * 0.05,
+        gap: laneW - 3.6,
         state: "OPEN",
-        meshA: null,
-        meshB: null,
-        rodA: null,
-        rodB: null,
-        beaconMat: null,
+        meshA: null, meshB: null, beaconMat: null,
       });
     }
   }
 
-  // 2) Moving Concrete Walls (Shifters sliding across corridors/junctions)
+  // 2) Moving Concrete Walls (Colossal Sliding Monoliths)
   for (const cand of flatCandidates) {
     if (shifters.length >= targetShifters) break;
     const key = `${cand.x},${cand.z}`;
@@ -1303,32 +1298,31 @@ function generateMaze(seedStr, N) {
     usedCell.add(key);
     shifters.push({
       id: shifters.length,
-      x: cand.x,
-      z: cand.z,
+      x: cand.x, z: cand.z,
       level: cells[cand.x][cand.z].level,
       y: cells[cand.x][cand.z].level * LEVEL_H,
-      slideAxis: cand.axis === 0 ? 0 : 1, // 0: slides along X; 1: slides along Z
-      length: cand.junction ? 6.6 : 7.4,
-      thickness: 1.8,
-      amp: 3.6,
+      slideAxis: cand.axis === 0 ? 0 : 1,
+      length: cand.wide ? 9.6 : cand.junction ? 8.0 : 8.8,
+      thickness: 2.2,
+      amp: cand.wide ? 5.2 : 4.2,
       phase: rng() * Math.PI * 2,
-      freq: 0.48 + rng() * 0.25,
+      freq: 0.44 + rng() * 0.24,
       offset: 0,
       mesh: null,
     });
   }
 
-  // 3) Sliding Doors across flat passages between equal-level neighbors
+  // 3) Heavy Sliding Doors
   const edgeGates = [];
   for (let x = 0; x < N; x++) {
     for (let z = 0; z < N; z++) {
       const c = cells[x][z];
-      if (c.isRamp || c.isOverpass) continue;
-      for (const d of [1, 2]) { // E and S only so each gate is visited once
+      if (c.isRamp || c.isWave || c.isOverpass) continue;
+      for (const d of [1, 2]) {
         if (!c.open[d]) continue;
         const nx = x + DX[d], nz = z + DZ[d];
         const nb = cells[nx][nz];
-        if (nb.isRamp || nb.isOverpass || nb.level !== c.level) continue;
+        if (nb.isRamp || nb.isWave || nb.isOverpass || nb.level !== c.level) continue;
         if (isProtected(x, z) && isProtected(nx, nz)) continue;
         edgeGates.push({ x, z, nx, nz, d, level: c.level, score: rng() });
       }
@@ -1340,62 +1334,128 @@ function generateMaze(seedStr, N) {
     if (usedCell.has(`${g.x},${g.z}`) && usedCell.has(`${g.nx},${g.nz}`)) continue;
     doors.push({
       id: doors.length,
-      x: g.x,
-      z: g.z,
-      dir: g.d, // 1 = East edge, 2 = South edge
-      level: g.level,
-      y: g.level * LEVEL_H,
-      phase: rng(),
-      freq: 0.14 + rng() * 0.05,
-      openFrac: 1.0, // 0 = closed, 1 = open
-      leafA: null,
-      leafB: null,
-      beaconMat: null,
+      x: g.x, z: g.z, dir: g.d,
+      level: g.level, y: g.level * LEVEL_H,
+      phase: rng(), freq: 0.13 + rng() * 0.05,
+      openFrac: 1.0,
+      leafA: null, leafB: null, beaconMat: null,
     });
   }
 
-  return { seed: seedStr, N, cells, entrances, exits, shifters, doors, crushers, overpasses };
+  return { seed: seedStr, N, cells, entrances, exits, shifters, doors, crushers, deadEndTraps, overpasses, waveCount };
 }
 
 // ============================================================================
-// 4. 3D MAZE GEOMETRY BUILDER
+// 4. BATCHED 3D MAZE GEOMETRY BUILDER (FAST AT 33x33 COLOSSAL SCALE!)
 // ============================================================================
 let mazeRoot = new THREE.Group();
 scene.add(mazeRoot);
 
 let activeMaze = null;
-let staticColliders = []; // { minX, maxX, minZ, maxZ, yMin, yMax }
+let staticColliders = []; // Array of { minX, maxX, minZ, maxZ, yMin, yMax }
+let colliderGrid = null;  // Spatial hash buckets per cell for O(1) physics!
 let tunnelLights = [];
+
+// Lightweight geometry merger per material so a 33x33 maze renders in ~8 draw calls!
+function createGeometryBatcher() {
+  const buckets = new Map();
+  const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  const posAttr = unitBox.attributes.position;
+  const normAttr = unitBox.attributes.normal;
+  const uvAttr = unitBox.attributes.uv;
+  const idxAttr = unitBox.index;
+  const tmpMat = new THREE.Matrix4();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpEuler = new THREE.Euler();
+  const tmpPos = new THREE.Vector3();
+  const tmpScale = new THREE.Vector3();
+  const tmpV = new THREE.Vector3();
+  const tmpN = new THREE.Vector3();
+
+  function addBox(mat, x, y, z, w, h, d, rotX = 0, rotY = 0, tileScale = 5.0) {
+    let b = buckets.get(mat);
+    if (!b) {
+      b = { pos: [], norm: [], uv: [], idx: [], vCount: 0 };
+      buckets.set(mat, b);
+    }
+    tmpEuler.set(rotX, rotY, 0, "YXZ");
+    tmpQuat.setFromEuler(tmpEuler);
+    tmpPos.set(x, y, z);
+    tmpScale.set(w, h, d);
+    tmpMat.compose(tmpPos, tmpQuat, tmpScale);
+    const base = b.vCount;
+
+    for (let i = 0; i < posAttr.count; i++) {
+      tmpV.fromBufferAttribute(posAttr, i).applyMatrix4(tmpMat);
+      b.pos.push(tmpV.x, tmpV.y, tmpV.z);
+
+      tmpN.fromBufferAttribute(normAttr, i).applyQuaternion(tmpQuat);
+      b.norm.push(tmpN.x, tmpN.y, tmpN.z);
+
+      const anx = Math.abs(normAttr.getX(i));
+      const any = Math.abs(normAttr.getY(i));
+      let sx = w, sy = h;
+      if (anx > 0.5) { sx = d; sy = h; }
+      else if (any > 0.5) { sx = w; sy = d; }
+      b.uv.push(uvAttr.getX(i) * (sx / tileScale), uvAttr.getY(i) * (sy / tileScale));
+    }
+    for (let i = 0; i < idxAttr.count; i++) {
+      b.idx.push(base + idxAttr.getX(i));
+    }
+    b.vCount += posAttr.count;
+  }
+
+  function flushToGroup(group) {
+    for (const [mat, b] of buckets.entries()) {
+      if (b.vCount === 0) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(b.pos, 3));
+      geo.setAttribute("normal", new THREE.Float32BufferAttribute(b.norm, 3));
+      geo.setAttribute("uv", new THREE.Float32BufferAttribute(b.uv, 2));
+      geo.setIndex(b.idx);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = mat !== MAT.tunnelLight;
+      mesh.receiveShadow = mat !== MAT.tunnelLight;
+      group.add(mesh);
+    }
+    unitBox.dispose();
+  }
+
+  return { addBox, flushToGroup };
+}
 
 function cellCenter(x, z, N) {
   const half = (N * CELL) * 0.5;
-  return {
-    cx: (x + 0.5) * CELL - half,
-    cz: (z + 0.5) * CELL - half,
-  };
+  return { cx: (x + 0.5) * CELL - half, cz: (z + 0.5) * CELL - half };
 }
 
-function addBoxCollider(minX, maxX, minZ, maxZ, yBase, height = WALL_H) {
-  staticColliders.push({
-    minX, maxX, minZ, maxZ,
-    yMin: yBase - 0.5,
-    yMax: yBase + height,
-  });
+function registerCollider(minX, maxX, minZ, maxZ, yBase, height = WALL_H) {
+  const box = { minX, maxX, minZ, maxZ, yMin: yBase - 0.5, yMax: yBase + height };
+  staticColliders.push(box);
+  if (colliderGrid) {
+    const N = activeMaze.N;
+    const half = (N * CELL) * 0.5;
+    const gx0 = Math.max(0, Math.min(N - 1, Math.floor((minX + half) / CELL)));
+    const gx1 = Math.max(0, Math.min(N - 1, Math.floor((maxX + half) / CELL)));
+    const gz0 = Math.max(0, Math.min(N - 1, Math.floor((minZ + half) / CELL)));
+    const gz1 = Math.max(0, Math.min(N - 1, Math.floor((maxZ + half) / CELL)));
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        colliderGrid[gx][gz].push(box);
+      }
+    }
+  }
 }
 
-function makeTiledBox(w, h, d, mat, tileScale = 4.0) {
+function makeDynamicBox(w, h, d, mat, tileScale = 4.0) {
   const geo = new THREE.BoxGeometry(w, h, d);
-  // Adjust UV tiling roughly to world dimensions so concrete texture never looks stretched
   const uv = geo.attributes.uv;
   const norm = geo.attributes.normal;
   for (let i = 0; i < uv.count; i++) {
-    const nx = Math.abs(norm.getX(i));
-    const ny = Math.abs(norm.getY(i));
-    const nz = Math.abs(norm.getZ(i));
+    const nx = Math.abs(norm.getX(i)), ny = Math.abs(norm.getY(i));
     let sx = w, sy = h;
     if (nx > 0.5) { sx = d; sy = h; }
     else if (ny > 0.5) { sx = w; sy = d; }
-    else if (nz > 0.5) { sx = w; sy = h; }
     uv.setXY(i, uv.getX(i) * (sx / tileScale), uv.getY(i) * (sy / tileScale));
   }
   const mesh = new THREE.Mesh(geo, mat);
@@ -1406,360 +1466,266 @@ function makeTiledBox(w, h, d, mat, tileScale = 4.0) {
 
 function buildMazeScene(maze) {
   scene.remove(mazeRoot);
-  mazeRoot.traverse(obj => {
-    if (obj.geometry) obj.geometry.dispose();
-  });
+  mazeRoot.traverse(obj => { if (obj.geometry) obj.geometry.dispose(); });
   mazeRoot = new THREE.Group();
   scene.add(mazeRoot);
   staticColliders = [];
   tunnelLights = [];
 
   const N = maze.N;
+  colliderGrid = Array.from({ length: N }, () => Array.from({ length: N }, () => []));
+  const batch = createGeometryBatcher();
   const totalSpan = N * CELL;
 
-  // Underlying dark industrial concrete base slab beneath everything
-  const subFloor = makeTiledBox(totalSpan + 90, 1.0, totalSpan + 90, MAT.wallDark, 12.0);
-  subFloor.position.set(0, -1.2, 0);
-  subFloor.castShadow = false;
-  mazeRoot.add(subFloor);
+  // Vast brutalist concrete bedrock slab
+  batch.addBox(MAT.wallDark, 0, -1.4, 0, totalSpan + 120, 1.2, totalSpan + 120, 0, 0, 14.0);
 
-  // Build each cell
   for (let x = 0; x < N; x++) {
     for (let z = 0; z < N; z++) {
       const c = maze.cells[x][z];
       const { cx, cz } = cellCenter(x, z, N);
-
-      if (c.isRamp) {
-        buildRampCell(c, cx, cz);
-      } else if (c.isOverpass) {
-        buildOverpassCell(c, cx, cz);
-      } else {
-        buildFlatCell(c, cx, cz);
-      }
+      if (c.isRamp) buildRampCell(batch, c, cx, cz);
+      else if (c.isWave) buildWaveCell(batch, c, cx, cz);
+      else if (c.isOverpass) buildOverpassCell(batch, c, cx, cz);
+      else buildFlatCell(batch, c, cx, cz);
     }
   }
 
-  // Build Entrances & Exits exterior concrete bays + glowing arches
-  for (const ent of maze.entrances) buildPortalBay(ent, true, N);
-  for (const ex of maze.exits) buildPortalBay(ex, false, N);
+  for (const ent of maze.entrances) buildPortalBay(batch, ent, true, N);
+  for (const ex of maze.exits) buildPortalBay(batch, ex, false, N);
 
-  // Build Moving Concrete Walls (Shifters)
+  batch.flushToGroup(mazeRoot);
+
   for (const sh of maze.shifters) buildShifter(sh, N);
-
-  // Build Sliding Doors
   for (const dr of maze.doors) buildSlidingDoor(dr, N);
-
-  // Build Opposing Hydraulic Crushers (-> <-)
   for (const cr of maze.crushers) buildCrusher(cr, N);
+  for (const dt of maze.deadEndTraps) buildDeadEndTrap(dt, N);
 
-  // Pooled local PointLights for dark tunnels (kept to 4 nearest active tunnel lights for 60 FPS)
   for (let i = 0; i < 4; i++) {
-    const pt = new THREE.PointLight(0xffaa44, 0, 26, 1.7);
+    const pt = new THREE.PointLight(0xffaa44, 0, 34, 1.6);
     mazeRoot.add(pt);
     tunnelLights.push(pt);
   }
 }
 
-function buildCellWalls(c, cx, cz, levelY, skipDirs = []) {
+function buildCellWalls(batch, c, cx, cz, levelY) {
   const N = activeMaze.N;
   const halfC = CELL * 0.5;
   const isPortalOpening = (d) =>
     (c.entranceId >= 0 && d === activeMaze.entrances[c.entranceId].dir) ||
     (c.exitId >= 0 && d === activeMaze.exits[c.exitId].dir);
 
-  // Concrete walls on closed boundaries (avoid duplicate inner walls by building N & W always, plus S/E on outer edge)
   for (let d = 0; d < 4; d++) {
-    if (c.open[d] || skipDirs.includes(d) || isPortalOpening(d)) continue;
+    if (c.open[d] || isPortalOpening(d)) continue;
     const nx = c.x + DX[d], nz = c.z + DZ[d];
     const inB = nx >= 0 && nx < N && nz >= 0 && nz < N;
-    // Draw boundary once if neighbor is at same/higher level, OR if perimeter wall
     const isPerim = !inB;
     const drawHere = isPerim || d === 0 || d === 3 || (inB && activeMaze.cells[nx][nz].level !== c.level);
-    if (!drawHere) {
-      // Still register collider on our layer in the S/E pass below
-      continue;
-    }
-
     const len = CELL + WALL_T;
     const wx = cx + DX[d] * halfC;
     const wz = cz + DZ[d] * halfC;
     const isNS = d === 0 || d === 2;
-    const w = isNS ? len : WALL_T;
-    const dp = isNS ? WALL_T : len;
+    const wallH = isPerim ? WALL_H + 4.5 : WALL_H; // Perimeter megawalls tower 19m above floor!
+    const thick = isPerim ? WALL_T + 1.2 : WALL_T;
+    const w = isNS ? len : thick;
+    const dp = isNS ? thick : len;
 
-    const wallMesh = makeTiledBox(w, WALL_H + 0.4, dp, MAT.wall, 5.0);
-    wallMesh.position.set(wx, levelY + WALL_H * 0.5, wz);
-    mazeRoot.add(wallMesh);
-
-    // Concrete cap coping
-    const cap = makeTiledBox(w + 0.18, 0.25, dp + 0.18, MAT.wallDark, 5.0);
-    cap.position.set(wx, levelY + WALL_H + 0.28, wz);
-    mazeRoot.add(cap);
-
-    addBoxCollider(wx - w * 0.5, wx + w * 0.5, wz - dp * 0.5, wz + dp * 0.5, levelY, WALL_H);
+    if (drawHere) {
+      batch.addBox(MAT.wall, wx, levelY + wallH * 0.5, wz, w, wallH + 0.5, dp, 0, 0, 6.0);
+      batch.addBox(MAT.wallDark, wx, levelY + wallH + 0.35, wz, w + 0.3, 0.45, dp + 0.3, 0, 0, 6.0);
+      // Brutalist vertical monolith buttresses on perimeter & junctions
+      if (isPerim || ((c.x + c.z) % 3 === 0)) {
+        const bw = isNS ? 1.8 : thick + 0.7;
+        const bdp = isNS ? thick + 0.7 : 1.8;
+        batch.addBox(MAT.wallDark, wx, levelY + wallH * 0.5, wz, bw, wallH + 0.9, bdp, 0, 0, 5.0);
+      }
+    }
+    registerCollider(wx - w * 0.5, wx + w * 0.5, wz - dp * 0.5, wz + dp * 0.5, levelY, wallH);
   }
 
-  // Also ensure colliders exist for S & E closed walls whose mesh was owned by neighbor
-  for (const d of [1, 2]) {
-    if (c.open[d] || skipDirs.includes(d) || isPortalOpening(d)) continue;
-    const nx = c.x + DX[d], nz = c.z + DZ[d];
-    if (nx < 0 || nx >= N || nz < 0 || nz >= N) continue;
-    const len = CELL + WALL_T;
-    const wx = cx + DX[d] * halfC;
-    const wz = cz + DZ[d] * halfC;
-    const isNS = d === 2;
-    const w = isNS ? len : WALL_T;
-    const dp = isNS ? WALL_T : len;
-    addBoxCollider(wx - w * 0.5, wx + w * 0.5, wz - dp * 0.5, wz + dp * 0.5, levelY, WALL_H);
+  // Pinched narrow walls [ ] vs wide [   ] side liners on straight corridors
+  if (c.corridorStyle === "NARROW") {
+    const alongNS = c.open[0] && c.open[2];
+    const linerThick = 4.5;
+    const halfOff = halfC - WALL_T * 0.5 - linerThick * 0.5;
+    for (const s of [-1, 1]) {
+      const lx = cx + (alongNS ? s * halfOff : 0);
+      const lz = cz + (alongNS ? 0 : s * halfOff);
+      const lw = alongNS ? linerThick : CELL - 1.5;
+      const ld = alongNS ? CELL - 1.5 : linerThick;
+      batch.addBox(MAT.wallDark, lx, levelY + WALL_H * 0.45, lz, lw, WALL_H * 0.9, ld, 0, 0, 5.0);
+      registerCollider(lx - lw * 0.5, lx + lw * 0.5, lz - ld * 0.5, lz + ld * 0.5, levelY, WALL_H);
+    }
   }
 }
 
-function buildFlatCell(c, cx, cz) {
+function buildFlatCell(batch, c, cx, cz) {
   const y = c.level * LEVEL_H;
-
-  // Floor slab + support pillar skirt down to y=0 if elevated
-  const deck = makeTiledBox(CELL, SLAB_T, CELL, MAT.floor, 8.0);
-  deck.position.set(cx, y - SLAB_T * 0.5, cz);
-  mazeRoot.add(deck);
-
+  batch.addBox(MAT.floor, cx, y - SLAB_T * 0.5, cz, CELL, SLAB_T, CELL, 0, 0, 8.0);
   if (c.level > 0) {
-    const skirt = makeTiledBox(CELL - 0.1, y, CELL - 0.1, MAT.wallDark, 6.0);
-    skirt.position.set(cx, y * 0.5 - SLAB_T, cz);
-    mazeRoot.add(skirt);
+    batch.addBox(MAT.wallDark, cx, y * 0.5 - SLAB_T, cz, CELL - 0.1, y, CELL - 0.1, 0, 0, 6.0);
   }
-
-  buildCellWalls(c, cx, cz, y);
+  buildCellWalls(batch, c, cx, cz, y);
 
   if (c.isTunnel) {
-    buildFlatTunnelShell(c, cx, cz, y);
+    const roofH = 5.4;
+    batch.addBox(MAT.wallDark, cx, y + roofH + 0.45, cz, CELL, 0.9, CELL, 0, 0, 6.0);
+    const alongNS = c.open[0] || c.open[2];
+    for (const off of [-5.5, 0, 5.5]) {
+      batch.addBox(
+        MAT.wall,
+        cx + (alongNS ? 0 : off), y + roofH - 0.35, cz + (alongNS ? off : 0),
+        alongNS ? CELL - WALL_T : 0.85, 0.65, alongNS ? 0.85 : CELL - WALL_T,
+        0, 0, 4.0
+      );
+    }
+    batch.addBox(MAT.tunnelLight, cx, y + roofH - 0.12, cz, alongNS ? 1.2 : 11.0, 0.16, alongNS ? 11.0 : 1.2, 0, 0, 4.0);
   }
 }
 
-function buildFlatTunnelShell(c, cx, cz, y) {
-  // Overhead concrete tunnel ceiling + chamfered ribs + warm sodium light strip
-  const roof = makeTiledBox(CELL, 0.75, CELL, MAT.wallDark, 6.0);
-  roof.position.set(cx, y + WALL_H + 0.15, cz);
-  mazeRoot.add(roof);
-
-  // Structural concrete cross ribs inside tunnel
-  const alongNS = c.open[0] || c.open[2];
-  for (const off of [-4.5, 0, 4.5]) {
-    const rib = makeTiledBox(alongNS ? CELL - WALL_T : 0.75, 0.55, alongNS ? 0.75 : CELL - WALL_T, MAT.wall, 4.0);
-    rib.position.set(cx + (alongNS ? 0 : off), y + WALL_H - 0.45, cz + (alongNS ? off : 0));
-    mazeRoot.add(rib);
-  }
-  // Glowing amber ceiling light strip
-  const strip = new THREE.Mesh(
-    new THREE.BoxGeometry(alongNS ? 1.1 : 9.0, 0.14, alongNS ? 9.0 : 1.1),
-    MAT.tunnelLight
-  );
-  strip.position.set(cx, y + WALL_H - 0.25, cz);
-  mazeRoot.add(strip);
-}
-
-function buildRampCell(c, cx, cz) {
+function buildRampCell(batch, c, cx, cz) {
   const yLow = c.level * LEVEL_H;
   const yHigh = (c.level + 1) * LEVEL_H;
   const yMid = (yLow + yHigh) * 0.5;
-  const d = c.rampDir; // Direction rising low -> high
+  const d = c.rampDir;
   const slopeLen = Math.hypot(CELL, LEVEL_H);
   const angle = Math.atan2(LEVEL_H, CELL);
-
-  const rampGroup = new THREE.Group();
-  rampGroup.position.set(cx, yMid, cz);
-  // Local +Z faces low->high when rotated:
-  // d=0 (North, -Z): yaw = PI, d=1 (East, +X): yaw = PI/2, d=2 (South, +Z): yaw = 0, d=3 (West, -X): yaw = -PI/2
   const yaw = d === 2 ? 0 : d === 1 ? Math.PI * 0.5 : d === 0 ? Math.PI : -Math.PI * 0.5;
-  rampGroup.rotation.y = yaw;
-
-  // Sloped ribbed concrete deck (+Z goes uphill, so rotate.x = -angle raises +Z)
-  const deck = makeTiledBox(CELL, SLAB_T, slopeLen + 0.35, MAT.ramp, 7.0);
-  deck.rotation.x = -angle;
-  deck.position.set(0, -SLAB_T * 0.5, 0);
-  rampGroup.add(deck);
-
-  // Solid retaining concrete walls on Left & Right of ramp
-  for (const sx of [-1, 1]) {
-    const sideWall = makeTiledBox(WALL_T, WALL_H + LEVEL_H * 0.5 + 1.0, CELL + 1.2, MAT.wall, 5.0);
-    sideWall.position.set(sx * CELL * 0.5, (WALL_H - LEVEL_H * 0.5) * 0.5 + 0.5, 0);
-    rampGroup.add(sideWall);
-
-    // Sloped top coping along side walls
-    const rail = makeTiledBox(WALL_T + 0.2, 0.35, slopeLen + 0.4, MAT.wallDark, 5.0);
-    rail.rotation.x = -angle;
-    rail.position.set(sx * CELL * 0.5, WALL_H + 0.15, 0);
-    rampGroup.add(rail);
-  }
-
-  // Inclined/Declined Tunnel Concrete Roof if c.isTunnel!
-  if (c.isTunnel) {
-    const roof = makeTiledBox(CELL, 0.78, slopeLen + 0.5, MAT.wallDark, 6.0);
-    roof.rotation.x = -angle;
-    roof.position.set(0, WALL_H + 0.15, 0);
-    rampGroup.add(roof);
-
-    for (const tz of [-4.6, 0, 4.6]) {
-      const yOff = Math.tan(angle) * tz;
-      const rib = makeTiledBox(CELL - WALL_T, 0.5, 0.72, MAT.wall, 4.0);
-      rib.rotation.x = -angle;
-      rib.position.set(0, WALL_H - 0.42 + yOff, tz);
-      rampGroup.add(rib);
-    }
-    const lightStrip = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.14, slopeLen * 0.72), MAT.tunnelLight);
-    lightStrip.rotation.x = -angle;
-    lightStrip.position.set(0, WALL_H - 0.24, 0);
-    rampGroup.add(lightStrip);
-  }
-
-  mazeRoot.add(rampGroup);
-
-  // Add side wall colliders in world space
   const isNS = d === 0 || d === 2;
   const halfC = CELL * 0.5;
+
+  batch.addBox(MAT.ramp, cx, yMid - SLAB_T * 0.5, cz, CELL, SLAB_T, slopeLen + 0.4, -angle, yaw, 7.0);
+
+  // Towering retaining side walls
   for (const s of [-1, 1]) {
-    if (isNS) {
-      addBoxCollider(cx + s * halfC - WALL_T * 0.5, cx + s * halfC + WALL_T * 0.5, cz - halfC, cz + halfC, yLow, WALL_H + LEVEL_H);
-    } else {
-      addBoxCollider(cx - halfC, cx + halfC, cz + s * halfC - WALL_T * 0.5, cz + s * halfC + WALL_T * 0.5, yLow, WALL_H + LEVEL_H);
-    }
+    const wx = cx + (isNS ? s * halfC : 0);
+    const wz = cz + (isNS ? 0 : s * halfC);
+    const w = isNS ? WALL_T : CELL + 1.4;
+    const dp = isNS ? CELL + 1.4 : WALL_T;
+    const h = WALL_H + LEVEL_H + 1.0;
+    batch.addBox(MAT.wall, wx, yLow + h * 0.5 - 0.4, wz, w, h, dp, 0, 0, 6.0);
+    registerCollider(wx - w * 0.5, wx + w * 0.5, wz - dp * 0.5, wz + dp * 0.5, yLow, h);
+  }
+
+  if (c.isTunnel) {
+    const roofOffset = 5.4;
+    batch.addBox(MAT.wallDark, cx, yMid + roofOffset, cz, CELL, 0.9, slopeLen + 0.6, -angle, yaw, 6.0);
+    batch.addBox(MAT.tunnelLight, cx, yMid + roofOffset - 0.5, cz, 1.1, 0.16, slopeLen * 0.72, -angle, yaw, 4.0);
   }
 }
 
-function buildOverpassCell(c, cx, cz) {
+function buildWaveCell(batch, c, cx, cz) {
+  const baseY = c.level * LEVEL_H;
+  const y0 = baseY + c.yStart;
+  const y1 = baseY + c.yEnd;
+  const yMid = (y0 + y1) * 0.5;
+  const dy = y1 - y0;
+  const slopeLen = Math.hypot(CELL, dy);
+  const angle = Math.atan2(dy, CELL);
+  const d = c.waveDir;
+  const yaw = d === 2 ? 0 : d === 1 ? Math.PI * 0.5 : d === 0 ? Math.PI : -Math.PI * 0.5;
+  const isNS = d === 0 || d === 2;
+  const halfC = CELL * 0.5;
+
+  batch.addBox(Math.abs(dy) > 0.1 ? MAT.ramp : MAT.floor, cx, yMid - SLAB_T * 0.5, cz, CELL, SLAB_T, slopeLen + 0.35, -angle, yaw, 7.0);
+  if (yMid > 0.5) {
+    batch.addBox(MAT.wallDark, cx, (yMid - SLAB_T) * 0.5, cz, CELL - 0.2, Math.max(0.5, yMid - SLAB_T), CELL - 0.2, 0, 0, 6.0);
+  }
+
+  // Tall concrete canyon cheek walls along sides of wave road (offset slightly inward to avoid Z-fighting)
+  for (const s of [-1, 1]) {
+    const wx = cx + (isNS ? s * (halfC - 0.15) : 0);
+    const wz = cz + (isNS ? 0 : s * (halfC - 0.15));
+    const w = isNS ? WALL_T : CELL + 1.0;
+    const dp = isNS ? CELL + 1.0 : WALL_T;
+    const h = WALL_H + Math.max(c.yStart, c.yEnd) + 0.8;
+    batch.addBox(MAT.wall, wx, baseY + h * 0.5 - 0.4, wz, w, h, dp, 0, 0, 6.0);
+    registerCollider(wx - w * 0.5, wx + w * 0.5, wz - dp * 0.5, wz + dp * 0.5, baseY, h);
+  }
+
+  if (c.isTunnel) {
+    const roofOffset = 5.4;
+    batch.addBox(MAT.wallDark, cx, yMid + roofOffset, cz, CELL, 0.9, slopeLen + 0.5, -angle, yaw, 6.0);
+    batch.addBox(MAT.tunnelLight, cx, yMid + roofOffset - 0.5, cz, 1.1, 0.16, slopeLen * 0.72, -angle, yaw, 4.0);
+  }
+}
+
+function buildOverpassCell(batch, c, cx, cz) {
   const yLow = c.underLevel * LEVEL_H;
   const yHigh = c.overLevel * LEVEL_H;
-
-  // Lower deck floor
-  const lowDeck = makeTiledBox(CELL, SLAB_T, CELL, MAT.floor, 8.0);
-  lowDeck.position.set(cx, yLow - SLAB_T * 0.5, cz);
-  mazeRoot.add(lowDeck);
-
-  // Lower tunnel walls along underAxis (0 = N-S open, walls on E/W; 1 = E-W open, walls on N/S)
   const underNS = c.underAxis === 0;
   const halfC = CELL * 0.5;
+
+  batch.addBox(MAT.floor, cx, yLow - SLAB_T * 0.5, cz, CELL, SLAB_T, CELL, 0, 0, 8.0);
   for (const s of [-1, 1]) {
-    const w = underNS ? WALL_T : CELL;
-    const dp = underNS ? CELL : WALL_T;
-    const wx = cx + (underNS ? s * halfC : 0);
-    const wz = cz + (underNS ? 0 : s * halfC);
-    const wall = makeTiledBox(w, LEVEL_H, dp, MAT.wallDark, 5.0);
-    wall.position.set(wx, yLow + LEVEL_H * 0.5 - SLAB_T * 0.5, wz);
-    mazeRoot.add(wall);
-    addBoxCollider(wx - w * 0.5, wx + w * 0.5, wz - dp * 0.5, wz + dp * 0.5, yLow, LEVEL_H - 0.6);
+    const w = underNS ? WALL_T : CELL, dp = underNS ? CELL : WALL_T;
+    const wx = cx + (underNS ? s * halfC : 0), wz = cz + (underNS ? 0 : s * halfC);
+    batch.addBox(MAT.wallDark, wx, yLow + LEVEL_H * 0.5 - SLAB_T * 0.5, wz, w, LEVEL_H, dp, 0, 0, 5.0);
+    registerCollider(wx - w * 0.5, wx + w * 0.5, wz - dp * 0.5, wz + dp * 0.5, yLow, LEVEL_H - 0.7);
   }
-  // Tunnel ceiling light below bridge
-  const strip = new THREE.Mesh(
-    new THREE.BoxGeometry(underNS ? 1.0 : 9.0, 0.14, underNS ? 9.0 : 1.0),
-    MAT.tunnelLight
-  );
-  strip.position.set(cx, yHigh - SLAB_T - 0.1, cz);
-  mazeRoot.add(strip);
+  batch.addBox(MAT.tunnelLight, cx, yHigh - SLAB_T - 0.14, cz, underNS ? 1.1 : 11.0, 0.16, underNS ? 11.0 : 1.1, 0, 0, 4.0);
 
-  // Upper overpass bridge deck
-  const overDeck = makeTiledBox(CELL, SLAB_T, CELL, MAT.ramp, 7.0);
-  overDeck.position.set(cx, yHigh - SLAB_T * 0.5, cz);
-  mazeRoot.add(overDeck);
-
-  // Guardrails on the overpass sides (parallel to overAxis)
-  const overEW = underNS; // Overpass runs perpendicular to underpass
+  batch.addBox(MAT.ramp, cx, yHigh - SLAB_T * 0.5, cz, CELL, SLAB_T, CELL, 0, 0, 7.0);
+  const overEW = underNS;
   for (const s of [-1, 1]) {
-    const w = overEW ? CELL : 0.9;
-    const dp = overEW ? 0.9 : CELL;
-    const gx = cx + (overEW ? 0 : s * (halfC - 0.45));
-    const gz = cz + (overEW ? s * (halfC - 0.45) : 0);
-    const rail = makeTiledBox(w, 1.25, dp, MAT.wall, 4.0);
-    rail.position.set(gx, yHigh + 0.62, gz);
-    mazeRoot.add(rail);
-    addBoxCollider(gx - w * 0.5, gx + w * 0.5, gz - dp * 0.5, gz + dp * 0.5, yHigh, 2.2);
+    const w = overEW ? CELL : 1.0, dp = overEW ? 1.0 : CELL;
+    const gx = cx + (overEW ? 0 : s * (halfC - 0.5)), gz = cz + (overEW ? s * (halfC - 0.5) : 0);
+    batch.addBox(MAT.wall, gx, yHigh + 0.75, gz, w, 1.5, dp, 0, 0, 4.0);
+    registerCollider(gx - w * 0.5, gx + w * 0.5, gz - dp * 0.5, gz + dp * 0.5, yHigh, 2.4);
   }
 }
 
-function buildPortalBay(portal, isEntrance, N) {
+function buildPortalBay(batch, portal, isEntrance, N) {
   const { cx, cz } = cellCenter(portal.x, portal.z, N);
   const y = portal.level * LEVEL_H;
   const d = portal.dir;
-  const bayLen = 18.0;
+  const bayLen = 22.0;
   const bx = cx + DX[d] * (CELL * 0.5 + bayLen * 0.5);
   const bz = cz + DZ[d] * (CELL * 0.5 + bayLen * 0.5);
   const isNS = d === 0 || d === 2;
-
-  // Concrete launch / exit apron
-  const apron = makeTiledBox(isNS ? CELL : bayLen, SLAB_T, isNS ? bayLen : CELL, MAT.floor, 8.0);
-  apron.position.set(bx, y - SLAB_T * 0.5, bz);
-  mazeRoot.add(apron);
-
-  if (portal.level > 0) {
-    const pier = makeTiledBox(isNS ? CELL - 0.4 : bayLen - 0.4, y, isNS ? bayLen - 0.4 : CELL - 0.4, MAT.wallDark, 6.0);
-    pier.position.set(bx, y * 0.5 - SLAB_T, bz);
-    mazeRoot.add(pier);
-  }
-
-  // Side barriers on apron + end backstop wall
   const halfC = CELL * 0.5;
+
+  batch.addBox(MAT.floor, bx, y - SLAB_T * 0.5, bz, isNS ? CELL : bayLen, SLAB_T, isNS ? bayLen : CELL, 0, 0, 8.0);
+  if (portal.level > 0) {
+    batch.addBox(MAT.wallDark, bx, y * 0.5 - SLAB_T, bz, (isNS ? CELL : bayLen) - 0.4, y, (isNS ? bayLen : CELL) - 0.4, 0, 0, 6.0);
+  }
+
   for (const s of [-1, 1]) {
-    const wx = bx + (isNS ? s * halfC : 0);
-    const wz = bz + (isNS ? 0 : s * halfC);
-    const w = isNS ? WALL_T : bayLen;
-    const dp = isNS ? bayLen : WALL_T;
-    const bar = makeTiledBox(w, 1.5, dp, MAT.wall, 5.0);
-    bar.position.set(wx, y + 0.75, wz);
-    mazeRoot.add(bar);
-    addBoxCollider(wx - w * 0.5, wx + w * 0.5, wz - dp * 0.5, wz + dp * 0.5, y, 2.5);
+    const wx = bx + (isNS ? s * halfC : 0), wz = bz + (isNS ? 0 : s * halfC);
+    const w = isNS ? WALL_T : bayLen, dp = isNS ? bayLen : WALL_T;
+    batch.addBox(MAT.wall, wx, y + 1.2, wz, w, 2.4, dp, 0, 0, 5.0);
+    registerCollider(wx - w * 0.5, wx + w * 0.5, wz - dp * 0.5, wz + dp * 0.5, y, 3.0);
   }
 
-  // End stop wall
-  const ex = bx + DX[d] * (bayLen * 0.5);
-  const ez = bz + DZ[d] * (bayLen * 0.5);
-  const ew = isNS ? CELL + WALL_T : WALL_T;
-  const edp = isNS ? WALL_T : CELL + WALL_T;
-  const endWall = makeTiledBox(ew, 2.2, edp, MAT.hazard, 4.0);
-  endWall.position.set(ex, y + 1.1, ez);
-  mazeRoot.add(endWall);
-  addBoxCollider(ex - ew * 0.5, ex + ew * 0.5, ez - edp * 0.5, ez + edp * 0.5, y, 3.0);
+  const ex = bx + DX[d] * (bayLen * 0.5), ez = bz + DZ[d] * (bayLen * 0.5);
+  const ew = isNS ? CELL + WALL_T : WALL_T, edp = isNS ? WALL_T : CELL + WALL_T;
+  batch.addBox(MAT.hazard, ex, y + 1.3, ez, ew, 2.6, edp, 0, 0, 4.0);
+  registerCollider(ex - ew * 0.5, ex + ew * 0.5, ez - edp * 0.5, ez + edp * 0.5, y, 3.2);
 
-  // Portal Steel/Concrete Archway right at maze perimeter
-  const gx = cx + DX[d] * halfC;
-  const gz = cz + DZ[d] * halfC;
+  // Towering Maze Runner Portal Archway
+  const gx = cx + DX[d] * halfC, gz = cz + DZ[d] * halfC;
   const glowMat = isEntrance ? MAT.emissiveGreen : MAT.emissiveCyan;
-
-  const arch = new THREE.Group();
-  arch.position.set(gx, y, gz);
-  arch.rotation.y = isNS ? 0 : Math.PI * 0.5;
-
+  const yaw = isNS ? 0 : Math.PI * 0.5;
+  const archH = WALL_H + 4.0;
   for (const sx of [-1, 1]) {
-    const col = makeTiledBox(1.4, WALL_H + 1.8, 1.6, MAT.steel, 4.0);
-    col.position.set(sx * (halfC - 0.8), (WALL_H + 1.8) * 0.5, 0);
-    arch.add(col);
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.35, WALL_H + 0.6, 1.72), glowMat);
-    strip.position.set(sx * (halfC - 0.8), (WALL_H + 1.8) * 0.5, 0);
-    arch.add(strip);
+    const ox = isNS ? sx * (halfC - 0.9) : 0;
+    const oz = isNS ? 0 : sx * (halfC - 0.9);
+    batch.addBox(MAT.steel, gx + ox, y + archH * 0.5, gz + oz, 1.8, archH, 2.2, 0, yaw, 4.0);
+    batch.addBox(glowMat, gx + ox, y + archH * 0.5, gz + oz, 0.45, archH - 1.0, 2.32, 0, yaw, 4.0);
   }
-  const lintel = makeTiledBox(CELL, 1.2, 1.8, MAT.steel, 4.0);
-  lintel.position.set(0, WALL_H + 1.3, 0);
-  arch.add(lintel);
+  batch.addBox(MAT.steel, gx, y + archH - 0.8, gz, CELL, 1.8, 2.4, 0, yaw, 4.0);
+  batch.addBox(glowMat, gx, y + archH - 0.8, gz, CELL - 3.0, 0.65, 2.55, 0, yaw, 4.0);
 
-  const signBar = new THREE.Mesh(new THREE.BoxGeometry(CELL - 3.0, 0.45, 1.92), glowMat);
-  signBar.position.set(0, WALL_H + 1.3, 0);
-  arch.add(signBar);
-
-  // Tall exit sky beacon pylon so players can locate exits across higher decks!
   if (!isEntrance) {
+    // Tall sky beacon cylinder visible across the colossal maze!
     const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28, 0.42, 26, 12),
-      new THREE.MeshBasicMaterial({ color: 0x57e0ff, transparent: true, opacity: 0.40 })
+      new THREE.CylinderGeometry(0.42, 0.65, 48, 12),
+      new THREE.MeshBasicMaterial({ color: 0x57e0ff, transparent: true, opacity: 0.42 })
     );
-    beam.position.set(0, WALL_H + 14.5, 0);
-    arch.add(beam);
-
-    const pad = new THREE.Mesh(new THREE.PlaneGeometry(CELL - 4.0, 6.0), glowMat);
-    pad.rotation.x = -Math.PI * 0.5;
-    pad.position.set(0, 0.04, (d === 2 || d === 1) ? 5.5 : -5.5);
-    arch.add(pad);
+    beam.position.set(gx, y + archH + 24.0, gz);
+    mazeRoot.add(beam);
   }
 
-  mazeRoot.add(arch);
-
-  // Save world coordinates for spawning and exit goal detection
   portal.worldX = bx;
   portal.worldZ = bz;
   portal.worldY = y;
@@ -1768,34 +1734,30 @@ function buildPortalBay(portal, isEntrance, N) {
 function buildShifter(sh, N) {
   const { cx, cz } = cellCenter(sh.x, sh.z, N);
   sh.cx = cx; sh.cz = cz;
-
-  // Floor guide track slot
   const track = new THREE.Mesh(
-    new THREE.BoxGeometry(sh.slideAxis === 0 ? CELL - 2.0 : 0.7, 0.08, sh.slideAxis === 0 ? 0.7 : CELL - 2.0),
+    new THREE.BoxGeometry(sh.slideAxis === 0 ? CELL - 2.2 : 0.9, 0.08, sh.slideAxis === 0 ? 0.9 : CELL - 2.2),
     MAT.hazard
   );
   track.position.set(cx, sh.y + 0.04, cz);
   mazeRoot.add(track);
 
-  // Moving concrete monolith wall block
   const w = sh.slideAxis === 0 ? sh.length : sh.thickness;
   const dp = sh.slideAxis === 0 ? sh.thickness : sh.length;
-  const block = makeTiledBox(w, WALL_H - 0.15, dp, MAT.shifterWall, 4.0);
-  block.position.set(cx, sh.y + (WALL_H - 0.15) * 0.5, cz);
+  const monH = WALL_H - 1.0;
+  const block = makeDynamicBox(w, monH, dp, MAT.shifterWall, 5.0);
+  block.position.set(cx, sh.y + monH * 0.5, cz);
 
-  // Steel roller skirt & amber strobe on top
-  const skirt = makeTiledBox(w + 0.24, 0.45, dp + 0.24, MAT.hazard, 2.5);
-  skirt.position.set(0, -(WALL_H - 0.15) * 0.5 + 0.24, 0);
+  const skirt = makeDynamicBox(w + 0.28, 0.5, dp + 0.28, MAT.hazard, 2.5);
+  skirt.position.set(0, -monH * 0.5 + 0.26, 0);
   block.add(skirt);
 
-  const strobe = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.26, 0.7), MAT.emissiveAmber);
-  strobe.position.set(0, (WALL_H - 0.15) * 0.5 + 0.13, 0);
+  const strobe = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.32, 0.9), MAT.emissiveAmber);
+  strobe.position.set(0, monH * 0.5 + 0.16, 0);
   block.add(strobe);
 
   mazeRoot.add(block);
   sh.mesh = block;
-  sh.w = w;
-  sh.d = dp;
+  sh.w = w; sh.d = dp; sh.monH = monH;
 }
 
 function buildSlidingDoor(dr, N) {
@@ -1803,50 +1765,46 @@ function buildSlidingDoor(dr, N) {
   const gx = cx + DX[dr.dir] * (CELL * 0.5);
   const gz = cz + DZ[dr.dir] * (CELL * 0.5);
   dr.gx = gx; dr.gz = gz;
-  const isEWPassage = dr.dir === 1 || dr.dir === 3; // Gate sits on E/W edge -> door leaves slide along Z
+  const isEWPassage = dr.dir === 1 || dr.dir === 3;
 
   const group = new THREE.Group();
   group.position.set(gx, dr.y, gz);
   if (isEWPassage) group.rotation.y = Math.PI * 0.5;
 
-  // Steel gantry frame
+  const doorH = 6.2;
   const halfSpan = (CELL - WALL_T) * 0.5;
   for (const sx of [-1, 1]) {
-    const post = makeTiledBox(0.85, WALL_H + 0.5, 1.4, MAT.steel, 4.0);
-    post.position.set(sx * halfSpan, (WALL_H + 0.5) * 0.5, 0);
+    const post = makeDynamicBox(0.95, doorH + 0.6, 1.5, MAT.steel, 4.0);
+    post.position.set(sx * halfSpan, (doorH + 0.6) * 0.5, 0);
     group.add(post);
   }
-  const header = makeTiledBox(CELL - WALL_T + 0.8, 0.7, 1.45, MAT.steel, 4.0);
-  header.position.set(0, WALL_H + 0.15, 0);
+  const header = makeDynamicBox(CELL - WALL_T + 1.0, 0.9, 1.6, MAT.steel, 4.0);
+  header.position.set(0, doorH + 0.25, 0);
   group.add(header);
 
   const beaconMat = MAT.emissiveGreen.clone();
-  const beacon = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.28, 1.55), beaconMat);
-  beacon.position.set(0, WALL_H + 0.15, 0);
+  const beacon = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.35, 1.72), beaconMat);
+  beacon.position.set(0, doorH + 0.25, 0);
   group.add(beacon);
 
-  // Twin bi-parting concrete/steel door leaves
   const leafW = halfSpan;
-  const leafA = makeTiledBox(leafW, WALL_H - 0.25, 0.85, MAT.doorLeaf, 3.5);
-  leafA.position.set(-leafW * 0.5, (WALL_H - 0.25) * 0.5, 0);
-  const edgeA = makeTiledBox(0.32, WALL_H - 0.25, 0.92, MAT.hazard, 2.0);
-  edgeA.position.set(leafW * 0.5 - 0.16, 0, 0);
+  const leafA = makeDynamicBox(leafW, doorH - 0.25, 0.95, MAT.doorLeaf, 3.8);
+  leafA.position.set(-leafW * 0.5, (doorH - 0.25) * 0.5, 0);
+  const edgeA = makeDynamicBox(0.36, doorH - 0.25, 1.02, MAT.hazard, 2.0);
+  edgeA.position.set(leafW * 0.5 - 0.18, 0, 0);
   leafA.add(edgeA);
   group.add(leafA);
 
-  const leafB = makeTiledBox(leafW, WALL_H - 0.25, 0.85, MAT.doorLeaf, 3.5);
-  leafB.position.set(leafW * 0.5, (WALL_H - 0.25) * 0.5, 0);
-  const edgeB = makeTiledBox(0.32, WALL_H - 0.25, 0.92, MAT.hazard, 2.0);
-  edgeB.position.set(-leafW * 0.5 + 0.16, 0, 0);
+  const leafB = makeDynamicBox(leafW, doorH - 0.25, 0.95, MAT.doorLeaf, 3.8);
+  leafB.position.set(leafW * 0.5, (doorH - 0.25) * 0.5, 0);
+  const edgeB = makeDynamicBox(0.36, doorH - 0.25, 1.02, MAT.hazard, 2.0);
+  edgeB.position.set(-leafW * 0.5 + 0.18, 0, 0);
   leafB.add(edgeB);
   group.add(leafB);
 
   mazeRoot.add(group);
-  dr.leafA = leafA;
-  dr.leafB = leafB;
-  dr.leafW = leafW;
-  dr.isEWPassage = isEWPassage;
-  dr.beaconMat = beaconMat;
+  dr.leafA = leafA; dr.leafB = leafB; dr.leafW = leafW;
+  dr.isEWPassage = isEWPassage; dr.beaconMat = beaconMat;
 }
 
 function buildCrusher(cr, N) {
@@ -1855,58 +1813,96 @@ function buildCrusher(cr, N) {
 
   const group = new THREE.Group();
   group.position.set(cx, cr.y, cz);
-  if (cr.axis === 1) group.rotation.y = Math.PI * 0.5; // Rotate so local X is always the crush axis (-> <-)
+  if (cr.axis === 1) group.rotation.y = Math.PI * 0.5;
 
-  const laneW = CELL - WALL_T;
-  const jawLen = 9.2;
-  const jawThick = 2.0;
+  const jawLen = 11.5;
+  const jawThick = 2.4;
+  const jawH = cr.narrow ? WALL_H - 1.5 : 8.5;
 
-  // Hazard floor warning zone
-  const hazFloor = new THREE.Mesh(new THREE.PlaneGeometry(laneW - 0.4, jawLen + 1.2), MAT.hazard);
+  const hazFloor = new THREE.Mesh(new THREE.PlaneGeometry(cr.laneW - 0.4, jawLen + 1.6), MAT.hazard);
   hazFloor.rotation.x = -Math.PI * 0.5;
   hazFloor.position.set(0, 0.03, 0);
   group.add(hazFloor);
 
-  // Opposing heavy concrete ram jaws + telescoping steel hydraulic cylinders
   const makeJaw = (side) => {
-    const jaw = makeTiledBox(jawThick, WALL_H - 0.2, jawLen, MAT.crusherJaw, 3.5);
-    jaw.position.set(side * (laneW * 0.5 - jawThick * 0.5), (WALL_H - 0.2) * 0.5, 0);
-    const faceStripe = makeTiledBox(0.28, WALL_H - 0.2, jawLen + 0.06, MAT.hazard, 2.5);
+    const jaw = makeDynamicBox(jawThick, jawH, jawLen, MAT.crusherJaw, 4.0);
+    jaw.position.set(side * (cr.laneW * 0.5 - jawThick * 0.5), jawH * 0.5, 0);
+    const faceStripe = makeDynamicBox(0.32, jawH, jawLen + 0.08, MAT.hazard, 2.5);
     faceStripe.position.set(-side * (jawThick * 0.5), 0, 0);
     jaw.add(faceStripe);
 
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 7.5, 12), MAT.chrome);
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 9.5, 12), MAT.chrome);
     rod.rotation.z = Math.PI * 0.5;
-    rod.position.set(side * 3.8, 0.2, 0);
+    rod.position.set(side * 4.5, 0.2, 0);
     jaw.add(rod);
     return jaw;
   };
 
-  const jawL = makeJaw(-1);
-  const jawR = makeJaw(1);
-  group.add(jawL);
-  group.add(jawR);
+  const jawL = makeJaw(-1), jawR = makeJaw(1);
+  group.add(jawL); group.add(jawR);
 
-  // Overhead status beacon bar
   const beaconMat = MAT.emissiveAmber.clone();
-  const beacon = new THREE.Mesh(new THREE.BoxGeometry(laneW - 1.5, 0.3, 0.9), beaconMat);
-  beacon.position.set(0, WALL_H - 0.2, 0);
+  const beacon = new THREE.Mesh(new THREE.BoxGeometry(cr.laneW - 1.2, 0.36, 1.0), beaconMat);
+  beacon.position.set(0, 5.2, 0);
   group.add(beacon);
 
   mazeRoot.add(group);
-  cr.meshA = jawL;
-  cr.meshB = jawR;
-  cr.jawLen = jawLen;
-  cr.jawThick = jawThick;
-  cr.laneW = laneW;
+  cr.meshA = jawL; cr.meshB = jawR;
+  cr.jawLen = jawLen; cr.jawThick = jawThick;
   cr.beaconMat = beaconMat;
 }
 
+function buildDeadEndTrap(dt, N) {
+  const { cx, cz } = cellCenter(dt.x, dt.z, N);
+  dt.cx = cx; dt.cz = cz;
+  const d = dt.openDir; // Open side facing corridor; back wall is OPP[d]!
+  const yaw = d === 2 ? 0 : d === 1 ? Math.PI * 0.5 : d === 0 ? Math.PI : -Math.PI * 0.5;
+
+  const group = new THREE.Group();
+  group.position.set(cx, dt.y, cz);
+  group.rotation.y = yaw;
+
+  // Hazard floor warning inside the dead-end chamber
+  const hazFloor = new THREE.Mesh(new THREE.PlaneGeometry(CELL - WALL_T - 0.6, CELL - WALL_T - 0.6), MAT.hazard);
+  hazFloor.rotation.x = -Math.PI * 0.5;
+  hazFloor.position.set(0, 0.035, 0);
+  group.add(hazFloor);
+
+  // Massive moving concrete crusher block advancing from the back wall (-Z in local coords -> +Z)!
+  const ramDepth = 3.2;
+  const ramH = WALL_H - 1.2;
+  const ram = makeDynamicBox(CELL - WALL_T - 0.4, ramH, ramDepth, MAT.crusherJaw, 4.5);
+  ram.position.set(0, ramH * 0.5, -(CELL * 0.5 - WALL_T * 0.5 - ramDepth * 0.5));
+  const frontStripe = makeDynamicBox(CELL - WALL_T - 0.3, ramH, 0.32, MAT.hazard, 2.5);
+  frontStripe.position.set(0, 0, ramDepth * 0.5 + 0.1);
+  ram.add(frontStripe);
+  group.add(ram);
+
+  // Closing rear gate leaf at the open side (+Z) to seal slow vehicles inside!
+  const gate = makeDynamicBox(CELL - WALL_T - 0.4, 5.2, 1.4, MAT.doorLeaf, 3.5);
+  gate.position.set(0, 8.8, CELL * 0.5 - 0.5); // Starts raised overhead!
+  const gStripe = makeDynamicBox(CELL - WALL_T - 0.3, 0.5, 1.48, MAT.hazard, 2.5);
+  gStripe.position.set(0, -2.35, 0);
+  gate.add(gStripe);
+  group.add(gate);
+
+  const beaconMat = MAT.emissiveAmber.clone();
+  const beacon = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.34, 0.9), beaconMat);
+  beacon.position.set(0, 5.6, CELL * 0.5 - 0.6);
+  group.add(beacon);
+
+  mazeRoot.add(group);
+  dt.ramMesh = ram;
+  dt.gateMesh = gate;
+  dt.ramDepth = ramDepth;
+  dt.beaconMat = beaconMat;
+}
+
 // ============================================================================
-// 5. FLOOR SAMPLING & 3D COLLISION HELPERS
+// 5. FLOOR HEIGHT & SURFACE SAMPLING (RAMPS, WAVES, OVERPASSES, APRONS)
 // ============================================================================
 function sampleFloorAt(x, z, refY) {
-  if (!activeMaze) return { y: 0, isRamp: false, isTunnel: false, isOverpass: false, level: 0, slopeDeg: 0 };
+  if (!activeMaze) return { y: 0, isRamp: false, isWave: false, isTunnel: false, isOverpass: false, level: 0, style: "STANDARD", waveTag: "" };
   const N = activeMaze.N;
   const half = N * CELL * 0.5;
   const gx = Math.floor((x + half) / CELL);
@@ -1920,53 +1916,60 @@ function sampleFloorAt(x, z, refY) {
       const yLow = c.level * LEVEL_H;
       const d = c.rampDir;
       let u = 0.5;
-      if (d === 0) u = 0.5 - (z - cz) / CELL;      // Rising -Z (North)
-      else if (d === 2) u = 0.5 + (z - cz) / CELL; // Rising +Z (South)
-      else if (d === 1) u = 0.5 + (x - cx) / CELL; // Rising +X (East)
-      else if (d === 3) u = 0.5 - (x - cx) / CELL; // Rising -X (West)
+      if (d === 0) u = 0.5 - (z - cz) / CELL;
+      else if (d === 2) u = 0.5 + (z - cz) / CELL;
+      else if (d === 1) u = 0.5 + (x - cx) / CELL;
+      else if (d === 3) u = 0.5 - (x - cx) / CELL;
       u = Math.max(0, Math.min(1, u));
       return {
         y: yLow + u * LEVEL_H,
-        isRamp: true,
-        isTunnel: c.isTunnel,
-        isOverpass: false,
-        level: u > 0.5 ? c.level + 1 : c.level,
-        slopeDeg: 16.7,
+        isRamp: true, isWave: false, isTunnel: c.isTunnel, isOverpass: false,
+        level: u > 0.5 ? c.level + 1 : c.level, style: "RAMP", waveTag: "",
+      };
+    }
+
+    if (c.isWave) {
+      const baseY = c.level * LEVEL_H;
+      const d = c.waveDir;
+      let u = 0.5;
+      if (d === 0) u = 0.5 - (z - cz) / CELL;
+      else if (d === 2) u = 0.5 + (z - cz) / CELL;
+      else if (d === 1) u = 0.5 + (x - cx) / CELL;
+      else if (d === 3) u = 0.5 - (x - cx) / CELL;
+      u = Math.max(0, Math.min(1, u));
+      return {
+        y: baseY + c.yStart + (c.yEnd - c.yStart) * u,
+        isRamp: false, isWave: true, isTunnel: c.isTunnel, isOverpass: false,
+        level: c.level, style: c.corridorStyle, waveTag: c.waveTag,
       };
     }
 
     if (c.isOverpass) {
-      // Pick whichever layer matches the car's current elevation!
       const yUnder = c.underLevel * LEVEL_H;
       const yOver = c.overLevel * LEVEL_H;
-      if (refY >= yOver - 1.9) {
-        return { y: yOver, isRamp: false, isTunnel: false, isOverpass: true, level: c.overLevel, slopeDeg: 0 };
+      if (refY >= yOver - 2.2) {
+        return { y: yOver, isRamp: false, isWave: false, isTunnel: false, isOverpass: true, level: c.overLevel, style: "OVERPASS", waveTag: "" };
       }
-      return { y: yUnder, isRamp: false, isTunnel: true, isOverpass: false, level: c.underLevel, slopeDeg: 0 };
+      return { y: yUnder, isRamp: false, isWave: false, isTunnel: true, isOverpass: false, level: c.underLevel, style: "TUNNEL", waveTag: "" };
     }
 
     return {
       y: c.level * LEVEL_H,
-      isRamp: false,
-      isTunnel: c.isTunnel,
-      isOverpass: false,
-      level: c.level,
-      slopeDeg: 0,
+      isRamp: false, isWave: false, isTunnel: c.isTunnel, isOverpass: false,
+      level: c.level, style: c.corridorStyle, waveTag: "",
     };
   }
 
-  // Check exterior Entrance & Exit Aprons
   for (const p of [...activeMaze.entrances, ...activeMaze.exits]) {
-    const dx = Math.abs(x - p.worldX), dz = Math.abs(z - p.worldZ);
-    if (dx <= 10.5 && dz <= 10.5) {
-      return { y: p.worldY, isRamp: false, isTunnel: false, isOverpass: false, level: p.level, slopeDeg: 0 };
+    if (Math.abs(x - p.worldX) <= 12.5 && Math.abs(z - p.worldZ) <= 12.5) {
+      return { y: p.worldY, isRamp: false, isWave: false, isTunnel: false, isOverpass: false, level: p.level, style: "PORTAL", waveTag: "" };
     }
   }
-  return { y: 0, isRamp: false, isTunnel: false, isOverpass: false, level: 0, slopeDeg: 0 };
+  return { y: 0, isRamp: false, isWave: false, isTunnel: false, isOverpass: false, level: 0, style: "STANDARD", waveTag: "" };
 }
 
 // ============================================================================
-// 6. ARMORED RALLY BUGGY VEHICLE BUILDER & DYNAMIC CRUSH MESH
+// 6. ARMORED RALLY VEHICLE & PARTICLES
 // ============================================================================
 function buildVehicle() {
   const root = new THREE.Group();
@@ -1980,83 +1983,60 @@ function buildVehicle() {
   const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xdff6ff, emissiveIntensity: 3.0 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0xaa1111, emissive: 0xff2828, emissiveIntensity: 2.0 });
 
-  // Lower chassis tub
   const tub = new THREE.Mesh(new THREE.BoxGeometry(VEHICLE_W - 0.16, 0.62, VEHICLE_L - 0.15), armorMat);
-  tub.position.set(0, 0.62, 0);
-  tub.castShadow = true;
-  bodyGroup.add(tub);
+  tub.position.set(0, 0.62, 0); tub.castShadow = true; bodyGroup.add(tub);
 
-  // Armored sloped hood & cab
   const shell = new THREE.Mesh(new THREE.BoxGeometry(VEHICLE_W - 0.24, 0.52, VEHICLE_L * 0.72), paintMat);
-  shell.position.set(0, 0.96, -0.15);
-  shell.castShadow = true;
-  bodyGroup.add(shell);
+  shell.position.set(0, 0.96, -0.15); shell.castShadow = true; bodyGroup.add(shell);
 
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(VEHICLE_W - 0.48, 0.48, 1.85), glassMat);
-  cabin.position.set(0, 1.32, -0.35);
-  cabin.castShadow = true;
-  bodyGroup.add(cabin);
+  cabin.position.set(0, 1.32, -0.35); cabin.castShadow = true; bodyGroup.add(cabin);
 
-  // Roof lightbar & roll cage bar
   const cage = new THREE.Mesh(new THREE.BoxGeometry(VEHICLE_W - 0.42, 0.12, 1.6), armorMat);
-  cage.position.set(0, 1.58, -0.35);
-  bodyGroup.add(cage);
+  cage.position.set(0, 1.58, -0.35); bodyGroup.add(cage);
 
   const roofStrobe = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.22), MAT.emissiveAmber);
-  roofStrobe.position.set(0, 1.66, 0.15);
-  bodyGroup.add(roofStrobe);
+  roofStrobe.position.set(0, 1.66, 0.15); bodyGroup.add(roofStrobe);
 
-  // Bullbar front bumper
   const bumper = new THREE.Mesh(new THREE.BoxGeometry(VEHICLE_W, 0.34, 0.28), MAT.steel);
-  bumper.position.set(0, 0.58, VEHICLE_L * 0.5);
-  bodyGroup.add(bumper);
+  bumper.position.set(0, 0.58, VEHICLE_L * 0.5); bodyGroup.add(bumper);
 
-  // Headlights (+Z is forward)
   for (const sx of [-0.66, 0.66]) {
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.20, 0.10), headMat);
-    hl.position.set(sx, 0.86, VEHICLE_L * 0.48);
-    bodyGroup.add(hl);
-
+    hl.position.set(sx, 0.86, VEHICLE_L * 0.48); bodyGroup.add(hl);
     const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.10), tailMat);
-    tl.position.set(sx, 0.88, -VEHICLE_L * 0.48);
-    bodyGroup.add(tl);
+    tl.position.set(sx, 0.88, -VEHICLE_L * 0.48); bodyGroup.add(tl);
   }
 
-  // Real SpotLights for tunnels & sloped dark shafts
   const headLights = [];
   for (const sx of [-0.65, 0.65]) {
-    const spot = new THREE.SpotLight(0xeef8ff, 34, 52, Math.PI * 0.24, 0.48, 1.35);
-    spot.position.set(sx, 0.96, 1.9);
+    const spot = new THREE.SpotLight(0xeef8ff, 44, 68, Math.PI * 0.25, 0.48, 1.3);
+    spot.position.set(sx, 0.98, 1.9);
     const target = new THREE.Object3D();
-    target.position.set(sx * 0.4, 0.25, 19.0);
-    bodyGroup.add(spot);
-    bodyGroup.add(target);
+    target.position.set(sx * 0.4, 0.2, 22.0);
+    bodyGroup.add(spot); bodyGroup.add(target);
     spot.target = target;
     headLights.push(spot);
   }
 
-  // 4 Heavy Off-Road Wheels
   const wheels = [];
-  const wheelGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.38, 18);
+  const wheelGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.40, 18);
   wheelGeo.rotateZ(Math.PI * 0.5);
-  const rimGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.40, 10);
+  const rimGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.42, 10);
   rimGeo.rotateZ(Math.PI * 0.5);
 
-  const wPos = [
-    { x: -0.96, z: 1.36, front: true },
-    { x: 0.96, z: 1.36, front: true },
-    { x: -0.96, z: -1.36, front: false },
-    { x: 0.96, z: -1.36, front: false },
-  ];
-  for (const wp of wPos) {
+  for (const wp of [
+    { x: -0.98, z: 1.42, front: true },
+    { x: 0.98, z: 1.42, front: true },
+    { x: -0.98, z: -1.42, front: false },
+    { x: 0.98, z: -1.42, front: false },
+  ]) {
     const pivot = new THREE.Group();
-    pivot.position.set(wp.x, 0.46, wp.z);
+    pivot.position.set(wp.x, 0.48, wp.z);
     const spin = new THREE.Group();
-    const tire = new THREE.Mesh(wheelGeo, tireMat);
-    tire.castShadow = true;
+    const tire = new THREE.Mesh(wheelGeo, tireMat); tire.castShadow = true;
     const rim = new THREE.Mesh(rimGeo, MAT.chrome);
-    spin.add(tire);
-    spin.add(rim);
+    spin.add(tire); spin.add(rim);
     pivot.add(spin);
     root.add(pivot);
     wheels.push({ pivot, spin, front: wp.front });
@@ -2068,63 +2048,80 @@ function buildVehicle() {
 
 const carRig = buildVehicle();
 
-// Crush debris / sparks particle pool
 const debrisParticles = [];
-const debrisGeo = new THREE.BoxGeometry(0.32, 0.24, 0.32);
+const debrisGeo = new THREE.BoxGeometry(0.34, 0.26, 0.34);
 function spawnCrushBurst(x, y, z) {
-  for (let i = 0; i < 38; i++) {
+  for (let i = 0; i < 42; i++) {
     const isSpark = i % 3 === 0;
     const mat = new THREE.MeshBasicMaterial({ color: isSpark ? 0xffaa33 : 0x9aa0a6 });
     const m = new THREE.Mesh(debrisGeo, mat);
-    m.position.set(x + (Math.random() - 0.5) * 2.0, y + 0.8 + Math.random() * 1.4, z + (Math.random() - 0.5) * 2.0);
-    const s = 0.5 + Math.random() * 1.4;
+    m.position.set(x + (Math.random() - 0.5) * 2.2, y + 0.8 + Math.random() * 1.6, z + (Math.random() - 0.5) * 2.2);
+    const s = 0.5 + Math.random() * 1.5;
     m.scale.set(s, s, s);
     scene.add(m);
     debrisParticles.push({
       mesh: m,
-      vx: (Math.random() - 0.5) * 16,
-      vy: 4 + Math.random() * 12,
-      vz: (Math.random() - 0.5) * 16,
+      vx: (Math.random() - 0.5) * 18,
+      vy: 4 + Math.random() * 14,
+      vz: (Math.random() - 0.5) * 18,
       life: 1.6 + Math.random() * 1.2,
     });
   }
 }
 
 // ============================================================================
-// 7. SIMULATION STATE & CONTROLS
+// 7. SIMULATION STATE & UNREAL FREELOOK CAMERA STATE
 // ============================================================================
 const keys = new Set();
 const sim = {
   iteration: 0,
-  seed: "CONCRETE-01",
-  gridSize: 11,
+  seed: "RUNNER-704",
+  gridSize: 25,
   entranceIndex: 0,
   hazardSpeed: 1.0,
-  camMode: "chase",
+  camMode: "chase", // "chase" | "hood" | "top" | "free"
+  prevCamMode: "chase",
   headlightsOn: true,
   simTime: 0,
   runTime: 0,
-  outcome: "DRIVING", // "DRIVING" | "CRUSHED" | "ESCAPED"
+  outcome: "DRIVING",
   peakSpeed: 0,
   shake: 0,
   orbitYawOffset: 0,
   orbitPitchOffset: 0,
+  chaseDist: 12.0,
+};
+
+const freelook = {
+  pos: new THREE.Vector3(0, 48, 60),
+  yaw: 0,
+  pitch: -0.45,
+  speed: 55.0,
 };
 
 const car = {
   x: 0, y: 0, z: 0,
-  yaw: 0,
-  pitch: 0,
-  roll: 0,
-  speed: 0,
-  steer: 0,
-  boost: 1.0,
-  crushAxisX: 1,
-  crushScaleX: 1,
-  crushScaleZ: 1,
-  surfaceDesc: "Flat Deck",
+  yaw: 0, pitch: 0, roll: 0,
+  speed: 0, steer: 0, boost: 1.0,
+  surfaceDesc: "Concrete Deck",
+  corridorStyle: "STANDARD",
   level: 0,
 };
+
+function setCameraMode(mode) {
+  if (mode === "free" && sim.camMode !== "free") {
+    sim.prevCamMode = sim.camMode;
+    freelook.pos.copy(camera.position);
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    freelook.yaw = Math.atan2(-dir.x, -dir.z);
+    freelook.pitch = Math.asin(Math.max(-0.98, Math.min(0.98, dir.y)));
+  }
+  sim.camMode = mode;
+  document.querySelectorAll(".cam-btn").forEach(b => b.classList.toggle("active", b.dataset.cam === mode));
+  document.getElementById("freelookBtn").classList.toggle("freelook-on", mode === "free");
+  document.getElementById("freelookBadge").classList.toggle("visible", mode === "free");
+}
 
 function spawnAtEntrance(entIdx) {
   if (!activeMaze) return;
@@ -2133,20 +2130,17 @@ function spawnAtEntrance(entIdx) {
   car.x = ent.worldX;
   car.z = ent.worldZ;
   car.y = ent.worldY;
-  // Face inward into the maze!
   const inDir = OPP[ent.dir];
   car.yaw = inDir === 2 ? 0 : inDir === 1 ? Math.PI * 0.5 : inDir === 0 ? Math.PI : -Math.PI * 0.5;
-  car.pitch = 0;
-  car.roll = 0;
-  car.speed = 0;
-  car.steer = 0;
-  car.boost = 1.0;
-  car.crushScaleX = 1;
-  car.crushScaleZ = 1;
+  car.pitch = 0; car.roll = 0; car.speed = 0; car.steer = 0; car.boost = 1.0;
   car.level = ent.level;
 
   carRig.bodyGroup.scale.set(1, 1, 1);
   carRig.bodyGroup.rotation.set(0, 0, 0);
+
+  for (const dt of activeMaze.deadEndTraps) {
+    dt.triggered = false; dt.timer = 0; dt.progress = 0; dt.state = "ARMED";
+  }
 
   sim.outcome = "DRIVING";
   sim.runTime = 0;
@@ -2164,7 +2158,8 @@ function loadProceduralMaze(seedStr, gridN) {
   sim.seed = seedStr.trim() || randomSeedString();
   sim.gridSize = gridN;
   document.getElementById("seedInput").value = sim.seed;
-  document.getElementById("telIter").textContent = `#${sim.iteration}`;
+  const spanM = gridN * CELL;
+  document.getElementById("telScale").textContent = `${spanM}×${spanM} m`;
 
   activeMaze = generateMaze(sim.seed, sim.gridSize);
   buildMazeScene(activeMaze);
@@ -2172,7 +2167,7 @@ function loadProceduralMaze(seedStr, gridN) {
 }
 
 // ============================================================================
-// 8. DYNAMIC MECHANISMS UPDATE & COLLISION PHYSICS
+// 8. DYNAMIC MECHANISMS & COLLISION PHYSICS
 // ============================================================================
 function resolveBoxCircle(cx, cz, halfW, halfD, radius) {
   const closestX = Math.max(cx - halfW, Math.min(cx + halfW, car.x));
@@ -2187,15 +2182,10 @@ function resolveBoxCircle(cx, cz, halfW, halfD, radius) {
     const push = radius - dist;
     car.x += (dx / dist) * push;
     car.z += (dz / dist) * push;
-    // Damp velocity component pointing into wall (smooth wall sliding)
     const nx = dx / dist, nz = dz / dist;
     const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
-    const into = fx * nx + fz * nz;
-    if (into * car.speed < 0) {
-      car.speed *= 0.86;
-    }
+    if ((fx * nx + fz * nz) * car.speed < 0) car.speed *= 0.88;
   } else {
-    // Deep overlap fallback: eject along shortest axis
     const ox = halfW + radius - Math.abs(car.x - cx);
     const oz = halfD + radius - Math.abs(car.z - cz);
     if (ox < oz) car.x += (car.x >= cx ? ox : -ox);
@@ -2205,25 +2195,21 @@ function resolveBoxCircle(cx, cz, halfW, halfD, radius) {
   return true;
 }
 
-function triggerCrushed(cr) {
+function triggerCrushed(axis, reasonText) {
   if (sim.outcome !== "DRIVING") return;
   sim.outcome = "CRUSHED";
-  sim.shake = 1.4;
+  sim.shake = 1.6;
   car.speed = 0;
 
-  // Flatten vehicle chassis visually along crusher jaw axis!
-  if (cr.axis === 0) {
-    carRig.bodyGroup.scale.set(0.28, 1.24, 1.15);
-  } else {
-    carRig.bodyGroup.scale.set(1.15, 1.24, 0.28);
-  }
+  if (axis === 0) carRig.bodyGroup.scale.set(0.28, 1.25, 1.15);
+  else carRig.bodyGroup.scale.set(1.15, 1.25, 0.28);
   spawnCrushBurst(car.x, car.y, car.z);
 
   const card = document.getElementById("overlayCard");
   card.className = "overlay-card crushed";
   document.getElementById("overlayTag").textContent = "HYDRAULIC IMPACT";
   document.getElementById("overlayTitle").textContent = "VEHICLE CRUSHED";
-  document.getElementById("overlayDesc").textContent = "You were too slow inside the -> <- closing concrete walls. Use Shift Boost or wait for the retraction window.";
+  document.getElementById("overlayDesc").textContent = reasonText || "Crushed by closing concrete walls. Use Shift Boost or faster cornering!";
   document.getElementById("ovTime").textContent = `${sim.runTime.toFixed(1)} s`;
   document.getElementById("ovSeed").textContent = sim.seed;
   document.getElementById("ovPeak").textContent = `${Math.round(sim.peakSpeed * 3.6)} km/h`;
@@ -2238,8 +2224,8 @@ function triggerEscaped(exitPortal) {
   const card = document.getElementById("overlayCard");
   card.className = "overlay-card escaped";
   document.getElementById("overlayTag").textContent = `EXIT ${exitPortal.label} REACHED`;
-  document.getElementById("overlayTitle").textContent = "MAZE CLEARED";
-  document.getElementById("overlayDesc").textContent = `Escaped via Exit ${exitPortal.label} (Level ${exitPortal.level}). Ready for a fresh procedural layout?`;
+  document.getElementById("overlayTitle").textContent = "LABYRINTH CLEARED";
+  document.getElementById("overlayDesc").textContent = `Escaped the colossal concrete maze via Exit ${exitPortal.label} (Level ${exitPortal.level})!`;
   document.getElementById("ovTime").textContent = `${sim.runTime.toFixed(1)} s`;
   document.getElementById("ovSeed").textContent = sim.seed;
   document.getElementById("ovPeak").textContent = `${Math.round(sim.peakSpeed * 3.6)} km/h`;
@@ -2249,85 +2235,64 @@ function triggerEscaped(exitPortal) {
 
 function updateDynamicMechanisms(dt) {
   if (!activeMaze) return;
-  let nearCrusherWarning = false;
+  let warningMsg = "";
   const t = sim.simTime * sim.hazardSpeed;
 
   // 1. Moving Concrete Walls (Shifters)
   for (const sh of activeMaze.shifters) {
-    sh.offset = Math.sin(t * sh.freq * 2.1 + sh.phase) * sh.amp;
+    sh.offset = Math.sin(t * sh.freq * 2.0 + sh.phase) * sh.amp;
     const wx = sh.cx + (sh.slideAxis === 0 ? sh.offset : 0);
     const wz = sh.cz + (sh.slideAxis === 1 ? sh.offset : 0);
-    sh.mesh.position.set(wx, sh.y + (WALL_H - 0.15) * 0.5, wz);
-
-    if (Math.abs(car.y - sh.y) < 3.2) {
+    sh.mesh.position.set(wx, sh.y + sh.monH * 0.5, wz);
+    if (Math.abs(car.y - sh.y) < 3.4) {
       resolveBoxCircle(wx, wz, sh.w * 0.5, sh.d * 0.5, VEHICLE_R);
     }
   }
 
-  // 2. Sliding Doors (Open -> Warning -> Closing -> Closed)
+  // 2. Sliding Doors
   for (const dr of activeMaze.doors) {
     const cyc = (t * dr.freq + dr.phase) % 1.0;
     let frac = 1.0;
-    if (cyc < 0.44) {
-      frac = 1.0;
-      dr.beaconMat.emissive.setHex(0x38ff8c); // Green OPEN
-    } else if (cyc < 0.62) {
-      const p = (cyc - 0.44) / 0.18;
-      frac = 1.0 - (p * p * (3 - 2 * p));
-      dr.beaconMat.emissive.setHex(0xffa632); // Amber CLOSING
-    } else if (cyc < 0.82) {
-      frac = 0.0;
-      dr.beaconMat.emissive.setHex(0xff3b3b); // Red CLOSED
-    } else {
-      const p = (cyc - 0.82) / 0.18;
-      frac = p * p * (3 - 2 * p);
-      dr.beaconMat.emissive.setHex(0xffa632); // Amber OPENING
-    }
+    if (cyc < 0.48) { frac = 1.0; dr.beaconMat.emissive.setHex(0x38ff8c); }
+    else if (cyc < 0.64) { const p = (cyc - 0.48) / 0.16; frac = 1.0 - (p * p * (3 - 2 * p)); dr.beaconMat.emissive.setHex(0xffa632); }
+    else if (cyc < 0.80) { frac = 0.0; dr.beaconMat.emissive.setHex(0xff3b3b); }
+    else { const p = (cyc - 0.80) / 0.20; frac = p * p * (3 - 2 * p); dr.beaconMat.emissive.setHex(0xffa632); }
+
     dr.openFrac = frac;
-    const slideDist = dr.leafW * 0.92 * frac;
+    const slideDist = dr.leafW * 0.94 * frac;
     dr.leafA.position.x = -dr.leafW * 0.5 - slideDist;
     dr.leafB.position.x = dr.leafW * 0.5 + slideDist;
 
-    // Collide against closed portions of the twin leaves
-    if (Math.abs(car.y - dr.y) < 3.2 && frac < 0.86) {
+    if (Math.abs(car.y - dr.y) < 3.4 && frac < 0.88) {
       const leafHalfW = dr.leafW * 0.5;
       const leafCenterOff = dr.leafW * 0.5 + slideDist;
-      const thickHalf = 0.44;
+      const thickHalf = 0.48;
       for (const s of [-1, 1]) {
         const lx = dr.gx + (dr.isEWPassage ? 0 : s * leafCenterOff);
         const lz = dr.gz + (dr.isEWPassage ? s * leafCenterOff : 0);
-        const hw = dr.isEWPassage ? thickHalf : leafHalfW;
-        const hd = dr.isEWPassage ? leafHalfW : thickHalf;
-        resolveBoxCircle(lx, lz, hw, hd, VEHICLE_R);
+        resolveBoxCircle(lx, lz, dr.isEWPassage ? thickHalf : leafHalfW, dr.isEWPassage ? leafHalfW : thickHalf, VEHICLE_R);
       }
     }
   }
 
-  // 3. Opposing Concrete Crusher Walls (-> <-)
+  // 3. Opposing Crushing Walls (-> <-)
   for (const cr of activeMaze.crushers) {
     const cyc = (t * cr.freq + cr.phase) % 1.0;
-    const openHalf = cr.laneW * 0.5 - cr.jawThick * 0.5; // Outer rest center
-    const closedHalf = cr.jawThick * 0.5;                // Touching at x=0!
+    const openHalf = cr.laneW * 0.5 - cr.jawThick * 0.5;
+    const closedHalf = cr.jawThick * 0.5;
     let centerDist = openHalf;
 
-    if (cyc < 0.42) {
-      centerDist = openHalf;
-      cr.state = "OPEN";
-      cr.beaconMat.emissive.setHex(0x38ff8c);
-    } else if (cyc < 0.66) {
-      const p = (cyc - 0.42) / 0.24;
-      const ease = p * p; // Accelerating hydraulic slam!
-      centerDist = openHalf + (closedHalf - openHalf) * ease;
+    if (cyc < 0.44) { centerDist = openHalf; cr.state = "OPEN"; cr.beaconMat.emissive.setHex(0x38ff8c); }
+    else if (cyc < 0.68) {
+      const p = (cyc - 0.44) / 0.24;
+      centerDist = openHalf + (closedHalf - openHalf) * (p * p);
       cr.state = "CLOSING";
       cr.beaconMat.emissive.setHex(Math.floor(sim.simTime * 12) % 2 === 0 ? 0xff2222 : 0xffaa00);
-    } else if (cyc < 0.78) {
-      centerDist = closedHalf;
-      cr.state = "CLOSED";
-      cr.beaconMat.emissive.setHex(0xff2222);
-    } else {
+    }
+    else if (cyc < 0.78) { centerDist = closedHalf; cr.state = "CLOSED"; cr.beaconMat.emissive.setHex(0xff2222); }
+    else {
       const p = (cyc - 0.78) / 0.22;
-      const ease = p * p * (3 - 2 * p);
-      centerDist = closedHalf + (openHalf - closedHalf) * ease;
+      centerDist = closedHalf + (openHalf - closedHalf) * (p * p * (3 - 2 * p));
       cr.state = "OPENING";
       cr.beaconMat.emissive.setHex(0xffa632);
     }
@@ -2336,95 +2301,169 @@ function updateDynamicMechanisms(dt) {
     cr.meshB.position.x = centerDist;
     cr.gap = Math.max(0, (centerDist - closedHalf) * 2.0);
 
-    // Check player proximity & crushing physics
-    const dx = car.x - cr.cx;
-    const dz = car.z - cr.cz;
+    const dx = car.x - cr.cx, dz = car.z - cr.cz;
     const along = cr.axis === 0 ? dz : dx;
     const lateral = cr.axis === 0 ? dx : dz;
-    const sameLayer = Math.abs(car.y - cr.y) < 3.2;
+    const sameLayer = Math.abs(car.y - cr.y) < 3.4;
 
-    if (sameLayer && Math.hypot(dx, dz) < 22.0 && cr.state === "CLOSING") {
-      nearCrusherWarning = true;
+    if (sameLayer && Math.hypot(dx, dz) < 26.0 && cr.state === "CLOSING") {
+      warningMsg = "CRUSHER WALL CLOSING -> <-";
     }
 
     if (sameLayer && sim.outcome === "DRIVING") {
-      const jawHalfSpan = cr.jawLen * 0.5;
-      const jawHalfThick = cr.jawThick * 0.5;
-      if (Math.abs(along) < jawHalfSpan + VEHICLE_R * 0.6) {
-        // Inside the crusher jaws zone!
-        if (Math.abs(lateral) < cr.gap * 0.5 + 0.35 && cr.gap < VEHICLE_W * 0.88) {
-          triggerCrushed(cr);
-          continue;
-        }
+      const jawHalfSpan = cr.jawLen * 0.5, jawHalfThick = cr.jawThick * 0.5;
+      if (Math.abs(along) < jawHalfSpan + VEHICLE_R * 0.6 && Math.abs(lateral) < cr.gap * 0.5 + 0.35 && cr.gap < VEHICLE_W * 0.90) {
+        triggerCrushed(cr.axis, "Crushed between opposing -> <- concrete walls!");
+        continue;
       }
-      // Solid push / squeeze collision against each moving jaw
       for (const side of [-1, 1]) {
         const jx = cr.cx + (cr.axis === 0 ? side * centerDist : 0);
         const jz = cr.cz + (cr.axis === 1 ? side * centerDist : 0);
-        const hw = cr.axis === 0 ? jawHalfThick : jawHalfSpan;
-        const hd = cr.axis === 0 ? jawHalfSpan : jawHalfThick;
-        resolveBoxCircle(jx, jz, hw, hd, VEHICLE_R);
+        resolveBoxCircle(jx, jz, cr.axis === 0 ? jawHalfThick : jawHalfSpan, cr.axis === 0 ? jawHalfSpan : jawHalfThick, VEHICLE_R);
       }
     }
   }
 
-  document.getElementById("warningBanner").classList.toggle("visible", nearCrusherWarning && sim.outcome === "DRIVING");
+  // 4. Dead-End Closing Crushers (Triggers when vehicle drives into a dead-end chamber!)
+  for (const trap of activeMaze.deadEndTraps) {
+    const dx = car.x - trap.cx, dz = car.z - trap.cz;
+    const sameLayer = Math.abs(car.y - trap.y) < 3.4;
+    const inside = sameLayer && Math.abs(dx) < CELL * 0.44 && Math.abs(dz) < CELL * 0.44;
+
+    if (trap.state === "ARMED") {
+      trap.progress = 0;
+      trap.beaconMat.emissive.setHex(0xffa632);
+      if (inside && sim.outcome === "DRIVING") {
+        trap.state = "CLOSING";
+        trap.timer = 0;
+      }
+    } else if (trap.state === "CLOSING") {
+      trap.timer += dt * sim.hazardSpeed;
+      trap.progress = Math.min(1, trap.timer / 2.6); // 2.6s to escape dead-end before ram slams it!
+      trap.beaconMat.emissive.setHex(Math.floor(sim.simTime * 14) % 2 === 0 ? 0xff2222 : 0xffaa00);
+      if (inside) warningMsg = "DEAD-END TRAP CLOSING — REVERSE OUT!";
+      if (trap.progress >= 1.0) {
+        trap.state = "CRUSH";
+        trap.timer = 0;
+      }
+    } else if (trap.state === "CRUSH") {
+      trap.progress = 1.0;
+      trap.timer += dt * sim.hazardSpeed;
+      trap.beaconMat.emissive.setHex(0xff2222);
+      if (trap.timer >= 1.2) { trap.state = "RETRACTING"; trap.timer = 0; }
+    } else if (trap.state === "RETRACTING") {
+      trap.timer += dt * sim.hazardSpeed;
+      trap.progress = Math.max(0, 1.0 - trap.timer / 1.8);
+      trap.beaconMat.emissive.setHex(0x38ff8c);
+      if (trap.progress <= 0) { trap.state = "ARMED"; trap.timer = 0; }
+    }
+
+    // Move concrete ram forward from back wall & lower rear gate
+    const travel = (CELL - WALL_T - trap.ramDepth) * trap.progress;
+    const ramLocalZ = -(CELL * 0.5 - WALL_T * 0.5 - trap.ramDepth * 0.5) + travel;
+    trap.ramMesh.position.z = ramLocalZ;
+    const gateDrop = Math.min(1, trap.progress * 1.4);
+    trap.gateMesh.position.y = 8.8 - gateDrop * 6.2; // Drops down to y=2.6m (blocking exit if > 0.75!)
+
+    // Check dead-end ram collision & crushing
+    if (sameLayer && sim.outcome === "DRIVING") {
+      const d = trap.openDir;
+      const fwdX = DX[d], fwdZ = DZ[d];
+      const worldRamX = trap.cx + fwdX * ramLocalZ;
+      const worldRamZ = trap.cz + fwdZ * ramLocalZ;
+      const isNS = d === 0 || d === 2;
+      const hw = isNS ? (CELL - WALL_T) * 0.5 : trap.ramDepth * 0.5;
+      const hd = isNS ? trap.ramDepth * 0.5 : (CELL - WALL_T) * 0.5;
+      resolveBoxCircle(worldRamX, worldRamZ, hw, hd, VEHICLE_R);
+
+      // Gate block once dropped below car roof
+      if (gateDrop > 0.65) {
+        const gOff = CELL * 0.5 - 0.5;
+        const gx = trap.cx + fwdX * gOff, gz = trap.cz + fwdZ * gOff;
+        resolveBoxCircle(gx, gz, isNS ? (CELL - WALL_T) * 0.5 : 0.7, isNS ? 0.7 : (CELL - WALL_T) * 0.5, VEHICLE_R);
+      }
+
+      // If squeezed near the front gate while ram reaches full stroke -> CRUSHED!
+      if (inside && trap.progress > 0.86) {
+        triggerCrushed(isNS ? 1 : 0, "Trapped inside a closing dead-end concrete chamber!");
+      }
+    }
+  }
+
+  const banner = document.getElementById("warningBanner");
+  if (warningMsg && sim.outcome === "DRIVING") {
+    banner.textContent = warningMsg;
+    banner.classList.add("visible");
+  } else {
+    banner.classList.remove("visible");
+  }
 }
 
 function updateVehiclePhysics(dt) {
   if (sim.outcome !== "DRIVING") return;
   sim.runTime += dt;
 
-  const throttle = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
-  const steerIn = (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) - (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0);
-  const handbrake = keys.has("Space");
-  const boosting = (keys.has("ShiftLeft") || keys.has("ShiftRight")) && car.boost > 0.04 && throttle > 0;
+  // When in Freelook camera mode, keyboard drives Freelook instead of the car!
+  const freeMode = sim.camMode === "free";
+  const throttle = freeMode ? 0 : ((keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0));
+  const steerIn = freeMode ? 0 : ((keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0) - (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0));
+  const handbrake = !freeMode && keys.has("Space");
+  const boosting = !freeMode && (keys.has("ShiftLeft") || keys.has("ShiftRight")) && car.boost > 0.04 && throttle > 0;
 
-  if (boosting) car.boost = Math.max(0, car.boost - dt * 0.38);
-  else car.boost = Math.min(1.0, car.boost + dt * 0.16);
+  if (boosting) car.boost = Math.max(0, car.boost - dt * 0.34);
+  else car.boost = Math.min(1.0, car.boost + dt * 0.18);
 
-  const maxSpeed = boosting ? 32.0 : 21.5; // m/s (~77 km/h normal, ~115 km/h boost!)
-  const accel = boosting ? 34.0 : 21.0;
+  const maxSpeed = boosting ? 36.0 : 24.5;
+  const accel = boosting ? 38.0 : 24.0;
 
-  if (throttle > 0) {
-    car.speed += accel * dt;
-  } else if (throttle < 0) {
-    car.speed -= (car.speed > 0.5 ? 30.0 : 14.0) * dt;
-  } else {
-    car.speed *= Math.exp(-2.4 * dt);
-  }
-  if (handbrake) {
-    car.speed *= Math.exp(-5.2 * dt);
-  }
-  car.speed = Math.max(-10.5, Math.min(maxSpeed, car.speed));
+  if (throttle > 0) car.speed += accel * dt;
+  else if (throttle < 0) car.speed -= (car.speed > 0.5 ? 32.0 : 15.0) * dt;
+  else car.speed *= Math.exp(-2.4 * dt);
+
+  if (handbrake) car.speed *= Math.exp(-5.4 * dt);
+  car.speed = Math.max(-12.0, Math.min(maxSpeed, car.speed));
   if (Math.abs(car.speed) > sim.peakSpeed) sim.peakSpeed = Math.abs(car.speed);
 
-  // Smooth steering
   const targetSteer = steerIn * 0.54;
   car.steer += (targetSteer - car.steer) * Math.min(1, dt * 11.0);
   const speedFactor = Math.min(1.0, Math.abs(car.speed) / 3.8);
-  const turnSign = car.speed >= -0.2 ? 1 : -1;
-  car.yaw += car.steer * 3.15 * speedFactor * turnSign * dt;
+  car.yaw += car.steer * 3.15 * speedFactor * (car.speed >= -0.2 ? 1 : -1) * dt;
 
-  // Sub-step movement for clean ramp & wall collision
+  const N = activeMaze.N;
+  const halfSpan = N * CELL * 0.5;
   const steps = 2;
   const subDt = dt / steps;
+
   for (let s = 0; s < steps; s++) {
     car.x += Math.sin(car.yaw) * car.speed * subDt;
     car.z += Math.cos(car.yaw) * car.speed * subDt;
 
-    // Collide against static maze walls on our active elevation layer
-    for (const box of staticColliders) {
-      if (car.y + 1.4 < box.yMin || car.y > box.yMax) continue;
-      const hw = (box.maxX - box.minX) * 0.5;
-      const hd = (box.maxZ - box.minZ) * 0.5;
-      resolveBoxCircle((box.minX + box.maxX) * 0.5, (box.minZ + box.maxZ) * 0.5, hw, hd, VEHICLE_R);
+    // Fast O(1) spatial-hash collision lookup
+    const gx = Math.floor((car.x + halfSpan) / CELL);
+    const gz = Math.floor((car.z + halfSpan) / CELL);
+    const checked = new Set();
+    for (let ix = Math.max(0, gx - 1); ix <= Math.min(N - 1, gx + 1); ix++) {
+      for (let iz = Math.max(0, gz - 1); iz <= Math.min(N - 1, gz + 1); iz++) {
+        for (const box of colliderGrid[ix][iz]) {
+          if (checked.has(box)) continue;
+          checked.add(box);
+          if (car.y + 1.45 < box.yMin || car.y > box.yMax) continue;
+          resolveBoxCircle((box.minX + box.maxX) * 0.5, (box.minZ + box.maxZ) * 0.5, (box.maxX - box.minX) * 0.5, (box.maxZ - box.minZ) * 0.5, VEHICLE_R);
+        }
+      }
+    }
+    // Perimeter apron colliders when outside grid
+    if (gx < 0 || gx >= N || gz < 0 || gz >= N) {
+      for (const box of staticColliders) {
+        if (car.y + 1.45 < box.yMin || car.y > box.yMax) continue;
+        if (Math.abs((box.minX + box.maxX) * 0.5 - car.x) > 26 || Math.abs((box.minZ + box.maxZ) * 0.5 - car.z) > 26) continue;
+        resolveBoxCircle((box.minX + box.maxX) * 0.5, (box.minZ + box.maxZ) * 0.5, (box.maxX - box.minX) * 0.5, (box.maxZ - box.minZ) * 0.5, VEHICLE_R);
+      }
     }
 
-    // Sample 4 wheel floor heights for smooth incline/decline pitch & roll
     const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
     const rx = Math.cos(car.yaw), rz = -Math.sin(car.yaw);
-    const wb = 1.45, tr = 0.92;
+    const wb = 1.5, tr = 0.95;
     const hFL = sampleFloorAt(car.x + fx * wb - rx * tr, car.z + fz * wb - rz * tr, car.y).y;
     const hFR = sampleFloorAt(car.x + fx * wb + rx * tr, car.z + fz * wb + rz * tr, car.y).y;
     const hRL = sampleFloorAt(car.x - fx * wb - rx * tr, car.z - fz * wb - rz * tr, car.y).y;
@@ -2433,35 +2472,26 @@ function updateVehiclePhysics(dt) {
     const avgY = (hFL + hFR + hRL + hRR) * 0.25;
     car.y += (avgY - car.y) * Math.min(1, subDt * 24.0);
 
-    const frontY = (hFL + hFR) * 0.5;
-    const rearY = (hRL + hRR) * 0.5;
-    const leftY = (hFL + hRL) * 0.5;
-    const rightY = (hFR + hRR) * 0.5;
-    const targetPitch = -Math.atan2(frontY - rearY, wb * 2.0);
-    const targetRoll = Math.atan2(leftY - rightY, tr * 2.0);
-    car.pitch += (targetPitch - car.pitch) * Math.min(1, subDt * 14.0);
-    car.roll += (targetRoll - car.roll) * Math.min(1, subDt * 14.0);
+    const frontY = (hFL + hFR) * 0.5, rearY = (hRL + hRR) * 0.5;
+    const leftY = (hFL + hRL) * 0.5, rightY = (hFR + hRR) * 0.5;
+    car.pitch += (-Math.atan2(frontY - rearY, wb * 2.0) - car.pitch) * Math.min(1, subDt * 14.0);
+    car.roll += (Math.atan2(leftY - rightY, tr * 2.0) - car.roll) * Math.min(1, subDt * 14.0);
   }
 
-  // Classify active surface for HUD
-  const centerSample = sampleFloorAt(car.x, car.z, car.y);
-  car.level = centerSample.level;
-  if (centerSample.isRamp) {
-    const goingUp = car.pitch < -0.05;
-    car.surfaceDesc = centerSample.isTunnel
-      ? (goingUp ? "Inclining Tunnel" : "Declining Tunnel")
-      : (goingUp ? "Incline Ramp +16.7°" : "Decline Ramp -16.7°");
-  } else if (centerSample.isOverpass) {
-    car.surfaceDesc = "Overpass Bridge";
-  } else if (centerSample.isTunnel) {
-    car.surfaceDesc = "Concrete Tunnel";
-  } else {
-    car.surfaceDesc = "Concrete Deck";
-  }
+  const cs = sampleFloorAt(car.x, car.z, car.y);
+  car.level = cs.level;
+  car.corridorStyle = cs.style === "WIDE" ? "Wide [   ]" : cs.style === "NARROW" ? "Narrow [ ]" : cs.style;
+  if (cs.isRamp) {
+    const up = car.pitch < -0.05;
+    car.surfaceDesc = cs.isTunnel ? (up ? "Inclining Tunnel" : "Declining Tunnel") : (up ? "Incline Ramp" : "Decline Ramp");
+  } else if (cs.isWave) {
+    car.surfaceDesc = cs.isTunnel ? `Wave Tunnel (${cs.waveTag})` : `Road Wave (${cs.waveTag})`;
+  } else if (cs.isOverpass) car.surfaceDesc = "Overpass Bridge";
+  else if (cs.isTunnel) car.surfaceDesc = "Concrete Tunnel";
+  else car.surfaceDesc = "Concrete Deck";
 
-  // Check Exits!
   for (const ex of activeMaze.exits) {
-    if (Math.abs(car.y - ex.worldY) < 2.2 && Math.hypot(car.x - ex.worldX, car.z - ex.worldZ) < 6.8) {
+    if (Math.abs(car.y - ex.worldY) < 2.4 && Math.hypot(car.x - ex.worldX, car.z - ex.worldZ) < 8.0) {
       triggerEscaped(ex);
       break;
     }
@@ -2473,91 +2503,130 @@ function updateVehicleVisuals(dt) {
   carRig.root.rotation.order = "YXZ";
   carRig.root.rotation.set(car.pitch, car.yaw, car.roll);
 
-  const wheelSpinDelta = (car.speed * dt) / 0.46;
+  const wheelSpin = (car.speed * dt) / 0.48;
   for (const w of carRig.wheels) {
     if (w.front) w.pivot.rotation.y = car.steer;
-    w.spin.rotation.x += wheelSpinDelta;
+    w.spin.rotation.x += wheelSpin;
   }
   for (const spot of carRig.headLights) {
-    spot.intensity = sim.headlightsOn ? 38 : 0;
+    spot.intensity = sim.headlightsOn ? 46 : 0;
   }
 
-  // Update pooled tunnel lights near vehicle
   if (activeMaze && tunnelLights.length > 0) {
     const N = activeMaze.N;
+    const focus = sim.camMode === "free" ? freelook.pos : new THREE.Vector3(car.x, car.y, car.z);
     const nearby = [];
     for (let x = 0; x < N; x++) {
       for (let z = 0; z < N; z++) {
         const c = activeMaze.cells[x][z];
         if (!c.isTunnel) continue;
         const { cx, cz } = cellCenter(x, z, N);
-        const ly = (c.isOverpass ? c.underLevel : c.level) * LEVEL_H + WALL_H - 0.5;
-        const d2 = (cx - car.x) ** 2 + (cz - car.z) ** 2 + (ly - car.y) ** 2;
-        if (d2 < 38 * 38) nearby.push({ d2, cx, ly, cz });
+        const ly = (c.isOverpass ? c.underLevel : c.level) * LEVEL_H + 5.0;
+        const d2 = (cx - focus.x) ** 2 + (cz - focus.z) ** 2 + (ly - focus.y) ** 2;
+        if (d2 < 46 * 46) nearby.push({ d2, cx, ly, cz });
       }
     }
     nearby.sort((a, b) => a.d2 - b.d2);
     for (let i = 0; i < tunnelLights.length; i++) {
       if (i < nearby.length) {
         tunnelLights[i].position.set(nearby[i].cx, nearby[i].ly, nearby[i].cz);
-        tunnelLights[i].intensity = 24;
-      } else {
-        tunnelLights[i].intensity = 0;
-      }
+        tunnelLights[i].intensity = 28;
+      } else tunnelLights[i].intensity = 0;
     }
   }
 }
 
 // ============================================================================
-// 9. CAMERA RIG (CHASE / HOOD / TACTICAL OVERHEAD)
+// 9. CAMERA RIG (CHASE / HOOD / TACTICAL / UNREAL FREELOOK)
 // ============================================================================
-const camState = {
-  pos: new THREE.Vector3(0, 10, 20),
-  look: new THREE.Vector3(0, 2, 0),
-};
-
+const camState = { pos: new THREE.Vector3(0, 12, 24), look: new THREE.Vector3(0, 2, 0) };
 let draggingCam = false;
 let lastMouse = { x: 0, y: 0 };
+
 viewport.addEventListener("pointerdown", e => {
   draggingCam = true;
   lastMouse.x = e.clientX;
   lastMouse.y = e.clientY;
 });
+viewport.addEventListener("contextmenu", e => e.preventDefault());
 window.addEventListener("pointerup", () => { draggingCam = false; });
 window.addEventListener("pointermove", e => {
   if (!draggingCam) return;
-  sim.orbitYawOffset -= (e.clientX - lastMouse.x) * 0.0055;
-  sim.orbitPitchOffset = Math.max(-0.25, Math.min(0.65, sim.orbitPitchOffset + (e.clientY - lastMouse.y) * 0.004));
-  lastMouse.x = e.clientX;
-  lastMouse.y = e.clientY;
+  const dx = e.clientX - lastMouse.x, dy = e.clientY - lastMouse.y;
+  lastMouse.x = e.clientX; lastMouse.y = e.clientY;
+  if (sim.camMode === "free") {
+    freelook.yaw -= dx * 0.0045;
+    freelook.pitch = Math.max(-1.48, Math.min(1.48, freelook.pitch - dy * 0.0045));
+  } else {
+    sim.orbitYawOffset -= dx * 0.0055;
+    sim.orbitPitchOffset = Math.max(-0.25, Math.min(0.75, sim.orbitPitchOffset + dy * 0.004));
+  }
 });
+viewport.addEventListener("wheel", e => {
+  if (sim.camMode === "free") {
+    freelook.speed = Math.max(12, Math.min(220, freelook.speed * (e.deltaY < 0 ? 1.15 : 0.87)));
+  } else {
+    sim.chaseDist = Math.max(7.5, Math.min(26.0, sim.chaseDist + e.deltaY * 0.01));
+  }
+}, { passive: true });
 
 function updateCamera(dt) {
+  if (sim.camMode === "free") {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(freelook.pitch, freelook.yaw, 0, "YXZ"));
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+    const up = new THREE.Vector3(0, 1, 0);
+
+    const fIn = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
+    const rIn = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
+    const uIn = (keys.has("KeyE") || keys.has("Space") ? 1 : 0) - (keys.has("KeyQ") || keys.has("KeyC") ? 1 : 0);
+    const mult = (keys.has("ShiftLeft") || keys.has("ShiftRight")) ? 2.8 : 1.0;
+
+    const vel = new THREE.Vector3()
+      .addScaledVector(fwd, fIn)
+      .addScaledVector(right, rIn)
+      .addScaledVector(up, uIn);
+    if (vel.lengthSq() > 0) {
+      vel.normalize().multiplyScalar(freelook.speed * mult * dt);
+      freelook.pos.add(vel);
+    }
+    freelook.pos.y = Math.max(1.2, freelook.pos.y);
+
+    camera.position.copy(freelook.pos);
+    camera.quaternion.copy(q);
+
+    // Keep shadow map centered near freelook view so shadows look crisp everywhere!
+    const focusX = freelook.pos.x + fwd.x * 45;
+    const focusZ = freelook.pos.z + fwd.z * 45;
+    sunLight.position.set(focusX + 80, Math.max(80, freelook.pos.y + 60), focusZ + 65);
+    sunLight.target.position.set(focusX, 0, focusZ);
+    sunLight.target.updateMatrixWorld();
+    return;
+  }
+
   const fx = Math.sin(car.yaw + sim.orbitYawOffset);
   const fz = Math.cos(car.yaw + sim.orbitYawOffset);
-
   const desiredPos = new THREE.Vector3();
   const desiredLook = new THREE.Vector3();
 
   if (sim.camMode === "hood") {
     const hfx = Math.sin(car.yaw), hfz = Math.cos(car.yaw);
-    desiredPos.set(car.x + hfx * 0.7, car.y + 1.85, car.z + hfz * 0.7);
-    desiredLook.set(car.x + hfx * 18.0, car.y + 1.4 - Math.sin(car.pitch) * 14.0, car.z + hfz * 18.0);
+    desiredPos.set(car.x + hfx * 0.7, car.y + 1.9, car.z + hfz * 0.7);
+    desiredLook.set(car.x + hfx * 20.0, car.y + 1.4 - Math.sin(car.pitch) * 16.0, car.z + hfz * 20.0);
     camState.pos.copy(desiredPos);
     camState.look.copy(desiredLook);
   } else if (sim.camMode === "top") {
-    desiredPos.set(car.x - fx * 10.0, car.y + 42.0, car.z - fz * 10.0);
+    desiredPos.set(car.x - fx * 14.0, car.y + 64.0, car.z - fz * 14.0);
     desiredLook.set(car.x + fx * 6.0, car.y + 1.0, car.z + fz * 6.0);
     camState.pos.lerp(desiredPos, Math.min(1, dt * 6.0));
     camState.look.lerp(desiredLook, Math.min(1, dt * 8.0));
   } else {
-    // Chase cam: pulls inside tunnel headroom cleanly if inside a low ceiling!
-    const centerSample = sampleFloorAt(car.x, car.z, car.y);
-    const inTunnel = centerSample.isTunnel;
-    const dist = inTunnel ? 7.4 : 11.2;
-    const height = (inTunnel ? 3.2 : 5.2) + sim.orbitPitchOffset * 8.0;
+    const cs = sampleFloorAt(car.x, car.z, car.y);
+    const inTunnel = cs.isTunnel;
+    const dist = inTunnel ? 8.0 : sim.chaseDist;
+    const height = (inTunnel ? 3.2 : 5.4) + sim.orbitPitchOffset * 9.0;
     desiredPos.set(car.x - fx * dist, car.y + height, car.z - fz * dist);
-    desiredLook.set(car.x + fx * 6.5, car.y + 1.45, car.z + fz * 6.5);
+    desiredLook.set(car.x + fx * 7.0, car.y + 1.5, car.z + fz * 7.0);
     camState.pos.lerp(desiredPos, Math.min(1, dt * 7.5));
     camState.look.lerp(desiredLook, Math.min(1, dt * 10.0));
   }
@@ -2574,14 +2643,13 @@ function updateCamera(dt) {
   }
   camera.lookAt(camState.look);
 
-  // Keep shadow frustum locked smoothly around the vehicle!
-  sunLight.position.set(car.x + 52, car.y + 88, car.z + 40);
+  sunLight.position.set(car.x + 80, car.y + 135, car.z + 65);
   sunLight.target.position.set(car.x, car.y, car.z);
   sunLight.target.updateMatrixWorld();
 }
 
 // ============================================================================
-// 10. 3D-AWARE TACTICAL MINIMAP & TELEMETRY
+// 10. 3D-AWARE TACTICAL MINIMAP
 // ============================================================================
 const mmCanvas = document.getElementById("minimap");
 const mmCtx = mmCanvas.getContext("2d");
@@ -2590,33 +2658,30 @@ function drawMinimap() {
   if (!activeMaze) return;
   const N = activeMaze.N;
   const W = mmCanvas.width;
-  const pad = 10;
+  const pad = 8;
   const cellPx = (W - pad * 2) / N;
 
   mmCtx.fillStyle = "#0b0d11";
   mmCtx.fillRect(0, 0, W, W);
 
-  // Draw cells colored by elevation level
   const levelColors = ["#1c2129", "#28303d", "#364152"];
   for (let x = 0; x < N; x++) {
     for (let z = 0; z < N; z++) {
       const c = activeMaze.cells[x][z];
-      const px = pad + x * cellPx;
-      const pz = pad + z * cellPx;
-      mmCtx.fillStyle = c.isRamp ? "#6b5020" : c.isOverpass ? "#2e465c" : levelColors[c.level];
-      mmCtx.fillRect(px + 0.5, pz + 0.5, cellPx - 1, cellPx - 1);
+      const px = pad + x * cellPx, pz = pad + z * cellPx;
+      mmCtx.fillStyle = (c.isRamp || c.isWave) ? "#6b5020" : c.isOverpass ? "#2e465c" : levelColors[c.level];
+      mmCtx.fillRect(px + 0.4, pz + 0.4, cellPx - 0.8, cellPx - 0.8);
 
       if (c.isTunnel) {
         mmCtx.fillStyle = "rgba(245, 178, 72, 0.25)";
-        mmCtx.fillRect(px + 3, pz + 3, cellPx - 6, cellPx - 6);
+        mmCtx.fillRect(px + 1.5, pz + 1.5, Math.max(1, cellPx - 3), Math.max(1, cellPx - 3));
       }
 
-      // Draw closed walls (leave portal openings open on minimap)
       const isPortal = (d) =>
         (c.entranceId >= 0 && d === activeMaze.entrances[c.entranceId].dir) ||
         (c.exitId >= 0 && d === activeMaze.exits[c.exitId].dir);
       mmCtx.strokeStyle = "#8a929e";
-      mmCtx.lineWidth = 2;
+      mmCtx.lineWidth = 1.2;
       if (!c.open[0] && !isPortal(0)) { mmCtx.beginPath(); mmCtx.moveTo(px, pz); mmCtx.lineTo(px + cellPx, pz); mmCtx.stroke(); }
       if (!c.open[2] && !isPortal(2)) { mmCtx.beginPath(); mmCtx.moveTo(px, pz + cellPx); mmCtx.lineTo(px + cellPx, pz + cellPx); mmCtx.stroke(); }
       if (!c.open[3] && !isPortal(3)) { mmCtx.beginPath(); mmCtx.moveTo(px, pz); mmCtx.lineTo(px, pz + cellPx); mmCtx.stroke(); }
@@ -2624,29 +2689,23 @@ function drawMinimap() {
     }
   }
 
-  // Entrances (Green) & Exits (Cyan)
   for (const ent of activeMaze.entrances) {
     mmCtx.fillStyle = "#46e68c";
-    mmCtx.fillRect(pad + (ent.x + 0.25) * cellPx, pad + (ent.z + 0.25) * cellPx, cellPx * 0.5, cellPx * 0.5);
+    mmCtx.fillRect(pad + (ent.x + 0.2) * cellPx, pad + (ent.z + 0.2) * cellPx, cellPx * 0.6, cellPx * 0.6);
   }
   for (const ex of activeMaze.exits) {
     mmCtx.fillStyle = "#57e0ff";
-    mmCtx.fillRect(pad + (ex.x + 0.22) * cellPx, pad + (ex.z + 0.22) * cellPx, cellPx * 0.56, cellPx * 0.56);
+    mmCtx.fillRect(pad + (ex.x + 0.2) * cellPx, pad + (ex.z + 0.2) * cellPx, cellPx * 0.6, cellPx * 0.6);
   }
-
-  // Crushers (Red pulsing) & Shifters (Amber)
   for (const cr of activeMaze.crushers) {
     mmCtx.fillStyle = cr.state === "CLOSING" || cr.state === "CLOSED" ? "#ff3b3b" : "#cc6644";
-    mmCtx.beginPath();
-    mmCtx.arc(pad + (cr.x + 0.5) * cellPx, pad + (cr.z + 0.5) * cellPx, 3.3, 0, Math.PI * 2);
-    mmCtx.fill();
+    mmCtx.fillRect(pad + (cr.x + 0.3) * cellPx, pad + (cr.z + 0.3) * cellPx, Math.max(2, cellPx * 0.4), Math.max(2, cellPx * 0.4));
   }
-  for (const sh of activeMaze.shifters) {
-    mmCtx.fillStyle = "#f5b248";
-    mmCtx.fillRect(pad + (sh.x + 0.35) * cellPx, pad + (sh.z + 0.35) * cellPx, cellPx * 0.3, cellPx * 0.3);
+  for (const tr of activeMaze.deadEndTraps) {
+    mmCtx.fillStyle = tr.state === "ARMED" ? "#994444" : "#ff2222";
+    mmCtx.fillRect(pad + (tr.x + 0.3) * cellPx, pad + (tr.z + 0.3) * cellPx, Math.max(2, cellPx * 0.4), Math.max(2, cellPx * 0.4));
   }
 
-  // Vehicle position & heading arrow
   const totalSpan = N * CELL;
   const vx = pad + ((car.x + totalSpan * 0.5) / totalSpan) * (W - pad * 2);
   const vz = pad + ((car.z + totalSpan * 0.5) / totalSpan) * (W - pad * 2);
@@ -2655,12 +2714,8 @@ function drawMinimap() {
   mmCtx.rotate(-car.yaw + Math.PI);
   mmCtx.fillStyle = "#ffffff";
   mmCtx.beginPath();
-  mmCtx.moveTo(0, -6.5);
-  mmCtx.lineTo(4.5, 4.5);
-  mmCtx.lineTo(0, 2);
-  mmCtx.lineTo(-4.5, 4.5);
-  mmCtx.closePath();
-  mmCtx.fill();
+  mmCtx.moveTo(0, -5.5); mmCtx.lineTo(3.8, 3.8); mmCtx.lineTo(0, 1.5); mmCtx.lineTo(-3.8, 3.8);
+  mmCtx.closePath(); mmCtx.fill();
   mmCtx.restore();
 }
 
@@ -2679,18 +2734,22 @@ window.addEventListener("keydown", e => {
   if (e.code === "KeyN") loadProceduralMaze(randomSeedString(), sim.gridSize);
   else if (e.code === "KeyR") spawnAtEntrance(sim.entranceIndex);
   else if (e.code === "KeyV") spawnAtEntrance(sim.entranceIndex + 1);
-  else if (e.code === "KeyH") document.body.classList.toggle("clean-view");
+  else if (e.code === "KeyH") {
+    document.body.classList.toggle("clean-view");
+    document.getElementById("toggleUiBtn").textContent = document.body.classList.contains("clean-view") ? "Show HUD (H)" : "Hide HUD (H)";
+  }
   else if (e.code === "KeyL") {
     sim.headlightsOn = !sim.headlightsOn;
     const btn = document.getElementById("headlightsBtn");
     btn.classList.toggle("active", sim.headlightsOn);
     btn.textContent = `Headlights: ${sim.headlightsOn ? "ON" : "OFF"} (L)`;
   }
-  else if (e.code === "KeyC") {
+  else if (e.code === "KeyF") {
+    setCameraMode(sim.camMode === "free" ? sim.prevCamMode : "free");
+  }
+  else if (e.code === "KeyC" && sim.camMode !== "free") {
     const order = ["chase", "hood", "top"];
-    const next = order[(order.indexOf(sim.camMode) + 1) % order.length];
-    sim.camMode = next;
-    document.querySelectorAll(".cam-btn").forEach(b => b.classList.toggle("active", b.dataset.cam === next));
+    setCameraMode(order[(order.indexOf(sim.camMode) + 1) % order.length]);
   }
 });
 window.addEventListener("keyup", e => keys.delete(e.code));
@@ -2699,12 +2758,8 @@ document.getElementById("toggleUiBtn").addEventListener("click", () => {
   document.body.classList.toggle("clean-view");
   document.getElementById("toggleUiBtn").textContent = document.body.classList.contains("clean-view") ? "Show HUD (H)" : "Hide HUD (H)";
 });
-document.getElementById("applySeedBtn").addEventListener("click", () => {
-  loadProceduralMaze(document.getElementById("seedInput").value, sim.gridSize);
-});
-document.getElementById("newSeedBtn").addEventListener("click", () => {
-  loadProceduralMaze(randomSeedString(), sim.gridSize);
-});
+document.getElementById("applySeedBtn").addEventListener("click", () => loadProceduralMaze(document.getElementById("seedInput").value, sim.gridSize));
+document.getElementById("newSeedBtn").addEventListener("click", () => loadProceduralMaze(randomSeedString(), sim.gridSize));
 document.getElementById("respawnBtn").addEventListener("click", () => spawnAtEntrance(sim.entranceIndex));
 document.getElementById("ovRetryBtn").addEventListener("click", () => spawnAtEntrance(sim.entranceIndex));
 document.getElementById("ovNewBtn").addEventListener("click", () => loadProceduralMaze(randomSeedString(), sim.gridSize));
@@ -2729,10 +2784,7 @@ document.querySelectorAll(".ent-btn").forEach(btn => {
   btn.addEventListener("click", () => spawnAtEntrance(Number(btn.dataset.ent)));
 });
 document.querySelectorAll(".cam-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    sim.camMode = btn.dataset.cam;
-    document.querySelectorAll(".cam-btn").forEach(b => b.classList.toggle("active", b === btn));
-  });
+  btn.addEventListener("click", () => setCameraMode(btn.dataset.cam));
 });
 
 window.addEventListener("resize", () => {
@@ -2742,9 +2794,9 @@ window.addEventListener("resize", () => {
 });
 
 // ============================================================================
-// 12. MAIN ANIMATION LOOP
+// 12. MAIN LOOP
 // ============================================================================
-loadProceduralMaze("CONCRETE-01", 11);
+loadProceduralMaze("RUNNER-704", 25);
 
 let prevTime = performance.now();
 let fpsAcc = 0, fpsFrames = 0, fpsValue = 60;
@@ -2760,7 +2812,6 @@ function animate(now) {
   updateVehicleVisuals(dt);
   updateCamera(dt);
 
-  // Update debris particles
   for (let i = debrisParticles.length - 1; i >= 0; i--) {
     const p = debrisParticles[i];
     p.vy -= 22.0 * dt;
@@ -2771,13 +2822,10 @@ function animate(now) {
     p.mesh.rotation.y += 4 * dt;
     p.life -= dt;
     if (p.life <= 0 || p.mesh.position.y < -2) {
-      scene.remove(p.mesh);
-      p.mesh.material.dispose();
-      debrisParticles.splice(i, 1);
+      scene.remove(p.mesh); p.mesh.material.dispose(); debrisParticles.splice(i, 1);
     }
   }
 
-  // Telemetry & Minimap
   fpsAcc += dt; fpsFrames++;
   if (fpsAcc >= 0.4) {
     fpsValue = Math.round(fpsFrames / fpsAcc);
@@ -2795,10 +2843,10 @@ function animate(now) {
   document.getElementById("telElev").textContent = `L${car.level} · ${car.y.toFixed(1)} m`;
   document.getElementById("mmLevelTag").textContent = `L${car.level} · ${car.y.toFixed(1)}m`;
   document.getElementById("telSurface").textContent = car.surfaceDesc;
+  document.getElementById("telWidth").textContent = car.corridorStyle;
   document.getElementById("telBoost").textContent = `${Math.round(car.boost * 100)}%`;
   document.getElementById("telExitDist").textContent = `${Math.round(nearestExit)} m`;
-  document.getElementById("telTime").textContent = `${sim.runTime.toFixed(1)} s`;
-  document.getElementById("telFps").textContent = `${fpsValue}`;
+  document.getElementById("telTime").textContent = `${sim.runTime.toFixed(1)}s · ${fpsValue}`;
 
   drawMinimap();
   renderer.render(scene, camera);

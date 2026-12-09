@@ -1463,17 +1463,20 @@ function buildMazeScene(maze) {
 function buildCellWalls(c, cx, cz, levelY, skipDirs = []) {
   const N = activeMaze.N;
   const halfC = CELL * 0.5;
+  const isPortalOpening = (d) =>
+    (c.entranceId >= 0 && d === activeMaze.entrances[c.entranceId].dir) ||
+    (c.exitId >= 0 && d === activeMaze.exits[c.exitId].dir);
 
   // Concrete walls on closed boundaries (avoid duplicate inner walls by building N & W always, plus S/E on outer edge)
   for (let d = 0; d < 4; d++) {
-    if (c.open[d] || skipDirs.includes(d)) continue;
+    if (c.open[d] || skipDirs.includes(d) || isPortalOpening(d)) continue;
     const nx = c.x + DX[d], nz = c.z + DZ[d];
     const inB = nx >= 0 && nx < N && nz >= 0 && nz < N;
     // Draw boundary once if neighbor is at same/higher level, OR if perimeter wall
     const isPerim = !inB;
     const drawHere = isPerim || d === 0 || d === 3 || (inB && activeMaze.cells[nx][nz].level !== c.level);
     if (!drawHere) {
-      // Still register collider on our layer if neighbor is lower/different
+      // Still register collider on our layer in the S/E pass below
       continue;
     }
 
@@ -1498,7 +1501,7 @@ function buildCellWalls(c, cx, cz, levelY, skipDirs = []) {
 
   // Also ensure colliders exist for S & E closed walls whose mesh was owned by neighbor
   for (const d of [1, 2]) {
-    if (c.open[d] || skipDirs.includes(d)) continue;
+    if (c.open[d] || skipDirs.includes(d) || isPortalOpening(d)) continue;
     const nx = c.x + DX[d], nz = c.z + DZ[d];
     if (nx < 0 || nx >= N || nz < 0 || nz >= N) continue;
     const len = CELL + WALL_T;
@@ -2608,13 +2611,16 @@ function drawMinimap() {
         mmCtx.fillRect(px + 3, pz + 3, cellPx - 6, cellPx - 6);
       }
 
-      // Draw closed walls
+      // Draw closed walls (leave portal openings open on minimap)
+      const isPortal = (d) =>
+        (c.entranceId >= 0 && d === activeMaze.entrances[c.entranceId].dir) ||
+        (c.exitId >= 0 && d === activeMaze.exits[c.exitId].dir);
       mmCtx.strokeStyle = "#8a929e";
       mmCtx.lineWidth = 2;
-      if (!c.open[0]) { mmCtx.beginPath(); mmCtx.moveTo(px, pz); mmCtx.lineTo(px + cellPx, pz); mmCtx.stroke(); }
-      if (!c.open[2]) { mmCtx.beginPath(); mmCtx.moveTo(px, pz + cellPx); mmCtx.lineTo(px + cellPx, pz + cellPx); mmCtx.stroke(); }
-      if (!c.open[3]) { mmCtx.beginPath(); mmCtx.moveTo(px, pz); mmCtx.lineTo(px, pz + cellPx); mmCtx.stroke(); }
-      if (!c.open[1]) { mmCtx.beginPath(); mmCtx.moveTo(px + cellPx, pz); mmCtx.lineTo(px + cellPx, pz + cellPx); mmCtx.stroke(); }
+      if (!c.open[0] && !isPortal(0)) { mmCtx.beginPath(); mmCtx.moveTo(px, pz); mmCtx.lineTo(px + cellPx, pz); mmCtx.stroke(); }
+      if (!c.open[2] && !isPortal(2)) { mmCtx.beginPath(); mmCtx.moveTo(px, pz + cellPx); mmCtx.lineTo(px + cellPx, pz + cellPx); mmCtx.stroke(); }
+      if (!c.open[3] && !isPortal(3)) { mmCtx.beginPath(); mmCtx.moveTo(px, pz); mmCtx.lineTo(px, pz + cellPx); mmCtx.stroke(); }
+      if (!c.open[1] && !isPortal(1)) { mmCtx.beginPath(); mmCtx.moveTo(px + cellPx, pz); mmCtx.lineTo(px + cellPx, pz + cellPx); mmCtx.stroke(); }
     }
   }
 

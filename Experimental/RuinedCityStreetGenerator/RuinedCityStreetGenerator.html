@@ -2366,101 +2366,142 @@ function pushCurbRun(list, axis, fixedCoord, from, to, gapRects, bldgId) {
 }
 
 /*
- * STEP 1 - ROAD NETWORK PLANNER (runs BEFORE any building geometry!):
- * derives the block/lot structure from the roadway grid. Every facade gets a
- * waiting lot whose front edge sits exactly on the sidewalk line facing the
- * main street; cross streets separate blocks; service alleys run behind and
- * between buildings. Buildings simply drop into their lot afterwards.
+ * STEP 1 - GRID ROAD NETWORK PLANNER (runs BEFORE any building geometry!):
+ * a true street grid - wide main boulevard + two side boulevards running E-W,
+ * several N-S streets crossing them with REAL 4-way intersections, city blocks
+ * between the streets, and a waiting lot on every block frontage facing a
+ * street. Buildings drop into the lots afterwards, fronts flush with the
+ * sidewalk line; rear + side alleys thread behind and between them.
  */
 function planCityRoadNetwork(specs, seed) {
   const rng = createRng(seed + 4113);
-  const roadHalf = 4.25, curbW = 0.28, pavW = 3.8, alleyW = 2.6, perimW = 3.2;
-  const frontLine = roadHalf + curbW + pavW; // sidewalk inner edge = building front line
+  const mainHalf = 4.25, sideHalf = 3.6, curbW = 0.28, pavW = 3.6, alleyW = 2.6;
+  const frontLineMain = mainHalf + curbW + pavW;   // main boulevard front line 8.33
+  const frontLineSide = sideHalf + curbW + pavW;   // side boulevard front line 7.48
 
   const n = specs.length;
-  const perRow = Math.ceil(n / 2);
-  const rowDefs = [specs.slice(0, perRow), specs.slice(perRow)];
-  const nSlots = Math.max(1, Math.ceil(Math.max(rowDefs[0].length, rowDefs[1].length) / 3));
-  const chunkOf = (arr) => {
-    const chunks = [];
-    const base = Math.floor(arr.length / nSlots);
-    const extra = arr.length % nSlots;
-    let start = 0;
-    for (let k = 0; k < nSlots; k++) {
-      const size = base + (k < extra ? 1 : 0);
-      chunks.push(arr.slice(start, start + size));
-      start += size;
-    }
-    return chunks;
-  };
-  const rowChunks = [chunkOf(rowDefs[0]), chunkOf(rowDefs[1])];
-  const chunkW = (chunk) => chunk.reduce((s, d) => s + d.W + alleyW, 0);
+  const B = Math.max(2, Math.min(4, Math.ceil(n / 6)));  // city blocks between N-S streets
 
-  // rear alley depth per row derives from the deepest facade of that row
-  const maxDRow = rowDefs.map(row => Math.max(11, Math.min(16, ...row.map(d => d.D))));
-  const blockRear = maxDRow.map(md => frontLine + md + alleyW);
-  const crossZ = Math.max(blockRear[0], blockRear[1]) + perimW;
-
-  const slotW = [];
-  for (let k = 0; k < nSlots; k++) {
-    const wN = k < rowChunks[0].length ? chunkW(rowChunks[0][k]) : 0;
-    const wS = k < rowChunks[1].length ? chunkW(rowChunks[1][k]) : 0;
-    slotW.push(Math.max(wN, wS, 9.0));
+  // Four frontages per block: main-boulevard frontages first (hero row), then
+  // side-boulevard frontages. North blocks sit above the main road, south below.
+  const frontages = [];
+  for (let bi = 0; bi < B; bi++) {
+    frontages.push({ blockIdx: bi, face: "main", isNorth: true,  members: [], seq: frontages.length });
+    frontages.push({ blockIdx: bi, face: "main", isNorth: false, members: [], seq: frontages.length });
   }
-  const corridorW = roadHalf * 2;
-  const total = slotW.reduce((s, w) => s + w, 0) + corridorW * (nSlots - 1);
+  for (let bi = 0; bi < B; bi++) {
+    frontages.push({ blockIdx: bi, face: "side", isNorth: true,  members: [], seq: frontages.length });
+    frontages.push({ blockIdx: bi, face: "side", isNorth: false, members: [], seq: frontages.length });
+  }
+  for (let i = 0; i < n; i++) frontages[i % frontages.length].members.push(i);
+  for (const f of frontages) {
+    f.maxD = Math.max(11, ...f.members.map(idx => specs[idx].D), 11);
+    f.totalW = f.members.reduce((s, idx) => s + specs[idx].W, 0) + alleyW * Math.max(0, f.members.length - 1);
+  }
 
-  const lots = new Array(specs.length);
-  const slotSpans = [];
-  const corridorXs = [];
-  const specIndex = new Map(specs.map((d, i) => [d, i]));
-  let xCur = -total / 2;
-  for (let k = 0; k < nSlots; k++) {
-    const x0 = xCur, x1 = xCur + slotW[k];
-    slotSpans.push({ x0, x1, seedIdx: Math.floor(rng() * 1e6) });
-    for (let r = 0; r < 2; r++) {
-      const chunk = k < rowChunks[r].length ? rowChunks[r][k] : [];
-      const cw = chunkW(chunk);
-      let bx = x0 + (slotW[k] - cw) * 0.5;
-      for (const def of chunk) {
-        const idx = specIndex.get(def);
-        lots[idx] = {
-          x0: bx, x1: bx + def.W + alleyW,
-          cx: bx + (def.W + alleyW) * 0.5,
-          cz: (r === 0 ? -1 : 1) * (frontLine + def.D * 0.5),
-          streetDirZ: r === 0 ? 1 : -1,
-          row: r, blockIdx: k,
-          seedIdx: Math.floor(rng() * 1e6)
-        };
-        bx += def.W + alleyW;
-      }
+  const maxDAll = Math.max(11, ...specs.map(d => d.D));
+  const sideZ = frontLineMain + maxDAll + alleyW + maxDAll + frontLineSide;
+  const crossZ = sideZ + sideHalf;
+
+  // block widths fit the wider of their two frontages
+  const blockRects = [];
+  const lots = new Array(n);
+  const nsInteriorXs = [];
+  {
+    const widths = [];
+    for (let bi = 0; bi < B; bi++) {
+      const fMain = frontages.find(f => f.blockIdx === bi && f.face === "main");
+      const fSide = frontages.find(f => f.blockIdx === bi && f.face === "side");
+      widths.push(Math.max(11, fMain.totalW, fSide.totalW) + 2.2);
     }
-    xCur = x1;
-    if (k < nSlots - 1) {
-      corridorXs.push(x1 + roadHalf);
-      xCur += corridorW;
+    const total = widths.reduce((s, w) => s + w, 0) + sideHalf * 2 * (B - 1);
+    let xCur = -total / 2;
+    for (let bi = 0; bi < B; bi++) {
+      const x0 = xCur, x1 = xCur + widths[bi];
+      blockRects.push({ x0, x1 });
+      xCur = x1;
+      if (bi < B - 1) { nsInteriorXs.push(x1 + sideHalf); xCur += sideHalf * 2; }
+    }
+    var totalX = total;
+  }
+
+  // place every assigned building centered within its frontage, front flush on
+  // the sidewalk line, body extending AWAY from its street into the block
+  for (const f of frontages) {
+    const members = f.members.slice().sort((a, b) => specs[a].cx - specs[b].cx);
+    const block = blockRects[f.blockIdx];
+    let bx = (block.x0 + block.x1) * 0.5 - f.totalW * 0.5;
+    for (const idx of members) {
+      const def = specs[idx];
+      const frontLineZ = f.face === "main"
+        ? (f.isNorth ? -frontLineMain : frontLineMain)
+        : (f.isNorth ? -(sideZ - frontLineSide) : (sideZ - frontLineSide));
+      const dir = f.face === "main"
+        ? (f.isNorth ? 1 : -1)
+        : (f.isNorth ? -1 : 1);
+      lots[idx] = {
+        cx: bx + def.W * 0.5,
+        cz: frontLineZ - dir * def.D * 0.5,
+        streetDirZ: dir,
+        blockIdx: f.blockIdx,
+        frontLineZ,
+        rowRearZ: frontLineZ - dir * f.maxD,
+        isNorth: f.isNorth,
+        face: f.face
+      };
+      bx += def.W + alleyW;
+    }
+  }
+
+  // rear alley strip per block per side: between the two building rows
+  const rearAlleyRects = [];
+  for (let bi = 0; bi < B; bi++) {
+    const z0 = frontLineMain + maxDAll;
+    rearAlleyRects.push({ blockIdx: bi, isNorth: true,  x0: blockRects[bi].x0, x1: blockRects[bi].x1, z0: -(z0 + alleyW), z1: -z0 });
+    rearAlleyRects.push({ blockIdx: bi, isNorth: false, x0: blockRects[bi].x0, x1: blockRects[bi].x1, z0: z0, z1: z0 + alleyW });
+  }
+
+  // side alleys between adjacent members of the same frontage
+  const sideAlleyRects = [];
+  for (const f of frontages) {
+    const members = f.members.slice().sort((a, b) => lots[a].cx - lots[b].cx);
+    for (let k = 0; k < members.length - 1; k++) {
+      const a = lots[members[k]], b2 = lots[members[k + 1]];
+      if (b2.cx - specs[members[k + 1]].W * 0.5 - (a.cx + specs[members[k]].W * 0.5) < 0.9) continue;
+      const x0 = a.cx + specs[members[k]].W * 0.5 + 0.05;
+      const x1 = b2.cx - specs[members[k + 1]].W * 0.5 - 0.05;
+      const zHi = Math.max(a.frontLineZ, a.frontLineZ - a.streetDirZ * f.maxD);
+      const zLo = Math.min(a.frontLineZ, a.frontLineZ - a.streetDirZ * f.maxD);
+      sideAlleyRects.push({ x0, x1, z0: zLo, z1: zHi, blockIdx: f.blockIdx });
     }
   }
 
   return {
-    lots, slotSpans, corridorXs,
-    outerXs: [-(total / 2 + roadHalf), total / 2 + roadHalf],
-    crossXs: corridorXs.concat([-(total / 2 + roadHalf), total / 2 + roadHalf]).sort((a, b) => a - b),
-    roadHalf, curbW, pavW, alleyW, perimW, frontLine,
-    maxDRow, blockRear, crossZ, total
+    lots, frontages, blockRects, rearAlleyRects, sideAlleyRects,
+    crossXs: nsInteriorXs.concat([-(totalX / 2 + sideHalf), totalX / 2 + sideHalf]).sort((a, b) => a - b),
+    ewRoads: [
+      { z: 0, half: mainHalf, kind: "main" },
+      { z: -sideZ, half: sideHalf, kind: "side" },
+      { z: sideZ, half: sideHalf, kind: "side" }
+    ],
+    mainHalf, sideHalf, curbW, pavW, alleyW,
+    frontLineMain, frontLineSide, sideZ, crossZ,
+    xEnd: totalX / 2 + sideHalf * 2, totalX, maxDAll
   };
 }
 
 /*
- * STEP 2 - ROAD NETWORK GEOMETRY (emitted alongside the placed buildings):
- * roadway + cross streets + sidewalks + curbs + ramps + alleys + per-lot
- * unique paving, all cut from shared plan rectangles so every edge meets flush.
+ * STEP 2 - GRID ROAD NETWORK GEOMETRY: every roadway, sidewalk band, block
+ * yard, alley & curb is cut from shared plan rectangles so all edges meet
+ * flush - intersections are clean shared quads, N-gon clipping wraps the
+ * paving around building plinths, line cracks run through every surface.
  */
 function constructCityRoadNetworkSolids(metaOut, net, seed) {
   const list = [];
   const rng = createRng(seed + 6319);
-  const roadHalf = net.roadHalf, curbW = net.curbW, pavW = net.pavW, frontLine = net.frontLine;
-  const crossZ = net.crossZ, total = net.total;
+  const mainHalf = net.mainHalf, sideHalf = net.sideHalf, curbW = net.curbW, pavW = net.pavW;
+  const frontLineMain = net.frontLineMain, frontLineSide = net.frontLineSide;
+  const sideZ = net.sideZ, crossZ = net.crossZ, xEnd = net.xEnd;
 
   const footRects = metaOut.map(b => {
     const m = FACADE_FOOT_MARGIN[b.code] || 0.3;
@@ -2468,98 +2509,94 @@ function constructCityRoadNetworkSolids(metaOut, net, seed) {
   });
   const footPolys = footRects.map(r => rectToPolyXZ(r.x0, r.x1, r.z0, r.z1));
 
-  const mainRoadRect = { x0: -total / 2, x1: total / 2, z0: -roadHalf, z1: roadHalf };
-  const mainPavRects = [
-    { x0: -total / 2, x1: total / 2, z0: roadHalf + curbW, z1: frontLine },
-    { x0: -total / 2, x1: total / 2, z0: -frontLine, z1: -roadHalf - curbW }
-  ];
-  const mainCurbBandRects = [
-    { x0: -total / 2, x1: total / 2, z0: roadHalf, z1: roadHalf + curbW },
-    { x0: -total / 2, x1: total / 2, z0: -roadHalf - curbW, z1: -roadHalf }
-  ];
-  const crossRoadRects = net.crossXs.map(xc => ({ x0: xc - roadHalf, x1: xc + roadHalf, z0: -crossZ, z1: crossZ }));
-  const crossPavBandRects = [];
-  const crossDrivewayHoles = [];
+  const ewRoadRects = net.ewRoads.map(r => ({ x0: -xEnd, x1: xEnd, z0: r.z - r.half, z1: r.z + r.half }));
+  const nsRoadRects = net.crossXs.map(xc => ({ x0: xc - sideHalf, x1: xc + sideHalf, z0: -crossZ, z1: crossZ }));
+
+  // sidewalk bands along every boulevard (cut where N-S roads pass through)
+  const ewSidewalkRects = [];
+  for (const r of net.ewRoads) {
+    for (const s of [-1, 1]) {
+      const zHi = r.z + s * (r.half + curbW + pavW);
+      const zLo = r.z + s * (r.half + curbW);
+      ewSidewalkRects.push({ x0: -xEnd, x1: xEnd, z0: Math.min(zLo, zHi), z1: Math.max(zLo, zHi), roadZ: r.z, side: s, kind: r.kind });
+    }
+  }
+  // sidewalk bands along every N-S street (span only the block depths)
+  const nsSidewalkRects = [];
+  const nsDrivewayHoles = [];
   for (const xc of net.crossXs) {
     for (const s of [-1, 1]) {
-      const bx0 = xc + s * (roadHalf + curbW), bx1 = xc + s * frontLine;
-      const band = { x0: Math.min(bx0, bx1), x1: Math.max(bx0, bx1), z0: -crossZ, z1: crossZ };
-      crossPavBandRects.push(band);
-      // driveway mouths where the rear alleys of each row pass this band
-      for (let r = 0; r < 2; r++) {
-        const zHi = net.blockRear[r], zLo = frontLine + net.maxDRow[r];
-        crossDrivewayHoles.push({ x0: band.x0, x1: band.x1, z0: Math.min(zLo, zHi), z1: Math.max(zLo, zHi) });
+      const xHi = xc + s * (sideHalf + curbW + pavW);
+      const xLo = xc + s * (sideHalf + curbW);
+      for (const zs of [-1, 1]) {
+        const zHi = zs > 0 ? sideZ - frontLineSide : -frontLineMain;
+        const zLo = zs > 0 ? frontLineMain : -(sideZ - frontLineSide);
+        nsSidewalkRects.push({ x0: Math.min(xLo, xHi), x1: Math.max(xLo, xHi), z0: Math.min(zLo, zHi), z1: Math.max(zLo, zHi) });
+      }
+      // driveway mouths where the rear alleys of both block rows cross this band
+      for (const zs of [-1, 1]) {
+        const z0 = frontLineMain + net.maxDAll;
+        const band = zs > 0 ? { z0: z0, z1: z0 + net.alleyW } : { z0: -(z0 + net.alleyW), z1: -z0 };
+        nsDrivewayHoles.push({ x0: Math.min(xLo, xHi), x1: Math.max(xLo, xHi), z0: band.z0, z1: band.z1, xc, side: s, zs });
       }
     }
   }
-  const rearAlleyRects = net.blockRear.map((zr, r) => {
-    const zA = frontLine + net.maxDRow[r];
-    return { x0: -total / 2, x1: total / 2, z0: Math.min(zA, zr), z1: Math.max(zA, zr) };
-  });
 
-  // ---- SIDE ALLEYS between neighbouring buildings inside each block ----
-  const sideAlleyRects = [];
-  for (let mi = 0; mi < metaOut.length; mi++) {
-    const b = metaOut[mi];
-    const rowMates = metaOut
-      .filter(o => o !== b && o.slotIdx === b.slotIdx && (o.cz < 0) === (b.cz < 0))
-      .sort((p, q) => p.cx - q.cx);
-    const pos = rowMates.indexOf(b);
-    if (pos < 0 || pos === rowMates.length - 1) continue;
-    const nextB = rowMates[pos + 1];
-    const frA = footRects[mi], frB = footRects[metaOut.indexOf(nextB)];
-    if (frB.x0 - frA.x1 < 0.9) continue;
-    const z0 = b.cz < 0 ? -net.blockRear[0] : frontLine;
-    const z1 = b.cz < 0 ? -frontLine : net.blockRear[1];
-    sideAlleyRects.push({ x0: frA.x1 + 0.05, x1: frB.x0 - 0.05, z0: Math.min(z0, z1), z1: Math.max(z0, z1) });
-  }
-
-  // ---- PEDESTRIAN CURB RAMPS: junction corners + mid-block alternating ----
-  const mainCurbGaps = [];
-  const rampPavHoles = [];
+  // ---- PEDESTRIAN CURB RAMPS: four corners of EVERY intersection + mid-block ----
+  const curbGapBook = [];   // {roadZ, edgeSgn, rect}
+  const pavHoleBook = [];   // {roadZ, side, rect}
   for (const xc of net.crossXs) {
-    mainCurbGaps.push({ x0: xc - roadHalf, x1: xc + roadHalf, z0: -frontLine, z1: frontLine });
-    for (const zs of [-1, 1]) {
-      for (const xs of [-1, 1]) {
-        const r = pushPedestrianRamp(list, xc + xs * (roadHalf + 0.95), zs * roadHalf, zs, -1);
-        mainCurbGaps.push(r.curbGap);
-        rampPavHoles.push(r.pavHole);
+    for (const r of net.ewRoads) {
+      for (const zs of [-1, 1]) {
+        for (const xs of [-1, 1]) {
+          const rx = xc + xs * (sideHalf + 0.95);
+          const ramp = pushPedestrianRamp(list, rx, r.z + zs * r.half, zs, -1);
+          curbGapBook.push({ roadZ: r.z, edgeSgn: zs, rect: ramp.curbGap });
+          pavHoleBook.push({ roadZ: r.z, side: zs, rect: ramp.pavHole });
+        }
       }
     }
   }
   let midIdx = 0;
-  for (let mx = -total / 2 + 14; mx < total / 2 - 12; mx += 24) {
-    let nearCorridor = false;
-    for (const xc of net.crossXs) if (Math.abs(mx - xc) < 10) nearCorridor = true;
-    if (nearCorridor) continue;
+  for (let mx = -xEnd + 16; mx < xEnd - 14; mx += 24) {
+    let nearCross = false;
+    for (const xc of net.crossXs) if (Math.abs(mx - xc) < sideHalf + 6) nearCross = true;
+    if (nearCross) continue;
     const side = (midIdx % 2 === 0) ? 1 : -1;
-    const r = pushPedestrianRamp(list, mx, side * roadHalf, side, -1);
-    mainCurbGaps.push(r.curbGap);
-    rampPavHoles.push(r.pavHole);
+    const ramp = pushPedestrianRamp(list, mx, side * mainHalf, side, -1);
+    curbGapBook.push({ roadZ: 0, edgeSgn: side, rect: ramp.curbGap });
+    pavHoleBook.push({ roadZ: 0, side: side, rect: ramp.pavHole });
     midIdx++;
   }
 
-  // ---- MAIN ROADWAY: long line cracks run through BEFORE clean quad tiling ----
-  {
-    const cracks = Math.max(2, Math.round(total / 11));
-    const pieces = fractureGroundLineCracks(rectToPolyXZ(mainRoadRect.x0, mainRoadRect.x1, mainRoadRect.z0, mainRoadRect.z1), rng, cracks, 0.55);
+  // ---- driveway crossovers: rear alleys cross every adjacent N-S sidewalk ----
+  for (const h of nsDrivewayHoles) {
+    const bandX0 = h.xc + h.side * (sideHalf + curbW), bandX1 = h.xc + h.side * (sideHalf + curbW + pavW);
+    pushDrivewayRamp(list, Math.min(bandX0, bandX1), Math.max(bandX0, bandX1), h.z0, h.z1, h.side, -1);
+  }
+
+  // ---- E-W BOULEVARDS: long line cracks run through BEFORE clean quad tiling ----
+  for (const r of net.ewRoads) {
+    const rect = { x0: -xEnd, x1: xEnd, z0: r.z - r.half, z1: r.z + r.half };
+    const cracks = Math.max(2, Math.round((xEnd * 2) / 12));
+    const pieces = fractureGroundLineCracks(rectToPolyXZ(rect.x0, rect.x1, rect.z0, rect.z1), rng, cracks, r.kind === "main" ? 0.55 : 0.5);
     for (const pc of pieces) {
       const tiles = [];
       tileConvexPolyXZ(pc.pts, 6.5, tiles);
       for (const t of tiles) {
-        const prism = constructExtrudedPolygonPrism(t, 0.10 + pc.lip, 0.13, "roadAsphalt", -1, "ground", pc.segs);
+        const prism = constructExtrudedPolygonPrism(t, 0.10 + pc.lip, 0.13, r.kind === "main" ? "roadAsphalt" : "roadConcrete", -1, "ground", pc.segs);
         if (prism) list.push(prism);
       }
     }
   }
 
-  // ---- CROSS STREETS: clean quad junctions (roads stop flush at the main road) ----
-  for (const xc of net.crossXs) {
-    const roadPieces = subtractRectHoles({ x0: xc - roadHalf, x1: xc + roadHalf, z0: -crossZ, z1: crossZ }, [mainRoadRect]);
-    for (const rp of roadPieces) {
-      const cracks = Math.max(1, Math.round((rp.z1 - rp.z0) / 10));
-      const pieces = fractureGroundLineCracks(rectToPolyXZ(rp.x0, rp.x1, rp.z0, rp.z1), rng, cracks, 0.5);
-      for (const pc of pieces) {
+  // ---- N-S STREETS: stop flush at every boulevard -> clean quad intersections ----
+  for (const nr of nsRoadRects) {
+    const pieces = subtractRectHoles(nr, ewRoadRects);
+    for (const p of pieces) {
+      const cracks = Math.max(1, Math.round((p.z1 - p.z0) / 10));
+      const cracked = fractureGroundLineCracks(rectToPolyXZ(p.x0, p.x1, p.z0, p.z1), rng, cracks, 0.5);
+      for (const pc of cracked) {
         const tiles = [];
         tileConvexPolyXZ(pc.pts, 6.5, tiles);
         for (const t of tiles) {
@@ -2568,41 +2605,81 @@ function constructCityRoadNetworkSolids(metaOut, net, seed) {
         }
       }
     }
-    // cross-street sidewalk bands (main corridor owns the junction corners)
-    for (const s of [-1, 1]) {
-      const bx0 = xc + s * (roadHalf + curbW), bx1 = xc + s * frontLine;
-      const band = { x0: Math.min(bx0, bx1), x1: Math.max(bx0, bx1), z0: -crossZ, z1: crossZ };
-      let pieces = subtractRectHoles(band, [mainRoadRect, ...mainPavRects, ...mainCurbBandRects]);
-      pieces = subtractRectHoles2(pieces, crossDrivewayHoles.filter(h => h.x0 > band.x0 - 0.3 && h.x1 < band.x1 + 0.3));
+  }
+
+  // ---- E-W SIDEWALKS: per-block unique paving segments (ramp holes + N-gon plinth clipping) ----
+  for (const band of ewSidewalkRects) {
+    const segments = [];
+    for (const br of net.blockRects) {
+      if (br.x1 <= band.x0 || br.x0 >= band.x1) continue;
+      segments.push({ x0: Math.max(br.x0, band.x0), x1: Math.min(br.x1, band.x1), seedIdx: br.x0 * 31 + (band.side > 0 ? 57 : 0) });
+    }
+    segments.sort((a, b) => a.x0 - b.x0);
+    let cursor = band.x0;
+    const stubs = [];
+    for (const seg of segments) {
+      if (seg.x0 > cursor + 0.2) stubs.push({ x0: cursor, x1: seg.x0, seedIdx: 5 });
+      cursor = seg.x1;
+    }
+    if (band.x1 > cursor + 0.2) stubs.push({ x0: cursor, x1: band.x1, seedIdx: 5 });
+    for (const seg of segments.concat(stubs)) {
+      let pieces = subtractRectHoles({ x0: seg.x0, x1: seg.x1, z0: band.z0, z1: band.z1 },
+        pavHoleBook.filter(h => Math.abs(h.roadZ - band.roadZ) < 0.2 && h.side === band.side && h.rect.x0 < seg.x1 && h.rect.x1 > seg.x0).map(h => h.rect));
       pieces = subtractConvexObstacles(pieces.map(r => rectToPolyXZ(r.x0, r.x1, r.z0, r.z1)), footPolys);
+      const pattern = PAVE_PATTERNS_SIDE[Math.abs(Math.round(seg.seedIdx)) % PAVE_PATTERNS_SIDE.length];
       for (const pc of pieces) {
-        const cracked = fractureGroundLineCracks(pc, rng, 1, 0.4);
+        const bandCracks = Math.max(0, Math.round(polyBoundsXZ(pc).sx / 26));
+        const cracked = bandCracks > 0 ? fractureGroundLineCracks(pc, rng, bandCracks, 0.45) : [{ pts: pc, lip: 0, segs: null }];
         for (const pc2 of cracked) {
-          pushPavedSurfacePoly(list, pc2.pts, "flag_med", rng, 5, -1, pc2.lip, pc2.segs, 0.17);
+          pushPavedSurfacePoly(list, pc2.pts, pattern, rng, seg.seedIdx, -1, pc2.lip, pc2.segs, 0.17);
         }
       }
-      // driveway crossovers where the rear alleys cross this band
-      for (let r = 0; r < 2; r++) {
-        const zHi = net.blockRear[r], zLo = frontLine + net.maxDRow[r];
-        pushDrivewayRamp(list, Math.min(bx0, bx1), Math.max(bx0, bx1), Math.min(zLo, zHi), Math.max(zLo, zHi), s, -1);
+    }
+  }
+
+  // ---- N-S SIDEWALKS with driveway mouths cut out ----
+  for (const band of nsSidewalkRects) {
+    let pieces = subtractRectHoles(band, nsDrivewayHoles.filter(h => h.x0 > band.x0 - 0.3 && h.x1 < band.x1 + 0.3).map(h => ({ x0: h.x0, x1: h.x1, z0: h.z0, z1: h.z1 })));
+    pieces = subtractConvexObstacles(pieces.map(r => rectToPolyXZ(r.x0, r.x1, r.z0, r.z1)), footPolys);
+    for (const pc of pieces) {
+      const cracked = fractureGroundLineCracks(pc, rng, 1, 0.4);
+      for (const pc2 of cracked) {
+        pushPavedSurfacePoly(list, pc2.pts, "flag_med", rng, 5, -1, pc2.lip, pc2.segs, 0.17);
+      }
+    }
+  }
+
+  // ---- BLOCK YARDS: unique paving pattern per block (N-gon clipped around plinths) ----
+  for (let bi = 0; bi < net.blockRects.length; bi++) {
+    const br = net.blockRects[bi];
+    for (const zs of [-1, 1]) {
+      const zHi = zs > 0 ? sideZ - frontLineSide : -frontLineMain;
+      const zLo = zs > 0 ? frontLineMain : -(sideZ - frontLineSide);
+      const blockRect = { x0: br.x0, x1: br.x1, z0: Math.min(zLo, zHi), z1: Math.max(zLo, zHi) };
+      let rectPieces = subtractRectHoles(blockRect,
+        net.sideAlleyRects.filter(a => a.blockIdx === bi).concat(net.rearAlleyRects.filter(a => a.blockIdx === bi && a.isNorth === (zs < 0))));
+      let pieces = subtractConvexObstacles(rectPieces.map(r => rectToPolyXZ(r.x0, r.x1, r.z0, r.z1)), footPolys);
+      const pattern = PAVE_PATTERNS_YARD[(bi * 5 + (zs > 0 ? 2 : 5)) % PAVE_PATTERNS_YARD.length];
+      for (const pc of pieces) {
+        const cracked = fractureGroundLineCracks(pc, rng, 1 + (bi % 2), 0.5);
+        for (const pc2 of cracked) {
+          pushPavedSurfacePoly(list, pc2.pts, pattern, rng, bi * 7 + bi, -1, pc2.lip, pc2.segs, 0.15);
+        }
       }
     }
   }
 
   // ---- REAR ALLEYS: brick-bond service lanes with line cracks ----
-  for (const ar of rearAlleyRects) {
-    const pieces = subtractRectHoles(ar, crossRoadRects.concat(crossPavBandRects));
-    for (const p of pieces) {
-      const cracks = Math.max(1, Math.round((p.x1 - p.x0) / 8));
-      const cracked = fractureGroundLineCracks(rectToPolyXZ(p.x0, p.x1, p.z0, p.z1), rng, cracks, 0.5);
-      for (const pc of cracked) {
-        pushPavedSurfacePoly(list, pc.pts, "bond_rows", rng, 7, -1, pc.lip, pc.segs, 0.09);
-      }
+  for (const ar of net.rearAlleyRects) {
+    const cracks = Math.max(1, Math.round((ar.x1 - ar.x0) / 8));
+    const cracked = fractureGroundLineCracks(rectToPolyXZ(ar.x0, ar.x1, ar.z0, ar.z1), rng, cracks, 0.5);
+    for (const pc of cracked) {
+      pushPavedSurfacePoly(list, pc.pts, "bond_rows", rng, 7, -1, pc.lip, pc.segs, 0.09);
     }
   }
 
-  // ---- SIDE ALLEYS ----
-  for (const sa of sideAlleyRects) {
+  // ---- SIDE ALLEYS between neighbouring buildings ----
+  for (const sa of net.sideAlleyRects) {
     const tiles = [];
     tileConvexPolyXZ(rectToPolyXZ(sa.x0, sa.x1, sa.z0, sa.z1), 3.4, tiles);
     for (const t of tiles) {
@@ -2610,69 +2687,38 @@ function constructCityRoadNetworkSolids(metaOut, net, seed) {
     }
   }
 
-  // ---- SIDEWALKS + BLOCK YARDS: unique paving per lot (N-gon clipped!) ----
-  for (let bi = 0; bi < metaOut.length; bi++) {
-    const b = metaOut[bi];
-    const lot = net.lots[bi];
-    const rowSgn = b.cz < 0 ? -1 : 1;
-    const nearHoles = crossPavBandRects.filter(r => r.x0 < lot.x1 + 0.2 && r.x1 > lot.x0 - 0.2);
-    const nearRoads = crossRoadRects.filter(r => r.x0 < lot.x1 + 0.2 && r.x1 > lot.x0 - 0.2);
-    const nearDrives = crossDrivewayHoles.filter(h => h.x0 < lot.x1 + 0.2 && h.x1 > lot.x0 - 0.2);
-    const nearAlleys = sideAlleyRects.filter(r => r.x0 < lot.x1 && r.x1 > lot.x0);
-    const rowRear = net.blockRear[b.row];
-
-    // sidewalk strip in front of this lot (ramp cuts + plinth N-gon clipping)
-    const pavRect = rowSgn > 0
-      ? { x0: lot.x0, x1: lot.x1, z0: roadHalf + curbW, z1: frontLine }
-      : { x0: lot.x0, x1: lot.x1, z0: -frontLine, z1: -roadHalf - curbW };
-    let pavPieces = subtractRectHoles(pavRect, nearHoles.concat(rampPavHoles.filter(h => h.x0 < lot.x1 && h.x1 > lot.x0)));
-    pavPieces = subtractConvexObstacles(pavPieces.map(r => rectToPolyXZ(r.x0, r.x1, r.z0, r.z1)), footPolys);
-    const sidePattern = PAVE_PATTERNS_SIDE[(b.id * 3 + 1) % PAVE_PATTERNS_SIDE.length];
-    for (const pc of pavPieces) {
-      const bandCracks = Math.max(0, Math.round(polyBoundsXZ(pc).sx / 26));
-      const cracked = bandCracks > 0 ? fractureGroundLineCracks(pc, rng, bandCracks, 0.45) : [{ pts: pc, lip: 0, segs: null }];
-      for (const pc2 of cracked) {
-        pushPavedSurfacePoly(list, pc2.pts, sidePattern, rng, b.id, -1, pc2.lip, pc2.segs, 0.17);
-      }
+  // ---- OUTER PAVEMENT FRAME beyond the terminal N-S streets & side boulevards ----
+  {
+    const outerStripXs = [
+      { x0: -xEnd, x1: -(net.totalX / 2 + sideHalf + curbW) },
+      { x0: net.totalX / 2 + sideHalf + curbW, x1: xEnd }
+    ];
+    for (const os of outerStripXs) {
+      pushPavedSurfacePoly(list, rectToPolyXZ(os.x0, os.x1, -sideZ - sideHalf - curbW, sideZ + sideHalf + curbW), "flag_large", rng, 11, -1, 0, null, 0.16);
     }
-
-    // rear yard of this lot (unique paving per BUILDING!)
-    const yardRect = rowSgn > 0
-      ? { x0: lot.x0, x1: lot.x1, z0: frontLine, z1: rowRear }
-      : { x0: lot.x0, x1: lot.x1, z0: -rowRear, z1: -frontLine };
-    let yardRects = subtractRectHoles(yardRect, nearHoles.concat(nearRoads, nearDrives, nearAlleys, rearAlleyRects.filter(r => r.x0 < lot.x1 && r.x1 > lot.x0)));
-    let yardPieces = subtractConvexObstacles(yardRects.map(r => rectToPolyXZ(r.x0, r.x1, r.z0, r.z1)), footPolys);
-    const yardPattern = PAVE_PATTERNS_YARD[(b.id * 5 + 2) % PAVE_PATTERNS_YARD.length];
-    for (const pc of yardPieces) {
-      const cracked = fractureGroundLineCracks(pc, rng, 1 + (b.id % 2), 0.5);
-      for (const pc2 of cracked) {
-        pushPavedSurfacePoly(list, pc2.pts, yardPattern, rng, b.id, -1, pc2.lip, pc2.segs, 0.15);
-      }
+    for (const zs of [-1, 1]) {
+      const zEdge = zs * (sideZ + sideHalf + curbW);
+      const zFar = zs * (sideZ + sideHalf + curbW + pavW);
+      pushPavedSurfacePoly(list, rectToPolyXZ(-(net.totalX / 2 + sideHalf + curbW), net.totalX / 2 + sideHalf + curbW, Math.min(zEdge, zFar), Math.max(zEdge, zFar)), "flag_large", rng, 11, -1, 0, null, 0.16);
     }
   }
 
-  // ---- PERIMETER SERVICE STRIPS beyond the rear alleys ----
-  for (let r = 0; r < 2; r++) {
-    const zA = net.blockRear[r];
-    const zB = net.crossZ;
-    const perRect = { x0: -total / 2, x1: total / 2, z0: Math.min(zA, zB), z1: Math.max(zA, zB) };
-    let pieces = subtractRectHoles(perRect, crossRoadRects.concat(crossPavBandRects));
-    for (const p of pieces) {
-      pushPavedSurfacePoly(list, rectToPolyXZ(p.x0, p.x1, p.z0, p.z1), "flag_large", rng, 11, -1, 0, null, 0.16);
+  // ---- CURB STONES along every roadway edge ----
+  for (const r of net.ewRoads) {
+    for (const s of [-1, 1]) {
+      const curbZ = r.z + s * (r.half + curbW * 0.5);
+      const gaps = nsRoadRects.map(nr => ({ x0: nr.x0 - 0.28, x1: nr.x1 + 0.28, z0: curbZ - 0.3, z1: curbZ + 0.3 }))
+        .concat(curbGapBook.filter(g => Math.abs(g.roadZ - r.z) < 0.2 && g.edgeSgn === s).map(g => g.rect));
+      pushCurbRun(list, "x", curbZ, -xEnd, xEnd, gaps, -1);
     }
   }
-
-  // ---- CURB STONES along every roadway edge (ramp & alley mouth gaps) ----
-  pushCurbRun(list, "x", roadHalf + curbW * 0.5, -total / 2, total / 2, mainCurbGaps, -1);
-  pushCurbRun(list, "x", -(roadHalf + curbW * 0.5), -total / 2, total / 2, mainCurbGaps, -1);
   for (const xc of net.crossXs) {
-    const gaps = crossDrivewayHoles
-      .filter(h => Math.abs(h.x0 - xc) < frontLine)
-      .map(h => ({ x0: h.x0 - 0.28, x1: h.x1 + 0.28, z0: h.z0, z1: h.z1 }));
-    pushCurbRun(list, "z", xc - roadHalf - curbW * 0.5, -crossZ, -roadHalf - 0.4, gaps, -1);
-    pushCurbRun(list, "z", xc - roadHalf - curbW * 0.5, roadHalf + 0.4, crossZ, gaps, -1);
-    pushCurbRun(list, "z", xc + roadHalf + curbW * 0.5, -crossZ, -roadHalf - 0.4, gaps, -1);
-    pushCurbRun(list, "z", xc + roadHalf + curbW * 0.5, roadHalf + 0.4, crossZ, gaps, -1);
+    for (const s of [-1, 1]) {
+      const curbX = xc + s * (sideHalf + curbW * 0.5);
+      const zGaps = ewRoadRects.map(er => ({ x0: curbX - 0.3, x1: curbX + 0.3, z0: er.z0 - 0.28, z1: er.z1 + 0.28 }))
+        .concat(nsDrivewayHoles.filter(h => h.xc === xc && h.side === s).map(h => ({ x0: curbX - 0.3, x1: curbX + 0.3, z0: h.z0 - 0.28, z1: h.z1 + 0.28 })));
+      pushCurbRun(list, "z", curbX, -crossZ, crossZ, zGaps, -1);
+    }
   }
 
   return list;

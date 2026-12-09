@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#17130e" />
+    <title>Spotted Hyena — 3D Model</title>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <div id="loader">
+      <div class="loader-inner">
+        <div class="paw">🐾</div>
+        <h2>Sculpting the hyena</h2>
+        <p id="loader-status">Carving the skull…</p>
+        <div class="bar"><span></span></div>
+      </div>
+    </div>
+
+    <header class="hud">
+      <h1>Spotted Hyena</h1>
+      <p class="latin">Crocuta crocuta</p>
+      <p class="blurb">
+        A 1.2 m, 60 kg crocuta built entirely from code — continuous sculpted
+        skin, sloping back, bone-cracking jaws and a hand-painted coat.
+      </p>
+      <ul class="facts">
+        <li><b>0.84 m</b> at the shoulder, forelegs longer than the hind</li>
+        <li><b>~1,100 psi</b> bite — the strongest of any land mammal</li>
+        <li>Females dominate the clan; the "laugh" is a stress call</li>
+        <li>Every individual's spots are unique</li>
+      </ul>
+    </header>
+
+    <div class="toolbar">
+      <button id="btn-walk" title="Trot in place">🚶 <span>Walk</span></button>
+      <button id="btn-jaw" title="Open the jaws">😬 <span>Jaw</span></button>
+      <button id="btn-spin" class="active" title="Turntable">🔄 <span>Spin</span></button>
+      <button id="btn-wire" title="Show the raw mesh">▦ <span>Wireframe</span></button>
+      <button id="btn-reset" title="Reset the camera">⌖ <span>Reset view</span></button>
+      <button id="btn-export" class="primary" title="Download the model">⬇ <span>Export .glb</span></button>
+    </div>
+
+    <div class="hint">drag to orbit · scroll to zoom · right-drag to pan</div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

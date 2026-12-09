@@ -1,0 +1,23 @@
+{
+  "name": "frontier",
+  "version": "1.0.0",
+  "description": "Realistic 3D spotted hyena (Crocuta crocuta) — procedural Three.js model with savanna scene",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 5173"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/egoistinbox-hue/Frontier.git"
+  },
+  "keywords": ["threejs", "3d", "hyena", "procedural"],
+  "license": "ISC",
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}

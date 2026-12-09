@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Spotted Hyena — 3D specimen</title>
+    <meta name="description" content="An interactive, procedurally sculpted spotted hyena (Crocuta crocuta) rendered in real time with physically based lighting." />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <div id="loading">
+      <div class="mark">Crocuta&nbsp;crocuta</div>
+      <div class="bar"><i></i></div>
+      <div id="progress">preparing…</div>
+    </div>
+
+    <header class="hud hud-top">
+      <div class="title">
+        <h1>Spotted&nbsp;Hyena</h1>
+        <p><em>Crocuta crocuta</em> · procedural specimen · real-time render</p>
+      </div>
+      <nav class="views">
+        <button data-view="threeQuarter" class="active">¾ view</button>
+        <button data-view="profile">Profile</button>
+        <button data-view="face">Head</button>
+        <button data-view="low">Low</button>
+        <button data-view="rear">Rear</button>
+      </nav>
+    </header>
+
+    <footer class="hud hud-bottom">
+      <div class="toggles">
+        <button data-toggle="spots" class="on">Coat pattern</button>
+        <button data-toggle="fur" class="on">Fur normal</button>
+        <button data-toggle="shadow" class="on">Sun shadow</button>
+        <button data-toggle="rotate">Turntable</button>
+        <button data-toggle="wire">Wireframe</button>
+      </div>
+      <p class="hint">drag to orbit · scroll to zoom · right-drag to pan</p>
+    </footer>
+
+    <aside class="notes">
+      <strong>Specimen notes</strong>
+      <dl>
+        <dt>Species</dt><dd><em>Crocuta crocuta</em></dd>
+        <dt>Length</dt><dd>1.6 m nose to tail base</dd>
+        <dt>Shoulder</dt><dd>0.80 m</dd>
+        <dt>Mass</dt><dd>55–70 kg</dd>
+        <dt>Range</dt><dd>sub-Saharan Africa</dd>
+      </dl>
+    </aside>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

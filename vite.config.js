@@ -1,0 +1,15 @@
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  server: {
+    host: '0.0.0.0',
+    port: 5173,
+    strictPort: true,
+    allowedHosts: true,
+    headers: { 'Access-Control-Allow-Origin': '*' },
+  },
+  build: {
+    target: 'es2020',
+    assetsInlineLimit: 0,
+  },
+});

@@ -1,0 +1,33 @@
+{
+  "name": "hyena-3d",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "bake": "node tools/bake.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/egoistinbox-hue/Frontier.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/egoistinbox-hue/Frontier/issues"
+  },
+  "homepage": "https://github.com/egoistinbox-hue/Frontier#readme",
+  "private": "true",
+  "type": "module",
+  "dependencies": {
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1",
+    "vite": "^6.4.6"
+  }
+}

@@ -53,7 +53,7 @@ splayed stands).
 
 **Lighting** — three animated set wind machines: `PedestalSetFan` (pedestal with a clamped control pod),
 `FloorTurboFan` (walnut-coloured drum with four outrigger feet) and `LargeDrumSetFan` (black industrial
-fan with a radiused carry handle). Each has a bored turntable and side-pivot yoke with saddles, washers,
+fan with a radiused carry handle). Each has a bored turntable and curved side-pivot cradle with saddles, washers,
 pins, fasteners and tilt knobs. The head tilts ±15° and turns ±35°; the rotor, motor and guards follow the
 head, while the base remains fixed. The Viewer plays a combined yaw/pitch/spin demo and provides independent
 Yaw and Pitch sliders plus **Auto aim**. The baked GLBs include the same 12-second motion and a constant
@@ -149,13 +149,14 @@ use Rest or the timeline controls to pause or scrub. These seven GLBs also conta
 animation, sampled from the same manifest schedule. Latch unlocking and gas struts are not simulated;
 SolidArc and OBJ remain in the closed rest pose.
 
-**Industrial** — six factory scene props adapted (not copied as-is) from the
+**Industrial** — six factory scene props adapted from the
 [industrial factory systems](https://github.com/streamlinkinbox/Frontier/blob/arena%2F2878f9b6-frontier/src/world/industrialFactorySystems.ts)
-on the requested branch. `MezzanineIndustrialStair`, `SwitchbackIndustrialStair` and
-`IndustrialPipeCrossover` retain the source flight proportions and open-grating character; the landing
-rail junctions, stanchions and entrances were rebuilt in the Studio Kit's Z-up format. Stair rails and
-midrails meet the landing guard at shared endpoints, stanchions bear on the stringer or landing, and the
-stair mouths are left clear. `IndustrialPipeRack` is a two-tier five-line rack with a formed expansion loop,
+on the requested branch. The stairs retain the source layout and its mitered C-channel stringers,
+overlapping grated treads with yellow bullnoses, bolted carriers, W-section columns on anchored plinths,
+and braced landings. For the Studio Kit's solid-only exports, the source's textured grating planes are
+represented by open 3D bars; the SolidArc models are a port, not a byte-for-byte copy. Rail junctions,
+stanchions and entrances were corrected: handrails and midrails meet the landing guard, posts bear on
+structure, and stair mouths are left clear. `IndustrialPipeRack` is a two-tier five-line rack with a formed expansion loop,
 `IndustrialManifoldSkid` has a vessel and four handwheel branches, and `IndustrialFactoryBay` combines the
 stair, rack and skid. Crossovers and factory bays comprise separate supported assemblies, not one welded unit.
 The piping, handwheels and stairs are static illustrative geometry: not pressure-rated, mechanically functional,
@@ -227,7 +228,25 @@ the wing. The three undercarriages are solved, not placed: `Tuck` finds the retr
 wheel inside the bay, and the tailwheel aeroplanes solve their own ground angle by fixed point, because a
 stance moves the hinge the gear hangs from.
 
-**Cranes** — four lifting machines for the heavy bay of a mega factory, each **rigged**: two that hang off
+**Port cranes** — five new large-scale container handling concepts, in addition to the older indoor cranes:
+`ShipToShoreContainerCrane` (35 m portal span, 43.5 m waterside outreach, lattice boom and A-frame),
+`RailYardContainerGantry` (38 m span and cantilevered bridge on rail bogies),
+`RubberTyredContainerGantry` (23.6 m span and 16 tyres), `MobileHarbourContainerCrane`
+(multi-axle chassis with outriggers and lattice jib), and `RailPortalHarbourCrane` (harbour crane on
+an open rail portal). All carry a 40 ft spreader with four ISO-casting-spaced twistlock heads, ropes,
+operator cabins and access details. Trolley/hoist or slew/hoist demos are available in the viewer and as
+baked GLB clips; the harbour booms are fixed, and the spreaders do not telescope, lock, or carry a box.
+Ropes use telescoping visual sections. The sampled inter-link clearance tests are not a continuous-motion
+or structural certification, and welded structural members are not a manufacturing design. These are
+scene assets, not real lifting equipment.
+
+Design references: [Liebherr ship-to-shore technical description](https://www.liebherr.com/shared/media/maritime-cranes/downloads-and-brochures/brochures/lcc/liebherr-sts-cranes-technical-description.pdf),
+[Liebherr RMG](https://www.liebherr.com/shared/media/maritime-cranes/downloads-and-brochures/brochures/lcc/liebherr-rmg-technical-description.pdf),
+[Liebherr RTG](https://www.liebherr.com/shared/media/maritime-cranes/downloads-and-brochures/brochures/liebherr-rtg-rubber-tyre-gantry-cranes-brochure.pdf),
+and [Konecranes Gottwald ESP.8](https://www.konecranes.com/port-equipment-services/mobile-harbor-cranes/esp8-mobile-harbor-cranes).
+The models are original interpretations, not manufacturer replicas or rated specifications.
+
+**Earlier indoor cranes** — four lifting machines for the heavy bay of a mega factory, each **rigged**: two that hang off
 the roof steel and two that stand on the slab. `ContainerGantryCrane` (24 m span double-girder gantry on
 runway beams — end trucks under the runway flanges, a trolley with twin rope drums, a four-fall hook block,
 a telescoping spreader that twistlocks a 40 ft container, and a 23 m maintenance walkway with stanchions
@@ -508,7 +527,7 @@ chamfered housing is four sections: a small one, the full one, the full one agai
 ## Rigs and clips
 
 A robot that cannot move is a sculpture of a robot, and the same is true of an aeroplane and a crane. The
-five machines in **Robotics**, the three in **Aircraft**, the four in **Cranes**, the four in
+five machines in **Robotics**, the three in **Aircraft**, the nine in **Cranes**, the four in
 **Automation**, the four in **Armour** and the three in **Ships** therefore declare a
 kinematic chain alongside their geometry, in the same file, built from the same points the castings are built
 from:

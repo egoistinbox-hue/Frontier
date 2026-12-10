@@ -4203,19 +4203,67 @@ function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed, b
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
     return Math.hypot(Math.max(0, Math.abs(lx) - b.W * 0.5), Math.max(0, Math.abs(lz) - b.D * 0.5));
   };
-  const evalCatmullRomXZ = (ctrl, tGlobal) => {
-    const n = ctrl.length - 1;
-    const u = Math.max(0, Math.min(n - 1e-6, tGlobal * n));
-    const i = Math.floor(u), t = u - i;
-    const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i], p2 = ctrl[Math.min(n, i + 1)], p3 = ctrl[Math.min(n, i + 2)];
-    const t2 = t * t, t3 = t2 * t;
-    const x = 0.5 * ((2*p1[0]) + (-p0[0]+p2[0])*t + (2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*t2 + (-p0[0]+3*p1[0]-3*p2[0]+p3[0])*t3);
-    const z = 0.5 * ((2*p1[1]) + (-p0[1]+p2[1])*t + (2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*t2 + (-p0[1]+3*p1[1]-3*p2[1]+p3[1])*t3);
-    const tx = 0.5 * ((-p0[0]+p2[0]) + 2*(2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*t + 3*(-p0[0]+3*p1[0]-3*p2[0]+p3[0])*t2);
-    const tz = 0.5 * ((-p0[1]+p2[1]) + 2*(2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*t + 3*(-p0[1]+3*p1[1]-3*p2[1]+p3[1])*t2);
-    const tl = Math.hypot(tx, tz) || 1;
-    // Note: in Three.js (Y up), T = (tx, 0, tz) -> Right normal R = T x Up = (-tz, 0, tx)
-    return { x, z, tx: tx / tl, tz: tz / tl, rx: -tz / tl, rz: tx / tl };
+  // Civil-engineering tangent-and-circular-arc highway alignment (constant R >= 22m, ZERO bowties or sharp inner-barrier corners!)
+  const buildHighwayFilletAlignment = (waypoints, radiusList, stepDs = 2.1) => {
+    const pts = [];
+    const n = waypoints.length;
+    const fillets = new Array(n).fill(null);
+    for (let i = 1; i < n - 1; i++) {
+      const pPrev = waypoints[i - 1], pCur = waypoints[i], pNext = waypoints[i + 1];
+      let ax = pPrev[0] - pCur[0], az = pPrev[1] - pCur[1];
+      let bx = pNext[0] - pCur[0], bz = pNext[1] - pCur[1];
+      const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+      if (la < 1e-3 || lb < 1e-3) return null;
+      ax /= la; az /= la; bx /= lb; bz /= lb;
+      const phi = Math.acos(Math.max(-0.999, Math.min(0.999, ax * bx + az * bz)));
+      const R = radiusList[i - 1] ?? 22.0;
+      const tDist = R / Math.tan(phi * 0.5);
+      if (tDist > la * 0.92 || tDist > lb * 0.92) return null;
+      const tA = [pCur[0] + ax * tDist, pCur[1] + az * tDist];
+      const tB = [pCur[0] + bx * tDist, pCur[1] + bz * tDist];
+      let bisX = ax + bx, bisZ = az + bz;
+      const bl = Math.hypot(bisX, bisZ) || 1;
+      bisX /= bl; bisZ /= bl;
+      const cDist = R / Math.sin(phi * 0.5);
+      const cx = pCur[0] + bisX * cDist, cz = pCur[1] + bisZ * cDist;
+      const angA = Math.atan2(tA[1] - cz, tA[0] - cx);
+      const angB = Math.atan2(tB[1] - cz, tB[0] - cx);
+      let dAng = angB - angA;
+      while (dAng > Math.PI) dAng -= Math.PI * 2;
+      while (dAng < -Math.PI) dAng += Math.PI * 2;
+      fillets[i] = { tA, tB, cx, cz, R, angA, dAng };
+    }
+    let curPt = waypoints[0], sAcc = 0;
+    const pushLine = (p0, p1) => {
+      const dx = p1[0] - p0[0], dz = p1[1] - p0[1], len = Math.hypot(dx, dz);
+      if (len < 0.05) return;
+      const tx = dx / len, tz = dz / len, rx = -tz, rz = tx;
+      const steps = Math.max(1, Math.round(len / stepDs));
+      for (let k = (pts.length === 0 ? 0 : 1); k <= steps; k++) {
+        const u = k / steps;
+        pts.push({ x: p0[0] + dx * u, z: p0[1] + dz * u, tx, tz, rx, rz, s: sAcc + len * u, minR: Infinity });
+      }
+      sAcc += len;
+    };
+    const pushArc = (f) => {
+      const arcLen = Math.abs(f.dAng) * f.R;
+      const steps = Math.max(8, Math.round(arcLen / stepDs));
+      for (let k = 1; k <= steps; k++) {
+        const u = k / steps, ang = f.angA + f.dAng * u;
+        const x = f.cx + Math.cos(ang) * f.R, z = f.cz + Math.sin(ang) * f.R;
+        const sgn = f.dAng >= 0 ? 1 : -1;
+        const tx = -Math.sin(ang) * sgn, tz = Math.cos(ang) * sgn;
+        pts.push({ x, z, tx, tz, rx: -tz, rz: tx, s: sAcc + arcLen * u, minR: f.R });
+      }
+      sAcc += arcLen;
+    };
+    for (let i = 1; i < n - 1; i++) {
+      pushLine(curPt, fillets[i].tA);
+      pushArc(fillets[i]);
+      curPt = fillets[i].tB;
+    }
+    pushLine(curPt, waypoints[n - 1]);
+    return { pts, arcLen: sAcc };
   };
   const quintic = (t) => {
     const u = Math.max(0, Math.min(1, t));
@@ -4242,56 +4290,44 @@ function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed, b
   const xOutMax = Math.max(...network.graph.nodes.map(n => n.x));
   const zOutMin = Math.min(...network.graph.nodes.map(n => n.z));
   const zOutMax = Math.max(...network.graph.nodes.map(n => n.z));
-  const X_W = xOutMin - 11.2, X_E = xOutMax + 11.2;
-  const Z_N = zOutMin - 11.2, Z_S = zOutMax + 11.2;
+  const X_W = xOutMin - 11.5, X_E = xOutMax + 11.5;
+  const Z_N = zOutMin - 11.5, Z_S = zOutMax + 11.5;
   const crossZ = network.layoutMode === "twin_arterials_v" ? 26 : (network.layoutMode === "grand_crossroads" ? 36 : 40);
   const sideX  = network.layoutMode === "twin_arterials_v" ? 56 : (network.layoutMode === "grand_crossroads" ? 54 : 60);
   const j = (amt) => (rng() - 0.5) * amt;
 
-  // Rich pool of curved viaduct trajectories spanning outer-rim ramps -> city street canyons -> outer-rim ramps
-  const candidateCtrls = [
-    // Sweeping West -> North cross-avenue -> East rim arc
-    [[X_W, 18 + j(8)], [X_W, -crossZ - 14], [X_W + 28, -crossZ], [0, -crossZ + j(2)], [X_E - 28, -crossZ], [X_E, -crossZ - 14], [X_E, 18 + j(8)]],
-    // Sweeping West -> South cross-avenue -> East rim arc
-    [[X_W, -18 + j(8)], [X_W, crossZ + 14], [X_W + 28, crossZ], [0, crossZ + j(2)], [X_E - 28, crossZ], [X_E, crossZ + 14], [X_E, -18 + j(8)]],
-    // North -> South S-curve through central boulevard x=0 with outer-rim entry/exit elbows
-    [[-64 + j(8), Z_N], [-26, Z_N], [0, Z_N + 4], [0, -crossZ], [0, 0], [0, crossZ], [0, Z_S - 4], [26, Z_S], [64 + j(8), Z_S]],
-    [[ 64 + j(8), Z_N], [ 26, Z_N], [0, Z_N + 4], [0, -crossZ], [0, 0], [0, crossZ], [0, Z_S - 4], [-26, Z_S], [-64 + j(8), Z_S]],
-    // L-Curves: West rim -> cross-avenue -> central x=0 -> South-East rim
-    [[X_W, 18 + j(6)], [X_W, -crossZ - 6], [X_W + 18, -crossZ], [-20, -crossZ], [0, -14], [0, crossZ], [0, Z_S - 4], [28, Z_S], [68, Z_S]],
-    // L-Curves: East rim -> cross-avenue -> central x=0 -> South-West rim
-    [[X_E, 18 + j(6)], [X_E, -crossZ - 6], [X_E - 18, -crossZ], [ 20, -crossZ], [0, -14], [0, crossZ], [0, Z_S - 4], [-28, Z_S], [-68, Z_S]],
-    // Side arterial S-curves along x = ±sideX
-    [[X_W, Z_N], [X_W * 0.65, Z_N], [-sideX, Z_N + 6], [-sideX, -crossZ], [-sideX, 0], [-sideX, crossZ], [-sideX, Z_S - 6], [X_W * 0.65, Z_S], [X_W, Z_S]],
-    [[X_E, Z_N], [X_E * 0.65, Z_N], [ sideX, Z_N + 6], [ sideX, -crossZ], [ sideX, 0], [ sideX, crossZ], [ sideX, Z_S - 6], [X_E * 0.65, Z_S], [X_E, Z_S]],
-    // Outer sweeping bow curves along North & South perimeter
-    [[X_W - 2, -crossZ], [X_W, Z_N], [-45, Z_N - 4.5], [0, Z_N - 5.5], [45, Z_N - 4.5], [X_E, Z_N], [X_E + 2, -crossZ]],
-    [[X_W - 2,  crossZ], [X_W, Z_S], [-45, Z_S + 4.5], [0, Z_S + 5.5], [45, Z_S + 4.5], [X_E, Z_S], [X_E + 2,  crossZ]]
+  // Wide-radius (R >= 22m) civil highway alignments spanning outer-rim ramps -> city street canyons -> outer-rim ramps
+  const candidateAlignments = [
+    { wp: [[X_W, 24 + j(4)], [X_W, -crossZ], [X_E, -crossZ], [X_E, 24 + j(4)]], R: [22, 22] },
+    { wp: [[X_W, -24 + j(4)], [X_W, crossZ], [X_E, crossZ], [X_E, -24 + j(4)]], R: [22, 22] },
+    { wp: [[X_W, 22], [X_W, -crossZ], [0, -crossZ], [0, Z_S], [48 + j(6), Z_S]], R: [22, 22, 22] },
+    { wp: [[X_E, 22], [X_E, -crossZ], [0, -crossZ], [0, Z_S], [-48 + j(6), Z_S]], R: [22, 22, 22] },
+    { wp: [[-64 + j(6), Z_N], [0, Z_N], [0, Z_S], [64 + j(6), Z_S]], R: [22, 22] },
+    { wp: [[ 64 + j(6), Z_N], [0, Z_N], [0, Z_S], [-64 + j(6), Z_S]], R: [22, 22] },
+    { wp: [[X_W, Z_N], [-sideX, Z_N], [-sideX, Z_S], [X_W, Z_S]], R: [22, 22] },
+    { wp: [[X_E, Z_N], [ sideX, Z_N], [ sideX, Z_S], [X_E, Z_S]], R: [22, 22] },
+    { wp: [[X_W, -crossZ + 6], [X_W, Z_N], [X_E, Z_N], [X_E, -crossZ + 6]], R: [24, 24] },
+    { wp: [[X_W,  crossZ - 6], [X_W, Z_S], [X_E, Z_S], [X_E,  crossZ - 6]], R: [24, 24] }
   ];
 
   const validSplines = [];
-  for (let ci = 0; ci < candidateCtrls.length; ci++) {
-    const ctrl = candidateCtrls[ci];
-    const N = 104;
-    let arcLen = 0, prev = evalCatmullRomXZ(ctrl, 0);
-    const rawPts = [{ ...prev, s: 0 }];
-    for (let k = 1; k <= N; k++) {
-      const cur = evalCatmullRomXZ(ctrl, k / N);
-      arcLen += Math.hypot(cur.x - prev.x, cur.z - prev.z);
-      rawPts.push({ ...cur, s: arcLen });
-      prev = cur;
-    }
-    const rampLen = Math.min(40.0, arcLen * 0.24);
+  for (let ci = 0; ci < candidateAlignments.length; ci++) {
+    const builtAlign = buildHighwayFilletAlignment(candidateAlignments[ci].wp, candidateAlignments[ci].R, 2.1);
+    if (!builtAlign) continue;
+    const rawPts = builtAlign.pts;
+    const arcLen = builtAlign.arcLen;
+    const rampLen = Math.min(36.0, arcLen * 0.22);
     let ok = true;
     for (const pt of rawPts) {
+      if (pt.minR < 20.0) { ok = false; break; }
       const inRamp = (pt.s < rampLen) || (pt.s > arcLen - rampLen);
       for (const b of buildingMeta) {
-        if (distPointToOBBXZ(pt.x, pt.z, b) < halfW + 0.9) { ok = false; break; }
+        if (distPointToOBBXZ(pt.x, pt.z, b) < halfW + 0.85) { ok = false; break; }
       }
       if (!ok) break;
       if (inRamp) {
         for (const rs of roadSegs) {
-          if (distPointToSegXZ(pt.x, pt.z, rs.a.x, rs.a.z, rs.b.x, rs.b.z) - rs.halfW < halfW + 3.7) { ok = false; break; }
+          if (distPointToSegXZ(pt.x, pt.z, rs.a.x, rs.a.z, rs.b.x, rs.b.z) - rs.halfW < halfW + 0.6) { ok = false; break; }
         }
         if (!ok) break;
         for (const dr of doorsAndRamps) {
@@ -4301,7 +4337,6 @@ function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed, b
       }
     }
     if (ok) {
-      // Assign smooth C2 quintic Hermite elevation profile Y(s) & girder depth girderH(s) (ZERO stair steps!)
       for (const pt of rawPts) {
         let elevT = 1.0;
         if (pt.s < rampLen) elevT = quintic(pt.s / rampLen);
@@ -4414,24 +4449,38 @@ function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed, b
       solids.push(constructBoxPolyhedron(ax, Y_TOUCH - 0.14, az, 7.60, 0.30, 6.80, "roadAsphalt", -1, "ground", apYaw));
     }
 
-    // 3. Off-Road Viaduct Piers & Straddle Portal Bents (ZERO columns in traffic lanes or driveways!)
+    // Pre-choose mid-span fracture station so piers & portal bents keep >= 14m clear of collapse zone!
+    const midIdx = Math.round(samples.length * 0.50);
+    let cutIdx = midIdx;
+    if (isPrimaryFractured) {
+      for (let idx = Math.round(samples.length * 0.42); idx <= Math.round(samples.length * 0.58); idx++) {
+        if (samples[idx].y >= Y_DECK - 0.2) { cutIdx = idx; break; }
+      }
+    }
+    const cutS = samples[cutIdx].s;
+
+    // 3. Off-Road Viaduct Piers & Straddle Portal Bents (ZERO columns in traffic lanes, driveways, or collapse zone!)
     let nextPierS = br.rampLen * 0.85;
     const pierStep = 24.0;
     for (let i = 4; i < samples.length - 4; i++) {
       const st = samples[i];
       if (st.s < nextPierS || st.s > br.arcLen - br.rampLen * 0.85) continue;
       if (st.y < Y_ROAD + 4.2) continue;
+      if (isPrimaryFractured && Math.abs(st.s - cutS) < 13.5) {
+        nextPierS = cutS + 13.5;
+        continue;
+      }
       const yCapTop = st.y - deckT - st.girderH + 0.04;
       const colYaw = Math.atan2(st.tx, st.tz);
       if (isOffRoadSpot(st.x, st.z, 1.6)) {
-        // Single central cylindrical/chamfered pier + flared hammerhead cap
+        // Single central chamfered pier + flared hammerhead cap
         pierPoints.push([st.x, st.z]);
         solids.push(constructBoxPolyhedron(st.x, 0.18, st.z, 1.75, 0.36, 1.75, "slabConcrete", bridgeBldgId, "plinth", colYaw));
         solids.push(constructBoxPolyhedron(st.x, (yCapTop - 0.68) * 0.5, st.z, 1.08, yCapTop - 0.68, 1.18, "columnConcrete", bridgeBldgId, "column", colYaw));
         solids.push(constructBoxPolyhedron(st.x, yCapTop - 0.36, st.z, 6.20, 0.72, 1.16, "columnConcrete", bridgeBldgId, "column", colYaw));
         nextPierS = st.s + pierStep;
       } else {
-        // Road underneath! Try placing a Straddle Portal Bent with twin columns on left & right off-road shoulders/sidewalks!
+        // Road underneath! Place a Straddle Portal Bent with twin columns on left & right off-road shoulders/sidewalks!
         let offL = null, offR = null;
         for (const off of [5.4, 6.2, 7.2, 8.4, 9.6]) {
           if (offL === null && isOffRoadSpot(st.x - st.rx * off, st.z - st.rz * off, 1.4)) offL = off;
@@ -4451,34 +4500,29 @@ function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed, b
       }
     }
 
-    // 4. Partial Half-Width Fracture on Primary Curved Bridge (Right Lane Collapses, Left Lane Stays Drivable!)
-    const midIdx = Math.round(samples.length * 0.50);
+    // 4. Partial Half-Width Fracture on Primary Curved Bridge (Right Lane Collapses, Left Lane Stays 100% Clear & Drivable!)
     const stMid = samples[midIdx];
     if (isPrimaryFractured) {
-      // Find a clean elevated viaduct station (~44..56% along curve) for the half-width blast collapse
-      let cutIdx = midIdx;
-      for (let idx = Math.round(samples.length * 0.42); idx <= Math.round(samples.length * 0.58); idx++) {
-        if (samples[idx].y >= Y_DECK - 0.2) { cutIdx = idx; break; }
-      }
-      const stA = samples[Math.max(8, cutIdx - 2)];
-      const stB = samples[Math.min(samples.length - 9, cutIdx + 2)];
+      const stA = samples[Math.max(8, cutIdx - 1)];
+      const stB = samples[Math.min(samples.length - 9, cutIdx + 1)];
       const stPre = samples[Math.max(4, cutIdx - 5)];
       const stPost = samples[Math.min(samples.length - 5, cutIdx + 5)];
       const stEdgeA = samples[Math.max(6, cutIdx - 3)];
       const stEdgeB = samples[Math.min(samples.length - 7, cutIdx + 3)];
 
+      // Overlapping spheres strictly on right lane (+rx * 2.80, radius 2.55 => +0.25..+5.35, one continuous break, never touching left lane!)
       cutters.push(
-        new NoisySphereCutter({ center: new THREE.Vector3(stA.x + stA.rx * 2.45, stA.y - 0.15, stA.z + stA.rz * 2.45), radius: 3.55, noiseAmp: 0.24, stretchY: 1.05, seed: seed + 511 }),
-        new NoisySphereCutter({ center: new THREE.Vector3(stB.x + stB.rx * 2.45, stB.y - 0.15, stB.z + stB.rz * 2.45), radius: 3.65, noiseAmp: 0.24, stretchY: 1.05, seed: seed + 523 })
+        new NoisySphereCutter({ center: new THREE.Vector3(stA.x + stA.rx * 2.80, stA.y - 0.15, stA.z + stA.rz * 2.80), radius: 2.55, noiseAmp: 0.22, stretchY: 1.05, seed: seed + 511 }),
+        new NoisySphereCutter({ center: new THREE.Vector3(stB.x + stB.rx * 2.80, stB.y - 0.15, stB.z + stB.rz * 2.80), radius: 2.55, noiseAmp: 0.22, stretchY: 1.05, seed: seed + 523 })
       );
 
-      // Collapsed tilted concrete deck slab resting cleanly onto ground below
-      const fallenTop = [stEdgeB.x + stEdgeB.rx * 2.0, stEdgeB.y - 1.15, stEdgeB.z + stEdgeB.rz * 2.0];
-      const fallenBot = [stA.x + stA.rx * 2.15, Y_ROAD + 0.24, stA.z + stA.rz * 2.15];
-      const fallenDeck = constructStrutPolyhedron(fallenTop, fallenBot, 3.45, 0.40, [0, 1, 0], "roadAsphalt", bridgeBldgId, "slab");
-      if (fallenDeck) solids.push(fallenDeck);
-      const fallenGirder = constructStrutPolyhedron([fallenTop[0], fallenTop[1] - 0.65, fallenTop[2]], [fallenBot[0], Y_ROAD + 0.20, fallenBot[2]], 0.85, 0.72, [0, 1, 0], "columnConcrete", bridgeBldgId, "column");
-      if (fallenGirder) solids.push(fallenGirder);
+      // Collapsed tilted concrete deck slab resting cleanly underneath broken right lane onto ground below (never piercing left lane!)
+      const fallenTop = [stEdgeB.x + stEdgeB.rx * 2.05, stEdgeB.y - 0.90, stEdgeB.z + stEdgeB.rz * 2.05];
+      const fallenBot = [stEdgeA.x + stEdgeA.rx * 2.15, Y_ROAD + 0.22, stEdgeA.z + stEdgeA.rz * 2.15];
+      const fallenDeck = constructStrutPolyhedron(fallenTop, fallenBot, 3.25, 0.36, [0, 1, 0], "roadAsphalt", bridgeBldgId, "slab");
+      if (fallenDeck) { fallenDeck.bridgeProtect = true; solids.push(fallenDeck); }
+      const fallenGirder = constructStrutPolyhedron([fallenTop[0], fallenTop[1] - 0.55, fallenTop[2]], [fallenBot[0], Y_ROAD + 0.20, fallenBot[2]], 0.80, 0.68, [0, 1, 0], "columnConcrete", bridgeBldgId, "column");
+      if (fallenGirder) { fallenGirder.bridgeProtect = true; solids.push(fallenGirder); }
 
       // Severed steel rebar stubs jutting out of both broken right-lane curve edges
       for (const [eSt, sgnT] of [[stEdgeA, 1], [stEdgeB, -1]]) {
@@ -4893,6 +4937,7 @@ function applyDestructionAndGlassBlast(solids, cutters, voronoiDensity, blastRad
   const concreteFragments = [];
 
   for (const piece of carvedInside) {
+    if (piece.bldgId === -2) continue; // Keep broken bridge right-lane debris clean without spiky Voronoi shards blocking left lane
     const pb = polyBoundsAndCenter(piece);
     if (!pb) continue;
     const vol = pb.sx * pb.sy * pb.sz;

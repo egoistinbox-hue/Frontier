@@ -247,8 +247,9 @@
   <div class="sec">
     <div class="sec-title">Bridges &amp; Building Extensions</div>
     <select class="select-input" id="bridgeModeSelect" style="margin-bottom:6px;">
-      <option value="partial_ruin" selected>Elevated Overpass Bridge (Half-Width Fracture)</option>
-      <option value="intact">Elevated Overpass Bridge (Intact)</option>
+      <option value="partial_ruin" selected>Curved Highway Bridge (Half-Width Fracture)</option>
+      <option value="dual_curved">Twin Curved Bridges (Random Interchange)</option>
+      <option value="intact">Curved Highway Bridge (Intact)</option>
       <option value="off">No Overpass Bridge</option>
     </select>
     <select class="select-input" id="parkingModeSelect">
@@ -898,6 +899,8 @@ const MATERIAL_SHADES = {
   roadAsphalt:     { ext: [0.30, 0.32, 0.35], cut: [0.18, 0.19, 0.21] },
   roadAsphaltWear: { ext: [0.30, 0.32, 0.35], cut: [0.18, 0.19, 0.21] },
   roadConcrete:    { ext: [0.30, 0.32, 0.35], cut: [0.18, 0.19, 0.21] },
+  highwayYellow:   { ext: [0.90, 0.70, 0.14], cut: [0.62, 0.48, 0.10] },
+  highwayWhite:    { ext: [0.88, 0.90, 0.92], cut: [0.60, 0.62, 0.64] },
   gutterStone:     { ext: [0.25, 0.27, 0.30], cut: [0.17, 0.18, 0.20] },
   drainPit:        { ext: [0.05, 0.06, 0.08], cut: [0.04, 0.05, 0.06] },
   drainVault:      { ext: [0.34, 0.36, 0.39], cut: [0.24, 0.25, 0.27] },
@@ -4157,136 +4160,367 @@ function addBuildingUndergroundParking(bSolids, b) {
   };
 }
 
-// --- Elevated Highway Overpass Bridge + Partial Half-Width Fracture (One Half Collapses, Other Half Stays Drivable!) ---
-function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed) {
+// --- Lofted Planar-Triangulated Convex Cell between two adjacent curved cross-section quads [BL, BR, TR, TL] ---
+function constructLoftedQuadCell(qA, qB, matKind, bldgId, structuralRole = "slab", bridgeProtect = false) {
+  const faces = [
+    { verts: [qA[0], qA[1], qA[2], qA[3]], cut: false }, // Back cap (-T)
+    { verts: [qB[0], qB[3], qB[2], qB[1]], cut: false }, // Front cap (+T)
+    // Split side/top/bottom quads into exact planar triangles so curved lofts never warp during Boolean slicing
+    { verts: [qA[0], qB[0], qB[1]], cut: false },
+    { verts: [qA[0], qB[1], qA[1]], cut: false },
+    { verts: [qA[3], qA[2], qB[2]], cut: false },
+    { verts: [qA[3], qB[2], qB[3]], cut: false },
+    { verts: [qA[0], qA[3], qB[3]], cut: false },
+    { verts: [qA[0], qB[3], qB[0]], cut: false },
+    { verts: [qA[1], qB[1], qB[2]], cut: false },
+    { verts: [qA[1], qB[2], qA[2]], cut: false }
+  ];
+  const poly = { faces, matKind, bldgId, structuralRole };
+  if (bridgeProtect) poly.bridgeProtect = true;
+  return poly;
+}
+
+// --- Automatic Seed-Randomized Curved Vehicular Highway Viaduct (Smooth C2 Ramps, Zero Stairs, Zero Pedestrian Rails!) ---
+function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed, buildingMeta = []) {
   if (bridgeMode === "off") return null;
   const solids = [];
   const bridgeBldgId = -2;
-  const Y_DECK = 7.80;
+  const Y_DECK = 8.10;
+  const Y_TOUCH = Y_PAV + 0.01;
   const deckT = 0.36;
-  const girderH = 1.02;
-  const layout = network.layoutMode;
+  const halfW = 3.90;
+  const rng = createRng(seed + 419);
 
-  const zEnd   = layout === "metropolis_yv" ? 78.0 : (layout === "twin_arterials_v" ? 66.0 : 64.0);
-  const zDeck  = layout === "metropolis_yv" ? 50.0 : (layout === "twin_arterials_v" ? 42.0 : 40.0);
-  const rawPiers = layout === "metropolis_yv" ? [-48, -16, 16, 48] : [-40, -14, 14, 40];
-
-  const isNearDrain = (x, z, pad = 2.0) => drainageDetails.some(d => ((d.cx ?? d.mx ?? 0) - x) ** 2 + ((d.cz ?? d.mz ?? 0) - z) ** 2 < pad * pad);
-  const pierPoints = [];
-
-  // 1. Tapered Reinforced-Concrete Hammerhead Viaduct Piers + Bearing Pads
-  for (const zpRaw of rawPiers) {
-    let zp = zpRaw;
-    for (const dz of [0, 1.8, -1.8, 3.2, -3.2]) {
-      if (!isNearDrain(0, zpRaw + dz, 2.2)) { zp = zpRaw + dz; break; }
-    }
-    pierPoints.push([0, zp]);
-    // Concrete pile-cap footing seated on ground + tapered central shaft + flared hammerhead pier cap
-    solids.push(constructBoxPolyhedron(0, 0.20, zp, 1.55, 0.40, 1.95, "slabConcrete", bridgeBldgId, "plinth"));
-    solids.push(constructBoxPolyhedron(0, 2.95, zp, 0.96, 5.10, 1.32, "columnConcrete", bridgeBldgId, "column"));
-    solids.push(constructBoxPolyhedron(0, 5.88, zp, 7.60, 0.78, 1.24, "columnConcrete", bridgeBldgId, "column"));
-    // Cantilevered sloped pier cap haunch wings
-    for (const sgn of [-1, 1]) {
-      const wing = constructStrutPolyhedron([sgn * 0.55, 5.15, zp], [sgn * 3.55, 5.72, zp], 1.12, 0.42, [0, 0, 1], "columnConcrete", bridgeBldgId, "column");
-      if (wing) solids.push(wing);
-      // Elastomeric steel/neoprene bridge bearing pads under left & right box girders
-      solids.push(constructBoxPolyhedron(sgn * 2.05, 6.34, zp, 0.62, 0.16, 0.62, "mullionMetal", bridgeBldgId, "mullion"));
-    }
-  }
-
-  // 2. Twin Independent Carriageways (laneL: intact drivable [-3.90, -0.05], laneR: partially fractured [+0.05, +3.90])
-  const segLen = 3.80;
-  const nSegs = Math.max(12, Math.round((zDeck * 2) / segLen));
-  const stepZ = (zDeck * 2) / nSegs;
-
-  const pushDeckPiece = (poly, isLeftHalf) => {
-    if (!poly) return;
-    if (isLeftHalf) poly.bridgeProtect = true; // Guarantee left roadway half remains 100% continuous & drivable!
-    solids.push(poly);
+  const distPointToSegXZ = (px, pz, ax, az, bx, bz) => {
+    const vx = bx - ax, vz = bz - az;
+    const l2 = vx * vx + vz * vz;
+    const t = l2 > 1e-6 ? Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / l2)) : 0;
+    return Math.hypot(px - (ax + t * vx), pz - (az + t * vz));
+  };
+  const distPointToOBBXZ = (px, pz, b) => {
+    const dx = px - b.cx, dz = pz - b.cz;
+    const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    return Math.hypot(Math.max(0, Math.abs(lx) - b.W * 0.5), Math.max(0, Math.abs(lz) - b.D * 0.5));
+  };
+  const evalCatmullRomXZ = (ctrl, tGlobal) => {
+    const n = ctrl.length - 1;
+    const u = Math.max(0, Math.min(n - 1e-6, tGlobal * n));
+    const i = Math.floor(u), t = u - i;
+    const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i], p2 = ctrl[Math.min(n, i + 1)], p3 = ctrl[Math.min(n, i + 2)];
+    const t2 = t * t, t3 = t2 * t;
+    const x = 0.5 * ((2*p1[0]) + (-p0[0]+p2[0])*t + (2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*t2 + (-p0[0]+3*p1[0]-3*p2[0]+p3[0])*t3);
+    const z = 0.5 * ((2*p1[1]) + (-p0[1]+p2[1])*t + (2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*t2 + (-p0[1]+3*p1[1]-3*p2[1]+p3[1])*t3);
+    const tx = 0.5 * ((-p0[0]+p2[0]) + 2*(2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*t + 3*(-p0[0]+3*p1[0]-3*p2[0]+p3[0])*t2);
+    const tz = 0.5 * ((-p0[1]+p2[1]) + 2*(2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*t + 3*(-p0[1]+3*p1[1]-3*p2[1]+p3[1])*t2);
+    const tl = Math.hypot(tx, tz) || 1;
+    // Note: in Three.js (Y up), T = (tx, 0, tz) -> Right normal R = T x Up = (-tz, 0, tx)
+    return { x, z, tx: tx / tl, tz: tz / tl, rx: -tz / tl, rz: tx / tl };
+  };
+  const quintic = (t) => {
+    const u = Math.max(0, Math.min(1, t));
+    return u * u * u * (10 - 15 * u + 6 * u * u);
   };
 
-  for (let i = 0; i < nSegs; i++) {
-    const z0 = -zDeck + i * stepZ;
-    const z1 = z0 + stepZ;
-    const zc = 0.5 * (z0 + z1);
-    const sz = stepZ - 0.03;
-
-    // Left Carriageway Half (ALWAYS INTACT & DRIVABLE!) & Right Carriageway Half (FRACTURABLE!)
-    for (const [isLeft, xMid, xParapet] of [[true, -1.98, -3.96], [false, 1.98, 3.96]]) {
-      const sgn = isLeft ? -1 : 1;
-      pushDeckPiece(constructBoxPolyhedron(xMid, Y_DECK - deckT * 0.5, zc, 3.84, deckT, sz, "slabConcrete", bridgeBldgId, "slab"), isLeft);
-      // Structural concrete box girder underneath each carriageway
-      pushDeckPiece(constructBoxPolyhedron(sgn * 2.05, Y_DECK - deckT - girderH * 0.5, zc, 0.84, girderH, sz, "columnConcrete", bridgeBldgId, "column"), isLeft);
-      // Outer Jersey-profile concrete bridge parapet + galvanized steel guardrails
-      pushDeckPiece(constructBoxPolyhedron(xParapet, Y_DECK + 0.40, zc, 0.34, 0.80, sz, "facadeConcrete", bridgeBldgId, "facade"), isLeft);
-      pushDeckPiece(constructBoxPolyhedron(xParapet, Y_DECK + 1.12, zc, 0.09, 0.08, sz, "mullionMetal", bridgeBldgId, "mullion"), isLeft);
-      pushDeckPiece(constructBoxPolyhedron(xParapet, Y_DECK + 0.94, zc, 0.06, 0.32, 0.08, "mullionMetal", bridgeBldgId, "mullion"), isLeft);
-    }
-    // Central expansion divider strip (protected on left edge)
-    pushDeckPiece(constructBoxPolyhedron(-0.04, Y_DECK + 0.08, zc, 0.14, 0.18, sz, "curbStone", bridgeBldgId, "mullion"), true);
-    // Transverse diaphragm cross-beam every 3 segments
-    if (i % 3 === 0) {
-      pushDeckPiece(constructBoxPolyhedron(-1.05, Y_DECK - deckT - 0.45, zc, 2.0, 0.72, 0.38, "columnConcrete", bridgeBldgId, "column"), true);
-      pushDeckPiece(constructBoxPolyhedron( 1.05, Y_DECK - deckT - 0.45, zc, 2.0, 0.72, 0.38, "columnConcrete", bridgeBldgId, "column"), false);
-    }
+  const roadSegs = network.graph.edges.map(e => ({ a: network.graph.nodes[e.u], b: network.graph.nodes[e.v], halfW: e.halfW }));
+  const doorsAndRamps = [];
+  for (const b of buildingMeta) {
+    const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+    doorsAndRamps.push([b.cx + (b.D * 0.5 + 0.5) * s, b.cz + (b.D * 0.5 + 0.5) * c]);
+    if (b.parkingRampCenter) doorsAndRamps.push(b.parkingRampCenter);
   }
+  const isNearDrain = (x, z, pad = 2.0) => drainageDetails.some(d => ((d.cx ?? d.mx ?? 0) - x) ** 2 + ((d.cz ?? d.mz ?? 0) - z) ** 2 < pad * pad);
+  const isOffRoadSpot = (px, pz, bldgPad = 1.6) => {
+    for (const rs of roadSegs) if (distPointToSegXZ(px, pz, rs.a.x, rs.a.z, rs.b.x, rs.b.z) < rs.halfW + 0.9) return false;
+    for (const b of buildingMeta) if (distPointToOBBXZ(px, pz, b) < bldgPad) return false;
+    for (const dr of doorsAndRamps) if (Math.hypot(px - dr[0], pz - dr[1]) < 3.0) return false;
+    if (isNearDrain(px, pz, 2.0)) return false;
+    return true;
+  };
 
-  // 3. Smooth Sloped Approach Ramps & Concrete Retaining Abutment Wing-Walls at North & South Ends
-  const nRampSegs = 7;
-  for (const dirSgn of [-1, 1]) {
-    const zTop = dirSgn * zDeck;
-    const zBot = dirSgn * zEnd;
-    for (let r = 0; r < nRampSegs; r++) {
-      const t0 = r / nRampSegs, t1 = (r + 1) / nRampSegs;
-      const za = zTop + (zBot - zTop) * t0;
-      const zb = zTop + (zBot - zTop) * t1;
-      const ya = Y_DECK + (Y_ROAD - Y_DECK) * t0;
-      const yb = Y_DECK + (Y_ROAD - Y_DECK) * t1;
-      for (const [isLeft, xMid, xWall] of [[true, -1.98, -3.96], [false, 1.98, 3.96]]) {
-        const rampDeck = constructStrutPolyhedron([xMid, ya - deckT * 0.5, za], [xMid, yb - deckT * 0.5, zb], 3.84, deckT, [0, 1, 0], "slabConcrete", bridgeBldgId, "slab");
-        pushDeckPiece(rampDeck, isLeft);
-        const parapetRamp = constructStrutPolyhedron([xWall, ya + 0.40, za], [xWall, yb + 0.40, zb], 0.34, 0.80, [0, 1, 0], "facadeConcrete", bridgeBldgId, "facade");
-        pushDeckPiece(parapetRamp, isLeft);
-        // Solid concrete retaining side abutment walls down to road grade
-        const hMid = Math.max(0.4, 0.5 * (ya + yb));
-        pushDeckPiece(constructBoxPolyhedron(xWall, hMid * 0.5, 0.5 * (za + zb), 0.38, hMid, Math.abs(zb - za) + 0.08, "facadeConcrete", bridgeBldgId, "facade"), isLeft);
+  const xOutMin = Math.min(...network.graph.nodes.map(n => n.x));
+  const xOutMax = Math.max(...network.graph.nodes.map(n => n.x));
+  const zOutMin = Math.min(...network.graph.nodes.map(n => n.z));
+  const zOutMax = Math.max(...network.graph.nodes.map(n => n.z));
+  const X_W = xOutMin - 11.2, X_E = xOutMax + 11.2;
+  const Z_N = zOutMin - 11.2, Z_S = zOutMax + 11.2;
+  const crossZ = network.layoutMode === "twin_arterials_v" ? 26 : (network.layoutMode === "grand_crossroads" ? 36 : 40);
+  const sideX  = network.layoutMode === "twin_arterials_v" ? 56 : (network.layoutMode === "grand_crossroads" ? 54 : 60);
+  const j = (amt) => (rng() - 0.5) * amt;
+
+  // Rich pool of curved viaduct trajectories spanning outer-rim ramps -> city street canyons -> outer-rim ramps
+  const candidateCtrls = [
+    // Sweeping West -> North cross-avenue -> East rim arc
+    [[X_W, 18 + j(8)], [X_W, -crossZ - 14], [X_W + 28, -crossZ], [0, -crossZ + j(2)], [X_E - 28, -crossZ], [X_E, -crossZ - 14], [X_E, 18 + j(8)]],
+    // Sweeping West -> South cross-avenue -> East rim arc
+    [[X_W, -18 + j(8)], [X_W, crossZ + 14], [X_W + 28, crossZ], [0, crossZ + j(2)], [X_E - 28, crossZ], [X_E, crossZ + 14], [X_E, -18 + j(8)]],
+    // North -> South S-curve through central boulevard x=0 with outer-rim entry/exit elbows
+    [[-64 + j(8), Z_N], [-26, Z_N], [0, Z_N + 4], [0, -crossZ], [0, 0], [0, crossZ], [0, Z_S - 4], [26, Z_S], [64 + j(8), Z_S]],
+    [[ 64 + j(8), Z_N], [ 26, Z_N], [0, Z_N + 4], [0, -crossZ], [0, 0], [0, crossZ], [0, Z_S - 4], [-26, Z_S], [-64 + j(8), Z_S]],
+    // L-Curves: West rim -> cross-avenue -> central x=0 -> South-East rim
+    [[X_W, 18 + j(6)], [X_W, -crossZ - 6], [X_W + 18, -crossZ], [-20, -crossZ], [0, -14], [0, crossZ], [0, Z_S - 4], [28, Z_S], [68, Z_S]],
+    // L-Curves: East rim -> cross-avenue -> central x=0 -> South-West rim
+    [[X_E, 18 + j(6)], [X_E, -crossZ - 6], [X_E - 18, -crossZ], [ 20, -crossZ], [0, -14], [0, crossZ], [0, Z_S - 4], [-28, Z_S], [-68, Z_S]],
+    // Side arterial S-curves along x = ±sideX
+    [[X_W, Z_N], [X_W * 0.65, Z_N], [-sideX, Z_N + 6], [-sideX, -crossZ], [-sideX, 0], [-sideX, crossZ], [-sideX, Z_S - 6], [X_W * 0.65, Z_S], [X_W, Z_S]],
+    [[X_E, Z_N], [X_E * 0.65, Z_N], [ sideX, Z_N + 6], [ sideX, -crossZ], [ sideX, 0], [ sideX, crossZ], [ sideX, Z_S - 6], [X_E * 0.65, Z_S], [X_E, Z_S]],
+    // Outer sweeping bow curves along North & South perimeter
+    [[X_W - 2, -crossZ], [X_W, Z_N], [-45, Z_N - 4.5], [0, Z_N - 5.5], [45, Z_N - 4.5], [X_E, Z_N], [X_E + 2, -crossZ]],
+    [[X_W - 2,  crossZ], [X_W, Z_S], [-45, Z_S + 4.5], [0, Z_S + 5.5], [45, Z_S + 4.5], [X_E, Z_S], [X_E + 2,  crossZ]]
+  ];
+
+  const validSplines = [];
+  for (let ci = 0; ci < candidateCtrls.length; ci++) {
+    const ctrl = candidateCtrls[ci];
+    const N = 104;
+    let arcLen = 0, prev = evalCatmullRomXZ(ctrl, 0);
+    const rawPts = [{ ...prev, s: 0 }];
+    for (let k = 1; k <= N; k++) {
+      const cur = evalCatmullRomXZ(ctrl, k / N);
+      arcLen += Math.hypot(cur.x - prev.x, cur.z - prev.z);
+      rawPts.push({ ...cur, s: arcLen });
+      prev = cur;
+    }
+    const rampLen = Math.min(40.0, arcLen * 0.24);
+    let ok = true;
+    for (const pt of rawPts) {
+      const inRamp = (pt.s < rampLen) || (pt.s > arcLen - rampLen);
+      for (const b of buildingMeta) {
+        if (distPointToOBBXZ(pt.x, pt.z, b) < halfW + 0.9) { ok = false; break; }
+      }
+      if (!ok) break;
+      if (inRamp) {
+        for (const rs of roadSegs) {
+          if (distPointToSegXZ(pt.x, pt.z, rs.a.x, rs.a.z, rs.b.x, rs.b.z) - rs.halfW < halfW + 3.7) { ok = false; break; }
+        }
+        if (!ok) break;
+        for (const dr of doorsAndRamps) {
+          if (Math.hypot(pt.x - dr[0], pt.z - dr[1]) < halfW + 3.8) { ok = false; break; }
+        }
+        if (!ok) break;
       }
     }
-    // Abutment headwall at transition z = ±zDeck
-    solids.push(constructBoxPolyhedron(0, (Y_DECK - deckT) * 0.5, zTop, 8.20, Y_DECK - deckT, 0.75, "facadeConcrete", bridgeBldgId, "facade"));
+    if (ok) {
+      // Assign smooth C2 quintic Hermite elevation profile Y(s) & girder depth girderH(s) (ZERO stair steps!)
+      for (const pt of rawPts) {
+        let elevT = 1.0;
+        if (pt.s < rampLen) elevT = quintic(pt.s / rampLen);
+        else if (pt.s > arcLen - rampLen) elevT = quintic((arcLen - pt.s) / rampLen);
+        pt.y = Y_TOUCH + (Y_DECK - Y_TOUCH) * elevT;
+        pt.girderH = 0.08 + 1.04 * elevT;
+      }
+      validSplines.push({ ci, samples: rawPts, arcLen, rampLen });
+    }
   }
 
-  // 4. Partial Half-Width Collapse (Right Carriageway Half ONLY around z = +1.5..+13.5!)
+  if (!validSplines.length) return null;
+
+  // Deterministic seed-shuffled selection of 1 (or 2 non-overlapping!) curved bridges
+  const order = validSplines.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const k = Math.floor(rng() * (i + 1));
+    [order[i], order[k]] = [order[k], order[i]];
+  }
+  // Prefer inner-city sweeping curves (ci < 8) over perimeter bows when available so bridge visibly crosses district avenues!
+  order.sort((ia, ib) => {
+    const aInner = validSplines[ia].ci < 8 ? 0 : 1;
+    const bInner = validSplines[ib].ci < 8 ? 0 : 1;
+    return aInner - bInner;
+  });
+
+  const chosen = [validSplines[order[0]]];
+  if (bridgeMode === "dual_curved" || (bridgeMode === "partial_ruin" && validSplines.length > 1 && rng() < 0.42)) {
+    const primary = chosen[0];
+    for (let oi = 1; oi < order.length; oi++) {
+      const cand = validSplines[order[oi]];
+      // Ensure second curved bridge clears the first in XZ or crosses at elevated deck only without touching ramps!
+      let minSep = Infinity;
+      for (let i = 0; i < cand.samples.length; i += 3) {
+        const pa = cand.samples[i];
+        const aInRamp = pa.s < cand.rampLen || pa.s > cand.arcLen - cand.rampLen;
+        for (let j2 = 0; j2 < primary.samples.length; j2 += 3) {
+          const pb = primary.samples[j2];
+          const d = Math.hypot(pa.x - pb.x, pa.z - pb.z);
+          const bInRamp = pb.s < primary.rampLen || pb.s > primary.arcLen - primary.rampLen;
+          if (aInRamp || bInRamp || Math.abs(pa.y - pb.y) < 3.5) {
+            if (d < minSep) minSep = d;
+          }
+        }
+      }
+      if (minSep >= 12.5) {
+        chosen.push(cand);
+        break;
+      }
+    }
+  }
+
+  const pierPoints = [];
   const cutters = [];
   const hedgehogSpots = [];
-  if (bridgeMode === "partial_ruin") {
-    cutters.push(
-      new NoisySphereCutter({ center: new THREE.Vector3(2.85, Y_DECK - 0.10, 3.6), radius: 3.55, noiseAmp: 0.24, stretchY: 1.05, seed: seed + 511 }),
-      new NoisySphereCutter({ center: new THREE.Vector3(2.85, Y_DECK - 0.10, 9.6), radius: 3.65, noiseAmp: 0.24, stretchY: 1.05, seed: seed + 523 })
-    );
-    // Dramatic tilted collapsed bridge slab + severed girder dangling down onto the road below (grounded at y=0.30!)
-    const fallenDeck = constructStrutPolyhedron([2.05, 6.75, 13.4], [2.25, 0.32, 6.2], 3.55, 0.42, [0, 1, 0], "slabConcrete", bridgeBldgId, "slab");
-    if (fallenDeck) solids.push(fallenDeck);
-    const fallenGirder = constructStrutPolyhedron([2.05, 6.05, 13.4], [2.25, 0.28, 6.6], 0.80, 0.78, [0, 1, 0], "columnConcrete", bridgeBldgId, "column");
-    if (fallenGirder) solids.push(fallenGirder);
-    // Protruding severed steel rebar/girder stubs jutting out of the broken right-lane slab faces
-    for (const [pz, dz] of [[0.8, 1.35], [12.4, -1.35]]) {
-      for (const px of [1.15, 2.05, 2.95]) {
-        const stub = constructStrutPolyhedron([px, Y_DECK - 0.18, pz], [px + (px - 2.0) * 0.08, Y_DECK - 0.42, pz + dz], 0.10, 0.10, [0, 1, 0], "mullionMetal", bridgeBldgId, "mullion");
-        if (stub) { stub.bridgeProtect = true; solids.push(stub); }
+  let focusCam = null;
+
+  const ptAt = (s, u, v) => [s.x + s.rx * u, v, s.z + s.rz * u];
+  const makeStationQuads = (s) => {
+    const yTop = s.y;
+    const yBot = yTop - deckT;
+    const yGird = Math.max(Y_ROAD - 0.12, yBot - s.girderH);
+    const yBarTop = yTop + 0.88;
+    return {
+      laneL:    [ptAt(s, -3.52, yBot), ptAt(s, -0.05, yBot), ptAt(s, -0.05, yTop), ptAt(s, -3.52, yTop)],
+      laneR:    [ptAt(s,  0.05, yBot), ptAt(s,  3.52, yBot), ptAt(s,  3.52, yTop), ptAt(s,  0.05, yTop)],
+      stripeY:  [ptAt(s, -0.09, yTop), ptAt(s,  0.09, yTop), ptAt(s,  0.09, yTop + 0.024), ptAt(s, -0.09, yTop + 0.024)],
+      stripeWL: [ptAt(s, -3.38, yTop), ptAt(s, -3.26, yTop), ptAt(s, -3.26, yTop + 0.024), ptAt(s, -3.38, yTop + 0.024)],
+      stripeWR: [ptAt(s,  3.26, yTop), ptAt(s,  3.38, yTop), ptAt(s,  3.38, yTop + 0.024), ptAt(s,  3.26, yTop + 0.024)],
+      // Sloped F-shape vehicular concrete Jersey crash barriers (ZERO pedestrian rails!)
+      barL:     [ptAt(s, -3.90, yBot), ptAt(s, -3.50, yTop), ptAt(s, -3.66, yBarTop), ptAt(s, -3.90, yBarTop)],
+      barR:     [ptAt(s,  3.50, yTop), ptAt(s,  3.90, yBot), ptAt(s,  3.90, yBarTop), ptAt(s,  3.66, yBarTop)],
+      // Haunched prestressed concrete box girder soffits
+      girdL:    [ptAt(s, -2.35, yGird), ptAt(s, -0.06, yGird), ptAt(s, -0.06, yBot), ptAt(s, -2.75, yBot)],
+      girdR:    [ptAt(s,  0.06, yGird), ptAt(s,  2.35, yGird), ptAt(s,  2.75, yBot), ptAt(s,  0.06, yBot)],
+      // Solid closed sloped embankment core under low-clearance ramp ends (seamless ground contact, ZERO hollow gap!)
+      embFull:  [ptAt(s, -3.88, Y_ROAD - 0.14), ptAt(s,  3.88, Y_ROAD - 0.14), ptAt(s,  3.88, yBot), ptAt(s, -3.88, yBot)]
+    };
+  };
+
+  for (let bi = 0; bi < chosen.length; bi++) {
+    const br = chosen[bi];
+    const samples = br.samples;
+    const isPrimaryFractured = (bridgeMode === "partial_ruin" || bridgeMode === "dual_curved") && bi === 0;
+    const frames = samples.map(makeStationQuads);
+
+    // 1. Loft smooth shared-vertex continuous curved bridge solids across all N stations
+    for (let i = 0; i < samples.length - 1; i++) {
+      const a = frames[i], b = frames[i + 1];
+      solids.push(constructLoftedQuadCell(a.laneL, b.laneL, "roadAsphalt", bridgeBldgId, "slab", true));
+      solids.push(constructLoftedQuadCell(a.laneR, b.laneR, "roadAsphalt", bridgeBldgId, "slab", false));
+      solids.push(constructLoftedQuadCell(a.stripeY,  b.stripeY,  "highwayYellow", bridgeBldgId, "mullion", true));
+      solids.push(constructLoftedQuadCell(a.stripeWL, b.stripeWL, "highwayWhite",  bridgeBldgId, "mullion", true));
+      solids.push(constructLoftedQuadCell(a.stripeWR, b.stripeWR, "highwayWhite",  bridgeBldgId, "mullion", false));
+      solids.push(constructLoftedQuadCell(a.barL,  b.barL,  "facadeConcrete", bridgeBldgId, "facade", true));
+      solids.push(constructLoftedQuadCell(a.barR,  b.barR,  "facadeConcrete", bridgeBldgId, "facade", false));
+      solids.push(constructLoftedQuadCell(a.girdL, b.girdL, "columnConcrete", bridgeBldgId, "column", true));
+      solids.push(constructLoftedQuadCell(a.girdR, b.girdR, "columnConcrete", bridgeBldgId, "column", false));
+      // Solid sloped concrete approach embankment capped cleanly at abutment height y <= 3.6m
+      if (samples[i].y < Y_ROAD + 3.6 && samples[i + 1].y < Y_ROAD + 3.6) {
+        solids.push(constructLoftedQuadCell(a.embFull, b.embFull, "facadeConcrete", bridgeBldgId, "facade", true));
       }
     }
 
-    // Czech Hedgehogs guarding the right carriageway approaches just before the broken collapse
-    hedgehogSpots.push(
-      { x: 1.35, z: -2.6, y: Y_DECK, yaw: 0.35 },
-      { x: 2.85, z: -3.2, y: Y_DECK, yaw: -0.40 },
-      { x: 1.35, z: 16.4, y: Y_DECK, yaw: 0.25 },
-      { x: 2.85, z: 17.0, y: Y_DECK, yaw: -0.30 }
-    );
+    // 2. Flush Asphalt Approach Tie-In Aprons at BOTH ends (smooth Y_TOUCH touchdown on outer terrace, ZERO buried lip!)
+    for (const [endPt, dir] of [[samples[0], -1], [samples[samples.length - 1], 1]]) {
+      const apYaw = Math.atan2(endPt.tx * dir, endPt.tz * dir);
+      const ax = endPt.x + endPt.tx * dir * 3.2;
+      const az = endPt.z + endPt.tz * dir * 3.2;
+      solids.push(constructBoxPolyhedron(ax, Y_TOUCH - 0.14, az, 7.60, 0.30, 6.80, "roadAsphalt", -1, "ground", apYaw));
+    }
+
+    // 3. Off-Road Viaduct Piers & Straddle Portal Bents (ZERO columns in traffic lanes or driveways!)
+    let nextPierS = br.rampLen * 0.85;
+    const pierStep = 24.0;
+    for (let i = 4; i < samples.length - 4; i++) {
+      const st = samples[i];
+      if (st.s < nextPierS || st.s > br.arcLen - br.rampLen * 0.85) continue;
+      if (st.y < Y_ROAD + 4.2) continue;
+      const yCapTop = st.y - deckT - st.girderH + 0.04;
+      const colYaw = Math.atan2(st.tx, st.tz);
+      if (isOffRoadSpot(st.x, st.z, 1.6)) {
+        // Single central cylindrical/chamfered pier + flared hammerhead cap
+        pierPoints.push([st.x, st.z]);
+        solids.push(constructBoxPolyhedron(st.x, 0.18, st.z, 1.75, 0.36, 1.75, "slabConcrete", bridgeBldgId, "plinth", colYaw));
+        solids.push(constructBoxPolyhedron(st.x, (yCapTop - 0.68) * 0.5, st.z, 1.08, yCapTop - 0.68, 1.18, "columnConcrete", bridgeBldgId, "column", colYaw));
+        solids.push(constructBoxPolyhedron(st.x, yCapTop - 0.36, st.z, 6.20, 0.72, 1.16, "columnConcrete", bridgeBldgId, "column", colYaw));
+        nextPierS = st.s + pierStep;
+      } else {
+        // Road underneath! Try placing a Straddle Portal Bent with twin columns on left & right off-road shoulders/sidewalks!
+        let offL = null, offR = null;
+        for (const off of [5.4, 6.2, 7.2, 8.4, 9.6]) {
+          if (offL === null && isOffRoadSpot(st.x - st.rx * off, st.z - st.rz * off, 1.4)) offL = off;
+          if (offR === null && isOffRoadSpot(st.x + st.rx * off, st.z + st.rz * off, 1.4)) offR = off;
+        }
+        if (offL !== null && offR !== null) {
+          const lx = st.x - st.rx * offL, lz = st.z - st.rz * offL;
+          const rxp = st.x + st.rx * offR, rzp = st.z + st.rz * offR;
+          pierPoints.push([lx, lz], [rxp, rzp]);
+          const hCol = yCapTop + 0.02;
+          solids.push(constructBoxPolyhedron(lx,  hCol * 0.5, lz,  1.06, hCol, 1.12, "columnConcrete", bridgeBldgId, "column", colYaw));
+          solids.push(constructBoxPolyhedron(rxp, hCol * 0.5, rzp, 1.06, hCol, 1.12, "columnConcrete", bridgeBldgId, "column", colYaw));
+          const spanBeam = constructStrutPolyhedron([lx, yCapTop - 0.34, lz], [rxp, yCapTop - 0.34, rzp], 1.10, 0.72, [0, 1, 0], "columnConcrete", bridgeBldgId, "column");
+          if (spanBeam) solids.push(spanBeam);
+          nextPierS = st.s + pierStep;
+        }
+      }
+    }
+
+    // 4. Partial Half-Width Fracture on Primary Curved Bridge (Right Lane Collapses, Left Lane Stays Drivable!)
+    const midIdx = Math.round(samples.length * 0.50);
+    const stMid = samples[midIdx];
+    if (isPrimaryFractured) {
+      // Find a clean elevated viaduct station (~44..56% along curve) for the half-width blast collapse
+      let cutIdx = midIdx;
+      for (let idx = Math.round(samples.length * 0.42); idx <= Math.round(samples.length * 0.58); idx++) {
+        if (samples[idx].y >= Y_DECK - 0.2) { cutIdx = idx; break; }
+      }
+      const stA = samples[Math.max(8, cutIdx - 2)];
+      const stB = samples[Math.min(samples.length - 9, cutIdx + 2)];
+      const stPre = samples[Math.max(4, cutIdx - 5)];
+      const stPost = samples[Math.min(samples.length - 5, cutIdx + 5)];
+      const stEdgeA = samples[Math.max(6, cutIdx - 3)];
+      const stEdgeB = samples[Math.min(samples.length - 7, cutIdx + 3)];
+
+      cutters.push(
+        new NoisySphereCutter({ center: new THREE.Vector3(stA.x + stA.rx * 2.45, stA.y - 0.15, stA.z + stA.rz * 2.45), radius: 3.55, noiseAmp: 0.24, stretchY: 1.05, seed: seed + 511 }),
+        new NoisySphereCutter({ center: new THREE.Vector3(stB.x + stB.rx * 2.45, stB.y - 0.15, stB.z + stB.rz * 2.45), radius: 3.65, noiseAmp: 0.24, stretchY: 1.05, seed: seed + 523 })
+      );
+
+      // Collapsed tilted concrete deck slab resting cleanly onto ground below
+      const fallenTop = [stEdgeB.x + stEdgeB.rx * 2.0, stEdgeB.y - 1.15, stEdgeB.z + stEdgeB.rz * 2.0];
+      const fallenBot = [stA.x + stA.rx * 2.15, Y_ROAD + 0.24, stA.z + stA.rz * 2.15];
+      const fallenDeck = constructStrutPolyhedron(fallenTop, fallenBot, 3.45, 0.40, [0, 1, 0], "roadAsphalt", bridgeBldgId, "slab");
+      if (fallenDeck) solids.push(fallenDeck);
+      const fallenGirder = constructStrutPolyhedron([fallenTop[0], fallenTop[1] - 0.65, fallenTop[2]], [fallenBot[0], Y_ROAD + 0.20, fallenBot[2]], 0.85, 0.72, [0, 1, 0], "columnConcrete", bridgeBldgId, "column");
+      if (fallenGirder) solids.push(fallenGirder);
+
+      // Severed steel rebar stubs jutting out of both broken right-lane curve edges
+      for (const [eSt, sgnT] of [[stEdgeA, 1], [stEdgeB, -1]]) {
+        for (const ru of [1.15, 2.05, 2.95]) {
+          const p0 = [eSt.x + eSt.rx * ru, eSt.y - 0.18, eSt.z + eSt.rz * ru];
+          const p1 = [p0[0] + eSt.tx * sgnT * 1.35, eSt.y - 0.44, p0[2] + eSt.tz * sgnT * 1.35];
+          const stub = constructStrutPolyhedron(p0, p1, 0.10, 0.10, [0, 1, 0], "mullionMetal", bridgeBldgId, "mullion");
+          if (stub) { stub.bridgeProtect = true; solids.push(stub); }
+        }
+      }
+
+      // Vehicular Czech Hedgehogs blocking the collapsed right carriageway lane before & after the break
+      const yawPre  = Math.atan2(stPre.tz, stPre.tx);
+      const yawPost = Math.atan2(stPost.tz, stPost.tx);
+      hedgehogSpots.push(
+        { x: stPre.x  + stPre.rx  * 1.35, z: stPre.z  + stPre.rz  * 1.35, y: stPre.y,  yaw: yawPre + 0.30 },
+        { x: stPre.x  + stPre.rx  * 2.75, z: stPre.z  + stPre.rz  * 2.75, y: stPre.y,  yaw: yawPre - 0.35 },
+        { x: stPost.x + stPost.rx * 1.35, z: stPost.z + stPost.rz * 1.35, y: stPost.y, yaw: yawPost + 0.25 },
+        { x: stPost.x + stPost.rx * 2.75, z: stPost.z + stPost.rz * 2.75, y: stPost.y, yaw: yawPost - 0.35 }
+      );
+
+      // Find an unobstructed oblique aerial/corridor camera view framing the curved bridge & fracture
+      const stLook = samples[cutIdx];
+      let camPos = [stLook.x + stLook.rx * 20 - stLook.tx * 24, stLook.y + 11.5, stLook.z + stLook.rz * 20 - stLook.tz * 24];
+      for (const [offR, offT, hCam] of [[18, -22, 11.5], [-18, -22, 11.5], [10, -28, 13.0], [-10, -28, 13.0], [0, -30, 14.5]]) {
+        const cx = stLook.x + stLook.rx * offR + stLook.tx * offT;
+        const cz = stLook.z + stLook.rz * offR + stLook.tz * offT;
+        if (buildingMeta.every(b => distPointToOBBXZ(cx, cz, b) >= 2.2)) {
+          camPos = [cx, stLook.y + hCam, cz];
+          break;
+        }
+      }
+      focusCam = { pos: camPos, target: [stLook.x, stLook.y - 0.6, stLook.z] };
+    } else if (!focusCam) {
+      focusCam = {
+        pos: [stMid.x + stMid.rx * 14 - stMid.tx * 24, stMid.y + 12.0, stMid.z + stMid.rz * 14 - stMid.tz * 24],
+        target: [stMid.x, stMid.y - 0.5, stMid.z]
+      };
+    }
   }
 
-  return { solids, pierPoints, cutters, hedgehogSpots, deckY: Y_DECK };
+  return { solids, pierPoints, cutters, hedgehogSpots, deckY: Y_DECK, bridgeCount: chosen.length, focusCam };
 }
 
 function constructStreetBuildings(presetMode, seed, layoutPref = "auto", crackIntensity = 1.0, bridgeMode = "partial_ruin", parkingMode = "eligible") {
@@ -4406,8 +4640,8 @@ function constructStreetBuildings(presetMode, seed, layoutPref = "auto", crackIn
   const roadBuilt = constructCityRoadNetworkSolids(metaOut, network, seed, crackIntensity);
   solids.push(...roadBuilt.solids);
 
-  // STEP 4: Elevated Overpass Bridge with Partial Half-Width Fracture!
-  const bridgeInfo = buildOverpassBridgeSolids(network, roadBuilt.drainageDetails, bridgeMode, seed);
+  // STEP 4: Automatic Seed-Randomized Curved Highway Bridge(s) with Partial Half-Width Fracture!
+  const bridgeInfo = buildOverpassBridgeSolids(network, roadBuilt.drainageDetails, bridgeMode, seed, metaOut);
   if (bridgeInfo) {
     solids.push(...bridgeInfo.solids);
     network.bridgeInfo = bridgeInfo;
@@ -7167,7 +7401,11 @@ document.getElementById("camButtons").addEventListener("click", (e) => {
   const yJunc = net?.junctions?.find(j => j.deg === 3) || net?.junctions?.[0] || { x: -56, z: 0 };
   const hubJunc = net?.junctions?.slice().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0] || { x: 0, z: 0 };
   if (p === "street")       { camera.position.set(-76, 42.0, 56.0); orbit.target.set(-4, 6.0, 0); }
-  if (p === "bridge")       { camera.position.set(6.8, 15.8, 28.5); orbit.target.set(0.5, 7.2, 6.5); }
+  if (p === "bridge") {
+    const fc = builtStreet?.bridgeInfo?.focusCam;
+    if (fc) { camera.position.set(...fc.pos); orbit.target.set(...fc.target); }
+    else    { camera.position.set(6.8, 15.8, 28.5); orbit.target.set(0.5, 7.2, 6.5); }
+  }
   if (p === "parking") {
     const pb = builtStreet?.buildingMeta?.find(b => b.parkingRampCenter);
     if (pb) {

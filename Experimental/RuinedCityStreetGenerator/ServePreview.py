@@ -1,60 +1,46 @@
-#!/usr/bin/env python3
-"""Preview HTTP server for RuinedCityStreetGenerator.html (binds 0.0.0.0)."""
+# Preview server for the 3D Ruined City Street Generator.
+# Roots the whole single-page generator (HTML + vendored ES modules) at one
+# folder so the root-relative `/vendor/three.module.min.js` import and the
+# relative `./vendor/*.mjs` imports all resolve inside this directory.
 
-import argparse
 import http.server
 import mimetypes
 import os
-import pathlib
 import socketserver
-import urllib.parse
+import sys
 
-HERE = pathlib.Path(__file__).resolve().parent
-EXPERIMENTAL_ROOT = HERE.parent
+PORT = int(os.environ.get("PORT", sys.argv[1] if len(sys.argv) > 1 else "8090"))
+ROOT = os.path.dirname(os.path.abspath(__file__))
 
 mimetypes.add_type("text/javascript", ".mjs")
 mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("model/obj", ".obj")
+mimetypes.add_type("text/plain", ".txt")
 
 
-class PreviewRequestHandler(http.server.SimpleHTTPRequestHandler):
-    def translate_path(self, raw_path: str) -> str:
-        clean = urllib.parse.unquote(raw_path.split("?", 1)[0].split("#", 1)[0])
-        if clean in ("/", "/index.html"):
-            return str(HERE / "RuinedCityStreetGenerator.html")
-        if clean.startswith("/vendor/"):
-            local_cand = HERE / clean.lstrip("/")
-            if local_cand.exists():
-                return str(local_cand)
-            return str(EXPERIMENTAL_ROOT / "DeadwoodRootCollapse" / clean.lstrip("/"))
-        return str(HERE / clean.lstrip("/"))
+class GeneratorRequestHandler(http.server.SimpleHTTPRequestHandler):
+    default_page = "RuinedCityStreetGenerator.html"
 
-    def end_headers(self) -> None:
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=ROOT, **kwargs)
+
+    def end_headers(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
-    def log_message(self, fmt: str, *args) -> None:
-        pass
+    def do_GET(self):
+        if self.path in ("/", "/index.html"):
+            self.path = "/" + self.default_page
+        super().do_GET()
 
 
-class ReusableTCPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+class ReusableTcpServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=8096)
-    args = parser.parse_args()
-
-    os.chdir(HERE)
-    with ReusableTCPServer((args.host, args.port), PreviewRequestHandler) as httpd:
-        print(
-            f"[RuinedCityStreet] Serving http://{args.host}:{args.port}/RuinedCityStreetGenerator.html",
-            flush=True,
-        )
-        httpd.serve_forever()
-
-
 if __name__ == "__main__":
-    main()
+    with ReusableTcpServer(("0.0.0.0", PORT), GeneratorRequestHandler) as server:
+        print(f"[RuinedCityStreetGenerator] Serving http://0.0.0.0:{PORT}/{GeneratorRequestHandler.default_page}", flush=True)
+        server.serve_forever()

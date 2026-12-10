@@ -607,7 +607,7 @@ const shingleTex = buildForgedShingleTextures();
 
 // Cohesive Heavy Forged-Steel & Rust Shingle Armor Material
 const matDragonShingle = new THREE.MeshStandardMaterial({
-  color: 0xd4d8dc,
+  color: 0x7c828a,
   map: shingleTex.colorTex,
   bumpMap: shingleTex.bumpTex,
   bumpScale: 0.11,
@@ -628,7 +628,7 @@ const matInnerSpine = new THREE.MeshStandardMaterial({
 const matDeepFurnaceCore = new THREE.MeshStandardMaterial({
   color: 0x1c0602,
   emissive: new THREE.Color(0xd93408),
-  emissiveIntensity: 0.85,
+  emissiveIntensity: 0.38,
   roughness: 0.65,
   metalness: 0.20
 });
@@ -859,20 +859,20 @@ const reconPlane = createTwinPropReconAircraft();
 // ============================================================================
 //
 // EXACT ANATOMICAL MATCH TO /tmp/arena-coding-uploads/611f17a857dad0cd50ea14507394659d.jpg:
-// - 10 HUGE, broad, flat-faceted angular steel shingle-plates per ring (~6.2m wide × 7.8m long!)
-//   staggered by +18 deg on alternating rings -> 100% continuous jagged armored silhouette!
+// - 10 broad pentagonal steel shards per ring (~5.3m wide × 9.2m long on the Ø20m body),
+//   staggered +18 deg on alternating rings -> continuous imbricated armor with only
+//   ~0.18m dark seams between side neighbours (tight pangolin rows like the reference!).
 // - ZERO polka dots (no spheres, no checkerboard spots!).
 // - HOW SCALES LAYER WITHOUT EVER TOUCHING:
-//   Each plate is pitched caudally (front root tucked at r = 0.84*R toward +Z head, rear pointed
-//   chevron blade flaring out to r = 1.14*R toward -Z tail!).
-//   Where Ring k's rear blade tip overhangs Ring k+1 (at z = -0.82*S_k), Ring k's underside sits
-//   at r = 1.07*R while Ring k+1's recessed front plate beneath it sits at r = 0.93*R — leaving
-//   > +1.25 METERS of physical radial air clearance underneath every overhanging scale even on tight turns!
+//   Each shard spans 1.78 ring pitches: front root tucks in at r = 0.845*R toward +Z head,
+//   rear chevron blade flares out to r = 1.15*R toward -Z tail. Ring k's blade overlaps
+//   Ring k+1's root by 0.78 pitch, its underside (r ~ 1.11*R) riding OVER Ring k+1's
+//   front plate (r = 0.845*R) -> >2.4m radial clearance beneath every overhanging scale
+//   even on tight turns.
 
 const VERTEBRAE_COUNT = 420; // ~1,960 METERS (~2.0 KM!) of colossal free-slithering Leviathan!
 const SCALES_PER_RING = 10;  // 10 massive angular folded-steel shingle plates around circumference!
 const TOTAL_SCALES = VERTEBRAE_COUNT * SCALES_PER_RING; // 4,200 massive shingle plates!
-const MAX_JOINT_BEND_RAD = 0.056; // 3.21 deg per joint -> 1,348 deg total coil capacity (~3.7 full loops!)
 
 function buildImbricatedDragonShingleGeometry() {
   // Unit cylindrical-shingle coordinates:
@@ -887,8 +887,8 @@ function buildImbricatedDragonShingleGeometry() {
   function shinglePt(uSlot, zPitch, thicknessOffset) {
     const phi = uSlot * dPhi;
     // Smooth outward shingle flare from front (+0.52) to rear tip (-0.92)
-    const tFlare = (0.52 - zPitch) / 1.44; // 0 at front root -> 1 at rear blade tip
-    const rBase = 0.845 + tFlare * 0.285 + thicknessOffset;
+    const tFlare = (0.66 - zPitch) / 1.64; // 0 at front root -> 1 at rear blade tip
+    const rBase = 0.845 + tFlare * 0.200 + thicknessOffset; // flatter shingle lift (ref hugs the body)
     return [
       rBase * Math.sin(phi),
       rBase * Math.cos(phi),
@@ -896,32 +896,33 @@ function buildImbricatedDragonShingleGeometry() {
     ];
   }
 
-  // Broad pentagonal/diamond angular armor plate (89% slot width -> crisp 11% lateral gap so side neighbors never touch!)
-  const wHalf = 0.445; // +-16.0 deg (side-to-side gap = 4.0 deg = ~0.68m!)
+  // Broad pentagonal angular armor shard (±17.5 deg of the 36-deg slot -> 1.1-deg
+  // ~0.18m dark seam between side neighbours: tight imbricated rows like the reference!)
+  const wHalf = 0.485;
 
   // Top armor surface vertices (sharp folded-steel creases!)
-  const fLeft   = shinglePt(-wHalf * 0.78,  0.50,  0.020); // 0: front-left tucked root
-  const fCenter = shinglePt( 0.00,          0.56,  0.032); // 1: front-center root ridge
-  const fRight  = shinglePt( wHalf * 0.78,  0.50,  0.020); // 2: front-right tucked root
+  const fLeft   = shinglePt(-wHalf * 0.78,  0.62,  0.020); // 0: front-left tucked root
+  const fCenter = shinglePt( 0.00,          0.66,  0.032); // 1: front-center root ridge
+  const fRight  = shinglePt( wHalf * 0.78,  0.62,  0.020); // 2: front-right tucked root
 
-  const mLeft   = shinglePt(-wHalf,        -0.16,  0.022); // 3: wide lateral wing corner (left)
-  const mSpine  = shinglePt( 0.00,         -0.18,  0.068); // 4: raised central folded-steel spine peak!
-  const mRight  = shinglePt( wHalf,        -0.16,  0.022); // 5: wide lateral wing corner (right)
+  const mLeft   = shinglePt(-wHalf,        -0.10,  0.022); // 3: wide lateral wing corner (left)
+  const mSpine  = shinglePt( 0.00,         -0.14,  0.068); // 4: raised central folded-steel spine peak!
+  const mRight  = shinglePt( wHalf,        -0.10,  0.022); // 5: wide lateral wing corner (right)
 
-  const bLeft   = shinglePt(-wHalf * 0.54, -0.62,  0.018); // 6: rear-left beveled blade edge
-  const bTip    = shinglePt( 0.00,         -0.94,  0.034); // 7: sharp overhanging rear V-point!
-  const bRight  = shinglePt( wHalf * 0.54, -0.62,  0.018); // 8: rear-right beveled blade edge
+  const bLeft   = shinglePt(-wHalf * 0.58, -0.80,  0.018); // 6: rear-left beveled blade edge
+  const bTip    = shinglePt( 0.00,         -1.10,  0.034); // 7: sharp overhanging rear V-point!
+  const bRight  = shinglePt( wHalf * 0.58, -0.80,  0.018); // 8: rear-right beveled blade edge
 
   // Thick solid steel underside perimeter (~0.048*R = ~46cm thick armor plate!)
   const THICK = -0.046;
-  const uFL  = shinglePt(-wHalf * 0.76,  0.48, THICK);
-  const uFC  = shinglePt( 0.00,          0.54, THICK);
-  const uFR  = shinglePt( wHalf * 0.76,  0.48, THICK);
-  const uML  = shinglePt(-wHalf * 0.97, -0.16, THICK);
-  const uMR  = shinglePt( wHalf * 0.97, -0.16, THICK);
-  const uBL  = shinglePt(-wHalf * 0.52, -0.60, THICK);
-  const uTip = shinglePt( 0.00,         -0.90, THICK);
-  const uBR  = shinglePt( wHalf * 0.52, -0.60, THICK);
+  const uFL  = shinglePt(-wHalf * 0.76,  0.60, THICK);
+  const uFC  = shinglePt( 0.00,          0.64, THICK);
+  const uFR  = shinglePt( wHalf * 0.76,  0.60, THICK);
+  const uML  = shinglePt(-wHalf * 0.97, -0.10, THICK);
+  const uMR  = shinglePt( wHalf * 0.97, -0.10, THICK);
+  const uBL  = shinglePt(-wHalf * 0.52, -0.70, THICK);
+  const uTip = shinglePt( 0.00,         -1.08, THICK);
+  const uBR  = shinglePt( wHalf * 0.52, -0.70, THICK);
 
   const positions = [];
   const uvs = [];
@@ -930,9 +931,9 @@ function buildImbricatedDragonShingleGeometry() {
     positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
     // Map U across plate width, V from front root (0) to rear blade tip (1)
     uvs.push(
-      a[0] * 1.4 + 0.5, (0.56 - a[2]) / 1.50,
-      b[0] * 1.4 + 0.5, (0.56 - b[2]) / 1.50,
-      c[0] * 1.4 + 0.5, (0.56 - c[2]) / 1.50
+      a[0] * 1.4 + 0.5, (0.66 - a[2]) / 1.78,
+      b[0] * 1.4 + 0.5, (0.66 - b[2]) / 1.78,
+      c[0] * 1.4 + 0.5, (0.66 - c[2]) / 1.78
     );
   }
 
@@ -986,7 +987,7 @@ shingleInstMesh.frustumCulled = false;
   for (let i = 0; i < TOTAL_SCALES; i++) {
     const h = Math.sin(i * 19.19 + 7.73) * 43758.5453;
     const f = h - Math.floor(h);
-    const v = 0.94 + f * 0.11;
+    const v = 0.84 + f * 0.32; // wider per-shard brightness spread like the reference art
     c.setRGB(v, v * 0.99, v * 0.98);
     shingleInstMesh.setColorAt(i, c);
   }
@@ -1386,6 +1387,10 @@ const wyrm = {
   aperture: 0.78,
   goalAperture: 0.78,
   aiModeState: "patrol", // patrol | lock | strike | carry | crush
+  burrowPhase: "none", // none | dive | tunnel | erupt — committed sand-burrow excursion
+  burrowTimer: 0,
+  burrowCooldown: 6.0,
+  burrowBearing: new THREE.Vector3(),
   targetSphereId: -1,
   phaseTimer: 0.4,
   cruisePhase: 0.0,
@@ -1411,28 +1416,123 @@ for (let k = 0; k < VERTEBRAE_COUNT; k++) {
   wyrm.wasUnderground.push(false);
 }
 
-// Initialize the entire ~1,960m body along a grand 3D helix-and-dune wave so from frame 1
-// giant coils span the sky, dive through dunes, and trail across the horizon!
+// Start on a long, non-self-intersecting path. Each link progresses in the
+// same direction; gentle vertical and lateral waves leave room between coils.
 {
   const headStart = new THREE.Vector3(24, 62, 18);
   wyrm.nodes.push(headStart);
   for (let k = 1; k < VERTEBRAE_COUNT; k++) {
     const rAvg = 0.5 * (wyrm.radii[k - 1] + wyrm.radii[k]);
-    const step = 0.58 * rAvg;
-    const prev = wyrm.nodes[k - 1];
-    const t = k * 0.032;
-    const dir = new THREE.Vector3(
-      -Math.cos(t * 0.72) * 0.86,
-      Math.sin(t * 1.15 - 0.5) * 0.44,
-      -Math.sin(t * 0.64) * 0.74
-    ).normalize();
-    const nextP = prev.clone().addScaledVector(dir, step);
+    const step = 0.56 * rAvg;
+    const t = k * 0.012;
+    const dir = new THREE.Vector3(-0.94, -0.12 + 0.16 * Math.sin(t),
+                                  -0.28 + 0.22 * Math.sin(t * 0.7)).normalize();
+    const nextP = wyrm.nodes[k - 1].clone().addScaledVector(dir, step);
     wyrm.nodes.push(nextP);
-    wyrm.wasUnderground[k] = (nextP.y < duneElevation(nextP.x, nextP.z));
+    wyrm.wasUnderground[k] = nextP.y < duneElevation(nextP.x, nextP.z);
   }
   wyrm.headForward.subVectors(wyrm.nodes[0], wyrm.nodes[1]).normalize();
   wyrm.smoothSteerDir.copy(wyrm.headForward);
 }
+
+// ---- HEAD-TRAIL PATH BUFFER: the spine rides the exact path the head carved ----
+// The head records its flight path as it moves; every vertebra is pinned to that
+// carved path at its own arc distance behind the head. The body therefore follows
+// the head linearly (true snake trail) — zero independent joint wandering, zero
+// angle snapping — and ground crossings replay the head's own entry/exit trajectory.
+const TRAIL_CAPACITY = 8192; // ring buffer of path samples (multi-km of history)
+const TRAIL_PUSH_STEP = 0.25; // minimum head travel between path samples (exact positions, no grid snapping)
+const trailX = new Float32Array(TRAIL_CAPACITY);
+const trailY = new Float32Array(TRAIL_CAPACITY);
+const trailZ = new Float32Array(TRAIL_CAPACITY);
+const trailS = new Float32Array(TRAIL_CAPACITY); // absolute arc length of each sample
+const trailR = new Float32Array(TRAIL_CAPACITY); // body radius at the moment the sample was carved
+let trailCount = 0;
+let trailNewest = 0;
+let trailArc = 0; // arc length of the newest sample (= head)
+let trailLastX = 0, trailLastY = 0, trailLastZ = 0;
+
+function trailNextIdx(i) { return (i + 1) % TRAIL_CAPACITY; }
+function trailPrevIdx(i) { return (i + TRAIL_CAPACITY - 1) % TRAIL_CAPACITY; }
+function trailIdxFromNewest(off) { return (trailNewest - off + TRAIL_CAPACITY) % TRAIL_CAPACITY; }
+function trailOldestIdx() { return trailIdxFromNewest(trailCount - 1); }
+
+function seedHeadTrailFromSpine() {
+  // Historical path runs tail -> head: nodes[VERTEBRAE_COUNT-1] is the oldest sample.
+  trailCount = 0;
+  trailNewest = TRAIL_CAPACITY - 1;
+  trailArc = 0;
+  let s = 0;
+  for (let i = VERTEBRAE_COUNT - 1; i >= 0; i--) {
+    trailNewest = trailNextIdx(trailNewest);
+    trailCount++;
+    const p = wyrm.nodes[i];
+    trailX[trailNewest] = p.x; trailY[trailNewest] = p.y; trailZ[trailNewest] = p.z;
+    trailS[trailNewest] = s;
+    trailR[trailNewest] = wyrm.radii[i];
+    if (i > 0) s += p.distanceTo(wyrm.nodes[i - 1]);
+  }
+  trailArc = s;
+  const head = wyrm.nodes[0];
+  trailLastX = head.x; trailLastY = head.y; trailLastZ = head.z;
+  wyrm.nodeTrailIdx = new Int32Array(VERTEBRAE_COUNT);
+  for (let k = 0; k < VERTEBRAE_COUNT; k++) wyrm.nodeTrailIdx[k] = trailIdxFromNewest(k);
+}
+
+function pushHeadTrailPoint(px, py, pz) {
+  // Record the EXACT head position (never snapped to a grid): node 0 stays the
+  // true head and the path advances at true speed with no quantization stutter.
+  const dx = px - trailLastX, dy = py - trailLastY, dz = pz - trailLastZ;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (d < TRAIL_PUSH_STEP) return;
+  trailNewest = trailNextIdx(trailNewest);
+  if (trailCount < TRAIL_CAPACITY) trailCount++;
+  trailX[trailNewest] = px; trailY[trailNewest] = py; trailZ[trailNewest] = pz;
+  trailR[trailNewest] = wyrm.radii[0];
+  trailArc += d;
+  trailS[trailNewest] = trailArc;
+  trailLastX = px; trailLastY = py; trailLastZ = pz;
+}
+
+function sampleTrailAtArc(arcTarget, nodeK, outVec) {
+  let idx = wyrm.nodeTrailIdx[nodeK];
+  let guard = 0;
+  while (idx !== trailNewest && trailS[trailNextIdx(idx)] <= arcTarget && guard++ < TRAIL_CAPACITY) {
+    idx = trailNextIdx(idx);
+  }
+  const oldest = trailOldestIdx();
+  while (idx !== oldest && trailS[idx] > arcTarget && guard++ < TRAIL_CAPACITY) {
+    idx = trailPrevIdx(idx);
+  }
+  wyrm.nodeTrailIdx[nodeK] = idx;
+  if (arcTarget >= trailArc || idx === trailNewest) {
+    outVec.set(trailX[trailNewest], trailY[trailNewest], trailZ[trailNewest]);
+    return;
+  }
+  if (trailS[idx] > arcTarget) {
+    // Target lies beyond the retained history: extrapolate straight along the oldest stretch.
+    const nxt = trailNextIdx(idx);
+    const seg = trailS[nxt] - trailS[idx];
+    const back = trailS[idx] - arcTarget;
+    if (seg > 1e-6) {
+      const ux = (trailX[idx] - trailX[nxt]) / seg, uy = (trailY[idx] - trailY[nxt]) / seg, uz = (trailZ[idx] - trailZ[nxt]) / seg;
+      outVec.set(trailX[idx] + ux * back, trailY[idx] + uy * back, trailZ[idx] + uz * back);
+    } else {
+      outVec.set(trailX[idx], trailY[idx], trailZ[idx]);
+    }
+    return;
+  }
+  const nxt = trailNextIdx(idx);
+  const s0 = trailS[idx], s1 = trailS[nxt];
+  const f = (s1 - s0) > 1e-6 ? (arcTarget - s0) / (s1 - s0) : 0;
+  outVec.set(
+    trailX[idx] + (trailX[nxt] - trailX[idx]) * f,
+    trailY[idx] + (trailY[nxt] - trailY[idx]) * f,
+    trailZ[idx] + (trailZ[nxt] - trailZ[idx]) * f
+  );
+}
+
+seedHeadTrailFromSpine();
 
 function clampDirectionToCone(candidateDir, axisDir, maxAngleRad, outVec) {
   const dot = Math.max(-1, Math.min(1, candidateDir.dot(axisDir)));
@@ -1597,7 +1697,7 @@ function deployPriorityTargetSphere(worldPos) {
   chosen.group.visible = true;
 
   if (simConfig.mode === "hunt_snap" || simConfig.mode === "hunt_hurl") {
-    if (wyrm.aiModeState === "patrol" || wyrm.aiModeState === "lock") {
+    if (wyrm.burrowPhase === "none" && (wyrm.aiModeState === "patrol" || wyrm.aiModeState === "lock")) {
       if (wyrm.targetSphereId >= 0 && testSpheres[wyrm.targetSphereId]) {
         testSpheres[wyrm.targetSphereId].phase = "free";
       }
@@ -1610,6 +1710,7 @@ function deployPriorityTargetSphere(worldPos) {
 }
 
 function forceSnapNow() {
+  if (wyrm.burrowPhase !== "none") return;
   if (wyrm.targetSphereId >= 0) {
     const sp = testSpheres[wyrm.targetSphereId];
     if (sp && (sp.phase === "grabbed" || sp.phase === "locked")) {
@@ -1643,6 +1744,8 @@ const camRig = {
   goalDist: 138.0,
   goalTarget: new THREE.Vector3(10, 56, 10),
   dragging: false,
+  burrowViewHeld: false,
+  burrowViewTarget: new THREE.Vector3(),
   downX: 0, downY: 0, prevX: 0, prevY: 0
 };
 
@@ -1942,6 +2045,49 @@ function updateSpheresAndPlumes(dt) {
   }
 }
 
+function updateBurrowExcursion(dt, headPos, groundAtHead, goalDir) {
+  // A complete excursion owns the heading until the head has emerged. Its
+  // hidden duration and bearing vary independently of the normal hunt cycle.
+  wyrm.burrowCooldown -= dt;
+  if (wyrm.burrowPhase === "none") {
+    if (simConfig.mode !== "manual" && wyrm.burrowCooldown <= 0 &&
+        (wyrm.aiModeState === "patrol" || simConfig.mode === "free_coil") &&
+        headPos.y > groundAtHead + 13 && Math.random() < dt * 0.35) {
+      const yaw = (Math.random() - 0.5) * 1.2;
+      wyrm.burrowBearing.copy(wyrm.headForward).applyAxisAngle(worldUp, yaw);
+      wyrm.burrowBearing.y = 0;
+      wyrm.burrowBearing.normalize();
+      wyrm.burrowPhase = "dive";
+      wyrm.burrowTimer = 0;
+    } else return "";
+  }
+
+  const depth = headPos.y - groundAtHead;
+  if (wyrm.burrowPhase === "dive" && depth < -26) {
+    wyrm.burrowPhase = "tunnel";
+    wyrm.burrowTimer = 2.5 + Math.random() * 4;
+  } else if (wyrm.burrowPhase === "tunnel") {
+    wyrm.burrowTimer -= dt;
+    if (wyrm.burrowTimer <= 0) wyrm.burrowPhase = "erupt";
+  } else if (wyrm.burrowPhase === "erupt" && depth > 18) {
+    wyrm.burrowPhase = "none";
+    wyrm.burrowCooldown = 4 + Math.random() * 4;
+    return "";
+  }
+
+  // Directional goals cannot be overshot like fixed waypoints. A terrain-aware
+  // tunnel follows the sand at depth, then climbs until fully above the dunes.
+  goalDir.copy(wyrm.burrowBearing);
+  if (wyrm.burrowPhase === "dive") goalDir.y = -0.60;
+  else if (wyrm.burrowPhase === "erupt") goalDir.y = 0.60;
+  else {
+    const ahead = duneElevation(headPos.x + goalDir.x * 70, headPos.z + goalDir.z * 70);
+    goalDir.y = Math.max(-0.32, Math.min(0.32, (ahead - 32 - headPos.y) / 70));
+  }
+  goalDir.normalize();
+  return wyrm.burrowPhase === "dive" ? "Diving Into Sand!" : "Beneath Sand";
+}
+
 function updateFreeColossusLeviathan(dt) {
   wyrm.cruisePhase += dt * 0.28;
   wyrm.phaseTimer -= dt;
@@ -1980,7 +2126,7 @@ function updateFreeColossusLeviathan(dt) {
       headRig.eyeRingMat.emissive.setHex(0xff7714);
       statusLabel = "Scanning";
 
-      if (wyrm.phaseTimer <= 0) {
+      if (wyrm.phaseTimer <= 0 && wyrm.burrowPhase === "none" && wyrm.burrowCooldown > 2) {
         let bestSp = null;
         let bestScore = Infinity;
         for (const sp of testSpheres) {
@@ -2131,22 +2277,110 @@ function updateFreeColossusLeviathan(dt) {
     }
   }
 
-  // Keep subterranean burrows shallow enough (-18m floor) that the Leviathan always erupts back out dramatically!
+  // GROUND LAW: what is in the ground can only move in the direction it enters /
+  // exits with — buried head tunnels along a grazing pitch band (±~17°), so the
+  // 2 km trail never punches vertically through dunes or pops out at wild angles.
   const groundAtHead = duneElevation(headPos.x, headPos.z);
-  if (headPos.y < groundAtHead - 16.0) {
-    rawGoalDir.y = Math.max(rawGoalDir.y, 0.48);
+
+  // Committed burrow excursions own ALL sand contact (dive -> tunnel -> erupt,
+  // randomized bearing / depth / run / linger). Everything else stays clear of
+  // the surface, so the body NEVER bobs in and out of the ground uncommitted.
+  const burrowLabel = updateBurrowExcursion(dt, headPos, groundAtHead, rawGoalDir);
+  if (burrowLabel) statusLabel = burrowLabel;
+
+  if (wyrm.burrowPhase === "none") {
+    // Surface guard: begin climbing early above the terrain
+    // measured 55 m ahead along the heading — a rising dune under a level head
+    // would otherwise carve an uncommitted crossing (illegal pop-through).
+    const gAhead = duneElevation(
+      headPos.x + wyrm.headForward.x * 55,
+      headPos.z + wyrm.headForward.z * 55
+    );
+    if (headPos.y < gAhead + 55 && rawGoalDir.y < 0.75) {
+      rawGoalDir.y = 0.75;
+      rawGoalDir.normalize();
+    }
+  }
+
+  if (headPos.y < groundAtHead) {
+    rawGoalDir.y = Math.max(-0.32, Math.min(0.30, rawGoalDir.y));
     rawGoalDir.normalize();
+    if (headPos.y < groundAtHead - 55.0) {
+      rawGoalDir.y = Math.max(rawGoalDir.y, 0.65); // deep-floor safety: steer back toward the surface
+      rawGoalDir.normalize();
+    }
   } else if (headPos.y > 142.0) {
     rawGoalDir.y = Math.min(rawGoalDir.y, -0.32);
+    rawGoalDir.normalize();
+  }
+
+  // Own-body avoidance: bend around the occupied path ahead of the head
+  // so the head never drives the fresh trail through an existing coil.
+  {
+    let repX = 0, repY = 0, repZ = 0, repW = 0;
+    for (let off = 0; off < trailCount; off++) {
+      const idx = trailIdxFromNewest(off);
+      const age = trailArc - trailS[idx];
+      if (age < 80.0) continue; // ignore the neck immediately behind the head
+      if (age > 2100.0 * Math.max(1, simConfig.scaleGap)) break; // do not avoid path the tail has already left
+      const rx = trailX[idx] - headPos.x, ry = trailY[idx] - headPos.y, rz = trailZ[idx] - headPos.z;
+      const t = rx * rawGoalDir.x + ry * rawGoalDir.y + rz * rawGoalDir.z;
+      if (t < 14.0 || t > 140.0) continue; // probe 14..140 m down the intended heading
+      const ox = trailX[idx] - (headPos.x + rawGoalDir.x * t);
+      const oy = trailY[idx] - (headPos.y + rawGoalDir.y * t);
+      const oz = trailZ[idx] - (headPos.z + rawGoalDir.z * t);
+      const lat2 = ox * ox + oy * oy + oz * oz;
+      const reach = (9.8 + trailR[idx]) * 2.2;
+      if (lat2 >= reach * reach) continue;
+      const lat = Math.sqrt(Math.max(lat2, 1e-6));
+      const w = (reach - lat) / reach;
+      repX -= (ox / lat) * w; repY -= (oy / lat) * w; repZ -= (oz / lat) * w;
+      repW += w;
+    }
+    if (repW > 0) {
+      const strength = Math.min(0.9, repW * 0.55);
+      rawGoalDir.x += (repX / Math.max(repW, 1e-4)) * strength;
+      rawGoalDir.y += (repY / Math.max(repW, 1e-4)) * strength;
+      rawGoalDir.z += (repZ / Math.max(repW, 1e-4)) * strength;
+      rawGoalDir.normalize();
+    }
+  }
+
+  // GROUND LAW re-assert AFTER avoidance: the repulsion term may not steepen a
+  // buried heading — a buried stretch travels only along its tunnel pitch.
+  if (headPos.y < groundAtHead) {
+    rawGoalDir.y = Math.max(-0.30, Math.min(0.30, rawGoalDir.y));
     rawGoalDir.normalize();
   }
 
   // 2nd-Order Smooth Velocity & Angular Steering (eliminates all snappiness!)
   wyrm.currentSpeed += (goalSpeed - wyrm.currentSpeed) * (1.0 - Math.exp(-dt * 3.2));
   wyrm.smoothSteerDir.lerp(rawGoalDir, 1.0 - Math.exp(-dt * steerResponsiveness)).normalize();
-  clampDirectionToCone(wyrm.smoothSteerDir, wyrm.headForward, maxTurnRate * dt, wyrm.headForward);
+  // A broad turning radius prevents tight U-turns inside the body's width.
+  clampDirectionToCone(wyrm.smoothSteerDir, wyrm.headForward, Math.min(maxTurnRate, 0.55) * dt, wyrm.headForward);
 
-  wyrm.nodes[0].addScaledVector(wyrm.headForward, wyrm.currentSpeed * dt);
+  // Last line of defense: do not carve a new path through an occupied stretch.
+  // The broad phase tests every recorded segment, not just sample points. The
+  // conservative clearance includes the widest armor on either section.
+  const stepDist = wyrm.currentSpeed * dt;
+  let blocked = false;
+  for (let off = 1; off < trailCount; off++) {
+    const idx = trailIdxFromNewest(off);
+    const age = trailArc - trailS[idx];
+    if (age < 80) continue;
+    if (age > 2100 * Math.max(1, simConfig.scaleGap)) break;
+    const next = trailNextIdx(idx);
+    const ax = trailX[idx], ay = trailY[idx], az = trailZ[idx];
+    const sx = trailX[next] - ax, sy = trailY[next] - ay, sz = trailZ[next] - az;
+    const px = headPos.x + wyrm.headForward.x * stepDist - ax;
+    const py = headPos.y + wyrm.headForward.y * stepDist - ay;
+    const pz = headPos.z + wyrm.headForward.z * stepDist - az;
+    const seg2 = sx*sx + sy*sy + sz*sz;
+    const t = seg2 > 1e-8 ? Math.max(0, Math.min(1, (px*sx + py*sy + pz*sz) / seg2)) : 0;
+    const dx = px - t*sx, dy = py - t*sy, dz = pz - t*sz;
+    if (dx*dx + dy*dy + dz*dz < 24*24) { blocked = true; break; }
+  }
+  if (!blocked) wyrm.nodes[0].addScaledVector(wyrm.headForward, stepDist);
 
   // Smooth hydraulic pincer response
   const jawRate = (wyrm.goalAperture < wyrm.aperture) ? 14.0 : 6.8;
@@ -2160,33 +2394,31 @@ function updateFreeColossusLeviathan(dt) {
   }
 
   // ==========================================================================
-  // SOLVE CONTINUOUS 420-SEGMENT (~2.0 KM!) FOLLOW-THE-LEADER SPINE + TAIL WAVE!
+  // FOLLOW-THE-LEADER TRAIL SPINE (420 SEGMENTS / ~2.0 KM): every vertebra is
+  // pinned to the exact path the head has already carved, at its own arc distance
+  // behind the head. Linear head-following — no independent joint wandering, no
+  // angle snapping — and buried stretches replay the head's entry/exit trajectory.
   // ==========================================================================
-  let prevBackDir = v1.copy(wyrm.headForward).negate();
+  pushHeadTrailPoint(wyrm.nodes[0].x, wyrm.nodes[0].y, wyrm.nodes[0].z);
+  // The recorded tunnel is immutable: shifting old samples makes buried body
+  // sections move sideways and creates path kinks. Avoid contacts at the head.
+
+  // The newest stored point can trail the actual head by less than the sampling
+  // threshold. Preserve that sub-sample motion rather than snapping node zero
+  // back to the last point (which stalled the wyrm at low speeds / high FPS).
+  const pendingArc = Math.hypot(wyrm.nodes[0].x - trailLastX,
+                               wyrm.nodes[0].y - trailLastY,
+                               wyrm.nodes[0].z - trailLastZ);
   let totalBodyLengthM = 0;
-
-  for (let k = 1; k < VERTEBRAE_COUNT; k++) {
-    const rAvg = 0.5 * (wyrm.radii[k - 1] + wyrm.radii[k]);
-    const linkLen = 0.56 * rAvg * simConfig.scaleGap;
-    totalBodyLengthM += linkLen;
-
-    v2.subVectors(wyrm.nodes[k], wyrm.nodes[k - 1]);
-    const d = v2.length();
-    if (d < 1e-5) v2.copy(prevBackDir);
-    else v2.multiplyScalar(1 / d);
-
-    // Gentle aerial whip-tail undulation on the trailing 140 segments ("tail wandering in the air"!)
-    if (k > 280) {
-      const tailFrac = (k - 280) / (VERTEBRAE_COUNT - 280);
-      v2.x += Math.sin(simTime * 1.35 - k * 0.08) * 0.022 * tailFrac;
-      v2.y += Math.cos(simTime * 1.05 - k * 0.07) * 0.018 * tailFrac + 0.008 * tailFrac; // gentle buoyancy keeps tail aloft!
-      v2.normalize();
+  let arcBehindHead = 0;
+  for (let k = 0; k < VERTEBRAE_COUNT; k++) {
+    if (k > 0) {
+      const rAvg = 0.5 * (wyrm.radii[k - 1] + wyrm.radii[k]);
+      const linkLen = 0.56 * rAvg * simConfig.scaleGap;
+      arcBehindHead += linkLen;
+      totalBodyLengthM += linkLen;
     }
-
-    // Hard 3.21-deg per-joint cone clamp -> guarantees overhanging shingle plates NEVER touch!
-    clampDirectionToCone(v2, prevBackDir, MAX_JOINT_BEND_RAD, v3);
-    wyrm.nodes[k].copy(wyrm.nodes[k - 1]).addScaledVector(v3, linkLen);
-    prevBackDir.copy(v3);
+    if (k > 0) sampleTrailAtArc(trailArc + pendingArc - arcBehindHead, k, wyrm.nodes[k]);
 
     // Detect live ground entry/exit along the entire 2km body -> emit erupting sand plumes!
     const gy = duneElevation(wyrm.nodes[k].x, wyrm.nodes[k].z);
@@ -2195,30 +2427,6 @@ function updateFreeColossusLeviathan(dt) {
       emitSandBreachBurst(wyrm.nodes[k].x, gy, wyrm.nodes[k].z);
     }
     wyrm.wasUnderground[k] = isUnder;
-  }
-
-  // Non-adjacent self-coil separation pass + cone re-clamp
-  for (let i = 4; i < VERTEBRAE_COUNT; i += 4) {
-    for (let j = i + 24; j < VERTEBRAE_COUNT; j += 4) {
-      v2.subVectors(wyrm.nodes[i], wyrm.nodes[j]);
-      const minSep = (wyrm.radii[i] + wyrm.radii[j]) * 1.16;
-      const dSq = v2.lengthSq();
-      if (dSq < minSep * minSep && dSq > 1e-4) {
-        const d = Math.sqrt(dSq);
-        v2.multiplyScalar(((minSep - d) * 0.35) / d);
-        wyrm.nodes[i].add(v2);
-        wyrm.nodes[j].sub(v2);
-      }
-    }
-  }
-  prevBackDir.copy(wyrm.headForward).negate();
-  for (let k = 1; k < VERTEBRAE_COUNT; k++) {
-    const rAvg = 0.5 * (wyrm.radii[k - 1] + wyrm.radii[k]);
-    const linkLen = 0.56 * rAvg * simConfig.scaleGap;
-    v2.subVectors(wyrm.nodes[k], wyrm.nodes[k - 1]).normalize();
-    clampDirectionToCone(v2, prevBackDir, MAX_JOINT_BEND_RAD, v3);
-    wyrm.nodes[k].copy(wyrm.nodes[k - 1]).addScaledVector(v3, linkLen);
-    prevBackDir.copy(v3);
   }
 
   // ==========================================================================
@@ -2266,7 +2474,7 @@ function updateFreeColossusLeviathan(dt) {
   }
 
   const liveGlow = simConfig.furnaceIntensity * furnaceSurge * (0.90 + 0.10 * Math.sin(simTime * 4.5));
-  matDeepFurnaceCore.emissiveIntensity = 0.85 * liveGlow;
+  matDeepFurnaceCore.emissiveIntensity = 0.38 * liveGlow;
   headRig.furnaceHeartMat.emissiveIntensity = 1.6 + liveGlow;
   headRig.headFurnaceLight.intensity = 4.5;
 
@@ -2306,6 +2514,11 @@ function updateFreeColossusLeviathan(dt) {
 
       v1.copy(B).multiplyScalar(cosT).addScaledVector(N, sinT).normalize();
       v2.copy(B).multiplyScalar(-sinT).addScaledVector(N, cosT).normalize();
+      // RIGHT-HANDED instance basis! The raw (v2, v1, T) basis is left-handed
+      // (v2 × v1 = −T), which poisons Quaternion.setFromRotationMatrix: plates
+      // collapsed into the spine or stacked at identity orientation.
+      // (−v2) × v1 = +T -> proper rotation, plate still seated at theta.
+      v2.negate();
 
       mRot.makeBasis(v2, v1, T);
       q1.setFromRotationMatrix(mRot);
@@ -2400,6 +2613,16 @@ function updateAircraftAtmosphereAndCamera(rawDt, dt) {
     v1.y = Math.max(duneElevation(v1.x, v1.z) + 14.0, v1.y);
     camRig.goalTarget.copy(v1);
   }
+
+  // Do not track the invisible head through the sand: hold the last surface
+  // viewpoint until it emerges, so its underground route is not telegraphed.
+  const h = wyrm.nodes[0];
+  const hiddenHead = h.y < duneElevation(h.x, h.z) - 3;
+  if (hiddenHead && (camRig.preset === "chase" || camRig.preset === "head")) {
+    if (!camRig.burrowViewHeld) camRig.burrowViewTarget.copy(camRig.target);
+    camRig.burrowViewHeld = true;
+    camRig.goalTarget.copy(camRig.burrowViewTarget);
+  } else camRig.burrowViewHeld = false;
 
   // Ultra-smooth camera damping (no jitter, no snapping!)
   const targetDamp = 1.0 - Math.exp(-rawDt * 3.4);

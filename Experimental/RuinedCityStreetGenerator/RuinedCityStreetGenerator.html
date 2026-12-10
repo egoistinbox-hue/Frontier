@@ -4298,16 +4298,16 @@ function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed, b
 
   // Wide-radius (R >= 22m) civil highway alignments spanning outer-rim ramps -> city street canyons -> outer-rim ramps
   const candidateAlignments = [
-    { wp: [[X_W, 24 + j(4)], [X_W, -crossZ], [X_E, -crossZ], [X_E, 24 + j(4)]], R: [22, 22] },
-    { wp: [[X_W, -24 + j(4)], [X_W, crossZ], [X_E, crossZ], [X_E, -24 + j(4)]], R: [22, 22] },
+    { wp: [[X_W, Z_N], [X_W, -crossZ], [X_E, -crossZ], [X_E, Z_N]], R: [22, 22] },
+    { wp: [[X_W, Z_S], [X_W,  crossZ], [X_E,  crossZ], [X_E, Z_S]], R: [22, 22] },
     { wp: [[X_W, 22], [X_W, -crossZ], [0, -crossZ], [0, Z_S], [48 + j(6), Z_S]], R: [22, 22, 22] },
     { wp: [[X_E, 22], [X_E, -crossZ], [0, -crossZ], [0, Z_S], [-48 + j(6), Z_S]], R: [22, 22, 22] },
     { wp: [[-64 + j(6), Z_N], [0, Z_N], [0, Z_S], [64 + j(6), Z_S]], R: [22, 22] },
     { wp: [[ 64 + j(6), Z_N], [0, Z_N], [0, Z_S], [-64 + j(6), Z_S]], R: [22, 22] },
     { wp: [[X_W, Z_N], [-sideX, Z_N], [-sideX, Z_S], [X_W, Z_S]], R: [22, 22] },
     { wp: [[X_E, Z_N], [ sideX, Z_N], [ sideX, Z_S], [X_E, Z_S]], R: [22, 22] },
-    { wp: [[X_W, -crossZ + 6], [X_W, Z_N], [X_E, Z_N], [X_E, -crossZ + 6]], R: [24, 24] },
-    { wp: [[X_W,  crossZ - 6], [X_W, Z_S], [X_E, Z_S], [X_E,  crossZ - 6]], R: [24, 24] }
+    { wp: [[X_W, -56], [X_W, Z_N], [X_E, Z_N], [X_E, -56]], R: [22, 22] },
+    { wp: [[X_W,  56], [X_W, Z_S], [X_E, Z_S], [X_E,  56]], R: [22, 22] }
   ];
 
   const validSplines = [];
@@ -4363,30 +4363,34 @@ function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed, b
     return aInner - bInner;
   });
 
-  const chosen = [validSplines[order[0]]];
-  if (bridgeMode === "dual_curved" || (bridgeMode === "partial_ruin" && validSplines.length > 1 && rng() < 0.42)) {
-    const primary = chosen[0];
-    for (let oi = 1; oi < order.length; oi++) {
-      const cand = validSplines[order[oi]];
-      // Ensure second curved bridge clears the first in XZ or crosses at elevated deck only without touching ramps!
-      let minSep = Infinity;
-      for (let i = 0; i < cand.samples.length; i += 3) {
-        const pa = cand.samples[i];
-        const aInRamp = pa.s < cand.rampLen || pa.s > cand.arcLen - cand.rampLen;
-        for (let j2 = 0; j2 < primary.samples.length; j2 += 3) {
-          const pb = primary.samples[j2];
-          const d = Math.hypot(pa.x - pb.x, pa.z - pb.z);
-          const bInRamp = pb.s < primary.rampLen || pb.s > primary.arcLen - primary.rampLen;
-          if (aInRamp || bInRamp || Math.abs(pa.y - pb.y) < 3.5) {
-            if (d < minSep) minSep = d;
-          }
+  const bridgesClear = (cand, primary) => {
+    let minSep = Infinity;
+    for (let i = 0; i < cand.samples.length; i += 3) {
+      const pa = cand.samples[i];
+      const aInRamp = pa.s < cand.rampLen || pa.s > cand.arcLen - cand.rampLen;
+      for (let j2 = 0; j2 < primary.samples.length; j2 += 3) {
+        const pb = primary.samples[j2];
+        const d = Math.hypot(pa.x - pb.x, pa.z - pb.z);
+        const bInRamp = pb.s < primary.rampLen || pb.s > primary.arcLen - primary.rampLen;
+        if (aInRamp || bInRamp || Math.abs(pa.y - pb.y) < 3.5) {
+          if (d < minSep) minSep = d;
         }
       }
-      if (minSep >= 12.5) {
-        chosen.push(cand);
-        break;
+    }
+    return minSep >= 12.5;
+  };
+
+  let chosen = [validSplines[order[0]]];
+  if (bridgeMode === "dual_curved" || (bridgeMode === "partial_ruin" && validSplines.length > 1 && rng() < 0.42)) {
+    let pairFound = null;
+    for (let oa = 0; oa < order.length && !pairFound; oa++) {
+      const a = validSplines[order[oa]];
+      for (let ob = oa + 1; ob < order.length; ob++) {
+        const b = validSplines[order[ob]];
+        if (bridgesClear(b, a)) { pairFound = [a, b]; break; }
       }
     }
+    if (pairFound) chosen = pairFound;
   }
 
   const pierPoints = [];
@@ -4420,7 +4424,7 @@ function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed, b
   for (let bi = 0; bi < chosen.length; bi++) {
     const br = chosen[bi];
     const samples = br.samples;
-    const isPrimaryFractured = (bridgeMode === "partial_ruin" || bridgeMode === "dual_curved") && bi === 0;
+    const isFractured = (bridgeMode === "partial_ruin" || bridgeMode === "dual_curved");
     const frames = samples.map(makeStationQuads);
 
     // 1. Loft smooth shared-vertex continuous curved bridge solids across all N stations
@@ -4449,38 +4453,53 @@ function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed, b
       solids.push(constructBoxPolyhedron(ax, Y_TOUCH - 0.14, az, 7.60, 0.30, 6.80, "roadAsphalt", -1, "ground", apYaw));
     }
 
-    // Pre-choose mid-span fracture station so piers & portal bents keep >= 14m clear of collapse zone!
+    // Pre-choose MULTIPLE well-spaced mid-span fracture stations along elevated crest so piers stay >= 12m clear!
     const midIdx = Math.round(samples.length * 0.50);
-    let cutIdx = midIdx;
-    if (isPrimaryFractured) {
-      for (let idx = Math.round(samples.length * 0.42); idx <= Math.round(samples.length * 0.58); idx++) {
-        if (samples[idx].y >= Y_DECK - 0.2) { cutIdx = idx; break; }
+    const breakIndices = [];
+    if (isFractured) {
+      let iCrest0 = -1, iCrest1 = -1;
+      for (let idx = 0; idx < samples.length; idx++) {
+        if (samples[idx].y >= Y_DECK - 0.15) {
+          if (iCrest0 < 0) iCrest0 = idx;
+          iCrest1 = idx;
+        }
+      }
+      if (iCrest1 - iCrest0 >= 22) {
+        const spanLen = samples[iCrest1].s - samples[iCrest0].s;
+        const nBreaks = (spanLen > 145 && bi === 0) ? 3 : 2;
+        const fracs = nBreaks === 3 ? [0.22, 0.50, 0.78] : [0.33, 0.67];
+        for (const f of fracs) {
+          const jitter = Math.round((rng() - 0.5) * 4);
+          const idx = Math.max(iCrest0 + 6, Math.min(iCrest1 - 6, Math.round(iCrest0 + (iCrest1 - iCrest0) * f) + jitter));
+          breakIndices.push(idx);
+        }
+      } else {
+        breakIndices.push(midIdx);
       }
     }
-    const cutS = samples[cutIdx].s;
+    const breakSList = breakIndices.map(idx => samples[idx].s);
 
-    // 3. Off-Road Viaduct Piers & Straddle Portal Bents (ZERO columns in traffic lanes, driveways, or collapse zone!)
+    // 3. Off-Road Viaduct Piers & Straddle Portal Bents (ZERO columns in traffic lanes, driveways, or collapse zones!)
     let nextPierS = br.rampLen * 0.85;
     const pierStep = 24.0;
     for (let i = 4; i < samples.length - 4; i++) {
       const st = samples[i];
       if (st.s < nextPierS || st.s > br.arcLen - br.rampLen * 0.85) continue;
       if (st.y < Y_ROAD + 4.2) continue;
-      if (isPrimaryFractured && Math.abs(st.s - cutS) < 13.5) {
-        nextPierS = cutS + 13.5;
+      const nearBreak = breakSList.find(bs => Math.abs(st.s - bs) < 12.5);
+      if (nearBreak !== undefined) {
+        nextPierS = nearBreak + 12.5;
         continue;
       }
       const yCapTop = st.y - deckT - st.girderH + 0.04;
       const colYaw = Math.atan2(st.tx, st.tz);
       if (isOffRoadSpot(st.x, st.z, 1.6)) {
-        // Single central chamfered pier + flared hammerhead cap
         pierPoints.push([st.x, st.z]);
         solids.push(constructBoxPolyhedron(st.x, 0.18, st.z, 1.75, 0.36, 1.75, "slabConcrete", bridgeBldgId, "plinth", colYaw));
         solids.push(constructBoxPolyhedron(st.x, (yCapTop - 0.68) * 0.5, st.z, 1.08, yCapTop - 0.68, 1.18, "columnConcrete", bridgeBldgId, "column", colYaw));
         solids.push(constructBoxPolyhedron(st.x, yCapTop - 0.36, st.z, 6.20, 0.72, 1.16, "columnConcrete", bridgeBldgId, "column", colYaw));
         nextPierS = st.s + pierStep;
       } else {
-        // Road underneath! Place a Straddle Portal Bent with twin columns on left & right off-road shoulders/sidewalks!
         let offL = null, offR = null;
         for (const off of [5.4, 6.2, 7.2, 8.4, 9.6]) {
           if (offL === null && isOffRoadSpot(st.x - st.rx * off, st.z - st.rz * off, 1.4)) offL = off;
@@ -4500,41 +4519,46 @@ function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed, b
       }
     }
 
-    // 4. Partial Half-Width Fracture on Primary Curved Bridge (Right Lane Collapses, Left Lane Stays 100% Clear & Drivable!)
+    // 4. Multiple Half-Width Collapse Zones (Right Lane Fractures at 2-3 points; Left Lane Stays 100% Clear & Drivable!)
     const stMid = samples[midIdx];
-    if (isPrimaryFractured) {
-      const stA = samples[Math.max(8, cutIdx - 1)];
-      const stB = samples[Math.min(samples.length - 9, cutIdx + 1)];
-      const stPre = samples[Math.max(4, cutIdx - 5)];
-      const stPost = samples[Math.min(samples.length - 5, cutIdx + 5)];
-      const stEdgeA = samples[Math.max(6, cutIdx - 3)];
-      const stEdgeB = samples[Math.min(samples.length - 7, cutIdx + 3)];
+    if (isFractured && breakIndices.length) {
+      for (let ki = 0; ki < breakIndices.length; ki++) {
+        const cutIdx = breakIndices[ki];
+        const stA = samples[Math.max(8, cutIdx - 1)];
+        const stB = samples[Math.min(samples.length - 9, cutIdx + 1)];
+        const stEdgeA = samples[Math.max(6, cutIdx - 3)];
+        const stEdgeB = samples[Math.min(samples.length - 7, cutIdx + 3)];
 
-      // Overlapping spheres strictly on right lane (+rx * 2.80, radius 2.55 => +0.25..+5.35, one continuous break, never touching left lane!)
-      cutters.push(
-        new NoisySphereCutter({ center: new THREE.Vector3(stA.x + stA.rx * 2.80, stA.y - 0.15, stA.z + stA.rz * 2.80), radius: 2.55, noiseAmp: 0.22, stretchY: 1.05, seed: seed + 511 }),
-        new NoisySphereCutter({ center: new THREE.Vector3(stB.x + stB.rx * 2.80, stB.y - 0.15, stB.z + stB.rz * 2.80), radius: 2.55, noiseAmp: 0.22, stretchY: 1.05, seed: seed + 523 })
-      );
+        cutters.push(
+          new NoisySphereCutter({ center: new THREE.Vector3(stA.x + stA.rx * 2.80, stA.y - 0.15, stA.z + stA.rz * 2.80), radius: 2.55, noiseAmp: 0.22, stretchY: 1.05, seed: seed + 511 + bi * 31 + ki * 13 }),
+          new NoisySphereCutter({ center: new THREE.Vector3(stB.x + stB.rx * 2.80, stB.y - 0.15, stB.z + stB.rz * 2.80), radius: 2.55, noiseAmp: 0.22, stretchY: 1.05, seed: seed + 523 + bi * 37 + ki * 17 })
+        );
 
-      // Collapsed tilted concrete deck slab resting cleanly underneath broken right lane onto ground below (never piercing left lane!)
-      const fallenTop = [stEdgeB.x + stEdgeB.rx * 2.05, stEdgeB.y - 0.90, stEdgeB.z + stEdgeB.rz * 2.05];
-      const fallenBot = [stEdgeA.x + stEdgeA.rx * 2.15, Y_ROAD + 0.22, stEdgeA.z + stEdgeA.rz * 2.15];
-      const fallenDeck = constructStrutPolyhedron(fallenTop, fallenBot, 3.25, 0.36, [0, 1, 0], "roadAsphalt", bridgeBldgId, "slab");
-      if (fallenDeck) { fallenDeck.bridgeProtect = true; solids.push(fallenDeck); }
-      const fallenGirder = constructStrutPolyhedron([fallenTop[0], fallenTop[1] - 0.55, fallenTop[2]], [fallenBot[0], Y_ROAD + 0.20, fallenBot[2]], 0.80, 0.68, [0, 1, 0], "columnConcrete", bridgeBldgId, "column");
-      if (fallenGirder) { fallenGirder.bridgeProtect = true; solids.push(fallenGirder); }
+        // Alternate collapse hinge side per break for natural structural variety
+        const hingeAtB = (ki % 2 === 0);
+        const topSt = hingeAtB ? stEdgeB : stEdgeA;
+        const botSt = hingeAtB ? stEdgeA : stEdgeB;
+        const fallenTop = [topSt.x + topSt.rx * 2.05, topSt.y - 0.90, topSt.z + topSt.rz * 2.05];
+        const fallenBot = [botSt.x + botSt.rx * 2.15, Y_ROAD + 0.22, botSt.z + botSt.rz * 2.15];
+        const fallenDeck = constructStrutPolyhedron(fallenTop, fallenBot, 3.25, 0.36, [0, 1, 0], "roadAsphalt", bridgeBldgId, "slab");
+        if (fallenDeck) { fallenDeck.bridgeProtect = true; solids.push(fallenDeck); }
+        const fallenGirder = constructStrutPolyhedron([fallenTop[0], fallenTop[1] - 0.55, fallenTop[2]], [fallenBot[0], Y_ROAD + 0.20, fallenBot[2]], 0.80, 0.68, [0, 1, 0], "columnConcrete", bridgeBldgId, "column");
+        if (fallenGirder) { fallenGirder.bridgeProtect = true; solids.push(fallenGirder); }
 
-      // Severed steel rebar stubs jutting out of both broken right-lane curve edges
-      for (const [eSt, sgnT] of [[stEdgeA, 1], [stEdgeB, -1]]) {
-        for (const ru of [1.15, 2.05, 2.95]) {
-          const p0 = [eSt.x + eSt.rx * ru, eSt.y - 0.18, eSt.z + eSt.rz * ru];
-          const p1 = [p0[0] + eSt.tx * sgnT * 1.35, eSt.y - 0.44, p0[2] + eSt.tz * sgnT * 1.35];
-          const stub = constructStrutPolyhedron(p0, p1, 0.10, 0.10, [0, 1, 0], "mullionMetal", bridgeBldgId, "mullion");
-          if (stub) { stub.bridgeProtect = true; solids.push(stub); }
+        for (const [eSt, sgnT] of [[stEdgeA, 1], [stEdgeB, -1]]) {
+          for (const ru of [1.15, 2.05, 2.95]) {
+            const p0 = [eSt.x + eSt.rx * ru, eSt.y - 0.18, eSt.z + eSt.rz * ru];
+            const p1 = [p0[0] + eSt.tx * sgnT * 1.35, eSt.y - 0.44, p0[2] + eSt.tz * sgnT * 1.35];
+            const stub = constructStrutPolyhedron(p0, p1, 0.10, 0.10, [0, 1, 0], "mullionMetal", bridgeBldgId, "mullion");
+            if (stub) { stub.bridgeProtect = true; solids.push(stub); }
+          }
         }
       }
 
-      // Vehicular Czech Hedgehogs blocking the collapsed right carriageway lane before & after the break
+      // Guard outer approaches before first break & after last break (plus mid-span island if spacing >= 36m)
+      const firstIdx = breakIndices[0], lastIdx = breakIndices[breakIndices.length - 1];
+      const stPre  = samples[Math.max(4, firstIdx - 5)];
+      const stPost = samples[Math.min(samples.length - 5, lastIdx + 5)];
       const yawPre  = Math.atan2(stPre.tz, stPre.tx);
       const yawPost = Math.atan2(stPost.tz, stPost.tx);
       hedgehogSpots.push(
@@ -4544,18 +4568,30 @@ function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed, b
         { x: stPost.x + stPost.rx * 2.75, z: stPost.z + stPost.rz * 2.75, y: stPost.y, yaw: yawPost - 0.35 }
       );
 
-      // Find an unobstructed oblique aerial/corridor camera view framing the curved bridge & fracture
-      const stLook = samples[cutIdx];
-      let camPos = [stLook.x + stLook.rx * 20 - stLook.tx * 24, stLook.y + 11.5, stLook.z + stLook.rz * 20 - stLook.tz * 24];
-      for (const [offR, offT, hCam] of [[18, -22, 11.5], [-18, -22, 11.5], [10, -28, 13.0], [-10, -28, 13.0], [0, -30, 14.5]]) {
-        const cx = stLook.x + stLook.rx * offR + stLook.tx * offT;
-        const cz = stLook.z + stLook.rz * offR + stLook.tz * offT;
-        if (buildingMeta.every(b => distPointToOBBXZ(cx, cz, b) >= 2.2)) {
-          camPos = [cx, stLook.y + hCam, cz];
-          break;
+      if (bi === 0) {
+        const stLook = samples[breakIndices[0]];
+        const losClear = (cx, cy, cz, tx, ty, tz) => {
+          for (const t of [0, 0.2, 0.4, 0.6, 0.8]) {
+            const px = cx + (tx - cx) * t, py = cy + (ty - cy) * t, pz = cz + (tz - cz) * t;
+            for (const b of buildingMeta) {
+              if (py < b.totalH + 1.5 && distPointToOBBXZ(px, pz, b) < 2.4) return false;
+            }
+          }
+          return true;
+        };
+        let camPos = [stLook.x + stLook.rx * 16 - stLook.tx * 22, stLook.y + 16.0, stLook.z + stLook.rz * 16 - stLook.tz * 22];
+        const tx = stLook.x, ty = stLook.y - 0.6, tz = stLook.z;
+        for (const [offR, offT, hCam] of [
+          [12, -22, 13.5], [-12, -22, 13.5], [14, 22, 13.5], [-14, 22, 13.5],
+          [4, -24, 15.0], [-4, -24, 15.0], [0, -28, 18.0], [0, 28, 18.0], [18, -18, 24.0], [-18, -18, 24.0]
+        ]) {
+          const cx = stLook.x + stLook.rx * offR + stLook.tx * offT;
+          const cy = stLook.y + hCam;
+          const cz = stLook.z + stLook.rz * offR + stLook.tz * offT;
+          if (losClear(cx, cy, cz, tx, ty, tz)) { camPos = [cx, cy, cz]; break; }
         }
+        focusCam = { pos: camPos, target: [tx, ty, tz] };
       }
-      focusCam = { pos: camPos, target: [stLook.x, stLook.y - 0.6, stLook.z] };
     } else if (!focusCam) {
       focusCam = {
         pos: [stMid.x + stMid.rx * 14 - stMid.tx * 24, stMid.y + 12.0, stMid.z + stMid.rz * 14 - stMid.tz * 24],
@@ -5802,6 +5838,143 @@ function planCityStreetProps(metaOut, net, blockPropObstacles, outerPropEdges, s
     }
   }
 
+  // E. BUILDING-MOUNTED GIANT BILLBOARDS, LED AD SCREENS, FACADE LED STRIPS & ROOFTOP SKY SIGNS
+  const LED_PALETTE = [0x38bdf8, 0xfbbf24, 0xf43f5e, 0x34d399, 0x22d3ee];
+  for (let bi = 0; bi < metaOut.length; bi++) {
+    const b = metaOut[bi];
+    const cosY = Math.cos(b.yaw || 0), sinY = Math.sin(b.yaw || 0);
+    const toW = (lx, ly, lz) => [b.cx + lx * cosY + lz * sinY, ly, b.cz - lx * sinY + lz * cosY];
+    const ledHex = LED_PALETTE[(b.id + (seed % 5)) % LED_PALETTE.length];
+    const yPodiumTop = b.lobbyH + Math.min(b.floors, b.setbackAt) * b.floorH;
+    const spanH = yPodiumTop - b.lobbyH;
+    if (spanH < 5.5) continue;
+
+    const wallSpecs = [
+      { key: "front", lx: 0,           lz:  b.D * 0.5, ox:  sinY, oz:  cosY, wAvail: b.W },
+      { key: "east",  lx:  b.W * 0.5,  lz: 0,          ox:  cosY, oz: -sinY, wAvail: b.D },
+      { key: "west",  lx: -b.W * 0.5,  lz: 0,          ox: -cosY, oz:  sinY, wAvail: b.D },
+      { key: "back",  lx: 0,           lz: -b.D * 0.5, ox: -sinY, oz: -cosY, wAvail: b.W }
+    ];
+
+    // 1. Giant Steel-Truss Side/Front Billboard (bolted wall brackets + catwalk + gooseneck LED floodlights)
+    if ((b.id + seed) % 2 === 0 && wallSpecs[1].wAvail >= 11.0) {
+      const ws = wallSpecs[(b.id % 4 === 0) ? 1 : 2]; // East or West avenue flank wall
+      const bw = Math.min(9.6, ws.wAvail * 0.64);
+      const bh = Math.min(4.8, spanH * 0.44);
+      const yMid = b.lobbyH + Math.min(spanH * 0.52, bh * 0.5 + 2.4);
+      const pos = toW(ws.lx, yMid, ws.lz);
+      const wallYaw = Math.atan2(ws.oz, ws.ox);
+      const rx = -ws.oz, rz = ws.ox;
+      const anchors = [];
+      for (const az of [-bw * 0.36, bw * 0.36]) {
+        for (const ay of [-bh * 0.32, bh * 0.32]) {
+          anchors.push([pos[0] + rx * az, pos[1] + ay, pos[2] + rz * az]);
+        }
+      }
+      props.push({
+        type: "Bldg_GiantBillboard",
+        bldgId: b.id,
+        x: pos[0], z: pos[2], yBase: yMid, yaw: wallYaw,
+        w: bw, h: bh, adIdx: b.id * 3 + 1, damaged: true,
+        anchors
+      });
+    }
+
+    // 2. Glowing Wall-Mounted Digital LED Ad Screen (Landscape or Tall Portrait Jumbotron)
+    if (b.W >= 12.0 && ((b.id % 3) !== 1)) {
+      const isPortrait = (b.id % 2 === 1) && spanH >= 9.5;
+      const ws = isPortrait ? wallSpecs[0] : wallSpecs[(b.id % 2 === 0) ? 0 : 1];
+      const sw = isPortrait ? 3.2 : Math.min(6.8, ws.wAvail * 0.50);
+      const sh = isPortrait ? Math.min(6.8, spanH * 0.58) : Math.min(3.8, spanH * 0.38);
+      const lateralOff = isPortrait ? (b.W * 0.27 * (b.id % 4 === 1 ? 1 : -1)) : 0;
+      const yMid = b.lobbyH + Math.min(spanH * 0.52, sh * 0.5 + 1.8);
+      const lx = ws.key === "front" || ws.key === "back" ? lateralOff : ws.lx;
+      const lz = ws.key === "front" || ws.key === "back" ? ws.lz : lateralOff;
+      const pos = toW(lx, yMid, lz);
+      const wallYaw = Math.atan2(ws.oz, ws.ox);
+      const rx = -ws.oz, rz = ws.ox;
+      const anchors = [];
+      for (const az of [-sw * 0.34, sw * 0.34]) {
+        for (const ay of [-sh * 0.32, sh * 0.32]) {
+          anchors.push([pos[0] + rx * az, pos[1] + ay, pos[2] + rz * az]);
+        }
+      }
+      props.push({
+        type: "Bldg_LedAdScreen",
+        bldgId: b.id,
+        x: pos[0], z: pos[2], yBase: yMid, yaw: wallYaw,
+        w: sw, h: sh, adIdx: b.id * 5 + 2, ledHex, damaged: (b.id % 2 === 0),
+        anchors
+      });
+    }
+
+    // 3. Architectural Facade LED Lighting Strips (Lobby Cornice LED Bars + Vertical Corner LED Blades)
+    if (b.id % 4 !== 3) {
+      // Horizontal lobby cornice LED strip along front & one flank facade
+      for (const wi of [0, (b.id % 2 === 0 ? 1 : 2)]) {
+        const ws = wallSpecs[wi];
+        const barLen = Math.max(6.0, ws.wAvail - 1.4);
+        const pos = toW(ws.lx, b.lobbyH + 0.18, ws.lz);
+        const rx = -ws.oz, rz = ws.ox;
+        props.push({
+          type: "Bldg_FacadeLedAccent",
+          bldgId: b.id,
+          x: pos[0], z: pos[2], yBase: b.lobbyH + 0.18, yaw: Math.atan2(ws.oz, ws.ox),
+          len: barLen, ledHex, horizontal: true,
+          anchors: [
+            [pos[0] - rx * barLen * 0.38, pos[1], pos[2] - rz * barLen * 0.38],
+            [pos[0], pos[1], pos[2]],
+            [pos[0] + rx * barLen * 0.38, pos[1], pos[2] + rz * barLen * 0.38]
+          ]
+        });
+      }
+      // Vertical corner LED blades along front-left & front-right corner piers
+      const stripLen = Math.min(18.0, spanH - 1.2);
+      if (stripLen >= 5.0) {
+        const yStrip = b.lobbyH + 0.6 + stripLen * 0.5;
+        const frontYaw = Math.atan2(cosY, sinY);
+        for (const sx of [-1, 1]) {
+          const pCorner = toW(sx * (b.W * 0.5 - 0.38), yStrip, b.D * 0.5);
+          props.push({
+            type: "Bldg_FacadeLedAccent",
+            bldgId: b.id,
+            x: pCorner[0], z: pCorner[2], yBase: yStrip, yaw: frontYaw,
+            len: stripLen, ledHex, horizontal: false,
+            anchors: [
+              [pCorner[0], yStrip - stripLen * 0.38, pCorner[2]],
+              [pCorner[0], yStrip + stripLen * 0.38, pCorner[2]]
+            ]
+          });
+        }
+      }
+    }
+
+    // 4. Rooftop Corporate Sky-Sign on Tall Towers (anchored cleanly onto top roof slab!)
+    if (b.floors >= 7 && (b.id % 2 === 0)) {
+      const hasSetback = b.floors > b.setbackAt;
+      const rw = hasSetback ? b.W * 0.70 : b.W;
+      const rd = hasSetback ? b.D * 0.68 : b.D;
+      const rcz = hasSetback ? -(b.D - rd) * 0.35 : 0;
+      const sw = Math.min(10.6, rw * 0.76);
+      if (sw >= 6.0 && rd >= 6.0) {
+        const yRoof = b.totalH;
+        const pos = toW(0, yRoof, rcz + rd * 0.5 - 0.90);
+        const skyYaw = Math.atan2(cosY, sinY);
+        const backLeft  = toW(-sw * 0.38, yRoof, rcz + rd * 0.5 - 2.30);
+        const backRight = toW( sw * 0.38, yRoof, rcz + rd * 0.5 - 2.30);
+        const frontLeft = toW(-sw * 0.38, yRoof, rcz + rd * 0.5 - 0.90);
+        const frontRight= toW( sw * 0.38, yRoof, rcz + rd * 0.5 - 0.90);
+        props.push({
+          type: "Bldg_RooftopSkySign",
+          bldgId: b.id,
+          x: pos[0], z: pos[2], yBase: yRoof, yaw: skyYaw,
+          w: sw, h: 2.65, adIdx: b.id * 2 + 3, ledHex,
+          anchors: [frontLeft, frontRight, backLeft, backRight]
+        });
+      }
+    }
+  }
+
   return props;
 }
 
@@ -5967,12 +6140,174 @@ function getSmartKioskTexture() {
   return tex;
 }
 
+const AD_BRANDS = [
+  { name: "APEX MOTORS",   sub: "ALL-ELECTRIC GT SERIES",  tag: "ZERO EMISSIONS · 680 KM", bg0: "#0b132b", bg1: "#1c2541", acc: "#38bdf8", acc2: "#f59e0b", motif: "car" },
+  { name: "SOLARIS GRID",  sub: "CLEAN URBAN ENERGY",      tag: "24/7 MICROGRID STORAGE",  bg0: "#141e30", bg1: "#243b55", acc: "#fbbf24", acc2: "#f97316", motif: "sun" },
+  { name: "NOVA OPTICS",   sub: "PRECISION LENS LABS",     tag: "DISTRICT 4 FLAGSHIP",     bg0: "#1a0b2e", bg1: "#311042", acc: "#f43f5e", acc2: "#38bdf8", motif: "lens" },
+  { name: "VERTEX TOWER",  sub: "GLOBAL CAPITAL EXCHANGE", tag: "PRIME COMMERCIAL SUITES", bg0: "#071a19", bg1: "#0f3834", acc: "#34d399", acc2: "#e0f2fe", motif: "bars" },
+  { name: "KINETIC AUDIO", sub: "STUDIO ACOUSTICS PRO",    tag: "HEAR EVERY DETAIL",       bg0: "#18181b", bg1: "#27272a", acc: "#fb7185", acc2: "#facc15", motif: "wave" },
+  { name: "ORBIT TRANSIT", sub: "METRO EXPRESS NETWORK",   tag: "CENTRAL STATION 2 MIN",   bg0: "#0c192c", bg1: "#163156", acc: "#22d3ee", acc2: "#a7f3d0", motif: "orbit" }
+];
+
+function getBillboardAdTexture(adIdx, isLedDigital = false, isDamaged = false, portrait = false) {
+  const bi = ((adIdx % AD_BRANDS.length) + AD_BRANDS.length) % AD_BRANDS.length;
+  const key = `ad|${bi}|${isLedDigital ? 1 : 0}|${isDamaged ? 1 : 0}|${portrait ? 1 : 0}`;
+  if (_propTexCache.has(key)) return _propTexCache.get(key);
+  if (typeof document === "undefined") return null;
+  const W = portrait ? 512 : 1024, H = portrait ? 1024 : 512;
+  const cvs = document.createElement("canvas");
+  cvs.width = W; cvs.height = H;
+  const ctx = cvs.getContext("2d");
+  const br = AD_BRANDS[bi];
+
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, br.bg0);
+  grad.addColorStop(1, br.bg1);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Architectural geometric accents
+  ctx.save();
+  ctx.globalAlpha = 0.22;
+  ctx.fillStyle = br.acc;
+  if (portrait) {
+    ctx.beginPath(); ctx.arc(W * 0.78, H * 0.22, 190, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = br.acc2;
+    ctx.fillRect(0, H * 0.64, W, 18);
+  } else {
+    ctx.beginPath(); ctx.arc(W * 0.80, H * 0.48, 220, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = br.acc2;
+    ctx.beginPath(); ctx.moveTo(W * 0.56, 0); ctx.lineTo(W * 0.68, 0); ctx.lineTo(W * 0.50, H); ctx.lineTo(W * 0.38, H); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+
+  // Brand emblem motif
+  const mx = portrait ? W * 0.50 : W * 0.78;
+  const my = portrait ? H * 0.28 : H * 0.50;
+  ctx.strokeStyle = br.acc;
+  ctx.fillStyle = br.acc;
+  ctx.lineWidth = 8;
+  if (br.motif === "car") {
+    ctx.beginPath(); ctx.moveTo(mx - 120, my + 24); ctx.lineTo(mx - 85, my - 26); ctx.lineTo(mx + 45, my - 30); ctx.lineTo(mx + 125, my + 12); ctx.lineTo(mx + 125, my + 38); ctx.lineTo(mx - 120, my + 38); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(mx - 68, my + 44, 24, 0, Math.PI * 2); ctx.arc(mx + 68, my + 44, 24, 0, Math.PI * 2); ctx.fill();
+  } else if (br.motif === "sun") {
+    ctx.beginPath(); ctx.arc(mx, my, 76, 0, Math.PI * 2); ctx.fill();
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      ctx.beginPath(); ctx.moveTo(mx + Math.cos(a) * 94, my + Math.sin(a) * 94); ctx.lineTo(mx + Math.cos(a) * 126, my + Math.sin(a) * 126); ctx.stroke();
+    }
+  } else if (br.motif === "lens") {
+    for (const r of [112, 76, 38]) { ctx.beginPath(); ctx.arc(mx, my, r, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.fillStyle = br.acc2; ctx.beginPath(); ctx.arc(mx + 22, my - 18, 16, 0, Math.PI * 2); ctx.fill();
+  } else if (br.motif === "bars") {
+    for (let k = 0; k < 5; k++) {
+      const bh = 56 + k * 28;
+      ctx.fillRect(mx - 110 + k * 48, my + 78 - bh, 32, bh);
+    }
+  } else if (br.motif === "wave") {
+    for (let k = -4; k <= 4; k++) {
+      const bh = 36 + (4 - Math.abs(k)) * 28;
+      ctx.fillRect(mx + k * 26 - 9, my - bh * 0.5, 18, bh);
+    }
+  } else {
+    ctx.beginPath(); ctx.ellipse(mx, my, 128, 52, -0.35, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(mx, my, 42, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Crisp corporate typography
+  ctx.fillStyle = br.acc;
+  ctx.fillRect(46, portrait ? H * 0.50 : 66, 12, portrait ? 185 : 220);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = portrait ? "900 54px Inter, system-ui, sans-serif" : "900 66px Inter, system-ui, sans-serif";
+  if (portrait) {
+    const words = br.name.split(" ");
+    ctx.fillText(words[0] || br.name, 78, H * 0.55);
+    ctx.fillText(words.slice(1).join(" "), 78, H * 0.55 + 62);
+  } else {
+    ctx.fillText(br.name, 78, 138);
+  }
+  ctx.fillStyle = br.acc;
+  ctx.font = portrait ? "bold 28px Inter, system-ui, sans-serif" : "bold 32px Inter, system-ui, sans-serif";
+  ctx.fillText(br.sub, 78, portrait ? H * 0.55 + 116 : 204);
+
+  // Bottom CTA pill
+  const pillY = portrait ? H * 0.78 : 374;
+  ctx.fillStyle = br.acc2;
+  ctx.fillRect(76, pillY, portrait ? W - 152 : 440, 56);
+  ctx.fillStyle = "#0b1120";
+  ctx.font = "bold 24px Inter, system-ui, sans-serif";
+  ctx.fillText(br.tag, 96, pillY + 37);
+
+  // LED pixel sub-grid or weathered ruin damage (dead LED panels / torn vinyl)
+  if (isLedDigital) {
+    ctx.fillStyle = "rgba(0,0,0,0.20)";
+    for (let y = 0; y < H; y += 8) ctx.fillRect(0, y, W, 2);
+    for (let x = 0; x < W; x += 8) ctx.fillRect(x, 0, 2, H);
+    if (isDamaged) {
+      ctx.fillStyle = "#090b0f";
+      ctx.fillRect(W * 0.62, H * 0.14, W * 0.14, H * 0.24);
+      ctx.fillRect(W * 0.12, H * 0.72, W * 0.18, H * 0.16);
+    }
+  } else if (isDamaged) {
+    ctx.fillStyle = "rgba(18, 16, 14, 0.34)";
+    ctx.beginPath(); ctx.moveTo(W * 0.74, 0); ctx.lineTo(W, 0); ctx.lineTo(W, H * 0.36); ctx.lineTo(W * 0.85, H * 0.18); ctx.closePath(); ctx.fill();
+  }
+
+  // Outer perimeter hairline border
+  ctx.strokeStyle = br.acc;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, W - 16, H - 16);
+
+  const tex = new THREE.CanvasTexture(cvs);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  _propTexCache.set(key, tex);
+  return tex;
+}
+
+function getSkySignTexture(brandIdx) {
+  const bi = ((brandIdx % AD_BRANDS.length) + AD_BRANDS.length) % AD_BRANDS.length;
+  const key = `skysign|${bi}`;
+  if (_propTexCache.has(key)) return _propTexCache.get(key);
+  if (typeof document === "undefined") return null;
+  const cvs = document.createElement("canvas");
+  cvs.width = 1024; cvs.height = 256;
+  const ctx = cvs.getContext("2d");
+  const br = AD_BRANDS[bi];
+  ctx.fillStyle = br.bg0;
+  ctx.fillRect(0, 0, 1024, 256);
+  ctx.fillStyle = br.acc;
+  ctx.fillRect(0, 0, 1024, 14);
+  ctx.fillRect(0, 242, 1024, 14);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 104px Inter, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(br.name, 512, 152);
+  ctx.fillStyle = br.acc2;
+  ctx.font = "bold 28px Inter, system-ui, sans-serif";
+  ctx.fillText(br.sub, 512, 206);
+  const tex = new THREE.CanvasTexture(cvs);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  _propTexCache.set(key, tex);
+  return tex;
+}
+
 // --- High-Detail Smooth-Normal Procedural 3D Prop + Manhole/Drainage Mesh Builders ---
 function buildStreetPropsGroup(propPlacements, drainageDetails = [], wireframe = false) {
   if (typeof drainageDetails === "boolean") { wireframe = drainageDetails; drainageDetails = []; }
   const grp = new THREE.Group();
   const opPos = [], opNorm = [], opCol = [];
   const emPos = [], emNorm = [], emCol = [];
+  const ledBuckets = new Map();
+  const getLedBuf = (hexInt) => {
+    if (!ledBuckets.has(hexInt)) {
+      const c = new THREE.Color(hexInt);
+      ledBuckets.set(hexInt, { hex: hexInt, rgb: [c.r, c.g, c.b], pos: [], nrm: [], col: [] });
+    }
+    return ledBuckets.get(hexInt);
+  };
 
   const pushTri = (arrPos, arrNorm, arrCol, ax, ay, az, bx, by, bz, cx, cy, cz, col, nrm) => {
     let nx, ny, nz;
@@ -6090,6 +6425,28 @@ function buildStreetPropsGroup(propPlacements, drainageDetails = [], wireframe =
 
   const addBox = (isEm, cx, cy, cz, sx, sy, sz, yaw, col, pitch = 0) => {
     const P = isEm ? emPos : opPos, N = isEm ? emNorm : opNorm, C = isEm ? emCol : opCol;
+    const fx = Math.cos(yaw), fz = Math.sin(yaw);
+    const rx = -fz, rz = fx;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+    const xf = (lx, ly, lz) => {
+      const px = lx * cp - ly * sp;
+      const py = lx * sp + ly * cp;
+      return [cx + px * fx + lz * rx, cy + py, cz + px * fz + lz * rz];
+    };
+    const v000 = xf(-hx, -hy, -hz), v100 = xf(hx, -hy, -hz), v110 = xf(hx, hy, -hz), v010 = xf(-hx, hy, -hz);
+    const v001 = xf(-hx, -hy,  hz), v101 = xf(hx, -hy,  hz), v111 = xf(hx, hy,  hz), v011 = xf(-hx, hy,  hz);
+    pushQuad(P, N, C, v001, v101, v111, v011, col);
+    pushQuad(P, N, C, v100, v000, v010, v110, col);
+    pushQuad(P, N, C, v101, v100, v110, v111, col);
+    pushQuad(P, N, C, v000, v001, v011, v010, col);
+    pushQuad(P, N, C, v011, v111, v110, v010, col);
+    pushQuad(P, N, C, v000, v100, v101, v001, col);
+  };
+
+  const addLedBox = (hexInt, cx, cy, cz, sx, sy, sz, yaw, pitch = 0) => {
+    const lb = getLedBuf(hexInt);
+    const P = lb.pos, N = lb.nrm, C = lb.col, col = lb.rgb;
     const fx = Math.cos(yaw), fz = Math.sin(yaw);
     const rx = -fz, rz = fx;
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
@@ -6707,6 +7064,195 @@ function buildStreetPropsGroup(propPlacements, drainageDetails = [], wireframe =
         addCyl(false, p.x, yBase + 0.92,  p.z, 0.072, 0.025, 0.04, 20, C_DARKBLK);
         break;
       }
+
+      case "Bldg_GiantBillboard": {
+        // High-detail wall-mounted giant steel-truss billboard: bolted wall anchor plates, diagonal truss braces,
+        // grated service catwalk + tubular guardrail, 5 gooseneck LED floodlights, perimeter steel bezel & ad vinyl
+        const w = p.w || 9.2, h = p.h || 4.6;
+        const depth = 0.56;
+        const halfW = w * 0.5, halfH = h * 0.5;
+        // 1. Bolted steel wall anchor plates + horizontal/diagonal standoff trusses gripping the facade cleanly
+        for (const wz of [-halfW * 0.72, 0, halfW * 0.72]) {
+          for (const wy of [-halfH * 0.65, halfH * 0.65]) {
+            const wp = at(0.03, wy, wz);
+            addBox(false, wp[0], wp[1], wp[2], 0.06, 0.42, 0.36, p.yaw, C_STEEL);
+            for (const dyB of [-0.14, 0.14]) {
+              for (const dzB of [-0.11, 0.11]) {
+                addHexBolt(wp[0] + fx * 0.035 + rx * dzB, wp[1] + dyB, wp[2] + fz * 0.035 + rz * dzB, fx, 0, fz, 0.014, 0.018, C_BOLT);
+              }
+            }
+            addTubeSeg(false, at(0.02, wy, wz), at(depth - 0.08, wy, wz), 0.055, 0.055, 10, C_GUNMETAL, true);
+          }
+          // Vertical truss spine + cross diagonal gusset bracing
+          addTubeSeg(false, at(depth - 0.14, -halfH * 0.85, wz), at(depth - 0.14, halfH * 0.85, wz), 0.055, 0.055, 10, C_STEEL, true);
+          addTubeSeg(false, at(0.03, -halfH * 0.65, wz), at(depth - 0.14, halfH * 0.65, wz), 0.038, 0.038, 8, C_GUNMETAL, true);
+          addTubeSeg(false, at(0.03, halfH * 0.65, wz), at(depth - 0.14, -halfH * 0.65, wz), 0.038, 0.038, 8, C_GUNMETAL, true);
+        }
+        // Horizontal upper & lower truss chords
+        for (const wy of [-halfH * 0.72, 0, halfH * 0.72]) {
+          addTubeSeg(false, at(depth - 0.14, wy, -halfW * 0.92), at(depth - 0.14, wy, halfW * 0.92), 0.052, 0.052, 10, C_STEEL, true);
+        }
+
+        // 2. Main steel billboard backing cabinet + anodized dark border bezel + corner gussets
+        const cabC = at(depth, 0, 0);
+        addBox(false, cabC[0], cabC[1], cabC[2], 0.16, h + 0.24, w + 0.24, p.yaw, C_DARKBLK);
+        for (const sz of [-halfW - 0.06, halfW + 0.06]) {
+          const trimV = at(depth + 0.09, 0, sz);
+          addBox(false, trimV[0], trimV[1], trimV[2], 0.07, h + 0.24, 0.12, p.yaw, C_GUNMETAL);
+        }
+        for (const sy of [-halfH - 0.06, halfH + 0.06]) {
+          const trimH = at(depth + 0.09, sy, 0);
+          addBox(false, trimH[0], trimH[1], trimH[2], 0.07, 0.12, w + 0.24, p.yaw, C_GUNMETAL);
+        }
+
+        // 3. Maintenance service catwalk along bottom + 3 support brackets + tubular safety handrail
+        const catY = -halfH - 0.24;
+        const catC = at(depth + 0.56, catY, 0);
+        addBox(false, catC[0], catC[1], catC[2], 0.92, 0.07, w + 0.16, p.yaw, C_STEEL);
+        for (let bi = -2; bi <= 2; bi++) {
+          const bz = (bi / 2) * (halfW * 0.88);
+          addTubeSeg(false, at(0.05, catY - 0.36, bz), at(depth + 0.96, catY - 0.02, bz), 0.032, 0.032, 8, C_GUNMETAL, true);
+          addTubeSeg(false, at(depth + 0.96, catY, bz), at(depth + 0.96, catY + 0.98, bz), 0.024, 0.024, 8, C_STEEL, true);
+        }
+        addTubeSeg(false, at(depth + 0.96, catY + 0.98, -halfW), at(depth + 0.96, catY + 0.98, halfW), 0.026, 0.026, 10, C_SILVER, true);
+        addTubeSeg(false, at(depth + 0.96, catY + 0.52, -halfW), at(depth + 0.96, catY + 0.52, halfW), 0.020, 0.020, 8, C_STEEL, true);
+
+        // 4. Overhead Gooseneck LED Floodlight Arms + Housing Shades + Glowing Emitter Lenses
+        const nLights = 5;
+        for (let li = 0; li < nLights; li++) {
+          const lz = (-0.80 + (li / (nLights - 1)) * 1.60) * halfW;
+          const pBase = at(depth + 0.02, halfH + 0.06, lz);
+          const pMid  = at(depth + 0.62, halfH + 0.44, lz);
+          const pTip  = at(depth + 1.18, halfH + 0.28, lz);
+          addTubeSeg(false, pBase, pMid, 0.026, 0.024, 10, C_DARKBLK, true);
+          addTubeSeg(false, pMid, pTip, 0.024, 0.020, 10, C_DARKBLK, true);
+          addBox(false, pTip[0], pTip[1] - 0.04, pTip[2], 0.30, 0.10, 0.38, p.yaw, C_GUNMETAL, -0.45);
+          addLedBox(0xe0f2fe, pTip[0], pTip[1] - 0.09, pTip[2], 0.22, 0.04, 0.30, p.yaw, -0.45);
+        }
+
+        // 5. High-contrast CanvasTexture Billboard Face (slightly floodlit)
+        const adTex = getBillboardAdTexture(p.adIdx || 0, false, !!p.damaged, false);
+        if (adTex) {
+          const adMat = new THREE.MeshStandardMaterial({
+            map: adTex, emissiveMap: adTex, emissive: new THREE.Color(0xffffff),
+            emissiveIntensity: 0.16, roughness: 0.42, wireframe
+          });
+          const scr = new THREE.Mesh(new THREE.PlaneGeometry(w, h), adMat);
+          scr.position.set(cabC[0] + fx * 0.088, cabC[1], cabC[2] + fz * 0.088);
+          scr.rotation.y = Math.atan2(fx, fz);
+          grp.add(scr);
+        }
+        break;
+      }
+
+      case "Bldg_LedAdScreen": {
+        // Wall-mounted glowing architectural LED jumbotron screen (horizontal or vertical portrait)
+        // with rear aluminum cabinet, bolted wall brackets, perimeter LED neon trim strip & digital LED CanvasTexture
+        const w = p.w || 6.4, h = p.h || 3.6;
+        const depth = 0.32;
+        const ledHex = p.ledHex || 0x38bdf8;
+        const portrait = h > w * 1.1;
+        // 4 bolted wall standoff lugs anchoring cabinet flush to concrete facade
+        for (const wy of [-h * 0.34, h * 0.34]) {
+          for (const wz of [-w * 0.36, w * 0.36]) {
+            const lug = at(depth * 0.5, wy, wz);
+            addBox(false, lug[0], lug[1], lug[2], depth, 0.24, 0.24, p.yaw, C_STEEL);
+          }
+        }
+        // Dark anodized display chassis + rear heat-sink fins
+        const cab = at(depth, 0, 0);
+        addBox(false, cab[0], cab[1], cab[2], 0.22, h + 0.22, w + 0.22, p.yaw, C_DARKBLK);
+        // Glowing colored architectural LED accent halo rails along top & bottom edges of frame
+        for (const sy of [-h * 0.5 - 0.09, h * 0.5 + 0.09]) {
+          const rail = at(depth + 0.10, sy, 0);
+          addLedBox(ledHex, rail[0], rail[1], rail[2], 0.07, 0.065, w + 0.24, p.yaw);
+        }
+        const ledTex = getBillboardAdTexture(p.adIdx || 0, true, !!p.damaged, portrait);
+        if (ledTex) {
+          const lMat = new THREE.MeshStandardMaterial({
+            map: ledTex, emissiveMap: ledTex, emissive: new THREE.Color(0xffffff),
+            emissiveIntensity: 0.62, roughness: 0.22, wireframe
+          });
+          const scr = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lMat);
+          scr.position.set(cab[0] + fx * 0.118, cab[1], cab[2] + fz * 0.118);
+          scr.rotation.y = Math.atan2(fx, fz);
+          grp.add(scr);
+        }
+        break;
+      }
+
+      case "Bldg_FacadeLedAccent": {
+        // Architectural facade LED light-blade strip (vertical corner pillar strip OR horizontal lobby cornice bar)
+        // encased in extruded dark aluminum U-channel housing with mounting clips + vibrant LED emitter core
+        const len = p.len || 10.0;
+        const ledHex = p.ledHex || 0x38bdf8;
+        const isHoriz = !!p.horizontal;
+        const housing = at(0.09, 0, 0);
+        const emitter = at(0.145, 0, 0);
+        if (isHoriz) {
+          addBox(false, housing[0], housing[1], housing[2], 0.14, 0.16, len, p.yaw, C_DARKBLK);
+          addLedBox(ledHex, emitter[0], emitter[1], emitter[2], 0.065, 0.085, len - 0.12, p.yaw);
+          const nClips = Math.max(3, Math.round(len / 3.2));
+          for (let ci = 0; ci < nClips; ci++) {
+            const cz = -len * 0.44 + (ci / (nClips - 1)) * (len * 0.88);
+            const clp = at(0.03, 0, cz);
+            addBox(false, clp[0], clp[1], clp[2], 0.08, 0.20, 0.14, p.yaw, C_STEEL);
+          }
+        } else {
+          addBox(false, housing[0], housing[1], housing[2], 0.14, len, 0.18, p.yaw, C_DARKBLK);
+          addLedBox(ledHex, emitter[0], emitter[1], emitter[2], 0.065, len - 0.12, 0.095, p.yaw);
+          const nClips = Math.max(3, Math.round(len / 3.8));
+          for (let ci = 0; ci < nClips; ci++) {
+            const cy = -len * 0.44 + (ci / (nClips - 1)) * (len * 0.88);
+            const clp = at(0.03, cy, 0);
+            addBox(false, clp[0], clp[1], clp[2], 0.08, 0.14, 0.24, p.yaw, C_STEEL);
+          }
+        }
+        break;
+      }
+
+      case "Bldg_RooftopSkySign": {
+        // Monumental rooftop corporate sky-sign on bolted A-frame steel gantry + LED crown strip + red aviation beacons
+        const w = p.w || 10.4, h = p.h || 2.7;
+        const ledHex = p.ledHex || 0x38bdf8;
+        const yBot = 1.05, yMid = yBot + h * 0.5;
+        // 4 bolted steel A-frame gantry bents anchored solidly onto roof slab
+        for (const bz of [-w * 0.40, -w * 0.14, w * 0.14, w * 0.40]) {
+          addBaseFlange(p.x + rx * bz, yBase, p.z + rz * bz, p.yaw, 0.22, 0.035, 4, false, C_STEEL);
+          addBaseFlange(p.x - fx * 1.45 + rx * bz, yBase, p.z - fz * 1.45 + rz * bz, p.yaw, 0.20, 0.035, 4, false, C_STEEL);
+          addTubeSeg(false, at(0, 0.03, bz), at(0, yBot + h + 0.12, bz), 0.065, 0.060, 10, C_GUNMETAL, true);
+          addTubeSeg(false, at(-1.45, 0.03, bz), at(-0.10, yBot + h * 0.86, bz), 0.055, 0.050, 10, C_STEEL, true);
+          addTubeSeg(false, at(-0.75, 0.03, bz), at(0, yBot + h * 0.38, bz), 0.042, 0.042, 8, C_STEEL, true);
+        }
+        // Horizontal truss purlins + rear service catwalk
+        for (const py of [yBot + 0.25, yBot + h - 0.25]) {
+          addTubeSeg(false, at(-0.12, py, -w * 0.48), at(-0.12, py, w * 0.48), 0.052, 0.052, 10, C_STEEL, true);
+        }
+        const cw = at(-0.52, yBot - 0.15, 0);
+        addBox(false, cw[0], cw[1], cw[2], 0.72, 0.06, w * 0.94, p.yaw, C_STEEL);
+        // Sign cabinet + glowing LED crown bar + twin red FAA aviation obstruction lights
+        const boxC = at(0.08, yMid, 0);
+        addBox(false, boxC[0], boxC[1], boxC[2], 0.24, h + 0.18, w + 0.18, p.yaw, C_DARKBLK);
+        const crown = at(0.14, yBot + h + 0.16, 0);
+        addLedBox(ledHex, crown[0], crown[1], crown[2], 0.10, 0.09, w + 0.18, p.yaw);
+        for (const sz of [-w * 0.46, w * 0.46]) {
+          const antBase = at(0.04, yBot + h + 0.20, sz);
+          addCyl(false, antBase[0], antBase[1], antBase[2], 0.024, 0.018, 0.55, 10, C_STEEL);
+          addLedBox(0xef4444, antBase[0], antBase[1] + 0.60, antBase[2], 0.11, 0.11, 0.11, p.yaw);
+        }
+        const skyTex = getSkySignTexture(p.adIdx || 0);
+        if (skyTex) {
+          const sMat = new THREE.MeshStandardMaterial({
+            map: skyTex, emissiveMap: skyTex, emissive: new THREE.Color(0xffffff),
+            emissiveIntensity: 0.72, roughness: 0.22, wireframe
+          });
+          const scr = new THREE.Mesh(new THREE.PlaneGeometry(w, h), sMat);
+          scr.position.set(boxC[0] + fx * 0.128, boxC[1], boxC[2] + fz * 0.128);
+          scr.rotation.y = Math.atan2(fx, fz);
+          grp.add(scr);
+        }
+        break;
+      }
     }
   }
 
@@ -6825,6 +7371,22 @@ function buildStreetPropsGroup(propPlacements, drainageDetails = [], wireframe =
       roughness: 0.20, metalness: 0.05, wireframe
     }));
     grp.add(emMesh);
+  }
+  for (const lb of ledBuckets.values()) {
+    if (!lb.pos.length) continue;
+    const lGeo = new THREE.BufferGeometry();
+    lGeo.setAttribute("position", new THREE.Float32BufferAttribute(lb.pos, 3));
+    lGeo.setAttribute("normal", new THREE.Float32BufferAttribute(lb.nrm, 3));
+    lGeo.setAttribute("color", new THREE.Float32BufferAttribute(lb.col, 3));
+    const lMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      emissive: new THREE.Color(lb.hex),
+      emissiveIntensity: 1.35,
+      roughness: 0.14,
+      metalness: 0.05,
+      wireframe
+    });
+    grp.add(new THREE.Mesh(lGeo, lMat));
   }
   return grp;
 }
@@ -6968,12 +7530,6 @@ function rebuildRuinedStreet({ resetBuildingsAndCutters = true, warmupSteps = 75
     activeCutters = generateDefaultCutters(builtStreet.buildingMeta, currentSeed, sphereScale, noiseAmp, builtStreet.bridgeInfo);
   }
 
-  const allProps = builtStreet.propPlacements || [];
-  const drainList = builtStreet.drainageDetails || [];
-  updateActiveRosterBox(builtStreet.buildingMeta, builtStreet.network, builtStreet.roadStats, allProps.length);
-  clearThreeGroup(sceneLayers.streetProps);
-  sceneLayers.streetProps.add(buildStreetPropsGroup(allProps, drainList, wireframeEnabled));
-
   clearThreeGroup(sceneLayers.standingRuin);
   clearThreeGroup(sceneLayers.booleanPreview);
   clearThreeGroup(sceneLayers.cutters);
@@ -6990,6 +7546,45 @@ function rebuildRuinedStreet({ resetBuildingsAndCutters = true, warmupSteps = 75
     blastRadMult,
     rng
   );
+
+  // Build standing AABB index per bldgId so building-mounted billboards, LEDs & sky-signs NEVER float in craters!
+  const standingBldgBoxes = new Map();
+  for (const poly of standing) {
+    if (poly.bldgId == null || poly.bldgId < 0 || poly.matKind === "glass") continue;
+    const b = polyBoundsAndCenter(poly);
+    if (!b) continue;
+    if (!standingBldgBoxes.has(poly.bldgId)) standingBldgBoxes.set(poly.bldgId, []);
+    standingBldgBoxes.get(poly.bldgId).push(b);
+  }
+  const isAnchorSupported = (bldgId, ax, ay, az) => {
+    for (const c of activeCutters) {
+      if (c.evalField(ax, ay, az) < 0.45) return false;
+    }
+    const boxes = standingBldgBoxes.get(bldgId);
+    if (!boxes || !boxes.length) return false;
+    for (let i = 0; i < boxes.length; i++) {
+      const sb = boxes[i];
+      const dx = ax < sb.minX ? sb.minX - ax : (ax > sb.maxX ? ax - sb.maxX : 0);
+      const dy = ay < sb.minY ? sb.minY - ay : (ay > sb.maxY ? ay - sb.maxY : 0);
+      const dz = az < sb.minZ ? sb.minZ - az : (az > sb.maxZ ? az - sb.maxZ : 0);
+      if (dx * dx + dy * dy + dz * dz <= 1.25 * 1.25) return true;
+    }
+    return false;
+  };
+  const allProps = builtStreet.propPlacements || [];
+  const drainList = builtStreet.drainageDetails || [];
+  const ruinedProps = allProps.filter((p) => {
+    if (p.bldgId == null || !p.anchors || !p.anchors.length) return true;
+    return p.anchors.every(([ax, ay, az]) => isAnchorSupported(p.bldgId, ax, ay, az));
+  });
+  builtStreet.ruinedPropCount = ruinedProps.length;
+  updateActiveRosterBox(builtStreet.buildingMeta, builtStreet.network, builtStreet.roadStats, ruinedProps.length);
+  clearThreeGroup(sceneLayers.streetProps);
+  const intactPropsGrp = buildStreetPropsGroup(allProps, drainList, wireframeEnabled);
+  intactPropsGrp.name = "intactProps";
+  const ruinedPropsGrp = buildStreetPropsGroup(ruinedProps, drainList, wireframeEnabled);
+  ruinedPropsGrp.name = "ruinedProps";
+  sceneLayers.streetProps.add(intactPropsGrp, ruinedPropsGrp);
 
   // 1. Standing Hollowed Ruins + Bent Protruding Rebar + Jagged Collar Window Glass Teeth!
   const standingBuilt = buildMergedBufferGeometry(standing, rebarDensity, rng);
@@ -7274,6 +7869,10 @@ function syncLayerVisibility() {
   sceneLayers.dynamicRubble.visible = currentView === "ruined";
   sceneLayers.cutters.visible = cuttersVisible || currentView === "boolean_preview";
   sceneLayers.streetProps.visible = true;
+  for (const ch of sceneLayers.streetProps.children) {
+    if (ch.name === "intactProps") ch.visible = (currentView === "intact");
+    else if (ch.name === "ruinedProps") ch.visible = (currentView !== "intact");
+  }
 
   opaqueMat.wireframe = wireframeEnabled;
   pavingMat.wireframe = wireframeEnabled;

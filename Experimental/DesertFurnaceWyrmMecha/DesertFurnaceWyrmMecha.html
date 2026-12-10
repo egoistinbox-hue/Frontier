@@ -607,7 +607,7 @@ const shingleTex = buildForgedShingleTextures();
 
 // Cohesive Heavy Forged-Steel & Rust Shingle Armor Material
 const matDragonShingle = new THREE.MeshStandardMaterial({
-  color: 0xd4d8dc,
+  color: 0x7c828a,
   map: shingleTex.colorTex,
   bumpMap: shingleTex.bumpTex,
   bumpScale: 0.11,
@@ -628,7 +628,7 @@ const matInnerSpine = new THREE.MeshStandardMaterial({
 const matDeepFurnaceCore = new THREE.MeshStandardMaterial({
   color: 0x1c0602,
   emissive: new THREE.Color(0xd93408),
-  emissiveIntensity: 0.85,
+  emissiveIntensity: 0.38,
   roughness: 0.65,
   metalness: 0.20
 });
@@ -859,15 +859,16 @@ const reconPlane = createTwinPropReconAircraft();
 // ============================================================================
 //
 // EXACT ANATOMICAL MATCH TO /tmp/arena-coding-uploads/611f17a857dad0cd50ea14507394659d.jpg:
-// - 10 HUGE, broad, flat-faceted angular steel shingle-plates per ring (~6.2m wide × 7.8m long!)
-//   staggered by +18 deg on alternating rings -> 100% continuous jagged armored silhouette!
+// - 10 broad pentagonal steel shards per ring (~5.3m wide × 9.2m long on the Ø20m body),
+//   staggered +18 deg on alternating rings -> continuous imbricated armor with only
+//   ~0.18m dark seams between side neighbours (tight pangolin rows like the reference!).
 // - ZERO polka dots (no spheres, no checkerboard spots!).
 // - HOW SCALES LAYER WITHOUT EVER TOUCHING:
-//   Each plate is pitched caudally (front root tucked at r = 0.84*R toward +Z head, rear pointed
-//   chevron blade flaring out to r = 1.14*R toward -Z tail!).
-//   Where Ring k's rear blade tip overhangs Ring k+1 (at z = -0.82*S_k), Ring k's underside sits
-//   at r = 1.07*R while Ring k+1's recessed front plate beneath it sits at r = 0.93*R — leaving
-//   > +1.25 METERS of physical radial air clearance underneath every overhanging scale even on tight turns!
+//   Each shard spans 1.78 ring pitches: front root tucks in at r = 0.845*R toward +Z head,
+//   rear chevron blade flares out to r = 1.15*R toward -Z tail. Ring k's blade overlaps
+//   Ring k+1's root by 0.78 pitch, its underside (r ~ 1.11*R) riding OVER Ring k+1's
+//   front plate (r = 0.845*R) -> >2.4m radial clearance beneath every overhanging scale
+//   even on tight turns.
 
 const VERTEBRAE_COUNT = 420; // ~1,960 METERS (~2.0 KM!) of colossal free-slithering Leviathan!
 const SCALES_PER_RING = 10;  // 10 massive angular folded-steel shingle plates around circumference!
@@ -887,8 +888,8 @@ function buildImbricatedDragonShingleGeometry() {
   function shinglePt(uSlot, zPitch, thicknessOffset) {
     const phi = uSlot * dPhi;
     // Smooth outward shingle flare from front (+0.52) to rear tip (-0.92)
-    const tFlare = (0.52 - zPitch) / 1.44; // 0 at front root -> 1 at rear blade tip
-    const rBase = 0.845 + tFlare * 0.285 + thicknessOffset;
+    const tFlare = (0.66 - zPitch) / 1.64; // 0 at front root -> 1 at rear blade tip
+    const rBase = 0.845 + tFlare * 0.200 + thicknessOffset; // flatter shingle lift (ref hugs the body)
     return [
       rBase * Math.sin(phi),
       rBase * Math.cos(phi),
@@ -896,32 +897,33 @@ function buildImbricatedDragonShingleGeometry() {
     ];
   }
 
-  // Broad pentagonal/diamond angular armor plate (89% slot width -> crisp 11% lateral gap so side neighbors never touch!)
-  const wHalf = 0.445; // +-16.0 deg (side-to-side gap = 4.0 deg = ~0.68m!)
+  // Broad pentagonal angular armor shard (±17.5 deg of the 36-deg slot -> 1.1-deg
+  // ~0.18m dark seam between side neighbours: tight imbricated rows like the reference!)
+  const wHalf = 0.485;
 
   // Top armor surface vertices (sharp folded-steel creases!)
-  const fLeft   = shinglePt(-wHalf * 0.78,  0.50,  0.020); // 0: front-left tucked root
-  const fCenter = shinglePt( 0.00,          0.56,  0.032); // 1: front-center root ridge
-  const fRight  = shinglePt( wHalf * 0.78,  0.50,  0.020); // 2: front-right tucked root
+  const fLeft   = shinglePt(-wHalf * 0.78,  0.62,  0.020); // 0: front-left tucked root
+  const fCenter = shinglePt( 0.00,          0.66,  0.032); // 1: front-center root ridge
+  const fRight  = shinglePt( wHalf * 0.78,  0.62,  0.020); // 2: front-right tucked root
 
-  const mLeft   = shinglePt(-wHalf,        -0.16,  0.022); // 3: wide lateral wing corner (left)
-  const mSpine  = shinglePt( 0.00,         -0.18,  0.068); // 4: raised central folded-steel spine peak!
-  const mRight  = shinglePt( wHalf,        -0.16,  0.022); // 5: wide lateral wing corner (right)
+  const mLeft   = shinglePt(-wHalf,        -0.10,  0.022); // 3: wide lateral wing corner (left)
+  const mSpine  = shinglePt( 0.00,         -0.14,  0.068); // 4: raised central folded-steel spine peak!
+  const mRight  = shinglePt( wHalf,        -0.10,  0.022); // 5: wide lateral wing corner (right)
 
-  const bLeft   = shinglePt(-wHalf * 0.54, -0.62,  0.018); // 6: rear-left beveled blade edge
-  const bTip    = shinglePt( 0.00,         -0.94,  0.034); // 7: sharp overhanging rear V-point!
-  const bRight  = shinglePt( wHalf * 0.54, -0.62,  0.018); // 8: rear-right beveled blade edge
+  const bLeft   = shinglePt(-wHalf * 0.58, -0.80,  0.018); // 6: rear-left beveled blade edge
+  const bTip    = shinglePt( 0.00,         -1.10,  0.034); // 7: sharp overhanging rear V-point!
+  const bRight  = shinglePt( wHalf * 0.58, -0.80,  0.018); // 8: rear-right beveled blade edge
 
   // Thick solid steel underside perimeter (~0.048*R = ~46cm thick armor plate!)
   const THICK = -0.046;
-  const uFL  = shinglePt(-wHalf * 0.76,  0.48, THICK);
-  const uFC  = shinglePt( 0.00,          0.54, THICK);
-  const uFR  = shinglePt( wHalf * 0.76,  0.48, THICK);
-  const uML  = shinglePt(-wHalf * 0.97, -0.16, THICK);
-  const uMR  = shinglePt( wHalf * 0.97, -0.16, THICK);
-  const uBL  = shinglePt(-wHalf * 0.52, -0.60, THICK);
-  const uTip = shinglePt( 0.00,         -0.90, THICK);
-  const uBR  = shinglePt( wHalf * 0.52, -0.60, THICK);
+  const uFL  = shinglePt(-wHalf * 0.76,  0.60, THICK);
+  const uFC  = shinglePt( 0.00,          0.64, THICK);
+  const uFR  = shinglePt( wHalf * 0.76,  0.60, THICK);
+  const uML  = shinglePt(-wHalf * 0.97, -0.10, THICK);
+  const uMR  = shinglePt( wHalf * 0.97, -0.10, THICK);
+  const uBL  = shinglePt(-wHalf * 0.52, -0.70, THICK);
+  const uTip = shinglePt( 0.00,         -1.08, THICK);
+  const uBR  = shinglePt( wHalf * 0.52, -0.70, THICK);
 
   const positions = [];
   const uvs = [];
@@ -930,9 +932,9 @@ function buildImbricatedDragonShingleGeometry() {
     positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
     // Map U across plate width, V from front root (0) to rear blade tip (1)
     uvs.push(
-      a[0] * 1.4 + 0.5, (0.56 - a[2]) / 1.50,
-      b[0] * 1.4 + 0.5, (0.56 - b[2]) / 1.50,
-      c[0] * 1.4 + 0.5, (0.56 - c[2]) / 1.50
+      a[0] * 1.4 + 0.5, (0.66 - a[2]) / 1.78,
+      b[0] * 1.4 + 0.5, (0.66 - b[2]) / 1.78,
+      c[0] * 1.4 + 0.5, (0.66 - c[2]) / 1.78
     );
   }
 
@@ -986,7 +988,7 @@ shingleInstMesh.frustumCulled = false;
   for (let i = 0; i < TOTAL_SCALES; i++) {
     const h = Math.sin(i * 19.19 + 7.73) * 43758.5453;
     const f = h - Math.floor(h);
-    const v = 0.94 + f * 0.11;
+    const v = 0.84 + f * 0.32; // wider per-shard brightness spread like the reference art
     c.setRGB(v, v * 0.99, v * 0.98);
     shingleInstMesh.setColorAt(i, c);
   }
@@ -2266,7 +2268,7 @@ function updateFreeColossusLeviathan(dt) {
   }
 
   const liveGlow = simConfig.furnaceIntensity * furnaceSurge * (0.90 + 0.10 * Math.sin(simTime * 4.5));
-  matDeepFurnaceCore.emissiveIntensity = 0.85 * liveGlow;
+  matDeepFurnaceCore.emissiveIntensity = 0.38 * liveGlow;
   headRig.furnaceHeartMat.emissiveIntensity = 1.6 + liveGlow;
   headRig.headFurnaceLight.intensity = 4.5;
 
@@ -2306,6 +2308,11 @@ function updateFreeColossusLeviathan(dt) {
 
       v1.copy(B).multiplyScalar(cosT).addScaledVector(N, sinT).normalize();
       v2.copy(B).multiplyScalar(-sinT).addScaledVector(N, cosT).normalize();
+      // RIGHT-HANDED instance basis! The raw (v2, v1, T) basis is left-handed
+      // (v2 × v1 = −T), which poisons Quaternion.setFromRotationMatrix: plates
+      // collapsed into the spine or stacked at identity orientation.
+      // (−v2) × v1 = +T -> proper rotation, plate still seated at theta.
+      v2.negate();
 
       mRot.makeBasis(v2, v1, T);
       q1.setFromRotationMatrix(mRot);

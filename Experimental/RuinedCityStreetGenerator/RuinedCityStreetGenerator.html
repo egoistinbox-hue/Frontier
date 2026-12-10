@@ -245,9 +245,25 @@
   </div>
 
   <div class="sec">
+    <div class="sec-title">Bridges &amp; Building Extensions</div>
+    <select class="select-input" id="bridgeModeSelect" style="margin-bottom:6px;">
+      <option value="partial_ruin" selected>Elevated Overpass Bridge (Half-Width Fracture)</option>
+      <option value="intact">Elevated Overpass Bridge (Intact)</option>
+      <option value="off">No Overpass Bridge</option>
+    </select>
+    <select class="select-input" id="parkingModeSelect">
+      <option value="eligible" selected>Underground Parking (B1 Extension · Eligible Bldgs)</option>
+      <option value="all">Underground Parking (All Buildings)</option>
+      <option value="off">Underground Parking: Off</option>
+    </select>
+  </div>
+
+  <div class="sec">
     <div class="sec-title">Camera Presets</div>
     <div class="grid-2" id="camButtons">
       <button class="btn active" data-cam="street">Main Blvd &amp; Skyline</button>
+      <button class="btn" data-cam="bridge">Overpass Bridge</button>
+      <button class="btn" data-cam="parking">Underground Parking</button>
       <button class="btn" data-cam="y_junction">Y-Fork &amp; V-Junction</button>
       <button class="btn" data-cam="intersection">Central 5-Way Hub</button>
       <button class="btn" data-cam="aerial">Aerial Road Network</button>
@@ -970,12 +986,13 @@ function addElevatorShaft(list, cx, cz, yBot, yTop, shaftW, shaftD, frontDirZ, b
   }
 }
 
-function addColumnGrid(list, cx, cz, W, D, nx, nz, y0, y1, colSize, matKind, bldgId, skipCenterShaft = true) {
+function addColumnGrid(list, cx, cz, W, D, nx, nz, y0, y1, colSize, matKind, bldgId, skipCenterShaft = true, skipXZBox = null) {
   for (let ix = 0; ix < nx; ix++) {
     const x = cx - W * 0.5 + colSize * 0.7 + (ix / (nx - 1)) * (W - colSize * 1.4);
     for (let iz = 0; iz < nz; iz++) {
       const z = cz - D * 0.5 + colSize * 0.7 + (iz / (nz - 1)) * (D - colSize * 1.4);
       if (skipCenterShaft && Math.abs(x - cx) < 2.2 && Math.abs(z - cz) < 2.0) continue;
+      if (skipXZBox && x > skipXZBox.x0 - 0.35 && x < skipXZBox.x1 + 0.35 && z > skipXZBox.z0 - 0.35 && z < skipXZBox.z1 + 0.35) continue;
       const segs = y1 - y0 > 4.6 ? 2 : 1;
       const sh = (y1 - y0) / segs;
       for (let s = 0; s < segs; s++) {
@@ -1371,7 +1388,7 @@ function addLobbyStair(list, cx, cz, W, D, lobbyH, streetDirZ, bldgId) {
 }
 
 // Proper Ground-Floor Architectural Lobby + Archetype-Specific Portals (V-Pilotis, Arched Arcade, Art-Deco Ziggurat Portal, etc.)
-function addGroundLobbyEnclosure(list, cx, cz, W, D, lobbyH, inset, streetDirZ, styleCode, facadeMat, colMat, bldgId) {
+function addGroundLobbyEnclosure(list, cx, cz, W, D, lobbyH, inset, streetDirZ, styleCode, facadeMat, colMat, bldgId, rampSkipX = null) {
   const lw = W - inset * 2;
   const ld = D - inset * 2;
   const glassT = 0.08;
@@ -1389,7 +1406,12 @@ function addGroundLobbyEnclosure(list, cx, cz, W, D, lobbyH, inset, streetDirZ, 
   for (let i = 0; i < nFrontBays; i++) {
     const bx = cx - lw * 0.5 + (i + 0.5) * fStep;
     const portalZone = Math.abs(bx - cx) < fStep * 0.95;
-    if (portalZone) {
+    const inRampDriveway = rampSkipX && (bx + fStep * 0.42 > rampSkipX[0]) && (bx - fStep * 0.42 < rampSkipX[1]);
+    if (inRampDriveway) {
+      // Open underground parking driveway bay: upper transom & portal lintel beam only (no glass blocking ramp!)
+      list.push(constructBoxPolyhedron(bx, 2.55, frontZ, fStep, 0.22, 0.30, "mullionMetal", bldgId, "mullion"));
+      list.push(constructBoxPolyhedron(bx, 2.66 + (lobbyH - 2.66) * 0.5, frontZ, fStep - 0.12, Math.max(0.2, lobbyH - 2.74), glassT, "glass", bldgId, "glass"));
+    } else if (portalZone) {
       list.push(constructBoxPolyhedron(bx, 3.55, frontZ, fStep, 0.18, 0.35, "mullionMetal", bldgId, "mullion"));
       // Distinct ground-floor entrance door assembly (sliding / revolving / swing / pivot / vestibule)!
       if (entranceKind === "revolving")      buildRevolvingDoorEntrance(list, bx, frontZ, streetDirZ, fStep, doorH, facadeMat, bldgId);
@@ -1403,7 +1425,11 @@ function addGroundLobbyEnclosure(list, cx, cz, W, D, lobbyH, inset, streetDirZ, 
       list.push(constructBoxPolyhedron(bx, midY, frontZ, fStep, 0.10, 0.16, "mullionMetal", bldgId, "mullion"));
       list.push(constructBoxPolyhedron(bx, midY + (lobbyH - midY) * 0.5, frontZ, fStep - 0.12, lobbyH - midY - 0.10, glassT, "glass", bldgId, "glass"));
     }
-    list.push(constructBoxPolyhedron(cx - lw * 0.5 + i * fStep, lobbyH * 0.5, frontZ, mullionW, lobbyH, 0.18, "mullionMetal", bldgId, "mullion"));
+    const edgeX = cx - lw * 0.5 + i * fStep;
+    const edgeInRamp = rampSkipX && edgeX > rampSkipX[0] + 0.04 && edgeX < rampSkipX[1] - 0.04;
+    if (!edgeInRamp) {
+      list.push(constructBoxPolyhedron(edgeX, lobbyH * 0.5, frontZ, mullionW, lobbyH, 0.18, "mullionMetal", bldgId, "mullion"));
+    }
   }
   list.push(constructBoxPolyhedron(cx + lw * 0.5, lobbyH * 0.5, frontZ, mullionW, lobbyH, 0.18, "mullionMetal", bldgId, "mullion"));
 
@@ -3617,9 +3643,17 @@ function constructCityRoadNetworkSolids(metaOut, net, seed, crackIntensity) {
     ...net, nodes: graph.nodes, edges: graph.edges
   }, seed, crackIntensity);
 
-  // 0. Deep dark-earth sub-grade backdrop (y = -0.45, zero Z-fighting!)
-  list.push(constructBoxPolyhedron((net.xMin + net.xMax) * 0.5, -0.45, (net.zMin + net.zMax) * 0.5,
-    (net.xMax - net.xMin) + 90, 0.20, (net.zMax - net.zMin) + 90, "crackBed", -1, "ground"));
+  // 0. Deep dark-earth sub-grade backdrop (cut cleanly around underground parking footprints so B1 garages are completely visible!)
+  const districtPoly = rectToPolyXZ(net.xMin - 45, net.xMax + 45, net.zMin - 45, net.zMax + 45);
+  const parkingFootHoles = metaOut.filter(b => b.parkingFootPoly).map(b => b.parkingFootPoly);
+  const bedPieces = parkingFootHoles.length
+    ? subtractConvexObstacles([districtPoly], parkingFootHoles)
+    : [districtPoly];
+  for (const bp of bedPieces) {
+    if (Math.abs(shoelaceXZ(bp)) < 0.2) continue;
+    const bed = constructExtrudedPolygonPrism(bp, -0.35, 0.20, "crackBed", -1, "ground");
+    if (bed) list.push(bed);
+  }
 
   // 1. CLEAN UNIFORM-GREY INTERSECTION NODES (exact vertex match with 4-subdiv roads & smooth corner radius arcs!)
   const lerp2 = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
@@ -3795,6 +3829,10 @@ function constructCityRoadNetworkSolids(metaOut, net, seed, crackIntensity) {
 
     // Edge-flow Sidewalk Band (parallel to straight curbs & curving cleanly around corner radii!)
     // + Unified edge-aligned Courtyard Paving (zero diagonal sliver seams!)
+    for (const lot of blk.lots) {
+      const bMeta = metaOut.find(m => m.id === lot.bldgId);
+      if (bMeta && bMeta.parkingRampPoly) blockHolePolys.push(bMeta.parkingRampPoly);
+    }
     blockPropObstacles.set(blk.bi, blockHolePolys.slice());
     const plazaPolys = blk.lots.map(l => l.plazaPoly);
     emitEdgeFlowSidewalkAndPlaza(list, blk.swPoly, blockHolePolys, plazaPolys, footPolys, blk, rng, crackSegs);
@@ -4024,14 +4062,242 @@ function transformSolidsYawXZ(solids, cx, cz, yaw) {
   for (const s of solids) xformPoly(s);
 }
 
-function constructStreetBuildings(presetMode, seed, layoutPref = "auto", crackIntensity = 1.0) {
+// --- Building Extension: Underground Parking Garage (B1 Deck, Sloped Entry Ramp, Retaining Walls, Columns, Wheel Stops & HVAC Duct!) ---
+function addBuildingUndergroundParking(bSolids, b) {
+  const yFloorTop = -3.55;
+  const b1SlabT = 0.30;
+  const wallT = 0.36;
+  const rw = 3.50;
+  const rx = b.W * 0.5 - 2.45; // Right-of-center front bay clear of lobby entrance portal
+  const rx0 = rx - rw * 0.5, rx1 = rx + rw * 0.5;
+  const zMouth = b.D * 0.5 + 1.35;
+  const zBot   = b.D * 0.5 - 8.65;
+
+  // 1. B1 Structural Concrete Floor Slab (y = -3.85..-3.55)
+  pushTiledSlab(bSolids, 0, yFloorTop - b1SlabT * 0.5, 0, b.W - 0.16, b1SlabT, b.D - 0.16, "slabConcrete", b.id, "slab", 2.5);
+
+  // 2. Concrete Perimeter Retaining Walls (-3.55..+0.02) on West, East, North & Front (with open ramp portal!)
+  const wallH = -yFloorTop + 0.05;
+  const wallCy = yFloorTop + wallH * 0.5;
+  bSolids.push(constructBoxPolyhedron(-b.W * 0.5 + wallT * 0.5 + 0.10, wallCy, 0, wallT, wallH, b.D - 0.2, "facadeConcrete", b.id, "facade"));
+  bSolids.push(constructBoxPolyhedron( b.W * 0.5 - wallT * 0.5 - 0.10, wallCy, 0, wallT, wallH, b.D - 0.2, "facadeConcrete", b.id, "facade"));
+  bSolids.push(constructBoxPolyhedron(0, wallCy, -b.D * 0.5 + wallT * 0.5 + 0.10, b.W - 0.2, wallH, wallT, "facadeConcrete", b.id, "facade"));
+  // Front retaining wall split cleanly around the garage driveway ramp mouth [rx0, rx1]
+  const fz = b.D * 0.5 - wallT * 0.5 - 0.10;
+  const leftSpan = (rx0 - 0.14) - (-b.W * 0.5 + 0.10);
+  if (leftSpan > 0.3) {
+    bSolids.push(constructBoxPolyhedron((-b.W * 0.5 + 0.10 + rx0 - 0.14) * 0.5, wallCy, fz, leftSpan, wallH, wallT, "facadeConcrete", b.id, "facade"));
+  }
+  const rightSpan = (b.W * 0.5 - 0.10) - (rx1 + 0.14);
+  if (rightSpan > 0.3) {
+    bSolids.push(constructBoxPolyhedron((rx1 + 0.14 + b.W * 0.5 - 0.10) * 0.5, wallCy, fz, rightSpan, wallH, wallT, "facadeConcrete", b.id, "facade"));
+  }
+
+  // 3. B1 Structural Grid Columns + Flared Drop Capitals extending cleanly to ground-floor plinth
+  const nX = 4, nZ = 4;
+  for (let ix = 0; ix < nX; ix++) {
+    for (let iz = 0; iz < nZ; iz++) {
+      const cx = -b.W * 0.5 + 0.8 + (ix / (nX - 1)) * (b.W - 1.6);
+      const cz = -b.D * 0.5 + 0.8 + (iz / (nZ - 1)) * (b.D - 1.6);
+      // Skip column if it falls inside the driveway ramp chute
+      if (cx > rx0 - 0.45 && cx < rx1 + 0.45 && cz > zBot - 0.6) continue;
+      if (Math.abs(cx) < 2.2 && Math.abs(cz) < 2.0) continue;
+      bSolids.push(constructBoxPolyhedron(cx, wallCy, cz, 0.52, wallH, 0.52, "columnConcrete", b.id, "column"));
+      bSolids.push(constructBoxPolyhedron(cx, -0.14, cz, 0.94, 0.24, 0.94, "columnConcrete", b.id, "column"));
+    }
+  }
+
+  // 4. Sloped Concrete Garage Entry Ramp + Retaining Parapet Curbs + Overhead "MAX 2.2M" Clearance Portal Gantry
+  const rampDeck = constructStrutPolyhedron(
+    [rx, 0.04, zMouth],
+    [rx, yFloorTop - 0.14, zBot],
+    rw - 0.16, 0.34, [0, 1, 0], "slabConcrete", b.id, "slab"
+  );
+  if (rampDeck) bSolids.push(rampDeck);
+  // Subtle traction ribs down the sloped garage driveway
+  for (let ti = 1; ti <= 8; ti++) {
+    const t = ti / 9;
+    const rz = zMouth + (zBot - zMouth) * t;
+    const ry = 0.20 + (yFloorTop - 0.02 - 0.20) * t;
+    bSolids.push(constructBoxPolyhedron(rx, ry, rz, rw - 0.40, 0.04, 0.10, "gutterStone", b.id, "slab"));
+  }
+  // Ramp chute side retaining curbs rising from B1 up to 0.78m safety knee-walls at street level
+  for (const sgn of [-1, 1]) {
+    const wx = rx + sgn * (rw * 0.5 + 0.16);
+    bSolids.push(constructBoxPolyhedron(wx, -1.52, (zMouth + zBot) * 0.5, 0.30, 4.55, (zMouth - zBot), "facadeConcrete", b.id, "facade"));
+  }
+  // Overhead steel/concrete garage portal clearance bar at ramp mouth
+  const portalZ = b.D * 0.5 - 0.05;
+  bSolids.push(constructBoxPolyhedron(rx0 - 0.14, 1.32, portalZ, 0.26, 2.24, 0.28, "mullionMetal", b.id, "mullion"));
+  bSolids.push(constructBoxPolyhedron(rx1 + 0.14, 1.32, portalZ, 0.26, 2.24, 0.28, "mullionMetal", b.id, "mullion"));
+  bSolids.push(constructBoxPolyhedron(rx, 2.48, portalZ, rw + 0.56, 0.34, 0.34, "facadeDark", b.id, "mullion"));
+  bSolids.push(constructBoxPolyhedron(rx, 2.26, portalZ + 0.14, rw + 0.10, 0.10, 0.10, "columnOrange", b.id, "mullion"));
+
+  // 5. B1 Parking Stalls: Precast Concrete Wheel-Stop Tire Curbs + Stall Bay Dividers + Ceiling HVAC Duct Trunk
+  const stallStartX = -b.W * 0.5 + 1.45;
+  const stallEndX   = rx0 - 1.4;
+  for (const sideZ of [-b.D * 0.5 + 2.8, b.D * 0.5 - 3.0]) {
+    const curbZ = sideZ + (sideZ < 0 ? -1.45 : 1.45);
+    for (let sx = stallStartX; sx <= stallEndX; sx += 2.65) {
+      if (Math.abs(sx) < 2.5 && Math.abs(sideZ) < 2.5) continue;
+      // Precast concrete tire wheel stop + painted divider strip
+      bSolids.push(constructBoxPolyhedron(sx, yFloorTop + 0.065, curbZ, 1.55, 0.13, 0.16, "curbStone", b.id, "slab"));
+      bSolids.push(constructBoxPolyhedron(sx - 1.30, yFloorTop + 0.012, sideZ, 0.08, 0.024, 3.8, "facadeLimestone", b.id, "slab"));
+    }
+  }
+  // Overhead galvanized steel HVAC ventilation duct running down the central driving aisle
+  bSolids.push(constructBoxPolyhedron(-1.5, -0.44, 0, b.W - 4.4, 0.30, 0.54, "mullionMetal", b.id, "mullion"));
+
+  return {
+    rampHole: { x0: rx0 - 0.18, x1: rx1 + 0.18, z0: zBot - 0.3, z1: b.D * 0.5 + 0.45 },
+    rampSkipX: [rx0 - 0.25, rx1 + 0.25],
+    rampApronLocal: [[rx0 - 0.26, b.D * 0.5 - 0.35], [rx1 + 0.26, b.D * 0.5 - 0.35], [rx1 + 0.26, zMouth + 0.35], [rx0 - 0.26, zMouth + 0.35]],
+    rampMouthCenterLocal: [rx, zMouth + 0.25],
+    bollardLocals: [[rx0 - 0.22, zMouth + 0.18], [rx1 + 0.22, zMouth + 0.18]]
+  };
+}
+
+// --- Elevated Highway Overpass Bridge + Partial Half-Width Fracture (One Half Collapses, Other Half Stays Drivable!) ---
+function buildOverpassBridgeSolids(network, drainageDetails, bridgeMode, seed) {
+  if (bridgeMode === "off") return null;
+  const solids = [];
+  const bridgeBldgId = -2;
+  const Y_DECK = 7.80;
+  const deckT = 0.36;
+  const girderH = 1.02;
+  const layout = network.layoutMode;
+
+  const zEnd   = layout === "metropolis_yv" ? 78.0 : (layout === "twin_arterials_v" ? 66.0 : 64.0);
+  const zDeck  = layout === "metropolis_yv" ? 50.0 : (layout === "twin_arterials_v" ? 42.0 : 40.0);
+  const rawPiers = layout === "metropolis_yv" ? [-48, -16, 16, 48] : [-40, -14, 14, 40];
+
+  const isNearDrain = (x, z, pad = 2.0) => drainageDetails.some(d => ((d.cx ?? d.mx ?? 0) - x) ** 2 + ((d.cz ?? d.mz ?? 0) - z) ** 2 < pad * pad);
+  const pierPoints = [];
+
+  // 1. Tapered Reinforced-Concrete Hammerhead Viaduct Piers + Bearing Pads
+  for (const zpRaw of rawPiers) {
+    let zp = zpRaw;
+    for (const dz of [0, 1.8, -1.8, 3.2, -3.2]) {
+      if (!isNearDrain(0, zpRaw + dz, 2.2)) { zp = zpRaw + dz; break; }
+    }
+    pierPoints.push([0, zp]);
+    // Concrete pile-cap footing seated on ground + tapered central shaft + flared hammerhead pier cap
+    solids.push(constructBoxPolyhedron(0, 0.20, zp, 1.55, 0.40, 1.95, "slabConcrete", bridgeBldgId, "plinth"));
+    solids.push(constructBoxPolyhedron(0, 2.95, zp, 0.96, 5.10, 1.32, "columnConcrete", bridgeBldgId, "column"));
+    solids.push(constructBoxPolyhedron(0, 5.88, zp, 7.60, 0.78, 1.24, "columnConcrete", bridgeBldgId, "column"));
+    // Cantilevered sloped pier cap haunch wings
+    for (const sgn of [-1, 1]) {
+      const wing = constructStrutPolyhedron([sgn * 0.55, 5.15, zp], [sgn * 3.55, 5.72, zp], 1.12, 0.42, [0, 0, 1], "columnConcrete", bridgeBldgId, "column");
+      if (wing) solids.push(wing);
+      // Elastomeric steel/neoprene bridge bearing pads under left & right box girders
+      solids.push(constructBoxPolyhedron(sgn * 2.05, 6.34, zp, 0.62, 0.16, 0.62, "mullionMetal", bridgeBldgId, "mullion"));
+    }
+  }
+
+  // 2. Twin Independent Carriageways (laneL: intact drivable [-3.90, -0.05], laneR: partially fractured [+0.05, +3.90])
+  const segLen = 3.80;
+  const nSegs = Math.max(12, Math.round((zDeck * 2) / segLen));
+  const stepZ = (zDeck * 2) / nSegs;
+
+  const pushDeckPiece = (poly, isLeftHalf) => {
+    if (!poly) return;
+    if (isLeftHalf) poly.bridgeProtect = true; // Guarantee left roadway half remains 100% continuous & drivable!
+    solids.push(poly);
+  };
+
+  for (let i = 0; i < nSegs; i++) {
+    const z0 = -zDeck + i * stepZ;
+    const z1 = z0 + stepZ;
+    const zc = 0.5 * (z0 + z1);
+    const sz = stepZ - 0.03;
+
+    // Left Carriageway Half (ALWAYS INTACT & DRIVABLE!) & Right Carriageway Half (FRACTURABLE!)
+    for (const [isLeft, xMid, xParapet] of [[true, -1.98, -3.96], [false, 1.98, 3.96]]) {
+      const sgn = isLeft ? -1 : 1;
+      pushDeckPiece(constructBoxPolyhedron(xMid, Y_DECK - deckT * 0.5, zc, 3.84, deckT, sz, "slabConcrete", bridgeBldgId, "slab"), isLeft);
+      // Structural concrete box girder underneath each carriageway
+      pushDeckPiece(constructBoxPolyhedron(sgn * 2.05, Y_DECK - deckT - girderH * 0.5, zc, 0.84, girderH, sz, "columnConcrete", bridgeBldgId, "column"), isLeft);
+      // Outer Jersey-profile concrete bridge parapet + galvanized steel guardrails
+      pushDeckPiece(constructBoxPolyhedron(xParapet, Y_DECK + 0.40, zc, 0.34, 0.80, sz, "facadeConcrete", bridgeBldgId, "facade"), isLeft);
+      pushDeckPiece(constructBoxPolyhedron(xParapet, Y_DECK + 1.12, zc, 0.09, 0.08, sz, "mullionMetal", bridgeBldgId, "mullion"), isLeft);
+      pushDeckPiece(constructBoxPolyhedron(xParapet, Y_DECK + 0.94, zc, 0.06, 0.32, 0.08, "mullionMetal", bridgeBldgId, "mullion"), isLeft);
+    }
+    // Central expansion divider strip (protected on left edge)
+    pushDeckPiece(constructBoxPolyhedron(-0.04, Y_DECK + 0.08, zc, 0.14, 0.18, sz, "curbStone", bridgeBldgId, "mullion"), true);
+    // Transverse diaphragm cross-beam every 3 segments
+    if (i % 3 === 0) {
+      pushDeckPiece(constructBoxPolyhedron(-1.05, Y_DECK - deckT - 0.45, zc, 2.0, 0.72, 0.38, "columnConcrete", bridgeBldgId, "column"), true);
+      pushDeckPiece(constructBoxPolyhedron( 1.05, Y_DECK - deckT - 0.45, zc, 2.0, 0.72, 0.38, "columnConcrete", bridgeBldgId, "column"), false);
+    }
+  }
+
+  // 3. Smooth Sloped Approach Ramps & Concrete Retaining Abutment Wing-Walls at North & South Ends
+  const nRampSegs = 7;
+  for (const dirSgn of [-1, 1]) {
+    const zTop = dirSgn * zDeck;
+    const zBot = dirSgn * zEnd;
+    for (let r = 0; r < nRampSegs; r++) {
+      const t0 = r / nRampSegs, t1 = (r + 1) / nRampSegs;
+      const za = zTop + (zBot - zTop) * t0;
+      const zb = zTop + (zBot - zTop) * t1;
+      const ya = Y_DECK + (Y_ROAD - Y_DECK) * t0;
+      const yb = Y_DECK + (Y_ROAD - Y_DECK) * t1;
+      for (const [isLeft, xMid, xWall] of [[true, -1.98, -3.96], [false, 1.98, 3.96]]) {
+        const rampDeck = constructStrutPolyhedron([xMid, ya - deckT * 0.5, za], [xMid, yb - deckT * 0.5, zb], 3.84, deckT, [0, 1, 0], "slabConcrete", bridgeBldgId, "slab");
+        pushDeckPiece(rampDeck, isLeft);
+        const parapetRamp = constructStrutPolyhedron([xWall, ya + 0.40, za], [xWall, yb + 0.40, zb], 0.34, 0.80, [0, 1, 0], "facadeConcrete", bridgeBldgId, "facade");
+        pushDeckPiece(parapetRamp, isLeft);
+        // Solid concrete retaining side abutment walls down to road grade
+        const hMid = Math.max(0.4, 0.5 * (ya + yb));
+        pushDeckPiece(constructBoxPolyhedron(xWall, hMid * 0.5, 0.5 * (za + zb), 0.38, hMid, Math.abs(zb - za) + 0.08, "facadeConcrete", bridgeBldgId, "facade"), isLeft);
+      }
+    }
+    // Abutment headwall at transition z = ±zDeck
+    solids.push(constructBoxPolyhedron(0, (Y_DECK - deckT) * 0.5, zTop, 8.20, Y_DECK - deckT, 0.75, "facadeConcrete", bridgeBldgId, "facade"));
+  }
+
+  // 4. Partial Half-Width Collapse (Right Carriageway Half ONLY around z = +1.5..+13.5!)
+  const cutters = [];
+  const hedgehogSpots = [];
+  if (bridgeMode === "partial_ruin") {
+    cutters.push(
+      new NoisySphereCutter({ center: new THREE.Vector3(2.85, Y_DECK - 0.10, 3.6), radius: 3.55, noiseAmp: 0.24, stretchY: 1.05, seed: seed + 511 }),
+      new NoisySphereCutter({ center: new THREE.Vector3(2.85, Y_DECK - 0.10, 9.6), radius: 3.65, noiseAmp: 0.24, stretchY: 1.05, seed: seed + 523 })
+    );
+    // Dramatic tilted collapsed bridge slab + severed girder dangling down onto the road below (grounded at y=0.30!)
+    const fallenDeck = constructStrutPolyhedron([2.05, 6.75, 13.4], [2.25, 0.32, 6.2], 3.55, 0.42, [0, 1, 0], "slabConcrete", bridgeBldgId, "slab");
+    if (fallenDeck) solids.push(fallenDeck);
+    const fallenGirder = constructStrutPolyhedron([2.05, 6.05, 13.4], [2.25, 0.28, 6.6], 0.80, 0.78, [0, 1, 0], "columnConcrete", bridgeBldgId, "column");
+    if (fallenGirder) solids.push(fallenGirder);
+    // Protruding severed steel rebar/girder stubs jutting out of the broken right-lane slab faces
+    for (const [pz, dz] of [[0.8, 1.35], [12.4, -1.35]]) {
+      for (const px of [1.15, 2.05, 2.95]) {
+        const stub = constructStrutPolyhedron([px, Y_DECK - 0.18, pz], [px + (px - 2.0) * 0.08, Y_DECK - 0.42, pz + dz], 0.10, 0.10, [0, 1, 0], "mullionMetal", bridgeBldgId, "mullion");
+        if (stub) { stub.bridgeProtect = true; solids.push(stub); }
+      }
+    }
+
+    // Czech Hedgehogs guarding the right carriageway approaches just before the broken collapse
+    hedgehogSpots.push(
+      { x: 1.35, z: -2.6, y: Y_DECK, yaw: 0.35 },
+      { x: 2.85, z: -3.2, y: Y_DECK, yaw: -0.40 },
+      { x: 1.35, z: 16.4, y: Y_DECK, yaw: 0.25 },
+      { x: 2.85, z: 17.0, y: Y_DECK, yaw: -0.30 }
+    );
+  }
+
+  return { solids, pierPoints, cutters, hedgehogSpots, deckY: Y_DECK };
+}
+
+function constructStreetBuildings(presetMode, seed, layoutPref = "auto", crackIntensity = 1.0, bridgeMode = "partial_ruin", parkingMode = "eligible") {
   const solids = [];
   const specs = selectActiveFacadeSpecs(presetMode, seed);
   // STEP 1: Generate Road & Ground Network FIRST (Main roads, Y/V junctions, 4-ways, blocks, alleys, lots)
   const network = planCityRoadNetwork(specs, seed, layoutPref);
   const metaOut = [];
+  const extraProps = [];
 
-  // STEP 2: Construct each building in local space facing +Z, then rotate & place onto its road-aligned lot!
+  // STEP 2: Construct each building in local space facing +Z (with optional Underground Parking Extension!), then rotate & place!
   for (const bSpec of specs) {
     const lot = network.lots[bSpec.id];
     if (!lot) continue;
@@ -4040,19 +4306,28 @@ function constructStreetBuildings(presetMode, seed, layoutPref = "auto", crackIn
     const slabT = 0.34;
     const shaftHole = { x0: -2.1, x1: 2.1, z0: -1.9, z1: 1.9 };
 
-    // 1. Ground-Floor Lobby Plinth
-    pushTiledSlab(bSolids, 0, 0.12, 0, b.W + 0.6, 0.24, b.D + 0.6, "slabConcrete", b.id, "plinth", 2.6);
+    const hasParking = parkingMode === "all" || (parkingMode === "eligible" && b.W >= 15 && b.D >= 13 && (b.id % 3 !== 2));
+    b.hasParking = hasParking;
+    let parkingInfo = null;
+    if (hasParking) {
+      parkingInfo = addBuildingUndergroundParking(bSolids, b);
+    }
+
+    // 1. Ground-Floor Lobby Plinth (carved cleanly around garage entry ramp if building has underground parking!)
+    pushTiledSlab(bSolids, 0, 0.12, 0, b.W + 0.6, 0.24, b.D + 0.6, "slabConcrete", b.id, "plinth", 2.6, parkingInfo ? parkingInfo.rampHole : null);
 
     // 2. Ground-Floor Structural Columns + Recessed Glass Lobby + Archetype Portal
     const colSize = (b.code === "pilaster" || b.code === "arched_palazzo") ? 0.66 : 0.50;
-    addColumnGrid(bSolids, 0, 0, b.W, b.D, 4, 4, 0.24, b.lobbyH, colSize, b.colMat, b.id, true);
-    addGroundLobbyEnclosure(bSolids, 0, 0, b.W, b.D, b.lobbyH, 2.0, 1, b.code, b.facadeMat, b.colMat, b.id);
+    addColumnGrid(bSolids, 0, 0, b.W, b.D, 4, 4, 0.24, b.lobbyH, colSize, b.colMat, b.id, true, parkingInfo ? parkingInfo.rampHole : null);
+    addGroundLobbyEnclosure(bSolids, 0, 0, b.W, b.D, b.lobbyH, 2.0, 1, b.code, b.facadeMat, b.colMat, b.id, parkingInfo ? parkingInfo.rampSkipX : null);
 
     if (b.code === "pilaster") {
       const fz = b.D * 0.5 + 0.15;
       for (let k = -2; k <= 2; k++) {
         if (k === 0) continue;
-        bSolids.push(constructBoxPolyhedron(k * 3.2, b.lobbyH * 0.5, fz, 0.72, b.lobbyH, 0.72, "columnStone", b.id, "column"));
+        const px = k * 3.2;
+        if (parkingInfo && px > parkingInfo.rampSkipX[0] - 0.35 && px < parkingInfo.rampSkipX[1] + 0.35) continue;
+        bSolids.push(constructBoxPolyhedron(px, b.lobbyH * 0.5, fz, 0.72, b.lobbyH, 0.72, "columnStone", b.id, "column"));
       }
       pushTiledSlab(bSolids, 0, b.lobbyH + 0.28, fz, b.W + 0.4, 0.56, 1.1, "facadeLimestone", b.id, "spandrel", 2.4);
     }
@@ -4107,16 +4382,41 @@ function constructStreetBuildings(presetMode, seed, layoutPref = "auto", crackIn
     transformSolidsYawXZ(bSolids, lot.cx, lot.cz, lot.yaw);
     solids.push(...bSolids);
 
-    metaOut.push({ ...b, cx: lot.cx, cz: lot.cz, yaw: lot.yaw, streetDirZ: 1, totalH: curY + slabT });
+    const cosY = Math.cos(lot.yaw), sinY = Math.sin(lot.yaw);
+    const toWorldXZ = ([lx, lz]) => [lot.cx + lx * cosY + lz * sinY, lot.cz - lx * sinY + lz * cosY];
+    let parkingRampPoly = null, parkingFootPoly = null, parkingRampCenter = null;
+    if (parkingInfo) {
+      parkingRampPoly = parkingInfo.rampApronLocal.map(toWorldXZ);
+      parkingRampCenter = toWorldXZ(parkingInfo.rampMouthCenterLocal);
+      const pw = b.W * 0.5 - 0.25, pd = b.D * 0.5 - 0.25;
+      parkingFootPoly = [[-pw, -pd], [pw, -pd], [pw, pd], [-pw, pd]].map(toWorldXZ);
+      for (const bl of parkingInfo.bollardLocals) {
+        const [bx, bz] = toWorldXZ(bl);
+        extraProps.push({ type: "Prop_SafetyBollard", x: bx, z: bz, yBase: Y_PAV + 0.008, yaw: lot.yaw, r: 0.22 });
+      }
+    }
+
+    metaOut.push({
+      ...b, cx: lot.cx, cz: lot.cz, yaw: lot.yaw, streetDirZ: 1, totalH: curY + slabT,
+      parkingRampPoly, parkingFootPoly, parkingRampCenter
+    });
   }
 
   // STEP 3: Emit the unified Road + Clean-Quad Intersection + N-Gon Paving + Ramp + Alley Network!
   const roadBuilt = constructCityRoadNetworkSolids(metaOut, network, seed, crackIntensity);
   solids.push(...roadBuilt.solids);
 
-  const propPlacements = planCityStreetProps(metaOut, network, roadBuilt.blockPropObstacles, roadBuilt.outerPropEdges, seed, roadBuilt.drainageDetails);
+  // STEP 4: Elevated Overpass Bridge with Partial Half-Width Fracture!
+  const bridgeInfo = buildOverpassBridgeSolids(network, roadBuilt.drainageDetails, bridgeMode, seed);
+  if (bridgeInfo) {
+    solids.push(...bridgeInfo.solids);
+    network.bridgeInfo = bridgeInfo;
+  }
 
-  return { solids, buildingMeta: metaOut, network, roadStats: roadBuilt.stats, propPlacements, drainageDetails: roadBuilt.drainageDetails };
+  const propPlacements = planCityStreetProps(metaOut, network, roadBuilt.blockPropObstacles, roadBuilt.outerPropEdges, seed, roadBuilt.drainageDetails);
+  propPlacements.push(...extraProps);
+
+  return { solids, buildingMeta: metaOut, network, roadStats: roadBuilt.stats, propPlacements, drainageDetails: roadBuilt.drainageDetails, bridgeInfo };
 }
 
 /* ========================================================================== */
@@ -4139,6 +4439,10 @@ function applyDestructionAndGlassBlast(solids, cutters, voronoiDensity, blastRad
     const reach = cutter.maxReach;
 
     for (const entry of standing) {
+      if (entry.bridgeProtect) {
+        nextStanding.push(entry);
+        continue;
+      }
       // Work queue: single-mesh U-arch walls / glass panes expose convex quad prisms via
       // `convexParts` so the exact half-space boolean stays exact - but only expand them
       // when the noisy sphere actually reaches the mesh (intact mesh stays ONE piece)!
@@ -4712,15 +5016,37 @@ const fillDir = new THREE.DirectionalLight(0x9dc0e6, 0.55);
 fillDir.position.set(-65, 42, -55);
 scene.add(fillDir);
 
-// Deep Sub-Grade Backdrop (sits well below y=0.10 roads & y=0.19 paving so ZERO Z-fighting!)
-const groundPlane = new THREE.Mesh(
-  new THREE.PlaneGeometry(680, 540),
-  new THREE.MeshStandardMaterial({ color: 0x5c626b, roughness: 0.96, metalness: 0.02 })
-);
-groundPlane.rotation.x = -Math.PI / 2;
-groundPlane.position.y = -0.52;
-groundPlane.receiveShadow = true;
-scene.add(groundPlane);
+// Deep Sub-Grade Backdrop Group (rebuilt dynamically with excavation cutouts for Underground Parking basements!)
+const subGradeMat = new THREE.MeshStandardMaterial({ color: 0x5c626b, roughness: 0.96, metalness: 0.02 });
+const subGradeGroup = new THREE.Group();
+scene.add(subGradeGroup);
+function rebuildSubGradeBackdrop(parkingFootPolys = []) {
+  while (subGradeGroup.children.length) {
+    const ch = subGradeGroup.children.pop();
+    if (ch.geometry) ch.geometry.dispose();
+  }
+  const shape = new THREE.Shape();
+  shape.moveTo(-340, -270);
+  shape.lineTo(340, -270);
+  shape.lineTo(340, 270);
+  shape.lineTo(-340, 270);
+  shape.closePath();
+  for (const fp of parkingFootPolys) {
+    if (!fp || fp.length < 3) continue;
+    const hole = new THREE.Path();
+    // Shape sits in XY then rotates -PI/2 around X -> shape (x, y) maps to world (x, -y) -> y = -z!
+    hole.moveTo(fp[0][0], -fp[0][1]);
+    for (let i = 1; i < fp.length; i++) hole.lineTo(fp[i][0], -fp[i][1]);
+    hole.closePath();
+    shape.holes.push(hole);
+  }
+  const geo = new THREE.ShapeGeometry(shape);
+  const mesh = new THREE.Mesh(geo, subGradeMat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = -0.52;
+  mesh.receiveShadow = true;
+  subGradeGroup.add(mesh);
+}
 
 function createPavingStoneTexture() {
   if (typeof document === "undefined") return null;
@@ -5166,26 +5492,10 @@ function planCityStreetProps(metaOut, net, blockPropObstacles, outerPropEdges, s
     const cx = pStart[0] + ux * uChk;
     const cz = pStart[1] + uz * uChk;
     const roadYaw = Math.atan2(uz, ux);
-    const perpYaw = roadYaw + Math.PI * 0.5;
     const laneOff = Math.min(2.15, e.halfW * 0.44);
-
-    // 1) Staggered F-shape Concrete Jersey Barriers across one lane (chicane angle ±14 deg)
     const chSide = (ei % 2 === 0) ? 1 : -1;
-    for (let ji = 0; ji < 2; ji++) {
-      const jx = cx + ux * (ji === 0 ? -1.45 : 1.75) + rx * chSide * (ji === 0 ? laneOff * 0.92 : laneOff * 0.15);
-      const jz = cz + uz * (ji === 0 ? -1.45 : 1.75) + rz * chSide * (ji === 0 ? laneOff * 0.92 : laneOff * 0.15);
-      if (nearDrainOrManhole(jx, jz, 1.85)) continue;
-      props.push({
-        type: "Def_JerseyBarrier",
-        x: jx, z: jz, yBase: Y_ROAD,
-        yaw: perpYaw + chSide * 0.24,
-        r: 1.55,
-        damaged: (ji === 1 || ei % 2 === 0),
-        seed: seed + ei * 31 + ji
-      });
-    }
 
-    // 2) Czech Hedgehogs guarding the chicane throat & opposing lane
+    // Anti-tank Czech Hedgehogs guarding street approaches (all other barricade props removed)
     for (let hi = 0; hi < 2; hi++) {
       const hx = cx + ux * (hi === 0 ? -3.1 : 0.4) - rx * chSide * (hi === 0 ? laneOff * 0.78 : laneOff * 1.10);
       const hz = cz + uz * (hi === 0 ? -3.1 : 0.4) - rz * chSide * (hi === 0 ? laneOff * 0.78 : laneOff * 1.10);
@@ -5198,125 +5508,18 @@ function planCityStreetProps(metaOut, net, blockPropObstacles, outerPropEdges, s
         seed: seed + ei * 47 + hi
       });
     }
-
-    // 3) Coiled Concertina Wire anchored along the outer barrier flank (clear of storm drains & manholes)
-    const wx = cx + ux * 0.25 + rx * chSide * Math.max(laneOff * 1.15 + 1.15, e.halfW - 1.55);
-    const wz = cz + uz * 0.25 + rz * chSide * Math.max(laneOff * 1.15 + 1.15, e.halfW - 1.55);
-    if (!nearDrainOrManhole(wx, wz, 2.05)) {
-      props.push({
-        type: "Def_ConcertinaWire",
-        x: wx, z: wz, yBase: Y_ROAD,
-        yaw: roadYaw + chSide * 0.14,
-        spanLen: 2.8,
-        doubleStack: e.kind === "main" || e.kind === "diagMain",
-        r: 0.85
-      });
-    }
     checkpointCount++;
   }
 
-  // F. CORNER & LOBBY SANDBAG BUNKERS + PERIMETER CONCERTINA WIRE
-  let bunkerCount = 0;
-  for (const blk of blockInfos) {
-    if (blk.isMedianIsland) {
-      if (blk.area > 6.0 && bunkerCount < 10) {
-        props.push({
-          type: "Def_ConcertinaWire",
-          x: blk.bounds.cx, z: blk.bounds.cz, yBase: Y_PAV + 0.008,
-          yaw: (blk.bi * 0.7), spanLen: 2.8, doubleStack: false, r: 0.80
-        });
-      }
-      continue;
-    }
-    const obstacles = blockPropObstacles.get(blk.bi) || [];
-    const corners = blk.cornerHooks || [];
-    for (let ci = 0; ci < corners.length; ci++) {
-      if (bunkerCount >= 8) break;
-      if ((blk.bi + ci) % 4 !== 0) continue;
-      const ch = corners[ci];
-      if (!ch.isMain && ch.deg < 4) continue;
-      const bx = ch.x + ch.inX * 2.05;
-      const bz = ch.z + ch.inZ * 2.05;
-      const yawOut = Math.atan2(-ch.inZ, -ch.inX);
-      if (tryAddBlockProp(blk, obstacles, {
-        type: "Def_SandbagBunker",
-        x: bx, z: bz, yBase: Y_PAV + 0.008,
-        yaw: yawOut, r: 1.10, swMargin: 0.95, obsMargin: 0.55, bldgPad: 1.45, minSep: 1.45,
-        courses: 5, lShape: true, seed: seed + blk.bi * 19 + ci
-      })) {
-        bunkerCount++;
-      }
-    }
-  }
-
-  // G. GROUND-FLOOR STOREFRONT BARRICADES (Corrugated Metal & Timber Planks nailed flush on lobby mullions!)
-  for (let bi = 0; bi < metaOut.length; bi++) {
-    const b = metaOut[bi];
-    const lot = lots[b.id];
-    if (!lot) continue;
-    if ((b.id + seed) % 4 === 3) continue; // leave ~25% unboarded for contrast
-    const lw = b.W - 4.0;
-    const ld = b.D - 4.0;
-    if (lw < 4.5 || ld < 4.5) continue;
-    const cosY = Math.cos(lot.yaw), sinY = Math.sin(lot.yaw);
-    const toW = (lx, lz) => [lot.cx + lx * cosY + lz * sinY, lot.cz - lx * sinY + lz * cosY];
-
-    const nFrontBays = Math.max(3, Math.round(lw / 2.05));
-    const fStep = lw / nFrontBays;
-    const barH = Math.min(3.10, b.lobbyH - 0.35);
-
-    // Front & Back storefront bays (skip central entrance portal on half the buildings, board side windows too)
-    for (const zSgn of [1, -1]) {
-      if (zSgn === -1 && b.id % 2 === 0) continue;
-      const wallZ = zSgn * (ld * 0.5 + 0.095);
-      // Outward normal in local coords is (0, zSgn) -> world (zSgn*sinY, zSgn*cosY)
-      const wnx = zSgn * sinY, wnz = zSgn * cosY;
-      const wYaw = Math.atan2(wnz, wnx);
-      for (let i = 0; i < nFrontBays; i++) {
-        const lx = -lw * 0.5 + (i + 0.5) * fStep;
-        const isPortal = zSgn === 1 && Math.abs(lx) < fStep * 0.95;
-        if (isPortal && b.id % 2 === 0) continue; // leave doorway open or partially boarded on alternating buildings
-        if ((i + b.id) % 3 === 1 && !isPortal) continue; // vary boarded vs shattered open bays
-        const [wx, wz] = toW(lx, wallZ);
-        props.push({
-          type: "Def_WindowBarricade",
-          x: wx, z: wz, yBase: 0.24,
-          yaw: wYaw,
-          bldgId: b.id,
-          bayW: fStep - 0.10,
-          bayH: isPortal ? Math.min(2.55, barH) : barH,
-          variant: ((i + b.id + zSgn) % 2 === 0) ? "corrugated" : "timber",
-          seed: seed + b.id * 97 + i * 7 + (zSgn > 0 ? 1 : 2),
-          r: 0.25
-        });
-      }
-    }
-
-    // Left & Right side lobby storefront bays
-    const nSideBays = Math.max(3, Math.round(ld / 2.05));
-    const sStep = ld / nSideBays;
-    for (const xSgn of [-1, 1]) {
-      if ((b.id + (xSgn > 0 ? 1 : 0)) % 2 === 0) continue;
-      const wallX = xSgn * (lw * 0.5 + 0.095);
-      // Outward normal in local coords is (xSgn, 0) -> world (xSgn*cosY, -xSgn*sinY)
-      const wnx = xSgn * cosY, wnz = -xSgn * sinY;
-      const wYaw = Math.atan2(wnz, wnx);
-      for (let i = 0; i < nSideBays; i++) {
-        if ((i + b.id) % 2 === 1) continue;
-        const lz = -ld * 0.5 + (i + 0.5) * sStep;
-        const [wx, wz] = toW(wallX, lz);
-        props.push({
-          type: "Def_WindowBarricade",
-          x: wx, z: wz, yBase: 0.24,
-          yaw: wYaw,
-          bldgId: b.id,
-          bayW: sStep - 0.10,
-          bayH: barH,
-          variant: ((i + b.id) % 2 === 0) ? "timber" : "corrugated",
-          seed: seed + b.id * 131 + i * 11,
-          r: 0.25
-        });
-      }
+  // Bridge Czech Hedgehogs guarding the fractured right carriageway approaches
+  if (net.bridgeInfo && net.bridgeInfo.hedgehogSpots) {
+    for (let hi = 0; hi < net.bridgeInfo.hedgehogSpots.length; hi++) {
+      const h = net.bridgeInfo.hedgehogSpots[hi];
+      props.push({
+        type: "Def_CzechHedgehog",
+        x: h.x, z: h.z, yBase: h.y,
+        yaw: h.yaw, r: 0.75, seed: seed + 901 + hi
+      });
     }
   }
 
@@ -5787,71 +5990,6 @@ function buildStreetPropsGroup(propPlacements, drainageDetails = [], wireframe =
     emitOrientedPrism(0, 0, hweb, hd - fThick, colWeb);    // Central web
   };
 
-  // Sculpted 5-Ring Pillowed 3D Sandbag Mesh (pinched tied ends + crimped ear corners + smooth cloth normals + twine tie!)
-  const addSandbag = (cx, cy, cz, yawBag, tiltPitch, L, W, H, colBag, colSeam) => {
-    const fx = Math.cos(yawBag), fz = Math.sin(yawBag), rx = -fz, rz = fx;
-    const cp = Math.cos(tiltPitch), sp = Math.sin(tiltPitch);
-    const uStations = [-0.50, -0.38, 0.0, 0.38, 0.50];
-    const wScales   = [0.48,  0.94,  1.00, 0.94, 0.48];
-    const hScales   = [0.22,  0.88,  1.02, 0.88, 0.22];
-    const nLoop = 12;
-    const rings = [];
-    const nrms = [];
-    for (let ri = 0; ri < uStations.length; ri++) {
-      const lu = uStations[ri] * L;
-      const hw = 0.5 * W * wScales[ri], hh = 0.5 * H * hScales[ri];
-      const ring = [];
-      const rNrm = [];
-      for (let k = 0; k < nLoop; k++) {
-        const th = (k / nLoop) * Math.PI * 2;
-        const ct = Math.cos(th), st = Math.sin(th);
-        // Superellipse pillow cross-section (p=2.6 for flat stacked faces + plump rounded corners)
-        const sgnC = Math.sign(ct), sgnS = Math.sign(st);
-        const lz = sgnC * Math.pow(Math.abs(ct), 0.72) * hw;
-        const ly = sgnS * Math.pow(Math.abs(st), 0.72) * hh;
-        const px = lu * cp - ly * sp;
-        const py = lu * sp + ly * cp;
-        ring.push([cx + px * fx + lz * rx, cy + py, cz + px * fz + lz * rz]);
-        const nlz = ct * 0.8, nly = st * 0.9, nlx = uStations[ri] * 0.6;
-        const nLen = Math.hypot(nlx, nly, nlz) || 1;
-        const wxN = (nlx * cp - nly * sp) * fx + nlz * rx;
-        const wyN = nlx * sp + nly * cp;
-        const wzN = (nlx * cp - nly * sp) * fz + nlz * rz;
-        rNrm.push([wxN / nLen, wyN / nLen, wzN / nLen]);
-      }
-      rings.push(ring);
-      nrms.push(rNrm);
-    }
-    for (let ri = 0; ri < rings.length - 1; ri++) {
-      for (let k = 0; k < nLoop; k++) {
-        const kn = (k + 1) % nLoop;
-        pushSmoothQuad(opPos, opNorm, opCol,
-          rings[ri][k], nrms[ri][k],
-          rings[ri + 1][k], nrms[ri + 1][k],
-          rings[ri + 1][kn], nrms[ri + 1][kn],
-          rings[ri][kn], nrms[ri][kn],
-          colBag);
-      }
-    }
-    // Pinched sewn/tied end caps + corner ear bulges
-    for (const endIdx of [0, rings.length - 1]) {
-      const lu = uStations[endIdx] * L;
-      const ePos = [cx + lu * cp * fx, cy + lu * sp, cz + lu * cp * fz];
-      const eSign = endIdx === 0 ? -1 : 1;
-      for (let k = 0; k < nLoop; k++) {
-        const kn = (k + 1) % nLoop;
-        const p1 = endIdx === 0 ? rings[endIdx][kn] : rings[endIdx][k];
-        const p2 = endIdx === 0 ? rings[endIdx][k]  : rings[endIdx][kn];
-        pushTri(opPos, opNorm, opCol, ePos[0], ePos[1], ePos[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], colSeam, [eSign * fx, 0.1, eSign * fz]);
-      }
-      // Tied twine cinch collar at u = ±0.43*L
-      const tX = cx + (uStations[endIdx] * 0.88 * L) * cp * fx;
-      const tY = cy + (uStations[endIdx] * 0.88 * L) * sp;
-      const tZ = cz + (uStations[endIdx] * 0.88 * L) * cp * fz;
-      addBox(false, tX, tY, tZ, 0.025, H * 0.36, W * 0.56, yawBag, colSeam, tiltPitch);
-    }
-  };
-
   const Y0 = Y_PAV + 0.008;
 
   for (const p of propPlacements) {
@@ -6242,66 +6380,6 @@ function buildStreetPropsGroup(propPlacements, drainageDetails = [], wireframe =
         break;
       }
 
-      case "Def_JerseyBarrier": {
-        // Authentic FHWA Type-F Precast Concrete Jersey Barrier (L=3.05m, H=0.81m, W_base=0.61m, W_top=0.15m)
-        // with 2 real bottom drainage/forklift scupper slots, interlocking end rebar loops + coupling drop pins, lifting eyes & spall damage!
-        const jrng = createRng(p.seed || 4101);
-        const emitJerseySpan = (u0, u1, yFloor, isDamagedEnd = false) => {
-          // Cross-section profile (lz, ly): clockwise in (Z,Y) from +X -> outward normal uses ringA[k], ringB[k], ringB[kn], ringA[kn]!
-          const prof = yFloor > 0.01
-            ? [[-0.305, yFloor], [-0.305, 0.075], [-0.125, 0.255], [-0.075, 0.81], [0.075, 0.81], [0.125, 0.255], [0.305, 0.075], [0.305, yFloor]]
-            : [[-0.305, 0.0], [-0.305, 0.075], [-0.125, 0.255], [-0.075, 0.81], [0.075, 0.81], [0.125, 0.255], [0.305, 0.075], [0.305, 0.0]];
-          const ringA = prof.map(([lz, ly]) => at(u0, ly, lz));
-          const ringB = prof.map(([lz, ly]) => {
-            let yy = ly, zz = lz;
-            if (isDamagedEnd && ly > 0.55) {
-              yy -= 0.14 * (0.6 + jrng() * 0.4);
-              zz *= 0.88;
-            }
-            return at(u1, yy, zz);
-          });
-          const m = prof.length;
-          for (let k = 0; k < m; k++) {
-            const kn = (k + 1) % m;
-            const col = (prof[k][1] <= 0.08) ? C_CONC_CORE : (isDamagedEnd && prof[k][1] > 0.55 ? C_CONC_CORE : C_CONC_EXT);
-            pushQuad(opPos, opNorm, opCol, ringA[k], ringA[kn], ringB[kn], ringB[k], col);
-          }
-          // End caps (outward normals -X at u0, +X at u1)
-          const cA = at(u0, 0.36, 0), cB = at(u1, 0.36, 0);
-          for (let k = 0; k < m; k++) {
-            const kn = (k + 1) % m;
-            pushTri(opPos, opNorm, opCol, cA[0], cA[1], cA[2], ringA[kn][0], ringA[kn][1], ringA[kn][2], ringA[k][0], ringA[k][1], ringA[k][2], C_CONC_CORE);
-            pushTri(opPos, opNorm, opCol, cB[0], cB[1], cB[2], ringB[k][0], ringB[k][1], ringB[k][2], ringB[kn][0], ringB[kn][1], ringB[kn][2], C_CONC_CORE);
-          }
-        };
-        // 3 main body sections + 2 elevated bridge sections over open 0.42m × 0.068m bottom drainage/forklift scuppers!
-        emitJerseySpan(-1.525, -0.82, 0.0, false);
-        emitJerseySpan(-0.82,  -0.40, 0.068, false);
-        emitJerseySpan(-0.40,   0.40, 0.0, false);
-        emitJerseySpan( 0.40,   0.82, 0.068, false);
-        emitJerseySpan( 0.82,   1.525, 0.0, !!p.damaged);
-
-        // Interlocking end steel U-loop rebar eyes + vertical coupling drop pins at both ends
-        for (const sgn of [-1, 1]) {
-          for (const ly of [0.22, 0.54]) {
-            addTubeSeg(false, at(sgn * 1.50, ly, -0.025), at(sgn * 1.60, ly, 0.0), 0.011, 0.011, 8, C_RUST_STL, true);
-            addTubeSeg(false, at(sgn * 1.60, ly, 0.0), at(sgn * 1.50, ly, 0.025), 0.011, 0.011, 8, C_RUST_STL, true);
-          }
-          addTubeSeg(false, at(sgn * 1.57, 0.14, 0), at(sgn * 1.57, 0.64, 0), 0.014, 0.014, 10, C_GUNMETAL, true);
-        }
-        // Top lifting rebar eyes
-        for (const lu of [-0.62, 0.62]) {
-          addTubeSeg(false, at(lu - 0.06, 0.79, 0), at(lu, 0.86, 0), 0.010, 0.010, 8, C_RUST_STL, true);
-          addTubeSeg(false, at(lu, 0.86, 0), at(lu + 0.06, 0.79, 0), 0.010, 0.010, 8, C_RUST_STL, true);
-        }
-        // Exposed bent rebar stubs on spalled damaged end!
-        if (p.damaged) {
-          addTubeSeg(false, at(1.48, 0.66, -0.02), at(1.66, 0.74, 0.04), 0.010, 0.010, 8, C_RUST_STL, true);
-          addTubeSeg(false, at(1.48, 0.58, 0.03),  at(1.63, 0.52, -0.05), 0.010, 0.010, 8, C_RUST_STL, true);
-        }
-        break;
-      }
-
       case "Def_CzechHedgehog": {
         // Real Anti-Tank Steel Hedgehog: 3 mutually orthogonal 1.72m structural I-beams rotated onto 3-legged tripod stance
         // + welded central steel collar gussets + 12 flush-seated hex bolts/nuts + welded ground foot cleats!
@@ -6341,172 +6419,13 @@ function buildStreetPropsGroup(propPlacements, drainageDetails = [], wireframe =
         break;
       }
 
-      case "Def_SandbagBunker": {
-        // Layered running-bond 3D pillowed sandbag bunker (interleaved L-corner wall, flush rear T-post stakes & fallen bag + sand mound!)
-        const srng = createRng(p.seed || 7307);
-        const courses = p.courses || 5;
-        const bagL = 0.50, bagW = 0.33, bagH = 0.122;
-        const cols = [C_SANDBAG_A, C_SANDBAG_B, C_SANDBAG_C];
-        const emitSandbagWall = (ox, oz, wallYaw, nBags) => {
-          const wfx = Math.cos(wallYaw), wfz = Math.sin(wallYaw);
-          for (let c = 0; c < courses; c++) {
-            const stagger = (c % 2 === 1) ? 0.5 * bagL : 0.0;
-            const cy = yBase + (c + 0.48) * (bagH * 0.88);
-            const count = (c % 2 === 1) ? nBags - 1 : nBags;
-            for (let bi = 0; bi < count; bi++) {
-              const u = (bi - (nBags - 1) * 0.5) * (bagL * 0.94) + stagger;
-              const jYaw = wallYaw + (srng() - 0.5) * 0.08;
-              const jTilt = (srng() - 0.5) * 0.05;
-              const bCol = cols[(c + bi + Math.floor(srng() * 3)) % cols.length];
-              addSandbag(ox + wfx * u, cy, oz + wfz * u, jYaw, jTilt, bagL, bagW, bagH, bCol, C_SANDBAG_C);
-            }
-          }
-          // Driven steel T-post stakes tucked flush behind the sandbag wall + steel foot anchor plates
-          for (const uSt of [-(nBags * 0.36) * bagL, (nBags * 0.36) * bagL]) {
-            const sx = ox + wfx * uSt - wfz * 0.165, sz = oz + wfz * uSt + wfx * 0.165;
-            addBox(false, sx, yBase + 0.012, sz, 0.10, 0.024, 0.10, wallYaw, C_RUST_STL);
-            addBox(false, sx, yBase + 0.36, sz, 0.036, 0.72, 0.016, wallYaw, C_RUST_STL);
-            addBox(false, sx, yBase + 0.36, sz, 0.016, 0.72, 0.036, wallYaw, C_RUST_STL);
-          }
-        };
-        // Main front wing + interleaved angled flanking L-wing meeting cleanly at corner (-0.98, -0.45)
-        const frontC = at(0.0, 0, -0.45);
-        emitSandbagWall(frontC[0], frontC[2], p.yaw + Math.PI * 0.5, 5);
-        if (p.lShape) {
-          const sideC = at(-0.98, 0, 0.52);
-          emitSandbagWall(sideC[0], sideC[2], p.yaw, 4);
-        }
-        // Fallen lower sandbag + smooth sand talus mound at the base
-        const spC = at(0.45, 0.0, 0.25);
-        addCyl(false, spC[0], yBase, spC[2], 0.42, 0.06, 0.11, 18, C_SAND_SPILL);
-        addSandbag(spC[0] + 0.12, yBase + 0.055, spC[2] - 0.08, p.yaw + 0.7, 0.06, bagL, bagW, bagH, C_SANDBAG_B, C_SANDBAG_C);
-        break;
-      }
-
-      case "Def_ConcertinaWire": {
-        // Real Helical Steel Concertina Barbed Wire: driven steel star-pickets + bolted U-clips + smooth 20-seg helical coils + 4-point barbs!
-        const span = p.spanLen || 3.2;
-        const R = 0.42;
-        const nPickets = Math.max(3, Math.round(span / 1.40) + 1);
-        for (let pi = 0; pi < nPickets; pi++) {
-          const u = (pi / (nPickets - 1) - 0.5) * span;
-          const pPos = at(u, 0, 0);
-          addBox(false, pPos[0], yBase + 0.012, pPos[2], 0.12, 0.024, 0.12, p.yaw, C_RUST_STL);
-          addBox(false, pPos[0], yBase + 0.60,  pPos[2], 0.042, 1.20, 0.014, p.yaw, C_RUST_STL);
-          addBox(false, pPos[0], yBase + 0.60,  pPos[2], 0.014, 1.20, 0.042, p.yaw, C_RUST_STL);
-          for (const cy of [0.24, 0.58, 0.92]) {
-            addBox(false, pPos[0], yBase + cy, pPos[2], 0.055, 0.032, 0.055, p.yaw, C_STEEL);
-            addHexBolt(pPos[0] + rx * 0.028, yBase + cy, pPos[2] + rz * 0.028, rx, 0, rz, 0.008, 0.010, C_BOLT);
-          }
-        }
-        // Top tension wire strand linking all pickets
-        addTubeSeg(false, at(-span * 0.5, 1.08, 0), at(span * 0.5, 1.08, 0), 0.007, 0.007, 6, C_GALV_WIRE, true);
-        const emitCoil = (yCenter, zOff, nTurns, segsPerTurn) => {
-          const totalSegs = nTurns * segsPerTurn;
-          let prevPt = null;
-          for (let si = 0; si <= totalSegs; si++) {
-            const t = si / totalSegs;
-            const ang = t * nTurns * Math.PI * 2;
-            const lu = (t - 0.5) * span;
-            const ly = yCenter + Math.sin(ang) * (R * 0.94);
-            const lz = zOff + Math.cos(ang) * R;
-            const curPt = at(lu, Math.max(0.025, ly), lz);
-            if (prevPt) {
-              addTubeSeg(false, prevPt, curPt, 0.009, 0.009, 6, C_GALV_WIRE, false);
-              if (si % 4 === 0) {
-                const bn = [Math.sin(ang) * 0.038, Math.cos(ang) * 0.038];
-                const bA = at(lu - 0.018, Math.max(0.02, ly - bn[0]), lz - bn[1]);
-                const bB = at(lu + 0.018, Math.max(0.02, ly + bn[0]), lz + bn[1]);
-                addTubeSeg(false, bA, bB, 0.007, 0.002, 4, C_GALV_WIRE, true);
-                const bC = at(lu + 0.018, Math.max(0.02, ly - bn[1] * 0.8), lz + bn[0] * 0.8);
-                const bD = at(lu - 0.018, Math.max(0.02, ly + bn[1] * 0.8), lz - bn[0] * 0.8);
-                addTubeSeg(false, bC, bD, 0.007, 0.002, 4, C_GALV_WIRE, true);
-              }
-            }
-            prevPt = curPt;
-          }
-        };
-        emitCoil(R * 0.95, 0.0, 12, 20);
-        if (p.doubleStack) {
-          emitCoil(R * 0.95, 0.56, 10, 16);
-          emitCoil(R * 1.72, 0.28, 10, 16);
-        }
-        break;
-      }
-
-      case "Def_WindowBarricade": {
-        // Ground-floor Storefront Barricade mounted FLUSH onto lobby mullions (Corrugated Steel Panels OR Cross-Braced Timber Planks!)
-        // Local frame: +X_local = outward normal from glass toward street, Z_local = horizontal span, Y_local = up from plinth (0.24m)
-        const wrng = createRng(p.seed || 9001);
-        const bw = p.bayW || 1.95;
-        const bh = p.bayH || 2.85;
-        if (p.variant === "corrugated") {
-          // True fluted corrugated galvanized metal sheets (18 ribs, bright +X galvanized outward face!) + 3 strapping battens + 9 hex lag bolts!
-          const nRibs = 18;
-          const nVerts = nRibs * 2;
-          const ribAmp = 0.020;
-          const emitSheet = (y0, y1, xOff, colSheet) => {
-            for (let ri = 0; ri < nVerts; ri++) {
-              const z0 = (-0.5 + ri / nVerts) * bw;
-              const z1 = (-0.5 + (ri + 1) / nVerts) * bw;
-              const x0 = xOff + ((ri % 2 === 0) ? 0.0 : ribAmp);
-              const x1 = xOff + (((ri + 1) % 2 === 0) ? 0.0 : ribAmp);
-              const q0 = at(x0, y0, z0), q1 = at(x1, y0, z1), q2 = at(x1, y1, z1), q3 = at(x0, y1, z0);
-              // (+Z)×(+Y) = -X, so (q0, q3, q2, q1) has outward normal +X facing the street!
-              pushQuad(opPos, opNorm, opCol, q0, q3, q2, q1, colSheet);
-              pushQuad(opPos, opNorm, opCol, q0, q1, q2, q3, C_RUST_STL);
-            }
-          };
-          const midY = bh * 0.52;
-          emitSheet(0.06, midY + 0.04, 0.008, C_GALV_CORR);
-          emitSheet(midY - 0.04, bh - 0.06, 0.024, C_GALV_WIRE);
-          for (const by of [0.38, bh * 0.52, bh - 0.34]) {
-            const bP = at(0.052, by, 0);
-            addBox(false, bP[0], bP[1], bP[2], 0.026, 0.075, bw + 0.08, p.yaw, C_TIMBER_B);
-            for (const bz of [-bw * 0.44, 0.0, bw * 0.44]) {
-              addHexBolt(bP[0] + fx * 0.015 + rx * bz, bP[1], bP[2] + fz * 0.015 + rz * bz, fx, 0, fz, 0.013, 0.014, C_BOLT);
-            }
-          }
-        } else {
-          // Cross-Braced Rough-Sawn 2×6 Timber Plank Barricade + 2 vertical cleats + 2 flat crossing X-brace boards + iron coach bolts!
-          const plankH = 0.145, gap = 0.042;
-          const nPlanks = Math.max(5, Math.floor((bh - 0.25) / (plankH + gap)));
-          const tCols = [[0.52, 0.40, 0.26], C_TIMBER_A, C_TIMBER_B];
-          for (let pi = 0; pi < nPlanks; pi++) {
-            if (pi === nPlanks - 2 && wrng() < 0.45) continue;
-            const py = 0.18 + pi * (plankH + gap) + plankH * 0.5;
-            const wJit = (wrng() - 0.5) * 0.06;
-            const pPos = at(0.018, py, wJit * 0.5);
-            const pCol = tCols[(pi + Math.floor(wrng() * 3)) % tCols.length];
-            addBox(false, pPos[0], pPos[1], pPos[2], 0.032, plankH, bw + 0.06 + Math.abs(wJit), p.yaw, pCol);
-          }
-          for (const bz of [-bw * 0.42, bw * 0.42]) {
-            const clP = at(0.046, bh * 0.5, bz);
-            addBox(false, clP[0], clP[1], clP[2], 0.032, bh - 0.12, 0.095, p.yaw, C_TIMBER_B);
-            for (const by of [0.35, bh * 0.5, bh - 0.35]) {
-              addHexBolt(clP[0] + fx * 0.018, clP[1] - bh * 0.5 + by, clP[2] + fz * 0.018, fx, 0, fz, 0.011, 0.012, C_RUST_STL);
-            }
-          }
-          const emitDiagBoard = (zA, yA, zB, yB, xOff, colB) => {
-            const dz = zB - zA, dy = yB - yA;
-            const dl = Math.hypot(dz, dy) || 1;
-            const nzB = -dy / dl * 0.052, nyB = dz / dl * 0.052;
-            const x0 = xOff - 0.015, x1 = xOff + 0.015;
-            const f0 = at(x1, yA - nyB, zA - nzB), f1 = at(x1, yA + nyB, zA + nzB);
-            const f2 = at(x1, yB + nyB, zB + nzB), f3 = at(x1, yB - nyB, zB - nzB);
-            const b0 = at(x0, yA - nyB, zA - nzB), b1 = at(x0, yA + nyB, zA + nzB);
-            const b2 = at(x0, yB + nyB, zB + nzB), b3 = at(x0, yB - nyB, zB - nzB);
-            // (+Z)×(+Y) = -X, so (f0,f3,f2,f1) faces +X (toward street)!
-            pushQuad(opPos, opNorm, opCol, f0, f3, f2, f1, colB);
-            pushQuad(opPos, opNorm, opCol, b0, b1, b2, b3, colB);
-            pushQuad(opPos, opNorm, opCol, b0, f0, f3, b3, colB);
-            pushQuad(opPos, opNorm, opCol, f1, b1, b2, f2, colB);
-          };
-          emitDiagBoard(-bw * 0.40, 0.22, bw * 0.40, bh - 0.24, 0.048, [0.52, 0.40, 0.26]);
-          emitDiagBoard(-bw * 0.40, bh - 0.24, bw * 0.40, 0.22, 0.078, C_TIMBER_A);
-          const xm = at(0.095, bh * 0.5, 0);
-          addHexBolt(xm[0], xm[1], xm[2], fx, 0, fz, 0.014, 0.014, C_BOLT);
-        }
+      case "Prop_SafetyBollard": {
+        // High-visibility yellow/charcoal steel garage ramp safety bollard + bolted base plate
+        addBaseFlange(p.x, yBase, p.z, p.yaw, 0.135, 0.020, 4, false, C_DARKBLK);
+        addCyl(false, p.x, yBase + 0.020, p.z, 0.082, 0.082, 0.62, 20, [0.88, 0.68, 0.12]);
+        addCyl(false, p.x, yBase + 0.64,  p.z, 0.084, 0.084, 0.14, 20, C_DARKBLK);
+        addCyl(false, p.x, yBase + 0.78,  p.z, 0.082, 0.072, 0.14, 20, [0.88, 0.68, 0.12]);
+        addCyl(false, p.x, yBase + 0.92,  p.z, 0.072, 0.025, 0.04, 20, C_DARKBLK);
         break;
       }
     }
@@ -6664,7 +6583,7 @@ function clearThreeGroup(grp) {
   }
 }
 
-function generateDefaultCutters(buildingMeta, seed, scaleSlider, noiseAmp) {
+function generateDefaultCutters(buildingMeta, seed, scaleSlider, noiseAmp, bridgeInfo = null) {
   const rng = createRng(seed);
   const cutters = [];
   for (let i = 0; i < buildingMeta.length; i++) {
@@ -6682,7 +6601,8 @@ function generateDefaultCutters(buildingMeta, seed, scaleSlider, noiseAmp) {
     const sizeFrac = scaleSlider * (0.86 + 0.36 * rng());
     const radius = Math.max(4.0, b.W * sizeFrac * 0.64);
     const cornerSgnX = rng() < 0.5 ? -1 : 1;
-    const heightFrac = 0.24 + 0.56 * rng();
+    // Lower-level blasts on ~35% of underground-parking buildings expose the B1 basement deck & columns!
+    const heightFrac = (b.hasParking && (i % 3 === 0)) ? (0.14 + 0.12 * rng()) : (0.24 + 0.56 * rng());
     const center = toWorld(
       cornerSgnX * b.W * (0.26 + 0.24 * rng()),
       b.totalH * heightFrac,
@@ -6714,6 +6634,9 @@ function generateDefaultCutters(buildingMeta, seed, scaleSlider, noiseAmp) {
       }));
     }
   }
+  if (bridgeInfo && bridgeInfo.cutters && bridgeInfo.cutters.length) {
+    cutters.push(...bridgeInfo.cutters);
+  }
   return cutters;
 }
 
@@ -6721,7 +6644,8 @@ function updateActiveRosterBox(meta, network, roadStats, propCount = 0) {
   const box = document.getElementById("activeRosterBox");
   box.innerHTML = meta.map((b, i) => {
     const tag = b.isNew ? "NEW" : "ORIG";
-    return `<div><strong>B${i + 1} [#${b.num} ${tag}]:</strong> ${b.title} (${b.floors}F + ${b.lobbyH.toFixed(1)}m Lobby)</div>`;
+    const pkg = b.hasParking ? " · B1-PKG" : "";
+    return `<div><strong>B${i + 1} [#${b.num} ${tag}${pkg}]:</strong> ${b.title} (${b.floors}F + ${b.lobbyH.toFixed(1)}m Lobby)</div>`;
   }).join("");
   const layoutLbl = network ? network.layoutMode : "grid";
   document.getElementById("stBldgs").textContent = `${meta.length} (${layoutLbl})`;
@@ -6736,6 +6660,8 @@ function rebuildRuinedStreet({ resetBuildingsAndCutters = true, warmupSteps = 75
   const presetMode   = document.getElementById("facadePresetSelect").value;
   const roadLayout   = document.getElementById("roadLayoutSelect").value;
   const crackIntens  = parseFloat(document.getElementById("crackSlider").value);
+  const bridgeMode   = document.getElementById("bridgeModeSelect").value;
+  const parkingMode  = document.getElementById("parkingModeSelect").value;
   const sphereScale  = parseFloat(document.getElementById("sphereScaleSlider").value);
   const noiseAmp     = parseFloat(document.getElementById("noiseAmpSlider").value);
   const blastRadMult = parseFloat(document.getElementById("blastRadSlider").value);
@@ -6743,7 +6669,8 @@ function rebuildRuinedStreet({ resetBuildingsAndCutters = true, warmupSteps = 75
   const voronoiDens  = parseInt(document.getElementById("voronoiSlider").value, 10);
 
   if (!builtStreet || resetBuildingsAndCutters) {
-    builtStreet = constructStreetBuildings(presetMode, currentSeed, roadLayout, crackIntens);
+    builtStreet = constructStreetBuildings(presetMode, currentSeed, roadLayout, crackIntens, bridgeMode, parkingMode);
+    rebuildSubGradeBackdrop(builtStreet.buildingMeta.filter(b => b.parkingFootPoly).map(b => b.parkingFootPoly));
     clearThreeGroup(sceneLayers.intact);
     const intactBuilt = buildMergedBufferGeometry(builtStreet.solids, 0, rng);
     if (intactBuilt.opaqueGeo) {
@@ -6759,24 +6686,14 @@ function rebuildRuinedStreet({ resetBuildingsAndCutters = true, warmupSteps = 75
     if (intactBuilt.glassGeo) {
       sceneLayers.intact.add(new THREE.Mesh(intactBuilt.glassGeo, glassMat));
     }
-    activeCutters = generateDefaultCutters(builtStreet.buildingMeta, currentSeed, sphereScale, noiseAmp);
+    activeCutters = generateDefaultCutters(builtStreet.buildingMeta, currentSeed, sphereScale, noiseAmp, builtStreet.bridgeInfo);
   }
 
-  // Filter out storefront window barricades whose lobby bays were destroyed by activeCutters so zero barricades float!
   const allProps = builtStreet.propPlacements || [];
-  const filteredProps = allProps.filter((p) => {
-    if (p.type !== "Def_WindowBarricade") return true;
-    for (const c of activeCutters) {
-      const dx = p.x - c.center.x, dz = p.z - c.center.z;
-      const dy = Math.max(0, (c.center.y - 3.2));
-      if (dx * dx + dy * dy + dz * dz < (c.maxReach + 1.2) * (c.maxReach + 1.2)) return false;
-    }
-    return true;
-  });
   const drainList = builtStreet.drainageDetails || [];
-  updateActiveRosterBox(builtStreet.buildingMeta, builtStreet.network, builtStreet.roadStats, filteredProps.length);
+  updateActiveRosterBox(builtStreet.buildingMeta, builtStreet.network, builtStreet.roadStats, allProps.length);
   clearThreeGroup(sceneLayers.streetProps);
-  sceneLayers.streetProps.add(buildStreetPropsGroup(filteredProps, drainList, wireframeEnabled));
+  sceneLayers.streetProps.add(buildStreetPropsGroup(allProps, drainList, wireframeEnabled));
 
   clearThreeGroup(sceneLayers.standingRuin);
   clearThreeGroup(sceneLayers.booleanPreview);
@@ -7125,6 +7042,12 @@ document.getElementById("crackSlider").addEventListener("change", () => {
   runWithBusyBanner(() => rebuildRuinedStreet({ resetBuildingsAndCutters: true, warmupSteps: 45 }));
 });
 
+for (const selId of ["bridgeModeSelect", "parkingModeSelect"]) {
+  document.getElementById(selId).addEventListener("change", () => {
+    runWithBusyBanner(() => rebuildRuinedStreet({ resetBuildingsAndCutters: true, warmupSteps: 45 }));
+  });
+}
+
 document.getElementById("viewModeButtons").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-view]");
   if (!btn) return;
@@ -7244,6 +7167,18 @@ document.getElementById("camButtons").addEventListener("click", (e) => {
   const yJunc = net?.junctions?.find(j => j.deg === 3) || net?.junctions?.[0] || { x: -56, z: 0 };
   const hubJunc = net?.junctions?.slice().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0] || { x: 0, z: 0 };
   if (p === "street")       { camera.position.set(-76, 42.0, 56.0); orbit.target.set(-4, 6.0, 0); }
+  if (p === "bridge")       { camera.position.set(6.8, 15.8, 28.5); orbit.target.set(0.5, 7.2, 6.5); }
+  if (p === "parking") {
+    const pb = builtStreet?.buildingMeta?.find(b => b.parkingRampCenter);
+    if (pb) {
+      const [rx, rz] = pb.parkingRampCenter;
+      const cosY = Math.cos(pb.yaw), sinY = Math.sin(pb.yaw);
+      camera.position.set(rx + sinY * 14 + cosY * 4, 5.2, rz + cosY * 14 - sinY * 4);
+      orbit.target.set(rx, -0.8, rz);
+    } else {
+      camera.position.set(18, 6.0, 22); orbit.target.set(0, -1.0, 0);
+    }
+  }
   if (p === "y_junction")   { camera.position.set(yJunc.x - 24, 22.0, yJunc.z + 24); orbit.target.set(yJunc.x + 6, 1.5, yJunc.z); }
   if (p === "intersection") { camera.position.set(hubJunc.x - 22, 20.0, hubJunc.z + 24); orbit.target.set(hubJunc.x, 1.5, hubJunc.z); }
   if (p === "aerial")       { camera.position.set(-14, 138, 92); orbit.target.set(0, 0, 0); }

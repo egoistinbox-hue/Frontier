@@ -5856,29 +5856,7 @@ function planCityStreetProps(metaOut, net, blockPropObstacles, outerPropEdges, s
       { key: "back",  lx: 0,           lz: -b.D * 0.5, ox: -sinY, oz: -cosY, wAvail: b.W }
     ];
 
-    // 1. Giant Steel-Truss Side/Front Billboard (bolted wall brackets + catwalk + gooseneck LED floodlights)
-    if ((b.id + seed) % 2 === 0 && wallSpecs[1].wAvail >= 11.0) {
-      const ws = wallSpecs[(b.id % 4 === 0) ? 1 : 2]; // East or West avenue flank wall
-      const bw = Math.min(9.6, ws.wAvail * 0.64);
-      const bh = Math.min(4.8, spanH * 0.44);
-      const yMid = b.lobbyH + Math.min(spanH * 0.52, bh * 0.5 + 2.4);
-      const pos = toW(ws.lx, yMid, ws.lz);
-      const wallYaw = Math.atan2(ws.oz, ws.ox);
-      const rx = -ws.oz, rz = ws.ox;
-      const anchors = [];
-      for (const az of [-bw * 0.36, bw * 0.36]) {
-        for (const ay of [-bh * 0.32, bh * 0.32]) {
-          anchors.push([pos[0] + rx * az, pos[1] + ay, pos[2] + rz * az]);
-        }
-      }
-      props.push({
-        type: "Bldg_GiantBillboard",
-        bldgId: b.id,
-        x: pos[0], z: pos[2], yBase: yMid, yaw: wallYaw,
-        w: bw, h: bh, adIdx: b.id * 3 + 1, damaged: true,
-        anchors
-      });
-    }
+    // 1. Giant Billboards moved off building walls -> placed strictly on building rooftops (see Step 4 below)
 
     // 2. Glowing Wall-Mounted Digital LED Ad Screen (Landscape or Tall Portrait Jumbotron)
     if (b.W >= 12.0 && ((b.id % 3) !== 1)) {
@@ -5949,29 +5927,111 @@ function planCityStreetProps(metaOut, net, blockPropObstacles, outerPropEdges, s
       }
     }
 
-    // 4. Rooftop Corporate Sky-Sign on Tall Towers (anchored cleanly onto top roof slab!)
-    if (b.floors >= 7 && (b.id % 2 === 0)) {
-      const hasSetback = b.floors > b.setbackAt;
-      const rw = hasSetback ? b.W * 0.70 : b.W;
-      const rd = hasSetback ? b.D * 0.68 : b.D;
-      const rcz = hasSetback ? -(b.D - rd) * 0.35 : 0;
-      const sw = Math.min(10.6, rw * 0.76);
-      if (sw >= 6.0 && rd >= 6.0) {
-        const yRoof = b.totalH;
-        const pos = toW(0, yRoof, rcz + rd * 0.5 - 0.90);
-        const skyYaw = Math.atan2(cosY, sinY);
-        const backLeft  = toW(-sw * 0.38, yRoof, rcz + rd * 0.5 - 2.30);
-        const backRight = toW( sw * 0.38, yRoof, rcz + rd * 0.5 - 2.30);
-        const frontLeft = toW(-sw * 0.38, yRoof, rcz + rd * 0.5 - 0.90);
-        const frontRight= toW( sw * 0.38, yRoof, rcz + rd * 0.5 - 0.90);
+    // 4. Rooftop Billboards, Corporate Sky-Signs, Standby Generators, HVAC Fan Units & Satellite Arrays
+    const hasSetback = b.floors > b.setbackAt;
+    const rw = hasSetback ? b.W * 0.70 : b.W;
+    const rd = hasSetback ? b.D * 0.68 : b.D;
+    const rcz = hasSetback ? -(b.D - rd) * 0.35 : 0;
+    const yRoof = b.totalH;
+    const frontClear = (rcz + rd * 0.5 - 2.65) > 2.15;
+    const rearClear  = (rcz - rd * 0.5 + 2.65) < -2.15;
+
+    // 4A. Giant Rooftop Steel-Truss Billboard OR Corporate Sky-Sign on top parapet deck
+    const sw = Math.min(10.6, rw * 0.78);
+    if (sw >= 6.4 && rd >= 6.0 && (frontClear || rearClear)) {
+      const useFront = frontClear;
+      const edgeZ = useFront ? (rcz + rd * 0.5 - 0.85) : (rcz - rd * 0.5 + 0.85);
+      const inDir = useFront ? -1 : 1;
+      const signYaw = useFront ? Math.atan2(cosY, sinY) : Math.atan2(-cosY, -sinY);
+      const pos = toW(0, yRoof, edgeZ);
+      const makeAnchors = (depthSpan) => [
+        toW(-sw * 0.38, yRoof, edgeZ),
+        toW( sw * 0.38, yRoof, edgeZ),
+        toW(-sw * 0.38, yRoof, edgeZ + inDir * depthSpan),
+        toW( sw * 0.38, yRoof, edgeZ + inDir * depthSpan)
+      ];
+      if ((b.id + seed) % 2 === 1) {
+        props.push({
+          type: "Bldg_RooftopBillboard",
+          bldgId: b.id,
+          x: pos[0], z: pos[2], yBase: yRoof, yaw: signYaw,
+          w: Math.min(9.6, sw), h: 4.3, adIdx: b.id * 3 + 1, damaged: true,
+          anchors: makeAnchors(1.80)
+        });
+      } else if (b.floors >= 6) {
         props.push({
           type: "Bldg_RooftopSkySign",
           bldgId: b.id,
-          x: pos[0], z: pos[2], yBase: yRoof, yaw: skyYaw,
+          x: pos[0], z: pos[2], yBase: yRoof, yaw: signYaw,
           w: sw, h: 2.65, adIdx: b.id * 2 + 3, ledHex,
-          anchors: [frontLeft, frontRight, backLeft, backRight]
+          anchors: makeAnchors(1.45)
         });
       }
+    }
+
+    // 4B. Rooftop HVAC Fan Units, Standby Diesel Generators & Satellite/Telecom Arrays (clear of elevator shaft!)
+    const sideX = Math.max(3.6, rw * 0.5 - 1.95);
+    const yawEast = Math.atan2(-sinY, cosY);
+    const yawWest = Math.atan2(sinY, -cosY);
+    const yawBack = Math.atan2(-cosY, -sinY);
+    const yawFront = Math.atan2(cosY, sinY);
+
+    // Rooftop HVAC Fan Unit on West or East flank clear of shaft
+    if (rw >= 9.2 && (b.id % 4 !== 3)) {
+      const sgnH = (b.id % 2 === 0) ? -1 : 1;
+      const hx = sgnH * sideX;
+      const hz = rcz;
+      const hp = toW(hx, yRoof, hz);
+      props.push({
+        type: "Bldg_RooftopHvacFans",
+        bldgId: b.id,
+        x: hp[0], z: hp[2], yBase: yRoof, yaw: sgnH > 0 ? yawEast : yawWest,
+        fanCount: rw >= 12.5 ? 3 : 2,
+        anchors: [
+          toW(hx - 0.85, yRoof, hz - 1.35),
+          toW(hx + 0.85, yRoof, hz - 1.35),
+          toW(hx - 0.85, yRoof, hz + 1.35),
+          toW(hx + 0.85, yRoof, hz + 1.35)
+        ]
+      });
+    }
+
+    // Rooftop Standby Diesel Generator on opposite roof flank
+    if (rw >= 9.6 && ((b.id + seed) % 3 !== 2)) {
+      const sgnG = (b.id % 2 === 0) ? 1 : -1;
+      const gx = sgnG * sideX;
+      const gz = rcz;
+      const gp = toW(gx, yRoof, gz);
+      props.push({
+        type: "Bldg_RooftopGenerator",
+        bldgId: b.id,
+        x: gp[0], z: gp[2], yBase: yRoof, yaw: sgnG > 0 ? yawEast : yawWest,
+        anchors: [
+          toW(gx - 0.75, yRoof, gz - 1.25),
+          toW(gx + 0.75, yRoof, gz - 1.25),
+          toW(gx - 0.75, yRoof, gz + 1.25),
+          toW(gx + 0.75, yRoof, gz + 1.25)
+        ]
+      });
+    }
+
+    // Rooftop Satellite Dish & Telecom Mast in rear corner clear of shaft & parapet signs
+    if (rw >= 8.8 && rd >= 7.6 && (b.id % 3 !== 1)) {
+      const sgnS = (b.id % 2 === 0) ? -1 : 1;
+      const sx = sgnS * Math.max(3.4, rw * 0.5 - 1.65);
+      const sz = (rearClear && !frontClear) ? (rcz + rd * 0.5 - 1.65) : (rcz - rd * 0.5 + 1.65);
+      const sp = toW(sx, yRoof, sz);
+      props.push({
+        type: "Bldg_RooftopSatellite",
+        bldgId: b.id,
+        x: sp[0], z: sp[2], yBase: yRoof, yaw: ((b.id % 2 === 0) ? yawBack : yawFront) + 0.35,
+        anchors: [
+          toW(sx - 0.55, yRoof, sz - 0.55),
+          toW(sx + 0.55, yRoof, sz - 0.55),
+          toW(sx - 0.55, yRoof, sz + 0.55),
+          toW(sx + 0.55, yRoof, sz + 0.55)
+        ]
+      });
     }
   }
 
@@ -7065,83 +7125,225 @@ function buildStreetPropsGroup(propPlacements, drainageDetails = [], wireframe =
         break;
       }
 
-      case "Bldg_GiantBillboard": {
-        // High-detail wall-mounted giant steel-truss billboard: bolted wall anchor plates, diagonal truss braces,
-        // grated service catwalk + tubular guardrail, 5 gooseneck LED floodlights, perimeter steel bezel & ad vinyl
-        const w = p.w || 9.2, h = p.h || 4.6;
-        const depth = 0.56;
-        const halfW = w * 0.5, halfH = h * 0.5;
-        // 1. Bolted steel wall anchor plates + horizontal/diagonal standoff trusses gripping the facade cleanly
-        for (const wz of [-halfW * 0.72, 0, halfW * 0.72]) {
-          for (const wy of [-halfH * 0.65, halfH * 0.65]) {
-            const wp = at(0.03, wy, wz);
-            addBox(false, wp[0], wp[1], wp[2], 0.06, 0.42, 0.36, p.yaw, C_STEEL);
-            for (const dyB of [-0.14, 0.14]) {
-              for (const dzB of [-0.11, 0.11]) {
-                addHexBolt(wp[0] + fx * 0.035 + rx * dzB, wp[1] + dyB, wp[2] + fz * 0.035 + rz * dzB, fx, 0, fz, 0.014, 0.018, C_BOLT);
-              }
-            }
-            addTubeSeg(false, at(0.02, wy, wz), at(depth - 0.08, wy, wz), 0.055, 0.055, 10, C_GUNMETAL, true);
-          }
-          // Vertical truss spine + cross diagonal gusset bracing
-          addTubeSeg(false, at(depth - 0.14, -halfH * 0.85, wz), at(depth - 0.14, halfH * 0.85, wz), 0.055, 0.055, 10, C_STEEL, true);
-          addTubeSeg(false, at(0.03, -halfH * 0.65, wz), at(depth - 0.14, halfH * 0.65, wz), 0.038, 0.038, 8, C_GUNMETAL, true);
-          addTubeSeg(false, at(0.03, halfH * 0.65, wz), at(depth - 0.14, -halfH * 0.65, wz), 0.038, 0.038, 8, C_GUNMETAL, true);
+      case "Bldg_RooftopBillboard": {
+        // Monumental rooftop giant steel A-frame truss billboard bolted onto roof slab:
+        // bolted roof footplates, A-frame truss bents BEHIND cabinet, horizontal purlins, catwalk + guardrail, 5 gooseneck LED floodlights
+        const w = p.w || 9.4, h = p.h || 4.2;
+        const halfW = w * 0.5, yBot = 1.15, yMid = yBot + h * 0.5, yTop = yBot + h;
+        // 4 bolted steel A-frame bents anchored cleanly behind cabinet on the concrete roof slab
+        for (const bz of [-halfW * 0.78, -halfW * 0.26, halfW * 0.26, halfW * 0.78]) {
+          addBaseFlange(p.x - fx * 0.08 + rx * bz, yBase, p.z - fz * 0.08 + rz * bz, p.yaw, 0.24, 0.036, 4, false, C_STEEL);
+          addBaseFlange(p.x - fx * 1.85 + rx * bz, yBase, p.z - fz * 1.85 + rz * bz, p.yaw, 0.22, 0.036, 4, false, C_STEEL);
+          addTubeSeg(false, at(-0.08, 0.03, bz), at(-0.08, yTop + 0.14, bz), 0.064, 0.058, 10, C_GUNMETAL, true);
+          addTubeSeg(false, at(-1.85, 0.03, bz), at(-0.16, yBot + h * 0.84, bz), 0.060, 0.054, 10, C_STEEL, true);
+          addTubeSeg(false, at(-0.96, 0.03, bz), at(-0.08, yBot + h * 0.36, bz), 0.045, 0.045, 8, C_STEEL, true);
+          addTubeSeg(false, at(-1.38, yBot * 0.65, bz), at(-0.08, yBot + 0.12, bz), 0.038, 0.038, 8, C_GUNMETAL, true);
+          addTubeSeg(false, at(-0.08, yMid, bz), at(0.14, yMid, bz), 0.045, 0.045, 8, C_STEEL, true);
         }
-        // Horizontal upper & lower truss chords
-        for (const wy of [-halfH * 0.72, 0, halfH * 0.72]) {
-          addTubeSeg(false, at(depth - 0.14, wy, -halfW * 0.92), at(depth - 0.14, wy, halfW * 0.92), 0.052, 0.052, 10, C_STEEL, true);
+        // Horizontal truss purlins behind cabinet
+        for (const py of [yBot + 0.25, yMid, yTop - 0.25]) {
+          addTubeSeg(false, at(-0.14, py, -halfW * 0.92), at(-0.14, py, halfW * 0.92), 0.052, 0.052, 10, C_STEEL, true);
         }
-
-        // 2. Main steel billboard backing cabinet + anodized dark border bezel + corner gussets
-        const cabC = at(depth, 0, 0);
-        addBox(false, cabC[0], cabC[1], cabC[2], 0.16, h + 0.24, w + 0.24, p.yaw, C_DARKBLK);
+        // Billboard steel cabinet positioned cleanly IN FRONT of truss frame + anodized perimeter trim
+        const cabC = at(0.22, yMid, 0);
+        addBox(false, cabC[0], cabC[1], cabC[2], 0.18, h + 0.24, w + 0.24, p.yaw, C_DARKBLK);
         for (const sz of [-halfW - 0.06, halfW + 0.06]) {
-          const trimV = at(depth + 0.09, 0, sz);
-          addBox(false, trimV[0], trimV[1], trimV[2], 0.07, h + 0.24, 0.12, p.yaw, C_GUNMETAL);
+          const tv = at(0.32, yMid, sz);
+          addBox(false, tv[0], tv[1], tv[2], 0.07, h + 0.24, 0.12, p.yaw, C_GUNMETAL);
         }
-        for (const sy of [-halfH - 0.06, halfH + 0.06]) {
-          const trimH = at(depth + 0.09, sy, 0);
-          addBox(false, trimH[0], trimH[1], trimH[2], 0.07, 0.12, w + 0.24, p.yaw, C_GUNMETAL);
+        for (const sy of [yBot - 0.06, yTop + 0.06]) {
+          const th = at(0.32, sy, 0);
+          addBox(false, th[0], th[1], th[2], 0.07, 0.12, w + 0.24, p.yaw, C_GUNMETAL);
         }
-
-        // 3. Maintenance service catwalk along bottom + 3 support brackets + tubular safety handrail
-        const catY = -halfH - 0.24;
-        const catC = at(depth + 0.56, catY, 0);
+        // Front grated service catwalk + brackets + tubular guardrail
+        const catY = yBot - 0.22;
+        const catC = at(0.80, catY, 0);
         addBox(false, catC[0], catC[1], catC[2], 0.92, 0.07, w + 0.16, p.yaw, C_STEEL);
         for (let bi = -2; bi <= 2; bi++) {
           const bz = (bi / 2) * (halfW * 0.88);
-          addTubeSeg(false, at(0.05, catY - 0.36, bz), at(depth + 0.96, catY - 0.02, bz), 0.032, 0.032, 8, C_GUNMETAL, true);
-          addTubeSeg(false, at(depth + 0.96, catY, bz), at(depth + 0.96, catY + 0.98, bz), 0.024, 0.024, 8, C_STEEL, true);
+          addTubeSeg(false, at(0.12, catY - 0.36, bz), at(1.20, catY - 0.02, bz), 0.032, 0.032, 8, C_GUNMETAL, true);
+          addTubeSeg(false, at(1.20, catY, bz), at(1.20, catY + 0.96, bz), 0.024, 0.024, 8, C_STEEL, true);
         }
-        addTubeSeg(false, at(depth + 0.96, catY + 0.98, -halfW), at(depth + 0.96, catY + 0.98, halfW), 0.026, 0.026, 10, C_SILVER, true);
-        addTubeSeg(false, at(depth + 0.96, catY + 0.52, -halfW), at(depth + 0.96, catY + 0.52, halfW), 0.020, 0.020, 8, C_STEEL, true);
-
-        // 4. Overhead Gooseneck LED Floodlight Arms + Housing Shades + Glowing Emitter Lenses
-        const nLights = 5;
-        for (let li = 0; li < nLights; li++) {
-          const lz = (-0.80 + (li / (nLights - 1)) * 1.60) * halfW;
-          const pBase = at(depth + 0.02, halfH + 0.06, lz);
-          const pMid  = at(depth + 0.62, halfH + 0.44, lz);
-          const pTip  = at(depth + 1.18, halfH + 0.28, lz);
+        addTubeSeg(false, at(1.20, catY + 0.96, -halfW), at(1.20, catY + 0.96, halfW), 0.026, 0.026, 10, C_SILVER, true);
+        addTubeSeg(false, at(1.20, catY + 0.50, -halfW), at(1.20, catY + 0.50, halfW), 0.020, 0.020, 8, C_STEEL, true);
+        // 5 Overhead Gooseneck LED Floodlights
+        for (let li = 0; li < 5; li++) {
+          const lz = (-0.80 + (li / 4) * 1.60) * halfW;
+          const pBase = at(0.24, yTop + 0.06, lz);
+          const pMid  = at(0.82, yTop + 0.44, lz);
+          const pTip  = at(1.38, yTop + 0.28, lz);
           addTubeSeg(false, pBase, pMid, 0.026, 0.024, 10, C_DARKBLK, true);
           addTubeSeg(false, pMid, pTip, 0.024, 0.020, 10, C_DARKBLK, true);
           addBox(false, pTip[0], pTip[1] - 0.04, pTip[2], 0.30, 0.10, 0.38, p.yaw, C_GUNMETAL, -0.45);
           addLedBox(0xe0f2fe, pTip[0], pTip[1] - 0.09, pTip[2], 0.22, 0.04, 0.30, p.yaw, -0.45);
         }
-
-        // 5. High-contrast CanvasTexture Billboard Face (slightly floodlit)
         const adTex = getBillboardAdTexture(p.adIdx || 0, false, !!p.damaged, false);
         if (adTex) {
           const adMat = new THREE.MeshStandardMaterial({
             map: adTex, emissiveMap: adTex, emissive: new THREE.Color(0xffffff),
-            emissiveIntensity: 0.16, roughness: 0.42, wireframe
+            emissiveIntensity: 0.20, roughness: 0.42, wireframe
           });
           const scr = new THREE.Mesh(new THREE.PlaneGeometry(w, h), adMat);
-          scr.position.set(cabC[0] + fx * 0.088, cabC[1], cabC[2] + fz * 0.088);
+          scr.position.set(cabC[0] + fx * 0.098, cabC[1], cabC[2] + fz * 0.098);
           scr.rotation.y = Math.atan2(fx, fz);
           grp.add(scr);
         }
+        break;
+      }
+
+      case "Bldg_RooftopGenerator": {
+        // Industrial rooftop standby diesel generator: steel I-beam base skid + spring isolator pads,
+        // louvered acoustic steel enclosure, hinged service doors, muffler drum + gooseneck exhaust stack, control panel LEDs
+        const skid = at(0, 0.12, 0);
+        addBox(false, skid[0], skid[1], skid[2], 1.56, 0.16, 2.75, p.yaw, C_DARKBLK);
+        for (const ax of [-0.66, 0.66]) {
+          for (const az of [-1.18, 0, 1.18]) {
+            const iso = at(ax, 0, az);
+            addCyl(false, iso[0], iso[1], iso[2], 0.09, 0.09, 0.06, 12, C_STEEL);
+          }
+        }
+        // Main acoustic enclosure canopy (industrial yellow-ochre or slate steel) + sloped weather roof cap
+        const body = at(0, 0.92, 0);
+        addBox(false, body[0], body[1], body[2], 1.40, 1.44, 2.52, p.yaw, [0.76, 0.58, 0.16]);
+        const roof = at(0, 1.69, 0);
+        addBox(false, roof[0], roof[1], roof[2], 1.50, 0.12, 2.62, p.yaw, C_GUNMETAL);
+        // Side louvered intake grilles & recessed inspection door frames + latch handles
+        for (const sgn of [-1, 1]) {
+          for (const dz of [-0.70, 0.20]) {
+            const door = at(sgn * 0.71, 0.90, dz);
+            addBox(false, door[0], door[1], door[2], 0.04, 1.10, 0.72, p.yaw, C_STEEL);
+            const hnd = at(sgn * 0.74, 0.90, dz + 0.24);
+            addBox(false, hnd[0], hnd[1], hnd[2], 0.03, 0.14, 0.05, p.yaw, C_DARKBLK);
+          }
+          for (let lv = 0; lv < 5; lv++) {
+            const luv = at(sgn * 0.72, 0.60 + lv * 0.14, 0.96);
+            addBox(false, luv[0], luv[1], luv[2], 0.04, 0.05, 0.44, p.yaw, C_DARKBLK);
+          }
+        }
+        // Top cylindrical acoustic muffler + vertical steel exhaust pipe with angled rain-flap tip
+        const mufP0 = at(0, 1.98, -0.58), mufP1 = at(0, 1.98, 0.46);
+        addTubeSeg(false, mufP0, mufP1, 0.20, 0.20, 16, C_STEEL, true);
+        for (const sz of [-0.36, 0.26]) {
+          addTubeSeg(false, at(0, 1.72, sz), at(0, 1.98, sz), 0.055, 0.055, 10, C_GUNMETAL, true);
+        }
+        addTubeSeg(false, at(0, 2.16, 0.34), at(0, 2.86, 0.34), 0.075, 0.072, 14, C_SILVER, true);
+        addTubeSeg(false, at(0, 2.84, 0.34), at(-0.18, 3.04, 0.34), 0.072, 0.072, 12, C_SILVER, true);
+        // Control panel cabinet on front end + status indicator LEDs & red E-stop button
+        const ctrl = at(0, 1.05, 1.28);
+        addBox(false, ctrl[0], ctrl[1], ctrl[2], 0.56, 0.68, 0.08, p.yaw, C_DARKBLK);
+        const ledG = at(-0.12, 1.24, 1.33);
+        addLedBox(0x34d399, ledG[0], ledG[1], ledG[2], 0.06, 0.06, 0.04, p.yaw);
+        const ledR = at(0.12, 1.24, 1.33);
+        addLedBox(0xef4444, ledR[0], ledR[1], ledR[2], 0.08, 0.08, 0.05, p.yaw);
+        break;
+      }
+
+      case "Bldg_RooftopHvacFans": {
+        // Rooftop commercial HVAC chiller & multi-fan condenser array:
+        // galvanized plenum cabinet, 2-3 spun circular venturi fan shrouds, angled axial fan blades, motor hubs & refrigerant piping
+        const nFans = p.fanCount || 2;
+        const lenZ = nFans === 3 ? 3.45 : 2.45;
+        const base = at(0, 0.08, 0);
+        addBox(false, base[0], base[1], base[2], 1.72, 0.16, lenZ + 0.18, p.yaw, C_GUNMETAL);
+        const cab = at(0, 0.72, 0);
+        addBox(false, cab[0], cab[1], cab[2], 1.56, 1.12, lenZ, p.yaw, C_LGREY);
+        // Side radiator condenser louver fins
+        for (const sgn of [-1, 1]) {
+          for (let ri = 0; ri < 6; ri++) {
+            const fin = at(sgn * 0.79, 0.38 + ri * 0.13, 0);
+            addBox(false, fin[0], fin[1], fin[2], 0.03, 0.04, lenZ - 0.36, p.yaw, C_STEEL);
+          }
+        }
+        // Circular venturi fan shrouds + 5-blade axial fan rotors + central motor hubs + protective guard rings
+        for (let fi = 0; fi < nFans; fi++) {
+          const fzOff = nFans === 1 ? 0 : (-lenZ * 0.32 + (fi / (nFans - 1)) * (lenZ * 0.64));
+          const fc = at(0, 1.28, fzOff);
+          addRing(false, fc[0], fc[1], fc[2], 0.42, 0.49, 0.28, 24, C_STEEL);
+          addRing(false, fc[0], fc[1] + 0.26, fc[2], 0.44, 0.47, 0.03, 24, C_DARKBLK);
+          addCyl(false, fc[0], fc[1] + 0.04, fc[2], 0.12, 0.11, 0.18, 16, C_DARKBLK);
+          for (let bi = 0; bi < 5; bi++) {
+            const ba = p.yaw + fi * 0.6 + (bi / 5) * Math.PI * 2;
+            const bx = fc[0] + Math.cos(ba) * 0.26, bz = fc[2] + Math.sin(ba) * 0.26;
+            addBox(false, bx, fc[1] + 0.14, bz, 0.24, 0.025, 0.09, ba, C_SILVER, 0.32);
+          }
+          // Cross guard struts above fan
+          addTubeSeg(false, [fc[0] - 0.44, fc[1] + 0.27, fc[2]], [fc[0] + 0.44, fc[1] + 0.27, fc[2]], 0.012, 0.012, 8, C_DARKBLK, true);
+          addTubeSeg(false, [fc[0], fc[1] + 0.27, fc[2] - 0.44], [fc[0], fc[1] + 0.27, fc[2] + 0.44], 0.012, 0.012, 8, C_DARKBLK, true);
+        }
+        // Insulated refrigerant riser pipes descending neatly onto roof curb
+        for (const pz of [-0.24, 0.24]) {
+          addTubeSeg(false, at(0.76, 0.88, pz), at(1.06, 0.88, pz), 0.045, 0.045, 10, C_SILVER, true);
+          addTubeSeg(false, at(1.06, 0.88, pz), at(1.06, 0.02, pz), 0.045, 0.045, 10, C_SILVER, true);
+        }
+        break;
+      }
+
+      case "Bldg_RooftopSatellite": {
+        // Rooftop satellite dish & cellular telecom mast:
+        // heavy concrete ballast plinth, tripod steel pedestal, concave lathed parabolic dish + LNB feed arm,
+        // adjacent cellular monopole mast with twin panel sector antennas & red aviation tip beacon
+        const plinth = at(0, 0.09, 0);
+        addBox(false, plinth[0], plinth[1], plinth[2], 1.15, 0.18, 1.15, p.yaw, [0.64, 0.64, 0.62]);
+        // Tripod steel legs converging onto dish gimbal hub
+        const hubP = at(0, 1.18, 0);
+        for (let li = 0; li < 3; li++) {
+          const la = p.yaw + (li / 3) * Math.PI * 2;
+          const legFoot = [p.x + Math.cos(la) * 0.42, yBase + 0.18, p.z + Math.sin(la) * 0.42];
+          addTubeSeg(false, legFoot, hubP, 0.036, 0.030, 10, C_STEEL, true);
+        }
+        // Concave parabolic satellite reflector dish angled skyward along (fx, fz) + LNB feed horn
+        const dishC = at(0.18, 1.46, 0);
+        const dishAng = p.yaw;
+        const dishF = [Math.cos(dishAng) * 0.72, 0.69, Math.sin(dishAng) * 0.72]; // skyward + outward aim vector
+        const nRings = 5, nSegs = 22;
+        const rings = [];
+        for (let ri = 0; ri < nRings; ri++) {
+          const t = ri / (nRings - 1);
+          const rad = 0.12 + t * 0.78;
+          const depth = t * t * 0.34;
+          const ring = [];
+          for (let si = 0; si < nSegs; si++) {
+            const sa = (si / nSegs) * Math.PI * 2;
+            // Orthonormal basis perpendicular to dishF
+            const u = [-Math.sin(dishAng), 0, Math.cos(dishAng)];
+            const v = [-Math.cos(dishAng) * 0.69, 0.72, -Math.sin(dishAng) * 0.69];
+            ring.push([
+              dishC[0] + dishF[0] * depth + u[0] * Math.cos(sa) * rad + v[0] * Math.sin(sa) * rad,
+              dishC[1] + dishF[1] * depth + u[1] * Math.cos(sa) * rad + v[1] * Math.sin(sa) * rad,
+              dishC[2] + dishF[2] * depth + u[2] * Math.cos(sa) * rad + v[2] * Math.sin(sa) * rad
+            ]);
+          }
+          rings.push(ring);
+        }
+        for (let ri = 0; ri < nRings - 1; ri++) {
+          for (let si = 0; si < nSegs; si++) {
+            const ns = (si + 1) % nSegs;
+            const p00 = rings[ri][si], p01 = rings[ri][ns], p11 = rings[ri + 1][ns], p10 = rings[ri + 1][si];
+            pushQuad(opPos, opNorm, opCol, p00, p01, p11, p10, [0.88, 0.90, 0.92]);
+            const off = [-dishF[0] * 0.048, -dishF[1] * 0.048, -dishF[2] * 0.048];
+            const b00 = [p00[0] + off[0], p00[1] + off[1], p00[2] + off[2]];
+            const b01 = [p01[0] + off[0], p01[1] + off[1], p01[2] + off[2]];
+            const b11 = [p11[0] + off[0], p11[1] + off[1], p11[2] + off[2]];
+            const b10 = [p10[0] + off[0], p10[1] + off[1], p10[2] + off[2]];
+            pushQuad(opPos, opNorm, opCol, b01, b00, b10, b11, C_STEEL);
+            if (ri === nRings - 2) {
+              pushQuad(opPos, opNorm, opCol, p10, p11, b11, b10, C_GUNMETAL);
+            }
+          }
+        }
+        const feedTip = [dishC[0] + dishF[0] * 0.92, dishC[1] + dishF[1] * 0.92, dishC[2] + dishF[2] * 0.92];
+        addTubeSeg(false, dishC, feedTip, 0.022, 0.018, 8, C_DARKBLK, true);
+        addCyl(false, feedTip[0], feedTip[1] - 0.05, feedTip[2], 0.065, 0.048, 0.12, 12, C_DARKBLK);
+
+        // Adjacent steel telecom mast with twin cellular panel antennas & red FAA aviation warning beacon
+        const mastBase = at(-0.36, 0.18, -0.34);
+        addCyl(false, mastBase[0], mastBase[1], mastBase[2], 0.055, 0.042, 3.15, 12, C_STEEL);
+        for (const sgn of [-1, 1]) {
+          const pan = at(-0.36 + sgn * 0.22, 2.75, -0.34);
+          addTubeSeg(false, at(-0.36, 2.75, -0.34), pan, 0.022, 0.022, 8, C_GUNMETAL, true);
+          addBox(false, pan[0], pan[1], pan[2], 0.14, 0.92, 0.28, p.yaw + sgn * 0.5, [0.90, 0.91, 0.93]);
+        }
+        addLedBox(0xef4444, mastBase[0], mastBase[1] + 3.22, mastBase[2], 0.10, 0.10, 0.10, p.yaw);
         break;
       }
 

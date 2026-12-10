@@ -8,7 +8,7 @@ replay Blender's undo stack.
 bl_info = {
     "name": "SolidArc Recorder",
     "author": "Frontier",
-    "version": (0, 1, 0),
+    "version": (0, 2, 0),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > SolidArc",
     "description": "Record evaluated model checkpoints and save SolidArc files beside the .blend",

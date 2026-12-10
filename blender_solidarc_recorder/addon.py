@@ -1,4 +1,4 @@
-"""Blender UI and automatic checkpoint capture for SolidArc Recorder."""
+"""Blender UI and in-memory checkpoint capture for SolidArc Recorder."""
 from __future__ import annotations
 
 import hashlib
@@ -13,10 +13,13 @@ from bpy.app.handlers import persistent
 
 from .step_export import StepExportError, mesh_to_step
 
-ADDON_VERSION = "0.1.0"
-_LAST_PARTS = {}  # object name -> list of (part name, STEP text, modifier metadata)
-_LAST_SIGNATURES = {}
-_TIMER_QUEUED = False
+ADDON_VERSION = "0.2.0"
+_LAST_PARTS = {}       # object name -> current list of (part name, STEP, modifier metadata)
+_LAST_SIGNATURES = {}  # object name -> last successfully captured state hash
+_ERROR_SIGNATURES = {}
+_RAM_EVENTS = []        # distinct evaluated geometry states, retained until saved/exported
+_RAM_ARCHIVE = {}       # history filename -> STEP text, deduplicated in memory
+_FLUSHED_EVENTS = 0
 _BUSY = False
 
 
@@ -108,24 +111,108 @@ def _object_step_parts(obj, depsgraph, scene):
             remap = {old: new for new, old in enumerate(used)}
             subtris = [tuple(remap[v] for v in triangles[ti]) for ti in group]
             part_name = f"{base}_{number:03d}" if len(groups) > 1 else base
-            step = mesh_to_step(part_name, [vertices[i] for i in used], subtris)
-            parts.append((part_name, step))
+            parts.append((part_name, mesh_to_step(part_name, [vertices[i] for i in used], subtris)))
         return parts
     finally:
         if mesh is not None:
             evaluated.to_mesh_clear()
 
 
-def _append_record(path, entry):
+def _history_filename(object_name, step_text):
+    digest = hashlib.sha256(step_text.encode("utf-8")).hexdigest()
+    return f"{_safe_name(object_name)}_{digest[:16]}.step", digest
+
+
+def _capture_to_ram(scene=None, depsgraph=None, updated_pointers=None):
+    """Capture each distinct evaluated state directly from depsgraph_update_post.
+
+    No timer or disk I/O is involved here. Mesh/STEP payloads and event records
+    stay in RAM until the user saves the .blend or presses Export.
+    """
+    global _BUSY
+    if _BUSY:
+        return
+    scene = scene or bpy.context.scene
+    depsgraph = depsgraph or bpy.context.evaluated_depsgraph_get()
+    _BUSY = True
+    try:
+        changed_objects = []
+        live_names = set()
+        for obj in sorted(scene.objects, key=lambda item: item.name_full):
+            if obj.type not in {"MESH", "CURVE", "SURFACE", "FONT", "META"}:
+                continue
+            name = obj.name_full
+            live_names.add(name)
+            if updated_pointers is not None:
+                object_pointer = obj.as_pointer()
+                data_pointer = obj.data.as_pointer() if obj.data else None
+                if object_pointer not in updated_pointers and data_pointer not in updated_pointers:
+                    continue
+            try:
+                parts = _object_step_parts(obj, depsgraph, scene)
+                if not parts:
+                    if name in _LAST_PARTS:
+                        changed_objects.append({"name": name, "removed_from_export": True,
+                                               "reason": "evaluated object has no mesh faces"})
+                        _LAST_PARTS.pop(name, None)
+                        _LAST_SIGNATURES.pop(name, None)
+                    continue
+                modifiers = _modifier_data(obj)
+                step_digests = [hashlib.sha256(text.encode("utf-8")).hexdigest() for _, text in parts]
+                signature = hashlib.sha256(json.dumps({"steps": step_digests, "modifiers": modifiers},
+                                                      sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                if _LAST_SIGNATURES.get(name) != signature:
+                    snapshot_names = []
+                    for part_name, step_text in parts:
+                        filename, digest = _history_filename(name, step_text)
+                        _RAM_ARCHIVE.setdefault(filename, step_text)
+                        snapshot_names.append({"file": filename, "sha256": digest, "part": part_name})
+                    changed_objects.append({"name": name, "type": obj.type,
+                                            "parts": [label for label, _ in parts],
+                                            "modifier_stack": modifiers,
+                                            "geometry_sha256": step_digests,
+                                            "snapshots": snapshot_names})
+                    _LAST_SIGNATURES[name] = signature
+                _LAST_PARTS[name] = [(label, text, modifiers) for label, text in parts]
+                _ERROR_SIGNATURES.pop(name, None)
+            except (StepExportError, RuntimeError, ValueError) as exc:
+                error_text = str(exc)
+                if _ERROR_SIGNATURES.get(name) != error_text:
+                    changed_objects.append({"name": name, "type": obj.type, "capture_error": error_text})
+                    _ERROR_SIGNATURES[name] = error_text
+                # Do not leave an earlier valid shape as the apparent latest state.
+                _LAST_PARTS.pop(name, None)
+                _LAST_SIGNATURES.pop(name, None)
+        for old_name in list(_LAST_SIGNATURES):
+            if old_name not in live_names:
+                changed_objects.append({"name": old_name, "removed": True})
+                _LAST_SIGNATURES.pop(old_name, None)
+                _LAST_PARTS.pop(old_name, None)
+                _ERROR_SIGNATURES.pop(old_name, None)
+        if changed_objects:
+            _RAM_EVENTS.append({"schema": "solidarc-blender-recorder/1",
+                                "time_unix": time.time(),
+                                "blend_file": bpy.data.filepath or None,
+                                "event": "evaluated_scene_checkpoint",
+                                "objects": changed_objects,
+                                "note": "Distinct evaluated geometry checkpoint; not an inferred operator or undo record."})
+    finally:
+        _BUSY = False
+
+
+def _append_records(path, entries):
+    if not entries:
+        return
     with path.open("a", encoding="utf-8") as stream:
-        stream.write(json.dumps(entry, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
+        for entry in entries:
+            stream.write(json.dumps(entry, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
         stream.flush()
 
 
 def _write_solidarc(path, parts):
-    lines = ["# Blender evaluated-mesh snapshot; source operation history is in the .blendercad.jsonl sidecar.",
+    lines = ["# Current evaluated Blender geometry; the in-memory checkpoint journal is the .blendercad.jsonl sidecar.",
              "Format = 'Sketcher'", "FormatVersion = 1", "Title = \"Blender scene snapshot\"",
-             "Description = \"Imported planar B-rep snapshots; Blender modifier metadata is preserved in the sidecar.\"", ""]
+             "Description = \"Imported planar B-rep snapshots; modifier settings and checkpoint history are in the sidecar.\"", ""]
     for index, (label, step_text, _meta) in enumerate(parts, 1):
         lines.extend(["[[Steps]]", "Kind = 18", "KindLabel = 'Import'",
                       f"Label = {json.dumps('Import#' + str(index))}", f"Caption = {json.dumps(label)}",
@@ -135,115 +222,85 @@ def _write_solidarc(path, parts):
     os.replace(temp, path)
 
 
-def _capture(force=False, write_current=False):
-    global _BUSY
-    if _BUSY:
-        return
+def _flush_to_disk():
+    """Dump accumulated RAM checkpoints and the latest model beside the blend file."""
+    global _FLUSHED_EVENTS
     paths = _paths()
     if paths is None:
-        return
-    _BUSY = True
+        raise RuntimeError("Save the .blend file first so the recorder has a destination folder.")
+    paths["history"].mkdir(parents=True, exist_ok=True)
+    for filename, step_text in _RAM_ARCHIVE.items():
+        target = paths["history"] / filename
+        if not target.exists():
+            target.write_text(step_text, encoding="ascii")
+    _append_records(paths["journal"], _RAM_EVENTS[_FLUSHED_EVENTS:])
+    _FLUSHED_EVENTS = len(_RAM_EVENTS)
+    current_parts = []
+    for object_name in sorted(_LAST_PARTS):
+        current_parts.extend(_LAST_PARTS[object_name])
+    if not current_parts:
+        raise RuntimeError("No closed mesh bodies were captured. Open/non-manifold meshes are listed in the RAM journal when a valid shape is later saved.")
+    _write_solidarc(paths["solidarc"], current_parts)
+    return paths
+
+
+def _on_depsgraph_update(scene, depsgraph):
     try:
-        paths["history"].mkdir(parents=True, exist_ok=True)
-        depsgraph = bpy.context.evaluated_depsgraph_get()
-        scene = bpy.context.scene
-        current_parts = []
-        changed_objects = []
-        for obj in sorted(scene.objects, key=lambda item: item.name_full):
-            if obj.type not in {"MESH", "CURVE", "SURFACE", "FONT", "META"}:
-                continue
+        updated_pointers = set()
+        for update in depsgraph.updates:
+            datablock = update.id
+            original = getattr(datablock, "original", None) or datablock
             try:
-                parts = _object_step_parts(obj, depsgraph, scene)
-                if not parts:
-                    continue
-                modifiers = _modifier_data(obj)
-                step_digests = [hashlib.sha256(text.encode("utf-8")).hexdigest() for _, text in parts]
-                signature = hashlib.sha256(json.dumps({"steps": step_digests, "modifiers": modifiers},
-                                                      sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-                if force or _LAST_SIGNATURES.get(obj.name_full) != signature:
-                    changed_objects.append({"name": obj.name_full, "type": obj.type,
-                                            "parts": [label for label, _ in parts],
-                                            "modifier_stack": modifiers,
-                                            "geometry_sha256": step_digests})
-                    for label, step_text in parts:
-                        digest = hashlib.sha256(step_text.encode("utf-8")).hexdigest()
-                        filename = f"{_safe_name(obj.name_full)}_{digest[:16]}.step"
-                        snapshot_path = paths["history"] / filename
-                        if not snapshot_path.exists():
-                            snapshot_path.write_text(step_text, encoding="ascii")
-                    _LAST_SIGNATURES[obj.name_full] = signature
-                current_parts.extend((label, text, modifiers) for label, text in parts)
-            except (StepExportError, RuntimeError, ValueError) as exc:
-                changed_objects.append({"name": obj.name_full, "type": obj.type, "capture_error": str(exc)})
-        # Removed objects are recorded as a scene change, not replayed from Blender undo history.
-        live_names = {obj.name_full for obj in scene.objects}
-        for old_name in list(_LAST_SIGNATURES):
-            if old_name not in live_names:
-                changed_objects.append({"name": old_name, "removed": True})
-                del _LAST_SIGNATURES[old_name]
-        if changed_objects:
-            entry = {"schema": "solidarc-blender-recorder/1", "time_unix": time.time(),
-                     "blend_file": str(paths["blend"]), "event": "evaluated_scene_checkpoint",
-                     "objects": changed_objects,
-                     "note": "A geometric checkpoint, not an inferred Blender operator or undo record."}
-            _append_record(paths["journal"], entry)
-        _LAST_PARTS.clear()
-        _LAST_PARTS.update({"parts": current_parts, "paths": paths})
-        if write_current:
-            if current_parts:
-                _write_solidarc(paths["solidarc"], current_parts)
-            else:
-                raise RuntimeError("No closed mesh bodies were available to export. Check the recorder report for open/non-manifold meshes.")
-    finally:
-        _BUSY = False
-
-
-def _timer_capture():
-    global _TIMER_QUEUED
-    _TIMER_QUEUED = False
-    try:
-        _capture()
-    except Exception as exc:  # keep Blender alive and report to console
-        print(f"SolidArc Recorder: checkpoint failed: {exc}")
-    return None
-
-
-def _queue_capture(_scene=None, _depsgraph=None):
-    global _TIMER_QUEUED
-    if not _TIMER_QUEUED:
-        _TIMER_QUEUED = True
-        bpy.app.timers.register(_timer_capture, first_interval=0.8)
+                updated_pointers.add(original.as_pointer())
+            except AttributeError:
+                continue
+        if updated_pointers:
+            _capture_to_ram(scene, depsgraph, updated_pointers)
+    except Exception as exc:
+        # Never let a recorder failure break Blender's UI/operator execution.
+        print(f"SolidArc Recorder: in-memory capture failed: {exc}")
 
 
 @persistent
 def _on_save_post(_unused):
     try:
-        _capture(force=True, write_current=True)
-        print("SolidArc Recorder: wrote .solidarc and history sidecar beside the saved .blend")
+        # Include a final state in case the last dependency-graph event hasn't run yet.
+        _capture_to_ram()
+        paths = _flush_to_disk()
+        print(f"SolidArc Recorder: dumped RAM checkpoints to {paths['solidarc']}")
     except Exception as exc:
         print(f"SolidArc Recorder: save export failed: {exc}")
 
 
 @persistent
 def _on_load_post(_unused):
+    global _FLUSHED_EVENTS
     _LAST_PARTS.clear()
     _LAST_SIGNATURES.clear()
-    _queue_capture()
+    _ERROR_SIGNATURES.clear()
+    _RAM_EVENTS.clear()
+    _RAM_ARCHIVE.clear()
+    _FLUSHED_EVENTS = 0
+    try:
+        _capture_to_ram()
+    except Exception as exc:
+        print(f"SolidArc Recorder: initial RAM capture failed: {exc}")
 
 
 class SOLIDARC_OT_export(bpy.types.Operator):
     bl_idname = "solidarc_recorder.export_now"
     bl_label = "Export SolidArc now"
-    bl_description = "Write the current evaluated scene beside the saved .blend file"
+    bl_description = "Dump in-memory checkpoints and the current evaluated scene beside the saved .blend file"
     bl_options = {"REGISTER"}
 
     def execute(self, context):
         try:
-            _capture(force=True, write_current=True)
+            _capture_to_ram(context.scene, context.evaluated_depsgraph_get())
+            paths = _flush_to_disk()
         except Exception as exc:
             self.report({"ERROR"}, str(exc))
             return {"CANCELLED"}
-        self.report({"INFO"}, "SolidArc and STEP history saved beside the .blend file")
+        self.report({"INFO"}, f"Dumped RAM checkpoints beside {paths['blend'].name}")
         return {"FINISHED"}
 
 
@@ -254,7 +311,7 @@ class SOLIDARC_OT_show_files(bpy.types.Operator):
     def execute(self, context):
         paths = _paths()
         if paths is None:
-            self.report({"WARNING"}, "Save the .blend file first; outputs are written beside it")
+            self.report({"WARNING"}, "Save the .blend file first; checkpoints are currently only in RAM")
         else:
             self.report({"INFO"}, f"CAD: {paths['solidarc']} · journal: {paths['journal']}")
         return {"FINISHED"}
@@ -269,8 +326,8 @@ class SOLIDARC_PT_panel(bpy.types.Panel):
 
     def draw(self, context):
         layout = self.layout
-        layout.label(text="Auto-checkpoints evaluated geometry")
-        layout.label(text="Save the .blend to write beside it.")
+        layout.label(text="Capture each evaluated geometry update to RAM")
+        layout.label(text="Saving the .blend dumps the RAM journal.")
         layout.operator("solidarc_recorder.export_now", icon="EXPORT")
         layout.operator("solidarc_recorder.show_files", icon="FILE_FOLDER")
         layout.separator()
@@ -284,17 +341,20 @@ _CLASSES = (SOLIDARC_OT_export, SOLIDARC_OT_show_files, SOLIDARC_PT_panel)
 def register():
     for cls in _CLASSES:
         bpy.utils.register_class(cls)
-    if _queue_capture not in bpy.app.handlers.depsgraph_update_post:
-        bpy.app.handlers.depsgraph_update_post.append(_queue_capture)
+    if _on_depsgraph_update not in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph_update)
     if _on_save_post not in bpy.app.handlers.save_post:
         bpy.app.handlers.save_post.append(_on_save_post)
     if _on_load_post not in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.append(_on_load_post)
-    _queue_capture()
+    try:
+        _capture_to_ram()
+    except Exception as exc:
+        print(f"SolidArc Recorder: initial RAM capture failed: {exc}")
 
 
 def unregister():
-    for handlers, callback in ((bpy.app.handlers.depsgraph_update_post, _queue_capture),
+    for handlers, callback in ((bpy.app.handlers.depsgraph_update_post, _on_depsgraph_update),
                                (bpy.app.handlers.save_post, _on_save_post),
                                (bpy.app.handlers.load_post, _on_load_post)):
         if callback in handlers:

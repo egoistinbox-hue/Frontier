@@ -8,7 +8,7 @@ import { MaterialFlag } from "../Levels/StudioMaterialPalette.js";
 import { VehicleBodyPaintSentinel, VehicleBrakeCaliperSentinel } from "./VehicleFacetDecoder.js";
 
 export const WideNodeWords        = 16;          // 16 x u32 = 64 bytes per 4-wide BVH node
-export const InstanceRecordWords  = 16;          // 16 x u32 = 64 bytes per instance record (4 x vec4)
+export const InstanceRecordWords  = 24;          // 24 x u32 = 96 bytes per instance record (6 x vec4)
 export const EmptyLink            = 0xffffffff;
 export const LeafPrimitiveCeiling = 15;          // Packed in 4 bits on GPU traversal stack
 
@@ -521,10 +521,41 @@ export function buildMeshBlas4(mesh, materialsList, castShadowsFlags = null) {
 }
 
 /**
- * Computes world-space AABB for an instance with local bounds, uniform scale, Y-up yaw (rad), and translation.
+ * Builds row-major 3x3 local-to-world orthonormal rotation matrix:
+ *   local -> spinZ(spinRad) -> rollZ(rollRad) -> pitchX(pitchRad) -> yawY(yawRad)
+ * Matches Y-up yaw convention: wx = lx*cosY + lz*sinY, wz = -lx*sinY + lz*cosY.
  */
-export function computeInstanceWorldAabb(localBounds, scale, yawRad, translation) {
-  const cosY = Math.cos(yawRad), sinY = Math.sin(yawRad);
+export function buildInstanceRotMat3(yawRad = 0.0, pitchRad = 0.0, rollRad = 0.0, spinRad = 0.0) {
+  const cz = Math.cos(rollRad + spinRad);
+  const sz = Math.sin(rollRad + spinRad);
+  const cp = Math.cos(pitchRad);
+  const sp = Math.sin(pitchRad);
+  const cy = Math.cos(yawRad);
+  const sy = Math.sin(yawRad);
+
+  // After roll+spin around Z: [x*cz - y*sz, x*sz + y*cz, z]
+  // After pitch around X:
+  //   x1 = x*cz - y*sz
+  //   y1 = (x*sz + y*cz)*cp - z*sp
+  //   z1 = (x*sz + y*cz)*sp + z*cp
+  // After yaw around Y:
+  //   wx = x1*cy + z1*sy
+  //   wy = y1
+  //   wz = -x1*sy + z1*cy
+  return [
+    cy * cz + sy * sp * sz,   -cy * sz + sy * sp * cz,    sy * cp,
+    cp * sz,                   cp * cz,                  -sp,
+   -sy * cz + cy * sp * sz,    sy * sz + cy * sp * cz,    cy * cp,
+  ];
+}
+
+/**
+ * Computes world-space AABB for an instance with local bounds, uniform scale, 3x3 rotMat (or yawRad), and translation.
+ */
+export function computeInstanceWorldAabb(localBounds, scale, yawOrMat, translation) {
+  const m = Array.isArray(yawOrMat)
+    ? yawOrMat
+    : buildInstanceRotMat3(yawOrMat, 0.0, 0.0, 0.0);
   const xs = [localBounds.min[0] * scale, localBounds.max[0] * scale];
   const ys = [localBounds.min[1] * scale, localBounds.max[1] * scale];
   const zs = [localBounds.min[2] * scale, localBounds.max[2] * scale];
@@ -533,9 +564,9 @@ export function computeInstanceWorldAabb(localBounds, scale, yawRad, translation
   for (const x of xs) {
     for (const y of ys) {
       for (const z of zs) {
-        const wx = translation[0] + x * cosY + z * sinY;
-        const wy = translation[1] + y;
-        const wz = translation[2] - x * sinY + z * cosY;
+        const wx = translation[0] + m[0] * x + m[1] * y + m[2] * z;
+        const wy = translation[1] + m[3] * x + m[4] * y + m[5] * z;
+        const wz = translation[2] + m[6] * x + m[7] * y + m[8] * z;
         if (wx < minX) minX = wx; if (wx > maxX) maxX = wx;
         if (wy < minY) minY = wy; if (wy > maxY) maxY = wy;
         if (wz < minZ) minZ = wz; if (wz > maxZ) maxZ = wz;
@@ -555,7 +586,8 @@ export function assembleTwoLevelSceneBvh(staticBlas, vehicleBlas, instances) {
   for (let i = 0; i < instanceCount; i++) {
     const inst = instances[i];
     const blas = inst.isVehicle ? vehicleBlas : staticBlas;
-    const box = computeInstanceWorldAabb(blas.bounds, inst.scale, inst.yawRad, inst.translation);
+    const rotM = buildInstanceRotMat3(inst.yawRad, inst.pitchRad ?? 0.0, inst.rollRad ?? 0.0, inst.spinRad ?? 0.0);
+    const box = computeInstanceWorldAabb(blas.bounds, inst.scale, rotM, inst.translation);
     instPrimBounds.set(box, i * 6);
   }
 
@@ -581,7 +613,7 @@ export function assembleTwoLevelSceneBvh(staticBlas, vehicleBlas, instances) {
   }
 
   const instanceTableNodeOffset = tlasNodeOffset + tlasWide.wideNodeCount;
-  const totalWords = (instanceTableNodeOffset + instanceCount) * WideNodeWords;
+  const totalWords = instanceTableNodeOffset * WideNodeWords + instanceCount * InstanceRecordWords;
 
   const bvhWords = new Uint32Array(totalWords);
   bvhWords.set(staticBlas.wideWords, 0);
@@ -612,8 +644,7 @@ export function assembleTwoLevelSceneBvh(staticBlas, vehicleBlas, instances) {
     const inst = instances[slotIdx];
 
     const wBase = instWordsOffset + slotIdx * InstanceRecordWords;
-    const cosY = Math.cos(inst.yawRad);
-    const sinY = Math.sin(inst.yawRad);
+    const rotM = buildInstanceRotMat3(inst.yawRad, inst.pitchRad ?? 0.0, inst.rollRad ?? 0.0, inst.spinRad ?? 0.0);
     const scale = inst.scale;
     const invScale = 1.0 / Math.max(1e-6, scale);
 
@@ -623,11 +654,11 @@ export function assembleTwoLevelSceneBvh(staticBlas, vehicleBlas, instances) {
     bvhFloats[wBase + 2] = inst.translation[2];
     bvhFloats[wBase + 3] = scale;
 
-    // Row 1 (vec4f): CosYaw, SinYaw, InvScale, CastShadows
-    bvhFloats[wBase + 4] = cosY;
-    bvhFloats[wBase + 5] = sinY;
-    bvhFloats[wBase + 6] = invScale;
-    bvhFloats[wBase + 7] = inst.castShadows !== false ? 1.0 : 0.0;
+    // Row 1 (vec4f): RotRow0.xyz, InvScale
+    bvhFloats[wBase + 4] = rotM[0];
+    bvhFloats[wBase + 5] = rotM[1];
+    bvhFloats[wBase + 6] = rotM[2];
+    bvhFloats[wBase + 7] = invScale;
 
     // Row 2 (vec4u): BlasRootNode, TriBaseOffset, BodyPaintSwap, CaliperSwap
     bvhWords[wBase + 8]  = inst.isVehicle ? vehicleNodeOffset : staticNodeOffset;
@@ -641,6 +672,18 @@ export function assembleTwoLevelSceneBvh(staticBlas, vehicleBlas, instances) {
     bvhFloats[wBase + 13] = prevT[1];
     bvhFloats[wBase + 14] = prevT[2];
     bvhFloats[wBase + 15] = inst.prevYawRad ?? inst.yawRad;
+
+    // Row 4 (vec4f): RotRow1.xyz, CastShadows
+    bvhFloats[wBase + 16] = rotM[3];
+    bvhFloats[wBase + 17] = rotM[4];
+    bvhFloats[wBase + 18] = rotM[5];
+    bvhFloats[wBase + 19] = inst.castShadows !== false ? 1.0 : 0.0;
+
+    // Row 5 (vec4f): RotRow2.xyz, IsSpinningOrStaticPose
+    bvhFloats[wBase + 20] = rotM[6];
+    bvhFloats[wBase + 21] = rotM[7];
+    bvhFloats[wBase + 22] = rotM[8];
+    bvhFloats[wBase + 23] = inst.isAnimated ? 1.0 : 0.0;
   }
 
   return {
@@ -689,7 +732,8 @@ export function buildMultiBlasTlasTail(layout, instances) {
       continue;
     }
     const blas = layout.blasList[inst.blasIndex];
-    const box = computeInstanceWorldAabb(blas.bounds, inst.scale, inst.yawRad, inst.translation);
+    const rotM = buildInstanceRotMat3(inst.yawRad, inst.pitchRad ?? 0.0, inst.rollRad ?? 0.0, inst.spinRad ?? 0.0);
+    const box = computeInstanceWorldAabb(blas.bounds, inst.scale, rotM, inst.translation);
     instPrimBounds.set(box, i * 6);
   }
 
@@ -708,8 +752,7 @@ export function buildMultiBlasTlasTail(layout, instances) {
     }
   }
 
-  const tailNodeCount = tlasWide.wideNodeCount + instanceCount;
-  const tailWords = new Uint32Array(tailNodeCount * WideNodeWords);
+  const tailWords = new Uint32Array(tlasWide.wideNodeCount * WideNodeWords + instanceCount * InstanceRecordWords);
   tailWords.set(tlasWide.wideWords, 0);
 
   const instRelWordsOffset = tlasWide.wideNodeCount * WideNodeWords;
@@ -724,18 +767,17 @@ export function buildMultiBlasTlasTail(layout, instances) {
     const tz = hidden ? 0.0 : inst.translation[2];
     const scale = hidden ? 1e-5 : inst.scale;
     const invScale = 1.0 / Math.max(1e-6, scale);
-    const cosY = Math.cos(inst.yawRad);
-    const sinY = Math.sin(inst.yawRad);
+    const rotM = buildInstanceRotMat3(inst.yawRad, inst.pitchRad ?? 0.0, inst.rollRad ?? 0.0, inst.spinRad ?? 0.0);
 
     tailFloats[wBase + 0] = tx;
     tailFloats[wBase + 1] = ty;
     tailFloats[wBase + 2] = tz;
     tailFloats[wBase + 3] = scale;
 
-    tailFloats[wBase + 4] = cosY;
-    tailFloats[wBase + 5] = sinY;
-    tailFloats[wBase + 6] = invScale;
-    tailFloats[wBase + 7] = (!hidden && inst.castShadows !== false) ? 1.0 : 0.0;
+    tailFloats[wBase + 4] = rotM[0];
+    tailFloats[wBase + 5] = rotM[1];
+    tailFloats[wBase + 6] = rotM[2];
+    tailFloats[wBase + 7] = invScale;
 
     const blasIdx = inst.blasIndex;
     tailWords[wBase + 8]  = layout.nodeOffsets[blasIdx] >>> 0;
@@ -748,6 +790,16 @@ export function buildMultiBlasTlasTail(layout, instances) {
     tailFloats[wBase + 13] = prevT[1];
     tailFloats[wBase + 14] = prevT[2];
     tailFloats[wBase + 15] = inst.prevYawRad ?? inst.yawRad;
+
+    tailFloats[wBase + 16] = rotM[3];
+    tailFloats[wBase + 17] = rotM[4];
+    tailFloats[wBase + 18] = rotM[5];
+    tailFloats[wBase + 19] = (!hidden && inst.castShadows !== false) ? 1.0 : 0.0;
+
+    tailFloats[wBase + 20] = rotM[6];
+    tailFloats[wBase + 21] = rotM[7];
+    tailFloats[wBase + 22] = rotM[8];
+    tailFloats[wBase + 23] = inst.isAnimated ? 1.0 : 0.0;
   }
 
   return {

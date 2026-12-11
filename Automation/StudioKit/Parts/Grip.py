@@ -6,12 +6,12 @@
 
 import math
 
-from Assembly import Part
-from Geometry import (ArcTo, Cross, FloorFrame, Frame, FrameAt, LineTo, Normalize, PolygonLoop,
-    RoundCorners)
+from Assembly import Part, RoundedRectangle
+from Geometry import (Add, ArcTo, Cross, FloorFrame, Frame, FrameAt, LineTo, Normalize, PolygonLoop,
+    RoundCorners, Scale)
 from Parts.Common import (
-    Castor, GripHead, Knob, Knurl, Lathe, LevellingFoot, PowerCable, RoundedLathe, Sleeve, SocketFoot,
-    TaperCollar, ThumbScrew,
+    BandLug, Beam, Castor, Clevis, ForkEars, GripHead, Knee, Knob, Knurl, Lathe, LevellingFoot,
+    PinnedJoint, PowerCable, RoundedLathe, Sleeve, SocketFoot, TaperCollar, ThumbScrew,
 )
 
 
@@ -643,3 +643,204 @@ def BuildCStandGripArm():
     Kit.Weld('Column.LowerClamp', 'Column.LowerKnob.Stem')
     Kit.Weld('Column.UpperClamp', 'Column.UpperKnob.Stem')
     return Kit
+
+
+#------------------------------------------------------------------------------------------------------------------------
+#                                             POLY BOUNCE BOARD & SUPPORT STAND
+#------------------------------------------------------------------------------------------------------------------------
+
+def BuildPolyBounceBoardStand():
+    """📝 Automotive studio angled poly bounce board on a mechanical A-frame steel cradle stand:
+       a rigid white studio bounce flat framed in extruded satin-aluminium U-channel with twin rear mounting
+       spines, held at the target bounce angle by a welded floor skid base on levelling feet, pivoting front
+       cradle lips, telescoping rear stanchions with diagonal pinned struts, a tie crossbar, jaw clamps and
+       twin saddle sandbag counterweights — zero bare riser blocks."""
+    Kit = Part(
+        'PolyBounceBoardStand',
+        'Angled Poly Bounce Board & Stand',
+        'Two-point-one-five metre white bounce flat · aluminium perimeter channel · telescoping A-frame stand · sandbags',
+        'Studio bounce rig: angled white poly reflector locked into a braced steel support stand.')
+
+    BoardWidth = Kit.Parameter('Bounce.Width', 2.150, 1.200, 2.600, 'reflector panel width')
+    BoardLength = Kit.Parameter('Bounce.Length', 1.680, 1.000, 2.200, 'reflector panel slope length')
+    TiltDeg = Kit.Parameter('Bounce.TiltDeg', 33.0, 18.0, 60.0, 'tilt angle above the studio floor (degrees)')
+
+    Width = BoardWidth.Current
+    Length = BoardLength.Current
+    Tilt = math.radians(TiltDeg.Current)
+    CosT = math.cos(Tilt)
+    SinT = math.sin(Tilt)
+
+    # +X points inward toward the hero vehicle; -X is the outer rear side where the support frame stands.
+    FrontX = 0.700
+    FrontZ = 0.068
+    RearEdgeX = FrontX - Length * CosT
+    RailY = min(0.740, Width * 0.36)
+    RailStartX = FrontX + 0.032
+    RailEndX = RearEdgeX - 0.150
+    RailSpan = RailStartX - RailEndX
+    FootHeight = 0.022
+    RailSize = 0.036
+    RailCentreZ = FootHeight + 0.008 + 0.5 * RailSize
+
+    #-- Floor skid base on four levelling feet -------------------------------------------------------------------------
+    for SideTag, Sign in (('Left', -1.0), ('Right', 1.0)):
+        Y = Sign * RailY
+        Beam(Kit, 'Base.Rail%s' % SideTag, 'AnodizedBlack', (RailEndX, Y, RailCentreZ), (1.0, 0.0, 0.0),
+             RailSpan, RailSize, RailSize, Round=0.004)
+        for EndTag, FX in (('Front', RailStartX - 0.075), ('Rear', RailEndX + 0.065)):
+            LevellingFoot(Kit, 'Base.Foot%s%s' % (SideTag, EndTag), (FX, Y, 0.0), Radius=0.030)
+            Kit.Cylinder('Base.FootStem%s%s' % (SideTag, EndTag), 'BrushedSteel',
+                         FloorFrame((FX, Y, FootHeight)), 0.0085, 0.012, Segments=14)
+
+    CrossSpan = 2.0 * RailY - RailSize
+    FrontCrossX = RailStartX - 0.160
+    RearCrossX = RailEndX + 0.160
+    for CrossTag, CX in (('FrontCross', FrontCrossX), ('RearCross', RearCrossX)):
+        Beam(Kit, 'Base.%s' % CrossTag, 'AnodizedBlack', (CX, -0.5 * CrossSpan, RailCentreZ), (0.0, 1.0, 0.0),
+             CrossSpan, RailSize, RailSize, Round=0.004)
+        for SideTag, Sign in (('Left', -1.0), ('Right', 1.0)):
+            YWall = Sign * (RailY - 0.5 * RailSize)
+            Knee(Kit, 'Base.%sKnee%s' % (CrossTag, SideTag),
+                 (CX + 0.5 * RailSize, YWall, RailCentreZ), (1.0, 0.0, 0.0), (0.0, -Sign, 0.0),
+                 0.048, 0.048, Thickness=0.006, Lanes=(-0.010, 0.010), Material='AnodizedBlack')
+
+    #-- White poly reflector panel, aluminium perimeter channel & twin rear spine rails --------------------------------
+    UpSlope = (-CosT, 0.0, SinT)
+    Across = (0.0, -1.0, 0.0)
+    Normal = (SinT, 0.0, CosT)
+    BoardFrame = Frame((FrontX - 0.5 * Length * CosT, 0.0, FrontZ + 0.5 * Length * SinT),
+                       UpSlope, Across, Normal)
+    PanelThick = 0.022
+    SkinThick = 0.004
+    TrimWall = 0.016
+
+    Kit.Profile('Board.Face', 'PowderCoatWhite',
+                Frame(BoardFrame.Place((0.0, 0.0, 0.0)), UpSlope, Across, Normal),
+                RoundedRectangle(Length - 2.0 * TrimWall, Width - 2.0 * TrimWall, 0.008),
+                PanelThick, Start=0.0)
+    Kit.Profile('Board.Back', 'BlackFabric',
+                Frame(BoardFrame.Place((0.0, 0.0, -SkinThick)), UpSlope, Across, Normal),
+                RoundedRectangle(Length - 2.0 * TrimWall, Width - 2.0 * TrimWall, 0.008),
+                SkinThick, Start=0.0)
+    Kit.Profile('Board.PerimeterFrame', 'SatinAluminium',
+                Frame(BoardFrame.Place((0.0, 0.0, -SkinThick - 0.002)), UpSlope, Across, Normal),
+                RoundedRectangle(Length, Width, 0.012), PanelThick + SkinThick + 0.005,
+                Inner=RoundedRectangle(Length - 2.0 * TrimWall, Width - 2.0 * TrimWall, 0.008))
+
+    for SideTag, Sign in (('Left', -1.0), ('Right', 1.0)):
+        Y = Sign * RailY
+        SpineStart = (FrontX - 0.080 * CosT - Normal[0] * (SkinThick + 0.012), Y,
+                      FrontZ + 0.080 * SinT - Normal[2] * (SkinThick + 0.012))
+        Beam(Kit, 'Board.Spine%s' % SideTag, 'SatinAluminium', SpineStart, UpSlope,
+             Length - 0.160, 0.024, 0.024, Round=0.003)
+
+    #-- Front cradle shoes & rear telescoping stanchions with diagonal pinned struts ----------------------------------
+    StanchionX = FrontX - 0.78 * Length * CosT
+    SpineBottomZ = FrontZ + 0.78 * Length * SinT - Normal[2] * (SkinThick + 0.024)
+    LowerPostTop = max(0.320, min(0.460, SpineBottomZ * 0.56))
+    CrossTieZ = LowerPostTop - 0.085
+
+    for SideTag, Sign in (('Left', -1.0), ('Right', 1.0)):
+        Y = Sign * RailY
+        # Front pivoting cradle lip cradling the lower board edge clear of the perimeter channel
+        LipOrigin = (FrontX + 0.028, Y, RailCentreZ + 0.5 * RailSize + 0.014)
+        PinTip = PinnedJoint(Kit, 'Cradle.FrontJoint%s' % SideTag, LipOrigin, (0.0, 1.0, 0.0),
+                             (-1.0, 0.0, 0.0), Blade=0.030, Ear=0.011, Material='AnodizedBlack',
+                             Root=0.024, Shank=0.0)
+        CradleOrigin = (PinTip[0] - 0.036 * CosT - Normal[0] * 0.014, PinTip[1],
+                        PinTip[2] + 0.036 * SinT - Normal[2] * 0.014)
+        CradleFrame = Frame(CradleOrigin, UpSlope, Across, Normal)
+        Kit.Block('Cradle.Shoe%s' % SideTag, 'AnodizedBlack', CradleFrame, 0.064, 0.056, 0.009, 0.003)
+        Kit.Block('Cradle.Pad%s' % SideTag, 'GripRubber',
+                  Frame(CradleFrame.Place((0.006, 0.0, 0.009)), UpSlope, Across, Normal),
+                  0.056, 0.052, 0.005, 0.002)
+
+        # Vertical outer & inner telescoping stanchion
+        BaseMountZ = RailCentreZ + 0.5 * RailSize - 0.004
+        Kit.Cylinder('Stand.OuterPost%s' % SideTag, 'AnodizedBlack',
+                     FloorFrame((StanchionX, Y, BaseMountZ)), 0.021, LowerPostTop - BaseMountZ,
+                     Inner=0.0164, Segments=22)
+        TaperCollar(Kit, 'Stand.BaseCollar%s' % SideTag, (StanchionX, Y, BaseMountZ), (0.0, 0.0, 1.0),
+                    0.032, 0.023, 0.034, 'AnodizedBlack', 0.002, 22)
+        Sleeve(Kit, 'Stand.Clamp%s' % SideTag, (StanchionX, Y, LowerPostTop - 0.028), (0.0, 0.0, 1.0),
+               0.0213, 0.029, 0.034, 'AnodizedBlack')
+        Knob(Kit, 'Stand.ClampKnob%s' % SideTag, (StanchionX - 0.029, Y, LowerPostTop - 0.011),
+             0.014, 0.012, (-1.0, 0.0, 0.0), 'AnodizedBlack', 8)
+        JawPivot = (StanchionX, Y, SpineBottomZ - 0.054)
+        InnerLen = max(0.160, (JawPivot[2] - 0.013) - (LowerPostTop - 0.110))
+        Kit.Cylinder('Stand.InnerPost%s' % SideTag, 'BrushedSteel',
+                     FloorFrame((StanchionX, Y, LowerPostTop - 0.110)), 0.0160, InnerLen, Segments=20)
+
+        # Upper pivoting jaw saddle below the rear aluminium spine (clean tangential contact, no overlap)
+        JawTip = PinnedJoint(Kit, 'Stand.HeadJoint%s' % SideTag, JawPivot, (0.0, 1.0, 0.0),
+                             (0.0, 0.0, 1.0), Blade=0.026, Ear=0.011, Material='AnodizedBlack',
+                             Root=0.022, Shank=0.0)
+        JawFrame = Frame(JawTip, UpSlope, Across, Normal)
+        Kit.Block('Stand.ClampJaw%s' % SideTag, 'AnodizedBlack', JawFrame, 0.088, 0.052, 0.014, 0.003)
+        Knob(Kit, 'Stand.HeadKnob%s' % SideTag,
+             JawFrame.Place((0.0, -Sign * 0.026, 0.007)), 0.012, 0.010,
+             (0.0, Sign, 0.0), 'AnodizedBlack', 8)
+
+        # Diagonal rear brace strut between rear floor rail and stanchion mid-collar
+        LugX = RearCrossX + 0.080
+        BottomPivot = BandLug(Kit, 'Stand.BraceFoot%s' % SideTag, (LugX, Y, RailCentreZ),
+                              (1.0, 0.0, 0.0), 0.018, (0.0, 0.0, 1.0), 0.038, (0.0, 1.0, 0.0),
+                              'AnodizedBlack', Band='AnodizedBlack')
+        TopPivot = BandLug(Kit, 'Stand.BraceTop%s' % SideTag, (StanchionX, Y, CrossTieZ),
+                           (0.0, 0.0, 1.0), 0.021, (-1.0, 0.0, 0.0), 0.042, (0.0, 1.0, 0.0),
+                           'AnodizedBlack', Band='AnodizedBlack')
+        StrutDir = Normalize((BottomPivot[0] - TopPivot[0], BottomPivot[1] - TopPivot[1],
+                              BottomPivot[2] - TopPivot[2]))
+        StrutHead = PinnedJoint(Kit, 'Stand.StrutTop%s' % SideTag, TopPivot, (0.0, 1.0, 0.0),
+                                StrutDir, Blade=0.024, Ear=0.010, Thickness=0.0038, HalfGap=0.0042,
+                                PinRadius=0.0030, Material='AnodizedBlack', Ears=0, Shank=0.0080)
+        StrutAnkle = PinnedJoint(Kit, 'Stand.StrutFoot%s' % SideTag, BottomPivot, (0.0, 1.0, 0.0),
+                                 (-StrutDir[0], -StrutDir[1], -StrutDir[2]), Blade=0.024, Ear=0.010,
+                                 Thickness=0.0038, HalfGap=0.0042, PinRadius=0.0030,
+                                 Material='AnodizedBlack', Ears=0, Shank=0.0080)
+        Kit.Pipe('Stand.Strut%s' % SideTag, 'BrushedSteel', [StrutHead, StrutAnkle], 0.0080, 12)
+
+    # Horizontal rear tie crossbar welded to bored clamps around the two outer posts
+    CrossBarSpan = 2.0 * (RailY - 0.024)
+    Kit.Cylinder('Stand.CrossBar', 'BrushedSteel',
+                 FrameAt((StanchionX, -0.5 * CrossBarSpan, CrossTieZ), (0.0, 1.0, 0.0)),
+                 0.0135, CrossBarSpan, Segments=18)
+    for SideTag, Sign in (('Left', -1.0), ('Right', 1.0)):
+        Sleeve(Kit, 'Stand.CrossClamp%s' % SideTag, (StanchionX, Sign * RailY, CrossTieZ - 0.016),
+               (0.0, 0.0, 1.0), 0.0213, 0.028, 0.032, 'AnodizedBlack')
+
+    #-- Twin saddle sandbag counterweights draped over rear cross-rail (webbing seated onto cross-rail) ----------------
+    for SideTag, Sign in (('Left', -1.0), ('Right', 1.0)):
+        BagY = Sign * (RailY * 0.52)
+        for LobeTag, OffsetX in (('Front', 0.098), ('Rear', -0.098)):
+            Kit.Revolve('Ballast.%s%sLobe' % (SideTag, LobeTag), 'BlackFabric',
+                        FloorFrame((RearCrossX + OffsetX, BagY, 0.0)), RoundedLathe([
+                            (0.0, 0.000), (0.072, 0.008), (0.078, 0.044), (0.060, 0.088), (0.0, 0.098)],
+                            0.024, Skip=(0,)), 20)
+        Kit.Profile('Ballast.%sWebbing' % SideTag, 'BlackFabric',
+                    Frame((RearCrossX, BagY, RailCentreZ + 0.5 * RailSize),
+                          (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+                    RoundCorners([(-0.115, -0.062), (0.115, -0.062), (0.115, 0.062), (-0.115, 0.062)], 0.018),
+                    0.014)
+        Kit.Block('Ballast.%sTag' % SideTag, 'SignalRed',
+                  FloorFrame((RearCrossX, BagY, RailCentreZ + 0.5 * RailSize + 0.014)), 0.036, 0.022, 0.002)
+
+    Kit.Note('Bounce.Width, Bounce.Length and Bounce.TiltDeg adjust the poly panel and its braced support cradle.')
+    Kit.Weld('Base.Rail*', 'Base.FootStem*', 'Base.FrontCross*', 'Base.RearCross*',
+             'Stand.OuterPost*', 'Stand.BaseCollar*', 'Stand.CrossClamp*', 'Stand.CrossBar',
+             'Stand.BraceFoot*.Band', 'Stand.BraceFoot*.Ear*',
+             'Stand.BraceTop*.Band', 'Stand.BraceTop*.Ear*',
+             'Cradle.FrontJoint*.Ear*')
+    Kit.Weld('Cradle.ShoeLeft', 'Cradle.FrontJointLeft.Blade')
+    Kit.Weld('Cradle.ShoeRight', 'Cradle.FrontJointRight.Blade')
+    Kit.Weld('Stand.InnerPostLeft', 'Stand.HeadJointLeft.Ear*')
+    Kit.Weld('Stand.InnerPostRight', 'Stand.HeadJointRight.Ear*')
+    Kit.Weld('Stand.ClampJawLeft', 'Stand.HeadJointLeft.Blade', 'Stand.HeadKnobLeft*')
+    Kit.Weld('Stand.ClampJawRight', 'Stand.HeadJointRight.Blade', 'Stand.HeadKnobRight*')
+    Kit.Weld('Stand.StrutLeft', 'Stand.StrutTopLeft.*', 'Stand.StrutFootLeft.*')
+    Kit.Weld('Stand.StrutRight', 'Stand.StrutTopRight.*', 'Stand.StrutFootRight.*')
+    Kit.Weld('Ballast.Left*')
+    Kit.Weld('Ballast.Right*')
+    return Kit
+

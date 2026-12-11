@@ -93,11 +93,14 @@ struct OrbitCameraRig
 {
     switch (LobbyId)
     {
-        case AutoSpace::StudioLobbyId::StudioLobby2ForestStage:    return 1.22f;
-        case AutoSpace::StudioLobbyId::StudioLobby3RacingGarage:   return 1.20f;
-        case AutoSpace::StudioLobbyId::StudioLobby4TrainingGround: return 1.05f;
+        case AutoSpace::StudioLobbyId::StudioLobby2ForestStage:          return 1.22f;
+        case AutoSpace::StudioLobbyId::StudioLobby3RacingGarage:         return 1.20f;
+        case AutoSpace::StudioLobbyId::StudioLobby4TrainingGround:       return 1.05f;
+        case AutoSpace::StudioLobbyId::StudioLobby5EditorialBts:         return 1.15f;
+        case AutoSpace::StudioLobbyId::StudioLobby6SymmetricalBounceHmi: return 1.08f;
+        case AutoSpace::StudioLobbyId::StudioLobby7WarehouseCornerCove:  return 1.16f;
         case AutoSpace::StudioLobbyId::StudioLobby1Cyclorama:
-        default:                                                   return 1.18f;
+        default:                                                         return 1.18f;
     }
 }
 
@@ -107,18 +110,18 @@ struct OrbitCameraRig
     {
         return std::string("AutoSpace — ") +
                std::string(AutoSpace::LobbyPolicyEngine::QueryLabel(LobbyId)) +
-               "  [WASD/Arrows: Drive | Space: Handbrake | B: Burnout | T: Drift TCS | E/Q: Shift | C: Cam | R: Reset | 1-4: Lobby]";
+               "  [WASD/Arrows: Drive | Space: Handbrake | B: Burnout | T: Drift TCS | E/Q: Shift | C: Cam | R: Reset | 1-7: Lobby]";
     }
     return std::string("AutoSpace — ") +
            std::string(AutoSpace::LobbyPolicyEngine::QueryLabel(LobbyId)) +
-           "  [1-4: Lobby | C: Camera | Drag: Orbit | WASD: Drive | Esc: Exit]";
+           "  [1-7: Lobby | C: Camera | Drag: Orbit | WASD: Drive | Esc: Exit]";
 }
 
 void PrintDrivingControlsLegend()
 {
     std::cout
         << "\n================ AutoSpace Driving & Cockpit Controls ================\n"
-        << "  1 / 2 / 3 / 4        Switch Lobby (1-3 = Studios, 4 = Training Ground + Multi-World 2D Portal)\n"
+        << "  1..7                 Switch Lobby (1-3 = Classic Studios, 4 = Training Ground, 5-7 = Editorial/Bounce/Warehouse Studios)\n"
         << "  W / Up               Throttle / Accelerate\n"
         << "  S / Down             Brake (auto-Reverse when stopped)\n"
         << "  A / D  or Left/Right Steer Left / Right\n"
@@ -852,11 +855,14 @@ int main(int ArgumentCount, char** ArgumentVector)
         uint32_t LobbyIdx = 0u;
         switch (Lobby)
         {
-            case AutoSpace::StudioLobbyId::StudioLobby1Cyclorama:      LobbyIdx = 0u; break;
-            case AutoSpace::StudioLobbyId::StudioLobby2ForestStage:    LobbyIdx = 1u; break;
-            case AutoSpace::StudioLobbyId::StudioLobby3RacingGarage:   LobbyIdx = 2u; break;
-            case AutoSpace::StudioLobbyId::StudioLobby4TrainingGround: LobbyIdx = 3u; break;
-            default:                                                   LobbyIdx = 0u; break;
+            case AutoSpace::StudioLobbyId::StudioLobby1Cyclorama:          LobbyIdx = 0u; break;
+            case AutoSpace::StudioLobbyId::StudioLobby2ForestStage:        LobbyIdx = 1u; break;
+            case AutoSpace::StudioLobbyId::StudioLobby3RacingGarage:       LobbyIdx = 2u; break;
+            case AutoSpace::StudioLobbyId::StudioLobby4TrainingGround:     LobbyIdx = 3u; break;
+            case AutoSpace::StudioLobbyId::StudioLobby5EditorialBts:       LobbyIdx = 4u; break;
+            case AutoSpace::StudioLobbyId::StudioLobby6SymmetricalBounceHmi: LobbyIdx = 5u; break;
+            case AutoSpace::StudioLobbyId::StudioLobby7WarehouseCornerCove: LobbyIdx = 6u; break;
+            default:                                                       LobbyIdx = 0u; break;
         }
         return RepositoryRoot / "Projects" / "AutoSpace" / "Saved" / "Screenshots" /
                ("Level_" + std::to_string(LobbyIdx) + ".png");
@@ -1001,6 +1007,18 @@ int main(int ArgumentCount, char** ArgumentVector)
         else if (InputReading.QueryKeyPressed(Frontier::Input::InputLogicalKey::Digit4))
         {
             TrySwitchLobby(AutoSpace::StudioLobbyId::StudioLobby4TrainingGround);
+        }
+        else if (InputReading.QueryKeyPressed(Frontier::Input::InputLogicalKey::Digit5))
+        {
+            TrySwitchLobby(AutoSpace::StudioLobbyId::StudioLobby5EditorialBts);
+        }
+        else if (InputReading.QueryKeyPressed(Frontier::Input::InputLogicalKey::Digit6))
+        {
+            TrySwitchLobby(AutoSpace::StudioLobbyId::StudioLobby6SymmetricalBounceHmi);
+        }
+        else if (InputReading.QueryKeyPressed(Frontier::Input::InputLogicalKey::Digit7))
+        {
+            TrySwitchLobby(AutoSpace::StudioLobbyId::StudioLobby7WarehouseCornerCove);
         }
 
         // Camera preset cycling (C / V / Tab), HMI Focus quick-toggle (H), HUD toggles (U / G), Render Engine (F5..F8)

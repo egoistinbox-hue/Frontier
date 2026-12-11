@@ -1448,6 +1448,23 @@ bool ProceduralTypefaceSheet::LoadTrueTypeMemory(
         RasterizeTrueTypeSlot(Code, TargetUnicode, Code - 32u, false);
     }
 
+    // Extra FrontierOS typographic glyphs in slots 1..8 (grid slots 108..115)
+    struct ExtraGlyphSlot { uint32_t Slot; uint32_t Unicode; };
+    const ExtraGlyphSlot ExtraGlyphs[] = {
+        { 1u, 0x00B7u }, // · middle dot
+        { 2u, 0x2013u }, // – en dash
+        { 3u, 0x2014u }, // — em dash
+        { 4u, 0x00D7u }, // × multiply / close
+        { 5u, 0x2022u }, // • bullet
+        { 6u, 0x2026u }, // … ellipsis
+        { 7u, 0x2039u }, // ‹ left angle
+        { 8u, 0x203Au }, // › right angle
+    };
+    for (uint32_t I = 0u; I < 8u; ++I)
+    {
+        RasterizeTrueTypeSlot(ExtraGlyphs[I].Slot, ExtraGlyphs[I].Unicode, 108u + I, false);
+    }
+
     for (uint32_t Code = 16u; Code <= 27u; ++Code)
     {
         uint32_t MappedAscii = '0';
@@ -1457,7 +1474,48 @@ bool ProceduralTypefaceSheet::LoadTrueTypeMemory(
         RasterizeTrueTypeSlot(Code, MappedAscii, 96u + (Code - 16u), RetainOctagonalNumerics);
     }
 
-    Initialized_ = true;
+    ExtraLightMetrics_ = Metrics_;
+    HasExtraLight_     = false;
+    Initialized_       = true;
+    return true;
+}
+
+bool ProceduralTypefaceSheet::LoadExtraLightTrueTypeFile(const std::filesystem::path& ExtraLightFontPath)
+{
+    if (!Initialized_ || ActiveSheetWidthPx_ != CustomSheetDimensionPx || ActiveSheetHeightPx_ != CustomSheetDimensionPx)
+    {
+        return false;
+    }
+    ProceduralTypefaceSheet Extra {};
+    if (!Extra.LoadTrueTypeFile(ExtraLightFontPath, false))
+    {
+        return false;
+    }
+    const uint32_t HalfW = CustomSheetDimensionPx;
+    const uint32_t FullW = CustomSheetDimensionPx * 2u;
+    const uint32_t H     = CustomSheetDimensionPx;
+    std::vector<uint8_t> Combined(static_cast<std::size_t>(FullW) * H * 4u, 0u);
+    const std::span<const uint8_t> RightTexels = Extra.InspectRgba8Texels();
+    for (uint32_t Y = 0u; Y < H; ++Y)
+    {
+        const std::size_t SrcOff = static_cast<std::size_t>(Y) * HalfW * 4u;
+        const std::size_t DstL   = static_cast<std::size_t>(Y) * FullW * 4u;
+        const std::size_t DstR   = DstL + static_cast<std::size_t>(HalfW) * 4u;
+        std::copy_n(Rgba8Texels_.data() + SrcOff, static_cast<std::size_t>(HalfW) * 4u, Combined.data() + DstL);
+        std::copy_n(RightTexels.data() + SrcOff, static_cast<std::size_t>(HalfW) * 4u, Combined.data() + DstR);
+    }
+    Rgba8Texels_        = std::move(Combined);
+    ActiveSheetWidthPx_ = FullW;
+    for (uint32_t I = 0u; I < 128u; ++I)
+    {
+        Metrics_[I].UvMinX *= 0.5f;
+        Metrics_[I].UvMaxX *= 0.5f;
+        CharacterCellMetric EM = Extra.QueryCharacterMetric(static_cast<char>(I));
+        EM.UvMinX = 0.5f + 0.5f * EM.UvMinX;
+        EM.UvMaxX = 0.5f + 0.5f * EM.UvMaxX;
+        ExtraLightMetrics_[I] = EM;
+    }
+    HasExtraLight_ = true;
     return true;
 }
 
@@ -1469,6 +1527,25 @@ const CharacterCellMetric& ProceduralTypefaceSheet::QueryCharacterMetric(char Ch
         return Metrics_[Index];
     }
     return Metrics_[32u];
+}
+
+const CharacterCellMetric& ProceduralTypefaceSheet::QueryExtraLightMetric(char CharacterCode) const noexcept
+{
+    if (!HasExtraLight_)
+    {
+        return QueryCharacterMetric(CharacterCode);
+    }
+    const uint32_t Index = static_cast<uint8_t>(CharacterCode);
+    if (Index < ExtraLightMetrics_.size())
+    {
+        return ExtraLightMetrics_[Index];
+    }
+    return ExtraLightMetrics_[32u];
+}
+
+bool ProceduralTypefaceSheet::QueryHasExtraLight() const noexcept
+{
+    return HasExtraLight_;
 }
 
 std::span<const uint8_t> ProceduralTypefaceSheet::InspectRgba8Texels() const noexcept

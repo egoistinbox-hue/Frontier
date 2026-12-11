@@ -34,7 +34,7 @@ LobbyPolicy LobbyPolicyEngine::BuildDefault(StudioLobbyId Lobby) noexcept
 void LobbyPolicyEngine::ClampToSafeBounds(LobbyPolicy& InOutPolicy) noexcept
 {
     const uint8_t Raw = static_cast<uint8_t>(InOutPolicy.SelectedLobby);
-    if (Raw < 1u || Raw > 4u)
+    if (Raw < 1u || Raw > 7u)
     {
         InOutPolicy.SelectedLobby = StudioLobbyId::StudioLobby1Cyclorama;
     }
@@ -51,11 +51,14 @@ std::string_view LobbyPolicyEngine::QuerySlug(StudioLobbyId Lobby) noexcept
 {
     switch (Lobby)
     {
-        case StudioLobbyId::StudioLobby2ForestStage:    return "studio-lobby-2";
-        case StudioLobbyId::StudioLobby3RacingGarage:   return "studio-lobby-3";
-        case StudioLobbyId::StudioLobby4TrainingGround: return "training-ground";
+        case StudioLobbyId::StudioLobby2ForestStage:          return "studio-lobby-2";
+        case StudioLobbyId::StudioLobby3RacingGarage:         return "studio-lobby-3";
+        case StudioLobbyId::StudioLobby4TrainingGround:       return "training-ground";
+        case StudioLobbyId::StudioLobby5EditorialBts:         return "studio-1-editorial-bts";
+        case StudioLobbyId::StudioLobby6SymmetricalBounceHmi: return "studio-2-bounce-hmi";
+        case StudioLobbyId::StudioLobby7WarehouseCornerCove:  return "studio-3-warehouse-cove";
         case StudioLobbyId::StudioLobby1Cyclorama:
-        default:                                        return "studio-lobby";
+        default:                                              return "studio-lobby";
     }
 }
 
@@ -63,11 +66,14 @@ std::string_view LobbyPolicyEngine::QueryLabel(StudioLobbyId Lobby) noexcept
 {
     switch (Lobby)
     {
-        case StudioLobbyId::StudioLobby2ForestStage:    return "Lobby 2 · Forest Stage";
-        case StudioLobbyId::StudioLobby3RacingGarage:   return "Lobby 3 · Racing Garage";
-        case StudioLobbyId::StudioLobby4TrainingGround: return "Lobby 4 · Training Ground";
+        case StudioLobbyId::StudioLobby2ForestStage:          return "Classic 2 · Forest Stage";
+        case StudioLobbyId::StudioLobby3RacingGarage:         return "Classic 3 · Racing Garage";
+        case StudioLobbyId::StudioLobby4TrainingGround:       return "Lobby 4 · Training Ground";
+        case StudioLobbyId::StudioLobby5EditorialBts:         return "Studio 1 · Editorial BTS";
+        case StudioLobbyId::StudioLobby6SymmetricalBounceHmi: return "Studio 2 · Symmetrical Bounce HMI";
+        case StudioLobbyId::StudioLobby7WarehouseCornerCove:  return "Studio 3 · Warehouse Corner Cove";
         case StudioLobbyId::StudioLobby1Cyclorama:
-        default:                                        return "Lobby 1 · Cyclorama";
+        default:                                              return "Classic 1 · Cyclorama";
     }
 }
 
@@ -92,6 +98,24 @@ bool LobbyPolicyEngine::ParseLobbyId(std::string_view Text, StudioLobbyId& OutLo
         Text == "training" || Text == "training-ground" || Text == "proving-ground")
     {
         OutLobby = StudioLobbyId::StudioLobby4TrainingGround;
+        return true;
+    }
+    if (Text == "5" || Text == "lobby5" || Text == "studio1" || Text == "studio-1" ||
+        Text == "studio-1-editorial-bts" || Text == "editorial" || Text == "editorial-bts")
+    {
+        OutLobby = StudioLobbyId::StudioLobby5EditorialBts;
+        return true;
+    }
+    if (Text == "6" || Text == "lobby6" || Text == "studio2" || Text == "studio-2" ||
+        Text == "studio-2-bounce-hmi" || Text == "bounce" || Text == "bounce-hmi")
+    {
+        OutLobby = StudioLobbyId::StudioLobby6SymmetricalBounceHmi;
+        return true;
+    }
+    if (Text == "7" || Text == "lobby7" || Text == "studio3" || Text == "studio-3" ||
+        Text == "studio-3-warehouse-cove" || Text == "warehouse" || Text == "corner-cove")
+    {
+        OutLobby = StudioLobbyId::StudioLobby7WarehouseCornerCove;
         return true;
     }
     return false;

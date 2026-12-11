@@ -271,6 +271,142 @@ def BuildPipe(Target, Points, Radius, Material, Segments=12, Closed=False, Caps=
             Target.AddTriangle(EndCentre, Rings[-1][Step], Rings[-1][Next], Material)
 
 
+_ICOSPHERE_CACHE = {}
+
+
+def _UnitIcosphere(Subdiv=3):
+    Cached = _ICOSPHERE_CACHE.get(Subdiv)
+    if Cached is not None:
+        return Cached
+    Phi = 0.5 * (1.0 + math.sqrt(5.0))
+    Raw = [
+        (-1.0, Phi, 0.0), (1.0, Phi, 0.0), (-1.0, -Phi, 0.0), (1.0, -Phi, 0.0),
+        (0.0, -1.0, Phi), (0.0, 1.0, Phi), (0.0, -1.0, -Phi), (0.0, 1.0, -Phi),
+        (Phi, 0.0, -1.0), (Phi, 0.0, 1.0), (-Phi, 0.0, -1.0), (-Phi, 0.0, 1.0),
+    ]
+    Verts = [Normalize(P) for P in Raw]
+    Faces = [
+        (0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11),
+        (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
+        (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9),
+        (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1),
+    ]
+    for _ in range(Subdiv):
+        MidCache = {}
+        NewFaces = []
+
+        def MidPoint(A, B):
+            Key = (A, B) if A < B else (B, A)
+            Found = MidCache.get(Key)
+            if Found is not None:
+                return Found
+            V = Normalize(Add(Verts[A], Verts[B]))
+            Verts.append(V)
+            Idx = len(Verts) - 1
+            MidCache[Key] = Idx
+            return Idx
+
+        for A, B, C in Faces:
+            AB = MidPoint(A, B)
+            BC = MidPoint(B, C)
+            CA = MidPoint(C, A)
+            NewFaces.extend([(A, AB, CA), (B, BC, AB), (C, CA, BC), (AB, BC, CA)])
+        Faces = NewFaces
+
+    Fixed = []
+    for A, B, C in Faces:
+        VA, VB, VC = Verts[A], Verts[B], Verts[C]
+        Out = Cross(Subtract(VB, VA), Subtract(VC, VA))
+        Fixed.append((A, B, C) if Dot(Out, VA) >= 0.0 else (A, C, B))
+    Result = (tuple(Verts), tuple(Fixed))
+    _ICOSPHERE_CACHE[Subdiv] = Result
+    return Result
+
+
+def _SmoothMin(A, B, K):
+    if K <= 1.0e-9:
+        return A if A < B else B
+    H = max(K - abs(A - B), 0.0) / K
+    return (A if A < B else B) - H * H * K * 0.25
+
+
+def _SdCapsule(Px, Py, Pz, Ax, Ay, Az, Bax, Bay, Baz, InvBaba, R):
+    Dx, Dy, Dz = Px - Ax, Py - Ay, Pz - Az
+    T = (Dx * Bax + Dy * Bay + Dz * Baz) * InvBaba
+    if T < 0.0:
+        T = 0.0
+    elif T > 1.0:
+        T = 1.0
+    Rx, Ry, Rz = Dx - Bax * T, Dy - Bay * T, Dz - Baz * T
+    return math.sqrt(Rx * Rx + Ry * Ry + Rz * Rz) - R
+
+
+def BuildPipeJunctionHub(Target, Centre, Branches, Material, Subdiv=3, SmoothK=None):
+    """Watertight, smooth-filleted N-junction tubular fitting (L, T, Y, K, X, 3D corners).
+
+    Collinear opposite branches of equal radius are merged into a single straight capsule so continuous
+    pipes passing through a tee or cross do not bulge; non-collinear branches blend smoothly via
+    polynomial smin. Each branch's capsule terminates in a C1-tangent dome inside the continuing tube.
+    """
+    if not Branches:
+        return
+    Normed = [(Normalize(U), float(R), float(Stub)) for U, R, Stub in Branches]
+    Used = [False] * len(Normed)
+    Capsules = []
+    RMax = max(R for _U, R, _S in Normed)
+    MaxStub = max(S + R for _U, R, S in Normed)
+
+    for I in range(len(Normed)):
+        if Used[I]:
+            continue
+        Ui, Ri, Si = Normed[I]
+        BestJ = -1
+        BestDot = -0.994
+        for J in range(I + 1, len(Normed)):
+            if Used[J]:
+                continue
+            Uj, Rj, _Sj = Normed[J]
+            if abs(Ri - Rj) < 2.0e-4:
+                D = Dot(Ui, Uj)
+                if D < BestDot:
+                    BestDot = D
+                    BestJ = J
+        Used[I] = True
+        if BestJ >= 0:
+            Used[BestJ] = True
+            Uj, _Rj, Sj = Normed[BestJ]
+            A = (-Ui[0] * Sj, -Ui[1] * Sj, -Ui[2] * Sj)
+            B = (Ui[0] * Si, Ui[1] * Si, Ui[2] * Si)
+        else:
+            A = (0.0, 0.0, 0.0)
+            B = (Ui[0] * Si, Ui[1] * Si, Ui[2] * Si)
+        Bax, Bay, Baz = B[0] - A[0], B[1] - A[1], B[2] - A[2]
+        InvBaba = 1.0 / max(1.0e-12, Bax * Bax + Bay * Bay + Baz * Baz)
+        Capsules.append((A[0], A[1], A[2], Bax, Bay, Baz, InvBaba, Ri))
+
+    K = (RMax * 0.46) if SmoothK is None else float(SmoothK)
+    Verts, Faces = _UnitIcosphere(Subdiv)
+    Cx, Cy, Cz = Centre
+    HiBound = MaxStub + K * 0.35 + 0.002
+    SlotBase = []
+    for Wx, Wy, Wz in Verts:
+        Lo, Hi = 0.0, HiBound
+        for _ in range(14):
+            Mid = 0.5 * (Lo + Hi)
+            Px, Py, Pz = Wx * Mid, Wy * Mid, Wz * Mid
+            D = _SdCapsule(Px, Py, Pz, *Capsules[0])
+            for Cap in Capsules[1:]:
+                D = _SmoothMin(D, _SdCapsule(Px, Py, Pz, *Cap), K)
+            if D < 0.0:
+                Lo = Mid
+            else:
+                Hi = Mid
+        R = 0.5 * (Lo + Hi)
+        SlotBase.append(Target.AddVertex((Cx + Wx * R, Cy + Wy * R, Cz + Wz * R)))
+    for A, B, C in Faces:
+        Target.AddTriangle(SlotBase[A], SlotBase[B], SlotBase[C], Material)
+
+
 def BuildSurface(Target, Grid, Material, WrapU=False, WrapV=False):
     """Quad grid of world points — used for fabric panels and reflector skins."""
     Rows = len(Grid)

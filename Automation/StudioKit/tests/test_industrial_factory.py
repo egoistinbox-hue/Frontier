@@ -87,17 +87,19 @@ class IndustrialFactoryTests(unittest.TestCase):
                     self.assertAlmostEqual(records['Upper.Rail%d.Midrail'%side].Points[0][2],1.48+.53)
 
     def test_open_landing_entrances(self):
-        for build, mouths in ((BuildMezzanineIndustrialStair,[('Landing',2.43)]),
-                              (BuildSwitchbackIndustrialStair,[('TurnLanding',1.82),('TopLanding',0)]),
-                              (BuildIndustrialPipeCrossover,[('Bridge',-.59),('Bridge',.59)])):
+        for build, mouths in ((BuildMezzanineIndustrialStair,[('Landing',2.43,-0.535,0.535)]),
+                              (BuildSwitchbackIndustrialStair,[('TurnLanding',1.82,-0.985,0.985),('TopLanding',0,0.035,0.985)]),
+                              (BuildIndustrialPipeCrossover,[('Bridge',-.59,-0.515,0.515),('Bridge',.59,-0.515,0.515)])):
             kit=build()
-            for prefix,x in mouths:
+            for prefix,x,y0,y1 in mouths:
                 for s in kit.Solids:
                     if s.Caption.startswith(prefix+'.Guard') and s.Caption.endswith(('.Top','.Mid')):
                         a,b=s.Points
-                        # No guard runs across the landing edge through either flight mouth.
-                        self.assertFalse(abs(a[0]-x)<.001 and abs(b[0]-x)<.001,
-                                         (kit.Name,prefix,s.Caption))
+                        if abs(a[0]-x)<.001 and abs(b[0]-x)<.001:
+                            lo,hi = sorted((a[1],b[1]))
+                            # Guard must not cross the actual stair walking mouth [y0, y1].
+                            self.assertLessEqual(min(hi,y1) - max(lo,y0), .002,
+                                                 (kit.Name,prefix,s.Caption))
 
     def test_individual_stair_and_pipe_structure(self):
         for build in (BuildMezzanineIndustrialStair,BuildSwitchbackIndustrialStair,*IndustrialFactoryBuilders[3:5]):

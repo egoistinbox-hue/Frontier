@@ -130,6 +130,7 @@ class CylinderSolid(Solid):
         self.Inner = Inner
         self.Start = Start
         self.Segments = Segments
+        self.TessSpans = None
 
     def Tessellate(self, Target):
         RadiusValue = Arc.Resolve(self.Radius).Value
@@ -140,6 +141,10 @@ class CylinderSolid(Solid):
             MeshKit.BuildHollowExtrusion(Target, self.Frame.ShiftedLocal((0.0, 0.0, StartValue)), Outer,
                                          CircleLoop(Arc.Resolve(self.Inner).Value, self.Segments),
                                          HeightValue - StartValue, self.Material, 1)
+        elif self.TessSpans is not None:
+            for SpanStart, SpanEnd in self.TessSpans:
+                if SpanEnd - SpanStart > 1.0e-5:
+                    MeshKit.BuildExtrusion(Target, self.Frame, Outer, SpanEnd, self.Material, 1, SpanStart)
         else:
             MeshKit.BuildExtrusion(Target, self.Frame, Outer, HeightValue, self.Material, 1, StartValue)
 
@@ -250,17 +255,53 @@ class PipeSolid(Solid):
         self.Radius = Radius
         self.Segments = Segments
         self.Closed = Closed
+        self.TessSegments = None
 
     def Hoist(self, Height):
         self.Points = [(Point[0], Point[1], Point[2] + Height) for Point in self.Points]
 
     def Tessellate(self, Target):
-        MeshKit.BuildPipe(Target, self.Points, Arc.Resolve(self.Radius).Value, self.Material,
-                          self.Segments, self.Closed)
+        RadiusValue = Arc.Resolve(self.Radius).Value
+        if self.TessSegments is not None:
+            for SegPts in self.TessSegments:
+                MeshKit.BuildPipe(Target, SegPts, RadiusValue, self.Material, self.Segments, False)
+        else:
+            MeshKit.BuildPipe(Target, self.Points, RadiusValue, self.Material, self.Segments, self.Closed)
 
     def Author(self, Document):
         Curve = Document.AddSpaceCurve(self.Points, self.Caption + '.Path', self.Closed)
         Sweep = Document.AddPipe(Curve.Label, self.Radius, self.Caption)
+        return Sweep.Label
+
+
+class JunctionHubSolid(Solid):
+    """Smooth N-junction tubular fitting in mesh output; authored as a welded spherical hub in SolidArc."""
+
+    def __init__(self, Caption, Material, Centre, Branches, Subdiv=3, SmoothK=None):
+        Solid.__init__(self, Caption, Material)
+        self.Centre = tuple(float(V) for V in Centre)
+        self.Branches = Branches
+        self.Subdiv = Subdiv
+        self.SmoothK = SmoothK
+
+    def Hoist(self, Height):
+        self.Centre = (self.Centre[0], self.Centre[1], self.Centre[2] + Height)
+
+    def Tessellate(self, Target):
+        MeshKit.BuildPipeJunctionHub(Target, self.Centre, self.Branches, self.Material, self.Subdiv, self.SmoothK)
+
+    def Author(self, Document):
+        Radius = max(R for _U, R, _S in self.Branches)
+        BaseFrame = Frame(self.Centre, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+        PlaneFrame = Frame(BaseFrame.Origin, BaseFrame.XAxis, BaseFrame.ZAxis,
+                           Geometry.Cross(BaseFrame.XAxis, BaseFrame.ZAxis))
+        Step = Document.AddSketch(PlaneFrame, self.Caption)
+        Sketch = Step.Sketch
+        AxisStart = Sketch.PinPoint((0.0, 0.0))
+        AxisEnd = Sketch.PinPoint((0.0, 1.0))
+        Axis = Sketch.AddLine(AxisStart, AxisEnd, Construction=True)
+        AuthorLoop(Sketch, DomeProfile(Radius))
+        Sweep = Document.AddRevolve(Step.Label, Sketch.IdentifierOf(Axis), self.Caption)
         return Sweep.Label
 
 
@@ -651,6 +692,9 @@ class Part:
 
     def Pipe(self, Caption, Material, Points, Radius, Segments=14, Closed=False):
         return self.Add(PipeSolid(Caption, Material, Points, Radius, Segments, Closed))
+
+    def JunctionHub(self, Caption, Material, Centre, Branches, Subdiv=3, SmoothK=None):
+        return self.Add(JunctionHubSolid(Caption, Material, Centre, Branches, Subdiv, SmoothK))
 
     def Radial(self, Record, Count, AxisOrigin, AxisDirection, Angle=2.0 * math.pi):
         """Wrap the most recently added solid in a circular pattern."""

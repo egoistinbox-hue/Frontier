@@ -50,7 +50,18 @@ export const StudioMaterialCode = Object.freeze({
   KitPowderWhite:        43,
   KitTrafficOrange:      44,
   KitMattPolymer:        45,
-  BaseCount:             46,
+  MossDeep:              46,
+  MossMid:               47,
+  MossBright:            48,
+  ForestBark:            49,
+  ForestHeartwood:       50,
+  FernFrondBase:         51,
+  FernFrondYoung:        52,
+  RiverPebble:           53,
+  ForestRock:            54,
+  ForestPuddle:          55,
+  ForestSoil:            56,
+  BaseCount:             57,
 });
 
 export const MaterialFlag = Object.freeze({
@@ -59,6 +70,7 @@ export const MaterialFlag = Object.freeze({
   EmissiveSurface: 1 << 1,
   SkyDome:         1 << 2,
   OceanWater:      1 << 3,
+  ForestLedWall:   1 << 4,
 });
 
 export function SrgbChannelToLinear(c) {
@@ -207,13 +219,13 @@ export class StudioMaterialRegister {
       ior: 1.48,
     });
 
-    const forestCol = SrgbHexToLinearRgb(0x2d4c36);
+    const forestCol = SrgbHexToLinearRgb(0x28472e);
     this._addMaterial(C.ForestBackdrop, {
       name: "StudioForestBackdrop",
       albedo: forestCol,
       roughness: 0.35,
-      emission: [forestCol[0] * 4.2, forestCol[1] * 4.6, forestCol[2] * 3.8],
-      flags: MaterialFlag.EmissiveSurface,
+      emission: [forestCol[0] * 3.8, forestCol[1] * 4.2, forestCol[2] * 3.4],
+      flags: MaterialFlag.EmissiveSurface | MaterialFlag.ForestLedWall,
     });
     this._addMaterial(C.BlackFlag, {
       name: "StudioBlackFlag",
@@ -443,6 +455,91 @@ export class StudioMaterialRegister {
       albedo: [0.048, 0.050, 0.056],
       roughness: 0.48,
       metalness: 0.04,
+    });
+    this._addMaterial(C.MossDeep, {
+      name: "ForestMossDeep",
+      albedo: SrgbHexToLinearRgb(0x1b3210),
+      roughness: 0.94,
+      ior: 1.38,
+      specularWeight: 0.12,
+    });
+    this._addMaterial(C.MossMid, {
+      name: "ForestMossMid",
+      albedo: SrgbHexToLinearRgb(0x34551c),
+      roughness: 0.92,
+      ior: 1.38,
+      specularWeight: 0.14,
+    });
+    this._addMaterial(C.MossBright, {
+      name: "ForestMossBright",
+      albedo: SrgbHexToLinearRgb(0x527828),
+      roughness: 0.90,
+      ior: 1.38,
+      specularWeight: 0.16,
+    });
+    this._addMaterial(C.ForestBark, {
+      name: "ForestWeatheredBark",
+      albedo: SrgbHexToLinearRgb(0x2a1f16),
+      roughness: 0.89,
+      ior: 1.44,
+      specularWeight: 0.14,
+    });
+    this._addMaterial(C.ForestHeartwood, {
+      name: "ForestLogHeartwood",
+      albedo: SrgbHexToLinearRgb(0x574029),
+      roughness: 0.84,
+      ior: 1.45,
+      specularWeight: 0.18,
+    });
+    this._addMaterial(C.FernFrondBase, {
+      name: "ForestFernFrondBase",
+      albedo: SrgbHexToLinearRgb(0x274d1b),
+      roughness: 0.60,
+      ior: 1.44,
+      specularWeight: 0.34,
+      coatWeight: 0.12,
+      coatRoughness: 0.34,
+    });
+    this._addMaterial(C.FernFrondYoung, {
+      name: "ForestFernFrondYoung",
+      albedo: SrgbHexToLinearRgb(0x588a28),
+      roughness: 0.54,
+      ior: 1.44,
+      specularWeight: 0.38,
+      coatWeight: 0.14,
+      coatRoughness: 0.28,
+    });
+    this._addMaterial(C.RiverPebble, {
+      name: "ForestDampRiverPebble",
+      albedo: SrgbHexToLinearRgb(0x45433f),
+      roughness: 0.34,
+      ior: 1.52,
+      specularWeight: 0.52,
+      coatWeight: 0.28,
+      coatRoughness: 0.16,
+    });
+    this._addMaterial(C.ForestRock, {
+      name: "ForestMossyGraniteRock",
+      albedo: SrgbHexToLinearRgb(0x393c38),
+      roughness: 0.74,
+      ior: 1.50,
+      specularWeight: 0.28,
+    });
+    this._addMaterial(C.ForestPuddle, {
+      name: "ForestShallowWaterPuddle",
+      albedo: SrgbHexToLinearRgb(0x16221b),
+      roughness: 0.04,
+      ior: 1.333,
+      specularWeight: 0.88,
+      coatWeight: 0.78,
+      coatRoughness: 0.04,
+    });
+    this._addMaterial(C.ForestSoil, {
+      name: "ForestHumusEarth",
+      albedo: SrgbHexToLinearRgb(0x1e1812),
+      roughness: 0.93,
+      ior: 1.40,
+      specularWeight: 0.10,
     });
   }
 

@@ -12,6 +12,9 @@ add_library(AutoSpaceProject STATIC
     Source/Levels/Lobby2ForestStageLevel.cpp
     Source/Levels/Lobby3RacingGarageLevel.cpp
     Source/Levels/Lobby4TrainingGroundLevel.cpp
+    Source/Levels/Lobby5EditorialBtsLevel.cpp
+    Source/Levels/Lobby6SymmetricalBounceHmiLevel.cpp
+    Source/Levels/Lobby7WarehouseCornerCoveLevel.cpp
     Source/Cockpit/VehicleCockpitInstrumentation.cpp
     Source/Gameplay/LobbyLifecycle.cpp
     Source/Gameplay/AutoSpaceLifecycle.cpp

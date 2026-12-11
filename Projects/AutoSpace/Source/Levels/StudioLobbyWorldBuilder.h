@@ -48,6 +48,10 @@ struct StudioCameraPresetView
     Frontier::Mathematics::Axis3D FromHtml,
     Frontier::Mathematics::Axis3D TargetHtml) noexcept;
 
+[[nodiscard]] float ComputeHtmlAimForwardXYawDegrees(
+    Frontier::Mathematics::Axis3D FromHtml,
+    Frontier::Mathematics::Axis3D TargetHtml) noexcept;
+
 [[nodiscard]] uint64_t HashStableId64(std::string_view Text) noexcept;
 
 [[nodiscard]] Frontier::GeometricRaster::PolygonalAreaQuadLight MakeAimedAreaQuadLight(
@@ -162,5 +166,8 @@ void BuildLobby1CycloramaLevel(IStudioLobbySceneBuilderContext& Ctx, const Lobby
 void BuildLobby2ForestStageLevel(IStudioLobbySceneBuilderContext& Ctx, const LobbyPolicy& Policy);
 void BuildLobby3RacingGarageLevel(IStudioLobbySceneBuilderContext& Ctx, const LobbyPolicy& Policy);
 void BuildLobby4TrainingGroundLevel(IStudioLobbySceneBuilderContext& Ctx, const LobbyPolicy& Policy);
+void BuildLobby5EditorialBtsLevel(IStudioLobbySceneBuilderContext& Ctx, const LobbyPolicy& Policy);
+void BuildLobby6SymmetricalBounceHmiLevel(IStudioLobbySceneBuilderContext& Ctx, const LobbyPolicy& Policy);
+void BuildLobby7WarehouseCornerCoveLevel(IStudioLobbySceneBuilderContext& Ctx, const LobbyPolicy& Policy);
 
 } // namespace AutoSpace

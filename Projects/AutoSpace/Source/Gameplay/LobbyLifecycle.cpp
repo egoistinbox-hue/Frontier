@@ -231,6 +231,15 @@ bool LobbyLifecycle::InitializeAndBuild(
         case StudioLobbyId::StudioLobby4TrainingGround:
             BuildLobby4TrainingGroundLevel(*this, ActivePolicy);
             break;
+        case StudioLobbyId::StudioLobby5EditorialBts:
+            BuildLobby5EditorialBtsLevel(*this, ActivePolicy);
+            break;
+        case StudioLobbyId::StudioLobby6SymmetricalBounceHmi:
+            BuildLobby6SymmetricalBounceHmiLevel(*this, ActivePolicy);
+            break;
+        case StudioLobbyId::StudioLobby7WarehouseCornerCove:
+            BuildLobby7WarehouseCornerCoveLevel(*this, ActivePolicy);
+            break;
         case StudioLobbyId::StudioLobby1Cyclorama:
         default:
             BuildLobby1CycloramaLevel(*this, ActivePolicy);

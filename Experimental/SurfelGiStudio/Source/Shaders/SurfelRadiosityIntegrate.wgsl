@@ -13,6 +13,13 @@
 // short history (< 8 samples, e.g. split children seeded from their parent) bypass the 1/4 stagger until they settle.
 
 @group(0) @binding(7) var<storage, read_write> sSurfelIrradianceWrite : array<vec4f>;
+@group(0) @binding(8) var tForestBackdrop : texture_2d<f32>;
+@group(0) @binding(9) var sForestSampler  : sampler;
+
+fn SampleForestLedWall(worldPos: vec3f) -> vec3f {
+  let srgb = textureSampleLevel(tForestBackdrop, sForestSampler, ForestLedWallUv(worldPos), 0.0).rgb;
+  return EvaluateForestLedWallFromSample(srgb);
+}
 
 @compute @workgroup_size(64, 1, 1)
 fn csMain(@builtin(global_invocation_id) gid: vec3u) {
@@ -84,7 +91,11 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
   dummyMat.ior = 1.5;
 
   for (var li = 0u; li < lumCount; li += 1u) {
-    let lum = LoadLuminaire(li);
+    var lum = LoadLuminaire(li);
+    if (IsMaritimeEnv() && lum.category == 3u) {
+      let pose = uFrame.Cascade0Min.xyz;
+      lum.axisV = ShipRotateWorldToLocal(lum.axisV, pose.y, pose.z);
+    }
     let eval = EvaluateLuminaireUnoccluded(lum, sPos, sNorm, sNorm, dummyMat, false);
     if (eval.importance <= 1e-4) {
       continue;
@@ -112,7 +123,11 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
     if (li == 0xffffffffu) {
       continue;
     }
-    let lum = LoadLuminaire(li);
+    var lum = LoadLuminaire(li);
+    if (IsMaritimeEnv() && lum.category == 3u) {
+      let pose = uFrame.Cascade0Min.xyz;
+      lum.axisV = ShipRotateWorldToLocal(lum.axisV, pose.y, pose.z);
+    }
     // Bounded 32-point low-discrepancy R2 cycle so stationary emitters converge smoothly without random jumps
     let xi = SampleR2Sequence((stepCounter & 31u) * 3u + k, jitter2D);
     let sp = SampleLuminairePhysicalPoint(lum, xi, uFrame.QualityKnobs.y);
@@ -148,16 +163,19 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
       let hit = TraceClosestHit(rayOrigin, rayDir, 0.012, maxGiDist, true);
 
       var incomingLi = vec3f(0.0);
+      let skyQueryDir = select(rayDir, ShipRotateLocalToWorld(rayDir, uFrame.Cascade0Min.y, uFrame.Cascade0Min.z), IsMaritimeEnv());
       if (hit.hit) {
         let hitMat = LoadMaterial(hit.matSlot);
         if ((hitMat.flags & MAT_FLAG_SKYDOME) != 0u) {
-          incomingLi = EvaluateSkyEnvironment(rayDir);
+          incomingLi = EvaluateSkyEnvironment(skyQueryDir);
+        } else if ((hitMat.flags & MAT_FLAG_FOREST_LED) != 0u) {
+          incomingLi = SampleForestLedWall(hit.worldPos);
         } else {
           let prevBounce = EvaluateWorldSurfelGi(hit.worldPos, hit.worldNormal, hit.geomNormal, hit.instanceIdx, vec2f(0.0), false);
           incomingLi = prevBounce.totalRadiosity * min(1.30, bounceBoost);
         }
       } else {
-        incomingLi = EvaluateSkyEnvironment(rayDir);
+        incomingLi = EvaluateSkyEnvironment(skyQueryDir);
       }
 
       incomingLi = min(incomingLi, vec3f(16.0));
@@ -179,7 +197,8 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
   }
 
   // Compute this surfel's Outgoing Total Diffuse Radiosity = SelfEmission + (DiffuseReflectance / PI) * (DirectNEE + Indirect_L0)
-  let clampedEmit = min(sMat.emission * 0.35, vec3f(3.2));
+  let selfEmit = select(sMat.emission, SampleForestLedWall(sPos), (sMat.flags & MAT_FLAG_FOREST_LED) != 0u);
+  let clampedEmit = min(selfEmit * 0.35, vec3f(3.2));
   let sampleTotalRadiosity = min(vec3f(22.0), clampedEmit + (diffReflectance * INV_PI) * (directNeeIrradiance + indL0));
 
   // 4. Variance-Contracting Progressive Accumulation (0.00% Steady-State Flicker!)

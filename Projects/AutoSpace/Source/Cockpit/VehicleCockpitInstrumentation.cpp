@@ -419,12 +419,15 @@ VehicleCockpitInstrumentation::VehicleCockpitInstrumentation()
     HmiConfig_.ActivePage   = Frontier::Components::Instrumentation::HmiPageCategory::AppLauncherHome;
     HmiConfig_.ClusterTheme = Frontier::Components::Instrumentation::ClusterDesignTheme::SportChronoGForce;
 
-    // Try loading crisp DM Sans Light TrueType SDF font from Workbench/Fonts/ immediately (falls back cleanly to geometric SDF)
-    for (const char* Candidate : { "DMSans-Light.ttf", "DMSans-Regular.ttf", "Poppins-Regular.ttf" })
+    // Load Frontier OS v3.7.2 dual-weight Outfit SDF typeface (Regular + ExtraLight)
+    if (!Frontier::Components::Instrumentation::FrontierOs::FrontierOsAtlas::LoadFrontierOsTypeface(HmiTypeface_))
     {
-        if (const auto FontPath = ResolveWorkbenchFontFile({}, Candidate); !FontPath.empty())
+        for (const char* Candidate : { "DMSans-Light.ttf", "DMSans-Regular.ttf", "Poppins-Regular.ttf" })
         {
-            if (HmiTypeface_.LoadTrueTypeFile(FontPath, false)) break;
+            if (const auto FontPath = ResolveWorkbenchFontFile({}, Candidate); !FontPath.empty())
+            {
+                if (HmiTypeface_.LoadTrueTypeFile(FontPath, false)) break;
+            }
         }
     }
     LoadClusterTypefaceByIndex(0u);
@@ -437,11 +440,14 @@ VehicleCockpitInstrumentation::VehicleCockpitInstrumentation()
 void VehicleCockpitInstrumentation::ConfigureRepositoryRoot(const std::filesystem::path& RepositoryRoot)
 {
     RepositoryRoot_ = RepositoryRoot;
-    for (const char* Candidate : { "DMSans-Light.ttf", "DMSans-Regular.ttf", "Poppins-Regular.ttf" })
+    if (!Frontier::Components::Instrumentation::FrontierOs::FrontierOsAtlas::LoadFrontierOsTypeface(HmiTypeface_))
     {
-        if (const auto FontPath = ResolveWorkbenchFontFile(RepositoryRoot_, Candidate); !FontPath.empty())
+        for (const char* Candidate : { "DMSans-Light.ttf", "DMSans-Regular.ttf", "Poppins-Regular.ttf" })
         {
-            if (HmiTypeface_.LoadTrueTypeFile(FontPath, false)) break;
+            if (const auto FontPath = ResolveWorkbenchFontFile(RepositoryRoot_, Candidate); !FontPath.empty())
+            {
+                if (HmiTypeface_.LoadTrueTypeFile(FontPath, false)) break;
+            }
         }
     }
     LoadClusterTypefaceByIndex(ClusterFontIndex_);
@@ -1168,7 +1174,12 @@ void VehicleCockpitInstrumentation::PublishCockpitDisplaysToScene(
         uint32_t AuxW = 0u;
         uint32_t AuxH = 0u;
 
-        if (HmiConfig_.ActivePage == HmiPageCategory::CameraTelemetry &&
+        if (const auto CompositeAux = HmiEncoder_.InspectCompositeAuxAtlasRgba8(AuxW, AuxH);
+            !CompositeAux.empty() && AuxW > 0u && AuxH > 0u)
+        {
+            AuxBytes = CompositeAux;
+        }
+        else if (HmiConfig_.ActivePage == HmiPageCategory::CameraTelemetry &&
             !HmiFeedRgba8.empty() && HmiFeedW > 0u && HmiFeedH > 0u)
         {
             FlipRgba8TopDownToBottomUp(HmiFeedRgba8, HmiFeedW, HmiFeedH, FlippedFeedRgba8_);

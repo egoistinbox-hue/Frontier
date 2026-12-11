@@ -32,6 +32,13 @@ HtmlAimAngles ComputeHtmlAimAngles(Axis3D FromHtml, Axis3D TargetHtml) noexcept
     return { Yaw, Pitch };
 }
 
+float ComputeHtmlAimForwardXYawDegrees(Axis3D FromHtml, Axis3D TargetHtml) noexcept
+{
+    const float Dx = TargetHtml.X - FromHtml.X;
+    const float Dz = TargetHtml.Z - FromHtml.Z;
+    return std::atan2(-Dz, Dx) * Frontier::Constants::RadToDegFloat;
+}
+
 uint64_t HashStableId64(std::string_view Text) noexcept
 {
     uint64_t H = Frontier::Constants::Fnv1a64OffsetBasis;

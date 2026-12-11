@@ -91,11 +91,18 @@ html, body {
   white-space: nowrap;
 }
 
+.brand-titles {
+  min-width: 0;
+  overflow: hidden;
+}
+
 .brand-titles h1 {
   font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .brand-titles p {
@@ -104,12 +111,13 @@ html, body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 420px;
+  max-width: 100%;
 }
 
 .lobby-tabs {
   display: flex;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .lobby-tab {

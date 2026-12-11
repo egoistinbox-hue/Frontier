@@ -19,10 +19,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 
 namespace AutoSpace
@@ -340,6 +342,266 @@ public:
             if (Count == 4u)
             {
                 PushTri(Pts[0], Pts[2], Pts[3], Norms[0], Norms[2], Norms[3], MatCode, Uvs[0], Uvs[2], Uvs[3]);
+            }
+        }
+    }
+
+    void AddPipeJunctionHub(
+        Axis3D                            Center,
+        const std::vector<std::pair<Axis3D, float>>& Branches,
+        uint32_t                          Subdiv,
+        StudioMaterialCode                MatCode)
+    {
+        if (Branches.empty())
+        {
+            return;
+        }
+        float MaxR = 0.0f;
+        for (const auto& Br : Branches)
+        {
+            MaxR = std::max(MaxR, Br.second);
+        }
+        const float K = std::max(1.0e-4f, 0.46f * MaxR);
+
+        struct BranchInfo { Axis3D Dir; float Len; float Rad; };
+        std::vector<BranchInfo> Info;
+        Info.reserve(Branches.size());
+        for (const auto& Br : Branches)
+        {
+            const float L = Frontier::Mathematics::EvaluateLength(Br.first);
+            if (L > 1.0e-5f)
+            {
+                Info.push_back({ Br.first * (1.0f / L), L, Br.second });
+            }
+        }
+        if (Info.empty())
+        {
+            return;
+        }
+
+        const auto EvalSdf = [&](Axis3D P) noexcept -> float
+        {
+            auto Smin = [K](float A, float B) noexcept -> float
+            {
+                const float H = std::clamp(0.5f + 0.5f * (B - A) / K, 0.0f, 1.0f);
+                return B + (A - B) * H - K * H * (1.0f - H);
+            };
+            float D = 1.0e9f;
+            for (std::size_t I = 0u; I < Info.size(); ++I)
+            {
+                const auto& Br = Info[I];
+                const float Proj = std::clamp(Frontier::Mathematics::EvaluateDot(P, Br.Dir), 0.0f, Br.Len);
+                const Axis3D Q = P - Br.Dir * Proj;
+                const float Di = Frontier::Mathematics::EvaluateLength(Q) - Br.Rad;
+                D = (I == 0u) ? Di : Smin(D, Di);
+            }
+            return D;
+        };
+
+        const auto EvalNormal = [&](Axis3D P) noexcept -> Axis3D
+        {
+            const float E = std::max(1.0e-4f, MaxR * 0.025f);
+            const float Nx = EvalSdf({ P.X + E, P.Y, P.Z }) - EvalSdf({ P.X - E, P.Y, P.Z });
+            const float Ny = EvalSdf({ P.X, P.Y + E, P.Z }) - EvalSdf({ P.X, P.Y - E, P.Z });
+            const float Nz = EvalSdf({ P.X, P.Y, P.Z + E }) - EvalSdf({ P.X, P.Y, P.Z - E });
+            return Frontier::Mathematics::NormalizeAxis({ Nx, Ny, Nz }, Frontier::Mathematics::NormalizeAxis(P, { 0.0f, 1.0f, 0.0f }));
+        };
+
+        struct IcoSphereCache
+        {
+            std::vector<Axis3D>                    Dirs;
+            std::vector<std::array<uint32_t, 3u>>  Tris;
+        };
+        const auto GetIcoSphere = [](uint32_t Sub) -> const IcoSphereCache&
+        {
+            static std::mutex Mutex;
+            static std::unordered_map<uint32_t, IcoSphereCache> Cache;
+            std::lock_guard<std::mutex> Lock(Mutex);
+            const uint32_t Clamped = std::clamp(Sub, 1u, 3u);
+            if (auto It = Cache.find(Clamped); It != Cache.end())
+            {
+                return It->second;
+            }
+            const float T = 0.5f * (1.0f + std::sqrt(5.0f));
+            std::vector<Axis3D> V = {
+                {-1, T, 0}, { 1, T, 0}, {-1,-T, 0}, { 1,-T, 0},
+                { 0,-1, T}, { 0, 1, T}, { 0,-1,-T}, { 0, 1,-T},
+                { T, 0,-1}, { T, 0, 1}, {-T, 0,-1}, {-T, 0, 1}
+            };
+            for (auto& Pt : V)
+            {
+                Pt = Frontier::Mathematics::NormalizeAxis(Pt, { 0.0f, 1.0f, 0.0f });
+            }
+            std::vector<std::array<uint32_t, 3u>> F = {
+                {0,11,5},{0,5,1},{0,1,7},{0,7,10},{0,10,11},
+                {1,5,9},{5,11,4},{11,10,2},{10,7,6},{7,1,8},
+                {3,9,4},{3,4,2},{3,2,6},{3,6,8},{3,8,9},
+                {4,9,5},{2,4,11},{6,2,10},{8,6,7},{9,8,1}
+            };
+            for (uint32_t S = 0u; S < Clamped; ++S)
+            {
+                std::unordered_map<uint64_t, uint32_t> MidMap;
+                auto Mid = [&](uint32_t A, uint32_t B) -> uint32_t
+                {
+                    const uint64_t Key = (static_cast<uint64_t>(std::min(A, B)) << 32u) | std::max(A, B);
+                    if (auto It = MidMap.find(Key); It != MidMap.end()) return It->second;
+                    const uint32_t Idx = static_cast<uint32_t>(V.size());
+                    V.push_back(Frontier::Mathematics::NormalizeAxis((V[A] + V[B]) * 0.5f, { 0.0f, 1.0f, 0.0f }));
+                    MidMap.emplace(Key, Idx);
+                    return Idx;
+                };
+                std::vector<std::array<uint32_t, 3u>> NF;
+                NF.reserve(F.size() * 4u);
+                for (const auto& Tri : F)
+                {
+                    const uint32_t Ab = Mid(Tri[0], Tri[1]);
+                    const uint32_t Bc = Mid(Tri[1], Tri[2]);
+                    const uint32_t Ca = Mid(Tri[2], Tri[0]);
+                    NF.push_back({ Tri[0], Ab, Ca });
+                    NF.push_back({ Tri[1], Bc, Ab });
+                    NF.push_back({ Tri[2], Ca, Bc });
+                    NF.push_back({ Ab, Bc, Ca });
+                }
+                F = std::move(NF);
+            }
+            auto [It, _] = Cache.emplace(Clamped, IcoSphereCache{ std::move(V), std::move(F) });
+            return It->second;
+        };
+
+        const IcoSphereCache& Sphere = GetIcoSphere(Subdiv);
+        float RMax = 0.0f;
+        for (const auto& Br : Info)
+        {
+            RMax = std::max(RMax, Br.Len + Br.Rad);
+        }
+        RMax += K * 0.5f + 0.002f;
+
+        std::vector<Axis3D> OutPts(Sphere.Dirs.size());
+        std::vector<Axis3D> OutNrms(Sphere.Dirs.size());
+        for (std::size_t I = 0u; I < Sphere.Dirs.size(); ++I)
+        {
+            const Axis3D Dir = Sphere.Dirs[I];
+            float Lo = 0.0f;
+            float Hi = RMax;
+            for (int It = 0; It < 14; ++It)
+            {
+                const float Mid = 0.5f * (Lo + Hi);
+                if (EvalSdf(Dir * Mid) < 0.0f) Lo = Mid; else Hi = Mid;
+            }
+            const Axis3D Hit = Dir * (0.5f * (Lo + Hi));
+            OutPts[I]  = Center + Hit;
+            OutNrms[I] = EvalNormal(Hit);
+        }
+        for (const auto& Tri : Sphere.Tris)
+        {
+            PushTri(
+                OutPts[Tri[0]], OutPts[Tri[1]], OutPts[Tri[2]],
+                OutNrms[Tri[0]], OutNrms[Tri[1]], OutNrms[Tri[2]],
+                MatCode);
+        }
+    }
+
+    struct PipeSpanInput { Axis3D A; Axis3D B; float R; };
+
+    void AddWeldedPipeNetwork(
+        const std::vector<PipeSpanInput>& Spans,
+        StudioMaterialCode                MatCode,
+        uint32_t                          HubSubdiv = 3u,
+        uint32_t                          TubeSegs = 16u)
+    {
+        if (Spans.empty()) return;
+        struct NodeBucket
+        {
+            Axis3D Pos {};
+            std::vector<std::tuple<Axis3D, float, std::size_t, int>> Inc;
+        };
+        std::vector<NodeBucket> Nodes;
+        std::unordered_map<std::string, std::size_t> NodeMap;
+        auto GetNode = [&](Axis3D P) -> std::size_t
+        {
+            char Buf[96];
+            std::snprintf(Buf, sizeof(Buf), "%lld,%lld,%lld",
+                static_cast<long long>(std::llround(P.X * 1000.0f)),
+                static_cast<long long>(std::llround(P.Y * 1000.0f)),
+                static_cast<long long>(std::llround(P.Z * 1000.0f)));
+            if (auto It = NodeMap.find(Buf); It != NodeMap.end()) return It->second;
+            const std::size_t Idx = Nodes.size();
+            Nodes.push_back({ P, {} });
+            NodeMap.emplace(Buf, Idx);
+            return Idx;
+        };
+
+        std::vector<std::pair<std::size_t, std::size_t>> EndNodes(Spans.size());
+        std::vector<std::pair<float, float>> Trims(Spans.size(), { 0.0f, 0.0f });
+        for (std::size_t I = 0u; I < Spans.size(); ++I)
+        {
+            const Axis3D DVec = Spans[I].B - Spans[I].A;
+            const float L = Frontier::Mathematics::EvaluateLength(DVec);
+            if (L < 1.0e-5f) continue;
+            const Axis3D Unit = DVec * (1.0f / L);
+            const std::size_t Na = GetNode(Spans[I].A);
+            const std::size_t Nb = GetNode(Spans[I].B);
+            EndNodes[I] = { Na, Nb };
+            Nodes[Na].Inc.push_back({ Unit, Spans[I].R, I, 0 });
+            Nodes[Nb].Inc.push_back({ Unit * -1.0f, Spans[I].R, I, 1 });
+        }
+
+        for (const auto& Nb : Nodes)
+        {
+            if (Nb.Inc.size() < 2u) continue;
+            if (Nb.Inc.size() == 2u)
+            {
+                const float Dot = Frontier::Mathematics::EvaluateDot(std::get<0>(Nb.Inc[0]), std::get<0>(Nb.Inc[1]));
+                if (Dot < -0.994f && std::fabs(std::get<1>(Nb.Inc[0]) - std::get<1>(Nb.Inc[1])) < 2.0e-4f)
+                {
+                    continue;
+                }
+            }
+            float MaxR = 0.0f;
+            for (const auto& Item : Nb.Inc) MaxR = std::max(MaxR, std::get<1>(Item));
+            const float K = 0.46f * MaxR;
+            std::vector<std::pair<Axis3D, float>> Branches;
+            Branches.reserve(Nb.Inc.size());
+            for (const auto& Item : Nb.Inc)
+            {
+                const Axis3D Dir = std::get<0>(Item);
+                const float Rad = std::get<1>(Item);
+                const std::size_t SpanIdx = std::get<2>(Item);
+                const int Side = std::get<3>(Item);
+                const float Slen = Frontier::Mathematics::EvaluateLength(Spans[SpanIdx].B - Spans[SpanIdx].A);
+                float DClear = 0.0f;
+                for (const auto& Other : Nb.Inc)
+                {
+                    if (&Other == &Item) continue;
+                    const float CosA = std::clamp(Frontier::Mathematics::EvaluateDot(Dir, std::get<0>(Other)), -0.9999f, 0.9999f);
+                    const float SinA = std::sqrt(std::max(1.0e-4f, 1.0f - CosA * CosA));
+                    DClear = std::max(DClear, (std::get<1>(Other) + K * 0.35f) / SinA);
+                }
+                const bool Short = (Slen < 0.14f);
+                const float Trim = Short ? 0.0f : std::min(DClear + Rad * 0.25f, Slen * 0.42f);
+                const float Stub = Short ? std::min(0.014f, Slen * 0.20f) : std::min(Trim + 0.008f, Slen * 0.46f);
+                if (Side == 0) Trims[SpanIdx].first  = std::max(Trims[SpanIdx].first,  Trim);
+                else           Trims[SpanIdx].second = std::max(Trims[SpanIdx].second, Trim);
+                Branches.push_back({ Dir * Stub, Rad });
+            }
+            AddPipeJunctionHub(Nb.Pos, Branches, HubSubdiv, MatCode);
+        }
+
+        for (std::size_t I = 0u; I < Spans.size(); ++I)
+        {
+            const Axis3D DVec = Spans[I].B - Spans[I].A;
+            const float L = Frontier::Mathematics::EvaluateLength(DVec);
+            if (L < 1.0e-5f) continue;
+            const Axis3D Unit = DVec * (1.0f / L);
+            const float Ta = Trims[I].first;
+            const float Tb = Trims[I].second;
+            if (Ta + Tb >= L - 0.002f)
+            {
+                AddTube(Spans[I].A, Spans[I].B, Spans[I].R, Spans[I].R, TubeSegs, MatCode);
+            }
+            else
+            {
+                AddTube(Spans[I].A + Unit * Ta, Spans[I].B - Unit * Tb, Spans[I].R, Spans[I].R, TubeSegs, MatCode);
             }
         }
     }
@@ -838,6 +1100,72 @@ uint16_t RegisterVehicleBodyPaintMaterial(
     return MaterialRegister.RegisterMaterial(Paint);
 }
 
+uint16_t RegisterCustomStudioMaterial(
+    Frontier::MaterialSpace::CompactMaterialRegister& MaterialRegister,
+    std::string_view                                  MaterialTitle,
+    LinearRGB                                         AlbedoLinear,
+    float                                             Roughness,
+    float                                             Metalness,
+    float                                             CoatWeight,
+    float                                             CoatRoughness,
+    LinearRGB                                         EmissionTint,
+    float                                             EmissionLuminanceNits)
+{
+    Frontier::MaterialSpace::SurfaceMaterial Mat {};
+    Mat.MaterialName                             = std::string(MaterialTitle);
+    Mat.Diffuse.BaseColor                        = AlbedoLinear;
+    Mat.Diffuse.BaseWeight                       = 1.0f;
+    Mat.Specular.Roughness                       = Roughness;
+    Mat.Specular.Metalness                       = Metalness;
+    Mat.Specular.DielectricIOR                   = 1.50f;
+    Mat.Specular.SpecularWeight                  = 0.50f;
+    Mat.Clearcoat.CoatWeight                     = CoatWeight;
+    Mat.Clearcoat.CoatRoughness                  = CoatRoughness;
+    Mat.PorosityLight.EmissionTint               = EmissionTint;
+    Mat.PorosityLight.EmissionLuminanceNits      = EmissionLuminanceNits;
+    Mat.PorosityLight.BlackbodyTemperatureKelvin = 0.0f;
+    return MaterialRegister.RegisterMaterial(Mat);
+}
+
+void OverrideMeshMaterialSlot(
+    StudioBuiltMesh& Mesh,
+    uint16_t         TargetSlot,
+    uint16_t         FilterFromSlot) noexcept
+{
+    for (auto& Face : Mesh.Network.Faces)
+    {
+        if (FilterFromSlot == 0xFFFFu || Face.PartGroupOrdinal == FilterFromSlot)
+        {
+            Face.PartGroupOrdinal = TargetSlot;
+        }
+    }
+}
+
+LinearRGB BlackbodyKelvinToLinearRgb(float Kelvin) noexcept
+{
+    const float Temp = std::clamp(Kelvin, 1500.0f, 15000.0f) / 100.0f;
+    float R = 255.0f;
+    float G = 0.0f;
+    float B = 0.0f;
+    if (Temp <= 66.0f)
+    {
+        G = 99.4708025861f * std::log(std::max(1.0f, Temp)) - 161.1195681661f;
+        B = (Temp <= 19.0f) ? 0.0f : (138.5177312231f * std::log(std::max(1.0f, Temp - 10.0f)) - 305.0447927307f);
+    }
+    else
+    {
+        R = 329.698727446f * std::pow(Temp - 60.0f, -0.1332047592f);
+        G = 288.1221695283f * std::pow(Temp - 60.0f, -0.0755148492f);
+        B = 255.0f;
+    }
+    const auto ToLin = [](float C8) noexcept -> float
+    {
+        const float S = std::clamp(C8 / 255.0f, 0.0f, 1.0f);
+        return (S <= 0.04045f) ? (S / 12.92f) : std::pow((S + 0.055f) / 1.055f, 2.4f);
+    };
+    return { ToLin(R), ToLin(G), ToLin(B) };
+}
+
 //------------------------------------------------------------------------------------------------------------------------
 //                                        PROCEDURAL SURFACE CONSTRUCTORS (PORTED 1:1)
 //------------------------------------------------------------------------------------------------------------------------
@@ -904,9 +1232,18 @@ StudioBuiltMesh BuildCycloramaSurface(
     }
 
     // Crisp dark metal plinth edge strips resting on outer floor
-    B.AddQuadFlat({ -HalfW, 0.0f, FrontZ }, {  HalfW, 0.0f, FrontZ }, {  HalfW, PlinthY, FrontZ }, { -HalfW, PlinthY, FrontZ }, StudioMaterialCode::DarkMetal);
-    B.AddQuadFlat({ -HalfW, 0.0f, BackZ  }, { -HalfW, 0.0f, FrontZ }, { -HalfW, PlinthY, FrontZ }, { -HalfW, PlinthY, BackZ  }, StudioMaterialCode::DarkMetal);
-    B.AddQuadFlat({  HalfW, 0.0f, FrontZ }, {  HalfW, 0.0f, BackZ  }, {  HalfW, PlinthY, BackZ  }, {  HalfW, PlinthY, FrontZ }, StudioMaterialCode::DarkMetal);
+    if (!Params.EntranceLip)
+    {
+        B.AddQuadFlat({ -HalfW, 0.0f, FrontZ }, {  HalfW, 0.0f, FrontZ }, {  HalfW, PlinthY, FrontZ }, { -HalfW, PlinthY, FrontZ }, StudioMaterialCode::DarkMetal);
+        B.AddQuadFlat({ -HalfW, 0.0f, BackZ  }, { -HalfW, 0.0f, FrontZ }, { -HalfW, PlinthY, FrontZ }, { -HalfW, PlinthY, BackZ  }, StudioMaterialCode::DarkMetal);
+        B.AddQuadFlat({  HalfW, 0.0f, FrontZ }, {  HalfW, 0.0f, BackZ  }, {  HalfW, PlinthY, BackZ  }, {  HalfW, PlinthY, FrontZ }, StudioMaterialCode::DarkMetal);
+    }
+    else
+    {
+        B.AddQuadFlat({ -HalfW, 0.0f, FrontZ }, {  HalfW, 0.0f, FrontZ }, {  HalfW, PlinthY, FrontZ }, { -HalfW, PlinthY, FrontZ }, StudioMaterialCode::Cyclorama);
+        B.AddQuadFlat({ -HalfW, 0.0f, BackZ  }, { -HalfW, 0.0f, FrontZ }, { -HalfW, PlinthY, FrontZ }, { -HalfW, PlinthY, BackZ  }, StudioMaterialCode::Cyclorama);
+        B.AddQuadFlat({  HalfW, 0.0f, FrontZ }, {  HalfW, 0.0f, BackZ  }, {  HalfW, PlinthY, BackZ  }, {  HalfW, PlinthY, FrontZ }, StudioMaterialCode::Cyclorama);
+    }
 
     if (Params.SideWings)
     {
@@ -970,7 +1307,12 @@ StudioBuiltMesh BuildCycloramaSurface(
         }
     }
 
-    return B.Finish();
+    StudioBuiltMesh Out = B.Finish();
+    if (Params.CustomCoveSlot != 0xFFFFu)
+    {
+        OverrideMeshMaterialSlot(Out, Params.CustomCoveSlot, Palette.Resolve(StudioMaterialCode::Cyclorama));
+    }
+    return Out;
 }
 
 StudioBuiltMesh BuildTiledFloorSurface(
@@ -1026,6 +1368,7 @@ StudioBuiltMesh BuildCeilingTrussSurface(
 
     if (Params.TrussGrid)
     {
+        std::vector<HtmlStudioMeshBuilder::PipeSpanInput> TrussWebSegs;
         for (const float Tx : { -5.6f, -2.8f, 0.0f, 2.8f, 5.6f })
         {
             B.AddBox({ Tx, H - 0.18f, 0.0f }, { 0.06f, 0.06f, D * 0.45f }, StudioMaterialCode::DarkMetal);
@@ -1035,16 +1378,22 @@ StudioBuiltMesh BuildCeilingTrussSurface(
             {
                 const float Z0 = -D * 0.42f + (static_cast<float>(J) / Bays) * D * 0.84f;
                 const float Z1 = -D * 0.42f + (static_cast<float>(J + 1) / Bays) * D * 0.84f;
-                B.AddTube({ Tx, H - 0.18f, Z0 }, { Tx, H - 0.44f, Z1 }, 0.02f, 0.02f, 6u, StudioMaterialCode::DarkMetal, false);
-                B.AddTube({ Tx, H - 0.44f, Z0 }, { Tx, H - 0.18f, Z1 }, 0.02f, 0.02f, 6u, StudioMaterialCode::DarkMetal, false);
+                TrussWebSegs.push_back({ { Tx, H - 0.18f, Z0 }, { Tx, H - 0.44f, Z1 }, 0.02f });
+                TrussWebSegs.push_back({ { Tx, H - 0.44f, Z0 }, { Tx, H - 0.18f, Z1 }, 0.02f });
             }
         }
+        B.AddWeldedPipeNetwork(TrussWebSegs, StudioMaterialCode::DarkMetal, 1u, 10u);
         for (const float Tz : { -4.6f, -1.5f, 1.5f, 4.6f })
         {
             B.AddBox({ 0.0f, H - 0.30f, Tz }, { W * 0.44f, 0.055f, 0.055f }, StudioMaterialCode::DarkMetal);
         }
     }
-    return B.Finish();
+    StudioBuiltMesh Out = B.Finish();
+    if (Params.CustomCeilingSlot != 0xFFFFu)
+    {
+        OverrideMeshMaterialSlot(Out, Params.CustomCeilingSlot, Palette.Resolve(StudioMaterialCode::CeilingRib));
+    }
+    return Out;
 }
 
 StudioBuiltMesh BuildTripodSurface(
@@ -1783,71 +2132,38 @@ StudioBuiltMesh BuildGarageShellSurface(
     {
         for (const float Side : { -1.0f, 1.0f })
         {
-            const float CatX        = Side * (HalfW - 1.45f);
-            constexpr float DeckY   = 3.35f;
-            constexpr float BackDz  = -3.8f;
-            constexpr float FrontDz = 6.6f;
-            const float DeckMidZ    = (BackDz + FrontDz) * 0.5f;
-            const float DeckHalfLen = (FrontDz - BackDz) * 0.5f;
-            const float RailX       = CatX - Side * 1.2f;
+            // Flush alignment with StudioKit SwitchbackIndustrialStair.glb placed at x = Side * 9.36, z = 7.57 (TopLanding at y = 2.82..2.96, z = 6.45)
+            const float     CatX        = Side * 9.36f;
+            constexpr float CatHalfW    = 0.985f;
+            constexpr float DeckY       = 2.82f;
+            constexpr float BackDz      = -3.8f;
+            constexpr float FrontDz     = 6.45f;
+            const float     DeckMidZ    = (BackDz + FrontDz) * 0.5f;
+            const float     DeckHalfLen = (FrontDz - BackDz) * 0.5f;
+            const float     RailX       = CatX - Side * (CatHalfW - 0.045f);
+            const float     OuterRailX  = CatX + Side * (CatHalfW - 0.045f);
 
-            B.AddBox({ CatX, DeckY, DeckMidZ }, { 1.25f, 0.1f, DeckHalfLen }, StudioMaterialCode::FanHousing);
-            B.AddBox({ CatX - Side * 1.24f, DeckY + 0.06f, DeckMidZ }, { 0.05f, 0.14f, DeckHalfLen }, StudioMaterialCode::SafetyYellow);
-            B.AddBox({ CatX, DeckY + 0.04f, FrontDz }, { 1.25f, 0.12f, 0.06f }, StudioMaterialCode::SafetyYellow);
+            B.AddBox({ CatX, DeckY + 0.07f, DeckMidZ }, { CatHalfW, 0.07f, DeckHalfLen }, StudioMaterialCode::FanHousing);
+            B.AddBox({ CatX - Side * (CatHalfW - 0.02f), DeckY + 0.09f, DeckMidZ }, { 0.04f, 0.10f, DeckHalfLen }, StudioMaterialCode::SafetyYellow);
+            B.AddBox({ CatX, DeckY + 0.07f, FrontDz }, { CatHalfW, 0.07f, 0.045f }, StudioMaterialCode::SafetyYellow);
 
-            for (const float Zp : { -3.4f, 1.6f, 6.45f })
+            for (const float Zp : { -3.4f, 1.5f, 6.32f })
             {
-                B.AddBox({ CatX - Side * 1.15f, DeckY * 0.5f, Zp }, { 0.10f, DeckY * 0.5f, 0.10f }, StudioMaterialCode::DarkMetal);
-                B.AddBox({ CatX - Side * 1.15f, 0.03f,        Zp }, { 0.18f, 0.03f,        0.18f }, StudioMaterialCode::SafetyYellow);
+                B.AddBox({ CatX - Side * (CatHalfW - 0.10f), DeckY * 0.5f, Zp }, { 0.095f, DeckY * 0.5f, 0.095f }, StudioMaterialCode::DarkMetal);
+                B.AddBox({ CatX - Side * (CatHalfW - 0.10f), 0.03f,        Zp }, { 0.17f,  0.03f,        0.17f  }, StudioMaterialCode::SafetyYellow);
             }
 
-            B.AddTube({ RailX, DeckY + 1.02f, BackDz }, { RailX, DeckY + 1.02f, FrontDz }, 0.026f, 0.026f, 6u, StudioMaterialCode::SafetyYellow);
-            B.AddTube({ RailX, DeckY + 0.54f, BackDz }, { RailX, DeckY + 0.54f, FrontDz }, 0.018f, 0.018f, 6u, StudioMaterialCode::SafetyYellow);
-            for (float Zp = BackDz; Zp <= FrontDz + 0.01f; Zp += 1.73f)
+            std::vector<HtmlStudioMeshBuilder::PipeSpanInput> RailSegs;
+            RailSegs.push_back({ { RailX, DeckY + 1.06f, BackDz }, { RailX, DeckY + 1.06f, 6.448f }, 0.019f });
+            RailSegs.push_back({ { RailX, DeckY + 0.53f, BackDz }, { RailX, DeckY + 0.53f, 6.448f }, 0.0167f });
+            for (float Zp = BackDz; Zp <= 6.45f; Zp += 1.708f)
             {
-                B.AddTube({ RailX, DeckY + 0.05f, Zp }, { RailX, DeckY + 1.04f, Zp }, 0.02f, 0.02f, 6u, StudioMaterialCode::DarkMetal);
+                RailSegs.push_back({ { RailX, DeckY + 0.07f, Zp }, { RailX, DeckY + 1.06f, Zp }, 0.019f });
             }
-            B.AddTube({ RailX, DeckY + 1.02f, BackDz }, { CatX + Side * 1.18f, DeckY + 1.02f, BackDz }, 0.024f, 0.024f, 6u, StudioMaterialCode::SafetyYellow);
-            B.AddTube({ RailX, DeckY + 0.54f, BackDz }, { CatX + Side * 1.18f, DeckY + 0.54f, BackDz }, 0.018f, 0.018f, 6u, StudioMaterialCode::SafetyYellow);
-
-            constexpr float StairFootZ  = 10.55f;
-            constexpr float StairRun    = StairFootZ - FrontDz;
-            const float     StairCx     = CatX - Side * 0.12f;
-            constexpr float StairHalfW  = 0.64f;
-            const float     SlopeAng    = std::atan2(DeckY, StairRun);
-            const float     StringerLen = std::hypot(DeckY, StairRun);
-
-            for (const float SSide : { -1.0f, 1.0f })
-            {
-                const float Sx = StairCx + SSide * (StairHalfW + 0.035f);
-                B.AddBox({ Sx, DeckY * 0.5f, (FrontDz + StairFootZ) * 0.5f }, { 0.038f, 0.13f, StringerLen * 0.5f }, StudioMaterialCode::FanHousing, SlopeAng, 0.0f, 0.0f);
-                B.AddBox({ Sx, 0.022f, StairFootZ }, { 0.10f, 0.022f, 0.14f }, StudioMaterialCode::SafetyYellow);
-                B.AddTube({ Sx, 1.02f, StairFootZ }, { Sx, DeckY + 1.02f, FrontDz }, 0.024f, 0.024f, 6u, StudioMaterialCode::SafetyYellow);
-                B.AddTube({ Sx, 0.54f, StairFootZ }, { Sx, DeckY + 0.54f, FrontDz }, 0.016f, 0.016f, 6u, StudioMaterialCode::SafetyYellow);
-                for (int P = 0; P <= 4; ++P)
-                {
-                    const float U  = static_cast<float>(P) / 4.0f;
-                    const float Py = U * DeckY;
-                    const float Pz = StairFootZ - U * StairRun;
-                    B.AddTube({ Sx, Py + 0.02f, Pz }, { Sx, Py + 1.04f, Pz }, 0.018f, 0.018f, 6u, StudioMaterialCode::DarkMetal);
-                }
-            }
-
-            const float InnerStairX = StairCx - Side * (StairHalfW + 0.035f);
-            B.AddTube({ RailX, DeckY + 1.02f, FrontDz }, { InnerStairX, DeckY + 1.02f, FrontDz }, 0.024f, 0.024f, 6u, StudioMaterialCode::SafetyYellow);
-            B.AddTube({ RailX, DeckY + 0.54f, FrontDz }, { InnerStairX, DeckY + 0.54f, FrontDz }, 0.018f, 0.018f, 6u, StudioMaterialCode::SafetyYellow);
-            const float OuterStairX = StairCx + Side * (StairHalfW + 0.035f);
-            B.AddTube({ OuterStairX, DeckY + 1.02f, FrontDz }, { CatX + Side * 1.18f, DeckY + 1.02f, FrontDz }, 0.024f, 0.024f, 6u, StudioMaterialCode::SafetyYellow);
-
-            constexpr int Steps = 12;
-            for (int S = 1; S <= Steps; ++S)
-            {
-                const float T  = static_cast<float>(S) / (Steps + 1);
-                const float Sy = T * DeckY;
-                const float Sz = StairFootZ - T * StairRun;
-                B.AddBox({ StairCx, Sy,          Sz },          { StairHalfW,         0.028f, 0.165f }, StudioMaterialCode::DarkMetal);
-                B.AddBox({ StairCx, Sy + 0.024f, Sz + 0.152f }, { StairHalfW - 0.02f, 0.010f, 0.016f }, StudioMaterialCode::SafetyYellow);
-            }
+            RailSegs.push_back({ { RailX, DeckY + 1.06f, BackDz }, { OuterRailX, DeckY + 1.06f, BackDz }, 0.019f });
+            RailSegs.push_back({ { RailX, DeckY + 0.53f, BackDz }, { OuterRailX, DeckY + 0.53f, BackDz }, 0.0167f });
+            B.AddWeldedPipeNetwork(RailSegs, StudioMaterialCode::SafetyYellow, 3u, 16u);
+            B.AddBox({ CatX, DeckY + 0.05f, BackDz }, { CatHalfW, 0.05f, 0.012f }, StudioMaterialCode::SafetyYellow);
         }
     }
 
@@ -2246,8 +2562,10 @@ StudioBuiltMesh BuildRaceTrackSurface(
     }
     for (float Fx = -64.0f; Fx <= 64.0f; Fx += 4.0f)
     {
-        B.AddTube({ Fx, 1.18f, PitWallZ }, { Fx, 3.25f, PitWallZ },          0.032f, 0.028f, 6u, StudioMaterialCode::FanHousing);
-        B.AddTube({ Fx, 3.25f, PitWallZ }, { Fx, 3.55f, PitWallZ - 0.32f }, 0.026f, 0.024f, 6u, StudioMaterialCode::FanHousing);
+        B.AddWeldedPipeNetwork({
+            { { Fx, 1.18f, PitWallZ }, { Fx, 3.25f, PitWallZ }, 0.030f },
+            { { Fx, 3.25f, PitWallZ }, { Fx, 3.55f, PitWallZ - 0.32f }, 0.026f },
+        }, StudioMaterialCode::FanHousing, 1u, 8u);
     }
     for (const float Cy : { 1.65f, 2.25f, 2.85f, 3.35f })
     {
@@ -3282,6 +3600,554 @@ StudioBuiltMesh BuildTrainingFlatPlaneSurface(
     return B.Finish();
 }
 
+StudioBuiltMesh BuildBurnishedConcreteFloorSurface(
+    const BurnishedConcreteFloorParams& Params,
+    const StudioMaterialPalette&        Palette,
+    const StudioMeshBakeTransform&      Transform)
+{
+    HtmlStudioMeshBuilder B("StudioBurnishedConcreteFloor", Palette, Transform);
+    const float W = Params.FloorWidth;
+    const float D = Params.FloorDepth;
+    constexpr int SubX = 12;
+    constexpr int SubZ = 12;
+    const Axis3D UpN { 0.0f, 1.0f, 0.0f };
+
+    for (int Ix = 0; Ix < SubX; ++Ix)
+    {
+        const float X0 = -W * 0.5f + (static_cast<float>(Ix) / SubX) * W;
+        const float X1 = -W * 0.5f + (static_cast<float>(Ix + 1) / SubX) * W;
+        for (int Iz = 0; Iz < SubZ; ++Iz)
+        {
+            const float Z0 = -D * 0.5f + (static_cast<float>(Iz) / SubZ) * D;
+            const float Z1 = -D * 0.5f + (static_cast<float>(Iz + 1) / SubZ) * D;
+            B.PushTri({ X0, 0.0f, Z1 }, { X1, 0.0f, Z1 }, { X1, 0.0f, Z0 }, UpN, UpN, UpN, StudioMaterialCode::ConcreteGarage);
+            B.PushTri({ X0, 0.0f, Z1 }, { X1, 0.0f, Z0 }, { X0, 0.0f, Z0 }, UpN, UpN, UpN, StudioMaterialCode::ConcreteGarage);
+        }
+    }
+
+    if (Params.ExpansionJoints)
+    {
+        const float Pitch = std::max(0.5f, Params.JointPitch);
+        for (float X = -W * 0.42f; X <= W * 0.42f; X += Pitch)
+        {
+            B.AddBox({ X, 0.0025f, 2.5f }, { 0.009f, 0.002f, D * 0.38f }, StudioMaterialCode::BlackFlag);
+        }
+        for (float Z = Params.JointStartZ; Z <= D * 0.45f; Z += Pitch * 0.85f)
+        {
+            B.AddBox({ 0.0f, 0.0025f, Z }, { W * 0.46f, 0.002f, 0.009f }, StudioMaterialCode::BlackFlag);
+        }
+    }
+
+    if (Params.FrontCableSnake)
+    {
+        const float ZBase = Params.CableSnakeZ;
+        const float Span  = Params.CableSnakeSpan;
+        constexpr int Steps = 28;
+        std::vector<Axis3D> Pts;
+        Pts.reserve(Steps + 1);
+        for (int I = 0; I <= Steps; ++I)
+        {
+            const float T = static_cast<float>(I) / Steps;
+            const float X = -Span * 0.5f + T * Span;
+            const float Z = ZBase + std::sin(T * Frontier::Constants::PiFloat * 5.5f) * 0.085f + std::cos(T * Frontier::Constants::PiFloat * 2.0f) * 0.05f;
+            Pts.push_back({ X, 0.019f, Z });
+        }
+        for (std::size_t I = 0u; I + 1u < Pts.size(); ++I)
+        {
+            B.AddTube(Pts[I], Pts[I + 1u], 0.019f, 0.019f, 7u, StudioMaterialCode::RubberMat, false);
+            B.AddTube(
+                { Pts[I].X, 0.014f, Pts[I].Z + 0.042f },
+                { Pts[I + 1u].X, 0.014f, Pts[I + 1u].Z + 0.042f },
+                0.012f, 0.012f, 6u, StudioMaterialCode::RubberMat, false);
+        }
+    }
+
+    StudioBuiltMesh Out = B.Finish();
+    if (Params.CustomFloorSlot != 0xFFFFu)
+    {
+        OverrideMeshMaterialSlot(Out, Params.CustomFloorSlot, Palette.Resolve(StudioMaterialCode::ConcreteGarage));
+    }
+    return Out;
+}
+
+StudioBuiltMesh BuildStagePadCycloramaSurface(
+    const StagePadCycloramaParams& Params,
+    const StudioMaterialPalette&   Palette,
+    const StudioMeshBakeTransform& Transform)
+{
+    HtmlStudioMeshBuilder B("StudioStagePadCyclorama", Palette, Transform);
+    const float WallW     = Params.WallWidth;
+    const float WallH     = Params.WallHeight;
+    const float BackZ     = Params.BackZ;
+    const float CoveR     = Params.CoveRadius;
+    const float HalfWallW = WallW * 0.5f;
+    const float CoveStartZ = BackZ + CoveR;
+
+    struct ProfPt { float Z; float Y; float Nz; float Ny; };
+    std::vector<ProfPt> Profile;
+    constexpr int Segs = 20;
+    Profile.reserve(Segs + 2);
+    for (int I = 0; I <= Segs; ++I)
+    {
+        const float A = (static_cast<float>(I) / Segs) * (Frontier::Constants::PiFloat * 0.5f);
+        Profile.push_back({
+            CoveStartZ - std::sin(A) * CoveR,
+            0.004f + CoveR - std::cos(A) * CoveR,
+            std::sin(A),
+            std::cos(A),
+        });
+    }
+    Profile.push_back({ BackZ, WallH, 1.0f, 0.0f });
+
+    constexpr int XSegs = 14;
+    for (int Ix = 0; Ix < XSegs; ++Ix)
+    {
+        const float X0 = -HalfWallW + (static_cast<float>(Ix) / XSegs) * WallW;
+        const float X1 = -HalfWallW + (static_cast<float>(Ix + 1) / XSegs) * WallW;
+        for (std::size_t P = 0u; P + 1u < Profile.size(); ++P)
+        {
+            const auto& P0 = Profile[P];
+            const auto& P1 = Profile[P + 1u];
+            const Axis3D Na { 0.0f, P0.Ny, P0.Nz };
+            const Axis3D Nb { 0.0f, P1.Ny, P1.Nz };
+            B.PushTri({ X0, P0.Y, P0.Z }, { X1, P0.Y, P0.Z }, { X1, P1.Y, P1.Z }, Na, Na, Nb, StudioMaterialCode::Cyclorama);
+            B.PushTri({ X0, P0.Y, P0.Z }, { X1, P1.Y, P1.Z }, { X0, P1.Y, P1.Z }, Na, Nb, Nb, StudioMaterialCode::Cyclorama);
+        }
+    }
+
+    constexpr float SideDepth = 16.0f;
+    for (const float Side : { -1.0f, 1.0f })
+    {
+        const float Sx = Side * HalfWallW;
+        B.AddBox({ Sx + Side * 0.12f, WallH * 0.5f, BackZ + SideDepth * 0.5f }, { 0.12f, WallH * 0.5f, SideDepth * 0.5f }, StudioMaterialCode::Cyclorama);
+    }
+
+    const float PadW       = Params.PadWidth;
+    const float PadD       = Params.PadDepth;
+    const float PadCenterZ = Params.PadCenterZ;
+    constexpr float PadY   = 0.015f;
+    const float Hpw        = PadW * 0.5f;
+    const float Hpd        = PadD * 0.5f;
+    const float Z0         = PadCenterZ - Hpd;
+    const float Z1         = PadCenterZ + Hpd;
+    const Axis3D UpN { 0.0f, 1.0f, 0.0f };
+    constexpr int PSegX = 8;
+    constexpr int PSegZ = 6;
+    for (int Ix = 0; Ix < PSegX; ++Ix)
+    {
+        const float Xa = -Hpw + (static_cast<float>(Ix) / PSegX) * PadW;
+        const float Xb = -Hpw + (static_cast<float>(Ix + 1) / PSegX) * PadW;
+        for (int Iz = 0; Iz < PSegZ; ++Iz)
+        {
+            const float Za = Z0 + (static_cast<float>(Iz) / PSegZ) * PadD;
+            const float Zb = Z0 + (static_cast<float>(Iz + 1) / PSegZ) * PadD;
+            B.PushTri({ Xa, PadY, Zb }, { Xb, PadY, Zb }, { Xb, PadY, Za }, UpN, UpN, UpN, StudioMaterialCode::TrackPaintWhite);
+            B.PushTri({ Xa, PadY, Zb }, { Xb, PadY, Za }, { Xa, PadY, Za }, UpN, UpN, UpN, StudioMaterialCode::TrackPaintWhite);
+        }
+    }
+
+    const StudioMaterialCode LipMat = Params.EdgeTrim ? StudioMaterialCode::DarkMetal : StudioMaterialCode::TrackPaintWhite;
+    B.AddBox({  0.0f, PadY * 0.5f, Z1         }, { Hpw + 0.008f, PadY * 0.5f, 0.008f }, LipMat);
+    B.AddBox({  0.0f, PadY * 0.5f, Z0         }, { Hpw + 0.008f, PadY * 0.5f, 0.008f }, LipMat);
+    B.AddBox({ -Hpw,  PadY * 0.5f, PadCenterZ }, { 0.008f,       PadY * 0.5f, Hpd    }, LipMat);
+    B.AddBox({  Hpw,  PadY * 0.5f, PadCenterZ }, { 0.008f,       PadY * 0.5f, Hpd    }, LipMat);
+
+    StudioBuiltMesh Out = B.Finish();
+    if (Params.CustomWallSlot != 0xFFFFu)
+    {
+        OverrideMeshMaterialSlot(Out, Params.CustomWallSlot, Palette.Resolve(StudioMaterialCode::Cyclorama));
+    }
+    if (Params.CustomPadSlot != 0xFFFFu)
+    {
+        OverrideMeshMaterialSlot(Out, Params.CustomPadSlot, Palette.Resolve(StudioMaterialCode::TrackPaintWhite));
+    }
+    return Out;
+}
+
+StudioBuiltMesh BuildArchitecturalSilkLightboxSurface(
+    const ArchitecturalSilkLightboxParams& Params,
+    const StudioMaterialPalette&           Palette,
+    const StudioMeshBakeTransform&         Transform)
+{
+    HtmlStudioMeshBuilder B("ArchitecturalSilkLightbox", Palette, Transform);
+    const float W      = Params.Width;
+    const float D      = Params.Depth;
+    const float FrameH = Params.FrameHeight;
+    const float RimT   = Params.RimThickness;
+    const float Drop   = Params.SuspensionDrop;
+    const float Hw     = W * 0.5f;
+    const float Hd     = D * 0.5f;
+    const float MidY   = FrameH * 0.5f;
+
+    B.AddBox({  0.0f,          FrameH + 0.018f,  0.0f          }, { Hw + RimT,   0.018f,        Hd + RimT   }, StudioMaterialCode::BlackFlag);
+    B.AddBox({  0.0f,          MidY,             Hd + RimT*0.5f}, { Hw + RimT,   FrameH * 0.5f, RimT * 0.5f }, StudioMaterialCode::BlackFlag);
+    B.AddBox({  0.0f,          MidY,            -Hd - RimT*0.5f}, { Hw + RimT,   FrameH * 0.5f, RimT * 0.5f }, StudioMaterialCode::BlackFlag);
+    B.AddBox({  Hw + RimT*0.5f, MidY,            0.0f          }, { RimT * 0.5f, FrameH * 0.5f, Hd          }, StudioMaterialCode::BlackFlag);
+    B.AddBox({ -Hw - RimT*0.5f, MidY,            0.0f          }, { RimT * 0.5f, FrameH * 0.5f, Hd          }, StudioMaterialCode::BlackFlag);
+
+    const Axis3D Dn { 0.0f, -1.0f, 0.0f };
+    constexpr int Sx = 6;
+    constexpr int Sz = 3;
+    for (int Ix = 0; Ix < Sx; ++Ix)
+    {
+        const float X0 = -Hw + (static_cast<float>(Ix) / Sx) * W;
+        const float X1 = -Hw + (static_cast<float>(Ix + 1) / Sx) * W;
+        for (int Iz = 0; Iz < Sz; ++Iz)
+        {
+            const float Z0 = -Hd + (static_cast<float>(Iz) / Sz) * D;
+            const float Z1 = -Hd + (static_cast<float>(Iz + 1) / Sz) * D;
+            B.PushTri({ X0, 0.008f, Z0 }, { X1, 0.008f, Z0 }, { X1, 0.008f, Z1 }, Dn, Dn, Dn, StudioMaterialCode::EmissiveDiffuser);
+            B.PushTri({ X0, 0.008f, Z0 }, { X1, 0.008f, Z1 }, { X0, 0.008f, Z1 }, Dn, Dn, Dn, StudioMaterialCode::EmissiveDiffuser);
+        }
+    }
+
+    if (Drop > 0.15f)
+    {
+        for (const float Bx : { -Hw * 0.88f, 0.0f, Hw * 0.88f })
+        {
+            for (const float Bz : { -Hd * 0.84f, Hd * 0.84f })
+            {
+                B.AddTube({ Bx, FrameH + 0.02f, Bz }, { Bx, FrameH + Drop,  Bz }, 0.008f, 0.008f, 6u, StudioMaterialCode::DarkMetal, false);
+                B.AddTube({ Bx, FrameH + 0.01f, Bz }, { Bx, FrameH + 0.08f, Bz }, 0.020f, 0.016f, 8u, StudioMaterialCode::ChromeMetal);
+            }
+        }
+        if (Params.CenterMast)
+        {
+            B.AddTube({ 0.0f, FrameH + 0.02f, 0.0f }, { 0.0f, FrameH + Drop, 0.0f }, 0.028f, 0.028f, 10u, StudioMaterialCode::DarkMetal);
+            B.AddBox({ 0.0f, FrameH + 0.06f, 0.0f }, { 0.32f, 0.04f, 0.22f }, StudioMaterialCode::DarkMetal);
+        }
+    }
+
+    StudioBuiltMesh Out = B.Finish();
+    if (Params.CustomDiffuserSlot != 0xFFFFu)
+    {
+        OverrideMeshMaterialSlot(Out, Params.CustomDiffuserSlot, Palette.Resolve(StudioMaterialCode::EmissiveDiffuser));
+    }
+    return Out;
+}
+
+StudioBuiltMesh BuildCornerCycloramaSurface(
+    const CornerCycloramaParams&   Params,
+    const StudioMaterialPalette&   Palette,
+    const StudioMeshBakeTransform& Transform)
+{
+    HtmlStudioMeshBuilder B("StudioCornerCyclorama", Palette, Transform);
+    const float LeftX   = Params.LeftX;
+    const float RightX  = Params.RightX;
+    const float BackZ   = Params.BackZ;
+    const float FrontZ  = Params.FrontZ;
+    const float WallH   = Params.WallHeight;
+    const float CornerR = Params.CornerRadius;
+    const float CoveR   = Params.CoveRadius;
+    const float Thick   = Params.WallThickness;
+    constexpr float PlinthY = 0.018f;
+
+    struct PlanPt { float X; float Z; float Nx; float Nz; };
+    std::vector<PlanPt> PlanPts;
+    constexpr int SegA = 8;
+    for (int I = 0; I < SegA; ++I)
+    {
+        const float T = static_cast<float>(I) / SegA;
+        const float Z = FrontZ + (BackZ + CornerR - FrontZ) * T;
+        PlanPts.push_back({ LeftX, Z, 1.0f, 0.0f });
+    }
+    constexpr int SegB = 16;
+    const float Cx = LeftX + CornerR;
+    const float Cz = BackZ + CornerR;
+    for (int I = 0; I <= SegB; ++I)
+    {
+        const float T   = static_cast<float>(I) / SegB;
+        const float Ang = Frontier::Constants::PiFloat * (1.0f - 0.5f * T);
+        PlanPts.push_back({
+            Cx + std::cos(Ang) * CornerR,
+            Cz - std::sin(Ang) * CornerR,
+            -std::cos(Ang),
+            std::sin(Ang),
+        });
+    }
+    constexpr int SegC = 12;
+    for (int I = 1; I <= SegC; ++I)
+    {
+        const float T = static_cast<float>(I) / SegC;
+        const float X = (LeftX + CornerR) + (RightX - (LeftX + CornerR)) * T;
+        PlanPts.push_back({ X, BackZ, 0.0f, 1.0f });
+    }
+
+    struct VProfPt { float U; float Y; float Nh; float Ny; };
+    std::vector<VProfPt> VProf;
+    VProf.push_back({ 0.0f, WallH, 1.0f, 0.0f });
+    constexpr int CoveSegs = 18;
+    for (int K = 0; K <= CoveSegs; ++K)
+    {
+        const float A = (static_cast<float>(K) / CoveSegs) * (Frontier::Constants::PiFloat * 0.5f);
+        VProf.push_back({
+            CoveR * (1.0f - std::cos(A)),
+            PlinthY + CoveR * (1.0f - std::sin(A)),
+            std::cos(A),
+            std::sin(A),
+        });
+    }
+
+    const auto EvalInner = [](const PlanPt& P, const VProfPt& Vp) noexcept -> std::pair<Axis3D, Axis3D>
+    {
+        const Axis3D Pos { P.X + P.Nx * Vp.U, Vp.Y, P.Z + P.Nz * Vp.U };
+        const Axis3D Nrm = Frontier::Mathematics::NormalizeAxis({ P.Nx * Vp.Nh, Vp.Ny, P.Nz * Vp.Nh }, { 0.0f, 1.0f, 0.0f });
+        return { Pos, Nrm };
+    };
+
+    for (std::size_t I = 0u; I + 1u < PlanPts.size(); ++I)
+    {
+        const auto& P0 = PlanPts[I];
+        const auto& P1 = PlanPts[I + 1u];
+        for (std::size_t K = 0u; K + 1u < VProf.size(); ++K)
+        {
+            const auto A00 = EvalInner(P0, VProf[K]);
+            const auto A10 = EvalInner(P1, VProf[K]);
+            const auto A11 = EvalInner(P1, VProf[K + 1u]);
+            const auto A01 = EvalInner(P0, VProf[K + 1u]);
+            B.PushTri(A00.first, A10.first, A11.first, A00.second, A10.second, A11.second, StudioMaterialCode::TrackPaintWhite);
+            B.PushTri(A00.first, A11.first, A01.first, A00.second, A11.second, A01.second, StudioMaterialCode::TrackPaintWhite);
+        }
+    }
+
+    const Axis3D CornerFrontRight { RightX, PlinthY, FrontZ };
+    const Axis3D UpN { 0.0f, 1.0f, 0.0f };
+    const auto& LastVp = VProf.back();
+    constexpr int FloorRings = 5;
+    for (std::size_t I = 0u; I + 1u < PlanPts.size(); ++I)
+    {
+        const Axis3D T0 = EvalInner(PlanPts[I], LastVp).first;
+        const Axis3D T1 = EvalInner(PlanPts[I + 1u], LastVp).first;
+        for (int R = 0; R < FloorRings; ++R)
+        {
+            const float F0 = static_cast<float>(R) / FloorRings;
+            const float F1 = static_cast<float>(R + 1) / FloorRings;
+            const Axis3D Q00 { T0.X + (CornerFrontRight.X - T0.X) * F0, PlinthY, T0.Z + (CornerFrontRight.Z - T0.Z) * F0 };
+            const Axis3D Q10 { T1.X + (CornerFrontRight.X - T1.X) * F0, PlinthY, T1.Z + (CornerFrontRight.Z - T1.Z) * F0 };
+            const Axis3D Q11 { T1.X + (CornerFrontRight.X - T1.X) * F1, PlinthY, T1.Z + (CornerFrontRight.Z - T1.Z) * F1 };
+            const Axis3D Q01 { T0.X + (CornerFrontRight.X - T0.X) * F1, PlinthY, T0.Z + (CornerFrontRight.Z - T0.Z) * F1 };
+            B.PushTri(Q00, Q10, Q11, UpN, UpN, UpN, StudioMaterialCode::Cyclorama);
+            B.PushTri(Q00, Q11, Q01, UpN, UpN, UpN, StudioMaterialCode::Cyclorama);
+        }
+    }
+
+    for (std::size_t I = 0u; I + 1u < PlanPts.size(); ++I)
+    {
+        const auto& P0 = PlanPts[I];
+        const auto& P1 = PlanPts[I + 1u];
+        const Axis3D In0  { P0.X, WallH, P0.Z };
+        const Axis3D In1  { P1.X, WallH, P1.Z };
+        const Axis3D Out0 { P0.X - P0.Nx * Thick, WallH, P0.Z - P0.Nz * Thick };
+        const Axis3D Out1 { P1.X - P1.Nx * Thick, WallH, P1.Z - P1.Nz * Thick };
+        const Axis3D Bot0 { Out0.X, 0.0f, Out0.Z };
+        const Axis3D Bot1 { Out1.X, 0.0f, Out1.Z };
+        B.PushTri(In0, In1, Out1, UpN, UpN, UpN, StudioMaterialCode::TrackPaintWhite);
+        B.PushTri(In0, Out1, Out0, UpN, UpN, UpN, StudioMaterialCode::TrackPaintWhite);
+        const Axis3D On0 { -P0.Nx, 0.0f, -P0.Nz };
+        const Axis3D On1 { -P1.Nx, 0.0f, -P1.Nz };
+        B.PushTri(Out0, Out1, Bot1, On0, On1, On1, StudioMaterialCode::TrackPaintWhite);
+        B.PushTri(Out0, Bot1, Bot0, On0, On1, On0, StudioMaterialCode::TrackPaintWhite);
+    }
+
+    {
+        const auto& PL = PlanPts.front();
+        const Axis3D NFront { 0.0f, 0.0f, 1.0f };
+        const Axis3D OuterTop { PL.X - Thick, WallH, FrontZ };
+        const Axis3D OuterBot { PL.X - Thick, 0.0f,  FrontZ };
+        for (std::size_t K = 0u; K + 1u < VProf.size(); ++K)
+        {
+            const Axis3D V0 = EvalInner(PL, VProf[K]).first;
+            const Axis3D V1 = EvalInner(PL, VProf[K + 1u]).first;
+            B.PushTri(OuterBot, V0, V1, NFront, NFront, NFront, StudioMaterialCode::TrackPaintWhite);
+            if (K == 0u)
+            {
+                B.PushTri(OuterBot, OuterTop, V0, NFront, NFront, NFront, StudioMaterialCode::TrackPaintWhite);
+            }
+        }
+    }
+    {
+        const auto& PR = PlanPts.back();
+        const Axis3D NRight { 1.0f, 0.0f, 0.0f };
+        const Axis3D OuterTop { RightX, WallH, PR.Z - Thick };
+        const Axis3D OuterBot { RightX, 0.0f,  PR.Z - Thick };
+        for (std::size_t K = 0u; K + 1u < VProf.size(); ++K)
+        {
+            const Axis3D V0 = EvalInner(PR, VProf[K]).first;
+            const Axis3D V1 = EvalInner(PR, VProf[K + 1u]).first;
+            B.PushTri(OuterBot, V0, V1, NRight, NRight, NRight, StudioMaterialCode::TrackPaintWhite);
+            if (K == 0u)
+            {
+                B.PushTri(OuterBot, OuterTop, V0, NRight, NRight, NRight, StudioMaterialCode::TrackPaintWhite);
+            }
+        }
+    }
+
+    B.AddBox({ (LeftX + CoveR + RightX) * 0.5f, PlinthY * 0.5f, FrontZ }, { (RightX - (LeftX + CoveR)) * 0.5f, PlinthY * 0.5f, 0.015f }, StudioMaterialCode::TrackPaintWhite);
+    B.AddBox({ RightX, PlinthY * 0.5f, (BackZ + CoveR + FrontZ) * 0.5f }, { 0.015f, PlinthY * 0.5f, (FrontZ - (BackZ + CoveR)) * 0.5f }, StudioMaterialCode::TrackPaintWhite);
+
+    constexpr float WhW = 24.0f;
+    constexpr float WhH = 7.45f;
+    B.AddBox({   1.5f, WhH * 0.5f, -10.5f }, { WhW,   WhH * 0.5f,  0.25f }, StudioMaterialCode::CeilingRib);
+    B.AddBox({ -12.5f, WhH * 0.5f,   1.0f }, { 0.25f, WhH * 0.5f, 14.0f  }, StudioMaterialCode::CeilingRib);
+    B.AddBox({  15.5f, WhH * 0.5f,   1.0f }, { 0.25f, WhH * 0.5f, 14.0f  }, StudioMaterialCode::CeilingRib);
+
+    StudioBuiltMesh Out = B.Finish();
+    if (Params.CustomCoveSlot != 0xFFFFu)
+    {
+        OverrideMeshMaterialSlot(Out, Params.CustomCoveSlot, Palette.Resolve(StudioMaterialCode::TrackPaintWhite));
+    }
+    if (Params.CustomPadSlot != 0xFFFFu)
+    {
+        OverrideMeshMaterialSlot(Out, Params.CustomPadSlot, Palette.Resolve(StudioMaterialCode::Cyclorama));
+    }
+    else if (Params.CustomCoveSlot != 0xFFFFu)
+    {
+        OverrideMeshMaterialSlot(Out, Params.CustomCoveSlot, Palette.Resolve(StudioMaterialCode::Cyclorama));
+    }
+    return Out;
+}
+
+StudioBuiltMesh BuildIndustrialHvacCeilingSurface(
+    const IndustrialHvacCeilingParams& Params,
+    const StudioMaterialPalette&       Palette,
+    const StudioMeshBakeTransform&     Transform)
+{
+    HtmlStudioMeshBuilder B("IndustrialHvacCeiling", Palette, Transform);
+    const float W = Params.SpanWidth;
+    const float D = Params.SpanDepth;
+    const float H = Params.CeilingHeight;
+
+    B.AddBox({ 1.5f, H + 0.16f, 0.0f }, { W * 0.52f, 0.10f, D * 0.52f }, StudioMaterialCode::CeilingRib);
+    for (int Iz = -6; Iz <= 6; ++Iz)
+    {
+        const float Z = static_cast<float>(Iz) * 2.15f;
+        B.AddBox({ 1.5f, H - 0.04f, Z }, { W * 0.5f, 0.11f, 0.07f }, StudioMaterialCode::TimberBench);
+    }
+
+    std::vector<HtmlStudioMeshBuilder::PipeSpanInput> HvacWebSegs;
+    for (const float Bx : { -8.2f, -2.4f, 3.4f, 9.2f })
+    {
+        B.AddBox({ Bx, H - 0.24f, 0.0f }, { 0.09f, 0.14f, D * 0.48f }, StudioMaterialCode::DarkMetal);
+        for (int J = -5; J < 5; ++J)
+        {
+            const float Z0 = static_cast<float>(J) * 2.4f;
+            const float Z1 = static_cast<float>(J + 1) * 2.4f;
+            HvacWebSegs.push_back({ { Bx, H - 0.14f, Z0 }, { Bx, H - 0.48f, (Z0 + Z1) * 0.5f }, 0.022f });
+            HvacWebSegs.push_back({ { Bx, H - 0.48f, (Z0 + Z1) * 0.5f }, { Bx, H - 0.14f, Z1 }, 0.022f });
+        }
+        B.AddBox({ Bx, H - 0.50f, 0.0f }, { 0.06f, 0.04f, D * 0.46f }, StudioMaterialCode::DarkMetal);
+    }
+    B.AddWeldedPipeNetwork(HvacWebSegs, StudioMaterialCode::DarkMetal, 2u, 12u);
+
+    const float RectY = H - 0.88f;
+    constexpr float RectX = 1.15f;
+    for (int Seg = -5; Seg < 5; ++Seg)
+    {
+        const float Za = static_cast<float>(Seg) * 2.35f;
+        const float Zb = static_cast<float>(Seg + 1) * 2.35f;
+        const float Zm = (Za + Zb) * 0.5f;
+        B.AddBox({ RectX, RectY, Zm }, { 0.46f, 0.26f, 1.16f }, StudioMaterialCode::ChromeMetal);
+        B.AddBox({ RectX, RectY, Zb }, { 0.49f, 0.29f, 0.024f }, StudioMaterialCode::DarkMetal);
+        B.AddTube({ RectX - 0.50f, RectY - 0.28f, Zb }, { RectX - 0.50f, H, Zb }, 0.010f, 0.010f, 6u, StudioMaterialCode::DarkMetal, false);
+        B.AddTube({ RectX + 0.50f, RectY - 0.28f, Zb }, { RectX + 0.50f, H, Zb }, 0.010f, 0.010f, 6u, StudioMaterialCode::DarkMetal, false);
+        if ((Seg & 1) == 0)
+        {
+            B.AddBox({ RectX - 0.52f, RectY - 0.04f, Zm }, { 0.08f, 0.13f, 0.28f }, StudioMaterialCode::DarkMetal);
+        }
+    }
+    B.AddBox({ -3.6f, RectY + 0.04f, -1.85f }, { 4.4f, 0.22f, 0.36f }, StudioMaterialCode::ChromeMetal);
+    for (const float Fx : { -7.2f, -4.8f, -2.4f, 0.0f })
+    {
+        B.AddBox({ Fx, RectY + 0.04f, -1.85f }, { 0.024f, 0.25f, 0.39f }, StudioMaterialCode::DarkMetal);
+    }
+
+    for (const float Dx : { 3.85f, 4.75f })
+    {
+        const float Dy = H - 0.82f;
+        B.AddTube({ Dx, Dy, -11.5f }, { Dx, Dy, 11.5f }, 0.24f, 0.24f, 16u, StudioMaterialCode::ChromeMetal);
+        for (float Z = -10.0f; Z <= 10.0f; Z += 1.45f)
+        {
+            B.AddTube({ Dx, Dy, Z - 0.02f }, { Dx, Dy, Z + 0.02f }, 0.256f, 0.256f, 14u, StudioMaterialCode::DarkMetal);
+            if (std::fabs(std::fmod(Z, 2.9f)) < 0.8f)
+            {
+                B.AddTube({ Dx, Dy + 0.24f, Z }, { Dx, H, Z }, 0.009f, 0.009f, 6u, StudioMaterialCode::DarkMetal, false);
+            }
+        }
+    }
+
+    for (const auto& Panel : std::array<std::pair<float, float>, 3>{ { { -4.8f, 0.8f }, { 5.8f, -2.2f }, { -1.2f, 4.2f } } })
+    {
+        const float Lx = Panel.first;
+        const float Lz = Panel.second;
+        B.AddBox({ Lx, H - 0.62f, Lz }, { 0.28f, 0.045f, 0.95f }, StudioMaterialCode::DarkMetal);
+        B.AddTube({ Lx, H - 0.58f, Lz - 0.7f }, { Lx, H, Lz - 0.7f }, 0.008f, 0.008f, 5u, StudioMaterialCode::DarkMetal, false);
+        B.AddTube({ Lx, H - 0.58f, Lz + 0.7f }, { Lx, H, Lz + 0.7f }, 0.008f, 0.008f, 5u, StudioMaterialCode::DarkMetal, false);
+    }
+
+    StudioBuiltMesh Out = B.Finish();
+    if (Params.CustomDuctSlot != 0xFFFFu)
+    {
+        OverrideMeshMaterialSlot(Out, Params.CustomDuctSlot, Palette.Resolve(StudioMaterialCode::ChromeMetal));
+    }
+    if (Params.CustomTimberSlot != 0xFFFFu)
+    {
+        OverrideMeshMaterialSlot(Out, Params.CustomTimberSlot, Palette.Resolve(StudioMaterialCode::TimberBench));
+    }
+    return Out;
+}
+
+StudioBuiltMesh BuildEditorialHairpinDeskSurface(
+    const EditorialHairpinDeskParams& Params,
+    const StudioMaterialPalette&      Palette,
+    const StudioMeshBakeTransform&    Transform)
+{
+    HtmlStudioMeshBuilder B("EditorialHairpinDesk", Palette, Transform);
+    const float TopW  = Params.TableDepth;
+    const float TopL  = Params.TableWidth;
+    const float TopH  = Params.TableHeight;
+    constexpr float Thick = 0.016f;
+
+    B.AddBox({ 0.0f, TopH - Thick, 0.0f }, { TopW * 0.5f, Thick, TopL * 0.5f }, StudioMaterialCode::BlackFlag);
+
+    constexpr float LegR = 0.0065f;
+    const float MountY = TopH - Thick * 2.0f;
+    for (const float Sx : { -1.0f, 1.0f })
+    {
+        for (const float Sz : { -1.0f, 1.0f })
+        {
+            const float Mx = Sx * (TopW * 0.5f - 0.08f);
+            const float Mz = Sz * (TopL * 0.5f - 0.09f);
+            const float Fx = Sx * (TopW * 0.5f + 0.03f);
+            const float Fz = Sz * (TopL * 0.5f + 0.03f);
+            B.AddBox({ Mx, MountY - 0.004f, Mz }, { 0.045f, 0.004f, 0.045f }, StudioMaterialCode::DarkMetal);
+            B.AddWeldedPipeNetwork({
+                { { Mx - Sx * 0.032f, MountY - 0.006f, Mz }, { Fx, 0.010f, Fz }, LegR },
+                { { Mx, MountY - 0.006f, Mz - Sz * 0.032f }, { Fx, 0.010f, Fz }, LegR },
+            }, StudioMaterialCode::BlackFlag, 2u, 10u);
+            B.AddTube({ Fx, 0.0f, Fz }, { Fx, 0.014f, Fz }, 0.010f, 0.010f, 8u, StudioMaterialCode::RubberMat);
+        }
+    }
+
+    constexpr float LapX  = 0.04f;
+    constexpr float LapZ  = -0.06f;
+    constexpr float BaseW = 0.24f;
+    constexpr float BaseL = 0.35f;
+    B.AddBox({ LapX, TopH + 0.005f, LapZ }, { BaseW * 0.5f, 0.005f, BaseL * 0.5f }, StudioMaterialCode::DarkMetal);
+    B.AddBox({ LapX - 0.01f, TopH + 0.0105f, LapZ }, { BaseW * 0.36f, 0.001f, BaseL * 0.42f }, StudioMaterialCode::BlackFlag);
+
+    constexpr float Tilt   = 18.0f * Frontier::Constants::DegToRadFloat;
+    constexpr float HingeX = LapX + BaseW * 0.46f;
+    constexpr float LidH   = 0.23f;
+    const float SinT       = std::sin(Tilt);
+    const float CosT       = std::cos(Tilt);
+    const float LidCx      = HingeX + SinT * LidH * 0.5f;
+    const float LidCy      = TopH + 0.008f + CosT * LidH * 0.5f;
+    B.AddBox({ LidCx, LidCy, LapZ }, { 0.0035f, LidH * 0.5f, BaseL * 0.49f }, StudioMaterialCode::DarkMetal, 0.0f, 0.0f, -Tilt);
+    B.AddBox({ LidCx - 0.0042f * CosT, LidCy + 0.0042f * SinT, LapZ }, { 0.001f, LidH * 0.45f, BaseL * 0.45f }, StudioMaterialCode::TetherScreen, 0.0f, 0.0f, -Tilt);
+
+    return B.Finish();
+}
+
 //------------------------------------------------------------------------------------------------------------------------
 //                                  SOLIDARC B-REP PRODUCTION EQUIPMENT CONTAINER LOADER
 //------------------------------------------------------------------------------------------------------------------------
@@ -3338,28 +4204,41 @@ struct CachedSolidArcEquipmentEntry
     return StudioMaterialCode::DarkMetal;
 }
 
-[[nodiscard]] std::filesystem::path LocateSolidArcEquipmentPath(std::string_view ContainerFilename)
+[[nodiscard]] std::filesystem::path LocateSolidArcOrStudioKitPath(
+    std::string_view SubFolderA,
+    std::string_view SubFolderB,
+    std::string_view ContainerFilename)
 {
     std::error_code Ec {};
-#ifdef AUTOSPACE_PROJECT_ROOT_DIR
+    const auto TryRoot = [&](const std::filesystem::path& Root) -> std::filesystem::path
     {
-        const std::filesystem::path Candidate =
-            std::filesystem::path(AUTOSPACE_PROJECT_ROOT_DIR).parent_path().parent_path() /
-            "Content" / "SolidArc" / "ProductionEquipment" / std::string(ContainerFilename);
-        if (std::filesystem::exists(Candidate, Ec))
+        const std::filesystem::path CandA = Root / "Content" / SubFolderA / SubFolderB / std::string(ContainerFilename);
+        if (std::filesystem::exists(CandA, Ec))
         {
-            return Candidate;
+            return CandA;
         }
+        if (SubFolderA == "SolidArc" && SubFolderB == "ProductionEquipment")
+        {
+            const std::filesystem::path CandKit = Root / "Content" / "SolidArc" / "StudioKit" / std::string(ContainerFilename);
+            if (std::filesystem::exists(CandKit, Ec))
+            {
+                return CandKit;
+            }
+        }
+        return {};
+    };
+#ifdef AUTOSPACE_PROJECT_ROOT_DIR
+    if (const auto Found = TryRoot(std::filesystem::path(AUTOSPACE_PROJECT_ROOT_DIR).parent_path().parent_path()); !Found.empty())
+    {
+        return Found;
     }
 #endif
     std::filesystem::path Cursor = std::filesystem::current_path(Ec);
     for (int Depth = 0; Depth < 8; ++Depth)
     {
-        const std::filesystem::path Candidate =
-            Cursor / "Content" / "SolidArc" / "ProductionEquipment" / std::string(ContainerFilename);
-        if (std::filesystem::exists(Candidate, Ec))
+        if (const auto Found = TryRoot(Cursor); !Found.empty())
         {
-            return Candidate;
+            return Found;
         }
         if (!Cursor.has_parent_path() || Cursor.parent_path() == Cursor)
         {
@@ -3367,7 +4246,12 @@ struct CachedSolidArcEquipmentEntry
         }
         Cursor = Cursor.parent_path();
     }
-    return std::filesystem::path("Content") / "SolidArc" / "ProductionEquipment" / std::string(ContainerFilename);
+    return std::filesystem::path("Content") / SubFolderA / SubFolderB / std::string(ContainerFilename);
+}
+
+[[nodiscard]] std::filesystem::path LocateSolidArcEquipmentPath(std::string_view ContainerFilename)
+{
+    return LocateSolidArcOrStudioKitPath("SolidArc", "ProductionEquipment", ContainerFilename);
 }
 
 [[nodiscard]] const CachedSolidArcEquipmentEntry& RetrieveCachedSolidArcEquipment(std::string_view ContainerFilename)
@@ -3616,6 +4500,624 @@ StudioBuiltMesh ConstructSolidArcEquipmentSurface(
     }
 
     return Built;
+}
+
+namespace
+{
+
+struct GlbJsonVal
+{
+    enum class KindType { Null, Bool, Num, Str, Arr, Obj };
+    KindType                             Kind = KindType::Null;
+    double                               Num  = 0.0;
+    std::string                          Str  {};
+    std::vector<GlbJsonVal>              Arr  {};
+    std::unordered_map<std::string, GlbJsonVal> Obj {};
+
+    [[nodiscard]] const GlbJsonVal* Get(std::string_view Key) const noexcept
+    {
+        if (Kind != KindType::Obj) return nullptr;
+        const auto It = Obj.find(std::string(Key));
+        return (It != Obj.end()) ? &It->second : nullptr;
+    }
+    [[nodiscard]] int AsInt(int Fallback = -1) const noexcept
+    {
+        return (Kind == KindType::Num) ? static_cast<int>(std::llround(Num)) : Fallback;
+    }
+    [[nodiscard]] float AsFloat(float Fallback = 0.0f) const noexcept
+    {
+        return (Kind == KindType::Num) ? static_cast<float>(Num) : Fallback;
+    }
+};
+
+class GlbJsonParser
+{
+public:
+    explicit GlbJsonParser(std::string_view In) noexcept : Src(In) {}
+
+    [[nodiscard]] bool Parse(GlbJsonVal& Out)
+    {
+        SkipWs();
+        return ParseValue(Out);
+    }
+
+private:
+    std::string_view Src;
+    std::size_t      Pos = 0u;
+
+    void SkipWs() noexcept
+    {
+        while (Pos < Src.size() && (Src[Pos] == ' ' || Src[Pos] == '\t' || Src[Pos] == '\n' || Src[Pos] == '\r'))
+        {
+            ++Pos;
+        }
+    }
+
+    bool ParseString(std::string& Out)
+    {
+        if (Pos >= Src.size() || Src[Pos] != '"') return false;
+        ++Pos;
+        Out.clear();
+        while (Pos < Src.size())
+        {
+            const char C = Src[Pos++];
+            if (C == '"') return true;
+            if (C == '\\' && Pos < Src.size())
+            {
+                const char E = Src[Pos++];
+                switch (E)
+                {
+                    case '"': case '\\': case '/': Out.push_back(E); break;
+                    case 'n': Out.push_back('\n'); break;
+                    case 'r': Out.push_back('\r'); break;
+                    case 't': Out.push_back('\t'); break;
+                    default: Out.push_back(E); break;
+                }
+            }
+            else
+            {
+                Out.push_back(C);
+            }
+        }
+        return false;
+    }
+
+    bool ParseValue(GlbJsonVal& Out)
+    {
+        SkipWs();
+        if (Pos >= Src.size()) return false;
+        const char C = Src[Pos];
+        if (C == '{')
+        {
+            Out = GlbJsonVal{};
+            Out.Kind = GlbJsonVal::KindType::Obj;
+            ++Pos;
+            SkipWs();
+            if (Pos < Src.size() && Src[Pos] == '}') { ++Pos; return true; }
+            while (Pos < Src.size())
+            {
+                SkipWs();
+                std::string Key;
+                if (!ParseString(Key)) return false;
+                SkipWs();
+                if (Pos >= Src.size() || Src[Pos] != ':') return false;
+                ++Pos;
+                GlbJsonVal Val;
+                if (!ParseValue(Val)) return false;
+                Out.Obj.emplace(std::move(Key), std::move(Val));
+                SkipWs();
+                if (Pos < Src.size() && Src[Pos] == ',') { ++Pos; continue; }
+                if (Pos < Src.size() && Src[Pos] == '}') { ++Pos; return true; }
+                return false;
+            }
+            return false;
+        }
+        if (C == '[')
+        {
+            Out = GlbJsonVal{};
+            Out.Kind = GlbJsonVal::KindType::Arr;
+            ++Pos;
+            SkipWs();
+            if (Pos < Src.size() && Src[Pos] == ']') { ++Pos; return true; }
+            while (Pos < Src.size())
+            {
+                GlbJsonVal Elem;
+                if (!ParseValue(Elem)) return false;
+                Out.Arr.push_back(std::move(Elem));
+                SkipWs();
+                if (Pos < Src.size() && Src[Pos] == ',') { ++Pos; continue; }
+                if (Pos < Src.size() && Src[Pos] == ']') { ++Pos; return true; }
+                return false;
+            }
+            return false;
+        }
+        if (C == '"')
+        {
+            Out = GlbJsonVal{};
+            Out.Kind = GlbJsonVal::KindType::Str;
+            return ParseString(Out.Str);
+        }
+        if (C == 't' && Src.substr(Pos, 4) == "true")  { Pos += 4; Out.Kind = GlbJsonVal::KindType::Bool; Out.Num = 1.0; return true; }
+        if (C == 'f' && Src.substr(Pos, 5) == "false") { Pos += 5; Out.Kind = GlbJsonVal::KindType::Bool; Out.Num = 0.0; return true; }
+        if (C == 'n' && Src.substr(Pos, 4) == "null")  { Pos += 4; Out.Kind = GlbJsonVal::KindType::Null; return true; }
+        char* EndPtr = nullptr;
+        const std::string NumBuf(Src.substr(Pos, std::min<std::size_t>(48u, Src.size() - Pos)));
+        const double Val = std::strtod(NumBuf.c_str(), &EndPtr);
+        if (EndPtr == NumBuf.c_str()) return false;
+        Pos += static_cast<std::size_t>(EndPtr - NumBuf.c_str());
+        Out = GlbJsonVal{};
+        Out.Kind = GlbJsonVal::KindType::Num;
+        Out.Num  = Val;
+        return true;
+    }
+};
+
+struct GlbMat4
+{
+    std::array<float, 16u> M {{
+        1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f,
+    }};
+};
+
+[[nodiscard]] GlbMat4 MulGlbMat4(const GlbMat4& A, const GlbMat4& B) noexcept
+{
+    GlbMat4 R {};
+    for (int C = 0; C < 4; ++C)
+    {
+        for (int Row = 0; Row < 4; ++Row)
+        {
+            float Sum = 0.0f;
+            for (int K = 0; K < 4; ++K)
+            {
+                Sum += A.M[K * 4 + Row] * B.M[C * 4 + K];
+            }
+            R.M[C * 4 + Row] = Sum;
+        }
+    }
+    return R;
+}
+
+[[nodiscard]] Axis3D TransformGlbPos(const GlbMat4& T, float X, float Y, float Z) noexcept
+{
+    return {
+        T.M[0] * X + T.M[4] * Y + T.M[8]  * Z + T.M[12],
+        T.M[1] * X + T.M[5] * Y + T.M[9]  * Z + T.M[13],
+        T.M[2] * X + T.M[6] * Y + T.M[10] * Z + T.M[14],
+    };
+}
+
+[[nodiscard]] Axis3D TransformGlbNormal(const GlbMat4& T, float X, float Y, float Z) noexcept
+{
+    return Frontier::Mathematics::NormalizeAxis(
+        {
+            T.M[0] * X + T.M[4] * Y + T.M[8]  * Z,
+            T.M[1] * X + T.M[5] * Y + T.M[9]  * Z,
+            T.M[2] * X + T.M[6] * Y + T.M[10] * Z,
+        },
+        { 0.0f, 1.0f, 0.0f });
+}
+
+[[nodiscard]] StudioMaterialCode MapStudioKitMaterialName(std::string_view Name) noexcept
+{
+    if (Name.find("Emissive") != std::string_view::npos || Name.find("Lamp") != std::string_view::npos)
+        return StudioMaterialCode::EmissiveDiffuser;
+    if (Name.find("Display") != std::string_view::npos || Name.find("Screen") != std::string_view::npos ||
+        Name.find("Monitor") != std::string_view::npos || Name.find("Oled") != std::string_view::npos)
+        return StudioMaterialCode::TetherScreen;
+    if (Name.find("Tally") != std::string_view::npos || Name.find("Tail") != std::string_view::npos)
+        return StudioMaterialCode::VehicleTaillightOptic;
+    if (Name.find("BlackFabric") != std::string_view::npos || Name.find("Duvetyne") != std::string_view::npos ||
+        Name.find("Flag") != std::string_view::npos)
+        return StudioMaterialCode::BlackFlag;
+    if (Name.find("Rubber") != std::string_view::npos || Name.find("Tire") != std::string_view::npos ||
+        Name.find("Tyre") != std::string_view::npos || Name.find("Cable") != std::string_view::npos ||
+        Name.find("Jacket") != std::string_view::npos)
+        return StudioMaterialCode::RubberMat;
+    if (Name.find("SilverBounce") != std::string_view::npos)
+        return StudioMaterialCode::UmbrellaSilver;
+    if (Name.find("PowderCoatWhite") != std::string_view::npos || Name.find("DiffusionSilk") != std::string_view::npos ||
+        Name.find("BounceBoard") != std::string_view::npos || Name.find("Polystyrene") != std::string_view::npos ||
+        Name.find("Foam") != std::string_view::npos ||
+        Name.find("White") != std::string_view::npos || Name.find("Silk") != std::string_view::npos)
+        return StudioMaterialCode::TrackPaintWhite;
+    if (Name.find("Glass") != std::string_view::npos || Name.find("Optic") != std::string_view::npos ||
+        Name.find("Fresnel") != std::string_view::npos)
+        return StudioMaterialCode::VehicleGlass;
+    if (Name.find("Blue") != std::string_view::npos)
+        return StudioMaterialCode::StadiumSkyBlue;
+    if (Name.find("Red") != std::string_view::npos || Name.find("Orange") != std::string_view::npos)
+        return StudioMaterialCode::CherryRedTool;
+    if (Name.find("Yellow") != std::string_view::npos)
+        return StudioMaterialCode::SafetyYellow;
+    if (Name.find("Green") != std::string_view::npos)
+        return StudioMaterialCode::TrackGrass;
+    if (Name.find("Timber") != std::string_view::npos || Name.find("Wood") != std::string_view::npos ||
+        Name.find("Oak") != std::string_view::npos || Name.find("Birch") != std::string_view::npos)
+        return StudioMaterialCode::TimberBench;
+    if (Name.find("Aluminium") != std::string_view::npos || Name.find("Steel") != std::string_view::npos ||
+        Name.find("Chrome") != std::string_view::npos || Name.find("Brass") != std::string_view::npos ||
+        Name.find("Alloy") != std::string_view::npos || Name.find("Galvanized") != std::string_view::npos ||
+        Name.find("Stainless") != std::string_view::npos || Name.find("Zinc") != std::string_view::npos)
+        return StudioMaterialCode::ChromeMetal;
+    if (Name.find("Grey") != std::string_view::npos || Name.find("Gray") != std::string_view::npos)
+        return StudioMaterialCode::FanHousing;
+    return StudioMaterialCode::DarkMetal;
+}
+
+struct CachedStudioKitTri
+{
+    Axis3D             Pa, Pb, Pc;
+    Axis3D             Na, Nb, Nc;
+    StudioMaterialCode Mat = StudioMaterialCode::DarkMetal;
+};
+
+struct CachedStudioKitGlb
+{
+    std::vector<CachedStudioKitTri> Triangles {};
+    bool                            Valid = false;
+};
+
+[[nodiscard]] const CachedStudioKitGlb& RetrieveCachedStudioKitGlb(std::string_view GlbFilename)
+{
+    static std::mutex CacheMutex {};
+    static std::unordered_map<std::string, CachedStudioKitGlb> Cache {};
+
+    std::lock_guard<std::mutex> Lock(CacheMutex);
+    const std::string Key(GlbFilename);
+    if (const auto It = Cache.find(Key); It != Cache.end())
+    {
+        return It->second;
+    }
+
+    CachedStudioKitGlb Out {};
+    const std::filesystem::path Path = LocateSolidArcOrStudioKitPath("Geometry", "StudioKit", GlbFilename);
+    std::ifstream In(Path, std::ios::binary | std::ios::ate);
+    if (In)
+    {
+        const std::streamsize Size = In.tellg();
+        if (Size >= 20)
+        {
+            std::vector<uint8_t> Bytes(static_cast<std::size_t>(Size));
+            In.seekg(0, std::ios::beg);
+            if (In.read(reinterpret_cast<char*>(Bytes.data()), Size))
+            {
+                const auto ReadU32 = [&](std::size_t Off) noexcept -> uint32_t
+                {
+                    return static_cast<uint32_t>(Bytes[Off]) |
+                           (static_cast<uint32_t>(Bytes[Off + 1u]) << 8u) |
+                           (static_cast<uint32_t>(Bytes[Off + 2u]) << 16u) |
+                           (static_cast<uint32_t>(Bytes[Off + 3u]) << 24u);
+                };
+                if (ReadU32(0u) == 0x46546C67u && ReadU32(4u) == 2u)
+                {
+                    std::string_view JsonView {};
+                    const uint8_t*   BinPtr = nullptr;
+                    std::size_t      BinLen = 0u;
+                    std::size_t      Cursor = 12u;
+                    while (Cursor + 8u <= Bytes.size())
+                    {
+                        const uint32_t ChunkLen  = ReadU32(Cursor);
+                        const uint32_t ChunkType = ReadU32(Cursor + 4u);
+                        Cursor += 8u;
+                        if (Cursor + ChunkLen > Bytes.size()) break;
+                        if (ChunkType == 0x4E4F534Au)
+                        {
+                            JsonView = std::string_view(reinterpret_cast<const char*>(Bytes.data() + Cursor), ChunkLen);
+                        }
+                        else if (ChunkType == 0x004E4942u)
+                        {
+                            BinPtr = Bytes.data() + Cursor;
+                            BinLen = ChunkLen;
+                        }
+                        Cursor += ChunkLen;
+                    }
+
+                    GlbJsonVal Root {};
+                    GlbJsonParser Parser(JsonView);
+                    if (!JsonView.empty() && BinPtr != nullptr && Parser.Parse(Root))
+                    {
+                        const auto* ViewsArr = Root.Get("bufferViews");
+                        const auto* AccArr   = Root.Get("accessors");
+                        const auto* MatsArr  = Root.Get("materials");
+                        const auto* MeshArr  = Root.Get("meshes");
+                        const auto* NodeArr  = Root.Get("nodes");
+                        const auto* SceneArr = Root.Get("scenes");
+
+                        std::vector<StudioMaterialCode> MatCodes {};
+                        if (MatsArr && MatsArr->Kind == GlbJsonVal::KindType::Arr)
+                        {
+                            MatCodes.reserve(MatsArr->Arr.size());
+                            for (const auto& M : MatsArr->Arr)
+                            {
+                                const auto* NameV = M.Get("name");
+                                MatCodes.push_back(MapStudioKitMaterialName(NameV ? NameV->Str : std::string_view{}));
+                            }
+                        }
+
+                        const auto ReadAccessorInfo = [&](int AccIdx, const uint8_t*& OutPtr, std::size_t& OutStride, int& OutCount, int& OutCompType) -> bool
+                        {
+                            if (!AccArr || !ViewsArr || AccIdx < 0 || static_cast<std::size_t>(AccIdx) >= AccArr->Arr.size()) return false;
+                            const auto& Acc = AccArr->Arr[static_cast<std::size_t>(AccIdx)];
+                            const int ViewIdx = Acc.Get("bufferView") ? Acc.Get("bufferView")->AsInt(-1) : -1;
+                            if (ViewIdx < 0 || static_cast<std::size_t>(ViewIdx) >= ViewsArr->Arr.size()) return false;
+                            const auto& View = ViewsArr->Arr[static_cast<std::size_t>(ViewIdx)];
+                            const std::size_t ViewOff = static_cast<std::size_t>(std::max(0, View.Get("byteOffset") ? View.Get("byteOffset")->AsInt(0) : 0));
+                            const std::size_t AccOff  = static_cast<std::size_t>(std::max(0, Acc.Get("byteOffset")  ? Acc.Get("byteOffset")->AsInt(0)  : 0));
+                            OutCount    = Acc.Get("count") ? Acc.Get("count")->AsInt(0) : 0;
+                            OutCompType = Acc.Get("componentType") ? Acc.Get("componentType")->AsInt(0) : 0;
+                            const int Stride = View.Get("byteStride") ? View.Get("byteStride")->AsInt(0) : 0;
+                            const std::string TypeStr = Acc.Get("type") ? Acc.Get("type")->Str : std::string{};
+                            const std::size_t CompSize = (OutCompType == 5126 || OutCompType == 5125) ? 4u : (OutCompType == 5123 ? 2u : 1u);
+                            const std::size_t ElemCount = (TypeStr == "VEC3") ? 3u : (TypeStr == "VEC2" ? 2u : 1u);
+                            OutStride = (Stride > 0) ? static_cast<std::size_t>(Stride) : (CompSize * ElemCount);
+                            if (ViewOff + AccOff >= BinLen || OutCount <= 0) return false;
+                            OutPtr = BinPtr + ViewOff + AccOff;
+                            return (ViewOff + AccOff + static_cast<std::size_t>(OutCount - 1) * OutStride + CompSize * ElemCount) <= BinLen;
+                        };
+
+                        const auto NodeLocalMatrix = [](const GlbJsonVal& Node) noexcept -> GlbMat4
+                        {
+                            GlbMat4 Mat {};
+                            if (const auto* Mv = Node.Get("matrix"); Mv && Mv->Arr.size() == 16u)
+                            {
+                                for (std::size_t I = 0u; I < 16u; ++I) Mat.M[I] = Mv->Arr[I].AsFloat();
+                                return Mat;
+                            }
+                            float Qx = 0.0f, Qy = 0.0f, Qz = 0.0f, Qw = 1.0f;
+                            if (const auto* Rv = Node.Get("rotation"); Rv && Rv->Arr.size() == 4u)
+                            {
+                                Qx = Rv->Arr[0].AsFloat(); Qy = Rv->Arr[1].AsFloat();
+                                Qz = Rv->Arr[2].AsFloat(); Qw = Rv->Arr[3].AsFloat();
+                            }
+                            float Sx = 1.0f, Sy = 1.0f, Sz = 1.0f;
+                            if (const auto* Sv = Node.Get("scale"); Sv && Sv->Arr.size() == 3u)
+                            {
+                                Sx = Sv->Arr[0].AsFloat(1.0f); Sy = Sv->Arr[1].AsFloat(1.0f); Sz = Sv->Arr[2].AsFloat(1.0f);
+                            }
+                            const float X2 = Qx + Qx, Y2 = Qy + Qy, Z2 = Qz + Qz;
+                            const float Xx = Qx * X2, Xy = Qx * Y2, Xz = Qx * Z2;
+                            const float Yy = Qy * Y2, Yz = Qy * Z2, Zz = Qz * Z2;
+                            const float Wx = Qw * X2, Wy = Qw * Y2, Wz = Qw * Z2;
+                            Mat.M[0] = (1.0f - (Yy + Zz)) * Sx; Mat.M[1] = (Xy + Wz) * Sx;          Mat.M[2]  = (Xz - Wy) * Sx;
+                            Mat.M[4] = (Xy - Wz) * Sy;          Mat.M[5] = (1.0f - (Xx + Zz)) * Sy; Mat.M[6]  = (Yz + Wx) * Sy;
+                            Mat.M[8] = (Xz + Wy) * Sz;          Mat.M[9] = (Yz - Wx) * Sz;          Mat.M[10] = (1.0f - (Xx + Yy)) * Sz;
+                            if (const auto* Tv = Node.Get("translation"); Tv && Tv->Arr.size() == 3u)
+                            {
+                                Mat.M[12] = Tv->Arr[0].AsFloat(); Mat.M[13] = Tv->Arr[1].AsFloat(); Mat.M[14] = Tv->Arr[2].AsFloat();
+                            }
+                            return Mat;
+                        };
+
+                        const auto EmitMesh = [&](int MeshIdx, const GlbMat4& WorldMat)
+                        {
+                            if (!MeshArr || MeshIdx < 0 || static_cast<std::size_t>(MeshIdx) >= MeshArr->Arr.size()) return;
+                            const auto* Prims = MeshArr->Arr[static_cast<std::size_t>(MeshIdx)].Get("primitives");
+                            if (!Prims || Prims->Kind != GlbJsonVal::KindType::Arr) return;
+                            for (const auto& Prim : Prims->Arr)
+                            {
+                                const auto* Attrs = Prim.Get("attributes");
+                                if (!Attrs) continue;
+                                const int PosAcc = Attrs->Get("POSITION") ? Attrs->Get("POSITION")->AsInt(-1) : -1;
+                                const int NrmAcc = Attrs->Get("NORMAL")   ? Attrs->Get("NORMAL")->AsInt(-1)   : -1;
+                                const int IndAcc = Prim.Get("indices")    ? Prim.Get("indices")->AsInt(-1)    : -1;
+                                const int MatIdx = Prim.Get("material")   ? Prim.Get("material")->AsInt(-1)   : -1;
+                                const StudioMaterialCode MatCode = (MatIdx >= 0 && static_cast<std::size_t>(MatIdx) < MatCodes.size())
+                                    ? MatCodes[static_cast<std::size_t>(MatIdx)]
+                                    : StudioMaterialCode::DarkMetal;
+
+                                const uint8_t* PosPtr = nullptr; std::size_t PosStride = 0u; int PosCount = 0; int PosType = 0;
+                                if (!ReadAccessorInfo(PosAcc, PosPtr, PosStride, PosCount, PosType) || PosType != 5126) continue;
+                                const uint8_t* NrmPtr = nullptr; std::size_t NrmStride = 0u; int NrmCount = 0; int NrmType = 0;
+                                const bool HasNrm = ReadAccessorInfo(NrmAcc, NrmPtr, NrmStride, NrmCount, NrmType) && NrmType == 5126 && NrmCount == PosCount;
+
+                                const auto ReadVec3 = [](const uint8_t* P, std::size_t Stride, int Idx) noexcept -> std::array<float, 3u>
+                                {
+                                    float V[3]{};
+                                    std::memcpy(V, P + static_cast<std::size_t>(Idx) * Stride, sizeof(V));
+                                    return { V[0], V[1], V[2] };
+                                };
+                                const auto EmitTriIndices = [&](int I0, int I1, int I2)
+                                {
+                                    if (I0 < 0 || I1 < 0 || I2 < 0 || I0 >= PosCount || I1 >= PosCount || I2 >= PosCount) return;
+                                    const auto P0 = ReadVec3(PosPtr, PosStride, I0);
+                                    const auto P1 = ReadVec3(PosPtr, PosStride, I1);
+                                    const auto P2 = ReadVec3(PosPtr, PosStride, I2);
+                                    const Axis3D G0 = TransformGlbPos(WorldMat, P0[0], P0[1], P0[2]);
+                                    const Axis3D G1 = TransformGlbPos(WorldMat, P1[0], P1[1], P1[2]);
+                                    const Axis3D G2 = TransformGlbPos(WorldMat, P2[0], P2[1], P2[2]);
+                                    // Rotate StudioKit (+X optical fwd, +Y up, +Z right) by -90 deg around +Y into HtmlYUp (+Z optical fwd, +Y up, -X right)
+                                    const Axis3D H0 { -G0.Z, G0.Y, G0.X };
+                                    const Axis3D H1 { -G1.Z, G1.Y, G1.X };
+                                    const Axis3D H2 { -G2.Z, G2.Y, G2.X };
+                                    const Axis3D FaceN = Frontier::Mathematics::NormalizeAxis(
+                                        Frontier::Mathematics::EvaluateCross(H1 - H0, H2 - H0), { 0.0f, 1.0f, 0.0f });
+                                    Axis3D N0 = FaceN, N1 = FaceN, N2 = FaceN;
+                                    if (HasNrm)
+                                    {
+                                        const auto Raw0 = ReadVec3(NrmPtr, NrmStride, I0);
+                                        const auto Raw1 = ReadVec3(NrmPtr, NrmStride, I1);
+                                        const auto Raw2 = ReadVec3(NrmPtr, NrmStride, I2);
+                                        const Axis3D W0 = TransformGlbNormal(WorldMat, Raw0[0], Raw0[1], Raw0[2]);
+                                        const Axis3D W1 = TransformGlbNormal(WorldMat, Raw1[0], Raw1[1], Raw1[2]);
+                                        const Axis3D W2 = TransformGlbNormal(WorldMat, Raw2[0], Raw2[1], Raw2[2]);
+                                        N0 = { -W0.Z, W0.Y, W0.X };
+                                        N1 = { -W1.Z, W1.Y, W1.X };
+                                        N2 = { -W2.Z, W2.Y, W2.X };
+                                    }
+                                    Out.Triangles.push_back({ H0, H1, H2, N0, N1, N2, MatCode });
+                                };
+
+                                if (IndAcc >= 0)
+                                {
+                                    const uint8_t* IndPtr = nullptr; std::size_t IndStride = 0u; int IndCount = 0; int IndType = 0;
+                                    if (!ReadAccessorInfo(IndAcc, IndPtr, IndStride, IndCount, IndType)) continue;
+                                    const auto ReadIdx = [&](int K) noexcept -> int
+                                    {
+                                        const uint8_t* P = IndPtr + static_cast<std::size_t>(K) * IndStride;
+                                        if (IndType == 5123) { uint16_t V = 0; std::memcpy(&V, P, 2); return static_cast<int>(V); }
+                                        if (IndType == 5125) { uint32_t V = 0; std::memcpy(&V, P, 4); return static_cast<int>(V); }
+                                        return static_cast<int>(*P);
+                                    };
+                                    for (int K = 0; K + 2 < IndCount; K += 3)
+                                    {
+                                        EmitTriIndices(ReadIdx(K), ReadIdx(K + 1), ReadIdx(K + 2));
+                                    }
+                                }
+                                else
+                                {
+                                    for (int K = 0; K + 2 < PosCount; K += 3)
+                                    {
+                                        EmitTriIndices(K, K + 1, K + 2);
+                                    }
+                                }
+                            }
+                        };
+
+                        auto WalkNode = [&](auto&& Self, int NodeIdx, const GlbMat4& ParentMat) -> void
+                        {
+                            if (!NodeArr || NodeIdx < 0 || static_cast<std::size_t>(NodeIdx) >= NodeArr->Arr.size()) return;
+                            const auto& Node = NodeArr->Arr[static_cast<std::size_t>(NodeIdx)];
+                            const GlbMat4 Local = NodeLocalMatrix(Node);
+                            const GlbMat4 World = MulGlbMat4(ParentMat, Local);
+                            if (const auto* MeshV = Node.Get("mesh"))
+                            {
+                                EmitMesh(MeshV->AsInt(-1), World);
+                            }
+                            if (const auto* Kids = Node.Get("children"); Kids && Kids->Kind == GlbJsonVal::KindType::Arr)
+                            {
+                                for (const auto& Child : Kids->Arr)
+                                {
+                                    Self(Self, Child.AsInt(-1), World);
+                                }
+                            }
+                        };
+
+                        if (NodeArr && NodeArr->Kind == GlbJsonVal::KindType::Arr)
+                        {
+                            const int DefScene = Root.Get("scene") ? Root.Get("scene")->AsInt(0) : 0;
+                            if (SceneArr && DefScene >= 0 && static_cast<std::size_t>(DefScene) < SceneArr->Arr.size())
+                            {
+                                if (const auto* Roots = SceneArr->Arr[static_cast<std::size_t>(DefScene)].Get("nodes");
+                                    Roots && Roots->Kind == GlbJsonVal::KindType::Arr)
+                                {
+                                    for (const auto& Rn : Roots->Arr)
+                                    {
+                                        WalkNode(WalkNode, Rn.AsInt(-1), GlbMat4{});
+                                    }
+                                }
+                            }
+                            else if (!NodeArr->Arr.empty())
+                            {
+                                WalkNode(WalkNode, 0, GlbMat4{});
+                            }
+                        }
+                        Out.Valid = !Out.Triangles.empty();
+                    }
+                }
+            }
+        }
+    }
+
+    auto [Inserted, _] = Cache.emplace(Key, std::move(Out));
+    return Inserted->second;
+}
+
+} // namespace
+
+StudioBuiltMesh ConstructStudioKitSurface(
+    std::string_view               GlbFilename,
+    const StudioMaterialPalette&   Palette,
+    const StudioMeshBakeTransform& Transform,
+    std::string_view               MeshTitle)
+{
+    const CachedStudioKitGlb& Cached = RetrieveCachedStudioKitGlb(GlbFilename);
+    const std::string Title = MeshTitle.empty()
+        ? ("StudioKit_" + std::string(GlbFilename))
+        : std::string(MeshTitle);
+    HtmlStudioMeshBuilder Builder(Title, Palette, Transform);
+    if (Cached.Valid)
+    {
+        for (const auto& Tri : Cached.Triangles)
+        {
+            Builder.PushTri(Tri.Pa, Tri.Pb, Tri.Pc, Tri.Na, Tri.Nb, Tri.Nc, Tri.Mat);
+        }
+    }
+    return Builder.Finish();
+}
+
+StudioBuiltMesh MergeStudioBuiltMeshParts(
+    std::vector<StudioBuiltMeshPart> Parts,
+    std::string_view                 MeshTitle)
+{
+    StudioBuiltMesh Merged {};
+    Merged.Network.NetworkTitle = std::string(MeshTitle);
+    for (const auto& Part : Parts)
+    {
+        const auto& Src = Part.Mesh.Network;
+        if (Src.Vertices.empty() || Src.Faces.empty())
+        {
+            continue;
+        }
+        const uint32_t BaseV = static_cast<uint32_t>(Merged.Network.Vertices.size());
+        const uint32_t BaseE = static_cast<uint32_t>(Merged.Network.Edges.size());
+        const uint32_t BaseF = static_cast<uint32_t>(Merged.Network.Faces.size());
+
+        Merged.Network.Vertices.reserve(BaseV + Src.Vertices.size());
+        for (auto V : Src.Vertices)
+        {
+            V.Axes = V.Axes + Part.LocalOffsetWorldZUp;
+            if (V.OutgoingEdgeIndex != Frontier::GeometrySpace::InvalidNetworkIndex)
+            {
+                V.OutgoingEdgeIndex += BaseE;
+            }
+            Merged.Network.Vertices.push_back(V);
+        }
+
+        Merged.Network.Edges.reserve(BaseE + Src.Edges.size());
+        for (auto E : Src.Edges)
+        {
+            if (E.OriginVertexIndex != Frontier::GeometrySpace::InvalidNetworkIndex)
+            {
+                E.OriginVertexIndex += BaseV;
+            }
+            if (E.OppositeEdgeIndex != Frontier::GeometrySpace::InvalidNetworkIndex)
+            {
+                E.OppositeEdgeIndex += BaseE;
+            }
+            if (E.NextEdgeIndex != Frontier::GeometrySpace::InvalidNetworkIndex)
+            {
+                E.NextEdgeIndex += BaseE;
+            }
+            if (E.PreviousEdgeIndex != Frontier::GeometrySpace::InvalidNetworkIndex)
+            {
+                E.PreviousEdgeIndex += BaseE;
+            }
+            if (E.EnclosingFaceIndex != Frontier::GeometrySpace::InvalidNetworkIndex)
+            {
+                E.EnclosingFaceIndex += BaseF;
+            }
+            Merged.Network.Edges.push_back(E);
+        }
+
+        Merged.Network.Faces.reserve(BaseF + Src.Faces.size());
+        for (auto F : Src.Faces)
+        {
+            if (F.BoundaryLoopEdgeIndex != Frontier::GeometrySpace::InvalidNetworkIndex)
+            {
+                F.BoundaryLoopEdgeIndex += BaseE;
+            }
+            Merged.Network.Faces.push_back(F);
+        }
+
+        Merged.AuthoredCornerNormals.insert(
+            Merged.AuthoredCornerNormals.end(),
+            Part.Mesh.AuthoredCornerNormals.begin(),
+            Part.Mesh.AuthoredCornerNormals.end());
+    }
+    return Merged;
 }
 
 } // namespace AutoSpace

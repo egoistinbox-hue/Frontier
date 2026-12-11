@@ -21,10 +21,13 @@ namespace AutoSpace
 
 enum class StudioLobbyId : uint8_t
 {
-    StudioLobby1Cyclorama      = 1u, // [-] - Lobby 1 · Cyclorama (photographic infinity cove, 3 vehicles, 5 lighting rigs)
-    StudioLobby2ForestStage    = 2u, // [-] - Lobby 2 · Forest Stage (LED backdrop, 4 vehicles, wind fan + engine dust, rocks/plants left blank)
-    StudioLobby3RacingGarage   = 3u, // [-] - Lobby 3 · Racing Garage (3D track & grandstands, pit garage, car lift, tools, dust)
-    StudioLobby4TrainingGround = 4u, // [-] - Lobby 4 · Training Ground (flat proving plane, interactive driving physics)
+    StudioLobby1Cyclorama          = 1u, // [-] - Classic 1 · Cyclorama (photographic infinity cove, 3 vehicles, 5 lighting rigs)
+    StudioLobby2ForestStage        = 2u, // [-] - Classic 2 · Forest Stage (LED backdrop, wind fans, fog machine, volumetric fog/wind/particles; botanical/rock blank)
+    StudioLobby3RacingGarage       = 3u, // [-] - Classic 3 · Racing Garage (3D track & grandstands, pit garage, flush mezzanine, car lift, tools, dust)
+    StudioLobby4TrainingGround     = 4u, // [-] - Lobby 4 · Training Ground (flat proving plane, interactive driving physics)
+    StudioLobby5EditorialBts       = 5u, // [-] - Studio 1 · Editorial BTS Cyclorama (dark charcoal concrete, semi-gloss white pad, 8.8x4.2m silk, hairpin table)
+    StudioLobby6SymmetricalBounceHmi = 6u, // [-] - Studio 2 · Symmetrical Bounce HMI (pure white 3-wall cove & ceiling, 33-deg bounce flats, twin Arri HMIs)
+    StudioLobby7WarehouseCornerCove = 7u, // [-] - Studio 3 · Warehouse HVAC Corner Cove (freestanding L-corner cove, exposed timber trusses & galvanized HVAC)
 };
 
 //------------------------------------------------------------------------------------------------------------------------

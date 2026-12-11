@@ -17,19 +17,44 @@
 @group(0) @binding(12) var outFilteredDiff  : texture_storage_2d<rgba16float, write>;
 @group(0) @binding(13) var outFilteredSpec  : texture_storage_2d<rgba16float, write>;
 
-fn ComputePrevWorldPos(worldPos: vec3f, instanceIdx: u32) -> vec3f {
+fn ComputePrevWorldPos(worldPos: vec3f, instanceIdx: u32, matFlags: u32) -> vec3f {
+  if (IsMaritimeEnv() && (matFlags & (MAT_FLAG_OCEAN_WATER | MAT_FLAG_SKYDOME)) == 0u) {
+    let currPose = uFrame.Cascade0Min.xyz;
+    let prevPose = uFrame.Cascade1Min.xyz;
+    var localP = ShipWorldToLocalPos(worldPos, currPose.x, currPose.y, currPose.z);
+    if (instanceIdx != 0u) {
+      let inst = LoadInstanceRecord(instanceIdx);
+      if (inst.isAnimated > 0.5) {
+        return vec3f(1e5);
+      }
+      let localObj = WorldPointToObject(localP, inst);
+      let prevCos = cos(inst.prevYaw);
+      let prevSin = sin(inst.prevYaw);
+      let pwx = inst.prevTrans.x + (localObj.x * prevCos + localObj.z * prevSin) * inst.scale;
+      let pwy = inst.prevTrans.y + localObj.y * inst.scale;
+      let pwz = inst.prevTrans.z + (-localObj.x * prevSin + localObj.z * prevCos) * inst.scale;
+      localP = vec3f(pwx, pwy, pwz);
+    }
+    return ShipLocalToWorldPos(localP, prevPose.x, prevPose.y, prevPose.z);
+  }
   if (instanceIdx == 0u) {
     return worldPos;
   }
   let inst = LoadInstanceRecord(instanceIdx);
-  let d = worldPos - inst.translation;
-  let lx =  d.x * inst.cosYaw - d.z * inst.sinYaw;
-  let lz =  d.x * inst.sinYaw + d.z * inst.cosYaw;
+  if (inst.isAnimated > 0.5) {
+    return vec3f(1e5);
+  }
+  // If stationary tilted vehicle or prop (prevTrans == translation & rotRow1.y != 1.0), worldPos is unchanged
+  let dTrans = length(inst.prevTrans - inst.translation);
+  if (dTrans < 1e-5 && abs(inst.rotRow1.y - 1.0) > 1e-4) {
+    return worldPos;
+  }
+  let localObj = WorldPointToObject(worldPos, inst);
   let prevCos = cos(inst.prevYaw);
   let prevSin = sin(inst.prevYaw);
-  let pwx = inst.prevTrans.x + lx * prevCos + lz * prevSin;
-  let pwy = inst.prevTrans.y + d.y;
-  let pwz = inst.prevTrans.z - lx * prevSin + lz * prevCos;
+  let pwx = inst.prevTrans.x + (localObj.x * prevCos + localObj.z * prevSin) * inst.scale;
+  let pwy = inst.prevTrans.y + localObj.y * inst.scale;
+  let pwz = inst.prevTrans.z + (-localObj.x * prevSin + localObj.z * prevCos) * inst.scale;
   return vec3f(pwx, pwy, pwz);
 }
 
@@ -52,7 +77,9 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
   let geomData = textureLoad(tGBufGeomNorm, px, 0);
   let worldPos = posMat.xyz;
   let metaWord = bitcast<u32>(posMat.w);
+  let matSlot  = metaWord & 0xffffu;
   let instIdx  = metaWord >> 16u;
+  let matFlags = LoadMaterial(matSlot).flags;
   let shadeN   = normalize(normDep.xyz);
   let geomN    = normalize(geomData.xyz);
   let rough    = geomData.w;
@@ -162,7 +189,7 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
   var histAge   : f32 = 1.0;
 
   if (uFrame.Cascade0InvCell.w > 0.5) {
-    let prevWorld = ComputePrevWorldPos(worldPos, instIdx);
+    let prevWorld = ComputePrevWorldPos(worldPos, instIdx, matFlags);
     let prevClip  = uFrame.PrevViewProj * vec4f(prevWorld, 1.0);
     if (prevClip.w > 1e-4) {
       let prevNdc = prevClip.xyz / prevClip.w;

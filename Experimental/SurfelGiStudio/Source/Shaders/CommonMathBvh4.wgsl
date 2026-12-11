@@ -18,6 +18,7 @@ const MAT_FLAG_THIN_GLASS  : u32 = 1u;
 const MAT_FLAG_EMISSIVE    : u32 = 2u;
 const MAT_FLAG_SKYDOME     : u32 = 4u;
 const MAT_FLAG_OCEAN_WATER : u32 = 8u;
+const MAT_FLAG_FOREST_LED  : u32 = 16u;
 
 const MARITIME_OCEAN_Y : f32   = -13.5;
 const MARITIME_SUN_DIR : vec3f = vec3f(-0.624695, 0.341882, -0.702081);
@@ -145,11 +146,51 @@ fn MaritimeFbm4(pIn: vec2f) -> f32 {
   return acc;
 }
 
+fn IsMaritimeEnv() -> bool {
+  return (u32(uFrame.SkyGroundAndFlags.w + 0.5) & 8u) != 0u;
+}
+
+fn IsForestStageEnv() -> bool {
+  return (u32(uFrame.SkyGroundAndFlags.w + 0.5) & 16u) != 0u;
+}
+
+fn IsForestGladeVariant() -> bool {
+  return (u32(uFrame.SkyGroundAndFlags.w + 0.5) & 32u) != 0u;
+}
+
+fn ShipRotateLocalToWorld(v: vec3f, pitch: f32, roll: f32) -> vec3f {
+  let cr = cos(roll);  let sr = sin(roll);
+  let cp = cos(pitch); let sp = sin(pitch);
+  let x1 = v.x * cr - v.y * sr;
+  let y1 = v.x * sr + v.y * cr;
+  let y2 = y1 * cp - v.z * sp;
+  let z2 = y1 * sp + v.z * cp;
+  return vec3f(x1, y2, z2);
+}
+
+fn ShipRotateWorldToLocal(v: vec3f, pitch: f32, roll: f32) -> vec3f {
+  let cr = cos(roll);  let sr = sin(roll);
+  let cp = cos(pitch); let sp = sin(pitch);
+  let y1 =  v.y * cp + v.z * sp;
+  let z1 = -v.y * sp + v.z * cp;
+  let x2 =  v.x * cr + y1 * sr;
+  let y2 = -v.x * sr + y1 * cr;
+  return vec3f(x2, y2, z1);
+}
+
+fn ShipLocalToWorldPos(p: vec3f, heave: f32, pitch: f32, roll: f32) -> vec3f {
+  return ShipRotateLocalToWorld(p, pitch, roll) + vec3f(0.0, heave, 0.0);
+}
+
+fn ShipWorldToLocalPos(p: vec3f, heave: f32, pitch: f32, roll: f32) -> vec3f {
+  return ShipRotateWorldToLocal(p - vec3f(0.0, heave, 0.0), pitch, roll);
+}
+
 fn CarrierWaterlineHalfBeamWgsl(z: f32) -> f32 {
-  let u = clamp((z + 98.5) / 200.5, 0.0, 1.0);
-  let bowGrow = pow(sin(min(1.0, u / 0.38) * (PI * 0.5)), 0.82);
-  let sternTaper = 1.0 - 0.19 * smoothstep(0.76, 1.0, u);
-  return 0.55 + 16.25 * bowGrow * sternTaper;
+  let u = clamp((z + 102.0) / 206.0, 0.0, 1.0);
+  let bowGrow = pow(sin(min(1.0, u / 0.36) * (PI * 0.5)), 0.80);
+  let sternTaper = 1.0 - 0.175 * smoothstep(0.74, 1.0, u);
+  return 0.42 + 16.78 * bowGrow * sternTaper;
 }
 
 struct MaritimeOceanState {
@@ -160,124 +201,181 @@ struct MaritimeOceanState {
   distRough : f32,
 };
 
+// Evaluates 3D Gerstner trochoidal surface displacement (dx, dy, dz, crestHeight) driven by live wind + swell
+fn ComputeOceanWaveDisplacement(xz: vec2f, time: f32, camDist: f32) -> vec4f {
+  let windVec = uFrame.Cascade0InvCell.xy;
+  let windLen = length(windVec);
+  let wDir = select(vec2f(0.814, 0.581), windVec / max(1e-4, windLen), windLen > 0.05);
+  let wSpeed = select(10.5, uFrame.Cascade0InvCell.z, windLen > 0.05);
+  let wScale = clamp(wSpeed / 10.5, 0.65, 1.55);
+
+  // Align primary swell & cross-chop dirs dynamically with wind
+  let wPerp = vec2f(-wDir.y, wDir.x);
+  let dirs = array<vec2f, 5>(
+    normalize(wDir * 0.92 + wPerp * 0.39),
+    normalize(wDir * 0.85 - wPerp * 0.52),
+    normalize(wDir * 0.48 + wPerp * 0.88),
+    normalize(-wDir * 0.35 + wPerp * 0.94),
+    normalize(wDir * 0.72 - wPerp * 0.69)
+  );
+  let freqs  = array<f32, 5>(0.095, 0.175, 0.310, 0.560, 0.980);
+  let amps   = array<f32, 5>(0.62,  0.38,  0.22,  0.115, 0.052);
+  let speeds = array<f32, 5>(1.28,  1.72,  2.28,  2.95,  3.75);
+  let steep  = array<f32, 5>(0.42,  0.38,  0.32,  0.24,  0.18);
+
+  let meshAtten = clamp(1.0 - smoothstep(220.0, 560.0, length(xz)), 0.0, 1.0);
+  var disp = vec3f(0.0);
+  var crestAcc : f32 = 0.0;
+  for (var i = 0u; i < 5u; i += 1u) {
+    let k = freqs[i];
+    let atten = meshAtten / (1.0 + camDist * k * 0.0045);
+    let ph = dot(xz, dirs[i]) * k - time * speeds[i] * sqrt(wScale);
+    let s = sin(ph);
+    let c = cos(ph);
+    let a = amps[i] * wScale * atten;
+    let q = steep[i];
+    disp.x += dirs[i].x * q * a * c;
+    disp.z += dirs[i].y * q * a * c;
+    disp.y += a * s;
+    crestAcc += max(0.0, s) * amps[i] * wScale;
+  }
+  return vec4f(disp, clamp(crestAcc, 0.0, 1.5));
+}
+
 fn ComputeMaritimeOceanState(xz: vec2f, time: f32, camDist: f32) -> MaritimeOceanState {
   var slope = vec2f(0.0);
   var crestAcc : f32 = 0.0;
 
+  let windVec = uFrame.Cascade0InvCell.xy;
+  let windLen = length(windVec);
+  let wDir = select(vec2f(0.814, 0.581), windVec / max(1e-4, windLen), windLen > 0.05);
+  let wSpeed = select(10.5, uFrame.Cascade0InvCell.z, windLen > 0.05);
+  let wScale = clamp(wSpeed / 10.5, 0.65, 1.55);
+  let wPerp = vec2f(-wDir.y, wDir.x);
+
   // 6 directional open-ocean swell + cross-sea + wind-chop wave trains (filtered smoothly by distance to prevent horizon aliasing)
   let dirs = array<vec2f, 6>(
-    vec2f( 0.83205,  0.55470),
-    vec2f( 0.94868, -0.31623),
-    vec2f( 0.51450,  0.85749),
-    vec2f(-0.44721,  0.89443),
-    vec2f( 0.70711, -0.70711),
-    vec2f( 0.24254,  0.97014)
+    normalize(wDir * 0.92 + wPerp * 0.39),
+    normalize(wDir * 0.85 - wPerp * 0.52),
+    normalize(wDir * 0.48 + wPerp * 0.88),
+    normalize(-wDir * 0.35 + wPerp * 0.94),
+    normalize(wDir * 0.72 - wPerp * 0.69),
+    normalize(wDir * 0.28 + wPerp * 0.96)
   );
-  let freqs  = array<f32, 6>(0.125, 0.235, 0.430, 0.860, 1.850, 3.900);
-  let amps   = array<f32, 6>(0.44,  0.26,  0.145, 0.072, 0.031, 0.013);
-  let speeds = array<f32, 6>(1.35,  1.85,  2.45,  3.25,  4.40,  5.80);
+  let freqs  = array<f32, 6>(0.095, 0.175, 0.340, 0.720, 1.650, 3.600);
+  let amps   = array<f32, 6>(0.54,  0.34,  0.195, 0.095, 0.042, 0.017);
+  let speeds = array<f32, 6>(1.28,  1.72,  2.35,  3.15,  4.30,  5.65);
 
   for (var i = 0u; i < 6u; i += 1u) {
     let k = freqs[i];
-    let atten = 1.0 / (1.0 + camDist * k * 0.0135);
-    let ph = dot(xz, dirs[i]) * k - time * speeds[i];
+    let atten = 1.0 / (1.0 + camDist * k * 0.0115);
+    let ph = dot(xz, dirs[i]) * k - time * speeds[i] * sqrt(wScale);
     let s  = sin(ph);
     let c  = cos(ph);
-    // Trochoidal sharpened crest: exp(0.45 * s) steepens crests and broadens troughs like real deep-water gravity waves
-    let sharp = exp(s * 0.42);
-    let dHdPhase = amps[i] * k * c * sharp * atten;
+    // Trochoidal sharpened crest: exp(0.46 * s) steepens crests and broadens troughs like real deep-water gravity waves
+    let sharp = exp(s * 0.46);
+    let amp = amps[i] * wScale;
+    let dHdPhase = amp * k * c * sharp * atten;
     slope += dirs[i] * dHdPhase;
-    crestAcc += max(0.0, s) * amps[i] * atten;
+    crestAcc += max(0.0, s) * amp * atten;
   }
 
-  // Fine capillary wind ripples close to the camera
-  let capFade = 1.0 / (1.0 + camDist * 0.032);
-  if (capFade > 0.04) {
-    let uvA = xz * 0.62 + vec2f(-time * 0.48, time * 0.34);
-    let uvB = xz * 1.48 + vec2f( time * 0.62, time * 0.51);
-    let nx = (MaritimeNoise2(uvA + vec2f(0.35, 0.0)) - MaritimeNoise2(uvA - vec2f(0.35, 0.0))) * 0.22
-           + (MaritimeNoise2(uvB + vec2f(0.35, 0.0)) - MaritimeNoise2(uvB - vec2f(0.35, 0.0))) * 0.14;
-    let nz = (MaritimeNoise2(uvA + vec2f(0.0, 0.35)) - MaritimeNoise2(uvA - vec2f(0.0, 0.35))) * 0.22
-           + (MaritimeNoise2(uvB + vec2f(0.0, 0.35)) - MaritimeNoise2(uvB - vec2f(0.0, 0.35))) * 0.14;
+  // Fine capillary wind ripples driven by wind direction
+  let capFade = 1.0 / (1.0 + camDist * 0.028);
+  if (capFade > 0.03) {
+    let uvA = xz * 0.66 - wDir * (time * 0.62 * wScale);
+    let uvB = xz * 1.56 + wPerp * (time * 0.54 * wScale);
+    let nx = (MaritimeNoise2(uvA + vec2f(0.32, 0.0)) - MaritimeNoise2(uvA - vec2f(0.32, 0.0))) * 0.26 * wScale
+           + (MaritimeNoise2(uvB + vec2f(0.32, 0.0)) - MaritimeNoise2(uvB - vec2f(0.32, 0.0))) * 0.16 * wScale;
+    let nz = (MaritimeNoise2(uvA + vec2f(0.0, 0.32)) - MaritimeNoise2(uvA - vec2f(0.0, 0.32))) * 0.26 * wScale
+           + (MaritimeNoise2(uvB + vec2f(0.0, 0.32)) - MaritimeNoise2(uvB - vec2f(0.0, 0.32))) * 0.16 * wScale;
     slope += vec2f(nx, nz) * capFade;
   }
 
-  // Hydrodynamic warship interaction: Bow wave, waterline contact wash, 19.5-deg Kelvin V-wake & 4-shaft stern propwash!
+  // Hydrodynamic warship interaction coupled to live ship pitch & heave!
+  let heave = uFrame.Cascade0Min.x;
+  let pitch = uFrame.Cascade0Min.y;
+  let bowPlunge = clamp(1.0 + (-heave * 0.85 + pitch * 26.0), 0.65, 1.55);
+
   let ax = abs(xz.x);
   let z  = xz.y;
   let wlHalf = CarrierWaterlineHalfBeamWgsl(z);
-  let inHullLen = smoothstep(-101.5, -97.5, z) * (1.0 - smoothstep(100.5, 104.5, z));
+  let inHullLen = smoothstep(-105.0, -99.0, z) * (1.0 - smoothstep(102.0, 107.0, z));
   let dSide = ax - wlHalf;
 
-  let foamFbmA = MaritimeFbm4(xz * 0.28 + vec2f(0.0, -time * 1.35));
-  let foamFbmB = MaritimeFbm4(xz * 0.85 + vec2f(time * 0.22, -time * 2.15));
-  let laceMask = clamp(foamFbmA * 0.62 + foamFbmB * 0.52, 0.0, 1.0);
+  let foamFbmA = MaritimeFbm4(xz * 0.26 + vec2f(0.0, -time * 1.45));
+  let foamFbmB = MaritimeFbm4(xz * 0.82 + vec2f(time * 0.24, -time * 2.25));
+  let foamFbmC = MaritimeFbm4(xz * 2.15 - wDir * (time * 1.10));
+  let laceMask = clamp(foamFbmA * 0.48 + foamFbmB * 0.36 + foamFbmC * 0.28, 0.0, 1.0);
 
   var foam : f32 = 0.0;
   var propTurb : f32 = 0.0;
 
-  // 1. Churning bow wave crest & outward spray around the bulbous bow & raked stem (z in [-108 .. -64])
-  let bowZone = smoothstep(-108.0, -101.5, z) * (1.0 - smoothstep(-88.0, -62.0, z));
-  if (bowZone > 0.001 && dSide > -1.2 && dSide < 12.0) {
-    let bowEnv = exp(-max(0.0, dSide) * 0.26) * bowZone;
+  // 1. Dynamic churning bow wave crest & outward spray responding to bow pitch/heave
+  let bowZone = smoothstep(-112.0, -102.0, z) * (1.0 - smoothstep(-86.0, -58.0, z));
+  if (bowZone > 0.001 && dSide > -1.5 && dSide < 14.5) {
+    let bowEnv = exp(-max(0.0, dSide) * 0.23) * bowZone * bowPlunge;
     let outSign = select(-1.0, 1.0, xz.x >= 0.0);
-    let bowRipple = cos(max(0.0, dSide) * 1.45 - time * 5.2);
-    slope.x += outSign * bowEnv * bowRipple * 0.42;
-    slope.y -= bowEnv * 0.28;
-    foam += bowEnv * smoothstep(0.24, 0.72, laceMask + 0.32) * 1.15;
+    let bowRipple = cos(max(0.0, dSide) * 1.45 - time * 5.6);
+    slope.x += outSign * bowEnv * bowRipple * 0.46;
+    slope.y -= bowEnv * 0.32;
+    foam += bowEnv * smoothstep(0.20, 0.68, laceMask + 0.34) * 1.25;
   }
 
-  // 2. Continuous turbulent white hull-contact wash along both port & starboard waterlines
-  if (inHullLen > 0.01 && dSide > -0.8 && dSide < 5.5) {
-    let sideWash = exp(-max(0.0, dSide) * 0.58) * inHullLen;
-    foam = max(foam, sideWash * smoothstep(0.28, 0.76, laceMask + 0.26) * 0.92);
+  // 2. Continuous turbulent white hull-contact wash along port & starboard waterlines (flares when hull rolls into wave)
+  if (inHullLen > 0.01 && dSide > -1.0 && dSide < 6.8) {
+    let rollSide = select(-uFrame.Cascade0Min.z, uFrame.Cascade0Min.z, xz.x >= 0.0);
+    let rollBoost = clamp(1.0 + rollSide * 14.0 - heave * 0.65, 0.75, 1.45);
+    let sideWash = exp(-max(0.0, dSide) * 0.52) * inHullLen * rollBoost;
+    foam = max(foam, sideWash * smoothstep(0.22, 0.74, laceMask + 0.28) * 0.96);
   }
 
   // 3. 19.5-degree Kelvin V-wake diverging arms streaming hundreds of meters astern
-  if (z > -103.0 && z < 520.0) {
-    let zRel = z + 103.0;
+  if (z > -104.0 && z < 560.0) {
+    let zRel = z + 104.0;
     let wakeArmX = 1.4 + zRel * 0.354;
     let dWake = abs(ax - wakeArmX);
-    let wakeWidth = 2.2 + zRel * 0.045;
-    let wakeDecay = exp(-zRel * 0.0042);
-    if (dWake < wakeWidth * 2.4) {
+    let wakeWidth = 2.4 + zRel * 0.048;
+    let wakeDecay = exp(-zRel * 0.0038);
+    if (dWake < wakeWidth * 2.5) {
       let wEnv = exp(-(dWake * dWake) / max(1.0, wakeWidth * wakeWidth)) * wakeDecay;
-      let wOsc = sin((ax - wakeArmX) * 1.35 - time * 4.2);
+      let wOsc = sin((ax - wakeArmX) * 1.35 - time * 4.4);
       let outSign = select(-1.0, 1.0, xz.x >= 0.0);
-      slope.x += outSign * wEnv * wOsc * 0.28;
-      slope.y -= wEnv * wOsc * 0.12;
-      foam = max(foam, wEnv * smoothstep(0.42, 0.84, laceMask + 0.14) * 0.62);
+      slope.x += outSign * wEnv * wOsc * 0.30;
+      slope.y -= wEnv * wOsc * 0.14;
+      foam = max(foam, wEnv * smoothstep(0.36, 0.80, laceMask + 0.18) * 0.72);
     }
   }
 
-  // 4. 4-Shaft Supercarrier Stern Propeller Wash Plume (turbulent aerated turquoise-white boil astern of z = +101m)
-  if (z > 99.0 && z < 480.0) {
-    let zAstern = z - 99.0;
-    let plumeHalfW = 11.5 + zAstern * 0.075;
-    if (ax < plumeHalfW * 1.5) {
+  // 4. 4-Shaft Supercarrier Stern Propeller Wash Plume (turbulent aerated turquoise-white boil astern of z = +103m)
+  if (z > 101.0 && z < 520.0) {
+    let zAstern = z - 101.0;
+    let plumeHalfW = 12.0 + zAstern * 0.078;
+    if (ax < plumeHalfW * 1.55) {
       let lat = ax / max(1.0, plumeHalfW);
-      // Twin inner + outer screw cores merging astern
-      let twinScrew = 0.65 * exp(-pow((ax - 4.5) / (3.8 + zAstern * 0.04), 2.0))
-                    + 0.55 * exp(-pow((ax - 9.8) / (3.8 + zAstern * 0.05), 2.0))
-                    + 0.45 * exp(-lat * lat * 1.4);
-      let sternDecay = exp(-zAstern * 0.0058) * smoothstep(99.0, 104.5, z);
+      let twinScrew = 0.68 * exp(-pow((ax - 4.6) / (3.8 + zAstern * 0.04), 2.0))
+                    + 0.58 * exp(-pow((ax - 10.0) / (3.8 + zAstern * 0.05), 2.0))
+                    + 0.45 * exp(-lat * lat * 1.35);
+      let sternDecay = exp(-zAstern * 0.0052) * smoothstep(101.0, 106.5, z);
       propTurb = clamp(twinScrew * sternDecay, 0.0, 1.0);
-      let boil = MaritimeFbm4(vec2f(xz.x * 0.42, xz.y * 0.24 - time * 2.8));
-      foam = max(foam, propTurb * smoothstep(0.26, 0.78, boil + 0.24 * sternDecay) * 0.96);
-      slope += vec2f(boil - 0.5, foamFbmB - 0.5) * propTurb * 0.30;
+      let boil = MaritimeFbm4(vec2f(xz.x * 0.42, xz.y * 0.24 - time * 2.9));
+      foam = max(foam, propTurb * smoothstep(0.22, 0.74, boil + 0.26 * sternDecay) * 0.98);
+      slope += vec2f(boil - 0.5, foamFbmB - 0.5) * propTurb * 0.34;
     }
   }
 
-  // 5. Scattered open-ocean wind whitecaps on steep wave crests
-  let whitecap = smoothstep(0.54, 0.86, crestAcc + foamFbmA * 0.26) * smoothstep(0.46, 0.80, laceMask);
-  foam = clamp(max(foam, whitecap * 0.52), 0.0, 1.0);
+  // 5. Wind-amplified breaking wave whitecaps & sea-spray streaks on open ocean crests
+  let whitecapThresh = clamp(0.68 - 0.16 * (wScale - 0.65), 0.40, 0.72);
+  let whitecap = smoothstep(whitecapThresh, whitecapThresh + 0.32, crestAcc + foamFbmA * 0.28) * smoothstep(0.38, 0.76, laceMask);
+  let streak = smoothstep(0.62, 0.88, MaritimeFbm4(vec2f(dot(xz, wDir) * 0.08, dot(xz, wPerp) * 0.42 - time * 0.2))) * clamp((wScale - 0.85) * 0.55, 0.0, 0.38);
+  foam = clamp(max(foam, max(whitecap * 0.68, streak)), 0.0, 1.0);
 
   var out : MaritimeOceanState;
   out.normal    = normalize(vec3f(-slope.x, 1.0, -slope.y));
   out.foam      = foam;
   out.crest     = clamp(crestAcc, 0.0, 1.0);
   out.propTurb  = propTurb;
-  out.distRough = clamp(0.038 + 0.13 * (1.0 - 1.0 / (1.0 + camDist * 0.0065)), 0.038, 0.18);
+  out.distRough = clamp(0.036 + 0.14 * (1.0 - 1.0 / (1.0 + camDist * 0.0060)), 0.036, 0.19);
   return out;
 }
 
@@ -381,63 +479,65 @@ fn LoadMaterial(slot: u32) -> GpuMaterial {
 }
 
 /*------------------------------------------------------------------------------------------------------------------------------------
-  64-BYTE 4-WIDE QUANTIZED BVH4 TRAVERSAL (TLAS4 + BLAS4)
+  96-BYTE 4-WIDE QUANTIZED BVH4 TRAVERSAL (TLAS4 + BLAS4, FULL 3x3 ROTATION MATRIX)
 ------------------------------------------------------------------------------------------------------------------------------------*/
 struct InstanceData {
   translation : vec3f,
   scale       : f32,
-  cosYaw      : f32,
-  sinYaw      : f32,
+  rotRow0     : vec3f,
   invScale    : f32,
-  castShadow  : f32,
   blasRoot    : u32,
   triOffset   : u32,
   paintSlot   : u32,
   caliperSlot : u32,
   prevTrans   : vec3f,
   prevYaw     : f32,
+  rotRow1     : vec3f,
+  castShadow  : f32,
+  rotRow2     : vec3f,
+  isAnimated  : f32,
 };
 
 fn LoadInstanceRecord(instIdx: u32) -> InstanceData {
-  let base = uFrame.BvhAndLightMeta.y + instIdx * 4u;
+  let base = uFrame.BvhAndLightMeta.y + instIdx * 6u;
   let r0 = bitcast<vec4f>(sSceneBvh[base + 0u]);
   let r1 = bitcast<vec4f>(sSceneBvh[base + 1u]);
   let r2 = sSceneBvh[base + 2u];
   let r3 = bitcast<vec4f>(sSceneBvh[base + 3u]);
+  let r4 = bitcast<vec4f>(sSceneBvh[base + 4u]);
+  let r5 = bitcast<vec4f>(sSceneBvh[base + 5u]);
   var d : InstanceData;
   d.translation = r0.xyz;
   d.scale       = r0.w;
-  d.cosYaw      = r1.x;
-  d.sinYaw      = r1.y;
-  d.invScale    = r1.z;
-  d.castShadow  = r1.w;
+  d.rotRow0     = r1.xyz;
+  d.invScale    = r1.w;
   d.blasRoot    = r2.x;
   d.triOffset   = r2.y;
   d.paintSlot   = r2.z;
   d.caliperSlot = r2.w;
   d.prevTrans   = r3.xyz;
   d.prevYaw     = r3.w;
+  d.rotRow1     = r4.xyz;
+  d.castShadow  = r4.w;
+  d.rotRow2     = r5.xyz;
+  d.isAnimated  = r5.w;
   return d;
 }
 
 fn WorldPointToObject(p: vec3f, inst: InstanceData) -> vec3f {
   let d = p - inst.translation;
-  let rx =  d.x * inst.cosYaw - d.z * inst.sinYaw;
-  let rz =  d.x * inst.sinYaw + d.z * inst.cosYaw;
-  return vec3f(rx, d.y, rz) * inst.invScale;
+  return (inst.rotRow0 * d.x + inst.rotRow1 * d.y + inst.rotRow2 * d.z) * inst.invScale;
 }
 
 fn WorldDirToObjectUnnorm(dir: vec3f, inst: InstanceData) -> vec3f {
-  let rx =  dir.x * inst.cosYaw - dir.z * inst.sinYaw;
-  let rz =  dir.x * inst.sinYaw + dir.z * inst.cosYaw;
-  return vec3f(rx, dir.y, rz) * inst.invScale;
+  return (inst.rotRow0 * dir.x + inst.rotRow1 * dir.y + inst.rotRow2 * dir.z) * inst.invScale;
 }
 
 fn ObjectNormalToWorld(nObj: vec3f, inst: InstanceData) -> vec3f {
   return normalize(vec3f(
-     nObj.x * inst.cosYaw + nObj.z * inst.sinYaw,
-     nObj.y,
-    -nObj.x * inst.sinYaw + nObj.z * inst.cosYaw
+    dot(inst.rotRow0, nObj),
+    dot(inst.rotRow1, nObj),
+    dot(inst.rotRow2, nObj)
   ));
 }
 
@@ -777,6 +877,9 @@ fn TraceClosestHit(worldOrig: vec3f, worldDir: vec3f, tMin: f32, tMaxInit: f32, 
             rawSlot = inst.paintSlot;
           } else if (rawSlot == VEHICLE_CALIPER_SENTINEL) {
             rawSlot = inst.caliperSlot;
+          }
+          if (IsMaritimeEnv() && (LoadMaterial(rawSlot).flags & MAT_FLAG_OCEAN_WATER) != 0u) {
+            continue;
           }
 
           best.hit         = true;
@@ -1137,3 +1240,179 @@ fn SampleLuminairePhysicalPoint(lum: LuminaireData, xi: vec2f, softnessScale: f3
   }
   return out;
 }
+
+/*------------------------------------------------------------------------------------------------------------------------------------
+  FOREST SOUNDSTAGE: PURE PHOTOGRAPHIC LED FOREST WALL + CELESTIAL-STYLE LOCALIZED FOG & GODRAY SHAFTS
+------------------------------------------------------------------------------------------------------------------------------------*/
+fn ForestNoise3(p: vec3f) -> f32 {
+  let fl = floor(p);
+  let fr = fract(p);
+  let u = fr * fr * (3.0 - 2.0 * fr);
+  let n00 = MaritimeHash21(fl.xz + fl.y * vec2f(37.0, 17.0));
+  let n10 = MaritimeHash21(fl.xz + vec2f(1.0, 0.0) + fl.y * vec2f(37.0, 17.0));
+  let n01 = MaritimeHash21(fl.xz + vec2f(0.0, 1.0) + fl.y * vec2f(37.0, 17.0));
+  let n11 = MaritimeHash21(fl.xz + vec2f(1.0, 1.0) + fl.y * vec2f(37.0, 17.0));
+  let m00 = MaritimeHash21(fl.xz + (fl.y + 1.0) * vec2f(37.0, 17.0));
+  let m10 = MaritimeHash21(fl.xz + vec2f(1.0, 0.0) + (fl.y + 1.0) * vec2f(37.0, 17.0));
+  let m01 = MaritimeHash21(fl.xz + vec2f(0.0, 1.0) + (fl.y + 1.0) * vec2f(37.0, 17.0));
+  let m11 = MaritimeHash21(fl.xz + vec2f(1.0, 1.0) + (fl.y + 1.0) * vec2f(37.0, 17.0));
+  let a = mix(mix(n00, n10, u.x), mix(n01, n11, u.x), u.y);
+  let b = mix(mix(m00, m10, u.x), mix(m01, m11, u.x), u.y);
+  return mix(a, b, u.z);
+}
+
+fn ForestFbm3(p: vec3f) -> f32 {
+  return ForestNoise3(p) * 0.56 + ForestNoise3(p * 2.13 + vec3f(2.3, 4.7, 1.1)) * 0.30 + ForestNoise3(p * 4.35 + vec3f(6.1, 0.9, 3.8)) * 0.14;
+}
+
+fn ForestLedWallUv(worldPos: vec3f) -> vec2f {
+  let u = clamp((worldPos.x + 6.2) / 12.4, 0.001, 0.999);
+  let v = clamp(1.0 - (worldPos.y - 0.08) / 6.2, 0.001, 0.999);
+  return vec2f(u, v);
+}
+
+fn EvaluateForestLedWallFromSample(texSrgb: vec3f) -> vec3f {
+  // Pure photographic forest backdrop with zero baked fog or light shafts
+  return pow(max(texSrgb, vec3f(0.0)), vec3f(2.2)) * 1.38;
+}
+
+// Celestial-style bounded ellipsoidal local fog volume density (strictly zero outside volume!)
+fn EvaluateLocalStageFogEllipsoid(p: vec3f, center: vec3f, halfExt: vec3f, densityScale: f32, edgeSoft: f32, timeSec: f32, windVel: vec3f) -> f32 {
+  let u = (p - center) / max(halfExt, vec3f(0.1));
+  let d = length(u);
+  if (d >= 1.0) {
+    return 0.0;
+  }
+  let margin = 1.0 - d;
+  let mask = pow(smoothstep(0.0, 1.0, margin), mix(0.65, 2.2, edgeSoft));
+  let heightNorm = clamp(0.5 * (u.y + 1.0), 0.0, 1.0);
+
+  // Wind-advected billowing curl noise + cold-pool vertical settling
+  var advP = p - windVel * timeSec;
+  let swirl = ForestNoise3(advP * 0.55 + vec3f(timeSec * 0.08, 0.0, -timeSec * 0.06));
+  advP += vec3f(swirl - 0.5, (swirl - 0.5) * 0.25, 0.5 - swirl) * 0.95;
+  let n = ForestFbm3(advP * 0.85 + vec3f(0.0, timeSec * 0.04, 0.0));
+  let hetero = smoothstep(0.22, 0.82, n) * 1.45;
+  let grav = 1.0 - 0.52 * heightNorm;
+  return densityScale * mask * hetero * grav;
+}
+
+fn EvaluateForestStageVolumetrics(camPos: vec3f, rayDir: vec3f, maxDist: f32, bnJitter: f32) -> vec4f {
+  // Strictly localized stage bounding box around the moss glade, cars, fog machine plume, and light cones
+  let boxMin = vec3f(-6.2, -0.05, -5.2);
+  let boxMax = vec3f( 6.2,  4.85,  4.8);
+  let invD = 1.0 / select(rayDir, vec3f(1e-6), abs(rayDir) < vec3f(1e-6));
+  let t0 = (boxMin - camPos) * invD;
+  let t1 = (boxMax - camPos) * invD;
+  let tNear = max(0.08, max(min(t0.x, t1.x), max(min(t0.y, t1.y), min(t0.z, t1.z))));
+  let tFar  = min(maxDist, min(max(t0.x, t1.x), min(max(t0.y, t1.y), max(t0.z, t1.z))));
+  if (tFar <= tNear + 0.04) {
+    return vec4f(0.0, 0.0, 0.0, 1.0);
+  }
+
+  let isGlade = IsForestGladeVariant();
+  let t = uFrame.CameraPosAndTime.w;
+  let steps : u32 = 16u;
+  let segLen = tFar - tNear;
+  let stepLen = segLen / f32(steps);
+
+  // Studio lights projecting real BVH4-shadowed volumetric godrays into the localized fog
+  let sunDir = normalize(select(vec3f(0.28, 0.62, -0.73), vec3f(-0.20, 0.68, -0.70), isGlade));
+  let keySpotPos = vec3f(-4.40, 1.56, 0.90);
+  let keyAimDir  = normalize(vec3f(0.35, 0.88, -0.35) - keySpotPos);
+  let rimSpotPos = vec3f( 4.60, 1.62, -2.05);
+  let rimAimDir  = normalize(vec3f(0.35, 0.88, -0.35) - rimSpotPos);
+
+  let sunCos = dot(rayDir, sunDir);
+  let hgSun = (1.0 - 0.66 * 0.66) / (4.0 * PI * pow(max(0.06, 1.0 + 0.66 * 0.66 - 2.0 * 0.66 * sunCos), 1.5));
+  let keyCos = dot(rayDir, -keyAimDir);
+  let hgKey = (1.0 - 0.62 * 0.62) / (4.0 * PI * pow(max(0.08, 1.0 + 0.62 * 0.62 - 2.0 * 0.62 * keyCos), 1.5));
+
+  var accumLight = vec3f(0.0);
+  var transmittance : f32 = 1.0;
+
+  let fogTint  = select(vec3f(0.32, 0.36, 0.31), vec3f(0.26, 0.38, 0.32), isGlade);
+  let keyTint  = select(vec3f(1.55, 1.12, 0.62), vec3f(1.38, 1.18, 0.78), isGlade);
+  let rimTint  = select(vec3f(1.45, 0.96, 0.52), vec3f(0.88, 1.25, 0.86), isGlade);
+  let sunTint  = select(vec3f(1.35, 1.12, 0.72), vec3f(0.82, 1.22, 0.88), isGlade);
+
+  for (var i = 0u; i < steps; i += 1u) {
+    let dist = tNear + (f32(i) + 0.15 + 0.72 * bnJitter) * stepLen;
+    let p = camPos + rayDir * dist;
+
+    // 1. Localized bounded Celestial-style fog banks ONLY over the moss glade + StageFogMachine plume
+    let rhoGlade = EvaluateLocalStageFogEllipsoid(
+      p,
+      vec3f(0.05, 0.42, 0.05),
+      vec3f(5.15, 0.92, 4.25),
+      0.32,
+      0.72,
+      t,
+      vec3f(-0.32, 0.03, -0.22)
+    );
+    let rhoPlume = EvaluateLocalStageFogEllipsoid(
+      p,
+      vec3f(0.32, 0.44, 1.65),
+      vec3f(2.45, 0.78, 2.55),
+      0.44,
+      0.58,
+      t,
+      vec3f(-0.18, 0.08, -0.88)
+    );
+    let rhoShaftPocket = EvaluateLocalStageFogEllipsoid(
+      p,
+      vec3f(0.0, 1.65, -0.35),
+      vec3f(4.65, 2.25, 3.85),
+      0.036,
+      0.85,
+      t,
+      vec3f(-0.18, 0.04, -0.10)
+    );
+    let fogDensity = rhoGlade + rhoPlume + rhoShaftPocket;
+
+    // 2. Real BVH4-occluded volumetric godray shafts cutting through the localized fog & stage air
+    var beamScatter = vec3f(0.0);
+    if (fogDensity > 0.002 || (p.y > 0.05 && p.y < 4.5 && abs(p.x) < 5.5)) {
+      let shSun = TraceShadowTransmittance(p, sunDir, 0.08, 12.0);
+      if (shSun.transmittance.x > 0.02) {
+        let gobo = 0.55 + 0.45 * sin(p.x * 2.6 + p.z * 1.4 + 1.2 * ForestNoise3(p * 0.65));
+        beamScatter += sunTint * (0.28 + 1.65 * hgSun) * shSun.transmittance.x * gobo * (0.018 + fogDensity * 1.35);
+      }
+
+      // Key Sun Fresnel spotlight cone casting crisp car/fern godrays
+      let toKey = keySpotPos - p;
+      let keyDist = length(toKey);
+      let keyDir = toKey / max(1e-4, keyDist);
+      let spotCone = smoothstep(0.56, 0.94, dot(-keyDir, keyAimDir));
+      if (spotCone > 0.02 && keyDist < 11.5) {
+        let shKey = TraceShadowTransmittance(p, keyDir, 0.06, keyDist - 0.12);
+        if (shKey.transmittance.x > 0.02) {
+          let falloff = 1.0 / (1.0 + 0.10 * keyDist * keyDist);
+          beamScatter += keyTint * spotCone * shKey.transmittance.x * falloff * (0.35 + 1.15 * hgKey) * (0.042 + fogDensity * 3.8);
+        }
+      }
+
+      // Warm Ellipsoidal Backlight cone casting rim shafts across the hood/spoilers & moss log
+      let toRim = rimSpotPos - p;
+      let rimDist = length(toRim);
+      let rimDir = toRim / max(1e-4, rimDist);
+      let rimCone = smoothstep(0.58, 0.95, dot(-rimDir, rimAimDir));
+      if (rimCone > 0.02 && rimDist < 11.5) {
+        let shRim = TraceShadowTransmittance(p, rimDir, 0.06, rimDist - 0.12);
+        if (shRim.transmittance.x > 0.02) {
+          let falloff = 1.0 / (1.0 + 0.11 * rimDist * rimDist);
+          beamScatter += rimTint * rimCone * shRim.transmittance.x * falloff * (0.036 + fogDensity * 3.2);
+        }
+      }
+    }
+
+    let stepScatter = (fogTint * fogDensity * 0.34 + beamScatter) * stepLen;
+    accumLight += transmittance * stepScatter;
+    transmittance *= exp(-fogDensity * stepLen * 0.85);
+    if (transmittance < 0.06) {
+      break;
+    }
+  }
+  return vec4f(accumLight, transmittance);
+}
+

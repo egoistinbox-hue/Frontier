@@ -59,11 +59,14 @@ namespace
 {
     switch (LobbyId)
     {
-        case StudioLobbyId::StudioLobby2ForestStage:    return "StudioLobby2ForestStage";
-        case StudioLobbyId::StudioLobby3RacingGarage:   return "StudioLobby3RacingGarage";
-        case StudioLobbyId::StudioLobby4TrainingGround: return "StudioLobby4TrainingGround";
+        case StudioLobbyId::StudioLobby2ForestStage:          return "StudioLobby2ForestStage";
+        case StudioLobbyId::StudioLobby3RacingGarage:         return "StudioLobby3RacingGarage";
+        case StudioLobbyId::StudioLobby4TrainingGround:       return "StudioLobby4TrainingGround";
+        case StudioLobbyId::StudioLobby5EditorialBts:         return "StudioLobby5EditorialBts";
+        case StudioLobbyId::StudioLobby6SymmetricalBounceHmi: return "StudioLobby6SymmetricalBounceHmi";
+        case StudioLobbyId::StudioLobby7WarehouseCornerCove:  return "StudioLobby7WarehouseCornerCove";
         case StudioLobbyId::StudioLobby1Cyclorama:
-        default:                                        return "StudioLobby1Cyclorama";
+        default:                                              return "StudioLobby1Cyclorama";
     }
 }
 

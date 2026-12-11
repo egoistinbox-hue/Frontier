@@ -58,13 +58,15 @@ from Parts.Garage import (BuildCordlessDrill, BuildHydraulicFloorJack,
                             BuildVerticalTyreCarousel, BuildTwoPostVehicleLift, BuildCircularRotatorCrane)                                                  # noqa: E402,E501
 from Parts.Grip import (                                                                     # noqa: E402
     BuildAppleBox, BuildCableCoil, BuildCenturyStand, BuildCStandGripArm, BuildLightingTruss,
-    BuildRoundReflector,
+    BuildPolyBounceBoardStand, BuildRoundReflector,
     BuildSandBag, BuildSolidFlag, BuildVideoVillageCart,
 )
-from Parts.Lighting import (BuildCobMonolightFresnel, BuildEllipsoidalProfileSpot,            # noqa: E402,E501
-                            BuildFresnelSpotLight, BuildLedPanelLight, BuildParabolicSoftbox,
-                            BuildRectangularSoftbox, BuildSlimSoftbox, BuildStripSoftbox,
-                            BuildTwinHeadWorkLight)
+from Parts.Lighting import (BuildArriHmiFresnelLight, BuildCobMonolightFresnel,            # noqa: E402,E501
+                            BuildEllipsoidalProfileSpot, BuildFresnelSpotLight,
+                            BuildHmiBallastUnit, BuildLedPanelLight, BuildLowFloorHmiFresnel,
+                            BuildParabolicSoftbox, BuildRectangularSoftbox, BuildSlimSoftbox,
+                            BuildStageFogMachine, BuildStripSoftbox, BuildTwinHeadWorkLight)
+from Parts.MotorsportTrackProps import MotorsportTrackPropBuilders                           # noqa: E402
 from Parts.Robots import (                                                                   # noqa: E402
     BuildCarWashGantry, BuildEngineTechnician, BuildPaintRobot, BuildSpotWeldRobot,
     BuildWheelCarryFitRobot, BuildWheelChangeRobot,
@@ -87,6 +89,9 @@ KitCatalogue = [
     ('Camera', BuildCameraSliderRail),
     *[('Lighting', Builder) for Builder in SetFanBuilders],
     ('Lighting', BuildFresnelSpotLight),
+    ('Lighting', BuildArriHmiFresnelLight),
+    ('Lighting', BuildLowFloorHmiFresnel),
+    ('Lighting', BuildHmiBallastUnit),
     ('Lighting', BuildParabolicSoftbox),
     ('Lighting', BuildLedPanelLight),
     ('Lighting', BuildEllipsoidalProfileSpot),
@@ -95,6 +100,7 @@ KitCatalogue = [
     ('Lighting', BuildTwinHeadWorkLight),
     ('Lighting', BuildRectangularSoftbox),
     ('Lighting', BuildSlimSoftbox),
+    ('Lighting', BuildStageFogMachine),
     *[('Fixtures', Builder) for Builder in ArchitecturalLightingBuilders],
     ('Fixtures', BuildLinearTubePendant),
     ('Fixtures', BuildTwinTubeYokePendant),
@@ -118,8 +124,10 @@ KitCatalogue = [
     ('Grip', BuildCenturyStand),
     ('Grip', BuildCStandGripArm),
     ('Grip', BuildRoundReflector),
+    ('Grip', BuildPolyBounceBoardStand),
     ('Grip', BuildSolidFlag),
     ('Grip', BuildLightingTruss),
+    *[('Traffic', Builder) for Builder in MotorsportTrackPropBuilders],
     *[('Industrial', Builder) for Builder in IndustrialFactoryBuilders],
     ('Robotics', BuildCarWashGantry),
     ('Robotics', BuildWheelChangeRobot),

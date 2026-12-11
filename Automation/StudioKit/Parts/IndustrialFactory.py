@@ -34,30 +34,19 @@ def FlightGeometry(rise, width, tread, origin=(0,0,0), sign=1, start_landing=Fal
     n = max(2, round(rise/.195))
     run = (n-1)*tread
     pitch = rise/n
-    transition = min(.36, run*.22)
+    transition = min(.46, run*.26)
     def top(x):
-        # Stair rail follows the nosings, then smoothly connects to the higher platform guard.
-        baseline = pitch + (rise-pitch)*x/run + .90
-        if start_landing and x < transition:
-            t = x/transition
-            baseline += (1.06-(pitch+.90))*(1-t*t*(3-2*t))
-        if x > run-transition:
-            t = (x-(run-transition))/transition
-            baseline += .16*t*t*(3-2*t)
-        return baseline
+        # Straight, crisp industrial handrail aligned exactly to +1.06 m at both deck junctions.
+        return rise * (x / run) + 1.06
     def middle(x):
-        h = pitch + (rise-pitch)*x/run + .53
-        if start_landing and x < transition:
-            t = x/transition
-            h -= pitch*(1-t*t*(3-2*t))
-        return h
+        # Straight, crisp industrial midrail aligned exactly to +0.53 m at both deck junctions.
+        return rise * (x / run) + 0.53
     # On the upper face of the sloped stringer, not below it or suspended above it.
     def foot(x):
+        if start_landing and x <= 1e-6:
+            return 0.0
         drop = .135 / math.cos(math.atan2(rise, run+tread))
         h = drop*.85 + (rise+.015-drop*.85)*(x+.14)/(run-.10+.14)
-        if start_landing and x < transition:
-            t = x/transition
-            h *= t*t*(3-2*t)
         return min(rise,h)
     return {'n': n, 'run': run, 'pitch': pitch, 'top': top, 'mid': middle, 'foot': foot,
             'rail_y': width/2+.045, 'origin': origin, 'sign': sign}
@@ -94,13 +83,18 @@ def Flight(kit, tag, rise, width, tread, origin=(0,0,0), sign=1, start_landing=F
             bottom=g['foot'](x)
             kit.Cylinder(tag+'.Rail%d.Post%d'%(side,j),RAIL,
                          FrameAt(point(x,sy,bottom,origin,sign),(0,0,1)), R, g['top'](x)-bottom, Segments=16)
-        # Sampling transition produces a deliberately formed curve rather than a floating end or hooked loop.
-        d=min(.36, run*.22)
-        xs=[0,run-d]+[run-d*(1-i/6) for i in range(1,7)]
-        if start_landing: xs += [d*i/6 for i in range(7)]
-        xs=sorted(set(xs))
+        # Straight tubular handrail and midrail matching post tops and landing guard elevations.
+        xs=[0, run]
         kit.Pipe(tag+'.Rail%d.Handrail'%side,RAIL,[point(x,sy,g['top'](x),origin,sign) for x in xs], R, Segments=14)
         kit.Pipe(tag+'.Rail%d.Midrail'%side,RAIL,[point(x,sy,g['mid'](x),origin,sign) for x in xs],R*.88,Segments=14)
+        if not start_landing:
+            # Closed rounded D-return connecting top handrail smoothly down into midrail at the stair foot.
+            zTop, zMid = g['top'](0), g['mid'](0)
+            zMidC = .5 * (zTop + zMid)
+            radZ = .5 * (zTop - zMid)
+            retPts = [point(-.065 * math.sin(math.pi * k / 8), sy, zMidC + radZ * math.cos(math.pi * k / 8), origin, sign)
+                      for k in range(9)]
+            kit.Pipe(tag+'.Rail%d.BottomReturn'%side, RAIL, retPts, R*.92, Segments=12)
         kit.Weld(tag+'.Stringer%d'%side,tag+'.FootPlate%d'%side,tag+'.Rail%d.*'%side)
     for i in range(n-1):
         # Source's 32 mm overlapping treads: open grating, full-width rear bar,
@@ -247,6 +241,228 @@ def PipeSleeper(kit):
     Valve(kit,'WaterValve',.02,.62,.321,'ContainerGreen')
 
 
+def WeldRailJunctions(kit):
+    """Turn naked rail intersections and sharp corners into smooth N-junction tubular hubs.
+
+    Keeps PipeSolid.Points and CylinderSolid.Frame/Height intact for CAD metadata & tests while
+    trimming tessellation spans to C1-tangent ports and adding watertight smooth-min hubs.
+    """
+    from Assembly import PipeSolid, CylinderSolid
+
+    def dist3(a, b):
+        return math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2])
+
+    def unit3(v):
+        l = math.hypot(v[0], v[1], v[2])
+        return (v[0]/l, v[1]/l, v[2]/l) if l > 1e-12 else (0.0, 0.0, 1.0)
+
+    def pt_seg_closest(p, a, b):
+        ab = (b[0]-a[0], b[1]-a[1], b[2]-a[2])
+        ab2 = ab[0]*ab[0] + ab[1]*ab[1] + ab[2]*ab[2]
+        if ab2 <= 1e-12:
+            return 0.0, a, dist3(p, a)
+        t = ((p[0]-a[0])*ab[0] + (p[1]-a[1])*ab[1] + (p[2]-a[2])*ab[2]) / ab2
+        t = max(0.0, min(1.0, t))
+        q = (a[0]+ab[0]*t, a[1]+ab[1]*t, a[2]+ab[2]*t)
+        return t * math.sqrt(ab2), q, dist3(p, q)
+
+    def seg_seg_closest(a, b, c, d):
+        u = (b[0]-a[0], b[1]-a[1], b[2]-a[2])
+        v = (d[0]-c[0], d[1]-c[1], d[2]-c[2])
+        w = (a[0]-c[0], a[1]-c[1], a[2]-c[2])
+        uu = u[0]*u[0]+u[1]*u[1]+u[2]*u[2]
+        vv = v[0]*v[0]+v[1]*v[1]+v[2]*v[2]
+        uv = u[0]*v[0]+u[1]*v[1]+u[2]*v[2]
+        uw = u[0]*w[0]+u[1]*w[1]+u[2]*w[2]
+        vw = v[0]*w[0]+v[1]*w[1]+v[2]*w[2]
+        denom = uu*vv - uv*uv
+        if denom < 1e-10:
+            return None
+        s = max(0.0, min(1.0, (uv*vw - vv*uw) / denom))
+        t = max(0.0, min(1.0, (uu*vw - uv*uw) / denom))
+        p = (a[0]+u[0]*s, a[1]+u[1]*s, a[2]+u[2]*s)
+        q = (c[0]+v[0]*t, c[1]+v[1]*t, c[2]+v[2]*t)
+        return s * math.sqrt(uu), t * math.sqrt(vv), p, q, dist3(p, q)
+
+    straight_recs = []
+    curved_recs = []
+    for s in kit.Solids:
+        if s.Material != RAIL:
+            continue
+        cap = s.Caption
+        if not ('.Rail' in cap or '.Guard' in cap or '.InnerJoin' in cap):
+            continue
+        if isinstance(s, PipeSolid):
+            s.Segments = 20
+            if len(s.Points) == 2:
+                a, b = s.Points
+                straight_recs.append({'solid': s, 'a': a, 'b': b, 'r': float(s.Radius), 'len': dist3(a, b), 'splits': []})
+            elif len(s.Points) > 2:
+                curved_recs.append({'solid': s, 'pts': list(s.Points), 'r': float(s.Radius), 'trim0': 0.0, 'trim1': 0.0})
+        elif isinstance(s, CylinderSolid) and s.Inner is None:
+            s.Segments = 20
+            a = s.Frame.Place((0.0, 0.0, float(s.Start)))
+            b = s.Frame.Place((0.0, 0.0, float(s.Height)))
+            straight_recs.append({'solid': s, 'a': a, 'b': b, 'r': float(s.Radius), 'len': dist3(a, b), 'splits': []})
+
+    # Collect interior splits where endpoints or crossing lines meet straight segments.
+    all_endpoints = []
+    for rec in straight_recs:
+        all_endpoints.append(rec['a'])
+        all_endpoints.append(rec['b'])
+    for crec in curved_recs:
+        all_endpoints.append(crec['pts'][0])
+        all_endpoints.append(crec['pts'][-1])
+
+    for rec in straight_recs:
+        for p in all_endpoints:
+            t_m, _q, d = pt_seg_closest(p, rec['a'], rec['b'])
+            if d < 0.0025 and 0.01 < t_m < rec['len'] - 0.01:
+                rec['splits'].append(t_m)
+
+    for i in range(len(straight_recs)):
+        for j in range(i + 1, len(straight_recs)):
+            ri, rj = straight_recs[i], straight_recs[j]
+            hit = seg_seg_closest(ri['a'], ri['b'], rj['a'], rj['b'])
+            if hit is None:
+                continue
+            ti, tj, _pi, _pj, d = hit
+            if d < 0.0025:
+                if 0.01 < ti < ri['len'] - 0.01:
+                    ri['splits'].append(ti)
+                if 0.01 < tj < rj['len'] - 0.01:
+                    rj['splits'].append(tj)
+
+    # Break straight segments into sub-spans at sorted unique splits.
+    spans = []
+    for rec in straight_recs:
+        pts_t = [0.0]
+        for t in sorted(rec['splits']):
+            if t - pts_t[-1] > 0.005 and rec['len'] - t > 0.005:
+                pts_t.append(t)
+        pts_t.append(rec['len'])
+        u = unit3((rec['b'][0]-rec['a'][0], rec['b'][1]-rec['a'][1], rec['b'][2]-rec['a'][2]))
+        rec['subspans'] = []
+        for k in range(len(pts_t) - 1):
+            t0, t1 = pts_t[k], pts_t[k + 1]
+            p0 = (rec['a'][0]+u[0]*t0, rec['a'][1]+u[1]*t0, rec['a'][2]+u[2]*t0)
+            p1 = (rec['a'][0]+u[0]*t1, rec['a'][1]+u[1]*t1, rec['a'][2]+u[2]*t1)
+            sp = {'rec': rec, 'p0': p0, 'p1': p1, 'u': u, 't0': t0, 't1': t1, 'len': t1 - t0, 'r': rec['r'], 'trim0': 0.0, 'trim1': 0.0}
+            rec['subspans'].append(sp)
+            spans.append(sp)
+
+    # Group nodes within 1.5 mm.
+    nodes = []
+    def get_node(pt):
+        for nd in nodes:
+            if dist3(nd['pos'], pt) < 0.0015:
+                return nd
+        nd = {'pos': pt, 'branches': []}
+        nodes.append(nd)
+        return nd
+
+    for sp in spans:
+        get_node(sp['p0'])['branches'].append(('span', sp, 0, sp['u'], sp['r'], sp['len']))
+        get_node(sp['p1'])['branches'].append(('span', sp, 1, (-sp['u'][0], -sp['u'][1], -sp['u'][2]), sp['r'], sp['len']))
+
+    for crec in curved_recs:
+        pts = crec['pts']
+        u0 = unit3((pts[1][0]-pts[0][0], pts[1][1]-pts[0][1], pts[1][2]-pts[0][2]))
+        u1 = unit3((pts[-2][0]-pts[-1][0], pts[-2][1]-pts[-1][1], pts[-2][2]-pts[-1][2]))
+        get_node(pts[0])['branches'].append(('curve', crec, 0, u0, crec['r'], dist3(pts[0], pts[1]) * 2.0))
+        get_node(pts[-1])['branches'].append(('curve', crec, 1, u1, crec['r'], dist3(pts[-1], pts[-2]) * 2.0))
+
+    hubs_to_add = []
+    for nd in nodes:
+        br = nd['branches']
+        if len(br) < 2:
+            continue
+        # Skip pure straight 2-way colinear splice of identical radius.
+        if len(br) == 2:
+            d12 = br[0][3][0]*br[1][3][0] + br[0][3][1]*br[1][3][1] + br[0][3][2]*br[1][3][2]
+            if d12 < -0.996 and abs(br[0][4] - br[1][4]) < 2e-4:
+                continue
+
+        min_ang = math.pi
+        has_non_collinear = False
+        for i in range(len(br)):
+            for j in range(i + 1, len(br)):
+                dotij = max(-1.0, min(1.0, br[i][3][0]*br[j][3][0] + br[i][3][1]*br[j][3][1] + br[i][3][2]*br[j][3][2]))
+                if dotij > -0.994:
+                    has_non_collinear = True
+                    ang = math.acos(dotij)
+                    if ang < min_ang:
+                        min_ang = ang
+        r_max = max(b[4] for b in br)
+        long_spans = [b[5] for b in br if b[5] >= 0.14]
+        min_span = min(long_spans) if long_spans else min(b[5] for b in br)
+        if not has_non_collinear:
+            d_clear = r_max * 1.4
+        else:
+            d_clear = min(0.056, r_max / math.tan(max(0.28, min_ang * 0.5)) + r_max * 0.68)
+        d_clear = min(d_clear, min_span * 0.38)
+        trim_d = max(0.0, d_clear - 0.001)
+
+        hub_branches = []
+        tag_prefix = 'Rail'
+        for kind, ref, end_idx, u_dir, rad, slen in br:
+            is_short = slen < 0.14
+            b_trim = 0.0 if is_short else trim_d
+            b_stub = min(0.014, slen * 0.20) if is_short else (d_clear + rad)
+            if kind == 'span':
+                tag_prefix = ref['rec']['solid'].Caption.split('.')[0]
+                if end_idx == 0:
+                    ref['trim0'] = max(ref['trim0'], b_trim)
+                else:
+                    ref['trim1'] = max(ref['trim1'], b_trim)
+            else:
+                if end_idx == 0:
+                    ref['trim0'] = max(ref['trim0'], b_trim)
+                else:
+                    ref['trim1'] = max(ref['trim1'], b_trim)
+            hub_branches.append((u_dir, rad, b_stub))
+        hubs_to_add.append((tag_prefix, nd['pos'], hub_branches))
+
+    for rec in straight_recs:
+        s = rec['solid']
+        if isinstance(s, PipeSolid):
+            segs = []
+            for sp in rec['subspans']:
+                u = sp['u']
+                a_t = sp['trim0']
+                b_t = sp['len'] - sp['trim1']
+                if b_t - a_t > 0.002:
+                    pa = (sp['p0'][0]+u[0]*a_t, sp['p0'][1]+u[1]*a_t, sp['p0'][2]+u[2]*a_t)
+                    pb = (sp['p0'][0]+u[0]*b_t, sp['p0'][1]+u[1]*b_t, sp['p0'][2]+u[2]*b_t)
+                    segs.append([pa, pb])
+            s.TessSegments = segs
+        else:
+            start_off = float(s.Start)
+            spans_z = []
+            for sp in rec['subspans']:
+                z0 = start_off + sp['t0'] + sp['trim0']
+                z1 = start_off + sp['t1'] - sp['trim1']
+                if z1 - z0 > 0.002:
+                    spans_z.append((z0, z1))
+            s.TessSpans = spans_z
+
+    for crec in curved_recs:
+        s = crec['solid']
+        pts = list(crec['pts'])
+        if crec['trim0'] > 1e-4:
+            u0 = unit3((pts[1][0]-pts[0][0], pts[1][1]-pts[0][1], pts[1][2]-pts[0][2]))
+            d0 = min(crec['trim0'], dist3(pts[0], pts[1]) * 0.45)
+            pts[0] = (pts[0][0]+u0[0]*d0, pts[0][1]+u0[1]*d0, pts[0][2]+u0[2]*d0)
+        if crec['trim1'] > 1e-4:
+            u1 = unit3((pts[-2][0]-pts[-1][0], pts[-2][1]-pts[-1][1], pts[-2][2]-pts[-1][2]))
+            d1 = min(crec['trim1'], dist3(pts[-1], pts[-2]) * 0.45)
+            pts[-1] = (pts[-1][0]+u1[0]*d1, pts[-1][1]+u1[1]*d1, pts[-1][2]+u1[2]*d1)
+        s.TessSegments = [pts]
+
+    for idx, (prefix, pos, hbr) in enumerate(hubs_to_add):
+        kit.JunctionHub('%s.RailHub%d' % (prefix, idx), RAIL, pos, hbr, Subdiv=3)
+
+
 def WeldStairStructure(kit, *tags):
     # Join the flight-to-landing steel and yellow-paint weldments at their designed junctions.
     # Other assemblies (pipes, vessels and valves) remain separate and are still inspected separately.
@@ -261,6 +477,7 @@ def BuildMezzanineIndustrialStair():
              'A 1.92 m rise flight inspired by the source factory staircase.')
     g=Flight(kit,'Flight',1.92,.98,.27)
     StraightDeck(kit,'Landing',g['run'],g['run']+1.24,.98,1.92)
+    WeldRailJunctions(kit)
     WeldStairStructure(kit,'Flight','Landing')
     kit.Note('Static scene prop, not a certified stair or construction drawing.')
     return kit
@@ -284,9 +501,11 @@ def BuildSwitchbackIndustrialStair():
     for level,label,rad in ((1.06,'Top',R),(.53,'Mid',R*.88)):
         segment(kit,'TurnLanding.InnerJoin.'+label,RAIL,(run,-inner,1.48+level),
                 (run,inner,1.48+level),rad)
-    # Top deck occupies x < 0, with the stair entry on its east edge.
+    # Top deck occupies x < 0, with the upper stair entry on y in [inner, outer], a guard closing [-outer, inner]
+    # at x = 0, and the x = -1.12 front mouth fully open for flush mezzanine catwalk docking.
     Deck(kit,'TopLanding',-1.12,0,-outer,outer,2.96,
-         [((-1.12,-outer),(0,-outer)),((-1.12,-outer),(-1.12,outer)),((-1.12,outer),(0,outer))], ((0,round(outer,5)),))
+         [((-1.12,-outer),(0,-outer)),((-1.12,outer),(0,outer)),((0,-outer),(0,inner))],
+         ((0,round(inner,5)),(0,round(outer,5))))
     Columns(kit,'TowerTop',(-1.0,),(-outer+.10,outer-.10),2.82,.14)
     Columns(kit,'TowerMid',(run+landlen-.12,),(-outer+.10,outer-.10),1.34,.14)
     for side in (-1,1):
@@ -295,6 +514,7 @@ def BuildSwitchbackIndustrialStair():
         axis=tuple((b[i]-a[i])/math.dist(a,b) for i in range(3))
         mid=tuple((a[i]+b[i])/2-axis[i]*.08 for i in range(3))
         Sleeve(kit,'TowerBrace%d.Turnbuckle'%side,mid,axis,.0086,.018,.16,STEEL,0,12)
+    WeldRailJunctions(kit)
     WeldStairStructure(kit,'Lower','Upper','TurnLanding','TopLanding','TowerTop','TowerMid','TowerBrace-1','TowerBrace1')
     kit.Note('Static scene prop; layout is not a code-compliance or structural certification.')
     return kit
@@ -309,6 +529,7 @@ def BuildIndustrialPipeCrossover():
     Flight(kit,'RightFlight',rise,width,.265,(half+run,0,0),-1)
     StraightDeck(kit,'Bridge',-half,half,width,rise,False)
     PipeSleeper(kit)
+    WeldRailJunctions(kit)
     WeldStairStructure(kit,'LeftFlight','RightFlight','Bridge')
     kit.Note('Decorative piping and railings, not a certified access bridge or pressure system.')
     return kit
@@ -409,6 +630,7 @@ def BuildIndustrialFactoryBay():
     Columns(kit,'BaySupports',(g['run']+.12,g['run']+1.12),(y-w+.10,y+w-.10),1.78)
     Rack(kit,'BayRack',(1.20,1.10,0))
     Manifold(kit,'BaySkid',(4.40,1.05,0))
+    WeldRailJunctions(kit)
     WeldStairStructure(kit,'BayFlight','BayLanding','BaySupports')
     kit.Note('Static illustrative factory module, not a certified installation.')
     return kit

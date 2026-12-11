@@ -3,8 +3,8 @@
 ====================================================================================================================================*/
 // Interactive 3D Studio Camera, 3D Transform Gizmo, Scene Objects Outliner, WASD Hero Vehicle Driver & Studio Switcher.
 
-import { WebGpuSurfelGiEngine } from "../Renderer/WebGpuSurfelGiEngine.js";
-import { TransformGizmoController } from "../Editor/TransformGizmoController.js";
+import { WebGpuSurfelGiEngine } from "../Renderer/WebGpuSurfelGiEngine.js?v=20261125f9";
+import { TransformGizmoController } from "../Editor/TransformGizmoController.js?v=20261125f9";
 
 const RAD2DEG = 180.0 / Math.PI;
 const DEG2RAD = Math.PI / 180.0;
@@ -377,7 +377,7 @@ export async function bootSurfelStudioApp() {
     document.querySelectorAll(".lobby-tab").forEach((t) => {
       t.classList.toggle("active", Number(t.dataset.lobby) === idx);
     });
-    if (idx >= 3 && idx <= 5) {
+    if (idx === 3 || idx === 4 || idx === 5 || idx === 7) {
       classicSelectEl.value = String(idx);
       classicSelectEl.classList.add("active");
     } else {

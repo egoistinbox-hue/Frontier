@@ -54,9 +54,20 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
 
-  let shadeN  = normalize(normDep.xyz);
-  let geomN   = normalize(geomData.xyz);
-  let viewDir = normalize(uFrame.CameraPosAndTime.xyz - worldPos);
+  let isMaritime = IsMaritimeEnv();
+  let isOcean = (mat.flags & MAT_FLAG_OCEAN_WATER) != 0u;
+  let shipPose = uFrame.Cascade0Min.xyz;
+
+  let shadeNWorld = normalize(normDep.xyz);
+  let geomNWorld  = normalize(geomData.xyz);
+  let viewDirWorld = normalize(uFrame.CameraPosAndTime.xyz - worldPos);
+
+  // Ship pixels evaluate lights & BVH4 shadows in ship-local space (sun direction rotated into ship-local space);
+  // Ocean pixels evaluate sun in world space and trace shadow rays transformed into ship-local space.
+  let evalPos  = select(worldPos, ShipWorldToLocalPos(worldPos, shipPose.x, shipPose.y, shipPose.z), isMaritime && !isOcean);
+  let evalN    = select(shadeNWorld, ShipRotateWorldToLocal(shadeNWorld, shipPose.y, shipPose.z), isMaritime && !isOcean);
+  let evalGeom = select(geomNWorld, ShipRotateWorldToLocal(geomNWorld, shipPose.y, shipPose.z), isMaritime && !isOcean);
+  let evalView = select(viewDirWorld, ShipRotateWorldToLocal(viewDirWorld, shipPose.y, shipPose.z), isMaritime && !isOcean);
 
   // Select top-4 highest-importance emitters at this exact pixel (AreaQuad softboxes/LED walls, LinearTube LEDs/taillights, IES lamps)
   let lumCount = uFrame.BvhAndLightMeta.z;
@@ -69,8 +80,11 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
   var residualSpec = vec3f(0.0);
 
   for (var li = 0u; li < lumCount; li += 1u) {
-    let lum  = LoadLuminaire(li);
-    let eval = EvaluateLuminaireUnoccluded(lum, worldPos, shadeN, viewDir, mat, true);
+    var lum = LoadLuminaire(li);
+    if (isMaritime && !isOcean && lum.category == 3u) {
+      lum.axisV = ShipRotateWorldToLocal(lum.axisV, shipPose.y, shipPose.z);
+    }
+    let eval = EvaluateLuminaireUnoccluded(lum, evalPos, evalN, evalView, mat, true);
     if (eval.importance <= 1e-5) {
       continue;
     }
@@ -100,7 +114,7 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
   }
 
   let frameIdx = uFrame.ViewportAndFrame.z;
-  let shadowOrig = worldPos + geomN * clamp(0.0025 + normDep.w * 0.0005, 0.002, 0.015);
+  let shadowOrig = evalPos + evalGeom * clamp(0.0025 + normDep.w * 0.0005, 0.002, 0.015);
   let softnessScale = uFrame.QualityKnobs.y;
 
   var shadowedDiff = vec3f(0.0);
@@ -113,7 +127,10 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
   // Ray 1 (Deterministic Key Emitter): Bounded 16-frame blue-noise cycle for rapid zero-flicker penumbra convergence!
   let stbnPhase = frameIdx & 15u;
   if (topIdx.x != 0xffffffffu) {
-    let lum0 = LoadLuminaire(topIdx.x);
+    var lum0 = LoadLuminaire(topIdx.x);
+    if (isMaritime && !isOcean && lum0.category == 3u) {
+      lum0.axisV = ShipRotateWorldToLocal(lum0.axisV, shipPose.y, shipPose.z);
+    }
     let xi0  = SampleBlueNoise2D(gid.xy, stbnPhase * 2u);
     let sp0  = SampleLuminairePhysicalPoint(lum0, xi0, softnessScale);
     let toS0 = sp0.worldPos - shadowOrig;
@@ -121,10 +138,12 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
     var vis0 = vec3f(1.0);
     if (dist0 > 1e-3) {
       let lDir0 = toS0 / dist0;
-      if (dot(lDir0, geomN) <= -0.08) {
+      if (dot(lDir0, evalGeom) <= -0.08) {
         vis0 = vec3f(0.0);
       } else {
-        let tr0 = TraceShadowTransmittance(shadowOrig, lDir0, 0.004, max(0.015, dist0 - 0.025));
+        let traceOrig0 = select(shadowOrig, ShipWorldToLocalPos(shadowOrig, shipPose.x, shipPose.y, shipPose.z), isMaritime && isOcean);
+        let traceDir0  = select(lDir0, ShipRotateWorldToLocal(lDir0, shipPose.y, shipPose.z), isMaritime && isOcean);
+        let tr0 = TraceShadowTransmittance(traceOrig0, traceDir0, 0.004, max(0.015, dist0 - 0.025));
         vis0 = tr0.transmittance;
         if (tr0.firstBlockerT >= 0.0) {
           let wp0 = clamp(((dist0 - max(0.04, tr0.firstBlockerT)) / max(0.25, dist0)) * sp0.sourceRadius * 2.5, 0.0, 1.5);
@@ -167,17 +186,22 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
 
     let liSec = topIdx[chosenSlot];
     if (liSec != 0xffffffffu && chosenProb > 1e-3) {
-      let lumS = LoadLuminaire(liSec);
+      var lumS = LoadLuminaire(liSec);
+      if (isMaritime && !isOcean && lumS.category == 3u) {
+        lumS.axisV = ShipRotateWorldToLocal(lumS.axisV, shipPose.y, shipPose.z);
+      }
       let spS  = SampleLuminairePhysicalPoint(lumS, xiSec, softnessScale);
       let toSS = spS.worldPos - shadowOrig;
       let distS = length(toSS);
       var visS = vec3f(1.0);
       if (distS > 1e-3) {
         let lDirS = toSS / distS;
-        if (dot(lDirS, geomN) <= -0.08) {
+        if (dot(lDirS, evalGeom) <= -0.08) {
           visS = vec3f(0.0);
         } else {
-          let trS = TraceShadowTransmittance(shadowOrig, lDirS, 0.004, max(0.015, distS - 0.025));
+          let traceOrigS = select(shadowOrig, ShipWorldToLocalPos(shadowOrig, shipPose.x, shipPose.y, shipPose.z), isMaritime && isOcean);
+          let traceDirS  = select(lDirS, ShipRotateWorldToLocal(lDirS, shipPose.y, shipPose.z), isMaritime && isOcean);
+          let trS = TraceShadowTransmittance(traceOrigS, traceDirS, 0.004, max(0.015, distS - 0.025));
           visS = trS.transmittance;
           if (trS.firstBlockerT >= 0.0) {
             let wpS = clamp(((distS - max(0.04, trS.firstBlockerT)) / max(0.25, distS)) * spS.sourceRadius * 2.5, 0.0, 1.5);

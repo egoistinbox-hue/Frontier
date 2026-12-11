@@ -12,8 +12,8 @@ from Assembly import Part, RoundedRectangle
 from Geometry import (Add, ArcTo, CircleLoop, Cross, FloorFrame, Frame, FrameAt, LineTo, Normalize,
                       PolygonLoop, RoundCorners, Scale, Subtract)
 from Parts.Common import (
-    BarnDoors, FilletRing, ForkEars, Knob, Knurl, Lathe, LightStand, Outline, PowerCable, RoundedLathe,
-    Sleeve, TaperCollar, ThumbScrew, Yoke,
+    BarnDoors, Beam, FilletRing, ForkEars, Knob, Knurl, Lathe, LevellingFoot, LightStand, Outline,
+    PowerCable, RoundedLathe, Sleeve, TaperCollar, ThumbScrew, Yoke,
 )
 
 
@@ -1434,5 +1434,329 @@ def BuildSlimSoftbox():
     Kit.Weld('Head.Body', 'Head.CoolingFin', 'Head.Trunnion*', 'Head.DimmerKnob.Stem', 'Head.Gland')
     Kit.Weld('Box.Skin', 'Box.Valance', 'Box.Boot*', 'Box.BootCap*')
     return Kit
+
+
+#------------------------------------------------------------------------------------------------------------------------
+#                            10 · ARRI BLUE HMI FRESNEL, LOW-FLOOR HMI FLOOD & ELECTRONIC BALLAST
+#------------------------------------------------------------------------------------------------------------------------
+
+def _BuildArriHmiHead(Kit, Axis, Radius, Tilt, Drop, ArmFace, YokeMat='SatinAluminium', Flare=0.52,
+                      CableFloor=(0.400, -0.520, 0.008)):
+    """Shared CAD Arri-style anodized-blue daylight HMI Fresnel head:
+       ribbed blue extrusion barrel, brushed aluminium lens bezel & rear cooling cap, top carrying bail,
+       8-step Fresnel lens, daylight HMI arc lamp in ceramic socket, 4-leaf barn doors, yoke & mains tail."""
+    Balance = 0.055 * (Radius / 0.175)
+    BeamDir = BeamFrame((0.0, 0.0, Axis), Tilt)
+    Head = FrameAt(BeamDir.Place((0.0, 0.0, Balance)), BeamDir.ZAxis, BeamDir.XAxis)
+    RearZ = -0.310 * (Radius / 0.175)
+
+    #-- Blue anodized cylindrical/stepped HMI lamphouse & axial cooling ribs -------------------------------------------
+    Kit.Revolve('Head.Housing', 'AnodizedBlue', Head, RoundedLathe([
+        (Radius * 0.34, RearZ), (Radius * 0.62, RearZ), (Radius * 0.88, RearZ * 0.72),
+        (Radius * 0.98, -0.024), (Radius + 0.015, -0.024), (Radius + 0.015, 0.012),
+        (Radius - 0.002, 0.012), (Radius * 0.94, -0.024), (Radius * 0.82, RearZ * 0.70),
+        (Radius * 0.56, RearZ + 0.012), (Radius * 0.34, RearZ + 0.012)], 0.010, Skip=(0, 6, 10)), 48)
+
+    RibRoot = Radius * 0.92
+    RibLength = abs(RearZ) * 0.56
+    Rib = Kit.Block('Head.CoolingRib', 'AnodizedBlue',
+                    FrameAt(Head.Place((RibRoot + 0.002, 0.0, -0.040 - RibLength)),
+                            Head.ZAxis, Head.XAxis),
+                    0.012, 0.012, RibLength, 0.002)
+    Kit.Radial(Rib, 12, Head.Origin, Head.ZAxis)
+
+    #-- Satin aluminium front ring, rear cooling shroud & top carrying bail handle -------------------------------------
+    Kit.Revolve('Head.FrontRing', 'SatinAluminium', FrameAt(Head.Place((0.0, 0.0, 0.008)), Head.ZAxis),
+                Lathe([(Radius - 0.004, 0.0), (Radius + 0.020, 0.0), (Radius + 0.020, 0.020),
+                       (Radius - 0.004, 0.020)]), 48)
+    Kit.Revolve('Head.RearCap', 'SatinAluminium', FrameAt(Head.Place((0.0, 0.0, RearZ - 0.016)), Head.ZAxis),
+                RoundedLathe([(0.010, 0.0), (Radius * 0.64, 0.0), (Radius * 0.64, 0.020), (0.010, 0.020)],
+                             0.006, Skip=(0, 3)), 36)
+
+    BailZ = -0.145 * (Radius / 0.175)
+    BailTop = Radius + 0.068
+    BailSpan = Radius * 0.56
+    Kit.Pipe('Head.BailHandle', 'SatinAluminium', [
+        Head.Place((Radius * 0.74, -BailSpan, BailZ)),
+        Head.Place((BailTop, -BailSpan * 0.88, BailZ)),
+        Head.Place((BailTop, BailSpan * 0.88, BailZ)),
+        Head.Place((Radius * 0.74, BailSpan, BailZ))], 0.009, 10)
+
+    #-- 8-step Fresnel optic, daylight HMI arc bulb & ceramic lamp mount -----------------------------------------------
+    StepCount = 8
+    Profile = [(0.0, 0.0)]
+    for Step in range(StepCount):
+        Low = Radius * (Step / StepCount)
+        High = Radius * ((Step + 1) / StepCount)
+        Profile.append((Low, 0.0135))
+        Profile.append((High, 0.0040))
+    Profile.append((Radius, 0.0))
+    Kit.Revolve('Head.FresnelLens', 'FresnelGlass', FrameAt(Head.Place((0.0, 0.0, 0.005)), Head.ZAxis),
+                PolygonLoop(Profile), 56)
+    Kit.Revolve('Head.Lamp', 'CoolDaylightDiffuser', FrameAt(Head.Place((0.0, 0.0, -0.130)), Head.ZAxis),
+                Lathe([(0.0, -0.078), (0.022, -0.078), (0.022, -0.028), (0.026, -0.028), (0.032, 0.0),
+                       (0.024, 0.036), (0.0, 0.042)]), 28)
+    for Side, Sign in (('Left', -1.0), ('Right', 1.0)):
+        Kit.Cylinder('Head.LampStrut%s' % Side, 'AnodizedBlack',
+                     FrameAt(Head.Place((0.0, Sign * 0.028, -0.188)),
+                             tuple(Sign * Value for Value in Head.YAxis)), 0.0065, Radius * 0.72, Segments=12)
+    Kit.Revolve('Head.LampSocket', 'LampCeramic', FrameAt(Head.Place((0.0, 0.0, -0.212)), Head.ZAxis),
+                Lathe([(0.022, 0.0), (0.034, 0.0), (0.034, 0.052), (0.022, 0.052)]), 24)
+
+    #-- Barn doors, heavy yoke, trunnions, rear focus crank & feeder cable ---------------------------------------------
+    BarnDoors(Kit, 'BarnDoors', Head.Place((0.0, 0.0, 0.014)), Radius + 0.020, Head.ZAxis, 'MattPlastic',
+              Radius * 1.48, Flare, Bore=Radius + 0.0205)
+    Yoke(Kit, 'Yoke', (0.0, 0.0, Axis), 2.0 * ArmFace, Drop, YokeMat, 0.011, 0.040, Trunnion=0.021)
+    for Side, Sign in (('Left', -1.0), ('Right', 1.0)):
+        TaperCollar(Kit, 'Head.TrunnionBoss%s' % Side, (0.0, Sign * (Radius * 0.56), Axis), (0.0, Sign, 0.0),
+                    0.052, 0.023, 0.038, 'SatinAluminium', 0.0022, 24)
+        Kit.Cylinder('Head.Trunnion%s' % Side, 'AnodizedBlack',
+                     FrameAt((0.0, Sign * (Radius * 0.56 + 0.020), Axis), (0.0, Sign, 0.0)),
+                     0.020, ArmFace - (Radius * 0.56 + 0.0205), Segments=20)
+
+    Focus = Head.Place((0.0, 0.0, RearZ - 0.022))
+    Knob(Kit, 'Head.FocusKnob', Focus, 0.034, 0.026, Normalize((-Head.ZAxis[0], -Head.ZAxis[1], -Head.ZAxis[2])),
+         'AnodizedBlue', 12, Stem=0.036)
+    Kit.Profile('Head.FocusScale', 'SatinAluminium',
+                FrameAt(Head.Place((Radius * 0.44, 0.0, RearZ * 0.88)), Head.XAxis, (0.0, 0.0, 1.0)),
+                PolygonLoop([(-0.014, -0.075), (0.014, -0.075), (0.014, 0.075), (-0.014, 0.075)]), 0.0018)
+    GlandPos = Head.Place((0.0, -Radius * 0.62, RearZ * 0.68))
+    GlandAxis = tuple(-Value for Value in Head.YAxis)
+    Kit.Revolve('Head.CableGland', 'MattPlastic',
+                FrameAt(GlandPos, GlandAxis),
+                Lathe([(0.0084, 0.0), (0.018, 0.0), (0.018, 0.024), (0.012, 0.038), (0.0084, 0.038)]), 18)
+    TailStart = tuple(GlandPos[Index] + GlandAxis[Index] * 0.036 for Index in range(3))
+    PowerCable(Kit, 'Head.MainsTail', TailStart, (0.0, -0.340, 0.014), 0.28, 0.0080)
+    PowerCable(Kit, 'Stand.CableWrap', (0.0, -0.340, 0.014), CableFloor, 0.02, 0.0080)
+
+    Kit.Weld('Head.Housing', 'Head.CoolingRib', 'Head.FrontRing', 'Head.RearCap', 'Head.BailHandle',
+             'Head.LampStrut*', 'Head.LampSocket', 'Head.FocusScale', 'Head.CableGland',
+             'Head.Trunnion*', 'Head.TrunnionBoss*')
+    Kit.Weld('Head.MainsTail', 'Stand.CableWrap')
+
+
+def BuildArriHmiFresnelLight():
+    """Tall daylight Arri-style anodized-blue HMI Fresnel on a heavy two-riser folding stand."""
+    Kit = Part(
+        'ArriHmiFresnelLight',
+        'Blue Arri HMI Fresnel Stand',
+        'Daylight HMI fresnel · anodized blue ribbed barrel · aluminium bezel · 4-leaf barn doors · heavy stand',
+        'Key/fill HMI: tall blue-anodized Arri-style HMI fresnel head on a two-riser chrome stand.')
+
+    StandHeight = Kit.Parameter('Hmi.StandHeight', 2.020, 1.200, 3.200, 'floor to the tilt axis')
+    LensRadius = Kit.Parameter('Hmi.LensRadius', 0.175, 0.110, 0.240, 'fresnel lens radius')
+    Elevation = Kit.Parameter('Hmi.Elevation', 3.0, -45.0, 45.0, 'beam pitch in degrees (+ = upward)')
+
+    Axis = StandHeight.Current
+    Radius = LensRadius.Current
+    Drop = Radius + 0.068
+    LightStand(Kit, 'Stand', (0.0, 0.0, 0.0), Axis - Drop, 3, 0.540, 2, 0.024, Material='AnodizedBlack')
+    _BuildArriHmiHead(Kit, Axis, Radius, Elevation.Current, Drop, Radius + 0.062,
+                      YokeMat='SatinAluminium', Flare=0.52, CableFloor=(0.420, -0.540, 0.009))
+    Kit.Note('Hmi.StandHeight, Hmi.LensRadius and Hmi.Elevation configure the tall blue Arri HMI rig.')
+    return Kit
+
+
+def BuildLowFloorHmiFresnel():
+    """Low-floor turtle-stand blue-anodized Arri HMI flood tilted upward to wash cyclorama coves."""
+    Kit = Part(
+        'LowFloorHmiFresnel',
+        'Low-Floor Blue HMI Flood',
+        'Low-boy turtle stand · anodized blue HMI fresnel tilted up 38 deg · flared barn doors · feeder cable',
+        'Floor flood: low-mounted blue Arri HMI fresnel on a folding turtle stand for cove washes.')
+
+    StandHeight = Kit.Parameter('FloorHmi.StandHeight', 0.580, 0.460, 0.960, 'floor to the tilt axis')
+    LensRadius = Kit.Parameter('FloorHmi.LensRadius', 0.135, 0.090, 0.200, 'fresnel lens radius')
+    Elevation = Kit.Parameter('FloorHmi.Elevation', 38.0, 0.0, 65.0, 'upward beam pitch (degrees)')
+
+    Axis = StandHeight.Current
+    Radius = LensRadius.Current
+    Drop = Radius + 0.072
+    LightStand(Kit, 'Stand', (0.0, 0.0, 0.0), Axis - Drop, 3, 0.360, 1, 0.020,
+               Material='AnodizedBlack', Turtle=True)
+    _BuildArriHmiHead(Kit, Axis, Radius, Elevation.Current, Drop, Radius + 0.054,
+                      YokeMat='SatinAluminium', Flare=0.56, CableFloor=(0.340, -0.440, 0.008))
+    Kit.Note('FloorHmi.Elevation tilts the low-boy HMI upward into infinity coves and side cyclorama walls.')
+    return Kit
+
+
+def BuildHmiBallastUnit():
+    """Die-cast electronic HMI ballast power pack with cooling fins, roll-bar handles, switches and feeder tail."""
+    Kit = Part(
+        'HmiBallastUnit',
+        'HMI Electronic Ballast Unit',
+        'Die-cast finned ballast enclosure · blue faceplate · tubular roll handles · Veam connector · power tail',
+        'Power control: floor HMI electronic ballast box with protective handles and feeder cable.')
+
+    Length = Kit.Parameter('Ballast.Length', 0.380, 0.240, 0.560, 'housing length along x')
+    Width = Kit.Parameter('Ballast.Width', 0.240, 0.160, 0.380, 'housing width across y')
+    Height = Kit.Parameter('Ballast.Height', 0.210, 0.140, 0.320, 'enclosure height')
+
+    L = Length.Current
+    W = Width.Current
+    H = Height.Current
+    FootH = 0.022
+    BodyZ = FootH + 0.006
+
+    #-- Four rubber levelling feet grounded cleanly at z = 0.0 ----------------------------------------------------------
+    for XTag, SX in (('Front', 1.0), ('Rear', -1.0)):
+        for YTag, SY in (('Left', -1.0), ('Right', 1.0)):
+            FX, FY = SX * (0.5 * L - 0.044), SY * (0.5 * W - 0.042)
+            LevellingFoot(Kit, 'Base.Foot%s%s' % (XTag, YTag), (FX, FY, 0.0), Radius=0.024)
+            Kit.Cylinder('Base.FootStem%s%s' % (XTag, YTag), 'BrushedSteel',
+                         FloorFrame((FX, FY, FootH)), 0.007, BodyZ - FootH + 0.012, Segments=12)
+
+    #-- Die-cast enclosure body, side heatsink fins & anodized-blue control faceplates ----------------------------------
+    Kit.Block('Body.Chassis', 'AnodizedBlack', FloorFrame((0.0, 0.0, BodyZ)), L, W, H, 0.010)
+    FinCount = 8
+    for SideTag, Sign in (('Left', -1.0), ('Right', 1.0)):
+        Fin = Kit.Block('Body.Fin%s' % SideTag, 'AnodizedBlack',
+                        FloorFrame((-0.5 * L + 0.045, Sign * (0.5 * W + 0.004), BodyZ + 0.020)),
+                        0.008, 0.012, H - 0.040, 0.002)
+        Kit.Linear(Fin, FinCount, (1.0, 0.0, 0.0), (L - 0.090) / (FinCount - 1))
+
+    #-- Front & rear anodized-blue faceplates, controls, multipin head socket & protective roll-bar handles ------------
+    Kit.Block('Face.Front', 'AnodizedBlue',
+              FloorFrame((0.5 * L, 0.0, BodyZ + 0.018)),
+              0.012, W - 0.036, H - 0.036, 0.004)
+    Kit.Block('Face.Rear', 'AnodizedBlue',
+              FloorFrame((-0.5 * L, 0.0, BodyZ + 0.018)),
+              0.012, W - 0.036, H - 0.036, 0.004)
+
+    CtrlZ = BodyZ + H * 0.58
+    Kit.Block('Face.PowerSwitch', 'SignalRed',
+              FloorFrame((0.5 * L + 0.012, -0.055, CtrlZ - 0.014)),
+              0.010, 0.022, 0.028, 0.002)
+    Kit.Cylinder('Face.StatusLamp', 'StatusLamp',
+                 FrameAt((0.5 * L + 0.006, -0.012, CtrlZ + 0.008), (1.0, 0.0, 0.0)), 0.006, 0.008, Segments=14)
+    Knob(Kit, 'Face.DimmerKnob', (0.5 * L + 0.008, 0.052, CtrlZ), 0.018, 0.016,
+         (1.0, 0.0, 0.0), 'AnodizedBlack', 10, Stem=0.002)
+
+    #-- Veam multipin head output collar & recessed grab handles ---------------------------------------------------------
+    Kit.Revolve('Face.HeadSocket', 'BrushedSteel',
+                FrameAt((0.5 * L + 0.005, 0.0, BodyZ + 0.052), (1.0, 0.0, 0.0)),
+                Lathe([(0.014, 0.0), (0.025, 0.0), (0.025, 0.028), (0.014, 0.028)]), 22)
+    for EndTag, SX in (('Front', 1.0), ('Rear', -1.0)):
+        HX = SX * (0.5 * L + 0.022)
+        for SideTag, SY in (('Left', -1.0), ('Right', 1.0)):
+            HY = SY * (0.5 * W - 0.018)
+            Kit.Pipe('Body.Handle%s%s' % (EndTag, SideTag), 'SatinAluminium', [
+                (SX * (0.5 * L - 0.006), HY, BodyZ + 0.032),
+                (HX, HY, BodyZ + 0.038),
+                (HX, HY, BodyZ + H - 0.026),
+                (SX * (0.5 * L - 0.006), HY, BodyZ + H - 0.020)], 0.0085, 10)
+
+    #-- Rear gland & mains feeder cable --------------------------------------------------------------------------------
+    Kit.Revolve('Body.CableGland', 'MattPlastic',
+                FrameAt((-0.5 * L - 0.006, 0.0, BodyZ + 0.048), (-1.0, 0.0, 0.0)),
+                Lathe([(0.008, 0.0), (0.016, 0.0), (0.016, 0.024), (0.008, 0.024)]), 16)
+    PowerCable(Kit, 'Body.MainsTail', (-0.5 * L - 0.024, 0.0, BodyZ + 0.048),
+               (-0.5 * L - 0.220, -0.240, 0.008), 0.02, 0.0085)
+
+    Kit.Note('Ballast.Length, Ballast.Width and Ballast.Height parameterise the floor HMI ballast pack.')
+    Kit.Weld('Body.Chassis', 'Body.Fin*', 'Face.Front', 'Face.Rear', 'Face.HeadSocket',
+             'Body.Handle*', 'Body.CableGland', 'Body.MainsTail', 'Base.FootStem*')
+    return Kit
+
+
+#========================================================================================================================
+#  STAGE FOG MACHINE — theatrical 1500W glycol atmospheric fogger with fluid bottle, brass nozzle & carry yoke
+#========================================================================================================================
+
+def BuildStageFogMachine():
+    Kit = Part(
+        'StageFogMachine',
+        '1500W Stage Fog Machine',
+        'Floor-standing theatrical fogger · powder-coated steel chassis · rear fluid reservoir · brass vaporizer nozzle · carry yoke',
+        'Set atmosphere prop: 1500W studio fog machine with fluid tank and front vaporizer nozzle.')
+
+    Length = Kit.Parameter('Fog.Length', 0.520, 0.340, 0.720, 'chassis length along x')
+    Width  = Kit.Parameter('Fog.Width',  0.290, 0.200, 0.420, 'chassis width across y')
+    Height = Kit.Parameter('Fog.Height', 0.240, 0.160, 0.360, 'chassis height')
+
+    L, W, H = Length.Current, Width.Current, Height.Current
+    FootH = 0.022
+    BodyZ = FootH + 0.006
+
+    #-- Four rubber levelling feet grounded at z = 0.0 ------------------------------------------------------------------
+    for XTag, SX in (('Front', 1.0), ('Rear', -1.0)):
+        for YTag, SY in (('Left', -1.0), ('Right', 1.0)):
+            FX, FY = SX * (0.5 * L - 0.072), SY * (0.5 * W - 0.062)
+            LevellingFoot(Kit, 'Base.Foot%s%s' % (XTag, YTag), (FX, FY, 0.0), Radius=0.022)
+            Kit.Cylinder('Base.FootStem%s%s' % (XTag, YTag), 'BrushedSteel',
+                         FloorFrame((FX, FY, 0.014)), 0.008, BodyZ + 0.018, Segments=14)
+            Kit.Cylinder('Base.FootFlange%s%s' % (XTag, YTag), 'BrushedSteel',
+                         FloorFrame((FX, FY, BodyZ - 0.004)), 0.020, 0.008, Segments=16)
+
+    #-- Main steel fogger chassis (front heater bay + recessed rear fluid reservoir cradle) ----------------------------
+    TankBayL = L * 0.34
+    MainL = L - TankBayL
+    MainCenterX = 0.5 * TankBayL
+    Kit.Block('Body.MainChassis', 'AnodizedBlack',
+              FloorFrame((MainCenterX, 0.0, BodyZ)), MainL, W, H, 0.010)
+    Kit.Block('Body.TankTray', 'AnodizedBlack',
+              FloorFrame((-0.5 * L + 0.5 * TankBayL, 0.0, BodyZ)), TankBayL + 0.016, W - 0.016, H * 0.40, 0.006)
+
+    #-- Front recessed emitter baffle & turned-brass vaporizer nozzle (+X front) ---------------------------------------
+    FrontX = MainCenterX + 0.5 * MainL
+    NozzleZ = BodyZ + H * 0.56
+    Kit.Block('Face.FrontBezel', 'AnodizedBlue',
+              FloorFrame((FrontX + 0.003, 0.0, BodyZ + 0.018)), 0.010, W - 0.036, H - 0.036, 0.004)
+    Kit.Revolve('Nozzle.Collar', 'BrushedSteel',
+                FrameAt((FrontX + 0.006, 0.0, NozzleZ), (1.0, 0.0, 0.0)),
+                Lathe([(0.018, 0.0), (0.044, 0.0), (0.044, 0.022), (0.034, 0.038), (0.018, 0.038)]), 24)
+    Kit.Revolve('Nozzle.BrassTip', 'TurnedBrass',
+                FrameAt((FrontX + 0.044, 0.0, NozzleZ), (1.0, 0.0, 0.0)),
+                Lathe([(0.0055, 0.0), (0.019, 0.0), (0.019, 0.026), (0.012, 0.044), (0.0055, 0.044)]), 22)
+
+    #-- Side louvre ribs for heater block cooling ----------------------------------------------------------------------
+    for SideTag, SY in (('Left', -1.0), ('Right', 1.0)):
+        Rib = Kit.Block('Body.VentRib%s' % SideTag, 'AnodizedBlack',
+                        FloorFrame((MainCenterX - 0.5 * MainL + 0.055, SY * (0.5 * W + 0.003), BodyZ + 0.038)),
+                        0.008, 0.010, H - 0.072, 0.002)
+        Kit.Linear(Rib, 6, (1.0, 0.0, 0.0), (MainL - 0.110) / 5.0)
+
+    #-- Rear translucent glycol fluid jerrycan + blue filler cap + feed hose --------------------------------------------
+    TankX = -0.5 * L + 0.5 * TankBayL
+    TankZ = BodyZ + H * 0.40
+    TankH = H * 0.56
+    Kit.Block('Tank.Bottle', 'FresnelGlass',
+              FloorFrame((TankX, 0.0, TankZ)), TankBayL - 0.028, W - 0.056, TankH, 0.016)
+    Kit.Cylinder('Tank.Cap', 'AnodizedBlue',
+                 FloorFrame((TankX, 0.0, TankZ + TankH)), 0.022, 0.024, Segments=18)
+    Kit.Pipe('Tank.FeedHose', 'CableJacket', [
+        (TankX, 0.0, TankZ + TankH + 0.024),
+        (TankX + 0.028, 0.0, TankZ + TankH + 0.046),
+        (MainCenterX - 0.5 * MainL, 0.0, TankZ + TankH - 0.012),
+    ], 0.0055, 10)
+
+    #-- Top truss-clamp carry yoke arch + side star knobs --------------------------------------------------------------
+    YokeTopZ = BodyZ + H + 0.075
+    for SideTag, SY in (('Left', -1.0), ('Right', 1.0)):
+        Knob(Kit, 'Yoke.Knob%s' % SideTag, (MainCenterX, SY * (0.5 * W + 0.026), BodyZ + H * 0.62),
+             0.014, 0.012, (0.0, SY, 0.0), 'MattPlastic', 10, Stem=0.032)
+    Kit.Pipe('Yoke.Arch', 'SatinAluminium', [
+        (MainCenterX, -(0.5 * W + 0.014), BodyZ + H * 0.62),
+        (MainCenterX, -(0.5 * W + 0.014), YokeTopZ),
+        (MainCenterX,  (0.5 * W + 0.014), YokeTopZ),
+        (MainCenterX,  (0.5 * W + 0.014), BodyZ + H * 0.62),
+    ], 0.011, 12)
+
+    #-- Rear DMX / status indicator & power cord -----------------------------------------------------------------------
+    Kit.Block('Ctrl.Panel', 'ScreenPanel',
+              FloorFrame((MainCenterX - 0.5 * MainL - 0.004, 0.0, BodyZ + H * 0.56)),
+              0.008, W * 0.42, H * 0.24, 0.002)
+    Kit.Cylinder('Ctrl.ReadyLed', 'StatusLamp',
+                 FrameAt((MainCenterX - 0.5 * MainL - 0.008, 0.042, BodyZ + H * 0.68), (-1.0, 0.0, 0.0)),
+                 0.0055, 0.006, Segments=12)
+    PowerCable(Kit, 'Body.MainsTail', (-0.5 * L, -0.075, BodyZ + 0.045),
+               (-0.5 * L - 0.200, -0.220, 0.008), 0.02, 0.0080)
+
+    Kit.Note('Fog.Length, Fog.Width and Fog.Height parameterise the 1500W stage fogger footprint.')
+    Kit.Weld('Body.MainChassis', 'Body.TankTray', 'Body.VentRib*', 'Face.FrontBezel',
+             'Nozzle.Collar', 'Nozzle.BrassTip', 'Tank.*', 'Yoke.*', 'Base.Foot*', 'Ctrl.*', 'Body.MainsTail')
+    return Kit
+
+
 
 

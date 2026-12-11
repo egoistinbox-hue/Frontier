@@ -115,7 +115,11 @@ public:
         std::string_view         TypefaceLabel           = "CustomTrueType",
         bool                     RetainOctagonalNumerics = false);
 
+    bool LoadExtraLightTrueTypeFile(const std::filesystem::path& ExtraLightFontPath);
+
     [[nodiscard]] const CharacterCellMetric& QueryCharacterMetric(char CharacterCode) const noexcept;
+    [[nodiscard]] const CharacterCellMetric& QueryExtraLightMetric(char CharacterCode) const noexcept;
+    [[nodiscard]] bool                       QueryHasExtraLight() const noexcept;
     [[nodiscard]] std::span<const uint8_t>   InspectRgba8Texels() const noexcept;
     [[nodiscard]] uint32_t                   QueryActiveSheetWidthPx() const noexcept;
     [[nodiscard]] uint32_t                   QueryActiveSheetHeightPx() const noexcept;
@@ -125,11 +129,13 @@ public:
 
 private:
     std::array<CharacterCellMetric, 128u> Metrics_              {};
+    std::array<CharacterCellMetric, 128u> ExtraLightMetrics_    {};
     std::vector<uint8_t>                  Rgba8Texels_          {};
     uint32_t                              ActiveSheetWidthPx_   = SheetWidthPx;
     uint32_t                              ActiveSheetHeightPx_  = SheetHeightPx;
     std::string                           ActiveTypefaceLabel_  = "ProceduralGeometric";
     bool                                  CustomTypefaceActive_ = false;
+    bool                                  HasExtraLight_        = false;
     bool                                  Initialized_          = false;
 };
 
@@ -153,6 +159,7 @@ public:
     [[nodiscard]] ScissorRegionPx                           QueryActiveClipRegion() const noexcept;
     [[nodiscard]] uint32_t                                  QueryInstanceCount() const noexcept;
     [[nodiscard]] std::span<const InstrumentPrimitiveEntry> InspectEntries() const noexcept;
+    [[nodiscard]] std::vector<InstrumentPrimitiveEntry>&      MutableEntries() noexcept { return Entries_; }
 
 private:
     uint32_t                              WidthPx_   = 1024u;

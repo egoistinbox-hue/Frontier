@@ -17,16 +17,18 @@
 
 import { StudioMaterialRegister, SrgbHexToLinearRgb } from "../Levels/StudioMaterialPalette.js";
 import { loadControlVehicleFromAssets } from "../Geometry/VehicleFacetDecoder.js";
-import { StudioKitPropRepository, combineStudioKitParts } from "../Geometry/StudioKitPropLoader.js";
+import { StudioKitPropRepository, combineStudioKitParts } from "../Geometry/StudioKitPropLoader.js?v=20261125f9";
 import {
   buildMeshBlas4,
+  buildInstanceRotMat3,
   assembleMultiBlasSceneBvh,
   buildMultiBlasTlasTail,
   raycastBlasLocal,
-} from "../Geometry/WideBoundingVolumeHierarchy.js";
+} from "../Geometry/WideBoundingVolumeHierarchy.js?v=20261125f9";
+import { computeVehicleTerrainPose } from "../Geometry/ForestStageAssetsBuilder.js?v=20261125f9";
 import { buildPhotometricCatalog } from "../Lighting/PhotometricCatalog.js";
 import { packUnifiedMaterialsAndLightsBuffer } from "../Lighting/EmissiveLightHierarchy.js";
-import { buildLobbyByIndex, syncLobbyDynamicLuminaires } from "../Levels/AutoSpaceLobbyBuilder.js";
+import { buildLobbyByIndex, syncLobbyDynamicLuminaires } from "../Levels/AutoSpaceLobbyBuilder.js?v=20261125f9";
 import { SurfelResidencyHost } from "../SurfelGI/SurfelResidencyHost.js";
 import { SurfelPoolCapacity, ClipmapBaseCellSize, ClipmapLevels, TransferRecordWords } from "../SurfelGI/ToroidalSurfelClipmap.js";
 
@@ -132,6 +134,8 @@ export class WebGpuSurfelGiEngine {
     this.pingPong = 0;
     this.historyValid = false;
     this.paused = false;
+    this.currShipPose = [0.0, 0.0, 0.0];
+    this.prevShipPose = [0.0, 0.0, 0.0];
     this.startTimeMs = performance.now();
 
     // Shared assets & prebuilt vehicle BLAS4 / Surfel template
@@ -260,6 +264,8 @@ export class WebGpuSurfelGiEngine {
     this.vehicleMesh = vehicleMesh;
     this.iesCatalog = iesCatalog;
 
+    await this._initForestBackdropTextures();
+
     onProgress("Building shared 64B 4-Wide Vehicle BLAS4...");
     this.baseVehicleMaterialPalette = new StudioMaterialRegister();
     this.studioKitRepo = new StudioKitPropRepository();
@@ -301,6 +307,101 @@ export class WebGpuSurfelGiEngine {
     onProgress("Ready");
   }
 
+  async _initForestBackdropTextures() {
+    this.forestBackdropSampler = this.device.createSampler({
+      label: "ForestBackdropSampler",
+      magFilter: "linear",
+      minFilter: "linear",
+      addressModeU: "clamp-to-edge",
+      addressModeV: "clamp-to-edge",
+    });
+
+    const makeFallback = (rgba) => {
+      const tex = this.device.createTexture({
+        label: "ForestBackdropFallback",
+        size: [1, 1, 1],
+        format: "rgba8unorm",
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+      this.device.queue.writeTexture({ texture: tex }, new Uint8Array(rgba), { bytesPerRow: 4 }, [1, 1, 1]);
+      return tex;
+    };
+    this.forestBackdropFallbackTex = makeFallback([34, 52, 32, 255]);
+
+    const loadTex = async (relUrl, label) => {
+      try {
+        const res = await fetch(new URL(relUrl, import.meta.url), { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const bmp = await createImageBitmap(blob);
+        const tex = this.device.createTexture({
+          label,
+          size: [bmp.width, bmp.height, 1],
+          format: "rgba8unorm",
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+        });
+        this.device.queue.copyExternalImageToTexture({ source: bmp }, { texture: tex }, [bmp.width, bmp.height]);
+        bmp.close();
+        return tex;
+      } catch (err) {
+        console.warn(`Failed to load ${relUrl}:`, err);
+        return this.forestBackdropFallbackTex;
+      }
+    };
+
+    const [logTex, gladeTex] = await Promise.all([
+      loadTex("../../Content/Textures/ForestBackdropLog.png", "ForestBackdropLogTex"),
+      loadTex("../../Content/Textures/ForestBackdropGlade.png", "ForestBackdropGladeTex"),
+    ]);
+    this.forestBackdropLogTex = logTex;
+    this.forestBackdropGladeTex = gladeTex;
+  }
+
+  _stepAnimatedProps() {
+    const props = this.lobby?.movableProps;
+    if (!props || !this.tlasState || !this.bvhBuffer) return;
+
+    const now = performance.now() * 0.001;
+    const dt = this._lastAnimNow ? Math.min(0.05, Math.max(0.001, now - this._lastAnimNow)) : 0.016;
+    this._lastAnimNow = now;
+
+    let anyAnimated = false;
+    let byId = null;
+    for (const p of props) {
+      if (!p.rotorSpinSpeed) continue;
+      anyAnimated = true;
+      p.prevYawRad = p.yawRad;
+      p.spinRad = ((p.spinRad || 0.0) + dt * p.rotorSpinSpeed) % (Math.PI * 2.0);
+      if (p.parentPropId) {
+        if (!byId) {
+          byId = new Map();
+          for (const q of props) if (q.id) byId.set(q.id, q);
+        }
+        const parent = byId.get(p.parentPropId);
+        if (parent) {
+          const off = p.hubOffset || [0, 0, 0];
+          const cy = Math.cos(parent.yawRad), sy = Math.sin(parent.yawRad);
+          p.translation[0] = parent.translation[0] + (off[0] * cy + off[2] * sy) * parent.scale;
+          p.translation[1] = parent.translation[1] + off[1] * parent.scale;
+          p.translation[2] = parent.translation[2] + (-off[0] * sy + off[2] * cy) * parent.scale;
+          p.yawRad = parent.yawRad;
+          p.scale = parent.scale;
+          p.hidden = !!parent.hidden;
+        }
+      }
+    }
+    if (!anyAnimated) return;
+
+    const instances = this._buildCanonicalInstances();
+    const tail = buildMultiBlasTlasTail(this.tlasState.layout, instances);
+    this.tlasState.tlasRootNode = tail.tlasRootNode;
+    this.tlasState.instanceTableWordOffset = tail.instanceTableWordOffset;
+    const byteOffset = tail.tailWordOffset * 4;
+    if (byteOffset + tail.tailWords.byteLength <= this.bvhBuffer.size) {
+      this.device.queue.writeBuffer(this.bvhBuffer, byteOffset, tail.tailWords);
+    }
+  }
+
   async _fetchAllShaders(shaderRoot) {
     const names = [
       "CommonMathBvh4.wgsl",
@@ -311,10 +412,11 @@ export class WebGpuSurfelGiEngine {
       "EmissiveDirectShadow.wgsl",
       "BlockerPenumbraFilter.wgsl",
       "SurfelGiSpecularResolve.wgsl",
+      "ForestLeafParticles.wgsl",
       "DisplayPresentOverlay.wgsl",
     ];
     const texts = await Promise.all(
-      names.map((n) => fetch(new URL(n, shaderRoot)).then((r) => {
+      names.map((n) => fetch(new URL(n, shaderRoot), { cache: "no-store" }).then((r) => {
         if (!r.ok) throw new Error(`Failed to fetch shader ${n}: HTTP ${r.status}`);
         return r.text();
       }))
@@ -341,13 +443,14 @@ export class WebGpuSurfelGiEngine {
 
     this.device.pushErrorScope("validation");
 
-    const [gbufMod, surfelMod, transferMod, directMod, filterMod, resolveMod, presentMod] = await Promise.all([
+    const [gbufMod, surfelMod, transferMod, directMod, filterMod, resolveMod, leafMod, presentMod] = await Promise.all([
       this._compileShaderChecked("VisibilityGBuffer", commonRay + s["VisibilityGBuffer.wgsl"]),
       this._compileShaderChecked("SurfelRadiosityIntegrate", commonSurfel + s["SurfelRadiosityIntegrate.wgsl"]),
       this._compileShaderChecked("SurfelLodTransfer", s["SurfelLodTransfer.wgsl"]),
       this._compileShaderChecked("EmissiveDirectShadow", commonRay + s["EmissiveDirectShadow.wgsl"]),
       this._compileShaderChecked("BlockerPenumbraFilter", commonRay + s["BlockerPenumbraFilter.wgsl"]),
       this._compileShaderChecked("SurfelGiSpecularResolve", commonSurfel + s["SurfelGiSpecularResolve.wgsl"]),
+      this._compileShaderChecked("ForestLeafParticles", s["ForestLeafParticles.wgsl"]),
       this._compileShaderChecked("DisplayPresentOverlay", s["DisplayPresentOverlay.wgsl"]),
     ]);
 
@@ -411,6 +514,19 @@ export class WebGpuSurfelGiEngine {
       label: "SurfelGiSpecularResolvePipeline",
       layout: "auto",
       compute: { module: resolveMod, entryPoint: "csMain" },
+    });
+
+    // 5B. Wind-Blown 3D Forest Leaf Particles Pipeline (renders into ResolvedHdr with GBuffer depth occlusion)
+    this.leafParticlesPipeline = this.device.createRenderPipeline({
+      label: "ForestLeafParticlesPipeline",
+      layout: "auto",
+      vertex: { module: leafMod, entryPoint: "vsMain" },
+      fragment: {
+        module: leafMod,
+        entryPoint: "fsMain",
+        targets: [{ format: "rgba16float" }],
+      },
+      primitive: { topology: "triangle-list", cullMode: "none" },
     });
 
     // 6. Display Present Fullscreen Render Pipeline
@@ -500,18 +616,37 @@ export class WebGpuSurfelGiEngine {
         mkTex("HistRefl0", "rgba16float", storageAndSample),
         mkTex("HistRefl1", "rgba16float", storageAndSample),
       ],
-      resolvedHdr: mkTex("ResolvedHdr", "rgba16float", storageAndSample),
+      resolvedHdr: mkTex("ResolvedHdr", "rgba16float", storageAndSample | attachAndSample),
     };
+
+    if (!this.leafParticleBuffer) {
+      this._initForestLeafSimulation();
+    }
 
     this._rebuildBindGroups();
   }
 
   async loadLobby(lobbyIndex, onProgress = null) {
+    const run = async () => {
+      this._loadingLobby = true;
+      try {
+        await this._loadLobbyImpl(lobbyIndex, onProgress);
+      } finally {
+        this._loadingLobby = false;
+      }
+    };
+    this._lobbyLoadChain = (this._lobbyLoadChain || Promise.resolve()).then(run, run);
+    return this._lobbyLoadChain;
+  }
+
+  async _loadLobbyImpl(lobbyIndex, onProgress = null) {
     this._loadingLobby = true;
     try {
       const t0 = performance.now();
       this.activeLobbyIndex = lobbyIndex;
       this.dynamicSceneFramesRemaining = 0;
+      this.currShipPose = [0.0, 0.0, 0.0];
+      this.prevShipPose = [0.0, 0.0, 0.0];
       this.lobby = buildLobbyByIndex(lobbyIndex, this.vehicleMesh.lampSockets);
 
     // Resolve any StudioKit .glb CAD prop rigs referenced by movableProps
@@ -541,8 +676,13 @@ export class WebGpuSurfelGiEngine {
           prop.mesh = kitSurface;
           prop.rigKey = prop.studioKitRig.rigKey;
         }
-      } else if (!prop.rigKey) {
-        prop.rigKey = prop.id || prop.name;
+      } else {
+        if (!prop.mesh && prop.extraMesh) {
+          prop.mesh = prop.extraMesh;
+        }
+        if (!prop.rigKey) {
+          prop.rigKey = prop.id || prop.name;
+        }
       }
     }
 
@@ -986,6 +1126,10 @@ export class WebGpuSurfelGiEngine {
         prevTranslation: p.prevTranslation || p.translation,
         yawRad: p.yawRad,
         prevYawRad: p.prevYawRad ?? p.yawRad,
+        pitchRad: p.pitchRad ?? 0.0,
+        rollRad: p.rollRad ?? 0.0,
+        spinRad: p.spinRad ?? 0.0,
+        isAnimated: !!(p.rotorSpinSpeed),
         scale: p.scale,
         castShadows: p.castShadows !== false,
         hidden: !!p.hidden,
@@ -998,6 +1142,8 @@ export class WebGpuSurfelGiEngine {
         prevTranslation: v.prevTranslation || v.translation,
         yawRad: v.yawRad,
         prevYawRad: v.prevYawRad ?? v.yawRad,
+        pitchRad: v.pitchRad ?? 0.0,
+        rollRad: v.rollRad ?? 0.0,
         scale: v.scale,
         castShadows: v.castShadows !== false,
         hidden: !!v.hidden,
@@ -1072,7 +1218,22 @@ export class WebGpuSurfelGiEngine {
    */
   pickSelectableEntity(ndcX, ndcY, aspectOverride = null) {
     if (!this.lobby || !this.selectableEntities) return null;
-    const { orig, dir } = this.computeWorldRayFromNdc(ndcX, ndcY, aspectOverride);
+    let { orig, dir } = this.computeWorldRayFromNdc(ndcX, ndcY, aspectOverride);
+
+    if (this.lobby.maritimeEnvironment) {
+      const [heave, pitch, roll] = this.currShipPose;
+      const rotW2L = (v) => {
+        const cr = Math.cos(roll), sr = Math.sin(roll);
+        const cp = Math.cos(pitch), sp = Math.sin(pitch);
+        const y1 =  v[1] * cp + v[2] * sp;
+        const z1 = -v[1] * sp + v[2] * cp;
+        const x2 =  v[0] * cr + y1 * sr;
+        const y2 = -v[0] * sr + y1 * cr;
+        return [x2, y2, z1];
+      };
+      orig = rotW2L([orig[0], orig[1] - heave, orig[2]]);
+      dir = rotW2L(dir);
+    }
 
     // Check static wall occlusion so clicking through walls doesn't select occluded props behind cyclorama
     let bestT = Infinity;
@@ -1086,22 +1247,21 @@ export class WebGpuSurfelGiEngine {
       if (ent.hidden || !ent.blasRef) continue;
       const sc = Math.max(1e-5, ent.scale);
       const invSc = 1.0 / sc;
-      const cosY = Math.cos(ent.yawRad);
-      const sinY = Math.sin(ent.yawRad);
+      const m = buildInstanceRotMat3(ent.yawRad, ent.pitchRad ?? 0.0, ent.rollRad ?? 0.0, ent.spinRad ?? 0.0);
       const rx = orig[0] - ent.translation[0];
       const ry = orig[1] - ent.translation[1];
       const rz = orig[2] - ent.translation[2];
 
-      // Inverse yaw + inverse uniform scale into local BLAS space
+      // Inverse 3x3 rotation (transpose) + inverse uniform scale into local BLAS space
       const localOrig = [
-        ( rx * cosY - rz * sinY) * invSc,
-        ry * invSc,
-        ( rx * sinY + rz * cosY) * invSc,
+        (m[0] * rx + m[3] * ry + m[6] * rz) * invSc,
+        (m[1] * rx + m[4] * ry + m[7] * rz) * invSc,
+        (m[2] * rx + m[5] * ry + m[8] * rz) * invSc,
       ];
       const localDir = [
-        ( dir[0] * cosY - dir[2] * sinY) * invSc,
-        dir[1] * invSc,
-        ( dir[0] * sinY + dir[2] * cosY) * invSc,
+        (m[0] * dir[0] + m[3] * dir[1] + m[6] * dir[2]) * invSc,
+        (m[1] * dir[0] + m[4] * dir[1] + m[7] * dir[2]) * invSc,
+        (m[2] * dir[0] + m[5] * dir[1] + m[8] * dir[2]) * invSc,
       ];
       const tHit = raycastBlasLocal(localOrig, localDir, ent.blasRef, bestT);
       if (tHit > 0.0 && tHit < bestT) {
@@ -1142,6 +1302,13 @@ export class WebGpuSurfelGiEngine {
       hero.translation[2] = Math.max(-14.0, Math.min(14.0, nextZ));
     }
 
+    if (this.lobby.forestStageMode) {
+      const pose = computeVehicleTerrainPose(hero.translation[0], hero.translation[2], hero.yawRad, hero.scale, this.lobby.forestVariant || "log");
+      hero.translation[1] = pose.y;
+      hero.pitchRad = pose.pitchRad;
+      hero.rollRad = pose.rollRad;
+    }
+
     this.syncDynamicEntities();
     return true;
   }
@@ -1160,6 +1327,9 @@ export class WebGpuSurfelGiEngine {
       ],
     });
 
+    const activeForestTex = (this.lobby?.forestVariant === "glade" ? this.forestBackdropGladeTex : this.forestBackdropLogTex) || this.forestBackdropFallbackTex;
+    const activeForestView = activeForestTex.createView();
+
     const makeSurfelIntegrateBg = (irrRead, irrWrite) =>
       this.device.createBindGroup({
         label: "SurfelIntegrateBG",
@@ -1173,6 +1343,8 @@ export class WebGpuSurfelGiEngine {
           { binding: 5, resource: { buffer: this.surfelGridBuffer } },
           { binding: 6, resource: { buffer: irrRead } },
           { binding: 7, resource: { buffer: irrWrite } },
+          { binding: 8, resource: activeForestView },
+          { binding: 9, resource: this.forestBackdropSampler },
         ],
       });
 
@@ -1230,6 +1402,7 @@ export class WebGpuSurfelGiEngine {
         entries: [
           { binding: 0, resource: { buffer: this.uniformBuffer } },
           { binding: 1, resource: { buffer: this.bvhBuffer } },
+          { binding: 3, resource: { buffer: this.matLightBuffer } },
           { binding: 4, resource: posView },
           { binding: 5, resource: ndView[cur] },
           { binding: 6, resource: geomView },
@@ -1271,6 +1444,8 @@ export class WebGpuSurfelGiEngine {
           { binding: 16, resource: hdrView },
           { binding: 17, resource: hGiV[cur] },
           { binding: 18, resource: hReflV[cur] },
+          { binding: 19, resource: activeForestView },
+          { binding: 20, resource: this.forestBackdropSampler },
         ],
       });
     });
@@ -1286,6 +1461,20 @@ export class WebGpuSurfelGiEngine {
         ],
       })
     );
+
+    if (this.leafParticlesPipeline && this.leafParticleBuffer) {
+      this.leafParticlesBg = [0, 1].map((cur) =>
+        this.device.createBindGroup({
+          label: `ForestLeafParticlesBG_${cur}`,
+          layout: this.leafParticlesPipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: this.uniformBuffer } },
+            { binding: 1, resource: { buffer: this.leafParticleBuffer } },
+            { binding: 2, resource: ndView[cur] },
+          ],
+        })
+      );
+    }
   }
 
   _writeFrameUniforms(isWarmupPass = false, customFrameIdx = null, historyFlagOverride = null) {
@@ -1328,22 +1517,42 @@ export class WebGpuSurfelGiEngine {
     u[62] = this.lightPack.iesBaseVec4 >>> 0;
     u[63] = this.surfelHighWater >>> 0;
 
+    // Maritime live ocean wind & coupled ship heave/pitch/roll in Cascade0Min / Cascade0InvCell / Cascade1Min
+    let heaveY = 0.0, pitchRad = 0.0, rollRad = 0.0;
+    let windDirX = 0.0, windDirZ = 0.0, windSpeed = 0.0;
+    if (this.lobby?.maritimeEnvironment) {
+      const tSec = f[51];
+      const windAngle = 0.62 + 0.14 * Math.sin(tSec * 0.055);
+      windSpeed = 10.5 + 2.6 * Math.sin(tSec * 0.17) + 1.2 * Math.cos(tSec * 0.41);
+      windDirX = Math.cos(windAngle);
+      windDirZ = Math.sin(windAngle);
+      if (!isWarmupPass) {
+        const wFactor = windSpeed / 10.5;
+        heaveY = (0.34 * Math.sin(tSec * 0.68) + 0.18 * Math.sin(tSec * 1.13 + 0.7)) * wFactor;
+        pitchRad = (0.0115 * Math.sin(tSec * 0.56 + 0.35) + 0.0045 * Math.cos(tSec * 0.94)) * wFactor;
+        rollRad = (0.0175 * Math.sin(tSec * 0.44 + 1.15) + 0.0065 * Math.sin(tSec * 0.87) + 0.0045 * (wFactor - 1.0));
+      }
+    }
+    this.currShipPose[0] = heaveY;
+    this.currShipPose[1] = pitchRad;
+    this.currShipPose[2] = rollRad;
+
     // Cascade0Min [64..67]
-    f[64] = 0.0;
-    f[65] = 0.0;
-    f[66] = 0.0;
+    f[64] = heaveY;
+    f[65] = pitchRad;
+    f[66] = rollRad;
     f[67] = this.surfelHeaderWordCount;
 
     // Cascade0InvCell [68..71]
-    f[68] = 0.0;
-    f[69] = 0.0;
-    f[70] = 0.0;
+    f[68] = windDirX;
+    f[69] = windDirZ;
+    f[70] = windSpeed;
     f[71] = (historyFlagOverride !== null ? historyFlagOverride : this.historyValid) ? 1.0 : 0.0;
 
     // Cascade1Min [72..75]
-    f[72] = 0.0;
-    f[73] = 0.0;
-    f[74] = 0.0;
+    f[72] = this.prevShipPose[0];
+    f[73] = this.prevShipPose[1];
+    f[74] = this.prevShipPose[2];
     f[75] = this.settings.subSurfelContactRange;
 
     // Cascade1InvCell [76..79]
@@ -1364,7 +1573,9 @@ export class WebGpuSurfelGiEngine {
       ((this.lobby.dustMotes && this.settings.enableDustMotes) ? 1 : 0) |
       (this.settings.enableReflections ? 2 : 0) |
       ((this.settings.enableSubSurfelContact && this.settings.subSurfelContactRange > 0.01) ? 4 : 0) |
-      (this.lobby.maritimeEnvironment ? 8 : 0);
+      (this.lobby.maritimeEnvironment ? 8 : 0) |
+      (this.lobby.forestStageMode ? 16 : 0) |
+      (this.lobby.forestVariant === "glade" ? 32 : 0);
     f[84] = this.lobby.skyAmbientGround[0];
     f[85] = this.lobby.skyAmbientGround[1];
     f[86] = this.lobby.skyAmbientGround[2];
@@ -1422,8 +1633,12 @@ export class WebGpuSurfelGiEngine {
   }
 
   renderFrame() {
-    if (!this.device || !this.lobby || this._loadingLobby) return;
+    if (!this.device || !this.lobby || this._loadingLobby || !this.staticRasterVb || !this.staticBlas || !this.surfelGeomBuffer) return;
+    if (this.staticBlas.triangleCount !== this.lobby.staticMesh.triangleCount) return;
     const t0 = performance.now();
+
+    // Animate spinning fan impellers + sync lightweight TLAS4 tail (~0.03ms)
+    this._stepAnimatedProps();
 
     // Stream adaptive surfel LOD deltas (geometry / clipmap CSR / radiance transfer) before this frame's uniforms
     this._pumpAdaptiveSurfels();
@@ -1519,6 +1734,23 @@ export class WebGpuSurfelGiEngine {
       cpass.end();
     }
 
+    // Pass 5B: Wind-Blown 3D Forest Leaf Particles (leaves.ParticleSpace simulation from active stage fans)
+    if (this.lobby?.forestStageMode && this.settings.renderMode === 0 && this.leafParticlesPipeline && this.leafParticlesBg) {
+      this._stepForestLeafSimulation();
+      const lpass = enc.beginRenderPass({
+        label: "ForestLeafParticlesPass",
+        colorAttachments: [{
+          view: this.rt.resolvedHdr.createView(),
+          loadOp: "load",
+          storeOp: "store",
+        }],
+      });
+      lpass.setPipeline(this.leafParticlesPipeline);
+      lpass.setBindGroup(0, this.leafParticlesBg[cur]);
+      lpass.draw(6, this.leafParticleCount, 0, 0);
+      lpass.end();
+    }
+
     // Pass 6: Studio AgX Filmic Display Present + Optional 3D Dust Motes
     {
       const swapView = this.context.getCurrentTexture().createView();
@@ -1540,6 +1772,9 @@ export class WebGpuSurfelGiEngine {
     this.device.queue.submit([enc.finish()]);
 
     this.prevViewProj = viewProj;
+    this.prevShipPose[0] = this.currShipPose[0];
+    this.prevShipPose[1] = this.currShipPose[1];
+    this.prevShipPose[2] = this.currShipPose[2];
     this.historyValid = true;
     this.pingPong = 1 - cur;
     this.frameIndex++;
@@ -1559,6 +1794,161 @@ export class WebGpuSurfelGiEngine {
 
     const dt = performance.now() - t0;
     this.metrics.frameCpuMs = this.metrics.frameCpuMs * 0.9 + dt * 0.1;
+  }
+
+  _initForestLeafSimulation() {
+    this.leafParticleCount = 180;
+    this.leafParticleF32 = new Float32Array(this.leafParticleCount * 8);
+    this.leafState = [];
+    let s = 0x51a97b13;
+    const rand01 = () => {
+      s = (s + 0x6d2b79f5) | 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296.0;
+    };
+
+    for (let i = 0; i < this.leafParticleCount; i++) {
+      this.leafState.push({
+        x: (rand01() - 0.5) * 9.0,
+        y: 0.25 + rand01() * 3.4,
+        z: -2.2 + rand01() * 5.2,
+        vx: (rand01() - 0.5) * 1.2,
+        vy: -0.15 + rand01() * 0.4,
+        vz: (rand01() - 0.5) * 1.0,
+        yaw: rand01() * Math.PI * 2.0,
+        pitch: (rand01() - 0.5) * 1.2,
+        roll: (rand01() - 0.5) * 1.6,
+        spinY: (rand01() - 0.5) * 4.2,
+        spinP: (rand01() - 0.5) * 5.5,
+        spinR: (rand01() - 0.5) * 6.0,
+        scale: 0.055 + rand01() * 0.065,
+        tintMix: rand01(),
+        life: rand01(),
+        maxLife: 3.2 + rand01() * 3.4,
+        emitterIdx: i % 3,
+      });
+    }
+    this.leafParticleBuffer = this.device.createBuffer({
+      label: "ForestLeafParticlesStorage",
+      size: this.leafParticleF32.byteLength,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
+    this._lastLeafStepMs = performance.now();
+  }
+
+  _stepForestLeafSimulation() {
+    if (!this.leafState || !this.leafParticleBuffer) return;
+    const now = performance.now();
+    const dt = Math.max(0.004, Math.min(0.05, (now - (this._lastLeafStepMs || now)) * 0.001));
+    this._lastLeafStepMs = now;
+    const tSec = (now - this.startTimeMs) * 0.001;
+
+    // Collect live stage fan positions & blow axes from movableProps so gizmo drags redirect the leaves!
+    const fanEmitters = [];
+    if (this.selectableEntities) {
+      for (const ent of this.selectableEntities) {
+        if (ent.id && ent.id.includes("fan") && !ent.id.includes("rotor") && ent.translation) {
+          const yaw = ent.yawRad || 0.0;
+          // StudioKit LargeDrumSetFan / PedestalSetFan blow along +Z rotated by yaw (rotateYaw3(0,0,+1) = (sin(yaw), 0, cos(yaw)))
+          const bx = Math.sin(yaw);
+          const bz = Math.cos(yaw);
+          const hubH = ent.id.includes("pedestal") ? 1.27 : 0.72;
+          fanEmitters.push({
+            x: ent.translation[0] + bx * 0.35,
+            y: ent.translation[1] + hubH,
+            z: ent.translation[2] + bz * 0.35,
+            dx: bx,
+            dz: bz,
+          });
+        }
+      }
+    }
+    if (fanEmitters.length === 0) {
+      fanEmitters.push(
+        { x: 3.92, y: 0.80, z: 0.56, dx: -0.97, dz: -0.23 },
+        { x: -3.96, y: 1.35, z: 2.64, dx: 0.80, dz: -0.60 }
+      );
+    }
+
+    // Wind-blown curl-turbulence & flutter parameters matching leaves.ParticleSpace (curlAmp=2.2, curlFreq=0.85, drag=1.4)
+    const curlAmp = 2.2;
+    const curlFreq = 0.85;
+    const drag = 1.4;
+    const out = this.leafParticleF32;
+
+    for (let i = 0; i < this.leafParticleCount; i++) {
+      const p = this.leafState[i];
+      p.life += dt;
+      if (p.life >= p.maxLife || p.y < 0.05 || Math.abs(p.x) > 7.5 || p.z < -5.2 || p.z > 4.4) {
+        p.life = 0.0;
+        if (p.emitterIdx < 2) {
+          const em = fanEmitters[p.emitterIdx % fanEmitters.length];
+          const j1 = Math.sin(i * 12.9898 + tSec * 7.1) * 0.5;
+          const j2 = Math.cos(i * 78.233 + tSec * 5.3) * 0.5;
+          p.x = em.x + j1 * 0.42;
+          p.y = em.y + j2 * 0.42;
+          p.z = em.z + Math.sin(i * 3.7 + tSec) * 0.42;
+          const spd = 3.2 + (i % 5) * 0.42;
+          p.vx = em.dx * spd + j1 * 0.7;
+          p.vy = 0.55 + Math.abs(j2) * 1.15;
+          p.vz = em.dz * spd + j2 * 0.7;
+        } else {
+          // Canopy-released falling forest leaves drifting inward toward the hero vehicle (away from the camera)
+          p.x = Math.sin(i * 4.13 + tSec * 0.7) * 4.2;
+          p.y = 3.1 + (i % 7) * 0.25;
+          p.z = -3.6 + ((i * 0.37) % 1.0) * 5.0;
+          p.vx = -0.22 * Math.sign(p.x || 1) + Math.cos(i + tSec) * 0.35;
+          p.vy = -0.28;
+          p.vz = -0.55 + Math.sin(i * 1.9) * 0.22;
+        }
+      }
+
+      // Curl-like 3D wind turbulence + gravity + aerodynamic drag
+      const cx = Math.sin(p.y * curlFreq + p.z * curlFreq + tSec * 1.35) * curlAmp;
+      const cy = Math.cos(p.x * curlFreq * 1.1 + tSec * 1.65) * (curlAmp * 0.36);
+      const cz = Math.cos(p.x * curlFreq - p.y * curlFreq + tSec * 1.2) * curlAmp;
+
+      // Crosswind boost from nearest fan jet
+      let fanFx = 0.0, fanFy = 0.0, fanFz = 0.0;
+      for (const em of fanEmitters) {
+        const rx = p.x - em.x, ry = p.y - em.y, rz = p.z - em.z;
+        const along = rx * em.dx + rz * em.dz;
+        if (along > -0.2 && along < 6.8) {
+          const perp = Math.hypot(rx - em.dx * along, ry * 1.3, rz - em.dz * along);
+          const coneR = 0.45 + along * 0.34;
+          if (perp < coneR) {
+            const w = (1.0 - perp / coneR) * Math.max(0.15, 1.0 - along / 6.8);
+            fanFx += em.dx * w * 5.2;
+            fanFy += 0.65 * w;
+            fanFz += em.dz * w * 5.2;
+          }
+        }
+      }
+
+      p.vx += (cx + fanFx - p.vx * drag) * dt;
+      p.vy += (-0.68 + cy + fanFy - p.vy * drag) * dt;
+      p.vz += (cz + fanFz - p.vz * drag) * dt;
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.yaw += p.spinY * dt;
+      p.pitch += p.spinP * dt;
+      p.roll += p.spinR * dt;
+
+      const base = i * 8;
+      out[base + 0] = p.x;
+      out[base + 1] = p.y;
+      out[base + 2] = p.z;
+      out[base + 3] = p.scale;
+      out[base + 4] = p.yaw;
+      out[base + 5] = p.pitch;
+      out[base + 6] = p.roll;
+      out[base + 7] = p.tintMix;
+    }
+
+    this.device.queue.writeBuffer(this.leafParticleBuffer, 0, out.buffer, out.byteOffset, out.byteLength);
   }
 
   /**

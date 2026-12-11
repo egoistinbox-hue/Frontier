@@ -743,6 +743,19 @@ frontier_compile_modular_slang_shader(Instrumentation/InstrumentPrimitiveRasteri
 frontier_compile_modular_slang_shader(Instrumentation/InstrumentPrimitiveRasterization.slang   FragmentEntry                   fragment InstrumentPrimitiveRasterization.frag.spv)
 frontier_compile_modular_slang_shader(Instrumentation/CockpitSurfaceRasterization.slang        VertexEntry                     vertex   CockpitSurfaceRasterization.vert.spv)
 frontier_compile_modular_slang_shader(Instrumentation/CockpitSurfaceRasterization.slang        FragmentEntry                   fragment CockpitSurfaceRasterization.frag.spv)
+frontier_compile_modular_slang_shader(Instrumentation/FrontierOsEffects.slang                  ComputeEntry                    compute  FrontierOsEffects.comp.spv)
+frontier_compile_modular_slang_shader(Instrumentation/FrontierOs3dViewport.slang               VertexEntry                     vertex   FrontierOs3dViewport.vert.spv)
+frontier_compile_modular_slang_shader(Instrumentation/FrontierOs3dViewport.slang               SolidFragmentEntry              fragment FrontierOs3dViewportSolid.frag.spv)
+frontier_compile_modular_slang_shader(Instrumentation/FrontierOs3dViewport.slang               XrayFragmentEntry               fragment FrontierOs3dViewportXray.frag.spv)
+frontier_compile_modular_slang_shader(Instrumentation/FrontierOs3dViewport.slang               GhostOpaqueFragmentEntry        fragment FrontierOs3dViewportGhostO.frag.spv)
+frontier_compile_modular_slang_shader(Instrumentation/FrontierOs3dViewport.slang               GhostTransFragmentEntry         fragment FrontierOs3dViewportGhostT.frag.spv)
+frontier_compile_modular_slang_shader(Instrumentation/FrontierOsScreensaver.slang              BgVertexEntry                   vertex   FrontierOsScreensaverBg.vert.spv)
+frontier_compile_modular_slang_shader(Instrumentation/FrontierOsScreensaver.slang              BgFragmentEntry                 fragment FrontierOsScreensaverBg.frag.spv)
+frontier_compile_modular_slang_shader(Instrumentation/FrontierOsScreensaver.slang              ParticleVertexEntry             vertex   FrontierOsScreensaverPart.vert.spv)
+frontier_compile_modular_slang_shader(Instrumentation/FrontierOsScreensaver.slang              ParticleFragmentEntry           fragment FrontierOsScreensaverPart.frag.spv)
+frontier_compile_modular_slang_shader(Instrumentation/FrontierOsScreensaver.slang              BloomCopyFragmentEntry          fragment FrontierOsScreensaverBloomCopy.frag.spv)
+frontier_compile_modular_slang_shader(Instrumentation/FrontierOsScreensaver.slang              BloomBlurFragmentEntry          fragment FrontierOsScreensaverBloomBlur.frag.spv)
+frontier_compile_modular_slang_shader(Instrumentation/FrontierOsScreensaver.slang              CompositeFragmentEntry          fragment FrontierOsScreensaverComposite.frag.spv)
 
 function(frontier_compile_sketcher_slang_shader SLANG_FILE ENTRY_NAME SHADER_UNIT OUT_SPV_NAME)
     set(IN_SLANG "${CMAKE_SOURCE_DIR}/Engine/Shaders/Sketcher/${SLANG_FILE}")
@@ -1236,6 +1249,12 @@ set(FRONTIER_ENGINE_SOURCES
     Engine/Components/Camera/CameraComponent.cpp
     Engine/Components/Camera/CameraLagComponent.cpp
     Engine/Components/Instrumentation/CenterConsoleHmiEncoder.cpp
+    Engine/Components/Instrumentation/FrontierOsTypes.cpp
+    Engine/Components/Instrumentation/FrontierOsAtlas.cpp
+    Engine/Components/Instrumentation/FrontierOsUi.cpp
+    Engine/Components/Instrumentation/FrontierOs3dScene.cpp
+    Engine/Components/Instrumentation/FrontierOsApps_Vehicle.cpp
+    Engine/Components/Instrumentation/FrontierOsApps_System.cpp
     Engine/Components/Instrumentation/DashboardWidgetOverlayEncoder.cpp
     Engine/Components/Instrumentation/GraphicalInterfaceWidgets.cpp
     Engine/Components/Instrumentation/InstrumentClusterEncoder.cpp

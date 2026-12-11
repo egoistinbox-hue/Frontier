@@ -25,18 +25,44 @@ struct VsOut {
 fn vsMain(in: VsIn) -> VsOut {
   let inst = LoadInstanceRecord(in.instanceIdx);
   let scaled = in.posAndSlot.xyz * inst.scale;
-  let wx = inst.translation.x + scaled.x * inst.cosYaw + scaled.z * inst.sinYaw;
-  let wy = inst.translation.y + scaled.y;
-  let wz = inst.translation.z - scaled.x * inst.sinYaw + scaled.z * inst.cosYaw;
-  let worldPos = vec3f(wx, wy, wz);
-
-  let wn = ObjectNormalToWorld(in.normAndAlign.xyz, inst);
+  var worldPos = inst.translation + vec3f(
+    dot(inst.rotRow0, scaled),
+    dot(inst.rotRow1, scaled),
+    dot(inst.rotRow2, scaled)
+  );
+  var wn = ObjectNormalToWorld(in.normAndAlign.xyz, inst);
 
   var rawSlot = u32(in.posAndSlot.w + 0.5);
   if (rawSlot == VEHICLE_PAINT_SENTINEL) {
     rawSlot = inst.paintSlot;
   } else if (rawSlot == VEHICLE_CALIPER_SENTINEL) {
     rawSlot = inst.caliperSlot;
+  }
+
+  let mat = LoadMaterial(rawSlot);
+  if ((mat.flags & MAT_FLAG_OCEAN_WATER) != 0u) {
+    let time = uFrame.CameraPosAndTime.w;
+    let camDist = length(uFrame.CameraPosAndTime.xyz - worldPos);
+    let disp = ComputeOceanWaveDisplacement(worldPos.xz, time, camDist);
+    worldPos = vec3f(worldPos.x + disp.x, MARITIME_OCEAN_Y + disp.y, worldPos.z + disp.z);
+    wn = ComputeMaritimeOceanState(worldPos.xz, time, camDist).normal;
+  } else if ((mat.flags & MAT_FLAG_SKYDOME) == 0u && IsMaritimeEnv()) {
+    let pose = uFrame.Cascade0Min.xyz;
+    worldPos = ShipLocalToWorldPos(worldPos, pose.x, pose.y, pose.z);
+    wn = ShipRotateLocalToWorld(wn, pose.y, pose.z);
+  } else if (IsForestStageEnv() && rawSlot >= 53u && rawSlot <= 55u) {
+    // Wind-blown swaying 3D ferns (stem bases anchored in moss, tips flutter in fan breeze)
+    let time = uFrame.CameraPosAndTime.w;
+    let bend = smoothstep(0.08, 0.72, worldPos.y);
+    let phase = worldPos.x * 1.45 + worldPos.z * 1.75;
+    let gust = 0.65 + 0.35 * sin(time * 1.45 + worldPos.x * 0.42 - worldPos.z * 0.38);
+    let sway1 = sin(time * 4.6 + phase) * 0.058 * gust;
+    let sway2 = sin(time * 10.4 + phase * 1.85 + worldPos.y * 3.2) * 0.022;
+    let windDir = normalize(vec2f(-0.36, -0.88) + 0.24 * vec2f(cos(phase * 0.75 + time * 0.8), sin(phase * 0.65)));
+    worldPos.x += (windDir.x * sway1 + sway2 * 0.65) * bend;
+    worldPos.z += (windDir.y * sway1 - sway2 * 0.45) * bend;
+    worldPos.y -= abs(sway1) * 0.24 * bend;
+    wn = normalize(wn + vec3f(windDir.x * sway1 * 1.6, 0.0, windDir.y * sway1 * 1.6) * bend);
   }
 
   var out : VsOut;

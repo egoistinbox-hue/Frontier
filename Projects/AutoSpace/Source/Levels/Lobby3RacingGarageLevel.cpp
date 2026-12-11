@@ -69,21 +69,35 @@ void BuildLobby3RacingGarageLevel(IStudioLobbySceneBuilderContext& Ctx, const Lo
 
     (void)Ctx.AppendSurfaceEntity(
         "l3-garage-shell", "Pit Garage, Cages & Mezzanine",
-        "Procedural studio.garage_shell · pit archway, security bars, mezzanine & linear LEDs",
+        "Procedural studio.garage_shell · pit archway, security bars, flush mezzanine & welded pipe rails",
         BuildGarageShellSurface({ 22.0f, 18.0f, 7.15f, true, true }, Palette), ConvertHtmlPositionToWorldZUp(0.0f, 0.0f, 0.0f),
         Palette.Resolve(StudioMaterialCode::ConcreteGarage), ArchFolder, true);
 
+    (void)Ctx.AppendSurfaceEntity(
+        "l3-stair-left", "StudioKit Switchback Mezzanine Stair · Left",
+        "StudioKit SwitchbackIndustrialStair.glb · left catwalk switchback stair flush to z=6.45",
+        ConstructStudioKitSurface("SwitchbackIndustrialStair.glb", Palette),
+        ConvertHtmlPositionToWorldZUp(-9.36f, 0.0f, 7.57f), Palette.Resolve(StudioMaterialCode::SafetyYellow), ArchFolder, true,
+        ConvertHtmlBakeRotationToWorldEulerDegrees({ 1.0f, -90.0f, 0.0f, 0.0f }));
+
+    (void)Ctx.AppendSurfaceEntity(
+        "l3-stair-right", "StudioKit Switchback Mezzanine Stair · Right",
+        "StudioKit SwitchbackIndustrialStair.glb · right catwalk switchback stair flush to z=6.45",
+        ConstructStudioKitSurface("SwitchbackIndustrialStair.glb", Palette),
+        ConvertHtmlPositionToWorldZUp(9.36f, 0.0f, 7.57f), Palette.Resolve(StudioMaterialCode::SafetyYellow), ArchFolder, true,
+        ConvertHtmlBakeRotationToWorldEulerDegrees({ 1.0f, -90.0f, 0.0f, 0.0f }));
+
     const InstanceToken LiftTok = Ctx.AppendSurfaceEntity(
-        "l3-car-lift", "Hydraulic 4-Post Car Lift",
-        "Procedural studio.car_lift · 4-post lift supporting elevated track coupe at Z = 2.12m",
-        BuildCarLiftSurface({ 2.12f, 3.85f }, Palette, { 1.0f, 0.0f, 0.0f, 0.0f }),
+        "l3-car-lift", "StudioKit Two-Post Vehicle Lift",
+        "StudioKit TwoPostVehicleLift.glb · asymmetric two-post hydraulic lift supporting elevated track coupe",
+        ConstructStudioKitSurface("TwoPostVehicleLift.glb", Palette),
         ConvertHtmlPositionToWorldZUp(-5.55f, 0.0f, -1.55f), Palette.Resolve(StudioMaterialCode::SafetyYellow), ArchFolder, true,
         ConvertHtmlBakeRotationToWorldEulerDegrees({ 1.0f, 90.0f, 0.0f, 0.0f }));
 
     AppendSplitControlVehicleToLobby(
         Ctx, "vehicle-lift", "Track Coupe · On Hydraulic Lift",
-        "ControlledIntegrator · Elevated race car mounted on hydraulic lift deck",
-        ConvertHtmlPositionToWorldZUp(-5.55f, 2.12f, -1.55f), { 0.74f, 90.0f, 0.0f, 0.0f },
+        "ControlledIntegrator · Elevated race car mounted on two-post hydraulic lift",
+        ConvertHtmlPositionToWorldZUp(-5.55f, 1.06f, -1.55f), { 0.74f, 90.0f, 0.0f, 0.0f },
         ObsidianPaint, RedBrake, LiftTok, true);
     Ctx.IncrementVehicleCount();
 
@@ -94,31 +108,37 @@ void BuildLobby3RacingGarageLevel(IStudioLobbySceneBuilderContext& Ctx, const Lo
         Palette.Resolve(StudioMaterialCode::ConcreteGarage), ArchFolder, false);
 
     // 3. Mechanics Equipment & Engine ParticleSpace Dust
-    const InstanceToken PropsFolder = Ctx.CreateFolderEntry("Mechanics Equipment & Dust", "Toolboxes, workbench, air compressor, tire rack, cables & dust FX", {});
+    const InstanceToken PropsFolder = Ctx.CreateFolderEntry("Mechanics Equipment & Dust", "StudioKit rolling tool cabinets, workbench, tyre rack, gas trolley, floor jack & dust FX", {});
     if (Policy.EnableCrewProps)
     {
-        (void)Ctx.AppendSurfaceEntity("l3-tool-chest", "Double-Bank Cherry-Red Tool Chest", "10-drawer rolling tool chest + impact gun",
-            BuildGaragePropsSurface({ "tool-chest" }, Palette, { 1.0f, 0.0f, 0.0f, 0.0f }),
+        (void)Ctx.AppendSurfaceEntity("l3-tool-chest", "StudioKit Rolling Tool Cabinet", "StudioKit RollingToolCabinet.glb · multi-drawer mechanic chest",
+            ConstructStudioKitSurface("RollingToolCabinet.glb", Palette),
             ConvertHtmlPositionToWorldZUp(7.10f, 0.0f, -2.40f), Palette.Resolve(StudioMaterialCode::CherryRedTool), PropsFolder, true,
             ConvertHtmlBakeRotationToWorldEulerDegrees({ 1.0f, -85.0f, 0.0f, 0.0f }));
-        (void)Ctx.AppendSurfaceEntity("l3-tool-cart", "Rolling Cherry-Red Tool Cart", "Service trolley with toolboxes & slicks",
-            BuildGaragePropsSurface({ "tool-cart" }, Palette, { 1.0f, 0.0f, 0.0f, 0.0f }),
+        (void)Ctx.AppendSurfaceEntity("l3-tool-cart", "StudioKit Hydraulic Floor Jack & Service Cart", "StudioKit HydraulicFloorJack.glb + RollingToolCabinet.glb · pit bay service trolley & jack",
+            MergeStudioBuiltMeshParts({
+                { ConstructStudioKitSurface("RollingToolCabinet.glb", Palette), { 0.0f, 0.0f, 0.0f } },
+                { ConstructStudioKitSurface("HydraulicFloorJack.glb", Palette, { 1.0f, 28.0f, 0.0f, 0.0f }), ConvertHtmlPositionToWorldZUp(-0.35f, 0.0f, 0.85f) },
+            }, "GarageServiceCartAndJack"),
             ConvertHtmlPositionToWorldZUp(5.35f, 0.0f, 2.20f), Palette.Resolve(StudioMaterialCode::CherryRedTool), PropsFolder, true,
             ConvertHtmlBakeRotationToWorldEulerDegrees({ 1.0f, -32.0f, 0.0f, 0.0f }));
-        (void)Ctx.AppendSurfaceEntity("l3-workbench", "Mechanic's Workbench & Pegboard", "Butcher-block bench, vise, wrenches & drums",
-            BuildGaragePropsSurface({ "workbench" }, Palette, { 1.0f, 0.0f, 0.0f, 0.0f }),
+        (void)Ctx.AppendSurfaceEntity("l3-workbench", "StudioKit Mechanic's Workbench", "StudioKit Workbench.glb · heavy steel & butcher-block bench",
+            ConstructStudioKitSurface("Workbench.glb", Palette),
             ConvertHtmlPositionToWorldZUp(9.75f, 0.0f, -0.35f), Palette.Resolve(StudioMaterialCode::TimberBench), PropsFolder, true,
             ConvertHtmlBakeRotationToWorldEulerDegrees({ 1.0f, -90.0f, 0.0f, 0.0f }));
-        (void)Ctx.AppendSurfaceEntity("l3-air-compressor", "Air Compressor & Welding Cart", "80-gallon vertical compressor & gas bottles",
-            BuildGaragePropsSurface({ "air-compressor" }, Palette, { 1.0f, 0.0f, 0.0f, 0.0f }),
+        (void)Ctx.AppendSurfaceEntity("l3-air-compressor", "StudioKit Gas Cylinder Welding Trolley", "StudioKit GasCylinderTrolley.glb · dual-bottle pit welding trolley",
+            ConstructStudioKitSurface("GasCylinderTrolley.glb", Palette),
             ConvertHtmlPositionToWorldZUp(-9.65f, 0.0f, 3.85f), Palette.Resolve(StudioMaterialCode::CherryRedTool), PropsFolder, true,
             ConvertHtmlBakeRotationToWorldEulerDegrees({ 1.0f, 90.0f, 0.0f, 0.0f }));
-        (void)Ctx.AppendSurfaceEntity("l3-tire-rack", "Racing Slick Tire Rack & Jack", "2-tier slick rack, trolley jack & stands",
-            BuildGaragePropsSurface({ "tire-rack" }, Palette, { 1.0f, 0.0f, 0.0f, 0.0f }),
+        (void)Ctx.AppendSurfaceEntity("l3-tire-rack", "StudioKit Racing Tyre Carousel Rack & Turbo Fan", "StudioKit TyreCarouselRack.glb + FloorTurboFan.glb · slick tyre rack & brake cooling blower",
+            MergeStudioBuiltMeshParts({
+                { ConstructStudioKitSurface("TyreCarouselRack.glb", Palette), { 0.0f, 0.0f, 0.0f } },
+                { ConstructStudioKitSurface("FloorTurboFan.glb", Palette, { 1.0f, -25.0f, 0.0f, 0.0f }), ConvertHtmlPositionToWorldZUp(-0.65f, 0.0f, -1.35f) },
+            }, "GarageTyreRackAndFan"),
             ConvertHtmlPositionToWorldZUp(4.05f, 0.0f, -4.55f), Palette.Resolve(StudioMaterialCode::SafetyYellow), PropsFolder, true);
-        (void)Ctx.AppendSurfaceEntity("l3-diag-cabinet", "Diagnostic Telemetry Cabinet", "Rolling pit telemetry chest",
-            BuildGaragePropsSurface({ "diag-cabinet" }, Palette, { 1.0f, 0.0f, 0.0f, 0.0f }),
-            ConvertHtmlPositionToWorldZUp(-1.55f, 0.0f, -4.65f), Palette.Resolve(StudioMaterialCode::CherryRedTool), PropsFolder, true,
+        (void)Ctx.AppendSurfaceEntity("l3-diag-cabinet", "StudioKit Pit Telemetry Monitor Cart", "StudioKit VideoVillageCart.glb · rolling telemetry & timing monitor cart",
+            ConstructStudioKitSurface("VideoVillageCart.glb", Palette),
+            ConvertHtmlPositionToWorldZUp(-1.55f, 0.0f, -4.65f), Palette.Resolve(StudioMaterialCode::DarkMetal), PropsFolder, true,
             ConvertHtmlBakeRotationToWorldEulerDegrees({ 1.0f, 18.0f, 0.0f, 0.0f }));
         (void)Ctx.AppendSurfaceEntity("l3-garage-cables", "Floor Air Hoses & Cable Ramp", "Pneumatic hoses & yellow cable ramp",
             BuildGarageCablesSurface({ 11.5f }, Palette), ConvertHtmlPositionToWorldZUp(0.0f, 0.0f, 0.0f),
@@ -168,6 +188,36 @@ void BuildLobby3RacingGarageLevel(IStudioLobbySceneBuilderContext& Ctx, const Lo
     Scene.Atmosphere.Medium.AtmosphereEnabled         = false;
     Scene.Atmosphere.Solar.SolarEnabled               = true;
     Scene.Atmosphere.Clouds.CloudsEnabled             = true;
+    Scene.Atmosphere.Wind.Enabled                     = true;
+    Scene.Atmosphere.Wind.SpeedMetersPerSecond        = 2.2f;
+    Scene.Atmosphere.Wind.BearingDegrees              = 215.0f;
+    Scene.Atmosphere.Wind.GustStrength                = 0.22f;
+    Scene.Atmosphere.Wind.Turbulence                  = 0.25f;
+
+    {
+        LocalFogVolume PitArchHaze {};
+        PitArchHaze.Enabled            = true;
+        PitArchHaze.FollowWind         = true;
+        PitArchHaze.WindSource         = WindCouplingSource::LocalFogWind;
+        PitArchHaze.Shape              = AtmosphericVolumeShape::Box;
+        PitArchHaze.VolumeCenterMeters = ConvertHtmlPositionToWorldZUp(-2.5f, 2.2f, -3.5f);
+        PitArchHaze.HalfExtentMeters   = { 7.5f, 5.5f, 2.4f };
+        PitArchHaze.EdgeSoftness       = 0.60f;
+        PitArchHaze.Density            = 0.055f;
+        PitArchHaze.Coverage           = 0.65f;
+        PitArchHaze.FeatureScaleMeters = 4.2f;
+        PitArchHaze.AnisotropyG        = 0.72f;
+        PitArchHaze.SelfShadowEnabled  = true;
+        PitArchHaze.FogTint            = { 0.98f, 0.90f, 0.78f };
+        Scene.Atmosphere.Fog.LocalFogs.push_back(PitArchHaze);
+    }
+    Scene.Atmosphere.Fog.GodRays.Enabled            = true;
+    Scene.Atmosphere.Fog.GodRays.Intensity          = 0.55f;
+    Scene.Atmosphere.Fog.GodRays.AnisotropyG        = 0.78f;
+    Scene.Atmosphere.Fog.GodRays.Density            = 0.38f;
+    Scene.Atmosphere.Fog.GodRays.InteractWithFog    = true;
+    Scene.Atmosphere.Fog.GodRays.ShaftTint          = { 1.00f, 0.91f, 0.76f };
+
     Scene.Sun.DirectionToSun                   = NormalizeAxis({ -0.45f, 0.65f, 0.60f }, { 0.0f, 0.0f, 1.0f });
     Scene.Sun.SolarIrradiance                  = { 3.2f, 2.8f, 2.3f };
     Scene.SkyRadiance                          = { 0.18f, 0.24f, 0.34f };

@@ -1,10 +1,14 @@
 /*============================================================================================================================================
                                                     CENTERCONSOLEHMIENCODER.H
 ============================================================================================================================================*/
-// 🧩 Modular GPU primitive encoder for Surface 3: Full-bleed Android 14 Material You Tablet OS & Interactive Application Suite
+// 🧩 Modular GPU primitive encoder for Surface 3: Frontier OS v3.7.2 ("Graphite") HMI & Interactive Application Suite
 
 #pragma once
 
+#include "Engine/Components/Instrumentation/FrontierOs3dScene.h"
+#include "Engine/Components/Instrumentation/FrontierOsAtlas.h"
+#include "Engine/Components/Instrumentation/FrontierOsTypes.h"
+#include "Engine/Components/Instrumentation/FrontierOsUi.h"
 #include "Engine/Components/Instrumentation/GraphicalInterfaceWidgets.h"
 #include "Engine/Components/Instrumentation/InstrumentPrimitiveBuffer.h"
 #include "Engine/Components/Instrumentation/InstrumentSpringMotion.h"
@@ -22,8 +26,8 @@ namespace Frontier::Components::Instrumentation
 class CenterConsoleHmiEncoder
 {
 public:
-    static constexpr uint32_t DefaultWidthPx       = 1280u;
-    static constexpr uint32_t DefaultHeightPx      = 720u;
+    static constexpr uint32_t DefaultWidthPx       = 1920u;
+    static constexpr uint32_t DefaultHeightPx      = 1080u;
     static constexpr uint32_t WaveformSampleCount  = 64u;
     static constexpr uint32_t WaveformChannelCount = 4u;
 
@@ -58,103 +62,35 @@ public:
         HmiTouchCommand              Command,
         HmiInteractiveConfiguration& InOutConfiguration) noexcept;
 
+    bool DispatchFrontierOsTap(float NormalizedU, float NormalizedV) noexcept;
+
     [[nodiscard]] std::span<const uint8_t> InspectWaveformTexelsRgba8() const noexcept;
+    [[nodiscard]] std::span<const uint8_t> InspectCompositeAuxAtlasRgba8(uint32_t& OutW, uint32_t& OutH) const noexcept;
+
+    [[nodiscard]] const FrontierOs::FrontierOsState& InspectFrontierOsState() const noexcept { return OsState_; }
+    [[nodiscard]] FrontierOs::FrontierOsState&       MutableFrontierOsState() noexcept { return OsState_; }
 
 private:
-    void EncodeRouteNavigationPage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
+    void EnsureAssetsLoaded() noexcept;
+    void RefreshDynamicViewportIfNeeded(const HmiInteractiveConfiguration& Configuration) noexcept;
+    void HandleOsCommand(uint32_t CommandId, int32_t Arg0) noexcept;
 
-    void EncodeVehicleDynamicsPage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
+    DampedScalarMotion                PageSlideMotion_     {};
+    DampedScalarMotion                ArcadeLaneMotion_    {};
+    std::vector<TouchHitRegion>       HitRegions_          {};
+    std::vector<FrontierOs::UiHitRegion> OsHits_           {};
+    uint32_t                          LastWidthPx_         = DefaultWidthPx;
+    uint32_t                          LastHeightPx_        = DefaultHeightPx;
+    double                            SampleAccumSeconds_  = 0.0;
+    std::array<float, 256u>           RingSamples_         {};
+    std::vector<uint8_t>              WaveformTexelsRgba8_ {};
 
-    void EncodeCabinClimatePage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
-
-    void EncodeCameraTelemetryPage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
-
-    void EncodeMediaAcousticsPage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
-
-    void EncodeAppLauncherPage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
-
-    void EncodeVehicleCustomizerPage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
-
-    void EncodeEditorialFeedPage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
-
-    void EncodeApplicationMarketPage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
-
-    void EncodeArcadeRacerPage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
-
-    void EncodeAppearanceThemePage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
-
-    void EncodeTelemetryStoragePage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
-
-    void EncodeRecentAppsOverviewPage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
-
-    void EncodeMessagingChatPage(
-        InstrumentPrimitiveBuffer&         OutBuffer,
-        const ProceduralTypefaceSheet&     Typeface,
-        const VehicleInstrumentReading&    Reading,
-        const HmiInteractiveConfiguration& Configuration);
-
-    DampedScalarMotion          PageSlideMotion_     {};
-    DampedScalarMotion          ArcadeLaneMotion_    {};
-    std::vector<TouchHitRegion> HitRegions_          {};
-    uint32_t                    LastWidthPx_                    = DefaultWidthPx;
-    uint32_t                    LastHeightPx_                   = DefaultHeightPx;
-    float                       LastMessengerChatMaxScrollPx_   = 0.0f;
-    float                       LastMessengerThreadMaxScrollPx_ = 0.0f;
-    double                      SampleAccumSeconds_             = 0.0;
-    std::array<float, 256u>     RingSamples_         {}; // 4 rows x 64 columns normalized [0..1]
-    std::vector<uint8_t>        WaveformTexelsRgba8_ {}; // 64 x 4 RGBA8 texture for OscilloscopeStrip
+    FrontierOs::FrontierOsState       OsState_             {};
+    FrontierOs::FrontierOsAtlas       OsAtlas_             {};
+    FrontierOs::FrontierOs3dScene     Os3dScene_           {};
+    std::vector<uint8_t>              ViewportScratchRgba8_{};
+    uint64_t                          LastViewportSig_     = 0ull;
+    bool                              AssetsAttempted_     = false;
 };
 
 } // namespace Frontier::Components::Instrumentation

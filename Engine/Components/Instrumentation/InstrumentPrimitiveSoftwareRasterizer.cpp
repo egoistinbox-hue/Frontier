@@ -2483,10 +2483,15 @@ void RasterizePrimitiveStreamReference(
                     if (E.ShapeParameters0[3] > 0.05f)
                     {
                         const float Bm = std::clamp(0.5f + (Sd + E.ShapeParameters0[3]), 0.0f, 1.0f);
-                        Fr = Ir + (E.SecondaryRgba[0] - Ir) * Bm;
-                        Fg = Ig + (E.SecondaryRgba[1] - Ig) * Bm;
-                        Fb = Ib + (E.SecondaryRgba[2] - Ib) * Bm;
-                        Fa = Ia + (E.SecondaryRgba[3] - Ia) * Bm;
+                        const float Ba = E.SecondaryRgba[3] * Bm;
+                        const float CompA = Ba + Ia * (1.0f - Ba);
+                        if (CompA > 1.0e-5f)
+                        {
+                            Fr = (E.SecondaryRgba[0] * Ba + Ir * Ia * (1.0f - Ba)) / CompA;
+                            Fg = (E.SecondaryRgba[1] * Ba + Ig * Ia * (1.0f - Ba)) / CompA;
+                            Fb = (E.SecondaryRgba[2] * Ba + Ib * Ia * (1.0f - Ba)) / CompA;
+                        }
+                        Fa = CompA;
                     }
                     const float Halo = (E.ShapeParameters1[1] > 0.25f && Sd > 0.0f)
                         ? std::exp(-Sd / std::max(E.ShapeParameters1[1] * 0.45f, 0.5f)) * 0.35f * E.PrimaryRgba[3]
@@ -2824,6 +2829,19 @@ void RasterizePrimitiveStreamReference(
 
                     if (!StudioTexels.empty() && StudioWidth > 0u && StudioHeight > 0u)
                     {
+                        if (VignetteStrength < -0.5f)
+                        {
+                            const float AtlasU = E.ShapeParameters1[0] + (E.ShapeParameters1[2] - E.ShapeParameters1[0]) * Nu;
+                            const float AtlasV = E.ShapeParameters1[1] + (E.ShapeParameters1[3] - E.ShapeParameters1[1]) * Nv;
+                            float Tr = 0.0f, Tg = 0.0f, Tb = 0.0f, Ta = 1.0f;
+                            SampleBilinearRgba01(StudioTexels, StudioWidth, StudioHeight, AtlasU, AtlasV, Tr, Tg, Tb, Ta);
+                            OutR = Tr * E.PrimaryRgba[0];
+                            OutG = Tg * E.PrimaryRgba[1];
+                            OutB = Tb * E.PrimaryRgba[2];
+                            OutA = Op * E.PrimaryRgba[3] * Ta;
+                        }
+                        else
+                        {
                         const float SampleU = PreserveHorizUv ? Nu : (1.0f - Nu);
                         const float SampleV = PreserveHorizUv ? (1.0f - Nv) : Nv;
                         float Tr = 0.0f, Tg = 0.0f, Tb = 0.0f, Ta = 1.0f;
@@ -2851,6 +2869,7 @@ void RasterizePrimitiveStreamReference(
                             OutG = Tg * E.PrimaryRgba[1] * Vig;
                             OutB = Tb * E.PrimaryRgba[2] * Vig;
                             OutA = Op * E.PrimaryRgba[3];
+                        }
                         }
                     }
                     else

@@ -202,6 +202,208 @@ export class StudioMeshBuilder {
     }
   }
 
+  addPipeJunctionHub(centre, branches, matSlot, subdiv = 3, smoothK = null) {
+    if (!branches || branches.length === 0) return;
+    if (!StudioMeshBuilder._icoCache) StudioMeshBuilder._icoCache = new Map();
+    let ico = StudioMeshBuilder._icoCache.get(subdiv);
+    if (!ico) {
+      const phi = 0.5 * (1.0 + Math.sqrt(5.0));
+      const verts = [
+        [-1, phi, 0], [1, phi, 0], [-1, -phi, 0], [1, -phi, 0],
+        [0, -1, phi], [0, 1, phi], [0, -1, -phi], [0, 1, -phi],
+        [phi, 0, -1], [phi, 0, 1], [-phi, 0, -1], [-phi, 0, 1],
+      ].map((v) => normalize3(v));
+      let faces = [
+        [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+        [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+        [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+        [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+      ];
+      for (let s = 0; s < subdiv; s++) {
+        const midMap = new Map();
+        const nextFaces = [];
+        const midPt = (a, b) => {
+          const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+          if (midMap.has(key)) return midMap.get(key);
+          const v = normalize3([verts[a][0] + verts[b][0], verts[a][1] + verts[b][1], verts[a][2] + verts[b][2]]);
+          verts.push(v);
+          const idx = verts.length - 1;
+          midMap.set(key, idx);
+          return idx;
+        };
+        for (const [a, b, c] of faces) {
+          const ab = midPt(a, b), bc = midPt(b, c), ca = midPt(c, a);
+          nextFaces.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]);
+        }
+        faces = nextFaces;
+      }
+      for (const f of faces) {
+        const va = verts[f[0]], vb = verts[f[1]], vc = verts[f[2]];
+        if (dot3(cross3(sub3(vb, va), sub3(vc, va)), va) < 0) {
+          const t = f[1]; f[1] = f[2]; f[2] = t;
+        }
+      }
+      ico = { verts, faces };
+      StudioMeshBuilder._icoCache.set(subdiv, ico);
+    }
+
+    const normed = branches.map((b) => [normalize3(b[0]), b[1], b[2]]);
+    const used = new Array(normed.length).fill(false);
+    const capsules = [];
+    let rMax = 0, maxStub = 0;
+    for (let i = 0; i < normed.length; i++) {
+      rMax = Math.max(rMax, normed[i][1]);
+      maxStub = Math.max(maxStub, normed[i][2] + normed[i][1]);
+      if (used[i]) continue;
+      const [ui, ri, si] = normed[i];
+      let bestJ = -1, bestDot = -0.994;
+      for (let j = i + 1; j < normed.length; j++) {
+        if (used[j]) continue;
+        const [uj, rj] = normed[j];
+        if (Math.abs(ri - rj) < 2e-4) {
+          const d = dot3(ui, uj);
+          if (d < bestDot) { bestDot = d; bestJ = j; }
+        }
+      }
+      used[i] = true;
+      let a = [0, 0, 0];
+      const b = [ui[0] * si, ui[1] * si, ui[2] * si];
+      if (bestJ >= 0) {
+        used[bestJ] = true;
+        const sj = normed[bestJ][2];
+        a = [-ui[0] * sj, -ui[1] * sj, -ui[2] * sj];
+      }
+      const bax = b[0] - a[0], bay = b[1] - a[1], baz = b[2] - a[2];
+      const invBaba = 1.0 / Math.max(1e-12, bax * bax + bay * bay + baz * baz);
+      capsules.push([a[0], a[1], a[2], bax, bay, baz, invBaba, ri]);
+    }
+
+    const kBlend = smoothK === null ? rMax * 0.46 : smoothK;
+    const evalF = (px, py, pz) => {
+      let d = 1e9;
+      for (let c = 0; c < capsules.length; c++) {
+        const [ax, ay, az, bax, bay, baz, invBaba, r] = capsules[c];
+        const dx = px - ax, dy = py - ay, dz = pz - az;
+        const t = Math.max(0.0, Math.min(1.0, (dx * bax + dy * bay + dz * baz) * invBaba));
+        const rx = dx - bax * t, ry = dy - bay * t, rz = dz - baz * t;
+        const dc = Math.sqrt(rx * rx + ry * ry + rz * rz) - r;
+        if (c === 0) d = dc;
+        else if (kBlend > 1e-9) {
+          const h = Math.max(kBlend - Math.abs(d - dc), 0.0) / kBlend;
+          d = Math.min(d, dc) - h * h * kBlend * 0.25;
+        } else {
+          d = Math.min(d, dc);
+        }
+      }
+      return d;
+    };
+
+    const hiBound = maxStub + kBlend * 0.35 + 0.002;
+    const eps = 0.0008;
+    const pts = [];
+    const norms = [];
+    for (const [wx, wy, wz] of ico.verts) {
+      let lo = 0.0, hi = hiBound;
+      for (let it = 0; it < 14; it++) {
+        const mid = 0.5 * (lo + hi);
+        if (evalF(wx * mid, wy * mid, wz * mid) < 0.0) lo = mid;
+        else hi = mid;
+      }
+      const r = 0.5 * (lo + hi);
+      const px = wx * r, py = wy * r, pz = wz * r;
+      pts.push([centre[0] + px, centre[1] + py, centre[2] + pz]);
+      const gx = evalF(px + eps, py, pz) - evalF(px - eps, py, pz);
+      const gy = evalF(px, py + eps, pz) - evalF(px, py - eps, pz);
+      const gz = evalF(px, py, pz + eps) - evalF(px, py, pz - eps);
+      norms.push(normalize3([gx, gy, gz], [wx, wy, wz]));
+    }
+    for (const [a, b, c] of ico.faces) {
+      this.pushTri(pts[a], pts[b], pts[c], norms[a], norms[b], norms[c], matSlot);
+    }
+  }
+
+  addWeldedPipeNetwork(rawSegments, matSlot, subdiv = 3, tubeSegs = 20) {
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const unit = (v) => normalize3(v, [0, 1, 0]);
+    const ptSegClosest = (p, a, b) => {
+      const ab = sub3(b, a);
+      const ab2 = dot3(ab, ab);
+      if (ab2 <= 1e-12) return [0, a, dist(p, a)];
+      const t = Math.max(0, Math.min(1, dot3(sub3(p, a), ab) / ab2));
+      const q = [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t];
+      return [t * Math.sqrt(ab2), q, dist(p, q)];
+    };
+    const segs = rawSegments.map((s) => ({ a: s.a, b: s.b, r: s.r, len: dist(s.a, s.b), splits: [] }));
+    const endpoints = [];
+    for (const s of segs) { endpoints.push(s.a, s.b); }
+    for (const s of segs) {
+      for (const p of endpoints) {
+        const [tm, , d] = ptSegClosest(p, s.a, s.b);
+        if (d < 0.0025 && tm > 0.01 && tm < s.len - 0.01) s.splits.push(tm);
+      }
+    }
+    const subspans = [];
+    for (const s of segs) {
+      const ts = [0];
+      for (const t of s.splits.sort((x, y) => x - y)) {
+        if (t - ts[ts.length - 1] > 0.005 && s.len - t > 0.005) ts.push(t);
+      }
+      ts.push(s.len);
+      const u = unit(sub3(s.b, s.a));
+      for (let k = 0; k < ts.length - 1; k++) {
+        const t0 = ts[k], t1 = ts[k + 1];
+        subspans.push({
+          p0: [s.a[0] + u[0] * t0, s.a[1] + u[1] * t0, s.a[2] + u[2] * t0],
+          p1: [s.a[0] + u[0] * t1, s.a[1] + u[1] * t1, s.a[2] + u[2] * t1],
+          u, len: t1 - t0, r: s.r, trim0: 0, trim1: 0,
+        });
+      }
+    }
+    const nodes = [];
+    const getNode = (pt) => {
+      for (const nd of nodes) if (dist(nd.pos, pt) < 0.0015) return nd;
+      const nd = { pos: pt, branches: [] };
+      nodes.push(nd);
+      return nd;
+    };
+    for (const sp of subspans) {
+      getNode(sp.p0).branches.push([sp, 0, sp.u, sp.r, sp.len]);
+      getNode(sp.p1).branches.push([sp, 1, [-sp.u[0], -sp.u[1], -sp.u[2]], sp.r, sp.len]);
+    }
+    for (const nd of nodes) {
+      const br = nd.branches;
+      if (br.length < 2) continue;
+      if (br.length === 2 && dot3(br[0][2], br[1][2]) < -0.996 && Math.abs(br[0][3] - br[1][3]) < 2e-4) continue;
+      let minAng = Math.PI, hasNonCol = false;
+      for (let i = 0; i < br.length; i++) {
+        for (let j = i + 1; j < br.length; j++) {
+          const d = Math.max(-1, Math.min(1, dot3(br[i][2], br[j][2])));
+          if (d > -0.994) { hasNonCol = true; minAng = Math.min(minAng, Math.acos(d)); }
+        }
+      }
+      const rMax = Math.max(...br.map((b) => b[3]));
+      const minSpan = Math.min(...br.map((b) => b[4]));
+      let dClear = hasNonCol ? Math.min(0.056, rMax / Math.tan(Math.max(0.28, minAng * 0.5)) + rMax * 0.68) : rMax * 1.4;
+      dClear = Math.min(dClear, minSpan * 0.38);
+      const trimD = Math.max(0, dClear - 0.001);
+      const hubBranches = [];
+      for (const [sp, endIdx, uDir, rad] of br) {
+        if (endIdx === 0) sp.trim0 = Math.max(sp.trim0, trimD);
+        else sp.trim1 = Math.max(sp.trim1, trimD);
+        hubBranches.push([uDir, rad, dClear + rad]);
+      }
+      this.addPipeJunctionHub(nd.pos, hubBranches, matSlot, subdiv);
+    }
+    for (const sp of subspans) {
+      const aT = sp.trim0, bT = sp.len - sp.trim1;
+      if (bT - aT > 0.002) {
+        const pa = [sp.p0[0] + sp.u[0] * aT, sp.p0[1] + sp.u[1] * aT, sp.p0[2] + sp.u[2] * aT];
+        const pb = [sp.p0[0] + sp.u[0] * bT, sp.p0[1] + sp.u[1] * bT, sp.p0[2] + sp.u[2] * bT];
+        this.addTube(pa, pb, sp.r, sp.r, tubeSegs, matSlot);
+      }
+    }
+  }
+
   addSphere(center, radius, segs, rings, matSlot) {
     const nSeg = Math.max(8, segs | 0);
     const nRing = Math.max(4, rings | 0);
@@ -371,20 +573,67 @@ export function buildCeilingTrussSurface(params = {}, transform = {}, translatio
     B.addBox([0, H, z], [W * 0.48, 0.09, 0.07], ceilingMat);
   }
   if (params.trussGrid ?? true) {
-    for (const tx of [-5.6, -2.8, 0.0, 2.8, 5.6]) {
-      B.addBox([tx, H - 0.18, 0], [0.06, 0.06, D * 0.45], C.DarkMetal);
-      B.addBox([tx, H - 0.44, 0], [0.05, 0.05, D * 0.45], C.DarkMetal);
-      const bays = 12;
-      for (let j = 0; j < bays; j++) {
-        const z0 = -D * 0.42 + (j / bays) * D * 0.84;
-        const z1 = -D * 0.42 + ((j + 1) / bays) * D * 0.84;
-        B.addTube([tx, H - 0.18, z0], [tx, H - 0.44, z1], 0.02, 0.02, 6, C.DarkMetal, false);
-        B.addTube([tx, H - 0.44, z0], [tx, H - 0.18, z1], 0.02, 0.02, 6, C.DarkMetal, false);
+    const trussHalf = 0.145;
+    const topY = H - 0.36;
+    const botY = topY - trussHalf * 2.0;
+    const midY = (topY + botY) * 0.5;
+    const halfSpanZ = D * 0.42;
+    const baysZ = 14;
+    const trussSegs = [];
+    for (const tx of [-5.2, 0.0, 5.2]) {
+      const corners = [
+        [tx - trussHalf, botY],
+        [tx + trussHalf, botY],
+        [tx + trussHalf, topY],
+        [tx - trussHalf, topY],
+      ];
+      for (const [cx, cy] of corners) {
+        trussSegs.push({ a: [cx, cy, -halfSpanZ], b: [cx, cy, halfSpanZ], r: 0.022 });
+      }
+      for (let j = 0; j < baysZ; j++) {
+        const z0 = -halfSpanZ + (j / baysZ) * (halfSpanZ * 2.0);
+        const z1 = -halfSpanZ + ((j + 1) / baysZ) * (halfSpanZ * 2.0);
+        const zm = 0.5 * (z0 + z1);
+        for (let k = 0; k < 4; k++) {
+          const [ax, ay] = corners[k];
+          const [bx, by] = corners[(k + 1) % 4];
+          trussSegs.push(
+            { a: [ax, ay, z0], b: [bx, by, zm], r: 0.011 },
+            { a: [bx, by, zm], b: [ax, ay, z1], r: 0.011 },
+          );
+        }
+      }
+      for (const zp of [-halfSpanZ * 0.72, 0.0, halfSpanZ * 0.72]) {
+        B.addTube([tx - trussHalf, topY, zp], [tx - trussHalf, H + 0.04, zp], 0.014, 0.014, 8, C.ChromeMetal);
+        B.addTube([tx + trussHalf, topY, zp], [tx + trussHalf, H + 0.04, zp], 0.014, 0.014, 8, C.ChromeMetal);
       }
     }
-    for (const tz of [-4.6, -1.5, 1.5, 4.6]) {
-      B.addBox([0, H - 0.30, tz], [W * 0.44, 0.055, 0.055], C.DarkMetal);
+    for (const tz of [-4.4, -1.5, 1.5, 4.4]) {
+      const halfSpanX = W * 0.36;
+      const corners = [
+        [botY, tz - trussHalf],
+        [botY, tz + trussHalf],
+        [topY, tz + trussHalf],
+        [topY, tz - trussHalf],
+      ];
+      for (const [cy, cz] of corners) {
+        trussSegs.push({ a: [-halfSpanX, cy, cz], b: [halfSpanX, cy, cz], r: 0.018 });
+      }
+      const baysX = 12;
+      for (let j = 0; j < baysX; j++) {
+        const x0 = -halfSpanX + (j / baysX) * (halfSpanX * 2.0);
+        const x1 = -halfSpanX + ((j + 1) / baysX) * (halfSpanX * 2.0);
+        const xm = 0.5 * (x0 + x1);
+        trussSegs.push(
+          { a: [x0, botY, tz - trussHalf], b: [xm, topY, tz - trussHalf], r: 0.010 },
+          { a: [xm, topY, tz - trussHalf], b: [x1, botY, tz - trussHalf], r: 0.010 },
+          { a: [x0, botY, tz + trussHalf], b: [xm, topY, tz + trussHalf], r: 0.010 },
+          { a: [xm, topY, tz + trussHalf], b: [x1, botY, tz + trussHalf], r: 0.010 },
+        );
+      }
+      B.addBox([0, midY, tz], [0.08, 0.12, 0.12], C.DarkMetal);
     }
+    B.addWeldedPipeNetwork(trussSegs, C.DarkMetal, 1, 10);
   }
   return B.finish();
 }
@@ -532,17 +781,31 @@ export function buildLightFixtureSurface(params = {}, transform = {}, translatio
 
   if (style === "Overhead Softbox") {
     const hw = aw * 0.5, hh = ah * 0.5, hd = depth * 0.5;
-    const rim = 0.13;
-    B.addBox([0, hd, 0],                [hw + rim, 0.03, hh + rim], C.DarkMetal);
-    B.addBox([0, 0,  hh + rim * 0.5],   [hw + rim, hd, rim * 0.5],  C.DarkMetal);
-    B.addBox([0, 0, -(hh + rim * 0.5)], [hw + rim, hd, rim * 0.5],  C.DarkMetal);
-    B.addBox([ hw + rim * 0.5, 0, 0],   [rim * 0.5, hd, hh],        C.DarkMetal);
-    B.addBox([-(hw + rim * 0.5), 0, 0], [rim * 0.5, hd, hh],        C.DarkMetal);
-    B.addBox([0, hd + 0.075, 0], [hw * 0.65, 0.055, hh * 0.22], C.DarkMetal);
-    B.addBox([ hw * 0.34, hd + 0.11, -hh * 0.12], [0.22, 0.08, 0.16], C.PelicanCase);
-    B.addBox([-hw * 0.34, hd + 0.11, -hh * 0.12], [0.18, 0.07, 0.14], C.PelicanCase);
+    const skirtH = Math.max(0.32, depth * 1.45);
+    const topHw = hw * 0.72, topHh = hh * 0.72;
+    const rim = 0.095;
+    const botY = -hd;
+    const topY = botY + skirtH;
 
-    const diffY = -hd + 0.018;
+    // Crisp anodized bottom aperture bezel around recessed white diffusion silk
+    B.addBox([0, botY + 0.035,  hh + rim * 0.5], [hw + rim, 0.042, rim * 0.5], C.DarkMetal);
+    B.addBox([0, botY + 0.035, -(hh + rim * 0.5)], [hw + rim, 0.042, rim * 0.5], C.DarkMetal);
+    B.addBox([ hw + rim * 0.5, botY + 0.035, 0], [rim * 0.5, 0.042, hh], C.DarkMetal);
+    B.addBox([-(hw + rim * 0.5), botY + 0.035, 0], [rim * 0.5, 0.042, hh], C.DarkMetal);
+
+    // Tapered matte-black ripstop fabric canopy skirt sloping cleanly up to anodized spine frame
+    B.addQuadFlat([-hw - rim * 0.4, botY + 0.06,  hh + rim * 0.4], [ hw + rim * 0.4, botY + 0.06,  hh + rim * 0.4], [ topHw, topY,  topHh], [-topHw, topY,  topHh], C.BlackFlag);
+    B.addQuadFlat([ hw + rim * 0.4, botY + 0.06, -hh - rim * 0.4], [-hw - rim * 0.4, botY + 0.06, -hh - rim * 0.4], [-topHw, topY, -topHh], [ topHw, topY, -topHh], C.BlackFlag);
+    B.addQuadFlat([ hw + rim * 0.4, botY + 0.06,  hh + rim * 0.4], [ hw + rim * 0.4, botY + 0.06, -hh - rim * 0.4], [ topHw, topY, -topHh], [ topHw, topY,  topHh], C.BlackFlag);
+    B.addQuadFlat([-hw - rim * 0.4, botY + 0.06, -hh - rim * 0.4], [-hw - rim * 0.4, botY + 0.06,  hh + rim * 0.4], [-topHw, topY,  topHh], [-topHw, topY, -topHh], C.BlackFlag);
+
+    // Top structural aluminum spine cap + twin ballast packs
+    B.addBox([0, topY + 0.02, 0], [topHw + 0.04, 0.025, topHh + 0.04], C.DarkMetal);
+    B.addBox([0, topY + 0.065, 0], [topHw * 0.78, 0.035, 0.14], C.DarkMetal);
+    B.addBox([ topHw * 0.36, topY + 0.095, 0], [0.18, 0.055, 0.14], C.PelicanCase);
+    B.addBox([-topHw * 0.36, topY + 0.095, 0], [0.18, 0.055, 0.14], C.PelicanCase);
+
+    const diffY = botY + 0.014;
     const dn = [0, -1, 0];
     const sxSeg = 4, szSeg = 2;
     for (let ix = 0; ix < sxSeg; ix++) {
@@ -556,26 +819,14 @@ export function buildLightFixtureSurface(params = {}, transform = {}, translatio
       }
     }
 
-    const drop = params.suspensionDrop ?? 2.88;
+    const drop = params.suspensionDrop ?? 1.85;
     if (drop > 0.1) {
-      for (const bx of [-hw * 0.84, 0.0, hw * 0.84]) {
-        for (const bz of [-hh * 0.78, hh * 0.78]) {
-          B.addTube([bx, hd, bz], [bx, hd + 0.09, bz], 0.026, 0.02, 8, C.ChromeMetal);
-          B.addTube([bx, hd + 0.08, bz], [bx, hd + drop, bz], 0.012, 0.012, 8, C.DarkMetal);
-          B.addBox([bx, hd + drop - 0.05, bz], [0.055, 0.055, 0.055], C.DarkMetal);
+      for (const bx of [-topHw * 0.86, 0.0, topHw * 0.86]) {
+        for (const bz of [-topHh * 0.82, topHh * 0.82]) {
+          B.addTube([bx, topY + 0.02, bz], [bx, topY + 0.09, bz], 0.016, 0.012, 8, C.ChromeMetal);
+          B.addTube([bx, topY + 0.08, bz], [bx, topY + drop, bz], 0.0055, 0.0055, 6, C.DarkMetal);
+          B.addBox([bx, topY + drop - 0.03, bz], [0.035, 0.035, 0.035], C.DarkMetal);
         }
-      }
-      const umbX = hw * 0.34, umbZ = -hh * 0.12;
-      let prevPt = [umbX, hd + drop, umbZ];
-      const coilSteps = 22;
-      for (let s = 1; s <= coilSteps; s++) {
-        const t = s / coilSteps;
-        const y = hd + drop * (1 - t) + 0.14 * t;
-        const sr = 0.045 * Math.sin(t * Math.PI);
-        const ang = t * Math.PI * 10.0;
-        const nextPt = [umbX + Math.cos(ang) * sr, y, umbZ + Math.sin(ang) * sr];
-        B.addTube(prevPt, nextPt, 0.013, 0.013, 6, C.RubberMat, false);
-        prevPt = nextPt;
       }
     }
     return B.finish();
@@ -920,44 +1171,61 @@ export function buildGarageShellSurface(params = {}, transform = {}, translation
 
   if (params.showMezzanine ?? true) {
     for (const side of [-1, 1]) {
-      const catX = side * (halfW - 1.45);
-      const deckY = 3.35, backDz = -3.8, frontDz = 6.6;
+      // Matched 1-to-1 to StudioKit SwitchbackIndustrialStair TopLanding (center ±9.36, halfW 0.985, top 2.96, z = 6.45).
+      const catX = side * (halfW - 1.64);
+      const catHalfW = 0.985;
+      const deckY = params.mezzanineHeight ?? 2.96, backDz = -3.8, frontDz = 6.45;
       const deckMidZ = (backDz + frontDz) * 0.5;
       const deckHalfLen = (frontDz - backDz) * 0.5;
-      const railX = catX - side * 1.2;
+      const railX = catX - side * catHalfW;
+      const outerRailX = catX + side * catHalfW;
 
-      B.addBox([catX, deckY, deckMidZ], [1.25, 0.1, deckHalfLen], C.FanHousing);
-      B.addBox([catX - side * 1.24, deckY + 0.06, deckMidZ], [0.05, 0.14, deckHalfLen], C.SafetyYellow);
-      B.addBox([catX, deckY + 0.04, frontDz], [1.25, 0.12, 0.06], C.SafetyYellow);
+      // 140 mm structural deck plate whose top walking surface is exactly deckY (2.960 m) — zero step at TopLanding.
+      B.addBox([catX, deckY - 0.07, deckMidZ], [catHalfW, 0.07, deckHalfLen], C.FanHousing);
 
-      for (const zp of [-3.4, 1.6, 6.45]) {
-        B.addBox([catX - side * 1.15, deckY * 0.5, zp], [0.10, deckY * 0.5, 0.10], C.DarkMetal);
-        B.addBox([catX - side * 1.15, 0.03, zp], [0.18, 0.03, 0.18], C.SafetyYellow);
+      for (const zp of [-3.4, 1.3, 5.95]) {
+        B.addBox([railX + side * 0.12, (deckY - 0.14) * 0.5, zp], [0.09, (deckY - 0.14) * 0.5, 0.09], C.DarkMetal);
+        B.addBox([railX + side * 0.12, 0.025, zp], [0.16, 0.025, 0.16], C.SafetyYellow);
       }
-      B.addTube([railX, deckY + 1.02, backDz], [railX, deckY + 1.02, frontDz], 0.026, 0.026, 6, C.SafetyYellow);
-      B.addTube([railX, deckY + 0.54, backDz], [railX, deckY + 0.54, frontDz], 0.018, 0.018, 6, C.SafetyYellow);
-      for (let zp = backDz; zp <= frontDz + 0.01; zp += 1.73) {
-        B.addTube([railX, deckY + 0.05, zp], [railX, deckY + 1.04, zp], 0.02, 0.02, 6, C.DarkMetal);
-      }
-      B.addTube([railX, deckY + 1.02, backDz], [catX + side * 1.18, deckY + 1.02, backDz], 0.024, 0.024, 6, C.SafetyYellow);
-      B.addTube([railX, deckY + 0.54, backDz], [catX + side * 1.18, deckY + 0.54, backDz], 0.018, 0.018, 6, C.SafetyYellow);
 
-      const stairFootZ = 10.55, stairRun = stairFootZ - frontDz;
-      const stairCx = catX - side * 0.12, stairHalfW = 0.64;
-      const slopeAng = Math.atan2(deckY, stairRun);
-      const stringerLen = Math.hypot(deckY, stairRun);
-      for (const sSide of [-1, 1]) {
-        const sx = stairCx + sSide * (stairHalfW + 0.035);
-        B.addBox([sx, deckY * 0.5, (frontDz + stairFootZ) * 0.5], [0.038, 0.13, stringerLen * 0.5], C.FanHousing, slopeAng, 0, 0);
-        B.addBox([sx, 0.022, stairFootZ], [0.10, 0.022, 0.14], C.SafetyYellow);
-        B.addTube([sx, 1.02, stairFootZ], [sx, deckY + 1.02, frontDz], 0.024, 0.024, 6, C.SafetyYellow);
-        B.addTube([sx, 0.54, stairFootZ], [sx, deckY + 0.54, frontDz], 0.016, 0.016, 6, C.SafetyYellow);
+      // Collinear inner & outer yellow safety rails + toe boards welded via N-junction hubs and terminating into TopLanding's corner posts at z = 6.45.
+      const railSegs = [];
+      for (const rx of [railX, outerRailX]) {
+        railSegs.push(
+          { a: [rx, deckY + 1.06, backDz], b: [rx, deckY + 1.06, frontDz - 0.002], r: 0.019 },
+          { a: [rx, deckY + 0.53, backDz], b: [rx, deckY + 0.53, frontDz - 0.002], r: 0.0167 },
+        );
+        B.addBox([rx, deckY + 0.05, deckMidZ], [0.012, 0.05, deckHalfLen], C.SafetyYellow);
+        for (let k = 0; k < 6; k += 1) {
+          const zp = backDz + (frontDz - backDz) * (k / 6);
+          railSegs.push({ a: [rx, deckY, zp], b: [rx, deckY + 1.06, zp], r: 0.019 });
+        }
       }
-      for (let s = 1; s <= 12; s++) {
-        const t = s / 13.0;
-        const sy = t * deckY, sz = stairFootZ - t * stairRun;
-        B.addBox([stairCx, sy, sz], [stairHalfW, 0.028, 0.165], C.DarkMetal);
-        B.addBox([stairCx, sy + 0.024, sz + 0.152], [stairHalfW - 0.02, 0.010, 0.016], C.SafetyYellow);
+      railSegs.push(
+        { a: [railX, deckY + 1.06, backDz], b: [outerRailX, deckY + 1.06, backDz], r: 0.019 },
+        { a: [railX, deckY + 0.53, backDz], b: [outerRailX, deckY + 0.53, backDz], r: 0.0167 },
+      );
+      B.addWeldedPipeNetwork(railSegs, C.SafetyYellow, 3, 20);
+      B.addBox([catX, deckY + 0.05, backDz], [catHalfW, 0.05, 0.012], C.SafetyYellow);
+
+      if (params.showStairs ?? false) {
+        const stairFootZ = 10.55, stairRun = stairFootZ - frontDz;
+        const stairCx = catX - side * 0.12, stairHalfW = 0.64;
+        const slopeAng = Math.atan2(deckY, stairRun);
+        const stringerLen = Math.hypot(deckY, stairRun);
+        for (const sSide of [-1, 1]) {
+          const sx = stairCx + sSide * (stairHalfW + 0.035);
+          B.addBox([sx, deckY * 0.5, (frontDz + stairFootZ) * 0.5], [0.038, 0.13, stringerLen * 0.5], C.FanHousing, slopeAng, 0, 0);
+          B.addBox([sx, 0.022, stairFootZ], [0.10, 0.022, 0.14], C.SafetyYellow);
+          B.addTube([sx, 1.02, stairFootZ], [sx, deckY + 1.02, frontDz], 0.024, 0.024, 6, C.SafetyYellow);
+          B.addTube([sx, 0.54, stairFootZ], [sx, deckY + 0.54, frontDz], 0.016, 0.016, 6, C.SafetyYellow);
+        }
+        for (let s = 1; s <= 12; s++) {
+          const t = s / 13.0;
+          const sy = t * deckY, sz = stairFootZ - t * stairRun;
+          B.addBox([stairCx, sy, sz], [stairHalfW, 0.028, 0.165], C.DarkMetal);
+          B.addBox([stairCx, sy + 0.024, sz + 0.152], [stairHalfW - 0.02, 0.010, 0.016], C.SafetyYellow);
+        }
       }
     }
   }
@@ -1211,8 +1479,10 @@ export function buildRaceTrackSurface(params = {}, transform = {}, translation =
     B.addBox([x, 1.15, pitWallZ], [segW * 0.5, 0.06, 0.30], isRed ? C.CherryRedTool : C.TrackPaintWhite);
   }
   for (let fx = -64; fx <= 64; fx += 4) {
-    B.addTube([fx, 1.18, pitWallZ], [fx, 3.25, pitWallZ], 0.032, 0.028, 6, C.FanHousing);
-    B.addTube([fx, 3.25, pitWallZ], [fx, 3.55, pitWallZ - 0.32], 0.026, 0.024, 6, C.FanHousing);
+    B.addWeldedPipeNetwork([
+      { a: [fx, 1.18, pitWallZ], b: [fx, 3.25, pitWallZ], r: 0.030 },
+      { a: [fx, 3.25, pitWallZ], b: [fx, 3.55, pitWallZ - 0.32], r: 0.026 },
+    ], C.FanHousing, 1, 8);
   }
   for (const cy of [1.65, 2.25, 2.85, 3.35]) {
     B.addTube([-64, cy, pitWallZ], [64, cy, pitWallZ], 0.014, 0.014, 6, C.ChromeMetal, false);
@@ -1882,15 +2152,19 @@ export function buildIndustrialHvacCeilingSurface(params = {}, transform = {}, t
     B.addBox([1.5, H - 0.04, z], [W * 0.5, 0.11, 0.07], timberMat);
   }
   // Steel longitudinal I-beams & web trusses
+  const hvacWebSegs = [];
   for (const bx of [-8.2, -2.4, 3.4, 9.2]) {
     B.addBox([bx, H - 0.24, 0.0], [0.09, 0.14, D * 0.48], C.DarkMetal);
     for (let j = -5; j < 5; j++) {
       const z0 = j * 2.4, z1 = (j + 1) * 2.4;
-      B.addTube([bx, H - 0.14, z0], [bx, H - 0.48, (z0 + z1) * 0.5], 0.022, 0.022, 6, C.DarkMetal, false);
-      B.addTube([bx, H - 0.48, (z0 + z1) * 0.5], [bx, H - 0.14, z1], 0.022, 0.022, 6, C.DarkMetal, false);
+      hvacWebSegs.push(
+        { a: [bx, H - 0.14, z0], b: [bx, H - 0.48, (z0 + z1) * 0.5], r: 0.022 },
+        { a: [bx, H - 0.48, (z0 + z1) * 0.5], b: [bx, H - 0.14, z1], r: 0.022 },
+      );
     }
     B.addBox([bx, H - 0.50, 0.0], [0.06, 0.04, D * 0.46], C.DarkMetal);
   }
+  B.addWeldedPipeNetwork(hvacWebSegs, C.DarkMetal, 2, 12);
 
   // Rectangular galvanized HVAC trunk duct + flange seams + side louver registers (diagonal/longitudinal overhead!)
   const rectY = H - 0.88;
@@ -2037,8 +2311,10 @@ export function buildEditorialHairpinDeskSurface(params = {}, transform = {}, tr
       const fx = sx * (topW * 0.5 + 0.03);
       const fz = sz * (topL * 0.5 + 0.03);
       B.addBox([mx, mountY - 0.004, mz], [0.045, 0.004, 0.045], C.DarkMetal);
-      B.addTube([mx - sx * 0.032, mountY - 0.006, mz], [fx, 0.010, fz], legR, legR, 7, C.BlackFlag);
-      B.addTube([mx, mountY - 0.006, mz - sz * 0.032], [fx, 0.010, fz], legR, legR, 7, C.BlackFlag);
+      B.addWeldedPipeNetwork([
+        { a: [mx - sx * 0.032, mountY - 0.006, mz], b: [fx, 0.010, fz], r: legR },
+        { a: [mx, mountY - 0.006, mz - sz * 0.032], b: [fx, 0.010, fz], r: legR },
+      ], C.BlackFlag, 2, 10);
       B.addTube([fx, 0.0, fz], [fx, 0.014, fz], 0.010, 0.010, 8, C.RubberMat);
     }
   }

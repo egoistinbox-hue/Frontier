@@ -41,7 +41,10 @@ class StudioNoCacheHandler(SimpleHTTPRequestHandler):
         return super().translate_path(path)
 
     def end_headers(self):
-        self.send_header("Cache-Control", "no-store, max-age=0")
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("Expires", "0")
+        self.send_header("Surrogate-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
         super().end_headers()
 

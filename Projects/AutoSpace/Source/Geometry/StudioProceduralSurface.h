@@ -107,11 +107,13 @@ struct StudioBuiltMesh
 
 struct CycloramaParams
 {
-    float CoveWidth  = 18.0f;
-    float FloorDepth = 13.5f;
-    float WallHeight = 7.0f;
-    float CoveRadius = 2.2f;
-    bool  SideWings  = true;
+    float    CoveWidth      = 18.0f;
+    float    FloorDepth     = 13.5f;
+    float    WallHeight     = 7.0f;
+    float    CoveRadius     = 2.2f;
+    bool     SideWings      = true;
+    bool     EntranceLip    = false;
+    uint16_t CustomCoveSlot = 0xFFFFu;
 };
 
 struct TiledFloorParams
@@ -124,11 +126,81 @@ struct TiledFloorParams
 
 struct CeilingTrussParams
 {
-    float    SpanWidth     = 34.0f;
-    float    SpanDepth     = 28.0f;
-    float    CeilingHeight = 7.25f;
-    uint32_t RibCount      = 16u;
-    bool     TrussGrid     = true;
+    float    SpanWidth         = 34.0f;
+    float    SpanDepth         = 28.0f;
+    float    CeilingHeight     = 7.25f;
+    uint32_t RibCount          = 16u;
+    bool     TrussGrid         = true;
+    uint16_t CustomCeilingSlot = 0xFFFFu;
+};
+
+struct BurnishedConcreteFloorParams
+{
+    float    FloorWidth       = 44.0f;
+    float    FloorDepth       = 38.0f;
+    bool     ExpansionJoints  = true;
+    float    JointPitch       = 4.8f;
+    float    JointStartZ      = 3.85f;
+    bool     FrontCableSnake  = false;
+    float    CableSnakeZ      = 4.28f;
+    float    CableSnakeSpan   = 10.6f;
+    uint16_t CustomFloorSlot  = 0xFFFFu;
+};
+
+struct StagePadCycloramaParams
+{
+    float    WallWidth      = 20.5f;
+    float    WallHeight     = 6.45f;
+    float    BackZ          = -5.6f;
+    float    CoveRadius     = 1.75f;
+    float    PadWidth       = 11.6f;
+    float    PadDepth       = 7.0f;
+    float    PadCenterZ     = -0.25f;
+    bool     EdgeTrim       = false;
+    uint16_t CustomWallSlot = 0xFFFFu;
+    uint16_t CustomPadSlot  = 0xFFFFu;
+};
+
+struct ArchitecturalSilkLightboxParams
+{
+    float    Width              = 8.8f;
+    float    Depth              = 4.2f;
+    float    FrameHeight        = 0.095f;
+    float    RimThickness       = 0.062f;
+    float    SuspensionDrop     = 2.95f;
+    bool     CenterMast         = false;
+    uint16_t CustomDiffuserSlot = 0xFFFFu;
+};
+
+struct CornerCycloramaParams
+{
+    float    LeftX          = -6.4f;
+    float    RightX         = 8.8f;
+    float    BackZ          = -4.9f;
+    float    FrontZ         = 3.95f;
+    float    WallHeight     = 4.35f;
+    float    CornerRadius   = 3.05f;
+    float    CoveRadius     = 1.65f;
+    float    WallThickness  = 0.18f;
+    bool     EdgeTrim       = false;
+    uint16_t CustomCoveSlot = 0xFFFFu;
+    uint16_t CustomPadSlot  = 0xFFFFu;
+};
+
+struct IndustrialHvacCeilingParams
+{
+    float    SpanWidth        = 32.0f;
+    float    SpanDepth        = 26.0f;
+    float    CeilingHeight    = 6.75f;
+    uint16_t CustomDuctSlot   = 0xFFFFu;
+    uint16_t CustomTimberSlot = 0xFFFFu;
+};
+
+struct EditorialHairpinDeskParams
+{
+    float TableWidth  = 1.16f;
+    float TableDepth  = 0.60f;
+    float TableHeight = 0.76f;
 };
 
 struct TripodParams
@@ -263,6 +335,24 @@ void RegisterStudioBaseMaterials(
     float                                             Roughness = 0.16f,
     float                                             ClearcoatWeight = 0.92f);
 
+[[nodiscard]] uint16_t RegisterCustomStudioMaterial(
+    Frontier::MaterialSpace::CompactMaterialRegister& MaterialRegister,
+    std::string_view                                  MaterialTitle,
+    Frontier::Mathematics::LinearRGB                  AlbedoLinear,
+    float                                             Roughness,
+    float                                             Metalness = 0.0f,
+    float                                             CoatWeight = 0.0f,
+    float                                             CoatRoughness = 0.25f,
+    Frontier::Mathematics::LinearRGB                  EmissionTint = { 0.0f, 0.0f, 0.0f },
+    float                                             EmissionLuminanceNits = 0.0f);
+
+void OverrideMeshMaterialSlot(
+    StudioBuiltMesh& Mesh,
+    uint16_t         TargetSlot,
+    uint16_t         FilterFromSlot = 0xFFFFu) noexcept;
+
+[[nodiscard]] Frontier::Mathematics::LinearRGB BlackbodyKelvinToLinearRgb(float Kelvin) noexcept;
+
 // Procedural surface constructors (exact geometry from StudioProceduralSurface.js in FrontierWorldZUp)
 [[nodiscard]] StudioBuiltMesh BuildCycloramaSurface(
     const CycloramaParams&       Params,
@@ -333,6 +423,36 @@ void RegisterStudioBaseMaterials(
     const RaceTrackParams&       Params,
     const StudioMaterialPalette& Palette,
     const StudioMeshBakeTransform& Transform = {});
+
+[[nodiscard]] StudioBuiltMesh BuildBurnishedConcreteFloorSurface(
+    const BurnishedConcreteFloorParams& Params,
+    const StudioMaterialPalette&        Palette,
+    const StudioMeshBakeTransform&      Transform = {});
+
+[[nodiscard]] StudioBuiltMesh BuildStagePadCycloramaSurface(
+    const StagePadCycloramaParams& Params,
+    const StudioMaterialPalette&   Palette,
+    const StudioMeshBakeTransform& Transform = {});
+
+[[nodiscard]] StudioBuiltMesh BuildArchitecturalSilkLightboxSurface(
+    const ArchitecturalSilkLightboxParams& Params,
+    const StudioMaterialPalette&           Palette,
+    const StudioMeshBakeTransform&         Transform = {});
+
+[[nodiscard]] StudioBuiltMesh BuildCornerCycloramaSurface(
+    const CornerCycloramaParams&   Params,
+    const StudioMaterialPalette&   Palette,
+    const StudioMeshBakeTransform& Transform = {});
+
+[[nodiscard]] StudioBuiltMesh BuildIndustrialHvacCeilingSurface(
+    const IndustrialHvacCeilingParams& Params,
+    const StudioMaterialPalette&       Palette,
+    const StudioMeshBakeTransform&     Transform = {});
+
+[[nodiscard]] StudioBuiltMesh BuildEditorialHairpinDeskSurface(
+    const EditorialHairpinDeskParams& Params,
+    const StudioMaterialPalette&      Palette,
+    const StudioMeshBakeTransform&    Transform = {});
 
 // Level 4 Training Ground: flat proving-ground asphalt plane with subtle painted distance grid & skidpad markings
 [[nodiscard]] StudioBuiltMesh BuildTrainingFlatPlaneSurface(
@@ -423,12 +543,30 @@ void EvaluateDynamicEmissiveOrbState(
     Frontier::Mathematics::LinearRGB& OutLinearRgb,
     float&                          OutLuminanceNits) noexcept;
 
-// Decodes an authored SolidArc B-rep container from Content/SolidArc/ProductionEquipment/ into a multi-material StudioBuiltMesh
+// Decodes an authored SolidArc B-rep container from Content/SolidArc/ProductionEquipment/ or Content/SolidArc/StudioKit/ into a multi-material StudioBuiltMesh
 [[nodiscard]] StudioBuiltMesh ConstructSolidArcEquipmentSurface(
     std::string_view               ContainerFilename,
     const StudioMaterialPalette&   Palette,
     float                          HeadPitchDegrees = 0.0f,
     float                          PitchPivotZ      = 0.0f,
     const StudioMeshBakeTransform& Transform        = {});
+
+// Decodes a multi-material glTF 2.0 binary (.glb) prop from Content/Geometry/StudioKit/ into a StudioBuiltMesh in FrontierWorldZUp
+[[nodiscard]] StudioBuiltMesh ConstructStudioKitSurface(
+    std::string_view               GlbFilename,
+    const StudioMaterialPalette&   Palette,
+    const StudioMeshBakeTransform& Transform        = {},
+    std::string_view               MeshTitle        = {});
+
+// Combines multiple StudioBuiltMesh parts (each in FrontierWorldZUp) with optional local FrontierWorldZUp offsets into one StudioBuiltMesh
+struct StudioBuiltMeshPart
+{
+    StudioBuiltMesh               Mesh               {};
+    Frontier::Mathematics::Axis3D LocalOffsetWorldZUp { 0.0f, 0.0f, 0.0f };
+};
+
+[[nodiscard]] StudioBuiltMesh MergeStudioBuiltMeshParts(
+    std::vector<StudioBuiltMeshPart> Parts,
+    std::string_view                 MeshTitle = "StudioComposite");
 
 } // namespace AutoSpace

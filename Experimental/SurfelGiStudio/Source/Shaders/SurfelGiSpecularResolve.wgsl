@@ -17,6 +17,8 @@
 @group(0) @binding(16) var outResolvedHdr  : texture_storage_2d<rgba16float, write>;
 @group(0) @binding(17) var outNextHistGi   : texture_storage_2d<rgba16float, write>;
 @group(0) @binding(18) var outNextHistRefl : texture_storage_2d<rgba16float, write>;
+@group(0) @binding(19) var tForestBackdrop : texture_2d<f32>;
+@group(0) @binding(20) var sForestSampler  : sampler;
 
 fn SampleBlueNoise2D(px: vec2u, sampleOrdinal: u32) -> vec2f {
   let bx = px.x & 127u;
@@ -29,26 +31,59 @@ fn SampleBlueNoise2D(px: vec2u, sampleOrdinal: u32) -> vec2f {
   return SampleR2Sequence(sampleOrdinal, vec2f(b0, b1));
 }
 
-fn ComputePrevWorldPos(worldPos: vec3f, instanceIdx: u32) -> vec3f {
+fn ComputePrevWorldPos(worldPos: vec3f, instanceIdx: u32, matFlags: u32) -> vec3f {
+  if (IsMaritimeEnv() && (matFlags & (MAT_FLAG_OCEAN_WATER | MAT_FLAG_SKYDOME)) == 0u) {
+    let currPose = uFrame.Cascade0Min.xyz;
+    let prevPose = uFrame.Cascade1Min.xyz;
+    var localP = ShipWorldToLocalPos(worldPos, currPose.x, currPose.y, currPose.z);
+    if (instanceIdx != 0u) {
+      let inst = LoadInstanceRecord(instanceIdx);
+      if (inst.isAnimated > 0.5) {
+        return vec3f(1e5);
+      }
+      let localObj = WorldPointToObject(localP, inst);
+      let prevCos = cos(inst.prevYaw);
+      let prevSin = sin(inst.prevYaw);
+      let pwx = inst.prevTrans.x + (localObj.x * prevCos + localObj.z * prevSin) * inst.scale;
+      let pwy = inst.prevTrans.y + localObj.y * inst.scale;
+      let pwz = inst.prevTrans.z + (-localObj.x * prevSin + localObj.z * prevCos) * inst.scale;
+      localP = vec3f(pwx, pwy, pwz);
+    }
+    return ShipLocalToWorldPos(localP, prevPose.x, prevPose.y, prevPose.z);
+  }
   if (instanceIdx == 0u) {
     return worldPos;
   }
   let inst = LoadInstanceRecord(instanceIdx);
-  let d = worldPos - inst.translation;
-  let lx =  d.x * inst.cosYaw - d.z * inst.sinYaw;
-  let lz =  d.x * inst.sinYaw + d.z * inst.cosYaw;
+  if (inst.isAnimated > 0.5) {
+    return vec3f(1e5);
+  }
+  let dTrans = length(inst.prevTrans - inst.translation);
+  if (dTrans < 1e-5 && abs(inst.rotRow1.y - 1.0) > 1e-4) {
+    return worldPos;
+  }
+  let localObj = WorldPointToObject(worldPos, inst);
   let prevCos = cos(inst.prevYaw);
   let prevSin = sin(inst.prevYaw);
-  let pwx = inst.prevTrans.x + lx * prevCos + lz * prevSin;
-  let pwy = inst.prevTrans.y + d.y;
-  let pwz = inst.prevTrans.z - lx * prevSin + lz * prevCos;
+  let pwx = inst.prevTrans.x + (localObj.x * prevCos + localObj.z * prevSin) * inst.scale;
+  let pwy = inst.prevTrans.y + localObj.y * inst.scale;
+  let pwz = inst.prevTrans.z + (-localObj.x * prevSin + localObj.z * prevCos) * inst.scale;
   return vec3f(pwx, pwy, pwz);
+}
+
+fn SampleForestLedWall(worldPos: vec3f) -> vec3f {
+  let srgb = textureSampleLevel(tForestBackdrop, sForestSampler, ForestLedWallUv(worldPos), 0.0).rgb;
+  return EvaluateForestLedWallFromSample(srgb);
 }
 
 fn EvaluateSecondarySurfaceLitRadiance(hit: ClosestHitResult, incomingDir: vec3f) -> vec3f {
   let hMat = LoadMaterial(hit.matSlot);
   if ((hMat.flags & MAT_FLAG_SKYDOME) != 0u) {
-    return EvaluateSkyEnvironment(incomingDir);
+    let skyDir = select(incomingDir, ShipRotateLocalToWorld(incomingDir, uFrame.Cascade0Min.y, uFrame.Cascade0Min.z), IsMaritimeEnv());
+    return EvaluateSkyEnvironment(skyDir);
+  }
+  if ((hMat.flags & MAT_FLAG_FOREST_LED) != 0u) {
+    return SampleForestLedWall(hit.worldPos);
   }
   if ((hMat.flags & MAT_FLAG_OCEAN_WATER) != 0u) {
     let st = ComputeMaritimeOceanState(hit.worldPos.xz, uFrame.CameraPosAndTime.w, hit.distance);
@@ -72,17 +107,20 @@ fn ShadeMaritimeOceanSurface(worldPos: vec3f, viewDir: vec3f, camDist: f32, sunV
   }
   let nDotV = max(1e-3, dot(oceanN, viewDir));
 
-  // Mirror/wave reflection ray against real 3D BVH4 supercarrier hull, sponsons, hangar bay & island!
+  // Mirror/wave reflection ray against real 3D BVH4 supercarrier hull, sponsons, hangar bay & island (transformed into ship-local pose)!
   var reflDir = reflect(-viewDir, oceanN);
   if (reflDir.y < 0.005) {
     reflDir = normalize(vec3f(reflDir.x, max(0.005, -reflDir.y * 0.35), reflDir.z));
   }
   var reflRadiance = EvaluateSkyEnvironment(reflDir);
   if (traceShipRefl && camDist < 380.0) {
-    let rOrig = vec3f(worldPos.x, MARITIME_OCEAN_Y + 0.09, worldPos.z);
-    let rHit = TraceClosestHit(rOrig, reflDir, 0.12, 230.0, false);
+    let pose = uFrame.Cascade0Min.xyz;
+    let rOrigWorld = vec3f(worldPos.x, max(MARITIME_OCEAN_Y + 0.08, worldPos.y + 0.08), worldPos.z);
+    let rOrigShip = ShipWorldToLocalPos(rOrigWorld, pose.x, pose.y, pose.z);
+    let reflDirShip = ShipRotateWorldToLocal(reflDir, pose.y, pose.z);
+    let rHit = TraceClosestHit(rOrigShip, reflDirShip, 0.12, 230.0, false);
     if (rHit.hit && (LoadMaterial(rHit.matSlot).flags & MAT_FLAG_OCEAN_WATER) == 0u) {
-      reflRadiance = min(EvaluateSecondarySurfaceLitRadiance(rHit, reflDir), vec3f(18.0));
+      reflRadiance = min(EvaluateSecondarySurfaceLitRadiance(rHit, reflDirShip), vec3f(18.0));
     }
   }
 
@@ -175,8 +213,14 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
   if (normDep.w <= 0.0 || normDep.w >= 1e5) {
     var envHdr = EvaluateSkyEnvironment(primaryRayDir);
     if (isMaritimeEnv && primaryRayDir.y < -0.00018 && camPos.y > MARITIME_OCEAN_Y + 0.05) {
-      let tSea = (MARITIME_OCEAN_Y - camPos.y) / primaryRayDir.y;
+      var tSea = (MARITIME_OCEAN_Y - camPos.y) / primaryRayDir.y;
       if (tSea > 0.0) {
+        let time = uFrame.CameraPosAndTime.w;
+        for (var iter = 0u; iter < 3u; iter += 1u) {
+          let pApprox = camPos + primaryRayDir * tSea;
+          let waveY = ComputeOceanWaveDisplacement(pApprox.xz, time, tSea).y;
+          tSea = max(0.1, (MARITIME_OCEAN_Y + waveY - camPos.y) / primaryRayDir.y);
+        }
         let seaPos = camPos + primaryRayDir * tSea;
         envHdr = ShadeMaritimeOceanSurface(seaPos, -primaryRayDir, tSea, 1.0, enableRefl);
       }
@@ -221,23 +265,27 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
 
   let frameIdx = uFrame.ViewportAndFrame.z;
   let renderModeUniform = uFrame.ViewportAndFrame.w;
+  let shipPose = uFrame.Cascade0Min.xyz;
+  let evalPos    = select(worldPos, ShipWorldToLocalPos(worldPos, shipPose.x, shipPose.y, shipPose.z), isMaritimeEnv);
+  let evalShadeN = select(shadeN,   ShipRotateWorldToLocal(shadeN, shipPose.y, shipPose.z), isMaritimeEnv);
+  let evalGeomN  = select(geomN,    ShipRotateWorldToLocal(geomN,  shipPose.y, shipPose.z), isMaritimeEnv);
 
   let needDiscVis = (renderModeUniform == 4u) || (renderModeUniform == 7u) || (renderModeUniform == 8u);
   let stbnPhase = frameIdx & 15u;
   let bnContact = SampleBlueNoise2D(gid.xy, stbnPhase);
   let bnStatic  = SampleBlueNoise2D(gid.xy, 0u);
 
-  // 1. Primary 3D World Surfel SH1 Cloud Gather (100% deterministic in 3D world space — zero cell-edge flicker!)
-  let surfelGather = EvaluateWorldSurfelGi(worldPos, shadeN, geomN, instIdx, vec2f(0.0), needDiscVis);
+  // 1. Primary 3D World Surfel SH1 Cloud Gather (100% deterministic in ship-local 3D space — zero cell-edge flicker!)
+  let surfelGather = EvaluateWorldSurfelGi(evalPos, evalShadeN, evalGeomN, instIdx, vec2f(0.0), needDiscVis);
   var indirectIrradiance = surfelGather.irradiance * uFrame.QualityKnobs.x;
 
   // 2. Short-Range Sub-Surfel Crevice & Contact BVH4 -> Surfel Ray (gentle bounded blend so flat floors never grain!)
   let contactRange = uFrame.Cascade1Min.w;
   var contactAo : f32 = 1.0;
   if (enableContactRay && contactRange > 0.02 && (mat.flags & MAT_FLAG_THIN_GLASS) == 0u) {
-    let cDir = SampleCosineHemisphere(bnContact, shadeN);
-    if (dot(cDir, geomN) > 0.03) {
-      let cOrig = worldPos + geomN * clamp(0.002 + camDist * 0.0004, 0.002, 0.012);
+    let cDir = SampleCosineHemisphere(bnContact, evalShadeN);
+    if (dot(cDir, evalGeomN) > 0.03) {
+      let cOrig = evalPos + evalGeomN * clamp(0.002 + camDist * 0.0004, 0.002, 0.012);
       let cHit  = TraceClosestHit(cOrig, cDir, 0.004, contactRange, true);
       if (cHit.hit) {
         let prox = pow(1.0 - clamp(cHit.distance / contactRange, 0.0, 1.0), 1.45);
@@ -272,26 +320,33 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
       reflDir = normalize(reflDir - geomN * (dot(reflDir, geomN) - 0.03));
     }
 
-    let rOrig = worldPos + geomN * clamp(0.003 + camDist * 0.0005, 0.003, 0.016);
+    let reflDirTrace = select(reflDir, ShipRotateWorldToLocal(reflDir, shipPose.y, shipPose.z), isMaritimeEnv);
+    let rOrig = evalPos + evalGeomN * clamp(0.003 + camDist * 0.0005, 0.003, 0.016);
     let maxReflDist = clamp(uFrame.GiTraceKnobs.w, 6.0, 140.0);
-    let rHit  = TraceClosestHit(rOrig, reflDir, 0.006, maxReflDist, false);
+    let rHit  = TraceClosestHit(rOrig, reflDirTrace, 0.006, maxReflDist, false);
     if (rHit.hit) {
-      rawReflRadiance = EvaluateSecondarySurfaceLitRadiance(rHit, reflDir);
+      rawReflRadiance = EvaluateSecondarySurfaceLitRadiance(rHit, reflDirTrace);
+    } else if (isMaritimeEnv && reflDir.y < -0.002 && worldPos.y > MARITIME_OCEAN_Y + 0.05) {
+      let tSea = (MARITIME_OCEAN_Y - worldPos.y) / reflDir.y;
+      let seaPos = worldPos + reflDir * tSea;
+      rawReflRadiance = ShadeMaritimeOceanSurface(seaPos, -reflDir, tSea, 1.0, false);
     } else {
       rawReflRadiance = EvaluateSkyEnvironment(reflDir);
     }
     rawReflRadiance = min(rawReflRadiance, vec3f(22.0));
   } else {
-    let roughSpecIrr = EvaluateWorldSurfelGi(worldPos, normalize(mix(mirrorDir, shadeN, 0.55)), geomN, instIdx, vec2f(0.0), false);
+    let mirrorDirEval = select(mirrorDir, ShipRotateWorldToLocal(mirrorDir, shipPose.y, shipPose.z), isMaritimeEnv);
+    let roughSpecIrr = EvaluateWorldSurfelGi(evalPos, normalize(mix(mirrorDirEval, evalShadeN, 0.55)), evalGeomN, instIdx, vec2f(0.0), false);
     rawReflRadiance = roughSpecIrr.irradiance * INV_PI;
   }
 
   // See-through automotive glass cabin transmission!
   if (isThinGlass) {
-    let tOrig = worldPos - geomN * 0.012;
-    let tHit  = TraceClosestHit(tOrig, -viewDir, 0.015, 90.0, true);
+    let tDir = select(-viewDir, ShipRotateWorldToLocal(-viewDir, shipPose.y, shipPose.z), isMaritimeEnv);
+    let tOrig = evalPos - evalGeomN * 0.012;
+    let tHit  = TraceClosestHit(tOrig, tDir, 0.015, 90.0, true);
     if (tHit.hit) {
-      glassTransmitted = EvaluateSecondarySurfaceLitRadiance(tHit, -viewDir);
+      glassTransmitted = EvaluateSecondarySurfaceLitRadiance(tHit, tDir);
     } else {
       glassTransmitted = EvaluateSkyEnvironment(-viewDir);
     }
@@ -304,7 +359,7 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
   var reflAge      : f32 = 1.0;
 
   if (uFrame.Cascade0InvCell.w > 0.5 && !isThinGlass) {
-    let prevWorld = ComputePrevWorldPos(worldPos, instIdx);
+    let prevWorld = ComputePrevWorldPos(worldPos, instIdx, mat.flags);
     let prevClip  = uFrame.PrevViewProj * vec4f(prevWorld, 1.0);
     if (prevClip.w > 1e-4) {
       let prevNdc = prevClip.xyz / prevClip.w;
@@ -375,6 +430,7 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
   let kD = (vec3f(1.0) - fresnelV) * (vec3f(1.0) - coatF) * (1.0 - mat.metalness);
   let diffuseReflectance = mat.albedo * kD;
 
+  let surfaceEmit = select(mat.emission, SampleForestLedWall(worldPos), (mat.flags & MAT_FLAG_FOREST_LED) != 0u);
   var fullPbr = vec3f(0.0);
   let directSpecDedup = select(1.0, clamp(effRough * 3.2, 0.14, 1.0), didTraceReflRay);
   if (isThinGlass) {
@@ -385,11 +441,11 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
     let directTerm   = (diffuseReflectance * INV_PI) * directIrradiance + directSpecular * directSpecDedup;
     let indirectDiff = (diffuseReflectance * INV_PI) * resolvedGi * mix(1.0, resolvedAo, 0.65);
     let indirectSpec = resolvedRefl * mix(fresnelV * (1.0 - mat.roughness * 0.68), vec3f(1.0), coatF) * uFrame.QualityKnobs.z * resolvedAo;
-    fullPbr          = mat.emission + directTerm + indirectDiff + indirectSpec;
+    fullPbr          = surfaceEmit + directTerm + indirectDiff + indirectSpec;
   }
 
   let directOnlyPbr = select(
-    mat.emission + (diffuseReflectance * INV_PI) * directIrradiance + directSpecular * directSpecDedup,
+    surfaceEmit + (diffuseReflectance * INV_PI) * directIrradiance + directSpecular * directSpecDedup,
     glassTransmitted * 0.68 + directSpecular * 0.16,
     isThinGlass
   );
@@ -459,6 +515,12 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
     default: {
       outColor = fullPbr;
     }
+  }
+
+  // Forest Soundstage: true BVH4-shadowed volumetric godrays + drifting low-lying stage fog
+  if (IsForestStageEnv() && (mode == 0u || mode == 7u)) {
+    let vol = EvaluateForestStageVolumetrics(camPos, -viewDir, camDist, bnContact.x);
+    outColor = outColor * vol.w + vol.xyz;
   }
 
   textureStore(outResolvedHdr, px, vec4f(max(vec3f(0.0), outColor), scalarShadowVis));

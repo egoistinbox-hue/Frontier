@@ -6,7 +6,7 @@
 // and persistent session BLAS4 sharing across studio switches.
 
 import { resolveStudioKitMaterialSlot, StudioMaterialRegister } from "../Levels/StudioMaterialPalette.js";
-import { buildMeshBlas4 } from "./WideBoundingVolumeHierarchy.js";
+import { buildMeshBlas4 } from "./WideBoundingVolumeHierarchy.js?v=20261125f9";
 
 const DEG2RAD = Math.PI / 180.0;
 
@@ -56,7 +56,9 @@ function nodeLocalMat4(nd) {
 /**
  * Decodes a binary glTF 2.0 (.glb) buffer produced by Automation/StudioKit/BuildStudioKit.py.
  */
-export function decodeStudioKitGlbBuffer(arrayBuffer) {
+export function decodeStudioKitGlbBuffer(arrayBuffer, options = {}) {
+  const excludeNodeNames = options.excludeNodeNames || null;
+  const onlyNodeName = options.onlyNodeName || null;
   const u8 = arrayBuffer instanceof Uint8Array
     ? arrayBuffer
     : new Uint8Array(arrayBuffer);
@@ -81,10 +83,12 @@ export function decodeStudioKitGlbBuffer(arrayBuffer) {
   const matSlots = materials.map((m) => resolveStudioKitMaterialSlot(m.name));
 
   let totalTris = 0;
-  const countNode = (nIdx) => {
+  const countNode = (nIdx, matchedOnly = false) => {
     const nd = nodes[nIdx];
     if (!nd) return;
-    if (nd.mesh !== undefined && meshes[nd.mesh]) {
+    if (excludeNodeNames && excludeNodeNames.has(nd.name)) return;
+    const isMatch = !onlyNodeName || matchedOnly || nd.name === onlyNodeName;
+    if (isMatch && nd.mesh !== undefined && meshes[nd.mesh]) {
       for (const prim of meshes[nd.mesh].primitives) {
         if (prim.indices !== undefined) {
           totalTris += Math.floor(accessors[prim.indices].count / 3);
@@ -93,9 +97,9 @@ export function decodeStudioKitGlbBuffer(arrayBuffer) {
         }
       }
     }
-    for (const ch of (nd.children || [])) countNode(ch);
+    for (const ch of (nd.children || [])) countNode(ch, isMatch);
   };
-  for (const r of rootIndices) countNode(r);
+  for (const r of rootIndices) countNode(r, false);
 
   const positions = new Float32Array(totalTris * 9);
   const normals = new Float32Array(totalTris * 9);
@@ -120,16 +124,23 @@ export function decodeStudioKitGlbBuffer(arrayBuffer) {
     return new Uint8Array(u8.buffer, byteOff, acc.count);
   };
 
-  const emitNode = (nIdx, parentMat) => {
+  const identity = Float64Array.of(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1);
+  const emitNode = (nIdx, parentMat, matchedOnly = false) => {
     const nd = nodes[nIdx];
     if (!nd) return;
-    const worldMat = mulMat4(parentMat, nodeLocalMat4(nd));
+    if (excludeNodeNames && excludeNodeNames.has(nd.name)) return;
+    const isTargetRoot = onlyNodeName && !matchedOnly && nd.name === onlyNodeName;
+    const isMatch = !onlyNodeName || matchedOnly || isTargetRoot;
+    // When isolating a child joint like "Link:Rotor", emit it centered around its own pivot!
+    const worldMat = isTargetRoot
+      ? identity
+      : mulMat4(parentMat, nodeLocalMat4(nd));
     const m00 = worldMat[0], m01 = worldMat[1], m02 = worldMat[2];
     const m10 = worldMat[4], m11 = worldMat[5], m12 = worldMat[6];
     const m20 = worldMat[8], m21 = worldMat[9], m22 = worldMat[10];
     const tx  = worldMat[12], ty = worldMat[13], tz = worldMat[14];
 
-    if (nd.mesh !== undefined && meshes[nd.mesh]) {
+    if (isMatch && nd.mesh !== undefined && meshes[nd.mesh]) {
       for (const prim of meshes[nd.mesh].primitives) {
         const pArr = readVec3Array(prim.attributes.POSITION);
         const nArr = prim.attributes.NORMAL !== undefined ? readVec3Array(prim.attributes.NORMAL) : null;
@@ -185,11 +196,10 @@ export function decodeStudioKitGlbBuffer(arrayBuffer) {
         }
       }
     }
-    for (const ch of (nd.children || [])) emitNode(ch, worldMat);
+    for (const ch of (nd.children || [])) emitNode(ch, worldMat, isMatch);
   };
 
-  const identity = Float64Array.of(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1);
-  for (const r of rootIndices) emitNode(r, identity);
+  for (const r of rootIndices) emitNode(r, identity, false);
 
   return {
     triangleCount: cursor,
@@ -264,6 +274,7 @@ export function combineStudioKitParts(parts) {
  */
 export class StudioKitPropRepository {
   constructor() {
+    this.rawBytesByFile = new Map();
     this.rawSurfaceByFile = new Map();
     this.compositeSurfaceByKey = new Map();
     this.blasByKey = new Map();
@@ -292,6 +303,7 @@ export class StudioKitPropRepository {
     await Promise.all(
       missing.map(async (fileName) => {
         const bytes = await this._loadGlbBytes(fileName);
+        this.rawBytesByFile.set(fileName, bytes);
         const decoded = decodeStudioKitGlbBuffer(bytes);
         this.rawSurfaceByFile.set(fileName, decoded);
       })
@@ -314,6 +326,12 @@ export class StudioKitPropRepository {
           overrideMaterialSlot: p.overrideMaterialSlot,
         }))
       );
+    } else if (rigSpec.excludeNodeNames || rigSpec.onlyNodeName) {
+      const bytes = this.rawBytesByFile.get(rigSpec.file);
+      surface = decodeStudioKitGlbBuffer(bytes, {
+        excludeNodeNames: rigSpec.excludeNodeNames ? new Set(rigSpec.excludeNodeNames) : null,
+        onlyNodeName: rigSpec.onlyNodeName || null,
+      });
     } else {
       surface = this.rawSurfaceByFile.get(rigSpec.file);
     }

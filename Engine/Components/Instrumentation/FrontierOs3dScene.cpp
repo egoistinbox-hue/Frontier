@@ -294,8 +294,8 @@ void FrontierOs3dScene::BuildInternalsGeometry()
         const float Wx = Wp[0], Wz = Wp[1], SignZ = (Wz > 0.0f) ? 1.0f : -1.0f;
         AppendBox(InternalsTris_, Wx, 0.44f, Wz - SignZ * 0.14f, 0.10f, 0.34f, 0.10f, 0.71f, 0.55f, 1.0f, PART_SUSPENSION);
         AppendBox(InternalsTris_, Wx, 0.28f, Wz - SignZ * 0.28f, 0.24f, 0.04f, 0.36f, 0.71f, 0.55f, 1.0f, PART_SUSPENSION);
-        AppendCylinderZ(InternalsTris_, Wx, 0.40f, Wz - SignZ * 0.03f, 0.20f, 0.035f, 18, 0.25f, 0.85f, 1.0f, PART_DISC);
-        AppendBox(InternalsTris_, Wx + (Wx > 0.0f ? -0.14f : 0.14f), 0.43f, Wz - SignZ * 0.02f, 0.10f, 0.15f, 0.08f, 0.25f, 0.85f, 1.0f, PART_CALIPER);
+        AppendCylinderZ(InternalsTris_, Wx, 0.40f, Wz - SignZ * 0.02f, 0.23f, 0.042f, 20, 0.25f, 0.85f, 1.0f, PART_DISC);
+        AppendBox(InternalsTris_, Wx + (Wx > 0.0f ? -0.15f : 0.15f), 0.43f, Wz - SignZ * 0.01f, 0.12f, 0.18f, 0.09f, 0.25f, 0.85f, 1.0f, PART_CALIPER);
     }
 
     // Rear wing matching carMesh.js wingMesh (z_js=-2.02 -> x_cpp=-2.02, y=1.144, width=1.86)
@@ -375,7 +375,7 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
     const float Yaw   = State.CameraYawRad;
     const float Pitch = std::clamp(State.CameraPitchRad, 0.02f, 1.52f);
     const float Dist  = 8.65f / std::clamp(State.CameraZoom, 0.65f, 1.6f);
-    const float Tx = 0.0f, Ty = 0.48f, Tz = 0.0f;
+    const float Tx = 0.0f, Ty = NightMode ? 0.42f : 0.48f, Tz = 0.0f;
     const float Cx = Tx + Dist * std::cos(Pitch) * std::sin(Yaw);
     const float Cy = Ty + Dist * std::sin(Pitch);
     const float Cz = Tz + Dist * std::cos(Pitch) * std::cos(Yaw);
@@ -429,26 +429,30 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
                 R += Ring * 0.78f; G += Ring * 0.82f; B += Ring * 0.88f;
 
                 // Night preview headlight beams & tail glow
-                if (NightMode && State.Lighting.HeadlampMode > 0u && Gx > 1.35f)
+                if (NightMode && State.Lighting.HeadlampMode > 0u && Gx > 1.45f)
                 {
-                    const float DistF = Gx - 1.35f;
-                    const float ConeL = std::exp(-std::pow((Gz + 0.56f) / (0.28f + DistF * 0.30f), 2.0f));
-                    const float ConeR = std::exp(-std::pow((Gz - 0.56f) / (0.28f + DistF * 0.30f), 2.0f));
-                    const float Beam = (ConeL + ConeR) * std::exp(-DistF * 0.24f) * 0.68f;
+                    const float DistF = Gx - 1.45f;
+                    const float ConeL = std::exp(-std::pow((Gz + 0.56f) / (0.20f + DistF * 0.19f), 2.0f));
+                    const float ConeR = std::exp(-std::pow((Gz - 0.56f) / (0.20f + DistF * 0.19f), 2.0f));
+                    const float Beam = (ConeL + ConeR) * std::exp(-DistF * 0.38f) * 0.74f;
                     R += Beam * 0.94f; G += Beam * 0.97f; B += Beam;
                 }
                 if (NightMode && State.Lighting.TailLights && Gx < -1.35f)
                 {
                     const float DistB = -1.35f - Gx;
-                    const float Tail = std::exp(-std::pow(Gz / 0.85f, 2.0f)) * std::exp(-DistB * 0.85f) * 0.22f;
+                    const float Tail = std::exp(-std::pow(Gz / 0.85f, 2.0f)) * std::exp(-DistB * 0.85f) * 0.28f;
                     R += Tail; G += Tail * 0.14f; B += Tail * 0.16f;
                 }
                 if (NightMode)
                 {
-                    const float Pr = std::hypot(Gx - 0.10f, Gz - 1.32f);
-                    const float PuddleGlow = std::exp(-Pr * Pr * 3.2f) * 0.36f;
-                    const float PuddleRing = std::exp(-std::pow((Pr - 0.44f) * 28.0f, 2.0f)) * 0.68f;
-                    const float Puddle = PuddleGlow + PuddleRing;
+                    const float Dx = Gx - 0.10f, Dz = Gz + 1.42f;
+                    const float Pr = std::hypot(Dx, Dz);
+                    const float PuddleGlow = std::exp(-Pr * Pr * 3.8f) * 0.07f;
+                    const float PuddleRing = std::exp(-std::pow((Pr - 0.34f) * 28.0f, 2.0f)) * 0.72f;
+                    const float Sx0 = Dx * 0.94f + Dz * 0.34f;
+                    const float Sz0 = -Dx * 0.34f + Dz * 0.94f;
+                    const float Sq = (std::fabs(Sx0) < 0.095f && std::fabs(Sz0) < 0.095f) ? 0.56f : 0.0f;
+                    const float Puddle = PuddleGlow + PuddleRing + Sq;
                     R += Puddle; G += Puddle; B += Puddle * 1.04f;
                 }
 
@@ -523,7 +527,7 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
         const float EnvS = 0.02f + 0.04f * Smooth(-0.3f, 0.6f, Ry) +
                            2.20f * Smooth(0.55f, 0.8f, Ry) * (0.45f + 0.55f * Smooth(0.5f, 0.0f, std::fabs(Rz)));
         const float EnvB = 0.03f + 0.27f * (Ry * 0.5f + 0.5f);
-        const float Env  = (EnvS + (EnvB - EnvS) * std::clamp(Rough * 1.3f, 0.0f, 1.0f)) * (NightMode ? 0.45f : 1.0f);
+        const float Env  = (EnvS + (EnvB - EnvS) * std::clamp(Rough * 1.3f, 0.0f, 1.0f)) * (NightMode ? 0.18f : 1.0f);
 
         const float FresPow = std::pow(1.0f - NdotV, 5.0f);
         const float F0 = 0.04f + (B0 - 0.04f) * Metallic, F1 = 0.04f + (B1 - 0.04f) * Metallic, F2 = 0.04f + (B2 - 0.04f) * Metallic;
@@ -532,8 +536,8 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
         const float Fr2 = F2 + (1.0f - F2) * FresPow;
 
         const float Ao = 0.45f + 0.55f * Smooth(0.02f, 0.5f, Py);
-        const float Cc = (Part <= PART_ROOF) ? (EnvS * (0.04f + 0.96f * FresPow) * (1.0f - Rough * 0.8f) * 0.70f * (NightMode ? 0.45f : 1.0f)) : 0.0f;
-        const float LightTerm = Hemi + NdotL * (NightMode ? 0.38f : 0.95f);
+        const float Cc = (Part <= PART_ROOF) ? (EnvS * (0.04f + 0.96f * FresPow) * (1.0f - Rough * 0.8f) * 0.70f * (NightMode ? 0.16f : 1.0f)) : 0.0f;
+        const float LightTerm = Hemi + NdotL * (NightMode ? 0.22f : 0.74f);
 
         float C0 = (B0 * (1.0f - Metallic) * LightTerm + Env * Fr0 * (1.0f - Rough * 0.55f) + Cc + B0 * Emissive * 2.5f) * Ao;
         float C1 = (B1 * (1.0f - Metallic) * LightTerm + Env * Fr1 * (1.0f - Rough * 0.55f) + Cc + B1 * Emissive * 2.5f) * Ao;
@@ -573,7 +577,7 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
                 if (Part == PART_GLASS) Alpha *= 0.70f;
                 if (Part == PART_TIRE || Part == PART_RIM) Alpha = 0.16f;
                 if (Part == PART_HEADLIGHT) Alpha = 0.48f;
-                ShadeLinearPbr(0.56f, 0.59f, 0.64f, 0.15f, 0.34f, 0.0f, 0.08f, Nx, Ny, Nz, Vd, Py, Part, OutR, OutG, OutB);
+                ShadeLinearPbr(0.80f, 0.83f, 0.88f, 0.12f, 0.30f, 0.0f, 0.24f, Nx, Ny, Nz, Vd, Py, Part, OutR, OutG, OutB);
                 OutA = std::clamp(Alpha, 0.0f, 0.64f);
                 return;
             }
@@ -611,8 +615,8 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
             case PART_GLASS:
                 Base = { 0.022f, 0.035f, 0.047f, 1.0f }; Fin = PaintFinish::Gloss; break;
             case PART_HEADLIGHT:
-                Base = NightMode ? RgbaColor { 0.92f, 0.96f, 1.00f, 1.0f } : RgbaColor { 0.85f, 0.92f, 1.0f, 1.0f };
-                Emissive = (State.Lighting.HeadlampMode > 0u || State.Lighting.DrlSignature) ? (NightMode ? 1.85f : 0.80f) : 0.04f;
+                Base = NightMode ? RgbaColor { 0.14f, 0.16f, 0.20f, 1.0f } : RgbaColor { 0.85f, 0.92f, 1.0f, 1.0f };
+                Emissive = NightMode ? 0.0f : ((State.Lighting.HeadlampMode > 0u || State.Lighting.DrlSignature) ? 0.80f : 0.04f);
                 break;
             case PART_TAILLIGHT:
                 Base = { 1.0f, 0.08f, 0.12f, 1.0f };
@@ -772,6 +776,40 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
             OutRgba8[Out + 0u] = static_cast<uint8_t>(std::clamp(OutRgba8[Out + 0u] * Inv + SkinRgba[Out + 0u] * Ca, 0.0f, 255.0f));
             OutRgba8[Out + 1u] = static_cast<uint8_t>(std::clamp(OutRgba8[Out + 1u] * Inv + SkinRgba[Out + 1u] * Ca, 0.0f, 255.0f));
             OutRgba8[Out + 2u] = static_cast<uint8_t>(std::clamp(OutRgba8[Out + 2u] * Inv + SkinRgba[Out + 2u] * Ca, 0.0f, 255.0f));
+        }
+    }
+
+    // 4. Night preview discrete LED headlight clusters (2 outer corner + 3 bumper + 3 hood rally orbs)
+    if (NightMode && State.Lighting.HeadlampMode > 0u)
+    {
+        const float Leds[8][4] = {
+            { 1.78f, 0.62f, -0.66f, 15.0f }, { 1.78f, 0.62f,  0.66f, 15.0f },
+            { 1.82f, 0.50f, -0.22f, 16.0f }, { 1.82f, 0.50f,  0.00f, 16.0f }, { 1.82f, 0.50f,  0.22f, 16.0f },
+            { 1.50f, 0.72f, -0.20f, 11.0f }, { 1.50f, 0.72f,  0.00f, 11.0f }, { 1.50f, 0.72f,  0.20f, 11.0f },
+        };
+        for (int L = 0; L < 8; ++L)
+        {
+            float Lsx, Lsy, Lsz;
+            if (!Project(Leds[L][0], Leds[L][1] + RideLiftM, Leds[L][2], Lsx, Lsy, Lsz)) continue;
+            const float Rad = Leds[L][3];
+            const int X0 = std::max(0, static_cast<int>(Lsx - Rad * 2.2f));
+            const int X1 = std::min(static_cast<int>(WidthPx) - 1, static_cast<int>(Lsx + Rad * 2.2f));
+            const int Y0 = std::max(0, static_cast<int>(Lsy - Rad * 2.2f));
+            const int Y1 = std::min(static_cast<int>(HeightPx) - 1, static_cast<int>(Lsy + Rad * 2.2f));
+            for (int Y = Y0; Y <= Y1; ++Y)
+            {
+                for (int X = X0; X <= X1; ++X)
+                {
+                    const float D = std::hypot(static_cast<float>(X) - Lsx, static_cast<float>(Y) - Lsy);
+                    const float Core = std::exp(-(D * D) / (Rad * Rad * 0.28f));
+                    const float Halo = std::exp(-(D * D) / (Rad * Rad * 1.6f)) * 0.48f;
+                    const float Add = (Core + Halo) * 255.0f;
+                    const std::size_t P = (static_cast<std::size_t>(Y) * WidthPx + static_cast<std::size_t>(X)) * 4u;
+                    OutRgba8[P + 0u] = static_cast<uint8_t>(std::min(255.0f, OutRgba8[P + 0u] + Add));
+                    OutRgba8[P + 1u] = static_cast<uint8_t>(std::min(255.0f, OutRgba8[P + 1u] + Add));
+                    OutRgba8[P + 2u] = static_cast<uint8_t>(std::min(255.0f, OutRgba8[P + 2u] + Add * 1.02f));
+                }
+            }
         }
     }
 }

@@ -485,7 +485,7 @@ void DrawSegmented(
     const uint32_t N = std::min<uint32_t>(static_cast<uint32_t>(Labels.size()), 12u);
     for (uint32_t I = 0u; I < N; ++I)
     {
-        RawW[I] = MeasureTextPx(Ctx, Labels[I], 16.0f, FontWeight::Regular) + 28.0f;
+        RawW[I] = MeasureTextPx(Ctx, Labels[I], 18.0f, FontWeight::Regular) + 24.0f;
         SumRaw += RawW[I];
     }
     float CurX = X + Pad;
@@ -498,8 +498,8 @@ void DrawSegmented(
         {
             DrawBox(Ctx, CurX, By, BtnW, BtnH, std::min(21.0f, BtnH * 0.46f), Ctx.Palette.Raised);
         }
-        DrawText(Ctx, CurX + 0.5f * BtnW, By + 0.5f * BtnH, Labels[I], 16.0f,
-                 On ? Ctx.Palette.Text : Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
+        DrawText(Ctx, CurX + 0.5f * BtnW, By + 0.5f * BtnH, Labels[I], 18.0f,
+                 On ? Ctx.Palette.Text : Ctx.Palette.Text2, FontWeight::Medium, TextAlign::Center);
         Ctx.AddHit(CurX, By, BtnW, BtnH, HitCmd, BaseArg + static_cast<int32_t>(I));
         CurX += BtnW + Gap;
     }
@@ -601,7 +601,7 @@ void DrawRow(
     {
         DrawBox(Ctx, CurX, Cy - 26.0f, 52.0f, 52.0f, 18.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
         DrawGlyph(Ctx, GlyphName, CurX + 26.0f, Cy, 24.0f, Ctx.Palette.Text2);
-        CurX += 72.0f;
+        CurX += 73.0f;
     }
     if (!Subtitle.empty())
     {
@@ -677,25 +677,25 @@ void DrawLinearTape(
     {
         const float Tx = X + Pad + static_cast<float>(I) * StepW;
         const bool Major = (I % 5u == 0u);
-        DrawLine(Ctx, Tx, BaseY, Tx, BaseY - (Major ? 22.0f : 10.0f), Major ? 2.0f : 1.5f,
-                 Major ? Ctx.Palette.Tick : Ctx.Palette.Tick2);
+        DrawLine(Ctx, Tx, BaseY, Tx, BaseY - (Major ? 12.0f : 6.0f), Major ? 1.5f : 1.0f,
+                 Major ? RgbaColor { 1.0f, 1.0f, 1.0f, 0.28f } : RgbaColor { 1.0f, 1.0f, 1.0f, 0.08f });
     }
-    const float Bw = StepW * 0.62f;
+    const float Bw = StepW * 0.56f;
     for (uint32_t I = 0u; I < N; ++I)
     {
         const float Bx = X + Pad + (static_cast<float>(I) + 0.5f) * StepW - 0.5f * Bw;
         const float Frac = (static_cast<float>(I) + 0.5f) / static_cast<float>(N);
         const bool IsRed = (Frac >= RedFrom01);
-        RgbaColor Col = Ctx.Palette.Tick2;
+        RgbaColor Col { 1.0f, 1.0f, 1.0f, 0.06f };
         if (I < Filled)
         {
             Col = IsRed ? Ctx.Palette.Bad : Ctx.Palette.Accent;
         }
         else if (IsRed)
         {
-            Col = { 1.0f, 0.231f, 0.306f, 0.22f };
+            Col = { 1.0f, 0.231f, 0.306f, 0.18f };
         }
-        DrawBox(Ctx, Bx, BaseY + 4.0f, Bw, 12.0f, 1.5f, Col);
+        DrawBox(Ctx, Bx, BaseY + 3.0f, Bw, 5.0f, 1.0f, Col);
     }
 }
 
@@ -769,16 +769,32 @@ void DrawGForcePlot(
     float MaxG)
 {
     const float R = SizePx * 0.42f;
-    DrawCircle(Ctx, Cx, Cy, R, { 0.0f, 0.0f, 0.0f, 0.0f }, Ctx.Palette.Tick, 1.5f);
-    DrawCircle(Ctx, Cx, Cy, R * 0.66f, { 0.0f, 0.0f, 0.0f, 0.0f }, Ctx.Palette.Tick2, 1.2f);
-    DrawCircle(Ctx, Cx, Cy, R * 0.33f, { 0.0f, 0.0f, 0.0f, 0.0f }, Ctx.Palette.Tick2, 1.2f);
-    DrawLine(Ctx, Cx - R, Cy, Cx + R, Cy, 1.2f, Ctx.Palette.Tick2);
-    DrawLine(Ctx, Cx, Cy - R, Cx, Cy + R, 1.2f, Ctx.Palette.Tick2);
+    // Outer ring of 72 radial ticks matching ref_app_telemetry.png
+    for (int I = 0; I < 72; ++I)
+    {
+        const float Rad = static_cast<float>(I) * (2.0f * 3.14159265f / 72.0f);
+        const bool Maj = (I % 6 == 0);
+        const float R0 = R - (Maj ? 5.0f : 3.0f);
+        DrawLine(Ctx, Cx + std::cos(Rad) * R0, Cy + std::sin(Rad) * R0,
+                 Cx + std::cos(Rad) * R, Cy + std::sin(Rad) * R, 1.2f,
+                 Maj ? RgbaColor { 1.0f, 1.0f, 1.0f, 0.26f } : RgbaColor { 1.0f, 1.0f, 1.0f, 0.14f });
+    }
+    // 1.0g solid circle & 0.5g dotted ring
+    DrawCircle(Ctx, Cx, Cy, R * 0.65f, { 0.0f, 0.0f, 0.0f, 0.0f }, { 1.0f, 1.0f, 1.0f, 0.30f }, 1.5f);
+    for (int I = 0; I < 36; ++I)
+    {
+        const float A0 = static_cast<float>(I) * 10.0f;
+        DrawArc(Ctx, Cx, Cy, R * 0.325f, A0, A0 + 3.5f, 1.2f, { 1.0f, 1.0f, 1.0f, 0.16f });
+    }
+    DrawLine(Ctx, Cx - R, Cy, Cx + R, Cy, 1.0f, { 1.0f, 1.0f, 1.0f, 0.14f });
+    DrawLine(Ctx, Cx, Cy - R, Cx, Cy + R, 1.0f, { 1.0f, 1.0f, 1.0f, 0.14f });
+    DrawText(Ctx, Cx + R * 0.43f, Cy - 10.0f, "0.5", 11.0f, Ctx.Palette.Text3, FontWeight::Light);
+    DrawText(Ctx, Cx + R * 0.74f, Cy - 10.0f, "1.0", 11.0f, Ctx.Palette.Text3, FontWeight::Light);
 
-    const float Px = Cx + std::clamp(LateralG / MaxG, -1.0f, 1.0f) * R;
-    const float Py = Cy - std::clamp(LongG / MaxG, -1.0f, 1.0f) * R;
-    DrawLine(Ctx, Cx, Cy, Px, Py, 2.5f, Ctx.Palette.Accent);
-    DrawCircle(Ctx, Px, Py, 8.0f, Ctx.Palette.Accent);
+    const float Px = Cx + std::clamp(LateralG / MaxG, -1.0f, 1.0f) * R * 0.65f;
+    const float Py = Cy - std::clamp(LongG / MaxG, -1.0f, 1.0f) * R * 0.65f;
+    DrawCircle(Ctx, Px, Py, 17.0f, { Ctx.Palette.Accent.Red, Ctx.Palette.Accent.Green, Ctx.Palette.Accent.Blue, 0.22f });
+    DrawCircle(Ctx, Px, Py, 7.5f, Ctx.Palette.Accent);
 }
 
 void DrawInclinometer(
@@ -788,26 +804,50 @@ void DrawInclinometer(
     bool SideView)
 {
     const float R = SizePx * 0.44f;
-    DrawArc(Ctx, Cx, Cy, R, -40.0f, 40.0f, 6.0f, Ctx.Palette.Tick2);
-    DrawArc(Ctx, Cx, Cy, R, 140.0f, 220.0f, 6.0f, Ctx.Palette.Tick2);
-    DrawLine(Ctx, Cx - R + 16.0f, Cy + 28.0f, Cx + R - 16.0f, Cy + 28.0f, 1.2f, Ctx.Palette.Tick2);
-    DrawLine(Ctx, Cx - R * 0.78f, Cy + 16.0f, Cx + R * 0.78f, Cy + 16.0f, 1.8f, Ctx.Palette.Bad);
+    // Dual subtle concentric arcs on left & right matching ref_app_telemetry.png
+    DrawArc(Ctx, Cx, Cy, R, -34.0f, 34.0f, 1.2f, { 0.42f, 0.44f, 0.48f, 0.40f });
+    DrawArc(Ctx, Cx, Cy, R - 13.0f, -34.0f, 34.0f, 1.2f, { 0.42f, 0.44f, 0.48f, 0.40f });
+    DrawArc(Ctx, Cx, Cy, R, 146.0f, 214.0f, 1.2f, { 0.42f, 0.44f, 0.48f, 0.40f });
+    DrawArc(Ctx, Cx, Cy, R - 13.0f, 146.0f, 214.0f, 1.2f, { 0.42f, 0.44f, 0.48f, 0.40f });
+    for (int S = -6; S <= 6; ++S)
+    {
+        const float Deg = static_cast<float>(S) * 5.4f;
+        const bool Zero = (S == 0);
+        const bool Danger = (std::abs(S) == 4 || std::abs(S) == 6);
+        const RgbaColor Tc = Zero ? RgbaColor { 0.92f, 0.94f, 0.98f, 0.92f }
+                           : (Danger ? Ctx.Palette.Bad : RgbaColor { 0.56f, 0.58f, 0.62f, 0.50f });
+        const float R0 = Zero ? (R - 17.0f) : (Danger ? (R - 16.0f) : (R - 12.0f));
+        const float R1 = Zero ? (R + 6.0f)  : (Danger ? (R + 1.0f)  : (R - 1.0f));
+        const float W  = Zero ? 2.6f : (Danger ? 2.0f : 1.1f);
+        for (int Side = 0; Side < 2; ++Side)
+        {
+            const float Rad = ((Side == 0 ? 0.0f : 180.0f) + Deg) * 3.14159265f / 180.0f;
+            DrawLine(Ctx, Cx + std::cos(Rad) * R0, Cy + std::sin(Rad) * R0,
+                     Cx + std::cos(Rad) * R1, Cy + std::sin(Rad) * R1, W, Tc);
+        }
+    }
+    DrawLine(Ctx, Cx, Cy - R + 22.0f, Cx, Cy - R + 37.0f, 1.2f, { 1.0f, 1.0f, 1.0f, 0.30f });
+    const float HorizonY = Cy + 38.0f;
+    DrawLine(Ctx, Cx - R + 12.0f, HorizonY, Cx + R - 12.0f, HorizonY, 1.6f, Ctx.Palette.Bad);
     if (SideView)
     {
-        // Sleek side-view sports car silhouette matching ref_app_telemetry.png
-        DrawBox(Ctx, Cx - R * 0.62f, Cy + 2.0f, R * 1.24f, 10.0f, 5.0f, { 0.85f, 0.87f, 0.90f, 0.88f });
-        DrawBox(Ctx, Cx - R * 0.30f, Cy - 6.0f, R * 0.56f, 9.0f, 4.5f, { 0.85f, 0.87f, 0.90f, 0.88f });
-        DrawCircle(Ctx, Cx - R * 0.38f, Cy + 10.0f, 5.5f, { 0.08f, 0.09f, 0.11f, 1.0f }, Ctx.Palette.Text2, 1.6f);
-        DrawCircle(Ctx, Cx + R * 0.38f, Cy + 10.0f, 5.5f, { 0.08f, 0.09f, 0.11f, 1.0f }, Ctx.Palette.Text2, 1.6f);
+        // Sleek side-view sports car resting on red horizon line (y=807)
+        DrawBox(Ctx, Cx - 46.0f, HorizonY - 19.0f, 94.0f, 11.0f, 3.5f, { 0.86f, 0.88f, 0.92f, 0.96f });
+        DrawBox(Ctx, Cx - 22.0f, HorizonY - 27.0f, 44.0f, 10.0f, 3.0f, { 0.16f, 0.18f, 0.22f, 0.96f });
+        DrawBox(Ctx, Cx - 48.0f, HorizonY - 24.0f, 10.0f, 6.0f, 2.0f, { 0.16f, 0.18f, 0.22f, 0.96f });
+        DrawCircle(Ctx, Cx - 28.0f, HorizonY - 7.0f, 7.0f, { 0.06f, 0.07f, 0.09f, 1.0f }, { 0.78f, 0.80f, 0.84f, 0.90f }, 1.6f);
+        DrawCircle(Ctx, Cx + 28.0f, HorizonY - 7.0f, 7.0f, { 0.06f, 0.07f, 0.09f, 1.0f }, { 0.78f, 0.80f, 0.84f, 0.90f }, 1.6f);
     }
     else
     {
-        // Sleek rear-view sports car silhouette with tail lamps matching ref_app_telemetry.png
-        DrawBox(Ctx, Cx - R * 0.42f, Cy - 3.0f, R * 0.84f, 14.0f, 4.5f, { 0.85f, 0.87f, 0.90f, 0.88f });
-        DrawBox(Ctx, Cx - R * 0.28f, Cy - 10.0f, R * 0.56f, 8.0f, 4.0f, { 0.20f, 0.22f, 0.26f, 0.92f });
-        DrawBox(Ctx, Cx - R * 0.38f, Cy + 9.0f, 10.0f, 6.0f, 2.0f, { 0.10f, 0.11f, 0.13f, 1.0f });
-        DrawBox(Ctx, Cx + R * 0.38f - 10.0f, Cy + 9.0f, 10.0f, 6.0f, 2.0f, { 0.10f, 0.11f, 0.13f, 1.0f });
-        DrawBox(Ctx, Cx - R * 0.38f, Cy + 2.0f, R * 0.76f, 3.0f, 1.5f, { 1.0f, 0.22f, 0.28f, 0.92f });
+        // Sculpted tall rear-view sports car resting on red horizon line (y=807)
+        DrawBox(Ctx, Cx - 34.0f, HorizonY - 56.0f, 68.0f, 4.0f, 1.5f, { 0.14f, 0.16f, 0.19f, 0.96f });
+        DrawBox(Ctx, Cx - 28.0f, HorizonY - 52.0f, 56.0f, 17.0f, 4.0f, { 0.22f, 0.24f, 0.28f, 0.96f });
+        DrawBox(Ctx, Cx - 38.0f, HorizonY - 35.0f, 76.0f, 25.0f, 5.0f, { 0.56f, 0.58f, 0.62f, 0.95f });
+        DrawBox(Ctx, Cx - 37.0f, HorizonY - 34.0f, 74.0f, 5.5f, 1.5f, { 1.0f, 0.22f, 0.26f, 0.98f });
+        DrawBox(Ctx, Cx - 14.0f, HorizonY - 21.0f, 28.0f, 6.0f, 2.0f, { 0.10f, 0.11f, 0.13f, 0.95f });
+        DrawBox(Ctx, Cx - 36.0f, HorizonY - 12.0f, 12.0f, 12.0f, 2.0f, { 0.07f, 0.08f, 0.10f, 1.0f });
+        DrawBox(Ctx, Cx + 24.0f, HorizonY - 12.0f, 12.0f, 12.0f, 2.0f, { 0.07f, 0.08f, 0.10f, 1.0f });
     }
     (void)AngleDeg;
 }
@@ -845,24 +885,39 @@ void EncodeStatusBar(const UiContext& Ctx, const FrontierOsState& State, const V
         const uint32_t H12 = (State.ClockHour % 12u == 0u) ? 12u : (State.ClockHour % 12u);
         std::snprintf(TimeBuf, sizeof(TimeBuf), "%u:%02u %s", H12, State.ClockMinute, (State.ClockHour >= 12u) ? "PM" : "AM");
     }
-    DrawText(Ctx, 36.0f, 28.0f, TimeBuf, 22.0f, TextCol, FontWeight::Regular);
+    DrawText(Ctx, 36.0f, 28.0f, TimeBuf, 22.0f, TextCol, FontWeight::Medium);
 
     // Right status icons (ordered right-to-left from x = 1884)
     float Rx = 1884.0f;
     char BattBuf[16];
     std::snprintf(BattBuf, sizeof(BattBuf), "%d%%", static_cast<int>(std::lround(State.FuelChargePct)));
     const char* BattIcon = (State.PowertrainKind <= 2u) ? "fuel" : "battery";
-    DrawGlyph(Ctx, BattIcon, Rx - 11.0f, 28.0f, (State.PowertrainKind <= 2u) ? 20.0f : 22.0f, TextCol);
+    DrawGlyph(Ctx, BattIcon, Rx - 11.0f, 28.0f, (State.PowertrainKind <= 2u) ? 21.0f : 24.0f, TextCol);
     Rx -= 30.0f;
-    DrawText(Ctx, Rx, 28.0f, BattBuf, 18.0f, TextCol, FontWeight::Regular, TextAlign::Right);
-    Rx -= MeasureTextPx(Ctx, BattBuf, 18.0f) + 18.0f;
+    DrawText(Ctx, Rx, 28.0f, BattBuf, 19.0f, TextCol, FontWeight::Medium, TextAlign::Right);
+    Rx -= MeasureTextPx(Ctx, BattBuf, 19.0f, FontWeight::Medium) + 18.0f;
 
-    DrawGlyph(Ctx, "signal", Rx - 11.0f, 28.0f, 18.0f, { TextCol.Red, TextCol.Green, TextCol.Blue, 0.72f });
+    DrawGlyph(Ctx, "signal", Rx - 11.0f, 28.0f, 20.0f, { TextCol.Red, TextCol.Green, TextCol.Blue, 0.85f });
     Rx -= 32.0f;
 
-    DrawGlyph(Ctx, State.Settings.DndEnabled ? "bellOff" : "connectionOff", Rx - 11.0f, 28.0f, 18.0f,
-              { TextCol.Red, TextCol.Green, TextCol.Blue, 0.55f });
+    DrawGlyph(Ctx, State.Settings.DndEnabled ? "bellOff" : "connectionOff", Rx - 11.0f, 28.0f, 20.0f,
+              { TextCol.Red, TextCol.Green, TextCol.Blue, 0.72f });
     Rx -= 30.0f;
+
+    if (OnApp && (State.Settings.SignedIn || State.ForegroundApp == AppId::Online))
+    {
+        const std::string_view PillName = (State.ForegroundApp == AppId::Online && !State.Settings.SignedIn)
+                                        ? std::string_view("Jonas Weber")
+                                        : std::string_view(State.Settings.AccountHandle);
+        if (!PillName.empty())
+        {
+            const float Pw = std::clamp(MeasureTextPx(Ctx, PillName, 14.5f, FontWeight::Regular) + 56.0f, 136.0f, 210.0f);
+            const float Px = 960.0f - 0.5f * Pw;
+            DrawBox(Ctx, Px, 11.0f, Pw, 34.0f, 17.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
+            DrawGlyph(Ctx, (State.ForegroundApp == AppId::Online) ? "mic" : "user", Px + 22.0f, 28.0f, 15.0f, Ctx.Palette.Ok);
+            DrawText(Ctx, Px + 40.0f, 28.0f, PillName, 14.5f, Ctx.Palette.Text, FontWeight::Regular);
+        }
+    }
 
     Ctx.AddHit(0.0f, 0.0f, 1920.0f, 56.0f, 1001u); // Toggle Shade
 }
@@ -1451,7 +1506,7 @@ void EncodeAppBar(
         DrawBox(Ctx, 22.0f, 78.0f, 64.0f, 64.0f, 22.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
         DrawGlyph(Ctx, "back", 54.0f, 110.0f, 24.0f, Ctx.Palette.Text);
         Ctx.AddHit(22.0f, 78.0f, 64.0f, 64.0f, BackHitCmd ? BackHitCmd : 1005u);
-        Tx = 110.0f;
+        Tx = 111.0f;
     }
     if (!Subtitle.empty())
     {
@@ -1460,7 +1515,8 @@ void EncodeAppBar(
     }
     else
     {
-        DrawText(Ctx, Tx, 112.0f, Title, 36.0f, Ctx.Palette.Text, FontWeight::Regular, TextAlign::Left, TitleTracking);
+        const float Track = (TitleTracking == 0.0f) ? -0.008f : TitleTracking;
+        DrawText(Ctx, Tx, 112.0f, Title, 36.0f, Ctx.Palette.Text, FontWeight::Regular, TextAlign::Left, Track);
     }
 }
 
@@ -1488,11 +1544,14 @@ void EncodeLeftRail(
         }
         if (I < Glyphs.size() && !Glyphs[I].empty())
         {
-            DrawGlyph(Ctx, Glyphs[I], Ix + 36.0f, Iy + 0.5f * Ih, 25.0f, On ? Ctx.Palette.Text : Ctx.Palette.Text2);
+            DrawGlyph(Ctx, Glyphs[I], Ix + 35.5f, Iy + 0.5f * Ih, 29.0f,
+                      On ? (Ctx.Palette.IsLight ? Ctx.Palette.Text : RgbaColor { 1.0f, 1.0f, 1.0f, 1.0f })
+                         : (Ctx.Palette.IsLight ? Ctx.Palette.Text2 : RgbaColor { 0.56f, 0.58f, 0.62f, 1.0f }));
         }
         DrawText(Ctx, Ix + 66.0f, Iy + 0.5f * Ih, Labels[I], 21.5f,
-                 On ? Ctx.Palette.Text : Ctx.Palette.Text2,
-                 On ? FontWeight::Regular : FontWeight::Light);
+                 On ? (Ctx.Palette.IsLight ? Ctx.Palette.Text : RgbaColor { 1.0f, 1.0f, 1.0f, 1.0f })
+                    : (Ctx.Palette.IsLight ? Ctx.Palette.Text2 : RgbaColor { 0.56f, 0.58f, 0.62f, 1.0f }),
+                 On ? FontWeight::Medium : FontWeight::Light);
         Ctx.AddHit(Ix, Iy, Iw, Ih, HitCmd, static_cast<int32_t>(I));
     }
 }

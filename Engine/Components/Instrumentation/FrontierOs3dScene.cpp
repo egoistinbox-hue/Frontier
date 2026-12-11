@@ -432,22 +432,22 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
                 if (NightMode && State.Lighting.HeadlampMode > 0u && Gx > 1.35f)
                 {
                     const float DistF = Gx - 1.35f;
-                    const float ConeL = std::exp(-std::pow((Gz + 0.52f) / (0.28f + DistF * 0.28f), 2.0f));
-                    const float ConeR = std::exp(-std::pow((Gz - 0.52f) / (0.28f + DistF * 0.28f), 2.0f));
-                    const float Beam = (ConeL + ConeR) * std::exp(-DistF * 0.34f) * 0.32f;
-                    R += Beam * 0.92f; G += Beam * 0.96f; B += Beam;
+                    const float ConeL = std::exp(-std::pow((Gz + 0.56f) / (0.28f + DistF * 0.30f), 2.0f));
+                    const float ConeR = std::exp(-std::pow((Gz - 0.56f) / (0.28f + DistF * 0.30f), 2.0f));
+                    const float Beam = (ConeL + ConeR) * std::exp(-DistF * 0.24f) * 0.68f;
+                    R += Beam * 0.94f; G += Beam * 0.97f; B += Beam;
                 }
                 if (NightMode && State.Lighting.TailLights && Gx < -1.35f)
                 {
                     const float DistB = -1.35f - Gx;
-                    const float Tail = std::exp(-std::pow(Gz / 0.85f, 2.0f)) * std::exp(-DistB * 0.85f) * 0.18f;
+                    const float Tail = std::exp(-std::pow(Gz / 0.85f, 2.0f)) * std::exp(-DistB * 0.85f) * 0.22f;
                     R += Tail; G += Tail * 0.14f; B += Tail * 0.16f;
                 }
                 if (NightMode)
                 {
                     const float Pr = std::hypot(Gx - 0.10f, Gz - 1.32f);
-                    const float PuddleGlow = std::exp(-Pr * Pr * 2.8f) * 0.24f;
-                    const float PuddleRing = std::exp(-std::pow((Pr - 0.46f) * 26.0f, 2.0f)) * 0.42f;
+                    const float PuddleGlow = std::exp(-Pr * Pr * 3.2f) * 0.36f;
+                    const float PuddleRing = std::exp(-std::pow((Pr - 0.44f) * 28.0f, 2.0f)) * 0.68f;
                     const float Puddle = PuddleGlow + PuddleRing;
                     R += Puddle; G += Puddle; B += Puddle * 1.04f;
                 }
@@ -489,7 +489,8 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
     {
         return std::clamp((X * (2.51f * X + 0.03f)) / (X * (2.43f * X + 0.59f) + 0.14f), 0.0f, 1.0f);
     };
-    const auto LDir = Norm3(0.35f, 0.90f, -0.45f);
+    const auto LDir = NightMode ? Norm3(0.42f, 0.88f, 0.25f) : Norm3(0.35f, 0.90f, -0.45f);
+    const auto FillDir = Norm3(-0.35f, 0.55f, 0.72f);
 
     auto ShadeLinearPbr = [&](float Br, float Bg, float Bb, float Metallic, float Rough, float Pearl, float Emissive,
                               float Nx, float Ny, float Nz, const std::array<float, 3>& Vd, float Py, uint32_t Part,
@@ -498,7 +499,8 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
         float NdotV_raw = Nx * Vd[0] + Ny * Vd[1] + Nz * Vd[2];
         if (NdotV_raw < 0.0f) { Nx = -Nx; Ny = -Ny; Nz = -Nz; NdotV_raw = -NdotV_raw; }
         const float NdotV = std::max(0.0f, NdotV_raw);
-        const float NdotL = std::max(0.0f, Nx * LDir[0] + Ny * LDir[1] + Nz * LDir[2]);
+        const float NdotL = std::max(0.0f, Nx * LDir[0] + Ny * LDir[1] + Nz * LDir[2])
+                          + (NightMode ? 0.14f * std::max(0.0f, Nx * FillDir[0] + Ny * FillDir[1] + Nz * FillDir[2]) : 0.0f);
 
         float B0 = std::pow(std::max(0.0f, Br), 2.2f);
         float B1 = std::pow(std::max(0.0f, Bg), 2.2f);
@@ -562,17 +564,17 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
                 if (Part == PART_TAILLIGHT)
                 {
                     OutR = 0.94f; OutG = 0.14f; OutB = 0.18f;
-                    OutA = 0.72f;
+                    OutA = 0.78f;
                     return;
                 }
                 const float AbsV = std::max(0.0f, NdotV);
-                const float Fres = std::pow(1.0f - AbsV, 2.0f);
-                float Alpha = 0.14f + 0.28f * Fres;
-                if (Part == PART_GLASS) Alpha *= 0.65f;
-                if (Part == PART_TIRE || Part == PART_RIM) Alpha = 0.14f;
-                if (Part == PART_HEADLIGHT) Alpha = 0.42f;
-                ShadeLinearPbr(0.44f, 0.47f, 0.52f, 0.10f, 0.42f, 0.0f, 0.0f, Nx, Ny, Nz, Vd, Py, Part, OutR, OutG, OutB);
-                OutA = std::clamp(Alpha, 0.0f, 0.58f);
+                const float Fres = std::pow(1.0f - AbsV, 1.8f);
+                float Alpha = 0.18f + 0.34f * Fres;
+                if (Part == PART_GLASS) Alpha *= 0.70f;
+                if (Part == PART_TIRE || Part == PART_RIM) Alpha = 0.16f;
+                if (Part == PART_HEADLIGHT) Alpha = 0.48f;
+                ShadeLinearPbr(0.56f, 0.59f, 0.64f, 0.15f, 0.34f, 0.0f, 0.08f, Nx, Ny, Nz, Vd, Py, Part, OutR, OutG, OutB);
+                OutA = std::clamp(Alpha, 0.0f, 0.64f);
                 return;
             }
             if (Highlighted)
@@ -609,8 +611,8 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
             case PART_GLASS:
                 Base = { 0.022f, 0.035f, 0.047f, 1.0f }; Fin = PaintFinish::Gloss; break;
             case PART_HEADLIGHT:
-                Base = NightMode ? RgbaColor { 0.48f, 0.52f, 0.58f, 1.0f } : RgbaColor { 0.85f, 0.92f, 1.0f, 1.0f };
-                Emissive = (State.Lighting.HeadlampMode > 0u || State.Lighting.DrlSignature) ? (NightMode ? 0.38f : 0.80f) : 0.04f;
+                Base = NightMode ? RgbaColor { 0.92f, 0.96f, 1.00f, 1.0f } : RgbaColor { 0.85f, 0.92f, 1.0f, 1.0f };
+                Emissive = (State.Lighting.HeadlampMode > 0u || State.Lighting.DrlSignature) ? (NightMode ? 1.85f : 0.80f) : 0.04f;
                 break;
             case PART_TAILLIGHT:
                 Base = { 1.0f, 0.08f, 0.12f, 1.0f };
@@ -663,6 +665,13 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
         const int MaxY = std::min(static_cast<int>(HeightPx) - 1, static_cast<int>(std::ceil(std::max({ Sy[0], Sy[1], Sy[2] }))));
         if (MinX > MaxX || MinY > MaxY) return;
 
+        // Flat face normal matching Three.js MeshStandardMaterial({ flatShading: true })
+        const float Ex1 = Wx[1] - Wx[0], Ey1 = Wy[1] - Wy[0], Ez1 = Wz[1] - Wz[0];
+        const float Ex2 = Wx[2] - Wx[0], Ey2 = Wy[2] - Wy[0], Ez2 = Wz[2] - Wz[0];
+        auto FNorm = Norm3(Ey1 * Ez2 - Ez1 * Ey2, Ez1 * Ex2 - Ex1 * Ez2, Ex1 * Ey2 - Ey1 * Ex2);
+        const uint32_t Part = Tri.V[0].PartId;
+        const bool UseFlat = (Part == PART_BODY || Part == PART_ROOF || Part == PART_GLASS || Part == PART_ACCENT || Part == PART_WING);
+
         const float InvArea = 1.0f / Area;
         for (int Y = MinY; Y <= MaxY; ++Y)
         {
@@ -679,15 +688,15 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
                 const std::size_t Pidx = static_cast<std::size_t>(Y) * WidthPx + static_cast<std::size_t>(X);
                 if (!AllowAlpha && Z >= Depth[Pidx]) continue;
 
-                const float Nx = Tri.V[0].Nx * W0 + Tri.V[1].Nx * W1 + Tri.V[2].Nx * W2;
-                const float Ny = Tri.V[0].Ny * W0 + Tri.V[1].Ny * W1 + Tri.V[2].Ny * W2;
-                const float Nz = Tri.V[0].Nz * W0 + Tri.V[1].Nz * W1 + Tri.V[2].Nz * W2;
+                const float Nx = UseFlat ? FNorm[0] : (Tri.V[0].Nx * W0 + Tri.V[1].Nx * W1 + Tri.V[2].Nx * W2);
+                const float Ny = UseFlat ? FNorm[1] : (Tri.V[0].Ny * W0 + Tri.V[1].Ny * W1 + Tri.V[2].Ny * W2);
+                const float Nz = UseFlat ? FNorm[2] : (Tri.V[0].Nz * W0 + Tri.V[1].Nz * W1 + Tri.V[2].Nz * W2);
                 const float Wpx = Wx[0] * W0 + Wx[1] * W1 + Wx[2] * W2;
                 const float Wpy = Wy[0] * W0 + Wy[1] * W1 + Wy[2] * W2;
                 const float Wpz = Wz[0] * W0 + Wz[1] * W1 + Wz[2] * W2;
 
                 float Cr = 0, Cg = 0, Cb = 0, Ca = 1.0f;
-                ShadePart(Tri.V[0].PartId, Nx, Ny, Nz, Wpx, Wpy, Wpz, Cr, Cg, Cb, Ca);
+                ShadePart(Part, Nx, Ny, Nz, Wpx, Wpy, Wpz, Cr, Cg, Cb, Ca);
                 if (Ca <= 0.002f) continue;
 
                 const std::size_t Out = Pidx * 4u;

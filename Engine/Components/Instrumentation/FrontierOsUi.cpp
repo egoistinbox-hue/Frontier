@@ -1243,7 +1243,7 @@ void EncodeRecentsOverview(const UiContext& Ctx, const FrontierOsState& State)
         DrawButton(Ctx, 892.0f, 28.0f, 136.0f, 46.0f, "Clear all", ButtonVariant::Tonal, {}, false, 1270u);
         const uint32_t Count = std::min<uint32_t>(3u, static_cast<uint32_t>(State.RecentApps.size()));
         constexpr float CardW = 883.2f, CardH = 440.0f, Gap = 60.0f;
-        const float CardY = 289.0f;
+        const float CardY = 294.0f;
         constexpr float ScaleX = CardW / 1920.0f;
         constexpr float ScaleY = CardH / 936.0f;
         const float OriginY = CardY - 56.0f * ScaleY;
@@ -1351,14 +1351,14 @@ void EncodeScreensaverHud(const UiContext& Ctx, const FrontierOsState& State)
 
     // Top-right hints (.keys: right 45.4px, top 38.9px) with keycap pills
     static constexpr struct { float X; float W; const char* Key; const char* Tail; } kHints[6] = {
-        { 1349.0f, 24.0f, "1",     nullptr },
-        { 1389.0f, 24.0f, "8",     "scene ·" },
-        { 1481.0f, 54.0f, "Space", "pause ·" },
-        { 1607.0f, 24.0f, "C",     "clock ·" },
-        { 1693.0f, 24.0f, "H",     "hide ·" },
-        { 1775.0f, 24.0f, "F",     "fullscreen" },
+        { 1341.0f, 24.0f, "1",     nullptr },
+        { 1381.0f, 24.0f, "8",     "scene ·" },
+        { 1473.0f, 54.0f, "Space", "pause ·" },
+        { 1599.0f, 24.0f, "C",     "clock ·" },
+        { 1685.0f, 24.0f, "H",     "hide ·" },
+        { 1767.0f, 24.0f, "F",     "fullscreen" },
     };
-    DrawText(Ctx, 1381.0f, 51.0f, "–", 14.0f, { 1, 1, 1, 0.55f }, FontWeight::Regular, TextAlign::Center);
+    DrawText(Ctx, 1373.0f, 51.0f, "–", 14.0f, { 1, 1, 1, 0.55f }, FontWeight::Regular, TextAlign::Center);
     for (const auto& Kh : kHints)
     {
         DrawBox(Ctx, Kh.X, 39.0f, Kh.W, 24.0f, 6.5f, { 1, 1, 1, 0.08f });
@@ -1373,8 +1373,8 @@ void EncodeScreensaverHud(const UiContext& Ctx, const FrontierOsState& State)
     char ScBuf[32];
     std::snprintf(ScBuf, sizeof(ScBuf), "SCREENSAVER %u / 8", Idx + 1u);
     DrawText(Ctx, 45.4f, 915.0f, ScBuf, 15.1f, { 1, 1, 1, 0.60f }, FontWeight::SemiBold, TextAlign::Left, 0.30f);
-    DrawText(Ctx, 45.4f, 970.0f, kSceneNames[Idx], 69.1f, { 1, 1, 1, 1.0f }, (Idx == 5u) ? FontWeight::Light : FontWeight::ExtraLight, TextAlign::Left, (Idx == 5u) ? -0.045f : -0.02f);
-    DrawText(Ctx, 45.4f, 1026.0f, kSceneDescs[Idx], 18.4f, { 1, 1, 1, 0.65f }, FontWeight::Regular);
+    DrawText(Ctx, (Idx == 7u) ? 44.4f : 45.4f, 970.0f, kSceneNames[Idx], 69.1f, { 1, 1, 1, 1.0f }, (Idx == 5u) ? FontWeight::Light : FontWeight::ExtraLight, TextAlign::Left, (Idx == 5u) ? -0.045f : ((Idx == 7u) ? -0.023f : -0.02f));
+    DrawText(Ctx, 47.4f, 1026.0f, kSceneDescs[Idx], 18.4f, { 1, 1, 1, 0.65f }, FontWeight::Regular);
 
     // Bottom-center 8-segment indicator (.dots: bottom 49.7px -> y=1025)
     for (uint32_t I = 0u; I < 8u; ++I)

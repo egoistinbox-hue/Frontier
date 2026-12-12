@@ -46,9 +46,9 @@
                         <div class="hud-group" id="hud-telemetry">
                             <span>Mode: <b id="hud-mode">Unreal FlyCam</b></span>
                             <span>·</span>
-                            <span>Speed: <b class="tabular" id="hud-speed">1.4×</b></span>
+                            <span>Speed: <b class="tabular" id="hud-speed">2.8×</b></span>
                             <span>·</span>
-                            <span>Pos: <b class="tabular" id="hud-pos">0, 5, 220</b></span>
+                            <span>Pos: <b class="tabular" id="hud-pos">0, 6, 1679</b></span>
                         </div>
                         <div class="hud-group" id="hud-controls-hint">
                             <span><span class="kbd">Drag</span> Look</span>
@@ -74,9 +74,9 @@
 
                 <div class="inspector-scroll">
                     <div class="pz-card">
-                        <div class="pz-card-title"><span>World Telemetry</span><b id="maze-seed-badge">SEED 4107</b></div>
+                        <div class="pz-card-title"><span>World Telemetry</span><b id="maze-seed-badge">SEED 4107 · 3.3×290m</b></div>
                         <div class="kpi-trio">
-                            <div class="kpi-pill highlight"><span>Water Ceiling</span><strong class="tabular" id="kpi-ceiling">24 m</strong></div>
+                            <div class="kpi-pill highlight"><span>Water Ceiling</span><strong class="tabular" id="kpi-ceiling">38 m</strong></div>
                             <div class="kpi-pill"><span>Godrays</span><strong class="tabular" id="kpi-godrays">1.25×</strong></div>
                             <div class="kpi-pill"><span>Caustics</span><strong class="tabular" id="kpi-caustics">1.35×</strong></div>
                         </div>
@@ -86,8 +86,8 @@
                         <div class="pz-card-title"><span>Overhead Water &amp; Sun</span><b>Inverted</b></div>
                         <div class="slider-row">
                             <label for="rng-surface-y">Water Ceiling Y</label>
-                            <input id="rng-surface-y" type="range" min="16" max="55" step="0.5" value="24" />
-                            <span class="val tabular" id="val-surface-y">24.0 m</span>
+                            <input id="rng-surface-y" type="range" min="22" max="72" step="0.5" value="38" />
+                            <span class="val tabular" id="val-surface-y">38.0 m</span>
                         </div>
                         <div class="slider-row">
                             <label for="rng-sun-elev">Sun Elevation</label>
@@ -130,32 +130,32 @@
                         </div>
                         <div class="slider-row">
                             <label for="rng-haze">Air-Sea Mist</label>
-                            <input id="rng-haze" type="range" min="0" max="1.8" step="0.05" value="0.65" />
-                            <span class="val tabular" id="val-haze">0.65</span>
+                            <input id="rng-haze" type="range" min="0" max="1.8" step="0.05" value="0.60" />
+                            <span class="val tabular" id="val-haze">0.60</span>
                         </div>
                     </div>
 
                     <div class="pz-card">
-                        <div class="pz-card-title"><span>Rocks, Reefs &amp; Maze</span><b>SDF</b></div>
+                        <div class="pz-card-title"><span>Rock 2.0 &amp; Maze</span><b>Pure-SDF</b></div>
                         <div class="slider-row">
-                            <label for="rng-strata">Strata Contrast</label>
-                            <input id="rng-strata" type="range" min="0" max="1.6" step="0.05" value="1.15" />
-                            <span class="val tabular" id="val-strata">1.15</span>
+                            <label for="rng-strata">Stone Tone</label>
+                            <input id="rng-strata" type="range" min="0.2" max="1.5" step="0.05" value="1.00" />
+                            <span class="val tabular" id="val-strata">1.00</span>
                         </div>
                         <div class="slider-row">
                             <label for="rng-maze-len">Maze Length</label>
-                            <input id="rng-maze-len" type="range" min="1.0" max="2.2" step="0.1" value="1.4" />
-                            <span class="val tabular" id="val-maze-len">1.4×</span>
+                            <input id="rng-maze-len" type="range" min="0.4" max="1.6" step="0.05" value="1.0" />
+                            <span class="val tabular" id="val-maze-len">1.00×</span>
+                        </div>
+                        <div class="slider-row">
+                            <label for="rng-maze-width">Maze Width</label>
+                            <input id="rng-maze-width" type="range" min="0.7" max="1.6" step="0.05" value="1.0" />
+                            <span class="val tabular" id="val-maze-width">1.00×</span>
                         </div>
                         <div class="slider-row">
                             <label for="rng-lane-width">Corridor Width</label>
-                            <input id="rng-lane-width" type="range" min="9.5" max="17.5" step="0.5" value="13.5" />
-                            <span class="val tabular" id="val-lane-width">13.5 m</span>
-                        </div>
-                        <div class="slider-row">
-                            <label for="rng-coral-dens">Coral Reef Density</label>
-                            <input id="rng-coral-dens" type="range" min="0.2" max="2.0" step="0.1" value="1.1" />
-                            <span class="val tabular" id="val-coral-dens">1.1×</span>
+                            <input id="rng-lane-width" type="range" min="14" max="32" step="1" value="22" />
+                            <span class="val tabular" id="val-lane-width">22 m</span>
                         </div>
                         <div class="seed-row">
                             <input id="inp-seed" class="seed-input" type="number" value="4107" min="1" max="999999" aria-label="Maze Seed" />
@@ -167,13 +167,13 @@
                         <div class="pz-card-title"><span>Camera &amp; Vehicle</span><b>WASD</b></div>
                         <div class="slider-row">
                             <label for="rng-fly-speed">Unreal Fly Speed</label>
-                            <input id="rng-fly-speed" type="range" min="0.2" max="8.0" step="0.1" value="1.4" />
-                            <span class="val tabular" id="val-fly-speed">1.4×</span>
+                            <input id="rng-fly-speed" type="range" min="0.4" max="20.0" step="0.2" value="2.8" />
+                            <span class="val tabular" id="val-fly-speed">2.8×</span>
                         </div>
                         <div class="slider-row">
                             <label for="rng-chase-dist">Car Chase Dist</label>
-                            <input id="rng-chase-dist" type="range" min="5.0" max="22.0" step="0.5" value="9.2" />
-                            <span class="val tabular" id="val-chase-dist">9.2 m</span>
+                            <input id="rng-chase-dist" type="range" min="5.0" max="26.0" step="0.5" value="10.5" />
+                            <span class="val tabular" id="val-chase-dist">10.5 m</span>
                         </div>
                     </div>
                 </div>

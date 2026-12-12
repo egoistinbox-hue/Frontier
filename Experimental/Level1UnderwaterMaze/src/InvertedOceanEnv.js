@@ -10,8 +10,8 @@ import { INVERTED_OCEAN_COMMON_GLSL } from './UnderwaterShaders.js';
 export function createInvertedOceanEnv(sharedUniforms) {
   const group = new THREE.Group();
 
-  // 1. Surrounding Inverted Air-Sea Horizon Dome
-  const domeGeo = new THREE.SphereGeometry(1400, 48, 32);
+  // 1. Surrounding Inverted Air-Sea Horizon Dome (scaled for 3.4km+ world)
+  const domeGeo = new THREE.SphereGeometry(3200, 48, 32);
   const domeMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -55,7 +55,7 @@ export function createInvertedOceanEnv(sharedUniforms) {
   group.add(domeMesh);
 
   // 2. Overhead Ocean Ceiling Mesh at y = uSurfaceY
-  const surfGeo = new THREE.PlaneGeometry(1600, 1600, 180, 180);
+  const surfGeo = new THREE.PlaneGeometry(3400, 3400, 200, 200);
   surfGeo.rotateX(Math.PI / 2); // Normals point DOWN (-Y) into the dry air cavity
 
   const surfMat = new THREE.ShaderMaterial({
@@ -151,8 +151,8 @@ export function createInvertedOceanEnv(sharedUniforms) {
 
         // Distance blend into inverted sea horizon
         float dist = length(vWorldPos.xz - cameraPosition.xz);
-        float horizonFade = smoothstep(260.0, 740.0, dist);
-        vec3 horCol = vec3(0.08, 0.30, 0.40);
+        float horizonFade = smoothstep(550.0, 1600.0, dist);
+        vec3 horCol = vec3(0.06, 0.25, 0.36);
         col = mix(col, horCol, horizonFade);
 
         gl_FragColor = vec4(col, 1.0);

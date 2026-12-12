@@ -1,11 +1,14 @@
 import * as THREE from '../../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { evaluateSparseSdf } from '../../TerrainWorldEditor/Engine/RockCliff/Core/SparseSdfBrickGrid.js';
-import { extractDualContourMesh, removeFloatingSpeckles } from '../../TerrainWorldEditor/Engine/RockCliff/Core/QefDualContour.js';
-import { fbm3D, ridged3D, smin, smax, smoothstep, clamp, createRng } from '../../TerrainWorldEditor/Engine/RockCliff/Core/SpatialNoise3D.js';
+import { clamp, smoothstep, createRng } from '../../TerrainWorldEditor/Engine/RockCliff/Core/SpatialNoise3D.js';
 import {
-  createInvertedTerrainMaterial,
-  createRockFormationMaterial,
-  createCoralReefMaterial
+  createDefaultRock2Document,
+  createRock2Layer,
+  compileRock2Stack,
+  bakeRock2StackQefMesh
+} from '../../TerrainWorldEditor/Engine/RockCliff/RockFormationStackEngine.js';
+import {
+  createFlatSeabedMaterial,
+  createRock2FlatMaterial
 } from './UnderwaterShaders.js';
 
 function distToSeg2D(x, z, ax, az, bx, bz) {
@@ -17,498 +20,508 @@ function distToSeg2D(x, z, ax, az, bx, bz) {
   return { dist: Math.hypot(x - (ax + dx * t), z - (az + dz * t)), t };
 }
 
-function buildBufferGeoFromDualContour(raw) {
-  const cleaned = removeFloatingSpeckles(raw.positions, raw.indices, raw.crease, 10);
+function rock2MeshToBufferGeometry(baked) {
+  const { mesh } = baked;
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(cleaned.positions, 3));
-  geo.setIndex(new THREE.BufferAttribute(cleaned.indices, 1));
-  geo.computeVertexNormals();
+  geo.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(mesh.albedos, 3));
+  geo.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
   return geo;
 }
 
+let cachedRockLib = null;
+
 /**
- * Procedural Level 1 Inverted Underwater Maze World:
- * - Coherent forward corridor flow (+Z South Entrance -> -Z North Exit) that weaves naturally
- *   around karst rock islands, twin-branch loops, elevated reef shelves, and deep canyon splits.
- * - Rock Formation 2.0 Pure-SDF caves (with skylight shafts for godrays), sweeping rock arches,
- *   and stratified limestone buttresses via SparseSdfBrickGrid + QefDualContour.
- * - Multi-species coral reef ecosystem (Acropora shelves, brain/anemone mounds, staghorn clusters).
+ * Bake and cache the Rock Formation 2.0 Pure-SDF asset library via RockFormationStackEngine.
+ */
+function buildRock2FormationLibrary() {
+  if (cachedRockLib) return cachedRockLib;
+  const bakeStarter = (starterId, resolution = 36, overrideFn = null) => {
+    const doc = createDefaultRock2Document(starterId);
+    if (overrideFn) overrideFn(doc);
+    const compiled = compileRock2Stack(doc);
+    return rock2MeshToBufferGeometry(bakeRock2StackQefMesh(compiled, { resolution, taubinPasses: 1 }));
+  };
+
+  // Custom Rock Formation 2.0 Boolean-Carved Cave Tunnel + Skylight Chimney + Side Portal
+  const caveDoc = {
+    version: 2,
+    name: 'Rock2 Underwater Cave Chamber',
+    meshResolution: 40,
+    layers: [
+      createRock2Layer('cliff_block', {
+        name: 'Massive Limestone Cave Massif',
+        combineMode: 'union',
+        stoneTone: 'limestone',
+        seed: 4821,
+        width: 15.0,
+        height: 8.8,
+        length: 17.5,
+        cliffProfile: 'rampart',
+        roundness: 0.16,
+        batterTaper: 0.16,
+        flatBottom: 0.96
+      }),
+      createRock2Layer('smooth_rock', {
+        name: 'Main Drive-Through Cave Tunnel (Subtract)',
+        isBoolean: true,
+        booleanOp: 'subtract',
+        combineMode: 'subtract',
+        blendRadius: 0.35,
+        stoneTone: 'sandstone',
+        seed: 7119,
+        posX: 0.0,
+        posY: 0.35,
+        posZ: 0.0,
+        width: 7.4,
+        height: 5.2,
+        length: 23.0,
+        roundness: 0.52,
+        flatBottom: 0.1
+      }),
+      createRock2Layer('smooth_rock', {
+        name: 'Overhead Godray Skylight Chimney (Subtract)',
+        isBoolean: true,
+        booleanOp: 'subtract',
+        combineMode: 'subtract',
+        blendRadius: 0.30,
+        stoneTone: 'sandstone',
+        seed: 8304,
+        posX: 0.4,
+        posY: 6.4,
+        posZ: -1.2,
+        yawDeg: 18,
+        width: 3.8,
+        height: 6.4,
+        length: 4.4,
+        roundness: 0.62
+      }),
+      createRock2Layer('rock_slab', {
+        name: 'Side Canyon Window Alcove (Chamfer Subtract)',
+        isBoolean: true,
+        booleanOp: 'chamfer_subtract',
+        combineMode: 'chamfer_subtract',
+        blendRadius: 0.25,
+        stoneTone: 'clay',
+        seed: 9012,
+        posX: 5.8,
+        posY: 2.1,
+        posZ: 1.8,
+        yawDeg: -14,
+        width: 6.2,
+        height: 2.9,
+        length: 4.5,
+        roundness: 0.18
+      })
+    ]
+  };
+  const caveCompiled = compileRock2Stack(caveDoc);
+  const caveTunnelGeo = rock2MeshToBufferGeometry(bakeRock2StackQefMesh(caveCompiled, { resolution: 40, taubinPasses: 1 }));
+
+  cachedRockLib = {
+    cliffOutcrop: bakeStarter('stack-cliff-outcrop', 34),
+    canyonOverhang: bakeStarter('stack-canyon-swall', 36),
+    sandstoneArch: bakeStarter('stack-sandstone-arch', 36),
+    faultCliff: bakeStarter('stack-conjugate-fault-cliff', 36),
+    basaltWall: bakeStarter('stack-basalt-colonnade', 32),
+    dikeFins: bakeStarter('stack-linear-dike-fins', 32),
+    hoodooIsland: bakeStarter('stack-bryce-hoodoos', 32),
+    cleavedBoulder: bakeStarter('stack-cleaved-jigsaw-monolith', 36),
+    pedestalRock: bakeStarter('stack-pedestal-outcrop', 36),
+    caveTunnel: caveTunnelGeo
+  };
+  return cachedRockLib;
+}
+
+/**
+ * Level 1 Inverted Underwater Maze World (10× Longer & Wider Pure-SDF Rock Formation 2.0 Edition):
+ * - ~3,400 m long (+Z South Entrance -> -Z North Exit) × ~290 m wide canyon basin.
+ * - Multi-branching braided natural canyon corridors weaving around Rock Formation 2.0 islands,
+ *   dike fins, basalt colonnades, sandstone arches, and Boolean-carved cave tunnel chains.
+ * - Flat/plain-stone geological shading (zero vegetation, zero noisy textures).
  */
 export function buildMazeTerrainWorld(sharedUniforms, config = {}) {
   const seed = Number(config.seed ?? 4107) || 4107;
-  const lengthMult = clamp(Number(config.lengthMult ?? 1.45), 0.9, 2.5);
-  const corridorWidth = clamp(Number(config.corridorWidth ?? 13.5), 9.0, 18.0);
-  const coralDensity = clamp(Number(config.coralDensity ?? 1.0), 0.2, 2.0);
+  const lengthMult = clamp(Number(config.lengthMult ?? 1.0), 0.35, 1.6);
+  const widthMult = clamp(Number(config.widthMult ?? 1.0), 0.7, 1.6);
+  const corridorWidth = clamp(Number(config.corridorWidth ?? 22.0), 14.0, 32.0);
   const rng = createRng(seed).float;
 
   const group = new THREE.Group();
-  const halfLen = Math.round(165 * lengthMult); // z from +halfLen to -halfLen
-  const startZ = halfLen - 10;
-  const endZ = -halfLen + 10;
+  const rockLib = buildRock2FormationLibrary();
+
+  // 10× scale: 3,400 m long × 290 m wide at default 1.0×!
+  const halfLen = Math.round(1700 * lengthMult);
+  const halfW = Math.round(145 * widthMult);
+  const startZ = halfLen - 45;
+  const endZ = -halfLen + 45;
   const spanZ = startZ - endZ;
 
   // =========================================================================
-  // 1. BRAIDED FORWARD MAZE GRAPH (+Z -> -Z with natural weaving & islands)
+  // 1. WIDE BRAIDED MULTI-BRANCH NATURAL MAZE GRAPH (+Z -> -Z)
   // =========================================================================
-  const numSections = Math.max(5, Math.round(5 * lengthMult));
+  const numSections = Math.max(18, Math.round(28 * lengthMult));
   const lanes = [];
-  const pillars = [];
-  const shelves = [];
   const caveConfigs = [];
   const archConfigs = [];
+  const wallColliders = []; // { x, z, radius } for islands, canyon piers & cave side walls
 
-  // Primary sinuous spine + alternating braided split-loop branches
-  let prevCenter = { x: (rng() - 0.5) * 10, z: startZ, y: 0.4 };
+  let prevCenter = { x: (rng() - 0.5) * 24, z: startZ, y: 0.4 };
   const waypoints = [{ ...prevCenter }];
 
   for (let s = 1; s <= numSections; s++) {
     const t = s / numSections;
     const z = startZ - t * spanZ;
-    const sway = Math.sin(t * Math.PI * 3.2 + seed * 0.13) * 18.0 + (rng() - 0.5) * 14.0;
+    const sway = Math.sin(t * Math.PI * 5.2 + seed * 0.17) * (halfW * 0.36) + (rng() - 0.5) * 32.0;
     const nextCenter = {
-      x: clamp(sway, -34, 34),
+      x: clamp(sway, -halfW * 0.52, halfW * 0.52),
       z,
-      y: 0.4 + Math.sin(t * Math.PI * 2.4 + 0.7) * 1.15
+      y: 0.4 + Math.sin(t * Math.PI * 4.2 + 0.6) * 2.2
     };
     waypoints.push(nextCenter);
 
-    // Main weaving spine segment
+    // Primary winding spine
     lanes.push({
       ax: prevCenter.x, az: prevCenter.z, ay: prevCenter.y,
       bx: nextCenter.x, bz: nextCenter.z, by: nextCenter.y,
-      radius: corridorWidth * 0.58,
-      isMain: true
+      radius: corridorWidth * 0.64
     });
 
-    // Braided side bypass loop + central weaving karst island pillar!
-    const sideDir = (s % 2 === 0 ? 1 : -1);
+    // Wide left/right braided bypass branches (every section weaves around big Rock 2.0 islands!)
+    const sideDir = s % 2 === 0 ? 1 : -1;
     const midZ = (prevCenter.z + nextCenter.z) * 0.5;
     const midX = (prevCenter.x + nextCenter.x) * 0.5;
-    const loopOffset = sideDir * (corridorWidth * 1.55 + 5.5 + rng() * 5.0);
+    const loopSpread = sideDir * (corridorWidth * 2.0 + 18.0 + rng() * 26.0);
     const loopNode = {
-      x: clamp(midX + loopOffset, -68, 68),
-      z: midZ + (rng() - 0.5) * 6.0,
-      y: (prevCenter.y + nextCenter.y) * 0.5 + (s % 3 === 0 ? 1.85 : 0.25)
+      x: clamp(midX + loopSpread, -halfW * 0.78, halfW * 0.78),
+      z: midZ + (rng() - 0.5) * 14.0,
+      y: (prevCenter.y + nextCenter.y) * 0.5 + (rng() - 0.5) * 1.4
     };
-
     lanes.push({
       ax: prevCenter.x, az: prevCenter.z, ay: prevCenter.y,
       bx: loopNode.x, bz: loopNode.z, by: loopNode.y,
-      radius: corridorWidth * 0.48,
-      isMain: false
+      radius: corridorWidth * 0.54
     });
     lanes.push({
       ax: loopNode.x, az: loopNode.z, ay: loopNode.y,
       bx: nextCenter.x, bz: nextCenter.z, by: nextCenter.y,
-      radius: corridorWidth * 0.48,
-      isMain: false
+      radius: corridorWidth * 0.54
     });
 
-    // Karst Rock Island Pillar inside the split loop so the player MUST weave left or right!
-    const islandX = midX + sideDir * (corridorWidth * 0.68);
-    const islandR = 4.4 + rng() * 2.2;
-    pillars.push({
-      x: islandX,
-      z: midZ,
-      radius: islandR,
-      height: 15.0 + rng() * 8.0,
-      rotY: rng() * Math.PI * 2,
-      kind: s % 3
-    });
-
-    // Optional mid-course coral reef terrace ledge (driveable ramp shelf on opposite flank)
-    if (s < numSections) {
-      shelves.push({
-        x: clamp(midX - sideDir * (corridorWidth * 0.85), -65, 65),
+    // Opposite secondary pocket canyon on every 3rd section for extra maze depth
+    if (s % 3 === 1) {
+      const oppSpread = -sideDir * (corridorWidth * 1.85 + 20.0 + rng() * 20.0);
+      const oppNode = {
+        x: clamp(midX + oppSpread, -halfW * 0.78, halfW * 0.78),
         z: midZ,
-        rx: 9.0,
-        rz: 16.0,
-        h: nextCenter.y + 1.8
+        y: (prevCenter.y + nextCenter.y) * 0.5 + 0.8
+      };
+      lanes.push({
+        ax: prevCenter.x, az: prevCenter.z, ay: prevCenter.y,
+        bx: oppNode.x, bz: oppNode.z, by: oppNode.y,
+        radius: corridorWidth * 0.48
       });
-    }
-
-    // Place Rock Formation 2.0 Skylight Caves & Arches on alternating sections
-    if (s === 1 || s === Math.floor(numSections * 0.55) || s === numSections - 1) {
-      caveConfigs.push({
-        cx: midX + sideDir * 3.0,
-        cz: midZ,
-        floorY: (prevCenter.y + nextCenter.y) * 0.5,
-        rotY: Math.atan2(nextCenter.x - prevCenter.x, prevCenter.z - nextCenter.z),
-        width: corridorWidth * 2.25,
-        length: 34.0,
-        height: 18.5,
-        skylightOffset: sideDir * 3.5,
-        skylightR: 6.2 + rng() * 1.8
-      });
-    } else if (s === 2 || s === Math.floor(numSections * 0.78)) {
-      archConfigs.push({
-        cx: midX,
-        cz: midZ,
-        floorY: (prevCenter.y + nextCenter.y) * 0.5,
-        rotY: Math.atan2(nextCenter.x - prevCenter.x, prevCenter.z - nextCenter.z),
-        span: corridorWidth * 1.85,
-        height: 15.5
+      lanes.push({
+        ax: oppNode.x, az: oppNode.z, ay: oppNode.y,
+        bx: nextCenter.x, bz: nextCenter.z, by: nextCenter.y,
+        radius: corridorWidth * 0.48
       });
     }
 
     prevCenter = nextCenter;
   }
 
-  // Entrance & Exit Apron plazas
   const entrancePos = waypoints[0];
   const exitPos = waypoints[waypoints.length - 1];
 
   // =========================================================================
-  // 2. ANALYTIC MAZE HEIGHTFIELD + 2D SPATIAL GRID FOR FAST VEHICLE QUERIES
+  // 2. BAKED SEABED HEIGHT & CORRIDOR GRID (290 m × 3,400 m)
   // =========================================================================
-  const GRID_MIN_X = -112;
-  const GRID_MAX_X = 112;
-  const GRID_MIN_Z = endZ - 48;
-  const GRID_MAX_Z = startZ + 48;
-  const GRID_SPAN_X = GRID_MAX_X - GRID_MIN_X;
-  const GRID_SPAN_Z = GRID_MAX_Z - GRID_MIN_Z;
+  const gridW = (halfW + 30) * 2;
+  const gridL = (halfLen + 50) * 2;
+  const gNx = 128;
+  const gNz = 420;
+  const heightGrid = new Float32Array(gNx * gNz);
+  const corridorGrid = new Float32Array(gNx * gNz);
 
-  function evalMazeFloorAndWall(x, z) {
-    let minCorridorD = 999.0;
-    let wSum = 0.0;
-    let hSum = 0.0;
-    let mainMask = 0.0;
+  for (let iz = 0; iz < gNz; iz++) {
+    const wz = (iz / (gNz - 1) - 0.5) * gridL;
+    for (let ix = 0; ix < gNx; ix++) {
+      const wx = (ix / (gNx - 1) - 0.5) * gridW;
 
-    for (let i = 0; i < lanes.length; i++) {
-      const L = lanes[i];
-      const minZ = Math.min(L.az, L.bz) - 24;
-      const maxZ = Math.max(L.az, L.bz) + 24;
-      if (z < minZ || z > maxZ) continue;
-      const { dist, t } = distToSeg2D(x, z, L.ax, L.az, L.bx, L.bz);
-      const d = dist - L.radius;
-      minCorridorD = smin(minCorridorD, d, 3.6);
-      const w = 1.0 / (dist * dist + 2.0);
-      hSum += (L.ay + (L.by - L.ay) * t) * w;
-      wSum += w;
-      if (d < 1.2) mainMask = Math.max(mainMask, smoothstep(1.2, -1.8, d));
-    }
-
-    // Entrance & exit reef plazas
-    const dEnt = Math.hypot(x - entrancePos.x, z - (entrancePos.z + 10)) - 20.0;
-    const dExt = Math.hypot(x - exitPos.x, z - (exitPos.z - 12)) - 22.0;
-    minCorridorD = smin(minCorridorD, dEnt, 4.5);
-    minCorridorD = smin(minCorridorD, dExt, 4.5);
-
-    const floorBase = (wSum > 0 ? hSum / wSum : 0.4) + Math.sin(x * 0.12 + z * 0.08) * 0.18;
-
-    // Weaving karst island obstacles slightly raise rock bases inside the corridor
-    let islandLift = 0.0;
-    for (let i = 0; i < pillars.length; i++) {
-      const p = pillars[i];
-      if (Math.abs(z - p.z) > 16) continue;
-      const dp = Math.hypot(x - p.x, z - p.z) - p.radius * 0.85;
-      if (dp < 3.5) {
-        islandLift = Math.max(islandLift, smoothstep(3.5, -1.0, dp) * 4.2);
+      let bestCorridor = 1e6;
+      let laneFloorY = 0.4;
+      for (let li = 0; li < lanes.length; li++) {
+        const ln = lanes[li];
+        const seg = distToSeg2D(wx, wz, ln.ax, ln.az, ln.bx, ln.bz);
+        const signedD = seg.dist - ln.radius;
+        if (signedD < bestCorridor) {
+          bestCorridor = signedD;
+          laneFloorY = ln.ay + (ln.by - ln.ay) * seg.t;
+        }
       }
+
+      // Gently undulating seabed inside lanes; soft rising basin berm outside outer rim
+      const dune = Math.sin(wx * 0.045 + wz * 0.025) * 0.55 + Math.cos(wx * 0.022 - wz * 0.038) * 0.45;
+      const wallBlend = smoothstep(0.0, 26.0, bestCorridor);
+      const rimLift = smoothstep(halfW * 0.78, halfW + 18.0, Math.abs(wx)) * 14.0;
+      const y = laneFloorY + dune * (0.4 + 0.6 * wallBlend) + wallBlend * 6.5 + rimLift;
+
+      const idx = iz * gNx + ix;
+      heightGrid[idx] = y;
+      corridorGrid[idx] = bestCorridor;
     }
-
-    // Towering stratified abyssal canyon walls rising cleanly outside the braided corridors (Image #4)
-    const nWall = fbm3D(x * 0.042, 0.0, z * 0.042, 3, seed) * 3.8;
-    const wallBlend = smoothstep(-0.6, 8.5, minCorridorD + nWall * 0.45);
-    const terraceStep = Math.floor((wallBlend * 4.2 + nWall * 0.25)) * 0.65;
-    const canyonWallH = wallBlend * (17.5 + ridged3D(x * 0.028, 0.0, z * 0.028, 3, seed + 17) * 9.5) + terraceStep * wallBlend;
-
-    // Gentle side reef terraces
-    let shelfLift = 0.0;
-    for (let i = 0; i < shelves.length; i++) {
-      const sh = shelves[i];
-      if (Math.abs(z - sh.z) > sh.rz + 6) continue;
-      const e = Math.hypot((x - sh.x) / sh.rx, (z - sh.z) / sh.rz);
-      if (e < 1.35) {
-        shelfLift = Math.max(shelfLift, smoothstep(1.35, 0.55, e) * 1.45);
-      }
-    }
-
-    // North Abyssal Exit Drop-off
-    const exitDrop = smoothstep(exitPos.z - 8.0, exitPos.z - 42.0, z) * -6.5;
-
-    const y = floorBase + canyonWallH + islandLift + shelfLift + exitDrop;
-    return { y, wallBlend, corridorD: minCorridorD, trackMask: mainMask * (1.0 - wallBlend) };
   }
-
-  // Build Terrain Mesh + baked Grid Sampler (`surfaceHeight` / `surfaceAt`)
-  const segX = 164;
-  const segZ = Math.round(240 * lengthMult);
-  const vCountX = segX + 1;
-  const vCountZ = segZ + 1;
-  const heightGrid = new Float32Array(vCountX * vCountZ);
-  const corridorGrid = new Float32Array(vCountX * vCountZ);
-
-  const terrainGeo = new THREE.PlaneGeometry(GRID_SPAN_X, GRID_SPAN_Z, segX, segZ);
-  terrainGeo.rotateX(-Math.PI / 2);
-  const posAttr = terrainGeo.attributes.position;
-  const aoArr = new Float32Array(posAttr.count);
-  const trackArr = new Float32Array(posAttr.count);
-
-  const centerZ = (GRID_MIN_Z + GRID_MAX_Z) * 0.5;
-  for (let i = 0; i < posAttr.count; i++) {
-    const x = posAttr.getX(i);
-    const z = posAttr.getZ(i) + centerZ;
-    posAttr.setZ(i, z);
-
-    const sample = evalMazeFloorAndWall(x, z);
-    posAttr.setY(i, sample.y);
-    heightGrid[i] = sample.y;
-    corridorGrid[i] = sample.corridorD;
-    trackArr[i] = sample.trackMask;
-
-    // Estimate ambient occlusion inside deep canyon pockets & cave roofs
-    let ao = clamp(0.95 - sample.wallBlend * 0.25 + smoothstep(-2.0, 12.0, sample.y) * 0.15, 0.22, 1.0);
-    for (let c = 0; c < caveConfigs.length; c++) {
-      const cv = caveConfigs[c];
-      const dz = Math.abs(z - cv.cz);
-      const dx = Math.abs(x - cv.cx);
-      if (dz < cv.length * 0.52 && dx < cv.width * 0.52) {
-        const skyD = Math.hypot(x - (cv.cx + cv.skylightOffset), z - cv.cz);
-        const underSky = smoothstep(cv.skylightR + 3.5, cv.skylightR - 2.0, skyD);
-        ao = Math.min(ao, 0.26 + underSky * 0.72);
-      }
-    }
-    aoArr[i] = ao;
-  }
-
-  terrainGeo.setAttribute('aAO', new THREE.BufferAttribute(aoArr, 1));
-  terrainGeo.setAttribute('aTrackMask', new THREE.BufferAttribute(trackArr, 1));
-  terrainGeo.computeVertexNormals();
-
-  const terrainMat = createInvertedTerrainMaterial(sharedUniforms);
-  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
-  terrainMesh.receiveShadow = true;
-  terrainMesh.castShadow = true;
-  group.add(terrainMesh);
 
   function sampleGrid(grid, x, z) {
-    const fx = clamp(((x - GRID_MIN_X) / GRID_SPAN_X) * segX, 0, segX - 1e-4);
-    const fz = clamp(((z - GRID_MIN_Z) / GRID_SPAN_Z) * segZ, 0, segZ - 1e-4);
-    const ix = Math.floor(fx);
-    const iz = Math.floor(fz);
+    const fx = clamp((x / gridW + 0.5) * (gNx - 1), 0, gNx - 1.001);
+    const fz = clamp((z / gridL + 0.5) * (gNz - 1), 0, gNz - 1.001);
+    const ix = fx | 0;
+    const iz = fz | 0;
     const tx = fx - ix;
     const tz = fz - iz;
-    const i00 = iz * vCountX + ix;
-    const v00 = grid[i00];
-    const v10 = grid[i00 + 1];
-    const v01 = grid[i00 + vCountX];
-    const v11 = grid[i00 + vCountX + 1];
-    return (v00 + (v10 - v00) * tx) + ((v01 + (v11 - v01) * tx) - (v00 + (v10 - v00) * tx)) * tz;
+    const i00 = iz * gNx + ix;
+    const i10 = i00 + 1;
+    const i01 = i00 + gNx;
+    const i11 = i01 + 1;
+    return (
+      (grid[i00] * (1 - tx) + grid[i10] * tx) * (1 - tz) +
+      (grid[i01] * (1 - tx) + grid[i11] * tx) * tz
+    );
   }
 
   function surfaceHeight(x, z) {
     return sampleGrid(heightGrid, x, z);
   }
 
-  function surfaceAt(x, z, _curY) {
-    return sampleGrid(heightGrid, x, z);
+  function surfaceAt(x, z, refY = 0) {
+    return surfaceHeight(x, z);
   }
 
+  // Build flat/matte Seabed Terrain Mesh
+  const segX = 128;
+  const segZ = 560;
+  const terrainGeo = new THREE.PlaneGeometry(gridW, gridL, segX, segZ);
+  terrainGeo.rotateX(-Math.PI / 2);
+  const tPos = terrainGeo.attributes.position;
+  const aAO = new Float32Array(tPos.count);
+  const aTrack = new Float32Array(tPos.count);
+
+  for (let i = 0; i < tPos.count; i++) {
+    const wx = tPos.getX(i);
+    const wz = tPos.getZ(i);
+    const wy = surfaceHeight(wx, wz);
+    tPos.setY(i, wy);
+    const dCor = sampleGrid(corridorGrid, wx, wz);
+    aTrack[i] = 1.0 - smoothstep(-6.0, 5.0, dCor);
+    aAO[i] = clamp(0.45 + 0.55 * (1.0 - smoothstep(0.0, 22.0, dCor)), 0.18, 1.0);
+  }
+  terrainGeo.setAttribute('aAO', new THREE.BufferAttribute(aAO, 1));
+  terrainGeo.setAttribute('aTrackMask', new THREE.BufferAttribute(aTrack, 1));
+  terrainGeo.computeVertexNormals();
+
+  const terrainMat = createFlatSeabedMaterial(sharedUniforms);
+  const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+  terrainMesh.receiveShadow = true;
+  terrainMesh.castShadow = false;
+  group.add(terrainMesh);
+
   // =========================================================================
-  // 3. ROCK FORMATION 2.0 PURE-SDF CAVES, SKYLIGHTS, ARCHES & PILLARS
+  // 3. POPULATE THE 3.4 KM × 290 M MAZE WITH TRUE ROCK FORMATION 2.0 MESHES
   // =========================================================================
-  const rockMat = createRockFormationMaterial(sharedUniforms);
+  const rockMat = createRock2FlatMaterial(sharedUniforms);
+  const buckets = {
+    cliffOutcrop: [],
+    canyonOverhang: [],
+    sandstoneArch: [],
+    faultCliff: [],
+    basaltWall: [],
+    dikeFins: [],
+    hoodooIsland: [],
+    cleavedBoulder: [],
+    pedestalRock: [],
+    caveTunnel: []
+  };
 
-  // 3A. Bake Karst Caves with Carved Skylights (QefDualContour + SparseSdfBrickGrid!)
-  for (let ci = 0; ci < caveConfigs.length; ci++) {
-    const cv = caveConfigs[ci];
-    const halfW = cv.width * 0.56;
-    const halfL = cv.length * 0.55;
-    const minY = cv.floorY - 2.0;
-    const maxY = cv.floorY + cv.height;
+  function pushInstance(key, x, y, z, yaw, sx, sy, sz) {
+    buckets[key].push({ pos: [x, y, z], yaw, scale: [sx, sy, sz] });
+  }
 
-    const bounds = {
-      minX: -halfW, maxX: halfW,
-      minY: 0, maxY: cv.height + 2.0,
-      minZ: -halfL, maxZ: halfL
-    };
-
-    const sdf = evaluateSparseSdf(bounds, 1.45, {
-      positiveDisplacementBound: 2.2,
-      negativeDisplacementBound: 2.8,
-      evalMacro(wx, wy, wz) {
-        // Outer karst massif dome
-        const dOuter = Math.hypot(wx / (halfW * 0.96), (wy - 3.0) / (cv.height * 0.88), wz / (halfL * 0.94)) - 1.0;
-        let dSolid = dOuter * 11.0;
-
-        // Carve wide drivable main canyon passage along local Z (floor clearance >= 10m!)
-        const bendX = Math.sin(wz * 0.08 + ci) * 2.2;
-        const dTunnel = Math.hypot((wx - bendX) / (corridorWidth * 0.72), (wy - 3.6) / 7.8) - 1.0;
-        const dPassage = dTunnel * 7.5;
-
-        // Carve dramatic overhead skylight shaft for volumetric godrays!
-        const dSky = Math.hypot(wx - cv.skylightOffset, wz) - cv.skylightR;
-
-        // Cut interior cavity + skylight out of the solid karst dome
-        const dCut = smin(dPassage, dSky, 2.2);
-        dSolid = smax(dSolid, -dCut, 1.8);
-        // Keep floor cut open below y = 1.2 so road surface stays seamlessly exposed
-        dSolid = smax(dSolid, 1.4 - wy, 1.0);
-        return dSolid;
-      },
-      evalFine(wx, wy, wz, dMacro) {
-        const strata = Math.sin(wy * 1.45 + fbm3D(wx * 0.14, 0, wz * 0.14, 2, seed + ci) * 2.6) * 0.42;
-        const crag = (fbm3D(wx * 0.18, wy * 0.18, wz * 0.18, 3, seed + ci * 13) - 0.5) * 2.1;
-        return dMacro + strata + crag;
-      }
-    });
-
-    const raw = extractDualContourMesh(sdf, { qefRegularization: 0.08 });
-    if (raw.indices.length > 0) {
-      const caveGeo = buildBufferGeoFromDualContour(raw);
-      const caveMesh = new THREE.Mesh(caveGeo, rockMat);
-      caveMesh.position.set(cv.cx, minY + 1.2, cv.cz);
-      caveMesh.rotation.y = cv.rotY;
-      caveMesh.castShadow = true;
-      caveMesh.receiveShadow = true;
-      group.add(caveMesh);
+  // A) Continuous Outer Canyon Basin Walls along West & East rims (Rock 2.0 Cliff & Basalt Walls!)
+  const wallKeys = ['cliffOutcrop', 'canyonOverhang', 'faultCliff', 'basaltWall'];
+  const wallSteps = Math.round(86 * lengthMult);
+  for (let i = 0; i <= wallSteps; i++) {
+    const wz = startZ - (i / wallSteps) * spanZ;
+    for (const side of [-1, 1]) {
+      const wx = side * (halfW * 0.88 + (rng() - 0.5) * 26.0);
+      const wy = surfaceHeight(wx, wz) - 1.5;
+      const key = wallKeys[(i + (side > 0 ? 1 : 0)) % wallKeys.length];
+      const yaw = (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) + (rng() - 0.5) * 0.6;
+      const sc = 4.2 + rng() * 2.2;
+      pushInstance(key, wx, wy, wz, yaw, sc * (1.0 + rng() * 0.4), sc * (0.95 + rng() * 0.45), sc);
     }
   }
 
-  // 3B. Bake Twin Rock Formation 2.0 Natural Arches!
-  for (let ai = 0; ai < archConfigs.length; ai++) {
-    const ar = archConfigs[ai];
-    const halfSpan = ar.span * 0.72;
-    const bounds = {
-      minX: -halfSpan, maxX: halfSpan,
-      minY: -1.0, maxY: ar.height + 2.0,
-      minZ: -9.5, maxZ: 9.5
-    };
-
-    const sdf = evaluateSparseSdf(bounds, 1.15, {
-      positiveDisplacementBound: 1.8,
-      negativeDisplacementBound: 2.2,
-      evalMacro(wx, wy, wz) {
-        const rMaj = halfSpan * 0.76;
-        const archCenterY = 2.0;
-        const ring = Math.abs(Math.hypot(wx * 0.88, (wy - archCenterY) * 1.05) - rMaj) - 3.2;
-        const depthCut = Math.abs(wz) - 3.8;
-        const archD = smax(ring, depthCut, 1.4);
-        return smax(archD, 0.2 - wy, 0.8);
-      },
-      evalFine(wx, wy, wz, dMacro) {
-        const strata = Math.sin(wy * 1.8 + wz * 0.22) * 0.34;
-        const relief = (fbm3D(wx * 0.24, wy * 0.24, wz * 0.24, 3, seed + 200 + ai) - 0.5) * 1.65;
-        return dMacro + strata + relief;
-      }
-    });
-
-    const raw = extractDualContourMesh(sdf, { qefRegularization: 0.06 });
-    if (raw.indices.length > 0) {
-      const archGeo = buildBufferGeoFromDualContour(raw);
-      const archMesh = new THREE.Mesh(archGeo, rockMat);
-      archMesh.position.set(ar.cx, ar.floorY - 0.8, ar.cz);
-      archMesh.rotation.y = ar.rotY;
-      archMesh.castShadow = true;
-      archMesh.receiveShadow = true;
-      group.add(archMesh);
+  // B) Maze Divider Rock Islands (inside split-loops between main & bypass lanes!)
+  const islandKeys = ['hoodooIsland', 'dikeFins', 'faultCliff', 'pedestalRock', 'cliffOutcrop', 'cleavedBoulder'];
+  for (let s = 1; s <= numSections; s++) {
+    const prevWp = waypoints[s - 1];
+    const nextWp = waypoints[s];
+    const sideDir = s % 2 === 0 ? 1 : -1;
+    const midX = (prevWp.x + nextWp.x) * 0.5 + sideDir * (corridorWidth * 0.96 + 6.0);
+    const midZ = (prevWp.z + nextWp.z) * 0.5;
+    const dCor = sampleGrid(corridorGrid, midX, midZ);
+    if (dCor > -2.0) {
+      const wy = surfaceHeight(midX, midZ) - 0.8;
+      const key = islandKeys[s % islandKeys.length];
+      const sc = 3.2 + rng() * 1.8;
+      const yaw = rng() * Math.PI * 2;
+      pushInstance(key, midX, wy, midZ, yaw, sc, sc * (0.95 + rng() * 0.4), sc);
+      wallColliders.push({ x: midX, z: midZ, radius: sc * 4.0 });
     }
   }
 
-  // 3C. Bake 3 Stratified Rock Formation 2.0 Pillar/Boulder Archetypes & Instance along Maze Islands + Rim Cliffs
-  const pillarArchetypes = [];
-  for (let k = 0; k < 3; k++) {
-    const sdf = evaluateSparseSdf(
-      { minX: -6.5, maxX: 6.5, minY: 0, maxY: 16.0, minZ: -6.5, maxZ: 6.5 },
-      0.92,
-      {
-        positiveDisplacementBound: 1.5,
-        negativeDisplacementBound: 1.8,
-        evalMacro(wx, wy, wz) {
-          const hNorm = clamp(wy / 14.5, 0, 1);
-          const taper = 1.0 - hNorm * (0.35 + k * 0.12) + Math.sin(hNorm * Math.PI * 2.5 + k) * 0.15;
-          const r = Math.hypot(wx * (1.0 + 0.15 * k), wz * (1.12 - 0.10 * k)) - 3.8 * taper;
-          const cap = Math.max(wy - 14.2, -wy + 0.1);
-          return smax(r, cap, 1.1);
-        },
-        evalFine(wx, wy, wz, dMacro) {
-          const strata = Math.sin(wy * 1.95 + k * 1.3) * 0.32;
-          const rockN = (fbm3D(wx * 0.32, wy * 0.25, wz * 0.32, 3, seed + 500 + k) - 0.5) * 1.45;
-          return dMacro + strata + rockN;
+  // C) Rock Formation 2.0 Boolean-Carved Cave Tunnel Systems along the main spine!
+  //    Each cave system chains 2–3 cave chambers end-to-end (~110–150 m drive-through tunnels!)
+  const caveSections = [2, 6, 11, 16, 21, 25].filter((idx) => idx < waypoints.length - 1);
+  for (let ci = 0; ci < caveSections.length; ci++) {
+    const idx = caveSections[ci];
+    const wpA = waypoints[idx];
+    const wpB = waypoints[idx + 1];
+    const dirX = wpB.x - wpA.x;
+    const dirZ = wpB.z - wpA.z;
+    const segLen = Math.hypot(dirX, dirZ) || 1;
+    const yaw = Math.atan2(dirX, dirZ);
+
+    const chamberCount = 2;
+    const scale = 2.85;
+    const chamberSpacing = 45.0;
+    const midT = 0.5;
+    const baseX = wpA.x + dirX * midT;
+    const baseZ = wpA.z + dirZ * midT;
+    const fwdX = dirX / segLen;
+    const fwdZ = dirZ / segLen;
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+
+    for (let k = 0; k < chamberCount; k++) {
+      const offsetAlong = (k - (chamberCount - 1) * 0.5) * chamberSpacing;
+      const cx = baseX + fwdX * offsetAlong;
+      const cz = baseZ + fwdZ * offsetAlong;
+      const cy = surfaceHeight(cx, cz) - 0.6;
+      pushInstance('caveTunnel', cx, cy, cz, yaw, scale, scale, scale);
+
+      // Register left and right solid cave side walls while keeping center tunnel wide open!
+      for (const side of [-1, 1]) {
+        for (const zOff of [-12, 0, 12]) {
+          wallColliders.push({
+            x: cx + rightX * (side * 15.5) + fwdX * zOff,
+            z: cz + rightZ * (side * 15.5) + fwdZ * zOff,
+            radius: 5.8
+          });
         }
       }
-    );
-    const raw = extractDualContourMesh(sdf, { qefRegularization: 0.07 });
-    if (raw.indices.length > 0) {
-      pillarArchetypes.push(buildBufferGeoFromDualContour(raw));
     }
-  }
 
-  // Instance island pillars + decorative cliff buttresses
-  const pillarGroups = [[], [], []];
-  for (let i = 0; i < pillars.length; i++) {
-    const p = pillars[i];
-    const yBase = surfaceHeight(p.x, p.z) - 2.6;
-    const sXZ = p.radius / 3.6;
-    const sY = p.height / 14.0;
-    pillarGroups[p.kind % pillarArchetypes.length].push({
-      pos: [p.x, yBase, p.z],
-      rotY: p.rotY,
-      scale: [sXZ, sY, sXZ]
+    caveConfigs.push({
+      cx: baseX,
+      cz: baseZ,
+      floorY: surfaceHeight(baseX, baseZ),
+      fwdX,
+      fwdZ,
+      yaw
     });
   }
 
-  // Add stratified boulders along canyon edges for natural rock clutter
-  const boulderCount = Math.round(52 * lengthMult);
-  for (let b = 0; b < boulderCount; b++) {
-    const bz = endZ + rng() * spanZ;
-    const bx = (rng() - 0.5) * 145;
-    const dCor = sampleGrid(corridorGrid, bx, bz);
-    if (dCor > -1.0 && dCor < 14.0) {
-      const by = surfaceHeight(bx, bz) - 0.8;
-      const sc = 0.45 + rng() * 0.85;
-      pillarGroups[b % pillarArchetypes.length].push({
-        pos: [bx, by, bz],
-        rotY: rng() * Math.PI * 2,
-        scale: [sc * (0.9 + rng() * 0.5), sc * (0.4 + rng() * 0.55), sc * (0.9 + rng() * 0.5)]
+  // D) Giant Rock Formation 2.0 Sandstone Arches spanning across canyons!
+  const archSections = [1, 4, 8, 13, 18, 23, 27].filter((idx) => idx < waypoints.length - 1);
+  for (let ai = 0; ai < archSections.length; ai++) {
+    const idx = archSections[ai];
+    const wpA = waypoints[idx];
+    const wpB = waypoints[idx + 1];
+    const cx = (wpA.x + wpB.x) * 0.5;
+    const cz = (wpA.z + wpB.z) * 0.5;
+    const cy = surfaceHeight(cx, cz) - 0.8;
+    const yaw = Math.atan2(wpB.x - wpA.x, wpB.z - wpA.z);
+    const sc = 4.6 + rng() * 1.2;
+    pushInstance('sandstoneArch', cx, cy, cz, yaw, sc, sc, sc);
+
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+    for (const side of [-1, 1]) {
+      wallColliders.push({
+        x: cx + rightX * (side * sc * 5.2),
+        z: cz + rightZ * (side * sc * 5.2),
+        radius: sc * 1.4
       });
+    }
+
+    archConfigs.push({
+      cx,
+      cz,
+      floorY: surfaceHeight(cx, cz),
+      yaw,
+      scale: sc
+    });
+  }
+
+  // E) Scatter additional Rock Formation 2.0 Dike Fins, Fault Cliffs & Monoliths in outer pockets
+  const pocketKeys = ['cleavedBoulder', 'dikeFins', 'pedestalRock', 'hoodooIsland', 'faultCliff'];
+  const pocketAttempts = Math.round(240 * lengthMult * widthMult);
+  for (let i = 0; i < pocketAttempts; i++) {
+    const cz = endZ + rng() * spanZ;
+    const cx = (rng() - 0.5) * (halfW * 1.78);
+    const dCor = sampleGrid(corridorGrid, cx, cz);
+    if (dCor > 4.5) {
+      const cy = surfaceHeight(cx, cz) - 0.9;
+      const key = pocketKeys[Math.floor(rng() * pocketKeys.length)];
+      const sc = 2.6 + rng() * 2.4;
+      pushInstance(key, cx, cy, cz, rng() * Math.PI * 2, sc, sc * (0.85 + rng() * 0.5), sc);
+      if (dCor < 24.0) {
+        wallColliders.push({ x: cx, z: cz, radius: sc * 3.1 });
+      }
     }
   }
 
-  for (let k = 0; k < pillarArchetypes.length; k++) {
-    const items = pillarGroups[k];
-    if (!items.length) continue;
-    const im = new THREE.InstancedMesh(pillarArchetypes[k], rockMat, items.length);
+  // Build InstancedMeshes for all Rock Formation 2.0 archetypes
+  const dummy = new THREE.Object3D();
+  for (const [key, list] of Object.entries(buckets)) {
+    if (!list.length) continue;
+    const geo = rockLib[key];
+    const im = new THREE.InstancedMesh(geo, rockMat, list.length);
     im.castShadow = true;
     im.receiveShadow = true;
-    const dummy = new THREE.Object3D();
-    for (let idx = 0; idx < items.length; idx++) {
-      const it = items[idx];
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
       dummy.position.set(it.pos[0], it.pos[1], it.pos[2]);
-      dummy.rotation.set(0, it.rotY, 0);
+      dummy.rotation.set(0, it.yaw, 0);
       dummy.scale.set(it.scale[0], it.scale[1], it.scale[2]);
       dummy.updateMatrix();
-      im.setMatrixAt(idx, dummy.matrix);
+      im.setMatrixAt(i, dummy.matrix);
     }
     im.instanceMatrix.needsUpdate = true;
     group.add(im);
   }
 
   // =========================================================================
-  // 4. CORAL REEF ECOSYSTEM (Acropora Shelf Plates, Brain Mounds, Staghorns)
+  // 4. VEHICLE WALL / CAVE-PIER COLLISION & 5 WIDE-WORLD CAMERA PRESETS
   // =========================================================================
-  buildCoralReefs(group, sharedUniforms, {
-    rng, lengthMult, coralDensity, startZ, endZ, spanZ,
-    surfaceHeight, sampleGrid, corridorGrid, archConfigs, lanes, pillars
-  });
-
-  // =========================================================================
-  // 5. VEHICLE WALL/PILLAR COLLISION & CAMERA BOOKMARKS
-  // =========================================================================
-  function resolveWallCollision(x, z, radius = 1.4) {
+  function resolveWallCollision(x, z, radius = 1.45) {
     let outX = x;
     let outZ = z;
     let hitWall = false;
 
-    // Push back softly from weaving island rock pillars
-    for (let i = 0; i < pillars.length; i++) {
-      const p = pillars[i];
-      const dx = outX - p.x;
-      const dz = outZ - p.z;
-      const dist = Math.hypot(dx, dz);
-      const minDist = p.radius * 0.92 + radius;
-      if (dist < minDist && dist > 1e-4) {
+    for (let i = 0; i < wallColliders.length; i++) {
+      const c = wallColliders[i];
+      const dx = outX - c.x;
+      const dz = outZ - c.z;
+      const dist2 = dx * dx + dz * dz;
+      const minDist = c.radius + radius;
+      if (dist2 < minDist * minDist && dist2 > 1e-6) {
+        const dist = Math.sqrt(dist2);
         const push = (minDist - dist) / dist;
         outX += dx * push;
         outZ += dz * push;
@@ -516,14 +529,14 @@ export function buildMazeTerrainWorld(sharedUniforms, config = {}) {
       }
     }
 
-    // Keep inside canyon corridor walls using corridorGrid gradient!
+    // Soft basin outer boundary clamp
     const dCor = sampleGrid(corridorGrid, outX, outZ);
-    if (dCor > -0.6) {
-      const eps = 1.2;
+    if (dCor > 8.0) {
+      const eps = 1.8;
       const gx = sampleGrid(corridorGrid, outX + eps, outZ) - sampleGrid(corridorGrid, outX - eps, outZ);
       const gz = sampleGrid(corridorGrid, outX, outZ + eps) - sampleGrid(corridorGrid, outX, outZ - eps);
       const gLen = Math.hypot(gx, gz) || 1.0;
-      const pushMag = (dCor + 0.6) * 0.72;
+      const pushMag = (dCor - 8.0) * 0.65;
       outX -= (gx / gLen) * pushMag;
       outZ -= (gz / gLen) * pushMag;
       hitWall = true;
@@ -533,44 +546,54 @@ export function buildMazeTerrainWorld(sharedUniforms, config = {}) {
   }
 
   const midWp = waypoints[Math.floor(waypoints.length * 0.5)] || entrancePos;
-  const firstCave = caveConfigs[0] || midWp;
-  const firstArch = archConfigs[0] || midWp;
+  const firstCave = caveConfigs[0] || { cx: midWp.x, cz: midWp.z, floorY: midWp.y, fwdX: 0, fwdZ: -1 };
+  const firstArch = archConfigs[0] || { cx: waypoints[1].x, cz: waypoints[1].z, floorY: waypoints[1].y };
+  const secondArch = archConfigs[Math.min(2, archConfigs.length - 1)] || firstArch;
 
   const presets = [
     {
       name: '1 · Entrance',
-      pos: new THREE.Vector3(entrancePos.x + 1.5, entrancePos.y + 4.4, entrancePos.z + 20),
-      lookAt: new THREE.Vector3(waypoints[1].x, waypoints[1].y + 8.2, waypoints[1].z + 18)
+      pos: new THREE.Vector3(entrancePos.x + 2.0, entrancePos.y + 6.0, entrancePos.z + 24.0),
+      lookAt: new THREE.Vector3(waypoints[1].x, waypoints[1].y + 12.0, waypoints[1].z + 30.0)
     },
     {
-      name: '2 · Skylight Cave',
-      pos: new THREE.Vector3(firstCave.cx, firstCave.floorY + 3.2, firstCave.cz + 15.5),
-      lookAt: new THREE.Vector3(firstCave.cx + firstCave.skylightOffset * 0.35, firstCave.floorY + 5.6, firstCave.cz - 8)
+      name: '2 · Cave System',
+      pos: new THREE.Vector3(
+        firstCave.cx - firstCave.fwdX * 38.0,
+        firstCave.floorY + 5.2,
+        firstCave.cz - firstCave.fwdZ * 38.0
+      ),
+      lookAt: new THREE.Vector3(
+        firstCave.cx + firstCave.fwdX * 22.0,
+        firstCave.floorY + 6.5,
+        firstCave.cz + firstCave.fwdZ * 22.0
+      )
     },
     {
       name: '3 · Twin Arches',
-      pos: new THREE.Vector3(firstArch.cx - 3.0, firstArch.floorY + 4.0, firstArch.cz + 23),
-      lookAt: new THREE.Vector3(firstArch.cx + 1.0, firstArch.floorY + 7.2, firstArch.cz - 6)
+      pos: new THREE.Vector3(firstArch.cx - 8.0, firstArch.floorY + 7.5, firstArch.cz + 48.0),
+      lookAt: new THREE.Vector3(firstArch.cx + 2.0, firstArch.floorY + 11.0, firstArch.cz - 10.0)
     },
     {
-      name: '4 · Reef Canyon',
-      pos: new THREE.Vector3(midWp.x - 14, midWp.y + 15.5, midWp.z + 28),
-      lookAt: new THREE.Vector3(midWp.x + 3, midWp.y + 3.0, midWp.z - 26)
+      name: '4 · Wide Basin',
+      pos: new THREE.Vector3(midWp.x - 42.0, midWp.y + 30.0, midWp.z + 95.0),
+      lookAt: new THREE.Vector3(secondArch.cx, midWp.y + 5.0, midWp.z - 80.0)
     },
     {
-      name: '5 · Ocean Ceiling',
-      pos: new THREE.Vector3(entrancePos.x, entrancePos.y + 8.5, entrancePos.z + 12),
-      lookAt: new THREE.Vector3(entrancePos.x - 14.0, 24.5, entrancePos.z - 34)
+      name: '5 · Overhead Sea',
+      pos: new THREE.Vector3(entrancePos.x, entrancePos.y + 11.0, entrancePos.z + 10.0),
+      lookAt: new THREE.Vector3(entrancePos.x - 24.0, 38.0, entrancePos.z - 85.0)
     }
   ];
 
   return {
     group,
     seed,
+    totalLengthM: Math.round(spanZ),
+    totalWidthM: halfW * 2,
     entrancePos,
     exitPos,
     waypoints,
-    pillars,
     caveConfigs,
     archConfigs,
     surfaceHeight,
@@ -578,225 +601,4 @@ export function buildMazeTerrainWorld(sharedUniforms, config = {}) {
     resolveWallCollision,
     presets
   };
-}
-
-function buildCoralReefs(group, sharedUniforms, ctx) {
-  const { rng, lengthMult, coralDensity, surfaceHeight, sampleGrid, corridorGrid, archConfigs, lanes, pillars } = ctx;
-
-  // 1. Tabular Acropora Shelf Coral Geometry (disc plate with pale rim, Image #1 & #3)
-  const shelfGeo = new THREE.CylinderGeometry(1.5, 0.35, 0.22, 18, 2);
-  const sPos = shelfGeo.attributes.position;
-  const sCol = new Float32Array(sPos.count * 3);
-  const cShelfInner = new THREE.Color(0x6b5a34);
-  const cShelfRim = new THREE.Color(0xd7f4ec);
-  for (let i = 0; i < sPos.count; i++) {
-    const x = sPos.getX(i), y = sPos.getY(i), z = sPos.getZ(i);
-    const r = Math.hypot(x, z);
-    const wave = Math.sin(Math.atan2(z, x) * 5.0) * 0.14;
-    sPos.setX(i, x * (1.0 + wave));
-    sPos.setZ(i, z * (1.0 + wave));
-    if (y > 0) sPos.setY(i, y + Math.sin(r * 2.2) * 0.06);
-    const rimT = smoothstep(0.65, 1.45, r);
-    const c = cShelfInner.clone().lerp(cShelfRim, rimT);
-    sCol[i * 3] = c.r; sCol[i * 3 + 1] = c.g; sCol[i * 3 + 2] = c.b;
-  }
-  shelfGeo.setAttribute('color', new THREE.BufferAttribute(sCol, 3));
-  shelfGeo.computeVertexNormals();
-
-  // 2. Bulbous Brain / Anemone Mound Geometry (Image #1 bottom-left)
-  const brainGeo = new THREE.IcosahedronGeometry(1.0, 2);
-  const bPos = brainGeo.attributes.position;
-  const bCol = new Float32Array(bPos.count * 3);
-  const cBrainLo = new THREE.Color(0x6a3418);
-  const cBrainHi = new THREE.Color(0xe6be68);
-  for (let i = 0; i < bPos.count; i++) {
-    let x = bPos.getX(i), y = bPos.getY(i), z = bPos.getZ(i);
-    const ridge = Math.sin(x * 7.5 + y * 5.0) * Math.cos(z * 7.5) * 0.12;
-    const sc = 1.0 + ridge;
-    if (y < 0) y *= 0.45;
-    bPos.setXYZ(i, x * sc, y * sc * 0.78, z * sc);
-    const hT = clamp(y * 0.8 + 0.35 + ridge * 2.0, 0, 1);
-    const c = cBrainLo.clone().lerp(cBrainHi, hT);
-    bCol[i * 3] = c.r; bCol[i * 3 + 1] = c.g; bCol[i * 3 + 2] = c.b;
-  }
-  brainGeo.setAttribute('color', new THREE.BufferAttribute(bCol, 3));
-  brainGeo.computeVertexNormals();
-
-  // 3. Branching Staghorn Coral Cluster (vivid pink/magenta/coral antlers, Image #1 & #5)
-  const stagGeos = [];
-  const branchMat = new THREE.Matrix4();
-  const cStagBase = new THREE.Color(0xa82248);
-  const cStagTip = new THREE.Color(0xff7ba8);
-  for (let b = 0; b < 5; b++) {
-    const g = new THREE.ConeGeometry(0.18, 1.65 + (b % 2) * 0.45, 7, 3);
-    g.translate(0, 0.82, 0);
-    const ang = (b / 5) * Math.PI * 2;
-    const tilt = b === 0 ? 0.08 : 0.48;
-    branchMat.makeRotationFromEuler(new THREE.Euler(Math.sin(ang) * tilt, 0, Math.cos(ang) * tilt));
-    g.applyMatrix4(branchMat);
-    const gp = g.attributes.position;
-    const gc = new Float32Array(gp.count * 3);
-    for (let i = 0; i < gp.count; i++) {
-      const t = clamp(gp.getY(i) / 1.75, 0, 1);
-      const col = cStagBase.clone().lerp(cStagTip, t);
-      gc[i * 3] = col.r; gc[i * 3 + 1] = col.g; gc[i * 3 + 2] = col.b;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(gc, 3));
-    stagGeos.push(g);
-  }
-  const mergedStag = mergeSimpleGeometries(stagGeos);
-
-  const shelfMat = createCoralReefMaterial(sharedUniforms, { roughness: 0.56, emissiveGlow: 0.24 });
-  const brainMat = createCoralReefMaterial(sharedUniforms, { roughness: 0.64, emissiveGlow: 0.20 });
-  const stagMat = createCoralReefMaterial(sharedUniforms, { roughness: 0.50, emissiveGlow: 0.34 });
-
-  const shelfMatrices = [];
-  const shelfColors = [];
-  const brainMatrices = [];
-  const stagMatrices = [];
-  const stagColors = [];
-
-  const dummy = new THREE.Object3D();
-
-  function placeCoralAt(cx, cz, forceShelfBias = 0) {
-    const cy = surfaceHeight(cx, cz);
-    if (cy > 14.0) return;
-    const kind = rng() - forceShelfBias * 0.2;
-    if (kind < 0.40) {
-      const sc = 1.05 + rng() * 1.65;
-      dummy.position.set(cx, cy + 0.42 + rng() * 0.85, cz);
-      dummy.rotation.set((rng() - 0.5) * 0.22, rng() * Math.PI * 2, (rng() - 0.5) * 0.22);
-      dummy.scale.set(sc, sc * (0.75 + rng() * 0.45), sc);
-      dummy.updateMatrix();
-      shelfMatrices.push(dummy.matrix.clone());
-      const tint = rng() < 0.42 ? new THREE.Color(0xff84a8) : (rng() < 0.5 ? new THREE.Color(0x98f2d8) : new THREE.Color(0xf6be8c));
-      shelfColors.push(tint);
-    } else if (kind < 0.72) {
-      const sc = 0.95 + rng() * 1.45;
-      dummy.position.set(cx, cy + 0.15, cz);
-      dummy.rotation.set((rng() - 0.5) * 0.24, rng() * Math.PI * 2, (rng() - 0.5) * 0.24);
-      dummy.scale.set(sc * (0.9 + rng() * 0.35), sc * 0.85, sc * (0.9 + rng() * 0.35));
-      dummy.updateMatrix();
-      brainMatrices.push(dummy.matrix.clone());
-    } else {
-      const sc = 1.05 + rng() * 1.55;
-      dummy.position.set(cx, cy - 0.06, cz);
-      dummy.rotation.set((rng() - 0.5) * 0.2, rng() * Math.PI * 2, (rng() - 0.5) * 0.2);
-      dummy.scale.set(sc, sc * (0.9 + rng() * 0.5), sc);
-      dummy.updateMatrix();
-      stagMatrices.push(dummy.matrix.clone());
-      const stCol = rng() < 0.48 ? new THREE.Color(0xff6b9e) : (rng() < 0.5 ? new THREE.Color(0xff8448) : new THREE.Color(0x46e6cc));
-      stagColors.push(stCol);
-    }
-  }
-
-  // Place dense reef gardens directly along every maze corridor flank!
-  const perLane = Math.round(18 * coralDensity);
-  for (let li = 0; li < lanes.length; li++) {
-    const ln = lanes[li];
-    const dx = ln.bx - ln.ax;
-    const dz = ln.bz - ln.az;
-    const len = Math.hypot(dx, dz) || 1;
-    const nx = -dz / len;
-    const nz = dx / len;
-    for (let k = 0; k < perLane; k++) {
-      const t = rng();
-      const side = rng() < 0.5 ? 1 : -1;
-      const offset = side * (ln.radius * (0.68 + rng() * 0.68));
-      const cx = ln.ax + dx * t + nx * offset;
-      const cz = ln.az + dz * t + nz * offset;
-      const dCor = sampleGrid(corridorGrid, cx, cz);
-      if (dCor > -1.8 && dCor < 9.5) {
-        placeCoralAt(cx, cz, 0.1);
-      }
-    }
-  }
-
-  // Ring every karst rock island pillar with vibrant reef colonies!
-  for (let pi = 0; pi < pillars.length; pi++) {
-    const p = pillars[pi];
-    const ringCount = Math.round(9 * coralDensity * lengthMult * 0.75);
-    for (let k = 0; k < ringCount; k++) {
-      const ang = (k / ringCount) * Math.PI * 2 + rng() * 0.4;
-      const r = p.radius * (0.95 + rng() * 0.55);
-      placeCoralAt(p.x + Math.cos(ang) * r, p.z + Math.sin(ang) * r, 0.15);
-    }
-  }
-
-  // Hang salmon-pink coral shelves under the arches (Image #3!)
-  for (let a = 0; a < archConfigs.length; a++) {
-    const ar = archConfigs[a];
-    for (let k = 0; k < 14; k++) {
-      const ang = (k / 13 - 0.5) * 2.1;
-      const ax = ar.cx + Math.sin(ang) * ar.span * 0.56;
-      const ay = ar.floorY + 5.2 + Math.cos(ang) * 5.2;
-      const az = ar.cz + (rng() - 0.5) * 4.5;
-      dummy.position.set(ax, ay, az);
-      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-      const sc = 1.05 + rng() * 1.1;
-      dummy.scale.set(sc, sc * 0.78, sc);
-      dummy.updateMatrix();
-      shelfMatrices.push(dummy.matrix.clone());
-      shelfColors.push(new THREE.Color(0xff7898));
-    }
-  }
-
-  addInstancedCoral(group, shelfGeo, shelfMat, shelfMatrices, shelfColors);
-  addInstancedCoral(group, brainGeo, brainMat, brainMatrices, null);
-  addInstancedCoral(group, mergedStag, stagMat, stagMatrices, stagColors);
-}
-
-function addInstancedCoral(group, geo, mat, matrices, colors) {
-  if (!matrices.length) return;
-  const im = new THREE.InstancedMesh(geo, mat, matrices.length);
-  im.castShadow = true;
-  im.receiveShadow = true;
-  for (let i = 0; i < matrices.length; i++) {
-    im.setMatrixAt(i, matrices[i]);
-    if (colors) im.setColorAt(i, colors[i]);
-  }
-  im.instanceMatrix.needsUpdate = true;
-  if (colors && im.instanceColor) im.instanceColor.needsUpdate = true;
-  group.add(im);
-}
-
-function mergeSimpleGeometries(geos) {
-  let totalVerts = 0;
-  let totalIdx = 0;
-  for (const g of geos) {
-    totalVerts += g.attributes.position.count;
-    totalIdx += g.index ? g.index.count : g.attributes.position.count;
-  }
-  const pos = new Float32Array(totalVerts * 3);
-  const nrm = new Float32Array(totalVerts * 3);
-  const col = new Float32Array(totalVerts * 3);
-  const idx = new Uint32Array(totalIdx);
-
-  let vOff = 0;
-  let iOff = 0;
-  for (const g of geos) {
-    const gp = g.attributes.position;
-    const gn = g.attributes.normal;
-    const gc = g.attributes.color;
-    pos.set(gp.array, vOff * 3);
-    if (gn) nrm.set(gn.array, vOff * 3);
-    if (gc) col.set(gc.array, vOff * 3);
-    if (g.index) {
-      const gi = g.index.array;
-      for (let k = 0; k < gi.length; k++) idx[iOff + k] = gi[k] + vOff;
-      iOff += gi.length;
-    } else {
-      for (let k = 0; k < gp.count; k++) idx[iOff + k] = k + vOff;
-      iOff += gp.count;
-    }
-    vOff += gp.count;
-  }
-
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  out.setIndex(new THREE.BufferAttribute(idx, 1));
-  out.computeVertexNormals();
-  return out;
 }

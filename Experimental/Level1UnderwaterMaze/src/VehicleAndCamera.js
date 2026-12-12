@@ -54,10 +54,10 @@ export class IntegratorVehicle {
     const behind = this.world.surfaceAt(this.x - fwd.x * 2.2, this.z - fwd.z * 2.2, this.y);
     const slope = (ahead - behind) / 4.4;
 
-    const accel = 15.0 * (this.grounded ? Math.max(0.28, 1 - Math.max(0, slope) * 1.15) : 0.15);
-    const brake = 26.0;
-    const maxF = 32.0;
-    const maxR = 10.0;
+    const accel = 18.0 * (this.grounded ? Math.max(0.28, 1 - Math.max(0, slope) * 1.15) : 0.15);
+    const brake = 30.0;
+    const maxF = 44.0;
+    const maxR = 12.0;
 
     if (input.throttle > 0) vF += accel * input.throttle * dt * (vF < 0 ? 2.2 : 1.0);
     if (input.brake > 0) {
@@ -245,8 +245,8 @@ function buildIntegratorCarMesh() {
 export function createUnrealAndVehicleController(camera, domElement, vehicle, world, onStateChange) {
   let activeWorld = world;
   let mode = 'fly'; // 'fly' | 'drive'
-  let flySpeedMult = 1.4;
-  let chaseDistance = 9.2;
+  let flySpeedMult = 2.8;
+  let chaseDistance = 10.5;
   let chaseYawOffset = 0;
   let chasePitchOffset = 0.24;
 
@@ -381,9 +381,9 @@ export function createUnrealAndVehicleController(camera, domElement, vehicle, wo
   function onWheel(e) {
     e.preventDefault();
     if (mode === 'fly') {
-      flySpeedMult = THREE.MathUtils.clamp(flySpeedMult * Math.exp(-e.deltaY * 0.0009), 0.2, 8.0);
+      flySpeedMult = THREE.MathUtils.clamp(flySpeedMult * Math.exp(-e.deltaY * 0.0009), 0.4, 20.0);
     } else {
-      chaseDistance = THREE.MathUtils.clamp(chaseDistance * Math.exp(e.deltaY * 0.0008), 5.0, 22.0);
+      chaseDistance = THREE.MathUtils.clamp(chaseDistance * Math.exp(e.deltaY * 0.0008), 5.0, 26.0);
     }
     notify();
   }
@@ -421,7 +421,7 @@ export function createUnrealAndVehicleController(camera, domElement, vehicle, wo
       if (keyState.q || keyState.c) move.y -= 1.0;
 
       if (move.lengthSq() > 1e-6) move.normalize();
-      const speed = 22.0 * flySpeedMult * (keyState.shift ? 2.8 : 1.0);
+      const speed = 32.0 * flySpeedMult * (keyState.shift ? 2.8 : 1.0);
       flyVelocity.lerp(move.multiplyScalar(speed), Math.min(1.0, clampedDt * 12.0));
       camera.position.addScaledVector(flyVelocity, clampedDt);
 
@@ -467,8 +467,8 @@ export function createUnrealAndVehicleController(camera, domElement, vehicle, wo
     update,
     setMode,
     getMode: () => mode,
-    setFlySpeedMult(v) { flySpeedMult = THREE.MathUtils.clamp(v, 0.2, 8.0); notify(); },
-    setChaseDistance(v) { chaseDistance = THREE.MathUtils.clamp(v, 5.0, 22.0); notify(); },
+    setFlySpeedMult(v) { flySpeedMult = THREE.MathUtils.clamp(v, 0.4, 20.0); notify(); },
+    setChaseDistance(v) { chaseDistance = THREE.MathUtils.clamp(v, 5.0, 26.0); notify(); },
     getFlySpeedMult: () => flySpeedMult,
     getChaseDistance: () => chaseDistance,
     applyPreset,

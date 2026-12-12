@@ -24,19 +24,19 @@ Renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 Renderer.toneMapping = THREE.NoToneMapping; // Handled in PostGodrays ACES pass
 
 const Scene = new THREE.Scene();
-const Camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.35, 1600);
+const Camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.45, 3600);
 
-// Shared shader uniforms across terrain, Rock Formation 2.0 caves/arches, corals, overhead sea, and godrays
+// Shared shader uniforms across flat seabed, Rock Formation 2.0 caves/arches, overhead sea, and godrays
 const SharedUniforms = {
   uTime: { value: 0 },
   uSunDir: { value: new THREE.Vector3(0.32, 0.72, -0.61).normalize() },
   uSunColor: { value: new THREE.Vector3(1.18, 1.12, 0.98) },
-  uSurfaceY: { value: 24.0 },
+  uSurfaceY: { value: 38.0 },
   uSwellSpeed: { value: 1.0 },
   uCausticIntensity: { value: 1.35 },
   uCausticScale: { value: 1.0 },
-  uHazeStrength: { value: 0.65 },
-  uStrataContrast: { value: 1.15 },
+  uHazeStrength: { value: 0.60 },
+  uStrataContrast: { value: 1.0 },
   uHeadlightPosL: { value: new THREE.Vector3(0, 1, 0) },
   uHeadlightPosR: { value: new THREE.Vector3(0, 1, 0) },
   uHeadlightDir: { value: new THREE.Vector3(0, -0.1, -1) },
@@ -48,8 +48,8 @@ const SunLight = new THREE.DirectionalLight(0xfff1d6, 1.45);
 SunLight.castShadow = true;
 SunLight.shadow.mapSize.set(IsSoftwareGl ? 1024 : 2048, IsSoftwareGl ? 1024 : 2048);
 SunLight.shadow.camera.near = 2;
-SunLight.shadow.camera.far = 220;
-const ShadowHalf = 82;
+SunLight.shadow.camera.far = 300;
+const ShadowHalf = 115;
 SunLight.shadow.camera.left = -ShadowHalf;
 SunLight.shadow.camera.right = ShadowHalf;
 SunLight.shadow.camera.top = ShadowHalf;
@@ -58,22 +58,23 @@ SunLight.shadow.bias = -0.0005;
 Scene.add(SunLight);
 Scene.add(SunLight.target);
 
-const HemiLight = new THREE.HemisphereLight(0x46b8d4, 0x221b14, 0.52);
+const HemiLight = new THREE.HemisphereLight(0x46b8d4, 0x221b14, 0.54);
 Scene.add(HemiLight);
 
 // Overhead water ceiling & inverted dome
 const OceanEnv = createInvertedOceanEnv(SharedUniforms);
 Scene.add(OceanEnv);
 
-// Build initial Level 1 Maze World
+// Build initial Level 1 Maze World (10x scale: ~3.3 km x 290 m using Rock Formation 2.0)
 let MazeConfig = {
   seed: 4107,
-  lengthMult: 1.4,
-  corridorWidth: 13.5,
-  coralDensity: 1.1
+  lengthMult: 1.0,
+  widthMult: 1.0,
+  corridorWidth: 22.0
 };
 let World = buildMazeTerrainWorld(SharedUniforms, MazeConfig);
 Scene.add(World.group);
+document.getElementById('maze-seed-badge').textContent = `SEED ${MazeConfig.seed} · ${(World.totalLengthM / 1000).toFixed(1)}×${World.totalWidthM}m`;
 
 // Controlled Integrator Vehicle + Unreal WASD Camera
 const Vehicle = new IntegratorVehicle(Scene, World, SharedUniforms);
@@ -215,14 +216,14 @@ BindSlider('rng-haze', 'val-haze', (v) => v.toFixed(2), (v) => {
 BindSlider('rng-strata', 'val-strata', (v) => v.toFixed(2), (v) => {
   SharedUniforms.uStrataContrast.value = v;
 });
-BindSlider('rng-maze-len', 'val-maze-len', (v) => `${v.toFixed(1)}×`, (v) => {
+BindSlider('rng-maze-len', 'val-maze-len', (v) => `${v.toFixed(2)}×`, (v) => {
   MazeConfig.lengthMult = v;
 });
-BindSlider('rng-lane-width', 'val-lane-width', (v) => `${v.toFixed(1)} m`, (v) => {
-  MazeConfig.corridorWidth = v;
+BindSlider('rng-maze-width', 'val-maze-width', (v) => `${v.toFixed(2)}×`, (v) => {
+  MazeConfig.widthMult = v;
 });
-BindSlider('rng-coral-dens', 'val-coral-dens', (v) => `${v.toFixed(1)}×`, (v) => {
-  MazeConfig.coralDensity = v;
+BindSlider('rng-lane-width', 'val-lane-width', (v) => `${v.toFixed(0)} m`, (v) => {
+  MazeConfig.corridorWidth = v;
 });
 BindSlider('rng-fly-speed', 'val-fly-speed', (v) => `${v.toFixed(1)}×`, (v) => {
   Controller.setFlySpeedMult(v);
@@ -233,10 +234,10 @@ BindSlider('rng-chase-dist', 'val-chase-dist', (v) => `${v.toFixed(1)} m`, (v) =
 
 function RegenerateMaze() {
   MazeConfig.seed = Number(document.getElementById('inp-seed').value) || 4107;
-  document.getElementById('maze-seed-badge').textContent = `SEED ${MazeConfig.seed}`;
   Scene.remove(World.group);
   World = buildMazeTerrainWorld(SharedUniforms, MazeConfig);
   Scene.add(World.group);
+  document.getElementById('maze-seed-badge').textContent = `SEED ${MazeConfig.seed} · ${(World.totalLengthM / 1000).toFixed(1)}×${World.totalWidthM}m`;
   Vehicle.setWorld(World, true);
   Controller.setWorld(World);
   RebuildPresetButtons();
@@ -257,6 +258,8 @@ function HandleResize() {
 window.addEventListener('resize', HandleResize);
 HandleResize();
 
+let AutoTick = true;
+
 // Expose state for validation & inspection
 window.Level1UnderwaterMaze = {
   Scene,
@@ -267,6 +270,7 @@ window.Level1UnderwaterMaze = {
   Post,
   ToggleSliders,
   RegenerateMaze,
+  setAutoTick(v) { AutoTick = Boolean(v); },
   getWorld: () => World,
   stepAndRender(dt = 0.016) {
     SharedUniforms.uTime.value += dt;
@@ -281,21 +285,23 @@ function Tick(now) {
   const dt = Math.min(0.05, Math.max(0.001, (now - LastT) * 0.001));
   LastT = now;
 
-  SharedUniforms.uTime.value += dt;
-  Controller.update(dt);
-  UpdateShadowCameraFollow();
-  Post.render();
+  if (AutoTick) {
+    SharedUniforms.uTime.value += dt;
+    Controller.update(dt);
+    UpdateShadowCameraFollow();
+    Post.render();
 
-  if (Controller.getMode() === 'drive') {
-    document.getElementById('hud-speed').textContent = `${Math.abs(Vehicle.speed * 3.6).toFixed(0)} km/h`;
-    document.getElementById('hud-pos').textContent = `${Vehicle.x.toFixed(0)}, ${Vehicle.y.toFixed(1)}, ${Vehicle.z.toFixed(0)}`;
-  } else {
-    document.getElementById('hud-speed').textContent = `${Controller.getFlySpeedMult().toFixed(1)}×`;
-    document.getElementById('hud-pos').textContent = `${Camera.position.x.toFixed(0)}, ${Camera.position.y.toFixed(1)}, ${Camera.position.z.toFixed(0)}`;
+    if (Controller.getMode() === 'drive') {
+      document.getElementById('hud-speed').textContent = `${Math.abs(Vehicle.speed * 3.6).toFixed(0)} km/h`;
+      document.getElementById('hud-pos').textContent = `${Vehicle.x.toFixed(0)}, ${Vehicle.y.toFixed(1)}, ${Vehicle.z.toFixed(0)}`;
+    } else {
+      document.getElementById('hud-speed').textContent = `${Controller.getFlySpeedMult().toFixed(1)}×`;
+      document.getElementById('hud-pos').textContent = `${Camera.position.x.toFixed(0)}, ${Camera.position.y.toFixed(1)}, ${Camera.position.z.toFixed(0)}`;
+    }
   }
 
   if (IsSoftwareGl) {
-    setTimeout(() => requestAnimationFrame(Tick), 24);
+    setTimeout(() => requestAnimationFrame(Tick), 65);
   } else {
     requestAnimationFrame(Tick);
   }

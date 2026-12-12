@@ -1,7 +1,7 @@
 import * as THREE from '../CityBlockStudio/Vendor/three.module.min.js';
 import { OrbitControls } from '../CityBlockStudio/Vendor/OrbitControls.js';
-import { buildActiveAeroHypercar } from './ActiveAeroHypercar.js?v=20261210b';
-import { buildActiveAeroWindTunnel } from './ActiveAeroWindTunnel.js?v=20261210b';
+import { buildActiveAeroHypercar } from './ActiveAeroHypercar.js?v=20261210c';
+import { buildActiveAeroWindTunnel } from './ActiveAeroWindTunnel.js?v=20261210c';
 
 const canvas = document.getElementById('viewport');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });

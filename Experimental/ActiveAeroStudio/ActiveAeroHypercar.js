@@ -77,9 +77,9 @@ function createAirfoilGeometry(span, chord, thickness, camber = 0.03) {
     bevelSize: 0.008,
     bevelSegments: 2
   });
-  // Orient so span is along X [-span/2..+span/2], chord along Z [+chord/2 leading .. -chord/2 trailing], thickness along Y
+  // Orient so span is along X [-span/2..+span/2], chord along Z [+chord/2 rounded leading edge .. -chord/2 sharp trailing edge], thickness along Y
   geo.translate(0, 0, -span * 0.5);
-  geo.rotateY(Math.PI * 0.5);
+  geo.rotateY(-Math.PI * 0.5);
   geo.computeVertexNormals();
   return geo;
 }
@@ -505,14 +505,17 @@ export function buildActiveAeroHypercar() {
     mats.taillight.emissiveIntensity = 1.4 + brake * 3.8;
 
     // --- APPLY PURE X-AXIS ROTATION ONLY TO HYDRAULIC REAR SPOILER ---
-    // (Zero position change, zero Z-roll tilt, zero Y-yaw!)
+    // Positive +X rotation in Three.js right-handed space (+Z forward, +Y up):
+    //   y' = y*cos(θ) - z*sin(θ)
+    //   => Trailing edge (z < 0) tilts UP (+Y), Leading edge (z > 0) dips DOWN (-Y)
+    //   => Oncoming wind (+Z -> -Z) slams into the TOP face for true Downforce & Airbrake Drag!
     const deg = THREE.MathUtils.DEG2RAD;
     rearWingCarrier.rotation.set(0, 0, 0);
-    rearWingPitchPivot.rotation.set(-aero.wingPitch * deg, 0, 0);
-    rearFlapL.rotation.set(-aero.flapPitchL * deg, 0, 0);
-    rearFlapR.rotation.set(-aero.flapPitchR * deg, 0, 0);
+    rearWingPitchPivot.rotation.set(aero.wingPitch * deg, 0, 0);
+    rearFlapL.rotation.set(aero.flapPitchL * deg, 0, 0);
+    rearFlapR.rotation.set(aero.flapPitchR * deg, 0, 0);
 
-    // Update Rear Wing Dual Hydraulic Pitch Actuators!
+    // Update Rear Wing Dual Hydraulic Pitch Actuators (extend UPWARD as trailing edge pitches UP!)
     chassis.updateMatrixWorld(true);
     const invChassis = new THREE.Matrix4().copy(chassis.matrixWorld).invert();
     const toChassis = (obj, lx, ly, lz) => new THREE.Vector3(lx, ly, lz).applyMatrix4(obj.matrixWorld).applyMatrix4(invChassis);
@@ -521,11 +524,11 @@ export function buildActiveAeroHypercar() {
     rearPitchHydR.connect(new THREE.Vector3( 0.58, 0.78, -2.18), toChassis(rearWingPitchPivot,  0.58, -0.02, -0.17));
 
     // --- APPLY PURE X-AXIS ROTATION ONLY TO ALL 4 VARIABLE FRONT CANARDS ---
-    // (Zero Y-sweep, zero Z-tilt — rotates strictly along wheel rotation direction!)
+    // Positive +X rotation: front edge (+Z) dips LOW, rear edge (-Z) pitches HIGH to scoop air UP and press nose DOWN!
     for (const c of Object.values(canards)) {
       const isLeft = c.side < 0;
       const pDeg = isLeft ? aero.canardPitchL : aero.canardPitchR;
-      c.pitchPivot.rotation.set(-pDeg * deg, 0, 0);
+      c.pitchPivot.rotation.set(pDeg * deg, 0, 0);
       c.baseMount.updateMatrixWorld(true);
       const anchorBody = new THREE.Vector3(c.side * 0.96, c.yPos - 0.06, c.zPos - 0.16);
       const anchorBlade = toChassis(c.pitchPivot, c.side * 0.11, -0.01, -0.09);
@@ -533,8 +536,9 @@ export function buildActiveAeroHypercar() {
     }
 
     // --- APPLY PURE X-AXIS ROTATION ONLY TO FRONT HOOD ACTIVE FLAPS ---
-    frontFlapL.rotation.set(-aero.frontFlapL * deg, 0, 0);
-    frontFlapR.rotation.set(-aero.frontFlapR * deg, 0, 0);
+    // Positive +X rotation: rear edge of hood flap (z = -0.34) lifts UP into oncoming air!
+    frontFlapL.rotation.set(aero.frontFlapL * deg, 0, 0);
+    frontFlapR.rotation.set(aero.frontFlapR * deg, 0, 0);
     frontFlapL.updateMatrixWorld(true);
     frontFlapR.updateMatrixWorld(true);
     frontFlapHydL.connect(new THREE.Vector3(-0.46, 0.44, 1.56), toChassis(frontFlapL, 0, -0.01, -0.22));

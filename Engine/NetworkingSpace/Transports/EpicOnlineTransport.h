@@ -97,6 +97,15 @@ struct EpicLobbySearchEntry
     bool        AllowJoinInProgress   = true;
 };
 
+struct EpicLinkedIdentitySummary
+{
+    std::string CanonicalAccountId {}; // [-] - Cloudflare canonical account ID (acct_...)
+    std::string XsollaUserId       {}; // [-] - Xsolla / Google OAuth user ID
+    std::string EpicAccountId      {}; // [-] - Epic Account Services ID
+    bool        GoogleLinked       = false;
+    bool        EpicLinked         = false;
+};
+
 //------------------------------------------------------------------------------------------------------------------------
 //                                                        CLASSES
 //------------------------------------------------------------------------------------------------------------------------
@@ -119,10 +128,18 @@ public:
     [[nodiscard]] bool                              BeginEpicAuthentication() noexcept;
     [[nodiscard]] bool                              BeginEpicAccountPortalLogin() noexcept;
     [[nodiscard]] bool                              BeginEpicExchangeCodeLogin(std::string_view OneTimeExchangeCode);
+    [[nodiscard]] bool                              BeginOpenIdConnectLogin(std::string_view ExternalOidcJwtToken, std::string_view ExternalUserId, std::string_view DisplayName);
+    [[nodiscard]] bool                              LinkExternalOidcIdentity(std::string_view ExternalOidcJwtToken, std::string_view ExternalUserId);
     [[nodiscard]] bool                              ResolveProductUserConsent(bool CreateNewProductUser) noexcept;
     [[nodiscard]] bool                              RevokePersistentAuthentication() noexcept;
     [[nodiscard]] bool                              RefreshSignedInProfileReading() noexcept;
     void                                            SignOut() noexcept;
+
+    // Dual cloud backup via EOS Player Data Storage (`AutoSpace.UserProfile`)
+    [[nodiscard]] bool                              WritePlayerProfileBytes(std::string_view FileSlotName, std::span<const std::byte> ProfileBytes);
+    [[nodiscard]] bool                              ReadPlayerProfileBytes(std::string_view FileSlotName, std::vector<std::byte>& OutProfileBytes) const;
+    void                                            SetCanonicalAccountId(std::string_view CanonicalId) { LinkedIdentity.CanonicalAccountId = std::string(CanonicalId); }
+    [[nodiscard]] const EpicLinkedIdentitySummary& InspectLinkedIdentity() const noexcept { return LinkedIdentity; }
 
     [[nodiscard]] EpicIdentityPhase                 QueryIdentityPhase() const noexcept { return IdentityPhase; }
     [[nodiscard]] EpicLoginCredentialMethod         QueryConfiguredLoginMethod() const noexcept { return Credentials.LoginMethod; }
@@ -182,6 +199,7 @@ private:
     std::unique_ptr<SdkRuntimeInstance> Sdk                      {};
     EpicSessionCredentials              Credentials              {};
     EpicSignedInProfileReading          SignedInProfile          {};
+    EpicLinkedIdentitySummary           LinkedIdentity           {};
     LoopbackPacketSwitch*               SimulatedBridge          = nullptr;
     uint32_t                            LocalEndpoint            = 1u;
     EpicIdentityPhase                   IdentityPhase            = EpicIdentityPhase::Unconfigured;
@@ -191,6 +209,8 @@ private:
     std::string                         ActiveSessionName        {};
     std::string                         RedactedDiagnostic       {"eos=unconfigured"};
     std::vector<EpicLobbySearchEntry>   SessionSearchResults     {};
+    std::vector<std::byte>              SimulatedProfileSlotBytes{};
+    std::string                         SimulatedProfileSlotName {};
     uint32_t                            SessionSearchResultCount = 0u;
     bool                                CredentialsValid         = false;
     bool                                ChannelOpen              = false;

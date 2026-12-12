@@ -862,6 +862,20 @@ void VehicleCockpitInstrumentation::SynchronizeOnlineNetworking(
         {
             (void)Networking->BeginEpicAccountPortalLogin();
         }
+        else if (Method == 4)
+        {
+            // Xsolla Google OAuth JWT supplied by Launcher or local session env
+            const char* XsollaJwt = std::getenv("FRONTIER_XSOLLA_JWT");
+            const char* XsollaUid = std::getenv("FRONTIER_XSOLLA_UID");
+            if (XsollaJwt != nullptr && XsollaUid != nullptr)
+            {
+                (void)Networking->BeginXsollaGoogleLogin(XsollaJwt, XsollaUid, Onl.PlayerName);
+            }
+            else
+            {
+                Onl.StatusText = "Xsolla Google Login ready — sign in via Launcher or set FRONTIER_XSOLLA_JWT";
+            }
+        }
         else
         {
             (void)Networking->BeginEpicAuthentication();
@@ -946,8 +960,64 @@ void VehicleCockpitInstrumentation::SynchronizeOnlineNetworking(
         (void)Networking->ConnectPhotonAfterEpicLogin();
         InteractiveDirty_ = true;
     }
+    if (Onl.PendingLinkSecondary)
+    {
+        Onl.PendingLinkSecondary = false;
+        const char* XsollaJwt = std::getenv("FRONTIER_XSOLLA_JWT");
+        const char* XsollaUid = std::getenv("FRONTIER_XSOLLA_UID");
+        if (!Onl.GoogleLinked && XsollaJwt != nullptr && XsollaUid != nullptr)
+        {
+            (void)Networking->LinkXsollaGoogleIdentity(XsollaJwt, XsollaUid);
+        }
+        else if (!Onl.EpicLinked)
+        {
+            (void)Networking->BeginEpicAccountPortalLogin();
+        }
+        InteractiveDirty_ = true;
+    }
+    if (Onl.PendingSyncProfile)
+    {
+        Onl.PendingSyncProfile = false;
+        auto& Os = HmiEncoder_.MutableFrontierOsState();
+        Frontier::Codecs::UserProfileDocument ProfileDoc{};
+        ProfileDoc.Revision             = ++Os.Online.ProfileRevision;
+        ProfileDoc.CanonicalAccountId   = Os.Online.CanonicalAccountId;
+        ProfileDoc.DisplayName          = Os.Online.PlayerName;
+        ProfileDoc.EpicProductUserId    = Os.Online.ProductUserId;
+        ProfileDoc.XsollaUserId         = Epic.InspectLinkedIdentity().XsollaUserId;
+        ProfileDoc.EpicAccountId        = Epic.InspectLinkedIdentity().EpicAccountId;
+        ProfileDoc.CreditsBalance       = Os.CreditsBalance;
+        ProfileDoc.EpiccoinBalance      = Os.EpiccoinBalance;
+        ProfileDoc.PigmentBalance       = Os.PigmentBalance;
+        ProfileDoc.VoltcoinBalance      = Os.VoltcoinBalance;
+        ProfileDoc.OwnedClustersMask    = Os.OwnedClusterMask;
+        ProfileDoc.EquippedClusterIndex = Os.SelectedClusterIdx;
+        ProfileDoc.InstalledAppsMask    = Os.InstalledAppsMask;
+        ProfileDoc.ThemeName            = (Os.Settings.Theme == Frontier::Components::Instrumentation::FrontierOs::ThemeId::Day) ? "Day"
+                                            : ((Os.Settings.Theme == Frontier::Components::Instrumentation::FrontierOs::ThemeId::Black) ? "Black" : "Graphite");
+        ProfileDoc.Clock24Hour          = Os.Settings.Clock24h;
+        ProfileDoc.MphUnits             = Os.Settings.MphUnits;
+        ProfileDoc.Brightness           = Os.Settings.Brightness;
+        ProfileDoc.MasterVolume         = Os.Settings.MasterVolume;
+        ProfileDoc.HeadsUpEnabled       = Os.Settings.HeadsUpEnabled;
+        ProfileDoc.Drivetrain           = Os.Tune.DrivetrainLayout;
+        ProfileDoc.TireCompound         = Os.Tune.TireCompound;
+        ProfileDoc.ManualGearbox        = Os.Tune.ManualGearbox;
+        ProfileDoc.ActiveAeroEnabled    = Os.Tune.RearWingEnabled;
+        ProfileDoc.RideFrontMm          = Os.Tune.RideFrontMm;
+        ProfileDoc.RideRearMm           = Os.Tune.RideRearMm;
+        ProfileDoc.AeroRearPct          = Os.Tune.AeroRearPct;
+        ProfileDoc.BrakeBiasPct         = Os.Tune.BrakeBiasPct;
+        ProfileDoc.BoostBar             = Os.Tune.BoostBar;
+        ProfileDoc.BodyRgba             = std::array<float, 4>{ Os.Paint.Body.Color.Red, Os.Paint.Body.Color.Green, Os.Paint.Body.Color.Blue, Os.Paint.Body.Color.Alpha };
+        ProfileDoc.CalipersRgba         = std::array<float, 4>{ Os.Paint.Calipers.Color.Red, Os.Paint.Calipers.Color.Green, Os.Paint.Calipers.Color.Blue, Os.Paint.Calipers.Color.Alpha };
+        ProfileDoc.HeadlampMode         = Os.Lighting.HeadlampMode;
+        std::string SaveDiag{};
+        (void)Networking->SaveUserProfileDual(ProfileDoc, "Saved/Profiles/AutoSpace.UserProfile", SaveDiag);
+        InteractiveDirty_ = true;
+    }
 
-    // 2. Mirror live EOS + Photon state back into FrontierOS
+    // 2. Mirror live EOS + Photon + Linked Identity state back into FrontierOS
     const uint8_t PrevId   = Onl.IdentityPhase;
     const uint8_t PrevSess = Onl.SessionPhase;
     Onl.IdentityPhase      = static_cast<uint8_t>(Epic.QueryIdentityPhase());
@@ -956,6 +1026,10 @@ void VehicleCockpitInstrumentation::SynchronizeOnlineNetworking(
     Onl.ProductUserId      = std::string(Epic.QueryProductUserIdentifier());
     Onl.StatusText         = std::string(Epic.InspectRedactedDiagnostic());
     Onl.ActiveSessionName  = std::string(Epic.QueryActiveSessionName());
+    const auto& Linked     = Epic.InspectLinkedIdentity();
+    Onl.CanonicalAccountId = Linked.CanonicalAccountId;
+    Onl.GoogleLinked       = Linked.GoogleLinked;
+    Onl.EpicLinked         = Linked.EpicLinked;
 
     const auto& Prof = Epic.InspectSignedInProfile();
     if (!Prof.SanitizedDisplayName.empty())

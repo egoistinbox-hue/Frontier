@@ -10,6 +10,7 @@
 //------------------------------------------------------------------------------------------------------------------------
 
 #include "Engine/Codecs/NetworkCodec.h"
+#include "Engine/Codecs/UserProfileCodec.h"
 #include "Engine/Lifecycle/LifecycleSequence.h"
 #include "Engine/NetworkingSpace/DifferentialWorldEncoder.h"
 #include "Engine/NetworkingSpace/NetworkEndpointRegister.h"
@@ -72,6 +73,16 @@ public:
     [[nodiscard]] bool ApplyStoreLauncherArguments(int ArgumentCount, const char* const* ArgumentVector);
     [[nodiscard]] bool BeginEpicAuthentication() noexcept;
     [[nodiscard]] bool BeginEpicAccountPortalLogin() noexcept;
+    [[nodiscard]] bool BeginXsollaGoogleLogin(std::string_view XsollaJwtToken, std::string_view XsollaUserId, std::string_view DisplayName);
+    [[nodiscard]] bool LinkXsollaGoogleIdentity(std::string_view XsollaJwtToken, std::string_view XsollaUserId);
+    [[nodiscard]] bool SaveUserProfileDual(
+        const Codecs::UserProfileDocument& Document,
+        const std::filesystem::path&       LocalUserProfilePath,
+        std::string&                       OutDiagnostic);
+    [[nodiscard]] bool LoadUserProfileDual(
+        const std::filesystem::path&       LocalUserProfilePath,
+        Codecs::UserProfileDocument&       OutDocument,
+        std::string&                       OutDiagnostic);
     [[nodiscard]] bool ResolveEpicProductUserConsent(bool CreateNewProductUser) noexcept;
     [[nodiscard]] bool RevokeEpicPersistentAuthentication() noexcept;
     void               SignOutEpic() noexcept;

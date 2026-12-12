@@ -351,6 +351,96 @@ bool NetworkingExtension::BeginEpicAccountPortalLogin() noexcept
     return EpicChannel.BeginEpicAccountPortalLogin();
 }
 
+bool NetworkingExtension::BeginXsollaGoogleLogin(
+    std::string_view XsollaJwtToken,
+    std::string_view XsollaUserId,
+    std::string_view DisplayName)
+{
+    return EpicChannel.BeginOpenIdConnectLogin(XsollaJwtToken, XsollaUserId, DisplayName);
+}
+
+bool NetworkingExtension::LinkXsollaGoogleIdentity(
+    std::string_view XsollaJwtToken,
+    std::string_view XsollaUserId)
+{
+    return EpicChannel.LinkExternalOidcIdentity(XsollaJwtToken, XsollaUserId);
+}
+
+bool NetworkingExtension::SaveUserProfileDual(
+    const Codecs::UserProfileDocument& Document,
+    const std::filesystem::path&       LocalUserProfilePath,
+    std::string&                       OutDiagnostic)
+{
+    std::vector<std::byte> ProfileBytes{};
+    if (!Codecs::UserProfileEncoder::EncodeToBytes(Document, ProfileBytes, OutDiagnostic))
+    {
+        return false;
+    }
+
+    bool LocalOk = true;
+    if (!LocalUserProfilePath.empty())
+    {
+        LocalOk = Codecs::SpaceContainerEncoder::EncodeToFile(
+            LocalUserProfilePath,
+            Codecs::UserProfileEncoder::BuildPayload(Document),
+            OutDiagnostic);
+    }
+
+    const bool EosOk = (EpicChannel.QueryIdentityPhase() == EpicIdentityPhase::Authenticated)
+        ? EpicChannel.WritePlayerProfileBytes("AutoSpace.UserProfile", ProfileBytes)
+        : true;
+    return LocalOk && EosOk;
+}
+
+bool NetworkingExtension::LoadUserProfileDual(
+    const std::filesystem::path& LocalUserProfilePath,
+    Codecs::UserProfileDocument& OutDocument,
+    std::string&                 OutDiagnostic)
+{
+    Codecs::UserProfileDocument LocalDoc{};
+    bool                        HasLocal = false;
+    if (!LocalUserProfilePath.empty())
+    {
+        std::string LocalDiag{};
+        HasLocal = Codecs::UserProfileDecoder::DecodeFromFile(LocalUserProfilePath, LocalDoc, LocalDiag);
+    }
+
+    Codecs::UserProfileDocument EosDoc{};
+    bool                        HasEos = false;
+    std::vector<std::byte>      EosBytes{};
+    if (EpicChannel.ReadPlayerProfileBytes("AutoSpace.UserProfile", EosBytes))
+    {
+        std::string EosDiag{};
+        HasEos = Codecs::UserProfileDecoder::DecodeFromBytes(EosBytes, EosDoc, EosDiag);
+    }
+
+    if (!HasLocal && !HasEos)
+    {
+        OutDiagnostic = "No .UserProfile found locally or in EOS Player Data Storage.";
+        return false;
+    }
+
+    if (HasLocal && HasEos)
+    {
+        if (EosDoc.Revision > LocalDoc.Revision)
+        {
+            OutDocument = std::move(EosDoc);
+            Codecs::UserProfileCodec::MergeAuthoritativeCloudSnapshot(OutDocument, LocalDoc);
+        }
+        else
+        {
+            OutDocument = std::move(LocalDoc);
+            Codecs::UserProfileCodec::MergeAuthoritativeCloudSnapshot(OutDocument, EosDoc);
+        }
+    }
+    else
+    {
+        OutDocument = HasEos ? std::move(EosDoc) : std::move(LocalDoc);
+    }
+    OutDiagnostic.clear();
+    return true;
+}
+
 bool NetworkingExtension::ResolveEpicProductUserConsent(bool CreateNewProductUser) noexcept
 {
     return EpicChannel.ResolveProductUserConsent(CreateNewProductUser);

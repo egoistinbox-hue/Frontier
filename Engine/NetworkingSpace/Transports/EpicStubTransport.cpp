@@ -122,6 +122,7 @@ void EpicOnlineTransport::SignOut() noexcept
     SessionSearchResults.clear();
     SessionSearchResultCount = 0u;
     SessionPhase = EpicSessionPhase::None;
+    LinkedIdentity = EpicLinkedIdentitySummary{};
     IdentityPhase = CredentialsValid ? EpicIdentityPhase::PlatformReady : EpicIdentityPhase::Unconfigured;
 }
 
@@ -245,6 +246,12 @@ bool EpicOnlineTransport::InjectSimulatedAuthenticatedIdentity(
     SimulatedIdentityJwt                 = std::string(SimulatedJwtToken);
     SignedInProfile.SanitizedDisplayName = std::string(SimulatedDisplayName);
     SignedInProfile.ReadingAvailable     = true;
+    LinkedIdentity.EpicAccountId         = "eas_" + std::string(SimulatedProductUserId);
+    LinkedIdentity.EpicLinked            = true;
+    if (LinkedIdentity.CanonicalAccountId.empty())
+    {
+        LinkedIdentity.CanonicalAccountId = "acct_" + std::string(SimulatedProductUserId);
+    }
     IdentityPhase                        = EpicIdentityPhase::Authenticated;
     RedactedDiagnostic                   = "eos=simulated_authenticated";
     return true;
@@ -300,6 +307,83 @@ bool EpicOnlineTransport::ReceiveDatagram(PacketDatagram& OutDatagram)
 bool EpicOnlineTransport::QueryChannelReady() const noexcept
 {
     return CredentialsValid && (SimulatedBridge != nullptr);
+}
+
+bool EpicOnlineTransport::BeginOpenIdConnectLogin(
+    std::string_view ExternalOidcJwtToken,
+    std::string_view ExternalUserId,
+    std::string_view DisplayName)
+{
+    if (!CredentialsValid || !VerifyJwtTokenCharacters(ExternalOidcJwtToken) || ExternalUserId.empty())
+    {
+        return false;
+    }
+    if (!SimulatedIdentityJwt.empty())
+    {
+        ZeroSensitiveBytes(std::span<char>(SimulatedIdentityJwt.data(), SimulatedIdentityJwt.size()));
+    }
+    SimulatedIdentityJwt                 = std::string(ExternalOidcJwtToken);
+    LinkedIdentity.XsollaUserId          = std::string(ExternalUserId);
+    LinkedIdentity.GoogleLinked          = true;
+    if (ProductUserIdentifier.empty())
+    {
+        ProductUserIdentifier = "puid_oidc_" + std::string(ExternalUserId);
+    }
+    if (LinkedIdentity.CanonicalAccountId.empty())
+    {
+        LinkedIdentity.CanonicalAccountId = "acct_" + ProductUserIdentifier;
+    }
+    SignedInProfile.SanitizedDisplayName = std::string(DisplayName.empty() ? std::string_view{ "GoogleDriver" } : DisplayName);
+    SignedInProfile.ReadingAvailable     = true;
+    IdentityPhase                        = EpicIdentityPhase::Authenticated;
+    RedactedDiagnostic                   = "eos=stub_oidc_authenticated";
+    return true;
+}
+
+bool EpicOnlineTransport::LinkExternalOidcIdentity(
+    std::string_view ExternalOidcJwtToken,
+    std::string_view ExternalUserId)
+{
+    if (IdentityPhase != EpicIdentityPhase::Authenticated ||
+        !VerifyJwtTokenCharacters(ExternalOidcJwtToken) ||
+        ExternalUserId.empty())
+    {
+        return false;
+    }
+    LinkedIdentity.XsollaUserId = std::string(ExternalUserId);
+    LinkedIdentity.GoogleLinked = true;
+    if (!LinkedIdentity.EpicAccountId.empty())
+    {
+        LinkedIdentity.EpicLinked = true;
+    }
+    RedactedDiagnostic = "eos=stub_linked_google_and_epic";
+    return true;
+}
+
+bool EpicOnlineTransport::WritePlayerProfileBytes(
+    std::string_view           FileSlotName,
+    std::span<const std::byte> ProfileBytes)
+{
+    if (FileSlotName.empty() || ProfileBytes.empty() || IdentityPhase != EpicIdentityPhase::Authenticated)
+    {
+        return false;
+    }
+    SimulatedProfileSlotName = std::string(FileSlotName);
+    SimulatedProfileSlotBytes.assign(ProfileBytes.begin(), ProfileBytes.end());
+    RedactedDiagnostic = "eos=stub_playerdatastorage_written";
+    return true;
+}
+
+bool EpicOnlineTransport::ReadPlayerProfileBytes(
+    std::string_view        FileSlotName,
+    std::vector<std::byte>& OutProfileBytes) const
+{
+    if (FileSlotName.empty() || SimulatedProfileSlotName != FileSlotName || SimulatedProfileSlotBytes.empty())
+    {
+        return false;
+    }
+    OutProfileBytes = SimulatedProfileSlotBytes;
+    return true;
 }
 
 } // namespace Frontier::NetworkingSpace

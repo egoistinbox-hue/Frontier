@@ -1185,8 +1185,8 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0, 
     }
     else if (CommandId == 3622u)
     {
-        OsState_.Online.PendingSignInMethod = static_cast<int8_t>(std::clamp(Arg0, 0, 3));
-        OsState_.Online.StatusText = "Signing in via EOS...";
+        OsState_.Online.PendingSignInMethod = static_cast<int8_t>(std::clamp(Arg0, 0, 4));
+        OsState_.Online.StatusText = (Arg0 == 4) ? "Signing in via Google (Xsolla)..." : "Signing in via EOS...";
     }
     else if (CommandId == 3625u) { OsState_.Online.PendingConsentChoice = 1; }
     else if (CommandId == 3626u) { OsState_.Online.PendingConsentChoice = 2; OsState_.Online.Page = FrontierOs::OnlinePageKind::EosSignIn; }
@@ -1212,6 +1212,8 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0, 
     else if (CommandId == 3650u) { OsState_.Online.PendingBindPhoton = true; }
     else if (CommandId == 3651u) { OsState_.Online.PendingStartSession = true; }
     else if (CommandId == 3652u) { OsState_.Online.PendingLeaveLobby = true; OsState_.Online.Page = FrontierOs::OnlinePageKind::Lobbies; }
+    else if (CommandId == 3653u) { OsState_.Online.PendingLinkSecondary = true; }
+    else if (CommandId == 3654u) { OsState_.Online.PendingSyncProfile = true; }
     else if (CommandId == 3710u) OsState_.ActiveFinanceSection = static_cast<FrontierOs::FinanceSection>(Arg0);
     else if (CommandId == 3720u) { OsState_.CreditsBalance += 5000.0; }
     else if (CommandId == 3721u) { OsState_.ForegroundApp = App::Exchange; OsState_.ShellMode = Mode::AppWindow; }

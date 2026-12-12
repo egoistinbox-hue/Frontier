@@ -1034,30 +1034,31 @@ void EncodeAppOnline(const UiContext& Ctx, const FrontierOsState& State)
 
     if (Onl.Page == OnlinePageKind::EosSignIn)
     {
-        DrawCard(Ctx, 420.0f, 232.0f, 1080.0f, 620.0f, 26.0f);
-        DrawBox(Ctx, 464.0f, 272.0f, 64.0f, 64.0f, 18.0f, { 0.95f, 0.95f, 0.95f, 1.0f });
-        DrawText(Ctx, 496.0f, 304.0f, "E", 34.0f, { 0.07f, 0.08f, 0.09f, 1.0f }, FontWeight::Bold, TextAlign::Center);
-        DrawText(Ctx, 550.0f, 292.0f, "Epic Online Services · Sign in", 32.0f, Ctx.Palette.Text, FontWeight::Bold);
-        DrawText(Ctx, 550.0f, 328.0f, "Authenticate via Epic Account -> Connect PUID -> bind Photon Cloud", 17.0f, Ctx.Palette.Text2, FontWeight::Light);
-        DrawText(Ctx, 464.0f, 374.0f, "Status: " + Onl.StatusText, 16.0f, (Onl.IdentityPhase == 6u) ? Ctx.Palette.Bad : Ctx.Palette.Accent, FontWeight::Regular);
+        DrawCard(Ctx, 420.0f, 212.0f, 1080.0f, 672.0f, 26.0f);
+        DrawBox(Ctx, 464.0f, 244.0f, 64.0f, 64.0f, 18.0f, { 0.95f, 0.95f, 0.95f, 1.0f });
+        DrawText(Ctx, 496.0f, 276.0f, "E", 34.0f, { 0.07f, 0.08f, 0.09f, 1.0f }, FontWeight::Bold, TextAlign::Center);
+        DrawText(Ctx, 550.0f, 264.0f, "Connect · Unified Sign In", 32.0f, Ctx.Palette.Text, FontWeight::Bold);
+        DrawText(Ctx, 550.0f, 300.0f, "Sign in with Google (Xsolla) or Epic -> single canonical .UserProfile -> Photon Cloud", 16.5f, Ctx.Palette.Text2, FontWeight::Light);
+        DrawText(Ctx, 464.0f, 340.0f, "Status: " + Onl.StatusText, 15.5f, (Onl.IdentityPhase == 6u) ? Ctx.Palette.Bad : Ctx.Palette.Accent, FontWeight::Regular);
 
         struct AuthOpt { const char* Title; const char* Sub; const char* Tag; int32_t Method; };
-        const AuthOpt Opts[4] = {
-            { "Epic Account Portal (Recommended)", "Opens Epic browser login (EOS_LCT_AccountPortal) & creates Connect PUID", "EOS_LCT_AccountPortal", 0 },
-            { "Persistent Auto-Login",             "Uses saved local EOS token if available, otherwise falls back to Portal",  "EOS_LCT_PersistentAuth", 1 },
-            { "Epic Developer Auth Tool",          "Local DevAuthTool host:port credential for multi-client Studio testing",   "EOS_LCT_Developer", 2 },
-            { "Launcher Exchange Code",            "Consume one-time -AUTH_PASSWORD token passed by the AutoSpace Launcher",   "EOS_LCT_ExchangeCode", 3 },
+        const AuthOpt Opts[5] = {
+            { "Sign in with Google (Xsolla Login)", "OAuth Google login via Xsolla -> Cloudflare canonical account + EOS OIDC", "XSOLLA_GOOGLE", 4 },
+            { "Epic Account Portal (Recommended)",  "Opens Epic browser login (EOS_LCT_AccountPortal) & creates Connect PUID",    "EOS_LCT_AccountPortal", 0 },
+            { "Persistent Auto-Login",              "Uses saved local EOS token if available, otherwise falls back to Portal",     "EOS_LCT_PersistentAuth", 1 },
+            { "Epic Developer Auth Tool",           "Local DevAuthTool host:port credential for multi-client Studio testing",      "EOS_LCT_Developer", 2 },
+            { "Launcher Exchange Code",             "Consume one-time -AUTH_PASSWORD token passed by the AutoSpace Launcher",      "EOS_LCT_ExchangeCode", 3 },
         };
-        for (uint32_t K = 0u; K < 4u; ++K)
+        for (uint32_t K = 0u; K < 5u; ++K)
         {
-            const float Oy = 414.0f + static_cast<float>(K) * 86.0f;
-            DrawBox(Ctx, 464.0f, Oy, 992.0f, 74.0f, 16.0f, { 0.11f, 0.12f, 0.14f, 1.0f }, Ctx.Palette.Edge, 1.0f);
-            DrawText(Ctx, 488.0f, Oy + 28.0f, Opts[K].Title, 18.0f, Ctx.Palette.Text, FontWeight::SemiBold);
-            DrawText(Ctx, 488.0f, Oy + 52.0f, Opts[K].Sub, 14.0f, Ctx.Palette.Text2, FontWeight::Light);
-            DrawButton(Ctx, 1296.0f, Oy + 15.0f, 140.0f, 44.0f, "Sign in", ButtonVariant::Filled, "login", true, 3622u, Opts[K].Method);
-            Ctx.AddHit(464.0f, Oy, 992.0f, 74.0f, 3622u, Opts[K].Method);
+            const float Oy = 374.0f + static_cast<float>(K) * 82.0f;
+            DrawBox(Ctx, 464.0f, Oy, 992.0f, 70.0f, 16.0f, { 0.11f, 0.12f, 0.14f, 1.0f }, Ctx.Palette.Edge, 1.0f);
+            DrawText(Ctx, 488.0f, Oy + 26.0f, Opts[K].Title, 17.5f, Ctx.Palette.Text, FontWeight::SemiBold);
+            DrawText(Ctx, 488.0f, Oy + 50.0f, Opts[K].Sub, 13.5f, Ctx.Palette.Text2, FontWeight::Light);
+            DrawButton(Ctx, 1296.0f, Oy + 13.0f, 140.0f, 44.0f, "Sign in", ButtonVariant::Filled, "login", true, 3622u, Opts[K].Method);
+            Ctx.AddHit(464.0f, Oy, 992.0f, 70.0f, 3622u, Opts[K].Method);
         }
-        DrawButton(Ctx, 464.0f, 780.0f, 160.0f, 48.0f, "Back", ButtonVariant::Tonal, "back", true, 3612u);
+        DrawButton(Ctx, 464.0f, 804.0f, 160.0f, 48.0f, "Back", ButtonVariant::Tonal, "back", true, 3612u);
         return;
     }
 
@@ -1086,20 +1087,23 @@ void EncodeAppOnline(const UiContext& Ctx, const FrontierOsState& State)
 
     if (Onl.Page == OnlinePageKind::PortalHome)
     {
-        DrawCard(Ctx, 72.0f, 296.0f, 860.0f, 340.0f, 22.0f);
-        DrawCardTitle(Ctx, 102.0f, 338.0f, "EOS + Photon Identity", Ctx.Palette.Accent);
-        DrawText(Ctx, 102.0f, 388.0f, "Driver: " + Onl.PlayerName, 26.0f, Ctx.Palette.Text, FontWeight::Bold);
-        DrawText(Ctx, 102.0f, 426.0f, "PUID: " + (Onl.ProductUserId.empty() ? std::string("pending") : Onl.ProductUserId), 16.0f, Ctx.Palette.Text2, FontWeight::Light);
-        DrawText(Ctx, 102.0f, 458.0f, std::string("Photon Realtime: ") + (Onl.PhotonOpen ? "Room channel open" : (Onl.PhotonBound ? "Auth bound" : "Ready to bind")), 16.0f, Onl.PhotonOpen ? Ctx.Palette.Ok : Ctx.Palette.Text2, FontWeight::Regular);
-        DrawText(Ctx, 102.0f, 490.0f, "Diagnostics: " + Onl.StatusText, 14.5f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawButton(Ctx, 102.0f, 558.0f, 230.0f, 50.0f, "Search Lobbies", ButtonVariant::Filled, "search", true, 3628u, 1);
-        DrawButton(Ctx, 352.0f, 558.0f, 230.0f, 50.0f, "Create Lobby", ButtonVariant::Tonal, "plus", true, 3628u, 2);
+        DrawCard(Ctx, 72.0f, 296.0f, 860.0f, 390.0f, 22.0f);
+        DrawCardTitle(Ctx, 102.0f, 338.0f, "Unified Account · EOS + Xsolla + Photon", Ctx.Palette.Accent);
+        DrawText(Ctx, 102.0f, 386.0f, "Driver: " + Onl.PlayerName, 26.0f, Ctx.Palette.Text, FontWeight::Bold);
+        DrawText(Ctx, 102.0f, 422.0f, "Canonical ID: " + (Onl.CanonicalAccountId.empty() ? std::string("pending") : Onl.CanonicalAccountId) + " · PUID: " + (Onl.ProductUserId.empty() ? std::string("pending") : Onl.ProductUserId), 14.5f, Ctx.Palette.Text2, FontWeight::Light);
+        const std::string LinkTxt = std::string("Linked: ") + (Onl.GoogleLinked ? "Google(Xsolla) " : "") + (Onl.EpicLinked ? "Epic " : "") + ((!Onl.GoogleLinked && !Onl.EpicLinked) ? "Pending" : "");
+        DrawText(Ctx, 102.0f, 452.0f, LinkTxt + " · Photon: " + (Onl.PhotonOpen ? "Open" : (Onl.PhotonBound ? "Bound" : "Ready")), 15.5f, Onl.PhotonOpen ? Ctx.Palette.Ok : Ctx.Palette.Text2, FontWeight::Regular);
+        DrawText(Ctx, 102.0f, 484.0f, "Save: AutoSpace.UserProfile (rev " + std::to_string(Onl.ProfileRevision) + ") · " + Onl.StatusText, 14.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawButton(Ctx, 102.0f, 542.0f, 220.0f, 48.0f, "Search Lobbies", ButtonVariant::Filled, "search", true, 3628u, 1);
+        DrawButton(Ctx, 338.0f, 542.0f, 210.0f, 48.0f, "Create Lobby", ButtonVariant::Tonal, "plus", true, 3628u, 2);
+        DrawButton(Ctx, 102.0f, 606.0f, 240.0f, 48.0f, "Link Google / Epic", ButtonVariant::Tonal, "link", true, 3653u);
+        DrawButton(Ctx, 358.0f, 606.0f, 240.0f, 48.0f, "Sync .UserProfile", ButtonVariant::Tonal, "refresh", true, 3654u);
 
-        DrawCard(Ctx, 968.0f, 296.0f, 880.0f, 340.0f, 22.0f);
+        DrawCard(Ctx, 968.0f, 296.0f, 880.0f, 390.0f, 22.0f);
         DrawCardTitle(Ctx, 998.0f, 338.0f, "Quick Matchmaking", Ctx.Palette.Accent);
         DrawText(Ctx, 998.0f, 392.0f, "Bucket: " + Onl.BucketId, 18.0f, Ctx.Palette.Text, FontWeight::Medium);
         DrawText(Ctx, 998.0f, 426.0f, "Discovered EOS sessions: " + std::to_string(Onl.Lobbies.size()), 18.0f, Ctx.Palette.Text2, FontWeight::Light);
-        DrawButton(Ctx, 998.0f, 558.0f, 230.0f, 50.0f, "Refresh Sessions", ButtonVariant::Filled, "refresh", true, 3630u);
+        DrawButton(Ctx, 998.0f, 606.0f, 230.0f, 48.0f, "Refresh Sessions", ButtonVariant::Filled, "refresh", true, 3630u);
     }
     else if (Onl.Page == OnlinePageKind::Lobbies)
     {
@@ -1166,9 +1170,10 @@ void EncodeAppFinance(const UiContext& Ctx, const FrontierOsState& State)
 {
     DrawBox(Ctx, 0.0f, 56.0f, 1920.0f, 936.0f, 0.0f, Ctx.Palette.IsLight ? Ctx.Palette.AppBg : RgbaColor { 0.0f, 0.0f, 0.0f, 1.0f });
     EncodeAppBar(Ctx, "Wallet", "Frontier Pay · funds and card", true, 1005u);
+    const bool XsollaLinked = State.Online.GoogleLinked || (State.Online.IdentityPhase == 5u);
     DrawBox(Ctx, 1680.0f, 84.0f, 212.0f, 40.0f, 20.0f, Ctx.Palette.Surface, Ctx.Palette.Edge, 1.0f);
-    DrawCircle(Ctx, 1700.0f, 104.0f, 4.5f, Ctx.Palette.Warn);
-    DrawText(Ctx, 1714.0f, 104.0f, "Xsolla · not configured", 13.5f, Ctx.Palette.Text2, FontWeight::Light);
+    DrawCircle(Ctx, 1700.0f, 104.0f, 4.5f, XsollaLinked ? Ctx.Palette.Ok : Ctx.Palette.Warn);
+    DrawText(Ctx, 1714.0f, 104.0f, XsollaLinked ? "Xsolla · linked" : "Xsolla · not configured", 13.5f, Ctx.Palette.Text2, FontWeight::Light);
 
     // Centered tabs & Carbon Card matching ref_app_finance.png (x=500..1420, y=316..894)
     static constexpr std::string_view kTabs[3] = { "Wallet", "Cards", "History" };

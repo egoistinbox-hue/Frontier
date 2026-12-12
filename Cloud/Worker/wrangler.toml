@@ -1,0 +1,35 @@
+name = "autospace-cloud-gateway"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+# Public non-secret configuration (never put XSOLLA_API_KEY, XSOLLA_WEBHOOK_SECRET, or EOS_CLIENT_SECRET here).
+# Set secrets via `npx wrangler secret put <NAME>`:
+#   npx wrangler secret put XSOLLA_API_KEY
+#   npx wrangler secret put XSOLLA_WEBHOOK_SECRET
+#   npx wrangler secret put PHOTON_WEBHOOK_SECRET
+#   npx wrangler secret put EOS_CLIENT_SECRET
+[vars]
+ENVIRONMENT = "production"
+EPIC_CLIENT_ID = ""
+EPIC_SANDBOX_ID = ""
+EPIC_DEPLOYMENT_ID = ""
+XSOLLA_PROJECT_ID = ""
+XSOLLA_MERCHANT_ID = ""
+XSOLLA_LOGIN_PROJECT_ID = ""
+LAUNCHER_LATEST_VERSION = "0.1.0"
+LAUNCHER_MIN_VERSION = "0.1.0"
+LAUNCHER_R2_PUBLIC_BASE_URL = ""
+
+[[d1_databases]]
+binding = "AUTOSPACE_DB"
+database_name = "autospace-prod"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[kv_namespaces]]
+binding = "JWKS_CACHE"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[[r2_buckets]]
+binding = "LAUNCHER_BUCKET"
+bucket_name = "autospace-launcher-builds"

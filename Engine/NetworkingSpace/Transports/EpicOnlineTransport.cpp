@@ -16,6 +16,13 @@
 #include <eos_userinfo.h>
 #include <eos_sdk.h>
 
+#if __has_include(<eos_playerdatastorage.h>)
+#include <eos_playerdatastorage.h>
+#define FRONTIER_EOS_HAS_PLAYER_DATA_STORAGE 1
+#else
+#define FRONTIER_EOS_HAS_PLAYER_DATA_STORAGE 0
+#endif
+
 #if __has_include(<eos_p2p.h>)
 #include <eos_p2p.h>
 #define FRONTIER_EOS_HAS_P2P_HEADER 1
@@ -1534,6 +1541,166 @@ bool EpicOnlineTransport::QueryChannelReady() const noexcept
 {
     return CredentialsValid && (SimulatedBridge != nullptr ||
         (IdentityPhase == EpicIdentityPhase::Authenticated && Sdk && Sdk->P2P != nullptr));
+}
+
+bool EpicOnlineTransport::BeginOpenIdConnectLogin(
+    std::string_view ExternalOidcJwtToken,
+    std::string_view ExternalUserId,
+    std::string_view DisplayName)
+{
+    if (!CredentialsValid || !Sdk || Sdk->Connect == nullptr || !VerifyJwtTokenCharacters(ExternalOidcJwtToken))
+    {
+        return false;
+    }
+    std::string TokenString(ExternalOidcJwtToken);
+    EOS_Connect_Credentials ConnectCredentials{};
+    ConnectCredentials.ApiVersion = EOS_CONNECT_CREDENTIALS_API_LATEST;
+    ConnectCredentials.Token      = TokenString.c_str();
+    ConnectCredentials.Type       = EOS_EExternalCredentialType::EOS_ECT_OPENID_ACCESS_TOKEN;
+
+    EOS_Connect_UserLoginInfo LoginInfo{};
+    std::string NameString(DisplayName.empty() ? std::string_view{ "GoogleDriver" } : DisplayName);
+    LoginInfo.ApiVersion  = EOS_CONNECT_USERLOGININFO_API_LATEST;
+    LoginInfo.DisplayName = NameString.c_str();
+
+    EOS_Connect_LoginOptions Options{};
+    Options.ApiVersion    = EOS_CONNECT_LOGIN_API_LATEST;
+    Options.Credentials   = &ConnectCredentials;
+    Options.UserLoginInfo = &LoginInfo;
+
+    IdentityPhase                  = EpicIdentityPhase::ConnectAuthorizing;
+    LinkedIdentity.XsollaUserId    = std::string(ExternalUserId);
+    LinkedIdentity.GoogleLinked    = true;
+    SignedInProfile.SanitizedDisplayName = NameString;
+    SignedInProfile.ReadingAvailable     = true;
+    RedactedDiagnostic             = "eos=connect_oidc_authorizing";
+    EOS_Connect_Login(Sdk->Connect, &Options, this, [](const EOS_Connect_LoginCallbackInfo* Info)
+    {
+        if (Info == nullptr || Info->ClientData == nullptr)
+        {
+            return;
+        }
+        auto* Self = static_cast<EpicOnlineTransport*>(Info->ClientData);
+        if (Info->ResultCode == EOS_EResult::EOS_Success)
+        {
+            Self->Sdk->ProductUser = Info->LocalUserId;
+            Self->IdentityPhase    = EpicIdentityPhase::Authenticated;
+            Self->RedactedDiagnostic = "eos=oidc_authenticated";
+        }
+        else if (Info->ResultCode == EOS_EResult::EOS_InvalidUser && Info->ContinuanceToken != nullptr)
+        {
+            Self->Sdk->Continuance = Info->ContinuanceToken;
+            Self->IdentityPhase    = EpicIdentityPhase::AwaitingConsent;
+            Self->RedactedDiagnostic = "eos=oidc_awaiting_consent";
+        }
+        else
+        {
+            Self->IdentityPhase    = EpicIdentityPhase::Failed;
+            Self->RedactedDiagnostic = "eos=oidc_login_failed";
+        }
+    });
+    ZeroSensitiveBytes(std::span<char>(TokenString.data(), TokenString.size()));
+    return true;
+}
+
+bool EpicOnlineTransport::LinkExternalOidcIdentity(
+    std::string_view ExternalOidcJwtToken,
+    std::string_view ExternalUserId)
+{
+    if (!Sdk || Sdk->Connect == nullptr || Sdk->ProductUser == nullptr || !VerifyJwtTokenCharacters(ExternalOidcJwtToken))
+    {
+        return false;
+    }
+    LinkedIdentity.XsollaUserId = std::string(ExternalUserId);
+    LinkedIdentity.GoogleLinked = true;
+    if (Sdk->Continuance != nullptr)
+    {
+        EOS_Connect_LinkAccountOptions LinkOptions{};
+        LinkOptions.ApiVersion       = EOS_CONNECT_LINKACCOUNT_API_LATEST;
+        LinkOptions.LocalUserId      = Sdk->ProductUser;
+        LinkOptions.ContinuanceToken = Sdk->Continuance;
+        EOS_Connect_LinkAccount(Sdk->Connect, &LinkOptions, this, [](const EOS_Connect_LinkAccountCallbackInfo* Info)
+        {
+            if (Info == nullptr || Info->ClientData == nullptr)
+            {
+                return;
+            }
+            auto* Self = static_cast<EpicOnlineTransport*>(Info->ClientData);
+            Self->Sdk->Continuance = nullptr;
+            Self->RedactedDiagnostic = (Info->ResultCode == EOS_EResult::EOS_Success)
+                ? "eos=linked_account_success"
+                : "eos=linked_account_failed";
+        });
+        return true;
+    }
+    return true;
+}
+
+bool EpicOnlineTransport::WritePlayerProfileBytes(
+    std::string_view           FileSlotName,
+    std::span<const std::byte> ProfileBytes)
+{
+    if (FileSlotName.empty() || ProfileBytes.empty())
+    {
+        return false;
+    }
+    SimulatedProfileSlotName = std::string(FileSlotName);
+    SimulatedProfileSlotBytes.assign(ProfileBytes.begin(), ProfileBytes.end());
+#if FRONTIER_EOS_HAS_PLAYER_DATA_STORAGE
+    if (Sdk && Sdk->Platform != nullptr && Sdk->ProductUser != nullptr)
+    {
+        EOS_HPlayerDataStorage Storage = EOS_Platform_GetPlayerDataStorageInterface(Sdk->Platform);
+        if (Storage != nullptr)
+        {
+            struct WriteContext
+            {
+                std::vector<std::byte> Buffer;
+                std::size_t            Cursor = 0u;
+            };
+            auto* Context = new WriteContext{ { ProfileBytes.begin(), ProfileBytes.end() }, 0u };
+            std::string Slot(FileSlotName);
+            EOS_PlayerDataStorage_WriteFileOptions Options{};
+            Options.ApiVersion              = EOS_PLAYERDATASTORAGE_WRITEFILE_API_LATEST;
+            Options.LocalUserId             = Sdk->ProductUser;
+            Options.Filename                = Slot.c_str();
+            Options.ChunkLengthBytes        = 65536u;
+            Options.WriteFileDataCallback   = [](const EOS_PlayerDataStorage_WriteFileDataCallbackInfo* Info, void* OutDataBuffer, uint32_t* OutDataWritten)
+            {
+                auto* Ctx = static_cast<WriteContext*>(Info->ClientData);
+                const std::size_t Remaining = (Ctx->Cursor < Ctx->Buffer.size()) ? (Ctx->Buffer.size() - Ctx->Cursor) : 0u;
+                const std::size_t Chunk = std::min<std::size_t>(Remaining, Info->DataBufferLengthBytes);
+                if (Chunk > 0u)
+                {
+                    std::memcpy(OutDataBuffer, Ctx->Buffer.data() + Ctx->Cursor, Chunk);
+                    Ctx->Cursor += Chunk;
+                }
+                *OutDataWritten = static_cast<uint32_t>(Chunk);
+                return (Ctx->Cursor >= Ctx->Buffer.size())
+                    ? EOS_PlayerDataStorage_EWriteResult::EOS_WR_CompleteRequest
+                    : EOS_PlayerDataStorage_EWriteResult::EOS_WR_ContinueWriting;
+            };
+            Options.FileTransferProgressCallback = nullptr;
+            EOS_PlayerDataStorage_WriteFile(Storage, &Options, Context, [](const EOS_PlayerDataStorage_WriteFileCallbackInfo* Info)
+            {
+                delete static_cast<WriteContext*>(Info->ClientData);
+            });
+            return true;
+        }
+    }
+#endif
+    return IdentityPhase == EpicIdentityPhase::Authenticated;
+}
+
+bool EpicOnlineTransport::ReadPlayerProfileBytes(
+    std::string_view        FileSlotName,
+    std::vector<std::byte>& OutProfileBytes) const
+{
+    if (FileSlotName.empty() || SimulatedProfileSlotName != FileSlotName || SimulatedProfileSlotBytes.empty())
+    {
+        return false;
+    }
+    OutProfileBytes = SimulatedProfileSlotBytes;
+    return true;
 }
 
 } // namespace Frontier::NetworkingSpace

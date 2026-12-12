@@ -486,6 +486,10 @@ struct OnlineConnectState
     bool                          PhotonBound          = false;
     bool                          PhotonOpen           = false;
     bool                          EosSdkCompiled       = false;
+    bool                          GoogleLinked         = false;
+    bool                          EpicLinked           = false;
+    std::string                   CanonicalAccountId   {};
+    uint64_t                      ProfileRevision      = 1ull;
     std::string                   PlayerName           = "Nomad";
     std::string                   ProductUserId        {};
     std::string                   StatusText           = "Not connected";
@@ -501,7 +505,7 @@ struct OnlineConnectState
     std::vector<OnlineLobbyEntry> Lobbies              {};
 
     // Outbound UI -> NetworkingExtension action requests (drained by AutoSpace / host runtime)
-    int8_t                        PendingSignInMethod  = -1; // -1=none, 0=AccountPortal, 1=Persistent, 2=DevAuth, 3=ExchangeCode
+    int8_t                        PendingSignInMethod  = -1; // -1=none, 0=AccountPortal, 1=Persistent, 2=DevAuth, 3=ExchangeCode, 4=XsollaGoogle
     int8_t                        PendingConsentChoice = 0;  // 0=none, 1=approve, 2=decline
     bool                          PendingSignOut       = false;
     bool                          PendingSearchLobbies = false;
@@ -510,6 +514,8 @@ struct OnlineConnectState
     bool                          PendingLeaveLobby    = false;
     bool                          PendingStartSession  = false;
     bool                          PendingBindPhoton    = false;
+    bool                          PendingLinkSecondary = false;
+    bool                          PendingSyncProfile   = false;
 };
 
 struct FrontierOsState

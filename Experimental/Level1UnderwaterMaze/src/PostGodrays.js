@@ -159,7 +159,7 @@ export function createPostGodraysPipeline(renderer, scene, camera, sunLight, sha
 
         vec3 activeDir = uDaylight > 0.04 ? normalize(vec3(uSunDir.x, max(uSunDir.y, 0.10), uSunDir.z)) : uMoonDir;
 
-        float maxMarch = min(sceneDist, min(uWaterVisibility * 0.95, 92.0));
+        float maxMarch = min(sceneDist, min(uWaterVisibility * 0.72, 64.0));
         const int STEPS = 28;
         float stepLen = maxMarch / float(STEPS);
         float jitter = ign(gl_FragCoord.xy);
@@ -167,9 +167,9 @@ export function createPostGodraysPipeline(renderer, scene, camera, sunLight, sha
         float mu = dot(rayDir, activeDir);
         float g = 0.72;
         float hg = (1.0 - g * g) / (4.0 * 3.14159265 * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
-        float phaseWeight = 0.34 + min(hg * 0.90, 2.8);
+        float phaseWeight = 0.32 + min(hg * 0.85, 2.6);
 
-        float densityBoost = (0.55 + 0.50 * uWaterDensity) * (0.78 + 0.65 * uWaterTurbidity);
+        float densityBoost = (0.50 + 0.50 * uWaterDensity) * (0.76 + 0.60 * uWaterTurbidity);
         float distK = (1.45 / max(uWaterVisibility, 12.0)) * (0.4 + 0.6 * uWaterDensity);
 
         vec3 accum = vec3(0.0);
@@ -194,7 +194,7 @@ export function createPostGodraysPipeline(renderer, scene, camera, sunLight, sha
         vec3 scatterTint = mix(nightTint, dayTint, uDaylight);
         float dayScale = mix(0.14, 1.0, uDaylight);
 
-        vec3 shafts = accum * scatterTint * phaseWeight * uShaftIntensity * densityBoost * dayScale * 0.044;
+        vec3 shafts = accum * scatterTint * phaseWeight * uShaftIntensity * densityBoost * dayScale * 0.032;
         gl_FragColor = vec4(shafts, 1.0);
       }
     `

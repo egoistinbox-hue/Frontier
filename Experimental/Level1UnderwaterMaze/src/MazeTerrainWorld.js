@@ -1,10 +1,10 @@
 import * as THREE from '../../../Tools/StudioKitViewer/vendor/three/three.module.js';
 import { clamp, mix, smoothstep, createRng, fbm3D, ridged3D } from '../../TerrainWorldEditor/Engine/RockCliff/Core/SpatialNoise3D.js';
-import { buildUnderwaterRockLibraryAsync } from './UnderwaterRockLibrary.js?v=9';
+import { buildUnderwaterRockLibraryAsync } from './UnderwaterRockLibrary.js?v=13';
 import {
   createFlatSeabedMaterial,
   createRock2FlatMaterial
-} from './UnderwaterShaders.js?v=9';
+} from './UnderwaterShaders.js?v=13';
 
 function distToSeg2D(x, z, ax, az, bx, bz) {
   const dx = bx - ax;
@@ -202,12 +202,12 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
   });
 
   // =========================================================================
-  // 2. SCULPTED GEOLOGICAL KARST RIDGE SEABED (MULTI-OCTAVE FBM + RIDGES)
+  // 2. SCULPTED TERRACED KARST CANYON SEABED (STEPPED STRATA + RIDGED WALLS)
   // =========================================================================
   const gridW = (halfW + 70) * 2;
   const gridL = (halfLen + 80) * 2;
-  const gNx = 190;
-  const gNz = 540;
+  const gNx = 240;
+  const gNz = 720;
   const heightGrid = new Float32Array(gNx * gNz);
   const corridorGrid = new Float32Array(gNx * gNz);
 
@@ -228,14 +228,19 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
         }
       }
 
-      const floorRipple = (fbm3D(wx * 0.032, 0.0, wz * 0.032, 2, 13) - 0.5) * 1.4;
-      const canyonSlope = smoothstep(-1.0, 24.0, bestCorridor);
-      const ridgeNoise = ridged3D(wx * 0.015, 0.0, wz * 0.015, 3, seed % 99);
-      const terraceRaw = smoothstep(0.15, 0.92, canyonSlope) * (19.0 + 13.0 * ridgeNoise);
-      const terraceStep = Math.sin(terraceRaw * 0.65) * 0.9 * canyonSlope;
+      const floorRipple = (fbm3D(wx * 0.036, 0.0, wz * 0.036, 2, 13) - 0.5) * 1.1;
+      // Crisper canyon drop-off + geological stepped horizontal strata shelves (04 CLIFFS / 08 CANYONS)
+      const canyonSlope = smoothstep(-0.8, 16.5, bestCorridor);
+      const ridgeNoise = ridged3D(wx * 0.017, 0.0, wz * 0.017, 3, seed % 99);
+      const wallHeight = 20.5 + 12.5 * ridgeNoise;
+      const rawWall = smoothstep(0.08, 0.94, canyonSlope) * wallHeight;
+      const benchH = 3.6;
+      const benchFrac = (rawWall / benchH) - Math.floor(rawWall / benchH);
+      const terracedWall = (Math.floor(rawWall / benchH) + smoothstep(0.18, 0.78, benchFrac)) * benchH;
+      const wallFinal = mix(rawWall, terracedWall, 0.58 * canyonSlope);
       const rimLift = smoothstep(halfW * 0.80, halfW + 35.0, Math.abs(wx)) * 18.0;
 
-      let y = laneFloorY + floorRipple * (0.4 + 0.6 * canyonSlope) + terraceRaw + terraceStep + rimLift;
+      let y = laneFloorY + floorRipple * (0.32 + 0.68 * canyonSlope) + wallFinal + rimLift;
 
       // Recess terrain cleanly beneath all 5 cave systems so floor stays solid stone
       for (let ci = 0; ci < caveMeta.length; ci++) {
@@ -282,8 +287,8 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
     return surfaceHeight(x, z);
   }
 
-  const segX = 180;
-  const segZ = 620;
+  const segX = 240;
+  const segZ = 760;
   const terrainGeo = new THREE.PlaneGeometry(gridW, gridL, segX, segZ);
   terrainGeo.rotateX(-Math.PI / 2);
   const tPos = terrainGeo.attributes.position;
@@ -317,14 +322,14 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
     canyonCliffWallB: [],
     mesaTerraceCliff: [],
     promontoryProwCliff: [],
+    fracturedLedgeWall: [],
     tiltedMarineHogbackA: [],
     karstSpireCluster: [],
     marineBasaltTerrace: [],
-    marineHoodooCluster: [],
-    marinePedestalStack: [],
+    angularReefCrag: [],
     megalithBoulder: [],
     variedBoulderField: [],
-    smoothReefCobbles: [],
+    brokenSlabCluster: [],
     reefTalusCluster: [],
     sculptedSeaArchA: [],
     sculptedSeaArchB: [],
@@ -424,13 +429,12 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
   }
 
   // TIER 2B: Proper Towering Canyon Cliff Walls lining BOTH canyon walls
-  const cliffKeys = ['canyonCliffWallA', 'canyonCliffWallB', 'mesaTerraceCliff', 'promontoryProwCliff'];
+  const cliffKeys = ['canyonCliffWallA', 'canyonCliffWallB', 'mesaTerraceCliff', 'promontoryProwCliff', 'fracturedLedgeWall'];
   const featureKeys = [
     'tiltedMarineHogbackA',
     'karstSpireCluster',
     'marineBasaltTerrace',
-    'marineHoodooCluster',
-    'marinePedestalStack'
+    'angularReefCrag'
   ];
 
   for (let li = 0; li < lanes.length; li++) {
@@ -457,18 +461,17 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
         if (dCor > 2.4 && canPlaceMeso(wx, wz, 10.0)) {
           const laneY = ln.ay + (ln.by - ln.ay) * t;
           const surfY = surfaceHeight(wx, wz);
-          const surfInner = surfaceHeight(wx - nx * side * 5.0, wz - nz * side * 5.0);
-          const wy = Math.min(surfY, surfInner, laneY + 1.5) - 2.6;
+          const surfInner = surfaceHeight(wx - nx * side * 6.5, wz - nz * side * 6.5);
+          const wy = Math.min(surfY, surfInner, laneY) - 4.2;
 
-          // Mix proper canyon cliffs (62%) with geological stacks/hoodoos/basalt/hogbacks (38%)
+          // Mix proper canyon cliffs (68%) with geological stacks/basalt/hogbacks/crags (32%)
           const useCliff = ((li + k + (side > 0 ? 1 : 0)) % 3) !== 2;
           const key = useCliff
             ? cliffKeys[(li * 2 + k + (side > 0 ? 1 : 0)) % cliffKeys.length]
             : featureKeys[(li + k * 2 + (side > 0 ? 2 : 0)) % featureKeys.length];
 
-          const sc = useCliff ? (1.75 + rng() * 0.65) : (1.65 + rng() * 0.70);
-          // Align cliff faces parallel to the canyon wall facing inward toward the track
-          const wallFaceYaw = laneYaw + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) + (rng() - 0.5) * 0.35;
+          const sc = useCliff ? (1.78 + rng() * 0.65) : (1.65 + rng() * 0.68);
+          const wallFaceYaw = laneYaw + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) + (rng() - 0.5) * 0.32;
           const yaw = useCliff ? wallFaceYaw : (laneYaw + side * (0.35 + rng() * 0.45));
           pushInstance(key, wx, wy, wz, yaw, sc * (0.95 + rng() * 0.25), sc * (0.95 + rng() * 0.28), sc, (rng() - 0.5) * 0.08, (rng() - 0.5) * 0.08);
           placedMeso.push({ x: wx, z: wz, r: 9.5 });
@@ -483,7 +486,7 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
     const fh = forkHeadlands[i];
     const dCor = sampleGrid(corridorGrid, fh.x, fh.z);
     if (dCor > 2.2 && !nearAnyCave(fh.x, fh.z, 26.0)) {
-      const wy = surfaceHeight(fh.x, fh.z) - 2.6;
+      const wy = surfaceHeight(fh.x, fh.z) - 3.0;
       const sc = 2.3 + rng() * 0.6;
       pushInstance('promontoryProwCliff', fh.x, wy, fh.z, fh.yaw, sc, sc * 1.15, sc);
       placedMeso.push({ x: fh.x, z: fh.z, r: 12.0 });
@@ -496,8 +499,8 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
     if (nearAnyCave(it.x, it.z, 26.0)) continue;
     const dCor = sampleGrid(corridorGrid, it.x, it.z);
     if (dCor > 3.5 && canPlaceMeso(it.x, it.z, 13.0)) {
-      const wy = surfaceHeight(it.x, it.z) - 2.6;
-      const key = i % 3 === 0 ? 'karstSpireCluster' : (i % 3 === 1 ? 'mesaTerraceCliff' : 'marinePedestalStack');
+      const wy = surfaceHeight(it.x, it.z) - 3.0;
+      const key = i % 3 === 0 ? 'karstSpireCluster' : (i % 3 === 1 ? 'mesaTerraceCliff' : 'angularReefCrag');
       const sc = it.scale;
       pushInstance(key, it.x, wy, it.z, rng() * Math.PI * 2, sc, sc * 1.05, sc);
       placedMeso.push({ x: it.x, z: it.z, r: 11.5 });
@@ -512,7 +515,7 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
     for (const side of [-1, 1]) {
       const wx = side * (halfW * 0.88 + (rng() - 0.5) * 24.0);
       if (canPlaceMeso(wx, wz, 16.0)) {
-        const wy = surfaceHeight(wx, wz) - 3.2;
+        const wy = surfaceHeight(wx, wz) - 3.4;
         const key = cliffKeys[(i + (side > 0 ? 1 : 0)) % cliffKeys.length];
         const sc = 2.4 + rng() * 1.1;
         const yaw = (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) + (rng() - 0.5) * 0.55;
@@ -522,8 +525,8 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
     }
   }
 
-  // TIER 3: Rich Proper Boulder Fields, Smooth Cobbles & Reef Talus Aprons along cliff toes & corridor edges
-  const boulderKeys = ['megalithBoulder', 'variedBoulderField', 'smoothReefCobbles', 'reefTalusCluster'];
+  // TIER 3: Rich Proper Angular Boulder Fields, Broken Slabs & Reef Talus Aprons
+  const boulderKeys = ['megalithBoulder', 'variedBoulderField', 'brokenSlabCluster', 'reefTalusCluster'];
   const boulderAttempts = Math.round(720 * lengthMult * widthMult);
   for (let i = 0; i < boulderAttempts; i++) {
     const cz = endZ + rng() * spanZ;

@@ -1,11 +1,12 @@
 import * as THREE from '../../../Tools/StudioKitViewer/vendor/three/three.module.js';
 
 /**
- * Shared GLSL for Level 1 Underwater Maze (Flat Marine Stone + Physical Water Optics + Day-to-Night):
+ * Shared GLSL for Level 1 Underwater Maze (Photorealistic Wet Marine Stone + Physical Water Optics):
+ * - Rich wet-stone sedimentary strata, mineral pores, sand wave ripples & world-space micro-normal relief
+ * - Zero vegetation/coral (pure geological rock, carbonate sand & cave limestone only)
  * - Physical Beer-Lambert water visibility, optical thickness/density & turbidity scattering
  * - Full Day -> Sunset -> Twilight -> Night (Moonlight & Starlight) lighting continuity
- * - Dual-layer domain-warped chromatic caustics projected from the overhead sea ceiling
- * - Dual vehicle headlights for phreatic caves & midnight underwater canyons
+ * - Dual-layer domain-warped chromatic caustics + vehicle headlights
  */
 export const INVERTED_OCEAN_COMMON_GLSL = /* glsl */ `
 uniform float uTime;
@@ -65,12 +66,20 @@ float fbm3(vec3 p) {
     -0.80,  0.36, -0.48,
     -0.60, -0.48,  0.64
   );
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < 4; i++) {
     v += a * vnoise3(p);
     p = rot * p * 2.03 + vec3(7.1, 11.3, 5.7);
     a *= 0.5;
   }
   return v;
+}
+
+float sandRipplePattern(vec2 xz) {
+  float warp = fbm3(vec3(xz * 0.18, 1.7)) * 4.5 + fbm3(vec3(xz * 0.52, 4.1)) * 1.4;
+  float r1 = sin(xz.x * 3.1 + xz.y * 1.15 + warp);
+  float r2 = sin(xz.x * 2.2 - xz.y * 1.45 + warp * 0.8) * 0.35;
+  float patchFade = smoothstep(0.22, 0.78, fbm3(vec3(xz * 0.08, 9.3)));
+  return mix(0.5, (r1 + r2) * 0.37 + 0.5, patchFade);
 }
 
 float causticLayer(vec2 uv, float t) {
@@ -91,9 +100,8 @@ float causticNet(vec2 uv, float t) {
 }
 
 vec3 sampleChromaticCaustics(vec3 worldPos, vec3 normal, float shadowFactor, float ao) {
-  float activeLight = max(uDaylight, 0.05);
   vec3 lightDir = uDaylight > 0.04 ? normalize(vec3(uSunDir.x, max(uSunDir.y, 0.14), uSunDir.z)) : uMoonDir;
-  float upDot = clamp(dot(normal, lightDir) * 0.76 + 0.24, 0.0, 1.0);
+  float upDot = clamp(dot(normal, lightDir) * 0.78 + 0.22, 0.0, 1.0);
   if (upDot <= 0.001 || shadowFactor <= 0.001 || uCausticIntensity <= 0.001) return vec3(0.0);
 
   float depthFromSurface = max(uSurfaceY - worldPos.y, 1.0);
@@ -105,38 +113,35 @@ vec3 sampleChromaticCaustics(vec3 worldPos, vec3 normal, float shadowFactor, flo
   float g = causticNet(proj, t);
   float b = causticNet(proj - vec2(disp, -disp * 0.6), t);
 
-  float densityFade = exp(-max(depthFromSurface - 8.0, 0.0) * (0.008 + 0.012 * uWaterDensity + 0.010 * uWaterTurbidity));
-  float mask = upDot * shadowFactor * smoothstep(0.10, 0.54, ao) * densityFade;
-  vec3 tint = mix(vec3(0.28, 0.48, 0.82), vec3(0.95, 1.08, 1.18) * uSunColor, uDaylight);
-  return vec3(r, g, b) * tint * mask * uCausticIntensity * (0.14 + 1.18 * uDaylight);
+  float densityFade = exp(-max(depthFromSurface - 8.0, 0.0) * (0.009 + 0.012 * uWaterDensity + 0.010 * uWaterTurbidity));
+  float mask = upDot * shadowFactor * smoothstep(0.12, 0.56, ao) * densityFade;
+  vec3 tint = mix(vec3(0.24, 0.42, 0.78), vec3(0.92, 1.06, 1.15) * uSunColor, uDaylight);
+  return vec3(r, g, b) * tint * mask * uCausticIntensity * (0.12 + 1.05 * uDaylight);
 }
 
-// Compute ambient water-column scatter color used identically by both distant surfaces and the ocean dome
+// Rich pelagic teal-navy water-column scatter (deep realistic contrast, zero milky white washout)
 vec3 computeWaterColumnScatter(vec3 viewDir, float avgDepth) {
-  float upGrad = smoothstep(-0.42, 0.78, viewDir.y);
+  float upGrad = smoothstep(-0.45, 0.76, viewDir.y);
 
-  // Clean turquoise-teal by day, moody slate-amber at dusk, deep pelagic navy at night
-  vec3 dayAbyss   = vec3(0.008, 0.052, 0.095);
-  vec3 dayShallow = mix(vec3(0.028, 0.255, 0.340), vec3(0.085, 0.310, 0.320), clamp(uWaterTurbidity * 0.65, 0.0, 1.0));
-  vec3 duskTint   = vec3(0.16, 0.14, 0.18) * uTwilight;
-  vec3 nightAbyss = vec3(0.002, 0.008, 0.020);
-  vec3 nightTop   = vec3(0.010, 0.032, 0.068);
+  vec3 dayAbyss   = vec3(0.004, 0.028, 0.056);
+  vec3 dayShallow = mix(vec3(0.016, 0.165, 0.238), vec3(0.055, 0.215, 0.225), clamp(uWaterTurbidity * 0.65, 0.0, 1.0));
+  vec3 duskTint   = vec3(0.12, 0.10, 0.14) * uTwilight;
+  vec3 nightAbyss = vec3(0.002, 0.007, 0.018);
+  vec3 nightTop   = vec3(0.008, 0.026, 0.058);
 
   vec3 dayScatter   = mix(dayAbyss, dayShallow, upGrad) + duskTint * (0.35 + 0.65 * upGrad);
   vec3 nightScatter = mix(nightAbyss, nightTop, upGrad);
   vec3 baseScatter  = mix(nightScatter, dayScatter, clamp(uDaylight * 1.12 + uTwilight * 0.25, 0.0, 1.0));
 
-  // Depth-dependent spectral filtering from surface down to camera/fragment
   vec3 depthAtten = exp(-vec3(0.036, 0.014, 0.008) * max(avgDepth, 0.0) * max(uWaterDensity, 0.15) * 0.35);
-  baseScatter *= mix(vec3(0.35, 0.55, 0.78), vec3(1.0), depthAtten);
+  baseScatter *= mix(vec3(0.32, 0.52, 0.76), vec3(1.0), depthAtten);
 
-  // Forward scattering halo toward sun or moon
   float sunMu = max(dot(viewDir, normalize(vec3(uSunDir.x, max(uSunDir.y, -0.05), uSunDir.z))), 0.0);
   float moonMu = max(dot(viewDir, uMoonDir), 0.0);
-  vec3 sunGlow = mix(vec3(0.10, 0.30, 0.34), vec3(0.34, 0.22, 0.12), uTwilight) * pow(sunMu, 5.0) * uDaylight;
-  vec3 moonGlow = vec3(0.04, 0.07, 0.13) * pow(moonMu, 7.0) * (1.0 - uDaylight);
+  vec3 sunGlow = mix(vec3(0.05, 0.19, 0.24), vec3(0.24, 0.14, 0.08), uTwilight) * pow(sunMu, 6.0) * uDaylight;
+  vec3 moonGlow = vec3(0.03, 0.06, 0.11) * pow(moonMu, 7.0) * (1.0 - uDaylight);
 
-  return baseScatter + (sunGlow + moonGlow) * (0.65 + 0.55 * uWaterTurbidity);
+  return baseScatter + (sunGlow + moonGlow) * (0.55 + 0.45 * uWaterTurbidity);
 }
 
 // Physical Beer-Lambert visibility, water thickness (optical density) & turbidity scattering
@@ -149,18 +154,15 @@ vec3 applyWaterColumnOptics(vec3 surfaceRadiance, vec3 worldPos, vec3 camPos) {
   float thickness = max(uWaterDensity, 0.12);
   float turb = max(uWaterTurbidity, 0.0);
 
-  // Beer-Lambert wavelength-selective extinction (red absorbs fastest -> cyan/blue penetrates further)
-  // Tuned so default 135m visibility keeps 20-80m canyons crisp while still fading smoothly into the abyss
-  float invVis = (1.12 / visDist) * (0.45 + 0.55 * thickness) * (1.0 + 0.55 * turb);
-  vec3 sigmaExt = vec3(1.55, 0.85, 0.68) * invVis;
-  vec3 transmittance = exp(-sigmaExt * max(dist - 8.0, 0.0));
+  float invVis = (1.15 / visDist) * (0.45 + 0.55 * thickness) * (1.0 + 0.55 * turb);
+  vec3 sigmaExt = vec3(1.58, 0.86, 0.68) * invVis;
+  vec3 transmittance = exp(-sigmaExt * max(dist - 6.0, 0.0));
 
   float avgDepth = max(uSurfaceY - 0.5 * (worldPos.y + camPos.y), 0.0);
   vec3 scatterCol = computeWaterColumnScatter(viewDir, avgDepth);
 
-  // Subtle vertical Beer-Lambert spectral filtering at depth
-  vec3 depthTint = exp(-vec3(0.015, 0.005, 0.003) * max(uSurfaceY - worldPos.y, 0.0) * thickness);
-  vec3 filteredSurf = surfaceRadiance * mix(vec3(1.0), depthTint, 0.50);
+  vec3 depthTint = exp(-vec3(0.018, 0.006, 0.003) * max(uSurfaceY - worldPos.y, 0.0) * thickness);
+  vec3 filteredSurf = surfaceRadiance * mix(vec3(1.0), depthTint, 0.52);
 
   return filteredSurf * transmittance + scatterCol * (vec3(1.0) - transmittance);
 }
@@ -168,7 +170,7 @@ vec3 applyWaterColumnOptics(vec3 surfaceRadiance, vec3 worldPos, vec3 camPos) {
 vec3 evalSpotLamp(vec3 lampPos, vec3 lampDir, vec3 worldPos, vec3 normal, vec3 viewDir, vec3 albedo, float rough) {
   vec3 toL = lampPos - worldPos;
   float dist = length(toL);
-  float maxRange = mix(110.0, 52.0, clamp(uWaterTurbidity * 0.55, 0.0, 0.85));
+  float maxRange = mix(115.0, 52.0, clamp(uWaterTurbidity * 0.55, 0.0, 0.85));
   if (dist > maxRange) return vec3(0.0);
   vec3 L = toL / max(dist, 1e-4);
   float spot = smoothstep(0.64, 0.93, dot(-L, normalize(lampDir)));
@@ -189,24 +191,33 @@ vec3 computeVehicleHeadlights(vec3 worldPos, vec3 normal, vec3 viewDir, vec3 alb
 }
 `;
 
-const CAUSTIC_SUN_INJECT_FRAG = /* glsl */ `
-  vec3 viewDirW = normalize(cameraPosition - vWorldPos);
-  vec3 surfN = normalize(vWorldNormal);
-  float sunVis = 1.0;
-  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
-    DirectionalLightShadow dirShadow0 = directionalLightShadows[ 0 ];
-    sunVis = receiveShadow ? getShadow( directionalShadowMap[ 0 ], dirShadow0.shadowMapSize, dirShadow0.shadowIntensity, dirShadow0.shadowBias, dirShadow0.shadowRadius, vDirectionalShadowCoord[ 0 ] ) : 1.0;
-  #endif
-  float occSafe = clamp(vOccVal, 0.08, 1.0);
-  vec3 caustics = sampleChromaticCaustics(vWorldPos, surfN, sunVis, occSafe);
-  outgoingLight += diffuseColor.rgb * caustics * 1.25;
-  outgoingLight += computeVehicleHeadlights(vWorldPos, surfN, viewDirW, diffuseColor.rgb, roughnessFactor);
-  outgoingLight = applyWaterColumnOptics(outgoingLight, vWorldPos, cameraPosition);
+const UNDERWATER_LIGHTS_END_GLSL = /* glsl */ `
+  #include <lights_fragment_end>
+  {
+    float sunVis = 1.0;
+    #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+      DirectionalLightShadow dirShadow0 = directionalLightShadows[ 0 ];
+      sunVis = receiveShadow ? getShadow( directionalShadowMap[ 0 ], dirShadow0.shadowMapSize, dirShadow0.shadowIntensity, dirShadow0.shadowBias, dirShadow0.shadowRadius, vDirectionalShadowCoord[ 0 ] ) : 1.0;
+    #endif
+    float waterDepth = max(uSurfaceY - vWorldPos.y, 0.5);
+    vec3 sunDepthFilter = exp(-vec3(0.048, 0.013, 0.007) * waterDepth * 0.36 * max(uWaterDensity, 0.25));
+    reflectedLight.directDiffuse *= sunDepthFilter;
+    reflectedLight.directSpecular *= sunDepthFilter;
+
+    vec3 surfN = normalize((inverse(viewMatrix) * vec4(normal, 0.0)).xyz);
+    vec3 viewDirW = normalize(cameraPosition - vWorldPos);
+    float occSafe = clamp(vOccVal, 0.08, 1.0);
+    vec3 caustics = sampleChromaticCaustics(vWorldPos, surfN, sunVis, occSafe);
+    reflectedLight.directDiffuse += diffuseColor.rgb * caustics * sunDepthFilter * 1.15;
+    reflectedLight.directDiffuse += computeVehicleHeadlights(vWorldPos, surfN, viewDirW, diffuseColor.rgb, roughnessFactor);
+  }
 `;
 
 /**
- * Clean flat/matte seabed floor material (carbonate sand canyon track + marine limestone floor,
- * zero busy textures, crisp caustics & physical water optics).
+ * Photorealistic Seabed Floor & Stratified Bedrock Canyon Slope Material:
+ * - Rippled carbonate reef sand on canyon tracks (with real ripple normal relief & sand grain)
+ * - Stratified porous dark marine limestone/basalt on steep canyon slopes (pure geology, no vegetation)
+ * - Deep SDF ambient occlusion in crevices + depth-filtered sunlight + caustics + headlights
  */
 export function createFlatSeabedMaterial(sharedUniforms) {
   const mat = new THREE.MeshStandardMaterial({
@@ -216,7 +227,7 @@ export function createFlatSeabedMaterial(sharedUniforms) {
     side: THREE.FrontSide
   });
 
-  mat.customProgramCacheKey = () => 'inv-flat-seabed-v3';
+  mat.customProgramCacheKey = () => 'inv-photoreal-seabed-v11';
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sharedUniforms);
 
@@ -246,27 +257,72 @@ export function createFlatSeabedMaterial(sharedUniforms) {
         varying vec3 vWorldNormal;
         varying float vOccVal;
         varying float vTrack;
+        float vSandMask;
         ${INVERTED_OCEAN_COMMON_GLSL}
       `)
       .replace('#include <map_fragment>', /* glsl */ `
         vec3 geoN = normalize(vWorldNormal);
-        float ao = clamp(vOccVal, 0.14, 1.0);
-        float slopeFlat = smoothstep(0.45, 0.88, geoN.y);
-        vec3 trackSand = vec3(0.42, 0.43, 0.39);
-        vec3 floorLimestone = vec3(0.28, 0.32, 0.33);
-        vec3 wallLimestone = vec3(0.20, 0.24, 0.27);
-        vec3 baseCol = mix(wallLimestone, mix(floorLimestone, trackSand, vTrack * 0.82), slopeFlat);
-        diffuseColor.rgb = baseCol * mix(0.42, 1.0, ao);
+        float ao = clamp(vOccVal, 0.08, 1.0);
+        float upSlope = clamp(geoN.y, 0.0, 1.0);
+        float noiseBreak = fbm3(vWorldPos * 0.16);
+        float sandMask = smoothstep(0.62, 0.88, upSlope + (noiseBreak - 0.5) * 0.22) * mix(0.28, 1.0, vTrack);
+        vSandMask = sandMask;
+
+        // Fine organic carbonate sand with subtle mineral grain
+        float ripple = sandRipplePattern(vWorldPos.xz);
+        float grain = vnoise3(vWorldPos * 14.0);
+        float sandMacro = fbm3(vWorldPos * 0.07);
+        vec3 sandLight = vec3(0.41, 0.42, 0.39);
+        vec3 sandTrough = vec3(0.33, 0.35, 0.33);
+        vec3 sandCol = mix(sandTrough, sandLight, ripple) * (0.90 + 0.18 * grain) * (0.88 + 0.22 * sandMacro);
+
+        // Stratified porous marine limestone & dark basaltic canyon wall bedrock
+        float rockMacro = fbm3(vWorldPos * 0.09);
+        float rockPores = fbm3(vWorldPos * 1.15);
+        float strata = sin(vWorldPos.y * 1.35 + rockMacro * 4.5) * 0.5 + 0.5;
+        vec3 wallCol = mix(vec3(0.11, 0.14, 0.16), vec3(0.24, 0.26, 0.25), rockMacro);
+        wallCol = mix(wallCol, vec3(0.06, 0.08, 0.10), (1.0 - strata) * 0.46);
+        wallCol *= (0.70 + 0.54 * rockPores);
+
+        diffuseColor.rgb = mix(wallCol, sandCol, sandMask);
       `)
-      .replace('#include <opaque_fragment>', `${CAUSTIC_SUN_INJECT_FRAG}\n#include <opaque_fragment>`);
+      .replace('#include <roughnessmap_fragment>', /* glsl */ `
+        #include <roughnessmap_fragment>
+        roughnessFactor = mix(0.88, 0.74, vSandMask);
+      `)
+      .replace('#include <normal_fragment_maps>', /* glsl */ `
+        #include <normal_fragment_maps>
+        {
+          float eps = 0.05;
+          vec3 p = vWorldPos;
+          float h0 = mix(fbm3(p * 1.35) * 0.72, sandRipplePattern(p.xz) * 0.08, vSandMask);
+          float hx = mix(fbm3((p + vec3(eps, 0.0, 0.0)) * 1.35) * 0.72, sandRipplePattern(p.xz + vec2(eps, 0.0)) * 0.08, vSandMask);
+          float hy = fbm3((p + vec3(0.0, eps, 0.0)) * 1.35) * 0.72 * (1.0 - vSandMask);
+          float hz = mix(fbm3((p + vec3(0.0, 0.0, eps)) * 1.35) * 0.72, sandRipplePattern(p.xz + vec2(0.0, eps)) * 0.08, vSandMask);
+          vec3 gradW = vec3(hx - h0, hy - h0, hz - h0) / eps;
+          vec3 bumpedW = normalize(vWorldNormal - gradW * 0.28);
+          normal = normalize((viewMatrix * vec4(bumpedW, 0.0)).xyz);
+        }
+      `)
+      .replace('#include <aomap_fragment>', /* glsl */ `
+        #include <aomap_fragment>
+        float sdfAO = clamp(vOccVal, 0.08, 1.0);
+        reflectedLight.indirectDiffuse *= sdfAO;
+        reflectedLight.indirectSpecular *= sdfAO;
+      `)
+      .replace('#include <lights_fragment_end>', UNDERWATER_LIGHTS_END_GLSL)
+      .replace('#include <fog_fragment>', /* glsl */ `
+        gl_FragColor.rgb = applyWaterColumnOptics(gl_FragColor.rgb, vWorldPos, cameraPosition);
+      `);
   };
   return mat;
 }
 
 /**
- * Clean flat/matte Rock Formation 2.0 Marine Stone Material:
- * Converts QEF Dual-Contour sRGB vertex albedos to linear space with wet underwater stone roughness,
- * zero procedural cracks/stripes, plus caustics, headlights, and physical water optics.
+ * Photorealistic Wet Marine Stone Material for Rock Formation 2.0 Cliffs, Boulders, Arches & Caves:
+ * - Preserves QEF Dual-Contour vertex albedos & crevices, lowers wet-stone albedo (0.58x)
+ * - Adds 3D triplanar rock grain, bedding strata bands, mineral pore pitting, and crisp 0.32 micro-normal relief
+ * - Zero coral/vegetation, strong real-time AO & depth-filtered underwater shading
  */
 export function createRock2FlatMaterial(sharedUniforms) {
   const mat = new THREE.MeshStandardMaterial({
@@ -277,7 +333,7 @@ export function createRock2FlatMaterial(sharedUniforms) {
     side: THREE.FrontSide
   });
 
-  mat.customProgramCacheKey = () => 'inv-rock2-flat-v3';
+  mat.customProgramCacheKey = () => 'inv-photoreal-rock2-v11';
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sharedUniforms);
 
@@ -297,7 +353,7 @@ export function createRock2FlatMaterial(sharedUniforms) {
         vec4 wp = m * vec4(transformed, 1.0);
         vWorldPos = wp.xyz;
         vWorldNormal = normalize(mat3(m) * objectNormal);
-        vOccVal = clamp(0.28 + 0.72 * smoothstep(-2.0, 16.0, wp.y), 0.14, 1.0);
+        vOccVal = clamp(0.24 + 0.76 * smoothstep(-2.0, 14.0, wp.y), 0.12, 1.0);
       `);
 
     shader.fragmentShader = shader.fragmentShader
@@ -313,24 +369,43 @@ export function createRock2FlatMaterial(sharedUniforms) {
         vec3 srgbCol = clamp(diffuseColor.rgb, vec3(0.02), vec3(1.0));
         vec3 linCol = pow(srgbCol, vec3(2.2));
         float lum = dot(linCol, vec3(0.299, 0.587, 0.114));
-        diffuseColor.rgb = mix(vec3(lum), linCol, clamp(uStrataContrast, 0.2, 1.5)) * 0.88;
+        // Harmonize warm dry stone tones into cool wet submarine limestone/slate/basalt
+        vec3 marineTone = mix(linCol, vec3(lum) * vec3(0.86, 0.96, 1.00), 0.44);
+        vec3 baseStone = mix(vec3(lum), marineTone, clamp(uStrataContrast, 0.2, 1.5));
+
+        // 3D mineral pore grain, sedimentary bedding strata & marine patina (pure stone, zero plant color)
+        float macro = fbm3(vWorldPos * 0.14);
+        float pores = fbm3(vWorldPos * 1.75);
+        float strata = sin(vWorldPos.y * 1.42 + macro * 4.2) * 0.5 + 0.5;
+        float creviceShade = mix(0.62, 1.10, pores) * mix(0.76, 1.06, strata);
+
+        // Wet submerged stone has lower diffuse reflectance matching dark wet marine canyon bedrock
+        diffuseColor.rgb = baseStone * creviceShade * 0.34;
       `)
       .replace('#include <normal_fragment_maps>', /* glsl */ `
         #include <normal_fragment_maps>
-        // Subtle flat-stone micro-normal stone grain (zero textures/stripes, just crisp matte relief)
         {
-          float eps = 0.08;
-          vec3 p = vWorldPos * 0.85;
-          float h0 = vnoise3(p);
-          float hx = vnoise3(p + vec3(eps, 0.0, 0.0));
-          float hy = vnoise3(p + vec3(0.0, eps, 0.0));
-          float hz = vnoise3(p + vec3(0.0, 0.0, eps));
+          float eps = 0.045;
+          vec3 p = vWorldPos * 1.65;
+          float h0 = fbm3(p);
+          float hx = fbm3(p + vec3(eps, 0.0, 0.0));
+          float hy = fbm3(p + vec3(0.0, eps, 0.0));
+          float hz = fbm3(p + vec3(0.0, 0.0, eps));
           vec3 gW = vec3(hx - h0, hy - h0, hz - h0) / eps;
-          vec3 bumpedW = normalize(vWorldNormal - gW * 0.09);
+          vec3 bumpedW = normalize(vWorldNormal - gW * 0.24);
           normal = normalize((viewMatrix * vec4(bumpedW, 0.0)).xyz);
         }
       `)
-      .replace('#include <opaque_fragment>', `${CAUSTIC_SUN_INJECT_FRAG}\n#include <opaque_fragment>`);
+      .replace('#include <aomap_fragment>', /* glsl */ `
+        #include <aomap_fragment>
+        float sdfAO = clamp(vOccVal, 0.12, 1.0);
+        reflectedLight.indirectDiffuse *= sdfAO;
+        reflectedLight.indirectSpecular *= sdfAO;
+      `)
+      .replace('#include <lights_fragment_end>', UNDERWATER_LIGHTS_END_GLSL)
+      .replace('#include <fog_fragment>', /* glsl */ `
+        gl_FragColor.rgb = applyWaterColumnOptics(gl_FragColor.rgb, vWorldPos, cameraPosition);
+      `);
   };
   return mat;
 }

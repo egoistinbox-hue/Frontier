@@ -9,16 +9,13 @@ import {
 import {
   buildUnderwaterCaveSystemGeometry,
   buildMarineSeaArchGeometry
-} from './UnderwaterCaveGenerator.js?v=9';
+} from './UnderwaterCaveGenerator.js?v=13';
 
 /**
- * Complete Underwater Rock Formation 2.0 Geological Library (v9):
- * Includes all major Rock 2.0 formation families adapted for submarine geology:
- * - Proper Cliffs: Curved S-Spline Canyon Cliff Walls, Overhang Sea-Cliffs, Terraced Mesas, Promontory Prows
- * - Proper Boulders: Angular Granite Megaliths, Varied Mixed Boulder Ridges, Smooth Marine Batholith Cobbles, Talus Scree Fans
- * - Marine Structural Formations: Tilted Limestone Hogbacks, Karst Sea-Stack Spires, Basalt Hex Terraces,
- *   Submarine Hoodoo Pillars, Balanced Caprock Pedestals
- * - Plus 2 thick Pure-SDF Sea Arches (zero spiderwebs) & 5 Distinct Continuous ~100m Cave Systems
+ * Photorealistic Underwater Rock Formation 2.0 Geological Library (v11):
+ * Pure submarine rock & mineral geology — crisp un-melted QEF facets (taubinPasses: 0),
+ * high-relief sedimentary strata, crag roughness, and sheltered marine tafoni honeycomb pockets.
+ * Zero desert hoodoos, mushroom pedestals, or soap-smooth blobs.
  */
 
 const MARINE_BEDDING_STACK = [
@@ -27,15 +24,53 @@ const MARINE_BEDDING_STACK = [
     type: 'basic_weathering',
     enabled: true,
     params: {
-      strength: 0.62,
-      strataStrength: 0.66,
-      strataFreq: 4.0,
-      cragRoughness: 0.42,
-      microGrain: 0.28,
-      edgeSoften: 0.22,
-      strataTiltDeg: 8,
-      patinaStrength: 0.34,
+      strength: 0.84,
+      strataStrength: 0.82,
+      strataFreq: 5.0,
+      cragRoughness: 0.72,
+      microGrain: 0.46,
+      edgeSoften: 0.04,
+      strataTiltDeg: 6,
+      patinaStrength: 0.56,
       seed: 1903,
+      simDriven: false
+    }
+  }
+];
+
+const MARINE_OVERHANG_TAFONI_STACK = [
+  {
+    id: 'uw-overhang-strata',
+    type: 'basic_weathering',
+    enabled: true,
+    params: {
+      strength: 0.82,
+      strataStrength: 0.78,
+      strataFreq: 4.6,
+      cragRoughness: 0.74,
+      microGrain: 0.45,
+      edgeSoften: 0.04,
+      strataTiltDeg: 10,
+      patinaStrength: 0.54,
+      seed: 2401,
+      simDriven: false
+    }
+  },
+  {
+    id: 'uw-marine-tafoni',
+    type: 'tafoni_honeycomb',
+    enabled: true,
+    params: {
+      strength: 0.44,
+      cavityScale: 1.35,
+      cavityDepth: 0.68,
+      shelterBias: 0.86,
+      heightMin: 0.08,
+      heightMax: 0.80,
+      tier2Weight: 0.65,
+      ribThickness: 1.40,
+      stainStrength: 0.58,
+      seed: 7309,
       simDriven: false
     }
   }
@@ -47,14 +82,14 @@ const MARINE_CRAG_STACK = [
     type: 'basic_weathering',
     enabled: true,
     params: {
-      strength: 0.56,
-      strataStrength: 0.50,
-      strataFreq: 3.4,
-      cragRoughness: 0.50,
-      microGrain: 0.30,
-      edgeSoften: 0.20,
-      strataTiltDeg: 12,
-      patinaStrength: 0.32,
+      strength: 0.84,
+      strataStrength: 0.56,
+      strataFreq: 3.8,
+      cragRoughness: 0.78,
+      microGrain: 0.48,
+      edgeSoften: 0.03,
+      strataTiltDeg: 14,
+      patinaStrength: 0.54,
       seed: 2107,
       simDriven: false
     }
@@ -69,6 +104,10 @@ function rock2MeshToBufferGeometry(baked) {
   geo.setAttribute('color', new THREE.BufferAttribute(mesh.albedos, 3));
   geo.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
   geo.computeBoundingBox();
+  if (geo.boundingBox && Math.abs(geo.boundingBox.min.y) > 1e-4) {
+    geo.translate(0, -geo.boundingBox.min.y, 0);
+    geo.computeBoundingBox();
+  }
   geo.computeBoundingSphere();
   return geo;
 }
@@ -76,30 +115,30 @@ function rock2MeshToBufferGeometry(baked) {
 export function createUnderwaterRock2Specs() {
   return [
     // =========================================================================
-    // A. PROPER CLIFFS (CURVED WALLS, OVERHANGS, TERRACED MESAS, HEADLAND PROWS)
+    // A. CRISP SUBMARINE CANYON CLIFFS, HORIZONTAL LEDGES & HEADLAND PROWS
     // =========================================================================
     {
       key: 'canyonCliffWallA',
       label: 'Curved Canyon Cliff Headwall (Spline)',
-      resolution: 44,
-      taubinPasses: 1,
+      resolution: 48,
+      taubinPasses: 0,
       buildDoc: () => ({
         version: 2,
         name: 'Submarine Curved Canyon Cliff Wall',
-        meshResolution: 40,
+        meshResolution: 48,
         layers: [
           createRock2Layer('cliff_block', {
             name: 'Curved Marine Headwall (3D Spline)',
             combineMode: 'union',
             stoneTone: 'limestone',
             seed: 7042,
-            width: 3.6,
-            height: 7.4,
+            width: 3.7,
+            height: 7.6,
             length: 3.4,
             cliffProfile: 'vertical',
-            facetCount: 11,
-            roundness: 0.16,
-            batterTaper: 0.16,
+            facetCount: 10,
+            roundness: 0.08,
+            batterTaper: 0.14,
             basalUndercut: 0.0,
             generator: createRock2Generator('spline', {
               splinePreset: 'arc',
@@ -112,17 +151,17 @@ export function createUnderwaterRock2Specs() {
               count: 6,
               alignToTangent: 1,
               spacingJitter: 0.10,
-              shapeVariety: 0.72,
-              heightVariation: 0.18,
+              shapeVariety: 0.76,
+              heightVariation: 0.20,
               scaleVariation: 0.12,
-              intraBlend: 0.34,
+              intraBlend: 0.28,
               uniqueSeeds: 1
             })
           }),
           createRock2Layer('big_boulder', {
             name: 'Cliff Toe Buttress Boulder',
             combineMode: 'smooth_union',
-            blendRadius: 0.45,
+            blendRadius: 0.35,
             stoneTone: 'cobble',
             seed: 2188,
             posX: -1.8,
@@ -133,7 +172,7 @@ export function createUnderwaterRock2Specs() {
             height: 3.2,
             length: 3.5,
             boulderStyle: 'angular',
-            roundness: 0.24,
+            roundness: 0.12,
             flatBottom: 0.15
           })
         ],
@@ -142,71 +181,71 @@ export function createUnderwaterRock2Specs() {
     },
     {
       key: 'canyonCliffWallB',
-      label: 'Winding Overhang Canyon Escarpment (S-Spline)',
-      resolution: 44,
-      taubinPasses: 1,
+      label: 'Winding Overhang Escarpment (Tafoni Marine Cliff)',
+      resolution: 48,
+      taubinPasses: 0,
       buildDoc: () => ({
         version: 2,
         name: 'Winding S-Curve Overhang Marine Cliff',
-        meshResolution: 40,
+        meshResolution: 48,
         layers: [
           createRock2Layer('cliff_block', {
-            name: 'S-Curve Overhang Sea-Cliff',
+            name: 'S-Curve Buttressed Sea-Cliff',
             combineMode: 'union',
             stoneTone: 'cobble',
             seed: 7315,
-            width: 3.5,
-            height: 7.2,
-            length: 3.2,
-            cliffProfile: 'overhang',
-            roundness: 0.14,
-            overhangLean: 0.22,
-            batterTaper: 0.12,
-            basalUndercut: 0.04,
+            width: 3.6,
+            height: 7.4,
+            length: 3.4,
+            cliffProfile: 'rampart',
+            roundness: 0.08,
+            overhangLean: 0.04,
+            batterTaper: 0.28,
+            basalUndercut: 0.0,
             generator: createRock2Generator('spline', {
               splinePreset: 'scurve',
               knots: buildRock2SplinePresetKnots('scurve', 12.6, 2.6),
               count: 7,
               alignToTangent: 1,
               spacingJitter: 0.08,
-              shapeVariety: 0.74,
-              heightVariation: 0.20,
-              intraBlend: 0.36,
+              shapeVariety: 0.78,
+              heightVariation: 0.22,
+              intraBlend: 0.30,
               uniqueSeeds: 1
             })
           })
         ],
-        weatheringStack: MARINE_BEDDING_STACK
+        weatheringStack: MARINE_OVERHANG_TAFONI_STACK
       })
     },
     {
       key: 'mesaTerraceCliff',
-      label: 'Flat-Capped Karst Mesa & Slab Terrace Cliff',
-      resolution: 40,
-      taubinPasses: 1,
+      label: 'Stepped Karst Terrace & Slab Ledge Cliff',
+      resolution: 46,
+      taubinPasses: 0,
       buildDoc: () => ({
         version: 2,
         name: 'Stratified Marine Mesa Cliff',
-        meshResolution: 40,
+        meshResolution: 46,
         layers: [
           createRock2Layer('cliff_block', {
             name: 'Primary Mesa Buttress',
             combineMode: 'union',
             stoneTone: 'limestone',
             seed: 7411,
-            width: 8.6,
+            width: 8.8,
             height: 7.4,
             length: 6.2,
             cliffProfile: 'mesa',
-            facetCount: 12,
-            roundness: 0.16,
-            batterTaper: 0.24,
-            crestSlope: 0.06
+            facetCount: 11,
+            roundness: 0.08,
+            batterTaper: 0.22,
+            crestSlope: 0.04
           }),
           createRock2Layer('cliff_block', {
             name: 'Flanking Rampart Step',
             combineMode: 'smooth_union',
-            blendRadius: 0.55,
+            blendRadius: 0.42,
             stoneTone: 'granite',
             seed: 7429,
             posX: 4.4,
@@ -217,26 +256,26 @@ export function createUnderwaterRock2Specs() {
             height: 5.2,
             length: 4.6,
             cliffProfile: 'rampart',
-            roundness: 0.18,
-            batterTaper: 0.28
+            roundness: 0.08,
+            batterTaper: 0.24
           }),
           createRock2Layer('rock_slab', {
             name: 'Overhanging Strata Cap Plate',
             combineMode: 'smooth_union',
-            blendRadius: 0.35,
+            blendRadius: 0.26,
             stoneTone: 'cobble',
             seed: 7443,
             posX: -0.8,
             posY: 5.8,
             posZ: 0.6,
             yawDeg: 10,
-            width: 7.2,
-            height: 1.5,
-            length: 5.2,
+            width: 7.4,
+            height: 1.4,
+            length: 5.4,
             planShape: 'plate',
-            dipAngleDeg: 8,
-            roundness: 0.16,
-            edgeTaper: 0.20
+            dipAngleDeg: 6,
+            roundness: 0.08,
+            edgeTaper: 0.16
           })
         ],
         weatheringStack: MARINE_BEDDING_STACK
@@ -245,12 +284,12 @@ export function createUnderwaterRock2Specs() {
     {
       key: 'promontoryProwCliff',
       label: 'Angular Headland Promontory & Yardang Cliff',
-      resolution: 40,
-      taubinPasses: 1,
+      resolution: 46,
+      taubinPasses: 0,
       buildDoc: () => ({
         version: 2,
         name: 'Submarine Promontory Cliff Prow',
-        meshResolution: 40,
+        meshResolution: 46,
         layers: [
           createRock2Layer('cliff_block', {
             name: 'Angular Promontory Prow',
@@ -262,68 +301,128 @@ export function createUnderwaterRock2Specs() {
             length: 6.4,
             cliffProfile: 'prow',
             prowWedge: 0.36,
-            roundness: 0.14,
+            roundness: 0.07,
             overhangLean: 0.16,
-            batterTaper: 0.18
+            batterTaper: 0.16
           }),
           createRock2Layer('cliff_block', {
-            name: 'Current-Carved Yardang Shoulder',
+            name: 'Current-Carved Reef Shoulder',
             combineMode: 'smooth_union',
-            blendRadius: 0.50,
+            blendRadius: 0.38,
             stoneTone: 'cobble',
             seed: 7519,
             posX: 3.4,
             posY: -0.2,
             posZ: -1.6,
             yawDeg: -24,
-            width: 4.2,
+            width: 4.4,
             height: 5.6,
             length: 5.8,
-            cliffProfile: 'yardang_fin',
-            basalUndercut: 0.12,
-            overhangLean: 0.18,
-            roundness: 0.18
+            cliffProfile: 'rampart',
+            roundness: 0.08
           })
         ],
         weatheringStack: MARINE_CRAG_STACK
       })
     },
+    {
+      key: 'fracturedLedgeWall',
+      label: 'Horizontal Bedded Sea-Ledge Terrace',
+      resolution: 46,
+      taubinPasses: 0,
+      buildDoc: () => ({
+        version: 2,
+        name: 'Horizontal Bedded Submarine Ledge',
+        meshResolution: 46,
+        layers: [
+          createRock2Layer('rock_slab', {
+            name: 'Lower Bedrock Bench',
+            combineMode: 'union',
+            stoneTone: 'limestone',
+            seed: 7603,
+            width: 11.4,
+            height: 2.6,
+            length: 6.2,
+            planShape: 'plate',
+            dipAngleDeg: 4,
+            roundness: 0.08,
+            edgeTaper: 0.14
+          }),
+          createRock2Layer('rock_slab', {
+            name: 'Middle Stepped Ledge',
+            combineMode: 'smooth_union',
+            blendRadius: 0.25,
+            stoneTone: 'cobble',
+            seed: 7619,
+            posX: -0.6,
+            posY: 2.4,
+            posZ: -0.4,
+            yawDeg: 6,
+            width: 9.2,
+            height: 2.2,
+            length: 5.2,
+            planShape: 'plate',
+            dipAngleDeg: 5,
+            roundness: 0.08,
+            edgeTaper: 0.16
+          }),
+          createRock2Layer('cliff_block', {
+            name: 'Upper Fractured Shelf Wall',
+            combineMode: 'smooth_union',
+            blendRadius: 0.30,
+            stoneTone: 'granite',
+            seed: 7641,
+            posX: 0.5,
+            posY: 3.8,
+            posZ: -0.8,
+            width: 7.4,
+            height: 3.2,
+            length: 4.0,
+            cliffProfile: 'mesa',
+            facetCount: 10,
+            roundness: 0.07,
+            batterTaper: 0.20
+          })
+        ],
+        weatheringStack: MARINE_OVERHANG_TAFONI_STACK
+      })
+    },
 
     // =========================================================================
-    // B. STRIKE RIDGES, SEA STACKS, BASALT COLONNADES, HOODOOS & PEDESTALS
+    // B. STRIKE RIDGES, KARST SEA STACKS, BASALT COLONNADES & CRAG MASSIFS
     // =========================================================================
     {
       key: 'tiltedMarineHogbackA',
       label: 'Tilted Limestone Reef Hogback Ridge',
-      resolution: 40,
-      taubinPasses: 1,
+      resolution: 46,
+      taubinPasses: 0,
       buildDoc: () => ({
         version: 2,
         name: 'Tilted Marine Limestone Hogback',
-        meshResolution: 40,
+        meshResolution: 46,
         layers: [
           createRock2Layer('linear_dike', {
             name: 'Tilted Limestone Strike Ridge',
             combineMode: 'union',
             stoneTone: 'limestone',
             seed: 6101,
-            width: 11.5,
-            height: 6.8,
+            width: 11.8,
+            height: 7.0,
             length: 4.4,
             linearStyle: 'hogback_flatiron',
             dipTiltDeg: 24,
-            crestSharpness: 0.52,
+            crestSharpness: 0.58,
             spineSegments: 4,
             crestUndulation: 0.34,
-            wallTaper: 0.38,
+            wallTaper: 0.36,
             strikeBow: 0.24,
             basalUndercut: 0.0,
-            roundness: 0.22
+            roundness: 0.10
           }),
           createRock2Layer('big_boulder', {
             name: 'Asymmetric Reef Shoulder Buttress',
             combineMode: 'smooth_union',
-            blendRadius: 0.65,
+            blendRadius: 0.45,
             stoneTone: 'cobble',
             seed: 6119,
             posX: 2.2,
@@ -333,11 +432,11 @@ export function createUnderwaterRock2Specs() {
             width: 5.6,
             height: 4.2,
             length: 4.6,
-            boulderStyle: 'subrounded',
+            boulderStyle: 'angular',
             facetCount: 11,
-            roundness: 0.30,
-            angularity: 0.26,
-            taper: 0.32,
+            roundness: 0.12,
+            angularity: 0.32,
+            taper: 0.28,
             flatBottom: 0.15
           })
         ],
@@ -347,56 +446,56 @@ export function createUnderwaterRock2Specs() {
     {
       key: 'karstSpireCluster',
       label: 'Clustered Marine Sea-Stack Spires',
-      resolution: 40,
-      taubinPasses: 1,
+      resolution: 46,
+      taubinPasses: 0,
       buildDoc: () => ({
         version: 2,
         name: 'Clustered Marine Sea-Stack Spires',
-        meshResolution: 40,
+        meshResolution: 46,
         layers: [
           createRock2Layer('spire_pinnacle', {
             name: 'Primary Sea-Stack Horn',
             combineMode: 'union',
             stoneTone: 'limestone',
             seed: 6304,
-            width: 4.4,
+            width: 4.6,
             height: 10.2,
-            length: 4.1,
+            length: 4.2,
             spireStyle: 'karst_razor',
             facetSides: 8,
-            roundness: 0.24,
-            taper: 0.58,
+            roundness: 0.12,
+            taper: 0.54,
             buttressRibs: 4,
             fluteDepth: 0.26,
             twistDeg: 14,
-            bendX: 0.12,
+            bendX: 0.10,
             flatCap: 0.02
           }),
           createRock2Layer('spire_pinnacle', {
             name: 'Cathedral Organ Flanking Spire',
             combineMode: 'smooth_union',
-            blendRadius: 0.60,
+            blendRadius: 0.48,
             stoneTone: 'cobble',
             seed: 6318,
             posX: 2.8,
             posY: -0.3,
             posZ: 1.2,
             yawDeg: 34,
-            width: 3.4,
+            width: 3.6,
             height: 7.4,
             length: 3.2,
             spireStyle: 'cathedral_organ',
             buttressRibs: 3,
             fluteDepth: 0.18,
-            roundness: 0.22,
-            taper: 0.60,
-            bendX: -0.14,
+            roundness: 0.12,
+            taper: 0.56,
+            bendX: -0.12,
             flatCap: 0.02
           }),
           createRock2Layer('cliff_block', {
             name: 'Craggy Bedrock Reef Base',
             combineMode: 'smooth_union',
-            blendRadius: 0.70,
+            blendRadius: 0.50,
             stoneTone: 'granite',
             seed: 6329,
             posY: -0.5,
@@ -404,8 +503,8 @@ export function createUnderwaterRock2Specs() {
             height: 3.6,
             length: 6.4,
             cliffProfile: 'rampart',
-            roundness: 0.22,
-            batterTaper: 0.34
+            roundness: 0.10,
+            batterTaper: 0.30
           })
         ],
         weatheringStack: MARINE_CRAG_STACK
@@ -414,34 +513,34 @@ export function createUnderwaterRock2Specs() {
     {
       key: 'marineBasaltTerrace',
       label: 'Submarine Stepped Basalt Colonnade Terrace',
-      resolution: 40,
-      taubinPasses: 1,
+      resolution: 46,
+      taubinPasses: 0,
       buildDoc: () => ({
         version: 2,
         name: 'Submarine Volcanic Basalt Colonnade',
-        meshResolution: 40,
+        meshResolution: 46,
         layers: [
           createRock2Layer('basalt_column', {
             name: 'Stepped Marine Basalt Hex Pack',
             combineMode: 'union',
             stoneTone: 'basalt',
             seed: 6402,
-            width: 1.35,
-            height: 6.2,
-            length: 1.35,
+            width: 1.38,
+            height: 6.4,
+            length: 1.38,
             basaltStyle: 'classic_hex',
             polygonSides: 6,
             irregularity: 0.14,
-            edgeBevel: 0.16,
+            edgeBevel: 0.10,
             capTilt: 0.16,
             generator: createRock2Generator('array', {
               arrayMode: 'hex',
               hexRings: 2,
-              cellSpacing: 1.10,
+              cellSpacing: 1.12,
               terraceSteps: 5,
               terraceDrop: 0.72,
               radialLeanDeg: 4.5,
-              shapeVariety: 0.40,
+              shapeVariety: 0.42,
               heightVariation: 0.16,
               scaleVariation: 0.08,
               yawJitterDeg: 10,
@@ -452,7 +551,7 @@ export function createUnderwaterRock2Specs() {
           createRock2Layer('linear_dike', {
             name: 'Basalt Feeder Ridge',
             combineMode: 'smooth_union',
-            blendRadius: 0.55,
+            blendRadius: 0.42,
             stoneTone: 'cobble',
             seed: 6419,
             posX: 0.4,
@@ -464,114 +563,73 @@ export function createUnderwaterRock2Specs() {
             length: 3.2,
             linearStyle: 'strike_rib',
             dipTiltDeg: 16,
-            crestSharpness: 0.48,
-            roundness: 0.24
+            crestSharpness: 0.54,
+            roundness: 0.12
           })
         ],
         weatheringStack: MARINE_CRAG_STACK
       })
     },
     {
-      key: 'marineHoodooCluster',
-      label: 'Submarine Turret & Totem Hoodoo Cluster',
-      resolution: 38,
-      taubinPasses: 1,
+      key: 'angularReefCrag',
+      label: 'Jagged Submarine Basalt Crag Massif',
+      resolution: 44,
+      taubinPasses: 0,
       buildDoc: () => ({
         version: 2,
-        name: 'Submarine Karst Hoodoo Pillars',
-        meshResolution: 38,
+        name: 'Jagged Submarine Crag Massif',
+        meshResolution: 44,
         layers: [
-          createRock2Layer('hoodoo_column', {
-            name: 'Primary Turret Hoodoo Pillar',
+          createRock2Layer('cliff_block', {
+            name: 'Fractured Crag Ridge',
             combineMode: 'union',
-            stoneTone: 'limestone',
-            seed: 6450,
-            width: 2.6,
-            height: 7.4,
-            length: 2.5,
-            hoodooStyle: 'turret',
-            ringCount: 5,
-            ringSwell: 0.22,
-            neckPinch: 0.28,
-            capSize: 1.12,
-            basalApron: 0.48,
-            roundness: 0.26,
-            generator: createRock2Generator('spline', {
-              splinePreset: 'arc',
-              knots: buildRock2SplinePresetKnots('arc', 8.5, 1.8),
-              count: 4,
-              alignToTangent: 1,
-              spacingJitter: 0.14,
-              shapeVariety: 0.78,
-              heightVariation: 0.22,
-              scaleVariation: 0.14,
-              intraBlend: 0.28,
-              uniqueSeeds: 1
-            })
-          })
-        ],
-        weatheringStack: MARINE_BEDDING_STACK
-      })
-    },
-    {
-      key: 'marinePedestalStack',
-      label: 'Wave-Undercut Submarine Pedestal Caprock',
-      resolution: 38,
-      taubinPasses: 1,
-      buildDoc: () => ({
-        version: 2,
-        name: 'Marine Balanced Caprock Stack',
-        meshResolution: 38,
-        layers: [
-          createRock2Layer('pedestal_rock', {
-            name: 'Wave-Undercut Mushroom Stack',
-            combineMode: 'union',
-            stoneTone: 'cobble',
-            seed: 4729,
-            width: 4.4,
-            height: 6.4,
-            length: 4.0,
-            pedestalStyle: 'caprock_table',
-            stemHeightRatio: 0.48,
-            neckWidth: 0.44,
-            capOverhang: 1.24,
-            capTiltDeg: 10,
-            plinthFlare: 0.48,
-            roundness: 0.24
+            stoneTone: 'basalt',
+            seed: 6509,
+            width: 6.4,
+            height: 6.8,
+            length: 4.6,
+            cliffProfile: 'prow',
+            prowWedge: 0.42,
+            roundness: 0.06,
+            overhangLean: 0.12,
+            batterTaper: 0.20
           }),
           createRock2Layer('big_boulder', {
-            name: 'Anchored Plinth Erratic',
+            name: 'Wedged Angular Buttress',
             combineMode: 'smooth_union',
-            blendRadius: 0.45,
+            blendRadius: 0.34,
             stoneTone: 'granite',
-            seed: 4741,
-            posX: 2.8,
-            posY: -0.2,
-            posZ: 1.0,
-            width: 3.8,
-            height: 2.8,
-            length: 3.4,
+            seed: 6523,
+            posX: -2.8,
+            posY: -0.4,
+            posZ: 1.5,
+            yawDeg: -28,
+            width: 4.8,
+            height: 4.2,
+            length: 3.8,
             boulderStyle: 'angular',
-            roundness: 0.24,
-            flatBottom: 0.15
+            facetCount: 9,
+            roundness: 0.09,
+            angularity: 0.38,
+            flatBottom: 0.16
           })
         ],
-        weatheringStack: MARINE_BEDDING_STACK
+        weatheringStack: MARINE_CRAG_STACK
       })
     },
 
     // =========================================================================
-    // C. PROPER BOULDERS (MEGALITHS, MIXED BOULDER ARRAYS, SMOOTH COBBLES, TALUS)
+    // C. CRISP ANGULAR BOULDERS, MIXED BOULDER LINES, FRACTURED SLABS & TALUS
     // =========================================================================
     {
       key: 'megalithBoulder',
       label: 'Angular Megalith & Prow Boulders',
-      resolution: 38,
-      taubinPasses: 1,
+      resolution: 44,
+      taubinPasses: 0,
       buildDoc: () => ({
         version: 2,
         name: 'Submarine Angular Megalith Boulder Pair',
-        meshResolution: 38,
+        meshResolution: 44,
         layers: [
           createRock2Layer('big_boulder', {
             name: 'Primary Granite Megalith',
@@ -582,15 +640,15 @@ export function createUnderwaterRock2Specs() {
             height: 4.2,
             length: 4.6,
             boulderStyle: 'angular',
-            facetCount: 12,
-            roundness: 0.22,
-            angularity: 0.24,
+            facetCount: 10,
+            roundness: 0.10,
+            angularity: 0.34,
             flatBottom: 0.20
           }),
           createRock2Layer('big_boulder', {
             name: 'Companion Climbing Prow Boulder',
             combineMode: 'smooth_union',
-            blendRadius: 0.42,
+            blendRadius: 0.32,
             stoneTone: 'cobble',
             seed: 2149,
             posX: 3.4,
@@ -601,8 +659,8 @@ export function createUnderwaterRock2Specs() {
             height: 3.0,
             length: 3.4,
             boulderStyle: 'prow',
-            overhangProw: 0.26,
-            roundness: 0.24,
+            overhangProw: 0.28,
+            roundness: 0.10,
             flatBottom: 0.20
           })
         ],
@@ -612,12 +670,12 @@ export function createUnderwaterRock2Specs() {
     {
       key: 'variedBoulderField',
       label: 'Mixed Submarine Boulder Ridge (Array)',
-      resolution: 44,
-      taubinPasses: 1,
+      resolution: 46,
+      taubinPasses: 0,
       buildDoc: () => ({
         version: 2,
         name: 'Varied Submarine Boulder Ridge',
-        meshResolution: 44,
+        meshResolution: 46,
         layers: [
           createRock2Layer('big_boulder', {
             name: 'Mixed Reef Boulder Line',
@@ -628,7 +686,7 @@ export function createUnderwaterRock2Specs() {
             height: 2.8,
             length: 3.0,
             boulderStyle: 'angular',
-            roundness: 0.26,
+            roundness: 0.12,
             flatBottom: 0.22,
             generator: createRock2Generator('array', {
               arrayMode: 'line',
@@ -653,66 +711,83 @@ export function createUnderwaterRock2Specs() {
       })
     },
     {
-      key: 'smoothReefCobbles',
-      label: 'Water-Worn Batholith Dome & Smooth Cobbles',
-      resolution: 38,
-      taubinPasses: 1,
+      key: 'brokenSlabCluster',
+      label: 'Tilted Seafloor Bedrock Slabs & Angular Clasts',
+      resolution: 42,
+      taubinPasses: 0,
       buildDoc: () => ({
         version: 2,
-        name: 'Smooth Water-Worn Marine Cobble Cluster',
-        meshResolution: 38,
+        name: 'Tilted Seafloor Limestone Slab Cluster',
+        meshResolution: 42,
         layers: [
-          createRock2Layer('smooth_rock', {
-            name: 'Batholith Reef Dome',
+          createRock2Layer('rock_slab', {
+            name: 'Primary Tilted Reef Slab',
+            combineMode: 'union',
+            stoneTone: 'limestone',
+            seed: 3501,
+            width: 5.8,
+            height: 1.6,
+            length: 4.4,
+            planShape: 'plate',
+            dipAngleDeg: 16,
+            roundness: 0.08,
+            edgeTaper: 0.18
+          }),
+          createRock2Layer('rock_slab', {
+            name: 'Overlapping Fractured Plate',
             combineMode: 'union',
             stoneTone: 'cobble',
-            seed: 3318,
-            width: 5.2,
-            height: 3.2,
-            length: 4.2,
-            smoothStyle: 'dome',
-            roundness: 0.86,
-            softFacets: 0.20,
-            flatBottom: 0.25
+            seed: 3527,
+            posX: 2.6,
+            posY: -0.2,
+            posZ: 1.4,
+            yawDeg: 38,
+            width: 4.2,
+            height: 1.3,
+            length: 3.4,
+            planShape: 'plate',
+            dipAngleDeg: -14,
+            roundness: 0.08,
+            edgeTaper: 0.20
           }),
-          createRock2Layer('smooth_rock', {
-            name: 'Current-Polished River Cobble Bed',
+          createRock2Layer('small_rock', {
+            name: 'Fractured Slab Talus Clasts',
             combineMode: 'union',
             stoneTone: 'granite',
-            seed: 3364,
-            posX: 1.4,
-            posY: -0.1,
-            posZ: 1.8,
-            width: 2.2,
-            height: 1.4,
-            length: 1.9,
-            smoothStyle: 'cobble',
-            roundness: 0.88,
-            flatBottom: 0.25,
+            seed: 3541,
+            posX: -1.0,
+            posY: -0.2,
+            posZ: 1.6,
+            width: 1.4,
+            height: 0.9,
+            length: 1.2,
+            clastStyle: 'angular',
+            facetCount: 8,
+            roundness: 0.14,
             generator: createRock2Generator('splatter', {
               splatterMode: 'talus_fan',
-              count: 6,
+              count: 7,
               outerRadius: 4.2,
               fanSpreadDeg: 280,
-              pileHeight: 0.38,
-              scaleMin: 0.68,
-              scaleMax: 1.25,
+              pileHeight: 0.34,
+              scaleMin: 0.65,
+              scaleMax: 1.35,
               uniqueSeeds: 1
             })
           })
         ],
-        weatheringStack: MARINE_CRAG_STACK
+        weatheringStack: MARINE_BEDDING_STACK
       })
     },
     {
       key: 'reefTalusCluster',
       label: 'Basal Reef Talus & Scree Apron',
-      resolution: 36,
-      taubinPasses: 1,
+      resolution: 42,
+      taubinPasses: 0,
       buildDoc: () => ({
         version: 2,
         name: 'Marine Reef Boulder & Talus Apron',
-        meshResolution: 36,
+        meshResolution: 42,
         layers: [
           createRock2Layer('big_boulder', {
             name: 'Anchor Blocky Reef Monolith',
@@ -723,15 +798,15 @@ export function createUnderwaterRock2Specs() {
             height: 3.4,
             length: 4.0,
             boulderStyle: 'blocky',
-            facetCount: 11,
-            roundness: 0.22,
-            angularity: 0.24,
+            facetCount: 10,
+            roundness: 0.10,
+            angularity: 0.32,
             flatBottom: 0.18
           }),
           createRock2Layer('small_rock', {
-            name: 'Scattered Basal Reef Cobbles',
+            name: 'Scattered Basal Reef Clasts',
             combineMode: 'union',
-            stoneTone: 'clay',
+            stoneTone: 'cobble',
             seed: 6719,
             posX: 0.6,
             posY: -0.1,
@@ -740,8 +815,8 @@ export function createUnderwaterRock2Specs() {
             height: 1.05,
             length: 1.35,
             clastStyle: 'angular',
-            facetCount: 9,
-            roundness: 0.34,
+            facetCount: 8,
+            roundness: 0.14,
             generator: createRock2Generator('splatter', {
               splatterMode: 'talus_fan',
               count: 10,

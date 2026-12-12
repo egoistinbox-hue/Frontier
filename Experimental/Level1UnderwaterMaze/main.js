@@ -1,9 +1,9 @@
 import * as THREE from '../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { createInvertedOceanEnv } from './src/InvertedOceanEnv.js?v=9';
-import { buildMazeTerrainWorldAsync } from './src/MazeTerrainWorld.js?v=9';
-import { createPostGodraysPipeline } from './src/PostGodrays.js?v=9';
-import { IntegratorVehicle, createUnrealAndVehicleController } from './src/VehicleAndCamera.js?v=9';
-import { createMazeMinimap2D } from './src/MazeMinimap2D.js?v=9';
+import { createInvertedOceanEnv } from './src/InvertedOceanEnv.js?v=13';
+import { buildMazeTerrainWorldAsync } from './src/MazeTerrainWorld.js?v=13';
+import { createPostGodraysPipeline } from './src/PostGodrays.js?v=13';
+import { IntegratorVehicle, createUnrealAndVehicleController } from './src/VehicleAndCamera.js?v=13';
+import { createMazeMinimap2D } from './src/MazeMinimap2D.js?v=13';
 
 const StatusOverlayEl = document.getElementById('status-overlay');
 const StatusTitleEl = document.getElementById('status-title');
@@ -168,7 +168,7 @@ async function Boot() {
       SharedUniforms.uSunColor.value.set(sunCol.r, sunCol.g, sunCol.b);
 
       if (SunElevDeg > -3) {
-        const sunInt = THREE.MathUtils.lerp(0.28, 1.65, THREE.MathUtils.smoothstep(SunElevDeg, -3, 36));
+        const sunInt = THREE.MathUtils.lerp(0.28, 1.85, THREE.MathUtils.smoothstep(SunElevDeg, -3, 36));
         SunLight.intensity = sunInt;
         SunLight.color.setRGB(
           THREE.MathUtils.clamp(sunCol.r, 0, 1),
@@ -185,7 +185,7 @@ async function Boot() {
         ActiveShadowDir.copy(SharedUniforms.uMoonDir.value);
       }
 
-      HemiLight.intensity = THREE.MathUtils.lerp(0.11, 0.65, daylight);
+      HemiLight.intensity = THREE.MathUtils.lerp(0.10, 0.48, daylight);
       HemiLight.color.setHex(0x4eb8d4).lerp(new THREE.Color(0x162c4d), 1.0 - daylight);
       HemiLight.groundColor.setHex(0x16242a).lerp(new THREE.Color(0x050912), 1.0 - daylight);
 

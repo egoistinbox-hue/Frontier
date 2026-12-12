@@ -285,9 +285,9 @@ export function buildUnderwaterCaveSystemGeometry(variant = 'cathedral', seed = 
     }
   });
 
-  const rawDc = extractDualContourMesh(sdf, { qefRegularization: 0.045 });
+  const rawDc = extractDualContourMesh(sdf, { qefRegularization: 0.04 });
   const cleaned = removeFloatingSpeckles(rawDc.positions, rawDc.indices, rawDc.crease, 24);
-  const smoothedPos = taubinSmoothCreasePreserving(cleaned.positions, cleaned.indices, cleaned.crease, 2);
+  const smoothedPos = taubinSmoothCreasePreserving(cleaned.positions, cleaned.indices, cleaned.crease, 1);
 
   const mesh = buildGameReadyAttributes(smoothedPos, cleaned.indices, sdf, {
     creaseAngleDeg: 44,
@@ -378,7 +378,7 @@ export function buildMarineSeaArchGeometry(variant = 'flying_buttress', seed = 4
     return smax(dOuter, -dVoid, 1.2);
   }
 
-  const voxelSize = 0.88;
+  const voxelSize = 0.78;
   const sdf = evaluateSparseSdf(bounds, voxelSize, {
     positiveDisplacementBound: 1.6,
     negativeDisplacementBound: 1.6,
@@ -394,9 +394,9 @@ export function buildMarineSeaArchGeometry(variant = 'flying_buttress', seed = 4
     }
   });
 
-  const rawDc = extractDualContourMesh(sdf, { qefRegularization: 0.04 });
+  const rawDc = extractDualContourMesh(sdf, { qefRegularization: 0.035 });
   const cleaned = removeFloatingSpeckles(rawDc.positions, rawDc.indices, rawDc.crease, 45);
-  const smoothedPos = taubinSmoothCreasePreserving(cleaned.positions, cleaned.indices, cleaned.crease, 2);
+  const smoothedPos = taubinSmoothCreasePreserving(cleaned.positions, cleaned.indices, cleaned.crease, 1);
 
   const mesh = buildGameReadyAttributes(smoothedPos, cleaned.indices, sdf, {
     creaseAngleDeg: 42,

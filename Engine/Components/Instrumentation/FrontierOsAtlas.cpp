@@ -144,6 +144,61 @@ void FrontierOsAtlas::BlitPngScaled(const std::filesystem::path& Path, uint32_t 
     stbi_image_free(Pixels);
 }
 
+void FrontierOsAtlas::BlitPngCropScaled(
+    const std::filesystem::path& Path,
+    float                        SrcU0,
+    float                        SrcV0,
+    float                        SrcU1,
+    float                        SrcV1,
+    uint32_t                     DstX,
+    uint32_t                     DstY,
+    uint32_t                     DstW,
+    uint32_t                     DstH) noexcept
+{
+    int W = 0, H = 0, Comp = 0;
+    stbi_uc* Pixels = stbi_load(Path.string().c_str(), &W, &H, &Comp, 4);
+    if (Pixels == nullptr || W <= 0 || H <= 0)
+    {
+        if (Pixels != nullptr) stbi_image_free(Pixels);
+        return;
+    }
+    const uint32_t SafeW = std::min(DstW, AtlasWidthPx - DstX);
+    const uint32_t SafeH = std::min(DstH, AtlasHeightPx - DstY);
+    const float Sx0 = SrcU0 * static_cast<float>(W);
+    const float Sx1 = SrcU1 * static_cast<float>(W);
+    const float Sy0 = SrcV0 * static_cast<float>(H);
+    const float Sy1 = SrcV1 * static_cast<float>(H);
+    for (uint32_t Y = 0u; Y < SafeH; ++Y)
+    {
+        const float Fy = Sy0 + (static_cast<float>(Y) + 0.5f) / static_cast<float>(SafeH) * (Sy1 - Sy0) - 0.5f;
+        const float Cy = std::clamp(Fy, 0.0f, static_cast<float>(H - 1));
+        const uint32_t Y0 = static_cast<uint32_t>(Cy);
+        const uint32_t Y1 = std::min<uint32_t>(static_cast<uint32_t>(H - 1), Y0 + 1u);
+        const float Ty = Cy - static_cast<float>(Y0);
+        for (uint32_t X = 0u; X < SafeW; ++X)
+        {
+            const float Fx = Sx0 + (static_cast<float>(X) + 0.5f) / static_cast<float>(SafeW) * (Sx1 - Sx0) - 0.5f;
+            const float Cx = std::clamp(Fx, 0.0f, static_cast<float>(W - 1));
+            const uint32_t X0 = static_cast<uint32_t>(Cx);
+            const uint32_t X1 = std::min<uint32_t>(static_cast<uint32_t>(W - 1), X0 + 1u);
+            const float Tx = Cx - static_cast<float>(X0);
+            const std::size_t I00 = (static_cast<std::size_t>(Y0) * static_cast<uint32_t>(W) + X0) * 4u;
+            const std::size_t I10 = (static_cast<std::size_t>(Y0) * static_cast<uint32_t>(W) + X1) * 4u;
+            const std::size_t I01 = (static_cast<std::size_t>(Y1) * static_cast<uint32_t>(W) + X0) * 4u;
+            const std::size_t I11 = (static_cast<std::size_t>(Y1) * static_cast<uint32_t>(W) + X1) * 4u;
+            const std::size_t Out = (static_cast<std::size_t>(DstY + Y) * AtlasWidthPx + (DstX + X)) * 4u;
+            for (uint32_t C = 0u; C < 4u; ++C)
+            {
+                const float Top = static_cast<float>(Pixels[I00 + C]) * (1.0f - Tx) + static_cast<float>(Pixels[I10 + C]) * Tx;
+                const float Bot = static_cast<float>(Pixels[I01 + C]) * (1.0f - Tx) + static_cast<float>(Pixels[I11 + C]) * Tx;
+                const float Val = Top * (1.0f - Ty) + Bot * Ty;
+                AtlasRgba8_[Out + C] = static_cast<uint8_t>(std::clamp(std::lround(Val), 0l, 255l));
+            }
+        }
+    }
+    stbi_image_free(Pixels);
+}
+
 bool FrontierOsAtlas::Initialize(const std::filesystem::path& RepositoryRoot)
 {
     if (Loaded_)
@@ -174,7 +229,138 @@ bool FrontierOsAtlas::Initialize(const std::filesystem::path& RepositoryRoot)
     {
         BlitPngScaled(Root / "store" / kGameFiles[I], I * 256u, 1152u, 256u, 128u);
     }
-    BlitPngScaled(Root / "store/neondrift.jpg", 0u, 3072u, 1024u, 420u);
+    BlitPngCropScaled(Root / "store/neondrift.jpg", 0.340f, 0.307f, 1.000f, 0.693f, 0u, 3072u, 1024u, 338u);
+
+    // 3b. Blurred + darkened left hero backdrop (0..34% X, 30.7%..69.3% Y) -> (1024, 3072) 256x164
+    {
+        constexpr uint32_t Bw = 256u, Bh = 164u;
+        BlitPngCropScaled(Root / "store/neondrift.jpg", 0.000f, 0.307f, 0.340f, 0.693f, 1024u, 3072u, Bw, Bh);
+        std::vector<float> BufA(static_cast<std::size_t>(Bw) * Bh * 3u, 0.0f);
+        std::vector<float> BufB(static_cast<std::size_t>(Bw) * Bh * 3u, 0.0f);
+        for (uint32_t Y = 0u; Y < Bh; ++Y)
+        {
+            for (uint32_t X = 0u; X < Bw; ++X)
+            {
+                const std::size_t SOff = (static_cast<std::size_t>(3072u + Y) * AtlasWidthPx + (1024u + X)) * 4u;
+                const std::size_t DOff = (static_cast<std::size_t>(Y) * Bw + X) * 3u;
+                BufA[DOff + 0u] = static_cast<float>(AtlasRgba8_[SOff + 0u]);
+                BufA[DOff + 1u] = static_cast<float>(AtlasRgba8_[SOff + 1u]);
+                BufA[DOff + 2u] = static_cast<float>(AtlasRgba8_[SOff + 2u]);
+            }
+        }
+        auto BoxBlurPass = [&](const std::vector<float>& In, std::vector<float>& Out, int R)
+        {
+            std::vector<float> Tmp(In.size(), 0.0f);
+            for (uint32_t Y = 0u; Y < Bh; ++Y)
+            {
+                for (uint32_t X = 0u; X < Bw; ++X)
+                {
+                    float S0 = 0.0f, S1 = 0.0f, S2 = 0.0f, Cnt = 0.0f;
+                    for (int Dx = -R; Dx <= R; ++Dx)
+                    {
+                        const int Xx = std::clamp(static_cast<int>(X) + Dx, 0, static_cast<int>(Bw) - 1);
+                        const std::size_t Off = (static_cast<std::size_t>(Y) * Bw + static_cast<uint32_t>(Xx)) * 3u;
+                        S0 += In[Off]; S1 += In[Off + 1u]; S2 += In[Off + 2u]; Cnt += 1.0f;
+                    }
+                    const std::size_t DOff = (static_cast<std::size_t>(Y) * Bw + X) * 3u;
+                    Tmp[DOff] = S0 / Cnt; Tmp[DOff + 1u] = S1 / Cnt; Tmp[DOff + 2u] = S2 / Cnt;
+                }
+            }
+            for (uint32_t Y = 0u; Y < Bh; ++Y)
+            {
+                for (uint32_t X = 0u; X < Bw; ++X)
+                {
+                    float S0 = 0.0f, S1 = 0.0f, S2 = 0.0f, Cnt = 0.0f;
+                    for (int Dy = -R; Dy <= R; ++Dy)
+                    {
+                        const int Yy = std::clamp(static_cast<int>(Y) + Dy, 0, static_cast<int>(Bh) - 1);
+                        const std::size_t Off = (static_cast<std::size_t>(Yy) * Bw + X) * 3u;
+                        S0 += Tmp[Off]; S1 += Tmp[Off + 1u]; S2 += Tmp[Off + 2u]; Cnt += 1.0f;
+                    }
+                    const std::size_t DOff = (static_cast<std::size_t>(Y) * Bw + X) * 3u;
+                    Out[DOff] = S0 / Cnt; Out[DOff + 1u] = S1 / Cnt; Out[DOff + 2u] = S2 / Cnt;
+                }
+            }
+        };
+        BoxBlurPass(BufA, BufB, 9);
+        BoxBlurPass(BufB, BufA, 9);
+        for (uint32_t Y = 0u; Y < Bh; ++Y)
+        {
+            for (uint32_t X = 0u; X < Bw; ++X)
+            {
+                const std::size_t SOff = (static_cast<std::size_t>(Y) * Bw + X) * 3u;
+                const std::size_t DOff = (static_cast<std::size_t>(3072u + Y) * AtlasWidthPx + (1024u + X)) * 4u;
+                AtlasRgba8_[DOff + 0u] = static_cast<uint8_t>(std::clamp(BufA[SOff + 0u] * 0.45f, 0.0f, 255.0f));
+                AtlasRgba8_[DOff + 1u] = static_cast<uint8_t>(std::clamp(BufA[SOff + 1u] * 0.45f, 0.0f, 255.0f));
+                AtlasRgba8_[DOff + 2u] = static_cast<uint8_t>(std::clamp(BufA[SOff + 2u] * 0.45f, 0.0f, 255.0f));
+                AtlasRgba8_[DOff + 3u] = 255u;
+            }
+        }
+    }
+
+    // 3c. Crisp 288x324 Magazine covers from gallery/t01..t08.jpg (prefiltered 480x270) -> (I*288, 3584)
+    static constexpr uint32_t kMagFiles[6] = { 2u, 8u, 1u, 4u, 5u, 6u };
+    for (uint32_t I = 0u; I < 6u; ++I)
+    {
+        char Name[32];
+        std::snprintf(Name, sizeof(Name), "t%02u.jpg", kMagFiles[I]);
+        BlitPngCropScaled(Root / "gallery" / Name, 0.287f, 0.000f, 0.713f, 0.850f, I * 288u, 3584u, 288u, 324u);
+    }
+
+    // 3d. Procedural 3D beveled hexagonal carbon bezel (320x475) -> (1728, 3584)
+    {
+        constexpr uint32_t Hw = 320u, Hh = 475u;
+        constexpr float HexR = 14.8f;
+        constexpr float Sqrt3 = 1.7320508f;
+        constexpr float StepX = HexR * Sqrt3;
+        constexpr float StepY = HexR * 1.5f;
+        for (uint32_t Y = 0u; Y < Hh; ++Y)
+        {
+            const float Fy = static_cast<float>(Y);
+            const float BandCx = 164.0f - (Fy - 237.5f) * 0.34f;
+            for (uint32_t X = 0u; X < Hw; ++X)
+            {
+                const float Fx = static_cast<float>(X);
+                const float BandDist = std::fabs(Fx - BandCx);
+                const float Spot = std::exp(-(BandDist * BandDist) / (2.0f * 36.0f * 36.0f));
+                const int Row0 = static_cast<int>(std::floor(Fy / StepY));
+                float BestD = 1e9f, BestDx = 0.0f, BestDy = 0.0f;
+                for (int R = Row0 - 1; R <= Row0 + 1; ++R)
+                {
+                    const float Cy = static_cast<float>(R) * StepY;
+                    const float XOff = ((R & 1) != 0) ? (0.5f * StepX) : 0.0f;
+                    const int Col0 = static_cast<int>(std::floor((Fx - XOff) / StepX));
+                    for (int C = Col0 - 1; C <= Col0 + 1; ++C)
+                    {
+                        const float Cx = static_cast<float>(C) * StepX + XOff;
+                        const float Dx = Fx - Cx;
+                        const float Dy = Fy - Cy;
+                        // Pointy-top hex distance (max of 3 axis projections, inscribed radius = HexR * Sqrt3/2)
+                        const float Ax = std::fabs(Dx);
+                        const float Ay = std::fabs(Dy);
+                        const float HexD = std::max(Ax, 0.5f * Ax + 0.8660254f * Ay);
+                        if (HexD < BestD)
+                        {
+                            BestD = HexD;
+                            BestDx = Dx;
+                            BestDy = Dy;
+                        }
+                    }
+                }
+                const float InRad = HexR * 0.8660254f - 1.3f;
+                const float Mask = std::clamp((InRad - BestD) * 0.9f + 0.5f, 0.0f, 1.0f);
+                const float Bevel = 0.68f + 0.32f * std::clamp((-BestDx - BestDy) / (HexR * 1.1f), -1.0f, 1.0f);
+                const float Spec = std::clamp(Spot * Mask * Bevel, 0.0f, 1.0f);
+                const float Alpha = (Spot < 0.02f) ? 0.0f : std::clamp(Spot * Mask, 0.0f, 1.0f);
+                const uint8_t V = static_cast<uint8_t>(std::clamp(Spec * 255.0f, 0.0f, 255.0f));
+                const std::size_t Out = (static_cast<std::size_t>(3584u + Y) * AtlasWidthPx + (1728u + X)) * 4u;
+                AtlasRgba8_[Out + 0u] = V;
+                AtlasRgba8_[Out + 1u] = V;
+                AtlasRgba8_[Out + 2u] = V;
+                AtlasRgba8_[Out + 3u] = static_cast<uint8_t>(std::clamp(Alpha * 255.0f, 0.0f, 255.0f));
+            }
+        }
+    }
 
     // 4. Live scenes thumbnails (8 x 256x128) -> (0..1024, 1280..1536)
     for (uint32_t I = 0u; I < 8u; ++I)
@@ -297,7 +483,23 @@ AtlasUvRect FrontierOsAtlas::QueryStoreGameUv(uint32_t Idx) const noexcept
 
 AtlasUvRect FrontierOsAtlas::QueryStoreHeroUv() const noexcept
 {
-    return MakeUvRect(0u, 3072u, 1024u, 420u);
+    return MakeUvRect(0u, 3072u, 1024u, 338u);
+}
+
+AtlasUvRect FrontierOsAtlas::QueryStoreHeroLeftBlurUv() const noexcept
+{
+    return MakeUvRect(1024u, 3072u, 256u, 164u);
+}
+
+AtlasUvRect FrontierOsAtlas::QueryStoreMagCoverUv(uint32_t Idx) const noexcept
+{
+    const uint32_t Clamped = std::min(Idx, 5u);
+    return MakeUvRect(Clamped * 288u, 3584u, 288u, 324u);
+}
+
+AtlasUvRect FrontierOsAtlas::QueryCockpitHexBezelUv() const noexcept
+{
+    return MakeUvRect(1728u, 3584u, 320u, 475u);
 }
 
 AtlasUvRect FrontierOsAtlas::QuerySceneThumbUv(uint32_t Idx) const noexcept

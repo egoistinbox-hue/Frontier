@@ -18,14 +18,14 @@ namespace
 void DrawCameraPresetRow(const UiContext& Ctx, float X, float Y, uint32_t Cmd, uint32_t ActiveIdx = 0u)
 {
     static constexpr const char* kLabels[5] = { "3/4", "Side", "Front", "Rear", "Top" };
-    DrawBox(Ctx, X, Y, 376.0f, 44.0f, 22.0f, { 0.0f, 0.0f, 0.0f, 0.44f }, Ctx.Palette.Line, 1.0f);
+    DrawBox(Ctx, X, Y, 352.0f, 49.0f, 24.5f, { 0.0f, 0.0f, 0.0f, 0.44f }, Ctx.Palette.Line, 1.0f);
     for (uint32_t I = 0u; I < 5u; ++I)
     {
-        const float Bx = X + 4.0f + static_cast<float>(I) * 74.0f;
+        const float Bx = X + 4.0f + static_cast<float>(I) * 68.0f;
         const bool On = (I == ActiveIdx);
-        if (On) DrawBox(Ctx, Bx, Y + 4.0f, 70.0f, 36.0f, 18.0f, Ctx.Palette.Surface2);
-        DrawText(Ctx, Bx + 35.0f, Y + 22.0f, kLabels[I], 16.0f, On ? Ctx.Palette.Text : Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
-        Ctx.AddHit(Bx, Y + 4.0f, 70.0f, 36.0f, Cmd, static_cast<int32_t>(I));
+        if (On) DrawBox(Ctx, Bx, Y + 4.0f, 64.0f, 41.0f, 20.5f, { 0.205f, 0.212f, 0.232f, 1.0f });
+        DrawText(Ctx, Bx + 32.0f, Y + 24.5f, kLabels[I], 15.0f, On ? Ctx.Palette.Text : Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
+        Ctx.AddHit(Bx, Y + 4.0f, 64.0f, 41.0f, Cmd, static_cast<int32_t>(I));
     }
 }
 
@@ -52,10 +52,12 @@ void EncodeAppTune(const UiContext& Ctx, const FrontierOsState& State, const Veh
     DrawBox(Ctx, 0.0f, 56.0f, 1920.0f, 936.0f, 0.0f, Ctx.Palette.AppBg);
     EncodeAppBar(Ctx, "Tune", "Controlled Integrator", true, 1005u);
 
-    // Top-right action buttons matching ref_app_configurator_overview.png
-    DrawButton(Ctx, 1594.0f, 80.0f, 152.0f, 54.0f, "Setups", ButtonVariant::Tonal, "layers", false, 2005u);
-    DrawIconButton(Ctx, 1790.0f, 107.0f, 52.0f, "save", false, false, 2006u);
-    DrawIconButton(Ctx, 1858.0f, 107.0f, 52.0f, "more", false, false, 2007u);
+    // Top-right action buttons matching ref_app_configurator_overview.png (Save & More are borderless glyphs)
+    DrawButton(Ctx, 1594.0f, 80.0f, 154.0f, 59.0f, "Setups", ButtonVariant::Tonal, "layers", false, 2005u);
+    DrawGlyph(Ctx, "save", 1790.0f, 109.5f, 22.0f, Ctx.Palette.Text2);
+    Ctx.AddHit(1764.0f, 83.0f, 52.0f, 52.0f, 2006u);
+    DrawGlyph(Ctx, "more", 1858.0f, 109.5f, 22.0f, Ctx.Palette.Text2);
+    Ctx.AddHit(1832.0f, 83.0f, 52.0f, 52.0f, 2007u);
 
     // Left 3D vehicle stage (x=24..1116, y=152..970) matching ref_app_configurator_overview.png
     constexpr float Sx = 24.0f, Sy = 152.0f, Sw = 1092.0f, Sh = 818.0f;
@@ -63,42 +65,42 @@ void EncodeAppTune(const UiContext& Ctx, const FrontierOsState& State, const Veh
     DrawAtlasQuad(Ctx, Sx + 2.0f, Sy + 2.0f, Sw - 4.0f, Sh - 4.0f, Ctx.Atlas.QueryLiveViewportUv(), 26.0f);
 
     const bool IsXray = (State.ActiveTuneSection != TuneSection::Overview || State.TuneXrayEnabled);
-    // Solid / See-through segmented pill top-left matching REF y=[207..220]
-    DrawBox(Ctx, Sx + 24.0f, Sy + 37.0f, 256.0f, 48.0f, 24.0f, { 0.0f, 0.0f, 0.0f, 0.48f }, Ctx.Palette.Line, 1.0f);
-    if (!IsXray) DrawBox(Ctx, Sx + 28.0f, Sy + 41.0f, 106.0f, 40.0f, 20.0f, Ctx.Palette.Surface2);
-    else DrawBox(Ctx, Sx + 136.0f, Sy + 41.0f, 140.0f, 40.0f, 20.0f, Ctx.Palette.Surface2);
-    DrawGlyph(Ctx, "car", Sx + 52.0f, Sy + 61.0f, 18.0f, !IsXray ? Ctx.Palette.Text : Ctx.Palette.Text2);
-    DrawText(Ctx, Sx + 68.0f, Sy + 61.0f, "Solid", 15.0f, !IsXray ? Ctx.Palette.Text : Ctx.Palette.Text2, FontWeight::Regular);
-    DrawGlyph(Ctx, "eye", Sx + 158.0f, Sy + 61.0f, 18.0f, IsXray ? Ctx.Palette.Text : Ctx.Palette.Text2);
-    DrawText(Ctx, Sx + 174.0f, Sy + 61.0f, "See-through", 15.0f, IsXray ? Ctx.Palette.Text : Ctx.Palette.Text2, FontWeight::Regular);
-    Ctx.AddHit(Sx + 24.0f, Sy + 37.0f, 256.0f, 48.0f, 2001u);
+    // Solid / See-through segmented pill top-left matching REF (48, 188, 330, 237)
+    DrawBox(Ctx, Sx + 24.0f, Sy + 36.0f, 306.0f, 49.0f, 24.5f, { 0.0f, 0.0f, 0.0f, 0.48f }, Ctx.Palette.Line, 1.0f);
+    if (!IsXray) DrawBox(Ctx, Sx + 28.0f, Sy + 40.0f, 104.0f, 41.0f, 20.5f, { 0.205f, 0.212f, 0.232f, 1.0f });
+    else DrawBox(Ctx, Sx + 142.0f, Sy + 40.0f, 160.0f, 41.0f, 20.5f, { 0.205f, 0.212f, 0.232f, 1.0f });
+    DrawGlyph(Ctx, "car", Sx + 53.0f, Sy + 60.5f, 18.0f, !IsXray ? Ctx.Palette.Text : Ctx.Palette.Text2);
+    DrawText(Ctx, Sx + 69.0f, Sy + 60.5f, "Solid", 15.0f, !IsXray ? Ctx.Palette.Text : Ctx.Palette.Text2, FontWeight::Regular);
+    DrawGlyph(Ctx, "eye", Sx + 162.0f, Sy + 60.5f, 18.0f, IsXray ? Ctx.Palette.Text : Ctx.Palette.Text2);
+    DrawText(Ctx, Sx + 180.0f, Sy + 60.5f, "See-through", 15.0f, IsXray ? Ctx.Palette.Text : Ctx.Palette.Text2, FontWeight::Regular);
+    Ctx.AddHit(Sx + 24.0f, Sy + 36.0f, 306.0f, 49.0f, 2001u);
 
     const uint32_t CamIdx = (State.ActiveTuneSection == TuneSection::Suspension || State.ActiveTuneSection == TuneSection::Tires) ? 1u
                           : (State.ActiveTuneSection == TuneSection::Drivetrain) ? 4u
                           : (State.ActiveTuneSection == TuneSection::Aero) ? 3u : 0u;
-    DrawCameraPresetRow(Ctx, Sx + Sw - 385.0f, Sy + 37.0f, 2020u, CamIdx);
+    DrawCameraPresetRow(Ctx, Sx + Sw - 374.0f, Sy + 35.0f, 2020u, CamIdx);
 
-    // Callout pins over 3D vehicle (Overview & Tyres)
+    // Callout pins over 3D vehicle (Overview & subsections)
     if (State.ActiveTuneSection == TuneSection::Overview)
     {
-        DrawCalloutBadge(Ctx, Sx + 754.0f, Sy + 324.0f, Sx + 672.0f, Sy + 96.0f,  "Rear wing",  "45%");
-        DrawCalloutBadge(Ctx, Sx + 448.0f, Sy + 480.0f, Sx + 362.0f, Sy + 586.0f, "Tyres",      "Sport · 265/305");
-        DrawCalloutBadge(Ctx, Sx + 538.0f, Sy + 404.0f, Sx + 488.0f, Sy + 548.0f, "Drivetrain", "AWD · 35:65");
-        DrawCalloutBadge(Ctx, Sx + 606.0f, Sy + 366.0f, Sx + 628.0f, Sy + 506.0f, "Engine",     "831 hp · 8200 rpm");
+        DrawCalloutBadge(Ctx, Sx + 748.0f, Sy + 314.0f, Sx + 700.0f, Sy + 68.0f,  "Rear wing",  "45%");
+        DrawCalloutBadge(Ctx, Sx + 422.0f, Sy + 506.0f, Sx + 346.0f, Sy + 664.0f, "Tyres",      "Sport · 265/305");
+        DrawCalloutBadge(Ctx, Sx + 538.0f, Sy + 424.0f, Sx + 492.0f, Sy + 644.0f, "Drivetrain", "AWD · 35:65");
+        DrawCalloutBadge(Ctx, Sx + 606.0f, Sy + 382.0f, Sx + 632.0f, Sy + 616.0f, "Engine",     "831 hp · 8200 rpm");
     }
     else if (State.ActiveTuneSection == TuneSection::Suspension)
     {
-        DrawLine(Ctx, Sx + 324.0f, Sy + 432.0f, Sx + 324.0f, Sy + 520.0f, 1.5f, { 1, 1, 1, 0.42f });
-        DrawCircle(Ctx, Sx + 324.0f, Sy + 432.0f, 4.5f, { 1, 1, 1, 0.92f });
-        DrawBox(Ctx, Sx + 224.0f, Sy + 520.0f, 200.0f, 52.0f, 12.0f, { 0.075f, 0.082f, 0.095f, 0.92f }, Ctx.Palette.Line2, 1.0f);
-        DrawText(Ctx, Sx + 240.0f, Sy + 538.0f, "Front left", 14.5f, Ctx.Palette.Text, FontWeight::Medium);
-        DrawText(Ctx, Sx + 240.0f, Sy + 558.0f, "0 mm · 120 N/mm · -2.2°", 12.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawLine(Ctx, Sx + 343.0f, Sy + 433.0f, Sx + 351.0f, Sy + 568.0f, 1.5f, { 1, 1, 1, 0.42f });
+        DrawCircle(Ctx, Sx + 343.0f, Sy + 433.0f, 4.5f, { 1, 1, 1, 0.92f });
+        DrawBox(Ctx, Sx + 261.0f, Sy + 568.0f, 180.0f, 48.0f, 12.0f, { 0.075f, 0.082f, 0.095f, 0.92f }, Ctx.Palette.Line2, 1.0f);
+        DrawText(Ctx, Sx + 278.0f, Sy + 585.0f, "Front left", 14.0f, Ctx.Palette.Text, FontWeight::Medium);
+        DrawText(Ctx, Sx + 278.0f, Sy + 604.0f, "0 mm · 120 N/mm · -2.2°", 11.5f, Ctx.Palette.Text3, FontWeight::Light);
 
-        DrawLine(Ctx, Sx + 784.0f, Sy + 432.0f, Sx + 784.0f, Sy + 520.0f, 1.5f, { 1, 1, 1, 0.42f });
-        DrawCircle(Ctx, Sx + 784.0f, Sy + 432.0f, 4.5f, { 1, 1, 1, 0.92f });
-        DrawBox(Ctx, Sx + 684.0f, Sy + 520.0f, 200.0f, 52.0f, 12.0f, { 0.075f, 0.082f, 0.095f, 0.92f }, Ctx.Palette.Line2, 1.0f);
-        DrawText(Ctx, Sx + 700.0f, Sy + 538.0f, "Rear left", 14.5f, Ctx.Palette.Text, FontWeight::Medium);
-        DrawText(Ctx, Sx + 700.0f, Sy + 558.0f, "5 mm · 110 N/mm · -1.6°", 12.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawLine(Ctx, Sx + 774.0f, Sy + 432.0f, Sx + 780.0f, Sy + 568.0f, 1.5f, { 1, 1, 1, 0.42f });
+        DrawCircle(Ctx, Sx + 774.0f, Sy + 432.0f, 4.5f, { 1, 1, 1, 0.92f });
+        DrawBox(Ctx, Sx + 690.0f, Sy + 568.0f, 180.0f, 48.0f, 12.0f, { 0.075f, 0.082f, 0.095f, 0.92f }, Ctx.Palette.Line2, 1.0f);
+        DrawText(Ctx, Sx + 707.0f, Sy + 585.0f, "Rear left", 14.0f, Ctx.Palette.Text, FontWeight::Medium);
+        DrawText(Ctx, Sx + 707.0f, Sy + 604.0f, "5 mm · 110 N/mm · -1.6°", 11.5f, Ctx.Palette.Text3, FontWeight::Light);
     }
     else if (State.ActiveTuneSection == TuneSection::Drivetrain)
     {
@@ -108,58 +110,65 @@ void EncodeAppTune(const UiContext& Ctx, const FrontierOsState& State, const Veh
     }
     else if (State.ActiveTuneSection == TuneSection::Tires)
     {
-        DrawLine(Ctx, Sx + 324.0f, Sy + 432.0f, Sx + 324.0f, Sy + 520.0f, 1.5f, { 1, 1, 1, 0.42f });
-        DrawCircle(Ctx, Sx + 324.0f, Sy + 432.0f, 4.5f, { 1, 1, 1, 0.92f });
-        DrawBox(Ctx, Sx + 224.0f, Sy + 520.0f, 200.0f, 52.0f, 12.0f, { 0.075f, 0.082f, 0.095f, 0.92f }, Ctx.Palette.Line2, 1.0f);
-        DrawText(Ctx, Sx + 240.0f, Sy + 538.0f, "Front left", 14.5f, Ctx.Palette.Text, FontWeight::Medium);
-        DrawText(Ctx, Sx + 240.0f, Sy + 558.0f, "Sport · 265 mm · 31.9 psi", 12.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawLine(Ctx, Sx + 343.0f, Sy + 433.0f, Sx + 351.0f, Sy + 568.0f, 1.5f, { 1, 1, 1, 0.42f });
+        DrawCircle(Ctx, Sx + 343.0f, Sy + 433.0f, 4.5f, { 1, 1, 1, 0.92f });
+        DrawBox(Ctx, Sx + 261.0f, Sy + 568.0f, 180.0f, 48.0f, 12.0f, { 0.075f, 0.082f, 0.095f, 0.92f }, Ctx.Palette.Line2, 1.0f);
+        DrawText(Ctx, Sx + 278.0f, Sy + 585.0f, "Front left", 14.0f, Ctx.Palette.Text, FontWeight::Medium);
+        DrawText(Ctx, Sx + 278.0f, Sy + 604.0f, "Sport · 265 mm · 31.9 psi", 11.5f, Ctx.Palette.Text3, FontWeight::Light);
 
-        DrawLine(Ctx, Sx + 784.0f, Sy + 432.0f, Sx + 784.0f, Sy + 520.0f, 1.5f, { 1, 1, 1, 0.42f });
-        DrawCircle(Ctx, Sx + 784.0f, Sy + 432.0f, 4.5f, { 1, 1, 1, 0.92f });
-        DrawBox(Ctx, Sx + 684.0f, Sy + 520.0f, 200.0f, 52.0f, 12.0f, { 0.075f, 0.082f, 0.095f, 0.92f }, Ctx.Palette.Line2, 1.0f);
-        DrawText(Ctx, Sx + 700.0f, Sy + 538.0f, "Rear left", 14.5f, Ctx.Palette.Text, FontWeight::Medium);
-        DrawText(Ctx, Sx + 700.0f, Sy + 558.0f, "Sport · 305 mm · 33.1 psi", 12.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawLine(Ctx, Sx + 774.0f, Sy + 432.0f, Sx + 780.0f, Sy + 568.0f, 1.5f, { 1, 1, 1, 0.42f });
+        DrawCircle(Ctx, Sx + 774.0f, Sy + 432.0f, 4.5f, { 1, 1, 1, 0.92f });
+        DrawBox(Ctx, Sx + 690.0f, Sy + 568.0f, 180.0f, 48.0f, 12.0f, { 0.075f, 0.082f, 0.095f, 0.92f }, Ctx.Palette.Line2, 1.0f);
+        DrawText(Ctx, Sx + 707.0f, Sy + 585.0f, "Rear left", 14.0f, Ctx.Palette.Text, FontWeight::Medium);
+        DrawText(Ctx, Sx + 707.0f, Sy + 604.0f, "Sport · 305 mm · 33.1 psi", 11.5f, Ctx.Palette.Text3, FontWeight::Light);
     }
     else if (State.ActiveTuneSection == TuneSection::Gearbox)
     {
-        DrawCalloutBadge(Ctx, Sx + 740.0f, Sy + 480.0f, Sx + 640.0f, Sy + 626.0f, "7-speed auto", "Final 3.42 · Sport");
+        DrawCalloutBadge(Ctx, Sx + 738.0f, Sy + 476.0f, Sx + 648.0f, Sy + 694.0f, "7-speed auto", "Final 3.42 · Sport");
     }
     else if (State.ActiveTuneSection == TuneSection::Brakes)
     {
-        DrawCalloutBadge(Ctx, Sx + 440.0f, Sy + 480.0f, Sx + 360.0f, Sy + 576.0f, "Front left", "Carbon · 58% bias");
-        DrawCalloutBadge(Ctx, Sx + 740.0f, Sy + 420.0f, Sx + 690.0f, Sy + 520.0f, "Rear left", "Carbon · 42% bias");
+        DrawCalloutBadge(Ctx, Sx + 360.0f, Sy + 478.0f, Sx + 280.0f, Sy + 572.0f, "Front left", "Carbon · 58% bias");
+        DrawCalloutBadge(Ctx, Sx + 738.0f, Sy + 450.0f, Sx + 640.0f, Sy + 548.0f, "Rear left", "Carbon · 42% bias");
+    }
+    else if (State.ActiveTuneSection == TuneSection::Aero)
+    {
+        DrawCalloutBadge(Ctx, Sx + 746.0f, Sy + 314.0f, Sx + 700.0f, Sy + 68.0f,  "Rear wing", "45% angle");
+        DrawCalloutBadge(Ctx, Sx + 444.0f, Sy + 536.0f, Sx + 350.0f, Sy + 634.0f, "Splitter", "30%");
     }
     else if (State.ActiveTuneSection == TuneSection::Engine)
     {
-        DrawCalloutBadge(Ctx, Sx + 740.0f, Sy + 320.0f, Sx + 660.0f, Sy + 100.0f, "Limiter", "8200 rpm · sport");
-        DrawCalloutBadge(Ctx, Sx + 620.0f, Sy + 420.0f, Sx + 540.0f, Sy + 580.0f, "Engine", "831 hp · 1.20 bar");
+        DrawCalloutBadge(Ctx, Sx + 746.0f, Sy + 324.0f, Sx + 672.0f, Sy + 116.0f, "Limiter", "8200 rpm · sport");
+        DrawCalloutBadge(Ctx, Sx + 626.0f, Sy + 426.0f, Sx + 572.0f, Sy + 610.0f, "Engine", "831 hp · 1.20 bar");
     }
 
     static constexpr const char* kTabLabels[8] = { "Overview", "Suspension", "Drivetrain", "Gearbox", "Tyres", "Brakes", "Aero", "Engine" };
     static constexpr const char* kTabGlyphs[8] = { "gauge", "spring", "drivetrain", "gear", "tire", "target", "wing", "engine" };
     const uint32_t ActiveTabIdx = std::min<uint32_t>(static_cast<uint32_t>(State.ActiveTuneSection), 7u);
 
-    // Bottom-left active section badge & bottom-right hint (dark blue tonal pill matching ref_app_configurator_*.png)
+    // Bottom-left active section badge & bottom-right hint matching REF (47, 906, 196, 950) & (799, 930, 1092, 945)
     {
-        const float PillW = 62.0f + MeasureTextPx(Ctx, kTabLabels[ActiveTabIdx], 16.0f, FontWeight::Medium);
+        const float PillW = 48.0f + MeasureTextPx(Ctx, kTabLabels[ActiveTabIdx], 15.5f, FontWeight::Medium);
         DrawBox(Ctx, Sx + 23.0f, 906.0f, PillW, 44.0f, 22.0f, { 0.068f, 0.112f, 0.192f, 1.0f }, { 0.243f, 0.569f, 1.0f, 0.45f }, 1.2f);
-        DrawGlyph(Ctx, kTabGlyphs[ActiveTabIdx], Sx + 48.0f, 928.0f, 18.0f, { 0.35f, 0.68f, 1.0f, 1.0f });
-        DrawText(Ctx, Sx + 68.0f, 928.0f, kTabLabels[ActiveTabIdx], 16.0f, { 0.35f, 0.68f, 1.0f, 1.0f }, FontWeight::Medium);
+        DrawGlyph(Ctx, kTabGlyphs[ActiveTabIdx], Sx + 45.0f, 928.0f, 17.0f, { 0.35f, 0.68f, 1.0f, 1.0f });
+        DrawText(Ctx, Sx + 63.0f, 928.0f, kTabLabels[ActiveTabIdx], 15.5f, { 0.35f, 0.68f, 1.0f, 1.0f }, FontWeight::Medium);
     }
-    DrawText(Ctx, Sx + Sw - 24.0f, 928.0f, "Drag to orbit · tap a component to tune it", 14.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Right);
+    DrawText(Ctx, Sx + Sw - 24.0f, 937.5f, "Drag to orbit · tap a component to tune it", 14.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Right);
 
-    // Right column (x=1163..1893, w=730) matching exact REF SubTabs [1166..1873, y=187..254]
-    constexpr float Rx = 1163.0f, Rw = 730.0f;
-    // 8 icon-above-label tabs across top (y=182..252)
-    const float TabW = Rw / 8.0f;
+    // Right column (x=1163..1893, w=730) with SubTabs spanning [1152..1907] matching REF
+    constexpr float Rx = 1164.0f, Rw = 730.0f;
+    // 8 icon-above-label tabs across top (y=187..254)
+    constexpr float TabX0 = 1152.0f, TabTotalW = 755.0f;
+    const float TabW = TabTotalW / 8.0f;
+    DrawBox(Ctx, TabX0, 254.0f, TabTotalW, 1.0f, 0.0f, Ctx.Palette.Edge);
     for (uint32_t I = 0u; I < 8u; ++I)
     {
-        const float Tx = Rx + static_cast<float>(I) * TabW;
+        const float Tx = TabX0 + static_cast<float>(I) * TabW;
         const bool On = (ActiveTabIdx == I);
-        DrawGlyph(Ctx, kTabGlyphs[I], Tx + 0.5f * TabW, 200.0f, 21.0f, On ? Ctx.Palette.Accent : Ctx.Palette.Text2);
-        DrawText(Ctx, Tx + 0.5f * TabW, 229.0f, kTabLabels[I], 13.5f, On ? Ctx.Palette.Accent : Ctx.Palette.Text2,
+        DrawGlyph(Ctx, kTabGlyphs[I], Tx + 0.5f * TabW, 198.0f, 22.0f, On ? Ctx.Palette.Accent : Ctx.Palette.Text2);
+        DrawText(Ctx, Tx + 0.5f * TabW, 228.0f, kTabLabels[I], 13.5f, On ? Ctx.Palette.Accent : Ctx.Palette.Text2,
                  On ? FontWeight::Medium : FontWeight::Light, TextAlign::Center);
-        if (On) DrawBox(Ctx, Tx + 6.0f, 250.0f, TabW - 12.0f, 3.0f, 1.5f, Ctx.Palette.Accent);
+        if (On) DrawBox(Ctx, Tx + 4.0f, 251.0f, TabW - 8.0f, 3.0f, 1.5f, Ctx.Palette.Accent);
         Ctx.AddHit(Tx, 180.0f, TabW, 74.0f, 2010u, static_cast<int32_t>(I));
     }
 
@@ -167,46 +176,46 @@ void EncodeAppTune(const UiContext& Ctx, const FrontierOsState& State, const Veh
     {
         // Power output + Torque curve card matching exact REF [1163..1893, y=275..556]
         DrawCard(Ctx, Rx, 275.0f, Rw, 281.0f);
-        DrawText(Ctx, Rx + 24.0f, 308.0f, "Power output", 17.0f, Ctx.Palette.Text2, FontWeight::Regular);
-        DrawBigNum(Ctx, Rx + 24.0f, 348.0f, "831", ".4", "hp", 54.0f);
-        DrawText(Ctx, Rx + 24.0f, 390.0f, "Peak: 6,900 rpm · 969 Nm", 13.5f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawBox(Ctx, Rx + 502.0f, 352.0f, 74.0f, 140.0f, 6.0f, { 1, 1, 1, 0.04f });
-        DrawText(Ctx, Rx + 539.0f, 336.0f, ">95%", 11.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
-        DrawText(Ctx, Rx + Rw - 24.0f, 308.0f, "↗", 16.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Right);
+        DrawText(Ctx, Rx + 24.0f, 307.0f, "Power output", 15.5f, Ctx.Palette.Text2, FontWeight::Regular);
+        DrawBigNum(Ctx, Rx + 24.0f, 352.0f, "831", ".4", "hp", 51.0f);
+        DrawText(Ctx, Rx + 24.0f, 383.0f, "Peak: 6,900 rpm · 969 Nm", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawBox(Ctx, Rx + 396.0f, 412.0f, 75.0f, 108.0f, 6.0f, { 1, 1, 1, 0.04f });
+        DrawText(Ctx, Rx + 458.0f, 402.0f, ">95%", 11.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        DrawText(Ctx, Rx + Rw - 24.0f, 302.0f, "↗", 16.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Right);
         for (int G = 0; G < 4; ++G)
         {
-            const float Gy = 368.0f + static_cast<float>(G) * 32.0f;
-            DrawLine(Ctx, Rx + 252.0f, Gy, Rx + 628.0f, Gy, 1.0f, { 1, 1, 1, 0.06f });
+            const float Gy = 420.0f + static_cast<float>(G) * 25.0f;
+            DrawLine(Ctx, Rx + 144.0f, Gy, Rx + 556.0f, Gy, 1.0f, { 1, 1, 1, 0.06f });
         }
-        DrawText(Ctx, Rx + 640.0f, 368.0f, "100%", 10.5f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawText(Ctx, Rx + 640.0f, 400.0f, "75%",  10.5f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawText(Ctx, Rx + 640.0f, 432.0f, "50%",  10.5f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawText(Ctx, Rx + 640.0f, 464.0f, "25%",  10.5f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, Rx + 564.0f, 420.0f, "100%", 10.5f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, Rx + 564.0f, 445.0f, "75%",  10.5f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, Rx + 564.0f, 470.0f, "50%",  10.5f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, Rx + 564.0f, 495.0f, "25%",  10.5f, Ctx.Palette.Text3, FontWeight::Light);
         for (int R = 1; R <= 9; ++R)
         {
             char Rlbl[8];
             std::snprintf(Rlbl, sizeof(Rlbl), "%dk", R);
-            DrawText(Ctx, Rx + 252.0f + static_cast<float>(R - 1) * 47.0f, 508.0f, Rlbl, 10.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+            DrawText(Ctx, Rx + 144.0f + static_cast<float>(R - 1) * 49.75f, 537.0f, Rlbl, 10.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
         }
 
-        // Exact S-curve power & dashed torque curve matching ref_app_configurator_overview.png (1k..8k)
-        static constexpr float kPwrNorm[15] = { 0.00f, 0.02f, 0.07f, 0.17f, 0.30f, 0.44f, 0.58f, 0.70f, 0.81f, 0.90f, 0.96f, 0.99f, 1.00f, 0.97f, 0.86f };
-        static constexpr float kTrqNorm[15] = { 0.00f, 0.08f, 0.28f, 0.62f, 0.80f, 0.90f, 0.96f, 0.99f, 1.00f, 0.97f, 0.91f, 0.83f, 0.74f, 0.63f, 0.50f };
-        float TPrevX = Rx + 252.0f, TPrevY = 492.0f;
-        float PrevX = Rx + 252.0f, PrevY = 492.0f;
+        // Exact S-curve power & dashed torque curve matching ref_app_configurator_overview.png (x=1308..1664)
+        static constexpr float kPwrY[15] = { 519.0f, 518.0f, 514.0f, 502.0f, 484.0f, 469.0f, 458.0f, 448.0f, 440.0f, 432.0f, 426.0f, 423.0f, 423.0f, 426.0f, 432.0f };
+        static constexpr float kTrqY[15] = { 519.0f, 516.0f, 504.0f, 488.0f, 468.0f, 452.0f, 442.0f, 437.0f, 438.0f, 442.0f, 448.0f, 456.0f, 466.0f, 478.0f, 490.0f };
+        float TPrevX = Rx + 144.0f, TPrevY = kTrqY[0];
+        float PrevX = Rx + 144.0f, PrevY = kPwrY[0];
         for (uint32_t K = 1u; K < 15u; ++K)
         {
-            const float Cx = Rx + 252.0f + static_cast<float>(K) * 23.8f;
-            const float TqY = 492.0f - kTrqNorm[K] * 120.0f;
-            const float Cy = 492.0f - kPwrNorm[K] * 124.0f;
+            const float Cx = Rx + 144.0f + static_cast<float>(K) * 25.4f;
+            const float TqY = kTrqY[K];
+            const float Cy = kPwrY[K];
             if ((K & 1u) == 1u) DrawLine(Ctx, TPrevX, TPrevY, Cx, TqY, 1.5f, { 1, 1, 1, 0.35f });
             DrawLine(Ctx, PrevX, PrevY, Cx, Cy, 2.2f, (K <= 3u) ? Ctx.Palette.Warn : Ctx.Palette.Text);
             TPrevX = Cx; TPrevY = TqY;
             PrevX = Cx; PrevY = Cy;
         }
-        DrawCircle(Ctx, Rx + 252.0f + 3.0f * 23.8f, 492.0f - kPwrNorm[3] * 124.0f, 3.8f, Ctx.Palette.Warn);
-        DrawCircle(Ctx, Rx + 252.0f + 10.0f * 23.8f, 492.0f - kPwrNorm[10] * 124.0f, 4.0f, { 1, 1, 1, 1 });
-        DrawCircle(Ctx, Rx + 252.0f + 13.0f * 23.8f, 492.0f - kPwrNorm[13] * 124.0f, 4.0f, { 1, 1, 1, 1 });
+        DrawCircle(Ctx, Rx + 203.0f, 508.0f, 3.8f, Ctx.Palette.Warn);
+        DrawCircle(Ctx, Rx + 398.0f, 426.0f, 4.0f, { 1, 1, 1, 1 });
+        DrawCircle(Ctx, Rx + 474.0f, 426.0f, 4.0f, { 1, 1, 1, 1 });
 
         // 4 spec pills matching exact REF y=[571..615] with bright value + dim label
         struct SpecPill { const char* Val; const char* Lbl; };
@@ -246,10 +255,10 @@ void EncodeAppTune(const UiContext& Ctx, const FrontierOsState& State, const Veh
             const float Kx = Rx + static_cast<float>(I % 4u) * (SpW + 12.0f);
             const float Ky = 627.0f + static_cast<float>(I / 4u) * 124.0f;
             DrawCard(Ctx, Kx, Ky, SpW, 113.0f, 18.0f);
-            DrawCircle(Ctx, Kx + 25.0f, Ky + 25.0f, 12.5f, { Kpis[I].Tint.Red, Kpis[I].Tint.Green, Kpis[I].Tint.Blue, 0.85f });
-            DrawGlyph(Ctx, Kpis[I].Glyph, Kx + 25.0f, Ky + 25.0f, 13.0f, { 0.06f, 0.07f, 0.09f, 1.0f });
-            DrawText(Ctx, Kx + 16.0f, Ky + 56.0f, Kpis[I].Title, 13.0f, Ctx.Palette.Text2, FontWeight::Regular);
-            DrawBigNum(Ctx, Kx + SpW - 14.0f, Ky + 87.0f, Kpis[I].Whole, Kpis[I].Dec, Kpis[I].Unit, 36.0f, TextAlign::Right);
+            DrawCircle(Ctx, Kx + 29.5f, Ky + 27.5f, 12.5f, { Kpis[I].Tint.Red, Kpis[I].Tint.Green, Kpis[I].Tint.Blue, 0.85f });
+            DrawGlyph(Ctx, Kpis[I].Glyph, Kx + 29.5f, Ky + 27.5f, 13.5f, { 0.06f, 0.07f, 0.09f, 1.0f });
+            DrawText(Ctx, Kx + 18.0f, Ky + 56.0f, Kpis[I].Title, 13.5f, Ctx.Palette.Text2, FontWeight::Regular);
+            DrawBigNum(Ctx, Kx + SpW - 14.0f, Ky + 83.0f, Kpis[I].Whole, Kpis[I].Dec, Kpis[I].Unit, 33.5f, TextAlign::Right);
         }
     }
     else
@@ -289,86 +298,179 @@ void EncodeAppTune(const UiContext& Ctx, const FrontierOsState& State, const Veh
             default: break;
         }
 
-        const float Sw6 = (Rw - 32.0f) / 6.0f;
         for (uint32_t I = 0u; I < 6u; ++I)
         {
-            const float Mx = Rx + 16.0f + static_cast<float>(I) * Sw6;
-            if (State.ActiveTuneSection == TuneSection::Tires)
+            const float Mx = (I == 5u) ? (Rx + 607.0f) : (Rx + 23.0f + static_cast<float>(I) * 113.3f);
+            const bool IsDot4 = (I == 4u);
+            const bool IsDot5 = (I == 5u);
+            if (IsDot4 || IsDot5)
             {
-                if (I == 4u)
+                RgbaColor DotCol = Ctx.Palette.Accent;
+                const char* DotG = "target";
+                if (State.ActiveTuneSection == TuneSection::Suspension)
                 {
-                    DrawCircle(Ctx, Mx + 8.0f, 302.0f, 8.5f, Ctx.Palette.Ok);
-                    DrawGlyph(Ctx, "route", Mx + 8.0f, 302.0f, 9.5f, { 0.06f, 0.07f, 0.09f, 1.0f });
-                    DrawText(Ctx, Mx + 22.0f, 302.0f, Strip[I].L, 12.0f, Ctx.Palette.Text3, FontWeight::Light);
+                    DotCol = IsDot4 ? RgbaColor { 0.16f, 0.78f, 0.72f, 1.0f } : Ctx.Palette.Ok;
+                    DotG = IsDot4 ? "spring" : "route";
                 }
-                else if (I == 5u)
+                else if (State.ActiveTuneSection == TuneSection::Drivetrain || State.ActiveTuneSection == TuneSection::Brakes)
                 {
-                    DrawCircle(Ctx, Mx + 8.0f, 302.0f, 8.5f, Ctx.Palette.Accent);
-                    DrawGlyph(Ctx, "target", Mx + 8.0f, 302.0f, 9.5f, { 0.06f, 0.07f, 0.09f, 1.0f });
-                    DrawText(Ctx, Mx + 22.0f, 302.0f, Strip[I].L, 12.0f, Ctx.Palette.Text3, FontWeight::Light);
+                    DotCol = IsDot4 ? (State.ActiveTuneSection == TuneSection::Brakes ? Ctx.Palette.Accent : Ctx.Palette.Warn)
+                                    : RgbaColor { 0.56f, 0.48f, 1.00f, 1.0f };
+                    DotG = IsDot4 ? (State.ActiveTuneSection == TuneSection::Brakes ? "target" : "timer") : "shield";
                 }
-                else
+                else if (State.ActiveTuneSection == TuneSection::Gearbox || State.ActiveTuneSection == TuneSection::Engine)
                 {
-                    DrawText(Ctx, Mx, 302.0f, Strip[I].L, 12.0f, Ctx.Palette.Text3, FontWeight::Light);
+                    DotCol = IsDot4 ? Ctx.Palette.Warn : Ctx.Palette.Accent;
+                    DotG = IsDot4 ? "timer" : "gauge";
                 }
-                if (I == 0u)      DrawText(Ctx, Mx, 336.0f, "Sport", 22.0f, Ctx.Palette.Text, FontWeight::Light);
-                else if (I == 1u) DrawBigNum(Ctx, Mx, 336.0f, "265", {},    "mm",   32.0f);
-                else if (I == 2u) DrawBigNum(Ctx, Mx, 336.0f, "305", {},    "mm",   32.0f);
-                else if (I == 3u) DrawBigNum(Ctx, Mx, 336.0f, "31",  ".9",  "psi",  32.0f);
-                else if (I == 4u) DrawBigNum(Ctx, Mx, 336.0f, "93",  {},    "/100", 32.0f);
-                else              DrawBigNum(Ctx, Mx, 336.0f, "34",  ".6",  "m",    32.0f);
+                else if (State.ActiveTuneSection == TuneSection::Tires || State.ActiveTuneSection == TuneSection::Aero)
+                {
+                    const bool IsTopSpd = (State.ActiveTuneSection == TuneSection::Aero && IsDot4);
+                    const bool IsHandl  = (State.ActiveTuneSection == TuneSection::Tires && IsDot4) || (State.ActiveTuneSection == TuneSection::Aero && IsDot5);
+                    DotCol = IsHandl ? Ctx.Palette.Ok : Ctx.Palette.Accent;
+                    DotG = IsHandl ? "route" : (IsTopSpd ? "gauge" : "target");
+                }
+                DrawCircle(Ctx, Mx + 8.0f, 302.0f, 8.5f, DotCol);
+                DrawGlyph(Ctx, DotG, Mx + 8.0f, 302.0f, 9.5f, { 0.06f, 0.07f, 0.09f, 1.0f });
+                DrawText(Ctx, Mx + 22.0f, 302.0f, Strip[I].L, 12.5f, Ctx.Palette.Text3, FontWeight::Light);
             }
             else
             {
-                DrawText(Ctx, Mx, 302.0f, Strip[I].L, 12.0f, Ctx.Palette.Text3, FontWeight::Light);
-                DrawText(Ctx, Mx, 336.0f, Strip[I].V, 18.0f, Ctx.Palette.Text, FontWeight::Medium);
+                DrawText(Ctx, Mx, 302.0f, Strip[I].L, 12.5f, Ctx.Palette.Text3, FontWeight::Light);
+            }
+
+            if (State.ActiveTuneSection == TuneSection::Tires)
+            {
+                if (I == 0u)      DrawText(Ctx, Mx, 336.0f, "Sport", 23.0f, Ctx.Palette.Text, FontWeight::Medium);
+                else if (I == 1u) DrawBigNum(Ctx, Mx, 336.0f, "265", {},    "mm",   27.0f);
+                else if (I == 2u) DrawBigNum(Ctx, Mx, 336.0f, "305", {},    "mm",   27.0f);
+                else if (I == 3u) DrawBigNum(Ctx, Mx, 336.0f, "31",  ".9",  "psi",  27.0f);
+                else if (I == 4u) DrawBigNum(Ctx, Mx, 336.0f, "93",  {},    "/100", 27.0f);
+                else              DrawBigNum(Ctx, Mx, 336.0f, "34",  ".6",  "m",    27.0f);
+            }
+            else if (State.ActiveTuneSection == TuneSection::Suspension)
+            {
+                if (I == 0u)      DrawBigNum(Ctx, Mx, 336.0f, "0",   {}, "mm",   27.0f);
+                else if (I == 1u) DrawBigNum(Ctx, Mx, 336.0f, "5",   {}, "mm",   27.0f);
+                else if (I == 2u) DrawBigNum(Ctx, Mx, 336.0f, "120", {}, "N/mm", 27.0f);
+                else if (I == 3u) DrawBigNum(Ctx, Mx, 336.0f, "110", {}, "N/mm", 27.0f);
+                else if (I == 4u) DrawBigNum(Ctx, Mx, 336.0f, "76",  {}, "/100", 27.0f);
+                else              DrawBigNum(Ctx, Mx, 336.0f, "93",  {}, "/100", 27.0f);
+            }
+            else if (State.ActiveTuneSection == TuneSection::Drivetrain)
+            {
+                if (I == 0u)      DrawText(Ctx, Mx, 336.0f, "AWD", 23.0f, Ctx.Palette.Text, FontWeight::Medium);
+                else if (I == 1u) DrawText(Ctx, Mx, 336.0f, "35:65", 23.0f, Ctx.Palette.Text, FontWeight::Medium);
+                else if (I == 2u) DrawText(Ctx, Mx, 336.0f, "LSD", 23.0f, Ctx.Palette.Text, FontWeight::Medium);
+                else if (I == 3u) DrawBigNum(Ctx, Mx, 336.0f, "60", {}, "Nm", 27.0f);
+                else if (I == 4u) DrawBigNum(Ctx, Mx, 336.0f, "2", ".10", "s", 27.0f);
+                else              DrawBigNum(Ctx, Mx, 336.0f, "75", {}, "/100", 27.0f);
+            }
+            else if (State.ActiveTuneSection == TuneSection::Gearbox)
+            {
+                if (I == 0u)      DrawBigNum(Ctx, Mx, 336.0f, "7", {}, {}, 27.0f);
+                else if (I == 1u) DrawText(Ctx, Mx, 336.0f, "Auto", 23.0f, Ctx.Palette.Text, FontWeight::Medium);
+                else if (I == 2u) DrawBigNum(Ctx, Mx, 336.0f, "3", ".42", {}, 27.0f);
+                else if (I == 3u) DrawText(Ctx, Mx, 336.0f, "Sport", 23.0f, Ctx.Palette.Text, FontWeight::Medium);
+                else if (I == 4u) DrawBigNum(Ctx, Mx, 336.0f, "2", ".10", "s", 27.0f);
+                else              DrawBigNum(Ctx, Mx, 336.0f, "393", {}, "km/h", 27.0f);
+            }
+            else if (State.ActiveTuneSection == TuneSection::Brakes)
+            {
+                if (I == 0u)      DrawBigNum(Ctx, Mx, 336.0f, "58", {}, "%", 27.0f);
+                else if (I == 1u) DrawBigNum(Ctx, Mx, 336.0f, "90", {}, "%", 27.0f);
+                else if (I == 2u) DrawText(Ctx, Mx, 336.0f, "Carbon", 23.0f, Ctx.Palette.Text, FontWeight::Medium);
+                else if (I == 3u) DrawBigNum(Ctx, Mx, 336.0f, "3", {}, {}, 27.0f);
+                else if (I == 4u) DrawBigNum(Ctx, Mx, 336.0f, "34", ".6", "m", 27.0f);
+                else              DrawBigNum(Ctx, Mx, 336.0f, "75", {}, "/100", 27.0f);
+            }
+            else if (State.ActiveTuneSection == TuneSection::Aero)
+            {
+                if (I == 0u)      DrawBigNum(Ctx, Mx, 336.0f, "30", {}, "%", 27.0f);
+                else if (I == 1u) DrawBigNum(Ctx, Mx, 336.0f, "45", {}, "%", 27.0f);
+                else if (I == 2u) DrawBigNum(Ctx, Mx, 336.0f, "246", {}, "kg", 27.0f);
+                else if (I == 3u) DrawBigNum(Ctx, Mx, 336.0f, "0", ".73", {}, 27.0f);
+                else if (I == 4u) DrawBigNum(Ctx, Mx, 336.0f, "393", {}, "km/h", 27.0f);
+                else              DrawBigNum(Ctx, Mx, 336.0f, "93", {}, "/100", 27.0f);
+            }
+            else if (State.ActiveTuneSection == TuneSection::Engine)
+            {
+                if (I == 0u)      DrawBigNum(Ctx, Mx, 336.0f, "831", ".4", "hp", 27.0f);
+                else if (I == 1u) DrawText(Ctx, Mx, 336.0f, "Sport", 23.0f, Ctx.Palette.Text, FontWeight::Medium);
+                else if (I == 2u) DrawBigNum(Ctx, Mx, 336.0f, "1", ".20", "bar", 27.0f);
+                else if (I == 3u) DrawBigNum(Ctx, Mx, 336.0f, "8200", {}, "rpm", 27.0f);
+                else if (I == 4u) DrawBigNum(Ctx, Mx, 336.0f, "2", ".10", "s", 27.0f);
+                else              DrawBigNum(Ctx, Mx, 336.0f, "393", {}, "km/h", 27.0f);
             }
         }
 
         if (State.ActiveTuneSection == TuneSection::Suspension)
         {
-            // Ride height card with side-profile car illustration matching ref_app_configurator_suspension.png
-            DrawCard(Ctx, Rx, 383.0f, Rw, 314.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 412.0f, "Ride height", Ctx.Palette.Accent);
+            // Ride height card with side-profile car illustration matching ref_app_configurator_suspension.png (y=383..760)
+            DrawCard(Ctx, Rx, 383.0f, Rw, 377.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 419.0f, "Ride height", Ctx.Palette.Accent);
 
-            // White side-profile sports car silhouette (x=1350..1743, y=453..559)
-            const float CarX = Rx + 204.0f, CarY = 506.0f;
-            DrawText(Ctx, CarX + 74.0f, CarY - 40.0f, "R +5", 13.0f, Ctx.Palette.Text3, FontWeight::Regular);
-            DrawText(Ctx, CarX + 318.0f, CarY - 40.0f, "F 0", 13.0f, Ctx.Palette.Text3, FontWeight::Regular);
-            DrawBox(Ctx, CarX + 12.0f, CarY - 6.0f, 34.0f, 8.0f, 2.0f, { 0.88f, 0.90f, 0.93f, 1.0f }); // rear wing
-            DrawBox(Ctx, CarX + 86.0f, CarY - 14.0f, 152.0f, 18.0f, 6.0f, { 0.32f, 0.34f, 0.38f, 0.78f }); // cabin glass
-            DrawBox(Ctx, CarX + 4.0f, CarY + 2.0f, 382.0f, 26.0f, 9.0f, { 0.93f, 0.94f, 0.96f, 1.0f }); // sleek white body
-            DrawCircle(Ctx, CarX + 74.0f, CarY + 34.0f, 22.0f, { 0.08f, 0.09f, 0.10f, 1.0f }, { 0.30f, 0.32f, 0.35f, 1.0f }, 2.5f);
-            DrawCircle(Ctx, CarX + 74.0f, CarY + 34.0f, 11.0f, { 0.20f, 0.22f, 0.25f, 1.0f }, { 0.55f, 0.58f, 0.62f, 1.0f }, 1.5f);
-            DrawCircle(Ctx, CarX + 312.0f, CarY + 34.0f, 22.0f, { 0.08f, 0.09f, 0.10f, 1.0f }, { 0.30f, 0.32f, 0.35f, 1.0f }, 2.5f);
-            DrawCircle(Ctx, CarX + 312.0f, CarY + 34.0f, 11.0f, { 0.20f, 0.22f, 0.25f, 1.0f }, { 0.55f, 0.58f, 0.62f, 1.0f }, 1.5f);
-
-            DrawText(Ctx, Rx + 24.0f, 594.0f, "Rake: +5 mm · Track friendly", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
-
-            auto DrawStepper = [&](float Sx0, const char* Lbl, const char* Val)
+            // White side-profile sports car silhouette matching ref_app_configurator_suspension.png (x=1320..1742, Rear cx=1412, Front cx=1632)
+            DrawText(Ctx, 1402.0f, 462.0f, "R +5", 13.0f, Ctx.Palette.Text3, FontWeight::Regular);
+            DrawText(Ctx, 1622.0f, 462.0f, "F 0", 13.0f, Ctx.Palette.Text3, FontWeight::Regular);
+            for (int D = 0; D < 29; ++D) DrawBox(Ctx, 1320.0f + static_cast<float>(D) * 15.0f, 563.0f, 8.0f, 1.5f, 0.0f, { 1.0f, 1.0f, 1.0f, 0.16f });
+            // Rear wing + cabin greenhouse
+            DrawBox(Ctx, 1320.0f, 474.0f, 34.0f, 6.0f, 2.0f, { 0.18f, 0.20f, 0.23f, 1.0f });
+            DrawLine(Ctx, 1340.0f, 480.0f, 1336.0f, 509.0f, 4.0f, { 0.18f, 0.20f, 0.23f, 1.0f });
+            DrawBox(Ctx, 1488.0f, 472.0f, 64.0f, 38.0f, 4.0f, { 0.22f, 0.24f, 0.28f, 0.92f });
+            DrawLine(Ctx, 1445.0f, 509.0f, 1492.0f, 473.0f, 8.0f, { 0.24f, 0.26f, 0.30f, 0.94f });
+            DrawLine(Ctx, 1550.0f, 473.0f, 1608.0f, 513.0f, 8.0f, { 0.24f, 0.26f, 0.30f, 0.94f });
+            DrawLine(Ctx, 1492.0f, 472.0f, 1550.0f, 472.0f, 4.0f, { 0.72f, 0.75f, 0.80f, 0.95f });
+            // Sloped wedge silver-white body (x=1322..1738, y_top=507..517, y_bot=558)
+            for (int S = 0; S < 11; ++S)
             {
-                DrawText(Ctx, Sx0, 642.0f, Lbl, 14.0f, Ctx.Palette.Text2, FontWeight::Light);
-                DrawBox(Ctx, Sx0 + 54.0f, 622.0f, 134.0f, 44.0f, 22.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
-                DrawText(Ctx, Sx0 + 74.0f, 644.0f, "−", 18.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
-                DrawText(Ctx, Sx0 + 121.0f, 644.0f, Val, 15.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-                DrawText(Ctx, Sx0 + 168.0f, 644.0f, "+", 18.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
-                DrawText(Ctx, Sx0 + 198.0f, 644.0f, "mm", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
-            };
-            DrawStepper(Rx + 24.0f, "Front", "0");
-            DrawStepper(Rx + 382.0f, "Rear", "+5");
+                const float X0 = 1322.0f + static_cast<float>(S) * 37.5f;
+                const float Y0 = 507.0f + static_cast<float>(S) * 1.15f;
+                const float H0 = (S == 10) ? 26.0f : (558.0f - Y0);
+                DrawBox(Ctx, X0, Y0, 39.5f, H0, 4.0f, { 0.84f, 0.86f, 0.88f, 1.0f });
+                if (S < 10) DrawBox(Ctx, X0, 540.0f, 39.5f, 18.0f, 2.0f, { 0.64f, 0.66f, 0.69f, 0.90f });
+            }
+            // Taillight & Headlight accents
+            DrawBox(Ctx, 1320.0f, 511.0f, 7.0f, 16.0f, 2.0f, { 1.0f, 0.38f, 0.38f, 1.0f });
+            DrawBox(Ctx, 1732.0f, 529.0f, 10.0f, 12.0f, 2.0f, { 0.98f, 0.98f, 1.0f, 1.0f });
+            // Wheel arches & wheels + red calipers
+            DrawCircle(Ctx, 1412.0f, 537.0f, 28.0f, { 0.082f, 0.086f, 0.102f, 1.0f });
+            DrawCircle(Ctx, 1412.0f, 537.0f, 23.0f, { 0.06f, 0.065f, 0.075f, 1.0f }, { 0.28f, 0.30f, 0.34f, 1.0f }, 2.5f);
+            DrawCircle(Ctx, 1412.0f, 537.0f, 13.0f, { 0.16f, 0.18f, 0.21f, 1.0f }, { 0.54f, 0.58f, 0.62f, 1.0f }, 1.5f);
+            DrawCircle(Ctx, 1403.0f, 537.0f, 4.0f, { 0.88f, 0.24f, 0.18f, 1.0f });
+            DrawCircle(Ctx, 1632.0f, 537.0f, 28.0f, { 0.082f, 0.086f, 0.102f, 1.0f });
+            DrawCircle(Ctx, 1632.0f, 537.0f, 23.0f, { 0.06f, 0.065f, 0.075f, 1.0f }, { 0.28f, 0.30f, 0.34f, 1.0f }, 2.5f);
+            DrawCircle(Ctx, 1632.0f, 537.0f, 13.0f, { 0.16f, 0.18f, 0.21f, 1.0f }, { 0.54f, 0.58f, 0.62f, 1.0f }, 1.5f);
+            DrawCircle(Ctx, 1641.0f, 537.0f, 4.0f, { 0.88f, 0.24f, 0.18f, 1.0f });
 
-            DrawCard(Ctx, Rx, 711.0f, Rw, 168.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 740.0f, "Springs & dampers", Ctx.Palette.Accent);
-            DrawText(Ctx, Rx + 24.0f, 776.0f, "Spring rate", 15.0f, Ctx.Palette.Text, FontWeight::Medium);
-            DrawText(Ctx, Rx + 24.0f, 806.0f, "Front", 13.5f, Ctx.Palette.Text3, FontWeight::Light);
-            DrawText(Ctx, Rx + 382.0f, 806.0f, "Rear", 13.5f, Ctx.Palette.Text3, FontWeight::Light);
-            DrawSlider(Ctx, Rx + 24.0f, 820.0f, 330.0f, {}, "120", "N/mm", 0.55f, false, 2030u);
-            DrawSlider(Ctx, Rx + 382.0f, 820.0f, 330.0f, {}, "110", "N/mm", 0.45f, false, 2031u);
+            DrawText(Ctx, Rx + 24.0f, 627.0f, "Rake +5 mm · Track-friendly", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
+
+            auto DrawRideSlider = [&](float Sx0, const char* Lbl, const char* Val, float Norm)
+            {
+                DrawText(Ctx, Sx0, 667.0f, Lbl, 14.0f, Ctx.Palette.Text2, FontWeight::Light);
+                DrawBox(Ctx, Sx0, 690.0f, 127.0f, 46.0f, 14.0f, Ctx.Palette.SlUnit, Ctx.Palette.SlEdge, 1.0f);
+                DrawBox(Ctx, Sx0, 690.0f, 84.0f, 46.0f, 14.0f, Ctx.Palette.SlBox, Ctx.Palette.SlEdge, 1.0f);
+                DrawText(Ctx, Sx0 + 42.0f, 713.0f, Val, 15.0f, Ctx.Palette.Text, FontWeight::Regular, TextAlign::Center);
+                DrawText(Ctx, Sx0 + 106.0f, 713.0f, "mm", 13.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+                const float TrX = Sx0 + 149.0f, TrW = 177.0f;
+                DrawBox(Ctx, TrX, 690.0f, TrW, 46.0f, 23.0f, Ctx.Palette.SlTrack);
+                const float FlW = 46.0f + (TrW - 46.0f) * Norm;
+                DrawBox(Ctx, TrX, 690.0f, FlW, 46.0f, 23.0f, Ctx.Palette.SlFill);
+                DrawCircle(Ctx, TrX + FlW - 23.0f, 713.0f, 20.0f, Ctx.Palette.SlThumb);
+            };
+            DrawRideSlider(Rx + 24.0f, "Front", "0", 0.485f);
+            DrawRideSlider(Rx + 380.0f, "Rear", "+5", 0.525f);
+
+            DrawCard(Ctx, Rx, 777.0f, Rw, 122.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 813.0f, "Springs & dampers", Ctx.Palette.Accent);
+            DrawText(Ctx, Rx + 24.0f, 855.0f, "Spring rate", 15.0f, Ctx.Palette.Text, FontWeight::Medium);
+            DrawText(Ctx, Rx + 24.0f, 879.0f, "Front", 13.5f, Ctx.Palette.Text3, FontWeight::Light);
+            DrawText(Ctx, Rx + 380.0f, 879.0f, "Rear", 13.5f, Ctx.Palette.Text3, FontWeight::Light);
         }
         else if (State.ActiveTuneSection == TuneSection::Drivetrain)
         {
-            DrawCard(Ctx, Rx, 383.0f, Rw, 290.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 412.0f, "Layout", Ctx.Palette.Accent);
+            DrawCard(Ctx, Rx, 383.0f, Rw, 308.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 419.0f, "Layout", Ctx.Palette.Accent);
             static constexpr const char* kLay[3] = { "FWD", "RWD", "AWD" };
             static constexpr const char* kLaySub[3] = { "Front-wheel drive", "Rear-wheel drive", "All-wheel drive" };
             const float Lw = (Rw - 72.0f) / 3.0f;
@@ -376,29 +478,30 @@ void EncodeAppTune(const UiContext& Ctx, const FrontierOsState& State, const Veh
             {
                 const float Lx = Rx + 24.0f + static_cast<float>(I) * (Lw + 12.0f);
                 const bool Sel = (I == 2u);
-                DrawBox(Ctx, Lx, 444.0f, Lw, 210.0f, 16.0f, Sel ? RgbaColor { 0.243f, 0.569f, 1.0f, 0.08f } : Ctx.Palette.Surface2,
+                DrawBox(Ctx, Lx, 449.0f, Lw, 220.0f, 16.0f, Sel ? RgbaColor { 0.243f, 0.569f, 1.0f, 0.08f } : Ctx.Palette.Surface2,
                         Sel ? Ctx.Palette.Accent : Ctx.Palette.Edge, Sel ? 2.0f : 1.0f);
                 // Top-down axle glyph
                 const float AxCx = Lx + 0.5f * Lw;
-                DrawBox(Ctx, AxCx - 22.0f, 480.0f, 44.0f, 5.0f, 2.0f, Ctx.Palette.Text3);
-                DrawBox(Ctx, AxCx - 22.0f, 538.0f, 44.0f, 5.0f, 2.0f, Ctx.Palette.Text3);
-                DrawBox(Ctx, AxCx - 2.0f, 480.0f, 4.0f, 62.0f, 2.0f, Ctx.Palette.Text3);
+                DrawBox(Ctx, AxCx - 22.0f, 492.0f, 44.0f, 5.0f, 2.0f, Ctx.Palette.Text3);
+                DrawBox(Ctx, AxCx - 22.0f, 550.0f, 44.0f, 5.0f, 2.0f, Ctx.Palette.Text3);
+                DrawBox(Ctx, AxCx - 2.0f, 492.0f, 4.0f, 62.0f, 2.0f, Ctx.Palette.Text3);
                 const RgbaColor FCol = (I == 0u || I == 2u) ? Ctx.Palette.Accent : Ctx.Palette.Text3;
                 const RgbaColor RCol = (I == 1u || I == 2u) ? Ctx.Palette.Accent : Ctx.Palette.Text3;
-                DrawBox(Ctx, AxCx - 30.0f, 468.0f, 10.0f, 26.0f, 3.0f, FCol);
-                DrawBox(Ctx, AxCx + 20.0f, 468.0f, 10.0f, 26.0f, 3.0f, FCol);
-                DrawBox(Ctx, AxCx - 30.0f, 526.0f, 10.0f, 26.0f, 3.0f, RCol);
-                DrawBox(Ctx, AxCx + 20.0f, 526.0f, 10.0f, 26.0f, 3.0f, RCol);
-                DrawText(Ctx, AxCx, 594.0f, kLay[I], 20.0f, Ctx.Palette.Text, FontWeight::Bold, TextAlign::Center);
-                DrawText(Ctx, AxCx, 624.0f, kLaySub[I], 13.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+                DrawBox(Ctx, AxCx - 30.0f, 480.0f, 10.0f, 26.0f, 3.0f, FCol);
+                DrawBox(Ctx, AxCx + 20.0f, 480.0f, 10.0f, 26.0f, 3.0f, FCol);
+                DrawBox(Ctx, AxCx - 30.0f, 538.0f, 10.0f, 26.0f, 3.0f, RCol);
+                DrawBox(Ctx, AxCx + 20.0f, 538.0f, 10.0f, 26.0f, 3.0f, RCol);
+                DrawText(Ctx, AxCx, 612.0f, kLay[I], 20.0f, Ctx.Palette.Text, FontWeight::Bold, TextAlign::Center);
+                DrawText(Ctx, AxCx, 642.0f, kLaySub[I], 13.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
             }
-            DrawCard(Ctx, Rx, 688.0f, Rw, 190.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 718.0f, "Torque split", Ctx.Palette.Accent);
-            DrawText(Ctx, Rx + 24.0f, 752.0f, "Front 35%", 15.0f, Ctx.Palette.Text, FontWeight::Medium);
-            DrawBox(Ctx, Rx + 114.0f, 745.0f, Rw - 228.0f, 14.0f, 7.0f, { 0.45f, 0.72f, 1.0f, 0.35f });
-            DrawBox(Ctx, Rx + 114.0f, 745.0f, (Rw - 228.0f) * 0.35f, 14.0f, 7.0f, Ctx.Palette.Accent);
-            DrawText(Ctx, Rx + Rw - 24.0f, 752.0f, "Rear 65%", 15.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Right);
-            DrawSlider(Ctx, Rx + 24.0f, 774.0f, Rw - 48.0f, {}, {}, {}, 0.50f, false, 2030u);
+            DrawCard(Ctx, Rx, 708.0f, Rw, 191.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 745.0f, "Torque split", Ctx.Palette.Accent);
+            DrawText(Ctx, Rx + 24.0f, 784.0f, "Front 35%", 15.0f, Ctx.Palette.Text, FontWeight::Medium);
+            DrawBox(Ctx, Rx + 114.0f, 777.0f, Rw - 228.0f, 14.0f, 7.0f, { 0.45f, 0.72f, 1.0f, 0.35f });
+            DrawBox(Ctx, Rx + 114.0f, 777.0f, (Rw - 228.0f) * 0.35f, 14.0f, 7.0f, Ctx.Palette.Accent);
+            DrawText(Ctx, Rx + Rw - 24.0f, 784.0f, "Rear 65%", 15.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Right);
+            DrawSlider(Ctx, Rx + 24.0f, 802.0f, Rw - 48.0f, {}, {}, {}, 0.49f, false, 2030u);
+            DrawText(Ctx, Rx + 24.0f, 872.0f, "Lower values feel rear-biased and playful; higher values add stability out of corners.", 12.0f, Ctx.Palette.Text3, FontWeight::Light);
         }
         else if (State.ActiveTuneSection == TuneSection::Tires)
         {
@@ -406,11 +509,11 @@ void EncodeAppTune(const UiContext& Ctx, const FrontierOsState& State, const Veh
             DrawCardTitle(Ctx, Rx + 24.0f, 418.0f, "Compound", Ctx.Palette.Accent);
             struct CompSpec { const char* Name; const char* Sub; RgbaColor Ring; int Grip; int Life; };
             const CompSpec Comps[5] = {
-                { "Street",      "Long life, forgiving, works cold",   { 0.91f, 0.91f, 0.91f, 1.0f }, 3, 5 },
-                { "Sport",       "Balanced road/track tyre",           { 1.00f, 0.82f, 0.25f, 1.0f }, 4, 3 },
-                { "Semi-slick",  "Needs heat, big lateral grip",       { 0.25f, 0.66f, 1.00f, 1.0f }, 5, 2 },
+                { "Street",      "Long life, forgiving, works cold",   { 0.91f, 0.91f, 0.91f, 1.0f }, 2, 5 },
+                { "Sport",       "Balanced road/track tyre",           { 1.00f, 0.82f, 0.25f, 1.0f }, 3, 4 },
+                { "Semi-slick",  "Needs heat, big lateral grip",       { 0.25f, 0.66f, 1.00f, 1.0f }, 4, 3 },
                 { "Slick",       "Maximum grip, dry only",             { 1.00f, 0.18f, 0.27f, 1.0f }, 5, 1 },
-                { "All-terrain", "Gravel, sand and dirt",              { 0.24f, 0.96f, 0.65f, 1.0f }, 3, 4 },
+                { "All-terrain", "Gravel, sand and dirt",              { 0.24f, 0.96f, 0.65f, 1.0f }, 2, 4 },
             };
             const float Cw3 = (Rw - 72.0f) / 3.0f;
             for (uint32_t I = 0u; I < 5u; ++I)
@@ -419,132 +522,194 @@ void EncodeAppTune(const UiContext& Ctx, const FrontierOsState& State, const Veh
                 const float Cy = 449.0f + static_cast<float>(I / 3u) * 206.0f;
                 const bool Sel = (I == 1u);
                 DrawBox(Ctx, Cx, Cy, Cw3, 194.0f, 16.0f, Sel ? RgbaColor { 0.243f, 0.569f, 1.0f, 0.08f } : Ctx.Palette.Surface2,
-                        Sel ? Ctx.Palette.Accent : Ctx.Palette.Edge, Sel ? 2.0f : 1.0f);
-                DrawCircle(Ctx, Cx + 32.0f, Cy + 32.0f, 13.5f, { 0.10f, 0.11f, 0.13f, 1.0f }, Comps[I].Ring, 2.5f);
-                DrawText(Ctx, Cx + 18.0f, Cy + 72.0f, Comps[I].Name, 17.0f, Ctx.Palette.Text, FontWeight::Medium);
-                DrawText(Ctx, Cx + 18.0f, Cy + 96.0f, Comps[I].Sub, 11.5f, Ctx.Palette.Text3, FontWeight::Light);
+                        Sel ? Ctx.Palette.Accent : Ctx.Palette.Edge, Sel ? 1.5f : 1.0f);
+                DrawCircle(Ctx, Cx + 37.5f, Cy + 37.5f, 13.0f, { 0.10f, 0.11f, 0.13f, 1.0f }, Comps[I].Ring, 2.5f);
+                DrawText(Ctx, Cx + 18.0f, Cy + 76.0f, Comps[I].Name, 16.5f, Ctx.Palette.Text, FontWeight::SemiBold);
+                if (I == 0u)
+                {
+                    DrawText(Ctx, Cx + 18.0f, Cy + 101.0f, "Long life, forgiving, works", 11.8f, Ctx.Palette.Text3, FontWeight::Regular);
+                    DrawText(Ctx, Cx + 18.0f, Cy + 116.0f, "cold", 11.8f, Ctx.Palette.Text3, FontWeight::Regular);
+                }
+                else
+                {
+                    DrawText(Ctx, Cx + 18.0f, Cy + 101.0f, Comps[I].Sub, 11.8f, Ctx.Palette.Text3, FontWeight::Regular);
+                }
                 DrawText(Ctx, Cx + 18.0f, Cy + 146.0f, "Grip", 12.0f, Ctx.Palette.Text3, FontWeight::Light);
-                DrawText(Ctx, Cx + 18.0f, Cy + 166.0f, "Life", 12.0f, Ctx.Palette.Text3, FontWeight::Light);
+                DrawText(Ctx, Cx + 18.0f, Cy + 167.0f, "Life", 12.0f, Ctx.Palette.Text3, FontWeight::Light);
                 for (int D = 0; D < 5; ++D)
                 {
-                    DrawBox(Ctx, Cx + 56.0f + static_cast<float>(D) * 18.0f, Cy + 143.0f, 14.0f, 6.0f, 3.0f, D < Comps[I].Grip ? Ctx.Palette.Accent : Ctx.Palette.Surface3);
-                    DrawBox(Ctx, Cx + 56.0f + static_cast<float>(D) * 18.0f, Cy + 163.0f, 14.0f, 6.0f, 3.0f, D < Comps[I].Life ? Ctx.Palette.Accent : Ctx.Palette.Surface3);
+                    DrawBox(Ctx, Cx + 58.0f + static_cast<float>(D) * 18.0f, Cy + 143.0f, 14.0f, 6.0f, 3.0f, D < Comps[I].Grip ? Ctx.Palette.Accent : RgbaColor { 0.306f, 0.310f, 0.314f, 1.0f });
+                    DrawBox(Ctx, Cx + 58.0f + static_cast<float>(D) * 18.0f, Cy + 165.0f, 14.0f, 6.0f, 3.0f, D < Comps[I].Life ? Ctx.Palette.Accent : RgbaColor { 0.306f, 0.310f, 0.314f, 1.0f });
                 }
             }
             DrawCard(Ctx, Rx, 888.0f, Rw, 12.0f, 10.0f);
         }
         else if (State.ActiveTuneSection == TuneSection::Aero)
         {
-            DrawCard(Ctx, Rx, 383.0f, Rw, 200.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 412.0f, "Rear wing", Ctx.Palette.Accent);
-            DrawRow(Ctx, Rx + 12.0f, 434.0f, Rw - 24.0f, 60.0f, {}, "Wing fitted", "Removing it saves 11 kg and drag");
-            DrawToggle(Ctx, Rx + Rw - 92.0f, 448.0f, true, 2033u);
-            DrawSlider(Ctx, Rx + 24.0f, 496.0f, Rw - 48.0f, "Wing angle", "45", "%", 0.45f, false, 2030u);
+            DrawCard(Ctx, Rx, 383.0f, Rw, 231.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 419.0f, "Rear wing", Ctx.Palette.Accent);
+            DrawRow(Ctx, Rx + 12.0f, 449.0f, Rw - 24.0f, 62.0f, {}, "Wing fitted", "Removing it saves 9 kg and drag");
+            DrawToggle(Ctx, Rx + Rw - 92.0f, 462.0f, true, 2033u);
+            DrawText(Ctx, Rx + 24.0f, 523.0f, "Wing angle", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
+            DrawBox(Ctx, Rx + 24.0f, 544.0f, 92.0f, 46.0f, 14.0f, Ctx.Palette.SlUnit, Ctx.Palette.SlEdge, 1.0f);
+            DrawBox(Ctx, Rx + 24.0f, 544.0f, 58.0f, 46.0f, 14.0f, Ctx.Palette.SlBox, Ctx.Palette.SlEdge, 1.0f);
+            DrawText(Ctx, Rx + 52.0f, 567.0f, "45", 16.0f, Ctx.Palette.Text, FontWeight::Regular, TextAlign::Center);
+            DrawText(Ctx, Rx + 99.0f, 567.0f, "%", 14.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+            {
+                const float TrX = Rx + 132.0f, TrW = Rw - 156.0f;
+                DrawBox(Ctx, TrX, 544.0f, TrW, 46.0f, 23.0f, Ctx.Palette.SlTrack);
+                const float FlW = 46.0f + (TrW - 46.0f) * 0.45f;
+                DrawBox(Ctx, TrX, 544.0f, FlW, 46.0f, 23.0f, Ctx.Palette.SlFill);
+                DrawCircle(Ctx, TrX + FlW - 23.0f, 567.0f, 20.0f, Ctx.Palette.SlThumb);
+            }
 
-            DrawCard(Ctx, Rx, 597.0f, Rw, 140.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 625.0f, "Front", Ctx.Palette.Accent);
-            DrawSlider(Ctx, Rx + 24.0f, 653.0f, Rw - 48.0f, "Splitter", "30", "%", 0.30f, false, 2031u);
+            DrawCard(Ctx, Rx, 631.0f, Rw, 169.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 667.0f, "Front", Ctx.Palette.Accent);
+            DrawText(Ctx, Rx + 24.0f, 709.0f, "Splitter", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
+            DrawBox(Ctx, Rx + 24.0f, 730.0f, 92.0f, 46.0f, 14.0f, Ctx.Palette.SlUnit, Ctx.Palette.SlEdge, 1.0f);
+            DrawBox(Ctx, Rx + 24.0f, 730.0f, 58.0f, 46.0f, 14.0f, Ctx.Palette.SlBox, Ctx.Palette.SlEdge, 1.0f);
+            DrawText(Ctx, Rx + 52.0f, 753.0f, "30", 16.0f, Ctx.Palette.Text, FontWeight::Regular, TextAlign::Center);
+            DrawText(Ctx, Rx + 99.0f, 753.0f, "%", 14.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+            {
+                const float TrX = Rx + 132.0f, TrW = Rw - 156.0f;
+                DrawBox(Ctx, TrX, 730.0f, TrW, 46.0f, 23.0f, Ctx.Palette.SlTrack);
+                const float FlW = 46.0f + (TrW - 46.0f) * 0.30f;
+                DrawBox(Ctx, TrX, 730.0f, FlW, 46.0f, 23.0f, Ctx.Palette.SlFill);
+                DrawCircle(Ctx, TrX + FlW - 23.0f, 753.0f, 20.0f, Ctx.Palette.SlThumb);
+            }
 
-            DrawCard(Ctx, Rx, 751.0f, Rw, 104.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 779.0f, "Aero balance", Ctx.Palette.Accent);
-            DrawText(Ctx, Rx + 24.0f, 823.0f, "Front 31%", 14.0f, Ctx.Palette.Text2, FontWeight::Medium);
-            DrawBox(Ctx, Rx + 114.0f, 816.0f, Rw - 228.0f, 12.0f, 6.0f, Ctx.Palette.Surface3);
-            DrawBox(Ctx, Rx + 114.0f, 816.0f, (Rw - 228.0f) * 0.31f, 12.0f, 6.0f, Ctx.Palette.Accent);
-            DrawText(Ctx, Rx + Rw - 24.0f, 823.0f, "Rear 69%", 14.0f, Ctx.Palette.Text2, FontWeight::Medium, TextAlign::Right);
+            DrawCard(Ctx, Rx, 817.0f, Rw, 82.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 852.0f, "Aero balance", Ctx.Palette.Accent);
+            DrawText(Ctx, Rx + 24.0f, 892.0f, "Front 31%", 14.0f, Ctx.Palette.Text2, FontWeight::Medium);
+            DrawBox(Ctx, Rx + 114.0f, 886.0f, Rw - 228.0f, 12.0f, 6.0f, Ctx.Palette.Surface3);
+            DrawBox(Ctx, Rx + 114.0f, 886.0f, (Rw - 228.0f) * 0.31f, 12.0f, 6.0f, Ctx.Palette.Accent);
+            DrawText(Ctx, Rx + Rw - 24.0f, 892.0f, "Rear 69%", 14.0f, Ctx.Palette.Text2, FontWeight::Medium, TextAlign::Right);
         }
         else if (State.ActiveTuneSection == TuneSection::Gearbox)
         {
-            DrawCard(Ctx, Rx, 383.0f, Rw, 344.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 412.0f, "Transmission", Ctx.Palette.Accent);
+            DrawCard(Ctx, Rx, 383.0f, Rw, 400.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 419.0f, "Transmission", Ctx.Palette.Accent);
             const float Tw2 = (Rw - 60.0f) * 0.5f;
-            DrawBox(Ctx, Rx + 24.0f, 442.0f, Tw2, 74.0f, 16.0f, { 0.243f, 0.569f, 1.0f, 0.10f }, Ctx.Palette.Accent, 2.0f);
-            DrawBox(Ctx, Rx + 40.0f, 458.0f, 42.0f, 42.0f, 10.0f, Ctx.Palette.Accent);
-            DrawText(Ctx, Rx + 61.0f, 479.0f, "A", 20.0f, { 1, 1, 1, 1 }, FontWeight::Bold, TextAlign::Center);
-            DrawText(Ctx, Rx + 96.0f, 466.0f, "Automatic", 17.0f, Ctx.Palette.Text, FontWeight::Medium);
-            DrawText(Ctx, Rx + 96.0f, 490.0f, "Dual-clutch, shifts for you", 12.5f, Ctx.Palette.Text3, FontWeight::Light);
+            DrawBox(Ctx, Rx + 24.0f, 449.0f, Tw2, 90.0f, 16.0f, { 0.243f, 0.569f, 1.0f, 0.08f }, Ctx.Palette.Accent, 2.0f);
+            DrawBox(Ctx, Rx + 40.0f, 473.0f, 42.0f, 42.0f, 10.0f, { 0.243f, 0.569f, 1.0f, 0.14f }, Ctx.Palette.Accent, 1.5f);
+            DrawText(Ctx, Rx + 61.0f, 494.0f, "A", 20.0f, Ctx.Palette.Accent, FontWeight::Bold, TextAlign::Center);
+            DrawText(Ctx, Rx + 96.0f, 481.0f, "Automatic", 17.0f, Ctx.Palette.Text, FontWeight::Medium);
+            DrawText(Ctx, Rx + 96.0f, 505.0f, "Dual-clutch, shifts for you", 12.5f, Ctx.Palette.Text3, FontWeight::Light);
 
-            DrawBox(Ctx, Rx + 36.0f + Tw2, 442.0f, Tw2, 74.0f, 16.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
-            DrawBox(Ctx, Rx + 52.0f + Tw2, 458.0f, 42.0f, 42.0f, 10.0f, Ctx.Palette.Surface3);
-            DrawText(Ctx, Rx + 73.0f + Tw2, 479.0f, "M", 20.0f, Ctx.Palette.Text, FontWeight::Bold, TextAlign::Center);
-            DrawText(Ctx, Rx + 108.0f + Tw2, 466.0f, "Manual", 17.0f, Ctx.Palette.Text, FontWeight::Medium);
-            DrawText(Ctx, Rx + 108.0f + Tw2, 490.0f, "You pick every gear · -12 kg", 12.5f, Ctx.Palette.Text3, FontWeight::Light);
+            DrawBox(Ctx, Rx + 36.0f + Tw2, 449.0f, Tw2, 90.0f, 16.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
+            DrawBox(Ctx, Rx + 52.0f + Tw2, 473.0f, 42.0f, 42.0f, 10.0f, { 0.14f, 0.15f, 0.17f, 1.0f }, Ctx.Palette.Edge, 1.5f);
+            DrawText(Ctx, Rx + 73.0f + Tw2, 494.0f, "M", 20.0f, Ctx.Palette.Text2, FontWeight::Bold, TextAlign::Center);
+            DrawText(Ctx, Rx + 108.0f + Tw2, 481.0f, "Manual", 17.0f, Ctx.Palette.Text, FontWeight::Medium);
+            DrawText(Ctx, Rx + 108.0f + Tw2, 505.0f, "You pick every gear · -12 kg", 12.5f, Ctx.Palette.Text3, FontWeight::Light);
 
-            DrawText(Ctx, Rx + 24.0f, 558.0f, "Forward gears", 16.0f, Ctx.Palette.Text, FontWeight::Regular);
+            DrawText(Ctx, Rx + 24.0f, 593.0f, "Forward gears", 16.0f, Ctx.Palette.Text, FontWeight::Regular);
             static constexpr std::string_view kGears[4] = { "5", "6", "7", "8" };
-            DrawSegmented(Ctx, Rx + Rw - 234.0f, 536.0f, 210.0f, 44.0f, kGears, 2u, 2034u);
+            DrawSegmented(Ctx, Rx + Rw - 270.0f, 571.0f, 246.0f, 44.0f, kGears, 2u, 2034u);
 
-            DrawRow(Ctx, Rx + 12.0f, 594.0f, Rw - 24.0f, 60.0f, {}, "Shift program", "Race holds gears to the limiter");
+            DrawRow(Ctx, Rx + 12.0f, 638.0f, Rw - 24.0f, 66.0f, {}, "Shift program", "Race holds gears to the limiter");
             static constexpr std::string_view kProg[3] = { "Comfort", "Sport", "Race" };
-            DrawSegmented(Ctx, Rx + Rw - 266.0f, 602.0f, 242.0f, 44.0f, kProg, 1u, 2035u);
+            DrawSegmented(Ctx, Rx + Rw - 324.0f, 648.0f, 300.0f, 44.0f, kProg, 1u, 2035u);
 
-            DrawRow(Ctx, Rx + 12.0f, 658.0f, Rw - 24.0f, 60.0f, {}, "Launch control", "Holds optimal revs off the line");
-            DrawToggle(Ctx, Rx + Rw - 92.0f, 672.0f, true, 2036u);
+            DrawRow(Ctx, Rx + 12.0f, 708.0f, Rw - 24.0f, 66.0f, {}, "Launch control", "Holds optimal revs off the line");
+            DrawToggle(Ctx, Rx + Rw - 104.0f, 722.0f, true, 2036u);
 
-            DrawCard(Ctx, Rx, 741.0f, Rw, 144.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 770.0f, "Gear ratios", Ctx.Palette.Accent);
-            DrawText(Ctx, Rx + 24.0f, 822.0f, "1st", 12.5f, Ctx.Palette.Text3, FontWeight::Light);
-            DrawBox(Ctx, Rx + 68.0f, 814.0f, Rw - 156.0f, 14.0f, 4.0f, Ctx.Palette.Surface3);
-            DrawBox(Ctx, Rx + 68.0f, 814.0f, (Rw - 156.0f) * 0.24f, 14.0f, 4.0f, Ctx.Palette.Accent);
-            DrawText(Ctx, Rx + Rw - 24.0f, 822.0f, "3.26", 12.5f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Right);
+            DrawCard(Ctx, Rx, 800.0f, Rw, 99.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 835.0f, "Gear ratios", Ctx.Palette.Accent);
+            DrawText(Ctx, Rx + 24.0f, 891.0f, "1", 12.5f, Ctx.Palette.Text3, FontWeight::Light);
+            DrawBox(Ctx, Rx + 52.0f, 876.0f, 140.0f, 24.0f, 4.0f, { 0.16f, 0.30f, 0.52f, 0.90f });
+            DrawText(Ctx, Rx + 200.0f, 891.0f, "93", 12.5f, Ctx.Palette.Text2, FontWeight::Regular);
         }
         else if (State.ActiveTuneSection == TuneSection::Brakes)
         {
-            DrawCard(Ctx, Rx, 383.0f, Rw, 166.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 412.0f, "Balance", Ctx.Palette.Accent);
-            DrawText(Ctx, Rx + 24.0f, 448.0f, "Front 58%", 15.0f, Ctx.Palette.Text, FontWeight::Medium);
-            DrawBox(Ctx, Rx + 124.0f, 441.0f, Rw - 248.0f, 14.0f, 7.0f, { 0.45f, 0.72f, 1.0f, 0.35f });
-            DrawBox(Ctx, Rx + 124.0f, 441.0f, (Rw - 248.0f) * 0.58f, 14.0f, 7.0f, Ctx.Palette.Accent);
-            DrawText(Ctx, Rx + Rw - 24.0f, 448.0f, "Rear 42%", 15.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Right);
-            DrawSlider(Ctx, Rx + 24.0f, 470.0f, Rw - 48.0f, {}, {}, {}, 0.58f, false, 2030u);
-            DrawText(Ctx, Rx + 24.0f, 528.0f, "Forward bias = stable but locks fronts; rearward = rotation under braking.", 12.0f, Ctx.Palette.Text3, FontWeight::Light);
+            DrawCard(Ctx, Rx, 383.0f, Rw, 193.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 419.0f, "Balance", Ctx.Palette.Accent);
+            DrawText(Ctx, Rx + 24.0f, 458.0f, "Front 58%", 15.0f, Ctx.Palette.Text, FontWeight::Medium);
+            DrawBox(Ctx, Rx + 124.0f, 452.0f, Rw - 248.0f, 13.0f, 6.5f, { 0.45f, 0.72f, 1.0f, 0.35f });
+            DrawBox(Ctx, Rx + 124.0f, 452.0f, (Rw - 248.0f) * 0.58f, 13.0f, 6.5f, Ctx.Palette.Accent);
+            DrawText(Ctx, Rx + Rw - 24.0f, 458.0f, "Rear 42%", 15.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Right);
+            {
+                const float TrX = Rx + 24.0f, TrW = Rw - 48.0f;
+                DrawBox(Ctx, TrX, 487.0f, TrW, 46.0f, 23.0f, Ctx.Palette.SlTrack);
+                const float FlW = 46.0f + (TrW - 46.0f) * 0.388f;
+                DrawBox(Ctx, TrX, 487.0f, FlW, 46.0f, 23.0f, Ctx.Palette.SlFill);
+                DrawCircle(Ctx, TrX + FlW - 23.0f, 510.0f, 20.0f, Ctx.Palette.SlThumb);
+            }
+            DrawText(Ctx, Rx + 24.0f, 552.0f, "Forward bias = stable but locks fronts; rearward = rotation under braking.", 12.0f, Ctx.Palette.Text3, FontWeight::Light);
 
-            DrawCard(Ctx, Rx, 563.0f, Rw, 146.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 592.0f, "Force", Ctx.Palette.Accent);
-            DrawText(Ctx, Rx + 24.0f, 628.0f, "Max pressure", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
-            DrawBox(Ctx, Rx + 24.0f, 650.0f, 88.0f, 46.0f, 14.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-            DrawText(Ctx, Rx + 68.0f, 673.0f, "90", 16.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-            DrawText(Ctx, Rx + 126.0f, 673.0f, "%", 14.0f, Ctx.Palette.Text3, FontWeight::Light);
-            DrawBox(Ctx, Rx + 156.0f, 650.0f, Rw - 180.0f, 46.0f, 23.0f, Ctx.Palette.Surface2);
-            DrawCircle(Ctx, Rx + 156.0f + (Rw - 180.0f) * 0.78f, 673.0f, 20.0f, Ctx.Palette.Text);
+            DrawCard(Ctx, Rx, 593.0f, Rw, 169.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 629.0f, "Force", Ctx.Palette.Accent);
+            DrawText(Ctx, Rx + 24.0f, 663.0f, "Max pressure", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
+            DrawBox(Ctx, Rx + 24.0f, 690.0f, 127.0f, 46.0f, 14.0f, Ctx.Palette.SlUnit, Ctx.Palette.SlEdge, 1.0f);
+            DrawBox(Ctx, Rx + 24.0f, 690.0f, 78.0f, 46.0f, 14.0f, Ctx.Palette.SlBox, Ctx.Palette.SlEdge, 1.0f);
+            DrawText(Ctx, Rx + 63.0f, 713.0f, "90", 16.0f, Ctx.Palette.Text, FontWeight::Regular, TextAlign::Center);
+            DrawText(Ctx, Rx + 126.5f, 713.0f, "%", 14.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+            {
+                const float TrX = Rx + 173.0f, TrW = Rw - 197.0f;
+                DrawBox(Ctx, TrX, 690.0f, TrW, 46.0f, 23.0f, Ctx.Palette.SlTrack);
+                const float FlW = 46.0f + (TrW - 46.0f) * 0.746f;
+                DrawBox(Ctx, TrX, 690.0f, FlW, 46.0f, 23.0f, Ctx.Palette.SlFill);
+                DrawCircle(Ctx, TrX + FlW - 23.0f, 713.0f, 20.0f, Ctx.Palette.SlThumb);
+            }
 
-            DrawCard(Ctx, Rx, 723.0f, Rw, 134.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 752.0f, "Discs", Ctx.Palette.Accent);
-            const std::string_view kOpts[2] = { "Steel", "Carbon-ceramic" };
-            DrawSegmented(Ctx, Rx + 24.0f, 786.0f, 320.0f, 48.0f, kOpts, 1u, 2032u);
+            DrawCard(Ctx, Rx, 779.0f, Rw, 121.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 815.0f, "Discs", Ctx.Palette.Accent);
+            DrawBox(Ctx, Rx + 24.0f, 851.0f, 268.0f, 48.0f, 24.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
+            DrawText(Ctx, Rx + 70.0f, 875.0f, "Steel", 16.0f, Ctx.Palette.Text3, FontWeight::Regular, TextAlign::Center);
+            DrawBox(Ctx, Rx + 112.0f, 855.0f, 176.0f, 40.0f, 20.0f, Ctx.Palette.Raised);
+            DrawText(Ctx, Rx + 200.0f, 875.0f, "Carbon-ceramic", 16.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
         }
         else if (State.ActiveTuneSection == TuneSection::Engine)
         {
-            DrawCard(Ctx, Rx, 383.0f, Rw, 330.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 412.0f, "Engine map", Ctx.Palette.Accent);
+            DrawCard(Ctx, Rx, 383.0f, Rw, 336.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 419.0f, "Engine map", Ctx.Palette.Accent);
             static constexpr const char* kMaps[4] = { "Eco", "Normal", "Sport", "Race" };
+            static constexpr float kMapW[4] = { 76.0f, 108.0f, 92.0f, 86.0f };
+            float MapX = Rx + 24.0f;
             for (uint32_t M = 0u; M < 4u; ++M)
             {
-                const float Mx = Rx + 24.0f + static_cast<float>(M) * 98.0f;
                 const bool Sel = (M == 2u);
-                DrawBox(Ctx, Mx, 438.0f, 88.0f, 42.0f, 21.0f, Sel ? Ctx.Palette.Text : Ctx.Palette.Surface2, Ctx.Palette.Edge, Sel ? 0.0f : 1.0f);
-                DrawText(Ctx, Mx + 44.0f, 459.0f, kMaps[M], 14.0f, Sel ? RgbaColor { 0.08f, 0.08f, 0.09f, 1.0f } : Ctx.Palette.Text2, Sel ? FontWeight::Medium : FontWeight::Regular, TextAlign::Center);
+                DrawBox(Ctx, MapX, 449.0f, kMapW[M], 47.0f, 23.5f, Sel ? Ctx.Palette.Text : Ctx.Palette.Surface2, Ctx.Palette.Edge, Sel ? 0.0f : 1.0f);
+                DrawText(Ctx, MapX + 0.5f * kMapW[M], 472.5f, kMaps[M], 14.5f, Sel ? RgbaColor { 0.08f, 0.08f, 0.09f, 1.0f } : Ctx.Palette.Text2, Sel ? FontWeight::Medium : FontWeight::Regular, TextAlign::Center);
+                MapX += kMapW[M] + 10.0f;
             }
-            DrawText(Ctx, Rx + 24.0f, 506.0f, "Boost pressure", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
-            DrawBox(Ctx, Rx + 24.0f, 528.0f, 88.0f, 46.0f, 14.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-            DrawText(Ctx, Rx + 68.0f, 551.0f, "1.20", 16.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-            DrawText(Ctx, Rx + 126.0f, 551.0f, "bar", 14.0f, Ctx.Palette.Text3, FontWeight::Light);
-            DrawBox(Ctx, Rx + 164.0f, 528.0f, Rw - 188.0f, 46.0f, 23.0f, Ctx.Palette.Surface2);
-            DrawCircle(Ctx, Rx + 164.0f + (Rw - 188.0f) * 0.62f, 551.0f, 20.0f, Ctx.Palette.Text);
+            DrawText(Ctx, Rx + 24.0f, 520.0f, "Boost pressure", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
+            DrawBox(Ctx, Rx + 24.0f, 549.0f, 127.0f, 46.0f, 14.0f, Ctx.Palette.SlUnit, Ctx.Palette.SlEdge, 1.0f);
+            DrawBox(Ctx, Rx + 24.0f, 549.0f, 78.0f, 46.0f, 14.0f, Ctx.Palette.SlBox, Ctx.Palette.SlEdge, 1.0f);
+            DrawText(Ctx, Rx + 63.0f, 572.0f, "1.20", 16.0f, Ctx.Palette.Text, FontWeight::Regular, TextAlign::Center);
+            DrawText(Ctx, Rx + 126.5f, 572.0f, "bar", 14.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+            {
+                const float TrX = Rx + 173.0f, TrW = Rw - 197.0f;
+                DrawBox(Ctx, TrX, 549.0f, TrW, 46.0f, 23.0f, Ctx.Palette.SlTrack);
+                const float FlW = 46.0f + (TrW - 46.0f) * 0.525f;
+                DrawBox(Ctx, TrX, 549.0f, FlW, 46.0f, 23.0f, Ctx.Palette.SlFill);
+                DrawCircle(Ctx, TrX + FlW - 23.0f, 572.0f, 20.0f, Ctx.Palette.SlThumb);
+            }
 
-            DrawText(Ctx, Rx + 24.0f, 602.0f, "Rev limiter", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
-            DrawBox(Ctx, Rx + 24.0f, 624.0f, 88.0f, 46.0f, 14.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-            DrawText(Ctx, Rx + 68.0f, 647.0f, "8200", 16.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-            DrawText(Ctx, Rx + 126.0f, 647.0f, "rpm", 14.0f, Ctx.Palette.Text3, FontWeight::Light);
-            DrawBox(Ctx, Rx + 164.0f, 624.0f, Rw - 188.0f, 46.0f, 23.0f, Ctx.Palette.Surface2);
-            DrawCircle(Ctx, Rx + 164.0f + (Rw - 188.0f) * 0.78f, 647.0f, 20.0f, Ctx.Palette.Text);
+            DrawText(Ctx, Rx + 24.0f, 619.0f, "Rev limiter", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
+            DrawBox(Ctx, Rx + 24.0f, 648.0f, 127.0f, 46.0f, 14.0f, Ctx.Palette.SlUnit, Ctx.Palette.SlEdge, 1.0f);
+            DrawBox(Ctx, Rx + 24.0f, 648.0f, 78.0f, 46.0f, 14.0f, Ctx.Palette.SlBox, Ctx.Palette.SlEdge, 1.0f);
+            DrawText(Ctx, Rx + 63.0f, 671.0f, "8200", 16.0f, Ctx.Palette.Text, FontWeight::Regular, TextAlign::Center);
+            DrawText(Ctx, Rx + 126.5f, 671.0f, "rpm", 14.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+            {
+                const float TrX = Rx + 173.0f, TrW = Rw - 197.0f;
+                DrawBox(Ctx, TrX, 648.0f, TrW, 46.0f, 23.0f, Ctx.Palette.SlTrack);
+                const float FlW = 46.0f + (TrW - 46.0f) * 0.702f;
+                DrawBox(Ctx, TrX, 648.0f, FlW, 46.0f, 23.0f, Ctx.Palette.SlFill);
+                DrawCircle(Ctx, TrX + FlW - 23.0f, 671.0f, 20.0f, Ctx.Palette.SlThumb);
+            }
 
-            DrawCard(Ctx, Rx, 727.0f, Rw, 152.0f, 22.0f);
-            DrawCardTitle(Ctx, Rx + 24.0f, 756.0f, "Driver assists", Ctx.Palette.Accent);
-            DrawText(Ctx, Rx + 24.0f, 792.0f, "Traction control", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
-            DrawBox(Ctx, Rx + 24.0f, 814.0f, 96.0f, 46.0f, 14.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-            DrawText(Ctx, Rx + 72.0f, 837.0f, "Level 4", 15.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-            DrawBox(Ctx, Rx + 134.0f, 814.0f, Rw - 158.0f, 46.0f, 23.0f, Ctx.Palette.Surface2);
-            DrawCircle(Ctx, Rx + 134.0f + (Rw - 158.0f) * 0.44f, 837.0f, 20.0f, Ctx.Palette.Text);
+            DrawCard(Ctx, Rx, 736.0f, Rw, 163.0f, 22.0f);
+            DrawCardTitle(Ctx, Rx + 24.0f, 773.0f, "Driver assists", Ctx.Palette.Accent);
+            DrawText(Ctx, Rx + 24.0f, 806.0f, "Traction control", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
+            DrawBox(Ctx, Rx + 24.0f, 834.0f, 102.0f, 46.0f, 14.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
+            DrawText(Ctx, Rx + 75.0f, 857.0f, "Level 4", 15.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
+            {
+                const float TrX = Rx + 146.0f, TrW = Rw - 170.0f;
+                DrawBox(Ctx, TrX, 834.0f, TrW, 46.0f, 23.0f, Ctx.Palette.SlTrack);
+                const float FlW = 46.0f + (TrW - 46.0f) * 0.420f;
+                DrawBox(Ctx, TrX, 834.0f, FlW, 46.0f, 23.0f, Ctx.Palette.SlFill);
+                DrawCircle(Ctx, TrX + FlW - 23.0f, 857.0f, 20.0f, Ctx.Palette.SlThumb);
+            }
         }
         else
         {
@@ -563,12 +728,14 @@ void EncodeAppTune(const UiContext& Ctx, const FrontierOsState& State, const Veh
         }
     }
 
-    // Bottom footer bar matching ref_app_configurator_overview.png (y=916..974, Apply x=1690..1892)
-    DrawText(Ctx, Rx, 945.0f, "Setup matches your car", 16.0f, Ctx.Palette.Text2, FontWeight::Light);
-    DrawButton(Ctx, Rx + Rw - 338.0f, 916.0f, 126.0f, 58.0f, "Revert", ButtonVariant::Text, "undo", false, 2008u);
-    DrawBox(Ctx, Rx + Rw - 202.0f, 916.0f, 202.0f, 58.0f, 29.0f, { 0.376f, 0.380f, 0.388f, 1.0f });
-    DrawGlyph(Ctx, "check", Rx + Rw - 166.0f, 945.0f, 18.0f, { 0.08f, 0.08f, 0.09f, 1.0f });
-    DrawText(Ctx, Rx + Rw - 88.0f, 945.0f, "Apply setup", 17.0f, { 0.08f, 0.08f, 0.09f, 1.0f }, FontWeight::Medium, TextAlign::Center);
+    // Bottom footer bar matching ref_app_configurator_overview.png (y=916..974, Revert dimmed, Apply x=1699..1895)
+    DrawText(Ctx, Rx, 948.0f, "Setup matches your car", 16.0f, Ctx.Palette.Text3, FontWeight::Light);
+    DrawGlyph(Ctx, "undo", Rx + Rw - 304.0f, 946.0f, 18.0f, Ctx.Palette.Text3);
+    DrawText(Ctx, Rx + Rw - 276.0f, 946.0f, "Revert", 17.0f, Ctx.Palette.Text3, FontWeight::Regular);
+    Ctx.AddHit(Rx + Rw - 322.0f, 916.0f, 126.0f, 58.0f, 2008u);
+    DrawBox(Ctx, Rx + Rw - 196.0f, 916.0f, 196.0f, 58.0f, 29.0f, { 0.38f, 0.385f, 0.39f, 1.0f });
+    DrawGlyph(Ctx, "check", Rx + Rw - 156.0f, 945.0f, 18.0f, { 0.08f, 0.08f, 0.09f, 1.0f });
+    DrawText(Ctx, Rx + Rw - 84.0f, 945.0f, "Apply setup", 17.0f, { 0.08f, 0.08f, 0.09f, 1.0f }, FontWeight::Medium, TextAlign::Center);
 }
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -751,103 +918,106 @@ void EncodeAppLighting(const UiContext& Ctx, const FrontierOsState& State)
     // Left 3D Night Preview viewport (x=24..1026, y=168..968) matching REF x=[29..1026]
     DrawBox(Ctx, 24.0f, 168.0f, 1002.0f, 800.0f, 28.0f, { 0.03f, 0.035f, 0.05f, 1.0f }, Ctx.Palette.Edge, 1.0f);
     DrawAtlasQuad(Ctx, 26.0f, 170.0f, 998.0f, 796.0f, Ctx.Atlas.QueryLiveViewportUv(), 26.0f);
-    DrawBox(Ctx, 48.0f, 190.0f, 218.0f, 34.0f, 17.0f, Ctx.Palette.Surface, Ctx.Palette.Edge, 1.0f);
-    DrawCircle(Ctx, 65.0f, 207.0f, 4.5f, Ctx.Palette.Ok);
-    DrawText(Ctx, 80.0f, 207.0f, "Night preview · 4 of 7 on", 13.0f, Ctx.Palette.Text2, FontWeight::Regular);
-    DrawBox(Ctx, 708.0f, 192.0f, 298.0f, 42.0f, 21.0f, { 0.0f, 0.0f, 0.0f, 0.45f }, Ctx.Palette.Line, 1.0f);
-    DrawBox(Ctx, 714.0f, 197.0f, 74.0f, 32.0f, 16.0f, Ctx.Palette.Surface2);
-    DrawText(Ctx, 751.0f, 213.0f, "Front", 14.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-    DrawText(Ctx, 820.0f, 213.0f, "Side", 14.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
-    DrawText(Ctx, 888.0f, 213.0f, "Rear", 14.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
-    DrawText(Ctx, 956.0f, 213.0f, "Top", 14.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
+    DrawBox(Ctx, 48.0f, 190.0f, 240.0f, 44.0f, 22.0f, Ctx.Palette.Surface, Ctx.Palette.Edge, 1.0f);
+    DrawCircle(Ctx, 68.0f, 212.0f, 5.0f, Ctx.Palette.Ok);
+    DrawText(Ctx, 84.0f, 212.0f, "Night preview · 4 of 7 on", 14.0f, Ctx.Palette.Text2, FontWeight::Regular);
+    DrawBox(Ctx, 704.0f, 190.0f, 298.0f, 44.0f, 22.0f, { 0.0f, 0.0f, 0.0f, 0.45f }, Ctx.Palette.Line, 1.0f);
+    DrawBox(Ctx, 708.0f, 194.0f, 74.0f, 36.0f, 18.0f, { 0.205f, 0.212f, 0.232f, 1.0f });
+    DrawText(Ctx, 745.0f, 212.0f, "Front", 14.5f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
+    DrawText(Ctx, 816.0f, 212.0f, "Side", 14.5f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
+    DrawText(Ctx, 886.0f, 212.0f, "Rear", 14.5f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
+    DrawText(Ctx, 956.0f, 212.0f, "Top", 14.5f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
 
     static constexpr const char* kSceneBtns[6] = { "Night drive", "Track", "Lounge", "Show", "Stealth", "Welcome" };
-    static constexpr const char* kSceneG[6] = { "moon", "flag", "sparkle", "sun", "eye", "play" };
+    static constexpr const char* kSceneG[6] = { "moon", "flag", "leaf", "sparkle", "eye", "play" };
     for (uint32_t I = 0u; I < 6u; ++I)
     {
-        const float Bx = 266.0f + static_cast<float>(I) * 102.0f;
-        DrawCircle(Ctx, Bx, 842.0f, 32.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
-        DrawGlyph(Ctx, kSceneG[I], Bx, 842.0f, 20.0f, Ctx.Palette.Text);
-        DrawText(Ctx, Bx, 898.0f, kSceneBtns[I], 12.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
+        const float Bx = 278.0f + static_cast<float>(I) * 98.0f;
+        DrawCircle(Ctx, Bx, 875.0f, 34.0f, { 0.085f, 0.090f, 0.105f, 0.94f }, { 0.45f, 0.47f, 0.52f, 0.55f }, 1.4f);
+        DrawGlyph(Ctx, kSceneG[I], Bx, 875.0f, 24.0f, Ctx.Palette.Text);
+        DrawText(Ctx, Bx, 934.0f, kSceneBtns[I], 12.5f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
     }
 
-    // Middle zone selector stack (x=1042..1313, w=271) matching REF x=[1042..1313], y=[168..792]
-    struct ZoneRow { const char* Title; const char* Sub; const char* Glyph; RgbaColor Glow; bool Active; };
+    // Middle zone selector stack (x=1042..1313, w=271) matching REF stride 92, h=81, Zone0 [43,44,46]
+    struct ZoneRow { const char* Title; const char* Sub; const char* Glyph; RgbaColor Glow; bool Active; bool ColoredGlow; };
     const ZoneRow Zones[7] = {
-        { "Headlights",       "Auto · 5600 K",      "bulb",      { 0.88f, 0.92f, 1.00f, 1.0f }, true  },
-        { "Daytime lights",   "Solid",              "sun",       { 0.72f, 0.84f, 1.00f, 1.0f }, true  },
-        { "Tail & brake",     "70% · brake 100%",   "target",    { 0.96f, 0.24f, 0.30f, 1.0f }, true  },
-        { "Indicators",       "Sequential",         "chevRight", { 0.98f, 0.68f, 0.20f, 1.0f }, true  },
-        { "Fog lights",       "Off",                "layers",    Ctx.Palette.Text3,             false },
-        { "Underglow",        "Off",                "pulse",     Ctx.Palette.Text3,             false },
-        { "Puddle & welcome", "Logo · welcome",     "send",      { 0.80f, 0.88f, 1.00f, 1.0f }, true  },
+        { "Headlights",       "Auto · 5600 K",      "sun",       { 0.96f, 0.91f, 0.85f, 1.0f }, true,  true  },
+        { "Daytime lights",   "Solid",              "sparkle",   { 0.82f, 0.85f, 0.90f, 1.0f }, true,  false },
+        { "Tail & brake",     "70% · brake 100%",   "target",    { 0.96f, 0.24f, 0.30f, 1.0f }, true,  true  },
+        { "Indicators",       "Sequential",         "chevRight", { 0.82f, 0.85f, 0.90f, 1.0f }, true,  false },
+        { "Fog lights",       "Off",                "layers",    Ctx.Palette.Text3,             false, false },
+        { "Underglow",        "Off",                "pulse",     Ctx.Palette.Text3,             false, false },
+        { "Puddle & welcome", "Logo · welcome",     "send",      { 0.82f, 0.85f, 0.90f, 1.0f }, true,  false },
     };
     for (uint32_t I = 0u; I < 7u; ++I)
     {
         const float Zy = 168.0f + static_cast<float>(I) * 92.0f;
         const bool Sel = (I == 0u);
-        DrawBox(Ctx, 1042.0f, Zy, 271.0f, 82.0f, 22.0f, Sel ? Ctx.Palette.Surface2 : Ctx.Palette.Surface, Sel ? Ctx.Palette.Text2 : Ctx.Palette.Edge, 1.0f);
-        if (Zones[I].Active)
+        DrawBox(Ctx, 1042.0f, Zy, 271.0f, 81.0f, 22.0f,
+                Sel ? RgbaColor { 0.145f, 0.149f, 0.160f, 1.0f } : Ctx.Palette.Surface,
+                Sel ? Ctx.Palette.Text2 : Ctx.Palette.Edge, 1.0f);
+        if (Zones[I].Active && Zones[I].ColoredGlow)
         {
-            DrawCircle(Ctx, 1078.0f, Zy + 41.0f, 22.0f, { Zones[I].Glow.Red, Zones[I].Glow.Green, Zones[I].Glow.Blue, 0.14f });
-            DrawCircle(Ctx, 1078.0f, Zy + 41.0f, 16.5f, { Zones[I].Glow.Red, Zones[I].Glow.Green, Zones[I].Glow.Blue, 0.24f });
+            DrawCircle(Ctx, 1072.0f, Zy + 40.5f, 22.0f, { Zones[I].Glow.Red, Zones[I].Glow.Green, Zones[I].Glow.Blue, 0.16f });
+            DrawCircle(Ctx, 1072.0f, Zy + 40.5f, 16.0f, { Zones[I].Glow.Red, Zones[I].Glow.Green, Zones[I].Glow.Blue, 0.26f });
         }
         else
         {
-            DrawCircle(Ctx, 1078.0f, Zy + 41.0f, 17.5f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
+            DrawCircle(Ctx, 1072.0f, Zy + 40.5f, 17.5f, { 0.14f, 0.145f, 0.165f, 0.85f });
         }
-        DrawGlyph(Ctx, Zones[I].Glyph, 1078.0f, Zy + 41.0f, 15.5f, Zones[I].Glow);
-        DrawText(Ctx, 1112.0f, Zy + 31.0f, Zones[I].Title, 15.0f, Ctx.Palette.Text, FontWeight::Medium);
-        DrawText(Ctx, 1112.0f, Zy + 55.0f, Zones[I].Sub, 12.5f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawGlyph(Ctx, Zones[I].Glyph, 1072.0f, Zy + 40.5f, 16.5f, Zones[I].Glow);
+        DrawText(Ctx, 1098.0f, Zy + 32.0f, Zones[I].Title, 16.5f, Ctx.Palette.Text, FontWeight::SemiBold);
+        DrawText(Ctx, 1098.0f, Zy + 56.0f, Zones[I].Sub, 13.0f, Ctx.Palette.Text3, FontWeight::Regular);
     }
 
-    // Right Headlights Inspector split into 2 cards matching exact REF y=[168..455, 472..968]
-    DrawCard(Ctx, 1332.0f, 168.0f, 556.0f, 287.0f);
+    // Right Headlights Inspector split into 2 cards matching exact REF y=[168..466, 484..968]
+    DrawCard(Ctx, 1332.0f, 168.0f, 556.0f, 298.0f);
     const RgbaColor Cream { 0.96f, 0.91f, 0.85f, 1.0f };
     for (int T = 0; T <= 36; ++T)
     {
         const float Ang = (135.0f + static_cast<float>(T) * (270.0f / 36.0f)) * 3.14159265f / 180.0f;
-        const float R0 = 96.0f, R1 = (T % 3 == 0) ? 114.0f : 107.0f;
-        DrawLine(Ctx, 1468.0f + std::cos(Ang) * R0, 310.0f + std::sin(Ang) * R0,
-                 1468.0f + std::cos(Ang) * R1, 310.0f + std::sin(Ang) * R1, (T % 3 == 0) ? 2.4f : 1.5f, { 0.88f, 0.89f, 0.92f, 0.72f });
+        const float R0 = 95.0f, R1 = (T % 3 == 0) ? 111.0f : 105.0f;
+        DrawLine(Ctx, 1471.5f + std::cos(Ang) * R0, 313.5f + std::sin(Ang) * R0,
+                 1471.5f + std::cos(Ang) * R1, 313.5f + std::sin(Ang) * R1, (T % 3 == 0) ? 2.4f : 1.5f, { 0.88f, 0.89f, 0.92f, 0.72f });
     }
-    DrawArc(Ctx, 1468.0f, 310.0f, 88.0f, 135.0f, 405.0f, 12.0f, Cream);
-    DrawBigNum(Ctx, 1468.0f, 300.0f, "100", {}, "%", 52.0f, TextAlign::Center);
-    DrawText(Ctx, 1468.0f, 346.0f, "Brightness", 13.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
-    DrawText(Ctx, 1404.0f, 412.0f, "Low", 12.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
-    DrawText(Ctx, 1532.0f, 412.0f, "High", 12.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+    DrawArc(Ctx, 1471.5f, 313.5f, 87.0f, 135.0f, 405.0f, 11.5f, Cream);
+    DrawBigNum(Ctx, 1471.5f, 303.5f, "100", {}, "%", 50.0f, TextAlign::Center);
+    DrawText(Ctx, 1471.5f, 349.5f, "Brightness", 13.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+    DrawText(Ctx, 1406.5f, 412.0f, "Low", 12.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+    DrawText(Ctx, 1536.5f, 412.0f, "High", 12.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
 
-    DrawText(Ctx, 1598.0f, 224.0f, "Headlights", 22.0f, Ctx.Palette.Text, FontWeight::Medium);
-    DrawText(Ctx, 1598.0f, 254.0f, "Matrix LED main beams with auto", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
-    DrawText(Ctx, 1598.0f, 272.0f, "high beam, cornering light and", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
-    DrawText(Ctx, 1598.0f, 290.0f, "beam levelling.", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
-    DrawText(Ctx, 1598.0f, 386.0f, "On", 15.5f, Ctx.Palette.Text, FontWeight::Medium);
-    DrawCircle(Ctx, 1819.0f, 386.0f, 62.0f, { 1.0f, 0.937f, 0.882f, 0.16f });
-    DrawCircle(Ctx, 1819.0f, 386.0f, 45.5f, { 1.0f, 0.937f, 0.882f, 1.0f });
-    DrawGlyph(Ctx, "power", 1819.0f, 386.0f, 28.0f, { 0.08f, 0.08f, 0.09f, 1.0f });
+    DrawText(Ctx, 1617.0f, 222.0f, "Headlights", 22.0f, Ctx.Palette.Text, FontWeight::Medium);
+    DrawText(Ctx, 1617.0f, 252.0f, "Matrix LED main beams with auto", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
+    DrawText(Ctx, 1617.0f, 270.0f, "high beam, cornering light and", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
+    DrawText(Ctx, 1617.0f, 288.0f, "beam levelling.", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
+    DrawText(Ctx, 1617.0f, 384.0f, "On", 15.5f, Ctx.Palette.Text, FontWeight::Medium);
+    DrawCircle(Ctx, 1819.0f, 384.0f, 52.0f, { 1.0f, 0.937f, 0.882f, 0.08f });
+    DrawCircle(Ctx, 1819.0f, 384.0f, 43.0f, { 1.0f, 0.937f, 0.882f, 1.0f });
+    DrawGlyph(Ctx, "power", 1819.0f, 384.0f, 26.0f, { 0.08f, 0.08f, 0.09f, 1.0f });
 
-    DrawCard(Ctx, 1332.0f, 472.0f, 556.0f, 496.0f);
+    DrawCard(Ctx, 1332.0f, 484.0f, 556.0f, 484.0f);
     static constexpr std::string_view kBeamModes[3] = { "Auto", "Low", "High" };
-    DrawText(Ctx, 1358.0f, 502.0f, "Beam", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
-    DrawSegmented(Ctx, 1358.0f, 528.0f, 510.0f, 48.0f, kBeamModes, 0u, 2220u);
+    DrawText(Ctx, 1358.0f, 506.5f, "Beam", 14.5f, Ctx.Palette.Text2, FontWeight::Regular);
+    DrawSegmented(Ctx, 1358.0f, 529.0f, 510.0f, 50.0f, kBeamModes, 0u, 2220u);
 
-    DrawText(Ctx, 1358.0f, 616.0f, "Colour temperature", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
-    DrawBox(Ctx, 1358.0f, 642.0f, 88.0f, 48.0f, 14.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-    DrawText(Ctx, 1402.0f, 666.0f, "5600", 16.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-    DrawText(Ctx, 1464.0f, 666.0f, "K", 14.0f, Ctx.Palette.Text3, FontWeight::Light);
-    DrawBox(Ctx, 1494.0f, 642.0f, 374.0f, 48.0f, 24.0f, Ctx.Palette.Surface2);
-    DrawCircle(Ctx, 1734.0f, 666.0f, 21.0f, Ctx.Palette.Text);
+    DrawText(Ctx, 1358.0f, 622.0f, "Colour temperature", 14.5f, Ctx.Palette.Text2, FontWeight::Regular);
+    DrawBox(Ctx, 1358.0f, 642.0f, 128.0f, 49.0f, 14.0f, { 0.035f, 0.038f, 0.045f, 1.0f }, Ctx.Palette.Edge, 1.0f);
+    DrawBox(Ctx, 1444.0f, 643.0f, 41.0f, 47.0f, 12.0f, Ctx.Palette.Surface2);
+    DrawText(Ctx, 1401.0f, 666.5f, "5600", 16.5f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
+    DrawText(Ctx, 1464.5f, 666.5f, "K", 14.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+    DrawBox(Ctx, 1500.0f, 642.0f, 368.0f, 49.0f, 24.5f, Ctx.Palette.Surface2);
+    DrawCircle(Ctx, 1734.0f, 666.5f, 20.0f, Ctx.Palette.Text);
 
-    DrawText(Ctx, 1358.0f, 724.0f, "Beam levelling", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
-    DrawBox(Ctx, 1358.0f, 750.0f, 88.0f, 48.0f, 14.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-    DrawText(Ctx, 1402.0f, 774.0f, "0", 16.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-    DrawBox(Ctx, 1466.0f, 750.0f, 402.0f, 48.0f, 24.0f, Ctx.Palette.Surface2);
-    DrawCircle(Ctx, 1666.0f, 774.0f, 21.0f, Ctx.Palette.Text);
+    DrawText(Ctx, 1358.0f, 730.0f, "Beam levelling", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
+    DrawBox(Ctx, 1358.0f, 750.0f, 102.0f, 49.0f, 14.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
+    DrawText(Ctx, 1409.0f, 774.5f, "0", 16.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
+    DrawBox(Ctx, 1474.0f, 750.0f, 394.0f, 49.0f, 24.5f, Ctx.Palette.Surface2);
+    DrawCircle(Ctx, 1671.0f, 774.5f, 20.0f, Ctx.Palette.Text);
 
-    DrawRow(Ctx, 1332.0f, 814.0f, 556.0f, 68.0f, {}, "Auto high beam", "Dips for oncoming traffic");
-    DrawToggle(Ctx, 1786.0f, 828.0f, State.Lighting.DrlSignature, 2223u);
-    DrawRow(Ctx, 1332.0f, 888.0f, 556.0f, 68.0f, {}, "Cornering light", "Lights the inside of turns");
-    DrawToggle(Ctx, 1786.0f, 902.0f, State.Lighting.TailLights, 2224u);
+    DrawRow(Ctx, 1332.0f, 812.0f, 556.0f, 68.0f, {}, "Auto high beam", "Dips for oncoming traffic");
+    DrawToggle(Ctx, 1786.0f, 826.0f, State.Lighting.DrlSignature, 2223u);
+    DrawRow(Ctx, 1332.0f, 882.0f, 556.0f, 68.0f, {}, "Cornering light", "Lights the inside of turns");
+    DrawToggle(Ctx, 1786.0f, 896.0f, State.Lighting.TailLights, 2224u);
 }
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -992,12 +1162,12 @@ void EncodeAppCockpit(const UiContext& Ctx, const FrontierOsState& State, const 
         "Electric-Blue Radar Fans · Dual Digital Dials & ISO Telltales",
         "Brushed-Titanium 0–10K Tach · 4 Concentric Fluid & Fuel Wings",
     };
-    static constexpr const char* kDescLines[5][2] = {
-        { "Matte obsidian single sport dial with floating coral", "perimeter needle, curved flank bars, 3-ring G-Meter." },
-        { "Track-focused curved hockey-stick RPM ramp with", "blazing frontier cursor bar, crimson digital RPM box." },
-        { "Horological watch-case medallion featuring sapphire-", "to-champagne-gold guilloché filigree and ivory numerals." },
-        { "Chamfered midnight-cobalt binnacle with dual 0–180", "km/h and 0–9000 RPM radar-fan dials and ISO telltales." },
-        { "Machined gunmetal-titanium 0–10,000 RPM central", "tachometer with glowing bezel pips and 4 fluid wings." },
+    static constexpr const char* kDescLines[5][4] = {
+        { "Matte obsidian single sport dial with floating coral", "perimeter needle, curved coolant/fuel flank bars, R-N-1", "gear row, and dedicated 3-ring G-Meter.", nullptr },
+        { "Track-focused curved hockey-stick RPM ramp with", "blazing frontier cursor bar, crimson digital RPM box,", "elliptical drive-mode drum, and giant octagonal gear.", nullptr },
+        { "Horological watch-case medallion featuring procedural", "sapphire-to-champagne-gold guilloché filigree,", "diamond-white needle, and hairline ivory numerals.", nullptr },
+        { "Chamfered midnight-cobalt binnacle with dual 0–180", "km/h and 0–9000 RPM radar-fan dials, outer", "fuel/coolant arcs, and 8 ISO telltales.", nullptr },
+        { "Machined gunmetal-titanium 0–10,000 RPM central", "tachometer with glowing bezel pips, ice-blue sword", "needle, MPH + R-N-1 + Trip A center stack, and 4", "concentric coolant/fuel/oil-temp/oil-pressure wings." },
     };
     static constexpr const char* kTags[5][3] = {
         { "Sport dial", "G-meter", "Flank bars" },
@@ -1024,240 +1194,282 @@ void EncodeAppCockpit(const UiContext& Ctx, const FrontierOsState& State, const 
     char NumIdx[16];
     std::snprintf(NumIdx, sizeof(NumIdx), "0%u", Idx + 1u);
     DrawText(Ctx, 50.0f, 216.0f, NumIdx, 36.0f, AccentCol, FontWeight::ExtraLight);
-    DrawText(Ctx, 102.0f, 220.0f, "/ 05", 15.0f, Ctx.Palette.Text3, FontWeight::Light);
-    DrawText(Ctx, 148.0f, 216.0f, kNames[Idx], 23.0f, Ctx.Palette.Text, FontWeight::Regular);
-    const float ChipX = (Idx == 0u) ? 404.0f : (Idx == 1u ? 446.0f : (Idx == 2u ? 448.0f : (Idx == 3u ? 444.0f : 468.0f)));
-    DrawChip(Ctx, ChipX, 198.0f, 36.0f, Owned ? "In use" : "Preview", false, Owned ? "check" : "eye");
+    DrawText(Ctx, 98.0f, 220.0f, "/ 05", 15.0f, Ctx.Palette.Text3, FontWeight::Light);
+    DrawText(Ctx, 140.0f, 216.0f, kNames[Idx], 22.5f, Ctx.Palette.Text, FontWeight::Regular);
+    const float ChipX = (Idx == 0u) ? 416.0f : (Idx == 1u ? 454.0f : (Idx == 2u ? 456.0f : (Idx == 3u ? 452.0f : 476.0f)));
+    if (Owned)
+    {
+        DrawBox(Ctx, ChipX, 198.0f, 94.0f, 36.0f, 18.0f, { 0.08f, 0.20f, 0.14f, 1.0f }, { 0.24f, 0.72f, 0.44f, 0.45f }, 1.0f);
+        DrawGlyph(Ctx, "check", ChipX + 22.0f, 216.0f, 14.0f, { 0.34f, 0.88f, 0.56f, 1.0f });
+        DrawText(Ctx, ChipX + 36.0f, 216.0f, "In use", 14.0f, { 0.34f, 0.88f, 0.56f, 1.0f }, FontWeight::Medium);
+    }
+    else
+    {
+        DrawChip(Ctx, ChipX, 198.0f, 36.0f, "Preview", false, "eye");
+    }
 
     static constexpr std::string_view kModes[3] = { "Live", "Sweep", "Idle" };
-    DrawSegmented(Ctx, 906.0f, 194.0f, 296.0f, 44.0f, kModes, State.ClusterStartupSweep ? 1u : 0u, 2401u);
-    DrawButton(Ctx, 1216.0f, 194.0f, 156.0f, 44.0f, "Start-up", ButtonVariant::Tonal, "refresh", false, 2402u);
+    DrawSegmented(Ctx, 914.0f, 194.0f, 292.0f, 44.0f, kModes, State.ClusterStartupSweep ? 1u : 0u, 2401u);
+    DrawButton(Ctx, 1218.0f, 194.0f, 156.0f, 44.0f, "Start-up", ButtonVariant::Tonal, "refresh", false, 2402u);
 
     DrawBox(Ctx, 50.0f, 263.0f, 1322.0f, 475.0f, 20.0f, { 0.063f, 0.075f, 0.090f, 1.0f }, Ctx.Palette.Edge, 1.0f);
     DrawBox(Ctx, 80.0f, 736.0f, 1262.0f, 2.0f, 1.0f, { AccentCol.Red, AccentCol.Green, AccentCol.Blue, 0.55f });
 
-    // Procedural diagonal hexagonal honeycomb carbon bezel on Designs 2..5 only (Display keeps Design 01 clean)
+    // 3D beveled hexagonal honeycomb carbon bezel on Designs 2..5 only (Display keeps Design 01 clean)
     if (Idx >= 1u)
     {
-        const RgbaColor HexCol = (Idx == 1u) ? RgbaColor { 0.96f, 0.72f, 0.74f, 1.0f }
-                               : (Idx == 2u) ? RgbaColor { 0.95f, 0.84f, 0.56f, 1.0f }
-                               : (Idx == 3u) ? RgbaColor { 0.74f, 0.86f, 1.0f, 1.0f }
-                                             : RgbaColor { 0.88f, 0.91f, 0.95f, 1.0f };
-        for (int Row = 0; Row < 16; ++Row)
-        {
-            const float Hy = 282.0f + static_cast<float>(Row) * 28.0f;
-            const float BandCenterX = (Idx == 3u || Idx == 4u)
-                                    ? (280.0f - static_cast<float>(Row) * 11.5f)
-                                    : (455.0f - static_cast<float>(Row) * 17.5f);
-            for (int Col = -5; Col <= 6; ++Col)
-            {
-                const float Hx = BandCenterX + static_cast<float>(Col) * 25.0f + ((Row & 1) ? 12.5f : 0.0f);
-                if (Hx < 66.0f || Hx > 520.0f) continue;
-                const float Dist = std::fabs(Hx - BandCenterX);
-                const float Intensity = std::exp(-Dist * Dist / (2.0f * 52.0f * 52.0f));
-                if (Intensity < 0.06f) continue;
-                const float HexFill = (Idx == 2u || Idx == 3u) ? 0.85f : 0.42f;
-                const float HexEdge = (Idx == 2u || Idx == 3u) ? 0.60f : 0.30f;
-                DrawCircle(Ctx, Hx, Hy, 11.5f,
-                           { HexCol.Red * Intensity * HexFill, HexCol.Green * Intensity * HexFill, HexCol.Blue * Intensity * HexFill, ((Idx == 2u || Idx == 3u) ? 0.88f : 0.72f) * Intensity },
-                           { HexCol.Red, HexCol.Green, HexCol.Blue, HexEdge * Intensity }, 1.0f);
-            }
-        }
+        const RgbaColor HexCol = (Idx == 1u) ? RgbaColor { 0.96f, 0.72f, 0.74f, 0.68f }
+                               : (Idx == 2u) ? RgbaColor { 0.95f, 0.84f, 0.56f, 0.85f }
+                               : (Idx == 3u) ? RgbaColor { 0.80f, 0.90f, 1.00f, 0.95f }
+                                             : RgbaColor { 0.88f, 0.91f, 0.95f, 0.78f };
+        const float HexX = (Idx == 1u) ? 195.0f : ((Idx == 2u) ? 186.0f : 52.0f);
+        DrawAtlasQuad(Ctx, HexX, 263.0f, 320.0f, 475.0f, Ctx.Atlas.QueryCockpitHexBezelUv(), 18.0f, HexCol);
     }
 
     if (Idx == 1u)
     {
-        // Design 02: Apex Hockey-Stick Ribbon sweep
-        DrawText(Ctx, 250.0f, 298.0f, "234 mi", 34.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Right);
-        DrawText(Ctx, 250.0f, 348.0f, "190°", 34.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Right);
-        DrawBox(Ctx, 146.0f, 318.0f, 132.0f, 6.0f, 3.0f, Ctx.Palette.Text);
-        DrawBox(Ctx, 146.0f, 368.0f, 132.0f, 6.0f, 3.0f, Ctx.Palette.Text);
-        DrawArc(Ctx, 380.0f, 552.0f, 232.0f, -155.0f, -55.0f, 3.0f, { 0.95f, 0.42f, 0.20f, 0.55f });
-        DrawLine(Ctx, 224.0f, 424.0f, 258.0f, 454.0f, 14.0f, { 1.0f, 0.65f, 0.32f, 0.92f });
-        DrawText(Ctx, 232.0f, 508.0f, "1", 26.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
-        DrawText(Ctx, 272.0f, 452.0f, "2", 26.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
-        DrawText(Ctx, 332.0f, 408.0f, "3", 28.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
-        DrawText(Ctx, 424.0f, 382.0f, "4", 28.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
-        DrawBox(Ctx, 338.0f, 478.0f, 52.0f, 68.0f, 16.0f, { 0.08f, 0.09f, 0.11f, 1.0f }, { 0.95f, 0.42f, 0.20f, 0.85f }, 2.0f);
-        DrawText(Ctx, 364.0f, 512.0f, "8", 44.0f, Ctx.Palette.Text, FontWeight::Bold, TextAlign::Center);
-        DrawText(Ctx, 252.0f, 638.0f, "R N D M", 32.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-        DrawArc(Ctx, 558.0f, 468.0f, 96.0f, -52.0f, 52.0f, 5.0f, Ctx.Palette.Text);
-        DrawGlyph(Ctx, "fuel", 602.0f, 468.0f, 26.0f, Ctx.Palette.Text3);
-        DrawText(Ctx, 602.0f, 500.0f, "82%", 14.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
+        // Design 02: Apex Hockey-Stick Ribbon sweep matching ref_app_cockpit_design1.png
+        DrawGlyph(Ctx, "fuel", 118.0f, 294.0f, 20.0f, Ctx.Palette.Text2);
+        DrawText(Ctx, 254.0f, 294.0f, "234 mi", 36.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Right);
+        DrawGlyph(Ctx, "thermometer", 118.0f, 344.0f, 20.0f, Ctx.Palette.Text2);
+        DrawText(Ctx, 254.0f, 344.0f, "190°", 36.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Right);
+        DrawBox(Ctx, 108.0f, 314.0f, 156.0f, 5.0f, 2.5f, Ctx.Palette.Text);
+        DrawBox(Ctx, 108.0f, 364.0f, 156.0f, 5.0f, 2.5f, Ctx.Palette.Text);
+        DrawArc(Ctx, 390.0f, 560.0f, 240.0f, -155.0f, -60.0f, 3.0f, { 0.95f, 0.42f, 0.20f, 0.55f });
+        DrawArc(Ctx, 390.0f, 560.0f, 200.0f, -155.0f, -60.0f, 2.0f, { 0.95f, 0.42f, 0.20f, 0.35f });
+        DrawLine(Ctx, 212.0f, 412.0f, 244.0f, 444.0f, 12.0f, { 1.0f, 0.72f, 0.36f, 0.95f });
+        DrawText(Ctx, 216.0f, 496.0f, "1", 24.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
+        DrawText(Ctx, 260.0f, 444.0f, "2", 24.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
+        DrawText(Ctx, 336.0f, 398.0f, "3", 26.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
+        DrawText(Ctx, 434.0f, 376.0f, "4", 26.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
+        DrawText(Ctx, 404.0f, 450.0f, "N", 20.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        DrawBox(Ctx, 380.0f, 474.0f, 48.0f, 52.0f, 14.0f, { 0.08f, 0.09f, 0.11f, 1.0f }, { 0.95f, 0.42f, 0.20f, 0.85f }, 2.0f);
+        DrawText(Ctx, 404.0f, 500.0f, "8", 34.0f, Ctx.Palette.Text, FontWeight::Bold, TextAlign::Center);
+        DrawText(Ctx, 404.0f, 548.0f, "T", 20.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        DrawText(Ctx, 248.0f, 654.0f, "R N D M", 34.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
+        DrawArc(Ctx, 558.0f, 502.0f, 102.0f, -45.0f, 45.0f, 5.0f, Ctx.Palette.Text);
+        DrawText(Ctx, 650.0f, 404.0f, "F", 16.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, 650.0f, 594.0f, "E", 16.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawGlyph(Ctx, "fuel", 732.0f, 486.0f, 26.0f, Ctx.Palette.Text3);
+        DrawText(Ctx, 732.0f, 518.0f, "82%", 14.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
     }
     else if (Idx == 2u)
     {
-        // Design 03: Luxury Filigree Medallion sweep
+        // Design 03: Luxury Filigree Medallion sweep matching ref_app_cockpit_design2.png
         for (int K = 0; K < 3; ++K)
-            DrawBox(Ctx, 410.0f + static_cast<float>(K) * 144.0f, 276.0f, 134.0f, 84.0f, 4.0f, { 0.06f, 0.06f, 0.07f, 0.9f }, Ctx.Palette.Edge, 1.0f);
-        DrawBox(Ctx, 842.0f, 276.0f, 144.0f, 84.0f, 4.0f, { 0.12f, 0.05f, 0.06f, 0.9f }, { 0.96f, 0.24f, 0.28f, 0.85f }, 1.5f);
-        DrawText(Ctx, 914.0f, 308.0f, "3020", 34.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-        DrawText(Ctx, 914.0f, 340.0f, "RPM", 16.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
-        DrawText(Ctx, 412.0f, 382.0f, "4", 26.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
-        DrawText(Ctx, 548.0f, 382.0f, "5", 26.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
-        DrawText(Ctx, 694.0f, 382.0f, "6", 26.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
-        DrawText(Ctx, 842.0f, 382.0f, "7", 28.0f, { 0.96f, 0.24f, 0.28f, 1.0f }, FontWeight::Medium, TextAlign::Center);
-        DrawText(Ctx, 548.0f, 504.0f, "3", 128.0f, Ctx.Palette.Text, FontWeight::Bold, TextAlign::Center);
-        DrawText(Ctx, 548.0f, 610.0f, "GEAR", 22.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
-        DrawText(Ctx, 906.0f, 532.0f, "41", 72.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-        DrawText(Ctx, 906.0f, 650.0f, "7999.2", 26.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
+            DrawBox(Ctx, 488.0f + static_cast<float>(K) * 194.0f, 276.0f, 184.0f, 84.0f, 4.0f, { 0.05f, 0.05f, 0.06f, 0.85f }, Ctx.Palette.Edge, 1.0f);
+        DrawBox(Ctx, 1070.0f, 276.0f, 224.0f, 84.0f, 4.0f, { 0.12f, 0.05f, 0.06f, 0.90f }, { 0.96f, 0.24f, 0.28f, 0.85f }, 1.5f);
+        DrawText(Ctx, 1182.0f, 306.0f, "3020", 36.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
+        DrawText(Ctx, 1182.0f, 340.0f, "RPM", 16.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        DrawText(Ctx, 486.0f, 384.0f, "4", 26.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
+        DrawText(Ctx, 680.0f, 384.0f, "5", 26.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
+        DrawText(Ctx, 874.0f, 384.0f, "6", 26.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Center);
+        DrawText(Ctx, 1068.0f, 384.0f, "7", 28.0f, { 0.96f, 0.24f, 0.28f, 1.0f }, FontWeight::Medium, TextAlign::Center);
+        DrawText(Ctx, 444.0f, 466.0f, "N", 20.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        DrawBox(Ctx, 420.0f, 490.0f, 48.0f, 52.0f, 14.0f, { 0.08f, 0.09f, 0.11f, 1.0f }, { 0.95f, 0.42f, 0.20f, 0.85f }, 2.0f);
+        DrawText(Ctx, 444.0f, 516.0f, "8", 34.0f, Ctx.Palette.Text, FontWeight::Bold, TextAlign::Center);
+        DrawText(Ctx, 444.0f, 566.0f, "T", 20.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        DrawText(Ctx, 680.0f, 514.0f, "3", 158.0f, Ctx.Palette.Text, FontWeight::Bold, TextAlign::Center);
+        DrawText(Ctx, 680.0f, 628.0f, "GEAR", 22.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        DrawText(Ctx, 1188.0f, 536.0f, "41", 96.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
+        DrawText(Ctx, 1188.0f, 656.0f, "7999.2", 28.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
     }
     else
     {
-        // Sport Chrono & G-Meter sweep vector dial matching exact REF dial (cx=452, cy=490)
-        constexpr float DialCx = 452.0f, DialCy = 490.0f;
-        DrawCircle(Ctx, DialCx, DialCy, 198.0f, { 0.055f, 0.065f, 0.080f, 0.95f }, { 1.0f, 1.0f, 1.0f, 0.34f }, 1.8f);
-        DrawCircle(Ctx, DialCx, DialCy, 142.0f, { 0.045f, 0.055f, 0.070f, 0.95f }, { 1.0f, 1.0f, 1.0f, 0.28f }, 2.0f);
-        DrawArc(Ctx, DialCx, DialCy, 170.0f, 120.0f, 160.0f, 18.0f, { 0.34f, 0.42f, 0.52f, 0.65f });
-        DrawLine(Ctx, DialCx - 98.0f, DialCy + 98.0f, DialCx - 134.0f, DialCy + 134.0f, 5.0f, { 1.0f, 0.28f, 0.18f, 1.0f });
-        DrawText(Ctx, DialCx, DialCy - 118.0f, "SPORT", 18.0f, { 1.0f, 0.34f, 0.22f, 1.0f }, FontWeight::SemiBold, TextAlign::Center);
-        const char* SpdLabel = State.CockpitDisplayTab ? "3" : (Idx == 0u ? "1" : (Idx == 3u ? "2" : "3"));
-        DrawText(Ctx, DialCx, DialCy - 2.0f, SpdLabel, 148.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-        DrawText(Ctx, DialCx, DialCy + 68.0f, "km/h", 17.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
-        DrawText(Ctx, DialCx - 28.0f, DialCy + 118.0f, State.CockpitDisplayTab ? "N" : "R", 20.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
-        DrawText(Ctx, DialCx, DialCy + 116.0f, State.CockpitDisplayTab ? "1" : "N", 28.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-        DrawText(Ctx, DialCx + 28.0f, DialCy + 118.0f, State.CockpitDisplayTab ? "2" : "1", 20.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        // Sport Chrono & G-Meter sweep vector dial matching exact REF dial (cx=452, cy=489, R=196)
+        constexpr float DialCx = 452.0f, DialCy = 489.0f;
+        DrawCircle(Ctx, DialCx, DialCy, 196.0f, { 0.055f, 0.065f, 0.080f, 0.95f }, { 1.0f, 1.0f, 1.0f, 0.34f }, 1.8f);
+        DrawCircle(Ctx, DialCx, DialCy, 140.0f, { 0.045f, 0.055f, 0.070f, 0.95f }, { 1.0f, 1.0f, 1.0f, 0.28f }, 2.0f);
+        for (int T = 0; T <= 36; ++T)
+        {
+            const float Ang = (135.0f + static_cast<float>(T) * (270.0f / 36.0f)) * 3.14159265f / 180.0f;
+            const float R0 = 148.0f, R1 = (T % 3 == 0) ? 166.0f : 159.0f;
+            DrawLine(Ctx, DialCx + std::cos(Ang) * R0, DialCy + std::sin(Ang) * R0,
+                     DialCx + std::cos(Ang) * R1, DialCy + std::sin(Ang) * R1, (T % 3 == 0) ? 2.0f : 1.2f, { 1.0f, 1.0f, 1.0f, 0.24f });
+        }
+        DrawArc(Ctx, DialCx, DialCy, 166.0f, 120.0f, 160.0f, 16.0f, { 0.34f, 0.42f, 0.52f, 0.65f });
+        DrawLine(Ctx, DialCx - 96.0f, DialCy + 96.0f, DialCx - 130.0f, DialCy + 130.0f, 5.0f, { 1.0f, 0.28f, 0.18f, 1.0f });
+        DrawText(Ctx, DialCx, DialCy - 110.0f, "SPORT", 17.5f, { 1.0f, 0.34f, 0.22f, 1.0f }, FontWeight::SemiBold, TextAlign::Center);
+        const bool IsThree = (State.CockpitDisplayTab || Idx == 4u);
+        const char* SpdLabel = IsThree ? "3" : (Idx == 0u ? "1" : "2");
+        DrawText(Ctx, DialCx, IsThree ? (DialCy - 2.0f) : (DialCy + 9.0f), SpdLabel, IsThree ? 146.0f : 174.0f, Ctx.Palette.Text, IsThree ? FontWeight::Regular : FontWeight::Light, TextAlign::Center);
+        DrawText(Ctx, DialCx, IsThree ? (DialCy + 68.0f) : (DialCy + 74.0f), "km/h", 17.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        const bool GearN12 = (State.CockpitDisplayTab || Idx == 4u);
+        DrawText(Ctx, DialCx - 28.0f, DialCy + 112.0f, GearN12 ? "N" : "R", 20.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        DrawText(Ctx, DialCx, DialCy + 110.0f, GearN12 ? "1" : "N", 28.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
+        DrawText(Ctx, DialCx + 28.0f, DialCy + 112.0f, GearN12 ? "2" : "1", 20.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
 
         // Left coolant arc (Design 01 & Display) + right fuel arc with F/E markers
         if (Idx == 0u)
         {
-            DrawArc(Ctx, 232.0f, 488.0f, 114.0f, 145.0f, 215.0f, 5.0f, Ctx.Palette.Text);
-            DrawText(Ctx, 166.0f, 386.0f, "H", 16.0f, Ctx.Palette.Text3, FontWeight::Light);
-            DrawText(Ctx, 166.0f, 586.0f, "C", 16.0f, Ctx.Palette.Text3, FontWeight::Light);
-            DrawText(Ctx, 152.0f, 488.0f, "88°C", 14.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
+            DrawArc(Ctx, 232.0f, 502.0f, 114.0f, 145.0f, 215.0f, 5.0f, Ctx.Palette.Text);
+            DrawText(Ctx, 168.0f, 404.0f, "H", 16.0f, Ctx.Palette.Text3, FontWeight::Light);
+            DrawText(Ctx, 168.0f, 594.0f, "C", 16.0f, Ctx.Palette.Text3, FontWeight::Light);
+            DrawGlyph(Ctx, "thermometer", 138.0f, 456.0f, 24.0f, Ctx.Palette.Text2);
+            DrawText(Ctx, 138.0f, 488.0f, "88°C", 14.5f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
         }
-        DrawArc(Ctx, 578.0f, 488.0f, 114.0f, -45.0f, 45.0f, 5.0f, Ctx.Palette.Text);
-        DrawText(Ctx, 656.0f, 386.0f, "F", 16.0f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawText(Ctx, 656.0f, 586.0f, "E", 16.0f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawGlyph(Ctx, "fuel", 732.0f, 474.0f, 26.0f, Ctx.Palette.Text3);
-        DrawText(Ctx, 732.0f, 504.0f, "82%", 14.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
+        DrawArc(Ctx, IsThree ? 578.0f : 553.0f, 502.0f, 114.0f, -45.0f, 45.0f, 5.0f, Ctx.Palette.Text);
+        DrawText(Ctx, 656.0f, 404.0f, "F", 16.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, 656.0f, 594.0f, "E", 16.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawGlyph(Ctx, "fuel", 746.0f, 486.0f, 28.0f, Ctx.Palette.Text3);
+        DrawText(Ctx, 746.0f, 518.0f, "82%", 14.5f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
     }
 
     if (Idx != 2u)
     {
-        // Right G-Meter matching exact REF (Gcx=1060, Gcy=496)
-        constexpr float Gcx = 1060.0f, Gcy = 496.0f;
+        // Right G-Meter matching exact REF (Gcx=1074, Gcy=500, MAX at y=689)
+        constexpr float Gcx = 1074.0f, Gcy = 500.0f;
         const bool WideG = (Idx == 3u || Idx == 4u || State.CockpitDisplayTab);
-        DrawText(Ctx, 886.0f, 376.0f, "G METER", 30.0f, Ctx.Palette.Text, FontWeight::Medium);
-        for (float R : { 104.0f, 68.0f, 34.0f })
-            DrawCircle(Ctx, Gcx, Gcy, R, { 0, 0, 0, 0 }, { 1, 1, 1, 0.14f }, 1.2f);
-        DrawLine(Ctx, Gcx - 122.0f, Gcy, Gcx + 122.0f, Gcy, 1.0f, { 1, 1, 1, 0.12f });
-        DrawLine(Ctx, Gcx, Gcy - 122.0f, Gcx, Gcy + 122.0f, 1.0f, { 1, 1, 1, 0.12f });
+        DrawText(Ctx, 886.0f, 376.0f, "G METER", 25.0f, Ctx.Palette.Text, FontWeight::Medium);
+        for (float R : { 112.0f, 74.0f, 36.0f })
+            DrawCircle(Ctx, Gcx, Gcy, R, { 0, 0, 0, 0 }, { 1, 1, 1, 0.16f }, 1.2f);
+        DrawLine(Ctx, Gcx - 130.0f, Gcy, Gcx + 130.0f, Gcy, 1.0f, { 1, 1, 1, 0.12f });
+        DrawLine(Ctx, Gcx, Gcy - 130.0f, Gcx, Gcy + 130.0f, 1.0f, { 1, 1, 1, 0.12f });
         DrawCircle(Ctx, Gcx + 22.0f, Gcy - 22.0f, 15.0f, { 1.0f, 0.34f, 0.22f, 0.35f });
         DrawCircle(Ctx, Gcx + 22.0f, Gcy - 22.0f, 9.0f, { 1.0f, 0.34f, 0.22f, 1.0f });
-        DrawText(Ctx, Gcx, 368.0f, "0.0", 14.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
-        DrawText(Ctx, 916.0f, Gcy, "0.0", 14.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Right);
-        DrawText(Ctx, 1190.0f, Gcy, (Idx == 1u) ? "0.7" : (WideG ? "0.2" : "0.1"), 14.0f, Ctx.Palette.Text2, FontWeight::Light);
-        DrawText(Ctx, Gcx, 618.0f, WideG ? "0.5" : "0.4", 14.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
-        DrawText(Ctx, 1002.0f, 636.0f, "MAX", 18.0f, { 1.0f, 0.24f, 0.22f, 1.0f }, FontWeight::SemiBold);
-        DrawText(Ctx, 1054.0f, 636.0f, (Idx == 1u) ? "0.81 G" : ((Idx == 3u) ? "0.50 G" : ((Idx == 4u || State.CockpitDisplayTab) ? "0.52 G" : "0.40 G")), 28.0f, Ctx.Palette.Text, FontWeight::Medium);
+        DrawText(Ctx, Gcx, 372.0f, "0.0", 14.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
+        DrawText(Ctx, 926.0f, Gcy, "0.0", 14.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Right);
+        DrawText(Ctx, 1210.0f, Gcy, (Idx == 1u) ? "0.7" : (WideG ? "0.2" : "0.1"), 14.0f, Ctx.Palette.Text2, FontWeight::Light);
+        DrawText(Ctx, Gcx, 624.0f, WideG ? "0.5" : "0.4", 14.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
+        DrawText(Ctx, 1002.0f, 689.0f, "MAX", 18.0f, { 1.0f, 0.24f, 0.22f, 1.0f }, FontWeight::SemiBold);
+        DrawText(Ctx, 1052.0f, 689.0f, (Idx == 1u) ? "0.81 G" : ((Idx == 3u) ? "0.50 G" : ((Idx == 4u || State.CockpitDisplayTab) ? "0.52 G" : "0.40 G")), 30.0f, Ctx.Palette.Text, FontWeight::Medium);
         DrawCircle(Ctx, 1306.0f, 496.0f, 3.5f, { 1.0f, 1.0f, 1.0f, 0.90f });
         DrawCircle(Ctx, 1306.0f, 518.0f, 3.5f, { 1.0f, 1.0f, 1.0f, 0.35f });
     }
 
-    // Dual circular energy pods flanking bottom corners matching REF (cx=130, cy=656 & cx=1298, cy=656)
-    DrawCircle(Ctx, 130.0f, 656.0f, 54.0f, { 0.06f, 0.07f, 0.09f, 0.96f }, { 1.0f, 1.0f, 1.0f, 0.14f }, 1.5f);
-    DrawArc(Ctx, 130.0f, 656.0f, 44.0f, 135.0f, 345.0f, 6.0f, { 1.0f, 0.42f, 0.24f, 1.0f });
-    DrawText(Ctx, 130.0f, 650.0f, "82", 22.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-    DrawText(Ctx, 130.0f, 672.0f, "80.4 kWh", 9.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+    // Dual circular energy pods flanking bottom corners matching REF (cx=130.5, cy=658, r=60 & cx=1292, cy=648, r=52)
+    DrawCircle(Ctx, 130.5f, 658.0f, 60.0f, { 0.055f, 0.060f, 0.075f, 0.96f }, { 1.0f, 1.0f, 1.0f, 0.22f }, 1.5f);
+    DrawArc(Ctx, 130.5f, 658.0f, 49.0f, 130.0f, 410.0f, 2.0f, { 1.0f, 1.0f, 1.0f, 0.14f });
+    DrawArc(Ctx, 130.5f, 658.0f, 43.0f, 130.0f, 398.0f, 8.0f, { 1.0f, 0.38f, 0.20f, 1.0f });
+    DrawCircle(Ctx, 130.5f - 30.4f, 658.0f + 30.4f, 4.0f, { 1.0f, 1.0f, 1.0f, 0.95f });
+    DrawCircle(Ctx, 130.5f + 33.8f, 658.0f + 26.5f, 4.0f, { 1.0f, 1.0f, 1.0f, 0.95f });
+    DrawText(Ctx, 130.5f, 648.0f, "82", 24.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
+    DrawText(Ctx, 130.5f, 674.0f, "80.4 kWh", 9.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
 
-    DrawCircle(Ctx, 1298.0f, 656.0f, 54.0f, { 0.06f, 0.07f, 0.09f, 0.96f }, { 1.0f, 1.0f, 1.0f, 0.14f }, 1.5f);
-    DrawArc(Ctx, 1298.0f, 656.0f, 44.0f, 135.0f, 325.0f, 6.0f, { 1.0f, 0.42f, 0.24f, 1.0f });
-    DrawText(Ctx, 1298.0f, 650.0f, "376", 20.0f, { 1.0f, 0.48f, 0.26f, 1.0f }, FontWeight::Medium, TextAlign::Center);
-    DrawText(Ctx, 1298.0f, 672.0f, "46 km trip", 9.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+    DrawCircle(Ctx, 1292.0f, 648.0f, 52.0f, { 0.055f, 0.060f, 0.075f, 0.96f }, { 1.0f, 1.0f, 1.0f, 0.22f }, 1.5f);
+    DrawArc(Ctx, 1292.0f, 648.0f, 42.0f, 135.0f, 345.0f, 4.0f, { 1.0f, 0.42f, 0.24f, 1.0f });
+    DrawText(Ctx, 1292.0f, 638.0f, "376", 20.0f, { 1.0f, 0.48f, 0.26f, 1.0f }, FontWeight::Medium, TextAlign::Center);
+    DrawText(Ctx, 1292.0f, 662.0f, "46 km trip", 9.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
 
-    // Bottom 5 cluster thumbnails under left hero (x=24..1400, y=779..962) matching exact REF Thumbs_y=[779..959]
-    constexpr float Tw = 262.0f, Gap = 16.5f;
+    // Bottom 5 cluster thumbnails under left hero (x=28..1398, y=779..967) matching exact REF x=28, gap=15
+    constexpr float Tw = 262.0f, Gap = 15.0f;
     for (uint32_t I = 0u; I < 5u; ++I)
     {
-        const float X = 24.0f + static_cast<float>(I) * (Tw + Gap);
+        const float X = 28.0f + static_cast<float>(I) * (Tw + Gap);
         const bool Sel = (I == Idx);
         const RgbaColor SelCol = (I == 3u) ? RgbaColor { 0.26f, 0.56f, 1.0f, 1.0f }
                                : (I == 2u) ? RgbaColor { 0.90f, 0.72f, 0.36f, 1.0f }
                                : (I == 4u) ? RgbaColor { 0.32f, 0.80f, 0.95f, 1.0f }
                                            : RgbaColor { 1.0f, 0.42f, 0.24f, 1.0f };
-        DrawBox(Ctx, X, 779.0f, Tw, 183.0f, 20.0f, Ctx.Palette.Surface, Sel ? SelCol : Ctx.Palette.Edge, Sel ? 2.5f : 1.0f);
-        DrawAtlasQuad(Ctx, X + 10.0f, 787.0f, Tw - 20.0f, 92.0f, Ctx.Atlas.QueryClusterThumbUv(I), 12.0f);
+        DrawBox(Ctx, X, 779.0f, Tw, 188.0f, 20.0f, Ctx.Palette.Surface, Sel ? SelCol : Ctx.Palette.Edge, Sel ? 2.5f : 1.0f);
+        DrawAtlasQuad(Ctx, X + 10.0f, 790.0f, Tw - 20.0f, 86.0f, Ctx.Atlas.QueryClusterThumbUv(I), 10.0f);
         char ShortIdx[8];
         std::snprintf(ShortIdx, sizeof(ShortIdx), "0%u", I + 1u);
-        DrawText(Ctx, X + 14.0f, 898.0f, ShortIdx, 12.0f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawText(Ctx, X + Tw - 14.0f, 898.0f, kPrices[I], 12.5f, (I == 0u) ? Ctx.Palette.Ok : Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Right);
-        DrawText(Ctx, X + 14.0f, 922.0f, kThumbNames[I], 14.5f, Ctx.Palette.Text, FontWeight::Medium);
-        DrawText(Ctx, X + 14.0f, 944.0f, kMoods[I], 12.0f, Ctx.Palette.Text3, FontWeight::Light);
-        Ctx.AddHit(X, 779.0f, Tw, 183.0f, 2410u, static_cast<int32_t>(I));
+        DrawText(Ctx, X + 14.0f, 900.0f, ShortIdx, 13.0f, Sel ? SelCol : Ctx.Palette.Text3, FontWeight::Regular);
+        DrawText(Ctx, X + Tw - 14.0f, 900.0f, kPrices[I], 13.0f, (I == 0u) ? Ctx.Palette.Ok : Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Right);
+        DrawText(Ctx, X + 14.0f, 922.5f, kThumbNames[I], 15.5f, Ctx.Palette.Text, FontWeight::SemiBold);
+        DrawText(Ctx, X + 14.0f, 943.5f, kMoods[I], 12.5f, Ctx.Palette.Text3, FontWeight::Regular);
+        Ctx.AddHit(X, 779.0f, Tw, 188.0f, 2410u, static_cast<int32_t>(I));
     }
 
     // Right column (x=1422..1892, y=168..960) matching REF y_right=[168, 191..250]
     DrawCard(Ctx, 1422.0f, 168.0f, 470.0f, 792.0f);
     DrawBox(Ctx, 1449.0f, 191.0f, 416.0f, 59.0f, 29.5f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-    DrawBox(Ctx, State.CockpitDisplayTab ? 1659.0f : 1454.0f, 196.0f, 201.0f, 49.0f, 24.5f, Ctx.Palette.Surface2);
-    DrawText(Ctx, 1477.0f, 220.5f, "Design", 15.5f, !State.CockpitDisplayTab ? Ctx.Palette.Text : Ctx.Palette.Text2, !State.CockpitDisplayTab ? FontWeight::Medium : FontWeight::Light);
-    DrawText(Ctx, 1682.0f, 220.5f, "Display", 15.5f, State.CockpitDisplayTab ? Ctx.Palette.Text : Ctx.Palette.Text2, State.CockpitDisplayTab ? FontWeight::Medium : FontWeight::Light);
+    DrawBox(Ctx, State.CockpitDisplayTab ? 1659.0f : 1454.0f, 196.0f, 201.0f, 49.0f, 24.5f, Ctx.Palette.Surface3);
+    DrawText(Ctx, 1477.0f, 220.5f, "Design", 16.5f, !State.CockpitDisplayTab ? Ctx.Palette.Text : Ctx.Palette.Text2, !State.CockpitDisplayTab ? FontWeight::Medium : FontWeight::Light);
+    DrawText(Ctx, 1682.0f, 220.5f, "Display", 16.5f, State.CockpitDisplayTab ? Ctx.Palette.Text : Ctx.Palette.Text2, State.CockpitDisplayTab ? FontWeight::Medium : FontWeight::Light);
     Ctx.AddHit(1449.0f, 191.0f, 208.0f, 59.0f, 2403u, 0);
     Ctx.AddHit(1657.0f, 191.0f, 208.0f, 59.0f, 2403u, 1);
 
     if (!State.CockpitDisplayTab)
     {
-        DrawText(Ctx, 1446.0f, 286.0f, kSubtitles[Idx], 13.5f, Ctx.Palette.Text2, FontWeight::Light);
-        DrawText(Ctx, 1446.0f, 326.0f, kDescLines[Idx][0], 13.5f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawText(Ctx, 1446.0f, 348.0f, kDescLines[Idx][1], 13.5f, Ctx.Palette.Text3, FontWeight::Light);
+        if (Idx == 3u)
+        {
+            DrawText(Ctx, 1446.0f, 286.0f, "Electric-Blue Radar Fans · Dual Digital Dials & ISO", 14.5f, Ctx.Palette.Text2, FontWeight::Light);
+            DrawText(Ctx, 1446.0f, 309.0f, "Telltales", 14.5f, Ctx.Palette.Text2, FontWeight::Light);
+        }
+        else if (Idx == 4u)
+        {
+            DrawText(Ctx, 1446.0f, 286.0f, "Brushed-Titanium 0–10K Tach · 4 Concentric Fluid &", 14.5f, Ctx.Palette.Text2, FontWeight::Light);
+            DrawText(Ctx, 1446.0f, 309.0f, "Fuel Wings", 14.5f, Ctx.Palette.Text2, FontWeight::Light);
+        }
+        else
+        {
+            DrawText(Ctx, 1446.0f, 286.0f, kSubtitles[Idx], 13.5f, Ctx.Palette.Text2, FontWeight::Light);
+        }
+        const float DescY0 = (Idx >= 3u) ? 351.0f : 327.0f;
+        for (int L = 0; L < 4; ++L)
+        {
+            if (kDescLines[Idx][L] != nullptr)
+                DrawText(Ctx, 1446.0f, DescY0 + static_cast<float>(L) * 26.0f, kDescLines[Idx][L], 14.5f, Ctx.Palette.Text3, FontWeight::Light);
+        }
+
+        const float ChipsY = (Idx == 4u) ? 458.0f : ((Idx == 3u) ? 432.0f : 408.0f);
+        const float BoxY   = (Idx == 4u) ? 504.0f : ((Idx == 3u) ? 478.0f : 454.0f);
         float TagX = 1446.0f;
         for (int T = 0; T < 3; ++T)
         {
-            const float TwTag = 30.0f + MeasureTextPx(Ctx, kTags[Idx][T], 12.5f, FontWeight::Light);
-            DrawChip(Ctx, TagX, 390.0f, 32.0f, kTags[Idx][T], false);
-            TagX += TwTag + 10.0f;
+            float TwTag = 0.0f;
+            DrawChip(Ctx, TagX, ChipsY, 32.0f, kTags[Idx][T], false, {}, 0u, 0, &TwTag);
+            TagX += TwTag + 6.0f;
         }
 
-        DrawBox(Ctx, 1446.0f, 464.0f, 132.0f, 62.0f, 16.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-        DrawText(Ctx, 1462.0f, 482.0f, "Tach", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawText(Ctx, 1462.0f, 508.0f, kTach[Idx], 15.0f, Ctx.Palette.Text, FontWeight::Medium);
-        DrawBox(Ctx, 1592.0f, 464.0f, 132.0f, 62.0f, 16.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-        DrawText(Ctx, 1608.0f, 482.0f, "Mood", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawText(Ctx, 1608.0f, 508.0f, kMoods[Idx], 15.0f, Ctx.Palette.Text, FontWeight::Medium);
-        DrawBox(Ctx, 1738.0f, 464.0f, 132.0f, 62.0f, 16.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-        DrawText(Ctx, 1754.0f, 482.0f, "Price", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawText(Ctx, 1754.0f, 508.0f, Owned ? "Included" : kPrices[Idx], 15.0f, Owned ? Ctx.Palette.Ok : Ctx.Palette.Text, FontWeight::Medium);
+        DrawBox(Ctx, 1446.0f, BoxY, 134.0f, 72.0f, 16.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
+        DrawText(Ctx, 1462.0f, BoxY + 27.0f, "Tach", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, 1462.0f, BoxY + 53.0f, kTach[Idx], 15.0f, Ctx.Palette.Text, FontWeight::Medium);
+        DrawBox(Ctx, 1590.0f, BoxY, 134.0f, 72.0f, 16.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
+        DrawText(Ctx, 1606.0f, BoxY + 27.0f, "Mood", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, 1606.0f, BoxY + 53.0f, kMoods[Idx], 15.0f, Ctx.Palette.Text, FontWeight::Medium);
+        DrawBox(Ctx, 1734.0f, BoxY, 134.0f, 72.0f, 16.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
+        DrawText(Ctx, 1750.0f, BoxY + 27.0f, "Price", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, 1750.0f, BoxY + 53.0f, Owned ? "Included" : kPrices[Idx], 15.0f, Owned ? Ctx.Palette.Ok : Ctx.Palette.Text, FontWeight::Medium);
 
-        char BuyStr[32];
-        std::snprintf(BuyStr, sizeof(BuyStr), "Buy · %s", kPrices[Idx]);
-        DrawButton(Ctx, 1446.0f, 834.0f, 422.0f, 59.0f,
-                   Owned ? "Your cluster" : BuyStr,
-                   Owned ? ButtonVariant::Outline : ButtonVariant::Filled,
-                   Owned ? "check" : "lock", false, 2404u);
-        DrawText(Ctx, 1446.0f, 922.0f, "Collection", 14.0f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawText(Ctx, 1868.0f, 922.0f, "1 / 5", 14.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Right);
-        DrawBox(Ctx, 1446.0f, 940.0f, 422.0f, 3.0f, 1.5f, Ctx.Palette.Surface3);
-        DrawBox(Ctx, 1446.0f, 940.0f, 84.0f, 3.0f, 1.5f, AccentCol);
+        if (Owned)
+        {
+            DrawBox(Ctx, 1446.0f, 834.0f, 422.0f, 59.0f, 29.5f, { 0.145f, 0.149f, 0.165f, 1.0f }, Ctx.Palette.Edge, 1.0f);
+            DrawGlyph(Ctx, "check", 1592.0f, 863.5f, 18.0f, Ctx.Palette.Text3);
+            DrawText(Ctx, 1666.0f, 863.5f, "Your cluster", 18.0f, Ctx.Palette.Text3, FontWeight::Medium, TextAlign::Center);
+            Ctx.AddHit(1446.0f, 834.0f, 422.0f, 59.0f, 2404u);
+        }
+        else
+        {
+            char BuyStr[32];
+            std::snprintf(BuyStr, sizeof(BuyStr), "Buy · %s", kPrices[Idx]);
+            DrawButton(Ctx, 1446.0f, 834.0f, 422.0f, 59.0f, BuyStr, ButtonVariant::Filled, "lock", false, 2404u);
+        }
+        DrawText(Ctx, 1446.0f, 919.5f, "Collection", 14.5f, Ctx.Palette.Text3, FontWeight::Regular);
+        DrawText(Ctx, 1868.0f, 919.5f, "1 / 5", 14.5f, Ctx.Palette.Text, FontWeight::SemiBold, TextAlign::Right);
+        DrawBox(Ctx, 1446.0f, 937.0f, 422.0f, 3.0f, 1.5f, Ctx.Palette.Surface3);
+        DrawBox(Ctx, 1446.0f, 937.0f, 84.0f, 3.0f, 1.5f, AccentCol);
     }
     else
     {
-        DrawText(Ctx, 1446.0f, 284.0f, "DRIVE MODE", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, 1446.0f, 288.0f, "DRIVE MODE", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
         DrawRow(Ctx, 1446.0f, 302.0f, 422.0f, 68.0f, {}, "Follow Tune", "Use the gearbox shift mode set in Tune");
         DrawToggle(Ctx, 1782.0f, 314.0f, true, 2420u);
         static constexpr std::string_view kDriveModes[4] = { "Comfort", "Sport", "Track", "Drift" };
         DrawSegmented(Ctx, 1446.0f, 382.0f, 422.0f, 46.0f, kDriveModes, 1u, 2421u);
 
-        DrawText(Ctx, 1446.0f, 460.0f, "START-UP", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, 1446.0f, 465.0f, "START-UP", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
         DrawRow(Ctx, 1446.0f, 478.0f, 422.0f, 68.0f, {}, "Start-up animation", "Play the design's calibration sweep at ignition");
         DrawToggle(Ctx, 1782.0f, 490.0f, State.ClusterStartupSweep, 2401u);
-        DrawButton(Ctx, 1446.0f, 556.0f, 200.0f, 44.0f, "Replay start-up", ButtonVariant::Tonal, "refresh", true, 2402u);
+        DrawButton(Ctx, 1446.0f, 553.0f, 200.0f, 44.0f, "Replay start-up", ButtonVariant::Tonal, "refresh", true, 2402u);
 
-        DrawText(Ctx, 1446.0f, 630.0f, "BRIGHTNESS", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawText(Ctx, 1446.0f, 664.0f, "Cluster brightness", 15.0f, Ctx.Palette.Text, FontWeight::Light);
+        DrawText(Ctx, 1446.0f, 628.0f, "BRIGHTNESS", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, 1446.0f, 666.0f, "Cluster brightness", 15.0f, Ctx.Palette.Text, FontWeight::Light);
         DrawBox(Ctx, 1446.0f, 686.0f, 82.0f, 44.0f, 14.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
         DrawText(Ctx, 1487.0f, 708.0f, "100", 16.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
         DrawText(Ctx, 1540.0f, 708.0f, "%", 14.0f, Ctx.Palette.Text3, FontWeight::Light);
         DrawBox(Ctx, 1564.0f, 686.0f, 304.0f, 44.0f, 22.0f, Ctx.Palette.Surface2);
         DrawCircle(Ctx, 1846.0f, 708.0f, 20.0f, Ctx.Palette.Text);
 
-        DrawText(Ctx, 1446.0f, 772.0f, "ENERGY GAUGES", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawRow(Ctx, 1446.0f, 790.0f, 422.0f, 68.0f, {}, "Show energy pods", "Battery electric · digital pods in the cluster corners");
-        DrawToggle(Ctx, 1782.0f, 802.0f, true, 2423u);
-        DrawText(Ctx, 1446.0f, 906.0f, "Left pod", 15.0f, Ctx.Palette.Text, FontWeight::Light);
-        DrawBox(Ctx, 1554.0f, 882.0f, 314.0f, 46.0f, 16.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-        DrawText(Ctx, 1574.0f, 905.0f, "Level", 15.0f, Ctx.Palette.Text, FontWeight::Regular);
-        DrawGlyph(Ctx, "chevDown", 1848.0f, 905.0f, 16.0f, Ctx.Palette.Text3);
+        DrawText(Ctx, 1446.0f, 766.0f, "ENERGY GAUGES", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawRow(Ctx, 1446.0f, 784.0f, 422.0f, 68.0f, {}, "Show energy pods", "Battery electric · digital pods in the cluster");
+        DrawToggle(Ctx, 1782.0f, 796.0f, true, 2423u);
+        DrawText(Ctx, 1446.0f, 892.0f, "Left pod", 15.0f, Ctx.Palette.Text, FontWeight::Light);
+        DrawBox(Ctx, 1554.0f, 868.0f, 314.0f, 46.0f, 16.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
+        DrawText(Ctx, 1574.0f, 891.0f, "Level", 15.0f, Ctx.Palette.Text, FontWeight::Regular);
+        DrawGlyph(Ctx, "chevDown", 1848.0f, 891.0f, 16.0f, Ctx.Palette.Text3);
     }
 }
 
@@ -1267,60 +1479,72 @@ void EncodeAppCockpit(const UiContext& Ctx, const FrontierOsState& State, const 
 
 void EncodeAppEnergy(const UiContext& Ctx, const FrontierOsState& State, const VehicleInstrumentReading&)
 {
-    DrawBox(Ctx, 0.0f, 56.0f, 1920.0f, 936.0f, 0.0f, Ctx.Palette.AppBg);
+    DrawBox(Ctx, 0.0f, 56.0f, 1920.0f, 936.0f, 0.0f, { 0.043f, 0.043f, 0.051f, 1.0f });
     EncodeAppBar(Ctx, "Energy", "Battery electric · Controlled Integrator", true, 1005u);
-    DrawBox(Ctx, 868.0f, 11.0f, 184.0f, 34.0f, 17.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
-    DrawGlyph(Ctx, "mic", 894.0f, 28.0f, 15.0f, Ctx.Palette.Ok);
-    DrawText(Ctx, 912.0f, 28.0f, "NightOwl", 14.5f, Ctx.Palette.Text, FontWeight::Regular);
 
-    DrawBox(Ctx, 1720.0f, 84.0f, 168.0f, 42.0f, 21.0f, Ctx.Palette.Surface, Ctx.Palette.Edge, 1.0f);
-    DrawCircle(Ctx, 1744.0f, 105.0f, 13.0f, { 0.14f, 0.78f, 0.44f, 1.0f });
-    DrawGlyph(Ctx, "bolt", 1744.0f, 105.0f, 14.0f, { 0.04f, 0.08f, 0.05f, 1.0f });
-    DrawText(Ctx, 1766.0f, 105.0f, "860.00 VLT", 15.0f, Ctx.Palette.Text, FontWeight::Medium);
+    DrawBox(Ctx, 1726.0f, 88.5f, 162.0f, 43.0f, 21.5f, Ctx.Palette.Surface, Ctx.Palette.Edge, 1.0f);
+    DrawCircle(Ctx, 1750.5f, 109.5f, 13.0f, { 0.14f, 0.78f, 0.44f, 1.0f });
+    DrawGlyph(Ctx, "bolt", 1750.5f, 109.5f, 14.0f, { 0.04f, 0.08f, 0.05f, 1.0f });
+    DrawText(Ctx, 1772.0f, 109.5f, "860.00 VLT", 16.0f, Ctx.Palette.Text, FontWeight::SemiBold);
 
-    // Top-left Powertrain Hero Card (x=32..1304, y=168..648) matching exact REF RGB(21,21,24) & stage RGB(31,32,37)
+    // Top-left Powertrain Hero Card (x=32..1304, y=168..648) matching exact REF stage + PowertrainRight x=929..1244
     DrawBox(Ctx, 32.0f, 168.0f, 1272.0f, 480.0f, 26.0f, { 0.082f, 0.082f, 0.094f, 1.0f }, Ctx.Palette.Edge, 1.0f);
-    DrawBox(Ctx, 61.0f, 194.0f, 834.0f, 428.0f, 22.0f, { 0.122f, 0.125f, 0.145f, 1.0f }, Ctx.Palette.Edge, 1.0f);
-    // Subtle purple/magenta spotlight glow behind ELECTRIC battery hero
-    DrawCircle(Ctx, 704.0f, 360.0f, 185.0f, { 0.85f, 0.14f, 0.55f, 0.04f });
-    DrawCircle(Ctx, 704.0f, 360.0f, 130.0f, { 0.90f, 0.16f, 0.58f, 0.05f });
-    DrawCircle(Ctx, 704.0f, 360.0f,  80.0f, { 0.95f, 0.18f, 0.62f, 0.06f });
+    DrawBox(Ctx, 61.0f, 194.0f, 834.0f, 428.0f, 22.0f, { 0.110f, 0.114f, 0.129f, 1.0f }, Ctx.Palette.Edge, 1.0f);
+    Ctx.PushClip(63.0f, 196.0f, 830.0f, 424.0f);
+    for (int S = 0; S < 64; ++S)
+    {
+        const float T = static_cast<float>(S) / 63.0f;
+        const float Sh = 424.0f / 64.0f;
+        DrawBox(Ctx, 63.0f, 196.0f + static_cast<float>(S) * Sh, 830.0f, Sh + 0.5f, 0.0f,
+                { 0.110f - 0.024f * T, 0.114f - 0.028f * T, 0.129f - 0.027f * T, 1.0f });
+    }
+    Ctx.PopClip();
+    DrawBox(Ctx, 612.0f, 508.0f, 192.0f, 22.0f, 11.0f, { 1.0f, 0.18f, 0.68f, 0.12f });
     static constexpr const char* kModes[4] = { "GAS", "DIESEL", "HYBRID", "ELECTRIC" };
-    static constexpr float kModeX[3] = { 215.0f, 348.0f, 486.0f };
+    static constexpr float kModeX[3] = { 216.0f, 365.0f, 519.0f };
     for (uint32_t I = 0u; I < 3u; ++I)
     {
         const float Mx = kModeX[I];
-        DrawGlyph(Ctx, (I == 2u) ? "plug" : "fuel", Mx, 344.0f, 64.0f, Ctx.Palette.Text2);
-        if (I == 0u) DrawText(Ctx, Mx - 4.0f, 346.0f, "G", 20.0f, { 0.22f, 0.78f, 0.96f, 1.0f }, FontWeight::Bold, TextAlign::Center);
-        if (I == 1u) DrawText(Ctx, Mx - 4.0f, 346.0f, "D", 20.0f, { 0.96f, 0.74f, 0.20f, 1.0f }, FontWeight::Bold, TextAlign::Center);
-        if (I == 2u) DrawArc(Ctx, Mx, 338.0f, 24.0f, 180.0f, 360.0f, 4.0f, { 0.24f, 0.82f, 0.48f, 1.0f });
-        DrawText(Ctx, Mx, 438.0f, kModes[I], 16.0f, Ctx.Palette.Text3, FontWeight::Regular, TextAlign::Center, 0.04f);
+        DrawGlyph(Ctx, (I == 2u) ? "plug" : "fuel", Mx, 392.0f, 68.0f, { 1.0f, 1.0f, 1.0f, 0.42f });
+        if (I == 0u)
+        {
+            DrawBox(Ctx, Mx - 14.0f, 378.0f, 24.0f, 24.0f, 5.0f, { 0.14f, 0.56f, 0.78f, 0.65f });
+            DrawText(Ctx, Mx - 2.0f, 390.0f, "G", 17.0f, { 1, 1, 1, 0.85f }, FontWeight::Bold, TextAlign::Center);
+        }
+        if (I == 1u)
+        {
+            DrawBox(Ctx, Mx - 14.0f, 378.0f, 24.0f, 24.0f, 5.0f, { 0.78f, 0.60f, 0.18f, 0.65f });
+            DrawText(Ctx, Mx - 2.0f, 390.0f, "D", 17.0f, { 0.08f, 0.08f, 0.09f, 0.85f }, FontWeight::Bold, TextAlign::Center);
+        }
+        if (I == 2u) DrawArc(Ctx, Mx, 386.0f, 26.0f, 180.0f, 360.0f, 4.5f, { 0.24f, 0.72f, 0.44f, 0.70f });
+        DrawText(Ctx, Mx, 470.0f, kModes[I], 16.0f, Ctx.Palette.Text3, FontWeight::Regular, TextAlign::Center, 0.04f);
     }
-    // Vertical ELECTRIC battery hero matching ref_app_energy.png (center x=710)
-    DrawBox(Ctx, 694.0f, 248.0f, 32.0f, 12.0f, 3.0f, { 1.0f, 1.0f, 1.0f, 0.96f });
-    DrawBox(Ctx, 676.0f, 258.0f, 68.0f, 124.0f, 12.0f, { 0.08f, 0.085f, 0.105f, 0.9f }, { 1.0f, 1.0f, 1.0f, 0.96f }, 4.5f);
-    DrawGlyph(Ctx, "bolt", 710.0f, 312.0f, 38.0f, { 1.0f, 0.18f, 0.62f, 1.0f });
-    DrawBox(Ctx, 692.0f, 350.0f, 36.0f, 4.0f, 2.0f, { 1.0f, 1.0f, 1.0f, 0.85f });
-    DrawBox(Ctx, 692.0f, 362.0f, 36.0f, 4.0f, 2.0f, { 1.0f, 1.0f, 1.0f, 0.85f });
-    DrawText(Ctx, 710.0f, 434.0f, "ELECTRIC", 30.0f, Ctx.Palette.Text, FontWeight::Bold, TextAlign::Center, 0.08f);
-    DrawBox(Ctx, 616.0f, 480.0f, 188.0f, 12.0f, 6.0f, { 1.0f, 0.18f, 0.68f, 0.24f });
-    DrawBox(Ctx, 618.0f, 482.0f, 184.0f, 8.0f, 4.0f, { 1.0f, 0.18f, 0.68f, 1.0f });
+    // Vertical ELECTRIC battery hero matching ref_app_energy.png (BatBox 676..744, y=272..397, cap 693..726)
+    DrawBox(Ctx, 693.0f, 272.0f, 34.0f, 14.0f, 4.0f, { 1.0f, 1.0f, 1.0f, 0.96f });
+    DrawBox(Ctx, 676.0f, 283.0f, 68.0f, 114.0f, 14.0f, { 0.08f, 0.085f, 0.105f, 0.9f }, { 1.0f, 1.0f, 1.0f, 0.96f }, 5.0f);
+    DrawGlyph(Ctx, "bolt", 710.0f, 335.0f, 46.0f, { 1.0f, 0.18f, 0.62f, 1.0f });
+    DrawBox(Ctx, 692.0f, 371.0f, 36.0f, 4.5f, 2.0f, { 1.0f, 1.0f, 1.0f, 0.90f });
+    DrawBox(Ctx, 692.0f, 382.0f, 36.0f, 4.5f, 2.0f, { 1.0f, 1.0f, 1.0f, 0.90f });
+    DrawText(Ctx, 709.5f, 452.5f, "ELECTRIC", 34.5f, Ctx.Palette.Text, FontWeight::Bold, TextAlign::Center, 0.14f);
+    DrawBox(Ctx, 617.0f, 491.0f, 185.0f, 21.0f, 10.5f, { 1.0f, 0.18f, 0.68f, 0.18f });
+    DrawBox(Ctx, 621.0f, 498.0f, 177.0f, 7.0f, 3.5f, { 1.0f, 0.18f, 0.68f, 1.0f });
 
-    DrawText(Ctx, 912.0f, 226.0f, "POWERTRAIN", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
-    DrawText(Ctx, 912.0f, 262.0f, "Battery electric", 28.0f, Ctx.Palette.Text, FontWeight::Regular);
-    DrawText(Ctx, 912.0f, 294.0f, "Tri-motor · 98 kWh battery · 800 V", 14.0f, Ctx.Palette.Text3, FontWeight::Light);
+    DrawText(Ctx, 929.0f, 235.5f, "POWERTRAIN", 13.0f, Ctx.Palette.Text3, FontWeight::Regular, TextAlign::Left, 0.10f);
+    DrawText(Ctx, 929.0f, 277.0f, "Battery electric", 33.5f, Ctx.Palette.Text, FontWeight::Bold);
+    DrawText(Ctx, 929.0f, 320.0f, "Tri-motor · 98 kWh battery · 800 V", 14.5f, Ctx.Palette.Text3, FontWeight::Regular);
     char PctStr[16], KmStr[16];
     std::snprintf(PctStr, sizeof(PctStr), "%d", static_cast<int>(std::lround(State.FuelChargePct)));
     std::snprintf(KmStr, sizeof(KmStr), "%d", static_cast<int>(std::lround(State.RangeKm)));
-    DrawBigNum(Ctx, 912.0f, 354.0f, KmStr, {}, "km range", 68.0f);
-    DrawText(Ctx, 912.0f, 426.0f, "Battery", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
-    DrawText(Ctx, 966.0f, 426.0f, "82%", 16.0f, Ctx.Palette.Text, FontWeight::Medium);
-    DrawText(Ctx, 1264.0f, 426.0f, "80.4 / 98 kWh", 13.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Right);
-    DrawBox(Ctx, 912.0f, 446.0f, 352.0f, 10.0f, 5.0f, Ctx.Palette.Inset);
-    DrawBox(Ctx, 912.0f, 446.0f, 288.0f, 10.0f, 5.0f, { 1.0f, 0.18f, 0.68f, 1.0f });
-    DrawBox(Ctx, 974.0f, 441.0f, 3.0f, 20.0f, 1.5f, { 1, 1, 1, 0.85f });
+    DrawText(Ctx, 929.0f, 383.0f, KmStr, 64.0f, Ctx.Palette.Text, FontWeight::Regular);
+    DrawText(Ctx, 1052.0f, 399.0f, "km range", 15.5f, Ctx.Palette.Text3, FontWeight::Regular);
+    DrawText(Ctx, 929.0f, 449.0f, "Battery", 13.0f, Ctx.Palette.Text3, FontWeight::Regular);
+    DrawText(Ctx, 983.0f, 449.0f, "82%", 16.0f, Ctx.Palette.Text, FontWeight::Medium);
+    DrawText(Ctx, 1244.0f, 449.0f, "80.4 / 98 kWh", 13.5f, Ctx.Palette.Text3, FontWeight::Regular, TextAlign::Right);
+    DrawBox(Ctx, 929.0f, 470.0f, 315.0f, 10.0f, 5.0f, Ctx.Palette.Inset);
+    DrawBox(Ctx, 929.0f, 470.0f, 258.0f, 10.0f, 5.0f, { 1.0f, 0.18f, 0.68f, 1.0f });
+    DrawBox(Ctx, 975.0f, 464.0f, 2.5f, 18.0f, 1.25f, { 1, 1, 1, 0.85f });
 
-    // Bottom-left Digital gauges card (x=32..1304, y=672..966) matching REF RGB(21,21,24)
+    // Bottom-left Digital gauges card (x=32..1304, y=672..966) matching REF cx=137+I*177, dial r=76, sel ring r=84
     DrawBox(Ctx, 32.0f, 672.0f, 1272.0f, 294.0f, 26.0f, { 0.082f, 0.082f, 0.094f, 1.0f }, Ctx.Palette.Edge, 1.0f);
     DrawText(Ctx, 58.0f, 706.0f, "Digital gauges", 18.0f, Ctx.Palette.Text, FontWeight::Medium);
     DrawText(Ctx, 58.0f, 729.0f, "Tap a gauge to show it in the instrument cluster · two slots", 13.0f, Ctx.Palette.Text3, FontWeight::Light);
@@ -1329,79 +1553,97 @@ void EncodeAppEnergy(const UiContext& Ctx, const FrontierOsState& State, const V
     const char* GNames[7] = { "Level", "Range", "Consumption", "Fuel flap", "Low level", "Stations", "Route" };
     for (uint32_t I = 0u; I < 7u; ++I)
     {
-        const float Gcx = 136.0f + static_cast<float>(I) * 176.5f;
-        const float Gcy = 834.5f;
+        const float Gcx = 137.0f + static_cast<float>(I) * 177.0f;
+        const float Gcy = 834.0f;
         const bool SelSlot = (I < 2u);
-        DrawCircle(Ctx, Gcx, Gcy, 84.0f, { 0.055f, 0.059f, 0.068f, 1.0f }, SelSlot ? RgbaColor { 1.0f, 0.42f, 0.24f, 0.85f } : Ctx.Palette.Edge, SelSlot ? 2.0f : 1.0f);
+        if (SelSlot)
+        {
+            DrawCircle(Ctx, Gcx, Gcy, 84.0f, { 0.043f, 0.043f, 0.051f, 1.0f }, { 0.96f, 0.36f, 0.16f, 0.92f }, 2.0f);
+        }
+        DrawCircle(Ctx, Gcx, Gcy, 76.0f, { 0.118f, 0.118f, 0.133f, 1.0f }, SelSlot ? RgbaColor { 0, 0, 0, 0 } : Ctx.Palette.Edge, SelSlot ? 0.0f : 1.0f);
         if (I == 0u)
         {
+            DrawCircle(Ctx, Gcx, Gcy, 67.0f, { 0, 0, 0, 0 }, { 0.23f, 0.23f, 0.25f, 1.0f }, 2.0f);
             for (int T = 0; T < 24; ++T)
             {
                 const float Ang = (135.0f + static_cast<float>(T) * 11.25f) * 3.14159265f / 180.0f;
                 const bool Lit = (T < 20);
-                DrawLine(Ctx, Gcx + std::cos(Ang) * 63.0f, Gcy + std::sin(Ang) * 63.0f,
-                         Gcx + std::cos(Ang) * 74.0f, Gcy + std::sin(Ang) * 74.0f, 5.0f,
-                         Lit ? RgbaColor { 1.0f, 0.42f, 0.24f, 1.0f } : RgbaColor { 1, 1, 1, 0.14f });
+                DrawLine(Ctx, Gcx + std::cos(Ang) * 44.0f, Gcy + std::sin(Ang) * 44.0f,
+                         Gcx + std::cos(Ang) * 57.0f, Gcy + std::sin(Ang) * 57.0f, 6.0f,
+                         Lit ? RgbaColor { 1.0f, 0.35f, 0.12f, 1.0f } : RgbaColor { 1, 1, 1, 0.16f });
             }
-            DrawText(Ctx, Gcx, Gcy - 12.5f, PctStr, 40.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-            DrawText(Ctx, Gcx, Gcy + 19.5f, "% · 80.4 kWh", 11.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
-            DrawBox(Ctx, Gcx + 30.0f, 744.0f, 44.0f, 20.0f, 10.0f, { 0.86f, 0.34f, 0.18f, 1.0f });
-            DrawText(Ctx, Gcx + 52.0f, 754.0f, "LEFT", 10.0f, { 1, 1, 1, 1 }, FontWeight::Bold, TextAlign::Center);
+            DrawText(Ctx, Gcx, Gcy - 9.0f, PctStr, 34.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
+            DrawText(Ctx, Gcx, Gcy + 20.0f, "80.4 kWh", 10.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+            DrawBox(Ctx, Gcx + 32.0f, 744.0f, 44.0f, 20.0f, 10.0f, { 0.86f, 0.34f, 0.18f, 1.0f });
+            DrawText(Ctx, Gcx + 54.0f, 754.0f, "LEFT", 10.0f, { 1, 1, 1, 1 }, FontWeight::Bold, TextAlign::Center);
         }
         else if (I == 1u)
         {
-            DrawArc(Ctx, Gcx, Gcy, 71.0f, 135.0f, 375.0f, 9.0f, { 1.0f, 0.42f, 0.24f, 1.0f });
-            DrawText(Ctx, Gcx, Gcy - 16.5f, KmStr, 36.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-            DrawText(Ctx, Gcx, Gcy + 17.5f, "46 km · eco", 11.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
-            DrawBox(Ctx, Gcx + 28.0f, 744.0f, 48.0f, 20.0f, 10.0f, { 0.86f, 0.34f, 0.18f, 1.0f });
-            DrawText(Ctx, Gcx + 52.0f, 754.0f, "RIGHT", 10.0f, { 1, 1, 1, 1 }, FontWeight::Bold, TextAlign::Center);
-        }
-        else if (I == 2u)
-        {
+            DrawCircle(Ctx, Gcx, Gcy, 67.0f, { 0, 0, 0, 0 }, { 0.23f, 0.23f, 0.25f, 1.0f }, 2.0f);
             for (int T = 0; T < 24; ++T)
             {
                 const float Ang = (135.0f + static_cast<float>(T) * 11.25f) * 3.14159265f / 180.0f;
-                DrawLine(Ctx, Gcx + std::cos(Ang) * 62.0f, Gcy + std::sin(Ang) * 62.0f,
-                         Gcx + std::cos(Ang) * 69.0f, Gcy + std::sin(Ang) * 69.0f, 3.0f, { 1, 1, 1, 0.22f });
+                const bool Lit = (T < 18);
+                DrawLine(Ctx, Gcx + std::cos(Ang) * 47.0f, Gcy + std::sin(Ang) * 47.0f,
+                         Gcx + std::cos(Ang) * 55.0f, Gcy + std::sin(Ang) * 55.0f, 2.5f,
+                         Lit ? RgbaColor { 1.0f, 0.35f, 0.12f, 0.70f } : RgbaColor { 1, 1, 1, 0.14f });
+            }
+            DrawArc(Ctx, Gcx, Gcy, 61.0f, 135.0f, 325.0f, 5.0f, { 1.0f, 0.35f, 0.12f, 1.0f });
+            DrawText(Ctx, Gcx, Gcy - 13.0f, KmStr, 34.0f, { 1.0f, 0.48f, 0.26f, 1.0f }, FontWeight::Medium, TextAlign::Center);
+            DrawText(Ctx, Gcx, Gcy + 16.0f, "46 km trip", 11.0f, Ctx.Palette.Text3, FontWeight::Regular, TextAlign::Center);
+            DrawBox(Ctx, Gcx + 30.0f, 744.0f, 48.0f, 20.0f, 10.0f, { 0.86f, 0.34f, 0.18f, 1.0f });
+            DrawText(Ctx, Gcx + 54.0f, 754.0f, "RIGHT", 10.0f, { 1, 1, 1, 1 }, FontWeight::Bold, TextAlign::Center);
+        }
+        else if (I == 2u)
+        {
+            DrawCircle(Ctx, Gcx, Gcy, 67.0f, { 0, 0, 0, 0 }, { 0.23f, 0.23f, 0.25f, 1.0f }, 2.0f);
+            for (int T = 0; T < 24; ++T)
+            {
+                const float Ang = (135.0f + static_cast<float>(T) * 11.25f) * 3.14159265f / 180.0f;
+                DrawLine(Ctx, Gcx + std::cos(Ang) * 46.0f, Gcy + std::sin(Ang) * 46.0f,
+                         Gcx + std::cos(Ang) * 56.0f, Gcy + std::sin(Ang) * 56.0f, 3.0f, { 0.173f, 0.176f, 0.192f, 1.0f });
             }
             DrawText(Ctx, Gcx, Gcy - 14.5f, "0.0", 30.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-            DrawText(Ctx, Gcx, Gcy + 9.5f, "kWh/100 km", 10.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
-            DrawText(Ctx, Gcx, Gcy + 35.5f, "avg 21.4", 11.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
+            DrawText(Ctx, Gcx, Gcy + 10.5f, "kWh/100 km", 10.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+            DrawText(Ctx, Gcx, Gcy + 36.5f, "avg 21.4", 11.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
         }
         else if (I == 5u)
         {
-            DrawCircle(Ctx, Gcx, Gcy, 56.0f, { 0, 0, 0, 0 }, Ctx.Palette.Edge, 1.0f);
-            DrawCircle(Ctx, Gcx, Gcy, 34.0f, { 0, 0, 0, 0 }, Ctx.Palette.Edge, 1.0f);
+            DrawCircle(Ctx, Gcx, Gcy, 58.0f, { 0, 0, 0, 0 }, Ctx.Palette.Edge, 1.0f);
+            DrawCircle(Ctx, Gcx, Gcy, 36.0f, { 0, 0, 0, 0 }, Ctx.Palette.Edge, 1.0f);
             DrawCircle(Ctx, Gcx, Gcy, 18.0f, { 1.0f, 0.42f, 0.24f, 1.0f });
             DrawGlyph(Ctx, "location", Gcx, Gcy, 18.0f, { 1, 1, 1, 1 });
         }
         else if (I == 6u)
         {
-            DrawText(Ctx, Gcx, 772.0f, "N", 11.0f, Ctx.Palette.Text2, FontWeight::Medium, TextAlign::Center);
-            DrawText(Ctx, Gcx, 896.0f, "S", 11.0f, Ctx.Palette.Text2, FontWeight::Medium, TextAlign::Center);
-            DrawText(Ctx, Gcx - 58.0f, Gcy, "W", 11.0f, Ctx.Palette.Text2, FontWeight::Medium, TextAlign::Center);
-            DrawText(Ctx, Gcx + 58.0f, Gcy, "E", 11.0f, Ctx.Palette.Text2, FontWeight::Medium, TextAlign::Center);
+            DrawText(Ctx, Gcx, 770.0f, "N", 11.5f, Ctx.Palette.Text2, FontWeight::Medium, TextAlign::Center);
+            DrawText(Ctx, Gcx, 898.0f, "S", 11.5f, Ctx.Palette.Text2, FontWeight::Medium, TextAlign::Center);
+            DrawText(Ctx, Gcx - 60.0f, Gcy, "W", 11.5f, Ctx.Palette.Text2, FontWeight::Medium, TextAlign::Center);
+            DrawText(Ctx, Gcx + 60.0f, Gcy, "E", 11.5f, Ctx.Palette.Text2, FontWeight::Medium, TextAlign::Center);
             DrawLine(Ctx, Gcx - 10.0f, 868.0f, Gcx + 12.0f, 798.0f, 3.0f, { 1.0f, 0.42f, 0.24f, 1.0f });
             DrawCircle(Ctx, Gcx + 4.0f, 832.0f, 7.0f, { 1, 1, 1, 1 });
         }
         else if (I == 3u)
         {
-            DrawGlyph(Ctx, "lock", Gcx - 24.0f, Gcy, 34.0f, Ctx.Palette.Text2);
-            DrawBox(Ctx, Gcx + 12.0f, Gcy - 44.0f, 38.0f, 88.0f, 10.0f, { 0, 0, 0, 0 }, Ctx.Palette.Text3, 1.8f);
+            DrawGlyph(Ctx, "lock", Gcx - 24.0f, Gcy, 32.0f, Ctx.Palette.Text3);
+            DrawBox(Ctx, Gcx + 12.0f, Gcy - 44.0f, 38.0f, 88.0f, 10.0f, { 0, 0, 0, 0 }, Ctx.Palette.Text3, 1.5f);
         }
         else
         {
-            DrawGlyph(Ctx, "warning", Gcx, Gcy - 22.0f, 34.0f, Ctx.Palette.Text2);
-            DrawBox(Ctx, Gcx - 26.0f, Gcy + 16.0f, 52.0f, 22.0f, 8.0f, { 0, 0, 0, 0 }, Ctx.Palette.Text3, 1.8f);
+            DrawGlyph(Ctx, "warning", Gcx, Gcy - 22.0f, 32.0f, Ctx.Palette.Text3);
+            DrawBox(Ctx, Gcx - 26.0f, Gcy + 16.0f, 52.0f, 22.0f, 8.0f, { 0, 0, 0, 0 }, Ctx.Palette.Text3, 1.5f);
         }
-        DrawText(Ctx, Gcx, 938.0f, GNames[I], 13.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        DrawText(Ctx, Gcx, 935.0f, GNames[I], 13.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
     }
 
     // Right Fill up / Charging Panel (x=1328..1888, y=168..966)
     DrawCard(Ctx, 1328.0f, 168.0f, 560.0f, 798.0f);
-    static constexpr std::string_view kRightTabs[3] = { "Fill up", "Settings", "History" };
-    DrawSegmented(Ctx, 1352.0f, 186.0f, 512.0f, 48.0f, kRightTabs, 0u, 2520u);
-    DrawText(Ctx, 1354.0f, 258.0f, "CHARGER", 12.0f, Ctx.Palette.Text3, FontWeight::Medium);
+    DrawBox(Ctx, 1352.0f, 189.0f, 512.0f, 59.0f, 29.5f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
+    DrawBox(Ctx, 1357.0f, 194.0f, 165.0f, 49.0f, 24.5f, { 0.204f, 0.212f, 0.231f, 1.0f });
+    DrawText(Ctx, 1381.0f, 219.5f, "Fill up", 16.0f, Ctx.Palette.Text, FontWeight::SemiBold);
+    DrawText(Ctx, 1549.0f, 219.5f, "Settings", 16.0f, Ctx.Palette.Text2, FontWeight::Regular);
+    DrawText(Ctx, 1717.0f, 219.5f, "History", 16.0f, Ctx.Palette.Text2, FontWeight::Regular);
+    DrawText(Ctx, 1354.0f, 283.5f, "CHARGER", 12.0f, Ctx.Palette.Text3, FontWeight::Medium);
 
     const char* Chargers[4] = { "Home wall box", "Public AC", "DC fast", "Ultra-fast 800 V" };
     const char* ChargerSub[4] = { "11 kW · 0.32 CR/kWh", "22 kW · 0.45 CR/kWh", "150 kW · 0.62 CR/kWh", "350 kW · 0.74 CR/kWh" };
@@ -1409,29 +1651,37 @@ void EncodeAppEnergy(const UiContext& Ctx, const FrontierOsState& State, const V
     for (uint32_t I = 0u; I < 4u; ++I)
     {
         const float Cx = 1352.0f + static_cast<float>(I % 2u) * 262.0f;
-        const float Cy = 280.0f + static_cast<float>(I / 2u) * 114.0f;
+        const float Cy = 301.0f + static_cast<float>(I / 2u) * 114.0f;
         const bool Sel = (I == 2u);
         DrawBox(Ctx, Cx, Cy, 250.0f, 102.0f, 18.0f, Ctx.Palette.Surface, Sel ? RgbaColor { 1.0f, 0.18f, 0.68f, 1.0f } : Ctx.Palette.Edge, Sel ? 2.0f : 1.0f);
         DrawGlyph(Ctx, kChargerGlyph[I], Cx + 24.0f, Cy + 24.0f, 16.0f, Sel ? RgbaColor { 1.0f, 0.18f, 0.68f, 1.0f } : Ctx.Palette.Text3);
-        DrawText(Ctx, Cx + 18.0f, Cy + 56.0f, Chargers[I], 16.0f, Ctx.Palette.Text, FontWeight::Medium);
-        DrawText(Ctx, Cx + 18.0f, Cy + 80.0f, ChargerSub[I], 12.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, Cx + 18.0f, Cy + 56.0f, Chargers[I], 16.5f, Ctx.Palette.Text, FontWeight::SemiBold);
+        DrawText(Ctx, Cx + 18.0f, Cy + 80.0f, ChargerSub[I], 12.5f, Ctx.Palette.Text3, FontWeight::Regular);
     }
 
-    DrawText(Ctx, 1354.0f, 524.0f, "AMOUNT", 12.0f, Ctx.Palette.Text3, FontWeight::Medium);
-    DrawText(Ctx, 1354.0f, 552.0f, "Charge to", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
-    DrawBox(Ctx, 1352.0f, 594.0f, 88.0f, 48.0f, 14.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-    DrawText(Ctx, 1396.0f, 618.0f, "90", 17.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-    DrawText(Ctx, 1460.0f, 618.0f, "%", 14.0f, Ctx.Palette.Text3, FontWeight::Light);
-    DrawBox(Ctx, 1498.0f, 594.0f, 362.0f, 48.0f, 24.0f, Ctx.Palette.Surface2);
-    DrawCircle(Ctx, 1664.0f, 618.0f, 21.0f, Ctx.Palette.Text);
-    DrawRow(Ctx, 1352.0f, 666.0f, 512.0f, 34.0f, {}, "Adds", {}, "7.8 kWh");
-    DrawRow(Ctx, 1352.0f, 700.0f, 512.0f, 34.0f, {}, "Charger", {}, "DC fast · 150 kW");
-    DrawRow(Ctx, 1352.0f, 734.0f, 512.0f, 34.0f, {}, "Time", {}, "4 min");
-    DrawRow(Ctx, 1352.0f, 768.0f, 512.0f, 34.0f, {}, "Range after", {}, "412 km");
-    DrawText(Ctx, 1368.0f, 840.0f, "Total", 16.0f, Ctx.Palette.Text2, FontWeight::Light);
-    DrawText(Ctx, 1770.0f, 840.0f, "7.84 VLT", 24.0f, Ctx.Palette.Text, FontWeight::Bold, TextAlign::Right);
-    DrawText(Ctx, 1848.0f, 840.0f, "≈ 4.86 CR", 13.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Right);
-    DrawButton(Ctx, 1352.0f, 891.0f, 512.0f, 54.0f, "Start charging · 7.84 VLT", ButtonVariant::Filled, "bolt", false, 2531u);
+    DrawText(Ctx, 1354.0f, 545.0f, "AMOUNT", 12.0f, Ctx.Palette.Text3, FontWeight::Medium);
+    DrawText(Ctx, 1354.0f, 577.5f, "Charge to", 14.5f, Ctx.Palette.Text2, FontWeight::Light);
+    DrawBox(Ctx, 1352.0f, 596.0f, 88.0f, 49.0f, 14.0f, { 0.0f, 0.0f, 0.0f, 1.0f }, Ctx.Palette.Edge, 1.0f);
+    DrawText(Ctx, 1396.0f, 620.5f, "90", 17.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
+    DrawBox(Ctx, 1444.0f, 596.0f, 42.0f, 49.0f, 14.0f, { 0.110f, 0.114f, 0.125f, 1.0f }, Ctx.Palette.Edge, 1.0f);
+    DrawText(Ctx, 1465.0f, 620.5f, "%", 14.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+    DrawBox(Ctx, 1498.0f, 596.0f, 362.0f, 49.0f, 24.5f, Ctx.Palette.Surface2);
+    DrawCircle(Ctx, 1664.0f, 620.5f, 21.0f, Ctx.Palette.Text);
+    static constexpr const char* kRowLbls[4] = { "Adds", "Charger", "Time", "Range after" };
+    static constexpr const char* kRowVals[4] = { "7.8 kWh", "DC fast · 150 kW", "4 min", "412 km" };
+    for (uint32_t R = 0u; R < 4u; ++R)
+    {
+        const float Ry = 670.0f + static_cast<float>(R) * 35.0f;
+        if (R < 3u) DrawLine(Ctx, 1352.0f, Ry + 34.5f, 1864.0f, Ry + 34.5f, 1.0f, Ctx.Palette.Line);
+        DrawText(Ctx, 1370.0f, Ry + 16.5f, kRowLbls[R], 13.5f, Ctx.Palette.Text3, FontWeight::Regular);
+        DrawText(Ctx, 1846.0f, Ry + 16.5f, kRowVals[R], 13.5f, Ctx.Palette.Text, FontWeight::Regular, TextAlign::Right);
+    }
+    DrawText(Ctx, 1368.0f, 840.0f, "Total", 16.0f, Ctx.Palette.Text2, FontWeight::Regular);
+    DrawText(Ctx, 1775.0f, 840.0f, "7.84 VLT", 24.0f, Ctx.Palette.Text, FontWeight::Bold, TextAlign::Right);
+    DrawText(Ctx, 1846.0f, 840.0f, "≈ 4.86 CR", 13.0f, Ctx.Palette.Text2, FontWeight::Regular, TextAlign::Right);
+    DrawBox(Ctx, 1352.0f, 891.0f, 512.0f, 52.0f, 26.0f, { 0.953f, 0.953f, 0.961f, 1.0f });
+    DrawGlyph(Ctx, "bolt", 1506.0f, 922.0f, 17.0f, { 0.05f, 0.05f, 0.06f, 1.0f });
+    DrawText(Ctx, 1623.0f, 922.5f, "Start charging · 7.84 VLT", 17.5f, { 0.05f, 0.05f, 0.06f, 1.0f }, FontWeight::SemiBold, TextAlign::Center);
 }
 
 } // namespace Frontier::Components::Instrumentation::FrontierOs

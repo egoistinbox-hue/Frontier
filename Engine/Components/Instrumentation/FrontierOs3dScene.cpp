@@ -81,7 +81,9 @@ enum PartId : uint32_t
         case PART_TIRE:
         case PART_RIM:        return { 0.298f, 0.616f, 1.000f }; // #4c9dff
         case PART_CALIPER:
-        case PART_DISC:       return { 0.247f, 0.847f, 1.000f }; // #3fd8ff
+        case PART_DISC:
+        case PART_WING:
+        case PART_ACCENT:     return { 0.247f, 0.847f, 1.000f }; // #3fd8ff
         default:              return { 0.302f, 0.624f, 1.000f }; // #4d9fff ghost cyan-blue
     }
 }
@@ -145,7 +147,8 @@ void AppendCylinderZ(
     float Radius, float Width,
     int Segs,
     float R, float G, float B,
-    uint32_t PartId)
+    uint32_t PartId,
+    bool Capped = false)
 {
     const float Hz = 0.5f * Width;
     for (int I = 0; I < Segs; ++I)
@@ -160,6 +163,17 @@ void AppendCylinderZ(
         const SceneVertex V3 = { Cx + Radius * C1, Cy + Radius * S1, Cz - Hz, C1, S1, 0.0f, R, G, B, 0.6f, 0.25f, 0, 0, PartId };
         Out.push_back({ V0, V1, V2 });
         Out.push_back({ V0, V2, V3 });
+        if (Capped)
+        {
+            const SceneVertex CPos = { Cx, Cy, Cz + Hz, 0.0f, 0.0f,  1.0f, R, G, B, 0.6f, 0.25f, 0, 0, PartId };
+            const SceneVertex CNeg = { Cx, Cy, Cz - Hz, 0.0f, 0.0f, -1.0f, R, G, B, 0.6f, 0.25f, 0, 0, PartId };
+            const SceneVertex P0   = { Cx + Radius * C0, Cy + Radius * S0, Cz + Hz, 0, 0,  1.0f, R, G, B, 0.6f, 0.25f, 0, 0, PartId };
+            const SceneVertex P1   = { Cx + Radius * C1, Cy + Radius * S1, Cz + Hz, 0, 0,  1.0f, R, G, B, 0.6f, 0.25f, 0, 0, PartId };
+            const SceneVertex N0   = { Cx + Radius * C0, Cy + Radius * S0, Cz - Hz, 0, 0, -1.0f, R, G, B, 0.6f, 0.25f, 0, 0, PartId };
+            const SceneVertex N1   = { Cx + Radius * C1, Cy + Radius * S1, Cz - Hz, 0, 0, -1.0f, R, G, B, 0.6f, 0.25f, 0, 0, PartId };
+            Out.push_back({ CPos, P0, P1 });
+            Out.push_back({ CNeg, N1, N0 });
+        }
     }
 }
 
@@ -260,18 +274,30 @@ bool FrontierOs3dScene::LoadFacetStream(
 void FrontierOs3dScene::BuildInternalsGeometry()
 {
     InternalsTris_.clear();
-    // Chassis rails
+    // Chassis rails + tubular rollcage matching X-ray reference
     AppendBox(InternalsTris_, 0.0f, 0.22f, -0.44f, 3.2f, 0.08f, 0.08f, 0.45f, 0.50f, 0.58f, PART_CHASSIS);
     AppendBox(InternalsTris_, 0.0f, 0.22f,  0.44f, 3.2f, 0.08f, 0.08f, 0.45f, 0.50f, 0.58f, PART_CHASSIS);
     AppendBox(InternalsTris_, 1.25f, 0.24f, 0.0f, 0.10f, 0.08f, 0.96f, 0.45f, 0.50f, 0.58f, PART_CHASSIS);
     AppendBox(InternalsTris_,-1.25f, 0.24f, 0.0f, 0.10f, 0.08f, 0.96f, 0.45f, 0.50f, 0.58f, PART_CHASSIS);
+    for (float Sz : { -0.45f, 0.45f })
+    {
+        // Main roll hoop uprights + A-pillar diagonal + roof rail
+        AppendBox(InternalsTris_, -0.22f, 0.64f, Sz, 0.045f, 0.78f, 0.045f, 0.52f, 0.56f, 0.62f, PART_CHASSIS);
+        AppendBox(InternalsTris_,  0.18f, 1.00f, Sz, 0.84f,  0.042f, 0.042f, 0.52f, 0.56f, 0.62f, PART_CHASSIS);
+        for (int Seg = 0; Seg < 6; ++Seg)
+        {
+            const float T = (static_cast<float>(Seg) + 0.5f) / 6.0f;
+            AppendBox(InternalsTris_, 0.58f - T * 0.80f, 0.36f + T * 0.64f, Sz, 0.15f, 0.045f, 0.042f, 0.52f, 0.56f, 0.62f, PART_CHASSIS);
+        }
+    }
+    AppendBox(InternalsTris_, -0.22f, 1.01f, 0.0f, 0.045f, 0.045f, 0.92f, 0.52f, 0.56f, 0.62f, PART_CHASSIS);
 
     // Mid/rear-mid Engine + Cooling + Exhaust matching carMesh.js buildInternals (+X fwd, +Z right)
-    AppendBox(InternalsTris_, -0.62f, 0.46f, 0.0f, 0.86f, 0.36f, 0.50f, 1.0f, 0.36f, 0.39f, PART_ENGINE);
-    AppendBox(InternalsTris_, -0.62f, 0.70f,-0.20f, 0.80f, 0.18f, 0.20f, 1.0f, 0.36f, 0.39f, PART_ENGINE);
-    AppendBox(InternalsTris_, -0.62f, 0.70f, 0.20f, 0.80f, 0.18f, 0.20f, 1.0f, 0.36f, 0.39f, PART_ENGINE);
-    AppendBox(InternalsTris_, -0.62f, 0.86f, 0.0f, 0.70f, 0.12f, 0.20f, 1.0f, 0.36f, 0.39f, PART_ENGINE);
-    AppendBox(InternalsTris_,  2.00f, 0.40f, 0.0f, 0.06f, 0.26f, 0.70f, 1.0f, 0.36f, 0.39f, PART_COOLING);
+    AppendBox(InternalsTris_, -0.52f, 0.42f, 0.0f, 0.84f, 0.34f, 0.48f, 1.0f, 0.36f, 0.39f, PART_ENGINE);
+    AppendBox(InternalsTris_, -0.52f, 0.64f,-0.19f, 0.78f, 0.16f, 0.18f, 1.0f, 0.36f, 0.39f, PART_ENGINE);
+    AppendBox(InternalsTris_, -0.52f, 0.64f, 0.19f, 0.78f, 0.16f, 0.18f, 1.0f, 0.36f, 0.39f, PART_ENGINE);
+    AppendBox(InternalsTris_, -0.52f, 0.78f, 0.0f, 0.66f, 0.10f, 0.18f, 1.0f, 0.36f, 0.39f, PART_ENGINE);
+    AppendBox(InternalsTris_,  1.72f, 0.40f, 0.0f, 0.04f, 0.20f, 0.54f, 1.0f, 0.36f, 0.39f, PART_COOLING);
     AppendCylinderX(InternalsTris_, -1.65f, 0.42f, -0.34f, 0.045f, 1.15f, 10, 1.0f, 0.36f, 0.39f, PART_EXHAUST);
     AppendCylinderX(InternalsTris_, -1.65f, 0.42f,  0.34f, 0.045f, 1.15f, 10, 1.0f, 0.36f, 0.39f, PART_EXHAUST);
 
@@ -294,8 +320,8 @@ void FrontierOs3dScene::BuildInternalsGeometry()
         const float Wx = Wp[0], Wz = Wp[1], SignZ = (Wz > 0.0f) ? 1.0f : -1.0f;
         AppendBox(InternalsTris_, Wx, 0.44f, Wz - SignZ * 0.14f, 0.10f, 0.34f, 0.10f, 0.71f, 0.55f, 1.0f, PART_SUSPENSION);
         AppendBox(InternalsTris_, Wx, 0.28f, Wz - SignZ * 0.28f, 0.24f, 0.04f, 0.36f, 0.71f, 0.55f, 1.0f, PART_SUSPENSION);
-        AppendCylinderZ(InternalsTris_, Wx, 0.40f, Wz - SignZ * 0.02f, 0.23f, 0.042f, 20, 0.25f, 0.85f, 1.0f, PART_DISC);
-        AppendBox(InternalsTris_, Wx + (Wx > 0.0f ? -0.15f : 0.15f), 0.43f, Wz - SignZ * 0.01f, 0.12f, 0.18f, 0.09f, 0.25f, 0.85f, 1.0f, PART_CALIPER);
+        AppendCylinderZ(InternalsTris_, Wx, 0.40f, Wz - SignZ * 0.02f, 0.185f, 0.036f, 20, 0.25f, 0.85f, 1.0f, PART_DISC, true);
+        AppendBox(InternalsTris_, Wx + (Wx > 0.0f ? -0.14f : 0.14f), 0.42f, Wz - SignZ * 0.01f, 0.10f, 0.15f, 0.08f, 0.25f, 0.85f, 1.0f, PART_CALIPER);
     }
 
     // Rear wing matching carMesh.js wingMesh (z_js=-2.02 -> x_cpp=-2.02, y=1.144, width=1.86)
@@ -374,8 +400,10 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
     // 2. Orbit camera (matching carView.js VIEWS; Aspect matches target viewport card)
     const float Yaw   = State.CameraYawRad;
     const float Pitch = std::clamp(State.CameraPitchRad, 0.02f, 1.52f);
-    const float Dist  = 8.65f / std::clamp(State.CameraZoom, 0.65f, 1.6f);
-    const float Tx = 0.0f, Ty = NightMode ? 0.42f : 0.48f, Tz = 0.0f;
+    const bool IsSidePreset = (State.ForegroundApp == AppId::Configurator) && (std::fabs(std::cos(Yaw)) > 0.90f);
+    const float BaseDist = (State.ForegroundApp == AppId::Configurator) ? (IsSidePreset ? 8.15f : 8.35f) : 8.65f;
+    const float Dist  = BaseDist / std::clamp(State.CameraZoom, 0.65f, 1.6f);
+    const float Tx = 0.0f, Ty = NightMode ? 0.42f : ((State.ForegroundApp == AppId::Configurator) ? 0.52f : 0.48f), Tz = 0.0f;
     const float Cx = Tx + Dist * std::cos(Pitch) * std::sin(Yaw);
     const float Cy = Ty + Dist * std::sin(Pitch);
     const float Cz = Tz + Dist * std::cos(Pitch) * std::cos(Yaw);
@@ -423,18 +451,23 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
                 R *= ShadDark; G *= ShadDark; B *= ShadDark;
 
                 const float Rad = std::hypot(Gx, Gz);
-                const float Ring1 = std::exp(-std::pow((Rad - 3.30f) * 44.0f, 2.0f)) * 0.055f;
-                const float Ring2 = std::exp(-std::pow((Rad - 3.48f) * 52.0f, 2.0f)) * 0.028f;
+                const float Ring1 = std::exp(-std::pow((Rad - 3.30f) * 44.0f, 2.0f)) * 0.105f;
+                const float Ring2 = std::exp(-std::pow((Rad - 3.48f) * 52.0f, 2.0f)) * 0.055f;
                 const float Ring = (Ring1 + Ring2) * (NightMode ? 0.5f : 1.0f);
                 R += Ring * 0.78f; G += Ring * 0.82f; B += Ring * 0.88f;
 
-                // Night preview headlight beams & tail glow
+                // Night preview headlight beams & tail glow (wide trapezoidal dual cones reaching bottom-left)
                 if (NightMode && State.Lighting.HeadlampMode > 0u && Gx > 1.45f)
                 {
                     const float DistF = Gx - 1.45f;
-                    const float ConeL = std::exp(-std::pow((Gz + 0.56f) / (0.20f + DistF * 0.19f), 2.0f));
-                    const float ConeR = std::exp(-std::pow((Gz - 0.56f) / (0.20f + DistF * 0.19f), 2.0f));
-                    const float Beam = (ConeL + ConeR) * std::exp(-DistF * 0.38f) * 0.74f;
+                    const float HalfW = 0.22f + DistF * 0.21f;
+                    auto Sb = [](float A, float B, float X) noexcept -> float {
+                        const float T = std::clamp((X - A) / (B - A), 0.0f, 1.0f);
+                        return T * T * (3.0f - 2.0f * T);
+                    };
+                    const float CoreL = Sb(HalfW * 1.18f, HalfW * 0.65f, std::fabs(Gz + 0.58f - DistF * 0.04f));
+                    const float CoreR = Sb(HalfW * 1.18f, HalfW * 0.65f, std::fabs(Gz - 0.58f + DistF * 0.04f));
+                    const float Beam = std::min(1.15f, CoreL + CoreR * 0.92f) * std::exp(-DistF * 0.095f) * 0.42f;
                     R += Beam * 0.94f; G += Beam * 0.97f; B += Beam;
                 }
                 if (NightMode && State.Lighting.TailLights && Gx < -1.35f)
@@ -571,24 +604,40 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
                     OutA = 0.78f;
                     return;
                 }
+                if (Part == PART_WING || Part == PART_ACCENT)
+                {
+                    OutR = 0.18f; OutG = 0.20f; OutB = 0.24f;
+                    OutA = 0.12f;
+                    return;
+                }
                 const float AbsV = std::max(0.0f, NdotV);
                 const float Fres = std::pow(1.0f - AbsV, 1.8f);
-                float Alpha = 0.18f + 0.34f * Fres;
-                if (Part == PART_GLASS) Alpha *= 0.70f;
-                if (Part == PART_TIRE || Part == PART_RIM) Alpha = 0.16f;
+                float Alpha = 0.14f + 0.34f * Fres;
+                if (Part == PART_GLASS) Alpha *= 0.68f;
+                if (Part == PART_TIRE) Alpha = 0.16f;
+                if (Part == PART_RIM)
+                {
+                    if ((HighlightMask & (1u << PART_TIRE)) != 0u)
+                    {
+                        OutR = 0.36f; OutG = 0.72f; OutB = 0.96f;
+                        OutA = 0.76f;
+                        return;
+                    }
+                    Alpha = 0.16f;
+                }
                 if (Part == PART_HEADLIGHT) Alpha = 0.48f;
-                ShadeLinearPbr(0.80f, 0.83f, 0.88f, 0.12f, 0.30f, 0.0f, 0.24f, Nx, Ny, Nz, Vd, Py, Part, OutR, OutG, OutB);
-                OutA = std::clamp(Alpha, 0.0f, 0.64f);
+                ShadeLinearPbr(0.80f, 0.84f, 0.90f, 0.12f, 0.28f, 0.0f, 0.26f, Nx, Ny, Nz, Vd, Py, Part, OutR, OutG, OutB);
+                OutA = std::clamp(Alpha, 0.0f, 0.58f);
                 return;
             }
             if (Highlighted)
             {
                 const auto Col = XrayColorForPart(Part);
-                ShadeLinearPbr(Col[0], Col[1], Col[2], 0.15f, 0.38f, 0.0f, 0.35f, Nx, Ny, Nz, Vd, std::max(0.5f, Py), Part, OutR, OutG, OutB);
+                ShadeLinearPbr(Col[0], Col[1], Col[2], 0.15f, 0.36f, 0.0f, 0.42f, Nx, Ny, Nz, Vd, std::max(0.5f, Py), Part, OutR, OutG, OutB);
                 OutA = 1.0f;
                 return;
             }
-            ShadeLinearPbr(0.42f, 0.435f, 0.46f, 0.45f, 0.42f, 0.0f, 0.0f, Nx, Ny, Nz, Vd, std::max(0.5f, Py), Part, OutR, OutG, OutB);
+            ShadeLinearPbr(0.44f, 0.455f, 0.48f, 0.45f, 0.40f, 0.0f, 0.0f, Nx, Ny, Nz, Vd, std::max(0.5f, Py), Part, OutR, OutG, OutB);
             OutA = 1.0f;
             return;
         }
@@ -761,7 +810,8 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
     const float BodyOffY = (kGroundLift - kZRebase) * kModelScale + RideLiftM;
     for (const auto& Tri : BodyTris_)
     {
-        RasterTri(Tri, BodyOffX, BodyOffY, 0.0f, kModelScale, XrayMode);
+        const bool AlphaPass = XrayMode && ((HighlightMask & (1u << Tri.V[0].PartId)) == 0u);
+        RasterTri(Tri, BodyOffX, BodyOffY, 0.0f, kModelScale, AlphaPass);
     }
 
     if (XrayMode)

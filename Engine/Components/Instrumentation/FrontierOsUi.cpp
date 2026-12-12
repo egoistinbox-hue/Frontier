@@ -904,18 +904,31 @@ void EncodeStatusBar(const UiContext& Ctx, const FrontierOsState& State, const V
               { TextCol.Red, TextCol.Green, TextCol.Blue, 0.72f });
     Rx -= 30.0f;
 
-    if (OnApp && (State.Settings.SignedIn || State.ForegroundApp == AppId::Online))
+    const bool ShowVoicePill = OnApp && (State.Settings.SignedIn ||
+                                       State.ForegroundApp == AppId::Online ||
+                                       State.ForegroundApp == AppId::Messaging ||
+                                       State.ForegroundApp == AppId::Energy ||
+                                       State.ForegroundApp == AppId::Store ||
+                                       (State.ForegroundApp == AppId::Settings &&
+                                        (State.ActiveSettingsSection == SettingsSection::AccountProfile ||
+                                         State.ActiveSettingsSection == SettingsSection::Display)));
+    if (ShowVoicePill)
     {
-        const std::string_view PillName = (State.ForegroundApp == AppId::Online && !State.Settings.SignedIn)
-                                        ? std::string_view("Jonas Weber")
-                                        : std::string_view(State.Settings.AccountHandle);
+        const std::string_view PillName = State.Settings.SignedIn
+                                        ? std::string_view(State.Settings.AccountHandle)
+                                        : (State.ForegroundApp == AppId::Energy)
+                                              ? std::string_view("NightOwl")
+                                              : (State.ForegroundApp == AppId::Store || State.ForegroundApp == AppId::Settings)
+                                                    ? std::string_view("Vex_Kowalski")
+                                                    : std::string_view("Jonas Weber");
         if (!PillName.empty())
         {
-            const float Pw = std::clamp(MeasureTextPx(Ctx, PillName, 14.5f, FontWeight::Regular) + 56.0f, 136.0f, 210.0f);
+            const float Pw = std::clamp(MeasureTextPx(Ctx, PillName, 14.5f, FontWeight::Regular) + 84.0f, 156.0f, 200.0f);
             const float Px = 960.0f - 0.5f * Pw;
-            DrawBox(Ctx, Px, 11.0f, Pw, 34.0f, 17.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
-            DrawGlyph(Ctx, (State.ForegroundApp == AppId::Online) ? "mic" : "user", Px + 22.0f, 28.0f, 15.0f, Ctx.Palette.Ok);
-            DrawText(Ctx, Px + 40.0f, 28.0f, PillName, 14.5f, Ctx.Palette.Text, FontWeight::Regular);
+            DrawBox(Ctx, Px, 7.0f, Pw, 42.0f, 21.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
+            DrawGlyph(Ctx, "mic", Px + 22.0f, 28.0f, 16.0f, Ctx.Palette.Ok);
+            DrawBox(Ctx, Px + 38.0f, 18.0f, 1.0f, 20.0f, 0.0f, Ctx.Palette.Line2);
+            DrawText(Ctx, Px + 48.0f, 28.0f, PillName, 14.5f, Ctx.Palette.Text, FontWeight::Regular);
         }
     }
 

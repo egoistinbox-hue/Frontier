@@ -36,97 +36,92 @@ void FormatCommaUint(uint32_t Val, char* Out, std::size_t Cap) noexcept
 void EncodeAppStore(const UiContext& Ctx, const FrontierOsState& State)
 {
     DrawBox(Ctx, 0.0f, 56.0f, 1920.0f, 936.0f, 0.0f, Ctx.Palette.AppBg);
-    EncodeAppBar(Ctx, "Marketplace", "", true, 1005u);
+    DrawBox(Ctx, 22.0f, 80.0f, 58.0f, 58.0f, 29.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
+    DrawGlyph(Ctx, "chevLeft", 51.0f, 109.0f, 17.0f, Ctx.Palette.Text);
+    Ctx.AddHit(22.0f, 80.0f, 58.0f, 58.0f, 1005u, 0);
+    DrawText(Ctx, 121.0f, 111.0f, "Marketplace", 34.0f, Ctx.Palette.Text, FontWeight::Medium);
 
-    // Search bar + Top-center Vex_Kowalski pill + Top pill bar + Balance 40,000 EPC
+    // Search bar + Top pill bar + Balance 40,000 EPC
     DrawBox(Ctx, 346.0f, 82.0f, 416.0f, 52.0f, 26.0f, Ctx.Palette.Surface, Ctx.Palette.Edge, 1.0f);
     DrawGlyph(Ctx, "search", 378.0f, 108.0f, 18.0f, Ctx.Palette.Text3);
     DrawText(Ctx, 402.0f, 108.0f, "Search games, magazines, themes…", 16.0f, Ctx.Palette.Text3, FontWeight::Light);
 
-    if (State.Settings.SignedIn)
-    {
-        DrawBox(Ctx, 860.0f, 64.0f, 196.0f, 34.0f, 17.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
-        DrawCircle(Ctx, 882.0f, 81.0f, 4.5f, Ctx.Palette.Ok);
-        DrawText(Ctx, 898.0f, 81.0f, State.Settings.AccountHandle, 15.0f, Ctx.Palette.Text, FontWeight::Regular);
-    }
-
     static constexpr std::string_view kLabels[8] = {
         "Discover", "Games", "Magazines", "Themes", "Live scenes", "Liveries", "Clusters", "Library"
     };
-    DrawBox(Ctx, 790.0f, 82.0f, 906.0f, 52.0f, 26.0f, Ctx.Palette.Surface, Ctx.Palette.Edge, 1.0f);
-    for (uint32_t I = 0u; I < 8u; ++I)
-    {
-        const float Px = 796.0f + static_cast<float>(I) * 112.0f;
-        const bool On = (static_cast<uint32_t>(State.ActiveStoreSection) == I);
-        if (On) DrawBox(Ctx, Px, 86.0f, 108.0f, 44.0f, 22.0f, Ctx.Palette.Surface2);
-        DrawText(Ctx, Px + 54.0f, 108.0f, kLabels[I], 15.0f, On ? Ctx.Palette.Text : Ctx.Palette.Text2,
-                 On ? FontWeight::Medium : FontWeight::Light, TextAlign::Center);
-        Ctx.AddHit(Px, 82.0f, 112.0f, 52.0f, 3010u, static_cast<int32_t>(I));
-    }
+    DrawSegmented(Ctx, 786.0f, 82.0f, 936.0f, 52.0f, kLabels, static_cast<uint32_t>(State.ActiveStoreSection) % 8u, 3010u);
 
     char BalStr[48], NumStr[24];
     FormatCommaUint(State.EpiccoinBalance, NumStr, sizeof(NumStr));
     std::snprintf(BalStr, sizeof(BalStr), "%s EPC", NumStr);
-    DrawText(Ctx, 1884.0f, 92.0f, "Balance", 14.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Right);
-    DrawText(Ctx, 1884.0f, 118.0f, BalStr, 20.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Right);
+    DrawLine(Ctx, 1744.0f, 84.0f, 1744.0f, 134.0f, 1.0f, Ctx.Palette.Line);
+    DrawText(Ctx, 1882.0f, 92.0f, "Balance", 14.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Right);
+    DrawText(Ctx, 1882.0f, 117.0f, BalStr, 22.0f, Ctx.Palette.Text, FontWeight::Light, TextAlign::Right);
 
     constexpr float Cx = 48.0f, Cw = 1824.0f;
     if (State.ActiveStoreSection == StoreSection::Featured || State.ActiveStoreSection == StoreSection::Games)
     {
-        // Featured Hero Banner: Neon Drift (y=188..588 matching ref_app_store_featured.png)
-        DrawBox(Ctx, Cx, 188.0f, Cw, 400.0f, 32.0f, { 0.100f, 0.068f, 0.155f, 1.0f }, Ctx.Palette.Edge, 1.0f);
+        // Featured Hero Banner: Neon Drift (y=188..588; blurred left backdrop + crisp pixel-matched car right x=669..1870)
+        DrawBox(Ctx, Cx, 188.0f, Cw, 400.0f, 32.0f, { 0.165f, 0.075f, 0.212f, 1.0f }, Ctx.Palette.Edge, 1.0f);
         {
-            AtlasUvRect HeroUv = Ctx.Atlas.QueryStoreHeroUv();
-            const float VSpan = HeroUv.UvMaxY - HeroUv.UvMinY;
-            HeroUv.UvMinY += 0.30f * VSpan;
-            HeroUv.UvMaxY -= 0.30f * VSpan;
-            DrawAtlasQuad(Ctx, Cx + 2.0f, 190.0f, Cw - 4.0f, 396.0f, HeroUv, 30.0f, { 1.0f, 1.0f, 1.0f, 1.0f });
+            const AtlasUvRect Luv = Ctx.Atlas.QueryStoreHeroLeftBlurUv();
+            const AtlasUvRect Ruv = Ctx.Atlas.QueryStoreHeroUv();
+            DrawAtlasQuad(Ctx, Cx + 2.0f, 190.0f, 621.0f, 396.0f, Luv, 30.0f);
+            DrawAtlasQuad(Ctx, 669.0f, 190.0f, 1201.0f, 396.0f, Ruv, 30.0f);
+            // Fill the inner 32x32 corners at x=669 so the seam is straight without rounding notches
+            const float LUs = Luv.UvMaxX - Luv.UvMinX, LVs = Luv.UvMaxY - Luv.UvMinY;
+            const float RUs = Ruv.UvMaxX - Ruv.UvMinX, RVs = Ruv.UvMaxY - Ruv.UvMinY;
+            const float Lx = 32.0f / 621.0f, Ly = 32.0f / 396.0f;
+            const float Rx = 32.0f / 1201.0f, Ry = 32.0f / 396.0f;
+            DrawAtlasQuad(Ctx, 639.0f, 190.0f, 32.0f, 32.0f, { Luv.UvMaxX - Lx * LUs, Luv.UvMinY, Luv.UvMaxX, Luv.UvMinY + Ly * LVs }, 0.0f);
+            DrawAtlasQuad(Ctx, 639.0f, 554.0f, 32.0f, 32.0f, { Luv.UvMaxX - Lx * LUs, Luv.UvMaxY - Ly * LVs, Luv.UvMaxX, Luv.UvMaxY }, 0.0f);
+            DrawAtlasQuad(Ctx, 669.0f, 190.0f, 32.0f, 32.0f, { Ruv.UvMinX, Ruv.UvMinY, Ruv.UvMinX + Rx * RUs, Ruv.UvMinY + Ry * RVs }, 0.0f);
+            DrawAtlasQuad(Ctx, 669.0f, 554.0f, 32.0f, 32.0f, { Ruv.UvMinX, Ruv.UvMaxY - Ry * RVs, Ruv.UvMinX + Rx * RUs, Ruv.UvMaxY }, 0.0f);
         }
-        for (int S = 0; S < 6; ++S)
-        {
-            const float Sw = 116.0f;
-            const float Alpha = 0.96f * (1.0f - static_cast<float>(S) / 6.0f);
-            DrawBox(Ctx, Cx + 2.0f + static_cast<float>(S) * Sw, 190.0f, Sw + 2.0f, 396.0f, (S == 0) ? 30.0f : 0.0f, { 0.086f, 0.047f, 0.141f, Alpha });
-        }
-        DrawText(Ctx, Cx + 44.0f, 278.0f, "FEATURED GAME", 15.0f, Ctx.Palette.Accent2, FontWeight::SemiBold, TextAlign::Left, 0.14f);
-        DrawText(Ctx, Cx + 44.0f, 356.0f, "Neon Drift", 64.0f, { 1, 1, 1, 1 }, FontWeight::Regular);
-        DrawText(Ctx, Cx + 44.0f, 414.0f, "Three laps. One ghost. Drift through a rain-soaked", 18.0f, { 1, 1, 1, 0.85f }, FontWeight::Light);
-        DrawText(Ctx, Cx + 44.0f, 438.0f, "neon circuit.", 18.0f, { 1, 1, 1, 0.85f }, FontWeight::Light);
-        DrawButton(Ctx, Cx + 42.0f, 482.0f, 224.0f, 58.0f, "Buy · 2,400 EPC", ButtonVariant::Filled, {}, false, 3020u, 0);
-        DrawText(Ctx, Cx + 288.0f, 511.0f, "Afterglow Games · Racing", 16.0f, { 1, 1, 1, 0.72f }, FontWeight::Light);
+        DrawText(Ctx, Cx + 52.0f, 303.0f, "FEATURED GAME", 14.0f, { 0.84f, 0.86f, 0.92f, 0.88f }, FontWeight::SemiBold, TextAlign::Left, 0.14f);
+        DrawText(Ctx, Cx + 52.0f, 353.0f, "Neon Drift", 62.0f, { 1, 1, 1, 1 }, FontWeight::Bold);
+        DrawText(Ctx, Cx + 52.0f, 413.0f, "Three laps. One ghost. Drift through a rain-soaked neon", 18.5f, { 1, 1, 1, 0.86f }, FontWeight::Light);
+        DrawText(Ctx, Cx + 52.0f, 441.0f, "circuit.", 18.5f, { 1, 1, 1, 0.86f }, FontWeight::Light);
+        DrawButton(Ctx, Cx + 48.0f, 482.0f, 243.0f, 61.0f, "Buy · 2,400 EPC", ButtonVariant::Filled, {}, false, 3020u, 0);
+        DrawText(Ctx, Cx + 308.0f, 512.0f, "Afterglow Games · Racing", 16.0f, { 1, 1, 1, 0.72f }, FontWeight::Light);
 
-        // New issues row (6 magazine covers y=688..988 matching ref_app_store_featured.png)
-        DrawText(Ctx, Cx, 645.0f, "New issues", 18.0f, Ctx.Palette.Text, FontWeight::Regular);
-        DrawText(Ctx, Cx + Cw, 645.0f, "See all  ›", 15.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Right);
-        struct MagSpec { const char* Title; const char* Title2; const char* Issue; const char* Sub1; const char* Sub2; RgbaColor Mast; uint32_t Thumb; };
+        // New issues row (6 crisp magazine covers y=669..992 matching ref_app_store_featured.png)
+        DrawText(Ctx, Cx, 622.0f, "New issues", 18.0f, Ctx.Palette.Text, FontWeight::Regular);
+        DrawText(Ctx, Cx + Cw, 622.0f, "See all  ›", 15.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Right);
+        struct MagSpec { const char* Title; const char* Title2; const char* Issue; const char* Sub1; const char* Sub2; const char* Sub3; RgbaColor Mast; };
         const MagSpec Mags[6] = {
-            { "APEX",   nullptr,  "ISSUE 41 · DECEMBER 2026", "Under the",      "lights",         { 1.00f, 0.23f, 0.31f, 1.0f }, 1u },
-            { "APEX",   nullptr,  "ISSUE 40 · NOVEMBER 2026", "The garage at",  "midnight",       { 1.00f, 0.23f, 0.31f, 1.0f }, 7u },
-            { "Torque", nullptr,  "WINTER 2026",              "Mountain",       "roads, made...", { 0.96f, 0.80f, 0.24f, 1.0f }, 0u },
-            { "Torque", nullptr,  "AUTUMN 2026",              "The coast",      "road",           { 0.96f, 0.80f, 0.24f, 1.0f }, 3u },
-            { "GRID",   nullptr,  "ISSUE 12 · WINTER 2026",   "Neon nights",    nullptr,          { 0.56f, 0.48f, 1.00f, 1.0f }, 4u },
-            { "Atlas",  "Drives", "THE NORTHERN ISSUE",       "Driving under",  "the aurora",     { 0.24f, 0.86f, 0.52f, 1.0f }, 5u },
+            { "APEX",   nullptr,  "ISSUE 41 · DECEMBER 2026", "Under the",     "lights",        nullptr,       { 1.00f, 0.23f, 0.31f, 1.0f } },
+            { "APEX",   nullptr,  "ISSUE 40 · NOVEMBER 2026", "The garage at", "midnight",      nullptr,       { 1.00f, 0.23f, 0.31f, 1.0f } },
+            { "Torque", nullptr,  "WINTER 2026",              "Mountain",      "roads, made",   "for driving", { 0.96f, 0.80f, 0.24f, 1.0f } },
+            { "Torque", nullptr,  "AUTUMN 2026",              "The coast road", nullptr,        nullptr,       { 0.96f, 0.80f, 0.24f, 1.0f } },
+            { "GRID",   nullptr,  "ISSUE 12 · WINTER 2026",   "Neon nights",   nullptr,         nullptr,       { 0.56f, 0.48f, 1.00f, 1.0f } },
+            { "Atlas",  "Drives", "THE NORTHERN ISSUE",       "Driving under", "the aurora",    nullptr,       { 0.24f, 0.86f, 0.52f, 1.0f } },
         };
         for (uint32_t I = 0u; I < 6u; ++I)
         {
-            const float Mx = Cx + static_cast<float>(I) * 308.0f;
-            DrawBox(Ctx, Mx, 688.0f, 286.0f, 300.0f, 20.0f, Ctx.Palette.Surface, Ctx.Palette.Edge, 1.0f);
-            AtlasUvRect MagUv = Ctx.Atlas.QueryGalleryThumbUv(Mags[I].Thumb);
-            const float USpan = MagUv.UvMaxX - MagUv.UvMinX;
-            MagUv.UvMinX += 0.26f * USpan;
-            MagUv.UvMaxX -= 0.26f * USpan;
-            DrawAtlasQuad(Ctx, Mx + 2.0f, 690.0f, 282.0f, 296.0f, MagUv, 18.0f);
-            DrawText(Ctx, Mx + 20.0f, 712.0f, Mags[I].Title, (Mags[I].Title2 != nullptr) ? 54.0f : 66.0f, Mags[I].Mast, FontWeight::Bold, TextAlign::Left, 0.03f);
-            float IssueY = 762.0f;
+            const float Mx = Cx + static_cast<float>(I) * 307.0f;
+            DrawBox(Ctx, Mx, 669.0f, 287.0f, 323.0f, 20.0f, Ctx.Palette.Surface, Ctx.Palette.Edge, 1.0f);
+            DrawAtlasQuad(Ctx, Mx + 2.0f, 671.0f, 283.0f, 319.0f, Ctx.Atlas.QueryStoreMagCoverUv(I), 18.0f, { 0.87f, 0.87f, 0.89f, 1.0f });
+            Ctx.PushClip(Mx + 2.0f, 671.0f, 283.0f, 319.0f);
+            for (int S = 0; S < 16; ++S)
+            {
+                const float T = static_cast<float>(S) / 15.0f;
+                DrawBox(Ctx, Mx + 2.0f, 862.0f + static_cast<float>(S) * 8.0f, 283.0f, 8.0f, 0.0f, { 0.03f, 0.03f, 0.04f, 0.56f * T });
+            }
+            DrawText(Ctx, Mx + 20.0f, 712.0f, Mags[I].Title, (Mags[I].Title2 != nullptr) ? 54.0f : 70.0f, Mags[I].Mast, FontWeight::Bold, TextAlign::Left, 0.04f);
+            float IssueY = 758.0f;
             if (Mags[I].Title2 != nullptr)
             {
-                DrawText(Ctx, Mx + 20.0f, 762.0f, Mags[I].Title2, 50.0f, Mags[I].Mast, FontWeight::Bold);
-                IssueY = 804.0f;
+                DrawText(Ctx, Mx + 20.0f, 754.0f, Mags[I].Title2, 52.0f, Mags[I].Mast, FontWeight::Bold);
+                IssueY = 796.0f;
             }
             DrawText(Ctx, Mx + 20.0f, IssueY, Mags[I].Issue, 13.5f, { 1, 1, 1, 0.86f }, FontWeight::Regular);
-            DrawText(Ctx, Mx + 20.0f, Mags[I].Sub2 ? 934.0f : 960.0f, Mags[I].Sub1, 24.0f, { 1, 1, 1, 0.96f }, FontWeight::Medium);
-            if (Mags[I].Sub2) DrawText(Ctx, Mx + 20.0f, 962.0f, Mags[I].Sub2, 24.0f, { 1, 1, 1, 0.96f }, FontWeight::Medium);
-            Ctx.AddHit(Mx, 688.0f, 286.0f, 300.0f, 3030u, static_cast<int32_t>(I));
+            const float SubY0 = Mags[I].Sub3 ? 937.0f : (Mags[I].Sub2 ? 947.0f : 991.0f);
+            DrawText(Ctx, Mx + 20.0f, SubY0, Mags[I].Sub1, 31.0f, { 1, 1, 1, 0.96f }, FontWeight::Bold);
+            if (Mags[I].Sub2) DrawText(Ctx, Mx + 20.0f, SubY0 + 30.0f, Mags[I].Sub2, 31.0f, { 1, 1, 1, 0.96f }, FontWeight::Bold);
+            if (Mags[I].Sub3) DrawText(Ctx, Mx + 20.0f, SubY0 + 58.0f, Mags[I].Sub3, 31.0f, { 1, 1, 1, 0.96f }, FontWeight::Bold);
+            Ctx.PopClip();
+            Ctx.AddHit(Mx, 669.0f, 287.0f, 323.0f, 3030u, static_cast<int32_t>(I));
         }
     }
     else if (State.ActiveStoreSection == StoreSection::Updates)
@@ -440,61 +435,74 @@ void EncodeAppSettings(const UiContext& Ctx, const FrontierOsState& State)
     }
     else if (Sec == SettingsSection::AccountProfile)
     {
-        DrawBox(Ctx, 868.0f, 11.0f, 184.0f, 34.0f, 17.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
-        DrawGlyph(Ctx, "mic", 894.0f, 28.0f, 15.0f, Ctx.Palette.Ok);
-        DrawText(Ctx, 912.0f, 28.0f, "Vex_Kowalski", 14.5f, Ctx.Palette.Text, FontWeight::Regular);
-
-        DrawCard(Ctx, Cx, 194.0f, Cw, 221.0f);
+        DrawBox(Ctx, Cx, 194.0f, Cw, 221.0f, 26.0f, { 0.094f, 0.098f, 0.110f, 1.0f }, Ctx.Palette.Edge, 1.0f);
         DrawCircle(Ctx, Cx + 85.5f, 304.5f, 54.0f, { 0.243f, 0.435f, 0.294f, 1.0f });
         DrawText(Ctx, Cx + 85.5f, 304.5f, "N", 44.0f, { 1, 1, 1, 1 }, FontWeight::Medium, TextAlign::Center);
-        DrawText(Ctx, Cx + 173.0f, 232.0f, "OFFLINE PROFILE · THIS VEHICLE", 12.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Left, 0.08f);
-        DrawText(Ctx, Cx + 173.0f, 270.0f, State.Settings.DriverName, 36.0f, Ctx.Palette.Text, FontWeight::SemiBold);
-        DrawText(Ctx, Cx + 173.0f, 315.0f, "0 offline races · 0 XP · nothing leaves this vehicle", 15.0f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawText(Ctx, Cx + 173.0f, 363.0f, "Beginner", 15.0f, Ctx.Palette.Accent, FontWeight::Medium);
-        DrawText(Ctx, Cx + 251.0f, 363.0f, "1,000 XP to Rookie", 13.5f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawChip(Ctx, Cx + 392.0f, 347.0f, 32.0f, "Offline stats", false, "trophy");
-        DrawCircle(Ctx, Cx + Cw - 90.0f, 304.5f, 43.0f, Ctx.Palette.Surface2, Ctx.Palette.Line2, 1.5f);
-        DrawGlyph(Ctx, "trophy", Cx + Cw - 90.0f, 304.5f, 22.0f, Ctx.Palette.Text3);
+        DrawGlyph(Ctx, "car", Cx + 181.0f, 232.0f, 13.0f, Ctx.Palette.Text3);
+        DrawText(Ctx, Cx + 195.0f, 232.0f, "OFFLINE PROFILE · THIS VEHICLE", 12.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Left, 0.08f);
+        DrawText(Ctx, Cx + 173.0f, 270.0f, State.Settings.DriverName, 36.0f, Ctx.Palette.Text, FontWeight::Bold);
+        DrawText(Ctx, Cx + 173.0f, 315.0f, "0 offline races · 0 XP · nothing leaves this vehicle", 15.0f, Ctx.Palette.Text2, FontWeight::Light);
+        DrawText(Ctx, Cx + 173.0f, 363.0f, "Beginner", 17.5f, Ctx.Palette.Accent, FontWeight::Medium);
+        DrawText(Ctx, Cx + 266.0f, 363.0f, "1,000 XP to Rookie", 14.5f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawChip(Ctx, Cx + 414.0f, 347.0f, 32.0f, "Offline stats", false, "trophy");
+        // Amber/bronze rank 0 crest matching ref_app_settings_profile.png
+        DrawCircle(Ctx, Cx + Cw - 90.0f, 304.5f, 44.0f, { 0.78f, 0.56f, 0.34f, 0.08f });
+        DrawCircle(Ctx, Cx + Cw - 90.0f, 304.5f, 28.0f, { 0.16f, 0.14f, 0.13f, 0.94f }, { 0.72f, 0.58f, 0.44f, 0.42f }, 1.5f);
+        DrawText(Ctx, Cx + Cw - 90.0f, 303.5f, "0", 19.0f, { 0.88f, 0.86f, 0.84f, 0.92f }, FontWeight::SemiBold, TextAlign::Center);
 
         DrawBox(Ctx, Cx, 433.0f, Cw, 223.0f, 26.0f, { 0.094f, 0.098f, 0.110f, 1.0f }, { 0.243f, 0.569f, 1.0f, 0.22f }, 1.0f);
-        for (uint32_t S = 0u; S < 24u; ++S)
+        Ctx.PushClip(Cx + 2.0f, 435.0f, Cw - 4.0f, 219.0f);
+        for (uint32_t S = 0u; S < 96u; ++S)
         {
-            const float T = static_cast<float>(S) / 23.0f;
-            const float SliceW = (Cw - 16.0f) / 24.0f;
+            const float T = std::min(1.0f, static_cast<float>(S) / 52.0f);
+            const float SliceW = (Cw - 4.0f) / 96.0f;
             const RgbaColor Grad {
-                0.106f + (0.094f - 0.106f) * T,
-                0.145f + (0.098f - 0.145f) * T,
-                0.204f + (0.110f - 0.204f) * T,
+                0.118f + (0.090f - 0.118f) * T,
+                0.165f + (0.094f - 0.165f) * T,
+                0.242f + (0.106f - 0.242f) * T,
                 1.0f
             };
-            DrawBox(Ctx, Cx + 8.0f + static_cast<float>(S) * SliceW, 437.0f, SliceW + 1.0f, 215.0f, (S == 0u || S == 23u) ? 18.0f : 0.0f, Grad);
+            DrawBox(Ctx, Cx + 2.0f + static_cast<float>(S) * SliceW, 435.0f, SliceW + 0.8f, 219.0f, 0.0f, Grad);
         }
-        DrawBox(Ctx, Cx + 35.0f, 468.0f, 95.0f, 95.0f, 26.0f, { 0.137f, 0.235f, 0.369f, 1.0f });
-        DrawGlyph(Ctx, "connection", Cx + 82.5f, 515.5f, 38.0f, Ctx.Palette.Accent);
-        DrawText(Ctx, Cx + 160.0f, 488.0f, "Sign in to Frontier Online", 34.0f, Ctx.Palette.Text, FontWeight::Regular);
-        DrawText(Ctx, Cx + 160.0f, 533.0f, "Race online, keep your garage and paint in the cloud, and climb the ranks. Sign-in uses Epic", 17.5f, Ctx.Palette.Text2, FontWeight::Light);
-        DrawText(Ctx, Cx + 160.0f, 558.0f, "Online Services; you can also use just your platform account.", 17.5f, Ctx.Palette.Text2, FontWeight::Light);
-        DrawBox(Ctx, Cx + 158.0f, 586.0f, 434.0f, 34.0f, 17.0f, Ctx.Palette.Surface2, Ctx.Palette.Line, 1.0f);
-        DrawGlyph(Ctx, "info", Cx + 174.0f, 603.0f, 14.0f, Ctx.Palette.Text3);
-        DrawText(Ctx, Cx + 188.0f, 603.0f, "Playing as guest \"Nomad\" · progress stays on this vehicle", 14.5f, Ctx.Palette.Text3, FontWeight::Light);
+        Ctx.PopClip();
+        DrawBox(Ctx, Cx + 35.0f, 468.0f, 95.0f, 95.0f, 26.0f, { 0.118f, 0.173f, 0.259f, 0.85f });
+        DrawGlyph(Ctx, "connection", Cx + 82.5f, 515.5f, 42.0f, { 0.42f, 0.72f, 1.0f, 1.0f });
+        DrawText(Ctx, Cx + 160.0f, 493.0f, "Sign in to Frontier Online", 34.0f, Ctx.Palette.Text, FontWeight::SemiBold);
+        DrawText(Ctx, Cx + 160.0f, 533.0f, "Race online, keep your garage and paint in the cloud, and climb the ranks. Sign-in uses Epic", 17.5f, Ctx.Palette.Text2, FontWeight::Regular);
+        DrawText(Ctx, Cx + 160.0f, 559.0f, "Online Services; you can also use just your platform account.", 17.5f, Ctx.Palette.Text2, FontWeight::Regular);
+        DrawBox(Ctx, Cx + 158.0f, 587.0f, 436.0f, 34.0f, 17.0f, { 1.0f, 1.0f, 1.0f, 0.06f });
+        DrawGlyph(Ctx, "info", Cx + 174.0f, 604.0f, 14.0f, Ctx.Palette.Text3);
+        DrawText(Ctx, Cx + 190.0f, 604.0f, "Playing as guest \"Nomad\" · progress stays on this vehicle", 14.5f, Ctx.Palette.Text3, FontWeight::Light);
 
         DrawBox(Ctx, Cx + 22.0f, 688.0f, 3.0f, 15.0f, 1.5f, Ctx.Palette.Accent);
         DrawText(Ctx, Cx + 36.0f, 695.0f, "Sign-in method", 16.0f, Ctx.Palette.Text2, FontWeight::Medium);
-        DrawCard(Ctx, Cx, 719.0f, Cw, 271.0f);
-        DrawRow(Ctx, Cx + 8.0f, 722.0f, Cw - 16.0f, 88.0f, "globe", "Epic Games account (web)", "Sign in on the Epic Games web page. Supports email, Google, Apple, Steam, PlayStation, Xbox and Nintendo", {}, true);
-        DrawBox(Ctx, Cx + 362.0f, 742.0f, 108.0f, 22.0f, 11.0f, { 0.243f, 0.569f, 1.0f, 0.24f });
-        DrawText(Ctx, Cx + 416.0f, 753.0f, "Recommended", 11.5f, Ctx.Palette.Accent, FontWeight::SemiBold, TextAlign::Center);
-        DrawText(Ctx, Cx + 104.0f, 796.0f, "identities.", 14.0f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawBox(Ctx, Cx + 172.0f, 785.0f, 164.0f, 22.0f, 6.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-        DrawText(Ctx, Cx + 254.0f, 796.0f, "EOS_LPT_AccountPortal", 12.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        DrawBox(Ctx, Cx, 719.0f, Cw, 271.0f, 26.0f, { 0.094f, 0.098f, 0.110f, 1.0f }, Ctx.Palette.Edge, 1.0f);
+        auto DrawMethodIcon = [&](float Ry, const char* G)
+        {
+            DrawBox(Ctx, Cx + 36.0f, Ry + 20.0f, 44.0f, 44.0f, 14.0f, { 1.0f, 1.0f, 1.0f, 0.06f });
+            DrawGlyph(Ctx, G, Cx + 58.0f, Ry + 42.0f, 18.0f, Ctx.Palette.Text2);
+            DrawGlyph(Ctx, "chevRight", Cx + Cw - 34.0f, Ry + 42.0f, 16.0f, Ctx.Palette.Text3);
+        };
+        DrawMethodIcon(722.0f, "globe");
+        DrawText(Ctx, Cx + 104.0f, 754.0f, "Epic Games account (web)", 19.0f, Ctx.Palette.Text, FontWeight::Medium);
+        DrawBox(Ctx, Cx + 362.0f, 743.0f, 108.0f, 22.0f, 11.0f, { 0.243f, 0.569f, 1.0f, 0.18f });
+        DrawText(Ctx, Cx + 416.0f, 754.0f, "Recommended", 11.5f, Ctx.Palette.Accent, FontWeight::SemiBold, TextAlign::Center);
+        DrawText(Ctx, Cx + 104.0f, 780.0f, "Sign in on the Epic Games web page. Supports email, Google, Apple, Steam, PlayStation, Xbox and Nintendo", 14.5f, Ctx.Palette.Text3, FontWeight::Regular);
+        DrawText(Ctx, Cx + 104.0f, 799.0f, "identities.", 14.5f, Ctx.Palette.Text3, FontWeight::Regular);
+        DrawBox(Ctx, Cx + 183.0f, 788.0f, 166.0f, 22.0f, 6.0f, { 1.0f, 1.0f, 1.0f, 0.07f });
+        DrawText(Ctx, Cx + 266.0f, 799.0f, "EOS_LCT_AccountPortal", 12.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
 
-        DrawRow(Ctx, Cx + 8.0f, 814.0f, Cw - 16.0f, 84.0f, "phone", "Sign in with your phone", "Shows a short code. Approve it at epicgames.com/activate on any phone or computer.", {}, true);
-        DrawBox(Ctx, Cx + 686.0f, 858.0f, 146.0f, 22.0f, 6.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-        DrawText(Ctx, Cx + 759.0f, 869.0f, "EOS_LPT_DeviceCode", 12.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        DrawMethodIcon(824.0f, "phone");
+        DrawText(Ctx, Cx + 104.0f, 854.0f, "Sign in with your phone", 19.0f, Ctx.Palette.Text, FontWeight::Medium);
+        DrawText(Ctx, Cx + 104.0f, 879.0f, "Shows a short code. Approve it at epicgames.com/activate on any phone or computer.", 14.5f, Ctx.Palette.Text3, FontWeight::Regular);
+        DrawBox(Ctx, Cx + 694.0f, 868.0f, 146.0f, 22.0f, 6.0f, { 1.0f, 1.0f, 1.0f, 0.07f });
+        DrawText(Ctx, Cx + 767.0f, 879.0f, "EOS_LCT_DeviceCode", 12.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
 
-        DrawRow(Ctx, Cx + 8.0f, 902.0f, Cw - 16.0f, 84.0f, "bag", "Epic Games Launcher", "Uses the one-time exchange code the launcher passes when it starts the game (AUTH_PASSWORD,", {}, true);
-        DrawBox(Ctx, Cx + 104.0f, 966.0f, 162.0f, 22.0f, 6.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-        DrawText(Ctx, Cx + 185.0f, 977.0f, "EOS_LPT_ExchangeCode", 12.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+        DrawMethodIcon(904.0f, "bag");
+        DrawText(Ctx, Cx + 104.0f, 931.0f, "Epic Games Launcher", 19.0f, Ctx.Palette.Text, FontWeight::Medium);
+        DrawText(Ctx, Cx + 104.0f, 958.0f, "Uses the one-time exchange code the launcher passes when it starts the game (-AUTH_PASSWORD).", 14.5f, Ctx.Palette.Text3, FontWeight::Regular);
+        DrawBox(Ctx, Cx + 106.0f, 965.0f, 171.0f, 22.0f, 6.0f, { 1.0f, 1.0f, 1.0f, 0.07f });
+        DrawText(Ctx, Cx + 191.5f, 976.0f, "EOS_LCT_ExchangeCode", 12.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
     }
     else if (Sec == SettingsSection::System)
     {
@@ -651,9 +659,6 @@ void EncodeAppMessaging(const UiContext& Ctx, const FrontierOsState& State)
 {
     DrawBox(Ctx, 0.0f, 56.0f, 1920.0f, 936.0f, 0.0f, Ctx.Palette.AppBg);
     EncodeAppBar(Ctx, "Messages", {}, true, 1005u);
-    DrawBox(Ctx, 868.0f, 11.0f, 184.0f, 34.0f, 17.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
-    DrawGlyph(Ctx, "mic", 894.0f, 28.0f, 15.0f, Ctx.Palette.Ok);
-    DrawText(Ctx, 912.0f, 28.0f, "Jonas Weber", 14.5f, Ctx.Palette.Text, FontWeight::Regular);
 
     DrawBox(Ctx, 1294.0f, 82.0f, 520.0f, 56.0f, 28.0f, Ctx.Palette.Surface, Ctx.Palette.Edge, 1.0f);
     DrawGlyph(Ctx, "search", 1326.0f, 110.0f, 18.0f, Ctx.Palette.Text3);
@@ -663,56 +668,62 @@ void EncodeAppMessaging(const UiContext& Ctx, const FrontierOsState& State)
     // Left threads column (x=28..468, y=168..968) matching ref_app_messaging.png
     DrawCard(Ctx, 28.0f, 168.0f, 440.0f, 800.0f);
     static constexpr std::string_view kChatTabs[2] = { "Chats · 4", "Contacts" };
-    DrawSegmented(Ctx, 42.0f, 185.0f, 310.0f, 56.0f, kChatTabs, 0u, 3401u);
+    DrawSegmented(Ctx, 42.0f, 184.0f, 412.0f, 52.0f, kChatTabs, 0u, 3401u);
     struct ThreadRow { const char* Init; const char* Name; const char* Preview; RgbaColor Col; };
-    const ThreadRow Rows[9] = {
-        { "!",  "Message requests", "From Jane and Jenna",                       { 0.34f, 0.36f, 0.42f, 1.0f } },
-        { "MC", "Miguel Cohen",     "You: Thanks! The pads are holding up great · 18m", { 0.38f, 0.46f, 0.94f, 1.0f } },
-        { "PC", "Pit Crew",         "Jordan: sent a photo · 19m",                { 0.20f, 0.72f, 0.52f, 1.0f } },
-        { "G7", "Garage 7",         "Tina: Up for dinner tonight after quali? · 20m", { 0.90f, 0.62f, 0.16f, 1.0f } },
-        { "SB", "Sunday Brunch",    "Jenna: So excited to see everyone! · 20m",  { 0.56f, 0.48f, 0.96f, 1.0f } },
-        { "MJ", "Madison Jones",    "What time was our meeting with Race Con... · 20m", { 0.22f, 0.68f, 0.90f, 1.0f } },
-        { "LN", "Lea Nor",          "Did Sarah ever reach out about the drift ev... · 20m", { 0.42f, 0.78f, 0.32f, 1.0f } },
-        { "JS", "Jordan Smith",     "Sent you my ghost lap, try to beat it · 20m", { 0.22f, 0.76f, 0.68f, 1.0f } },
-        { "JE", "Jared Ellis",      "First to do it · 20m",                    { 0.85f, 0.42f, 0.28f, 1.0f } },
+    const ThreadRow Rows[10] = {
+        { "!",  "Message requests", "From Jane and Jenna",                       { 0.30f, 0.32f, 0.38f, 1.0f } },
+        { "MC", "Miguel Cohen",     "You: Thanks! The pads are holding up great · 18m", { 0.24f, 0.27f, 0.44f, 1.0f } },
+        { "JS", "Pit Crew",         "Jordan: sent a photo · 19m",                { 0.24f, 0.39f, 0.44f, 1.0f } },
+        { "TA", "Garage 7",         "Tina: Up for dinner tonight after quali? · 20m", { 0.24f, 0.44f, 0.38f, 1.0f } },
+        { "JB", "Sunday Brunch",    "Jenna: So excited to see everyone! · 20m",  { 0.38f, 0.44f, 0.24f, 1.0f } },
+        { "MJ", "Madison Jones",    "What time was our meeting with Race Con... · 20m", { 0.24f, 0.44f, 0.33f, 1.0f } },
+        { "LN", "Lea Nor",          "Did Sarah ever reach out about the drift ev... · 20m", { 0.35f, 0.24f, 0.44f, 1.0f } },
+        { "JS", "Jordan Smith",     "Sent you my ghost lap, try to beat it · 20m", { 0.24f, 0.39f, 0.44f, 1.0f } },
+        { "JE", "Jared Ellis",      "First to do it · 20m",                    { 0.27f, 0.44f, 0.24f, 1.0f } },
+        { "LA", "Lina Asbra",       "See you at grid · 22m",                     { 0.38f, 0.44f, 0.58f, 1.0f } },
     };
-    for (uint32_t I = 0u; I < 9u; ++I)
+    Ctx.PushClip(28.0f, 248.0f, 440.0f, 718.0f);
+    for (uint32_t I = 0u; I < 10u; ++I)
     {
-        const float Cy = (I == 0u) ? 287.5f : (371.0f + static_cast<float>(I - 1u) * 76.0f);
+        const float Cy = (I == 0u) ? 294.5f : (370.5f + static_cast<float>(I - 1u) * 76.0f);
         const float Ry = Cy - 38.0f;
         const bool Sel = (I == 1u);
         if (Sel) DrawBox(Ctx, 40.0f, 333.0f, 416.0f, 76.0f, 18.0f, Ctx.Palette.Surface2, Ctx.Palette.Edge, 1.0f);
         if (I == 0u)
         {
-            DrawCircle(Ctx, 74.0f, Cy, 21.0f, { 0.14f, 0.15f, 0.18f, 1.0f });
-            DrawGlyph(Ctx, "user", 74.0f, Cy, 20.0f, Ctx.Palette.Text2);
-            DrawCircle(Ctx, 92.0f, Cy - 14.0f, 9.0f, Ctx.Palette.Bad);
-            DrawText(Ctx, 92.0f, Cy - 14.0f, "2", 11.0f, { 1, 1, 1, 1 }, FontWeight::SemiBold, TextAlign::Center);
+            DrawCircle(Ctx, 76.0f, Cy, 21.0f, { 0.14f, 0.15f, 0.18f, 1.0f });
+            DrawGlyph(Ctx, "user", 76.0f, Cy, 20.0f, Ctx.Palette.Text2);
+            DrawCircle(Ctx, 94.0f, Cy - 14.0f, 10.0f, Ctx.Palette.Bad);
+            DrawText(Ctx, 94.0f, Cy - 14.0f, "2", 11.5f, { 1, 1, 1, 1 }, FontWeight::SemiBold, TextAlign::Center);
         }
         else if (I >= 2u && I <= 4u)
         {
-            static constexpr const char* kGroupLead[3] = { "JO", "TA", "JP" };
-            static constexpr const char* kGroupTail[3] = { "OH", "MI", "SP" };
-            DrawCircle(Ctx, 65.0f, Cy - 10.0f, 16.0f, Rows[I].Col);
-            DrawText(Ctx, 65.0f, Cy - 10.0f, kGroupLead[I - 2u], 11.0f, { 1, 1, 1, 1 }, FontWeight::SemiBold, TextAlign::Center);
-            DrawCircle(Ctx, 82.0f, Cy + 8.0f, 16.0f, { 0.28f, 0.62f, 0.52f, 1.0f });
-            DrawText(Ctx, 82.0f, Cy + 8.0f, kGroupTail[I - 2u], 11.0f, { 1, 1, 1, 1 }, FontWeight::SemiBold, TextAlign::Center);
+            const char* SecondInit = (I == 2u) ? "OH" : ((I == 3u) ? "MJ" : "JP");
+            const RgbaColor SecondCol = (I == 2u) ? RgbaColor { 0.42f, 0.27f, 0.16f, 1.0f }
+                                      : (I == 3u) ? RgbaColor { 0.22f, 0.36f, 0.34f, 1.0f }
+                                                  : RgbaColor { 0.24f, 0.34f, 0.44f, 1.0f };
+            DrawCircle(Ctx, 67.0f, Cy - 10.0f, 16.0f, Rows[I].Col);
+            DrawText(Ctx, 67.0f, Cy - 10.0f, Rows[I].Init, 11.5f, { 1, 1, 1, 1 }, FontWeight::SemiBold, TextAlign::Center);
+            DrawCircle(Ctx, 84.0f, Cy + 8.0f, 16.0f, SecondCol);
+            DrawText(Ctx, 84.0f, Cy + 8.0f, SecondInit, 11.5f, { 1, 1, 1, 1 }, FontWeight::SemiBold, TextAlign::Center);
+            DrawCircle(Ctx, 95.0f, Cy + 18.0f, 6.0f, Ctx.Palette.Ok);
         }
         else
         {
-            DrawCircle(Ctx, 74.0f, Cy, 25.5f, Rows[I].Col);
-            DrawText(Ctx, 74.0f, Cy, Rows[I].Init, 14.5f, { 1, 1, 1, 1 }, FontWeight::SemiBold, TextAlign::Center);
-            if (I == 1u || I >= 5u) DrawCircle(Ctx, 92.0f, Cy + 18.0f, 6.5f, Ctx.Palette.Ok);
+            DrawCircle(Ctx, 76.0f, Cy, 25.0f, Rows[I].Col);
+            DrawText(Ctx, 76.0f, Cy, Rows[I].Init, 14.5f, { 1, 1, 1, 1 }, FontWeight::SemiBold, TextAlign::Center);
+            if (I == 1u || I >= 5u) DrawCircle(Ctx, 95.0f, Cy + 18.0f, 6.0f, Ctx.Palette.Ok);
         }
-        DrawText(Ctx, 108.0f, Cy - 10.0f, Rows[I].Name, 15.5f, Ctx.Palette.Text, FontWeight::Medium);
-        DrawText(Ctx, 108.0f, Cy + 11.0f, Rows[I].Preview, 12.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, 118.0f, Cy - 10.0f, Rows[I].Name, 16.5f, Ctx.Palette.Text, FontWeight::SemiBold);
+        DrawText(Ctx, 118.0f, Cy + 11.0f, Rows[I].Preview, 13.5f, Ctx.Palette.Text3, FontWeight::Regular);
         if (I == 2u || I == 8u)
         {
-            DrawCircle(Ctx, 434.0f, Cy, 9.5f, Ctx.Palette.Accent);
-            DrawText(Ctx, 434.0f, Cy, (I == 2u) ? "2" : "1", 11.0f, { 1, 1, 1, 1 }, FontWeight::Medium, TextAlign::Center);
+            DrawCircle(Ctx, 434.0f, Cy, 12.0f, Ctx.Palette.Accent);
+            DrawText(Ctx, 434.0f, Cy, (I == 2u) ? "2" : "1", 12.0f, { 1, 1, 1, 1 }, FontWeight::SemiBold, TextAlign::Center);
         }
         Ctx.AddHit(40.0f, Ry, 416.0f, 76.0f, 3410u, static_cast<int32_t>(I));
     }
+    Ctx.PopClip();
 
     // Center active chat thread (x=486..1458, y=168..968)
     DrawCard(Ctx, 486.0f, 168.0f, 972.0f, 800.0f);
@@ -731,12 +742,12 @@ void EncodeAppMessaging(const UiContext& Ctx, const FrontierOsState& State)
     DrawText(Ctx, 972.0f, 294.0f, "Today 14:12", 12.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
     DrawCircle(Ctx, 534.0f, 350.0f, 16.0f, { 0.34f, 0.38f, 0.56f, 1.0f });
     DrawText(Ctx, 534.0f, 350.0f, "MC", 11.0f, { 1, 1, 1, 1 }, FontWeight::SemiBold, TextAlign::Center);
-    DrawBox(Ctx, 562.0f, 326.0f, 344.0f, 47.0f, 22.0f, Ctx.Palette.Surface2);
-    DrawText(Ctx, 584.0f, 349.5f, "Hey! Was great seeing the new brake setup", 15.0f, Ctx.Palette.Text);
+    DrawBox(Ctx, 556.0f, 326.0f, 370.0f, 47.0f, 22.0f, Ctx.Palette.Surface2);
+    DrawText(Ctx, 580.0f, 349.5f, "Hey! Was great seeing the new brake setup", 15.0f, Ctx.Palette.Text);
     DrawText(Ctx, 574.0f, 385.0f, "14:12", 11.0f, Ctx.Palette.Text3, FontWeight::Light);
 
-    DrawBox(Ctx, 1129.0f, 406.0f, 314.0f, 46.0f, 22.0f, Ctx.Palette.Accent);
-    DrawText(Ctx, 1148.0f, 429.0f, "Thanks! The pads are holding up great", 14.5f, { 1, 1, 1, 1 });
+    DrawBox(Ctx, 1115.0f, 406.0f, 334.0f, 46.0f, 22.0f, Ctx.Palette.Accent);
+    DrawText(Ctx, 1138.0f, 429.0f, "Thanks! The pads are holding up great", 14.5f, { 1, 1, 1, 1 });
     DrawText(Ctx, 1428.0f, 466.0f, "Seen 14:22", 11.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Right);
 
     DrawBox(Ctx, 486.0f, 882.0f, 972.0f, 1.0f, 0.0f, Ctx.Palette.Line);
@@ -747,47 +758,47 @@ void EncodeAppMessaging(const UiContext& Ctx, const FrontierOsState& State)
     DrawGlyph(Ctx, "heart", 1346.0f, 923.0f, 18.0f, Ctx.Palette.Text3);
     DrawGlyph(Ctx, "send", 1412.0f, 923.0f, 20.0f, Ctx.Palette.Accent);
 
-    // Right inspector column (x=1474..1892, y=168..968) matching REF [1472..1491]
+    // Right inspector column (x=1474..1892, y=168..968) matching exact REF R elem y
     DrawCard(Ctx, 1474.0f, 168.0f, 418.0f, 800.0f);
-    DrawCircle(Ctx, 1683.0f, 244.5f, 48.0f, { 0.34f, 0.38f, 0.56f, 1.0f });
+    DrawCircle(Ctx, 1683.0f, 244.5f, 48.0f, { 0.24f, 0.27f, 0.44f, 1.0f });
     DrawCircle(Ctx, 1717.5f, 278.0f, 10.0f, Ctx.Palette.Ok);
     DrawText(Ctx, 1683.0f, 244.5f, "MC", 26.0f, { 1, 1, 1, 1 }, FontWeight::SemiBold, TextAlign::Center);
     DrawText(Ctx, 1683.0f, 322.0f, "Miguel Cohen", 20.0f, Ctx.Palette.Text, FontWeight::Medium, TextAlign::Center);
-    DrawText(Ctx, 1683.0f, 347.0f, "Active now", 13.0f, Ctx.Palette.Ok, FontWeight::Light, TextAlign::Center);
+    DrawText(Ctx, 1683.0f, 347.0f, "Active now", 13.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
     DrawText(Ctx, 1683.0f, 371.0f, "@mcohen · Pit engineer · Strada V12", 12.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
-    DrawButton(Ctx, 1574.0f, 404.0f, 112.0f, 36.0f, "Call", ButtonVariant::Tonal, "phone", true);
-    DrawButton(Ctx, 1694.0f, 404.0f, 112.0f, 36.0f, "Video", ButtonVariant::Tonal, "camera", true);
+    DrawButton(Ctx, 1580.0f, 399.0f, 99.0f, 45.0f, "Call", ButtonVariant::Tonal, "phone", true);
+    DrawButton(Ctx, 1689.0f, 399.0f, 115.0f, 45.0f, "Video", ButtonVariant::Tonal, "camera", true);
 
-    DrawBox(Ctx, 1492.0f, 460.0f, 380.0f, 245.0f, 16.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
-    DrawText(Ctx, 1508.0f, 484.0f, "Chat colour", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
+    DrawBox(Ctx, 1486.0f, 462.0f, 390.0f, 248.0f, 16.0f, Ctx.Palette.Inset, Ctx.Palette.Edge, 1.0f);
+    DrawText(Ctx, 1498.0f, 484.0f, "Chat colour", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
     static constexpr RgbaColor kChatCols[8] = {
-        { 0.24f, 0.57f, 1.00f, 1.0f }, { 0.56f, 0.32f, 0.96f, 1.0f }, { 0.96f, 0.28f, 0.56f, 1.0f }, { 0.96f, 0.32f, 0.24f, 1.0f },
-        { 0.96f, 0.62f, 0.16f, 1.0f }, { 0.20f, 0.78f, 0.48f, 1.0f }, { 0.12f, 0.75f, 0.72f, 1.0f }, { 0.68f, 0.70f, 0.76f, 1.0f },
+        { 0.24f, 0.57f, 1.00f, 1.0f }, { 0.20f, 0.82f, 0.50f, 1.0f }, { 0.96f, 0.26f, 0.34f, 1.0f }, { 0.98f, 0.82f, 0.24f, 1.0f },
+        { 0.64f, 0.54f, 0.96f, 1.0f }, { 0.12f, 0.78f, 0.72f, 1.0f }, { 0.92f, 0.42f, 0.70f, 1.0f }, { 0.78f, 0.80f, 0.84f, 1.0f },
     };
     for (uint32_t C = 0u; C < 8u; ++C)
     {
-        DrawCircle(Ctx, 1648.0f + static_cast<float>(C) * 28.0f, 484.0f, 10.5f, kChatCols[C], (C == 0u) ? Ctx.Palette.Text : RgbaColor { 0, 0, 0, 0 }, (C == 0u) ? 2.0f : 0.0f);
+        DrawCircle(Ctx, 1646.0f + static_cast<float>(C) * 28.0f, 484.0f, 10.5f, kChatCols[C], (C == 0u) ? Ctx.Palette.Text : RgbaColor { 0, 0, 0, 0 }, (C == 0u) ? 2.0f : 0.0f);
     }
 
-    DrawLine(Ctx, 1494.0f, 509.0f, 1860.0f, 509.0f, 1.0f, Ctx.Palette.Line);
-    DrawText(Ctx, 1498.0f, 538.0f, "Quick", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
-    DrawText(Ctx, 1498.0f, 556.0f, "reaction", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
+    DrawLine(Ctx, 1488.0f, 514.0f, 1874.0f, 514.0f, 1.0f, Ctx.Palette.Line);
+    DrawText(Ctx, 1498.0f, 547.0f, "Quick", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
+    DrawText(Ctx, 1498.0f, 567.0f, "reaction", 14.0f, Ctx.Palette.Text2, FontWeight::Light);
     static constexpr const char* kQuickGlyphs[6] = { "thumbUp", "heart", "smile", "check", "star", "flame" };
     for (uint32_t Q = 0u; Q < 6u; ++Q)
     {
         const float Qx = 1656.0f + static_cast<float>(Q) * 34.0f;
-        DrawGlyph(Ctx, kQuickGlyphs[Q], Qx, 534.0f, 16.0f, Ctx.Palette.Text);
+        DrawGlyph(Ctx, kQuickGlyphs[Q], Qx, 545.0f, 16.0f, Ctx.Palette.Text);
     }
-    DrawGlyph(Ctx, "bolt", 1792.0f, 566.0f, 16.0f, Ctx.Palette.Text);
-    DrawGlyph(Ctx, "trophy", 1826.0f, 566.0f, 16.0f, Ctx.Palette.Text);
-    DrawLine(Ctx, 1494.0f, 604.0f, 1860.0f, 604.0f, 1.0f, Ctx.Palette.Line);
+    DrawGlyph(Ctx, "bolt", 1792.0f, 576.0f, 16.0f, Ctx.Palette.Text);
+    DrawGlyph(Ctx, "trophy", 1826.0f, 576.0f, 16.0f, Ctx.Palette.Text);
+    DrawLine(Ctx, 1488.0f, 605.0f, 1874.0f, 605.0f, 1.0f, Ctx.Palette.Line);
     DrawText(Ctx, 1498.0f, 630.0f, "Mute notifications", 14.0f, Ctx.Palette.Text, FontWeight::Regular);
     DrawGlyph(Ctx, "bellOff", 1848.0f, 630.0f, 17.0f, Ctx.Palette.Text3);
-    DrawLine(Ctx, 1494.0f, 655.0f, 1860.0f, 655.0f, 1.0f, Ctx.Palette.Line);
-    DrawText(Ctx, 1498.0f, 680.0f, "Add to favourites", 14.0f, Ctx.Palette.Text, FontWeight::Regular);
-    DrawGlyph(Ctx, "star", 1848.0f, 680.0f, 17.0f, Ctx.Palette.Text3);
+    DrawLine(Ctx, 1488.0f, 656.0f, 1874.0f, 656.0f, 1.0f, Ctx.Palette.Line);
+    DrawText(Ctx, 1498.0f, 681.0f, "Add to favourites", 14.0f, Ctx.Palette.Text, FontWeight::Regular);
+    DrawGlyph(Ctx, "star", 1848.0f, 681.0f, 17.0f, Ctx.Palette.Text3);
 
-    DrawText(Ctx, 1494.0f, 732.0f, "Shared photos · 0", 13.5f, Ctx.Palette.Text3, FontWeight::Light);
+    DrawText(Ctx, 1494.0f, 736.0f, "Shared photos · 0", 13.5f, Ctx.Palette.Text3, FontWeight::Light);
     DrawText(Ctx, 1494.0f, 770.0f, "No photos yet — share one with the photo button.", 12.0f, Ctx.Palette.Text3, FontWeight::Light);
     DrawText(Ctx, 1494.0f, 928.0f, "Block Miguel", 14.0f, Ctx.Palette.Bad, FontWeight::Regular);
     DrawText(Ctx, 1860.0f, 928.0f, "Delete chat", 14.0f, Ctx.Palette.Bad, FontWeight::Regular, TextAlign::Right);
@@ -857,8 +868,12 @@ void EncodeAppOnline(const UiContext& Ctx, const FrontierOsState&)
     DrawBox(Ctx, 0.0f, 56.0f, 1920.0f, 936.0f, 0.0f, { 0.047f, 0.051f, 0.063f, 1.0f });
     // Browser-chrome Connect page matching online.css (.ob-tabs h=54 -> y=56..110, .ob-bar h=72 -> y=110..182)
     DrawBox(Ctx, 0.0f, 56.0f, 1920.0f, 54.0f, 0.0f, { 0.059f, 0.063f, 0.075f, 1.0f });
-    DrawBox(Ctx, 18.0f, 64.0f, 300.0f, 46.0f, 14.0f, { 0.090f, 0.094f, 0.110f, 1.0f });
-    DrawText(Ctx, 58.0f, 87.0f, "New tab", 17.0f, Ctx.Palette.Text, FontWeight::Regular);
+    DrawBox(Ctx, 18.0f, 64.0f, 300.0f, 46.0f, 12.0f, { 0.090f, 0.094f, 0.110f, 1.0f });
+    DrawCircle(Ctx, 42.0f, 87.0f, 10.0f, { 0.36f, 0.45f, 1.0f, 1.0f });
+    DrawArc(Ctx, 42.5f, 87.0f, 5.0f, 45.0f, 315.0f, 2.5f, { 1, 1, 1, 1 });
+    DrawText(Ctx, 62.0f, 87.0f, "New tab", 14.0f, Ctx.Palette.Text, FontWeight::Regular);
+    DrawText(Ctx, 294.0f, 87.0f, "×", 17.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+    DrawText(Ctx, 342.0f, 87.0f, "+", 19.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
 
     DrawBox(Ctx, 0.0f, 110.0f, 1920.0f, 72.0f, 0.0f, { 0.090f, 0.094f, 0.110f, 1.0f });
     DrawGlyph(Ctx, "back", 44.0f, 146.0f, 22.0f, Ctx.Palette.Text3);
@@ -866,18 +881,19 @@ void EncodeAppOnline(const UiContext& Ctx, const FrontierOsState&)
     DrawGlyph(Ctx, "refresh", 164.0f, 146.0f, 20.0f, Ctx.Palette.Text2);
     DrawBox(Ctx, 206.0f, 120.0f, 1518.0f, 52.0f, 26.0f, { 0.051f, 0.055f, 0.067f, 1.0f }, Ctx.Palette.Edge, 1.0f);
     DrawGlyph(Ctx, "globe", 232.0f, 146.0f, 16.0f, Ctx.Palette.Ok);
-    DrawText(Ctx, 256.0f, 146.0f, "frontier://connect", 18.0f, Ctx.Palette.Text, FontWeight::Regular);
-    DrawText(Ctx, 1892.0f, 146.0f, "Not connected", 16.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Right);
+    DrawText(Ctx, 256.0f, 146.0f, "frontier://connect", 16.0f, Ctx.Palette.Text, FontWeight::Regular);
+    DrawGlyph(Ctx, "connectionOff", 1762.0f, 146.0f, 16.0f, Ctx.Palette.Text3);
+    DrawText(Ctx, 1892.0f, 146.0f, "Not connected", 14.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Right);
 
     DrawBox(Ctx, 288.0f, 240.0f, 84.0f, 84.0f, 26.0f, { 0.36f, 0.45f, 1.0f, 1.0f });
-    DrawArc(Ctx, 332.0f, 282.0f, 22.0f, 45.0f, 315.0f, 9.0f, { 1, 1, 1, 1 });
-    DrawCircle(Ctx, 350.0f, 282.0f, 6.5f, { 1, 1, 1, 1 });
-    DrawText(Ctx, 398.0f, 267.0f, "Connect", 46.0f, Ctx.Palette.Text, FontWeight::Bold);
-    DrawText(Ctx, 398.0f, 314.0f, "Choose a server to sign in to. Once you are in, find a lobby or start your own.", 20.0f, Ctx.Palette.Text2, FontWeight::Light);
+    DrawArc(Ctx, 330.0f, 282.0f, 14.5f, 45.0f, 315.0f, 5.5f, { 1, 1, 1, 1 });
+    DrawCircle(Ctx, 343.0f, 282.0f, 4.5f, { 1, 1, 1, 1 });
+    DrawText(Ctx, 398.0f, 266.0f, "Connect", 47.0f, Ctx.Palette.Text, FontWeight::Bold);
+    DrawText(Ctx, 398.0f, 312.5f, "Choose a server to sign in to. Once you are in, find a lobby or start your own.", 20.5f, Ctx.Palette.Text2, FontWeight::Regular);
 
     struct ProviderCard { const char* Tag; const char* Title1; const char* Title2; const char* Host1; const char* Host2; const char* B1; const char* B2; const char* B3; const char* B4; const char* Ping; RgbaColor Col; };
     const ProviderCard Cards[4] = {
-        { "E",   "Epic Online",  "Services",  "api.epicgames.dev",        nullptr,    "Epic Account + Connect", "Lobbies & sessions",      "Friends & presence",    "Voice (RTC)",        "Africa South · 21 ms", { 0.92f, 0.93f, 0.96f, 1.0f } },
+        { "E",   "Epic Online",  "Services",  "api.epicgames.dev",        nullptr,    "Epic Account + Connect", "Lobbies & sessions",      "Friends & presence",    "Voice (RTC)",        "Africa South · 21 ms", { 0.98f, 0.98f, 0.99f, 1.0f } },
         { "P",   "Photon Cloud", nullptr,     "ns.photonengine.io",       nullptr,    "Realtime / Fusion rooms","Best-region ping",        "Custom authentication", "Room properties",    "South Africa · 19 ms", { 0.14f, 0.72f, 0.96f, 1.0f } },
         { "aws", "Amazon GameLift", nullptr,  "gamelift.af-south-",       "1.amazonaws.com", "Cognito sign-in", "Dedicated fleets",        "FlexMatch matchmaking", "Player sessions",    "Cape Town · 22 ms",    { 0.96f, 0.64f, 0.12f, 1.0f } },
         { "S",   "Dedicated server", nullptr, "play.frontier.local:7777", nullptr,    "Your own server",        "Token auth",              "LAN or internet",       "Full control",       "Africa South · 21 ms", { 0.46f, 0.36f, 0.96f, 1.0f } },
@@ -886,32 +902,33 @@ void EncodeAppOnline(const UiContext& Ctx, const FrontierOsState&)
     {
         const float Cx = 288.0f + static_cast<float>(I) * 341.5f;
         const bool TwoLineTitle = (Cards[I].Title2 != nullptr);
-        const float IconY = TwoLineTitle ? 390.0f : 384.0f;
-        const float BulletY0 = (I == 0u) ? 487.0f : ((I == 2u) ? 475.0f : 467.0f);
+        const float IconY = TwoLineTitle ? 388.0f : 382.0f;
+        const float BulletY0 = (I == 0u) ? 489.0f : ((I == 2u) ? 480.0f : 467.0f);
         DrawBox(Ctx, Cx, 355.0f, 319.5f, 301.0f, 26.0f, { 0.082f, 0.086f, 0.102f, 1.0f }, Ctx.Palette.Edge, 1.0f);
         DrawBox(Ctx, Cx + 26.0f, IconY, 56.0f, 56.0f, 16.0f, Cards[I].Col);
         DrawText(Ctx, Cx + 54.0f, IconY + 28.0f, Cards[I].Tag, (I == 2u) ? 18.0f : 28.0f, (I == 0u || I == 2u) ? RgbaColor { 0.07f, 0.08f, 0.09f, 1.0f } : RgbaColor { 1, 1, 1, 1 }, FontWeight::Bold, TextAlign::Center);
-        DrawText(Ctx, Cx + 98.0f, IconY + 8.0f, Cards[I].Title1, (I == 0u) ? 22.0f : 23.0f, Ctx.Palette.Text, FontWeight::Bold);
-        float HostY = IconY + 34.0f;
+        DrawText(Ctx, Cx + 98.0f, IconY + (TwoLineTitle ? 12.0f : 18.0f), Cards[I].Title1, (I == 0u) ? 23.5f : 23.0f, Ctx.Palette.Text, FontWeight::Bold);
+        float HostY = IconY + 42.0f;
         if (TwoLineTitle)
         {
-            DrawText(Ctx, Cx + 98.0f, IconY + 33.0f, Cards[I].Title2, 22.0f, Ctx.Palette.Text, FontWeight::Bold);
-            HostY = IconY + 55.0f;
+            DrawText(Ctx, Cx + 98.0f, IconY + 37.0f, Cards[I].Title2, 23.5f, Ctx.Palette.Text, FontWeight::Bold);
+            HostY = IconY + 59.0f;
         }
-        DrawText(Ctx, Cx + 98.0f, HostY, Cards[I].Host1, 13.0f, Ctx.Palette.Text3, FontWeight::Light);
-        if (Cards[I].Host2 != nullptr) DrawText(Ctx, Cx + 98.0f, HostY + 15.0f, Cards[I].Host2, 13.0f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawText(Ctx, Cx + 98.0f, HostY, Cards[I].Host1, 13.5f, Ctx.Palette.Text3, FontWeight::Regular);
+        if (Cards[I].Host2 != nullptr) DrawText(Ctx, Cx + 98.0f, HostY + 15.0f, Cards[I].Host2, 13.5f, Ctx.Palette.Text3, FontWeight::Regular);
         const char* Bs[4] = { Cards[I].B1, Cards[I].B2, Cards[I].B3, Cards[I].B4 };
         for (uint32_t B = 0u; B < 4u; ++B)
         {
             const float By = BulletY0 + static_cast<float>(B) * 31.0f;
-            DrawGlyph(Ctx, "check", Cx + 34.0f, By, 16.0f, Cards[I].Col);
-            DrawText(Ctx, Cx + 56.0f, By, Bs[B], 17.0f, Ctx.Palette.Text2, FontWeight::Light);
+            DrawGlyph(Ctx, "check", Cx + 33.0f, By, 17.5f, Cards[I].Col);
+            DrawText(Ctx, Cx + 53.0f, By, Bs[B], 17.5f, Ctx.Palette.Text2, FontWeight::Regular);
         }
-        DrawText(Ctx, Cx + 26.0f, 619.0f, Cards[I].Ping, 15.0f, Ctx.Palette.Text3, FontWeight::Light);
-        DrawText(Ctx, Cx + 293.5f, 619.0f, "Sign in ›", 17.0f, Ctx.Palette.Text, FontWeight::SemiBold, TextAlign::Right);
+        DrawGlyph(Ctx, "signal", Cx + 31.0f, 620.0f, 14.5f, Ctx.Palette.Text3);
+        DrawText(Ctx, Cx + 46.0f, 620.0f, Cards[I].Ping, 15.5f, Ctx.Palette.Text3, FontWeight::Regular);
+        DrawText(Ctx, Cx + 293.5f, 620.0f, "Sign in ›", 17.5f, Ctx.Palette.Text, FontWeight::SemiBold, TextAlign::Right);
     }
-    DrawGlyph(Ctx, "user", 296.0f, 698.0f, 16.0f, Ctx.Palette.Text3);
-    DrawText(Ctx, 314.0f, 698.0f, "Playing offline as Nomad · signing in to a server creates your online profile", 17.0f, Ctx.Palette.Text2, FontWeight::Light);
+    DrawGlyph(Ctx, "user", 296.0f, 698.0f, 16.5f, Ctx.Palette.Text3);
+    DrawText(Ctx, 314.0f, 698.0f, "Playing offline as Nomad · signing in to a server creates your online profile", 17.5f, Ctx.Palette.Text2, FontWeight::Regular);
 }
 
 void EncodeAppFinance(const UiContext& Ctx, const FrontierOsState& State)

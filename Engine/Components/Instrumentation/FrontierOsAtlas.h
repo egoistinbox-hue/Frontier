@@ -29,7 +29,7 @@ class FrontierOsAtlas
 {
 public:
     static constexpr uint32_t AtlasWidthPx       = 2048u;
-    static constexpr uint32_t AtlasHeightPx      = 3584u;
+    static constexpr uint32_t AtlasHeightPx      = 4096u;
     static constexpr uint32_t ViewportSlotX      = 1024u;
     static constexpr uint32_t ViewportSlotY      = 1024u;
     static constexpr uint32_t ViewportSlotWidth  = 960u;
@@ -53,7 +53,10 @@ public:
     [[nodiscard]] AtlasUvRect QueryClusterThumbUv(uint32_t Idx) const noexcept;   // 0..4
     [[nodiscard]] AtlasUvRect QueryGalleryThumbUv(uint32_t Idx) const noexcept;   // 0..7
     [[nodiscard]] AtlasUvRect QueryStoreGameUv(uint32_t Idx) const noexcept;      // 0=neondrift,1=lanerush,2=breaker,3=tiles2048
-    [[nodiscard]] AtlasUvRect QueryStoreHeroUv() const noexcept;                  // 1024x420 crisp Neon Drift hero banner
+    [[nodiscard]] AtlasUvRect QueryStoreHeroUv() const noexcept;                  // 1024x338 crisp Neon Drift right hero
+    [[nodiscard]] AtlasUvRect QueryStoreHeroLeftBlurUv() const noexcept;          // 256x164 blurred left hero backdrop
+    [[nodiscard]] AtlasUvRect QueryStoreMagCoverUv(uint32_t Idx) const noexcept;  // 0..5 crisp 288x324 magazine covers
+    [[nodiscard]] AtlasUvRect QueryCockpitHexBezelUv() const noexcept;            // 320x475 3D hexagonal bezel
     [[nodiscard]] AtlasUvRect QuerySceneThumbUv(uint32_t Idx) const noexcept;     // 0..7
     [[nodiscard]] AtlasUvRect QueryFeatureIconUv(uint32_t Idx) const noexcept;    // 0=energy,1=exchange,2=store
 
@@ -64,6 +67,7 @@ public:
 private:
     static std::filesystem::path LocateFrontierContentRoot(const std::filesystem::path& RepositoryRoot);
     void BlitPngScaled(const std::filesystem::path& Path, uint32_t DstX, uint32_t DstY, uint32_t DstW, uint32_t DstH) noexcept;
+    void BlitPngCropScaled(const std::filesystem::path& Path, float SrcU0, float SrcV0, float SrcU1, float SrcV1, uint32_t DstX, uint32_t DstY, uint32_t DstW, uint32_t DstH) noexcept;
     void BlitPngDirect(const std::filesystem::path& Path, uint32_t DstX, uint32_t DstY, uint32_t MaxW, uint32_t MaxH) noexcept;
 
     std::vector<uint8_t> AtlasRgba8_ {};

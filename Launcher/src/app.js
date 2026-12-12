@@ -1,15 +1,16 @@
-const STORAGE_KEY = 'frontier_launcher_state_v1';
+const STORAGE_KEY = 'frontier_launcher_spatial_v2';
 
 const defaultState = {
   selectedGameId: 'autospace',
   workerUrl: '',
-  installDir: 'C:\\FrontierGames',
+  drawerOpen: false,
+  drawerTab: 'updates',
+  telemetryTab: 'status',
   manifest: null,
   session: {
     signedIn: false,
     canonicalAccountId: '',
     displayName: 'Nomad',
-    primaryProvider: '',
     googleLinked: false,
     epicLinked: false,
     xsollaUid: '',
@@ -24,9 +25,8 @@ const defaultState = {
     purchasedSkus: ['cluster_graphite'],
     profileRevision: 1,
   },
-  logs: [
-    '[launcher] Frontier Launcher initialized.',
-    '[launcher] Single Sign-On cache ready — sign in once to share credentials across AutoSpace & future Battlezone.',
+  events: [
+    { tag: 'SYSTEM', title: 'Spatial Launcher Ready', detail: 'Sign in once via Accounts to reuse your canonical session across all titles.' },
   ],
 };
 
@@ -58,289 +58,360 @@ function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
-function appendLog(line) {
-  const stamp = new Date().toISOString().slice(11, 19);
-  state.logs.push(`[${stamp}] ${line}`);
-  if (state.logs.length > 40) state.logs.shift();
+function pushEvent(tag, title, detail) {
+  state.events.unshift({ tag, title, detail });
+  if (state.events.length > 16) state.events.pop();
   saveState();
-  renderConsole();
 }
 
-async function loadManifest() {
+async function fetchManifest() {
   const custom = state.workerUrl.trim().replace(/\/+$/, '');
-  const targetUrl = custom ? `${custom}/manifest.json` : './manifest.sample.json';
+  const url = custom ? `${custom}/manifest.json` : './manifest.sample.json';
   try {
-    const resp = await fetch(targetUrl);
+    const resp = await fetch(url);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     state.manifest = await resp.json();
-    document.getElementById('cloudStatusText').textContent = custom
-      ? `Cloudflare Manifest: v${state.manifest.latestVersion}`
-      : `Manifest: Sample (v${state.manifest.latestVersion})`;
-    appendLog(`Loaded manifest from ${targetUrl} (${state.manifest.games.length} titles).`);
+    document.getElementById('topVersionChip').textContent = `v${state.manifest.latestVersion} · ${custom ? 'Worker Live' : 'R2 Synced'}`;
+    document.getElementById('statusCloud').textContent = custom ? 'Worker Connected' : 'Sample Mode';
     saveState();
     renderAll();
   } catch (err) {
-    document.getElementById('cloudStatusText').textContent = 'Manifest Error (using sample)';
-    appendLog(`Manifest fetch failed (${err.message}); falling back to local sample.`);
+    pushEvent('CLOUD', 'Manifest Fallback', `Could not reach ${url} (${err.message}); using local sample.`);
+    renderAll();
   }
 }
 
+function getGames() {
+  return state.manifest?.games || [
+    {
+      id: 'autospace',
+      title: 'AutoSpace',
+      subtitle: 'Automotive Studio & Telemetry',
+      tagline: 'Surfel GI studio, FrontierOS tablet cockpit, and Photon live sessions.',
+      version: '0.1.0',
+      readinessScore: 98,
+      status: 'playable',
+      executable: 'AutoSpaceLaunch',
+      saveFile: 'AutoSpace.UserProfile',
+      photonRegion: 'EU · 19ms',
+      image: 'assets/autospace-portal.png',
+      patchNotes: [],
+    },
+  ];
+}
+
 function selectedGame() {
-  const games = state.manifest?.games || [];
-  return games.find((g) => g.id === state.selectedGameId) || games[0] || {
-    id: 'autospace',
-    title: 'AutoSpace',
-    badge: 'FEATURED',
-    tagline: 'Automotive Studio · Surfel GI & FrontierOS',
-    version: '0.1.0-alpha',
-    status: 'playable',
-    executable: 'AutoSpaceLaunch',
-    saveFile: 'AutoSpace.UserProfile',
-    photonRegion: 'eu',
-    r2Artifact: 'autospace/AutoSpace-latest.zip',
-    patchNotes: [],
-  };
+  const games = getGames();
+  return games.find((g) => g.id === state.selectedGameId) || games[0];
 }
 
 function buildHandoffArgs(game) {
   const s = state.session;
-  const handoffPath = `${state.installDir}\\Shared\\FrontierSession.handoff`;
   if (!s.signedIn) {
     return [
-      `${game.executable}`,
+      game.executable,
       `-FRONTIER_GAME_ID=${game.id}`,
-      `-FRONTIER_PROFILE_PATH=${state.installDir}\\Shared\\${game.saveFile}`,
-      '# Sign in once in Launcher to inject -FRONTIER_CANONICAL_ACCOUNT & -FRONTIER_HANDOFF_FILE',
+      `-FRONTIER_PROFILE_PATH=Saved/Profiles/${game.saveFile}`,
+      '# Sign in once in Accounts to inject -FRONTIER_HANDOFF_FILE',
     ].join('\n');
   }
-  const args = [
-    `${game.executable}`,
+  const lines = [
+    game.executable,
     `-FRONTIER_GAME_ID=${game.id}`,
     `-FRONTIER_CANONICAL_ACCOUNT=${s.canonicalAccountId}`,
     `-FRONTIER_DISPLAY_NAME=${s.displayName}`,
-    `-FRONTIER_PROFILE_PATH=${state.installDir}\\Shared\\${game.saveFile}`,
-    `-FRONTIER_HANDOFF_FILE=${handoffPath}`,
+    `-FRONTIER_PROFILE_PATH=Saved/Profiles/${game.saveFile}`,
+    `-FRONTIER_HANDOFF_FILE=Saved/FrontierSession.handoff`,
   ];
-  if (state.workerUrl.trim()) {
-    args.push(`-FRONTIER_CLOUD_GATEWAY=${state.workerUrl.trim()}`);
-  }
   if (s.epicLinked) {
-    args.push('-AUTH_TYPE=exchangecode', `-AUTH_PASSWORD=<eos_exchange_code_for_${s.epicPuid}>`);
+    lines.push('-AUTH_TYPE=exchangecode', `-AUTH_PASSWORD=<eos_code_${s.epicPuid}>`);
   }
   if (s.googleLinked) {
-    args.push(`-FRONTIER_XSOLLA_UID=${s.xsollaUid}`, `-FRONTIER_XSOLLA_JWT=${s.mockJwt.slice(0, 32)}...`);
+    lines.push(`-FRONTIER_XSOLLA_UID=${s.xsollaUid}`);
   }
-  return args.join('\n');
+  return lines.join('\n');
 }
 
-function signInProvider(provider, linkOnly = false) {
+function switchView(view) {
+  document.querySelectorAll('.pill-tab').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  document.querySelectorAll('.stage-view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
+}
+
+function signIn(provider, linkOnly = false) {
   const s = state.session;
   if (linkOnly && !s.signedIn) {
-    appendLog('Sign in with one provider first before linking a second identity.');
+    pushEvent('AUTH', 'Sign In First', 'Authenticate with one provider before linking a second.');
+    renderDrawer();
     return;
   }
-  const hadGoogle = s.googleLinked;
-  const hadEpic = s.epicLinked;
   s.signedIn = true;
-  if (!s.canonicalAccountId) {
-    s.canonicalAccountId = 'acct_frontier_91f0a2';
-  }
+  if (!s.canonicalAccountId) s.canonicalAccountId = 'acct_frontier_91f0a2';
   if (provider === 'google') {
     s.googleLinked = true;
     s.xsollaUid = s.xsollaUid || 'xsolla_google_8821';
-    if (!s.primaryProvider) s.primaryProvider = 'xsolla_google';
-    s.displayName = 'NomadGoogle';
+    if (!s.epicLinked) s.displayName = 'NomadGoogle';
   } else {
     s.epicLinked = true;
     s.epicPuid = s.epicPuid || 'puid_eos_4410';
-    if (!s.primaryProvider) s.primaryProvider = 'epic_portal';
-    if (!hadGoogle) s.displayName = 'NomadEpic';
+    if (!s.googleLinked) s.displayName = 'NomadEpic';
   }
-  s.mockJwt = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhY2N0X2Zyb250aWVyIn0.launcher_sso_token';
-
-  if (linkOnly) {
-    appendLog(
-      `Linked ${provider.toUpperCase()} -> canonical ${s.canonicalAccountId} (Google=${s.googleLinked}, Epic=${s.epicLinked}). Zero duplicate accounts created.`,
-    );
-  } else if ((hadGoogle && provider === 'epic') || (hadEpic && provider === 'google')) {
-    appendLog(`Signed in via ${provider.toUpperCase()} — resolved to SAME canonical ${s.canonicalAccountId}.`);
-  } else {
-    appendLog(`Launcher SSO authenticated via ${provider.toUpperCase()} as ${s.canonicalAccountId}.`);
-  }
+  s.mockJwt = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhY2N0X2Zyb250aWVyIn0.sso_sig';
+  pushEvent(
+    linkOnly ? 'LINKED' : 'SSO',
+    linkOnly ? `Linked ${provider.toUpperCase()}` : `Signed in via ${provider.toUpperCase()}`,
+    `Canonical ${s.canonicalAccountId} active across AutoSpace & future Battlezone.`,
+  );
   saveState();
   renderAll();
 }
 
-function signOutAll() {
+function signOut() {
   state.session = structuredClone(defaultState.session);
-  appendLog('Signed out of Launcher SSO. Next game launch will prompt for login.');
+  pushEvent('SSO', 'Signed Out', 'Shared launcher credentials cleared across all titles.');
   saveState();
   renderAll();
 }
 
-function simulateProgress(label, doneText) {
-  const wrap = document.getElementById('patchProgressWrap');
-  const lbl = document.getElementById('patchProgressLabel');
-  const pct = document.getElementById('patchProgressPct');
-  const fill = document.getElementById('patchProgressFill');
-  wrap.classList.remove('hidden');
-  let p = 0;
-  lbl.textContent = label;
-  const timer = setInterval(() => {
-    p += 20;
-    pct.textContent = `${p}%`;
-    fill.style.width = `${p}%`;
-    if (p >= 100) {
-      clearInterval(timer);
-      lbl.textContent = doneText;
-      appendLog(doneText);
-    }
-  }, 140);
-}
-
-function switchView(viewId) {
-  document.querySelectorAll('.nav-item').forEach((el) => {
-    el.classList.toggle('active', el.dataset.view === viewId);
-  });
-  document.querySelectorAll('.view').forEach((el) => {
-    el.classList.toggle('active', el.id === `view-${viewId}`);
-  });
-}
-
-function renderConsole() {
-  document.getElementById('launchConsole').textContent = state.logs.join('\n');
-}
-
-function renderAll() {
-  const s = state.session;
-  const game = selectedGame();
-  const games = state.manifest?.games || [game];
-
-  // Header account chip
-  document.getElementById('headerUserName').textContent = s.signedIn ? s.displayName : 'Sign In';
-  const linkedList = [];
-  if (s.googleLinked) linkedList.push('Google');
-  if (s.epicLinked) linkedList.push('Epic');
-  document.getElementById('headerProviders').textContent = s.signedIn
-    ? `${linkedList.join(' + ')} · ${s.canonicalAccountId.slice(0, 14)}…`
-    : 'Not authenticated';
-  document.getElementById('headerAvatar').textContent = s.signedIn ? s.displayName[0].toUpperCase() : '?';
-
-  // Sidebar games
-  document.getElementById('gameCountBadge').textContent = String(games.length);
-  const rail = document.getElementById('sidebarGameList');
-  rail.innerHTML = '';
-  for (const g of games) {
+function renderPortalArc(games, activeGame) {
+  const arc = document.getElementById('portalArc');
+  arc.innerHTML = '';
+  games.forEach((g) => {
     const btn = document.createElement('button');
-    btn.className = `game-rail-btn ${g.id === game.id ? 'active' : ''}`;
+    btn.className = `portal-blade ${g.id === activeGame.id ? 'active' : ''}`;
     btn.innerHTML = `
-      <span class="game-rail-icon ${g.status === 'coming_soon' ? 'planned' : ''}">${g.title[0]}</span>
-      <span class="game-rail-meta">
+      <img src="${g.image}" alt="${g.title}" />
+      <div>
         <strong>${g.title}</strong>
         <small>${g.status === 'playable' ? 'Installed · Ready' : 'Planned · Shared SSO'}</small>
-      </span>
+      </div>
     `;
     btn.onclick = () => {
       state.selectedGameId = g.id;
       saveState();
       renderAll();
-      switchView('library');
     };
-    rail.appendChild(btn);
-  }
+    arc.appendChild(btn);
+  });
 
-  // Hero card
-  document.getElementById('heroBadge').textContent = game.badge || 'FRONTIER TITLE';
-  document.getElementById('heroTitle').textContent = game.title;
-  document.getElementById('heroTagline').textContent = game.tagline;
-  document.getElementById('heroVersion').textContent = game.version;
-  document.getElementById('heroSaveFile').textContent = game.saveFile;
-  document.getElementById('heroAuthMode').textContent = s.signedIn
-    ? `SSO Ready (${linkedList.join(' + ')})`
-    : 'Offline / Sign in';
-  document.getElementById('photonChip').textContent = `Photon: ${(game.photonRegion || 'eu').toUpperCase()}`;
-  document.getElementById('previewTitleOverlay').textContent = game.title.toUpperCase();
-  document.getElementById('previewSubOverlay').textContent = game.status === 'playable'
-    ? 'FrontierOS Tablet HMI + EOS Lobbies'
-    : 'Queued on Frontier Engine · Shared Account & Wallet';
-  document.getElementById('previewAccountCode').textContent = s.signedIn ? s.canonicalAccountId : 'offline-guest';
-  document.getElementById('previewCredits').textContent = `${s.wallet.credits.toLocaleString()} CR`;
-  document.getElementById('r2ArtifactText').textContent = game.r2Artifact ? `R2: ${game.r2Artifact}` : 'R2: Planned build';
-
-  const launchBtn = document.getElementById('launchBtn');
-  launchBtn.textContent = game.status === 'playable' ? `▶ Play ${game.title}` : `◷ ${game.title} (Coming Soon)`;
-  launchBtn.disabled = game.status !== 'playable';
-
-  const patchUl = document.getElementById('patchNotesList');
-  patchUl.innerHTML = '';
-  for (const note of game.patchNotes || []) {
-    const li = document.createElement('li');
-    li.textContent = note;
-    patchUl.appendChild(li);
-  }
-
-  // Account view
-  document.getElementById('canonicalIdBadge').textContent = s.signedIn ? s.canonicalAccountId : 'Not signed in';
-  document.getElementById('linkedSummaryBox').innerHTML = s.signedIn
-    ? `<strong>Active Canonical Account:</strong> <code>${s.canonicalAccountId}</code> · <strong>Google (Xsolla):</strong> ${s.googleLinked ? 'Linked (' + s.xsollaUid + ')' : 'Not linked'} · <strong>Epic EOS:</strong> ${s.epicLinked ? 'Linked (' + s.epicPuid + ')' : 'Not linked'} · <strong>.UserProfile rev ${s.profileRevision}</strong>`
-    : 'Not signed in yet. Sign in with Google (Xsolla) or Epic above — once authenticated, every game launched here reuses the same session.';
-
-  // Wallet view
-  document.getElementById('walletCredits').textContent = `${s.wallet.credits.toLocaleString()} CR`;
-  document.getElementById('walletEpiccoin').textContent = `${s.wallet.epiccoin.toLocaleString()} EC`;
-  document.getElementById('walletPigment').textContent = `${s.wallet.pigment.toLocaleString()} PG`;
-  document.getElementById('walletVoltcoin').textContent = `${s.wallet.voltcoin.toFixed(1)} VC`;
-  const skuList = document.getElementById('skuList');
-  skuList.innerHTML = '';
-  for (const sku of s.purchasedSkus) {
-    const tag = document.createElement('span');
-    tag.className = 'sku-tag';
-    tag.textContent = sku;
-    skuList.appendChild(tag);
-  }
-
-  // Cloud & Handoff view
-  document.getElementById('workerUrlInput').value = state.workerUrl;
-  document.getElementById('installDirInput').value = state.installDir;
-  document.getElementById('handoffPreview').textContent = buildHandoffArgs(game);
-
-  renderConsole();
+  const addSlot = document.createElement('button');
+  addSlot.className = 'portal-blade';
+  addSlot.innerHTML = `
+    <div>
+      <strong>+ Add Title</strong>
+      <small>manifest.json slot</small>
+    </div>
+  `;
+  addSlot.onclick = () => {
+    state.drawerOpen = true;
+    state.drawerTab = 'roadmap';
+    renderDrawer();
+    document.getElementById('slideDrawer').classList.add('open');
+  };
+  arc.appendChild(addSlot);
 }
 
-// Event Wiring
-document.querySelectorAll('.nav-item').forEach((btn) => {
-  btn.addEventListener('click', () => switchView(btn.dataset.view));
-});
-document.getElementById('openAuthBtn').addEventListener('click', () => switchView('account'));
-document.getElementById('loginGoogleBtn').addEventListener('click', () => signInProvider('google', false));
-document.getElementById('linkGoogleBtn').addEventListener('click', () => signInProvider('google', true));
-document.getElementById('loginEpicBtn').addEventListener('click', () => signInProvider('epic', false));
-document.getElementById('linkEpicBtn').addEventListener('click', () => signInProvider('epic', true));
-document.getElementById('signOutBtn').addEventListener('click', signOutAll);
+function renderDrawer() {
+  const drawer = document.getElementById('slideDrawer');
+  drawer.classList.toggle('open', state.drawerOpen);
+  document.querySelectorAll('.drawer-tab').forEach((t) => t.classList.toggle('active', t.dataset.dtab === state.drawerTab));
 
-document.getElementById('launchBtn').addEventListener('click', () => {
+  const body = document.getElementById('drawerBody');
+  const heading = document.getElementById('drawerHeading');
+  const sub = document.getElementById('drawerSub');
   const game = selectedGame();
-  if (!state.session.signedIn) {
-    appendLog(`Launching ${game.title} in offline Nomad mode (sign in on Account tab for shared SSO).`);
+  body.innerHTML = '';
+
+  if (state.drawerTab === 'updates') {
+    heading.textContent = 'Updates';
+    sub.textContent = `Recent launcher activity & ${game.title} notes`;
+    const items = [...state.events, ...(game.patchNotes || [])];
+    items.forEach((it) => {
+      const card = document.createElement('div');
+      card.className = 'drawer-item';
+      card.innerHTML = `<span class="drawer-tag">${it.tag}</span><h4>${it.title}</h4><p>${it.detail}</p>`;
+      body.appendChild(card);
+    });
+  } else if (state.drawerTab === 'roadmap') {
+    heading.textContent = 'Coming Soon';
+    sub.textContent = 'Frontier multi-game & backend roadmap';
+    const roadmap = [
+      { tag: 'LIVE', title: 'AutoSpace · 0.1.0', detail: 'Surfel GI studio, FrontierOS Connect & Photon Realtime.' },
+      { tag: 'IN PROGRESS', title: 'Xsolla Login + Pay Station', detail: 'Awaiting Xsolla agent app configuration; D1 webhook ready.' },
+      { tag: 'PLANNED', title: 'Project: Battlezone', detail: 'Tactical armored arena sharing canonical account & wallet.' },
+    ];
+    roadmap.forEach((r) => {
+      const card = document.createElement('div');
+      card.className = 'drawer-item';
+      card.innerHTML = `<span class="drawer-tag">${r.tag}</span><h4>${r.title}</h4><p>${r.detail}</p>`;
+      body.appendChild(card);
+    });
   } else {
-    appendLog(`Writing ${state.installDir}\\Shared\\FrontierSession.handoff for ${state.session.canonicalAccountId}...`);
-    appendLog(`Spawning ${game.executable} with shared Launcher credentials ->\n${buildHandoffArgs(game)}`);
+    heading.textContent = 'Credential Handoff';
+    sub.textContent = 'Consumed by NetworkingExtension::ApplyStoreLauncherArguments';
+    const card = document.createElement('div');
+    card.className = 'drawer-item';
+    card.innerHTML = `<pre class="handoff-pre">${buildHandoffArgs(game)}</pre>`;
+    body.appendChild(card);
   }
-});
+}
 
-document.getElementById('checkUpdateBtn').addEventListener('click', () => {
+function renderAll() {
+  const s = state.session;
+  const games = getGames();
   const game = selectedGame();
-  simulateProgress(`Querying Cloudflare R2 manifest for ${game.title}...`, `${game.title} is up to date (${game.version}).`);
+
+  // Topbar
+  document.getElementById('topAccountLabel').textContent = s.signedIn ? s.displayName : 'Sign In';
+
+  // Left telemetry
+  document.getElementById('portalTitle').textContent = game.title;
+  document.getElementById('portalSubtitle').textContent = game.subtitle || game.tagline;
+  document.getElementById('statVersion').innerHTML = `${game.version} <small>R2</small>`;
+  document.getElementById('statRevision').innerHTML = `${s.profileRevision} <small>.UserProfile</small>`;
+  document.getElementById('statPing').textContent = game.photonRegion || 'EU · 19ms';
+  document.getElementById('readinessPct').textContent = `${game.readinessScore ?? 98} %`;
+  document.getElementById('ssoStatusShort').textContent = s.signedIn ? 'SSO Active' : 'SSO Off';
+
+  const alertText = document.getElementById('telemetryAlertText');
+  const alertDot = document.getElementById('telemetryAlertDot');
+  if (state.telemetryTab === 'status') {
+    alertText.textContent = game.status === 'playable' ? 'All build systems nominal' : 'Title queued on Frontier roadmap';
+    alertDot.className = `status-dot ${game.status === 'playable' ? 'ok' : 'warn'}`;
+  } else if (state.telemetryTab === 'sync') {
+    alertText.textContent = `${game.saveFile} · rev ${s.profileRevision} synced`;
+    alertDot.className = 'status-dot ok';
+  } else {
+    alertText.textContent = s.signedIn ? `Photon custom auth bound (${s.canonicalAccountId})` : 'Photon awaiting Launcher SSO';
+    alertDot.className = `status-dot ${s.signedIn ? 'ok' : 'warn'}`;
+  }
+
+  // Hero visual
+  document.getElementById('heroPortalImg').src = game.image;
+  document.getElementById('heroScoreNum').textContent = String(game.readinessScore ?? 98);
+  document.getElementById('heroCaption').textContent = game.tagline;
+  document.getElementById('pinRegion').textContent = `PHOTON · ${(game.photonRegion || 'EU').toUpperCase()}`;
+  document.getElementById('pinSaveFile').textContent = game.saveFile;
+  document.getElementById('timelineLeft').textContent = game.version;
+  document.getElementById('timelineRight').textContent = game.status === 'playable' ? 'R2 · Ready' : 'Planned';
+  document.getElementById('timelineFill').style.width = `${game.readinessScore ?? 98}%`;
+  document.getElementById('timelineCursor').style.left = `${game.readinessScore ?? 98}%`;
+
+  const launchBtn = document.getElementById('focalLaunchBtn');
+  launchBtn.disabled = game.status !== 'playable';
+  document.getElementById('focalLaunchLabel').textContent =
+    game.status === 'playable' ? `Launch ${game.title}` : `${game.title} · Coming Soon`;
+
+  renderPortalArc(games, game);
+
+  // Accounts view
+  document.getElementById('accountCanonicalBadge').textContent = s.signedIn ? s.canonicalAccountId : 'Not Signed In';
+  document.getElementById('tileGoogle').classList.toggle('linked', s.googleLinked);
+  document.getElementById('tileEpic').classList.toggle('linked', s.epicLinked);
+  document.getElementById('subGoogle').textContent = s.googleLinked ? `Linked (${s.xsollaUid})` : 'Awaiting Xsolla app';
+  document.getElementById('subEpic').textContent = s.epicLinked ? `Linked (${s.epicPuid})` : 'Account Portal + PUID';
+  document.getElementById('statusPhoton').textContent = s.signedIn ? 'Custom Auth Bound' : 'Standby';
+  document.getElementById('workerUrlInput').value = state.workerUrl;
+
+  // Wallet view
+  document.getElementById('wCredits').textContent = s.wallet.credits.toLocaleString();
+  document.getElementById('wEpiccoin').textContent = s.wallet.epiccoin.toLocaleString();
+  document.getElementById('wPigment').textContent = s.wallet.pigment.toLocaleString();
+  document.getElementById('wVoltcoin').textContent = s.wallet.voltcoin.toFixed(1);
+  const skuRow = document.getElementById('walletSkuRow');
+  skuRow.innerHTML = '';
+  s.purchasedSkus.forEach((sku) => {
+    const pill = document.createElement('span');
+    pill.className = 'sku-pill';
+    pill.textContent = sku;
+    skuRow.appendChild(pill);
+  });
+
+  renderDrawer();
+}
+
+// Event Listeners
+document.querySelectorAll('.pill-tab').forEach((b) => {
+  b.addEventListener('click', () => switchView(b.dataset.view));
+});
+document.getElementById('openAccountQuickBtn').addEventListener('click', () => switchView('accounts'));
+
+document.querySelectorAll('.seg-chip').forEach((c) => {
+  c.addEventListener('click', () => {
+    document.querySelectorAll('.seg-chip').forEach((x) => x.classList.remove('active'));
+    c.classList.add('active');
+    state.telemetryTab = c.dataset.panel;
+    renderAll();
+  });
 });
 
-document.getElementById('verifyFilesBtn').addEventListener('click', () => {
+document.getElementById('prevPortalBtn').addEventListener('click', () => {
+  const games = getGames();
+  const idx = games.findIndex((g) => g.id === state.selectedGameId);
+  state.selectedGameId = games[(idx - 1 + games.length) % games.length].id;
+  saveState();
+  renderAll();
+});
+document.getElementById('nextPortalBtn').addEventListener('click', () => {
+  const games = getGames();
+  const idx = games.findIndex((g) => g.id === state.selectedGameId);
+  state.selectedGameId = games[(idx + 1) % games.length].id;
+  saveState();
+  renderAll();
+});
+
+document.getElementById('toggleDrawerBtn').addEventListener('click', () => {
+  state.drawerOpen = !state.drawerOpen;
+  renderDrawer();
+});
+document.getElementById('closeDrawerBtn').addEventListener('click', () => {
+  state.drawerOpen = false;
+  renderDrawer();
+});
+document.querySelectorAll('.drawer-tab').forEach((t) => {
+  t.addEventListener('click', () => {
+    state.drawerTab = t.dataset.dtab;
+    renderDrawer();
+  });
+});
+
+document.getElementById('focalLaunchBtn').addEventListener('click', () => {
   const game = selectedGame();
-  simulateProgress(`Verifying FNV-1a checksum on ${game.saveFile}...`, `${game.saveFile} verified (rev ${state.session.profileRevision}).`);
+  state.drawerOpen = true;
+  state.drawerTab = 'handoff';
+  pushEvent('LAUNCH', `Spawning ${game.executable}`, state.session.signedIn
+    ? `Injected canonical ${state.session.canonicalAccountId} & ${game.saveFile}.`
+    : 'Launched in offline Nomad mode (sign in on Accounts for shared SSO).');
+  renderAll();
 });
 
-document.getElementById('simulateCheckoutBtn').addEventListener('click', () => {
+document.getElementById('checkUpdatesBtn').addEventListener('click', () => {
+  state.drawerOpen = true;
+  state.drawerTab = 'updates';
+  pushEvent('R2 SYNC', `${selectedGame().title} Verified`, `Build ${selectedGame().version} matches Cloudflare R2 manifest.`);
+  fetchManifest();
+});
+
+document.getElementById('verifyProfileBtn').addEventListener('click', () => {
+  state.drawerOpen = true;
+  state.drawerTab = 'updates';
+  pushEvent('PROFILE', `${selectedGame().saveFile} OK`, `FNV-1a checksum valid · revision ${state.session.profileRevision}.`);
+  renderAll();
+});
+
+document.getElementById('btnLoginGoogle').addEventListener('click', () => signIn('google', false));
+document.getElementById('btnLinkGoogle').addEventListener('click', () => signIn('google', true));
+document.getElementById('btnLoginEpic').addEventListener('click', () => signIn('epic', false));
+document.getElementById('btnLinkEpic').addEventListener('click', () => signIn('epic', true));
+document.getElementById('signOutBtn').addEventListener('click', signOut);
+document.getElementById('saveWorkerBtn').addEventListener('click', () => {
+  state.workerUrl = document.getElementById('workerUrlInput').value;
+  saveState();
+  fetchManifest();
+});
+
+document.getElementById('testWebhookBtn').addEventListener('click', () => {
   if (!state.session.signedIn) {
-    appendLog('Sign in first so Xsolla webhook credits a canonical account.');
+    switchView('accounts');
     return;
   }
   state.session.wallet.epiccoin += 12000;
@@ -348,40 +419,25 @@ document.getElementById('simulateCheckoutBtn').addEventListener('click', () => {
     state.session.purchasedSkus.push('epiccoin_pack_small');
   }
   state.session.profileRevision += 1;
-  appendLog(`Simulated Xsolla payment webhook -> +12,000 EC granted to ${state.session.canonicalAccountId} (shared across all games).`);
+  pushEvent('XSOLLA', 'Webhook Fulfillment', '+12,000 EC credited to canonical account.');
   saveState();
   renderAll();
 });
 
-document.getElementById('redeemDemoBtn').addEventListener('click', () => {
+document.getElementById('testRedeemBtn').addEventListener('click', () => {
   if (!state.session.signedIn) {
-    appendLog('Sign in first to redeem FRONTIER-ALPHA.');
+    switchView('accounts');
     return;
   }
   if (!state.session.purchasedSkus.includes('cluster_apex')) {
     state.session.purchasedSkus.push('cluster_apex');
     state.session.wallet.credits += 5000;
     state.session.profileRevision += 1;
-    appendLog(`Code FRONTIER-ALPHA redeemed on ${state.session.canonicalAccountId} (+5,000 CR, cluster_apex).`);
-  } else {
-    appendLog('Code FRONTIER-ALPHA already redeemed on this canonical account.');
+    pushEvent('REDEEM', 'FRONTIER-ALPHA', '+5,000 CR & cluster_apex unlocked.');
   }
   saveState();
   renderAll();
 });
 
-document.getElementById('fetchManifestBtn').addEventListener('click', () => {
-  state.workerUrl = document.getElementById('workerUrlInput').value;
-  state.installDir = document.getElementById('installDirInput').value || 'C:\\FrontierGames';
-  saveState();
-  loadManifest();
-});
-
-document.getElementById('clearConsoleBtn').addEventListener('click', () => {
-  state.logs = [];
-  saveState();
-  renderConsole();
-});
-
-loadManifest();
+fetchManifest();
 renderAll();

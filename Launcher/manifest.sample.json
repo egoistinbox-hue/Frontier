@@ -9,35 +9,44 @@
     {
       "id": "autospace",
       "title": "AutoSpace",
-      "badge": "FEATURED · INSTALLED",
-      "tagline": "Automotive Studio · Surfel GI · FrontierOS & Live Photon Multiplayer",
-      "version": "0.1.0-alpha",
+      "subtitle": "Automotive Studio & Telemetry",
+      "badge": "ACTIVE · INSTALLED",
+      "tagline": "Surfel GI studio, FrontierOS tablet cockpit, and Photon live sessions.",
+      "version": "0.1.0",
+      "readinessScore": 98,
       "sizeGb": 4.8,
       "status": "playable",
       "executable": "AutoSpaceLaunch",
       "saveFile": "AutoSpace.UserProfile",
-      "photonRegion": "eu",
-      "r2Artifact": "autospace/AutoSpace-0.1.0-alpha.zip",
+      "photonRegion": "EU · 19ms",
+      "accent": "#e9df46",
+      "image": "assets/autospace-portal.png",
+      "r2Artifact": "autospace/AutoSpace-0.1.0.zip",
       "patchNotes": [
-        "Unified Frontier Launcher SSO handoff (-FRONTIER_HANDOFF_FILE / -AUTH_TYPE=exchangecode)",
-        "FrontierOS Connect app with Google (Xsolla) + Epic login & Lobby browser",
-        "Automatic EOS -> Photon Realtime room bind & portable .UserProfile cloud save"
+        { "tag": "LIVE", "title": "Unified Launcher SSO Handoff", "detail": "Passes FrontierSession.handoff & canonical account ID on launch." },
+        { "tag": "LIVE", "title": "EOS Lobbies + Photon Bind", "detail": "Search, create & join lobbies inside FrontierOS Connect." },
+        { "tag": "LIVE", "title": "Portable .UserProfile", "detail": "Synced across local disk, Cloudflare D1 & EOS Player Data Storage." }
       ]
     },
     {
       "id": "battlezone",
-      "title": "Project: Battlezone",
-      "badge": "IN DEVELOPMENT · SHARED ACCOUNT",
-      "tagline": "Tactical Armored Arena · Reuses Frontier Launcher Credentials, Wallet & Photon",
-      "version": "0.0.0-planned",
+      "title": "Battlezone",
+      "subtitle": "Tactical Armored Arena",
+      "badge": "PLANNED · SHARED SSO",
+      "tagline": "Hover-armor combat on Frontier Engine — shares your canonical account, wallet & Photon auth.",
+      "version": "0.0.0",
+      "readinessScore": 24,
       "sizeGb": 0,
       "status": "coming_soon",
       "executable": "BattlezoneLaunch",
       "saveFile": "Battlezone.UserProfile",
-      "photonRegion": "eu",
+      "photonRegion": "EU · Standby",
+      "accent": "#ff4d5a",
+      "image": "assets/battlezone-portal.png",
       "r2Artifact": null,
       "patchNotes": [
-        "Planned second title on Frontier Engine — inherits the same canonical account, wallet & linked Google/Epic login automatically."
+        { "tag": "PLANNED", "title": "Shared Frontier Account", "detail": "Inherits the exact same Google/Epic login & wallet from AutoSpace." },
+        { "tag": "PLANNED", "title": "Battlezone.UserProfile", "detail": "Stores vehicle loadouts & rank alongside shared entitlements." }
       ]
     }
   ]

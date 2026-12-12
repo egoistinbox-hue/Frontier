@@ -3,240 +3,296 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Frontier Launcher — Unified SSO &amp; Game Library</title>
+  <title>Frontier — Spatial Game Launcher</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="src/styles.css" />
 </head>
 <body>
-  <div class="launcher-shell">
-    <!-- Top Window Chrome -->
-    <header class="titlebar">
-      <div class="brand">
-        <div class="brand-mark">F</div>
-        <div>
-          <div class="brand-name">FRONTIER LAUNCHER</div>
-          <div class="brand-sub">Single Sign-On · Shared .UserProfile · Cloudflare R2 + EOS + Photon</div>
+  <div class="void-stage">
+    <!-- Subtle volumetric grid & horizon floor -->
+    <div class="hud-grid"></div>
+    <div class="horizon-floor"></div>
+
+    <!-- Floating Top Pill Navigation (No cluttered sidebar) -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="dot-logo" title="Frontier Engine">
+          <span></span><span></span><span></span>
+          <span></span><span></span><span></span>
+          <span></span><span></span><span></span>
         </div>
+        <span class="wordmark">FRONTIER</span>
       </div>
 
-      <div class="titlebar-right">
-        <div class="pill" id="cloudStatusPill">
-          <span class="dot dot-ok"></span>
-          <span id="cloudStatusText">Manifest: Sample (Offline Ready)</span>
+      <nav class="pill-nav" aria-label="Primary">
+        <button class="pill-tab active" data-view="portals">Portals</button>
+        <button class="pill-tab" data-view="accounts">Accounts</button>
+        <button class="pill-tab" data-view="wallet">Wallet</button>
+      </nav>
+
+      <div class="topbar-right">
+        <div class="date-pill">
+          <button class="icon-mini" id="prevPortalBtn" title="Previous Portal">‹</button>
+          <span id="topVersionChip">v0.1.0 · R2 Synced</span>
+          <button class="icon-mini" id="nextPortalBtn" title="Next Portal">›</button>
         </div>
-        <button class="account-chip" id="openAuthBtn" title="Manage Launcher Sign-In &amp; Account Links">
-          <span class="avatar" id="headerAvatar">N</span>
-          <span class="account-meta">
-            <strong id="headerUserName">Sign In</strong>
-            <small id="headerProviders">Not authenticated</small>
-          </span>
-          <span class="chev">▾</span>
+
+        <button class="glass-pill" id="toggleDrawerBtn" title="Updates, Roadmap &amp; Session Handoff">
+          <span class="pulse-dot"></span>
+          <span>Drawer</span>
+        </button>
+
+        <button class="identity-pill" id="openAccountQuickBtn">
+          <span class="id-label">Account</span>
+          <strong id="topAccountLabel">Sign In</strong>
         </button>
       </div>
     </header>
 
-    <div class="workspace">
-      <!-- Left Rail -->
-      <aside class="sidebar">
-        <div class="nav-group-label">NAVIGATE</div>
-        <button class="nav-item active" data-view="library">
-          <span class="nav-ico">◈</span> Library <span class="count-badge" id="gameCountBadge">2</span>
-        </button>
-        <button class="nav-item" data-view="account">
-          <span class="nav-ico">◎</span> Account &amp; Links
-        </button>
-        <button class="nav-item" data-view="wallet">
-          <span class="nav-ico">◆</span> Wallet &amp; Xsolla
-        </button>
-        <button class="nav-item" data-view="settings">
-          <span class="nav-ico">⚙</span> Cloud &amp; Handoff
-        </button>
+    <!-- VIEW 1: PORTALS (Primary Spatial Showcase) -->
+    <main id="view-portals" class="stage-view active">
+      <!-- Left Floating Minimal Telemetry Column -->
+      <aside class="telemetry-col">
+        <div class="title-block">
+          <h1 id="portalTitle">AutoSpace</h1>
+          <p id="portalSubtitle">Automotive Studio &amp; Telemetry</p>
+        </div>
 
-        <div class="nav-group-label" style="margin-top:22px;">INSTALLED &amp; CATALOG</div>
-        <div id="sidebarGameList" class="sidebar-games"></div>
+        <div class="glass-card compact">
+          <div class="seg-mini">
+            <button class="seg-chip active" data-panel="status">Readiness</button>
+            <button class="seg-chip" data-panel="sync">Cloud Sync</button>
+            <button class="seg-chip" data-panel="network">Photon</button>
+          </div>
+          <div class="metric-alert" id="telemetryAlertRow">
+            <span class="status-dot ok" id="telemetryAlertDot"></span>
+            <span id="telemetryAlertText">All build systems nominal</span>
+          </div>
+        </div>
 
-        <div class="sidebar-footer">
-          <div class="sso-note">
-            <strong>Shared SSO Rule</strong>
-            <span>Log in once here — every Frontier game (AutoSpace now, Battlezone later) inherits the same session &amp; purchases.</span>
+        <div class="two-mini-cards">
+          <div class="glass-card stat-card">
+            <span class="stat-k">Build Version</span>
+            <div class="stat-v" id="statVersion">0.1.0 <small>R2</small></div>
+            <div class="spark-line">
+              <span class="bar" style="width:72%"></span>
+            </div>
+          </div>
+          <div class="glass-card stat-card">
+            <span class="stat-k">Profile Rev</span>
+            <div class="stat-v" id="statRevision">1 <small>.UserProfile</small></div>
+            <div class="spark-line">
+              <span class="bar ok" style="width:92%"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card chart-card">
+          <div class="chart-head">
+            <span>Subsystem Telemetry</span>
+            <span class="mono-dim" id="statPing">19 ms · EU</span>
+          </div>
+          <svg class="wave-svg" viewBox="0 0 280 54" preserveAspectRatio="none">
+            <path d="M0,38 Q25,22 52,32 T106,26 T162,34 T218,18 T280,26" fill="none" stroke="rgba(233,223,70,0.85)" stroke-width="1.6" />
+            <path d="M0,44 Q32,40 70,42 T145,38 T220,40 T280,36" fill="none" stroke="rgba(120,185,255,0.45)" stroke-width="1.2" />
+          </svg>
+          <div class="chart-foot">
+            <button class="subtle-action" id="checkUpdatesBtn">Check R2 Updates</button>
+            <button class="subtle-action" id="verifyProfileBtn">Verify .UserProfile</button>
+          </div>
+        </div>
+
+        <div class="radial-row">
+          <div class="radial-pill">
+            <span class="ring" id="ringReadiness"></span>
+            <div>
+              <strong id="readinessPct">98 %</strong>
+              <small>Build Integrity</small>
+            </div>
+          </div>
+          <div class="radial-pill">
+            <span class="ring cyan"></span>
+            <div>
+              <strong id="ssoStatusShort">SSO Off</strong>
+              <small>Shared Auth</small>
+            </div>
           </div>
         </div>
       </aside>
 
-      <!-- Main Content -->
-      <main class="main-panel">
-        <!-- LIBRARY VIEW -->
-        <section id="view-library" class="view active">
-          <div class="hero-card" id="heroCard">
-            <div class="hero-grid">
-              <div class="hero-info">
-                <div class="hero-badge" id="heroBadge">FEATURED · INSTALLED</div>
-                <h1 id="heroTitle">AutoSpace</h1>
-                <p class="hero-tagline" id="heroTagline"></p>
+      <!-- Center Holographic Portal Stage -->
+      <section class="portal-stage">
+        <div class="hero-visual-wrap">
+          <div class="score-callout">
+            <span class="score-num" id="heroScoreNum">98</span>
+            <span class="score-unit">ready</span>
+            <p id="heroCaption">Single sign-on &amp; .UserProfile ready to inject on launch.</p>
+          </div>
 
-                <div class="hero-meta-row">
-                  <div class="meta-box">
-                    <span>VERSION</span>
-                    <strong id="heroVersion">0.1.0-alpha</strong>
-                  </div>
-                  <div class="meta-box">
-                    <span>PROFILE FILE</span>
-                    <strong id="heroSaveFile">AutoSpace.UserProfile</strong>
-                  </div>
-                  <div class="meta-box">
-                    <span>AUTH HANDOFF</span>
-                    <strong id="heroAuthMode">Sign in required</strong>
-                  </div>
-                </div>
+          <img id="heroPortalImg" class="hero-img" src="assets/autospace-portal.png" alt="Portal Visual" />
 
-                <div class="hero-actions">
-                  <button class="btn btn-primary btn-lg" id="launchBtn">▶ Play AutoSpace</button>
-                  <button class="btn btn-secondary" id="checkUpdateBtn">↻ Check R2 Updates</button>
-                  <button class="btn btn-secondary" id="verifyFilesBtn">✓ Verify .UserProfile</button>
-                </div>
+          <!-- Precision HUD Scan Reticle & Focal CTA -->
+          <div class="scan-reticle">
+            <span class="bracket tl"></span>
+            <span class="bracket tr"></span>
+            <span class="bracket bl"></span>
+            <span class="bracket br"></span>
+            <button class="focal-launch-btn" id="focalLaunchBtn">
+              <span id="focalLaunchLabel">Launch AutoSpace</span>
+            </button>
+          </div>
 
-                <div class="progress-wrap hidden" id="patchProgressWrap">
-                  <div class="progress-top">
-                    <span id="patchProgressLabel">Checking Cloudflare R2 manifest...</span>
-                    <span id="patchProgressPct">0%</span>
-                  </div>
-                  <div class="progress-bar"><div class="progress-fill" id="patchProgressFill"></div></div>
-                </div>
-              </div>
+          <div class="telemetry-pin right-pin">
+            <span class="pin-dot"></span>
+            <div>
+              <small id="pinRegion">PHOTON · EU</small>
+              <strong id="pinSaveFile">AutoSpace.UserProfile</strong>
+            </div>
+          </div>
+        </div>
 
-              <div class="hero-preview">
-                <div class="studio-card">
-                  <div class="studio-card-top">
-                    <span class="chip">Surfel GI · Vulkan 1.3</span>
-                    <span class="chip chip-blue" id="photonChip">Photon: EU</span>
-                  </div>
-                  <div class="car-silhouette">
-                    <div class="car-glow"></div>
-                    <div class="car-label" id="previewTitleOverlay">AUTOSPACE</div>
-                    <div class="car-sub" id="previewSubOverlay">FrontierOS Tablet HMI + EOS Lobbies</div>
-                  </div>
-                  <div class="studio-card-bottom">
-                    <span>Canonical ID: <code id="previewAccountCode">guest</code></span>
-                    <span>Shared Wallet: <strong id="previewCredits">12,500 CR</strong></span>
-                  </div>
-                </div>
-              </div>
+        <!-- Curved Panoramic Portal Switcher (NatureTreksVR-inspired horizon blades) -->
+        <div class="portal-arc" id="portalArc"></div>
+
+        <!-- Minimal Bottom Timeline / Patch Scrub -->
+        <div class="timeline-bar">
+          <span class="mono-dim" id="timelineLeft">0.1.0-alpha</span>
+          <div class="timeline-track">
+            <div class="timeline-fill" id="timelineFill"></div>
+            <div class="timeline-cursor" id="timelineCursor"></div>
+          </div>
+          <span class="mono-dim" id="timelineRight">R2 · Ready</span>
+        </div>
+      </section>
+    </main>
+
+    <!-- VIEW 2: ACCOUNTS & LINKING (Fishbowl-inspired dark glass tiles) -->
+    <main id="view-accounts" class="stage-view centered-view">
+      <div class="glass-panel wide-panel">
+        <div class="panel-top">
+          <div>
+            <span class="eyebrow">UNIFIED IDENTITY · ZERO DUPLICATES</span>
+            <h2>Canonical Account &amp; Providers</h2>
+          </div>
+          <div class="mono-badge" id="accountCanonicalBadge">Not Signed In</div>
+        </div>
+
+        <p class="panel-desc">
+          Sign in once inside Frontier. Your <strong>Canonical Account ID</strong> links Google (Xsolla) and Epic EOS together so all games (<strong>AutoSpace</strong> now, <strong>Battlezone</strong> later) share one wallet, SKU inventory, and <code>.UserProfile</code>.
+        </p>
+
+        <div class="provider-tiles">
+          <div class="provider-tile" id="tileGoogle">
+            <div class="tile-badge" id="badgeGoogle">SSO</div>
+            <div class="tile-icon google">G</div>
+            <strong>Google · Xsolla</strong>
+            <small id="subGoogle">Awaiting Xsolla app</small>
+            <div class="tile-actions">
+              <button class="tile-btn primary" id="btnLoginGoogle">Sign In</button>
+              <button class="tile-btn" id="btnLinkGoogle">Link</button>
             </div>
           </div>
 
-          <div class="two-col">
-            <div class="panel-card">
-              <div class="panel-head">
-                <h2>Patch Notes &amp; Build Details</h2>
-                <span class="muted" id="r2ArtifactText">R2: autospace/AutoSpace-0.1.0-alpha.zip</span>
-              </div>
-              <ul class="patch-list" id="patchNotesList"></ul>
-            </div>
-
-            <div class="panel-card">
-              <div class="panel-head">
-                <h2>Launch &amp; Credential Handoff Console</h2>
-                <button class="btn btn-xs btn-secondary" id="clearConsoleBtn">Clear</button>
-              </div>
-              <pre class="console-log" id="launchConsole"></pre>
+          <div class="provider-tile" id="tileEpic">
+            <div class="tile-badge" id="badgeEpic">EOS</div>
+            <div class="tile-icon epic">E</div>
+            <strong>Epic Online</strong>
+            <small id="subEpic">Account Portal + PUID</small>
+            <div class="tile-actions">
+              <button class="tile-btn primary" id="btnLoginEpic">Sign In</button>
+              <button class="tile-btn" id="btnLinkEpic">Link</button>
             </div>
           </div>
-        </section>
 
-        <!-- ACCOUNT & LINKS VIEW -->
-        <section id="view-account" class="view">
-          <div class="panel-card">
-            <div class="panel-head">
-              <h2>Unified Frontier Account (Zero Duplicates)</h2>
-              <span class="pill-inline" id="canonicalIdBadge">Not signed in</span>
-            </div>
-            <p class="muted">
-              Sign in once in the Launcher. Your <strong>Canonical Account ID</strong> owns all purchases, wallet balances, and <code>.UserProfile</code> saves across <strong>AutoSpace</strong> and future titles like <strong>Project: Battlezone</strong>.
-            </p>
-
-            <div class="auth-grid">
-              <div class="auth-provider-card">
-                <div class="provider-head">
-                  <span class="provider-badge google">G</span>
-                  <div>
-                    <h3>Google via Xsolla Login</h3>
-                    <small id="xsollaProviderStatus">Awaiting Xsolla app configuration (simulated mode ready)</small>
-                  </div>
-                </div>
-                <div class="provider-actions">
-                  <button class="btn btn-primary" id="loginGoogleBtn">Sign in with Google</button>
-                  <button class="btn btn-secondary" id="linkGoogleBtn">Link to Current Account</button>
-                </div>
-              </div>
-
-              <div class="auth-provider-card">
-                <div class="provider-head">
-                  <span class="provider-badge epic">E</span>
-                  <div>
-                    <h3>Epic Online Services (EOS)</h3>
-                    <small id="epicProviderStatus">EOS Account Portal + Connect PUID</small>
-                  </div>
-                </div>
-                <div class="provider-actions">
-                  <button class="btn btn-primary" id="loginEpicBtn">Sign in with Epic</button>
-                  <button class="btn btn-secondary" id="linkEpicBtn">Link to Current Account</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="linked-summary" id="linkedSummaryBox"></div>
-            <div style="margin-top:16px; display:flex; gap:10px;">
-              <button class="btn btn-secondary" id="signOutBtn">Sign Out All Games</button>
+          <div class="provider-tile">
+            <div class="tile-badge">20 CCU</div>
+            <div class="tile-icon photon">P</div>
+            <strong>Photon Cloud</strong>
+            <small id="subPhoton">Custom Auth Webhook</small>
+            <div class="tile-actions">
+              <span class="tile-status" id="statusPhoton">Standby</span>
             </div>
           </div>
-        </section>
 
-        <!-- WALLET & XSOLLA VIEW -->
-        <section id="view-wallet" class="view">
-          <div class="panel-card">
-            <div class="panel-head">
-              <h2>Shared Frontier Wallet (Cross-Game)</h2>
-              <span class="pill-inline" id="xsollaPayBadge">Xsolla Pay Station · Pending Agent Setup</span>
-            </div>
-            <div class="wallet-grid">
-              <div class="wallet-tile"><span>CREDITS</span><strong id="walletCredits">12,500 CR</strong></div>
-              <div class="wallet-tile"><span>EPICCOIN</span><strong id="walletEpiccoin">40,000 EC</strong></div>
-              <div class="wallet-tile"><span>PIGMENT</span><strong id="walletPigment">1,250 PG</strong></div>
-              <div class="wallet-tile"><span>VOLTCOIN</span><strong id="walletVoltcoin">28.4 VC</strong></div>
-            </div>
-            <div class="sku-section">
-              <h3>Shared Purchased SKUs (AutoSpace + Future Battlezone)</h3>
-              <div id="skuList" class="sku-list"></div>
-            </div>
-            <div style="margin-top:18px; display:flex; gap:10px; flex-wrap:wrap;">
-              <button class="btn btn-primary" id="simulateCheckoutBtn">Test Xsolla Webhook Grant (+12,000 EC)</button>
-              <button class="btn btn-secondary" id="redeemDemoBtn">Redeem Code: FRONTIER-ALPHA</button>
+          <div class="provider-tile">
+            <div class="tile-badge">FREE</div>
+            <div class="tile-icon cloudflare">C</div>
+            <strong>Cloudflare D1</strong>
+            <small>Saves &amp; R2 Patches</small>
+            <div class="tile-actions">
+              <span class="tile-status" id="statusCloud">Sample Mode</span>
             </div>
           </div>
-        </section>
+        </div>
 
-        <!-- CLOUD & HANDOFF VIEW -->
-        <section id="view-settings" class="view">
-          <div class="panel-card">
-            <div class="panel-head">
-              <h2>Cloudflare Gateway &amp; Shared Game Handoff</h2>
-              <button class="btn btn-xs btn-primary" id="fetchManifestBtn">Fetch /manifest.json</button>
-            </div>
-            <div class="form-grid">
-              <label>
-                <span>Cloudflare Worker URL</span>
-                <input type="url" id="workerUrlInput" placeholder="https://autospace-cloud-gateway.yourname.workers.dev" />
-              </label>
-              <label>
-                <span>Install Directory</span>
-                <input type="text" id="installDirInput" value="C:\FrontierGames" />
-              </label>
-            </div>
-            <h3 style="margin-top:20px;">Generated Handoff Args (consumed by <code>NetworkingExtension::ApplyStoreLauncherArguments</code>)</h3>
-            <pre class="console-log" id="handoffPreview"></pre>
+        <div class="gateway-row">
+          <input type="url" id="workerUrlInput" placeholder="https://autospace-cloud-gateway.yourname.workers.dev" />
+          <button class="tile-btn primary" id="saveWorkerBtn">Connect Worker</button>
+          <button class="tile-btn" id="signOutBtn">Sign Out</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- VIEW 3: WALLET (Fishbowl allocation bar + clean numerals) -->
+    <main id="view-wallet" class="stage-view centered-view">
+      <div class="glass-panel wide-panel">
+        <div class="panel-top">
+          <div>
+            <span class="eyebrow">SHARED ACROSS ALL FRONTIER GAMES</span>
+            <h2>Wallet &amp; Entitlements</h2>
           </div>
-        </section>
-      </main>
-    </div>
+          <div class="mono-badge" id="xsollaStatusChip">Xsolla · Pending Agent Config</div>
+        </div>
+
+        <div class="alloc-labels">
+          <span>Credits</span>
+          <span>Epiccoin</span>
+          <span>Pigment</span>
+          <span>Voltcoin</span>
+        </div>
+        <div class="alloc-bar">
+          <div class="alloc-seg c1" style="width:36%">36%</div>
+          <div class="alloc-seg c2" style="width:42%">42%</div>
+          <div class="alloc-seg c3" style="width:12%">12%</div>
+          <div class="alloc-seg c4" style="width:10%">10%</div>
+        </div>
+
+        <div class="wallet-figures">
+          <div><small>CREDITS</small><strong id="wCredits">12,500</strong></div>
+          <div><small>EPICCOIN</small><strong id="wEpiccoin">40,000</strong></div>
+          <div><small>PIGMENT</small><strong id="wPigment">1,250</strong></div>
+          <div><small>VOLTCOIN</small><strong id="wVoltcoin">28.4</strong></div>
+        </div>
+
+        <div class="sku-row" id="walletSkuRow"></div>
+
+        <div class="gateway-row">
+          <button class="tile-btn primary" id="testWebhookBtn">Simulate Xsolla Purchase (+12,000 EC)</button>
+          <button class="tile-btn" id="testRedeemBtn">Redeem Code: FRONTIER-ALPHA</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- FLOATING SLIDE-OVER DRAWER (UserJot-inspired dark glass) -->
+    <aside class="slide-drawer" id="slideDrawer" aria-hidden="true">
+      <div class="drawer-head">
+        <button class="icon-mini" id="closeDrawerBtn">✕</button>
+      </div>
+      <div class="drawer-title">
+        <h2 id="drawerHeading">Updates &amp; Handoff</h2>
+        <p id="drawerSub">Live launcher state, roadmap &amp; credential handoff</p>
+      </div>
+
+      <div class="drawer-body" id="drawerBody"></div>
+
+      <div class="drawer-tabs">
+        <button class="drawer-tab active" data-dtab="updates">Updates</button>
+        <button class="drawer-tab" data-dtab="roadmap">Roadmap</button>
+        <button class="drawer-tab" data-dtab="handoff">Handoff</button>
+      </div>
+    </aside>
   </div>
 
   <script type="module" src="src/app.js"></script>

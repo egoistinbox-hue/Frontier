@@ -10,6 +10,7 @@
 #include "Engine/Components/Instrumentation/FrontierOsTypes.h"
 #include "Engine/Components/Instrumentation/FrontierOsUi.h"
 #include "Engine/Components/Instrumentation/GraphicalInterfaceWidgets.h"
+#include "Engine/Components/Instrumentation/InstrumentClusterEncoder.h"
 #include "Engine/Components/Instrumentation/InstrumentPrimitiveBuffer.h"
 #include "Engine/Components/Instrumentation/InstrumentSpringMotion.h"
 #include "Engine/Components/Instrumentation/ModularGaugeComponents.h"
@@ -72,7 +73,7 @@ public:
 
 private:
     void EnsureAssetsLoaded() noexcept;
-    void RefreshDynamicViewportIfNeeded(const HmiInteractiveConfiguration& Configuration) noexcept;
+    void RefreshDynamicViewportIfNeeded(const HmiInteractiveConfiguration& Configuration, const ProceduralTypefaceSheet& Typeface) noexcept;
     void HandleOsCommand(uint32_t CommandId, int32_t Arg0) noexcept;
 
     DampedScalarMotion                PageSlideMotion_     {};
@@ -88,6 +89,12 @@ private:
     FrontierOs::FrontierOsState       OsState_             {};
     FrontierOs::FrontierOsAtlas       OsAtlas_             {};
     FrontierOs::FrontierOs3dScene     Os3dScene_           {};
+    InstrumentClusterEncoder          ClusterEncoderA_     {};
+    InstrumentClusterEncoder          ClusterEncoderB_     {};
+    InstrumentPrimitiveBuffer         ClusterBufA_         {};
+    InstrumentPrimitiveBuffer         ClusterBufB_         {};
+    std::vector<uint8_t>              ClusterRgbaA_        {};
+    std::vector<uint8_t>              ClusterRgbaB_        {};
     std::vector<uint8_t>              ViewportScratchRgba8_{};
     uint64_t                          LastViewportSig_     = 0ull;
     bool                              AssetsAttempted_     = false;

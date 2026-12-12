@@ -5,6 +5,7 @@
 
 #include "Engine/Components/Instrumentation/CenterConsoleHmiEncoder.h"
 #include "Engine/Components/Instrumentation/FrontierOsApps.h"
+#include "Engine/Components/Instrumentation/InstrumentPrimitiveSoftwareRasterizer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +21,8 @@ void CenterConsoleHmiEncoder::Initialize() noexcept
     SampleAccumSeconds_ = 0.0;
     RingSamples_.fill(0.0f);
     WaveformTexelsRgba8_.assign(static_cast<std::size_t>(WaveformSampleCount) * WaveformChannelCount * 4u, 0u);
+    ClusterEncoderA_.Initialize();
+    ClusterEncoderB_.Initialize();
     EnsureAssetsLoaded();
 }
 
@@ -81,7 +84,7 @@ void CenterConsoleHmiEncoder::AdvanceApplicationTimeline(
         std::clamp(InOutConfiguration.MarketDownloadProgress01 + DeltaSeconds * 0.25f, 0.0f, 1.0f);
 }
 
-void CenterConsoleHmiEncoder::RefreshDynamicViewportIfNeeded(const HmiInteractiveConfiguration&) noexcept
+void CenterConsoleHmiEncoder::RefreshDynamicViewportIfNeeded(const HmiInteractiveConfiguration&, const ProceduralTypefaceSheet& Typeface) noexcept
 {
     if (!OsAtlas_.QueryLoaded())
     {
@@ -89,6 +92,8 @@ void CenterConsoleHmiEncoder::RefreshDynamicViewportIfNeeded(const HmiInteractiv
     }
 
     const bool NeedScreensaver = (OsState_.ShellMode == FrontierOs::ShellLayerMode::Screensaver);
+    const bool NeedCockpit = (OsState_.ShellMode == FrontierOs::ShellLayerMode::AppWindow &&
+                              OsState_.ForegroundApp == FrontierOs::AppId::Cockpit);
     const bool Need3dVehicle =
         (OsState_.ShellMode == FrontierOs::ShellLayerMode::Home && OsState_.Settings.HomeWall == FrontierOs::HomeWallSource::Vehicle) ||
         (OsState_.ShellMode == FrontierOs::ShellLayerMode::AppWindow &&
@@ -96,18 +101,24 @@ void CenterConsoleHmiEncoder::RefreshDynamicViewportIfNeeded(const HmiInteractiv
           OsState_.ForegroundApp == FrontierOs::AppId::Paint ||
           OsState_.ForegroundApp == FrontierOs::AppId::Lighting));
 
-    if (!NeedScreensaver && !Need3dVehicle)
+    if (!NeedScreensaver && !NeedCockpit && !Need3dVehicle)
     {
         return;
     }
 
     auto Mix = [](uint64_t H, uint64_t V) noexcept -> uint64_t { return (H ^ V) * 1099511628211ull; };
     uint64_t Sig = 14695981039346656037ull;
-    Sig = Mix(Sig, NeedScreensaver ? 1ull : 2ull);
+    Sig = Mix(Sig, NeedScreensaver ? 1ull : (NeedCockpit ? 3ull : 2ull));
     if (NeedScreensaver)
     {
         Sig = Mix(Sig, OsState_.Settings.ScreensaverScene);
         Sig = Mix(Sig, static_cast<uint64_t>(std::lround(OsState_.ScreensaverTimeSec * 100.0f)));
+    }
+    else if (NeedCockpit)
+    {
+        Sig = Mix(Sig, OsState_.SelectedClusterIdx);
+        Sig = Mix(Sig, OsState_.CockpitDisplayTab ? 1ull : 0ull);
+        Sig = Mix(Sig, OsState_.ClusterStartupSweep ? 1ull : 0ull);
     }
     else
     {
@@ -145,6 +156,234 @@ void CenterConsoleHmiEncoder::RefreshDynamicViewportIfNeeded(const HmiInteractiv
             FrontierOs::FrontierOsAtlas::ViewportSlotHeight,
             ViewportScratchRgba8_);
     }
+    else if (NeedCockpit)
+    {
+        constexpr uint32_t CW = 1280u, CH = 480u;
+        const uint32_t Idx = std::min<uint32_t>(OsState_.SelectedClusterIdx, 4u);
+        auto MakeReading = [&](float TimeSec, uint32_t ThemeIdx) -> VehicleInstrumentReading
+        {
+            const float MaxRpm = (ThemeIdx == 4u) ? 10000.0f : ((ThemeIdx == 3u) ? 9000.0f : 8500.0f);
+            const float W = 0.5f - 0.5f * std::cos(TimeSec * 0.95f);
+            const float Rpm = 850.0f + W * (MaxRpm - 1050.0f);
+            const float Spd = W * 246.0f;
+            const int32_t Gear = (Spd < 5.0f) ? 0 : std::min(7, 1 + static_cast<int32_t>(Spd / 38.0f));
+            const float GLat = std::sin(TimeSec * 1.35f) * 0.88f;
+            const float GLon = std::cos(TimeSec * 0.95f) * 0.52f;
+            const float Thr  = std::max(0.05f, W);
+            const float Brk  = std::max(0.0f, -std::sin(TimeSec * 0.95f) * 0.65f);
+            const float Ratio = std::clamp(Rpm / MaxRpm, 0.0f, 1.0f);
+
+            VehicleInstrumentReading R {};
+            R.DeltaSeconds = 1.0f / 30.0f;
+            R.ElapsedSeconds = TimeSec;
+            R.EngineRpm = Rpm;
+            R.RedlineRpm = MaxRpm * 0.85f;
+            R.MaximumRpm = MaxRpm;
+            R.SpeedKph = Spd;
+            R.ActiveGear = Gear;
+            R.TurboBoostBar = -0.25f + Ratio * 1.65f;
+            R.EnginePowerKw = std::round(std::max(18.0f, 485.0f * std::pow(Ratio, 1.25f) * (0.45f + 0.55f * Thr)));
+            R.EngineTorqueNm = std::round(std::max(95.0f, 720.0f * std::sin(std::min(1.0f, Ratio * 1.25f) * 3.14159265f * 0.72f) * (0.4f + 0.6f * Thr)));
+            R.Throttle01 = Thr;
+            R.Brake01 = Brk;
+            R.SteeringNormalized = GLat * 0.25f;
+            R.CoolantTempCelsius = 88.0f;
+            R.OilTempCelsius = 94.0f;
+            R.FuelFraction01 = 0.82f;
+            R.EstimatedRangeKm = 376.0f;
+            R.OdometerKm = 15874.2;
+            R.LateralG = GLat;
+            R.LongitudinalG = GLon;
+            R.AeroDownforceNewtons = std::round(0.046f * Spd * Spd);
+            return R;
+        };
+
+        // Sweep & transition cadence matching ref_app_cockpit_*.png
+        static constexpr float kTimesB[5]   = { 0.175f, 0.45f, 0.90f, 1.30f, 1.65f };
+        static constexpr float kTimesA[5]   = { 0.175f, 0.50f, 1.08f, 0.205f, 0.230f };
+        static constexpr uint32_t kPrevA[5] = { 0u, 0u, 1u, 0u, 0u };
+        static constexpr float kProg[5]     = { 0.00f, 0.42f, 0.25f, 0.14f, 0.19f };
+        const float T = OsState_.CockpitDisplayTab ? 0.230f : kTimesB[Idx];
+
+        auto RenderSlot = [&](InstrumentClusterEncoder& Enc, InstrumentPrimitiveBuffer& Buf, uint32_t ThemeIdx, float TimeSec, std::vector<uint8_t>& Out)
+        {
+            Enc.Initialize();
+            Enc.SkipBootSequence();
+            Buf.ConfigureSurface(CW, CH);
+            HmiInteractiveConfiguration Cfg {};
+            Cfg.ClusterTheme = static_cast<ClusterDesignTheme>(ThemeIdx);
+            Cfg.DriveProfile = VehicleDriveProfile::Sport;
+            Cfg.HudBrightness01 = 1.0f;
+            const int Steps = 12;
+            for (int Step = 0; Step < Steps; ++Step)
+            {
+                const float St = std::max(0.0f, TimeSec - static_cast<float>(Steps - 1 - Step) * (1.0f / 30.0f));
+                const VehicleInstrumentReading R = MakeReading(St, ThemeIdx);
+                Enc.EncodeSurface(Buf, Typeface, R, Cfg);
+            }
+            RasterizePrimitiveStreamReference(Buf, Typeface, WaveformTexelsRgba8_, { 0.0f, 0.0f, 0.0f, 0.0f }, Out);
+        };
+
+        RenderSlot(ClusterEncoderB_, ClusterBufB_, Idx, T, ClusterRgbaB_);
+        std::vector<uint8_t> Full1280(static_cast<std::size_t>(CW) * CH * 4u, 255u);
+        const bool HasTransition = (Idx >= 1u && !OsState_.CockpitDisplayTab);
+        if (HasTransition)
+        {
+            RenderSlot(ClusterEncoderA_, ClusterBufA_, kPrevA[Idx], kTimesA[Idx], ClusterRgbaA_);
+            static constexpr float kSeam[5][3] = {
+                { 1.00f, 0.42f, 0.26f }, { 1.00f, 0.20f, 0.28f }, { 1.00f, 0.82f, 0.50f },
+                { 0.26f, 0.60f, 1.00f }, { 0.62f, 0.90f, 1.00f }
+            };
+            const float SeamR = kSeam[Idx][0], SeamG = kSeam[Idx][1], SeamB = kSeam[Idx][2];
+            const float Prog = kProg[Idx];
+            const float Center = -1.25f + (1.25f - (-1.25f)) * Prog;
+            const float AxisLen = std::hypot(1.0f, -0.42f);
+            const float AxX = 1.0f / AxisLen, AxY = -0.42f / AxisLen;
+
+            auto Fract = [](float X) noexcept -> float { return X - std::floor(X); };
+            auto H21 = [&](float Px, float Py) noexcept -> float
+            {
+                float X = Fract(Px * 123.34f);
+                float Y = Fract(Py * 456.21f);
+                const float D = X * (X + 45.32f) + Y * (Y + 45.32f);
+                return Fract((X + D) * (Y + D));
+            };
+            auto Vnoise = [&](float Px, float Py) noexcept -> float
+            {
+                const float Ix = std::floor(Px), Iy = std::floor(Py);
+                const float Fx = Px - Ix, Fy = Py - Iy;
+                const float Ux = Fx * Fx * (3.0f - 2.0f * Fx);
+                const float Uy = Fy * Fy * (3.0f - 2.0f * Fy);
+                const float A = H21(Ix, Iy), B = H21(Ix + 1.0f, Iy);
+                const float C = H21(Ix, Iy + 1.0f), D = H21(Ix + 1.0f, Iy + 1.0f);
+                return (A + (B - A) * Ux) + ((C + (D - C) * Ux) - (A + (B - A) * Ux)) * Uy;
+            };
+            auto Fbm = [&](float Px, float Py) noexcept -> float
+            {
+                float Amp = 0.5f, Sum = 0.0f;
+                for (int I = 0; I < 5; ++I) { Sum += Amp * Vnoise(Px, Py); Px *= 2.03f; Py *= 2.03f; Amp *= 0.5f; }
+                return Sum;
+            };
+            auto Smooth = [](float A, float B, float X) noexcept -> float
+            {
+                const float U = std::clamp((X - A) / (B - A), 0.0f, 1.0f);
+                return U * U * (3.0f - 2.0f * U);
+            };
+
+            for (uint32_t Y = 0u; Y < CH; ++Y)
+            {
+                const float UvY = 1.0f - (static_cast<float>(Y) + 0.5f) / static_cast<float>(CH);
+                const float PyN = (UvY * 2.0f - 1.0f) * (480.0f / 1280.0f);
+                for (uint32_t X = 0u; X < CW; ++X)
+                {
+                    const float UvX = (static_cast<float>(X) + 0.5f) / static_cast<float>(CW);
+                    const float PxN = UvX * 2.0f - 1.0f;
+
+                    const float HxPx = UvX * (1280.0f / 22.0f), HxPy = UvY * (480.0f / 22.0f);
+                    const float Rx = 1.0f, Ry = 1.7320508f, Hx = 0.5f, Hy = Ry * 0.5f;
+                    auto ModF = [](float V, float M) noexcept -> float { return V - M * std::floor(V / M); };
+                    const float Ax = ModF(HxPx, Rx) - Hx, Ay = ModF(HxPy, Ry) - Hy;
+                    const float Bx = ModF(HxPx - Hx, Rx) - Hx, By = ModF(HxPy - Hy, Ry) - Hy;
+                    const float Gx = (Ax * Ax + Ay * Ay < Bx * Bx + By * By) ? Ax : Bx;
+                    const float Gy = (Ax * Ax + Ay * Ay < Bx * Bx + By * By) ? Ay : By;
+                    const float CellHash = H21(std::floor((HxPx - Gx) * 10.0f), std::floor((HxPy - Gy) * 10.0f));
+                    const float HexEdgeD = 0.5f - std::max(std::fabs(Gx) * 0.5f + std::fabs(Gy) * 0.8660254f, std::fabs(Gx));
+
+                    const float Organic = (Fbm(UvX * 5.2f + T * 0.05f, UvY * 2.0f + T * 0.05f) - 0.5f) * 0.14f;
+                    const float Front = PxN * AxX + PyN * AxY + Organic + (CellHash - 0.5f) * 0.08f - Center;
+                    const float BlendB = 1.0f - Smooth(-0.032f, 0.032f, Front);
+                    const float Seam = std::exp(-(Front * 28.0f) * (Front * 28.0f));
+                    const float HexEdge = (1.0f - Smooth(0.015f, 0.085f, HexEdgeD * 2.0f)) * std::exp(-(Front * 15.0f) * (Front * 15.0f));
+
+                    const std::size_t Off = (static_cast<std::size_t>(Y) * CW + X) * 4u;
+                    auto BgComposite = [](const uint8_t* P, float& R, float& G, float& B) noexcept
+                    {
+                        const float Ta = static_cast<float>(P[3]) / 255.0f;
+                        const float Inv = 1.0f - Ta;
+                        R = 0.018f * Inv + static_cast<float>(P[0]) / 255.0f;
+                        G = 0.020f * Inv + static_cast<float>(P[1]) / 255.0f;
+                        B = 0.024f * Inv + static_cast<float>(P[2]) / 255.0f;
+                    };
+                    float Ar, Ag, Ab, Br, Bg, Bb;
+                    BgComposite(&ClusterRgbaA_[Off], Ar, Ag, Ab);
+                    BgComposite(&ClusterRgbaB_[Off], Br, Bg, Bb);
+
+                    if (Front >= 0.0f)
+                    {
+                        const float Ahead = Smooth(0.32f, 0.0f, Front) * 0.55f;
+                        const float Brush = Vnoise(UvX * 1100.0f, UvY * 18.0f);
+                        const float Luma = 0.35f + 0.65f * ((Ar + Ag + Ab) * 0.333f) + 0.18f;
+                        const float Tr = (0.40f + 0.22f * Brush) * Luma;
+                        const float Tg = (0.43f + 0.22f * Brush) * Luma;
+                        const float Tb = (0.47f + 0.23f * Brush) * Luma;
+                        Ar += (Tr - Ar) * Ahead; Ag += (Tg - Ag) * Ahead; Ab += (Tb - Ab) * Ahead;
+                    }
+                    const float Behind = std::clamp(-Front / 0.36f, 0.0f, 1.0f);
+                    const float Flake = Smooth(0.86f, 0.995f, H21(std::floor(UvX * 640.0f), std::floor(UvY * 240.0f)));
+                    const float ObsR = 0.012f + 0.025f * (Flake + 0.35f * Seam);
+                    const float ObsG = 0.016f + 0.055f * (Flake + 0.35f * Seam);
+                    const float ObsB = 0.026f + 0.105f * (Flake + 0.35f * Seam);
+                    const float Bblend = Smooth(0.0f, 1.0f, Behind);
+                    Br = ObsR + (Br - ObsR) * Bblend;
+                    Bg = ObsG + (Bg - ObsG) * Bblend;
+                    Bb = ObsB + (Bb - ObsB) * Bblend;
+
+                    const float GlowW = (Seam * 1.6f + HexEdge * 0.9f) * 0.42f;
+                    const float Gr = (SeamR + (1.0f - SeamR) * (Seam * 0.78f)) * GlowW;
+                    const float Gg = (SeamG + (1.0f - SeamG) * (Seam * 0.78f)) * GlowW;
+                    const float Gb = (SeamB + (1.0f - SeamB) * (Seam * 0.78f)) * GlowW;
+
+                    Full1280[Off + 0u] = static_cast<uint8_t>(std::clamp((Ar + (Br - Ar) * BlendB + Gr) * 255.0f, 0.0f, 255.0f));
+                    Full1280[Off + 1u] = static_cast<uint8_t>(std::clamp((Ag + (Bg - Ag) * BlendB + Gg) * 255.0f, 0.0f, 255.0f));
+                    Full1280[Off + 2u] = static_cast<uint8_t>(std::clamp((Ab + (Bb - Ab) * BlendB + Gb) * 255.0f, 0.0f, 255.0f));
+                }
+            }
+        }
+        else
+        {
+            for (std::size_t P = 0u; P < static_cast<std::size_t>(CW) * CH; ++P)
+            {
+                const std::size_t Off = P * 4u;
+                const float Ta = static_cast<float>(ClusterRgbaB_[Off + 3u]) / 255.0f;
+                const float Inv = 1.0f - Ta;
+                Full1280[Off + 0u] = static_cast<uint8_t>(std::clamp((0.018f * Inv) * 255.0f + ClusterRgbaB_[Off + 0u], 0.0f, 255.0f));
+                Full1280[Off + 1u] = static_cast<uint8_t>(std::clamp((0.020f * Inv) * 255.0f + ClusterRgbaB_[Off + 1u], 0.0f, 255.0f));
+                Full1280[Off + 2u] = static_cast<uint8_t>(std::clamp((0.024f * Inv) * 255.0f + ClusterRgbaB_[Off + 2u], 0.0f, 255.0f));
+            }
+        }
+
+        // Bilinear downsample 1280x480 -> top 960x360 of ViewportSlot (960x540)
+        constexpr uint32_t VW = FrontierOs::FrontierOsAtlas::ViewportSlotWidth;
+        constexpr uint32_t VH = FrontierOs::FrontierOsAtlas::ViewportSlotHeight;
+        constexpr uint32_t OutH = 360u;
+        ViewportScratchRgba8_.assign(static_cast<std::size_t>(VW) * VH * 4u, 0u);
+        for (uint32_t Y = 0u; Y < OutH; ++Y)
+        {
+            const float Sy = (static_cast<float>(Y) + 0.5f) * (static_cast<float>(CH) / static_cast<float>(OutH)) - 0.5f;
+            const int Y0 = std::clamp(static_cast<int>(std::floor(Sy)), 0, static_cast<int>(CH) - 1);
+            const int Y1 = std::min(Y0 + 1, static_cast<int>(CH) - 1);
+            const float Fy = std::clamp(Sy - static_cast<float>(Y0), 0.0f, 1.0f);
+            for (uint32_t X = 0u; X < VW; ++X)
+            {
+                const float Sx = (static_cast<float>(X) + 0.5f) * (static_cast<float>(CW) / static_cast<float>(VW)) - 0.5f;
+                const int X0 = std::clamp(static_cast<int>(std::floor(Sx)), 0, static_cast<int>(CW) - 1);
+                const int X1 = std::min(X0 + 1, static_cast<int>(CW) - 1);
+                const float Fx = std::clamp(Sx - static_cast<float>(X0), 0.0f, 1.0f);
+                const std::size_t I00 = (static_cast<std::size_t>(Y0) * CW + X0) * 4u;
+                const std::size_t I10 = (static_cast<std::size_t>(Y0) * CW + X1) * 4u;
+                const std::size_t I01 = (static_cast<std::size_t>(Y1) * CW + X0) * 4u;
+                const std::size_t I11 = (static_cast<std::size_t>(Y1) * CW + X1) * 4u;
+                const std::size_t Dst = (static_cast<std::size_t>(Y) * VW + X) * 4u;
+                for (uint32_t C = 0u; C < 3u; ++C)
+                {
+                    const float Top = Full1280[I00 + C] + (Full1280[I10 + C] - Full1280[I00 + C]) * Fx;
+                    const float Bot = Full1280[I01 + C] + (Full1280[I11 + C] - Full1280[I01 + C]) * Fx;
+                    ViewportScratchRgba8_[Dst + C] = static_cast<uint8_t>(std::clamp(Top + (Bot - Top) * Fy, 0.0f, 255.0f));
+                }
+                ViewportScratchRgba8_[Dst + 3u] = 255u;
+            }
+        }
+    }
     else
     {
         const bool Xray = (OsState_.ForegroundApp == FrontierOs::AppId::Configurator) &&
@@ -158,7 +397,7 @@ void CenterConsoleHmiEncoder::RefreshDynamicViewportIfNeeded(const HmiInteractiv
             case FrontierOs::TuneSection::Gearbox:    Mask = (1u << 10u); break;                          // PART_GEARBOX
             case FrontierOs::TuneSection::Tires:      Mask = (1u << 4u) | (1u << 5u); break;              // PART_TIRE | PART_RIM
             case FrontierOs::TuneSection::Brakes:     Mask = (1u << 15u) | (1u << 6u); break;             // PART_DISC | PART_CALIPER
-            case FrontierOs::TuneSection::Aero:       Mask = (1u << 16u); break;                          // PART_WING
+            case FrontierOs::TuneSection::Aero:       Mask = (1u << 16u) | (1u << 3u); break;             // PART_WING | PART_ACCENT
             case FrontierOs::TuneSection::Engine:     Mask = (1u << 9u) | (1u << 18u) | (1u << 19u); break; // ENGINE|COOLING|EXHAUST
             default: break;
         }
@@ -185,7 +424,7 @@ void CenterConsoleHmiEncoder::EncodeSurface(
     const HmiInteractiveConfiguration& Configuration)
 {
     EnsureAssetsLoaded();
-    RefreshDynamicViewportIfNeeded(Configuration);
+    RefreshDynamicViewportIfNeeded(Configuration, Typeface);
 
     LastWidthPx_  = std::max(1u, OutBuffer.QueryWidthPx());
     LastHeightPx_ = std::max(1u, OutBuffer.QueryHeightPx());

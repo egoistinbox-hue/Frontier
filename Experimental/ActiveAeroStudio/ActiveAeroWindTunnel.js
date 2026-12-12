@@ -10,17 +10,17 @@ export function buildActiveAeroWindTunnel() {
   root.name = 'WindTunnelFlowVisualizer';
 
   const NUM_SEGS = 44;
-  // 9 Streamline Ribbons spanning left-canard -> center-body -> right-canard!
+  // 9 Streamline Ribbons spanning Driver's Right (-X) -> Center -> Driver's Left (+X)!
   const laneConfigs = [
-    { x: -1.16, yBase: 0.34, role: 'canardL' },
-    { x: -1.04, yBase: 0.50, role: 'canardL' },
-    { x: -0.62, yBase: 0.54, role: 'bodyL'   },
+    { x: -1.16, yBase: 0.34, role: 'canardR' },
+    { x: -1.04, yBase: 0.50, role: 'canardR' },
+    { x: -0.62, yBase: 0.54, role: 'bodyR'   },
     { x: -0.28, yBase: 0.58, role: 'center'  },
     { x:  0.00, yBase: 0.62, role: 'center'  },
     { x:  0.28, yBase: 0.58, role: 'center'  },
-    { x:  0.62, yBase: 0.54, role: 'bodyR'   },
-    { x:  1.04, yBase: 0.50, role: 'canardR' },
-    { x:  1.16, yBase: 0.34, role: 'canardR' }
+    { x:  0.62, yBase: 0.54, role: 'bodyL'   },
+    { x:  1.04, yBase: 0.50, role: 'canardL' },
+    { x:  1.16, yBase: 0.34, role: 'canardL' }
   ];
 
   const lines = [];

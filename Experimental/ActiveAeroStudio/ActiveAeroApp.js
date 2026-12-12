@@ -1,7 +1,7 @@
 import * as THREE from '../CityBlockStudio/Vendor/three.module.min.js';
 import { OrbitControls } from '../CityBlockStudio/Vendor/OrbitControls.js';
-import { buildActiveAeroHypercar } from './ActiveAeroHypercar.js?v=20261210c';
-import { buildActiveAeroWindTunnel } from './ActiveAeroWindTunnel.js?v=20261210c';
+import { buildActiveAeroHypercar } from './ActiveAeroHypercar.js?v=20261210d';
+import { buildActiveAeroWindTunnel } from './ActiveAeroWindTunnel.js?v=20261210d';
 
 const canvas = document.getElementById('viewport');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -87,12 +87,32 @@ floorMesh.rotation.x = -Math.PI * 0.5;
 floorMesh.receiveShadow = true;
 scene.add(floorMesh);
 
+// Trackside Wind-Tunnel Speed Pylons (rush cleanly from +Z ahead -> -Z behind for instant forward motion parallax!)
+const speedPylons = [];
+const pylonPostMat = new THREE.MeshStandardMaterial({ color: 0x263240, roughness: 0.4, metalness: 0.7 });
+const pylonGlowMat = new THREE.MeshBasicMaterial({ color: 0x28d4ff });
+for (let i = 0; i < 8; i++) {
+  const pz = -42 + i * 12;
+  for (const side of [-1, 1]) {
+    const pg = new THREE.Group();
+    pg.position.set(side * 7.8, 0, pz);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 0.24), pylonPostMat);
+    post.position.y = 1.1;
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.75, 0.08), pylonGlowMat);
+    strip.position.set(-side * 0.04, 1.55, 0);
+    pg.add(post, strip);
+    scene.add(pg);
+    speedPylons.push(pg);
+  }
+}
+
 // --- BUILD HYPERCAR & REAL-TIME WIND-TUNNEL STREAMLINES ---
 const car = buildActiveAeroHypercar();
 scene.add(car.root);
 
+// Attach wind-tunnel streamlines to car.root so airflow & force vectors stay aligned as the car yaws!
 const windTunnel = buildActiveAeroWindTunnel();
-scene.add(windTunnel.root);
+car.root.add(windTunnel.root);
 
 // --- DRIVING & WIND-TUNNEL PRESET STATE ---
 const state = {
@@ -101,6 +121,8 @@ const state = {
   throttle: 0.5,
   brake: 0.0,
   steer: 0.0,
+  yawAngle: 0.0,
+  lateralPos: 0.0,
   showAirflow: true,
   showArrows: true,
   cycleTime: 0,
@@ -247,8 +269,34 @@ function animate() {
   const aero = car.updateAero(state.speedKmh, state.throttle, state.brake, state.steer, dt);
   windTunnel.updateFlow(aero, state.speedKmh, dt);
 
-  // Scroll wind-tunnel rolling road texture cleanly at exact car speed!
-  roadTex.offset.y += (state.speedKmh / 3.6) * dt * 0.10;
+  // --- REALISTIC FORWARD DRIVING MOTION + SPEED-DEPENDENT VEHICLE YAW ---
+  // Car nose faces +Z, tail faces -Z, Driver's Left is +X, Driver's Right is -X.
+  // Vehicle only yaws when moving (zero yaw at 0 km/h) and smoothly carves into turns!
+  const vMs = state.speedKmh / 3.6;
+  const moveFactor = THREE.MathUtils.clamp(state.speedKmh / 35, 0, 1);
+  const targetYaw = state.steer * 0.21 * moveFactor; // ±12.0 deg yaw into turn (+Y = Left, -Y = Right)
+  state.yawAngle = THREE.MathUtils.lerp(state.yawAngle, targetYaw, 5.5 * dt);
+  car.root.rotation.y = state.yawAngle;
+
+  // Smooth lateral lane carving when steering, gentle re-centering when driving straight
+  const targetLat = state.steer * 1.85 * moveFactor;
+  state.lateralPos = THREE.MathUtils.lerp(state.lateralPos, targetLat, 2.2 * dt);
+  car.root.position.x = state.lateralPos;
+
+  // Exact 1:1 metric forward & lateral rolling-road UV scrolling:
+  //   PlaneGeometry(36, 180) rotated Rx(-90°): world +Z = V=0, world -Z = V=1, world +X = U=1.
+  //   Decreasing offset.y moves stripes from +Z (ahead) -> -Z (behind) => TRUE FORWARD DRIVING!
+  //   Increasing offset.x when heading +X (Left) shifts road toward -X => ZERO TIRE SLIP!
+  const vForward = vMs * Math.cos(state.yawAngle);
+  const vLateral = vMs * Math.sin(state.yawAngle);
+  roadTex.offset.y -= vForward * dt * (18 / 180);
+  roadTex.offset.x += vLateral * dt * (3 / 36);
+
+  // Move trackside wind-tunnel pylons from +Z (ahead of nose) -> -Z (behind tail) for clear forward speed!
+  for (const p of speedPylons) {
+    p.position.z -= vForward * dt;
+    if (p.position.z < -48) p.position.z += 96;
+  }
 
   // Smooth camera presets
   if (state.camLerpPos && state.camLerpTarget) {

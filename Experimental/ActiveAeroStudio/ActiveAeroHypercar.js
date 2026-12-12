@@ -315,11 +315,11 @@ export function buildActiveAeroHypercar() {
     rearWingPitchPivot.add(mount);
   }
 
-  // INDEPENDENT SPLIT LEFT & RIGHT TRAILING ACTIVE FLAPS (Pure X-axis angle ONLY!)
+  // INDEPENDENT SPLIT LEFT & RIGHT TRAILING ACTIVE FLAPS (Driver POV: +X = Left, -X = Right)
   const rearFlapL = new THREE.Group();
   const rearFlapR = new THREE.Group();
-  rearFlapL.position.set(-0.48, 0.035, -0.23);
-  rearFlapR.position.set( 0.48, 0.035, -0.23);
+  rearFlapL.position.set( 0.48, 0.035, -0.23);
+  rearFlapR.position.set(-0.48, 0.035, -0.23);
   rearWingPitchPivot.add(rearFlapL, rearFlapR);
 
   const flapGeo = createAirfoilGeometry(0.92, 0.16, 0.028, 0.014);
@@ -375,17 +375,17 @@ export function buildActiveAeroHypercar() {
   }
 
   const canards = {
-    upperL: buildVariableCanard(-1, 0.43, 2.02, 0.24, 0.26, 'CanardUpperLeft'),
-    upperR: buildVariableCanard( 1, 0.43, 2.02, 0.24, 0.26, 'CanardUpperRight'),
-    lowerL: buildVariableCanard(-1, 0.25, 2.16, 0.28, 0.30, 'CanardLowerLeft'),
-    lowerR: buildVariableCanard( 1, 0.25, 2.16, 0.28, 0.30, 'CanardLowerRight')
+    upperL: buildVariableCanard( 1, 0.43, 2.02, 0.24, 0.26, 'CanardUpperLeft'),
+    upperR: buildVariableCanard(-1, 0.43, 2.02, 0.24, 0.26, 'CanardUpperRight'),
+    lowerL: buildVariableCanard( 1, 0.25, 2.16, 0.28, 0.30, 'CanardLowerLeft'),
+    lowerR: buildVariableCanard(-1, 0.25, 2.16, 0.28, 0.30, 'CanardLowerRight')
   };
 
-  // --- 4. DUAL FRONT HOOD ACTIVE AERO FLAPS (PURE X-AXIS ANGLE ONLY!) ---
+  // --- 4. DUAL FRONT HOOD ACTIVE AERO FLAPS (PURE X-AXIS ANGLE ONLY! +X = Left, -X = Right) ---
   const frontFlapL = new THREE.Group();
   const frontFlapR = new THREE.Group();
-  frontFlapL.position.set(-0.46, 0.54, 1.76);
-  frontFlapR.position.set( 0.46, 0.54, 1.76);
+  frontFlapL.position.set( 0.46, 0.54, 1.76);
+  frontFlapR.position.set(-0.46, 0.54, 1.76);
   chassis.add(frontFlapL, frontFlapR);
 
   for (const [grp] of [[frontFlapL], [frontFlapR]]) {
@@ -494,9 +494,10 @@ export function buildActiveAeroHypercar() {
     aero.frontFlapL   = THREE.MathUtils.lerp(aero.frontFlapL,   tgtFrontFlapL, slew);
     aero.frontFlapR   = THREE.MathUtils.lerp(aero.frontFlapR,   tgtFrontFlapR, slew);
 
-    // Subtle chassis pitch dive/squat on braking/acceleration (keep roll minimal so aero axis is unmistakable)
+    // Realistic chassis pitch dive/squat + outward centrifugal corner body roll!
+    // (+Z forward, +X driver's Left: turning Left steer=+1 pushes weight to Right -X => +Z roll dips -X down!)
     const pitchSusp = (brake * 0.024) - (throttle * 0.014);
-    const rollSusp  = -steer * 0.018 * THREE.MathUtils.clamp(speedKmh / 180, 0, 1);
+    const rollSusp  = steer * 0.022 * THREE.MathUtils.clamp(speedKmh / 180, 0, 1);
     chassis.rotation.x = THREE.MathUtils.lerp(chassis.rotation.x, pitchSusp, 8 * dt);
     chassis.rotation.z = THREE.MathUtils.lerp(chassis.rotation.z, rollSusp,  8 * dt);
 
@@ -520,13 +521,14 @@ export function buildActiveAeroHypercar() {
     const invChassis = new THREE.Matrix4().copy(chassis.matrixWorld).invert();
     const toChassis = (obj, lx, ly, lz) => new THREE.Vector3(lx, ly, lz).applyMatrix4(obj.matrixWorld).applyMatrix4(invChassis);
 
-    rearPitchHydL.connect(new THREE.Vector3(-0.58, 0.78, -2.18), toChassis(rearWingPitchPivot, -0.58, -0.02, -0.17));
-    rearPitchHydR.connect(new THREE.Vector3( 0.58, 0.78, -2.18), toChassis(rearWingPitchPivot,  0.58, -0.02, -0.17));
+    rearPitchHydL.connect(new THREE.Vector3( 0.58, 0.78, -2.18), toChassis(rearWingPitchPivot,  0.58, -0.02, -0.17));
+    rearPitchHydR.connect(new THREE.Vector3(-0.58, 0.78, -2.18), toChassis(rearWingPitchPivot, -0.58, -0.02, -0.17));
 
     // --- APPLY PURE X-AXIS ROTATION ONLY TO ALL 4 VARIABLE FRONT CANARDS ---
     // Positive +X rotation: front edge (+Z) dips LOW, rear edge (-Z) pitches HIGH to scoop air UP and press nose DOWN!
+    // Driver POV: +X (side > 0) = Left, -X (side < 0) = Right.
     for (const c of Object.values(canards)) {
-      const isLeft = c.side < 0;
+      const isLeft = c.side > 0;
       const pDeg = isLeft ? aero.canardPitchL : aero.canardPitchR;
       c.pitchPivot.rotation.set(pDeg * deg, 0, 0);
       c.baseMount.updateMatrixWorld(true);
@@ -541,8 +543,8 @@ export function buildActiveAeroHypercar() {
     frontFlapR.rotation.set(aero.frontFlapR * deg, 0, 0);
     frontFlapL.updateMatrixWorld(true);
     frontFlapR.updateMatrixWorld(true);
-    frontFlapHydL.connect(new THREE.Vector3(-0.46, 0.44, 1.56), toChassis(frontFlapL, 0, -0.01, -0.22));
-    frontFlapHydR.connect(new THREE.Vector3( 0.46, 0.44, 1.56), toChassis(frontFlapR, 0, -0.01, -0.22));
+    frontFlapHydL.connect(new THREE.Vector3( 0.46, 0.44, 1.56), toChassis(frontFlapL, 0, -0.01, -0.22));
+    frontFlapHydR.connect(new THREE.Vector3(-0.46, 0.44, 1.56), toChassis(frontFlapR, 0, -0.01, -0.22));
 
     // Spin wheels & steer front wheel pivots
     const vMs = speedKmh / 3.6;

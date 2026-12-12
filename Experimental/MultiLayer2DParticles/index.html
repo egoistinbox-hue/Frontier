@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b0b0b" />
+    <title>Multi-Layer 2D Camera-Responsive &amp; Object-Colliding Particles — Frontier Demo</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23161616'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23eff4cf'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+    <div class="studio-shell">
+        <header class="topbar">
+            <div class="brand">
+                <span class="brand-word">frontier.</span>
+                <span class="brand-badge">2D MULTI-LAYER PARTICLES</span>
+            </div>
+
+            <div class="mode-tabs" role="tablist" aria-label="Particle architecture comparison">
+                <button class="mode-tab" data-arch="naive" type="button" title="Single flat 2D screen overlay: ignores camera and clips through everything">1 · Naive Flat 2D</button>
+                <button class="mode-tab" data-arch="parallax" type="button" title="4 depth planes with camera reprojection &amp; depth occlusion, no bounce/splash">2 · 4-Layer Parallax + Occlusion</button>
+                <button class="mode-tab active" data-arch="collide" type="button" title="4 depth planes + exact camera reprojection + 2D G-buffer impact splashes &amp; ricochet">3 · 4-Layer + SDF Hit &amp; Bounce</button>
+            </div>
+
+            <div class="topbar-right">
+                <span class="status-pill"><i class="dot"></i><span id="fps-pill">60 FPS · 4 × 2D Layers</span></span>
+            </div>
+        </header>
+
+        <main class="workspace">
+            <section class="viewport-wrap">
+                <canvas id="demo-canvas" aria-label="Interactive 3D SDF scene with 4-layer 2D camera-responsive colliding particles"></canvas>
+
+                <div class="hud-top-bar">
+                    <div class="hud-top-left">
+                        <div class="hud-chip"><strong id="hud-arch-label">4-Layer 2D + SDF Collision</strong></div>
+                        <div class="hud-chip">Particles: <b id="hud-pcount">4,096</b></div>
+                        <div class="hud-chip">Active Impacts: <b id="hud-impacts">0</b></div>
+                    </div>
+
+                    <div class="hud-top-right">
+                        <button class="pill-btn" id="btn-toggle-debug" type="button" title="Color-code the 4 depth layers and highlight 2D collision points">Debug Layers</button>
+                        <button class="pill-btn active" id="btn-auto-sphere" type="button" title="Animate the 3D hero sphere across the screen so you can watch particles hit it">Orbit Sphere</button>
+                        <button class="pill-btn" id="btn-sway-cam" type="button" title="Gentle camera sway to showcase 4-layer depth parallax &amp; reprojection">Sway Camera</button>
+                        <button class="pill-btn" id="btn-reset-cam" type="button">Reset Camera</button>
+                    </div>
+                </div>
+
+                <div class="legend-bar" id="layer-legend">
+                    <span><i style="background:#93c5fd"></i>L0 Far (34m)</span>
+                    <span><i style="background:#6ee7b7"></i>L1 Mid (17m)</span>
+                    <span><i style="background:#fde047"></i>L2 Hero Contact (8.5m)</span>
+                    <span><i style="background:#f9a8d4"></i>L3 Near-Lens (3.2m)</span>
+                    <span><i style="background:#ffffff"></i>Impact Flash / Splash</span>
+                </div>
+
+                <div class="viewport-help">
+                    <span>Drag Sky/Terrain: Orbit Camera</span><i>·</i>
+                    <span>Shift+Drag / RMB: Pan</span><i>·</i>
+                    <span>Wheel: Dolly Zoom</span><i>·</i>
+                    <span>Alt+Drag: Move Hero 3D Sphere</span>
+                </div>
+            </section>
+
+            <aside class="inspector">
+                <div class="panel-card">
+                    <div class="panel-title">Weather / Particle Material</div>
+                    <div class="preset-grid">
+                        <button class="preset-btn active" data-weather="rain" type="button">
+                            <strong>Storm Rain</strong>
+                            <small>Splashes + surface runoff</small>
+                        </button>
+                        <button class="preset-btn" data-weather="sparks" type="button">
+                            <strong>Hot Embers</strong>
+                            <small>2D normal ricochet bounce</small>
+                        </button>
+                        <button class="preset-btn" data-weather="snow" type="button">
+                            <strong>Blizzard Snow</strong>
+                            <small>Swirl + ledge settle</small>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="panel-card">
+                    <div class="panel-title">2D Multi-Layer Physics</div>
+
+                    <label class="ctrl-row">
+                        <span>Particles / Layer</span>
+                        <input id="rng-density" type="range" min="256" max="4096" step="256" value="1024" />
+                        <b id="val-density">1,024</b>
+                    </label>
+
+                    <label class="ctrl-row">
+                        <span>Camera Reprojection</span>
+                        <input id="rng-reproj" type="range" min="0" max="1.5" step="0.05" value="1.0" />
+                        <b id="val-reproj">1.00×</b>
+                    </label>
+
+                    <label class="ctrl-row">
+                        <span>Collision Contact Band</span>
+                        <input id="rng-band" type="range" min="0.4" max="6.0" step="0.1" value="2.4" />
+                        <b id="val-band">2.4 m</b>
+                    </label>
+
+                    <label class="ctrl-row">
+                        <span>Bounce / Splash Energy</span>
+                        <input id="rng-bounce" type="range" min="0.0" max="1.2" step="0.05" value="0.68" />
+                        <b id="val-bounce">0.68</b>
+                    </label>
+
+                    <label class="ctrl-row">
+                        <span>Wind Shear (Screen X)</span>
+                        <input id="rng-wind" type="range" min="-1.5" max="1.5" step="0.05" value="0.35" />
+                        <b id="val-wind">+0.35</b>
+                    </label>
+                </div>
+
+                <div class="panel-card">
+                    <div class="panel-title">Hero 3D Object Position (Collision Target)</div>
+                    <label class="ctrl-row">
+                        <span>Sphere X</span>
+                        <input id="rng-sph-x" type="range" min="-9" max="9" step="0.1" value="0" />
+                        <b id="val-sph-x">0.0 m</b>
+                    </label>
+                    <label class="ctrl-row">
+                        <span>Sphere Y</span>
+                        <input id="rng-sph-y" type="range" min="1.2" max="8.0" step="0.1" value="3.4" />
+                        <b id="val-sph-y">3.4 m</b>
+                    </label>
+                    <label class="ctrl-row">
+                        <span>Sphere Z</span>
+                        <input id="rng-sph-z" type="range" min="-8" max="8" step="0.1" value="1.5" />
+                        <b id="val-sph-z">1.5 m</b>
+                    </label>
+                </div>
+
+                <div class="panel-card info-card">
+                    <div class="panel-title">Why This Works in 2D</div>
+                    <ul class="notes-list">
+                        <li><b>4 Depth Sheets</b> live purely in 2D screen UV <code>[0,1]²</code> — zero 3D world-grid memory.</li>
+                        <li><b>Camera Matrix Reprojection</b> uses <code>currViewProj × prevInvViewProj</code> at each sheet's depth <code>Z_L</code> so yaw, pitch, pan &amp; zoom move layers with true parallax.</li>
+                        <li><b>Real G-Buffer Collision</b> samples <code>sceneDepth</code> + <code>worldNormal</code> at <code>(u, v)</code> to occlude behind cliffs, splash rain ellipses tilted to 3D normals, slide runoff downhill, and bounce embers!</li>
+                    </ul>
+                </div>
+            </aside>
+        </main>
+    </div>
+
+    <script type="module" src="./main.js"></script>
+</body>
+</html>

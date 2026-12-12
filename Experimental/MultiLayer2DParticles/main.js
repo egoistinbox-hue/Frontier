@@ -1,4 +1,4 @@
-import { ParticleDemoEngine } from './ParticleDemoEngine.js';
+import { ParticleDemoEngine } from './ParticleDemoEngine.js?v=6';
 
 const Canvas = document.getElementById('demo-canvas');
 const Engine = new ParticleDemoEngine(Canvas);

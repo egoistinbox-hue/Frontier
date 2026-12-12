@@ -492,13 +492,31 @@ void main() {
     float matPre = vPre.w;
     vec2 objVelUv = objDeltaUv / dt;
 
-    // Camera reprojection in 2D screen space (handles orbit, pan, AND zoom-in/out!)
+    // Camera reprojection in 2D screen space (handles orbit, pan, AND zoom-in/out without clamping compression!)
     vec2 camDeltaUv = vec2(0.0);
+    bool behindCam = false;
     if (uArchMode != 0 && uReprojScale > 0.001) {
         float reprojZ = (kind >= 0.5 && kind < 2.5 && gPre.w < 200.0) ? gPre.w : particleZ;
         vec2 reproj = reprojectUv(uv, reprojZ);
-        if (reproj.x > -2.0) {
-            camDeltaUv = clamp((reproj - uv) * uReprojScale, vec2(-0.30), vec2(0.30));
+        if (reproj.x < -2.0) {
+            behindCam = true;
+        } else {
+            camDeltaUv = (reproj - uv) * uReprojScale;
+            if (kind < 0.5 && uDollyZ >= -0.002) {
+                vec2 rDx = reprojectUv(uv + vec2(0.01, 0.0), reprojZ);
+                vec2 rDy = reprojectUv(uv + vec2(0.0, 0.01), reprojZ);
+                if (rDx.x > -2.0 && rDy.x > -2.0) {
+                    vec2 dX = rDx - reproj;
+                    vec2 dY = rDy - reproj;
+                    float areaRatio = abs(dX.x * dY.y - dX.y * dY.x) / 0.0001;
+                    if (areaRatio < 0.72) {
+                        float thinProb = clamp((0.72 - areaRatio) * 1.15, 0.0, 0.65);
+                        if (hash12(vUv * 41.9 + fract(uTime * 4.31) + float(lyr) * 0.17) < thinProb) {
+                            behindCam = true;
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -616,9 +634,16 @@ void main() {
         }
     }
 
-    // Wrap cleanly across screen edges so 2D layer density stays constant during camera motion
+    // Wrap cleanly across screen edges so 2D layer density stays constant during fast camera motion
     bool wrapped = false;
-    if (uv.x < 0.0 || uv.x >= 1.0 || uv.y < 0.0 || uv.y >= 1.0) {
+    if (behindCam) {
+        uv = vec2(hash12(vUv + fract(uTime * 2.13)), hash12(vUv.yx + fract(uTime * 3.71)));
+        wrapped = true;
+        if (kind >= 0.5) {
+            kind = 0.0;
+            timer = 0.0;
+        }
+    } else if (uv.x < 0.0 || uv.x >= 1.0 || uv.y < 0.0 || uv.y >= 1.0) {
         if (uArchMode != 0 && uDollyZ > 0.002 && (abs(camDeltaUv.x) + abs(camDeltaUv.y)) > 0.004 && kind < 0.5) {
             // During zoom-in radial expansion, re-seed wrapped particles smoothly into interior instead of edge banding
             uv = mix(vec2(0.06), vec2(0.94), vec2(hash12(vUv + fract(uTime * 1.9)), hash12(vUv.yx + fract(uTime * 2.3))));
@@ -822,15 +847,29 @@ void main() {
         float rad = (0.0055 + 0.0035 * randSize) * clamp(10.0 / max(particleZ, 2.5), 0.42, 1.4);
         offsetNdc = vec2(quad.x * rad / max(uAspect, 0.5), quad.y * rad);
     } else {
-        // Airborne orientation: project true 3D gravity + wind into current camera view so YAW never slants rain/embers!
-        // Bounced sparks (kind >= 2.5) and runoff (kind >= 1.5) orient along their true 2D physics velocity.
+        // Airborne orientation: perspective-project 3D gravity + wind from particle's view-space position
+        // so turning/orbiting NEVER slants streaks, and looking steeply down converges to the true 3D nadir!
         vec2 dir;
         if (kind < 0.5) {
             vec3 worldFall = (uWeather == 1)
                 ? vec3(uWindX * 0.34 + (randSize - 0.5) * 0.24, -1.0, (randAlpha - 0.5) * 0.20)
                 : vec3(uWindX * 0.28 + (randSize - 0.5) * 0.06, -1.0, (randAlpha - 0.5) * 0.05);
-            vec2 viewDir = (uCurrView * vec4(worldFall, 0.0)).xy;
-            dir = vec2(viewDir.x, viewDir.y);
+            vec3 fallView = (uCurrView * vec4(worldFall, 0.0)).xyz;
+            vec3 pView = vec3(
+                ndcCenter.x * uAspect * uTanHalfFov * particleZ,
+                ndcCenter.y * uTanHalfFov * particleZ,
+                -particleZ
+            );
+            vec3 pEnd = pView + fallView * 0.22;
+            if (-pEnd.z > 0.15) {
+                vec2 endNdc = vec2(
+                    pEnd.x / (uAspect * uTanHalfFov * -pEnd.z),
+                    pEnd.y / (uTanHalfFov * -pEnd.z)
+                );
+                dir = vec2((endNdc.x - ndcCenter.x) * uAspect, endNdc.y - ndcCenter.y);
+            } else {
+                dir = vec2(fallView.x, fallView.y);
+            }
         } else {
             dir = vec2(vel.x * uAspect, vel.y);
         }
@@ -1038,6 +1077,8 @@ export class ParticleDemoEngine
 
         this.prevCamPos = [0, 0, 0];
         this.prevCamFwd = [0, 0, -1];
+        this.prevTarget = [...this.target];
+        this.prevDistance = this.distance;
         this.prevInvViewProj = new Float32Array(16);
         this.hasPrevCamera = false;
 
@@ -1182,15 +1223,18 @@ export class ParticleDemoEngine
         {
             this.prevCamPos = [...Cam.eye];
             this.prevCamFwd = [...Cam.fwd];
+            this.prevTarget = [...this.target];
+            this.prevDistance = this.distance;
             this.prevInvViewProj = new Float32Array(Cam.invViewProj);
             this.prevSpherePos = [...this.spherePos];
             this.hasPrevCamera = true;
         }
 
-        const DxCam = Cam.eye[0] - this.prevCamPos[0];
-        const DyCam = Cam.eye[1] - this.prevCamPos[1];
-        const DzCam = Cam.eye[2] - this.prevCamPos[2];
-        const DollyZ = (DxCam * Cam.fwd[0] + DyCam * Cam.fwd[1] + DzCam * Cam.fwd[2]) * this.reprojScale;
+        const TargetFwd =
+            (this.target[0] - this.prevTarget[0]) * Cam.fwd[0] +
+            (this.target[1] - this.prevTarget[1]) * Cam.fwd[1] +
+            (this.target[2] - this.prevTarget[2]) * Cam.fwd[2];
+        const DollyZ = ((this.prevDistance - this.distance) + TargetFwd) * this.reprojScale;
 
         this.time += DtSec;
         this._ensureSceneGBuffer(W, H);
@@ -1326,6 +1370,8 @@ export class ParticleDemoEngine
         // Save current camera & object positions as next frame's previous state
         this.prevCamPos = [...Cam.eye];
         this.prevCamFwd = [...Cam.fwd];
+        this.prevTarget = [...this.target];
+        this.prevDistance = this.distance;
         this.prevInvViewProj = new Float32Array(Cam.invViewProj);
         this.prevSpherePos = [...this.spherePos];
     }

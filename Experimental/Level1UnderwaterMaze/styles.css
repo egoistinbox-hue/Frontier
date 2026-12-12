@@ -305,6 +305,91 @@ button {
     font-size: 10px;
 }
 
+/* Loading & Error Status Overlay (Project Zero card) */
+.status-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(8, 12, 16, 0.82);
+    backdrop-filter: blur(14px);
+    transition: opacity 240ms ease, visibility 240ms ease;
+}
+.status-overlay.hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+.status-card {
+    width: min(440px, 100%);
+    background: linear-gradient(180deg, var(--card-top) 0%, var(--card-bottom) 100%);
+    border: 1px solid var(--line-strong);
+    border-radius: 20px;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.status-overlay.is-error .status-card {
+    border-color: rgba(255, 92, 92, 0.55);
+}
+.status-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.status-head strong {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text);
+}
+.status-overlay.is-error .status-head strong {
+    color: #ff8c8c;
+}
+.status-badge {
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.7px;
+    background: var(--highlight-bg);
+    color: var(--highlight-ink);
+}
+.status-overlay.is-error .status-badge {
+    background: #ff5c5c;
+    color: #1c0808;
+}
+.status-msg {
+    font-size: 12px;
+    color: var(--text-soft);
+    word-break: break-word;
+    white-space: pre-wrap;
+    font-family: var(--mono);
+    line-height: 1.45;
+}
+.status-bar-track {
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+}
+.status-bar-fill {
+    height: 100%;
+    width: 8%;
+    border-radius: 999px;
+    background: var(--highlight-bg);
+    transition: width 120ms ease;
+}
+.status-overlay.is-error .status-bar-fill {
+    background: #ff5c5c;
+    width: 100% !important;
+}
+
 /* Right Project Zero Inspector Panel (Hidable!) */
 .right-panel {
     min-width: 0;

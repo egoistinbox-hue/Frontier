@@ -58,9 +58,9 @@
 
 | `01-GtxLowEnd_HybridConeShadow_StokesGi.png` | `02-GtxLowEnd_HybridConeShadow_SurfelLatticeGi.png` |
 | :---: | :---: |
-| ![GtxLowEnd Stokes](../../Exhibits/Images/GtxSdfGi/01-GtxLowEnd_HybridConeShadow_StokesGi.png) | ![GtxLowEnd Surfel](../../Exhibits/Images/GtxSdfGi/02-GtxLowEnd_HybridConeShadow_SurfelLatticeGi.png) |
+| *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* | *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* |
 | **`03-HighEnd_ZeroSdf_Bvh4Refit_PoseA.png`** | **`04-HighEnd_ZeroSdf_Bvh4Refit_PoseB.png`** |
-| ![HighEnd Pose A](../../Exhibits/Images/GtxSdfGi/03-HighEnd_ZeroSdf_Bvh4Refit_PoseA.png) | ![HighEnd Pose B](../../Exhibits/Images/GtxSdfGi/04-HighEnd_ZeroSdf_Bvh4Refit_PoseB.png) |
+| *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* | *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* |
 
 ---
 
@@ -91,13 +91,13 @@
 
 | Native C++20 + Vulkan 1.3 + `PixelSpace` (`01-WorkspaceInterface_CppParity.png`) | HTML/WebGPU Reference (`HtmlReference/WorkspaceInterface.png`) |
 | :---: | :---: |
-| ![Native C++ Workspace](../../Exhibits/Images/DeterministicPathTracer/01-WorkspaceInterface_CppParity.png) | ![HTML Reference Workspace](../../Exhibits/Images/DeterministicPathTracer/HtmlReference/WorkspaceInterface.png) |
+| ![Native C++ Workspace](../../Exhibits/Images/DeterministicPathTracer/01-WorkspaceInterface_CppParity.png) | *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* |
 | **Native Vulkan 1.3 `SceneFinalRender` (`02-Hero_SceneFinalRender.png`)** | **HTML/WebGPU Reference (`HtmlReference/Hero_Authored_128spp.png`)** |
-| ![Native Hero](../../Exhibits/Images/DeterministicPathTracer/02-Hero_SceneFinalRender.png) | ![HTML Hero](../../Exhibits/Images/DeterministicPathTracer/HtmlReference/Hero_Authored_128spp.png) |
+| ![Native Hero](../../Exhibits/Images/DeterministicPathTracer/02-Hero_SceneFinalRender.png) | *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* |
 | **Native `1.25M`-Tri Fleet Daylight (`03-Fleet50_Daylight.png`)** | **HTML/WebGPU Reference (`HtmlReference/Fleet_50Vehicles_16spp.png`)** |
-| ![Native Fleet Daylight](../../Exhibits/Images/DeterministicPathTracer/03-Fleet50_Daylight.png) | ![HTML Fleet Daylight](../../Exhibits/Images/DeterministicPathTracer/HtmlReference/Fleet_50Vehicles_16spp.png) |
+| ![Native Fleet Daylight](../../Exhibits/Images/DeterministicPathTracer/03-Fleet50_Daylight.png) | *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* |
 | **Native `228`-Lamp `.ies` Light Tree Night (`04-Fleet50_NightIes228.png`)** | **HTML/WebGPU Reference (`HtmlReference/Lamps_Night_Fleet50_64spp.png`)** |
-| ![Native Fleet Night](../../Exhibits/Images/DeterministicPathTracer/04-Fleet50_NightIes228.png) | ![HTML Fleet Night](../../Exhibits/Images/DeterministicPathTracer/HtmlReference/Lamps_Night_Fleet50_64spp.png) |
+| ![Native Fleet Night](../../Exhibits/Images/DeterministicPathTracer/04-Fleet50_NightIes228.png) | *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* |
 
 #### `GameRealtime` `1-spp` Reconstruction Strip (`05-ReconstructionComparison_GameRealtime.png` — Left: `1 spp` Noisy · Center: `1 spp` Blue-Noise + À-Trous · Right: `32 spp` Converged)
 

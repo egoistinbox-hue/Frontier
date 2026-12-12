@@ -3,7 +3,7 @@
 One renderer for a horizontal slice of a force field, used by the Force Field editor and the Particle editor (and,
 later, the Frontier editor). The look is the eos Force Field Debugger's vector field; the range is 100 m to 100 km.
 
-![Map at 100 km with cascades](../../Exhibits/ForceFieldEditor/Images/ForceFieldMap100km.jpg)
+*(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)*
 
 ## Projections
 

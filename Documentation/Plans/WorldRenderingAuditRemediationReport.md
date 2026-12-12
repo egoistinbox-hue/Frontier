@@ -40,11 +40,11 @@
 
 | `06_Proof11_AllSdfRenderers_PenumbraSheet.png` (`1232x648` 6-Panel Contact Sheet) | `07_ViewportSdfDropdownSelector.png` (`1440x860` Viewport Dropdown) |
 | :---: | :---: |
-| ![Proof 11 Sheet](../../Exhibits/Images/SdfEmissivePenumbra/06_Proof11_AllSdfRenderers_PenumbraSheet.png) | ![Viewport SDF Dropdown](../../Exhibits/Images/SdfEmissivePenumbra/07_ViewportSdfDropdownSelector.png) |
+| *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* | *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* |
 | **`00_PointSampleSdf.png`** | **`03_VoxelSdfPenumbraPlusConeGi.png`** |
-| ![Point SDF Hard](../../Exhibits/Images/SdfEmissivePenumbra/00_PointSampleSdf.png) | ![Voxel Cone GI](../../Exhibits/Images/SdfEmissivePenumbra/03_VoxelSdfPenumbraPlusConeGi.png) |
+| *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* | *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* |
 | **`04_HybridSdfSobolSphericalCap.png`** | **`05_SdfMonteCarloPtRef96Spp.png`** |
-| ![Hybrid Sobol Cap](../../Exhibits/Images/SdfEmissivePenumbra/04_HybridSdfSobolSphericalCap.png) | ![MC Reference 96spp](../../Exhibits/Images/SdfEmissivePenumbra/05_SdfMonteCarloPtRef96Spp.png) |
+| *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* | *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* |
 
 ---
 
@@ -78,11 +78,11 @@
 
 | `01-GtxLowEnd_HybridConeShadow_StokesGi.png` | `02-GtxLowEnd_HybridConeShadow_SurfelLatticeGi.png` |
 | :---: | :---: |
-| ![GTX Stokes GI](../../Exhibits/Images/GtxSdfGi/01-GtxLowEnd_HybridConeShadow_StokesGi.png) | ![GTX Surfel Lattice GI](../../Exhibits/Images/GtxSdfGi/02-GtxLowEnd_HybridConeShadow_SurfelLatticeGi.png) |
+| *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* | *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* |
 | **`03-HighEnd_ZeroSdf_Bvh4Refit_PoseA.png`** | **`04-HighEnd_ZeroSdf_Bvh4Refit_PoseB.png`** |
-| ![HighEnd Pose A](../../Exhibits/Images/GtxSdfGi/03-HighEnd_ZeroSdf_Bvh4Refit_PoseA.png) | ![HighEnd Pose B](../../Exhibits/Images/GtxSdfGi/04-HighEnd_ZeroSdf_Bvh4Refit_PoseB.png) |
+| *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* | *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* |
 | **`05-GroundTruth_64spp_Reference.png` (`64-spp` Unbiased Reference)** | |
-| ![64-spp Reference](../../Exhibits/Images/GtxSdfGi/05-GroundTruth_64spp_Reference.png) | |
+| *(Visual proof not in this repository — the producing exhibit/harness was never committed and the image is unrecoverable.)* | |
 
 ---
 

@@ -1,24 +1,36 @@
 import * as THREE from '../../../Tools/StudioKitViewer/vendor/three/three.module.js';
 
 /**
- * Shared GLSL for Level 1 Inverted Underwater Maze (Flat Plain-Stone Phase 1):
+ * Shared GLSL for Level 1 Underwater Maze (Flat Marine Stone + Physical Water Optics + Day-to-Night):
+ * - Physical Beer-Lambert water visibility, optical thickness/density & turbidity scattering
+ * - Full Day -> Sunset -> Twilight -> Night (Moonlight & Starlight) lighting continuity
  * - Dual-layer domain-warped chromatic caustics projected from the overhead sea ceiling
- * - Clean inverted air-cavity distance optics (air below, ocean above)
- * - Dual vehicle headlights for dark Rock Formation 2.0 cave interiors
+ * - Dual vehicle headlights for phreatic caves & midnight underwater canyons
  */
 export const INVERTED_OCEAN_COMMON_GLSL = /* glsl */ `
 uniform float uTime;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
+uniform vec3 uMoonDir;
+uniform float uDaylight;
+uniform float uTwilight;
 uniform float uSurfaceY;
 uniform float uCausticIntensity;
 uniform float uCausticScale;
-uniform float uHazeStrength;
+uniform float uWaterVisibility;
+uniform float uWaterDensity;
+uniform float uWaterTurbidity;
 uniform float uStrataContrast;
 uniform vec3 uHeadlightPosL;
 uniform vec3 uHeadlightPosR;
 uniform vec3 uHeadlightDir;
 uniform float uHeadlightsOn;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
 
 float hash13(vec3 p3) {
   p3 = fract(p3 * 0.1031);
@@ -45,6 +57,22 @@ float vnoise3(vec3 x) {
   );
 }
 
+float fbm3(vec3 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat3 rot = mat3(
+     0.00,  0.80,  0.60,
+    -0.80,  0.36, -0.48,
+    -0.60, -0.48,  0.64
+  );
+  for (int i = 0; i < 3; i++) {
+    v += a * vnoise3(p);
+    p = rot * p * 2.03 + vec3(7.1, 11.3, 5.7);
+    a *= 0.5;
+  }
+  return v;
+}
+
 float causticLayer(vec2 uv, float t) {
   vec2 p = uv;
   float w1 = sin(p.x * 1.35 + t * 0.85 + sin(p.y * 1.15 - t * 0.62) * 1.35);
@@ -52,7 +80,7 @@ float causticLayer(vec2 uv, float t) {
   float w3 = sin((p.x * 0.82 - p.y * 0.94) * 1.65 + t * 0.95);
   float ridge1 = 1.0 - abs(w1 + w2 * 0.65) * 0.58;
   float ridge2 = 1.0 - abs(w2 - w3 * 0.70) * 0.58;
-  return pow(clamp(ridge1 * ridge2, 0.0, 1.0), 6.8);
+  return pow(clamp(ridge1 * ridge2, 0.0, 1.0), 6.2);
 }
 
 float causticNet(vec2 uv, float t) {
@@ -63,56 +91,95 @@ float causticNet(vec2 uv, float t) {
 }
 
 vec3 sampleChromaticCaustics(vec3 worldPos, vec3 normal, float shadowFactor, float ao) {
-  float upDot = clamp(dot(normal, uSunDir) * 0.78 + 0.22, 0.0, 1.0);
+  float activeLight = max(uDaylight, 0.05);
+  vec3 lightDir = uDaylight > 0.04 ? normalize(vec3(uSunDir.x, max(uSunDir.y, 0.14), uSunDir.z)) : uMoonDir;
+  float upDot = clamp(dot(normal, lightDir) * 0.76 + 0.24, 0.0, 1.0);
   if (upDot <= 0.001 || shadowFactor <= 0.001 || uCausticIntensity <= 0.001) return vec3(0.0);
 
   float depthFromSurface = max(uSurfaceY - worldPos.y, 1.0);
-  vec2 proj = worldPos.xz + uSunDir.xz / max(uSunDir.y, 0.24) * depthFromSurface;
+  vec2 proj = worldPos.xz + lightDir.xz / max(lightDir.y, 0.25) * depthFromSurface;
 
-  float disp = 0.08 * clamp(depthFromSurface * 0.03, 0.35, 1.6);
-  float t = uTime * 0.95;
+  float disp = 0.075 * clamp(depthFromSurface * 0.03, 0.35, 1.5);
+  float t = uTime * 0.92;
   float r = causticNet(proj + vec2(disp, 0.0), t);
   float g = causticNet(proj, t);
   float b = causticNet(proj - vec2(disp, -disp * 0.6), t);
 
-  float distFade = exp(-max(depthFromSurface - 14.0, 0.0) * 0.0085);
-  float mask = upDot * shadowFactor * smoothstep(0.08, 0.52, ao) * distFade;
-  return vec3(r * 0.98, g * 1.10, b * 1.20) * mask * uCausticIntensity * 1.25;
+  float densityFade = exp(-max(depthFromSurface - 8.0, 0.0) * (0.008 + 0.012 * uWaterDensity + 0.010 * uWaterTurbidity));
+  float mask = upDot * shadowFactor * smoothstep(0.10, 0.54, ao) * densityFade;
+  vec3 tint = mix(vec3(0.28, 0.48, 0.82), vec3(0.95, 1.08, 1.18) * uSunColor, uDaylight);
+  return vec3(r, g, b) * tint * mask * uCausticIntensity * (0.14 + 1.18 * uDaylight);
 }
 
-// Inverted atmosphere: dry crisp air below the sea ceiling -> long sightlines across the 3.4 km basin
-vec3 applyInvertedSeaOptics(vec3 surfaceRadiance, vec3 worldPos, vec3 camPos) {
+// Compute ambient water-column scatter color used identically by both distant surfaces and the ocean dome
+vec3 computeWaterColumnScatter(vec3 viewDir, float avgDepth) {
+  float upGrad = smoothstep(-0.42, 0.78, viewDir.y);
+
+  // Clean turquoise-teal by day, moody slate-amber at dusk, deep pelagic navy at night
+  vec3 dayAbyss   = vec3(0.008, 0.052, 0.095);
+  vec3 dayShallow = mix(vec3(0.028, 0.255, 0.340), vec3(0.085, 0.310, 0.320), clamp(uWaterTurbidity * 0.65, 0.0, 1.0));
+  vec3 duskTint   = vec3(0.16, 0.14, 0.18) * uTwilight;
+  vec3 nightAbyss = vec3(0.002, 0.008, 0.020);
+  vec3 nightTop   = vec3(0.010, 0.032, 0.068);
+
+  vec3 dayScatter   = mix(dayAbyss, dayShallow, upGrad) + duskTint * (0.35 + 0.65 * upGrad);
+  vec3 nightScatter = mix(nightAbyss, nightTop, upGrad);
+  vec3 baseScatter  = mix(nightScatter, dayScatter, clamp(uDaylight * 1.12 + uTwilight * 0.25, 0.0, 1.0));
+
+  // Depth-dependent spectral filtering from surface down to camera/fragment
+  vec3 depthAtten = exp(-vec3(0.036, 0.014, 0.008) * max(avgDepth, 0.0) * max(uWaterDensity, 0.15) * 0.35);
+  baseScatter *= mix(vec3(0.35, 0.55, 0.78), vec3(1.0), depthAtten);
+
+  // Forward scattering halo toward sun or moon
+  float sunMu = max(dot(viewDir, normalize(vec3(uSunDir.x, max(uSunDir.y, -0.05), uSunDir.z))), 0.0);
+  float moonMu = max(dot(viewDir, uMoonDir), 0.0);
+  vec3 sunGlow = mix(vec3(0.10, 0.30, 0.34), vec3(0.34, 0.22, 0.12), uTwilight) * pow(sunMu, 5.0) * uDaylight;
+  vec3 moonGlow = vec3(0.04, 0.07, 0.13) * pow(moonMu, 7.0) * (1.0 - uDaylight);
+
+  return baseScatter + (sunGlow + moonGlow) * (0.65 + 0.55 * uWaterTurbidity);
+}
+
+// Physical Beer-Lambert visibility, water thickness (optical density) & turbidity scattering
+vec3 applyWaterColumnOptics(vec3 surfaceRadiance, vec3 worldPos, vec3 camPos) {
   vec3 toFrag = worldPos - camPos;
   float dist = length(toFrag);
   vec3 viewDir = toFrag / max(dist, 1e-4);
 
-  float hazeK = 0.00155 * max(uHazeStrength, 0.0);
-  float fogAmt = 1.0 - exp(-max(dist - 24.0, 0.0) * hazeK);
-  fogAmt = clamp(fogAmt, 0.0, 0.90);
+  float visDist = max(uWaterVisibility, 10.0);
+  float thickness = max(uWaterDensity, 0.12);
+  float turb = max(uWaterTurbidity, 0.0);
 
-  float mu = max(dot(viewDir, uSunDir), 0.0);
-  float upGrad = smoothstep(-0.35, 0.72, viewDir.y);
+  // Beer-Lambert wavelength-selective extinction (red absorbs fastest -> cyan/blue penetrates further)
+  // Tuned so default 135m visibility keeps 20-80m canyons crisp while still fading smoothly into the abyss
+  float invVis = (1.12 / visDist) * (0.45 + 0.55 * thickness) * (1.0 + 0.55 * turb);
+  vec3 sigmaExt = vec3(1.55, 0.85, 0.68) * invVis;
+  vec3 transmittance = exp(-sigmaExt * max(dist - 8.0, 0.0));
 
-  vec3 abyssMist = vec3(0.015, 0.065, 0.120);
-  vec3 horizonMist = vec3(0.038, 0.195, 0.290);
-  vec3 hazeCol = mix(abyssMist, horizonMist, upGrad) + vec3(0.11, 0.24, 0.23) * pow(mu, 5.0);
+  float avgDepth = max(uSurfaceY - 0.5 * (worldPos.y + camPos.y), 0.0);
+  vec3 scatterCol = computeWaterColumnScatter(viewDir, avgDepth);
 
-  return mix(surfaceRadiance, hazeCol, fogAmt);
+  // Subtle vertical Beer-Lambert spectral filtering at depth
+  vec3 depthTint = exp(-vec3(0.015, 0.005, 0.003) * max(uSurfaceY - worldPos.y, 0.0) * thickness);
+  vec3 filteredSurf = surfaceRadiance * mix(vec3(1.0), depthTint, 0.50);
+
+  return filteredSurf * transmittance + scatterCol * (vec3(1.0) - transmittance);
 }
 
 vec3 evalSpotLamp(vec3 lampPos, vec3 lampDir, vec3 worldPos, vec3 normal, vec3 viewDir, vec3 albedo, float rough) {
   vec3 toL = lampPos - worldPos;
   float dist = length(toL);
-  if (dist > 85.0) return vec3(0.0);
+  float maxRange = mix(110.0, 52.0, clamp(uWaterTurbidity * 0.55, 0.0, 0.85));
+  if (dist > maxRange) return vec3(0.0);
   vec3 L = toL / max(dist, 1e-4);
-  float spot = smoothstep(0.66, 0.92, dot(-L, normalize(lampDir)));
+  float spot = smoothstep(0.64, 0.93, dot(-L, normalize(lampDir)));
   if (spot <= 0.001) return vec3(0.0);
-  float atten = spot / (1.0 + 0.022 * dist + 0.0024 * dist * dist);
+  float atten = spot / (1.0 + 0.018 * dist + 0.0018 * dist * dist);
+  vec3 beamAbsorb = exp(-vec3(0.032, 0.014, 0.010) * dist * max(uWaterDensity, 0.25));
   float ndl = max(dot(normal, L), 0.0);
   vec3 H = normalize(L + viewDir);
-  float spec = pow(max(dot(normal, H), 0.0), mix(56.0, 12.0, rough)) * mix(0.22, 0.04, rough);
-  vec3 beamCol = vec3(1.90, 1.75, 1.48) * 2.4;
-  return (albedo * ndl + spec) * beamCol * atten;
+  float spec = pow(max(dot(normal, H), 0.0), mix(52.0, 12.0, rough)) * mix(0.24, 0.05, rough);
+  vec3 beamCol = vec3(2.15, 1.98, 1.70) * mix(2.2, 3.6, 1.0 - uDaylight);
+  return (albedo * ndl + spec) * beamCol * atten * beamAbsorb;
 }
 
 vec3 computeVehicleHeadlights(vec3 worldPos, vec3 normal, vec3 viewDir, vec3 albedo, float rough) {
@@ -132,23 +199,24 @@ const CAUSTIC_SUN_INJECT_FRAG = /* glsl */ `
   #endif
   float occSafe = clamp(vOccVal, 0.08, 1.0);
   vec3 caustics = sampleChromaticCaustics(vWorldPos, surfN, sunVis, occSafe);
-  outgoingLight += diffuseColor.rgb * caustics * 1.35;
+  outgoingLight += diffuseColor.rgb * caustics * 1.25;
   outgoingLight += computeVehicleHeadlights(vWorldPos, surfN, viewDirW, diffuseColor.rgb, roughnessFactor);
-  outgoingLight = applyInvertedSeaOptics(outgoingLight, vWorldPos, cameraPosition);
+  outgoingLight = applyWaterColumnOptics(outgoingLight, vWorldPos, cameraPosition);
 `;
 
 /**
- * Clean flat/matte seabed terrain floor material (no busy rock/sand textures, just clean geological form & caustics).
+ * Clean flat/matte seabed floor material (carbonate sand canyon track + marine limestone floor,
+ * zero busy textures, crisp caustics & physical water optics).
  */
 export function createFlatSeabedMaterial(sharedUniforms) {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.86,
+    roughness: 0.88,
     metalness: 0.02,
     side: THREE.FrontSide
   });
 
-  mat.customProgramCacheKey = () => 'inv-flat-seabed-v2';
+  mat.customProgramCacheKey = () => 'inv-flat-seabed-v3';
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sharedUniforms);
 
@@ -182,12 +250,12 @@ export function createFlatSeabedMaterial(sharedUniforms) {
       `)
       .replace('#include <map_fragment>', /* glsl */ `
         vec3 geoN = normalize(vWorldNormal);
-        float ao = clamp(vOccVal, 0.12, 1.0);
-        float slopeFlat = smoothstep(0.55, 0.90, geoN.y);
-        vec3 trackSand = vec3(0.46, 0.44, 0.37);
-        vec3 floorStone = vec3(0.28, 0.31, 0.30);
-        vec3 wallStone = vec3(0.21, 0.22, 0.24);
-        vec3 baseCol = mix(wallStone, mix(floorStone, trackSand, vTrack * 0.85), slopeFlat);
+        float ao = clamp(vOccVal, 0.14, 1.0);
+        float slopeFlat = smoothstep(0.45, 0.88, geoN.y);
+        vec3 trackSand = vec3(0.42, 0.43, 0.39);
+        vec3 floorLimestone = vec3(0.28, 0.32, 0.33);
+        vec3 wallLimestone = vec3(0.20, 0.24, 0.27);
+        vec3 baseCol = mix(wallLimestone, mix(floorLimestone, trackSand, vTrack * 0.82), slopeFlat);
         diffuseColor.rgb = baseCol * mix(0.42, 1.0, ao);
       `)
       .replace('#include <opaque_fragment>', `${CAUSTIC_SUN_INJECT_FRAG}\n#include <opaque_fragment>`);
@@ -196,20 +264,20 @@ export function createFlatSeabedMaterial(sharedUniforms) {
 }
 
 /**
- * Clean flat/plain-stone Rock Formation 2.0 QEF Dual-Contour Material:
- * Uses the exact baked stone-tone vertex colors (`vertexColors: true`) from `bakeRock2StackQefMesh`
- * with zero procedural stripe textures, plus subtle elevation depth & projected caustics/headlights.
+ * Clean flat/matte Rock Formation 2.0 Marine Stone Material:
+ * Converts QEF Dual-Contour sRGB vertex albedos to linear space with wet underwater stone roughness,
+ * zero procedural cracks/stripes, plus caustics, headlights, and physical water optics.
  */
 export function createRock2FlatMaterial(sharedUniforms) {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
-    roughness: 0.88,
-    metalness: 0.03,
+    roughness: 0.78,
+    metalness: 0.04,
     side: THREE.FrontSide
   });
 
-  mat.customProgramCacheKey = () => 'inv-rock2-flat-v2';
+  mat.customProgramCacheKey = () => 'inv-rock2-flat-v3';
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sharedUniforms);
 
@@ -229,7 +297,7 @@ export function createRock2FlatMaterial(sharedUniforms) {
         vec4 wp = m * vec4(transformed, 1.0);
         vWorldPos = wp.xyz;
         vWorldNormal = normalize(mat3(m) * objectNormal);
-        vOccVal = clamp(0.32 + 0.68 * smoothstep(-3.0, 14.0, wp.y), 0.16, 1.0);
+        vOccVal = clamp(0.28 + 0.72 * smoothstep(-2.0, 16.0, wp.y), 0.14, 1.0);
       `);
 
     shader.fragmentShader = shader.fragmentShader
@@ -242,11 +310,10 @@ export function createRock2FlatMaterial(sharedUniforms) {
       `)
       .replace('#include <color_fragment>', /* glsl */ `
         #include <color_fragment>
-        // Convert Rock Formation 2.0 sRGB vertex albedos to linear space for accurate stone tones
         vec3 srgbCol = clamp(diffuseColor.rgb, vec3(0.02), vec3(1.0));
         vec3 linCol = pow(srgbCol, vec3(2.2));
         float lum = dot(linCol, vec3(0.299, 0.587, 0.114));
-        diffuseColor.rgb = mix(vec3(lum), linCol, clamp(uStrataContrast, 0.2, 1.5)) * 0.92;
+        diffuseColor.rgb = mix(vec3(lum), linCol, clamp(uStrataContrast, 0.2, 1.5)) * 0.94;
       `)
       .replace('#include <opaque_fragment>', `${CAUSTIC_SUN_INJECT_FRAG}\n#include <opaque_fragment>`);
   };

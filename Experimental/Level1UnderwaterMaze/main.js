@@ -1,8 +1,8 @@
 import * as THREE from '../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { createInvertedOceanEnv } from './src/InvertedOceanEnv.js?v=3';
-import { buildMazeTerrainWorldAsync } from './src/MazeTerrainWorld.js?v=3';
-import { createPostGodraysPipeline } from './src/PostGodrays.js?v=3';
-import { IntegratorVehicle, createUnrealAndVehicleController } from './src/VehicleAndCamera.js?v=3';
+import { createInvertedOceanEnv } from './src/InvertedOceanEnv.js?v=5';
+import { buildMazeTerrainWorldAsync } from './src/MazeTerrainWorld.js?v=5';
+import { createPostGodraysPipeline } from './src/PostGodrays.js?v=5';
+import { IntegratorVehicle, createUnrealAndVehicleController } from './src/VehicleAndCamera.js?v=5';
 
 const StatusOverlayEl = document.getElementById('status-overlay');
 const StatusTitleEl = document.getElementById('status-title');
@@ -13,7 +13,7 @@ const StatusBarFillEl = document.getElementById('status-bar-fill');
 function SetStatusLoading(msg, frac = 0.1) {
   if (!StatusOverlayEl) return;
   StatusOverlayEl.classList.remove('hidden', 'is-error');
-  if (StatusTitleEl) StatusTitleEl.textContent = 'Loading Level 1 · Inverted Underwater Maze';
+  if (StatusTitleEl) StatusTitleEl.textContent = 'Loading Level 1 · Underwater Rock 2.0 Maze';
   if (StatusBadgeEl) StatusBadgeEl.textContent = `${Math.round(Math.max(0.05, Math.min(1, frac)) * 100)}%`;
   if (StatusMsgEl) StatusMsgEl.textContent = msg;
   if (StatusBarFillEl) StatusBarFillEl.style.width = `${Math.round(Math.max(5, Math.min(100, frac * 100)))}%`;
@@ -31,7 +31,7 @@ function SetStatusError(err) {
 
 async function Boot() {
   try {
-    SetStatusLoading('Initializing WebGL2 HDR & Godray Pipeline...', 0.06);
+    SetStatusLoading('Initializing WebGL2 HDR & Water Optics Pipeline...', 0.06);
 
     const Canvas = document.getElementById('viewport-canvas');
     const WorkspaceEl = document.getElementById('workspace');
@@ -58,13 +58,18 @@ async function Boot() {
 
     const SharedUniforms = {
       uTime: { value: 0 },
-      uSunDir: { value: new THREE.Vector3(0.32, 0.72, -0.61).normalize() },
-      uSunColor: { value: new THREE.Vector3(1.18, 1.12, 0.98) },
-      uSurfaceY: { value: 38.0 },
+      uSunDir: { value: new THREE.Vector3(0.32, 0.62, -0.71).normalize() },
+      uMoonDir: { value: new THREE.Vector3(-0.32, 0.58, 0.74).normalize() },
+      uSunColor: { value: new THREE.Vector3(1.16, 1.12, 1.00) },
+      uDaylight: { value: 1.0 },
+      uTwilight: { value: 0.0 },
+      uSurfaceY: { value: 44.0 },
       uSwellSpeed: { value: 1.0 },
-      uCausticIntensity: { value: 1.35 },
+      uCausticIntensity: { value: 1.25 },
       uCausticScale: { value: 1.0 },
-      uHazeStrength: { value: 0.60 },
+      uWaterVisibility: { value: 135.0 },
+      uWaterDensity: { value: 1.0 },
+      uWaterTurbidity: { value: 0.38 },
       uStrataContrast: { value: 1.0 },
       uHeadlightPosL: { value: new THREE.Vector3(0, 1, 0) },
       uHeadlightPosR: { value: new THREE.Vector3(0, 1, 0) },
@@ -72,11 +77,11 @@ async function Boot() {
       uHeadlightsOn: { value: 1.0 }
     };
 
-    const SunLight = new THREE.DirectionalLight(0xfff1d6, 1.45);
+    const SunLight = new THREE.DirectionalLight(0xfff1d6, 1.55);
     SunLight.castShadow = true;
     SunLight.shadow.mapSize.set(IsSoftwareGl ? 1024 : 2048, IsSoftwareGl ? 1024 : 2048);
     SunLight.shadow.camera.near = 2;
-    SunLight.shadow.camera.far = 300;
+    SunLight.shadow.camera.far = 320;
     const ShadowHalf = 115;
     SunLight.shadow.camera.left = -ShadowHalf;
     SunLight.shadow.camera.right = ShadowHalf;
@@ -86,7 +91,7 @@ async function Boot() {
     Scene.add(SunLight);
     Scene.add(SunLight.target);
 
-    const HemiLight = new THREE.HemisphereLight(0x46b8d4, 0x221b14, 0.54);
+    const HemiLight = new THREE.HemisphereLight(0x4eb8d4, 0x16242a, 0.62);
     Scene.add(HemiLight);
 
     const OceanEnv = createInvertedOceanEnv(SharedUniforms);
@@ -111,27 +116,84 @@ async function Boot() {
     Controller.applyPreset(World.presets[0], true);
 
     const Post = createPostGodraysPipeline(Renderer, Scene, Camera, SunLight, SharedUniforms);
+    Post.setShaftIntensity(1.20);
+    Post.setBloomStrength(0.32);
 
-    let SunElevDeg = 46;
+    let SunElevDeg = 38;
     let SunAzimDeg = -18;
-    function UpdateSunDirection() {
+    const ActiveShadowDir = new THREE.Vector3(0, 1, 0);
+
+    function UpdateSunAndNightCycle() {
       const el = THREE.MathUtils.degToRad(SunElevDeg);
       const az = THREE.MathUtils.degToRad(SunAzimDeg);
-      const dir = new THREE.Vector3(
+      const sunDir = new THREE.Vector3(
         Math.cos(el) * Math.sin(az),
         Math.sin(el),
         -Math.cos(el) * Math.cos(az)
       ).normalize();
-      SharedUniforms.uSunDir.value.copy(dir);
+      SharedUniforms.uSunDir.value.copy(sunDir);
+
+      // Moon sits opposite and elevated during night for dramatic underwater lunar lighting
+      const moonElev = THREE.MathUtils.degToRad(THREE.MathUtils.clamp(-SunElevDeg + 38, 18, 65));
+      const moonAz = az + Math.PI * 0.85;
+      SharedUniforms.uMoonDir.value.set(
+        Math.cos(moonElev) * Math.sin(moonAz),
+        Math.sin(moonElev),
+        -Math.cos(moonElev) * Math.cos(moonAz)
+      ).normalize();
+
+      // Smooth Day -> Golden Sunset -> Civil Twilight -> Deep Night curves
+      const daylight = THREE.MathUtils.smoothstep(SunElevDeg, -7, 16);
+      const twilight = Math.exp(-Math.pow((SunElevDeg - 2.5) / 8.5, 2.0));
+      SharedUniforms.uDaylight.value = daylight;
+      SharedUniforms.uTwilight.value = twilight;
+
+      // Sun & Moon color + Three.js Directional/Hemi intensities
+      const dayCol = new THREE.Color(1.16, 1.12, 1.00);
+      const sunsetCol = new THREE.Color(1.38, 0.68, 0.34);
+      const sunCol = dayCol.clone().lerp(sunsetCol, twilight * 0.82);
+      SharedUniforms.uSunColor.value.set(sunCol.r, sunCol.g, sunCol.b);
+
+      if (SunElevDeg > -3) {
+        const sunInt = THREE.MathUtils.lerp(0.28, 1.65, THREE.MathUtils.smoothstep(SunElevDeg, -3, 36));
+        SunLight.intensity = sunInt;
+        SunLight.color.setRGB(
+          THREE.MathUtils.clamp(sunCol.r, 0, 1),
+          THREE.MathUtils.clamp(sunCol.g, 0, 1),
+          THREE.MathUtils.clamp(sunCol.b, 0, 1)
+        );
+        ActiveShadowDir.copy(sunDir);
+        ActiveShadowDir.y = Math.max(ActiveShadowDir.y, 0.14);
+        ActiveShadowDir.normalize();
+      } else {
+        // Full Night: cool pale moonlight casting subtle underwater shadows
+        SunLight.intensity = 0.26;
+        SunLight.color.setHex(0x6d92c9);
+        ActiveShadowDir.copy(SharedUniforms.uMoonDir.value);
+      }
+
+      HemiLight.intensity = THREE.MathUtils.lerp(0.11, 0.65, daylight);
+      HemiLight.color.setHex(0x4eb8d4).lerp(new THREE.Color(0x162c4d), 1.0 - daylight);
+      HemiLight.groundColor.setHex(0x16242a).lerp(new THREE.Color(0x050912), 1.0 - daylight);
+
+      const phaseLabel = SunElevDeg <= -6
+        ? 'NIGHT'
+        : SunElevDeg <= 1
+          ? 'TWILIGHT'
+          : SunElevDeg <= 14
+            ? 'SUNSET'
+            : 'DAY';
+      const kpiDay = document.getElementById('kpi-dayphase');
+      if (kpiDay) kpiDay.textContent = `${phaseLabel} · ${SunElevDeg.toFixed(0)}°`;
     }
-    UpdateSunDirection();
+    UpdateSunAndNightCycle();
 
     function UpdateShadowCameraFollow() {
       const focus = Controller.getMode() === 'drive'
         ? new THREE.Vector3(Vehicle.x, Vehicle.y, Vehicle.z)
         : Camera.position.clone().add(new THREE.Vector3(0, 0, -1).applyQuaternion(Camera.quaternion).multiplyScalar(28));
       SunLight.target.position.set(focus.x, 0, focus.z);
-      SunLight.position.copy(SunLight.target.position).addScaledVector(SharedUniforms.uSunDir.value, 95);
+      SunLight.position.copy(SunLight.target.position).addScaledVector(ActiveShadowDir, 105);
       SunLight.target.updateMatrixWorld();
     }
 
@@ -214,40 +276,44 @@ async function Boot() {
       });
     }
 
-    BindSlider('rng-surface-y', 'val-surface-y', (v) => `${v.toFixed(1)} m`, (v) => {
-      SharedUniforms.uSurfaceY.value = v;
-      const kpi = document.getElementById('kpi-ceiling');
+    BindSlider('rng-water-vis', 'val-water-vis', (v) => `${v.toFixed(0)} m`, (v) => {
+      SharedUniforms.uWaterVisibility.value = v;
+      const kpi = document.getElementById('kpi-visibility');
       if (kpi) kpi.textContent = `${v.toFixed(0)} m`;
     });
-    BindSlider('rng-sun-elev', 'val-sun-elev', (v) => `${v.toFixed(0)}°`, (v) => {
-      SunElevDeg = v;
-      UpdateSunDirection();
+    BindSlider('rng-water-density', 'val-water-density', (v) => `${v.toFixed(2)}×`, (v) => {
+      SharedUniforms.uWaterDensity.value = v;
+      const kpi = document.getElementById('kpi-density');
+      if (kpi) kpi.textContent = `${v.toFixed(2)}×`;
     });
-    BindSlider('rng-sun-azim', 'val-sun-azim', (v) => `${v.toFixed(0)}°`, (v) => {
-      SunAzimDeg = v;
-      UpdateSunDirection();
+    BindSlider('rng-water-turbidity', 'val-water-turbidity', (v) => v.toFixed(2), (v) => {
+      SharedUniforms.uWaterTurbidity.value = v;
+    });
+    BindSlider('rng-surface-y', 'val-surface-y', (v) => `${v.toFixed(0)} m`, (v) => {
+      SharedUniforms.uSurfaceY.value = v;
     });
     BindSlider('rng-swell', 'val-swell', (v) => `${v.toFixed(2)}×`, (v) => {
       SharedUniforms.uSwellSpeed.value = v;
     });
+    BindSlider('rng-sun-elev', 'val-sun-elev', (v) => `${v.toFixed(0)}°`, (v) => {
+      SunElevDeg = v;
+      UpdateSunAndNightCycle();
+    });
+    BindSlider('rng-sun-azim', 'val-sun-azim', (v) => `${v.toFixed(0)}°`, (v) => {
+      SunAzimDeg = v;
+      UpdateSunAndNightCycle();
+    });
     BindSlider('rng-caustic-int', 'val-caustic-int', (v) => v.toFixed(2), (v) => {
       SharedUniforms.uCausticIntensity.value = v;
-      const kpi = document.getElementById('kpi-caustics');
-      if (kpi) kpi.textContent = `${v.toFixed(2)}×`;
     });
     BindSlider('rng-caustic-scale', 'val-caustic-scale', (v) => `${v.toFixed(2)}×`, (v) => {
       SharedUniforms.uCausticScale.value = v;
     });
     BindSlider('rng-godrays', 'val-godrays', (v) => v.toFixed(2), (v) => {
       Post.setShaftIntensity(v);
-      const kpi = document.getElementById('kpi-godrays');
-      if (kpi) kpi.textContent = `${v.toFixed(2)}×`;
     });
     BindSlider('rng-bloom', 'val-bloom', (v) => v.toFixed(2), (v) => {
       Post.setBloomStrength(v);
-    });
-    BindSlider('rng-haze', 'val-haze', (v) => v.toFixed(2), (v) => {
-      SharedUniforms.uHazeStrength.value = v;
     });
     BindSlider('rng-strata', 'val-strata', (v) => v.toFixed(2), (v) => {
       SharedUniforms.uStrataContrast.value = v;
@@ -270,7 +336,7 @@ async function Boot() {
 
     async function RegenerateMaze() {
       try {
-        SetStatusLoading('Regenerating Winding Rock Formation 2.0 Canyon Maze...', 0.55);
+        SetStatusLoading('Regenerating Underwater Rock 2.0 Canyon & Cave Maze...', 0.55);
         MazeConfig.seed = Number(document.getElementById('inp-seed')?.value) || 4107;
         Scene.remove(World.group);
         World = await buildMazeTerrainWorldAsync(SharedUniforms, MazeConfig, SetStatusLoading);
@@ -313,6 +379,14 @@ async function Boot() {
       Post,
       ToggleSliders,
       RegenerateMaze,
+      setSunElevation(deg) {
+        SunElevDeg = deg;
+        const r = document.getElementById('rng-sun-elev');
+        const v = document.getElementById('val-sun-elev');
+        if (r) r.value = String(deg);
+        if (v) v.textContent = `${deg.toFixed(0)}°`;
+        UpdateSunAndNightCycle();
+      },
       setAutoTick(v) { AutoTick = Boolean(v); },
       getWorld: () => World,
       stepAndRender(dt = 0.016) {
@@ -323,8 +397,7 @@ async function Boot() {
       }
     };
 
-    // Render first crisp frame before hiding loading overlay
-    SetStatusLoading('Compiling Shaders & Rendering First Frame...', 0.96);
+    SetStatusLoading('Compiling Underwater Shaders & Rendering First Frame...', 0.96);
     UpdateShadowCameraFollow();
     Post.render();
     HideStatusOverlay();

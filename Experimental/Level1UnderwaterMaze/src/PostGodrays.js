@@ -2,9 +2,9 @@ import * as THREE from '../../../Tools/StudioKitViewer/vendor/three/three.module
 
 /**
  * HDR Volumetric Godrays + Bloom + ACES Filmic Composite Pipeline:
- * - Pass 1: Renders 3D maze, caves, corals, ocean ceiling & vehicle into HalfFloat HDR + 24-bit DepthTexture.
- * - Pass 2: Half-res 28-step raymarched godrays sampling directional sun shadow map + overhead caustic lenses.
- * - Pass 3: Quarter-res HDR bloom + 5-tap tent upsample + ACES Filmic tone mapping.
+ * - Scales volumetric shafts dynamically by Day-to-Night sun elevation, Water Thickness (uWaterDensity),
+ *   Water Visibility (uWaterVisibility), and Water Turbidity (uWaterTurbidity).
+ * - Samples real-time sun shadow map so Rock Formation 2.0 arches & phreatic skylights cast crisp rays.
  */
 export function createPostGodraysPipeline(renderer, scene, camera, sunLight, sharedUniforms) {
   const size = new THREE.Vector2();
@@ -68,9 +68,15 @@ export function createPostGodraysPipeline(renderer, scene, camera, sunLight, sha
       uCamPos: { value: camera.position },
       uTime: sharedUniforms.uTime,
       uSunDir: sharedUniforms.uSunDir,
+      uMoonDir: sharedUniforms.uMoonDir,
       uSunColor: sharedUniforms.uSunColor,
+      uDaylight: sharedUniforms.uDaylight,
+      uTwilight: sharedUniforms.uTwilight,
       uSurfaceY: sharedUniforms.uSurfaceY,
       uCausticScale: sharedUniforms.uCausticScale,
+      uWaterVisibility: sharedUniforms.uWaterVisibility,
+      uWaterDensity: sharedUniforms.uWaterDensity,
+      uWaterTurbidity: sharedUniforms.uWaterTurbidity,
       uShaftIntensity: { value: 1.25 }
     },
     vertexShader: /* glsl */ `
@@ -92,9 +98,15 @@ export function createPostGodraysPipeline(renderer, scene, camera, sunLight, sha
       uniform vec3 uCamPos;
       uniform float uTime;
       uniform vec3 uSunDir;
+      uniform vec3 uMoonDir;
       uniform vec3 uSunColor;
+      uniform float uDaylight;
+      uniform float uTwilight;
       uniform float uSurfaceY;
       uniform float uCausticScale;
+      uniform float uWaterVisibility;
+      uniform float uWaterDensity;
+      uniform float uWaterTurbidity;
       uniform float uShaftIntensity;
 
       varying vec2 vUv;
@@ -145,15 +157,20 @@ export function createPostGodraysPipeline(renderer, scene, camera, sunLight, sha
         float sceneDist = length(toHit);
         vec3 rayDir = toHit / max(sceneDist, 1e-4);
 
-        float maxMarch = min(sceneDist, 88.0);
+        vec3 activeDir = uDaylight > 0.04 ? normalize(vec3(uSunDir.x, max(uSunDir.y, 0.10), uSunDir.z)) : uMoonDir;
+
+        float maxMarch = min(sceneDist, min(uWaterVisibility * 0.95, 92.0));
         const int STEPS = 28;
         float stepLen = maxMarch / float(STEPS);
         float jitter = ign(gl_FragCoord.xy);
 
-        float mu = dot(rayDir, uSunDir);
+        float mu = dot(rayDir, activeDir);
         float g = 0.72;
         float hg = (1.0 - g * g) / (4.0 * 3.14159265 * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
         float phaseWeight = 0.34 + min(hg * 0.90, 2.8);
+
+        float densityBoost = (0.55 + 0.50 * uWaterDensity) * (0.78 + 0.65 * uWaterTurbidity);
+        float distK = (1.45 / max(uWaterVisibility, 12.0)) * (0.4 + 0.6 * uWaterDensity);
 
         vec3 accum = vec3(0.0);
         for (int i = 0; i < STEPS; i++) {
@@ -165,15 +182,19 @@ export function createPostGodraysPipeline(renderer, scene, camera, sunLight, sha
           if (shadow <= 0.01) continue;
 
           float depthFromSurf = max(uSurfaceY - samplePos.y, 0.5);
-          vec2 surfProj = samplePos.xz + uSunDir.xz / max(uSunDir.y, 0.24) * depthFromSurf;
+          vec2 surfProj = samplePos.xz + activeDir.xz / max(activeDir.y, 0.24) * depthFromSurf;
           float beam = causticBeamPattern(surfProj, uTime);
 
-          float atten = exp(-t * 0.012) * exp(-max(depthFromSurf - 8.0, 0.0) * 0.009);
+          float atten = exp(-t * distK) * exp(-max(depthFromSurf - 8.0, 0.0) * (0.007 + 0.008 * uWaterDensity));
           accum += shadow * beam * atten * stepLen;
         }
 
-        vec3 scatterTint = vec3(0.32, 0.80, 0.88) * uSunColor;
-        vec3 shafts = accum * scatterTint * phaseWeight * uShaftIntensity * 0.068;
+        vec3 dayTint = mix(vec3(0.28, 0.78, 0.88), vec3(0.88, 0.58, 0.34), uTwilight * 0.75) * uSunColor;
+        vec3 nightTint = vec3(0.18, 0.30, 0.55);
+        vec3 scatterTint = mix(nightTint, dayTint, uDaylight);
+        float dayScale = mix(0.14, 1.0, uDaylight);
+
+        vec3 shafts = accum * scatterTint * phaseWeight * uShaftIntensity * densityBoost * dayScale * 0.062;
         gl_FragColor = vec4(shafts, 1.0);
       }
     `
@@ -260,7 +281,7 @@ export function createPostGodraysPipeline(renderer, scene, camera, sunLight, sha
       void main() {
         vec2 fromCenter = vUv - 0.5;
         float edgeDist = dot(fromCenter, fromCenter);
-        vec2 dispOffset = fromCenter * edgeDist * 0.004;
+        vec2 dispOffset = fromCenter * edgeDist * 0.003;
 
         float r = texture2D(tScene, vUv + dispOffset).r;
         float g = texture2D(tScene, vUv).g;
@@ -276,7 +297,7 @@ export function createPostGodraysPipeline(renderer, scene, camera, sunLight, sha
 
         vec3 bloom = texture2D(tBloom, vUv).rgb * uBloomStrength;
         hdr += vol + bloom;
-        hdr *= (1.0 - edgeDist * 0.26);
+        hdr *= (1.0 - edgeDist * 0.22);
 
         vec3 ldr = acesFilm(hdr * 1.04);
         ldr = pow(ldr, vec3(1.0 / 2.2));

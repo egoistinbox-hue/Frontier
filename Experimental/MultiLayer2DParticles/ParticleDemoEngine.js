@@ -378,8 +378,13 @@ float hash12(vec2 p) {
 
 void main() {
     float idx = floor(vUv.y * float(uTexH)) * float(uTexW) + floor(vUv.x * float(uTexW));
-    float layerIdx = mod(idx, float(uLayerCount));
+    float total = max(1.0, float(uTexW * uTexH));
+    float fracIdx = idx / total;
+    // Weighted multi-plane distribution: dense far field (44%), mid (28%), hero contact (18%), subtle near-lens (10%)
+    float layerIdx = (fracIdx < 0.44) ? 0.0 : ((fracIdx < 0.72) ? 1.0 : ((fracIdx < 0.90) ? 2.0 : 3.0));
     vec2 h1 = vec2(hash12(vUv * 137.1 + 1.3), hash12(vUv * 293.7 + 7.9));
+    // Subtle gust clustering to break up grid uniformity
+    h1.x = fract(h1.x + 0.08 * sin(h1.y * 6.28318 + idx * 0.017));
     float seedDepth = hash12(vUv * 541.3 + 19.7);
     outPosState = vec4(h1.x, h1.y, 0.0, -0.4);
     outMeta = vec4(0.0, seedDepth * 0.8, layerIdx, seedDepth);
@@ -422,10 +427,10 @@ float hash12(vec2 p) {
 }
 
 float layerBaseDepth(int lyr) {
-    if (lyr == 0) return 34.0;
-    if (lyr == 1) return 17.0;
-    if (lyr == 2) return 8.5;
-    return 3.2;
+    if (lyr == 0) return 31.0;
+    if (lyr == 1) return 16.5;
+    if (lyr == 2) return 8.2;
+    return 3.4;
 }
 
 vec2 reprojectUv(vec2 uv, float depthZ) {
@@ -467,21 +472,25 @@ void main() {
 
     float dt = clamp(uDt, 0.001, 0.045);
     float speedScale = 7.5 / max(particleZ, 1.5);
+    float randA = hash12(vUv * 313.7 + 5.1);
+    float speedVar = mix(0.66, 1.44, randA);
+    float gustWave = 0.82 + 0.34 * sin(uv.x * 7.2 - uTime * 1.35 + float(lyr) * 1.7 + uv.y * 2.1);
 
     if (kind < 0.5) {
-        // Airborne particle motion purely in 2D UV space
+        // Airborne particle motion purely in 2D UV space with organic speed & gust variation
         vec2 targetVel;
         if (uWeather == 0) {
             // Rain: fast downward + wind shear
-            targetVel = vec2(uWindX * 0.28, -1.45) * (0.65 + 0.7 * speedScale);
+            targetVel = vec2(uWindX * 0.28 * gustWave, -1.42) * (0.58 + 0.65 * speedScale) * speedVar;
         } else if (uWeather == 1) {
             // Embers / sparks: chaotic buoyant turbulence + downward/wind sweep
-            float sw = sin(uTime * 4.5 + seedD * 28.0 + uv.y * 8.0) * 0.16;
-            targetVel = vec2(uWindX * 0.32 + sw, -0.52 - 0.3 * seedD) * (0.7 + 0.55 * speedScale);
+            float sw = sin(uTime * 4.5 + seedD * 28.0 + uv.y * 8.0) * 0.22;
+            float vy = -0.46 - 0.38 * randA + 0.14 * cos(uTime * 3.1 + seedD * 19.0);
+            targetVel = vec2(uWindX * 0.34 * gustWave + sw, vy) * (0.65 + 0.55 * speedScale);
         } else {
             // Snow: gentle drifting flutter
-            float flutter = sin(uTime * 2.4 + seedD * 31.0 + uv.y * 5.0) * 0.14;
-            targetVel = vec2(uWindX * 0.18 + flutter, -0.26 - 0.12 * seedD) * (0.7 + 0.5 * speedScale);
+            float flutter = sin(uTime * 2.4 + seedD * 31.0 + uv.y * 5.0) * 0.18;
+            targetVel = vec2(uWindX * 0.20 * gustWave + flutter, -0.24 - 0.16 * randA) * (0.65 + 0.50 * speedScale);
         }
         vel = mix(vel, targetVel, 0.35);
         uv += camDeltaUv + vel * dt;
@@ -613,20 +622,29 @@ uniform int uDebugMode;
 uniform float uReprojScale;
 uniform float uAspect;
 uniform float uBounceEnergy;
+uniform float uWindX;
+uniform float uTime;
 
 out vec2 vQuad;
 out float vKind;
 out float vTimer;
 out float vLayer;
 out float vOcc;
+out float vRandAlpha;
 out vec3 vNormalWorld;
 out float vAspect;
 
+float hash12Draw(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
 float layerBaseDepth(int lyr) {
-    if (lyr == 0) return 34.0;
-    if (lyr == 1) return 17.0;
-    if (lyr == 2) return 8.5;
-    return 3.2;
+    if (lyr == 0) return 31.0;
+    if (lyr == 1) return 16.5;
+    if (lyr == 2) return 8.2;
+    return 3.4;
 }
 
 vec2 reprojectUv(vec2 uv, float depthZ) {
@@ -679,38 +697,52 @@ void main() {
     vec2 ndcCenter = uv * 2.0 - 1.0;
     vec2 offsetNdc = vec2(0.0);
 
-    // Camera-motion streak shear
-    vec2 camFlow = (uArchMode != 0) ? (reprojectUv(uv, particleZ) - uv) * uReprojScale : vec2(0.0);
-    vec2 apparentVel = vel * 0.018 + camFlow * 1.15;
+    float randSize = hash12Draw(fetchUv * 313.7 + 5.1);
+    float randAlpha = hash12Draw(fetchUv * 617.3 + 11.9);
+    float gustVis = 0.72 + 0.38 * sin(uv.x * 7.2 - uTime * 1.35 + float(lyr) * 1.7 + uv.y * 2.1);
 
     if (kind >= 0.5 && kind < 1.5 && uWeather == 0) {
         // Rain splash ellipse tilted by 3D surface normal!
         float life = clamp(timer / 0.24, 0.0, 1.0);
-        float radius = (0.010 + 0.028 * life * (0.65 + uBounceEnergy * 0.5)) * clamp(10.0 / max(particleZ, 2.5), 0.35, 1.6);
+        float radius = (0.009 + 0.026 * life * (0.65 + uBounceEnergy * 0.5)) * clamp(10.0 / max(particleZ, 2.5), 0.38, 1.55);
         vec2 nScreen = (uCurrView * vec4(gCell.xyz, 0.0)).xy;
         float squash = mix(0.32, 0.95, clamp(abs(nScreen.y) * 0.2 + (1.0 - abs(gCell.xyz.y)), 0.0, 1.0));
         offsetNdc = vec2(quad.x * radius / max(uAspect, 0.5), quad.y * radius * squash);
     } else if (kind >= 0.5 && kind < 1.5 && uWeather == 2) {
         // Clinging snowflake
-        float rad = 0.007 * clamp(10.0 / max(particleZ, 2.5), 0.4, 1.4);
+        float rad = (0.0055 + 0.0035 * randSize) * clamp(10.0 / max(particleZ, 2.5), 0.42, 1.4);
         offsetNdc = vec2(quad.x * rad / max(uAspect, 0.5), quad.y * rad);
     } else {
-        // Streak aligned to apparent 2D motion (velocity + camera parallax!)
-        vec2 dir = vec2(apparentVel.x * uAspect, apparentVel.y);
+        // Airborne orientation: project true 3D gravity + wind into current camera view so YAW never slants rain/embers!
+        // Bounced sparks (kind >= 2.5) and runoff (kind >= 1.5) orient along their true 2D physics velocity.
+        vec2 dir;
+        if (kind < 0.5) {
+            vec3 worldFall = (uWeather == 1)
+                ? vec3(uWindX * 0.34 + (randSize - 0.5) * 0.24, -1.0, (randAlpha - 0.5) * 0.20)
+                : vec3(uWindX * 0.28 + (randSize - 0.5) * 0.06, -1.0, (randAlpha - 0.5) * 0.05);
+            vec2 viewDir = (uCurrView * vec4(worldFall, 0.0)).xy;
+            dir = vec2(viewDir.x, viewDir.y);
+        } else {
+            dir = vec2(vel.x * uAspect, vel.y);
+        }
         float spd = length(dir);
         vec2 fwd = spd > 1e-4 ? (dir / spd) : vec2(0.0, -1.0);
         vec2 side = vec2(-fwd.y, fwd.x);
 
-        float depthScale = (uArchMode == 0) ? 1.0 : clamp(8.5 / max(particleZ, 2.4), 0.35, 1.85);
+        // Screen-space minimum floor keeps Far Field (L0 31m) crisp & dense!
+        float depthScale = (uArchMode == 0) ? 1.0 : clamp(9.5 / max(particleZ, 2.5), 0.48, 1.70);
+        float lenVar = mix(0.55, 1.55, randSize);
+        float widVar = mix(0.68, 1.32, randAlpha);
+
         float len = (uWeather == 2)
-            ? 0.0058 * depthScale
-            : clamp((uWeather == 0 ? 0.015 : 0.011) * depthScale + spd * 0.45, 0.008, 0.070);
+            ? 0.0056 * depthScale * lenVar
+            : max(0.011, (uWeather == 0 ? 0.017 : 0.012) * depthScale * lenVar);
         float wid = (uWeather == 2)
-            ? 0.0058 * depthScale
-            : ((uWeather == 0 ? 0.0012 : 0.0022) * depthScale);
+            ? 0.0056 * depthScale * widVar
+            : max(0.0010, (uWeather == 0 ? 0.00115 : 0.0021) * depthScale * widVar);
 
         if (kind >= 2.5) {
-            len *= 1.35;
+            len *= 1.45;
             wid *= 1.35;
         }
         vec2 localPx = fwd * (quad.x * len) + side * (quad.y * wid);
@@ -722,6 +754,7 @@ void main() {
     vTimer = timer;
     vLayer = float(lyr);
     vOcc = occ;
+    vRandAlpha = clamp(mix(0.38, 1.0, randAlpha) * gustVis, 0.25, 1.15);
     vNormalWorld = gCell.xyz;
     vAspect = uAspect;
     gl_Position = vec4(ndcCenter + offsetNdc, 0.0, 1.0);
@@ -741,6 +774,7 @@ in float vKind;
 in float vTimer;
 in float vLayer;
 in float vOcc;
+in float vRandAlpha;
 in vec3 vNormalWorld;
 in float vAspect;
 
@@ -789,22 +823,22 @@ void main() {
     float alpha;
     if (uDebugMode == 1) {
         col = (vKind >= 1.5) ? vec3(1.0, 1.0, 1.0) : layerColor(lyr);
-        alpha = soft * 0.92;
+        alpha = soft * 0.90 * vRandAlpha;
     } else if (uWeather == 0) {
-        // Rain & runoff
-        float depthFade = (uArchMode == 0) ? 0.52 : mix(0.28, 0.48, vLayer / 3.0);
-        col = (vKind >= 1.5) ? vec3(0.84, 0.94, 1.0) : vec3(0.68, 0.80, 0.94);
-        alpha = soft * ((vKind >= 1.5) ? 0.88 : depthFade);
+        // Rain & runoff — strong visible far field (L0) + softer bokeh near-lens (L3)
+        float depthFade = (uArchMode == 0) ? 0.52 : mix(0.48, 0.38, vLayer / 3.0);
+        col = (vKind >= 1.5) ? vec3(0.84, 0.94, 1.0) : mix(vec3(0.62, 0.74, 0.88), vec3(0.76, 0.86, 0.96), vLayer / 3.0);
+        alpha = soft * ((vKind >= 1.5) ? 0.90 : depthFade * vRandAlpha);
     } else if (uWeather == 1) {
         // Hot Embers & Bounced Sparks
         float hot = (vKind >= 2.5) ? (1.0 - clamp(vTimer / 0.48, 0.0, 1.0)) : 0.35;
         col = mix(vec3(1.0, 0.32, 0.05), vec3(1.0, 0.92, 0.58), hot);
-        alpha = soft * mix(0.70, 1.0, hot);
+        alpha = soft * mix(0.62, 1.0, hot) * ((vKind >= 2.5) ? 1.0 : vRandAlpha);
     } else {
         // Blizzard Snow
-        float depthFade = (uArchMode == 0) ? 0.60 : mix(0.40, 0.86, vLayer / 3.0);
+        float depthFade = (uArchMode == 0) ? 0.60 : mix(0.56, 0.78, vLayer / 3.0);
         col = vec3(0.90, 0.94, 1.0);
-        alpha = soft * depthFade;
+        alpha = soft * depthFade * vRandAlpha;
     }
 
     outColor = vec4(col * alpha, alpha);
@@ -1154,6 +1188,8 @@ export class ParticleDemoEngine
         Gl.uniform1f(Gl.getUniformLocation(this.progDraw, 'uReprojScale'), this.reprojScale);
         Gl.uniform1f(Gl.getUniformLocation(this.progDraw, 'uAspect'), Aspect);
         Gl.uniform1f(Gl.getUniformLocation(this.progDraw, 'uBounceEnergy'), this.bounceEnergy);
+        Gl.uniform1f(Gl.getUniformLocation(this.progDraw, 'uWindX'), this.windX);
+        Gl.uniform1f(Gl.getUniformLocation(this.progDraw, 'uTime'), this.time);
 
         const DrawCount = (this.archMode === 0) ? this.particlesPerLayer : this.totalParticles;
         Gl.drawArraysInstanced(Gl.TRIANGLES, 0, 6, DrawCount);

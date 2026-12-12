@@ -1,8 +1,9 @@
 import * as THREE from '../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { createInvertedOceanEnv } from './src/InvertedOceanEnv.js?v=8';
-import { buildMazeTerrainWorldAsync } from './src/MazeTerrainWorld.js?v=8';
-import { createPostGodraysPipeline } from './src/PostGodrays.js?v=8';
-import { IntegratorVehicle, createUnrealAndVehicleController } from './src/VehicleAndCamera.js?v=8';
+import { createInvertedOceanEnv } from './src/InvertedOceanEnv.js?v=9';
+import { buildMazeTerrainWorldAsync } from './src/MazeTerrainWorld.js?v=9';
+import { createPostGodraysPipeline } from './src/PostGodrays.js?v=9';
+import { IntegratorVehicle, createUnrealAndVehicleController } from './src/VehicleAndCamera.js?v=9';
+import { createMazeMinimap2D } from './src/MazeMinimap2D.js?v=9';
 
 const StatusOverlayEl = document.getElementById('status-overlay');
 const StatusTitleEl = document.getElementById('status-title');
@@ -114,6 +115,18 @@ async function Boot() {
     const Vehicle = new IntegratorVehicle(Scene, World, SharedUniforms);
     const Controller = createUnrealAndVehicleController(Camera, Canvas, Vehicle, World, SyncUiFromController);
     Controller.applyPreset(World.presets[0], true);
+
+    const Minimap = createMazeMinimap2D(document.getElementById('maze-minimap'), World, (wx, wz) => {
+      const y = World.surfaceHeight(wx, wz) + 12.0;
+      if (Controller.getMode() === 'drive') {
+        Vehicle.reset(wx, wz, Math.PI);
+      } else {
+        Controller.applyPreset({
+          pos: new THREE.Vector3(wx, y, wz + 16.0),
+          lookAt: new THREE.Vector3(wx, Math.max(y - 3.5, 4.0), wz - 32.0)
+        }, true);
+      }
+    });
 
     const Post = createPostGodraysPipeline(Renderer, Scene, Camera, SunLight, SharedUniforms);
     Post.setShaftIntensity(1.20);
@@ -246,9 +259,24 @@ async function Boot() {
     }
     document.getElementById('btn-toggle-sliders')?.addEventListener('click', () => ToggleSliders());
     document.getElementById('btn-collapse-inline')?.addEventListener('click', () => ToggleSliders(false));
+
+    let MapVisible = true;
+    function ToggleMinimap(force) {
+      MapVisible = typeof force === 'boolean' ? force : !MapVisible;
+      document.getElementById('minimap-card')?.classList.toggle('hidden', !MapVisible);
+      const btn = document.getElementById('btn-toggle-map');
+      if (btn) {
+        btn.textContent = MapVisible ? 'Map · M' : 'Map · Off';
+        btn.classList.toggle('active', MapVisible);
+      }
+    }
+    document.getElementById('btn-toggle-map')?.addEventListener('click', () => ToggleMinimap());
+
     window.addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
-      if (e.key.toLowerCase() === 'h') ToggleSliders();
+      const k = e.key.toLowerCase();
+      if (k === 'h') ToggleSliders();
+      else if (k === 'm') ToggleMinimap();
     });
 
     document.getElementById('mode-fly-btn')?.addEventListener('click', () => Controller.setMode('fly'));
@@ -346,6 +374,7 @@ async function Boot() {
         }
         Vehicle.setWorld(World, true);
         Controller.setWorld(World);
+        Minimap.setWorld(World);
         RebuildPresetButtons();
         Controller.applyPreset(World.presets[0], true);
         HideStatusOverlay();
@@ -394,12 +423,14 @@ async function Boot() {
         Controller.update(dt);
         UpdateShadowCameraFollow();
         Post.render();
+        if (MapVisible) Minimap.render(Camera, Vehicle);
       }
     };
 
     SetStatusLoading('Compiling Underwater Shaders & Rendering First Frame...', 0.96);
     UpdateShadowCameraFollow();
     Post.render();
+    if (MapVisible) Minimap.render(Camera, Vehicle);
     HideStatusOverlay();
 
     let LastT = performance.now();
@@ -412,6 +443,7 @@ async function Boot() {
         Controller.update(dt);
         UpdateShadowCameraFollow();
         Post.render();
+        if (MapVisible) Minimap.render(Camera, Vehicle);
 
         const hudSpeed = document.getElementById('hud-speed');
         const hudPos = document.getElementById('hud-pos');

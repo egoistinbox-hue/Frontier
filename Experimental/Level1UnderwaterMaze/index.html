@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0b0b0b" />
     <title>Level 1 · Inverted Underwater Maze — Frontier Experimental</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121212'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23eff4cf'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="./styles.css?v=8" />
+    <link rel="stylesheet" href="./styles.css?v=10" />
 </head>
 <body>
     <div id="app">
@@ -31,16 +31,30 @@
         <main class="workspace" id="workspace">
             <section class="center-panel">
                 <div class="viewport-bar">
-                    <strong>Underwater Karst &amp; Cave Maze</strong>
+                    <strong>Karst Maze</strong>
                     <span class="bar-divider"></span>
                     <div class="preset-strip" id="preset-strip"></div>
                     <div class="viewport-bar-end">
+                        <button class="pill-action active" id="btn-toggle-map" type="button" title="Show/Hide 2D Maze Map (M)">Map · M</button>
                         <button class="pill-action active" id="btn-headlights" type="button" title="Toggle Vehicle Headlights">Headlights: ON</button>
                     </div>
                 </div>
 
                 <div class="viewport-surface">
                     <canvas id="viewport-canvas" tabindex="0" aria-label="Level 1 Inverted Underwater Maze 3D Viewport"></canvas>
+
+                    <div class="minimap-card" id="minimap-card" aria-label="2D Topographic Maze Map">
+                        <div class="minimap-head">
+                            <span>2D MAZE MAP</span>
+                            <b>Click to Jump</b>
+                        </div>
+                        <canvas id="maze-minimap" width="174" height="278"></canvas>
+                        <div class="minimap-legend">
+                            <span><i style="background:#eff4cf"></i>You</span>
+                            <span><i style="background:#6ee7d8"></i>Caves</span>
+                            <span><i style="background:#e8c27a"></i>Arches</span>
+                        </div>
+                    </div>
 
                     <div class="status-overlay" id="status-overlay" role="status" aria-live="polite">
                         <div class="status-card">
@@ -68,6 +82,7 @@
                             <span><span class="kbd">Shift</span> Boost</span>
                             <span><span class="kbd">Wheel</span> Speed/Zoom</span>
                             <span><span class="kbd">V</span> Fly/Drive</span>
+                            <span><span class="kbd">M</span> Map</span>
                             <span><span class="kbd">H</span> Sliders</span>
                         </div>
                     </div>
@@ -218,6 +233,6 @@
       window.addEventListener('error', function(e) { window.__l1ShowError(e.message || (e.error && e.error.message)); });
       window.addEventListener('unhandledrejection', function(e) { window.__l1ShowError(e.reason && (e.reason.stack || e.reason.message) || e.reason); });
     </script>
-    <script type="module" src="./main.js?v=8"></script>
+    <script type="module" src="./main.js?v=9"></script>
 </body>
 </html>

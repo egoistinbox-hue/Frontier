@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>User Boat.blend — Curated Front/Rear Mechanisms, Boot-As-Ramp &amp; Hydraulic Seating Lift</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { overflow: hidden; background: #141a22; font-family: 'Segoe UI', system-ui, sans-serif; color: #eef3f8; }
+    #viewport { display: block; width: 100vw; height: 100vh; }
+
+    .panel {
+      position: fixed; top: 56px; bottom: 52px; z-index: 10;
+      width: 274px; padding: 11px; overflow-y: auto;
+      background: rgba(13, 20, 28, 0.86);
+      border: 1px solid rgba(110, 175, 225, 0.28);
+      border-radius: 10px; backdrop-filter: blur(8px);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    #leftPanel  { left: 10px; }
+    #rightPanel { right: 10px; }
+
+    .panel h2 { font-size: 11.5px; font-weight: 700; letter-spacing: 0.5px; color: #f6b23e; text-transform: uppercase; }
+    .subhead { font-size: 10px; text-transform: uppercase; letter-spacing: 0.8px; color: #7cc4f8; font-weight: 700; margin-top: 6px; }
+    .var-grid { display: flex; flex-direction: column; gap: 4px; }
+    .var-btn {
+      display: flex; align-items: center; gap: 7px; text-align: left;
+      padding: 6px 7px; font-size: 11px; line-height: 1.25;
+      background: rgba(34, 48, 64, 0.85); color: #dce8f3;
+      border: 1px solid rgba(115, 162, 202, 0.24); border-radius: 6px;
+      cursor: pointer; transition: 0.12s ease;
+    }
+    .var-btn b {
+      flex-shrink: 0; width: 30px; text-align: center; padding: 2px 0;
+      border-radius: 4px; background: rgba(255, 255, 255, 0.10); color: #7cc4f8; font-size: 10px;
+    }
+    .var-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .var-btn:hover { background: rgba(54, 78, 104, 0.95); border-color: #7cc4f8; }
+    .var-btn.active { background: #e89b1c; color: #10161e; border-color: #ffd382; font-weight: 700; }
+    .var-btn.active b { background: rgba(0, 0, 0, 0.24); color: #fff; }
+
+    .desc-box {
+      font-size: 10.5px; line-height: 1.38; color: #b5cbe0;
+      padding: 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(115, 162, 202, 0.18);
+    }
+    .desc-box b { color: #ffd07a; }
+
+    .ctrl-row { display: flex; align-items: center; gap: 6px; }
+    .ctrl-row input[type="range"] { flex: 1; accent-color: #e89b1c; }
+
+    #topBar {
+      position: fixed; top: 10px; left: 10px; right: 10px; z-index: 12;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px;
+      padding: 6px 10px; background: rgba(13, 20, 28, 0.88);
+      border: 1px solid rgba(110, 175, 225, 0.28); border-radius: 9px; backdrop-filter: blur(8px);
+    }
+
+    button.tool {
+      padding: 5px 9px; font-size: 11px; font-weight: 600;
+      background: rgba(36, 52, 68, 0.9); color: #e4eef7;
+      border: 1px solid rgba(120, 165, 205, 0.30); border-radius: 6px; cursor: pointer;
+    }
+    button.tool:hover { background: rgba(58, 82, 108, 0.95); border-color: #7cc4f8; }
+    button.tool.active { background: #e89b1c; color: #10161e; border-color: #ffd07a; }
+    button.tool.accent { background: #1e5f8a; border-color: #5cb5f0; }
+
+    #bottomBar {
+      position: fixed; bottom: 10px; left: 10px; right: 10px; z-index: 12;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 7px 12px; font-size: 11px;
+      background: rgba(13, 20, 28, 0.88);
+      border: 1px solid rgba(110, 175, 225, 0.26); border-radius: 8px; backdrop-filter: blur(8px);
+    }
+    #selectionBadge { color: #f7c768; font-weight: 700; }
+    #clearanceBadge { color: #7ef2a6; font-weight: 600; }
+
+    #loader {
+      position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+      background: #101720; color: #f6b23e; font-size: 15px; font-weight: 600;
+    }
+    #errOverlay {
+      display: none; position: fixed; top: 62px; left: 50%; transform: translateX(-50%); z-index: 99;
+      max-width: 460px; padding: 12px; background: rgba(125, 18, 18, 0.95);
+      border: 1px solid #ff7a7a; border-radius: 8px; color: #fff; font-size: 12px; white-space: pre-wrap;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../CityBlockStudio/Vendor/three.module.min.js",
+        "three/addons/": "../CityBlockStudio/Vendor/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="loader">Loading Curated Boat.blend Mechanisms, Boot-As-Ramp &amp; Hydraulic Seating Lift...</div>
+  <div id="errOverlay"></div>
+  <canvas id="viewport"></canvas>
+
+  <!-- TOP CONTROLS BAR -->
+  <div id="topBar">
+    <button id="btnVeh" class="tool accent">[V] Vehicle: PICKUP_TRUCK</button>
+    <button id="btnPark" class="tool">[P] Park in Bay</button>
+    <button id="btnDemo" class="tool accent">[D] Drive-Through Demo</button>
+    <button id="btnCycle" class="tool">[C] Loop Open/Close</button>
+    <span style="color:#4b6780;">|</span>
+    <button class="tool" data-cam="FRONT">Cam: Front Bow</button>
+    <button class="tool" data-cam="REAR">Cam: Rear Boot Ramp</button>
+    <button class="tool" data-cam="SIDE">Cam: Side / Seat Lift</button>
+    <button class="tool accent" data-cam="SPINE">Cam: Hydro-Spine</button>
+    <button class="tool" data-cam="TOP">Cam: Top Bay</button>
+    <button class="tool" data-cam="OVERVIEW">Cam: Overview</button>
+  </div>
+
+  <!-- LEFT PANEL: CURATED 5 FRONT BOW VARIATIONS + HYDRAULIC SEATING LIFT FOR SMALLER CARS -->
+  <div id="leftPanel" class="panel">
+    <h2>Front Bow — Curated (F2, F4, F8, F9, F10)</h2>
+    <div class="ctrl-row">
+      <button id="btnFrontToggle" class="tool active" style="flex-shrink:0;">Open/Close</button>
+      <input id="sliderFront" type="range" min="0" max="1" step="0.01" value="1" />
+    </div>
+    <div id="frontGrid" class="var-grid"></div>
+    <div id="frontDesc" class="desc-box"></div>
+
+    <div class="subhead">Hydraulic Seating Lift (Smaller Cars)</div>
+    <div class="ctrl-row">
+      <button id="btnAutoLift" class="tool active" style="flex-shrink:0;">[L] Auto-Align</button>
+      <input id="sliderLift" type="range" min="0" max="0.72" step="0.01" value="0" />
+    </div>
+    <div class="desc-box">
+      <b>Adaptive Cockpit Alignment:</b> Switch to <b>HYPERCAR</b> (<code>[V]</code>) or <b>RECON_SUV</b> — 4 hydraulic lift rams &amp; X-scissors automatically raise smaller cars up to the boat's front windshield viewing line, and lower flat for exit!
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL: CURATED 7 REAR ENTRY VARIATIONS (ACTUAL REAR BOOT ACTS AS RAMP!) -->
+  <div id="rightPanel" class="panel">
+    <h2>Rear Boot-As-Ramp (R1, R5–R10)</h2>
+    <div class="ctrl-row">
+      <button id="btnRearToggle" class="tool active" style="flex-shrink:0;">Open/Close</button>
+      <input id="sliderRear" type="range" min="0" max="1" step="0.01" value="1" />
+    </div>
+    <div id="rearGrid" class="var-grid"></div>
+    <div id="rearDesc" class="desc-box"></div>
+    <div class="desc-box">
+      <b>Actual Rear Boot = Drive-On Ramp:</b> The stern boot piece itself (from <code>Open</code>) hinges cleanly back onto the dock with steel ramp treads + fold-out hypercar lip bolted to its inner face!
+    </div>
+  </div>
+
+  <!-- BOTTOM LIVE FIT & LIFT BAR -->
+  <div id="bottomBar">
+    <div id="selectionBadge">SELECTED: Front F2 + Rear R1</div>
+    <div id="clearanceBadge">Loading...</div>
+  </div>
+
+  <script>
+    window.addEventListener('error', (e) => {
+      const box = document.getElementById('errOverlay');
+      box.style.display = 'block';
+      box.textContent += 'Runtime Error: ' + (e.message || e.error) + '\n';
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      const box = document.getElementById('errOverlay');
+      box.style.display = 'block';
+      box.textContent += 'Promise Error: ' + (e.reason && e.reason.stack ? e.reason.stack : e.reason) + '\n';
+    });
+  </script>
+  <script type="module" src="./UserBoatApp.js?v=20261210f"></script>
+</body>
+</html>

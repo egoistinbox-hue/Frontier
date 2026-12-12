@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mechanical Sand Leviathan Studio — Giant Arches, Headlights &amp; Canyon Guardians</title>
+  <style>
+    :root {
+      --bg-glass: rgba(24, 16, 12, 0.80);
+      --border: rgba(242, 168, 86, 0.30);
+      --accent: #ff7b1c;
+      --accent-gold: #ffd06b;
+      --accent-cyan: #4de8ff;
+      --text: #faf2e8;
+      --muted: #c7a98d;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #2b1a11;
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      user-select: none;
+    }
+    #viewport { position: fixed; inset: 0; }
+
+    #title-badge {
+      position: fixed; top: 14px; left: 16px;
+      padding: 10px 14px; border-radius: 12px;
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      z-index: 20;
+    }
+    #title-badge h1 { font-size: 14px; font-weight: 800; letter-spacing: 0.04em; color: var(--accent-gold); }
+    #title-badge p { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    #top-hud {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 14px;
+      padding: 9px 18px;
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      backdrop-filter: blur(12px);
+      z-index: 20;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.36);
+    }
+    .hud-stat { display: flex; flex-direction: column; align-items: center; min-width: 78px; }
+    .hud-label { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .hud-val { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; color: #fff; }
+    .hud-val.gold { color: var(--accent-gold); }
+    .hud-val.cyan { color: var(--accent-cyan); }
+    .hud-val.alert { color: #ff5d38; }
+    .hud-divider { width: 1px; height: 28px; background: rgba(255,255,255,0.14); }
+    #hud-state {
+      font-size: 11px; font-weight: 800; letter-spacing: 0.05em;
+      padding: 5px 12px; border-radius: 999px;
+      background: rgba(255, 123, 28, 0.24);
+      border: 1px solid rgba(255, 146, 62, 0.65);
+      color: #ffdcb0;
+      white-space: nowrap;
+    }
+
+    #event-banner {
+      position: fixed; top: 76px; left: 50%; transform: translateX(-50%) translateY(-6px);
+      padding: 6px 18px; border-radius: 999px;
+      background: rgba(224, 72, 20, 0.90);
+      color: #fff; font-size: 12px; font-weight: 800; letter-spacing: 0.06em;
+      opacity: 0; pointer-events: none; z-index: 20;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      box-shadow: 0 6px 20px rgba(224, 72, 20, 0.42);
+      white-space: nowrap;
+    }
+    #event-banner.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    #drive-pill {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      padding: 7px 16px; border-radius: 999px;
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      font-size: 12px; font-weight: 700; color: var(--accent-gold);
+      z-index: 20; white-space: nowrap;
+    }
+
+    #control-panel {
+      position: fixed; top: 14px; right: 16px; width: 286px;
+      max-height: calc(100vh - 28px);
+      display: flex; flex-direction: column;
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      backdrop-filter: blur(12px);
+      z-index: 25;
+      overflow: hidden;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.40);
+    }
+    #control-panel.collapsed .panel-body { display: none; }
+    .panel-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 14px;
+      border-bottom: 1px solid rgba(255,255,255,0.10);
+    }
+    .panel-header span { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-gold); }
+    .panel-header button {
+      background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.18);
+      color: var(--text); font-size: 11px; font-weight: 600;
+      padding: 3px 9px; border-radius: 6px; cursor: pointer;
+    }
+    .panel-body { padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+    .sec-title { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 6px; }
+    .btn-col { display: flex; flex-direction: column; gap: 6px; }
+    .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .btn {
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: var(--text);
+      font-size: 11.5px; font-weight: 600;
+      padding: 7px 10px; border-radius: 8px;
+      cursor: pointer; text-align: left;
+      transition: background 0.14s, border-color 0.14s;
+    }
+    .btn:hover { background: rgba(255,255,255,0.14); border-color: rgba(255, 178, 86, 0.55); }
+    .btn.active {
+      background: rgba(255, 123, 28, 0.30);
+      border-color: rgba(255, 160, 66, 0.88);
+      color: #fff;
+    }
+    .btn.center { text-align: center; }
+
+    .slider-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+    .slider-head strong { color: #fff; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    select {
+      width: 100%; padding: 6px 8px; border-radius: 7px;
+      background: rgba(22, 14, 10, 0.90); color: #fff;
+      border: 1px solid rgba(255,255,255,0.20); font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <div id="title-badge">
+    <h1>MECHANICAL SAND LEVIATHANS v6</h1>
+    <p>128m+ Wide Arches • On-Ground Surface Snaking • Random Cobra Air-Twist Stalking</p>
+  </div>
+
+  <div id="top-hud">
+    <div id="hud-state">4 LEVIATHANS ACTIVE</div>
+    <div class="hud-divider"></div>
+    <div class="hud-stat">
+      <span class="hud-label">Under-Arcs</span>
+      <span class="hud-val cyan" id="hud-under-arcs">0</span>
+    </div>
+    <div class="hud-divider"></div>
+    <div class="hud-stat">
+      <span class="hud-label">Dragged Under</span>
+      <span class="hud-val gold" id="hud-dragged">0</span>
+    </div>
+    <div class="hud-divider"></div>
+    <div class="hud-stat">
+      <span class="hud-label">Canyon Gate</span>
+      <span class="hud-val" id="hud-gate">WAITING</span>
+    </div>
+    <div class="hud-divider"></div>
+    <div class="hud-stat" style="min-width:105px;">
+      <span class="hud-label">In Jaws</span>
+      <span class="hud-val" id="hud-grabbed">NONE</span>
+    </div>
+  </div>
+
+  <div id="event-banner">4 MECHANICAL LEVIATHANS ACTIVE</div>
+  <div id="drive-pill">Press WASD / Arrows to Drive Under the Giant Arches Yourself!</div>
+
+  <div id="control-panel">
+    <div class="panel-header">
+      <span>Leviathan Ecosystem</span>
+      <button id="btn-toggle-panel">Hide</button>
+    </div>
+    <div class="panel-body">
+      <div>
+        <div class="sec-title">Actions &amp; Encounters</div>
+        <div class="btn-col">
+          <button class="btn" id="act-arch">[1] Colossal 355m Leviathan: Titanic Arch</button>
+          <button class="btn" id="act-grab">[2] 115m Hunter: Attack &amp; Grab Player Car</button>
+          <button class="btn" id="act-canyon">[3] Trigger Canyon Entrance Ambush</button>
+          <button class="btn" id="act-snake">[6] Ground-Hump Snake (Flank Cutoff)</button>
+          <button class="btn" id="btn-headlights">[4] Face Headlights: HIGH-BEAM FLOOD</button>
+          <button class="btn center" id="btn-respawn">[5] Respawn Desert Convoy</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">Camera Views</div>
+        <div class="btn-grid">
+          <button class="btn active center" data-cam="CINEMATIC">Cinematic Desert</button>
+          <button class="btn center" data-cam="UNDER_ARC">Drive Under-Arc</button>
+          <button class="btn center" data-cam="CANYON_GUARDIANS">Canyon Guardians</button>
+          <button class="btn center" data-cam="JAW_HEADLIGHTS">Face Headlights</button>
+        </div>
+        <div style="margin-top:6px;">
+          <button class="btn center" style="width:100%;" data-cam="FREE_ORBIT">Free Orbit Cam (Drag / Zoom)</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">Scout Car &amp; Appearance</div>
+        <div class="btn-col" style="margin-bottom:8px;">
+          <button class="btn center" id="btn-drive-mode">Hero Car: AUTO UNDER-ARC RUN</button>
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Simulation Speed</span><strong id="val-speed">1.00x</strong></div>
+          <input id="slider-speed" type="range" min="0.4" max="2.0" step="0.05" value="1.0" />
+        </div>
+        <select id="sel-theme">
+          <option value="desertBrass">Desert Rust &amp; Brass (Armored)</option>
+          <option value="obsidianDrill">Obsidian Heavy Drill</option>
+          <option value="miningHazard">Industrial Mining Yellow</option>
+        </select>
+      </div>
+
+      <div>
+        <div class="sec-title">Playback</div>
+        <button class="btn center" style="width:100%;" id="btn-pause">Pause [Space]</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "../CityBlockStudio/Vendor/three.module.min.js"
+    }
+  }
+  </script>
+  <script type="module" src="./SandLeviathanApp.js?v=20261210g"></script>
+</body>
+</html>

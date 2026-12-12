@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Frontier — Stormy Container Ship Race Studio</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../CityBlockStudio/Vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      overflow: hidden;
+      background: #13202c;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: #edf5fc;
+      user-select: none;
+    }
+    #viewport {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    .panel {
+      position: fixed;
+      background: rgba(14, 24, 34, 0.82);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(94, 184, 245, 0.34);
+      border-radius: 12px;
+      padding: 13px 15px;
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.48);
+    }
+    #topLeft {
+      top: 14px;
+      left: 14px;
+      width: 334px;
+      max-height: calc(100vh - 28px);
+      overflow-y: auto;
+    }
+    #topRight {
+      top: 14px;
+      right: 14px;
+      width: 344px;
+    }
+    h1 {
+      font-size: 15px;
+      font-weight: 700;
+      color: #63d2ff;
+      letter-spacing: 0.03em;
+      margin-bottom: 3px;
+    }
+    .sub {
+      font-size: 11px;
+      color: #adc5d8;
+      margin-bottom: 10px;
+      line-height: 1.4;
+    }
+    .secTitle {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: #f4b942;
+      margin: 10px 0 6px;
+    }
+    .btnGrid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .btnStack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    button, select {
+      background: rgba(28, 48, 66, 0.88);
+      color: #eef6fc;
+      border: 1px solid rgba(108, 188, 242, 0.34);
+      border-radius: 7px;
+      padding: 7px 9px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+      text-align: left;
+    }
+    button:hover, select:hover {
+      background: rgba(44, 78, 108, 0.94);
+      border-color: #63d2ff;
+    }
+    button.active {
+      background: #0ea5e9;
+      border-color: #bae6fd;
+      color: #061622;
+    }
+    button.danger {
+      background: rgba(208, 56, 36, 0.86);
+      border-color: #ff9a85;
+    }
+    button.danger:hover {
+      background: #e6452e;
+    }
+    .statRow {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(130, 200, 250, 0.14);
+      gap: 8px;
+    }
+    .statRow span:first-child { color: #9db8cc; white-space: nowrap; }
+    .statRow span:last-child { color: #e9f6ff; font-weight: 600; text-align: right; }
+    #hudEvent {
+      margin-top: 9px;
+      padding: 8px 9px;
+      border-radius: 7px;
+      background: rgba(235, 86, 40, 0.20);
+      border: 1px solid rgba(255, 134, 88, 0.42);
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: #ffe0cc;
+    }
+    .hint {
+      margin-top: 9px;
+      font-size: 10.5px;
+      color: #9ab5c9;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="viewport"></canvas>
+
+  <div id="topLeft" class="panel">
+    <h1>STORMY CONTAINER SHIP RACE</h1>
+    <div class="sub">260m Pitching, Rolling &amp; Yawing Cargo Vessel &bull; Loose Sliding/Swinging Containers &amp; Breaking Deck Cranes</div>
+
+    <div class="secTitle">Storm &amp; Hazard Triggers [1–5]</div>
+    <div class="btnStack">
+      <button id="btnRogueWave" class="danger">[1] Rogue Wave Surge (Heavy Roll, Pitch &amp; Yaw)</button>
+      <button id="btnReleaseCargo">[2] Release Loose Deck Cargo Slide Surge</button>
+      <button id="btnBreakCrane" class="danger">[3] Snap Nearest Crane &amp; Drop Cargo Ahead!</button>
+      <button id="btnResetShip">[5] Re-Rig Cranes &amp; Respawn Racers</button>
+    </div>
+
+    <div class="secTitle">Camera Modes</div>
+    <div class="btnGrid">
+      <button data-cam="chase" class="active">Hero Deck Chase</button>
+      <button data-cam="deckRoll">Rolling Deck View</button>
+      <button data-cam="craneCam">Breaking Crane Cam</button>
+      <button data-cam="stormWide">Storm Ship Wide</button>
+      <button data-cam="orbit" style="grid-column: span 2;">Free Orbit Camera (Drag / Scroll)</button>
+    </div>
+
+    <div class="secTitle">Storm Severity &amp; Controls</div>
+    <div class="btnStack">
+      <select id="stormSelect"></select>
+      <button id="btnDriveMode">Hero Racer: AUTO-DODGE AI</button>
+      <div class="btnGrid">
+        <button id="btnSlowMo">Speed: 1.0x Normal</button>
+        <button id="btnPause">Pause</button>
+      </div>
+    </div>
+
+    <div class="hint">
+      <b>Drive Yourself:</b> Press <b>W/A/S/D</b> or <b>Arrows</b> anytime to race across the pitching steel deck (+ <b>Space</b> turbo boost) while dodging loose swinging containers &amp; falling crane cargo!
+    </div>
+  </div>
+
+  <div id="topRight" class="panel">
+    <h1>STORM SHIP TELEMETRY</h1>
+    <div class="statRow"><span>Ship Attitude</span><span id="hudAttitude">—</span></div>
+    <div class="statRow"><span>Hero Racer</span><span id="hudSpeed">—</span></div>
+    <div class="statRow"><span>Loose Cargo</span><span id="hudCargo">—</span></div>
+    <div class="statRow"><span>Deck Cranes</span><span id="hudCranes">—</span></div>
+    <div id="hudEvent">Racing through hurricane swells...</div>
+  </div>
+
+  <script type="module" src="./StormShipApp.js?v=20261210a"></script>
+</body>
+</html>

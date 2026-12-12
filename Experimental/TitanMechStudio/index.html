@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Titan 1 &amp; Titan 2 — Armed &amp; Animated Walk Cycle Mech Studio</title>
+    <style>
+        :root {
+            --bg-panel: rgba(11, 16, 24, 0.86);
+            --border-panel: rgba(120, 170, 220, 0.24);
+            --accent: #3cb4ff;
+            --accent-red: #ff3b4f;
+            --text-main: #edf3fa;
+            --text-dim: #90a4ba;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body {
+            width: 100%; height: 100%; overflow: hidden;
+            background: #0b1018;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+            color: var(--text-main);
+            user-select: none;
+        }
+        #viewport-canvas { display: block; width: 100vw; height: 100vh; cursor: grab; }
+        #viewport-canvas:active { cursor: grabbing; }
+
+        .topbar {
+            position: fixed; top: 14px; left: 16px; right: 16px;
+            display: flex; align-items: center; justify-content: space-between;
+            pointer-events: none; z-index: 20;
+        }
+        .brand {
+            pointer-events: auto;
+            background: var(--bg-panel); border: 1px solid var(--border-panel);
+            backdrop-filter: blur(12px); border-radius: 12px;
+            padding: 10px 16px; display: flex; align-items: center; gap: 12px;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+        }
+        .badge {
+            background: linear-gradient(135deg, #c81d25, #1e78d6);
+            color: #fff; font-weight: 800; font-size: 11px; letter-spacing: 0.08em;
+            padding: 5px 9px; border-radius: 7px;
+        }
+        .brand h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.02em; }
+        .brand p { font-size: 11.5px; color: var(--text-dim); margin-top: 2px; }
+
+        .btn-top {
+            pointer-events: auto;
+            background: var(--bg-panel); border: 1px solid var(--border-panel);
+            color: var(--text-main); backdrop-filter: blur(10px);
+            border-radius: 9px; padding: 8px 14px; font-size: 12px; font-weight: 600;
+            cursor: pointer; transition: 0.15s;
+        }
+        .btn-top:hover { border-color: var(--accent); color: #fff; }
+
+        #hud-panel {
+            position: fixed; top: 76px; left: 16px; width: 292px;
+            max-height: calc(100vh - 154px); overflow-y: auto;
+            background: var(--bg-panel); border: 1px solid var(--border-panel);
+            backdrop-filter: blur(14px); border-radius: 13px; padding: 14px;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5); z-index: 15;
+            transition: transform 0.22s ease, opacity 0.22s ease;
+        }
+        #hud-panel.collapsed { transform: translateX(-320px); opacity: 0; pointer-events: none; }
+
+        .section-title {
+            font-size: 10px; font-weight: 700; letter-spacing: 0.12em;
+            text-transform: uppercase; color: var(--text-dim);
+            margin: 12px 0 7px; border-bottom: 1px solid rgba(140, 175, 210, 0.15); padding-bottom: 4px;
+        }
+        .section-title:first-child { margin-top: 0; }
+
+        .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+        .btn-grid.tri { grid-template-columns: 1fr 1fr 1fr; }
+        .btn {
+            background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(140, 175, 210, 0.18);
+            color: var(--text-main); border-radius: 8px; padding: 7px 8px;
+            font-size: 11.5px; font-weight: 600; cursor: pointer; text-align: center;
+            transition: 0.14s;
+        }
+        .btn:hover { background: rgba(60, 180, 255, 0.15); border-color: rgba(60, 180, 255, 0.55); }
+        .btn.active {
+            background: rgba(60, 180, 255, 0.24); border-color: var(--accent);
+            color: #fff; box-shadow: inset 0 0 10px rgba(60, 180, 255, 0.22);
+        }
+        .btn.fire {
+            width: 100%; margin-top: 6px; padding: 9px;
+            background: linear-gradient(135deg, rgba(220, 38, 48, 0.35), rgba(255, 130, 30, 0.35));
+            border-color: rgba(255, 92, 92, 0.65); color: #fff; font-weight: 700;
+        }
+        .btn.fire:hover { background: linear-gradient(135deg, rgba(220, 38, 48, 0.55), rgba(255, 130, 30, 0.55)); }
+
+        .slider-row { margin-top: 8px; }
+        .slider-head {
+            display: flex; justify-content: space-between; align-items: center;
+            font-size: 11px; color: var(--text-dim); margin-bottom: 4px;
+        }
+        .slider-head strong { color: var(--text-main); }
+        input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
+        .loadout-card {
+            background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(140, 175, 210, 0.14);
+            border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; font-size: 11px; line-height: 1.45;
+        }
+        .loadout-card .tag-t1 { color: #ff5c6c; font-weight: 700; }
+        .loadout-card .tag-t2 { color: #4ce8ff; font-weight: 700; }
+        .loadout-card .meta { color: var(--text-dim); font-size: 10.5px; }
+
+        .camera-bar {
+            position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 6px; flex-wrap: wrap; justify-content: center;
+            background: var(--bg-panel); border: 1px solid var(--border-panel);
+            backdrop-filter: blur(12px); border-radius: 12px; padding: 7px 10px;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); z-index: 15;
+            max-width: calc(100vw - 32px);
+        }
+        .camera-bar .btn { padding: 6px 11px; font-size: 11.5px; }
+    </style>
+</head>
+<body>
+    <canvas id="viewport-canvas"></canvas>
+
+    <div class="topbar">
+        <div class="brand">
+            <div class="badge">TITAN 1 &amp; 2</div>
+            <div>
+                <h1>Titan War-Mech Studio — Weapons &amp; Walk Cycles</h1>
+                <p>Extracted from Google Drive <code>Titan 1.blend</code> &amp; <code>Titan 2.blend</code> &bull; Reverse-Knee Rig &bull; Live Weapons</p>
+            </div>
+        </div>
+        <button id="btn-toggle-hud" class="btn-top">Hide Controls</button>
+    </div>
+
+    <aside id="hud-panel">
+        <div class="section-title">Formation View</div>
+        <div class="btn-grid tri">
+            <button class="btn active" data-formation="both">Both Titans</button>
+            <button class="btn" data-formation="titan1">Titan 1</button>
+            <button class="btn" data-formation="titan2">Titan 2</button>
+        </div>
+
+        <div class="section-title">Animation &amp; Walk Cycle</div>
+        <div class="btn-grid">
+            <button class="btn active" data-mode="combat_walk">Combat March</button>
+            <button class="btn" data-mode="walk">Walk Cycle</button>
+            <button class="btn" data-mode="stance">Firing Stance</button>
+            <button class="btn" data-mode="idle">Idle Ready</button>
+        </div>
+        <button id="btn-fire" class="btn fire">Fire Full Weapons Salvo</button>
+
+        <div class="slider-row">
+            <div class="slider-head"><span>Walk Cycle Speed</span><strong id="lbl-speed">1.0&times;</strong></div>
+            <input id="rng-speed" type="range" min="0.2" max="2.2" step="0.1" value="1.0">
+        </div>
+        <div class="slider-row">
+            <div class="slider-head">
+                <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">
+                    <input id="chk-scrub" type="checkbox"> Scrub Walk Phase
+                </label>
+                <strong id="lbl-phase">0&deg;</strong>
+            </div>
+            <input id="rng-phase" type="range" min="0" max="360" step="1" value="0">
+        </div>
+
+        <div class="section-title">Unarmed Evader Vehicles (No Guns)</div>
+        <div class="btn-grid tri">
+            <button class="btn active" data-vehicle-mode="escape">Pursuit Escape</button>
+            <button class="btn" data-vehicle-mode="gauntlet">Gauntlet Run</button>
+            <button class="btn" data-vehicle-mode="off">Vehicles Off</button>
+        </div>
+        <button id="btn-drive-mode" class="btn" style="width:100%;margin-top:6px;">Take Wheel: Drive Car (WASD)</button>
+        <div class="btn-grid" style="margin-top:6px;">
+            <button class="btn" data-ability="nitro">[1] Nitro Boost</button>
+            <button class="btn" data-ability="shield">[2] Energy Shield</button>
+            <button class="btn" data-ability="smoke">[3] Thermal Smoke</button>
+            <button class="btn" data-ability="emp">[4] EMP + Jump</button>
+        </div>
+        <div class="loadout-card" style="margin-top:6px;">
+            <div><strong>Interceptor-GT</strong> &bull; Hull <strong id="stat-car-hp">100%</strong> &bull; Blocked <strong id="stat-car-blocked">0</strong> &bull; Runs <strong id="stat-car-runs">0</strong></div>
+            <div class="meta">3 unarmed runners (Interceptor-GT, Nomad-4x4, Aegis-MRAP). Keys: <strong>WASD</strong> steer, <strong>Shift/1</strong> Nitro, <strong>Q/2</strong> Shield, <strong>E/3</strong> Smoke, <strong>Space/4</strong> EMP+Jump.</div>
+        </div>
+
+        <div class="section-title">Installed Weapons, Drone Cams &amp; Hydraulics</div>
+        <div class="loadout-card">
+            <div><span class="tag-t1">TITAN 1 (Vanguard Siege)</span> &bull; <span class="meta"><span id="stat-t1-tris">—</span> tris</span></div>
+            <div class="meta">2&times; M280 120mm ETC Smoothbore Cannons (bore evacuator, muzzle brake, twin chrome recoil buffers, coax HMG) &bull; 2&times; Elevating M41 MLRS 12-Tube Rocket Pods &bull; 2&times; Flush Drone FLIR Gimbals &bull; Live Leg Hydraulics</div>
+        </div>
+        <div class="loadout-card">
+            <div><span class="tag-t2">TITAN 2 (Raven Gunship)</span> &bull; <span class="meta"><span id="stat-t2-tris">—</span> tris</span></div>
+            <div class="meta">GAU-30 6-Barrel 30mm Rotary Autocannon (drum mag + brass feed belt) &bull; Twin 35mm Skyranger Fluted Autocannon (AHEAD radar coils) &bull; 20mm Chin RWS &bull; 2&times; Flush Drone FLIR Gimbals &bull; Live Leg Hydraulics</div>
+        </div>
+
+        <div class="section-title">Environment &amp; Tools</div>
+        <div class="btn-grid tri">
+            <button class="btn active" data-light="hangar">Hangar</button>
+            <button class="btn" data-light="desert">Desert</button>
+            <button class="btn" data-light="night">Night Ops</button>
+        </div>
+        <div class="btn-grid" style="margin-top:6px;">
+            <button id="btn-wire" class="btn">Wireframe</button>
+            <button id="btn-export-titan1" class="btn">Export T1 .GLB</button>
+        </div>
+        <button id="btn-export-titan2" class="btn" style="width:100%;margin-top:6px;">Export Titan 2 (.GLB)</button>
+    </aside>
+
+    <div class="camera-bar">
+        <button class="btn active" data-cam="formation">Battle Overview</button>
+        <button class="btn" data-cam="chaseCar">Chase Vehicle</button>
+        <button class="btn" data-cam="titan1">Titan 1 Close-Up</button>
+        <button class="btn" data-cam="titan2">Titan 2 Close-Up</button>
+        <button class="btn" data-cam="walkSide">Walk &amp; Hydraulics</button>
+        <button class="btn" data-cam="weapons">Weapons &amp; Drone Cams</button>
+    </div>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "../CityBlockStudio/Vendor/three.module.min.js"
+        }
+    }
+    </script>
+    <script type="module" src="./TitanApp.js?v=20261210g"></script>
+</body>
+</html>

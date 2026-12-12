@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Shark Bot Ocean Studio — Reef Ambush, Optical Caustics & Parasitic Reef Ticks</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #062438; color: #e6f6ff; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    #viewport { width: 100%; height: 100%; position: fixed; inset: 0; }
+
+    #tagLayer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 6;
+    }
+    .shark-tag {
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: none;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(4, 20, 32, 0.78);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+      color: #d8f4ff;
+      backdrop-filter: blur(4px);
+    }
+    .shark-tag .tag-cs { color: #38bdf8; }
+    .shark-tag.stealth { border-color: rgba(251, 146, 60, 0.70); background: rgba(34, 14, 6, 0.80); }
+    .shark-tag.stealth .tag-cs { color: #fb923c; }
+    .shark-tag.strike { border-color: rgba(248, 113, 113, 0.90); background: rgba(56, 10, 14, 0.85); color: #fff; box-shadow: 0 0 10px rgba(248, 113, 113, 0.55); }
+    .shark-tag.strike .tag-cs { color: #fca5a5; }
+
+    .hud-panel {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      width: 328px;
+      max-height: calc(100vh - 28px);
+      overflow-y: auto;
+      background: rgba(5, 20, 32, 0.86);
+      border: 1px solid rgba(125, 226, 255, 0.16);
+      border-radius: 12px;
+      padding: 13px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+      z-index: 10;
+    }
+    .hud-panel::-webkit-scrollbar { width: 6px; }
+    .hud-panel::-webkit-scrollbar-thumb { background: rgba(125, 226, 255, 0.25); border-radius: 3px; }
+
+    .title-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
+    .title { font-size: 14px; font-weight: 700; letter-spacing: 0.4px; color: #f0fbff; }
+    .badge { font-size: 9.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(14, 165, 233, 0.24); border: 1px solid rgba(56, 189, 248, 0.45); color: #7dd3fc; text-transform: uppercase; }
+
+    .section { margin-top: 10px; padding-top: 9px; border-top: 1px solid rgba(125, 226, 255, 0.12); }
+    .sec-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.7px; color: #7cb3cc; margin-bottom: 6px; }
+
+    .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .btn-grid.three { grid-template-columns: 1fr 1fr 1fr; }
+    .btn-grid.one { grid-template-columns: 1fr; }
+
+    button {
+      background: rgba(12, 42, 64, 0.78);
+      border: 1px solid rgba(125, 211, 252, 0.22);
+      color: #d8f1ff;
+      border-radius: 7px;
+      padding: 6.5px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+      text-align: center;
+    }
+    button:hover { background: rgba(20, 62, 92, 0.94); border-color: rgba(125, 211, 252, 0.52); }
+    button.active {
+      background: linear-gradient(135deg, #0284c7, #0369a1);
+      border-color: #38bdf8;
+      color: #fff;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.36);
+    }
+    button.accent.active {
+      background: linear-gradient(135deg, #d97706, #b45309);
+      border-color: #fbbf24;
+      box-shadow: 0 0 12px rgba(251, 191, 36, 0.36);
+    }
+
+    .slider-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+    input[type="range"] { flex: 1; accent-color: #38bdf8; cursor: pointer; }
+    .val-pill { font-size: 11px; font-weight: 700; color: #f0fbff; min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+
+    .telemetry {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: rgba(3, 14, 24, 0.68);
+      border: 1px solid rgba(125, 226, 255, 0.10);
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .tel-item { display: flex; flex-direction: column; gap: 2px; }
+    .tel-item.wide { grid-column: 1 / -1; }
+    .tel-k { font-size: 9px; text-transform: uppercase; letter-spacing: 0.6px; color: #5b8ea8; display: flex; justify-content: space-between; }
+    .tel-v { font-size: 11px; font-weight: 700; color: #e2f5ff; font-variant-numeric: tabular-nums; }
+
+    .fuel-bar { width: 100%; height: 7px; border-radius: 999px; background: rgba(15, 42, 62, 0.9); overflow: hidden; margin-top: 2px; border: 1px solid rgba(125, 226, 255, 0.16); }
+    .fuel-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #0ea5e9, #22f3ff); transition: width 0.12s linear; }
+
+    .hint-bar {
+      position: fixed;
+      bottom: 12px;
+      right: 14px;
+      background: rgba(5, 20, 32, 0.82);
+      border: 1px solid rgba(125, 226, 255, 0.14);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 11px;
+      color: #8cc2dc;
+      backdrop-filter: blur(8px);
+      z-index: 10;
+    }
+    .hint-bar b { color: #e6f6ff; }
+  </style>
+</head>
+<body>
+  <div id="viewport"></div>
+  <div id="tagLayer"></div>
+
+  <div class="hud-panel">
+    <div class="title-row">
+      <div class="title">SHARK BOT &amp; REEF TICK STUDIO</div>
+      <span class="badge">Live GLSL</span>
+    </div>
+
+    <div class="telemetry">
+      <div class="tel-item wide"><span class="tel-k">9-Shark Wolfpack Tactics</span><span class="tel-v" id="telTrap">HERDING INTO CHOKE</span></div>
+      <div class="tel-item wide"><span class="tel-k">Speeds (Sharks Faster Than Rovers)</span><span class="tel-v" id="telSpeed">Rover 7.4 · Sharks 17.5 m/s</span></div>
+      <div class="tel-item wide"><span class="tel-k">Shark Impacts</span><span class="tel-v" id="telRams">0 (0 head-on · 0 dive)</span></div>
+      <div class="tel-item wide"><span class="tel-k">Latched Reef Ticks (Drag + Drain)</span><span class="tel-v" id="telTicks">0 on Lead (0 total)</span></div>
+      <div class="tel-item wide">
+        <span class="tel-k"><span>Lead Rover Fuel</span><span id="telFuelTxt" style="color:#e2f5ff;font-weight:700;">100%</span></span>
+        <div class="fuel-bar"><div class="fuel-fill" id="telFuelFill"></div></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="sec-label">Simulation &amp; Bot Inspectors</div>
+      <div class="btn-grid">
+        <button data-studio="wolfpack" class="active">Wolfpack Reef Hunt</button>
+        <button data-studio="soloTick">Inspect Tick Bot</button>
+        <button data-studio="soloTurn">Solo Shark Turn</button>
+        <button data-studio="soloCruise">Solo Shark Inspect</button>
+      </div>
+      <div class="btn-grid" style="margin-top:6px;">
+        <button id="btnPlayerDrive" class="accent">Drive Rover (WASD): OFF</button>
+        <button id="btnShakeTicks">Shake Ticks (SPACE)</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="sec-label">Tactical Cameras</div>
+      <div class="btn-grid three">
+        <button data-cam="ambushChase" class="active">Ambush 3/4</button>
+        <button data-cam="roverClose">Rover &amp; Ticks</button>
+        <button data-cam="overheadMaze">Top Maze</button>
+        <button data-cam="sharkCam">Shark Cam</button>
+        <button data-cam="roverHood">Rover Hood</button>
+        <button data-cam="freeOrbit">Free Orbit</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="sec-label">Dynamics &amp; Controls</div>
+      <div class="slider-row">
+        <span style="font-size:11px;color:#8cc2dc;min-width:66px;">Sim Speed</span>
+        <input id="speedSlider" type="range" min="0.3" max="1.8" step="0.05" value="1.0" />
+        <span class="val-pill" id="speedVal">1.00×</span>
+      </div>
+      <div class="slider-row">
+        <span style="font-size:11px;color:#8cc2dc;min-width:66px;">Tail Flex</span>
+        <input id="flexSlider" type="range" min="0.4" max="1.6" step="0.05" value="1.0" />
+        <span class="val-pill" id="flexVal">1.00×</span>
+      </div>
+      <div class="btn-grid" style="margin-top:7px;">
+        <button id="btnHeadlights" class="active">Shark Headlights: ON</button>
+        <button id="btnRoleTags" class="active">Role Tags: ON</button>
+        <button id="btnRefuel">Refuel Convoy</button>
+        <button id="btnResetHunt">Reset Hunt</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="sec-label">Ocean Lighting &amp; Export</div>
+      <div class="btn-grid three">
+        <button data-mood="reef" class="active">Sunlit Reef</button>
+        <button data-mood="abyss">Deep Abyss</button>
+        <button data-mood="night">Night Hunt</button>
+      </div>
+      <div class="btn-grid one" style="margin-top:6px;">
+        <button id="btnExportGlb">Export Active Bot (.GLB)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="hint-bar">
+    <b>Reef Ticks</b> cling to boulders &amp; seabed — brushing rocks or driving past latches them onto your hull to crawl &amp; siphon fuel · <b>SPACE</b> Hydro-Shake
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "../CityBlockStudio/Vendor/three.module.min.js"
+    }
+  }
+  </script>
+  <script type="module" src="./SharkApp.js?v=20261210m"></script>
+</body>
+</html>

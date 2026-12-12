@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Active Aero &amp; Hydraulic Spoiler Studio — Airbrake Wing &amp; Variable Canards</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { overflow: hidden; background: #0d131b; font-family: 'Segoe UI', system-ui, sans-serif; color: #ebf2f8; }
+    #viewport { display: block; width: 100vw; height: 100vh; }
+
+    #hud {
+      position: fixed; top: 14px; left: 14px; z-index: 10;
+      width: 328px; padding: 13px;
+      background: rgba(11, 18, 26, 0.86);
+      border: 1px solid rgba(80, 170, 235, 0.30);
+      border-radius: 10px; backdrop-filter: blur(8px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52);
+    }
+    h1 { font-size: 13.5px; font-weight: 800; letter-spacing: 0.6px; color: #34d2ff; margin-bottom: 3px; }
+    .sub { font-size: 10.5px; color: #9db6cb; line-height: 1.35; margin-bottom: 9px; }
+    .sec { font-size: 10px; font-weight: 700; letter-spacing: 0.9px; text-transform: uppercase; color: #f6b23e; margin: 9px 0 5px; }
+
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    button {
+      padding: 6px 8px; font-size: 11px; font-weight: 600;
+      background: rgba(30, 44, 60, 0.88); color: #e2edf7;
+      border: 1px solid rgba(100, 165, 215, 0.28); border-radius: 6px;
+      cursor: pointer; transition: 0.12s ease; text-align: left;
+    }
+    button:hover { background: rgba(48, 72, 98, 0.96); border-color: #60d0ff; }
+    button.active { background: #26b8ff; color: #09131d; border-color: #9be4ff; font-weight: 700; }
+    button.warn.active { background: #ff4a28; color: #fff; border-color: #ff9c88; }
+
+    .speed-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; }
+    #speedVal { width: 72px; font-size: 14px; font-weight: 800; color: #38ff9c; font-variant-numeric: tabular-nums; }
+    input[type="range"] { flex: 1; accent-color: #26b8ff; }
+
+    #telemetry {
+      position: fixed; bottom: 14px; left: 14px; right: 14px; z-index: 10;
+      display: grid; grid-template-columns: 1.2fr 1.2fr 1.1fr; gap: 10px;
+      padding: 10px 14px;
+      background: rgba(11, 18, 26, 0.88);
+      border: 1px solid rgba(80, 170, 235, 0.28);
+      border-radius: 9px; backdrop-filter: blur(8px);
+    }
+    .t-box { font-size: 11px; line-height: 1.4; }
+    .t-lbl { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.9px; color: #7bb4dc; font-weight: 700; }
+    .t-val { color: #eaf4fc; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    #modeBanner {
+      position: fixed; top: 14px; right: 14px; z-index: 10;
+      padding: 9px 14px; max-width: 460px;
+      background: rgba(11, 18, 26, 0.88);
+      border: 1px solid rgba(246, 178, 62, 0.45);
+      border-radius: 8px; backdrop-filter: blur(8px);
+      font-size: 12px; font-weight: 700; color: #ffd06e; letter-spacing: 0.4px;
+    }
+
+    #loader {
+      position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+      background: #0d131b; color: #34d2ff; font-size: 15px; font-weight: 700;
+    }
+    #errOverlay {
+      display: none; position: fixed; top: 64px; right: 14px; z-index: 99; max-width: 440px;
+      padding: 12px; background: rgba(130, 18, 18, 0.95); border: 1px solid #ff7a7a;
+      border-radius: 8px; color: #fff; font-size: 12px; white-space: pre-wrap;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../CityBlockStudio/Vendor/three.module.min.js",
+        "three/addons/": "../CityBlockStudio/Vendor/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="loader">Initializing Active Aero Wind-Tunnel, Hydraulic Spoiler &amp; Variable Canards...</div>
+  <div id="errOverlay"></div>
+  <canvas id="viewport"></canvas>
+
+  <div id="modeBanner">AERO ECU: <span id="modeVal">INITIALIZING...</span></div>
+
+  <div id="hud">
+    <h1>ACTIVE AERO &amp; HYDRAULIC SPOILER STUDIO</h1>
+    <div class="sub">
+      Fixed-pylon <b>Hydraulic Rear Spoiler / Airbrake</b> + <b>4× Variable Front Canards</b> rotating strictly along the wheel X-axis (pure angle-of-attack, zero tilt/sweep) + live 3D wind-tunnel streamlines.
+    </div>
+
+    <div class="sec">Driving Condition Presets (1–7)</div>
+    <div class="grid2">
+      <button data-mode="AUTO_CYCLE" class="active">[7] Auto Showcase</button>
+      <button data-mode="MANUAL">Live Drive (WASD)</button>
+      <button data-mode="PARKED">[1] Parked (Flush)</button>
+      <button data-mode="ACCEL_DRS">[2] Accel / DRS</button>
+      <button data-mode="HIGH_SPEED">[3] High-Speed Opt.</button>
+      <button data-mode="BRAKE_AIRBRAKE" class="warn">[4] Hard Airbrake</button>
+      <button data-mode="TURN_LEFT">[5] Hard Left Turn</button>
+      <button data-mode="TURN_RIGHT">[6] Hard Right Turn</button>
+    </div>
+
+    <div class="speed-row">
+      <span id="speedVal">215 km/h</span>
+      <input id="speedSlider" type="range" min="0" max="350" step="1" value="215" />
+    </div>
+
+    <div class="sec">Inspection Cameras &amp; Wind Tunnel</div>
+    <div class="grid2">
+      <button data-cam="REAR_SPOILER">Rear Spoiler Close-Up</button>
+      <button data-cam="FRONT_CANARDS">Front Canards Close-Up</button>
+      <button data-cam="SIDE_TUNNEL">Side Wind-Tunnel</button>
+      <button data-cam="TOP_AERO">Top Aero Vector</button>
+      <button data-cam="OVERVIEW">Rear 3/4 Overview</button>
+      <button id="btnFlow" class="active">[F] Airflow Lines: ON</button>
+    </div>
+
+    <div class="sub" style="margin:8px 0 0;">
+      <b>Live Drive:</b> <code>W</code> Accelerate · <code>S / Space</code> Full Airbrake · <code>A / D</code> Turn (Pure X-Axis Angle Canards &amp; Flaps)
+    </div>
+  </div>
+
+  <div id="telemetry">
+    <div class="t-box">
+      <div class="t-lbl">Hydraulic Rear Spoiler / Airbrake</div>
+      <div id="wingTelemetry" class="t-val">---</div>
+    </div>
+    <div class="t-box">
+      <div class="t-lbl">Variable Front Canards &amp; Hood Flaps</div>
+      <div id="canardTelemetry" class="t-val">---</div>
+    </div>
+    <div class="t-box">
+      <div class="t-lbl">Live Aero Forces (Downforce &amp; Drag)</div>
+      <div id="forceTelemetry" class="t-val">---</div>
+    </div>
+  </div>
+
+  <script>
+    window.addEventListener('error', (e) => {
+      const box = document.getElementById('errOverlay');
+      box.style.display = 'block';
+      box.textContent += 'Runtime Error: ' + (e.message || e.error) + '\n';
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      const box = document.getElementById('errOverlay');
+      box.style.display = 'block';
+      box.textContent += 'Promise Error: ' + (e.reason && e.reason.stack ? e.reason.stack : e.reason) + '\n';
+    });
+  </script>
+  <script type="module" src="./ActiveAeroApp.js?v=20261210b"></script>
+</body>
+</html>

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Horned Tigerfish Stampede — Cubefield Fish-Maze Studio</title>
+  <style>
+    :root {
+      --bg-glass: rgba(12, 22, 32, 0.78);
+      --border: rgba(130, 220, 240, 0.24);
+      --accent: #ff7a1a;
+      --accent-cyan: #3ee6ff;
+      --text: #edf7fb;
+      --muted: #98bcc9;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0c2633;
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      user-select: none;
+    }
+    #viewport { position: fixed; inset: 0; }
+
+    /* Edge Feedback Vignettes */
+    #graze-vignette, #hit-vignette {
+      position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 5;
+      transition: opacity 0.05s linear;
+    }
+    #graze-vignette {
+      box-shadow: inset 0 0 90px 18px rgba(255, 218, 72, 0.78);
+    }
+    #hit-vignette {
+      box-shadow: inset 0 0 120px 30px rgba(255, 68, 24, 0.92);
+      background: radial-gradient(circle, transparent 52%, rgba(255, 52, 16, 0.28) 100%);
+    }
+
+    /* Top Gameplay HUD Strip */
+    #top-hud {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 16px;
+      padding: 9px 18px;
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      backdrop-filter: blur(12px);
+      z-index: 20;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.32);
+    }
+    .hud-stat { display: flex; flex-direction: column; align-items: center; min-width: 68px; }
+    .hud-label { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .hud-val { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; color: #fff; }
+    .hud-val.accent { color: #ffd154; }
+    .hud-divider { width: 1px; height: 28px; background: rgba(255,255,255,0.14); }
+    #hud-formation {
+      font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
+      padding: 5px 11px; border-radius: 999px;
+      background: rgba(255, 122, 26, 0.22);
+      border: 1px solid rgba(255, 138, 46, 0.6);
+      color: #ffd0a6;
+      white-space: nowrap;
+    }
+    #hud-hull { display: flex; gap: 4px; margin-top: 3px; }
+    #hud-hull .pip {
+      width: 12px; height: 6px; border-radius: 3px;
+      background: rgba(255,255,255,0.16);
+    }
+    #hud-hull .pip.on {
+      background: linear-gradient(90deg, #38ef7d, #2ce6ff);
+      box-shadow: 0 0 6px rgba(44,230,255,0.65);
+    }
+
+    /* Event Banner + Bottom Pilot Pill */
+    #event-banner {
+      position: fixed; top: 76px; left: 50%; transform: translateX(-50%) translateY(-6px);
+      padding: 6px 16px; border-radius: 999px;
+      background: rgba(255, 114, 24, 0.88);
+      color: #fff; font-size: 12px; font-weight: 800; letter-spacing: 0.07em;
+      opacity: 0; pointer-events: none; z-index: 20;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      box-shadow: 0 6px 20px rgba(255, 100, 16, 0.4);
+      white-space: nowrap;
+    }
+    #event-banner.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    #pilot-pill {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      padding: 7px 16px; border-radius: 999px;
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
+      color: var(--accent-cyan);
+      z-index: 20;
+    }
+    #pilot-pill.manual {
+      border-color: rgba(255, 152, 48, 0.65);
+      color: #ffbe66;
+    }
+
+    /* Title Badge Top-Left */
+    #title-badge {
+      position: fixed; top: 14px; left: 16px;
+      padding: 10px 14px; border-radius: 12px;
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      z-index: 20;
+    }
+    #title-badge h1 {
+      font-size: 14px; font-weight: 800; letter-spacing: 0.03em;
+      color: #ff9c42;
+    }
+    #title-badge p {
+      font-size: 11px; color: var(--muted); margin-top: 2px;
+    }
+
+    /* Right Control Panel */
+    #control-panel {
+      position: fixed; top: 14px; right: 16px; width: 274px;
+      max-height: calc(100vh - 28px);
+      display: flex; flex-direction: column;
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      backdrop-filter: blur(12px);
+      z-index: 25;
+      overflow: hidden;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.36);
+    }
+    #control-panel.collapsed .panel-body { display: none; }
+    .panel-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 14px;
+      border-bottom: 1px solid rgba(255,255,255,0.09);
+    }
+    .panel-header span { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #bfefff; }
+    .panel-header button {
+      background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.16);
+      color: var(--text); font-size: 11px; font-weight: 600;
+      padding: 3px 9px; border-radius: 6px; cursor: pointer;
+    }
+    .panel-body {
+      padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
+    }
+    .sec-title {
+      font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--muted); margin-bottom: 6px;
+    }
+    .btn-col { display: flex; flex-direction: column; gap: 6px; }
+    .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .btn {
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.14);
+      color: var(--text);
+      font-size: 11.5px; font-weight: 600;
+      padding: 7px 10px; border-radius: 8px;
+      cursor: pointer; text-align: left;
+      transition: background 0.14s, border-color 0.14s, transform 0.08s;
+    }
+    .btn:hover { background: rgba(255,255,255,0.14); border-color: rgba(120, 224, 255, 0.45); }
+    .btn:active { transform: scale(0.98); }
+    .btn.active {
+      background: rgba(255, 122, 26, 0.28);
+      border-color: rgba(255, 148, 56, 0.85);
+      color: #fff;
+    }
+    .btn.cyan {
+      background: rgba(28, 198, 232, 0.22);
+      border-color: rgba(62, 230, 255, 0.55);
+      text-align: center;
+    }
+    .btn.center { text-align: center; }
+
+    .slider-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+    .slider-head strong { color: #fff; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    select {
+      width: 100%; padding: 6px 8px; border-radius: 7px;
+      background: rgba(8, 18, 28, 0.88); color: #fff;
+      border: 1px solid rgba(255,255,255,0.18); font-size: 12px;
+    }
+
+    .tel-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+      background: rgba(0,0,0,0.24); padding: 8px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .tel-item { display: flex; flex-direction: column; }
+    .tel-item span { font-size: 10px; color: var(--muted); }
+    .tel-item strong { font-size: 13px; color: #fff; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <div id="viewport"></div>
+  <div id="graze-vignette"></div>
+  <div id="hit-vignette"></div>
+
+  <div id="title-badge">
+    <h1>HORNED TIGERFISH STAMPEDE</h1>
+    <p>One-Direction Antlered Fish-Maze • Cubefield Gauntlet</p>
+  </div>
+
+  <div id="top-hud">
+    <div class="hud-stat">
+      <span class="hud-label">Distance</span>
+      <span class="hud-val" id="hud-dist">0 m</span>
+    </div>
+    <div class="hud-divider"></div>
+    <div class="hud-stat">
+      <span class="hud-label">Dodged</span>
+      <span class="hud-val" id="hud-dodged">0</span>
+    </div>
+    <div class="hud-divider"></div>
+    <div class="hud-stat">
+      <span class="hud-label">Graze Streak</span>
+      <span class="hud-val accent" id="hud-streak">0</span>
+    </div>
+    <div class="hud-divider"></div>
+    <div id="hud-formation">Cubefield Scatter Maze</div>
+    <div class="hud-divider"></div>
+    <div class="hud-stat">
+      <span class="hud-label">Speed</span>
+      <span class="hud-val" id="hud-speed">108 km/h</span>
+    </div>
+    <div class="hud-divider"></div>
+    <div class="hud-stat">
+      <span class="hud-label">Hull</span>
+      <div id="hud-hull"></div>
+    </div>
+  </div>
+
+  <div id="event-banner">STAMPEDE ACTIVE</div>
+  <div id="pilot-pill">AUTO-WEAVE AI  •  Press A/D or ←/→ to Steer</div>
+
+  <div id="control-panel">
+    <div class="panel-header">
+      <span>Stampede Controls</span>
+      <button id="btn-toggle-panel">Hide</button>
+    </div>
+    <div class="panel-body">
+      <div>
+        <div class="sec-title">Pilot &amp; Action</div>
+        <div class="btn-col">
+          <button class="btn active center" id="btn-autopilot">Auto-Weave Pilot: ON [P]</button>
+          <button class="btn cyan" id="btn-boost">Hydro-Dash Boost [Space]</button>
+          <div class="btn-grid">
+            <button class="btn center" id="btn-reset">Reset Run [R]</button>
+            <button class="btn center" id="btn-pause">Pause</button>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">Organic Fish-School Currents</div>
+        <div class="btn-col">
+          <button class="btn active" data-form="ORGANIC_SCHOOL">[1] Organic Migration School</button>
+          <button class="btn" data-form="SWIRL_RIBBONS">[2] Swirling Current Ribbons</button>
+          <button class="btn" data-form="BREACHING_SURGE">[3] Breaching Leap Surge</button>
+          <button class="btn" data-form="SPLIT_STREAMS">[4] Split-Current Baitball</button>
+          <button class="btn" data-form="PREDATOR_RUSH">[5] Dense Migration Rush</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">Camera Views</div>
+        <div class="btn-grid">
+          <button class="btn active center" data-cam="CUBEFIELD">Cubefield Chase</button>
+          <button class="btn center" data-cam="BUMPER">Bumper Rush</button>
+          <button class="btn center" data-cam="OVERHEAD">Maze Overhead</button>
+          <button class="btn center" data-cam="CLOSEUP">Tigerfish Close-Up</button>
+        </div>
+        <div style="margin-top:6px;">
+          <button class="btn center" style="width:100%;" data-cam="FREE">Free Orbit Cam</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sec-title">Swarm &amp; Palette</div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Swarm Density</span><strong id="val-density">92 fish</strong></div>
+          <input id="slider-density" type="range" min="40" max="120" step="4" value="92" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Charge Speed</span><strong id="val-speed">1.00x</strong></div>
+          <input id="slider-speed" type="range" min="0.6" max="1.75" step="0.05" value="1.0" />
+        </div>
+        <select id="sel-theme">
+          <option value="tigerOrange">Tiger Orange (Classic Stag-Tiger)</option>
+          <option value="crimsonTiger">Crimson Koi-Tiger</option>
+          <option value="amberGold">Sunburst Amber Tiger</option>
+        </select>
+      </div>
+
+      <div>
+        <div class="sec-title">Live Telemetry</div>
+        <div class="tel-grid">
+          <div class="tel-item"><span>Active Charging</span><strong id="tel-active">0 / 92</strong></div>
+          <div class="tel-item"><span>Best Graze Streak</span><strong id="tel-best-streak">x0</strong></div>
+          <div class="tel-item"><span>Antler Grazes</span><strong id="tel-grazes">0</strong></div>
+          <div class="tel-item"><span>Direct Impacts</span><strong id="tel-hits">0</strong></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "../CityBlockStudio/Vendor/three.module.min.js"
+    }
+  }
+  </script>
+  <script type="module" src="./TigerFishApp.js?v=20261210c"></script>
+</body>
+</html>

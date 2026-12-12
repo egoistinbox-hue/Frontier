@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Antlion Pit Studio — Collapsing Funnel Sand Trap</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../CityBlockStudio/Vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #e6c89e;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #f6f4ef;
+      user-select: none;
+    }
+    #viewport { position: fixed; inset: 0; }
+    .hud-top {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; align-items: flex-start; justify-content: space-between;
+      pointer-events: none; z-index: 10;
+    }
+    .hud-card {
+      pointer-events: auto;
+      background: rgba(34, 24, 16, 0.88);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(236, 178, 96, 0.38);
+      border-radius: 10px;
+      padding: 12px 15px;
+      max-width: 840px;
+    }
+    .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
+    .title-row h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.03em; color: #fff6e6; }
+    .badge {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+      padding: 3px 9px; border-radius: 6px;
+      background: rgba(230, 108, 28, 0.34); color: #ffd799;
+      border: 1px solid rgba(250, 152, 68, 0.58);
+    }
+    #controls-hint {
+      font-size: 12px; font-weight: 600; color: #ffe4b0;
+      background: rgba(108, 60, 22, 0.45);
+      border: 1px solid rgba(242, 174, 88, 0.30);
+      border-radius: 6px;
+      padding: 5px 9px;
+      margin-bottom: 6px;
+    }
+    #hud-telemetry { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11.5px; color: #f0ece4; }
+    #hud-telemetry b { color: #f6c274; }
+
+    .hud-bottom {
+      position: fixed; bottom: 14px; left: 14px; right: 14px;
+      display: flex; justify-content: center;
+      pointer-events: none; z-index: 10;
+    }
+    .btn-bar {
+      pointer-events: auto;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 7px;
+      background: rgba(34, 24, 16, 0.90);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(236, 178, 96, 0.30);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    button {
+      background: rgba(82, 58, 36, 0.88);
+      color: #fdf6ec;
+      border: 1px solid rgba(232, 182, 118, 0.34);
+      border-radius: 7px;
+      padding: 7px 11px;
+      font-size: 12px; font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    button:hover { background: rgba(124, 86, 48, 0.95); border-color: #ffe0b8; }
+    button.active { background: #c4681c; border-color: #ffe0a8; box-shadow: 0 0 10px rgba(255, 170, 75, 0.38); }
+  </style>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <div class="hud-top">
+    <div class="hud-card">
+      <div class="title-row">
+        <h1>ANTLION PIT STUDIO — COLLAPSING FUNNEL SAND TRAP</h1>
+        <span id="state-badge" class="badge">AMBUSH LURK</span>
+      </div>
+      <div id="controls-hint">AUTO-DEMO: Watch Wall-of-Death Rim Riding &amp; Pit Snap Escape! Press [M] to Drive yourself!</div>
+      <div id="hud-telemetry"></div>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="btn-bar">
+      <button id="btn-drive">Drive Buggy [M] (Auto)</button>
+      <button id="btn-cam">Cam: Funnel Rim View [C]</button>
+      <button id="btn-spray">Sand Spray [1]</button>
+      <button id="btn-snap">Pit Snap Ambush [2]</button>
+      <button id="btn-rim">Reset to Rim [R]</button>
+      <button id="btn-pause">Pause</button>
+    </div>
+  </div>
+
+  <script type="module" src="./AntlionPitApp.js?v=20261210a"></script>
+</body>
+</html>

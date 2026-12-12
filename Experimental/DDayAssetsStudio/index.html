@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>D-Day Impenetrable Fortress v3 — Arbitrary Polyline Fortifications &amp; Drivable Ships</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../CityBlockStudio/Vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #cbd6de;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #f0f4f8;
+      user-select: none;
+    }
+    #viewport { position: fixed; inset: 0; }
+    .hud-top {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+      pointer-events: none; z-index: 10;
+    }
+    .hud-card {
+      pointer-events: auto;
+      background: rgba(20, 26, 32, 0.88);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(185, 200, 212, 0.28);
+      border-radius: 10px;
+      padding: 12px 15px;
+      max-width: 880px;
+    }
+    .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 5px; }
+    .title-row h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.03em; color: #f6fafc; }
+    .badge {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+      padding: 3px 9px; border-radius: 6px;
+      background: rgba(235, 146, 52, 0.28); color: #ffd68c;
+      border: 1px solid rgba(235, 168, 72, 0.55);
+    }
+    #controls-hint {
+      font-size: 12px; font-weight: 600; color: #8de6ff;
+      background: rgba(20, 74, 98, 0.45);
+      border: 1px solid rgba(110, 218, 250, 0.28);
+      border-radius: 6px;
+      padding: 5px 9px;
+      margin-bottom: 6px;
+    }
+    #hud-status { font-size: 11.5px; color: #b7c5d1; margin-bottom: 5px; }
+    #hud-telemetry { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11.5px; color: #e6eef5; }
+    #hud-telemetry b { color: #9cd4f5; }
+
+    .hud-bottom {
+      position: fixed; bottom: 14px; left: 14px; right: 14px;
+      display: flex; justify-content: center;
+      pointer-events: none; z-index: 10;
+    }
+    .btn-bar {
+      pointer-events: auto;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 7px;
+      background: rgba(20, 26, 32, 0.90);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(185, 200, 212, 0.25);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    button {
+      background: rgba(62, 74, 86, 0.85);
+      color: #f0f5f9;
+      border: 1px solid rgba(185, 204, 220, 0.30);
+      border-radius: 7px;
+      padding: 7px 11px;
+      font-size: 12px; font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    button:hover { background: rgba(88, 106, 122, 0.95); border-color: #d6e6f2; }
+    button.active { background: #1e7399; border-color: #8ce2ff; box-shadow: 0 0 10px rgba(100, 215, 255, 0.35); }
+    button.draw { background: #1d6f5a; border-color: #6ce8c4; }
+    button.warn { background: #964b1d; border-color: #f09e54; }
+  </style>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <div class="hud-top">
+    <div class="hud-card">
+      <div class="title-row">
+        <h1>D-DAY FORTRESS v3 — POLYLINE FORTIFICATIONS, SLOPE-MATCHED ARMOR &amp; DRIVABLE SHIPS</h1>
+        <span id="drop-badge" class="badge">INSPECTING TRENCHES</span>
+      </div>
+      <div id="controls-hint">FREE INSPECT: [T] Draw ANY Custom Trench Polyline · [L] Cycle Polyline Shapes · [1]/[2]/[3] Drive Ships!</div>
+      <div id="hud-status">Generating high-detail seeded procedural fortifications...</div>
+      <div id="hud-telemetry"></div>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="btn-bar">
+      <button id="btn-draw-line" class="draw">Draw Custom Line [T]</button>
+      <button id="btn-preset-line">Line: Imperial Zig-Zag [L]</button>
+      <button id="btn-clear-line">Clear Line [X]</button>
+      <button id="btn-inspect" class="active">Inspect Defenses [C]</button>
+      <button id="btn-pilot-plane">[1] Pilot Sky-Drop Ship</button>
+      <button id="btn-drive-car">[2] Drive / Skydive Car</button>
+      <button id="btn-drive-gunship">[3] Drive Gunship</button>
+      <button id="btn-redrop" class="warn">Drop Car [R]</button>
+      <button id="btn-chute" class="warn">Chute + Rockets [P]</button>
+      <button id="btn-fire">Fire Gunship [F]</button>
+      <button id="btn-seed">Re-Roll Seed [G]</button>
+      <button id="btn-breach">AI Tank Breach [B]</button>
+      <button id="btn-pause">Pause</button>
+    </div>
+  </div>
+
+  <script type="module" src="./DDayAssetsApp.js?v=20261210c"></script>
+</body>
+</html>

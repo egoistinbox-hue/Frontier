@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mosquito Bot Flight, Landing & Liquid-Siphon Studio</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #1a2634; color: #e6edf7; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    #viewport { width: 100%; height: 100%; position: fixed; inset: 0; cursor: grab; }
+    #viewport:active { cursor: grabbing; }
+    #tagLayer { position: fixed; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
+
+    .mosq-tag {
+      position: absolute;
+      display: none;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(12, 18, 28, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      white-space: nowrap;
+      color: #cbd5e1;
+    }
+    .mosq-tag .tag-cs { color: #fbbf24; }
+    .mosq-tag.lock { border-color: #f87171; background: rgba(127, 29, 29, 0.85); color: #fff; }
+    .mosq-tag.siphon { border-color: #ff9b26; background: rgba(154, 52, 18, 0.90); color: #fef08a; box-shadow: 0 0 12px rgba(255, 140, 26, 0.55); }
+
+    .hud-panel {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      width: 332px;
+      max-height: calc(100vh - 28px);
+      overflow-y: auto;
+      background: rgba(13, 19, 29, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-radius: 12px;
+      padding: 14px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.48);
+      z-index: 10;
+    }
+    .hud-panel::-webkit-scrollbar { width: 6px; }
+    .hud-panel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 3px; }
+
+    .title-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .title { font-size: 15px; font-weight: 700; letter-spacing: 0.4px; color: #f8fafc; }
+    .badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(245, 158, 11, 0.22); border: 1px solid rgba(251, 191, 36, 0.50); color: #fcd34d; text-transform: uppercase; }
+
+    .status-box {
+      background: rgba(8, 12, 20, 0.72);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+    }
+    .stat-k { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.6px; color: #94a3b8; }
+    .stat-v { font-size: 11.5px; font-weight: 700; color: #fcd34d; margin-top: 2px; }
+
+    .gauge-row { margin-top: 6px; }
+    .gauge-hdr { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 700; margin-bottom: 3px; }
+    .gauge-bg { width: 100%; height: 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.18); overflow: hidden; }
+    .gauge-fill { height: 100%; width: 100%; transition: width 0.12s linear; }
+
+    .section { margin-top: 11px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); }
+    .sec-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.7px; color: #94a3b8; margin-bottom: 7px; display: flex; justify-content: space-between; align-items: center; }
+
+    .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .btn-grid.three { grid-template-columns: 1fr 1fr 1fr; }
+    .btn-grid.one { grid-template-columns: 1fr; }
+
+    button {
+      background: rgba(30, 41, 59, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #dbe6f5;
+      border-radius: 7px;
+      padding: 7px 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+      text-align: center;
+    }
+    button:hover { background: rgba(51, 65, 85, 0.92); border-color: rgba(148, 163, 184, 0.45); }
+    button.active {
+      background: linear-gradient(135deg, #d97706, #b45309);
+      border-color: #fbbf24;
+      color: #fff;
+      box-shadow: 0 0 12px rgba(245, 158, 11, 0.35);
+    }
+    button.accent {
+      background: linear-gradient(135deg, #0284c7, #0369a1);
+      border-color: #38bdf8;
+      color: #fff;
+    }
+    button.warn {
+      background: linear-gradient(135deg, #dc2626, #991b1b);
+      border-color: #f87171;
+      color: #fff;
+    }
+
+    .slider-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+    input[type="range"] { flex: 1; accent-color: #f59e0b; cursor: pointer; }
+    .val-pill { font-size: 11px; font-weight: 700; color: #f8fafc; min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+
+    .ue-bar {
+      position: fixed;
+      bottom: 12px;
+      right: 14px;
+      background: rgba(13, 19, 29, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 11px;
+      color: #cbd5e1;
+      backdrop-filter: blur(8px);
+      z-index: 10;
+    }
+    .ue-bar b { color: #38bdf8; }
+    .ue-pill {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.18);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div id="viewport"></div>
+  <div id="tagLayer"></div>
+
+  <div class="hud-panel">
+    <div class="title-row">
+      <div class="title">MOSQUITO BOT STUDIO</div>
+      <span class="badge">6-Leg IK + UE5 Cam</span>
+    </div>
+
+    <div class="status-box">
+      <div class="stat-k">Squadron / Animation Phase</div>
+      <div class="stat-v" id="telPhase">AERIAL HOVER-DART SWARM</div>
+      <div style="font-size:10.5px;color:#94a3b8;margin-top:3px;" id="telStats">0 landings · 0 drains</div>
+
+      <div class="gauge-row">
+        <div class="gauge-hdr"><span style="color:#fb923c;">Fuel Depot Tank</span><span id="pctFuel">100%</span></div>
+        <div class="gauge-bg"><div class="gauge-fill" id="barFuel" style="background:linear-gradient(90deg,#ea580c,#fbbf24);"></div></div>
+      </div>
+      <div class="gauge-row">
+        <div class="gauge-hdr"><span style="color:#38bdf8;">Water / Coolant Supply</span><span id="pctWater">100%</span></div>
+        <div class="gauge-bg"><div class="gauge-fill" id="barWater" style="background:linear-gradient(90deg,#0284c7,#22d3ee);"></div></div>
+      </div>
+      <div class="gauge-row">
+        <div class="gauge-hdr"><span style="color:#a3e635;">Engine Hood Oil</span><span id="pctHood">100%</span></div>
+        <div class="gauge-bg"><div class="gauge-fill" id="barHood" style="background:linear-gradient(90deg,#4d7c0f,#a3e635);"></div></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="sec-label"><span>Studio Modes</span></div>
+      <div class="btn-grid one" style="margin-bottom:6px;">
+        <button data-studio="liveHunt" class="active">Live Hunt (Fly → Lock → Land → Drain)</button>
+      </div>
+      <div class="btn-grid">
+        <button data-studio="soloFlight">Solo Flight (40°)</button>
+        <button data-studio="soloWalkIK">Solo 6-Leg IK Walk</button>
+        <button data-studio="soloLanding">Landing Cycle</button>
+        <button data-studio="soloSiphon">Siphon Close-Up</button>
+      </div>
+      <div class="slider-row">
+        <span style="font-size:11px;color:#94a3b8;">Time Scale</span>
+        <input id="speedSlider" type="range" min="0.10" max="1.50" step="0.05" value="1.0" />
+        <span class="val-pill" id="speedVal">1.00×</span>
+      </div>
+      <div class="btn-grid three" style="margin-top:6px;">
+        <button data-slowmo="0.15">0.15× Wing Lab</button>
+        <button data-slowmo="0.50">0.50× Half</button>
+        <button data-slowmo="1.00">1.00× Real</button>
+      </div>
+    </div>
+
+    <div class="section" id="liveControls">
+      <div class="sec-label"><span>Target Vehicle Controls</span></div>
+      <div class="btn-grid one" style="margin-bottom:6px;">
+        <button id="btnDriveRover">Take Wheel: Drive Rover (WASD)</button>
+      </div>
+      <div class="btn-grid">
+        <button id="btnShakeOff" class="warn">[SPACE] Shake Off</button>
+        <button id="btnRefill" class="accent">Refill All Liquids</button>
+      </div>
+      <div class="btn-grid" style="margin-top:6px;">
+        <button id="btnTags" class="active">Squadron Tags: ON</button>
+        <button id="btnResetHunt">Reset Hunt</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="sec-label"><span>Unreal Camera Presets</span><span style="color:#38bdf8;">Never Fights Mouse!</span></div>
+      <div class="btn-grid">
+        <button data-cam="followRover" class="active">Attach: Rover</button>
+        <button data-cam="trackMosquito">Attach: Mosquito</button>
+        <button data-cam="rearTanks">Fuel & Water Deck</button>
+        <button data-cam="hoodView">Engine Hood Port</button>
+      </div>
+      <div class="btn-grid one" style="margin-top:6px;">
+        <button data-cam="freeOrbit">Detached Free World Camera</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="sec-label"><span>Export</span></div>
+      <div class="btn-grid one">
+        <button id="btnExportGlb">Export Rebuilt Mosquito (.GLB)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="ue-bar">
+    <b>Unreal Cam:</b> <b>RMB</b> Look · <b>RMB+WASD/QE</b> Fly · <b>RMB+Scroll</b> Speed <span class="ue-pill" id="flySpeedBadge">6.5 m/s</span> · <b>LMB</b> Orbit · <b>MMB</b> Pan · <b>F</b> Focus
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "../CityBlockStudio/Vendor/three.module.min.js"
+    }
+  }
+  </script>
+  <script type="module" src="./MosquitoApp.js?v=20261210g"></script>
+</body>
+</html>

@@ -61,6 +61,12 @@ import {
     packRock2WeatheringGpuBuffers
 } from './RockWeatheringStackEngine.js';
 
+import {
+    buildRock2SimPresetLayers,
+    serializeRock2SimStack,
+    deserializeRock2SimStack
+} from './RockSimulationStackEngine.js';
+
 export {
     ROCK2_WEATHERING_TYPE_CODE,
     ROCK2_WEATHERING_CLIMATES,
@@ -2286,13 +2292,17 @@ export function createDefaultRock2Document(starterId = 'stack-cliff-outcrop')
         // Dedicated Weathering & Erosion Layer Stack (completely separate from Outliner, coupled with erosion sim!)
         weatheringPresetId: 'plain',
         weatheringStack: [],
-        weatheringSim: createDefaultRock2WeatheringSim()
+        weatheringSim: createDefaultRock2WeatheringSim(),
+        // Dedicated Realtime Simulation Layer Stack (5079e133 Wind Erosion & future physical solvers)
+        simPresetId: 'wind_variable_rose',
+        simStack: buildRock2SimPresetLayers('wind_variable_rose')
     };
 }
 
 export function serializeRock2Document(doc)
 {
     const wSerialized = serializeRock2WeatheringStack(doc.weatheringStack, doc.weatheringSim);
+    const sSerialized = serializeRock2SimStack(doc.simStack);
     return {
         format: 'frontier-rockformation-2.0',
         version: 4,
@@ -2317,7 +2327,9 @@ export function serializeRock2Document(doc)
         })),
         weatheringPresetId: doc.weatheringPresetId || 'plain',
         weatheringStack: wSerialized.weatheringStack,
-        weatheringSim: wSerialized.weatheringSim
+        weatheringSim: wSerialized.weatheringSim,
+        simPresetId: doc.simPresetId || 'wind_variable_rose',
+        simStack: sSerialized
     };
 }
 
@@ -2355,6 +2367,9 @@ export function deserializeRock2Document(raw)
 
     if (layers.length === 0) return createDefaultRock2Document();
     const wDeserialized = deserializeRock2WeatheringStack(raw.weatheringStack, raw.weatheringSim);
+    const sDeserialized = Array.isArray(raw.simStack)
+        ? deserializeRock2SimStack(raw.simStack)
+        : buildRock2SimPresetLayers('wind_variable_rose');
     return {
         format: 'frontier-rockformation-2.0',
         version: 4,
@@ -2366,7 +2381,9 @@ export function deserializeRock2Document(raw)
         layers,
         weatheringPresetId: raw.weatheringPresetId || (wDeserialized.weatheringStack.length ? 'custom' : 'plain'),
         weatheringStack: wDeserialized.weatheringStack,
-        weatheringSim: wDeserialized.weatheringSim
+        weatheringSim: wDeserialized.weatheringSim,
+        simPresetId: raw.simPresetId || 'wind_variable_rose',
+        simStack: sDeserialized
     };
 }
 
@@ -8096,13 +8113,17 @@ export function bakeRock2StackQefMesh(compiledStack, options = {})
         : 0.0;
     const modMargin = (compiledStack.maxModifierDisplacement ?? 0.0) + wMargin;
 
+    const simSession = options.simSession || null;
+    const useSimSdf = !!(simSession && typeof simSession.sampleSdfAndColor === 'function' && (simSession.stats?.modifiedVoxels || 0) > 0);
+    const simMargin = useSimSdf ? Math.max(simSession.h * 5.0, 0.35) : 0.0;
+
     const sdf = evaluateSparseSdf(bounds, voxelSize, {
         positiveDisplacementBound: dispBound,
         negativeDisplacementBound: dispBound,
         fineDisplacementBound: dispBound,
         buildBrickContext(cx, cy, cz, cullRadius)
         {
-            const margin = cullRadius + 0.45 + modMargin;
+            const margin = cullRadius + 0.45 + modMargin + simMargin;
             for (let i = 0; i < primitives.length; i++)
             {
                 const b = primitives[i];
@@ -8117,12 +8138,12 @@ export function bakeRock2StackQefMesh(compiledStack, options = {})
         evalMacro(wx, wy, wz, active)
         {
             if (!active) return 1e6;
-            return evalRock2StackSdf(compiledStack, wx, wy, wz, null);
+            return useSimSdf ? simSession.sampleOnly(wx, wy, wz) : evalRock2StackSdf(compiledStack, wx, wy, wz, null);
         },
         evalFine(wx, wy, wz, _dMacro, active)
         {
             if (!active) return 1e6;
-            return evalRock2StackSdf(compiledStack, wx, wy, wz, null);
+            return useSimSdf ? simSession.sampleOnly(wx, wy, wz) : evalRock2StackSdf(compiledStack, wx, wy, wz, null);
         }
     });
 
@@ -8136,7 +8157,8 @@ export function bakeRock2StackQefMesh(compiledStack, options = {})
         uvScale: 0.35,
         evalMaterial: (px, py, pz, _nx, _ny, _nz, ao, cav, edg, outMat) =>
         {
-            evalRock2StackSdf(compiledStack, px, py, pz, tmpCol);
+            if (useSimSdf) simSession.sampleSdfAndColor(px, py, pz, tmpCol);
+            else evalRock2StackSdf(compiledStack, px, py, pz, tmpCol);
             const shade = (0.86 + 0.14 * ao) * (1.0 - 0.12 * cav) + 0.05 * edg;
             outMat.r = clamp(tmpCol.r * shade, 0.04, 1.0);
             outMat.g = clamp(tmpCol.g * shade, 0.04, 1.0);

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fish-Dragon &amp; Flying Fire-Dragon Studio</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../CityBlockStudio/Vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #062838;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #eaf9ff;
+      user-select: none;
+    }
+    #viewport { position: fixed; inset: 0; }
+    .hud-top {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+      pointer-events: none; z-index: 10;
+    }
+    .hud-card {
+      pointer-events: auto;
+      background: rgba(6, 22, 34, 0.78);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(90, 232, 220, 0.28);
+      border-radius: 12px;
+      padding: 12px 15px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+    .title-row { display: flex; align-items: center; gap: 10px; margin-bottom: 5px; }
+    .title-row h1 { font-size: 16px; font-weight: 700; letter-spacing: 0.02em; color: #7efce8; }
+    .phase-badge {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.07em;
+      padding: 3px 9px; border-radius: 999px; text-transform: uppercase;
+    }
+    .phase-badge.water { background: rgba(34, 211, 238, 0.22); color: #67f8ff; border: 1px solid rgba(103, 248, 255, 0.45); }
+    .phase-badge.sky   { background: rgba(251, 191, 36, 0.22); color: #ffd66b; border: 1px solid rgba(255, 214, 107, 0.45); }
+    .phase-badge.fire  { background: rgba(255, 82, 24, 0.34); color: #ffad66; border: 1px solid rgba(255, 130, 56, 0.72); }
+    #hud-status { font-size: 11.5px; color: #a7d9e6; margin-bottom: 6px; }
+    #hud-telemetry {
+      display: flex; flex-wrap: wrap; gap: 8px 14px;
+      font-size: 11.5px; color: #d8f4ff;
+    }
+    #hud-telemetry b { color: #7efce8; font-weight: 600; }
+
+    .hud-bottom {
+      position: fixed; bottom: 14px; left: 14px; right: 14px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+      pointer-events: none; z-index: 10;
+    }
+    .btn-bar {
+      pointer-events: auto;
+      display: flex; flex-wrap: wrap; gap: 7px;
+      background: rgba(6, 22, 34, 0.80);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(90, 232, 220, 0.25);
+      border-radius: 12px;
+      padding: 8px 10px;
+    }
+    button {
+      background: rgba(20, 62, 82, 0.65);
+      color: #dcf9ff;
+      border: 1px solid rgba(110, 232, 226, 0.3);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    button:hover { background: rgba(34, 106, 130, 0.85); border-color: rgba(126, 252, 232, 0.65); }
+    button.active {
+      background: linear-gradient(135deg, #14969e, #0d6e8c);
+      color: #ffffff;
+      border-color: #7efce8;
+      box-shadow: 0 0 12px rgba(78, 240, 220, 0.35);
+    }
+    button.fire-btn {
+      background: linear-gradient(135deg, #e04614, #b82208);
+      border-color: #ff9c4a;
+      color: #fff5e6;
+    }
+    button.fire-btn:hover {
+      background: linear-gradient(135deg, #ff5b1f, #d92d0c);
+      box-shadow: 0 0 16px rgba(255, 110, 32, 0.55);
+    }
+  </style>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <div class="hud-top">
+    <div class="hud-card" style="max-width: 680px;">
+      <div class="title-row">
+        <h1>Fish-Dragon &amp; Flying Fire-Dragon Studio</h1>
+        <span id="phase-badge" class="phase-badge water">UNDERWATER GLIDE</span>
+      </div>
+      <div id="hud-status">Loading Dragon.blend assets...</div>
+      <div id="hud-telemetry"></div>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="btn-bar">
+      <button id="btn-mode-underwater" class="active">[1] Underwater Fish-Dragon</button>
+      <button id="btn-mode-sky">[2] Flying Fire-Dragon</button>
+      <button id="btn-mode-amphibious">[3] Amphibious Breach Cycle</button>
+      <button id="btn-fire" class="fire-btn">[F] Breathe Fire on Vehicles!</button>
+      <button id="btn-camera">Camera [C]: Dragon Action Follow</button>
+      <button id="btn-toggle-hair" class="active">Blender Hair (3,000) [H]</button>
+      <button id="btn-toggle-scales" class="active">3D Scales</button>
+      <button id="btn-toggle-wings">Force Wings [W]</button>
+      <button id="btn-pause">Pause [Space]</button>
+    </div>
+  </div>
+
+  <script type="module" src="./DragonApp.js?v=20261210a"></script>
+</body>
+</html>

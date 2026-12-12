@@ -110,10 +110,30 @@ import {
     getOrCreateRock2InstanceOverride,
     hasActiveRock2InstanceOverride,
     compileRock2Stack,
+    evalRock2StackSdf,
     bakeRock2StackQefMesh,
     serializeRock2Document,
     deserializeRock2Document
 } from './Engine/RockCliff/RockFormationStackEngine.js';
+import {
+    ROCK2_SIM_LAYER_CATALOG,
+    ROCK2_SIM_PRESETS,
+    WIND_SHIFT_MODES,
+    ROSE_OFFSETS_DEG,
+    getRock2SimSpec,
+    getRock2SimPreset,
+    createRock2SimLayer,
+    cloneRock2SimLayer,
+    buildRock2SimPresetLayers,
+    summarizeWindSimLayer,
+    describeWindRegime,
+    windCompassFromAzimuth,
+    azimuthForWindFromBearing,
+    windShiftModeValue,
+    effectiveWindAzimuthDeg,
+    windCyclesAtStep,
+    RockWindSimSession
+} from './Engine/RockCliff/RockSimulationStackEngine.js';
 import { RockFormation2Viewport } from './Engine/RockCliff/RockFormation2Viewport.js';
 
 const MASK_PALETTE = ['#58b982', '#5ac8fa', '#a3d977', '#e8c27a', '#f0935b', '#d6a2e8'];
@@ -171,11 +191,22 @@ class TerrainWorldStudioApp
             });
             stepRock2WeatheringSimulation(InitRock2Stack.weatheringSim, 0);
         }
+        const ReqSimPreset = UrlParams.get('simpreset');
+        const ReqSimPanel = UrlParams.get('r2panel');
+        if (ReqSimPreset && ROCK2_SIM_PRESETS.some(p => p.id === ReqSimPreset))
+        {
+            InitRock2Stack.simPresetId = ReqSimPreset;
+            InitRock2Stack.simStack = buildRock2SimPresetLayers(ReqSimPreset);
+        }
+        const InitR2Panel = ReqSimPanel === 'simulation' || ReqSimPreset
+            ? 'simulation'
+            : (ReqWthPreset ? 'weathering' : 'outliner');
+        const InitWindDebugOn = UrlParams.get('winddebug') === '1';
         this.rock2 = {
             stack: InitRock2Stack,
             selectedLayerId: InitRock2Stack.layers[0]?.id || null,
             selectedInstanceIndex: -1,
-            inspectorPanel: ReqWthPreset ? 'weathering' : 'outliner', // 'outliner' (geometry object) | 'weathering' (dedicated weathering & erosion stack)
+            inspectorPanel: InitR2Panel, // 'outliner' | 'weathering' | 'simulation'
             selectedWeatheringLayerId: InitRock2Stack.weatheringStack[0]?.id || null,
             compiled: null,
             qefMesh: null,
@@ -184,7 +215,19 @@ class TerrainWorldStudioApp
             meshResolution: InitRock2Stack.meshResolution || 72,
             _qefTimer: null,
             undoStack: [],
-            redoStack: []
+            redoStack: [],
+            sim: {
+                playing: false,
+                session: null,
+                selectedSimLayerId: InitRock2Stack.simStack?.[0]?.id || null,
+                debug: {
+                    showVectorField: InitWindDebugOn,
+                    showGrainTrails: InitWindDebugOn,
+                    showCompassHud: InitWindDebugOn,
+                    showCurtainGuide: false
+                },
+                lastHudSyncAt: 0
+            }
         };
 
         // ---- Physically based erosion simulation state (solo OR shared-weather group) ----
@@ -1696,6 +1739,18 @@ class TerrainWorldStudioApp
         {
             if (this.workspaceMode === 'rock2')
             {
+                if (this.rock2.inspectorPanel === 'simulation')
+                {
+                    const SLyr = this._getSelectedRock2SimLayer();
+                    if (SLyr && E.target.value.trim())
+                    {
+                        this._pushRock2UndoSnapshot();
+                        SLyr.name = E.target.value.trim();
+                        this.refreshChrome();
+                        this.rebuildInspector();
+                    }
+                    return;
+                }
                 if (this.rock2.inspectorPanel === 'weathering')
                 {
                     const WLyr = this._getSelectedRock2WeatheringLayer();
@@ -1731,6 +1786,20 @@ class TerrainWorldStudioApp
         {
             if (this.workspaceMode === 'rock2')
             {
+                if (this.rock2.inspectorPanel === 'simulation')
+                {
+                    const SLyr = this._getSelectedRock2SimLayer();
+                    if (SLyr)
+                    {
+                        this._pushRock2UndoSnapshot();
+                        SLyr.enabled = E.target.checked;
+                        this._syncRock2WindDebugToViewport();
+                        this._syncRock2ToolbarButtons();
+                        this.refreshChrome();
+                        this.rebuildInspector();
+                    }
+                    return;
+                }
                 if (this.rock2.inspectorPanel === 'weathering')
                 {
                     const WLyr = this._getSelectedRock2WeatheringLayer();
@@ -4539,11 +4608,28 @@ class TerrainWorldStudioApp
             this._setRock2InspectorPanel(NextPanel);
         });
 
+        document.getElementById('rock2-sim-btn')?.addEventListener('click', () =>
+        {
+            const NextPanel = this.rock2.inspectorPanel === 'simulation' ? 'outliner' : 'simulation';
+            this._setRock2InspectorPanel(NextPanel);
+        });
+
+        document.getElementById('rock2-sim-play-btn')?.addEventListener('click', () =>
+        {
+            this._toggleRock2SimPlay();
+        });
+
+        document.getElementById('rock2-wind-debug-btn')?.addEventListener('click', () =>
+        {
+            this._toggleRock2WindDebugAll();
+        });
+
         document.querySelectorAll('#rock2-panel-tabs .rock2-panel-tab').forEach(Btn =>
         {
             Btn.addEventListener('click', () =>
             {
-                const Target = Btn.dataset.r2panel === 'weathering' ? 'weathering' : 'outliner';
+                const Raw = Btn.dataset.r2panel;
+                const Target = (Raw === 'weathering' || Raw === 'simulation') ? Raw : 'outliner';
                 this._setRock2InspectorPanel(Target);
             });
         });
@@ -4719,6 +4805,41 @@ class TerrainWorldStudioApp
         }
         const WthCountEl = document.getElementById('rock2-weathering-count');
         if (WthCountEl) WthCountEl.textContent = String(WthActive > 0 ? WthActive : WthTotal);
+
+        const SimStack = this.rock2?.stack?.simStack || [];
+        const SimActiveLayers = this._getActiveRock2SimLayers();
+        const SimPlaying = !!this.rock2?.sim?.playing;
+        const SimBtn = document.getElementById('rock2-sim-btn');
+        if (SimBtn)
+        {
+            SimBtn.classList.toggle('active', this.rock2?.inspectorPanel === 'simulation' || SimPlaying);
+            SimBtn.textContent = SimActiveLayers.length > 0 ? `Sim Stack (${SimActiveLayers.length})` : 'Sim Stack';
+        }
+        const SimCountEl = document.getElementById('rock2-sim-count');
+        if (SimCountEl) SimCountEl.textContent = String(SimActiveLayers.length > 0 ? SimActiveLayers.length : SimStack.length);
+
+        const SimPlayBtn = document.getElementById('rock2-sim-play-btn');
+        if (SimPlayBtn)
+        {
+            SimPlayBtn.classList.toggle('active', SimPlaying);
+            SimPlayBtn.textContent = SimPlaying ? '⏸ Pause Wind' : '▶ Play Wind';
+        }
+
+        const Dbg = this.rock2?.sim?.debug;
+        const AnyWindDbg = !!(Dbg && (Dbg.showVectorField || Dbg.showGrainTrails || Dbg.showCompassHud || Dbg.showCurtainGuide));
+        const WindDbgBtn = document.getElementById('rock2-wind-debug-btn');
+        if (WindDbgBtn)
+        {
+            WindDbgBtn.classList.toggle('active', AnyWindDbg);
+            WindDbgBtn.textContent = AnyWindDbg ? 'Wind Debug ON' : 'Wind Debug';
+        }
+
+        const LensSel = document.getElementById('rock2-lens-select');
+        if (LensSel && this.rock2View)
+        {
+            LensSel.value = String(this.rock2View.lens ?? 0);
+        }
+
         document.querySelectorAll('#rock2-panel-tabs .rock2-panel-tab').forEach(Tab =>
         {
             Tab.classList.toggle('active', Tab.dataset.r2panel === (this.rock2?.inspectorPanel || 'outliner'));
@@ -4976,6 +5097,11 @@ class TerrainWorldStudioApp
         {
             this.rock2.selectedWeatheringLayerId = WStack[0]?.id || null;
         }
+        const SStack = Restored.simStack || [];
+        if (!SStack.some(S => S.id === this.rock2.sim.selectedSimLayerId))
+        {
+            this.rock2.sim.selectedSimLayerId = SStack[0]?.id || null;
+        }
         if (this.rock2View) this.rock2View.selectedInstanceIndex = this.rock2.selectedInstanceIndex ?? -1;
         this._rebuildRock2StackNow(false);
         this._syncRock2ToolbarButtons();
@@ -4996,11 +5122,391 @@ class TerrainWorldStudioApp
         return WStack.find(W => W.id === this.rock2.selectedWeatheringLayerId) || WStack[0] || null;
     }
 
+    _getSelectedRock2SimLayer()
+    {
+        const SStack = this.rock2?.stack?.simStack || [];
+        return SStack.find(S => S.id === this.rock2.sim?.selectedSimLayerId) || SStack[0] || null;
+    }
+
+    _getActiveRock2SimLayers()
+    {
+        const SStack = this.rock2?.stack?.simStack || [];
+        const HasSolo = SStack.some(S => S.enabled && S.solo);
+        return SStack.filter(S => S.enabled && (!HasSolo || S.solo));
+    }
+
     _setRock2InspectorPanel(Panel = 'outliner')
     {
-        this.rock2.inspectorPanel = Panel === 'weathering' ? 'weathering' : 'outliner';
+        this.rock2.inspectorPanel = (Panel === 'weathering' || Panel === 'simulation') ? Panel : 'outliner';
+        if (this.rock2.inspectorPanel === 'simulation')
+        {
+            this._syncRock2WindDebugToViewport();
+        }
         this._syncRock2ToolbarButtons();
         if (this.workspaceMode === 'rock2') this.rebuildInspector();
+    }
+
+    _invalidateRock2SimSession()
+    {
+        if (!this.rock2?.sim) return;
+        this.rock2.sim.playing = false;
+        this.rock2.sim.session = null;
+        if (this.rock2View)
+        {
+            this.rock2View.clearSimVolume();
+            this._syncRock2WindDebugToViewport();
+        }
+    }
+
+    _ensureRock2SimSession(ForceRebuild = false)
+    {
+        if (!this.rock2?.sim) return null;
+        if (!ForceRebuild && this.rock2.sim.session) return this.rock2.sim.session;
+        if (!this.rock2.compiled) this._rebuildRock2StackNow(false);
+
+        const SelLayer = this._getSelectedRock2SimLayer() || this._getActiveRock2SimLayers()[0];
+        const Seed = SelLayer?.params?.seed ?? 4029;
+        let Session = null;
+        if (this.rock2View)
+        {
+            const Vol = this.rock2View.readbackBaseSdfVolume();
+            Session = new RockWindSimSession({
+                nx: Vol.nx, ny: Vol.ny, nz: Vol.nz,
+                volMin: Vol.volMin, volMax: Vol.volMax,
+                rgba: Vol.rgba,
+                groundY: 0.0,
+                seed: Seed
+            });
+        }
+        else if (this.rock2.compiled)
+        {
+            Session = RockWindSimSession.fromCompiledStack(this.rock2.compiled, evalRock2StackSdf, 56, Seed);
+        }
+        this.rock2.sim.session = Session;
+        this._syncRock2WindDebugToViewport();
+        return Session;
+    }
+
+    _syncRock2WindDebugToViewport()
+    {
+        if (!this.rock2View || !this.rock2?.sim) return;
+        const Dbg = this.rock2.sim.debug;
+        const SelLayer = this._getSelectedRock2SimLayer() || this._getActiveRock2SimLayers()[0];
+        const AnyDbg = Dbg.showVectorField || Dbg.showGrainTrails || Dbg.showCompassHud || Dbg.showCurtainGuide;
+        if (AnyDbg && !this.rock2.sim.session && this.rock2.compiled)
+        {
+            this._ensureRock2SimSession(false);
+        }
+        this.rock2View.setWindDebugState({
+            showVectorField: !!Dbg.showVectorField,
+            showGrainTrails: !!Dbg.showGrainTrails,
+            showCompassHud: !!Dbg.showCompassHud,
+            showCurtainGuide: !!Dbg.showCurtainGuide,
+            simSession: this.rock2.sim.session || null,
+            activeLayerParams: SelLayer?.params || null
+        });
+    }
+
+    _toggleRock2WindDebugAll(ForceState = null)
+    {
+        if (!this.rock2?.sim) return;
+        const Dbg = this.rock2.sim.debug;
+        const CurrentlyOn = Dbg.showVectorField || Dbg.showGrainTrails || Dbg.showCompassHud || Dbg.showCurtainGuide;
+        const Next = ForceState !== null ? !!ForceState : !CurrentlyOn;
+        Dbg.showVectorField = Next;
+        Dbg.showGrainTrails = Next;
+        Dbg.showCompassHud = Next;
+        Dbg.showCurtainGuide = Next;
+        if (Next && !this.rock2.sim.session)
+        {
+            this._ensureRock2SimSession(false);
+        }
+        this._syncRock2WindDebugToViewport();
+        this._syncRock2ToolbarButtons();
+        if (this.workspaceMode === 'rock2' && this.rock2.inspectorPanel === 'simulation')
+        {
+            this.rebuildInspector();
+        }
+    }
+
+    _toggleRock2SimPlay(ForceState = null)
+    {
+        if (!this.rock2?.sim) return;
+        const Stack = this.rock2.stack;
+        if (!Array.isArray(Stack.simStack) || Stack.simStack.length === 0)
+        {
+            Stack.simStack = buildRock2SimPresetLayers('wind_variable_rose');
+            this.rock2.sim.selectedSimLayerId = Stack.simStack[0]?.id || null;
+        }
+        const ActiveLayers = this._getActiveRock2SimLayers();
+        if (ActiveLayers.length === 0 && Stack.simStack.length > 0)
+        {
+            Stack.simStack[0].enabled = true;
+        }
+        const NextPlay = ForceState !== null ? !!ForceState : !this.rock2.sim.playing;
+        if (NextPlay)
+        {
+            if (this.rock2View && this.rock2View.renderMode === 'qef-mesh')
+            {
+                this.rock2View.renderMode = 'raymarch';
+            }
+            this._ensureRock2SimSession(false);
+        }
+        this.rock2.sim.playing = NextPlay;
+        this._syncRock2WindDebugToViewport();
+        this._syncRock2ToolbarButtons();
+        if (this.workspaceMode === 'rock2' && this.rock2.inspectorPanel === 'simulation')
+        {
+            this.rebuildInspector();
+        }
+    }
+
+    _stepRock2SimBatch(ParticleCount = 500, Mode = 'realtime')
+    {
+        const Stack = this.rock2?.stack;
+        if (!Stack) return;
+        if (!Array.isArray(Stack.simStack) || Stack.simStack.length === 0)
+        {
+            Stack.simStack = buildRock2SimPresetLayers('wind_variable_rose');
+            this.rock2.sim.selectedSimLayerId = Stack.simStack[0]?.id || null;
+        }
+        const ActiveLayers = this._getActiveRock2SimLayers();
+        if (ActiveLayers.length === 0) return;
+
+        const Session = this._ensureRock2SimSession(false);
+        if (!Session) return;
+
+        let DirtyLo = Session.nz, DirtyHi = -1;
+        for (const Lyr of ActiveLayers)
+        {
+            if (Lyr.type !== 'wind_erosion') continue;
+            const Res = Session.stepWindParticles(ParticleCount, Lyr.params, { mode: Mode, recordTrails: true });
+            if (Res.dirtyZMin <= Res.dirtyZMax)
+            {
+                if (Res.dirtyZMin < DirtyLo) DirtyLo = Res.dirtyZMin;
+                if (Res.dirtyZMax > DirtyHi) DirtyHi = Res.dirtyZMax;
+            }
+        }
+        if (this.rock2View && DirtyLo <= DirtyHi)
+        {
+            this.rock2View.uploadSimVolume(Session.rgba, DirtyLo, DirtyHi);
+        }
+        this.rock2.qefDirty = true;
+        this._syncRock2WindDebugToViewport();
+        this._syncRock2ToolbarButtons();
+        this._refreshRock2SimLiveReadouts();
+        if (this.workspaceMode === 'rock2' && this.rock2.inspectorPanel === 'simulation')
+        {
+            this.rebuildInspector();
+        }
+    }
+
+    _resetRock2Sim()
+    {
+        if (!this.rock2?.sim) return;
+        this.rock2.sim.playing = false;
+        const SelLayer = this._getSelectedRock2SimLayer();
+        if (this.rock2.sim.session)
+        {
+            this.rock2.sim.session.reset(SelLayer?.params?.seed ?? 4029);
+        }
+        if (this.rock2View)
+        {
+            this.rock2View.clearSimVolume();
+        }
+        this.rock2.qefDirty = true;
+        this._syncRock2WindDebugToViewport();
+        this._syncRock2ToolbarButtons();
+        this._refreshRock2SimLiveReadouts();
+        if (this.workspaceMode === 'rock2' && this.rock2.inspectorPanel === 'simulation')
+        {
+            this.rebuildInspector();
+        }
+    }
+
+    _applyRock2SimPreset(PresetId = 'wind_variable_rose')
+    {
+        const Stack = this.rock2?.stack;
+        if (!Stack) return;
+        this._pushRock2UndoSnapshot();
+        const Preset = getRock2SimPreset(PresetId);
+        Stack.simPresetId = Preset.id;
+        Stack.simStack = buildRock2SimPresetLayers(Preset.id);
+        this.rock2.sim.selectedSimLayerId = Stack.simStack[0]?.id || null;
+        this.rock2.inspectorPanel = 'simulation';
+        this._resetRock2Sim();
+        this._syncRock2WindDebugToViewport();
+        this._syncRock2ToolbarButtons();
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
+    _addRock2SimLayer(LayerType = 'wind_erosion')
+    {
+        const Stack = this.rock2?.stack;
+        if (!Stack) return;
+        this._pushRock2UndoSnapshot();
+        if (!Array.isArray(Stack.simStack)) Stack.simStack = [];
+        const NewLyr = createRock2SimLayer(LayerType);
+        Stack.simStack.push(NewLyr);
+        Stack.simPresetId = 'custom';
+        this.rock2.sim.selectedSimLayerId = NewLyr.id;
+        this.rock2.inspectorPanel = 'simulation';
+        this._syncRock2WindDebugToViewport();
+        this._syncRock2ToolbarButtons();
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
+    _duplicateRock2SimLayer(LayerId)
+    {
+        const Stack = this.rock2?.stack;
+        if (!Stack || !Array.isArray(Stack.simStack)) return;
+        const Idx = Stack.simStack.findIndex(S => S.id === LayerId);
+        if (Idx < 0) return;
+        this._pushRock2UndoSnapshot();
+        const Copy = cloneRock2SimLayer(Stack.simStack[Idx]);
+        Stack.simStack.splice(Idx + 1, 0, Copy);
+        Stack.simPresetId = 'custom';
+        this.rock2.sim.selectedSimLayerId = Copy.id;
+        this._syncRock2WindDebugToViewport();
+        this._syncRock2ToolbarButtons();
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
+    _moveRock2SimLayer(LayerId, Dir)
+    {
+        const Stack = this.rock2?.stack;
+        if (!Stack || !Array.isArray(Stack.simStack)) return;
+        const Idx = Stack.simStack.findIndex(S => S.id === LayerId);
+        const Target = Idx + Dir;
+        if (Idx < 0 || Target < 0 || Target >= Stack.simStack.length) return;
+        this._pushRock2UndoSnapshot();
+        const [Moved] = Stack.simStack.splice(Idx, 1);
+        Stack.simStack.splice(Target, 0, Moved);
+        this._syncRock2WindDebugToViewport();
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
+    _deleteRock2SimLayer(LayerId)
+    {
+        const Stack = this.rock2?.stack;
+        if (!Stack || !Array.isArray(Stack.simStack)) return;
+        const Idx = Stack.simStack.findIndex(S => S.id === LayerId);
+        if (Idx < 0) return;
+        this._pushRock2UndoSnapshot();
+        Stack.simStack.splice(Idx, 1);
+        Stack.simPresetId = Stack.simStack.length ? 'custom' : 'none';
+        if (this.rock2.sim.selectedSimLayerId === LayerId)
+        {
+            this.rock2.sim.selectedSimLayerId = Stack.simStack[Math.max(0, Idx - 1)]?.id || null;
+        }
+        if (Stack.simStack.length === 0) this.rock2.sim.playing = false;
+        this._syncRock2WindDebugToViewport();
+        this._syncRock2ToolbarButtons();
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
+    _stepRock2RealtimeSimFrame(Now)
+    {
+        if (!this.rock2?.sim?.playing) return;
+        const ActiveLayers = this._getActiveRock2SimLayers();
+        if (ActiveLayers.length === 0)
+        {
+            this.rock2.sim.playing = false;
+            this._syncRock2ToolbarButtons();
+            return;
+        }
+        const Session = this._ensureRock2SimSession(false);
+        if (!Session) return;
+
+        let DirtyLo = Session.nz, DirtyHi = -1;
+        for (const Lyr of ActiveLayers)
+        {
+            if (Lyr.type !== 'wind_erosion') continue;
+            const PerFrame = Math.max(20, Math.min(450, Math.round(Lyr.params?.particlesPerFrame ?? 180)));
+            const Res = Session.stepWindParticles(PerFrame, Lyr.params, { mode: 'realtime', recordTrails: true });
+            if (Res.dirtyZMin <= Res.dirtyZMax)
+            {
+                if (Res.dirtyZMin < DirtyLo) DirtyLo = Res.dirtyZMin;
+                if (Res.dirtyZMax > DirtyHi) DirtyHi = Res.dirtyZMax;
+            }
+        }
+        if (this.rock2View && DirtyLo <= DirtyHi)
+        {
+            this.rock2View.uploadSimVolume(Session.rgba, DirtyLo, DirtyHi);
+            this.rock2.qefDirty = true;
+        }
+
+        if (Now - (this.rock2.sim.lastHudSyncAt || 0) >= 120)
+        {
+            this.rock2.sim.lastHudSyncAt = Now;
+            this._refreshRock2SimLiveReadouts();
+        }
+    }
+
+    _refreshRock2SimLiveReadouts()
+    {
+        const Sess = this.rock2?.sim?.session;
+        const St = Sess?.stats;
+        const SelLyr = this._getSelectedRock2SimLayer() || this._getActiveRock2SimLayers()[0];
+        const P = SelLyr?.params || {};
+        const CurAz = (St && St.particlesAttempted > 0)
+            ? St.currentAzimuthDeg
+            : effectiveWindAzimuthDeg({
+                windAzimuth: P.windAzimuth ?? 35,
+                windShiftMode: P.windShiftMode ?? 1,
+                windShiftRange: P.windShiftRange ?? 55,
+                windShiftSectors: P.windShiftSectors ?? 5,
+                windShiftPeriod: P.windShiftPeriod ?? 720,
+                seed: P.seed ?? 4029
+            }, windCyclesAtStep(P, St?.simStep || 0));
+        const Comp = windCompassFromAzimuth(CurAz);
+
+        const KpiGrains = document.getElementById('r2sim-kpi-grains');
+        if (KpiGrains) KpiGrains.textContent = St ? St.particles.toLocaleString() : '0';
+        const KpiGrainsSub = document.getElementById('r2sim-kpi-grains-sub');
+        if (KpiGrainsSub) KpiGrainsSub.textContent = St
+            ? `${St.lastFrameMs.toFixed(1)} ms/f · cyc ${St.currentCycle.toFixed(2)}`
+            : 'Ready (5079e133)';
+
+        const KpiVol = document.getElementById('r2sim-kpi-vol');
+        if (KpiVol) KpiVol.textContent = St ? `${St.erodedVolume.toFixed(3)}` : '0.000';
+        const KpiVolSub = document.getElementById('r2sim-kpi-vol-sub');
+        if (KpiVolSub) KpiVolSub.textContent = St ? `Dep ${St.depositedVolume.toFixed(3)} m³` : 'Cut / Dep m³';
+
+        const KpiWind = document.getElementById('r2sim-kpi-wind');
+        if (KpiWind) KpiWind.textContent = `FROM ${Comp.fromPoint}`;
+        const KpiWindSub = document.getElementById('r2sim-kpi-wind-sub');
+        if (KpiWindSub) KpiWindSub.textContent = `→ ${Comp.towardPoint} (${Math.round(CurAz)}°)`;
+
+        const Readout = document.getElementById('r2sim-wind-readout');
+        if (Readout)
+        {
+            const RegimeTxt = describeWindRegime(P);
+            const EvTxt = St
+                ? `Abrasion: ${St.abrasionEvents.toLocaleString()} · Deposit: ${St.depositionEvents.toLocaleString()} · Max carve: ${(St.maxCarveDepth * 100).toFixed(1)} cm · ${St.modifiedVoxels.toLocaleString()} vox`
+                : 'Press Play Wind or Step +500 to run exact 5079e133 3D saltation.';
+            Readout.innerHTML = `<strong>Blowing FROM ${Comp.fromPoint} (${Math.round(Comp.fromDeg)}°)</strong> → TOWARD ${Comp.towardPoint} (${Math.round(CurAz)}°)<br>${RegimeTxt}<br>${EvTxt}`;
+        }
+
+        const BarEls = document.querySelectorAll('.rock2-wind-sector-fill[data-sec]');
+        if (BarEls.length === 8 && St?.directionSectorShares)
+        {
+            const Shares = St.directionSectorShares;
+            let MaxS = 0.05;
+            for (let i = 0; i < 8; i++) if (Shares[i] > MaxS) MaxS = Shares[i];
+            BarEls.forEach(El =>
+            {
+                const idx = Number(El.dataset.sec) | 0;
+                const pct = Math.max(4, Math.round((Shares[idx] / MaxS) * 100));
+                El.style.height = `${pct}%`;
+                El.title = `${ROSE_OFFSETS_DEG[idx]}°: ${(Shares[idx] * 100).toFixed(1)}% (${St.directionSectorCounts[idx]} grains)`;
+            });
+        }
     }
 
     /**
@@ -5291,6 +5797,9 @@ class TerrainWorldStudioApp
 
     _rebuildRock2StackNow(Reframe = false)
     {
+        // Editing base Outliner or Weathering geometry pauses live simulation so edits stay non-destructive (5079e133 contract)
+        this._invalidateRock2SimSession();
+
         const Compiled = compileRock2Stack(this.rock2.stack);
         this.rock2.compiled = Compiled;
         this.rock2.qefDirty = true;
@@ -5299,6 +5808,7 @@ class TerrainWorldStudioApp
         {
             this.rock2View.setActiveLayer(this._getSelectedRock2Layer());
             this.rock2View.setCompiledStack(Compiled, { reframe: Reframe });
+            this._syncRock2WindDebugToViewport();
             if (this.rock2View.renderMode === 'qef-mesh')
             {
                 this._scheduleRock2QefBake(150);
@@ -5329,7 +5839,10 @@ class TerrainWorldStudioApp
     {
         if (!this.rock2.compiled) this._rebuildRock2StackNow(false);
         const Res = this.rock2.meshResolution || this.rock2.stack.meshResolution || 72;
-        const { mesh, sdfStats } = bakeRock2StackQefMesh(this.rock2.compiled, { resolution: Res });
+        const { mesh, sdfStats } = bakeRock2StackQefMesh(this.rock2.compiled, {
+            resolution: Res,
+            simSession: this.rock2.sim?.session || null
+        });
         this.rock2.qefMesh = mesh;
         this.rock2.qefStats = sdfStats;
         this.rock2.qefDirty = false;
@@ -5412,7 +5925,9 @@ class TerrainWorldStudioApp
         if (InspFootL) InspFootL.textContent = ActiveWthCount > 0
             ? `Pure-SDF · ${ActiveWthCount} Weathering Layer${ActiveWthCount === 1 ? '' : 's'} Active`
             : (ActiveModCount > 0 ? 'Pure-SDF · T⁻¹(p) Rigid Faults' : 'Pure-SDF Rock Outliner + Weathering Stack');
-        if (InspFootR) InspFootR.textContent = this.rock2.inspectorPanel === 'weathering' ? 'Weathering & Erosion Stack' : 'Outliner Geometry Object';
+        if (InspFootR) InspFootR.textContent = this.rock2.inspectorPanel === 'simulation'
+            ? 'Realtime 5079e133 Wind Sim Stack'
+            : (this.rock2.inspectorPanel === 'weathering' ? 'Weathering & Erosion Stack' : 'Outliner Geometry Object');
 
         const ActiveLayerCount = (Compiled ? Compiled.compiledLayers.length : 0) + ActiveModCount;
         const TotalBlocks = Compiled ? Compiled.primitives.length : 0;
@@ -6219,6 +6734,445 @@ class TerrainWorldStudioApp
         Content.appendChild(HistGrp.Group);
     }
 
+    _buildRock2SimulationStackInspector(Content, Stack, IsQef, SavedOpen)
+    {
+        if (!Array.isArray(Stack.simStack)) Stack.simStack = buildRock2SimPresetLayers('wind_variable_rose');
+        const SStack = Stack.simStack;
+        const ActiveLayers = this._getActiveRock2SimLayers();
+        const HasSolo = SStack.some(S => S.enabled && S.solo);
+        const SelS = this._getSelectedRock2SimLayer();
+        const SelIdx = SelS ? SStack.findIndex(S => S.id === SelS.id) : -1;
+        const SelSpec = SelS ? getRock2SimSpec(SelS.type) : null;
+        const Sess = this.rock2.sim.session;
+        const St = Sess?.stats || null;
+        const Dbg = this.rock2.sim.debug;
+        const Playing = !!this.rock2.sim.playing;
+        const P = SelS?.params || {};
+        const CurAz = (St && St.particlesAttempted > 0)
+            ? St.currentAzimuthDeg
+            : effectiveWindAzimuthDeg({
+                windAzimuth: P.windAzimuth ?? 35,
+                windShiftMode: P.windShiftMode ?? 1,
+                windShiftRange: P.windShiftRange ?? 55,
+                windShiftSectors: P.windShiftSectors ?? 5,
+                windShiftPeriod: P.windShiftPeriod ?? 720,
+                seed: P.seed ?? 4029
+            }, windCyclesAtStep(P, St?.simStep || 0));
+        const Comp = windCompassFromAzimuth(CurAz);
+
+        // Sync Inspector Heading
+        const Crumb = document.getElementById('inspector-crumb');
+        const ObjName = document.getElementById('object-name');
+        const ObjType = document.getElementById('object-type');
+        const ObjEn = document.getElementById('object-enabled');
+        const ObjSym = document.getElementById('object-symbol');
+        if (Crumb) Crumb.textContent = SelS
+            ? `Simulation Stack / #${String(SelIdx + 1).padStart(2, '0')} ${SelSpec.shortBadge}`
+            : 'Realtime Simulation Layer Stack';
+        if (ObjName) ObjName.value = SelS ? SelS.name : 'Simulation Layer Stack';
+        if (ObjType) ObjType.textContent = SelS
+            ? `REALTIME 5079e133 SDF SIM · ${Playing ? 'RUNNING' : 'PAUSED'}`
+            : `SEPARATE FROM OUTLINER · ${ActiveLayers.length} ACTIVE`;
+        if (ObjEn) ObjEn.checked = SelS ? !!SelS.enabled : (ActiveLayers.length > 0);
+        if (ObjSym) { ObjSym.innerHTML = ''; ObjSym.appendChild(ConstructGlyph('Layers')); }
+
+        // Top Live KPI Trio (updated smoothly during realtime playback via IDs)
+        const KpiGrainsVal = MakeEl('strong', 'kpi-val', St ? St.particles.toLocaleString() : '0');
+        KpiGrainsVal.id = 'r2sim-kpi-grains';
+        const KpiGrainsSub = MakeEl('span', 'kpi-sub', St ? `${St.lastFrameMs.toFixed(1)} ms/f · cyc ${St.currentCycle.toFixed(2)}` : 'Ready (5079e133)');
+        KpiGrainsSub.id = 'r2sim-kpi-grains-sub';
+
+        const KpiVolVal = MakeEl('strong', 'kpi-val', St ? St.erodedVolume.toFixed(3) : '0.000');
+        KpiVolVal.id = 'r2sim-kpi-vol';
+        const KpiVolSub = MakeEl('span', 'kpi-sub', St ? `Dep ${St.depositedVolume.toFixed(3)} m³` : 'Cut / Dep m³');
+        KpiVolSub.id = 'r2sim-kpi-vol-sub';
+
+        const KpiWindVal = MakeEl('strong', 'kpi-val', `FROM ${Comp.fromPoint}`);
+        KpiWindVal.id = 'r2sim-kpi-wind';
+        const KpiWindSub = MakeEl('span', 'kpi-sub', `→ ${Comp.towardPoint} (${Math.round(CurAz)}°)`);
+        KpiWindSub.id = 'r2sim-kpi-wind-sub';
+
+        const Trio = MakeEl('div', 'kpi-trio', [
+            MakeEl('div', 'kpi-card highlight', [
+                MakeEl('span', 'kpi-label', 'Saltating Grains'),
+                KpiGrainsVal,
+                KpiGrainsSub
+            ]),
+            MakeEl('div', 'kpi-card', [
+                MakeEl('span', 'kpi-label', 'Eroded Vol'),
+                KpiVolVal,
+                KpiVolSub
+            ]),
+            MakeEl('div', 'kpi-card', [
+                MakeEl('span', 'kpi-label', 'Live Wind'),
+                KpiWindVal,
+                KpiWindSub
+            ])
+        ]);
+        Content.appendChild(Trio);
+
+        // 1. Realtime Simulation Transport (Play / Pause / Step / Bake Full Cycle / Reset / QEF Mesh)
+        const TransTitle = 'Realtime 3D SDF Wind Simulation';
+        const TransGrp = MakePropertyGroup(
+            TransTitle,
+            'Sun',
+            Playing ? 'LIVE RUNNING' : (St && St.particles > 0 ? 'ERODED' : 'READY'),
+            SavedOpen(TransTitle, true),
+            'Runs the exact 5079e133 3D SDF saltating-grain wind erosion solver in realtime directly on the 3D rock SDF volume. Editing Outliner geometry auto-pauses cleanly.'
+        );
+        const TransGrid = MakeEl('div', 'rock2-sim-transport-grid');
+        const PlayBtn = MakeEl('button', 'rock2-sim-transport-btn primary' + (Playing ? ' playing' : ''), Playing ? '⏸ Pause Realtime' : '▶ Play Realtime');
+        PlayBtn.type = 'button';
+        PlayBtn.addEventListener('click', () => this._toggleRock2SimPlay());
+
+        const StepBtn = MakeEl('button', 'rock2-sim-transport-btn', 'Step +500 Grains');
+        StepBtn.type = 'button';
+        StepBtn.addEventListener('click', () => this._stepRock2SimBatch(500, 'realtime'));
+
+        const BakeBtn = MakeEl('button', 'rock2-sim-transport-btn', `Bake Cycle (${Math.round(P.bakeParticles ?? 7000).toLocaleString()})`);
+        BakeBtn.type = 'button';
+        BakeBtn.title = 'Run a deterministic full weather-pattern cycle bake using exact 5079e133 erodeSdfWithWind';
+        BakeBtn.addEventListener('click', () =>
+        {
+            this.rock2.sim.playing = false;
+            this._stepRock2SimBatch(Math.round(P.bakeParticles ?? 7000), 'bake');
+        });
+
+        const ResetBtn = MakeEl('button', 'rock2-sim-transport-btn', '↺ Reset Rock');
+        ResetBtn.type = 'button';
+        ResetBtn.title = 'Restore un-eroded base Outliner + Weathering rock SDF';
+        ResetBtn.addEventListener('click', () => this._resetRock2Sim());
+
+        TransGrid.append(PlayBtn, StepBtn, BakeBtn, ResetBtn);
+        TransGrp.Body.appendChild(TransGrid);
+
+        const MeshRow = MakeEl('div', 'studio-btn-row');
+        const MeshErodedBtn = MakeEl('button', 'button', IsQef ? 'Rebake Eroded QEF Mesh' : 'Mesh Eroded Rock (QEF)');
+        MeshErodedBtn.type = 'button';
+        MeshErodedBtn.title = 'Extract a manifold QEF Dual-Contour mesh directly from the live wind-eroded 3D SDF (0 Mesh->SDF)';
+        MeshErodedBtn.addEventListener('click', () =>
+        {
+            this.rock2.sim.playing = false;
+            this._bakeRock2QefMeshNow();
+            if (this.rock2View) this.rock2View.renderMode = 'qef-mesh';
+            this._syncRock2ToolbarButtons();
+            this.rebuildInspector();
+        });
+        const RayBtn = MakeEl('button', 'button', 'Live 60 FPS SDF View');
+        RayBtn.type = 'button';
+        RayBtn.disabled = !IsQef;
+        RayBtn.addEventListener('click', () =>
+        {
+            if (this.rock2View) this.rock2View.renderMode = 'raymarch';
+            this._syncRock2ToolbarButtons();
+            this.rebuildInspector();
+        });
+        MeshRow.append(MeshErodedBtn, RayBtn);
+        TransGrp.Body.appendChild(MeshRow);
+        Content.appendChild(TransGrp.Group);
+
+        // 2. Wind Flow & Erosion Debug Card (exact 5079e133 Wind Flow Debug + 3D Rock Debug Lenses)
+        const DbgTitle = 'Wind Flow & Erosion Debugs';
+        const AnyDbg = Dbg.showVectorField || Dbg.showGrainTrails || Dbg.showCompassHud || Dbg.showCurtainGuide;
+        const DbgGrp = MakePropertyGroup(
+            DbgTitle,
+            'Compass',
+            AnyDbg ? 'DEBUG ON' : 'OFF',
+            SavedOpen(DbgTitle, true),
+            '5079e133 Wind Flow Debug overlays: 3D wind vector field (obstacle wrap, shelter, speed), live saltating grain trajectories (abrade/deposit/wrap/lee wake), compass rose + 8-sector polar histogram, and GPU surface lenses.'
+        );
+
+        const Readout = MakeEl('div', 'rock2-wind-readout');
+        Readout.id = 'r2sim-wind-readout';
+        DbgGrp.Body.appendChild(Readout);
+
+        const CheckGrid = MakeEl('div', 'rock2-wind-check-grid');
+        const MkCheck = (Label, Key, Title) =>
+        {
+            const Lbl = MakeEl('label', 'rock2-wind-check');
+            Lbl.title = Title;
+            const Inp = document.createElement('input');
+            Inp.type = 'checkbox';
+            Inp.checked = !!Dbg[Key];
+            Inp.addEventListener('change', () =>
+            {
+                Dbg[Key] = Inp.checked;
+                this._syncRock2WindDebugToViewport();
+                this._syncRock2ToolbarButtons();
+            });
+            Lbl.append(Inp, document.createTextNode(Label));
+            return Lbl;
+        };
+        CheckGrid.append(
+            MkCheck('3D Wind Vector Field', 'showVectorField', 'Exact 5079e133 wrapped 3D wind arrows colored by speed with animated pulses'),
+            MkCheck('Live Grain Trails', 'showGrainTrails', 'Live 3D saltating grain paths (Coral=Abrade, Gold=Deposit, Mint=Wrap, Blue=Lee Wake)'),
+            MkCheck('Compass & 8-Sector HUD', 'showCompassHud', 'World N/E/S/W compass, prevailing vs live bearing, and 8-sector polar wind rose'),
+            MkCheck('Saltation Curtain Ring', 'showCurtainGuide', 'Horizontal elevation ring showing the basal saltation-curtain undercut zone')
+        );
+        DbgGrp.Body.appendChild(CheckGrid);
+
+        // Quick GPU Surface Debug Lens Switcher
+        const CurLens = this.rock2View ? (this.rock2View.lens ?? 0) : 0;
+        const LensRow = MakeEl('div', 'rock2-wind-lens-row');
+        for (const [LVal, LText, LTip] of [
+            [0, 'Standard Stone', 'Normal shaded stone + subtle wind patina'],
+            [4, 'Δφ Carve/Dep', 'Red/Orange = Abraded rock, Cyan/Gold = Deposited lee sand'],
+            [5, 'Exposure/Shelter', 'Red = Head-on, Amber = Flank shear, Blue = Upwind shelter, Magenta = Curtain']
+        ])
+        {
+            const B = MakeEl('button', 'rock2-wind-from-btn' + (CurLens === LVal ? ' active' : ''), LText);
+            B.type = 'button';
+            B.title = LTip;
+            B.addEventListener('click', () =>
+            {
+                if (this.rock2View)
+                {
+                    this.rock2View.lens = LVal;
+                    if (this.rock2View.renderMode === 'qef-mesh') this.rock2View.renderMode = 'raymarch';
+                }
+                this._syncRock2ToolbarButtons();
+                this.rebuildInspector();
+            });
+            LensRow.appendChild(B);
+        }
+        DbgGrp.Body.appendChild(LensRow);
+
+        // One-click meteorological "Wind FROM <compass>" buttons (exact 5079e133 layer-stack-ui.js)
+        const FromGrid = MakeEl('div', 'rock2-wind-from-grid');
+        for (const [Bearing, Label] of [
+            [0, 'From N'], [45, 'From NE'], [90, 'From E'], [135, 'From SE'],
+            [180, 'From S'], [225, 'From SW'], [270, 'From W'], [315, 'From NW']
+        ])
+        {
+            const TargetAz = azimuthForWindFromBearing(Bearing);
+            const Active = SelS && TargetAz === Math.round(SelS.params.windAzimuth ?? NaN);
+            const Btn = MakeEl('button', 'rock2-wind-from-btn' + (Active ? ' active' : ''), Label);
+            Btn.type = 'button';
+            Btn.title = `Set Prevailing Wind Direction so wind blows ${Label} (azimuth ${TargetAz}°)`;
+            Btn.addEventListener('click', () =>
+            {
+                if (!SelS) return;
+                this._pushRock2UndoSnapshot();
+                SelS.params.windAzimuth = TargetAz;
+                this._syncRock2WindDebugToViewport();
+                this._refreshRock2SimLiveReadouts();
+                this.rebuildInspector();
+            });
+            FromGrid.appendChild(Btn);
+        }
+        DbgGrp.Body.appendChild(FromGrid);
+
+        // Speed Color Legend + Live 8-Sector Distribution Histogram
+        DbgGrp.Body.appendChild(MakeEl('div', 'rock2-wind-legend-bar'));
+        DbgGrp.Body.appendChild(MakeEl('div', 'rock2-wind-legend-labels', [
+            MakeEl('span', '', 'Sheltered · slow'),
+            MakeEl('span', '', 'Fast · erosive')
+        ]));
+
+        const SectorBars = MakeEl('div', 'rock2-wind-sector-bars');
+        const Shares = St?.directionSectorShares || new Array(8).fill(0);
+        let MaxS = 0.05;
+        for (let i = 0; i < 8; i++) if (Shares[i] > MaxS) MaxS = Shares[i];
+        for (let i = 0; i < 8; i++)
+        {
+            const Col = MakeEl('div', 'rock2-wind-sector-col');
+            const Fill = MakeEl('div', 'rock2-wind-sector-fill' + (i === 4 ? ' prevailing' : ''));
+            Fill.dataset.sec = String(i);
+            const Pct = Math.max(4, Math.round((Shares[i] / MaxS) * 100));
+            Fill.style.height = `${Pct}%`;
+            const Off = ROSE_OFFSETS_DEG[i];
+            const Lbl = MakeEl('span', 'rock2-wind-sector-lbl', Off === 0 ? '0°' : `${Off > 0 ? '+' : ''}${Off}`);
+            Col.append(Fill, Lbl);
+            SectorBars.appendChild(Col);
+        }
+        DbgGrp.Body.appendChild(SectorBars);
+        Content.appendChild(DbgGrp.Group);
+
+        // 3. Wind Erosion Regime Presets
+        const PresTitle = '5079e133 Wind Simulation Presets';
+        const PresGrp = MakePropertyGroup(
+            PresTitle,
+            'Mountain',
+            (Stack.simPresetId || 'custom').toUpperCase(),
+            SavedOpen(PresTitle, false),
+            '1-click 5079e133 wind regime recipes (Variable Wind Rose, Prevailing Sandblast, Weather Fronts Yardang, Full 360° Wind Rose).'
+        );
+        const PresGrid = MakeEl('div', 'rock2-wth-preset-grid');
+        for (const Preset of ROCK2_SIM_PRESETS)
+        {
+            const Btn = MakeEl('button', 'rock2-wth-preset-btn' + (Stack.simPresetId === Preset.id ? ' active' : ''));
+            Btn.type = 'button';
+            Btn.title = Preset.subtitle;
+            Btn.append(
+                MakeEl('strong', '', Preset.name),
+                MakeEl('span', '', Preset.shortBadge)
+            );
+            Btn.addEventListener('click', () => this._applyRock2SimPreset(Preset.id));
+            PresGrid.appendChild(Btn);
+        }
+        PresGrp.Body.appendChild(PresGrid);
+        Content.appendChild(PresGrp.Group);
+
+        // 4. Ordered Simulation Layer Stack (#01 -> Top)
+        const StackTitle = 'Simulation Layer Stack';
+        const StackGrp = MakePropertyGroup(
+            StackTitle,
+            'Layers',
+            HasSolo ? 'SOLO ACTIVE' : `${SStack.length} LAYER${SStack.length === 1 ? '' : 'S'}`,
+            SavedOpen(StackTitle, true),
+            'Composable realtime simulation layers (modeled after 5079e133). Stack multiple wind regimes or toggle solo/mute without touching Outliner geometry.'
+        );
+        const ListEl = MakeEl('div', 'rock2-wth-stack-list');
+        if (SStack.length === 0)
+        {
+            ListEl.appendChild(MakeEl('div', 'rock2-wth-empty', 'No simulation layers yet — click + Wind Erosion (5079e133) below or pick a preset above.'));
+        }
+        else
+        {
+            for (let I = 0; I < SStack.length; I++)
+            {
+                const SL = SStack[I];
+                const SSpec = getRock2SimSpec(SL.type);
+                const IsSel = SelS && SL.id === SelS.id;
+                const IsMuted = !SL.enabled || (HasSolo && !SL.solo);
+
+                const Card = MakeEl('div', 'rock2-wth-card rock2-sim-card' + (IsSel ? ' selected' : '') + (IsMuted ? ' muted' : ''));
+                Card.addEventListener('click', () =>
+                {
+                    this.rock2.sim.selectedSimLayerId = SL.id;
+                    this._syncRock2WindDebugToViewport();
+                    this._syncRock2ToolbarButtons();
+                    this.rebuildInspector();
+                });
+
+                const IdxBadge = MakeEl('span', 'rock2-layer-idx', `#${String(I + 1).padStart(2, '0')}`);
+                const Dot = MakeEl('span', 'rock2-tone-dot');
+                Dot.style.background = SSpec.accent;
+                const NameEl = MakeEl('span', 'rock2-layer-name', SL.name);
+                const TopRow = MakeEl('div', 'rock2-layer-top', [IdxBadge, Dot, NameEl]);
+
+                const TypePill = MakeEl('span', 'rock2-op-pill op-modifier', SSpec.shortBadge);
+                const SumTag = MakeEl('span', 'rock2-node-tag', summarizeWindSimLayer(SL));
+
+                const MkMini = (Txt, Cls, Title, Disabled, OnClick) =>
+                {
+                    const B = MakeEl('button', 'rock2-mini-btn ' + Cls, Txt);
+                    B.type = 'button';
+                    B.title = Title;
+                    B.disabled = !!Disabled;
+                    B.addEventListener('click', E => { E.stopPropagation(); OnClick(); });
+                    return B;
+                };
+
+                const ActRow = MakeEl('div', 'rock2-layer-actions', [
+                    MkMini(SL.enabled ? '●' : '○', SL.enabled ? 'eye-on' : '', 'Toggle Simulation Layer ON/OFF', false, () =>
+                    {
+                        this._pushRock2UndoSnapshot();
+                        SL.enabled = !SL.enabled;
+                        this._syncRock2WindDebugToViewport();
+                        this._syncRock2ToolbarButtons();
+                        this.rebuildInspector();
+                    }),
+                    MkMini('S', SL.solo ? 'solo-on' : '', 'Solo Simulation Layer', false, () =>
+                    {
+                        this._pushRock2UndoSnapshot();
+                        SL.solo = !SL.solo;
+                        this._syncRock2WindDebugToViewport();
+                        this._syncRock2ToolbarButtons();
+                        this.rebuildInspector();
+                    }),
+                    MkMini('↑', '', 'Move Earlier', I === 0, () => this._moveRock2SimLayer(SL.id, -1)),
+                    MkMini('↓', '', 'Move Later', I === SStack.length - 1, () => this._moveRock2SimLayer(SL.id, 1)),
+                    MkMini('⧉', '', 'Duplicate Layer', false, () => this._duplicateRock2SimLayer(SL.id)),
+                    MkMini('×', '', 'Remove Layer', false, () => this._deleteRock2SimLayer(SL.id))
+                ]);
+
+                const BotRow = MakeEl('div', 'rock2-layer-bottom', [
+                    MakeEl('div', 'rock2-layer-meta', [TypePill, SumTag]),
+                    ActRow
+                ]);
+                Card.append(TopRow, BotRow);
+                ListEl.appendChild(Card);
+            }
+        }
+        StackGrp.Body.appendChild(ListEl);
+
+        const AddGrid = MakeEl('div', 'rock2-wth-add-grid');
+        for (const Cat of ROCK2_SIM_LAYER_CATALOG)
+        {
+            const AddBtn = MakeEl('button', 'rock2-wth-add-btn');
+            AddBtn.type = 'button';
+            AddBtn.title = Cat.desc;
+            const Dot = MakeEl('span', 'rock2-wth-add-dot');
+            Dot.style.background = Cat.accent;
+            AddBtn.append(Dot, MakeEl('span', '', `+ ${Cat.name}`));
+            AddBtn.addEventListener('click', () => this._addRock2SimLayer(Cat.type));
+            AddGrid.appendChild(AddBtn);
+        }
+        StackGrp.Body.appendChild(AddGrid);
+        Content.appendChild(StackGrp.Group);
+
+        // 5. Selected Simulation Layer Exact 5079e133 Controls
+        if (SelS && SelSpec)
+        {
+            const PTitle = `#${String(SelIdx + 1).padStart(2, '0')} · ${SelSpec.name}`;
+            const PGrp = MakePropertyGroup(
+                PTitle,
+                'Sliders',
+                SelSpec.shortBadge,
+                SavedOpen(PTitle, true),
+                SelSpec.desc
+            );
+
+            // Direction Over Time select (exact 5079e133 WIND_SHIFT_MODES)
+            const ModeOpts = WIND_SHIFT_MODES.map(m => [m.label, String(m.value)]);
+            const CurModeStr = String(windShiftModeValue(SelS.params.windShiftMode, 'variable'));
+            PGrp.Body.appendChild(MakeSelectRow('Direction Over Time', ModeOpts, CurModeStr, Val =>
+            {
+                this._pushRock2UndoSnapshot();
+                SelS.params.windShiftMode = Number(Val) | 0;
+                Stack.simPresetId = 'custom';
+                this._syncRock2WindDebugToViewport();
+                this._refreshRock2SimLiveReadouts();
+                this.rebuildInspector();
+            }));
+
+            for (const Ctrl of SelSpec.controls)
+            {
+                const CurV = SelS.params[Ctrl.key] ?? SelSpec.defaults[Ctrl.key] ?? 0;
+                PGrp.Body.appendChild(MakeSliderPillRow(
+                    Ctrl.label, Ctrl.min, Ctrl.max, Ctrl.step, CurV, Ctrl.decimals, Ctrl.unit,
+                    V =>
+                    {
+                        SelS.params[Ctrl.key] = Ctrl.decimals === 0 ? Math.round(V) : V;
+                        Stack.simPresetId = 'custom';
+                        this._syncRock2WindDebugToViewport();
+                        this._refreshRock2SimLiveReadouts();
+                    },
+                    () =>
+                    {
+                        this._pushRock2UndoSnapshot();
+                    }
+                ));
+            }
+
+            PGrp.Body.appendChild(MakeSliderPillRow(
+                'Simulation Seed', 1, 9999, 1, SelS.params.seed ?? 4029, 0, '#',
+                V =>
+                {
+                    SelS.params.seed = Math.round(V);
+                    this._syncRock2WindDebugToViewport();
+                },
+                () => this._pushRock2UndoSnapshot()
+            ));
+
+            Content.appendChild(PGrp.Group);
+        }
+
+        // Populate live readout text immediately
+        this._refreshRock2SimLiveReadouts();
+    }
+
     _buildRock2WeatheringStackInspector(Content, Stack, IsQef, SavedOpen, OnLive, OnCommit)
     {
         if (!Array.isArray(Stack.weatheringStack)) Stack.weatheringStack = [];
@@ -6570,6 +7524,13 @@ class TerrainWorldStudioApp
         };
 
         this._syncRock2ToolbarButtons();
+
+        // Dispatch cleanly to the dedicated Realtime Simulation Layer Stack panel when active!
+        if (this.rock2.inspectorPanel === 'simulation')
+        {
+            this._buildRock2SimulationStackInspector(Content, Stack, IsQef, SavedOpen);
+            return;
+        }
 
         // Dispatch cleanly to the dedicated Weathering & Erosion Layer Stack panel when active!
         if (this.rock2.inspectorPanel === 'weathering')
@@ -7756,6 +8717,7 @@ class TerrainWorldStudioApp
 
             if (this.workspaceMode === 'rock2')
             {
+                this._stepRock2RealtimeSimFrame(Now);
                 this.rock2View?.render();
             }
             else if (this.workspaceMode === 'fracture')
@@ -7780,12 +8742,21 @@ class TerrainWorldStudioApp
                     const IsQef = this.rock2View?.renderMode === 'qef-mesh';
                     const S = this.rock2?.qefStats;
                     const C = this.rock2?.compiled;
-                    if (EnginePill) EnginePill.textContent = IsQef ? `ROCK 2.0 QEF · ${Fps} FPS` : `ROCK 2.0 SDF · ${Fps} FPS`;
+                    const SimSt = this.rock2?.sim?.session?.stats;
+                    const SimRun = !!this.rock2?.sim?.playing;
+                    if (EnginePill)
+                    {
+                        EnginePill.textContent = SimRun
+                            ? `ROCK 2.0 WIND SIM · ${Fps} FPS`
+                            : (IsQef ? `ROCK 2.0 QEF · ${Fps} FPS` : `ROCK 2.0 SDF · ${Fps} FPS`);
+                    }
                     if (StatMesh)
                     {
                         StatMesh.textContent = (IsQef && S)
-                            ? `QEF Triangles: ${S.triangles.toLocaleString()} · Vertices: ${S.vertices.toLocaleString()} · Plain SDF Stack`
-                            : `Plain SDF Layer Stack · ${C?.compiledLayers?.length || 0} Layers · ${C?.primitives?.length || 0} Primitives · 0 Noise`;
+                            ? `QEF Triangles: ${S.triangles.toLocaleString()} · Vertices: ${S.vertices.toLocaleString()} · Pure SDF`
+                            : (SimSt && SimSt.particles > 0)
+                                ? `5079e133 Wind Sim · ${SimSt.particles.toLocaleString()} grains · Eroded ${SimSt.erodedVolume.toFixed(3)} m³ · Dep ${SimSt.depositedVolume.toFixed(3)} m³`
+                                : `Plain SDF Layer Stack · ${C?.compiledLayers?.length || 0} Layers · ${C?.primitives?.length || 0} Primitives`;
                     }
                 }
                 else if (this.workspaceMode === 'fracture')

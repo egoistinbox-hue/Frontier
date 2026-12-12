@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Giant Stag Beetle Boss Studio — Forest Canyon</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../CityBlockStudio/Vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #b8cde0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #f4f6f8;
+      user-select: none;
+    }
+    #viewport { position: fixed; inset: 0; }
+    .hud-top {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; align-items: flex-start; justify-content: space-between;
+      pointer-events: none; z-index: 10;
+    }
+    .hud-card {
+      pointer-events: auto;
+      background: rgba(24, 18, 15, 0.86);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(220, 152, 92, 0.36);
+      border-radius: 10px;
+      padding: 12px 15px;
+      max-width: 820px;
+    }
+    .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
+    .title-row h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.03em; color: #fff6ec; }
+    .badge {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+      padding: 3px 9px; border-radius: 6px;
+      background: rgba(210, 96, 38, 0.32); color: #ffcf8c;
+      border: 1px solid rgba(240, 146, 72, 0.55);
+    }
+    #controls-hint {
+      font-size: 12px; font-weight: 600; color: #ffdfa8;
+      background: rgba(94, 46, 20, 0.45);
+      border: 1px solid rgba(235, 165, 90, 0.28);
+      border-radius: 6px;
+      padding: 5px 9px;
+      margin-bottom: 6px;
+    }
+    #hud-telemetry { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11.5px; color: #eceae6; }
+    #hud-telemetry b { color: #f6b672; }
+
+    .hud-bottom {
+      position: fixed; bottom: 14px; left: 14px; right: 14px;
+      display: flex; justify-content: center;
+      pointer-events: none; z-index: 10;
+    }
+    .btn-bar {
+      pointer-events: auto;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 7px;
+      background: rgba(24, 18, 15, 0.90);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(220, 152, 92, 0.28);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    button {
+      background: rgba(74, 54, 42, 0.88);
+      color: #faf4ee;
+      border: 1px solid rgba(224, 168, 118, 0.32);
+      border-radius: 7px;
+      padding: 7px 11px;
+      font-size: 12px; font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    button:hover { background: rgba(112, 76, 52, 0.95); border-color: #ffd8b0; }
+    button.active { background: #b8561e; border-color: #ffd49c; box-shadow: 0 0 10px rgba(255, 160, 75, 0.35); }
+  </style>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <div class="hud-top">
+    <div class="hud-card">
+      <div class="title-row">
+        <h1>GIANT STAG BEETLE BOSS STUDIO — FOREST CANYON</h1>
+        <span id="state-badge" class="badge">PROWL STALK</span>
+      </div>
+      <div id="controls-hint">AUTO-DEMO ACTIVE: Press [M] to Drive Buggy yourself (WASD + Space Boost)!</div>
+      <div id="hud-telemetry"></div>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="btn-bar">
+      <button id="btn-drive">Drive Buggy [M] (Auto)</button>
+      <button id="btn-cam">Cam: Boss Action [C]</button>
+      <button id="btn-charge">Charge [1]</button>
+      <button id="btn-flip">Clamp &amp; Flip [2]</button>
+      <button id="btn-leap">Elytra Buzz Leap [3]</button>
+      <button id="btn-stun">Boulder Stun [4]</button>
+      <button id="btn-reset">Reset Car [R]</button>
+      <button id="btn-pause">Pause</button>
+    </div>
+  </div>
+
+  <script type="module" src="./StagBeetleApp.js?v=20261210a"></script>
+</body>
+</html>

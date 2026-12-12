@@ -29,6 +29,16 @@ import {
     rock2FaultNormalToStrikeDip
 } from './RockFormationStackEngine.js';
 
+import {
+    ROSE_OFFSETS_DEG,
+    windSpeedColor,
+    windCompassFromAzimuth,
+    effectiveWindAzimuthDeg,
+    windCyclesAtStep,
+    describeWindRegime,
+    buildRockWindDebugField3D
+} from './RockSimulationStackEngine.js';
+
 const FULLSCREEN_VS = `#version 300 es
 precision highp float;
 out vec2 vNdc;
@@ -1481,8 +1491,12 @@ in vec2 vNdc;
 out vec4 outColor;
 
 uniform sampler3D uSdfVol;
+uniform sampler3D uBaseSdfVol;
 uniform sampler3D uBoolVol;
 uniform int uShowBoolGhosts;
+uniform int uHasSimOverlay;
+uniform vec4 uWindDebugA; // (dirX, dirZ, streamlining, curtainHeight)
+uniform vec4 uWindDebugB; // (surfaceMinY, surfaceHeight, voxelSize, showCurtainBand)
 uniform vec3 uVolMin;
 uniform vec3 uVolMax;
 
@@ -1632,6 +1646,61 @@ void main() {
             col = vec3(ao);
         } else if (uLens == 3) {
             col = n * 0.5 + 0.5;
+        } else if (uLens == 4) {
+            // Lens 4: Wind Erosion Delta (dPhi = phi_now - phi_base) Carve / Deposit Heatmap
+            vec3 uv = (p - uVolMin) / max(uVolMax - uVolMin, vec3(1e-4));
+            float dBase = texture(uBaseSdfVol, clamp(uv, vec3(0.002), vec3(0.998))).r;
+            float dPhi = (uHasSimOverlay == 1) ? (s.x - dBase) : 0.0;
+            float scaleRef = max(uWindDebugB.z * 2.2, 0.012);
+            float ndl = max(0.0, dot(n, uSunDir));
+            float shade = 0.28 + 0.55 * ao + 0.42 * ndl * shadow;
+            vec3 neutral = vec3(0.20, 0.23, 0.28) * shade;
+            if (dPhi > 0.001) {
+                float t = clamp(dPhi / scaleRef, 0.0, 1.0);
+                vec3 carveCol = mix(vec3(0.95, 0.48, 0.14), vec3(1.0, 0.16, 0.10), smoothstep(0.0, 0.65, t));
+                carveCol = mix(carveCol, vec3(1.0, 0.94, 0.42), smoothstep(0.65, 1.0, t));
+                col = mix(neutral, carveCol * (0.65 + 0.45 * shade), smoothstep(0.02, 0.25, t));
+            } else if (dPhi < -0.001) {
+                float t = clamp(-dPhi / scaleRef, 0.0, 1.0);
+                vec3 depCol = mix(vec3(0.18, 0.78, 0.86), vec3(0.98, 0.80, 0.28), smoothstep(0.15, 0.85, t));
+                col = mix(neutral, depCol * (0.65 + 0.45 * shade), smoothstep(0.02, 0.25, t));
+            } else {
+                col = neutral;
+            }
+        } else if (uLens == 5) {
+            // Lens 5: Exact 5079e133 Wind Exposure, 3-Distance Upwind Shelter & Basal Saltation Curtain
+            vec2 wDir = normalize(uWindDebugA.xy + vec2(1e-6, 0.0));
+            float streamlining = uWindDebugA.z;
+            float curtainH = max(0.03, uWindDebugA.w);
+            float hStep = max(uWindDebugB.z, voxelSize);
+
+            float windDotN = n.x * wDir.x + n.z * wDir.y;
+            float headOn = clamp(-windDotN, 0.0, 1.0);
+            float tangential = sqrt(max(0.0, 1.0 - windDotN * windDotN));
+            float steepness = sqrt(max(0.0, 1.0 - n.y * n.y));
+            float exposure = pow(headOn, 1.3) + streamlining * 0.55 * tangential * (0.25 + 0.75 * steepness);
+
+            float shelter = 0.0;
+            shelter = max(shelter, 1.0 - smoothstep(-0.5 * hStep, 1.6 * hStep, evalD(p - vec3(wDir.x, 0.0, wDir.y) * (2.0 * hStep))));
+            shelter = max(shelter, 1.0 - smoothstep(-0.5 * hStep, 1.6 * hStep, evalD(p - vec3(wDir.x, 0.0, wDir.y) * (5.0 * hStep))));
+            shelter = max(shelter, 1.0 - smoothstep(-0.5 * hStep, 1.6 * hStep, evalD(p - vec3(wDir.x, 0.0, wDir.y) * (9.0 * hStep))));
+
+            float leeMask = smoothstep(0.24, 0.50, shelter) + smoothstep(0.10, 0.38, windDotN);
+            leeMask = clamp(leeMask, 0.0, 1.0);
+
+            float heightN = clamp((p.y - uWindDebugB.x) / max(uWindDebugB.y, 0.1), 0.0, 1.0);
+            float curtainZone = 1.0 - smoothstep(curtainH - 0.03, curtainH + 0.03, heightN);
+            float curtainLine = 1.0 - smoothstep(0.0, 0.018, abs(heightN - curtainH));
+
+            vec3 expCol = mix(vec3(0.24, 0.72, 0.65), vec3(0.98, 0.76, 0.24), smoothstep(0.15, 0.75, tangential * steepness));
+            expCol = mix(expCol, vec3(1.0, 0.30, 0.22), smoothstep(0.12, 0.85, headOn));
+            vec3 dbgCol = mix(expCol, vec3(0.16, 0.36, 0.88), leeMask * 0.85);
+            dbgCol = mix(dbgCol, vec3(0.92, 0.34, 0.88), curtainZone * 0.22);
+            dbgCol = mix(dbgCol, vec3(1.0, 0.92, 0.35), curtainLine * 0.85);
+
+            float ndl = max(0.0, dot(n, uSunDir));
+            float shade = 0.42 + 0.35 * ao + 0.40 * ndl * shadow;
+            col = dbgCol * shade * (0.72 + 0.28 * clamp(exposure, 0.0, 1.2));
         } else {
             vec3 baseAlbedo = (uLens == 1) ? vec3(0.60, 0.58, 0.54) : s.yzw;
             baseAlbedo = mix(baseAlbedo, baseAlbedo * 1.14 + vec3(0.03), edgeWear * 0.45);
@@ -1929,6 +1998,18 @@ export class RockFormation2Viewport
         this.volMin = new Float32Array([-4, 0, -4]);
         this.volMax = new Float32Array([4, 6, 4]);
         this.numLayers = 0;
+        this.simActive = false;
+        this.windDebug = {
+            showVectorField: false,
+            showGrainTrails: false,
+            showCompassHud: false,
+            showCurtainGuide: false,
+            simSession: null,
+            activeLayerParams: null,
+            fieldCache: null,
+            fieldCacheKey: '',
+            fieldBuiltAt: 0
+        };
 
         this.meshIndexCount = 0;
         this.wireIndexCount = 0;
@@ -2031,8 +2112,10 @@ export class RockFormation2Viewport
         this.sdfVolTexB = this._create3DVolumeTex(this.volRes);
         this.sdfVolScratchA = this._create3DVolumeTex(this.volRes);
         this.sdfVolScratchB = this._create3DVolumeTex(this.volRes);
+        this.simVolTex = this._create3DVolumeTex(this.volRes);
         this.boolVolTex = this._create3DVolumeTex(this.volRes);
         this.sdfVolTex = this.sdfVolTexA;
+        this.baseSdfVolTex = this.sdfVolTexA;
         this._gpuPasses = [];
 
         this.bakeFbo = gl.createFramebuffer();
@@ -2383,6 +2466,10 @@ export class RockFormation2Viewport
             this.sdfVolTex = wSrc;
         }
 
+        this.baseSdfVolTex = this.sdfVolTex;
+        this.simActive = false;
+        this.windDebug.fieldCache = null;
+
         gl.activeTexture(gl.TEXTURE3);
         gl.bindTexture(gl.TEXTURE_3D, null);
         gl.activeTexture(gl.TEXTURE2);
@@ -2404,8 +2491,13 @@ export class RockFormation2Viewport
             this.volRes = res;
             gl.deleteTexture(this.sdfVolTexA);
             this.sdfVolTexA = this._create3DVolumeTex(res);
+            if (this.simVolTex) gl.deleteTexture(this.simVolTex);
+            this.simVolTex = this._create3DVolumeTex(res);
         }
         this.sdfVolTex = this.sdfVolTexA;
+        this.baseSdfVolTex = this.sdfVolTexA;
+        this.simActive = false;
+        this.windDebug.fieldCache = null;
 
         const buf = new Float32Array(res * res * res * 4);
         const col = { r: 0.58, g: 0.57, b: 0.55 };
@@ -5766,7 +5858,45 @@ export class RockFormation2Viewport
             gl.activeTexture(gl.TEXTURE1);
             gl.bindTexture(gl.TEXTURE_3D, this.boolVolTex);
             gl.uniform1i(gl.getUniformLocation(this.rayProg, 'uBoolVol'), 1);
+            gl.activeTexture(gl.TEXTURE2);
+            gl.bindTexture(gl.TEXTURE_3D, this.baseSdfVolTex || this.sdfVolTex);
+            gl.uniform1i(gl.getUniformLocation(this.rayProg, 'uBaseSdfVol'), 2);
             gl.uniform1i(gl.getUniformLocation(this.rayProg, 'uShowBoolGhosts'), (this.showBooleanGhosts && this.hasBooleanLayers) ? 1 : 0);
+            gl.uniform1i(gl.getUniformLocation(this.rayProg, 'uHasSimOverlay'), this.simActive ? 1 : 0);
+
+            const wp = this.windDebug?.activeLayerParams || {};
+            const sess = this.windDebug?.simSession || null;
+            const simStep = sess?.stats?.simStep || 0;
+            const azDeg = (sess?.stats?.particlesAttempted > 0)
+                ? sess.stats.currentAzimuthDeg
+                : effectiveWindAzimuthDeg({
+                    windAzimuth: wp.windAzimuth ?? 35,
+                    windShiftMode: wp.windShiftMode ?? 'variable',
+                    windShiftRange: wp.windShiftRange ?? 55,
+                    windShiftSectors: wp.windShiftSectors ?? 5,
+                    windShiftPeriod: wp.windShiftPeriod ?? 720,
+                    seed: wp.seed ?? 4029
+                }, windCyclesAtStep(wp, simStep));
+            const azRad = azDeg * DEG2RAD;
+            const sMinY = sess?.surfaceMinY ?? this.volMin[1];
+            const sHeight = sess?.surfaceHeight ?? Math.max(0.5, this.volMax[1] - this.volMin[1]);
+            const vStep = sess?.h ?? (Math.cbrt(
+                Math.max(1e-4, this.volMax[0] - this.volMin[0]) *
+                Math.max(1e-4, this.volMax[1] - this.volMin[1]) *
+                Math.max(1e-4, this.volMax[2] - this.volMin[2])
+            ) / Math.max(1, this.volRes));
+            gl.uniform4f(
+                gl.getUniformLocation(this.rayProg, 'uWindDebugA'),
+                Math.cos(azRad), Math.sin(azRad),
+                clamp(wp.windStreamlining ?? 0.65, 0, 1),
+                clamp(wp.windCurtainHeight ?? 0.42, 0.03, 1)
+            );
+            gl.uniform4f(
+                gl.getUniformLocation(this.rayProg, 'uWindDebugB'),
+                sMinY, sHeight, vStep,
+                this.windDebug?.showCurtainGuide ? 1.0 : 0.0
+            );
+
             gl.uniform3fv(gl.getUniformLocation(this.rayProg, 'uVolMin'), this.volMin);
             gl.uniform3fv(gl.getUniformLocation(this.rayProg, 'uVolMax'), this.volMax);
             gl.uniform3fv(gl.getUniformLocation(this.rayProg, 'uCamPos'), camPos);
@@ -5784,6 +5914,483 @@ export class RockFormation2Viewport
         }
 
         this._renderGizmoOverlay(cam);
+        this._renderWindDebugOverlay(cam);
+    }
+
+    /**
+     * Read back the current GPU-baked base 3D SDF RGBA volume (`this.baseSdfVolTex`) into a Float32Array
+     * so realtime 5079e133 wind simulation starts from the exact current Outliner + Weathering rock!
+     */
+    readbackBaseSdfVolume()
+    {
+        const gl = this.gl;
+        const res = this.volRes;
+        const total = res * res * res * 4;
+        const rgba = new Float32Array(total);
+        const sliceFloats = res * res * 4;
+
+        if (gl && this.gpuVolBakeSupported && this.baseSdfVolTex)
+        {
+            const sliceBuf = new Float32Array(sliceFloats);
+            let ok = true;
+            gl.bindFramebuffer(gl.FRAMEBUFFER, this.bakeFbo);
+            gl.getError(); // clear stale error
+            for (let z = 0; z < res; z++)
+            {
+                gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.baseSdfVolTex, 0, z);
+                if (z === 0 && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
+                {
+                    ok = false;
+                    break;
+                }
+                gl.readPixels(0, 0, res, res, gl.RGBA, gl.FLOAT, sliceBuf);
+                if (z === 0 && gl.getError() !== gl.NO_ERROR)
+                {
+                    ok = false;
+                    break;
+                }
+                rgba.set(sliceBuf, z * sliceFloats);
+            }
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            if (ok)
+            {
+                // Quick sanity check for finite values
+                let finiteOk = Number.isFinite(rgba[0]) && Number.isFinite(rgba[(total >> 1) & ~3]);
+                if (finiteOk)
+                {
+                    return {
+                        nx: res, ny: res, nz: res,
+                        volMin: new Float32Array(this.volMin),
+                        volMax: new Float32Array(this.volMax),
+                        rgba
+                    };
+                }
+            }
+        }
+
+        // Pure CPU fallback using compiled stack evaluator
+        const col = { r: 0.58, g: 0.57, b: 0.55 };
+        let ptr = 0;
+        for (let z = 0; z < res; z++)
+        {
+            const wz = this.volMin[2] + ((z + 0.5) / res) * (this.volMax[2] - this.volMin[2]);
+            for (let y = 0; y < res; y++)
+            {
+                const wy = this.volMin[1] + ((y + 0.5) / res) * (this.volMax[1] - this.volMin[1]);
+                for (let x = 0; x < res; x++)
+                {
+                    const wx = this.volMin[0] + ((x + 0.5) / res) * (this.volMax[0] - this.volMin[0]);
+                    rgba[ptr]     = evalRock2StackSdf(this.compiledStack, wx, wy, wz, col);
+                    rgba[ptr + 1] = col.r;
+                    rgba[ptr + 2] = col.g;
+                    rgba[ptr + 3] = col.b;
+                    ptr += 4;
+                }
+            }
+        }
+        return {
+            nx: res, ny: res, nz: res,
+            volMin: new Float32Array(this.volMin),
+            volMax: new Float32Array(this.volMax),
+            rgba
+        };
+    }
+
+    /** Upload full or dirty Z-slice sub-range of the live simulated SDF RGBA volume to WebGL2 (`< 1.5 ms`). */
+    uploadSimVolume(rgba, zMin = 0, zMax = this.volRes - 1)
+    {
+        const gl = this.gl;
+        if (!gl || !rgba || !this.simVolTex) return;
+        const res = this.volRes;
+        const lo = clamp(Math.floor(zMin), 0, res - 1);
+        const hi = clamp(Math.ceil(zMax), lo, res - 1);
+        const depth = hi - lo + 1;
+        const sliceFloats = res * res * 4;
+        const view = (lo === 0 && hi === res - 1)
+            ? rgba
+            : rgba.subarray(lo * sliceFloats, (hi + 1) * sliceFloats);
+
+        gl.bindTexture(gl.TEXTURE_3D, this.simVolTex);
+        gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, lo, res, res, depth, gl.RGBA, gl.FLOAT, view);
+        gl.bindTexture(gl.TEXTURE_3D, null);
+        this.simActive = true;
+        this.sdfVolTex = this.simVolTex;
+    }
+
+    clearSimVolume()
+    {
+        this.simActive = false;
+        this.sdfVolTex = this.baseSdfVolTex || this.sdfVolTexA;
+        this.windDebug.fieldCache = null;
+    }
+
+    setWindDebugState(partial = {})
+    {
+        Object.assign(this.windDebug, partial);
+        if (partial.activeLayerParams !== undefined || partial.simSession !== undefined)
+        {
+            this.windDebug.fieldCacheKey = '';
+        }
+    }
+
+    _renderWindDebugOverlay(cam)
+    {
+        const wd = this.windDebug;
+        if (!wd) return;
+        const anyOn = wd.showVectorField || wd.showGrainTrails || wd.showCompassHud || wd.showCurtainGuide;
+        if (!anyOn) return;
+
+        const ov = this.overlayCanvas;
+        const ctx = this.ctx2d;
+        if (!ov || !ctx) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cssW = Math.max(1, ov.clientWidth || this.canvas.clientWidth);
+        const cssH = Math.max(1, ov.clientHeight || this.canvas.clientHeight);
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const wp = wd.activeLayerParams || {};
+        const sess = wd.simSession || null;
+        const simStep = sess?.stats?.simStep || 0;
+        const prevailingAzDeg = wp.windAzimuth ?? 35;
+        const currentAzDeg = (sess?.stats?.particlesAttempted > 0)
+            ? sess.stats.currentAzimuthDeg
+            : effectiveWindAzimuthDeg({
+                windAzimuth: prevailingAzDeg,
+                windShiftMode: wp.windShiftMode ?? 'variable',
+                windShiftRange: wp.windShiftRange ?? 55,
+                windShiftSectors: wp.windShiftSectors ?? 5,
+                windShiftPeriod: wp.windShiftPeriod ?? 720,
+                seed: wp.seed ?? 4029
+            }, windCyclesAtStep(wp, simStep));
+
+        // 1. Basal Saltation Curtain Elevation Ring
+        if (wd.showCurtainGuide)
+        {
+            const sMinX = sess?.surfaceMinX ?? this.volMin[0];
+            const sMaxX = sess?.surfaceMaxX ?? this.volMax[0];
+            const sMinY = sess?.surfaceMinY ?? this.volMin[1];
+            const sMaxY = sess?.surfaceMaxY ?? this.volMax[1];
+            const sMinZ = sess?.surfaceMinZ ?? this.volMin[2];
+            const sMaxZ = sess?.surfaceMaxZ ?? this.volMax[2];
+            const curtainFrac = clamp(wp.windCurtainHeight ?? 0.42, 0.03, 1);
+            const curtainY = sMinY + curtainFrac * Math.max(0.2, sMaxY - sMinY);
+            const pad = Math.max(sMaxX - sMinX, sMaxZ - sMinZ) * 0.14;
+            const ringPts = [
+                [sMinX - pad, curtainY, sMinZ - pad],
+                [sMaxX + pad, curtainY, sMinZ - pad],
+                [sMaxX + pad, curtainY, sMaxZ + pad],
+                [sMinX - pad, curtainY, sMaxZ + pad]
+            ];
+            const scr = ringPts.map(pt => this._projectWorldPoint(pt[0], pt[1], pt[2], cam, cssW, cssH));
+            if (scr.every(Boolean))
+            {
+                ctx.save();
+                ctx.setLineDash([6, 4]);
+                ctx.strokeStyle = 'rgba(244, 114, 182, 0.85)';
+                ctx.fillStyle = 'rgba(244, 114, 182, 0.08)';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.moveTo(scr[0].sx, scr[0].sy);
+                for (let i = 1; i < scr.length; i++) ctx.lineTo(scr[i].sx, scr[i].sy);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.font = '600 10px "DM Sans", system-ui, sans-serif';
+                ctx.fillStyle = 'rgba(249, 168, 212, 0.95)';
+                ctx.fillText(`SALTATION CURTAIN · ${Math.round(curtainFrac * 100)}% H`, scr[1].sx + 6, scr[1].sy - 4);
+                ctx.restore();
+            }
+        }
+
+        // 2. 3D Wind Vector Field Arrows (Exact 5079e133 flow model & color ramp)
+        if (wd.showVectorField && sess)
+        {
+            const key = [
+                Math.round(currentAzDeg * 2),
+                Math.round((wp.windSpeed ?? 0.62) * 100),
+                Math.round((wp.windTurbulence ?? 0.45) * 100),
+                Math.round((wp.windStreamlining ?? 0.65) * 100),
+                Math.round((wp.windCurtainHeight ?? 0.42) * 100),
+                wp.seed ?? 4029,
+                Math.floor((sess.stats?.particles || 0) / 150)
+            ].join('|');
+            const age = now - (wd.fieldBuiltAt || 0);
+            if (!wd.fieldCache || (key !== wd.fieldCacheKey && age > 70) || age > 320)
+            {
+                wd.fieldCache = buildRockWindDebugField3D(sess, wp, {
+                    azimuthDeg: currentAzDeg,
+                    gridXZ: 7,
+                    layersY: 3
+                });
+                wd.fieldCacheKey = key;
+                wd.fieldBuiltAt = now;
+            }
+            const arrows = wd.fieldCache?.arrows || [];
+            for (let i = 0; i < arrows.length; i++)
+            {
+                const a = arrows[i];
+                const b = this._projectWorldPoint(a.x, a.y, a.z, cam, cssW, cssH);
+                const t = this._projectWorldPoint(a.tipX, a.tipY, a.tipZ, cam, cssW, cssH);
+                if (!b || !t) continue;
+                if (b.sx < -40 || b.sx > cssW + 40 || b.sy < -40 || b.sy > cssH + 40) continue;
+
+                const dx = t.sx - b.sx;
+                const dy = t.sy - b.sy;
+                const dl = Math.hypot(dx, dy);
+                if (dl < 3) continue;
+
+                const [r, g, bl] = windSpeedColor(a.speedNorm);
+                const alpha = (a.lee ? 0.34 : 0.46) + 0.50 * clamp(a.exposure, 0, 1);
+                ctx.strokeStyle = `rgba(${r},${g},${bl},${alpha.toFixed(2)})`;
+                ctx.fillStyle = ctx.strokeStyle;
+                ctx.lineWidth = a.nearSurface ? (1.7 + 1.1 * a.speedNorm) : (1.1 + 0.8 * a.speedNorm);
+
+                ctx.beginPath();
+                ctx.moveTo(b.sx, b.sy);
+                ctx.lineTo(t.sx, t.sy);
+                ctx.stroke();
+
+                const ux = dx / dl, uy = dy / dl;
+                const ah = Math.min(8.5, 3.2 + dl * 0.22);
+                const aw = ah * 0.46;
+                ctx.beginPath();
+                ctx.moveTo(t.sx, t.sy);
+                ctx.lineTo(t.sx - ux * ah - uy * aw, t.sy - uy * ah + ux * aw);
+                ctx.lineTo(t.sx - ux * ah + uy * aw, t.sy - uy * ah - ux * aw);
+                ctx.closePath();
+                ctx.fill();
+
+                // Animated travelling wind pulse (from 5079e133 layer-stack-ui.js)
+                if (dl > 12)
+                {
+                    const phase = (now * 0.00045 * (0.45 + a.speedNorm) + ((i * 37) % 101) / 101) % 1;
+                    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+                    ctx.beginPath();
+                    ctx.arc(b.sx + dx * phase, b.sy + dy * phase, 1.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        // 3. Live Saltating Grain 3D Trails / Streamlines (from active RockWindSimSession)
+        if (wd.showGrainTrails && sess && Array.isArray(sess.recentTrails) && sess.recentTrails.length > 0)
+        {
+            const trails = sess.recentTrails;
+            for (let ti = 0; ti < trails.length; ti++)
+            {
+                const tr = trails[ti];
+                const pts = tr.points;
+                if (!pts || pts.length < 2) continue;
+                const ageAlpha = 0.28 + 0.65 * ((ti + 1) / trails.length);
+
+                let prevScr = this._projectWorldPoint(pts[0][0], pts[0][1], pts[0][2], cam, cssW, cssH);
+                for (let pi = 1; pi < pts.length; pi++)
+                {
+                    const curScr = this._projectWorldPoint(pts[pi][0], pts[pi][1], pts[pi][2], cam, cssW, cssH);
+                    if (prevScr && curScr)
+                    {
+                        const ev = pts[pi][3]; // 0=saltation, 1=abrasion, 2=deposit, 3=detached wake
+                        ctx.save();
+                        if (ev === 1)
+                        {
+                            ctx.strokeStyle = `rgba(255, 114, 92, ${Math.min(1, ageAlpha + 0.12).toFixed(2)})`;
+                            ctx.lineWidth = 2.1;
+                        }
+                        else if (ev === 2)
+                        {
+                            ctx.strokeStyle = `rgba(251, 191, 36, ${Math.min(1, ageAlpha + 0.10).toFixed(2)})`;
+                            ctx.lineWidth = 2.0;
+                        }
+                        else if (ev === 3)
+                        {
+                            ctx.strokeStyle = `rgba(96, 165, 250, ${(ageAlpha * 0.72).toFixed(2)})`;
+                            ctx.lineWidth = 1.25;
+                            ctx.setLineDash([4, 3]);
+                        }
+                        else
+                        {
+                            ctx.strokeStyle = `rgba(94, 234, 212, ${(ageAlpha * 0.80).toFixed(2)})`;
+                            ctx.lineWidth = 1.35;
+                        }
+                        ctx.beginPath();
+                        ctx.moveTo(prevScr.sx, prevScr.sy);
+                        ctx.lineTo(curScr.sx, curScr.sy);
+                        ctx.stroke();
+
+                        // Abrasion spark / deposit grain dot
+                        if (ev === 1 || ev === 2)
+                        {
+                            ctx.fillStyle = ev === 1 ? 'rgba(255, 160, 120, 0.92)' : 'rgba(253, 224, 71, 0.92)';
+                            ctx.beginPath();
+                            ctx.arc(curScr.sx, curScr.sy, 2.0, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                        ctx.restore();
+                    }
+                    prevScr = curScr;
+                }
+            }
+        }
+
+        // 4. Wind Compass Rose & 8-Sector Live Polar Histogram HUD
+        if (wd.showCompassHud)
+        {
+            const comp = windCompassFromAzimuth(currentAzDeg);
+            const prevComp = windCompassFromAzimuth(prevailingAzDeg);
+            const cardW = 248;
+            const cardH = 128;
+            const x0 = 14;
+            const y0 = Math.max(66, cssH - cardH - 42);
+
+            ctx.save();
+            ctx.fillStyle = 'rgba(13, 17, 24, 0.84)';
+            ctx.strokeStyle = 'rgba(94, 234, 212, 0.34)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(x0, y0, cardW, cardH, 10);
+            ctx.fill();
+            ctx.stroke();
+
+            // Compass dial on the left side of the card
+            const cx = x0 + 54;
+            const cy = y0 + 66;
+            const rad = 38;
+
+            // Outer ring & cardinal ticks (North = up = -Z, East = right = +X)
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(cx, cy, rad * 0.55, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // 8-Sector live wind-rose polar wedges (from stats.directionSectorShares!)
+            const shares = sess?.stats?.directionSectorShares || null;
+            if (shares)
+            {
+                let maxShare = 0.05;
+                for (let i = 0; i < 8; i++) if (shares[i] > maxShare) maxShare = shares[i];
+                for (let i = 0; i < 8; i++)
+                {
+                    const share = shares[i];
+                    if (share <= 0.001) continue;
+                    // Sector bearing relative to prevailing azimuth (engine azimuth: cos=E, sin=S)
+                    const secAz = (prevailingAzDeg + ROSE_OFFSETS_DEG[i]) * DEG2RAD;
+                    const secScreenAng = Math.atan2(Math.sin(secAz), Math.cos(secAz));
+                    const rWedge = rad * (0.18 + 0.78 * (share / maxShare));
+                    ctx.fillStyle = i === 4 ? 'rgba(94, 234, 212, 0.42)' : 'rgba(56, 189, 248, 0.28)';
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy);
+                    ctx.arc(cx, cy, rWedge, secScreenAng - Math.PI / 8, secScreenAng + Math.PI / 8);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+            }
+
+            // Cardinal labels
+            ctx.font = '700 9px "DM Sans", system-ui, sans-serif';
+            ctx.fillStyle = 'rgba(203, 213, 225, 0.80)';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('N', cx, cy - rad - 8);
+            ctx.fillText('S', cx, cy + rad + 8);
+            ctx.fillText('E', cx + rad + 8, cy);
+            ctx.fillText('W', cx - rad - 8, cy);
+
+            // Prevailing direction dashed reference vector
+            const pxVec = prevComp.dirX;
+            const pyVec = prevComp.dirZ; // world +Z is South (down on compass)
+            ctx.save();
+            ctx.setLineDash([3, 3]);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.72)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(cx - pxVec * rad * 0.80, cy - pyVec * rad * 0.80);
+            ctx.lineTo(cx + pxVec * rad * 0.88, cy + pyVec * rad * 0.88);
+            ctx.stroke();
+            ctx.restore();
+
+            // Live current effective wind vector arrow (pointing TOWARD)
+            const ex = comp.dirX;
+            const ey = comp.dirZ;
+            const tipX = cx + ex * rad * 0.90;
+            const tipY = cy + ey * rad * 0.90;
+            const tailX = cx - ex * rad * 0.72;
+            const tailY = cy - ey * rad * 0.72;
+            ctx.strokeStyle = '#5eead4';
+            ctx.fillStyle = '#5eead4';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(tailX, tailY);
+            ctx.lineTo(tipX, tipY);
+            ctx.stroke();
+            const ah = 7, aw = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(tipX, tipY);
+            ctx.lineTo(tipX - ex * ah - ey * aw, tipY - ey * ah + ex * aw);
+            ctx.lineTo(tipX - ex * ah + ey * aw, tipY - ey * ah - ex * aw);
+            ctx.closePath();
+            ctx.fill();
+
+            // Right column telemetry readout
+            const tx = x0 + 108;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.font = '700 10px "DM Sans", system-ui, sans-serif';
+            ctx.fillStyle = '#5eead4';
+            ctx.fillText('5079e133 WIND DEBUG', tx, y0 + 11);
+
+            ctx.font = '600 11px "DM Sans", system-ui, sans-serif';
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillText(`FROM ${comp.fromPoint} (${Math.round(comp.fromDeg)}°)`, tx, y0 + 27);
+            ctx.font = '500 10px "DM Sans", system-ui, sans-serif';
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillText(`TOWARD ${comp.towardPoint} · Az ${Math.round(currentAzDeg)}°`, tx, y0 + 42);
+
+            const st = sess?.stats;
+            const grainsTxt = st ? `${st.particles.toLocaleString()} grains · cyc ${st.currentCycle.toFixed(2)}` : 'Idle (press Play)';
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillText(grainsTxt, tx, y0 + 58);
+
+            const volTxt = st
+                ? `Cut ${st.erodedVolume.toFixed(3)} · Dep ${st.depositedVolume.toFixed(3)}`
+                : 'Cut 0.000 · Dep 0.000';
+            ctx.fillText(volTxt, tx, y0 + 73);
+
+            // Mini color key for grain trails & wind field
+            const legendY = y0 + 93;
+            const drawDot = (dx, colHex, lbl) =>
+            {
+                ctx.fillStyle = colHex;
+                ctx.beginPath();
+                ctx.arc(tx + dx, legendY + 5, 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#cbd5e1';
+                ctx.font = '500 9px "DM Sans", system-ui, sans-serif';
+                ctx.fillText(lbl, tx + dx + 6, legendY);
+            };
+            drawDot(3, '#ff7a6b', 'Abrade');
+            drawDot(54, '#fbbf24', 'Deposit');
+            const legendY2 = y0 + 108;
+            ctx.fillStyle = '#5eead4';
+            ctx.beginPath(); ctx.arc(tx + 3, legendY2 + 5, 3, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#cbd5e1'; ctx.fillText('Wrap', tx + 9, legendY2);
+            ctx.fillStyle = '#3d7bfd';
+            ctx.beginPath(); ctx.arc(tx + 54, legendY2 + 5, 3, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#cbd5e1'; ctx.fillText('Lee Wake', tx + 60, legendY2);
+
+            ctx.restore();
+        }
+
+        ctx.restore();
     }
 }
 

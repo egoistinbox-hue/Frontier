@@ -178,11 +178,14 @@ uniform vec3 uCamUp;
 uniform float uAspect;
 uniform float uTanHalfFov;
 uniform vec3 uSpherePos;
+uniform vec3 uPrevSpherePos;
+uniform mat4 uCurrViewProj;
 uniform int uWeather; // 0 = rain, 1 = sparks, 2 = snow
 uniform float uTime;
 
 layout(location = 0) out vec4 outColor;
-layout(location = 1) out vec4 outG; // xyz = world normal, w = linear view depth (1e5 for sky)
+layout(location = 1) out vec4 outG;      // xyz = world normal, w = linear view depth (1e5 for sky)
+layout(location = 2) out vec4 outVelMat; // xy = object-only screen delta UV, z = object delta Z, w = matId
 
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -354,6 +357,24 @@ void main() {
     col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
     outColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
     outG = vec4(hitNormal, linearDepth);
+
+    vec4 velMat = vec4(0.0);
+    if (hit) {
+        vec3 objDeltaW = (matId > 1.5 && matId < 2.5) ? (uSpherePos - uPrevSpherePos) : vec3(0.0);
+        vec2 objDeltaUv = vec2(0.0);
+        float objDeltaZ = 0.0;
+        if (dot(objDeltaW, objDeltaW) > 1e-8) {
+            vec3 hp = uCamPos + rd * t;
+            vec4 prevObjClip = uCurrViewProj * vec4(hp - objDeltaW, 1.0);
+            if (prevObjClip.w > 0.05) {
+                vec2 prevObjUv = (prevObjClip.xy / prevObjClip.w) * 0.5 + 0.5;
+                objDeltaUv = vUv - prevObjUv;
+            }
+            objDeltaZ = dot(objDeltaW, uCamFwd);
+        }
+        velMat = vec4(objDeltaUv, objDeltaZ, matId);
+    }
+    outVelMat = velMat;
 }
 `;
 
@@ -400,6 +421,7 @@ in vec2 vUv;
 uniform sampler2D uPosStateTex;
 uniform sampler2D uMetaTex;
 uniform sampler2D uSceneGTex;
+uniform sampler2D uSceneVelTex;
 
 uniform mat4 uPrevInvViewProj;
 uniform mat4 uCurrViewProj;
@@ -416,6 +438,7 @@ uniform float uContactBand;
 uniform float uBounceEnergy;
 uniform float uWindX;
 uniform float uAspect;
+uniform float uDollyZ;
 
 layout(location = 0) out vec4 outPosState;
 layout(location = 1) out vec4 outMeta;
@@ -426,11 +449,11 @@ float hash12(vec2 p) {
     return fract((p3.x + p3.y) * p3.z);
 }
 
-float layerBaseDepth(int lyr) {
-    if (lyr == 0) return 31.0;
-    if (lyr == 1) return 16.5;
-    if (lyr == 2) return 8.2;
-    return 3.4;
+vec2 layerDepthBounds(int lyr) {
+    if (lyr == 0) return vec2(20.0, 38.0);
+    if (lyr == 1) return vec2(11.0, 20.0);
+    if (lyr == 2) return vec2(5.0, 11.0);
+    return vec2(1.8, 5.0);
 }
 
 vec2 reprojectUv(vec2 uv, float depthZ) {
@@ -453,26 +476,36 @@ void main() {
 
     vec2 uv = ps.xy;
     vec2 vel = ps.zw;
-    float kind = meta.x;   // 0=air, 1=splash/cling, 2=runoff, 3=bounced spark
+    float kind = meta.x;   // 0=air, 1=splash/cling, 2=runoff, 3=bounced spark/deflected snow
     float timer = meta.y;
     int lyr = int(meta.z + 0.5);
-    float seedD = meta.w;
+    float zFrac = clamp(meta.w, 0.0, 0.9999);
 
-    float baseZ = (uArchMode == 0) ? 7.5 : layerBaseDepth(lyr);
-    float particleZ = baseZ * (0.82 + 0.36 * seedD);
+    vec2 bounds = layerDepthBounds(lyr);
+    float particleZ = (uArchMode == 0) ? 7.5 : mix(bounds.x, bounds.y, zFrac);
+    float dt = clamp(uDt, 0.001, 0.045);
 
-    // Camera reprojection in 2D screen space!
+    vec4 gPre = texture(uSceneGTex, clamp(uv, vec2(0.002), vec2(0.998)));
+    vec4 vPre = texture(uSceneVelTex, clamp(uv, vec2(0.002), vec2(0.998)));
+    vec2 objDeltaUv = vPre.xy;
+    float objDeltaZ = vPre.z;
+    float matPre = vPre.w;
+    vec2 objVelUv = objDeltaUv / dt;
+
+    // Camera reprojection in 2D screen space (handles orbit, pan, AND zoom-in/out!)
     vec2 camDeltaUv = vec2(0.0);
     if (uArchMode != 0 && uReprojScale > 0.001) {
-        vec2 reproj = reprojectUv(uv, particleZ);
+        float reprojZ = (kind >= 0.5 && kind < 2.5 && gPre.w < 200.0) ? gPre.w : particleZ;
+        vec2 reproj = reprojectUv(uv, reprojZ);
         if (reproj.x > -2.0) {
-            camDeltaUv = clamp((reproj - uv) * uReprojScale, vec2(-0.25), vec2(0.25));
+            camDeltaUv = clamp((reproj - uv) * uReprojScale, vec2(-0.30), vec2(0.30));
         }
     }
 
-    float dt = clamp(uDt, 0.001, 0.045);
+    float zFracNext = zFrac;
     float speedScale = 7.5 / max(particleZ, 1.5);
     float randA = hash12(vUv * 313.7 + 5.1);
+    float seedP = hash12(vUv * 197.3 + 7.7);
     float speedVar = mix(0.66, 1.44, randA);
     float gustWave = 0.82 + 0.34 * sin(uv.x * 7.2 - uTime * 1.35 + float(lyr) * 1.7 + uv.y * 2.1);
 
@@ -480,114 +513,188 @@ void main() {
         // Airborne particle motion purely in 2D UV space with organic speed & gust variation
         vec2 targetVel;
         if (uWeather == 0) {
-            // Rain: fast downward + wind shear
             targetVel = vec2(uWindX * 0.28 * gustWave, -1.42) * (0.58 + 0.65 * speedScale) * speedVar;
         } else if (uWeather == 1) {
-            // Embers / sparks: chaotic buoyant turbulence + downward/wind sweep
-            float sw = sin(uTime * 4.5 + seedD * 28.0 + uv.y * 8.0) * 0.22;
-            float vy = -0.46 - 0.38 * randA + 0.14 * cos(uTime * 3.1 + seedD * 19.0);
+            float sw = sin(uTime * 4.5 + seedP * 28.0 + uv.y * 8.0) * 0.22;
+            float vy = -0.46 - 0.38 * randA + 0.14 * cos(uTime * 3.1 + seedP * 19.0);
             targetVel = vec2(uWindX * 0.34 * gustWave + sw, vy) * (0.65 + 0.55 * speedScale);
         } else {
-            // Snow: gentle drifting flutter
-            float flutter = sin(uTime * 2.4 + seedD * 31.0 + uv.y * 5.0) * 0.18;
+            float flutter = sin(uTime * 2.4 + seedP * 31.0 + uv.y * 5.0) * 0.18;
             targetVel = vec2(uWindX * 0.20 * gustWave + flutter, -0.24 - 0.16 * randA) * (0.65 + 0.50 * speedScale);
         }
         vel = mix(vel, targetVel, 0.35);
         uv += camDeltaUv + vel * dt;
+
+        // Track live depth when camera dollies IN / OUT (zoom)
+        if (uArchMode != 0 && abs(uDollyZ) > 1e-4) {
+            float bandW = max(0.5, bounds.y - bounds.x);
+            float zCurr = particleZ - uDollyZ;
+            zFracNext = (zCurr - bounds.x) / bandW;
+            if (zFracNext < 0.0) {
+                // Zoomed IN past near slab edge -> recycle to back of slab near central view cone
+                zFracNext = fract(zFracNext);
+                uv = mix(vec2(0.08), vec2(0.92), vec2(hash12(vUv + uTime * 0.41), hash12(vUv.yx + uTime * 0.73)));
+            } else if (zFracNext >= 1.0) {
+                zFracNext = fract(zFracNext);
+            }
+            // Zooming OUT contracts UVs radially toward center; replenish newly exposed outer rim
+            float zoomScale = particleZ / max(particleZ - uDollyZ, 0.8);
+            if (uDollyZ < -0.001 && zoomScale < 0.999) {
+                float edgeLoss = clamp(1.0 - zoomScale * zoomScale, 0.0, 0.45);
+                if (hash12(vUv * 17.3 + fract(uTime * 3.17) + float(lyr) * 0.31) < edgeLoss) {
+                    float m = (1.0 - zoomScale) * 0.5;
+                    float rSide = hash12(vUv * 59.1 + fract(uTime * 5.11));
+                    float r1 = hash12(vUv * 101.7 + fract(uTime * 2.71));
+                    float r2 = hash12(vUv.yx * 83.9 + fract(uTime * 4.13));
+                    if (rSide < 0.25)      uv = vec2(r1, mix(0.0, m, r2));
+                    else if (rSide < 0.50) uv = vec2(r1, mix(1.0 - m, 1.0, r2));
+                    else if (rSide < 0.75) uv = vec2(mix(0.0, m, r2), mix(m, 1.0 - m, r1));
+                    else                   uv = vec2(mix(1.0 - m, 1.0, r2), mix(m, 1.0 - m, r1));
+                    zFracNext = hash12(vUv + uTime * 0.19);
+                }
+            }
+        }
     } else if (kind < 1.5) {
-        // Surface Splash Ring (Rain) or Surface Cling (Snow) anchored on 3D object via camera reprojection!
-        uv += camDeltaUv;
+        // Surface Splash Ring (Rain) or Surface Cling (Snow) anchored on 3D object + moving object motion vector!
+        uv += camDeltaUv + objDeltaUv;
+        particleZ += objDeltaZ;
+        zFracNext = clamp((particleZ - bounds.x) / max(0.5, bounds.y - bounds.x), 0.0, 0.9999);
         timer += dt;
+
+        vec4 gAfter = texture(uSceneGTex, clamp(uv, vec2(0.002), vec2(0.998)));
+        float hitBand = uContactBand * (0.45 + 0.12 * particleZ * 0.15);
+        bool lostSurface = (matPre > 1.5) && (gAfter.w > 200.0 || abs(particleZ - gAfter.w) > hitBand * 1.9);
+
         float maxLife = (uWeather == 2) ? 0.65 : 0.24;
-        if (timer >= maxLife) {
+        if (lostSurface && uWeather == 2) {
+            // Clinging snow sheds off edge when moving sphere slides out from under it
+            kind = 0.0;
+            timer = 0.0;
+            vel = objVelUv * 0.35 + vec2(0.0, -0.22);
+        } else if (timer >= maxLife || lostSurface) {
             kind = 0.0;
             timer = 0.0;
             uv = vec2(hash12(vUv + uTime * 0.37), 0.99);
             vel = vec2(uWindX * 0.2, -1.2);
         }
     } else if (kind < 2.5) {
-        // Surface Runoff Droplet (slides along 3D surface gravity projected into 2D screen UV!)
-        vec4 gCell = texture(uSceneGTex, clamp(uv, vec2(0.002), vec2(0.998)));
-        vec3 nW = gCell.xyz;
+        // Surface Runoff Droplet (slides along 3D gravity projected into 2D UV + rides moving object!)
+        vec3 nW = gPre.xyz;
         vec3 grav = vec3(0.0, -1.0, 0.0);
         vec3 slideW = grav - nW * dot(grav, nW);
         vec2 slideView = (uCurrView * vec4(slideW, 0.0)).xy;
         slideView.x /= max(uAspect, 0.5);
-        uv += camDeltaUv + slideView * (0.28 * dt * speedScale);
+        uv += camDeltaUv + objDeltaUv + slideView * (0.28 * dt * speedScale);
+        particleZ += objDeltaZ;
+        zFracNext = clamp((particleZ - bounds.x) / max(0.5, bounds.y - bounds.x), 0.0, 0.9999);
         vel = slideView * 0.45;
         timer += dt;
-        if (timer >= 0.42 || gCell.w > 500.0) {
+        if (timer >= 0.42 || gPre.w > 500.0) {
             kind = 0.0;
             timer = 0.0;
             uv = vec2(hash12(vUv + uTime * 0.61), 0.99);
         }
     } else {
-        // Bounced Spark (ricochet velocity + gravity in 2D!)
-        vel.y -= 1.35 * dt * speedScale;
-        uv += camDeltaUv + vel * dt;
-        timer += dt;
-        if (timer >= 0.48) {
-            kind = 0.0;
-            timer = 0.0;
-            uv = vec2(hash12(vUv + uTime * 0.83), 0.99);
+        // Bounced Spark or Deflected Snow
+        if (uWeather == 2) {
+            vel = mix(vel, vec2(uWindX * 0.20, -0.24), clamp(dt * 3.2, 0.0, 1.0));
+            uv += camDeltaUv + vel * dt;
+            timer += dt;
+            if (timer >= 0.42) {
+                kind = 0.0;
+                timer = 0.0;
+            }
+        } else {
+            vel.y -= 1.35 * dt * speedScale;
+            uv += camDeltaUv + vel * dt;
+            timer += dt;
+            if (timer >= 0.48) {
+                kind = 0.0;
+                timer = 0.0;
+                uv = vec2(hash12(vUv + uTime * 0.83), 0.99);
+            }
         }
     }
 
     // Wrap cleanly across screen edges so 2D layer density stays constant during camera motion
     bool wrapped = false;
     if (uv.x < 0.0 || uv.x >= 1.0 || uv.y < 0.0 || uv.y >= 1.0) {
-        uv = fract(uv);
+        if (uArchMode != 0 && uDollyZ > 0.002 && (abs(camDeltaUv.x) + abs(camDeltaUv.y)) > 0.004 && kind < 0.5) {
+            // During zoom-in radial expansion, re-seed wrapped particles smoothly into interior instead of edge banding
+            uv = mix(vec2(0.06), vec2(0.94), vec2(hash12(vUv + fract(uTime * 1.9)), hash12(vUv.yx + fract(uTime * 2.3))));
+        } else {
+            uv = fract(uv);
+        }
         wrapped = true;
         if (kind >= 0.5) {
             kind = 0.0;
             timer = 0.0;
         }
-        // Slight vertical/horizontal re-seed on wrap to prevent periodic grid tiling
         if (uv.y > 0.96 || uv.y < 0.04) {
             uv.x = fract(uv.x + hash12(vUv + fract(uTime)) * 0.37);
         }
     }
 
-    // 2D G-Buffer Collision Check (ONLY in Mode 2: 4-Layer + SDF Hit & Bounce)
+    // 2D G-Buffer Collision Check (Mode 2: includes moving-object relative velocity & swept capture!)
     if (uArchMode == 2 && !wrapped && kind < 0.5) {
         vec4 gCell = texture(uSceneGTex, clamp(uv, vec2(0.002), vec2(0.998)));
+        vec4 vCell = texture(uSceneVelTex, clamp(uv, vec2(0.002), vec2(0.998)));
         float sceneDepth = gCell.w;
         vec3 nW = normalize(gCell.xyz + vec3(0.0, 1e-5, 0.0));
+        vec2 curObjDeltaUv = vCell.xy;
+        float curObjDeltaZ = vCell.z;
+        float curMat = vCell.w;
+        vec2 curObjVelUv = curObjDeltaUv / dt;
+
         if (sceneDepth < 200.0) {
-            float depthDiff = abs(particleZ - sceneDepth);
             float hitBand = uContactBand * (0.45 + 0.12 * particleZ * 0.15);
-            if (depthDiff < hitBand) {
+            float depthDiff = abs(particleZ - sceneDepth);
+            bool movingSweep = (curMat > 1.5) && (particleZ >= sceneDepth - hitBand * 0.6) &&
+                (particleZ <= sceneDepth + hitBand + max(0.0, -curObjDeltaZ) * 1.5) &&
+                (length(curObjDeltaUv) + abs(curObjDeltaZ) > 0.0015);
+
+            if (depthDiff < hitBand || movingSweep) {
                 float trigger = hash12(uv * 91.3 + vUv * 47.1 + fract(uTime));
+                vec2 nScreen = (uCurrView * vec4(nW, 0.0)).xy;
+                nScreen.x /= max(uAspect, 0.5);
+                float nLen = length(nScreen);
+                vec2 n2 = nLen > 0.05 ? (nScreen / nLen) : vec2(0.0, 1.0);
+
                 if (uWeather == 0) {
-                    // Rain hit: 55% splash ellipse, 45% sliding runoff droplet!
                     if (trigger < 0.55) {
                         kind = 1.0;
                         timer = 0.0;
-                        vel = vec2(0.0);
+                        vel = curObjVelUv;
                     } else if (nW.y < 0.96) {
                         kind = 2.0;
                         timer = 0.0;
+                        vel = curObjVelUv;
+                    }
+                    if (curMat > 1.5) {
+                        uv = clamp(uv + curObjDeltaUv * 0.5, vec2(0.005), vec2(0.995));
                     }
                 } else if (uWeather == 1) {
-                    // Hot Spark Ricochet: reflect 2D velocity off screen-projected 3D normal!
-                    vec2 nScreen = (uCurrView * vec4(nW, 0.0)).xy;
-                    nScreen.x /= max(uAspect, 0.5);
-                    float nLen = length(nScreen);
-                    vec2 n2 = nLen > 0.05 ? (nScreen / nLen) : vec2(0.0, 1.0);
-                    if (dot(vel, n2) < 0.0) {
-                        vec2 refl = reflect(vel, n2);
+                    // Relative-velocity ricochet: moving sphere bats/launches embers forward!
+                    vec2 relVel = vel - curObjVelUv;
+                    if (dot(relVel, n2) < 0.0 || movingSweep) {
+                        vec2 refl = (dot(relVel, n2) < 0.0) ? reflect(relVel, n2) : (n2 * max(0.35, length(curObjVelUv)));
                         float jitter = (hash12(vUv + uTime) - 0.5) * 0.35;
-                        vel = refl * (0.45 + uBounceEnergy * 0.65) + vec2(jitter, 0.12);
-                        uv = clamp(uv + n2 * 0.008, vec2(0.005), vec2(0.995));
+                        vel = refl * (0.45 + uBounceEnergy * 0.65) + curObjVelUv * 1.05 + vec2(jitter, 0.12);
+                        uv = clamp(uv + n2 * 0.010 + curObjDeltaUv, vec2(0.005), vec2(0.995));
                         kind = 3.0;
                         timer = 0.0;
                     }
                 } else {
-                    // Snow: cling to upward-facing surfaces
-                    if (nW.y > 0.25 && trigger < 0.50) {
+                    // Snow: sweeping sphere knocks snowflakes aside; slower/top surfaces cling!
+                    if (curMat > 1.5 && length(curObjVelUv) > 0.14 && dot(n2, curObjVelUv) > 0.0) {
+                        vel = curObjVelUv * 0.85 + n2 * 0.25 + vec2(0.0, 0.08);
+                        uv = clamp(uv + n2 * 0.010 + curObjDeltaUv, vec2(0.005), vec2(0.995));
+                        kind = 3.0;
+                        timer = 0.0;
+                    } else if (nW.y > 0.22 && trigger < 0.55) {
                         kind = 1.0;
                         timer = 0.0;
-                        vel = vec2(0.0);
+                        vel = curObjVelUv;
                     }
                 }
             }
@@ -595,7 +702,7 @@ void main() {
     }
 
     outPosState = vec4(uv, vel);
-    outMeta = vec4(kind, timer, float(lyr), seedD);
+    outMeta = vec4(kind, timer, float(lyr), zFracNext);
 }
 `;
 
@@ -624,6 +731,7 @@ uniform float uAspect;
 uniform float uBounceEnergy;
 uniform float uWindX;
 uniform float uTime;
+uniform float uTanHalfFov;
 
 out vec2 vQuad;
 out float vKind;
@@ -640,11 +748,11 @@ float hash12Draw(vec2 p) {
     return fract((p3.x + p3.y) * p3.z);
 }
 
-float layerBaseDepth(int lyr) {
-    if (lyr == 0) return 31.0;
-    if (lyr == 1) return 16.5;
-    if (lyr == 2) return 8.2;
-    return 3.4;
+vec2 layerDepthBounds(int lyr) {
+    if (lyr == 0) return vec2(20.0, 38.0);
+    if (lyr == 1) return vec2(11.0, 20.0);
+    if (lyr == 2) return vec2(5.0, 11.0);
+    return vec2(1.8, 5.0);
 }
 
 vec2 reprojectUv(vec2 uv, float depthZ) {
@@ -675,10 +783,11 @@ void main() {
     float kind = meta.x;
     float timer = meta.y;
     int lyr = int(meta.z + 0.5);
-    float seedD = meta.w;
+    float zFrac = clamp(meta.w, 0.0, 0.9999);
 
-    float baseZ = (uArchMode == 0) ? 7.5 : layerBaseDepth(lyr);
-    float particleZ = baseZ * (0.82 + 0.36 * seedD);
+    vec2 bounds = layerDepthBounds(lyr);
+    float particleZ = (uArchMode == 0) ? 7.5 : mix(bounds.x, bounds.y, zFrac);
+    float fovScale = 0.4452 / max(uTanHalfFov, 0.12);
 
     // Check G-Buffer Occlusion (Naive Flat 2D skips occlusion so you can see it clip!)
     vec4 gCell = texture(uSceneGTex, clamp(uv, vec2(0.002), vec2(0.998)));
@@ -729,8 +838,8 @@ void main() {
         vec2 fwd = spd > 1e-4 ? (dir / spd) : vec2(0.0, -1.0);
         vec2 side = vec2(-fwd.y, fwd.x);
 
-        // Screen-space minimum floor keeps Far Field (L0 31m) crisp & dense!
-        float depthScale = (uArchMode == 0) ? 1.0 : clamp(9.5 / max(particleZ, 2.5), 0.48, 1.70);
+        // Screen-space minimum floor keeps Far Field (L0) crisp & dense while scaling with live zoom distance!
+        float depthScale = (uArchMode == 0) ? 1.0 : clamp((9.5 / max(particleZ, 1.8)) * fovScale, 0.48, 2.05);
         float lenVar = mix(0.55, 1.55, randSize);
         float widVar = mix(0.68, 1.32, randAlpha);
 
@@ -741,7 +850,7 @@ void main() {
             ? 0.0056 * depthScale * widVar
             : max(0.0010, (uWeather == 0 ? 0.00115 : 0.0021) * depthScale * widVar);
 
-        if (kind >= 2.5) {
+        if (kind >= 2.5 && uWeather != 2) {
             len *= 1.45;
             wid *= 1.35;
         }
@@ -888,6 +997,7 @@ export class ParticleDemoEngine
 
         // Movable 3D Sphere target
         this.spherePos = [0.0, 3.4, 1.5];
+        this.prevSpherePos = [0.0, 3.4, 1.5];
 
         // Demo controls
         this.archMode = 2;     // 0=naive, 1=parallax, 2=collide
@@ -915,6 +1025,7 @@ export class ParticleDemoEngine
         this.gH = 0;
         this.sceneColorTex = null;
         this.sceneGTex = null;
+        this.sceneVelTex = null;
         this.sceneFbo = null;
 
         this.texW = 128;
@@ -995,6 +1106,7 @@ export class ParticleDemoEngine
         const Gl = this.gl;
         if (this.sceneColorTex) Gl.deleteTexture(this.sceneColorTex);
         if (this.sceneGTex) Gl.deleteTexture(this.sceneGTex);
+        if (this.sceneVelTex) Gl.deleteTexture(this.sceneVelTex);
         if (this.sceneFbo) Gl.deleteFramebuffer(this.sceneFbo);
 
         this.gW = W;
@@ -1003,12 +1115,14 @@ export class ParticleDemoEngine
         const GIntFmt = this.extFloat ? Gl.RGBA32F : Gl.RGBA16F;
         const GType = this.extFloat ? Gl.FLOAT : Gl.HALF_FLOAT;
         this.sceneGTex = CreateTexture(Gl, W, H, GIntFmt, Gl.RGBA, GType, false);
+        this.sceneVelTex = CreateTexture(Gl, W, H, GIntFmt, Gl.RGBA, GType, false);
 
         const Fbo = Gl.createFramebuffer();
         Gl.bindFramebuffer(Gl.FRAMEBUFFER, Fbo);
         Gl.framebufferTexture2D(Gl.FRAMEBUFFER, Gl.COLOR_ATTACHMENT0, Gl.TEXTURE_2D, this.sceneColorTex, 0);
         Gl.framebufferTexture2D(Gl.FRAMEBUFFER, Gl.COLOR_ATTACHMENT1, Gl.TEXTURE_2D, this.sceneGTex, 0);
-        Gl.drawBuffers([Gl.COLOR_ATTACHMENT0, Gl.COLOR_ATTACHMENT1]);
+        Gl.framebufferTexture2D(Gl.FRAMEBUFFER, Gl.COLOR_ATTACHMENT2, Gl.TEXTURE_2D, this.sceneVelTex, 0);
+        Gl.drawBuffers([Gl.COLOR_ATTACHMENT0, Gl.COLOR_ATTACHMENT1, Gl.COLOR_ATTACHMENT2]);
         Gl.bindFramebuffer(Gl.FRAMEBUFFER, null);
         this.sceneFbo = Fbo;
     }
@@ -1069,8 +1183,14 @@ export class ParticleDemoEngine
             this.prevCamPos = [...Cam.eye];
             this.prevCamFwd = [...Cam.fwd];
             this.prevInvViewProj = new Float32Array(Cam.invViewProj);
+            this.prevSpherePos = [...this.spherePos];
             this.hasPrevCamera = true;
         }
+
+        const DxCam = Cam.eye[0] - this.prevCamPos[0];
+        const DyCam = Cam.eye[1] - this.prevCamPos[1];
+        const DzCam = Cam.eye[2] - this.prevCamPos[2];
+        const DollyZ = (DxCam * Cam.fwd[0] + DyCam * Cam.fwd[1] + DzCam * Cam.fwd[2]) * this.reprojScale;
 
         this.time += DtSec;
         this._ensureSceneGBuffer(W, H);
@@ -1078,7 +1198,7 @@ export class ParticleDemoEngine
         Gl.disable(Gl.DEPTH_TEST);
         Gl.disable(Gl.BLEND);
 
-        // 1. Render 3D Pure-SDF Scene + WorldNormal/LinearDepth G-Buffer
+        // 1. Render 3D Pure-SDF Scene + WorldNormal/LinearDepth + Object Motion Vector G-Buffer
         Gl.bindFramebuffer(Gl.FRAMEBUFFER, this.sceneFbo);
         Gl.viewport(0, 0, W, H);
         Gl.useProgram(this.progScene);
@@ -1089,6 +1209,8 @@ export class ParticleDemoEngine
         Gl.uniform1f(Gl.getUniformLocation(this.progScene, 'uAspect'), Aspect);
         Gl.uniform1f(Gl.getUniformLocation(this.progScene, 'uTanHalfFov'), Cam.tanHalfFov);
         Gl.uniform3fv(Gl.getUniformLocation(this.progScene, 'uSpherePos'), this.spherePos);
+        Gl.uniform3fv(Gl.getUniformLocation(this.progScene, 'uPrevSpherePos'), this.prevSpherePos);
+        Gl.uniformMatrix4fv(Gl.getUniformLocation(this.progScene, 'uCurrViewProj'), false, Cam.viewProj);
         Gl.uniform1i(Gl.getUniformLocation(this.progScene, 'uWeather'), this.weather);
         Gl.uniform1f(Gl.getUniformLocation(this.progScene, 'uTime'), this.time);
         Gl.drawArrays(Gl.TRIANGLES, 0, 3);
@@ -1111,6 +1233,10 @@ export class ParticleDemoEngine
         Gl.bindTexture(Gl.TEXTURE_2D, this.sceneGTex);
         Gl.uniform1i(Gl.getUniformLocation(this.progStep, 'uSceneGTex'), 2);
 
+        Gl.activeTexture(Gl.TEXTURE3);
+        Gl.bindTexture(Gl.TEXTURE_2D, this.sceneVelTex);
+        Gl.uniform1i(Gl.getUniformLocation(this.progStep, 'uSceneVelTex'), 3);
+
         Gl.uniformMatrix4fv(Gl.getUniformLocation(this.progStep, 'uPrevInvViewProj'), false, this.prevInvViewProj);
         Gl.uniformMatrix4fv(Gl.getUniformLocation(this.progStep, 'uCurrViewProj'), false, Cam.viewProj);
         Gl.uniformMatrix4fv(Gl.getUniformLocation(this.progStep, 'uCurrView'), false, Cam.view);
@@ -1126,6 +1252,7 @@ export class ParticleDemoEngine
         Gl.uniform1f(Gl.getUniformLocation(this.progStep, 'uBounceEnergy'), this.bounceEnergy);
         Gl.uniform1f(Gl.getUniformLocation(this.progStep, 'uWindX'), this.windX);
         Gl.uniform1f(Gl.getUniformLocation(this.progStep, 'uAspect'), Aspect);
+        Gl.uniform1f(Gl.getUniformLocation(this.progStep, 'uDollyZ'), DollyZ);
         Gl.drawArrays(Gl.TRIANGLES, 0, 3);
 
         this.ping = NextPing;
@@ -1190,14 +1317,16 @@ export class ParticleDemoEngine
         Gl.uniform1f(Gl.getUniformLocation(this.progDraw, 'uBounceEnergy'), this.bounceEnergy);
         Gl.uniform1f(Gl.getUniformLocation(this.progDraw, 'uWindX'), this.windX);
         Gl.uniform1f(Gl.getUniformLocation(this.progDraw, 'uTime'), this.time);
+        Gl.uniform1f(Gl.getUniformLocation(this.progDraw, 'uTanHalfFov'), Cam.tanHalfFov);
 
         const DrawCount = (this.archMode === 0) ? this.particlesPerLayer : this.totalParticles;
         Gl.drawArraysInstanced(Gl.TRIANGLES, 0, 6, DrawCount);
         Gl.disable(Gl.BLEND);
 
-        // Save current camera as next frame's previous camera
+        // Save current camera & object positions as next frame's previous state
         this.prevCamPos = [...Cam.eye];
         this.prevCamFwd = [...Cam.fwd];
         this.prevInvViewProj = new Float32Array(Cam.invViewProj);
+        this.prevSpherePos = [...this.spherePos];
     }
 }

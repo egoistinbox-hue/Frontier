@@ -592,12 +592,71 @@ struct EpicOnlineTransport::SdkRuntimeInstance
         {
             Runtime.Owner->SessionPhase             = EpicSessionPhase::Failed;
             Runtime.Owner->SessionSearchResultCount = 0u;
+            Runtime.Owner->SessionSearchResults.clear();
             Runtime.Owner->RedactedDiagnostic       = FormatRedactedEosResult("session_search_failed", Completion->ResultCode);
             return;
         }
         EOS_SessionSearch_GetSearchResultCountOptions CountOptions{};
         CountOptions.ApiVersion                 = EOS_SESSIONSEARCH_GETSEARCHRESULTCOUNT_API_LATEST;
         Runtime.Owner->SessionSearchResultCount = EOS_SessionSearch_GetSearchResultCount(Runtime.SearchHandle, &CountOptions);
+        Runtime.Owner->SessionSearchResults.clear();
+        for (uint32_t Index = 0u; Index < Runtime.Owner->SessionSearchResultCount; ++Index)
+        {
+            EOS_SessionSearch_CopySearchResultByIndexOptions CopyOptions{};
+            CopyOptions.ApiVersion   = EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+            CopyOptions.SessionIndex = Index;
+            EOS_HSessionDetails Details = nullptr;
+            if (EOS_SessionSearch_CopySearchResultByIndex(Runtime.SearchHandle, &CopyOptions, &Details) != EOS_EResult::EOS_Success ||
+                Details == nullptr)
+            {
+                continue;
+            }
+            EpicLobbySearchEntry Entry{};
+            Entry.ResultIndex = Index;
+
+            EOS_SessionDetails_CopyInfoOptions InfoOptions{};
+            InfoOptions.ApiVersion = EOS_SESSIONDETAILS_COPYINFO_API_LATEST;
+            EOS_SessionDetails_Info* Info = nullptr;
+            if (EOS_SessionDetails_CopyInfo(Details, &InfoOptions, &Info) == EOS_EResult::EOS_Success && Info != nullptr)
+            {
+                if (Info->SessionId != nullptr) Entry.SessionId = Info->SessionId;
+                Entry.OpenPublicConnections = Info->NumOpenPublicConnections;
+                if (Info->Settings != nullptr)
+                {
+                    if (Info->Settings->BucketId != nullptr) Entry.BucketId = Info->Settings->BucketId;
+                    Entry.MaxPublicConnections = Info->Settings->NumPublicConnections;
+                    Entry.AllowJoinInProgress  = (Info->Settings->bAllowJoinInProgress == EOS_TRUE);
+                }
+                EOS_SessionDetails_Info_Release(Info);
+            }
+
+            auto ReadStrAttr = [&](const char* Key, std::string& Out)
+            {
+                EOS_SessionDetails_CopySessionAttributeByKeyOptions AttrOptions{};
+                AttrOptions.ApiVersion = EOS_SESSIONDETAILS_COPYSESSIONATTRIBUTEBYKEY_API_LATEST;
+                AttrOptions.AttrKey    = Key;
+                EOS_SessionDetails_Attribute* Attr = nullptr;
+                if (EOS_SessionDetails_CopySessionAttributeByKey(Details, &AttrOptions, &Attr) == EOS_EResult::EOS_Success &&
+                    Attr != nullptr)
+                {
+                    if (Attr->Data != nullptr &&
+                        Attr->Data->ValueType == EOS_ESessionAttributeType::EOS_AT_STRING &&
+                        Attr->Data->Value.AsUtf8 != nullptr)
+                    {
+                        Out = Attr->Data->Value.AsUtf8;
+                    }
+                    EOS_SessionDetails_Attribute_Release(Attr);
+                }
+            };
+            ReadStrAttr("frontier_name", Entry.SessionName);
+            ReadStrAttr("frontier_host", Entry.HostDisplayName);
+            ReadStrAttr("frontier_map",  Entry.MapName);
+            ReadStrAttr("frontier_mode", Entry.ModeName);
+            if (Entry.SessionName.empty()) Entry.SessionName = Entry.SessionId;
+
+            EOS_SessionDetails_Release(Details);
+            Runtime.Owner->SessionSearchResults.push_back(std::move(Entry));
+        }
         Runtime.Owner->SessionPhase             = EpicSessionPhase::Searching;
         Runtime.Owner->RedactedDiagnostic       = "eos=session_search_complete";
     }
@@ -1046,6 +1105,16 @@ bool EpicOnlineTransport::InjectSimulatedAuthenticatedIdentity(
 
 bool EpicOnlineTransport::CreateMatchSession(std::string_view Name, std::string_view Bucket, uint32_t MaxPlayers) noexcept
 {
+    return CreateMatchSessionWithMetadata(Name, Bucket, MaxPlayers, "Cyclorama", "Free Roam");
+}
+
+bool EpicOnlineTransport::CreateMatchSessionWithMetadata(
+    std::string_view Name,
+    std::string_view Bucket,
+    uint32_t         MaxPlayers,
+    std::string_view MapName,
+    std::string_view ModeName) noexcept
+{
     if (IdentityPhase != EpicIdentityPhase::Authenticated || Sdk->Sessions == nullptr || Name.empty() || Bucket.empty() ||
         Name.size() > 64u || Bucket.size() > 64u || MaxPlayers < 2u || MaxPlayers > 100u ||
         SessionPhase == EpicSessionPhase::Creating || SessionPhase == EpicSessionPhase::Ready ||
@@ -1056,6 +1125,9 @@ bool EpicOnlineTransport::CreateMatchSession(std::string_view Name, std::string_
     }
     const std::string SessionName(Name);
     const std::string BucketId(Bucket);
+    const std::string MapStr(MapName.empty() ? "Cyclorama" : MapName);
+    const std::string ModeStr(ModeName.empty() ? "Free Roam" : ModeName);
+    const std::string HostStr(!SignedInProfile.SanitizedDisplayName.empty() ? SignedInProfile.SanitizedDisplayName : "Driver");
 
     EOS_Sessions_CreateSessionModificationOptions CreateOptions{};
     CreateOptions.ApiVersion       = EOS_SESSIONS_CREATESESSIONMODIFICATION_API_LATEST;
@@ -1088,17 +1160,25 @@ bool EpicOnlineTransport::CreateMatchSession(std::string_view Name, std::string_
         return false;
     }
 
-    EOS_Sessions_AttributeData BucketAttribute{};
-    BucketAttribute.ApiVersion   = EOS_SESSIONS_ATTRIBUTEDATA_API_LATEST;
-    BucketAttribute.Key          = "frontier_bucket";
-    BucketAttribute.ValueType    = EOS_ESessionAttributeType::EOS_AT_STRING;
-    BucketAttribute.Value.AsUtf8 = BucketId.c_str();
+    auto AddStrAttr = [&](const char* Key, const std::string& Val) -> bool
+    {
+        EOS_Sessions_AttributeData Attr{};
+        Attr.ApiVersion   = EOS_SESSIONS_ATTRIBUTEDATA_API_LATEST;
+        Attr.Key          = Key;
+        Attr.ValueType    = EOS_ESessionAttributeType::EOS_AT_STRING;
+        Attr.Value.AsUtf8 = Val.c_str();
 
-    EOS_SessionModification_AddAttributeOptions AttributeOptions{};
-    AttributeOptions.ApiVersion        = EOS_SESSIONMODIFICATION_ADDATTRIBUTE_API_LATEST;
-    AttributeOptions.SessionAttribute  = &BucketAttribute;
-    AttributeOptions.AdvertisementType = EOS_ESessionAttributeAdvertisementType::EOS_SAAT_Advertise;
-    if (EOS_SessionModification_AddAttribute(Modification, &AttributeOptions) != EOS_EResult::EOS_Success)
+        EOS_SessionModification_AddAttributeOptions AttrOpts{};
+        AttrOpts.ApiVersion        = EOS_SESSIONMODIFICATION_ADDATTRIBUTE_API_LATEST;
+        AttrOpts.SessionAttribute  = &Attr;
+        AttrOpts.AdvertisementType = EOS_ESessionAttributeAdvertisementType::EOS_SAAT_Advertise;
+        return EOS_SessionModification_AddAttribute(Modification, &AttrOpts) == EOS_EResult::EOS_Success;
+    };
+    if (!AddStrAttr("frontier_bucket", BucketId) ||
+        !AddStrAttr("frontier_name", SessionName) ||
+        !AddStrAttr("frontier_host", HostStr) ||
+        !AddStrAttr("frontier_map", MapStr) ||
+        !AddStrAttr("frontier_mode", ModeStr))
     {
         EOS_SessionModification_Release(Modification);
         return false;
@@ -1141,6 +1221,7 @@ bool EpicOnlineTransport::SearchMatchSessions(std::string_view BucketIdentifier,
     }
     Sdk->ReleaseSearch();
     SessionSearchResultCount = 0u;
+    SessionSearchResults.clear();
 
     EOS_Sessions_CreateSessionSearchOptions CreateOptions{};
     CreateOptions.ApiVersion       = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
@@ -1237,6 +1318,12 @@ bool EpicOnlineTransport::LeaveMatchSession() noexcept
 //------------------------------------------------------------------------------------------------------------------------
 //                                           CHANNEL TRANSPORT & CREDENTIAL HYGIENE
 //------------------------------------------------------------------------------------------------------------------------
+
+void EpicOnlineTransport::InjectSimulatedSessionSearchResults(std::vector<EpicLobbySearchEntry> Entries)
+{
+    SessionSearchResults = std::move(Entries);
+    SessionSearchResultCount = static_cast<uint32_t>(SessionSearchResults.size());
+}
 
 void EpicOnlineTransport::ScrubSensitiveCredentials() noexcept
 {

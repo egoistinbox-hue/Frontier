@@ -361,6 +361,44 @@ bool NetworkingExtension::RevokeEpicPersistentAuthentication() noexcept
     return EpicChannel.RevokePersistentAuthentication();
 }
 
+void NetworkingExtension::SignOutEpic() noexcept
+{
+    (void)EpicChannel.LeaveMatchSession();
+    EpicChannel.SignOut();
+    PhotonChannel.CloseChannel();
+    PhotonChannel.ScrubIdentityToken();
+}
+
+bool NetworkingExtension::SearchEpicLobbies(std::string_view BucketIdentifier, uint32_t MaxResults) noexcept
+{
+    return EpicChannel.SearchMatchSessions(BucketIdentifier, MaxResults);
+}
+
+bool NetworkingExtension::CreateEpicLobby(
+    std::string_view SessionName,
+    std::string_view BucketIdentifier,
+    uint32_t         MaxPlayers,
+    std::string_view MapName,
+    std::string_view ModeName) noexcept
+{
+    return EpicChannel.CreateMatchSessionWithMetadata(SessionName, BucketIdentifier, MaxPlayers, MapName, ModeName);
+}
+
+bool NetworkingExtension::JoinEpicLobby(uint32_t SearchResultIndex, std::string_view LocalSessionName) noexcept
+{
+    return EpicChannel.JoinMatchSession(SearchResultIndex, LocalSessionName);
+}
+
+bool NetworkingExtension::StartEpicLobby() noexcept
+{
+    return EpicChannel.StartMatchSession();
+}
+
+bool NetworkingExtension::LeaveEpicLobby() noexcept
+{
+    return EpicChannel.LeaveMatchSession();
+}
+
 bool NetworkingExtension::BindPhotonRoomFromEpicIdentity()
 {
     if (EpicChannel.QueryIdentityPhase() != EpicIdentityPhase::Authenticated ||
@@ -376,7 +414,11 @@ bool NetworkingExtension::BindPhotonRoomFromEpicIdentity()
     RoomConfiguration.BoundRegionCluster    = ActiveConfiguration.PreferredRelayCluster;
     RoomConfiguration.EpicUserIdentifier    = std::string(EpicChannel.QueryProductUserIdentifier());
     RoomConfiguration.DisplayName           = Profile.SanitizedDisplayName;
-    if (!ActiveConfiguration.SessionProfileName.empty())
+    if (!EpicChannel.QueryActiveSessionName().empty())
+    {
+        RoomConfiguration.RoomName = std::string(EpicChannel.QueryActiveSessionName());
+    }
+    else if (!ActiveConfiguration.SessionProfileName.empty())
     {
         RoomConfiguration.RoomName = ActiveConfiguration.SessionProfileName;
     }
@@ -388,6 +430,20 @@ bool NetworkingExtension::BindPhotonRoomFromEpicIdentity()
         RoomConfiguration.EpicIdentityJwtToken.clear();
     }
     return ConfiguredOk;
+}
+
+bool NetworkingExtension::ConnectPhotonAfterEpicLogin()
+{
+    if (!BindPhotonRoomFromEpicIdentity())
+    {
+        return false;
+    }
+    if (!PhotonChannel.OpenChannel())
+    {
+        return false;
+    }
+    (void)ActivatePreferredOrFallbackTransport();
+    return true;
 }
 
 void NetworkingExtension::AttachSharedLoopbackSwitch(

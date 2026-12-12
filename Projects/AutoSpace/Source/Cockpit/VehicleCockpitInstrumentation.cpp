@@ -11,6 +11,7 @@
 
 #include "Engine/Constants/MathConstants.h"
 #include "Engine/GeometricRaster/GlobalIllumination/VulkanWorldRenderSequence.h"
+#include "Engine/NetworkingSpace/NetworkingExtension.h"
 
 #include <algorithm>
 #include <cctype>
@@ -832,6 +833,189 @@ HmiVehicleSyncDelta VehicleCockpitInstrumentation::CollectPendingVehicleSync() n
         std::min<uint8_t>(Os.Lighting.HeadlampMode, 3u));
     HmiConfig_.ActiveAeroEnabled    = Os.Tune.RearWingEnabled;
     return Delta;
+}
+
+void VehicleCockpitInstrumentation::SynchronizeOnlineNetworking(
+    Frontier::NetworkingSpace::NetworkingExtension* Networking) noexcept
+{
+    if (Networking == nullptr)
+    {
+        return;
+    }
+
+    auto& Onl  = HmiEncoder_.MutableFrontierOsState().Online;
+    auto& Epic = Networking->AccessEpicTransport();
+
+    static constexpr const char* kMaps[7] = {
+        "Cyclorama", "Forest Stage", "Racing Garage", "Training Ground", "Editorial BTS", "Bounce Studio", "Warehouse"
+    };
+    static constexpr const char* kModes[4] = {
+        "Free Roam", "Time Attack", "Drift", "Ranked"
+    };
+
+    // 1. Drain UI-triggered EOS / Photon actions
+    if (Onl.PendingSignInMethod >= 0)
+    {
+        const int8_t Method = Onl.PendingSignInMethod;
+        Onl.PendingSignInMethod = -1;
+        if (Method == 0)
+        {
+            (void)Networking->BeginEpicAccountPortalLogin();
+        }
+        else
+        {
+            (void)Networking->BeginEpicAuthentication();
+        }
+        InteractiveDirty_ = true;
+    }
+    if (Onl.PendingConsentChoice != 0)
+    {
+        const bool Approve = (Onl.PendingConsentChoice == 1);
+        Onl.PendingConsentChoice = 0;
+        (void)Networking->ResolveEpicProductUserConsent(Approve);
+        InteractiveDirty_ = true;
+    }
+    if (Onl.PendingSignOut)
+    {
+        Onl.PendingSignOut = false;
+        Networking->SignOutEpic();
+        Onl.Lobbies.clear();
+        Onl.ActiveSessionName.clear();
+        Onl.LocalReady = false;
+        InteractiveDirty_ = true;
+    }
+    if (Onl.PendingSearchLobbies)
+    {
+        Onl.PendingSearchLobbies = false;
+        (void)Networking->SearchEpicLobbies(Onl.BucketId.empty() ? "AutoSpaceDefault" : Onl.BucketId, 16u);
+        InteractiveDirty_ = true;
+    }
+    if (Onl.PendingCreateLobby)
+    {
+        Onl.PendingCreateLobby = false;
+        const char* MapLbl  = kMaps[Onl.DraftLevelIdx % 7u];
+        const char* ModeLbl = kModes[Onl.DraftModeIdx % 4u];
+        const std::string Name = "AutoSpace-" + std::string(MapLbl);
+        if (Networking->CreateEpicLobby(
+                Name,
+                Onl.BucketId.empty() ? "AutoSpaceDefault" : Onl.BucketId,
+                std::clamp<uint32_t>(Onl.DraftMaxPlayers, 2u, 16u),
+                MapLbl,
+                ModeLbl))
+        {
+            Onl.ActiveMapName  = MapLbl;
+            Onl.ActiveModeName = ModeLbl;
+            (void)Networking->ConnectPhotonAfterEpicLogin();
+        }
+        InteractiveDirty_ = true;
+    }
+    if (Onl.PendingJoinLobbyIdx >= 0)
+    {
+        const uint32_t Idx = static_cast<uint32_t>(Onl.PendingJoinLobbyIdx);
+        Onl.PendingJoinLobbyIdx = -1;
+        const auto Results = Epic.InspectSessionSearchResults();
+        if (Idx < Results.size())
+        {
+            Onl.ActiveMapName  = Results[Idx].MapName;
+            Onl.ActiveModeName = Results[Idx].ModeName;
+        }
+        if (Networking->JoinEpicLobby(Idx, "AutoSpaceSession"))
+        {
+            (void)Networking->ConnectPhotonAfterEpicLogin();
+        }
+        InteractiveDirty_ = true;
+    }
+    if (Onl.PendingStartSession)
+    {
+        Onl.PendingStartSession = false;
+        (void)Networking->StartEpicLobby();
+        (void)Networking->ConnectPhotonAfterEpicLogin();
+        InteractiveDirty_ = true;
+    }
+    if (Onl.PendingLeaveLobby)
+    {
+        Onl.PendingLeaveLobby = false;
+        (void)Networking->LeaveEpicLobby();
+        Onl.ActiveSessionName.clear();
+        Onl.LocalReady = false;
+        InteractiveDirty_ = true;
+    }
+    if (Onl.PendingBindPhoton)
+    {
+        Onl.PendingBindPhoton = false;
+        (void)Networking->ConnectPhotonAfterEpicLogin();
+        InteractiveDirty_ = true;
+    }
+
+    // 2. Mirror live EOS + Photon state back into FrontierOS
+    const uint8_t PrevId   = Onl.IdentityPhase;
+    const uint8_t PrevSess = Onl.SessionPhase;
+    Onl.IdentityPhase      = static_cast<uint8_t>(Epic.QueryIdentityPhase());
+    Onl.SessionPhase       = static_cast<uint8_t>(Epic.QuerySessionPhase());
+    Onl.EosSdkCompiled     = Frontier::NetworkingSpace::EpicOnlineTransport::QuerySdkCompiled();
+    Onl.ProductUserId      = std::string(Epic.QueryProductUserIdentifier());
+    Onl.StatusText         = std::string(Epic.InspectRedactedDiagnostic());
+    Onl.ActiveSessionName  = std::string(Epic.QueryActiveSessionName());
+
+    const auto& Prof = Epic.InspectSignedInProfile();
+    if (!Prof.SanitizedDisplayName.empty())
+    {
+        Onl.PlayerName = Prof.SanitizedDisplayName;
+    }
+    else if (Onl.IdentityPhase != 5u)
+    {
+        Onl.PlayerName = "Nomad";
+    }
+
+    const auto& Photon = Networking->InspectPhotonTransport();
+    Onl.PhotonBound = Photon.QueryChannelReady();
+    Onl.PhotonOpen  = Photon.QueryChannelOperational();
+
+    const auto SearchSpan = Epic.InspectSessionSearchResults();
+    if (Onl.Lobbies.size() != SearchSpan.size())
+    {
+        Onl.Lobbies.clear();
+        Onl.Lobbies.reserve(SearchSpan.size());
+        for (const auto& E : SearchSpan)
+        {
+            Frontier::Components::Instrumentation::FrontierOs::OnlineLobbyEntry Row {};
+            Row.ResultIndex = E.ResultIndex;
+            Row.SessionName = E.SessionName;
+            Row.HostName    = E.HostDisplayName;
+            Row.MapName     = E.MapName;
+            Row.ModeName    = E.ModeName;
+            Row.OpenSlots   = E.OpenPublicConnections;
+            Row.MaxPlayers  = E.MaxPublicConnections;
+            Onl.Lobbies.push_back(std::move(Row));
+        }
+        InteractiveDirty_ = true;
+    }
+
+    // Auto-route Connect page on EOS identity/session transitions
+    if (Onl.IdentityPhase == 4u && Onl.Page != Frontier::Components::Instrumentation::FrontierOs::OnlinePageKind::Consent)
+    {
+        Onl.Page = Frontier::Components::Instrumentation::FrontierOs::OnlinePageKind::Consent;
+        InteractiveDirty_ = true;
+    }
+    else if (Onl.IdentityPhase == 5u && PrevId != 5u)
+    {
+        (void)Networking->ConnectPhotonAfterEpicLogin();
+        Onl.PhotonBound = Photon.QueryChannelReady();
+        Onl.PhotonOpen  = Photon.QueryChannelOperational();
+        if (Onl.Page == Frontier::Components::Instrumentation::FrontierOs::OnlinePageKind::EosSignIn ||
+            Onl.Page == Frontier::Components::Instrumentation::FrontierOs::OnlinePageKind::Consent)
+        {
+            Onl.Page = Frontier::Components::Instrumentation::FrontierOs::OnlinePageKind::PortalHome;
+        }
+        InteractiveDirty_ = true;
+    }
+    if ((Onl.SessionPhase == 2u || Onl.SessionPhase == 6u) && PrevSess != Onl.SessionPhase &&
+        (Onl.Page == Frontier::Components::Instrumentation::FrontierOs::OnlinePageKind::CreateLobby ||
+         Onl.Page == Frontier::Components::Instrumentation::FrontierOs::OnlinePageKind::Lobbies))
+    {
+        Onl.Page = Frontier::Components::Instrumentation::FrontierOs::OnlinePageKind::LobbyRoom;
+        InteractiveDirty_ = true;
+    }
 }
 
 HmiVehicleSyncDelta VehicleCockpitInstrumentation::ApplyHmiPointer(

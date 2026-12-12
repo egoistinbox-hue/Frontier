@@ -118,6 +118,10 @@ void EpicOnlineTransport::SignOut() noexcept
         SimulatedIdentityJwt.clear();
     }
     ProductUserIdentifier.clear();
+    ActiveSessionName.clear();
+    SessionSearchResults.clear();
+    SessionSearchResultCount = 0u;
+    SessionPhase = EpicSessionPhase::None;
     IdentityPhase = CredentialsValid ? EpicIdentityPhase::PlatformReady : EpicIdentityPhase::Unconfigured;
 }
 
@@ -127,11 +131,96 @@ std::string EpicOnlineTransport::CopyEpicIdentityJwt() const
 }
 bool EpicOnlineTransport::RegisterPeer([[maybe_unused]] uint32_t EndpointIdentifier, [[maybe_unused]] std::string_view RemoteProductUserText) { return false; }
 void EpicOnlineTransport::UnregisterPeer([[maybe_unused]] uint32_t EndpointIdentifier) noexcept {}
-bool EpicOnlineTransport::CreateMatchSession([[maybe_unused]] std::string_view SessionName, [[maybe_unused]] std::string_view BucketIdentifier, [[maybe_unused]] uint32_t MaxPlayers) noexcept { return false; }
-bool EpicOnlineTransport::StartMatchSession() noexcept { return false; }
-bool EpicOnlineTransport::SearchMatchSessions([[maybe_unused]] std::string_view BucketIdentifier, [[maybe_unused]] uint32_t MaxResults) noexcept { return false; }
-bool EpicOnlineTransport::JoinMatchSession([[maybe_unused]] uint32_t SearchResultIndex, [[maybe_unused]] std::string_view LocalSessionName) noexcept { return false; }
-bool EpicOnlineTransport::LeaveMatchSession() noexcept { return false; }
+bool EpicOnlineTransport::CreateMatchSession(std::string_view SessionName, std::string_view BucketIdentifier, uint32_t MaxPlayers) noexcept
+{
+    return CreateMatchSessionWithMetadata(SessionName, BucketIdentifier, MaxPlayers, "Cyclorama", "Free Roam");
+}
+
+bool EpicOnlineTransport::CreateMatchSessionWithMetadata(
+    std::string_view SessionName,
+    std::string_view BucketIdentifier,
+    uint32_t         MaxPlayers,
+    std::string_view MapName,
+    std::string_view ModeName) noexcept
+{
+    if (SimulatedBridge == nullptr || IdentityPhase != EpicIdentityPhase::Authenticated ||
+        SessionName.empty() || BucketIdentifier.empty() || MaxPlayers < 2u)
+    {
+        return false;
+    }
+    ActiveSessionName = std::string(SessionName);
+    SessionPhase      = EpicSessionPhase::Ready;
+    EpicLobbySearchEntry SelfEntry{};
+    SelfEntry.ResultIndex           = 0u;
+    SelfEntry.SessionId             = "sim-" + ActiveSessionName;
+    SelfEntry.SessionName           = ActiveSessionName;
+    SelfEntry.HostDisplayName       = SignedInProfile.SanitizedDisplayName.empty() ? "Nomad" : SignedInProfile.SanitizedDisplayName;
+    SelfEntry.BucketId              = std::string(BucketIdentifier);
+    SelfEntry.MapName               = std::string(MapName.empty() ? "Cyclorama" : MapName);
+    SelfEntry.ModeName              = std::string(ModeName.empty() ? "Free Roam" : ModeName);
+    SelfEntry.OpenPublicConnections = MaxPlayers - 1u;
+    SelfEntry.MaxPublicConnections  = MaxPlayers;
+    SessionSearchResults.insert(SessionSearchResults.begin(), std::move(SelfEntry));
+    SessionSearchResultCount = static_cast<uint32_t>(SessionSearchResults.size());
+    RedactedDiagnostic = "eos=sim_session_ready";
+    return true;
+}
+
+bool EpicOnlineTransport::StartMatchSession() noexcept
+{
+    if (SimulatedBridge == nullptr || IdentityPhase != EpicIdentityPhase::Authenticated || SessionPhase != EpicSessionPhase::Ready)
+    {
+        return false;
+    }
+    SessionPhase       = EpicSessionPhase::Active;
+    RedactedDiagnostic = "eos=sim_session_started";
+    return true;
+}
+
+bool EpicOnlineTransport::SearchMatchSessions(std::string_view BucketIdentifier, uint32_t MaxResults) noexcept
+{
+    if (SimulatedBridge == nullptr || IdentityPhase != EpicIdentityPhase::Authenticated || BucketIdentifier.empty() || MaxResults == 0u)
+    {
+        return false;
+    }
+    SessionPhase       = EpicSessionPhase::Searching;
+    SessionSearchResultCount = static_cast<uint32_t>(SessionSearchResults.size());
+    RedactedDiagnostic = "eos=sim_session_search_complete";
+    return true;
+}
+
+bool EpicOnlineTransport::JoinMatchSession(uint32_t SearchResultIndex, std::string_view LocalSessionName) noexcept
+{
+    if (SimulatedBridge == nullptr || IdentityPhase != EpicIdentityPhase::Authenticated ||
+        SearchResultIndex >= SessionSearchResults.size() || LocalSessionName.empty())
+    {
+        return false;
+    }
+    ActiveSessionName  = SessionSearchResults[SearchResultIndex].SessionName.empty()
+        ? std::string(LocalSessionName)
+        : SessionSearchResults[SearchResultIndex].SessionName;
+    SessionPhase       = EpicSessionPhase::Active;
+    RedactedDiagnostic = "eos=sim_session_joined";
+    return true;
+}
+
+bool EpicOnlineTransport::LeaveMatchSession() noexcept
+{
+    if (SimulatedBridge == nullptr || (SessionPhase != EpicSessionPhase::Active && SessionPhase != EpicSessionPhase::Ready))
+    {
+        return false;
+    }
+    ActiveSessionName.clear();
+    SessionPhase       = EpicSessionPhase::None;
+    RedactedDiagnostic = "eos=sim_session_left";
+    return true;
+}
+
+void EpicOnlineTransport::InjectSimulatedSessionSearchResults(std::vector<EpicLobbySearchEntry> Entries)
+{
+    SessionSearchResults = std::move(Entries);
+    SessionSearchResultCount = static_cast<uint32_t>(SessionSearchResults.size());
+}
 
 void EpicOnlineTransport::AttachSimulatedBridgeSwitch(LoopbackPacketSwitch* BridgeSwitch, uint32_t LocalEndpointIdentifier) noexcept
 {

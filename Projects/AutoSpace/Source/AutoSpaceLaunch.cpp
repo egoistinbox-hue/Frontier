@@ -973,6 +973,7 @@ int main(int ArgumentCount, char** ArgumentVector)
         {
             break;
         }
+        CockpitUi.SynchronizeOnlineNetworking(Session.AccessRuntimeLoop().AccessNetworking());
 
         const auto& InputReading = RuntimeLoop.InspectInput().InspectEditorSnapshot();
 

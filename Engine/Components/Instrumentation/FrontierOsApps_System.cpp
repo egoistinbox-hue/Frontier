@@ -927,87 +927,239 @@ void EncodeAppExchange(const UiContext& Ctx, const FrontierOsState& State)
     }
 }
 
-void EncodeAppOnline(const UiContext& Ctx, const FrontierOsState&)
+void EncodeAppOnline(const UiContext& Ctx, const FrontierOsState& State)
 {
+    const auto& Onl = State.Online;
+    const bool SignedIn = (Onl.IdentityPhase == 5u);
+
     DrawBox(Ctx, 0.0f, 56.0f, 1920.0f, 936.0f, 0.0f, { 0.047f, 0.051f, 0.063f, 1.0f });
     // Browser-chrome Connect page matching online.css (.ob-tabs h=54 -> y=56..110, .ob-bar h=72 -> y=110..182)
     DrawBox(Ctx, 0.0f, 56.0f, 1920.0f, 54.0f, 0.0f, { 0.059f, 0.063f, 0.075f, 1.0f });
     DrawBox(Ctx, 18.0f, 64.0f, 300.0f, 46.0f, 12.0f, { 0.090f, 0.094f, 0.110f, 1.0f });
     DrawCircle(Ctx, 42.0f, 87.0f, 10.0f, { 0.36f, 0.45f, 1.0f, 1.0f });
     DrawArc(Ctx, 42.5f, 87.0f, 5.0f, 45.0f, 315.0f, 2.5f, { 1, 1, 1, 1 });
-    DrawText(Ctx, 62.0f, 87.0f, "New tab", 14.0f, Ctx.Palette.Text, FontWeight::Regular);
+    const char* TabTitle = (Onl.Page == OnlinePageKind::Start) ? "New tab" : (SignedIn ? "Connect · Online" : "Connect · Sign in");
+    DrawText(Ctx, 62.0f, 87.0f, TabTitle, 14.0f, Ctx.Palette.Text, FontWeight::Regular);
     DrawText(Ctx, 294.0f, 87.0f, "×", 17.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+    Ctx.AddHit(274.0f, 64.0f, 40.0f, 46.0f, 1005u);
     DrawText(Ctx, 342.0f, 87.0f, "+", 19.0f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Center);
+    Ctx.AddHit(322.0f, 64.0f, 40.0f, 46.0f, 3611u);
 
     DrawBox(Ctx, 0.0f, 110.0f, 1920.0f, 72.0f, 0.0f, { 0.090f, 0.094f, 0.110f, 1.0f });
     DrawGlyph(Ctx, "back", 44.0f, 146.0f, 22.0f, Ctx.Palette.Text3);
+    Ctx.AddHit(18.0f, 118.0f, 52.0f, 56.0f, 3612u);
     DrawGlyph(Ctx, "forward", 104.0f, 146.0f, 22.0f, Ctx.Palette.Text3);
     DrawGlyph(Ctx, "refresh", 164.0f, 146.0f, 20.0f, Ctx.Palette.Text2);
+    Ctx.AddHit(138.0f, 118.0f, 52.0f, 56.0f, 3613u);
     DrawBox(Ctx, 206.0f, 120.0f, 1518.0f, 52.0f, 26.0f, { 0.051f, 0.055f, 0.067f, 1.0f }, Ctx.Palette.Edge, 1.0f);
     DrawGlyph(Ctx, "globe", 232.0f, 146.0f, 16.0f, Ctx.Palette.Ok);
-    DrawText(Ctx, 256.0f, 146.0f, "frontier://connect", 16.0f, Ctx.Palette.Text, FontWeight::Regular);
-    DrawGlyph(Ctx, "connectionOff", 1762.0f, 146.0f, 16.0f, Ctx.Palette.Text3);
-    DrawText(Ctx, 1892.0f, 146.0f, "Not connected", 14.5f, Ctx.Palette.Text3, FontWeight::Light, TextAlign::Right);
+    const char* UrlText = "frontier://connect";
+    if (Onl.Page == OnlinePageKind::EosSignIn)        UrlText = "frontier://connect/eos/login";
+    else if (Onl.Page == OnlinePageKind::Consent)     UrlText = "frontier://connect/eos/consent";
+    else if (Onl.Page == OnlinePageKind::PortalHome)  UrlText = "frontier://connect/home";
+    else if (Onl.Page == OnlinePageKind::Lobbies)     UrlText = "frontier://connect/lobbies";
+    else if (Onl.Page == OnlinePageKind::CreateLobby) UrlText = "frontier://connect/create";
+    else if (Onl.Page == OnlinePageKind::LobbyRoom)   UrlText = "frontier://connect/room";
+    DrawText(Ctx, 256.0f, 146.0f, UrlText, 16.0f, Ctx.Palette.Text, FontWeight::Regular);
+    DrawGlyph(Ctx, SignedIn ? "signal" : "connectionOff", 1762.0f, 146.0f, 16.0f, SignedIn ? Ctx.Palette.Ok : Ctx.Palette.Text3);
+    const std::string ConnLbl = SignedIn
+        ? (Onl.PhotonBound ? (Onl.PlayerName + " · Photon") : (Onl.PlayerName + " · EOS"))
+        : Onl.StatusText;
+    DrawText(Ctx, 1892.0f, 146.0f, ConnLbl, 14.5f, SignedIn ? Ctx.Palette.Ok : Ctx.Palette.Text3, FontWeight::Light, TextAlign::Right);
 
-    DrawBox(Ctx, 288.0f, 240.0f, 84.0f, 84.0f, 26.0f, { 0.36f, 0.45f, 1.0f, 1.0f });
-    for (uint32_t R = 0u; R < 21u; ++R)
+    if (Onl.Page == OnlinePageKind::Start)
     {
-        for (uint32_t C = 0u; C < 21u; ++C)
+        DrawBox(Ctx, 288.0f, 240.0f, 84.0f, 84.0f, 26.0f, { 0.36f, 0.45f, 1.0f, 1.0f });
+        for (uint32_t R = 0u; R < 21u; ++R)
         {
-            const float Fx = (static_cast<float>(C) + 0.5f) * 4.0f - 42.0f;
-            const float Fy = (static_cast<float>(R) + 0.5f) * 4.0f - 42.0f;
-            const float Qx = std::max(0.0f, std::fabs(Fx) - 16.0f);
-            const float Qy = std::max(0.0f, std::fabs(Fy) - 16.0f);
-            if (Qx * Qx + Qy * Qy > 24.5f * 24.5f) continue;
-            const float T = (static_cast<float>(R) + static_cast<float>(C)) / 40.0f;
-            DrawBox(Ctx, 288.0f + static_cast<float>(C) * 4.0f, 240.0f + static_cast<float>(R) * 4.0f, 4.4f, 4.4f, 0.0f,
-                    { 0.243f + (0.545f - 0.243f) * T, 0.569f + (0.361f - 0.569f) * T, 1.0f, 1.0f });
+            for (uint32_t C = 0u; C < 21u; ++C)
+            {
+                const float Fx = (static_cast<float>(C) + 0.5f) * 4.0f - 42.0f;
+                const float Fy = (static_cast<float>(R) + 0.5f) * 4.0f - 42.0f;
+                const float Qx = std::max(0.0f, std::fabs(Fx) - 16.0f);
+                const float Qy = std::max(0.0f, std::fabs(Fy) - 16.0f);
+                if (Qx * Qx + Qy * Qy > 24.5f * 24.5f) continue;
+                const float T = (static_cast<float>(R) + static_cast<float>(C)) / 40.0f;
+                DrawBox(Ctx, 288.0f + static_cast<float>(C) * 4.0f, 240.0f + static_cast<float>(R) * 4.0f, 4.4f, 4.4f, 0.0f,
+                        { 0.243f + (0.545f - 0.243f) * T, 0.569f + (0.361f - 0.569f) * T, 1.0f, 1.0f });
+            }
+        }
+        DrawArc(Ctx, 330.0f, 282.0f, 14.5f, 45.0f, 315.0f, 5.5f, { 1, 1, 1, 1 });
+        DrawCircle(Ctx, 343.0f, 282.0f, 4.5f, { 1, 1, 1, 1 });
+        DrawText(Ctx, 398.0f, 266.0f, "Connect", 47.0f, Ctx.Palette.Text, FontWeight::Bold);
+        DrawText(Ctx, 398.0f, 312.5f, "Choose a server to sign in to. Once you are in, find a lobby or start your own.", 20.5f, Ctx.Palette.Text2, FontWeight::Regular);
+
+        struct ProviderCard { const char* Tag; const char* Title1; const char* Title2; const char* Host1; const char* Host2; const char* B1; const char* B2; const char* B3; const char* B4; const char* Ping; RgbaColor Col; };
+        const ProviderCard Cards[4] = {
+            { "E",   "Epic Online",  "Services",  "api.epicgames.dev",        nullptr,           "Epic Account + Connect", "Lobbies & sessions",      "Friends & presence",    "Voice (RTC)",        "Africa South · 21 ms", { 0.949f, 0.949f, 0.949f, 1.0f } },
+            { "P",   "Photon Cloud", nullptr,     "ns.photonengine.io",       nullptr,           "Realtime / Fusion rooms","Best-region ping",        "Custom authentication", "Room properties",    "South Africa · 19 ms", { 0.102f, 0.639f, 1.000f, 1.0f } },
+            { "aws", "Amazon GameLift", nullptr,  "gamelift.af-south-",       "1.amazonaws.com", "Cognito sign-in",        "Dedicated fleets",        "FlexMatch matchmaking", "Player sessions",    "Cape Town · 22 ms",    { 1.000f, 0.600f, 0.000f, 1.0f } },
+            { "S",   "Dedicated server", nullptr, "play.frontier.local:7777", nullptr,           "Your own server",        "Token auth",              "LAN or internet",       "Full control",       "Africa South · 21 ms", { 0.561f, 0.502f, 1.000f, 1.0f } },
+        };
+        for (uint32_t I = 0u; I < 4u; ++I)
+        {
+            const float Cx = 288.0f + static_cast<float>(I) * 341.5f;
+            const bool TwoLineTitle = (Cards[I].Title2 != nullptr);
+            const bool TwoLineHost  = (Cards[I].Host2 != nullptr);
+            const float IconY = (TwoLineTitle || TwoLineHost) ? 388.0f : ((I == 0u) ? 392.0f : 382.0f);
+            const float BulletY0 = (I == 0u || I == 2u) ? 489.0f : 467.0f;
+            DrawBox(Ctx, Cx, 355.0f, 319.5f, 301.0f, 26.0f, { 0.082f, 0.086f, 0.102f, 1.0f }, Ctx.Palette.Edge, 1.0f);
+            DrawBox(Ctx, Cx + 26.0f, IconY, 56.0f, 56.0f, 16.0f, Cards[I].Col);
+            DrawText(Ctx, Cx + 54.0f, IconY + 28.0f, Cards[I].Tag, (I == 2u) ? 18.0f : 28.0f, (I == 0u || I == 2u) ? RgbaColor { 0.07f, 0.08f, 0.09f, 1.0f } : RgbaColor { 1, 1, 1, 1 }, FontWeight::Bold, TextAlign::Center);
+            DrawText(Ctx, Cx + 98.0f, IconY + (TwoLineTitle ? 12.0f : (TwoLineHost ? 11.0f : 18.0f)), Cards[I].Title1, (I == 0u) ? 23.5f : 22.0f, Ctx.Palette.Text, FontWeight::Bold);
+            float HostY = IconY + (TwoLineHost ? 32.0f : 42.0f);
+            if (TwoLineTitle)
+            {
+                DrawText(Ctx, Cx + 98.0f, IconY + 37.0f, Cards[I].Title2, 23.5f, Ctx.Palette.Text, FontWeight::Bold);
+                HostY = IconY + 59.0f;
+            }
+            DrawText(Ctx, Cx + 98.0f, HostY, Cards[I].Host1, 13.5f, Ctx.Palette.Text3, FontWeight::Regular);
+            if (TwoLineHost) DrawText(Ctx, Cx + 98.0f, HostY + 16.0f, Cards[I].Host2, 13.5f, Ctx.Palette.Text3, FontWeight::Regular);
+            const char* Bs[4] = { Cards[I].B1, Cards[I].B2, Cards[I].B3, Cards[I].B4 };
+            for (uint32_t B = 0u; B < 4u; ++B)
+            {
+                const float By = BulletY0 + static_cast<float>(B) * 31.0f;
+                DrawGlyph(Ctx, "check", Cx + 33.0f, By, 17.5f, Cards[I].Col);
+                DrawText(Ctx, Cx + 53.0f, By, Bs[B], 17.5f, Ctx.Palette.Text2, FontWeight::Regular);
+            }
+            DrawGlyph(Ctx, "signal", Cx + 31.0f, 620.0f, 14.5f, Ctx.Palette.Text3);
+            DrawText(Ctx, Cx + 46.0f, 620.0f, Cards[I].Ping, 15.5f, Ctx.Palette.Text3, FontWeight::Regular);
+            DrawText(Ctx, Cx + 293.5f, 620.0f, "Sign in ›", 17.5f, Ctx.Palette.Text, FontWeight::SemiBold, TextAlign::Right);
+            Ctx.AddHit(Cx, 355.0f, 319.5f, 301.0f, 3620u, static_cast<int32_t>(I));
+        }
+        DrawGlyph(Ctx, "user", 296.0f, 698.0f, 16.5f, Ctx.Palette.Text3);
+        DrawText(Ctx, 314.0f, 698.0f, "Playing offline as Nomad · signing in to a server creates your online profile", 17.5f, Ctx.Palette.Text2, FontWeight::Regular);
+        return;
+    }
+
+    if (Onl.Page == OnlinePageKind::EosSignIn)
+    {
+        DrawCard(Ctx, 420.0f, 232.0f, 1080.0f, 620.0f, 26.0f);
+        DrawBox(Ctx, 464.0f, 272.0f, 64.0f, 64.0f, 18.0f, { 0.95f, 0.95f, 0.95f, 1.0f });
+        DrawText(Ctx, 496.0f, 304.0f, "E", 34.0f, { 0.07f, 0.08f, 0.09f, 1.0f }, FontWeight::Bold, TextAlign::Center);
+        DrawText(Ctx, 550.0f, 292.0f, "Epic Online Services · Sign in", 32.0f, Ctx.Palette.Text, FontWeight::Bold);
+        DrawText(Ctx, 550.0f, 328.0f, "Authenticate via Epic Account -> Connect PUID -> bind Photon Cloud", 17.0f, Ctx.Palette.Text2, FontWeight::Light);
+        DrawText(Ctx, 464.0f, 374.0f, "Status: " + Onl.StatusText, 16.0f, (Onl.IdentityPhase == 6u) ? Ctx.Palette.Bad : Ctx.Palette.Accent, FontWeight::Regular);
+
+        struct AuthOpt { const char* Title; const char* Sub; const char* Tag; int32_t Method; };
+        const AuthOpt Opts[4] = {
+            { "Epic Account Portal (Recommended)", "Opens Epic browser login (EOS_LCT_AccountPortal) & creates Connect PUID", "EOS_LCT_AccountPortal", 0 },
+            { "Persistent Auto-Login",             "Uses saved local EOS token if available, otherwise falls back to Portal",  "EOS_LCT_PersistentAuth", 1 },
+            { "Epic Developer Auth Tool",          "Local DevAuthTool host:port credential for multi-client Studio testing",   "EOS_LCT_Developer", 2 },
+            { "Launcher Exchange Code",            "Consume one-time -AUTH_PASSWORD token passed by the AutoSpace Launcher",   "EOS_LCT_ExchangeCode", 3 },
+        };
+        for (uint32_t K = 0u; K < 4u; ++K)
+        {
+            const float Oy = 414.0f + static_cast<float>(K) * 86.0f;
+            DrawBox(Ctx, 464.0f, Oy, 992.0f, 74.0f, 16.0f, { 0.11f, 0.12f, 0.14f, 1.0f }, Ctx.Palette.Edge, 1.0f);
+            DrawText(Ctx, 488.0f, Oy + 28.0f, Opts[K].Title, 18.0f, Ctx.Palette.Text, FontWeight::SemiBold);
+            DrawText(Ctx, 488.0f, Oy + 52.0f, Opts[K].Sub, 14.0f, Ctx.Palette.Text2, FontWeight::Light);
+            DrawButton(Ctx, 1296.0f, Oy + 15.0f, 140.0f, 44.0f, "Sign in", ButtonVariant::Filled, "login", true, 3622u, Opts[K].Method);
+            Ctx.AddHit(464.0f, Oy, 992.0f, 74.0f, 3622u, Opts[K].Method);
+        }
+        DrawButton(Ctx, 464.0f, 780.0f, 160.0f, 48.0f, "Back", ButtonVariant::Tonal, "back", true, 3612u);
+        return;
+    }
+
+    if (Onl.Page == OnlinePageKind::Consent)
+    {
+        DrawCard(Ctx, 480.0f, 290.0f, 960.0f, 440.0f, 26.0f);
+        DrawText(Ctx, 524.0f, 344.0f, "Create AutoSpace Online Profile?", 32.0f, Ctx.Palette.Text, FontWeight::Bold);
+        DrawText(Ctx, 524.0f, 396.0f, "Your Epic Account authenticated, and a new Product User ID (PUID)", 18.0f, Ctx.Palette.Text2, FontWeight::Light);
+        DrawText(Ctx, 524.0f, 426.0f, "will be linked to this deployment to search lobbies and join Photon rooms.", 18.0f, Ctx.Palette.Text2, FontWeight::Light);
+        DrawText(Ctx, 524.0f, 476.0f, "Status: " + Onl.StatusText, 16.0f, Ctx.Palette.Accent, FontWeight::Regular);
+        DrawButton(Ctx, 524.0f, 642.0f, 220.0f, 54.0f, "Decline", ButtonVariant::Tonal, "close", true, 3626u);
+        DrawButton(Ctx, 1140.0f, 642.0f, 256.0f, 54.0f, "Approve & Continue", ButtonVariant::Filled, "check", true, 3625u);
+        return;
+    }
+
+    // Signed-in Connect portal header & navigation bar (PortalHome / Lobbies / CreateLobby / LobbyRoom)
+    DrawBox(Ctx, 0.0f, 182.0f, 1920.0f, 82.0f, 0.0f, { 0.068f, 0.072f, 0.086f, 1.0f });
+    DrawText(Ctx, 72.0f, 223.0f, "Connect", 26.0f, Ctx.Palette.Text, FontWeight::Bold);
+    static constexpr std::string_view kNav[4] = { "Overview", "Lobbies", "Create Lobby", "Active Room" };
+    const uint32_t ActiveTab = (Onl.Page == OnlinePageKind::Lobbies) ? 1u
+                             : (Onl.Page == OnlinePageKind::CreateLobby) ? 2u
+                             : (Onl.Page == OnlinePageKind::LobbyRoom) ? 3u : 0u;
+    DrawSegmented(Ctx, 300.0f, 200.0f, 640.0f, 46.0f, kNav, ActiveTab, 3628u);
+    DrawButton(Ctx, 1500.0f, 200.0f, 200.0f, 46.0f, Onl.PhotonOpen ? "Photon Connected" : "Bind Photon", Onl.PhotonOpen ? ButtonVariant::Tonal : ButtonVariant::Filled, "bolt", true, 3650u);
+    DrawButton(Ctx, 1718.0f, 200.0f, 146.0f, 46.0f, "Sign out", ButtonVariant::Tonal, "close", true, 3629u);
+
+    if (Onl.Page == OnlinePageKind::PortalHome)
+    {
+        DrawCard(Ctx, 72.0f, 296.0f, 860.0f, 340.0f, 22.0f);
+        DrawCardTitle(Ctx, 102.0f, 338.0f, "EOS + Photon Identity", Ctx.Palette.Accent);
+        DrawText(Ctx, 102.0f, 388.0f, "Driver: " + Onl.PlayerName, 26.0f, Ctx.Palette.Text, FontWeight::Bold);
+        DrawText(Ctx, 102.0f, 426.0f, "PUID: " + (Onl.ProductUserId.empty() ? std::string("pending") : Onl.ProductUserId), 16.0f, Ctx.Palette.Text2, FontWeight::Light);
+        DrawText(Ctx, 102.0f, 458.0f, std::string("Photon Realtime: ") + (Onl.PhotonOpen ? "Room channel open" : (Onl.PhotonBound ? "Auth bound" : "Ready to bind")), 16.0f, Onl.PhotonOpen ? Ctx.Palette.Ok : Ctx.Palette.Text2, FontWeight::Regular);
+        DrawText(Ctx, 102.0f, 490.0f, "Diagnostics: " + Onl.StatusText, 14.5f, Ctx.Palette.Text3, FontWeight::Light);
+        DrawButton(Ctx, 102.0f, 558.0f, 230.0f, 50.0f, "Search Lobbies", ButtonVariant::Filled, "search", true, 3628u, 1);
+        DrawButton(Ctx, 352.0f, 558.0f, 230.0f, 50.0f, "Create Lobby", ButtonVariant::Tonal, "plus", true, 3628u, 2);
+
+        DrawCard(Ctx, 968.0f, 296.0f, 880.0f, 340.0f, 22.0f);
+        DrawCardTitle(Ctx, 998.0f, 338.0f, "Quick Matchmaking", Ctx.Palette.Accent);
+        DrawText(Ctx, 998.0f, 392.0f, "Bucket: " + Onl.BucketId, 18.0f, Ctx.Palette.Text, FontWeight::Medium);
+        DrawText(Ctx, 998.0f, 426.0f, "Discovered EOS sessions: " + std::to_string(Onl.Lobbies.size()), 18.0f, Ctx.Palette.Text2, FontWeight::Light);
+        DrawButton(Ctx, 998.0f, 558.0f, 230.0f, 50.0f, "Refresh Sessions", ButtonVariant::Filled, "refresh", true, 3630u);
+    }
+    else if (Onl.Page == OnlinePageKind::Lobbies)
+    {
+        DrawText(Ctx, 72.0f, 314.0f, "EOS Lobbies · " + Onl.BucketId, 28.0f, Ctx.Palette.Text, FontWeight::Bold);
+        DrawButton(Ctx, 1440.0f, 292.0f, 190.0f, 48.0f, "Refresh", ButtonVariant::Filled, "refresh", true, 3630u);
+        DrawButton(Ctx, 1650.0f, 292.0f, 200.0f, 48.0f, "Create Lobby", ButtonVariant::Tonal, "plus", true, 3628u, 2);
+
+        if (Onl.Lobbies.empty())
+        {
+            DrawCard(Ctx, 72.0f, 368.0f, 1778.0f, 220.0f, 20.0f);
+            DrawText(Ctx, 961.0f, 464.0f, "No EOS sessions found yet · click Refresh or Create Lobby", 20.0f, Ctx.Palette.Text2, FontWeight::Light, TextAlign::Center);
+        }
+        else
+        {
+            const uint32_t ShowN = std::min<uint32_t>(static_cast<uint32_t>(Onl.Lobbies.size()), 6u);
+            for (uint32_t I = 0u; I < ShowN; ++I)
+            {
+                const auto& L = Onl.Lobbies[I];
+                const float Ry = 368.0f + static_cast<float>(I) * 94.0f;
+                DrawCard(Ctx, 72.0f, Ry, 1778.0f, 82.0f, 16.0f);
+                DrawText(Ctx, 100.0f, Ry + 28.0f, L.SessionName.empty() ? "AutoSpace Session" : L.SessionName, 20.0f, Ctx.Palette.Text, FontWeight::SemiBold);
+                DrawText(Ctx, 100.0f, Ry + 54.0f, L.MapName + " · " + L.ModeName + " · Host: " + L.HostName, 14.5f, Ctx.Palette.Text2, FontWeight::Light);
+                const uint32_t Used = (L.MaxPlayers > L.OpenSlots) ? (L.MaxPlayers - L.OpenSlots) : 1u;
+                DrawText(Ctx, 1520.0f, Ry + 41.0f, std::to_string(Used) + "/" + std::to_string(L.MaxPlayers) + " players", 16.0f, Ctx.Palette.Text2, FontWeight::Medium, TextAlign::Right);
+                DrawButton(Ctx, 1660.0f, Ry + 17.0f, 160.0f, 48.0f, "Join", ButtonVariant::Filled, "check", true, 3631u, static_cast<int32_t>(I));
+            }
         }
     }
-    DrawArc(Ctx, 330.0f, 282.0f, 14.5f, 45.0f, 315.0f, 5.5f, { 1, 1, 1, 1 });
-    DrawCircle(Ctx, 343.0f, 282.0f, 4.5f, { 1, 1, 1, 1 });
-    DrawText(Ctx, 398.0f, 266.0f, "Connect", 47.0f, Ctx.Palette.Text, FontWeight::Bold);
-    DrawText(Ctx, 398.0f, 312.5f, "Choose a server to sign in to. Once you are in, find a lobby or start your own.", 20.5f, Ctx.Palette.Text2, FontWeight::Regular);
-
-    struct ProviderCard { const char* Tag; const char* Title1; const char* Title2; const char* Host1; const char* Host2; const char* B1; const char* B2; const char* B3; const char* B4; const char* Ping; RgbaColor Col; };
-    const ProviderCard Cards[4] = {
-        { "E",   "Epic Online",  "Services",  "api.epicgames.dev",        nullptr,           "Epic Account + Connect", "Lobbies & sessions",      "Friends & presence",    "Voice (RTC)",        "Africa South · 21 ms", { 0.949f, 0.949f, 0.949f, 1.0f } },
-        { "P",   "Photon Cloud", nullptr,     "ns.photonengine.io",       nullptr,           "Realtime / Fusion rooms","Best-region ping",        "Custom authentication", "Room properties",    "South Africa · 19 ms", { 0.102f, 0.639f, 1.000f, 1.0f } },
-        { "aws", "Amazon GameLift", nullptr,  "gamelift.af-south-",       "1.amazonaws.com", "Cognito sign-in",        "Dedicated fleets",        "FlexMatch matchmaking", "Player sessions",    "Cape Town · 22 ms",    { 1.000f, 0.600f, 0.000f, 1.0f } },
-        { "S",   "Dedicated server", nullptr, "play.frontier.local:7777", nullptr,           "Your own server",        "Token auth",              "LAN or internet",       "Full control",       "Africa South · 21 ms", { 0.561f, 0.502f, 1.000f, 1.0f } },
-    };
-    for (uint32_t I = 0u; I < 4u; ++I)
+    else if (Onl.Page == OnlinePageKind::CreateLobby)
     {
-        const float Cx = 288.0f + static_cast<float>(I) * 341.5f;
-        const bool TwoLineTitle = (Cards[I].Title2 != nullptr);
-        const bool TwoLineHost  = (Cards[I].Host2 != nullptr);
-        const float IconY = (TwoLineTitle || TwoLineHost) ? 388.0f : ((I == 0u) ? 392.0f : 382.0f);
-        const float BulletY0 = (I == 0u || I == 2u) ? 489.0f : 467.0f;
-        DrawBox(Ctx, Cx, 355.0f, 319.5f, 301.0f, 26.0f, { 0.082f, 0.086f, 0.102f, 1.0f }, Ctx.Palette.Edge, 1.0f);
-        DrawBox(Ctx, Cx + 26.0f, IconY, 56.0f, 56.0f, 16.0f, Cards[I].Col);
-        DrawText(Ctx, Cx + 54.0f, IconY + 28.0f, Cards[I].Tag, (I == 2u) ? 18.0f : 28.0f, (I == 0u || I == 2u) ? RgbaColor { 0.07f, 0.08f, 0.09f, 1.0f } : RgbaColor { 1, 1, 1, 1 }, FontWeight::Bold, TextAlign::Center);
-        DrawText(Ctx, Cx + 98.0f, IconY + (TwoLineTitle ? 12.0f : (TwoLineHost ? 11.0f : 18.0f)), Cards[I].Title1, (I == 0u) ? 23.5f : 22.0f, Ctx.Palette.Text, FontWeight::Bold);
-        float HostY = IconY + (TwoLineHost ? 32.0f : 42.0f);
-        if (TwoLineTitle)
-        {
-            DrawText(Ctx, Cx + 98.0f, IconY + 37.0f, Cards[I].Title2, 23.5f, Ctx.Palette.Text, FontWeight::Bold);
-            HostY = IconY + 59.0f;
-        }
-        DrawText(Ctx, Cx + 98.0f, HostY, Cards[I].Host1, 13.5f, Ctx.Palette.Text3, FontWeight::Regular);
-        if (TwoLineHost) DrawText(Ctx, Cx + 98.0f, HostY + 16.0f, Cards[I].Host2, 13.5f, Ctx.Palette.Text3, FontWeight::Regular);
-        const char* Bs[4] = { Cards[I].B1, Cards[I].B2, Cards[I].B3, Cards[I].B4 };
-        for (uint32_t B = 0u; B < 4u; ++B)
-        {
-            const float By = BulletY0 + static_cast<float>(B) * 31.0f;
-            DrawGlyph(Ctx, "check", Cx + 33.0f, By, 17.5f, Cards[I].Col);
-            DrawText(Ctx, Cx + 53.0f, By, Bs[B], 17.5f, Ctx.Palette.Text2, FontWeight::Regular);
-        }
-        DrawGlyph(Ctx, "signal", Cx + 31.0f, 620.0f, 14.5f, Ctx.Palette.Text3);
-        DrawText(Ctx, Cx + 46.0f, 620.0f, Cards[I].Ping, 15.5f, Ctx.Palette.Text3, FontWeight::Regular);
-        DrawText(Ctx, Cx + 293.5f, 620.0f, "Sign in ›", 17.5f, Ctx.Palette.Text, FontWeight::SemiBold, TextAlign::Right);
+        static constexpr std::string_view kMaps[7] = { "Cyclorama", "Forest Stage", "Racing Garage", "Training Ground", "Editorial BTS", "Bounce Studio", "Warehouse" };
+        static constexpr std::string_view kModes[4] = { "Free Roam", "Time Attack", "Drift", "Ranked" };
+        DrawCard(Ctx, 72.0f, 296.0f, 1778.0f, 520.0f, 22.0f);
+        DrawCardTitle(Ctx, 108.0f, 344.0f, "Create & Advertise EOS Session + Photon Room", Ctx.Palette.Accent);
+
+        DrawText(Ctx, 108.0f, 404.0f, "Stage / Level", 17.0f, Ctx.Palette.Text2, FontWeight::Medium);
+        DrawSegmented(Ctx, 108.0f, 424.0f, 1280.0f, 48.0f, kMaps, Onl.DraftLevelIdx % 7u, 3640u);
+
+        DrawText(Ctx, 108.0f, 504.0f, "Session Mode", 17.0f, Ctx.Palette.Text2, FontWeight::Medium);
+        DrawSegmented(Ctx, 108.0f, 524.0f, 760.0f, 48.0f, kModes, Onl.DraftModeIdx % 4u, 3641u);
+
+        DrawText(Ctx, 108.0f, 608.0f, "Max Drivers: " + std::to_string(Onl.DraftMaxPlayers), 20.0f, Ctx.Palette.Text, FontWeight::SemiBold);
+        DrawButton(Ctx, 310.0f, 594.0f, 56.0f, 44.0f, "-", ButtonVariant::Tonal, {}, false, 3642u, -2);
+        DrawButton(Ctx, 380.0f, 594.0f, 56.0f, 44.0f, "+", ButtonVariant::Tonal, {}, false, 3642u, +2);
+
+        DrawButton(Ctx, 108.0f, 710.0f, 320.0f, 56.0f, "Create & Advertise Lobby", ButtonVariant::Filled, "bolt", true, 3643u);
     }
-    DrawGlyph(Ctx, "user", 296.0f, 698.0f, 16.5f, Ctx.Palette.Text3);
-    DrawText(Ctx, 314.0f, 698.0f, "Playing offline as Nomad · signing in to a server creates your online profile", 17.5f, Ctx.Palette.Text2, FontWeight::Regular);
+    else
+    {
+        DrawCard(Ctx, 72.0f, 296.0f, 1778.0f, 520.0f, 22.0f);
+        DrawCardTitle(Ctx, 108.0f, 344.0f, "Active Online Session", Ctx.Palette.Accent);
+        DrawText(Ctx, 108.0f, 404.0f, Onl.ActiveSessionName.empty() ? std::string("No active EOS session") : Onl.ActiveSessionName, 30.0f, Ctx.Palette.Text, FontWeight::Bold);
+        DrawText(Ctx, 108.0f, 452.0f, "Stage: " + (Onl.ActiveMapName.empty() ? std::string("Cyclorama") : Onl.ActiveMapName) + " · Mode: " + (Onl.ActiveModeName.empty() ? std::string("Free Roam") : Onl.ActiveModeName), 18.0f, Ctx.Palette.Text2, FontWeight::Light);
+        DrawText(Ctx, 108.0f, 492.0f, std::string("Photon Room: ") + (Onl.PhotonOpen ? "Connected & transmitting" : (Onl.PhotonBound ? "Identity bound (opening...)" : "Pending Photon bind")), 18.0f, Onl.PhotonOpen ? Ctx.Palette.Ok : Ctx.Palette.Accent, FontWeight::Medium);
+        DrawText(Ctx, 108.0f, 530.0f, "Status: " + Onl.StatusText, 15.0f, Ctx.Palette.Text3, FontWeight::Light);
+
+        DrawButton(Ctx, 108.0f, 700.0f, 250.0f, 54.0f, Onl.PhotonOpen ? "Photon Active" : "Connect Photon", ButtonVariant::Filled, "bolt", true, 3650u);
+        DrawButton(Ctx, 378.0f, 700.0f, 230.0f, 54.0f, "Start Match", ButtonVariant::Tonal, "play", true, 3651u);
+        DrawButton(Ctx, 628.0f, 700.0f, 200.0f, 54.0f, "Leave Lobby", ButtonVariant::Tonal, "close", true, 3652u);
+    }
 }
 
 void EncodeAppFinance(const UiContext& Ctx, const FrontierOsState& State)

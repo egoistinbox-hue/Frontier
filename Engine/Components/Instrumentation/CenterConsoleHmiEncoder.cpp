@@ -1143,6 +1143,75 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0, 
         }
     }
     else if (CommandId == 3610u) OsState_.ActiveOnlineSection = static_cast<FrontierOs::OnlineSection>(Arg0);
+    else if (CommandId == 3611u) { OsState_.Online.Page = FrontierOs::OnlinePageKind::Start; }
+    else if (CommandId == 3612u)
+    {
+        if (OsState_.Online.Page == FrontierOs::OnlinePageKind::EosSignIn || OsState_.Online.Page == FrontierOs::OnlinePageKind::Consent)
+        {
+            OsState_.Online.Page = FrontierOs::OnlinePageKind::Start;
+        }
+        else if (OsState_.Online.Page == FrontierOs::OnlinePageKind::Lobbies ||
+                 OsState_.Online.Page == FrontierOs::OnlinePageKind::CreateLobby ||
+                 OsState_.Online.Page == FrontierOs::OnlinePageKind::LobbyRoom)
+        {
+            OsState_.Online.Page = FrontierOs::OnlinePageKind::PortalHome;
+        }
+        else
+        {
+            OsState_.ShellMode = Mode::Home;
+            OsState_.ForegroundApp = App::None;
+        }
+    }
+    else if (CommandId == 3613u)
+    {
+        if (OsState_.Online.IdentityPhase == 5u) OsState_.Online.PendingSearchLobbies = true;
+    }
+    else if (CommandId == 3620u)
+    {
+        OsState_.Online.SelectedBackend = static_cast<uint8_t>(std::clamp(Arg0, 0, 3));
+        if (OsState_.Online.IdentityPhase == 5u)
+        {
+            OsState_.Online.Page = FrontierOs::OnlinePageKind::PortalHome;
+            if (OsState_.Online.SelectedBackend == 1u) OsState_.Online.PendingBindPhoton = true;
+        }
+        else if (OsState_.Online.IdentityPhase == 4u)
+        {
+            OsState_.Online.Page = FrontierOs::OnlinePageKind::Consent;
+        }
+        else
+        {
+            OsState_.Online.Page = FrontierOs::OnlinePageKind::EosSignIn;
+        }
+    }
+    else if (CommandId == 3622u)
+    {
+        OsState_.Online.PendingSignInMethod = static_cast<int8_t>(std::clamp(Arg0, 0, 3));
+        OsState_.Online.StatusText = "Signing in via EOS...";
+    }
+    else if (CommandId == 3625u) { OsState_.Online.PendingConsentChoice = 1; }
+    else if (CommandId == 3626u) { OsState_.Online.PendingConsentChoice = 2; OsState_.Online.Page = FrontierOs::OnlinePageKind::EosSignIn; }
+    else if (CommandId == 3628u)
+    {
+        static constexpr FrontierOs::OnlinePageKind kTabs[4] = {
+            FrontierOs::OnlinePageKind::PortalHome,
+            FrontierOs::OnlinePageKind::Lobbies,
+            FrontierOs::OnlinePageKind::CreateLobby,
+            FrontierOs::OnlinePageKind::LobbyRoom
+        };
+        const int T = std::clamp(Arg0, 0, 3);
+        OsState_.Online.Page = kTabs[T];
+        if (T == 1 && OsState_.Online.IdentityPhase == 5u) OsState_.Online.PendingSearchLobbies = true;
+    }
+    else if (CommandId == 3629u) { OsState_.Online.PendingSignOut = true; OsState_.Online.Page = FrontierOs::OnlinePageKind::Start; }
+    else if (CommandId == 3630u) { OsState_.Online.PendingSearchLobbies = true; }
+    else if (CommandId == 3631u) { OsState_.Online.PendingJoinLobbyIdx = std::max(0, Arg0); }
+    else if (CommandId == 3640u) { OsState_.Online.DraftLevelIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 6)); }
+    else if (CommandId == 3641u) { OsState_.Online.DraftModeIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 3)); }
+    else if (CommandId == 3642u) { OsState_.Online.DraftMaxPlayers = static_cast<uint32_t>(std::clamp(static_cast<int>(OsState_.Online.DraftMaxPlayers) + Arg0, 2, 16)); }
+    else if (CommandId == 3643u) { OsState_.Online.PendingCreateLobby = true; }
+    else if (CommandId == 3650u) { OsState_.Online.PendingBindPhoton = true; }
+    else if (CommandId == 3651u) { OsState_.Online.PendingStartSession = true; }
+    else if (CommandId == 3652u) { OsState_.Online.PendingLeaveLobby = true; OsState_.Online.Page = FrontierOs::OnlinePageKind::Lobbies; }
     else if (CommandId == 3710u) OsState_.ActiveFinanceSection = static_cast<FrontierOs::FinanceSection>(Arg0);
     else if (CommandId == 3720u) { OsState_.CreditsBalance += 5000.0; }
     else if (CommandId == 3721u) { OsState_.ForegroundApp = App::Exchange; OsState_.ShellMode = Mode::AppWindow; }

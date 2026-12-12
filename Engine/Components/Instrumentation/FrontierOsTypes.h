@@ -455,6 +455,63 @@ struct ArcadeGameState
     bool     CanUndo2048   = false;
 };
 
+enum class OnlinePageKind : uint8_t
+{
+    Start       = 0u, // Connect server selection landing page (EOS / Photon / GameLift / Dedicated)
+    EosSignIn   = 1u, // Epic Online Services credential method picker
+    Consent     = 2u, // Explicit EOS Connect continuance consent screen
+    PortalHome  = 3u, // Signed-in Connect portal home
+    Lobbies     = 4u, // EOS lobby search & join list
+    CreateLobby = 5u, // Create & advertise EOS + Photon lobby
+    LobbyRoom   = 6u, // Active lobby room + Photon bind + start session
+};
+
+struct OnlineLobbyEntry
+{
+    uint32_t    ResultIndex  = 0u;
+    std::string SessionName  {};
+    std::string HostName     {};
+    std::string MapName      {};
+    std::string ModeName     {};
+    uint32_t    OpenSlots    = 0u;
+    uint32_t    MaxPlayers   = 8u;
+};
+
+struct OnlineConnectState
+{
+    OnlinePageKind                Page                 = OnlinePageKind::Start;
+    uint8_t                       SelectedBackend      = 0u; // 0=EOS, 1=Photon, 2=GameLift, 3=Dedicated
+    uint8_t                       IdentityPhase        = 0u; // EpicIdentityPhase (0..6)
+    uint8_t                       SessionPhase         = 0u; // EpicSessionPhase (0..8)
+    bool                          PhotonBound          = false;
+    bool                          PhotonOpen           = false;
+    bool                          EosSdkCompiled       = false;
+    std::string                   PlayerName           = "Nomad";
+    std::string                   ProductUserId        {};
+    std::string                   StatusText           = "Not connected";
+    std::string                   BucketId             = "AutoSpaceDefault";
+    std::string                   ActiveSessionName    {};
+    std::string                   ActiveMapName        {};
+    std::string                   ActiveModeName       {};
+    uint32_t                      ActiveMaxPlayers     = 8u;
+    bool                          LocalReady           = false;
+    uint8_t                       DraftLevelIdx        = 0u; // 0..6 (StudioLobby1..7)
+    uint8_t                       DraftModeIdx         = 0u; // 0=Free Roam, 1=Time Attack, 2=Drift, 3=Ranked
+    uint32_t                      DraftMaxPlayers      = 8u;
+    std::vector<OnlineLobbyEntry> Lobbies              {};
+
+    // Outbound UI -> NetworkingExtension action requests (drained by AutoSpace / host runtime)
+    int8_t                        PendingSignInMethod  = -1; // -1=none, 0=AccountPortal, 1=Persistent, 2=DevAuth, 3=ExchangeCode
+    int8_t                        PendingConsentChoice = 0;  // 0=none, 1=approve, 2=decline
+    bool                          PendingSignOut       = false;
+    bool                          PendingSearchLobbies = false;
+    bool                          PendingCreateLobby   = false;
+    int32_t                       PendingJoinLobbyIdx  = -1;
+    bool                          PendingLeaveLobby    = false;
+    bool                          PendingStartSession  = false;
+    bool                          PendingBindPhoton    = false;
+};
+
 struct FrontierOsState
 {
     SystemSettings        Settings {};
@@ -544,6 +601,7 @@ struct FrontierOsState
     bool                  PendingVehicleSync     = false;
     bool                  TestDriveActive        = false;
     ArcadeGameState       Arcade                 {};
+    OnlineConnectState    Online                 {};
     std::vector<std::string> ExtraChatMessages   {};
 
     // Notifications (matching reference defaults)

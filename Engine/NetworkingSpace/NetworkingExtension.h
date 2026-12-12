@@ -74,7 +74,19 @@ public:
     [[nodiscard]] bool BeginEpicAccountPortalLogin() noexcept;
     [[nodiscard]] bool ResolveEpicProductUserConsent(bool CreateNewProductUser) noexcept;
     [[nodiscard]] bool RevokeEpicPersistentAuthentication() noexcept;
+    void               SignOutEpic() noexcept;
+    [[nodiscard]] bool SearchEpicLobbies(std::string_view BucketIdentifier, uint32_t MaxResults = 16u) noexcept;
+    [[nodiscard]] bool CreateEpicLobby(
+        std::string_view SessionName,
+        std::string_view BucketIdentifier,
+        uint32_t         MaxPlayers,
+        std::string_view MapName,
+        std::string_view ModeName) noexcept;
+    [[nodiscard]] bool JoinEpicLobby(uint32_t SearchResultIndex, std::string_view LocalSessionName) noexcept;
+    [[nodiscard]] bool StartEpicLobby() noexcept;
+    [[nodiscard]] bool LeaveEpicLobby() noexcept;
     [[nodiscard]] bool BindPhotonRoomFromEpicIdentity();
+    [[nodiscard]] bool ConnectPhotonAfterEpicLogin();
 
     [[nodiscard]] TransportChannelCategory ActivatePreferredOrFallbackTransport() noexcept;
     [[nodiscard]] TransportChannelCategory TriggerTransportFailover() noexcept;

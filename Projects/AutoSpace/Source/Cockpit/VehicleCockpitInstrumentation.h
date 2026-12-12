@@ -35,6 +35,11 @@ namespace Frontier::GeometricRaster
 class VulkanWorldRenderSequence;
 }
 
+namespace Frontier::NetworkingSpace
+{
+class NetworkingExtension;
+}
+
 namespace AutoSpace
 {
 
@@ -209,6 +214,9 @@ public:
         bool* OutConsumedByUi = nullptr) noexcept;
 
     [[nodiscard]] HmiVehicleSyncDelta CollectPendingVehicleSync() noexcept;
+
+    // Bidirectional sync between FrontierOS Connect app (EOS Login/Lobbies + Photon bind) and NetworkingExtension
+    void SynchronizeOnlineNetworking(Frontier::NetworkingSpace::NetworkingExtension* Networking) noexcept;
 
     // Scroll scrollable Tablet HMI regions (e.g. Messenger chat history & thread list) via wheel or drag
     void ApplyHmiScroll(float NormalizedU, float NormalizedV, float DeltaYPx) noexcept;

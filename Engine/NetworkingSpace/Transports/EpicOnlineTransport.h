@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Frontier::NetworkingSpace
 {
@@ -82,6 +83,20 @@ struct EpicSignedInProfileReading
     bool        ReadingAvailable     = false; // [-] - True once EOS_UserInfo_CopyUserInfo populated fields
 };
 
+struct EpicLobbySearchEntry
+{
+    uint32_t    ResultIndex           = 0u;
+    std::string SessionId             {};
+    std::string SessionName           {};
+    std::string HostDisplayName       {};
+    std::string BucketId              {};
+    std::string MapName               {};
+    std::string ModeName              {};
+    uint32_t    OpenPublicConnections = 0u;
+    uint32_t    MaxPublicConnections  = 0u;
+    bool        AllowJoinInProgress   = true;
+};
+
 //------------------------------------------------------------------------------------------------------------------------
 //                                                        CLASSES
 //------------------------------------------------------------------------------------------------------------------------
@@ -126,13 +141,21 @@ public:
 
     // Backend Match Session operations
     [[nodiscard]] bool                              CreateMatchSession(std::string_view SessionName, std::string_view BucketIdentifier, uint32_t MaxPlayers) noexcept;
+    [[nodiscard]] bool                              CreateMatchSessionWithMetadata(
+        std::string_view SessionName,
+        std::string_view BucketIdentifier,
+        uint32_t         MaxPlayers,
+        std::string_view MapName,
+        std::string_view ModeName) noexcept;
     [[nodiscard]] bool                              StartMatchSession() noexcept;
     [[nodiscard]] bool                              SearchMatchSessions(std::string_view BucketIdentifier, uint32_t MaxResults = 16u) noexcept;
     [[nodiscard]] bool                              JoinMatchSession(uint32_t SearchResultIndex, std::string_view LocalSessionName) noexcept;
     [[nodiscard]] bool                              LeaveMatchSession() noexcept;
     [[nodiscard]] EpicSessionPhase                  QuerySessionPhase() const noexcept { return SessionPhase; }
     [[nodiscard]] uint32_t                          QuerySessionSearchResultCount() const noexcept { return SessionSearchResultCount; }
+    [[nodiscard]] std::span<const EpicLobbySearchEntry> InspectSessionSearchResults() const noexcept { return SessionSearchResults; }
     [[nodiscard]] std::string_view                  QueryActiveSessionName() const noexcept { return ActiveSessionName; }
+    void                                            InjectSimulatedSessionSearchResults(std::vector<EpicLobbySearchEntry> Entries);
 
     // PacketTransportChannel contract
     void                                            ScrubSensitiveCredentials() noexcept;
@@ -167,6 +190,7 @@ private:
     std::string                         SimulatedIdentityJwt     {};
     std::string                         ActiveSessionName        {};
     std::string                         RedactedDiagnostic       {"eos=unconfigured"};
+    std::vector<EpicLobbySearchEntry>   SessionSearchResults     {};
     uint32_t                            SessionSearchResultCount = 0u;
     bool                                CredentialsValid         = false;
     bool                                ChannelOpen              = false;

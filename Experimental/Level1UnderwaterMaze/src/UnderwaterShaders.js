@@ -313,7 +313,22 @@ export function createRock2FlatMaterial(sharedUniforms) {
         vec3 srgbCol = clamp(diffuseColor.rgb, vec3(0.02), vec3(1.0));
         vec3 linCol = pow(srgbCol, vec3(2.2));
         float lum = dot(linCol, vec3(0.299, 0.587, 0.114));
-        diffuseColor.rgb = mix(vec3(lum), linCol, clamp(uStrataContrast, 0.2, 1.5)) * 0.94;
+        diffuseColor.rgb = mix(vec3(lum), linCol, clamp(uStrataContrast, 0.2, 1.5)) * 0.88;
+      `)
+      .replace('#include <normal_fragment_maps>', /* glsl */ `
+        #include <normal_fragment_maps>
+        // Subtle flat-stone micro-normal stone grain (zero textures/stripes, just crisp matte relief)
+        {
+          float eps = 0.08;
+          vec3 p = vWorldPos * 0.85;
+          float h0 = vnoise3(p);
+          float hx = vnoise3(p + vec3(eps, 0.0, 0.0));
+          float hy = vnoise3(p + vec3(0.0, eps, 0.0));
+          float hz = vnoise3(p + vec3(0.0, 0.0, eps));
+          vec3 gW = vec3(hx - h0, hy - h0, hz - h0) / eps;
+          vec3 bumpedW = normalize(vWorldNormal - gW * 0.09);
+          normal = normalize((viewMatrix * vec4(bumpedW, 0.0)).xyz);
+        }
       `)
       .replace('#include <opaque_fragment>', `${CAUSTIC_SUN_INJECT_FRAG}\n#include <opaque_fragment>`);
   };

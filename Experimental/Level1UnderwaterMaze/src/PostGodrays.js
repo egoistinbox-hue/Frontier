@@ -194,7 +194,7 @@ export function createPostGodraysPipeline(renderer, scene, camera, sunLight, sha
         vec3 scatterTint = mix(nightTint, dayTint, uDaylight);
         float dayScale = mix(0.14, 1.0, uDaylight);
 
-        vec3 shafts = accum * scatterTint * phaseWeight * uShaftIntensity * densityBoost * dayScale * 0.062;
+        vec3 shafts = accum * scatterTint * phaseWeight * uShaftIntensity * densityBoost * dayScale * 0.044;
         gl_FragColor = vec4(shafts, 1.0);
       }
     `

@@ -1,8 +1,8 @@
 import * as THREE from '../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { createInvertedOceanEnv } from './src/InvertedOceanEnv.js?v=5';
-import { buildMazeTerrainWorldAsync } from './src/MazeTerrainWorld.js?v=5';
-import { createPostGodraysPipeline } from './src/PostGodrays.js?v=5';
-import { IntegratorVehicle, createUnrealAndVehicleController } from './src/VehicleAndCamera.js?v=5';
+import { createInvertedOceanEnv } from './src/InvertedOceanEnv.js?v=8';
+import { buildMazeTerrainWorldAsync } from './src/MazeTerrainWorld.js?v=8';
+import { createPostGodraysPipeline } from './src/PostGodrays.js?v=8';
+import { IntegratorVehicle, createUnrealAndVehicleController } from './src/VehicleAndCamera.js?v=8';
 
 const StatusOverlayEl = document.getElementById('status-overlay');
 const StatusTitleEl = document.getElementById('status-title');

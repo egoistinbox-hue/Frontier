@@ -1,10 +1,10 @@
 import * as THREE from '../../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { clamp, smoothstep, createRng } from '../../TerrainWorldEditor/Engine/RockCliff/Core/SpatialNoise3D.js';
-import { buildUnderwaterRockLibraryAsync } from './UnderwaterRockLibrary.js?v=5';
+import { clamp, mix, smoothstep, createRng, fbm3D, ridged3D } from '../../TerrainWorldEditor/Engine/RockCliff/Core/SpatialNoise3D.js';
+import { buildUnderwaterRockLibraryAsync } from './UnderwaterRockLibrary.js?v=8';
 import {
   createFlatSeabedMaterial,
   createRock2FlatMaterial
-} from './UnderwaterShaders.js?v=5';
+} from './UnderwaterShaders.js?v=8';
 
 function distToSeg2D(x, z, ax, az, bx, bz) {
   const dx = bx - ax;
@@ -18,11 +18,13 @@ function distToSeg2D(x, z, ax, az, bx, bz) {
 const yieldFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /**
- * Level 1 Inverted Underwater Maze World:
- * - ~3,480 m long x ~640 m wide meandering marine canyon labyrinth with sweeping S-bends,
- *   switchbacks, 5 Split-Level Forks, continuous 20-32m karst canyon walls,
- *   Boolean-carved phreatic sea-cave chains, and wave-bored marine sea arches.
- * - 100% custom-sculpted Rock Formation 2.0 underwater geology (zero land presets, zero dry-land cracks, zero flora).
+ * Level 1 Inverted Underwater Maze World (v6):
+ * - ~3,480 m long x ~640 m wide meandering marine karst labyrinth with sweeping S-bends,
+ *   switchbacks, 5 Split-Level Forks, and sculpted ridge canyon walls.
+ * - Continuous ~100m Pure-SDF Dual-Contour Underwater Cave Systems (`caveCathedral`, `caveForked`, `caveCenote`)
+ *   with bifurcated passages, internal load-bearing karst pillars, cenote skylights & phreatic scallops.
+ * - Three-tier geological rock placement: strike-aligned hogback canyon ridges embedded deep into slopes,
+ *   split-fork sea-stack headland prows, wall-anchored marine arches, and basal reef talus aprons.
  */
 export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, onProgress = null) {
   const seed = Number(config.seed ?? 4107) || 4107;
@@ -31,8 +33,8 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
   const corridorWidth = clamp(Number(config.corridorWidth ?? 23.0), 14.0, 34.0);
   const rng = createRng(seed).float;
 
-  const rockLib = await buildUnderwaterRockLibraryAsync(onProgress);
-  if (onProgress) onProgress('Sculpting 3.5 km Winding Karst Canyons & Phreatic Sea Caves...', 0.88);
+  const rockLib = await buildUnderwaterRockLibraryAsync(seed, onProgress);
+  if (onProgress) onProgress('Sculpting 3.5 km Winding Ridges & Placing Marine Geology...', 0.90);
   await yieldFrame();
 
   const group = new THREE.Group();
@@ -50,6 +52,7 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
   const lanes = [];
   const caveSegments = [];
   const archSegments = [];
+  const forkHeadlands = [];
   const islandTargets = [];
   const wallColliders = [];
 
@@ -73,13 +76,24 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
     splitOwned.add(st + 2);
   }
 
+  // Entrance staging apron so both Vehicle (z+10) and Preset 1 camera (z+28) sit inside the carved canyon
+  lanes.push({
+    ax: waypoints[0].x,
+    az: waypoints[0].z + 58.0,
+    ay: waypoints[0].y,
+    bx: waypoints[0].x,
+    bz: waypoints[0].z,
+    by: waypoints[0].y,
+    radius: corridorWidth * 0.72
+  });
+
   for (let s = 0; s < numSections; s++) {
     if (splitOwned.has(s)) continue;
     const a = waypoints[s];
     const b = waypoints[s + 1];
 
     const midZ = (a.z + b.z) * 0.5;
-    const perpBend = s === 0 ? 12.0 : Math.sin(s * 1.9 + seed * 0.2) * 24.0;
+    const perpBend = s === 0 ? 6.0 : Math.sin(s * 1.9 + seed * 0.2) * 22.0;
     const mid = {
       x: clamp((a.x + b.x) * 0.5 + perpBend, -halfW * 0.72, halfW * 0.72),
       z: midZ,
@@ -89,10 +103,12 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
     lanes.push({ ax: a.x, az: a.z, ay: a.y, bx: mid.x, bz: mid.z, by: mid.y, radius: corridorWidth * 0.66 });
     lanes.push({ ax: mid.x, az: mid.z, ay: mid.y, bx: b.x, bz: b.z, by: b.y, radius: corridorWidth * 0.66 });
 
-    if (s === 0 || s % 4 === 1) {
+    if (s === 0) {
+      archSegments.push({ a: mid, b });
+    } else if (s % 4 === 1) {
       archSegments.push({ a, b: mid });
     }
-    if (s === 1 || s % 5 === 2) {
+    if (s === 1 || (s >= 6 && s % 6 === 2)) {
       caveSegments.push({ a: mid, b });
     }
   }
@@ -142,23 +158,46 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
       lanes.push({ ax: a1.x, az: a1.z, ay: a1.y, bx: b2.x, bz: b2.z, by: b2.y, radius: corridorWidth * 0.48 });
     }
 
-    for (const frac of [0.30, 0.50, 0.70]) {
+    // Splitter headland promontory nose right between Fork A & Fork B
+    forkHeadlands.push({
+      x: (a1.x + b1.x) * 0.5,
+      z: jStart.z - 55.0,
+      yaw: Math.atan2(jEnd.x - jStart.x, jEnd.z - jStart.z)
+    });
+
+    for (const frac of [0.28, 0.50, 0.72]) {
       const ix = (a1.x + b1.x) * 0.5 * (1 - frac) + (a2.x + b2.x) * 0.5 * frac;
       const iz = jStart.z + (jEnd.z - jStart.z) * frac;
-      islandTargets.push({ x: ix, z: iz, scale: 4.8 + rng() * 2.4 });
+      islandTargets.push({ x: ix, z: iz, scale: 2.8 + rng() * 1.4 });
     }
   }
 
   const entrancePos = waypoints[0];
   const exitPos = waypoints[waypoints.length - 1];
 
+  // Pre-compute cave centers so terrain can recess under cave floors and rise as a massif around them
+  const caveMeta = caveSegments.map((seg, ci) => {
+    const dirX = seg.b.x - seg.a.x;
+    const dirZ = seg.b.z - seg.a.z;
+    const segLen = Math.hypot(dirX, dirZ) || 1;
+    return {
+      cx: (seg.a.x + seg.b.x) * 0.5,
+      cz: (seg.a.z + seg.b.z) * 0.5,
+      floorY: (seg.a.y + seg.b.y) * 0.5,
+      fwdX: dirX / segLen,
+      fwdZ: dirZ / segLen,
+      yaw: Math.atan2(dirX, dirZ),
+      variantIdx: ci % 3
+    };
+  });
+
   // =========================================================================
-  // 2. SCULPTED ENCLOSING SEABED CANYON RELIEF (20-32m KARST WALLS)
+  // 2. SCULPTED GEOLOGICAL KARST RIDGE SEABED (MULTI-OCTAVE FBM + RIDGES)
   // =========================================================================
-  const gridW = (halfW + 60) * 2;
+  const gridW = (halfW + 70) * 2;
   const gridL = (halfLen + 80) * 2;
-  const gNx = 160;
-  const gNz = 460;
+  const gNx = 190;
+  const gNz = 540;
   const heightGrid = new Float32Array(gNx * gNz);
   const corridorGrid = new Float32Array(gNx * gNz);
 
@@ -179,13 +218,29 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
         }
       }
 
-      // Smooth undulating sand swells on canyon floor + steep enclosing 22m karst canyon walls
-      const swell = Math.sin(wx * 0.028 + wz * 0.017) * 0.75 + Math.cos(wx * 0.014 - wz * 0.025) * 0.65;
-      const canyonSlope = smoothstep(0.0, 26.0, bestCorridor);
-      const ridgeVar = 1.0 + 0.30 * Math.sin(wx * 0.022) * Math.cos(wz * 0.019);
-      const rimLift = smoothstep(halfW * 0.80, halfW + 30.0, Math.abs(wx)) * 18.0;
+      // Natural rippled sand floor inside corridors + stepped multi-octave karst ridges outside
+      const floorRipple = (fbm3D(wx * 0.032, 0.0, wz * 0.032, 2, 13) - 0.5) * 1.4;
+      const canyonSlope = smoothstep(-1.0, 26.0, bestCorridor);
+      const ridgeNoise = ridged3D(wx * 0.015, 0.0, wz * 0.015, 3, seed % 99);
+      const terraceRaw = smoothstep(0.15, 0.92, canyonSlope) * (19.0 + 13.0 * ridgeNoise);
+      // Quantize subtle karst limestone bench steps along canyon slopes
+      const terraceStep = Math.sin(terraceRaw * 0.65) * 0.9 * canyonSlope;
+      const rimLift = smoothstep(halfW * 0.80, halfW + 35.0, Math.abs(wx)) * 18.0;
 
-      const y = laneFloorY + swell * (0.35 + 0.85 * canyonSlope) + canyonSlope * 21.5 * ridgeVar + rimLift;
+      let y = laneFloorY + floorRipple * (0.4 + 0.6 * canyonSlope) + terraceRaw + terraceStep + rimLift;
+
+      // Ensure cave interior floor stays cleanly 1.85m below the solid Dual-Contour stone cave floor
+      for (let ci = 0; ci < caveMeta.length; ci++) {
+        const cm = caveMeta[ci];
+        const dx = wx - cm.cx;
+        const dz = wz - cm.cz;
+        const along = dx * cm.fwdX + dz * cm.fwdZ;
+        const across = Math.abs(-dx * cm.fwdZ + dz * cm.fwdX);
+        if (Math.abs(along) < 56.0 && across < 18.0) {
+          const caveMask = (1.0 - smoothstep(42.0, 56.0, Math.abs(along))) * (1.0 - smoothstep(12.0, 18.0, across));
+          y = mix(y, cm.floorY - 1.85, caveMask);
+        }
+      }
 
       const idx = iz * gNx + ix;
       heightGrid[idx] = y;
@@ -218,8 +273,8 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
     return surfaceHeight(x, z);
   }
 
-  const segX = 160;
-  const segZ = 580;
+  const segX = 180;
+  const segZ = 620;
   const terrainGeo = new THREE.PlaneGeometry(gridW, gridL, segX, segZ);
   terrainGeo.rotateX(-Math.PI / 2);
   const tPos = terrainGeo.attributes.position;
@@ -245,43 +300,113 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
   group.add(terrainMesh);
 
   // =========================================================================
-  // 3. POPULATE WITH CUSTOM UNDERWATER ROCK 2.0 FORMATIONS
+  // 3. THREE-TIER GEOLOGICAL ROCK & CONTINUOUS CAVE PLACEMENT
   // =========================================================================
   const rockMat = createRock2FlatMaterial(sharedUniforms);
   const buckets = {
-    karstSeaWall: [],
-    surgeCanyonWall: [],
-    submergedSeaArch: [],
-    cenoteBridgeArch: [],
-    phreaticCaveTunnel: [],
-    grottoChamber: [],
-    pillowBasaltMound: [],
-    waveSmoothedBoulders: [],
-    seaStackPinnacle: [],
-    karstShelfOverhang: []
+    tiltedMarineHogbackA: [],
+    tiltedMarineHogbackB: [],
+    karstSpireCluster: [],
+    marineBasaltTerrace: [],
+    sculptedSeaArchA: [],
+    sculptedSeaArchB: [],
+    reefTalusCluster: [],
+    pillowLavaOutcrop: [],
+    caveCathedral: [],
+    caveForked: [],
+    caveCenote: []
   };
 
-  function pushInstance(key, x, y, z, yaw, sx, sy, sz) {
-    buckets[key].push({ pos: [x, y, z], yaw, scale: [sx, sy, sz] });
-  }
-
-  // A) Towering Continuous Outer Basin Sea-Cliffs along West & East edges
-  const outerKeys = ['karstSeaWall', 'surgeCanyonWall', 'seaStackPinnacle', 'karstShelfOverhang'];
-  const wallSteps = Math.round(96 * lengthMult);
-  for (let i = 0; i <= wallSteps; i++) {
-    const wz = startZ - (i / wallSteps) * spanZ;
-    for (const side of [-1, 1]) {
-      const wx = side * (halfW * 0.90 + (rng() - 0.5) * 28.0);
-      const wy = surfaceHeight(wx, wz) - 2.5;
-      const key = outerKeys[(i + (side > 0 ? 1 : 0)) % outerKeys.length];
-      const yaw = (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) + (rng() - 0.5) * 0.55;
-      const sc = 3.2 + rng() * 1.4;
-      pushInstance(key, wx, wy, wz, yaw, sc * (1.05 + rng() * 0.35), sc * (0.95 + rng() * 0.35), sc);
+  const placedMeso = [];
+  function canPlaceMeso(x, z, minSpacing) {
+    for (let i = 0; i < placedMeso.length; i++) {
+      const p = placedMeso[i];
+      const dx = x - p.x;
+      const dz = z - p.z;
+      if (dx * dx + dz * dz < (minSpacing + p.r) * (minSpacing + p.r)) return false;
     }
+    return true;
   }
 
-  // B) Continuous Undercut Karst Sea-Cliff & Reef Shelf Shoulders framing EVERY twisting corridor!
-  const flankKeys = ['karstSeaWall', 'surgeCanyonWall', 'karstShelfOverhang', 'waveSmoothedBoulders', 'pillowBasaltMound'];
+  function nearAnyCave(x, z, pad = 34.0) {
+    for (let i = 0; i < caveMeta.length; i++) {
+      const cm = caveMeta[i];
+      const dx = x - cm.cx;
+      const dz = z - cm.cz;
+      const along = Math.abs(dx * cm.fwdX + dz * cm.fwdZ);
+      const across = Math.abs(-dx * cm.fwdZ + dz * cm.fwdX);
+      if (along < 58.0 && across < pad) return true;
+    }
+    return false;
+  }
+
+  function pushInstance(key, x, y, z, yaw, sx, sy, sz, pitch = 0, roll = 0) {
+    buckets[key].push({ pos: [x, y, z], rot: [pitch, yaw, roll], scale: [sx, sy, sz] });
+  }
+
+  // TIER 1: Continuous ~100m Pure-SDF Karst Cave Systems (true 1:1 scale, zero stretching)
+  const caveKeys = ['caveCathedral', 'caveForked', 'caveCenote'];
+  const caveConfigs = [];
+  for (let ci = 0; ci < caveMeta.length; ci++) {
+    const cm = caveMeta[ci];
+    const key = caveKeys[cm.variantIdx];
+    pushInstance(key, cm.cx, cm.floorY, cm.cz, cm.yaw, 1.0, 1.0, 1.0);
+
+    const rightX = -cm.fwdZ;
+    const rightZ = cm.fwdX;
+    for (const side of [-1, 1]) {
+      for (let zOff = -36; zOff <= 36; zOff += 14) {
+        wallColliders.push({
+          x: cm.cx + rightX * (side * 13.5) + cm.fwdX * zOff,
+          z: cm.cz + rightZ * (side * 13.5) + cm.fwdZ * zOff,
+          radius: 4.8
+        });
+      }
+    }
+
+    caveConfigs.push({
+      cx: cm.cx,
+      cz: cm.cz,
+      floorY: cm.floorY,
+      fwdX: cm.fwdX,
+      fwdZ: cm.fwdZ,
+      yaw: cm.yaw
+    });
+  }
+
+  // TIER 2A: Wall-Anchored Pure-SDF Marine Sea Arches (~54m wide at 1:1 true scale)
+  const archConfigs = [];
+  for (let ai = 0; ai < archSegments.length; ai++) {
+    const seg = archSegments[ai];
+    const dirX = seg.b.x - seg.a.x;
+    const dirZ = seg.b.z - seg.a.z;
+    const cx = (seg.a.x + seg.b.x) * 0.5;
+    const cz = (seg.a.z + seg.b.z) * 0.5;
+    if (nearAnyCave(cx, cz, 28.0)) continue;
+
+    const floorY = (seg.a.y + seg.b.y) * 0.5;
+    const yaw = Math.atan2(dirX, dirZ) + (rng() - 0.5) * 0.16;
+    const sc = 1.05 + rng() * 0.18;
+    const key = ai % 2 === 0 ? 'sculptedSeaArchA' : 'sculptedSeaArchB';
+    // Sink piers solidly below floor so arch buttresses grow out of the canyon walls
+    pushInstance(key, cx, floorY - 0.6, cz, yaw, sc, sc, sc);
+    placedMeso.push({ x: cx, z: cz, r: 16.0 });
+
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+    for (const side of [-1, 1]) {
+      wallColliders.push({
+        x: cx + rightX * (side * sc * 15.5),
+        z: cz + rightZ * (side * sc * 15.5),
+        radius: sc * 4.5
+      });
+    }
+
+    archConfigs.push({ cx, cz, floorY, yaw, scale: sc });
+  }
+
+  // TIER 2B: Strike-Aligned Hogback Ridges, Spires & Basalt Terraces embedded into canyon slopes
+  const ridgeKeys = ['tiltedMarineHogbackA', 'tiltedMarineHogbackB', 'marineBasaltTerrace', 'karstSpireCluster'];
   for (let li = 0; li < lanes.length; li++) {
     const ln = lanes[li];
     const dx = ln.bx - ln.ax;
@@ -291,131 +416,107 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
     const nz = dx / len;
     const laneYaw = Math.atan2(dx, dz);
 
-    const steps = Math.max(2, Math.floor(len / 34));
+    const steps = Math.max(1, Math.floor(len / 28));
     for (let k = 0; k < steps; k++) {
-      const t = (k + 0.5) / steps;
+      const t = clamp((k + 0.2 + rng() * 0.6) / steps, 0.08, 0.92);
       for (const side of [-1, 1]) {
-        if (rng() < 0.14) continue;
-        const off = side * (ln.radius + 9.0 + rng() * 11.0);
+        if (rng() < 0.20) continue;
+        const off = side * (ln.radius + 7.2 + rng() * 11.5);
         const wx = ln.ax + dx * t + nx * off;
         const wz = ln.az + dz * t + nz * off;
+        if (nearAnyCave(wx, wz, 26.0)) continue;
+
         const dCor = sampleGrid(corridorGrid, wx, wz);
-        if (dCor > 2.5) {
+        if (dCor > 2.2 && canPlaceMeso(wx, wz, 11.0)) {
           const laneY = ln.ay + (ln.by - ln.ay) * t;
-          const wy = Math.min(surfaceHeight(wx, wz), laneY + 1.2) - 2.4;
-          const key = flankKeys[(li + k + (side > 0 ? 1 : 0)) % flankKeys.length];
-          const sc = 2.6 + rng() * 1.1;
-          const yaw = laneYaw + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) + (rng() - 0.5) * 0.45;
-          pushInstance(key, wx, wy, wz, yaw, sc, sc * (0.92 + rng() * 0.32), sc);
-          wallColliders.push({ x: wx, z: wz, radius: sc * 2.8 });
+          const surfY = surfaceHeight(wx, wz);
+          const surfInner = surfaceHeight(wx - nx * side * 5.0, wz - nz * side * 5.0);
+          const wy = Math.min(surfY, surfInner, laneY + 1.8) - 3.4;
+          const key = ridgeKeys[(li + k + (side > 0 ? 1 : 0)) % ridgeKeys.length];
+          const sc = 1.75 + rng() * 0.85;
+          const strikeYaw = laneYaw + side * (0.32 + rng() * 0.42);
+          const pitch = (rng() - 0.5) * 0.12;
+          const roll = (rng() - 0.5) * 0.12;
+          pushInstance(key, wx, wy, wz, strikeYaw, sc * (1.0 + rng() * 0.25), sc * (0.95 + rng() * 0.30), sc, pitch, roll);
+          placedMeso.push({ x: wx, z: wz, r: 10.5 });
+          wallColliders.push({ x: wx, z: wz, radius: sc * 3.0 });
         }
       }
     }
   }
 
-  // C) Split-Level Divider Reef Massifs & Sea Stacks separating Fork A & Fork B
-  const islandKeys = ['seaStackPinnacle', 'waveSmoothedBoulders', 'karstShelfOverhang', 'pillowBasaltMound'];
+  // TIER 2C: Split-Fork Headland Prows & Sea-Stack Clusters on bifurcation ridges
+  for (let i = 0; i < forkHeadlands.length; i++) {
+    const fh = forkHeadlands[i];
+    const dCor = sampleGrid(corridorGrid, fh.x, fh.z);
+    if (dCor > 2.5 && !nearAnyCave(fh.x, fh.z, 24.0)) {
+      const wy = surfaceHeight(fh.x, fh.z) - 3.0;
+      const sc = 2.9 + rng() * 0.8;
+      pushInstance('karstSpireCluster', fh.x, wy, fh.z, fh.yaw + (rng() - 0.5) * 0.6, sc, sc * 1.1, sc);
+      placedMeso.push({ x: fh.x, z: fh.z, r: 14.0 });
+      wallColliders.push({ x: fh.x, z: fh.z, radius: sc * 3.6 });
+    }
+  }
+
   for (let i = 0; i < islandTargets.length; i++) {
     const it = islandTargets[i];
+    if (nearAnyCave(it.x, it.z, 26.0)) continue;
     const dCor = sampleGrid(corridorGrid, it.x, it.z);
-    if (dCor > 1.0) {
-      const wy = surfaceHeight(it.x, it.z) - 2.0;
-      const key = islandKeys[i % islandKeys.length];
+    if (dCor > 4.0 && canPlaceMeso(it.x, it.z, 15.0)) {
+      const wy = surfaceHeight(it.x, it.z) - 3.2;
+      const key = i % 2 === 0 ? 'karstSpireCluster' : 'tiltedMarineHogbackA';
       const sc = it.scale;
-      pushInstance(key, it.x, wy, it.z, rng() * Math.PI * 2, sc * 1.25, sc * 1.05, sc * 1.25);
-      wallColliders.push({ x: it.x, z: it.z, radius: sc * 4.0 });
+      pushInstance(key, it.x, wy, it.z, rng() * Math.PI * 2, sc, sc * 1.05, sc);
+      placedMeso.push({ x: it.x, z: it.z, r: 13.0 });
+      wallColliders.push({ x: it.x, z: it.z, radius: sc * 3.4 });
     }
   }
 
-  // D) Multi-Chamber Chained Phreatic Sea-Cave & Vaulted Grotto Systems (Boolean Rock 2.0)
-  const caveConfigs = [];
-  for (let ci = 0; ci < caveSegments.length; ci++) {
-    const seg = caveSegments[ci];
-    const dirX = seg.b.x - seg.a.x;
-    const dirZ = seg.b.z - seg.a.z;
-    const segLen = Math.hypot(dirX, dirZ) || 1;
-    const yaw = Math.atan2(dirX, dirZ);
-    const fwdX = dirX / segLen;
-    const fwdZ = dirZ / segLen;
-    const rightX = -fwdZ;
-    const rightZ = fwdX;
-
-    const baseX = (seg.a.x + seg.b.x) * 0.5;
-    const baseZ = (seg.a.z + seg.b.z) * 0.5;
-    const scale = 2.35;
-    const chamberSpacing = 36.0;
-
-    // 3 chained chambers per sea-cave system (~135 m continuous cave tunnel!)
-    for (let k = 0; k < 3; k++) {
-      const offsetAlong = (k - 1.0) * chamberSpacing;
-      const cx = baseX + fwdX * offsetAlong;
-      const cz = baseZ + fwdZ * offsetAlong;
-      const cy = ((seg.a.y + seg.b.y) * 0.5) - 0.8;
-      const key = k === 1 ? 'grottoChamber' : 'phreaticCaveTunnel';
-      pushInstance(key, cx, cy, cz, yaw, scale, scale, scale);
-
-      for (const side of [-1, 1]) {
-        for (const zOff of [-12, 0, 12]) {
-          wallColliders.push({
-            x: cx + rightX * (side * 16.5) + fwdX * zOff,
-            z: cz + rightZ * (side * 16.5) + fwdZ * zOff,
-            radius: 5.5
-          });
-        }
+  // Outer Basin Rim Ridges along West & East boundaries
+  const wallSteps = Math.round(78 * lengthMult);
+  for (let i = 0; i <= wallSteps; i++) {
+    const wz = startZ - (i / wallSteps) * spanZ;
+    for (const side of [-1, 1]) {
+      const wx = side * (halfW * 0.88 + (rng() - 0.5) * 26.0);
+      if (canPlaceMeso(wx, wz, 18.0)) {
+        const wy = surfaceHeight(wx, wz) - 4.0;
+        const key = ridgeKeys[(i + (side > 0 ? 1 : 0)) % ridgeKeys.length];
+        const sc = 2.8 + rng() * 1.4;
+        const yaw = (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) + (rng() - 0.5) * 0.7;
+        pushInstance(key, wx, wy, wz, yaw, sc * 1.2, sc, sc);
+        placedMeso.push({ x: wx, z: wz, r: 16.0 });
       }
     }
-
-    caveConfigs.push({
-      cx: baseX,
-      cz: baseZ,
-      floorY: (seg.a.y + seg.b.y) * 0.5,
-      fwdX,
-      fwdZ,
-      yaw
-    });
   }
 
-  // E) Sweeping Submerged Sea Arches & Split-Level Reef Bridges spanning bends & forks
-  const archConfigs = [];
-  for (let ai = 0; ai < archSegments.length; ai++) {
-    const seg = archSegments[ai];
-    const dirX = seg.b.x - seg.a.x;
-    const dirZ = seg.b.z - seg.a.z;
-    const cx = (seg.a.x + seg.b.x) * 0.5;
-    const cz = (seg.a.z + seg.b.z) * 0.5;
-    const cy = ((seg.a.y + seg.b.y) * 0.5) - 1.2;
-    const yaw = Math.atan2(dirX, dirZ);
-    const sc = 2.75 + rng() * 0.55;
-    const key = ai % 2 === 0 ? 'submergedSeaArch' : 'cenoteBridgeArch';
-    pushInstance(key, cx, cy, cz, yaw, sc, sc, sc);
-
-    const rightX = Math.cos(yaw);
-    const rightZ = -Math.sin(yaw);
-    for (const side of [-1, 1]) {
-      wallColliders.push({
-        x: cx + rightX * (side * sc * 7.2),
-        z: cz + rightZ * (side * sc * 7.2),
-        radius: sc * 1.8
-      });
-    }
-
-    archConfigs.push({ cx, cz, floorY: (seg.a.y + seg.b.y) * 0.5, yaw, scale: sc });
-  }
-
-  // F) Submarine Pillow-Basalt Mounds & Rounded Reef Boulders across basin mesas
-  const pocketKeys = ['waveSmoothedBoulders', 'pillowBasaltMound', 'seaStackPinnacle', 'karstShelfOverhang'];
-  const pocketAttempts = Math.round(340 * lengthMult * widthMult);
-  for (let i = 0; i < pocketAttempts; i++) {
+  // TIER 3: Basal Reef Talus & Pillow-Lava Point-Bar Boulders along cliff toes
+  const talusKeys = ['reefTalusCluster', 'pillowLavaOutcrop'];
+  const talusAttempts = Math.round(380 * lengthMult * widthMult);
+  for (let i = 0; i < talusAttempts; i++) {
     const cz = endZ + rng() * spanZ;
-    const cx = (rng() - 0.5) * (halfW * 1.82);
+    const cx = (rng() - 0.5) * (halfW * 1.80);
+    if (nearAnyCave(cx, cz, 24.0)) continue;
     const dCor = sampleGrid(corridorGrid, cx, cz);
-    if (dCor > 7.5) {
-      const cy = surfaceHeight(cx, cz) - 1.8;
-      const key = pocketKeys[Math.floor(rng() * pocketKeys.length)];
-      const sc = 3.4 + rng() * 2.8;
-      pushInstance(key, cx, cy, cz, rng() * Math.PI * 2, sc, sc * (0.85 + rng() * 0.5), sc);
-      if (dCor < 24.0) {
-        wallColliders.push({ x: cx, z: cz, radius: sc * 2.8 });
+    // Concentrate talus along canyon toes (dCor 0..10m) and upper mesa ridges (dCor > 14m)
+    if (dCor > 0.8 && (dCor < 12.0 || dCor > 16.0) && canPlaceMeso(cx, cz, 7.5)) {
+      const cy = surfaceHeight(cx, cz) - 1.4;
+      const key = talusKeys[Math.floor(rng() * talusKeys.length)];
+      const sc = 1.25 + rng() * 1.15;
+      pushInstance(
+        key,
+        cx,
+        cy,
+        cz,
+        rng() * Math.PI * 2,
+        sc * (0.9 + rng() * 0.3),
+        sc * (0.85 + rng() * 0.3),
+        sc * (0.9 + rng() * 0.3),
+        (rng() - 0.5) * 0.16,
+        (rng() - 0.5) * 0.16
+      );
+      placedMeso.push({ x: cx, z: cz, r: 6.5 });
+      if (dCor < 14.0) {
+        wallColliders.push({ x: cx, z: cz, radius: sc * 2.4 });
       }
     }
   }
@@ -430,7 +531,7 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
     for (let i = 0; i < list.length; i++) {
       const it = list[i];
       dummy.position.set(it.pos[0], it.pos[1], it.pos[2]);
-      dummy.rotation.set(0, it.yaw, 0);
+      dummy.rotation.set(it.rot[0], it.rot[1], it.rot[2]);
       dummy.scale.set(it.scale[0], it.scale[1], it.scale[2]);
       dummy.updateMatrix();
       im.setMatrixAt(i, dummy.matrix);
@@ -479,42 +580,51 @@ export async function buildMazeTerrainWorldAsync(sharedUniforms, config = {}, on
 
   const midWp = waypoints[Math.floor(waypoints.length * 0.5)] || entrancePos;
   const firstCave = caveConfigs[0] || { cx: midWp.x, cz: midWp.z, floorY: midWp.y, fwdX: 0, fwdZ: -1 };
+  const forkedCave = caveConfigs.find((_, i) => i % 3 === 1) || firstCave;
   const firstArch = archConfigs[0] || { cx: waypoints[1].x, cz: waypoints[1].z, floorY: waypoints[1].y };
   const splitJunc = waypoints[splitStarts[0] ?? 3] || waypoints[2];
 
   const presets = [
     {
       name: '1 · Entrance Canyon',
-      pos: new THREE.Vector3(entrancePos.x + 1.0, entrancePos.y + 7.2, entrancePos.z + 31.0),
-      lookAt: new THREE.Vector3(firstArch.cx, firstArch.floorY + 5.2, firstArch.cz)
+      pos: new THREE.Vector3(entrancePos.x + 1.8, entrancePos.y + 8.4, entrancePos.z + 28.0),
+      lookAt: new THREE.Vector3(firstArch.cx, firstArch.floorY + 7.2, firstArch.cz)
     },
     {
       name: '2 · Phreatic Sea Cave',
       pos: new THREE.Vector3(
-        firstCave.cx - firstCave.fwdX * 64.0,
-        firstCave.floorY + 5.2,
-        firstCave.cz - firstCave.fwdZ * 64.0
+        firstCave.cx - firstCave.fwdX * 32.0,
+        firstCave.floorY + 5.8,
+        firstCave.cz - firstCave.fwdZ * 32.0
       ),
       lookAt: new THREE.Vector3(
-        firstCave.cx + firstCave.fwdX * 14.0,
-        firstCave.floorY + 4.8,
-        firstCave.cz + firstCave.fwdZ * 14.0
+        firstCave.cx + firstCave.fwdX * 16.0,
+        firstCave.floorY + 6.2,
+        firstCave.cz + firstCave.fwdZ * 16.0
       )
     },
     {
-      name: '3 · Sea Arch & Reef',
-      pos: new THREE.Vector3(firstArch.cx - 3.0, firstArch.floorY + 5.6, firstArch.cz + 38.0),
-      lookAt: new THREE.Vector3(firstArch.cx + 1.5, firstArch.floorY + 7.5, firstArch.cz - 22.0)
+      name: '3 · Forked Cave Grotto',
+      pos: new THREE.Vector3(
+        forkedCave.cx - forkedCave.fwdX * 32.0,
+        forkedCave.floorY + 6.4,
+        forkedCave.cz - forkedCave.fwdZ * 32.0
+      ),
+      lookAt: new THREE.Vector3(
+        forkedCave.cx + forkedCave.fwdX * 12.0,
+        forkedCave.floorY + 6.6,
+        forkedCave.cz + forkedCave.fwdZ * 12.0
+      )
     },
     {
       name: '4 · Split-Level Fork',
-      pos: new THREE.Vector3(splitJunc.x, splitJunc.y + 38.0, splitJunc.z + 82.0),
-      lookAt: new THREE.Vector3(splitJunc.x, splitJunc.y + 2.0, splitJunc.z - 140.0)
+      pos: new THREE.Vector3(splitJunc.x, splitJunc.y + 18.5, splitJunc.z + 26.0),
+      lookAt: new THREE.Vector3(splitJunc.x, splitJunc.y + 4.5, splitJunc.z - 85.0)
     },
     {
       name: '5 · Overhead Sea',
-      pos: new THREE.Vector3(entrancePos.x + 1.5, entrancePos.y + 8.0, entrancePos.z + 18.0),
-      lookAt: new THREE.Vector3(firstArch.cx - 6.0, 34.0, firstArch.cz - 28.0)
+      pos: new THREE.Vector3(entrancePos.x - 1.5, entrancePos.y + 8.5, entrancePos.z + 18.0),
+      lookAt: new THREE.Vector3(firstArch.cx - 4.0, 42.0, firstArch.cz - 22.0)
     }
   ];
 

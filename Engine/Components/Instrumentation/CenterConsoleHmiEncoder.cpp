@@ -784,6 +784,12 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0, 
             OsState_.ForegroundApp = App::None;
         }
     }
+    else if (CommandId == 1006u)
+    {
+        OsState_.ActiveOverlay = (OsState_.ActiveOverlay == FrontierOs::OverlayKind::HeadsUp)
+            ? FrontierOs::OverlayKind::None
+            : FrontierOs::OverlayKind::HeadsUp;
+    }
     else if (CommandId == 1007u)
     {
         OsState_.Settings.MasterVolume = std::clamp(OsState_.Settings.MasterVolume + static_cast<float>(Arg0) * 0.01f, 0.0f, 1.0f);
@@ -839,6 +845,16 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0, 
     else if (CommandId == 1270u) OsState_.RecentApps.clear();
     else if (CommandId == 1280u || CommandId == 1281u) OsState_.ActiveOverlay = FrontierOs::OverlayKind::None;
     else if (CommandId == 2001u) OsState_.TuneXrayEnabled = !OsState_.TuneXrayEnabled;
+    else if (CommandId == 2005u)
+    {
+        // Cycle Track / Street / Drift preset setups
+        if (OsState_.Tune.EngineMap < 2u) { OsState_.Tune.EngineMap = 2u; OsState_.Tune.AeroRearPct = 70; OsState_.Tune.TractionControl = 2; }
+        else if (OsState_.Tune.EngineMap == 2u) { OsState_.Tune.EngineMap = 3u; OsState_.Tune.AeroRearPct = 20; OsState_.Tune.TractionControl = 0; }
+        else { OsState_.Tune = FrontierOs::VehicleTuneConfig {}; }
+        OsState_.PendingVehicleSync = true;
+    }
+    else if (CommandId == 2006u) { OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2007u) { OsState_.TuneXrayEnabled = !OsState_.TuneXrayEnabled; }
     else if (CommandId == 2008u)
     {
         if (OsState_.ForegroundApp == App::Paint) OsState_.Paint = FrontierOs::VehiclePaintConfig {};
@@ -891,8 +907,10 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0, 
     else if (CommandId == 2057u) { OsState_.Tune.BoostBar = 0.60f + Nx * 1.20f; OsState_.PendingVehicleSync = true; }
     else if (CommandId == 2058u) { OsState_.Tune.RevLimitRpm = static_cast<int32_t>(std::lround((6500.0f + Nx * 2500.0f) / 100.0f)) * 100; OsState_.PendingVehicleSync = true; }
     else if (CommandId == 2059u) { OsState_.Tune.TractionControl = static_cast<int32_t>(std::lround(Nx * 10.0f)); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2101u) { OsState_.ForegroundApp = App::Configurator; OsState_.ShellMode = Mode::AppWindow; }
     else if (CommandId == 2110u) OsState_.ActivePaintSection = static_cast<FrontierOs::PaintSection>(Arg0);
     else if (CommandId == 2120u) OsState_.Paint.ActiveZone = static_cast<FrontierOs::PaintZone>(Arg0);
+    else if (CommandId == 2135u) { OsState_.ForegroundApp = App::Store; OsState_.ActiveStoreSection = FrontierOs::StoreSection::Featured; OsState_.ShellMode = Mode::AppWindow; }
     else if (CommandId == 2130u)
     {
         static constexpr RgbaColor kSw[20] = {
@@ -921,6 +939,14 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0, 
     {
         OsState_.PaintHue01 = Nx;
         OsState_.Paint.Body.Color = HsvToRgba(OsState_.PaintHue01, OsState_.PaintSat01, OsState_.PaintVal01);
+        OsState_.PendingVehicleSync = true;
+    }
+    else if (CommandId == 2201u)
+    {
+        OsState_.Lighting = FrontierOs::VehicleLightingConfig {};
+        OsState_.LightingBrightness = 1.0f;
+        OsState_.LightingKelvin = 5600;
+        OsState_.LightingLevel = 0;
         OsState_.PendingVehicleSync = true;
     }
     else if (CommandId == 2210u) OsState_.ActiveLightingSection = static_cast<FrontierOs::LightingSection>(Arg0);
@@ -1010,6 +1036,8 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0, 
             OsState_.ShellMode = Mode::AppWindow;
         }
     }
+    else if (CommandId == 3030u) { OsState_.ForegroundApp = App::Newsstand; OsState_.ShellMode = Mode::AppWindow; }
+    else if (CommandId == 3040u) { OsState_.InstalledAppsMask |= (1u << (10u + std::clamp(Arg0, 0, 7))); }
     else if (CommandId == 3110u) OsState_.ActiveSettingsSection = static_cast<FrontierOs::SettingsSection>(Arg0);
     else if (CommandId == 3120u) OsState_.Settings.SignedIn = !OsState_.Settings.SignedIn;
     else if (CommandId == 3121u) OsState_.Settings.OnlineServices = !OsState_.Settings.OnlineServices;
@@ -1021,6 +1049,7 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0, 
     else if (CommandId == 3140u) OsState_.Settings.Clock24h = !OsState_.Settings.Clock24h;
     else if (CommandId == 3141u) OsState_.Settings.MphUnits = !OsState_.Settings.MphUnits;
     else if (CommandId == 3142u) OsState_.Settings.FahrenheitUnits = !OsState_.Settings.FahrenheitUnits;
+    else if (CommandId == 3201u) OsState_.SelectedGalleryIdx = static_cast<uint8_t>((OsState_.SelectedGalleryIdx + 1u) % 8u);
     else if (CommandId == 3210u) OsState_.SelectedGalleryIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 7));
     else if (CommandId == 3310u) OsState_.SelectedRadioChan = static_cast<uint8_t>(std::clamp(Arg0, 0, 3));
     else if (CommandId == 3410u)
@@ -1115,6 +1144,8 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0, 
     }
     else if (CommandId == 3610u) OsState_.ActiveOnlineSection = static_cast<FrontierOs::OnlineSection>(Arg0);
     else if (CommandId == 3710u) OsState_.ActiveFinanceSection = static_cast<FrontierOs::FinanceSection>(Arg0);
+    else if (CommandId == 3720u) { OsState_.CreditsBalance += 5000.0; }
+    else if (CommandId == 3721u) { OsState_.ForegroundApp = App::Exchange; OsState_.ShellMode = Mode::AppWindow; }
     else if (CommandId == 3801u)
     {
         if (!OsState_.Arcade.Playing || OsState_.Arcade.GameOver) ResetArcade(OsState_.ForegroundApp);

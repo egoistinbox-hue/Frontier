@@ -1096,14 +1096,62 @@ def build_bison_hair(bones, body_mesh):
 # Skeletal Keyframe Animations (4 Distinct Looping Clips)
 # ---------------------------------------------------------------------------
 
+def quat_mul(q1, q2):
+    x1, y1, z1, w1 = q1
+    x2, y2, z2, w2 = q2
+    return (
+        w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+        w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+        w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+        w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+    )
+
+
+def quat_rotate_vec(q, v):
+    x, y, z, w = q
+    vx, vy, vz = v
+    tx = 2.0 * (y * vz - z * vy)
+    ty = 2.0 * (z * vx - x * vz)
+    tz = 2.0 * (x * vy - y * vx)
+    return (
+        vx + w * tx + (y * tz - z * ty),
+        vy + w * ty + (z * tx - x * tz),
+        vz + w * tz + (x * ty - y * tx),
+    )
+
+
+def compute_bone_world_positions(bones, pose_rot, pelvis_offset):
+    world_pos = [None] * len(bones)
+    world_rot = [None] * len(bones)
+    for b in bones:
+        idx = b["index"]
+        p = b["parent"]
+        lt = b["local_t"]
+        if idx == 1:
+            lt = (lt[0] + pelvis_offset[0], lt[1] + pelvis_offset[1], lt[2] + pelvis_offset[2])
+        rx, ry, rz = pose_rot.get(idx, (0.0, 0.0, 0.0))
+        lq = quat_from_euler_xyz(rx, ry, rz)
+        if p < 0:
+            world_pos[idx] = lt
+            world_rot[idx] = lq
+        else:
+            world_pos[idx] = v_add(world_pos[p], quat_rotate_vec(world_rot[p], lt))
+            world_rot[idx] = quat_mul(world_rot[p], lq)
+    return world_pos
+
+
 def bake_animations(bones):
     """
-    Returns list of glTF animation dicts with 30fps sampled rotation (and root/pelvis translation) tracks.
+    Returns list of glTF animation dicts with 30fps sampled rotation & FK-grounded pelvis translation tracks.
+    Note: Right-handed Y-up +Z-forward:
+      - Negative rx swings a hanging (-Y) leg FORWARD (+Z)
+      - Positive rx swings a hanging (-Y) leg BACKWARD (-Z)
+      - Positive rx pitches Head/Neck (+Z) DOWNWARD (-Y)
     """
     fps = 30
     clips = []
 
-    def sample_clip(name, duration_s, eval_pose_fn):
+    def sample_clip(name, duration_s, eval_pose_fn, fk_ground_clamp=False, post_air_fn=None):
         n_frames = int(round(duration_s * fps)) + 1
         times = [round(f * duration_s / (n_frames - 1), 5) for f in range(n_frames)]
         rot_tracks = {b["index"]: [] for b in bones}
@@ -1112,6 +1160,13 @@ def bake_animations(bones):
         for t in times:
             phase = t / duration_s
             pose_rot, pelvis_offset = eval_pose_fn(phase, t)
+            if fk_ground_clamp:
+                wpos = compute_bone_world_positions(bones, pose_rot, pelvis_offset)
+                # Bind foot bone center is at Y=0.12 (hoof bottom is 0.12m below foot bone)
+                min_foot_y = min(wpos[15][1], wpos[19][1], wpos[23][1], wpos[27][1])
+                ground_err = 0.12 - min_foot_y
+                air_lift = post_air_fn(phase) if post_air_fn is not None else 0.0
+                pelvis_offset = (pelvis_offset[0], pelvis_offset[1] + ground_err + air_lift, pelvis_offset[2])
             p0 = bones[1]["local_t"]
             pelvis_t_track.append((p0[0] + pelvis_offset[0], p0[1] + pelvis_offset[1], p0[2] + pelvis_offset[2]))
             for b in bones:
@@ -1144,88 +1199,144 @@ def bake_animations(bones):
             10: (0.04, 0.0, tail_sway * 0.22),
             11: (0.03, 0.0, tail_sway * 0.26),
         }
-        return rots, (0.0, breath * 0.012, 0.0)
+        return rots, (0.0, breath * 0.010, 0.0)
 
-    # 2. Walk_Heavy (1.6s): Realistic 4-beat heavy bison stride (-rx = forward swing!)
+    # 2. Walk_Heavy (1.8s): True bovine 4-beat lateral-sequence walk (LH -> LF -> RH -> RF)
+    #    64% stance (hoof planted & sweeping back linearly) / 36% swing (clean carpus/hock lift & reach)
     def pose_walk(p, _t):
         w = p * 2.0 * math.pi
-        def front_leg(ph, b_off):
-            sw = math.sin(ph)  # >0 = forward reach -> negative rx!
-            lift = max(0.0, math.cos(ph))
+        swing_frac = 0.36
+
+        def walk_front(phase_offset, b_off):
+            s = (p + phase_offset) % 1.0
+            if s < swing_frac:
+                u = s / swing_frac  # 0 (toe-off behind) -> 1 (heel-strike in front)
+                # Swing leg forward from +0.23 (rear) to -0.25 (front)
+                ang = lerp(0.23, -0.25, smoothstep(0.0, 1.0, u))
+                lift = math.sin(u * math.pi)
+                # Elbow flexes slightly forward (-rx), carpus folds cleanly backward (+rx) during swing!
+                elbow = -0.20 * lift
+                carpus = 0.72 * (lift ** 0.9)
+                foot = -0.24 * lift
+                scap = ang + 0.06 * lift
+            else:
+                u = (s - swing_frac) / (1.0 - swing_frac)  # 0 (front strike) -> 1 (rear push-off)
+                # Linear stance sweep under weight
+                scap = lerp(-0.25, 0.23, u)
+                # Subtle weight-absorption elbow yield at early stance
+                yield_f = math.sin(clamp(u * 1.4, 0.0, 1.0) * math.pi) * 0.06
+                elbow = -yield_f
+                carpus = yield_f * 1.2
+                foot = -0.05 * u
             return {
-                12 + b_off: (-sw * 0.24, 0.0, 0.0),
-                13 + b_off: (sw * 0.08 - lift * 0.22, 0.0, 0.0),
-                14 + b_off: (lift * 0.45, 0.0, 0.0), # Carpus folds backward (+rx)
-                15 + b_off: (-lift * 0.20, 0.0, 0.0),
+                12 + b_off: (scap, 0.0, 0.0),
+                13 + b_off: (elbow, 0.0, 0.0),
+                14 + b_off: (carpus, 0.0, 0.0),
+                15 + b_off: (foot, 0.0, 0.0),
             }
 
-        def hind_leg(ph, b_off):
-            sw = math.sin(ph)
-            lift = max(0.0, math.cos(ph))
+        def walk_hind(phase_offset, b_off):
+            s = (p + phase_offset) % 1.0
+            if s < swing_frac:
+                u = s / swing_frac  # 0 (push-off behind) -> 1 (plant forward)
+                # Thigh swings forward (+0.23 -> -0.26); stifle flexes, hock bends forward (-rx)!
+                thigh = lerp(0.23, -0.26, smoothstep(0.0, 1.0, u))
+                lift = math.sin(u * math.pi)
+                stifle = 0.22 * lift
+                hock = -0.52 * (lift ** 0.9)
+                foot = 0.18 * lift
+            else:
+                u = (s - swing_frac) / (1.0 - swing_frac)
+                thigh = lerp(-0.26, 0.23, u)
+                # Stance extends smoothly into rear push-off
+                push = smoothstep(0.65, 1.0, u) * 0.10
+                stifle = -0.04 + push * 0.5
+                hock = 0.06 - push * 0.4
+                foot = 0.06 * u
             return {
-                20 + b_off: (-sw * 0.26, 0.0, 0.0),
-                21 + b_off: (lift * 0.26, 0.0, 0.0),
-                22 + b_off: (-lift * 0.38, 0.0, 0.0), # Hock flexes forward (-rx)
-                23 + b_off: (lift * 0.16, 0.0, 0.0),
+                20 + b_off: (thigh, 0.0, 0.0),
+                21 + b_off: (stifle, 0.0, 0.0),
+                22 + b_off: (hock, 0.0, 0.0),
+                23 + b_off: (foot, 0.0, 0.0),
             }
 
+        # Lateral-sequence walk order: HL (0.00) -> FL (0.25) -> HR (0.50) -> FR (0.75)
+        # Subtle hip/shoulder counter-rotation & heavy head nod on front foot strikes
         rots = {
-            1: (math.sin(w * 2.0) * 0.02, math.cos(w) * 0.035, math.sin(w) * 0.025),
-            2: (-math.sin(w * 2.0) * 0.02, -math.cos(w) * 0.03, 0.0),
-            3: (math.sin(w * 2.0) * 0.03, math.sin(w) * 0.04, -math.sin(w) * 0.02),
-            4: (0.06 + math.sin(w * 2.0) * 0.04, -math.sin(w) * 0.04, 0.0),
-            5: (0.08 + math.cos(w * 2.0) * 0.04, -math.sin(w) * 0.03, 0.0),
-            9: (0.14 + math.sin(w * 2.0) * 0.05, 0.0, math.sin(w) * 0.22),
-            10: (0.08, 0.0, math.sin(w - 0.5) * 0.25),
-            11: (0.06, 0.0, math.sin(w - 1.0) * 0.28),
+            1: (math.sin(w * 2.0) * 0.015, math.cos(w) * 0.032, math.sin(w) * 0.024),
+            2: (-math.sin(w * 2.0) * 0.015, -math.cos(w) * 0.025, -math.sin(w) * 0.015),
+            3: (math.sin(w * 2.0) * 0.022, math.sin(w) * 0.035, -math.sin(w) * 0.018),
+            4: (0.08 + math.sin(w * 2.0 - 0.8) * 0.045, -math.sin(w) * 0.035, 0.0),
+            5: (0.08 + math.sin(w * 2.0 - 1.1) * 0.045, -math.sin(w) * 0.025, 0.0),
+            9: (0.14 + math.sin(w * 2.0) * 0.04, 0.0, math.sin(w) * 0.18),
+            10: (0.08, 0.0, math.sin(w - 0.5) * 0.20),
+            11: (0.06, 0.0, math.sin(w - 1.0) * 0.24),
         }
-        rots.update(front_leg(w, 0))
-        rots.update(front_leg(w + math.pi, 4))
-        rots.update(hind_leg(w + 1.5 * math.pi, 0))
-        rots.update(hind_leg(w + 0.5 * math.pi, 4))
-        bob_y = math.sin(w * 2.0) * 0.025
-        return rots, (math.sin(w) * 0.015, bob_y, 0.0)
+        rots.update(walk_hind(0.00, 0))  # HL
+        rots.update(walk_front(0.25, 0)) # FL
+        rots.update(walk_hind(0.50, 4))  # HR
+        rots.update(walk_front(0.75, 4)) # FR
+        return rots, (math.sin(w) * 0.018, 0.0, 0.0)
 
-    # 3. Gallop_Charge (0.85s): Powerful lowered-head bison bounding charge (-rx = forward reach!)
+    # 3. Gallop_Charge (0.85s): Authentic rotary bison gallop (LH -> RH -> LF -> RF) with FK grounding
     def pose_gallop(p, _t):
         w = p * 2.0 * math.pi
-        spine_flex = math.sin(w)
+        # Front vs hind out-of-phase spinal flexion:
+        # w ~ 0: front reaches forward while hind pushes off (extended flight)
+        # w ~ pi: hind gathers under belly while front pushes back (gathered suspension)
+        spine_arch = math.sin(w)
 
-        def gallop_front(ph, b_off):
-            sw = math.sin(ph)  # >0 = reaching forward (+Z), <0 = pushing back (-Z)
-            lift = max(0.0, math.cos(ph))
+        def gallop_front(ph_off, b_off):
+            s = (p + ph_off) % 1.0
+            ph = s * 2.0 * math.pi
+            # Negative rx = forward reach, Positive rx = backward push-off
+            reach = -math.sin(ph)
+            tuck = max(0.0, -math.cos(ph))  # peaks during return swing
+            scap = reach * 0.48
+            elbow = -0.22 * max(0.0, reach) - 0.18 * tuck
+            carpus = 0.82 * tuck + 0.12 * max(0.0, -reach)
+            foot = -0.25 * tuck
             return {
-                12 + b_off: (-sw * 0.52, 0.0, 0.0),
-                13 + b_off: (-max(0.0, sw) * 0.20 + lift * 0.12, 0.0, 0.0),
-                14 + b_off: (lift * 0.70, 0.0, 0.0), # Carpus folds backward (+rx) during tuck
-                15 + b_off: (-lift * 0.25, 0.0, 0.0),
+                12 + b_off: (scap, 0.0, 0.0),
+                13 + b_off: (elbow, 0.0, 0.0),
+                14 + b_off: (carpus, 0.0, 0.0),
+                15 + b_off: (foot, 0.0, 0.0),
             }
 
-        def gallop_hind(ph, b_off):
-            sw = math.sin(ph)
-            lift = max(0.0, math.cos(ph))
+        def gallop_hind(ph_off, b_off):
+            s = (p + ph_off) % 1.0
+            ph = s * 2.0 * math.pi
+            reach = -math.sin(ph)
+            tuck = max(0.0, math.cos(ph))
+            thigh = reach * 0.50
+            stifle = 0.34 * tuck
+            hock = -0.62 * tuck
+            foot = 0.22 * tuck
             return {
-                20 + b_off: (-sw * 0.54, 0.0, 0.0),
-                21 + b_off: (lift * 0.42, 0.0, 0.0),
-                22 + b_off: (-lift * 0.58, 0.0, 0.0), # Hock flexes forward (-rx)
-                23 + b_off: (lift * 0.25, 0.0, 0.0),
+                20 + b_off: (thigh, 0.0, 0.0),
+                21 + b_off: (stifle, 0.0, 0.0),
+                22 + b_off: (hock, 0.0, 0.0),
+                23 + b_off: (foot, 0.0, 0.0),
             }
 
         rots = {
-            1: (spine_flex * 0.10, 0.0, 0.0),
-            2: (spine_flex * 0.08, 0.0, 0.0),
-            3: (-spine_flex * 0.08, 0.0, 0.0),
-            4: (0.24 + spine_flex * 0.05, 0.0, 0.0),  # Neck dropped forward for charge
-            5: (0.20 - spine_flex * 0.04, 0.0, 0.0),  # Horns aimed forward
-            9: (0.48 + spine_flex * 0.12, 0.0, math.sin(w * 2.0) * 0.14),
-            10: (0.25, 0.0, 0.0),
-            11: (0.18, 0.0, 0.0),
+            1: (-spine_arch * 0.09, 0.0, 0.0),
+            2: (spine_arch * 0.08, 0.0, 0.0),
+            3: (spine_arch * 0.07, 0.0, 0.0),
+            4: (0.20 - spine_arch * 0.05, 0.0, 0.0), # Lowered charging neck
+            5: (0.18 + spine_arch * 0.04, 0.0, 0.0), # Horns aimed forward
+            9: (0.42 + spine_arch * 0.10, 0.0, math.sin(w * 2.0) * 0.12),
+            10: (0.22, 0.0, 0.0),
+            11: (0.16, 0.0, 0.0),
         }
-        rots.update(gallop_front(w, 0))
-        rots.update(gallop_front(w + 0.42, 4))
-        rots.update(gallop_hind(w + math.pi, 0))
-        rots.update(gallop_hind(w + math.pi + 0.42, 4))
-        return rots, (0.0, 0.065 + math.sin(w - 0.3) * 0.055, math.cos(w) * 0.03)
+        # Rotary gallop lead offsets: FL (0.00), FR (0.14), HL (0.48), HR (0.62)
+        rots.update(gallop_front(0.00, 0))
+        rots.update(gallop_front(0.14, 4))
+        rots.update(gallop_hind(0.48, 0))
+        rots.update(gallop_hind(0.62, 4))
+        # Subtle airborne lift boost during gathered & extended flight phases
+        flight_lift = max(0.0, math.cos(w * 2.0)) * 0.045
+        return rots, (0.0, flight_lift, math.cos(w) * 0.03)
 
     # 4. Graze_And_Shake (3.6s): Lowers head to graze grass, chews, lifts & shakes shaggy mane
     def pose_graze(p, _t):
@@ -1261,10 +1372,13 @@ def bake_animations(bones):
         }
         return rots, (0.0, -down * 0.015, 0.0)
 
-    sample_clip("Idle_Breathing", 4.0, pose_idle)
-    sample_clip("Walk_Heavy", 1.6, pose_walk)
-    sample_clip("Gallop_Charge", 0.85, pose_gallop)
-    sample_clip("Graze_And_Shake", 3.6, pose_graze)
+    sample_clip("Idle_Breathing", 4.0, pose_idle, fk_ground_clamp=False)
+    sample_clip("Walk_Heavy", 1.8, pose_walk, fk_ground_clamp=True)
+    # Airborne suspension peaks briefly right after hind push-off (p~0.18) and front push-off (p~0.72)
+    def gallop_air(p):
+        return (math.exp(-((p - 0.82) / 0.09) ** 2) + math.exp(-((p - 0.34) / 0.09) ** 2)) * 0.075
+    sample_clip("Gallop_Charge", 0.85, pose_gallop, fk_ground_clamp=True, post_air_fn=gallop_air)
+    sample_clip("Graze_And_Shake", 3.6, pose_graze, fk_ground_clamp=False)
     return clips
 
 

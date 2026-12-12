@@ -126,9 +126,22 @@ struct PortableCredentialSpecification
     std::string               DeveloperToolHost           {"localhost:6547"};                                            // [-]    - Developer Auth Tool host:port
     std::string               DeveloperCredentialName     {};                                                            // [-]    - Developer Auth Tool credential name
     std::string               LauncherExchangeCode        {};                                                            // [-]    - One-time store launcher exchange code; wiped
-    EpicLoginCredentialMethod LoginMethod                 = EpicLoginCredentialMethod::PersistentWithPortalFallback;     // [-]    - Selected EOS Auth login method
+    EpicLoginCredentialMethod LoginMethod                 = EpicLoginCredentialMethod::PersistentWithPortalFallback;     // [-] - Selected EOS Auth login method
     uint32_t                  PopulatedFieldMask          = 0u;                                                          // [mask] - PortableCredentialFieldMask bits
-    bool                      ExplicitCreationOptIn       = false;                                                       // [-]    - Pre-authorized new ProductUser opt-in
+    bool                      ExplicitCreationOptIn       = false;                                                       // [-] - Pre-authorized new ProductUser opt-in
+};
+
+struct UnifiedLauncherSessionArgs
+{
+    std::string EpicExchangeCode   {}; // [-] - Store launcher -AUTH_TYPE=exchangecode -AUTH_PASSWORD=...
+    std::string XsollaJwtToken     {}; // [-] - Shared Xsolla/Google JWT from Frontier Launcher
+    std::string XsollaUserId       {}; // [-] - Xsolla user identifier
+    std::string CanonicalAccountId {}; // [-] - Shared canonical account_id across all Frontier titles
+    std::string DisplayName        {}; // [-] - Active driver/pilot callsign
+    std::string CloudGatewayUrl    {}; // [-] - Cloudflare Worker gateway URL
+    std::string GameIdentifier     {"autospace"}; // [-] - Target game ID (autospace, battlezone, ...)
+    std::string UserProfilePath    {}; // [-] - Shared .UserProfile path
+    std::string HandoffFilePath    {}; // [-] - Optional launcher handoff file path
 };
 
 //------------------------------------------------------------------------------------------------------------------------
@@ -180,6 +193,12 @@ void                             ZeroSensitiveBytes(std::span<char> SensitiveBuf
 [[nodiscard]] bool               ExtractStoreLauncherExchangeCode(
     std::span<const std::string_view> CommandLineArguments,
     std::string&                      OutExchangeCode);
+
+[[nodiscard]] bool               ExtractUnifiedLauncherSessionArgs(
+    std::span<const std::string_view> CommandLineArguments,
+    UnifiedLauncherSessionArgs&       OutSessionArgs);
+
+void                             WipeUnifiedLauncherSessionArgs(UnifiedLauncherSessionArgs& SessionArgs) noexcept;
 
 [[nodiscard]] bool               QueryPremiumMultiplayerEnvironmentEnabled() noexcept;
 [[nodiscard]] bool               QueryAutoStartEpicLoginEnvironmentEnabled() noexcept;

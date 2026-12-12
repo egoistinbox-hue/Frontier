@@ -820,6 +820,112 @@ bool ExtractStoreLauncherExchangeCode(
     return true;
 }
 
+bool ExtractUnifiedLauncherSessionArgs(
+    std::span<const std::string_view> CommandLineArguments,
+    UnifiedLauncherSessionArgs&       OutSessionArgs)
+{
+    WipeUnifiedLauncherSessionArgs(OutSessionArgs);
+    (void)ExtractStoreLauncherExchangeCode(CommandLineArguments, OutSessionArgs.EpicExchangeCode);
+
+    bool AnyFieldFound = !OutSessionArgs.EpicExchangeCode.empty();
+    for (std::string_view RawArgument : CommandLineArguments)
+    {
+        if (RawArgument.empty())
+        {
+            continue;
+        }
+        const std::size_t Offset = (RawArgument.size() >= 2u && RawArgument[0] == '-' && RawArgument[1] == '-')
+                                       ? 2u
+                                       : ((RawArgument[0] == '-') ? 1u : 0u);
+        auto ExtractSuffix = [&](std::string_view Prefix, std::string& Target, std::size_t MaxLen) -> bool
+        {
+            if (!MatchCaseInsensitivePrefix(RawArgument, Offset, Prefix))
+            {
+                return false;
+            }
+            const std::string_view Value = RawArgument.substr(Offset + Prefix.size());
+            if (!Value.empty() && Value.size() <= MaxLen)
+            {
+                Target.assign(Value);
+                AnyFieldFound = true;
+            }
+            return true;
+        };
+
+        (void)(ExtractSuffix("frontier_xsolla_jwt=",        OutSessionArgs.XsollaJwtToken,     4096u) ||
+               ExtractSuffix("frontier_xsolla_uid=",        OutSessionArgs.XsollaUserId,       128u)  ||
+               ExtractSuffix("frontier_canonical_account=", OutSessionArgs.CanonicalAccountId, 128u)  ||
+               ExtractSuffix("frontier_display_name=",      OutSessionArgs.DisplayName,        64u)   ||
+               ExtractSuffix("frontier_cloud_gateway=",     OutSessionArgs.CloudGatewayUrl,    256u)  ||
+               ExtractSuffix("frontier_game_id=",           OutSessionArgs.GameIdentifier,     64u)   ||
+               ExtractSuffix("frontier_profile_path=",      OutSessionArgs.UserProfilePath,    512u)  ||
+               ExtractSuffix("frontier_handoff_file=",      OutSessionArgs.HandoffFilePath,    512u));
+    }
+
+    // Also inspect launcher handoff file (key=value lines) if provided
+    if (!OutSessionArgs.HandoffFilePath.empty())
+    {
+        std::ifstream HandoffStream(OutSessionArgs.HandoffFilePath);
+        if (HandoffStream.is_open())
+        {
+            std::string Line;
+            while (std::getline(HandoffStream, Line))
+            {
+                std::string_view Trimmed(Line);
+                while (!Trimmed.empty() && (Trimmed.front() == ' ' || Trimmed.front() == '\t' || Trimmed.front() == '\r'))
+                {
+                    Trimmed.remove_prefix(1u);
+                }
+                while (!Trimmed.empty() && (Trimmed.back() == ' ' || Trimmed.back() == '\t' || Trimmed.back() == '\r'))
+                {
+                    Trimmed.remove_suffix(1u);
+                }
+                if (Trimmed.empty() || Trimmed.front() == '#')
+                {
+                    continue;
+                }
+                const std::size_t Eq = Trimmed.find('=');
+                if (Eq == std::string_view::npos)
+                {
+                    continue;
+                }
+                const std::string_view Key = Trimmed.substr(0u, Eq);
+                const std::string_view Val = Trimmed.substr(Eq + 1u);
+                if (Val.empty())
+                {
+                    continue;
+                }
+                if (Key == "xsolla_jwt" && OutSessionArgs.XsollaJwtToken.empty())                 { OutSessionArgs.XsollaJwtToken.assign(Val); AnyFieldFound = true; }
+                else if (Key == "xsolla_uid" && OutSessionArgs.XsollaUserId.empty())              { OutSessionArgs.XsollaUserId.assign(Val); AnyFieldFound = true; }
+                else if (Key == "canonical_account" && OutSessionArgs.CanonicalAccountId.empty()) { OutSessionArgs.CanonicalAccountId.assign(Val); AnyFieldFound = true; }
+                else if (Key == "display_name" && OutSessionArgs.DisplayName.empty())             { OutSessionArgs.DisplayName.assign(Val); AnyFieldFound = true; }
+                else if (Key == "cloud_gateway" && OutSessionArgs.CloudGatewayUrl.empty())        { OutSessionArgs.CloudGatewayUrl.assign(Val); AnyFieldFound = true; }
+                else if (Key == "epic_exchange_code" && OutSessionArgs.EpicExchangeCode.empty())  { OutSessionArgs.EpicExchangeCode.assign(Val); AnyFieldFound = true; }
+            }
+        }
+    }
+    return AnyFieldFound;
+}
+
+void WipeUnifiedLauncherSessionArgs(UnifiedLauncherSessionArgs& SessionArgs) noexcept
+{
+    for (std::string* Secret : { &SessionArgs.EpicExchangeCode, &SessionArgs.XsollaJwtToken })
+    {
+        if (!Secret->empty())
+        {
+            ZeroSensitiveBytes(std::span<char>(Secret->data(), Secret->size()));
+            Secret->clear();
+        }
+    }
+    SessionArgs.XsollaUserId.clear();
+    SessionArgs.CanonicalAccountId.clear();
+    SessionArgs.DisplayName.clear();
+    SessionArgs.CloudGatewayUrl.clear();
+    SessionArgs.GameIdentifier = "autospace";
+    SessionArgs.UserProfilePath.clear();
+    SessionArgs.HandoffFilePath.clear();
+}
+
 bool QueryPremiumMultiplayerEnvironmentEnabled() noexcept
 {
     const char* RawValue = std::getenv("FRONTIER_PREMIUM_MULTIPLAYER");

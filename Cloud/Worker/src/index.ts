@@ -567,12 +567,46 @@ export default {
 
             if (request.method === 'GET' && url.pathname === '/manifest.json') {
                 return jsonResponse({
-                    product: 'Frontier.AutoSpace',
+                    product: 'Frontier.Launcher',
                     latestVersion: env.LAUNCHER_LATEST_VERSION,
                     minRequiredVersion: env.LAUNCHER_MIN_VERSION,
                     r2BaseUrl: env.LAUNCHER_R2_PUBLIC_BASE_URL,
                     saveFormatSuffix: '.UserProfile',
                     authProviders: ['xsolla_google', 'epic_portal'],
+                    games: [
+                        {
+                            id: 'autospace',
+                            title: 'AutoSpace',
+                            tagline: 'Automotive Studio · Vehicle Configurator · Surfel GI & FrontierOS',
+                            version: env.LAUNCHER_LATEST_VERSION,
+                            minVersion: env.LAUNCHER_MIN_VERSION,
+                            status: 'playable',
+                            executable: 'AutoSpaceLaunch',
+                            saveFile: 'AutoSpace.UserProfile',
+                            photonAppRegionDefault: 'eu',
+                            r2Artifact: 'autospace/AutoSpace-latest.zip',
+                            patchNotes: [
+                                'FrontierOS Connect app with unified Google (Xsolla) + Epic sign-in',
+                                'EOS Lobby search, create, join & automatic Photon Realtime room bind',
+                                'Portable .UserProfile save format synced across Local, Cloudflare & EOS',
+                            ],
+                        },
+                        {
+                            id: 'battlezone',
+                            title: 'Project: Battlezone',
+                            tagline: 'Tactical Armored Combat · Shared Frontier Account & Photon Cloud',
+                            version: '0.0.0-planned',
+                            minVersion: '0.0.0-planned',
+                            status: 'coming_soon',
+                            executable: 'BattlezoneLaunch',
+                            saveFile: 'Battlezone.UserProfile',
+                            photonAppRegionDefault: 'eu',
+                            r2Artifact: null,
+                            patchNotes: [
+                                'Queued on Frontier Launcher roadmap — reuses the exact same canonical account, wallet & Xsolla/Epic session.',
+                            ],
+                        },
+                    ],
                 });
             }
 

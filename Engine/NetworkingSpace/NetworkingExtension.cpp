@@ -330,14 +330,30 @@ bool NetworkingExtension::ApplyStoreLauncherArguments(int ArgumentCount, const c
             Slices.emplace_back(ArgumentVector[Index]);
         }
     }
-    std::string ExchangeCode{};
-    if (!ExtractStoreLauncherExchangeCode(Slices, ExchangeCode))
+    UnifiedLauncherSessionArgs SessionArgs{};
+    if (!ExtractUnifiedLauncherSessionArgs(Slices, SessionArgs))
     {
         return false;
     }
-    const bool Started = EpicChannel.BeginEpicExchangeCodeLogin(ExchangeCode);
-    ZeroSensitiveBytes(std::span<char>(ExchangeCode.data(), ExchangeCode.size()));
-    ExchangeCode.clear();
+
+    if (!SessionArgs.CanonicalAccountId.empty())
+    {
+        EpicChannel.SetCanonicalAccountId(SessionArgs.CanonicalAccountId);
+    }
+
+    bool Started = false;
+    if (!SessionArgs.EpicExchangeCode.empty())
+    {
+        Started = EpicChannel.BeginEpicExchangeCodeLogin(SessionArgs.EpicExchangeCode);
+    }
+    else if (!SessionArgs.XsollaJwtToken.empty() && !SessionArgs.XsollaUserId.empty())
+    {
+        Started = EpicChannel.BeginOpenIdConnectLogin(
+            SessionArgs.XsollaJwtToken,
+            SessionArgs.XsollaUserId,
+            SessionArgs.DisplayName.empty() ? std::string_view{ "Nomad" } : std::string_view{ SessionArgs.DisplayName });
+    }
+    WipeUnifiedLauncherSessionArgs(SessionArgs);
     return Started;
 }
 

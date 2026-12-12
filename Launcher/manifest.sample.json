@@ -1,0 +1,44 @@
+{
+  "product": "Frontier.Launcher",
+  "latestVersion": "0.1.0",
+  "minRequiredVersion": "0.1.0",
+  "r2BaseUrl": "https://cdn.autospace.example.r2.dev",
+  "saveFormatSuffix": ".UserProfile",
+  "authProviders": ["xsolla_google", "epic_portal"],
+  "games": [
+    {
+      "id": "autospace",
+      "title": "AutoSpace",
+      "badge": "FEATURED · INSTALLED",
+      "tagline": "Automotive Studio · Surfel GI · FrontierOS & Live Photon Multiplayer",
+      "version": "0.1.0-alpha",
+      "sizeGb": 4.8,
+      "status": "playable",
+      "executable": "AutoSpaceLaunch",
+      "saveFile": "AutoSpace.UserProfile",
+      "photonRegion": "eu",
+      "r2Artifact": "autospace/AutoSpace-0.1.0-alpha.zip",
+      "patchNotes": [
+        "Unified Frontier Launcher SSO handoff (-FRONTIER_HANDOFF_FILE / -AUTH_TYPE=exchangecode)",
+        "FrontierOS Connect app with Google (Xsolla) + Epic login & Lobby browser",
+        "Automatic EOS -> Photon Realtime room bind & portable .UserProfile cloud save"
+      ]
+    },
+    {
+      "id": "battlezone",
+      "title": "Project: Battlezone",
+      "badge": "IN DEVELOPMENT · SHARED ACCOUNT",
+      "tagline": "Tactical Armored Arena · Reuses Frontier Launcher Credentials, Wallet & Photon",
+      "version": "0.0.0-planned",
+      "sizeGb": 0,
+      "status": "coming_soon",
+      "executable": "BattlezoneLaunch",
+      "saveFile": "Battlezone.UserProfile",
+      "photonRegion": "eu",
+      "r2Artifact": null,
+      "patchNotes": [
+        "Planned second title on Frontier Engine — inherits the same canonical account, wallet & linked Google/Epic login automatically."
+      ]
+    }
+  ]
+}

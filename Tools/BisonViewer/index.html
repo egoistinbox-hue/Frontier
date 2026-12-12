@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Frontier — American Bison 3D Rig &amp; Fur Inspector</title>
+  <link rel="stylesheet" href="Viewer.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/Tools/StudioKitViewer/vendor/three/three.module.js",
+      "three/addons/": "/Tools/StudioKitViewer/vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="Viewport"></div>
+
+  <header class="hud-top">
+    <div class="brand">
+      <span class="badge">BISON BISON</span>
+      <div>
+        <h1>American Bison · Rigged + Groomed Fur</h1>
+        <small id="StatsLine">Loading AmericanBison.glb…</small>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <a class="pill-btn" href="/Content/Geometry/Creatures/AmericanBison.glb" download="AmericanBison.glb">Download .GLB</a>
+      <a class="pill-btn secondary" href="/Content/Geometry/Creatures/AmericanBison.obj" download="AmericanBison.obj">Download .OBJ</a>
+    </div>
+  </header>
+
+  <aside class="hud-panel">
+    <div class="section-label">ANIMATIONS</div>
+    <div id="AnimList" class="anim-list"></div>
+
+    <div class="section-label" style="margin-top:14px;">CONTROLS</div>
+    <div class="toggle-grid">
+      <button id="BtnPlayPause" class="ctrl-btn active">Playing</button>
+      <button id="BtnFur" class="ctrl-btn active">Fur Cards: ON</button>
+      <button id="BtnSkeleton" class="ctrl-btn">Skeleton: OFF</button>
+      <button id="BtnSpin" class="ctrl-btn">Turntable: OFF</button>
+    </div>
+
+    <div class="slider-row">
+      <span>Speed <strong id="SpeedVal">1.0x</strong></span>
+      <input id="SpeedRange" type="range" min="0.1" max="2.0" step="0.1" value="1.0" />
+    </div>
+
+    <div class="section-label" style="margin-top:14px;">CAMERA</div>
+    <div class="cam-row">
+      <button class="cam-btn active" data-cam="threequarter">3/4 Hero</button>
+      <button class="cam-btn" data-cam="side">Side</button>
+      <button class="cam-btn" data-cam="head">Head</button>
+      <button class="cam-btn" data-cam="front">Front</button>
+    </div>
+  </aside>
+
+  <script type="module" src="Viewer.js"></script>
+</body>
+</html>

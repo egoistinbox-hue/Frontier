@@ -1,0 +1,58 @@
+{
+  "name": "AmericanBison",
+  "species": "Bison bison",
+  "glb": "Content/Geometry/Creatures/AmericanBison.glb",
+  "obj": "Content/Geometry/Creatures/AmericanBison.obj",
+  "bodyVertices": 5818,
+  "bodyTriangles": 11536,
+  "hairVertices": 26016,
+  "hairTriangles": 19512,
+  "bones": [
+    "Root",
+    "Pelvis",
+    "Spine1",
+    "Chest",
+    "Neck",
+    "Head",
+    "Jaw",
+    "EarL",
+    "EarR",
+    "TailBase",
+    "TailMid",
+    "TailTip",
+    "FrontScapulaL",
+    "FrontUpperL",
+    "FrontLowerL",
+    "FrontFootL",
+    "FrontScapulaR",
+    "FrontUpperR",
+    "FrontLowerR",
+    "FrontFootR",
+    "HindThighL",
+    "HindLowerL",
+    "HindHockL",
+    "HindFootL",
+    "HindThighR",
+    "HindLowerR",
+    "HindHockR",
+    "HindFootR"
+  ],
+  "animations": [
+    {
+      "name": "Idle_Breathing",
+      "durationSec": 4.0
+    },
+    {
+      "name": "Walk_Heavy",
+      "durationSec": 1.6
+    },
+    {
+      "name": "Gallop_Charge",
+      "durationSec": 0.85
+    },
+    {
+      "name": "Graze_And_Shake",
+      "durationSec": 3.6
+    }
+  ]
+}

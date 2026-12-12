@@ -9,7 +9,7 @@ import {
 import {
   createFlatSeabedMaterial,
   createRock2FlatMaterial
-} from './UnderwaterShaders.js';
+} from './UnderwaterShaders.js?v=3';
 
 function distToSeg2D(x, z, ax, az, bx, bz) {
   const dx = bx - ax;

@@ -1,5 +1,5 @@
 import * as THREE from '../../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { INVERTED_OCEAN_COMMON_GLSL } from './UnderwaterShaders.js';
+import { INVERTED_OCEAN_COMMON_GLSL } from './UnderwaterShaders.js?v=3';
 
 /**
  * Inverted Ocean Ceiling & Sky Dome:

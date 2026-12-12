@@ -32,6 +32,16 @@ public:
     static constexpr uint32_t WaveformSampleCount  = 64u;
     static constexpr uint32_t WaveformChannelCount = 4u;
 
+    struct FrontierOsHitResult
+    {
+        uint32_t CommandId  = 0u;
+        int32_t  Arg0       = 0;
+        int32_t  Arg1       = 0;
+        float    LocalNormX = 0.5f;
+        float    LocalNormY = 0.5f;
+        bool     Inside3dViewport = false;
+    };
+
     void Initialize() noexcept;
 
     void AdvanceWaveformSamples(const VehicleInstrumentReading& Reading) noexcept;
@@ -40,6 +50,8 @@ public:
         float                        DeltaSeconds,
         HmiInteractiveConfiguration& InOutConfiguration) noexcept;
 
+    void AdvanceInteractiveRuntime(float DeltaSeconds) noexcept;
+
     void EncodeSurface(
         InstrumentPrimitiveBuffer&         OutBuffer,
         const ProceduralTypefaceSheet&     Typeface,
@@ -47,6 +59,8 @@ public:
         const HmiInteractiveConfiguration& Configuration);
 
     [[nodiscard]] HmiTouchCommand ResolveTouchCommand(float NormalizedU, float NormalizedV) const noexcept;
+    [[nodiscard]] FrontierOsHitResult ResolveFrontierOsHit(float NormalizedU, float NormalizedV) const noexcept;
+    [[nodiscard]] bool QueryStudioViewportActive() const noexcept;
 
     [[nodiscard]] bool ApplyScrollDelta(
         float                        NormalizedU,
@@ -64,6 +78,9 @@ public:
         HmiInteractiveConfiguration& InOutConfiguration) noexcept;
 
     bool DispatchFrontierOsTap(float NormalizedU, float NormalizedV) noexcept;
+    bool ApplyFrontierOsPointer(float NormalizedU, float NormalizedV, bool IsPress, bool IsDrag) noexcept;
+    void ApplyFrontierOsScroll(float NormalizedU, float NormalizedV, float DeltaYPx) noexcept;
+    void ApplyFrontierOsOrbitDrag(float DeltaU, float DeltaV) noexcept;
 
     [[nodiscard]] std::span<const uint8_t> InspectWaveformTexelsRgba8() const noexcept;
     [[nodiscard]] std::span<const uint8_t> InspectCompositeAuxAtlasRgba8(uint32_t& OutW, uint32_t& OutH) const noexcept;
@@ -74,7 +91,10 @@ public:
 private:
     void EnsureAssetsLoaded() noexcept;
     void RefreshDynamicViewportIfNeeded(const HmiInteractiveConfiguration& Configuration, const ProceduralTypefaceSheet& Typeface) noexcept;
-    void HandleOsCommand(uint32_t CommandId, int32_t Arg0) noexcept;
+    void HandleOsCommand(uint32_t CommandId, int32_t Arg0, float LocalNormX = 0.5f, float LocalNormY = 0.5f, bool IsDrag = false) noexcept;
+
+    uint32_t                          ActiveDragCmd_       = 0u;
+    int32_t                           ActiveDragArg0_      = 0;
 
     DampedScalarMotion                PageSlideMotion_     {};
     DampedScalarMotion                ArcadeLaneMotion_    {};

@@ -564,7 +564,7 @@ void FrontierOs3dScene::RenderVehicleViewportRgba8(
     {
         return std::clamp((X * (2.51f * X + 0.03f)) / (X * (2.43f * X + 0.59f) + 0.14f), 0.0f, 1.0f);
     };
-    const auto LDir = NightMode ? Norm3(0.35f, 0.90f, 0.45f) : Norm3(0.35f, 0.90f, 0.45f);
+    const auto LDir = NightMode ? Norm3(0.35f, 0.90f, 0.45f) : Norm3(0.35f, 0.90f, -0.45f);
     const auto FillDir = Norm3(-0.35f, 0.55f, 0.72f);
 
     auto ShadeLinearPbr = [&](float Br, float Bg, float Bb, float Metallic, float Rough, float Pearl, float Emissive,

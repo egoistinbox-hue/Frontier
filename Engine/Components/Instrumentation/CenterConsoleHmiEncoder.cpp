@@ -84,6 +84,122 @@ void CenterConsoleHmiEncoder::AdvanceApplicationTimeline(
         std::clamp(InOutConfiguration.MarketDownloadProgress01 + DeltaSeconds * 0.25f, 0.0f, 1.0f);
 }
 
+void CenterConsoleHmiEncoder::AdvanceInteractiveRuntime(float DeltaSeconds) noexcept
+{
+    const float Dt = std::clamp(DeltaSeconds, 0.0f, 0.1f);
+    if (Dt <= 0.0f) return;
+
+    if (OsState_.ShellMode == FrontierOs::ShellLayerMode::Screensaver && !OsState_.ScreensaverPaused)
+    {
+        OsState_.ScreensaverTimeSec += Dt;
+    }
+
+    if (OsState_.ShellMode == FrontierOs::ShellLayerMode::AppWindow &&
+        OsState_.Arcade.Playing && !OsState_.Arcade.Paused && !OsState_.Arcade.GameOver)
+    {
+        OsState_.Arcade.ElapsedSec += Dt;
+        if (OsState_.ForegroundApp == FrontierOs::AppId::NeonDrift)
+        {
+            OsState_.Arcade.CarSpeed = std::min(198.0f, OsState_.Arcade.CarSpeed + 52.0f * Dt);
+            const float PxSec = OsState_.Arcade.CarSpeed * 1.4f;
+            OsState_.Arcade.CarX += std::cos(OsState_.Arcade.CarAngleRad) * PxSec * Dt;
+            OsState_.Arcade.CarY += std::sin(OsState_.Arcade.CarAngleRad) * PxSec * Dt;
+            if (OsState_.Arcade.CarX < 260.0f) { OsState_.Arcade.CarX = 260.0f; OsState_.Arcade.CarAngleRad += 0.9f * Dt; }
+            if (OsState_.Arcade.CarX > 1680.0f) { OsState_.Arcade.CarX = 1680.0f; OsState_.Arcade.CarAngleRad += 0.9f * Dt; }
+            if (OsState_.Arcade.CarY < 320.0f) { OsState_.Arcade.CarY = 320.0f; OsState_.Arcade.CarAngleRad += 0.9f * Dt; }
+            if (OsState_.Arcade.CarY > 820.0f) { OsState_.Arcade.CarY = 820.0f; OsState_.Arcade.CarAngleRad -= 0.9f * Dt; }
+            OsState_.Arcade.Score = static_cast<int32_t>(OsState_.Arcade.ElapsedSec * 100.0f);
+            OsState_.Arcade.BestScore = std::max(OsState_.Arcade.BestScore, OsState_.Arcade.Score);
+            if (OsState_.Arcade.ElapsedSec >= 25.0f * static_cast<float>(OsState_.Arcade.Lap))
+            {
+                OsState_.Arcade.Lap = std::min(3, OsState_.Arcade.Lap + 1);
+            }
+        }
+        else if (OsState_.ForegroundApp == FrontierOs::AppId::LaneRush)
+        {
+            const float Speed = 380.0f + std::min(420.0f, OsState_.Arcade.DistanceM * 0.25f);
+            OsState_.Arcade.DistanceM += (Speed * Dt) * 0.08f;
+            OsState_.Arcade.Score = static_cast<int32_t>(OsState_.Arcade.DistanceM);
+            OsState_.Arcade.BestScore = std::max(OsState_.Arcade.BestScore, OsState_.Arcade.Score);
+            for (uint32_t T = 0u; T < 3u; ++T)
+            {
+                OsState_.Arcade.TrafficY[T] += Speed * Dt;
+                if (OsState_.Arcade.TrafficY[T] > 1020.0f)
+                {
+                    OsState_.Arcade.TrafficY[T] = -180.0f - static_cast<float>(T) * 140.0f;
+                    OsState_.Arcade.TrafficLane[T] = static_cast<uint8_t>((OsState_.Arcade.TrafficLane[T] + 1u + T) % 3u);
+                }
+                if (static_cast<int32_t>(OsState_.Arcade.TrafficLane[T]) == OsState_.Arcade.PlayerLane &&
+                    OsState_.Arcade.TrafficY[T] + 148.0f > 700.0f &&
+                    OsState_.Arcade.TrafficY[T] < 856.0f)
+                {
+                    OsState_.Arcade.GameOver = true;
+                }
+            }
+        }
+        else if (OsState_.ForegroundApp == FrontierOs::AppId::Breaker)
+        {
+            if (OsState_.Arcade.BallLaunched)
+            {
+                OsState_.Arcade.BallX += OsState_.Arcade.BallVx * Dt;
+                OsState_.Arcade.BallY += OsState_.Arcade.BallVy * Dt;
+                if (OsState_.Arcade.BallX <= 380.0f) { OsState_.Arcade.BallX = 380.0f; OsState_.Arcade.BallVx = std::fabs(OsState_.Arcade.BallVx); }
+                if (OsState_.Arcade.BallX >= 1540.0f) { OsState_.Arcade.BallX = 1540.0f; OsState_.Arcade.BallVx = -std::fabs(OsState_.Arcade.BallVx); }
+                if (OsState_.Arcade.BallY <= 185.0f) { OsState_.Arcade.BallY = 185.0f; OsState_.Arcade.BallVy = std::fabs(OsState_.Arcade.BallVy); }
+                // Paddle collision
+                if (OsState_.Arcade.BallVy > 0.0f &&
+                    OsState_.Arcade.BallY >= 892.0f && OsState_.Arcade.BallY <= 926.0f &&
+                    std::fabs(OsState_.Arcade.BallX - OsState_.Arcade.PaddleX) <= 88.0f)
+                {
+                    const float HitOff = (OsState_.Arcade.BallX - OsState_.Arcade.PaddleX) / 88.0f;
+                    OsState_.Arcade.BallVx = HitOff * 420.0f;
+                    OsState_.Arcade.BallVy = -std::max(260.0f, std::fabs(OsState_.Arcade.BallVy));
+                    OsState_.Arcade.BallY  = 891.0f;
+                }
+                // Brick collision
+                for (uint32_t R = 0u; R < 5u; ++R)
+                {
+                    for (uint32_t C = 0u; C < 10u; ++C)
+                    {
+                        const uint32_t Bit = R * 10u + C;
+                        if ((OsState_.Arcade.BricksAlive & (1ull << Bit)) == 0ull) continue;
+                        const float Bx = 410.0f + static_cast<float>(C) * 110.0f;
+                        const float By = 250.0f + static_cast<float>(R) * 35.0f;
+                        if (OsState_.Arcade.BallX + 10.0f >= Bx && OsState_.Arcade.BallX - 10.0f <= Bx + 102.0f &&
+                            OsState_.Arcade.BallY + 10.0f >= By && OsState_.Arcade.BallY - 10.0f <= By + 28.0f)
+                        {
+                            OsState_.Arcade.BricksAlive &= ~(1ull << Bit);
+                            OsState_.Arcade.BallVy = -OsState_.Arcade.BallVy;
+                            OsState_.Arcade.Score += 50;
+                            OsState_.Arcade.BestScore = std::max(OsState_.Arcade.BestScore, OsState_.Arcade.Score);
+                            break;
+                        }
+                    }
+                }
+                if (OsState_.Arcade.BallY > 980.0f)
+                {
+                    OsState_.Arcade.GameOver = true;
+                }
+            }
+            else
+            {
+                OsState_.Arcade.BallX = OsState_.Arcade.PaddleX;
+                OsState_.Arcade.BallY = 890.0f;
+            }
+        }
+    }
+}
+
+bool CenterConsoleHmiEncoder::QueryStudioViewportActive() const noexcept
+{
+    return (OsState_.ShellMode == FrontierOs::ShellLayerMode::Home &&
+            OsState_.Settings.HomeWall == FrontierOs::HomeWallSource::Vehicle) ||
+           (OsState_.ShellMode == FrontierOs::ShellLayerMode::AppWindow &&
+            (OsState_.ForegroundApp == FrontierOs::AppId::Configurator ||
+             OsState_.ForegroundApp == FrontierOs::AppId::Paint ||
+             OsState_.ForegroundApp == FrontierOs::AppId::Lighting));
+}
+
 void CenterConsoleHmiEncoder::RefreshDynamicViewportIfNeeded(const HmiInteractiveConfiguration&, const ProceduralTypefaceSheet& Typeface) noexcept
 {
     if (!OsAtlas_.QueryLoaded())
@@ -539,10 +655,105 @@ void CenterConsoleHmiEncoder::EncodeSurface(
     }
 }
 
-void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0) noexcept
+void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0, float LocalNormX, float LocalNormY, bool IsDrag) noexcept
 {
     using Mode = FrontierOs::ShellLayerMode;
     using App  = FrontierOs::AppId;
+    const float Nx = std::clamp(LocalNormX, 0.0f, 1.0f);
+    const float Ny = std::clamp(LocalNormY, 0.0f, 1.0f);
+
+    auto HsvToRgba = [](float H01, float S01, float V01) -> RgbaColor
+    {
+        const float H6 = std::fmod(std::clamp(H01, 0.0f, 1.0f), 1.0f) * 6.0f;
+        const int   I  = static_cast<int>(H6) % 6;
+        const float F  = H6 - std::floor(H6);
+        const float P  = V01 * (1.0f - S01);
+        const float Q  = V01 * (1.0f - F * S01);
+        const float T  = V01 * (1.0f - (1.0f - F) * S01);
+        switch (I)
+        {
+            case 0:  return { V01, T, P, 1.0f };
+            case 1:  return { Q, V01, P, 1.0f };
+            case 2:  return { P, V01, T, 1.0f };
+            case 3:  return { P, Q, V01, 1.0f };
+            case 4:  return { T, P, V01, 1.0f };
+            default: return { V01, P, Q, 1.0f };
+        }
+    };
+
+    auto ResetArcade = [&](App GameApp)
+    {
+        OsState_.Arcade = FrontierOs::ArcadeGameState {};
+        OsState_.Arcade.Playing = true;
+        OsState_.Arcade.BestScore = OsState_.Arcade.BestScore;
+        if (GameApp == App::NeonDrift) { OsState_.Arcade.CarSpeed = 48.0f; }
+    };
+
+    auto Slide2048 = [&](int Dir)
+    {
+        auto& G = OsState_.Arcade.Grid2048;
+        OsState_.Arcade.PrevGrid2048 = G;
+        OsState_.Arcade.PrevScore2048 = OsState_.Arcade.Score;
+        bool Moved = false;
+        for (int Line = 0; Line < 4; ++Line)
+        {
+            uint16_t Vals[4] { 0, 0, 0, 0 };
+            int Count = 0;
+            for (int K = 0; K < 4; ++K)
+            {
+                const int R = (Dir == 0 || Dir == 1) ? Line : ((Dir == 2) ? K : (3 - K));
+                const int C = (Dir == 2 || Dir == 3) ? Line : ((Dir == 0) ? K : (3 - K));
+                const uint16_t V = G[static_cast<size_t>(R * 4 + C)];
+                if (V != 0u) Vals[Count++] = V;
+            }
+            uint16_t Out[4] { 0, 0, 0, 0 };
+            int Oi = 0;
+            for (int K = 0; K < Count; ++K)
+            {
+                if (K + 1 < Count && Vals[K] == Vals[K + 1])
+                {
+                    const uint16_t Merged = static_cast<uint16_t>(Vals[K] * 2u);
+                    Out[Oi++] = Merged;
+                    OsState_.Arcade.Score += Merged;
+                    OsState_.Arcade.BestScore = std::max(OsState_.Arcade.BestScore, OsState_.Arcade.Score);
+                    ++K;
+                }
+                else
+                {
+                    Out[Oi++] = Vals[K];
+                }
+            }
+            for (int K = 0; K < 4; ++K)
+            {
+                const int R = (Dir == 0 || Dir == 1) ? Line : ((Dir == 2) ? K : (3 - K));
+                const int C = (Dir == 2 || Dir == 3) ? Line : ((Dir == 0) ? K : (3 - K));
+                const size_t Idx = static_cast<size_t>(R * 4 + C);
+                if (G[Idx] != Out[K]) Moved = true;
+                G[Idx] = Out[K];
+            }
+        }
+        if (Moved)
+        {
+            OsState_.Arcade.CanUndo2048 = true;
+            std::vector<size_t> Empties;
+            for (size_t I = 0u; I < 16u; ++I) { if (G[I] == 0u) Empties.push_back(I); }
+            if (!Empties.empty())
+            {
+                const size_t Pick = Empties[(static_cast<size_t>(OsState_.Arcade.Score) + Empties.size() * 7u) % Empties.size()];
+                G[Pick] = ((OsState_.Arcade.Score % 10) == 0) ? 4u : 2u;
+            }
+        }
+    };
+
+    if (IsDrag &&
+        CommandId != 1210u && CommandId != 1211u &&
+        !(CommandId >= 2050u && CommandId <= 2059u) &&
+        CommandId != 2150u && CommandId != 2151u &&
+        !(CommandId >= 2250u && CommandId <= 2252u) &&
+        CommandId != 3806u)
+    {
+        return;
+    }
 
     if (CommandId == 1001u)
     {
@@ -608,6 +819,8 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0) 
     else if (CommandId == 1207u) OsState_.Settings.SelfMicMuted = !OsState_.Settings.SelfMicMuted;
     else if (CommandId == 1208u) OsState_.ShellMode = Mode::Screensaver;
     else if (CommandId == 1209u) OsState_.Settings.Theme = (OsState_.Settings.Theme == FrontierOs::ThemeId::Day) ? FrontierOs::ThemeId::Graphite : FrontierOs::ThemeId::Day;
+    else if (CommandId == 1210u) OsState_.Settings.Brightness = std::clamp(0.15f + Nx * 0.85f, 0.15f, 1.0f);
+    else if (CommandId == 1211u) { OsState_.Settings.MasterVolume = Nx; OsState_.Settings.VolumeMuted = false; }
     else if (CommandId == 1212u) OsState_.Settings.HomeWall = (OsState_.Settings.HomeWall == FrontierOs::HomeWallSource::Vehicle) ? FrontierOs::HomeWallSource::Solid : FrontierOs::HomeWallSource::Vehicle;
     else if (CommandId == 1213u) OsState_.Settings.UiSounds = !OsState_.Settings.UiSounds;
     else if (CommandId == 1214u) OsState_.Settings.HeadsUpEnabled = !OsState_.Settings.HeadsUpEnabled;
@@ -626,6 +839,13 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0) 
     else if (CommandId == 1270u) OsState_.RecentApps.clear();
     else if (CommandId == 1280u || CommandId == 1281u) OsState_.ActiveOverlay = FrontierOs::OverlayKind::None;
     else if (CommandId == 2001u) OsState_.TuneXrayEnabled = !OsState_.TuneXrayEnabled;
+    else if (CommandId == 2008u)
+    {
+        if (OsState_.ForegroundApp == App::Paint) OsState_.Paint = FrontierOs::VehiclePaintConfig {};
+        else OsState_.Tune = FrontierOs::VehicleTuneConfig {};
+        OsState_.PendingVehicleSync = true;
+    }
+    else if (CommandId == 2009u || CommandId == 2109u) { OsState_.PendingVehicleSync = true; }
     else if (CommandId == 2010u)
     {
         OsState_.ActiveTuneSection = static_cast<FrontierOs::TuneSection>(Arg0);
@@ -652,23 +872,144 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0) 
         OsState_.CameraPitchRad = kPitch[I];
         OsState_.CameraZoom = kZoom[I];
     }
+    else if (CommandId == 2033u) { OsState_.Tune.RearWingEnabled = !OsState_.Tune.RearWingEnabled; OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2034u) { OsState_.Tune.GearCount = static_cast<uint8_t>(5 + std::clamp(Arg0, 0, 3)); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2035u) { OsState_.Tune.ShiftMode = static_cast<uint8_t>(std::clamp(Arg0, 0, 2)); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2036u) { OsState_.Tune.LaunchControl = !OsState_.Tune.LaunchControl; OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2037u) { OsState_.Tune.CarbonDiscs = (Arg0 != 0); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2038u) { OsState_.Tune.DrivetrainLayout = static_cast<uint8_t>((Arg0 == 2) ? 0u : ((Arg0 == 1) ? 1u : 2u)); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2039u) { OsState_.Tune.TireCompound = static_cast<uint8_t>(std::clamp(Arg0, 0, 4)); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2040u) { OsState_.Tune.EngineMap = static_cast<uint8_t>(std::clamp(Arg0, 0, 3)); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2041u) { OsState_.Tune.ManualGearbox = (Arg0 != 0); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2050u) { OsState_.Tune.RideFrontMm = static_cast<int32_t>(std::lround(-25.0f + Nx * 50.0f)); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2051u) { OsState_.Tune.RideRearMm = static_cast<int32_t>(std::lround(-25.0f + Nx * 50.0f)); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2052u) { OsState_.Tune.FrontSplitPct = static_cast<int32_t>(std::lround(10.0f + Nx * 50.0f)); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2053u) { OsState_.Tune.AeroRearPct = static_cast<int32_t>(std::lround(Nx * 100.0f)); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2054u) { OsState_.Tune.AeroFrontPct = static_cast<int32_t>(std::lround(Nx * 100.0f)); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2055u) { OsState_.Tune.BrakeBiasPct = static_cast<int32_t>(std::lround(45.0f + Nx * 33.0f)); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2056u) { OsState_.Tune.BrakePressurePct = static_cast<int32_t>(std::lround(50.0f + Nx * 50.0f)); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2057u) { OsState_.Tune.BoostBar = 0.60f + Nx * 1.20f; OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2058u) { OsState_.Tune.RevLimitRpm = static_cast<int32_t>(std::lround((6500.0f + Nx * 2500.0f) / 100.0f)) * 100; OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2059u) { OsState_.Tune.TractionControl = static_cast<int32_t>(std::lround(Nx * 10.0f)); OsState_.PendingVehicleSync = true; }
     else if (CommandId == 2110u) OsState_.ActivePaintSection = static_cast<FrontierOs::PaintSection>(Arg0);
     else if (CommandId == 2120u) OsState_.Paint.ActiveZone = static_cast<FrontierOs::PaintZone>(Arg0);
-    else if (CommandId == 2140u) OsState_.Paint.Body.Finish = static_cast<FrontierOs::PaintFinish>(Arg0);
+    else if (CommandId == 2130u)
+    {
+        static constexpr RgbaColor kSw[20] = {
+            { 0.95f, 0.96f, 0.98f, 1.0f }, { 0.72f, 0.75f, 0.79f, 1.0f }, { 0.42f, 0.45f, 0.49f, 1.0f }, { 0.22f, 0.24f, 0.27f, 1.0f }, { 0.08f, 0.09f, 0.11f, 1.0f },
+            { 0.92f, 0.18f, 0.28f, 1.0f }, { 0.68f, 0.14f, 0.20f, 1.0f }, { 0.98f, 0.44f, 0.14f, 1.0f }, { 0.98f, 0.68f, 0.14f, 1.0f }, { 0.98f, 0.88f, 0.28f, 1.0f },
+            { 0.64f, 0.88f, 0.16f, 1.0f }, { 0.28f, 0.86f, 0.56f, 1.0f }, { 0.14f, 0.66f, 0.42f, 1.0f }, { 0.22f, 0.72f, 0.96f, 1.0f }, { 0.14f, 0.44f, 0.94f, 1.0f },
+            { 0.14f, 0.22f, 0.56f, 1.0f }, { 0.56f, 0.42f, 0.96f, 1.0f }, { 0.86f, 0.34f, 0.72f, 1.0f }, { 0.52f, 0.34f, 0.22f, 1.0f }, { 0.76f, 0.62f, 0.42f, 1.0f },
+        };
+        const int Idx = std::clamp(Arg0, 0, 19);
+        if (OsState_.Paint.ActiveZone == FrontierOs::PaintZone::Calipers) OsState_.Paint.Calipers.Color = kSw[Idx];
+        else if (OsState_.Paint.ActiveZone == FrontierOs::PaintZone::Rims) OsState_.Paint.Rims.Color = kSw[Idx];
+        else if (OsState_.Paint.ActiveZone == FrontierOs::PaintZone::Roof) OsState_.Paint.Roof.Color = kSw[Idx];
+        else if (OsState_.Paint.ActiveZone == FrontierOs::PaintZone::Accent) OsState_.Paint.Accent.Color = kSw[Idx];
+        else OsState_.Paint.Body.Color = kSw[Idx];
+        OsState_.PendingVehicleSync = true;
+    }
+    else if (CommandId == 2140u) { OsState_.Paint.Body.Finish = static_cast<FrontierOs::PaintFinish>(Arg0); OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2150u)
+    {
+        OsState_.PaintSat01 = Nx;
+        OsState_.PaintVal01 = 1.0f - Ny;
+        OsState_.Paint.Body.Color = HsvToRgba(OsState_.PaintHue01, OsState_.PaintSat01, OsState_.PaintVal01);
+        OsState_.PendingVehicleSync = true;
+    }
+    else if (CommandId == 2151u)
+    {
+        OsState_.PaintHue01 = Nx;
+        OsState_.Paint.Body.Color = HsvToRgba(OsState_.PaintHue01, OsState_.PaintSat01, OsState_.PaintVal01);
+        OsState_.PendingVehicleSync = true;
+    }
     else if (CommandId == 2210u) OsState_.ActiveLightingSection = static_cast<FrontierOs::LightingSection>(Arg0);
-    else if (CommandId == 2220u) OsState_.Lighting.HeadlampMode = static_cast<uint8_t>(std::clamp(Arg0, 0, 3));
-    else if (CommandId == 2221u) OsState_.Lighting.DrlSignature = !OsState_.Lighting.DrlSignature;
-    else if (CommandId == 2222u) OsState_.Lighting.TailLights = !OsState_.Lighting.TailLights;
-    else if (CommandId == 2223u) OsState_.Lighting.UnderglowOn = !OsState_.Lighting.UnderglowOn;
-    else if (CommandId == 2224u) OsState_.Lighting.AmbientOn = !OsState_.Lighting.AmbientOn;
+    else if (CommandId == 2215u) OsState_.LightingZoneIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 6));
+    else if (CommandId == 2220u)
+    {
+        OsState_.Lighting.HeadlampMode = (Arg0 == 0) ? 2u : ((Arg0 == 1) ? 1u : 3u);
+        OsState_.PendingVehicleSync = true;
+    }
+    else if (CommandId == 2221u) { OsState_.Lighting.DrlSignature = !OsState_.Lighting.DrlSignature; OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2222u) { OsState_.Lighting.TailLights = !OsState_.Lighting.TailLights; OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2223u) { OsState_.Lighting.UnderglowOn = !OsState_.Lighting.UnderglowOn; OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2224u) { OsState_.Lighting.AmbientOn = !OsState_.Lighting.AmbientOn; OsState_.PendingVehicleSync = true; }
+    else if (CommandId == 2225u)
+    {
+        OsState_.Lighting.HeadlampMode = (OsState_.Lighting.HeadlampMode > 0u) ? 0u : 2u;
+        OsState_.PendingVehicleSync = true;
+    }
+    else if (CommandId == 2230u)
+    {
+        // Lighting scenes: 0=Night drive, 1=Track, 2=Lounge, 3=Show, 4=Stealth, 5=Welcome
+        OsState_.Lighting.HeadlampMode = (Arg0 == 4) ? 0u : ((Arg0 == 1 || Arg0 == 3) ? 3u : 2u);
+        OsState_.Lighting.UnderglowOn  = (Arg0 == 2 || Arg0 == 3 || Arg0 == 5);
+        OsState_.LightingBrightness    = (Arg0 == 4) ? 0.25f : 1.0f;
+        OsState_.PendingVehicleSync    = true;
+    }
+    else if (CommandId == 2250u)
+    {
+        const float Dx = Nx - 0.5f;
+        const float Dy = Ny - 0.5f;
+        float AngDeg = std::atan2(Dy, Dx) * (180.0f / 3.14159265f);
+        if (AngDeg < 0.0f) AngDeg += 360.0f;
+        float Rel = AngDeg - 135.0f;
+        if (Rel < 0.0f) Rel += 360.0f;
+        if (Rel > 315.0f) Rel = 0.0f;
+        OsState_.LightingBrightness = std::clamp(Rel / 270.0f, 0.0f, 1.0f);
+        OsState_.PendingVehicleSync = true;
+    }
+    else if (CommandId == 2251u) OsState_.LightingKelvin = static_cast<int32_t>(std::lround(3000.0f + Nx * 4000.0f));
+    else if (CommandId == 2252u) OsState_.LightingLevel  = static_cast<int32_t>(std::lround(-3.0f + Nx * 6.0f));
+    else if (CommandId == 2301u) OsState_.TestDriveActive = !OsState_.TestDriveActive;
     else if (CommandId == 2310u) OsState_.ActiveTelemetrySection = static_cast<FrontierOs::TelemetrySection>(Arg0);
     else if (CommandId == 2401u) OsState_.ClusterStartupSweep = !OsState_.ClusterStartupSweep;
     else if (CommandId == 2402u) OsState_.ClusterDriveAccents = !OsState_.ClusterDriveAccents;
     else if (CommandId == 2403u) OsState_.CockpitDisplayTab = (Arg0 != 0);
+    else if (CommandId == 2404u)
+    {
+        static constexpr uint32_t kPrices[5] = { 0u, 540u, 1600u, 420u, 2200u };
+        const uint32_t Idx = std::min<uint32_t>(OsState_.SelectedClusterIdx, 4u);
+        if ((OsState_.OwnedClusterMask & (1u << Idx)) == 0u)
+        {
+            if (OsState_.EpiccoinBalance >= kPrices[Idx])
+            {
+                OsState_.EpiccoinBalance -= kPrices[Idx];
+                OsState_.OwnedClusterMask |= (1u << Idx);
+                OsState_.EquippedClusterIdx = static_cast<uint8_t>(Idx);
+                OsState_.PendingVehicleSync = true;
+            }
+        }
+        else
+        {
+            OsState_.EquippedClusterIdx = static_cast<uint8_t>(Idx);
+            OsState_.PendingVehicleSync = true;
+        }
+    }
     else if (CommandId == 2410u) OsState_.SelectedClusterIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 4));
     else if (CommandId == 2510u) OsState_.ActiveEnergySection = static_cast<FrontierOs::EnergySection>(Arg0);
     else if (CommandId == 2520u) OsState_.PowertrainKind = static_cast<uint8_t>(std::clamp(Arg0, 0, 3));
     else if (CommandId == 3010u) OsState_.ActiveStoreSection = static_cast<FrontierOs::StoreSection>(Arg0);
+    else if (CommandId == 3020u)
+    {
+        const uint32_t Idx = static_cast<uint32_t>(std::clamp(Arg0, 0, 4));
+        const uint32_t Bit = (1u << Idx);
+        if ((OsState_.InstalledAppsMask & Bit) == 0u)
+        {
+            const uint32_t Price = (Idx == 0u) ? 2400u : 1200u;
+            if (OsState_.EpiccoinBalance >= Price)
+            {
+                OsState_.EpiccoinBalance -= Price;
+                OsState_.InstalledAppsMask |= Bit;
+            }
+        }
+        else
+        {
+            static constexpr App kGames[4] = { App::NeonDrift, App::LaneRush, App::Breaker, App::Tiles2048 };
+            OsState_.ForegroundApp = kGames[(Idx == 0u) ? 0u : ((Idx - 1u) % 4u)];
+            OsState_.ShellMode = Mode::AppWindow;
+        }
+    }
     else if (CommandId == 3110u) OsState_.ActiveSettingsSection = static_cast<FrontierOs::SettingsSection>(Arg0);
     else if (CommandId == 3120u) OsState_.Settings.SignedIn = !OsState_.Settings.SignedIn;
     else if (CommandId == 3121u) OsState_.Settings.OnlineServices = !OsState_.Settings.OnlineServices;
@@ -682,26 +1023,220 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0) 
     else if (CommandId == 3142u) OsState_.Settings.FahrenheitUnits = !OsState_.Settings.FahrenheitUnits;
     else if (CommandId == 3210u) OsState_.SelectedGalleryIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 7));
     else if (CommandId == 3310u) OsState_.SelectedRadioChan = static_cast<uint8_t>(std::clamp(Arg0, 0, 3));
-    else if (CommandId == 3410u) OsState_.SelectedChatIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 4));
+    else if (CommandId == 3410u)
+    {
+        OsState_.SelectedChatIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 4));
+        OsState_.SelectedChatThread = static_cast<uint8_t>(std::clamp(Arg0, 0, 9));
+    }
+    else if (CommandId == 3430u)
+    {
+        static constexpr const char* kReacts[6] = { "Confirmed!", "Love this setup", "Track star!", "On fire!", "Pit ready", "Flag green" };
+        if (OsState_.ExtraChatMessages.size() >= 5u) OsState_.ExtraChatMessages.erase(OsState_.ExtraChatMessages.begin());
+        OsState_.ExtraChatMessages.emplace_back(kReacts[std::clamp(Arg0, 0, 5)]);
+    }
+    else if (CommandId == 3431u)
+    {
+        if (OsState_.ExtraChatMessages.size() >= 5u) OsState_.ExtraChatMessages.erase(OsState_.ExtraChatMessages.begin());
+        OsState_.ExtraChatMessages.emplace_back("Copy that — see you on grid!");
+    }
+    else if (CommandId == 3432u)
+    {
+        if (OsState_.ExtraChatMessages.size() >= 5u) OsState_.ExtraChatMessages.erase(OsState_.ExtraChatMessages.begin());
+        OsState_.ExtraChatMessages.emplace_back("Sounds great!");
+    }
     else if (CommandId == 3510u) OsState_.ActiveExchangeSection = static_cast<FrontierOs::ExchangeSection>(Arg0);
-    else if (CommandId == 3520u) OsState_.SelectedCoinIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 5));
+    else if (CommandId == 3520u)
+    {
+        const double BalArr[4] = {
+            OsState_.CreditsBalance,
+            static_cast<double>(OsState_.EpiccoinBalance),
+            OsState_.PigmentBalance,
+            OsState_.VoltcoinBalance
+        };
+        const double Bal = BalArr[std::min<uint32_t>(OsState_.ExchangeSellIdx, 3u)];
+        if (Arg0 == 4) OsState_.ExchangeAmountStr = "0";
+        else
+        {
+            static constexpr double kMult[4] = { 0.25, 0.50, 0.75, 1.00 };
+            const uint32_t Amt = static_cast<uint32_t>(std::floor(Bal * kMult[std::clamp(Arg0, 0, 3)]));
+            OsState_.ExchangeAmountStr = std::to_string(Amt);
+        }
+    }
+    else if (CommandId == 3521u)
+    {
+        static constexpr const char* kKeys[12] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "<" };
+        const int K = std::clamp(Arg0, 0, 11);
+        if (K == 11)
+        {
+            if (OsState_.ExchangeAmountStr.size() <= 1u) OsState_.ExchangeAmountStr = "0";
+            else OsState_.ExchangeAmountStr.pop_back();
+        }
+        else if (K == 9)
+        {
+            if (OsState_.ExchangeAmountStr.find('.') == std::string::npos) OsState_.ExchangeAmountStr.push_back('.');
+        }
+        else if (OsState_.ExchangeAmountStr.size() < 9u)
+        {
+            if (OsState_.ExchangeAmountStr == "0") OsState_.ExchangeAmountStr = kKeys[K];
+            else OsState_.ExchangeAmountStr += kKeys[K];
+        }
+    }
+    else if (CommandId == 3522u)
+    {
+        std::swap(OsState_.ExchangeSellIdx, OsState_.ExchangeBuyIdx);
+    }
+    else if (CommandId == 3523u)
+    {
+        static constexpr double kRates[4] = { 1.0, 1.25, 3.40, 1.20 };
+        const uint32_t S = std::min<uint32_t>(OsState_.ExchangeSellIdx, 3u);
+        const uint32_t B = std::min<uint32_t>(OsState_.ExchangeBuyIdx, 3u);
+        auto GetBal = [&](uint32_t Idx) -> double {
+            return (Idx == 0u) ? OsState_.CreditsBalance :
+                   (Idx == 1u) ? static_cast<double>(OsState_.EpiccoinBalance) :
+                   (Idx == 2u) ? OsState_.PigmentBalance : OsState_.VoltcoinBalance;
+        };
+        auto AddBal = [&](uint32_t Idx, double Delta) {
+            if (Idx == 0u) OsState_.CreditsBalance += Delta;
+            else if (Idx == 1u) OsState_.EpiccoinBalance = static_cast<uint32_t>(std::max(0.0, static_cast<double>(OsState_.EpiccoinBalance) + Delta));
+            else if (Idx == 2u) OsState_.PigmentBalance += Delta;
+            else OsState_.VoltcoinBalance += Delta;
+        };
+        const double SellAmt = std::max(0.0, std::atof(OsState_.ExchangeAmountStr.c_str()));
+        if (SellAmt > 0.0 && SellAmt <= GetBal(S) && S != B)
+        {
+            const double BuyAmt = (SellAmt * kRates[S]) / kRates[B];
+            if (BuyAmt > 0.0)
+            {
+                AddBal(S, -SellAmt);
+                AddBal(B, BuyAmt);
+                OsState_.ExchangeAmountStr = "0";
+            }
+        }
+    }
     else if (CommandId == 3610u) OsState_.ActiveOnlineSection = static_cast<FrontierOs::OnlineSection>(Arg0);
     else if (CommandId == 3710u) OsState_.ActiveFinanceSection = static_cast<FrontierOs::FinanceSection>(Arg0);
+    else if (CommandId == 3801u)
+    {
+        if (!OsState_.Arcade.Playing || OsState_.Arcade.GameOver) ResetArcade(OsState_.ForegroundApp);
+        else OsState_.Arcade.Paused = false;
+    }
+    else if (CommandId == 3802u) { ResetArcade(OsState_.ForegroundApp); }
+    else if (CommandId == 3803u) { if (OsState_.Arcade.Playing) OsState_.Arcade.Paused = !OsState_.Arcade.Paused; }
+    else if (CommandId == 3804u)
+    {
+        if (OsState_.Arcade.CanUndo2048)
+        {
+            OsState_.Arcade.Grid2048 = OsState_.Arcade.PrevGrid2048;
+            OsState_.Arcade.Score = OsState_.Arcade.PrevScore2048;
+            OsState_.Arcade.CanUndo2048 = false;
+        }
+    }
+    else if (CommandId == 3805u) { Slide2048(std::clamp(Arg0, 0, 3)); }
+    else if (CommandId == 3806u)
+    {
+        OsState_.Arcade.PaddleX = std::clamp(444.0f + Nx * 1032.0f, 444.0f, 1476.0f);
+        if (!IsDrag) OsState_.Arcade.BallLaunched = true;
+    }
+    else if (CommandId == 3807u)
+    {
+        OsState_.Arcade.PlayerLane = std::clamp(OsState_.Arcade.PlayerLane + Arg0, 0, 2);
+    }
+    else if (CommandId == 3808u)
+    {
+        if (Arg0 == 0) OsState_.Arcade.CarAngleRad -= 0.42f;
+        else if (Arg0 == 1) OsState_.Arcade.CarAngleRad += 0.42f;
+        else OsState_.Arcade.CarSpeed = std::max(24.0f, OsState_.Arcade.CarSpeed - 35.0f);
+    }
 }
 
-bool CenterConsoleHmiEncoder::DispatchFrontierOsTap(float NormalizedU, float NormalizedV) noexcept
+CenterConsoleHmiEncoder::FrontierOsHitResult CenterConsoleHmiEncoder::ResolveFrontierOsHit(float NormalizedU, float NormalizedV) const noexcept
 {
+    FrontierOsHitResult Out {};
     const float Px = std::clamp(NormalizedU, 0.0f, 1.0f) * static_cast<float>(LastWidthPx_);
     const float Py = std::clamp(NormalizedV, 0.0f, 1.0f) * static_cast<float>(LastHeightPx_);
     for (auto It = OsHits_.rbegin(); It != OsHits_.rend(); ++It)
     {
         if (Px >= It->X0 && Px <= It->X1 && Py >= It->Y0 && Py <= It->Y1)
         {
-            HandleOsCommand(It->CommandId, It->Arg0);
-            return true;
+            Out.CommandId  = It->CommandId;
+            Out.Arg0       = It->Arg0;
+            Out.Arg1       = It->Arg1;
+            const float W  = std::max(1.0f, It->X1 - It->X0);
+            const float H  = std::max(1.0f, It->Y1 - It->Y0);
+            Out.LocalNormX = std::clamp((Px - It->X0) / W, 0.0f, 1.0f);
+            Out.LocalNormY = std::clamp((Py - It->Y0) / H, 0.0f, 1.0f);
+            return Out;
         }
     }
+    if (QueryStudioViewportActive())
+    {
+        Out.Inside3dViewport = (Px >= 360.0f && Px <= 1300.0f && Py >= 160.0f && Py <= 970.0f);
+    }
+    return Out;
+}
+
+bool CenterConsoleHmiEncoder::DispatchFrontierOsTap(float NormalizedU, float NormalizedV) noexcept
+{
+    const FrontierOsHitResult Hit = ResolveFrontierOsHit(NormalizedU, NormalizedV);
+    if (Hit.CommandId != 0u)
+    {
+        HandleOsCommand(Hit.CommandId, Hit.Arg0, Hit.LocalNormX, Hit.LocalNormY, false);
+        return true;
+    }
     return false;
+}
+
+bool CenterConsoleHmiEncoder::ApplyFrontierOsPointer(float NormalizedU, float NormalizedV, bool IsPress, bool IsDrag) noexcept
+{
+    const float Px = std::clamp(NormalizedU, 0.0f, 1.0f) * static_cast<float>(LastWidthPx_);
+    const float Py = std::clamp(NormalizedV, 0.0f, 1.0f) * static_cast<float>(LastHeightPx_);
+
+    if (IsPress)
+    {
+        ActiveDragCmd_ = 0u;
+        const FrontierOsHitResult Hit = ResolveFrontierOsHit(NormalizedU, NormalizedV);
+        if (Hit.CommandId != 0u)
+        {
+            ActiveDragCmd_  = Hit.CommandId;
+            ActiveDragArg0_ = Hit.Arg0;
+            HandleOsCommand(Hit.CommandId, Hit.Arg0, Hit.LocalNormX, Hit.LocalNormY, false);
+            return true;
+        }
+        return false;
+    }
+
+    if (IsDrag && ActiveDragCmd_ != 0u)
+    {
+        for (auto It = OsHits_.rbegin(); It != OsHits_.rend(); ++It)
+        {
+            if (It->CommandId == ActiveDragCmd_ && It->Arg0 == ActiveDragArg0_)
+            {
+                const float W  = std::max(1.0f, It->X1 - It->X0);
+                const float H  = std::max(1.0f, It->Y1 - It->Y0);
+                const float Nx = std::clamp((Px - It->X0) / W, 0.0f, 1.0f);
+                const float Ny = std::clamp((Py - It->Y0) / H, 0.0f, 1.0f);
+                HandleOsCommand(ActiveDragCmd_, ActiveDragArg0_, Nx, Ny, true);
+                return true;
+            }
+        }
+    }
+    else if (!IsDrag)
+    {
+        ActiveDragCmd_ = 0u;
+    }
+    return false;
+}
+
+void CenterConsoleHmiEncoder::ApplyFrontierOsScroll(float, float, float DeltaYPx) noexcept
+{
+    OsState_.ScrollY = std::clamp(OsState_.ScrollY + DeltaYPx, 0.0f, 640.0f);
+}
+
+void CenterConsoleHmiEncoder::ApplyFrontierOsOrbitDrag(float DeltaU, float DeltaV) noexcept
+{
+    if (!QueryStudioViewportActive()) return;
+    OsState_.CameraYawRad   += DeltaU * 3.8f;
+    OsState_.CameraPitchRad  = std::clamp(OsState_.CameraPitchRad + DeltaV * 2.2f, -0.25f, 1.45f);
 }
 
 HmiTouchCommand CenterConsoleHmiEncoder::ResolveTouchCommand(float, float) const noexcept

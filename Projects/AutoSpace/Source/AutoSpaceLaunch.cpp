@@ -772,6 +772,33 @@ int main(int ArgumentCount, char** ArgumentVector)
             AssistCmd.EscEnabled  = Delta.StabilityAssistEnabled;
             (void)Session.AccessLobbyLifecycle().SubmitHeroVehicleDirective(AssistCmd);
         }
+        if (Delta.RearWingChanged)
+        {
+            Frontier::SimulationSpace::PhysicsSpace::VehicleControlDirective WingCmd {};
+            WingCmd.Category         = Frontier::SimulationSpace::PhysicsSpace::VehicleDirectiveCategory::AssignRearWingAttached;
+            WingCmd.RearWingAttached = Delta.RearWingAttached;
+            (void)Session.AccessLobbyLifecycle().SubmitHeroVehicleDirective(WingCmd);
+        }
+        if (Delta.LightingChanged)
+        {
+            Frontier::SimulationSpace::PhysicsSpace::VehicleControlDirective LightCmd {};
+            LightCmd.Category         = Frontier::SimulationSpace::PhysicsSpace::VehicleDirectiveCategory::AssignVehicleLighting;
+            LightCmd.HeadlightMode    = static_cast<Frontier::SimulationSpace::PhysicsSpace::VehicleHeadlightMode>(
+                std::min<uint8_t>(Delta.HeadlampMode, 3u));
+            LightCmd.FogLightsEnabled = Delta.FogLightsEnabled;
+            (void)Session.AccessLobbyLifecycle().SubmitHeroVehicleDirective(LightCmd);
+        }
+        if (Delta.TransmissionChanged)
+        {
+            AutomaticShiftUi = !Delta.ManualGearbox;
+        }
+        if (Delta.ClusterThemeChanged)
+        {
+            CockpitUi.SetClusterTheme(
+                static_cast<Frontier::Components::Instrumentation::ClusterDesignTheme>(
+                    std::min<uint8_t>(Delta.ClusterThemeIdx, 4u)),
+                false);
+        }
     };
 
     auto TriggerHmiButtonCommand = [&](AutoSpace::HmiButtonId Btn)
@@ -1490,41 +1517,45 @@ int main(int ArgumentCount, char** ArgumentVector)
 
                 if (InputReading.QueryButtonPressed(0u))
                 {
-                    if (Hit.TouchCommand != HmiTouchCommand::None)
+                    bool ConsumedByUi = false;
+                    ApplyHmiSyncDelta(CockpitUi.ApplyHmiPointer(Hit.U, Hit.V, true, false, &ConsumedByUi));
+                    if (!ConsumedByUi && Hit.TouchCommand != HmiTouchCommand::None)
                     {
                         ApplyHmiSyncDelta(CockpitUi.ApplyHmiTouchCommand(Hit.TouchCommand, Hit.V));
                     }
-                    if (CockpitUi.QueryStudioViewportActive() ||
-                        CockpitUi.QueryHmiPage() == HmiPageCategory::MessagingChatApp)
-                    {
-                        DraggingTabletStudio = true;
-                        LastTabletHitU       = Hit.U;
-                        LastTabletHitV       = Hit.V;
-                    }
+                    DraggingTabletStudio = true;
+                    LastTabletHitU       = Hit.U;
+                    LastTabletHitV       = Hit.V;
                 }
                 else if (DraggingTabletStudio && InputReading.QueryButtonDown(0u))
                 {
-                    if (IsScrollbarCmd)
+                    bool ConsumedByDrag = false;
+                    ApplyHmiSyncDelta(CockpitUi.ApplyHmiPointer(Hit.U, Hit.V, false, true, &ConsumedByDrag));
+                    if (!ConsumedByDrag)
                     {
-                        (void)CockpitUi.ApplyHmiTouchCommand(Hit.TouchCommand, Hit.V);
-                    }
-                    else if (CockpitUi.QueryHmiPage() == HmiPageCategory::MessagingChatApp)
-                    {
-                        const float DyPx = (LastTabletHitV - Hit.V) * static_cast<float>(AutoSpace::VehicleCockpitInstrumentation::HmiHeightPx);
-                        if (std::fabs(DyPx) > 0.25f)
+                        if (IsScrollbarCmd)
                         {
-                            CockpitUi.ApplyHmiScroll(Hit.U, Hit.V, DyPx);
+                            (void)CockpitUi.ApplyHmiTouchCommand(Hit.TouchCommand, Hit.V);
                         }
-                    }
-                    else
-                    {
-                        CockpitUi.ApplyHmiStudioDrag(Hit.U - LastTabletHitU, Hit.V - LastTabletHitV);
+                        else if (CockpitUi.QueryHmiPage() == HmiPageCategory::MessagingChatApp)
+                        {
+                            const float DyPx = (LastTabletHitV - Hit.V) * static_cast<float>(AutoSpace::VehicleCockpitInstrumentation::HmiHeightPx);
+                            if (std::fabs(DyPx) > 0.25f)
+                            {
+                                CockpitUi.ApplyHmiScroll(Hit.U, Hit.V, DyPx);
+                            }
+                        }
+                        else if (CockpitUi.QueryStudioViewportActive())
+                        {
+                            CockpitUi.ApplyHmiStudioDrag(Hit.U - LastTabletHitU, Hit.V - LastTabletHitV);
+                        }
                     }
                     LastTabletHitU = Hit.U;
                     LastTabletHitV = Hit.V;
                 }
                 else
                 {
+                    (void)CockpitUi.ApplyHmiPointer(Hit.U, Hit.V, false, false, nullptr);
                     DraggingTabletStudio = false;
                 }
             }

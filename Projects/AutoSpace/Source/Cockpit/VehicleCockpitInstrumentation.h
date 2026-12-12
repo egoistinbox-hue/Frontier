@@ -128,6 +128,15 @@ struct HmiVehicleSyncDelta
     bool WindshieldHudEnabled   = true;
     bool CameraFeedChanged      = false;
     HmiCameraFeedMode NewFeedMode = HmiCameraFeedMode::RearBackupCam;
+    bool RearWingChanged        = false;
+    bool RearWingAttached       = true;
+    bool LightingChanged        = false;
+    uint8_t HeadlampMode        = 2u;
+    bool FogLightsEnabled       = false;
+    bool TransmissionChanged    = false;
+    bool ManualGearbox          = false;
+    bool ClusterThemeChanged    = false;
+    uint8_t ClusterThemeIdx     = 0u;
 };
 
 // Owns the 4 packed cockpit RGBA8 display buffers:
@@ -191,6 +200,16 @@ public:
         Frontier::Components::Instrumentation::HmiTouchCommand Command,
         float                                                  NormalizedV = 0.5f) noexcept;
 
+    // Direct FrontierOS pointer press/drag dispatch in normalized [0..1] HMI coordinates
+    [[nodiscard]] HmiVehicleSyncDelta ApplyHmiPointer(
+        float NormalizedU,
+        float NormalizedV,
+        bool  IsPress,
+        bool  IsDrag,
+        bool* OutConsumedByUi = nullptr) noexcept;
+
+    [[nodiscard]] HmiVehicleSyncDelta CollectPendingVehicleSync() noexcept;
+
     // Scroll scrollable Tablet HMI regions (e.g. Messenger chat history & thread list) via wheel or drag
     void ApplyHmiScroll(float NormalizedU, float NormalizedV, float DeltaYPx) noexcept;
 
@@ -219,10 +238,7 @@ public:
     }
     [[nodiscard]] bool QueryStudioViewportActive() const noexcept
     {
-        return HmiConfig_.ActivePage == Frontier::Components::Instrumentation::HmiPageCategory::AppLauncherHome ||
-               HmiConfig_.ActivePage == Frontier::Components::Instrumentation::HmiPageCategory::VehicleDynamics ||
-               HmiConfig_.ActivePage == Frontier::Components::Instrumentation::HmiPageCategory::VehicleCustomizerApp ||
-               HmiConfig_.ActivePage == Frontier::Components::Instrumentation::HmiPageCategory::ArcadeRacerApp;
+        return HmiEncoder_.QueryStudioViewportActive();
     }
     [[nodiscard]] std::string_view QueryClusterTypefaceLabel() const noexcept
     {

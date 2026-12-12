@@ -799,12 +799,68 @@ HmiVehicleSyncDelta VehicleCockpitInstrumentation::ApplyHmiTouchCommand(
     return Delta;
 }
 
+HmiVehicleSyncDelta VehicleCockpitInstrumentation::CollectPendingVehicleSync() noexcept
+{
+    HmiVehicleSyncDelta Delta {};
+    auto& Os = HmiEncoder_.MutableFrontierOsState();
+    if (!Os.PendingVehicleSync)
+    {
+        return Delta;
+    }
+    Os.PendingVehicleSync = false;
+
+    Delta.StabilityAssistChanged = true;
+    Delta.StabilityAssistEnabled = (Os.Tune.TractionControl > 0);
+    Delta.WindshieldHudChanged   = true;
+    Delta.WindshieldHudEnabled   = Os.Settings.HeadsUpEnabled;
+    Delta.RearWingChanged        = true;
+    Delta.RearWingAttached       = Os.Tune.RearWingEnabled;
+    Delta.LightingChanged        = true;
+    Delta.HeadlampMode           = Os.Lighting.HeadlampMode;
+    Delta.FogLightsEnabled       = (Os.LightingZoneIdx == 4u && Os.LightingBrightness > 0.1f);
+    Delta.TransmissionChanged    = true;
+    Delta.ManualGearbox          = Os.Tune.ManualGearbox;
+    Delta.ClusterThemeChanged    = true;
+    Delta.ClusterThemeIdx        = Os.EquippedClusterIdx;
+
+    HmiConfig_.ClusterTheme = static_cast<Frontier::Components::Instrumentation::ClusterDesignTheme>(
+        std::min<uint32_t>(Os.EquippedClusterIdx, 4u));
+    HmiConfig_.WindshieldHudEnabled = Os.Settings.HeadsUpEnabled;
+    HmiConfig_.StabilityEscEnabled  = (Os.Tune.TractionControl > 0);
+    HmiConfig_.TractionTcsEnabled   = (Os.Tune.TractionControl > 0);
+    HmiConfig_.HeadlampMode         = static_cast<Frontier::Components::Instrumentation::ExteriorHeadlampMode>(
+        std::min<uint8_t>(Os.Lighting.HeadlampMode, 3u));
+    HmiConfig_.ActiveAeroEnabled    = Os.Tune.RearWingEnabled;
+    return Delta;
+}
+
+HmiVehicleSyncDelta VehicleCockpitInstrumentation::ApplyHmiPointer(
+    float NormalizedU,
+    float NormalizedV,
+    bool  IsPress,
+    bool  IsDrag,
+    bool* OutConsumedByUi) noexcept
+{
+    const bool Consumed = HmiEncoder_.ApplyFrontierOsPointer(NormalizedU, NormalizedV, IsPress, IsDrag);
+    if (OutConsumedByUi != nullptr)
+    {
+        *OutConsumedByUi = Consumed;
+    }
+    if (Consumed)
+    {
+        InteractiveDirty_ = true;
+    }
+    return CollectPendingVehicleSync();
+}
+
 void VehicleCockpitInstrumentation::ApplyHmiScroll(float NormalizedU, float NormalizedV, float DeltaYPx) noexcept
 {
+    HmiEncoder_.ApplyFrontierOsScroll(NormalizedU, NormalizedV, DeltaYPx);
     if (HmiEncoder_.ApplyScrollDelta(NormalizedU, NormalizedV, DeltaYPx, HmiConfig_))
     {
         InteractiveDirty_ = true;
     }
+    InteractiveDirty_ = true;
 }
 
 void VehicleCockpitInstrumentation::ApplyHmiStudioDrag(float DeltaU, float DeltaV) noexcept
@@ -813,6 +869,7 @@ void VehicleCockpitInstrumentation::ApplyHmiStudioDrag(float DeltaU, float Delta
     {
         return;
     }
+    HmiEncoder_.ApplyFrontierOsOrbitDrag(DeltaU, DeltaV);
     HmiConfig_.VehicleStudioYawRad   += DeltaU * 3.8f;
     HmiConfig_.VehicleStudioPitchRad  = std::clamp(HmiConfig_.VehicleStudioPitchRad + DeltaV * 2.2f, -0.35f, 0.55f);
     InteractiveDirty_                 = true;
@@ -1153,6 +1210,7 @@ void VehicleCockpitInstrumentation::PublishCockpitDisplaysToScene(
 
     const VehicleInstrumentReading Reading = BuildInstrumentReading(EnrichedTel);
     CenterConsoleHmiEncoder::AdvanceApplicationTimeline(Dt, HmiConfig_);
+    HmiEncoder_.AdvanceInteractiveRuntime(Dt);
     HmiEncoder_.AdvanceWaveformSamples(Reading);
 
     const double NowSec = std::chrono::duration<double>(

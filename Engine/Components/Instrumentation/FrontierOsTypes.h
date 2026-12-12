@@ -415,6 +415,46 @@ struct SystemSettings
     std::string    Region             = "Auto (EU-West)";
 };
 
+struct ArcadeGameState
+{
+    bool     Playing       = false;
+    bool     Paused        = false;
+    bool     GameOver      = false;
+    int32_t  Score         = 0;
+    int32_t  BestScore     = 0;
+    float    ElapsedSec    = 0.0f;
+    // Neon Drift
+    float    CarX          = 952.0f;
+    float    CarY          = 595.0f;
+    float    CarAngleRad   = -0.35f;
+    float    CarSpeed      = 0.0f;
+    int32_t  Lap           = 1;
+    // Lane Rush
+    int32_t  PlayerLane    = 1;
+    float    LaneScroll    = 0.0f;
+    float    DistanceM     = 0.0f;
+    std::array<float, 3u> TrafficY { -120.0f, -460.0f, -820.0f };
+    std::array<uint8_t, 3u> TrafficLane { 0u, 2u, 1u };
+    // Brick Breaker
+    float    PaddleX       = 960.0f;
+    float    BallX         = 960.0f;
+    float    BallY         = 846.0f;
+    float    BallVx        = 280.0f;
+    float    BallVy        = -360.0f;
+    bool     BallLaunched  = false;
+    uint64_t BricksAlive   = 0x3FFFFFFFFFFFFull; // 50 bricks (5x10)
+    // 2048
+    std::array<uint16_t, 16u> Grid2048 {
+        0u, 0u, 0u, 0u,
+        0u, 0u, 0u, 2u,
+        2u, 0u, 0u, 0u,
+        0u, 0u, 0u, 0u
+    };
+    std::array<uint16_t, 16u> PrevGrid2048 {};
+    int32_t  PrevScore2048 = 0;
+    bool     CanUndo2048   = false;
+};
+
 struct FrontierOsState
 {
     SystemSettings        Settings {};
@@ -482,8 +522,29 @@ struct FrontierOsState
     float                 CameraZoom             = 1.0f;
     float                 ScreensaverTimeSec     = 4.20f;
     bool                  ScreensaverPaused      = false;
+    float                 ScrollY                = 0.0f;
     std::string           DrawerSearch {};
     std::string           SettingsSearch {};
+
+    // Interactive app state (Exchange, Paint HSV, Lighting, Cockpit, Arcade)
+    std::string           ExchangeAmountStr      = "0";
+    uint8_t               ExchangeSellIdx        = 1u;
+    uint8_t               ExchangeBuyIdx         = 2u;
+    uint32_t              OwnedClusterMask       = 0x01u;
+    uint8_t               EquippedClusterIdx     = 0u;
+    uint32_t              InstalledAppsMask      = 0u;
+    uint8_t               SelectedChatThread     = 1u;
+    float                 PaintHue01             = 0.60f;
+    float                 PaintSat01             = 0.05f;
+    float                 PaintVal01             = 0.90f;
+    float                 LightingBrightness     = 1.00f;
+    int32_t               LightingKelvin         = 5600;
+    int32_t               LightingLevel          = 0;
+    uint8_t               LightingZoneIdx        = 0u;
+    bool                  PendingVehicleSync     = false;
+    bool                  TestDriveActive        = false;
+    ArcadeGameState       Arcade                 {};
+    std::vector<std::string> ExtraChatMessages   {};
 
     // Notifications (matching reference defaults)
     std::vector<NotificationItem> Notifications {

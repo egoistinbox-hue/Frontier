@@ -41,7 +41,7 @@ world.applyLightingPreset(state.lighting);
 
 function updateStats() {
   document.getElementById('statStrands').textContent = world.stats.strands.toLocaleString();
-  document.getElementById('statSheets').textContent = world.stats.sheets.toLocaleString();
+  document.getElementById('statTris').textContent = (world.stats.tris || 0).toLocaleString();
   document.getElementById('statSacs').textContent = world.stats.sacs.toLocaleString();
   document.getElementById('statAnchors').textContent = world.stats.anchorHits.toLocaleString();
 }

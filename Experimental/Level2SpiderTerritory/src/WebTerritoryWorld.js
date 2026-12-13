@@ -1,7 +1,6 @@
 import * as THREE from '../../../Tools/StudioKitViewer/vendor/three/three.module.js';
 import {
   createSilkStrandMaterial,
-  createSilkSheetMaterial,
   createEggSacMaterial,
   createTerritorySubstrateMaterial,
   createVolumetricShaftMaterial,
@@ -132,7 +131,6 @@ export class WebTerritoryWorld {
       dome: createTerritoryDomeMaterial(this.sharedUniforms),
       substrate: createTerritorySubstrateMaterial(this.sharedUniforms),
       strand: createSilkStrandMaterial(this.sharedUniforms),
-      sheet: createSilkSheetMaterial(this.sharedUniforms),
       sac: createEggSacMaterial(this.sharedUniforms),
       shaft: createVolumetricShaftMaterial(this.sharedUniforms),
       motes: createDustMotesMaterial(this.sharedUniforms)
@@ -151,13 +149,12 @@ export class WebTerritoryWorld {
     this.root.add(this.webGroup);
 
     this.strandMesh = null;
-    this.sheetMesh = null;
     this.sacMesh = null;
 
     this.shaftMesh = null;
     this.motesPoints = null;
 
-    this.stats = { strands: 0, sheets: 0, sacs: 0, anchorHits: 0 };
+    this.stats = { strands: 0, tris: 0, sacs: 0, anchorHits: 0 };
   }
 
   buildTerritory(seed = 1337, webParams = {}) {
@@ -230,10 +227,6 @@ export class WebTerritoryWorld {
       this.webGroup.remove(this.strandMesh);
       this.strandMesh.geometry.dispose();
     }
-    if (this.sheetMesh) {
-      this.webGroup.remove(this.sheetMesh);
-      this.sheetMesh.geometry.dispose();
-    }
     if (this.sacMesh) {
       this.webGroup.remove(this.sacMesh);
       this.sacMesh.geometry.dispose();
@@ -253,16 +246,13 @@ export class WebTerritoryWorld {
     this.strandMesh.renderOrder = 3;
     this.strandMesh.frustumCulled = false;
 
-    this.sheetMesh = new THREE.Mesh(result.sheetGeo, this.materials.sheet);
-    this.sheetMesh.renderOrder = 2;
-    this.sheetMesh.frustumCulled = false;
-
     this.sacMesh = new THREE.Mesh(result.sacGeo, this.materials.sac);
     this.sacMesh.renderOrder = 1;
     this.sacMesh.frustumCulled = false;
 
-    this.webGroup.add(this.sheetMesh, this.sacMesh, this.strandMesh);
-    this.stats = result.stats;
+    this.webGroup.add(this.sacMesh, this.strandMesh);
+    const triCount = Math.round((result.strandGeo.index ? result.strandGeo.index.count : 0) / 3);
+    this.stats = { ...result.stats, tris: triCount };
   }
 
   applyLightingPreset(key) {

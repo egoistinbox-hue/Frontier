@@ -489,6 +489,23 @@ export function buildSpiderTerritorySubstrate(seed = 1337, material) {
     bladeGeo.dispose();
   }
 
+  // 6. Dark Burrow Shadow Pockets inside Funnel Tunnel Throats
+  {
+    const burrowSpots = [
+      { p: new THREE.Vector3(3.82, terrainHeight(3.55, 5.9) + 0.92, 5.15), r: [0.42, 0.34, 0.52] },
+      { p: new THREE.Vector3(-4.65, terrainHeight(-4.35, 5.4) + 0.90, 4.75), r: [0.36, 0.30, 0.46] }
+    ];
+    burrowSpots.forEach((b, bi) => {
+      const geo = makeDisplacedBoulder(b.r[0], b.r[1], b.r[2], b.p, seed + 700 + bi, 14);
+      collector.addGeometry(
+        geo,
+        (p, n, out) => out.set('#0a0908'),
+        () => 0.03
+      );
+      geo.dispose();
+    });
+  }
+
   const mergedGeo = collector.build();
   const substrateMesh = new THREE.Mesh(mergedGeo, material);
   substrateMesh.name = 'TerritoryTerrainAndCave';

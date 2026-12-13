@@ -1,6 +1,6 @@
 /**
- * 2D Gallery Map (4x4 Museum Courtyard) for the 16 Unique Rock Formation 2.0 Exhibits.
- * Click any exhibit node to focus & orbit that rock formation immediately.
+ * 2D Seafloor Transect Map (4x2 Underwater Geology Stations) for the 8 Master Rock 2.0 Formations.
+ * Click any station node to swim/focus directly to that underwater geological formation.
  */
 export function createShowcaseMinimap2D(canvas, world, onSelectExhibit) {
   if (!canvas) {
@@ -10,13 +10,14 @@ export function createShowcaseMinimap2D(canvas, world, onSelectExhibit) {
   let curWorld = world;
   let activeIndex = 0;
 
-  const span = 104.0;
+  const spanX = 132.0;
+  const spanZ = 96.0;
   function toMap(wx, wz) {
     const w = canvas.width;
     const h = canvas.height;
     return [
-      ((wx / span) + 0.5) * (w - 26) + 13,
-      ((wz / span) + 0.5) * (h - 26) + 13
+      ((wx / spanX) + 0.5) * (w - 28) + 14,
+      ((wz / spanZ) + 0.5) * (h - 28) + 14
     ];
   }
 
@@ -25,10 +26,10 @@ export function createShowcaseMinimap2D(canvas, world, onSelectExhibit) {
     const sx = (e.clientX - rect.left) * (canvas.width / Math.max(1, rect.width));
     const sy = (e.clientY - rect.top) * (canvas.height / Math.max(1, rect.height));
     let bestIdx = -1;
-    let bestD2 = 28 * 28;
+    let bestD2 = 30 * 30;
     for (let i = 0; i < curWorld.exhibits.length; i++) {
       const ex = curWorld.exhibits[i];
-      const [mx, my] = toMap(ex.x, ex.z);
+      const [mx, my] = toMap(ex.group.position.x, ex.group.position.z);
       const d2 = (mx - sx) * (mx - sx) + (my - sy) * (my - sy);
       if (d2 < bestD2) {
         bestD2 = d2;
@@ -47,30 +48,30 @@ export function createShowcaseMinimap2D(canvas, world, onSelectExhibit) {
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    ctx.fillStyle = '#070a0f';
+    ctx.fillStyle = '#071018';
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle gallery grid lines
-    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    // Subtle seafloor transect grid lines
+    ctx.strokeStyle = 'rgba(130, 210, 230, 0.08)';
     ctx.lineWidth = 1;
     for (let g = 1; g < 4; g++) {
       const p = (g / 4) * w;
       ctx.beginPath(); ctx.moveTo(p, 8); ctx.lineTo(p, h - 8); ctx.stroke();
-      const q = (g / 4) * h;
-      ctx.beginPath(); ctx.moveTo(8, q); ctx.lineTo(w - 8, q); ctx.stroke();
     }
+    ctx.beginPath(); ctx.moveTo(8, h * 0.5); ctx.lineTo(w - 8, h * 0.5); ctx.stroke();
 
-    // 16 Plinth Exhibit Pads
+    // 8 Underwater Geological Formation Stations
     for (let i = 0; i < curWorld.exhibits.length; i++) {
       const ex = curWorld.exhibits[i];
-      const [mx, my] = toMap(ex.x, ex.z);
+      const [mx, my] = toMap(ex.group.position.x, ex.group.position.z);
       const isAct = i === activeIndex;
+      const isVolc = ex.spec.geologyType === 'volcanic';
 
       ctx.beginPath();
-      ctx.arc(mx, my, isAct ? 14 : 11, 0, Math.PI * 2);
+      ctx.arc(mx, my, isAct ? 15 : 12, 0, Math.PI * 2);
       ctx.fillStyle = isAct
-        ? 'rgba(239, 244, 207, 0.22)'
-        : (ex.ready ? 'rgba(110, 210, 232, 0.12)' : 'rgba(255, 255, 255, 0.04)');
+        ? 'rgba(239, 244, 207, 0.24)'
+        : (isVolc ? 'rgba(90, 155, 190, 0.14)' : 'rgba(180, 195, 165, 0.14)');
       ctx.fill();
       ctx.lineWidth = isAct ? 1.8 : 1.0;
       ctx.strokeStyle = isAct
@@ -79,7 +80,7 @@ export function createShowcaseMinimap2D(canvas, world, onSelectExhibit) {
       ctx.stroke();
 
       ctx.fillStyle = isAct ? '#eff4cf' : (ex.ready ? '#cbd5e1' : '#64748b');
-      ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(ex.spec.code, mx, my + 0.5);
@@ -97,7 +98,7 @@ export function createShowcaseMinimap2D(canvas, world, onSelectExhibit) {
       ctx.lineTo(-9, 20);
       ctx.lineTo(9, 20);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(252, 211, 77, 0.22)';
+      ctx.fillStyle = 'rgba(252, 211, 77, 0.24)';
       ctx.fill();
       ctx.restore();
 

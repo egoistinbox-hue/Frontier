@@ -4,16 +4,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0b0b0b" />
-    <title>Submarine Rock Formation 2.0 Showcase — Frontier Experimental</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121212'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23eff4cf'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="./styles.css?v=17" />
+    <title>Underwater Geology Showcase — Rock Formation 2.0</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b141c'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%2372d8ef'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./styles.css?v=20" />
 </head>
 <body>
     <div id="app">
         <header class="app-header">
             <div class="brand">
                 <span class="brand-mark">frontier<span class="brand-dot">.</span></span>
-                <span class="experimental">SUBMARINE ROCK FORMATION 2.0 · PURE GEOLOGICAL SHOWCASE</span>
+                <span class="experimental">UNDERWATER GEOLOGY · ROCK FORMATION 2.0</span>
             </div>
 
             <nav class="top-nav" aria-label="Control mode">
@@ -22,21 +22,21 @@
             </nav>
 
             <div class="header-end">
-                <span class="live-engine-tag" id="bake-status-pill"><i></i><span id="bake-status-text">16 UNIQUE QEF FORMATIONS</span></span>
+                <span class="live-engine-tag" id="bake-status-pill"><i></i><span id="bake-status-text">8 SUBSEA FORMATIONS</span></span>
                 <button class="pill-action" id="btn-solo-stage" type="button">Solo Stage</button>
                 <button class="pill-action" id="btn-hide-sliders" type="button">Hide Sliders · H</button>
             </div>
         </header>
 
         <main class="workspace" id="workspace">
-            <section class="center-panel" aria-label="3D Rock Formation Showcase Viewport">
+            <section class="center-panel" aria-label="3D Underwater Geology Viewport">
                 <div class="viewport-bar">
-                    <strong>Exhibits</strong>
-                    <button class="preset-btn" id="btn-prev-exhibit" type="button" title="Previous Exhibit ([)">‹ Prev</button>
+                    <strong>Formations</strong>
+                    <button class="preset-btn" id="btn-prev-exhibit" type="button" title="Previous Formation ([)">‹ Prev</button>
                     <div class="bar-divider"></div>
                     <div class="preset-strip" id="preset-strip"></div>
                     <div class="viewport-bar-end">
-                        <button class="preset-btn" id="btn-next-exhibit" type="button" title="Next Exhibit (])">Next ›</button>
+                        <button class="preset-btn" id="btn-next-exhibit" type="button" title="Next Formation (])">Next ›</button>
                         <button class="pill-action active" id="btn-toggle-map" type="button">Map · M</button>
                         <button class="pill-action" id="btn-turntable" type="button">Spin · R</button>
                     </div>
@@ -48,33 +48,33 @@
                     <div class="exhibit-card" id="exhibit-card">
                         <div class="exhibit-card-top">
                             <span class="exhibit-code" id="exhibit-code">01</span>
-                            <span class="exhibit-badge" id="exhibit-badge">VORONOI FISSURES</span>
+                            <span class="exhibit-badge" id="exhibit-badge">SPLINE + BOOLEAN</span>
                             <span class="exhibit-tris" id="exhibit-tris">— tris</span>
                         </div>
-                        <div class="exhibit-title" id="exhibit-title">Cracked Granite Monolith</div>
-                        <div class="exhibit-recipe" id="exhibit-recipe">Angular Granite Monolith · 3D Stress Fissures &amp; Splinters</div>
+                        <div class="exhibit-title" id="exhibit-title">Drained Pillow-Lava Tube Flow</div>
+                        <div class="exhibit-recipe" id="exhibit-recipe">Loading high-resolution Rock 2.0 seabed station...</div>
                     </div>
 
                     <div class="minimap-card" id="minimap-card">
                         <div class="minimap-head">
-                            <span>4×4 GALLERY MAP</span>
+                            <span>4×2 SEAFLOOR MAP</span>
                             <b>Click to Jump</b>
                         </div>
-                        <canvas id="maze-minimap" width="174" height="174"></canvas>
+                        <canvas id="maze-minimap" width="174" height="140"></canvas>
                         <div class="minimap-legend">
                             <span><i style="background:#eff4cf"></i>Active</span>
-                            <span><i style="background:#6ed2e8"></i>Ready</span>
-                            <span><i style="background:#fcd34d"></i>Camera</span>
+                            <span><i style="background:#6ed2e8"></i>Volcanic</span>
+                            <span><i style="background:#b4c3a5"></i>Carbonate</span>
                         </div>
                     </div>
 
                     <div class="status-overlay" id="status-overlay">
                         <div class="status-card">
                             <div class="status-head">
-                                <strong id="status-title">Sculpting Rock Formation 2.0 Showcase</strong>
-                                <span class="status-badge" id="status-badge">10%</span>
+                                <strong id="status-title">Loading Underwater Rock 2.0 Stations</strong>
+                                <span class="status-badge" id="status-badge">15%</span>
                             </div>
-                            <div class="status-msg" id="status-msg">Initializing Sparse-Brick QEF Dual-Contour Engine...</div>
+                            <div class="status-msg" id="status-msg">Initializing submarine seabed &amp; QEF formations...</div>
                             <div class="status-bar-track"><div class="status-bar-fill" id="status-bar-fill"></div></div>
                         </div>
                     </div>
@@ -83,14 +83,14 @@
                         <div class="hud-group" id="hud-telemetry">
                             Mode: <b id="hud-mode">Orbit Inspect</b>
                             <span>·</span>
-                            Exhibit: <b id="hud-exhibit" class="tabular">01 / 16</b>
+                            Station: <b id="hud-exhibit" class="tabular">01 / 08</b>
                             <span>·</span>
-                            Unique Meshes: <b id="hud-ready" class="tabular">1 / 16</b>
+                            Ready: <b id="hud-ready" class="tabular">0 / 08</b>
                         </div>
                         <div class="hud-group">
                             <span class="kbd">Drag</span> Orbit/Look
                             <span class="kbd">Wheel</span> Zoom
-                            <span class="kbd">← / →</span> Next Rock
+                            <span class="kbd">← / →</span> Next
                             <span class="kbd">R</span> Spin
                             <span class="kbd">V</span> Orbit/Fly
                             <span class="kbd">M</span> Map
@@ -100,11 +100,11 @@
                 </div>
             </section>
 
-            <aside class="right-panel" aria-label="Rock Showcase Inspector">
+            <aside class="right-panel" aria-label="Geology & Lighting Inspector">
                 <div class="inspector-head">
                     <div>
-                        <h2>Showcase Inspector</h2>
-                        <span>Zero-Repetition Pure-SDF QEF</span>
+                        <h2>Subsea Inspector</h2>
+                        <span>Photo-Guided Rock 2.0 QEF</span>
                     </div>
                     <button class="pill-action" id="btn-inspector-close" type="button">Hide</button>
                 </div>
@@ -112,70 +112,70 @@
                 <div class="inspector-scroll">
                     <div class="pz-card">
                         <div class="pz-card-title">
-                            <span>EXHIBIT TELEMETRY</span>
-                            <b id="maze-seed-badge" class="tabular">SEED 4107 · 16 UNIQUE</b>
+                            <span>FORMATION TELEMETRY</span>
+                            <b id="maze-seed-badge" class="tabular">SEED 4107 · 8 STATIONS</b>
                         </div>
                         <div class="kpi-trio">
                             <div class="kpi-pill highlight">
                                 <span>LIGHTING</span>
-                                <strong id="kpi-light-mode" class="tabular">STUDIO</strong>
+                                <strong id="kpi-light-mode" class="tabular">SUBSEA</strong>
                             </div>
                             <div class="kpi-pill">
                                 <span>SUN ELEV</span>
-                                <strong id="kpi-sun-elev" class="tabular">38°</strong>
+                                <strong id="kpi-sun-elev" class="tabular">48°</strong>
                             </div>
                             <div class="kpi-pill">
-                                <span>EXPOSURE</span>
-                                <strong id="kpi-exposure" class="tabular">1.08</strong>
+                                <span>SEDIMENT</span>
+                                <strong id="kpi-sediment" class="tabular">0.72</strong>
                             </div>
                         </div>
                     </div>
 
                     <div class="pz-card">
                         <div class="pz-card-title">
-                            <span>LIGHTING ENVIRONMENT</span>
+                            <span>UNDERWATER ENVIRONMENT</span>
                             <b>PRESETS</b>
                         </div>
                         <div class="lighting-pills" id="lighting-pills">
                             <button class="lighting-pill active" data-preset="underwater" type="button">Clear Subsea</button>
-                            <button class="lighting-pill" data-preset="studio" type="button">Studio Daylight</button>
-                            <button class="lighting-pill" data-preset="raking" type="button">Golden Raking</button>
-                            <button class="lighting-pill" data-preset="noon" type="button">High Noon</button>
+                            <button class="lighting-pill" data-preset="deeprov" type="button">Deep ROV</button>
+                            <button class="lighting-pill" data-preset="reef" type="button">Shallow Reef</button>
+                            <button class="lighting-pill" data-preset="dry" type="button">Dry Geology</button>
                         </div>
                         <div class="slider-row">
-                            <label for="rng-sun-elev">Sun Elevation</label>
-                            <input id="rng-sun-elev" type="range" min="4" max="82" step="1" value="38" />
-                            <span class="val" id="val-sun-elev">38°</span>
+                            <label for="rng-sun-elev">Light Elevation</label>
+                            <input id="rng-sun-elev" type="range" min="8" max="85" step="1" value="48" />
+                            <span class="val" id="val-sun-elev">48°</span>
                         </div>
                         <div class="slider-row">
-                            <label for="rng-sun-azim">Sun Azimuth</label>
-                            <input id="rng-sun-azim" type="range" min="-180" max="180" step="1" value="-42" />
-                            <span class="val" id="val-sun-azim">-42°</span>
+                            <label for="rng-sun-azim">Light Azimuth</label>
+                            <input id="rng-sun-azim" type="range" min="-180" max="180" step="1" value="-30" />
+                            <span class="val" id="val-sun-azim">-30°</span>
                         </div>
                         <div class="slider-row">
-                            <label for="rng-exposure">Tone Exposure</label>
-                            <input id="rng-exposure" type="range" min="0.65" max="1.65" step="0.02" value="1.08" />
-                            <span class="val" id="val-exposure">1.08</span>
+                            <label for="rng-fog-density">Water Clarity</label>
+                            <input id="rng-fog-density" type="range" min="0.000" max="0.045" step="0.001" value="0.014" />
+                            <span class="val" id="val-fog-density">0.014</span>
                         </div>
                     </div>
 
                     <div class="pz-card">
                         <div class="pz-card-title">
-                            <span>STONE SURFACE &amp; RELIEF</span>
-                            <b>MATERIAL</b>
+                            <span>PELAGIC SEDIMENT &amp; NAV</span>
+                            <b>SURFACE</b>
                         </div>
                         <div class="slider-row">
-                            <label for="rng-micro-grain">Micro-Grain Bump</label>
-                            <input id="rng-micro-grain" type="range" min="0" max="2.0" step="0.05" value="0.80" />
-                            <span class="val" id="val-micro-grain">0.80</span>
+                            <label for="rng-sediment">Silt Dusting</label>
+                            <input id="rng-sediment" type="range" min="0.0" max="1.0" step="0.02" value="0.72" />
+                            <span class="val" id="val-sediment">0.72</span>
                         </div>
                         <div class="slider-row">
-                            <label for="rng-stone-contrast">Stone Saturation</label>
-                            <input id="rng-stone-contrast" type="range" min="0.4" max="1.4" step="0.02" value="1.00" />
-                            <span class="val" id="val-stone-contrast">1.00</span>
+                            <label for="rng-exposure">Exposure</label>
+                            <input id="rng-exposure" type="range" min="0.70" max="1.60" step="0.02" value="1.10" />
+                            <span class="val" id="val-exposure">1.10</span>
                         </div>
                         <div class="slider-row">
-                            <label for="rng-fly-speed">Fly Speed</label>
+                            <label for="rng-fly-speed">Swim Speed</label>
                             <input id="rng-fly-speed" type="range" min="0.4" max="5.0" step="0.1" value="1.8" />
                             <span class="val" id="val-fly-speed">1.8×</span>
                         </div>
@@ -183,12 +183,12 @@
 
                     <div class="pz-card">
                         <div class="pz-card-title">
-                            <span>GALLERY SEED &amp; REBUILD</span>
-                            <b>UNIQUE BAKE</b>
+                            <span>LIVE ROCK 2.0 RE-BAKE</span>
+                            <b>ACTIVE STATION</b>
                         </div>
                         <div class="seed-row">
                             <input class="seed-input" id="inp-seed" type="number" value="4107" step="1" />
-                            <button class="regen-btn" id="btn-regen-showcase" type="button">Regenerate All 16</button>
+                            <button class="regen-btn" id="btn-regen-showcase" type="button">Re-Bake Active</button>
                         </div>
                     </div>
                 </div>
@@ -212,6 +212,6 @@
       window.addEventListener('error', function(e) { window.__l1ShowError(e.message || (e.error && e.error.message)); });
       window.addEventListener('unhandledrejection', function(e) { window.__l1ShowError(e.reason && (e.reason.stack || e.reason.message) || e.reason); });
     </script>
-    <script type="module" src="./main.js?v=17"></script>
+    <script type="module" src="./main.js?v=20"></script>
 </body>
 </html>

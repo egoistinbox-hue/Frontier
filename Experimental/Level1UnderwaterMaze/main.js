@@ -1,7 +1,7 @@
 import * as THREE from '../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { createRockShowcaseWorldAsync } from './src/RockShowcaseWorld.js?v=17';
-import { createShowcaseController } from './src/ShowcaseController.js?v=17';
-import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=17';
+import { RockShowcaseWorld } from './src/RockShowcaseWorld.js?v=20';
+import { createShowcaseController } from './src/ShowcaseController.js?v=20';
+import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=20';
 
 const StatusOverlayEl = document.getElementById('status-overlay');
 const StatusTitleEl = document.getElementById('status-title');
@@ -12,7 +12,7 @@ const StatusBarFillEl = document.getElementById('status-bar-fill');
 function SetStatusLoading(msg, frac = 0.2) {
   if (!StatusOverlayEl) return;
   StatusOverlayEl.classList.remove('hidden', 'is-error');
-  if (StatusTitleEl) StatusTitleEl.textContent = 'Sculpting Rock Formation 2.0 Showcase';
+  if (StatusTitleEl) StatusTitleEl.textContent = 'Loading Underwater Rock 2.0 Stations';
   if (StatusBadgeEl) StatusBadgeEl.textContent = `${Math.round(Math.max(0.05, Math.min(1, frac)) * 100)}%`;
   if (StatusMsgEl) StatusMsgEl.textContent = msg;
   if (StatusBarFillEl) StatusBarFillEl.style.width = `${Math.round(Math.max(8, Math.min(100, frac * 100)))}%`;
@@ -29,75 +29,71 @@ function SetStatusError(err) {
 }
 
 const LIGHTING_PRESETS = {
-  studio: {
-    label: 'STUDIO',
-    elev: 38,
-    azim: -42,
-    keyColor: 0xfff6e8,
-    keyInt: 2.35,
-    hemiSky: 0x9ec0e6,
-    hemiGround: 0x1b202b,
-    hemiInt: 0.62,
-    rimColor: 0xb7d4ff,
-    rimInt: 0.68,
-    skyTop: 0x18202c,
-    skyHorizon: 0x0b0e14,
-    underwater: 0.0,
-    exposure: 1.08
-  },
-  raking: {
-    label: 'RAKING',
-    elev: 12,
-    azim: -68,
-    keyColor: 0xffba73,
-    keyInt: 2.75,
-    hemiSky: 0x7ca2cf,
-    hemiGround: 0x1c1718,
-    hemiInt: 0.44,
-    rimColor: 0x7cb6ff,
-    rimInt: 0.72,
-    skyTop: 0x191c28,
-    skyHorizon: 0x181316,
-    underwater: 0.0,
-    exposure: 1.10
-  },
-  noon: {
-    label: 'NOON',
-    elev: 68,
-    azim: -24,
-    keyColor: 0xffffff,
-    keyInt: 2.55,
-    hemiSky: 0xc2daf5,
-    hemiGround: 0x262b35,
-    hemiInt: 0.72,
-    rimColor: 0xd0e4ff,
-    rimInt: 0.50,
-    skyTop: 0x1c2738,
-    skyHorizon: 0x0e131b,
-    underwater: 0.0,
-    exposure: 1.04
-  },
   underwater: {
     label: 'SUBSEA',
     elev: 48,
     azim: -30,
-    keyColor: 0xc8f4ff,
-    keyInt: 2.25,
-    hemiSky: 0x4fc7df,
-    hemiGround: 0x0b222e,
-    hemiInt: 0.76,
-    rimColor: 0x72d8ef,
-    rimInt: 0.62,
-    skyTop: 0x093549,
-    skyHorizon: 0x041925,
+    sunColor: new THREE.Color('#cff4ff'),
+    skyColor: new THREE.Color('#4eb7d1'),
+    groundColor: new THREE.Color('#0c212c'),
+    fogColor: new THREE.Color('#0b374d'),
+    zenithColor: new THREE.Color('#1a6988'),
+    horizonColor: new THREE.Color('#0b374d'),
+    nadirColor: new THREE.Color('#041520'),
+    fogDensity: 0.014,
     underwater: 1.0,
     exposure: 1.12
+  },
+  deeprov: {
+    label: 'DEEP ROV',
+    elev: 64,
+    azim: -18,
+    sunColor: new THREE.Color('#eef7ff'),
+    skyColor: new THREE.Color('#275068'),
+    groundColor: new THREE.Color('#050d14'),
+    fogColor: new THREE.Color('#051420'),
+    zenithColor: new THREE.Color('#082336'),
+    horizonColor: new THREE.Color('#051420'),
+    nadirColor: new THREE.Color('#02080e'),
+    fogDensity: 0.022,
+    underwater: 1.0,
+    exposure: 1.18
+  },
+  reef: {
+    label: 'REEF',
+    elev: 62,
+    azim: -42,
+    sunColor: new THREE.Color('#e8fbff'),
+    skyColor: new THREE.Color('#6dd2e8'),
+    groundColor: new THREE.Color('#19414f'),
+    fogColor: new THREE.Color('#13657f'),
+    zenithColor: new THREE.Color('#289eb8'),
+    horizonColor: new THREE.Color('#13657f'),
+    nadirColor: new THREE.Color('#093242'),
+    fogDensity: 0.011,
+    underwater: 1.0,
+    exposure: 1.08
+  },
+  dry: {
+    label: 'DRY LAB',
+    elev: 40,
+    azim: -48,
+    sunColor: new THREE.Color('#fff5e6'),
+    skyColor: new THREE.Color('#9abbe0'),
+    groundColor: new THREE.Color('#20252f'),
+    fogColor: new THREE.Color('#141c28'),
+    zenithColor: new THREE.Color('#223042'),
+    horizonColor: new THREE.Color('#141c28'),
+    nadirColor: new THREE.Color('#0b0f16'),
+    fogDensity: 0.002,
+    underwater: 0.0,
+    exposure: 1.06
   }
 };
 
 async function Boot() {
   try {
-    SetStatusLoading('Initializing Pure-SDF Rock 2.0 WebGL2 Pipeline...', 0.10);
+    SetStatusLoading('Initializing Underwater Geology WebGL2 Pipeline...', 0.12);
 
     const Canvas = document.getElementById('viewport-canvas');
     const WorkspaceEl = document.getElementById('workspace');
@@ -114,57 +110,41 @@ async function Boot() {
     const RendererStr = Dbg ? String(Gl.getParameter(Dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
     const IsSoftwareGl = /swiftshader|llvmpipe|software/i.test(RendererStr + ' ' + String(Gl.getParameter(Gl.RENDERER) || ''));
 
-    Renderer.setPixelRatio(IsSoftwareGl ? 0.90 : Math.min(window.devicePixelRatio || 1, 2.0));
-    Renderer.shadowMap.enabled = true;
-    Renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    Renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    Renderer.toneMappingExposure = 1.08;
+    Renderer.setPixelRatio(IsSoftwareGl ? 1.0 : Math.min(window.devicePixelRatio || 1, 2.0));
+    Renderer.toneMapping = THREE.NoToneMapping; // Handled cleanly inside shader
 
     const Scene = new THREE.Scene();
     const Camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.25, 900);
 
     const SharedUniforms = {
-      uTime: { value: 0 },
-      uSunDir: { value: new THREE.Vector3(0.55, 0.62, 0.56).normalize() },
-      uSunColor: { value: new THREE.Vector3(1.0, 0.96, 0.91) },
-      uMicroGrain: { value: 0.80 },
-      uStoneContrast: { value: 1.00 },
-      uUnderwaterMode: { value: 0.0 },
-      uCausticStrength: { value: 0.85 },
-      uSkyTop: { value: new THREE.Color(0x18202c) },
-      uSkyHorizon: { value: new THREE.Color(0x0b0e14) }
+      uSunDir: { value: new THREE.Vector3(0.45, 0.74, 0.48).normalize() },
+      uSunColor: { value: new THREE.Color('#cff4ff') },
+      uSkyColor: { value: new THREE.Color('#4eb7d1') },
+      uGroundColor: { value: new THREE.Color('#0c212c') },
+      uFogColor: { value: new THREE.Color('#0b374d') },
+      uFogDensity: { value: 0.014 },
+      uCausticTime: { value: 0.0 },
+      uUnderwaterMode: { value: 1.0 },
+      uZenithColor: { value: new THREE.Color('#1a6988') },
+      uHorizonColor: { value: new THREE.Color('#0b374d') },
+      uNadirColor: { value: new THREE.Color('#041520') }
     };
 
-    const KeyLight = new THREE.DirectionalLight(0xfff6e8, 2.35);
-    KeyLight.castShadow = true;
-    KeyLight.shadow.mapSize.set(2048, 2048);
-    KeyLight.shadow.camera.near = 1;
-    KeyLight.shadow.camera.far = 160;
-    const ShadowHalf = 16;
-    KeyLight.shadow.camera.left = -ShadowHalf;
-    KeyLight.shadow.camera.right = ShadowHalf;
-    KeyLight.shadow.camera.top = ShadowHalf;
-    KeyLight.shadow.camera.bottom = -ShadowHalf;
-    KeyLight.shadow.bias = -0.00035;
-    KeyLight.shadow.normalBias = 0.025;
+    // Standard lights for instanced cobble rubble
+    const KeyLight = new THREE.DirectionalLight(0xcff4ff, 2.0);
+    KeyLight.position.set(18, 28, 16);
     Scene.add(KeyLight);
-    Scene.add(KeyLight.target);
-
-    const HemiLight = new THREE.HemisphereLight(0x9ec0e6, 0x1b202b, 0.62);
+    const HemiLight = new THREE.HemisphereLight(0x4eb7d1, 0x0c212c, 0.85);
     Scene.add(HemiLight);
 
-    const RimLight = new THREE.DirectionalLight(0xb7d4ff, 0.68);
-    Scene.add(RimLight);
-    Scene.add(RimLight.target);
-
-    let Seed = 4107;
     let SoloStage = false;
-    let ActiveLightPreset = 'studio';
-    let SunElevDeg = 38;
-    let SunAzimDeg = -42;
+    let SunElevDeg = 48;
+    let SunAzimDeg = -30;
+    let SedimentScale = 1.0;
 
-    let World = await createRockShowcaseWorldAsync(SharedUniforms, { seed: Seed }, SetStatusLoading);
-    Scene.add(World.group);
+    const World = new RockShowcaseWorld(Scene, SharedUniforms, (idx, loaded, total, ex) => {
+      SetStatusLoading(`Loaded ${ex.spec.code} · ${ex.spec.name} (${ex.triangles.toLocaleString()} tris)`, 0.20 + 0.78 * (loaded / total));
+    });
 
     let Controller = null;
     let Minimap = null;
@@ -175,13 +155,15 @@ async function Boot() {
       const ex = World.exhibits[idx];
       if (!ex) return;
 
+      World.updateSeabedForExhibit(idx);
+
       document.getElementById('exhibit-code').textContent = ex.spec.code;
       document.getElementById('exhibit-badge').textContent = ex.spec.badge;
       document.getElementById('exhibit-title').textContent = ex.spec.name;
       document.getElementById('exhibit-recipe').textContent = ex.spec.recipe;
       document.getElementById('exhibit-tris').textContent = ex.ready
         ? `${ex.triangles.toLocaleString()} tris`
-        : 'sculpting...';
+        : 'loading...';
 
       const readyCount = World.exhibits.filter((e) => e.ready).length;
       document.getElementById('hud-exhibit').textContent = `${ex.spec.code} / ${String(World.exhibits.length).padStart(2, '0')}`;
@@ -191,8 +173,8 @@ async function Boot() {
       const pillText = document.getElementById('bake-status-text');
       if (pillText) {
         pillText.textContent = readyCount === World.exhibits.length
-          ? '16 UNIQUE QEF FORMATIONS READY'
-          : `SCULPTING ${readyCount}/${World.exhibits.length} UNIQUE FORMATIONS`;
+          ? '8 SUBSEA QEF FORMATIONS READY'
+          : `LOADING ${readyCount}/${World.exhibits.length} FORMATIONS`;
       }
 
       document.getElementById('mode-orbit-btn')?.classList.toggle('active', Controller.getMode() === 'orbit');
@@ -200,12 +182,13 @@ async function Boot() {
       document.getElementById('btn-turntable')?.classList.toggle('active', Controller.isAutoRotate());
 
       document.querySelectorAll('.preset-btn[data-idx]').forEach((btn) => {
-        const bIdx = Number(btn.dataset.idx);
-        btn.classList.toggle('active', bIdx === idx);
+        btn.classList.toggle('active', Number(btn.dataset.idx) === idx);
       });
 
       World.setSoloStage(SoloStage, idx);
     }
+
+    const ReadyPromise = World.build();
 
     Controller = createShowcaseController(Camera, Canvas, World, UpdateExhibitUi);
     Minimap = createShowcaseMinimap2D(document.getElementById('maze-minimap'), World, (idx) => {
@@ -213,15 +196,16 @@ async function Boot() {
       Controller.frameExhibit(idx, false);
     });
 
-    function BindWorldCallbacks() {
-      World.onExhibitReady((ex) => {
-        const pill = document.querySelector(`.preset-btn[data-idx="${ex.index}"]`);
-        if (pill) pill.classList.remove('is-pending');
-        UpdateExhibitUi();
-      });
-    }
-    BindWorldCallbacks();
+    World.onExhibitReady((ex) => {
+      const pill = document.querySelector(`.preset-btn[data-idx="${ex.index}"]`);
+      if (pill) pill.classList.remove('is-pending');
+      if (ex.index === Controller.getActiveIndex()) {
+        Controller.frameExhibit(ex.index, true);
+      }
+      UpdateExhibitUi();
+    });
 
+    const SHORT_NAMES = ['Pillow', 'Rift', 'Columns', 'Arch', 'Gorge', 'Shelf', 'Spurs', 'Vents'];
     function RebuildPresetStrip() {
       const strip = document.getElementById('preset-strip');
       if (!strip) return;
@@ -231,7 +215,7 @@ async function Boot() {
         btn.type = 'button';
         btn.className = 'preset-btn' + (idx === 0 ? ' active' : '') + (ex.ready ? '' : ' is-pending');
         btn.dataset.idx = String(idx);
-        btn.textContent = `${ex.spec.code} · ${ex.spec.name.split(' ')[0]}`;
+        btn.textContent = `${ex.spec.code} · ${SHORT_NAMES[idx] || ex.spec.name.split(' ')[0]}`;
         btn.title = `${ex.spec.code} · ${ex.spec.name}`;
         btn.addEventListener('click', () => {
           if (Controller.getMode() === 'fly') Controller.setMode('orbit');
@@ -251,29 +235,30 @@ async function Boot() {
         Math.cos(elRad) * Math.cos(azRad)
       ).normalize();
       SharedUniforms.uSunDir.value.copy(sunDir);
+      KeyLight.position.copy(sunDir).multiplyScalar(42);
 
       const kpiElev = document.getElementById('kpi-sun-elev');
       if (kpiElev) kpiElev.textContent = `${SunElevDeg.toFixed(0)}°`;
     }
 
     function ApplyLightingPreset(id) {
-      const p = LIGHTING_PRESETS[id] || LIGHTING_PRESETS.studio;
-      ActiveLightPreset = id;
+      const p = LIGHTING_PRESETS[id] || LIGHTING_PRESETS.underwater;
       SunElevDeg = p.elev;
       SunAzimDeg = p.azim;
 
-      KeyLight.color.setHex(p.keyColor);
-      KeyLight.intensity = p.keyInt;
-      HemiLight.color.setHex(p.hemiSky);
-      HemiLight.groundColor.setHex(p.hemiGround);
-      HemiLight.intensity = p.hemiInt;
-      RimLight.color.setHex(p.rimColor);
-      RimLight.intensity = p.rimInt;
-      SharedUniforms.uSkyTop.value.setHex(p.skyTop);
-      SharedUniforms.uSkyHorizon.value.setHex(p.skyHorizon);
+      SharedUniforms.uSunColor.value.copy(p.sunColor);
+      SharedUniforms.uSkyColor.value.copy(p.skyColor);
+      SharedUniforms.uGroundColor.value.copy(p.groundColor);
+      SharedUniforms.uFogColor.value.copy(p.fogColor);
+      SharedUniforms.uFogDensity.value = p.fogDensity;
       SharedUniforms.uUnderwaterMode.value = p.underwater;
-      SharedUniforms.uSunColor.value.set(KeyLight.color.r, KeyLight.color.g, KeyLight.color.b);
-      Renderer.toneMappingExposure = p.exposure;
+      SharedUniforms.uZenithColor.value.copy(p.zenithColor);
+      SharedUniforms.uHorizonColor.value.copy(p.horizonColor);
+      SharedUniforms.uNadirColor.value.copy(p.nadirColor);
+
+      KeyLight.color.copy(p.sunColor);
+      HemiLight.color.copy(p.skyColor);
+      HemiLight.groundColor.copy(p.groundColor);
 
       const sElev = document.getElementById('rng-sun-elev');
       const vElev = document.getElementById('val-sun-elev');
@@ -281,14 +266,12 @@ async function Boot() {
       const sAzim = document.getElementById('rng-sun-azim');
       const vAzim = document.getElementById('val-sun-azim');
       if (sAzim && vAzim) { sAzim.value = String(p.azim); vAzim.textContent = `${p.azim}°`; }
-      const sExp = document.getElementById('rng-exposure');
-      const vExp = document.getElementById('val-exposure');
-      if (sExp && vExp) { sExp.value = p.exposure.toFixed(2); vExp.textContent = p.exposure.toFixed(2); }
+      const sFog = document.getElementById('rng-fog-density');
+      const vFog = document.getElementById('val-fog-density');
+      if (sFog && vFog) { sFog.value = p.fogDensity.toFixed(3); vFog.textContent = p.fogDensity.toFixed(3); }
 
       const kpiMode = document.getElementById('kpi-light-mode');
       if (kpiMode) kpiMode.textContent = p.label;
-      const kpiExp = document.getElementById('kpi-exposure');
-      if (kpiExp) kpiExp.textContent = p.exposure.toFixed(2);
 
       document.querySelectorAll('.lighting-pill').forEach((b) => {
         b.classList.toggle('active', b.dataset.preset === id);
@@ -297,33 +280,6 @@ async function Boot() {
     }
     ApplyLightingPreset('underwater');
 
-    function UpdateShadowAndRimTargets() {
-      const idx = Controller.getActiveIndex();
-      const ex = World.exhibits[idx];
-      const focus = (Controller.getMode() === 'orbit' && ex)
-        ? new THREE.Vector3(ex.x, 3.0, ex.z)
-        : Camera.position.clone().add(new THREE.Vector3(0, 0, -1).applyQuaternion(Camera.quaternion).multiplyScalar(18));
-
-      const half = (Controller.getMode() === 'orbit' || SoloStage) ? 14 : 46;
-      if (KeyLight.shadow.camera.right !== half) {
-        KeyLight.shadow.camera.left = -half;
-        KeyLight.shadow.camera.right = half;
-        KeyLight.shadow.camera.top = half;
-        KeyLight.shadow.camera.bottom = -half;
-        KeyLight.shadow.camera.updateProjectionMatrix();
-      }
-
-      const sunDir = SharedUniforms.uSunDir.value;
-      KeyLight.target.position.set(focus.x, 0, focus.z);
-      KeyLight.position.copy(KeyLight.target.position).addScaledVector(sunDir, 62);
-      KeyLight.target.updateMatrixWorld();
-
-      RimLight.target.position.set(focus.x, 2.5, focus.z);
-      RimLight.position.set(focus.x - sunDir.x * 48, 22, focus.z - sunDir.z * 48);
-      RimLight.target.updateMatrixWorld();
-    }
-
-    // UI Controls
     document.querySelectorAll('.lighting-pill').forEach((btn) => {
       btn.addEventListener('click', () => ApplyLightingPreset(btn.dataset.preset));
     });
@@ -348,7 +304,7 @@ async function Boot() {
     SoloBtn?.addEventListener('click', () => {
       SoloStage = !SoloStage;
       SoloBtn.classList.toggle('active', SoloStage);
-      SoloBtn.textContent = SoloStage ? 'Gallery (All 16)' : 'Solo Stage';
+      SoloBtn.textContent = SoloStage ? 'Gallery (All 8)' : 'Solo Stage';
       World.setSoloStage(SoloStage, Controller.getActiveIndex());
     });
 
@@ -397,42 +353,39 @@ async function Boot() {
       SunAzimDeg = v;
       UpdateSunVectors();
     });
-    BindSlider('rng-exposure', 'val-exposure', (v) => v.toFixed(2), (v) => {
-      Renderer.toneMappingExposure = v;
-      const kpi = document.getElementById('kpi-exposure');
+    BindSlider('rng-fog-density', 'val-fog-density', (v) => v.toFixed(3), (v) => {
+      SharedUniforms.uFogDensity.value = v;
+    });
+    BindSlider('rng-sediment', 'val-sediment', (v) => v.toFixed(2), (v) => {
+      SedimentScale = v;
+      World.volcanicMaterial.uniforms.uSedimentAmount.value = v;
+      World.carbonateMaterial.uniforms.uSedimentAmount.value = v * 0.78;
+      const kpi = document.getElementById('kpi-sediment');
       if (kpi) kpi.textContent = v.toFixed(2);
     });
-    BindSlider('rng-micro-grain', 'val-micro-grain', (v) => v.toFixed(2), (v) => {
-      SharedUniforms.uMicroGrain.value = v;
-    });
-    BindSlider('rng-stone-contrast', 'val-stone-contrast', (v) => v.toFixed(2), (v) => {
-      SharedUniforms.uStoneContrast.value = v;
+    BindSlider('rng-exposure', 'val-exposure', (v) => v.toFixed(2), (v) => {
+      const mult = v / 1.10;
+      KeyLight.intensity = 2.0 * mult;
     });
     BindSlider('rng-fly-speed', 'val-fly-speed', (v) => `${v.toFixed(1)}×`, (v) => {
       Controller.setFlySpeedMult(v);
     });
 
-    async function RegenerateShowcase() {
-      try {
-        SetStatusLoading('Sculpting 16 Fresh Unique Rock 2.0 Formations...', 0.25);
-        Seed = Number(document.getElementById('inp-seed')?.value) || 4107;
-        World.dispose();
-        Scene.remove(World.group);
-        World = await createRockShowcaseWorldAsync(SharedUniforms, { seed: Seed }, SetStatusLoading);
-        Scene.add(World.group);
-        BindWorldCallbacks();
-        Controller.setWorld(World);
-        Minimap.setWorld(World);
-        RebuildPresetStrip();
-        UpdateExhibitUi();
-        const badge = document.getElementById('maze-seed-badge');
-        if (badge) badge.textContent = `SEED ${Seed} · 16 UNIQUE`;
-        HideStatusOverlay();
-      } catch (err) {
-        SetStatusError(err);
-      }
-    }
-    document.getElementById('btn-regen-showcase')?.addEventListener('click', RegenerateShowcase);
+    document.getElementById('btn-regen-showcase')?.addEventListener('click', () => {
+      const idx = Controller.getActiveIndex();
+      const seedVal = Number(document.getElementById('inp-seed')?.value) || 4107;
+      SetStatusLoading(`Re-baking Formation ${idx + 1} with live Rock 2.0 QEF...`, 0.45);
+      setTimeout(() => {
+        try {
+          World.reseedExhibit(idx, seedVal + idx * 17);
+          Controller.frameExhibit(idx, true);
+          UpdateExhibitUi();
+          HideStatusOverlay();
+        } catch (err) {
+          SetStatusError(err);
+        }
+      }, 30);
+    });
 
     function HandleResize() {
       const rect = Canvas.getBoundingClientRect();
@@ -444,7 +397,9 @@ async function Boot() {
     window.addEventListener('resize', HandleResize);
     HandleResize();
 
+    await ReadyPromise;
     UpdateExhibitUi();
+    Controller.frameExhibit(0, true);
     HideStatusOverlay();
 
     let AutoTick = true;
@@ -452,9 +407,8 @@ async function Boot() {
     const CamFwd = new THREE.Vector3();
 
     function StepAndRender(dt) {
-      SharedUniforms.uTime.value += dt;
+      SharedUniforms.uCausticTime.value += dt;
       Controller.update(dt);
-      UpdateShadowAndRimTargets();
       Renderer.render(Scene, Camera);
 
       if (MapVisible) {
@@ -478,7 +432,7 @@ async function Boot() {
       Controller,
       SharedUniforms,
       getWorld: () => World,
-      whenAllReady: () => World.whenAllReady(),
+      whenAllReady: () => ReadyPromise,
       selectExhibit: (idx, instant = true) => {
         if (Controller.getMode() === 'fly') Controller.setMode('orbit');
         Controller.frameExhibit(idx, instant);
@@ -492,7 +446,7 @@ async function Boot() {
       stepAndRender: (dt = 0.016) => StepAndRender(dt)
     };
   } catch (err) {
-    console.error('[RockShowcase] Boot failed:', err);
+    console.error('[UnderwaterGeology] Boot failed:', err);
     SetStatusError(err);
   }
 }

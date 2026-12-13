@@ -1,7 +1,8 @@
 import * as THREE from '../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { RockShowcaseWorld } from './src/RockShowcaseWorld.js?v=23';
-import { createShowcaseController } from './src/ShowcaseController.js?v=23';
-import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=23';
+import { RockShowcaseWorld } from './src/RockShowcaseWorld.js?v=25';
+import { createShowcaseController } from './src/ShowcaseController.js?v=25';
+import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=24';
+import { UNDERWATER_GEOLOGY_VARIANTS } from './src/UnderwaterGeologyCatalog.js?v=24';
 
 const StatusOverlayEl = document.getElementById('status-overlay');
 const StatusTitleEl = document.getElementById('status-title');
@@ -123,6 +124,7 @@ async function Boot() {
       uGroundColor: { value: new THREE.Color('#0c212c') },
       uFogColor: { value: new THREE.Color('#0b374d') },
       uFogDensity: { value: 0.014 },
+      uFogStartOffset: { value: 0.0 },
       uCausticTime: { value: 0.0 },
       uUnderwaterMode: { value: 1.0 },
       uZenithColor: { value: new THREE.Color('#1a6988') },
@@ -138,6 +140,7 @@ async function Boot() {
     Scene.add(HemiLight);
 
     let SoloStage = false;
+    let VariantMode = 'lineup'; // 'lineup' | 'v1'..'v5' | 'mixed'
     let SunElevDeg = 48;
     let SunAzimDeg = -30;
     let SedimentScale = 1.0;
@@ -155,26 +158,52 @@ async function Boot() {
       const ex = World.exhibits[idx];
       if (!ex) return;
 
+      if (World.lineupMode && World.lineupIndex !== idx && ex.ready) {
+        World.showLineupForExhibit(idx).then((focus) => {
+          if (focus && World.lineupMode && Controller.getActiveIndex() === idx) {
+            Controller.frameExhibit(idx, false);
+          }
+        });
+      }
+
       World.updateSeabedForExhibit(idx);
 
       document.getElementById('exhibit-code').textContent = ex.spec.code;
-      document.getElementById('exhibit-badge').textContent = ex.spec.badge;
+      document.getElementById('exhibit-badge').textContent = World.lineupMode
+        ? `${ex.spec.badge} · 5 SIZES`
+        : `${ex.spec.badge} · ${ex.variant.code} ${ex.variant.sizeTag}`;
       document.getElementById('exhibit-title').textContent = ex.spec.name;
       document.getElementById('exhibit-recipe').textContent = ex.spec.recipe;
-      document.getElementById('exhibit-tris').textContent = ex.ready
-        ? `${ex.triangles.toLocaleString()} tris`
-        : 'loading...';
+
+      const metaEl = document.getElementById('variant-meta');
+      if (World.lineupMode && World.lineupEntries.length === 5) {
+        const xs = World.lineupEntries[0].dimensions;
+        const xl = World.lineupEntries[4].dimensions;
+        const xsSpan = Math.max(xs.x, xs.y, xs.z).toFixed(1);
+        const xlSpan = Math.max(xl.x, xl.y, xl.z).toFixed(1);
+        document.getElementById('exhibit-tris').textContent = `${(World.lineupFocus.totalTris || 0).toLocaleString()} tris (×5)`;
+        if (metaEl) metaEl.textContent = `XS ${xsSpan}m → XL ${xlSpan}m · 5 variants`;
+      } else {
+        document.getElementById('exhibit-tris').textContent = ex.ready
+          ? `${ex.triangles.toLocaleString()} tris`
+          : 'loading...';
+        if (metaEl && ex.dimensions) {
+          metaEl.textContent = `${ex.variant.code} ${ex.variant.sizeTag} · ${ex.dimensions.x.toFixed(1)}×${ex.dimensions.y.toFixed(1)}×${ex.dimensions.z.toFixed(1)} m`;
+        }
+      }
 
       const readyCount = World.exhibits.filter((e) => e.ready).length;
       document.getElementById('hud-exhibit').textContent = `${ex.spec.code} / ${String(World.exhibits.length).padStart(2, '0')}`;
-      document.getElementById('hud-ready').textContent = `${readyCount} / ${World.exhibits.length}`;
-      document.getElementById('hud-mode').textContent = Controller.getMode() === 'orbit' ? 'Orbit Inspect' : 'Unreal FlyCam';
+      document.getElementById('hud-ready').textContent = `${readyCount * 5} / ${World.exhibits.length * 5}`;
+      document.getElementById('hud-mode').textContent = Controller.getMode() === 'orbit'
+        ? (World.lineupMode ? '5-Size Lineup' : 'Orbit Inspect')
+        : 'Unreal FlyCam';
 
       const pillText = document.getElementById('bake-status-text');
       if (pillText) {
         pillText.textContent = readyCount === World.exhibits.length
-          ? `${World.exhibits.length} SUBSEA QEF FORMATIONS READY`
-          : `LOADING ${readyCount}/${World.exhibits.length} FORMATIONS`;
+          ? `${World.exhibits.length * 5} SUBSEA VARIATIONS READY (25×5)`
+          : `LOADING ${readyCount}/${World.exhibits.length} STATIONS`;
       }
 
       document.getElementById('mode-orbit-btn')?.classList.toggle('active', Controller.getMode() === 'orbit');
@@ -187,15 +216,48 @@ async function Boot() {
         if (isAct) btn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
       });
 
+      document.querySelectorAll('.variant-btn[data-vmode]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.vmode === VariantMode);
+      });
+
       World.setSoloStage(SoloStage, idx);
+    }
+
+    async function SelectExhibit(idx, instant = false) {
+      if (Controller.getMode() === 'fly') Controller.setMode('orbit');
+      if (VariantMode === 'lineup') {
+        await World.showLineupForExhibit(idx);
+      } else if (VariantMode !== 'mixed') {
+        await World.setExhibitVariant(idx, VariantMode);
+      }
+      Controller.frameExhibit(idx, instant);
+      UpdateExhibitUi();
+    }
+
+    async function SetVariantMode(mode, instant = false) {
+      VariantMode = mode;
+      const idx = Controller.getActiveIndex();
+      if (mode === 'lineup') {
+        World.setLineupMode(true, idx);
+        await World.showLineupForExhibit(idx);
+      } else {
+        World.setLineupMode(false, idx);
+        if (mode === 'mixed') {
+          await World.setFloorVariantMode('mixed');
+        } else {
+          await World.setExhibitVariant(idx, mode);
+        }
+      }
+      if (Controller.getMode() === 'fly') Controller.setMode('orbit');
+      Controller.frameExhibit(idx, instant);
+      UpdateExhibitUi();
     }
 
     const ReadyPromise = World.build();
 
     Controller = createShowcaseController(Camera, Canvas, World, UpdateExhibitUi);
     Minimap = createShowcaseMinimap2D(document.getElementById('maze-minimap'), World, (idx) => {
-      if (Controller.getMode() === 'fly') Controller.setMode('orbit');
-      Controller.frameExhibit(idx, false);
+      SelectExhibit(idx, false);
     });
 
     World.onExhibitReady((ex) => {
@@ -224,8 +286,7 @@ async function Boot() {
         btn.textContent = `${ex.spec.code} · ${ex.spec.shortName || SHORT_NAMES[idx] || ex.spec.name.split(' ')[0]}`;
         btn.title = `${ex.spec.code} · ${ex.spec.name}`;
         btn.addEventListener('click', () => {
-          if (Controller.getMode() === 'fly') Controller.setMode('orbit');
-          Controller.frameExhibit(idx, false);
+          SelectExhibit(idx, false);
         });
         strip.appendChild(btn);
       });
@@ -294,13 +355,16 @@ async function Boot() {
     document.getElementById('mode-fly-btn')?.addEventListener('click', () => Controller.setMode('fly'));
     document.getElementById('btn-prev-exhibit')?.addEventListener('click', () => {
       const next = (Controller.getActiveIndex() - 1 + World.exhibits.length) % World.exhibits.length;
-      if (Controller.getMode() === 'fly') Controller.setMode('orbit');
-      Controller.frameExhibit(next, false);
+      SelectExhibit(next, false);
     });
     document.getElementById('btn-next-exhibit')?.addEventListener('click', () => {
       const next = (Controller.getActiveIndex() + 1) % World.exhibits.length;
-      if (Controller.getMode() === 'fly') Controller.setMode('orbit');
-      Controller.frameExhibit(next, false);
+      SelectExhibit(next, false);
+    });
+    document.querySelectorAll('.variant-btn[data-vmode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        SetVariantMode(btn.dataset.vmode, false);
+      });
     });
     document.getElementById('btn-turntable')?.addEventListener('click', () => {
       Controller.setAutoRotate(!Controller.isAutoRotate());
@@ -338,6 +402,13 @@ async function Boot() {
       const k = e.key.toLowerCase();
       if (k === 'h') ToggleSliders();
       else if (k === 'm') ToggleMinimap();
+      else if (k === '0') SetVariantMode('lineup', false);
+      else if (k === '1') SetVariantMode('v1', false);
+      else if (k === '2') SetVariantMode('v2', false);
+      else if (k === '3') SetVariantMode('v3', false);
+      else if (k === '4') SetVariantMode('v4', false);
+      else if (k === '5') SetVariantMode('v5', false);
+      else if (k === '6') SetVariantMode('mixed', false);
     });
 
     function BindSlider(id, valId, fmt, onChange) {
@@ -439,10 +510,8 @@ async function Boot() {
       SharedUniforms,
       getWorld: () => World,
       whenAllReady: () => ReadyPromise,
-      selectExhibit: (idx, instant = true) => {
-        if (Controller.getMode() === 'fly') Controller.setMode('orbit');
-        Controller.frameExhibit(idx, instant);
-      },
+      selectExhibit: (idx, instant = true) => SelectExhibit(idx, instant),
+      setVariantMode: (mode, instant = true) => SetVariantMode(mode, instant),
       setLightingPreset: (id) => ApplyLightingPreset(id),
       setSoloStage: (solo) => {
         SoloStage = !!solo;

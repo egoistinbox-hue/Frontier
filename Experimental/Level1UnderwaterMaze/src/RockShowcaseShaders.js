@@ -29,6 +29,7 @@ export const SUBSEA_STONE_FS = /* glsl */ `
   uniform vec3 uGroundColor;
   uniform vec3 uFogColor;
   uniform float uFogDensity;
+  uniform float uFogStartOffset;
   uniform float uCausticTime;
   uniform float uUnderwaterMode;
   uniform float uSedimentAmount;
@@ -151,7 +152,7 @@ export const SUBSEA_STONE_FS = /* glsl */ `
 
     // Gentle distance water depth tint (keeps foreground rock crystal-clear, fades distant horizon smoothly)
     float dist = length(cameraPosition - vWorldPos);
-    float fogStart = uUnderwaterMode > 0.5 ? 18.0 : 50.0;
+    float fogStart = (uUnderwaterMode > 0.5 ? 18.0 : 50.0) + uFogStartOffset;
     float fogSpan = max(dist - fogStart, 0.0);
     float fogAmt = 1.0 - exp(-fogSpan * uFogDensity);
     float heightClear = smoothstep(-2.0, 16.0, vWorldPos.y);
@@ -185,6 +186,7 @@ export const SEABED_FS = /* glsl */ `
   uniform vec3 uSkyColor;
   uniform vec3 uFogColor;
   uniform float uFogDensity;
+  uniform float uFogStartOffset;
   uniform float uCausticTime;
   uniform float uUnderwaterMode;
   uniform vec3 uSandLight;
@@ -261,10 +263,10 @@ export const SEABED_FS = /* glsl */ `
     vec3 lit = sandCol * contactAO * (uSkyColor * 0.42 + uSunColor * (ndl * 0.85 + caustic));
 
     float dist = length(cameraPosition - vWorldPos);
-    float fogStart = uUnderwaterMode > 0.5 ? 16.0 : 45.0;
+    float fogStart = (uUnderwaterMode > 0.5 ? 16.0 : 45.0) + uFogStartOffset;
     float fogSpan = max(dist - fogStart, 0.0);
     float fogAmt = 1.0 - exp(-fogSpan * max(uFogDensity, 0.022));
-    float farHorizon = smoothstep(55.0, 145.0, dist);
+    float farHorizon = smoothstep(55.0 + uFogStartOffset, 145.0 + uFogStartOffset, dist);
     vec3 col = mix(lit, uFogColor, clamp(max(fogAmt, farHorizon), 0.0, 1.0));
 
     col = col / (col + vec3(0.88));
@@ -318,6 +320,7 @@ export function createSubseaRockMaterial(uniforms, overrides = {}) {
       uGroundColor: uniforms.uGroundColor,
       uFogColor: uniforms.uFogColor,
       uFogDensity: uniforms.uFogDensity,
+      uFogStartOffset: uniforms.uFogStartOffset || { value: 0.0 },
       uCausticTime: uniforms.uCausticTime,
       uUnderwaterMode: uniforms.uUnderwaterMode,
       uSedimentAmount: { value: overrides.sedimentAmount ?? 0.72 },
@@ -339,6 +342,7 @@ export function createSubseaSeabedMaterial(uniforms, overrides = {}) {
       uSkyColor: uniforms.uSkyColor,
       uFogColor: uniforms.uFogColor,
       uFogDensity: uniforms.uFogDensity,
+      uFogStartOffset: uniforms.uFogStartOffset || { value: 0.0 },
       uCausticTime: uniforms.uCausticTime,
       uUnderwaterMode: uniforms.uUnderwaterMode,
       uSandLight: { value: (overrides.sandLight ?? new THREE.Color('#a8a596')).clone() },

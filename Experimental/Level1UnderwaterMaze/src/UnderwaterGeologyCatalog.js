@@ -2973,8 +2973,99 @@ export const UNDERWATER_GEOLOGY_EXHIBITS = [
   }
 ];
 
-export async function loadPrebakedGeologyGeometry(spec, signal) {
-  const url = `./assets/geology/${spec.id}.bin?v=23`;
+export const UNDERWATER_GEOLOGY_VARIANTS = [
+  {
+    key: 'v1',
+    index: 0,
+    code: 'V1',
+    sizeTag: 'XS',
+    label: 'XS · Compact',
+    seedOffset: 733,
+    spanScale: 0.46,
+    aspect: [1.10, 0.84, 0.94],
+    rotYDeg: -18,
+    resScale: 0.77,
+    minRes: 58
+  },
+  {
+    key: 'v2',
+    index: 1,
+    code: 'V2',
+    sizeTag: 'S',
+    label: 'S · Spur',
+    seedOffset: 1597,
+    spanScale: 0.70,
+    aspect: [0.90, 1.12, 1.05],
+    rotYDeg: 14,
+    resScale: 0.85,
+    minRes: 64
+  },
+  {
+    key: 'v3',
+    index: 2,
+    code: 'V3',
+    sizeTag: 'M',
+    label: 'M · Standard',
+    seedOffset: 0,
+    spanScale: 1.00,
+    aspect: [1.00, 1.00, 1.00],
+    rotYDeg: 0,
+    resScale: 1.00,
+    minRes: 76
+  },
+  {
+    key: 'v4',
+    index: 3,
+    code: 'V4',
+    sizeTag: 'L',
+    label: 'L · Broad Massif',
+    seedOffset: 2819,
+    spanScale: 1.32,
+    aspect: [1.14, 0.94, 1.08],
+    rotYDeg: -12,
+    resScale: 0.95,
+    minRes: 72
+  },
+  {
+    key: 'v5',
+    index: 4,
+    code: 'V5',
+    sizeTag: 'XL',
+    label: 'XL · Colossal',
+    seedOffset: 4211,
+    spanScale: 1.64,
+    aspect: [0.96, 1.16, 1.06],
+    rotYDeg: 14,
+    resScale: 1.00,
+    minRes: 76
+  }
+];
+
+export function getGeologyVariant(variantOrKey = 'v3') {
+  if (variantOrKey && typeof variantOrKey === 'object') return variantOrKey;
+  if (typeof variantOrKey === 'number') {
+    return UNDERWATER_GEOLOGY_VARIANTS[Math.max(0, Math.min(UNDERWATER_GEOLOGY_VARIANTS.length - 1, variantOrKey))] || UNDERWATER_GEOLOGY_VARIANTS[2];
+  }
+  const key = String(variantOrKey || 'v3').toLowerCase();
+  return UNDERWATER_GEOLOGY_VARIANTS.find((v) => v.key === key || v.sizeTag.toLowerCase() === key) || UNDERWATER_GEOLOGY_VARIANTS[2];
+}
+
+export function getGeologyAssetFilename(spec, variantOrKey = 'v3') {
+  const v = getGeologyVariant(variantOrKey);
+  return v.key === 'v3' ? `${spec.id}.bin` : `${spec.id}-${v.key}.bin`;
+}
+
+export async function loadPrebakedGeologyGeometry(spec, variantOrSignal = 'v3', maybeSignal = undefined) {
+  let variant = UNDERWATER_GEOLOGY_VARIANTS[2];
+  let signal = maybeSignal;
+  if (variantOrSignal && typeof variantOrSignal === 'object' && 'aborted' in variantOrSignal) {
+    signal = variantOrSignal;
+  } else if (variantOrSignal !== undefined) {
+    variant = getGeologyVariant(variantOrSignal);
+  }
+
+  const filename = getGeologyAssetFilename(spec, variant);
+  const url = `./assets/geology/${filename}?v=24`;
   const resp = await fetch(url, { signal });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
   const ab = await resp.arrayBuffer();
@@ -3006,24 +3097,65 @@ export async function loadPrebakedGeologyGeometry(spec, signal) {
     geometry: geo,
     triangles,
     bakeMs: 0,
-    resolution: Math.round(header[9])
+    resolution: Math.round(header[9]),
+    variant
   };
 }
 
-export function bakeGeologyExhibitGeometry(spec, seed = 4107) {
-  const doc = spec.buildDoc(seed);
+export function bakeGeologyExhibitGeometry(spec, seed = 4107, variantOrKey = null) {
+  const variant = variantOrKey ? getGeologyVariant(variantOrKey) : UNDERWATER_GEOLOGY_VARIANTS[2];
+  const effectiveSeed = seed + (variant.seedOffset || 0);
+  const effectiveRes = Math.max(
+    variant.minRes || 58,
+    Math.round((spec.resolution || 76) * (variant.resScale ?? 1.0))
+  );
+
+  const doc = spec.buildDoc(effectiveSeed, variant);
   const compiled = compileRock2Stack(doc);
   const { mesh, sdfStats } = bakeRock2StackQefMesh(compiled, {
-    resolution: spec.resolution || 76,
+    resolution: effectiveRes,
     taubinPasses: spec.taubinPasses ?? 0
   });
 
+  // Apply per-variant anisotropic aspect + Y-axis rotation cleanly before bounding-box normalization
+  const ax = variant.aspect?.[0] ?? 1.0;
+  const ay = variant.aspect?.[1] ?? 1.0;
+  const az = variant.aspect?.[2] ?? 1.0;
+  const yawRad = THREE.MathUtils.degToRad(variant.rotYDeg || 0);
+  const cosY = Math.cos(yawRad);
+  const sinY = Math.sin(yawRad);
+  const posArr = mesh.positions;
+  const nrmArr = mesh.normals;
+  const vertCount = posArr.length / 3;
+
+  if (ax !== 1.0 || ay !== 1.0 || az !== 1.0 || yawRad !== 0) {
+    for (let i = 0; i < vertCount; i++) {
+      const i3 = i * 3;
+      const sx = posArr[i3] * ax;
+      const sy = posArr[i3 + 1] * ay;
+      const sz = posArr[i3 + 2] * az;
+      posArr[i3] = sx * cosY + sz * sinY;
+      posArr[i3 + 1] = sy;
+      posArr[i3 + 2] = -sx * sinY + sz * cosY;
+
+      const nx = nrmArr[i3] / ax;
+      const ny = nrmArr[i3 + 1] / ay;
+      const nz = nrmArr[i3 + 2] / az;
+      const rx = nx * cosY + nz * sinY;
+      const ry = ny;
+      const rz = -nx * sinY + nz * cosY;
+      const nLen = Math.hypot(rx, ry, rz) || 1.0;
+      nrmArr[i3] = rx / nLen;
+      nrmArr[i3 + 1] = ry / nLen;
+      nrmArr[i3 + 2] = rz / nLen;
+    }
+  }
+
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrmArr, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(mesh.albedos, 3));
 
-  const vertCount = mesh.positions.length / 3;
   const aoAttr = new Float32Array(vertCount);
   if (mesh.colors && mesh.colors.length >= vertCount * 4) {
     for (let i = 0; i < vertCount; i++) aoAttr[i] = mesh.colors[i * 4];
@@ -3040,12 +3172,13 @@ export function bakeGeologyExhibitGeometry(spec, seed = 4107) {
     const sizeY = Math.max(0.1, bb.max.y - bb.min.y);
     const sizeZ = Math.max(0.1, bb.max.z - bb.min.z);
     const maxSpan = Math.max(sizeX, sizeY, sizeZ);
-    const scale = (spec.targetSpan || 11.2) / maxSpan;
+    const spanScale = variant.spanScale ?? 1.0;
+    const scale = ((spec.targetSpan || 11.2) * spanScale) / maxSpan;
     const cx = 0.5 * (bb.min.x + bb.max.x);
     const cz = 0.5 * (bb.min.z + bb.max.z);
     geo.translate(-cx, -bb.min.y, -cz);
     geo.scale(scale, scale, scale);
-    geo.translate(0, -(spec.embedDepth ?? 0.40), 0);
+    geo.translate(0, -(spec.embedDepth ?? 0.40) * Math.max(0.68, spanScale), 0);
     geo.computeBoundingBox();
   }
   geo.computeBoundingSphere();
@@ -3053,6 +3186,8 @@ export function bakeGeologyExhibitGeometry(spec, seed = 4107) {
   return {
     geometry: geo,
     triangles: sdfStats.triangles,
-    bakeMs: sdfStats.bakeMs
+    bakeMs: sdfStats.bakeMs,
+    resolution: effectiveRes,
+    variant
   };
 }

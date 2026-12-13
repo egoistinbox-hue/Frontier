@@ -262,6 +262,54 @@ button {
     flex: none;
 }
 
+.variant-bar {
+    height: 36px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(14, 14, 14, 0.94);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.variant-bar::-webkit-scrollbar { display: none; }
+.variant-bar strong {
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: var(--muted);
+    white-space: nowrap;
+    flex: none;
+}
+.variant-btn {
+    height: 23px;
+    padding: 0 10px;
+    font-size: 10.5px;
+    color: var(--text-soft);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--line);
+    white-space: nowrap;
+    flex: none;
+}
+.variant-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.10); }
+.variant-btn.active {
+    background: var(--highlight-bg);
+    color: var(--highlight-ink);
+    border-color: transparent;
+    font-weight: 500;
+}
+.variant-meta {
+    margin-left: auto;
+    font-size: 10.5px;
+    font-family: var(--mono);
+    color: var(--muted);
+    white-space: nowrap;
+    flex: none;
+}
+
 .viewport-surface {
     position: relative;
     flex: 1;

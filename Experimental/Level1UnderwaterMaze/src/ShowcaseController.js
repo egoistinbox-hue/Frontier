@@ -28,14 +28,22 @@ export function createShowcaseController(camera, canvas, world, onStateChange) {
     if (!ex) return;
     activeIndex = ex.index;
 
-    desiredTarget.set(
-      ex.x + ex.centerOffset.x,
-      ex.centerOffset.y,
-      ex.z + ex.centerOffset.z
-    );
-    desiredYaw = (ex.spec.camYawDeg ?? 36) * (Math.PI / 180);
-    desiredPitch = (ex.spec.camPitchDeg ?? 18) * (Math.PI / 180);
-    desiredDist = Math.max(10.8, (ex.radius || 5.2) * 2.55);
+    if (curWorld.lineupMode && curWorld.lineupFocus) {
+      const lf = curWorld.lineupFocus;
+      desiredTarget.copy(lf.center);
+      desiredYaw = (ex.spec.camYawDeg ?? 28) * (Math.PI / 180);
+      desiredPitch = Math.max(17, (ex.spec.camPitchDeg ?? 16)) * (Math.PI / 180);
+      desiredDist = Math.max(48.0, (lf.totalWidth || 68) * 1.06);
+    } else {
+      desiredTarget.set(
+        ex.x + ex.centerOffset.x,
+        ex.centerOffset.y,
+        ex.z + ex.centerOffset.z
+      );
+      desiredYaw = (ex.spec.camYawDeg ?? 36) * (Math.PI / 180);
+      desiredPitch = (ex.spec.camPitchDeg ?? 18) * (Math.PI / 180);
+      desiredDist = Math.max(8.5, (ex.radius || 5.2) * 2.55);
+    }
 
     if (instant) {
       target.copy(desiredTarget);
@@ -106,7 +114,7 @@ export function createShowcaseController(camera, canvas, world, onStateChange) {
     e.preventDefault();
     if (mode === 'orbit') {
       const factor = e.deltaY > 0 ? 1.10 : 0.91;
-      desiredDist = THREE.MathUtils.clamp(desiredDist * factor, 4.8, 36.0);
+      desiredDist = THREE.MathUtils.clamp(desiredDist * factor, 4.2, 150.0);
     } else {
       flySpeedMult = THREE.MathUtils.clamp(flySpeedMult * (e.deltaY > 0 ? 0.88 : 1.14), 0.3, 6.0);
       if (onStateChange) onStateChange();

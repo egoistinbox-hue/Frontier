@@ -444,27 +444,45 @@ export function buildSpiderTerritorySubstrate(seed = 1337, material) {
   // Secondary Twisted Deadwood Root-Stump / Snag near cave mouth & rock outcrop
   buildTree(-10.8, 2.8, 0.88, -0.85, seed + 209);
 
-  // 5. Dry Forest Grass Blades around Rock Crevices (recreates Photo 1 grass/soil border around funnel)
+  // 5. Forest Grass Clusters (curving gently along outer funnel & rock borders, never poking through funnel throat!)
   {
-    const grassCount = 140;
-    const bladeGeo = new THREE.ConeGeometry(0.032, 0.62, 4, 2);
-    bladeGeo.translate(0, 0.31, 0);
+    const grassCount = 175;
+    const bladeGeo = new THREE.ConeGeometry(0.026, 0.68, 4, 3);
+    bladeGeo.translate(0, 0.34, 0);
+    // Gentle natural bend along blade tip
+    const bPos = bladeGeo.attributes.position;
+    for (let k = 0; k < bPos.count; k++) {
+      const y = bPos.getY(k);
+      bPos.setX(k, bPos.getX(k) + y * y * 0.38);
+    }
+    bladeGeo.computeVertexNormals();
     const tmp = new THREE.Object3D();
     for (let i = 0; i < grassCount; i++) {
-      const gx = -7.5 + rng() * 17.5;
-      const gz = 2.0 + rng() * 9.5;
-      const gy = terrainHeight(gx, gz) - 0.05;
+      const nearFunnel = i < 42;
+      let gx, gz;
+      if (nearFunnel) {
+        // Place around left/outer rim of funnel apron (like Ref 1!)
+        const ang = 1.6 + rng() * 3.1;
+        const dist = 1.25 + rng() * 1.15;
+        gx = 3.55 + Math.cos(ang) * dist;
+        gz = 5.95 + Math.sin(ang) * dist;
+      } else {
+        gx = -8.5 + rng() * 19.0;
+        gz = 1.5 + rng() * 10.5;
+        if (Math.hypot(gx - 3.55, gz - 5.95) < 1.25) continue;
+      }
+      const gy = terrainHeight(gx, gz) + (nearFunnel ? 0.35 : -0.04);
       tmp.position.set(gx, gy, gz);
-      tmp.rotation.set((rng() - 0.5) * 0.55, rng() * Math.PI * 2, (rng() - 0.5) * 0.55);
-      const s = 0.65 + rng() * 0.85;
-      tmp.scale.set(s, s * (0.8 + rng() * 0.6), s);
+      tmp.rotation.set((rng() - 0.5) * 0.45, rng() * Math.PI * 2, (rng() - 0.5) * 0.45);
+      const s = (nearFunnel ? 0.80 : 0.65) + rng() * 0.75;
+      tmp.scale.set(s, s * (0.85 + rng() * 0.55), s);
       tmp.updateMatrix();
       const gClone = bladeGeo.clone();
       gClone.applyMatrix4(tmp.matrix);
       collector.addGeometry(
         gClone,
-        (p, n, out) => out.set('#4c542b').lerp(new THREE.Color('#7b7042'), THREE.MathUtils.clamp((p.y - gy) * 1.4, 0, 1)),
-        () => 0.72
+        (p, n, out) => out.set('#4c5f2b').lerp(new THREE.Color('#8a8c46'), THREE.MathUtils.clamp((p.y - gy) * 1.3, 0, 1)),
+        () => 0.74
       );
       gClone.dispose();
     }
@@ -481,98 +499,112 @@ export function buildSpiderTerritorySubstrate(seed = 1337, material) {
     cave: {
       shaftOrigin: new THREE.Vector3(-4.6, 8.6, -7.8),
       shaftTarget: new THREE.Vector3(-2.6, 0.5, -5.2),
+      // Sweeping diagonal catenary cave arch bridges (Ref 3 composition!)
       drapeAnchors: [
-        { a: new THREE.Vector3(-6.8, 5.1, -6.9), b: new THREE.Vector3(-2.1, 5.4, -7.8), depth: 1.5, sag: 1.35 },
-        { a: new THREE.Vector3(-8.2, 4.3, -4.6), b: new THREE.Vector3(-3.8, 4.9, -5.8), depth: 1.3, sag: 1.15 },
-        { a: new THREE.Vector3(-2.4, 4.9, -8.3), b: new THREE.Vector3(1.5, 4.6, -6.2), depth: 1.4, sag: 1.25 },
-        { a: new THREE.Vector3(-6.4, 2.3, -6.1), b: new THREE.Vector3(-2.8, 2.7, -9.2), depth: 1.1, sag: 0.90 }
+        { a: new THREE.Vector3(-7.6, 6.2, -6.4), b: new THREE.Vector3(1.2, 2.5, -7.8), depth: 1.75, sag: 1.45, arches: 3 },
+        { a: new THREE.Vector3(-8.4, 4.9, -4.4), b: new THREE.Vector3(-1.8, 1.9, -6.2), depth: 1.45, sag: 1.25, arches: 3 },
+        { a: new THREE.Vector3(-5.8, 6.5, -8.8), b: new THREE.Vector3(2.2, 4.1, -5.6), depth: 1.65, sag: 1.35, arches: 3 },
+        { a: new THREE.Vector3(-7.2, 3.2, -5.8), b: new THREE.Vector3(-1.2, 1.2, -9.2), depth: 1.25, sag: 1.05, arches: 2 }
       ],
       eggSacPositions: [
-        new THREE.Vector3(-5.2, 4.4, -7.0),
-        new THREE.Vector3(-4.8, 4.1, -7.2),
-        new THREE.Vector3(-4.2, 4.5, -7.4),
-        new THREE.Vector3(-1.3, 4.1, -7.6),
-        new THREE.Vector3(-0.9, 3.85, -7.3),
-        new THREE.Vector3(-6.5, 3.4, -5.2)
+        new THREE.Vector3(-5.6, 3.3, -6.8),
+        new THREE.Vector3(-5.25, 3.05, -6.65),
+        new THREE.Vector3(-5.9, 2.95, -6.55),
+        new THREE.Vector3(-5.4, 2.75, -6.45),
+        new THREE.Vector3(-4.95, 2.85, -6.7),
+        new THREE.Vector3(-1.6, 3.9, -7.4),
+        new THREE.Vector3(-1.25, 3.65, -7.2)
       ]
     },
     funnel: [
       {
-        // Primary Rock-Crevice Funnel Retreat (Photo 1 hero!)
-        mouth: new THREE.Vector3(3.55, terrainHeight(3.55, 5.9) + 1.12, 5.95),
-        dir: new THREE.Vector3(-0.32, 0.14, 0.94).normalize(),
-        throatDepth: 1.35,
-        apronRadius: 2.35
+        // Primary Rock-Crevice Funnel Retreat (Ref 1 hero!)
+        mouth: new THREE.Vector3(3.55, terrainHeight(3.55, 5.9) + 1.05, 5.95),
+        dir: new THREE.Vector3(-0.32, 0.12, 0.94).normalize(),
+        throatDepth: 1.55,
+        apronRadius: 2.55
       },
       {
         // Secondary Funnel tucked between cave rock & moss
         mouth: new THREE.Vector3(-4.35, terrainHeight(-4.35, 5.4) + 1.02, 5.45),
         dir: new THREE.Vector3(0.42, 0.12, 0.90).normalize(),
-        throatDepth: 1.15,
-        apronRadius: 1.85
+        throatDepth: 1.25,
+        apronRadius: 2.05
       },
       {
         // Third Funnel in Tree Buttress Root Hollow
         mouth: new THREE.Vector3(8.55, terrainHeight(8.55, 0.65) + 0.85, 0.65),
         dir: new THREE.Vector3(-0.78, 0.10, 0.62).normalize(),
-        throatDepth: 1.05,
-        apronRadius: 1.75
+        throatDepth: 1.15,
+        apronRadius: 1.95
       }
     ],
     cobwebNest: [
       {
-        // Hero Tangled Cobweb Canopy & Hanging Cocoons under main gnarled tree fork (Photo 2!)
-        center: new THREE.Vector3(7.1, 3.6, 0.35),
-        radius: new THREE.Vector3(2.3, 1.55, 2.1),
-        cocoonCount: 7
+        // Hero Tangled Cobweb Canopy & Silk-Wrapped Cocoons under main tree fork (Ref 2!)
+        center: new THREE.Vector3(7.1, 3.65, 0.35),
+        radius: new THREE.Vector3(2.4, 1.65, 2.2),
+        cocoonCount: 8
       },
       {
         // Cave Mouth Hanging Cobweb Tangle & Prey Pods
-        center: new THREE.Vector3(-6.0, 4.1, -3.5),
-        radius: new THREE.Vector3(2.0, 1.45, 1.8),
-        cocoonCount: 5
+        center: new THREE.Vector3(-6.0, 4.15, -3.5),
+        radius: new THREE.Vector3(2.2, 1.55, 1.9),
+        cocoonCount: 6
       },
       {
         // Secondary Tree Snag Tangle
-        center: new THREE.Vector3(-9.7, 3.1, 2.3),
-        radius: new THREE.Vector3(1.8, 1.3, 1.6),
-        cocoonCount: 4
+        center: new THREE.Vector3(-9.7, 3.15, 2.3),
+        radius: new THREE.Vector3(1.9, 1.4, 1.7),
+        cocoonCount: 5
       }
     ],
     portalSheet: [
       {
-        // Hero Mygalomorph Sheet-and-Portal Membrane over Rock Ledge (Photo 4!)
-        center: new THREE.Vector3(-3.3, terrainHeight(-3.3, 7.0) + 1.46, 7.0),
-        normal: new THREE.Vector3(0.18, 0.84, 0.51).normalize(),
-        size: new THREE.Vector2(3.3, 2.5),
+        // Hero Sweeping Mygalomorph Sheet-and-Portal Canopy over Rock Outcrop (Ref 4!)
+        center: new THREE.Vector3(-3.3, terrainHeight(-3.3, 7.0) + 1.58, 7.0),
+        normal: new THREE.Vector3(0.20, 0.72, 0.66).normalize(),
+        peakOffset: new THREE.Vector3(-1.35, 1.55, -1.65),
+        size: new THREE.Vector2(4.2, 3.4),
         portals: [
-          { u: -0.26, v: 0.12, rx: 0.22, ry: 0.17, depth: 0.95 },
-          { u: 0.28, v: -0.14, rx: 0.17, ry: 0.13, depth: 0.78 }
+          { u: -0.38, v: 0.20, rx: 0.17, ry: 0.12, depth: 0.95 },
+          { u: 0.34, v: 0.06, rx: 0.16, ry: 0.11, depth: 0.85 },
+          { u: -0.06, v: -0.34, rx: 0.14, ry: 0.10, depth: 0.72 },
+          { u: 0.14, v: 0.44, rx: 0.12, ry: 0.09, depth: 0.65 }
         ]
       },
       {
         // Secondary Sheet-and-Portal over Tree Buttress Roots & Rock
-        center: new THREE.Vector3(7.55, terrainHeight(7.55, 1.65) + 0.92, 1.65),
-        normal: new THREE.Vector3(-0.35, 0.80, 0.48).normalize(),
-        size: new THREE.Vector2(2.7, 2.1),
+        center: new THREE.Vector3(7.55, terrainHeight(7.55, 1.65) + 1.02, 1.65),
+        normal: new THREE.Vector3(-0.35, 0.76, 0.54).normalize(),
+        peakOffset: new THREE.Vector3(0.85, 1.25, -0.95),
+        size: new THREE.Vector2(3.1, 2.5),
         portals: [
-          { u: -0.08, v: 0.06, rx: 0.20, ry: 0.15, depth: 0.82 }
+          { u: -0.10, v: 0.06, rx: 0.20, ry: 0.15, depth: 0.85 },
+          { u: 0.24, v: -0.18, rx: 0.14, ry: 0.11, depth: 0.70 }
         ]
       }
     ],
     orbWebs: [
       {
-        // Classic Orb Web spanning cave entrance arch
         center: new THREE.Vector3(0.4, 3.0, -3.0),
         normal: new THREE.Vector3(0.28, 0.08, 0.95).normalize(),
-        radius: 1.75
+        radius: 1.85
       },
       {
-        // Orb Web suspended between tree branches & rock
         center: new THREE.Vector3(6.2, 2.55, 2.65),
         normal: new THREE.Vector3(-0.42, 0.12, 0.90).normalize(),
-        radius: 1.45
+        radius: 1.55
       }
+    ],
+    // Territory-wide interconnecting silk bridges, gussets & canopy curtains linking cave <-> rocks <-> trees
+    bridges: [
+      { a: new THREE.Vector3(-8.4, 3.8, 1.8), b: new THREE.Vector3(-5.8, 3.2, -2.8), sag: 0.65, width: 1.1 },
+      { a: new THREE.Vector3(-5.5, 2.5, 4.6), b: new THREE.Vector3(-3.8, 2.4, 6.2), sag: 0.45, width: 0.9 },
+      { a: new THREE.Vector3(-1.4, 2.6, 5.4), b: new THREE.Vector3(2.8, 2.0, 5.6), sag: 0.55, width: 1.0 },
+      { a: new THREE.Vector3(4.8, 2.4, 4.8), b: new THREE.Vector3(7.4, 2.8, 1.4), sag: 0.50, width: 1.1 },
+      { a: new THREE.Vector3(5.6, 4.5, -0.8), b: new THREE.Vector3(1.8, 4.8, -5.2), sag: 0.85, width: 1.3 },
+      { a: new THREE.Vector3(-6.2, 4.6, -4.4), b: new THREE.Vector3(0.4, 3.9, -3.2), sag: 0.70, width: 1.0 }
     ]
   };
 

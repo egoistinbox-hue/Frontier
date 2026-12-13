@@ -74,23 +74,23 @@ export const CAMERA_VIEWS = {
   },
   funnel: {
     label: '1 · Funnel Retreat',
-    pos: new THREE.Vector3(2.35, 2.35, 9.75),
-    target: new THREE.Vector3(3.45, 1.38, 6.15)
+    pos: new THREE.Vector3(2.85, 2.08, 8.95),
+    target: new THREE.Vector3(3.48, 1.35, 6.08)
   },
   cobweb: {
     label: '2 · Cobweb & Cocoons',
-    pos: new THREE.Vector3(3.2, 3.8, 4.9),
-    target: new THREE.Vector3(7.1, 3.4, 0.35)
+    pos: new THREE.Vector3(4.0, 3.65, 4.15),
+    target: new THREE.Vector3(7.1, 3.45, 0.35)
   },
   cave_drape: {
     label: '3 · Cave Drapes & Sacs',
-    pos: new THREE.Vector3(-1.4, 2.5, -0.2),
-    target: new THREE.Vector3(-4.2, 4.0, -7.2)
+    pos: new THREE.Vector3(-1.2, 2.35, -0.35),
+    target: new THREE.Vector3(-4.2, 3.9, -7.1)
   },
   portal: {
     label: '4 · Sheet & Portals',
-    pos: new THREE.Vector3(-2.1, 3.35, 10.6),
-    target: new THREE.Vector3(-3.3, 1.78, 7.0)
+    pos: new THREE.Vector3(-1.55, 3.35, 10.6),
+    target: new THREE.Vector3(-3.45, 2.15, 6.65)
   },
   orb: {
     label: '5 · Orb & Bridge Web',

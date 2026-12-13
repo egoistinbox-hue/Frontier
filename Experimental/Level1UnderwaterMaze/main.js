@@ -1,8 +1,8 @@
 import * as THREE from '../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { RockShowcaseWorld } from './src/RockShowcaseWorld.js?v=25';
+import { RockShowcaseWorld } from './src/RockShowcaseWorld.js?v=26';
 import { createShowcaseController } from './src/ShowcaseController.js?v=25';
 import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=24';
-import { UNDERWATER_GEOLOGY_VARIANTS } from './src/UnderwaterGeologyCatalog.js?v=24';
+import { UNDERWATER_GEOLOGY_VARIANTS } from './src/UnderwaterGeologyCatalog.js?v=26';
 
 const StatusOverlayEl = document.getElementById('status-overlay');
 const StatusTitleEl = document.getElementById('status-title');

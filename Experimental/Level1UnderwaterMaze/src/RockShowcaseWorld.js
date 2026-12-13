@@ -5,7 +5,7 @@ import {
   getGeologyVariant,
   loadPrebakedGeologyGeometry,
   bakeGeologyExhibitGeometry
-} from './UnderwaterGeologyCatalog.js?v=24';
+} from './UnderwaterGeologyCatalog.js?v=26';
 import {
   createSubseaRockMaterial,
   createSubseaSeabedMaterial,

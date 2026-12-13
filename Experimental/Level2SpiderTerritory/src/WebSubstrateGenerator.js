@@ -336,10 +336,15 @@ export function buildSpiderTerritorySubstrate(seed = 1337, material) {
     { pos: [5.4, 1.1, 4.6], r: [2.3, 1.9, 2.1], damp: false },
     { pos: [4.2, 0.5, 7.6], r: [2.2, 1.4, 1.9], damp: false },
     { pos: [7.6, 0.8, 6.8], r: [2.0, 1.6, 2.2], damp: false },
-    { pos: [-2.6, 0.5, 6.2], r: [2.1, 1.4, 1.8], damp: false },
+    { pos: [-2.6, 0.5, 6.2], r: [2.2, 1.5, 1.9], damp: false },
     { pos: [-5.4, 0.9, 4.8], r: [2.4, 1.8, 2.1], damp: false },
-    { pos: [-3.9, 0.4, 8.6], r: [1.9, 1.2, 1.8], damp: false },
-    { pos: [0.2, 0.3, 9.2], r: [1.6, 1.0, 1.5], damp: false }
+    // Tall craggy rock spire behind Portal Sheet (real physical anchor for Photo 4 upper canopy!)
+    { pos: [-4.6, 2.3, 5.1], r: [1.7, 2.7, 1.5], damp: false },
+    { pos: [-1.4, 1.2, 5.4], r: [1.8, 1.8, 1.6], damp: false },
+    { pos: [-3.9, 0.4, 8.6], r: [2.1, 1.3, 1.9], damp: false },
+    { pos: [0.2, 0.3, 9.2], r: [1.6, 1.0, 1.5], damp: false },
+    // Cave-mouth right rock pillar (anchors Cave Drapes & Orb Webs!)
+    { pos: [2.9, 1.8, -3.2], r: [1.6, 3.4, 1.7], damp: true }
   ];
 
   rockDefs.forEach((rk, idx) => {
@@ -578,24 +583,24 @@ export function buildSpiderTerritorySubstrate(seed = 1337, material) {
     ],
     portalSheet: [
       {
-        // Hero Sweeping Mygalomorph Sheet-and-Portal Canopy over Rock Outcrop (Ref 4!)
-        center: new THREE.Vector3(-3.3, terrainHeight(-3.3, 7.0) + 1.58, 7.0),
+        // Hero Sweeping Mygalomorph Sheet-and-Portal Canopy draped between Rock Spire & Boulders (Ref 4!)
+        center: new THREE.Vector3(-3.35, terrainHeight(-3.35, 6.75) + 1.48, 6.75),
         normal: new THREE.Vector3(0.20, 0.72, 0.66).normalize(),
-        peakOffset: new THREE.Vector3(-1.35, 1.55, -1.65),
-        size: new THREE.Vector2(4.2, 3.4),
+        peakOffset: new THREE.Vector3(-1.25, 1.45, -1.55),
+        size: new THREE.Vector2(3.75, 3.05),
         portals: [
-          { u: -0.38, v: 0.20, rx: 0.17, ry: 0.12, depth: 0.95 },
+          { u: -0.36, v: 0.18, rx: 0.17, ry: 0.12, depth: 0.95 },
           { u: 0.34, v: 0.06, rx: 0.16, ry: 0.11, depth: 0.85 },
-          { u: -0.06, v: -0.34, rx: 0.14, ry: 0.10, depth: 0.72 },
-          { u: 0.14, v: 0.44, rx: 0.12, ry: 0.09, depth: 0.65 }
+          { u: -0.06, v: -0.32, rx: 0.14, ry: 0.10, depth: 0.72 },
+          { u: 0.14, v: 0.42, rx: 0.12, ry: 0.09, depth: 0.65 }
         ]
       },
       {
         // Secondary Sheet-and-Portal over Tree Buttress Roots & Rock
-        center: new THREE.Vector3(7.55, terrainHeight(7.55, 1.65) + 1.02, 1.65),
+        center: new THREE.Vector3(7.65, terrainHeight(7.65, 1.55) + 0.98, 1.55),
         normal: new THREE.Vector3(-0.35, 0.76, 0.54).normalize(),
-        peakOffset: new THREE.Vector3(0.85, 1.25, -0.95),
-        size: new THREE.Vector2(3.1, 2.5),
+        peakOffset: new THREE.Vector3(0.95, 1.25, -1.05),
+        size: new THREE.Vector2(2.85, 2.35),
         portals: [
           { u: -0.10, v: 0.06, rx: 0.20, ry: 0.15, depth: 0.85 },
           { u: 0.24, v: -0.18, rx: 0.14, ry: 0.11, depth: 0.70 }
@@ -604,14 +609,14 @@ export function buildSpiderTerritorySubstrate(seed = 1337, material) {
     ],
     orbWebs: [
       {
-        center: new THREE.Vector3(0.4, 3.0, -3.0),
+        center: new THREE.Vector3(0.15, 2.75, -4.65),
         normal: new THREE.Vector3(0.28, 0.08, 0.95).normalize(),
-        radius: 1.85
+        radius: 1.95
       },
       {
-        center: new THREE.Vector3(6.2, 2.55, 2.65),
+        center: new THREE.Vector3(6.65, 2.35, 2.45),
         normal: new THREE.Vector3(-0.42, 0.12, 0.90).normalize(),
-        radius: 1.55
+        radius: 1.65
       }
     ],
     // Territory-wide interconnecting silk bridges, gussets & canopy curtains linking cave <-> rocks <-> trees

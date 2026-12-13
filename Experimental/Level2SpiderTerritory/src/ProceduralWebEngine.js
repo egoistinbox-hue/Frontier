@@ -391,6 +391,33 @@ export function generateProceduralWebs({
     return null;
   };
 
+  // Multi-direction surface snapper: finds the closest real rock, bark, cave wall, or ground surface
+  const snapDirs = [
+    new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -1, 0),
+    new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0),
+    new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1),
+    new THREE.Vector3(1, 1, 1).normalize(), new THREE.Vector3(-1, 1, 1).normalize(),
+    new THREE.Vector3(1, 1, -1).normalize(), new THREE.Vector3(-1, 1, -1).normalize(),
+    new THREE.Vector3(1, -1, 1).normalize(), new THREE.Vector3(-1, -1, 1).normalize(),
+    new THREE.Vector3(1, -1, -1).normalize(), new THREE.Vector3(-1, -1, -1).normalize()
+  ];
+  const snapToSurface = (pt, maxDist = 4.0) => {
+    let best = null;
+    let bestD = maxDist;
+    for (let i = 0; i < snapDirs.length; i++) {
+      const hit = rayAccel.raycast(pt, snapDirs[i], bestD);
+      if (hit) {
+        const d = pt.distanceTo(hit);
+        if (d < bestD) {
+          bestD = d;
+          best = hit;
+        }
+      }
+    }
+    if (best) anchorHits++;
+    return best;
+  };
+
   const strands = new StrandCollector();
   const sacs = new SacCollector();
 
@@ -419,11 +446,13 @@ export function generateProceduralWebs({
           .normalize();
         const origin = fSpec.mouth.clone().addScaledVector(fwd, 0.35);
         const hit = raycastSurface(origin, rayDir, rLen * 1.45);
-        const fallback = origin.clone().addScaledVector(rayDir, rLen);
-        const anchor = hit && hit.distanceTo(origin) < rLen * 1.35 ? hit : fallback;
-        const spokeMod = 0.80 + 0.20 * Math.pow(Math.abs(Math.cos(theta * 5.0 + fi)), 0.7);
-        anchor.lerp(origin, 1.0 - spokeMod);
-        anchor.y += 0.03;
+        let anchor = hit && hit.distanceTo(origin) < rLen * 1.35 ? hit : null;
+        if (!anchor) {
+          const probe = origin.clone().addScaledVector(rayDir, rLen * 0.85);
+          const downHit = raycastSurface(probe.clone().add(new THREE.Vector3(0, 1.8, 0)), new THREE.Vector3(0, -1, 0), 4.5);
+          anchor = downHit || snapToSurface(probe, 3.0) || origin.clone();
+        }
+        anchor.y += 0.02;
         rimAnchors.push(anchor);
       }
 
@@ -497,11 +526,11 @@ export function generateProceduralWebs({
         const th1 = th0 + spanAng;
         const layer = rng() * 0.09;
         const p0 = evalFunnelPt(u0, th0, layer);
-        const p1 = evalFunnelPt(u1, th1, layer + rng() * 0.04);
-        const pMid = evalFunnelPt((u0 + u1) * 0.5, (th0 + th1) * 0.5, layer + 0.02);
-        const elevated = rng() < 0.22 ? 0.12 + rng() * 0.42 : 0.01;
-        p0.y += elevated * rng();
-        p1.y += elevated;
+        const p1 = evalFunnelPt(u1, th1, layer + rng() * 0.03);
+        const pMid = evalFunnelPt((u0 + u1) * 0.5, (th0 + th1) * 0.5, layer + 0.015);
+        const microLift = (1.0 - Math.max(u0, u1)) * 0.06 * rng();
+        p0.y += microLift;
+        p1.y += microLift;
         strands.addPolyline([p0, pMid, p1], 0.08 + rng() * 0.08, wSeed + k * 0.05);
       }
 
@@ -518,46 +547,45 @@ export function generateProceduralWebs({
   }
 
   // =========================================================================
-  // 2. DENSE TANGLED COBWEB NEST & SILK-WRAPPED COCOONS (Ref 2: pure 3D fibers!)
+  // 2. DENSE TANGLED COBWEB NEST & SILK-WRAPPED COCOONS (Ref 2: 100% real solid anchors!)
   // =========================================================================
   if (enabledTypes.cobweb) {
     zones.cobwebNest.forEach((cSpec, ci) => {
       const wSeed = 11.4 + ci * 3.1;
       const anchors = [];
+      const maxSpan = Math.max(cSpec.radius.x, cSpec.radius.y, cSpec.radius.z) * 2.25;
 
-      for (let i = 0; i < 48; i++) {
-        const phi = Math.acos(1 - 2 * ((i + 0.5) / 48));
+      for (let i = 0; i < 96; i++) {
+        const phi = Math.acos(1 - 2 * ((i + 0.5) / 96));
         const theta = Math.PI * (1 + Math.sqrt(5)) * i;
         const dir = new THREE.Vector3(
           Math.sin(phi) * Math.cos(theta),
-          Math.cos(phi) * 0.78,
+          Math.cos(phi) * 0.85,
           Math.sin(phi) * Math.sin(theta)
         ).normalize();
-        const hit = raycastSurface(cSpec.center, dir, 4.6);
-        if (hit && hit.distanceTo(cSpec.center) > 0.55) anchors.push(hit);
+        const hit = raycastSurface(cSpec.center, dir, maxSpan);
+        if (hit && hit.distanceTo(cSpec.center) > 0.40) anchors.push(hit);
       }
 
-      while (anchors.length < 18) {
-        const a = rng() * Math.PI * 2;
-        anchors.push(new THREE.Vector3(
-          cSpec.center.x + Math.cos(a) * cSpec.radius.x * (0.85 + rng() * 0.45),
-          cSpec.center.y + (rng() - 0.35) * cSpec.radius.y * 1.4,
-          cSpec.center.z + Math.sin(a) * cSpec.radius.z * (0.85 + rng() * 0.45)
-        ));
-      }
+      if (anchors.length < 4) return;
 
-      // Generate dense 3D node cloud inside branch fork / cave ceiling
+      // Convex-hull-bounded 3D node cloud strictly inside real rock/branch/ceiling anchors!
       const nodeCount = Math.round(360 * density);
       const nodes = [];
       for (let i = 0; i < nodeCount; i++) {
-        const rPow = Math.pow(rng(), 0.82);
-        const th = rng() * Math.PI * 2;
-        const ph = (rng() - 0.46) * Math.PI * 0.88;
-        nodes.push(new THREE.Vector3(
-          cSpec.center.x + Math.cos(th) * Math.cos(ph) * cSpec.radius.x * rPow,
-          cSpec.center.y + Math.sin(ph) * cSpec.radius.y * rPow - 0.22 * sagScale * (1 - rPow),
-          cSpec.center.z + Math.sin(th) * Math.cos(ph) * cSpec.radius.z * rPow
-        ));
+        const a0 = anchors[Math.floor(rng() * anchors.length)];
+        const a1 = anchors[Math.floor(rng() * anchors.length)];
+        const a2 = anchors[Math.floor(rng() * anchors.length)];
+        const w0 = 0.15 + rng();
+        const w1 = 0.15 + rng();
+        const w2 = 0.15 + rng();
+        const wSum = w0 + w1 + w2;
+        const pt = new THREE.Vector3(
+          (a0.x * w0 + a1.x * w1 + a2.x * w2) / wSum,
+          (a0.y * w0 + a1.y * w1 + a2.y * w2) / wSum - 0.12 * sagScale,
+          (a0.z * w0 + a1.z * w1 + a2.z * w2) / wSum
+        );
+        nodes.push(pt);
       }
 
       // A. Braided structural anchor cables + parabolic corner gussets
@@ -645,12 +673,16 @@ export function generateProceduralWebs({
   }
 
   // =========================================================================
-  // 3. INTERCONNECTED CAVE ARCHES, PARABOLIC GUSSETS & EGG SACS (Ref 3: pure 3D threads!)
+  // 3. INTERCONNECTED CAVE ARCHES, PARABOLIC GUSSETS & EGG SACS (Ref 3: 100% real solid anchors!)
   // =========================================================================
   if (enabledTypes.drape) {
     zones.cave.drapeAnchors.forEach((dSpec, di) => {
       const wSeed = 23.7 + di * 4.3;
-      const spanVec = new THREE.Vector3().subVectors(dSpec.b, dSpec.a);
+      const anchorA = snapToSurface(dSpec.a, 4.2);
+      const anchorB = snapToSurface(dSpec.b, 4.2);
+      if (!anchorA || !anchorB) return;
+
+      const spanVec = new THREE.Vector3().subVectors(anchorB, anchorA);
       const perp = new THREE.Vector3(-spanVec.z, 0, spanVec.x).normalize();
 
       const arches = dSpec.arches || 3;
@@ -669,14 +701,14 @@ export function generateProceduralWebs({
       }
 
       const peaks = peakUs.map((u, idx) => {
-        const base = new THREE.Vector3().lerpVectors(dSpec.a, dSpec.b, u);
-        if (idx > 0 && idx < peakUs.length - 1) {
-          base.y += (rng() - 0.35) * 0.65;
-          base.addScaledVector(perp, (rng() - 0.5) * 0.75);
-        }
-        const hit = raycastSurface(base.clone().add(new THREE.Vector3(0, -0.4, 0)), new THREE.Vector3(0, 1, 0), 1.8);
-        if (hit && hit.y - base.y < 1.35) base.y = THREE.MathUtils.lerp(base.y, hit.y, 0.78);
-        return base;
+        if (idx === 0) return anchorA.clone();
+        if (idx === peakUs.length - 1) return anchorB.clone();
+        const base = new THREE.Vector3().lerpVectors(anchorA, anchorB, u);
+        base.y += (rng() - 0.3) * 0.55;
+        base.addScaledVector(perp, (rng() - 0.5) * 0.65);
+        const upHit = raycastSurface(base.clone().add(new THREE.Vector3(0, -0.45, 0)), new THREE.Vector3(0, 1, 0), 3.6);
+        const snapped = upHit || snapToSurface(base, 3.2);
+        return snapped || base;
       });
 
       const cols = 48;
@@ -696,7 +728,12 @@ export function generateProceduralWebs({
         const archFactor = 0.55 + 0.55 * Math.sin(u * Math.PI);
         const drop = dSpec.depth * archFactor * (0.78 + 0.25 * Math.cos(u * 6.5 + di));
         const sagY = Math.sin(u * Math.PI) * dSpec.sag * sagScale;
-        const hem = top.clone().add(new THREE.Vector3(0, -drop - sagY, 0)).addScaledVector(perp, Math.sin(u * 3.4 + di) * 0.26);
+        const hem = top.clone().add(new THREE.Vector3(0, -drop - sagY, 0)).addScaledVector(perp, Math.sin(u * 3.4 + di) * 0.24);
+        // Pin outer left/right corners of the curtain cleanly onto cave rock/floor!
+        if (c === 0 || c === cols - 1) {
+          const cornerSnap = snapToSurface(hem, 3.6);
+          if (cornerSnap) hem.copy(cornerSnap);
+        }
         hemPts.push(hem);
       }
 
@@ -747,41 +784,41 @@ export function generateProceduralWebs({
     // Glowing dimpled egg-sac clusters suspended inside a real woven 3D silk cradle (Ref 3!)
     zones.cave.eggSacPositions.forEach((ePos, ei) => {
       const wSeed = 41.2 + ei * 1.7;
-      const ceilingHit = raycastSurface(ePos, new THREE.Vector3(0, 1, 0), 4.5);
-      const top = ceilingHit || ePos.clone().add(new THREE.Vector3(0, 1.5, 0));
+      const ceilingHit = raycastSurface(ePos, new THREE.Vector3(0, 1, 0), 5.5) || snapToSurface(ePos, 4.2);
+      if (!ceilingHit) return;
       const sacRadii = new THREE.Vector3(0.14 + (ei % 2) * 0.04, 0.19 + (ei % 3) * 0.03, 0.14);
       sacs.addSac(ePos, sacRadii, 1.0, wSeed, rng, true);
-      strands.addBraidedCable(top, ePos.clone().add(new THREE.Vector3(0, 0.14, 0)), 0.03, 0.28, wSeed);
+      strands.addBraidedCable(ceilingHit, ePos.clone().add(new THREE.Vector3(0, 0.14, 0)), 0.03, 0.28, wSeed);
       const neighbor = zones.cave.eggSacPositions[(ei + 1) % zones.cave.eggSacPositions.length];
       strands.addCatenary(ePos, neighbor, 0.06 * sagScale, 5, 0.14, wSeed + 0.4);
-      strands.addGussetFan(top, ePos, neighbor, 0.05 * sagScale, 6, 0.09, wSeed + 0.7);
+      strands.addGussetFan(ceilingHit, ePos, neighbor, 0.05 * sagScale, 6, 0.09, wSeed + 0.7);
     });
   }
 
   // =========================================================================
-  // 4. MYGALOMORPH SHEET-AND-PORTAL CANOPY (Ref 4: 100% real interwoven 3D threads!)
+  // 4. MYGALOMORPH SHEET-AND-PORTAL CANOPY (Ref 4: 100% real surface-anchored 3D canopy!)
   // =========================================================================
   if (enabledTypes.portal) {
     zones.portalSheet.forEach((pSpec, pi) => {
       const wSeed = 61.5 + pi * 5.2;
       const { fwd: nrm, right, up } = makeBasis(pSpec.normal);
 
-      // Raycast 48 perimeter rock/peak anchors
+      // Raycast 48 perimeter rock/spire/ground anchors cleanly outward on the boulder surface!
       const perimCount = 48;
       const perimHits = [];
       for (let c = 0; c < perimCount; c++) {
         const ang = (c / perimCount) * Math.PI * 2;
         const scallop = 0.84 + 0.16 * Math.pow(Math.abs(Math.cos(ang * 4.0 + pi)), 0.72);
         const edgePt = pSpec.center.clone()
-          .addScaledVector(right, Math.cos(ang) * pSpec.size.x * 0.52 * scallop)
-          .addScaledVector(up, Math.sin(ang) * pSpec.size.y * 0.52 * scallop);
+          .addScaledVector(right, Math.cos(ang) * pSpec.size.x * 0.50 * scallop)
+          .addScaledVector(up, Math.sin(ang) * pSpec.size.y * 0.50 * scallop);
         if (Math.sin(ang) > 0.25 && pSpec.peakOffset) {
-          edgePt.addScaledVector(pSpec.peakOffset, Math.pow(Math.sin(ang), 1.4) * 0.85);
-          perimHits.push(edgePt);
-        } else {
-          const hit = raycastSurface(edgePt.clone().addScaledVector(nrm, 0.75), nrm.clone().negate(), 2.6);
-          perimHits.push(hit ? hit.addScaledVector(nrm, 0.05) : edgePt.clone().addScaledVector(nrm, -0.35));
+          edgePt.addScaledVector(pSpec.peakOffset, Math.pow(Math.sin(ang), 1.4) * 0.72);
         }
+        const backHit = raycastSurface(edgePt.clone().addScaledVector(nrm, 1.35), nrm.clone().negate(), 3.6);
+        const downHit = backHit || raycastSurface(edgePt.clone().add(new THREE.Vector3(0, 1.8, 0)), new THREE.Vector3(0, -1, 0), 4.8);
+        const snapped = downHit || snapToSurface(edgePt, 4.0);
+        perimHits.push(snapped ? snapped.addScaledVector(nrm, 0.04) : edgePt);
       }
 
       // Evaluates the 3D tented canopy height & smoothly deflects points around oval portals!
@@ -891,17 +928,20 @@ export function generateProceduralWebs({
         }
       });
 
-      // D. Rear high peak spire cables & fanning tent guy-lines
-      const peakWorld = pSpec.center.clone().add(pSpec.peakOffset || new THREE.Vector3(0, 1.2, -1.0));
-      for (let c = 0; c < perimCount; c += 2) {
-        if (c % 4 === 0) strands.addBraidedCable(peakWorld, perimHits[c], 0.06 * sagScale, 0.26, wSeed + c * 0.7);
+      // D. Rear high peak spire cables & fanning tent guy-lines — snapped onto real rock/snag spire!
+      const peakApprox = pSpec.center.clone().add(pSpec.peakOffset || new THREE.Vector3(0, 1.2, -1.0));
+      const peakWorld = snapToSurface(peakApprox, 4.2);
+      if (peakWorld) {
+        for (let c = 0; c < perimCount; c += 2) {
+          if (c % 4 === 0) strands.addBraidedCable(peakWorld, perimHits[c], 0.06 * sagScale, 0.26, wSeed + c * 0.7);
+        }
+        strands.addGussetFan(peakWorld, perimHits[6], perimHits[18], 0.10 * sagScale, 16, 0.12, wSeed + 4.4);
       }
-      strands.addGussetFan(peakWorld, perimHits[6], perimHits[18], 0.10 * sagScale, 16, 0.12, wSeed + 4.4);
     });
   }
 
   // =========================================================================
-  // 5. CLASSIC ORB & BRIDGE WEBS (Cave Mouth & Tree Branch Forks)
+  // 5. CLASSIC ORB & BRIDGE WEBS (100% real rock/branch/stalactite polygon frames!)
   // =========================================================================
   if (enabledTypes.orb) {
     zones.orbWebs.forEach((oSpec, oi) => {
@@ -910,35 +950,44 @@ export function generateProceduralWebs({
       const radialCount = 26;
       const frameAnchors = [];
 
-      const frameCount = 7;
-      for (let i = 0; i < frameCount; i++) {
-        const a = (i / frameCount) * Math.PI * 2 + 0.25;
+      // Cast 16 rays in the orb plane and keep ONLY real rock/branch/cave hits (zero mid-air corners!)
+      const probeCount = 16;
+      for (let i = 0; i < probeCount; i++) {
+        const a = (i / probeCount) * Math.PI * 2 + 0.15;
         const dir = new THREE.Vector3().addScaledVector(right, Math.cos(a)).addScaledVector(up, Math.sin(a)).normalize();
-        const hit = raycastSurface(oSpec.center, dir, oSpec.radius * 1.9);
-        frameAnchors.push(hit || oSpec.center.clone().addScaledVector(dir, oSpec.radius * 1.35));
+        const hit = raycastSurface(oSpec.center, dir, oSpec.radius * 1.85);
+        if (hit && hit.distanceTo(oSpec.center) > 0.45) {
+          frameAnchors.push({ a, pt: hit });
+        }
       }
 
-      for (let i = 0; i < frameCount; i++) {
-        const a = frameAnchors[i];
-        const b = frameAnchors[(i + 1) % frameCount];
-        strands.addBraidedCable(a, b, 0.07 * sagScale, 0.34, wSeed + i * 0.2);
-        const aIn = a.clone().lerp(oSpec.center, 0.18);
-        const bIn = b.clone().lerp(oSpec.center, 0.18);
-        strands.addGussetFan(a, aIn, bIn, 0.03 * sagScale, 6, 0.10, wSeed + i * 0.5);
+      if (frameAnchors.length < 4) return;
+
+      const hub = new THREE.Vector3();
+      frameAnchors.forEach((fa) => hub.add(fa.pt));
+      hub.divideScalar(frameAnchors.length).addScaledVector(up, -0.06 * sagScale);
+
+      const fLen = frameAnchors.length;
+      for (let i = 0; i < fLen; i++) {
+        const a = frameAnchors[i].pt;
+        const b = frameAnchors[(i + 1) % fLen].pt;
+        strands.addBraidedCable(a, b, 0.05 * sagScale, 0.34, wSeed + i * 0.2);
+        const aIn = a.clone().lerp(hub, 0.16);
+        const bIn = b.clone().lerp(hub, 0.16);
+        strands.addGussetFan(a, aIn, bIn, 0.03 * sagScale, 5, 0.10, wSeed + i * 0.5);
       }
 
-      const hub = oSpec.center.clone().addScaledVector(up, -0.08 * sagScale);
+      // Every spoke radiates from hub straight to the real polygon frame (zero dangling ends!)
       const spokeEnds = [];
       for (let r = 0; r < radialCount; r++) {
-        const a = (r / radialCount) * Math.PI * 2;
-        const dir = new THREE.Vector3().addScaledVector(right, Math.cos(a)).addScaledVector(up, Math.sin(a)).normalize();
-        const endPt = oSpec.center.clone().addScaledVector(dir, oSpec.radius * (0.92 + 0.14 * Math.sin(a * 3)));
+        const t = (r / radialCount) * fLen;
+        const i0 = Math.floor(t) % fLen;
+        const i1 = (i0 + 1) % fLen;
+        const frac = t - Math.floor(t);
+        const framePt = new THREE.Vector3().lerpVectors(frameAnchors[i0].pt, frameAnchors[i1].pt, frac);
+        const endPt = new THREE.Vector3().lerpVectors(hub, framePt, 0.88);
         spokeEnds.push(endPt);
-        strands.addCatenary(hub, endPt, 0.015 * sagScale, 5, 0.18, wSeed + r * 0.1);
-        if (r % 3 === 0) {
-          const fa = frameAnchors[Math.floor((r / radialCount) * frameCount) % frameCount];
-          strands.addCatenary(endPt, fa, 0.02 * sagScale, 3, 0.20, wSeed + r * 0.15);
-        }
+        strands.addCatenary(hub, framePt, 0.015 * sagScale, 5, 0.18, wSeed + r * 0.1);
       }
 
       const spiralTurns = Math.round(16 * density);
@@ -948,8 +997,8 @@ export function generateProceduralWebs({
         const rIdx1 = (s + 1) % radialCount;
         const t0 = s / totalSteps;
         const t1 = (s + 1) / totalSteps;
-        const p0 = new THREE.Vector3().lerpVectors(hub, spokeEnds[rIdx0], 0.12 + t0 * 0.84);
-        const p1 = new THREE.Vector3().lerpVectors(hub, spokeEnds[rIdx1], 0.12 + t1 * 0.84);
+        const p0 = new THREE.Vector3().lerpVectors(hub, spokeEnds[rIdx0], 0.12 + t0 * 0.86);
+        const p1 = new THREE.Vector3().lerpVectors(hub, spokeEnds[rIdx1], 0.12 + t1 * 0.86);
         const baySag = p0.distanceTo(p1) * 0.13 * sagScale;
         strands.addCatenary(p0, p1, baySag, 2, 0.10, wSeed + s * 0.01);
       }
@@ -957,30 +1006,43 @@ export function generateProceduralWebs({
   }
 
   // =========================================================================
-  // 6. TERRITORY-WIDE INTERCONNECTING BRIDGES & GUSSETS (pure 3D threads!)
+  // 6. TERRITORY-WIDE INTERCONNECTING BRIDGES & GUSSETS (100% real solid surface endpoints!)
   // =========================================================================
   if (zones.bridges) {
     zones.bridges.forEach((bSpec, bi) => {
       const bSeed = 104.5 + bi * 3.7;
-      const hitA = raycastSurface(bSpec.a, bSpec.a.clone().sub(bSpec.b), 2.8) || bSpec.a;
-      const hitB = raycastSurface(bSpec.b, bSpec.b.clone().sub(bSpec.a), 2.8) || bSpec.b;
+      const hitA = snapToSurface(bSpec.a, 4.2);
+      const hitB = snapToSurface(bSpec.b, 4.2);
+      if (!hitA || !hitB || hitA.distanceTo(hitB) < 0.8) return;
 
       const span = new THREE.Vector3().subVectors(hitB, hitA);
       const perp = new THREE.Vector3(-span.z, 0.15, span.x).normalize();
 
       strands.addBraidedCable(hitA, hitB, bSpec.sag * sagScale, 0.42, bSeed);
       const off = perp.clone().multiplyScalar(bSpec.width * 0.45);
-      strands.addCatenary(hitA.clone().add(off), hitB.clone().add(off), (bSpec.sag + 0.18) * sagScale, 8, 0.22, bSeed + 0.3);
-      strands.addCatenary(hitA.clone().sub(off), hitB.clone().sub(off), (bSpec.sag + 0.14) * sagScale, 8, 0.20, bSeed + 0.6);
+      const hitAPlus = snapToSurface(hitA.clone().add(off), 2.4) || hitA;
+      const hitBPlus = snapToSurface(hitB.clone().add(off), 2.4) || hitB;
+      const hitAMinus = snapToSurface(hitA.clone().sub(off), 2.4) || hitA;
+      const hitBMinus = snapToSurface(hitB.clone().sub(off), 2.4) || hitB;
+      strands.addCatenary(hitAPlus, hitBPlus, (bSpec.sag + 0.18) * sagScale, 8, 0.22, bSeed + 0.3);
+      strands.addCatenary(hitAMinus, hitBMinus, (bSpec.sag + 0.14) * sagScale, 8, 0.20, bSeed + 0.6);
 
-      // Woven bridge longitudinal & crisscrossing weft threads
+      // Woven bridge longitudinal & crisscrossing weft threads spanning between real anchored rails
       const bridgeWeft = Math.round(65 * density);
       for (let k = 0; k < bridgeWeft; k++) {
         const t0 = rng();
         const t1 = THREE.MathUtils.clamp(t0 + (rng() - 0.5) * 0.42, 0, 1);
-        const p0 = new THREE.Vector3().lerpVectors(hitA, hitB, t0).addScaledVector(perp, (rng() - 0.5) * bSpec.width);
+        const p0 = new THREE.Vector3().lerpVectors(
+          new THREE.Vector3().lerpVectors(hitAPlus, hitAMinus, rng()),
+          new THREE.Vector3().lerpVectors(hitBPlus, hitBMinus, rng()),
+          t0
+        );
         p0.y -= Math.sin(t0 * Math.PI) * bSpec.sag * sagScale;
-        const p1 = new THREE.Vector3().lerpVectors(hitA, hitB, t1).addScaledVector(perp, (rng() - 0.5) * bSpec.width);
+        const p1 = new THREE.Vector3().lerpVectors(
+          new THREE.Vector3().lerpVectors(hitAPlus, hitAMinus, rng()),
+          new THREE.Vector3().lerpVectors(hitBPlus, hitBMinus, rng()),
+          t1
+        );
         p1.y -= Math.sin(t1 * Math.PI) * bSpec.sag * sagScale;
         strands.addCatenary(p0, p1, 0.08 * sagScale, 4, 0.10, bSeed + k * 0.2);
 

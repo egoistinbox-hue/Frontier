@@ -93,8 +93,8 @@ export const CAMERA_VIEWS = {
   },
   orb: {
     label: '5 · Orb & Bridge Web',
-    pos: new THREE.Vector3(2.1, 3.3, 1.4),
-    target: new THREE.Vector3(0.4, 3.0, -3.0)
+    pos: new THREE.Vector3(4.35, 2.68, 5.05),
+    target: new THREE.Vector3(6.65, 2.25, 2.45)
   }
 };
 

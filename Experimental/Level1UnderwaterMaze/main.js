@@ -1,9 +1,7 @@
 import * as THREE from '../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { createInvertedOceanEnv } from './src/InvertedOceanEnv.js?v=13';
-import { buildMazeTerrainWorldAsync } from './src/MazeTerrainWorld.js?v=13';
-import { createPostGodraysPipeline } from './src/PostGodrays.js?v=13';
-import { IntegratorVehicle, createUnrealAndVehicleController } from './src/VehicleAndCamera.js?v=13';
-import { createMazeMinimap2D } from './src/MazeMinimap2D.js?v=13';
+import { createRockShowcaseWorldAsync } from './src/RockShowcaseWorld.js?v=15';
+import { createShowcaseController } from './src/ShowcaseController.js?v=15';
+import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=15';
 
 const StatusOverlayEl = document.getElementById('status-overlay');
 const StatusTitleEl = document.getElementById('status-title');
@@ -11,13 +9,13 @@ const StatusBadgeEl = document.getElementById('status-badge');
 const StatusMsgEl = document.getElementById('status-msg');
 const StatusBarFillEl = document.getElementById('status-bar-fill');
 
-function SetStatusLoading(msg, frac = 0.1) {
+function SetStatusLoading(msg, frac = 0.2) {
   if (!StatusOverlayEl) return;
   StatusOverlayEl.classList.remove('hidden', 'is-error');
-  if (StatusTitleEl) StatusTitleEl.textContent = 'Loading Level 1 · Underwater Rock 2.0 Maze';
+  if (StatusTitleEl) StatusTitleEl.textContent = 'Sculpting Rock Formation 2.0 Showcase';
   if (StatusBadgeEl) StatusBadgeEl.textContent = `${Math.round(Math.max(0.05, Math.min(1, frac)) * 100)}%`;
   if (StatusMsgEl) StatusMsgEl.textContent = msg;
-  if (StatusBarFillEl) StatusBarFillEl.style.width = `${Math.round(Math.max(5, Math.min(100, frac * 100)))}%`;
+  if (StatusBarFillEl) StatusBarFillEl.style.width = `${Math.round(Math.max(8, Math.min(100, frac * 100)))}%`;
 }
 
 function HideStatusOverlay() {
@@ -30,16 +28,83 @@ function SetStatusError(err) {
   if (window.__l1ShowError) window.__l1ShowError(txt);
 }
 
+const LIGHTING_PRESETS = {
+  studio: {
+    label: 'STUDIO',
+    elev: 38,
+    azim: -42,
+    keyColor: 0xfff6e8,
+    keyInt: 2.35,
+    hemiSky: 0x9ec0e6,
+    hemiGround: 0x1b202b,
+    hemiInt: 0.62,
+    rimColor: 0xb7d4ff,
+    rimInt: 0.68,
+    skyTop: 0x18202c,
+    skyHorizon: 0x0b0e14,
+    underwater: 0.0,
+    exposure: 1.08
+  },
+  raking: {
+    label: 'RAKING',
+    elev: 12,
+    azim: -68,
+    keyColor: 0xffba73,
+    keyInt: 2.75,
+    hemiSky: 0x7ca2cf,
+    hemiGround: 0x1c1718,
+    hemiInt: 0.44,
+    rimColor: 0x7cb6ff,
+    rimInt: 0.72,
+    skyTop: 0x191c28,
+    skyHorizon: 0x181316,
+    underwater: 0.0,
+    exposure: 1.10
+  },
+  noon: {
+    label: 'NOON',
+    elev: 68,
+    azim: -24,
+    keyColor: 0xffffff,
+    keyInt: 2.55,
+    hemiSky: 0xc2daf5,
+    hemiGround: 0x262b35,
+    hemiInt: 0.72,
+    rimColor: 0xd0e4ff,
+    rimInt: 0.50,
+    skyTop: 0x1c2738,
+    skyHorizon: 0x0e131b,
+    underwater: 0.0,
+    exposure: 1.04
+  },
+  underwater: {
+    label: 'SUBSEA',
+    elev: 48,
+    azim: -30,
+    keyColor: 0xc8f4ff,
+    keyInt: 2.25,
+    hemiSky: 0x4fc7df,
+    hemiGround: 0x0b222e,
+    hemiInt: 0.76,
+    rimColor: 0x72d8ef,
+    rimInt: 0.62,
+    skyTop: 0x093549,
+    skyHorizon: 0x041925,
+    underwater: 1.0,
+    exposure: 1.12
+  }
+};
+
 async function Boot() {
   try {
-    SetStatusLoading('Initializing WebGL2 HDR & Water Optics Pipeline...', 0.06);
+    SetStatusLoading('Initializing Pure-SDF Rock 2.0 WebGL2 Pipeline...', 0.10);
 
     const Canvas = document.getElementById('viewport-canvas');
     const WorkspaceEl = document.getElementById('workspace');
 
     const Renderer = new THREE.WebGLRenderer({
       canvas: Canvas,
-      antialias: false,
+      antialias: true,
       powerPreference: 'high-performance'
     });
 
@@ -49,248 +114,268 @@ async function Boot() {
     const RendererStr = Dbg ? String(Gl.getParameter(Dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
     const IsSoftwareGl = /swiftshader|llvmpipe|software/i.test(RendererStr + ' ' + String(Gl.getParameter(Gl.RENDERER) || ''));
 
-    Renderer.setPixelRatio(IsSoftwareGl ? 0.55 : Math.min(window.devicePixelRatio || 1, 1.75));
+    Renderer.setPixelRatio(IsSoftwareGl ? 0.90 : Math.min(window.devicePixelRatio || 1, 2.0));
     Renderer.shadowMap.enabled = true;
     Renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    Renderer.toneMapping = THREE.NoToneMapping;
+    Renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    Renderer.toneMappingExposure = 1.08;
 
     const Scene = new THREE.Scene();
-    const Camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.45, 3800);
+    const Camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.25, 900);
 
     const SharedUniforms = {
       uTime: { value: 0 },
-      uSunDir: { value: new THREE.Vector3(0.32, 0.62, -0.71).normalize() },
-      uMoonDir: { value: new THREE.Vector3(-0.32, 0.58, 0.74).normalize() },
-      uSunColor: { value: new THREE.Vector3(1.16, 1.12, 1.00) },
-      uDaylight: { value: 1.0 },
-      uTwilight: { value: 0.0 },
-      uSurfaceY: { value: 44.0 },
-      uSwellSpeed: { value: 1.0 },
-      uCausticIntensity: { value: 1.25 },
-      uCausticScale: { value: 1.0 },
-      uWaterVisibility: { value: 135.0 },
-      uWaterDensity: { value: 1.0 },
-      uWaterTurbidity: { value: 0.38 },
-      uStrataContrast: { value: 1.0 },
-      uHeadlightPosL: { value: new THREE.Vector3(0, 1, 0) },
-      uHeadlightPosR: { value: new THREE.Vector3(0, 1, 0) },
-      uHeadlightDir: { value: new THREE.Vector3(0, -0.1, -1) },
-      uHeadlightsOn: { value: 1.0 }
+      uSunDir: { value: new THREE.Vector3(0.55, 0.62, 0.56).normalize() },
+      uSunColor: { value: new THREE.Vector3(1.0, 0.96, 0.91) },
+      uMicroGrain: { value: 0.80 },
+      uStoneContrast: { value: 1.00 },
+      uUnderwaterMode: { value: 0.0 },
+      uCausticStrength: { value: 0.85 },
+      uSkyTop: { value: new THREE.Color(0x18202c) },
+      uSkyHorizon: { value: new THREE.Color(0x0b0e14) }
     };
 
-    const SunLight = new THREE.DirectionalLight(0xfff1d6, 1.55);
-    SunLight.castShadow = true;
-    SunLight.shadow.mapSize.set(IsSoftwareGl ? 1024 : 2048, IsSoftwareGl ? 1024 : 2048);
-    SunLight.shadow.camera.near = 2;
-    SunLight.shadow.camera.far = 320;
-    const ShadowHalf = 115;
-    SunLight.shadow.camera.left = -ShadowHalf;
-    SunLight.shadow.camera.right = ShadowHalf;
-    SunLight.shadow.camera.top = ShadowHalf;
-    SunLight.shadow.camera.bottom = -ShadowHalf;
-    SunLight.shadow.bias = -0.0005;
-    Scene.add(SunLight);
-    Scene.add(SunLight.target);
+    const KeyLight = new THREE.DirectionalLight(0xfff6e8, 2.35);
+    KeyLight.castShadow = true;
+    KeyLight.shadow.mapSize.set(2048, 2048);
+    KeyLight.shadow.camera.near = 1;
+    KeyLight.shadow.camera.far = 160;
+    const ShadowHalf = 16;
+    KeyLight.shadow.camera.left = -ShadowHalf;
+    KeyLight.shadow.camera.right = ShadowHalf;
+    KeyLight.shadow.camera.top = ShadowHalf;
+    KeyLight.shadow.camera.bottom = -ShadowHalf;
+    KeyLight.shadow.bias = -0.00035;
+    KeyLight.shadow.normalBias = 0.025;
+    Scene.add(KeyLight);
+    Scene.add(KeyLight.target);
 
-    const HemiLight = new THREE.HemisphereLight(0x4eb8d4, 0x16242a, 0.62);
+    const HemiLight = new THREE.HemisphereLight(0x9ec0e6, 0x1b202b, 0.62);
     Scene.add(HemiLight);
 
-    const OceanEnv = createInvertedOceanEnv(SharedUniforms);
-    Scene.add(OceanEnv);
+    const RimLight = new THREE.DirectionalLight(0xb7d4ff, 0.68);
+    Scene.add(RimLight);
+    Scene.add(RimLight.target);
 
-    let MazeConfig = {
-      seed: 4107,
-      lengthMult: 1.0,
-      widthMult: 1.0,
-      corridorWidth: 23.0
-    };
+    let Seed = 4107;
+    let SoloStage = false;
+    let ActiveLightPreset = 'studio';
+    let SunElevDeg = 38;
+    let SunAzimDeg = -42;
 
-    let World = await buildMazeTerrainWorldAsync(SharedUniforms, MazeConfig, SetStatusLoading);
+    let World = await createRockShowcaseWorldAsync(SharedUniforms, { seed: Seed }, SetStatusLoading);
     Scene.add(World.group);
-    const seedBadgeEl = document.getElementById('maze-seed-badge');
-    if (seedBadgeEl) {
-      seedBadgeEl.textContent = `SEED ${MazeConfig.seed} · ${(World.totalLengthM / 1000).toFixed(1)}×${World.totalWidthM}m`;
+
+    let Controller = null;
+    let Minimap = null;
+
+    function UpdateExhibitUi() {
+      if (!Controller) return;
+      const idx = Controller.getActiveIndex();
+      const ex = World.exhibits[idx];
+      if (!ex) return;
+
+      document.getElementById('exhibit-code').textContent = ex.spec.code;
+      document.getElementById('exhibit-badge').textContent = ex.spec.badge;
+      document.getElementById('exhibit-title').textContent = ex.spec.name;
+      document.getElementById('exhibit-recipe').textContent = ex.spec.recipe;
+      document.getElementById('exhibit-tris').textContent = ex.ready
+        ? `${ex.triangles.toLocaleString()} tris`
+        : 'sculpting...';
+
+      const readyCount = World.exhibits.filter((e) => e.ready).length;
+      document.getElementById('hud-exhibit').textContent = `${ex.spec.code} / ${String(World.exhibits.length).padStart(2, '0')}`;
+      document.getElementById('hud-ready').textContent = `${readyCount} / ${World.exhibits.length}`;
+      document.getElementById('hud-mode').textContent = Controller.getMode() === 'orbit' ? 'Orbit Inspect' : 'Unreal FlyCam';
+
+      const pillText = document.getElementById('bake-status-text');
+      if (pillText) {
+        pillText.textContent = readyCount === World.exhibits.length
+          ? '16 UNIQUE QEF FORMATIONS READY'
+          : `SCULPTING ${readyCount}/${World.exhibits.length} UNIQUE FORMATIONS`;
+      }
+
+      document.getElementById('mode-orbit-btn')?.classList.toggle('active', Controller.getMode() === 'orbit');
+      document.getElementById('mode-fly-btn')?.classList.toggle('active', Controller.getMode() === 'fly');
+      document.getElementById('btn-turntable')?.classList.toggle('active', Controller.isAutoRotate());
+
+      document.querySelectorAll('.preset-btn[data-idx]').forEach((btn) => {
+        const bIdx = Number(btn.dataset.idx);
+        btn.classList.toggle('active', bIdx === idx);
+      });
+
+      World.setSoloStage(SoloStage, idx);
     }
 
-    const Vehicle = new IntegratorVehicle(Scene, World, SharedUniforms);
-    const Controller = createUnrealAndVehicleController(Camera, Canvas, Vehicle, World, SyncUiFromController);
-    Controller.applyPreset(World.presets[0], true);
-
-    const Minimap = createMazeMinimap2D(document.getElementById('maze-minimap'), World, (wx, wz) => {
-      const y = World.surfaceHeight(wx, wz) + 12.0;
-      if (Controller.getMode() === 'drive') {
-        Vehicle.reset(wx, wz, Math.PI);
-      } else {
-        Controller.applyPreset({
-          pos: new THREE.Vector3(wx, y, wz + 16.0),
-          lookAt: new THREE.Vector3(wx, Math.max(y - 3.5, 4.0), wz - 32.0)
-        }, true);
-      }
+    Controller = createShowcaseController(Camera, Canvas, World, UpdateExhibitUi);
+    Minimap = createShowcaseMinimap2D(document.getElementById('maze-minimap'), World, (idx) => {
+      if (Controller.getMode() === 'fly') Controller.setMode('orbit');
+      Controller.frameExhibit(idx, false);
     });
 
-    const Post = createPostGodraysPipeline(Renderer, Scene, Camera, SunLight, SharedUniforms);
-    Post.setShaftIntensity(1.20);
-    Post.setBloomStrength(0.32);
-
-    let SunElevDeg = 38;
-    let SunAzimDeg = -18;
-    const ActiveShadowDir = new THREE.Vector3(0, 1, 0);
-
-    function UpdateSunAndNightCycle() {
-      const el = THREE.MathUtils.degToRad(SunElevDeg);
-      const az = THREE.MathUtils.degToRad(SunAzimDeg);
-      const sunDir = new THREE.Vector3(
-        Math.cos(el) * Math.sin(az),
-        Math.sin(el),
-        -Math.cos(el) * Math.cos(az)
-      ).normalize();
-      SharedUniforms.uSunDir.value.copy(sunDir);
-
-      // Moon sits opposite and elevated during night for dramatic underwater lunar lighting
-      const moonElev = THREE.MathUtils.degToRad(THREE.MathUtils.clamp(-SunElevDeg + 38, 18, 65));
-      const moonAz = az + Math.PI * 0.85;
-      SharedUniforms.uMoonDir.value.set(
-        Math.cos(moonElev) * Math.sin(moonAz),
-        Math.sin(moonElev),
-        -Math.cos(moonElev) * Math.cos(moonAz)
-      ).normalize();
-
-      // Smooth Day -> Golden Sunset -> Civil Twilight -> Deep Night curves
-      const daylight = THREE.MathUtils.smoothstep(SunElevDeg, -7, 16);
-      const twilight = Math.exp(-Math.pow((SunElevDeg - 2.5) / 8.5, 2.0));
-      SharedUniforms.uDaylight.value = daylight;
-      SharedUniforms.uTwilight.value = twilight;
-
-      // Sun & Moon color + Three.js Directional/Hemi intensities
-      const dayCol = new THREE.Color(1.16, 1.12, 1.00);
-      const sunsetCol = new THREE.Color(1.38, 0.68, 0.34);
-      const sunCol = dayCol.clone().lerp(sunsetCol, twilight * 0.82);
-      SharedUniforms.uSunColor.value.set(sunCol.r, sunCol.g, sunCol.b);
-
-      if (SunElevDeg > -3) {
-        const sunInt = THREE.MathUtils.lerp(0.28, 1.85, THREE.MathUtils.smoothstep(SunElevDeg, -3, 36));
-        SunLight.intensity = sunInt;
-        SunLight.color.setRGB(
-          THREE.MathUtils.clamp(sunCol.r, 0, 1),
-          THREE.MathUtils.clamp(sunCol.g, 0, 1),
-          THREE.MathUtils.clamp(sunCol.b, 0, 1)
-        );
-        ActiveShadowDir.copy(sunDir);
-        ActiveShadowDir.y = Math.max(ActiveShadowDir.y, 0.14);
-        ActiveShadowDir.normalize();
-      } else {
-        // Full Night: cool pale moonlight casting subtle underwater shadows
-        SunLight.intensity = 0.26;
-        SunLight.color.setHex(0x6d92c9);
-        ActiveShadowDir.copy(SharedUniforms.uMoonDir.value);
-      }
-
-      HemiLight.intensity = THREE.MathUtils.lerp(0.10, 0.48, daylight);
-      HemiLight.color.setHex(0x4eb8d4).lerp(new THREE.Color(0x162c4d), 1.0 - daylight);
-      HemiLight.groundColor.setHex(0x16242a).lerp(new THREE.Color(0x050912), 1.0 - daylight);
-
-      const phaseLabel = SunElevDeg <= -6
-        ? 'NIGHT'
-        : SunElevDeg <= 1
-          ? 'TWILIGHT'
-          : SunElevDeg <= 14
-            ? 'SUNSET'
-            : 'DAY';
-      const kpiDay = document.getElementById('kpi-dayphase');
-      if (kpiDay) kpiDay.textContent = `${phaseLabel} · ${SunElevDeg.toFixed(0)}°`;
+    function BindWorldCallbacks() {
+      World.onExhibitReady((ex) => {
+        const pill = document.querySelector(`.preset-btn[data-idx="${ex.index}"]`);
+        if (pill) pill.classList.remove('is-pending');
+        UpdateExhibitUi();
+      });
     }
-    UpdateSunAndNightCycle();
+    BindWorldCallbacks();
 
-    function UpdateShadowCameraFollow() {
-      const focus = Controller.getMode() === 'drive'
-        ? new THREE.Vector3(Vehicle.x, Vehicle.y, Vehicle.z)
-        : Camera.position.clone().add(new THREE.Vector3(0, 0, -1).applyQuaternion(Camera.quaternion).multiplyScalar(28));
-      SunLight.target.position.set(focus.x, 0, focus.z);
-      SunLight.position.copy(SunLight.target.position).addScaledVector(ActiveShadowDir, 105);
-      SunLight.target.updateMatrixWorld();
-    }
-
-    function RebuildPresetButtons() {
+    function RebuildPresetStrip() {
       const strip = document.getElementById('preset-strip');
       if (!strip) return;
       strip.innerHTML = '';
-      World.presets.forEach((p, idx) => {
+      World.exhibits.forEach((ex, idx) => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'preset-btn' + (idx === 0 ? ' active' : '');
-        btn.textContent = p.name;
+        btn.className = 'preset-btn' + (idx === 0 ? ' active' : '') + (ex.ready ? '' : ' is-pending');
+        btn.dataset.idx = String(idx);
+        btn.textContent = `${ex.spec.code} · ${ex.spec.name.split(' ')[0]}`;
+        btn.title = `${ex.spec.code} · ${ex.spec.name}`;
         btn.addEventListener('click', () => {
-          strip.querySelectorAll('.preset-btn').forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
-          if (Controller.getMode() === 'drive') Controller.setMode('fly');
-          Controller.applyPreset(p, false);
+          if (Controller.getMode() === 'fly') Controller.setMode('orbit');
+          Controller.frameExhibit(idx, false);
         });
         strip.appendChild(btn);
       });
     }
-    RebuildPresetButtons();
+    RebuildPresetStrip();
 
-    function SyncUiFromController(st) {
-      const isDrive = st.mode === 'drive';
-      document.getElementById('mode-fly-btn')?.classList.toggle('active', !isDrive);
-      document.getElementById('mode-drive-btn')?.classList.toggle('active', isDrive);
-      const hudMode = document.getElementById('hud-mode');
-      if (hudMode) hudMode.textContent = isDrive ? 'Drive Integrator' : 'Unreal FlyCam';
-      const rFly = document.getElementById('rng-fly-speed');
-      const vFly = document.getElementById('val-fly-speed');
-      if (rFly) rFly.value = st.flySpeedMult.toFixed(1);
-      if (vFly) vFly.textContent = `${st.flySpeedMult.toFixed(1)}×`;
-      const rCh = document.getElementById('rng-chase-dist');
-      const vCh = document.getElementById('val-chase-dist');
-      if (rCh) rCh.value = st.chaseDistance.toFixed(1);
-      if (vCh) vCh.textContent = `${st.chaseDistance.toFixed(1)} m`;
+    function UpdateSunVectors() {
+      const elRad = THREE.MathUtils.degToRad(SunElevDeg);
+      const azRad = THREE.MathUtils.degToRad(SunAzimDeg);
+      const sunDir = new THREE.Vector3(
+        Math.cos(elRad) * Math.sin(azRad),
+        Math.sin(elRad),
+        Math.cos(elRad) * Math.cos(azRad)
+      ).normalize();
+      SharedUniforms.uSunDir.value.copy(sunDir);
+
+      const kpiElev = document.getElementById('kpi-sun-elev');
+      if (kpiElev) kpiElev.textContent = `${SunElevDeg.toFixed(0)}°`;
     }
 
-    let SlidersVisible = true;
-    function ToggleSliders(force) {
-      SlidersVisible = typeof force === 'boolean' ? force : !SlidersVisible;
-      WorkspaceEl?.classList.toggle('inspector-hidden', !SlidersVisible);
-      const btn = document.getElementById('btn-toggle-sliders');
-      if (btn) {
-        btn.textContent = SlidersVisible ? 'Hide Sliders · H' : 'Show Sliders · H';
-        btn.classList.toggle('active', SlidersVisible);
+    function ApplyLightingPreset(id) {
+      const p = LIGHTING_PRESETS[id] || LIGHTING_PRESETS.studio;
+      ActiveLightPreset = id;
+      SunElevDeg = p.elev;
+      SunAzimDeg = p.azim;
+
+      KeyLight.color.setHex(p.keyColor);
+      KeyLight.intensity = p.keyInt;
+      HemiLight.color.setHex(p.hemiSky);
+      HemiLight.groundColor.setHex(p.hemiGround);
+      HemiLight.intensity = p.hemiInt;
+      RimLight.color.setHex(p.rimColor);
+      RimLight.intensity = p.rimInt;
+      SharedUniforms.uSkyTop.value.setHex(p.skyTop);
+      SharedUniforms.uSkyHorizon.value.setHex(p.skyHorizon);
+      SharedUniforms.uUnderwaterMode.value = p.underwater;
+      SharedUniforms.uSunColor.value.set(KeyLight.color.r, KeyLight.color.g, KeyLight.color.b);
+      Renderer.toneMappingExposure = p.exposure;
+
+      const sElev = document.getElementById('rng-sun-elev');
+      const vElev = document.getElementById('val-sun-elev');
+      if (sElev && vElev) { sElev.value = String(p.elev); vElev.textContent = `${p.elev}°`; }
+      const sAzim = document.getElementById('rng-sun-azim');
+      const vAzim = document.getElementById('val-sun-azim');
+      if (sAzim && vAzim) { sAzim.value = String(p.azim); vAzim.textContent = `${p.azim}°`; }
+      const sExp = document.getElementById('rng-exposure');
+      const vExp = document.getElementById('val-exposure');
+      if (sExp && vExp) { sExp.value = p.exposure.toFixed(2); vExp.textContent = p.exposure.toFixed(2); }
+
+      const kpiMode = document.getElementById('kpi-light-mode');
+      if (kpiMode) kpiMode.textContent = p.label;
+      const kpiExp = document.getElementById('kpi-exposure');
+      if (kpiExp) kpiExp.textContent = p.exposure.toFixed(2);
+
+      document.querySelectorAll('.lighting-pill').forEach((b) => {
+        b.classList.toggle('active', b.dataset.preset === id);
+      });
+      UpdateSunVectors();
+    }
+    ApplyLightingPreset('studio');
+
+    function UpdateShadowAndRimTargets() {
+      const idx = Controller.getActiveIndex();
+      const ex = World.exhibits[idx];
+      const focus = (Controller.getMode() === 'orbit' && ex)
+        ? new THREE.Vector3(ex.x, 3.0, ex.z)
+        : Camera.position.clone().add(new THREE.Vector3(0, 0, -1).applyQuaternion(Camera.quaternion).multiplyScalar(18));
+
+      const half = (Controller.getMode() === 'orbit' || SoloStage) ? 14 : 46;
+      if (KeyLight.shadow.camera.right !== half) {
+        KeyLight.shadow.camera.left = -half;
+        KeyLight.shadow.camera.right = half;
+        KeyLight.shadow.camera.top = half;
+        KeyLight.shadow.camera.bottom = -half;
+        KeyLight.shadow.camera.updateProjectionMatrix();
       }
+
+      const sunDir = SharedUniforms.uSunDir.value;
+      KeyLight.target.position.set(focus.x, 0, focus.z);
+      KeyLight.position.copy(KeyLight.target.position).addScaledVector(sunDir, 62);
+      KeyLight.target.updateMatrixWorld();
+
+      RimLight.target.position.set(focus.x, 2.5, focus.z);
+      RimLight.position.set(focus.x - sunDir.x * 48, 22, focus.z - sunDir.z * 48);
+      RimLight.target.updateMatrixWorld();
+    }
+
+    // UI Controls
+    document.querySelectorAll('.lighting-pill').forEach((btn) => {
+      btn.addEventListener('click', () => ApplyLightingPreset(btn.dataset.preset));
+    });
+
+    document.getElementById('mode-orbit-btn')?.addEventListener('click', () => Controller.setMode('orbit'));
+    document.getElementById('mode-fly-btn')?.addEventListener('click', () => Controller.setMode('fly'));
+    document.getElementById('btn-prev-exhibit')?.addEventListener('click', () => {
+      const next = (Controller.getActiveIndex() - 1 + World.exhibits.length) % World.exhibits.length;
+      if (Controller.getMode() === 'fly') Controller.setMode('orbit');
+      Controller.frameExhibit(next, false);
+    });
+    document.getElementById('btn-next-exhibit')?.addEventListener('click', () => {
+      const next = (Controller.getActiveIndex() + 1) % World.exhibits.length;
+      if (Controller.getMode() === 'fly') Controller.setMode('orbit');
+      Controller.frameExhibit(next, false);
+    });
+    document.getElementById('btn-turntable')?.addEventListener('click', () => {
+      Controller.setAutoRotate(!Controller.isAutoRotate());
+    });
+
+    const SoloBtn = document.getElementById('btn-solo-stage');
+    SoloBtn?.addEventListener('click', () => {
+      SoloStage = !SoloStage;
+      SoloBtn.classList.toggle('active', SoloStage);
+      SoloBtn.textContent = SoloStage ? 'Gallery (All 16)' : 'Solo Stage';
+      World.setSoloStage(SoloStage, Controller.getActiveIndex());
+    });
+
+    let SlidersHidden = false;
+    function ToggleSliders() {
+      SlidersHidden = !SlidersHidden;
+      WorkspaceEl.classList.toggle('inspector-hidden', SlidersHidden);
+      const btn = document.getElementById('btn-hide-sliders');
+      if (btn) btn.textContent = SlidersHidden ? 'Show Sliders · H' : 'Hide Sliders · H';
       setTimeout(HandleResize, 190);
     }
-    document.getElementById('btn-toggle-sliders')?.addEventListener('click', () => ToggleSliders());
-    document.getElementById('btn-collapse-inline')?.addEventListener('click', () => ToggleSliders(false));
+    document.getElementById('btn-hide-sliders')?.addEventListener('click', ToggleSliders);
+    document.getElementById('btn-inspector-close')?.addEventListener('click', ToggleSliders);
 
     let MapVisible = true;
-    function ToggleMinimap(force) {
-      MapVisible = typeof force === 'boolean' ? force : !MapVisible;
+    function ToggleMinimap() {
+      MapVisible = !MapVisible;
       document.getElementById('minimap-card')?.classList.toggle('hidden', !MapVisible);
-      const btn = document.getElementById('btn-toggle-map');
-      if (btn) {
-        btn.textContent = MapVisible ? 'Map · M' : 'Map · Off';
-        btn.classList.toggle('active', MapVisible);
-      }
+      document.getElementById('btn-toggle-map')?.classList.toggle('active', MapVisible);
     }
-    document.getElementById('btn-toggle-map')?.addEventListener('click', () => ToggleMinimap());
+    document.getElementById('btn-toggle-map')?.addEventListener('click', ToggleMinimap);
 
     window.addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
       const k = e.key.toLowerCase();
       if (k === 'h') ToggleSliders();
       else if (k === 'm') ToggleMinimap();
-    });
-
-    document.getElementById('mode-fly-btn')?.addEventListener('click', () => Controller.setMode('fly'));
-    document.getElementById('mode-drive-btn')?.addEventListener('click', () => Controller.setMode('drive'));
-    document.getElementById('btn-reset-car')?.addEventListener('click', () => {
-      Vehicle.reset(World.entrancePos.x, World.entrancePos.z + 10.0, Math.PI);
-    });
-
-    const HeadlightsBtn = document.getElementById('btn-headlights');
-    HeadlightsBtn?.addEventListener('click', () => {
-      const on = SharedUniforms.uHeadlightsOn.value < 0.5 ? 1.0 : 0.0;
-      SharedUniforms.uHeadlightsOn.value = on;
-      HeadlightsBtn.textContent = on > 0.5 ? 'Headlights: ON' : 'Headlights: OFF';
-      HeadlightsBtn.classList.toggle('active', on > 0.5);
     });
 
     function BindSlider(id, valId, fmt, onChange) {
@@ -304,166 +389,110 @@ async function Boot() {
       });
     }
 
-    BindSlider('rng-water-vis', 'val-water-vis', (v) => `${v.toFixed(0)} m`, (v) => {
-      SharedUniforms.uWaterVisibility.value = v;
-      const kpi = document.getElementById('kpi-visibility');
-      if (kpi) kpi.textContent = `${v.toFixed(0)} m`;
-    });
-    BindSlider('rng-water-density', 'val-water-density', (v) => `${v.toFixed(2)}×`, (v) => {
-      SharedUniforms.uWaterDensity.value = v;
-      const kpi = document.getElementById('kpi-density');
-      if (kpi) kpi.textContent = `${v.toFixed(2)}×`;
-    });
-    BindSlider('rng-water-turbidity', 'val-water-turbidity', (v) => v.toFixed(2), (v) => {
-      SharedUniforms.uWaterTurbidity.value = v;
-    });
-    BindSlider('rng-surface-y', 'val-surface-y', (v) => `${v.toFixed(0)} m`, (v) => {
-      SharedUniforms.uSurfaceY.value = v;
-    });
-    BindSlider('rng-swell', 'val-swell', (v) => `${v.toFixed(2)}×`, (v) => {
-      SharedUniforms.uSwellSpeed.value = v;
-    });
     BindSlider('rng-sun-elev', 'val-sun-elev', (v) => `${v.toFixed(0)}°`, (v) => {
       SunElevDeg = v;
-      UpdateSunAndNightCycle();
+      UpdateSunVectors();
     });
     BindSlider('rng-sun-azim', 'val-sun-azim', (v) => `${v.toFixed(0)}°`, (v) => {
       SunAzimDeg = v;
-      UpdateSunAndNightCycle();
+      UpdateSunVectors();
     });
-    BindSlider('rng-caustic-int', 'val-caustic-int', (v) => v.toFixed(2), (v) => {
-      SharedUniforms.uCausticIntensity.value = v;
+    BindSlider('rng-exposure', 'val-exposure', (v) => v.toFixed(2), (v) => {
+      Renderer.toneMappingExposure = v;
+      const kpi = document.getElementById('kpi-exposure');
+      if (kpi) kpi.textContent = v.toFixed(2);
     });
-    BindSlider('rng-caustic-scale', 'val-caustic-scale', (v) => `${v.toFixed(2)}×`, (v) => {
-      SharedUniforms.uCausticScale.value = v;
+    BindSlider('rng-micro-grain', 'val-micro-grain', (v) => v.toFixed(2), (v) => {
+      SharedUniforms.uMicroGrain.value = v;
     });
-    BindSlider('rng-godrays', 'val-godrays', (v) => v.toFixed(2), (v) => {
-      Post.setShaftIntensity(v);
-    });
-    BindSlider('rng-bloom', 'val-bloom', (v) => v.toFixed(2), (v) => {
-      Post.setBloomStrength(v);
-    });
-    BindSlider('rng-strata', 'val-strata', (v) => v.toFixed(2), (v) => {
-      SharedUniforms.uStrataContrast.value = v;
-    });
-    BindSlider('rng-maze-len', 'val-maze-len', (v) => `${v.toFixed(2)}×`, (v) => {
-      MazeConfig.lengthMult = v;
-    });
-    BindSlider('rng-maze-width', 'val-maze-width', (v) => `${v.toFixed(2)}×`, (v) => {
-      MazeConfig.widthMult = v;
-    });
-    BindSlider('rng-lane-width', 'val-lane-width', (v) => `${v.toFixed(0)} m`, (v) => {
-      MazeConfig.corridorWidth = v;
+    BindSlider('rng-stone-contrast', 'val-stone-contrast', (v) => v.toFixed(2), (v) => {
+      SharedUniforms.uStoneContrast.value = v;
     });
     BindSlider('rng-fly-speed', 'val-fly-speed', (v) => `${v.toFixed(1)}×`, (v) => {
       Controller.setFlySpeedMult(v);
     });
-    BindSlider('rng-chase-dist', 'val-chase-dist', (v) => `${v.toFixed(1)} m`, (v) => {
-      Controller.setChaseDistance(v);
-    });
 
-    async function RegenerateMaze() {
+    async function RegenerateShowcase() {
       try {
-        SetStatusLoading('Regenerating Underwater Rock 2.0 Canyon & Cave Maze...', 0.55);
-        MazeConfig.seed = Number(document.getElementById('inp-seed')?.value) || 4107;
+        SetStatusLoading('Sculpting 16 Fresh Unique Rock 2.0 Formations...', 0.25);
+        Seed = Number(document.getElementById('inp-seed')?.value) || 4107;
+        World.dispose();
         Scene.remove(World.group);
-        World = await buildMazeTerrainWorldAsync(SharedUniforms, MazeConfig, SetStatusLoading);
+        World = await createRockShowcaseWorldAsync(SharedUniforms, { seed: Seed }, SetStatusLoading);
         Scene.add(World.group);
-        if (seedBadgeEl) {
-          seedBadgeEl.textContent = `SEED ${MazeConfig.seed} · ${(World.totalLengthM / 1000).toFixed(1)}×${World.totalWidthM}m`;
-        }
-        Vehicle.setWorld(World, true);
+        BindWorldCallbacks();
         Controller.setWorld(World);
         Minimap.setWorld(World);
-        RebuildPresetButtons();
-        Controller.applyPreset(World.presets[0], true);
+        RebuildPresetStrip();
+        UpdateExhibitUi();
+        const badge = document.getElementById('maze-seed-badge');
+        if (badge) badge.textContent = `SEED ${Seed} · 16 UNIQUE`;
         HideStatusOverlay();
       } catch (err) {
         SetStatusError(err);
       }
     }
-    document.getElementById('btn-regen-maze')?.addEventListener('click', RegenerateMaze);
+    document.getElementById('btn-regen-showcase')?.addEventListener('click', RegenerateShowcase);
 
     function HandleResize() {
       const rect = Canvas.getBoundingClientRect();
       if (rect.width < 4 || rect.height < 4) return;
-      const w = Math.round(rect.width);
-      const h = Math.round(rect.height);
-      Camera.aspect = w / h;
+      Camera.aspect = rect.width / rect.height;
       Camera.updateProjectionMatrix();
-      Renderer.setSize(w, h, false);
-      Post.setSize(w, h);
+      Renderer.setSize(Math.round(rect.width), Math.round(rect.height), false);
     }
     window.addEventListener('resize', HandleResize);
     HandleResize();
 
+    UpdateExhibitUi();
+    HideStatusOverlay();
+
     let AutoTick = true;
+    let LastMs = performance.now();
+    const CamFwd = new THREE.Vector3();
+
+    function StepAndRender(dt) {
+      SharedUniforms.uTime.value += dt;
+      Controller.update(dt);
+      UpdateShadowAndRimTargets();
+      Renderer.render(Scene, Camera);
+
+      if (MapVisible) {
+        Camera.getWorldDirection(CamFwd);
+        Minimap.render(Camera.position, CamFwd, Controller.getActiveIndex());
+      }
+    }
+
+    function FrameLoop(nowMs) {
+      const dt = Math.min((nowMs - LastMs) * 0.001, 0.05);
+      LastMs = nowMs;
+      if (AutoTick) StepAndRender(dt);
+      requestAnimationFrame(FrameLoop);
+    }
+    requestAnimationFrame(FrameLoop);
 
     window.Level1UnderwaterMaze = {
       Scene,
       Camera,
-      Vehicle,
+      Renderer,
       Controller,
       SharedUniforms,
-      Post,
-      ToggleSliders,
-      RegenerateMaze,
-      setSunElevation(deg) {
-        SunElevDeg = deg;
-        const r = document.getElementById('rng-sun-elev');
-        const v = document.getElementById('val-sun-elev');
-        if (r) r.value = String(deg);
-        if (v) v.textContent = `${deg.toFixed(0)}°`;
-        UpdateSunAndNightCycle();
-      },
-      setAutoTick(v) { AutoTick = Boolean(v); },
       getWorld: () => World,
-      stepAndRender(dt = 0.016) {
-        SharedUniforms.uTime.value += dt;
-        Controller.update(dt);
-        UpdateShadowCameraFollow();
-        Post.render();
-        if (MapVisible) Minimap.render(Camera, Vehicle);
-      }
+      whenAllReady: () => World.whenAllReady(),
+      selectExhibit: (idx, instant = true) => {
+        if (Controller.getMode() === 'fly') Controller.setMode('orbit');
+        Controller.frameExhibit(idx, instant);
+      },
+      setLightingPreset: (id) => ApplyLightingPreset(id),
+      setSoloStage: (solo) => {
+        SoloStage = !!solo;
+        World.setSoloStage(SoloStage, Controller.getActiveIndex());
+      },
+      setAutoTick(enabled) { AutoTick = !!enabled; },
+      stepAndRender: (dt = 0.016) => StepAndRender(dt)
     };
-
-    SetStatusLoading('Compiling Underwater Shaders & Rendering First Frame...', 0.96);
-    UpdateShadowCameraFollow();
-    Post.render();
-    if (MapVisible) Minimap.render(Camera, Vehicle);
-    HideStatusOverlay();
-
-    let LastT = performance.now();
-    function Tick(now) {
-      const dt = Math.min(0.05, Math.max(0.001, (now - LastT) * 0.001));
-      LastT = now;
-
-      if (AutoTick) {
-        SharedUniforms.uTime.value += dt;
-        Controller.update(dt);
-        UpdateShadowCameraFollow();
-        Post.render();
-        if (MapVisible) Minimap.render(Camera, Vehicle);
-
-        const hudSpeed = document.getElementById('hud-speed');
-        const hudPos = document.getElementById('hud-pos');
-        if (Controller.getMode() === 'drive') {
-          if (hudSpeed) hudSpeed.textContent = `${Math.abs(Vehicle.speed * 3.6).toFixed(0)} km/h`;
-          if (hudPos) hudPos.textContent = `${Vehicle.x.toFixed(0)}, ${Vehicle.y.toFixed(1)}, ${Vehicle.z.toFixed(0)}`;
-        } else {
-          if (hudSpeed) hudSpeed.textContent = `${Controller.getFlySpeedMult().toFixed(1)}×`;
-          if (hudPos) hudPos.textContent = `${Camera.position.x.toFixed(0)}, ${Camera.position.y.toFixed(1)}, ${Camera.position.z.toFixed(0)}`;
-        }
-      }
-
-      if (IsSoftwareGl) {
-        setTimeout(() => requestAnimationFrame(Tick), 65);
-      } else {
-        requestAnimationFrame(Tick);
-      }
-    }
-    requestAnimationFrame(Tick);
   } catch (err) {
+    console.error('[RockShowcase] Boot failed:', err);
     SetStatusError(err);
   }
 }

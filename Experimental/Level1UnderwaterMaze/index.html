@@ -4,212 +4,191 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0b0b0b" />
-    <title>Level 1 · Inverted Underwater Maze — Frontier Experimental</title>
+    <title>Rock Formation 2.0 Showcase — Frontier Experimental</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121212'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23eff4cf'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="./styles.css?v=13" />
+    <link rel="stylesheet" href="./styles.css?v=15" />
 </head>
 <body>
     <div id="app">
         <header class="app-header">
             <div class="brand">
                 <span class="brand-mark">frontier<span class="brand-dot">.</span></span>
-                <span class="experimental">LEVEL 1 · INVERTED UNDERWATER MAZE</span>
+                <span class="experimental">ROCK FORMATION 2.0 · PURE GEOLOGICAL SHOWCASE</span>
             </div>
 
             <nav class="top-nav" aria-label="Control mode">
-                <button class="nav-button active" id="mode-fly-btn" type="button">Unreal WASD Fly</button>
-                <button class="nav-button" id="mode-drive-btn" type="button">Drive Integrator Car</button>
+                <button class="nav-button active" id="mode-orbit-btn" type="button">Inspect / Orbit</button>
+                <button class="nav-button" id="mode-fly-btn" type="button">Unreal WASD Fly</button>
             </nav>
 
             <div class="header-end">
-                <span class="live-engine-tag" id="engine-pill"><i></i><span id="engine-pill-text">UNDERWATER ROCK 2.0 + OPTICS</span></span>
-                <button class="pill-action" id="btn-reset-car" type="button" title="Reset Integrator Vehicle to South Reef Entrance (R)">Reset Car</button>
-                <button class="pill-action active" id="btn-toggle-sliders" type="button" title="Show/Hide Right Inspector Sliders (H)">Hide Sliders · H</button>
+                <span class="live-engine-tag" id="bake-status-pill"><i></i><span id="bake-status-text">16 UNIQUE QEF FORMATIONS</span></span>
+                <button class="pill-action" id="btn-solo-stage" type="button">Solo Stage</button>
+                <button class="pill-action" id="btn-hide-sliders" type="button">Hide Sliders · H</button>
             </div>
         </header>
 
         <main class="workspace" id="workspace">
-            <section class="center-panel">
+            <section class="center-panel" aria-label="3D Rock Formation Showcase Viewport">
                 <div class="viewport-bar">
-                    <strong>Karst Maze</strong>
-                    <span class="bar-divider"></span>
+                    <strong>Exhibits</strong>
+                    <button class="preset-btn" id="btn-prev-exhibit" type="button" title="Previous Exhibit ([)">‹ Prev</button>
+                    <div class="bar-divider"></div>
                     <div class="preset-strip" id="preset-strip"></div>
                     <div class="viewport-bar-end">
-                        <button class="pill-action active" id="btn-toggle-map" type="button" title="Show/Hide 2D Maze Map (M)">Map · M</button>
-                        <button class="pill-action active" id="btn-headlights" type="button" title="Toggle Vehicle Headlights">Headlights: ON</button>
+                        <button class="preset-btn" id="btn-next-exhibit" type="button" title="Next Exhibit (])">Next ›</button>
+                        <button class="pill-action active" id="btn-toggle-map" type="button">Map · M</button>
+                        <button class="pill-action" id="btn-turntable" type="button">Spin · R</button>
                     </div>
                 </div>
 
                 <div class="viewport-surface">
-                    <canvas id="viewport-canvas" tabindex="0" aria-label="Level 1 Inverted Underwater Maze 3D Viewport"></canvas>
+                    <canvas id="viewport-canvas" tabindex="0"></canvas>
 
-                    <div class="minimap-card" id="minimap-card" aria-label="2D Topographic Maze Map">
+                    <div class="exhibit-card" id="exhibit-card">
+                        <div class="exhibit-card-top">
+                            <span class="exhibit-code" id="exhibit-code">01</span>
+                            <span class="exhibit-badge" id="exhibit-badge">VORONOI FISSURES</span>
+                            <span class="exhibit-tris" id="exhibit-tris">— tris</span>
+                        </div>
+                        <div class="exhibit-title" id="exhibit-title">Cracked Granite Monolith</div>
+                        <div class="exhibit-recipe" id="exhibit-recipe">Angular Granite Monolith · 3D Stress Fissures &amp; Splinters</div>
+                    </div>
+
+                    <div class="minimap-card" id="minimap-card">
                         <div class="minimap-head">
-                            <span>2D MAZE MAP</span>
+                            <span>4×4 GALLERY MAP</span>
                             <b>Click to Jump</b>
                         </div>
-                        <canvas id="maze-minimap" width="174" height="278"></canvas>
+                        <canvas id="maze-minimap" width="174" height="174"></canvas>
                         <div class="minimap-legend">
-                            <span><i style="background:#eff4cf"></i>You</span>
-                            <span><i style="background:#6ee7d8"></i>Caves</span>
-                            <span><i style="background:#e8c27a"></i>Arches</span>
+                            <span><i style="background:#eff4cf"></i>Active</span>
+                            <span><i style="background:#6ed2e8"></i>Ready</span>
+                            <span><i style="background:#fcd34d"></i>Camera</span>
                         </div>
                     </div>
 
-                    <div class="status-overlay" id="status-overlay" role="status" aria-live="polite">
+                    <div class="status-overlay" id="status-overlay">
                         <div class="status-card">
                             <div class="status-head">
-                                <strong id="status-title">Loading Level 1 · Underwater Rock 2.0 Maze</strong>
-                                <span class="status-badge" id="status-badge">LOADING</span>
+                                <strong id="status-title">Sculpting Rock Formation 2.0 Showcase</strong>
+                                <span class="status-badge" id="status-badge">10%</span>
                             </div>
-                            <div class="status-msg" id="status-msg">Initializing WebGL2 &amp; Custom Underwater Rock Formation 2.0...</div>
+                            <div class="status-msg" id="status-msg">Initializing Sparse-Brick QEF Dual-Contour Engine...</div>
                             <div class="status-bar-track"><div class="status-bar-fill" id="status-bar-fill"></div></div>
                         </div>
                     </div>
 
                     <div class="hud-bottom-pill">
                         <div class="hud-group" id="hud-telemetry">
-                            <span>Mode: <b id="hud-mode">Unreal FlyCam</b></span>
+                            Mode: <b id="hud-mode">Orbit Inspect</b>
                             <span>·</span>
-                            <span>Speed: <b class="tabular" id="hud-speed">2.8×</b></span>
+                            Exhibit: <b id="hud-exhibit" class="tabular">01 / 16</b>
                             <span>·</span>
-                            <span>Pos: <b class="tabular" id="hud-pos">0, 6, 1740</b></span>
+                            Unique Meshes: <b id="hud-ready" class="tabular">1 / 16</b>
                         </div>
-                        <div class="hud-group" id="hud-controls-hint">
-                            <span><span class="kbd">Drag</span> Look</span>
-                            <span><span class="kbd">WASD</span> Move/Drive</span>
-                            <span><span class="kbd">E/Q</span> Up/Dn</span>
-                            <span><span class="kbd">Shift</span> Boost</span>
-                            <span><span class="kbd">Wheel</span> Speed/Zoom</span>
-                            <span><span class="kbd">V</span> Fly/Drive</span>
-                            <span><span class="kbd">M</span> Map</span>
-                            <span><span class="kbd">H</span> Sliders</span>
+                        <div class="hud-group">
+                            <span class="kbd">Drag</span> Orbit/Look
+                            <span class="kbd">Wheel</span> Zoom
+                            <span class="kbd">← / →</span> Next Rock
+                            <span class="kbd">R</span> Spin
+                            <span class="kbd">V</span> Orbit/Fly
+                            <span class="kbd">M</span> Map
+                            <span class="kbd">H</span> Sliders
                         </div>
                     </div>
                 </div>
             </section>
 
-            <aside class="right-panel" id="right-panel" aria-label="Environment & Water Optics Slider Controls">
+            <aside class="right-panel" aria-label="Rock Showcase Inspector">
                 <div class="inspector-head">
                     <div>
-                        <h2>Environment Inspector</h2>
-                        <span>Project Zero · Underwater Rock 2.0</span>
+                        <h2>Showcase Inspector</h2>
+                        <span>Zero-Repetition Pure-SDF QEF</span>
                     </div>
-                    <button class="pill-action" id="btn-collapse-inline" type="button">Hide</button>
+                    <button class="pill-action" id="btn-inspector-close" type="button">Hide</button>
                 </div>
 
                 <div class="inspector-scroll">
                     <div class="pz-card">
-                        <div class="pz-card-title"><span>World Telemetry</span><b id="maze-seed-badge">SEED 4107 · 3.5×640m</b></div>
+                        <div class="pz-card-title">
+                            <span>EXHIBIT TELEMETRY</span>
+                            <b id="maze-seed-badge" class="tabular">SEED 4107 · 16 UNIQUE</b>
+                        </div>
                         <div class="kpi-trio">
-                            <div class="kpi-pill highlight"><span>Solar Cycle</span><strong class="tabular" id="kpi-dayphase">DAY · 38°</strong></div>
-                            <div class="kpi-pill"><span>Visibility</span><strong class="tabular" id="kpi-visibility">135 m</strong></div>
-                            <div class="kpi-pill"><span>Density</span><strong class="tabular" id="kpi-density">1.00×</strong></div>
+                            <div class="kpi-pill highlight">
+                                <span>LIGHTING</span>
+                                <strong id="kpi-light-mode" class="tabular">STUDIO</strong>
+                            </div>
+                            <div class="kpi-pill">
+                                <span>SUN ELEV</span>
+                                <strong id="kpi-sun-elev" class="tabular">38°</strong>
+                            </div>
+                            <div class="kpi-pill">
+                                <span>EXPOSURE</span>
+                                <strong id="kpi-exposure" class="tabular">1.08</strong>
+                            </div>
                         </div>
                     </div>
 
                     <div class="pz-card">
-                        <div class="pz-card-title"><span>Water Properties &amp; Ceiling</span><b>Optics</b></div>
-                        <div class="slider-row">
-                            <label for="rng-water-vis">Water Visibility</label>
-                            <input id="rng-water-vis" type="range" min="15" max="280" step="5" value="135" />
-                            <span class="val tabular" id="val-water-vis">135 m</span>
+                        <div class="pz-card-title">
+                            <span>LIGHTING ENVIRONMENT</span>
+                            <b>PRESETS</b>
                         </div>
-                        <div class="slider-row">
-                            <label for="rng-water-density">Water Thickness</label>
-                            <input id="rng-water-density" type="range" min="0.20" max="2.50" step="0.05" value="1.00" />
-                            <span class="val tabular" id="val-water-density">1.00×</span>
+                        <div class="lighting-pills" id="lighting-pills">
+                            <button class="lighting-pill active" data-preset="studio" type="button">Studio Daylight</button>
+                            <button class="lighting-pill" data-preset="raking" type="button">Golden Raking</button>
+                            <button class="lighting-pill" data-preset="noon" type="button">High Noon</button>
+                            <button class="lighting-pill" data-preset="underwater" type="button">Clear Underwater</button>
                         </div>
-                        <div class="slider-row">
-                            <label for="rng-water-turbidity">Water Turbidity</label>
-                            <input id="rng-water-turbidity" type="range" min="0.00" max="1.50" step="0.05" value="0.38" />
-                            <span class="val tabular" id="val-water-turbidity">0.38</span>
-                        </div>
-                        <div class="slider-row">
-                            <label for="rng-surface-y">Water Ceiling Y</label>
-                            <input id="rng-surface-y" type="range" min="22" max="90" step="1" value="44" />
-                            <span class="val tabular" id="val-surface-y">44 m</span>
-                        </div>
-                        <div class="slider-row">
-                            <label for="rng-swell">Water Swell Speed</label>
-                            <input id="rng-swell" type="range" min="0" max="2.5" step="0.05" value="1.0" />
-                            <span class="val tabular" id="val-swell">1.00×</span>
-                        </div>
-                    </div>
-
-                    <div class="pz-card">
-                        <div class="pz-card-title"><span>Sun &amp; Night Cycle</span><b>-18°..86°</b></div>
                         <div class="slider-row">
                             <label for="rng-sun-elev">Sun Elevation</label>
-                            <input id="rng-sun-elev" type="range" min="-18" max="86" step="1" value="38" />
-                            <span class="val tabular" id="val-sun-elev">38°</span>
+                            <input id="rng-sun-elev" type="range" min="4" max="82" step="1" value="38" />
+                            <span class="val" id="val-sun-elev">38°</span>
                         </div>
                         <div class="slider-row">
                             <label for="rng-sun-azim">Sun Azimuth</label>
-                            <input id="rng-sun-azim" type="range" min="-180" max="180" step="2" value="-18" />
-                            <span class="val tabular" id="val-sun-azim">-18°</span>
+                            <input id="rng-sun-azim" type="range" min="-180" max="180" step="1" value="-42" />
+                            <span class="val" id="val-sun-azim">-42°</span>
                         </div>
                         <div class="slider-row">
-                            <label for="rng-caustic-int">Caustic Intensity</label>
-                            <input id="rng-caustic-int" type="range" min="0" max="2.8" step="0.05" value="1.25" />
-                            <span class="val tabular" id="val-caustic-int">1.25</span>
-                        </div>
-                        <div class="slider-row">
-                            <label for="rng-caustic-scale">Caustic Scale</label>
-                            <input id="rng-caustic-scale" type="range" min="0.4" max="2.0" step="0.05" value="1.0" />
-                            <span class="val tabular" id="val-caustic-scale">1.00×</span>
-                        </div>
-                        <div class="slider-row">
-                            <label for="rng-godrays">Godray Shafts</label>
-                            <input id="rng-godrays" type="range" min="0" max="2.5" step="0.05" value="1.20" />
-                            <span class="val tabular" id="val-godrays">1.20</span>
-                        </div>
-                        <div class="slider-row">
-                            <label for="rng-bloom">HDR Bloom</label>
-                            <input id="rng-bloom" type="range" min="0" max="1.0" step="0.02" value="0.32" />
-                            <span class="val tabular" id="val-bloom">0.32</span>
+                            <label for="rng-exposure">Tone Exposure</label>
+                            <input id="rng-exposure" type="range" min="0.65" max="1.65" step="0.02" value="1.08" />
+                            <span class="val" id="val-exposure">1.08</span>
                         </div>
                     </div>
 
                     <div class="pz-card">
-                        <div class="pz-card-title"><span>Marine Rock 2.0 &amp; Maze</span><b>Pure-SDF</b></div>
-                        <div class="slider-row">
-                            <label for="rng-strata">Stone Tone</label>
-                            <input id="rng-strata" type="range" min="0.2" max="1.5" step="0.05" value="1.00" />
-                            <span class="val tabular" id="val-strata">1.00</span>
+                        <div class="pz-card-title">
+                            <span>STONE SURFACE &amp; RELIEF</span>
+                            <b>MATERIAL</b>
                         </div>
                         <div class="slider-row">
-                            <label for="rng-maze-len">Maze Length</label>
-                            <input id="rng-maze-len" type="range" min="0.4" max="1.6" step="0.05" value="1.0" />
-                            <span class="val tabular" id="val-maze-len">1.00×</span>
+                            <label for="rng-micro-grain">Micro-Grain Bump</label>
+                            <input id="rng-micro-grain" type="range" min="0" max="2.0" step="0.05" value="0.80" />
+                            <span class="val" id="val-micro-grain">0.80</span>
                         </div>
                         <div class="slider-row">
-                            <label for="rng-maze-width">Maze Width</label>
-                            <input id="rng-maze-width" type="range" min="0.7" max="1.6" step="0.05" value="1.0" />
-                            <span class="val tabular" id="val-maze-width">1.00×</span>
+                            <label for="rng-stone-contrast">Stone Saturation</label>
+                            <input id="rng-stone-contrast" type="range" min="0.4" max="1.4" step="0.02" value="1.00" />
+                            <span class="val" id="val-stone-contrast">1.00</span>
                         </div>
                         <div class="slider-row">
-                            <label for="rng-lane-width">Corridor Width</label>
-                            <input id="rng-lane-width" type="range" min="14" max="32" step="1" value="23" />
-                            <span class="val tabular" id="val-lane-width">23 m</span>
+                            <label for="rng-fly-speed">Fly Speed</label>
+                            <input id="rng-fly-speed" type="range" min="0.4" max="5.0" step="0.1" value="1.8" />
+                            <span class="val" id="val-fly-speed">1.8×</span>
+                        </div>
+                    </div>
+
+                    <div class="pz-card">
+                        <div class="pz-card-title">
+                            <span>GALLERY SEED &amp; REBUILD</span>
+                            <b>UNIQUE BAKE</b>
                         </div>
                         <div class="seed-row">
-                            <input id="inp-seed" class="seed-input" type="number" value="4107" min="1" max="999999" aria-label="Maze Seed" />
-                            <button id="btn-regen-maze" class="regen-btn" type="button">Regenerate Maze</button>
-                        </div>
-                    </div>
-
-                    <div class="pz-card">
-                        <div class="pz-card-title"><span>Camera &amp; Vehicle</span><b>WASD</b></div>
-                        <div class="slider-row">
-                            <label for="rng-fly-speed">Unreal Fly Speed</label>
-                            <input id="rng-fly-speed" type="range" min="0.4" max="20.0" step="0.2" value="2.8" />
-                            <span class="val tabular" id="val-fly-speed">2.8×</span>
-                        </div>
-                        <div class="slider-row">
-                            <label for="rng-chase-dist">Car Chase Dist</label>
-                            <input id="rng-chase-dist" type="range" min="5.0" max="26.0" step="0.5" value="10.5" />
-                            <span class="val tabular" id="val-chase-dist">10.5 m</span>
+                            <input class="seed-input" id="inp-seed" type="number" value="4107" step="1" />
+                            <button class="regen-btn" id="btn-regen-showcase" type="button">Regenerate All 16</button>
                         </div>
                     </div>
                 </div>
@@ -226,13 +205,13 @@
         var t = document.getElementById('status-title');
         var b = document.getElementById('status-badge');
         var m = document.getElementById('status-msg');
-        if (t) t.textContent = 'Level 1 Initialization Failed';
+        if (t) t.textContent = 'Showcase Initialization Failed';
         if (b) b.textContent = 'FAILED';
         if (m) m.textContent = String(msg || 'Unknown error');
       };
       window.addEventListener('error', function(e) { window.__l1ShowError(e.message || (e.error && e.error.message)); });
       window.addEventListener('unhandledrejection', function(e) { window.__l1ShowError(e.reason && (e.reason.stack || e.reason.message) || e.reason); });
     </script>
-    <script type="module" src="./main.js?v=13"></script>
+    <script type="module" src="./main.js?v=15"></script>
 </body>
 </html>

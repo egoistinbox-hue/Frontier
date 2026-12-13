@@ -266,7 +266,7 @@ button {
     position: relative;
     flex: 1;
     min-height: 0;
-    background: #06131c;
+    background: #0b0e14;
 }
 #viewport-canvas {
     width: 100%;
@@ -275,7 +275,85 @@ button {
     outline: none;
 }
 
-/* 2D Topographic Maze Minimap Card */
+/* Floating Active Exhibit Spec Card (Top-Left inside Viewport) */
+.exhibit-card {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 8;
+    max-width: 340px;
+    padding: 10px 13px;
+    border-radius: 14px;
+    background: rgba(11, 14, 20, 0.80);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+    pointer-events: none;
+}
+.exhibit-card-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.exhibit-code {
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--highlight-bg);
+    color: var(--highlight-ink);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+}
+.exhibit-badge {
+    font-size: 9.5px;
+    letter-spacing: 0.7px;
+    color: var(--warm);
+    font-weight: 500;
+}
+.exhibit-tris {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+}
+.exhibit-title {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text);
+}
+.exhibit-recipe {
+    font-size: 11px;
+    color: var(--text-soft);
+    line-height: 1.32;
+}
+
+.lighting-pills {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+}
+.lighting-pill {
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 9px;
+    font-size: 11px;
+    color: var(--text-soft);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--line);
+    text-align: center;
+}
+.lighting-pill:hover { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+.lighting-pill.active {
+    background: var(--highlight-bg);
+    color: var(--highlight-ink);
+    border-color: transparent;
+    font-weight: 500;
+}
+
+/* 2D Gallery Map Card */
 .minimap-card {
     position: absolute;
     top: 12px;
@@ -284,7 +362,7 @@ button {
     width: 190px;
     padding: 8px;
     border-radius: 16px;
-    background: rgba(9, 16, 22, 0.80);
+    background: rgba(9, 13, 18, 0.82);
     backdrop-filter: blur(12px);
     border: 1px solid rgba(255, 255, 255, 0.13);
     display: flex;
@@ -314,7 +392,7 @@ button {
 }
 #maze-minimap {
     width: 174px;
-    height: 278px;
+    height: 174px;
     display: block;
     border-radius: 10px;
     border: 1px solid rgba(255, 255, 255, 0.09);

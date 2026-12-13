@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Level 2 — Procedural Spider Territory &amp; Cobweb Architecture</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <canvas id="viewport"></canvas>
+
+  <div class="hud-top">
+    <div class="title-pill">
+      <h1>Level 2 · Procedural Spider Territory &amp; Cobwebs</h1>
+      <span class="badge">Physical Silk + Raycast Anchors</span>
+    </div>
+    <div class="view-bar" id="viewBar"></div>
+  </div>
+
+  <button class="toggle-panel-btn" id="openPanelBtn" type="button">Controls</button>
+
+  <aside class="inspector" id="inspectorPanel">
+    <div class="inspector-header">
+      <h2>Silk &amp; Habitat Lab</h2>
+      <button class="icon-btn" id="closePanelBtn" type="button">Hide</button>
+    </div>
+    <div class="inspector-body">
+      <div>
+        <div class="section-label">Atmosphere &amp; Light Shafts</div>
+        <div class="preset-grid" id="lightingGrid"></div>
+      </div>
+
+      <div>
+        <div class="section-label">Web Archetypes</div>
+        <div class="check-list">
+          <label class="check-item"><span>1 · Funnel-Web Retreats</span><input type="checkbox" id="chkFunnel" checked /></label>
+          <label class="check-item"><span>2 · Tangled Cobwebs &amp; Cocoons</span><input type="checkbox" id="chkCobweb" checked /></label>
+          <label class="check-item"><span>3 · Cave Drapes &amp; Egg Sacs</span><input type="checkbox" id="chkDrape" checked /></label>
+          <label class="check-item"><span>4 · Sheet &amp; Portal Membranes</span><input type="checkbox" id="chkPortal" checked /></label>
+          <label class="check-item"><span>5 · Orb &amp; Bridge Webs</span><input type="checkbox" id="chkOrb" checked /></label>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-label">Biomechanics &amp; Silk Optics</div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Silk Tension (Sag ↔ Taut)</span><span id="valTension">0.68</span></div>
+          <input type="range" id="rngTension" min="0.1" max="1.0" step="0.02" value="0.68" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Web Density</span><span id="valDensity">1.00</span></div>
+          <input type="range" id="rngDensity" min="0.4" max="1.5" step="0.05" value="1.0" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Strand Thickness</span><span id="valThick">1.00</span></div>
+          <input type="range" id="rngThick" min="0.5" max="2.0" step="0.05" value="1.0" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Thin-Film Iridescence</span><span id="valIrid">0.45</span></div>
+          <input type="range" id="rngIrid" min="0.0" max="1.0" step="0.02" value="0.45" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Anisotropic Sheen</span><span id="valSheen">1.15</span></div>
+          <input type="range" id="rngSheen" min="0.2" max="2.2" step="0.05" value="1.15" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Dust &amp; Aging</span><span id="valDust">0.32</span></div>
+          <input type="range" id="rngDust" min="0.0" max="1.0" step="0.02" value="0.32" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Cave Draft Wind</span><span id="valWind">0.55</span></div>
+          <input type="range" id="rngWind" min="0.0" max="1.8" step="0.05" value="0.55" />
+        </div>
+      </div>
+
+      <div>
+        <div class="section-label">Procedural Seed</div>
+        <div class="seed-row">
+          <input type="number" id="seedInput" value="1337" step="1" />
+          <button class="primary-btn" id="regenBtn" type="button">Regenerate</button>
+        </div>
+      </div>
+
+      <div class="stats-box">
+        <div class="stat-item"><span>Silk Strands</span><strong id="statStrands">0</strong></div>
+        <div class="stat-item"><span>Woven Sheets</span><strong id="statSheets">0</strong></div>
+        <div class="stat-item"><span>Cocoons &amp; Sacs</span><strong id="statSacs">0</strong></div>
+        <div class="stat-item"><span>Raycast Anchors</span><strong id="statAnchors">0</strong></div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="hint-footer">Drag: Orbit · Shift+Drag / Right-Drag: Pan · Scroll: Zoom · WASD/QE: Move</div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

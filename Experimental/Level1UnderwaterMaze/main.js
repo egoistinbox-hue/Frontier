@@ -1,7 +1,7 @@
 import * as THREE from '../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { RockShowcaseWorld } from './src/RockShowcaseWorld.js?v=22';
-import { createShowcaseController } from './src/ShowcaseController.js?v=22';
-import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=22';
+import { RockShowcaseWorld } from './src/RockShowcaseWorld.js?v=23';
+import { createShowcaseController } from './src/ShowcaseController.js?v=23';
+import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=23';
 
 const StatusOverlayEl = document.getElementById('status-overlay');
 const StatusTitleEl = document.getElementById('status-title');
@@ -209,7 +209,8 @@ async function Boot() {
 
     const SHORT_NAMES = [
       'Pillow', 'Rift', 'Columns', 'Arch', 'Gorge', 'Shelf', 'Spurs', 'Vents',
-      'Cascade', 'Cenote', 'Nodules', 'Sea Cave', 'Caprock', 'Bridge', 'Terraces', 'Karst'
+      'Cascade', 'Cenote', 'Nodules', 'Sea Cave', 'Caprock', 'Bridge', 'Terraces', 'Karst',
+      'Keyhole', 'Rope Lava', 'Plates', 'Graben', 'Skylight', 'Sea-Stack', 'Hogback', 'Spires', 'Tunnel'
     ];
     function RebuildPresetStrip() {
       const strip = document.getElementById('preset-strip');

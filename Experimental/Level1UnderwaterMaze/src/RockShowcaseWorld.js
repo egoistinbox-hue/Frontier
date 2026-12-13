@@ -3,12 +3,12 @@ import {
   UNDERWATER_GEOLOGY_EXHIBITS,
   loadPrebakedGeologyGeometry,
   bakeGeologyExhibitGeometry
-} from './UnderwaterGeologyCatalog.js';
+} from './UnderwaterGeologyCatalog.js?v=23';
 import {
   createSubseaRockMaterial,
   createSubseaSeabedMaterial,
   createSubseaDomeMaterial
-} from './RockShowcaseShaders.js';
+} from './RockShowcaseShaders.js?v=23';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -135,8 +135,8 @@ export class RockShowcaseWorld {
     this.domeMesh.frustumCulled = false;
     this.scene.add(this.domeMesh);
 
-    // 2. 4x4 Seafloor Transect Grid (32 m spacing so all 16 formations have wide seabed skirts)
-    const cols = 4;
+    // 2. 5x5 Seafloor Transect Grid (32 m spacing so all 25 formations have wide seabed skirts)
+    const cols = 5;
     const rows = Math.ceil(UNDERWATER_GEOLOGY_EXHIBITS.length / cols);
     const spacingX = 32;
     const spacingZ = 32;

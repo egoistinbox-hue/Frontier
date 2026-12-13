@@ -11,7 +11,7 @@ export function createShowcaseMinimap2D(canvas, world, onSelectExhibit) {
   let activeIndex = 0;
 
   const spanX = 132.0;
-  const spanZ = 96.0;
+  const spanZ = 132.0;
   function toMap(wx, wz) {
     const w = canvas.width;
     const h = canvas.height;
@@ -51,16 +51,17 @@ export function createShowcaseMinimap2D(canvas, world, onSelectExhibit) {
     ctx.fillStyle = '#071018';
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle seafloor transect grid lines
+    // Subtle 4x4 seafloor transect grid lines
     ctx.strokeStyle = 'rgba(130, 210, 230, 0.08)';
     ctx.lineWidth = 1;
     for (let g = 1; g < 4; g++) {
       const p = (g / 4) * w;
       ctx.beginPath(); ctx.moveTo(p, 8); ctx.lineTo(p, h - 8); ctx.stroke();
+      const q = (g / 4) * h;
+      ctx.beginPath(); ctx.moveTo(8, q); ctx.lineTo(w - 8, q); ctx.stroke();
     }
-    ctx.beginPath(); ctx.moveTo(8, h * 0.5); ctx.lineTo(w - 8, h * 0.5); ctx.stroke();
 
-    // 8 Underwater Geological Formation Stations
+    // 16 Underwater Geological Formation Stations
     for (let i = 0; i < curWorld.exhibits.length; i++) {
       const ex = curWorld.exhibits[i];
       const [mx, my] = toMap(ex.group.position.x, ex.group.position.z);
@@ -68,7 +69,7 @@ export function createShowcaseMinimap2D(canvas, world, onSelectExhibit) {
       const isVolc = ex.spec.geologyType === 'volcanic';
 
       ctx.beginPath();
-      ctx.arc(mx, my, isAct ? 15 : 12, 0, Math.PI * 2);
+      ctx.arc(mx, my, isAct ? 13.5 : 11, 0, Math.PI * 2);
       ctx.fillStyle = isAct
         ? 'rgba(239, 244, 207, 0.24)'
         : (isVolc ? 'rgba(90, 155, 190, 0.14)' : 'rgba(180, 195, 165, 0.14)');

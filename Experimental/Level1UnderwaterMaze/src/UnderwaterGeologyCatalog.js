@@ -1076,11 +1076,923 @@ export const UNDERWATER_GEOLOGY_EXHIBITS = [
       ];
       return doc;
     }
+  },
+  {
+    id: 'noaa-steep-pillow-cascade',
+    code: '09',
+    shortName: 'Cascade',
+    name: 'Steep Draped Pillow-Lava Cascade',
+    geologyType: 'volcanic',
+    badge: '5 SPLINES + RIDGE + CRACKS',
+    recipe: 'Steep Ridge Core · 5 Draped Cascading Lava-Tube Splines · Inter-Tube Silt Valleys & Rope Strata',
+    photoRef: 'NOAA Steep Draped Pillow-Tube Escarpment',
+    resolution: 78,
+    taubinPasses: 1,
+    targetSpan: 11.8,
+    embedDepth: 0.45,
+    camYawDeg: 28,
+    camPitchDeg: 18,
+    buildDoc: (seed) => {
+      const s = seed % 83;
+      const doc = createDefaultRock2Document('stack-smooth-rock');
+      doc.layers = [
+        // 1. Steep volcanic ridge core backing the draped lava tubes
+        createRock2Layer('cliff_block', {
+          name: 'Volcanic Escarpment Core',
+          combineMode: 'union',
+          stoneTone: 'obsidian',
+          seed: 10103 + s,
+          posX: 0.0, posY: 0.0, posZ: -1.6,
+          width: 7.4, height: 6.2, length: 4.2,
+          cliffProfile: 'rampart', roundness: 0.22, batterTaper: 0.44, flatBottom: 0.92
+        }),
+        // 2. Central steep cascading lava tube
+        createRock2Layer('custom_sculpt_rock', {
+          name: 'Central Steep Lava Tube',
+          combineMode: 'smooth_union',
+          blendRadius: 0.36,
+          stoneTone: 'obsidian',
+          seed: 10121 + s,
+          width: 1.65, height: 1.55, length: 1.75,
+          analyticBlend: 0.86, expHoriz: 0.95, expVert: 0.92, roundness: 0.65,
+          generator: createRock2Generator('spline', {
+            seed: 10129 + s,
+            splineMode: 'wall',
+            knots: [
+              { x: -0.2, y: 5.6, z: -1.8, scale: 0.86 },
+              { x:  0.1, y: 3.6, z: -0.2, scale: 1.04 },
+              { x:  0.3, y: 1.8, z:  1.4, scale: 1.12 },
+              { x:  0.4, y: 0.3, z:  3.0, scale: 1.18 }
+            ],
+            count: 7, alignToTangent: 1, spacingJitter: 0.05,
+            shapeVariety: 0.36, intraBlend: 0.54, uniqueSeeds: 1
+          })
+        }),
+        // 3. West diagonal draped lava lobe
+        createRock2Layer('custom_sculpt_rock', {
+          name: 'West Draped Lava Tube',
+          combineMode: 'smooth_union',
+          blendRadius: 0.32,
+          stoneTone: 'basalt',
+          seed: 10147 + s,
+          width: 1.50, height: 1.45, length: 1.60,
+          analyticBlend: 0.85, expHoriz: 0.95, expVert: 0.90, roundness: 0.65,
+          generator: createRock2Generator('spline', {
+            seed: 10159 + s,
+            splineMode: 'wall',
+            knots: [
+              { x: -1.1, y: 5.0, z: -1.4, scale: 0.88 },
+              { x: -2.2, y: 2.9, z:  0.2, scale: 1.05 },
+              { x: -3.2, y: 0.5, z:  2.2, scale: 1.14 }
+            ],
+            count: 6, alignToTangent: 1, spacingJitter: 0.05,
+            shapeVariety: 0.38, intraBlend: 0.54, uniqueSeeds: 1
+          })
+        }),
+        // 4. East bifurcating draped lava lobe
+        createRock2Layer('custom_sculpt_rock', {
+          name: 'East Bifurcating Lava Tube',
+          combineMode: 'smooth_union',
+          blendRadius: 0.32,
+          stoneTone: 'basalt',
+          seed: 10181 + s,
+          width: 1.55, height: 1.45, length: 1.65,
+          analyticBlend: 0.85, expHoriz: 0.95, expVert: 0.90, roundness: 0.65,
+          generator: createRock2Generator('spline', {
+            seed: 10193 + s,
+            splineMode: 'wall',
+            knots: [
+              { x: 1.0, y: 5.2, z: -1.4, scale: 0.88 },
+              { x: 2.3, y: 3.0, z:  0.1, scale: 1.06 },
+              { x: 3.1, y: 0.5, z:  2.0, scale: 1.15 }
+            ],
+            count: 6, alignToTangent: 1, spacingJitter: 0.05,
+            shapeVariety: 0.38, intraBlend: 0.54, uniqueSeeds: 1
+          })
+        }),
+        // 5. Outer flanking pillow toes
+        createRock2Layer('small_rock', {
+          name: 'Cascade Basal Pillow Lobes',
+          combineMode: 'union',
+          stoneTone: 'obsidian',
+          seed: 10217 + s,
+          posX: 0.0, posY: 0.0, posZ: 1.4,
+          width: 1.25, height: 0.82, length: 1.10,
+          clastStyle: 'subrounded', roundness: 0.42,
+          generator: createRock2Generator('splatter', {
+            splatterMode: 'talus_fan', count: 8, outerRadius: 4.4,
+            fanSpreadDeg: 220, pileHeight: 0.32, scaleMin: 0.55, scaleMax: 1.30, uniqueSeeds: 1
+          })
+        })
+      ];
+      doc.weatheringStack = [
+        {
+          id: 'cascade-strata',
+          type: 'basic_weathering',
+          enabled: true,
+          params: {
+            strength: 0.66, strataStrength: 0.52, strataFreq: 7.0,
+            cragRoughness: 0.54, microGrain: 0.44, edgeSoften: 0.04,
+            strataTiltDeg: 22, patinaStrength: 0.48, seed: 10241, simDriven: false
+          }
+        },
+        {
+          id: 'cascade-cracks',
+          type: 'voronoi_cracks',
+          enabled: true,
+          params: {
+            strength: 0.48, crackScale: 1.30, skinDepth: 0.10, apertureScale: 1.55,
+            warpAmount: 0.55, splinterStrength: 0.20, directionalBias: 0.25,
+            grikeRound: 0.16, seed: 10259, simDriven: false
+          }
+        }
+      ];
+      return doc;
+    }
+  },
+  {
+    id: 'cenote-speleothem-vault',
+    code: '10',
+    shortName: 'Cenote',
+    name: 'Flooded Cenote Speleothem Vault',
+    geologyType: 'carbonate',
+    badge: 'BOOLEAN VAULT + COLUMNS + SCULPT',
+    recipe: 'Eroded Karst Canopy · Boolean Grotto Hollow · Rooted Speleothem Pillars & Stalagmites',
+    photoRef: 'Flooded Limestone Cenote Stalactite & Column Cavern',
+    resolution: 78,
+    taubinPasses: 1,
+    targetSpan: 11.8,
+    embedDepth: 0.42,
+    camYawDeg: 24,
+    camPitchDeg: 14,
+    buildDoc: (seed) => {
+      const s = seed % 79;
+      const doc = createDefaultRock2Document('stack-cliff-outcrop');
+      doc.layers = [
+        // 1. Thick karst cavern backwall
+        createRock2Layer('cliff_block', {
+          name: 'Cenote Limestone Backwall',
+          combineMode: 'union',
+          stoneTone: 'cobble',
+          seed: 10403 + s,
+          posX: 0.0, posY: 0.0, posZ: -2.2,
+          width: 9.2, height: 6.0, length: 3.4,
+          cliffProfile: 'overhang', overhangLean: 0.22, roundness: 0.14, batterTaper: 0.18, flatBottom: 0.94
+        }),
+        // 2. Irregular tiered karst cavern roof canopy
+        createRock2Layer('rock_slab', {
+          name: 'Cenote Cavern Roof Canopy',
+          combineMode: 'smooth_union',
+          blendRadius: 0.36,
+          stoneTone: 'limestone',
+          seed: 10421 + s,
+          posX: 0.0, posY: 4.15, posZ: 0.35, yawDeg: 4,
+          width: 9.2, height: 1.55, length: 5.6,
+          planShape: 'ledge', dipAngleDeg: 5, roundness: 0.16
+        }),
+        // 2b. Stepped upper reef crown ridge breaking flat ceiling silhouette
+        createRock2Layer('cliff_block', {
+          name: 'Upper Karst Crown Outcrop',
+          combineMode: 'smooth_union',
+          blendRadius: 0.38,
+          stoneTone: 'cobble',
+          seed: 10433 + s,
+          posX: -1.4, posY: 4.65, posZ: -0.6, yawDeg: -14,
+          width: 5.6, height: 1.85, length: 3.6,
+          cliffProfile: 'stepped', roundness: 0.16, batterTaper: 0.35, flatBottom: 0.20
+        }),
+        // 3. Boolean Hollow carving the submerged cavern vault beneath the roof
+        createRock2Layer('custom_sculpt_rock', {
+          name: 'Cenote Grotto Chamber Cutter',
+          isBoolean: true,
+          booleanOp: 'subtract',
+          combineMode: 'subtract',
+          blendRadius: 0.18,
+          stoneTone: 'cobble',
+          seed: 10447 + s,
+          posX: 0.1, posY: 1.55, posZ: 0.65,
+          width: 6.4, height: 2.95, length: 3.9,
+          analyticBlend: 0.78, expHoriz: 0.92, expVert: 0.85, roundness: 0.38, flatBottom: 0.0
+        }),
+        // 4. Rooted speleothem karst columns spanning cavern floor to ceiling
+        createRock2Layer('spire_pinnacle', {
+          name: 'Fused Speleothem Cavern Columns',
+          combineMode: 'smooth_union',
+          blendRadius: 0.32,
+          stoneTone: 'limestone',
+          seed: 10477 + s,
+          width: 1.55, height: 5.3, length: 1.50,
+          spireStyle: 'cathedral_organ', facetSides: 8, roundness: 0.20,
+          taper: 0.10, buttressRibs: 4, fluteDepth: 0.24, flatCap: 0.32,
+          generator: createRock2Generator('array', {
+            arrayMode: 'line',
+            startX: -2.9, startY: -0.2, startZ: 1.2,
+            endX:    2.9, endY: -0.2, endZ: 1.0,
+            countX: 3, scaleMin: 0.88, scaleMax: 1.18,
+            lateralJitter: 0.45, heightVariation: 0.12, yawJitterDeg: 180, uniqueSeeds: 1
+          })
+        }),
+        // 5. 3D Sculpt Layer: Hanging stalactite ceiling curtains anchored firmly into canopy underside
+        createRock2Layer('sculpt_layer', {
+          name: 'Hanging Stalactite Curtains',
+          brushOp: 'add',
+          brushRadius: 0.55,
+          brushStrength: 0.46,
+          dabs: [
+            { x: -1.3, y: 3.65, z: 1.45, nx: 0.0, ny: -0.96, nz: 0.25, tx: 1.0, tz: 0.0, r: 0.65, s: 0.46, h: 0.40, op: 'add', tone: 'inherit', strokeId: 1 },
+            { x:  1.4, y: 3.65, z: 1.55, nx: 0.0, ny: -0.96, nz: 0.25, tx: 1.0, tz: 0.0, r: 0.62, s: 0.44, h: 0.40, op: 'add', tone: 'inherit', strokeId: 2 },
+            { x:  0.0, y: 3.70, z: 1.85, nx: 0.0, ny: -0.95, nz: 0.30, tx: 1.0, tz: 0.0, r: 0.58, s: 0.42, h: 0.40, op: 'add', tone: 'inherit', strokeId: 3 }
+          ]
+        }),
+        // 6. Wide-based rooted floor stalagmites emerging cleanly from cave silt
+        createRock2Layer('spire_pinnacle', {
+          name: 'Submerged Floor Stalagmites',
+          combineMode: 'union',
+          stoneTone: 'cobble',
+          seed: 10501 + s,
+          posX: 0.2, posY: -0.15, posZ: 2.3,
+          width: 1.05, height: 1.55, length: 1.00,
+          spireStyle: 'karst_razor', facetSides: 7, roundness: 0.22,
+          taper: 0.36, buttressRibs: 3, fluteDepth: 0.16, flatCap: 0.18,
+          generator: createRock2Generator('scatter', {
+            count: 5, scatterWidth: 5.2, scatterLength: 2.2, minSpacing: 1.05,
+            shapeVariety: 0.85, scaleMin: 0.68, scaleMax: 1.25, uniqueSeeds: 1
+          })
+        })
+      ];
+      doc.weatheringStack = [
+        {
+          id: 'cenote-strata',
+          type: 'basic_weathering',
+          enabled: true,
+          params: {
+            strength: 0.82, strataStrength: 0.78, strataFreq: 5.6,
+            cragRoughness: 0.74, microGrain: 0.50, edgeSoften: 0.03,
+            strataTiltDeg: 4, patinaStrength: 0.56, seed: 10521, simDriven: false
+          }
+        },
+        {
+          id: 'cenote-dissolution',
+          type: 'chemical_dissolution',
+          enabled: true,
+          params: {
+            strength: 0.48, basalNotchDepth: 0.14, basalNotchHeight: 0.10,
+            cornerRound: 0.26, solutionPitting: 0.38, stainStrength: 0.52,
+            seed: 10539, simDriven: false
+          }
+        }
+      ];
+      return doc;
+    }
+  },
+  {
+    id: 'brecciated-pillow-ridge',
+    code: '11',
+    shortName: 'Nodules',
+    name: 'Brecciated Pillow-Nodule Ridge',
+    geologyType: 'volcanic',
+    badge: 'RIDGE + SPLATTER + FAULT',
+    recipe: 'Low Sheet-Lava Ridge · Protruding Pillow-Basalt Nodules · Cooling Joint Shear & Seafloor Rubble',
+    photoRef: 'NOAA Brecciated Pillow-Nodule Seafloor Flow',
+    resolution: 78,
+    taubinPasses: 0,
+    targetSpan: 11.8,
+    embedDepth: 0.36,
+    camYawDeg: 34,
+    camPitchDeg: 24,
+    buildDoc: (seed) => {
+      const s = seed % 71;
+      const doc = createDefaultRock2Document('stack-boulder-pile');
+      doc.layers = [
+        // 1. Low submarine sheet-flow base mound
+        createRock2Layer('linear_dike', {
+          name: 'Broad Volcanic Sheet-Flow Mound',
+          combineMode: 'union',
+          stoneTone: 'obsidian',
+          seed: 11104 + s,
+          posX: 0.0, posY: 0.0, posZ: 0.0, yawDeg: 18,
+          width: 9.6, height: 1.55, length: 4.8,
+          linearStyle: 'strike_rib', dipTiltDeg: 6, crestSharpness: 0.18,
+          spineSegments: 4, crestUndulation: 0.38, wallTaper: 0.25, strikeBow: 0.20, roundness: 0.36
+        }),
+        // 2. Protruding bulbous & fractured basalt pillow nodules across crest
+        createRock2Layer('big_boulder', {
+          name: 'Extruded Pillow-Basalt Nodules',
+          combineMode: 'smooth_union',
+          blendRadius: 0.10,
+          stoneTone: 'basalt',
+          seed: 11131 + s,
+          posX: 0.0, posY: 0.72, posZ: 0.0,
+          width: 1.95, height: 1.65, length: 1.80,
+          boulderStyle: 'subrounded', facetCount: 10, roundness: 0.34, flatBottom: 0.45,
+          generator: createRock2Generator('scatter', {
+            count: 14, scatterWidth: 8.2, scatterLength: 4.6, minSpacing: 0.95,
+            shapeVariety: 0.90, scaleMin: 0.62, scaleMax: 1.38, uniqueSeeds: 1
+          })
+        }),
+        // 3. Smaller quenched basalt breccia clasts around flanks
+        createRock2Layer('small_rock', {
+          name: 'Quenched Breccia Clast Apron',
+          combineMode: 'union',
+          stoneTone: 'obsidian',
+          seed: 11167 + s,
+          width: 0.98, height: 0.72, length: 0.92,
+          clastStyle: 'angular', facetCount: 8, roundness: 0.22,
+          generator: createRock2Generator('splatter', {
+            splatterMode: 'talus_fan', count: 12, outerRadius: 5.4,
+            fanSpreadDeg: 340, pileHeight: 0.32, scaleMin: 0.55, scaleMax: 1.32, uniqueSeeds: 1
+          })
+        }),
+        // 4. Transverse cooling fracture cutting the nodule ridge
+        createRock2Layer('split_fault', {
+          name: 'Sheet-Flow Cooling Joint',
+          splitMode: 'single_plane',
+          stoneTone: 'obsidian',
+          originX: 0.4, originY: 0.8, originZ: 0.0,
+          strikeYawDeg: 78, dipPitchDeg: 68,
+          macroWavinessAmp: 0.14, microJaggednessAmp: 0.02,
+          crackGapWidth: 0.14, lipChamfer: 0.05,
+          normalHeave: 0.08, strikeSlip: 0.14, dipSlip: 0.08,
+          seed: 11197 + s
+        })
+      ];
+      doc.weatheringStack = [
+        {
+          id: 'nodule-crag',
+          type: 'basic_weathering',
+          enabled: true,
+          params: {
+            strength: 0.78, strataStrength: 0.32, strataFreq: 5.0,
+            cragRoughness: 0.74, microGrain: 0.58, edgeSoften: 0.03,
+            strataTiltDeg: 8, patinaStrength: 0.54, seed: 11213, simDriven: false
+          }
+        },
+        {
+          id: 'nodule-cracks',
+          type: 'voronoi_cracks',
+          enabled: true,
+          params: {
+            strength: 0.48, crackScale: 1.45, skinDepth: 0.10, apertureScale: 1.50,
+            warpAmount: 0.55, splinterStrength: 0.22, directionalBias: 0.20,
+            grikeRound: 0.15, seed: 11229, simDriven: false
+          }
+        }
+      ];
+      return doc;
+    }
+  },
+  {
+    id: 'reef-dropoff-sea-cave',
+    code: '12',
+    shortName: 'Sea Cave',
+    name: 'Reef Drop-Off Wall & Sea Cave',
+    geologyType: 'carbonate',
+    badge: 'CLIFF + PORTAL + SCULPT',
+    recipe: 'Tall Stepped Reef Drop-Off · Twin-Chamber Sea-Cave Portal · Projecting Ledges & Basal Talus',
+    photoRef: 'Deep Reef Drop-Off Cliff & Underwater Sea-Cave Portal',
+    resolution: 78,
+    taubinPasses: 1,
+    targetSpan: 11.8,
+    embedDepth: 0.44,
+    camYawDeg: 22,
+    camPitchDeg: 14,
+    buildDoc: (seed) => {
+      const s = seed % 67;
+      const doc = createDefaultRock2Document('stack-cliff-outcrop');
+      doc.layers = [
+        // 1. Tall vertical reef drop-off cliff wall
+        createRock2Layer('cliff_block', {
+          name: 'Reef Drop-Off Escarpment',
+          combineMode: 'union',
+          stoneTone: 'cobble',
+          seed: 12103 + s,
+          posX: 0.0, posY: 0.0, posZ: -0.8,
+          width: 9.2, height: 6.4, length: 4.6,
+          cliffProfile: 'stepped', ledgeStep: 0.35, roundness: 0.12, batterTaper: 0.18, flatBottom: 0.94
+        }),
+        // 2. Upper projecting carbonate shelf terrace
+        createRock2Layer('rock_slab', {
+          name: 'Upper Drop-Off Reef Terrace',
+          combineMode: 'smooth_union',
+          blendRadius: 0.34,
+          stoneTone: 'limestone',
+          seed: 12127 + s,
+          posX: -0.6, posY: 4.4, posZ: 0.6, yawDeg: 6,
+          width: 7.4, height: 1.25, length: 3.6,
+          planShape: 'ledge', dipAngleDeg: 5, roundness: 0.12
+        }),
+        // 3. Mid-wall projecting reef cornice
+        createRock2Layer('rock_slab', {
+          name: 'Mid-Wall Reef Cornice',
+          combineMode: 'smooth_union',
+          blendRadius: 0.28,
+          stoneTone: 'cobble',
+          seed: 12149 + s,
+          posX: 2.2, posY: 2.6, posZ: 1.0, yawDeg: -10,
+          width: 4.6, height: 0.95, length: 2.8,
+          planShape: 'plate', dipAngleDeg: -4, roundness: 0.12
+        }),
+        // 4. Boolean Subtraction: Tall irregular sea-cave portal entering the cliff base
+        createRock2Layer('custom_sculpt_rock', {
+          name: 'Primary Sea-Cave Portal Cutter',
+          isBoolean: true,
+          booleanOp: 'subtract',
+          combineMode: 'subtract',
+          blendRadius: 0.18,
+          stoneTone: 'cobble',
+          seed: 12171 + s,
+          posX: -0.5, posY: 1.25, posZ: 0.85, yawDeg: 14,
+          width: 3.45, height: 3.15, length: 4.80,
+          analyticBlend: 0.68, expHoriz: 0.88, expVert: 1.04, taper: 0.24, roundness: 0.34, flatBottom: 0.0
+        }),
+        // 5. Secondary interior side chamber pocket
+        createRock2Layer('custom_sculpt_rock', {
+          name: 'Inner Cavern Recess Cutter',
+          isBoolean: true,
+          booleanOp: 'chamfer_subtract',
+          combineMode: 'chamfer_subtract',
+          blendRadius: 0.16,
+          stoneTone: 'cobble',
+          seed: 12199 + s,
+          posX: -1.8, posY: 1.45, posZ: -0.45, yawDeg: -28,
+          width: 2.40, height: 2.35, length: 2.80,
+          analyticBlend: 0.72, roundness: 0.34, flatBottom: 0.0
+        }),
+        // 6. Basal fallen limestone talus outside cave mouth
+        createRock2Layer('small_rock', {
+          name: 'Cave-Mouth Reef Talus',
+          combineMode: 'union',
+          stoneTone: 'limestone',
+          seed: 12227 + s,
+          posX: 0.0, posY: 0.0, posZ: 1.8,
+          width: 0.95, height: 0.62, length: 0.88,
+          clastStyle: 'angular', roundness: 0.22,
+          generator: createRock2Generator('scatter', {
+            count: 8, scatterWidth: 7.4, scatterLength: 3.6, minSpacing: 1.05,
+            shapeVariety: 0.85, scaleMin: 0.50, scaleMax: 1.30, uniqueSeeds: 1
+          })
+        })
+      ];
+      doc.weatheringStack = [
+        {
+          id: 'seacave-strata',
+          type: 'basic_weathering',
+          enabled: true,
+          params: {
+            strength: 0.86, strataStrength: 0.90, strataFreq: 5.5,
+            cragRoughness: 0.78, microGrain: 0.50, edgeSoften: 0.03,
+            strataTiltDeg: 6, patinaStrength: 0.54, seed: 12251, simDriven: false
+          }
+        },
+        {
+          id: 'seacave-dissolution',
+          type: 'chemical_dissolution',
+          enabled: true,
+          params: {
+            strength: 0.62, basalNotchDepth: 0.48, basalNotchHeight: 0.12,
+            cornerRound: 0.30, solutionPitting: 0.40, stainStrength: 0.54,
+            seed: 12269, simDriven: false
+          }
+        }
+      ];
+      return doc;
+    }
+  },
+  {
+    id: 'fractured-basalt-caprock-wall',
+    code: '13',
+    shortName: 'Caprock',
+    name: 'Fractured Basalt Caprock Wall',
+    geologyType: 'volcanic',
+    badge: 'COLUMNS + CAPROCK + FAULT',
+    recipe: 'Ribbed Basalt Wall · Shattered Conjugate Caprock Crown · Angular Column-Drum Talus Apron',
+    photoRef: 'Coastal Basalt Column Wall & Shattered Caprock Scree',
+    resolution: 78,
+    taubinPasses: 0,
+    targetSpan: 11.8,
+    embedDepth: 0.42,
+    camYawDeg: 28,
+    camPitchDeg: 18,
+    buildDoc: (seed) => {
+      const s = seed % 61;
+      const doc = createDefaultRock2Document('stack-basalt-colonnade');
+      doc.layers = [
+        // 1. Tall ribbed basalt lower colonnade wall
+        createRock2Layer('basalt_column', {
+          name: 'Tight Vertical Basalt Ribs',
+          combineMode: 'union',
+          stoneTone: 'obsidian',
+          seed: 13103 + s,
+          width: 1.05, height: 4.8, length: 1.05,
+          basaltStyle: 'flat_stepped', polygonSides: 6, irregularity: 0.09,
+          edgeBevel: 0.03, capTilt: 0.08, socketDish: 0.0, pinchBands: 0.0,
+          generator: createRock2Generator('array', {
+            seed: 13119 + s,
+            arrayMode: 'colonnade_wall',
+            startX: -5.2, startY: 0.0, startZ: -1.0,
+            endX:    5.2, endY:   0.0, endZ: -0.6,
+            countX: 11, colonnadeRanks: 2, cellSpacing: 0.92,
+            terraceSteps: 4, terraceDrop: 0.35, radialLeanDeg: 2.5,
+            heightVariation: 0.16, scaleVariation: 0.08,
+            yawJitterDeg: 14, tiltJitterDeg: 2.0, shapeVariety: 0.45, uniqueSeeds: 1
+          })
+        }),
+        // 2. Massive fractured volcanic caprock crown resting atop the basalt ribs
+        createRock2Layer('cliff_block', {
+          name: 'Fractured Basalt Caprock Crown',
+          combineMode: 'smooth_union',
+          blendRadius: 0.24,
+          stoneTone: 'basalt',
+          seed: 13147 + s,
+          posX: 0.0, posY: 3.45, posZ: -0.9, yawDeg: 4,
+          width: 10.2, height: 2.65, length: 3.2,
+          cliffProfile: 'rampart', facetCount: 12, roundness: 0.08, batterTaper: 0.20, flatBottom: 0.15
+        }),
+        // 3. Conjugate shear jointing shattering the caprock & upper wall
+        createRock2Layer('split_fault', {
+          name: 'Caprock Conjugate Shear Set',
+          splitMode: 'conjugate_pair',
+          stoneTone: 'obsidian',
+          originX: 0.0, originY: 3.8, originZ: -0.8,
+          strikeYawDeg: 18, dipPitchDeg: 68, conjugateAngleDeg: 58,
+          planeCount: 2, spacing: 2.2, spacingJitter: 0.20,
+          macroWavinessAmp: 0.10, microJaggednessAmp: 0.018,
+          crackGapWidth: 0.13, lipChamfer: 0.05,
+          normalHeave: 0.07, strikeSlip: 0.14, dipSlip: 0.14,
+          seed: 13177 + s
+        }),
+        // 4. Dense angular fallen basalt column drums & talus at the base
+        createRock2Layer('small_rock', {
+          name: 'Basal Column-Drum Talus Apron',
+          combineMode: 'union',
+          stoneTone: 'cobble',
+          seed: 13209 + s,
+          posX: 0.0, posY: 0.0, posZ: 1.0,
+          width: 0.95, height: 0.65, length: 0.92,
+          clastStyle: 'angular', facetCount: 6, roundness: 0.10,
+          generator: createRock2Generator('splatter', {
+            splatterMode: 'talus_fan', count: 12, outerRadius: 4.8,
+            fanSpreadDeg: 165, pileHeight: 0.42, scaleMin: 0.55, scaleMax: 1.40, uniqueSeeds: 1
+          })
+        })
+      ];
+      doc.weatheringStack = [
+        {
+          id: 'caprock-crag',
+          type: 'basic_weathering',
+          enabled: true,
+          params: {
+            strength: 0.76, strataStrength: 0.42, strataFreq: 5.5,
+            cragRoughness: 0.74, microGrain: 0.54, edgeSoften: 0.025,
+            strataTiltDeg: 8, patinaStrength: 0.56, seed: 13241, simDriven: false
+          }
+        }
+      ];
+      return doc;
+    }
+  },
+  {
+    id: 'twin-portal-reef-bridge',
+    code: '14',
+    shortName: 'Bridge',
+    name: 'Twin-Portal Limestone Reef Bridge',
+    geologyType: 'carbonate',
+    badge: 'S-SPLINE + DUAL PORTALS + SLAB',
+    recipe: 'Curved Reef Limestone Span · Twin Asymmetric Swim-Through Portals · Stepped Crown & Dissolution',
+    photoRef: 'Dual-Arch Underwater Limestone Reef Bridge',
+    resolution: 78,
+    taubinPasses: 1,
+    targetSpan: 12.2,
+    embedDepth: 0.44,
+    camYawDeg: 20,
+    camPitchDeg: 14,
+    buildDoc: (seed) => {
+      const s = seed % 59;
+      const doc = createDefaultRock2Document('stack-sandstone-arch');
+      doc.layers = [
+        // 1. Wide gently curving reef massif along S-spline
+        createRock2Layer('cliff_block', {
+          name: 'Reef Bridge Limestone Massif',
+          combineMode: 'union',
+          stoneTone: 'cobble',
+          seed: 14103 + s,
+          width: 3.2, height: 4.2, length: 3.4,
+          cliffProfile: 'stepped', ledgeStep: 0.32, roundness: 0.12, batterTaper: 0.18,
+          generator: createRock2Generator('spline', {
+            seed: 14119 + s,
+            splinePreset: 'arc',
+            knots: [
+              { x: -4.8, y: 0.0, z:  1.0, scale: 1.05 },
+              { x: -1.6, y: 0.3, z: -0.4, scale: 1.08 },
+              { x:  1.6, y: 0.2, z: -0.5, scale: 1.04 },
+              { x:  4.8, y: 0.0, z:  0.9, scale: 1.02 }
+            ],
+            count: 8, alignToTangent: 1, spacingJitter: 0.05,
+            shapeVariety: 0.62, intraBlend: 0.64, uniqueSeeds: 1
+          })
+        }),
+        // 2. Flat stepped upper reef deck across both spans
+        createRock2Layer('rock_slab', {
+          name: 'Upper Carbonate Bridge Deck',
+          combineMode: 'smooth_union',
+          blendRadius: 0.32,
+          stoneTone: 'limestone',
+          seed: 14149 + s,
+          posX: 0.0, posY: 3.25, posZ: -0.2, yawDeg: 4,
+          width: 9.8, height: 1.15, length: 3.6,
+          planShape: 'ledge', dipAngleDeg: 3, roundness: 0.12
+        }),
+        // 3. Boolean Portal 1 (West wide swim-through)
+        createRock2Layer('custom_sculpt_rock', {
+          name: 'West Reef Swim-Through Portal',
+          isBoolean: true,
+          booleanOp: 'subtract',
+          combineMode: 'subtract',
+          blendRadius: 0.16,
+          stoneTone: 'cobble',
+          seed: 14177 + s,
+          posX: -2.1, posY: 0.95, posZ: 0.0, yawDeg: 8,
+          width: 2.75, height: 2.45, length: 5.2,
+          analyticBlend: 0.68, expHoriz: 0.92, expVert: 1.02, taper: 0.22, roundness: 0.36, flatBottom: 0.0
+        }),
+        // 4. Boolean Portal 2 (East narrower surge arch)
+        createRock2Layer('custom_sculpt_rock', {
+          name: 'East Surge Arch Portal',
+          isBoolean: true,
+          booleanOp: 'chamfer_subtract',
+          combineMode: 'chamfer_subtract',
+          blendRadius: 0.15,
+          stoneTone: 'cobble',
+          seed: 14201 + s,
+          posX: 2.15, posY: 0.85, posZ: -0.1, yawDeg: -10,
+          width: 2.15, height: 2.15, length: 5.0,
+          analyticBlend: 0.70, expHoriz: 0.90, expVert: 1.0, taper: 0.25, roundness: 0.34, flatBottom: 0.0
+        }),
+        // 5. Basal rubble under portals
+        createRock2Layer('small_rock', {
+          name: 'Bridge Pier Rubble',
+          combineMode: 'union',
+          stoneTone: 'limestone',
+          seed: 14233 + s,
+          posX: 0.0, posY: 0.0, posZ: 0.6,
+          width: 0.90, height: 0.58, length: 0.82,
+          clastStyle: 'angular', roundness: 0.22,
+          generator: createRock2Generator('scatter', {
+            count: 7, scatterWidth: 8.6, scatterLength: 4.2, minSpacing: 1.15,
+            shapeVariety: 0.85, scaleMin: 0.50, scaleMax: 1.25, uniqueSeeds: 1
+          })
+        })
+      ];
+      doc.weatheringStack = [
+        {
+          id: 'bridge-strata',
+          type: 'basic_weathering',
+          enabled: true,
+          params: {
+            strength: 0.84, strataStrength: 0.88, strataFreq: 5.4,
+            cragRoughness: 0.76, microGrain: 0.48, edgeSoften: 0.03,
+            strataTiltDeg: 4, patinaStrength: 0.52, seed: 14251, simDriven: false
+          }
+        },
+        {
+          id: 'bridge-dissolution',
+          type: 'chemical_dissolution',
+          enabled: true,
+          params: {
+            strength: 0.60, basalNotchDepth: 0.52, basalNotchHeight: 0.12,
+            cornerRound: 0.30, solutionPitting: 0.38, stainStrength: 0.52,
+            seed: 14269, simDriven: false
+          }
+        }
+      ];
+      return doc;
+    }
+  },
+  {
+    id: 'submarine-sheet-flow-terraces',
+    code: '15',
+    shortName: 'Terraces',
+    name: 'Submarine Sheet-Flow Terraces',
+    geologyType: 'volcanic',
+    badge: 'STEPPED SLABS + FAULT + TALUS',
+    recipe: '4 Cascading Sheet-Lava Shelves · Graben Fracture Notch · Quenched Volcanic Slab Rubble',
+    photoRef: 'NOAA Stepped Basalt Sheet-Flow Terraces & Fault Scarp',
+    resolution: 78,
+    taubinPasses: 1,
+    targetSpan: 11.8,
+    embedDepth: 0.40,
+    camYawDeg: 32,
+    camPitchDeg: 22,
+    buildDoc: (seed) => {
+      const s = seed % 53;
+      const doc = createDefaultRock2Document('stack-cliff-outcrop');
+      doc.layers = [
+        // 1. Upper basalt flow terrace
+        createRock2Layer('rock_slab', {
+          name: 'Upper Sheet-Flow Terrace',
+          combineMode: 'union',
+          stoneTone: 'obsidian',
+          seed: 15103 + s,
+          posX: -1.4, posY: 2.6, posZ: -1.6, yawDeg: -12,
+          width: 6.4, height: 1.45, length: 4.4,
+          planShape: 'ledge', dipAngleDeg: 5, roundness: 0.10
+        }),
+        // 2. Mid-upper stepped lava shelf
+        createRock2Layer('rock_slab', {
+          name: 'Mid Sheet-Flow Shelf',
+          combineMode: 'smooth_union',
+          blendRadius: 0.24,
+          stoneTone: 'basalt',
+          seed: 15121 + s,
+          posX: 0.2, posY: 1.55, posZ: -0.2, yawDeg: 6,
+          width: 8.2, height: 1.45, length: 5.2,
+          planShape: 'plate', dipAngleDeg: 4, roundness: 0.10
+        }),
+        // 3. Lower broad volcanic sheet apron
+        createRock2Layer('rock_slab', {
+          name: 'Basal Sheet-Flow Apron',
+          combineMode: 'smooth_union',
+          blendRadius: 0.24,
+          stoneTone: 'obsidian',
+          seed: 15149 + s,
+          posX: 0.8, posY: 0.35, posZ: 1.2, yawDeg: -8,
+          width: 9.2, height: 1.35, length: 5.8,
+          planShape: 'plate', dipAngleDeg: 3, roundness: 0.12
+        }),
+        // 4. Stepped rear scarp buttress
+        createRock2Layer('cliff_block', {
+          name: 'Rear Volcanic Scarp',
+          combineMode: 'smooth_union',
+          blendRadius: 0.28,
+          stoneTone: 'obsidian',
+          seed: 15171 + s,
+          posX: -1.4, posY: 0.0, posZ: -1.8, yawDeg: -10,
+          width: 6.0, height: 4.4, length: 3.4,
+          cliffProfile: 'stepped', roundness: 0.10, batterTaper: 0.24, flatBottom: 0.94
+        }),
+        // 4b. Asymmetric East Wing Lava Terrace
+        createRock2Layer('rock_slab', {
+          name: 'East Offset Lava Wing',
+          combineMode: 'smooth_union',
+          blendRadius: 0.26,
+          stoneTone: 'basalt',
+          seed: 15189 + s,
+          posX: 3.1, posY: 0.95, posZ: -0.7, yawDeg: 22,
+          width: 4.2, height: 1.45, length: 3.6,
+          planShape: 'ledge', dipAngleDeg: 6, roundness: 0.10
+        }),
+        // 5. Diagonal graben fault notch cutting across the lava shelves
+        createRock2Layer('split_fault', {
+          name: 'Diagonal Graben Shear Fracture',
+          splitMode: 'conjugate_pair',
+          stoneTone: 'obsidian',
+          originX: 0.2, originY: 1.8, originZ: 0.0,
+          strikeYawDeg: 32, dipPitchDeg: 74, conjugateAngleDeg: 60,
+          planeCount: 2, spacing: 2.3, spacingJitter: 0.20,
+          macroWavinessAmp: 0.10, microJaggednessAmp: 0.018,
+          crackGapWidth: 0.14, lipChamfer: 0.05,
+          normalHeave: 0.08, strikeSlip: 0.18, dipSlip: 0.18,
+          seed: 15203 + s
+        }),
+        // 6. Angular quenched basalt slab rubble
+        createRock2Layer('small_rock', {
+          name: 'Quenched Lava Slab Rubble',
+          combineMode: 'union',
+          stoneTone: 'cobble',
+          seed: 15233 + s,
+          posX: 0.5, posY: 0.0, posZ: 1.4,
+          width: 1.05, height: 0.45, length: 0.95,
+          clastStyle: 'angular', facetCount: 7, roundness: 0.12,
+          generator: createRock2Generator('scatter', {
+            count: 8, scatterWidth: 8.2, scatterLength: 5.6, minSpacing: 1.15,
+            shapeVariety: 0.85, scaleMin: 0.55, scaleMax: 1.35, uniqueSeeds: 1
+          })
+        })
+      ];
+      doc.weatheringStack = [
+        {
+          id: 'terrace-crag',
+          type: 'basic_weathering',
+          enabled: true,
+          params: {
+            strength: 0.78, strataStrength: 0.68, strataFreq: 6.2,
+            cragRoughness: 0.70, microGrain: 0.54, edgeSoften: 0.03,
+            strataTiltDeg: 6, patinaStrength: 0.54, seed: 15251, simDriven: false
+          }
+        }
+      ];
+      return doc;
+    }
+  },
+  {
+    id: 'karst-labyrinth-pillars',
+    code: '16',
+    shortName: 'Karst',
+    name: 'Submerged Karst Labyrinth Pillars',
+    geologyType: 'carbonate',
+    badge: 'RADIAL SPIRES + LINTEL + FLUTES',
+    recipe: 'Clustered Karst Reef Towers · Bridging Limestone Lintel · Surge Channels & Vertical Karren Flutes',
+    photoRef: 'Submerged Karst Reef Towers & Eroded Limestone Pinnacles',
+    resolution: 78,
+    taubinPasses: 1,
+    targetSpan: 11.6,
+    embedDepth: 0.42,
+    camYawDeg: 34,
+    camPitchDeg: 18,
+    buildDoc: (seed) => {
+      const s = seed % 47;
+      const doc = createDefaultRock2Document('stack-karst-towers');
+      doc.layers = [
+        // 1. Radial cluster of rugged marine karst towers
+        createRock2Layer('spire_pinnacle', {
+          name: 'Eroded Karst Reef Towers',
+          combineMode: 'union',
+          stoneTone: 'cobble',
+          seed: 16103 + s,
+          width: 2.55, height: 6.2, length: 2.45,
+          spireStyle: 'karst_razor', facetSides: 8, roundness: 0.16,
+          taper: 0.32, buttressRibs: 4, fluteDepth: 0.24, twistDeg: 8, flatCap: 0.14,
+          generator: createRock2Generator('array', {
+            arrayMode: 'radial', radialCount: 5, ringRadius: 2.55,
+            arcAngleDeg: 300, spacingJitter: 0.25, scaleVariation: 0.24,
+            heightVariation: 0.30, yawJitterDeg: 140, tiltJitterDeg: 4,
+            shapeVariety: 0.80, uniqueSeeds: 1
+          })
+        }),
+        // 2. Central bridging limestone lintel connecting two towers
+        createRock2Layer('rock_slab', {
+          name: 'Bridging Karst Limestone Lintel',
+          combineMode: 'smooth_union',
+          blendRadius: 0.34,
+          stoneTone: 'limestone',
+          seed: 16139 + s,
+          posX: -0.4, posY: 3.15, posZ: 0.2, yawDeg: -16,
+          width: 5.4, height: 1.15, length: 2.6,
+          planShape: 'ledge', dipAngleDeg: 5, roundness: 0.14
+        }),
+        // 3. Broad carbonate reef plinth tying tower bases together
+        createRock2Layer('big_boulder', {
+          name: 'Submerged Karst Reef Base',
+          combineMode: 'smooth_union',
+          blendRadius: 0.44,
+          stoneTone: 'cobble',
+          seed: 16171 + s,
+          width: 7.4, height: 1.85, length: 6.6,
+          boulderStyle: 'angular', roundness: 0.24, flatBottom: 0.86
+        }),
+        // 4. Boolean Surge Gorge carving an open corridor between the pillars
+        createRock2Layer('custom_sculpt_rock', {
+          name: 'Karst Surge Channel Cutter',
+          isBoolean: true,
+          booleanOp: 'subtract',
+          combineMode: 'subtract',
+          blendRadius: 0.16,
+          stoneTone: 'cobble',
+          seed: 16201 + s,
+          posX: -0.4, posY: 1.05, posZ: 0.4, yawDeg: -16,
+          width: 2.15, height: 2.35, length: 7.4,
+          analyticBlend: 0.72, expHoriz: 0.90, expVert: 0.96, roundness: 0.32, flatBottom: 0.0
+        })
+      ];
+      doc.weatheringStack = [
+        {
+          id: 'karst-strata',
+          type: 'basic_weathering',
+          enabled: true,
+          params: {
+            strength: 0.84, strataStrength: 0.84, strataFreq: 5.2,
+            cragRoughness: 0.76, microGrain: 0.48, edgeSoften: 0.03,
+            strataTiltDeg: 6, patinaStrength: 0.54, seed: 16231, simDriven: false
+          }
+        },
+        {
+          id: 'karst-flutes',
+          type: 'karren_flutes',
+          enabled: true,
+          params: {
+            strength: 0.56, fluteScale: 1.85, fluteDepth: 0.62,
+            sharpness: 0.55, slopeMin: 0.35, slopeMax: 0.92,
+            seed: 16249, simDriven: false
+          }
+        },
+        {
+          id: 'karst-dissolution',
+          type: 'chemical_dissolution',
+          enabled: true,
+          params: {
+            strength: 0.58, basalNotchDepth: 0.54, basalNotchHeight: 0.12,
+            cornerRound: 0.28, solutionPitting: 0.38, stainStrength: 0.52,
+            seed: 16267, simDriven: false
+          }
+        }
+      ];
+      return doc;
+    }
   }
 ];
 
 export async function loadPrebakedGeologyGeometry(spec, signal) {
-  const url = `./assets/geology/${spec.id}.bin?v=20`;
+  const url = `./assets/geology/${spec.id}.bin?v=22`;
   const resp = await fetch(url, { signal });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
   const ab = await resp.arrayBuffer();

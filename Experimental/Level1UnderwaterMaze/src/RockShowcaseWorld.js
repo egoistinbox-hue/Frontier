@@ -135,12 +135,13 @@ export class RockShowcaseWorld {
     this.domeMesh.frustumCulled = false;
     this.scene.add(this.domeMesh);
 
-    // 2. 4x2 Seafloor Transect Grid (32 m spacing so every formation has a wide unobstructed seabed skirt)
+    // 2. 4x4 Seafloor Transect Grid (32 m spacing so all 16 formations have wide seabed skirts)
     const cols = 4;
+    const rows = Math.ceil(UNDERWATER_GEOLOGY_EXHIBITS.length / cols);
     const spacingX = 32;
-    const spacingZ = 34;
+    const spacingZ = 32;
     const offsetX = -((cols - 1) * spacingX) * 0.5;
-    const offsetZ = -spacingZ * 0.5;
+    const offsetZ = -((rows - 1) * spacingZ) * 0.5;
 
     for (let i = 0; i < UNDERWATER_GEOLOGY_EXHIBITS.length; i++) {
       const col = i % cols;

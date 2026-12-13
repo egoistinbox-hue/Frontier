@@ -1,7 +1,7 @@
 import * as THREE from '../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { RockShowcaseWorld } from './src/RockShowcaseWorld.js?v=20';
-import { createShowcaseController } from './src/ShowcaseController.js?v=20';
-import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=20';
+import { RockShowcaseWorld } from './src/RockShowcaseWorld.js?v=22';
+import { createShowcaseController } from './src/ShowcaseController.js?v=22';
+import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=22';
 
 const StatusOverlayEl = document.getElementById('status-overlay');
 const StatusTitleEl = document.getElementById('status-title');
@@ -173,7 +173,7 @@ async function Boot() {
       const pillText = document.getElementById('bake-status-text');
       if (pillText) {
         pillText.textContent = readyCount === World.exhibits.length
-          ? '8 SUBSEA QEF FORMATIONS READY'
+          ? `${World.exhibits.length} SUBSEA QEF FORMATIONS READY`
           : `LOADING ${readyCount}/${World.exhibits.length} FORMATIONS`;
       }
 
@@ -182,7 +182,9 @@ async function Boot() {
       document.getElementById('btn-turntable')?.classList.toggle('active', Controller.isAutoRotate());
 
       document.querySelectorAll('.preset-btn[data-idx]').forEach((btn) => {
-        btn.classList.toggle('active', Number(btn.dataset.idx) === idx);
+        const isAct = Number(btn.dataset.idx) === idx;
+        btn.classList.toggle('active', isAct);
+        if (isAct) btn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
       });
 
       World.setSoloStage(SoloStage, idx);
@@ -205,7 +207,10 @@ async function Boot() {
       UpdateExhibitUi();
     });
 
-    const SHORT_NAMES = ['Pillow', 'Rift', 'Columns', 'Arch', 'Gorge', 'Shelf', 'Spurs', 'Vents'];
+    const SHORT_NAMES = [
+      'Pillow', 'Rift', 'Columns', 'Arch', 'Gorge', 'Shelf', 'Spurs', 'Vents',
+      'Cascade', 'Cenote', 'Nodules', 'Sea Cave', 'Caprock', 'Bridge', 'Terraces', 'Karst'
+    ];
     function RebuildPresetStrip() {
       const strip = document.getElementById('preset-strip');
       if (!strip) return;
@@ -215,7 +220,7 @@ async function Boot() {
         btn.type = 'button';
         btn.className = 'preset-btn' + (idx === 0 ? ' active' : '') + (ex.ready ? '' : ' is-pending');
         btn.dataset.idx = String(idx);
-        btn.textContent = `${ex.spec.code} · ${SHORT_NAMES[idx] || ex.spec.name.split(' ')[0]}`;
+        btn.textContent = `${ex.spec.code} · ${ex.spec.shortName || SHORT_NAMES[idx] || ex.spec.name.split(' ')[0]}`;
         btn.title = `${ex.spec.code} · ${ex.spec.name}`;
         btn.addEventListener('click', () => {
           if (Controller.getMode() === 'fly') Controller.setMode('orbit');
@@ -304,7 +309,7 @@ async function Boot() {
     SoloBtn?.addEventListener('click', () => {
       SoloStage = !SoloStage;
       SoloBtn.classList.toggle('active', SoloStage);
-      SoloBtn.textContent = SoloStage ? 'Gallery (All 8)' : 'Solo Stage';
+      SoloBtn.textContent = SoloStage ? `Gallery (All ${World.exhibits.length})` : 'Solo Stage';
       World.setSoloStage(SoloStage, Controller.getActiveIndex());
     });
 

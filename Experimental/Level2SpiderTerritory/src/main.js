@@ -108,6 +108,9 @@ bindCheck('chkCobweb', 'cobweb');
 bindCheck('chkDrape', 'drape');
 bindCheck('chkPortal', 'portal');
 bindCheck('chkOrb', 'orb');
+document.getElementById('chkSpiders')?.addEventListener('change', (e) => {
+  world.setSpidersVisible(e.target.checked);
+});
 
 // Sliders
 const bindRange = (id, valId, onChange, rebuild = false) => {

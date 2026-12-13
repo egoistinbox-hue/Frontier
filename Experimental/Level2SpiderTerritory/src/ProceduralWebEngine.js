@@ -5,7 +5,7 @@ import { mulberry32, fbm3D } from './WebSubstrateGenerator.js';
  * Fast typed-array 3D silk strand collector (supports 30,000+ real geometric silk threads cleanly)
  */
 class StrandCollector {
-  constructor(initialVerts = 131072, initialIndices = 262144) {
+  constructor(initialVerts = 262144, initialIndices = 524288) {
     this.vCap = initialVerts;
     this.iCap = initialIndices;
     this.vCount = 0;
@@ -175,22 +175,35 @@ class SacCollector {
 
   addSac(center, radii, warmth, seed, rng, countAsSac = true) {
     if (countAsSac) this.sacCount++;
-    const geo = new THREE.SphereGeometry(1, 14, 10);
+    const segU = warmth > 0.8 ? 18 : 20;
+    const segV = warmth > 0.8 ? 14 : 16;
+    const geo = new THREE.SphereGeometry(1, segU, segV);
     const pos = geo.attributes.position;
     const v = new THREE.Vector3();
     const baseVertex = this.positions.length / 3;
 
     const rotY = rng() * Math.PI * 2;
-    const tiltX = (rng() - 0.5) * 0.55;
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(tiltX, rotY, (rng() - 0.5) * 0.45));
+    const tiltX = (rng() - 0.5) * 0.65;
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(tiltX, rotY, (rng() - 0.5) * 0.55));
 
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
-      const tear = warmth > 0.5
-        ? (1.0 - v.y * 0.25)
-        : (0.95 + Math.sin(v.y * 4.5 + seed) * 0.22 + Math.cos(v.x * 3.0) * 0.10);
-      const lump = 0.84 + 0.36 * fbm3D(v.x * 2.4 + seed * 7, v.y * 2.4, v.z * 2.4, 3);
-      v.set(v.x * radii.x * tear * lump, v.y * radii.y * lump, v.z * radii.z * tear * lump);
+      if (warmth > 0.8) {
+        // Ref 3: Slightly teardrop / organic dimpled ivory egg sac
+        const tear = 1.0 - v.y * 0.16;
+        const dimp = 0.94 + 0.10 * fbm3D(v.x * 3.8 + seed * 5.0, v.y * 3.8, v.z * 3.8, 3);
+        v.set(v.x * radii.x * tear * dimp, v.y * radii.y * dimp, v.z * radii.z * tear * dimp);
+      } else if (warmth > 0.25) {
+        // Ref 2: Lumpy multi-lobed silk-wrapped prey cocoon (pinched thorax/abdomen + wrapped limbs)
+        const pinch = 0.85 + 0.28 * Math.sin(v.y * 3.8 + seed * 1.9) + 0.14 * Math.cos(v.x * 3.2 + v.y * 2.5);
+        const lump = 0.80 + 0.44 * fbm3D(v.x * 2.5 + seed * 7.3, v.y * 2.9, v.z * 2.5, 4);
+        const asym = 1.0 + 0.18 * Math.sin(v.z * 2.6 + v.y * 2.1 + seed);
+        v.set(v.x * radii.x * pinch * lump * asym, v.y * radii.y * (0.94 + 0.12 * lump), v.z * radii.z * pinch * lump);
+      } else {
+        // Debris / trapped dirt fleck
+        const lump = 0.80 + 0.40 * fbm3D(v.x * 2.5 + seed * 7, v.y * 2.5, v.z * 2.5, 3);
+        v.set(v.x * radii.x * lump, v.y * radii.y * lump, v.z * radii.z * lump);
+      }
       v.applyQuaternion(q).add(center);
       pos.setXYZ(i, v.x, v.y, v.z);
     }
@@ -486,8 +499,33 @@ export function generateProceduralWebs({
         }
       };
 
-      // A. Dense 3D concentric & helical tunnel-lining silk rings (forming velvety tube walls!)
-      const ringCount = Math.round(52 * density);
+      // A0. Soft milky gossamer veil rings & radiating veil strips forming continuous velvety funnel walls (Ref 1!)
+      const veilRings = Math.round(52 * density);
+      for (let r = 0; r < veilRings; r++) {
+        const u = Math.pow(r / veilRings, 1.08) * 0.90;
+        const pts = [];
+        const segs = u < 0.4 ? 20 : 30;
+        for (let s = 0; s <= segs; s++) {
+          const th = (s / segs) * Math.PI * 2 + r * 0.14;
+          pts.push(evalFunnelPt(u, th, (r % 2) * 0.02));
+        }
+        const veilThick = u < 0.44 ? 2.45 : (2.15 - (u - 0.44) * 0.75);
+        strands.addPolyline(pts, Math.max(1.45, veilThick), wSeed + r * 0.17);
+      }
+
+      const veilWarps = Math.round(56 * density);
+      for (let w = 0; w < veilWarps; w++) {
+        const th = (w / veilWarps) * Math.PI * 2;
+        const pts = [];
+        for (let s = 0; s <= 10; s++) {
+          const u = 0.04 + (s / 10) * 0.94;
+          pts.push(evalFunnelPt(u, th, (w % 2) * 0.015));
+        }
+        strands.addPolyline(pts, 1.85 + (w % 3) * 0.25, wSeed + w * 0.23);
+      }
+
+      // A. Dense 3D concentric & helical tunnel-lining silk rings (crisp surface threads!)
+      const ringCount = Math.round(64 * density);
       for (let r = 0; r < ringCount; r++) {
         const u = Math.pow(r / ringCount, 1.12) * 0.92;
         const layer = (r % 3) * 0.032;
@@ -498,12 +536,12 @@ export function generateProceduralWebs({
           const uJit = THREE.MathUtils.clamp(u + Math.sin(th * 3 + r) * 0.015, 0.02, 0.98);
           pts.push(evalFunnelPt(uJit, th, layer));
         }
-        const thick = u < 0.42 ? 0.18 : (0.14 - (u - 0.42) * 0.08);
-        strands.addPolyline(pts, Math.max(0.06, thick), wSeed + r * 0.11);
+        const thick = u < 0.42 ? 0.19 : (0.15 - (u - 0.42) * 0.08);
+        strands.addPolyline(pts, Math.max(0.07, thick), wSeed + r * 0.11);
       }
 
       // B. Longitudinal radiating silk warp threads flowing out of deep tunnel across entire apron
-      const warpCount = Math.round(84 * density);
+      const warpCount = Math.round(96 * density);
       for (let w = 0; w < warpCount; w++) {
         const th = (w / warpCount) * Math.PI * 2 + (rng() - 0.5) * 0.05;
         const layer = (w % 3) * 0.03;
@@ -513,34 +551,34 @@ export function generateProceduralWebs({
           const thTwist = th + Math.sin(u * 4.0 + w) * 0.12;
           pts.push(evalFunnelPt(u, thTwist, layer));
         }
-        strands.addPolyline(pts, w % 4 === 0 ? 0.22 : 0.11, wSeed + w * 0.13);
+        strands.addPolyline(pts, w % 4 === 0 ? 0.24 : 0.12, wSeed + w * 0.13);
       }
 
       // C. Dense multi-angle crisscrossing weft weave across mouth lip & radiating apron (Ref 1!)
-      const crossCount = Math.round(620 * density);
+      const crossCount = Math.round(780 * density);
       for (let k = 0; k < crossCount; k++) {
-        const u0 = 0.18 + Math.pow(rng(), 0.85) * 0.78;
-        const u1 = THREE.MathUtils.clamp(u0 + (rng() - 0.5) * 0.36, 0.12, 0.98);
+        const u0 = 0.16 + Math.pow(rng(), 0.85) * 0.80;
+        const u1 = THREE.MathUtils.clamp(u0 + (rng() - 0.5) * 0.36, 0.10, 0.98);
         const th0 = rng() * Math.PI * 2;
         const spanAng = (0.35 + rng() * 1.15) * (rng() < 0.5 ? 1 : -1);
         const th1 = th0 + spanAng;
-        const layer = rng() * 0.09;
+        const layer = rng() * 0.08;
         const p0 = evalFunnelPt(u0, th0, layer);
         const p1 = evalFunnelPt(u1, th1, layer + rng() * 0.03);
         const pMid = evalFunnelPt((u0 + u1) * 0.5, (th0 + th1) * 0.5, layer + 0.015);
-        const microLift = (1.0 - Math.max(u0, u1)) * 0.06 * rng();
+        const microLift = (1.0 - Math.max(u0, u1)) * 0.05 * rng();
         p0.y += microLift;
         p1.y += microLift;
-        strands.addPolyline([p0, pMid, p1], 0.08 + rng() * 0.08, wSeed + k * 0.05);
+        strands.addPolyline([p0, pMid, p1], 0.09 + rng() * 0.09, wSeed + k * 0.05);
       }
 
-      // D. Tiny trapped organic dirt/leaf flecks resting on hero funnel apron (Ref 1 detail!)
+      // D. Scattered organic dirt/leaf crumbs resting ON top of hero funnel silk apron (Ref 1 detail!)
       if (fi === 0) {
-        for (let d = 0; d < 18; d++) {
-          const uD = 0.42 + rng() * 0.45;
+        for (let d = 0; d < 26; d++) {
+          const uD = 0.38 + rng() * 0.50;
           const thD = rng() * Math.PI * 2;
-          const pt = evalFunnelPt(uD, thD, 0.02);
-          sacs.addSac(pt, new THREE.Vector3(0.025 + rng() * 0.02, 0.015, 0.02 + rng() * 0.02), 0.0, wSeed + d * 1.9, rng, false);
+          const pt = evalFunnelPt(uD, thD, 0.035);
+          sacs.addSac(pt, new THREE.Vector3(0.028 + rng() * 0.025, 0.016, 0.022 + rng() * 0.025), 0.0, wSeed + d * 1.9, rng, false);
         }
       }
     });
@@ -588,62 +626,85 @@ export function generateProceduralWebs({
         nodes.push(pt);
       }
 
-      // A. Braided structural anchor cables + parabolic corner gussets
-      const ropeCount = Math.min(anchors.length, 20);
+      // A. Braided structural anchor cables + parabolic corner gussets + soft gossamer corner veils
+      const ropeCount = Math.min(anchors.length, 24);
       for (let i = 0; i < ropeCount; i++) {
         const a = anchors[i];
         const b = anchors[(i + Math.floor(anchors.length * 0.42) + Math.floor(rng() * 4)) % anchors.length];
-        if (a.distanceTo(b) < 1.0) continue;
-        strands.addBraidedCable(a, b, 0.16 * sagScale, 0.52, wSeed + i * 0.4);
+        if (a.distanceTo(b) < 0.9) continue;
+        strands.addBraidedCable(a, b, 0.16 * sagScale, 0.56, wSeed + i * 0.4);
         const midNode = nodes[i % nodes.length];
-        strands.addParabolicGusset(a, midNode, b, 0.08 * sagScale, 10, 0.09, wSeed + i * 0.8);
+        strands.addParabolicGusset(a, midNode, b, 0.08 * sagScale, 12, 0.10, wSeed + i * 0.8);
+        if (i % 2 === 0) {
+          strands.addParabolicGusset(a, midNode, b, 0.09 * sagScale, 6, 1.75, wSeed + i * 0.8 + 0.5);
+        }
       }
 
-      // B. Dense 3D interwoven silk matrix (thousands of curved catenary micro-filaments)
+      // B. Dense 3D interwoven silk matrix + wispy cobweb veil clouds
       for (let i = 0; i < nodes.length; i++) {
         const p = nodes[i];
         if (i % 2 === 0) {
           const anc = anchors[i % anchors.length];
-          strands.addCatenary(p, anc, 0.11 * sagScale, 4, 0.15, wSeed + i * 0.13);
+          strands.addCatenary(p, anc, 0.11 * sagScale, 4, 0.16, wSeed + i * 0.13);
+        }
+        if (i % 5 === 0) {
+          const anc2 = anchors[(i * 3 + 5) % anchors.length];
+          strands.addCatenary(p, anc2, 0.14 * sagScale, 4, 1.65, wSeed + i * 0.17);
         }
         let links = 0;
-        for (let j = i + 1; j < nodes.length && links < 8; j++) {
+        for (let j = i + 1; j < nodes.length && links < 9; j++) {
           const d = p.distanceTo(nodes[j]);
-          if (d < 1.15) {
-            const bow = new THREE.Vector3((rng() - 0.5) * 0.08, 0, (rng() - 0.5) * 0.08);
-            const thick = d < 0.55 ? 0.08 : 0.13;
+          if (d < 1.20) {
+            const bow = new THREE.Vector3((rng() - 0.5) * 0.09, 0, (rng() - 0.5) * 0.09);
+            const thick = d < 0.55 ? 0.09 : 0.14;
             strands.addCatenary(p, nodes[j], d * 0.09 * sagScale, 3, thick, wSeed + i * 0.19 + j * 0.07, 0, bow);
             links++;
           }
         }
       }
 
-      // C. Vertical & angled gumfoot lines
-      const gumfootCount = Math.round(32 * density);
+      // C. Vertical & angled gumfoot lines anchored to real branches/ground below
+      const gumfootCount = Math.round(36 * density);
       for (let g = 0; g < gumfootCount; g++) {
         const top = nodes[Math.floor(rng() * nodes.length)];
         const downHit = raycastSurface(top, new THREE.Vector3((rng() - 0.5) * 0.2, -1, (rng() - 0.5) * 0.2), 4.8);
-        if (downHit) strands.addCatenary(top, downHit, 0.02, 4, 0.11, wSeed + g * 0.9);
+        if (downHit) strands.addCatenary(top, downHit, 0.02, 4, 0.12, wSeed + g * 0.9);
       }
 
-      // D. Dark Prey Pods PHYSICALLY WRAPPED in dozens of real 3D white silk ribbons & shroud fans (Ref 2!)
+      // D. Chunky Lumpy Silk-Wrapped Prey Cocoons enveloped in milky veil shrouds & crisp bands (Ref 2!)
       for (let k = 0; k < cSpec.cocoonCount; k++) {
         const hangNode = nodes[Math.floor(rng() * Math.min(nodes.length, 64))];
-        const dropLen = 0.24 + rng() * 0.62;
+        const dropLen = 0.22 + rng() * 0.52;
         const sacCenter = hangNode.clone().add(new THREE.Vector3(0, -dropLen, 0));
-        const radii = new THREE.Vector3(0.09 + rng() * 0.07, 0.20 + rng() * 0.16, 0.09 + rng() * 0.07);
-        // Inner dark prey silhouette pod
-        sacs.addSac(sacCenter, radii, 0.0, wSeed + k * 2.3, rng, true);
+        const radii = new THREE.Vector3(0.12 + rng() * 0.08, 0.26 + rng() * 0.18, 0.11 + rng() * 0.07);
+        // Milky-white silk-sheathed irregular prey bundle (warmth=0.62)
+        sacs.addSac(sacCenter, radii, 0.62, wSeed + k * 2.3, rng, true);
 
         const topPt = sacCenter.clone().add(new THREE.Vector3(0, radii.y * 0.96, 0));
         const botPt = sacCenter.clone().add(new THREE.Vector3(0, -radii.y * 0.96, 0));
-        strands.addBraidedCable(hangNode, topPt, 0.02, 0.34, wSeed + k);
+        strands.addBraidedCable(hangNode, topPt, 0.02, 0.36, wSeed + k);
 
-        // Dense helical silk mummy-wrap bands physically enveloping the cocoon pod (Ref 2!)
-        for (let b = 0; b < 58; b++) {
-          const y0 = (b / 57 - 0.5) * radii.y * 1.85;
-          const rBand = radii.x * 1.07 * Math.sqrt(Math.max(0.10, 1 - Math.pow(y0 / (radii.y * 1.06), 2)));
-          const tilt = (rng() - 0.5) * 0.14;
+        // Soft overlapping milky silk shroud veil wraps (makes cocoon feel thick & silky!)
+        for (let vb = 0; vb < 22; vb++) {
+          const y0 = (vb / 21 - 0.5) * radii.y * 1.85;
+          const rBand = radii.x * 1.12 * Math.sqrt(Math.max(0.15, 1 - Math.pow(y0 / (radii.y * 1.08), 2)));
+          const bandPts = [];
+          for (let st = 0; st <= 12; st++) {
+            const a = (st / 12) * Math.PI * 2;
+            bandPts.push(new THREE.Vector3(
+              sacCenter.x + Math.cos(a) * rBand,
+              sacCenter.y + y0 + Math.sin(a * 2 + vb) * 0.03,
+              sacCenter.z + Math.sin(a) * rBand
+            ));
+          }
+          strands.addPolyline(bandPts, 1.55 + rng() * 0.45, wSeed + k + vb * 0.13);
+        }
+
+        // Crisp helical silk mummy-wrap bands physically enveloping the cocoon pod (Ref 2!)
+        for (let b = 0; b < 62; b++) {
+          const y0 = (b / 61 - 0.5) * radii.y * 1.88;
+          const rBand = radii.x * 1.11 * Math.sqrt(Math.max(0.12, 1 - Math.pow(y0 / (radii.y * 1.08), 2)));
+          const tilt = (rng() - 0.5) * 0.15;
           const bandPts = [];
           for (let st = 0; st <= 14; st++) {
             const a = (st / 14) * Math.PI * 2;
@@ -653,20 +714,20 @@ export function generateProceduralWebs({
               sacCenter.z + Math.sin(a) * rBand
             ));
           }
-          strands.addPolyline(bandPts, 0.24 + rng() * 0.14, wSeed + k + b * 0.09);
+          strands.addPolyline(bandPts, 0.24 + rng() * 0.16, wSeed + k + b * 0.09);
         }
 
-        // Longitudinal silk shroud ribs & converging tent lines anchoring cocoon into web
-        for (let s = 0; s < 28; s++) {
-          const a = (s / 28) * Math.PI * 2;
+        // Longitudinal silk shroud ribs & trailing frayed veil curtains anchoring cocoon into web
+        for (let s = 0; s < 30; s++) {
+          const a = (s / 30) * Math.PI * 2;
           const waist = new THREE.Vector3(
-            sacCenter.x + Math.cos(a) * radii.x * 1.08,
+            sacCenter.x + Math.cos(a) * radii.x * 1.12,
             sacCenter.y + (rng() - 0.5) * radii.y * 0.5,
-            sacCenter.z + Math.sin(a) * radii.z * 1.08
+            sacCenter.z + Math.sin(a) * radii.z * 1.12
           );
-          strands.addPolyline([topPt, waist, botPt], 0.22, wSeed + k + s * 0.15);
+          strands.addPolyline([topPt, waist, botPt], s % 3 === 0 ? 1.50 : 0.22, wSeed + k + s * 0.15);
           const anc = nodes[(k * 17 + s * 9) % nodes.length];
-          strands.addCatenary(anc, s % 2 === 0 ? topPt : waist, 0.04 * sagScale, 4, 0.14, wSeed + k + s * 0.21);
+          strands.addCatenary(anc, s % 2 === 0 ? topPt : waist, 0.04 * sagScale, 4, s % 5 === 0 ? 1.55 : 0.15, wSeed + k + s * 0.21);
         }
       }
     });
@@ -738,20 +799,35 @@ export function generateProceduralWebs({
       }
 
       // Thick luminous load-bearing catenary arch cables along top & bottom hems (Ref 3!)
-      strands.addPolyline(topPts, 0.54, wSeed, 0);
-      strands.addPolyline(hemPts, 0.42, wSeed + 0.5, 0);
+      strands.addPolyline(topPts, 0.58, wSeed, 0);
+      strands.addPolyline(hemPts, 0.46, wSeed + 0.5, 0);
 
-      // Dense parabolic string-art gussets filling every arch peak & concave crescent!
+      // Luminous translucent catenary veil curtain layers (Ref 3 sweeping silky drapes!)
+      const veilRows = Math.round(38 * density);
+      for (let r = 0; r < veilRows; r++) {
+        const v = r / Math.max(1, veilRows - 1);
+        const rowPts = [];
+        for (let c = 0; c < cols; c += 2) {
+          const p = new THREE.Vector3().lerpVectors(topPts[c], hemPts[c], v);
+          p.addScaledVector(perp, Math.sin(v * Math.PI) * 0.20 * Math.sin(c * 0.14 + di));
+          rowPts.push(p);
+        }
+        strands.addPolyline(rowPts, 2.35 - v * 0.65, wSeed + r * 0.13);
+      }
+
+      // Parabolic string-art gussets (both soft gossamer veil + crisp lace filaments!) filling every arch crescent
       for (let pk = 0; pk < peaks.length - 1; pk++) {
         const cStart = Math.floor(peakUs[pk] * (cols - 1));
         const cMid = Math.min(cols - 1, Math.floor((peakUs[pk] + peakUs[pk + 1]) * 0.5 * (cols - 1)));
         const cEnd = Math.min(cols - 1, Math.floor(peakUs[pk + 1] * (cols - 1)));
-        strands.addParabolicGusset(topPts[cMid], peaks[pk], hemPts[cStart], 0.12 * sagScale, 34, 0.14, wSeed + pk * 0.6);
-        strands.addParabolicGusset(topPts[cMid], peaks[pk + 1], hemPts[cEnd], 0.12 * sagScale, 34, 0.14, wSeed + pk * 0.6 + 0.3);
+        strands.addParabolicGusset(topPts[cMid], peaks[pk], hemPts[cStart], 0.12 * sagScale, 14, 1.75, wSeed + pk * 0.6 + 0.1);
+        strands.addParabolicGusset(topPts[cMid], peaks[pk + 1], hemPts[cEnd], 0.12 * sagScale, 14, 1.75, wSeed + pk * 0.6 + 0.4);
+        strands.addParabolicGusset(topPts[cMid], peaks[pk], hemPts[cStart], 0.12 * sagScale, 36, 0.14, wSeed + pk * 0.6);
+        strands.addParabolicGusset(topPts[cMid], peaks[pk + 1], hemPts[cEnd], 0.12 * sagScale, 36, 0.14, wSeed + pk * 0.6 + 0.3);
       }
 
-      // Dense interwoven warp & weft silk strands spanning across the entire cave arch curtain
-      const rows = Math.round(64 * density);
+      // Crisp interwoven warp & diagonal silk threads spanning across the cave arch curtain
+      const rows = Math.round(72 * density);
       for (let r = 1; r < rows; r++) {
         const v = r / rows;
         const rowPts = [];
@@ -760,10 +836,10 @@ export function generateProceduralWebs({
           p.addScaledVector(perp, Math.sin(v * Math.PI) * 0.22 * Math.sin(c * 0.14 + di));
           rowPts.push(p);
         }
-        strands.addPolyline(rowPts, 0.11 + (1 - v) * 0.11, wSeed + r * 0.08);
+        strands.addPolyline(rowPts, 0.12 + (1 - v) * 0.12, wSeed + r * 0.08);
       }
 
-      const diagCount = Math.round(300 * density);
+      const diagCount = Math.round(320 * density);
       for (let k = 0; k < diagCount; k++) {
         const c0 = Math.floor(rng() * cols);
         const c1 = THREE.MathUtils.clamp(c0 + Math.floor((rng() - 0.5) * 18), 0, cols - 1);
@@ -771,27 +847,35 @@ export function generateProceduralWebs({
         const v1 = 0.55 + rng() * 0.45;
         const p0 = new THREE.Vector3().lerpVectors(topPts[c0], hemPts[c0], v0);
         const p1 = new THREE.Vector3().lerpVectors(topPts[c1], hemPts[c1], v1);
-        strands.addCatenary(p0, p1, 0.10 * sagScale, 4, 0.12, wSeed + k * 0.07);
+        strands.addCatenary(p0, p1, 0.10 * sagScale, 4, 0.13, wSeed + k * 0.07);
       }
 
       // Anchor tail guy-lines down into cave floor & boulders
       for (let c = 0; c < cols; c += 4) {
         const wallHit = raycastSurface(hemPts[c], new THREE.Vector3((rng() - 0.5) * 0.8, -0.75, (rng() - 0.5) * 0.8), 4.5);
-        if (wallHit) strands.addCatenary(hemPts[c], wallHit, 0.12 * sagScale, 5, 0.18, wSeed + c * 0.22);
+        if (wallHit) strands.addCatenary(hemPts[c], wallHit, 0.12 * sagScale, 5, 0.19, wSeed + c * 0.22);
       }
     });
 
-    // Glowing dimpled egg-sac clusters suspended inside a real woven 3D silk cradle (Ref 3!)
+    // Glowing dimpled egg-sac brood cluster + suspended cave sacs inside real silk cradles (Ref 3!)
     zones.cave.eggSacPositions.forEach((ePos, ei) => {
       const wSeed = 41.2 + ei * 1.7;
-      const ceilingHit = raycastSurface(ePos, new THREE.Vector3(0, 1, 0), 5.5) || snapToSurface(ePos, 4.2);
+      const ceilingHit = raycastSurface(ePos, new THREE.Vector3(0, 1, 0), 6.2) || snapToSurface(ePos, 4.5);
       if (!ceilingHit) return;
-      const sacRadii = new THREE.Vector3(0.14 + (ei % 2) * 0.04, 0.19 + (ei % 3) * 0.03, 0.14);
+      const isHeroTop = ei === 0;
+      const sacRadii = isHeroTop
+        ? new THREE.Vector3(0.28, 0.27, 0.28)
+        : new THREE.Vector3(0.15 + (ei % 2) * 0.04, 0.18 + (ei % 3) * 0.03, 0.15);
       sacs.addSac(ePos, sacRadii, 1.0, wSeed, rng, true);
-      strands.addBraidedCable(ceilingHit, ePos.clone().add(new THREE.Vector3(0, 0.14, 0)), 0.03, 0.28, wSeed);
+      strands.addBraidedCable(ceilingHit, ePos.clone().add(new THREE.Vector3(0, sacRadii.y * 0.8, 0)), 0.03, 0.28, wSeed);
       const neighbor = zones.cave.eggSacPositions[(ei + 1) % zones.cave.eggSacPositions.length];
-      strands.addCatenary(ePos, neighbor, 0.06 * sagScale, 5, 0.14, wSeed + 0.4);
-      strands.addGussetFan(ceilingHit, ePos, neighbor, 0.05 * sagScale, 6, 0.09, wSeed + 0.7);
+      strands.addCatenary(ePos, neighbor, 0.05 * sagScale, 5, 0.15, wSeed + 0.4);
+      strands.addGussetFan(ceilingHit, ePos, neighbor, 0.05 * sagScale, 7, 0.10, wSeed + 0.7);
+      // Pin lower brood cluster onto surrounding cobbles with silk anchor lines
+      if (ei < 6) {
+        const rockHit = raycastSurface(ePos, new THREE.Vector3((rng() - 0.5) * 0.8, -1, (rng() - 0.5) * 0.8), 2.4);
+        if (rockHit) strands.addCatenary(ePos, rockHit, 0.02, 4, 1.55, wSeed + 1.1);
+      }
     });
   }
 
@@ -857,14 +941,38 @@ export function generateProceduralWebs({
         return p;
       };
 
-      // A. Dense multi-angle interwoven warp/weft fibers across the canopy (6 overlapping directions!)
+      // A0. Opalescent continuous spun-silk veil weave (6 overlapping directions of wide soft 3D ribbons!)
       const angles = [0, 0.52, -0.58, 1.05, -1.12, 1.57];
-      const linesPerAngle = Math.round(125 * density);
+      const veilLines = Math.round(58 * density);
       for (let ai = 0; ai < angles.length; ai++) {
         const a = angles[ai];
         const ca = Math.cos(a);
         const sa = Math.sin(a);
-        const layerLift = ai * 0.012;
+        const layerLift = ai * 0.008;
+        for (let li = 0; li < veilLines; li++) {
+          const offset = (li / (veilLines - 1)) * 2 - 1;
+          const pts = [];
+          const segs = 18;
+          for (let s = 0; s <= segs; s++) {
+            const along = (s / segs) * 2 - 1;
+            const u = ca * along - sa * offset;
+            const v = sa * along + ca * offset;
+            if (Math.hypot(u, v) > 1.02) continue;
+            pts.push(evalCanopy(u, v, layerLift, true));
+          }
+          if (pts.length >= 2) {
+            strands.addPolyline(pts, 2.25 + (ai % 2) * 0.30, wSeed + ai * 4.7 + li * 0.11);
+          }
+        }
+      }
+
+      // A. Dense multi-angle crisp interwoven warp/weft fibers across the canopy
+      const linesPerAngle = Math.round(120 * density);
+      for (let ai = 0; ai < angles.length; ai++) {
+        const a = angles[ai];
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const layerLift = ai * 0.012 + 0.014;
         for (let li = 0; li < linesPerAngle; li++) {
           const offset = (li / (linesPerAngle - 1)) * 2 - 1;
           const pts = [];
@@ -877,13 +985,13 @@ export function generateProceduralWebs({
             pts.push(evalCanopy(u, v, layerLift, true));
           }
           if (pts.length >= 2) {
-            strands.addPolyline(pts, li % 5 === 0 ? 0.20 : 0.13, wSeed + ai * 3.1 + li * 0.07);
+            strands.addPolyline(pts, li % 5 === 0 ? 0.20 : 0.12, wSeed + ai * 3.1 + li * 0.07);
           }
         }
       }
 
-      // B. Concentric & radial gossamer threads fanning across tent canopy
-      const radThreads = Math.round(140 * density);
+      // B. Concentric & radial gossamer threads fanning across tent canopy (veil + crisp)
+      const radThreads = Math.round(135 * density);
       for (let r = 0; r < radThreads; r++) {
         const ang = (r / radThreads) * Math.PI * 2;
         const ca = Math.cos(ang);
@@ -893,23 +1001,35 @@ export function generateProceduralWebs({
           const rad = (s / 14) * 0.98;
           pts.push(evalCanopy(ca * rad, sa * rad, 0.02, true));
         }
-        strands.addPolyline(pts, r % 4 === 0 ? 0.25 : 0.14, wSeed + r * 0.11);
+        strands.addPolyline(pts, r % 3 === 0 ? 1.85 : (r % 4 === 0 ? 0.24 : 0.13), wSeed + r * 0.11);
       }
 
-      // C. Rolled Silk Portal Collars + Helical Burrow Tunnel Lining Threads inside each Portal (Ref 4!)
+      // C. Plush Rolled Silk Portal Collars + Helical Burrow Tunnel Lining (Ref 4!)
       pSpec.portals.forEach((port, pIdx) => {
-        // Thick multi-strand rolled silk rings around portal rim
-        for (let cr = 0; cr < 28; cr++) {
-          const scale = 0.86 + (cr / 27) * 0.48;
+        // Soft plush veil collar rings smoothly blending portal rim into the sheet
+        for (let vc = 0; vc < 16; vc++) {
+          const scale = 0.88 + (vc / 15) * 0.46;
+          const pts = [];
+          for (let s = 0; s <= 26; s++) {
+            const a = (s / 26) * Math.PI * 2;
+            const u = port.u + Math.cos(a) * port.rx * scale;
+            const v = port.v + Math.sin(a) * port.ry * scale;
+            pts.push(evalCanopy(u, v, 0.02 + Math.sin((vc / 15) * Math.PI) * 0.07, false));
+          }
+          strands.addPolyline(pts, 1.85 - Math.abs(vc / 15 - 0.5) * 0.5, wSeed + pIdx * 9 + vc * 0.25);
+        }
+
+        // Fine crisp silk rim fibers wrapping the rolled portal lip
+        for (let cr = 0; cr < 22; cr++) {
+          const scale = 0.86 + (cr / 21) * 0.48;
           const pts = [];
           for (let s = 0; s <= 28; s++) {
             const a = (s / 28) * Math.PI * 2;
             const u = port.u + Math.cos(a) * port.rx * scale;
             const v = port.v + Math.sin(a) * port.ry * scale;
-            const p = evalCanopy(u, v, 0.03 + Math.sin((cr / 27) * Math.PI) * 0.09, false);
-            pts.push(p);
+            pts.push(evalCanopy(u, v, 0.03 + Math.sin((cr / 21) * Math.PI) * 0.08, false));
           }
-          strands.addPolyline(pts, 0.24 + (1 - Math.abs(cr / 27 - 0.4)) * 0.18, wSeed + pIdx * 7 + cr * 0.2);
+          strands.addPolyline(pts, 0.16 + (1 - Math.abs(cr / 21 - 0.4)) * 0.12, wSeed + pIdx * 7 + cr * 0.2);
         }
 
         // Helical silk rings descending into the dark portal burrow throat
@@ -921,21 +1041,32 @@ export function generateProceduralWebs({
             const a = (s / 20) * Math.PI * 2 + tr * 0.35;
             const u = port.u + Math.cos(a) * port.rx * shrink;
             const v = port.v + Math.sin(a) * port.ry * shrink;
-            const p = evalCanopy(u, v, -depthT * port.depth, false);
-            pts.push(p);
+            pts.push(evalCanopy(u, v, -depthT * port.depth, false));
           }
-          strands.addPolyline(pts, 0.14 * (1 - depthT * 0.5), wSeed + pIdx * 11 + tr * 0.15);
+          strands.addPolyline(pts, tr % 3 === 0 ? 1.45 : 0.14 * (1 - depthT * 0.5), wSeed + pIdx * 11 + tr * 0.15);
         }
       });
 
-      // D. Rear high peak spire cables & fanning tent guy-lines — snapped onto real rock/snag spire!
+      // Trapped bark/dust flecks resting on hero portal sheet (Ref 4 detail!)
+      if (pi === 0) {
+        for (let d = 0; d < 16; d++) {
+          const du = (rng() - 0.5) * 1.1;
+          const dv = (rng() - 0.5) * 1.1;
+          if (Math.hypot(du, dv) > 0.8) continue;
+          const pt = evalCanopy(du, dv, 0.03, true);
+          sacs.addSac(pt, new THREE.Vector3(0.028 + rng() * 0.025, 0.015, 0.022 + rng() * 0.022), 0.0, wSeed + d * 2.3, rng, false);
+        }
+      }
+
+      // D. Rear high peak spire cables & fanning tent guy-lines (veil + crisp) — snapped onto real rock/snag spire!
       const peakApprox = pSpec.center.clone().add(pSpec.peakOffset || new THREE.Vector3(0, 1.2, -1.0));
       const peakWorld = snapToSurface(peakApprox, 4.2);
       if (peakWorld) {
         for (let c = 0; c < perimCount; c += 2) {
-          if (c % 4 === 0) strands.addBraidedCable(peakWorld, perimHits[c], 0.06 * sagScale, 0.26, wSeed + c * 0.7);
+          if (c % 4 === 0) strands.addBraidedCable(peakWorld, perimHits[c], 0.06 * sagScale, 0.28, wSeed + c * 0.7);
         }
-        strands.addGussetFan(peakWorld, perimHits[6], perimHits[18], 0.10 * sagScale, 16, 0.12, wSeed + 4.4);
+        strands.addGussetFan(peakWorld, perimHits[6], perimHits[18], 0.10 * sagScale, 14, 1.70, wSeed + 4.8);
+        strands.addGussetFan(peakWorld, perimHits[6], perimHits[18], 0.10 * sagScale, 20, 0.13, wSeed + 4.4);
       }
     });
   }
@@ -1054,9 +1185,12 @@ export function generateProceduralWebs({
     });
   }
 
+  const spiderGeo = buildProceduralSpiders(zones, enabledTypes);
+
   return {
     strandGeo: strands.build(),
     sacGeo: sacs.build(),
+    spiderGeo,
     stats: {
       strands: strands.strandCount,
       sheets: 0,
@@ -1065,3 +1199,202 @@ export function generateProceduralWebs({
     }
   };
 }
+
+/**
+ * Builds 4 anatomically articulated procedural spiders posed on the hero webs (Refs 1–4)
+ */
+function buildProceduralSpiders(zones, enabledTypes) {
+  const positions = [];
+  const normals = [];
+  const colors = [];
+  const indices = [];
+
+  const pushGeo = (geo, mat4, colFn) => {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    const pos = g.attributes.position;
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const norm = g.attributes.normal;
+    const base = positions.length / 3;
+    const p = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    const nMat = new THREE.Matrix3().getNormalMatrix(mat4);
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i);
+      n.fromBufferAttribute(norm, i).applyMatrix3(nMat).normalize();
+      colFn(p, n, c);
+      p.applyMatrix4(mat4);
+      positions.push(p.x, p.y, p.z);
+      normals.push(n.x, n.y, n.z);
+      colors.push(c.r, c.g, c.b);
+    }
+    for (let i = 0; i < pos.count; i += 3) {
+      indices.push(base + i, base + i + 1, base + i + 2);
+    }
+    if (g !== geo) g.dispose();
+  };
+
+  const addLimbSeg = (a, b, rA, rB, colA, colB, parentMat) => {
+    const dir = new THREE.Vector3().subVectors(b, a);
+    const len = dir.length();
+    if (len < 1e-4) return;
+    const geo = new THREE.CylinderGeometry(rB, rA, len, 7, 1);
+    geo.translate(0, len * 0.5, 0);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    const m = new THREE.Matrix4().compose(a, q, new THREE.Vector3(1, 1, 1));
+    const full = new THREE.Matrix4().multiplyMatrices(parentMat, m);
+    pushGeo(geo, full, (p, n, out) => {
+      const t = THREE.MathUtils.clamp(p.y / len, 0, 1);
+      out.copy(colA).lerp(colB, t);
+    });
+    geo.dispose();
+  };
+
+  const addSpider = ({ pos, fwd, upHint, scale, cephCol, abdCol, legCol, kneeCol, legSpan = 1.0, plump = 1.0 }) => {
+    const f = fwd.clone().normalize();
+    const r = new THREE.Vector3().crossVectors(upHint, f).normalize();
+    const u = new THREE.Vector3().crossVectors(f, r).normalize();
+    const basis = new THREE.Matrix4().makeBasis(r, u, f);
+    const rootMat = new THREE.Matrix4().makeTranslation(pos.x, pos.y, pos.z).multiply(basis);
+    rootMat.scale(new THREE.Vector3(scale, scale, scale));
+
+    // Cephalothorax
+    const cephGeo = new THREE.SphereGeometry(0.16, 12, 10);
+    cephGeo.scale(0.88, 0.62, 1.18);
+    cephGeo.translate(0, 0.08, 0.08);
+    pushGeo(cephGeo, rootMat, (p, n, out) => {
+      const stripe = Math.abs(p.x) < 0.035 ? 1.18 : 0.88;
+      out.copy(cephCol).multiplyScalar(stripe);
+    });
+    cephGeo.dispose();
+
+    // Abdomen (segmented oval with subtle chevron pattern)
+    const abdGeo = new THREE.SphereGeometry(0.24 * plump, 14, 12);
+    abdGeo.scale(0.92, 0.78, 1.28);
+    abdGeo.rotateX(0.16);
+    abdGeo.translate(0, 0.14, -0.26);
+    pushGeo(abdGeo, rootMat, (p, n, out) => {
+      const chev = 0.76 + 0.34 * Math.sin(p.z * 26.0 - Math.abs(p.x) * 18.0);
+      out.copy(abdCol).multiplyScalar(chev);
+    });
+    abdGeo.dispose();
+
+    // 2 Pedipalps + Chelicerae
+    for (const side of [-1, 1]) {
+      const p0 = new THREE.Vector3(side * 0.06, 0.07, 0.22);
+      const p1 = new THREE.Vector3(side * 0.11, 0.09, 0.35);
+      const p2 = new THREE.Vector3(side * 0.09, 0.01, 0.42);
+      addLimbSeg(p0, p1, 0.028, 0.022, cephCol, kneeCol, rootMat);
+      addLimbSeg(p1, p2, 0.022, 0.012, kneeCol, legCol, rootMat);
+    }
+
+    // 8 Multi-jointed 4-segment Legs (femur -> patella/tibia -> metatarsus -> tarsus)
+    const legAngles = [0.62, 0.24, -0.18, -0.62];
+    const legLengths = [1.08, 0.96, 0.88, 1.04];
+    for (let li = 0; li < 4; li++) {
+      const ang = legAngles[li];
+      const lMul = legLengths[li] * legSpan;
+      for (const side of [-1, 1]) {
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const coxa = new THREE.Vector3(side * 0.11, 0.06, 0.14 - li * 0.065);
+        const knee = new THREE.Vector3(
+          coxa.x + side * ca * 0.32 * lMul,
+          0.26 + (li === 0 ? 0.04 : 0),
+          coxa.z + sa * 0.30 * lMul
+        );
+        const tibia = new THREE.Vector3(
+          coxa.x + side * ca * 0.56 * lMul,
+          0.11,
+          coxa.z + sa * 0.54 * lMul
+        );
+        const foot = new THREE.Vector3(
+          coxa.x + side * ca * 0.70 * lMul,
+          -0.02,
+          coxa.z + sa * 0.68 * lMul
+        );
+        addLimbSeg(coxa, knee, 0.036, 0.028, cephCol, kneeCol, rootMat);
+        addLimbSeg(knee, tibia, 0.028, 0.020, kneeCol, legCol, rootMat);
+        addLimbSeg(tibia, foot, 0.020, 0.008, legCol, new THREE.Color('#191410'), rootMat);
+      }
+    }
+  };
+
+  // 1. Funnel-Web Spider crouched inside hero Funnel Retreat threshold (Ref 1)
+  if (enabledTypes.funnel && zones.funnel[0]) {
+    const f0 = zones.funnel[0];
+    const { fwd, up } = makeBasis(f0.dir);
+    addSpider({
+      pos: f0.mouth.clone().addScaledVector(fwd, 0.22).addScaledVector(up, -0.10),
+      fwd: fwd.clone().addScaledVector(up, -0.12).normalize(),
+      upHint: up,
+      scale: 0.42,
+      cephCol: new THREE.Color('#664a30'),
+      abdCol: new THREE.Color('#3b2a1c'),
+      legCol: new THREE.Color('#7a5d40'),
+      kneeCol: new THREE.Color('#9c7d5a'),
+      legSpan: 1.08,
+      plump: 0.94
+    });
+  }
+
+  // 2. Cobweb Weaver clutching hero silk-wrapped cocoon tangle (Ref 2)
+  if (enabledTypes.cobweb && zones.cobwebNest[0]) {
+    const c0 = zones.cobwebNest[0];
+    addSpider({
+      pos: c0.center.clone().add(new THREE.Vector3(-0.45, -0.36, 0.45)),
+      fwd: new THREE.Vector3(-0.5, -0.35, 0.78).normalize(),
+      upHint: new THREE.Vector3(0, 1, 0),
+      scale: 0.46,
+      cephCol: new THREE.Color('#5a2917'),
+      abdCol: new THREE.Color('#24140e'),
+      legCol: new THREE.Color('#7b3d1e'),
+      kneeCol: new THREE.Color('#a85b2c'),
+      legSpan: 1.25,
+      plump: 1.08
+    });
+  }
+
+  // 3. Cave Jumping Spider atop the dominant ivory egg sac (Ref 3)
+  if (enabledTypes.drape && zones.cave.eggSacPositions[0]) {
+    addSpider({
+      pos: zones.cave.eggSacPositions[0].clone().add(new THREE.Vector3(0.02, 0.26, 0.04)),
+      fwd: new THREE.Vector3(0.88, -0.08, 0.46).normalize(),
+      upHint: new THREE.Vector3(0, 1, 0),
+      scale: 0.30,
+      cephCol: new THREE.Color('#c27d28'),
+      abdCol: new THREE.Color('#9e5e19'),
+      legCol: new THREE.Color('#b87828'),
+      kneeCol: new THREE.Color('#dba048'),
+      legSpan: 0.85,
+      plump: 0.95
+    });
+  }
+
+  // 4. Golden-Kneed Tarantula perched on opalescent Portal Sheet membrane (Ref 4)
+  if (enabledTypes.portal && zones.portalSheet[0]) {
+    const p0 = zones.portalSheet[0];
+    const { fwd: nrm, right, up } = makeBasis(p0.normal);
+    addSpider({
+      pos: p0.center.clone().addScaledVector(nrm, 0.52).addScaledVector(right, 0.22).addScaledVector(up, -0.06),
+      fwd: right.clone().multiplyScalar(0.6).addScaledVector(up, -0.8).normalize(),
+      upHint: nrm,
+      scale: 0.56,
+      cephCol: new THREE.Color('#2b221c'),
+      abdCol: new THREE.Color('#3a2e22'),
+      legCol: new THREE.Color('#251d17'),
+      kneeCol: new THREE.Color('#c6883e'),
+      legSpan: 1.12,
+      plump: 1.12
+    });
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
+  return geo;
+}
+

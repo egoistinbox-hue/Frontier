@@ -109,19 +109,35 @@ class GeometryCollector {
   }
 }
 
-function makeDisplacedBoulder(rx, ry, rz, center, seed, segs = 24) {
-  const geo = new THREE.SphereGeometry(1, segs, Math.round(segs * 0.75));
+function makeDisplacedBoulder(rx, ry, rz, center, seed, segs = 26, craggy = true) {
+  const geo = new THREE.SphereGeometry(1, segs, Math.round(segs * 0.78));
   const pos = geo.attributes.position;
   const v = new THREE.Vector3();
   const sOff = seed * 19.7;
 
+  // 5 random cleavage planes for crisp angular rock faces
+  const planes = [];
+  const pRng = mulberry32(seed + 911);
+  for (let p = 0; p < 5; p++) {
+    planes.push(new THREE.Vector3(pRng() - 0.5, pRng() - 0.5, pRng() - 0.5).normalize());
+  }
+
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    const n1 = fbm3D(v.x * 1.6 + sOff, v.y * 1.6 + sOff, v.z * 1.6, 4);
-    const n2 = noise3D(v.x * 4.5 + sOff, v.y * 4.5, v.z * 4.5);
-    // Faceted rock planes + angular stratification
-    const strata = Math.sin(v.y * 5.5 + n1 * 3.0) * 0.06;
-    const disp = 0.72 + n1 * 0.44 + (n2 - 0.5) * 0.14 + strata;
+    const n1 = fbm3D(v.x * 1.7 + sOff, v.y * 1.7 + sOff, v.z * 1.7, 4);
+    const n2 = noise3D(v.x * 5.2 + sOff, v.y * 5.2, v.z * 5.2);
+    const ridged = 1.0 - Math.abs(noise3D(v.x * 2.8 + sOff, v.y * 2.8, v.z * 2.8) * 2.0 - 1.0);
+    const strata = Math.sin(v.y * 6.5 + n1 * 3.5) * 0.065;
+
+    let facet = 1.0;
+    if (craggy) {
+      for (let p = 0; p < planes.length; p++) {
+        const d = Math.abs(v.dot(planes[p]));
+        if (d > 0.72) facet -= (d - 0.72) * 0.42;
+      }
+    }
+
+    const disp = (0.72 + n1 * 0.42 + ridged * 0.14 + (n2 - 0.5) * 0.12 + strata) * facet;
     v.set(
       v.x * rx * disp + center.x,
       v.y * ry * disp + center.y,
@@ -319,6 +335,29 @@ export function buildSpiderTerritorySubstrate(seed = 1337, material) {
         () => 0.44
       );
     }
+
+    // Angular diagonal rock shards jutting from cave ceiling (Ref 3 dramatic cave overhangs!)
+    const shardSpecs = [
+      { a: [-6.8, 6.8, -6.2], b: [-4.1, 4.9, -5.8], r: [0.85, 0.48, 0.14] },
+      { a: [-5.6, 7.2, -7.8], b: [-3.1, 5.4, -7.1], r: [0.95, 0.52, 0.12] },
+      { a: [-7.8, 6.0, -4.8], b: [-5.2, 4.3, -4.5], r: [0.75, 0.42, 0.14] },
+      { a: [-3.4, 7.4, -8.5], b: [-1.4, 5.7, -7.8], r: [0.80, 0.45, 0.12] },
+      { a: [1.6, 6.6, -6.8], b: [-0.2, 4.9, -6.4], r: [0.72, 0.38, 0.10] }
+    ];
+    shardSpecs.forEach((sh, si) => {
+      const p0 = new THREE.Vector3(...sh.a);
+      const p2 = new THREE.Vector3(...sh.b);
+      const p1 = p0.clone().lerp(p2, 0.5).add(new THREE.Vector3(0.15, 0.25, -0.1));
+      addTaperedBranch(
+        collector,
+        [p0, p1, p2],
+        sh.r,
+        6,
+        seed + 400 + si * 19,
+        (p, n, out) => out.set('#282b30').lerp(new THREE.Color('#4c4943'), THREE.MathUtils.clamp(n.y * 0.6 + 0.3, 0, 1)),
+        (p, n) => THREE.MathUtils.clamp(0.32 + n.y * 0.3, 0.20, 0.88)
+      );
+    });
   }
 
   // 3. Cave Floor Boulders + Rock Crevice Outcrop (Anchors for Photo 1, 3, 4)
@@ -344,8 +383,25 @@ export function buildSpiderTerritorySubstrate(seed = 1337, material) {
     { pos: [-3.9, 0.4, 8.6], r: [2.1, 1.3, 1.9], damp: false },
     { pos: [0.2, 0.3, 9.2], r: [1.6, 1.0, 1.5], damp: false },
     // Cave-mouth right rock pillar (anchors Cave Drapes & Orb Webs!)
-    { pos: [2.9, 1.8, -3.2], r: [1.6, 3.4, 1.7], damp: true }
+    { pos: [2.9, 1.8, -3.2], r: [1.6, 3.4, 1.7], damp: true },
+    // Egg-sac cradle rock ledge inside cave (Ref 3!)
+    { pos: [-5.4, 0.85, -6.55], r: [1.65, 1.25, 1.55], damp: true }
   ];
+
+  // Scattered wet cave cobbles across cave floor & around egg-sac cradle (Ref 3 detail!)
+  for (let ci = 0; ci < 48; ci++) {
+    const cx = -7.2 + rng() * 8.2;
+    const cz = -9.0 + rng() * 6.5;
+    const cr = 0.22 + rng() * 0.34;
+    const cy = terrainHeight(cx, cz) + cr * 0.35;
+    const cobGeo = makeDisplacedBoulder(cr * (0.9 + rng() * 0.5), cr * 0.72, cr * (0.9 + rng() * 0.5), new THREE.Vector3(cx, cy, cz), seed + 800 + ci, 12, false);
+    collector.addGeometry(
+      cobGeo,
+      (p, n, out) => out.set('#26282c').lerp(new THREE.Color('#3f4247'), noise3D(p.x * 2, p.y * 2, p.z * 2) * 0.65),
+      (p, n) => THREE.MathUtils.clamp(0.32 + n.y * 0.35, 0.2, 0.9)
+    );
+    cobGeo.dispose();
+  }
 
   rockDefs.forEach((rk, idx) => {
     const center = new THREE.Vector3(
@@ -449,26 +505,31 @@ export function buildSpiderTerritorySubstrate(seed = 1337, material) {
   // Secondary Twisted Deadwood Root-Stump / Snag near cave mouth & rock outcrop
   buildTree(-10.8, 2.8, 0.88, -0.85, seed + 209);
 
-  // 5. Forest Grass Clusters (curving gently along outer funnel & rock borders, never poking through funnel throat!)
+  // 5. Forest Grass Clusters (including bright green blades piercing through left side of Funnel apron like Ref 1!)
   {
-    const grassCount = 175;
-    const bladeGeo = new THREE.ConeGeometry(0.026, 0.68, 4, 3);
-    bladeGeo.translate(0, 0.34, 0);
-    // Gentle natural bend along blade tip
+    const grassCount = 210;
+    const bladeGeo = new THREE.ConeGeometry(0.028, 0.72, 4, 3);
+    bladeGeo.translate(0, 0.36, 0);
     const bPos = bladeGeo.attributes.position;
     for (let k = 0; k < bPos.count; k++) {
       const y = bPos.getY(k);
-      bPos.setX(k, bPos.getX(k) + y * y * 0.38);
+      bPos.setX(k, bPos.getX(k) + y * y * 0.42);
     }
     bladeGeo.computeVertexNormals();
     const tmp = new THREE.Object3D();
     for (let i = 0; i < grassCount; i++) {
-      const nearFunnel = i < 42;
+      const funnelPierce = i < 28;
+      const nearFunnel = i >= 28 && i < 65;
       let gx, gz;
-      if (nearFunnel) {
-        // Place around left/outer rim of funnel apron (like Ref 1!)
-        const ang = 1.6 + rng() * 3.1;
-        const dist = 1.25 + rng() * 1.15;
+      if (funnelPierce) {
+        // Pierces straight up through the left-front silk apron of the hero Funnel Retreat (Ref 1!)
+        const ang = 2.05 + rng() * 0.95;
+        const dist = 0.72 + rng() * 0.85;
+        gx = 3.55 + Math.cos(ang) * dist;
+        gz = 5.95 + Math.sin(ang) * dist;
+      } else if (nearFunnel) {
+        const ang = 1.4 + rng() * 3.2;
+        const dist = 1.28 + rng() * 1.15;
         gx = 3.55 + Math.cos(ang) * dist;
         gz = 5.95 + Math.sin(ang) * dist;
       } else {
@@ -476,18 +537,22 @@ export function buildSpiderTerritorySubstrate(seed = 1337, material) {
         gz = 1.5 + rng() * 10.5;
         if (Math.hypot(gx - 3.55, gz - 5.95) < 1.25) continue;
       }
-      const gy = terrainHeight(gx, gz) + (nearFunnel ? 0.35 : -0.04);
+      const gy = terrainHeight(gx, gz) + (funnelPierce ? 0.62 : (nearFunnel ? 0.35 : -0.04));
       tmp.position.set(gx, gy, gz);
       tmp.rotation.set((rng() - 0.5) * 0.45, rng() * Math.PI * 2, (rng() - 0.5) * 0.45);
-      const s = (nearFunnel ? 0.80 : 0.65) + rng() * 0.75;
+      const s = (funnelPierce ? 0.95 : (nearFunnel ? 0.80 : 0.65)) + rng() * 0.75;
       tmp.scale.set(s, s * (0.85 + rng() * 0.55), s);
       tmp.updateMatrix();
       const gClone = bladeGeo.clone();
       gClone.applyMatrix4(tmp.matrix);
       collector.addGeometry(
         gClone,
-        (p, n, out) => out.set('#4c5f2b').lerp(new THREE.Color('#8a8c46'), THREE.MathUtils.clamp((p.y - gy) * 1.3, 0, 1)),
-        () => 0.74
+        (p, n, out) => {
+          const baseG = funnelPierce ? '#5b8a34' : '#4c5f2b';
+          const tipG = funnelPierce ? '#95bf50' : '#8a8c46';
+          out.set(baseG).lerp(new THREE.Color(tipG), THREE.MathUtils.clamp((p.y - gy) * 1.3, 0, 1));
+        },
+        () => 0.78
       );
       gClone.dispose();
     }
@@ -529,11 +594,12 @@ export function buildSpiderTerritorySubstrate(seed = 1337, material) {
         { a: new THREE.Vector3(-7.2, 3.2, -5.8), b: new THREE.Vector3(-1.2, 1.2, -9.2), depth: 1.25, sag: 1.05, arches: 2 }
       ],
       eggSacPositions: [
-        new THREE.Vector3(-5.6, 3.3, -6.8),
-        new THREE.Vector3(-5.25, 3.05, -6.65),
-        new THREE.Vector3(-5.9, 2.95, -6.55),
-        new THREE.Vector3(-5.4, 2.75, -6.45),
-        new THREE.Vector3(-4.95, 2.85, -6.7),
+        new THREE.Vector3(-5.38, terrainHeight(-5.38, -6.52) + 1.62, -6.52),
+        new THREE.Vector3(-5.05, terrainHeight(-5.05, -6.38) + 1.48, -6.38),
+        new THREE.Vector3(-5.68, terrainHeight(-5.68, -6.32) + 1.46, -6.32),
+        new THREE.Vector3(-5.36, terrainHeight(-5.36, -6.18) + 1.38, -6.18),
+        new THREE.Vector3(-4.88, terrainHeight(-4.88, -6.58) + 1.42, -6.58),
+        new THREE.Vector3(-5.85, terrainHeight(-5.85, -6.62) + 1.40, -6.62),
         new THREE.Vector3(-1.6, 3.9, -7.4),
         new THREE.Vector3(-1.25, 3.65, -7.2)
       ]

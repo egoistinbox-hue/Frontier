@@ -3,6 +3,7 @@ import {
   createSilkStrandMaterial,
   createEggSacMaterial,
   createTerritorySubstrateMaterial,
+  createSpiderMaterial,
   createVolumetricShaftMaterial,
   createDustMotesMaterial,
   createTerritoryDomeMaterial
@@ -14,15 +15,15 @@ export const LIGHTING_PRESETS = {
   cave_shaft: {
     label: 'Cave Shaft',
     sunDir: new THREE.Vector3(-0.34, 0.80, -0.49).normalize(),
-    sunColor: new THREE.Color('#ffd9a0'),
-    skyColor: new THREE.Color('#4a5f7d'),
-    groundColor: new THREE.Color('#1c1b1d'),
-    zenith: new THREE.Color('#162133'),
-    horizon: new THREE.Color('#343d4d'),
-    nadir: new THREE.Color('#101114'),
-    fogColor: new THREE.Color('#202630'),
-    fogDensity: 0.022,
-    shaftStrength: 1.35
+    sunColor: new THREE.Color('#ffdeb0'),
+    skyColor: new THREE.Color('#3b4e6d'),
+    groundColor: new THREE.Color('#131214'),
+    zenith: new THREE.Color('#0a101a'),
+    horizon: new THREE.Color('#1f2634'),
+    nadir: new THREE.Color('#090a0d'),
+    fogColor: new THREE.Color('#141923'),
+    fogDensity: 0.025,
+    shaftStrength: 1.55
   },
   forest_mist: {
     label: 'Forest Mist',
@@ -78,13 +79,13 @@ export const CAMERA_VIEWS = {
   },
   cobweb: {
     label: '2 · Cobweb & Cocoons',
-    pos: new THREE.Vector3(4.0, 3.65, 4.15),
-    target: new THREE.Vector3(7.1, 3.45, 0.35)
+    pos: new THREE.Vector3(4.15, 3.35, 4.25),
+    target: new THREE.Vector3(7.05, 3.05, 0.35)
   },
   cave_drape: {
     label: '3 · Cave Drapes & Sacs',
-    pos: new THREE.Vector3(-1.2, 2.35, -0.35),
-    target: new THREE.Vector3(-4.2, 3.9, -7.1)
+    pos: new THREE.Vector3(-1.95, 2.30, -2.25),
+    target: new THREE.Vector3(-4.65, 2.35, -6.55)
   },
   portal: {
     label: '4 · Sheet & Portals',
@@ -93,8 +94,8 @@ export const CAMERA_VIEWS = {
   },
   orb: {
     label: '5 · Orb & Bridge Web',
-    pos: new THREE.Vector3(4.35, 2.68, 5.05),
-    target: new THREE.Vector3(6.65, 2.25, 2.45)
+    pos: new THREE.Vector3(3.95, 2.75, 4.15),
+    target: new THREE.Vector3(6.95, 2.25, 2.15)
   }
 };
 
@@ -132,6 +133,7 @@ export class WebTerritoryWorld {
       substrate: createTerritorySubstrateMaterial(this.sharedUniforms),
       strand: createSilkStrandMaterial(this.sharedUniforms),
       sac: createEggSacMaterial(this.sharedUniforms),
+      spider: createSpiderMaterial(this.sharedUniforms),
       shaft: createVolumetricShaftMaterial(this.sharedUniforms),
       motes: createDustMotesMaterial(this.sharedUniforms)
     };
@@ -150,6 +152,8 @@ export class WebTerritoryWorld {
 
     this.strandMesh = null;
     this.sacMesh = null;
+    this.spiderMesh = null;
+    this.showSpiders = true;
 
     this.shaftMesh = null;
     this.motesPoints = null;
@@ -231,6 +235,10 @@ export class WebTerritoryWorld {
       this.webGroup.remove(this.sacMesh);
       this.sacMesh.geometry.dispose();
     }
+    if (this.spiderMesh) {
+      this.webGroup.remove(this.spiderMesh);
+      this.spiderMesh.geometry.dispose();
+    }
 
     const result = generateProceduralWebs({
       substrateMesh: this.substrateMesh,
@@ -250,9 +258,19 @@ export class WebTerritoryWorld {
     this.sacMesh.renderOrder = 1;
     this.sacMesh.frustumCulled = false;
 
-    this.webGroup.add(this.sacMesh, this.strandMesh);
+    this.spiderMesh = new THREE.Mesh(result.spiderGeo, this.materials.spider);
+    this.spiderMesh.renderOrder = 2;
+    this.spiderMesh.frustumCulled = false;
+    this.spiderMesh.visible = this.showSpiders;
+
+    this.webGroup.add(this.sacMesh, this.spiderMesh, this.strandMesh);
     const triCount = Math.round((result.strandGeo.index ? result.strandGeo.index.count : 0) / 3);
     this.stats = { ...result.stats, tris: triCount };
+  }
+
+  setSpidersVisible(visible) {
+    this.showSpiders = Boolean(visible);
+    if (this.spiderMesh) this.spiderMesh.visible = this.showSpiders;
   }
 
   applyLightingPreset(key) {

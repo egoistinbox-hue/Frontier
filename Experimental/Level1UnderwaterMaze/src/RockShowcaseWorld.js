@@ -5,12 +5,12 @@ import {
   getGeologyVariant,
   loadPrebakedGeologyGeometry,
   bakeGeologyExhibitGeometry
-} from './UnderwaterGeologyCatalog.js?v=26';
+} from './UnderwaterGeologyCatalog.js?v=27';
 import {
   createSubseaRockMaterial,
   createSubseaSeabedMaterial,
   createSubseaDomeMaterial
-} from './RockShowcaseShaders.js?v=24';
+} from './RockShowcaseShaders.js?v=27';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -97,9 +97,10 @@ export class RockShowcaseWorld {
     this.stations = [];
     this.soloMode = false;
     this.soloIndex = 0;
-    this.lineupMode = true; // Start in 5-Size Lineup mode to showcase all 5 variations immediately
+    this.lineupMode = true; // Start in Lineup mode to showcase variations immediately
+    this.lineupTier = 'wide5'; // 'core5' (V1-V5) | 'wide5' (V6-V10) | 'all10' (V1-V10 2-row)
     this.lineupIndex = 0;
-    this.floorVariantMode = 'mixed'; // 'mixed' | 'v1'..'v5'
+    this.floorVariantMode = 'mixed'; // 'mixed' | 'v1'..'v10'
     this.readyPromise = null;
 
     this.variantCache = new Map();
@@ -109,9 +110,10 @@ export class RockShowcaseWorld {
     this.lineupEntries = [];
     this.lineupFocus = {
       center: new THREE.Vector3(0, 3.6, 0),
-      totalWidth: 68,
-      maxHeight: 16,
-      radius: 26
+      totalWidth: 160,
+      maxHeight: 18,
+      depthSpan: 12,
+      radius: 48
     };
     this._lineupGenId = 0;
 
@@ -143,8 +145,8 @@ export class RockShowcaseWorld {
   }
 
   _defaultMixedVariantForStation(index) {
-    // Deterministic balanced spread across V1..V5 across the 5x5 seafloor
-    const order = [0, 3, 1, 4, 2, 2, 4, 0, 3, 1, 1, 2, 4, 0, 3, 3, 0, 2, 1, 4, 4, 1, 3, 2, 0];
+    // Deterministic balanced spread across all 10 variants (V1..V10) across the 5x5 seafloor
+    const order = [0, 5, 2, 8, 4, 6, 1, 9, 3, 7, 5, 0, 7, 2, 9, 8, 3, 6, 1, 4, 9, 4, 7, 5, 2];
     const vIdx = order[index % order.length];
     return UNDERWATER_GEOLOGY_VARIANTS[vIdx];
   }
@@ -152,17 +154,17 @@ export class RockShowcaseWorld {
   build() {
     this.scene.add(this.lineupGroup);
 
-    // 1. Sky / ocean pelagic dome
-    const domeGeo = new THREE.SphereGeometry(320, 48, 32);
+    // 1. Sky / ocean pelagic dome (expanded for wide macro reef complexes)
+    const domeGeo = new THREE.SphereGeometry(460, 48, 32);
     this.domeMesh = new THREE.Mesh(domeGeo, this.domeMaterial);
     this.domeMesh.frustumCulled = false;
     this.scene.add(this.domeMesh);
 
-    // 2. 5x5 Seafloor Transect Grid (32 m spacing so all 25 formations have wide seabed skirts)
+    // 2. 5x5 Seafloor Transect Grid (48 m spacing so even 38 m W5 wide spreads have clear sandy channels)
     const cols = 5;
     const rows = Math.ceil(UNDERWATER_GEOLOGY_EXHIBITS.length / cols);
-    const spacingX = 32;
-    const spacingZ = 32;
+    const spacingX = 48;
+    const spacingZ = 48;
     const offsetX = -((cols - 1) * spacingX) * 0.5;
     const offsetZ = -((rows - 1) * spacingZ) * 0.5;
 
@@ -178,7 +180,7 @@ export class RockShowcaseWorld {
     }
 
     // 3. Continuous sculpted undulating seabed floor
-    const seabedGeo = buildSeabedTerrainGeometry(460, 460, 220, 220, this.stations);
+    const seabedGeo = buildSeabedTerrainGeometry(640, 640, 240, 240, this.stations);
     this.seabedMesh = new THREE.Mesh(seabedGeo, this.seabedVolcanicMat);
     this.seabedMesh.receiveShadow = true;
     this.scene.add(this.seabedMesh);
@@ -198,7 +200,7 @@ export class RockShowcaseWorld {
         const rng = mulberry32(4100 + st.index * 97);
         for (let c = 0; c < perStationCobbles; c++) {
           const ang = rng() * Math.PI * 2;
-          const rad = 4.2 + rng() * 7.4;
+          const rad = 5.4 + rng() * 11.2;
           const cx = st.x + Math.cos(ang) * rad;
           const cz = st.z + Math.sin(ang) * rad;
           const cy = seabedHeightAt(cx, cz, this.stations) - 0.08;
@@ -281,14 +283,21 @@ export class RockShowcaseWorld {
     return p;
   }
 
-  async _loadAllExhibits() {
-    let loaded = 0;
-    const total = this.exhibits.length + (this.lineupMode ? 4 : 0);
+  _getLineupVariants(tier = this.lineupTier) {
+    if (tier === 'core5') return UNDERWATER_GEOLOGY_VARIANTS.slice(0, 5);
+    if (tier === 'wide5') return UNDERWATER_GEOLOGY_VARIANTS.slice(5, 10);
+    return UNDERWATER_GEOLOGY_VARIANTS;
+  }
 
-    // Preload all 5 variants of station 0 + initial variants of all 25 stations in parallel
+  async _loadAllExhibits() {
+    const initLineupVars = this._getLineupVariants(this.lineupTier);
+    let loaded = 0;
+    const total = this.exhibits.length + (this.lineupMode ? initLineupVars.length : 0);
+
+    // Preload initial lineup variants of station 0 + initial variants of all 25 stations in parallel
     const lineupPromise = this.lineupMode
       ? Promise.all(
-          UNDERWATER_GEOLOGY_VARIANTS.map(async (v) => {
+          initLineupVars.map(async (v) => {
             const res = await this.loadVariantAsset(this.exhibits[0].spec, v);
             loaded++;
             if (this.onProgress && v.key !== this.exhibits[0].variant.key) {
@@ -371,14 +380,16 @@ export class RockShowcaseWorld {
     );
   }
 
-  async showLineupForExhibit(index) {
+  async showLineupForExhibit(index, tier = this.lineupTier) {
     const ex = this.exhibits[index] || this.exhibits[0];
     if (!ex) return null;
     this.lineupIndex = ex.index;
+    this.lineupTier = tier || 'wide5';
     const genId = ++this._lineupGenId;
 
+    const variants = this._getLineupVariants(this.lineupTier);
     const assets = await Promise.all(
-      UNDERWATER_GEOLOGY_VARIANTS.map((v) => this.loadVariantAsset(ex.spec, v))
+      variants.map((v) => this.loadVariantAsset(ex.spec, v))
     );
     if (genId !== this._lineupGenId) return null;
 
@@ -388,72 +399,88 @@ export class RockShowcaseWorld {
     this.lineupEntries = [];
 
     const camYawRad = THREE.MathUtils.degToRad(ex.spec.camYawDeg ?? 28);
-    // Lay V1..V5 left-to-right perpendicular to the camera look direction
+    // Lay left-to-right perpendicular to the camera look direction; +fwd points toward camera
     const rightX = Math.cos(camYawRad);
     const rightZ = -Math.sin(camYawRad);
     const fwdX = Math.sin(camYawRad);
     const fwdZ = Math.cos(camYawRad);
-
     const mat = ex.spec.geologyType === 'volcanic' ? this.volcanicMaterial : this.carbonateMaterial;
 
-    // Project each bounding box width onto camera-right axis for tight, zero-overlap spacing
-    const widths = assets.map((res) => {
+    const measureWidth = (res) => {
       const bb = res.geometry.boundingBox;
       if (!bb) return 6.0;
       const sx = bb.max.x - bb.min.x;
       const sz = bb.max.z - bb.min.z;
       return Math.abs(sx * rightX) + Math.abs(sz * rightZ);
-    });
-    const gap = 1.6;
-    const totalWidth = widths.reduce((a, b) => a + b, 0) + gap * (assets.length - 1);
+    };
 
-    let cursor = -totalWidth * 0.5;
+    let maxWidth = 40;
     let maxHeight = 4.0;
     let totalTris = 0;
+    let depthSpan = 12;
 
-    for (let i = 0; i < assets.length; i++) {
-      const res = assets[i];
-      const w = widths[i];
-      const s = cursor + w * 0.5;
-      cursor += w + gap;
+    const placeRow = (rowVariants, rowAssets, rowFwdOffset, gap) => {
+      const widths = rowAssets.map(measureWidth);
+      const rowWidth = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, rowAssets.length - 1);
+      if (rowWidth > maxWidth) maxWidth = rowWidth;
+      let cursor = -rowWidth * 0.5;
+      for (let i = 0; i < rowAssets.length; i++) {
+        const res = rowAssets[i];
+        const w = widths[i];
+        const s = cursor + w * 0.5;
+        cursor += w + gap;
 
-      // Gentle concave arc so outer XS & XL rocks face slightly inward toward camera
-      const arcDepth = 0.0085 * s * s;
-      const wx = ex.x + rightX * s + fwdX * arcDepth;
-      const wz = ex.z + rightZ * s + fwdZ * arcDepth;
-      const wy = seabedHeightAt(wx, wz, this.stations);
+        const arcDepth = Math.min(11.0, (0.28 / Math.max(24, rowWidth * 0.5)) * s * s);
+        const wx = ex.x + rightX * s + fwdX * (rowFwdOffset + arcDepth);
+        const wz = ex.z + rightZ * s + fwdZ * (rowFwdOffset + arcDepth);
+        const wy = seabedHeightAt(wx, wz, this.stations);
 
-      const mesh = new THREE.Mesh(res.geometry, mat);
-      mesh.position.set(wx, wy, wz);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      this.lineupGroup.add(mesh);
+        const mesh = new THREE.Mesh(res.geometry, mat);
+        mesh.position.set(wx, wy, wz);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this.lineupGroup.add(mesh);
 
-      const bb = res.geometry.boundingBox;
-      const h = bb ? (bb.max.y - bb.min.y) : 6.0;
-      if (h > maxHeight) maxHeight = h;
-      totalTris += res.triangles;
+        const bb = res.geometry.boundingBox;
+        const h = bb ? (bb.max.y - bb.min.y) : 6.0;
+        if (h > maxHeight) maxHeight = h;
+        totalTris += res.triangles;
 
-      this.lineupEntries.push({
-        variant: UNDERWATER_GEOLOGY_VARIANTS[i],
-        triangles: res.triangles,
-        dimensions: bb ? {
-          x: bb.max.x - bb.min.x,
-          y: bb.max.y - bb.min.y,
-          z: bb.max.z - bb.min.z
-        } : { x: 6, y: 6, z: 6 },
-        worldPos: new THREE.Vector3(wx, wy, wz)
-      });
+        this.lineupEntries.push({
+          variant: rowVariants[i],
+          triangles: res.triangles,
+          dimensions: bb ? {
+            x: bb.max.x - bb.min.x,
+            y: bb.max.y - bb.min.y,
+            z: bb.max.z - bb.min.z
+          } : { x: 6, y: 6, z: 6 },
+          worldPos: new THREE.Vector3(wx, wy, wz)
+        });
+      }
+    };
+
+    if (this.lineupTier === 'all10' && assets.length === 10) {
+      // Two-tier amphitheater: V1-V5 front row closer to camera, V6-V10 back row behind
+      placeRow(variants.slice(0, 5), assets.slice(0, 5), 22.0, 2.0);
+      placeRow(variants.slice(5, 10), assets.slice(5, 10), -18.0, 3.6);
+      depthSpan = 44.0;
+    } else {
+      const gap = this.lineupTier === 'wide5' ? 3.4 : 1.6;
+      placeRow(variants, assets, 0.0, gap);
+      depthSpan = this.lineupTier === 'wide5' ? 28.0 : 14.0;
     }
 
     const baseY = seabedHeightAt(ex.x, ex.z, this.stations);
     this.lineupFocus = {
       center: new THREE.Vector3(ex.x, baseY + maxHeight * 0.34, ex.z),
-      totalWidth,
+      totalWidth: maxWidth,
       maxHeight,
+      depthSpan,
       totalTris,
-      radius: Math.max(18, totalWidth * 0.36)
+      tier: this.lineupTier,
+      radius: Math.max(18, maxWidth * 0.38)
     };
+    this._syncVisibility();
     return this.lineupFocus;
   }
 
@@ -461,7 +488,14 @@ export class RockShowcaseWorld {
     const showLineup = this.lineupMode;
     this.lineupGroup.visible = showLineup;
     if (this.uniforms.uFogStartOffset) {
-      this.uniforms.uFogStartOffset.value = showLineup ? 66.0 : 0.0;
+      if (showLineup) {
+        const lw = this.lineupFocus?.totalWidth || 68;
+        this.uniforms.uFogStartOffset.value = Math.max(66.0, lw * 1.15);
+      } else {
+        const ex = this.exhibits[this.soloMode ? this.soloIndex : this.lineupIndex];
+        const span = ex ? Math.max(ex.dimensions?.x || 12, ex.dimensions?.z || 12) : 12;
+        this.uniforms.uFogStartOffset.value = span > 18 ? span * 1.65 : 0.0;
+      }
     }
     for (let i = 0; i < this.exhibits.length; i++) {
       if (showLineup) {
@@ -472,9 +506,10 @@ export class RockShowcaseWorld {
     }
   }
 
-  setLineupMode(enabled, activeIndex = 0) {
+  setLineupMode(enabled, activeIndex = 0, tier = this.lineupTier) {
     this.lineupMode = !!enabled;
     this.lineupIndex = activeIndex;
+    if (tier) this.lineupTier = tier;
     this._syncVisibility();
   }
 

@@ -1688,7 +1688,7 @@ export const FORMATIONS_17_25 = [
   },
 
   // =========================================================================
-  // 25 · Eroded Carbonate Reef Tunnel (5 distinct designs XS -> XL)
+  // 25 · Eroded Carbonate Reef Tunnel (5 distinct organic designs XS -> XL)
   // =========================================================================
   {
     id: 'honeycomb-reef-tunnel',
@@ -1696,8 +1696,8 @@ export const FORMATIONS_17_25 = [
     shortName: 'Tunnel',
     name: 'Eroded Carbonate Reef Tunnel',
     geologyType: 'carbonate',
-    badge: 'S-SPLINE + ANGULAR TUNNEL + SCULPT',
-    recipe: 'Curved Limestone Massif · Intersecting Seabed Tunnel · Hanging Karst Ribs & Dissolution',
+    badge: 'S-SPLINE + ORGANIC TUNNEL + TAFONI',
+    recipe: 'Curved Limestone Massif · Natural Vaulted Swim-Through Tunnel · Karst Ribs & Dissolution',
     photoRef: 'Winding Underwater Coral-Limestone Swim-Through Tunnel',
     resolution: 78,
     taubinPasses: 1,
@@ -1706,92 +1706,127 @@ export const FORMATIONS_17_25 = [
     camYawDeg: 14,
     camPitchDeg: 14,
     buildDoc: (seed, variant) => buildVariantDoc(seed, variant, [
-      // V1 (XS): Compact squat limestone tunnel mound pierced cleanly by 1 diagonal seabed tunnel
+      // V1 (XS): Organic curved limestone reef bridge pierced by a smooth vaulted swim-through tunnel
       (s0) => {
         const s = s0 % 37;
         const doc = createDefaultRock2Document('stack-sandstone-arch');
         doc.layers = [
-          createRock2Layer('cliff_block', {
-            name: 'Compact Reef Tunnel Mound',
+          createRock2Layer('big_boulder', {
+            name: 'West Coral-Limestone Buttress',
             combineMode: 'union', stoneTone: 'cobble', seed: 25001 + s,
-            posX: 0.0, posY: 0.0, posZ: 0.0, width: 6.2, height: 3.6, length: 4.8, cliffProfile: 'stepped', ledgeStep: 0.34, roundness: 0.14, batterTaper: 0.20, flatBottom: 0.94
+            posX: -2.0, posY: 0.0, posZ: 0.2, yawDeg: -14, width: 3.1, height: 3.5, length: 3.8,
+            boulderStyle: 'subrounded', roundness: 0.34, flatBottom: 0.92
           }),
-          createRock2Layer('cliff_block', {
-            name: 'Diagonal Seabed Tunnel Cutter',
-            isBoolean: true, booleanOp: 'subtract', combineMode: 'subtract', blendRadius: 0.14,
-            stoneTone: 'cobble', seed: 25017 + s,
-            posX: 0.0, posY: -0.35, posZ: 0.0, yawDeg: 28, width: 2.65, height: 2.55, length: 6.8, cliffProfile: 'stepped', roundness: 0.12, batterTaper: 0.28, flatBottom: 0.0
+          createRock2Layer('big_boulder', {
+            name: 'East Coral-Limestone Buttress',
+            combineMode: 'smooth_union', blendRadius: 0.45, stoneTone: 'limestone', seed: 25013 + s,
+            posX: 2.0, posY: 0.0, posZ: -0.2, yawDeg: 16, width: 3.1, height: 3.4, length: 3.8,
+            boulderStyle: 'subrounded', roundness: 0.34, flatBottom: 0.92
+          }),
+          createRock2Layer('big_boulder', {
+            name: 'Overarching Reef Tunnel Crown',
+            combineMode: 'smooth_union', blendRadius: 0.48, stoneTone: 'limestone', seed: 25023 + s,
+            posX: 0.0, posY: 2.25, posZ: 0.0, yawDeg: 6, width: 5.8, height: 1.95, length: 4.1,
+            boulderStyle: 'subrounded', roundness: 0.38, flatBottom: 0.25
+          }),
+          createRock2Layer('big_boulder', {
+            name: 'Vaulted Reef Tunnel Bore',
+            isBoolean: true, booleanOp: 'smooth_subtract', combineMode: 'smooth_subtract', blendRadius: 0.24,
+            stoneTone: 'cobble', seed: 25029 + s,
+            posX: 0.0, posY: -0.25, posZ: 0.0, yawDeg: 18, width: 2.75, height: 4.5, length: 6.4,
+            boulderStyle: 'rounded', roundness: 0.56, flatBottom: 0.0
           }),
           createRock2Layer('small_rock', {
-            name: 'Tunnel Floor Scree',
+            name: 'Tunnel Floor Limestone Cobbles',
             combineMode: 'union', stoneTone: 'limestone', seed: 25031 + s,
-            posX: 0.0, posY: 0.0, posZ: 0.6, width: 0.85, height: 0.52, length: 0.78, clastStyle: 'angular', roundness: 0.22,
-            generator: createRock2Generator('scatter', { count: 5, scatterWidth: 5.4, scatterLength: 4.4, minSpacing: 1.0, shapeVariety: 0.85, scaleMin: 0.5, scaleMax: 1.2, uniqueSeeds: 1 })
+            posX: 0.0, posY: 0.0, posZ: 0.6, width: 0.85, height: 0.50, length: 0.78, clastStyle: 'subrounded', roundness: 0.30,
+            generator: createRock2Generator('scatter', { count: 6, scatterWidth: 5.6, scatterLength: 4.6, minSpacing: 1.0, shapeVariety: 0.85, scaleMin: 0.5, scaleMax: 1.2, uniqueSeeds: 1 })
           })
         ];
         doc.weatheringStack = [
-          { id: 'v1-tunnel-strata', type: 'basic_weathering', enabled: true, params: { strength: 0.84, strataStrength: 0.88, strataFreq: 5.5, cragRoughness: 0.74, microGrain: 0.48, edgeSoften: 0.03, strataTiltDeg: 5, patinaStrength: 0.52, seed: 25043, simDriven: false } }
+          { id: 'v1-tunnel-strata', type: 'basic_weathering', enabled: true, params: { strength: 0.84, strataStrength: 0.82, strataFreq: 5.2, cragRoughness: 0.72, microGrain: 0.48, edgeSoften: 0.04, strataTiltDeg: 5, patinaStrength: 0.52, seed: 25043, simDriven: false } },
+          { id: 'v1-tunnel-dissolution', type: 'chemical_dissolution', enabled: true, params: { strength: 0.62, basalNotchDepth: 0.45, basalNotchHeight: 0.14, cornerRound: 0.34, solutionPitting: 0.44, stainStrength: 0.50, seed: 25049, simDriven: false } }
         ];
         return doc;
       },
-      // V2 (S): Tall narrow arched reef gorge-tunnel hollowed along a steep winding seabed passage
+      // V2 (S): Tall organic arched sea-grotto reef tunnel built with spline arch span & undercut coral ledges
       (s0) => {
         const s = s0 % 37;
         const doc = createDefaultRock2Document('stack-sandstone-arch');
         doc.layers = [
-          createRock2Layer('cliff_block', {
-            name: 'Tall Stepped Reef Tunnel Block',
+          createRock2Layer('big_boulder', {
+            name: 'Tall Reef Tunnel Arch Span',
             combineMode: 'union', stoneTone: 'cobble', seed: 25055 + s,
-            posX: 0.0, posY: 0.0, posZ: 0.0, width: 6.4, height: 5.6, length: 5.4, cliffProfile: 'stepped', ledgeStep: 0.34, roundness: 0.12, batterTaper: 0.16, flatBottom: 0.94
+            width: 3.1, height: 4.8, length: 3.6, boulderStyle: 'subrounded', roundness: 0.30, flatBottom: 0.90,
+            generator: createRock2Generator('spline', {
+              seed: 25061 + s, splinePreset: 'arch_span', splineMode: 'arch_span',
+              knots: [
+                { x: -3.2, y: 0.0, z: 0.4, scale: 1.06 },
+                { x: -1.4, y: 3.5, z: -0.2, scale: 0.92 },
+                { x: 1.4, y: 3.4, z: -0.2, scale: 0.90 },
+                { x: 3.2, y: 0.0, z: 0.4, scale: 1.04 }
+              ],
+              count: 10, alignToTangent: 1, spacingJitter: 0.04, shapeVariety: 0.58, intraBlend: 0.72, archPierFlare: 0.46, archCrownThin: 0.24, uniqueSeeds: 1
+            })
           }),
           createRock2Layer('rock_slab', {
-            name: 'Stepped Tunnel Roof Ledge',
-            combineMode: 'smooth_union', blendRadius: 0.30, stoneTone: 'limestone', seed: 25069 + s,
-            posX: -0.3, posY: 4.3, posZ: 0.2, yawDeg: -8, width: 6.4, height: 1.15, length: 4.4, planShape: 'ledge', dipAngleDeg: 5, roundness: 0.12
+            name: 'Scalloped Coral Crown Ledge',
+            combineMode: 'smooth_union', blendRadius: 0.36, stoneTone: 'limestone', seed: 25069 + s,
+            posX: -0.2, posY: 4.15, posZ: 0.1, yawDeg: -8, width: 6.4, height: 1.05, length: 4.2, planShape: 'ledge', dipAngleDeg: 5, roundness: 0.26
           }),
-          createRock2Layer('linear_dike', {
-            name: 'Winding Seabed Tunnel Throat',
-            isBoolean: true, booleanOp: 'subtract', combineMode: 'subtract', blendRadius: 0.14,
+          createRock2Layer('big_boulder', {
+            name: 'Winding Grotto Tunnel Bore',
+            isBoolean: true, booleanOp: 'smooth_subtract', combineMode: 'smooth_subtract', blendRadius: 0.24,
             stoneTone: 'cobble', seed: 25083 + s,
-            posX: 0.0, posY: -0.35, posZ: 0.0, yawDeg: 74, width: 7.4, height: 4.15, length: 2.55, linearStyle: 'knife_arete', crestSharpness: 0.46, wallTaper: 0.28, strikeBow: 0.28, roundness: 0.10
+            posX: 0.0, posY: -0.35, posZ: 0.0, yawDeg: 12, width: 3.15, height: 5.4, length: 7.4,
+            boulderStyle: 'rounded', roundness: 0.55, flatBottom: 0.0
+          }),
+          createRock2Layer('small_rock', {
+            name: 'Grotto Mouth Rubble',
+            combineMode: 'union', stoneTone: 'limestone', seed: 25091 + s,
+            posX: 0.0, posY: 0.0, posZ: 0.8, width: 0.85, height: 0.52, length: 0.78, clastStyle: 'subrounded', roundness: 0.28,
+            generator: createRock2Generator('scatter', { count: 6, scatterWidth: 6.0, scatterLength: 4.8, minSpacing: 1.0, shapeVariety: 0.85, scaleMin: 0.5, scaleMax: 1.2, uniqueSeeds: 1 })
           })
         ];
         doc.weatheringStack = [
-          { id: 'v2-tunnel-strata', type: 'basic_weathering', enabled: true, params: { strength: 0.86, strataStrength: 0.88, strataFreq: 5.5, cragRoughness: 0.76, microGrain: 0.48, edgeSoften: 0.03, strataTiltDeg: 5, patinaStrength: 0.52, seed: 25097, simDriven: false } }
+          { id: 'v2-tunnel-strata', type: 'basic_weathering', enabled: true, params: { strength: 0.86, strataStrength: 0.84, strataFreq: 5.4, cragRoughness: 0.76, microGrain: 0.48, edgeSoften: 0.035, strataTiltDeg: 5, patinaStrength: 0.52, seed: 25097, simDriven: false } },
+          { id: 'v2-tunnel-tafoni', type: 'tafoni_honeycomb', enabled: true, params: { strength: 0.48, cellScale: 1.35, pitDepth: 0.14, overhangBias: 0.65, seed: 25099, simDriven: false } }
         ];
         return doc;
       },
-      // V3 (M): Canonical eroded carbonate reef tunnel
+      // V3 (M): Canonical eroded carbonate reef tunnel (organic curved massif + smooth vaulted bore + karst ribs)
       (s0) => {
         const s = s0 % 37;
         const doc = createDefaultRock2Document('stack-sandstone-arch');
         doc.layers = [
-          createRock2Layer('cliff_block', {
+          createRock2Layer('big_boulder', {
             name: 'Curved Carbonate Reef Massif',
             combineMode: 'union', stoneTone: 'cobble', seed: 25103 + s,
-            width: 4.2, height: 5.0, length: 4.4, cliffProfile: 'stepped', ledgeStep: 0.34, roundness: 0.12, batterTaper: 0.16,
+            width: 4.4, height: 5.1, length: 4.6, boulderStyle: 'subrounded', roundness: 0.28, flatBottom: 0.90,
             generator: createRock2Generator('spline', {
               seed: 25119 + s, splinePreset: 'arc',
-              knots: [{ x: -4.2, y: 0.0, z: 0.8, scale: 1.00 }, { x: -1.4, y: 0.2, z: -0.4, scale: 1.12 }, { x: 1.4, y: 0.2, z: -0.4, scale: 1.10 }, { x: 4.2, y: 0.0, z: 0.8, scale: 1.00 }],
-              count: 8, alignToTangent: 1, spacingJitter: 0.05, shapeVariety: 0.62, intraBlend: 0.66, uniqueSeeds: 1
+              knots: [{ x: -4.2, y: 0.0, z: 0.9, scale: 1.02 }, { x: -1.4, y: 0.25, z: -0.4, scale: 1.12 }, { x: 1.4, y: 0.25, z: -0.4, scale: 1.10 }, { x: 4.2, y: 0.0, z: 0.9, scale: 1.00 }],
+              count: 8, alignToTangent: 1, spacingJitter: 0.05, shapeVariety: 0.62, intraBlend: 0.68, uniqueSeeds: 1
             })
           }),
           createRock2Layer('rock_slab', {
             name: 'Upper Reef Tunnel Crown',
-            combineMode: 'smooth_union', blendRadius: 0.32, stoneTone: 'limestone', seed: 25147 + s,
-            posX: 0.0, posY: 3.85, posZ: -0.1, yawDeg: 4, width: 9.4, height: 1.35, length: 4.4, planShape: 'ledge', dipAngleDeg: 4, roundness: 0.14
+            combineMode: 'smooth_union', blendRadius: 0.38, stoneTone: 'limestone', seed: 25147 + s,
+            posX: 0.0, posY: 3.95, posZ: -0.1, yawDeg: 4, width: 9.2, height: 1.25, length: 4.5, planShape: 'ledge', dipAngleDeg: 4, roundness: 0.26
           }),
-          createRock2Layer('cliff_block', {
-            name: 'Tunnel Entry Cavern Cutter',
-            isBoolean: true, booleanOp: 'subtract', combineMode: 'subtract', blendRadius: 0.14,
+          createRock2Layer('big_boulder', {
+            name: 'Tunnel Entry Cavern Vault',
+            isBoolean: true, booleanOp: 'smooth_subtract', combineMode: 'smooth_subtract', blendRadius: 0.24,
             stoneTone: 'cobble', seed: 25177 + s,
-            posX: 0.35, posY: -0.40, posZ: 0.0, yawDeg: 22, width: 3.45, height: 3.45, length: 8.4, cliffProfile: 'stepped', ledgeStep: 0.35, roundness: 0.12, batterTaper: 0.30, flatBottom: 0.0
+            posX: 0.30, posY: -0.45, posZ: 0.0, yawDeg: 20, width: 3.75, height: 6.1, length: 8.6,
+            boulderStyle: 'rounded', roundness: 0.56, flatBottom: 0.0
           }),
-          createRock2Layer('linear_dike', {
-            name: 'Inner Fissure Tunnel Cutter',
-            isBoolean: true, booleanOp: 'chamfer_subtract', combineMode: 'chamfer_subtract', blendRadius: 0.14,
+          createRock2Layer('custom_sculpt_rock', {
+            name: 'Inner Fissure Tunnel Bore',
+            isBoolean: true, booleanOp: 'smooth_subtract', combineMode: 'smooth_subtract', blendRadius: 0.22,
             stoneTone: 'cobble', seed: 25207 + s,
-            posX: -0.45, posY: -0.35, posZ: 0.0, yawDeg: 78, width: 8.2, height: 3.75, length: 2.65, linearStyle: 'knife_arete', crestSharpness: 0.45, wallTaper: 0.28, strikeBow: 0.22, roundness: 0.10
+            posX: -0.55, posY: -0.35, posZ: 0.1, yawDeg: 72, width: 8.0, height: 5.4, length: 2.85,
+            analyticBlend: 0.72, roundness: 0.48, flatBottom: 0.0
           }),
           createRock2Layer('sculpt_layer', {
             name: 'Tunnel Ceiling Karst Ribs',
@@ -1804,86 +1839,97 @@ export const FORMATIONS_17_25 = [
           createRock2Layer('small_rock', {
             name: 'Tunnel Floor Limestone Scree',
             combineMode: 'union', stoneTone: 'limestone', seed: 25237 + s,
-            posX: 0.0, posY: 0.0, posZ: 0.4, width: 0.88, height: 0.56, length: 0.80, clastStyle: 'angular', roundness: 0.22,
+            posX: 0.0, posY: 0.0, posZ: 0.4, width: 0.88, height: 0.56, length: 0.80, clastStyle: 'subrounded', roundness: 0.28,
             generator: createRock2Generator('scatter', { count: 8, scatterWidth: 8.2, scatterLength: 6.4, minSpacing: 1.15, shapeVariety: 0.85, scaleMin: 0.50, scaleMax: 1.25, uniqueSeeds: 1 })
           })
         ];
         doc.weatheringStack = [
-          { id: 'tunnel-strata', type: 'basic_weathering', enabled: true, params: { strength: 0.86, strataStrength: 0.88, strataFreq: 5.5, cragRoughness: 0.76, microGrain: 0.48, edgeSoften: 0.03, strataTiltDeg: 5, patinaStrength: 0.52, seed: 25261, simDriven: false } },
-          { id: 'tunnel-dissolution', type: 'chemical_dissolution', enabled: true, params: { strength: 0.60, basalNotchDepth: 0.45, basalNotchHeight: 0.12, cornerRound: 0.28, solutionPitting: 0.40, stainStrength: 0.52, seed: 25279, simDriven: false } }
+          { id: 'tunnel-strata', type: 'basic_weathering', enabled: true, params: { strength: 0.86, strataStrength: 0.86, strataFreq: 5.4, cragRoughness: 0.76, microGrain: 0.48, edgeSoften: 0.035, strataTiltDeg: 5, patinaStrength: 0.52, seed: 25261, simDriven: false } },
+          { id: 'tunnel-dissolution', type: 'chemical_dissolution', enabled: true, params: { strength: 0.64, basalNotchDepth: 0.48, basalNotchHeight: 0.14, cornerRound: 0.32, solutionPitting: 0.44, stainStrength: 0.52, seed: 25279, simDriven: false } }
         ];
         return doc;
       },
-      // V4 (L): Y-junction 3-mouth reef tunnel massif pierced by intersecting cross-passages
+      // V4 (L): Organic twin-vaulted limestone reef tunnel massif (NO flat slab roof!)
       (s0) => {
         const s = s0 % 37;
         const doc = createDefaultRock2Document('stack-sandstone-arch');
         doc.layers = [
-          createRock2Layer('cliff_block', {
-            name: 'Y-Junction Carbonate Tunnel Massif',
+          createRock2Layer('big_boulder', {
+            name: 'Twin-Vault Limestone Reef Massif',
             combineMode: 'union', stoneTone: 'cobble', seed: 25293 + s,
-            posX: 0.0, posY: 0.0, posZ: 0.0, width: 10.2, height: 5.2, length: 6.4, cliffProfile: 'stepped', ledgeStep: 0.34, roundness: 0.12, batterTaper: 0.16, flatBottom: 0.94
+            width: 4.4, height: 5.4, length: 4.8, boulderStyle: 'subrounded', roundness: 0.30, flatBottom: 0.90,
+            generator: createRock2Generator('spline', {
+              seed: 25305 + s, splinePreset: 'arc',
+              knots: [{ x: -4.8, y: 0.0, z: 0.8, scale: 1.00 }, { x: -1.6, y: 0.30, z: -0.6, scale: 1.12 }, { x: 1.6, y: 0.30, z: -0.6, scale: 1.12 }, { x: 4.8, y: 0.0, z: 0.8, scale: 1.00 }],
+              count: 9, alignToTangent: 1, spacingJitter: 0.04, shapeVariety: 0.60, intraBlend: 0.70, uniqueSeeds: 1
+            })
           }),
-          createRock2Layer('rock_slab', {
-            name: 'Y-Junction Roof Canopy',
-            combineMode: 'smooth_union', blendRadius: 0.32, stoneTone: 'limestone', seed: 25309 + s,
-            posX: 0.0, posY: 4.0, posZ: 0.0, yawDeg: -4, width: 10.0, height: 1.35, length: 5.4, planShape: 'ledge', dipAngleDeg: 4, roundness: 0.14
+          createRock2Layer('big_boulder', {
+            name: 'Central Reef Tunnel Pier',
+            combineMode: 'smooth_union', blendRadius: 0.42, stoneTone: 'limestone', seed: 25315 + s,
+            posX: 0.0, posY: 0.0, posZ: -0.2, yawDeg: 6, width: 2.8, height: 5.4, length: 4.4,
+            boulderStyle: 'subrounded', roundness: 0.30, flatBottom: 0.92
           }),
-          createRock2Layer('cliff_block', {
-            name: 'North-South Main Tunnel Cutter',
-            isBoolean: true, booleanOp: 'subtract', combineMode: 'subtract', blendRadius: 0.14,
-            stoneTone: 'cobble', seed: 25325 + s,
-            posX: 0.0, posY: -0.40, posZ: 0.0, yawDeg: 10, width: 3.15, height: 3.45, length: 8.8, cliffProfile: 'stepped', roundness: 0.12, batterTaper: 0.28, flatBottom: 0.0
+          createRock2Layer('big_boulder', {
+            name: 'West Arch Tunnel Throat',
+            isBoolean: true, booleanOp: 'smooth_subtract', combineMode: 'smooth_subtract', blendRadius: 0.24,
+            stoneTone: 'cobble', seed: 25333 + s,
+            posX: -2.4, posY: -0.45, posZ: 0.1, yawDeg: -14, width: 2.7, height: 5.0, length: 8.2,
+            boulderStyle: 'rounded', roundness: 0.56, flatBottom: 0.0
           }),
-          createRock2Layer('linear_dike', {
-            name: 'East-West Cross Tunnel Cutter',
-            isBoolean: true, booleanOp: 'chamfer_subtract', combineMode: 'chamfer_subtract', blendRadius: 0.14,
+          createRock2Layer('big_boulder', {
+            name: 'East Arch Tunnel Throat',
+            isBoolean: true, booleanOp: 'smooth_subtract', combineMode: 'smooth_subtract', blendRadius: 0.24,
             stoneTone: 'cobble', seed: 25341 + s,
-            posX: 0.0, posY: -0.35, posZ: 0.0, yawDeg: 8, width: 11.4, height: 3.15, length: 2.55, linearStyle: 'knife_arete', crestSharpness: 0.44, wallTaper: 0.26, roundness: 0.10
+            posX: 2.4, posY: -0.45, posZ: 0.1, yawDeg: 14, width: 2.7, height: 5.0, length: 8.2,
+            boulderStyle: 'rounded', roundness: 0.56, flatBottom: 0.0
           }),
           createRock2Layer('small_rock', {
             name: 'Y-Junction Floor Scree',
             combineMode: 'union', stoneTone: 'limestone', seed: 25357 + s,
-            posX: 0.0, posY: 0.0, posZ: 0.4, width: 0.90, height: 0.58, length: 0.82, clastStyle: 'angular', roundness: 0.22,
-            generator: createRock2Generator('scatter', { count: 9, scatterWidth: 9.0, scatterLength: 6.4, minSpacing: 1.15, shapeVariety: 0.85, scaleMin: 0.50, scaleMax: 1.25, uniqueSeeds: 1 })
+            posX: 0.0, posY: 0.0, posZ: 0.6, width: 0.90, height: 0.58, length: 0.82, clastStyle: 'subrounded', roundness: 0.28,
+            generator: createRock2Generator('scatter', { count: 9, scatterWidth: 9.0, scatterLength: 6.6, minSpacing: 1.15, shapeVariety: 0.85, scaleMin: 0.50, scaleMax: 1.25, uniqueSeeds: 1 })
           })
         ];
         doc.weatheringStack = [
-          { id: 'v4-tunnel-strata', type: 'basic_weathering', enabled: true, params: { strength: 0.86, strataStrength: 0.88, strataFreq: 5.5, cragRoughness: 0.76, microGrain: 0.48, edgeSoften: 0.03, strataTiltDeg: 5, patinaStrength: 0.52, seed: 25371, simDriven: false } }
+          { id: 'v4-tunnel-strata', type: 'basic_weathering', enabled: true, params: { strength: 0.86, strataStrength: 0.86, strataFreq: 5.4, cragRoughness: 0.76, microGrain: 0.48, edgeSoften: 0.035, strataTiltDeg: 5, patinaStrength: 0.52, seed: 25371, simDriven: false } },
+          { id: 'v4-tunnel-dissolution', type: 'chemical_dissolution', enabled: true, params: { strength: 0.62, basalNotchDepth: 0.48, basalNotchHeight: 0.14, cornerRound: 0.34, solutionPitting: 0.44, stainStrength: 0.50, seed: 25379, simDriven: false } }
         ];
         return doc;
       },
-      // V5 (XL): Monumental tiered reef tunnel cathedral with soaring vault & upper terrace
+      // V5 (XL): Monumental tiered S-curve reef tunnel cathedral with sculpted vaulted portals & reef terraces
       (s0) => {
         const s = s0 % 37;
         const doc = createDefaultRock2Document('stack-sandstone-arch');
         doc.layers = [
-          createRock2Layer('cliff_block', {
+          createRock2Layer('big_boulder', {
             name: 'Cathedral Tunnel Reef Massif',
             combineMode: 'union', stoneTone: 'cobble', seed: 25387 + s,
-            width: 4.4, height: 6.2, length: 4.6, cliffProfile: 'stepped', ledgeStep: 0.36, roundness: 0.12, batterTaper: 0.16,
+            width: 4.5, height: 6.0, length: 4.7, boulderStyle: 'subrounded', roundness: 0.28, flatBottom: 0.90,
             generator: createRock2Generator('spline', {
               seed: 25395 + s, splinePreset: 'scurve',
-              knots: [{ x: -4.8, y: 0.0, z: 1.0, scale: 1.00 }, { x: -1.6, y: 0.2, z: -0.6, scale: 1.12 }, { x: 1.6, y: 0.2, z: -0.6, scale: 1.10 }, { x: 4.8, y: 0.0, z: 1.0, scale: 1.00 }],
-              count: 9, alignToTangent: 1, spacingJitter: 0.05, shapeVariety: 0.62, intraBlend: 0.66, uniqueSeeds: 1
+              knots: [{ x: -4.8, y: 0.0, z: 1.0, scale: 1.02 }, { x: -1.6, y: 0.25, z: -0.6, scale: 1.12 }, { x: 1.6, y: 0.25, z: -0.6, scale: 1.10 }, { x: 4.8, y: 0.0, z: 1.0, scale: 1.02 }],
+              count: 9, alignToTangent: 1, spacingJitter: 0.05, shapeVariety: 0.62, intraBlend: 0.68, uniqueSeeds: 1
             })
           }),
           createRock2Layer('rock_slab', {
             name: 'Cathedral Overhanging Canopy Terrace',
-            combineMode: 'smooth_union', blendRadius: 0.36, stoneTone: 'limestone', seed: 25413 + s,
-            posX: 0.0, posY: 4.8, posZ: -0.2, yawDeg: 4, width: 10.6, height: 1.50, length: 5.4, planShape: 'ledge', dipAngleDeg: 4, roundness: 0.14
+            combineMode: 'smooth_union', blendRadius: 0.40, stoneTone: 'limestone', seed: 25413 + s,
+            posX: 0.0, posY: 4.7, posZ: -0.2, yawDeg: 4, width: 10.4, height: 1.45, length: 5.4, planShape: 'ledge', dipAngleDeg: 4, roundness: 0.28
           }),
-          createRock2Layer('cliff_block', {
-            name: 'Soaring Main Cathedral Tunnel',
-            isBoolean: true, booleanOp: 'subtract', combineMode: 'subtract', blendRadius: 0.16,
+          createRock2Layer('big_boulder', {
+            name: 'Soaring Main Cathedral Tunnel Vault',
+            isBoolean: true, booleanOp: 'smooth_subtract', combineMode: 'smooth_subtract', blendRadius: 0.26,
             stoneTone: 'cobble', seed: 25431 + s,
-            posX: 0.3, posY: -0.45, posZ: 0.0, yawDeg: 18, width: 3.95, height: 4.45, length: 9.2, cliffProfile: 'stepped', ledgeStep: 0.36, roundness: 0.12, batterTaper: 0.30, flatBottom: 0.0
+            posX: 0.3, posY: -0.45, posZ: 0.0, yawDeg: 18, width: 4.2, height: 7.4, length: 9.4,
+            boulderStyle: 'rounded', roundness: 0.56, flatBottom: 0.0
           }),
-          createRock2Layer('linear_dike', {
+          createRock2Layer('custom_sculpt_rock', {
             name: 'Cross-Vault Fissure Passage',
-            isBoolean: true, booleanOp: 'chamfer_subtract', combineMode: 'chamfer_subtract', blendRadius: 0.15,
+            isBoolean: true, booleanOp: 'smooth_subtract', combineMode: 'smooth_subtract', blendRadius: 0.24,
             stoneTone: 'cobble', seed: 25449 + s,
-            posX: -0.6, posY: -0.40, posZ: 0.0, yawDeg: 78, width: 9.2, height: 4.55, length: 2.95, linearStyle: 'knife_arete', crestSharpness: 0.45, wallTaper: 0.28, strikeBow: 0.24, roundness: 0.10
+            posX: -0.6, posY: -0.40, posZ: 0.0, yawDeg: 74, width: 9.0, height: 6.4, length: 3.1,
+            analyticBlend: 0.72, roundness: 0.48, flatBottom: 0.0
           }),
           createRock2Layer('sculpt_layer', {
             name: 'Cathedral Tunnel Ceiling Karst Ribs',
@@ -1896,13 +1942,13 @@ export const FORMATIONS_17_25 = [
           createRock2Layer('small_rock', {
             name: 'Cathedral Tunnel Floor Scree',
             combineMode: 'union', stoneTone: 'limestone', seed: 25467 + s,
-            posX: 0.0, posY: 0.0, posZ: 0.6, width: 0.95, height: 0.60, length: 0.86, clastStyle: 'angular', roundness: 0.22,
+            posX: 0.0, posY: 0.0, posZ: 0.6, width: 0.95, height: 0.60, length: 0.86, clastStyle: 'subrounded', roundness: 0.28,
             generator: createRock2Generator('scatter', { count: 10, scatterWidth: 9.2, scatterLength: 6.8, minSpacing: 1.15, shapeVariety: 0.85, scaleMin: 0.52, scaleMax: 1.30, uniqueSeeds: 1 })
           })
         ];
         doc.weatheringStack = [
-          { id: 'v5-tunnel-strata', type: 'basic_weathering', enabled: true, params: { strength: 0.88, strataStrength: 0.90, strataFreq: 5.4, cragRoughness: 0.78, microGrain: 0.50, edgeSoften: 0.03, strataTiltDeg: 5, patinaStrength: 0.54, seed: 25481, simDriven: false } },
-          { id: 'v5-tunnel-dissolution', type: 'chemical_dissolution', enabled: true, params: { strength: 0.62, basalNotchDepth: 0.46, basalNotchHeight: 0.12, cornerRound: 0.28, solutionPitting: 0.40, stainStrength: 0.52, seed: 25497, simDriven: false } }
+          { id: 'v5-tunnel-strata', type: 'basic_weathering', enabled: true, params: { strength: 0.88, strataStrength: 0.88, strataFreq: 5.4, cragRoughness: 0.78, microGrain: 0.50, edgeSoften: 0.035, strataTiltDeg: 5, patinaStrength: 0.54, seed: 25481, simDriven: false } },
+          { id: 'v5-tunnel-dissolution', type: 'chemical_dissolution', enabled: true, params: { strength: 0.64, basalNotchDepth: 0.48, basalNotchHeight: 0.14, cornerRound: 0.34, solutionPitting: 0.44, stainStrength: 0.52, seed: 25497, simDriven: false } }
         ];
         return doc;
       }

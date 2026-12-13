@@ -10,8 +10,8 @@ export function createShowcaseMinimap2D(canvas, world, onSelectExhibit) {
   let curWorld = world;
   let activeIndex = 0;
 
-  const spanX = 164.0;
-  const spanZ = 164.0;
+  const spanX = 248.0;
+  const spanZ = 248.0;
   function toMap(wx, wz) {
     const w = canvas.width;
     const h = canvas.height;

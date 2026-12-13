@@ -1,8 +1,8 @@
 import * as THREE from '../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { RockShowcaseWorld } from './src/RockShowcaseWorld.js?v=26';
-import { createShowcaseController } from './src/ShowcaseController.js?v=25';
-import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=24';
-import { UNDERWATER_GEOLOGY_VARIANTS } from './src/UnderwaterGeologyCatalog.js?v=26';
+import { RockShowcaseWorld } from './src/RockShowcaseWorld.js?v=27';
+import { createShowcaseController } from './src/ShowcaseController.js?v=27';
+import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=27';
+import { UNDERWATER_GEOLOGY_VARIANTS } from './src/UnderwaterGeologyCatalog.js?v=27';
 
 const StatusOverlayEl = document.getElementById('status-overlay');
 const StatusTitleEl = document.getElementById('status-title');
@@ -140,7 +140,7 @@ async function Boot() {
     Scene.add(HemiLight);
 
     let SoloStage = false;
-    let VariantMode = 'lineup'; // 'lineup' | 'v1'..'v5' | 'mixed'
+    let VariantMode = 'wide5'; // 'core5' | 'wide5' | 'all10' | 'v1'..'v10' | 'mixed'
     let SunElevDeg = 48;
     let SunAzimDeg = -30;
     let SedimentScale = 1.0;
@@ -169,20 +169,23 @@ async function Boot() {
       World.updateSeabedForExhibit(idx);
 
       document.getElementById('exhibit-code').textContent = ex.spec.code;
+      const tierTag = World.lineupTier === 'core5' ? '5 CORE (V1–V5)'
+        : (World.lineupTier === 'wide5' ? '5 WIDE (V6–V10)' : 'ALL 10 (V1–V10)');
       document.getElementById('exhibit-badge').textContent = World.lineupMode
-        ? `${ex.spec.badge} · 5 SIZES`
+        ? `${ex.spec.badge} · ${tierTag}`
         : `${ex.spec.badge} · ${ex.variant.code} ${ex.variant.sizeTag}`;
       document.getElementById('exhibit-title').textContent = ex.spec.name;
       document.getElementById('exhibit-recipe').textContent = ex.spec.recipe;
 
       const metaEl = document.getElementById('variant-meta');
-      if (World.lineupMode && World.lineupEntries.length === 5) {
-        const xs = World.lineupEntries[0].dimensions;
-        const xl = World.lineupEntries[4].dimensions;
-        const xsSpan = Math.max(xs.x, xs.y, xs.z).toFixed(1);
-        const xlSpan = Math.max(xl.x, xl.y, xl.z).toFixed(1);
-        document.getElementById('exhibit-tris').textContent = `${(World.lineupFocus.totalTris || 0).toLocaleString()} tris (×5)`;
-        if (metaEl) metaEl.textContent = `XS ${xsSpan}m → XL ${xlSpan}m · 5 variants`;
+      if (World.lineupMode && World.lineupEntries.length >= 5) {
+        const first = World.lineupEntries[0];
+        const last = World.lineupEntries[World.lineupEntries.length - 1];
+        const fSpan = Math.max(first.dimensions.x, first.dimensions.y, first.dimensions.z).toFixed(1);
+        const lSpan = Math.max(last.dimensions.x, last.dimensions.y, last.dimensions.z).toFixed(1);
+        const n = World.lineupEntries.length;
+        document.getElementById('exhibit-tris').textContent = `${(World.lineupFocus.totalTris || 0).toLocaleString()} tris (×${n})`;
+        if (metaEl) metaEl.textContent = `${first.variant.sizeTag} ${fSpan}m → ${last.variant.sizeTag} ${lSpan}m`;
       } else {
         document.getElementById('exhibit-tris').textContent = ex.ready
           ? `${ex.triangles.toLocaleString()} tris`
@@ -193,16 +196,17 @@ async function Boot() {
       }
 
       const readyCount = World.exhibits.filter((e) => e.ready).length;
+      const vCount = UNDERWATER_GEOLOGY_VARIANTS.length;
       document.getElementById('hud-exhibit').textContent = `${ex.spec.code} / ${String(World.exhibits.length).padStart(2, '0')}`;
-      document.getElementById('hud-ready').textContent = `${readyCount * 5} / ${World.exhibits.length * 5}`;
+      document.getElementById('hud-ready').textContent = `${readyCount * vCount} / ${World.exhibits.length * vCount}`;
       document.getElementById('hud-mode').textContent = Controller.getMode() === 'orbit'
-        ? (World.lineupMode ? '5-Size Lineup' : 'Orbit Inspect')
+        ? (World.lineupMode ? (World.lineupTier === 'all10' ? '10-Size Lineup' : (World.lineupTier === 'wide5' ? 'Wide 5 Lineup' : 'Core 5 Lineup')) : 'Orbit Inspect')
         : 'Unreal FlyCam';
 
       const pillText = document.getElementById('bake-status-text');
       if (pillText) {
         pillText.textContent = readyCount === World.exhibits.length
-          ? `${World.exhibits.length * 5} SUBSEA VARIATIONS READY (25×5)`
+          ? `${World.exhibits.length * vCount} SUBSEA VARIATIONS READY (25×${vCount})`
           : `LOADING ${readyCount}/${World.exhibits.length} STATIONS`;
       }
 
@@ -225,8 +229,9 @@ async function Boot() {
 
     async function SelectExhibit(idx, instant = false) {
       if (Controller.getMode() === 'fly') Controller.setMode('orbit');
-      if (VariantMode === 'lineup') {
-        await World.showLineupForExhibit(idx);
+      if (VariantMode === 'core5' || VariantMode === 'wide5' || VariantMode === 'all10' || VariantMode === 'lineup') {
+        const tier = VariantMode === 'lineup' ? 'wide5' : VariantMode;
+        await World.showLineupForExhibit(idx, tier);
       } else if (VariantMode !== 'mixed') {
         await World.setExhibitVariant(idx, VariantMode);
       }
@@ -235,17 +240,18 @@ async function Boot() {
     }
 
     async function SetVariantMode(mode, instant = false) {
-      VariantMode = mode;
+      const normalized = mode === 'lineup' ? 'wide5' : mode;
+      VariantMode = normalized;
       const idx = Controller.getActiveIndex();
-      if (mode === 'lineup') {
-        World.setLineupMode(true, idx);
-        await World.showLineupForExhibit(idx);
+      if (normalized === 'core5' || normalized === 'wide5' || normalized === 'all10') {
+        World.setLineupMode(true, idx, normalized);
+        await World.showLineupForExhibit(idx, normalized);
       } else {
         World.setLineupMode(false, idx);
-        if (mode === 'mixed') {
+        if (normalized === 'mixed') {
           await World.setFloorVariantMode('mixed');
         } else {
-          await World.setExhibitVariant(idx, mode);
+          await World.setExhibitVariant(idx, normalized);
         }
       }
       if (Controller.getMode() === 'fly') Controller.setMode('orbit');
@@ -402,13 +408,17 @@ async function Boot() {
       const k = e.key.toLowerCase();
       if (k === 'h') ToggleSliders();
       else if (k === 'm') ToggleMinimap();
-      else if (k === '0') SetVariantMode('lineup', false);
+      else if (k === '0') SetVariantMode('all10', false);
       else if (k === '1') SetVariantMode('v1', false);
       else if (k === '2') SetVariantMode('v2', false);
       else if (k === '3') SetVariantMode('v3', false);
       else if (k === '4') SetVariantMode('v4', false);
       else if (k === '5') SetVariantMode('v5', false);
-      else if (k === '6') SetVariantMode('mixed', false);
+      else if (k === '6') SetVariantMode('v6', false);
+      else if (k === '7') SetVariantMode('v7', false);
+      else if (k === '8') SetVariantMode('v8', false);
+      else if (k === '9') SetVariantMode('v9', false);
+      else if (k === 'g') SetVariantMode('mixed', false);
     });
 
     function BindSlider(id, valId, fmt, onChange) {

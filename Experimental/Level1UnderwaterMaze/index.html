@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0b0b0b" />
     <title>Underwater Geology Showcase — Rock Formation 2.0</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b141c'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%2372d8ef'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="./styles.css?v=24" />
+    <link rel="stylesheet" href="./styles.css?v=27" />
 </head>
 <body>
     <div id="app">
@@ -22,7 +22,7 @@
             </nav>
 
             <div class="header-end">
-                <span class="live-engine-tag" id="bake-status-pill"><i></i><span id="bake-status-text">125 SUBSEA VARIATIONS (25×5)</span></span>
+                <span class="live-engine-tag" id="bake-status-pill"><i></i><span id="bake-status-text">250 SUBSEA VARIATIONS (25×10)</span></span>
                 <button class="pill-action" id="btn-solo-stage" type="button">Solo Stage</button>
                 <button class="pill-action" id="btn-hide-sliders" type="button">Hide Sliders · H</button>
             </div>
@@ -43,17 +43,24 @@
                 </div>
 
                 <div class="variant-bar" id="variant-bar">
-                    <strong>5 Sizes</strong>
-                    <button class="variant-btn active" data-vmode="lineup" type="button" title="Compare all 5 size variations side-by-side (0)">All 5 Lineup</button>
+                    <strong>10 Variants</strong>
+                    <button class="variant-btn" data-vmode="core5" type="button" title="Compare Core 5 compact formations V1–V5 side-by-side">Core 5</button>
+                    <button class="variant-btn active" data-vmode="wide5" type="button" title="Compare Wide 5 spread-out reef complexes V6–V10 side-by-side">Wide 5</button>
+                    <button class="variant-btn" data-vmode="all10" type="button" title="Compare All 10 variations (V1–V5 front row, V6–V10 back row) (0)">All 10</button>
                     <div class="bar-divider"></div>
-                    <button class="variant-btn" data-vmode="v1" type="button" title="Variant 1 · Extra Small (~5m) (1)">V1 · XS (~5m)</button>
-                    <button class="variant-btn" data-vmode="v2" type="button" title="Variant 2 · Small (~8m) (2)">V2 · S (~8m)</button>
-                    <button class="variant-btn" data-vmode="v3" type="button" title="Variant 3 · Medium (~12m) (3)">V3 · M (~12m)</button>
-                    <button class="variant-btn" data-vmode="v4" type="button" title="Variant 4 · Large (~16m) (4)">V4 · L (~16m)</button>
-                    <button class="variant-btn" data-vmode="v5" type="button" title="Variant 5 · Colossal (~20m) (5)">V5 · XL (~20m)</button>
+                    <button class="variant-btn" data-vmode="v1" type="button" title="V1 · Extra Small (~5m) (1)">V1·XS</button>
+                    <button class="variant-btn" data-vmode="v2" type="button" title="V2 · Small (~8m) (2)">V2·S</button>
+                    <button class="variant-btn" data-vmode="v3" type="button" title="V3 · Medium (~12m) (3)">V3·M</button>
+                    <button class="variant-btn" data-vmode="v4" type="button" title="V4 · Large (~16m) (4)">V4·L</button>
+                    <button class="variant-btn" data-vmode="v5" type="button" title="V5 · Colossal (~20m) (5)">V5·XL</button>
+                    <button class="variant-btn" data-vmode="v6" type="button" title="V6 · Wide Twin (~23m) (6)">V6·W1</button>
+                    <button class="variant-btn" data-vmode="v7" type="button" title="V7 · Wide Chain (~27m) (7)">V7·W2</button>
+                    <button class="variant-btn" data-vmode="v8" type="button" title="V8 · Wide Arc (~31m) (8)">V8·W3</button>
+                    <button class="variant-btn" data-vmode="v9" type="button" title="V9 · Wide Field (~34m) (9)">V9·W4</button>
+                    <button class="variant-btn" data-vmode="v10" type="button" title="V10 · Wide Complex (~38m)">V10·W5</button>
                     <div class="bar-divider"></div>
-                    <button class="variant-btn" data-vmode="mixed" type="button" title="5×5 Seafloor Grid with mixed sizes across all 25 stations (6)">5×5 Mixed Floor</button>
-                    <span class="variant-meta" id="variant-meta">XS 5m → XL 20m</span>
+                    <button class="variant-btn" data-vmode="mixed" type="button" title="5×5 Seafloor Grid with mixed sizes across all 25 stations (G)">5×5 Floor</button>
+                    <span class="variant-meta" id="variant-meta">W1 23m → W5 38m</span>
                 </div>
 
                 <div class="viewport-surface">
@@ -226,6 +233,6 @@
       window.addEventListener('error', function(e) { window.__l1ShowError(e.message || (e.error && e.error.message)); });
       window.addEventListener('unhandledrejection', function(e) { window.__l1ShowError(e.reason && (e.reason.stack || e.reason.message) || e.reason); });
     </script>
-    <script type="module" src="./main.js?v=26"></script>
+    <script type="module" src="./main.js?v=27"></script>
 </body>
 </html>

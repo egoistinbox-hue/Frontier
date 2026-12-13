@@ -3,21 +3,31 @@ import {
   compileRock2Stack,
   bakeRock2StackQefMesh
 } from '../../TerrainWorldEditor/Engine/RockCliff/RockFormationStackEngine.js';
-import { UNDERWATER_GEOLOGY_VARIANTS } from './catalog/catalogHelpers.js';
+import { UNDERWATER_GEOLOGY_VARIANTS, attachWideVariants } from './catalog/catalogHelpers.js';
 import { FORMATIONS_01_08 } from './catalog/formations01_08.js';
 import { FORMATIONS_09_16 } from './catalog/formations09_16.js';
 import { FORMATIONS_17_25 } from './catalog/formations17_25.js';
+import { WIDE_VARIANTS_01_08 } from './catalog/wideVariants01_08.js';
+import { WIDE_VARIANTS_09_16 } from './catalog/wideVariants09_16.js';
+import { WIDE_VARIANTS_17_25 } from './catalog/wideVariants17_25.js';
 
 /**
- * 25 Master Underwater Geological Formations × 5 Distinct Architectural Variations (125 total),
- * built with the Rock Formation 2.0 toolset (3D Splines, Multi-Boolean Cavities, Arrays,
- * Splatter/Scatter, Split/Fault Kinematical Shear, 3D Sculpt Layers, and Weathering Stacks).
+ * 25 Master Underwater Geological Formations × 10 Distinct Architectural Variations (250 total):
+ * - V1–V5 (XS–XL): Compact to Monumental single-massif formations (~5–20 m)
+ * - V6–V10 (W1–W5): Wide spread-out macro reef/volcanic complexes (~23–40 m)
  */
-export const UNDERWATER_GEOLOGY_EXHIBITS = [
-  ...FORMATIONS_01_08,
-  ...FORMATIONS_09_16,
-  ...FORMATIONS_17_25
-];
+export const UNDERWATER_GEOLOGY_EXHIBITS = attachWideVariants(
+  [
+    ...FORMATIONS_01_08,
+    ...FORMATIONS_09_16,
+    ...FORMATIONS_17_25
+  ],
+  {
+    ...WIDE_VARIANTS_01_08,
+    ...WIDE_VARIANTS_09_16,
+    ...WIDE_VARIANTS_17_25
+  }
+);
 
 export { UNDERWATER_GEOLOGY_VARIANTS };
 
@@ -45,7 +55,7 @@ export async function loadPrebakedGeologyGeometry(spec, variantOrSignal = 'v3', 
   }
 
   const filename = getGeologyAssetFilename(spec, variant);
-  const url = `./assets/geology/${filename}?v=26`;
+  const url = `./assets/geology/${filename}?v=27`;
   const resp = await fetch(url, { signal });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
   const ab = await resp.arrayBuffer();

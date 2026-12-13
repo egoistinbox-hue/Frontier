@@ -1,10 +1,10 @@
 import * as THREE from '../../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { SHOWCASE_EXHIBITS, bakeExhibitBufferGeometry } from './RockShowcaseCatalog.js?v=15';
+import { SHOWCASE_EXHIBITS, bakeExhibitBufferGeometry } from './RockShowcaseCatalog.js?v=17';
 import {
   createShowcaseRockMaterial,
   createGalleryFloorMaterial,
   createStudioDomeMaterial
-} from './RockShowcaseShaders.js?v=15';
+} from './RockShowcaseShaders.js?v=17';
 
 const yieldFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
 

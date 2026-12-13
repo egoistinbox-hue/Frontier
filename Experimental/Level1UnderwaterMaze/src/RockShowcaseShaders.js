@@ -189,7 +189,8 @@ export function createGalleryFloorMaterial(sharedUniforms) {
         vec3 col = mix(baseSlate, uwFloor, uUnderwaterMode);
         col += vec3(0.025, 0.032, 0.042) * line * 0.55;
         float fade = smoothstep(42.0, 118.0, length(vWorldPos.xz));
-        diffuseColor.rgb = mix(col, vec3(0.024, 0.028, 0.036), fade * 0.72);
+        vec3 horizonFog = mix(vec3(0.024, 0.028, 0.036), vec3(0.012, 0.068, 0.105), uUnderwaterMode);
+        diffuseColor.rgb = mix(col, horizonFog, fade * 0.88);
       `)
       .replace('#include <lights_fragment_end>', /* glsl */ `
         #include <lights_fragment_end>

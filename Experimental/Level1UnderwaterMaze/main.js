@@ -1,7 +1,7 @@
 import * as THREE from '../../Tools/StudioKitViewer/vendor/three/three.module.js';
-import { createRockShowcaseWorldAsync } from './src/RockShowcaseWorld.js?v=15';
-import { createShowcaseController } from './src/ShowcaseController.js?v=15';
-import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=15';
+import { createRockShowcaseWorldAsync } from './src/RockShowcaseWorld.js?v=17';
+import { createShowcaseController } from './src/ShowcaseController.js?v=17';
+import { createShowcaseMinimap2D } from './src/ShowcaseMinimap2D.js?v=17';
 
 const StatusOverlayEl = document.getElementById('status-overlay');
 const StatusTitleEl = document.getElementById('status-title');
@@ -295,7 +295,7 @@ async function Boot() {
       });
       UpdateSunVectors();
     }
-    ApplyLightingPreset('studio');
+    ApplyLightingPreset('underwater');
 
     function UpdateShadowAndRimTargets() {
       const idx = Controller.getActiveIndex();

@@ -755,59 +755,7 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0, 
         return;
     }
 
-    if (CommandId == 1001u)
-    {
-        OsState_.ShellMode = (OsState_.ShellMode == Mode::Shade) ? Mode::Home : Mode::Shade;
-    }
-    else if (CommandId == 1002u)
-    {
-        OsState_.ShellMode = (OsState_.ShellMode == Mode::Drawer) ? Mode::Home : Mode::Drawer;
-    }
-    else if (CommandId == 1003u)
-    {
-        OsState_.ShellMode = (OsState_.ShellMode == Mode::Overview) ? Mode::Home : Mode::Overview;
-    }
-    else if (CommandId == 1004u)
-    {
-        OsState_.ShellMode = Mode::Home;
-    }
-    else if (CommandId == 1005u)
-    {
-        if (OsState_.ShellMode == Mode::Shade || OsState_.ShellMode == Mode::Drawer ||
-            OsState_.ShellMode == Mode::Overview || OsState_.ShellMode == Mode::Screensaver)
-        {
-            OsState_.ShellMode = (OsState_.ForegroundApp != App::None) ? Mode::AppWindow : Mode::Home;
-        }
-        else if (OsState_.ShellMode == Mode::AppWindow)
-        {
-            OsState_.ShellMode = Mode::Home;
-            OsState_.ForegroundApp = App::None;
-        }
-    }
-    else if (CommandId == 1006u)
-    {
-        OsState_.ActiveOverlay = (OsState_.ActiveOverlay == FrontierOs::OverlayKind::HeadsUp)
-            ? FrontierOs::OverlayKind::None
-            : FrontierOs::OverlayKind::HeadsUp;
-    }
-    else if (CommandId == 1007u)
-    {
-        OsState_.Settings.MasterVolume = std::clamp(OsState_.Settings.MasterVolume + static_cast<float>(Arg0) * 0.01f, 0.0f, 1.0f);
-        OsState_.Settings.VolumeMuted = false;
-    }
-    else if (CommandId == 1008u)
-    {
-        OsState_.Settings.VolumeMuted = !OsState_.Settings.VolumeMuted;
-    }
-    else if (CommandId == 1009u)
-    {
-        OsState_.ShellMode = Mode::Home;
-    }
-    else if (CommandId == 1010u)
-    {
-        OsState_.ShellMode = Mode::Lock;
-    }
-    else if (CommandId >= 1100u && CommandId < 1120u)
+    if (CommandId >= 1100u && CommandId < 1120u)
     {
         const App Target = static_cast<App>(CommandId - 1100u);
         OsState_.ForegroundApp = Target;
@@ -815,439 +763,480 @@ void CenterConsoleHmiEncoder::HandleOsCommand(uint32_t CommandId, int32_t Arg0, 
         auto It = std::find(OsState_.RecentApps.begin(), OsState_.RecentApps.end(), Target);
         if (It != OsState_.RecentApps.end()) OsState_.RecentApps.erase(It);
         OsState_.RecentApps.insert(OsState_.RecentApps.begin(), Target);
+        return;
     }
-    else if (CommandId == 1201u) OsState_.Settings.WifiOn = !OsState_.Settings.WifiOn;
-    else if (CommandId == 1202u) OsState_.Settings.BluetoothOn = !OsState_.Settings.BluetoothOn;
-    else if (CommandId == 1203u) OsState_.Settings.DndEnabled = !OsState_.Settings.DndEnabled;
-    else if (CommandId == 1204u) OsState_.Settings.NightLight = !OsState_.Settings.NightLight;
-    else if (CommandId == 1205u) OsState_.Settings.LocationEnabled = !OsState_.Settings.LocationEnabled;
-    else if (CommandId == 1206u) OsState_.Settings.EcoMode = !OsState_.Settings.EcoMode;
-    else if (CommandId == 1207u) OsState_.Settings.SelfMicMuted = !OsState_.Settings.SelfMicMuted;
-    else if (CommandId == 1208u) OsState_.ShellMode = Mode::Screensaver;
-    else if (CommandId == 1209u) OsState_.Settings.Theme = (OsState_.Settings.Theme == FrontierOs::ThemeId::Day) ? FrontierOs::ThemeId::Graphite : FrontierOs::ThemeId::Day;
-    else if (CommandId == 1210u) OsState_.Settings.Brightness = std::clamp(0.15f + Nx * 0.85f, 0.15f, 1.0f);
-    else if (CommandId == 1211u) { OsState_.Settings.MasterVolume = Nx; OsState_.Settings.VolumeMuted = false; }
-    else if (CommandId == 1212u) OsState_.Settings.HomeWall = (OsState_.Settings.HomeWall == FrontierOs::HomeWallSource::Vehicle) ? FrontierOs::HomeWallSource::Solid : FrontierOs::HomeWallSource::Vehicle;
-    else if (CommandId == 1213u) OsState_.Settings.UiSounds = !OsState_.Settings.UiSounds;
-    else if (CommandId == 1214u) OsState_.Settings.HeadsUpEnabled = !OsState_.Settings.HeadsUpEnabled;
-    else if (CommandId >= 1220u && CommandId < 1229u)
+    if (CommandId >= 1220u && CommandId < 1229u)
     {
         OsState_.ForegroundApp = App::Settings;
         OsState_.ShellMode = Mode::AppWindow;
         OsState_.ActiveSettingsSection = static_cast<FrontierOs::SettingsSection>(CommandId - 1220u);
+        return;
     }
-    else if (CommandId == 1230u) OsState_.Notifications.clear();
-    else if (CommandId >= 1240u && CommandId < 1250u)
+    if (CommandId >= 1240u && CommandId < 1250u)
     {
         const std::size_t Idx = CommandId - 1240u;
         if (Idx < OsState_.Notifications.size()) OsState_.Notifications.erase(OsState_.Notifications.begin() + static_cast<std::ptrdiff_t>(Idx));
+        return;
     }
-    else if (CommandId == 1270u) OsState_.RecentApps.clear();
-    else if (CommandId == 1280u || CommandId == 1281u) OsState_.ActiveOverlay = FrontierOs::OverlayKind::None;
-    else if (CommandId == 2001u) OsState_.TuneXrayEnabled = !OsState_.TuneXrayEnabled;
-    else if (CommandId == 2005u)
+
+    switch (CommandId)
     {
-        // Cycle Track / Street / Drift preset setups
-        if (OsState_.Tune.EngineMap < 2u) { OsState_.Tune.EngineMap = 2u; OsState_.Tune.AeroRearPct = 70; OsState_.Tune.TractionControl = 2; }
-        else if (OsState_.Tune.EngineMap == 2u) { OsState_.Tune.EngineMap = 3u; OsState_.Tune.AeroRearPct = 20; OsState_.Tune.TractionControl = 0; }
-        else { OsState_.Tune = FrontierOs::VehicleTuneConfig {}; }
-        OsState_.PendingVehicleSync = true;
-    }
-    else if (CommandId == 2006u) { OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2007u) { OsState_.TuneXrayEnabled = !OsState_.TuneXrayEnabled; }
-    else if (CommandId == 2008u)
-    {
-        if (OsState_.ForegroundApp == App::Paint) OsState_.Paint = FrontierOs::VehiclePaintConfig {};
-        else OsState_.Tune = FrontierOs::VehicleTuneConfig {};
-        OsState_.PendingVehicleSync = true;
-    }
-    else if (CommandId == 2009u || CommandId == 2109u) { OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2010u)
-    {
-        OsState_.ActiveTuneSection = static_cast<FrontierOs::TuneSection>(Arg0);
-        switch (OsState_.ActiveTuneSection)
-        {
-            case FrontierOs::TuneSection::Suspension:
-            case FrontierOs::TuneSection::Tires:
-                OsState_.CameraYawRad = 3.14159f; OsState_.CameraPitchRad = 0.03f; OsState_.CameraZoom = 1.07f; break;
-            case FrontierOs::TuneSection::Drivetrain:
-                OsState_.CameraYawRad = -1.5708f; OsState_.CameraPitchRad = 1.50f; OsState_.CameraZoom = 0.96f; break;
-            case FrontierOs::TuneSection::Aero:
-                OsState_.CameraYawRad = -1.5708f; OsState_.CameraPitchRad = 0.10f; OsState_.CameraZoom = 1.12f; break;
-            default:
-                OsState_.CameraYawRad = 2.3708f; OsState_.CameraPitchRad = 0.28f; OsState_.CameraZoom = 1.00f; break;
-        }
-    }
-    else if (CommandId == 2020u)
-    {
-        static constexpr float kYaws[5]   = { 2.3708f, 3.14159f, 1.5708f, -1.5708f, -1.5708f };
-        static constexpr float kPitch[5]  = { 0.28f,   0.03f,    0.08f,   0.10f,    1.50f };
-        static constexpr float kZoom[5]   = { 1.00f,   1.07f,    1.12f,   1.12f,    0.96f };
-        const int I = std::clamp(Arg0, 0, 4);
-        OsState_.CameraYawRad = kYaws[I];
-        OsState_.CameraPitchRad = kPitch[I];
-        OsState_.CameraZoom = kZoom[I];
-    }
-    else if (CommandId == 2033u) { OsState_.Tune.RearWingEnabled = !OsState_.Tune.RearWingEnabled; OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2034u) { OsState_.Tune.GearCount = static_cast<uint8_t>(5 + std::clamp(Arg0, 0, 3)); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2035u) { OsState_.Tune.ShiftMode = static_cast<uint8_t>(std::clamp(Arg0, 0, 2)); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2036u) { OsState_.Tune.LaunchControl = !OsState_.Tune.LaunchControl; OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2037u) { OsState_.Tune.CarbonDiscs = (Arg0 != 0); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2038u) { OsState_.Tune.DrivetrainLayout = static_cast<uint8_t>((Arg0 == 2) ? 0u : ((Arg0 == 1) ? 1u : 2u)); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2039u) { OsState_.Tune.TireCompound = static_cast<uint8_t>(std::clamp(Arg0, 0, 4)); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2040u) { OsState_.Tune.EngineMap = static_cast<uint8_t>(std::clamp(Arg0, 0, 3)); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2041u) { OsState_.Tune.ManualGearbox = (Arg0 != 0); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2050u) { OsState_.Tune.RideFrontMm = static_cast<int32_t>(std::lround(-25.0f + Nx * 50.0f)); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2051u) { OsState_.Tune.RideRearMm = static_cast<int32_t>(std::lround(-25.0f + Nx * 50.0f)); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2052u) { OsState_.Tune.FrontSplitPct = static_cast<int32_t>(std::lround(10.0f + Nx * 50.0f)); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2053u) { OsState_.Tune.AeroRearPct = static_cast<int32_t>(std::lround(Nx * 100.0f)); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2054u) { OsState_.Tune.AeroFrontPct = static_cast<int32_t>(std::lround(Nx * 100.0f)); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2055u) { OsState_.Tune.BrakeBiasPct = static_cast<int32_t>(std::lround(45.0f + Nx * 33.0f)); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2056u) { OsState_.Tune.BrakePressurePct = static_cast<int32_t>(std::lround(50.0f + Nx * 50.0f)); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2057u) { OsState_.Tune.BoostBar = 0.60f + Nx * 1.20f; OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2058u) { OsState_.Tune.RevLimitRpm = static_cast<int32_t>(std::lround((6500.0f + Nx * 2500.0f) / 100.0f)) * 100; OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2059u) { OsState_.Tune.TractionControl = static_cast<int32_t>(std::lround(Nx * 10.0f)); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2101u) { OsState_.ForegroundApp = App::Configurator; OsState_.ShellMode = Mode::AppWindow; }
-    else if (CommandId == 2110u) OsState_.ActivePaintSection = static_cast<FrontierOs::PaintSection>(Arg0);
-    else if (CommandId == 2120u) OsState_.Paint.ActiveZone = static_cast<FrontierOs::PaintZone>(Arg0);
-    else if (CommandId == 2135u) { OsState_.ForegroundApp = App::Store; OsState_.ActiveStoreSection = FrontierOs::StoreSection::Featured; OsState_.ShellMode = Mode::AppWindow; }
-    else if (CommandId == 2130u)
-    {
-        static constexpr RgbaColor kSw[20] = {
-            { 0.95f, 0.96f, 0.98f, 1.0f }, { 0.72f, 0.75f, 0.79f, 1.0f }, { 0.42f, 0.45f, 0.49f, 1.0f }, { 0.22f, 0.24f, 0.27f, 1.0f }, { 0.08f, 0.09f, 0.11f, 1.0f },
-            { 0.92f, 0.18f, 0.28f, 1.0f }, { 0.68f, 0.14f, 0.20f, 1.0f }, { 0.98f, 0.44f, 0.14f, 1.0f }, { 0.98f, 0.68f, 0.14f, 1.0f }, { 0.98f, 0.88f, 0.28f, 1.0f },
-            { 0.64f, 0.88f, 0.16f, 1.0f }, { 0.28f, 0.86f, 0.56f, 1.0f }, { 0.14f, 0.66f, 0.42f, 1.0f }, { 0.22f, 0.72f, 0.96f, 1.0f }, { 0.14f, 0.44f, 0.94f, 1.0f },
-            { 0.14f, 0.22f, 0.56f, 1.0f }, { 0.56f, 0.42f, 0.96f, 1.0f }, { 0.86f, 0.34f, 0.72f, 1.0f }, { 0.52f, 0.34f, 0.22f, 1.0f }, { 0.76f, 0.62f, 0.42f, 1.0f },
-        };
-        const int Idx = std::clamp(Arg0, 0, 19);
-        if (OsState_.Paint.ActiveZone == FrontierOs::PaintZone::Calipers) OsState_.Paint.Calipers.Color = kSw[Idx];
-        else if (OsState_.Paint.ActiveZone == FrontierOs::PaintZone::Rims) OsState_.Paint.Rims.Color = kSw[Idx];
-        else if (OsState_.Paint.ActiveZone == FrontierOs::PaintZone::Roof) OsState_.Paint.Roof.Color = kSw[Idx];
-        else if (OsState_.Paint.ActiveZone == FrontierOs::PaintZone::Accent) OsState_.Paint.Accent.Color = kSw[Idx];
-        else OsState_.Paint.Body.Color = kSw[Idx];
-        OsState_.PendingVehicleSync = true;
-    }
-    else if (CommandId == 2140u) { OsState_.Paint.Body.Finish = static_cast<FrontierOs::PaintFinish>(Arg0); OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2150u)
-    {
-        OsState_.PaintSat01 = Nx;
-        OsState_.PaintVal01 = 1.0f - Ny;
-        OsState_.Paint.Body.Color = HsvToRgba(OsState_.PaintHue01, OsState_.PaintSat01, OsState_.PaintVal01);
-        OsState_.PendingVehicleSync = true;
-    }
-    else if (CommandId == 2151u)
-    {
-        OsState_.PaintHue01 = Nx;
-        OsState_.Paint.Body.Color = HsvToRgba(OsState_.PaintHue01, OsState_.PaintSat01, OsState_.PaintVal01);
-        OsState_.PendingVehicleSync = true;
-    }
-    else if (CommandId == 2201u)
-    {
-        OsState_.Lighting = FrontierOs::VehicleLightingConfig {};
-        OsState_.LightingBrightness = 1.0f;
-        OsState_.LightingKelvin = 5600;
-        OsState_.LightingLevel = 0;
-        OsState_.PendingVehicleSync = true;
-    }
-    else if (CommandId == 2210u) OsState_.ActiveLightingSection = static_cast<FrontierOs::LightingSection>(Arg0);
-    else if (CommandId == 2215u) OsState_.LightingZoneIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 6));
-    else if (CommandId == 2220u)
-    {
-        OsState_.Lighting.HeadlampMode = (Arg0 == 0) ? 2u : ((Arg0 == 1) ? 1u : 3u);
-        OsState_.PendingVehicleSync = true;
-    }
-    else if (CommandId == 2221u) { OsState_.Lighting.DrlSignature = !OsState_.Lighting.DrlSignature; OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2222u) { OsState_.Lighting.TailLights = !OsState_.Lighting.TailLights; OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2223u) { OsState_.Lighting.UnderglowOn = !OsState_.Lighting.UnderglowOn; OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2224u) { OsState_.Lighting.AmbientOn = !OsState_.Lighting.AmbientOn; OsState_.PendingVehicleSync = true; }
-    else if (CommandId == 2225u)
-    {
-        OsState_.Lighting.HeadlampMode = (OsState_.Lighting.HeadlampMode > 0u) ? 0u : 2u;
-        OsState_.PendingVehicleSync = true;
-    }
-    else if (CommandId == 2230u)
-    {
-        // Lighting scenes: 0=Night drive, 1=Track, 2=Lounge, 3=Show, 4=Stealth, 5=Welcome
-        OsState_.Lighting.HeadlampMode = (Arg0 == 4) ? 0u : ((Arg0 == 1 || Arg0 == 3) ? 3u : 2u);
-        OsState_.Lighting.UnderglowOn  = (Arg0 == 2 || Arg0 == 3 || Arg0 == 5);
-        OsState_.LightingBrightness    = (Arg0 == 4) ? 0.25f : 1.0f;
-        OsState_.PendingVehicleSync    = true;
-    }
-    else if (CommandId == 2250u)
-    {
-        const float Dx = Nx - 0.5f;
-        const float Dy = Ny - 0.5f;
-        float AngDeg = std::atan2(Dy, Dx) * (180.0f / 3.14159265f);
-        if (AngDeg < 0.0f) AngDeg += 360.0f;
-        float Rel = AngDeg - 135.0f;
-        if (Rel < 0.0f) Rel += 360.0f;
-        if (Rel > 315.0f) Rel = 0.0f;
-        OsState_.LightingBrightness = std::clamp(Rel / 270.0f, 0.0f, 1.0f);
-        OsState_.PendingVehicleSync = true;
-    }
-    else if (CommandId == 2251u) OsState_.LightingKelvin = static_cast<int32_t>(std::lround(3000.0f + Nx * 4000.0f));
-    else if (CommandId == 2252u) OsState_.LightingLevel  = static_cast<int32_t>(std::lround(-3.0f + Nx * 6.0f));
-    else if (CommandId == 2301u) OsState_.TestDriveActive = !OsState_.TestDriveActive;
-    else if (CommandId == 2310u) OsState_.ActiveTelemetrySection = static_cast<FrontierOs::TelemetrySection>(Arg0);
-    else if (CommandId == 2401u) OsState_.ClusterStartupSweep = !OsState_.ClusterStartupSweep;
-    else if (CommandId == 2402u) OsState_.ClusterDriveAccents = !OsState_.ClusterDriveAccents;
-    else if (CommandId == 2403u) OsState_.CockpitDisplayTab = (Arg0 != 0);
-    else if (CommandId == 2404u)
-    {
-        static constexpr uint32_t kPrices[5] = { 0u, 540u, 1600u, 420u, 2200u };
-        const uint32_t Idx = std::min<uint32_t>(OsState_.SelectedClusterIdx, 4u);
-        if ((OsState_.OwnedClusterMask & (1u << Idx)) == 0u)
-        {
-            if (OsState_.EpiccoinBalance >= kPrices[Idx])
+        case 1001u:
+            OsState_.ShellMode = (OsState_.ShellMode == Mode::Shade) ? Mode::Home : Mode::Shade;
+            break;
+        case 1002u:
+            OsState_.ShellMode = (OsState_.ShellMode == Mode::Drawer) ? Mode::Home : Mode::Drawer;
+            break;
+        case 1003u:
+            OsState_.ShellMode = (OsState_.ShellMode == Mode::Overview) ? Mode::Home : Mode::Overview;
+            break;
+        case 1004u:
+            OsState_.ShellMode = Mode::Home;
+            break;
+        case 1005u:
+            if (OsState_.ShellMode == Mode::Shade || OsState_.ShellMode == Mode::Drawer ||
+                OsState_.ShellMode == Mode::Overview || OsState_.ShellMode == Mode::Screensaver)
             {
-                OsState_.EpiccoinBalance -= kPrices[Idx];
-                OsState_.OwnedClusterMask |= (1u << Idx);
+                OsState_.ShellMode = (OsState_.ForegroundApp != App::None) ? Mode::AppWindow : Mode::Home;
+            }
+            else if (OsState_.ShellMode == Mode::AppWindow)
+            {
+                OsState_.ShellMode = Mode::Home;
+                OsState_.ForegroundApp = App::None;
+            }
+            break;
+        case 1006u:
+            OsState_.ActiveOverlay = (OsState_.ActiveOverlay == FrontierOs::OverlayKind::HeadsUp)
+                ? FrontierOs::OverlayKind::None
+                : FrontierOs::OverlayKind::HeadsUp;
+            break;
+        case 1007u:
+            OsState_.Settings.MasterVolume = std::clamp(OsState_.Settings.MasterVolume + static_cast<float>(Arg0) * 0.01f, 0.0f, 1.0f);
+            OsState_.Settings.VolumeMuted = false;
+            break;
+        case 1008u:
+            OsState_.Settings.VolumeMuted = !OsState_.Settings.VolumeMuted;
+            break;
+        case 1009u:
+            OsState_.ShellMode = Mode::Home;
+            break;
+        case 1010u:
+            OsState_.ShellMode = Mode::Lock;
+            break;
+        case 1201u: OsState_.Settings.WifiOn = !OsState_.Settings.WifiOn; break;
+        case 1202u: OsState_.Settings.BluetoothOn = !OsState_.Settings.BluetoothOn; break;
+        case 1203u: OsState_.Settings.DndEnabled = !OsState_.Settings.DndEnabled; break;
+        case 1204u: OsState_.Settings.NightLight = !OsState_.Settings.NightLight; break;
+        case 1205u: OsState_.Settings.LocationEnabled = !OsState_.Settings.LocationEnabled; break;
+        case 1206u: OsState_.Settings.EcoMode = !OsState_.Settings.EcoMode; break;
+        case 1207u: OsState_.Settings.SelfMicMuted = !OsState_.Settings.SelfMicMuted; break;
+        case 1208u: OsState_.ShellMode = Mode::Screensaver; break;
+        case 1209u: OsState_.Settings.Theme = (OsState_.Settings.Theme == FrontierOs::ThemeId::Day) ? FrontierOs::ThemeId::Graphite : FrontierOs::ThemeId::Day; break;
+        case 1210u: OsState_.Settings.Brightness = std::clamp(0.15f + Nx * 0.85f, 0.15f, 1.0f); break;
+        case 1211u: OsState_.Settings.MasterVolume = Nx; OsState_.Settings.VolumeMuted = false; break;
+        case 1212u: OsState_.Settings.HomeWall = (OsState_.Settings.HomeWall == FrontierOs::HomeWallSource::Vehicle) ? FrontierOs::HomeWallSource::Solid : FrontierOs::HomeWallSource::Vehicle; break;
+        case 1213u: OsState_.Settings.UiSounds = !OsState_.Settings.UiSounds; break;
+        case 1214u: OsState_.Settings.HeadsUpEnabled = !OsState_.Settings.HeadsUpEnabled; break;
+        case 1230u: OsState_.Notifications.clear(); break;
+        case 1270u: OsState_.RecentApps.clear(); break;
+        case 1280u:
+        case 1281u: OsState_.ActiveOverlay = FrontierOs::OverlayKind::None; break;
+        case 2001u: OsState_.TuneXrayEnabled = !OsState_.TuneXrayEnabled; break;
+        case 2005u:
+            // Cycle Track / Street / Drift preset setups
+            if (OsState_.Tune.EngineMap < 2u) { OsState_.Tune.EngineMap = 2u; OsState_.Tune.AeroRearPct = 70; OsState_.Tune.TractionControl = 2; }
+            else if (OsState_.Tune.EngineMap == 2u) { OsState_.Tune.EngineMap = 3u; OsState_.Tune.AeroRearPct = 20; OsState_.Tune.TractionControl = 0; }
+            else { OsState_.Tune = FrontierOs::VehicleTuneConfig {}; }
+            OsState_.PendingVehicleSync = true;
+            break;
+        case 2006u: OsState_.PendingVehicleSync = true; break;
+        case 2007u: OsState_.TuneXrayEnabled = !OsState_.TuneXrayEnabled; break;
+        case 2008u:
+            if (OsState_.ForegroundApp == App::Paint) OsState_.Paint = FrontierOs::VehiclePaintConfig {};
+            else OsState_.Tune = FrontierOs::VehicleTuneConfig {};
+            OsState_.PendingVehicleSync = true;
+            break;
+        case 2009u:
+        case 2109u: OsState_.PendingVehicleSync = true; break;
+        case 2010u:
+            OsState_.ActiveTuneSection = static_cast<FrontierOs::TuneSection>(Arg0);
+            switch (OsState_.ActiveTuneSection)
+            {
+                case FrontierOs::TuneSection::Suspension:
+                case FrontierOs::TuneSection::Tires:
+                    OsState_.CameraYawRad = 3.14159f; OsState_.CameraPitchRad = 0.03f; OsState_.CameraZoom = 1.07f; break;
+                case FrontierOs::TuneSection::Drivetrain:
+                    OsState_.CameraYawRad = -1.5708f; OsState_.CameraPitchRad = 1.50f; OsState_.CameraZoom = 0.96f; break;
+                case FrontierOs::TuneSection::Aero:
+                    OsState_.CameraYawRad = -1.5708f; OsState_.CameraPitchRad = 0.10f; OsState_.CameraZoom = 1.12f; break;
+                default:
+                    OsState_.CameraYawRad = 2.3708f; OsState_.CameraPitchRad = 0.28f; OsState_.CameraZoom = 1.00f; break;
+            }
+            break;
+        case 2020u:
+        {
+            static constexpr float kYaws[5]   = { 2.3708f, 3.14159f, 1.5708f, -1.5708f, -1.5708f };
+            static constexpr float kPitch[5]  = { 0.28f,   0.03f,    0.08f,   0.10f,    1.50f };
+            static constexpr float kZoom[5]   = { 1.00f,   1.07f,    1.12f,   1.12f,    0.96f };
+            const int I = std::clamp(Arg0, 0, 4);
+            OsState_.CameraYawRad = kYaws[I];
+            OsState_.CameraPitchRad = kPitch[I];
+            OsState_.CameraZoom = kZoom[I];
+            break;
+        }
+        case 2033u: OsState_.Tune.RearWingEnabled = !OsState_.Tune.RearWingEnabled; OsState_.PendingVehicleSync = true; break;
+        case 2034u: OsState_.Tune.GearCount = static_cast<uint8_t>(5 + std::clamp(Arg0, 0, 3)); OsState_.PendingVehicleSync = true; break;
+        case 2035u: OsState_.Tune.ShiftMode = static_cast<uint8_t>(std::clamp(Arg0, 0, 2)); OsState_.PendingVehicleSync = true; break;
+        case 2036u: OsState_.Tune.LaunchControl = !OsState_.Tune.LaunchControl; OsState_.PendingVehicleSync = true; break;
+        case 2037u: OsState_.Tune.CarbonDiscs = (Arg0 != 0); OsState_.PendingVehicleSync = true; break;
+        case 2038u: OsState_.Tune.DrivetrainLayout = static_cast<uint8_t>((Arg0 == 2) ? 0u : ((Arg0 == 1) ? 1u : 2u)); OsState_.PendingVehicleSync = true; break;
+        case 2039u: OsState_.Tune.TireCompound = static_cast<uint8_t>(std::clamp(Arg0, 0, 4)); OsState_.PendingVehicleSync = true; break;
+        case 2040u: OsState_.Tune.EngineMap = static_cast<uint8_t>(std::clamp(Arg0, 0, 3)); OsState_.PendingVehicleSync = true; break;
+        case 2041u: OsState_.Tune.ManualGearbox = (Arg0 != 0); OsState_.PendingVehicleSync = true; break;
+        case 2050u: OsState_.Tune.RideFrontMm = static_cast<int32_t>(std::lround(-25.0f + Nx * 50.0f)); OsState_.PendingVehicleSync = true; break;
+        case 2051u: OsState_.Tune.RideRearMm = static_cast<int32_t>(std::lround(-25.0f + Nx * 50.0f)); OsState_.PendingVehicleSync = true; break;
+        case 2052u: OsState_.Tune.FrontSplitPct = static_cast<int32_t>(std::lround(10.0f + Nx * 50.0f)); OsState_.PendingVehicleSync = true; break;
+        case 2053u: OsState_.Tune.AeroRearPct = static_cast<int32_t>(std::lround(Nx * 100.0f)); OsState_.PendingVehicleSync = true; break;
+        case 2054u: OsState_.Tune.AeroFrontPct = static_cast<int32_t>(std::lround(Nx * 100.0f)); OsState_.PendingVehicleSync = true; break;
+        case 2055u: OsState_.Tune.BrakeBiasPct = static_cast<int32_t>(std::lround(45.0f + Nx * 33.0f)); OsState_.PendingVehicleSync = true; break;
+        case 2056u: OsState_.Tune.BrakePressurePct = static_cast<int32_t>(std::lround(50.0f + Nx * 50.0f)); OsState_.PendingVehicleSync = true; break;
+        case 2057u: OsState_.Tune.BoostBar = 0.60f + Nx * 1.20f; OsState_.PendingVehicleSync = true; break;
+        case 2058u: OsState_.Tune.RevLimitRpm = static_cast<int32_t>(std::lround((6500.0f + Nx * 2500.0f) / 100.0f)) * 100; OsState_.PendingVehicleSync = true; break;
+        case 2059u: OsState_.Tune.TractionControl = static_cast<int32_t>(std::lround(Nx * 10.0f)); OsState_.PendingVehicleSync = true; break;
+        case 2101u: OsState_.ForegroundApp = App::Configurator; OsState_.ShellMode = Mode::AppWindow; break;
+        case 2110u: OsState_.ActivePaintSection = static_cast<FrontierOs::PaintSection>(Arg0); break;
+        case 2120u: OsState_.Paint.ActiveZone = static_cast<FrontierOs::PaintZone>(Arg0); break;
+        case 2135u: OsState_.ForegroundApp = App::Store; OsState_.ActiveStoreSection = FrontierOs::StoreSection::Featured; OsState_.ShellMode = Mode::AppWindow; break;
+        case 2130u:
+        {
+            static constexpr RgbaColor kSw[20] = {
+                { 0.95f, 0.96f, 0.98f, 1.0f }, { 0.72f, 0.75f, 0.79f, 1.0f }, { 0.42f, 0.45f, 0.49f, 1.0f }, { 0.22f, 0.24f, 0.27f, 1.0f }, { 0.08f, 0.09f, 0.11f, 1.0f },
+                { 0.92f, 0.18f, 0.28f, 1.0f }, { 0.68f, 0.14f, 0.20f, 1.0f }, { 0.98f, 0.44f, 0.14f, 1.0f }, { 0.98f, 0.68f, 0.14f, 1.0f }, { 0.98f, 0.88f, 0.28f, 1.0f },
+                { 0.64f, 0.88f, 0.16f, 1.0f }, { 0.28f, 0.86f, 0.56f, 1.0f }, { 0.14f, 0.66f, 0.42f, 1.0f }, { 0.22f, 0.72f, 0.96f, 1.0f }, { 0.14f, 0.44f, 0.94f, 1.0f },
+                { 0.14f, 0.22f, 0.56f, 1.0f }, { 0.56f, 0.42f, 0.96f, 1.0f }, { 0.86f, 0.34f, 0.72f, 1.0f }, { 0.52f, 0.34f, 0.22f, 1.0f }, { 0.76f, 0.62f, 0.42f, 1.0f },
+            };
+            const int Idx = std::clamp(Arg0, 0, 19);
+            if (OsState_.Paint.ActiveZone == FrontierOs::PaintZone::Calipers) OsState_.Paint.Calipers.Color = kSw[Idx];
+            else if (OsState_.Paint.ActiveZone == FrontierOs::PaintZone::Rims) OsState_.Paint.Rims.Color = kSw[Idx];
+            else if (OsState_.Paint.ActiveZone == FrontierOs::PaintZone::Roof) OsState_.Paint.Roof.Color = kSw[Idx];
+            else if (OsState_.Paint.ActiveZone == FrontierOs::PaintZone::Accent) OsState_.Paint.Accent.Color = kSw[Idx];
+            else OsState_.Paint.Body.Color = kSw[Idx];
+            OsState_.PendingVehicleSync = true;
+            break;
+        }
+        case 2140u: OsState_.Paint.Body.Finish = static_cast<FrontierOs::PaintFinish>(Arg0); OsState_.PendingVehicleSync = true; break;
+        case 2150u:
+            OsState_.PaintSat01 = Nx;
+            OsState_.PaintVal01 = 1.0f - Ny;
+            OsState_.Paint.Body.Color = HsvToRgba(OsState_.PaintHue01, OsState_.PaintSat01, OsState_.PaintVal01);
+            OsState_.PendingVehicleSync = true;
+            break;
+        case 2151u:
+            OsState_.PaintHue01 = Nx;
+            OsState_.Paint.Body.Color = HsvToRgba(OsState_.PaintHue01, OsState_.PaintSat01, OsState_.PaintVal01);
+            OsState_.PendingVehicleSync = true;
+            break;
+        case 2201u:
+            OsState_.Lighting = FrontierOs::VehicleLightingConfig {};
+            OsState_.LightingBrightness = 1.0f;
+            OsState_.LightingKelvin = 5600;
+            OsState_.LightingLevel = 0;
+            OsState_.PendingVehicleSync = true;
+            break;
+        case 2210u: OsState_.ActiveLightingSection = static_cast<FrontierOs::LightingSection>(Arg0); break;
+        case 2215u: OsState_.LightingZoneIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 6)); break;
+        case 2220u:
+            OsState_.Lighting.HeadlampMode = (Arg0 == 0) ? 2u : ((Arg0 == 1) ? 1u : 3u);
+            OsState_.PendingVehicleSync = true;
+            break;
+        case 2221u: OsState_.Lighting.DrlSignature = !OsState_.Lighting.DrlSignature; OsState_.PendingVehicleSync = true; break;
+        case 2222u: OsState_.Lighting.TailLights = !OsState_.Lighting.TailLights; OsState_.PendingVehicleSync = true; break;
+        case 2223u: OsState_.Lighting.UnderglowOn = !OsState_.Lighting.UnderglowOn; OsState_.PendingVehicleSync = true; break;
+        case 2224u: OsState_.Lighting.AmbientOn = !OsState_.Lighting.AmbientOn; OsState_.PendingVehicleSync = true; break;
+        case 2225u:
+            OsState_.Lighting.HeadlampMode = (OsState_.Lighting.HeadlampMode > 0u) ? 0u : 2u;
+            OsState_.PendingVehicleSync = true;
+            break;
+        case 2230u:
+            // Lighting scenes: 0=Night drive, 1=Track, 2=Lounge, 3=Show, 4=Stealth, 5=Welcome
+            OsState_.Lighting.HeadlampMode = (Arg0 == 4) ? 0u : ((Arg0 == 1 || Arg0 == 3) ? 3u : 2u);
+            OsState_.Lighting.UnderglowOn  = (Arg0 == 2 || Arg0 == 3 || Arg0 == 5);
+            OsState_.LightingBrightness    = (Arg0 == 4) ? 0.25f : 1.0f;
+            OsState_.PendingVehicleSync    = true;
+            break;
+        case 2250u:
+        {
+            const float Dx = Nx - 0.5f;
+            const float Dy = Ny - 0.5f;
+            float AngDeg = std::atan2(Dy, Dx) * (180.0f / 3.14159265f);
+            if (AngDeg < 0.0f) AngDeg += 360.0f;
+            float Rel = AngDeg - 135.0f;
+            if (Rel < 0.0f) Rel += 360.0f;
+            if (Rel > 315.0f) Rel = 0.0f;
+            OsState_.LightingBrightness = std::clamp(Rel / 270.0f, 0.0f, 1.0f);
+            OsState_.PendingVehicleSync = true;
+            break;
+        }
+        case 2251u: OsState_.LightingKelvin = static_cast<int32_t>(std::lround(3000.0f + Nx * 4000.0f)); break;
+        case 2252u: OsState_.LightingLevel  = static_cast<int32_t>(std::lround(-3.0f + Nx * 6.0f)); break;
+        case 2301u: OsState_.TestDriveActive = !OsState_.TestDriveActive; break;
+        case 2310u: OsState_.ActiveTelemetrySection = static_cast<FrontierOs::TelemetrySection>(Arg0); break;
+        case 2401u: OsState_.ClusterStartupSweep = !OsState_.ClusterStartupSweep; break;
+        case 2402u: OsState_.ClusterDriveAccents = !OsState_.ClusterDriveAccents; break;
+        case 2403u: OsState_.CockpitDisplayTab = (Arg0 != 0); break;
+        case 2404u:
+        {
+            static constexpr uint32_t kPrices[5] = { 0u, 540u, 1600u, 420u, 2200u };
+            const uint32_t Idx = std::min<uint32_t>(OsState_.SelectedClusterIdx, 4u);
+            if ((OsState_.OwnedClusterMask & (1u << Idx)) == 0u)
+            {
+                if (OsState_.EpiccoinBalance >= kPrices[Idx])
+                {
+                    OsState_.EpiccoinBalance -= kPrices[Idx];
+                    OsState_.OwnedClusterMask |= (1u << Idx);
+                    OsState_.EquippedClusterIdx = static_cast<uint8_t>(Idx);
+                    OsState_.PendingVehicleSync = true;
+                }
+            }
+            else
+            {
                 OsState_.EquippedClusterIdx = static_cast<uint8_t>(Idx);
                 OsState_.PendingVehicleSync = true;
             }
+            break;
         }
-        else
+        case 2410u: OsState_.SelectedClusterIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 4)); break;
+        case 2510u: OsState_.ActiveEnergySection = static_cast<FrontierOs::EnergySection>(Arg0); break;
+        case 2520u: OsState_.PowertrainKind = static_cast<uint8_t>(std::clamp(Arg0, 0, 3)); break;
+        case 3010u: OsState_.ActiveStoreSection = static_cast<FrontierOs::StoreSection>(Arg0); break;
+        case 3020u:
         {
-            OsState_.EquippedClusterIdx = static_cast<uint8_t>(Idx);
-            OsState_.PendingVehicleSync = true;
-        }
-    }
-    else if (CommandId == 2410u) OsState_.SelectedClusterIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 4));
-    else if (CommandId == 2510u) OsState_.ActiveEnergySection = static_cast<FrontierOs::EnergySection>(Arg0);
-    else if (CommandId == 2520u) OsState_.PowertrainKind = static_cast<uint8_t>(std::clamp(Arg0, 0, 3));
-    else if (CommandId == 3010u) OsState_.ActiveStoreSection = static_cast<FrontierOs::StoreSection>(Arg0);
-    else if (CommandId == 3020u)
-    {
-        const uint32_t Idx = static_cast<uint32_t>(std::clamp(Arg0, 0, 4));
-        const uint32_t Bit = (1u << Idx);
-        if ((OsState_.InstalledAppsMask & Bit) == 0u)
-        {
-            const uint32_t Price = (Idx == 0u) ? 2400u : 1200u;
-            if (OsState_.EpiccoinBalance >= Price)
+            const uint32_t Idx = static_cast<uint32_t>(std::clamp(Arg0, 0, 4));
+            const uint32_t Bit = (1u << Idx);
+            if ((OsState_.InstalledAppsMask & Bit) == 0u)
             {
-                OsState_.EpiccoinBalance -= Price;
-                OsState_.InstalledAppsMask |= Bit;
+                const uint32_t Price = (Idx == 0u) ? 2400u : 1200u;
+                if (OsState_.EpiccoinBalance >= Price)
+                {
+                    OsState_.EpiccoinBalance -= Price;
+                    OsState_.InstalledAppsMask |= Bit;
+                }
             }
-        }
-        else
-        {
-            static constexpr App kGames[4] = { App::NeonDrift, App::LaneRush, App::Breaker, App::Tiles2048 };
-            OsState_.ForegroundApp = kGames[(Idx == 0u) ? 0u : ((Idx - 1u) % 4u)];
-            OsState_.ShellMode = Mode::AppWindow;
-        }
-    }
-    else if (CommandId == 3030u) { OsState_.ForegroundApp = App::Newsstand; OsState_.ShellMode = Mode::AppWindow; }
-    else if (CommandId == 3040u) { OsState_.InstalledAppsMask |= (1u << (10u + std::clamp(Arg0, 0, 7))); }
-    else if (CommandId == 3110u) OsState_.ActiveSettingsSection = static_cast<FrontierOs::SettingsSection>(Arg0);
-    else if (CommandId == 3120u) OsState_.Settings.SignedIn = !OsState_.Settings.SignedIn;
-    else if (CommandId == 3121u) OsState_.Settings.OnlineServices = !OsState_.Settings.OnlineServices;
-    else if (CommandId == 3122u) OsState_.Settings.CloudSave = !OsState_.Settings.CloudSave;
-    else if (CommandId == 3123u) OsState_.Settings.Crossplay = !OsState_.Settings.Crossplay;
-    else if (CommandId == 3124u) OsState_.Settings.AppearOffline = !OsState_.Settings.AppearOffline;
-    else if (CommandId == 3130u) OsState_.Settings.Theme = static_cast<FrontierOs::ThemeId>(std::clamp(Arg0, 0, 2));
-    else if (CommandId == 3135u) OsState_.Settings.Accent = static_cast<FrontierOs::AccentId>(std::clamp(Arg0, 0, 6));
-    else if (CommandId == 3140u) OsState_.Settings.Clock24h = !OsState_.Settings.Clock24h;
-    else if (CommandId == 3141u) OsState_.Settings.MphUnits = !OsState_.Settings.MphUnits;
-    else if (CommandId == 3142u) OsState_.Settings.FahrenheitUnits = !OsState_.Settings.FahrenheitUnits;
-    else if (CommandId == 3201u) OsState_.SelectedGalleryIdx = static_cast<uint8_t>((OsState_.SelectedGalleryIdx + 1u) % 8u);
-    else if (CommandId == 3210u) OsState_.SelectedGalleryIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 7));
-    else if (CommandId == 3310u) OsState_.SelectedRadioChan = static_cast<uint8_t>(std::clamp(Arg0, 0, 3));
-    else if (CommandId == 3410u)
-    {
-        OsState_.SelectedChatIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 4));
-        OsState_.SelectedChatThread = static_cast<uint8_t>(std::clamp(Arg0, 0, 9));
-    }
-    else if (CommandId == 3430u)
-    {
-        static constexpr const char* kReacts[6] = { "Confirmed!", "Love this setup", "Track star!", "On fire!", "Pit ready", "Flag green" };
-        if (OsState_.ExtraChatMessages.size() >= 5u) OsState_.ExtraChatMessages.erase(OsState_.ExtraChatMessages.begin());
-        OsState_.ExtraChatMessages.emplace_back(kReacts[std::clamp(Arg0, 0, 5)]);
-    }
-    else if (CommandId == 3431u)
-    {
-        if (OsState_.ExtraChatMessages.size() >= 5u) OsState_.ExtraChatMessages.erase(OsState_.ExtraChatMessages.begin());
-        OsState_.ExtraChatMessages.emplace_back("Copy that — see you on grid!");
-    }
-    else if (CommandId == 3432u)
-    {
-        if (OsState_.ExtraChatMessages.size() >= 5u) OsState_.ExtraChatMessages.erase(OsState_.ExtraChatMessages.begin());
-        OsState_.ExtraChatMessages.emplace_back("Sounds great!");
-    }
-    else if (CommandId == 3510u) OsState_.ActiveExchangeSection = static_cast<FrontierOs::ExchangeSection>(Arg0);
-    else if (CommandId == 3520u)
-    {
-        const double BalArr[4] = {
-            OsState_.CreditsBalance,
-            static_cast<double>(OsState_.EpiccoinBalance),
-            OsState_.PigmentBalance,
-            OsState_.VoltcoinBalance
-        };
-        const double Bal = BalArr[std::min<uint32_t>(OsState_.ExchangeSellIdx, 3u)];
-        if (Arg0 == 4) OsState_.ExchangeAmountStr = "0";
-        else
-        {
-            static constexpr double kMult[4] = { 0.25, 0.50, 0.75, 1.00 };
-            const uint32_t Amt = static_cast<uint32_t>(std::floor(Bal * kMult[std::clamp(Arg0, 0, 3)]));
-            OsState_.ExchangeAmountStr = std::to_string(Amt);
-        }
-    }
-    else if (CommandId == 3521u)
-    {
-        static constexpr const char* kKeys[12] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "<" };
-        const int K = std::clamp(Arg0, 0, 11);
-        if (K == 11)
-        {
-            if (OsState_.ExchangeAmountStr.size() <= 1u) OsState_.ExchangeAmountStr = "0";
-            else OsState_.ExchangeAmountStr.pop_back();
-        }
-        else if (K == 9)
-        {
-            if (OsState_.ExchangeAmountStr.find('.') == std::string::npos) OsState_.ExchangeAmountStr.push_back('.');
-        }
-        else if (OsState_.ExchangeAmountStr.size() < 9u)
-        {
-            if (OsState_.ExchangeAmountStr == "0") OsState_.ExchangeAmountStr = kKeys[K];
-            else OsState_.ExchangeAmountStr += kKeys[K];
-        }
-    }
-    else if (CommandId == 3522u)
-    {
-        std::swap(OsState_.ExchangeSellIdx, OsState_.ExchangeBuyIdx);
-    }
-    else if (CommandId == 3523u)
-    {
-        static constexpr double kRates[4] = { 1.0, 1.25, 3.40, 1.20 };
-        const uint32_t S = std::min<uint32_t>(OsState_.ExchangeSellIdx, 3u);
-        const uint32_t B = std::min<uint32_t>(OsState_.ExchangeBuyIdx, 3u);
-        auto GetBal = [&](uint32_t Idx) -> double {
-            return (Idx == 0u) ? OsState_.CreditsBalance :
-                   (Idx == 1u) ? static_cast<double>(OsState_.EpiccoinBalance) :
-                   (Idx == 2u) ? OsState_.PigmentBalance : OsState_.VoltcoinBalance;
-        };
-        auto AddBal = [&](uint32_t Idx, double Delta) {
-            if (Idx == 0u) OsState_.CreditsBalance += Delta;
-            else if (Idx == 1u) OsState_.EpiccoinBalance = static_cast<uint32_t>(std::max(0.0, static_cast<double>(OsState_.EpiccoinBalance) + Delta));
-            else if (Idx == 2u) OsState_.PigmentBalance += Delta;
-            else OsState_.VoltcoinBalance += Delta;
-        };
-        const double SellAmt = std::max(0.0, std::atof(OsState_.ExchangeAmountStr.c_str()));
-        if (SellAmt > 0.0 && SellAmt <= GetBal(S) && S != B)
-        {
-            const double BuyAmt = (SellAmt * kRates[S]) / kRates[B];
-            if (BuyAmt > 0.0)
+            else
             {
-                AddBal(S, -SellAmt);
-                AddBal(B, BuyAmt);
-                OsState_.ExchangeAmountStr = "0";
+                static constexpr App kGames[4] = { App::NeonDrift, App::LaneRush, App::Breaker, App::Tiles2048 };
+                OsState_.ForegroundApp = kGames[(Idx == 0u) ? 0u : ((Idx - 1u) % 4u)];
+                OsState_.ShellMode = Mode::AppWindow;
             }
+            break;
         }
-    }
-    else if (CommandId == 3610u) OsState_.ActiveOnlineSection = static_cast<FrontierOs::OnlineSection>(Arg0);
-    else if (CommandId == 3611u) { OsState_.Online.Page = FrontierOs::OnlinePageKind::Start; }
-    else if (CommandId == 3612u)
-    {
-        if (OsState_.Online.Page == FrontierOs::OnlinePageKind::EosSignIn || OsState_.Online.Page == FrontierOs::OnlinePageKind::Consent)
+        case 3030u: OsState_.ForegroundApp = App::Newsstand; OsState_.ShellMode = Mode::AppWindow; break;
+        case 3040u: OsState_.InstalledAppsMask |= (1u << (10u + std::clamp(Arg0, 0, 7))); break;
+        case 3110u: OsState_.ActiveSettingsSection = static_cast<FrontierOs::SettingsSection>(Arg0); break;
+        case 3120u: OsState_.Settings.SignedIn = !OsState_.Settings.SignedIn; break;
+        case 3121u: OsState_.Settings.OnlineServices = !OsState_.Settings.OnlineServices; break;
+        case 3122u: OsState_.Settings.CloudSave = !OsState_.Settings.CloudSave; break;
+        case 3123u: OsState_.Settings.Crossplay = !OsState_.Settings.Crossplay; break;
+        case 3124u: OsState_.Settings.AppearOffline = !OsState_.Settings.AppearOffline; break;
+        case 3130u: OsState_.Settings.Theme = static_cast<FrontierOs::ThemeId>(std::clamp(Arg0, 0, 2)); break;
+        case 3135u: OsState_.Settings.Accent = static_cast<FrontierOs::AccentId>(std::clamp(Arg0, 0, 6)); break;
+        case 3140u: OsState_.Settings.Clock24h = !OsState_.Settings.Clock24h; break;
+        case 3141u: OsState_.Settings.MphUnits = !OsState_.Settings.MphUnits; break;
+        case 3142u: OsState_.Settings.FahrenheitUnits = !OsState_.Settings.FahrenheitUnits; break;
+        case 3201u: OsState_.SelectedGalleryIdx = static_cast<uint8_t>((OsState_.SelectedGalleryIdx + 1u) % 8u); break;
+        case 3210u: OsState_.SelectedGalleryIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 7)); break;
+        case 3310u: OsState_.SelectedRadioChan = static_cast<uint8_t>(std::clamp(Arg0, 0, 3)); break;
+        case 3410u:
+            OsState_.SelectedChatIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 4));
+            OsState_.SelectedChatThread = static_cast<uint8_t>(std::clamp(Arg0, 0, 9));
+            break;
+        case 3430u:
         {
-            OsState_.Online.Page = FrontierOs::OnlinePageKind::Start;
+            static constexpr const char* kReacts[6] = { "Confirmed!", "Love this setup", "Track star!", "On fire!", "Pit ready", "Flag green" };
+            if (OsState_.ExtraChatMessages.size() >= 5u) OsState_.ExtraChatMessages.erase(OsState_.ExtraChatMessages.begin());
+            OsState_.ExtraChatMessages.emplace_back(kReacts[std::clamp(Arg0, 0, 5)]);
+            break;
         }
-        else if (OsState_.Online.Page == FrontierOs::OnlinePageKind::Lobbies ||
-                 OsState_.Online.Page == FrontierOs::OnlinePageKind::CreateLobby ||
-                 OsState_.Online.Page == FrontierOs::OnlinePageKind::LobbyRoom)
+        case 3431u:
+            if (OsState_.ExtraChatMessages.size() >= 5u) OsState_.ExtraChatMessages.erase(OsState_.ExtraChatMessages.begin());
+            OsState_.ExtraChatMessages.emplace_back("Copy that — see you on grid!");
+            break;
+        case 3432u:
+            if (OsState_.ExtraChatMessages.size() >= 5u) OsState_.ExtraChatMessages.erase(OsState_.ExtraChatMessages.begin());
+            OsState_.ExtraChatMessages.emplace_back("Sounds great!");
+            break;
+        case 3510u: OsState_.ActiveExchangeSection = static_cast<FrontierOs::ExchangeSection>(Arg0); break;
+        case 3520u:
         {
-            OsState_.Online.Page = FrontierOs::OnlinePageKind::PortalHome;
+            const double BalArr[4] = {
+                OsState_.CreditsBalance,
+                static_cast<double>(OsState_.EpiccoinBalance),
+                OsState_.PigmentBalance,
+                OsState_.VoltcoinBalance
+            };
+            const double Bal = BalArr[std::min<uint32_t>(OsState_.ExchangeSellIdx, 3u)];
+            if (Arg0 == 4) OsState_.ExchangeAmountStr = "0";
+            else
+            {
+                static constexpr double kMult[4] = { 0.25, 0.50, 0.75, 1.00 };
+                const uint32_t Amt = static_cast<uint32_t>(std::floor(Bal * kMult[std::clamp(Arg0, 0, 3)]));
+                OsState_.ExchangeAmountStr = std::to_string(Amt);
+            }
+            break;
         }
-        else
+        case 3521u:
         {
-            OsState_.ShellMode = Mode::Home;
-            OsState_.ForegroundApp = App::None;
+            static constexpr const char* kKeys[12] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "<" };
+            const int K = std::clamp(Arg0, 0, 11);
+            if (K == 11)
+            {
+                if (OsState_.ExchangeAmountStr.size() <= 1u) OsState_.ExchangeAmountStr = "0";
+                else OsState_.ExchangeAmountStr.pop_back();
+            }
+            else if (K == 9)
+            {
+                if (OsState_.ExchangeAmountStr.find('.') == std::string::npos) OsState_.ExchangeAmountStr.push_back('.');
+            }
+            else if (OsState_.ExchangeAmountStr.size() < 9u)
+            {
+                if (OsState_.ExchangeAmountStr == "0") OsState_.ExchangeAmountStr = kKeys[K];
+                else OsState_.ExchangeAmountStr += kKeys[K];
+            }
+            break;
         }
-    }
-    else if (CommandId == 3613u)
-    {
-        if (OsState_.Online.IdentityPhase == 5u) OsState_.Online.PendingSearchLobbies = true;
-    }
-    else if (CommandId == 3620u)
-    {
-        OsState_.Online.SelectedBackend = static_cast<uint8_t>(std::clamp(Arg0, 0, 3));
-        if (OsState_.Online.IdentityPhase == 5u)
+        case 3522u:
+            std::swap(OsState_.ExchangeSellIdx, OsState_.ExchangeBuyIdx);
+            break;
+        case 3523u:
         {
-            OsState_.Online.Page = FrontierOs::OnlinePageKind::PortalHome;
-            if (OsState_.Online.SelectedBackend == 1u) OsState_.Online.PendingBindPhoton = true;
+            static constexpr double kRates[4] = { 1.0, 1.25, 3.40, 1.20 };
+            const uint32_t S = std::min<uint32_t>(OsState_.ExchangeSellIdx, 3u);
+            const uint32_t B = std::min<uint32_t>(OsState_.ExchangeBuyIdx, 3u);
+            auto GetBal = [&](uint32_t Idx) -> double {
+                return (Idx == 0u) ? OsState_.CreditsBalance :
+                       (Idx == 1u) ? static_cast<double>(OsState_.EpiccoinBalance) :
+                       (Idx == 2u) ? OsState_.PigmentBalance : OsState_.VoltcoinBalance;
+            };
+            auto AddBal = [&](uint32_t Idx, double Delta) {
+                if (Idx == 0u) OsState_.CreditsBalance += Delta;
+                else if (Idx == 1u) OsState_.EpiccoinBalance = static_cast<uint32_t>(std::max(0.0, static_cast<double>(OsState_.EpiccoinBalance) + Delta));
+                else if (Idx == 2u) OsState_.PigmentBalance += Delta;
+                else OsState_.VoltcoinBalance += Delta;
+            };
+            const double SellAmt = std::max(0.0, std::atof(OsState_.ExchangeAmountStr.c_str()));
+            if (SellAmt > 0.0 && SellAmt <= GetBal(S) && S != B)
+            {
+                const double BuyAmt = (SellAmt * kRates[S]) / kRates[B];
+                if (BuyAmt > 0.0)
+                {
+                    AddBal(S, -SellAmt);
+                    AddBal(B, BuyAmt);
+                    OsState_.ExchangeAmountStr = "0";
+                }
+            }
+            break;
         }
-        else if (OsState_.Online.IdentityPhase == 4u)
+        case 3610u: OsState_.ActiveOnlineSection = static_cast<FrontierOs::OnlineSection>(Arg0); break;
+        case 3611u: OsState_.Online.Page = FrontierOs::OnlinePageKind::Start; break;
+        case 3612u:
+            if (OsState_.Online.Page == FrontierOs::OnlinePageKind::EosSignIn || OsState_.Online.Page == FrontierOs::OnlinePageKind::Consent)
+            {
+                OsState_.Online.Page = FrontierOs::OnlinePageKind::Start;
+            }
+            else if (OsState_.Online.Page == FrontierOs::OnlinePageKind::Lobbies ||
+                     OsState_.Online.Page == FrontierOs::OnlinePageKind::CreateLobby ||
+                     OsState_.Online.Page == FrontierOs::OnlinePageKind::LobbyRoom)
+            {
+                OsState_.Online.Page = FrontierOs::OnlinePageKind::PortalHome;
+            }
+            else
+            {
+                OsState_.ShellMode = Mode::Home;
+                OsState_.ForegroundApp = App::None;
+            }
+            break;
+        case 3613u:
+            if (OsState_.Online.IdentityPhase == 5u) OsState_.Online.PendingSearchLobbies = true;
+            break;
+        case 3620u:
+            OsState_.Online.SelectedBackend = static_cast<uint8_t>(std::clamp(Arg0, 0, 3));
+            if (OsState_.Online.IdentityPhase == 5u)
+            {
+                OsState_.Online.Page = FrontierOs::OnlinePageKind::PortalHome;
+                if (OsState_.Online.SelectedBackend == 1u) OsState_.Online.PendingBindPhoton = true;
+            }
+            else if (OsState_.Online.IdentityPhase == 4u)
+            {
+                OsState_.Online.Page = FrontierOs::OnlinePageKind::Consent;
+            }
+            else
+            {
+                OsState_.Online.Page = FrontierOs::OnlinePageKind::EosSignIn;
+            }
+            break;
+        case 3622u:
+            OsState_.Online.PendingSignInMethod = static_cast<int8_t>(std::clamp(Arg0, 0, 4));
+            OsState_.Online.StatusText = (Arg0 == 4) ? "Signing in via Google (Xsolla)..." : "Signing in via EOS...";
+            break;
+        case 3625u: OsState_.Online.PendingConsentChoice = 1; break;
+        case 3626u: OsState_.Online.PendingConsentChoice = 2; OsState_.Online.Page = FrontierOs::OnlinePageKind::EosSignIn; break;
+        case 3628u:
         {
-            OsState_.Online.Page = FrontierOs::OnlinePageKind::Consent;
+            static constexpr FrontierOs::OnlinePageKind kTabs[4] = {
+                FrontierOs::OnlinePageKind::PortalHome,
+                FrontierOs::OnlinePageKind::Lobbies,
+                FrontierOs::OnlinePageKind::CreateLobby,
+                FrontierOs::OnlinePageKind::LobbyRoom
+            };
+            const int T = std::clamp(Arg0, 0, 3);
+            OsState_.Online.Page = kTabs[T];
+            if (T == 1 && OsState_.Online.IdentityPhase == 5u) OsState_.Online.PendingSearchLobbies = true;
+            break;
         }
-        else
-        {
-            OsState_.Online.Page = FrontierOs::OnlinePageKind::EosSignIn;
-        }
-    }
-    else if (CommandId == 3622u)
-    {
-        OsState_.Online.PendingSignInMethod = static_cast<int8_t>(std::clamp(Arg0, 0, 4));
-        OsState_.Online.StatusText = (Arg0 == 4) ? "Signing in via Google (Xsolla)..." : "Signing in via EOS...";
-    }
-    else if (CommandId == 3625u) { OsState_.Online.PendingConsentChoice = 1; }
-    else if (CommandId == 3626u) { OsState_.Online.PendingConsentChoice = 2; OsState_.Online.Page = FrontierOs::OnlinePageKind::EosSignIn; }
-    else if (CommandId == 3628u)
-    {
-        static constexpr FrontierOs::OnlinePageKind kTabs[4] = {
-            FrontierOs::OnlinePageKind::PortalHome,
-            FrontierOs::OnlinePageKind::Lobbies,
-            FrontierOs::OnlinePageKind::CreateLobby,
-            FrontierOs::OnlinePageKind::LobbyRoom
-        };
-        const int T = std::clamp(Arg0, 0, 3);
-        OsState_.Online.Page = kTabs[T];
-        if (T == 1 && OsState_.Online.IdentityPhase == 5u) OsState_.Online.PendingSearchLobbies = true;
-    }
-    else if (CommandId == 3629u) { OsState_.Online.PendingSignOut = true; OsState_.Online.Page = FrontierOs::OnlinePageKind::Start; }
-    else if (CommandId == 3630u) { OsState_.Online.PendingSearchLobbies = true; }
-    else if (CommandId == 3631u) { OsState_.Online.PendingJoinLobbyIdx = std::max(0, Arg0); }
-    else if (CommandId == 3640u) { OsState_.Online.DraftLevelIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 6)); }
-    else if (CommandId == 3641u) { OsState_.Online.DraftModeIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 3)); }
-    else if (CommandId == 3642u) { OsState_.Online.DraftMaxPlayers = static_cast<uint32_t>(std::clamp(static_cast<int>(OsState_.Online.DraftMaxPlayers) + Arg0, 2, 16)); }
-    else if (CommandId == 3643u) { OsState_.Online.PendingCreateLobby = true; }
-    else if (CommandId == 3650u) { OsState_.Online.PendingBindPhoton = true; }
-    else if (CommandId == 3651u) { OsState_.Online.PendingStartSession = true; }
-    else if (CommandId == 3652u) { OsState_.Online.PendingLeaveLobby = true; OsState_.Online.Page = FrontierOs::OnlinePageKind::Lobbies; }
-    else if (CommandId == 3653u) { OsState_.Online.PendingLinkSecondary = true; }
-    else if (CommandId == 3654u) { OsState_.Online.PendingSyncProfile = true; }
-    else if (CommandId == 3710u) OsState_.ActiveFinanceSection = static_cast<FrontierOs::FinanceSection>(Arg0);
-    else if (CommandId == 3720u) { OsState_.CreditsBalance += 5000.0; }
-    else if (CommandId == 3721u) { OsState_.ForegroundApp = App::Exchange; OsState_.ShellMode = Mode::AppWindow; }
-    else if (CommandId == 3801u)
-    {
-        if (!OsState_.Arcade.Playing || OsState_.Arcade.GameOver) ResetArcade(OsState_.ForegroundApp);
-        else OsState_.Arcade.Paused = false;
-    }
-    else if (CommandId == 3802u) { ResetArcade(OsState_.ForegroundApp); }
-    else if (CommandId == 3803u) { if (OsState_.Arcade.Playing) OsState_.Arcade.Paused = !OsState_.Arcade.Paused; }
-    else if (CommandId == 3804u)
-    {
-        if (OsState_.Arcade.CanUndo2048)
-        {
-            OsState_.Arcade.Grid2048 = OsState_.Arcade.PrevGrid2048;
-            OsState_.Arcade.Score = OsState_.Arcade.PrevScore2048;
-            OsState_.Arcade.CanUndo2048 = false;
-        }
-    }
-    else if (CommandId == 3805u) { Slide2048(std::clamp(Arg0, 0, 3)); }
-    else if (CommandId == 3806u)
-    {
-        OsState_.Arcade.PaddleX = std::clamp(444.0f + Nx * 1032.0f, 444.0f, 1476.0f);
-        if (!IsDrag) OsState_.Arcade.BallLaunched = true;
-    }
-    else if (CommandId == 3807u)
-    {
-        OsState_.Arcade.PlayerLane = std::clamp(OsState_.Arcade.PlayerLane + Arg0, 0, 2);
-    }
-    else if (CommandId == 3808u)
-    {
-        if (Arg0 == 0) OsState_.Arcade.CarAngleRad -= 0.42f;
-        else if (Arg0 == 1) OsState_.Arcade.CarAngleRad += 0.42f;
-        else OsState_.Arcade.CarSpeed = std::max(24.0f, OsState_.Arcade.CarSpeed - 35.0f);
+        case 3629u: OsState_.Online.PendingSignOut = true; OsState_.Online.Page = FrontierOs::OnlinePageKind::Start; break;
+        case 3630u: OsState_.Online.PendingSearchLobbies = true; break;
+        case 3631u: OsState_.Online.PendingJoinLobbyIdx = std::max(0, Arg0); break;
+        case 3640u: OsState_.Online.DraftLevelIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 6)); break;
+        case 3641u: OsState_.Online.DraftModeIdx = static_cast<uint8_t>(std::clamp(Arg0, 0, 3)); break;
+        case 3642u: OsState_.Online.DraftMaxPlayers = static_cast<uint32_t>(std::clamp(static_cast<int>(OsState_.Online.DraftMaxPlayers) + Arg0, 2, 16)); break;
+        case 3643u: OsState_.Online.PendingCreateLobby = true; break;
+        case 3650u: OsState_.Online.PendingBindPhoton = true; break;
+        case 3651u: OsState_.Online.PendingStartSession = true; break;
+        case 3652u: OsState_.Online.PendingLeaveLobby = true; OsState_.Online.Page = FrontierOs::OnlinePageKind::Lobbies; break;
+        case 3653u: OsState_.Online.PendingLinkSecondary = true; break;
+        case 3654u: OsState_.Online.PendingSyncProfile = true; break;
+        case 3710u: OsState_.ActiveFinanceSection = static_cast<FrontierOs::FinanceSection>(Arg0); break;
+        case 3720u: OsState_.CreditsBalance += 5000.0; break;
+        case 3721u: OsState_.ForegroundApp = App::Exchange; OsState_.ShellMode = Mode::AppWindow; break;
+        case 3801u:
+            if (!OsState_.Arcade.Playing || OsState_.Arcade.GameOver) ResetArcade(OsState_.ForegroundApp);
+            else OsState_.Arcade.Paused = false;
+            break;
+        case 3802u: ResetArcade(OsState_.ForegroundApp); break;
+        case 3803u: if (OsState_.Arcade.Playing) OsState_.Arcade.Paused = !OsState_.Arcade.Paused; break;
+        case 3804u:
+            if (OsState_.Arcade.CanUndo2048)
+            {
+                OsState_.Arcade.Grid2048 = OsState_.Arcade.PrevGrid2048;
+                OsState_.Arcade.Score = OsState_.Arcade.PrevScore2048;
+                OsState_.Arcade.CanUndo2048 = false;
+            }
+            break;
+        case 3805u: Slide2048(std::clamp(Arg0, 0, 3)); break;
+        case 3806u:
+            OsState_.Arcade.PaddleX = std::clamp(444.0f + Nx * 1032.0f, 444.0f, 1476.0f);
+            if (!IsDrag) OsState_.Arcade.BallLaunched = true;
+            break;
+        case 3807u:
+            OsState_.Arcade.PlayerLane = std::clamp(OsState_.Arcade.PlayerLane + Arg0, 0, 2);
+            break;
+        case 3808u:
+            if (Arg0 == 0) OsState_.Arcade.CarAngleRad -= 0.42f;
+            else if (Arg0 == 1) OsState_.Arcade.CarAngleRad += 0.42f;
+            else OsState_.Arcade.CarSpeed = std::max(24.0f, OsState_.Arcade.CarSpeed - 35.0f);
+            break;
+        default:
+            break;
     }
 }
 

@@ -1474,6 +1474,7 @@ set(FRONTIER_ENGINE_SOURCES
     Engine/Threading/Threads/Workspace/WorkspaceThread.cpp
     Engine/Codecs/AcousticCodec.cpp
     Engine/Codecs/SpaceContainerCodec.cpp
+    Engine/Codecs/UserProfileCodec.cpp
     Engine/Codecs/RevisionCodec.cpp
     Engine/Codecs/ProjectCodec.cpp
     Engine/Codecs/InputCodec.cpp

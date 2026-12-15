@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Frontier — The Sunken Cypress</title>
+<link rel="stylesheet" href="style.css" />
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- Loading -->
+<div id="loading-screen" class="overlay hidden">
+  <div class="panel">
+    <h1>FRONTIER</h1>
+    <p class="subtitle">The Sunken Cypress</p>
+    <div class="bar"><div id="loading-bar"></div></div>
+    <p id="loading-text">Waking the swamp...</p>
+  </div>
+</div>
+
+<!-- Start screen -->
+<div id="start-screen" class="overlay hidden">
+  <div class="panel wide">
+    <h1>FRONTIER</h1>
+    <p class="subtitle">The Sunken Cypress — a living swamp, grown from a seed</p>
+    <p class="lore">Ancient cypress giants rise from black water. Wisps drift between the knees,
+      frogs call from the lily pads, and something old hunts in the deep channel.
+      Every expedition is a different swamp: the seed shapes the land, the weather, and what hunts you.</p>
+    <div class="row">
+      <label for="seed-input">Seed</label>
+      <input id="seed-input" type="text" spellcheck="false" />
+      <button id="seed-random" class="small">Random</button>
+    </div>
+    <div class="row">
+      <label for="quality-select">Quality</label>
+      <select id="quality-select">
+        <option value="high" selected>High</option>
+        <option value="medium">Medium</option>
+        <option value="low">Low</option>
+      </select>
+    </div>
+    <button id="start-btn" class="primary">Enter the Swamp</button>
+    <div class="controls-grid">
+      <div><b>W A S D</b> move</div>
+      <div><b>Mouse</b> look</div>
+      <div><b>Shift</b> sprint</div>
+      <div><b>Space</b> jump</div>
+      <div><b>E</b> gather / touch / startle</div>
+      <div><b>Esc</b> pause</div>
+    </div>
+    <p class="hint">Wade and swim with care — the alligator hunts the deep water. Stay on the banks, or be quick.</p>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="crosshair"></div>
+  <div id="objective">Wisps gathered: 0 / 0</div>
+  <div id="vitals">
+    <div class="bar-row"><span>Health</span><div class="bar"><div id="health-fill"></div></div></div>
+    <div class="bar-row"><span>Stamina</span><div class="bar"><div id="stamina-fill"></div></div></div>
+    <div id="mode-label" class="mode mode-land">On land</div>
+  </div>
+  <canvas id="compass" width="300" height="26"></canvas>
+  <canvas id="minimap" width="168" height="168"></canvas>
+  <div id="chips">
+    <span id="time-chip" class="chip">07:18</span>
+    <span id="weather-chip" class="chip">Mist</span>
+    <span id="seed-chip" class="chip">Seed: —</span>
+  </div>
+  <div id="prompt" class="hidden"></div>
+  <div id="toasts"></div>
+  <div id="damage-vignette"></div>
+  <div id="vignette"></div>
+  <div id="fade"></div>
+</div>
+
+<!-- Pause menu -->
+<div id="pause-menu" class="overlay hidden">
+  <div class="panel wide">
+    <h2>Paused</h2>
+    <button id="resume-btn" class="primary">Return to the Swamp</button>
+    <div class="row">
+      <label for="pause-seed-input">New seed</label>
+      <input id="pause-seed-input" type="text" spellcheck="false" />
+      <button id="pause-seed-random" class="small">Random</button>
+      <button id="regenerate-btn" class="small">Regenerate</button>
+    </div>
+    <div class="row">
+      <label for="time-slider">Time of day</label>
+      <input id="time-slider" type="range" min="0" max="24" step="0.05" value="7.3" />
+      <label class="check"><input id="autocycle-check" type="checkbox" checked /> auto-cycle</label>
+    </div>
+    <div class="row presets">
+      <button class="small" data-time="6.8">Dawn</button>
+      <button class="small" data-time="9">Morning</button>
+      <button class="small" data-time="12.5">Noon</button>
+      <button class="small" data-time="19.3">Dusk</button>
+      <button class="small" data-time="23.2">Night</button>
+    </div>
+    <div class="row">
+      <label for="weather-select">Weather</label>
+      <select id="weather-select">
+        <option value="auto" selected>Auto (seeded)</option>
+        <option value="clear">Clear</option>
+        <option value="mist">Mist</option>
+        <option value="rain">Rain</option>
+        <option value="storm">Storm</option>
+      </select>
+      <label for="pause-quality-select">Quality</label>
+      <select id="pause-quality-select">
+        <option value="high" selected>High</option>
+        <option value="medium">Medium</option>
+        <option value="low">Low</option>
+      </select>
+      <label class="check"><input id="mute-check" type="checkbox" /> mute</label>
+    </div>
+    <button id="quit-btn" class="small">Abandon expedition (menu)</button>
+  </div>
+</div>
+
+<!-- Level complete -->
+<div id="complete-screen" class="overlay hidden">
+  <div class="panel wide">
+    <h2>Expedition Complete</h2>
+    <div id="complete-stats"></div>
+    <button id="new-expedition-btn" class="primary">New Expedition (new seed)</button>
+    <button id="replay-seed-btn" class="small">Replay this seed</button>
+  </div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

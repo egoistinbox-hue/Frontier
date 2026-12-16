@@ -9,8 +9,8 @@ export const GAITS = {
   idle:   { stance: 1, stride: 0, lift: 0, period: 1.6, bob: 0, phases: [0, 0, 0, 0] },
   walk:   { stance: 0.64, stride: 0.22, lift: 0.060, period: 1.30, bob: 0.014, phases: [0.25, 0.75, 0, 0.5] },
   trot:   { stance: 0.46, stride: 0.21, lift: 0.105, period: 0.82, bob: 0.017, phases: [0, 0.5, 0.5, 0] },
-  gallop: { stance: 0.34, stride: 0.23, lift: 0.15, period: 0.65, bob: 0.024, phases: [0.34, 0.46, 0, 0.12] },
-  charge: { stance: 0.34, stride: 0.24, lift: 0.16, period: 0.60, bob: 0.028, phases: [0.34, 0.46, 0, 0.12] },
+  gallop: { stance: 0.25, stride: 0.28, lift: 0.16, frontLift: 0.18, rearLift: 0.15, period: 0.72, bob: 0.045, phases: [0.52, 0.40, 0, 0.88] },
+  charge: { stance: 0.24, stride: 0.31, lift: 0.18, frontLift: 0.20, rearLift: 0.17, period: 0.68, bob: 0.052, phases: [0.52, 0.40, 0, 0.88] },
   graze:  { stance: 1, stride: 0, lift: 0, period: 2, bob: 0.002, phases: [0, 0, 0, 0] },
 };
 
@@ -19,20 +19,59 @@ export function groundSpeed(gait, scale = 1) {
   return config.stride ? config.stride / (config.stance * config.period) * scale : 0;
 }
 
+function suspensionLift(config, time) {
+  const global = wrap(time / config.period); let clearance = Infinity;
+  for (const offset of config.phases) {
+    const q = wrap(global + offset);
+    if (q < config.stance) return 0;
+    clearance = Math.min(clearance, q - config.stance, 1 - q);
+  }
+  return 0.04 * smooth(0, 0.08, clearance);
+}
+
 // The feet travel backwards through stance and return forwards in swing. The
 // direction is reversed for backing up; lateral placement never changes.
 export function footPose(gait, time, leg, offset = 0, direction = 1) {
   const config = GAITS[gait] || GAITS.idle;
-  if (!config.stride) return { x: 0, y: 0, phase: 0, grounded: true, swing: 0 };
+  if (!config.stride) return { x: 0, y: 0, phase: 0, grounded: true, swing: 0, fold: 0 };
   const q = wrap(time / config.period + config.phases[leg] + offset);
   if (q < config.stance) {
     const f = q / config.stance;
-    return { x: direction * (-config.stride / 2 + config.stride * f), y: 0, phase: q, grounded: true, swing: 0 };
+    return { x: direction * (-config.stride / 2 + config.stride * f), y: 0, phase: q, grounded: true, swing: 0, fold: 0 };
   }
   const f = (q - config.stance) / (1 - config.stance);
   const travel = smooth(0, 1, f);
-  const arc = Math.sin(Math.PI * f) ** 2;
-  return { x: direction * (config.stride / 2 - config.stride * travel), y: config.lift * arc, phase: q, grounded: false, swing: arc };
+  const fast = gait === 'gallop' || gait === 'charge';
+  const arc = fast ? smooth(0, 0.18, f) * (1 - smooth(0.82, 1, f)) : Math.sin(Math.PI * f) ** 2;
+  const fold = fast ? Math.sin(Math.PI * f) ** 2 : arc;
+  const lift = leg < 2 ? (config.frontLift ?? config.lift) : (config.rearLift ?? config.lift);
+  const curl = fast ? (leg < 2 ? 0 : -0.026) * arc : 0;
+  const suspension = fast ? suspensionLift(config, time) : 0;
+  return { x: direction * (config.stride / 2 - config.stride * travel + curl), y: lift * arc + suspension, phase: q, grounded: false, swing: arc, fold };
+}
+
+export function legFlex(gait, leg, pose) {
+  if (pose.grounded) return 0;
+  if (gait === 'gallop' || gait === 'charge') return (leg < 2 ? -0.28 : -0.62) * (pose.fold ?? pose.swing);
+  if (gait === 'trot') return (leg < 2 ? -0.22 : -0.32) * pose.swing;
+  return (leg < 2 ? -0.18 : -0.22) * pose.swing;
+}
+
+export function driveStep(state, input, dt, scale = 1) {
+  const fast = input.fast && input.forward > 0;
+  const target = input.forward * (fast ? groundSpeed('gallop', scale) : groundSpeed('walk', scale) * (input.forward < 0 ? 0.55 : 1));
+  let speed = state.speed + (target - state.speed) * Math.min(1, dt * 4);
+  if (Math.abs(speed) < 0.015) speed = 0;
+  const steer = state.steer + (input.turn - state.steer) * Math.min(1, dt * 6);
+  const direction = speed ? Math.sign(speed) : state.direction;
+  const rate = (fast ? 0.62 : 0.78) * Math.min(1, Math.abs(speed) / 0.35);
+  const heading = state.heading + steer * rate * dt * direction;
+  const mid = state.heading + (heading - state.heading) * 0.5;
+  return { speed, steer, direction, heading, dx: -Math.cos(mid) * speed * dt, dz: Math.sin(mid) * speed * dt, gait: speed === 0 ? 'idle' : fast ? 'gallop' : 'walk' };
+}
+
+export function steeringPose(steer) {
+  return { chest: steer * 0.10, neck: steer * 0.18, head: steer * 0.22, pelvis: -steer * 0.05, lean: steer * 0.045 };
 }
 
 function point(p) { return { x: p.x, y: p.y }; }
@@ -48,7 +87,7 @@ export function legReach(hip, knee, ankle, foot, flex = 0) {
 // A two-bone solution on a virtual lower segment keeps the carpus/hock bend
 // controlled. The rest-pose cross product fixes the anatomical bend branch;
 // a small shoulder/hip translation absorbs excess reach without lifting a hoof.
-export function solveLeg(hip, knee, ankle, foot, target, flex = 0, slide = 0) {
+export function solveLeg(hip, knee, ankle, foot, target, flex = 0, slide = 0, reach = 0.985) {
   const rest = [hip, knee, ankle, foot].map(point);
   const lengths = rest.slice(0, -1).map((p, i) => distance(p, rest[i + 1]));
   const restDirections = rest.slice(0, -1).map((p, i) => Math.atan2(rest[i + 1].y - p.y, rest[i + 1].x - p.x));
@@ -63,8 +102,9 @@ export function solveLeg(hip, knee, ankle, foot, target, flex = 0, slide = 0) {
   const base = { x: hip.x + slide, y: hip.y };
   const rawDistance = distance(base, target);
   const minimum = Math.abs(lengths[0] - virtualLength) + 0.0001;
-  const maximum = total * 0.985; // leave a small bend at full reach to avoid a singular knee
-  const d = clamp(rawDistance, minimum, maximum);
+  const maximum = total * reach; // leave a small bend at full reach to avoid a singular knee
+  const margin = Math.min(0.012, (maximum - minimum) * 0.5);
+  const d = rawDistance <= maximum - margin ? clamp(rawDistance, minimum, maximum) : maximum - margin * Math.exp(-(rawDistance - maximum + margin) / margin);
   const direction = Math.atan2(target.y - base.y, target.x - base.x);
   const displacement = rawDistance - d;
   const shift = { x: slide + Math.cos(direction) * displacement, y: Math.sin(direction) * displacement };
@@ -90,13 +130,15 @@ export function motionPose(gait, t) {
   const fast = gait === 'gallop' || gait === 'charge';
   const period = (GAITS[gait] || GAITS.idle).period;
   const phase = moving ? t / period * TAU : 0;
-  const bob = moving ? GAITS[gait].bob * (1 + Math.cos(phase * 2)) * 0.5 : gait === 'graze' ? GAITS.graze.bob * Math.sin(t * 1.45) : 0;
-  const pitch = moving ? (fast ? 0.020 : 0.010) * Math.sin(phase + 0.3) : 0;
-  const headPitch = gait === 'graze' ? 0.95 : gait === 'charge' ? 0.18 : 0.035 + 0.025 * Math.sin(t * 1.1) + (moving ? 0.035 * Math.sin(phase + 0.7) : 0);
+  const bob = moving ? GAITS[gait].bob * (fast ? (1 + Math.cos(phase * 2 - Math.PI * 1.25)) * 0.5 : (1 + Math.cos(phase * 2)) * 0.5) : gait === 'graze' ? GAITS.graze.bob * Math.sin(t * 1.45) : 0;
+  const pitch = moving ? (fast ? (gait === 'charge' ? 0.075 : 0.055) : 0.010) * Math.sin(phase + 0.3) + (gait === 'charge' ? 0.025 : 0) : 0;
+  const spine = fast ? (gait === 'charge' ? 0.82 : 0.68) * Math.sin(phase - 0.3) : moving ? 0.12 * Math.sin(phase) : 0;
+  const roll = moving ? (fast ? 0.025 : 0.008) * Math.sin(phase) : 0;
+  const headPitch = gait === 'graze' ? 0.95 : gait === 'charge' ? 0.28 + 0.04 * Math.sin(phase + 0.5) : 0.035 + 0.025 * Math.sin(t * 1.1) + (moving ? (fast ? 0.075 : 0.035) * Math.sin(phase + 0.7) : 0);
   const headYaw = gait === 'graze' ? 0.12 * Math.sin(t * 0.8) : 0.065 * Math.sin(t * 0.65) + (gait === 'idle' ? 0.045 * Math.sin(t * 1.7) : 0);
-  const tail = gait === 'charge' ? 0.58 : fast ? 0.24 : gait === 'graze' ? -0.04 : 0.06;
+  const tail = gait === 'charge' ? 0.74 : fast ? 0.30 : gait === 'graze' ? -0.04 : 0.06;
   const tailSwish = (fast ? 0.18 : 0.23) * Math.sin(t * (fast ? 4.2 : 1.8)) + (gait === 'idle' ? 0.13 * Math.sin(t * 4.1) : 0);
   const chew = gait === 'graze' ? 0.11 + 0.085 * (1 + Math.sin(t * 8.5)) * 0.5 : 0.018 * (1 + Math.sin(t * 3.2)) * 0.5;
   const ears = [0, 1].map((i) => 0.12 * Math.sin(t * 2.1 + i * 1.9) + 0.22 * Math.max(0, Math.sin(t * 0.75 + i * 2.3)) ** 7);
-  return { bob, pitch, headPitch, headYaw, tail, tailSwish, chew, ears, moving };
+  return { bob, pitch, spine, roll, headPitch, headYaw, tail, tailSwish, chew, ears, moving };
 }

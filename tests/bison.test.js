@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { footPose, solveLeg, motionPose, GAITS, groundSpeed, legReach } from '../bisonMotion.js';
-import { makeRig, skinWeights, resetRig, LEG_REST, correctRestStance } from '../bisonRig.js';
+import { footPose, solveLeg, motionPose, GAITS, groundSpeed, legReach, legFlex, driveStep, steeringPose } from '../bisonMotion.js';
+import { makeRig, skinWeights, resetRig, LEG_REST, correctRestStance, correctRestNormals } from '../bisonRig.js';
 
 const near = (a, b, epsilon = 0.0001) => assert.ok(Math.abs(a - b) < epsilon, `${a} != ${b}`);
 
@@ -67,7 +67,7 @@ test('the rig matches the mesh joints and keeps hoof coordinates separate from b
   const { makeRig } = await import('../bisonRig.js');
   const parent = new T.Group(), rig = makeRig(T, parent);
   parent.updateMatrixWorld(true);
-  assert.equal(rig.bones.length, 27);
+  assert.equal(rig.bones.length, 28);
   for (const [index, limb] of rig.legs.entries()) {
     assert.deepEqual(limb.foot, LEG_REST[index].foot);
     assert.equal(limb.hoof.isBone, true); assert.equal(limb.ankleBone.isBone, true);
@@ -87,7 +87,7 @@ test('the rig matches the mesh joints and keeps hoof coordinates separate from b
 test('actual hoof and hock vertices are fully driven by the matching bones', async () => {
   const T = await import('three');
   const rig = makeRig(T, new T.Group());
-  const positions = new Float32Array([0.08, 0.25, 0.15, -0.09, 0.02, -0.09, 0.34, 0.02, 0.16, -0.05, 0.10, 0.10, 0.40, 0.20, 0.11, -0.43, 0.45, 0, 0.48, 0.34, 0]);
+  const positions = new Float32Array([0.08, 0.25, 0.15, -0.09, 0.02, -0.09, 0.34, 0.02, 0.16, -0.05, 0.10, 0.10, 0.40, 0.20, 0.11, -0.43, 0.45, 0, 0.48, 0.34, 0, 0.34, 0.08, 0.11, -0.18, 0.25, 0.13]);
   const skin = skinWeights(positions, rig);
   const names = (i) => [...skin.indices.slice(i * 4, i * 4 + 4)].filter((_, j) => skin.weights[i * 4 + j] > 0).map(j => rig.bones[j].name);
   const weight = (i, name) => { const j = [...skin.indices.slice(i * 4, i * 4 + 4)].indexOf(rig.index[name]); return j < 0 ? 0 : skin.weights[i * 4 + j]; };
@@ -98,6 +98,8 @@ test('actual hoof and hock vertices are fully driven by the matching bones', asy
   assert.ok(weight(4, 'rearRightAnkle') > 0.9);
   assert.equal(names(5)[0], 'head');
   assert.ok(names(6).some(n => n.startsWith('tail')));
+  assert.ok(weight(7, 'rearRightFoot') + weight(7, 'rearRightAnkle') > 0.99, 'distal hind leg must not inherit pelvis');
+  assert.ok(weight(8, 'chest') > 0.8, 'hanging chest fur must not inherit the foreleg');
   for (let i = 0; i < positions.length / 3; i++) assert.ok(Math.abs([...skin.weights.slice(i * 4, i * 4 + 4)].reduce((a, b) => a + b, 0) - 1) < 0.0001);
 });
 
@@ -151,9 +153,106 @@ test('optimized mesh hooves and hocks match the rig and are fully skinned to the
 test('planted foot velocity cancels Drive translation at each gait speed', () => {
   for (const gait of ['walk', 'trot', 'gallop', 'charge']) {
     const config = GAITS[gait], scale = 2.75, dt = 0.001;
-    const time = (0.25 - config.phases[0]) * config.period;
+    const time = (config.stance * 0.5 - config.phases[0]) * config.period;
     const a = footPose(gait, time, 0), b = footPose(gait, time + dt, 0);
     assert.ok(a.grounded && b.grounded);
     near((b.x - a.x) / dt * scale, groundSpeed(gait, scale), 0.0001);
   }
+});
+
+
+test('gallop and charge have a transverse sequence and two clear suspension windows', () => {
+  for (const gait of ['gallop', 'charge']) {
+    const c = GAITS[gait];
+    assert.deepEqual(c.phases, [0.52, 0.40, 0, 0.88]);
+    for (const phase of [0.42, 0.92]) {
+      const feet = [0, 1, 2, 3].map(i => footPose(gait, phase * c.period, i));
+      assert.ok(feet.every(p => !p.grounded && p.y > 0.065), `${gait} suspension at ${phase}`);
+    }
+    const hind = [0, 1, 2, 3].map(i => footPose(gait, 0.20 * c.period, i));
+    assert.deepEqual(hind.map(p => p.grounded), [false, false, true, true]);
+    const front = [0, 1, 2, 3].map(i => footPose(gait, 0.66 * c.period, i));
+    assert.deepEqual(front.map(p => p.grounded), [true, true, false, false]);
+  }
+});
+
+test('Drive steers along an arc, reverses steering, and does not pivot at rest', () => {
+  let state = { speed: 0, steer: 0, heading: 0, direction: 1 };
+  const still = driveStep(state, { forward: 0, turn: 1, fast: false }, 0.1, 2.75);
+  near(still.heading, 0); near(still.dx, 0); near(still.dz, 0);
+  for (let i = 0; i < 120; i++) state = driveStep(state, { forward: 1, turn: 1, fast: false }, 1 / 60, 2.75);
+  assert.ok(state.heading > 0.6 && state.speed > 0.6 && state.dx < 0 && state.dz > 0);
+  const reverse = driveStep({ speed: -0.5, steer: 1, heading: 0, direction: -1 }, { forward: -1, turn: 1, fast: false }, 0.1, 2.75);
+  assert.ok(reverse.heading < 0 && reverse.dx > 0 && reverse.dz > 0);
+  const left = steeringPose(1), right = steeringPose(-1);
+  assert.ok(left.head > 0 && left.neck > 0 && left.chest > 0 && left.pelvis < 0);
+  near(left.head, -right.head); near(left.chest, -right.chest);
+});
+
+test('baked hand paint is normalized, matches regeneration, and does not bleed across the rear limbs', async () => {
+  const T = await import('three');
+  const { encodeWeights, decodeWeights } = await import('../bisonPaint.js');
+  const binary = readFileSync(new URL('../bison.bin', import.meta.url)), count = binary.readUInt32LE(0), indexCount = binary.readUInt32LE(4);
+  const positions = new Float32Array(binary.buffer, binary.byteOffset + 8, count * 3), indices = new Uint32Array(binary.buffer, binary.byteOffset + 8 + count * 32, indexCount);
+  correctRestStance(positions);
+  const rig = makeRig(T, new T.Group()), skin = skinWeights(positions, rig, indices);
+  const baked = readFileSync(new URL('../bison.weights', import.meta.url));
+  const decoded = decodeWeights(baked.buffer.slice(baked.byteOffset, baked.byteOffset + baked.byteLength), count, rig.bones.length);
+  assert.deepEqual(Buffer.from(encodeWeights(skin, count, rig.bones.length)), baked);
+  for (let j = 0; j < count; j++) {
+    const sum = [...decoded.weights.slice(j * 4, j * 4 + 4)].reduce((a, b) => a + b, 0); near(sum, 1, 0.00001);
+    if (positions[j * 3] > 0.28 && positions[j * 3] < 0.43 && positions[j * 3 + 1] > 0.045 && positions[j * 3 + 1] < 0.15 && Math.abs(positions[j * 3 + 2]) > 0.075) {
+      const side = positions[j * 3 + 2] < 0 ? 'rearLeft' : 'rearRight'; let total = 0;
+      for (let k = 0; k < 4; k++) if (rig.bones[decoded.indices[j * 4 + k]].name.startsWith(side)) total += decoded.weights[j * 4 + k];
+      assert.ok(total > 0.98, 'distal hind vertices must not inherit pelvis or root');
+    }
+    if (positions[j * 3] > 0.20 && positions[j * 3 + 1] < 0.30 && positions[j * 3 + 2] < -0.08) {
+      for (let k = 0; k < 4; k++) if (decoded.weights[j * 4 + k] > 0.01) assert.ok(!rig.bones[decoded.indices[j * 4 + k]].name.startsWith('rearRight'), 'opposite rear leg influence');
+    }
+  }
+});
+
+test('muscle shape keys have smooth normals and drivers respond to flex and loading', async () => {
+  const { SHAPE_NAMES, makeShapeKeys, muscleDrivers } = await import('../bisonShapes.js');
+  const p = new Float32Array([-0.10, 0.33, 0.13, -0.06, 0.33, 0.13, -0.10, 0.37, 0.13, 0.30, 0.32, 0.13, 0.34, 0.32, 0.13, 0.30, 0.36, 0.13]);
+  const shapes = makeShapeKeys(p, new Uint32Array([0, 1, 2, 3, 4, 5]));
+  assert.deepEqual(shapes.map(s => s.name), SHAPE_NAMES);
+  assert.ok(shapes[1].data[2] > 0 && shapes[3].data[11] > 0);
+  assert.ok(shapes.every(s => s.normal.length === p.length && s.normal.every(Number.isFinite)));
+  const idle = muscleDrivers('idle', Array.from({ length: 4 }, () => ({ swing: 0, load: 0, upper: 0, lower: 0, ankle: 0 })), 0);
+  assert.ok(idle.every(v => v === 0));
+  const loaded = muscleDrivers('gallop', [{ swing: 0, load: 1, upper: 0.1, lower: 0, ankle: 0 }, { swing: 0, load: 0, upper: 0, lower: 0, ankle: 0 }, { swing: 0, load: 1, upper: 0, lower: 0.2, ankle: 0 }, { swing: 1, load: 0, upper: 0, lower: 0.4, ankle: 0.5 }], 0.7);
+  assert.ok(loaded[0] > 0.4 && loaded[2] > 0.6 && loaded[3] > 0.4 && loaded[5] > 0.4 && loaded[6] === 0.7);
+});
+
+
+test('fast IK preserves rear hock direction and reaches every hoof target', () => {
+  for (const gait of ['gallop', 'charge']) for (const [i, leg] of LEG_REST.entries()) {
+    let previous;
+    for (let t = 0; t < GAITS[gait].period; t += 0.01) {
+      const p = footPose(gait, t, i), flex = legFlex(gait, i, p) + (p.grounded ? (leg.front ? -0.08 : 0.08) * Math.sin(p.phase / GAITS[gait].stance * Math.PI) : 0);
+      const target = { x: leg.foot.x + p.x, y: leg.foot.y + p.y };
+      const result = solveLeg(leg.hip, leg.knee, leg.ankle, leg.foot, target, flex, leg.front ? p.x * 0.20 : p.x * 0.06, 0.95);
+      near(result.joints[3].x, target.x, 0.002); near(result.joints[3].y, target.y, 0.002);
+      if (!leg.front) assert.ok(result.joints[2].x > result.joints[1].x + 0.05, 'rear hock must stay behind the stifle');
+      if (previous) assert.ok(Math.max(Math.abs(result.upper - previous.upper), Math.abs(result.lower - previous.lower), Math.abs(result.ankle - previous.ankle)) < 0.45, `${gait} ${leg.name} must not flip`);
+      previous = result;
+    }
+  }
+});
+
+
+test('hind rest correction updates normals without faceting or changing the front', () => {
+  const binary = readFileSync(new URL('../bison.bin', import.meta.url)), count = binary.readUInt32LE(0), indexCount = binary.readUInt32LE(4);
+  const positions = new Float32Array(binary.buffer, binary.byteOffset + 8, count * 3), normals = new Float32Array(binary.buffer, binary.byteOffset + 8 + count * 12, count * 3), indices = new Uint32Array(binary.buffer, binary.byteOffset + 8 + count * 32, indexCount);
+  const original = positions.slice(), before = normals.slice(); correctRestStance(positions); correctRestNormals(original, positions, normals, indices);
+  let changed = 0;
+  for (let j = 0; j < count; j++) {
+    const delta = Math.hypot(normals[j * 3] - before[j * 3], normals[j * 3 + 1] - before[j * 3 + 1], normals[j * 3 + 2] - before[j * 3 + 2]);
+    near(Math.hypot(normals[j * 3], normals[j * 3 + 1], normals[j * 3 + 2]), 1, 0.0001);
+    if (positions[j * 3] < 0.15) assert.ok(delta < 0.00001, 'front normals must not change');
+    if (delta > 0.00001) changed++;
+    assert.ok(delta < 0.6, 'rest normal correction must stay smooth');
+  }
+  assert.ok(changed > 1000, 'rear normals must follow the corrected stance');
 });

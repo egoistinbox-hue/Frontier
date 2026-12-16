@@ -17,13 +17,14 @@ Open `http://localhost:4173/` for the launcher, or `http://localhost:4173/?bison
 - **Drive:** W / ↑ forward, S / ↓ reverse, A / ← and D / → steer, Shift to gallop.
 - **Viewer:** Side, Perspective, Front and Rear cameras; drag to orbit, scroll to zoom, Space to pause, and use the timeline or 0.25× / 0.5× / 1× speed control to inspect motion. The Reference button opens the local Muybridge plate.
 
-The bison geometry and its packed color, normal and ORM textures were extracted from the Google Drive Blender file [`Bison.blend`](https://drive.google.com/file/d/1rm05Up4_ktdzG1S5lxP85nwM50xwoC4-/view?usp=drivesdk). The file contained no armature or animation; a custom 27-bone rig and skin weights are generated locally. The front hooves, elbows and rear hocks are aligned to the mesh, and a small rest-pose correction removes the source mesh’s outward hind-leg flare. IK runs in parent space so hoof contact survives body movement. The browser uses a 65,000-triangle optimized mesh and does not require Drive access at runtime. The alternate Drive `Bison.zip` is COLLADA XML, with no UVs, textures, controllers or animations; it is not used.
+The bison geometry and its packed color, normal and ORM textures were extracted from the Google Drive Blender file [`Bison.blend`](https://drive.google.com/file/d/1rm05Up4_ktdzG1S5lxP85nwM50xwoC4-/view?usp=drivesdk). The file contained no armature or animation; a custom 28-bone rig and hand-painted anatomical skin weights are maintained locally. The front hooves, elbows and rear hocks are aligned to the mesh, and a small rest-pose correction removes the source mesh’s outward hind-leg flare. IK runs in parent space so hoof contact survives body movement. The hind pair and fore pair are staggered in a transverse gallop with two suspension windows; Drive locks planted hooves in world space and steers the head, chest and pelvis along an arc. Eight relative shoulder, haunch, hock and spine shape keys are driven by leg flex and stance loading, with matching normal deltas to avoid faceted shading. The Weights button displays the baked influence map. The browser uses a 65,000-triangle optimized mesh and does not require Drive access at runtime. The alternate Drive `Bison.zip` is COLLADA XML, with no UVs, textures, controllers or animations; it is not used. The editable paint brushes live in `bisonPaint.js`; `npm run weights:bison` bakes them to `bison.weights` for the browser.
 
 To regenerate the browser mesh from the original Blender file (Python dependencies: `blender-asset-tracer`, `numpy`, `zstandard`; Node dependencies are installed above):
 
 ```sh
 python tools/bison_asset.py /path/to/Bison.blend .arena/bison
 npm run asset:bison
+npm run weights:bison
 # The extractor also writes color.jpg, normalgl.jpg and orm.jpg to .arena/bison.
 ```
 

@@ -1,5 +1,5 @@
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" /><style>
+<meta name="viewport" content="width=device-width,initial-scale=1" /><title>Frontier / Motion Lab</title><link rel="stylesheet" href="bison.css" /><style>
   body {
     margin: 0;
     background: #ded0ba;
@@ -119,7 +119,7 @@
   }
 </style>
 <main id="launcher">
-  <small>FRONTIER &nbsp; // &nbsp; MOTION LAB · R53</small>
+  <small>FRONTIER &nbsp; // &nbsp; MOTION LAB · R54</small>
   <h1>Choose a demo</h1>
   <nav>
     <a href="?rex" style="--accent: #ff705b"
@@ -143,11 +143,12 @@
     <a href="?sharks" style="--accent:#64dafa"><span>07 / UNDERWATER ↗</span><b>Shark Bots</b><em>Wolfpack ambush and rover convoy</em></a>
     <a href="?mosquito" style="--accent:#ffce59"><span>08 / SWARM ↗</span><b>Mosquito Bot</b><em>Flight, landing and rover siphon</em></a>
     <a href="?hippo" style="--accent:#75c9de"><span>09 / RIVER ↗</span><b>Hippo</b><em>Charge, bite and water entry</em></a>
+    <a href="?bison" style="--accent:#b87848"><span>10 / PLAINS ↗</span><b>Bison</b><em>Walk, trot, gallop and grazing</em></a>
   </nav>
 </main>
 <header>
   <aside>DRAG / ORBIT<br />SCROLL / ZOOM</aside>
-  FRONTIER &nbsp; // &nbsp; MOTION LAB · R53
+  FRONTIER &nbsp; // &nbsp; MOTION LAB · R54
   <h1 id="titleBot">CRAB BOT</h1>
   <a id="swap" href="./">← DEMOS</a>
   <label
@@ -188,6 +189,7 @@
 </script>
 <script type="module">
   const demos = {
+    bison: ["BISON", "bison"],
     hippo: ["HIPPO", "hippo"],
     mosquito: ["MOSQUITO BOT", "mosquito/lab"],
     sharks: ["SHARK BOTS", "sharks/lab"],
@@ -204,9 +206,10 @@
     launcher.hidden = true;
     document.body.dataset.bot = key;
     titleBot.textContent = demos[key][0];
+    document.title = `${demos[key][0]} / Frontier Motion Lab`;
     quad.parentElement.hidden = key !== "scorpion";
     loadPanel.hidden = !["rex", "scorpion"].includes(key);
     if (key === "rex") loadPanel.innerHTML = "";
-    await import(`./${demos[key][1]}.js?v=53`);
+    await import(`./${demos[key][1]}.js?v=54`);
   }
 </script>

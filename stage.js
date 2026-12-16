@@ -1,7 +1,7 @@
 import * as T from "three";
 import { OrbitControls } from "./node_modules/three/examples/jsm/controls/OrbitControls.js";
 const [data, palette] =
-    ["rex","snake","sharks","mosquito","hippo"].includes(document.body.dataset.bot)
+    ["rex","snake","sharks","mosquito","hippo","bison"].includes(document.body.dataset.bot)
       ? [{}, {}]
       : await (
           await fetch(

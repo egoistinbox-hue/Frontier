@@ -1,12 +1,12 @@
 import { T, V, scene, camera, r, controls, grid } from './stage.js?v=56';
-import { GAITS, footPose, legFlex, solveLeg, motionPose, groundSpeed, driveStep, steeringPose } from './bisonMotion.js?v=56';
-import { makeRig, resetRig, correctRestStance, correctRestNormals } from './bisonRig.js?v=56';
-import { decodeWeights } from './bisonPaint.js?v=56';
-import { SHAPE_NAMES, makeShapeKeys, muscleDrivers } from './bisonShapes.js?v=56';
+import { GAITS, footPose, legFlex, solveLeg, motionPose, groundSpeed, driveStep, steeringPose } from './bisonMotion.js?v=57';
+import { makeRig, resetRig, applyBodyPose, correctRestStance, correctRestNormals } from './bisonRig.js?v=57';
+import { decodeWeights } from './bisonPaint.js?v=57';
+import { SHAPE_NAMES, makeShapeKeys, muscleDrivers } from './bisonShapes.js?v=57';
 
 const [binary, weightFile, color, normal, orm] = await Promise.all([
   fetch('bison.bin').then((response) => { if (!response.ok) throw Error('Bison geometry failed to load'); return response.arrayBuffer(); }),
-  fetch('bison.weights?v=56').then((response) => { if (!response.ok) throw Error('Bison weight paint failed to load'); return response.arrayBuffer(); }),
+  fetch('bison.weights?v=57').then((response) => { if (!response.ok) throw Error('Bison weight paint failed to load'); return response.arrayBuffer(); }),
   new T.TextureLoader().loadAsync('bison-color.jpg'),
   new T.TextureLoader().loadAsync('bison-normal.jpg'),
   new T.TextureLoader().loadAsync('bison-orm.jpg'),
@@ -81,11 +81,11 @@ const dustMaterial = new T.PointsMaterial({ map: shadowTexture, color: 0xb98d59,
 const dustPoints = new T.Points(dustGeometry, dustMaterial); dustPoints.frustumCulled = false; model.add(dustPoints); let dustCursor = 0;
 
 const info = document.createElement('div'); info.id = 'bisonInfo'; info.innerHTML = '<small>10 / AMERICAN BISON</small><strong id="bisonMode">WALK</strong><span id="bisonDetail"></span><div id="bisonHelp">DRAG / ORBIT · SCROLL / ZOOM · SPACE / PAUSE</div><div id="bisonRig">28 BONE DRIVERS · 8 SHAPE KEYS · 65K TRIANGLES</div>'; document.body.append(info);
-const reference = document.createElement('div'); reference.id = 'bisonReference'; reference.hidden = true; reference.setAttribute('role', 'dialog'); reference.setAttribute('aria-modal', 'true'); reference.setAttribute('aria-labelledby', 'bisonReferenceTitle'); reference.innerHTML = '<section><button id="bisonClose" aria-label="Close reference">×</button><small>ANIMATION REFERENCE / 1887</small><h2 id="bisonReferenceTitle">Buffalo galloping</h2><img src="bison-reference.jpg" alt="Eadweard Muybridge’s 1887 motion study of a galloping bison"><p>Muybridge, <i>Animal Locomotion</i>, Plate 700. The hind pair lands before the fore pair; the body and head settle into each stride. The walk uses a four-beat lateral sequence and the trot uses diagonal pairs.</p><p><a href="https://commons.wikimedia.org/wiki/File:Muybridge_Buffalo_galloping.gif" target="_blank" rel="noreferrer">Boston Public Library / Wikimedia Commons · public domain ↗</a><br><a href="https://www.natureinstitute.org/in-context-45/craig-holdrege/american-bison" target="_blank" rel="noreferrer">Bison form and posture reference ↗</a></p></section>'; document.body.append(reference);
+const reference = document.createElement('div'); reference.id = 'bisonReference'; reference.hidden = true; reference.setAttribute('role', 'dialog'); reference.setAttribute('aria-modal', 'true'); reference.setAttribute('aria-labelledby', 'bisonReferenceTitle'); reference.innerHTML = '<section><button id="bisonClose" aria-label="Close reference">×</button><small>ANIMATION REFERENCE / 1887</small><h2 id="bisonReferenceTitle">Buffalo walking</h2><img src="bison-reference.jpg" alt="Eadweard Muybridge’s 1887 motion study of a walking bison"><p>Muybridge, <i>Animal Locomotion</i>, Plate 700. The walking study shows the head and shoulders settling into each stride. The walk uses a four-beat lateral sequence; the gallop staggers the hind and fore pairs and the trot uses diagonal pairs.</p><p><a href="https://commons.wikimedia.org/wiki/File:Muybridge_Buffalo_galloping.gif" target="_blank" rel="noreferrer">Boston Public Library / Wikimedia Commons · public domain ↗</a><br><a href="https://www.natureinstitute.org/in-context-45/craig-holdrege/american-bison" target="_blank" rel="noreferrer">Bison form and posture reference ↗</a></p></section>'; document.body.append(reference);
 
 const modes = ['Idle', 'Walk', 'Trot', 'Gallop', 'Graze', 'Charge', 'Drive'];
 const descriptions = {
-  Idle: 'Breathing · head and ear flicks · relaxed tail', Walk: 'Four-beat lateral gait · planted hooves · weight transfer', Trot: 'Diagonal pairs · spring in the back · clear suspension', Gallop: 'Asymmetric stride · hind pair then fore pair · two suspension beats', Graze: 'Lowered head · chewing jaw · subtle weight shifts', Charge: 'Low head · raised tail · powerful asymmetric gallop · driven muscle flex', Drive: 'WASD / arrows to steer · Shift for gallop · S to reverse',
+  Idle: 'Breathing · head and ear flicks · relaxed tail', Walk: 'Four-beat lateral gait · planted hooves · weight transfer', Trot: 'Diagonal pairs · spring in the back · clear suspension', Gallop: 'Asymmetric stride · body flex and head follow-through · two suspension beats', Graze: 'Lowered head · chewing jaw · subtle weight shifts', Charge: 'Low head · raised tail · driven body flex and head follow-through', Drive: 'WASD / arrows to steer · Shift for gallop · S to reverse',
 };
 let mode = 1, t = 0, run = true, rate = 1, last = performance.now(), heading = 0, driveSpeed = 0, driveSteer = 0, travel = 0, driveTime = 0, driveDirection = 1, referenceWasRunning = false, currentView = 'perspective', weightView = false, cameraYaw = 0, orbiting = false, anchorGait = '', driveGait = 'idle';
 const keys = new Set(), priorGrounded = [true, true, true, true], drivePlants = Array.from({ length: 4 }, () => null);
@@ -96,8 +96,8 @@ function button(label, fn) { const b = document.createElement('button'); b.type 
 function view(which = currentView) {
   currentView = which;
   for (const [label, name] of [['Side', 'side'], ['Perspective', 'perspective'], ['Front', 'front'], ['Rear', 'rear']]) { const b = [...buttons.children].find((entry) => entry.textContent === label); if (b) { b.classList.toggle('on', name === which); b.setAttribute('aria-pressed', String(name === which)); } }
-  const factor = Math.max(1, 0.92 / camera.aspect, 640 / Math.max(1, window.innerHeight)), center = model.position.clone().add(new V(-0.10, window.innerHeight < 620 ? 0.78 : 0.88, 0));
-  const offsets = { perspective: mode === 6 ? [3.65, 1.75, 4.15] : [-3.05, 1.45, 4.35], side: [0, 0.65, 5.25], front: [-5.15, 0.65, 0.05], rear: [4.3, 0.75, 0] };
+  const factor = Math.max(1, (camera.aspect < 0.75 ? 0.92 : 1.04) / camera.aspect, 680 / Math.max(1, window.innerHeight)), center = model.position.clone().add(new V(-0.10, window.innerHeight < 620 ? 0.78 : 0.88, 0));
+  const offsets = { perspective: mode === 6 ? [3.65, 1.75, 4.15] : [-3.05, 1.45, 4.65], side: [0, 0.65, 5.25], front: [-5.15, 0.65, 0.05], rear: [4.3, 0.75, 0] };
   cameraYaw = 0; controls.target.copy(center); camera.position.copy(center).add(new V(...offsets[which]).multiplyScalar(factor)); controls.update();
 }
 function select(i) {
@@ -158,21 +158,10 @@ function animate(dt) {
     if (speed) driveTime += dt * Math.abs(driveSpeed) / speed;
   }
   const motionTime = mode === 6 && gait !== 'idle' ? driveTime : t;
-  const pose = motionPose(gait, motionTime);
+  const pose = motionPose(gait, motionTime, driveDirection);
   resetRig(rig);
   const steering = steeringPose(mode === 6 ? driveSteer : 0);
-  rig.root.position.y = pose.bob;
-  rig.root.rotation.z = pose.pitch; rig.root.rotation.x = pose.roll + steering.lean;
-  rig.spine.rotation.z = pose.spine * 0.035; rig.spine.rotation.y = steering.chest * 0.40;
-  rig.chest.scale.y = 1 + 0.008 * Math.sin(t * 1.45); rig.chest.rotation.y = steering.chest; rig.chest.rotation.z = pose.spine * 0.012;
-  rig.pelvis.rotation.z = pose.moving ? 0.015 * Math.sin(motionTime / (GAITS[gait].period) * Math.PI * 2 + 0.7) - pose.spine * 0.020 : 0; rig.pelvis.rotation.y = steering.pelvis;
-  rig.neck.rotation.z = gait === 'graze' ? 0.28 : 0.025 * Math.sin(t * 1.2) + pose.spine * 0.035; rig.neck.rotation.y = steering.neck;
-  rig.head.rotation.z = pose.headPitch; rig.head.rotation.y = pose.headYaw + steering.head;
-  if (gait === 'graze') { rig.neck.position.y -= 0.06; rig.head.position.y -= 0.14; }
-  rig.jaw.rotation.z = pose.chew;
-  rig.earLeft.rotation.y = pose.ears[0]; rig.earRight.rotation.y = -pose.ears[1];
-  rig.tail1.rotation.z = pose.tail; rig.tail2.rotation.z = pose.tail * 0.42; rig.tail3.rotation.z = pose.tail * 0.28;
-  rig.tail1.rotation.y = pose.tailSwish; rig.tail2.rotation.y = pose.tailSwish * 0.72; rig.tail3.rotation.y = pose.tailSwish * 0.52;
+  applyBodyPose(rig, pose, steering, gait, motionTime);
   model.updateMatrixWorld(true);
   const legStates = [];
   rig.legs.forEach((leg, i) => {
@@ -194,7 +183,7 @@ function animate(dt) {
     const flex = legFlex(gait, i, p) + (leg.front ? -0.08 : 0.08) * planted;
     const angles = solveLeg(local(leg.hip), local(leg.knee), local(leg.ankle), local(leg.foot), target, flex, leg.front ? p.x * 0.20 : (gait === 'gallop' || gait === 'charge' ? p.x * 0.06 : 0), gait === 'gallop' || gait === 'charge' ? 0.95 : 0.985);
     leg.upper.position.x += angles.shift.x; leg.upper.position.y += angles.shift.y;
-    if (plant) leg.upper.position.z += Math.max(-0.065, Math.min(0.065, target.z - leg.foot.z));
+    if (plant || p.grounded) leg.upper.position.z += Math.max(-0.075, Math.min(0.075, target.z - leg.foot.z));
     const parentPitch = pose.pitch + (leg.front ? rig.spine.rotation.z + rig.chest.rotation.z : rig.pelvis.rotation.z);
     leg.upper.rotation.z = angles.upper; leg.lower.rotation.z = angles.lower; leg.ankleBone.rotation.z = angles.ankle;
     leg.hoof.rotation.z = angles.foot - parentPitch;

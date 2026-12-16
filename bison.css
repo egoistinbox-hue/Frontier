@@ -25,10 +25,10 @@ body[data-bot="bison"] footer > button { padding: 8px 10px; }
   #bisonHelp { display: none; }
   #bisonRig { font-size: 8px; letter-spacing: .5px; }
 }
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   body[data-bot="bison"] header { letter-spacing: 1px; }
   body[data-bot="bison"] header aside { font-size: 9px; }
-  #bisonInfo { width: 125px; padding: 6px 8px; }
+  #bisonInfo { top: 19%; width: 125px; padding: 6px 8px; }
   #bisonInfo strong { margin: 2px 0 0; font-size: 17px; }
   #bisonInfo small { font-size: 8px; letter-spacing: 1px; }
   #bisonInfo span, #bisonRig { display: none; }

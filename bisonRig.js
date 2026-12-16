@@ -1,5 +1,5 @@
-import { smooth, clamp } from './bisonMotion.js?v=56';
-import { paintWeights } from './bisonPaint.js?v=56';
+import { smooth, clamp } from './bisonMotion.js?v=57';
+import { paintWeights } from './bisonPaint.js?v=57';
 
 // Rest joints were measured against the Drive mesh in model space (head is -X).
 // Front: shoulder -> elbow -> carpus -> hoof. Rear: hip -> stifle -> hock -> hoof.
@@ -79,6 +79,20 @@ function rearCenter(y) {
   return 0.13;
 }
 function rearTarget(y) { return y <= 0.20 ? 0.11 : 0.11 + 0.02 * clamp((y - 0.20) / 0.10); }
+// The source has two thin, rear-facing flaps behind the forelegs (not the
+// hooves or the center chest). Lift only their low outer edge into a rounded
+// underside; retain the authored fur and all front hoof coordinates.
+export function correctUnderChest(positions) {
+  for (let n = 0; n < positions.length / 3; n++) {
+    const x = positions[n * 3], y = positions[n * 3 + 1], z = positions[n * 3 + 2];
+    if (x < -0.065 || x > 0.04 || y < 0.10 || y > 0.25 || Math.abs(z) < 0.055) continue;
+    const longitudinal = smooth(-0.065, -0.015, x) * (1 - smooth(-0.010, 0.040, x));
+    const lateral = smooth(0.055, 0.085, Math.abs(z)) * (1 - smooth(0.115, 0.15, Math.abs(z))), vertical = 1 - smooth(0.10, 0.25, y);
+    positions[n * 3] -= 0.025 * longitudinal * lateral * vertical;
+    positions[n * 3 + 1] += 0.050 * longitudinal * lateral * vertical;
+  }
+  return positions;
+}
 export function correctRestStance(positions) {
   for (let n = 0; n < positions.length / 3; n++) {
     const x = positions[n * 3], y = positions[n * 3 + 1], z = positions[n * 3 + 2];
@@ -86,16 +100,16 @@ export function correctRestStance(positions) {
     const leg = LEG_REST[z < 0 ? 2 : 3], mask = stanceMask(x, y, z, leg).mask;
     if (mask) positions[n * 3 + 2] += (z < 0 ? -1 : 1) * (rearTarget(y) - rearCenter(y)) * mask;
   }
-  return positions;
+  return correctUnderChest(positions);
 }
 
-// Apply the geometric normal delta caused by the rest-stance correction while
+// Apply the geometric normal delta caused by the rest-stance corrections while
 // preserving the source's authored normals and UV-seam continuity.
 export function correctRestNormals(original, positions, normals, triangles) {
   const count = positions.length / 3, changed = new Uint8Array(count), base = new Float32Array(count * 3), current = new Float32Array(count * 3), groups = new Map();
   let total = 0;
   for (let j = 0; j < count; j++) {
-    changed[j] = Math.abs(original[j * 3 + 2] - positions[j * 3 + 2]) > 1e-7 ? 1 : 0; total += changed[j];
+    changed[j] = Math.abs(original[j * 3] - positions[j * 3]) + Math.abs(original[j * 3 + 1] - positions[j * 3 + 1]) + Math.abs(original[j * 3 + 2] - positions[j * 3 + 2]) > 1e-7 ? 1 : 0; total += changed[j];
     const key = `${positions[j * 3].toFixed(6)},${positions[j * 3 + 1].toFixed(6)},${positions[j * 3 + 2].toFixed(6)}`;
     if (!groups.has(key)) groups.set(key, []); groups.get(key).push(j);
   }
@@ -127,6 +141,18 @@ export function correctRestNormals(original, positions, normals, triangles) {
     const ox = normals[j * 3] + dx, oy = normals[j * 3 + 1] + dy, oz = normals[j * 3 + 2] + dz, length = Math.hypot(ox, oy, oz);
     if (length > 1e-12) { normals[j * 3] = ox / length; normals[j * 3 + 1] = oy / length; normals[j * 3 + 2] = oz / length; }
   }
+  // The source's thin underside has opposing/inward normals on adjacent
+  // vertices. Orient that local shell outward instead of propagating those
+  // facets; the blend fades before reaching the hoof, mane or belly center.
+  for (let j = 0; j < count; j++) {
+    const px = original[j * 3], py = original[j * 3 + 1], pz = original[j * 3 + 2];
+    if (px < -0.065 || px > 0.035 || py < 0.085 || py > 0.27 || Math.abs(pz) < 0.045) continue;
+    const mask = smooth(-0.065, -0.035, px) * (1 - smooth(-0.010, 0.035, px)) * smooth(0.045, 0.075, Math.abs(pz)) * (1 - smooth(0.12, 0.16, Math.abs(pz))) * smooth(0.085, 0.12, py) * (1 - smooth(0.20, 0.27, py));
+    if (!mask) continue;
+    const height = smooth(0.13, 0.24, positions[j * 3 + 1]), tx = 0.25 * (1 - smooth(-0.03, 0.02, px)), ty = -0.78 + 0.18 * height, tz = Math.sign(pz) * (0.65 + 0.10 * height), length = Math.hypot(tx, ty, tz), blend = mask * 0.88;
+    const ox = normals[j * 3] * (1 - blend) + tx / length * blend, oy = normals[j * 3 + 1] * (1 - blend) + ty / length * blend, oz = normals[j * 3 + 2] * (1 - blend) + tz / length * blend, l = Math.hypot(ox, oy, oz);
+    if (l > 1e-12) { normals[j * 3] = ox / l; normals[j * 3 + 1] = oy / l; normals[j * 3 + 2] = oz / l; }
+  }
   return normals;
 }
 
@@ -144,4 +170,22 @@ export function resetRig(rig) {
     const parent = leg.front ? rig.rest.chest : rig.rest.pelvis;
     leg.upper.position.set(leg.hip.x - parent.x, leg.hip.y - parent.y, leg.hip.z);
   }
+}
+
+// Body motion is applied before IK. The root, spine, chest and pelvis each
+// have a distinct pivot; the head and neck are deliberately delayed relative
+// to the body instead of inheriting a single rigid rotation.
+export function applyBodyPose(rig, pose, steering = {}, gait = 'idle', t = 0) {
+  rig.root.position.set(pose.surge || 0, pose.bob, pose.sway || 0);
+  rig.root.rotation.z = pose.pitch; rig.root.rotation.x = pose.roll + (steering.lean || 0);
+  rig.spine.rotation.z = pose.spinePitch; rig.spine.rotation.y = (steering.chest || 0) * 0.40;
+  rig.chest.scale.y = 1 + 0.012 * Math.sin(t * 1.45); rig.chest.rotation.y = steering.chest || 0; rig.chest.rotation.z = pose.chestPitch;
+  rig.pelvis.rotation.z = pose.pelvisPitch; rig.pelvis.rotation.y = steering.pelvis || 0;
+  rig.neck.rotation.z = pose.neckPitch; rig.neck.rotation.y = pose.neckYaw + (steering.neck || 0);
+  rig.head.rotation.z = pose.headPitch; rig.head.rotation.y = pose.headYaw + (steering.head || 0); rig.head.rotation.x = pose.headRoll;
+  if (gait === 'graze') { rig.neck.position.y -= 0.06; rig.head.position.y -= 0.14; }
+  rig.jaw.rotation.z = pose.chew;
+  rig.earLeft.rotation.y = pose.ears[0]; rig.earRight.rotation.y = -pose.ears[1];
+  rig.tail1.rotation.z = pose.tail; rig.tail2.rotation.z = pose.tail * 0.42; rig.tail3.rotation.z = pose.tail * 0.28;
+  rig.tail1.rotation.y = pose.tailSwish; rig.tail2.rotation.y = pose.tailSwish * 0.72; rig.tail3.rotation.y = pose.tailSwish * 0.52;
 }

@@ -8,9 +8,9 @@ const angle = (v) => Math.atan2(Math.sin(v), Math.cos(v));
 export const GAITS = {
   idle:   { stance: 1, stride: 0, lift: 0, period: 1.6, bob: 0, phases: [0, 0, 0, 0] },
   walk:   { stance: 0.64, stride: 0.22, lift: 0.060, period: 1.30, bob: 0.014, phases: [0.25, 0.75, 0, 0.5] },
-  trot:   { stance: 0.46, stride: 0.21, lift: 0.105, period: 0.82, bob: 0.017, phases: [0, 0.5, 0.5, 0] },
-  gallop: { stance: 0.25, stride: 0.28, lift: 0.16, frontLift: 0.18, rearLift: 0.15, period: 0.72, bob: 0.045, phases: [0.52, 0.40, 0, 0.88] },
-  charge: { stance: 0.24, stride: 0.31, lift: 0.18, frontLift: 0.20, rearLift: 0.17, period: 0.68, bob: 0.052, phases: [0.52, 0.40, 0, 0.88] },
+  trot:   { stance: 0.46, stride: 0.21, lift: 0.105, period: 0.82, bob: 0.032, phases: [0, 0.5, 0.5, 0] },
+  gallop: { stance: 0.25, stride: 0.28, lift: 0.16, frontLift: 0.18, rearLift: 0.15, period: 0.72, bob: 0.10, phases: [0.52, 0.40, 0, 0.88] },
+  charge: { stance: 0.24, stride: 0.31, lift: 0.18, frontLift: 0.20, rearLift: 0.17, period: 0.68, bob: 0.115, phases: [0.52, 0.40, 0, 0.88] },
   graze:  { stance: 1, stride: 0, lift: 0, period: 2, bob: 0.002, phases: [0, 0, 0, 0] },
 };
 
@@ -19,15 +19,16 @@ export function groundSpeed(gait, scale = 1) {
   return config.stride ? config.stride / (config.stance * config.period) * scale : 0;
 }
 
-function suspensionLift(config, time) {
+function suspensionWindow(config, time) {
   const global = wrap(time / config.period); let clearance = Infinity;
   for (const offset of config.phases) {
     const q = wrap(global + offset);
     if (q < config.stance) return 0;
     clearance = Math.min(clearance, q - config.stance, 1 - q);
   }
-  return 0.04 * smooth(0, 0.08, clearance);
+  return clearance;
 }
+function suspensionLift(config, time) { return 0.04 * smooth(0, 0.08, suspensionWindow(config, time)); }
 
 // The feet travel backwards through stance and return forwards in swing. The
 // direction is reversed for backing up; lateral placement never changes.
@@ -125,20 +126,35 @@ export function solveLeg(hip, knee, ankle, foot, target, flex = 0, slide = 0, re
   return { upper, lower, ankle: ankleRotation, foot: -upper - lower - ankleRotation, shift, joints: [origin, joint, ankleJoint, hoof] };
 }
 
-export function motionPose(gait, t) {
+// The gait clock is shared by the body and feet. Hind impact is near .10 and
+// fore impact near .60; the two flight peaks fall between those contacts.
+// Body pitch leads the neck, and the head lags the neck rather than being
+// rigidly attached to the root. All values are local model-space amplitudes.
+export function motionPose(gait, t, direction = 1) {
   const moving = ['walk', 'trot', 'gallop', 'charge'].includes(gait);
-  const fast = gait === 'gallop' || gait === 'charge';
+  const fast = gait === 'gallop' || gait === 'charge', charge = gait === 'charge';
   const period = (GAITS[gait] || GAITS.idle).period;
   const phase = moving ? t / period * TAU : 0;
-  const bob = moving ? GAITS[gait].bob * (fast ? (1 + Math.cos(phase * 2 - Math.PI * 1.25)) * 0.5 : (1 + Math.cos(phase * 2)) * 0.5) : gait === 'graze' ? GAITS.graze.bob * Math.sin(t * 1.45) : 0;
-  const pitch = moving ? (fast ? (gait === 'charge' ? 0.075 : 0.055) : 0.010) * Math.sin(phase + 0.3) + (gait === 'charge' ? 0.025 : 0) : 0;
-  const spine = fast ? (gait === 'charge' ? 0.82 : 0.68) * Math.sin(phase - 0.3) : moving ? 0.12 * Math.sin(phase) : 0;
-  const roll = moving ? (fast ? 0.025 : 0.008) * Math.sin(phase) : 0;
-  const headPitch = gait === 'graze' ? 0.95 : gait === 'charge' ? 0.28 + 0.04 * Math.sin(phase + 0.5) : 0.035 + 0.025 * Math.sin(t * 1.1) + (moving ? (fast ? 0.075 : 0.035) * Math.sin(phase + 0.7) : 0);
-  const headYaw = gait === 'graze' ? 0.12 * Math.sin(t * 0.8) : 0.065 * Math.sin(t * 0.65) + (gait === 'idle' ? 0.045 * Math.sin(t * 1.7) : 0);
-  const tail = gait === 'charge' ? 0.74 : fast ? 0.30 : gait === 'graze' ? -0.04 : 0.06;
-  const tailSwish = (fast ? 0.18 : 0.23) * Math.sin(t * (fast ? 4.2 : 1.8)) + (gait === 'idle' ? 0.13 * Math.sin(t * 4.1) : 0);
+  const gaitBob = moving ? GAITS[gait].bob : 0;
+  const fastBounce = (1 + Math.cos(phase * 2 - Math.PI * 1.40)) * 0.5;
+  const flight = fast ? smooth(0, 0.055, suspensionWindow(GAITS[gait], t)) : 0;
+  const bob = fast ? gaitBob * (-0.20 + 0.25 * fastBounce + 0.75 * flight) : moving ? gaitBob * (1 + Math.cos(phase * 2)) * 0.5 : gait === 'graze' ? GAITS.graze.bob * Math.sin(t * 1.45) : 0.005 * Math.sin(t * 1.45);
+  const pitch = fast ? (charge ? 0.035 : 0.020) + (charge ? 0.145 : 0.125) * Math.cos(phase - TAU * 0.60) : moving ? (gait === 'trot' ? 0.040 : 0.022) * Math.sin(phase + 0.3) : 0;
+  const surge = moving ? (fast ? -0.032 : gait === 'trot' ? -0.012 : -0.006) * Math.sin(phase - 0.45) * direction : 0;
+  const sway = moving ? (fast ? (charge ? 0.012 : 0.009) : gait === 'trot' ? 0.006 : 0.004) * Math.sin(phase + 0.30) : 0;
+  const spine = fast ? (charge ? 1.00 : 0.88) * Math.sin(phase - 0.30) : moving ? (gait === 'trot' ? 0.28 : 0.16) * Math.sin(phase) : 0;
+  const spinePitch = spine * (fast ? 0.075 : 0.050);
+  const chestPitch = fast ? spine * 0.030 + 0.020 * Math.cos(phase - TAU * 0.60) : moving ? 0.012 * Math.sin(phase + 0.15) : 0;
+  const pelvisPitch = fast ? -spine * 0.050 + 0.018 * Math.sin(phase + 0.70) : moving ? 0.015 * Math.sin(phase + 0.70) - spine * 0.020 : 0;
+  const roll = moving ? (fast ? (charge ? 0.060 : 0.050) : gait === 'trot' ? 0.022 : 0.012) * Math.sin(phase + 0.15) : 0;
+  const neckPitch = gait === 'graze' ? 0.28 : fast ? (charge ? 0.070 : 0.060) * Math.cos(phase - TAU * 0.68) : moving ? (gait === 'trot' ? 0.040 : 0.025) * Math.sin(phase + 0.20) : 0.018 * Math.sin(t * 1.20);
+  const neckYaw = fast ? 0.035 * Math.sin(phase - 0.15) : moving ? 0.020 * Math.sin(phase - 0.20) : 0;
+  const headPitch = gait === 'graze' ? 0.95 : fast ? (charge ? 0.20 : 0.045) + (charge ? 0.13 : 0.11) * Math.cos(phase - TAU * 0.74) : 0.035 + 0.025 * Math.sin(t * 1.1) + (moving ? (gait === 'trot' ? 0.065 : 0.045) * Math.sin(phase + 0.70) : 0);
+  const headYaw = gait === 'graze' ? 0.12 * Math.sin(t * 0.8) : fast ? 0.055 * Math.sin(phase - 0.55) + 0.015 * Math.sin(phase * 2 + 0.25) : 0.065 * Math.sin(t * 0.65) + (gait === 'idle' ? 0.045 * Math.sin(t * 1.7) : 0);
+  const headRoll = moving ? (fast ? (charge ? 0.055 : 0.045) : gait === 'trot' ? 0.030 : 0.020) * Math.sin(phase + 0.35) : 0.012 * Math.sin(t * 0.9);
+  const tail = (charge ? 0.74 : fast ? 0.30 : gait === 'graze' ? -0.04 : 0.06) + (fast ? 0.06 * Math.sin(phase - 0.40) : 0);
+  const tailSwish = (fast ? 0.18 : 0.23) * Math.sin(t * (fast ? 4.2 : 1.8)) + (fast ? 0.045 * Math.sin(phase - 0.40) : gait === 'idle' ? 0.13 * Math.sin(t * 4.1) : 0);
   const chew = gait === 'graze' ? 0.11 + 0.085 * (1 + Math.sin(t * 8.5)) * 0.5 : 0.018 * (1 + Math.sin(t * 3.2)) * 0.5;
   const ears = [0, 1].map((i) => 0.12 * Math.sin(t * 2.1 + i * 1.9) + 0.22 * Math.max(0, Math.sin(t * 0.75 + i * 2.3)) ** 7);
-  return { bob, pitch, spine, roll, headPitch, headYaw, tail, tailSwish, chew, ears, moving };
+  return { bob, pitch, surge, sway, spine, spinePitch, chestPitch, pelvisPitch, roll, neckPitch, neckYaw, headPitch, headYaw, headRoll, tail, tailSwish, chew, ears, moving };
 }

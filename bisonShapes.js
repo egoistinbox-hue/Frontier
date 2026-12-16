@@ -1,5 +1,5 @@
-import { clamp, smooth } from './bisonMotion.js?v=56';
-import { ellipsoid } from './bisonPaint.js?v=56';
+import { clamp, smooth } from './bisonMotion.js?v=57';
+import { ellipsoid } from './bisonPaint.js?v=57';
 
 export const SHAPE_NAMES = ['shoulderLeft', 'shoulderRight', 'haunchLeft', 'haunchRight', 'hockLeft', 'hockRight', 'spineGather', 'spineExtend'];
 
@@ -18,8 +18,8 @@ export function makeShapeKeys(positions, triangles) {
     set(side, -0.008 * shoulder, 0.008 * shoulder, sign * 0.010 * shoulder);
     set(2 + side, -0.010 * haunch, 0.010 * haunch, sign * 0.014 * haunch);
     set(4 + side, -0.006 * hock, 0.004 * hock, sign * 0.004 * hock);
-    set(6, -0.025 * (x - 0.08) * torso, 0.014 * torso, 0);
-    set(7, 0.025 * (x - 0.08) * torso, -0.008 * torso, 0);
+    set(6, -0.040 * (x - 0.08) * torso, 0.022 * torso, 0);
+    set(7, 0.040 * (x - 0.08) * torso, -0.014 * torso, 0);
   }
   if (triangles) addMorphNormals(keys, positions, triangles);
   return keys;

@@ -1,4 +1,4 @@
-import { clamp, smooth } from './bisonMotion.js?v=56';
+import { clamp, smooth } from './bisonMotion.js?v=57';
 
 const mix = (a, b, t) => a + (b - a) * t;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -42,9 +42,11 @@ function limbPaint(point, leg) {
   const { x, y, z } = point, side = Math.sign(z) || leg.side;
   if (side !== leg.side) return { mask: 0, bones: {} };
   const lateral = smooth(0.035, 0.065, Math.abs(z));
-  const longitudinal = leg.front ? smooth(-0.18, -0.12, x) * (1 - smooth(0.025, 0.095, x)) : smooth(0.19, 0.25, x);
+  const frontEnd = mix(-0.005, 0.065, smooth(0.22, 0.34, y));
+  const longitudinal = leg.front ? smooth(-0.18, -0.12, x) * (1 - smooth(-0.055, frontEnd, x)) : smooth(0.19, 0.25, x);
   const vertical = 1 - smooth(leg.front ? 0.32 : 0.34, leg.front ? 0.42 : 0.44, y);
-  const envelope = lateral * longitudinal * vertical;
+  const flap = leg.front ? smooth(-0.085, -0.055, x) * (1 - smooth(-0.025, 0.005, x)) * smooth(0.105, 0.125, Math.abs(z)) * (1 - smooth(0.15, 0.17, Math.abs(z))) * smooth(0.12, 0.15, y) * (1 - smooth(0.22, 0.27, y)) : 0;
+  const envelope = Math.max(lateral * longitudinal * vertical, flap);
   if (envelope <= 0) return { mask: 0, bones: {} };
   const upper = capsule(point, leg.hip, leg.knee, leg.front ? 0.085 : 0.105, leg.front ? 0.065 : 0.080, 0.035);
   const lower = capsule(point, leg.knee, leg.ankle, leg.front ? 0.065 : 0.075, leg.front ? 0.047 : 0.060, 0.030);
@@ -54,7 +56,7 @@ function limbPaint(point, leg) {
   const bones = {};
   if (leg.front) {
     bones.Upper = upper * smooth(0.20, 0.30, y);
-    bones.Lower = lower * smooth(0.10, 0.16, y) * (1 - smooth(0.23, 0.31, y));
+    bones.Lower = Math.max(lower * smooth(0.10, 0.16, y) * (1 - smooth(0.23, 0.31, y)), flap);
     bones.Ankle = ankle * smooth(0.055, 0.085, y) * (1 - smooth(0.13, 0.21, y));
     bones.Foot = Math.max(foot, hoofBand) * (1 - smooth(0.045, 0.110, y));
   } else {
@@ -63,7 +65,7 @@ function limbPaint(point, leg) {
     bones.Ankle = ankle * smooth(0.065, 0.12, y) * (1 - smooth(0.20, 0.28, y));
     bones.Foot = Math.max(foot, hoofBand) * (1 - smooth(0.045, 0.110, y));
   }
-  const distal = (1 - smooth(0.20, 0.26, y)) * (leg.front ? smooth(-0.16, -0.11, x) * (1 - smooth(-0.02, 0.04, x)) : smooth(0.26, 0.30, x) * (1 - smooth(0.43, 0.48, x))) * smooth(0.045, 0.075, Math.abs(z));
+  const distal = (1 - smooth(0.20, 0.26, y)) * (leg.front ? smooth(-0.16, -0.11, x) * (1 - smooth(-0.055, -0.015, x)) : smooth(0.26, 0.30, x) * (1 - smooth(0.43, 0.48, x))) * smooth(0.045, 0.075, Math.abs(z));
   let sum = Object.values(bones).reduce((a, b) => a + b, 0);
   if (distal > 0 && sum < 1) {
     const fallback = y < (leg.front ? 0.085 : 0.10) ? 'Foot' : y < (leg.front ? 0.16 : 0.23) ? 'Ankle' : 'Lower';
@@ -90,16 +92,38 @@ function adjacency(indices, count) {
   return edges;
 }
 
+// The source has separate hanging fur islands that overlap the forelegs in
+// projection. They reach the shoulder but not the hoof; keep them on the body
+// instead of letting their tips inherit the nearby lower leg. No vertex IDs
+// are baked into this classification: it follows topology and measured bounds.
+function frontFurIslands(positions, edges) {
+  const count = positions.length / 3, seen = new Uint8Array(count), fur = new Uint8Array(count);
+  for (let start = 0; start < count; start++) {
+    if (seen[start]) continue;
+    const q = [start]; seen[start] = 1;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let k = 0; k < q.length; k++) {
+      const j = q[k], x = positions[j * 3], y = positions[j * 3 + 1], z = positions[j * 3 + 2];
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+      for (const n of edges[j]) if (!seen[n]) { seen[n] = 1; q.push(n); }
+    }
+    if (q.length >= 100 && x0 < -0.10 && x1 > -0.15 && x1 < 0.05 && x1 - x0 > 0.10 && y0 > 0.17 && y0 < 0.30 && y1 > 0.36 && Math.min(Math.abs(z0), Math.abs(z1)) > 0.05 && Math.max(Math.abs(z0), Math.abs(z1)) > 0.12 && z0 * z1 > 0) {
+      for (const j of q) fur[j] = 1;
+    }
+  }
+  return fur;
+}
+
 // Smooth only painted transition zones; hooves, hocks, face and the torso core
 // remain locked. Exact duplicate vertices are welded so UV seams never split.
-function smoothTransitions(values, positions, indices, boneCount) {
-  const count = positions.length / 3, edges = adjacency(indices, count), locked = new Uint8Array(count);
+function smoothTransitions(values, positions, edges, boneCount, fur) {
+  const count = positions.length / 3, locked = new Uint8Array(count);
   const duplicate = new Map();
   for (let j = 0; j < count; j++) {
     const x = positions[j * 3], y = positions[j * 3 + 1], z = positions[j * 3 + 2];
-    const key = `${x.toFixed(6)},${y.toFixed(6)},${z.toFixed(6)}`;
+    const key = `${x.toFixed(6)},${y.toFixed(6)},${z.toFixed(6)}:${fur[j] ? 'fur' : 'skin'}`;
     if (!duplicate.has(key)) duplicate.set(key, []); duplicate.get(key).push(j);
-    if (y < 0.075 || y > 0.43 || x < -0.34 || (x > 0.35 && y > 0.17 && y < 0.23)) locked[j] = 1;
+    if (fur[j] || y < 0.075 || y > 0.43 || x < -0.34 || (x > 0.35 && y > 0.17 && y < 0.23)) locked[j] = 1;
   }
   for (const group of duplicate.values()) {
     if (group.length < 2) continue;
@@ -126,12 +150,14 @@ function smoothTransitions(values, positions, indices, boneCount) {
 
 export function paintWeights(positions, rig, triangles) {
   const count = positions.length / 3, boneCount = rig.bones.length;
+  const edges = triangles ? adjacency(triangles, count) : null, fur = edges ? frontFurIslands(positions, edges) : null;
   let values = new Float32Array(count * boneCount);
   for (let j = 0; j < count; j++) {
     const point = { x: positions[j * 3], y: positions[j * 3 + 1], z: positions[j * 3 + 2] };
     const body = bodyPaint(point.x, point.y, point.z);
     const leg = rig.legs[(point.x < 0.12 ? 0 : 2) + (point.z < 0 ? 0 : 1)];
     const limb = limbPaint(point, leg);
+    if (fur?.[j]) limb.mask = 0;
     const tail = tailPaint(point.x, point.y, point.z);
     const out = values.subarray(j * boneCount, (j + 1) * boneCount);
     for (const [name, weight] of Object.entries(body)) if (rig.index[name] !== undefined) out[rig.index[name]] += weight * (1 - limb.mask);
@@ -144,7 +170,7 @@ export function paintWeights(positions, rig, triangles) {
     if (total > 0) for (let k = 0; k < boneCount; k++) out[k] /= total;
     else out[rig.index.root] = 1;
   }
-  if (triangles) values = smoothTransitions(values, positions, triangles, boneCount);
+  if (edges) values = smoothTransitions(values, positions, edges, boneCount, fur);
   const indices = new Uint16Array(count * 4), weights = new Float32Array(count * 4);
   for (let j = 0; j < count; j++) {
     const list = [];

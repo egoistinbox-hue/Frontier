@@ -1,5 +1,5 @@
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" /><title>Frontier / Motion Lab</title><link rel="stylesheet" href="bison.css" /><style>
+<meta name="viewport" content="width=device-width,initial-scale=1" /><title>Frontier / Motion Lab</title><link rel="stylesheet" href="bison.css?v=55" /><style>
   body {
     margin: 0;
     background: #ded0ba;
@@ -119,7 +119,7 @@
   }
 </style>
 <main id="launcher">
-  <small>FRONTIER &nbsp; // &nbsp; MOTION LAB · R54</small>
+  <small>FRONTIER &nbsp; // &nbsp; MOTION LAB · R55</small>
   <h1>Choose a demo</h1>
   <nav>
     <a href="?rex" style="--accent: #ff705b"
@@ -148,7 +148,7 @@
 </main>
 <header>
   <aside>DRAG / ORBIT<br />SCROLL / ZOOM</aside>
-  FRONTIER &nbsp; // &nbsp; MOTION LAB · R54
+  FRONTIER &nbsp; // &nbsp; MOTION LAB · R55
   <h1 id="titleBot">CRAB BOT</h1>
   <a id="swap" href="./">← DEMOS</a>
   <label
@@ -210,6 +210,6 @@
     quad.parentElement.hidden = key !== "scorpion";
     loadPanel.hidden = !["rex", "scorpion"].includes(key);
     if (key === "rex") loadPanel.innerHTML = "";
-    await import(`./${demos[key][1]}.js?v=54`);
+    await import(`./${demos[key][1]}.js?v=55`);
   }
 </script>

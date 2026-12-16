@@ -3,50 +3,86 @@ export const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
 export function smooth(a, b, x) { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); }
 export const mix = (a, b, t) => a + (b - a) * t;
 export const wrap = (v) => ((v % 1) + 1) % 1;
+const angle = (v) => Math.atan2(Math.sin(v), Math.cos(v));
 
 export const GAITS = {
-  idle:   { stance: 1, stride: 0, lift: 0, period: 1.6, bob: 0.006, phases: [0, 0, 0, 0] },
-  walk:   { stance: 0.68, stride: 0.085, lift: 0.065, period: 1.45, bob: 0.010, phases: [0.25, 0.75, 0, 0.5] },
-  trot:   { stance: 0.46, stride: 0.115, lift: 0.085, period: 0.86, bob: 0.021, phases: [0, 0.5, 0.5, 0] },
-  gallop: { stance: 0.34, stride: 0.145, lift: 0.13, period: 0.65, bob: 0.038, phases: [0.34, 0.46, 0, 0.12] },
-  charge: { stance: 0.34, stride: 0.155, lift: 0.14, period: 0.60, bob: 0.042, phases: [0.34, 0.46, 0, 0.12] },
-  graze:  { stance: 1, stride: 0, lift: 0, period: 2, bob: 0.004, phases: [0, 0, 0, 0] },
+  idle:   { stance: 1, stride: 0, lift: 0, period: 1.6, bob: 0, phases: [0, 0, 0, 0] },
+  walk:   { stance: 0.64, stride: 0.22, lift: 0.060, period: 1.30, bob: 0.014, phases: [0.25, 0.75, 0, 0.5] },
+  trot:   { stance: 0.46, stride: 0.21, lift: 0.105, period: 0.82, bob: 0.017, phases: [0, 0.5, 0.5, 0] },
+  gallop: { stance: 0.34, stride: 0.23, lift: 0.15, period: 0.65, bob: 0.024, phases: [0.34, 0.46, 0, 0.12] },
+  charge: { stance: 0.34, stride: 0.24, lift: 0.16, period: 0.60, bob: 0.028, phases: [0.34, 0.46, 0, 0.12] },
+  graze:  { stance: 1, stride: 0, lift: 0, period: 2, bob: 0.002, phases: [0, 0, 0, 0] },
 };
 
-// A four-beat lateral walk, diagonal trot, and asymmetric gallop (hind pair then
-// fore pair). The foot travels backwards while planted and forwards in the air.
-export function footPose(gait, time, leg, offset = 0) {
+export function groundSpeed(gait, scale = 1) {
+  const config = GAITS[gait] || GAITS.idle;
+  return config.stride ? config.stride / (config.stance * config.period) * scale : 0;
+}
+
+// The feet travel backwards through stance and return forwards in swing. The
+// direction is reversed for backing up; lateral placement never changes.
+export function footPose(gait, time, leg, offset = 0, direction = 1) {
   const config = GAITS[gait] || GAITS.idle;
   if (!config.stride) return { x: 0, y: 0, phase: 0, grounded: true, swing: 0 };
   const q = wrap(time / config.period + config.phases[leg] + offset);
   if (q < config.stance) {
     const f = q / config.stance;
-    return { x: -config.stride / 2 + config.stride * f, y: 0, phase: q, grounded: true, swing: 0 };
+    return { x: direction * (-config.stride / 2 + config.stride * f), y: 0, phase: q, grounded: true, swing: 0 };
   }
   const f = (q - config.stance) / (1 - config.stance);
   const travel = smooth(0, 1, f);
   const arc = Math.sin(Math.PI * f) ** 2;
-  return { x: config.stride / 2 - config.stride * travel, y: config.lift * arc, phase: q, grounded: false, swing: arc };
+  return { x: direction * (config.stride / 2 - config.stride * travel), y: config.lift * arc, phase: q, grounded: false, swing: arc };
 }
 
-// Planar two-bone IK. The front knee bends backward; the hind hock bends forward.
-// Rest directions are subtracted so a neutral pose exactly preserves the asset.
-export function solveLeg(hip, knee, foot, target, bend) {
-  const l1 = Math.hypot(knee.x - hip.x, knee.y - hip.y);
-  const l2 = Math.hypot(foot.x - knee.x, foot.y - knee.y);
-  const dx = target.x - hip.x, dy = target.y - hip.y;
-  const distance = clamp(Math.hypot(dx, dy), 0.001, (l1 + l2) * 0.999);
-  const direction = Math.atan2(dy, dx);
-  const a = Math.acos(clamp((l1 * l1 + distance * distance - l2 * l2) / (2 * l1 * distance), -1, 1));
+function point(p) { return { x: p.x, y: p.y }; }
+function distance(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+export function legReach(hip, knee, ankle, foot, flex = 0) {
+  const l1 = distance(hip, knee), l2 = distance(knee, ankle), l3 = distance(ankle, foot);
+  const restAnkle = angle(Math.atan2(foot.y - ankle.y, foot.x - ankle.x) - Math.atan2(ankle.y - knee.y, ankle.x - knee.x));
+  const a = restAnkle + flex;
+  return l1 + Math.hypot(l2 + l3 * Math.cos(a), l3 * Math.sin(a));
+}
+
+// A two-bone solution on a virtual lower segment keeps the carpus/hock bend
+// controlled. The rest-pose cross product fixes the anatomical bend branch;
+// a small shoulder/hip translation absorbs excess reach without lifting a hoof.
+export function solveLeg(hip, knee, ankle, foot, target, flex = 0, slide = 0) {
+  const rest = [hip, knee, ankle, foot].map(point);
+  const lengths = rest.slice(0, -1).map((p, i) => distance(p, rest[i + 1]));
+  const restDirections = rest.slice(0, -1).map((p, i) => Math.atan2(rest[i + 1].y - p.y, rest[i + 1].x - p.x));
+  const restAnkle = angle(restDirections[2] - restDirections[1]);
+  const ankleAngle = restAnkle + flex;
+  const virtualLength = Math.hypot(lengths[1] + lengths[2] * Math.cos(ankleAngle), lengths[2] * Math.sin(ankleAngle));
+  const offset = Math.atan2(lengths[2] * Math.sin(ankleAngle), lengths[1] + lengths[2] * Math.cos(ankleAngle));
+  if (Math.hypot(target.x - foot.x, target.y - foot.y) < 1e-8 && Math.abs(flex) < 1e-8 && Math.abs(slide) < 1e-8) {
+    return { upper: 0, lower: 0, ankle: 0, foot: 0, shift: { x: 0, y: 0 }, joints: rest };
+  }
+  const total = lengths[0] + virtualLength;
+  const base = { x: hip.x + slide, y: hip.y };
+  const rawDistance = distance(base, target);
+  const minimum = Math.abs(lengths[0] - virtualLength) + 0.0001;
+  const maximum = total * 0.985; // leave a small bend at full reach to avoid a singular knee
+  const d = clamp(rawDistance, minimum, maximum);
+  const direction = Math.atan2(target.y - base.y, target.x - base.x);
+  const displacement = rawDistance - d;
+  const shift = { x: slide + Math.cos(direction) * displacement, y: Math.sin(direction) * displacement };
+  const origin = { x: hip.x + shift.x, y: hip.y + shift.y };
+  const a = Math.acos(clamp((lengths[0] * lengths[0] + d * d - virtualLength * virtualLength) / (2 * lengths[0] * d), -1, 1));
+  const cross = (knee.x - hip.x) * (foot.y - hip.y) - (knee.y - hip.y) * (foot.x - hip.x);
+  const bend = cross === 0 ? (knee.x >= hip.x ? 1 : -1) : (cross < 0 ? 1 : -1);
   const upperDirection = direction + bend * a;
-  const jointX = hip.x + Math.cos(upperDirection) * l1;
-  const jointY = hip.y + Math.sin(upperDirection) * l1;
-  const lowerDirection = Math.atan2(target.y - jointY, target.x - jointX);
-  const restUpper = Math.atan2(knee.y - hip.y, knee.x - hip.x);
-  const restLower = Math.atan2(foot.y - knee.y, foot.x - knee.x);
-  const upper = upperDirection - restUpper;
-  const lower = lowerDirection - upperDirection - (restLower - restUpper);
-  return { upper, lower, foot: -upper - lower };
+  const joint = { x: origin.x + Math.cos(upperDirection) * lengths[0], y: origin.y + Math.sin(upperDirection) * lengths[0] };
+  const end = { x: origin.x + Math.cos(direction) * d, y: origin.y + Math.sin(direction) * d };
+  const virtualDirection = Math.atan2(end.y - joint.y, end.x - joint.x);
+  const lowerDirection = virtualDirection - offset;
+  const ankleJoint = { x: joint.x + Math.cos(lowerDirection) * lengths[1], y: joint.y + Math.sin(lowerDirection) * lengths[1] };
+  const hoof = { x: ankleJoint.x + Math.cos(lowerDirection + ankleAngle) * lengths[2], y: ankleJoint.y + Math.sin(lowerDirection + ankleAngle) * lengths[2] };
+  const upper = angle(upperDirection - restDirections[0]);
+  const lower = angle(lowerDirection - restDirections[1] - upper);
+  const ankleRotation = angle(ankleAngle - restAnkle);
+  return { upper, lower, ankle: ankleRotation, foot: -upper - lower - ankleRotation, shift, joints: [origin, joint, ankleJoint, hoof] };
 }
 
 export function motionPose(gait, t) {
@@ -54,8 +90,8 @@ export function motionPose(gait, t) {
   const fast = gait === 'gallop' || gait === 'charge';
   const period = (GAITS[gait] || GAITS.idle).period;
   const phase = moving ? t / period * TAU : 0;
-  const bob = moving ? (GAITS[gait].bob * (1 + Math.cos(phase * 2)) * 0.5) : 0.003 * Math.sin(t * 1.45);
-  const pitch = moving ? (fast ? 0.025 : 0.008) * Math.sin(phase + 0.3) : 0;
+  const bob = moving ? GAITS[gait].bob * (1 + Math.cos(phase * 2)) * 0.5 : gait === 'graze' ? GAITS.graze.bob * Math.sin(t * 1.45) : 0;
+  const pitch = moving ? (fast ? 0.020 : 0.010) * Math.sin(phase + 0.3) : 0;
   const headPitch = gait === 'graze' ? 0.95 : gait === 'charge' ? 0.18 : 0.035 + 0.025 * Math.sin(t * 1.1) + (moving ? 0.035 * Math.sin(phase + 0.7) : 0);
   const headYaw = gait === 'graze' ? 0.12 * Math.sin(t * 0.8) : 0.065 * Math.sin(t * 0.65) + (gait === 'idle' ? 0.045 * Math.sin(t * 1.7) : 0);
   const tail = gait === 'charge' ? 0.58 : fast ? 0.24 : gait === 'graze' ? -0.04 : 0.06;

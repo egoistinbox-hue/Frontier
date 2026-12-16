@@ -14,7 +14,7 @@
     <meta http-equiv="Expires" content="0" />
     <title>SDF Terrain Studio — Frontier Experimental Remastered</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23161616'/%3E%3Cpath d='M5 23l7-12 5 7 4-5 6 10z' fill='%23eff4cf'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261201k" />
+    <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261216a" />
     <script type="importmap">
     {
         "imports": {
@@ -41,11 +41,14 @@
             "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261201k",
             "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261201k",
             "./Engine/Simulation/RockCalving5079.js": "./Engine/Simulation/RockCalving5079.js?v=20261201k",
+            "./Engine/CanyonPathTunnel.js": "./Engine/CanyonPathTunnel.js?v=20261216a",
+            "./Engine/CanyonRockStudio3Viewport.js": "./Engine/CanyonRockStudio3Viewport.js?v=20261216a",
+            "three": "../UtahCliffs/vendor/three.module.min.js?v=20261216a",
             "./StudioControls.js": "./StudioControls.js?v=20261201k"
         }
     }
     </script>
-    <script type="module" src="./TerrainWorldEditor.js?v=20261201k"></script>
+    <script type="module" src="./TerrainWorldEditor.js?v=20261216a"></script>
 </head>
 <body class="ws-3d">
     <div id="app">
@@ -67,6 +70,7 @@
                 <button class="nav-button" data-ws="split" type="button">Split 2D + 3D <small>3</small></button>
                 <button class="nav-button" data-ws="fracture" type="button">Rock Formation <small>4</small></button>
                 <button class="nav-button" data-ws="rock2" type="button">RockFormation 2.0 <small>5</small></button>
+                <button class="nav-button" data-ws="rock3" type="button">Rock Studio 3.0 <small>6</small></button>
                 <a class="nav-button" href="../SdfSculptEditor/index.html" style="text-decoration:none">3D Clay Studio ↗</a>
             </nav>
 
@@ -352,6 +356,38 @@
                             <span>Click Rock / Red Ghost: select</span><i>·</i><span>Q/W/E/R: Gizmo</span><i>·</i><span>B: 3D Sculpt ([ / ] Radius · Shift Smooth)</span><i>·</i><span>Drag Space: orbit</span>
                         </div>
                     </div>
+
+                    <!-- Rock Studio 3.0 Pane: 3D Landscape canyon + RockFormation 2.0 formations + drivable paths & tunnel -->
+                    <div class="stage-pane stage-pane-rock3" id="PaneRock3">
+                        <canvas id="CanvasRock3" aria-label="Rock Studio 3.0 — 3D Landscape Canyon with drivable paths, Tunnel Mesa bore and animal herds"></canvas>
+
+                        <div class="viewport-caption">
+                            <span class="live-pill"><i></i><span>ROCK STUDIO 3.0</span></span>
+                            <span id="hud-rock3-scene">Grand Canyon · Tunnel Mesa</span>
+                            <small id="hud-rock3-mode" class="tabular">ORBIT</small>
+                        </div>
+
+                        <div class="fracture-floating-bar" role="toolbar" aria-label="Rock Studio 3.0 Camera & Layer Controls">
+                            <button id="rock3-cam-orbit-btn" class="fracture-pill-btn active" type="button" title="Orbit camera — drag to look around the canyon">Orbit</button>
+                            <button id="rock3-cam-drive-btn" class="fracture-pill-btn" type="button" title="Chase camera on the player truck (W A S D drive · Space handbrake · R reset)">Drive Truck</button>
+                            <button id="rock3-cam-animal-btn" class="fracture-pill-btn" type="button" title="Follow an animal agent on the path network (C: next animal)">Follow Animal</button>
+                            <button id="rock3-reset-vehicle-btn" class="fracture-pill-btn" type="button" title="Reset the truck to the tunnel approach road">Reset Truck</button>
+                            <button id="rock3-paths-btn" class="fracture-pill-btn active" type="button" title="Toggle coloured path guide ribbons (rim / floor / switchbacks / tunnel / animal trail)">Path Guides</button>
+                            <button id="rock3-roof-btn" class="fracture-pill-btn active" type="button" title="Toggle the tunnel rock roof + portal headwalls (off = cutaway view of the bore)">Tunnel Roof</button>
+                            <button id="rock3-animals-btn" class="fracture-pill-btn active" type="button" title="Toggle animal herds walking/driving the path network">Animals</button>
+                        </div>
+
+                        <div class="viewport-right-hud" id="Rock3Hud">
+                            <span class="hud-pill">Speed<b id="hud-rock3-speed">0 km/h</b></span>
+                            <span class="hud-pill">Zone<b id="hud-rock3-zone">—</b></span>
+                            <span class="hud-pill">Alt<b id="hud-rock3-alt">—</b></span>
+                            <span class="hud-pill">Cam<b id="hud-rock3-cam">ORBIT</b></span>
+                        </div>
+
+                        <div class="viewport-help">
+                            <span>Drive: W A S D · Space handbrake · R reset truck</span><i>·</i><span>F: Orbit / Drive / Animal camera</span><i>·</i><span>C: next animal</span><i>·</i><span>Drag: orbit · Wheel: zoom</span>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Lower 52px Quick Transport Bar -->
@@ -445,6 +481,7 @@
 
                 <div class="inspector-tabs" id="inspector-tabs" role="tablist" aria-label="Inspector categories">
                     <button data-itab="rock2" class="active" type="button">RockFormation 2.0</button>
+                    <button data-itab="rock3" type="button">Rock Studio 3.0</button>
                     <button data-itab="fracture" type="button">Rock Formation</button>
                     <button data-itab="layers" type="button">Layers &amp; Falloff</button>
                     <button data-itab="spline" type="button">Spline &amp; Gizmo</button>

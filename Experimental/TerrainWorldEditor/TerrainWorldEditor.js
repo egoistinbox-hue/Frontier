@@ -146,6 +146,7 @@ import {
     COMPASS_FROM_PRESETS
 } from './Engine/RockCliff/WindRegime.js';
 import { RockFormation2Viewport } from './Engine/RockCliff/RockFormation2Viewport.js';
+import { CANYON_SEED_PRESETS, GetCanyonSeedPreset } from './Engine/CanyonPathTunnel.js';
 
 const MASK_PALETTE = ['#58b982', '#5ac8fa', '#a3d977', '#e8c27a', '#f0935b', '#d6a2e8'];
 
@@ -172,8 +173,13 @@ class TerrainWorldStudioApp
 
         const UrlParams = new URLSearchParams(window.location.search);
         const ReqWs = UrlParams.get('ws') || UrlParams.get('mode');
-        this.workspaceMode = (ReqWs === '2d' || ReqWs === '3d' || ReqWs === 'split' || ReqWs === 'fracture' || ReqWs === 'rock2') ? ReqWs : '3d';
-        this.inspectorTab = this.workspaceMode === 'rock2' ? 'rock2' : (this.workspaceMode === 'fracture' ? 'fracture' : 'layers');
+        this.workspaceMode = (ReqWs === '2d' || ReqWs === '3d' || ReqWs === 'split' || ReqWs === 'fracture' || ReqWs === 'rock2' || ReqWs === 'rock3') ? ReqWs : '3d';
+        this.inspectorTab = this.workspaceMode === 'rock2' ? 'rock2' : (this.workspaceMode === 'rock3' ? 'rock3' : (this.workspaceMode === 'fracture' ? 'fracture' : 'layers'));
+        // ---- Rock Studio 3.0 (3D Landscape + Rock Studio): canyon paths, tunnel, agents ----
+        const ReqRock3Seed = UrlParams.get('rock3');
+        this.rock3SeedId = (ReqRock3Seed && CANYON_SEED_PRESETS.some(P => P.id === ReqRock3Seed)) ? ReqRock3Seed : 'grand-canyon';
+        this.rock3View = null;
+        this.rock3Summary = null;
         this.outlinerFilter = 'all';  // 'all' | 'terrains' | 'splines' | 'masks'
         this.outlinerSearch = '';
 
@@ -579,6 +585,38 @@ class TerrainWorldStudioApp
             }
         }
 
+        // 5. Initialize Rock Studio 3.0 — 3D Landscape canyon with drivable paths, Tunnel Mesa bore,
+        //    RockFormation 2.0 QEF formations, player truck + animal herds.
+        //    Dynamically imported so a THREE.js/WebGL failure can never break the other workspaces.
+        const Rock3Canvas = document.getElementById('CanvasRock3');
+        if (Rock3Canvas)
+        {
+            import('./Engine/CanyonRockStudio3Viewport.js').then(({ CanyonRockStudio3Viewport }) =>
+            {
+                try
+                {
+                    this.rock3View = new CanyonRockStudio3Viewport(Rock3Canvas, {
+                        onSummary: Summary =>
+                        {
+                            this.rock3Summary = Summary;
+                            if (this.workspaceMode === 'rock3') { this.refreshChrome(); this.rebuildInspector(); }
+                        },
+                        onCameraMode: () => this._syncRock3ToolbarButtons()
+                    });
+                    if (this.rock3SeedId !== 'grand-canyon') this.rock3View.buildWorld(this.rock3SeedId);
+                    this._bindRock3Toolbar();
+                    this._syncRock3ToolbarButtons();
+                    this.rock3View.setActive(this.workspaceMode === 'rock3');
+                    if (this.workspaceMode === 'rock3') { this.refreshChrome(); this.rebuildInspector(); }
+                }
+                catch (Err)
+                {
+                    console.error('[RockStudio3] Viewport init failed, falling back gracefully:', Err);
+                    this.rock3View = null;
+                }
+            }).catch(Err => console.error('[RockStudio3] Module load failed (THREE.js vendor?), falling back gracefully:', Err));
+        }
+
         this._landformStageActionMode = 'preview'; // 'preview' (Generate Full) | 'stack' (+ Add Layer)
         this._mountStaticGlyphs();
         this._buildViewportToolRails();
@@ -711,6 +749,54 @@ class TerrainWorldStudioApp
 
         const TitleEl = document.getElementById('quick-lib-title');
         const CountEl = document.getElementById('quick-lib-count');
+
+        if (this.workspaceMode === 'rock3')
+        {
+            if (TitleEl) TitleEl.textContent = 'Canyon Paths, Tunnel & Rock Formations';
+            const Summary = this.rock3Summary;
+            const RouteCards = Summary?.routes || [];
+            if (CountEl) CountEl.textContent = String(RouteCards.length + (Summary?.tunnels?.length || 0));
+            if (!Summary)
+            {
+                List.appendChild(MakeEl('div', 'quick-add-card', [MakeEl('span', 'quick-add-copy', [MakeEl('strong', '', 'Building Grand Canyon…'), MakeEl('small', '', 'Evaluating landform SDF + path network')])]));
+                return;
+            }
+            for (const T of (Summary.tunnels || []))
+            {
+                const Btn = MakeEl('button', 'quick-add-card featured-spline');
+                Btn.type = 'button';
+                const Icon = MakeEl('span', 'quick-add-icon', ConstructGlyph('Mountain'));
+                const Copy = MakeEl('span', 'quick-add-copy', [MakeEl('strong', '', `◉ ${T.name}`), MakeEl('small', '', `${T.lengthM} m bore · floor ${T.floorY} m · ${T.rockAboveM} m of rock above`)]);
+                const Badge = MakeEl('span', 'preset-badge', 'TUNNEL');
+                Btn.append(Icon, Copy, Badge);
+                Btn.addEventListener('click', () => { this.rock3View?.focusRoute('tunnel'); });
+                List.appendChild(Btn);
+            }
+            for (const R of RouteCards)
+            {
+                const Btn = MakeEl('button', 'quick-add-card');
+                Btn.type = 'button';
+                const Icon = MakeEl('span', 'quick-add-icon', ConstructGlyph(R.kind === 'animal-trail' ? 'Spline' : 'Mountain'));
+                const Copy = MakeEl('span', 'quick-add-copy', [MakeEl('strong', '', R.name), MakeEl('small', '', `${R.lengthM} m · ${R.width} m wide · max grade ${R.maxGradePct}%`)]);
+                const Badge = MakeEl('span', 'preset-badge', R.kind.toUpperCase());
+                Btn.append(Icon, Copy, Badge);
+                Btn.addEventListener('click', () => this.rock3View?.focusRoute(R.id));
+                List.appendChild(Btn);
+            }
+            for (const Frm of (Summary.formations || []))
+            {
+                const Btn = MakeEl('button', 'quick-add-card');
+                Btn.type = 'button';
+                const Icon = MakeEl('span', 'quick-add-icon', ConstructGlyph('Boxes'));
+                const Copy = MakeEl('span', 'quick-add-copy', [MakeEl('strong', '', Frm.name), MakeEl('small', '', `RockFormation 2.0 QEF · ${(Frm.tris || 0).toLocaleString()} tris`)]);
+                const Badge = MakeEl('span', 'preset-badge', 'ROCK 2.0');
+                Btn.append(Icon, Copy, Badge);
+                const FocusRoute = Frm.id.includes('arch') ? 'floor' : Frm.id.includes('portal') ? 'tunnel' : Frm.id.includes('mesa') ? 'mesa-trail' : 'rim-north';
+                Btn.addEventListener('click', () => this.rock3View?.focusRoute(FocusRoute));
+                List.appendChild(Btn);
+            }
+            return;
+        }
 
         if (this.workspaceMode === 'rock2')
         {
@@ -940,6 +1026,27 @@ class TerrainWorldStudioApp
 
         const HeadingEl = document.getElementById('timeline-heading');
         const CounterEl = document.getElementById('stroke-counter');
+        if (this.workspaceMode === 'rock3')
+        {
+            if (HeadingEl) HeadingEl.textContent = 'CANYON SEEDS';
+            if (CounterEl) CounterEl.textContent = 'GRAND CANYON · TUNNEL MESA';
+            const ActiveSeed = this.rock3View?.seedPresetId || this.rock3SeedId;
+            for (const P of CANYON_SEED_PRESETS)
+            {
+                const Chip = MakeEl('button', 'history-chip' + (P.id === ActiveSeed ? ' current' : ''), P.name);
+                Chip.type = 'button';
+                Chip.title = `Rebuild the Rock Studio 3.0 canyon with seed ${P.seed} (canyons + mesa + butte landform tools)`;
+                Chip.addEventListener('click', () =>
+                {
+                    this.rock3SeedId = P.id;
+                    if (this.rock3View) this.rock3View.buildWorld(P.id);
+                    this._buildPresetStrip();
+                });
+                Strip.appendChild(Chip);
+            }
+            return;
+        }
+
         if (this.workspaceMode === 'rock2')
         {
             if (HeadingEl) HeadingEl.textContent = 'STARTER STACKS';
@@ -1127,7 +1234,7 @@ class TerrainWorldStudioApp
         const Sel = document.getElementById('scope-select');
         if (Sel) Sel.value = 'solo';
 
-        if (this.workspaceMode === '2d' || this.workspaceMode === 'fracture' || this.workspaceMode === 'rock2')
+        if (this.workspaceMode === '2d' || this.workspaceMode === 'fracture' || this.workspaceMode === 'rock2' || this.workspaceMode === 'rock3')
         {
             this.setWorkspaceMode('3d');
         }
@@ -1573,8 +1680,9 @@ class TerrainWorldStudioApp
         this.workspaceMode = Mode;
         document.body.classList.toggle('ws-fracture', Mode === 'fracture');
         document.body.classList.toggle('ws-rock2', Mode === 'rock2');
+        document.body.classList.toggle('ws-rock3', Mode === 'rock3');
         const Grid = document.getElementById('StageGrid');
-        Grid.classList.remove('mode-2d', 'mode-3d', 'mode-split', 'mode-fracture', 'mode-rock2');
+        Grid.classList.remove('mode-2d', 'mode-3d', 'mode-split', 'mode-fracture', 'mode-rock2', 'mode-rock3');
         Grid.classList.add(`mode-${Mode}`);
 
         for (const Btn of document.querySelectorAll('.top-nav .nav-button[data-ws]'))
@@ -1617,12 +1725,17 @@ class TerrainWorldStudioApp
             this.inspectorTab = 'rock2';
             this._syncInspectorTabButtons();
         }
+        else if (Mode === 'rock3')
+        {
+            this.inspectorTab = 'rock3';
+            this._syncInspectorTabButtons();
+        }
         else if (Mode === 'fracture')
         {
             this.inspectorTab = 'fracture';
             this._syncInspectorTabButtons();
         }
-        else if ((Prev === 'fracture' || Prev === 'rock2') && (this.inspectorTab === 'fracture' || this.inspectorTab === 'rock2'))
+        else if ((Prev === 'fracture' || Prev === 'rock2' || Prev === 'rock3') && (this.inspectorTab === 'fracture' || this.inspectorTab === 'rock2' || this.inspectorTab === 'rock3'))
         {
             this.inspectorTab = 'layers';
             this._syncInspectorTabButtons();
@@ -1630,6 +1743,8 @@ class TerrainWorldStudioApp
 
         this._buildQuickAddLibrary();
         this._buildPresetStrip();
+        this.rock3View?.setActive(Mode === 'rock3');
+        if (Mode === 'rock3') this.rock3View?.resize();
         if (this.map2D && this.view3D)
         {
             this.refreshChrome();
@@ -2132,6 +2247,13 @@ class TerrainWorldStudioApp
                 this.redo();
                 return;
             }
+            // Rock Studio 3.0 driving keys belong to the truck (viewport also listens):
+            // W/A/S/D drive, Space handbrake, R reset, F camera, C next animal, arrows steer.
+            if (this.workspaceMode === 'rock3' && (E.code === 'KeyW' || E.code === 'KeyA' || E.code === 'KeyS' || E.code === 'KeyD' || E.code === 'KeyR' || E.code === 'KeyF' || E.code === 'KeyC' || E.code === 'Space' || E.code.startsWith('Arrow')))
+            {
+                E.preventDefault();
+                return;
+            }
 
             const K = E.key.toLowerCase();
             if (E.key === '1') this.setWorkspaceMode('2d');
@@ -2139,6 +2261,7 @@ class TerrainWorldStudioApp
             else if (E.key === '3') this.setWorkspaceMode('split');
             else if (E.key === '4') this.setWorkspaceMode('fracture');
             else if (E.key === '5') this.setWorkspaceMode('rock2');
+            else if (E.key === '6') this.setWorkspaceMode('rock3');
             else if (E.key === 'Tab')
             {
                 E.preventDefault();
@@ -2376,7 +2499,7 @@ class TerrainWorldStudioApp
                         else Next.add(R.id);
                     }
                     else { Next.clear(); Next.add(R.id); }
-                    if (this.workspaceMode === 'fracture' || this.workspaceMode === 'rock2') this.setWorkspaceMode('split');
+                    if (this.workspaceMode === 'fracture' || this.workspaceMode === 'rock2' || this.workspaceMode === 'rock3') this.setWorkspaceMode('split');
                     this._setRegionSelection(R.id, Array.from(Next));
                 });
                 TabsEl.appendChild(Tab);
@@ -2387,6 +2510,13 @@ class TerrainWorldStudioApp
         if (this.workspaceMode === 'rock2')
         {
             this._buildRock2Outliner();
+            return;
+        }
+
+        // If Rock Studio 3.0 mode is active, populate Left Panel with the Canyon path network!
+        if (this.workspaceMode === 'rock3')
+        {
+            this._buildRock3Outliner();
             return;
         }
 
@@ -2662,6 +2792,258 @@ class TerrainWorldStudioApp
     /*======================================================================================================================================
                               RIGHT CONTEXTUAL INSPECTOR (KPI TRIO + 4 TABS MATCHING 3D CLAY STUDIO)
     ======================================================================================================================================*/
+    /*======================================================================================================================================
+                            ROCK STUDIO 3.0 — OUTLINER, INSPECTOR, TOOLBAR (3D LANDSCAPE + ROCK)
+    ======================================================================================================================================*/
+    _buildRock3Outliner()
+    {
+        const Summary = this.rock3Summary;
+        const LeftTitle = document.getElementById('left-panel-title');
+        if (LeftTitle) LeftTitle.textContent = 'Rock Studio 3.0';
+        const StatLbl1 = document.getElementById('stat-label-1');
+        const StatLbl2 = document.getElementById('stat-label-2');
+        if (StatLbl1) StatLbl1.textContent = 'Paths';
+        if (StatLbl2) StatLbl2.textContent = 'Animals';
+        const SearchInp = document.getElementById('scene-search');
+        if (SearchInp) SearchInp.placeholder = 'Search paths, tunnel, formations…';
+        const LeftFoot = document.getElementById('left-footer-label');
+        if (LeftFoot) LeftFoot.textContent = '3D Landscape SDF · Paths + Tunnel + Agents';
+        const StageTitle = document.getElementById('stage-bar-title');
+        if (StageTitle) StageTitle.textContent = 'Rock Studio 3.0';
+        const InspFootL = document.getElementById('inspector-foot-left');
+        const InspFootR = document.getElementById('inspector-foot-right');
+        if (InspFootL) InspFootL.textContent = 'Landform SDF Canyon · RockFormation 2.0 QEF';
+        if (InspFootR) InspFootR.textContent = 'Drive it: press Drive Truck';
+        const ObjName = document.getElementById('object-name');
+        if (ObjName) ObjName.value = 'Rock Studio 3.0 · Grand Canyon + Tunnel Mesa';
+        const ObjType = document.getElementById('object-type');
+        if (ObjType) ObjType.textContent = Summary ? `3D LANDSCAPE · ${Summary.routes.length} PATHS · ${Summary.tunnels.length} TUNNEL` : '3D LANDSCAPE · LOADING…';
+
+        document.getElementById('stat-terrains-on').textContent = String(Summary ? Summary.routes.length : 0);
+        document.getElementById('stat-layers-total').textContent = String(this.rock3View ? (this.rock3View.animals?.length || 0) : 0);
+        document.getElementById('outliner-subtitle').textContent = Summary
+            ? `${Summary.routes.length} Paths · ${Summary.tunnels[0]?.lengthM || 0} m Tunnel · ${Summary.formations.length} QEF Formations`
+            : 'Building canyon from landform tools…';
+
+        const Outliner = document.getElementById('OutlinerContent');
+        if (!Outliner) return;
+        Outliner.innerHTML = '';
+        const Q = (this.outlinerSearch || '').toLowerCase();
+        const Match = (Text) => !Q || Text.toLowerCase().includes(Q);
+
+        if (!Summary)
+        {
+            Outliner.appendChild(MakeEl('div', 'tree-group', [MakeEl('small', '', 'Evaluating Grand Canyon landform stack + grading path network…')]));
+            return;
+        }
+
+        const PathGroup = MakeEl('div', 'tree-group');
+        PathGroup.appendChild(MakeEl('div', 'tree-group-title', [
+            ConstructGlyph('Spline'),
+            MakeEl('span', '', 'Drivable Paths (Animals + Player)'),
+            MakeEl('span', 'group-count', String(Summary.routes.length))
+        ]));
+        for (const R of Summary.routes)
+        {
+            if (!Match(R.name + ' ' + R.kind)) continue;
+            const Card = MakeEl('button', 'fracture-preset-card');
+            Card.type = 'button';
+            Card.append(
+                MakeEl('div', 'fracture-preset-head', [MakeEl('strong', '', R.name), MakeEl('span', 'preset-badge', R.kind.toUpperCase())]),
+                MakeEl('small', '', `${R.lengthM} m · ${R.width} m wide · max grade ${R.maxGradePct}%`)
+            );
+            Card.addEventListener('click', () => this.rock3View?.focusRoute(R.id));
+            PathGroup.appendChild(Card);
+        }
+        Outliner.appendChild(PathGroup);
+
+        const TunnelGroup = MakeEl('div', 'tree-group');
+        TunnelGroup.appendChild(MakeEl('div', 'tree-group-title', [
+            ConstructGlyph('Mountain'),
+            MakeEl('span', '', 'Tunnels'),
+            MakeEl('span', 'group-count', String(Summary.tunnels.length))
+        ]));
+        for (const T of Summary.tunnels)
+        {
+            if (!Match(T.name)) continue;
+            const Card = MakeEl('button', 'fracture-preset-card');
+            Card.type = 'button';
+            Card.append(
+                MakeEl('div', 'fracture-preset-head', [MakeEl('strong', '', T.name), MakeEl('span', 'preset-badge', 'BORE')]),
+                MakeEl('small', '', `${T.lengthM} m · floor ${T.floorY} m · ${T.rockAboveM} m rock above · W(${T.portalWest.x},${T.portalWest.z}) → E(${T.portalEast.x},${T.portalEast.z})`)
+            );
+            Card.addEventListener('click', () => this.rock3View?.focusRoute('tunnel'));
+            TunnelGroup.appendChild(Card);
+        }
+        Outliner.appendChild(TunnelGroup);
+
+        const RockGroup = MakeEl('div', 'tree-group');
+        RockGroup.appendChild(MakeEl('div', 'tree-group-title', [
+            ConstructGlyph('Boxes'),
+            MakeEl('span', '', 'Rock Formations 2.0 (QEF)'),
+            MakeEl('span', 'group-count', String(Summary.formations.length))
+        ]));
+        for (const Frm of Summary.formations)
+        {
+            if (!Match(Frm.name)) continue;
+            const Card = MakeEl('button', 'fracture-preset-card');
+            Card.type = 'button';
+            Card.append(
+                MakeEl('div', 'fracture-preset-head', [MakeEl('strong', '', Frm.name), MakeEl('span', 'preset-badge', 'QEF')]),
+                MakeEl('small', '', `${Frm.stackId} · ${(Frm.tris || 0).toLocaleString()} tris`)
+            );
+            const FocusRoute = Frm.id.includes('arch') ? 'floor' : Frm.id.includes('portal') ? 'tunnel' : Frm.id.includes('mesa') ? 'mesa-trail' : 'rim-north';
+            Card.addEventListener('click', () => this.rock3View?.focusRoute(FocusRoute));
+            RockGroup.appendChild(Card);
+        }
+        Outliner.appendChild(RockGroup);
+    }
+
+    _buildRock3InspectorTab(Content)
+    {
+        const Summary = this.rock3Summary;
+        const View = this.rock3View;
+        const Preset = GetCanyonSeedPreset(this.rock3SeedId);
+        const Tunnel = Summary?.tunnels?.[0] || null;
+        const TotalPathM = Summary ? Summary.routes.reduce((A, R) => A + R.lengthM, 0) : 0;
+
+        const Trio = MakeEl('div', 'kpi-trio', [
+            MakeEl('div', 'kpi-card highlight', [
+                MakeEl('span', 'kpi-label', 'Canyon Relief'),
+                MakeEl('span', 'kpi-val', Summary ? `+${Summary.reliefM} m` : '—'),
+                MakeEl('span', 'kpi-sub', Summary ? `${(Summary.terrainTris / 1000).toFixed(0)}k mesh tris` : 'building…')
+            ]),
+            MakeEl('div', 'kpi-card', [
+                MakeEl('span', 'kpi-label', 'Tunnel Bore'),
+                MakeEl('span', 'kpi-val', Tunnel ? `${Tunnel.lengthM} m` : '—'),
+                MakeEl('span', 'kpi-sub', Tunnel ? `${Tunnel.rockAboveM} m rock above` : '—')
+            ]),
+            MakeEl('div', 'kpi-card', [
+                MakeEl('span', 'kpi-label', 'Path Network'),
+                MakeEl('span', 'kpi-val', Summary ? `${Summary.routes.length}` : '—'),
+                MakeEl('span', 'kpi-sub', Summary ? `${(TotalPathM / 1000).toFixed(1)} km engineered` : '—')
+            ])
+        ]);
+        Content.appendChild(Trio);
+
+        // Live agent readout (updated by the main loop telemetry tick)
+        const LiveVal = MakeEl('span', 'kpi-val', 'Parked at tunnel approach');
+        LiveVal.id = 'rock3-live-readout';
+        const LiveSub = MakeEl('span', 'kpi-sub', 'Press Drive Truck, then W A S D');
+        LiveSub.id = 'rock3-live-sub';
+        const Live = MakeEl('div', 'kpi-card highlight', [
+            MakeEl('span', 'kpi-label', 'Truck · Live'),
+            LiveVal, LiveSub
+        ]);
+        Content.appendChild(Live);
+
+        // Camera + agent switches
+        const Switches = MakeEl('div', 'property-switches');
+        const CamMode = View?.cameraMode || 'orbit';
+        const MakeTile = (Label, Glyph, IsOn, OnClick) => {
+            const B = MakeEl('button', 'property-switch' + (IsOn ? '' : ' is-off'));
+            B.type = 'button';
+            B.append(
+                MakeEl('span', 'switch-icon', ConstructGlyph(Glyph)),
+                MakeEl('span', 'switch-name', Label),
+                MakeEl('span', 'switch-state', IsOn ? 'ON' : 'OFF')
+            );
+            B.addEventListener('click', OnClick);
+            return B;
+        };
+        Switches.append(
+            MakeTile('Drive Truck', 'Compass', CamMode === 'drive', () => { View?.setCameraMode('drive'); this.rebuildInspector(); }),
+            MakeTile('Follow Animal', 'Spline', CamMode === 'animal', () => { View?.setCameraMode('animal'); this.rebuildInspector(); }),
+            MakeTile('Path Guides', 'Activity', View ? View.options.showPaths !== false : true, () => { View?.setOption('showPaths', !(View.options.showPaths)); this._syncRock3ToolbarButtons(); this.rebuildInspector(); }),
+            MakeTile('Tunnel Roof', 'Mountain', View ? View.options.showRoof !== false : true, () => { View?.setOption('showRoof', !(View.options.showRoof)); this._syncRock3ToolbarButtons(); this.rebuildInspector(); })
+        );
+        Content.appendChild(Switches);
+        const Switches2 = MakeEl('div', 'property-switches');
+        Switches2.append(
+            MakeTile('Animals Herds', 'Layers', View ? View.options.showAnimals !== false : true, () => { View?.setOption('showAnimals', !(View.options.showAnimals)); this._syncRock3ToolbarButtons(); this.rebuildInspector(); }),
+            MakeTile('Reset Truck', 'Reset', false, () => { View?.resetVehicle(); })
+        );
+        Content.appendChild(Switches2);
+
+        // Canyon world group (landform tools + seed)
+        const WorldGroup = MakePropertyGroup('Canyon World · 3D Landscape Tools', 'Planet', 'SDF', true);
+        WorldGroup.Body.appendChild(MakeSelectRow('Canyon Seed', CANYON_SEED_PRESETS.map(P => [P.name, P.id]), Preset.id, Id =>
+        {
+            this.rock3SeedId = Id;
+            if (this.rock3View) this.rock3View.buildWorld(Id);
+            this._buildPresetStrip();
+            this.refreshChrome();
+        }));
+        WorldGroup.Body.appendChild(MakeEl('small', '', 'Grand Canyon strata gorge (replace) + raised Tunnel Mesa caprock + stepped temple butte — all existing landform archetypes, evaluated by TerrainLayerStack.'));
+        Content.appendChild(WorldGroup.Group);
+
+        if (!Summary)
+        {
+            const LoadGroup = MakePropertyGroup('Rock Studio 3.0', 'Mountain', '…', true);
+            LoadGroup.Body.appendChild(MakeEl('small', '', View ? 'Grading paths + scanning tunnel portals…' : 'Loading THREE.js canyon viewport (dynamic import)…'));
+            Content.appendChild(LoadGroup.Group);
+            return;
+        }
+
+        // Paths group
+        const PathGroup = MakePropertyGroup('Paths — Animals & Player Drive', 'Spline', `${Summary.routes.length} ROUTES`, true);
+        for (const R of Summary.routes)
+        {
+            const Row = MakeEl('div', 'inspector-row');
+            Row.append(
+                MakeEl('span', '', `${R.name} · ${R.lengthM} m · ${R.width} m · grade ≤${R.maxGradePct}%`),
+                MakeEl('button', 'button burst-button', 'Focus')
+            );
+            Row.querySelector('button').addEventListener('click', () => this.rock3View?.focusRoute(R.id));
+            PathGroup.Body.appendChild(Row);
+        }
+        PathGroup.Body.appendChild(MakeEl('small', '', 'Benches are carved into the terrain mesh at engineered grade — the visible surface is the drivable surface for truck and herds.'));
+        Content.appendChild(PathGroup.Group);
+
+        // Tunnel group
+        const TunnelGroup = MakePropertyGroup('Tunnel Mesa Bore', 'Mountain', Tunnel ? `${Tunnel.lengthM} m` : '—', true);
+        if (Tunnel)
+        {
+            TunnelGroup.Body.appendChild(MakeEl('small', '', `Floor ${Tunnel.floorY} m · ${Tunnel.rockAboveM} m of mesa rock above the crown line. Portals W(${Tunnel.portalWest.x}, ${Tunnel.portalWest.z}) → E(${Tunnel.portalEast.x}, ${Tunnel.portalEast.z}). Multi-surface sampler: drive the bore floor under the mesa while goats cross the mesa-top trail overhead.`));
+            const Row = MakeEl('div', 'inspector-row');
+            Row.append(MakeEl('span', '', 'Camera: drive the bore'), MakeEl('button', 'button burst-button accent', 'Drive Tunnel'));
+            Row.querySelector('button').addEventListener('click', () => { View?.setCameraMode('drive'); this.rebuildInspector(); });
+            TunnelGroup.Body.appendChild(Row);
+        }
+        Content.appendChild(TunnelGroup.Group);
+
+        // Formations group
+        const FormGroup = MakePropertyGroup('Rock Formations · RockFormation 2.0 QEF', 'Boxes', `${Summary.formations.length} BAKED`, true);
+        if (!Summary.formations.length) FormGroup.Body.appendChild(MakeEl('small', '', 'Baking QEF dual-contour meshes from the Pure-SDF layer stacks…'));
+        for (const Frm of Summary.formations)
+            FormGroup.Body.appendChild(MakeEl('small', '', `${Frm.name} — ${Frm.stackId} · ${(Frm.tris || 0).toLocaleString()} tris`));
+        Content.appendChild(FormGroup.Group);
+    }
+
+    _bindRock3Toolbar()
+    {
+        const Bind = (Id, Fn) => document.getElementById(Id)?.addEventListener('click', Fn);
+        Bind('rock3-cam-orbit-btn', () => { this.rock3View?.setCameraMode('orbit'); this._syncRock3ToolbarButtons(); });
+        Bind('rock3-cam-drive-btn', () => { this.rock3View?.setCameraMode('drive'); this._syncRock3ToolbarButtons(); });
+        Bind('rock3-cam-animal-btn', () => { this.rock3View?.setCameraMode('animal'); this._syncRock3ToolbarButtons(); });
+        Bind('rock3-reset-vehicle-btn', () => this.rock3View?.resetVehicle());
+        Bind('rock3-paths-btn', () => { const V = this.rock3View; if (V) V.setOption('showPaths', !V.options.showPaths); this._syncRock3ToolbarButtons(); if (this.workspaceMode === 'rock3') this.rebuildInspector(); });
+        Bind('rock3-roof-btn', () => { const V = this.rock3View; if (V) V.setOption('showRoof', !V.options.showRoof); this._syncRock3ToolbarButtons(); if (this.workspaceMode === 'rock3') this.rebuildInspector(); });
+        Bind('rock3-animals-btn', () => { const V = this.rock3View; if (V) V.setOption('showAnimals', !V.options.showAnimals); this._syncRock3ToolbarButtons(); if (this.workspaceMode === 'rock3') this.rebuildInspector(); });
+    }
+
+    _syncRock3ToolbarButtons()
+    {
+        const V = this.rock3View;
+        const Toggle = (Id, On) => document.getElementById(Id)?.classList.toggle('active', !!On);
+        Toggle('rock3-cam-orbit-btn', !V || V.cameraMode === 'orbit');
+        Toggle('rock3-cam-drive-btn', !!V && V.cameraMode === 'drive');
+        Toggle('rock3-cam-animal-btn', !!V && V.cameraMode === 'animal');
+        Toggle('rock3-paths-btn', !V || V.options.showPaths !== false);
+        Toggle('rock3-roof-btn', !V || V.options.showRoof !== false);
+        Toggle('rock3-animals-btn', !V || V.options.showAnimals !== false);
+    }
+
     rebuildInspector()
     {
         const Content = document.getElementById('InspectorContent');
@@ -2671,6 +3053,12 @@ class TerrainWorldStudioApp
         if (this.workspaceMode === 'rock2' || this.inspectorTab === 'rock2')
         {
             this._buildRock2InspectorTab(Content);
+            return;
+        }
+
+        if (this.workspaceMode === 'rock3' || this.inspectorTab === 'rock3')
+        {
+            this._buildRock3InspectorTab(Content);
             return;
         }
 
@@ -9646,6 +10034,10 @@ class TerrainWorldStudioApp
             {
                 this.fractureView?.render();
             }
+            else if (this.workspaceMode === 'rock3')
+            {
+                this.rock3View?.render();
+            }
             else
             {
                 if (this.gpuSim.playing)
@@ -9698,6 +10090,16 @@ class TerrainWorldStudioApp
                             ? `QEF Triangles: ${S.triangles.toLocaleString()} · Vertices: ${S.vertices.toLocaleString()} · Pure-SDF Stack${SimSuffix}`
                             : `Pure-SDF Layer Stack · ${C?.compiledLayers?.length || 0} Layers · ${C?.primitives?.length || 0} Primitives${SimSuffix}`;
                     }
+                }
+                else if (this.workspaceMode === 'rock3')
+                {
+                    const R3 = this.rock3View?.summary();
+                    if (EnginePill) EnginePill.textContent = `ROCK STUDIO 3.0 · ${Fps} FPS`;
+                    if (StatMesh && R3?.vehicle) StatMesh.textContent = `Truck ${R3.vehicle.speedKmh} km/h · ${R3.vehicle.inTunnel ? 'Tunnel Mesa Bore' : (R3.vehicle.routeId || 'off-path')} · ${R3.animals} animals on paths`;
+                    const Readout = document.getElementById('rock3-live-readout');
+                    const ReadoutSub = document.getElementById('rock3-live-sub');
+                    if (Readout && R3?.vehicle) Readout.textContent = `${R3.vehicle.speedKmh} km/h · ${R3.vehicle.inTunnel ? 'IN TUNNEL' : (R3.vehicle.routeId || 'off-path')}`;
+                    if (ReadoutSub && R3?.vehicle) ReadoutSub.textContent = `Alt ${R3.vehicle.y} m · ${R3.cameraMode} camera · W A S D to drive`;
                 }
                 else if (this.workspaceMode === 'fracture')
                 {

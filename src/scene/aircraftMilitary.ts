@@ -216,11 +216,13 @@ export function buildFighterJet(mats: MaterialLibrary, variant: AircraftVariant,
     b.popMatrix();
   }
 
-  // Collapsed single-tire nose gear & dual bright round nose landing lights (matching F-22 photo!)
-  addLandingGear(b, v3(0, 0.66, 5.15), 0.78, 0.30, 0.18, 1, 'air_white', pal.tire, pal.dull, [0.58, 0, 0.14]);
-  for (const s of [-1, 1]) {
-    b.addCylinder('air_light_lens', 0.075, 0.075, 0.05, 8, s * 0.14, 0.58, 5.65);
-  }
+  // Collapsed single-tire C-fork nose gear with dual chrome taxi lamps & ribbed bay door (matching F-22 photo!)
+  addLandingGear(b, v3(0, 0.72, 5.15), 0.78, 0.30, 0.18, 1, 'air_white', pal.tire, 'air_alu_bare', [0.58, 0, 0.14], {
+    style: 'fighter',
+    taxiLights: true,
+    doorSide: -1,
+    doorMat: pal.skinA,
+  });
   b.addTube('air_exhaust_hot', [v3(0.45, 1.55, -8.5), v3(0.85, 0.45, -9.8)], 0.032, 4); // dangling hydraulic line
 
   root.add(b.build(`${root.name}_Mesh`, mats));
@@ -307,24 +309,48 @@ export function buildMilitaryCargo(mats: MaterialLibrary, variant: AircraftVaria
     interiorU: 0.888,
     floorY: 2.55,
     eyebrows: false,
+    cornerFrac: 0.20,
   });
 
-  // Lower tactical navigator chin observation windows + dorsal refueling probe (A400M!)
-  addWindowRow(b, ev, zones, 0.935, 0.958, 0.36, 1, 0.62, 0.34, pal.glass, false);
+  // Lower tactical rounded-rect navigator chin observation windows + dorsal refueling probe (A400M!)
+  addWindowRow(b, ev, zones, 0.935, 0.958, 0.36, 1, 0.62, 0.34, pal.glass, false, 0, {
+    shape: 'rounded-rect',
+    shades: false,
+    cornerRatio: 0.48,
+  });
   b.addTube('air_gunmetal', [v3(0.42, 4.92, 14.8), v3(0.56, 5.28, 17.8), v3(0.60, 5.34, 19.3)], 0.068, 7, true, true);
   b.addCylinder('air_alu_polished', 0.14, 0.08, 0.24, 10, 0.60, 5.34, 19.38);
 
   // Smoothly lofted bulging dorsal wing-box blister fairing + external crew/paratroop doors & portholes!
   addKarmanFairing(b, v3(0, 5.56, 1.8), 2.55, 1.55, 14.2, pal.skinA);
   for (const side of [-1, 1] as const) {
-    addCabinDoor(b, ev, zones, 0.805, 0.42, side, 0.98, 2.05, pal);
-    addCabinDoor(b, ev, zones, 0.295, 0.44, side, 1.05, 2.15, pal);
+    addCabinDoor(b, ev, zones, 0.805, 0.42, side, 0.98, 2.05, pal, { doorStyle: 'plug', cornerRatio: 0.40 });
+    addCabinDoor(b, ev, zones, 0.295, 0.44, side, 1.05, 2.15, pal, { doorStyle: 'plug', cornerRatio: 0.40 });
     // HUGE smoothly lofted bulging tandem-wheel main landing-gear cheek sponsons!
     addKarmanFairing(b, v3(side * 2.62, 1.56, 0.2), 1.05, 2.15, 13.6, pal.skinB);
+    // Iconic A400M soft-field tandem twin-wheel landing gear bogies peeking from under each cheek sponson!
+    for (const gz of [-1.85, 0.15, 2.15]) {
+      addLandingGear(b, v3(side * 2.62, 1.12, gz), 0.96, 0.56, 0.34, 2, 'air_alu_dull', pal.tire, 'air_alu_bare', [0.18, 0, -side * 0.06], {
+        style: 'main',
+        sideBraceDir: 0,
+        compact: true,
+      });
+    }
     // APU intake/exhaust grille on sponson flank
     b.addBox('air_scorch', 0.08, 0.48, 0.72, side * 3.55, 1.92, -3.4);
   }
-  addWindowRow(b, ev, zones, 0.34, 0.76, 0.54, 7, 0.34, 0.38, pal.glass, true);
+  // Twin-wheel collapsed A400M nose gear with steering rams & taxi lamps
+  addLandingGear(b, v3(0, 1.18, 13.9), 1.08, 0.48, 0.26, 2, 'air_alu_dull', pal.tire, 'air_alu_bare', [0.42, 0.08, 0.05], {
+    style: 'nose',
+    taxiLights: true,
+    doorSide: 1,
+    doorMat: pal.skinB,
+  });
+  addWindowRow(b, ev, zones, 0.34, 0.76, 0.54, 7, 0.36, 0.36, pal.glass, true, 0, {
+    shape: 'porthole',
+    shades: false,
+    cornerRatio: 0.96,
+  });
   addAirframeAvionics(b, ev, zones, pal, { pitotU: 0.908, vhfUs: [0.76, 0.32], beaconU: 0.82, apu: true });
 
   // Lowered hydraulic rear cargo ramp with tread ribs & twin chrome actuator rams!
@@ -397,15 +423,16 @@ export function buildMilitaryCargo(mats: MaterialLibrary, variant: AircraftVaria
       addTailFin(b, v3(nx, ey + 0.56, ez - 1.45), idx === 0 ? 0.42 : 0.32, 2.55, 2.25, -0.75, pal.skinB, pal.rib, { dorsalFillet: false, roundedTip: false });
       b.addTube('air_exhaust_hot', [v3(nx, ey + 0.72, ez - 1.6), v3(nx + side * 0.42, ey + 0.52, ez - 2.65)], 0.22, 8, true, true);
 
-      // Iconic A400M 8-blade swept scimitar propeller (one outer prop snapped/missing for crash drama!)
+      // Iconic A400M TP400 plump dark bullet spinner + 8 broad swept scimitar blades with nickel LE strip & twin yellow stripes!
       if (!(side === -1 && idx === 1)) {
-        addPropeller(b, v3(nx, ey + 0.06, ez + 2.52), 2.52, 8, pal.prop, pal.skinB, pal.propTip, {
-          spinnerLen: 0.98,
-          spinnerR: 0.44,
+        addPropeller(b, v3(nx, ey + 0.06, ez + 2.52), 2.58, 8, pal.prop, 'air_stealth_dark', pal.propTip, {
+          spinnerLen: 1.08,
+          spinnerR: 0.49,
           bentSeed: (side === 1 ? 51 : 61) + idx * 17 + damage.seed,
           yawOffset: 0.22 + idx * 0.45,
-          scimitar: true,
-          chordMul: 0.135,
+          bladeStyle: 'scimitar',
+          chordMul: 0.215,
+          maxBent: side === 1 && idx === 1 ? 1 : 0,
         });
       }
       if (side === 1) {

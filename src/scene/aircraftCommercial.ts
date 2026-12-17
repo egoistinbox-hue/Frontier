@@ -138,13 +138,14 @@ export function buildAirlinerJet(
     fractureAtUMin: split,
   });
 
-  // Sculpted deeply-recessed 6-pane windshield + eyebrow windows + full dark flight deck!
+  // Sculpted deeply-recessed rounded-corner 6-pane windshield + smooth pill eyebrow windows + full dark flight deck!
   addSculptedCockpit(fb, evFore, cockpitPanes, pal, {
     depth: 0.24,
     collarWidth: 0.08,
     interiorU: 0.875,
     floorY: 2.08,
     eyebrows: true,
+    cornerFrac: 0.24,
   });
 
   // Exposed geodesic 16-rib radar cone & slotted-array weather radar dish at nose (Ref 3!)
@@ -153,13 +154,13 @@ export function buildAirlinerJet(
     addExposedRadome(fb, v3(0, radSt.cy - 0.12, radSt.z - 0.06), radSt.rx * 0.98, radSt.ryBot * 0.84, 2.38, pal.rib, pal.dull, pal.skinA);
   }
 
-  // Forward passenger boarding door (L1/R1) + overwing emergency exits + dense oval windows + 3+3 seats!
+  // Fuselage-conforming curved rounded-rect boarding doors (L1/R1) + overwing exits + squircle windows!
   for (const side of [-1, 1] as const) {
-    addCabinDoor(fb, evFore, zones, 0.834, 0.54, side, 0.88, 1.82, pal);
+    addCabinDoor(fb, evFore, zones, 0.834, 0.54, side, 0.88, 1.82, pal, { doorStyle: 'plug', cornerRatio: 0.48 });
     if (!split) {
-      addCabinDoor(fb, evFore, zones, 0.495, 0.59, side, 0.56, 1.08, pal);
-      addCabinDoor(fb, evFore, zones, 0.468, 0.59, side, 0.56, 1.08, pal);
-      addCabinDoor(fb, evFore, zones, 0.228, 0.55, side, 0.82, 1.72, pal);
+      addCabinDoor(fb, evFore, zones, 0.495, 0.59, side, 0.56, 1.08, pal, { doorStyle: 'overwing', cornerRatio: 0.46 });
+      addCabinDoor(fb, evFore, zones, 0.468, 0.59, side, 0.56, 1.08, pal, { doorStyle: 'overwing', cornerRatio: 0.46 });
+      addCabinDoor(fb, evFore, zones, 0.228, 0.55, side, 0.82, 1.72, pal, { doorStyle: 'plug', cornerRatio: 0.48 });
     }
   }
   addWindowRow(fb, evFore, zones, split ? splitU + 0.04 : 0.255, 0.79, 0.59, split ? 10 : 24, 0.30, 0.40, pal.glass, true, 73 + damage.seed);
@@ -172,16 +173,21 @@ export function buildAirlinerJet(
     apu: !split,
   });
 
-  // Collapsed twin-tire nose landing gear with scissor links & open twin nose-gear doors!
-  addLandingGear(fb, v3(0, 0.62, 13.85), 1.02, 0.42, 0.22, 2, pal.polished, pal.tire, pal.dull, [0.46, 0.14, 0.08]);
+  // Collapsed twin-tire nose landing gear (grooved tires, forged torque link, steering rams & dual strut taxi lamps!) + ribbed doors!
+  addLandingGear(fb, v3(0, 0.86, 13.85), 1.08, 0.42, 0.22, 2, 'air_white', pal.tire, 'air_alu_bare', [0.46, 0.14, 0.08], {
+    style: 'nose',
+    taxiLights: true,
+  });
   for (const side of [-1, 1] as const) {
-    fb.pushTransform([side * 0.56, 0.28, 13.8], [0, 0, side * 0.42]);
-    fb.addBox(pal.belly, 0.06, 0.58, 1.45);
-    fb.addBox('air_alu_rib', 0.04, 0.48, 1.32, -side * 0.02, 0, 0);
+    fb.pushTransform([side * 0.62, 0.36, 13.8], [0, 0, side * 0.22]);
+    fb.addBox(pal.belly, 0.055, 0.62, 1.48);
+    fb.addBox('air_alu_rib', 0.036, 0.52, 1.34, -side * 0.02, 0, 0);
+    for (const rz of [-0.42, 0, 0.42]) {
+      fb.addBox('air_alu_dull', 0.05, 0.50, 0.04, -side * 0.03, 0, rz);
+    }
     fb.popMatrix();
+    fb.addTube('air_alu_polished', [v3(side * 0.22, 0.58, 13.6), v3(side * 0.52, 0.38, 13.6)], 0.018, 5, true, true);
   }
-  // Dual bright taxi/nose landing lights
-  for (const s of [-1, 1]) fb.addCylinder('air_light_lens', 0.08, 0.08, 0.05, 8, s * 0.14, 0.22, 14.35);
 
   const ab = new MeshBatcher();
   if (split) {
@@ -294,14 +300,25 @@ export function buildAirlinerJet(
     }
   }
 
-  // Main twin-tire landing gear bogie (collapsed or detached in jungle creek — Ref 6!)
+  // Main twin-tire landing gear bogie (collapsed or detached in jungle creek — Ref 6 & 737 NG ref!)
   if (detachGear) {
     const gb = new MeshBatcher();
-    addLandingGear(gb, v3(0, 1.85, 0), 1.65, 0.64, 0.36, 2, pal.polished, pal.tire, pal.dull, [0.35, 0.25, -0.22]);
+    addLandingGear(gb, v3(0, 1.85, 0), 1.65, 0.64, 0.36, 2, 'air_white', pal.tire, 'air_alu_bare', [0.35, 0.25, -0.22], {
+      style: 'main',
+      detached: true,
+      sideBraceDir: 1,
+      doorSide: -1,
+      doorMat: pal.belly,
+    });
     detachedGear = gb.build(`${group.name}_DetachedGear`, mats);
     group.add(detachedGear);
   } else {
-    addLandingGear(wingB, v3(2.85, 0.92, -0.85), 1.05, 0.56, 0.32, 2, pal.polished, pal.tire, pal.dull, [0.68, 0, -0.45]);
+    addLandingGear(wingB, v3(2.85, 1.05, -0.85), 1.12, 0.56, 0.32, 2, 'air_white', pal.tire, 'air_alu_bare', [0.68, 0, -0.45], {
+      style: 'main',
+      sideBraceDir: -1,
+      doorSide: 1,
+      doorMat: pal.belly,
+    });
   }
 
   // Sleek tall 737-800 vertical tailfin (FIXED OUTWARD WINDING!) with curved dorsal strake fillet & beacon!
@@ -434,20 +451,29 @@ export function buildTurboprop(mats: MaterialLibrary, variant: AircraftVariant, 
     radomeMat: pal.skinB,
   });
 
-  // Deeply-recessed 6-pane wraparound cockpit windshield + eyebrow windows + wipers (Ref 2!)
-  addSculptedCockpit(b, ev, tpPanes, pal, { depth: 0.20, collarWidth: 0.072, interiorU: 0.88, floorY: 1.55, eyebrows: true });
+  // Deeply-recessed rounded-corner 6-pane wraparound cockpit windshield + pill eyebrow windows + wipers (Ref 2!)
+  addSculptedCockpit(b, ev, tpPanes, pal, { depth: 0.20, collarWidth: 0.072, interiorU: 0.88, floorY: 1.55, eyebrows: true, cornerFrac: 0.24 });
 
-  // Open dark nose-gear well with twin hinged doors & dangling strut + twin pitot probes (Ref 2!)
+  // Open dark nose-gear well with twin ribbed hinged doors & collapsed twin-wheel nose bogie (Ref 2!)
   for (const side of [-1, 1] as const) {
-    b.pushTransform([side * 0.44, 0.34, 9.8], [0, 0, side * 0.35]);
-    b.addBox(pal.skinB, 0.05, 0.44, 1.15);
+    b.pushTransform([side * 0.46, 0.34, 9.8], [0, 0, side * 0.34]);
+    b.addBox(pal.skinB, 0.05, 0.46, 1.18);
+    for (const rz of [-0.34, 0, 0.34]) b.addBox('air_alu_dull', 0.045, 0.38, 0.036, -side * 0.025, 0, rz);
     b.popMatrix();
-    addCabinDoor(b, ev, zones, 0.81, 0.52, side, 0.78, 1.62, pal);
-    addCabinDoor(b, ev, zones, 0.25, 0.54, side, 0.76, 1.58, pal);
-    // Smooth lofted lower fuselage main-gear blister sponson (iconic ATR-72 detail!)
+    addCabinDoor(b, ev, zones, 0.81, 0.52, side, 0.78, 1.62, pal, { doorStyle: 'plug', cornerRatio: 0.48 });
+    addCabinDoor(b, ev, zones, 0.25, 0.54, side, 0.76, 1.58, pal, { doorStyle: 'plug', cornerRatio: 0.48 });
+    // Smooth lofted lower fuselage main-gear blister sponson + peeking collapsed twin-wheel main bogie!
     addKarmanFairing(b, v3(side * 1.38, 0.82, -0.25), 0.56, 1.05, 5.6, pal.skinB);
+    addLandingGear(b, v3(side * 1.55, 0.78, -0.15), 0.72, 0.38, 0.20, 2, 'air_white', pal.tire, 'air_alu_bare', [0.55, 0, -side * 0.32], {
+      style: 'main',
+      sideBraceDir: 0,
+    });
   }
-  b.addBox('interior_void', 0.68, 0.38, 1.15, 0, 0.30, 9.8);
+  b.addBox('interior_void', 0.68, 0.38, 1.15, 0, 0.34, 9.8);
+  addLandingGear(b, v3(0, 0.56, 9.85), 0.68, 0.26, 0.14, 2, 'air_white', pal.tire, 'air_alu_bare', [0.72, -0.10, 0.08], {
+    style: 'nose',
+    taxiLights: true,
+  });
   addDanglingCable(b, v3(0.1, 0.32, 10.1), v3(-0.22, -0.18, 9.6), 0.22, 0.022);
 
   // Crisp tight row of 16 beveled vertical oval passenger windows (Ref 2!) + seats + avionics
@@ -505,13 +531,16 @@ export function buildTurboprop(mats: MaterialLibrary, variant: AircraftVariant, 
     b.addBox('interior_void', 0.48, 0.30, 0.08, 0, 0, 0.72);
     b.popMatrix();
     b.addTube('air_exhaust_hot', [v3(ex + side * 0.66, 2.22, 1.55), v3(ex + side * 0.92, 2.08, 0.85)], 0.16, 10, true, true);
-    // Huge wide-chord 4-blade black Hamilton Standard paddle prop with yellow tips (Ref 2!)
+    // Huge wide straight-edged 4-blade black Hamilton Standard clipped-square paddle prop with white+yellow tips (Ref 2!)
     addPropeller(b, v3(ex, 2.42, 3.68), 2.06, 4, pal.prop, pal.polished, pal.propTip, {
-      spinnerLen: 0.72,
-      spinnerR: 0.34,
+      spinnerLen: 0.74,
+      spinnerR: 0.36,
       bentSeed: (side === 1 ? 81 : 92) + damage.seed,
       yawOffset: side === 1 ? 0.42 : 0.78,
-      chordMul: 0.165,
+      bladeStyle: 'paddle',
+      chordMul: 0.198,
+      stripeMat: 'air_white',
+      maxBent: side === 1 ? 1 : 0,
     });
   }
 

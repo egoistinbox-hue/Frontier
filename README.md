@@ -1,16 +1,16 @@
-# Frontier — AAA Procedural Shipwreck & Crashed Aircraft Engine (v5)
+# Frontier — AAA Procedural Shipwreck & Crashed Aircraft Engine (v6)
 
 Interactive **Three.js + React + TypeScript + Vite** 3D viewer and deterministic **Node CLI glTF 2.0 (`.glb`) exporter** featuring **26-vessel shipwreck graveyards** (Desert & Ocean) and **8 multi-era crashed aircraft** across **4 biome crash scenes** — built strictly as **procedural TypeScript geometry** (`MeshBatcher`, no external modeling files) with **100% pure flat solid-color PBR materials** (zero bitmap textures, zero `CanvasTexture`/`DataTexture`, zero AI-generated images).
 
 ## Highlights
 
-- **Zero Textures, Pure Flat PBR**: 179 named `MeshStandardMaterial` slots (`M_*`) — including 43 aerospace finishes (`air_alu_polished`, `air_mahogany`, `air_leather`, `air_copper`, `air_gunmetal`, `air_titanium`, `air_stealth_ram`, `air_cockpit_glass`, `air_deice_black`, `air_beacon_red`, etc.) — with tuned roughness, metalness, and `RoomEnvironment` PMREM IBL; verified `0` image textures in every exported `.glb`.
+- **Zero Textures, Pure Flat PBR**: 182 named `MeshStandardMaterial` slots (`M_*`) — including 46 aerospace finishes (`air_alu_polished`, `air_mahogany`, `air_leather`, `air_copper`, `air_gunmetal`, `air_titanium`, `air_stealth_ram`, `air_cockpit_glass`, `air_rubber_seal`, `air_window_shade`, `air_tire_groove`, `air_deice_black`, `air_beacon_red`, etc.) — with tuned roughness, metalness, and `RoomEnvironment` PMREM IBL; verified `0` image textures in every exported `.glb`.
 - **Seed-Driven Procedural Damage (`src/scene/damage.ts`)**: Deterministic SDF breaches (`--damage-seed`, `--severity`), ray-marched outward-curled 3D torn-steel petals, fracture splinters, exposed curved ring-frames/stringers, skeletal NACA airfoil wing ribs & twin spars, and pre-fractured `Breakable_DeckGap_*` shatterable groups.
 - **Raceable Wreck Loops (`src/scene/raceTrack.ts`)**: Drive straight through unobstructed hull/fuselage breach tunnels (`userData.tunnelPortal`) or smash through `Breakable_DeckGap_*` hatches/floors — exported to `exports/race_paths.json` with spline waypoints, portals, and trigger AABBs.
 - **12 Hero Ship Classes (26 vessels across Desert & Ocean)**:
   - **Old Fleet (6)**: Spanish Galleon, Caravel, Brigantine, Viking Longship, Chinese Junk, Roman Trireme — complete with exact catenary-solved rope sag, knots, and belaying-pin/ratline tying (`src/scene/rigging.ts`).
   - **Modern Fleet (6)**: Bulk Freighter, Oil Tanker, Naval Corvette, Attack Submarine, Polar Icebreaker, Ocean Liner (plus auxiliary trawler/tug).
-- **8 Crashed Aircraft Classes (4 Eras × 2) × 5 Biome Skins (v5 Hard-Surface Overhaul)**:
+- **8 Crashed Aircraft Classes (4 Eras × 2) × 5 Biome Skins (v6 Hard-Surface & Aerospace Detail)**:
   - Monotone cubic Hermite compound fuselages (clustered `u` sampling, pinch-free centerline seam normals), deeply recessed multi-pane cockpit windshields + eyebrows + wipers + flight-deck interiors, flush beveled oval windows & doors, Karman root/dorsal/sponson fairings, 20-seg NACA airfoil wings (LE slats/de-icer boots, flap-track canoes, sharklets, scalloped WW1 linen ribs), lofted twisted-NACA paddle & 8-blade scimitar propellers, finned radial stars, and 24-blade CFM56 turbofans (~23k–50k tris each).
   - **WW1**: `biplane` (5.7 m Sopwith Camel — spun-aluminum cowl, mahogany cheeks, twin corrugated Vickers guns, 9-cyl rotary, 8-bolt hub prop), `ww1-bomber` (12.2 m Gotha G.IV/HP O/400 — Scarff rings, Lewis guns, streamlined nacelles with copper radiators, box-kite twin tail).
   - **WW2**: `ww2-fighter` (9.8 m P-51D Mustang — blown teardrop bubble canopy, Merlin exhaust stacks, ventral Meredith radiator scoop, D-Day invasion stripes, 6 .50-cal muzzles, drop tank), `ww2-transport` (19.7 m C-47/DC-3 — plump rounded nose, stepped 6-pane brow, astrodome, chin ADF, 14-cyl finned Twin Wasp radials, 3-blade paddle props).

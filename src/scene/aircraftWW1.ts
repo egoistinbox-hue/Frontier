@@ -87,13 +87,14 @@ export function buildBiplane(mats: MaterialLibrary, variant: AircraftVariant, da
     addRoundel(b, v3(side * 0.34, 0.84, -0.78), [0, side * 0.12, -side * Math.PI * 0.5], 0.25);
   }
 
-  // Thick varnished mahogany laminated 2-blade paddle propeller with exposed 8-bolt steel boss hub!
+  // Thick asymmetric laminated mahogany 2-blade WW1 propeller with carved hub boss, 8-bolt flange & copper sheathing!
   addPropeller(b, v3(0, 0.84, 2.98), 1.32, 2, 'air_mahogany', 'air_alu_polished', 'air_copper', {
     spinnerR: 0.15,
     bentSeed: 19 + damage.seed,
     yawOffset: 0.55,
-    exposedHub: true,
-    chordMul: 0.155,
+    bladeStyle: 'ww1',
+    chordMul: 0.188,
+    maxBent: 1,
   });
 
   // Iconic twin synchronized black Vickers .303 machine guns atop the forward "camel" cowl hump!
@@ -215,15 +216,25 @@ export function buildBiplane(mats: MaterialLibrary, variant: AircraftVariant, da
   b.addTube('air_mahogany', [v3(0, 0.74, -2.55), v3(0, 0.16, -2.88)], 0.024, 5); // ash tail skid
 
   // Iconic WW1 V-strut cross-axle undercarriage with conical doped-linen wheel discs (one crumpled!)
-  b.addTube('air_gunmetal', [v3(-0.78, 0.14, 1.78), v3(0.76, 0.02, 1.74)], 0.024, 6); // spreader axle
+  b.addTube('air_gunmetal', [v3(-0.78, 0.14, 1.78), v3(0.76, 0.02, 1.74)], 0.024, 8); // twin-bar spreader axle
+  b.addTube('air_alu_dull', [v3(-0.70, 0.16, 1.84), v3(0.68, 0.04, 1.80)], 0.014, 6); // faired spreader tie-bar
+  // Crossed diagonal tension bracing wires across the WW1 V-strut undercarriage!
+  addDanglingCable(b, v3(0.44, 0.56, 2.08), v3(-0.66, 0.14, 1.78), 0.02, 0.008);
+  addDanglingCable(b, v3(-0.44, 0.56, 2.08), v3(0.66, 0.02, 1.74), 0.02, 0.008);
   for (const side of [-1, 1] as const) {
     const wy = side === 1 ? 0.02 : 0.14;
-    b.addTube('air_mahogany', [v3(side * 0.44, 0.56, 2.08), v3(side * 0.68, wy, 1.76)], 0.024, 5);
-    b.addTube('air_mahogany', [v3(side * 0.44, 0.56, 1.28), v3(side * 0.68, wy, 1.76)], 0.024, 5);
+    b.addTube('air_mahogany', [v3(side * 0.44, 0.56, 2.08), v3(side * 0.66, wy, 1.76)], 0.024, 6);
+    b.addTube('air_mahogany', [v3(side * 0.44, 0.56, 1.28), v3(side * 0.66, wy, 1.76)], 0.024, 6);
+    // Steel fuselage & V-apex socket ferrules + wrapped rubber bungee-cord shock absorber drum!
+    b.addCylinder('air_gunmetal', 0.032, 0.032, 0.06, 6, side * 0.44, 0.54, 2.06);
+    b.addCylinder('air_gunmetal', 0.032, 0.032, 0.06, 6, side * 0.44, 0.54, 1.30);
+    b.addSphere('air_rubber_seal', 0.056, 10, 8, side * 0.65, wy, 1.76);
     b.pushTransform([side * 0.74, wy, 1.76], [0, 0, Math.PI * 0.5]);
-    b.addLathe(pal.tire, [[0.24, -0.055], [0.32, -0.035], [0.32, 0.035], [0.24, 0.055]], 18, false, false);
-    b.addCylinder('air_olive', 0.25, 0.25, 0.05, 16); // smooth conical linen wheel cover!
-    b.addCylinder('air_gunmetal', 0.05, 0.05, 0.08, 8);
+    // Plump 22-seg rounded pneumatic tire + authentic convex conical doped-linen wheel disc cover!
+    b.addLathe(pal.tire, [[0.23, -0.052], [0.27, -0.062], [0.31, -0.048], [0.33, -0.018], [0.33, 0.018], [0.31, 0.048], [0.27, 0.062], [0.23, 0.052]], 22, false, false);
+    b.addLathe('air_olive', [[0.03, -0.072], [0.16, -0.052], [0.24, -0.032], [0.24, 0.032], [0.16, 0.052], [0.03, 0.072]], 20, true, true);
+    b.addCylinder('air_alu_polished', 0.048, 0.048, 0.14, 10);
+    b.addCylinder('air_gunmetal', 0.026, 0.026, 0.16, 6);
     b.popMatrix();
   }
 
@@ -354,22 +365,27 @@ export function buildWW1Bomber(mats: MaterialLibrary, variant: AircraftVariant, 
         b.addTube('air_mahogany', [v3(ex + dx, 1.12, 1.95 + dz), v3(ex + dx, 3.56, 2.05 + dz)], 0.042, 5);
       }
     }
-    // 2-blade wide laminated mahogany paddle propeller with bolted 8-bolt hub!
+    // 2-blade wide asymmetric laminated mahogany WW1 propeller with carved boss, 8-bolt hub & copper sheathing!
     addPropeller(b, v3(ex, 2.26, 3.96), 1.68, 2, 'air_mahogany', 'air_alu_polished', 'air_copper', {
       spinnerR: 0.18,
       bentSeed: (side === 1 ? 77 : 88) + damage.seed,
       yawOffset: side === 1 ? 0.38 : 1.12,
-      exposedHub: true,
-      chordMul: 0.145,
+      bladeStyle: 'ww1',
+      chordMul: 0.182,
+      maxBent: side === -1 ? 1 : 0,
     });
-    // Twin-wheel undercarriage directly beneath each nacelle
-    b.addTube('air_gunmetal', [v3(ex - 0.52, 0.08, 2.15), v3(ex + 0.52, 0.08, 2.15)], 0.036, 6);
+    // Twin-wheel undercarriage directly beneath each nacelle (with conical linen wheel discs, bungee drums & cross-wires!)
+    b.addTube('air_gunmetal', [v3(ex - 0.56, 0.08, 2.15), v3(ex + 0.56, 0.08, 2.15)], 0.036, 8);
+    addDanglingCable(b, v3(ex + 0.28, 1.10, 2.65), v3(ex - 0.42, 0.08, 2.15), 0.03, 0.010);
+    addDanglingCable(b, v3(ex - 0.28, 1.10, 2.65), v3(ex + 0.42, 0.08, 2.15), 0.03, 0.010);
     for (const wx of [-0.46, 0.46]) {
-      b.addTube('air_mahogany', [v3(ex + wx * 0.6, 1.10, 2.65), v3(ex + wx, 0.08, 2.15)], 0.036, 5);
-      b.addTube('air_mahogany', [v3(ex + wx * 0.6, 1.10, 1.55), v3(ex + wx, 0.08, 2.15)], 0.036, 5);
+      b.addTube('air_mahogany', [v3(ex + wx * 0.6, 1.10, 2.65), v3(ex + wx, 0.08, 2.15)], 0.036, 6);
+      b.addTube('air_mahogany', [v3(ex + wx * 0.6, 1.10, 1.55), v3(ex + wx, 0.08, 2.15)], 0.036, 6);
+      b.addSphere('air_rubber_seal', 0.072, 10, 8, ex + wx * 0.86, 0.08, 2.15);
       b.pushTransform([ex + wx, 0.08, 2.15], [0, 0, Math.PI * 0.5]);
-      b.addLathe(pal.tire, [[0.32, -0.075], [0.44, -0.048], [0.44, 0.048], [0.32, 0.075]], 18, false, false);
-      b.addCylinder('air_olive', 0.33, 0.33, 0.06, 14);
+      b.addLathe(pal.tire, [[0.31, -0.072], [0.37, -0.086], [0.42, -0.066], [0.45, -0.024], [0.45, 0.024], [0.42, 0.066], [0.37, 0.086], [0.31, 0.072]], 22, false, false);
+      b.addLathe('air_olive', [[0.04, -0.095], [0.20, -0.068], [0.32, -0.042], [0.32, 0.042], [0.20, 0.068], [0.04, 0.095]], 20, true, true);
+      b.addCylinder('air_alu_polished', 0.065, 0.065, 0.19, 10);
       b.popMatrix();
     }
 

@@ -2,7 +2,7 @@
 
 All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Military) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
 
-## Exported Files (28 GLBs · 93.92 MB)
+## Exported Files (28 GLBs · 104.22 MB)
 
 | File | Size | Triangles | Flat Materials |
 | :--- | ---: | ---: | ---: |
@@ -22,18 +22,18 @@ All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Mi
 | `old_longship_desert.glb` | 0.86 MB | 21,809 | 21 |
 | `old_junk_desert.glb` | 1.27 MB | 37,887 | 22 |
 | `old_trireme_desert.glb` | 0.77 MB | 20,588 | 19 |
-| `plane_desert_scene.glb` | 5.75 MB | 244,250 | 50 |
-| `plane_jungle_scene.glb` | 4.56 MB | 189,713 | 51 |
-| `plane_arctic_scene.glb` | 4.00 MB | 171,781 | 47 |
-| `plane_city_scene.glb` | 4.92 MB | 159,563 | 48 |
-| `aircraft_ww1_biplane_desert.glb` | 0.52 MB | 23,074 | 19 |
-| `aircraft_ww1_bomber_jungle.glb` | 0.59 MB | 26,827 | 22 |
-| `aircraft_ww2_fighter_desert.glb` | 0.55 MB | 25,146 | 22 |
-| `aircraft_ww2_c47_desert.glb` | 0.98 MB | 38,944 | 25 |
-| `aircraft_airliner_jet_desert.glb` | 1.38 MB | 50,206 | 26 |
-| `aircraft_turboprop_desert.glb` | 0.90 MB | 35,042 | 26 |
-| `aircraft_stealth_jet_city.glb` | 0.50 MB | 23,014 | 20 |
-| `aircraft_military_cargo_arctic.glb` | 1.12 MB | 47,965 | 24 |
+| `plane_desert_scene.glb` | 7.83 MB | 321,715 | 53 |
+| `plane_jungle_scene.glb` | 5.77 MB | 234,262 | 54 |
+| `plane_arctic_scene.glb` | 6.33 MB | 263,215 | 51 |
+| `plane_city_scene.glb` | 6.36 MB | 211,996 | 52 |
+| `aircraft_ww1_biplane_desert.glb` | 0.56 MB | 24,898 | 20 |
+| `aircraft_ww1_bomber_jungle.glb` | 0.66 MB | 30,299 | 23 |
+| `aircraft_ww2_fighter_desert.glb` | 0.70 MB | 31,436 | 27 |
+| `aircraft_ww2_c47_desert.glb` | 1.38 MB | 54,210 | 28 |
+| `aircraft_airliner_jet_desert.glb` | 2.03 MB | 71,331 | 30 |
+| `aircraft_turboprop_desert.glb` | 1.67 MB | 64,346 | 32 |
+| `aircraft_stealth_jet_city.glb` | 0.59 MB | 26,670 | 24 |
+| `aircraft_military_cargo_arctic.glb` | 2.19 MB | 91,173 | 29 |
 
 ## Race Paths, Drive-Through Tunnels & Breakable Deck Gaps
 
@@ -53,7 +53,7 @@ All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Mi
 - **Godot 4**: Drop directly into `res://`. Native glTF 2.0 Y-up meter import with named flat `StandardMaterial3D` slots.
 - **Blender 4+**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Bake Material IDs directly from the distinct `M_*` flat PBR slots.
 
-## Flat PBR Material Slots (179)
+## Flat PBR Material Slots (182)
 
 | Material Name | Base Color (sRGB) | Roughness | Metalness | Category |
 | :--- | :---: | ---: | ---: | :--- |
@@ -200,8 +200,11 @@ All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Mi
 | `M_Air_CockpitLeather` | `#4a2b18` | 0.74 | 0.00 | aircraft |
 | `M_Air_CopperRadiator` | `#9e6b3b` | 0.36 | 0.82 | aircraft |
 | `M_Air_Gunmetal` | `#26292d` | 0.40 | 0.78 | aircraft |
-| `M_Air_CockpitGlass` | `#0c141c` | 0.08 | 0.78 | aircraft |
+| `M_Air_CockpitGlass` | `#0b141c` | 0.22 | 0.22 | aircraft |
 | `M_Air_CockpitDash` | `#181a1d` | 0.90 | 0.14 | aircraft |
+| `M_Air_RubberGasket` | `#1b1d20` | 0.88 | 0.04 | aircraft |
+| `M_Air_CabinWindowShade` | `#c4bfb3` | 0.84 | 0.02 | aircraft |
+| `M_Air_TireTreadGroove` | `#101214` | 0.98 | 0.02 | aircraft |
 | `M_Air_CabinInsulation` | `#a8935c` | 0.92 | 0.00 | aircraft |
 | `M_Air_TitaniumNozzle` | `#696763` | 0.34 | 0.82 | aircraft |
 | `M_Air_StealthRAMEdge` | `#7e868d` | 0.50 | 0.28 | aircraft |

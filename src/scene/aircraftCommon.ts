@@ -745,7 +745,7 @@ export function cockpitHoleFromPanes(panes: readonly CockpitPaneSpec[]): Cockpit
         const eu = c[0] - a[0], ev = c[1] - a[1];
         const len = Math.hypot(eu, ev) || 1;
         const cross = ((u - a[0]) * ev - (v - a[1]) * eu) / len;
-        if (cross > 0.005) {
+        if (cross > 0.004) {
           inside = false;
           break;
         }
@@ -755,6 +755,41 @@ export function cockpitHoleFromPanes(panes: readonly CockpitPaneSpec[]): Cockpit
     return false;
   };
   return { u0, u1, v0, v1: v1 > 0.94 ? 1.02 : v1, contains };
+}
+
+/** Generates a smooth C1-continuous rounded-corner 3D polygon from 4 quad corners using quadratic fillet arcs. */
+function roundQuadCorners3D(
+  pts: readonly [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3],
+  cornerFrac = 0.22,
+  arcSegs = 4
+): THREE.Vector3[][] {
+  const corners: THREE.Vector3[][] = [];
+  for (let k = 0; k < 4; k++) {
+    const prev = pts[(k + 3) % 4];
+    const cur = pts[k];
+    const next = pts[(k + 1) % 4];
+    const dPrev = new THREE.Vector3().subVectors(prev, cur);
+    const dNext = new THREE.Vector3().subVectors(next, cur);
+    const lPrev = dPrev.length();
+    const lNext = dNext.length();
+    const rad = cornerFrac * Math.min(lPrev, lNext);
+    const pIn = cur.clone().addScaledVector(dPrev, rad / Math.max(1e-5, lPrev));
+    const pOut = cur.clone().addScaledVector(dNext, rad / Math.max(1e-5, lNext));
+    const arc: THREE.Vector3[] = [];
+    for (let s = 0; s <= arcSegs; s++) {
+      const t = s / arcSegs;
+      const it = 1 - t;
+      arc.push(
+        v3(
+          it * it * pIn.x + 2 * it * t * cur.x + t * t * pOut.x,
+          it * it * pIn.y + 2 * it * t * cur.y + t * t * pOut.y,
+          it * it * pIn.z + 2 * it * t * cur.z + t * t * pOut.z
+        )
+      );
+    }
+    corners.push(arc);
+  }
+  return corners;
 }
 
 export function addSculptedCockpit(
@@ -770,6 +805,8 @@ export function addSculptedCockpit(
     interiorU?: number;
     floorY?: number;
     eyebrows?: boolean;
+    /** Fractional corner fillet radius for each pane's inner glass aperture (default 0.22). */
+    cornerFrac?: number;
   } = {}
 ): void {
   const {
@@ -780,6 +817,7 @@ export function addSculptedCockpit(
     interiorU = panes[0].bl[0] - 0.025,
     floorY = ev.sampleStation(panes[0].bl[0]).cy - ev.sampleStation(panes[0].bl[0]).ryBot * 0.25,
     eyebrows = false,
+    cornerFrac = 0.22,
   } = opts;
 
   const toV3 = (u: number, v: number, side: 1 | -1, push: number): THREE.Vector3 => {
@@ -788,6 +826,11 @@ export function addSculptedCockpit(
     return v3(p.x + n.x * push, p.y + n.y * push, p.z + n.z * push);
   };
 
+  const addTriOut = (mat: MaterialKey, a: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, refN: THREE.Vector3) => {
+    const triN = new THREE.Vector3().subVectors(c, a).cross(new THREE.Vector3().subVectors(d, a));
+    if (triN.dot(refN) >= 0) b.addFlatTri(mat, a, c, d);
+    else b.addFlatTri(mat, a, d, c);
+  };
   const addQuadOut = (mat: MaterialKey, a: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, e: THREE.Vector3, refN: THREE.Vector3) => {
     const triN = new THREE.Vector3().subVectors(c, a).cross(new THREE.Vector3().subVectors(d, a));
     if (triN.dot(refN) >= 0) b.addFlatQuad(mat, a, c, d, e);
@@ -795,17 +838,20 @@ export function addSculptedCockpit(
   };
 
   for (const side of [-1, 1] as const) {
-    // Smooth dark interior backing cavity strip directly behind the whole windshield band (strictly inside fuselage!)
+    let prevSillEnd: THREE.Vector3 | null = null;
+    let prevBrowEnd: THREE.Vector3 | null = null;
+
     for (let pi = 0; pi < panes.length; pi++) {
       const pn = panes[pi];
-      const o0 = toV3(pn.bl[0], pn.bl[1], side, 0.028);
-      const o1 = toV3(pn.br[0], pn.br[1], side, 0.028);
-      const o2 = toV3(pn.tr[0], pn.tr[1], side, 0.028);
-      const o3 = toV3(pn.tl[0], pn.tl[1], side, 0.028);
+      const o0 = toV3(pn.bl[0], pn.bl[1], side, 0.032);
+      const o1 = toV3(pn.br[0], pn.br[1], side, 0.032);
+      const o2 = toV3(pn.tr[0], pn.tr[1], side, 0.032);
+      const o3 = toV3(pn.tl[0], pn.tl[1], side, 0.032);
+      const outerCorners: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3] = [o0, o1, o2, o3];
 
       const center = o0.clone().add(o1).add(o2).add(o3).multiplyScalar(0.25);
-      // Uniform slim aluminum pillar inset (so glass panes stay large, bold & iconic, NEVER buried!)
-      const insetFrac = 0.085;
+      // Slim machined structural pillar inset so panes stay wide, bold & crisp
+      const insetFrac = 0.088;
       const shrink = (pt: THREE.Vector3, frac: number) => pt.clone().lerp(center, frac);
       const f0 = shrink(o0, insetFrac);
       const f1 = shrink(o1, insetFrac);
@@ -819,36 +865,52 @@ export function addSculptedCockpit(
         .add(ev.evalNormal(pn.tl[0], pn.tl[1], side))
         .normalize();
 
-      // Deeply recessed inner glass plane corners (clamped cleanly so glass never crosses opposite side!)
-      const effDepth = Math.min(depth, 0.14);
-      const g0 = f0.clone().addScaledVector(avgN, -effDepth);
-      const g1 = f1.clone().addScaledVector(avgN, -effDepth);
-      const g2 = f2.clone().addScaledVector(avgN, -effDepth);
-      const g3 = f3.clone().addScaledVector(avgN, -effDepth);
+      // Smooth 20-point rounded-corner inner glass aperture (real pressurized cockpit fillet corners!)
+      const arcSegs = 4;
+      const roundedCorners = roundQuadCorners3D([f0, f1, f2, f3], cornerFrac, arcSegs);
+      const rLoop: THREE.Vector3[] = [];
+      for (const arc of roundedCorners) rLoop.push(...arc);
+      const effDepth = Math.min(depth, 0.13);
+      const gLoop = rLoop.map((pt) => pt.clone().addScaledVector(avgN, -effDepth));
+      const gCenter = center.clone().addScaledVector(avgN, -effDepth);
 
-      const outerLoop = [o0, o1, o2, o3];
-      const rimLoop = [f0, f1, f2, f3];
-      const glassLoop = [g0, g1, g2, g3];
-
-      // 4 crisp painted structural bezel bars + 4 deep dark beveled recess jamb walls + chrome inner trim bead!
-      // NEVER expand across neighboring panes — adjacent panes share exact o1==next.o0, o2==next.o3!
+      // Machined painted surround gussets fanning seamlessly from sharp shared outer pillar nodes to smooth rounded glass corners!
       for (let k = 0; k < 4; k++) {
         const kn = (k + 1) % 4;
-        addQuadOut(frameMat, outerLoop[k], outerLoop[kn], rimLoop[kn], rimLoop[k], avgN);
-        const edgeMid = rimLoop[k].clone().add(rimLoop[kn]).multiplyScalar(0.5);
-        const inward = center.clone().sub(edgeMid).normalize();
-        addQuadOut(k === 0 ? 'air_cockpit_dash' : 'air_alu_dark', rimLoop[k], rimLoop[kn], glassLoop[kn], glassLoop[k], inward);
-        b.addTube(pal.polished, [rimLoop[k], rimLoop[kn]], Math.max(0.010, collarWidth * 0.14), 4, false, false);
-        b.addTube(frameMat, [outerLoop[k], outerLoop[kn]], Math.max(0.022, collarWidth * 0.34), 4, false, false);
+        const ok = outerCorners[k];
+        const okn = outerCorners[kn];
+        const arc = roundedCorners[k];
+        const nextArc = roundedCorners[kn];
+        for (let s = 0; s < arcSegs; s++) {
+          addTriOut(frameMat, ok, arc[s], arc[s + 1], avgN);
+        }
+        addQuadOut(frameMat, ok, okn, nextArc[0], arc[arcSegs], avgN);
+        // Smooth rounded structural pillar spine beam along shared outer boundary
+        b.addTube(frameMat, [ok, okn], Math.max(0.022, collarWidth * 0.34), 6, false, false);
       }
 
-      // Perimeter apron skirt computed strictly outward perpendicular to each outer edge (seals the +0.005 cell pad, zero bleed!)
-      const addApron = (uvA: [number, number], uvB: [number, number], ptA: THREE.Vector3, ptB: THREE.Vector3, du: number, dv: number) => {
-        const qA = toV3(clamp(uvA[0] + du, 0.02, 0.996), clamp(uvA[1] + dv, 0.02, 1.0), side, 0.012);
-        const qB = toV3(clamp(uvB[0] + du, 0.02, 0.996), clamp(uvB[1] + dv, 0.02, 1.0), side, 0.012);
-        addQuadOut(frameMat, qA, qB, ptB, ptA, avgN);
-      };
-      const padEdge = (uvA: [number, number], uvB: [number, number], ptA: THREE.Vector3, ptB: THREE.Vector3, dist: number) => {
+      // Smooth 20-segment deeply recessed beveled jamb walls + continuous rubber gasket + chrome retainer bead!
+      const nR = rLoop.length;
+      for (let m = 0; m < nR; m++) {
+        const mn = (m + 1) % nR;
+        const edgeMid = rLoop[m].clone().add(rLoop[mn]).multiplyScalar(0.5);
+        const inward = center.clone().sub(edgeMid).normalize();
+        const isSill = m < arcSegs + 1 || m >= nR - 1;
+        addQuadOut(isSill ? 'air_cockpit_dash' : 'air_alu_dark', rLoop[m], rLoop[mn], gLoop[mn], gLoop[m], inward);
+      }
+      const closedRim = [...rLoop, rLoop[0].clone()];
+      const closedSeal = closedRim.map((pt) => pt.clone().addScaledVector(avgN, -0.012));
+      b.addTube(pal.polished, closedRim, Math.max(0.010, collarWidth * 0.13), 5, false, false);
+      b.addTube('air_rubber_seal', closedSeal, Math.max(0.011, collarWidth * 0.14), 4, false, false);
+
+      // Miter-sealed continuous outer perimeter apron skirt (ZERO V-notch gaps between slanted panes!)
+      const padEdge = (
+        uvA: [number, number],
+        uvB: [number, number],
+        ptA: THREE.Vector3,
+        ptB: THREE.Vector3,
+        dist: number
+      ): [THREE.Vector3, THREE.Vector3] => {
         const cu = (pn.bl[0] + pn.br[0] + pn.tr[0] + pn.tl[0]) * 0.25;
         const cv = (pn.bl[1] + pn.br[1] + pn.tr[1] + pn.tl[1]) * 0.25;
         const eu = uvB[0] - uvA[0];
@@ -862,39 +924,65 @@ export function addSculptedCockpit(
           nu = -nu;
           nv = -nv;
         }
-        addApron(uvA, uvB, ptA, ptB, nu * dist * 0.55, nv * dist);
+        const du = nu * dist * 0.64;
+        const dv = nv * dist;
+        const qA = toV3(clamp(uvA[0] + du, 0.02, 0.996), uvA[1] > 0.95 ? 1.0 : clamp(uvA[1] + dv, 0.02, 1.0), side, 0.012);
+        const qB = toV3(clamp(uvB[0] + du, 0.02, 0.996), uvB[1] > 0.95 ? 1.0 : clamp(uvB[1] + dv, 0.02, 1.0), side, 0.012);
+        addQuadOut(frameMat, qA, qB, ptB, ptA, avgN);
+        return [qA, qB];
       };
-      padEdge(pn.bl, pn.br, o0, o1, 0.036); // lower sill skirt
-      padEdge(pn.tl, pn.tr, o3, o2, 0.038); // upper brow skirt
-      if (pi === panes.length - 1) padEdge(pn.br, pn.tr, o1, o2, 0.034); // rear aft pillar skirt
+      const [sillA, sillB] = padEdge(pn.bl, pn.br, o0, o1, 0.048);
+      const [browA, browB] = padEdge(pn.tl, pn.tr, o3, o2, 0.050);
+      if (prevSillEnd) addTriOut(frameMat, prevSillEnd, sillA, o0, avgN);
+      if (prevBrowEnd) addTriOut(frameMat, prevBrowEnd, browA, o3, avgN);
+      prevSillEnd = sillB;
+      prevBrowEnd = browB;
+      if (pi === panes.length - 1) {
+        const [rearA, rearB] = padEdge(pn.br, pn.tr, o1, o2, 0.044);
+        addTriOut(frameMat, sillB, rearA, o1, avgN);
+        addTriOut(frameMat, rearB, browB, o2, avgN);
+      }
 
-      // Glossy slanted deeply-recessed dark glass pane (with opaque dark interior shadow backing behind it!)
+      // Glossy slanted deeply-recessed rounded dark glass pane (20-tri smooth fan; jagged corner shard if shattered!)
       const isBroken = side > 0 ? pn.brokenPort : pn.brokenStbd;
-      if (!isBroken) {
-        addQuadOut(glassMat, g0, g1, g2, g3, avgN);
-      } else {
-        addQuadOut('interior_void', g0, g1, g2, g3, avgN);
-        const mid01 = g0.clone().lerp(g1, 0.34);
-        const mid03 = g0.clone().lerp(g3, 0.48);
-        b.addFlatTri(glassMat, g0, mid01, mid03);
+      const paneMat = isBroken ? 'interior_void' : glassMat;
+      for (let m = 0; m < nR; m++) {
+        addTriOut(paneMat, gCenter, gLoop[m], gLoop[(m + 1) % nR], avgN);
+      }
+      if (isBroken) {
+        const s0 = gLoop[2].clone().addScaledVector(avgN, 0.008);
+        const s1 = gLoop[2].clone().lerp(gLoop[7], 0.58).addScaledVector(avgN, 0.008);
+        const s2 = gLoop[2].clone().lerp(gLoop[nR - 3], 0.56).addScaledVector(avgN, 0.008);
+        addTriOut(glassMat, s0, s1, s2, avgN);
       }
 
-      // Articulated black windshield wiper arm & blade resting flush along lower glass sill
+      // Articulated black windshield wiper arm & blade resting flush along lower rounded glass sill
       if (pn.wiper) {
-        const pivot = f0.clone().lerp(f1, 0.14).addScaledVector(avgN, -effDepth * 0.35);
-        const elbow = f0.clone().lerp(f1, 0.62).addScaledVector(f3.clone().sub(f0), 0.16).addScaledVector(avgN, -effDepth * 0.62);
-        const blade = f0.clone().lerp(f1, 0.90).addScaledVector(f3.clone().sub(f0), 0.22).addScaledVector(avgN, -effDepth * 0.68);
-        b.addTube('air_gunmetal', [pivot, elbow, blade], 0.015, 4, true, true);
+        const pivot = f0.clone().lerp(f1, 0.16).addScaledVector(avgN, -effDepth * 0.30);
+        const elbow = f0.clone().lerp(f1, 0.60).addScaledVector(f3.clone().sub(f0), 0.15).addScaledVector(avgN, -effDepth * 0.60);
+        const blade = f0.clone().lerp(f1, 0.88).addScaledVector(f3.clone().sub(f0), 0.21).addScaledVector(avgN, -effDepth * 0.66);
+        b.addCylinder('air_gunmetal', 0.022, 0.026, 0.04, 6, pivot.x, pivot.y, pivot.z);
+        b.addTube('air_gunmetal', [pivot, elbow, blade], 0.014, 5, true, true);
       }
 
-      // Optional iconic 737/ATR eyebrow window right above pane 1, hugging the upper windshield brow tightly!
+      // Optional iconic 737/ATR smoothly-rounded pill-shaped eyebrow window hugging the upper brow (Ref 3!)
       if (eyebrows && pi === 1) {
-        const eb0 = toV3(lerp(pn.tl[0], pn.tr[0], 0.14) - 0.004, clamp(lerp(pn.tl[1], pn.tr[1], 0.14) + 0.030, 0, 0.95), side, 0.026);
-        const eb1 = toV3(lerp(pn.tl[0], pn.tr[0], 0.86) - 0.004, clamp(lerp(pn.tl[1], pn.tr[1], 0.86) + 0.030, 0, 0.95), side, 0.026);
+        const eb0 = toV3(lerp(pn.tl[0], pn.tr[0], 0.14) - 0.004, clamp(lerp(pn.tl[1], pn.tr[1], 0.14) + 0.028, 0, 0.95), side, 0.026);
+        const eb1 = toV3(lerp(pn.tl[0], pn.tr[0], 0.86) - 0.004, clamp(lerp(pn.tl[1], pn.tr[1], 0.86) + 0.028, 0, 0.95), side, 0.026);
         const eb2 = toV3(lerp(pn.tl[0], pn.tr[0], 0.82) - 0.010, clamp(lerp(pn.tl[1], pn.tr[1], 0.82) + 0.068, 0, 0.96), side, 0.026);
         const eb3 = toV3(lerp(pn.tl[0], pn.tr[0], 0.18) - 0.010, clamp(lerp(pn.tl[1], pn.tr[1], 0.18) + 0.068, 0, 0.96), side, 0.026);
-        b.addTube(pal.polished, [eb0, eb1, eb2, eb3, eb0], 0.013, 4, false, false);
-        addQuadOut(glassMat, eb0, eb1, eb2, eb3, avgN);
+        const ebArcs = roundQuadCorners3D([eb0, eb1, eb2, eb3], 0.36, 4);
+        const ebLoop: THREE.Vector3[] = [];
+        for (const arc of ebArcs) ebLoop.push(...arc);
+        const ebCenter = eb0.clone().add(eb1).add(eb2).add(eb3).multiplyScalar(0.25);
+        const ebInner = ebLoop.map((pt) => pt.clone().lerp(ebCenter, 0.14).addScaledVector(avgN, -0.018));
+        const ebIC = ebCenter.clone().addScaledVector(avgN, -0.018);
+        for (let m = 0; m < ebLoop.length; m++) {
+          const mn = (m + 1) % ebLoop.length;
+          addQuadOut('air_rubber_seal', ebLoop[m], ebLoop[mn], ebInner[mn], ebInner[m], avgN);
+          addTriOut(glassMat, ebIC, ebInner[m], ebInner[mn], avgN);
+        }
+        b.addTube(pal.polished, [...ebLoop, ebLoop[0].clone()], 0.012, 5, false, false);
       }
     }
   }
@@ -1380,6 +1468,13 @@ export function addKarmanFairing(
  * 4. PROPELLERS (LOFTED TWISTED NACA PADDLE/SCIMITAR), RADIALS & TURBOFANS
  * ============================================================================ */
 
+export type PropellerBladeStyle = 'paddle' | 'scimitar' | 'hydromatic' | 'cuffed' | 'ww1';
+
+/** Reference-accurate twisted multi-blade propeller facing +Z (hub at `hubPos`, blades radially in XY).
+ *  Supports 5 distinct era planforms: Hamilton Standard hydromatic (C-47), rubber-cuffed paddle (P-51D),
+ *  broad clipped-square turboprop paddle (ATR-72), swept 8-blade scimitar with nickel LE erosion strip (A400M),
+ *  and asymmetric laminated mahogany WW1 blade with copper sheathing (Sopwith Camel / Gotha G.IV).
+ */
 export function addPropeller(
   b: MeshBatcher,
   hubPos: THREE.Vector3,
@@ -1396,8 +1491,16 @@ export function addPropeller(
     scimitar?: boolean;
     /** WW1 exposed 8-bolt steel propeller hub boss instead of spinner cone. */
     exposedHub?: boolean;
-    /** Wide paddle-chord ratio (default 0.145). */
+    /** Wide paddle-chord ratio (defaults per bladeStyle). */
     chordMul?: number;
+    /** Exact historical blade planform & hub silhouette. */
+    bladeStyle?: PropellerBladeStyle;
+    /** Rubber root cuff / de-icer boot material. */
+    cuffMat?: MaterialKey;
+    /** Optional inner tip warning stripe material (e.g. 'air_white' on ATR-72). */
+    stripeMat?: MaterialKey;
+    /** Maximum number of lower blades gently curled aft from belly strike (default 1 when bentSeed > 0). */
+    maxBent?: number;
   } = {}
 ): void {
   const {
@@ -1407,88 +1510,247 @@ export function addPropeller(
     yawOffset = 0.32,
     scimitar = false,
     exposedHub = false,
-    chordMul = 0.145,
+    chordMul: chordOverride,
+    bladeStyle = exposedHub ? 'ww1' : scimitar ? 'scimitar' : 'paddle',
+    cuffMat = 'air_deice_black',
+    stripeMat,
+    maxBent = bentSeed > 0 ? 1 : 0,
   } = opts;
+
+  const isWood = bladeStyle === 'ww1';
+  const isHydromatic = bladeStyle === 'hydromatic';
+  const isScimitar = bladeStyle === 'scimitar';
+  const isCuffed = bladeStyle === 'cuffed';
+  const defaultChord = isScimitar ? 0.215 : isCuffed ? 0.195 : isHydromatic ? 0.184 : isWood ? 0.188 : 0.196;
+  const chordMul = chordOverride ?? defaultChord;
+  const sm = (e0: number, e1: number, x: number) => {
+    const k = clamp((x - e0) / Math.max(1e-5, e1 - e0), 0, 1);
+    return k * k * (3 - 2 * k);
+  };
+
   const rng = createRng(bentSeed + 911);
   b.pushTransform([hubPos.x, hubPos.y, hubPos.z], [0, 0, yawOffset]);
 
-  if (exposedHub) {
-    // Classic WW1 Sopwith Camel bolted steel hub flange (8 bolts!)
-    b.pushTransform([0, 0, 0.04], [Math.PI * 0.5, 0, 0]);
-    b.addCylinder('air_alu_polished', spinnerR * 0.78, spinnerR * 0.84, 0.12, 16);
-    b.addCylinder('air_gunmetal', spinnerR * 0.36, spinnerR * 0.36, 0.15, 10);
+  // --- 1. Era-accurate hub / spinner assembly ---
+  if (isWood) {
+    // Classic WW1 carved laminated mahogany hub boss + 8-bolt polished steel front flange plate + center locknut
+    b.pushTransform([0, 0, -0.02], [Math.PI * 0.5, 0, 0]);
+    b.addCylinder(bladeMat, spinnerR * 0.96, spinnerR * 1.06, Math.max(0.14, spinnerLen * 0.42), 16);
+    b.addCylinder('air_alu_polished', spinnerR * 0.86, spinnerR * 0.88, 0.055, 16, 0, Math.max(0.08, spinnerLen * 0.24), 0);
+    b.addCylinder('air_gunmetal', spinnerR * 0.34, spinnerR * 0.40, 0.10, 6, 0, Math.max(0.11, spinnerLen * 0.30), 0);
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2;
-      b.addCylinder('air_gunmetal', spinnerR * 0.08, spinnerR * 0.08, 0.14, 5, Math.cos(a) * spinnerR * 0.58, 0.01, Math.sin(a) * spinnerR * 0.58);
+      b.addCylinder('air_gunmetal', spinnerR * 0.075, spinnerR * 0.075, 0.075, 6, Math.cos(a) * spinnerR * 0.64, Math.max(0.09, spinnerLen * 0.25), Math.sin(a) * spinnerR * 0.64);
+    }
+    b.popMatrix();
+  } else if (isHydromatic) {
+    // Authentic C-47/DC-3 Hamilton Standard Hydromatic exposed 3-way spider barrel + domed pitch-control nose cap!
+    b.pushTransform([0, 0, -spinnerLen * 0.16], [Math.PI * 0.5, 0, 0]);
+    b.addCylinder('air_gunmetal', spinnerR * 0.84, spinnerR * 0.92, spinnerLen * 0.72, 18);
+    b.addCylinder('air_alu_bare', spinnerR * 0.96, spinnerR * 0.96, spinnerLen * 0.12, 18, 0, -spinnerLen * 0.28, 0);
+    const domeR = spinnerR * 0.58;
+    const domeLen = spinnerLen * 1.08;
+    const dProf: Array<[number, number]> = [[domeR * 1.08, spinnerLen * 0.14]];
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10;
+      const r = domeR * Math.pow(Math.max(0.002, Math.cos(t * Math.PI * 0.495)), 0.70);
+      dProf.push([r, spinnerLen * 0.18 + t * domeLen]);
+    }
+    b.addLathe('air_alu_polished', dProf, 20, true, false);
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2;
+      b.addCylinder('air_gunmetal', spinnerR * 0.05, spinnerR * 0.05, 0.05, 6, Math.cos(a) * spinnerR * 0.66, spinnerLen * 0.16, Math.sin(a) * spinnerR * 0.66);
     }
     b.popMatrix();
   } else {
-    // Smooth 20-seg parabolic nose spinner cone pointing +Z with backing plate ring
-    b.pushTransform([0, 0, -spinnerLen * 0.25], [Math.PI * 0.5, 0, 0]);
-    b.addLathe(
-      spinnerMat,
-      [
-        [spinnerR * 0.94, 0],
-        [spinnerR * 1.02, spinnerLen * 0.18],
-        [spinnerR * 0.92, spinnerLen * 0.44],
-        [spinnerR * 0.68, spinnerLen * 0.70],
-        [spinnerR * 0.34, spinnerLen * 0.90],
-        [0.01, spinnerLen],
-      ],
-      20,
-      true,
-      false
-    );
-    b.addCylinder('air_alu_seam', spinnerR * 1.03, spinnerR * 1.03, 0.025, 20, 0, spinnerLen * 0.06, 0);
+    // Plump 24-seg aerodynamic blunted-ogive bullet-egg spinner (matches A400M TP400 / ATR-72 / P-51D — NEVER a pointy cone!)
+    const noseExp = isScimitar ? 0.44 : isCuffed ? 0.54 : 0.58;
+    const prof: Array<[number, number]> = [[spinnerR * 0.96, -spinnerLen * 0.08]];
+    for (let i = 0; i <= 12; i++) {
+      const t = i / 12;
+      const r = spinnerR * Math.pow(Math.max(0.002, Math.cos(t * Math.PI * 0.498)), noseExp);
+      prof.push([r, t * spinnerLen]);
+    }
+    b.pushTransform([0, 0, -spinnerLen * 0.24], [Math.PI * 0.5, 0, 0]);
+    b.addLathe(spinnerMat, prof, 24, true, false);
+    b.addCylinder('air_alu_dark', spinnerR * 1.03, spinnerR * 1.03, Math.max(0.03, spinnerLen * 0.09), 24, 0, -spinnerLen * 0.04, 0);
+    b.pushTransform([0, spinnerLen * 0.06, 0], [0, 0, 0]);
+    b.addTorus('air_alu_seam', spinnerR * 0.995, Math.max(0.009, spinnerR * 0.022), 24, 5);
+    b.popMatrix();
     b.popMatrix();
   }
 
-  // True lofted twisted NACA-airfoil paddle / scimitar blades!
+  // Pick at most `maxBent` lowest blades for realistic gentle aft belly-strike curl
+  const bentIndices = new Set<number>();
+  if (bentSeed > 0 && maxBent > 0) {
+    const order = Array.from({ length: blades }, (_, i) => {
+      const a = (i / blades) * Math.PI * 2 + yawOffset;
+      return { i, down: -Math.sin(a) + (rng() - 0.5) * 0.3 };
+    }).sort((p, q) => q.down - p.down);
+    for (let k = 0; k < Math.min(maxBent, order.length); k++) {
+      // Only bend blades actually pointing downward toward the ground (never horizontal blades!)
+      if (order[k].down > 0.35) bentIndices.add(order[k].i);
+    }
+  }
+
+  const evalPlanform = (t: number): { chordF: number; thickF: number; sweepF: number; circ: number; camber: number; pitch: number } => {
+    const clipTip = (s: number, power: number) =>
+      s > 0.87 ? Math.pow(Math.max(0.025, 1 - Math.pow((s - 0.87) / 0.13, power)), 0.56) : 1.0;
+    if (isScimitar) {
+      // A400M TP400 8-blade scimitar: flares wide right out of spinner, sweeps gently forward then cleanly aft to rounded-square tip!
+      const rootFlare = 0.70 + 0.30 * sm(0.0, 0.22, t);
+      const midTaper = 1.0 - 0.26 * Math.pow(clamp((t - 0.36) / 0.64, 0, 1), 1.35);
+      const chordF = rootFlare * midTaper * clipTip(t, 2.3);
+      const thickF = lerp(0.28, 0.075, Math.pow(t, 0.58));
+      const sweepF = 0.048 * Math.sin(clamp(t / 0.42, 0, 1) * Math.PI) - 0.165 * Math.pow(clamp((t - 0.28) / 0.72, 0, 1), 1.62);
+      return { chordF, thickF, sweepF, circ: 1 - sm(0.0, 0.10, t), camber: 0.028, pitch: lerp(0.86, 0.40, t) };
+    }
+    if (isHydromatic) {
+      // C-47/DC-3 Hamilton Standard: cylindrical aluminum shank -> broad flat paddle -> full rounded elliptical thumb-tip!
+      const body = 0.30 + 0.70 * sm(0.06, 0.30, t);
+      const taper = 1.0 - 0.20 * Math.pow(clamp((t - 0.52) / 0.48, 0, 1), 1.55);
+      const tip = t > 0.82 ? Math.pow(Math.max(0.025, 1 - Math.pow((t - 0.82) / 0.18, 2.15)), 0.52) : 1.0;
+      const thickF = lerp(0.92, 0.085, Math.pow(sm(0.04, 0.48, t), 0.72));
+      return { chordF: body * taper * tip, thickF, sweepF: 0, circ: 1 - sm(0.08, 0.24, t), camber: 0.022, pitch: lerp(0.80, 0.32, t) };
+    }
+    if (isCuffed) {
+      // P-51D Hamilton Standard cuffed 4-blade paddle: chunky molded root cuff -> ultra-broad full paddle -> rounded tip!
+      const cuffBoost = 1.0 + 0.18 * (1 - sm(0.18, 0.30, t));
+      const body = (0.78 + 0.22 * sm(0.0, 0.20, t)) * cuffBoost;
+      const taper = 1.0 - 0.15 * Math.pow(clamp((t - 0.56) / 0.44, 0, 1), 1.65);
+      const tip = t > 0.84 ? Math.pow(Math.max(0.025, 1 - Math.pow((t - 0.84) / 0.16, 2.25)), 0.52) : 1.0;
+      return { chordF: body * taper * tip, thickF: lerp(0.42, 0.085, Math.pow(t, 0.62)), sweepF: 0, circ: 1 - sm(0.0, 0.12, t), camber: 0.022, pitch: lerp(0.82, 0.32, t) };
+    }
+    if (isWood) {
+      // WW1 Sopwith Camel / Gotha G.IV: asymmetric curved teardrop-paddle (straight LE, sweeping convex TE belly, rounded thumb-tip!)
+      const body = 0.42 + 0.58 * Math.sin(Math.pow(clamp(t, 0, 1), 0.62) * Math.PI * 0.88 + 0.12);
+      const tip = t > 0.82 ? Math.pow(Math.max(0.025, 1 - Math.pow((t - 0.82) / 0.18, 2.1)), 0.52) : 1.0;
+      return { chordF: body * tip, thickF: lerp(0.58, 0.095, Math.pow(t, 0.56)), sweepF: -0.055 * Math.sin(t * Math.PI), circ: 1 - sm(0.0, 0.16, t), camber: 0.026, pitch: lerp(0.60, 0.24, t) };
+    }
+    // ATR-72 / Regional turboprop: wide straight-edged broad paddle with clipped rounded-square tip (Ref 2!)
+    const rootFlare = 0.58 + 0.42 * sm(0.04, 0.24, t);
+    const body = rootFlare * (1.0 - 0.08 * clamp((t - 0.55) / 0.45, 0, 1));
+    return { chordF: body * clipTip(t, 3.1), thickF: lerp(0.44, 0.082, Math.pow(t, 0.58)), sweepF: -0.018 * Math.pow(t, 2.2), circ: 1 - sm(0.0, 0.14, t), camber: 0.024, pitch: lerp(0.82, 0.34, t) };
+  };
+
+  // --- 2. Lofted twisted airfoil blades ---
+  const segs = isScimitar ? 10 : 12;
+  const maxChord = radius * chordMul;
+  const rootR = isHydromatic ? spinnerR * 0.56 : isWood ? spinnerR * 0.60 : isScimitar ? spinnerR * 0.70 : spinnerR * 0.78;
+  const zHub = isHydromatic ? -spinnerLen * 0.10 : isWood ? -0.02 : 0;
+
   for (let i = 0; i < blades; i++) {
     const a = (i / blades) * Math.PI * 2;
-    const isBent = bentSeed > 0 && rng() < 0.52;
-    const bendDir = isBent ? (rng() < 0.5 ? -1 : 1) * lerp(0.16, 0.38, rng()) : 0;
-    const lenMul = isBent && rng() < 0.22 ? lerp(0.62, 0.84, rng()) : 1.0;
+    const isBent = bentIndices.has(i);
+    const bendAmt = isBent ? -lerp(0.18, 0.34, rng()) * radius : 0; // curl cleanly aft (-Z)
+    const bendStart = isBent ? lerp(0.50, 0.70, rng()) : 1.2;
     b.pushTransform([0, 0, 0], [0, 0, a]);
 
-    // Cylindrical steel blade-root retention cuff collar
-    b.addCylinder('air_gunmetal', spinnerR * 0.24, spinnerR * 0.29, radius * 0.14, 8, 0, spinnerR * 0.82, 0);
+    // Blade-root clamp collar / retention socket / spinner cutout gasket
+    if (isHydromatic) {
+      // Exposed Hamilton Standard 3-way spider socket + chunky machined ribbed steel clamp collar + bolted pitch gear!
+      b.addCylinder('air_gunmetal', maxChord * 0.24, maxChord * 0.29, rootR * 0.62, 12, 0, rootR * 0.66, zHub);
+      b.addCylinder('air_alu_bare', maxChord * 0.28, maxChord * 0.26, radius * 0.048, 12, 0, rootR * 0.98, zHub);
+      b.addCylinder('air_gunmetal', maxChord * 0.30, maxChord * 0.30, radius * 0.022, 12, 0, rootR * 0.94, zHub);
+      b.addCylinder('air_alu_polished', maxChord * 0.21, maxChord * 0.23, radius * 0.056, 10, 0, rootR * 1.14, zHub);
+    } else if (isScimitar) {
+      // Recessed dark rubber/alu blade-root cutout gasket bezel right on the plump A400M spinner!
+      b.addCylinder('air_rubber_seal', maxChord * 0.34, maxChord * 0.39, radius * 0.036, 12, 0, rootR * 1.04, 0);
+      b.addCylinder('air_alu_dark', maxChord * 0.30, maxChord * 0.33, radius * 0.050, 12, 0, rootR * 1.10, 0);
+    } else if (!isWood) {
+      b.addCylinder(cuffMat, maxChord * (isCuffed ? 0.42 : 0.34), maxChord * (isCuffed ? 0.48 : 0.38), radius * (isCuffed ? 0.065 : 0.046), 12, 0, rootR * 1.06, 0);
+    }
 
-    const buildBladeSpan = (mat: MaterialKey, t0: number, t1: number, steps: number) => {
+    const buildBladeSpan = (mat: MaterialKey, t0: number, t1: number, steps: number, inflate = 1.0) => {
       const rings: Vec3[][] = [];
       for (let s = 0; s <= steps; s++) {
         const t = lerp(t0, t1, s / steps);
-        const r = lerp(spinnerR * 0.72, radius * lenMul, t);
-        // Wide authentic Hamilton Standard paddle planform (rounded tip!)
-        const chordEnv = Math.sin(Math.pow(clamp(t, 0.04, 0.999), 0.58) * Math.PI * 0.94);
-        const chord = radius * chordMul * Math.max(0.28, chordEnv);
-        const thick = lerp(0.26, 0.09, t);
-        const pitch = lerp(0.76, 0.24, t); // 43 deg at root -> 14 deg at tip!
-        const sweepX = scimitar ? -Math.pow(t, 2.2) * radius * 0.18 + Math.sin(t * Math.PI) * radius * 0.04 : 0;
-        const curlZ = t > 0.48 ? Math.pow(t - 0.48, 2) * radius * bendDir * 2.1 : 0;
-        const prof = nacaAirfoilRing(chord, thick, 0.02, 10);
+        const r = lerp(rootR, radius, t);
+        const { chordF, thickF, sweepF, circ, camber, pitch } = evalPlanform(t);
+        const chord = Math.max(0.014, maxChord * chordF * inflate);
+        const sweepX = sweepF * radius;
+        const curlZ = isBent && t > bendStart ? Math.pow((t - bendStart) / Math.max(0.12, 1 - bendStart), 1.65) * bendAmt : 0;
+        // Arc-length-preserving radial shortening so a bent lower blade curls cleanly off the ground instead of clipping the plinth!
+        const rEff = r - Math.abs(curlZ) * 0.44;
+        const prof = nacaAirfoilRing(chord, thickF, camber, segs);
         const cp = Math.cos(pitch);
         const sp = Math.sin(pitch);
-        // Reverse order for upward +Y loft -> outward normals!
+        const circR = chord * 0.44;
+        // nacaAirfoilRing spans [-0.75*c, +0.25*c] (center -0.25*c) via z = -0.25*c - 0.5*c*cos(beta) -> exact center & phase lock!
         const pts: Vec3[] = [];
         for (let k = prof.length - 1; k >= 0; k--) {
-          const [pz, py] = prof[k];
+          const [az, ay] = prof[k];
+          const angK = (k / prof.length) * Math.PI * 2;
+          const pz = lerp(az, -0.25 * chord - Math.cos(angK) * circR, circ);
+          const py = lerp(ay, Math.sin(angK) * circR, circ);
           pts.push({
             x: sweepX + pz * cp - py * sp,
-            y: r,
-            z: curlZ + pz * sp + py * cp,
+            y: rEff,
+            z: zHub + curlZ + pz * sp + py * cp,
           });
         }
         rings.push(pts);
       }
-      b.addLoftRings(mat, rings, true, true, t0 <= 0.01, t1 >= 0.99, mat, mat);
+      b.addLoftRings(mat, rings, true, true, t0 <= 0.005, t1 >= 0.995, mat, mat);
     };
 
-    if (lenMul > 0.95) {
-      buildBladeSpan(bladeMat, 0.0, 0.88, 6);
-      buildBladeSpan(tipMat, 0.87, 1.0, 2);
+    // Gleaming brushed-nickel/copper leading-edge erosion sheath hugging the forward (+pz) airfoil edge!
+    const buildLeadingEdgeStrip = (mat: MaterialKey, t0: number, t1: number, steps: number, tubeR: number) => {
+      const pts: THREE.Vector3[] = [];
+      for (let s = 0; s <= steps; s++) {
+        const t = lerp(t0, t1, s / steps);
+        const r = lerp(rootR, radius, t);
+        const { chordF, sweepF, pitch } = evalPlanform(t);
+        const chord = Math.max(0.014, maxChord * chordF);
+        const prof = nacaAirfoilRing(chord, 0.10, 0.02, 8);
+        // Find max +pz (leading edge vertex of nacaAirfoilRing)
+        let leZ = prof[0][0];
+        let leY = prof[0][1];
+        for (const [az, ay] of prof) {
+          if (az > leZ) {
+            leZ = az;
+            leY = ay;
+          }
+        }
+        const cp = Math.cos(pitch);
+        const sp = Math.sin(pitch);
+        const curlZ = isBent && t > bendStart ? Math.pow((t - bendStart) / Math.max(0.12, 1 - bendStart), 1.65) * bendAmt : 0;
+        const rEff = r - Math.abs(curlZ) * 0.44;
+        const ez = leZ + tubeR * 0.65;
+        pts.push(v3(sweepF * radius + ez * cp - leY * sp, rEff, zHub + curlZ + ez * sp + leY * cp));
+      }
+      b.addTube(mat, pts, tubeR, 5, true, true);
+    };
+
+    if (isScimitar) {
+      buildBladeSpan(cuffMat, 0.0, 0.34, 4, 1.0);
+      buildBladeSpan(bladeMat, 0.34, 0.87, 6);
+      buildBladeSpan(tipMat, 0.87, 0.916, 2);
+      buildBladeSpan(bladeMat, 0.916, 0.948, 1);
+      buildBladeSpan(tipMat, 0.948, 1.0, 3);
+      buildLeadingEdgeStrip('air_alu_polished', 0.35, 0.945, 8, Math.max(0.011, maxChord * 0.036));
+    } else if (isHydromatic) {
+      buildBladeSpan('air_alu_bare', 0.0, 0.16, 3);
+      buildBladeSpan(bladeMat, 0.16, 0.895, 7);
+      buildBladeSpan(tipMat, 0.895, 1.0, 4);
+    } else if (isCuffed) {
+      buildBladeSpan(cuffMat, 0.0, 0.28, 4, 1.0);
+      buildBladeSpan(bladeMat, 0.28, 0.895, 6);
+      buildBladeSpan(tipMat, 0.895, 1.0, 4);
+    } else if (isWood) {
+      buildBladeSpan(bladeMat, 0.0, 0.83, 8);
+      buildBladeSpan(tipMat, 0.83, 1.0, 4);
+      buildLeadingEdgeStrip(tipMat, 0.44, 0.88, 7, Math.max(0.009, maxChord * 0.034));
     } else {
-      buildBladeSpan(bladeMat, 0.0, 1.0, 6);
+      buildBladeSpan(cuffMat, 0.0, 0.28, 4, 1.0);
+      if (stripeMat) {
+        buildBladeSpan(bladeMat, 0.28, 0.862, 6);
+        buildBladeSpan(stripeMat, 0.862, 0.895, 1);
+        buildBladeSpan(tipMat, 0.895, 1.0, 4);
+      } else {
+        buildBladeSpan(bladeMat, 0.28, 0.89, 6);
+        buildBladeSpan(tipMat, 0.89, 1.0, 4);
+      }
     }
     b.popMatrix();
   }
@@ -1868,6 +2130,30 @@ export function addExposedRadome(
   b.popMatrix();
 }
 
+export type LandingGearStyle = 'nose' | 'main' | 'fighter' | 'twin-fork' | 'tailwheel';
+
+export interface LandingGearOpts {
+  style?: LandingGearStyle;
+  /** Optional curved ribbed inner/center landing-gear door + control rod. */
+  doorSide?: 1 | -1 | 0;
+  /** Door skin material (defaults to strutMat). */
+  doorMat?: MaterialKey;
+  /** Show dual round taxi/runway-turnoff lamps on the strut (auto-true for nose gear). */
+  taxiLights?: boolean;
+  /** Show torn dangling brake hoses (e.g. detached crash bogie). */
+  detached?: boolean;
+  /** Side-brace horizontal anchor direction (+1 port, -1 stbd, 0 none). */
+  sideBraceDir?: 1 | -1 | 0;
+  /** Lean geometry for partially-tucked multi-wheel tandem bogies (e.g. A400M sponsons). */
+  compact?: boolean;
+}
+
+/** High-detail aerospace landing gear bogie (737 NG / ATR-72 / C-47 / F-22 reference-accurate!):
+ *  Stepped forged oleo cylinder with collars/valves/uplock lug, gleaming chrome piston, forged triangular
+ *  scissor torque links with apex knuckle & shimmy damper, folding drag-brace + side-strut + downlock actuator,
+ *  looped braided hydraulic hoses, multi-disc inboard brake packs & calipers, 24-seg tires with 4 genuine
+ *  recessed circumferential rain grooves, and deep concave bolted split-rim alloy hubs!
+ */
 export function addLandingGear(
   b: MeshBatcher,
   topPos: THREE.Vector3,
@@ -1878,59 +2164,429 @@ export function addLandingGear(
   strutMat: MaterialKey,
   tireMat: MaterialKey,
   hubMat: MaterialKey,
-  tilt: [number, number, number] = [0, 0, 0]
+  tilt: [number, number, number] = [0, 0, 0],
+  opts: LandingGearOpts = {}
 ): void {
-  b.pushTransform([topPos.x, topPos.y, topPos.z], tilt);
-  // Main painted oleo cylinder + mirror-chrome telescoping piston
-  b.addCylinder(strutMat, wheelR * 0.18, wheelR * 0.16, strutLen * 0.64, 10, 0, -strutLen * 0.32, 0);
-  b.addCylinder('air_alu_polished', wheelR * 0.125, wheelR * 0.125, strutLen * 0.44, 10, 0, -strutLen * 0.78, 0);
-  // Collars & articulated V-shaped torque scissor link (rear of strut!)
-  b.addCylinder('air_alu_seam', wheelR * 0.21, wheelR * 0.21, strutLen * 0.06, 10, 0, -strutLen * 0.58, 0);
-  const sTop = v3(0, -strutLen * 0.56, -wheelR * 0.14);
-  const sMid = v3(0, -strutLen * 0.74, -wheelR * 0.52);
-  const sBot = v3(0, -strutLen * 0.92, -wheelR * 0.12);
-  b.addTube(strutMat, [sTop, sMid, sBot], wheelR * 0.048, 5, true, true);
-  // Diagonal A-frame drag brace & retraction hydraulic actuator
-  for (const dx of [-1, 1]) {
-    b.addTube(strutMat, [v3(dx * wheelR * 0.24, -strutLen * 0.08, strutLen * 0.48), v3(0, -strutLen * 0.56, 0)], wheelR * 0.055, 5);
-  }
-  b.addTube('air_alu_polished', [v3(wheelR * 0.18, -strutLen * 0.18, strutLen * 0.26), v3(wheelR * 0.12, -strutLen * 0.42, 0.05)], wheelR * 0.036, 4);
+  const {
+    style = wheels === 2 && wheelR < 0.42 ? 'nose' : wheels === 1 ? 'fighter' : 'main',
+    doorSide = 0,
+    doorMat = strutMat,
+    taxiLights = style === 'nose',
+    detached = false,
+    sideBraceDir = style === 'main' ? 1 : 0,
+    compact = false,
+  } = opts;
 
-  const xs = wheels === 2 ? [-(wheelW * 0.68 + wheelR * 0.16), wheelW * 0.68 + wheelR * 0.16] : [0];
-  if (wheels === 2) {
+  const isTail = style === 'tailwheel';
+  const isTwinFork = style === 'twin-fork';
+  const isSingleFork = wheels === 1 && !isTwinFork && !isTail;
+  const rBase = Math.max(0.035, wheelR);
+
+  b.pushTransform([topPos.x, topPos.y, topPos.z], tilt);
+
+  // --- 1. Upper trunnion yoke, stepped forged outer oleo cylinder & chrome piston ---
+  if (!isTwinFork) {
+    // Upper trunnion pivot block & cross-pin
+    b.addBox(strutMat, rBase * 0.62, rBase * 0.28, rBase * 0.44, 0, -strutLen * 0.04, 0);
+    b.pushTransform([0, -strutLen * 0.04, 0], [0, 0, Math.PI * 0.5]);
+    b.addCylinder('air_gunmetal', rBase * 0.11, rBase * 0.11, rBase * 0.78, 10);
+    b.popMatrix();
+
+    // Multi-step lathed forged outer shock cylinder (upper barrel -> reinforced mid collar -> lower gland housing!)
+    const cylBot = -strutLen * 0.60;
+    const cylTop = -strutLen * 0.05;
+    b.addLathe(
+      strutMat,
+      [
+        [rBase * 0.16, cylBot],
+        [rBase * 0.24, cylBot + strutLen * 0.02],
+        [rBase * 0.22, cylBot + strutLen * 0.12],
+        [rBase * 0.25, lerp(cylBot, cylTop, 0.34)],
+        [rBase * 0.25, lerp(cylBot, cylTop, 0.42)],
+        [rBase * 0.20, lerp(cylBot, cylTop, 0.46)],
+        [rBase * 0.21, lerp(cylBot, cylTop, 0.84)],
+        [rBase * 0.24, cylTop - strutLen * 0.02],
+        [rBase * 0.19, cylTop],
+      ],
+      14,
+      true,
+      true
+    );
+    // Machined dark/chrome wiper-seal gland nut & gas/oil charging valve bosses + uplock roller lug!
+    b.addCylinder('air_alu_dark', rBase * 0.23, rBase * 0.23, Math.max(0.02, strutLen * 0.045), 14, 0, cylBot, 0);
+    b.addCylinder('air_rubber_seal', rBase * 0.175, rBase * 0.175, Math.max(0.014, strutLen * 0.025), 14, 0, cylBot - strutLen * 0.025, 0);
+    if (!isTail) {
+      b.addCylinder('air_copper', rBase * 0.04, rBase * 0.04, rBase * 0.08, 6, 0, cylBot + strutLen * 0.10, rBase * 0.22);
+      b.addBox('air_alu_dull', rBase * 0.16, rBase * 0.18, rBase * 0.14, rBase * 0.24, cylBot + strutLen * 0.18, 0);
+      b.pushTransform([rBase * 0.30, cylBot + strutLen * 0.18, 0], [0, 0, Math.PI * 0.5]);
+      b.addCylinder('air_gunmetal', rBase * 0.06, rBase * 0.06, rBase * 0.08, 8);
+      b.popMatrix();
+    }
+
+    // Gleaming mirror-chrome telescoping oleo piston
+    const pistBot = isSingleFork ? -strutLen * 0.78 : -strutLen * 0.98;
+    const pistH = cylBot - pistBot;
+    b.addCylinder('air_alu_polished', rBase * 0.148, rBase * 0.148, Math.max(0.04, pistH), 14, 0, (cylBot + pistBot) * 0.5, 0);
+
+    // --- 2. Forged triangular scissor torque links + apex pivot knuckle + shimmy damper! ---
+    const tlTopY = cylBot + strutLen * 0.05;
+    const tlBotY = pistBot + strutLen * 0.06;
+    const tlMidY = (tlTopY + tlBotY) * 0.5;
+    const tlOutZ = -rBase * 0.56;
+    // Upper & lower forged clevis lugs projecting aft
+    b.addBox(strutMat, rBase * 0.26, rBase * 0.12, rBase * 0.22, 0, tlTopY, -rBase * 0.18);
+    b.addBox(strutMat, rBase * 0.26, rBase * 0.12, rBase * 0.22, 0, tlBotY, -rBase * 0.16);
+    // Twin tapered cast arms per link forming a realistic perforated triangular aerospace scissor!
+    for (const sx of [-1, 1]) {
+      const aTop = v3(sx * rBase * 0.085, tlTopY, -rBase * 0.24);
+      const aMid = v3(sx * rBase * 0.055, tlMidY, tlOutZ);
+      const aBot = v3(sx * rBase * 0.085, tlBotY, -rBase * 0.22);
+      b.addTube(strutMat, [aTop, aMid], rBase * 0.046, 6, true, true);
+      b.addTube(strutMat, [aMid, aBot], rBase * 0.046, 6, true, true);
+    }
+    // Cross-web gussets + bolted apex hinge pin + cylindrical shimmy damper
+    b.pushTransform([0, tlMidY, tlOutZ], [0, 0, Math.PI * 0.5]);
+    b.addCylinder('air_gunmetal', rBase * 0.078, rBase * 0.078, rBase * 0.26, 10);
+    b.addCylinder('air_alu_polished', rBase * 0.048, rBase * 0.048, rBase * 0.30, 8);
+    b.popMatrix();
+    if (!isTail) {
+      b.pushTransform([0, tlTopY + rBase * 0.06, -rBase * 0.36], [0.42, 0, 0]);
+      b.addCylinder('air_alu_dull', rBase * 0.055, rBase * 0.055, rBase * 0.22, 8);
+      b.popMatrix();
+    }
+
+    // --- 3. Twin steering actuators + dual round chrome-bezeled taxi lamps (nose gear!) ---
+    if (style === 'nose') {
+      const stY = lerp(cylBot, cylTop, 0.56);
+      for (const sx of [-1, 1]) {
+        b.pushTransform([sx * rBase * 0.28, stY, -rBase * 0.04], [Math.PI * 0.5, 0, 0]);
+        b.addCylinder('air_alu_dull', rBase * 0.068, rBase * 0.068, rBase * 0.36, 8);
+        b.addCylinder('air_alu_polished', rBase * 0.042, rBase * 0.042, rBase * 0.50, 8);
+        b.popMatrix();
+      }
+    }
+    if (taxiLights) {
+      const lY = lerp(cylBot, cylTop, 0.26);
+      b.addBox('air_alu_dark', rBase * 0.56, rBase * 0.08, rBase * 0.14, 0, lY, rBase * 0.26);
+      for (const sx of [-1, 1]) {
+        b.pushTransform([sx * rBase * 0.19, lY, rBase * 0.34], [Math.PI * 0.5, 0, 0]);
+        b.addCylinder('air_gunmetal', rBase * 0.105, rBase * 0.088, rBase * 0.11, 12);
+        b.addCylinder('air_alu_polished', rBase * 0.098, rBase * 0.098, rBase * 0.025, 12, 0, rBase * 0.05, 0);
+        b.addCylinder('air_light_lens', rBase * 0.082, rBase * 0.082, rBase * 0.022, 12, 0, rBase * 0.056, 0);
+        b.popMatrix();
+      }
+    }
+  } else {
+    // Authentic C-47/DC-3 iconic twin-leg forked dual-oleo main undercarriage straddling the huge tire!
+    const forkX = wheelW * 0.62 + rBase * 0.12;
+    b.pushTransform([0, -strutLen * 0.06, 0], [0, 0, Math.PI * 0.5]);
+    b.addCylinder(strutMat, rBase * 0.13, rBase * 0.13, forkX * 2.2, 12);
+    b.popMatrix();
+    b.pushTransform([0, -strutLen * 0.42, 0], [0, 0, Math.PI * 0.5]);
+    b.addCylinder(strutMat, rBase * 0.09, rBase * 0.09, forkX * 2.1, 10);
+    b.popMatrix();
+    for (const sx of [-1, 1]) {
+      const lx = sx * forkX;
+      b.addCylinder(strutMat, rBase * 0.14, rBase * 0.13, strutLen * 0.58, 12, lx, -strutLen * 0.30, 0);
+      b.addCylinder('air_alu_dark', rBase * 0.16, rBase * 0.16, strutLen * 0.05, 12, lx, -strutLen * 0.58, 0);
+      b.addCylinder('air_alu_polished', rBase * 0.105, rBase * 0.105, strutLen * 0.44, 12, lx, -strutLen * 0.80, 0);
+      b.addTube(strutMat, [v3(lx, -strutLen * 0.10, -strutLen * 0.52), v3(lx, -strutLen * 0.58, 0)], rBase * 0.062, 6, true, true);
+      b.addTube(strutMat, [v3(lx, -strutLen * 0.56, -rBase * 0.12), v3(lx, -strutLen * 0.72, -rBase * 0.36), v3(lx, -strutLen * 0.90, -rBase * 0.10)], rBase * 0.036, 5, true, true);
+    }
     b.pushTransform([0, -strutLen, 0], [0, 0, Math.PI * 0.5]);
-    b.addCylinder(strutMat, wheelR * 0.13, wheelR * 0.13, Math.abs(xs[1]) * 2.15, 10);
+    b.addCylinder('air_gunmetal', rBase * 0.11, rBase * 0.11, forkX * 2.18, 10);
     b.popMatrix();
   }
+
+  // --- 4. Heavy folding drag-brace, diagonal side-strut, downlock actuator & looped hydraulic hoses ---
+  if (!isTail && !isTwinFork) {
+    const braceTop = v3(0, -strutLen * 0.04, strutLen * (detached ? 0.32 : 0.58));
+    const braceMid = v3(0, -strutLen * 0.30, strutLen * 0.32);
+    const braceBot = v3(0, -strutLen * 0.50, rBase * 0.16);
+    for (const sx of [-1, 1]) {
+      b.addTube(strutMat, [v3(sx * rBase * 0.16, braceTop.y, braceTop.z), v3(sx * rBase * 0.09, braceMid.y, braceMid.z)], rBase * 0.056, 6, true, true);
+      b.addTube(strutMat, [v3(sx * rBase * 0.09, braceMid.y, braceMid.z), v3(sx * rBase * 0.10, braceBot.y, braceBot.z)], rBase * 0.058, 6, true, true);
+    }
+    // Folding drag-brace center hinge knuckle + downlock actuator piston
+    b.pushTransform([0, braceMid.y, braceMid.z], [0, 0, Math.PI * 0.5]);
+    b.addCylinder('air_gunmetal', rBase * 0.075, rBase * 0.075, rBase * 0.28, 8);
+    b.popMatrix();
+    b.addTube('air_alu_dull', [v3(rBase * 0.08, -strutLen * 0.10, strutLen * 0.24), braceMid], rBase * 0.044, 6, true, true);
+    b.addTube('air_alu_polished', [braceMid, v3(rBase * 0.06, -strutLen * 0.38, rBase * 0.22)], rBase * 0.028, 6, true, true);
+
+    // Heavy diagonal side-strut (matches labeled 737 NG main gear photo!)
+    if (sideBraceDir !== 0) {
+      const sd = sideBraceDir;
+      const sbBot = v3(sd * rBase * 0.22, -strutLen * 0.48, 0);
+      const sbMid = v3(sd * strutLen * 0.36, -strutLen * 0.22, 0);
+      const sbTop = v3(sd * strutLen * (detached ? 0.52 : 0.72), -strutLen * 0.02, 0);
+      b.addTube(strutMat, [sbBot, sbMid, sbTop], rBase * 0.072, 6, true, true);
+      b.pushTransform([sbMid.x, sbMid.y, 0], [Math.PI * 0.5, 0, 0]);
+      b.addCylinder('air_gunmetal', rBase * 0.09, rBase * 0.09, rBase * 0.18, 8);
+      b.popMatrix();
+      // Vertical downlock link strut
+      b.addTube('air_alu_polished', [sbMid, v3(sbMid.x, -strutLen * 0.02, 0)], rBase * 0.036, 6, true, true);
+    }
+
+    // Looped black braided hydraulic brake hoses curving gracefully down past the torque link!
+    for (const sx of wheels === 2 ? [-1, 1] : [-1]) {
+      const hosePts = [
+        v3(sx * rBase * 0.18, -strutLen * 0.24, -rBase * 0.14),
+        v3(sx * rBase * 0.20, -strutLen * 0.54, -rBase * 0.28),
+        v3(sx * rBase * 0.22, -strutLen * 0.72, -rBase * 0.62),
+        v3(sx * rBase * 0.26, -strutLen * 0.90, -rBase * 0.30),
+        v3(sx * (wheels === 2 ? wheelW * 0.24 : rBase * 0.20), -strutLen * 0.98, -rBase * 0.06),
+      ];
+      b.addTube('air_rubber_seal', hosePts, Math.max(0.011, rBase * 0.022), 5, true, true);
+    }
+    if (detached) {
+      b.addTube('air_rubber_seal', [v3(0.06, 0, 0.05), v3(0.18, 0.22, 0.14), v3(0.32, 0.16, 0.26)], Math.max(0.012, rBase * 0.022), 4, true, true);
+      b.addTube('air_copper', [v3(-0.08, 0, -0.04), v3(-0.20, 0.26, -0.10), v3(-0.26, 0.18, -0.22)], Math.max(0.010, rBase * 0.018), 4, true, true);
+    }
+  }
+
+  // --- 5. Optional sleek upper-half hinged ribbed inner landing-gear door + control rod ---
+  if (doorSide !== 0) {
+    const ds = doorSide;
+    const dx = ds * (rBase * 0.44 + (wheels === 2 ? wheelW * 0.18 : 0));
+    const dH = strutLen * 0.44;
+    const dZ = Math.max(rBase * 0.68, wheelW * 1.35);
+    b.pushTransform([dx, -strutLen * 0.24, 0], [0, 0, ds * 0.18]);
+    b.addBox(doorMat, 0.028, dH, dZ);
+    for (const ry of [-0.30, 0, 0.30]) {
+      b.addBox('air_alu_dull', 0.044, 0.032, dZ * 0.86, -ds * 0.016, ry * dH, 0);
+    }
+    b.popMatrix();
+    b.addTube('air_alu_polished', [v3(ds * rBase * 0.20, -strutLen * 0.42, 0), v3(dx - ds * 0.04, -strutLen * 0.42, 0)], rBase * 0.028, 5, true, true);
+  }
+
+  // --- 6. Forged axle yoke / single-wheel curved C-fork + multi-disc brake packs ---
+  const xs = wheels === 2 ? [-(wheelW * 0.72 + rBase * 0.20), wheelW * 0.72 + rBase * 0.20] : [0];
+  if (wheels === 2) {
+    // Chunky forged central T-axle beam collar + twin horizontal tapered axles (matches 737 NG photo!)
+    b.addBox(strutMat, rBase * 0.56, rBase * 0.34, rBase * 0.36, 0, -strutLen, 0);
+    b.pushTransform([0, -strutLen, 0], [0, 0, Math.PI * 0.5]);
+    b.addCylinder(strutMat, rBase * 0.16, rBase * 0.16, Math.abs(xs[1]) * 2.10, 12);
+    b.popMatrix();
+  } else if (isSingleFork) {
+    // Sculpted curved cast C-fork wrapping cleanly down one side of the single tire (matches Oleo_torque_link ref!)
+    const fX = wheelW * 0.62 + rBase * 0.10;
+    const forkPts = [
+      v3(0, -strutLen * 0.76, 0),
+      v3(fX * 0.78, -strutLen * 0.78, 0),
+      v3(fX, -strutLen * 0.86, 0),
+      v3(fX, -strutLen, 0),
+    ];
+    b.addTube(strutMat, forkPts, rBase * 0.115, 8, true, true);
+    b.pushTransform([fX * 0.35, -strutLen, 0], [0, 0, Math.PI * 0.5]);
+    b.addCylinder('air_gunmetal', rBase * 0.12, rBase * 0.12, fX * 1.45, 10);
+    b.popMatrix();
+  }
+
+  // --- 7. Hyper-detailed 24-seg grooved aviation radial tires & deep concave bolted split-rim hubs ---
+  const grooves = isTail ? [-0.10, 0.10] : [-0.23, -0.078, 0.078, 0.23];
+  const gHalf = wheelW * 0.020;
+  const gDepth = wheelR * 0.044;
+  const tireProf: Array<[number, number]> = [
+    [wheelR * 0.48, -wheelW * 0.44],
+    [wheelR * 0.66, -wheelW * 0.50],
+    [wheelR * 0.84, -wheelW * 0.48],
+    [wheelR * 0.96, -wheelW * 0.36],
+  ];
+  for (const gf of grooves) {
+    const gy = gf * wheelW;
+    tireProf.push([wheelR, gy - gHalf * 1.15]);
+    tireProf.push([wheelR - gDepth, gy]);
+    tireProf.push([wheelR, gy + gHalf * 1.15]);
+  }
+  tireProf.push(
+    [wheelR * 0.96, wheelW * 0.36],
+    [wheelR * 0.84, wheelW * 0.48],
+    [wheelR * 0.66, wheelW * 0.50],
+    [wheelR * 0.48, wheelW * 0.44]
+  );
+
+  const tireSegs = isTail ? 14 : compact ? 16 : 24;
   for (const wx of xs) {
     b.pushTransform([wx, -strutLen, 0], [0, 0, Math.PI * 0.5]);
-    // Plump sculpted 20-seg radial tire lathe profile
+    // Plump grooved aviation radial tire
+    b.addLathe(tireMat, tireProf, tireSegs, false, false);
+    // Crisp dark circumferential rain-groove rings recessed inside each tread channel!
+    if (!compact) {
+      for (const gf of grooves) {
+        b.pushTransform([0, gf * wheelW, 0], [0, 0, 0]);
+        b.addTorus('air_tire_groove', wheelR - gDepth * 0.72, Math.max(0.004, gHalf * 0.58), tireSegs, 4);
+        b.popMatrix();
+      }
+    }
+    // Deep concave machined split-rim alloy hub (outer lip -> recessed dish -> dark barrel -> center cap!)
     b.addLathe(
-      tireMat,
+      hubMat,
       [
-        [wheelR * 0.48, -wheelW * 0.46],
-        [wheelR * 0.78, -wheelW * 0.50],
-        [wheelR * 0.96, -wheelW * 0.36],
-        [wheelR, -wheelW * 0.18],
-        [wheelR, wheelW * 0.18],
-        [wheelR * 0.96, wheelW * 0.36],
-        [wheelR * 0.78, wheelW * 0.50],
-        [wheelR * 0.48, wheelW * 0.46],
+        [wheelR * 0.22, -wheelW * 0.28],
+        [wheelR * 0.44, -wheelW * 0.35],
+        [wheelR * 0.52, -wheelW * 0.46],
+        [wheelR * 0.54, -wheelW * 0.42],
+        [wheelR * 0.54, wheelW * 0.42],
+        [wheelR * 0.52, wheelW * 0.46],
+        [wheelR * 0.44, wheelW * 0.35],
+        [wheelR * 0.22, wheelW * 0.28],
       ],
-      20,
-      false,
-      false
+      isTail || compact ? 12 : 18,
+      true,
+      true
     );
-    // Deep recessed alloy wheel hub + dark brake drum + center axle cap
-    b.addCylinder(hubMat, wheelR * 0.50, wheelR * 0.50, wheelW * 0.68, 14);
-    b.addCylinder('air_gunmetal', wheelR * 0.36, wheelR * 0.36, wheelW * 0.76, 12);
-    b.addCylinder('air_alu_polished', wheelR * 0.16, wheelR * 0.16, wheelW * 0.86, 10);
+    // R_z(+90 deg) maps local +Y -> world -X, so for twin wheels outward is -sign(wx), and for single wheels brake caliper sits inboard (-X => inSide=+1 => outSide=-1)!
+    const outSide = wheels === 2 ? -Math.sign(wx) : -1;
+    const boltCount = isTail ? 6 : compact ? 8 : 10;
+    for (const fSign of wheels === 2 ? [outSide] : [-1, 1]) {
+      b.addCylinder('air_gunmetal', wheelR * 0.27, wheelR * 0.27, wheelW * 0.14, compact ? 10 : 14, 0, fSign * wheelW * 0.31, 0);
+      b.addCylinder('air_alu_polished', wheelR * 0.16, wheelR * 0.14, wheelW * 0.22, compact ? 8 : 12, 0, fSign * wheelW * 0.37, 0);
+      b.addCylinder('air_gunmetal', wheelR * 0.08, wheelR * 0.08, wheelW * 0.08, 6, 0, fSign * wheelW * 0.47, 0);
+      for (let k = 0; k < boltCount; k++) {
+        const a = (k / boltCount) * Math.PI * 2;
+        b.addCylinder('air_alu_polished', wheelR * 0.026, wheelR * 0.026, wheelW * 0.09, 5, Math.cos(a) * wheelR * 0.39, fSign * wheelW * 0.36, Math.sin(a) * wheelR * 0.39);
+      }
+    }
+    // Inboard multi-disc carbon/steel brake stack & ribbed caliper housing (visible on 737 NG & single-wheel refs!)
+    if (!isTail && !compact) {
+      const inSide = -outSide;
+      const by = inSide * (wheelW * 0.42);
+      b.addCylinder('air_titanium', wheelR * 0.44, wheelR * 0.44, wheelW * 0.16, 16, 0, by, 0);
+      b.addCylinder('air_gunmetal', wheelR * 0.48, wheelR * 0.48, wheelW * 0.12, 14, 0, by + inSide * wheelW * 0.06, 0);
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        b.addCylinder('air_alu_dull', wheelR * 0.055, wheelR * 0.055, wheelW * 0.18, 6, Math.cos(a) * wheelR * 0.40, by + inSide * wheelW * 0.08, Math.sin(a) * wheelR * 0.40);
+      }
+    }
     b.popMatrix();
   }
   b.popMatrix();
 }
 
-/** Crisp surface-normal-aligned beveled oval/rounded-rect passenger windows! */
+/** Generates a smooth 2D closed rounded-rectangle ("squircle") loop centered at (0, 0) with subdivided straight edges
+ *  so that projecting onto a curved fuselage cylinder NEVER dips chords inside the skin!
+ */
+function roundedRectLoop2D(halfW: number, halfH: number, cornerR: number, arcSegs: number, edgeSegs = 1): Array<[number, number]> {
+  const r = clamp(cornerR, 1e-4, Math.min(halfW, halfH) * 0.96);
+  const cx = halfW - r;
+  const cy = halfH - r;
+  const corners: Array<Array<[number, number]>> = [];
+  const centers: Array<[number, number, number]> = [
+    [cx, -cy, -Math.PI * 0.5],
+    [cx, cy, 0],
+    [-cx, cy, Math.PI * 0.5],
+    [-cx, -cy, Math.PI],
+  ];
+  for (const [qx, qy, a0] of centers) {
+    const arc: Array<[number, number]> = [];
+    for (let s = 0; s <= arcSegs; s++) {
+      const a = a0 + (s / arcSegs) * (Math.PI * 0.5);
+      arc.push([qx + Math.cos(a) * r, qy + Math.sin(a) * r]);
+    }
+    corners.push(arc);
+  }
+  const pts: Array<[number, number]> = [];
+  for (let k = 0; k < 4; k++) {
+    const arc = corners[k];
+    const nextArc = corners[(k + 1) % 4];
+    for (const p of arc) pts.push(p);
+    if (edgeSegs > 1) {
+      const pA = arc[arc.length - 1];
+      const pB = nextArc[0];
+      const dist = Math.hypot(pB[0] - pA[0], pB[1] - pA[1]);
+      if (dist > 1e-4) {
+        for (let e = 1; e < edgeSegs; e++) {
+          const t = e / edgeSegs;
+          pts.push([lerp(pA[0], pB[0], t), lerp(pA[1], pB[1], t)]);
+        }
+      }
+    }
+  }
+  return pts;
+}
+
+/** Evaluates a local tangent-meter offset (dx along +u forward, dy along +v upward) directly onto the curved fuselage! */
+function makeSurfacePatchHelper(b: MeshBatcher, ev: FuselageEvaluator, u: number, v: number, side: 1 | -1) {
+  const p0 = ev.evalPt(u, v, side);
+  const n0 = ev.evalNormal(u, v, side);
+  const duProbe = 0.004;
+  const dvProbe = 0.012;
+  const pU = ev.evalPt(clamp(u + duProbe, 0, 1), v, side);
+  const pV = ev.evalPt(u, clamp(v + dvProbe, 0, 1), side);
+  const duPerM = duProbe / Math.max(1e-4, Math.hypot(pU.x - p0.x, pU.y - p0.y, pU.z - p0.z));
+  const dvPerM = dvProbe / Math.max(1e-4, Math.hypot(pV.x - p0.x, pV.y - p0.y, pV.z - p0.z));
+  const ptN = (dx: number, dy: number, push: number): { p: THREE.Vector3; n: THREE.Vector3 } => {
+    const uu = clamp(u + dx * duPerM, 0.004, 0.996);
+    const vv = clamp(v + dy * dvPerM, 0.004, 0.996);
+    const q = ev.evalPt(uu, vv, side);
+    const n = ev.evalNormal(uu, vv, side);
+    return { p: v3(q.x + n.x * push, q.y + n.y * push, q.z + n.z * push), n: v3(n.x, n.y, n.z) };
+  };
+  const pt = (dx: number, dy: number, push: number): THREE.Vector3 => ptN(dx, dy, push).p;
+  const triOut = (mat: MaterialKey, a: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3) => {
+    const tn = new THREE.Vector3().subVectors(c, a).cross(new THREE.Vector3().subVectors(d, a));
+    if (tn.dot(n0) >= 0) b.addFlatTri(mat, a, c, d);
+    else b.addFlatTri(mat, a, d, c);
+  };
+  const quadOut = (mat: MaterialKey, a: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, e: THREE.Vector3) => {
+    const tn = new THREE.Vector3().subVectors(c, a).cross(new THREE.Vector3().subVectors(d, a));
+    if (tn.dot(n0) >= 0) b.addFlatQuad(mat, a, c, d, e);
+    else b.addFlatQuad(mat, a, e, d, c);
+  };
+  const mapLoop = (loop: ReadonlyArray<[number, number]>, scaleX: number, scaleY: number, push: number, offX = 0, offY = 0) =>
+    loop.map(([x, y]) => pt(offX + x * scaleX, offY + y * scaleY, push));
+  const mapLoopN = (loop: ReadonlyArray<[number, number]>, scaleX: number, scaleY: number, push: number, offX = 0, offY = 0) =>
+    loop.map(([x, y]) => ptN(offX + x * scaleX, offY + y * scaleY, push));
+  const ringBand = (mat: MaterialKey, outer: readonly THREE.Vector3[], inner: readonly THREE.Vector3[]) => {
+    const n = outer.length;
+    for (let i = 0; i < n; i++) {
+      const ni = (i + 1) % n;
+      quadOut(mat, outer[i], outer[ni], inner[ni], inner[i]);
+    }
+  };
+  const ringBandSmooth = (
+    mat: MaterialKey,
+    outer: ReadonlyArray<{ p: THREE.Vector3; n: THREE.Vector3 }>,
+    inner: ReadonlyArray<{ p: THREE.Vector3; n: THREE.Vector3 }>
+  ) => {
+    const n = outer.length;
+    for (let i = 0; i < n; i++) {
+      const ni = (i + 1) % n;
+      const a = outer[i], c = outer[ni], d = inner[ni], e = inner[i];
+      const tn = new THREE.Vector3().subVectors(c.p, a.p).cross(new THREE.Vector3().subVectors(d.p, a.p));
+      if (tn.dot(n0) >= 0) b.addSmoothQuad(mat, a.p, c.p, d.p, e.p, a.n, c.n, d.n, e.n);
+      else b.addSmoothQuad(mat, a.p, e.p, d.p, c.p, a.n, e.n, d.n, c.n);
+    }
+  };
+  const fillFan = (mat: MaterialKey, center: THREE.Vector3, ring: readonly THREE.Vector3[]) => {
+    const n = ring.length;
+    for (let i = 0; i < n; i++) {
+      triOut(mat, center, ring[i], ring[(i + 1) % n]);
+    }
+  };
+  const fillFanSmooth = (
+    mat: MaterialKey,
+    center: { p: THREE.Vector3; n: THREE.Vector3 },
+    ring: ReadonlyArray<{ p: THREE.Vector3; n: THREE.Vector3 }>
+  ) => {
+    const n = ring.length;
+    for (let i = 0; i < n; i++) {
+      const c = ring[i], d = ring[(i + 1) % n];
+      const tn = new THREE.Vector3().subVectors(c.p, center.p).cross(new THREE.Vector3().subVectors(d.p, center.p));
+      if (tn.dot(n0) >= 0) b.addSmoothTri(mat, center.p, c.p, d.p, center.n, c.n, d.n);
+      else b.addSmoothTri(mat, center.p, d.p, c.p, center.n, d.n, c.n);
+    }
+  };
+  return { pt, ptN, n0, triOut, quadOut, mapLoop, mapLoopN, ringBand, ringBandSmooth, fillFan, fillFanSmooth };
+}
+
+export type CabinWindowShape = 'squircle' | 'rounded-rect' | 'oval' | 'porthole';
+
+/** Crisp fuselage-conforming beveled rounded-rectangle ("squircle") / rounded-rect / porthole cabin windows!
+ *  Every vertex hugs the true curved fuselage surface with a raised machined bezel, dark rubber gasket,
+ *  chamfered inner metallic reveal, recessed glossy dark glass, and optional partially-pulled window shades!
+ */
 export function addWindowRow(
   b: MeshBatcher,
   ev: FuselageEvaluator,
@@ -1943,42 +2599,75 @@ export function addWindowRow(
   hY: number,
   glassMat: MaterialKey = 'air_cockpit_glass',
   oval = true,
-  brokenSeed = 0
+  brokenSeed = 0,
+  opts: {
+    shape?: CabinWindowShape;
+    shades?: boolean;
+    bezelMat?: MaterialKey;
+    cornerRatio?: number;
+  } = {}
 ): void {
-  const m = new THREE.Matrix4();
-  const euler = new THREE.Euler();
+  const {
+    shape = oval ? 'squircle' : 'rounded-rect',
+    shades = oval,
+    bezelMat = 'air_alu_polished',
+    cornerRatio = shape === 'porthole' ? 0.96 : shape === 'oval' ? 0.88 : shape === 'squircle' ? 0.68 : 0.42,
+  } = opts;
+  const hw = wZ * 0.5;
+  const hh = hY * 0.5;
+  const cornerR = Math.min(hw, hh) * cornerRatio;
+  const loop = roundedRectLoop2D(hw, hh, cornerR, 3, 2); // 20 smooth vertices with subdivided edges -> zero chord-pinch!
   const rng = createRng(brokenSeed + 303);
+
   for (const side of [-1, 1] as const) {
     for (let i = 0; i < count; i++) {
       const u = lerp(u0, u1, (i + 0.5) / count);
       if (evalDamageSDF(u, vPos, side, zones) < 0.16) continue;
-      const p = ev.evalPt(u, vPos, side);
-      const pv = ev.evalPt(u, clamp(vPos + 0.02, 0, 1), side);
-      const outN = ev.evalNormal(u, vPos, side);
-      const up = v3(pv.x - p.x, pv.y - p.y, pv.z - p.z).addScaledVector(outN, 0);
-      up.addScaledVector(outN, -up.dot(outN)).normalize();
-      const right = new THREE.Vector3().crossVectors(up, outN).normalize();
-      m.makeBasis(right, up, outN);
-      euler.setFromRotationMatrix(m);
-
       const shattered = brokenSeed > 0 && rng() < 0.14;
-      b.pushTransform([p.x + outN.x * 0.018, p.y + outN.y * 0.018, p.z + outN.z * 0.018], euler);
-      if (oval) {
-        b.pushTransform([0, 0, 0], [Math.PI * 0.5, 0, 0], [wZ / hY, 1, 1]);
-        b.addCylinder('air_alu_seam', hY * 0.56, hY * 0.56, 0.026, 12);
-        b.addCylinder('air_alu_polished', hY * 0.49, hY * 0.49, 0.036, 12);
-        b.addCylinder(shattered ? 'interior_void' : glassMat, hY * 0.42, hY * 0.42, 0.048, 12);
-        b.popMatrix();
-      } else {
-        b.addBox('air_alu_seam', wZ + 0.06, hY + 0.06, 0.026);
-        b.addBox(shattered ? 'interior_void' : glassMat, wZ, hY, 0.048);
+      const shadeFrac = shades && !shattered && rng() < 0.24 ? lerp(0.18, 0.58, rng()) : 0;
+      const sp = makeSurfacePatchHelper(b, ev, u, vPos, side);
+
+      // 1. Flush curved outer surround seam + slightly raised machined bezel lip
+      const rOuter = sp.mapLoop(loop, 1.18, 1.16, 0.010);
+      const rLip = sp.mapLoop(loop, 1.04, 1.03, 0.028);
+      const rGlass = sp.mapLoop(loop, 0.86, 0.86, 0.015);
+
+      sp.ringBand('air_rubber_seal', rOuter, rLip);
+      // 2. Angled beveled metallic inner jamb reveal (catches crisp highlight matching 737 MAX ref!)
+      sp.ringBand(bezelMat, rLip, rGlass);
+      // 3. Curved smooth-shaded recessed dark glass pane (analytical fuselage normals -> zero radial faceting!)
+      const paneMat = shattered ? 'interior_void' : glassMat;
+      const rGlassN = sp.mapLoopN(loop, 0.86, 0.86, 0.015);
+      const rMidN = sp.mapLoopN(loop, 0.44, 0.44, 0.016);
+      sp.ringBandSmooth(paneMat, rGlassN, rMidN);
+      sp.fillFanSmooth(paneMat, sp.ptN(0, 0, 0.016), rMidN);
+
+      // 4. Optional pulled-down off-white inner cabin window shade tucked cleanly inside the top half!
+      if (shadeFrac > 0) {
+        const yCut = hh * 0.84 * (1 - 2 * shadeFrac);
+        const shadePts = loop
+          .map(([x, y]): [number, number] => [x * 0.83, Math.max(yCut, y * 0.83)])
+          .filter(([, y], idx, arr) => y > yCut + 1e-4 || arr[(idx + 1) % arr.length][1] > yCut + 1e-4 || arr[(idx + arr.length - 1) % arr.length][1] > yCut + 1e-4);
+        if (shadePts.length >= 3) {
+          const sRing = shadePts.map(([x, y]) => sp.pt(x, y, 0.019));
+          const sCenter = sp.pt(0, (hh * 0.82 + yCut) * 0.5, 0.019);
+          sp.fillFan('air_window_shade', sCenter, sRing);
+        }
+      } else if (shattered) {
+        // Tiny jagged glass corner shard
+        sp.triOut(glassMat, rGlass[1], rGlass[4], rMidN[2].p);
       }
-      b.popMatrix();
     }
   }
 }
 
-/** Realistic contoured passenger boarding door / overwing exit with seam frame, handle & porthole! */
+export type CabinDoorStyle = 'plug' | 'overwing' | 'cargo';
+
+/** Realistic fuselage-conforming curved rounded-rectangle passenger plug door / overwing exit / C-47 cargo door!
+ *  Every vertex projects onto the true curved fuselage manifold (ZERO flat corners poking out!), with generous
+ *  pressurized fillet corners, crisp recessed rubber pressure-seal groove, curved multi-ring skin, recessed
+ *  rounded-rect viewing porthole, chrome pull-out handle pocket, assist indicator & twin stainless hinges!
+ */
 export function addCabinDoor(
   b: MeshBatcher,
   ev: FuselageEvaluator,
@@ -1988,27 +2677,91 @@ export function addCabinDoor(
   side: 1 | -1,
   wZ: number,
   hY: number,
-  pal: AircraftPalette
+  pal: AircraftPalette,
+  opts: {
+    doorStyle?: CabinDoorStyle;
+    /** Optional corner fillet ratio (default 0.44 of halfW, clamped for tall doors — matches 737 MAX ref!). */
+    cornerRatio?: number;
+  } = {}
 ): void {
   if (evalDamageSDF(u, vCenter, side, zones) < 0.22) return;
-  const p = ev.evalPt(u, vCenter, side);
-  const pv = ev.evalPt(u, clamp(vCenter + 0.04, 0, 1), side);
-  const outN = ev.evalNormal(u, vCenter, side);
-  const up = v3(pv.x - p.x, pv.y - p.y, pv.z - p.z);
-  up.addScaledVector(outN, -up.dot(outN)).normalize();
-  const right = new THREE.Vector3().crossVectors(up, outN).normalize();
-  const m = new THREE.Matrix4().makeBasis(right, up, outN);
-  const euler = new THREE.Euler().setFromRotationMatrix(m);
-  b.pushTransform([p.x + outN.x * 0.02, p.y + outN.y * 0.02, p.z + outN.z * 0.02], euler);
-  b.addBox(pal.seam, wZ + 0.06, hY + 0.06, 0.022);
-  b.addBox(pal.panel, wZ, hY, 0.036);
-  // Chrome recessed pull handle & tiny oval viewing porthole
-  b.addBox('air_alu_dark', wZ * 0.14, hY * 0.18, 0.048, -side * wZ * 0.30, -hY * 0.04, 0);
-  b.addBox(pal.polished, wZ * 0.06, hY * 0.14, 0.056, -side * wZ * 0.30, -hY * 0.04, 0);
-  b.pushTransform([0, hY * 0.26, 0.01], [Math.PI * 0.5, 0, 0], [0.72, 1, 1]);
-  b.addCylinder('air_cockpit_glass', hY * 0.095, hY * 0.095, 0.042, 10);
-  b.popMatrix();
-  b.popMatrix();
+  const { doorStyle = hY < 1.25 && wZ < 0.72 ? 'overwing' : 'plug', cornerRatio = doorStyle === 'cargo' ? 0.22 : 0.46 } = opts;
+  const hw = wZ * 0.5;
+  const hh = hY * 0.5;
+  const cornerR = Math.min(hw * cornerRatio, hh * 0.26);
+  const loop = roundedRectLoop2D(hw, hh, cornerR, 4, 6); // 44 smooth vertices with subdivided straight sides -> ZERO cylinder chord-pinch!
+  const sp = makeSurfacePatchHelper(b, ev, u, vCenter, side);
+
+  // 1. Subtle flush outer doubler bezel + crisp recessed dark rubber pressure-seal groove (matches 737 MAX ref!)
+  const rDoubler = sp.mapLoop(loop, 1.06, 1.03, 0.012);
+  const rSeam = sp.mapLoop(loop, 1.018, 1.010, 0.022);
+  const rEdge = sp.mapLoop(loop, 0.992, 0.994, 0.026);
+
+  sp.ringBand(pal.dull, rDoubler, rSeam);
+  sp.ringBand('air_rubber_seal', rSeam, rEdge);
+  b.addTube('air_rubber_seal', [...rSeam, rSeam[0].clone()], 0.011, 5, false, false);
+
+  // 2. Smoothly curved 3-ring rounded-rectangle aluminum plug door skin with analytical fuselage normals (100% silk-smooth!)
+  const rEdgeN = sp.mapLoopN(loop, 0.992, 0.994, 0.026);
+  const rMidAN = sp.mapLoopN(loop, 0.66, 0.66, 0.027);
+  const rMidBN = sp.mapLoopN(loop, 0.33, 0.33, 0.028);
+  sp.ringBandSmooth(pal.panel, rEdgeN, rMidAN);
+  sp.ringBandSmooth(pal.panel, rMidAN, rMidBN);
+  sp.fillFanSmooth(pal.panel, sp.ptN(0, 0, 0.028), rMidBN);
+
+  // 3. Recessed rounded-rectangle viewing porthole(s) hugging the curved door skin!
+  const addDoorWindow = (ox: number, oy: number, ww: number, wh: number) => {
+    const wLoop = roundedRectLoop2D(ww * 0.5, wh * 0.5, Math.min(ww, wh) * 0.34, 3, 2);
+    const wOut = sp.mapLoop(wLoop, 1.24, 1.20, 0.030, ox, oy);
+    const wLip = sp.mapLoop(wLoop, 1.05, 1.04, 0.042, ox, oy);
+    const wIn = sp.mapLoop(wLoop, 0.84, 0.84, 0.032, ox, oy);
+    const wC = sp.pt(ox, oy, 0.032);
+    sp.ringBand('air_rubber_seal', wOut, wLip);
+    sp.ringBand(pal.polished, wLip, wIn);
+    sp.fillFan('air_cockpit_glass', wC, wIn);
+  };
+
+  if (doorStyle === 'cargo') {
+    // C-47 double paratroop door: crisp curved center vertical split seam + twin rounded-rect windows!
+    const splitPts: THREE.Vector3[] = [];
+    for (let s = 0; s <= 10; s++) splitPts.push(sp.pt(0, lerp(-hh * 0.98, hh * 0.98, s / 10), 0.032));
+    b.addTube('air_rubber_seal', splitPts, 0.011, 5, true, true);
+    addDoorWindow(-wZ * 0.22, hY * 0.16, wZ * 0.26, hY * 0.24);
+    addDoorWindow(wZ * 0.22, hY * 0.16, wZ * 0.26, hY * 0.24);
+  } else if (doorStyle === 'overwing') {
+    // Sleek compact overwing emergency exit: aligned rounded squircle passenger window + small top pull latch
+    addDoorWindow(0, hY * 0.12, wZ * 0.52, hY * 0.36);
+    const hLoop = roundedRectLoop2D(wZ * 0.12, hY * 0.038, 0.016, 2);
+    sp.fillFan('air_alu_dark', sp.pt(0, hY * 0.38, 0.033), sp.mapLoop(hLoop, 1, 1, 0.033, 0, hY * 0.38));
+    sp.fillFan(pal.polished, sp.pt(0, hY * 0.38, 0.038), sp.mapLoop(hLoop, 0.65, 0.50, 0.038, 0, hY * 0.38));
+  } else {
+    // Main L1/L2/R1/R2 passenger boarding plug door: centered rounded squircle porthole + recessed handle pocket + hinges!
+    addDoorWindow(0, hY * 0.24, Math.min(0.32, wZ * 0.38), Math.min(0.40, hY * 0.23));
+    const hx = -wZ * 0.27;
+    const hy = -hY * 0.04;
+    const hLoop = roundedRectLoop2D(wZ * 0.085, hY * 0.082, 0.026, 2);
+    const hOut = sp.mapLoop(hLoop, 1.18, 1.14, 0.031, hx, hy);
+    const hIn = sp.mapLoop(hLoop, 0.96, 0.96, 0.036, hx, hy);
+    sp.ringBand(pal.seam, hOut, hIn);
+    sp.fillFan('air_alu_dark', sp.pt(hx, hy, 0.036), hIn);
+    // Satin-chrome pull-out T-bar lever + tiny push-button latch
+    const leverPts = [sp.pt(hx, hy - hY * 0.055, 0.043), sp.pt(hx, hy + hY * 0.055, 0.043)];
+    b.addTube(pal.polished, leverPts, 0.018, 6, true, true);
+    const btnPt = sp.pt(hx, hy + hY * 0.095, 0.037);
+    b.addSphere('air_beacon_red', 0.018, 6, 5, btnPt.x, btnPt.y, btnPt.z);
+    // Twin curved stainless hinge knuckles along forward (+dx) door edge + sleek top/bottom assist-bar marks
+    for (const ky of [-0.28, 0.28]) {
+      const k0 = sp.pt(hw * 0.92, hY * ky - 0.045, 0.033);
+      const k1 = sp.pt(hw * 0.92, hY * ky + 0.045, 0.033);
+      b.addTube(pal.polished, [k0, k1], 0.016, 6, true, true);
+    }
+    // Subtle rounded hinge-flap accent band at very top & bottom of 737 plug door
+    for (const fy of [-0.42, 0.42]) {
+      const fPts: THREE.Vector3[] = [];
+      for (let s = 0; s <= 4; s++) fPts.push(sp.pt(lerp(-hw * 0.56, hw * 0.56, s / 4), hY * fy, 0.031));
+      b.addTube('air_alu_seam', fPts, 0.008, 4, true, true);
+    }
+  }
 }
 
 /** Adds sleek external airframe micro-details: pitot probes, AOA vanes, VHF blade antennas, SATCOM dome, beacon & APU! */

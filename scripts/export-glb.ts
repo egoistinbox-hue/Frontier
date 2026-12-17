@@ -158,7 +158,7 @@ async function main(): Promise<void> {
     seed: Math.round(readNumFlag('--damage-seed', DEFAULT_DAMAGE.seed)),
     severity: Math.min(1, Math.max(0.25, readNumFlag('--severity', DEFAULT_DAMAGE.severity))),
   };
-  console.log(`Building Frontier v5 scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
+  console.log(`Building Frontier v6 scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
 
   const mats = new MaterialLibrary();
   const planeDesert = buildPlaneDesertScene(mats, damage);
@@ -290,7 +290,7 @@ async function main(): Promise<void> {
 
     // Export machine-readable race splines, drive-through tunnel portals & breakable deck-gap AABBs!
     const racePayload = {
-      generator: 'Frontier Shipwreck & Aircraft Crash Engine v5',
+      generator: 'Frontier Shipwreck & Aircraft Crash Engine v6',
       units: 'meters',
       upAxis: 'Y',
       damage,

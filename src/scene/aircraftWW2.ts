@@ -143,13 +143,15 @@ export function buildWW2Fighter(mats: MaterialLibrary, variant: AircraftVariant,
   // Dorsal whip radio mast behind canopy
   b.addTube('air_gunmetal', [v3(0, 1.72, -1.35), v3(0, 2.38, -1.62)], 0.018, 5, true, true);
 
-  // Huge sleek tapered P-51D parabolic spinner + 4 wide-chord twisted Hamilton Standard paddle blades!
+  // Huge sleek tapered P-51D parabolic spinner + 4 wide-chord rubber-cuffed Hamilton Standard paddle blades!
   addPropeller(b, v3(0, 1.18, 4.92), 1.70, 4, pal.prop, 'air_prop_yellow', pal.propTip, {
     spinnerLen: 0.86,
-    spinnerR: 0.36,
+    spinnerR: 0.37,
     bentSeed: 34 + damage.seed,
-    yawOffset: 0.65,
-    chordMul: 0.165,
+    yawOffset: 0.78,
+    bladeStyle: 'cuffed',
+    chordMul: 0.195,
+    maxBent: 2,
   });
 
   // Smooth Karman wing-root fillets + laminar-flow wings with 6 protruding .50-cal Browning muzzles & drop tank!
@@ -204,8 +206,15 @@ export function buildWW2Fighter(mats: MaterialLibrary, variant: AircraftVariant,
     }
   }
   // Collapsed main gear tire poking slightly from belly + steerable tailwheel
-  addLandingGear(b, v3(-1.35, 0.92, 1.05), 0.72, 0.32, 0.16, 1, pal.belly, pal.tire, pal.dull, [0.42, 0, -0.82]);
-  addLandingGear(b, v3(0, 0.98, -4.15), 0.32, 0.14, 0.08, 1, pal.dull, pal.tire, pal.dull, [-0.12, 0, 0]);
+  addLandingGear(b, v3(-1.35, 0.92, 1.05), 0.72, 0.32, 0.16, 1, pal.belly, pal.tire, 'air_alu_bare', [0.42, 0, -0.82], {
+    style: 'fighter',
+    sideBraceDir: 1,
+    doorSide: -1,
+    doorMat: pal.belly,
+  });
+  addLandingGear(b, v3(0, 0.98, -4.15), 0.32, 0.14, 0.08, 1, pal.dull, pal.tire, 'air_alu_bare', [-0.12, 0, 0], {
+    style: 'tailwheel',
+  });
 
   // Iconic P-51D vertical fin with sweeping dorsal fillet & rounded tip (FIXED OUTWARD WINDING!)
   addTailFin(b, v3(0, 1.32, -4.15), 1.88, 1.82, 0.78, -0.42, pal.skinA, pal.rib, {
@@ -318,6 +327,7 @@ export function buildWW2Transport(mats: MaterialLibrary, variant: AircraftVarian
     frameMat: pal.skinA,
     interiorU: 0.845,
     floorY: 1.48,
+    cornerFrac: 0.22,
   });
 
   // Signature glossy dorsal glass astrodome bubble + aluminum collar ring (Ref 1!)
@@ -327,9 +337,14 @@ export function buildWW2Transport(mats: MaterialLibrary, variant: AircraftVarian
   b.popMatrix();
   // Iconic chin ADF/Pitot mast hanging beneath the bulbous nose (Ref 1!)
   b.addTube('air_alu_polished', [v3(0.28, 0.56, 8.15), v3(0.28, 0.02, 8.05), v3(0.28, 0.02, 7.72)], 0.028, 6, true, true);
-  // Subtle curved fuselage lap-joint seam band right along olive/bare-aluminum belly boundary (Ref 1!)
-  addWindowRow(b, ev, zones, 0.28, 0.77, 0.58, 7, 0.46, 0.36, pal.glass, false, 47 + damage.seed);
-  addCabinDoor(b, ev, zones, 0.24, 0.48, 1, 1.24, 1.04, pal); // famous double C-47 paratroop cargo door!
+  // Classic DC-3/C-47 rounded-corner horizontal cabin windows + curved double paratroop cargo door (Ref 1!)
+  addWindowRow(b, ev, zones, 0.28, 0.77, 0.58, 7, 0.46, 0.36, pal.glass, false, 47 + damage.seed, {
+    shape: 'rounded-rect',
+    shades: false,
+    cornerRatio: 0.44,
+    bezelMat: 'air_alu_dull',
+  });
+  addCabinDoor(b, ev, zones, 0.24, 0.48, 1, 1.24, 1.04, pal, { doorStyle: 'cargo', cornerRatio: 0.22 });
   addAirframeAvionics(b, ev, zones, pal, { pitotU: 0.90, vhfUs: [0.76, 0.30], beaconU: 0.70 });
 
   // Smooth polished-aluminum Karman belly/wing-root fairing!
@@ -367,17 +382,25 @@ export function buildWW2Transport(mats: MaterialLibrary, variant: AircraftVarian
       cowlFlaps: true,
       bellyMat: pal.belly,
     });
-    // Wide-chord 3-blade twisted Hamilton Standard paddle prop with yellow tips (Ref 1!)
-    addPropeller(b, v3(ex, 1.12, 6.22), 1.98, 3, pal.prop, 'air_gunmetal', pal.propTip, {
+    // Authentic 3-blade Hamilton Standard Hydromatic prop: exposed 3-way spider hub, pitch dome, ribbed clamps & broad paddle blades!
+    addPropeller(b, v3(ex, 1.12, 6.22), 2.00, 3, pal.prop, 'air_alu_polished', pal.propTip, {
       spinnerLen: 0.56,
-      spinnerR: 0.25,
+      spinnerR: 0.28,
       bentSeed: (side === 1 ? 47 : 58) + damage.seed,
       yawOffset: side === 1 ? 0.32 : 0.88,
-      chordMul: 0.155,
+      bladeStyle: 'hydromatic',
+      chordMul: 0.184,
+      maxBent: 1,
     });
-    // Signature C-47 half-exposed main landing-gear tire tucked right under the radial nacelle!
-    addLandingGear(b, v3(ex, 0.62, 2.75), 1.08, 0.56, 0.30, 1, pal.belly, pal.tire, pal.dull, [0.35, 0, side * 0.10]);
+    // Signature C-47 half-exposed dual-oleo twin-fork main landing gear straddling huge grooved balloon tire!
+    addLandingGear(b, v3(ex, 0.68, 2.75), 1.06, 0.56, 0.32, 1, pal.belly, pal.tire, 'air_alu_bare', [0.35, 0, side * 0.10], {
+      style: 'twin-fork',
+    });
   }
+  // Classic non-retractable C-47 tailwheel under the aft empennage
+  addLandingGear(b, v3(0, 1.26, -8.35), 0.48, 0.20, 0.12, 1, pal.dull, pal.tire, 'air_alu_bare', [-0.14, 0, 0], {
+    style: 'tailwheel',
+  });
 
   // Tall rounded DC-3 vertical fin & sweeping dorsal fillet (FIXED OUTWARD WINDING!) + red beacon (Ref 1!)
   addTailFin(b, v3(0, 1.92, -7.65), 3.45, 3.55, 1.28, -0.92, pal.skinA, pal.rib, {

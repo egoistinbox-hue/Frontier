@@ -7,11 +7,26 @@ export type SceneId =
   | 'plane-jungle'
   | 'plane-arctic'
   | 'plane-city'
+  | 'train-city'
+  | 'train-desert'
+  | 'train-forest'
   | 'modern-asset'
   | 'old-asset'
-  | 'aircraft-asset';
+  | 'aircraft-asset'
+  | 'train-asset';
 export type EnvironmentVariant = 'desert' | 'ocean';
 export type AircraftVariant = 'desert' | 'jungle' | 'arctic' | 'city' | 'ocean';
+export type TrainVariant = 'city' | 'desert' | 'forest' | 'arctic' | 'clean';
+export type TrainCondition = 'intact' | 'abandoned' | 'wrecked';
+export type TrainClass =
+  | 'diesel-loco'
+  | 'subway-emu'
+  | 'passenger-coach'
+  | 'boxcar'
+  | 'tank-car'
+  | 'flatcar'
+  | 'hopper-car'
+  | 'caboose';
 export type AircraftEra = 'ww1' | 'ww2' | 'commercial' | 'military';
 export type AircraftClass =
   | 'biplane'

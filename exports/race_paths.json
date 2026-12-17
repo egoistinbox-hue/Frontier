@@ -1,5 +1,5 @@
 {
-  "generator": "Frontier Shipwreck & Aircraft Crash Engine v8 (SolidArc CAD)",
+  "generator": "Frontier Shipwreck, Aircraft & Train Engine v9 (SolidArc CAD + Procedural Trains)",
   "units": "meters",
   "upAxis": "Y",
   "damage": {
@@ -2222,6 +2222,272 @@
             2.78
           ],
           "nodeName": "Breakable_DeckGap_turboprop_floor_42"
+        }
+      ]
+    },
+    {
+      "scene": "train_city_scene",
+      "closed": false,
+      "waypoints": [
+        [
+          -2.9,
+          1.46,
+          17.5
+        ],
+        [
+          3.6,
+          1.46,
+          17.5
+        ],
+        [
+          7.8,
+          1.46,
+          17.5
+        ],
+        [
+          12,
+          1.46,
+          17.5
+        ],
+        [
+          18.5,
+          1.46,
+          17.5
+        ],
+        [
+          8.63,
+          3.6,
+          16.41
+        ],
+        [
+          2.19,
+          3.6,
+          17.3
+        ],
+        [
+          -0.58,
+          3.76,
+          17.68
+        ],
+        [
+          -3.34,
+          3.92,
+          18.07
+        ],
+        [
+          -9.78,
+          3.92,
+          18.95
+        ]
+      ],
+      "portals": [
+        {
+          "id": "boxcar_portal_42_0",
+          "ship": "Train_Boxcar_city_0",
+          "kind": "tunnel",
+          "entry": [
+            3.5999999999999996,
+            1.4599999999999997,
+            17.5
+          ],
+          "center": [
+            7.8,
+            1.4599999999999997,
+            17.5
+          ],
+          "exit": [
+            12,
+            1.4599999999999997,
+            17.5
+          ],
+          "width": 3.05,
+          "height": 2.9
+        },
+        {
+          "id": "subway_portal_42_0",
+          "ship": "Train_SubwayEMU_city_0",
+          "kind": "tunnel",
+          "entry": [
+            2.1934116697544415,
+            3.60180334289446,
+            17.30078301635514
+          ],
+          "center": [
+            -0.5757027347161363,
+            3.7626917403828277,
+            17.68303991754488
+          ],
+          "exit": [
+            -3.3448171391867145,
+            3.923580137871196,
+            18.065296818734616
+          ],
+          "width": 1.4,
+          "height": 1.9
+        }
+      ],
+      "breakables": [
+        {
+          "id": "boxcar_door_42_0",
+          "ship": "Train_Boxcar_city_0",
+          "style": "wood-planks",
+          "center": [
+            7.8,
+            1.38,
+            17.5
+          ],
+          "size": [
+            2.37,
+            0.4,
+            2.42
+          ],
+          "nodeName": "Breakable_DeckGap_boxcar_door_42_0"
+        }
+      ]
+    },
+    {
+      "scene": "train_desert_scene",
+      "closed": false,
+      "waypoints": [
+        [
+          -5.4,
+          1.07,
+          10.47
+        ],
+        [
+          -0.13,
+          1.07,
+          6.68
+        ],
+        [
+          3.26,
+          1.49,
+          4.23
+        ],
+        [
+          6.66,
+          1.91,
+          1.79
+        ],
+        [
+          11.93,
+          1.91,
+          -2.01
+        ]
+      ],
+      "portals": [
+        {
+          "id": "boxcar_portal_42_1",
+          "ship": "Train_Boxcar_desert_1",
+          "kind": "tunnel",
+          "entry": [
+            -0.12715259327745398,
+            1.0735057941363664,
+            6.675112565388963
+          ],
+          "center": [
+            3.2643171838898066,
+            1.4924707484960966,
+            4.233309723720659
+          ],
+          "exit": [
+            6.655786961057068,
+            1.9114357028558269,
+            1.7915068820523552
+          ],
+          "width": 3.05,
+          "height": 2.9
+        }
+      ],
+      "breakables": [
+        {
+          "id": "boxcar_door_42_1",
+          "ship": "Train_Boxcar_desert_1",
+          "style": "wood-planks",
+          "center": [
+            3.27,
+            1.39,
+            4.27
+          ],
+          "size": [
+            3.23,
+            0.48,
+            3.26
+          ],
+          "nodeName": "Breakable_DeckGap_boxcar_door_42_1"
+        }
+      ]
+    },
+    {
+      "scene": "train_forest_scene",
+      "closed": false,
+      "waypoints": [
+        [
+          -18.11,
+          4.92,
+          23.03
+        ],
+        [
+          -12.64,
+          4.92,
+          19.52
+        ],
+        [
+          -9.19,
+          4.01,
+          17.3
+        ],
+        [
+          -5.74,
+          3.97,
+          15.09
+        ],
+        [
+          -0.27,
+          4.24,
+          11.57
+        ]
+      ],
+      "portals": [
+        {
+          "id": "boxcar_portal_42_3",
+          "ship": "Train_Boxcar_forest_3",
+          "kind": "tunnel",
+          "entry": [
+            -12.63905379698889,
+            4.9209901476351945,
+            19.517655034210968
+          ],
+          "center": [
+            -9.190499765462343,
+            4.005158884467438,
+            17.302090052305328
+          ],
+          "exit": [
+            -5.741945733935797,
+            3.089327621299681,
+            15.086525070399684
+          ],
+          "width": 3.05,
+          "height": 2.9
+        }
+      ],
+      "breakables": [
+        {
+          "id": "boxcar_door_42_3",
+          "ship": "Train_Boxcar_forest_3",
+          "style": "wood-planks",
+          "center": [
+            -9.21,
+            3.95,
+            17.33
+          ],
+          "size": [
+            3.19,
+            0.87,
+            3.2
+          ],
+          "nodeName": "Breakable_DeckGap_boxcar_door_42_3"
         }
       ]
     }

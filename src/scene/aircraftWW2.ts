@@ -87,9 +87,9 @@ export function buildWW2Transport(
   const tunZ = (tun.u - 0.5) * LEN;
 
   const panes: CockpitPaneSpec[] = [
-    { bl: [0.892, 0.97], br: [0.876, 0.78], tr: [0.848, 0.83], tl: [0.858, 0.97], wiper: true },
-    { bl: [0.876, 0.78], br: [0.850, 0.66], tr: [0.834, 0.76], tl: [0.848, 0.83] },
-    { bl: [0.850, 0.66], br: [0.822, 0.68], tr: [0.818, 0.77], tl: [0.834, 0.76] },
+    { bl: [0.890, 0.988], br: [0.872, 0.785], tr: [0.844, 0.835], tl: [0.856, 0.988], wiper: true },
+    { bl: [0.872, 0.785], br: [0.846, 0.660], tr: [0.830, 0.768], tl: [0.844, 0.835] },
+    { bl: [0.846, 0.660], br: [0.816, 0.682], tr: [0.812, 0.778], tl: [0.830, 0.768] },
   ];
 
   const ev = addLoftedFuselage(b, stations, zones, pal, {
@@ -98,7 +98,7 @@ export function buildWW2Transport(
     thickness: 0.075,
     stripeV: null,
     bellyV: (u) => lerp(0.32, 0.38, clamp((u - 0.7) * 3, 0, 1)),
-    cockpitHole: cockpitHoleFromPanes(panes),
+    cockpitHole: null,
     radomeSeamU: 0.945,
     panelRingCount: 0,
     ringCount: 30,
@@ -121,11 +121,10 @@ export function buildWW2Transport(
 
   addSculptedCockpit(b, ev, panes, pal, {
     depth: 0.20,
-    collarWidth: 0.072,
-    frameMat: pal.skinA,
-    interiorU: 0.845,
-    floorY: 1.48,
-    cornerFrac: 0.22,
+    collarWidth: 0.066,
+    frameMat: 'air_alu_dull',
+    cornerFrac: 0.16,
+    maxU: 0.940,
   });
 
   addWindowRow(b, ev, zones, 0.28, 0.77, 0.58, 7, 0.46, 0.36, pal.glass, false, 47 + damage.seed, {

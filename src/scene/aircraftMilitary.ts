@@ -88,10 +88,10 @@ export function buildMilitaryCargo(
   const tunZ = (tun.u - 0.5) * LEN;
 
   const panes: CockpitPaneSpec[] = [
-    { bl: [0.928, 0.97], br: [0.916, 0.82], tr: [0.890, 0.86], tl: [0.898, 0.97], wiper: true },
-    { bl: [0.916, 0.82], br: [0.898, 0.68], tr: [0.876, 0.77], tl: [0.890, 0.86], wiper: false, brokenStbd: true },
-    { bl: [0.898, 0.68], br: [0.876, 0.58], tr: [0.862, 0.70], tl: [0.876, 0.77] },
-    { bl: [0.876, 0.58], br: [0.858, 0.61], tr: [0.854, 0.71], tl: [0.862, 0.70] },
+    { bl: [0.928, 0.990], br: [0.916, 0.818], tr: [0.888, 0.858], tl: [0.896, 0.990], wiper: true },
+    { bl: [0.916, 0.818], br: [0.898, 0.672], tr: [0.874, 0.772], tl: [0.888, 0.858], brokenStbd: true },
+    { bl: [0.898, 0.672], br: [0.874, 0.576], tr: [0.858, 0.706], tl: [0.874, 0.772] },
+    { bl: [0.874, 0.576], br: [0.848, 0.608], tr: [0.844, 0.716], tl: [0.858, 0.706] },
   ];
 
   const ev = addLoftedFuselage(b, stations, zones, pal, {
@@ -100,7 +100,7 @@ export function buildMilitaryCargo(
     thickness: 0.115,
     stripeV: null,
     bellyV: 0.20,
-    cockpitHole: cockpitHoleFromPanes(panes),
+    cockpitHole: null,
     radomeSeamU: 0.942,
     radomeMat: 'air_stealth_dark',
     panelRingCount: 0,
@@ -114,12 +114,11 @@ export function buildMilitaryCargo(
   });
 
   addSculptedCockpit(b, ev, panes, pal, {
-    depth: 0.26,
-    collarWidth: 0.088,
-    interiorU: 0.888,
-    floorY: 2.55,
+    depth: 0.24,
+    collarWidth: 0.080,
+    frameMat: 'air_alu_dark',
     eyebrows: false,
-    cornerFrac: 0.20,
+    cornerFrac: 0.15,
     maxU: 0.937,
   });
 

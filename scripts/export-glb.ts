@@ -15,6 +15,7 @@ import {
   buildPlaneDesertScene,
   buildPlaneJungleScene,
 } from '../src/scene/buildPlaneScenes';
+import { buildTrainCityScene, buildTrainDesertScene, buildTrainForestScene } from '../src/scene/buildTrainScenes';
 import { computeSceneStats } from '../src/scene/geom';
 import { MaterialLibrary, MATERIAL_SPECS } from '../src/scene/materials';
 import { buildNavalCorvette, buildOilTanker, buildSubmarine } from '../src/scene/modernFleet';
@@ -24,6 +25,7 @@ import { buildChineseJunk, buildRomanTrireme } from '../src/scene/moreOldFleet';
 import { buildBrigantine, buildCaravel, buildVikingLongship } from '../src/scene/oldFleet';
 import { buildOldGalleon } from '../src/scene/oldShip';
 import { registerSolidArcGlb, SOLIDARC_AIRCRAFT_KEYS } from '../src/scene/solidArcLoader';
+import { buildTrainByClass } from '../src/scene/trainFreight';
 import { DEFAULT_DAMAGE, type BuiltScene, type DamageConfig } from '../src/scene/types';
 
 // Minimal FileReader polyfill for Three.js GLTFExporter binary mode in Node.js
@@ -154,29 +156,39 @@ function dumpSceneForPreview(scene: BuiltScene, dumpPath: string): void {
 async function main(): Promise<void> {
   const dumpOnly = process.argv.includes('--dump-preview');
   const dumpPlanes = process.argv.includes('--dump-planes');
+  const dumpTrains = process.argv.includes('--dump-trains');
   const skipGlb = process.argv.includes('--no-glb');
   const damage: DamageConfig = {
     seed: Math.round(readNumFlag('--damage-seed', DEFAULT_DAMAGE.seed)),
     severity: Math.min(1, Math.max(0.25, readNumFlag('--severity', DEFAULT_DAMAGE.severity))),
   };
-  console.log(`Building Frontier v8 (SolidArc CAD) scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
+  console.log(`Building Frontier v9 (SolidArc CAD + Procedural Trains) scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
 
-  // Load all 8 pre-built SolidArc CAD aircraft `.glb` packs from public/cad/
-  const cadDir = path.join(process.cwd(), 'public', 'cad');
-  for (const key of SOLIDARC_AIRCRAFT_KEYS) {
-    const buf = fs.readFileSync(path.join(cadDir, `${key}.glb`));
-    registerSolidArcGlb(key, new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+  const needPlanes = !skipGlb || dumpPlanes;
+  const needShips = !skipGlb || dumpOnly;
+  const needTrains = !skipGlb || dumpTrains;
+
+  if (needPlanes) {
+    // Load all 8 pre-built SolidArc CAD aircraft `.glb` packs from public/cad/
+    const cadDir = path.join(process.cwd(), 'public', 'cad');
+    for (const key of SOLIDARC_AIRCRAFT_KEYS) {
+      const buf = fs.readFileSync(path.join(cadDir, `${key}.glb`));
+      registerSolidArcGlb(key, new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+    }
   }
 
   const mats = new MaterialLibrary();
-  const planeDesert = buildPlaneDesertScene(mats, damage);
-  const planeJungle = buildPlaneJungleScene(mats, damage);
-  const planeArctic = buildPlaneArcticScene(mats, damage);
-  const planeCity = buildPlaneCityScene(mats, damage);
-  const desert = dumpPlanes && skipGlb ? null : buildDesertScene(mats, damage);
-  const ocean = dumpPlanes && skipGlb ? null : buildOceanScene(mats, damage);
+  const planeDesert = needPlanes ? buildPlaneDesertScene(mats, damage) : null;
+  const planeJungle = needPlanes ? buildPlaneJungleScene(mats, damage) : null;
+  const planeArctic = needPlanes ? buildPlaneArcticScene(mats, damage) : null;
+  const planeCity = needPlanes ? buildPlaneCityScene(mats, damage) : null;
+  const trainCity = needTrains ? buildTrainCityScene(mats, damage) : null;
+  const trainDesert = needTrains ? buildTrainDesertScene(mats, damage) : null;
+  const trainForest = needTrains ? buildTrainForestScene(mats, damage) : null;
+  const desert = needShips ? buildDesertScene(mats, damage) : null;
+  const ocean = needShips ? buildOceanScene(mats, damage) : null;
 
-  if (dumpPlanes) {
+  if (dumpPlanes && planeDesert && planeJungle && planeArctic && planeCity) {
     fs.mkdirSync('/tmp/frontier_preview', { recursive: true });
     const list: Array<[string, BuiltScene]> = [
       ['plane_desert', planeDesert],
@@ -199,6 +211,31 @@ async function main(): Promise<void> {
       console.log(`  preview ${key}: ${sc.stats.triangles} tris, ${sc.raceTrack?.portals.length ?? 0} portals, ${sc.raceTrack?.breakables.length ?? 0} breakables`);
     }
     fs.writeFileSync('/tmp/frontier_preview/planes_cameras.json', JSON.stringify(camMap, null, 2));
+  }
+
+  if (dumpTrains && trainCity && trainDesert && trainForest) {
+    fs.mkdirSync('/tmp/frontier_preview', { recursive: true });
+    const tList: Array<[string, BuiltScene]> = [
+      ['train_city', trainCity],
+      ['train_desert', trainDesert],
+      ['train_forest', trainForest],
+      ['tr_diesel_clean', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'diesel-loco', trainVariant: 'clean', trainCondition: 'intact', damage })],
+      ['tr_diesel_desert', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'diesel-loco', trainVariant: 'desert', trainCondition: 'abandoned', damage })],
+      ['tr_subway_city', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'subway-emu', trainVariant: 'city', trainCondition: 'abandoned', damage })],
+      ['tr_coach_forest', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'passenger-coach', trainVariant: 'forest', trainCondition: 'abandoned', damage })],
+      ['tr_boxcar_desert', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'boxcar', trainVariant: 'desert', trainCondition: 'wrecked', damage })],
+      ['tr_tank_desert', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'tank-car', trainVariant: 'desert', trainCondition: 'abandoned', damage })],
+      ['tr_flatcar_city', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'flatcar', trainVariant: 'city', trainCondition: 'abandoned', damage })],
+      ['tr_hopper_forest', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'hopper-car', trainVariant: 'forest', trainCondition: 'abandoned', damage })],
+      ['tr_caboose_forest', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'caboose', trainVariant: 'forest', trainCondition: 'abandoned', damage })],
+    ];
+    const tCamMap: Record<string, { cameras: BuiltScene['cameras']; mood: BuiltScene['moods'][0] }> = {};
+    for (const [key, sc] of tList) {
+      dumpSceneForPreview(sc, `/tmp/frontier_preview/${key}.bin`);
+      tCamMap[key] = { cameras: sc.cameras, mood: sc.moods[0] };
+      console.log(`  preview ${key}: ${sc.stats.triangles} tris, ${sc.raceTrack?.portals.length ?? 0} portals, ${sc.raceTrack?.breakables.length ?? 0} breakables`);
+    }
+    fs.writeFileSync('/tmp/frontier_preview/trains_cameras.json', JSON.stringify(tCamMap, null, 2));
   }
 
   if (dumpOnly && desert && ocean) {
@@ -230,7 +267,7 @@ async function main(): Promise<void> {
     console.log('Ocean stats:', ocean.stats, 'portals:', ocean.raceTrack?.portals.length, 'breakables:', ocean.raceTrack?.breakables.length);
   }
 
-  if (!skipGlb && desert && ocean) {
+  if (!skipGlb && desert && ocean && planeDesert && planeJungle && planeArctic && planeCity && trainCity && trainDesert && trainForest) {
     // Verify strictly zero texture maps on every single material!
     let texCount = 0;
     for (const key of Object.keys(MATERIAL_SPECS) as Array<keyof typeof MATERIAL_SPECS>) {
@@ -282,6 +319,17 @@ async function main(): Promise<void> {
       ['aircraft_turboprop_desert.glb', buildTurboprop(mats, 'desert', damage)],
       ['aircraft_stealth_jet_city.glb', buildFighterJet(mats, 'city', damage)],
       ['aircraft_military_cargo_arctic.glb', buildMilitaryCargo(mats, 'arctic', damage)],
+      ['train_city_scene.glb', trainCity.root],
+      ['train_desert_scene.glb', trainDesert.root],
+      ['train_forest_scene.glb', trainForest.root],
+      ['train_diesel_loco_desert.glb', buildTrainByClass('diesel-loco', mats, { variant: 'desert', condition: 'abandoned', damage }).group],
+      ['train_subway_emu_city.glb', buildTrainByClass('subway-emu', mats, { variant: 'city', condition: 'abandoned', damage, racePortal: true }).group],
+      ['train_passenger_coach_forest.glb', buildTrainByClass('passenger-coach', mats, { variant: 'forest', condition: 'abandoned', damage, racePortal: true }).group],
+      ['train_boxcar_desert.glb', buildTrainByClass('boxcar', mats, { variant: 'desert', condition: 'wrecked', damage, racePortal: true, doorOpen: 1.0 }).group],
+      ['train_tank_car_desert.glb', buildTrainByClass('tank-car', mats, { variant: 'desert', condition: 'abandoned', damage }).group],
+      ['train_flatcar_city.glb', buildTrainByClass('flatcar', mats, { variant: 'city', condition: 'abandoned', damage, doubleStack: true }).group],
+      ['train_hopper_car_forest.glb', buildTrainByClass('hopper-car', mats, { variant: 'forest', condition: 'abandoned', damage }).group],
+      ['train_caboose_forest.glb', buildTrainByClass('caboose', mats, { variant: 'forest', condition: 'abandoned', damage }).group],
     ];
 
     let totalBytes = 0;
@@ -298,7 +346,7 @@ async function main(): Promise<void> {
 
     // Export machine-readable race splines, drive-through tunnel portals & breakable deck-gap AABBs!
     const racePayload = {
-      generator: 'Frontier Shipwreck & Aircraft Crash Engine v8 (SolidArc CAD)',
+      generator: 'Frontier Shipwreck, Aircraft & Train Engine v9 (SolidArc CAD + Procedural Trains)',
       units: 'meters',
       upAxis: 'Y',
       damage,
@@ -309,6 +357,9 @@ async function main(): Promise<void> {
         planeJungle.raceTrack,
         planeArctic.raceTrack,
         planeCity.raceTrack,
+        trainCity.raceTrack,
+        trainDesert.raceTrack,
+        trainForest.raceTrack,
       ].filter(Boolean),
     };
     fs.writeFileSync(path.join(outDir, 'race_paths.json'), JSON.stringify(racePayload, null, 2));
@@ -318,9 +369,9 @@ async function main(): Promise<void> {
       .map((s) => `| \`${s.name}\` | \`${s.color}\` | ${s.roughness.toFixed(2)} | ${s.metalness.toFixed(2)} | ${s.category} |`)
       .join('\n');
 
-    const guide = `# Frontier Shipwreck & Crashed Aircraft Assets — AAA Import Guide
+    const guide = `# Frontier Shipwreck, Aircraft & Train Assets — AAA Import Guide
 
-All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Military) are exported in **binary glTF 2.0 (\`.glb\`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with \`--damage-seed ${damage.seed} --severity ${damage.severity}\`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
+All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Military), and procedural modular trains (Locomotive, Subway EMU, Passenger Coach, Boxcar, Tank Car, Flatcar, Hopper, Caboose) are exported in **binary glTF 2.0 (\`.glb\`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with \`--damage-seed ${damage.seed} --severity ${damage.severity}\`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
 
 ## Exported Files (${jobs.length} GLBs · ${(totalBytes / (1024 * 1024)).toFixed(2)} MB)
 
@@ -333,7 +384,8 @@ ${rows.join('\n')}
 - **\`exports/race_paths.json\`**: Closed spline waypoints, port-to-starboard hull-tunnel portals (\`entry\`, \`center\`, \`exit\`, \`width\`, \`height\`), and breakable deck-gap trigger bounding boxes for both **Skeleton Dune (Desert)** and **Abyssal Shelf (Ocean)**.
 - **\`Breakable_DeckGap_*\` glTF Nodes**: Every hero vessel includes a named group spanning a deck gap (cargo hold hatch, helideck grate, promenade glass atrium skylight, waist plank bridge, or catwalk). Each group contains independent pre-fractured shard child meshes (\`Shard_0..N\`) plus an intact rim frame — swap in a Chaos/PhysX/Jolt trigger volume matching \`race_paths.json\` so players can smash straight through on contact.
 - **Unobstructed Hull Tunnels**: Internal transverse ribs, stringers, bulkheads, boilers, and submarine ring frames are procedurally carved clear inside each tunnel's corridor (\`side: 0\`), paired with outward-curled 3D torn-steel petals and salvaged drive-up ramps (\`Desert_RaceRamps\` / \`Ocean_RaceRamps\`).
-- **Non-Exported Overlays**: Sky domes, volumetric god rays, dust/marine snow, and the glowing \`FX_RacePathOverlay\` ribbon stay strictly out of \`.glb\` exports.
+- **Non-Exported Overlays**: Sky domes, volumetric god rays, dust/marine snow, studio display tracks (\`FX_StudioDisplayTrack\`), and the glowing \`FX_RacePathOverlay\` ribbon stay strictly out of \`.glb\` exports.
+- **Modular Procedural Trains**: Built to real **1.435 m standard gauge** with running railhead at **\`y = 0\`** and **\`+Z\` forward**. Every car keeps cleanly articulated child nodes: \`Bogie_Front\` / \`Bogie_Rear\` (yaw pivot for curved track following), \`*_Axle_0..N\` (rotate around local \`X\` by \`-distance / wheelRadius\`), sliding \`Door_*\` leaves, and \`Pantograph_0\` on the Subway EMU. Coupler snap points (\`front\` / \`rear\`), dimensions, gauge, and wheel radius are embedded in \`userData.trainMeta\` and \`userData.couplers\` (glTF \`extras\`). Boxcars, passenger coaches, and subway EMUs include openable doors and optional drive-through \`Breakable_DeckGap_*\` portals.
 - **Regenerate with a Custom Damage Seed**:
   \`\`\`bash
   npx tsx scripts/export-glb.ts --damage-seed 1337 --severity 0.75

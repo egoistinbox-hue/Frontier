@@ -20,6 +20,8 @@ import {
   Snowflake,
   Sparkles,
   Sun,
+  TrainFront,
+  TrainTrack,
   Trees,
   Waves,
   X,
@@ -36,6 +38,9 @@ import type {
   SceneId,
   SceneStats,
   ShadingMode,
+  TrainClass,
+  TrainCondition,
+  TrainVariant,
 } from '../scene/types';
 import type { ViewerSettings } from './Viewport';
 
@@ -46,6 +51,9 @@ interface HudProps {
   modernClass: ModernShipClass;
   aircraftClass: AircraftClass;
   aircraftVariant: AircraftVariant;
+  trainClass: TrainClass;
+  trainVariant: TrainVariant;
+  trainCondition: TrainCondition;
   damage: DamageConfig;
   gapsBroken: boolean;
   breakableCount: number;
@@ -66,6 +74,9 @@ interface HudProps {
   onSelectModernClass: (c: ModernShipClass) => void;
   onSelectAircraftClass: (c: AircraftClass) => void;
   onSelectAircraftVariant: (v: AircraftVariant) => void;
+  onSelectTrainClass: (c: TrainClass) => void;
+  onSelectTrainVariant: (v: TrainVariant) => void;
+  onSelectTrainCondition: (c: TrainCondition) => void;
   onChangeDamage: (d: DamageConfig) => void;
   onRerollDamage: () => void;
   onToggleBreakGaps: () => void;
@@ -90,6 +101,38 @@ const PLANE_SCENES: Array<{ id: SceneId; label: string; kind: 'boneyard' | 'jung
   { id: 'plane-arctic', label: 'Arctic', kind: 'arctic' },
   { id: 'plane-city', label: 'City', kind: 'city' },
   { id: 'aircraft-asset', label: 'Aircraft (8)', kind: 'aircraft' },
+];
+
+const TRAIN_SCENES: Array<{ id: SceneId; label: string; kind: 'city' | 'desert' | 'forest' | 'trains' }> = [
+  { id: 'train-city', label: 'Metro City', kind: 'city' },
+  { id: 'train-desert', label: 'Desert Line', kind: 'desert' },
+  { id: 'train-forest', label: 'Forest Line', kind: 'forest' },
+  { id: 'train-asset', label: 'Trains (8)', kind: 'trains' },
+];
+
+const TRAIN_CLASSES: Array<{ id: TrainClass; label: string }> = [
+  { id: 'diesel-loco', label: 'Diesel Loco' },
+  { id: 'subway-emu', label: 'Subway EMU' },
+  { id: 'passenger-coach', label: 'Coach' },
+  { id: 'boxcar', label: 'Boxcar' },
+  { id: 'tank-car', label: 'Tank Car' },
+  { id: 'flatcar', label: 'Flatcar' },
+  { id: 'hopper-car', label: 'Hopper' },
+  { id: 'caboose', label: 'Caboose' },
+];
+
+const TRAIN_VARIANTS: Array<{ id: TrainVariant; label: string }> = [
+  { id: 'city', label: 'City' },
+  { id: 'desert', label: 'Desert' },
+  { id: 'forest', label: 'Forest' },
+  { id: 'arctic', label: 'Arctic' },
+  { id: 'clean', label: 'Clean' },
+];
+
+const TRAIN_CONDITIONS: Array<{ id: TrainCondition; label: string }> = [
+  { id: 'intact', label: 'Intact (Live)' },
+  { id: 'abandoned', label: 'Abandoned' },
+  { id: 'wrecked', label: 'Wrecked' },
 ];
 
 const AIRCRAFT_CLASSES: Array<{ id: AircraftClass; label: string }> = [
@@ -147,6 +190,9 @@ export function Hud({
   modernClass,
   aircraftClass,
   aircraftVariant,
+  trainClass,
+  trainVariant,
+  trainCondition,
   damage,
   gapsBroken,
   breakableCount,
@@ -167,6 +213,9 @@ export function Hud({
   onSelectModernClass,
   onSelectAircraftClass,
   onSelectAircraftVariant,
+  onSelectTrainClass,
+  onSelectTrainVariant,
+  onSelectTrainCondition,
   onChangeDamage,
   onRerollDamage,
   onToggleBreakGaps,
@@ -272,6 +321,71 @@ export function Hud({
             </button>
           ))}
         </div>
+
+        <div className="glass scene-switcher interactive" role="tablist" aria-label="Train apocalypse scenes">
+          {TRAIN_SCENES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              role="tab"
+              aria-selected={sceneId === s.id}
+              className={`seg-btn ${sceneId === s.id ? 'active' : ''}`}
+              onClick={() => onSelectScene(s.id)}
+            >
+              {s.kind === 'city' && <Building2 size={13} />}
+              {s.kind === 'desert' && <TrainTrack size={13} />}
+              {s.kind === 'forest' && <Trees size={13} />}
+              {s.kind === 'trains' && <TrainFront size={13} />}
+              {s.label}
+            </button>
+          ))}
+        </div>
+
+        {sceneId === 'train-asset' && (
+          <>
+            <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap' }} role="tablist" aria-label="Train class">
+              {TRAIN_CLASSES.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={trainClass === c.id}
+                  className={`seg-btn ${trainClass === c.id ? 'active' : ''}`}
+                  onClick={() => onSelectTrainClass(c.id)}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap' }} role="tablist" aria-label="Train biome and state">
+              {TRAIN_VARIANTS.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={trainVariant === v.id}
+                  className={`seg-btn ${trainVariant === v.id ? 'active' : ''}`}
+                  onClick={() => onSelectTrainVariant(v.id)}
+                >
+                  {v.label}
+                </button>
+              ))}
+              <span className="seg-divider" />
+              {TRAIN_CONDITIONS.map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={trainCondition === st.id}
+                  className={`seg-btn ${trainCondition === st.id ? 'active' : ''}`}
+                  onClick={() => onSelectTrainCondition(st.id)}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
         {sceneId === 'aircraft-asset' && (
           <>

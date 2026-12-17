@@ -4,7 +4,7 @@ import { buildFighterJet, buildMilitaryCargo } from './aircraftMilitary';
 import { buildBiplane, buildWW1Bomber } from './aircraftWW1';
 import { buildWW2Fighter, buildWW2Transport } from './aircraftWW2';
 import { buildSkyDome } from './atmosphere';
-import { computeSceneStats } from './geom';
+import { MeshBatcher, computeSceneStats } from './geom';
 import { MaterialLibrary, STUDIO_MOODS } from './materials';
 import { buildNavalCorvette, buildOilTanker, buildSubmarine } from './modernFleet';
 import { buildModernFreighter } from './modernShip';
@@ -15,6 +15,9 @@ import { buildOldGalleon } from './oldShip';
 import { buildRaceTrackSystem, extractWorldPortal } from './raceTrack';
 import { localGravityForEuler } from './rigging';
 import { buildStudioPlinth } from './terrain';
+import { createTrainAnimatedRig } from './trainCommon';
+import { buildTrainByClass } from './trainFreight';
+import { addStraightTrackSegment } from './trainTrack';
 import {
   DEFAULT_DAMAGE,
   type AircraftClass,
@@ -26,6 +29,9 @@ import {
   type EnvironmentVariant,
   type ModernShipClass,
   type OldShipClass,
+  type TrainClass,
+  type TrainCondition,
+  type TrainVariant,
 } from './types';
 
 export interface AssetTurntableOptions {
@@ -33,18 +39,21 @@ export interface AssetTurntableOptions {
   modernClass?: ModernShipClass;
   aircraftClass?: AircraftClass;
   aircraftVariant?: AircraftVariant;
+  trainClass?: TrainClass;
+  trainVariant?: TrainVariant;
+  trainCondition?: TrainCondition;
   damage?: DamageConfig;
 }
 
 /**
  * Isolated studio turntable showcase for inspecting and exporting any of the
- * 12 hero shipwreck assets (6 Modern + 6 Old) OR 8 crashed aircraft (WW1, WW2,
- * Commercial, Current Military) across biome flat-PBR variants — complete with
- * live procedural damage, drive-through race tunnel preview, & breakable gaps!
+ * 12 hero shipwreck assets (6 Modern + 6 Old), 8 crashed aircraft (WW1, WW2,
+ * Commercial, Current Military), OR 8 procedural modular train cars across
+ * biome flat-PBR variants & intact/abandoned/wrecked states!
  */
 export function buildAssetTurntableScene(
   mats: MaterialLibrary,
-  kind: 'modern' | 'old' | 'aircraft',
+  kind: 'modern' | 'old' | 'aircraft' | 'train',
   variant: EnvironmentVariant,
   opts: AssetTurntableOptions = {}
 ): BuiltScene {
@@ -65,7 +74,73 @@ export function buildAssetTurntableScene(
   let cameras: CameraPreset[] = [];
   let portalOwner: THREE.Object3D | null = null;
 
-  if (kind === 'aircraft') {
+  if (kind === 'train') {
+    const cls: TrainClass = opts.trainClass ?? 'diesel-loco';
+    const tv: TrainVariant = opts.trainVariant ?? 'desert';
+    const tc: TrainCondition = opts.trainCondition ?? (tv === 'clean' ? 'intact' : 'abandoned');
+    const tvLabel = tv.charAt(0).toUpperCase() + tv.slice(1);
+    const tcLabel = tc.charAt(0).toUpperCase() + tc.slice(1);
+    const built = buildTrainByClass(cls, mats, {
+      variant: tv,
+      condition: tc,
+      damage,
+      liveryIndex: 0,
+      lightsOn: tc === 'intact',
+      racePortal: cls === 'boxcar' || cls === 'passenger-coach' || cls === 'subway-emu',
+      doorOpen: tc === 'intact' ? 0.0 : undefined,
+      doubleStack: true,
+    });
+    const LABELS: Record<TrainClass, [string, string, string]> = {
+      'diesel-loco': ['Heavy Diesel Locomotive', '22.6m Co-Co Wide-Cab (ES44)', 'train_diesel_loco'],
+      'subway-emu': ['Urban Subway EMU', '20.2m Bo-Bo · 4-Door · Pantograph', 'train_subway_emu'],
+      'passenger-coach': ['Intercity Passenger Coach', '24.4m Bo-Bo · Fluted Steel', 'train_passenger_coach'],
+      boxcar: ['50-ft High-Cube Boxcar', '16.8m Bo-Bo · Hollow Drive-Through', 'train_boxcar'],
+      'tank-car': ['DOT-117 Hazmat Tank Car', '17.6m Bo-Bo · Dished Pressure Dome', 'train_tank_car'],
+      flatcar: ['Intermodal Container Flatcar', '19.2m Bo-Bo · Double-Stack ISO', 'train_flatcar'],
+      'hopper-car': ['3-Bay Coal / Bulk Hopper', '16.2m Bo-Bo · Ribbed Gondola', 'train_hopper_car'],
+      caboose: ['Wide-Vision Cupola Caboose', '12.2m Bo-Bo · End Porches', 'train_caboose'],
+    };
+    const [nm, desc, slug] = LABELS[cls];
+    const yaw = -0.34;
+    const railLift = 0.56; // sits cleanly atop studio ballast section resting on plinth y = 0
+    built.group.position.set(0, railLift, 0);
+    built.group.rotation.set(0, yaw, 0);
+    root.add(built.group);
+    portalOwner = built.group;
+    if (tc === 'intact') {
+      animated.push(createTrainAnimatedRig(built, 8.5, true));
+    }
+
+    // Studio display track strip placed inside fxGroup so standalone .glb export contains ONLY the pure train car!
+    const tb = new MeshBatcher();
+    const trackLen = Math.ceil(built.meta.length + 7.5);
+    tb.pushTransform([0, railLift, 0], [0, yaw, 0]);
+    addStraightTrackSegment(tb, -trackLen * 0.5, trackLen * 0.5, {
+      variant: tv,
+      concreteTies: cls === 'subway-emu' || tv === 'city',
+      thirdRail: cls === 'subway-emu',
+      withBallast: true,
+      overgrowth: tv === 'forest' && tc !== 'intact' ? 0.35 : 0,
+      sandDrifts: false,
+      seed: damage.seed + 901,
+    });
+    tb.popMatrix();
+    fxGroup.add(tb.build('FX_StudioDisplayTrack', mats));
+
+    title = nm;
+    subtitle = `${desc} · ${tvLabel} (${tcLabel}) · Seed #${damage.seed}`;
+    exportName = `${slug}_${tv}`;
+    const dist = Math.max(15, built.meta.length * 0.82);
+    plinthR = Math.max(16, built.meta.length * 0.78);
+    cameras = [
+      { id: 'three-quarter', label: '3/4 Hero', position: [dist * 0.92, 6.2, dist * 0.96], target: [0, 2.7, 0], fov: 40 },
+      { id: 'side', label: 'Side Profile', position: [dist * 1.18, 3.2, 1.5], target: [0, 2.6, 0], fov: 38 },
+      { id: 'front', label: 'Front / Cab', position: [-6.5, 3.6, dist * 0.95], target: [0, 2.6, built.meta.halfLen * 0.35], fov: 40 },
+      { id: 'bogie', label: 'Bogie & Coupler', position: [6.8, 2.0, built.meta.halfLen * 0.78], target: [-0.8, 1.35, built.meta.halfLen * 0.52], fov: 34 },
+      { id: 'top', label: 'Plan View', position: [0, dist * 1.55, 4], target: [0, 2.4, 0], fov: 40 },
+    ];
+    root.name = `Asset_${exportName}`;
+  } else if (kind === 'aircraft') {
     const cls: AircraftClass = opts.aircraftClass ?? 'airliner-jet';
     const av: AircraftVariant = opts.aircraftVariant ?? 'desert';
     const avLabel = av.charAt(0).toUpperCase() + av.slice(1);
@@ -411,7 +486,14 @@ export function buildAssetTurntableScene(
   fxGroup.userData.applyMood = sky.applyMood;
 
   return {
-    id: kind === 'aircraft' ? 'aircraft-asset' : kind === 'modern' ? 'modern-asset' : 'old-asset',
+    id:
+      kind === 'train'
+        ? 'train-asset'
+        : kind === 'aircraft'
+          ? 'aircraft-asset'
+          : kind === 'modern'
+            ? 'modern-asset'
+            : 'old-asset',
     title,
     subtitle,
     variant,

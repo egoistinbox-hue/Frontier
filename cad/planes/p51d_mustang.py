@@ -89,25 +89,77 @@ def build(include_detached: bool = False) -> TaggedPart:
             can_secs.append((G.EnsureCounterClockwise(G.PolygonLoop(pts)), t * (can_x1 - can_x0)))
         part.Loft('Canopy.Glass', 'glass', can_f, can_secs, MatchVertices=True)
 
-        # Curved flush canopy sill ring following the canopy's exact perimeter (zero floating straight bar!)
+        def can_dims(t_val: float) -> tuple[float, float]:
+            tv = max(0.0, min(1.0, t_val))
+            return (
+                max(0.014, 0.36 * (math.sin(tv * math.pi) ** 0.50)),
+                max(0.014, 0.56 * (math.sin((tv ** 0.72) * math.pi) ** 0.56)),
+            )
+
+        def can_pt(t_val: float, ang: float, pad: float = 0.0) -> tuple[float, float, float]:
+            rx, rz = can_dims(t_val)
+            x = lerp(can_x0, can_x1, max(0.0, min(1.0, t_val)))
+            y = (rx + pad) * Air.Fair(math.cos(ang), 2.1)
+            z = can_base_z + (rz + pad) * Air.Fair(math.sin(ang), 2.1)
+            return (x, y, z)
+
+        def hull_z_at(x: float, y_abs: float) -> float:
+            u = ev.u_at_x(x)
+            lo, hi = 0.50, 1.00
+            for _ in range(12):
+                mid = 0.5 * (lo + hi)
+                pm = ev.pt_sa(u, mid, 1)
+                if abs(pm[1]) > y_abs:
+                    lo = mid
+                else:
+                    hi = mid
+            return ev.pt_sa(u, 0.5 * (lo + hi), 1)[2]
+
+        # Curved flush canopy sill ring tracing exact bubble-to-fuselage intersection seam!
+        sill_ring = []
         for side in (-1, 1):
             sill_pts = []
             for i in range(1, n_c - 1):
                 t = i / (n_c - 1)
-                rx = 0.355 * (math.sin(t * math.pi) ** 0.50)
-                sill_pts.append((lerp(can_x0, can_x1, t), side * rx, can_base_z + 0.015))
-            part.Pipe(f'Canopy.Sill{side:+d}', 'skinA', sill_pts, 0.022, Segments=10)
+                x = lerp(can_x0, can_x1, t)
+                lo, hi = 0.0, math.pi * 0.49
+                for _ in range(12):
+                    mid = 0.5 * (lo + hi)
+                    _, cy, cz = can_pt(t, mid, 0.0)
+                    if cz < hull_z_at(x, abs(cy)):
+                        lo = mid
+                    else:
+                        hi = mid
+                _, cy, cz = can_pt(t, 0.5 * (lo + hi), 0.008)
+                sill_pts.append((x, side * abs(cy), cz + 0.004))
+            part.Pipe(f'Canopy.Sill{side:+d}', 'skinA', [
+                (can_x0 + 0.04, 0.0, hull_z_at(can_x0 + 0.04, 0.0) - 0.008),
+                *sill_pts,
+                (can_x1 - 0.04, 0.0, hull_z_at(can_x1 - 0.04, 0.0) - 0.008),
+            ], 0.022, Segments=10)
+            sill_ring.append(sill_pts)
 
-        # Fitted front armored windscreen bow arch traced mathematically along the bubble at t = 0.73!
-        t_bow = 0.73
-        bx = lerp(can_x0, can_x1, t_bow)
-        brx = 0.362 * (math.sin(t_bow * math.pi) ** 0.50)
-        brz = 0.562 * (math.sin((t_bow ** 0.72) * math.pi) ** 0.56)
+        # Fitted front armored windscreen bow arch traced mathematically along actual swept bubble surface!
+        t_bow = 0.74
         bow_pts = []
-        for i in range(19):
-            a = i * math.pi / 18.0
-            bow_pts.append((bx - 0.10 * math.sin(a), brx * math.cos(a), can_base_z + brz * (math.sin(a) ** (2.0 / 2.1))))
-        part.Pipe('Canopy.BowArch', 'skinA', bow_pts, 0.024, Segments=12)
+        for i in range(25):
+            a = i * math.pi / 24.0
+            t_loc = t_bow - 0.055 * math.sin(a)
+            px, py, pz = can_pt(t_loc, a, 0.010)
+            hz = hull_z_at(px, abs(py))
+            if pz >= hz - 0.03:
+                bow_pts.append((px, py, max(pz, hz - 0.01)))
+        part.Pipe('Canopy.BowArch', 'skinA', bow_pts, 0.022, Segments=12)
+
+        # Twin angled P-51D front armored windscreen framing mullions + crisp front lip bow!
+        for side in (-1, 1):
+            a_top = math.pi * 0.5 - side * 0.46
+            a_bot = math.pi * 0.5 - side * 0.62
+            p_top = can_pt(t_bow - 0.055 * math.sin(a_top), a_top, 0.010)
+            p_mid = can_pt(0.84, 0.5 * (a_top + a_bot), 0.010)
+            bx, by, bz = can_pt(0.94, a_bot, 0.010)
+            p_bot = (bx, by, hull_z_at(bx, abs(by)) - 0.018)
+            part.Pipe(f'Canopy.WindStrut{side:+d}', 'skinA', [p_bot, p_mid, p_top], 0.016, Segments=10)
 
         # Dorsal swept whip antenna mast
         part.Pipe('Canopy.Antenna', 'gunmetal',

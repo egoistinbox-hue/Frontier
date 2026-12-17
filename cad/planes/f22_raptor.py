@@ -158,13 +158,50 @@ def build(include_detached: bool = False) -> TaggedPart:
                 pts = Air.Oval(rx, rz, 0.0, 36, Power=2.1, Crown=1.0, Keel=0.14)
                 c_secs.append((G.EnsureCounterClockwise(G.PolygonLoop(pts)), t * (can_x1 - can_x0)))
             part.Loft('Canopy.Gold', 'glass_gold', cf, c_secs, MatchVertices=True)
+            def f22_hull_z(x: float, y_abs: float) -> float:
+                u = ev.u_at_x(x)
+                lo, hi = 0.48, 1.00
+                for _ in range(12):
+                    mid = 0.5 * (lo + hi)
+                    if abs(ev.pt_sa(u, mid, 1)[1]) > y_abs:
+                        lo = mid
+                    else:
+                        hi = mid
+                return ev.pt_sa(u, 0.5 * (lo + hi), 1)[2]
+
+            # Flush dark RAM canopy sill collar traced along the exact gold-canopy / spine intersection seam!
+            n_s = 28
             for side in (-1, 1):
                 s_pts = []
-                for i in range(1, 19):
-                    t = i / 19.0
-                    rx = 0.495 * (math.sin(t * math.pi) ** 0.50) * lerp(0.90, 1.0, t)
-                    s_pts.append((lerp(can_x0, can_x1, t), side * rx, can_z + 0.015))
-                part.Pipe(f'Canopy.Sill{side:+d}', 'stealthDark', s_pts, 0.024, Segments=10)
+                for i in range(1, n_s - 1):
+                    t = i / (n_s - 1)
+                    x = lerp(can_x0, can_x1, t)
+                    rx = max(0.016, 0.50 * (math.sin(t * math.pi) ** 0.50) * lerp(0.90, 1.0, t))
+                    rz = max(0.016, 0.72 * (math.sin((t ** 0.78) * math.pi) ** 0.58))
+                    if can_z + rz <= f22_hull_z(x, 0.0) - 0.01:
+                        continue
+                    lo, hi = 0.0, math.pi * 0.49
+                    for _ in range(12):
+                        mid = 0.5 * (lo + hi)
+                        cy = rx * Air.Fair(math.cos(mid), 2.1)
+                        cz = can_z + rz * Air.Fair(math.sin(mid), 2.1)
+                        if cz < f22_hull_z(x, abs(cy)):
+                            lo = mid
+                        else:
+                            hi = mid
+                    a = 0.5 * (lo + hi)
+                    cy = (rx + 0.010) * Air.Fair(math.cos(a), 2.1)
+                    cz = can_z + (rz + 0.010) * Air.Fair(math.sin(a), 2.1)
+                    s_pts.append((x, side * abs(cy), cz + 0.005))
+                if len(s_pts) >= 2:
+                    x_rear = s_pts[0][0] - 0.14
+                    x_fwd = s_pts[-1][0] + 0.18
+                    s_full = [
+                        (x_rear, 0.0, f22_hull_z(x_rear, 0.0) - 0.006),
+                        *s_pts,
+                        (x_fwd, 0.0, f22_hull_z(x_fwd, 0.0) - 0.006),
+                    ]
+                    part.Pipe(f'Canopy.Sill{side:+d}', 'stealthDark', s_full, 0.026, Segments=10)
 
         # 42° swept clipped-diamond main wings with cleaved LE RAM boot, flaperons & ailerons
         for side in (-1, 1):

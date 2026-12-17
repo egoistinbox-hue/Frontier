@@ -11,6 +11,7 @@ import {
   buildPlaneJungleScene,
 } from '../scene/buildPlaneScenes';
 import { buildAssetTurntableScene } from '../scene/buildAssetScene';
+import { buildTrainCityScene, buildTrainDesertScene, buildTrainForestScene } from '../scene/buildTrainScenes';
 import { preloadSolidArcAircraft } from '../scene/solidArcLoader';
 import { MATERIAL_SPECS, MaterialLibrary, type MaterialKey } from '../scene/materials';
 import { exportObjectToGLB, exportObjectToOBJ } from '../scene/exporter';
@@ -27,6 +28,9 @@ import type {
   SceneId,
   SceneStats,
   ShadingMode,
+  TrainClass,
+  TrainCondition,
+  TrainVariant,
 } from '../scene/types';
 
 export interface ViewerSettings {
@@ -60,6 +64,9 @@ interface ViewportProps {
   modernClass: ModernShipClass;
   aircraftClass: AircraftClass;
   aircraftVariant: AircraftVariant;
+  trainClass: TrainClass;
+  trainVariant: TrainVariant;
+  trainCondition: TrainCondition;
   damage: DamageConfig;
   settings: ViewerSettings;
   onSceneReady: (info: {
@@ -183,7 +190,21 @@ function stripWireOverlays(root: THREE.Object3D): Array<{ parent: THREE.Object3D
 }
 
 export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
-  { sceneId, variant, oldClass, modernClass, aircraftClass, aircraftVariant, damage, settings, onSceneReady, onBuildingChange },
+  {
+    sceneId,
+    variant,
+    oldClass,
+    modernClass,
+    aircraftClass,
+    aircraftVariant,
+    trainClass,
+    trainVariant,
+    trainCondition,
+    damage,
+    settings,
+    onSceneReady,
+    onBuildingChange,
+  },
   ref
 ) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -608,6 +629,19 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
         built = buildPlaneArcticScene(mats, damage);
       } else if (sceneId === 'plane-city') {
         built = buildPlaneCityScene(mats, damage);
+      } else if (sceneId === 'train-city') {
+        built = buildTrainCityScene(mats, damage);
+      } else if (sceneId === 'train-desert') {
+        built = buildTrainDesertScene(mats, damage);
+      } else if (sceneId === 'train-forest') {
+        built = buildTrainForestScene(mats, damage);
+      } else if (sceneId === 'train-asset') {
+        built = buildAssetTurntableScene(mats, 'train', 'desert', {
+          trainClass,
+          trainVariant,
+          trainCondition,
+          damage,
+        });
       } else if (sceneId === 'aircraft-asset') {
         built = buildAssetTurntableScene(mats, 'aircraft', aircraftVariant === 'ocean' ? 'ocean' : 'desert', {
           aircraftClass,
@@ -634,10 +668,15 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
         }
       });
 
-      // Tighten shadow frustum on isolated turntable assets & plane scenes; widen for 13-ship graveyards
-      const isTurntable = sceneId === 'modern-asset' || sceneId === 'old-asset' || sceneId === 'aircraft-asset';
-      const isPlaneScene = sceneId.startsWith('plane-');
-      const frustum = sceneId === 'aircraft-asset' ? 32 : isTurntable ? 38 : isPlaneScene ? 82 : 118;
+      // Tighten shadow frustum on isolated turntable assets & plane/train scenes; widen for 13-ship graveyards
+      const isTurntable =
+        sceneId === 'modern-asset' ||
+        sceneId === 'old-asset' ||
+        sceneId === 'aircraft-asset' ||
+        sceneId === 'train-asset';
+      const isMediumScene = sceneId.startsWith('plane-') || sceneId.startsWith('train-');
+      const frustum =
+        sceneId === 'train-asset' ? 24 : sceneId === 'aircraft-asset' ? 32 : isTurntable ? 38 : isMediumScene ? 86 : 118;
       lights.sun.shadow.camera.left = -frustum;
       lights.sun.shadow.camera.right = frustum;
       lights.sun.shadow.camera.top = frustum;
@@ -689,7 +728,19 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sceneId, variant, oldClass, modernClass, aircraftClass, aircraftVariant, damage.seed, damage.severity]);
+  }, [
+    sceneId,
+    variant,
+    oldClass,
+    modernClass,
+    aircraftClass,
+    aircraftVariant,
+    trainClass,
+    trainVariant,
+    trainCondition,
+    damage.seed,
+    damage.severity,
+  ]);
 
   // 3. Apply shading mode & wireframe overlay without rebuilding geometry
   useEffect(() => {

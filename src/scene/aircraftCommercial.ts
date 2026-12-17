@@ -102,9 +102,9 @@ export function buildAirlinerJet(
   const noseUMax = exposedRadome ? 0.926 : 1.0;
 
   const cockpitPanes: CockpitPaneSpec[] = [
-    { bl: [0.920, 0.97], br: [0.902, 0.78], tr: [0.878, 0.83], tl: [0.888, 0.97], wiper: true, brokenPort: exposedRadome && !split },
-    { bl: [0.902, 0.78], br: [0.878, 0.64], tr: [0.862, 0.76], tl: [0.878, 0.83], wiper: false },
-    { bl: [0.878, 0.64], br: [0.854, 0.68], tr: [0.850, 0.78], tl: [0.862, 0.76], wiper: false },
+    { bl: [0.918, 0.990], br: [0.900, 0.785], tr: [0.876, 0.835], tl: [0.888, 0.990], wiper: true, brokenPort: exposedRadome && !split },
+    { bl: [0.900, 0.785], br: [0.876, 0.635], tr: [0.858, 0.765], tl: [0.876, 0.835] },
+    { bl: [0.876, 0.635], br: [0.848, 0.688], tr: [0.844, 0.782], tl: [0.858, 0.765] },
   ];
 
   const fb = new MeshBatcher();
@@ -117,7 +117,7 @@ export function buildAirlinerJet(
     stripeV: [0.46, 0.53],
     stripeU: [0.10, 0.88],
     bellyV: 0.34,
-    cockpitHole: cockpitHoleFromPanes(cockpitPanes),
+    cockpitHole: null,
     radomeSeamU: exposedRadome ? null : 0.926,
     panelRingCount: 0,
     panelVariation: false,
@@ -133,13 +133,12 @@ export function buildAirlinerJet(
   });
 
   addSculptedCockpit(fb, evFore, cockpitPanes, pal, {
-    depth: 0.24,
-    collarWidth: 0.08,
-    interiorU: 0.875,
-    floorY: 2.08,
+    depth: 0.22,
+    collarWidth: 0.072,
+    frameMat: pal.dull,
     eyebrows: true,
-    cornerFrac: 0.24,
-    maxU: exposedRadome ? 0.925 : 0.935,
+    cornerFrac: 0.17,
+    maxU: exposedRadome ? 0.923 : 0.930,
   });
 
   if (exposedRadome) {
@@ -303,9 +302,9 @@ export function buildTurboprop(
   const tunZ = (tun.u - 0.5) * LEN;
 
   const tpPanes: CockpitPaneSpec[] = [
-    { bl: [0.928, 0.97], br: [0.908, 0.76], tr: [0.880, 0.82], tl: [0.892, 0.97], wiper: true, brokenPort: true },
-    { bl: [0.908, 0.76], br: [0.880, 0.62], tr: [0.862, 0.76], tl: [0.880, 0.82], brokenStbd: true },
-    { bl: [0.880, 0.62], br: [0.854, 0.66], tr: [0.850, 0.77], tl: [0.862, 0.76] },
+    { bl: [0.924, 0.988], br: [0.905, 0.768], tr: [0.878, 0.824], tl: [0.890, 0.988], wiper: true },
+    { bl: [0.905, 0.768], br: [0.876, 0.625], tr: [0.858, 0.762], tl: [0.878, 0.824], brokenStbd: true },
+    { bl: [0.876, 0.625], br: [0.848, 0.665], tr: [0.844, 0.774], tl: [0.858, 0.762] },
   ];
 
   const ev = addLoftedFuselage(b, stations, zones, pal, {
@@ -315,7 +314,7 @@ export function buildTurboprop(
     stripeV: [0.46, 0.51],
     stripeU: [0.12, 0.88],
     bellyV: 0.28,
-    cockpitHole: cockpitHoleFromPanes(tpPanes),
+    cockpitHole: null,
     radomeSeamU: 0.935,
     panelRingCount: 0,
     panelVariation: false,
@@ -331,12 +330,11 @@ export function buildTurboprop(
 
   addSculptedCockpit(b, ev, tpPanes, pal, {
     depth: 0.20,
-    collarWidth: 0.072,
-    interiorU: 0.88,
-    floorY: 1.55,
+    collarWidth: 0.066,
+    frameMat: pal.dull,
     eyebrows: true,
-    cornerFrac: 0.24,
-    maxU: 0.934,
+    cornerFrac: 0.18,
+    maxU: 0.931,
   });
 
   for (const side of [-1, 1] as const) {

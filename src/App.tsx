@@ -7,6 +7,7 @@ import {
   PLANE_DESERT_MOODS,
   PLANE_JUNGLE_MOODS,
   STUDIO_MOODS,
+  TRAIN_FOREST_MOODS,
 } from './scene/materials';
 import {
   DEFAULT_DAMAGE,
@@ -20,6 +21,9 @@ import {
   type OldShipClass,
   type SceneId,
   type SceneStats,
+  type TrainClass,
+  type TrainCondition,
+  type TrainVariant,
 } from './scene/types';
 import { Hud } from './components/Hud';
 import { Viewport, type ViewerSettings, type ViewportHandle } from './components/Viewport';
@@ -27,10 +31,11 @@ import { Viewport, type ViewerSettings, type ViewportHandle } from './components
 function moodsForScene(id: SceneId): LightingMood[] {
   if (id === 'desert') return DESERT_MOODS;
   if (id === 'ocean') return OCEAN_MOODS;
-  if (id === 'plane-desert') return PLANE_DESERT_MOODS;
+  if (id === 'plane-desert' || id === 'train-desert') return PLANE_DESERT_MOODS;
   if (id === 'plane-jungle') return PLANE_JUNGLE_MOODS;
   if (id === 'plane-arctic') return PLANE_ARCTIC_MOODS;
-  if (id === 'plane-city') return PLANE_CITY_MOODS;
+  if (id === 'plane-city' || id === 'train-city') return PLANE_CITY_MOODS;
+  if (id === 'train-forest') return TRAIN_FOREST_MOODS;
   return STUDIO_MOODS;
 }
 
@@ -62,6 +67,9 @@ export default function App() {
   const [modernClass, setModernClass] = useState<ModernShipClass>('freighter');
   const [aircraftClass, setAircraftClass] = useState<AircraftClass>('airliner-jet');
   const [aircraftVariant, setAircraftVariant] = useState<AircraftVariant>('desert');
+  const [trainClass, setTrainClass] = useState<TrainClass>('diesel-loco');
+  const [trainVariant, setTrainVariant] = useState<TrainVariant>('desert');
+  const [trainCondition, setTrainCondition] = useState<TrainCondition>('abandoned');
   const [damage, setDamage] = useState<DamageConfig>(DEFAULT_DAMAGE);
   const [gapsBroken, setGapsBroken] = useState<boolean>(false);
   const [settings, setSettings] = useState<ViewerSettings>(() => makeMoodSettings(DESERT_MOODS[0]));
@@ -105,7 +113,11 @@ export default function App() {
       makeMoodSettings(defaultMood, {
         ...prev,
         driveTest: false,
-        autoOrbit: nextId === 'modern-asset' || nextId === 'old-asset' || nextId === 'aircraft-asset',
+        autoOrbit:
+          nextId === 'modern-asset' ||
+          nextId === 'old-asset' ||
+          nextId === 'aircraft-asset' ||
+          nextId === 'train-asset',
       })
     );
   }, []);
@@ -213,8 +225,10 @@ export default function App() {
   const isOceanTheme =
     sceneId === 'ocean' ||
     sceneId === 'plane-arctic' ||
+    sceneId === 'train-forest' ||
     ((sceneId === 'modern-asset' || sceneId === 'old-asset') && variant === 'ocean') ||
-    (sceneId === 'aircraft-asset' && (aircraftVariant === 'ocean' || aircraftVariant === 'arctic'));
+    (sceneId === 'aircraft-asset' && (aircraftVariant === 'ocean' || aircraftVariant === 'arctic')) ||
+    (sceneId === 'train-asset' && (trainVariant === 'forest' || trainVariant === 'arctic'));
 
   return (
     <div className={`app-shell ${isOceanTheme ? 'theme-ocean' : ''}`}>
@@ -226,6 +240,9 @@ export default function App() {
         modernClass={modernClass}
         aircraftClass={aircraftClass}
         aircraftVariant={aircraftVariant}
+        trainClass={trainClass}
+        trainVariant={trainVariant}
+        trainCondition={trainCondition}
         damage={damage}
         settings={settings}
         onSceneReady={handleSceneReady}
@@ -235,7 +252,7 @@ export default function App() {
       {building && (
         <div className="loading-pill" role="status" aria-live="polite">
           <span className="spinner" />
-          Constructing procedural wreck scene…
+          Constructing procedural scene…
         </div>
       )}
 
@@ -246,6 +263,9 @@ export default function App() {
         modernClass={modernClass}
         aircraftClass={aircraftClass}
         aircraftVariant={aircraftVariant}
+        trainClass={trainClass}
+        trainVariant={trainVariant}
+        trainCondition={trainCondition}
         damage={damage}
         gapsBroken={gapsBroken}
         breakableCount={meta.breakableCount}
@@ -266,6 +286,9 @@ export default function App() {
         onSelectModernClass={setModernClass}
         onSelectAircraftClass={setAircraftClass}
         onSelectAircraftVariant={setAircraftVariant}
+        onSelectTrainClass={setTrainClass}
+        onSelectTrainVariant={setTrainVariant}
+        onSelectTrainCondition={setTrainCondition}
         onChangeDamage={setDamage}
         onRerollDamage={handleRerollDamage}
         onToggleBreakGaps={handleToggleBreakGaps}

@@ -805,33 +805,35 @@ export function addSculptedCockpit(
     interiorU?: number;
     floorY?: number;
     eyebrows?: boolean;
-    /** Fractional corner fillet radius for each pane's inner glass aperture (default 0.22). */
+    /** Fractional corner fillet radius for each pane's inner glass aperture (default 0.18). */
     cornerFrac?: number;
-    /** Optional forward u clamp (e.g. radomeSeamU) so apron/shroud never protrude past an open/painted radome seam. */
+    /** Optional forward u clamp (e.g. radomeSeamU) so frames never protrude past an open/painted radome seam. */
     maxU?: number;
   } = {}
 ): void {
   const {
-    depth = 0.22,
-    collarWidth = 0.085,
-    frameMat = pal.skinA,
+    depth = 0.20,
+    collarWidth = 0.078,
+    frameMat = pal.dull,
     glassMat = pal.glass,
-    interiorU = panes[0].bl[0] - 0.025,
-    floorY = ev.sampleStation(panes[0].bl[0]).cy - ev.sampleStation(panes[0].bl[0]).ryBot * 0.25,
     eyebrows = false,
-    cornerFrac = 0.22,
-    maxU = 0.996,
+    cornerFrac = 0.18,
+    maxU = 0.994,
   } = opts;
 
   const toV3 = (u: number, v: number, side: 1 | -1, push: number): THREE.Vector3 => {
-    const p = ev.evalPt(u, v, side);
-    const n = ev.evalNormal(u, v, side);
+    const cu = clamp(u, 0.01, maxU);
+    const cv = clamp(v, 0.02, 0.999);
+    const p = ev.evalPt(cu, cv, side);
+    const n = ev.evalNormal(cu, cv, side);
     return v3(p.x + n.x * push, p.y + n.y * push, p.z + n.z * push);
   };
   const toV3N = (u: number, v: number, side: 1 | -1, push: number): { p: THREE.Vector3; n: THREE.Vector3 } => {
-    const p = ev.evalPt(u, v, side);
-    const n = ev.evalNormal(u, v, side).clone();
-    if (v >= 0.999) {
+    const cu = clamp(u, 0.01, maxU);
+    const cv = clamp(v, 0.02, 0.999);
+    const p = ev.evalPt(cu, cv, side);
+    const n = ev.evalNormal(cu, cv, side).clone();
+    if (cv >= 0.996) {
       n.x = 0;
       if (n.lengthSq() > 1e-8) n.normalize();
     }
@@ -872,280 +874,294 @@ export function addSculptedCockpit(
     else b.addSmoothQuad(mat, a.p, e.p, d.p, c.p, a.n, e.n, d.n, c.n);
   };
 
-  // Solid smooth-shaded contoured center spine pillar bridging port & starboard pn[0] across v = 1.0 (ZERO open nose slot!)
-  const pn0 = panes[0];
-  if (pn0) {
-    const uFwd = clamp(Math.max(pn0.bl[0], pn0.tl[0]) + 0.032, 0.02, maxU);
-    const uAft = clamp(Math.min(pn0.bl[0], pn0.tl[0]) - 0.052, 0.02, maxU);
-    const uMinP = Math.min(pn0.bl[0], pn0.tl[0]);
-    const uMaxP = Math.max(pn0.bl[0], pn0.tl[0]);
-    const nRows = 10;
-    const rowsL: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [];
-    const rowsC: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [];
-    const rowsR: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [];
-    const spinePts: THREE.Vector3[] = [];
-    for (let r = 0; r <= nRows; r++) {
-      const t = r / nRows;
-      const u = lerp(uAft, uFwd, t);
-      const tIn = clamp((u - uMinP) / Math.max(1e-4, uMaxP - uMinP), 0, 1);
-      // Smooth taper at outer fore/aft skirt ends so the center spine blends seamlessly into the fuselage barrel
-      const endFade = u < uMinP ? 1 - (uMinP - u) / Math.max(1e-4, uMinP - uAft) : u > uMaxP ? 1 - (u - uMaxP) / Math.max(1e-4, uFwd - uMaxP) : 1;
-      const push = lerp(0.011, 0.028, clamp(endFade, 0, 1));
-      const vEdge = clamp(lerp(pn0.tl[1], pn0.bl[1], tIn) - 0.014, 0.80, 0.995);
-      rowsL.push(toV3N(u, vEdge, 1, push));
-      const cPt = toV3N(u, 1.0, 1, push + 0.002 * endFade);
-      rowsC.push(cPt);
-      rowsR.push(toV3N(u, vEdge, -1, push));
-      if (u >= uMinP - 0.004 && u <= uMaxP + 0.004) {
-        spinePts.push(cPt.p.clone());
+  /** Offset a convex/simple 2D UV quad inward (positive distM) in approximate world meters. */
+  const insetQuadUV = (
+    quad: readonly [number, number][],
+    duPerM: number,
+    dvPerM: number,
+    distsM: readonly [number, number, number, number]
+  ): Array<[number, number]> => {
+    const cu = (quad[0][0] + quad[1][0] + quad[2][0] + quad[3][0]) * 0.25;
+    const cv = (quad[0][1] + quad[1][1] + quad[2][1] + quad[3][1]) * 0.25;
+    // Build offset edge lines in metric space (x = (u-cu)/duPerM, y = (v-cv)/dvPerM)
+    const ptsM = quad.map(([u, v]) => [(u - cu) / duPerM, (v - cv) / dvPerM] as [number, number]);
+    const lines: Array<{ px: number; py: number; dx: number; dy: number }> = [];
+    for (let k = 0; k < 4; k++) {
+      const a = ptsM[k];
+      const c = ptsM[(k + 1) % 4];
+      const ex = c[0] - a[0];
+      const ey = c[1] - a[1];
+      const len = Math.hypot(ex, ey) || 1;
+      let nx = -ey / len;
+      let ny = ex / len;
+      const mx = (a[0] + c[0]) * 0.5;
+      const my = (a[1] + c[1]) * 0.5;
+      if (nx * -mx + ny * -my < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      lines.push({ px: a[0] + nx * distsM[k], py: a[1] + ny * distsM[k], dx: ex / len, dy: ey / len });
+    }
+    const out: Array<[number, number]> = [];
+    for (let k = 0; k < 4; k++) {
+      const l1 = lines[(k + 3) % 4];
+      const l2 = lines[k];
+      const det = l1.dx * l2.dy - l1.dy * l2.dx;
+      let ix = ptsM[k][0] * 0.85;
+      let iy = ptsM[k][1] * 0.85;
+      if (Math.abs(det) > 1e-4) {
+        const t = ((l2.px - l1.px) * l2.dy - (l2.py - l1.py) * l2.dx) / det;
+        ix = l1.px + l1.dx * t;
+        iy = l1.py + l1.dy * t;
+      }
+      out.push([clamp(cu + ix * duPerM, 0.01, maxU), clamp(cv + iy * dvPerM, 0.02, 0.996)]);
+    }
+    return out;
+  };
+
+  /** Generate a smooth C1 rounded-corner subdivided UV loop from a 4-point UV quad. */
+  const roundedQuadLoopUV = (
+    q: readonly [number, number][],
+    duPerM: number,
+    dvPerM: number,
+    cFrac: number,
+    arcSegs = 5,
+    edgeSubs = 4
+  ): Array<[number, number]> => {
+    const cu = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) * 0.25;
+    const cv = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) * 0.25;
+    const pm = q.map(([u, v]) => [(u - cu) / duPerM, (v - cv) / dvPerM] as [number, number]);
+    const corners: Array<Array<[number, number]>> = [];
+    for (let k = 0; k < 4; k++) {
+      const prev = pm[(k + 3) % 4];
+      const cur = pm[k];
+      const next = pm[(k + 1) % 4];
+      const dpx = prev[0] - cur[0], dpy = prev[1] - cur[1];
+      const dnx = next[0] - cur[0], dny = next[1] - cur[1];
+      const lp = Math.hypot(dpx, dpy) || 1;
+      const ln = Math.hypot(dnx, dny) || 1;
+      const rad = clamp(cFrac * Math.min(lp, ln), 0.015, Math.min(lp, ln) * 0.36);
+      const ax = cur[0] + (dpx * rad) / lp, ay = cur[1] + (dpy * rad) / lp;
+      const bx = cur[0] + (dnx * rad) / ln, by = cur[1] + (dny * rad) / ln;
+      const arc: Array<[number, number]> = [];
+      for (let s = 0; s <= arcSegs; s++) {
+        const t = s / arcSegs;
+        const it = 1 - t;
+        arc.push([it * it * ax + 2 * it * t * cur[0] + t * t * bx, it * it * ay + 2 * it * t * cur[1] + t * t * by]);
+      }
+      corners.push(arc);
+    }
+    const loop: Array<[number, number]> = [];
+    for (let k = 0; k < 4; k++) {
+      const arc = corners[k];
+      const nextArc = corners[(k + 1) % 4];
+      for (let s = 0; s <= arcSegs; s++) {
+        loop.push([cu + arc[s][0] * duPerM, cv + arc[s][1] * dvPerM]);
+      }
+      const pA = arc[arcSegs];
+      const pB = nextArc[0];
+      for (let e = 1; e < edgeSubs; e++) {
+        const t = e / edgeSubs;
+        loop.push([cu + lerp(pA[0], pB[0], t) * duPerM, cv + lerp(pA[1], pB[1], t) * dvPerM]);
       }
     }
-    for (let r = 0; r < nRows; r++) {
-      const refL = rowsL[r].n.clone().add(rowsC[r].n).normalize();
-      const refR = rowsR[r].n.clone().add(rowsC[r].n).normalize();
-      addSmoothQuadOut(frameMat, rowsL[r], rowsL[r + 1], rowsC[r + 1], rowsC[r], refL);
-      addSmoothQuadOut(frameMat, rowsC[r], rowsC[r + 1], rowsR[r + 1], rowsR[r], refR);
-    }
-    if (spinePts.length >= 2) {
-      b.addTube(frameMat, spinePts, Math.max(0.024, collarWidth * 0.34), 8, true, true);
-    }
-  }
+    return loop;
+  };
 
-  // Opaque curved dark interior backing shroud sealing the entire windshield cutout (blocks seats/ribs/daylight!)
-  let shU0 = 1, shU1 = 0, shV0 = 1;
-  for (const pn of panes) {
-    for (const [cu, cv] of [pn.bl, pn.br, pn.tr, pn.tl]) {
-      if (cu < shU0) shU0 = cu;
-      if (cu > shU1) shU1 = cu;
-      if (cv < shV0) shV0 = cv;
+  const mapRingN = (lp: readonly [number, number][], side: 1 | -1, push: number) => lp.map(([u, v]) => toV3N(u, v, side, push));
+
+  const ringBand = (
+    mat: MaterialKey,
+    a: readonly { p: THREE.Vector3; n: THREE.Vector3 }[],
+    c: readonly { p: THREE.Vector3; n: THREE.Vector3 }[],
+    smooth = true
+  ) => {
+    const n = a.length;
+    for (let i = 0; i < n; i++) {
+      const inx = (i + 1) % n;
+      const ref = a[i].n.clone().add(c[i].n).normalize();
+      if (smooth) addSmoothQuadOut(mat, a[i], a[inx], c[inx], c[i], ref);
+      else addQuadOut(mat, a[i].p, a[inx].p, c[inx].p, c[i].p, ref);
     }
-  }
-  const shroudDepth = -(Math.min(depth, 0.13) + 0.065);
+  };
+
+  // Subtle recessed bezel height proportional to aircraft scale, strictly hugging the unbroken curved fuselage
+  const lipH = clamp(depth * 0.14, 0.024, 0.032);
+  const glassPush = 0.015;
+  const skirtPush = 0.008;
+  const pillarHalf = clamp(collarWidth * 0.56, 0.032, 0.052);
+  const retainerMat: MaterialKey = frameMat === pal.skinA ? pal.dull : frameMat;
+
   for (const side of [-1, 1] as const) {
-    const su = 5, sv = 5;
-    const g: THREE.Vector3[][] = [];
-    for (let i = 0; i <= su; i++) {
-      const row: THREE.Vector3[] = [];
-      const u = lerp(clamp(shU0 - 0.018, 0.02, maxU), clamp(shU1 + 0.008, 0.02, Math.min(maxU - 0.004, 0.99)), i / su);
-      for (let j = 0; j <= sv; j++) {
-        const v = lerp(clamp(shV0 - 0.022, 0.02, 0.99), 1.0, j / sv);
-        row.push(toV3(u, v, side, shroudDepth));
-      }
-      g.push(row);
-    }
-    for (let i = 0; i < su; i++) {
-      for (let j = 0; j < sv; j++) {
-        const ref = ev.evalNormal((shU0 + shU1) * 0.5, (shV0 + 1) * 0.5, side);
-        addQuadOut('interior_void', g[i][j], g[i + 1][j], g[i + 1][j + 1], g[i][j + 1], ref);
-      }
-    }
-  }
-
-  for (const side of [-1, 1] as const) {
-    let prevSillEnd: { p: THREE.Vector3; n: THREE.Vector3 } | null = null;
-    let prevBrowEnd: { p: THREE.Vector3; n: THREE.Vector3 } | null = null;
-
     for (let pi = 0; pi < panes.length; pi++) {
       const pn = panes[pi];
-      const o0n = toV3N(pn.bl[0], pn.bl[1], side, 0.026);
-      const o1n = toV3N(pn.br[0], pn.br[1], side, 0.026);
-      const o2n = toV3N(pn.tr[0], pn.tr[1], side, 0.026);
-      const o3n = toV3N(pn.tl[0], pn.tl[1], side, 0.026);
-      const o0 = o0n.p, o1 = o1n.p, o2 = o2n.p, o3 = o3n.p;
-      const outerNodes: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [o0n, o1n, o2n, o3n];
+      const baseQ: Array<[number, number]> = [
+        [clamp(pn.bl[0], 0.01, maxU - 0.004), clamp(pn.bl[1], 0.02, 0.992)],
+        [clamp(pn.br[0], 0.01, maxU - 0.004), clamp(pn.br[1], 0.02, 0.992)],
+        [clamp(pn.tr[0], 0.01, maxU - 0.004), clamp(pn.tr[1], 0.02, 0.992)],
+        [clamp(pn.tl[0], 0.01, maxU - 0.004), clamp(pn.tl[1], 0.02, 0.992)],
+      ];
+      const cu = (baseQ[0][0] + baseQ[1][0] + baseQ[2][0] + baseQ[3][0]) * 0.25;
+      const cv = (baseQ[0][1] + baseQ[1][1] + baseQ[2][1] + baseQ[3][1]) * 0.25;
+      const p0 = ev.evalPt(cu, cv, side);
+      const pU = ev.evalPt(clamp(cu + 0.005, 0.01, 0.995), cv, side);
+      const pV = ev.evalPt(cu, clamp(cv + 0.012, 0.02, 0.998), side);
+      const mPerU = Math.max(2.0, Math.hypot(pU.x - p0.x, pU.y - p0.y, pU.z - p0.z) / 0.005);
+      const mPerV = Math.max(0.8, Math.hypot(pV.x - p0.x, pV.y - p0.y, pV.z - p0.z) / 0.012);
+      const duPerM = 1 / mPerU;
+      const dvPerM = 1 / mPerV;
 
-      const center = o0.clone().add(o1).add(o2).add(o3).multiplyScalar(0.25);
-      // Slim machined structural pillar inset so panes stay wide, bold & crisp
-      const insetFrac = 0.088;
-      const shrink = (pt: THREE.Vector3, frac: number) => pt.clone().lerp(center, frac);
-      const f0 = shrink(o0, insetFrac);
-      const f1 = shrink(o1, insetFrac);
-      const f2 = shrink(o2, insetFrac);
-      const f3 = shrink(o3, insetFrac);
+      // Edge indices: 0=bottom(bl->br), 1=right(br->tr), 2=top(tr->tl), 3=left(tl->bl)
+      const isCenterLeft = pi === 0;
+      const padOuter: [number, number, number, number] = [
+        pillarHalf * 0.45,
+        pi < panes.length - 1 ? pillarHalf * 0.55 : pillarHalf * 0.40,
+        pillarHalf * 0.45,
+        isCenterLeft ? pillarHalf * 0.72 : pillarHalf * 0.55,
+      ];
+      const qSkirt = insetQuadUV(baseQ, duPerM, dvPerM, padOuter);
+      const qBezel = insetQuadUV(baseQ, duPerM, dvPerM, [
+        padOuter[0] + 0.020,
+        padOuter[1] + 0.020,
+        padOuter[2] + 0.020,
+        padOuter[3] + 0.020,
+      ]);
+      const qSeal = insetQuadUV(baseQ, duPerM, dvPerM, [
+        padOuter[0] + 0.044,
+        padOuter[1] + 0.042,
+        padOuter[2] + 0.044,
+        padOuter[3] + 0.044,
+      ]);
+      const qGlass = insetQuadUV(baseQ, duPerM, dvPerM, [
+        padOuter[0] + 0.068,
+        padOuter[1] + 0.064,
+        padOuter[2] + 0.068,
+        padOuter[3] + 0.066,
+      ]);
 
-      const avgN = new THREE.Vector3()
-        .add(ev.evalNormal(pn.bl[0], pn.bl[1], side))
-        .add(ev.evalNormal(pn.br[0], pn.br[1], side))
-        .add(ev.evalNormal(pn.tr[0], pn.tr[1], side))
-        .add(ev.evalNormal(pn.tl[0], pn.tl[1], side))
-        .normalize();
+      const lpSkirt = roundedQuadLoopUV(qSkirt, duPerM, dvPerM, cornerFrac * 1.18, 5, 4);
+      const lpBezel = roundedQuadLoopUV(qBezel, duPerM, dvPerM, cornerFrac * 1.10, 5, 4);
+      const lpSeal = roundedQuadLoopUV(qSeal, duPerM, dvPerM, cornerFrac * 1.00, 5, 4);
+      const lpGlass = roundedQuadLoopUV(qGlass, duPerM, dvPerM, cornerFrac * 0.90, 5, 4);
 
-      // Smooth 20-point rounded-corner inner glass aperture (real pressurized cockpit fillet corners!)
-      const arcSegs = 4;
-      const roundedCorners = roundQuadCorners3D([f0, f1, f2, f3], cornerFrac, arcSegs);
-      const rLoop: THREE.Vector3[] = [];
-      for (const arc of roundedCorners) rLoop.push(...arc);
-      const effDepth = Math.min(depth, 0.12);
-      const gLoop = rLoop.map((pt) => pt.clone().addScaledVector(avgN, -effDepth));
-      const gCenter = center.clone().addScaledVector(avgN, -effDepth);
+      const rSkirt = mapRingN(lpSkirt, side, skirtPush);
+      const rBezel = mapRingN(lpBezel, side, lipH);
+      const rSealTop = mapRingN(lpSeal, side, lipH + 0.004);
+      const rGlassRim = mapRingN(lpGlass, side, glassPush);
 
-      // Smooth-shaded machined painted surround gussets fanning seamlessly from outer pillar nodes to rounded glass corners!
-      for (let k = 0; k < 4; k++) {
-        const kn = (k + 1) % 4;
-        const ok = outerNodes[k];
-        const okn = outerNodes[kn];
-        const arc = roundedCorners[k];
-        const nextArc = roundedCorners[kn];
-        const nArcA = ok.n.clone().lerp(avgN, 0.55).normalize();
-        const nArcB = okn.n.clone().lerp(avgN, 0.55).normalize();
-        for (let s = 0; s < arcSegs; s++) {
-          addSmoothTriOut(frameMat, ok, { p: arc[s], n: nArcA }, { p: arc[s + 1], n: nArcA }, avgN);
-        }
-        addSmoothQuadOut(frameMat, ok, okn, { p: nextArc[0], n: nArcB }, { p: arc[arcSegs], n: nArcA }, avgN);
-        // Smooth rounded structural pillar spine beam along shared outer boundary
-        b.addTube(frameMat, [ok.p, okn.p], Math.max(0.020, collarWidth * 0.30), 8, false, false);
+      // 1. Sleek flush dark rubber outer weather-seal chamfer -> machined anodized retainer frame -> recessed beveled jamb!
+      ringBand('air_rubber_seal', rSkirt, rBezel, true);
+      ringBand(retainerMat, rBezel, rSealTop, true);
+      const nPts = lpGlass.length;
+      const gCu = lpGlass.reduce((s, q) => s + q[0], 0) / nPts;
+      const gCv = lpGlass.reduce((s, q) => s + q[1], 0) / nPts;
+      const paneAvgN = new THREE.Vector3();
+      for (const [gu, gv] of qGlass) paneAvgN.add(ev.evalNormal(gu, gv, side));
+      paneAvgN.normalize();
+
+      for (let i = 0; i < nPts; i++) {
+        const inx = (i + 1) % nPts;
+        const isTop = lpGlass[i][1] > gCv;
+        const isBot = lpGlass[i][1] < gCv - 0.025;
+        const jambMat: MaterialKey = isTop ? 'interior_void' : isBot ? 'air_cockpit_dash' : 'air_rubber_seal';
+        const ref = rSealTop[i].n.clone().add(rGlassRim[i].n).normalize();
+        addQuadOut(jambMat, rSealTop[i].p, rSealTop[inx].p, rGlassRim[inx].p, rGlassRim[i].p, ref);
       }
 
-      // Smooth 20-segment deeply recessed beveled jamb walls + continuous rubber gasket + chrome retainer bead!
-      const nR = rLoop.length;
-      for (let m = 0; m < nR; m++) {
-        const mn = (m + 1) % nR;
-        const edgeMid = rLoop[m].clone().add(rLoop[mn]).multiplyScalar(0.5);
-        const inward = center.clone().sub(edgeMid).normalize();
-        const isSill = m < arcSegs + 1 || m >= nR - 1;
-        addQuadOut(isSill ? 'air_cockpit_dash' : 'air_alu_dark', rLoop[m], rLoop[mn], gLoop[mn], gLoop[m], inward);
-      }
-      const closedRim = [...rLoop, rLoop[0].clone()];
-      const closedSeal = closedRim.map((pt) => pt.clone().addScaledVector(avgN, -0.012));
-      b.addTube(pal.polished, closedRim, Math.max(0.010, collarWidth * 0.13), 6, false, false);
-      b.addTube('air_rubber_seal', closedSeal, Math.max(0.011, collarWidth * 0.14), 5, false, false);
-
-      // Subdivided smooth-shaded fuselage-hugging outer perimeter apron skirt (ZERO flat origami triangles!)
-      const padEdge = (
-        uvA: [number, number],
-        uvB: [number, number],
-        ptAN: { p: THREE.Vector3; n: THREE.Vector3 },
-        ptBN: { p: THREE.Vector3; n: THREE.Vector3 },
-        dist: number
-      ): [{ p: THREE.Vector3; n: THREE.Vector3 }, { p: THREE.Vector3; n: THREE.Vector3 }] => {
-        const cu = (pn.bl[0] + pn.br[0] + pn.tr[0] + pn.tl[0]) * 0.25;
-        const cv = (pn.bl[1] + pn.br[1] + pn.tr[1] + pn.tl[1]) * 0.25;
-        const eu = uvB[0] - uvA[0];
-        const evp = uvB[1] - uvA[1];
-        const len = Math.hypot(eu, evp) || 1;
-        let nuDir = evp / len;
-        let nvDir = -eu / len;
-        const mu = (uvA[0] + uvB[0]) * 0.5;
-        const mv = (uvA[1] + uvB[1]) * 0.5;
-        if (nuDir * (mu - cu) + nvDir * (mv - cv) < 0) {
-          nuDir = -nuDir;
-          nvDir = -nvDir;
-        }
-        const du = nuDir * dist * 0.64;
-        const dv = nvDir * dist;
-        const nSub = 6;
-        // Two-row curved skirt smoothly tapering from 0.026 -> 0.018 -> 0.009 so dark cockpitHole cutout rim never peeks out!
-        const innerStrip: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [];
-        const midStrip: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [];
-        const outerStrip: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [];
-        for (let s = 0; s <= nSub; s++) {
-          const t = s / nSub;
-          const iu = lerp(uvA[0], uvB[0], t);
-          const iv = lerp(uvA[1], uvB[1], t);
-          const iNode = s === 0 ? ptAN : s === nSub ? ptBN : { p: ptAN.p.clone().lerp(ptBN.p, t), n: ev.evalNormal(iu, iv, side).clone() };
-          const muS = clamp(iu + du * 0.52, 0.02, maxU);
-          const mvS = iv > 0.95 ? 1.0 : clamp(iv + dv * 0.52, 0.02, 1.0);
-          const ou = clamp(iu + du, 0.02, maxU);
-          const ov = iv > 0.95 ? 1.0 : clamp(iv + dv, 0.02, 1.0);
-          innerStrip.push(iNode);
-          midStrip.push(toV3N(muS, mvS, side, 0.015));
-          outerStrip.push(toV3N(ou, ov, side, 0.004));
-        }
-        for (let s = 0; s < nSub; s++) {
-          const ref1 = innerStrip[s].n.clone().add(midStrip[s].n).normalize();
-          const ref2 = midStrip[s].n.clone().add(outerStrip[s].n).normalize();
-          addSmoothQuadOut(frameMat, midStrip[s], midStrip[s + 1], innerStrip[s + 1], innerStrip[s], ref1);
-          addSmoothQuadOut(frameMat, outerStrip[s], outerStrip[s + 1], midStrip[s + 1], midStrip[s], ref2);
-        }
-        return [outerStrip[0], outerStrip[nSub]];
-      };
-      const [sillA, sillB] = padEdge(pn.bl, pn.br, o0n, o1n, 0.048);
-      const [browA, browB] = padEdge(pn.tl, pn.tr, o3n, o2n, pi === 0 ? 0.088 : 0.076);
-      if (prevSillEnd) addSmoothTriOut(frameMat, prevSillEnd, sillA, o0n, o0n.n);
-      if (prevBrowEnd) addSmoothTriOut(frameMat, prevBrowEnd, browA, o3n, o3n.n);
-      prevSillEnd = sillB;
-      prevBrowEnd = browB;
-      if (pi === panes.length - 1) {
-        const [rearA, rearB] = padEdge(pn.br, pn.tr, o1n, o2n, 0.064);
-        addSmoothTriOut(frameMat, sillB, rearA, o1n, o1n.n);
-        addSmoothTriOut(frameMat, rearB, browB, o2n, o2n.n);
-      }
-
-      // Glossy slanted optically-flat laminated dark glass pane (uniform avgN eliminates non-planar diagonal specular creases!)
+      // 2. Multi-ring surface-conforming laminated glass (zero fuselage chord poke-through, distinct flat-pane sheen!)
       const isBroken = side > 0 ? pn.brokenPort : pn.brokenStbd;
-      const paneMat = isBroken ? 'interior_void' : glassMat;
-      const gCenterN = { p: gCenter, n: avgN };
-      for (let m = 0; m < nR; m++) {
-        addSmoothTriOut(paneMat, gCenterN, { p: gLoop[m], n: avgN }, { p: gLoop[(m + 1) % nR], n: avgN }, avgN);
+      const baseGlassMat: MaterialKey = isBroken ? 'interior_void' : glassMat;
+      const makeGlassNode = (u: number, v: number, pushOff = 0): { p: THREE.Vector3; n: THREE.Vector3 } => {
+        const nd = toV3N(u, v, side, glassPush + pushOff);
+        // Blend 78% toward pane's flat normal so each pane reflects its own distinct crisp optical plane
+        nd.n.lerp(paneAvgN, 0.78).normalize();
+        return nd;
+      };
+      const ringFactors = [1.0, 0.68, 0.34];
+      const gRings = ringFactors.map((f) =>
+        lpGlass.map(([u, v]) => makeGlassNode(lerp(gCu, u, f), lerp(gCv, v, f), 0))
+      );
+      const gCenter = makeGlassNode(gCu, gCv, 0);
+      for (let r = 0; r < gRings.length - 1; r++) {
+        const outerR = gRings[r];
+        const innerR = gRings[r + 1];
+        for (let i = 0; i < nPts; i++) {
+          const inx = (i + 1) % nPts;
+          addSmoothQuadOut(baseGlassMat, outerR[i], outerR[inx], innerR[inx], innerR[i], paneAvgN);
+        }
       }
+      const innermost = gRings[gRings.length - 1];
+      for (let i = 0; i < nPts; i++) {
+        const inx = (i + 1) % nPts;
+        addSmoothTriOut(baseGlassMat, gCenter, innermost[i], innermost[inx], paneAvgN);
+      }
+      // Subtle dark perimeter-hugging remaining glass tooth if shattered (no giant pale diagonal triangle!)
       if (isBroken) {
-        const s0 = gLoop[2].clone().addScaledVector(avgN, 0.008);
-        const s1 = gLoop[2].clone().lerp(gLoop[7], 0.58).addScaledVector(avgN, 0.008);
-        const s2 = gLoop[2].clone().lerp(gLoop[nR - 3], 0.56).addScaledVector(avgN, 0.008);
-        addTriOut(glassMat, s0, s1, s2, avgN);
+        for (const startIdx of [2, Math.floor(nPts * 0.52)]) {
+          const iA = startIdx % nPts;
+          const iB = (startIdx + 5) % nPts;
+          const pA = gRings[0][iA].p.clone().addScaledVector(paneAvgN, 0.002);
+          const pB = gRings[0][iB].p.clone().addScaledVector(paneAvgN, 0.002);
+          const tip = gRings[1][(startIdx + 2) % nPts].p.clone().addScaledVector(paneAvgN, 0.002);
+          addTriOut(glassMat, pA, pB, tip, paneAvgN);
+        }
       }
 
-      // Articulated black windshield wiper arm & blade resting flush along lower rounded glass sill
+      // 3. Crisp articulated parked pantograph windshield wiper resting along lower glass sill
       if (pn.wiper) {
-        const pivot = f0.clone().lerp(f1, 0.16).addScaledVector(avgN, -effDepth * 0.30);
-        const elbow = f0.clone().lerp(f1, 0.60).addScaledVector(f3.clone().sub(f0), 0.15).addScaledVector(avgN, -effDepth * 0.60);
-        const blade = f0.clone().lerp(f1, 0.88).addScaledVector(f3.clone().sub(f0), 0.21).addScaledVector(avgN, -effDepth * 0.66);
-        b.addCylinder('air_gunmetal', 0.022, 0.026, 0.04, 6, pivot.x, pivot.y, pivot.z);
-        b.addTube('air_gunmetal', [pivot, elbow, blade], 0.014, 5, true, true);
+        const wU0 = lerp(qGlass[0][0], qGlass[1][0], 0.14);
+        const wV0 = lerp(qGlass[0][1], qGlass[1][1], 0.14);
+        const wU1 = lerp(qGlass[0][0], qGlass[1][0], 0.56);
+        const wV1 = lerp(qGlass[0][1], qGlass[1][1], 0.56);
+        const wU2 = lerp(qGlass[0][0], qGlass[1][0], 0.86);
+        const wV2 = lerp(qGlass[0][1], qGlass[1][1], 0.86);
+        const upU = qGlass[3][0] - qGlass[0][0];
+        const upV = qGlass[3][1] - qGlass[0][1];
+        const pivot = toV3(wU0 - upU * 0.10, wV0 - upV * 0.10, side, lipH + 0.004);
+        const elbow = toV3(wU1 + upU * 0.09, wV1 + upV * 0.09, side, glassPush + 0.014);
+        const blade = toV3(wU2 + upU * 0.15, wV2 + upV * 0.15, side, glassPush + 0.013);
+        const bossN = ev.evalNormal(wU0, wV0, side);
+        b.addCylinder('air_gunmetal', 0.022, 0.026, 0.032, 8, pivot.x, pivot.y, pivot.z);
+        b.addTube('air_gunmetal', [pivot, elbow, blade], 0.012, 6, true, true);
+        const arm2a = pivot.clone().addScaledVector(bossN, 0.006);
+        const arm2b = elbow.clone().addScaledVector(bossN, 0.007);
+        b.addTube('air_alu_dark', [arm2a, arm2b], 0.008, 5, true, true);
       }
 
-      // Optional iconic 737/ATR surface-conforming pill eyebrow window (ZERO curved-roof poke-through!)
+      // 4. Optional sleek 737/ATR surface-conforming pill eyebrow window above pane 1
       if (eyebrows && pi === 1) {
         const pTL = ev.evalPt(pn.tl[0], pn.tl[1], side);
         const pTR = ev.evalPt(pn.tr[0], pn.tr[1], side);
         const spanM = Math.hypot(pTL.x - pTR.x, pTL.y - pTR.y, pTL.z - pTR.z);
-        const halfW = clamp(spanM * 0.34, 0.14, 0.28);
-        const halfH = halfW * 0.42;
-        const ebU = (pn.tl[0] + pn.tr[0]) * 0.5 - 0.008;
-        const ebV = clamp((pn.tl[1] + pn.tr[1]) * 0.5 + 0.056, 0.05, 0.942);
+        const halfW = clamp(spanM * 0.34, 0.14, 0.27);
+        const halfH = halfW * 0.38;
+        const ebU = (pn.tl[0] + pn.tr[0]) * 0.5 - 0.007;
+        const ebV = clamp((pn.tl[1] + pn.tr[1]) * 0.5 + 0.048, 0.05, 0.942);
         const hp = makeSurfacePatchHelper(b, ev, ebU, ebV, side);
-        // Align eyebrow gently parallel to the upper brow edge of pane 1
-        const pU = ev.evalPt(clamp(ebU + 0.004, 0, 1), ebV, side);
-        const pV = ev.evalPt(ebU, clamp(ebV + 0.012, 0, 1), side);
-        const tU = new THREE.Vector3(pU.x - ev.evalPt(ebU, ebV, side).x, pU.y - ev.evalPt(ebU, ebV, side).y, pU.z - ev.evalPt(ebU, ebV, side).z).normalize();
-        const tV = new THREE.Vector3(pV.x - ev.evalPt(ebU, ebV, side).x, pV.y - ev.evalPt(ebU, ebV, side).y, pV.z - ev.evalPt(ebU, ebV, side).z).normalize();
+        const eBase = ev.evalPt(ebU, ebV, side);
+        const eU = ev.evalPt(clamp(ebU + 0.004, 0, 1), ebV, side);
+        const eV = ev.evalPt(ebU, clamp(ebV + 0.012, 0, 1), side);
+        const tU = new THREE.Vector3(eU.x - eBase.x, eU.y - eBase.y, eU.z - eBase.z).normalize();
+        const tV = new THREE.Vector3(eV.x - eBase.x, eV.y - eBase.y, eV.z - eBase.z).normalize();
         const edgeD = new THREE.Vector3(pTL.x - pTR.x, pTL.y - pTR.y, pTL.z - pTR.z).normalize();
         const tilt = Math.atan2(edgeD.dot(tV), edgeD.dot(tU));
         const ct = Math.cos(tilt), stT = Math.sin(tilt);
         const rotLoop = (lp: Array<[number, number]>): Array<[number, number]> => lp.map(([lx, ly]) => [lx * ct - ly * stT, lx * stT + ly * ct]);
-        const outer2 = rotLoop(roundedRectLoop2D(halfW, halfH, halfH * 0.82, 4, 3));
-        const seal2 = rotLoop(roundedRectLoop2D(halfW * 0.88, halfH * 0.84, halfH * 0.68, 4, 3));
-        const glass2 = rotLoop(roundedRectLoop2D(halfW * 0.78, halfH * 0.72, halfH * 0.56, 4, 3));
-        const outerN = hp.mapLoopN(outer2, 1, 1, 0.018);
-        const sealN = hp.mapLoopN(seal2, 1, 1, 0.024);
-        const glassN = hp.mapLoopN(glass2, 1, 1, 0.014);
+        const outer2 = rotLoop(roundedRectLoop2D(halfW, halfH, halfH * 0.80, 5, 3));
+        const bezel2 = rotLoop(roundedRectLoop2D(halfW * 0.92, halfH * 0.86, halfH * 0.70, 5, 3));
+        const seal2 = rotLoop(roundedRectLoop2D(halfW * 0.85, halfH * 0.78, halfH * 0.62, 5, 3));
+        const glass2 = rotLoop(roundedRectLoop2D(halfW * 0.78, halfH * 0.68, halfH * 0.54, 5, 3));
+        const outerN = hp.mapLoopN(outer2, 1, 1, 0.009);
+        const bezelN = hp.mapLoopN(bezel2, 1, 1, 0.022);
+        const sealN = hp.mapLoopN(seal2, 1, 1, 0.025);
+        const glassN = hp.mapLoopN(glass2, 1, 1, 0.015);
         const midN = hp.ptN(0, 0, 0.016);
-        hp.ringBandSmooth(pal.polished, outerN, sealN);
+        hp.ringBandSmooth('air_rubber_seal', outerN, bezelN);
+        hp.ringBandSmooth(retainerMat, bezelN, sealN);
         hp.ringBandSmooth('air_rubber_seal', sealN, glassN);
         hp.fillFanSmooth(glassMat, midN, glassN);
       }
     }
-  }
-
-  // Strictly-contained interior flight deck (clamped tightly INSIDE the fuselage crown so ZERO box ever pokes out!)
-  const st = ev.sampleStation(interiorU);
-  const w = Math.max(0.55, st.rx * 0.56);
-  const z = st.z;
-  const maxCeil = st.cy + st.ryTop * 0.52;
-  const baseFloor = Math.min(floorY, maxCeil - 0.58);
-  const deckH = Math.max(0.32, maxCeil - baseFloor - 0.12);
-  // Dark anti-glare shield & main instrument dashboard (tucked strictly inside nose!)
-  b.addBox('air_cockpit_dash', w * 1.45, Math.min(0.36, deckH * 0.52), 0.42, 0, baseFloor + 0.24, z + 0.28);
-  // Thin rear cockpit bulkhead wall blocking cabin daylight through the windshield
-  b.addBox('interior_void', w * 1.55, deckH, 0.12, 0, baseFloor + deckH * 0.5, z - 0.48);
-  // Center throttle pedestal & twin pilot seats (clamped strictly under maxCeil!)
-  b.addBox('air_cockpit_dash', w * 0.32, Math.min(0.32, deckH * 0.45), 0.56, 0, baseFloor + 0.18, z + 0.12);
-  for (const s of [-1, 1]) {
-    const sx = s * w * 0.38;
-    b.addBox('air_alu_dark', 0.32, 0.10, 0.34, sx, baseFloor + 0.12, z - 0.08);
-    b.pushTransform([sx, Math.min(maxCeil - 0.22, baseFloor + 0.36), z - 0.24], [-0.14, 0, 0]);
-    b.addBox('air_alu_dark', 0.32, Math.min(0.42, deckH * 0.65), 0.09);
-    b.popMatrix();
   }
 }
 

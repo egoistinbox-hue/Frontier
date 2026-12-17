@@ -1,8 +1,8 @@
-# Frontier Shipwreck & Crashed Aircraft Assets — AAA Import Guide
+# Frontier Shipwreck, Aircraft & Train Assets — AAA Import Guide
 
-All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Military) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
+All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Military), and procedural modular trains (Locomotive, Subway EMU, Passenger Coach, Boxcar, Tank Car, Flatcar, Hopper, Caboose) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
 
-## Exported Files (28 GLBs · 112.95 MB)
+## Exported Files (39 GLBs · 136.57 MB)
 
 | File | Size | Triangles | Flat Materials |
 | :--- | ---: | ---: | ---: |
@@ -22,25 +22,37 @@ All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Mi
 | `old_longship_desert.glb` | 0.86 MB | 21,809 | 21 |
 | `old_junk_desert.glb` | 1.27 MB | 37,887 | 22 |
 | `old_trireme_desert.glb` | 0.77 MB | 20,588 | 19 |
-| `plane_desert_scene.glb` | 9.67 MB | 404,594 | 53 |
-| `plane_jungle_scene.glb` | 7.09 MB | 294,146 | 54 |
-| `plane_arctic_scene.glb` | 7.99 MB | 342,520 | 50 |
-| `plane_city_scene.glb` | 7.48 MB | 262,227 | 50 |
+| `plane_desert_scene.glb` | 9.63 MB | 401,949 | 53 |
+| `plane_jungle_scene.glb` | 7.06 MB | 292,124 | 54 |
+| `plane_arctic_scene.glb` | 7.93 MB | 338,911 | 50 |
+| `plane_city_scene.glb` | 7.45 MB | 260,459 | 50 |
 | `aircraft_ww1_biplane_desert.glb` | 0.65 MB | 27,772 | 16 |
 | `aircraft_ww1_bomber_jungle.glb` | 0.81 MB | 34,538 | 19 |
-| `aircraft_ww2_fighter_desert.glb` | 0.79 MB | 35,072 | 17 |
-| `aircraft_ww2_c47_desert.glb` | 1.88 MB | 79,696 | 24 |
-| `aircraft_airliner_jet_desert.glb` | 2.81 MB | 105,774 | 26 |
-| `aircraft_turboprop_desert.glb` | 2.10 MB | 85,782 | 30 |
-| `aircraft_stealth_jet_city.glb` | 0.52 MB | 21,674 | 16 |
-| `aircraft_military_cargo_arctic.glb` | 2.99 MB | 128,552 | 25 |
+| `aircraft_ww2_fighter_desert.glb` | 0.80 MB | 35,416 | 17 |
+| `aircraft_ww2_c47_desert.glb` | 1.86 MB | 78,426 | 24 |
+| `aircraft_airliner_jet_desert.glb` | 2.79 MB | 104,727 | 26 |
+| `aircraft_turboprop_desert.glb` | 2.08 MB | 84,710 | 30 |
+| `aircraft_stealth_jet_city.glb` | 0.53 MB | 22,074 | 16 |
+| `aircraft_military_cargo_arctic.glb` | 2.96 MB | 126,885 | 25 |
+| `train_city_scene.glb` | 7.71 MB | 211,031 | 56 |
+| `train_desert_scene.glb` | 5.46 MB | 226,761 | 41 |
+| `train_forest_scene.glb` | 5.55 MB | 214,155 | 45 |
+| `train_diesel_loco_desert.glb` | 1.04 MB | 42,620 | 19 |
+| `train_subway_emu_city.glb` | 0.71 MB | 20,144 | 25 |
+| `train_passenger_coach_forest.glb` | 0.58 MB | 18,464 | 28 |
+| `train_boxcar_desert.glb` | 0.60 MB | 22,244 | 20 |
+| `train_tank_car_desert.glb` | 0.48 MB | 21,528 | 12 |
+| `train_flatcar_city.glb` | 0.65 MB | 22,990 | 21 |
+| `train_hopper_car_forest.glb` | 0.52 MB | 21,328 | 19 |
+| `train_caboose_forest.glb` | 0.56 MB | 22,082 | 22 |
 
 ## Race Paths, Drive-Through Tunnels & Breakable Deck Gaps
 
 - **`exports/race_paths.json`**: Closed spline waypoints, port-to-starboard hull-tunnel portals (`entry`, `center`, `exit`, `width`, `height`), and breakable deck-gap trigger bounding boxes for both **Skeleton Dune (Desert)** and **Abyssal Shelf (Ocean)**.
 - **`Breakable_DeckGap_*` glTF Nodes**: Every hero vessel includes a named group spanning a deck gap (cargo hold hatch, helideck grate, promenade glass atrium skylight, waist plank bridge, or catwalk). Each group contains independent pre-fractured shard child meshes (`Shard_0..N`) plus an intact rim frame — swap in a Chaos/PhysX/Jolt trigger volume matching `race_paths.json` so players can smash straight through on contact.
 - **Unobstructed Hull Tunnels**: Internal transverse ribs, stringers, bulkheads, boilers, and submarine ring frames are procedurally carved clear inside each tunnel's corridor (`side: 0`), paired with outward-curled 3D torn-steel petals and salvaged drive-up ramps (`Desert_RaceRamps` / `Ocean_RaceRamps`).
-- **Non-Exported Overlays**: Sky domes, volumetric god rays, dust/marine snow, and the glowing `FX_RacePathOverlay` ribbon stay strictly out of `.glb` exports.
+- **Non-Exported Overlays**: Sky domes, volumetric god rays, dust/marine snow, studio display tracks (`FX_StudioDisplayTrack`), and the glowing `FX_RacePathOverlay` ribbon stay strictly out of `.glb` exports.
+- **Modular Procedural Trains**: Built to real **1.435 m standard gauge** with running railhead at **`y = 0`** and **`+Z` forward**. Every car keeps cleanly articulated child nodes: `Bogie_Front` / `Bogie_Rear` (yaw pivot for curved track following), `*_Axle_0..N` (rotate around local `X` by `-distance / wheelRadius`), sliding `Door_*` leaves, and `Pantograph_0` on the Subway EMU. Coupler snap points (`front` / `rear`), dimensions, gauge, and wheel radius are embedded in `userData.trainMeta` and `userData.couplers` (glTF `extras`). Boxcars, passenger coaches, and subway EMUs include openable doors and optional drive-through `Breakable_DeckGap_*` portals.
 - **Regenerate with a Custom Damage Seed**:
   ```bash
   npx tsx scripts/export-glb.ts --damage-seed 1337 --severity 0.75
@@ -53,7 +65,7 @@ All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Mi
 - **Godot 4**: Drop directly into `res://`. Native glTF 2.0 Y-up meter import with named flat `StandardMaterial3D` slots.
 - **Blender 4+**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Bake Material IDs directly from the distinct `M_*` flat PBR slots.
 
-## Flat PBR Material Slots (182)
+## Flat PBR Material Slots (242)
 
 | Material Name | Base Color (sRGB) | Roughness | Metalness | Category |
 | :--- | :---: | ---: | ---: | :--- |
@@ -200,7 +212,7 @@ All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Mi
 | `M_Air_CockpitLeather` | `#4a2b18` | 0.74 | 0.00 | aircraft |
 | `M_Air_CopperRadiator` | `#9e6b3b` | 0.36 | 0.82 | aircraft |
 | `M_Air_Gunmetal` | `#26292d` | 0.40 | 0.78 | aircraft |
-| `M_Air_CockpitGlass` | `#0b141c` | 0.22 | 0.22 | aircraft |
+| `M_Air_CockpitGlass` | `#162b3d` | 0.06 | 0.44 | aircraft |
 | `M_Air_CockpitDash` | `#181a1d` | 0.90 | 0.14 | aircraft |
 | `M_Air_RubberGasket` | `#1b1d20` | 0.88 | 0.04 | aircraft |
 | `M_Air_CabinWindowShade` | `#c4bfb3` | 0.84 | 0.02 | aircraft |
@@ -239,3 +251,63 @@ All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Mi
 | `M_City_LaneYellow` | `#b59436` | 0.88 | 0.00 | urban |
 | `M_City_SignNavy` | `#1f2e3d` | 0.62 | 0.22 | urban |
 | `M_City_CarBurnt` | `#3b322d` | 0.86 | 0.28 | urban |
+| `M_Train_RailheadSteel` | `#9ea6ad` | 0.28 | 0.88 | train |
+| `M_Train_RailWebRust` | `#5c3c2a` | 0.84 | 0.42 | train |
+| `M_Train_SleeperCreosote` | `#3c3127` | 0.94 | 0.00 | train |
+| `M_Train_SleeperConcrete` | `#7d807d` | 0.90 | 0.02 | train |
+| `M_Train_BallastGrey` | `#595a58` | 0.95 | 0.00 | train |
+| `M_Train_BallastTan` | `#8f7d63` | 0.95 | 0.00 | train |
+| `M_Train_BallastMoss` | `#4d5742` | 0.95 | 0.00 | train |
+| `M_Train_BogieCastIron` | `#24272b` | 0.72 | 0.58 | train |
+| `M_Train_BogieRusted` | `#45352b` | 0.82 | 0.44 | train |
+| `M_Train_CoilSpring` | `#4b4038` | 0.62 | 0.66 | train |
+| `M_Train_BrakeShoe` | `#5a3a29` | 0.80 | 0.50 | train |
+| `M_Train_Underframe` | `#1d2024` | 0.80 | 0.42 | train |
+| `M_Train_StainlessFluted` | `#a8b0b6` | 0.34 | 0.76 | train |
+| `M_Train_StainlessWeathered` | `#7d8387` | 0.58 | 0.52 | train |
+| `M_Train_GalvanizedRoof` | `#6e7377` | 0.64 | 0.46 | train |
+| `M_Train_LocoArmourYellow` | `#c48f22` | 0.54 | 0.14 | train |
+| `M_Train_LocoYellowFaded` | `#9c7c3e` | 0.78 | 0.08 | train |
+| `M_Train_LocoNavy` | `#22354a` | 0.56 | 0.18 | train |
+| `M_Train_LocoCrimson` | `#7c2520` | 0.60 | 0.14 | train |
+| `M_Train_LocoForestOlive` | `#394934` | 0.68 | 0.12 | train |
+| `M_Train_LocoArcticSlate` | `#45596b` | 0.58 | 0.20 | train |
+| `M_Train_LocoRescueOrange` | `#b54d1e` | 0.56 | 0.14 | train |
+| `M_Train_SafetyYellow` | `#d4a620` | 0.48 | 0.12 | train |
+| `M_Train_SafetyRed` | `#a8221c` | 0.46 | 0.12 | train |
+| `M_Train_BoxcarOxide` | `#6b3324` | 0.78 | 0.14 | train |
+| `M_Train_BoxcarOxideFade` | `#824b37` | 0.88 | 0.08 | train |
+| `M_Train_BoxcarGreen` | `#2f4b39` | 0.76 | 0.14 | train |
+| `M_Train_BoxcarBlue` | `#2c4a63` | 0.74 | 0.14 | train |
+| `M_Train_TankBlack` | `#1e2124` | 0.52 | 0.30 | train |
+| `M_Train_TankWhite` | `#c4c2b8` | 0.62 | 0.10 | train |
+| `M_Train_RustHeavy` | `#69341d` | 0.92 | 0.16 | train |
+| `M_Train_RustStreak` | `#8a4c28` | 0.88 | 0.12 | train |
+| `M_Train_GrimeSoot` | `#2d2b28` | 0.92 | 0.08 | train |
+| `M_Train_DustSand` | `#b59d78` | 0.94 | 0.00 | train |
+| `M_Train_TransitGlass` | `#162c3d` | 0.08 | 0.42 | train |
+| `M_Train_LampAmber` | `#e59a1a` | 0.16 | 0.25 | train |
+| `M_Train_Headlight` | `#f7f1d8` | 0.12 | 0.35 | train |
+| `M_Train_TaillightRed` | `#cc1f1a` | 0.16 | 0.20 | train |
+| `M_Train_LampDead` | `#454a4f` | 0.34 | 0.48 | train |
+| `M_Train_RubberDiaphragm` | `#191b1d` | 0.88 | 0.04 | train |
+| `M_Train_CopperCatenary` | `#7a5a3a` | 0.42 | 0.78 | train |
+| `M_Train_InsulatorCeramic` | `#b8aa92` | 0.26 | 0.08 | train |
+| `M_Train_OakDeck` | `#6b563f` | 0.90 | 0.00 | train |
+| `M_Train_CratePine` | `#9c7e52` | 0.86 | 0.00 | train |
+| `M_Train_CoalLoad` | `#1a1c1f` | 0.86 | 0.16 | train |
+| `M_Train_SeatBlue` | `#27435e` | 0.82 | 0.02 | train |
+| `M_Train_SeatBurgundy` | `#5c262c` | 0.82 | 0.02 | train |
+| `M_Train_ContainerBlue` | `#2c5472` | 0.68 | 0.20 | train |
+| `M_Train_ContainerTeal` | `#23594f` | 0.68 | 0.20 | train |
+| `M_Train_ContainerRed` | `#7a2c24` | 0.72 | 0.18 | train |
+| `M_Train_ContainerOchre` | `#9e6c28` | 0.72 | 0.16 | train |
+| `M_Train_MetroTeal` | `#1e5b6e` | 0.48 | 0.16 | train |
+| `M_Train_MetroAmber` | `#bf6d1b` | 0.48 | 0.16 | train |
+| `M_Train_CabooseRed` | `#8a261f` | 0.68 | 0.12 | train |
+| `M_Train_BridgeSteelRust` | `#47433e` | 0.80 | 0.48 | train |
+| `M_Forest_PineDark` | `#1e3622` | 0.86 | 0.00 | foliage |
+| `M_Forest_PineMid` | `#2c4d2e` | 0.82 | 0.00 | foliage |
+| `M_Forest_SoilLitter` | `#3e3528` | 0.94 | 0.00 | foliage |
+| `M_Train_MossPad` | `#4c6d2c` | 0.94 | 0.00 | foliage |
+| `M_Train_SnowCrust` | `#cfdbe6` | 0.84 | 0.02 | arctic |

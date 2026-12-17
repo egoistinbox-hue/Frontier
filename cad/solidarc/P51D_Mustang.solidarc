@@ -10,9 +10,9 @@ Parameters = [
 ]
 
 Modifiers = [
-  { Label = 'CircularArray#1', Kind = 3, KindLabel = 'CircularArray', Caption = 'Prop.BladeCuff.Pattern', Enabled = true, Target = 'Loft#279', Count = { Literal = 4.0 }, Merge = false, Align = true, Angle = { Literal = 6.28318531 }, AxisOrigin = [ 4.9, 0.0, 1.18 ], AxisDirection = [ 1.0, 0.0, 0.0 ], Offset = { Literal = 0.0 } },
-  { Label = 'CircularArray#2', Kind = 3, KindLabel = 'CircularArray', Caption = 'Prop.BladeMain.Pattern', Enabled = true, Target = 'Loft#289', Count = { Literal = 4.0 }, Merge = false, Align = true, Angle = { Literal = 6.28318531 }, AxisOrigin = [ 4.9, 0.0, 1.18 ], AxisDirection = [ 1.0, 0.0, 0.0 ], Offset = { Literal = 0.0 } },
-  { Label = 'CircularArray#3', Kind = 3, KindLabel = 'CircularArray', Caption = 'Prop.BladeTip.Pattern', Enabled = true, Target = 'Loft#294', Count = { Literal = 4.0 }, Merge = false, Align = true, Angle = { Literal = 6.28318531 }, AxisOrigin = [ 4.9, 0.0, 1.18 ], AxisDirection = [ 1.0, 0.0, 0.0 ], Offset = { Literal = 0.0 } },
+  { Label = 'CircularArray#1', Kind = 3, KindLabel = 'CircularArray', Caption = 'Prop.BladeCuff.Pattern', Enabled = true, Target = 'Loft#283', Count = { Literal = 4.0 }, Merge = false, Align = true, Angle = { Literal = 6.28318531 }, AxisOrigin = [ 4.9, 0.0, 1.18 ], AxisDirection = [ 1.0, 0.0, 0.0 ], Offset = { Literal = 0.0 } },
+  { Label = 'CircularArray#2', Kind = 3, KindLabel = 'CircularArray', Caption = 'Prop.BladeMain.Pattern', Enabled = true, Target = 'Loft#293', Count = { Literal = 4.0 }, Merge = false, Align = true, Angle = { Literal = 6.28318531 }, AxisOrigin = [ 4.9, 0.0, 1.18 ], AxisDirection = [ 1.0, 0.0, 0.0 ], Offset = { Literal = 0.0 } },
+  { Label = 'CircularArray#3', Kind = 3, KindLabel = 'CircularArray', Caption = 'Prop.BladeTip.Pattern', Enabled = true, Target = 'Loft#298', Count = { Literal = 4.0 }, Merge = false, Align = true, Angle = { Literal = 6.28318531 }, AxisOrigin = [ 4.9, 0.0, 1.18 ], AxisDirection = [ 1.0, 0.0, 0.0 ], Offset = { Literal = 0.0 } },
 ]
 
 [Appearance]
@@ -61,70 +61,72 @@ Bodies = [
   { Body = 'Pipe#265', Matcap = 'SatinPlastic' },
   { Body = 'Pipe#267', Matcap = 'SatinPlastic' },
   { Body = 'Pipe#269', Matcap = 'SatinPlastic' },
-  { Body = 'Pipe#271', Matcap = 'Gunmetal' },
-  { Body = 'Revolve#273', Matcap = 'SatinPlastic' },
-  { Body = 'Loft#279', Matcap = 'Rubber' },
-  { Body = 'Loft#289', Matcap = 'GlossBlackPlastic' },
-  { Body = 'Loft#294', Matcap = 'SatinPlastic' },
-  { Body = 'Loft#309', Matcap = 'SatinPlastic' },
-  { Body = 'Loft#336', Matcap = 'SatinPlastic' },
-  { Body = 'Loft#353', Matcap = 'ClassAChrome' },
-  { Body = 'Loft#360', Matcap = 'SatinPlastic' },
-  { Body = 'Loft#367', Matcap = 'SatinPlastic' },
-  { Body = 'Pipe#369', Matcap = 'Gunmetal' },
-  { Body = 'Pipe#371', Matcap = 'Gunmetal' },
+  { Body = 'Pipe#271', Matcap = 'SatinPlastic' },
+  { Body = 'Pipe#273', Matcap = 'SatinPlastic' },
+  { Body = 'Pipe#275', Matcap = 'Gunmetal' },
+  { Body = 'Revolve#277', Matcap = 'SatinPlastic' },
+  { Body = 'Loft#283', Matcap = 'Rubber' },
+  { Body = 'Loft#293', Matcap = 'GlossBlackPlastic' },
+  { Body = 'Loft#298', Matcap = 'SatinPlastic' },
+  { Body = 'Loft#313', Matcap = 'SatinPlastic' },
+  { Body = 'Loft#340', Matcap = 'SatinPlastic' },
+  { Body = 'Loft#357', Matcap = 'ClassAChrome' },
+  { Body = 'Loft#364', Matcap = 'SatinPlastic' },
+  { Body = 'Loft#371', Matcap = 'SatinPlastic' },
   { Body = 'Pipe#373', Matcap = 'Gunmetal' },
-  { Body = 'Extrude#375', Matcap = 'BluePaint' },
-  { Body = 'Extrude#377', Matcap = 'Ceramic' },
-  { Body = 'Extrude#379', Matcap = 'RedPlastic' },
-  { Body = 'Loft#388', Matcap = 'BrushedSteel' },
-  { Body = 'Loft#405', Matcap = 'SatinAluminium' },
-  { Body = 'Loft#432', Matcap = 'SatinPlastic' },
-  { Body = 'Loft#449', Matcap = 'ClassAChrome' },
-  { Body = 'Loft#456', Matcap = 'SatinPlastic' },
-  { Body = 'Loft#463', Matcap = 'SatinPlastic' },
-  { Body = 'Pipe#465', Matcap = 'Gunmetal' },
-  { Body = 'Pipe#467', Matcap = 'Gunmetal' },
+  { Body = 'Pipe#375', Matcap = 'Gunmetal' },
+  { Body = 'Pipe#377', Matcap = 'Gunmetal' },
+  { Body = 'Extrude#379', Matcap = 'BluePaint' },
+  { Body = 'Extrude#381', Matcap = 'Ceramic' },
+  { Body = 'Extrude#383', Matcap = 'RedPlastic' },
+  { Body = 'Loft#392', Matcap = 'BrushedSteel' },
+  { Body = 'Loft#409', Matcap = 'SatinAluminium' },
+  { Body = 'Loft#436', Matcap = 'SatinPlastic' },
+  { Body = 'Loft#453', Matcap = 'ClassAChrome' },
+  { Body = 'Loft#460', Matcap = 'SatinPlastic' },
+  { Body = 'Loft#467', Matcap = 'SatinPlastic' },
   { Body = 'Pipe#469', Matcap = 'Gunmetal' },
-  { Body = 'Pipe#471', Matcap = 'SatinAluminium' },
-  { Body = 'Pipe#473', Matcap = 'ClassAChrome' },
-  { Body = 'Pipe#475', Matcap = 'ClassAChrome' },
-  { Body = 'Pipe#477', Matcap = 'SatinAluminium' },
-  { Body = 'Pipe#479', Matcap = 'SatinAluminium' },
+  { Body = 'Pipe#471', Matcap = 'Gunmetal' },
+  { Body = 'Pipe#473', Matcap = 'Gunmetal' },
+  { Body = 'Pipe#475', Matcap = 'SatinAluminium' },
+  { Body = 'Pipe#477', Matcap = 'ClassAChrome' },
+  { Body = 'Pipe#479', Matcap = 'ClassAChrome' },
   { Body = 'Pipe#481', Matcap = 'SatinAluminium' },
-  { Body = 'Pipe#483', Matcap = 'Gunmetal' },
-  { Body = 'Revolve#485', Matcap = 'VulcanRubber' },
-  { Body = 'Revolve#487', Matcap = 'SatinAluminium' },
-  { Body = 'Extrude#489', Matcap = 'SatinAluminium' },
-  { Body = 'Extrude#491', Matcap = 'CadClay' },
-  { Body = 'Pipe#493', Matcap = 'SatinAluminium' },
-  { Body = 'Pipe#495', Matcap = 'ClassAChrome' },
-  { Body = 'Pipe#497', Matcap = 'ClassAChrome' },
-  { Body = 'Pipe#499', Matcap = 'SatinAluminium' },
-  { Body = 'Pipe#501', Matcap = 'SatinAluminium' },
+  { Body = 'Pipe#483', Matcap = 'SatinAluminium' },
+  { Body = 'Pipe#485', Matcap = 'SatinAluminium' },
+  { Body = 'Pipe#487', Matcap = 'Gunmetal' },
+  { Body = 'Revolve#489', Matcap = 'VulcanRubber' },
+  { Body = 'Revolve#491', Matcap = 'SatinAluminium' },
+  { Body = 'Extrude#493', Matcap = 'SatinAluminium' },
+  { Body = 'Extrude#495', Matcap = 'CadClay' },
+  { Body = 'Pipe#497', Matcap = 'SatinAluminium' },
+  { Body = 'Pipe#499', Matcap = 'ClassAChrome' },
+  { Body = 'Pipe#501', Matcap = 'ClassAChrome' },
   { Body = 'Pipe#503', Matcap = 'SatinAluminium' },
-  { Body = 'Pipe#505', Matcap = 'Gunmetal' },
-  { Body = 'Revolve#507', Matcap = 'VulcanRubber' },
-  { Body = 'Revolve#509', Matcap = 'SatinAluminium' },
-  { Body = 'Extrude#511', Matcap = 'SatinAluminium' },
-  { Body = 'Extrude#513', Matcap = 'CadClay' },
-  { Body = 'Pipe#515', Matcap = 'BrushedSteel' },
-  { Body = 'Pipe#517', Matcap = 'ClassAChrome' },
-  { Body = 'Pipe#519', Matcap = 'ClassAChrome' },
-  { Body = 'Pipe#521', Matcap = 'BrushedSteel' },
-  { Body = 'Pipe#523', Matcap = 'BrushedSteel' },
+  { Body = 'Pipe#505', Matcap = 'SatinAluminium' },
+  { Body = 'Pipe#507', Matcap = 'SatinAluminium' },
+  { Body = 'Pipe#509', Matcap = 'Gunmetal' },
+  { Body = 'Revolve#511', Matcap = 'VulcanRubber' },
+  { Body = 'Revolve#513', Matcap = 'SatinAluminium' },
+  { Body = 'Extrude#515', Matcap = 'SatinAluminium' },
+  { Body = 'Extrude#517', Matcap = 'CadClay' },
+  { Body = 'Pipe#519', Matcap = 'BrushedSteel' },
+  { Body = 'Pipe#521', Matcap = 'ClassAChrome' },
+  { Body = 'Pipe#523', Matcap = 'ClassAChrome' },
   { Body = 'Pipe#525', Matcap = 'BrushedSteel' },
-  { Body = 'Pipe#527', Matcap = 'Gunmetal' },
-  { Body = 'Revolve#529', Matcap = 'VulcanRubber' },
-  { Body = 'Revolve#531', Matcap = 'SatinAluminium' },
-  { Body = 'Loft#553', Matcap = 'SatinPlastic' },
-  { Body = 'Loft#566', Matcap = 'SatinPlastic' },
-  { Body = 'Loft#573', Matcap = 'BrushedSteel' },
-  { Body = 'Loft#580', Matcap = 'BrushedSteel' },
-  { Body = 'Loft#599', Matcap = 'SatinPlastic' },
-  { Body = 'Loft#610', Matcap = 'SatinPlastic' },
-  { Body = 'Loft#629', Matcap = 'SatinPlastic' },
-  { Body = 'Loft#640', Matcap = 'SatinPlastic' },
+  { Body = 'Pipe#527', Matcap = 'BrushedSteel' },
+  { Body = 'Pipe#529', Matcap = 'BrushedSteel' },
+  { Body = 'Pipe#531', Matcap = 'Gunmetal' },
+  { Body = 'Revolve#533', Matcap = 'VulcanRubber' },
+  { Body = 'Revolve#535', Matcap = 'SatinAluminium' },
+  { Body = 'Loft#557', Matcap = 'SatinPlastic' },
+  { Body = 'Loft#570', Matcap = 'SatinPlastic' },
+  { Body = 'Loft#577', Matcap = 'BrushedSteel' },
+  { Body = 'Loft#584', Matcap = 'BrushedSteel' },
+  { Body = 'Loft#603', Matcap = 'SatinPlastic' },
+  { Body = 'Loft#614', Matcap = 'SatinPlastic' },
+  { Body = 'Loft#633', Matcap = 'SatinPlastic' },
+  { Body = 'Loft#644', Matcap = 'SatinPlastic' },
 ]
 
 [[Steps]]
@@ -18588,22 +18590,24 @@ KindLabel = 'SpaceCurve'
 Label = 'SpaceCurve#264'
 Caption = 'Canopy.Sill-1.Path'
 Points = [
-  [ -0.928823529, -0.152174351, 1.675 ],
-  [ -0.787647059, -0.21336701, 1.675 ],
-  [ -0.646470588, -0.25757254, 1.675 ],
-  [ -0.505294118, -0.291380324, 1.675 ],
-  [ -0.364117647, -0.317127925, 1.675 ],
-  [ -0.222941176, -0.335876397, 1.675 ],
-  [ -0.0817647059, -0.34815812, 1.675 ],
-  [ 0.0594117647, -0.354242007, 1.675 ],
-  [ 0.200588235, -0.354242007, 1.675 ],
-  [ 0.341764706, -0.34815812, 1.675 ],
-  [ 0.482941176, -0.335876397, 1.675 ],
-  [ 0.624117647, -0.317127925, 1.675 ],
-  [ 0.765294118, -0.291380324, 1.675 ],
-  [ 0.906470588, -0.25757254, 1.675 ],
-  [ 1.04764706, -0.21336701, 1.675 ],
-  [ 1.18882353, -0.152174351, 1.675 ],
+  [ -1.03, 0.0, 1.76104218 ],
+  [ -0.928823529, -0.158524232, 1.74488937 ],
+  [ -0.787647059, -0.223260605, 1.71371188 ],
+  [ -0.646470588, -0.269017463, 1.68592106 ],
+  [ -0.505294118, -0.303484268, 1.66415106 ],
+  [ -0.364117647, -0.32959451, 1.66415738 ],
+  [ -0.222941176, -0.348607044, 1.66416026 ],
+  [ -0.0817647059, -0.36106175, 1.66416026 ],
+  [ 0.0594117647, -0.367231325, 1.66415771 ],
+  [ 0.200588235, -0.367231325, 1.66415286 ],
+  [ 0.341764706, -0.36106175, 1.66414588 ],
+  [ 0.482941176, -0.348607044, 1.66413685 ],
+  [ 0.624117647, -0.329490502, 1.67763081 ],
+  [ 0.765294118, -0.302474248, 1.70141827 ],
+  [ 0.906470588, -0.2651841, 1.7295792 ],
+  [ 1.04764706, -0.211529559, 1.76296511 ],
+  [ 1.18882353, -0.113175893, 1.80421956 ],
+  [ 1.29, 0.0, 1.80167404 ],
 ]
 Closed = false
 Tolerance = { Literal = 0.0002 }
@@ -18623,22 +18627,24 @@ KindLabel = 'SpaceCurve'
 Label = 'SpaceCurve#266'
 Caption = 'Canopy.Sill+1.Path'
 Points = [
-  [ -0.928823529, 0.152174351, 1.675 ],
-  [ -0.787647059, 0.21336701, 1.675 ],
-  [ -0.646470588, 0.25757254, 1.675 ],
-  [ -0.505294118, 0.291380324, 1.675 ],
-  [ -0.364117647, 0.317127925, 1.675 ],
-  [ -0.222941176, 0.335876397, 1.675 ],
-  [ -0.0817647059, 0.34815812, 1.675 ],
-  [ 0.0594117647, 0.354242007, 1.675 ],
-  [ 0.200588235, 0.354242007, 1.675 ],
-  [ 0.341764706, 0.34815812, 1.675 ],
-  [ 0.482941176, 0.335876397, 1.675 ],
-  [ 0.624117647, 0.317127925, 1.675 ],
-  [ 0.765294118, 0.291380324, 1.675 ],
-  [ 0.906470588, 0.25757254, 1.675 ],
-  [ 1.04764706, 0.21336701, 1.675 ],
-  [ 1.18882353, 0.152174351, 1.675 ],
+  [ -1.03, 0.0, 1.76104218 ],
+  [ -0.928823529, 0.158524232, 1.74488937 ],
+  [ -0.787647059, 0.223260605, 1.71371188 ],
+  [ -0.646470588, 0.269017463, 1.68592106 ],
+  [ -0.505294118, 0.303484268, 1.66415106 ],
+  [ -0.364117647, 0.32959451, 1.66415738 ],
+  [ -0.222941176, 0.348607044, 1.66416026 ],
+  [ -0.0817647059, 0.36106175, 1.66416026 ],
+  [ 0.0594117647, 0.367231325, 1.66415771 ],
+  [ 0.200588235, 0.367231325, 1.66415286 ],
+  [ 0.341764706, 0.36106175, 1.66414588 ],
+  [ 0.482941176, 0.348607044, 1.66413685 ],
+  [ 0.624117647, 0.329490502, 1.67763081 ],
+  [ 0.765294118, 0.302474248, 1.70141827 ],
+  [ 0.906470588, 0.2651841, 1.7295792 ],
+  [ 1.04764706, 0.211529559, 1.76296511 ],
+  [ 1.18882353, 0.113175893, 1.80421956 ],
+  [ 1.29, 0.0, 1.80167404 ],
 ]
 Closed = false
 Tolerance = { Literal = 0.0002 }
@@ -18658,25 +18664,31 @@ KindLabel = 'SpaceCurve'
 Label = 'SpaceCurve#268'
 Caption = 'Canopy.BowArch.Path'
 Points = [
-  [ 0.682, 0.313524409, 1.66 ],
-  [ 0.664635182, 0.308761269, 1.73929486 ],
-  [ 0.647797986, 0.294616574, 1.81121968 ],
-  [ 0.632, 0.271520103, 1.87710677 ],
-  [ 0.617721239, 0.240173631, 1.93578824 ],
-  [ 0.605395556, 0.201529605, 1.98593747 ],
-  [ 0.59539746, 0.156762204, 2.02633125 ],
-  [ 0.588030738, 0.107231663, 2.05595042 ],
-  [ 0.583519225, 0.0544429423, 2.07403463 ],
-  [ 0.582, 1.91978332e-17, 2.08011541 ],
-  [ 0.583519225, -0.0544429423, 2.07403463 ],
-  [ 0.588030738, -0.107231663, 2.05595042 ],
-  [ 0.59539746, -0.156762204, 2.02633125 ],
-  [ 0.605395556, -0.201529605, 1.98593747 ],
-  [ 0.617721239, -0.240173631, 1.93578824 ],
-  [ 0.632, -0.271520103, 1.87710677 ],
-  [ 0.647797986, -0.294616574, 1.81121968 ],
-  [ 0.664635182, -0.308761269, 1.73929486 ],
-  [ 0.682, -0.313524409, 1.66 ],
+  [ 0.706, 0.317366775, 1.66777695 ],
+  [ 0.688770543, 0.317953202, 1.7213236 ],
+  [ 0.671835886, 0.313091735, 1.77921941 ],
+  [ 0.655485787, 0.302723954, 1.8351115 ],
+  [ 0.64, 0.286902622, 1.88840234 ],
+  [ 0.625643491, 0.265792665, 1.93823856 ],
+  [ 0.612661905, 0.239666788, 1.98370828 ],
+  [ 0.601277359, 0.208895397, 2.0239208 ],
+  [ 0.591684647, 0.173929624, 2.05805524 ],
+  [ 0.584047902, 0.135273347, 2.0853958 ],
+  [ 0.578497791, 0.0934293274, 2.10535881 ],
+  [ 0.575129278, 0.0487480253, 2.11751307 ],
+  [ 0.574, 1.22852521e-16, 2.12159418 ],
+  [ 0.575129278, -0.0487480253, 2.11751307 ],
+  [ 0.578497791, -0.0934293274, 2.10535881 ],
+  [ 0.584047902, -0.135273347, 2.0853958 ],
+  [ 0.591684647, -0.173929624, 2.05805524 ],
+  [ 0.601277359, -0.208895397, 2.0239208 ],
+  [ 0.612661905, -0.239666788, 1.98370828 ],
+  [ 0.625643491, -0.265792665, 1.93823856 ],
+  [ 0.64, -0.286902622, 1.88840234 ],
+  [ 0.655485787, -0.302723954, 1.8351115 ],
+  [ 0.671835886, -0.313091735, 1.77921941 ],
+  [ 0.688770543, -0.317953202, 1.7213236 ],
+  [ 0.706, -0.317366775, 1.66777695 ],
 ]
 Closed = false
 Tolerance = { Literal = 0.0002 }
@@ -18687,13 +18699,57 @@ KindLabel = 'Pipe'
 Label = 'Pipe#269'
 Caption = 'Canopy.BowArch'
 Sections = [ 'SpaceCurve#268' ]
-Size = { Literal = 0.024 }
+Size = { Literal = 0.022 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
 Label = 'SpaceCurve#270'
+Caption = 'Canopy.WindStrut-1.Path'
+Points = [
+  [ 1.186, -0.0988798191, 1.77847722 ],
+  [ 0.946, -0.137909191, 1.94261691 ],
+  [ 0.58772107, -0.155577004, 2.07222692 ],
+]
+Closed = false
+Tolerance = { Literal = 0.0002 }
+
+[[Steps]]
+Kind = 15
+KindLabel = 'Pipe'
+Label = 'Pipe#271'
+Caption = 'Canopy.WindStrut-1'
+Sections = [ 'SpaceCurve#270' ]
+Size = { Literal = 0.016 }
+Combination = 4
+
+[[Steps]]
+Kind = 5
+KindLabel = 'SpaceCurve'
+Label = 'SpaceCurve#272'
+Caption = 'Canopy.WindStrut+1.Path'
+Points = [
+  [ 1.186, 0.0988798191, 1.77847722 ],
+  [ 0.946, 0.137909191, 1.94261691 ],
+  [ 0.58772107, 0.155577004, 2.07222692 ],
+]
+Closed = false
+Tolerance = { Literal = 0.0002 }
+
+[[Steps]]
+Kind = 15
+KindLabel = 'Pipe'
+Label = 'Pipe#273'
+Caption = 'Canopy.WindStrut+1'
+Sections = [ 'SpaceCurve#272' ]
+Size = { Literal = 0.016 }
+Combination = 4
+
+[[Steps]]
+Kind = 5
+KindLabel = 'SpaceCurve'
+Label = 'SpaceCurve#274'
 Caption = 'Canopy.Antenna.Path'
 Points = [
   [ -1.35, 0.0, 1.72 ],
@@ -18705,16 +18761,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#271'
+Label = 'Pipe#275'
 Caption = 'Canopy.Antenna'
-Sections = [ 'SpaceCurve#270' ]
+Sections = [ 'SpaceCurve#274' ]
 Size = { Literal = 0.014 }
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#272'
+Label = 'Sketch#276'
 Caption = 'Prop.Spinner'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -18768,9 +18824,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 2
 KindLabel = 'Revolve'
-Label = 'Revolve#273'
+Label = 'Revolve#277'
 Caption = 'Prop.Spinner'
-Profile = 'Sketch#272'
+Profile = 'Sketch#276'
 Extent = { Literal = 0.0 }
 Combination = 4
 AxisIdentifier = 1
@@ -18779,7 +18835,7 @@ Angle = { Literal = 6.28318531 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#274'
+Label = 'Sketch#278'
 Caption = 'Prop.BladeCuff.Section1'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -18836,7 +18892,7 @@ Elevation = { Literal = 0.2201 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#275'
+Label = 'Sketch#279'
 Caption = 'Prop.BladeCuff.Section2'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -18893,7 +18949,7 @@ Elevation = { Literal = 0.308894 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#276'
+Label = 'Sketch#280'
 Caption = 'Prop.BladeCuff.Section3'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -18950,7 +19006,7 @@ Elevation = { Literal = 0.397688 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#277'
+Label = 'Sketch#281'
 Caption = 'Prop.BladeCuff.Section4'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19007,7 +19063,7 @@ Elevation = { Literal = 0.486482 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#278'
+Label = 'Sketch#282'
 Caption = 'Prop.BladeCuff.Section5'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19064,16 +19120,16 @@ Elevation = { Literal = 0.575276 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#279'
+Label = 'Loft#283'
 Caption = 'Prop.BladeCuff'
-Sections = [ 'Sketch#274', 'Sketch#275', 'Sketch#276', 'Sketch#277', 'Sketch#278' ]
+Sections = [ 'Sketch#278', 'Sketch#279', 'Sketch#280', 'Sketch#281', 'Sketch#282' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#280'
+Label = 'Sketch#284'
 Caption = 'Prop.BladeMain.Section1'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19130,7 +19186,7 @@ Elevation = { Literal = 0.575276 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#281'
+Label = 'Sketch#285'
 Caption = 'Prop.BladeMain.Section2'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19187,7 +19243,7 @@ Elevation = { Literal = 0.695517875 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#282'
+Label = 'Sketch#286'
 Caption = 'Prop.BladeMain.Section3'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19244,7 +19300,7 @@ Elevation = { Literal = 0.81575975 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#283'
+Label = 'Sketch#287'
 Caption = 'Prop.BladeMain.Section4'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19301,7 +19357,7 @@ Elevation = { Literal = 0.936001625 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#284'
+Label = 'Sketch#288'
 Caption = 'Prop.BladeMain.Section5'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19358,7 +19414,7 @@ Elevation = { Literal = 1.0562435 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#285'
+Label = 'Sketch#289'
 Caption = 'Prop.BladeMain.Section6'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19415,7 +19471,7 @@ Elevation = { Literal = 1.17648537 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#286'
+Label = 'Sketch#290'
 Caption = 'Prop.BladeMain.Section7'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19472,7 +19528,7 @@ Elevation = { Literal = 1.29672725 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#287'
+Label = 'Sketch#291'
 Caption = 'Prop.BladeMain.Section8'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19529,7 +19585,7 @@ Elevation = { Literal = 1.41696912 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#288'
+Label = 'Sketch#292'
 Caption = 'Prop.BladeMain.Section9'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19586,16 +19642,16 @@ Elevation = { Literal = 1.537211 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#289'
+Label = 'Loft#293'
 Caption = 'Prop.BladeMain'
-Sections = [ 'Sketch#280', 'Sketch#281', 'Sketch#282', 'Sketch#283', 'Sketch#284', 'Sketch#285', 'Sketch#286', 'Sketch#287', 'Sketch#288' ]
+Sections = [ 'Sketch#284', 'Sketch#285', 'Sketch#286', 'Sketch#287', 'Sketch#288', 'Sketch#289', 'Sketch#290', 'Sketch#291', 'Sketch#292' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#290'
+Label = 'Sketch#294'
 Caption = 'Prop.BladeTip.Section1'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19652,7 +19708,7 @@ Elevation = { Literal = 1.537211 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#291'
+Label = 'Sketch#295'
 Caption = 'Prop.BladeTip.Section2'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19709,7 +19765,7 @@ Elevation = { Literal = 1.591474 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#292'
+Label = 'Sketch#296'
 Caption = 'Prop.BladeTip.Section3'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19766,7 +19822,7 @@ Elevation = { Literal = 1.645737 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#293'
+Label = 'Sketch#297'
 Caption = 'Prop.BladeTip.Section4'
 PlaneOrigin = [ 4.9, 0.0, 1.18 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -19823,16 +19879,16 @@ Elevation = { Literal = 1.7 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#294'
+Label = 'Loft#298'
 Caption = 'Prop.BladeTip'
-Sections = [ 'Sketch#290', 'Sketch#291', 'Sketch#292', 'Sketch#293' ]
+Sections = [ 'Sketch#294', 'Sketch#295', 'Sketch#296', 'Sketch#297' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#295'
+Label = 'Sketch#299'
 Caption = 'Karman.Root.Section1'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -19915,7 +19971,7 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#296'
+Label = 'Sketch#300'
 Caption = 'Karman.Root.Section2'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -19998,7 +20054,7 @@ Elevation = { Literal = 0.238461538 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#297'
+Label = 'Sketch#301'
 Caption = 'Karman.Root.Section3'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -20081,7 +20137,7 @@ Elevation = { Literal = 0.476923077 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#298'
+Label = 'Sketch#302'
 Caption = 'Karman.Root.Section4'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -20164,7 +20220,7 @@ Elevation = { Literal = 0.715384615 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#299'
+Label = 'Sketch#303'
 Caption = 'Karman.Root.Section5'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -20247,7 +20303,7 @@ Elevation = { Literal = 0.953846154 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#300'
+Label = 'Sketch#304'
 Caption = 'Karman.Root.Section6'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -20330,7 +20386,7 @@ Elevation = { Literal = 1.19230769 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#301'
+Label = 'Sketch#305'
 Caption = 'Karman.Root.Section7'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -20413,7 +20469,7 @@ Elevation = { Literal = 1.43076923 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#302'
+Label = 'Sketch#306'
 Caption = 'Karman.Root.Section8'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -20496,7 +20552,7 @@ Elevation = { Literal = 1.66923077 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#303'
+Label = 'Sketch#307'
 Caption = 'Karman.Root.Section9'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -20579,7 +20635,7 @@ Elevation = { Literal = 1.90769231 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#304'
+Label = 'Sketch#308'
 Caption = 'Karman.Root.Section10'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -20662,7 +20718,7 @@ Elevation = { Literal = 2.14615385 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#305'
+Label = 'Sketch#309'
 Caption = 'Karman.Root.Section11'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -20745,7 +20801,7 @@ Elevation = { Literal = 2.38461538 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#306'
+Label = 'Sketch#310'
 Caption = 'Karman.Root.Section12'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -20828,7 +20884,7 @@ Elevation = { Literal = 2.62307692 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#307'
+Label = 'Sketch#311'
 Caption = 'Karman.Root.Section13'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -20911,7 +20967,7 @@ Elevation = { Literal = 2.86153846 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#308'
+Label = 'Sketch#312'
 Caption = 'Karman.Root.Section14'
 PlaneOrigin = [ -0.8, 0.0, 0.96 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -20994,16 +21050,16 @@ Elevation = { Literal = 3.1 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#309'
+Label = 'Loft#313'
 Caption = 'Karman.Root'
-Sections = [ 'Sketch#295', 'Sketch#296', 'Sketch#297', 'Sketch#298', 'Sketch#299', 'Sketch#300', 'Sketch#301', 'Sketch#302', 'Sketch#303', 'Sketch#304', 'Sketch#305', 'Sketch#306', 'Sketch#307', 'Sketch#308' ]
+Sections = [ 'Sketch#299', 'Sketch#300', 'Sketch#301', 'Sketch#302', 'Sketch#303', 'Sketch#304', 'Sketch#305', 'Sketch#306', 'Sketch#307', 'Sketch#308', 'Sketch#309', 'Sketch#310', 'Sketch#311', 'Sketch#312' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#310'
+Label = 'Sketch#314'
 Caption = 'Wing.-1.Box.Section1'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -21100,7 +21156,7 @@ Elevation = { Literal = -0.22 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#311'
+Label = 'Sketch#315'
 Caption = 'Wing.-1.Box.Section2'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -21197,7 +21253,7 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#312'
+Label = 'Sketch#316'
 Caption = 'Wing.-1.Box.Section3'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -21294,7 +21350,7 @@ Elevation = { Literal = 0.205 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#313'
+Label = 'Sketch#317'
 Caption = 'Wing.-1.Box.Section4'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -21367,7 +21423,7 @@ Elevation = { Literal = 0.21 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#314'
+Label = 'Sketch#318'
 Caption = 'Wing.-1.Box.Section5'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -21440,7 +21496,7 @@ Elevation = { Literal = 0.31 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#315'
+Label = 'Sketch#319'
 Caption = 'Wing.-1.Box.Section6'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -21503,7 +21559,7 @@ Elevation = { Literal = 0.315 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#316'
+Label = 'Sketch#320'
 Caption = 'Wing.-1.Box.Section7'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -21566,7 +21622,7 @@ Elevation = { Literal = 0.583333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#317'
+Label = 'Sketch#321'
 Caption = 'Wing.-1.Box.Section8'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -21629,7 +21685,7 @@ Elevation = { Literal = 1.16666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#318'
+Label = 'Sketch#322'
 Caption = 'Wing.-1.Box.Section9'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -21692,7 +21748,7 @@ Elevation = { Literal = 1.75 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#319'
+Label = 'Sketch#323'
 Caption = 'Wing.-1.Box.Section10'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -21755,7 +21811,7 @@ Elevation = { Literal = 2.33333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#320'
+Label = 'Sketch#324'
 Caption = 'Wing.-1.Box.Section11'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -21818,7 +21874,7 @@ Elevation = { Literal = 2.52 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#321'
+Label = 'Sketch#325'
 Caption = 'Wing.-1.Box.Section12'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -21905,7 +21961,7 @@ Elevation = { Literal = 2.525 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#322'
+Label = 'Sketch#326'
 Caption = 'Wing.-1.Box.Section13'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -21992,7 +22048,7 @@ Elevation = { Literal = 2.725 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#323'
+Label = 'Sketch#327'
 Caption = 'Wing.-1.Box.Section14'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -22055,7 +22111,7 @@ Elevation = { Literal = 2.73 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#324'
+Label = 'Sketch#328'
 Caption = 'Wing.-1.Box.Section15'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -22118,7 +22174,7 @@ Elevation = { Literal = 2.91666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#325'
+Label = 'Sketch#329'
 Caption = 'Wing.-1.Box.Section16'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -22181,7 +22237,7 @@ Elevation = { Literal = 3.5 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#326'
+Label = 'Sketch#330'
 Caption = 'Wing.-1.Box.Section17'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -22244,7 +22300,7 @@ Elevation = { Literal = 4.08333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#327'
+Label = 'Sketch#331'
 Caption = 'Wing.-1.Box.Section18'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -22307,7 +22363,7 @@ Elevation = { Literal = 4.66666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#328'
+Label = 'Sketch#332'
 Caption = 'Wing.-1.Box.Section19'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -22370,7 +22426,7 @@ Elevation = { Literal = 4.8825 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#329'
+Label = 'Sketch#333'
 Caption = 'Wing.-1.Box.Section20'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -22457,7 +22513,7 @@ Elevation = { Literal = 4.8875 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#330'
+Label = 'Sketch#334'
 Caption = 'Wing.-1.Box.Section21'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -22544,7 +22600,7 @@ Elevation = { Literal = 4.935 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#331'
+Label = 'Sketch#335'
 Caption = 'Wing.-1.Box.Section22'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -22641,7 +22697,7 @@ Elevation = { Literal = 4.94 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#332'
+Label = 'Sketch#336'
 Caption = 'Wing.-1.Box.Section23'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -22738,7 +22794,7 @@ Elevation = { Literal = 5.0964375 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#333'
+Label = 'Sketch#337'
 Caption = 'Wing.-1.Box.Section24'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -22835,7 +22891,7 @@ Elevation = { Literal = 5.1744 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#334'
+Label = 'Sketch#338'
 Caption = 'Wing.-1.Box.Section25'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -22932,7 +22988,7 @@ Elevation = { Literal = 5.226375 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#335'
+Label = 'Sketch#339'
 Caption = 'Wing.-1.Box.Section26'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23029,16 +23085,16 @@ Elevation = { Literal = 5.25 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#336'
+Label = 'Loft#340'
 Caption = 'Wing.-1.Box'
-Sections = [ 'Sketch#310', 'Sketch#311', 'Sketch#312', 'Sketch#313', 'Sketch#314', 'Sketch#315', 'Sketch#316', 'Sketch#317', 'Sketch#318', 'Sketch#319', 'Sketch#320', 'Sketch#321', 'Sketch#322', 'Sketch#323', 'Sketch#324', 'Sketch#325', 'Sketch#326', 'Sketch#327', 'Sketch#328', 'Sketch#329', 'Sketch#330', 'Sketch#331', 'Sketch#332', 'Sketch#333', 'Sketch#334', 'Sketch#335' ]
+Sections = [ 'Sketch#314', 'Sketch#315', 'Sketch#316', 'Sketch#317', 'Sketch#318', 'Sketch#319', 'Sketch#320', 'Sketch#321', 'Sketch#322', 'Sketch#323', 'Sketch#324', 'Sketch#325', 'Sketch#326', 'Sketch#327', 'Sketch#328', 'Sketch#329', 'Sketch#330', 'Sketch#331', 'Sketch#332', 'Sketch#333', 'Sketch#334', 'Sketch#335', 'Sketch#336', 'Sketch#337', 'Sketch#338', 'Sketch#339' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#337'
+Label = 'Sketch#341'
 Caption = 'Wing.-1.LeadingEdge.Section1'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23075,7 +23131,7 @@ Elevation = { Literal = 0.315 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#338'
+Label = 'Sketch#342'
 Caption = 'Wing.-1.LeadingEdge.Section2'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23112,7 +23168,7 @@ Elevation = { Literal = 0.583333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#339'
+Label = 'Sketch#343'
 Caption = 'Wing.-1.LeadingEdge.Section3'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23149,7 +23205,7 @@ Elevation = { Literal = 1.16666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#340'
+Label = 'Sketch#344'
 Caption = 'Wing.-1.LeadingEdge.Section4'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23186,7 +23242,7 @@ Elevation = { Literal = 1.75 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#341'
+Label = 'Sketch#345'
 Caption = 'Wing.-1.LeadingEdge.Section5'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23223,7 +23279,7 @@ Elevation = { Literal = 2.33333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#342'
+Label = 'Sketch#346'
 Caption = 'Wing.-1.LeadingEdge.Section6'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23260,7 +23316,7 @@ Elevation = { Literal = 2.52 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#343'
+Label = 'Sketch#347'
 Caption = 'Wing.-1.LeadingEdge.Section7'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23297,7 +23353,7 @@ Elevation = { Literal = 2.525 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#344'
+Label = 'Sketch#348'
 Caption = 'Wing.-1.LeadingEdge.Section8'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23334,7 +23390,7 @@ Elevation = { Literal = 2.725 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#345'
+Label = 'Sketch#349'
 Caption = 'Wing.-1.LeadingEdge.Section9'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23371,7 +23427,7 @@ Elevation = { Literal = 2.73 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#346'
+Label = 'Sketch#350'
 Caption = 'Wing.-1.LeadingEdge.Section10'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23408,7 +23464,7 @@ Elevation = { Literal = 2.91666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#347'
+Label = 'Sketch#351'
 Caption = 'Wing.-1.LeadingEdge.Section11'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23445,7 +23501,7 @@ Elevation = { Literal = 3.5 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#348'
+Label = 'Sketch#352'
 Caption = 'Wing.-1.LeadingEdge.Section12'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23482,7 +23538,7 @@ Elevation = { Literal = 4.08333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#349'
+Label = 'Sketch#353'
 Caption = 'Wing.-1.LeadingEdge.Section13'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23519,7 +23575,7 @@ Elevation = { Literal = 4.66666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#350'
+Label = 'Sketch#354'
 Caption = 'Wing.-1.LeadingEdge.Section14'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23556,7 +23612,7 @@ Elevation = { Literal = 4.8825 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#351'
+Label = 'Sketch#355'
 Caption = 'Wing.-1.LeadingEdge.Section15'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23593,7 +23649,7 @@ Elevation = { Literal = 4.8875 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#352'
+Label = 'Sketch#356'
 Caption = 'Wing.-1.LeadingEdge.Section16'
 PlaneOrigin = [ 1.68, -0.44, 0.96 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -23630,16 +23686,16 @@ Elevation = { Literal = 4.935 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#353'
+Label = 'Loft#357'
 Caption = 'Wing.-1.LeadingEdge'
-Sections = [ 'Sketch#337', 'Sketch#338', 'Sketch#339', 'Sketch#340', 'Sketch#341', 'Sketch#342', 'Sketch#343', 'Sketch#344', 'Sketch#345', 'Sketch#346', 'Sketch#347', 'Sketch#348', 'Sketch#349', 'Sketch#350', 'Sketch#351', 'Sketch#352' ]
+Sections = [ 'Sketch#341', 'Sketch#342', 'Sketch#343', 'Sketch#344', 'Sketch#345', 'Sketch#346', 'Sketch#347', 'Sketch#348', 'Sketch#349', 'Sketch#350', 'Sketch#351', 'Sketch#352', 'Sketch#353', 'Sketch#354', 'Sketch#355', 'Sketch#356' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#354'
+Label = 'Sketch#358'
 Caption = 'Wing.-1.Flap0.Section1'
 PlaneOrigin = [ 1.52748922, -0.374769965, 1.71676683 ]
 PlaneXAxis = [ 0.913719118, 0.0346861455, 0.404863242 ]
@@ -23704,7 +23760,7 @@ Elevation = { Literal = 0.218 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#355'
+Label = 'Sketch#359'
 Caption = 'Wing.-1.Flap0.Section2'
 PlaneOrigin = [ 1.52748922, -0.374769965, 1.71676683 ]
 PlaneXAxis = [ 0.913719118, 0.0346861455, 0.404863242 ]
@@ -23769,7 +23825,7 @@ Elevation = { Literal = 0.583333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#356'
+Label = 'Sketch#360'
 Caption = 'Wing.-1.Flap0.Section3'
 PlaneOrigin = [ 1.52748922, -0.374769965, 1.71676683 ]
 PlaneXAxis = [ 0.913719118, 0.0346861455, 0.404863242 ]
@@ -23834,7 +23890,7 @@ Elevation = { Literal = 1.16666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#357'
+Label = 'Sketch#361'
 Caption = 'Wing.-1.Flap0.Section4'
 PlaneOrigin = [ 1.52748922, -0.374769965, 1.71676683 ]
 PlaneXAxis = [ 0.913719118, 0.0346861455, 0.404863242 ]
@@ -23899,7 +23955,7 @@ Elevation = { Literal = 1.75 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#358'
+Label = 'Sketch#362'
 Caption = 'Wing.-1.Flap0.Section5'
 PlaneOrigin = [ 1.52748922, -0.374769965, 1.71676683 ]
 PlaneXAxis = [ 0.913719118, 0.0346861455, 0.404863242 ]
@@ -23964,7 +24020,7 @@ Elevation = { Literal = 2.33333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#359'
+Label = 'Sketch#363'
 Caption = 'Wing.-1.Flap0.Section6'
 PlaneOrigin = [ 1.52748922, -0.374769965, 1.71676683 ]
 PlaneXAxis = [ 0.913719118, 0.0346861455, 0.404863242 ]
@@ -24029,16 +24085,16 @@ Elevation = { Literal = 2.512 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#360'
+Label = 'Loft#364'
 Caption = 'Wing.-1.Flap0'
-Sections = [ 'Sketch#354', 'Sketch#355', 'Sketch#356', 'Sketch#357', 'Sketch#358', 'Sketch#359' ]
+Sections = [ 'Sketch#358', 'Sketch#359', 'Sketch#360', 'Sketch#361', 'Sketch#362', 'Sketch#363' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#361'
+Label = 'Sketch#365'
 Caption = 'Wing.-1.Aileron.Section1'
 PlaneOrigin = [ 1.67281865, -0.422306109, 1.15871661 ]
 PlaneXAxis = [ 0.994538172, 0.00916417747, 0.103970391 ]
@@ -24103,7 +24159,7 @@ Elevation = { Literal = 2.738 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#362'
+Label = 'Sketch#366'
 Caption = 'Wing.-1.Aileron.Section2'
 PlaneOrigin = [ 1.67281865, -0.422306109, 1.15871661 ]
 PlaneXAxis = [ 0.994538172, 0.00916417747, 0.103970391 ]
@@ -24168,7 +24224,7 @@ Elevation = { Literal = 2.91666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#363'
+Label = 'Sketch#367'
 Caption = 'Wing.-1.Aileron.Section3'
 PlaneOrigin = [ 1.67281865, -0.422306109, 1.15871661 ]
 PlaneXAxis = [ 0.994538172, 0.00916417747, 0.103970391 ]
@@ -24233,7 +24289,7 @@ Elevation = { Literal = 3.5 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#364'
+Label = 'Sketch#368'
 Caption = 'Wing.-1.Aileron.Section4'
 PlaneOrigin = [ 1.67281865, -0.422306109, 1.15871661 ]
 PlaneXAxis = [ 0.994538172, 0.00916417747, 0.103970391 ]
@@ -24298,7 +24354,7 @@ Elevation = { Literal = 4.08333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#365'
+Label = 'Sketch#369'
 Caption = 'Wing.-1.Aileron.Section5'
 PlaneOrigin = [ 1.67281865, -0.422306109, 1.15871661 ]
 PlaneXAxis = [ 0.994538172, 0.00916417747, 0.103970391 ]
@@ -24363,7 +24419,7 @@ Elevation = { Literal = 4.66666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#366'
+Label = 'Sketch#370'
 Caption = 'Wing.-1.Aileron.Section6'
 PlaneOrigin = [ 1.67281865, -0.422306109, 1.15871661 ]
 PlaneXAxis = [ 0.994538172, 0.00916417747, 0.103970391 ]
@@ -24428,16 +24484,16 @@ Elevation = { Literal = 4.8745 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#367'
+Label = 'Loft#371'
 Caption = 'Wing.-1.Aileron'
-Sections = [ 'Sketch#361', 'Sketch#362', 'Sketch#363', 'Sketch#364', 'Sketch#365', 'Sketch#366' ]
+Sections = [ 'Sketch#365', 'Sketch#366', 'Sketch#367', 'Sketch#368', 'Sketch#369', 'Sketch#370' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#368'
+Label = 'SpaceCurve#372'
 Caption = 'Wing.Gun-1_0.Path'
 Points = [
   [ 1.25826667, -2.26, 1.1264 ],
@@ -24449,16 +24505,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#369'
+Label = 'Pipe#373'
 Caption = 'Wing.Gun-1_0'
-Sections = [ 'SpaceCurve#368' ]
+Sections = [ 'SpaceCurve#372' ]
 Size = { Literal = 0.022 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#370'
+Label = 'SpaceCurve#374'
 Caption = 'Wing.Gun-1_1.Path'
 Points = [
   [ 1.22375238, -2.5, 1.14834286 ],
@@ -24470,16 +24526,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#371'
+Label = 'Pipe#375'
 Caption = 'Wing.Gun-1_1'
-Sections = [ 'SpaceCurve#370' ]
+Sections = [ 'SpaceCurve#374' ]
 Size = { Literal = 0.022 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#372'
+Label = 'SpaceCurve#376'
 Caption = 'Wing.Gun-1_2.Path'
 Points = [
   [ 1.1892381, -2.74, 1.17028571 ],
@@ -24491,16 +24547,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#373'
+Label = 'Pipe#377'
 Caption = 'Wing.Gun-1_2'
-Sections = [ 'SpaceCurve#372' ]
+Sections = [ 'SpaceCurve#376' ]
 Size = { Literal = 0.022 }
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#374'
+Label = 'Sketch#378'
 Caption = 'Roundel.WingStbd.R0'
 PlaneOrigin = [ 0.504405887, -3.63974942, 1.37957279 ]
 PlaneXAxis = [ 0.999926105, 0.000848701556, 0.0121269904 ]
@@ -24523,9 +24579,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 1
 KindLabel = 'Extrude'
-Label = 'Extrude#375'
+Label = 'Extrude#379'
 Caption = 'Roundel.WingStbd.R0'
-Profile = 'Sketch#374'
+Profile = 'Sketch#378'
 Extent = { Literal = 0.0022 }
 Combination = 4
 AxisIdentifier = -1
@@ -24534,7 +24590,7 @@ Angle = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#376'
+Label = 'Sketch#380'
 Caption = 'Roundel.WingStbd.R1'
 PlaneOrigin = [ 0.504379143, -3.63959584, 1.38176726 ]
 PlaneXAxis = [ 0.999926105, 0.000848701556, 0.0121269904 ]
@@ -24557,9 +24613,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 1
 KindLabel = 'Extrude'
-Label = 'Extrude#377'
+Label = 'Extrude#381'
 Caption = 'Roundel.WingStbd.R1'
-Profile = 'Sketch#376'
+Profile = 'Sketch#380'
 Extent = { Literal = 0.0022 }
 Combination = 4
 AxisIdentifier = -1
@@ -24568,7 +24624,7 @@ Angle = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#378'
+Label = 'Sketch#382'
 Caption = 'Roundel.WingStbd.R2'
 PlaneOrigin = [ 0.504352398, -3.63944226, 1.38396173 ]
 PlaneXAxis = [ 0.999926105, 0.000848701556, 0.0121269904 ]
@@ -24591,9 +24647,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 1
 KindLabel = 'Extrude'
-Label = 'Extrude#379'
+Label = 'Extrude#383'
 Caption = 'Roundel.WingStbd.R2'
-Profile = 'Sketch#378'
+Profile = 'Sketch#382'
 Extent = { Literal = 0.0022 }
 Combination = 4
 AxisIdentifier = -1
@@ -24602,7 +24658,7 @@ Angle = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#380'
+Label = 'Sketch#384'
 Caption = 'DropTank.Pylon.Section1'
 PlaneOrigin = [ 0.315110857, -2.16, 0.897257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -24653,7 +24709,7 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#381'
+Label = 'Sketch#385'
 Caption = 'DropTank.Pylon.Section2'
 PlaneOrigin = [ 0.315110857, -2.16, 0.897257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -24704,7 +24760,7 @@ Elevation = { Literal = 0.117142857 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#382'
+Label = 'Sketch#386'
 Caption = 'DropTank.Pylon.Section3'
 PlaneOrigin = [ 0.315110857, -2.16, 0.897257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -24755,7 +24811,7 @@ Elevation = { Literal = 0.234285714 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#383'
+Label = 'Sketch#387'
 Caption = 'DropTank.Pylon.Section4'
 PlaneOrigin = [ 0.315110857, -2.16, 0.897257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -24806,7 +24862,7 @@ Elevation = { Literal = 0.351428571 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#384'
+Label = 'Sketch#388'
 Caption = 'DropTank.Pylon.Section5'
 PlaneOrigin = [ 0.315110857, -2.16, 0.897257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -24857,7 +24913,7 @@ Elevation = { Literal = 0.468571429 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#385'
+Label = 'Sketch#389'
 Caption = 'DropTank.Pylon.Section6'
 PlaneOrigin = [ 0.315110857, -2.16, 0.897257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -24908,7 +24964,7 @@ Elevation = { Literal = 0.585714286 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#386'
+Label = 'Sketch#390'
 Caption = 'DropTank.Pylon.Section7'
 PlaneOrigin = [ 0.315110857, -2.16, 0.897257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -24959,7 +25015,7 @@ Elevation = { Literal = 0.702857143 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#387'
+Label = 'Sketch#391'
 Caption = 'DropTank.Pylon.Section8'
 PlaneOrigin = [ 0.315110857, -2.16, 0.897257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -25010,16 +25066,16 @@ Elevation = { Literal = 0.82 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#388'
+Label = 'Loft#392'
 Caption = 'DropTank.Pylon'
-Sections = [ 'Sketch#380', 'Sketch#381', 'Sketch#382', 'Sketch#383', 'Sketch#384', 'Sketch#385', 'Sketch#386', 'Sketch#387' ]
+Sections = [ 'Sketch#384', 'Sketch#385', 'Sketch#386', 'Sketch#387', 'Sketch#388', 'Sketch#389', 'Sketch#390', 'Sketch#391' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#389'
+Label = 'Sketch#393'
 Caption = 'DropTank.Body.Section1'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -25102,7 +25158,7 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#390'
+Label = 'Sketch#394'
 Caption = 'DropTank.Body.Section2'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -25185,7 +25241,7 @@ Elevation = { Literal = 0.132 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#391'
+Label = 'Sketch#395'
 Caption = 'DropTank.Body.Section3'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -25268,7 +25324,7 @@ Elevation = { Literal = 0.264 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#392'
+Label = 'Sketch#396'
 Caption = 'DropTank.Body.Section4'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -25351,7 +25407,7 @@ Elevation = { Literal = 0.396 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#393'
+Label = 'Sketch#397'
 Caption = 'DropTank.Body.Section5'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -25434,7 +25490,7 @@ Elevation = { Literal = 0.528 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#394'
+Label = 'Sketch#398'
 Caption = 'DropTank.Body.Section6'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -25517,7 +25573,7 @@ Elevation = { Literal = 0.66 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#395'
+Label = 'Sketch#399'
 Caption = 'DropTank.Body.Section7'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -25600,7 +25656,7 @@ Elevation = { Literal = 0.792 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#396'
+Label = 'Sketch#400'
 Caption = 'DropTank.Body.Section8'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -25683,7 +25739,7 @@ Elevation = { Literal = 0.924 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#397'
+Label = 'Sketch#401'
 Caption = 'DropTank.Body.Section9'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -25766,7 +25822,7 @@ Elevation = { Literal = 1.056 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#398'
+Label = 'Sketch#402'
 Caption = 'DropTank.Body.Section10'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -25849,7 +25905,7 @@ Elevation = { Literal = 1.188 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#399'
+Label = 'Sketch#403'
 Caption = 'DropTank.Body.Section11'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -25932,7 +25988,7 @@ Elevation = { Literal = 1.32 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#400'
+Label = 'Sketch#404'
 Caption = 'DropTank.Body.Section12'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -26015,7 +26071,7 @@ Elevation = { Literal = 1.452 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#401'
+Label = 'Sketch#405'
 Caption = 'DropTank.Body.Section13'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -26098,7 +26154,7 @@ Elevation = { Literal = 1.584 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#402'
+Label = 'Sketch#406'
 Caption = 'DropTank.Body.Section14'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -26181,7 +26237,7 @@ Elevation = { Literal = 1.716 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#403'
+Label = 'Sketch#407'
 Caption = 'DropTank.Body.Section15'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -26264,7 +26320,7 @@ Elevation = { Literal = 1.848 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#404'
+Label = 'Sketch#408'
 Caption = 'DropTank.Body.Section16'
 PlaneOrigin = [ -0.264889143, -2.16, 0.597257143 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -26347,16 +26403,16 @@ Elevation = { Literal = 1.98 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#405'
+Label = 'Loft#409'
 Caption = 'DropTank.Body'
-Sections = [ 'Sketch#389', 'Sketch#390', 'Sketch#391', 'Sketch#392', 'Sketch#393', 'Sketch#394', 'Sketch#395', 'Sketch#396', 'Sketch#397', 'Sketch#398', 'Sketch#399', 'Sketch#400', 'Sketch#401', 'Sketch#402', 'Sketch#403', 'Sketch#404' ]
+Sections = [ 'Sketch#393', 'Sketch#394', 'Sketch#395', 'Sketch#396', 'Sketch#397', 'Sketch#398', 'Sketch#399', 'Sketch#400', 'Sketch#401', 'Sketch#402', 'Sketch#403', 'Sketch#404', 'Sketch#405', 'Sketch#406', 'Sketch#407', 'Sketch#408' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#406'
+Label = 'Sketch#410'
 Caption = 'Wing.+1.Box.Section1'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -26453,7 +26509,7 @@ Elevation = { Literal = -0.22 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#407'
+Label = 'Sketch#411'
 Caption = 'Wing.+1.Box.Section2'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -26550,7 +26606,7 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#408'
+Label = 'Sketch#412'
 Caption = 'Wing.+1.Box.Section3'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -26647,7 +26703,7 @@ Elevation = { Literal = 0.205 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#409'
+Label = 'Sketch#413'
 Caption = 'Wing.+1.Box.Section4'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -26720,7 +26776,7 @@ Elevation = { Literal = 0.21 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#410'
+Label = 'Sketch#414'
 Caption = 'Wing.+1.Box.Section5'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -26793,7 +26849,7 @@ Elevation = { Literal = 0.31 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#411'
+Label = 'Sketch#415'
 Caption = 'Wing.+1.Box.Section6'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -26856,7 +26912,7 @@ Elevation = { Literal = 0.315 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#412'
+Label = 'Sketch#416'
 Caption = 'Wing.+1.Box.Section7'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -26919,7 +26975,7 @@ Elevation = { Literal = 0.583333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#413'
+Label = 'Sketch#417'
 Caption = 'Wing.+1.Box.Section8'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -26982,7 +27038,7 @@ Elevation = { Literal = 1.16666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#414'
+Label = 'Sketch#418'
 Caption = 'Wing.+1.Box.Section9'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27045,7 +27101,7 @@ Elevation = { Literal = 1.75 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#415'
+Label = 'Sketch#419'
 Caption = 'Wing.+1.Box.Section10'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27108,7 +27164,7 @@ Elevation = { Literal = 2.33333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#416'
+Label = 'Sketch#420'
 Caption = 'Wing.+1.Box.Section11'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27171,7 +27227,7 @@ Elevation = { Literal = 2.52 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#417'
+Label = 'Sketch#421'
 Caption = 'Wing.+1.Box.Section12'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27258,7 +27314,7 @@ Elevation = { Literal = 2.525 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#418'
+Label = 'Sketch#422'
 Caption = 'Wing.+1.Box.Section13'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27345,7 +27401,7 @@ Elevation = { Literal = 2.725 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#419'
+Label = 'Sketch#423'
 Caption = 'Wing.+1.Box.Section14'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27408,7 +27464,7 @@ Elevation = { Literal = 2.73 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#420'
+Label = 'Sketch#424'
 Caption = 'Wing.+1.Box.Section15'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27471,7 +27527,7 @@ Elevation = { Literal = 2.91666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#421'
+Label = 'Sketch#425'
 Caption = 'Wing.+1.Box.Section16'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27534,7 +27590,7 @@ Elevation = { Literal = 3.5 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#422'
+Label = 'Sketch#426'
 Caption = 'Wing.+1.Box.Section17'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27597,7 +27653,7 @@ Elevation = { Literal = 4.08333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#423'
+Label = 'Sketch#427'
 Caption = 'Wing.+1.Box.Section18'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27660,7 +27716,7 @@ Elevation = { Literal = 4.66666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#424'
+Label = 'Sketch#428'
 Caption = 'Wing.+1.Box.Section19'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27723,7 +27779,7 @@ Elevation = { Literal = 4.8825 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#425'
+Label = 'Sketch#429'
 Caption = 'Wing.+1.Box.Section20'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27810,7 +27866,7 @@ Elevation = { Literal = 4.8875 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#426'
+Label = 'Sketch#430'
 Caption = 'Wing.+1.Box.Section21'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27897,7 +27953,7 @@ Elevation = { Literal = 4.935 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#427'
+Label = 'Sketch#431'
 Caption = 'Wing.+1.Box.Section22'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -27994,7 +28050,7 @@ Elevation = { Literal = 4.94 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#428'
+Label = 'Sketch#432'
 Caption = 'Wing.+1.Box.Section23'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28091,7 +28147,7 @@ Elevation = { Literal = 5.0964375 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#429'
+Label = 'Sketch#433'
 Caption = 'Wing.+1.Box.Section24'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28188,7 +28244,7 @@ Elevation = { Literal = 5.1744 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#430'
+Label = 'Sketch#434'
 Caption = 'Wing.+1.Box.Section25'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28285,7 +28341,7 @@ Elevation = { Literal = 5.226375 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#431'
+Label = 'Sketch#435'
 Caption = 'Wing.+1.Box.Section26'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28382,16 +28438,16 @@ Elevation = { Literal = 5.25 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#432'
+Label = 'Loft#436'
 Caption = 'Wing.+1.Box'
-Sections = [ 'Sketch#406', 'Sketch#407', 'Sketch#408', 'Sketch#409', 'Sketch#410', 'Sketch#411', 'Sketch#412', 'Sketch#413', 'Sketch#414', 'Sketch#415', 'Sketch#416', 'Sketch#417', 'Sketch#418', 'Sketch#419', 'Sketch#420', 'Sketch#421', 'Sketch#422', 'Sketch#423', 'Sketch#424', 'Sketch#425', 'Sketch#426', 'Sketch#427', 'Sketch#428', 'Sketch#429', 'Sketch#430', 'Sketch#431' ]
+Sections = [ 'Sketch#410', 'Sketch#411', 'Sketch#412', 'Sketch#413', 'Sketch#414', 'Sketch#415', 'Sketch#416', 'Sketch#417', 'Sketch#418', 'Sketch#419', 'Sketch#420', 'Sketch#421', 'Sketch#422', 'Sketch#423', 'Sketch#424', 'Sketch#425', 'Sketch#426', 'Sketch#427', 'Sketch#428', 'Sketch#429', 'Sketch#430', 'Sketch#431', 'Sketch#432', 'Sketch#433', 'Sketch#434', 'Sketch#435' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#433'
+Label = 'Sketch#437'
 Caption = 'Wing.+1.LeadingEdge.Section1'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28428,7 +28484,7 @@ Elevation = { Literal = 0.315 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#434'
+Label = 'Sketch#438'
 Caption = 'Wing.+1.LeadingEdge.Section2'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28465,7 +28521,7 @@ Elevation = { Literal = 0.583333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#435'
+Label = 'Sketch#439'
 Caption = 'Wing.+1.LeadingEdge.Section3'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28502,7 +28558,7 @@ Elevation = { Literal = 1.16666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#436'
+Label = 'Sketch#440'
 Caption = 'Wing.+1.LeadingEdge.Section4'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28539,7 +28595,7 @@ Elevation = { Literal = 1.75 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#437'
+Label = 'Sketch#441'
 Caption = 'Wing.+1.LeadingEdge.Section5'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28576,7 +28632,7 @@ Elevation = { Literal = 2.33333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#438'
+Label = 'Sketch#442'
 Caption = 'Wing.+1.LeadingEdge.Section6'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28613,7 +28669,7 @@ Elevation = { Literal = 2.52 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#439'
+Label = 'Sketch#443'
 Caption = 'Wing.+1.LeadingEdge.Section7'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28650,7 +28706,7 @@ Elevation = { Literal = 2.525 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#440'
+Label = 'Sketch#444'
 Caption = 'Wing.+1.LeadingEdge.Section8'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28687,7 +28743,7 @@ Elevation = { Literal = 2.725 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#441'
+Label = 'Sketch#445'
 Caption = 'Wing.+1.LeadingEdge.Section9'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28724,7 +28780,7 @@ Elevation = { Literal = 2.73 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#442'
+Label = 'Sketch#446'
 Caption = 'Wing.+1.LeadingEdge.Section10'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28761,7 +28817,7 @@ Elevation = { Literal = 2.91666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#443'
+Label = 'Sketch#447'
 Caption = 'Wing.+1.LeadingEdge.Section11'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28798,7 +28854,7 @@ Elevation = { Literal = 3.5 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#444'
+Label = 'Sketch#448'
 Caption = 'Wing.+1.LeadingEdge.Section12'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28835,7 +28891,7 @@ Elevation = { Literal = 4.08333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#445'
+Label = 'Sketch#449'
 Caption = 'Wing.+1.LeadingEdge.Section13'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28872,7 +28928,7 @@ Elevation = { Literal = 4.66666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#446'
+Label = 'Sketch#450'
 Caption = 'Wing.+1.LeadingEdge.Section14'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28909,7 +28965,7 @@ Elevation = { Literal = 4.8825 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#447'
+Label = 'Sketch#451'
 Caption = 'Wing.+1.LeadingEdge.Section15'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28946,7 +29002,7 @@ Elevation = { Literal = 4.8875 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#448'
+Label = 'Sketch#452'
 Caption = 'Wing.+1.LeadingEdge.Section16'
 PlaneOrigin = [ 1.68, 0.44, 0.96 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -28983,16 +29039,16 @@ Elevation = { Literal = 4.935 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#449'
+Label = 'Loft#453'
 Caption = 'Wing.+1.LeadingEdge'
-Sections = [ 'Sketch#433', 'Sketch#434', 'Sketch#435', 'Sketch#436', 'Sketch#437', 'Sketch#438', 'Sketch#439', 'Sketch#440', 'Sketch#441', 'Sketch#442', 'Sketch#443', 'Sketch#444', 'Sketch#445', 'Sketch#446', 'Sketch#447', 'Sketch#448' ]
+Sections = [ 'Sketch#437', 'Sketch#438', 'Sketch#439', 'Sketch#440', 'Sketch#441', 'Sketch#442', 'Sketch#443', 'Sketch#444', 'Sketch#445', 'Sketch#446', 'Sketch#447', 'Sketch#448', 'Sketch#449', 'Sketch#450', 'Sketch#451', 'Sketch#452' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#450'
+Label = 'Sketch#454'
 Caption = 'Wing.+1.Flap0.Section1'
 PlaneOrigin = [ 1.52748922, 0.374769965, 1.71676683 ]
 PlaneXAxis = [ -0.913719118, 0.0346861455, -0.404863242 ]
@@ -29057,7 +29113,7 @@ Elevation = { Literal = 0.218 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#451'
+Label = 'Sketch#455'
 Caption = 'Wing.+1.Flap0.Section2'
 PlaneOrigin = [ 1.52748922, 0.374769965, 1.71676683 ]
 PlaneXAxis = [ -0.913719118, 0.0346861455, -0.404863242 ]
@@ -29122,7 +29178,7 @@ Elevation = { Literal = 0.583333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#452'
+Label = 'Sketch#456'
 Caption = 'Wing.+1.Flap0.Section3'
 PlaneOrigin = [ 1.52748922, 0.374769965, 1.71676683 ]
 PlaneXAxis = [ -0.913719118, 0.0346861455, -0.404863242 ]
@@ -29187,7 +29243,7 @@ Elevation = { Literal = 1.16666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#453'
+Label = 'Sketch#457'
 Caption = 'Wing.+1.Flap0.Section4'
 PlaneOrigin = [ 1.52748922, 0.374769965, 1.71676683 ]
 PlaneXAxis = [ -0.913719118, 0.0346861455, -0.404863242 ]
@@ -29252,7 +29308,7 @@ Elevation = { Literal = 1.75 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#454'
+Label = 'Sketch#458'
 Caption = 'Wing.+1.Flap0.Section5'
 PlaneOrigin = [ 1.52748922, 0.374769965, 1.71676683 ]
 PlaneXAxis = [ -0.913719118, 0.0346861455, -0.404863242 ]
@@ -29317,7 +29373,7 @@ Elevation = { Literal = 2.33333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#455'
+Label = 'Sketch#459'
 Caption = 'Wing.+1.Flap0.Section6'
 PlaneOrigin = [ 1.52748922, 0.374769965, 1.71676683 ]
 PlaneXAxis = [ -0.913719118, 0.0346861455, -0.404863242 ]
@@ -29382,16 +29438,16 @@ Elevation = { Literal = 2.512 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#456'
+Label = 'Loft#460'
 Caption = 'Wing.+1.Flap0'
-Sections = [ 'Sketch#450', 'Sketch#451', 'Sketch#452', 'Sketch#453', 'Sketch#454', 'Sketch#455' ]
+Sections = [ 'Sketch#454', 'Sketch#455', 'Sketch#456', 'Sketch#457', 'Sketch#458', 'Sketch#459' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#457'
+Label = 'Sketch#461'
 Caption = 'Wing.+1.Aileron.Section1'
 PlaneOrigin = [ 1.66631934, 0.45879714, 0.761726341 ]
 PlaneXAxis = [ -0.994538172, -0.00975804579, 0.103916336 ]
@@ -29456,7 +29512,7 @@ Elevation = { Literal = 2.738 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#458'
+Label = 'Sketch#462'
 Caption = 'Wing.+1.Aileron.Section2'
 PlaneOrigin = [ 1.66631934, 0.45879714, 0.761726341 ]
 PlaneXAxis = [ -0.994538172, -0.00975804579, 0.103916336 ]
@@ -29521,7 +29577,7 @@ Elevation = { Literal = 2.91666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#459'
+Label = 'Sketch#463'
 Caption = 'Wing.+1.Aileron.Section3'
 PlaneOrigin = [ 1.66631934, 0.45879714, 0.761726341 ]
 PlaneXAxis = [ -0.994538172, -0.00975804579, 0.103916336 ]
@@ -29586,7 +29642,7 @@ Elevation = { Literal = 3.5 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#460'
+Label = 'Sketch#464'
 Caption = 'Wing.+1.Aileron.Section4'
 PlaneOrigin = [ 1.66631934, 0.45879714, 0.761726341 ]
 PlaneXAxis = [ -0.994538172, -0.00975804579, 0.103916336 ]
@@ -29651,7 +29707,7 @@ Elevation = { Literal = 4.08333333 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#461'
+Label = 'Sketch#465'
 Caption = 'Wing.+1.Aileron.Section5'
 PlaneOrigin = [ 1.66631934, 0.45879714, 0.761726341 ]
 PlaneXAxis = [ -0.994538172, -0.00975804579, 0.103916336 ]
@@ -29716,7 +29772,7 @@ Elevation = { Literal = 4.66666667 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#462'
+Label = 'Sketch#466'
 Caption = 'Wing.+1.Aileron.Section6'
 PlaneOrigin = [ 1.66631934, 0.45879714, 0.761726341 ]
 PlaneXAxis = [ -0.994538172, -0.00975804579, 0.103916336 ]
@@ -29781,16 +29837,16 @@ Elevation = { Literal = 4.8745 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#463'
+Label = 'Loft#467'
 Caption = 'Wing.+1.Aileron'
-Sections = [ 'Sketch#457', 'Sketch#458', 'Sketch#459', 'Sketch#460', 'Sketch#461', 'Sketch#462' ]
+Sections = [ 'Sketch#461', 'Sketch#462', 'Sketch#463', 'Sketch#464', 'Sketch#465', 'Sketch#466' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#464'
+Label = 'SpaceCurve#468'
 Caption = 'Wing.Gun+1_0.Path'
 Points = [
   [ 1.25826667, 2.26, 1.1264 ],
@@ -29802,16 +29858,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#465'
+Label = 'Pipe#469'
 Caption = 'Wing.Gun+1_0'
-Sections = [ 'SpaceCurve#464' ]
+Sections = [ 'SpaceCurve#468' ]
 Size = { Literal = 0.022 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#466'
+Label = 'SpaceCurve#470'
 Caption = 'Wing.Gun+1_1.Path'
 Points = [
   [ 1.22375238, 2.5, 1.14834286 ],
@@ -29823,16 +29879,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#467'
+Label = 'Pipe#471'
 Caption = 'Wing.Gun+1_1'
-Sections = [ 'SpaceCurve#466' ]
+Sections = [ 'SpaceCurve#470' ]
 Size = { Literal = 0.022 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#468'
+Label = 'SpaceCurve#472'
 Caption = 'Wing.Gun+1_2.Path'
 Points = [
   [ 1.1892381, 2.74, 1.17028571 ],
@@ -29844,16 +29900,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#469'
+Label = 'Pipe#473'
 Caption = 'Wing.Gun+1_2'
-Sections = [ 'SpaceCurve#468' ]
+Sections = [ 'SpaceCurve#472' ]
 Size = { Literal = 0.022 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#470'
+Label = 'SpaceCurve#474'
 Caption = 'MainGear.Stbd.Upper.Path'
 Points = [
   [ 1.05, -1.35, 1.04 ],
@@ -29865,16 +29921,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#471'
+Label = 'Pipe#475'
 Caption = 'MainGear.Stbd.Upper'
-Sections = [ 'SpaceCurve#470' ]
+Sections = [ 'SpaceCurve#474' ]
 Size = { Literal = 0.0608 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#472'
+Label = 'SpaceCurve#476'
 Caption = 'MainGear.Stbd.Collar.Path'
 Points = [
   [ 1.05, -1.35, 0.5168 ],
@@ -29886,16 +29942,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#473'
+Label = 'Pipe#477'
 Caption = 'MainGear.Stbd.Collar'
-Sections = [ 'SpaceCurve#472' ]
+Sections = [ 'SpaceCurve#476' ]
 Size = { Literal = 0.071744 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#474'
+Label = 'SpaceCurve#478'
 Caption = 'MainGear.Stbd.Piston.Path'
 Points = [
   [ 1.05, -1.35, 0.4736 ],
@@ -29907,16 +29963,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#475'
+Label = 'Pipe#479'
 Caption = 'MainGear.Stbd.Piston'
-Sections = [ 'SpaceCurve#474' ]
+Sections = [ 'SpaceCurve#478' ]
 Size = { Literal = 0.043776 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#476'
+Label = 'SpaceCurve#480'
 Caption = 'MainGear.Stbd.TorqueUp.Path'
 Points = [
   [ 1.00744, -1.35, 0.5312 ],
@@ -29928,16 +29984,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#477'
+Label = 'Pipe#481'
 Caption = 'MainGear.Stbd.TorqueUp'
-Sections = [ 'SpaceCurve#476' ]
+Sections = [ 'SpaceCurve#480' ]
 Size = { Literal = 0.017024 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#478'
+Label = 'SpaceCurve#482'
 Caption = 'MainGear.Stbd.TorqueLo.Path'
 Points = [
   [ 1.0193568, -1.35, 0.3008 ],
@@ -29949,16 +30005,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#479'
+Label = 'Pipe#483'
 Caption = 'MainGear.Stbd.TorqueLo'
-Sections = [ 'SpaceCurve#478' ]
+Sections = [ 'SpaceCurve#482' ]
 Size = { Literal = 0.017024 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#480'
+Label = 'SpaceCurve#484'
 Caption = 'MainGear.Stbd.DragBrace.Path'
 Points = [
   [ 1.3092, -1.35, 0.96 ],
@@ -29970,16 +30026,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#481'
+Label = 'Pipe#485'
 Caption = 'MainGear.Stbd.DragBrace'
-Sections = [ 'SpaceCurve#480' ]
+Sections = [ 'SpaceCurve#484' ]
 Size = { Literal = 0.029184 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#482'
+Label = 'SpaceCurve#486'
 Caption = 'MainGear.Stbd.Axle.Path'
 Points = [
   [ 1.05, -1.4588, 0.2 ],
@@ -29991,16 +30047,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#483'
+Label = 'Pipe#487'
 Caption = 'MainGear.Stbd.Axle'
-Sections = [ 'SpaceCurve#482' ]
+Sections = [ 'SpaceCurve#486' ]
 Size = { Literal = 0.03414528 }
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#484'
+Label = 'Sketch#488'
 Caption = 'MainGear.Stbd.W0.Tyre'
 PlaneOrigin = [ 1.05, -1.35, 0.2 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -30040,9 +30096,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 2
 KindLabel = 'Revolve'
-Label = 'Revolve#485'
+Label = 'Revolve#489'
 Caption = 'MainGear.Stbd.W0.Tyre'
-Profile = 'Sketch#484'
+Profile = 'Sketch#488'
 Extent = { Literal = 0.0 }
 Combination = 4
 AxisIdentifier = 1
@@ -30051,7 +30107,7 @@ Angle = { Literal = 6.28318531 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#486'
+Label = 'Sketch#490'
 Caption = 'MainGear.Stbd.W0.Hub'
 PlaneOrigin = [ 1.05, -1.35, 0.2 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -30093,9 +30149,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 2
 KindLabel = 'Revolve'
-Label = 'Revolve#487'
+Label = 'Revolve#491'
 Caption = 'MainGear.Stbd.W0.Hub'
-Profile = 'Sketch#486'
+Profile = 'Sketch#490'
 Extent = { Literal = 0.0 }
 Combination = 4
 AxisIdentifier = 1
@@ -30104,7 +30160,7 @@ Angle = { Literal = 6.28318531 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#488'
+Label = 'Sketch#492'
 Caption = 'MainGear.Stbd.Door'
 PlaneOrigin = [ 1.05, -1.59928, 0.6608 ]
 PlaneXAxis = [ 1.0, 0.0, -0.0 ]
@@ -30143,9 +30199,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 1
 KindLabel = 'Extrude'
-Label = 'Extrude#489'
+Label = 'Extrude#493'
 Caption = 'MainGear.Stbd.Door'
-Profile = 'Sketch#488'
+Profile = 'Sketch#492'
 Extent = { Literal = 0.032 }
 Combination = 4
 AxisIdentifier = -1
@@ -30154,7 +30210,7 @@ Angle = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#490'
+Label = 'Sketch#494'
 Caption = 'MainGear.Stbd.DoorRib'
 PlaneOrigin = [ 1.05, -1.58128, 0.6608 ]
 PlaneXAxis = [ 1.0, 0.0, -0.0 ]
@@ -30193,9 +30249,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 1
 KindLabel = 'Extrude'
-Label = 'Extrude#491'
+Label = 'Extrude#495'
 Caption = 'MainGear.Stbd.DoorRib'
-Profile = 'Sketch#490'
+Profile = 'Sketch#494'
 Extent = { Literal = 0.016 }
 Combination = 4
 AxisIdentifier = -1
@@ -30204,7 +30260,7 @@ Angle = { Literal = 0.0 }
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#492'
+Label = 'SpaceCurve#496'
 Caption = 'MainGear.Port.Upper.Path'
 Points = [
   [ 1.05, 1.35, 1.04 ],
@@ -30216,16 +30272,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#493'
+Label = 'Pipe#497'
 Caption = 'MainGear.Port.Upper'
-Sections = [ 'SpaceCurve#492' ]
+Sections = [ 'SpaceCurve#496' ]
 Size = { Literal = 0.0608 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#494'
+Label = 'SpaceCurve#498'
 Caption = 'MainGear.Port.Collar.Path'
 Points = [
   [ 1.05, 1.35, 0.5168 ],
@@ -30237,16 +30293,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#495'
+Label = 'Pipe#499'
 Caption = 'MainGear.Port.Collar'
-Sections = [ 'SpaceCurve#494' ]
+Sections = [ 'SpaceCurve#498' ]
 Size = { Literal = 0.071744 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#496'
+Label = 'SpaceCurve#500'
 Caption = 'MainGear.Port.Piston.Path'
 Points = [
   [ 1.05, 1.35, 0.4736 ],
@@ -30258,16 +30314,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#497'
+Label = 'Pipe#501'
 Caption = 'MainGear.Port.Piston'
-Sections = [ 'SpaceCurve#496' ]
+Sections = [ 'SpaceCurve#500' ]
 Size = { Literal = 0.043776 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#498'
+Label = 'SpaceCurve#502'
 Caption = 'MainGear.Port.TorqueUp.Path'
 Points = [
   [ 1.00744, 1.35, 0.5312 ],
@@ -30279,16 +30335,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#499'
+Label = 'Pipe#503'
 Caption = 'MainGear.Port.TorqueUp'
-Sections = [ 'SpaceCurve#498' ]
+Sections = [ 'SpaceCurve#502' ]
 Size = { Literal = 0.017024 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#500'
+Label = 'SpaceCurve#504'
 Caption = 'MainGear.Port.TorqueLo.Path'
 Points = [
   [ 1.0193568, 1.35, 0.3008 ],
@@ -30300,16 +30356,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#501'
+Label = 'Pipe#505'
 Caption = 'MainGear.Port.TorqueLo'
-Sections = [ 'SpaceCurve#500' ]
+Sections = [ 'SpaceCurve#504' ]
 Size = { Literal = 0.017024 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#502'
+Label = 'SpaceCurve#506'
 Caption = 'MainGear.Port.DragBrace.Path'
 Points = [
   [ 1.3092, 1.35, 0.96 ],
@@ -30321,16 +30377,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#503'
+Label = 'Pipe#507'
 Caption = 'MainGear.Port.DragBrace'
-Sections = [ 'SpaceCurve#502' ]
+Sections = [ 'SpaceCurve#506' ]
 Size = { Literal = 0.029184 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#504'
+Label = 'SpaceCurve#508'
 Caption = 'MainGear.Port.Axle.Path'
 Points = [
   [ 1.05, 1.2412, 0.2 ],
@@ -30342,16 +30398,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#505'
+Label = 'Pipe#509'
 Caption = 'MainGear.Port.Axle'
-Sections = [ 'SpaceCurve#504' ]
+Sections = [ 'SpaceCurve#508' ]
 Size = { Literal = 0.03414528 }
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#506'
+Label = 'Sketch#510'
 Caption = 'MainGear.Port.W0.Tyre'
 PlaneOrigin = [ 1.05, 1.35, 0.2 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -30391,9 +30447,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 2
 KindLabel = 'Revolve'
-Label = 'Revolve#507'
+Label = 'Revolve#511'
 Caption = 'MainGear.Port.W0.Tyre'
-Profile = 'Sketch#506'
+Profile = 'Sketch#510'
 Extent = { Literal = 0.0 }
 Combination = 4
 AxisIdentifier = 1
@@ -30402,7 +30458,7 @@ Angle = { Literal = 6.28318531 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#508'
+Label = 'Sketch#512'
 Caption = 'MainGear.Port.W0.Hub'
 PlaneOrigin = [ 1.05, 1.35, 0.2 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -30444,9 +30500,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 2
 KindLabel = 'Revolve'
-Label = 'Revolve#509'
+Label = 'Revolve#513'
 Caption = 'MainGear.Port.W0.Hub'
-Profile = 'Sketch#508'
+Profile = 'Sketch#512'
 Extent = { Literal = 0.0 }
 Combination = 4
 AxisIdentifier = 1
@@ -30455,7 +30511,7 @@ Angle = { Literal = 6.28318531 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#510'
+Label = 'Sketch#514'
 Caption = 'MainGear.Port.Door'
 PlaneOrigin = [ 1.05, 1.59928, 0.6608 ]
 PlaneXAxis = [ 1.0, 0.0, -0.0 ]
@@ -30494,9 +30550,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 1
 KindLabel = 'Extrude'
-Label = 'Extrude#511'
+Label = 'Extrude#515'
 Caption = 'MainGear.Port.Door'
-Profile = 'Sketch#510'
+Profile = 'Sketch#514'
 Extent = { Literal = 0.032 }
 Combination = 4
 AxisIdentifier = -1
@@ -30505,7 +30561,7 @@ Angle = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#512'
+Label = 'Sketch#516'
 Caption = 'MainGear.Port.DoorRib'
 PlaneOrigin = [ 1.05, 1.58128, 0.6608 ]
 PlaneXAxis = [ 1.0, 0.0, -0.0 ]
@@ -30544,9 +30600,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 1
 KindLabel = 'Extrude'
-Label = 'Extrude#513'
+Label = 'Extrude#517'
 Caption = 'MainGear.Port.DoorRib'
-Profile = 'Sketch#512'
+Profile = 'Sketch#516'
 Extent = { Literal = 0.016 }
 Combination = 4
 AxisIdentifier = -1
@@ -30555,7 +30611,7 @@ Angle = { Literal = 0.0 }
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#514'
+Label = 'SpaceCurve#518'
 Caption = 'TailGear.Upper.Path'
 Points = [
   [ -4.16436546, 0.0, 1.09913704 ],
@@ -30567,16 +30623,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#515'
+Label = 'Pipe#519'
 Caption = 'TailGear.Upper'
-Sections = [ 'SpaceCurve#514' ]
+Sections = [ 'SpaceCurve#518' ]
 Size = { Literal = 0.028 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#516'
+Label = 'SpaceCurve#520'
 Caption = 'TailGear.Collar.Path'
 Points = [
   [ -4.12854757, 0.0, 0.802088692 ],
@@ -30588,16 +30644,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#517'
+Label = 'Pipe#521'
 Caption = 'TailGear.Collar'
-Sections = [ 'SpaceCurve#516' ]
+Sections = [ 'SpaceCurve#520' ]
 Size = { Literal = 0.03304 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#518'
+Label = 'SpaceCurve#522'
 Caption = 'TailGear.Piston.Path'
 Points = [
   [ -4.1262491, 0.0, 0.783026767 ],
@@ -30609,16 +30665,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#519'
+Label = 'Pipe#523'
 Caption = 'TailGear.Piston'
-Sections = [ 'SpaceCurve#518' ]
+Sections = [ 'SpaceCurve#522' ]
 Size = { Literal = 0.02016 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#520'
+Label = 'SpaceCurve#524'
 Caption = 'TailGear.TorqueUp.Path'
 Points = [
   [ -4.14877278, 0.0, 0.806096308 ],
@@ -30630,16 +30686,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#521'
+Label = 'Pipe#525'
 Caption = 'TailGear.TorqueUp'
-Sections = [ 'SpaceCurve#520' ]
+Sections = [ 'SpaceCurve#524' ]
 Size = { Literal = 0.00784 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#522'
+Label = 'SpaceCurve#526'
 Caption = 'TailGear.TorqueLo.Path'
 Points = [
   [ -4.13106572, 0.0, 0.705089685 ],
@@ -30651,16 +30707,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#523'
+Label = 'Pipe#527'
 Caption = 'TailGear.TorqueLo'
-Sections = [ 'SpaceCurve#522' ]
+Sections = [ 'SpaceCurve#526' ]
 Size = { Literal = 0.00784 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#524'
+Label = 'SpaceCurve#528'
 Caption = 'TailGear.DragBrace.Path'
 Points = [
   [ -4.04041693, 0.0, 1.03350319 ],
@@ -30672,16 +30728,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#525'
+Label = 'Pipe#529'
 Caption = 'TailGear.DragBrace'
-Sections = [ 'SpaceCurve#524' ]
+Sections = [ 'SpaceCurve#528' ]
 Size = { Literal = 0.01344 }
 Combination = 4
 
 [[Steps]]
 Kind = 5
 KindLabel = 'SpaceCurve'
-Label = 'SpaceCurve#526'
+Label = 'SpaceCurve#530'
 Caption = 'TailGear.Axle.Path'
 Points = [
   [ -4.11169209, -0.0544, 0.662301237 ],
@@ -30693,16 +30749,16 @@ Tolerance = { Literal = 0.0002 }
 [[Steps]]
 Kind = 15
 KindLabel = 'Pipe'
-Label = 'Pipe#527'
+Label = 'Pipe#531'
 Caption = 'TailGear.Axle'
-Sections = [ 'SpaceCurve#526' ]
+Sections = [ 'SpaceCurve#530' ]
 Size = { Literal = 0.0157248 }
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#528'
+Label = 'Sketch#532'
 Caption = 'TailGear.W0.Tyre'
 PlaneOrigin = [ -4.11169209, 0.0, 0.662301237 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -30742,9 +30798,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 2
 KindLabel = 'Revolve'
-Label = 'Revolve#529'
+Label = 'Revolve#533'
 Caption = 'TailGear.W0.Tyre'
-Profile = 'Sketch#528'
+Profile = 'Sketch#532'
 Extent = { Literal = 0.0 }
 Combination = 4
 AxisIdentifier = 1
@@ -30753,7 +30809,7 @@ Angle = { Literal = 6.28318531 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#530'
+Label = 'Sketch#534'
 Caption = 'TailGear.W0.Hub'
 PlaneOrigin = [ -4.11169209, 0.0, 0.662301237 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -30795,9 +30851,9 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 2
 KindLabel = 'Revolve'
-Label = 'Revolve#531'
+Label = 'Revolve#535'
 Caption = 'TailGear.W0.Hub'
-Profile = 'Sketch#530'
+Profile = 'Sketch#534'
 Extent = { Literal = 0.0 }
 Combination = 4
 AxisIdentifier = 1
@@ -30806,7 +30862,7 @@ Angle = { Literal = 6.28318531 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#532'
+Label = 'Sketch#536'
 Caption = 'Tail.VStab.Fin.Section1'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -30887,7 +30943,7 @@ Elevation = { Literal = -0.14 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#533'
+Label = 'Sketch#537'
 Caption = 'Tail.VStab.Fin.Section2'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -30968,7 +31024,7 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#534'
+Label = 'Sketch#538'
 Caption = 'Tail.VStab.Fin.Section3'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31049,7 +31105,7 @@ Elevation = { Literal = 0.138 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#535'
+Label = 'Sketch#539'
 Caption = 'Tail.VStab.Fin.Section4'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31110,7 +31166,7 @@ Elevation = { Literal = 0.144 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#536'
+Label = 'Sketch#540'
 Caption = 'Tail.VStab.Fin.Section5'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31171,7 +31227,7 @@ Elevation = { Literal = 0.153 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#537'
+Label = 'Sketch#541'
 Caption = 'Tail.VStab.Fin.Section6'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31232,7 +31288,7 @@ Elevation = { Literal = 0.306 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#538'
+Label = 'Sketch#542'
 Caption = 'Tail.VStab.Fin.Section7'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31289,7 +31345,7 @@ Elevation = { Literal = 0.459 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#539'
+Label = 'Sketch#543'
 Caption = 'Tail.VStab.Fin.Section8'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31346,7 +31402,7 @@ Elevation = { Literal = 0.612 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#540'
+Label = 'Sketch#544'
 Caption = 'Tail.VStab.Fin.Section9'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31403,7 +31459,7 @@ Elevation = { Literal = 0.765 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#541'
+Label = 'Sketch#545'
 Caption = 'Tail.VStab.Fin.Section10'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31460,7 +31516,7 @@ Elevation = { Literal = 0.918 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#542'
+Label = 'Sketch#546'
 Caption = 'Tail.VStab.Fin.Section11'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31517,7 +31573,7 @@ Elevation = { Literal = 1.071 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#543'
+Label = 'Sketch#547'
 Caption = 'Tail.VStab.Fin.Section12'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31574,7 +31630,7 @@ Elevation = { Literal = 1.224 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#544'
+Label = 'Sketch#548'
 Caption = 'Tail.VStab.Fin.Section13'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31631,7 +31687,7 @@ Elevation = { Literal = 1.377 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#545'
+Label = 'Sketch#549'
 Caption = 'Tail.VStab.Fin.Section14'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31688,7 +31744,7 @@ Elevation = { Literal = 1.53 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#546'
+Label = 'Sketch#550'
 Caption = 'Tail.VStab.Fin.Section15'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31745,7 +31801,7 @@ Elevation = { Literal = 1.673 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#547'
+Label = 'Sketch#551'
 Caption = 'Tail.VStab.Fin.Section16'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31826,7 +31882,7 @@ Elevation = { Literal = 1.679 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#548'
+Label = 'Sketch#552'
 Caption = 'Tail.VStab.Fin.Section17'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31907,7 +31963,7 @@ Elevation = { Literal = 1.683 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#549'
+Label = 'Sketch#553'
 Caption = 'Tail.VStab.Fin.Section18'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -31988,7 +32044,7 @@ Elevation = { Literal = 1.72395 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#550'
+Label = 'Sketch#554'
 Caption = 'Tail.VStab.Fin.Section19'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -32069,7 +32125,7 @@ Elevation = { Literal = 1.7649 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#551'
+Label = 'Sketch#555'
 Caption = 'Tail.VStab.Fin.Section20'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -32150,7 +32206,7 @@ Elevation = { Literal = 1.79064 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#552'
+Label = 'Sketch#556'
 Caption = 'Tail.VStab.Fin.Section21'
 PlaneOrigin = [ -3.53, 0.0, 1.4 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -32231,16 +32287,16 @@ Elevation = { Literal = 1.8 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#553'
+Label = 'Loft#557'
 Caption = 'Tail.VStab.Fin'
-Sections = [ 'Sketch#532', 'Sketch#533', 'Sketch#534', 'Sketch#535', 'Sketch#536', 'Sketch#537', 'Sketch#538', 'Sketch#539', 'Sketch#540', 'Sketch#541', 'Sketch#542', 'Sketch#543', 'Sketch#544', 'Sketch#545', 'Sketch#546', 'Sketch#547', 'Sketch#548', 'Sketch#549', 'Sketch#550', 'Sketch#551', 'Sketch#552' ]
+Sections = [ 'Sketch#536', 'Sketch#537', 'Sketch#538', 'Sketch#539', 'Sketch#540', 'Sketch#541', 'Sketch#542', 'Sketch#543', 'Sketch#544', 'Sketch#545', 'Sketch#546', 'Sketch#547', 'Sketch#548', 'Sketch#549', 'Sketch#550', 'Sketch#551', 'Sketch#552', 'Sketch#553', 'Sketch#554', 'Sketch#555', 'Sketch#556' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#554'
+Label = 'Sketch#558'
 Caption = 'Tail.VStab.Rudder.Section1'
 PlaneOrigin = [ -3.53625786, 0.119410202, 1.3999548 ]
 PlaneXAxis = [ -0.994522181, -0.104525737, 3.95620254e-05 ]
@@ -32301,7 +32357,7 @@ Elevation = { Literal = 0.152 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#555'
+Label = 'Sketch#559'
 Caption = 'Tail.VStab.Rudder.Section2'
 PlaneOrigin = [ -3.53625786, 0.119410202, 1.3999548 ]
 PlaneXAxis = [ -0.994522181, -0.104525737, 3.95620254e-05 ]
@@ -32362,7 +32418,7 @@ Elevation = { Literal = 0.153 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#556'
+Label = 'Sketch#560'
 Caption = 'Tail.VStab.Rudder.Section3'
 PlaneOrigin = [ -3.53625786, 0.119410202, 1.3999548 ]
 PlaneXAxis = [ -0.994522181, -0.104525737, 3.95620254e-05 ]
@@ -32423,7 +32479,7 @@ Elevation = { Literal = 0.306 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#557'
+Label = 'Sketch#561'
 Caption = 'Tail.VStab.Rudder.Section4'
 PlaneOrigin = [ -3.53625786, 0.119410202, 1.3999548 ]
 PlaneXAxis = [ -0.994522181, -0.104525737, 3.95620254e-05 ]
@@ -32484,7 +32540,7 @@ Elevation = { Literal = 0.459 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#558'
+Label = 'Sketch#562'
 Caption = 'Tail.VStab.Rudder.Section5'
 PlaneOrigin = [ -3.53625786, 0.119410202, 1.3999548 ]
 PlaneXAxis = [ -0.994522181, -0.104525737, 3.95620254e-05 ]
@@ -32545,7 +32601,7 @@ Elevation = { Literal = 0.612 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#559'
+Label = 'Sketch#563'
 Caption = 'Tail.VStab.Rudder.Section6'
 PlaneOrigin = [ -3.53625786, 0.119410202, 1.3999548 ]
 PlaneXAxis = [ -0.994522181, -0.104525737, 3.95620254e-05 ]
@@ -32606,7 +32662,7 @@ Elevation = { Literal = 0.765 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#560'
+Label = 'Sketch#564'
 Caption = 'Tail.VStab.Rudder.Section7'
 PlaneOrigin = [ -3.53625786, 0.119410202, 1.3999548 ]
 PlaneXAxis = [ -0.994522181, -0.104525737, 3.95620254e-05 ]
@@ -32667,7 +32723,7 @@ Elevation = { Literal = 0.918 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#561'
+Label = 'Sketch#565'
 Caption = 'Tail.VStab.Rudder.Section8'
 PlaneOrigin = [ -3.53625786, 0.119410202, 1.3999548 ]
 PlaneXAxis = [ -0.994522181, -0.104525737, 3.95620254e-05 ]
@@ -32728,7 +32784,7 @@ Elevation = { Literal = 1.071 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#562'
+Label = 'Sketch#566'
 Caption = 'Tail.VStab.Rudder.Section9'
 PlaneOrigin = [ -3.53625786, 0.119410202, 1.3999548 ]
 PlaneXAxis = [ -0.994522181, -0.104525737, 3.95620254e-05 ]
@@ -32789,7 +32845,7 @@ Elevation = { Literal = 1.224 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#563'
+Label = 'Sketch#567'
 Caption = 'Tail.VStab.Rudder.Section10'
 PlaneOrigin = [ -3.53625786, 0.119410202, 1.3999548 ]
 PlaneXAxis = [ -0.994522181, -0.104525737, 3.95620254e-05 ]
@@ -32850,7 +32906,7 @@ Elevation = { Literal = 1.377 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#564'
+Label = 'Sketch#568'
 Caption = 'Tail.VStab.Rudder.Section11'
 PlaneOrigin = [ -3.53625786, 0.119410202, 1.3999548 ]
 PlaneXAxis = [ -0.994522181, -0.104525737, 3.95620254e-05 ]
@@ -32911,7 +32967,7 @@ Elevation = { Literal = 1.53 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#565'
+Label = 'Sketch#569'
 Caption = 'Tail.VStab.Rudder.Section12'
 PlaneOrigin = [ -3.53625786, 0.119410202, 1.3999548 ]
 PlaneXAxis = [ -0.994522181, -0.104525737, 3.95620254e-05 ]
@@ -32972,16 +33028,16 @@ Elevation = { Literal = 1.665 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#566'
+Label = 'Loft#570'
 Caption = 'Tail.VStab.Rudder'
-Sections = [ 'Sketch#554', 'Sketch#555', 'Sketch#556', 'Sketch#557', 'Sketch#558', 'Sketch#559', 'Sketch#560', 'Sketch#561', 'Sketch#562', 'Sketch#563', 'Sketch#564', 'Sketch#565' ]
+Sections = [ 'Sketch#558', 'Sketch#559', 'Sketch#560', 'Sketch#561', 'Sketch#562', 'Sketch#563', 'Sketch#564', 'Sketch#565', 'Sketch#566', 'Sketch#567', 'Sketch#568', 'Sketch#569' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#567'
+Label = 'Sketch#571'
 Caption = 'Tail.VStab.RudderAct0.Section1'
 PlaneOrigin = [ -4.75420939, 0.0, 1.82434 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -33024,7 +33080,7 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#568'
+Label = 'Sketch#572'
 Caption = 'Tail.VStab.RudderAct0.Section2'
 PlaneOrigin = [ -4.75420939, 0.0, 1.82434 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -33067,7 +33123,7 @@ Elevation = { Literal = 0.0314978852 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#569'
+Label = 'Sketch#573'
 Caption = 'Tail.VStab.RudderAct0.Section3'
 PlaneOrigin = [ -4.75420939, 0.0, 1.82434 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -33110,7 +33166,7 @@ Elevation = { Literal = 0.0629957705 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#570'
+Label = 'Sketch#574'
 Caption = 'Tail.VStab.RudderAct0.Section4'
 PlaneOrigin = [ -4.75420939, 0.0, 1.82434 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -33153,7 +33209,7 @@ Elevation = { Literal = 0.0944936557 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#571'
+Label = 'Sketch#575'
 Caption = 'Tail.VStab.RudderAct0.Section5'
 PlaneOrigin = [ -4.75420939, 0.0, 1.82434 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -33196,7 +33252,7 @@ Elevation = { Literal = 0.125991541 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#572'
+Label = 'Sketch#576'
 Caption = 'Tail.VStab.RudderAct0.Section6'
 PlaneOrigin = [ -4.75420939, 0.0, 1.82434 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -33239,16 +33295,16 @@ Elevation = { Literal = 0.157489426 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#573'
+Label = 'Loft#577'
 Caption = 'Tail.VStab.RudderAct0'
-Sections = [ 'Sketch#567', 'Sketch#568', 'Sketch#569', 'Sketch#570', 'Sketch#571', 'Sketch#572' ]
+Sections = [ 'Sketch#571', 'Sketch#572', 'Sketch#573', 'Sketch#574', 'Sketch#575', 'Sketch#576' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#574'
+Label = 'Sketch#578'
 Caption = 'Tail.VStab.RudderAct1.Section1'
 PlaneOrigin = [ -4.72900842, 0.0, 2.79266 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -33291,7 +33347,7 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#575'
+Label = 'Sketch#579'
 Caption = 'Tail.VStab.RudderAct1.Section2'
 PlaneOrigin = [ -4.72900842, 0.0, 2.79266 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -33334,7 +33390,7 @@ Elevation = { Literal = 0.0186201296 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#576'
+Label = 'Sketch#580'
 Caption = 'Tail.VStab.RudderAct1.Section3'
 PlaneOrigin = [ -4.72900842, 0.0, 2.79266 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -33377,7 +33433,7 @@ Elevation = { Literal = 0.0372402592 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#577'
+Label = 'Sketch#581'
 Caption = 'Tail.VStab.RudderAct1.Section4'
 PlaneOrigin = [ -4.72900842, 0.0, 2.79266 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -33420,7 +33476,7 @@ Elevation = { Literal = 0.0558603889 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#578'
+Label = 'Sketch#582'
 Caption = 'Tail.VStab.RudderAct1.Section5'
 PlaneOrigin = [ -4.72900842, 0.0, 2.79266 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -33463,7 +33519,7 @@ Elevation = { Literal = 0.0744805185 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#579'
+Label = 'Sketch#583'
 Caption = 'Tail.VStab.RudderAct1.Section6'
 PlaneOrigin = [ -4.72900842, 0.0, 2.79266 ]
 PlaneXAxis = [ 0.0, 1.0, 0.0 ]
@@ -33506,16 +33562,16 @@ Elevation = { Literal = 0.0931006481 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#580'
+Label = 'Loft#584'
 Caption = 'Tail.VStab.RudderAct1'
-Sections = [ 'Sketch#574', 'Sketch#575', 'Sketch#576', 'Sketch#577', 'Sketch#578', 'Sketch#579' ]
+Sections = [ 'Sketch#578', 'Sketch#579', 'Sketch#580', 'Sketch#581', 'Sketch#582', 'Sketch#583' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#581'
+Label = 'Sketch#585'
 Caption = 'Tail.HStab-1.Box.Section1'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -33588,7 +33644,7 @@ Elevation = { Literal = -0.14 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#582'
+Label = 'Sketch#586'
 Caption = 'Tail.HStab-1.Box.Section2'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -33661,7 +33717,7 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#583'
+Label = 'Sketch#587'
 Caption = 'Tail.HStab-1.Box.Section3'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -33734,7 +33790,7 @@ Elevation = { Literal = 0.1534 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#584'
+Label = 'Sketch#588'
 Caption = 'Tail.HStab-1.Box.Section4'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -33787,7 +33843,7 @@ Elevation = { Literal = 0.1584 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#585'
+Label = 'Sketch#589'
 Caption = 'Tail.HStab-1.Box.Section5'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -33840,7 +33896,7 @@ Elevation = { Literal = 0.22 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#586'
+Label = 'Sketch#590'
 Caption = 'Tail.HStab-1.Box.Section6'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -33893,7 +33949,7 @@ Elevation = { Literal = 0.44 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#587'
+Label = 'Sketch#591'
 Caption = 'Tail.HStab-1.Box.Section7'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -33946,7 +34002,7 @@ Elevation = { Literal = 0.66 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#588'
+Label = 'Sketch#592'
 Caption = 'Tail.HStab-1.Box.Section8'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -33999,7 +34055,7 @@ Elevation = { Literal = 0.88 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#589'
+Label = 'Sketch#593'
 Caption = 'Tail.HStab-1.Box.Section9'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -34052,7 +34108,7 @@ Elevation = { Literal = 1.1 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#590'
+Label = 'Sketch#594'
 Caption = 'Tail.HStab-1.Box.Section10'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -34105,7 +34161,7 @@ Elevation = { Literal = 1.32 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#591'
+Label = 'Sketch#595'
 Caption = 'Tail.HStab-1.Box.Section11'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -34158,7 +34214,7 @@ Elevation = { Literal = 1.54 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#592'
+Label = 'Sketch#596'
 Caption = 'Tail.HStab-1.Box.Section12'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -34211,7 +34267,7 @@ Elevation = { Literal = 1.76 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#593'
+Label = 'Sketch#597'
 Caption = 'Tail.HStab-1.Box.Section13'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -34264,7 +34320,7 @@ Elevation = { Literal = 1.8216 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#594'
+Label = 'Sketch#598'
 Caption = 'Tail.HStab-1.Box.Section14'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -34337,7 +34393,7 @@ Elevation = { Literal = 1.8266 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#595'
+Label = 'Sketch#599'
 Caption = 'Tail.HStab-1.Box.Section15'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -34410,7 +34466,7 @@ Elevation = { Literal = 1.922085 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#596'
+Label = 'Sketch#600'
 Caption = 'Tail.HStab-1.Box.Section16'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -34483,7 +34539,7 @@ Elevation = { Literal = 1.951488 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#597'
+Label = 'Sketch#601'
 Caption = 'Tail.HStab-1.Box.Section17'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -34556,7 +34612,7 @@ Elevation = { Literal = 1.97109 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#598'
+Label = 'Sketch#602'
 Caption = 'Tail.HStab-1.Box.Section18'
 PlaneOrigin = [ -3.88, -0.1, 1.38 ]
 PlaneXAxis = [ 1.0, 0.0, 0.0 ]
@@ -34629,16 +34685,16 @@ Elevation = { Literal = 1.98 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#599'
+Label = 'Loft#603'
 Caption = 'Tail.HStab-1.Box'
-Sections = [ 'Sketch#581', 'Sketch#582', 'Sketch#583', 'Sketch#584', 'Sketch#585', 'Sketch#586', 'Sketch#587', 'Sketch#588', 'Sketch#589', 'Sketch#590', 'Sketch#591', 'Sketch#592', 'Sketch#593', 'Sketch#594', 'Sketch#595', 'Sketch#596', 'Sketch#597', 'Sketch#598' ]
+Sections = [ 'Sketch#585', 'Sketch#586', 'Sketch#587', 'Sketch#588', 'Sketch#589', 'Sketch#590', 'Sketch#591', 'Sketch#592', 'Sketch#593', 'Sketch#594', 'Sketch#595', 'Sketch#596', 'Sketch#597', 'Sketch#598', 'Sketch#599', 'Sketch#600', 'Sketch#601', 'Sketch#602' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#600'
+Label = 'Sketch#604'
 Caption = 'Tail.HStab-1.Elevator.Section1'
 PlaneOrigin = [ -3.88271395, -0.100014084, 1.44216056 ]
 PlaneXAxis = [ 0.996194801, -1.97467626e-05, 0.0871545692 ]
@@ -34699,7 +34755,7 @@ Elevation = { Literal = 0.1664 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#601'
+Label = 'Sketch#605'
 Caption = 'Tail.HStab-1.Elevator.Section2'
 PlaneOrigin = [ -3.88271395, -0.100014084, 1.44216056 ]
 PlaneXAxis = [ 0.996194801, -1.97467626e-05, 0.0871545692 ]
@@ -34760,7 +34816,7 @@ Elevation = { Literal = 0.22 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#602'
+Label = 'Sketch#606'
 Caption = 'Tail.HStab-1.Elevator.Section3'
 PlaneOrigin = [ -3.88271395, -0.100014084, 1.44216056 ]
 PlaneXAxis = [ 0.996194801, -1.97467626e-05, 0.0871545692 ]
@@ -34821,7 +34877,7 @@ Elevation = { Literal = 0.44 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#603'
+Label = 'Sketch#607'
 Caption = 'Tail.HStab-1.Elevator.Section4'
 PlaneOrigin = [ -3.88271395, -0.100014084, 1.44216056 ]
 PlaneXAxis = [ 0.996194801, -1.97467626e-05, 0.0871545692 ]
@@ -34882,7 +34938,7 @@ Elevation = { Literal = 0.66 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#604'
+Label = 'Sketch#608'
 Caption = 'Tail.HStab-1.Elevator.Section5'
 PlaneOrigin = [ -3.88271395, -0.100014084, 1.44216056 ]
 PlaneXAxis = [ 0.996194801, -1.97467626e-05, 0.0871545692 ]
@@ -34943,7 +34999,7 @@ Elevation = { Literal = 0.88 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#605'
+Label = 'Sketch#609'
 Caption = 'Tail.HStab-1.Elevator.Section6'
 PlaneOrigin = [ -3.88271395, -0.100014084, 1.44216056 ]
 PlaneXAxis = [ 0.996194801, -1.97467626e-05, 0.0871545692 ]
@@ -35004,7 +35060,7 @@ Elevation = { Literal = 1.1 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#606'
+Label = 'Sketch#610'
 Caption = 'Tail.HStab-1.Elevator.Section7'
 PlaneOrigin = [ -3.88271395, -0.100014084, 1.44216056 ]
 PlaneXAxis = [ 0.996194801, -1.97467626e-05, 0.0871545692 ]
@@ -35065,7 +35121,7 @@ Elevation = { Literal = 1.32 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#607'
+Label = 'Sketch#611'
 Caption = 'Tail.HStab-1.Elevator.Section8'
 PlaneOrigin = [ -3.88271395, -0.100014084, 1.44216056 ]
 PlaneXAxis = [ 0.996194801, -1.97467626e-05, 0.0871545692 ]
@@ -35126,7 +35182,7 @@ Elevation = { Literal = 1.54 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#608'
+Label = 'Sketch#612'
 Caption = 'Tail.HStab-1.Elevator.Section9'
 PlaneOrigin = [ -3.88271395, -0.100014084, 1.44216056 ]
 PlaneXAxis = [ 0.996194801, -1.97467626e-05, 0.0871545692 ]
@@ -35187,7 +35243,7 @@ Elevation = { Literal = 1.76 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#609'
+Label = 'Sketch#613'
 Caption = 'Tail.HStab-1.Elevator.Section10'
 PlaneOrigin = [ -3.88271395, -0.100014084, 1.44216056 ]
 PlaneXAxis = [ 0.996194801, -1.97467626e-05, 0.0871545692 ]
@@ -35248,16 +35304,16 @@ Elevation = { Literal = 1.8136 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#610'
+Label = 'Loft#614'
 Caption = 'Tail.HStab-1.Elevator'
-Sections = [ 'Sketch#600', 'Sketch#601', 'Sketch#602', 'Sketch#603', 'Sketch#604', 'Sketch#605', 'Sketch#606', 'Sketch#607', 'Sketch#608', 'Sketch#609' ]
+Sections = [ 'Sketch#604', 'Sketch#605', 'Sketch#606', 'Sketch#607', 'Sketch#608', 'Sketch#609', 'Sketch#610', 'Sketch#611', 'Sketch#612', 'Sketch#613' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#611'
+Label = 'Sketch#615'
 Caption = 'Tail.HStab+1.Box.Section1'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -35330,7 +35386,7 @@ Elevation = { Literal = -0.14 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#612'
+Label = 'Sketch#616'
 Caption = 'Tail.HStab+1.Box.Section2'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -35403,7 +35459,7 @@ Elevation = { Literal = 0.0 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#613'
+Label = 'Sketch#617'
 Caption = 'Tail.HStab+1.Box.Section3'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -35476,7 +35532,7 @@ Elevation = { Literal = 0.1534 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#614'
+Label = 'Sketch#618'
 Caption = 'Tail.HStab+1.Box.Section4'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -35529,7 +35585,7 @@ Elevation = { Literal = 0.1584 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#615'
+Label = 'Sketch#619'
 Caption = 'Tail.HStab+1.Box.Section5'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -35582,7 +35638,7 @@ Elevation = { Literal = 0.22 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#616'
+Label = 'Sketch#620'
 Caption = 'Tail.HStab+1.Box.Section6'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -35635,7 +35691,7 @@ Elevation = { Literal = 0.44 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#617'
+Label = 'Sketch#621'
 Caption = 'Tail.HStab+1.Box.Section7'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -35688,7 +35744,7 @@ Elevation = { Literal = 0.66 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#618'
+Label = 'Sketch#622'
 Caption = 'Tail.HStab+1.Box.Section8'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -35741,7 +35797,7 @@ Elevation = { Literal = 0.88 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#619'
+Label = 'Sketch#623'
 Caption = 'Tail.HStab+1.Box.Section9'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -35794,7 +35850,7 @@ Elevation = { Literal = 1.1 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#620'
+Label = 'Sketch#624'
 Caption = 'Tail.HStab+1.Box.Section10'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -35847,7 +35903,7 @@ Elevation = { Literal = 1.32 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#621'
+Label = 'Sketch#625'
 Caption = 'Tail.HStab+1.Box.Section11'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -35900,7 +35956,7 @@ Elevation = { Literal = 1.54 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#622'
+Label = 'Sketch#626'
 Caption = 'Tail.HStab+1.Box.Section12'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -35953,7 +36009,7 @@ Elevation = { Literal = 1.76 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#623'
+Label = 'Sketch#627'
 Caption = 'Tail.HStab+1.Box.Section13'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -36006,7 +36062,7 @@ Elevation = { Literal = 1.8216 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#624'
+Label = 'Sketch#628'
 Caption = 'Tail.HStab+1.Box.Section14'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -36079,7 +36135,7 @@ Elevation = { Literal = 1.8266 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#625'
+Label = 'Sketch#629'
 Caption = 'Tail.HStab+1.Box.Section15'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -36152,7 +36208,7 @@ Elevation = { Literal = 1.922085 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#626'
+Label = 'Sketch#630'
 Caption = 'Tail.HStab+1.Box.Section16'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -36225,7 +36281,7 @@ Elevation = { Literal = 1.951488 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#627'
+Label = 'Sketch#631'
 Caption = 'Tail.HStab+1.Box.Section17'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -36298,7 +36354,7 @@ Elevation = { Literal = 1.97109 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#628'
+Label = 'Sketch#632'
 Caption = 'Tail.HStab+1.Box.Section18'
 PlaneOrigin = [ -3.88, 0.1, 1.38 ]
 PlaneXAxis = [ -1.0, 0.0, 0.0 ]
@@ -36371,16 +36427,16 @@ Elevation = { Literal = 1.98 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#629'
+Label = 'Loft#633'
 Caption = 'Tail.HStab+1.Box'
-Sections = [ 'Sketch#611', 'Sketch#612', 'Sketch#613', 'Sketch#614', 'Sketch#615', 'Sketch#616', 'Sketch#617', 'Sketch#618', 'Sketch#619', 'Sketch#620', 'Sketch#621', 'Sketch#622', 'Sketch#623', 'Sketch#624', 'Sketch#625', 'Sketch#626', 'Sketch#627', 'Sketch#628' ]
+Sections = [ 'Sketch#615', 'Sketch#616', 'Sketch#617', 'Sketch#618', 'Sketch#619', 'Sketch#620', 'Sketch#621', 'Sketch#622', 'Sketch#623', 'Sketch#624', 'Sketch#625', 'Sketch#626', 'Sketch#627', 'Sketch#628', 'Sketch#629', 'Sketch#630', 'Sketch#631', 'Sketch#632' ]
 Closed = true
 Combination = 4
 
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#630'
+Label = 'Sketch#634'
 Caption = 'Tail.HStab+1.Elevator.Section1'
 PlaneOrigin = [ -3.88271395, 0.100014084, 1.44216056 ]
 PlaneXAxis = [ -0.996194801, -1.97467626e-05, -0.0871545692 ]
@@ -36441,7 +36497,7 @@ Elevation = { Literal = 0.1664 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#631'
+Label = 'Sketch#635'
 Caption = 'Tail.HStab+1.Elevator.Section2'
 PlaneOrigin = [ -3.88271395, 0.100014084, 1.44216056 ]
 PlaneXAxis = [ -0.996194801, -1.97467626e-05, -0.0871545692 ]
@@ -36502,7 +36558,7 @@ Elevation = { Literal = 0.22 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#632'
+Label = 'Sketch#636'
 Caption = 'Tail.HStab+1.Elevator.Section3'
 PlaneOrigin = [ -3.88271395, 0.100014084, 1.44216056 ]
 PlaneXAxis = [ -0.996194801, -1.97467626e-05, -0.0871545692 ]
@@ -36563,7 +36619,7 @@ Elevation = { Literal = 0.44 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#633'
+Label = 'Sketch#637'
 Caption = 'Tail.HStab+1.Elevator.Section4'
 PlaneOrigin = [ -3.88271395, 0.100014084, 1.44216056 ]
 PlaneXAxis = [ -0.996194801, -1.97467626e-05, -0.0871545692 ]
@@ -36624,7 +36680,7 @@ Elevation = { Literal = 0.66 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#634'
+Label = 'Sketch#638'
 Caption = 'Tail.HStab+1.Elevator.Section5'
 PlaneOrigin = [ -3.88271395, 0.100014084, 1.44216056 ]
 PlaneXAxis = [ -0.996194801, -1.97467626e-05, -0.0871545692 ]
@@ -36685,7 +36741,7 @@ Elevation = { Literal = 0.88 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#635'
+Label = 'Sketch#639'
 Caption = 'Tail.HStab+1.Elevator.Section6'
 PlaneOrigin = [ -3.88271395, 0.100014084, 1.44216056 ]
 PlaneXAxis = [ -0.996194801, -1.97467626e-05, -0.0871545692 ]
@@ -36746,7 +36802,7 @@ Elevation = { Literal = 1.1 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#636'
+Label = 'Sketch#640'
 Caption = 'Tail.HStab+1.Elevator.Section7'
 PlaneOrigin = [ -3.88271395, 0.100014084, 1.44216056 ]
 PlaneXAxis = [ -0.996194801, -1.97467626e-05, -0.0871545692 ]
@@ -36807,7 +36863,7 @@ Elevation = { Literal = 1.32 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#637'
+Label = 'Sketch#641'
 Caption = 'Tail.HStab+1.Elevator.Section8'
 PlaneOrigin = [ -3.88271395, 0.100014084, 1.44216056 ]
 PlaneXAxis = [ -0.996194801, -1.97467626e-05, -0.0871545692 ]
@@ -36868,7 +36924,7 @@ Elevation = { Literal = 1.54 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#638'
+Label = 'Sketch#642'
 Caption = 'Tail.HStab+1.Elevator.Section9'
 PlaneOrigin = [ -3.88271395, 0.100014084, 1.44216056 ]
 PlaneXAxis = [ -0.996194801, -1.97467626e-05, -0.0871545692 ]
@@ -36929,7 +36985,7 @@ Elevation = { Literal = 1.76 }
 [[Steps]]
 Kind = 0
 KindLabel = 'Sketch'
-Label = 'Sketch#639'
+Label = 'Sketch#643'
 Caption = 'Tail.HStab+1.Elevator.Section10'
 PlaneOrigin = [ -3.88271395, 0.100014084, 1.44216056 ]
 PlaneXAxis = [ -0.996194801, -1.97467626e-05, -0.0871545692 ]
@@ -36990,9 +37046,9 @@ Elevation = { Literal = 1.8136 }
 [[Steps]]
 Kind = 6
 KindLabel = 'Loft'
-Label = 'Loft#640'
+Label = 'Loft#644'
 Caption = 'Tail.HStab+1.Elevator'
-Sections = [ 'Sketch#630', 'Sketch#631', 'Sketch#632', 'Sketch#633', 'Sketch#634', 'Sketch#635', 'Sketch#636', 'Sketch#637', 'Sketch#638', 'Sketch#639' ]
+Sections = [ 'Sketch#634', 'Sketch#635', 'Sketch#636', 'Sketch#637', 'Sketch#638', 'Sketch#639', 'Sketch#640', 'Sketch#641', 'Sketch#642', 'Sketch#643' ]
 Closed = true
 Combination = 4
 

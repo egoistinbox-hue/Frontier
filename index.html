@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>FRONTIER — Shipwreck Environments</title>
+<style>
+  :root { color-scheme: dark; --ink: #0f1113; --paper: #e9e2d2; --accent: #e0a04a; --dim: #9aa0a3; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0b0d0e; color: var(--paper); font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; overflow: hidden; }
+  #app { position: fixed; inset: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .hud { position: absolute; z-index: 5; }
+  #brand { top: 18px; left: 22px; pointer-events: none; }
+  #brand h1 { margin: 0; font-size: 13px; letter-spacing: .38em; font-weight: 700; color: var(--paper); text-shadow: 0 1px 8px rgba(0,0,0,.65); }
+  #brand p { margin: 4px 0 0; font-size: 11px; letter-spacing: .12em; color: rgba(233,226,210,.72); text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+  #modebar { top: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 0; background: rgba(12,14,15,.62); border: 1px solid rgba(233,226,210,.14); border-radius: 999px; padding: 4px; backdrop-filter: blur(10px); }
+  #modebar button { appearance: none; border: 0; background: transparent; color: rgba(233,226,210,.72); font: inherit; font-size: 12px; letter-spacing: .1em; padding: 8px 20px; border-radius: 999px; cursor: pointer; transition: all .18s ease; }
+  #modebar button.on { background: var(--accent); color: #1a130a; font-weight: 700; }
+  #modebar button:hover:not(.on) { color: var(--paper); }
+  #shots { left: 22px; bottom: 22px; display: flex; flex-wrap: wrap; gap: 6px; max-width: min(72vw, 880px); }
+  #shots button { appearance: none; border: 1px solid rgba(233,226,210,.16); background: rgba(12,14,15,.55); color: rgba(233,226,210,.82); font: inherit; font-size: 11px; letter-spacing: .06em; padding: 7px 12px; border-radius: 8px; cursor: pointer; backdrop-filter: blur(10px); transition: all .18s ease; }
+  #shots button:hover { border-color: var(--accent); color: var(--paper); }
+  #shots button.on { background: rgba(224,160,74,.2); border-color: var(--accent); color: var(--paper); }
+  #hint { right: 22px; bottom: 22px; text-align: right; font-size: 11px; line-height: 1.7; color: rgba(233,226,210,.6); letter-spacing: .05em; text-shadow: 0 1px 6px rgba(0,0,0,.7); pointer-events: none; }
+  #hint kbd { background: rgba(233,226,210,.14); border-radius: 4px; padding: 1px 6px; font: inherit; font-size: 10px; }
+  #stats { right: 22px; top: 20px; text-align: right; font-size: 10px; line-height: 1.7; color: rgba(233,226,210,.48); letter-spacing: .06em; pointer-events: none; font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+  #loading { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #0b0d0e; transition: opacity .5s ease; }
+  #loading.gone { opacity: 0; pointer-events: none; }
+  #loading .bar { width: 220px; height: 2px; background: rgba(233,226,210,.12); overflow: hidden; border-radius: 2px; }
+  #loading .bar i { display: block; height: 100%; width: 0%; background: var(--accent); transition: width .25s ease; }
+  #loading p { margin: 0; font-size: 11px; letter-spacing: .22em; color: rgba(233,226,210,.7); text-transform: uppercase; }
+  @media (max-width: 720px) { #shots { max-width: 90vw; } #hint { display: none; } #brand p { display: none; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="loading"><p id="loadmsg">Generating terrain…</p><div class="bar"><i id="loadbar"></i></div></div>
+  <div class="hud" id="brand">
+    <h1>FRONTIER</h1>
+    <p>SHIPWRECK ENVIRONMENTS · PROCEDURAL AAA BLOCKOUTS</p>
+  </div>
+  <div class="hud" id="modebar">
+    <button data-mode="desert" class="on">DESERT</button>
+    <button data-mode="ocean">UNDER THE OCEAN</button>
+  </div>
+  <div class="hud" id="shots"></div>
+  <div class="hud" id="hint">
+    <div><kbd>drag</kbd> orbit · <kbd>scroll</kbd> zoom · <kbd>right-drag</kbd> pan</div>
+    <div><kbd>1</kbd>–<kbd>6</kbd> hero cameras</div>
+  </div>
+  <div class="hud" id="stats"></div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

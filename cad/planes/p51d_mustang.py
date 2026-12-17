@@ -52,21 +52,45 @@ def build(include_detached: bool = False) -> TaggedPart:
         # Conformal bare-aluminum lower belly panel
         for side in (-1, 1):
             ev.add_surface_patch(part, f'Hull.Belly{side:+d}', 'belly', 0.36, 0.90, 0.02, 0.34, nu=20, nv=12, thickness=0.010, side=side)
-            # Conformal recessed stainless exhaust shroud + 6 angled swept exhaust stacks pointing aft-outboard!
-            ev.add_surface_patch(part, f'Exhaust.Shroud{side:+d}', 'polished', 0.72, 0.89, 0.56, 0.66, nu=10, nv=6, thickness=0.012, side=side)
+            # Tapered teardrop stainless exhaust shroud + 6 angled hollow beveled fishtail exhaust stubs!
+            ev.add_surface_patch(part, f'Exhaust.Shroud{side:+d}', 'gunmetal', 0.715, 0.895, 0.545, 0.675, nu=12, nv=6, thickness=0.008, side=side)
+            ev.add_surface_patch(part, f'Exhaust.Plate{side:+d}', 'polished', 0.725, 0.885, 0.560, 0.660, nu=10, nv=6, thickness=0.014, side=side)
             for k in range(6):
                 ex = 3.74 - k * 0.255
                 eu = ev.u_at_x(ex)
                 p0 = ev.pt_sa(eu, 0.61, side)
-                p_in = (p0[0] + 0.02, p0[1] - side * 0.02, p0[2])
-                p_out = (p0[0] - 0.12, p0[1] + side * 0.095, p0[2] - 0.015)
-                part.Pipe(f'Exhaust.Stack{side:+d}_{k}', 'exhaust', [p_in, p_out], 0.036, Segments=12)
+                axis = G.Normalize((-0.72, side * 0.69, -0.09))
+                sf_e = G.FrameAt((p0[0] + 0.01, p0[1] - side * 0.01, p0[2]), axis, (0.0, 0.0, 1.0))
+                part.Cylinder(f'Exhaust.Stack{side:+d}_{k}', 'exhaust', sf_e, 0.038, 0.175, Inner=0.025, Segments=12)
+                part.Cylinder(f'Exhaust.Bore{side:+d}_{k}', 'void', sf_e, 0.026, 0.045, Start=0.02, Segments=10)
+            # Recessed Merlin side carburetor intake cooling louver vents
+            for lv in range(4):
+                lu = 0.865 - lv * 0.018
+                lp = ev.pt_sa(lu, 0.42, side)
+                ln = ev.normal_sa(lu, 0.42, side)
+                ln = (-ln[0], -ln[1], -ln[2])
+                part.Block(f'Hull.Louver{side:+d}_{lv}', 'seam',
+                           G.FrameAt(lp, ln, (1.0, 0.0, 0.0)), 0.055, 0.11, 0.012, Start=-0.006, Round=0.012)
             # Plane-fitted fuselage roundel (zero clipping!)
             C.add_fuselage_roundel(part, f'Roundel.Hull{side:+d}', ev, -0.98, 1.24, side, 0.34)
 
-        # Chin carburetor intake scoop + iconic ventral Meredith-effect radiator belly fairing & exit flap
-        C.add_scoop_fairing(part, 'Scoop.Chin', 'belly', 'dull',
-                            from_frontier(0.0, 0.82, 4.46), 0.32, 0.22, 1.18, segs=28)
+        # Crisp Dzus-fastener cowling seam collar rings (u=0.90 yellow nose band & u=0.72 firewall)
+        for ci, cu in enumerate((0.90, 0.72)):
+            st_c = ev.sample(cu)
+            _, ro = ev.ring_2d(cu, half_steps=28, scale=1.012)
+            _, ri = ev.ring_2d(cu, half_steps=28, scale=0.985)
+            part.Profile(f'Hull.CowlRing{ci}', 'seam',
+                         G.FrameAt((st_c['z'] - 0.012, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+                         G.EnsureCounterClockwise(G.PolygonLoop(ro)), 0.024,
+                         Inner=G.EnsureCounterClockwise(G.PolygonLoop(ri)))
+
+        # Hollow chamfered chin carburetor intake scoop + iconic ventral Meredith-effect radiator belly fairing & exit flap
+        C.add_scoop_fairing(part, 'Scoop.Chin', 'yellow', 'gunmetal',
+                            from_frontier(0.0, 0.82, 4.48), 0.32, 0.22, 1.18, segs=32)
+        cs_f = G.FrameAt(from_frontier(0.0, 0.82, 4.48), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+        part.Profile('Scoop.ChinLip', 'polished', cs_f,
+                     G.EnsureCounterClockwise(G.PolygonLoop(Air.Oval(0.165, 0.115, 0.0, 24, Power=2.3))), 0.045,
+                     Inner=G.EnsureCounterClockwise(G.PolygonLoop(Air.Oval(0.125, 0.082, 0.0, 24, Power=2.3))))
         C.add_teardrop_fairing(part, 'Scoop.RadiatorBody', 'belly',
                                from_frontier(0.0, 0.72, -0.58), 3.05, 0.38, 0.38, segs=36, n_stations=16, power=2.45, crown=0.9, keel=1.0)
         C.add_scoop_fairing(part, 'Scoop.RadiatorIntake', 'belly', 'dull',
@@ -87,7 +111,16 @@ def build(include_detached: bool = False) -> TaggedPart:
             rz = max(0.014, 0.56 * (math.sin((t ** 0.72) * math.pi) ** 0.56))
             pts = Air.Oval(rx, rz, 0.0, c_segs, Power=2.1, Crown=1.0, Keel=0.14)
             can_secs.append((G.EnsureCounterClockwise(G.PolygonLoop(pts)), t * (can_x1 - can_x0)))
-        part.Loft('Canopy.Glass', 'glass', can_f, can_secs, MatchVertices=True)
+        part.Loft('Canopy.Glass', 'cockpitTint', can_f, can_secs, MatchVertices=True)
+        # Internal pilot cockpit tub, dark instrument coaming, K-14 reflector gunsight & armor headrest (cleanly inside!)
+        part.Block('Canopy.Dash', 'dash',
+                   G.FrameAt((0.72, 0.0, 1.56), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)), 0.32, 0.32, 0.14, Round=0.03)
+        part.Block('Canopy.K14Sight', 'gunmetal',
+                   G.FrameAt((0.74, 0.0, 1.72), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)), 0.09, 0.09, 0.10, Round=0.015)
+        part.Block('Canopy.ArmorPlate', 'interior',
+                   G.FrameAt((0.02, 0.0, 1.80), G.Normalize((0.96, 0.0, 0.28)), (0.0, 1.0, 0.0)), 0.26, 0.30, 0.040, Round=0.03)
+        part.Block('Canopy.HeadPad', 'leather',
+                   G.FrameAt((0.06, 0.0, 1.94), G.Normalize((0.96, 0.0, 0.28)), (0.0, 1.0, 0.0)), 0.18, 0.12, 0.045, Round=0.03)
 
         def can_dims(t_val: float) -> tuple[float, float]:
             tv = max(0.0, min(1.0, t_val))

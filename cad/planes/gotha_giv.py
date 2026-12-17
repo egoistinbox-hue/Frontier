@@ -12,7 +12,9 @@ STATIONS = [
     {'u': 0.62, 'z': 1.46,  'cy': 1.56, 'rx': 0.86, 'ryTop': 0.86, 'ryBot': 0.76, 'boxy': 0.72},
     {'u': 0.88, 'z': 4.64,  'cy': 1.58, 'rx': 0.82, 'ryTop': 0.82, 'ryBot': 0.74, 'boxy': 0.68},
     {'u': 0.96, 'z': 5.62,  'cy': 1.58, 'rx': 0.56, 'ryTop': 0.54, 'ryBot': 0.54, 'boxy': 0.38},
-    {'u': 1.00, 'z': 6.10,  'cy': 1.58, 'rx': 0.14, 'ryTop': 0.14, 'ryBot': 0.14, 'boxy': 0.10},
+    {'u': 0.982, 'z': 5.88, 'cy': 1.58, 'rx': 0.38, 'ryTop': 0.36, 'ryBot': 0.36, 'boxy': 0.18},
+    {'u': 0.995, 'z': 6.04, 'cy': 1.58, 'rx': 0.20, 'ryTop': 0.19, 'ryBot': 0.19, 'boxy': 0.06},
+    {'u': 1.00, 'z': 6.10,  'cy': 1.58, 'rx': 0.02, 'ryTop': 0.02, 'ryBot': 0.02, 'boxy': 0.00},
 ]
 
 
@@ -24,35 +26,59 @@ def _add_mercedes_nacelle(part: TaggedPart, side: int):
     length = 3.32
     nf = G.FrameAt((ex_aft, ey, ez), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
     prof = [
-        (0.00, 0.10, 0.12),
+        (0.00, 0.06, 0.08),
+        (0.08, 0.20, 0.26),
         (0.20, 0.34, 0.44),
-        (0.45, 0.44, 0.56),
-        (0.72, 0.44, 0.56),
+        (0.34, 0.42, 0.54),
+        (0.50, 0.45, 0.57),
+        (0.68, 0.45, 0.57),
+        (0.82, 0.43, 0.54),
         (0.92, 0.40, 0.50),
+        (0.97, 0.37, 0.47),
         (1.00, 0.36, 0.45),
     ]
     secs = []
     for t, ry, rz in prof:
-        pts = Air.Oval(ry, rz, 0.0, 32, Power=2.35, Crown=0.95, Keel=1.05)
+        pts = Air.Oval(ry, rz, 0.0, 40, Power=2.35, Crown=0.95, Keel=1.05)
         secs.append((G.EnsureCounterClockwise(G.PolygonLoop(pts)), t * length))
-    part.Loft(f'Engine.Body{side:+d}', 'dull', nf, secs, MatchVertices=True)
+    with part.group(part.current_group, 52.0):
+        part.Loft(f'Engine.Body{side:+d}', 'dull', nf, secs, MatchVertices=True)
 
-    # Recessed framed copper honeycomb front radiator fitted strictly INSIDE the exact nose contour!
+    # Recessed brass honeycomb front radiator with 6 angled cooling shutter louvers!
     rf = G.FrameAt((ex_aft + length - 0.02, ey, ez), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
-    o_l = G.EnsureCounterClockwise(G.PolygonLoop(Air.Oval(0.36, 0.45, 0.0, 28, Power=2.5, Crown=0.95, Keel=1.05)))
-    i_l = G.EnsureCounterClockwise(G.PolygonLoop(Air.Oval(0.30, 0.38, 0.0, 28, Power=2.5, Crown=0.95, Keel=1.05)))
-    part.Profile(f'Engine.RadBezel{side:+d}', 'seam', rf, o_l, 0.08, Inner=i_l)
-    part.Profile(f'Engine.RadCore{side:+d}', 'copper', rf, i_l, 0.05)
+    o_l = G.EnsureCounterClockwise(G.PolygonLoop(Air.Oval(0.37, 0.46, 0.0, 32, Power=2.5, Crown=0.95, Keel=1.05)))
+    m_l = G.EnsureCounterClockwise(G.PolygonLoop(Air.Oval(0.33, 0.41, 0.0, 32, Power=2.5, Crown=0.95, Keel=1.05)))
+    i_l = G.EnsureCounterClockwise(G.PolygonLoop(Air.Oval(0.29, 0.37, 0.0, 32, Power=2.5, Crown=0.95, Keel=1.05)))
+    part.Profile(f'Engine.RadBezel{side:+d}', 'brass', rf, o_l, 0.095, Inner=m_l)
+    part.Profile(f'Engine.RadCham{side:+d}', 'seam', rf, m_l, 0.068, Inner=i_l)
+    part.Profile(f'Engine.RadCore{side:+d}', 'copper', rf, i_l, 0.045)
+    for si in range(5):
+        sz_s = ez - 0.24 + si * 0.12
+        part.Block(f'Engine.Shutter{side:+d}_{si}', 'gunmetal',
+                   G.FrameAt((ex_aft + length + 0.038, ey, sz_s), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+                   0.52, 0.024, 0.022, Round=0.004)
+    # Turned brass radiator filler cap on nose crown
+    part.Cylinder(f'Engine.RadCap{side:+d}', 'brass',
+                  G.FrameAt((ex_aft + length + 0.01, ey, ez + 0.46), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),
+                  0.045, 0.055, Segments=14)
 
-    # Sleek tapered streamlined inline-6 valve-cover fairing blending cleanly into the upper cowling!
-    C.add_teardrop_fairing(part, f'Engine.ValveFairing{side:+d}', 'gunmetal',
-                           (ex_aft + length * 0.62, ey, ez + 0.52), 1.85, 0.13, 0.14, segs=20, n_stations=10, keel=0.45)
+    # Exposed inline-6 Mercedes D.IVa cylinder heads + continuous overhead camshaft cover + exhaust collector stubs!
+    for ci in range(6):
+        cx = ex_aft + length * (0.42 + ci * 0.092)
+        part.Cylinder(f'Engine.Cyl{side:+d}_{ci}', 'gunmetal',
+                      G.FrameAt((cx, ey, ez + 0.48), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),
+                      0.068, 0.16, Segments=14)
+        part.Pipe(f'Engine.Stub{side:+d}_{ci}', 'exhaust',
+                  [(cx, ey + side * 0.06, ez + 0.58), (cx - 0.08, ey + side * 0.28, ez + 0.48)], 0.024, Segments=8)
+    part.Block(f'Engine.CamCover{side:+d}', 'polished',
+               G.FrameAt((ex_aft + length * 0.65, ey, ez + 0.64), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),
+               1.74, 0.11, 0.055, Round=0.022)
 
     # Graceful swept cylindrical exhaust manifold pipe staying cleanly alongside nacelle flank!
     part.Pipe(f'Engine.Exhaust{side:+d}', 'exhaust',
-              [(ex_aft + length * 0.80, ey + side * 0.14, ez + 0.48),
+              [(ex_aft + length * 0.88, ey + side * 0.26, ez + 0.50),
                (ex_aft + length * 0.42, ey + side * 0.38, ez + 0.44),
-               (ex_aft + length * 0.04, ey + side * 0.44, ez + 0.38)],
+               (ex_aft + length * 0.02, ey + side * 0.44, ez + 0.38)],
               0.048, Segments=12)
 
     # 2-blade laminated mahogany WW1 propeller with brass hub & copper tip sheathing
@@ -79,7 +105,8 @@ def build(include_detached: bool = False) -> TaggedPart:
     ev = C.FuselageEval(STATIONS)
 
     with part.group('Body', crease=38.0):
-        ev.add_loft(part, 'Hull.Main', 'linen', [lerp(0.0, 0.998, i / 30) for i in range(31)], half_steps=20)
+        u_hull = [lerp(0.0, 0.94, i / 28) for i in range(29)] + [0.96, 0.972, 0.982, 0.990, 0.995, 0.9985]
+        ev.add_loft(part, 'Hull.Main', 'linen', u_hull, half_steps=22)
         for side in (-1, 1):
             ev.add_surface_patch(part, f'Hull.Belly{side:+d}', 'linenDark', 0.02, 0.785, 0.02, 0.42, nu=24, nv=14, thickness=0.014, side=side)
             ev.add_surface_patch(part, f'Hull.MahoganyNose{side:+d}', 'mahogany', 0.78, 0.96, 0.14, 0.80, nu=16, nv=16, thickness=0.020, side=side)
@@ -92,13 +119,37 @@ def build(include_detached: bool = False) -> TaggedPart:
             part.Revolve(f'Cockpit.Ring{ci}', mat_r,
                          G.FrameAt((gx, 0.0, gz + 0.09), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),
                          C.ccw_lathe(Assembly.TorusProfile(0.46, 0.048, 0.0, 14)), Segments=32)
-            if ci != 1:
+            if ci == 1:
+                # Framed twin-pane brass-bezel pilot windscreen
+                wf_g = G.FrameAt((gx + 0.44, 0.0, gz + 0.24), G.Normalize((0.88, 0.0, 0.48)), (0.0, 1.0, 0.0))
+                part.Profile('Cockpit.WindFrame', 'brass', wf_g,
+                             G.EnsureCounterClockwise(Assembly.RoundedRectangle(0.56, 0.26, 0.04)), 0.024,
+                             Inner=G.EnsureCounterClockwise(Assembly.RoundedRectangle(0.48, 0.18, 0.025)), ArcSegments=4)
+                part.Profile('Cockpit.WindGlass', 'cockpitTint', wf_g,
+                             G.EnsureCounterClockwise(Assembly.RoundedRectangle(0.48, 0.18, 0.025)), 0.014, Start=0.005, ArcSegments=4)
+                part.Block('Cockpit.WindMullion', 'brass', wf_g, 0.032, 0.24, 0.028, Round=0.006)
+            else:
                 fwd = 1.0 if ci == 0 else -1.0
+                # Twin elevating brass Scarff-ring U-yoke arcs
+                for ys in (-1, 1):
+                    part.Pipe(f'Cockpit.Yoke{ci}_{ys:+d}', 'brass',
+                              [(gx, ys * 0.44, gz + 0.10), (gx, ys * 0.36, gz + 0.30), (gx, ys * 0.10, gz + 0.34)], 0.016, Segments=8)
                 part.Pipe(f'Cockpit.Gun{ci}', 'gunmetal',
-                          [(gx - fwd * 0.18, 0.08, gz + 0.28), (gx + fwd * 0.72, 0.14, gz + 0.30)], 0.042, Segments=10)
+                          [(gx - fwd * 0.18, 0.04, gz + 0.34), (gx + fwd * 0.80, 0.06, gz + 0.36)], 0.048, Segments=12)
+                part.Cylinder(f'Cockpit.Muzzle{ci}', 'polished',
+                              G.FrameAt((gx + fwd * 0.80, 0.06, gz + 0.36), (fwd, 0.0, 0.0), (0.0, 1.0, 0.0)),
+                              0.040, 0.09, Inner=0.022, Segments=12)
                 part.Cylinder(f'Cockpit.Mag{ci}', 'gunmetal',
-                              G.FrameAt((gx + fwd * 0.12, 0.10, gz + 0.34), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),
-                              0.15, 0.075, Segments=18)
+                              G.FrameAt((gx + fwd * 0.14, 0.05, gz + 0.40), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),
+                              0.16, 0.085, Segments=20)
+        # Riveted aluminum nose-cap trim collar band at front plywood bulkhead
+        st_gn = ev.sample(0.955)
+        _, rgo = ev.ring_2d(0.955, half_steps=22, scale=1.018)
+        _, rgi = ev.ring_2d(0.955, half_steps=22, scale=0.985)
+        part.Profile('Hull.NoseBand', 'polished',
+                     G.FrameAt((st_gn['z'] - 0.03, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+                     G.EnsureCounterClockwise(G.PolygonLoop(rgo)), 0.06,
+                     Inner=G.EnsureCounterClockwise(G.PolygonLoop(rgi)))
 
         # Massive 23.4 m double-bay biplane wings + Mercedes nacelles + struts + rigging + twin-wheel gear
         for side in (-1, 1):

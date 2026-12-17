@@ -8,6 +8,8 @@ export interface FlatMaterialSpec {
   metalness: number;
   idColor: string;
   doubleSided?: boolean;
+  /** Optional constant flat-PBR opacity (< 1 enables alpha blending for cockpit glass, still 0 textures). */
+  opacity?: number;
   category: 'steel' | 'wood' | 'metal' | 'fabric' | 'desert' | 'ocean' | 'coral' | 'aircraft' | 'train' | 'foliage' | 'arctic' | 'urban' | 'misc';
 }
 
@@ -1046,6 +1048,26 @@ export const MATERIAL_SPECS = {
   train_forest_soil: { name: 'M_Forest_SoilLitter', color: '#3e3528', roughness: 0.94, metalness: 0.0, idColor: '#78350f', category: 'foliage' },
   train_moss_bright: { name: 'M_Train_MossPad', color: '#4c6d2c', roughness: 0.94, metalness: 0.0, idColor: '#65a30d', category: 'foliage' },
   train_snow_crust: { name: 'M_Train_SnowCrust', color: '#cfdbe6', roughness: 0.84, metalness: 0.02, idColor: '#e0f2fe', category: 'arctic' },
+  // --- Aircraft CAD Cockpit Interior & Radar Bay (v10, 0 textures) ---
+  air_cockpit_tint: { name: 'M_Air_CockpitGlassTint', color: '#1b3d54', roughness: 0.05, metalness: 0.28, idColor: '#0369a1', opacity: 0.44, category: 'aircraft' },
+  air_mfd_cyan: { name: 'M_Air_AvionicsMfdCyan', color: '#1b6d85', roughness: 0.18, metalness: 0.10, idColor: '#06b6d4', category: 'aircraft' },
+  air_mfd_amber: { name: 'M_Air_AvionicsMfdAmber', color: '#9e6c1e', roughness: 0.22, metalness: 0.10, idColor: '#f59e0b', category: 'aircraft' },
+  air_seat_grey: { name: 'M_Air_PilotSeatGrey', color: '#454b52', roughness: 0.88, metalness: 0.02, idColor: '#64748b', category: 'aircraft' },
+  air_radome_core: { name: 'M_Air_RadomeHoneycomb', color: '#8f7d58', roughness: 0.88, metalness: 0.04, idColor: '#d6d3d1', category: 'aircraft' },
+  // --- Extended Locomotive & Rolling-Stock Liveries (v10, 0 textures) ---
+  train_steam_black: { name: 'M_Train_SteamBoilerBlack', color: '#282c32', roughness: 0.48, metalness: 0.34, idColor: '#09090b', category: 'train' },
+  train_steam_graphite: { name: 'M_Train_SmokeboxGraphite', color: '#5b6066', roughness: 0.62, metalness: 0.56, idColor: '#64748b', category: 'train' },
+  train_brass: { name: 'M_Train_LocoBrass', color: '#c49a3a', roughness: 0.28, metalness: 0.86, idColor: '#eab308', category: 'train' },
+  train_shinkansen_white: { name: 'M_Train_ShinkansenPearl', color: '#e6e9ec', roughness: 0.24, metalness: 0.18, idColor: '#f8fafc', category: 'train' },
+  train_shinkansen_blue: { name: 'M_Train_ShinkansenBlue', color: '#18447a', roughness: 0.28, metalness: 0.22, idColor: '#1d4ed8', category: 'train' },
+  train_f7_red: { name: 'M_Train_WarbonnetRed', color: '#a8231d', roughness: 0.34, metalness: 0.20, idColor: '#dc2626', category: 'train' },
+  train_f7_gold: { name: 'M_Train_WarbonnetGold', color: '#d49d24', roughness: 0.36, metalness: 0.24, idColor: '#facc15', category: 'train' },
+  train_cream: { name: 'M_Train_SwitcherCream', color: '#dfd1a4', roughness: 0.56, metalness: 0.08, idColor: '#fef08a', category: 'train' },
+  train_vectron_white: { name: 'M_Train_VectronWhite', color: '#dde1e4', roughness: 0.36, metalness: 0.14, idColor: '#f1f5f9', category: 'train' },
+  train_vectron_blue: { name: 'M_Train_VectronBlue', color: '#164b75', roughness: 0.38, metalness: 0.20, idColor: '#0284c7', category: 'train' },
+  train_charger_blue: { name: 'M_Train_ChargerMidnight', color: '#172d4a', roughness: 0.30, metalness: 0.24, idColor: '#1e3a8a', category: 'train' },
+  train_charger_red: { name: 'M_Train_ChargerScarlet', color: '#c42422', roughness: 0.32, metalness: 0.18, idColor: '#ef4444', category: 'train' },
+  train_white_trim: { name: 'M_Train_WhiteTrim', color: '#e2e4e6', roughness: 0.50, metalness: 0.08, idColor: '#ffffff', category: 'train' },
 } as const satisfies Record<string, FlatMaterialSpec>;
 
 export type MaterialKey = keyof typeof MATERIAL_SPECS;
@@ -1085,12 +1107,16 @@ export class MaterialLibrary {
     let mat = this.cache.get(key);
     if (!mat) {
       const spec: FlatMaterialSpec = MATERIAL_SPECS[key];
+      const isTrans = spec.opacity !== undefined && spec.opacity < 0.999;
       mat = new THREE.MeshStandardMaterial({
         name: spec.name,
         color: new THREE.Color(spec.color),
         roughness: spec.roughness,
         metalness: spec.metalness,
         side: spec.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+        transparent: isTrans,
+        opacity: isTrans ? spec.opacity : 1.0,
+        depthWrite: !isTrans,
         flatShading: false,
       });
       mat.userData.materialKey = key;

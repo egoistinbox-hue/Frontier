@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import aero_cad as C
+import aero_nose as N
 from aero_cad import G, TaggedPart, from_frontier, lerp
 
 STATIONS = [
@@ -34,23 +35,55 @@ def build(include_detached: bool = False) -> TaggedPart:
 
     ev = C.FuselageEval(STATIONS)
 
+    u_join = 0.790
+    u_radome = 0.945
     with part.group('Hull', crease=44.0):
-        ev.add_loft(part, 'Hull.Barrel', 'skinA', [lerp(0.0, 0.998, i / 44) for i in range(45)], half_steps=20)
-        ev.add_surface_patch(part, 'Hull.AntiGlare', 'interior', 0.895, 0.958, 0.72, 1.0, nu=18, nv=14, thickness=0.024, side=0)
+        ev.add_loft(part, 'Hull.Barrel', 'skinA', [lerp(0.0, u_join, i / 34) for i in range(35)], half_steps=22)
 
     with part.group('Airframe', crease=44.0):
+        # Precision hollow SolidArc forward nose with upright stepped DC-3/C-47 6-pane V-greenhouse,
+        # vintage analog instrument panel, leather pilot seats, smooth matte anti-glare & spun nose cone!
+        panes_c47 = [
+            {'bl': (0.888, 0.988), 'br': (0.870, 0.785), 'tr': (0.848, 0.845), 'tl': (0.862, 0.988),
+             'off_tl': (0.18, 0.0, 0.06), 'off_tr': (0.12, 0.0, 0.04), 'wiper': True},
+            {'bl': (0.870, 0.785), 'br': (0.846, 0.660), 'tr': (0.832, 0.778), 'tl': (0.848, 0.845),
+             'off_tl': (0.12, 0.0, 0.04), 'off_tr': (0.05, 0.0, 0.02), 'broken_port': include_detached},
+            {'bl': (0.846, 0.660), 'br': (0.816, 0.684), 'tr': (0.812, 0.784), 'tl': (0.832, 0.778),
+             'off_tl': (0.05, 0.0, 0.02)},
+        ]
+        N.add_faceted_transport_nose(
+            part, 'Nose', ev,
+            u_join=u_join, u_radome=u_radome, panes=panes_c47,
+            skin_mat='skinA', belly_mat='belly', belly_v=0.34,
+            bezel_mat='dull', thickness=0.075, center_gap=0.042,
+            eyebrows=False, bezel_w=0.038, corner_r=0.028, depth=0.064,
+            brow_step_fairing=True,
+            antiglare=(0.888, 0.942, 0.76, 'interior'),
+            interior_opts={
+                'x_rear': 6.05, 'x_front': 7.72, 'z_floor': 0.92, 'z_ceil': 2.52,
+                'half_w': 0.98, 'throttle_count': 4, 'vintage': True,
+            },
+            sensor_opts={
+                'pitot_uvs': [(0.905, 0.44)],
+                'scale': 0.85,
+            },
+        )
+        N.add_detailed_radome_intact(
+            part, 'Radome', ev, u_radome, 'skinA',
+            boot_mat=None, belly_mat='belly', belly_v=0.34,
+            lightning_strips=0, latch_count=4, half_steps=26,
+        )
+
         # Smooth dorsal glass astrodome + turned aluminum collar
         ad_f = G.FrameAt(from_frontier(0.0, 3.04, 5.15), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))
         part.Cylinder('Airframe.AstrodomeCollar', 'polished', ad_f, 0.40, 0.09, Segments=32)
         dome = [(0.0, 0.07)] + [(max(0.0, 0.32 * math.cos(a)), 0.07 + 0.24 * math.sin(a)) for a in [i * math.pi * 0.5 / 10 for i in range(11)]]
         part.Revolve('Airframe.AstrodomeGlass', 'glass', ad_f, C.ccw_lathe(dome), Segments=32)
 
-        # Chin ADF/pitot mast + pitots + VHF + beacon
+        # Chin ADF/pitot mast + VHF + beacon
         part.Pipe('Airframe.ChinADF', 'polished',
                   [from_frontier(0.28, 0.58, 8.15), from_frontier(0.28, 0.02, 8.05), from_frontier(0.28, 0.02, 7.70)],
                   0.026, Segments=10)
-        for side in (-1, 1):
-            C.add_pitot(part, f'Airframe.Pitot{side:+d}', ev.pt_sa(0.90, 0.44, side), side, 0.88)
         for u in (0.76, 0.30):
             C.add_vhf_antenna(part, f'Airframe.VHF_{int(u * 100)}', ev.pt_sa(u, 1.0, 1), height=0.30, chord=0.26, mat='skinA')
         C.add_beacon(part, 'Airframe.BeaconTop', ev.pt_sa(0.70, 1.0, 1), radius=0.068)

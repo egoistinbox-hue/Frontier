@@ -28,6 +28,15 @@ import {
   type TrainOptions,
 } from './trainCommon';
 import { buildDieselLocomotive, buildPassengerCoach, buildSubwayEmu } from './trainLocomotives';
+import {
+  buildBulletTrain,
+  buildElectricLocomotive,
+  buildEmdF7,
+  buildPassengerDiesel,
+  buildSteamLocomotive,
+  buildSteamTender,
+  buildSwitcherLoco,
+} from './trainNewLocos';
 import { DEFAULT_DAMAGE, type TrainClass } from './types';
 
 const CONTAINER_COLORS: MaterialKey[] = ['train_cont_blue', 'train_cont_red', 'train_cont_teal', 'train_cont_ochre'];
@@ -800,11 +809,25 @@ export function buildCaboose(mats: MaterialLibrary, opts: TrainOptions = {}): Bu
   );
 }
 
-/** Factory dispatching any of the 8 procedural train classes by `TrainClass`. */
+/** Factory dispatching any of the 15 procedural train classes by `TrainClass`. */
 export function buildTrainByClass(cls: TrainClass, mats: MaterialLibrary, opts: TrainOptions = {}): BuiltTrainCar {
   switch (cls) {
     case 'diesel-loco':
       return buildDieselLocomotive(mats, opts);
+    case 'steam-loco':
+      return buildSteamLocomotive(mats, opts);
+    case 'steam-tender':
+      return buildSteamTender(mats, opts);
+    case 'bullet-train':
+      return buildBulletTrain(mats, opts);
+    case 'electric-loco':
+      return buildElectricLocomotive(mats, opts);
+    case 'emd-f7':
+      return buildEmdF7(mats, opts);
+    case 'passenger-diesel':
+      return buildPassengerDiesel(mats, opts);
+    case 'switcher-loco':
+      return buildSwitcherLoco(mats, opts);
     case 'subway-emu':
       return buildSubwayEmu(mats, opts);
     case 'passenger-coach':

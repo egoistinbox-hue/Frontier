@@ -16,6 +16,7 @@ import { buildDesertRocks, buildTerrainMesh } from './terrain';
 import { addOrganicLump, addShippingContainer, getTrainPalette } from './trainCommon';
 import { buildBoxcar, buildCaboose, buildFlatcar, buildHopperCar, buildTankCar } from './trainFreight';
 import { buildDieselLocomotive, buildPassengerCoach, buildSubwayEmu } from './trainLocomotives';
+import { buildBulletTrain, buildElectricLocomotive, buildSteamLocomotive, buildSteamTender } from './trainNewLocos';
 import {
   addBufferStop,
   addCatenaryPortal,
@@ -315,20 +316,18 @@ export function buildTrainCityScene(mats: MaterialLibrary, damage: DamageConfig 
   emuRear.group.position.set(viaX + 2.15, viaY, -23.6);
   root.add(emuRear.group);
 
-  // Opposite-track abandoned commuter car sitting silently on the intact elevated westbound rail
-  const emuWest = buildSubwayEmu(mats, {
+  // Opposite-track abandoned high-speed Shinkansen N700S lead car halted on the intact westbound viaduct
+  const emuWest = buildBulletTrain(mats, {
     variant: 'city',
     condition: 'abandoned',
     damage,
     carIndex: 3,
-    liveryIndex: 1,
-    doorOpen: 0.5,
+    liveryIndex: 0,
   });
-  emuWest.group.position.set(viaX - 2.15, viaY, -40.0);
-  emuWest.group.rotation.y = Math.PI;
+  emuWest.group.position.set(viaX - 2.15, viaY, -28.0);
   root.add(emuWest.group);
 
-  // Street-level east freight spur: wide-open drive-through boxcar & abandoned weathered diesel locomotive!
+  // Street-level east freight spur: wide-open drive-through boxcar & abandoned Siemens Vectron electric locomotive!
   const cityBox = buildBoxcar(mats, {
     variant: 'city',
     condition: 'wrecked',
@@ -340,12 +339,12 @@ export function buildTrainCityScene(mats: MaterialLibrary, damage: DamageConfig 
   cityBox.group.position.set(7.8, 0.16, 17.5);
   root.add(cityBox.group);
 
-  const cityLoco = buildDieselLocomotive(mats, {
+  const cityLoco = buildElectricLocomotive(mats, {
     variant: 'city',
     condition: 'abandoned',
     damage,
     carIndex: 0,
-    liveryIndex: 1,
+    liveryIndex: 0,
   });
   cityLoco.group.position.set(7.8, 0.16, -24.5);
   root.add(cityLoco.group);
@@ -713,18 +712,29 @@ export function buildTrainForestScene(mats: MaterialLibrary, damage: DamageConfi
   root.add(b.build('Forest_BridgeTrackAndWoods', mats));
 
   // Hero 5-car overgrown abandoned train consist swallowed by moss, ferns & pine mist!
-  // 1. Dark forest-green Co-Co diesel locomotive parked/slightly canted on the mossy south bridge approach
-  const loco = buildDieselLocomotive(mats, {
+  // 1. Moss-draped 4-8-4 steam locomotive + 14-wheel centipede tender halted on the south bridge approach!
+  const loco = buildSteamLocomotive(mats, {
     variant: 'forest',
     condition: 'abandoned',
     damage,
     carIndex: 0,
-    liveryIndex: 2,
+    liveryIndex: 0,
     lightsOn: false,
   });
-  loco.group.position.set(0.15, railY, 20.5);
-  loco.group.rotation.set(0.01, -0.05, 0.05, 'YXZ');
+  loco.group.position.set(0.10, railY, 31.6);
+  loco.group.rotation.set(0.01, -0.04, 0.03, 'YXZ');
   root.add(loco.group);
+
+  const tender = buildSteamTender(mats, {
+    variant: 'forest',
+    condition: 'abandoned',
+    damage,
+    carIndex: 1,
+    liveryIndex: 0,
+  });
+  tender.group.position.set(0.04, railY, 15.4);
+  tender.group.rotation.set(0, -0.02, 0.01, 'YXZ');
+  root.add(tender.group);
 
   // 2. Fluted silver/green passenger coach resting right inside the moss-draped steel truss bridge!
   const coach = buildPassengerCoach(mats, {
@@ -799,7 +809,7 @@ export function buildTrainForestScene(mats: MaterialLibrary, damage: DamageConfi
 
   const race = makeTrainRaceTrack('train_forest_scene', root, fxGroup, animated, [box.group], heightFn, false);
   const cameras: CameraPreset[] = [
-    { id: 'hero', label: 'Truss Bridge Mist', position: [21.5, 9.8, 45.5], target: [-1.5, 5.2, 2.0], fov: 46 },
+    { id: 'hero', label: 'Truss Bridge Mist', position: [26.5, 10.6, 52.5], target: [-0.5, 5.4, 12.0], fov: 48 },
     { id: 'overview', label: 'Forest Valley Wide', position: [30, 28, 56], target: [-2, 4, -4], fov: 50 },
     { id: 'bridge', label: 'Creek & Truss', position: [-18.5, 4.8, 2.0], target: [0, 5.8, -5.5], fov: 48 },
     { id: 'boxcar', label: 'Overgrown Boxcar', position: [-2.0, 4.2, 31.0], target: [-9.2, 2.8, 17.5], fov: 46 },

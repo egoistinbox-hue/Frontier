@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import aero_cad as C
+import aero_nose as N
 from aero_cad import G, Air, TaggedPart, from_frontier, lerp
 
 STATIONS = [
@@ -37,21 +38,62 @@ def build(include_detached: bool = False) -> TaggedPart:
 
     ev = C.FuselageEval(STATIONS)
 
-    # 1. Intact fuselage loft (used in .solidarc CAD export; omitted in crashed Three.js cabin where hollow SDF hull runs)
+    # 1. Intact mid/aft fuselage barrel (up to u_join=0.808, exported into .solidarc;
+    #    Three.js runtime keeps the hollow SDF-damaged drive-through cabin up to u=0.808).
+    u_join = 0.808
+    u_radome = 0.926
     with part.group('Hull', crease=44.0):
-        us = [lerp(0.0, 0.926, i / 44) for i in range(45)]
-        ev.add_loft(part, 'Hull.Barrel', 'skinA', us, half_steps=20)
-        # Decorative pinstripe band & closed nose radome for intact .solidarc
-        us_rad = [lerp(0.926, 0.998, i / 10) for i in range(11)]
-        ev.add_loft(part, 'Hull.Radome', 'skinB', us_rad, half_steps=20)
+        us = [lerp(0.0, u_join, i / 36) for i in range(37)]
+        ev.add_loft(part, 'Hull.Barrel', 'skinA', us, half_steps=22)
         for side in (-1, 1):
-            ev.add_surface_patch(part, f'Hull.Stripe{side:+d}', 'stripe', 0.16, 0.82, 0.46, 0.52, nu=28, nv=6, thickness=0.022, side=side)
+            ev.add_surface_patch(part, f'Hull.Stripe{side:+d}', 'stripe', 0.16, u_join, 0.46, 0.53, nu=26, nv=6, thickness=0.018, side=side)
 
-    # 2. Forward & aft avionics, SATCOM, beacons, pitots, APU, nose gear + beveled bay doors
+    # 1b. Precision hollow SolidArc forward nose & 6-pane flat faceted cockpit (shared by .solidarc & runtime!)
+    with part.group('Nose', crease=46.0):
+        panes_737 = [
+            {'bl': (0.916, 0.990), 'br': (0.898, 0.778), 'tr': (0.875, 0.832), 'tl': (0.887, 0.990), 'wiper': True},
+            {'bl': (0.898, 0.778), 'br': (0.875, 0.635), 'tr': (0.858, 0.766), 'tl': (0.875, 0.832), 'broken_port': include_detached},
+            {'bl': (0.875, 0.635), 'br': (0.848, 0.692), 'tr': (0.844, 0.784), 'tl': (0.858, 0.766)},
+        ]
+        N.add_faceted_transport_nose(
+            part, 'Nose', ev,
+            u_join=u_join, u_radome=u_radome, panes=panes_737,
+            skin_mat='skinA', belly_mat='belly', belly_v=0.34,
+            bezel_mat='polished', thickness=0.105, center_gap=0.056,
+            stripe=(0.46, 0.53, 0.88, 'stripe'),
+            eyebrows=True, bezel_w=0.046, corner_r=0.048, depth=0.076,
+            cap_radome_bulkhead=False,
+            door={'u': 0.834, 'v': 0.54, 'w': 0.88, 'h': 1.82, 'sides': (-1, 1)},
+            interior_opts={
+                'x_rear': 12.15, 'x_front': 15.10, 'z_floor': 1.48, 'z_ceil': 3.56,
+                'half_w': 1.48, 'throttle_count': 2,
+            },
+            sensor_opts={
+                'pitot_uvs': [(0.908, 0.43), (0.898, 0.36)],
+                'aoa_uv': (0.885, 0.47),
+                'tat_uv': (0.872, 0.39),
+                'static_uv': (0.862, 0.46),
+                'scale': 1.05,
+                'well_x_range': (13.05, 14.62),
+                'well_w': 0.98,
+            },
+        )
+
+    # 1c. Smooth tangent-ogive intact radome (.solidarc + optional runtime intact mode)
+    with part.group('RadomeIntact', crease=58.0):
+        N.add_detailed_radome_intact(
+            part, 'Radome', ev, u_radome, 'skinB',
+            boot_mat='rubberSeal', belly_mat='belly', belly_v=0.34,
+            lightning_strips=6, latch_count=4, half_steps=28,
+        )
+
+    # 1d. Exposed gimbaled flat-plate weather-radar bay (runtime exposedRadome mode)
+    if include_detached:
+        with part.group('RadomeExposed', crease=36.0):
+            N.add_detailed_radome_exposed(part, 'RadarBay', ev, u_radome, half_steps=28)
+
+    # 2. Forward & aft avionics, SATCOM, beacons, APU, nose gear + beveled bay doors
     with part.group('ForeDetails', crease=42.0):
-        for side in (-1, 1):
-            for pi, (pu, pv) in enumerate(((0.905, 0.42), (0.896, 0.36))):
-                C.add_pitot(part, f'Fore.Pitot{side:+d}_{pi}', ev.pt_sa(pu, pv, side), side, 1.05)
         for u in (0.76, 0.62):
             C.add_vhf_antenna(part, f'Fore.VHF_{int(u * 100)}', ev.pt_sa(u, 1.0, 1), height=0.38, chord=0.34, mat='white')
         C.add_beacon(part, 'Fore.BeaconTop', ev.pt_sa(0.60, 1.0, 1), radius=0.085)

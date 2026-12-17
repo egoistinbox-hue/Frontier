@@ -2,17 +2,13 @@ import * as THREE from 'three';
 import {
   addCabinDoor,
   addLoftedFuselage,
-  addSculptedCockpit,
   addWindowRow,
-  cockpitHoleFromPanes,
   getAircraftPalette,
-  type CockpitPaneSpec,
   type FuselageStation,
 } from './aircraftCommon';
 import { createBreakableDeckGap, generateShipDamage } from './damage';
 import { MeshBatcher } from './geom';
 import type { MaterialLibrary } from './materials';
-import { clamp, lerp } from './rng';
 import { instantiateSolidArcGroup } from './solidArcLoader';
 import { DEFAULT_DAMAGE, type AircraftVariant, type DamageConfig } from './types';
 
@@ -79,52 +75,38 @@ export function buildWW2Transport(
     damage,
     { u: 0.44, v: 0.50, ru: 0.072, rv: 0.36, uJitter: 0.012 },
     2,
-    [0.20, 0.72],
+    [0.20, 0.66],
     [0.40, 0.82],
     0.72
   );
   const tun = zones[0];
   const tunZ = (tun.u - 0.5) * LEN;
-
-  const panes: CockpitPaneSpec[] = [
-    { bl: [0.890, 0.988], br: [0.872, 0.785], tr: [0.844, 0.835], tl: [0.856, 0.988], wiper: true },
-    { bl: [0.872, 0.785], br: [0.846, 0.660], tr: [0.830, 0.768], tl: [0.844, 0.835] },
-    { bl: [0.846, 0.660], br: [0.816, 0.682], tr: [0.812, 0.778], tl: [0.830, 0.768] },
-  ];
+  const noseJoinU = 0.790;
 
   const ev = addLoftedFuselage(b, stations, zones, pal, {
-    nu: 108,
-    nv: 42,
+    nu: 96,
+    nv: 52,
+    uMax: noseJoinU,
     thickness: 0.075,
     stripeV: null,
-    bellyV: (u) => lerp(0.32, 0.38, clamp((u - 0.7) * 3, 0, 1)),
+    bellyV: 0.34,
     cockpitHole: null,
-    radomeSeamU: 0.945,
+    radomeSeamU: null,
     panelRingCount: 0,
     ringCount: 30,
     stringerCount: 10,
-    stringerUMax: 0.84,
+    stringerUMax: noseJoinU - 0.005,
     floorV: 0.24,
     floorHoleU: [0.60, 0.66],
     panelVariation: false,
     severity: damage.severity,
     customMat: (u, v) => {
-      if (v > 0.36) {
-        // Stop cleanly behind radomeSeamU=0.945 with tapered crown width (no blocky overhang)
-        if (u > 0.896 && u < 0.944 && v > 0.78) return 'air_alu_dark';
+      if (v > 0.34) {
         if (u > 0.67 && u < 0.73) return 'air_ochre';
         if (u > 0.16 && u < 0.21) return 'air_prop_yellow';
       }
       return null;
     },
-  });
-
-  addSculptedCockpit(b, ev, panes, pal, {
-    depth: 0.20,
-    collarWidth: 0.066,
-    frameMat: 'air_alu_dull',
-    cornerFrac: 0.16,
-    maxU: 0.940,
   });
 
   addWindowRow(b, ev, zones, 0.28, 0.77, 0.58, 7, 0.46, 0.36, pal.glass, false, 47 + damage.seed, {

@@ -162,7 +162,7 @@ async function main(): Promise<void> {
     seed: Math.round(readNumFlag('--damage-seed', DEFAULT_DAMAGE.seed)),
     severity: Math.min(1, Math.max(0.25, readNumFlag('--severity', DEFAULT_DAMAGE.severity))),
   };
-  console.log(`Building Frontier v9 (SolidArc CAD + Procedural Trains) scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
+  console.log(`Building Frontier v10 (SolidArc CAD Noses + 15 Procedural Trains) scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
 
   const needPlanes = !skipGlb || dumpPlanes;
   const needShips = !skipGlb || dumpOnly;
@@ -220,6 +220,13 @@ async function main(): Promise<void> {
       ['train_desert', trainDesert],
       ['train_forest', trainForest],
       ['tr_diesel_clean', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'diesel-loco', trainVariant: 'clean', trainCondition: 'intact', damage })],
+      ['tr_steam_clean', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'steam-loco', trainVariant: 'clean', trainCondition: 'intact', damage })],
+      ['tr_tender_clean', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'steam-tender', trainVariant: 'clean', trainCondition: 'intact', damage })],
+      ['tr_bullet_clean', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'bullet-train', trainVariant: 'clean', trainCondition: 'intact', damage })],
+      ['tr_electric_clean', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'electric-loco', trainVariant: 'clean', trainCondition: 'intact', damage })],
+      ['tr_f7_clean', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'emd-f7', trainVariant: 'clean', trainCondition: 'intact', damage })],
+      ['tr_charger_clean', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'passenger-diesel', trainVariant: 'clean', trainCondition: 'intact', damage })],
+      ['tr_switcher_clean', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'switcher-loco', trainVariant: 'clean', trainCondition: 'intact', damage })],
       ['tr_diesel_desert', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'diesel-loco', trainVariant: 'desert', trainCondition: 'abandoned', damage })],
       ['tr_subway_city', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'subway-emu', trainVariant: 'city', trainCondition: 'abandoned', damage })],
       ['tr_coach_forest', buildAssetTurntableScene(mats, 'train', 'desert', { trainClass: 'passenger-coach', trainVariant: 'forest', trainCondition: 'abandoned', damage })],
@@ -323,6 +330,13 @@ async function main(): Promise<void> {
       ['train_desert_scene.glb', trainDesert.root],
       ['train_forest_scene.glb', trainForest.root],
       ['train_diesel_loco_desert.glb', buildTrainByClass('diesel-loco', mats, { variant: 'desert', condition: 'abandoned', damage }).group],
+      ['train_steam_loco_clean.glb', buildTrainByClass('steam-loco', mats, { variant: 'clean', condition: 'intact', damage }).group],
+      ['train_steam_tender_clean.glb', buildTrainByClass('steam-tender', mats, { variant: 'clean', condition: 'intact', damage }).group],
+      ['train_bullet_train_clean.glb', buildTrainByClass('bullet-train', mats, { variant: 'clean', condition: 'intact', damage }).group],
+      ['train_electric_loco_clean.glb', buildTrainByClass('electric-loco', mats, { variant: 'clean', condition: 'intact', damage }).group],
+      ['train_emd_f7_clean.glb', buildTrainByClass('emd-f7', mats, { variant: 'clean', condition: 'intact', damage }).group],
+      ['train_passenger_diesel_clean.glb', buildTrainByClass('passenger-diesel', mats, { variant: 'clean', condition: 'intact', damage }).group],
+      ['train_switcher_loco_clean.glb', buildTrainByClass('switcher-loco', mats, { variant: 'clean', condition: 'intact', damage }).group],
       ['train_subway_emu_city.glb', buildTrainByClass('subway-emu', mats, { variant: 'city', condition: 'abandoned', damage, racePortal: true }).group],
       ['train_passenger_coach_forest.glb', buildTrainByClass('passenger-coach', mats, { variant: 'forest', condition: 'abandoned', damage, racePortal: true }).group],
       ['train_boxcar_desert.glb', buildTrainByClass('boxcar', mats, { variant: 'desert', condition: 'wrecked', damage, racePortal: true, doorOpen: 1.0 }).group],

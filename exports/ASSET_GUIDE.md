@@ -2,7 +2,7 @@
 
 All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Military), and procedural modular trains (Locomotive, Subway EMU, Passenger Coach, Boxcar, Tank Car, Flatcar, Hopper, Caboose) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
 
-## Exported Files (39 GLBs · 136.57 MB)
+## Exported Files (46 GLBs · 153.43 MB)
 
 | File | Size | Triangles | Flat Materials |
 | :--- | ---: | ---: | ---: |
@@ -22,22 +22,29 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 | `old_longship_desert.glb` | 0.86 MB | 21,809 | 21 |
 | `old_junk_desert.glb` | 1.27 MB | 37,887 | 22 |
 | `old_trireme_desert.glb` | 0.77 MB | 20,588 | 19 |
-| `plane_desert_scene.glb` | 9.63 MB | 401,949 | 53 |
-| `plane_jungle_scene.glb` | 7.06 MB | 292,124 | 54 |
-| `plane_arctic_scene.glb` | 7.93 MB | 338,911 | 50 |
-| `plane_city_scene.glb` | 7.45 MB | 260,459 | 50 |
-| `aircraft_ww1_biplane_desert.glb` | 0.65 MB | 27,772 | 16 |
-| `aircraft_ww1_bomber_jungle.glb` | 0.81 MB | 34,538 | 19 |
-| `aircraft_ww2_fighter_desert.glb` | 0.80 MB | 35,416 | 17 |
-| `aircraft_ww2_c47_desert.glb` | 1.86 MB | 78,426 | 24 |
-| `aircraft_airliner_jet_desert.glb` | 2.79 MB | 104,727 | 26 |
-| `aircraft_turboprop_desert.glb` | 2.08 MB | 84,710 | 30 |
-| `aircraft_stealth_jet_city.glb` | 0.53 MB | 22,074 | 16 |
-| `aircraft_military_cargo_arctic.glb` | 2.96 MB | 126,885 | 25 |
-| `train_city_scene.glb` | 7.71 MB | 211,031 | 56 |
+| `plane_desert_scene.glb` | 12.39 MB | 510,861 | 56 |
+| `plane_jungle_scene.glb` | 8.92 MB | 364,243 | 58 |
+| `plane_arctic_scene.glb` | 10.46 MB | 441,022 | 55 |
+| `plane_city_scene.glb` | 9.15 MB | 325,128 | 55 |
+| `aircraft_ww1_biplane_desert.glb` | 0.80 MB | 34,032 | 16 |
+| `aircraft_ww1_bomber_jungle.glb` | 0.96 MB | 39,734 | 20 |
+| `aircraft_ww2_fighter_desert.glb` | 0.93 MB | 40,076 | 20 |
+| `aircraft_ww2_c47_desert.glb` | 2.65 MB | 112,246 | 27 |
+| `aircraft_airliner_jet_desert.glb` | 3.57 MB | 132,673 | 33 |
+| `aircraft_turboprop_desert.glb` | 2.88 MB | 116,300 | 34 |
+| `aircraft_stealth_jet_city.glb` | 0.64 MB | 26,710 | 19 |
+| `aircraft_military_cargo_arctic.glb` | 3.79 MB | 158,950 | 29 |
+| `train_city_scene.glb` | 7.12 MB | 192,056 | 60 |
 | `train_desert_scene.glb` | 5.46 MB | 226,761 | 41 |
-| `train_forest_scene.glb` | 5.55 MB | 214,155 | 45 |
+| `train_forest_scene.glb` | 6.10 MB | 236,299 | 49 |
 | `train_diesel_loco_desert.glb` | 1.04 MB | 42,620 | 19 |
+| `train_steam_loco_clean.glb` | 0.75 MB | 26,504 | 19 |
+| `train_steam_tender_clean.glb` | 0.79 MB | 36,548 | 15 |
+| `train_bullet_train_clean.glb` | 0.51 MB | 18,642 | 18 |
+| `train_electric_loco_clean.glb` | 0.60 MB | 24,364 | 19 |
+| `train_emd_f7_clean.glb` | 0.51 MB | 19,644 | 14 |
+| `train_passenger_diesel_clean.glb` | 0.54 MB | 23,436 | 16 |
+| `train_switcher_loco_clean.glb` | 0.60 MB | 23,136 | 16 |
 | `train_subway_emu_city.glb` | 0.71 MB | 20,144 | 25 |
 | `train_passenger_coach_forest.glb` | 0.58 MB | 18,464 | 28 |
 | `train_boxcar_desert.glb` | 0.60 MB | 22,244 | 20 |
@@ -65,7 +72,7 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 - **Godot 4**: Drop directly into `res://`. Native glTF 2.0 Y-up meter import with named flat `StandardMaterial3D` slots.
 - **Blender 4+**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Bake Material IDs directly from the distinct `M_*` flat PBR slots.
 
-## Flat PBR Material Slots (242)
+## Flat PBR Material Slots (260)
 
 | Material Name | Base Color (sRGB) | Roughness | Metalness | Category |
 | :--- | :---: | ---: | ---: | :--- |
@@ -311,3 +318,21 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 | `M_Forest_SoilLitter` | `#3e3528` | 0.94 | 0.00 | foliage |
 | `M_Train_MossPad` | `#4c6d2c` | 0.94 | 0.00 | foliage |
 | `M_Train_SnowCrust` | `#cfdbe6` | 0.84 | 0.02 | arctic |
+| `M_Air_CockpitGlassTint` | `#1b3d54` | 0.05 | 0.28 | aircraft |
+| `M_Air_AvionicsMfdCyan` | `#1b6d85` | 0.18 | 0.10 | aircraft |
+| `M_Air_AvionicsMfdAmber` | `#9e6c1e` | 0.22 | 0.10 | aircraft |
+| `M_Air_PilotSeatGrey` | `#454b52` | 0.88 | 0.02 | aircraft |
+| `M_Air_RadomeHoneycomb` | `#8f7d58` | 0.88 | 0.04 | aircraft |
+| `M_Train_SteamBoilerBlack` | `#282c32` | 0.48 | 0.34 | train |
+| `M_Train_SmokeboxGraphite` | `#5b6066` | 0.62 | 0.56 | train |
+| `M_Train_LocoBrass` | `#c49a3a` | 0.28 | 0.86 | train |
+| `M_Train_ShinkansenPearl` | `#e6e9ec` | 0.24 | 0.18 | train |
+| `M_Train_ShinkansenBlue` | `#18447a` | 0.28 | 0.22 | train |
+| `M_Train_WarbonnetRed` | `#a8231d` | 0.34 | 0.20 | train |
+| `M_Train_WarbonnetGold` | `#d49d24` | 0.36 | 0.24 | train |
+| `M_Train_SwitcherCream` | `#dfd1a4` | 0.56 | 0.08 | train |
+| `M_Train_VectronWhite` | `#dde1e4` | 0.36 | 0.14 | train |
+| `M_Train_VectronBlue` | `#164b75` | 0.38 | 0.20 | train |
+| `M_Train_ChargerMidnight` | `#172d4a` | 0.30 | 0.24 | train |
+| `M_Train_ChargerScarlet` | `#c42422` | 0.32 | 0.18 | train |
+| `M_Train_WhiteTrim` | `#e2e4e6` | 0.50 | 0.08 | train |

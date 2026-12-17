@@ -52,6 +52,11 @@ FRONTIER_FINISHES = {
     'interior':    {'Matcap': 'GunmetalAnodized',  'BaseColour': (0.23, 0.25, 0.27), 'Metallic': 0.42, 'Roughness': 0.78},
     'glass':       {'Matcap': 'GlossBlackPlastic', 'BaseColour': (0.04, 0.08, 0.11), 'Metallic': 0.22, 'Roughness': 0.22},
     'glass_gold':  {'Matcap': 'TurnedBrass',       'BaseColour': (0.43, 0.35, 0.16), 'Metallic': 0.62, 'Roughness': 0.16},
+    'cockpitTint': {'Matcap': 'SteelBlue',         'BaseColour': (0.11, 0.24, 0.33), 'Metallic': 0.28, 'Roughness': 0.05},
+    'mfdCyan':     {'Matcap': 'BluePaint',         'BaseColour': (0.11, 0.43, 0.52), 'Metallic': 0.10, 'Roughness': 0.18},
+    'mfdAmber':    {'Matcap': 'TurnedBrass',       'BaseColour': (0.62, 0.42, 0.12), 'Metallic': 0.10, 'Roughness': 0.22},
+    'seatGrey':    {'Matcap': 'VelvetSuede',       'BaseColour': (0.27, 0.29, 0.32), 'Metallic': 0.02, 'Roughness': 0.88},
+    'radomeCore':  {'Matcap': 'CadClay',           'BaseColour': (0.56, 0.49, 0.35), 'Metallic': 0.04, 'Roughness': 0.88},
     'dash':        {'Matcap': 'GlossBlackPlastic', 'BaseColour': (0.09, 0.10, 0.11), 'Metallic': 0.14, 'Roughness': 0.90},
     'prop':        {'Matcap': 'GlossBlackPlastic', 'BaseColour': (0.13, 0.14, 0.15), 'Metallic': 0.34, 'Roughness': 0.46},
     'propTip':     {'Matcap': 'SatinPlastic',      'BaseColour': (0.85, 0.69, 0.15), 'Metallic': 0.12, 'Roughness': 0.48},
@@ -1487,46 +1492,45 @@ def add_radial_engine(
     x_aft = fx - length
     frame = G.FrameAt((x_aft, fy, fz), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
 
-    # 1. Rear nacelle barrel behind cowl ring (tapers neatly into wing/firewall)
+    # 1. Rear nacelle barrel behind cowl ring (smooth Hermite profile tapering neatly into wing/firewall)
     cowl_len = min(length * 0.42, radius * 1.35)
     body_len = length - cowl_len
     if body_len > 0.12:
-        b_prof = [
-            (radius * 0.22, 0.0),
-            (radius * 0.78, body_len * 0.32),
-            (radius * 0.99, body_len * 0.72),
-            (radius * 1.01, body_len + 0.04),
-        ]
-        part.Revolve(f'{caption}.Nacelle', cowl_mat, frame, ccw_lathe([(0.0, 0.0)] + b_prof + [(0.0, body_len + 0.04)]), Segments=segs)
+        k_t = [0.0, 0.22, 0.48, 0.74, 1.0]
+        k_r = [radius * 0.18, radius * 0.68, radius * 0.93, radius * 1.005, radius * 1.01]
+        m_r = _monotone_tangents(k_t, k_r)
+        b_prof = [(_eval_hermite(k_t, k_r, m_r, i / 14.0), (body_len + 0.04) * (i / 14.0)) for i in range(15)]
+        with part.group(part.current_group, 62.0):
+            part.Revolve(f'{caption}.Nacelle', cowl_mat, frame, ccw_lathe([(0.0, 0.0)] + b_prof + [(0.0, body_len + 0.04)]), Segments=max(segs, 52))
 
-    # 2. Thick curved airfoil-section hollow NACA cowl ring (smooth outer & inner lip!)
+    # 2. Thick curved airfoil-section hollow NACA cowl ring (smooth multi-point rounded lip!)
     cf = G.FrameAt((fx - cowl_len, fy, fz), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
     r_in = radius * 0.72
-    cowl_prof = [
-        (r_in, 0.08),
-        (r_in, cowl_len * 0.80),
-        (r_in * 1.05, cowl_len * 0.94),
-        (radius * 0.86, cowl_len * 1.01),
-        (radius * 0.96, cowl_len * 0.98),
-        (radius * 1.02, cowl_len * 0.82),
-        (radius * 1.03, cowl_len * 0.35),
-        (radius * 1.00, 0.0),
-        (radius * 0.88, 0.0),
-        (radius * 0.84, 0.08),
-    ]
-    part.Revolve(f'{caption}.Cowl', cowl_mat, cf, ccw_lathe(cowl_prof), Segments=segs)
+    r_mid = 0.5 * (r_in + radius * 1.02)
+    lip_rx = 0.5 * (radius * 1.02 - r_in)
+    lip_z0 = cowl_len * 0.80
+    lip_rz = cowl_len * 0.21
+    cowl_prof = [(r_in, 0.06), (r_in, lip_z0)]
+    for i in range(1, 13):
+        a = math.pi * (1.0 - i / 12.0)  # inner -> nose -> outer
+        cowl_prof.append((r_mid + lip_rx * math.cos(a), lip_z0 + lip_rz * math.sin(a)))
+    for i in range(1, 7):
+        t = i / 6.0
+        rr = lerp(radius * 1.025, radius * 1.00, t * t) + 0.012 * radius * math.sin(t * math.pi)
+        cowl_prof.append((rr, lerp(lip_z0, 0.0, t)))
+    cowl_prof.extend([(radius * 0.88, 0.0), (radius * 0.84, 0.06)])
+    with part.group(part.current_group, 62.0):
+        part.Revolve(f'{caption}.Cowl', cowl_mat, cf, ccw_lathe(cowl_prof), Segments=max(segs, 52))
     # Contrasting collector/lip ring around front nose of cowl
     if lip_mat != cowl_mat:
-        lip_prof = [
-            (r_in * 1.03, cowl_len * 0.90),
-            (r_in * 1.06, cowl_len * 0.95),
-            (radius * 0.86, cowl_len * 1.018),
-            (radius * 0.97, cowl_len * 0.985),
-            (radius * 1.026, cowl_len * 0.84),
-            (radius * 0.99, cowl_len * 0.84),
-            (r_in * 1.08, cowl_len * 0.90),
-        ]
-        part.Revolve(f'{caption}.Lip', lip_mat, cf, ccw_lathe(lip_prof), Segments=segs)
+        lip_outer = []
+        lip_inner = []
+        for i in range(11):
+            a = math.pi * (0.94 - 0.88 * (i / 10.0))
+            lip_outer.append((r_mid + (lip_rx + 0.008 * radius) * math.cos(a), lip_z0 + (lip_rz + 0.008 * radius) * math.sin(a)))
+            lip_inner.append((r_mid + (lip_rx - 0.018 * radius) * math.cos(a), lip_z0 + (lip_rz - 0.018 * radius) * math.sin(a)))
+        with part.group(part.current_group, 62.0):
+            part.Revolve(f'{caption}.Lip', lip_mat, cf, ccw_lathe(lip_outer + list(reversed(lip_inner))), Segments=max(segs, 52))
 
     # 3. Dark firewall backing + sculpted crankcase nose + toroidal ignition manifold ring
     fw_f = G.FrameAt((fx - cowl_len * 0.76, fy, fz), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))

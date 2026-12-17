@@ -3,13 +3,9 @@ import {
   addCabinDoor,
   addCabinSeats,
   addDanglingCable,
-  addExposedRadome,
   addLoftedFuselage,
-  addSculptedCockpit,
   addWindowRow,
-  cockpitHoleFromPanes,
   getAircraftPalette,
-  type CockpitPaneSpec,
   type FuselageStation,
 } from './aircraftCommon';
 import { createBreakableDeckGap, generateShipDamage } from './damage';
@@ -94,60 +90,39 @@ export function buildAirlinerJet(
     [0.40, 0.80],
     0.72
   );
-  // Signature narrow vertical ring-frame gash behind the cockpit door
-  zones.push({ u: 0.785, v: 0.62, ru: 0.032, rv: 0.28, side: 0, seed: 737, jag: 0.24, isTunnel: false });
+  // Signature narrow vertical ring-frame gash behind the cockpit door (kept cleanly aft of SolidArc Nose join u=0.808)
+  zones.push({ u: 0.768, v: 0.62, ru: 0.024, rv: 0.26, side: 0, seed: 737, jag: 0.22, isTunnel: false });
   const tun = zones[0];
   const tunZ = (tun.u - 0.5) * LEN;
   const splitU = 0.54;
-  const noseUMax = exposedRadome ? 0.926 : 1.0;
-
-  const cockpitPanes: CockpitPaneSpec[] = [
-    { bl: [0.918, 0.990], br: [0.900, 0.785], tr: [0.876, 0.835], tl: [0.888, 0.990], wiper: true, brokenPort: exposedRadome && !split },
-    { bl: [0.900, 0.785], br: [0.876, 0.635], tr: [0.858, 0.765], tl: [0.876, 0.835] },
-    { bl: [0.876, 0.635], br: [0.848, 0.688], tr: [0.844, 0.782], tl: [0.858, 0.765] },
-  ];
+  const noseJoinU = 0.808;
 
   const fb = new MeshBatcher();
   const evFore = addLoftedFuselage(fb, stations, zones, pal, {
-    nu: 108,
-    nv: 42,
+    nu: 96,
+    nv: 46,
     uMin: split ? splitU : 0.0,
-    uMax: noseUMax,
+    uMax: noseJoinU,
     thickness: 0.105,
     stripeV: [0.46, 0.53],
-    stripeU: [0.10, 0.88],
+    stripeU: [0.10, noseJoinU],
     bellyV: 0.34,
     cockpitHole: null,
-    radomeSeamU: exposedRadome ? null : 0.926,
+    radomeSeamU: null,
     panelRingCount: 0,
     panelVariation: false,
     ringCount: 38,
     stringerCount: 12,
-    stringerUMax: 0.85,
+    stringerUMax: noseJoinU - 0.005,
     floorV: 0.30,
     floorHoleU: [0.71, 0.76],
     overheadBins: true,
     severity: damage.severity,
-    capNose: exposedRadome,
+    capNose: false,
     fractureAtUMin: split,
   });
 
-  addSculptedCockpit(fb, evFore, cockpitPanes, pal, {
-    depth: 0.22,
-    collarWidth: 0.072,
-    frameMat: pal.dull,
-    eyebrows: true,
-    cornerFrac: 0.17,
-    maxU: exposedRadome ? 0.923 : 0.930,
-  });
-
-  if (exposedRadome) {
-    const radSt = evFore.sampleStation(0.926);
-    addExposedRadome(fb, v3(0, radSt.cy, radSt.z - 0.02), radSt.rx * 0.995, radSt.ryBot * 0.99, 2.32, pal.rib, pal.dull, pal.skinA, radSt.ryTop * 0.99);
-  }
-
   for (const side of [-1, 1] as const) {
-    addCabinDoor(fb, evFore, zones, 0.834, 0.54, side, 0.88, 1.82, pal, { doorStyle: 'plug', cornerRatio: 0.48 });
     if (!split) {
       addCabinDoor(fb, evFore, zones, 0.495, 0.59, side, 0.56, 1.08, pal, { doorStyle: 'overwing', cornerRatio: 0.46 });
       addCabinDoor(fb, evFore, zones, 0.468, 0.59, side, 0.56, 1.08, pal, { doorStyle: 'overwing', cornerRatio: 0.46 });
@@ -185,8 +160,8 @@ export function buildAirlinerJet(
     addCabinSeats(ab, evAft, zones, 0.27, splitU - 0.07, 0.30, 9, 'air_seat_blue', pal.dull, 3);
   }
 
-  // Attach SolidArc CAD exterior sub-assemblies onto fore/aft or detached crash groups
-  const foreNodes: string[] = ['ForeDetails'];
+  // Attach SolidArc CAD exterior & precision hollow nose/cockpit/radar sub-assemblies onto fore/aft groups
+  const foreNodes: string[] = ['Nose', exposedRadome ? 'RadomeExposed' : 'RadomeIntact', 'ForeDetails'];
   const aftNodes: string[] = ['AftDetails', 'Karman', 'WingPort', 'Tail'];
   if (!detachStarboardWing) aftNodes.push('WingStbd', 'EngStbd');
   if (!detachPortEngine) aftNodes.push('EngPort');
@@ -294,54 +269,39 @@ export function buildTurboprop(
     damage,
     { u: 0.37, v: 0.50, ru: 0.068, rv: 0.36, uJitter: 0.012 },
     2,
-    [0.20, 0.74],
+    [0.20, 0.68],
     [0.40, 0.84],
     0.72
   );
   const tun = zones[0];
   const tunZ = (tun.u - 0.5) * LEN;
-
-  const tpPanes: CockpitPaneSpec[] = [
-    { bl: [0.924, 0.988], br: [0.905, 0.768], tr: [0.878, 0.824], tl: [0.890, 0.988], wiper: true },
-    { bl: [0.905, 0.768], br: [0.876, 0.625], tr: [0.858, 0.762], tl: [0.878, 0.824], brokenStbd: true },
-    { bl: [0.876, 0.625], br: [0.848, 0.665], tr: [0.844, 0.774], tl: [0.858, 0.762] },
-  ];
+  const noseJoinU = 0.782;
 
   const ev = addLoftedFuselage(b, stations, zones, pal, {
-    nu: 100,
-    nv: 40,
+    nu: 92,
+    nv: 46,
+    uMax: noseJoinU,
     thickness: 0.085,
     stripeV: [0.46, 0.51],
-    stripeU: [0.12, 0.88],
+    stripeU: [0.12, noseJoinU],
     bellyV: 0.28,
     cockpitHole: null,
-    radomeSeamU: 0.935,
+    radomeSeamU: null,
     panelRingCount: 0,
     panelVariation: false,
     ringCount: 30,
     stringerCount: 10,
-    stringerUMax: 0.84,
+    stringerUMax: noseJoinU - 0.005,
     floorV: 0.28,
     floorHoleU: [0.62, 0.68],
     overheadBins: true,
     severity: damage.severity,
-    radomeMat: pal.skinB,
   });
 
-  addSculptedCockpit(b, ev, tpPanes, pal, {
-    depth: 0.20,
-    collarWidth: 0.066,
-    frameMat: pal.dull,
-    eyebrows: true,
-    cornerFrac: 0.18,
-    maxU: 0.931,
-  });
-
+  // Aft boarding doors (forward nose, 6-pane cockpit, plug doors & nose-gear bay are SolidArc CAD)
   for (const side of [-1, 1] as const) {
-    addCabinDoor(b, ev, zones, 0.81, 0.52, side, 0.78, 1.62, pal, { doorStyle: 'plug', cornerRatio: 0.48 });
     addCabinDoor(b, ev, zones, 0.25, 0.54, side, 0.76, 1.58, pal, { doorStyle: 'plug', cornerRatio: 0.48 });
   }
-  b.addBox('interior_void', 0.68, 0.38, 1.15, 0, 0.34, 9.8);
   addDanglingCable(b, v3(0.1, 0.32, 10.1), v3(-0.22, -0.18, 9.6), 0.22, 0.022);
   addWindowRow(b, ev, zones, 0.275, 0.775, 0.58, 16, 0.28, 0.38, pal.glass, true, 55 + damage.seed);
   addCabinSeats(b, ev, zones, 0.29, 0.75, 0.28, 12, 'air_seat_blue', pal.dull, 2);

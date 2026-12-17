@@ -107,11 +107,18 @@ const TRAIN_SCENES: Array<{ id: SceneId; label: string; kind: 'city' | 'desert' 
   { id: 'train-city', label: 'Metro City', kind: 'city' },
   { id: 'train-desert', label: 'Desert Line', kind: 'desert' },
   { id: 'train-forest', label: 'Forest Line', kind: 'forest' },
-  { id: 'train-asset', label: 'Trains (8)', kind: 'trains' },
+  { id: 'train-asset', label: 'Trains (15)', kind: 'trains' },
 ];
 
 const TRAIN_CLASSES: Array<{ id: TrainClass; label: string }> = [
-  { id: 'diesel-loco', label: 'Diesel Loco' },
+  { id: 'diesel-loco', label: 'ES44 Diesel' },
+  { id: 'steam-loco', label: '4-8-4 Steam' },
+  { id: 'steam-tender', label: 'Tender' },
+  { id: 'bullet-train', label: 'Bullet N700S' },
+  { id: 'electric-loco', label: 'Vectron Elec' },
+  { id: 'emd-f7', label: 'EMD F7A' },
+  { id: 'passenger-diesel', label: 'Charger ALC' },
+  { id: 'switcher-loco', label: 'SW1500' },
   { id: 'subway-emu', label: 'Subway EMU' },
   { id: 'passenger-coach', label: 'Coach' },
   { id: 'boxcar', label: 'Boxcar' },

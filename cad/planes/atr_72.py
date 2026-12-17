@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import aero_cad as C
+import aero_nose as N
 from aero_cad import G, TaggedPart, from_frontier, lerp
 
 STATIONS = [
@@ -33,20 +34,52 @@ def build(include_detached: bool = False) -> TaggedPart:
 
     ev = C.FuselageEval(STATIONS)
 
+    u_join = 0.782
+    u_radome = 0.935
     with part.group('Hull', crease=44.0):
-        ev.add_loft(part, 'Hull.Barrel', 'skinA', [lerp(0.0, 0.935, i / 40) for i in range(41)], half_steps=20)
-        ev.add_loft(part, 'Hull.Radome', 'skinB', [lerp(0.935, 0.998, i / 10) for i in range(11)], half_steps=20)
+        ev.add_loft(part, 'Hull.Barrel', 'skinA', [lerp(0.0, u_join, i / 32) for i in range(33)], half_steps=22)
         for side in (-1, 1):
-            ev.add_surface_patch(part, f'Hull.Stripe{side:+d}', 'stripe', 0.16, 0.82, 0.46, 0.51, nu=24, nv=6, thickness=0.018, side=side)
+            ev.add_surface_patch(part, f'Hull.Stripe{side:+d}', 'stripe', 0.16, u_join, 0.46, 0.51, nu=22, nv=6, thickness=0.016, side=side)
 
     with part.group('Airframe', crease=44.0):
+        # Precision hollow SolidArc forward nose, 6-pane recessed cockpit, eyebrows, interior, plug doors & smooth radome
+        panes_atr = [
+            {'bl': (0.922, 0.988), 'br': (0.904, 0.768), 'tr': (0.878, 0.824), 'tl': (0.890, 0.988), 'wiper': True},
+            {'bl': (0.904, 0.768), 'br': (0.876, 0.625), 'tr': (0.858, 0.762), 'tl': (0.878, 0.824), 'broken_stbd': include_detached},
+            {'bl': (0.876, 0.625), 'br': (0.848, 0.668), 'tr': (0.844, 0.774), 'tl': (0.858, 0.762)},
+        ]
+        N.add_faceted_transport_nose(
+            part, 'Nose', ev,
+            u_join=u_join, u_radome=u_radome, panes=panes_atr,
+            skin_mat='skinA', belly_mat='belly', belly_v=0.28,
+            bezel_mat='polished', thickness=0.085, center_gap=0.046,
+            stripe=(0.46, 0.51, 0.88, 'stripe'),
+            eyebrows=True, bezel_w=0.040, corner_r=0.042, depth=0.068,
+            door={'u': 0.810, 'v': 0.52, 'w': 0.78, 'h': 1.62, 'sides': (-1, 1)},
+            interior_opts={
+                'x_rear': 8.25, 'x_front': 10.75, 'z_floor': 0.96, 'z_ceil': 2.74,
+                'half_w': 1.18, 'throttle_count': 4,
+            },
+            sensor_opts={
+                'pitot_uvs': [(0.906, 0.44), (0.895, 0.37)],
+                'aoa_uv': (0.884, 0.47),
+                'tat_uv': (0.870, 0.39),
+                'scale': 0.88,
+                'well_x_range': (9.22, 10.42),
+                'well_w': 0.74,
+            },
+        )
+        N.add_detailed_radome_intact(
+            part, 'Radome', ev, u_radome, 'skinB',
+            boot_mat='rubberSeal', belly_mat='belly', belly_v=0.28,
+            lightning_strips=6, latch_count=4, half_steps=26,
+        )
+
         # Smooth dorsal wing-box saddle fairing (semi-axes!)
         C.add_teardrop_fairing(part, 'Airframe.DorsalFairing', 'skinA',
                                from_frontier(0.0, 3.06, 0.45), 6.2, 1.40, 0.42, segs=36, n_stations=16, power=2.25)
-        # Avionics, pitots, beacon, APU
+        # Avionics, beacon, APU
         for side in (-1, 1):
-            for pi, (pu, pv) in enumerate(((0.90, 0.44), (0.892, 0.37))):
-                C.add_pitot(part, f'Airframe.Pitot{side:+d}_{pi}', ev.pt_sa(pu, pv, side), side, 0.92)
             # Smooth lower main-gear cheek blister sponsons (tucked outside hull flank, clear of tunnel!)
             C.add_teardrop_fairing(part, f'Airframe.Sponson{side:+d}', 'skinB',
                                    from_frontier(side * 1.42, 0.68, 0.25), 4.6, 0.46, 0.48, segs=32, n_stations=14, power=2.35)

@@ -20,6 +20,13 @@ export type TrainVariant = 'city' | 'desert' | 'forest' | 'arctic' | 'clean';
 export type TrainCondition = 'intact' | 'abandoned' | 'wrecked';
 export type TrainClass =
   | 'diesel-loco'
+  | 'steam-loco'
+  | 'steam-tender'
+  | 'bullet-train'
+  | 'electric-loco'
+  | 'emd-f7'
+  | 'passenger-diesel'
+  | 'switcher-loco'
   | 'subway-emu'
   | 'passenger-coach'
   | 'boxcar'

@@ -92,6 +92,13 @@ export function buildAssetTurntableScene(
     });
     const LABELS: Record<TrainClass, [string, string, string]> = {
       'diesel-loco': ['Heavy Diesel Locomotive', '22.6m Co-Co Wide-Cab (ES44)', 'train_diesel_loco'],
+      'steam-loco': ['4-8-4 Steam Locomotive', '17.8m Northern (UP 844 FEF-3)', 'train_steam_loco'],
+      'steam-tender': ['Centipede Steam Tender', '14.8m 14-Wheel Oil/Coal Tender', 'train_steam_tender'],
+      'bullet-train': ['High-Speed Bullet Train', '25.0m Shinkansen N700S Lead', 'train_bullet_train'],
+      'electric-loco': ['Electric Locomotive', '19.0m Bo-Bo Multi-System (Vectron)', 'train_electric_loco'],
+      'emd-f7': ['Streamliner Diesel (F7A)', '15.6m Bulldog Nose (Warbonnet)', 'train_emd_f7'],
+      'passenger-diesel': ['Passenger Diesel (ALC-42)', '21.8m Bo-Bo Aero (Charger)', 'train_passenger_diesel'],
+      'switcher-loco': ['Yard Switcher (SW1500)', '13.6m End-Cab Switcher', 'train_switcher_loco'],
       'subway-emu': ['Urban Subway EMU', '20.2m Bo-Bo · 4-Door · Pantograph', 'train_subway_emu'],
       'passenger-coach': ['Intercity Passenger Coach', '24.4m Bo-Bo · Fluted Steel', 'train_passenger_coach'],
       boxcar: ['50-ft High-Cube Boxcar', '16.8m Bo-Bo · Hollow Drive-Through', 'train_boxcar'],
@@ -117,7 +124,7 @@ export function buildAssetTurntableScene(
     tb.pushTransform([0, railLift, 0], [0, yaw, 0]);
     addStraightTrackSegment(tb, -trackLen * 0.5, trackLen * 0.5, {
       variant: tv,
-      concreteTies: cls === 'subway-emu' || tv === 'city',
+      concreteTies: cls === 'subway-emu' || cls === 'bullet-train' || cls === 'electric-loco' || cls === 'passenger-diesel' || tv === 'city',
       thirdRail: cls === 'subway-emu',
       withBallast: true,
       overgrowth: tv === 'forest' && tc !== 'intact' ? 0.35 : 0,

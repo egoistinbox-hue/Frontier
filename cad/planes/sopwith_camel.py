@@ -38,33 +38,55 @@ def build(include_detached: bool = False) -> TaggedPart:
             ev.add_surface_patch(part, f'Hull.AluCowlTop{side:+d}', 'polished', 0.74, 0.855, 0.78, 1.0, nu=10, nv=8, thickness=0.022, side=side)
             C.add_fuselage_roundel(part, f'Roundel.Hull{side:+d}', ev, -0.78, 0.84, side, 0.25)
 
-        # Clerget 9B 9-cylinder rotary engine + spun aluminum cowling + laminated mahogany propeller
+        # Clerget 9B 9-cylinder rotary engine + spun aluminum cowling + brass retaining strap + mahogany prop
         with part.group('Body', crease=48.0):
             C.add_radial_engine(
                 part, 'Engine.Clerget', from_frontier(0.0, 0.84, 2.86),
-                0.52, 0.84, 9, 'polished', 'polished', cowl_flaps=False, scoops=False, segs=40,
+                0.52, 0.84, 9, 'polished', 'polished', cowl_flaps=False, scoops=False, segs=52,
             )
+            part.Cylinder('Engine.CowlStrap', 'brass',
+                          G.FrameAt(from_frontier(0.0, 0.84, 2.06), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+                          0.506, 0.048, Inner=0.494, Segments=52)
             C.add_cad_propeller(
                 part, 'Prop', from_frontier(0.0, 0.84, 2.94),
                 1.32, 2, 'mahogany', 'polished', 'copper',
                 style='ww1', spinner_r=0.15, chord_mul=0.188, yaw_offset=0.55,
             )
 
-        # Twin synchronized Vickers .303 machine guns atop forward hump
+        # Twin synchronized Vickers .303 machine guns with corrugated cooling-jacket rings,
+        # conical flash-hiders, breeches & central brass Aldis tubular optical gunsight!
         for side in (-1, 1):
             gx, gy, gz = 1.92, side * 0.135, 1.38
-            part.Pipe(f'Gun.Jacket{side:+d}', 'gunmetal', [(gx - 0.48, gy, gz), (gx + 0.48, gy, gz)], 0.052, Segments=14)
-            part.Pipe(f'Gun.Muzzle{side:+d}', 'polished', [(gx + 0.48, gy, gz), (gx + 0.58, gy, gz)], 0.032, Segments=12)
+            gf = G.FrameAt((gx - 0.48, gy, gz), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+            part.Cylinder(f'Gun.Jacket{side:+d}', 'gunmetal', gf, 0.050, 0.96, Segments=18)
+            for ri in range(6):
+                part.Cylinder(f'Gun.Flute{side:+d}_{ri}', 'dull', gf, 0.057, 0.14 + ri * 0.14,
+                              Start=0.10 + ri * 0.14, Inner=0.048, Segments=18)
+            part.Cylinder(f'Gun.Muzzle{side:+d}', 'polished', gf, 0.026, 1.08, Start=0.96, Inner=0.015, Segments=14)
+            part.Cylinder(f'Gun.Booster{side:+d}', 'brass', gf, 0.036, 1.02, Start=0.97, Inner=0.026, Segments=14)
+            part.Block(f'Gun.Breech{side:+d}', 'gunmetal',
+                       G.FrameAt((gx - 0.56, gy, gz - 0.01), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+                       0.12, 0.14, 0.18, Round=0.018)
+        # Brass Aldis telescopic gunsight tube mounted on twin stanchions between the Vickers guns
+        part.Pipe('Gun.AldisSight', 'brass', [(1.30, 0.0, 1.44), (2.18, 0.0, 1.44)], 0.020, Segments=12)
+        for sx_a in (1.52, 1.94):
+            part.Pipe(f'Gun.AldisPost{int(sx_a*100)}', 'brass', [(sx_a, 0.0, 1.32), (sx_a, 0.0, 1.44)], 0.008, Segments=8)
 
-        # Open cockpit: flat dark recess + plump horizontal padded leather torus coaming + Triplex windscreen
+        # Open cockpit: flat dark recess + plump horizontal padded leather torus coaming + framed Triplex windscreen
         cock_f = G.FrameAt(from_frontier(0.0, 1.24, 0.56), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))
         part.Cylinder('Cockpit.Well', 'void', cock_f, 0.34, 0.12, Segments=28)
         part.Revolve('Cockpit.Coaming', 'leather',
                      G.FrameAt(from_frontier(0.0, 1.33, 0.56), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),
                      C.ccw_lathe(Assembly.TorusProfile(0.34, 0.052, 0.0, 14)), Segments=32)
-        wf = G.FrameAt(from_frontier(0.0, 1.44, 0.86), G.Normalize((0.86, 0.0, 0.50)), (0.0, 1.0, 0.0))
-        part.Profile('Cockpit.Windscreen', 'glass', wf,
-                     G.EnsureCounterClockwise(Assembly.RoundedRectangle(0.30, 0.16, 0.04)), 0.012, ArcSegments=4)
+        # Leather-padded cockpit headrest bump fairing
+        C.add_teardrop_fairing(part, 'Cockpit.Headrest', 'leather',
+                               from_frontier(0.0, 1.35, 0.18), 0.36, 0.11, 0.09, segs=18, n_stations=10)
+        wf = G.FrameAt(from_frontier(0.0, 1.46, 0.88), G.Normalize((0.86, 0.0, 0.50)), (0.0, 1.0, 0.0))
+        part.Profile('Cockpit.WindFrame', 'brass', wf,
+                     G.EnsureCounterClockwise(Assembly.RoundedRectangle(0.34, 0.20, 0.04)), 0.022,
+                     Inner=G.EnsureCounterClockwise(Assembly.RoundedRectangle(0.28, 0.14, 0.025)), ArcSegments=4)
+        part.Profile('Cockpit.Windscreen', 'cockpitTint', wf,
+                     G.EnsureCounterClockwise(Assembly.RoundedRectangle(0.28, 0.14, 0.025)), 0.012, Start=0.004, ArcSegments=4)
 
         # Flat upper wing + 5° dihedral lower wing with cleaved ailerons
         for side in (-1, 1):
@@ -104,9 +126,13 @@ def build(include_detached: bool = False) -> TaggedPart:
                 in_y = side * (sx - 1.45)
                 part.Pipe(f'WireA.{side:+d}_{int(sx*100)}', 'gunmetal', [(1.54, ly, zu - 0.03), (1.18, in_y, 0.62)], 0.007, Segments=6)
                 part.Pipe(f'WireB.{side:+d}_{int(sx*100)}', 'gunmetal', [(1.18, ly, zl + 0.04), (1.54, in_y, 2.00)], 0.007, Segments=6)
-            # Cabane struts
-            part.Pipe(f'CabaneF.{side:+d}', 'mahogany', [from_frontier(side * 0.36, 1.24, 1.82), from_frontier(side * 0.46, 2.02, 1.86)], 0.022, Segments=8)
-            part.Pipe(f'CabaneA.{side:+d}', 'mahogany', [from_frontier(side * 0.36, 1.24, 1.06), from_frontier(side * 0.46, 2.02, 1.18)], 0.022, Segments=8)
+            # Cabane struts + steel socket ferrules + crossed forward cabane bracing wires
+            for ci, (p_b, p_t) in enumerate((
+                (from_frontier(side * 0.36, 1.24, 1.82), from_frontier(side * 0.46, 2.02, 1.86)),
+                (from_frontier(side * 0.36, 1.24, 1.06), from_frontier(side * 0.46, 2.02, 1.18)),
+            )):
+                part.Pipe(f'Cabane.{side:+d}_{ci}', 'mahogany', [p_b, p_t], 0.022, Segments=8)
+                part.Pipe(f'CabCuffHi.{side:+d}_{ci}', 'gunmetal', [p_t, (p_t[0], p_t[1], p_t[2] - 0.07)], 0.030, Segments=8)
 
         # Rounded Sopwith tailplane + cleaved elevators + vertical fin + cleaved rudder + ash tail skid
         for side in (-1, 1):

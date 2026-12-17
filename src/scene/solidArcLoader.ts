@@ -214,6 +214,11 @@ export function preloadSolidArcAircraft(baseUrl = './cad/'): Promise<void> {
 
 const FIXED_FINISH_MAP: Record<string, MaterialKey> = {
   glass_gold: 'air_canopy_gold',
+  cockpitTint: 'air_cockpit_tint',
+  mfdCyan: 'air_mfd_cyan',
+  mfdAmber: 'air_mfd_amber',
+  seatGrey: 'air_seat_grey',
+  radomeCore: 'air_radome_core',
   dash: 'air_cockpit_dash',
   mahogany: 'air_mahogany',
   leather: 'air_leather',

@@ -2,11 +2,8 @@ import * as THREE from 'three';
 import {
   addCabinDoor,
   addLoftedFuselage,
-  addSculptedCockpit,
   addWindowRow,
-  cockpitHoleFromPanes,
   getAircraftPalette,
-  type CockpitPaneSpec,
   type FuselageStation,
 } from './aircraftCommon';
 import { createBreakableDeckGap, generateShipDamage } from './damage';
@@ -78,7 +75,7 @@ export function buildMilitaryCargo(
     damage,
     { u: 0.40, v: 0.48, ru: 0.068, rv: 0.36, uJitter: 0.012 },
     2,
-    [0.24, 0.80],
+    [0.24, 0.68],
     [0.42, 0.84],
     0.72
   );
@@ -86,50 +83,29 @@ export function buildMilitaryCargo(
   zones.push({ u: 0.17, v: 0.14, ru: 0.078, rv: 0.26, side: 0, seed: 400, jag: 0.06, isTunnel: false });
   const tun = zones[0];
   const tunZ = (tun.u - 0.5) * LEN;
-
-  const panes: CockpitPaneSpec[] = [
-    { bl: [0.928, 0.990], br: [0.916, 0.818], tr: [0.888, 0.858], tl: [0.896, 0.990], wiper: true },
-    { bl: [0.916, 0.818], br: [0.898, 0.672], tr: [0.874, 0.772], tl: [0.888, 0.858], brokenStbd: true },
-    { bl: [0.898, 0.672], br: [0.874, 0.576], tr: [0.858, 0.706], tl: [0.874, 0.772] },
-    { bl: [0.874, 0.576], br: [0.848, 0.608], tr: [0.844, 0.716], tl: [0.858, 0.706] },
-  ];
+  const noseJoinU = 0.785;
 
   const ev = addLoftedFuselage(b, stations, zones, pal, {
-    nu: 108,
-    nv: 42,
+    nu: 96,
+    nv: 46,
+    uMax: noseJoinU,
     thickness: 0.115,
     stripeV: null,
     bellyV: 0.20,
     cockpitHole: null,
-    radomeSeamU: 0.942,
-    radomeMat: 'air_stealth_dark',
+    radomeSeamU: null,
     panelRingCount: 0,
     panelVariation: false,
     ringCount: 38,
     stringerCount: 12,
-    stringerUMax: 0.86,
+    stringerUMax: noseJoinU - 0.005,
     floorV: 0.20,
     floorHoleU: [0.60, 0.66],
     severity: damage.severity,
   });
 
-  addSculptedCockpit(b, ev, panes, pal, {
-    depth: 0.24,
-    collarWidth: 0.080,
-    frameMat: 'air_alu_dark',
-    eyebrows: false,
-    cornerFrac: 0.15,
-    maxU: 0.937,
-  });
-
-  // Lower tactical rounded-rect navigator chin observation windows + crew doors + portholes
-  addWindowRow(b, ev, zones, 0.935, 0.958, 0.36, 1, 0.62, 0.34, pal.glass, false, 0, {
-    shape: 'rounded-rect',
-    shades: false,
-    cornerRatio: 0.48,
-  });
+  // Aft paratroop doors & mid-cabin portholes (forward nose, 8-pane cockpit, chin windows & crew doors are SolidArc CAD)
   for (const side of [-1, 1] as const) {
-    addCabinDoor(b, ev, zones, 0.805, 0.42, side, 0.98, 2.05, pal, { doorStyle: 'plug', cornerRatio: 0.40 });
     addCabinDoor(b, ev, zones, 0.295, 0.44, side, 1.05, 2.15, pal, { doorStyle: 'plug', cornerRatio: 0.40 });
   }
   addWindowRow(b, ev, zones, 0.34, 0.76, 0.54, 7, 0.36, 0.36, pal.glass, true, 0, {

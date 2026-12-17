@@ -48,11 +48,12 @@ CATALOGUE = [
 
 def main() -> int:
     ap = argparse.ArgumentParser(description='Build Frontier aircraft via SolidArc CAD.')
-    ap.add_argument('--only', help='Build only one aircraft key (e.g. boeing_737)')
+    ap.add_argument('--only', nargs='*', help='Build only specific aircraft key(s) (e.g. boeing_737 atr_72)')
     ap.add_argument('--skip-solidarc', action='store_true', help='Skip writing .solidarc documents')
     args = ap.parse_args()
 
-    items = [item for item in CATALOGUE if not args.only or item[0] == args.only]
+    only_set = set(args.only) if args.only else None
+    items = [item for item in CATALOGUE if not only_set or item[0] in only_set]
     if not items:
         print(f'Unknown key {args.only!r}. Available: {[k for k, _ in CATALOGUE]}', file=sys.stderr)
         return 2

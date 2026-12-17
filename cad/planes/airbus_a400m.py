@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import aero_cad as C
+import aero_nose as N
 from aero_cad import G, Assembly, TaggedPart, from_frontier, lerp
 
 STATIONS = [
@@ -36,12 +38,58 @@ def build(include_detached: bool = False) -> TaggedPart:
 
     ev = C.FuselageEval(STATIONS)
 
+    u_join = 0.785
+    u_radome = 0.942
     with part.group('Hull', crease=44.0):
-        ev.add_loft(part, 'Hull.Barrel', 'skinA', [lerp(0.0, 0.942, i / 44) for i in range(45)], half_steps=20)
-        ev.add_loft(part, 'Hull.Radome', 'stealthDark', [lerp(0.942, 0.998, i / 10) for i in range(11)], half_steps=20)
+        ev.add_loft(part, 'Hull.Barrel', 'skinA', [lerp(0.0, u_join, i / 36) for i in range(37)], half_steps=22)
 
     with part.group('Airframe', crease=44.0):
-        # Smooth dorsal refueling probe fairing pod + boom + machined probe-and-drogue nozzle
+        # Precision hollow SolidArc forward nose, 8-pane tactical cockpit, lower chin navigator windows,
+        # full 3D sidestick flight deck, FLIR/EVS turret & matte-black smooth weather radome
+        panes_a400 = [
+            {'bl': (0.928, 0.990), 'br': (0.916, 0.818), 'tr': (0.888, 0.858), 'tl': (0.896, 0.990), 'wiper': True},
+            {'bl': (0.916, 0.818), 'br': (0.898, 0.672), 'tr': (0.874, 0.772), 'tl': (0.888, 0.858), 'broken_stbd': include_detached},
+            {'bl': (0.898, 0.672), 'br': (0.874, 0.576), 'tr': (0.858, 0.706), 'tl': (0.874, 0.772)},
+            {'bl': (0.874, 0.576), 'br': (0.848, 0.608), 'tr': (0.844, 0.716), 'tl': (0.858, 0.706)},
+        ]
+        N.add_faceted_transport_nose(
+            part, 'Nose', ev,
+            u_join=u_join, u_radome=u_radome, panes=panes_a400,
+            skin_mat='skinA', belly_mat='belly', belly_v=0.20,
+            bezel_mat='gunmetal', thickness=0.115, center_gap=0.068,
+            eyebrows=False, bezel_w=0.052, corner_r=0.052, depth=0.088,
+            chin_windows=(0.918, 0.34, 0.64, 0.34, 0.11),
+            door={'u': 0.805, 'v': 0.42, 'w': 0.98, 'h': 2.05, 'sides': (-1, 1)},
+            interior_opts={
+                'x_rear': 12.60, 'x_front': 16.60, 'z_floor': 1.95, 'z_ceil': 4.45,
+                'half_w': 1.92, 'throttle_count': 4, 'sidestick': True,
+            },
+            sensor_opts={
+                'pitot_uvs': [(0.908, 0.44), (0.898, 0.38)],
+                'aoa_uv': (0.886, 0.46),
+                'tat_uv': (0.872, 0.36),
+                'static_uv': (0.860, 0.45),
+                'scale': 1.15,
+                'well_x_range': (12.95, 14.85),
+                'well_w': 1.24,
+            },
+        )
+        N.add_detailed_radome_intact(
+            part, 'Radome', ev, u_radome, 'stealthDark',
+            boot_mat='rubberSeal', lightning_strips=8, latch_count=6, half_steps=28,
+        )
+        # Gimbaled twin-lens FLIR / EVS infrared sensor turret tucked beneath forward chin
+        flir_p = from_frontier(0.0, 0.44, 16.65)
+        flir_f = G.FrameAt(flir_p, (0.0, 0.0, -1.0), (1.0, 0.0, 0.0))
+        part.Cylinder('Airframe.FlirBase', 'gunmetal', flir_f, 0.24, 0.12, Segments=20)
+        ball = [(max(0.0, 0.20 * math.sin(a)), 0.08 + 0.20 * (1.0 - math.cos(a))) for a in [i * math.pi / 12 for i in range(13)]]
+        part.Revolve('Airframe.FlirBall', 'stealthDark', flir_f, C.ccw_lathe(ball), Segments=22)
+        for ls in (-1, 1):
+            lf = G.FrameAt(from_frontier(ls * 0.068, 0.16, 16.82), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+            part.Cylinder(f'Airframe.FlirLens{ls:+d}', 'polished', lf, 0.052, 0.045, Inner=0.036, Segments=16)
+            part.Cylinder(f'Airframe.FlirOpt{ls:+d}', 'glass', lf, 0.038, 0.032, Segments=16)
+
+        # Smooth dorsal refueling probe fairing pod + stepped boom + machined probe-and-drogue nozzle
         p_pr = ev.pt_sa(0.862, 0.955, 1)
         C.add_teardrop_fairing(part, 'Airframe.ProbePod', 'skinA',
                                (p_pr[0] + 0.15, p_pr[1] + 0.02, p_pr[2] + 0.05), 1.65, 0.16, 0.14, segs=24, n_stations=12)
@@ -49,9 +97,13 @@ def build(include_detached: bool = False) -> TaggedPart:
         p_b = from_frontier(0.56, 5.26, 17.80)
         p_c = from_frontier(0.60, 5.32, 19.25)
         part.Pipe('Airframe.ProbeBoom', 'gunmetal', [p_a, p_b, p_c], 0.064, Segments=14)
-        nf = G.FrameAt(from_frontier(0.60, 5.32, 19.24), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
-        noz_prof = [(0.0, 0.0), (0.085, 0.0), (0.125, 0.10), (0.105, 0.22), (0.055, 0.28), (0.0, 0.28)]
-        part.Revolve('Airframe.ProbeNozzle', 'polished', nf, C.ccw_lathe(noz_prof), Segments=20)
+        nf = G.FrameAt(from_frontier(0.60, 5.32, 19.22), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+        noz_prof = [(0.0, 0.0), (0.072, 0.0), (0.072, 0.05), (0.118, 0.09), (0.132, 0.14),
+                    (0.110, 0.21), (0.082, 0.24), (0.082, 0.29), (0.0, 0.29)]
+        part.Revolve('Airframe.ProbeNozzle', 'polished', nf, C.ccw_lathe(noz_prof), Segments=24)
+        tip_f = G.FrameAt(from_frontier(0.60, 5.32, 19.50), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+        tip_prof = [(0.0, 0.0), (0.076, 0.0), (0.068, 0.08), (0.036, 0.15), (0.0, 0.17)]
+        part.Revolve('Airframe.ProbeTip', 'stealthDark', tip_f, C.ccw_lathe(tip_prof), Segments=20)
 
         # Bulging dorsal wing-box blister fairing (semi-axes!)
         C.add_teardrop_fairing(part, 'Airframe.DorsalFairing', 'skinA',
@@ -71,8 +123,6 @@ def build(include_detached: bool = False) -> TaggedPart:
             gf = G.FrameAt(from_frontier(side * 3.46, 1.36, -2.80), (0.0, float(side), 0.0), (1.0, 0.0, 0.0))
             part.Profile(f'Airframe.APUGrille{side:+d}', 'scorch', gf,
                          G.EnsureCounterClockwise(Assembly.RoundedRectangle(0.72, 0.44, 0.08)), 0.03, ArcSegments=5)
-            for pi, (pu, pv) in enumerate(((0.908, 0.44), (0.900, 0.38))):
-                C.add_pitot(part, f'Airframe.Pitot{side:+d}_{pi}', ev.pt_sa(pu, pv, side), side, 1.15)
 
         for u in (0.76, 0.32):
             C.add_vhf_antenna(part, f'Airframe.VHF_{int(u * 100)}', ev.pt_sa(u, 1.0, 1), height=0.40, chord=0.36, mat='skinA')

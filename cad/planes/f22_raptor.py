@@ -39,21 +39,27 @@ def _add_caret_intake(part: TaggedPart, side: int):
     ]
     part.Loft(f'Intake.Duct{side:+d}', 'skinA', frame, secs, MatchVertices=False)
 
-    # Forward-overhanging bevelled 40° caret RAM inlet lip + recessed dark S-duct opening!
+    # Forward-swept multi-tier bevelled 40° caret RAM inlet lip + recessed dark S-duct opening!
     lf = G.FrameAt((3.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
-    outer_l = ring(0.70, 1.52, 0.64, 1.46, 0.36)
-    inner_l = ring(0.80, 1.40, 0.74, 1.36, 0.32)
-    part.Profile(f'Intake.Lip{side:+d}', 'ram', lf, outer_l, 0.34, Inner=inner_l)
-    part.Profile(f'Intake.Throat{side:+d}', 'void', lf, inner_l, 0.10)
-    # Sleek forward-swept upper & outer caret cowl overhang lip
+    outer_l = ring(0.68, 1.54, 0.63, 1.47, 0.38)
+    mid_l = ring(0.75, 1.46, 0.69, 1.41, 0.35)
+    inner_l = ring(0.82, 1.38, 0.75, 1.35, 0.31)
+    part.Profile(f'Intake.LipOut{side:+d}', 'ram', lf, outer_l, 0.38, Inner=mid_l)
+    part.Profile(f'Intake.LipCham{side:+d}', 'stealthDark', lf, mid_l, 0.28, Inner=inner_l)
+    part.Profile(f'Intake.Throat{side:+d}', 'void', lf, inner_l, 0.12)
+    # Recessed inner curved S-duct compressor baffle & horizontal sensor vane
+    part.Block(f'Intake.Baffle{side:+d}', 'interior',
+               G.FrameAt((3.06, side * 1.16, 1.05), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+               0.54, 0.06, 0.16, Round=0.015)
+    # Sleek tapered upper caret cowl overhang lip matching diamond chine plane
     ov_f = G.FrameAt((3.34, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
     ov_secs = [
         (G.EnsureCounterClockwise(G.PolygonLoop([
-            (side * 0.76, 1.38), (side * 1.88, 1.42), (side * 1.88, 1.48), (side * 0.76, 1.50),
+            (side * 0.72, 1.41), (side * 1.90, 1.42), (side * 1.90, 1.47), (side * 0.72, 1.48),
         ])), 0.0),
         (G.EnsureCounterClockwise(G.PolygonLoop([
-            (side * 0.90, 1.43), (side * 1.62, 1.44), (side * 1.62, 1.47), (side * 0.90, 1.47),
-        ])), 0.62),
+            (side * 0.96, 1.44), (side * 1.46, 1.44), (side * 1.46, 1.46), (side * 0.96, 1.46),
+        ])), 0.44),
     ]
     part.Loft(f'Intake.Overhang{side:+d}', 'ram', ov_f, ov_secs, MatchVertices=True)
     # Tucked boundary-layer diverter splitter vane strictly inside the flank gap
@@ -125,10 +131,34 @@ def build(include_detached: bool = False) -> TaggedPart:
     # 1. Crisp chined blended fuselage (32° crease preserves razor stealth chine while smoothing upper/lower curve!)
     with part.group('Body', crease=32.0):
         bands = [
-            (0.00, 0.82, 'skinA', 28),
-            (0.82, 0.998, 'ram', 10),
+            (0.00, 0.82, 'skinA', 30),
+            (0.82, 0.9985, 'ram', 22),
         ]
-        ev.add_segmented_hull(part, 'Hull', bands, half_steps=20, extra_vs=(0.45,), crease=32.0)
+        ev.add_segmented_hull(part, 'Hull', bands, half_steps=26, extra_vs=(0.45,), crease=32.0)
+
+        # Machined RAM radome bulkhead collar + 4 flush metallic lightning diverter strips along F-22 nose!
+        st_rad = ev.sample(0.82)
+        _, ro_rad = ev.ring_2d(0.82, half_steps=26, scale=1.012)
+        _, ri_rad = ev.ring_2d(0.82, half_steps=26, scale=0.985)
+        part.Profile('Hull.RadomeCollar', 'stealthDark',
+                     G.FrameAt((st_rad['z'] - 0.025, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+                     G.EnsureCounterClockwise(G.PolygonLoop(ro_rad)), 0.050,
+                     Inner=G.EnsureCounterClockwise(G.PolygonLoop(ri_rad)))
+        for li, (ls, lv) in enumerate(((1, 0.72), (-1, 0.72), (1, 0.24), (-1, 0.24))):
+            l_pts = []
+            for k in range(10):
+                lu = lerp(0.83, 0.982, k / 9.0)
+                lp = ev.pt_sa(lu, lv, ls)
+                ln = ev.normal_sa(lu, lv, ls)
+                st_l = ev.sample(lu)
+                if ln[1] * lp[1] + ln[2] * (lp[2] - st_l['cy']) < 0.0:
+                    ln = (-ln[0], -ln[1], -ln[2])
+                l_pts.append((lp[0] + ln[0] * 0.008, lp[1] + ln[1] * 0.008, lp[2] + ln[2] * 0.008))
+            part.Pipe(f'Hull.Lightning{li}', 'polished', l_pts, 0.008, Segments=6)
+        # Forward nose air-data pitot-static / AOA blades
+        for side in (-1, 1):
+            for pi, (pu, pv) in enumerate(((0.80, 0.56), (0.76, 0.36))):
+                C.add_pitot(part, f'Hull.Probe{side:+d}_{pi}', ev.pt_sa(pu, pv, side), side, 0.62)
 
         # Twin blended dorsal F119 engine nacelle fairings + flush dorsal AAR slipway hatch
         for side in (-1, 1):
@@ -144,6 +174,17 @@ def build(include_detached: bool = False) -> TaggedPart:
         part.Profile('Hull.RefuelHatch', 'ram', rf, G.EnsureCounterClockwise(Assembly.RoundedRectangle(1.18, 0.34, 0.06)), 0.014, ArcSegments=4)
         part.Profile('Hull.RefuelCore', 'stealthDark', G.FrameAt((ref_p[0], 0.0, ref_p[2] + 0.008), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),
                      G.EnsureCounterClockwise(Assembly.RoundedRectangle(1.02, 0.22, 0.04)), 0.006, ArcSegments=4)
+
+        # Scalloped metallic forward canopy bow fairing strictly flush on spine ahead of gold bubble canopy
+        bow_f = G.FrameAt((5.58, 0.0, 1.50), G.Normalize((0.36, 0.0, 0.93)), (0.0, 1.0, 0.0))
+        part.Block('Canopy.FwdFairing', 'ram', bow_f, 0.34, 0.44, 0.018, Start=-0.02, Round=0.05)
+        # Subtle cockpit tub backing, glareshield, HUD combiner & ACES-II headrest kept cleanly inside gold bubble
+        part.Block('Canopy.Glareshield', 'dash',
+                   G.FrameAt((4.86, 0.0, 1.54), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)), 0.48, 0.46, 0.14, Round=0.03)
+        part.Block('Canopy.HUD', 'mfdCyan',
+                   G.FrameAt((4.68, 0.0, 1.72), G.Normalize((-0.78, 0.0, 0.62)), (0.0, 1.0, 0.0)), 0.18, 0.16, 0.014, Round=0.02)
+        part.Block('Canopy.Headrest', 'gunmetal',
+                   G.FrameAt((3.52, 0.0, 1.82), G.Normalize((0.92, 0.0, 0.39)), (0.0, 1.0, 0.0)), 0.24, 0.28, 0.10, Round=0.03)
 
         # Frameless glossy gold-tinted blown teardrop canopy + flush dark sill collar
         can_x0, can_x1 = 2.02, 5.58

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import { buildDropshipC17 } from '../src/scene/aircraftC17';
 import { buildAirlinerJet, buildTurboprop } from '../src/scene/aircraftCommercial';
 import { buildFighterJet, buildMilitaryCargo } from '../src/scene/aircraftMilitary';
 import { buildBiplane, buildWW1Bomber } from '../src/scene/aircraftWW1';
@@ -69,7 +70,11 @@ function readNumFlag(name: string, fallback: number): number {
 const outDir = path.resolve(process.cwd(), 'exports');
 fs.mkdirSync(outDir, { recursive: true });
 
-async function writeGlb(obj: THREE.Object3D, fileName: string): Promise<{ bytes: number; tris: number; mats: number }> {
+async function writeGlb(
+  obj: THREE.Object3D,
+  fileName: string,
+  animations?: THREE.AnimationClip[]
+): Promise<{ bytes: number; tris: number; mats: number }> {
   obj.updateMatrixWorld(true);
   const exporter = new GLTFExporter();
   const ab = await new Promise<ArrayBuffer>((resolve, reject) => {
@@ -80,7 +85,12 @@ async function writeGlb(obj: THREE.Object3D, fileName: string): Promise<{ bytes:
         else reject(new Error('GLTFExporter did not return ArrayBuffer'));
       },
       (err) => reject(err),
-      { binary: true, onlyVisible: true }
+      {
+        binary: true,
+        onlyVisible: !(animations && animations.length > 0),
+        trs: Boolean(animations && animations.length > 0),
+        ...(animations && animations.length > 0 ? { animations } : {}),
+      }
     );
   });
   const fullPath = path.join(outDir, fileName);
@@ -203,6 +213,9 @@ async function main(): Promise<void> {
       ['air_turboprop', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'turboprop', aircraftVariant: 'desert', damage })],
       ['air_stealth', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'fighter-jet', aircraftVariant: 'city', damage })],
       ['air_cargo', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'military-cargo', aircraftVariant: 'arctic', damage })],
+      ['air_c17_closed', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'military-dropship', aircraftVariant: 'city', rampMode: 'closed', rampPose: 'closed', damage })],
+      ['air_c17_airdrop', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'military-dropship', aircraftVariant: 'city', rampMode: 'airdrop', rampPose: 'airdrop', damage })],
+      ['air_c17_ground', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'military-dropship', aircraftVariant: 'city', rampMode: 'ground', rampPose: 'ground', damage })],
     ];
     const camMap: Record<string, { cameras: BuiltScene['cameras']; mood: BuiltScene['moods'][0] }> = {};
     for (const [key, sc] of list) {
@@ -297,7 +310,9 @@ async function main(): Promise<void> {
     if (ooStern) { ooStern.position.set(0, 0, -1.2); ooStern.rotation.set(0.04, 0, -0.08); }
     if (ooBow) { ooBow.position.set(0.4, 0.25, 1.2); ooBow.rotation.set(-0.08, -0.06, -0.16); }
 
-    const jobs: Array<[string, THREE.Object3D]> = [
+    const c17 = buildDropshipC17(mats, 'city', { initialMode: 'closed', initialPose: 'closed' });
+
+    const jobs: Array<[string, THREE.Object3D, THREE.AnimationClip[]?]> = [
       ['desert_shipwreck_scene.glb', desert.root],
       ['ocean_shipwreck_scene.glb', ocean.root],
       ['modern_freighter_desert.glb', mdShip],
@@ -326,6 +341,7 @@ async function main(): Promise<void> {
       ['aircraft_turboprop_desert.glb', buildTurboprop(mats, 'desert', damage)],
       ['aircraft_stealth_jet_city.glb', buildFighterJet(mats, 'city', damage)],
       ['aircraft_military_cargo_arctic.glb', buildMilitaryCargo(mats, 'arctic', damage)],
+      ['aircraft_c17_dropship_city.glb', c17.group, c17.animations],
       ['train_city_scene.glb', trainCity.root],
       ['train_desert_scene.glb', trainDesert.root],
       ['train_forest_scene.glb', trainForest.root],
@@ -348,8 +364,8 @@ async function main(): Promise<void> {
 
     let totalBytes = 0;
     const rows: string[] = [];
-    for (const [name, obj] of jobs) {
-      const res = await writeGlb(obj, name);
+    for (const [name, obj, clips] of jobs) {
+      const res = await writeGlb(obj, name, clips);
       totalBytes += res.bytes;
       const mb = (res.bytes / (1024 * 1024)).toFixed(2);
       console.log(`  ${name.padEnd(32)} ${mb.padStart(6)} MB | ${String(res.tris).padStart(7)} tris | ${String(res.mats).padStart(2)} flat mats`);

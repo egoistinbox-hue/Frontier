@@ -19,6 +19,7 @@ import {
   type LightingMood,
   type ModernShipClass,
   type OldShipClass,
+  type RampMode,
   type SceneId,
   type SceneStats,
   type TrainClass,
@@ -67,6 +68,7 @@ export default function App() {
   const [modernClass, setModernClass] = useState<ModernShipClass>('freighter');
   const [aircraftClass, setAircraftClass] = useState<AircraftClass>('airliner-jet');
   const [aircraftVariant, setAircraftVariant] = useState<AircraftVariant>('desert');
+  const [rampMode, setRampMode] = useState<RampMode>('cycle');
   const [trainClass, setTrainClass] = useState<TrainClass>('diesel-loco');
   const [trainVariant, setTrainVariant] = useState<TrainVariant>('desert');
   const [trainCondition, setTrainCondition] = useState<TrainCondition>('abandoned');
@@ -240,6 +242,7 @@ export default function App() {
         modernClass={modernClass}
         aircraftClass={aircraftClass}
         aircraftVariant={aircraftVariant}
+        rampMode={rampMode}
         trainClass={trainClass}
         trainVariant={trainVariant}
         trainCondition={trainCondition}
@@ -263,6 +266,7 @@ export default function App() {
         modernClass={modernClass}
         aircraftClass={aircraftClass}
         aircraftVariant={aircraftVariant}
+        rampMode={rampMode}
         trainClass={trainClass}
         trainVariant={trainVariant}
         trainCondition={trainCondition}
@@ -286,6 +290,7 @@ export default function App() {
         onSelectModernClass={setModernClass}
         onSelectAircraftClass={setAircraftClass}
         onSelectAircraftVariant={setAircraftVariant}
+        onSelectRampMode={setRampMode}
         onSelectTrainClass={setTrainClass}
         onSelectTrainVariant={setTrainVariant}
         onSelectTrainCondition={setTrainCondition}

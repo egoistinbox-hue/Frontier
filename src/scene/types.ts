@@ -43,7 +43,14 @@ export type AircraftClass =
   | 'airliner-jet'
   | 'turboprop'
   | 'fighter-jet'
-  | 'military-cargo';
+  | 'military-cargo'
+  | 'military-dropship';
+export type RampMode = 'closed' | 'airdrop' | 'ground' | 'cycle';
+export interface RampController {
+  setMode: (mode: RampMode) => void;
+  getMode: () => RampMode;
+  getOpenAmount: () => number;
+}
 export type ShadingMode = 'flat-pbr' | 'faceted' | 'clay' | 'material-id';
 export type OldShipClass = 'galleon' | 'caravel' | 'brigantine' | 'longship' | 'junk' | 'trireme';
 export type ModernShipClass = 'freighter' | 'tanker' | 'corvette' | 'submarine' | 'icebreaker' | 'liner';
@@ -157,6 +164,9 @@ export interface BuiltScene {
   exportName: string;
   raceTrack?: RaceTrackData;
   raceController?: RaceController;
+  rampController?: RampController;
+  /** Optional keyframe AnimationClips embedded into exported binary glTF 2.0 (.glb). */
+  animations?: THREE.AnimationClip[];
 }
 
 export interface HullFootprint {

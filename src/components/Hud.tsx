@@ -35,6 +35,7 @@ import type {
   LightingMood,
   ModernShipClass,
   OldShipClass,
+  RampMode,
   SceneId,
   SceneStats,
   ShadingMode,
@@ -51,6 +52,7 @@ interface HudProps {
   modernClass: ModernShipClass;
   aircraftClass: AircraftClass;
   aircraftVariant: AircraftVariant;
+  rampMode: RampMode;
   trainClass: TrainClass;
   trainVariant: TrainVariant;
   trainCondition: TrainCondition;
@@ -77,6 +79,7 @@ interface HudProps {
   onSelectTrainClass: (c: TrainClass) => void;
   onSelectTrainVariant: (v: TrainVariant) => void;
   onSelectTrainCondition: (c: TrainCondition) => void;
+  onSelectRampMode: (m: RampMode) => void;
   onChangeDamage: (d: DamageConfig) => void;
   onRerollDamage: () => void;
   onToggleBreakGaps: () => void;
@@ -100,7 +103,7 @@ const PLANE_SCENES: Array<{ id: SceneId; label: string; kind: 'boneyard' | 'jung
   { id: 'plane-jungle', label: 'Jungle', kind: 'jungle' },
   { id: 'plane-arctic', label: 'Arctic', kind: 'arctic' },
   { id: 'plane-city', label: 'City', kind: 'city' },
-  { id: 'aircraft-asset', label: 'Aircraft (8)', kind: 'aircraft' },
+  { id: 'aircraft-asset', label: 'Aircraft (9)', kind: 'aircraft' },
 ];
 
 const TRAIN_SCENES: Array<{ id: SceneId; label: string; kind: 'city' | 'desert' | 'forest' | 'trains' }> = [
@@ -151,6 +154,14 @@ const AIRCRAFT_CLASSES: Array<{ id: AircraftClass; label: string }> = [
   { id: 'turboprop', label: 'Turboprop' },
   { id: 'fighter-jet', label: 'Stealth Jet' },
   { id: 'military-cargo', label: 'Cargo T-Tail' },
+  { id: 'military-dropship', label: 'C-17 Dropship' },
+];
+
+const RAMP_MODES: Array<{ id: RampMode; label: string }> = [
+  { id: 'closed', label: 'Ramp Closed' },
+  { id: 'airdrop', label: 'Airdrop (Flat)' },
+  { id: 'ground', label: 'Ground Load' },
+  { id: 'cycle', label: 'Auto Cycle' },
 ];
 
 const AIRCRAFT_VARIANTS: Array<{ id: AircraftVariant; label: string }> = [
@@ -197,6 +208,7 @@ export function Hud({
   modernClass,
   aircraftClass,
   aircraftVariant,
+  rampMode,
   trainClass,
   trainVariant,
   trainCondition,
@@ -220,6 +232,7 @@ export function Hud({
   onSelectModernClass,
   onSelectAircraftClass,
   onSelectAircraftVariant,
+  onSelectRampMode,
   onSelectTrainClass,
   onSelectTrainVariant,
   onSelectTrainCondition,
@@ -424,6 +437,22 @@ export function Hud({
                 </button>
               ))}
             </div>
+            {aircraftClass === 'military-dropship' && (
+              <div className="glass scene-switcher interactive" role="tablist" aria-label="Rear cargo ramp">
+                {RAMP_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={rampMode === m.id}
+                    className={`seg-btn ${rampMode === m.id ? 'active' : ''}`}
+                    onClick={() => onSelectRampMode(m.id)}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </>
         )}
 

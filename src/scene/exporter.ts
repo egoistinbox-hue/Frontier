@@ -19,7 +19,8 @@ function triggerDownload(blob: Blob, filename: string): void {
  */
 export async function exportObjectToGLB(
   object: THREE.Object3D,
-  filename: string
+  filename: string,
+  animations?: THREE.AnimationClip[]
 ): Promise<number> {
   const exporter = new GLTFExporter();
   const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
@@ -30,7 +31,12 @@ export async function exportObjectToGLB(
         else reject(new Error('Expected binary ArrayBuffer from GLTFExporter'));
       },
       (err) => reject(err),
-      { binary: true, onlyVisible: true, trs: false }
+      {
+        binary: true,
+        onlyVisible: !(animations && animations.length > 0),
+        trs: Boolean(animations && animations.length > 0),
+        ...(animations && animations.length > 0 ? { animations } : {}),
+      }
     );
   });
   const blob = new Blob([buffer], { type: 'model/gltf-binary' });

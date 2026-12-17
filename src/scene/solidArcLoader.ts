@@ -6,6 +6,7 @@ export const SOLIDARC_AIRCRAFT_KEYS = [
   'boeing_737',
   'atr_72',
   'airbus_a400m',
+  'boeing_c17',
   'f22_raptor',
   'douglas_c47',
   'p51d_mustang',

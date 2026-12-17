@@ -10,6 +10,9 @@ export interface FlatMaterialSpec {
   doubleSided?: boolean;
   /** Optional constant flat-PBR opacity (< 1 enables alpha blending for cockpit glass, still 0 textures). */
   opacity?: number;
+  /** Optional constant flat-PBR emissive color (still 0 textures; core glTF 2.0 emissiveFactor). */
+  emissive?: string;
+  emissiveIntensity?: number;
   category: 'steel' | 'wood' | 'metal' | 'fabric' | 'desert' | 'ocean' | 'coral' | 'aircraft' | 'train' | 'foliage' | 'arctic' | 'urban' | 'misc';
 }
 
@@ -952,6 +955,15 @@ export const MATERIAL_SPECS = {
   air_deice_black: { name: 'M_Air_DeIceBoot', color: '#232528', roughness: 0.74, metalness: 0.06, idColor: '#18181b', category: 'aircraft' },
   air_beacon_red: { name: 'M_Air_BeaconRed', color: '#cc241f', roughness: 0.18, metalness: 0.12, idColor: '#ef4444', category: 'aircraft' },
   air_light_lens: { name: 'M_Air_LandingLight', color: '#f2eee2', roughness: 0.14, metalness: 0.45, idColor: '#fef9c3', category: 'aircraft' },
+  air_bay_liner: { name: 'M_Air_CargoBayLiner', color: '#5c636b', roughness: 0.78, metalness: 0.24, idColor: '#64748b', category: 'aircraft' },
+  air_bay_floor: { name: 'M_Air_CargoBayFloor', color: '#383d42', roughness: 0.86, metalness: 0.34, idColor: '#334155', category: 'aircraft' },
+  air_roller_brass: { name: 'M_Air_CargoRollerBrass', color: '#bda062', roughness: 0.34, metalness: 0.78, idColor: '#eab308', category: 'aircraft' },
+  air_seat_webbing: { name: 'M_Air_JumpSeatWebbing', color: '#5e5344', roughness: 0.90, metalness: 0.04, idColor: '#78716c', category: 'aircraft' },
+  air_hazard_yellow: { name: 'M_Air_HazardYellow', color: '#e6b422', roughness: 0.46, metalness: 0.14, idColor: '#facc15', category: 'aircraft' },
+  air_drop_green: { name: 'M_Air_DropLightGreen', color: '#22c55e', emissive: '#22c55e', emissiveIntensity: 1.0, roughness: 0.16, metalness: 0.08, idColor: '#4ade80', category: 'aircraft' },
+  air_drop_amber: { name: 'M_Air_DropLightAmber', color: '#f59e0b', emissive: '#f59e0b', emissiveIntensity: 1.0, roughness: 0.16, metalness: 0.08, idColor: '#fbbf24', category: 'aircraft' },
+  air_drop_red: { name: 'M_Air_DropLightRed', color: '#ef4444', emissive: '#ef4444', emissiveIntensity: 1.0, roughness: 0.16, metalness: 0.08, idColor: '#f87171', category: 'aircraft' },
+  air_bay_led: { name: 'M_Air_CargoBayLED', color: '#faf6e8', emissive: '#fff4d2', emissiveIntensity: 0.95, roughness: 0.14, metalness: 0.10, idColor: '#fef9c3', category: 'aircraft' },
 
   // --- v4 Jungle Biome ---
   jungle_mud: { name: 'M_Jungle_MudBank', color: '#4f4331', roughness: 0.86, metalness: 0.02, idColor: '#78350f', category: 'foliage' },
@@ -1118,6 +1130,7 @@ export class MaterialLibrary {
         opacity: isTrans ? spec.opacity : 1.0,
         depthWrite: !isTrans,
         flatShading: false,
+        ...(spec.emissive ? { emissive: new THREE.Color(spec.emissive), emissiveIntensity: spec.emissiveIntensity ?? 1.0 } : {}),
       });
       mat.userData.materialKey = key;
       mat.userData.category = spec.category;

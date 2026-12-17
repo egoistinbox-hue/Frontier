@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from typing import Callable
 
+import aero_brep as B
 import aero_cad as C
 from aero_cad import Air, Assembly, Common, G, TaggedPart, ccw_lathe, clamp, lerp
 
@@ -973,100 +974,358 @@ def add_faceted_transport_nose(
     corner_r: float = 0.048,
     depth: float = 0.072,
     cap_radome_bulkhead: bool = True,
+    eyebrow_spec: dict | None = None,
 ):
-    """Build a complete, hollow, museum-grade SolidArc forward transport fuselage (`u_join .. u_radome`):
-    - Circumferential flush lap-joint collar seamlessly overlapping the TS mid-cabin at `u_join`.
-    - Cockpit-aperture-punched thick hollow nose shells (with razor-sharp split belly waterline).
-    - True optically-flat faceted 3D windshield panes with 3-tier chamfered bezels, rubber seals,
-      recessed tinted glass (and optional broken shards), solid forged A-pillar/mullion posts,
-      top brow header & bottom sill coaming beams, and pantograph windshield wipers.
-    - Optional eyebrow windows, lower chin navigator windows, stepped DC-3 brow fairing, smooth
-      anti-glare hood, full 3D flight deck interior, CAD plug cabin door, and nose sensor suite."""
+    """Build a complete, hollow, museum-grade SolidArc forward transport fuselage (`u_join .. u_radome`)
+    using SolidArc's native C++20 Parametric B-rep workflow:
+    1. Fit smooth cubic NURBS station curves (`FitSpaceCurve`) and loft ONE continuous seamless
+       upper port nose shell (`LoftSectionSheet`) from `u_join` to `u_radome`.
+    2. Author exact rounded-corner 2D window curves (`Line` + `Arc` `SketchProfile`) for every
+       cockpit pane, optional eyebrow window, and optional tactical chin window.
+    3. Project & slice each curve through the curved NURBS nose surface via SolidArc `CutBody`,
+       producing exact separate `Outside` (aperture-cut skin) and `Inside` (sliced glass) bodies.
+    4. Thicken `Outside` into a watertight solid with a crisp 45-degree chamfered painted lip
+       around every opening, seat a flush chamfered machined-metal bezel, dark EPDM rubber
+       pressure seal, inner reveal liner, and recessed thickened separate sliced glass pane.
+    5. Mirror cleanly across `y = 0` with analytical C2 `ny = 0` centerline normals (ZERO proud
+       stick-on frame bars or overlapping mask slabs!)."""
 
-    # 1. Resolve exact 3D corners of every pane (port + starboard) and build exact (u, v) aperture knots
-    def corner_pt(uv, side: int, offset=None, is_center: bool = False):
-        p = ev.pt_sa(uv[0], uv[1], side)
-        px, py, pz = p
-        if is_center:
-            py = side * center_gap
-        if offset is not None:
-            px += offset[0]
-            py += side * offset[1]
-            pz += offset[2]
-        return (px, py, pz)
+    def _v_at_y(u: float, target_y: float) -> float:
+        """Find `v` in [0.50, 1.0] on the port side (`+1`) where `pt_sa(u, v, +1)[1] == target_y`."""
+        lo, hi = 0.50, 1.0
+        for _ in range(22):
+            mid = 0.5 * (lo + hi)
+            if ev.pt_sa(u, mid, 1)[1] > target_y:
+                lo = mid
+            else:
+                hi = mid
+        return 0.5 * (lo + hi)
 
-    # Sill runs from aftmost pane's br -> ... -> pane[0].br -> pane[0].bl
-    sill_knots = sorted(
-        [(p['br'][0], p['br'][1]) for p in panes] + [(panes[0]['bl'][0], panes[0]['bl'][1])],
-        key=lambda kv: kv[0],
-    )
-    # Brow runs from aftmost pane's tr -> ... -> pane[0].tr -> pane[0].tl
-    brow_knots = sorted(
-        [(p['tr'][0], p['tr'][1]) for p in panes] + [(panes[0]['tl'][0], panes[0]['tl'][1])],
-        key=lambda kv: kv[0],
-    )
-    u_win_min = min(sill_knots[0][0], brow_knots[0][0])
-    u_win_max = sill_knots[-1][0]
-    u_brow_max = brow_knots[-1][0]
+    def _inset_poly_2d(pts: list[tuple[float, float]], insets: list[float]) -> list[tuple[float, float]]:
+        """Inset a 2D polygon inward by per-edge distances via shifted-line intersections."""
+        n = len(pts)
+        area2 = sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n))
+        sgn = 1.0 if area2 >= 0.0 else -1.0
+        # Clamp insets so narrow windows never invert
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        max_in = 0.30 * min(max(xs) - min(xs), max(ys) - min(ys))
+        lines = []
+        for i in range(n):
+            a = pts[i]
+            b = pts[(i + 1) % n]
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            L = max(1e-9, math.hypot(dx, dy))
+            # Inward normal for CCW polygon is (-dy/L, dx/L)
+            nx, ny = sgn * (-dy / L), sgn * (dx / L)
+            d = min(max(0.0, insets[i]), max_in)
+            p0 = (a[0] + nx * d, a[1] + ny * d)
+            lines.append((p0, (dx / L, dy / L)))
+        out = []
+        for i in range(n):
+            p1, d1 = lines[(i - 1) % n]
+            p2, d2 = lines[i]
+            det = d1[0] * d2[1] - d1[1] * d2[0]
+            if abs(det) < 1e-7:
+                out.append(p2)
+            else:
+                rx, ry = p2[0] - p1[0], p2[1] - p1[1]
+                t = (rx * d2[1] - ry * d2[0]) / det
+                out.append((p1[0] + d1[0] * t, p1[1] + d1[1] * t))
+        return out
 
-    def v_sill(u: float) -> float:
-        return clamp(_eval_pwl(sill_knots, u) + 0.008, belly_v + 0.04, 0.996)
-
-    def v_brow(u: float) -> float:
-        if u >= u_brow_max:
-            return 1.0
-        return clamp(_eval_pwl(brow_knots, u) - 0.008, v_sill(u) + 0.01, 0.996)
-
-    # Build clustered u arrays containing every single pane-corner knot!
-    def span_us(ua: float, ub: float, n: int, knots=()):
+    def _span_us(ua: float, ub: float, n: int, knots=()):
         s = {lerp(ua, ub, i / max(1, n)) for i in range(n + 1)}
         for k in knots:
             if ua < k < ub:
                 s.add(k)
         return sorted(s)
 
-    all_knots = [u for u, _ in sill_knots] + [u for u, _ in brow_knots]
-    u_aft = span_us(u_join - 0.002, u_win_min + 0.002, 12)
-    u_low_win = span_us(u_win_min - 0.001, u_win_max + 0.002, 18, all_knots)
-    u_top_win = span_us(u_win_min - 0.001, u_brow_max + 0.001, 14, all_knots)
-    u_fwd = span_us(u_win_max - 0.002, u_radome, 10)
-    u_full_belly = span_us(u_join - 0.002, u_radome, 24)
+    def _add_flush_wiper(wname: str, c_bl, c_br, c_tr, c_tl, n_out, from_left: bool, recess_d: float):
+        """Crisp twin-link pantograph windshield wiper resting along the lower recessed glass."""
+        p_bot = _v_lerp(c_bl, c_br, 0.20 if from_left else 0.80)
+        p_bot2 = _v_lerp(c_bl, c_br, 0.27 if from_left else 0.73)
+        p_tip = _v_lerp(c_bl, c_br, 0.78 if from_left else 0.22)
+        up_v = _v_norm(_v_sub(_v_lerp(c_tl, c_tr, 0.5), _v_lerp(c_bl, c_br, 0.5)))
+        d_arm = max(0.008, recess_d - 0.022)
+        pivot1 = _v_add(_v_sub(p_bot, _v_scale(n_out, 0.004)), _v_scale(up_v, -0.016))
+        pivot2 = _v_add(_v_sub(p_bot2, _v_scale(n_out, 0.004)), _v_scale(up_v, -0.016))
+        elbow1 = _v_add(_v_sub(_v_lerp(p_bot, p_tip, 0.54), _v_scale(n_out, d_arm)), _v_scale(up_v, 0.095))
+        elbow2 = _v_add(_v_sub(_v_lerp(p_bot, p_tip, 0.62), _v_scale(n_out, d_arm)), _v_scale(up_v, 0.095))
+        b0 = _v_add(_v_sub(_v_lerp(p_bot, p_tip, 0.30), _v_scale(n_out, d_arm + 0.004)), _v_scale(up_v, 0.088))
+        b1 = _v_add(_v_sub(_v_lerp(p_bot, p_tip, 0.90), _v_scale(n_out, d_arm + 0.004)), _v_scale(up_v, 0.112))
+        with part.group(part.current_group, 24.0):
+            part.Pipe(f'{wname}.ArmA', 'rubberSeal', [pivot1, elbow1], 0.011)
+            part.Pipe(f'{wname}.ArmB', 'rubberSeal', [pivot2, elbow2], 0.009)
+            part.Pipe(f'{wname}.Blade', 'rubberSeal', [b0, b1], 0.015)
 
-    for side in (-1, 1):
-        # Razor-sharp split lower belly band (v in [0, belly_v])
-        if belly_v > 0.02:
+    # 1. Build lower split belly band (`v in [0, belly_v]`) using exact fuselage evaluator
+    u_lo = u_join
+    u_hi = u_radome
+    u_full_belly = _span_us(u_lo, u_hi, 24)
+    if belly_v > 0.02:
+        for side in (-1, 1):
             add_thick_uv_shell(part, f'{caption}.Belly{side:+d}', belly_mat, ev, u_full_belly,
-                               lambda _u: 0.0, lambda _u: belly_v, side, thickness=thickness, nv=10, crease=50.0)
-        # Aft nose barrel (v in [belly_v, 1.0])
-        add_thick_uv_shell(part, f'{caption}.AftSkin{side:+d}', skin_mat, ev, u_aft,
-                           lambda _u: belly_v, lambda _u: 1.0, side, thickness=thickness, nv=18, crease=50.0)
-        # Lower cheek & nose-deck shell punched cleanly below windshield sill!
-        add_thick_uv_shell(part, f'{caption}.CheekSkin{side:+d}', skin_mat, ev, u_low_win,
-                           lambda _u: belly_v, v_sill, side, thickness=thickness, nv=16, crease=48.0)
-        # Upper forehead crown shell punched cleanly above windshield brow!
-        if u_brow_max > u_win_min + 0.004:
-            add_thick_uv_shell(part, f'{caption}.CrownSkin{side:+d}', skin_mat, ev, u_top_win,
-                               v_brow, lambda _u: 1.0, side, thickness=thickness, nv=10, crease=48.0)
-        # Forward sloping nose deck ahead of windshield up to radome bulkhead
-        if u_radome > u_win_max + 0.003:
-            add_thick_uv_shell(part, f'{caption}.FwdSkin{side:+d}', skin_mat, ev, u_fwd,
-                               lambda _u: belly_v, lambda _u: 1.0, side, thickness=thickness, nv=16, crease=50.0)
+                               lambda _u: 0.0, lambda _u: belly_v, side,
+                               thickness=thickness, nv=10, crease=50.0)
 
-        # Seamless fuselage stripe continuation from TS mid-cabin (conformal outward shell!)
+    # 2. Sample ONE continuous smooth port-side NURBS nose sheet (`u in [u_lo, u_hi], v in [belly_v, 1.0]`)
+    all_u = [uv[0] for p in panes for uv in (p['bl'], p['br'], p['tr'], p['tl'])]
+    u_win_min = min(all_u)
+    u_win_max = max(all_u)
+    u_stations = _span_us(u_lo, u_hi, 14, [
+        lerp(u_win_min, u_win_max, f) for f in (-0.15, 0.0, 0.25, 0.5, 0.75, 1.0, 1.15)
+    ])
+    # Deduplicate tightly spaced station stations so cubic loft stays well-conditioned
+    clean_us = []
+    for u in u_stations:
+        if not clean_us or (u - clean_us[-1]) > (u_hi - u_lo) * 0.032:
+            clean_us.append(u)
+    if clean_us[-1] < u_hi - 1e-4:
+        clean_us[-1] = u_hi
+
+    nv_pts = 24
+    stations = []
+    for u in clean_us:
+        row = []
+        for iv in range(nv_pts):
+            t = iv / (nv_pts - 1)
+            v = lerp(belly_v, 1.0, t)
+            px, py, pz = ev.pt_sa(u, v, 1)
+            if iv == nv_pts - 1:
+                py = 0.0
+            row.append((px, py, pz))
+        stations.append(row)
+
+    cy_min = ev.sample(u_lo)['cy']
+    cy_max = ev.sample(u_hi)['cy']
+
+    # 3. Assemble projected rounded-corner window cut specs (port side, `y > 0`)
+    scale_f = clamp(thickness / 0.095, 0.72, 1.45)
+    pillar_half = 0.044 * scale_f
+    chamfer_w = 0.018 * scale_f
+    trim_bezel_w = min(max(bezel_w, 0.028 * scale_f), 0.036 * scale_f)
+    trim_seal_w = 0.016 * scale_f
+    win_corner_r = max(0.036, corner_r * scale_f)
+    y_center_cut = max(center_gap + 0.024, 0.062 * scale_f)
+
+    cuts = []
+    cut_meta = {}
+    wiper_jobs = []
+    n_panes = len(panes)
+    for pi, p in enumerate(panes):
+        bl_u, bl_v = p['bl']
+        br_u, br_v = p['br']
+        tr_u, tr_v = p['tr']
+        tl_u, tl_v = p['tl']
+        # Clamp centerline pane edge strictly inside port sheet leaving a sleek continuous A-pillar
+        if pi == 0:
+            bl_v = min(bl_v, _v_at_y(bl_u, y_center_cut))
+            tl_v = min(tl_v, _v_at_y(tl_u, y_center_cut))
+        c_bl = ev.pt_sa(bl_u, bl_v, 1)
+        c_br = ev.pt_sa(br_u, br_v, 1)
+        c_tr = ev.pt_sa(tr_u, tr_v, 1)
+        c_tl = ev.pt_sa(tl_u, tl_v, 1)
+
+        ctr = (
+            0.25 * (c_bl[0] + c_br[0] + c_tr[0] + c_tl[0]),
+            0.25 * (c_bl[1] + c_br[1] + c_tr[1] + c_tl[1]),
+            0.25 * (c_bl[2] + c_br[2] + c_tr[2] + c_tl[2]),
+        )
+        uc = 0.25 * (bl_u + br_u + tr_u + tl_u)
+        vc = 0.25 * (bl_v + br_v + tr_v + tl_v)
+        n_out = _out_normal(ev, uc, vc, 1)
+        mid_l = _v_lerp(c_bl, c_tl, 0.5)
+        mid_r = _v_lerp(c_br, c_tr, 0.5)
+        rx_raw = _v_sub(mid_r, mid_l)
+        rx = _v_norm(_v_sub(rx_raw, _v_scale(n_out, _v_dot(rx_raw, n_out))))
+        ry = _v_norm(_v_cross(n_out, rx))
+
+        def _proj2(pt):
+            d = _v_sub(pt, ctr)
+            return (_v_dot(d, rx), _v_dot(d, ry))
+
+        pts2_raw = [_proj2(c_bl), _proj2(c_br), _proj2(c_tr), _proj2(c_tl)]
+        in_bot = 0.012 * scale_f
+        in_right = pillar_half if pi < n_panes - 1 else 0.014 * scale_f
+        in_top = 0.012 * scale_f
+        in_left = 0.002 if pi == 0 else pillar_half
+        pts2 = _inset_poly_2d(pts2_raw, [in_bot, in_right, in_top, in_left])
+
+        nm = f'Win{pi}'
+        spec = {
+            'name': nm,
+            'origin': ctr,
+            'normal': n_out,
+            'ref_x': rx,
+            'corner_r': win_corner_r,
+            'pts': pts2,
+            'chamfer': chamfer_w,
+            'bezel_w': trim_bezel_w,
+            'seal_w': trim_seal_w,
+        }
+        cuts.append(spec)
+        cut_meta[nm] = {
+            'spec': spec,
+            'broken_port': bool(p.get('broken_port')),
+            'broken_stbd': bool(p.get('broken_stbd')),
+            'glass_mat': 'cockpitTint',
+        }
+        if p.get('wiper'):
+            wiper_jobs.append((pi, c_bl, c_br, c_tr, c_tl, n_out))
+
+    # Optional eyebrow windows projected straight through the SAME NURBS nose sheet!
+    if (eyebrows or eyebrow_spec is not None) and n_panes >= 2:
+        eb = eyebrow_spec or {}
+        eb_u = float(eb.get('u', lerp(panes[0]['tr'][0], panes[1]['tr'][0], 0.38) - 0.010))
+        eb_v = min(0.955, float(eb.get('v', lerp(panes[0]['tr'][1], panes[1]['tr'][1], 0.38) + 0.095)))
+        eb_w = float(eb.get('w', 0.44 * scale_f))
+        eb_h = float(eb.get('h', 0.165 * scale_f))
+        eb_r = float(eb.get('r', 0.055 * scale_f))
+        pt = ev.pt_sa(eb_u, eb_v, 1)
+        if pt[1] > y_center_cut + eb_h * 0.65:
+            n_eb = _out_normal(ev, eb_u, eb_v, 1)
+            tu = _v_norm(_v_sub(ev.pt_sa(eb_u - 0.008, eb_v - 0.012, 1), ev.pt_sa(eb_u + 0.008, eb_v + 0.012, 1)))
+            tu = _v_norm(_v_sub(tu, _v_scale(n_eb, _v_dot(tu, n_eb))))
+            hw, hh = 0.5 * eb_w, 0.5 * eb_h
+            pts_eb = eb.get('pts') or [(-hw, -hh), (hw, -hh), (hw * 0.88, hh), (-hw * 0.90, hh)]
+            spec_eb = {
+                'name': 'Eyebrow',
+                'origin': pt,
+                'normal': n_eb,
+                'ref_x': tu,
+                'corner_r': eb_r,
+                'pts': pts_eb,
+                'chamfer': chamfer_w * 0.75,
+                'bezel_w': trim_bezel_w * 0.80,
+                'seal_w': trim_seal_w * 0.80,
+            }
+            cuts.append(spec_eb)
+            cut_meta['Eyebrow'] = {
+                'spec': spec_eb,
+                'broken_port': False,
+                'broken_stbd': False,
+                'glass_mat': 'cockpitTint',
+            }
+
+    # Optional lower tactical chin navigator observation windows (Airbus A400M)
+    if chin_windows is not None:
+        cu, cv, cw, ch_h, c_r = chin_windows
+        if cv > belly_v + 0.08 and cu < u_hi - 0.008:
+            pt = ev.pt_sa(cu, cv, 1)
+            n_ch = _out_normal(ev, cu, cv, 1)
+            tu = _v_norm(_v_sub(ev.pt_sa(cu - 0.008, cv, 1), ev.pt_sa(cu + 0.008, cv, 1)))
+            tu = _v_norm(_v_sub(tu, _v_scale(n_ch, _v_dot(tu, n_ch))))
+            hw, hh = 0.5 * cw, 0.5 * ch_h
+            spec_ch = {
+                'name': 'ChinWin',
+                'origin': pt,
+                'normal': n_ch,
+                'ref_x': tu,
+                'corner_r': c_r,
+                'pts': [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)],
+                'chamfer': chamfer_w * 0.90,
+                'bezel_w': trim_bezel_w * 0.90,
+                'seal_w': trim_seal_w * 0.90,
+            }
+            cuts.append(spec_ch)
+            cut_meta['ChinWin'] = {
+                'spec': spec_ch,
+                'broken_port': False,
+                'broken_stbd': False,
+                'glass_mat': 'cockpitTint',
+            }
+
+    # 4. Execute SolidArc C++20 B-rep Loft -> CutBody (project & slice!) -> Tessellate
+    raw_tag = f"{getattr(part, 'Name', caption)}_{caption}"
+    cache_tag = ''.join(ch if ch.isalnum() or ch == '_' else '_' for ch in raw_tag)
+    brep = B.run_brep_cut(
+        cache_tag, stations, cuts,
+        sag=0.0065 * clamp(scale_f, 0.85, 1.25),
+        cy_min=cy_min, cy_max=cy_max, clamp_sym_y0=True,
+    )
+
+    skin_pos, skin_tris, matched_holes = B.build_chamfered_cut_skin(
+        brep['OUTSIDE'], thickness=thickness, hole_configs=cuts, inside_meshes=brep,
+    )
+    # Paint the outer sheet & 45 deg chamfer lips in `skin_mat`, inner cabin shell in dark `interior`
+    n_outer_tris = len(B._clean_sheet(brep['OUTSIDE'])[2])
+    skin_tri_mats = [
+        'interior' if (n_outer_tris <= ti < 2 * n_outer_tris) else skin_mat
+        for ti in range(len(skin_tris))
+    ]
+    # 42 deg crease keeps curved NURBS nose silky-smooth while catching crisp 45 deg chamfer lips!
+    with part.group(part.current_group, 42.0):
+        part.Add(B.BrepMeshSolid(
+            f'{caption}.BrepSkin+1', skin_mat, skin_pos, skin_tris,
+            author_fn=B.make_loft_cut_author(f'{caption}.BrepSkin+1', stations, cuts, side=1),
+            tri_materials=skin_tri_mats,
+        ))
+        m_pos, m_tris = B.mirror_mesh(skin_pos, skin_tris)
+        part.Add(B.BrepMeshSolid(
+            f'{caption}.BrepSkin-1', skin_mat, m_pos, m_tris,
+            author_fn=B.make_loft_cut_author(f'{caption}.BrepSkin-1', stations, cuts, side=-1),
+            tri_materials=skin_tri_mats,
+        ))
+
+    # Flush chamfered machined bezels, dark EPDM rubber pressure seals, inner liners & sliced glass
+    for hole in matched_holes:
+        nm = hole['name']
+        meta = cut_meta.get(nm, {})
+        spec = meta.get('spec')
+        in_mesh = brep.get('INSIDE_' + nm)
+        bez_p, seal_p, lin_p, _ = B.build_window_trim_and_glass(hole, None, thickness, broken=False)
+        for side in (1, -1):
+            is_broken = bool(meta.get('broken_port' if side == 1 else 'broken_stbd', False))
+            _, _, _, gl_p = B.build_window_trim_and_glass(hole, in_mesh, thickness, broken=is_broken)
+            bp, bt = bez_p if side == 1 else B.mirror_mesh(*bez_p)
+            sp, st_ = seal_p if side == 1 else B.mirror_mesh(*seal_p)
+            lp, lt = lin_p if side == 1 else B.mirror_mesh(*lin_p)
+            gp, gt = gl_p if side == 1 else B.mirror_mesh(*gl_p)
+            with part.group(part.current_group, 22.0):
+                if bt:
+                    part.Add(B.BrepMeshSolid(
+                        f'{caption}.{nm}Bez{side:+d}', bezel_mat, bp, bt,
+                        author_fn=(B.make_cut_profile_author(f'{caption}.{nm}Bez{side:+d}', spec, side, -0.025, 0.018, 0.04) if spec else None),
+                    ))
+                if st_:
+                    part.Add(B.BrepMeshSolid(f'{caption}.{nm}Seal{side:+d}', 'rubberSeal', sp, st_))
+                if lt:
+                    part.Add(B.BrepMeshSolid(f'{caption}.{nm}Liner{side:+d}', 'interior', lp, lt))
+            if gt:
+                with part.group(part.current_group, 54.0):
+                    part.Add(B.BrepMeshSolid(
+                        f'{caption}.{nm}Glass{side:+d}', meta.get('glass_mat', 'cockpitTint'), gp, gt,
+                        author_fn=(B.make_cut_profile_author(f'{caption}.{nm}Glass{side:+d}', spec, side, -0.046, 0.012) if spec else None),
+                    ))
+
+    # Windshield wipers (port + mirrored starboard)
+    recess_d = chamfer_w + min(0.020, trim_bezel_w * 0.82) + 0.009
+    for pi, c_bl, c_br, c_tr, c_tl, n_out in wiper_jobs:
+        _add_flush_wiper(f'{caption}.Wiper{pi}+1', c_bl, c_br, c_tr, c_tl, n_out, True, recess_d)
+        _add_flush_wiper(
+            f'{caption}.Wiper{pi}-1',
+            (c_bl[0], -c_bl[1], c_bl[2]), (c_br[0], -c_br[1], c_br[2]),
+            (c_tr[0], -c_tr[1], c_tr[2]), (c_tl[0], -c_tl[1], c_tl[2]),
+            (n_out[0], -n_out[1], n_out[2]), False, recess_d,
+        )
+
+    # Seamless fuselage stripe continuation from TS mid-cabin (conformal outward shell)
+    for side in (-1, 1):
         if stripe is not None:
             sv0, sv1, su_max, smat = stripe
             if su_max > u_join + 0.002:
-                u_st = span_us(u_join - 0.002, su_max, 14)
+                u_st = _span_us(u_lo, su_max, 14)
                 add_thick_uv_shell(part, f'{caption}.Stripe{side:+d}', smat, ev, u_st,
                                    lambda _u: sv0, lambda _u: sv1, side, thickness=0.008, nv=6, outer_lift=0.007, crease=50.0)
         if pinstripe is not None:
             pv0, pv1, pu_max, pmat = pinstripe
             if pu_max > u_join + 0.002:
-                u_ps = span_us(u_join - 0.002, pu_max, 14)
+                u_ps = _span_us(u_lo, pu_max, 14)
                 add_thick_uv_shell(part, f'{caption}.PinStripe{side:+d}', pmat, ev, u_ps,
                                    lambda _u: pv0, lambda _u: pv1, side, thickness=0.008, nv=5, outer_lift=0.009, crease=50.0)
 
-    # Flush machined lap-joint circumferential collar band hiding the TS-to-SolidArc station join!
+    # Flush machined lap-joint circumferential collar band hiding the TS-to-SolidArc station join
     st_j = ev.sample(u_join)
     _, r_out = ev.ring_2d(u_join, half_steps=28, scale=1.005)
     _, r_in = ev.ring_2d(u_join, half_steps=28, scale=0.985)
@@ -1082,7 +1341,7 @@ def add_faceted_transport_nose(
         for side in (-1, 1):
             add_thick_uv_shell(part, f'{caption}.AntiGlare{side:+d}', ag_mat, ev, u_ag,
                                lambda u: lerp(ag_v0, 0.90, clamp((u - ag_u0) / max(1e-4, ag_u1 - ag_u0), 0.0, 1.0) ** 1.8),
-                               lambda _u: 1.0, side, thickness=0.010, nv=10, outer_lift=0.016, crease=52.0)
+                               lambda _u: 1.0, side, thickness=0.010, nv=10, outer_lift=0.014, crease=52.0)
 
     # Optional internal cap plate behind radome bulkhead so light cannot leak through forward opening
     if cap_radome_bulkhead:
@@ -1092,96 +1351,7 @@ def add_faceted_transport_nose(
                      G.FrameAt((st_r['z'] - 0.14, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
                      G.EnsureCounterClockwise(G.PolygonLoop(rr)), 0.06)
 
-    # 2. Faceted flat planar chamfered windshield panes + solid forged structural pillars/mullions!
-    port_corners = []
-    for pi, p in enumerate(panes):
-        for side in (-1, 1):
-            c_bl = corner_pt(p['bl'], side, p.get('off_bl'), is_center=(pi == 0))
-            c_br = corner_pt(p['br'], side, p.get('off_br'))
-            c_tr = corner_pt(p['tr'], side, p.get('off_tr'))
-            c_tl = corner_pt(p['tl'], side, p.get('off_tl'), is_center=(pi == 0))
-            uc = 0.25 * (p['bl'][0] + p['br'][0] + p['tr'][0] + p['tl'][0])
-            vc = 0.25 * (p['bl'][1] + p['br'][1] + p['tr'][1] + p['tl'][1])
-            ref_n = _out_normal(ev, uc, vc, side)
-            if brow_step_fairing and pi == 0:
-                ref_n = _v_norm((ref_n[0] + 0.55, ref_n[1], ref_n[2] - 0.12))
-            is_broken = bool(p.get('broken_port')) if side == 1 else bool(p.get('broken_stbd'))
-            add_chamfered_window_pane(
-                part, f'{caption}.Pane{pi}_{side:+d}',
-                [c_bl, c_br, c_tr, c_tl], ref_n,
-                mask_mat=skin_mat, bezel_mat=bezel_mat,
-                bezel_w=bezel_w, corner_r=corner_r, depth=depth,
-                mask_pad=0.088,
-                broken=is_broken,
-                wiper=bool(p.get('wiper')),
-                wiper_from_left=(side == 1),
-            )
-            if side == 1:
-                port_corners.append((c_bl, c_br, c_tr, c_tl, ref_n))
-
-            # Solid bottom sill coaming bar & top brow header bar bridging seamlessly into fuselage
-            _add_miter_prism(part, f'{caption}.Sill{pi}_{side:+d}', skin_mat, c_bl, c_br, ref_n, 0.072, -0.14, 0.020)
-            _add_miter_prism(part, f'{caption}.Brow{pi}_{side:+d}', skin_mat, c_tl, c_tr, ref_n, 0.074, -0.14, 0.020)
-            # Aft vertical mullion pillar closing pane boundary
-            _add_miter_prism(part, f'{caption}.Post{pi}_{side:+d}', skin_mat, c_br, c_tr, ref_n, 0.072, -0.14, 0.022)
-
-            # Optional upright stepped-back DC-3/C-47 brow roof-transition wedge fairing!
-            if brow_step_fairing:
-                raw_tl = ev.pt_sa(p['tl'][0], p['tl'][1], side)
-                raw_tr = ev.pt_sa(p['tr'][0], p['tr'][1], side)
-                if pi == 0:
-                    raw_tl = (raw_tl[0], side * 0.002, raw_tl[2])
-                mid_f = _v_lerp(c_tl, c_tr, 0.5)
-                mid_b = _v_lerp(raw_tl, raw_tr, 0.5)
-                if _v_len(_v_sub(mid_f, mid_b)) > 0.04:
-                    _add_miter_prism(part, f'{caption}.BrowFair{pi}_{side:+d}', skin_mat,
-                                     _v_lerp(c_tl, raw_tl, 0.45), _v_lerp(c_tr, raw_tr, 0.45),
-                                     (0.0, 0.0, 1.0), 0.16, -0.16, 0.05)
-
-    # Bold central forged A-pillar post bridging port & starboard #0 windshields at y = 0!
-    p0_bl, _, _, p0_tl, _ = port_corners[0]
-    ctr_bl = (p0_bl[0], 0.0, p0_bl[2])
-    ctr_tl = (p0_tl[0], 0.0, p0_tl[2])
-    ctr_n = _v_norm((1.0, 0.0, 0.45 if not brow_step_fairing else 0.18))
-    _add_miter_prism(part, f'{caption}.CenterPost', skin_mat, ctr_bl, ctr_tl, ctr_n, center_gap + 0.055, -0.18, 0.028)
-    _add_miter_prism(part, f'{caption}.CenterPostIn', 'interior', ctr_bl, ctr_tl, ctr_n, center_gap + 0.032, -0.22, -0.05)
-
     # 3. Optional eyebrow windows (Boeing 737-800 & ATR 72-600)
-    if eyebrows and len(panes) >= 2:
-        eb_u = lerp(panes[0]['tr'][0], panes[1]['tr'][0], 0.35) - 0.008
-        eb_v = lerp(panes[0]['tr'][1], panes[1]['tr'][1], 0.35) + 0.095
-        for side in (-1, 1):
-            pt = ev.pt_sa(eb_u, eb_v, side)
-            n_h = _out_normal(ev, eb_u, eb_v, side)
-            tu = _v_norm(_v_sub(ev.pt_sa(eb_u + 0.008, eb_v, side), ev.pt_sa(eb_u - 0.008, eb_v, side)))
-            tu = _v_norm(_v_sub(tu, _v_scale(n_h, _v_dot(tu, n_h))))
-            ef = G.FrameAt(_v_add(pt, _v_scale(n_h, 0.008)), n_h, tu)
-            with part.group(part.current_group, 30.0):
-                part.Profile(f'{caption}.EyebrowBez{side:+d}', bezel_mat, ef,
-                             Assembly.RoundedRectangle(0.46, 0.18, 0.065), 0.020, Start=-0.014,
-                             Inner=Assembly.RoundedRectangle(0.36, 0.10, 0.038), ArcSegments=5)
-                part.Profile(f'{caption}.EyebrowGl{side:+d}', 'glass', ef,
-                             Assembly.RoundedRectangle(0.36, 0.10, 0.038), 0.010, Start=-0.010, ArcSegments=5)
-
-    # 4. Optional lower tactical chin navigator observation windows (Airbus A400M)
-    if chin_windows is not None:
-        cu, cv, cw, ch, c_r = chin_windows
-        for side in (-1, 1):
-            pt = ev.pt_sa(cu, cv, side)
-            n_h = _out_normal(ev, cu, cv, side)
-            tu = _v_norm(_v_sub(ev.pt_sa(cu + 0.008, cv, side), ev.pt_sa(cu - 0.008, cv, side)))
-            tu = _v_norm(_v_sub(tu, _v_scale(n_h, _v_dot(tu, n_h))))
-            cf = G.FrameAt(_v_add(pt, _v_scale(n_h, 0.010)), n_h, tu)
-            with part.group(part.current_group, 28.0):
-                part.Profile(f'{caption}.ChinBez{side:+d}', bezel_mat, cf,
-                             Assembly.RoundedRectangle(cw + 0.11, ch + 0.11, c_r + 0.04), 0.022, Start=-0.022,
-                             Inner=Assembly.RoundedRectangle(cw, ch, c_r), ArcSegments=5)
-                part.Profile(f'{caption}.ChinSeal{side:+d}', 'rubberSeal', cf,
-                             Assembly.RoundedRectangle(cw + 0.02, ch + 0.02, c_r + 0.008), 0.010, Start=-0.020,
-                             Inner=Assembly.RoundedRectangle(cw - 0.05, ch - 0.05, max(0.02, c_r - 0.02)), ArcSegments=5)
-                part.Profile(f'{caption}.ChinGl{side:+d}', 'cockpitTint', cf,
-                             Assembly.RoundedRectangle(cw - 0.04, ch - 0.04, max(0.02, c_r - 0.02)), -0.002, Start=-0.018, ArcSegments=5)
-
     # 5. Full 3D Flight Deck Interior
     if interior_opts is not None:
         add_flight_deck_interior(part, f'{caption}.Deck', **interior_opts)

@@ -2,7 +2,7 @@
 
 All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Military), and procedural modular trains (Locomotive, Subway EMU, Passenger Coach, Boxcar, Tank Car, Flatcar, Hopper, Caboose) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
 
-## Exported Files (46 GLBs · 153.43 MB)
+## Exported Files (47 GLBs · 154.79 MB)
 
 | File | Size | Triangles | Flat Materials |
 | :--- | ---: | ---: | ---: |
@@ -22,18 +22,19 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 | `old_longship_desert.glb` | 0.86 MB | 21,809 | 21 |
 | `old_junk_desert.glb` | 1.27 MB | 37,887 | 22 |
 | `old_trireme_desert.glb` | 0.77 MB | 20,588 | 19 |
-| `plane_desert_scene.glb` | 12.39 MB | 510,861 | 56 |
-| `plane_jungle_scene.glb` | 8.92 MB | 364,243 | 58 |
-| `plane_arctic_scene.glb` | 10.46 MB | 441,022 | 55 |
-| `plane_city_scene.glb` | 9.15 MB | 325,128 | 55 |
+| `plane_desert_scene.glb` | 11.88 MB | 488,477 | 56 |
+| `plane_jungle_scene.glb` | 8.57 MB | 348,559 | 58 |
+| `plane_arctic_scene.glb` | 9.98 MB | 419,858 | 55 |
+| `plane_city_scene.glb` | 8.86 MB | 311,972 | 55 |
 | `aircraft_ww1_biplane_desert.glb` | 0.80 MB | 34,032 | 16 |
 | `aircraft_ww1_bomber_jungle.glb` | 0.96 MB | 39,734 | 20 |
 | `aircraft_ww2_fighter_desert.glb` | 0.93 MB | 40,076 | 20 |
-| `aircraft_ww2_c47_desert.glb` | 2.65 MB | 112,246 | 27 |
-| `aircraft_airliner_jet_desert.glb` | 3.57 MB | 132,673 | 33 |
-| `aircraft_turboprop_desert.glb` | 2.88 MB | 116,300 | 34 |
+| `aircraft_ww2_c47_desert.glb` | 2.44 MB | 103,018 | 27 |
+| `aircraft_airliner_jet_desert.glb` | 3.43 MB | 126,217 | 33 |
+| `aircraft_turboprop_desert.glb` | 2.73 MB | 109,600 | 34 |
 | `aircraft_stealth_jet_city.glb` | 0.64 MB | 26,710 | 19 |
-| `aircraft_military_cargo_arctic.glb` | 3.79 MB | 158,950 | 29 |
+| `aircraft_military_cargo_arctic.glb` | 3.67 MB | 153,714 | 29 |
+| `aircraft_c17_dropship_city.glb` | 3.62 MB | 138,982 | 35 |
 | `train_city_scene.glb` | 7.12 MB | 192,056 | 60 |
 | `train_desert_scene.glb` | 5.46 MB | 226,761 | 41 |
 | `train_forest_scene.glb` | 6.10 MB | 236,299 | 49 |
@@ -72,7 +73,7 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 - **Godot 4**: Drop directly into `res://`. Native glTF 2.0 Y-up meter import with named flat `StandardMaterial3D` slots.
 - **Blender 4+**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Bake Material IDs directly from the distinct `M_*` flat PBR slots.
 
-## Flat PBR Material Slots (260)
+## Flat PBR Material Slots (269)
 
 | Material Name | Base Color (sRGB) | Roughness | Metalness | Category |
 | :--- | :---: | ---: | ---: | :--- |
@@ -230,6 +231,15 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 | `M_Air_DeIceBoot` | `#232528` | 0.74 | 0.06 | aircraft |
 | `M_Air_BeaconRed` | `#cc241f` | 0.18 | 0.12 | aircraft |
 | `M_Air_LandingLight` | `#f2eee2` | 0.14 | 0.45 | aircraft |
+| `M_Air_CargoBayLiner` | `#5c636b` | 0.78 | 0.24 | aircraft |
+| `M_Air_CargoBayFloor` | `#383d42` | 0.86 | 0.34 | aircraft |
+| `M_Air_CargoRollerBrass` | `#bda062` | 0.34 | 0.78 | aircraft |
+| `M_Air_JumpSeatWebbing` | `#5e5344` | 0.90 | 0.04 | aircraft |
+| `M_Air_HazardYellow` | `#e6b422` | 0.46 | 0.14 | aircraft |
+| `M_Air_DropLightGreen` | `#22c55e` | 0.16 | 0.08 | aircraft |
+| `M_Air_DropLightAmber` | `#f59e0b` | 0.16 | 0.08 | aircraft |
+| `M_Air_DropLightRed` | `#ef4444` | 0.16 | 0.08 | aircraft |
+| `M_Air_CargoBayLED` | `#faf6e8` | 0.14 | 0.10 | aircraft |
 | `M_Jungle_MudBank` | `#4f4331` | 0.86 | 0.02 | foliage |
 | `M_Jungle_MossGround` | `#3f592c` | 0.94 | 0.00 | foliage |
 | `M_Jungle_CanopyDark` | `#25421f` | 0.84 | 0.00 | foliage |

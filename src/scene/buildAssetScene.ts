@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildDropshipC17 } from './aircraftC17';
 import { buildAirlinerJet, buildTurboprop } from './aircraftCommercial';
 import { buildFighterJet, buildMilitaryCargo } from './aircraftMilitary';
 import { buildBiplane, buildWW1Bomber } from './aircraftWW1';
@@ -22,6 +23,8 @@ import {
   DEFAULT_DAMAGE,
   type AircraftClass,
   type AircraftVariant,
+  type RampController,
+  type RampMode,
   type AnimatedRig,
   type BuiltScene,
   type CameraPreset,
@@ -39,6 +42,8 @@ export interface AssetTurntableOptions {
   modernClass?: ModernShipClass;
   aircraftClass?: AircraftClass;
   aircraftVariant?: AircraftVariant;
+  rampMode?: RampMode;
+  rampPose?: 'closed' | 'airdrop' | 'ground';
   trainClass?: TrainClass;
   trainVariant?: TrainVariant;
   trainCondition?: TrainCondition;
@@ -61,6 +66,8 @@ export function buildAssetTurntableScene(
   const fxGroup = new THREE.Group();
   fxGroup.name = 'FX_Studio';
   const animated: AnimatedRig[] = [];
+  let rampController: RampController | undefined;
+  let animations: THREE.AnimationClip[] | undefined;
 
   const isOcean = variant === 'ocean';
   const tag = isOcean ? 'ocean' : 'desert';
@@ -152,7 +159,29 @@ export function buildAssetTurntableScene(
     const av: AircraftVariant = opts.aircraftVariant ?? 'desert';
     const avLabel = av.charAt(0).toUpperCase() + av.slice(1);
     let craft: THREE.Object3D;
-    if (cls === 'biplane') {
+    if (cls === 'military-dropship') {
+      const c17 = buildDropshipC17(mats, av, {
+        initialMode: opts.rampMode ?? 'cycle',
+        initialPose: opts.rampPose,
+      });
+      craft = c17.group;
+      craft.position.set(0, 0.36, 0);
+      craft.rotation.set(0, 0, 0);
+      animated.push(c17.animated);
+      rampController = c17.controller;
+      animations = c17.animations;
+      title = 'Boeing C-17 Dropship';
+      subtitle = `48.0m Strategic Sky-Drop Transport · 4.8m×3.8m×19.9m Vehicle Bay · ${avLabel}`;
+      exportName = `aircraft_c17_dropship_${av}`;
+      plinthR = 36;
+      cameras = [
+        { id: 'rear-ramp', label: 'Rear Ramp', position: [-21.5, 9.2, -41.5], target: [0, 6.4, -7.5], fov: 44 },
+        { id: 'cargo-bay', label: 'Cargo Bay', position: [0.0, 4.1, -24.0], target: [0, 3.8, 2.0], fov: 50 },
+        { id: 'bay-interior', label: 'Drop View', position: [0.0, 4.1, 6.0], target: [0, 3.4, -18.0], fov: 56 },
+        { id: 'three-quarter', label: '3/4 Hero', position: [38, 17.5, 42], target: [0, 6.0, 0], fov: 44 },
+        { id: 'cockpit', label: 'Cockpit Nose', position: [8.5, 6.2, 28.5], target: [0, 4.6, 18.5], fov: 36 },
+      ];
+    } else if (cls === 'biplane') {
       craft = buildBiplane(mats, av, damage);
       craft.position.set(0, 0.25, 0);
       craft.rotation.set(0.08, -0.35, -0.14);
@@ -515,5 +544,7 @@ export function buildAssetTurntableScene(
     exportName,
     raceTrack: race.trackData,
     raceController: race.controller,
+    ...(rampController ? { rampController } : {}),
+    ...(animations ? { animations } : {}),
   };
 }

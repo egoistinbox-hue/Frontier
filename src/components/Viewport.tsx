@@ -20,6 +20,7 @@ import type {
   AircraftVariant,
   BuiltScene,
   CameraPreset,
+  RampMode,
   DamageConfig,
   EnvironmentVariant,
   LightingMood,
@@ -64,6 +65,7 @@ interface ViewportProps {
   modernClass: ModernShipClass;
   aircraftClass: AircraftClass;
   aircraftVariant: AircraftVariant;
+  rampMode: RampMode;
   trainClass: TrainClass;
   trainVariant: TrainVariant;
   trainCondition: TrainCondition;
@@ -197,6 +199,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     modernClass,
     aircraftClass,
     aircraftVariant,
+    rampMode,
     trainClass,
     trainVariant,
     trainCondition,
@@ -214,6 +217,10 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
   settingsRef.current = settings;
 
   const builtRef = useRef<BuiltScene | null>(null);
+
+  useEffect(() => {
+    builtRef.current?.rampController?.setMode(rampMode);
+  }, [rampMode]);
   const matsRef = useRef<MaterialLibrary | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -336,7 +343,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
       const filename = `${built.exportName}.${format}`;
       try {
         if (format === 'glb') {
-          await exportObjectToGLB(built.root, filename);
+          await exportObjectToGLB(built.root, filename, built.animations);
         } else {
           exportObjectToOBJ(built.root, filename);
         }
@@ -646,6 +653,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
         built = buildAssetTurntableScene(mats, 'aircraft', aircraftVariant === 'ocean' ? 'ocean' : 'desert', {
           aircraftClass,
           aircraftVariant,
+          rampMode,
           damage,
         });
       } else if (sceneId === 'modern-asset') {

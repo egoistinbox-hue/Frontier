@@ -939,6 +939,9 @@ export class MeshBatcher {
         let ny = duz * dvx - dux * dvz;
         let nz = dux * dvy - duy * dvx;
         if (flipWinding) { nx = -nx; ny = -ny; nz = -nz; }
+        if ((!closeBorders.v0 && j === 0 && Math.abs(pts[i][j].x) < 0.008) || (!closeBorders.v1 && j === nv && Math.abs(pts[i][j].x) < 0.008)) {
+          nx = 0;
+        }
         const [snx, sny, snz] = safeNormalize(nx, ny, nz);
         nrm[i][j] = { x: snx, y: sny, z: snz };
         inNrm[i][j] = { x: -snx, y: -sny, z: -snz };

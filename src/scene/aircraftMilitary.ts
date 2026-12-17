@@ -1,339 +1,473 @@
 import * as THREE from 'three';
 import {
   addAirfoilWing,
+  addAirframeAvionics,
+  addCabinDoor,
   addDanglingCable,
+  addKarmanFairing,
   addLandingGear,
   addLoftedFuselage,
   addPropeller,
-  addSurfaceWindshield,
+  addSculptedCockpit,
   addTailFin,
-  addTurbofanNacelle,
+  addWindowRow,
+  cockpitHoleFromPanes,
   getAircraftPalette,
+  type CockpitPaneSpec,
   type FuselageStation,
 } from './aircraftCommon';
 import { createBreakableDeckGap, generateShipDamage } from './damage';
-import { MeshBatcher, v3 } from './geom';
+import { MeshBatcher, v3, type Vec3 } from './geom';
 import type { MaterialLibrary } from './materials';
+import { lerp } from './rng';
 import { DEFAULT_DAMAGE, type AircraftVariant, type DamageConfig } from './types';
 
 /**
- * Current Modern 5th-Gen Twin-Tail Stealth Fighter Jet (F-22 / F-35 hybrid, 18.4 m long, 13.4 m span).
- * Crisp chined blended-wing-body fuselage, sharp radar nose cone, gold-tinted frameless bubble
- * canopy (cracked open showing ejection seat), twin diverterless side intakes, clipped-diamond
- * wings (one wingtip snapped showing internal spars!), canted twin vertical fins (one broken!),
- * all-moving stabilators, twin serrated thrust-vectoring exhaust nozzles, & wing pylons.
+ * Current Modern 5th-Gen Twin-Tail Stealth Fighter Jet (F-22A Raptor — matching real Raptor photo!).
+ * 18.9 m long, 13.56 m wingspan.
+ * - Razor-crisp diamond-chined blended-wing-body fuselage (sharp continuous chine line, V-keeled nose, twin-engine spine humps)
+ * - Huge outward-canted parallelogram/caret diverterless supersonic intakes (DSI) with deep dark S-duct tunnels!
+ * - High-gloss gold-tinted frameless blown teardrop canopy over real ACES II ejection seat, HUD combiner & cockpit tub
+ * - 42° swept clipped-diamond main wings with lighter sawtooth RAM edge tape, flaperons & leading-edge flaps
+ * - Canted twin 28° outward-angled vertical stabilizers (matching intake angle!) — one snapped exposing composite spars
+ * - Iconic flat 2D rectangular thrust-vectoring serrated titanium exhaust nozzles + open belly weapon bay with AMRAAM/AIM-9X!
  */
-export function buildFighterJet(
-  mats: MaterialLibrary,
-  variant: AircraftVariant,
-  damage: DamageConfig = DEFAULT_DAMAGE
-): THREE.Group {
-  const b = new MeshBatcher();
+export function buildFighterJet(mats: MaterialLibrary, variant: AircraftVariant, damage: DamageConfig = DEFAULT_DAMAGE): THREE.Group {
   const pal = getAircraftPalette(variant, 'stealth');
   const root = new THREE.Group();
-  root.name = `Aircraft_Military_FighterJet_${variant}`;
+  root.name = `Aircraft_Stealth_Fighter_${variant}`;
+  const b = new MeshBatcher();
 
   const stations: FuselageStation[] = [
-    { u: 0.00, z: -8.6, cy: 0.92, rx: 1.18, ryTop: 0.56, ryBot: 0.42, chine: 0.72, flatBot: 0.35 },
-    { u: 0.28, z: -3.5, cy: 0.94, rx: 1.56, ryTop: 0.72, ryBot: 0.52, chine: 0.85, flatBot: 0.35 },
-    { u: 0.56, z: 1.6,  cy: 0.94, rx: 1.48, ryTop: 0.74, ryBot: 0.54, chine: 0.88, flatBot: 0.32 },
-    { u: 0.76, z: 5.2,  cy: 0.92, rx: 0.98, ryTop: 0.62, ryBot: 0.48, chine: 0.82, flatBot: 0.25 },
-    { u: 0.92, z: 8.1,  cy: 0.90, rx: 0.44, ryTop: 0.34, ryBot: 0.30, chine: 0.72 },
-    { u: 1.00, z: 9.8,  cy: 0.88, rx: 0.04, ryTop: 0.04, ryBot: 0.04, chine: 0.5 },
+    { u: 0.00, z: -9.4, cy: 1.15, rx: 1.25, ryTop: 0.56, ryBot: 0.42, chine: 0.85, chineV: 0.44, flatBot: 0.8 },
+    { u: 0.20, z: -5.6, cy: 1.18, rx: 1.56, ryTop: 0.72, ryBot: 0.50, chine: 0.90, chineV: 0.44, flatBot: 0.75 },
+    { u: 0.46, z: -0.7, cy: 1.18, rx: 1.66, ryTop: 0.78, ryBot: 0.52, chine: 0.92, chineV: 0.44, flatBot: 0.7 },
+    { u: 0.64, z: 2.7,  cy: 1.16, rx: 1.48, ryTop: 0.76, ryBot: 0.52, chine: 0.94, chineV: 0.45, flatBot: 0.5 },
+    { u: 0.78, z: 5.3,  cy: 1.12, rx: 1.08, ryTop: 0.62, ryBot: 0.50, chine: 0.96, chineV: 0.46 },
+    { u: 0.90, z: 7.55, cy: 1.06, rx: 0.60, ryTop: 0.36, ryBot: 0.36, chine: 0.98, chineV: 0.47 },
+    { u: 0.97, z: 8.85, cy: 1.02, rx: 0.20, ryTop: 0.14, ryBot: 0.14, chine: 0.98, chineV: 0.47 },
+    { u: 1.00, z: 9.4,  cy: 1.00, rx: 0.02, ryTop: 0.02, ryBot: 0.02, chine: 1.0, chineV: 0.47 },
   ];
-  const zones = generateShipDamage('fighter-jet', damage, undefined, 2, [0.16, 0.76], [0.42, 0.88], 0.85);
+
+  const zones = generateShipDamage('fighter-jet', damage, undefined, 2, [0.18, 0.72], [0.48, 0.88], 0.68);
   addLoftedFuselage(b, stations, zones, pal, {
-    nu: 26,
-    nv: 14,
-    thickness: 0.06,
+    nu: 72,
+    nv: 26,
+    thickness: 0.065,
     stripeV: null,
-    bellyV: 0.30,
-    ringCount: 12,
-    stringerCount: 4,
-    floorV: 0.34,
-    camoScale: 3.8,
-    weatherAmount: 0.28,
-    severity: damage.severity * 0.85,
-    weatherSeed: 220 + damage.seed,
+    bellyV: 0.22,
+    radomeSeamU: 0.82,
+    radomeMat: 'air_stealth_ram',
+    panelRingCount: 0,
+    ringCount: 16,
+    stringerCount: 8,
+    stringerUMax: 0.80,
+    floorV: null,
+    panelVariation: false,
+    severity: damage.severity,
+    // Crisp Raptor stealth silhouette with subtle lighter RAM chine edge tape!
+    customMat: (u, v) => {
+      if (Math.abs(v - 0.46) < 0.032 && u > 0.10 && u < 0.82) return 'air_stealth_ram';
+      return null;
+    },
   });
 
-  // Gold-tinted frameless stealth bubble canopy (partially cracked/open!) + ejection seat headrest
-  b.pushTransform([0, 1.56, 3.65], [Math.PI * 0.5 - 0.14, 0, 0]);
-  b.addLathe(
-    pal.glass,
-    [
-      [0.02, -1.95],
-      [0.36, -1.35],
-      [0.54, -0.35],
-      [0.52, 0.65],
-      [0.34, 1.45],
-      [0.02, 2.05],
-    ],
-    14,
-    false,
-    false
-  );
-  b.popMatrix();
-  b.addBox('air_prop_black', 0.46, 0.72, 0.42, 0, 1.52, 3.75);
-  b.addBox('cone_orange', 0.42, 0.12, 0.32, 0, 1.92, 3.72); // ejection headrest
-
-  // Twin side DSI intakes, clipped-diamond wings, canted twin vertical fins, stabilators & nozzles!
+  // Twin side-by-side F119 engine dorsal fairing humps blending seamlessly into the rear fuselage!
   for (const side of [-1, 1] as const) {
-    // Sleek angled caretaker air intake duct
-    b.pushTransform([side * 1.18, 0.90, 2.45], [0, -side * 0.12, side * 0.28]);
-    b.addBox(pal.skinB, 0.78, 0.68, 2.85);
-    b.addBox('interior_void', 0.62, 0.52, 0.18, 0, 0, 1.40);
+    addKarmanFairing(b, v3(side * 0.68, 1.62, -4.6), 0.72, 0.78, 8.8, pal.skinA);
+    // Crisp lighter RAM dorsal refueling/access diamond panel
+    b.pushTransform([side * 0.72, 1.98, -1.8], [0, side * 0.12, 0]);
+    b.addBox('air_stealth_ram', 0.48, 0.03, 1.65);
     b.popMatrix();
+  }
+  // Centerline dorsal aerial refueling slipway door & subtle spine ridge
+  b.addBox('air_stealth_dark', 0.36, 0.04, 1.25, 0, 1.96, -0.4);
+  b.addBox('air_stealth_ram', 0.44, 0.025, 1.38, 0, 1.95, -0.4);
 
-    // Clipped-diamond trapezoidal stealth wing (starboard snapped at 0.74!)
+  // Sleek recessed cockpit tub + HUD combiner + ACES II ejection seat + convex glossy gold-tinted frameless canopy!
+  b.pushTransform([0, 1.50, 3.85]);
+  b.addBox('interior_void', 0.72, 0.28, 2.75, 0, -0.04, 0);
+  b.addBox('air_cockpit_dash', 0.64, 0.24, 0.62, 0, 0.10, 0.98);
+  // HUD combiner glass frame + angled ACES II ejection seat tucked cleanly INSIDE the gold canopy bubble!
+  b.pushTransform([0, 0.30, 1.04], [-0.55, 0, 0]);
+  b.addBox('air_gunmetal', 0.22, 0.03, 0.22);
+  b.addBox('air_cockpit_glass', 0.17, 0.015, 0.18, 0, 0.015, 0);
+  b.popMatrix();
+  b.pushTransform([0, 0.26, 0.04], [-0.36, 0, 0]);
+  b.addBox('air_gunmetal', 0.42, 0.62, 0.18);
+  b.addBox('air_cockpit_dash', 0.34, 0.18, 0.12, 0, 0.26, 0.06);
+  b.popMatrix();
+  // Smooth convex outward-wound teardrop lofted frameless blown gold-tinted canopy!
+  const canRings: Vec3[][] = [];
+  const cSegs = 22;
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    const z = lerp(-1.82, 1.72, t);
+    const rx = Math.max(0.03, 0.50 * Math.pow(Math.sin(t * Math.PI), 0.50) * lerp(0.90, 1.0, t));
+    const ry = Math.max(0.03, 0.72 * Math.pow(Math.sin(Math.pow(t, 0.78) * Math.PI), 0.58));
+    const pts: Vec3[] = [];
+    for (let k = 0; k < cSegs; k++) {
+      const a = (k / cSegs) * Math.PI * 2;
+      const py = Math.sin(a) >= 0 ? Math.sin(a) * ry : Math.sin(a) * ry * 0.16;
+      pts.push({ x: Math.cos(a) * rx, y: 0.12 + py, z });
+    }
+    canRings.push(pts);
+  }
+  b.addLoftRings('air_canopy_gold', canRings, true, true, true, true, 'air_stealth_dark', 'air_stealth_dark');
+  b.popMatrix();
+
+  // HUGE outward-canted parallelogram/caret DSI engine intakes tucked tight under the wing-root chine (matching F-22 photo!)
+  for (const side of [-1, 1] as const) {
+    const makeIntakeRing = (z: number, xIn: number, xOut: number, yBot: number, yTop: number, cant: number): Vec3[] => {
+      const raw: Array<[number, number]> = [
+        [side * xIn, yBot],
+        [side * xOut, yBot + 0.10],
+        [side * (xOut + cant), yTop],
+        [side * (xIn + cant * 0.45), yTop + 0.06],
+      ];
+      if (side < 0) raw.reverse();
+      return raw.map(([px, py]) => ({ x: px, y: py, z }));
+    };
+    const rFwd = makeIntakeRing(3.15, 0.82, 1.72, 0.62, 1.48, 0.34);
+    const rMid = makeIntakeRing(0.85, 0.92, 1.92, 0.64, 1.54, 0.30);
+    const rAft = makeIntakeRing(-4.2, 0.72, 1.38, 0.78, 1.48, 0.14);
+    b.addLoftRings(pal.skinA, [rAft, rMid, rFwd], false, true, true, false, pal.skinA, 'interior_void');
+    // Forward-swept dark diamond caret lip + deep black S-duct intake void!
+    const lipFwd = makeIntakeRing(3.55, 0.84, 1.74, 0.62, 1.54, 0.36);
+    b.addLoftRings('air_stealth_ram', [rFwd, lipFwd], false, true, false, false);
+    const voidRing = makeIntakeRing(3.05, 0.88, 1.66, 0.68, 1.44, 0.32);
+    b.addFlatQuad('interior_void', voidRing[0], voidRing[1], voidRing[2], voidRing[3]);
+    // Splitter-gap boundary-layer diverter plate tucked against fuselage flank
+    b.addBox('air_stealth_dark', 0.14, 0.78, 0.65, side * 0.76, 1.05, 3.0);
+
+    // 42° swept clipped-diamond Raptor main wings with lighter RAM leading-edge tape!
     addAirfoilWing(b, {
       side,
-      root: v3(side * 1.38, 0.94, 0.85),
-      span: 5.45,
-      rootChord: 5.85,
-      tipChord: 1.55,
-      sweepZ: -2.45,
-      dihedralY: -0.16,
-      thickness: 0.06,
-      camber: 0.01,
+      root: v3(side * 1.42, 1.24, 0.35),
+      span: 5.38,
+      rootChord: 6.25,
+      tipChord: 1.18,
+      sweepZ: -2.95,
+      dihedralY: -0.22,
+      thickness: 0.052,
+      camber: 0.008,
       skinMat: pal.skinA,
       ribMat: pal.rib,
-      snapFrac: side === -1 ? 0.74 : 1.0,
-      droopY: side === -1 ? -0.45 : -0.04,
+      leadingEdgeMat: 'air_stealth_ram',
+      snapFrac: side === -1 ? 0.78 : 1.0,
+      roundedTip: false,
       flapDeflect: true,
-    });
-    // Underwing weapon pylon + slim inert missile rail
-    b.addBox(pal.skinB, 0.14, 0.36, 1.45, side * 3.25, 0.62, -0.45);
-    b.pushTransform([side * 3.25, 0.38, -0.15], [Math.PI * 0.5, 0, 0]);
-    b.addCylinder('air_white_dirty', 0.085, 0.085, 2.65, 8);
-    b.popMatrix();
-
-    // Canted twin vertical tail fin (port snapped cleanly at 0.68!)
-    addTailFin(b, v3(side * 1.12, 1.42, -5.65), 2.85, 3.05, 0.95, -1.75, pal.skinA, pal.rib, {
-      cantRad: side * 0.44,
-      snapFrac: side === 1 ? 0.68 : 1.0,
+      airfoilSegs: 16,
     });
 
-    // All-moving horizontal stabilator
+    // Iconic outward-canted (28° = 0.49 rad) F-22 twin vertical fins matching intake angle!
+    addTailFin(b, v3(side * 1.16, 1.48, -5.65), 3.18, 3.35, 1.02, -1.92, pal.skinA, pal.rib, {
+      cantRad: side * 0.49,
+      snapFrac: side === 1 ? 0.64 : 1.0,
+      dorsalFillet: true,
+      roundedTip: false,
+      leadingEdgeMat: 'air_stealth_ram',
+      beacon: side === -1,
+    });
+
+    // All-moving canted diamond stabilators
     addAirfoilWing(b, {
       side,
-      root: v3(side * 1.12, 0.92, -6.85),
+      root: v3(side * 1.18, 1.08, -7.25),
       span: 2.95,
-      rootChord: 2.65,
-      tipChord: 0.88,
+      rootChord: 2.35,
+      tipChord: 0.56,
       sweepZ: -1.45,
-      dihedralY: -0.08,
-      thickness: 0.055,
+      dihedralY: -0.06,
+      thickness: 0.048,
       camber: 0,
-      skinMat: pal.skinB,
+      skinMat: pal.skinA,
       ribMat: pal.rib,
+      leadingEdgeMat: 'air_stealth_ram',
+      roundedTip: false,
+      airfoilSegs: 14,
     });
 
-    // Twin thrust-vectoring serrated/titanium afterburner exhaust nozzles!
-    b.pushTransform([side * 0.64, 0.92, -8.85], [Math.PI * 0.5, 0, 0]);
-    b.addCylinder('air_exhaust_hot', 0.42, 0.52, 0.92, 12);
-    b.addCylinder('interior_void', 0.36, 0.36, 0.95, 10, 0, -0.04, 0);
+    // Iconic flat 2D rectangular thrust-vectoring serrated titanium exhaust nozzle!
+    b.pushTransform([side * 0.68, 1.16, -9.25]);
+    b.addBox('air_titanium', 1.16, 0.74, 0.92);
+    b.addBox('interior_void', 0.98, 0.46, 0.98);
+    // Upper & lower movable pitch-vectoring paddles with sawtooth edges!
+    for (const py of [-1, 1]) {
+      b.pushTransform([0, py * 0.34, -0.58], [py * 0.14, 0, 0]);
+      b.addBox('air_exhaust_hot', 1.12, 0.10, 0.62);
+      b.addBox('air_titanium', 1.04, 0.04, 0.48, 0, py * 0.05, 0.04);
+      b.popMatrix();
+    }
+    b.addBox('air_exhaust_hot', 0.14, 0.68, 1.05, -0.54, 0, -0.22);
+    b.addBox('air_exhaust_hot', 0.14, 0.68, 1.05, 0.54, 0, -0.22);
+    b.popMatrix();
+
+    // Open side/main stealth weapon bay with AIM-120 AMRAAM & AIM-9X Sidewinder!
+    b.pushTransform([side * 1.15, 0.58, -1.65], [0, 0, side * 1.15]);
+    b.addBox(pal.skinB, 0.06, 0.68, 3.65);
+    b.addBox('air_white', 0.04, 0.62, 3.45, -side * 0.02, 0, 0);
+    b.popMatrix();
+    b.pushTransform([side * 0.72, 0.54, -1.55], [Math.PI * 0.5, 0, 0]);
+    b.addCylinder('air_white', 0.088, 0.088, 3.45, 10);
+    b.addCylinder('air_gunmetal', 0.086, 0.01, 0.36, 10, 0, 1.9, 0);
+    b.addBox('air_gunmetal', 0.46, 0.28, 0.02, 0, -0.1, 0);
+    b.addBox('air_gunmetal', 0.48, 0.26, 0.02, 0, -1.45, 0);
     b.popMatrix();
   }
 
-  // Collapsed tricycle landing gear
-  addLandingGear(b, v3(0, 0.42, 6.2), 0.72, 0.28, 0.14, 1, pal.belly, pal.tire, pal.dull, [0.48, 0, 0]);
-  addLandingGear(b, v3(-1.35, 0.46, -1.2), 0.78, 0.38, 0.18, 1, pal.belly, pal.tire, pal.dull, [-0.15, 0, 0.38]);
-  addLandingGear(b, v3(1.35, 0.46, -1.2), 0.62, 0.38, 0.18, 1, pal.belly, pal.tire, pal.dull, [0.22, 0, -0.78]);
+  // Collapsed single-tire nose gear & dual bright round nose landing lights (matching F-22 photo!)
+  addLandingGear(b, v3(0, 0.66, 5.15), 0.78, 0.30, 0.18, 1, 'air_white', pal.tire, pal.dull, [0.58, 0, 0.14]);
+  for (const s of [-1, 1]) {
+    b.addCylinder('air_light_lens', 0.075, 0.075, 0.05, 8, s * 0.14, 0.58, 5.65);
+  }
+  b.addTube('air_exhaust_hot', [v3(0.45, 1.55, -8.5), v3(0.85, 0.45, -9.8)], 0.032, 4); // dangling hydraulic line
 
-  root.add(b.build('Military_FighterJet_Mesh', mats));
-  root.userData.tunnelPortal = null;
+  root.add(b.build(`${root.name}_Mesh`, mats));
   return root;
 }
 
 /**
- * Current Modern Heavy Tactical T-Tail Cargo Transport (C-17 / A400M hybrid — inspired by Ref 5!).
- * 38.0 m long, 39.5 m wingspan. Massive wide-body tactical-grey fuselage (r = 2.65 m!),
- * multi-pane greenhouse cockpit nose with lower observation windows, bulging tandem main
- * landing-gear sponsons, wide-open lowered rear hydraulic cargo ramp, huge high-mounted
- * anhedral swept wings with 4 turboprop/turbofan pods (6-blade scimitar props, two bent/snapped,
- * dangling cables hanging from the wing underside just like Ref 5!), towering iconic swept
- * T-tail (one tip ripped showing spars!), dense curved cargo-bay ribs, & massive raceable tunnel!
+ * Current Modern Military Tactical Heavy Cargo Transport (A400M Atlas / C-17 Globemaster — Ref 5!).
+ * 39.5 m long, 42.4 m wingspan, 5.5 m wide-body cross-section.
+ * - Broad-shouldered chunky rounded fuselage with plump bulbous radome nose & dark weather-radar cap
+ * - Classic wide curved 8-pane deeply-recessed greenhouse tactical flight-deck windshield + wipers + lower chin windows
+ * - Smoothly lofted bulging dorsal wing-box fairing & huge tandem-wheel cheek landing-gear sponsons (with APU grille)
+ * - Broad high-mounted wings with signature slight anhedral (-3.2°), 4 flap-track canoes, & de-icer boots
+ * - 4 massive slung turboprop nacelles on swept blade pylons with huge 8-blade scimitar swept yellow-tipped propellers!
+ * - Towering beefy swept T-tail with dorsal fillet, torpedo bullet fairing, dangling cables & torn tip
+ * - Lowered hydraulic rear cargo ramp with twin actuator rams + drive-through aft cargo-bay breach tunnel!
  */
-export function buildMilitaryCargo(
-  mats: MaterialLibrary,
-  variant: AircraftVariant,
-  damage: DamageConfig = DEFAULT_DAMAGE
-): THREE.Group {
-  const b = new MeshBatcher();
+export function buildMilitaryCargo(mats: MaterialLibrary, variant: AircraftVariant, damage: DamageConfig = DEFAULT_DAMAGE): THREE.Group {
   const pal = getAircraftPalette(variant, 'cargo');
   const root = new THREE.Group();
   root.name = `Aircraft_Military_Cargo_${variant}`;
-  const LEN = 38.0;
+  const b = new MeshBatcher();
 
+  const LEN = 39.5;
   const stations: FuselageStation[] = [
-    { u: 0.00, z: -19.0, cy: 4.55, rx: 0.42, ryTop: 0.56, ryBot: 0.36, flatBot: 0.25 }, // upswept tailcone
-    { u: 0.18, z: -12.1, cy: 3.42, rx: 1.95, ryTop: 2.05, ryBot: 1.55, flatBot: 0.42 }, // rear cargo ramp upsweep
-    { u: 0.32, z: -6.8,  cy: 2.75, rx: 2.62, ryTop: 2.78, ryBot: 2.45, flatBot: 0.48 },
-    { u: 0.78, z: 10.6,  cy: 2.75, rx: 2.65, ryTop: 2.80, ryBot: 2.45, flatBot: 0.48 }, // wide cargo bay
-    { u: 0.87, z: 14.1,  cy: 2.62, rx: 2.25, ryTop: 2.38, ryBot: 2.22, flatBot: 0.35 }, // bulbous cockpit brow
-    { u: 0.95, z: 17.1,  cy: 2.15, rx: 1.38, ryTop: 1.28, ryBot: 1.42, flatBot: 0.22 },
-    { u: 1.00, z: 19.0,  cy: 2.02, rx: 0.18, ryTop: 0.18, ryBot: 0.18 }, // blunt radar nose
+    { u: 0.00, z: -19.75, cy: 4.95, rx: 0.24, ryTop: 0.44, ryBot: 0.26 },
+    { u: 0.14, z: -14.2,  cy: 4.10, rx: 1.58, ryTop: 1.48, ryBot: 1.02, flatBot: 0.65 }, // upswept cargo ramp tail!
+    { u: 0.28, z: -8.7,   cy: 3.15, rx: 2.52, ryTop: 2.48, ryBot: 2.15, flatBot: 0.55, boxy: 0.26 },
+    { u: 0.38, z: -4.75,  cy: 2.86, rx: 2.78, ryTop: 2.82, ryBot: 2.58, flatBot: 0.48, boxy: 0.24 },
+    { u: 0.78, z: 11.05,  cy: 2.86, rx: 2.78, ryTop: 2.82, ryBot: 2.58, flatBot: 0.48, boxy: 0.24 },
+    { u: 0.855, z: 14.0,  cy: 2.76, rx: 2.52, ryTop: 2.54, ryBot: 2.40, boxy: 0.16 }, // cockpit rear shoulder
+    { u: 0.898, z: 15.7,  cy: 2.52, rx: 2.12, ryTop: 1.98, ryBot: 2.14 }, // bold brow step
+    { u: 0.938, z: 17.3,  cy: 2.12, rx: 1.58, ryTop: 1.28, ryBot: 1.66 }, // plump nose radome collar!
+    { u: 0.964, z: 18.33, cy: 1.98, rx: 1.28, ryTop: 1.12, ryBot: 1.28 }, // plump rounded hemisphere dome!
+    { u: 0.985, z: 19.16, cy: 1.92, rx: 0.86, ryTop: 0.78, ryBot: 0.86 },
+    { u: 0.996, z: 19.59, cy: 1.90, rx: 0.44, ryTop: 0.40, ryBot: 0.44 },
+    { u: 1.00,  z: 19.75, cy: 1.89, rx: 0.02, ryTop: 0.02, ryBot: 0.02 },
   ];
 
-  // Massive wide-body drive-through breach tunnel right across the aft-mid cargo bay (u=0.40) + rear ramp opening!
   const zones = generateShipDamage(
     'military-cargo',
     damage,
-    { u: 0.40, v: 0.48, ru: 0.082, rv: 0.39, uJitter: 0.012 },
-    3,
-    [0.24, 0.84],
-    [0.36, 0.86],
-    0.85
+    { u: 0.40, v: 0.48, ru: 0.068, rv: 0.36, uJitter: 0.012 },
+    2,
+    [0.24, 0.80],
+    [0.42, 0.84],
+    0.72
   );
-  // Open upswept rear cargo ramp belly cutout so you can see/drive right inside the hold!
-  zones.push({ u: 0.16, v: 0.14, ru: 0.085, rv: 0.26, side: 0, seed: 400, jag: 0.06, isTunnel: false });
+  // Open upswept rear cargo ramp belly cutout
+  zones.push({ u: 0.17, v: 0.14, ru: 0.078, rv: 0.26, side: 0, seed: 400, jag: 0.06, isTunnel: false });
   const tun = zones[0];
   const tunZ = (tun.u - 0.5) * LEN;
 
+  // Iconic wide curved 8-pane tactical greenhouse flight-deck windshield + wipers (Ref 5!)
+  const panes: CockpitPaneSpec[] = [
+    { bl: [0.928, 0.97], br: [0.916, 0.82], tr: [0.890, 0.86], tl: [0.898, 0.97], wiper: true },
+    { bl: [0.916, 0.82], br: [0.898, 0.68], tr: [0.876, 0.77], tl: [0.890, 0.86], wiper: false, brokenStbd: true },
+    { bl: [0.898, 0.68], br: [0.876, 0.58], tr: [0.862, 0.70], tl: [0.876, 0.77] },
+    { bl: [0.876, 0.58], br: [0.858, 0.61], tr: [0.854, 0.71], tl: [0.862, 0.70] },
+  ];
+
   const ev = addLoftedFuselage(b, stations, zones, pal, {
-    nu: 40,
-    nv: 18,
-    thickness: 0.11,
+    nu: 84,
+    nv: 30,
+    thickness: 0.115,
     stripeV: null,
-    bellyV: 0.24,
-    ringCount: 24,
-    stringerCount: 8,
-    floorV: 0.22,
-    floorHoleU: [0.60, 0.68],
-    camoScale: 4.5,
-    weatherAmount: 0.34,
+    bellyV: 0.20,
+    cockpitHole: cockpitHoleFromPanes(panes),
+    radomeSeamU: 0.942,
+    radomeMat: 'air_stealth_dark',
+    panelRingCount: 0,
+    panelVariation: false,
+    ringCount: 38,
+    stringerCount: 12,
+    stringerUMax: 0.86,
+    floorV: 0.20,
+    floorHoleU: [0.60, 0.66],
     severity: damage.severity,
-    weatherSeed: 400 + damage.seed,
   });
 
-  // Lowered hydraulic rear cargo ramp resting onto the runway/ground!
-  b.pushTransform([0, 0.68, -11.45], [-0.28, 0, 0]);
-  b.addBox('air_alu_dark', 3.45, 0.18, 5.25);
-  b.addBox(pal.rib, 3.62, 0.24, 0.22, 0, 0.04, -2.55);
-  b.popMatrix();
+  addSculptedCockpit(b, ev, panes, pal, {
+    depth: 0.26,
+    collarWidth: 0.088,
+    interiorU: 0.888,
+    floorY: 2.55,
+    eyebrows: false,
+  });
 
-  // Blended streamlined dorsal wing-box fairing matching skin tone
-  const fairPoly = MeshBatcher.roundedSuperstructurePoly(1.85, 1.45, -3.8, 6.4, 1.6, 1.6, 5);
-  b.addExtrudedPoly(pal.skinA, fairPoly, 4.92, 5.42, true, true, true);
+  // Lower tactical navigator chin observation windows + dorsal refueling probe (A400M!)
+  addWindowRow(b, ev, zones, 0.935, 0.958, 0.36, 1, 0.62, 0.34, pal.glass, false);
+  b.addTube('air_gunmetal', [v3(0.42, 4.92, 14.8), v3(0.56, 5.28, 17.8), v3(0.60, 5.34, 19.3)], 0.068, 7, true, true);
+  b.addCylinder('air_alu_polished', 0.14, 0.08, 0.24, 10, 0.60, 5.34, 19.38);
 
-  // Iconic multi-pane greenhouse tactical cockpit nose (upper 6 panes + lower chin nav windows, strictly outside skin!)
-  addSurfaceWindshield(
-    b,
-    ev.evalPt,
-    [
-      { u: 0.915, v: 0.84, w: 0.72, h: 0.52 },
-      { u: 0.902, v: 0.72, w: 0.70, h: 0.48 },
-      { u: 0.882, v: 0.62, w: 0.62, h: 0.46 },
-      { u: 0.942, v: 0.42, w: 0.58, h: 0.34 },
-    ],
-    'glass_dark',
-    pal.skinB,
-    0.05
-  );
+  // Smoothly lofted bulging dorsal wing-box blister fairing + external crew/paratroop doors & portholes!
+  addKarmanFairing(b, v3(0, 5.56, 1.8), 2.55, 1.55, 14.2, pal.skinA);
   for (const side of [-1, 1] as const) {
-    // Twin bulging main landing-gear fuselage sponsons with tandem 3-pair wheel bogies!
-    b.pushTransform([side * 2.58, 1.32, 0.35], [Math.PI * 0.5, 0, 0]);
-    b.addCylinder(pal.skinB, 0.88, 0.84, 10.8, 12);
-    b.addSphere(pal.skinB, 0.86, 10, 7, 0, 5.3, 0);
-    b.addSphere(pal.skinB, 0.84, 10, 7, 0, -5.3, 0);
-    b.popMatrix();
-    for (const wz of [-2.4, -0.6, 1.2]) {
-      addLandingGear(b, v3(side * 2.48, 0.85, wz), 0.78, 0.56, 0.32, 2, pal.dull, pal.tire, pal.skinB);
-    }
+    addCabinDoor(b, ev, zones, 0.805, 0.42, side, 0.98, 2.05, pal);
+    addCabinDoor(b, ev, zones, 0.295, 0.44, side, 1.05, 2.15, pal);
+    // HUGE smoothly lofted bulging tandem-wheel main landing-gear cheek sponsons!
+    addKarmanFairing(b, v3(side * 2.62, 1.56, 0.2), 1.05, 2.15, 13.6, pal.skinB);
+    // APU intake/exhaust grille on sponson flank
+    b.addBox('air_scorch', 0.08, 0.48, 0.72, side * 3.55, 1.92, -3.4);
+  }
+  addWindowRow(b, ev, zones, 0.34, 0.76, 0.54, 7, 0.34, 0.38, pal.glass, true);
+  addAirframeAvionics(b, ev, zones, pal, { pitotU: 0.908, vhfUs: [0.76, 0.32], beaconU: 0.82, apu: true });
 
-    // Huge high-mounted anhedral swept wings!
+  // Lowered hydraulic rear cargo ramp with tread ribs & twin chrome actuator rams!
+  b.pushTransform([0, 0.78, -12.6], [-0.26, 0, 0]);
+  b.addBox('air_alu_dark', 3.95, 0.22, 6.25);
+  for (let r = -2.4; r <= 2.4; r += 0.6) {
+    b.addBox('air_alu_seam', 3.72, 0.06, 0.14, 0, 0.12, r);
+  }
+  b.addBox(pal.rib, 4.12, 0.28, 0.28, 0, 0.04, -3.05);
+  b.popMatrix();
+  for (const s of [-1, 1]) {
+    b.addTube('air_alu_polished', [v3(s * 1.85, 2.85, -10.8), v3(s * 1.85, 0.65, -14.2)], 0.085, 7, true, true);
+  }
+
+  // Broad high-mounted A400M/C-17 wings with signature slight anhedral (-3.2°), 4 flap-track canoes, & 4 huge 8-blade scimitar props!
+  for (const side of [-1, 1] as const) {
     addAirfoilWing(b, {
       side,
-      root: v3(side * 2.15, 5.18, 2.85),
-      span: 17.8,
-      rootChord: 5.45,
+      root: v3(side * 1.95, 5.45, 2.35),
+      span: 19.6,
+      rootChord: 6.15,
       tipChord: 2.15,
-      sweepZ: -3.25,
-      dihedralY: -0.95, // signature high-wing military anhedral droop!
-      thickness: 0.13,
-      camber: 0.025,
+      sweepZ: -5.25,
+      dihedralY: -1.18, // heroic A400M/C-17 anhedral droop (Ref 5!)
+      thickness: 0.135,
       skinMat: pal.skinA,
       ribMat: pal.rib,
-      snapFrac: side === 1 ? 0.94 : 0.88,
-      droopY: side === 1 ? -0.35 : -0.65,
+      leadingEdgeMat: 'air_deice_black',
+      snapFrac: side === 1 ? 0.84 : 1.0,
+      droopY: side === 1 ? -0.45 : -0.18,
+      wingletH: 0,
+      roundedTip: true,
+      flapTracks: 5,
       flapDeflect: true,
     });
-
-    // 2 underslung turboprop/turbofan pods per wing (4 engines total, A400M/C-130 style, Ref 5!)
-    for (const [idx, ex, ey, ez] of [
-      [0, 6.2, 4.18, 4.15],
-      [1, 11.4, 3.65, 2.85],
-    ] as const) {
-      addTurbofanNacelle(b, v3(side * ex, ey, ez), 0.78, 3.45, pal.skinB, 'air_alu_bare', 'air_exhaust_hot', 10);
-      b.addBox(pal.dull, 0.44, 0.92, 2.45, side * ex, ey + 0.62, ez - 0.65);
-      // 6-blade scimitar propeller (one outer pod snapped/bent!)
-      if (!(side === -1 && idx === 1)) {
-        addPropeller(b, v3(side * ex, ey, ez + 1.88), 2.15, 6, pal.prop, pal.skinB, pal.propTip, {
-          spinnerLen: 0.56,
-          spinnerR: 0.30,
-          bentSeed: 400 + side * 17 + idx * 9 + damage.seed,
-          yawOffset: idx * 0.5 + side * 0.3,
-        });
-      }
+    if (side === 1) {
+      addDanglingCable(b, v3(17.8, 3.8, -2.2), v3(19.2, 0.8, -2.8), 0.72, 0.032);
     }
 
-    // Dangling sagging cables beneath the battered high wings (exact silhouette detail from Ref 5!)
-    addDanglingCable(b, v3(side * 6.5, 4.2, 2.2), v3(side * 12.2, 3.4, 1.4), 1.45, 0.032);
-    addDanglingCable(b, v3(side * 11.8, 3.5, 0.8), v3(side * 15.8, 2.2, 0.2), 1.15, 0.026);
-    addDanglingCable(b, v3(side * 2.2, 11.4, -18.5), v3(side * 6.4, 11.0, -19.8), 1.25, 0.026);
+    // 4 massive rugged slung turboprop nacelles (TP400-D6!) on swept blade pylons with 8-blade scimitar props!
+    for (const [idx, ex, ey, ez] of [
+      [0, 6.25, 4.35, 3.85],
+      [1, 11.85, 3.92, 2.65],
+    ] as const) {
+      const nx = side * ex;
+      b.pushTransform([nx, ey, ez], [Math.PI * 0.5, 0, 0]);
+      b.addLathe(
+        pal.skinA,
+        [
+          [0.24, -2.95],
+          [0.72, -1.75],
+          [0.94, -0.35],
+          [0.96, 1.15],
+          [0.86, 2.05],
+          [0.64, 2.45],
+          [0.52, 2.30],
+        ],
+        22,
+        false,
+        true
+      );
+      b.addCylinder('air_alu_dark', 0.66, 0.72, 0.16, 20, 0, 2.38, 0);
+      b.addCylinder('interior_void', 0.52, 0.52, 0.14, 16, 0, 2.34, 0);
+      b.popMatrix();
+      // Deep chin turbine air intake scoop + swept blade pylon + dorsal exhaust stub
+      b.pushTransform([nx, ey - 0.88, ez + 1.05]);
+      b.addBox(pal.skinB, 0.76, 0.58, 1.95);
+      b.addBox('interior_void', 0.60, 0.42, 0.08, 0, 0, 0.96);
+      b.popMatrix();
+      addTailFin(b, v3(nx, ey + 0.56, ez - 1.45), idx === 0 ? 0.42 : 0.32, 2.55, 2.25, -0.75, pal.skinB, pal.rib, { dorsalFillet: false, roundedTip: false });
+      b.addTube('air_exhaust_hot', [v3(nx, ey + 0.72, ez - 1.6), v3(nx + side * 0.42, ey + 0.52, ez - 2.65)], 0.22, 8, true, true);
 
-    // Towering T-tail horizontal stabilizer (port tip ripped showing spars, Ref 5!)
+      // Iconic A400M 8-blade swept scimitar propeller (one outer prop snapped/missing for crash drama!)
+      if (!(side === -1 && idx === 1)) {
+        addPropeller(b, v3(nx, ey + 0.06, ez + 2.52), 2.52, 8, pal.prop, pal.skinB, pal.propTip, {
+          spinnerLen: 0.98,
+          spinnerR: 0.44,
+          bentSeed: (side === 1 ? 51 : 61) + idx * 17 + damage.seed,
+          yawOffset: 0.22 + idx * 0.45,
+          scimitar: true,
+          chordMul: 0.135,
+        });
+      }
+      if (side === 1) {
+        addDanglingCable(b, v3(nx, ey - 0.88, ez - 0.8), v3(nx + 1.9, ey - 2.9, ez - 1.6), 0.68, 0.030);
+      }
+    }
+  }
+
+  // Towering beefy swept T-tail (FIXED OUTWARD WINDING!) with huge dorsal fillet, torpedo bullet fairing & dangling cables (Ref 5!)
+  addTailFin(b, v3(0, 4.95, -14.8), 8.25, 6.65, 3.05, -4.15, pal.skinA, pal.rib, {
+    dorsalFillet: true,
+    roundedTip: false,
+    bulletFairing: true,
+    beacon: true,
+    leadingEdgeMat: 'air_deice_black',
+  });
+  for (const side of [-1, 1] as const) {
     addAirfoilWing(b, {
       side,
-      root: v3(0, 12.15, -18.65),
-      span: 7.45,
-      rootChord: 2.95,
-      tipChord: 1.45,
-      sweepZ: -1.85,
-      dihedralY: -0.18,
-      thickness: 0.09,
+      root: v3(side * 0.22, 13.15, -19.0),
+      span: 9.8,
+      rootChord: 3.15,
+      tipChord: 1.55,
+      sweepZ: -2.45,
+      dihedralY: 0,
+      thickness: 0.095,
       camber: 0,
       skinMat: pal.skinA,
       ribMat: pal.rib,
-      snapFrac: side === 1 ? 0.78 : 0.96,
-      droopY: side === 1 ? -0.45 : -0.08,
+      leadingEdgeMat: 'air_deice_black',
+      snapFrac: 0.88,
+      exposedRibs: true,
     });
+    addDanglingCable(b, v3(side * 2.4, 12.95, -19.6), v3(side * 7.8, 12.55, -21.2), 1.45, 0.032);
+    addDanglingCable(b, v3(side * 8.4, 12.45, -21.4), v3(side * 8.9, 9.8, -21.8), 0.45, 0.026);
   }
 
-  // Iconic massive towering swept vertical T-tail fin!
-  addTailFin(b, v3(0, 4.75, -15.2), 7.65, 5.95, 2.85, -3.65, pal.skinA, pal.rib);
-
-  // Dark blunt nose radome cap
-  b.pushTransform([0, 2.02, 18.05], [Math.PI * 0.5, 0, 0]);
-  b.addCylinder('air_stealth_dark', 0.25, 1.22, 1.65, 14);
-  b.popMatrix();
-
-  // Flush reinforced cargo-bay tunnel floor slab + breakable cargo-bay floor hatch!
-  b.addBox('air_alu_dark', 4.35, 0.18, tun.ru * LEN * 1.85, 0, 1.05, tunZ);
+  // Flush wide-body drive-through cargo bay floor slab & breakable cargo-deck hatch
+  b.addBox('air_alu_dark', 4.85, 0.16, tun.ru * LEN * 1.95, 0, 1.02, tunZ);
+  root.add(b.build(`${root.name}_Mesh`, mats));
   root.add(
     createBreakableDeckGap(
       mats,
       `cargo_floor_${damage.seed}`,
       root.name,
-      v3(0, 1.12, 5.3),
-      2.6,
-      3.1,
+      new THREE.Vector3(0, 1.08, (0.63 - 0.5) * LEN),
+      3.65,
+      2.85,
       'steel-grate',
       variant === 'ocean' ? 'ocean' : 'desert',
-      4000 + damage.seed
+      damage.seed + 73
     )
   );
-  root.add(b.build('Military_Cargo_Mesh', mats));
   root.userData.tunnelPortal = {
     id: `cargo_tunnel_${damage.seed}`,
     ship: root.name,
     kind: 'tunnel' as const,
-    entry: [5.2, 1.45, tunZ],
-    center: [0, 1.45, tunZ],
-    exit: [-5.2, 1.45, tunZ],
-    width: tun.ru * LEN * 1.75,
-    height: 3.45,
+    entry: [5.4, 1.08, tunZ] as [number, number, number],
+    center: [0, 1.08, tunZ] as [number, number, number],
+    exit: [-5.4, 1.08, tunZ] as [number, number, number],
+    width: Math.max(5.2, tun.ru * LEN * 2.0),
+    height: 3.85,
   };
   return root;
 }

@@ -1,0 +1,597 @@
+import {
+  Anchor,
+  Compass,
+  Dices,
+  Download,
+  Eye,
+  EyeOff,
+  Flag,
+  Flame,
+  Grid3X3,
+  Layers,
+  Pause,
+  Play,
+  RotateCw,
+  Route,
+  Ship,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  Waves,
+  X,
+} from 'lucide-react';
+import type {
+  CameraPreset,
+  DamageConfig,
+  EnvironmentVariant,
+  LightingMood,
+  ModernShipClass,
+  OldShipClass,
+  SceneId,
+  SceneStats,
+  ShadingMode,
+} from '../scene/types';
+import type { ViewerSettings } from './Viewport';
+
+interface HudProps {
+  sceneId: SceneId;
+  variant: EnvironmentVariant;
+  oldClass: OldShipClass;
+  modernClass: ModernShipClass;
+  damage: DamageConfig;
+  gapsBroken: boolean;
+  breakableCount: number;
+  portalCount: number;
+  title: string;
+  subtitle: string;
+  cameras: CameraPreset[];
+  activeCameraId: string;
+  stats: SceneStats | null;
+  moods: LightingMood[];
+  settings: ViewerSettings;
+  inspectorOpen: boolean;
+  hudHidden: boolean;
+  exporting: 'glb' | 'obj' | null;
+  onSelectScene: (id: SceneId) => void;
+  onSelectVariant: (v: EnvironmentVariant) => void;
+  onSelectOldClass: (c: OldShipClass) => void;
+  onSelectModernClass: (c: ModernShipClass) => void;
+  onChangeDamage: (d: DamageConfig) => void;
+  onRerollDamage: () => void;
+  onToggleBreakGaps: () => void;
+  onSelectCamera: (preset: CameraPreset) => void;
+  onSelectMood: (mood: LightingMood) => void;
+  onUpdateSettings: (patch: Partial<ViewerSettings>) => void;
+  onToggleInspector: () => void;
+  onToggleHudHidden: () => void;
+  onExport: (format: 'glb' | 'obj') => void;
+}
+
+const SCENES: Array<{ id: SceneId; label: string; kind: 'desert' | 'ocean' | 'modern' | 'old' }> = [
+  { id: 'desert', label: 'Desert (13)', kind: 'desert' },
+  { id: 'ocean', label: 'Ocean (13)', kind: 'ocean' },
+  { id: 'modern-asset', label: 'Modern (6)', kind: 'modern' },
+  { id: 'old-asset', label: 'Old (6)', kind: 'old' },
+];
+
+const OLD_CLASSES: Array<{ id: OldShipClass; label: string }> = [
+  { id: 'galleon', label: 'Galleon' },
+  { id: 'caravel', label: 'Caravel' },
+  { id: 'brigantine', label: 'Brigantine' },
+  { id: 'longship', label: 'Longship' },
+  { id: 'junk', label: 'Junk' },
+  { id: 'trireme', label: 'Trireme' },
+];
+
+const MODERN_CLASSES: Array<{ id: ModernShipClass; label: string }> = [
+  { id: 'freighter', label: 'Freighter' },
+  { id: 'tanker', label: 'Tanker' },
+  { id: 'corvette', label: 'Corvette' },
+  { id: 'submarine', label: 'Submarine' },
+  { id: 'icebreaker', label: 'Icebreaker' },
+  { id: 'liner', label: 'Ocean Liner' },
+];
+
+const SHADING_MODES: Array<{ id: ShadingMode; label: string }> = [
+  { id: 'flat-pbr', label: 'Flat PBR' },
+  { id: 'faceted', label: 'Faceted' },
+  { id: 'clay', label: 'Clay' },
+  { id: 'material-id', label: 'Mat ID' },
+];
+
+function fmt(n: number): string {
+  return n.toLocaleString('en-US');
+}
+
+export function Hud({
+  sceneId,
+  variant,
+  oldClass,
+  modernClass,
+  damage,
+  gapsBroken,
+  breakableCount,
+  portalCount,
+  title,
+  subtitle,
+  cameras,
+  activeCameraId,
+  stats,
+  moods,
+  settings,
+  inspectorOpen,
+  hudHidden,
+  exporting,
+  onSelectScene,
+  onSelectVariant,
+  onSelectOldClass,
+  onSelectModernClass,
+  onChangeDamage,
+  onRerollDamage,
+  onToggleBreakGaps,
+  onSelectCamera,
+  onSelectMood,
+  onUpdateSettings,
+  onToggleInspector,
+  onToggleHudHidden,
+  onExport,
+}: HudProps) {
+  const isTurntable = sceneId === 'modern-asset' || sceneId === 'old-asset';
+
+  if (hudHidden) {
+    return (
+      <div className="hud-layer">
+        <div className="hud-top-right">
+          <button
+            type="button"
+            className="glass icon-pill-btn"
+            onClick={onToggleHudHidden}
+            title="Show interface (H)"
+          >
+            <Eye size={14} />
+            Show HUD
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="hud-layer">
+      {/* Top-left Brand & Scene Switcher */}
+      <div className="hud-top-left">
+        <div className="glass brand-card interactive">
+          <span className="brand-dot" />
+          <div>
+            <h1 className="brand-title">Frontier</h1>
+            <p className="brand-subtitle">
+              {title || 'Loading…'} {subtitle ? `· ${subtitle}` : ''}
+            </p>
+          </div>
+          <span className="brand-badge">FLAT PBR · 0 IMG</span>
+        </div>
+
+        <div className="glass scene-switcher interactive" role="tablist" aria-label="Scene selector">
+          {SCENES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              role="tab"
+              aria-selected={sceneId === s.id}
+              className={`seg-btn ${sceneId === s.id ? 'active' : ''}`}
+              onClick={() => onSelectScene(s.id)}
+            >
+              {s.kind === 'desert' && <Sun size={13} />}
+              {s.kind === 'ocean' && <Waves size={13} />}
+              {s.kind === 'modern' && <Ship size={13} />}
+              {s.kind === 'old' && <Anchor size={13} />}
+              {s.label}
+            </button>
+          ))}
+
+          {isTurntable && (
+            <>
+              <span className="seg-divider" />
+              <button
+                type="button"
+                className={`seg-btn ${variant === 'desert' ? 'active' : ''}`}
+                onClick={() => onSelectVariant('desert')}
+                title="Sun-bleached desert weathering"
+              >
+                Dry
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${variant === 'ocean' ? 'active' : ''}`}
+                onClick={() => onSelectVariant('ocean')}
+                title="Barnacle & coral ocean weathering"
+              >
+                Submerged
+              </button>
+            </>
+          )}
+        </div>
+
+        {sceneId === 'old-asset' && (
+          <div className="glass scene-switcher interactive" role="tablist" aria-label="Old ship class">
+            {OLD_CLASSES.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="tab"
+                aria-selected={oldClass === c.id}
+                className={`seg-btn ${oldClass === c.id ? 'active' : ''}`}
+                onClick={() => onSelectOldClass(c.id)}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {sceneId === 'modern-asset' && (
+          <div className="glass scene-switcher interactive" role="tablist" aria-label="Modern ship class">
+            {MODERN_CLASSES.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="tab"
+                aria-selected={modernClass === c.id}
+                className={`seg-btn ${modernClass === c.id ? 'active' : ''}`}
+                onClick={() => onSelectModernClass(c.id)}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Top-right Collapsible Inspector */}
+      <div className="hud-top-right">
+        <div className="hud-toggle-row">
+          <button
+            type="button"
+            className="glass icon-pill-btn"
+            onClick={onToggleHudHidden}
+            title="Hide HUD for clean fullscreen (H)"
+            aria-label="Hide HUD"
+          >
+            <EyeOff size={14} />
+          </button>
+          <button
+            type="button"
+            className="glass icon-pill-btn"
+            onClick={onToggleInspector}
+            aria-expanded={inspectorOpen}
+          >
+            {inspectorOpen ? <X size={14} /> : <SlidersHorizontal size={14} />}
+            Inspector
+          </button>
+        </div>
+
+        {inspectorOpen && (
+          <aside className="glass inspector-panel interactive" aria-label="Scene inspector">
+            {/* Raceable Path & Breakable Deck Gaps */}
+            <div className="inspector-section">
+              <div className="section-label">
+                <span>Race &amp; Breakables ({portalCount}T · {breakableCount}G)</span>
+                <Flag size={12} />
+              </div>
+              <div className="pill-grid-2">
+                <button
+                  type="button"
+                  className={`chip-btn ${settings.showRacePath || settings.driveTest ? 'active' : ''}`}
+                  onClick={() => onUpdateSettings({ showRacePath: !settings.showRacePath })}
+                  title="Toggle drive-through spline path overlay (P)"
+                >
+                  <Route size={12} />
+                  Race Path [P]
+                </button>
+                <button
+                  type="button"
+                  className={`chip-btn ${settings.driveTest ? 'active' : ''}`}
+                  onClick={() => onUpdateSettings({ driveTest: !settings.driveTest, showRacePath: !settings.driveTest ? true : settings.showRacePath })}
+                  title="Ride through ship breach tunnels (F)"
+                >
+                  {settings.driveTest ? <Pause size={12} /> : <Play size={12} />}
+                  Drive Test [F]
+                </button>
+              </div>
+              <button
+                type="button"
+                className={`chip-btn ${gapsBroken ? 'active' : ''}`}
+                onClick={onToggleBreakGaps}
+                title="Shatter or restore breakable deck gaps (B)"
+              >
+                <Flame size={12} />
+                {gapsBroken ? 'Restore Gaps [B]' : `Break Gaps (${breakableCount}) [B]`}
+              </button>
+            </div>
+
+            {/* Procedural Damage */}
+            <div className="inspector-section">
+              <div className="section-label">
+                <span>Procedural Damage · #{damage.seed}</span>
+                <Dices size={12} />
+              </div>
+              <button
+                type="button"
+                className="chip-btn"
+                onClick={onRerollDamage}
+              >
+                <Dices size={12} />
+                Reroll Damage Seed
+              </button>
+              <div className="slider-row">
+                <div className="slider-head">
+                  <span>Breach Severity</span>
+                  <span className="slider-val">{Math.round(damage.severity * 100)}%</span>
+                </div>
+                <input
+                  className="studio-slider"
+                  type="range"
+                  min={0.25}
+                  max={1.0}
+                  step={0.05}
+                  value={damage.severity}
+                  onChange={(e) => onChangeDamage({ ...damage, severity: Number(e.target.value) })}
+                />
+              </div>
+            </div>
+
+            {/* Shading */}
+            <div className="inspector-section">
+              <div className="section-label">
+                <span>Shading &amp; Topology</span>
+                <Layers size={12} />
+              </div>
+              <div className="pill-grid-2">
+                {SHADING_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`chip-btn ${settings.shading === m.id ? 'active' : ''}`}
+                    onClick={() => onUpdateSettings({ shading: m.id })}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className={`chip-btn ${settings.wireframe ? 'active' : ''}`}
+                onClick={() => onUpdateSettings({ wireframe: !settings.wireframe })}
+              >
+                <Grid3X3 size={12} />
+                Wireframe Overlay
+              </button>
+            </div>
+
+            {/* Lighting Moods */}
+            <div className="inspector-section">
+              <div className="section-label">
+                <span>Lighting Mood</span>
+                <Sun size={12} />
+              </div>
+              <div className={moods.length === 3 ? 'pill-grid-3' : 'pill-grid-2'}>
+                {moods.map((mood) => (
+                  <button
+                    key={mood.id}
+                    type="button"
+                    className={`chip-btn ${settings.mood.id === mood.id ? 'active' : ''}`}
+                    onClick={() => onSelectMood(mood)}
+                  >
+                    {mood.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="slider-row">
+                <div className="slider-head">
+                  <span>Sun Azimuth</span>
+                  <span className="slider-val">{Math.round(settings.sunAzimuth)}°</span>
+                </div>
+                <input
+                  className="studio-slider"
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={1}
+                  value={settings.sunAzimuth}
+                  onChange={(e) => onUpdateSettings({ sunAzimuth: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="slider-row">
+                <div className="slider-head">
+                  <span>Sun Elevation</span>
+                  <span className="slider-val">{Math.round(settings.sunElevation)}°</span>
+                </div>
+                <input
+                  className="studio-slider"
+                  type="range"
+                  min={4}
+                  max={85}
+                  step={1}
+                  value={settings.sunElevation}
+                  onChange={(e) => onUpdateSettings({ sunElevation: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="slider-row">
+                <div className="slider-head">
+                  <span>Exposure</span>
+                  <span className="slider-val">{settings.exposure.toFixed(2)}</span>
+                </div>
+                <input
+                  className="studio-slider"
+                  type="range"
+                  min={0.5}
+                  max={1.8}
+                  step={0.02}
+                  value={settings.exposure}
+                  onChange={(e) => onUpdateSettings({ exposure: Number(e.target.value) })}
+                />
+              </div>
+
+              {!isTurntable && (
+                <div className="slider-row">
+                  <div className="slider-head">
+                    <span>Atmosphere Fog</span>
+                    <span className="slider-val">{(settings.fogDensity * 1000).toFixed(1)}</span>
+                  </div>
+                  <input
+                    className="studio-slider"
+                    type="range"
+                    min={0}
+                    max={0.022}
+                    step={0.0002}
+                    value={settings.fogDensity}
+                    onChange={(e) => onUpdateSettings({ fogDensity: Number(e.target.value) })}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Playback & Toggles */}
+            <div className="inspector-section">
+              <div className="section-label">
+                <span>Viewport Controls</span>
+                <Sparkles size={12} />
+              </div>
+              <div className="toggle-list">
+                <button
+                  type="button"
+                  className={`chip-btn ${settings.shadows ? 'active' : ''}`}
+                  onClick={() => onUpdateSettings({ shadows: !settings.shadows })}
+                >
+                  Shadows
+                </button>
+                <button
+                  type="button"
+                  className={`chip-btn ${settings.autoOrbit ? 'active' : ''}`}
+                  onClick={() => onUpdateSettings({ autoOrbit: !settings.autoOrbit })}
+                >
+                  <RotateCw size={11} />
+                  Auto-Orbit
+                </button>
+                {!isTurntable && (
+                  <button
+                    type="button"
+                    className={`chip-btn ${settings.fxEnabled ? 'active' : ''}`}
+                    onClick={() => onUpdateSettings({ fxEnabled: !settings.fxEnabled })}
+                  >
+                    FX / Rays
+                  </button>
+                )}
+                {(!isTurntable || sceneId === 'old-asset') && (
+                  <button
+                    type="button"
+                    className={`chip-btn ${settings.animate ? 'active' : ''}`}
+                    onClick={() => onUpdateSettings({ animate: !settings.animate })}
+                  >
+                    {settings.animate ? <Pause size={11} /> : <Play size={11} />}
+                    {sceneId === 'old-asset' ? 'Sway Ropes' : 'Animate'}
+                  </button>
+                )}
+              </div>
+              {sceneId === 'ocean' && (
+                <button
+                  type="button"
+                  className={`chip-btn ${settings.causticsShimmer ? 'active' : ''}`}
+                  onClick={() => onUpdateSettings({ causticsShimmer: !settings.causticsShimmer })}
+                >
+                  <Waves size={11} />
+                  Caustic Light Shimmer
+                </button>
+              )}
+            </div>
+
+            {/* Game-Engine Export */}
+            <div className="inspector-section">
+              <div className="section-label">
+                <span>Export Asset</span>
+                <Download size={12} />
+              </div>
+              <div className="pill-grid-2">
+                <button
+                  type="button"
+                  className="export-btn"
+                  disabled={exporting !== null}
+                  onClick={() => onExport('glb')}
+                >
+                  <Download size={12} />
+                  {exporting === 'glb' ? 'Packing…' : 'Export .GLB'}
+                </button>
+                <button
+                  type="button"
+                  className="export-btn secondary"
+                  disabled={exporting !== null}
+                  onClick={() => onExport('obj')}
+                >
+                  <Download size={12} />
+                  {exporting === 'obj' ? 'Writing…' : 'Export .OBJ'}
+                </button>
+              </div>
+              <p className="export-note">
+                1 unit = 1 m, Y-up. Always exports clean Flat PBR slots without sky FX. Pre-built packs live in{' '}
+                <code>exports/</code>.
+              </p>
+            </div>
+
+            {/* Telemetry */}
+            {stats && (
+              <div className="inspector-section">
+                <div className="section-label">
+                  <span>Scene Telemetry</span>
+                  <Compass size={12} />
+                </div>
+                <div className="stats-grid">
+                  <div className="stat-box">
+                    <div className="stat-k">Triangles</div>
+                    <div className="stat-v">{fmt(stats.triangles)}</div>
+                  </div>
+                  <div className="stat-box">
+                    <div className="stat-k">Vertices</div>
+                    <div className="stat-v">{fmt(stats.vertices)}</div>
+                  </div>
+                  <div className="stat-box">
+                    <div className="stat-k">Meshes</div>
+                    <div className="stat-v">{fmt(stats.meshes)}</div>
+                  </div>
+                  <div className="stat-box">
+                    <div className="stat-k">Flat Mats</div>
+                    <div className="stat-v">{fmt(stats.materials)}</div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {/* Bottom Camera Presets Dock */}
+      {cameras.length > 0 && (
+        <div className="hud-bottom">
+          <div className="glass camera-dock interactive" role="group" aria-label="Camera presets">
+            {cameras.map((cam, i) => (
+              <button
+                key={cam.id}
+                type="button"
+                className={`cam-btn ${activeCameraId === cam.id ? 'active' : ''}`}
+                onClick={() => onSelectCamera(cam)}
+              >
+                <span className="cam-idx">{i + 1}</span>
+                {cam.label}
+              </button>
+            ))}
+          </div>
+          <div className="controls-hint">
+            Orbit · WASD/QE Fly · 1–{cameras.length} Views · P Path · F Drive · B Break · H HUD
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

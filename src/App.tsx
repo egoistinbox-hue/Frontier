@@ -1,0 +1,273 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DESERT_MOODS, OCEAN_MOODS, STUDIO_MOODS } from './scene/materials';
+import {
+  DEFAULT_DAMAGE,
+  type CameraPreset,
+  type DamageConfig,
+  type EnvironmentVariant,
+  type LightingMood,
+  type ModernShipClass,
+  type OldShipClass,
+  type SceneId,
+  type SceneStats,
+} from './scene/types';
+import { Hud } from './components/Hud';
+import { Viewport, type ViewerSettings, type ViewportHandle } from './components/Viewport';
+
+function moodsForScene(id: SceneId): LightingMood[] {
+  if (id === 'desert') return DESERT_MOODS;
+  if (id === 'ocean') return OCEAN_MOODS;
+  return STUDIO_MOODS;
+}
+
+function makeMoodSettings(mood: LightingMood, prev?: Partial<ViewerSettings>): ViewerSettings {
+  return {
+    shading: prev?.shading ?? 'flat-pbr',
+    wireframe: prev?.wireframe ?? false,
+    mood,
+    sunAzimuth: mood.sunAzimuth,
+    sunElevation: mood.sunElevation,
+    exposure: mood.exposure,
+    fogDensity: mood.fogDensity,
+    shadows: prev?.shadows ?? true,
+    fxEnabled: prev?.fxEnabled ?? true,
+    animate: prev?.animate ?? true,
+    autoOrbit: prev?.autoOrbit ?? false,
+    causticsShimmer: prev?.causticsShimmer ?? true,
+    showRacePath: prev?.showRacePath ?? false,
+    driveTest: prev?.driveTest ?? false,
+  };
+}
+
+export default function App() {
+  const viewportRef = useRef<ViewportHandle | null>(null);
+
+  const [sceneId, setSceneId] = useState<SceneId>('desert');
+  const [variant, setVariant] = useState<EnvironmentVariant>('desert');
+  const [oldClass, setOldClass] = useState<OldShipClass>('galleon');
+  const [modernClass, setModernClass] = useState<ModernShipClass>('freighter');
+  const [damage, setDamage] = useState<DamageConfig>(DEFAULT_DAMAGE);
+  const [gapsBroken, setGapsBroken] = useState<boolean>(false);
+  const [settings, setSettings] = useState<ViewerSettings>(() => makeMoodSettings(DESERT_MOODS[0]));
+
+  const [meta, setMeta] = useState<{
+    title: string;
+    subtitle: string;
+    cameras: CameraPreset[];
+    stats: SceneStats | null;
+    breakableCount: number;
+    portalCount: number;
+  }>({
+    title: 'Skeleton Dune',
+    subtitle: '13-Ship Desert Graveyard',
+    cameras: [],
+    stats: null,
+    breakableCount: 0,
+    portalCount: 0,
+  });
+  const [activeCameraId, setActiveCameraId] = useState<string>('hero');
+  const [building, setBuilding] = useState<boolean>(true);
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
+  const [hudHidden, setHudHidden] = useState<boolean>(false);
+  const [exporting, setExporting] = useState<'glb' | 'obj' | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const moods = useMemo(() => moodsForScene(sceneId), [sceneId]);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((cur) => (cur === msg ? null : cur));
+    }, 3200);
+  }, []);
+
+  const handleSelectScene = useCallback((nextId: SceneId) => {
+    setSceneId(nextId);
+    setGapsBroken(false);
+    const defaultMood = moodsForScene(nextId)[0];
+    setSettings((prev) =>
+      makeMoodSettings(defaultMood, {
+        ...prev,
+        driveTest: false,
+        autoOrbit: nextId === 'modern-asset' || nextId === 'old-asset',
+      })
+    );
+  }, []);
+
+  const handleSelectMood = useCallback((mood: LightingMood) => {
+    setSettings((prev) => ({
+      ...prev,
+      mood,
+      sunAzimuth: mood.sunAzimuth,
+      sunElevation: mood.sunElevation,
+      exposure: mood.exposure,
+      fogDensity: mood.fogDensity,
+    }));
+  }, []);
+
+  const handleUpdateSettings = useCallback((patch: Partial<ViewerSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleRerollDamage = useCallback(() => {
+    const nextSeed = Math.floor(1 + Math.random() * 9999);
+    setDamage((d) => ({ ...d, seed: nextSeed }));
+    setGapsBroken(false);
+    showToast(`Regenerated procedural damage · Seed #${nextSeed}`);
+  }, [showToast]);
+
+  const handleToggleBreakGaps = useCallback(() => {
+    if (!gapsBroken) {
+      viewportRef.current?.triggerBreakGaps();
+      setGapsBroken(true);
+      showToast('Shattered breakable deck gaps!');
+    } else {
+      viewportRef.current?.restoreBreakGaps();
+      setGapsBroken(false);
+      showToast('Restored breakable deck gaps');
+    }
+  }, [gapsBroken, showToast]);
+
+  const handleSelectCamera = useCallback((preset: CameraPreset) => {
+    setSettings((prev) => (prev.driveTest ? { ...prev, driveTest: false } : prev));
+    setActiveCameraId(preset.id);
+    viewportRef.current?.flyToPreset(preset);
+  }, []);
+
+  const handleSceneReady = useCallback(
+    (info: {
+      title: string;
+      subtitle: string;
+      cameras: CameraPreset[];
+      stats: SceneStats;
+      exportFilename: string;
+      isOcean: boolean;
+      breakableCount: number;
+      portalCount: number;
+    }) => {
+      setMeta({
+        title: info.title,
+        subtitle: info.subtitle,
+        cameras: info.cameras,
+        stats: info.stats,
+        breakableCount: info.breakableCount,
+        portalCount: info.portalCount,
+      });
+      setGapsBroken(false);
+      if (info.cameras[0]) setActiveCameraId(info.cameras[0].id);
+    },
+    []
+  );
+
+  const handleExport = useCallback(
+    async (format: 'glb' | 'obj') => {
+      if (!viewportRef.current || exporting) return;
+      setExporting(format);
+      try {
+        const filename = await viewportRef.current.exportScene(format);
+        showToast(`Exported ${filename} (Flat PBR, 0 textures)`);
+      } catch (err) {
+        showToast(err instanceof Error ? `Export failed: ${err.message}` : 'Export failed');
+      } finally {
+        setExporting(null);
+      }
+    },
+    [exporting, showToast]
+  );
+
+  // Global keyboard shortcuts: 1-9 camera presets, H HUD, R reset, P race path, F drive test, B break gaps
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.code === 'KeyH') {
+        setHudHidden((v) => !v);
+        return;
+      }
+      if (e.code === 'KeyP') {
+        setSettings((prev) => ({ ...prev, showRacePath: !prev.showRacePath }));
+        return;
+      }
+      if (e.code === 'KeyF') {
+        setSettings((prev) => ({ ...prev, driveTest: !prev.driveTest, showRacePath: !prev.driveTest ? true : prev.showRacePath }));
+        return;
+      }
+      if (e.code === 'KeyB') {
+        handleToggleBreakGaps();
+        return;
+      }
+      if (e.code === 'KeyR' && meta.cameras[0]) {
+        handleSelectCamera(meta.cameras[0]);
+        return;
+      }
+      const match = /^Digit([1-9])$/.exec(e.code);
+      if (match) {
+        const idx = Number(match[1]) - 1;
+        const preset = meta.cameras[idx];
+        if (preset) handleSelectCamera(preset);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [meta.cameras, handleSelectCamera, handleToggleBreakGaps]);
+
+  const isOceanTheme = sceneId === 'ocean' || ((sceneId === 'modern-asset' || sceneId === 'old-asset') && variant === 'ocean');
+
+  return (
+    <div className={`app-shell ${isOceanTheme ? 'theme-ocean' : ''}`}>
+      <Viewport
+        ref={viewportRef}
+        sceneId={sceneId}
+        variant={variant}
+        oldClass={oldClass}
+        modernClass={modernClass}
+        damage={damage}
+        settings={settings}
+        onSceneReady={handleSceneReady}
+        onBuildingChange={setBuilding}
+      />
+
+      {building && (
+        <div className="loading-pill" role="status" aria-live="polite">
+          <span className="spinner" />
+          Constructing procedural shipwreck…
+        </div>
+      )}
+
+      <Hud
+        sceneId={sceneId}
+        variant={variant}
+        oldClass={oldClass}
+        modernClass={modernClass}
+        damage={damage}
+        gapsBroken={gapsBroken}
+        breakableCount={meta.breakableCount}
+        portalCount={meta.portalCount}
+        title={meta.title}
+        subtitle={meta.subtitle}
+        cameras={meta.cameras}
+        activeCameraId={activeCameraId}
+        stats={meta.stats}
+        moods={moods}
+        settings={settings}
+        inspectorOpen={inspectorOpen}
+        hudHidden={hudHidden}
+        exporting={exporting}
+        onSelectScene={handleSelectScene}
+        onSelectVariant={setVariant}
+        onSelectOldClass={setOldClass}
+        onSelectModernClass={setModernClass}
+        onChangeDamage={setDamage}
+        onRerollDamage={handleRerollDamage}
+        onToggleBreakGaps={handleToggleBreakGaps}
+        onSelectCamera={handleSelectCamera}
+        onSelectMood={handleSelectMood}
+        onUpdateSettings={handleUpdateSettings}
+        onToggleInspector={() => setInspectorOpen((v) => !v)}
+        onToggleHudHidden={() => setHudHidden((v) => !v)}
+        onExport={handleExport}
+      />
+
+      {toast && <div className="glass toast">{toast}</div>}
+    </div>
+  );
+}

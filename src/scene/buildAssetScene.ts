@@ -1,0 +1,308 @@
+import * as THREE from 'three';
+import { buildSkyDome } from './atmosphere';
+import { computeSceneStats } from './geom';
+import { MaterialLibrary, STUDIO_MOODS } from './materials';
+import { buildNavalCorvette, buildOilTanker, buildSubmarine } from './modernFleet';
+import { buildModernFreighter } from './modernShip';
+import { buildIcebreaker, buildOceanLiner } from './moreModernFleet';
+import { buildChineseJunk, buildRomanTrireme } from './moreOldFleet';
+import { buildBrigantine, buildCaravel, buildVikingLongship } from './oldFleet';
+import { buildOldGalleon } from './oldShip';
+import { buildRaceTrackSystem, extractWorldPortal } from './raceTrack';
+import { localGravityForEuler } from './rigging';
+import { buildStudioPlinth } from './terrain';
+import {
+  DEFAULT_DAMAGE,
+  type AnimatedRig,
+  type BuiltScene,
+  type CameraPreset,
+  type DamageConfig,
+  type EnvironmentVariant,
+  type ModernShipClass,
+  type OldShipClass,
+} from './types';
+
+export interface AssetTurntableOptions {
+  oldClass?: OldShipClass;
+  modernClass?: ModernShipClass;
+  damage?: DamageConfig;
+}
+
+/**
+ * Isolated studio turntable showcase for inspecting and exporting any of the
+ * 12 individual hero shipwreck assets (6 Modern + 6 Old) in Dry (Desert) or
+ * Submerged (Ocean) flat-PBR variants — complete with live procedural damage,
+ * toggleable drive-through tunnel race path preview, & breakable deck gaps!
+ */
+export function buildAssetTurntableScene(
+  mats: MaterialLibrary,
+  kind: 'modern' | 'old',
+  variant: EnvironmentVariant,
+  opts: AssetTurntableOptions = {}
+): BuiltScene {
+  const root = new THREE.Group();
+  const fxGroup = new THREE.Group();
+  fxGroup.name = 'FX_Studio';
+  const animated: AnimatedRig[] = [];
+
+  const isOcean = variant === 'ocean';
+  const tag = isOcean ? 'ocean' : 'desert';
+  const suffix = isOcean ? 'Submerged' : 'Dry';
+  const damage = opts.damage ?? DEFAULT_DAMAGE;
+
+  let title = '';
+  let subtitle = '';
+  let exportName = '';
+  let plinthR = 30;
+  let cameras: CameraPreset[] = [];
+  let portalOwner: THREE.Object3D | null = null;
+
+  if (kind === 'modern') {
+    const cls: ModernShipClass = opts.modernClass ?? 'freighter';
+    let ship: THREE.Object3D;
+    if (cls === 'tanker') {
+      ship = buildOilTanker(mats, variant, damage);
+      ship.position.set(0, -0.30, 0);
+      ship.rotation.set(0.01, -0.28, -0.06);
+      title = isOcean ? 'MT Bosphorus (Tanker)' : 'MT Caldera (Tanker)';
+      subtitle = `46m Coastal Oil Tanker · ${suffix} · Seed #${damage.seed}`;
+      exportName = `modern_tanker_${tag}`;
+      plinthR = 32;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [-36, 17, 38], target: [0, 6.2, 0], fov: 44 },
+        { id: 'tunnel', label: 'Race Tunnel', position: [-22, 4.2, -3], target: [0, 2.4, 2], fov: 46 },
+        { id: 'deck-pipes', label: 'Pipelines & Details', position: [-18, 13, 18], target: [0, 5.8, 2], fov: 44 },
+        { id: 'stern-bridge', label: 'Stern & Bridge', position: [24, 11, -34], target: [0, 6.5, -14], fov: 44 },
+      ];
+    } else if (cls === 'corvette') {
+      ship = buildNavalCorvette(mats, variant, damage);
+      ship.position.set(0, -0.22, 0);
+      ship.rotation.set(0.01, -0.30, -0.06);
+      title = isOcean ? 'RNS Bastion (Corvette)' : 'RNS Halberd (Corvette)';
+      subtitle = `44m Naval Patrol Corvette · ${suffix} · Seed #${damage.seed}`;
+      exportName = `modern_corvette_${tag}`;
+      plinthR = 30;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [-34, 15, 36], target: [0, 5.8, 0], fov: 44 },
+        { id: 'tunnel', label: 'Torpedo Tunnel', position: [-22, 3.8, -6], target: [0, 2.0, -1], fov: 46 },
+        { id: 'bridge-guns', label: 'Bridge & AA Guns', position: [-16, 12, 20], target: [0, 7.2, 6], fov: 42 },
+        { id: 'top', label: 'Plan View', position: [0, 56, 8], target: [0, 4, 0], fov: 42 },
+      ];
+    } else if (cls === 'submarine') {
+      ship = buildSubmarine(mats, variant, damage);
+      ship.position.set(0, -0.15, 0);
+      ship.rotation.set(0.01, -0.28, -0.06);
+      title = isOcean ? 'S-19 Leviathan (Sub)' : 'S-47 Narwhal (Sub)';
+      subtitle = `36m Diesel-Electric Submarine · ${suffix} · Seed #${damage.seed}`;
+      exportName = `modern_submarine_${tag}`;
+      plinthR = 26;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [-28, 11, 28], target: [0, 4.0, 0], fov: 44 },
+        { id: 'tunnel', label: 'Hull Tunnel', position: [-18, 3.4, -10], target: [0, 2.0, -5], fov: 46 },
+        { id: 'sail-close', label: 'Sail & Periscopes', position: [-14, 9.5, 11], target: [0, 6.2, 2], fov: 40 },
+        { id: 'top', label: 'Plan View', position: [0, 46, 6], target: [0, 3, 0], fov: 42 },
+      ];
+    } else if (cls === 'icebreaker') {
+      ship = buildIcebreaker(mats, variant, damage);
+      ship.position.set(0, -0.25, 0);
+      ship.rotation.set(0.01, -0.32, -0.05);
+      title = isOcean ? 'RV Borealis (Icebreaker)' : 'RV Aurora (Icebreaker)';
+      subtitle = `48m Arctic Icebreaker · ${suffix} · Seed #${damage.seed}`;
+      exportName = `modern_icebreaker_${tag}`;
+      plinthR = 34;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [-38, 18, 40], target: [0, 7.2, 0], fov: 44 },
+        { id: 'tunnel', label: 'Hull Tunnel', position: [-24, 4.4, -12], target: [0, 2.8, -6.5], fov: 46 },
+        { id: 'helideck', label: 'Breakable Helideck', position: [18, 15, -34], target: [0, 7.0, -16], fov: 44 },
+        { id: 'bridge', label: 'Bridge & Radomes', position: [-20, 17, 22], target: [0, 14.0, 6], fov: 42 },
+      ];
+    } else if (cls === 'liner') {
+      ship = buildOceanLiner(mats, variant, damage);
+      ship.position.set(0, -0.25, 0);
+      ship.rotation.set(0.01, -0.30, -0.05);
+      title = isOcean ? 'SS Thalassa (Ocean Liner)' : 'SS Solitude (Ocean Liner)';
+      subtitle = `54m Classic Ocean Liner · ${suffix} · Seed #${damage.seed}`;
+      exportName = `modern_liner_${tag}`;
+      plinthR = 38;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [-42, 19, 44], target: [0, 8.2, 0], fov: 44 },
+        { id: 'tunnel', label: 'Midship Tunnel', position: [-26, 4.8, -6], target: [0, 3.0, 0], fov: 46 },
+        { id: 'atrium', label: 'Breakable Atrium', position: [20, 18, -36], target: [0, 11.2, -13], fov: 44 },
+        { id: 'promenade', label: 'Promenade & Davits', position: [-22, 15, 18], target: [0, 11.0, 2], fov: 42 },
+      ];
+    } else {
+      const built = buildModernFreighter(mats, variant, false, damage);
+      ship = built.group;
+      ship.position.set(0, -0.38, 0);
+      ship.rotation.set(0.01, -0.28, -0.06);
+      title = isOcean ? 'SS Kestrel (Freighter)' : 'MV Pelagic (Freighter)';
+      subtitle = `56m Cargo Freighter · ${suffix} · Seed #${damage.seed}`;
+      exportName = `modern_freighter_${tag}`;
+      plinthR = 37;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [-42, 19, 44], target: [0, 6.5, 0], fov: 44 },
+        { id: 'tunnel', label: 'Hold #2 Tunnel', position: [-26, 4.6, 4], target: [0, 2.8, 10], fov: 46 },
+        { id: 'deck-gap', label: 'Breakable Hatch', position: [-18, 15, 22], target: [0, 6.0, 10], fov: 44 },
+        { id: 'stern-prop', label: 'Stern & Bridge', position: [24, 11, -40], target: [0, 6.0, -18], fov: 44 },
+      ];
+    }
+    portalOwner = ship;
+    root.name = `Asset_${exportName}`;
+    root.add(ship);
+  } else {
+    const cls: OldShipClass = opts.oldClass ?? 'galleon';
+    const rot: [number, number, number] = [0.02, -0.35, -0.06];
+    const grav = localGravityForEuler(...rot);
+
+    if (cls === 'caravel') {
+      const res = buildCaravel(mats, variant, grav, damage);
+      res.group.position.set(0, -0.10, 0);
+      res.group.rotation.set(...rot);
+      root.add(res.group);
+      portalOwner = res.group;
+      animated.push(...res.animated);
+      title = isOcean ? 'Nossa Senhora (Caravel)' : 'Santa Clara (Caravel)';
+      subtitle = `23m Lateen Caravel · ${suffix} · Seed #${damage.seed}`;
+      exportName = `old_caravel_${tag}`;
+      plinthR = 22;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [22, 11.5, 22], target: [0, 6.0, 0], fov: 44 },
+        { id: 'tunnel', label: 'Hull Tunnel', position: [16, 3.2, 6], target: [0, 1.8, 2.5], fov: 46 },
+        { id: 'ropes-knots', label: 'Ropes & Knots', position: [7.5, 8.8, 4.5], target: [0.4, 7.6, 1.2], fov: 36 },
+        { id: 'stern', label: 'Sterncastle', position: [-14, 7.5, -18], target: [0, 5.0, -9], fov: 42 },
+      ];
+    } else if (cls === 'brigantine') {
+      const res = buildBrigantine(mats, variant, grav, damage);
+      res.group.position.set(0, -0.10, 0);
+      res.group.rotation.set(...rot);
+      root.add(res.group);
+      portalOwner = res.group;
+      animated.push(...res.animated);
+      title = isOcean ? 'Albatross (Brigantine)' : 'Black Swan (Brigantine)';
+      subtitle = `28m Clipper Brigantine · ${suffix} · Seed #${damage.seed}`;
+      exportName = `old_brigantine_${tag}`;
+      plinthR = 26;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [28, 13.5, 26], target: [0, 6.8, 1], fov: 44 },
+        { id: 'tunnel', label: 'Hull Tunnel', position: [18, 3.4, 6], target: [0, 1.8, 2], fov: 46 },
+        { id: 'ropes-knots', label: 'Ropes & Knots', position: [9.5, 6.8, 15.5], target: [0.2, 5.8, 14.5], fov: 36 },
+        { id: 'gaff-rig', label: 'Gaff & Boom Rig', position: [-20, 10.5, -14], target: [-1, 7.8, -5], fov: 42 },
+      ];
+    } else if (cls === 'longship') {
+      const res = buildVikingLongship(mats, variant, grav, damage);
+      res.group.position.set(0, -0.05, 0);
+      res.group.rotation.set(0.02, -0.35, -0.08);
+      root.add(res.group);
+      portalOwner = res.group;
+      animated.push(...res.animated);
+      title = isOcean ? 'Jormungandr (Longship)' : 'Hrafn (Longship)';
+      subtitle = `22m Viking Drakkar · ${suffix} · Seed #${damage.seed}`;
+      exportName = `old_longship_${tag}`;
+      plinthR = 19;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [18, 7.8, 18], target: [0, 3.8, 0], fov: 44 },
+        { id: 'dragon-prow', label: 'Dragon Prow', position: [6.8, 6.2, 15.2], target: [-0.8, 4.8, 10.5], fov: 36 },
+        { id: 'ropes-knots', label: 'Ropes & Shields', position: [7.8, 4.4, 2.2], target: [0.2, 2.2, 0.2], fov: 38 },
+        { id: 'stern-tail', label: 'Serpent Tail', position: [-10, 5.4, -14], target: [0, 3.5, -9], fov: 40 },
+      ];
+    } else if (cls === 'junk') {
+      const res = buildChineseJunk(mats, variant, grav, damage);
+      res.group.position.set(0, -0.08, 0);
+      res.group.rotation.set(...rot);
+      root.add(res.group);
+      portalOwner = res.group;
+      animated.push(...res.animated);
+      title = isOcean ? 'Jade Dragon (Junk)' : 'Golden Phoenix (Junk)';
+      subtitle = `29m Ming Treasure Junk · ${suffix} · Seed #${damage.seed}`;
+      exportName = `old_junk_${tag}`;
+      plinthR = 26;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [28, 13.5, 26], target: [0, 6.8, 0], fov: 44 },
+        { id: 'tunnel', label: 'Hull Tunnel', position: [18, 3.6, 8], target: [0, 2.0, 2.2], fov: 46 },
+        { id: 'battened-sails', label: 'Battened Sails', position: [-20, 13.0, 12], target: [0, 9.2, 0], fov: 42 },
+        { id: 'stern-gallery', label: 'Stern Gallery', position: [-16, 10.0, -24], target: [0, 6.2, -12], fov: 42 },
+      ];
+    } else if (cls === 'trireme') {
+      const res = buildRomanTrireme(mats, variant, grav, damage);
+      res.group.position.set(0, -0.06, 0);
+      res.group.rotation.set(...rot);
+      root.add(res.group);
+      portalOwner = res.group;
+      animated.push(...res.animated);
+      title = isOcean ? 'Poseidon (Trireme)' : 'Aegis (Trireme)';
+      subtitle = `27m Greco-Roman Trireme · ${suffix} · Seed #${damage.seed}`;
+      exportName = `old_trireme_${tag}`;
+      plinthR = 24;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [24, 10.0, 24], target: [0, 4.6, 0], fov: 44 },
+        { id: 'bronze-ram', label: 'Bronze Ram & Eyes', position: [9.5, 4.5, 20.5], target: [-1.0, 2.2, 13.0], fov: 40 },
+        { id: 'tunnel', label: 'Hull Tunnel', position: [16, 3.0, 8], target: [0, 1.5, 3.2], fov: 46 },
+        { id: 'aphlaston', label: 'Aphlaston Stern', position: [-14, 7.2, -20], target: [0, 4.5, -11], fov: 42 },
+      ];
+    } else {
+      const res = buildOldGalleon(mats, variant, false, grav, damage);
+      res.group.position.set(0, -0.15, 0);
+      res.group.rotation.set(...rot);
+      root.add(res.group);
+      portalOwner = res.group;
+      if (res.animated) animated.push(...res.animated);
+      title = isOcean ? 'HMS Meridian (Galleon)' : 'San Aurelio (Galleon)';
+      subtitle = `34m 18th-c. Galleon · ${suffix} · Seed #${damage.seed}`;
+      exportName = `old_galleon_${tag}`;
+      plinthR = 30;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [30, 14.5, 32], target: [0, 8.2, 2], fov: 44 },
+        { id: 'tunnel', label: 'Waist Tunnel', position: [19, 3.8, 9], target: [0, 2.2, 3.5], fov: 46 },
+        { id: 'ropes-knots', label: 'Ropes & Deadeyes', position: [10.8, 6.2, 12.2], target: [3.2, 4.9, 6.8], fov: 34 },
+        { id: 'stern-ornate', label: 'Ornate Transom', position: [-18, 10.5, -28], target: [0, 6.8, -14], fov: 42 },
+      ];
+    }
+    root.name = `Asset_${exportName}`;
+  }
+
+  // Mini turntable drive-through race ribbon running straight through the ship's tunnel!
+  root.updateMatrixWorld(true);
+  const portal = portalOwner ? extractWorldPortal(portalOwner) : null;
+  const waypoints: [number, number, number][] = portal
+    ? (() => {
+        const dx = portal.entry[0] - portal.center[0];
+        const dz = portal.entry[2] - portal.center[2];
+        const l = Math.hypot(dx, dz) || 1;
+        const ux = dx / l, uz = dz / l;
+        return [
+          [portal.entry[0] + ux * 9, Math.max(0.65, portal.entry[1]), portal.entry[2] + uz * 9],
+          portal.entry,
+          portal.center,
+          portal.exit,
+          [portal.exit[0] - ux * 9, Math.max(0.65, portal.exit[1]), portal.exit[2] - uz * 9],
+        ] as [number, number, number][];
+      })()
+    : [[-14, 1.0, 0], [0, 1.0, 0], [14, 1.0, 0]];
+  const race = buildRaceTrackSystem(exportName, root, waypoints, portal ? [portal] : [], false, isOcean);
+  fxGroup.add(race.overlayGroup);
+  animated.push(race.rig);
+
+  const mood = STUDIO_MOODS[0];
+  const sky = buildSkyDome(mood, false);
+  const plinth = buildStudioPlinth(mats, plinthR);
+  fxGroup.add(sky.group, plinth);
+  fxGroup.userData.applyMood = sky.applyMood;
+
+  return {
+    id: kind === 'modern' ? 'modern-asset' : 'old-asset',
+    title,
+    subtitle,
+    variant,
+    root,
+    fxGroup,
+    cameras,
+    moods: STUDIO_MOODS,
+    defaultMoodId: 'neutral-studio',
+    stats: computeSceneStats(root),
+    animated,
+    isTurntable: true,
+    exportName,
+    raceTrack: race.trackData,
+    raceController: race.controller,
+  };
+}

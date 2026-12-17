@@ -1,0 +1,298 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import * as THREE from 'three';
+import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import { buildAssetTurntableScene } from '../src/scene/buildAssetScene';
+import { buildDesertScene } from '../src/scene/buildDesertScene';
+import { buildOceanScene } from '../src/scene/buildOceanScene';
+import { computeSceneStats } from '../src/scene/geom';
+import { MaterialLibrary, MATERIAL_SPECS } from '../src/scene/materials';
+import { buildNavalCorvette, buildOilTanker, buildSubmarine } from '../src/scene/modernFleet';
+import { buildModernFreighter } from '../src/scene/modernShip';
+import { buildIcebreaker, buildOceanLiner } from '../src/scene/moreModernFleet';
+import { buildChineseJunk, buildRomanTrireme } from '../src/scene/moreOldFleet';
+import { buildBrigantine, buildCaravel, buildVikingLongship } from '../src/scene/oldFleet';
+import { buildOldGalleon } from '../src/scene/oldShip';
+import { DEFAULT_DAMAGE, type BuiltScene, type DamageConfig } from '../src/scene/types';
+
+// Minimal FileReader polyfill for Three.js GLTFExporter binary mode in Node.js
+if (typeof (globalThis as Record<string, unknown>).FileReader === 'undefined') {
+  class NodeFileReader {
+    result: ArrayBuffer | string | null = null;
+    onloadend: (() => void) | null = null;
+    onerror: ((err: unknown) => void) | null = null;
+    readAsArrayBuffer(blob: Blob): void {
+      blob
+        .arrayBuffer()
+        .then((ab) => {
+          this.result = ab;
+          this.onloadend?.();
+        })
+        .catch((err) => this.onerror?.(err));
+    }
+    readAsDataURL(blob: Blob): void {
+      blob
+        .arrayBuffer()
+        .then((ab) => {
+          const b64 = Buffer.from(ab).toString('base64');
+          this.result = `data:${blob.type || 'application/octet-stream'};base64,${b64}`;
+          this.onloadend?.();
+        })
+        .catch((err) => this.onerror?.(err));
+    }
+  }
+  (globalThis as Record<string, unknown>).FileReader = NodeFileReader;
+}
+
+function readNumFlag(name: string, fallback: number): number {
+  const idx = process.argv.indexOf(name);
+  if (idx >= 0 && process.argv[idx + 1] !== undefined) {
+    const v = Number(process.argv[idx + 1]);
+    if (Number.isFinite(v)) return v;
+  }
+  return fallback;
+}
+
+const outDir = path.resolve(process.cwd(), 'exports');
+fs.mkdirSync(outDir, { recursive: true });
+
+async function writeGlb(obj: THREE.Object3D, fileName: string): Promise<{ bytes: number; tris: number; mats: number }> {
+  obj.updateMatrixWorld(true);
+  const exporter = new GLTFExporter();
+  const ab = await new Promise<ArrayBuffer>((resolve, reject) => {
+    exporter.parse(
+      obj,
+      (res) => {
+        if (res instanceof ArrayBuffer) resolve(res);
+        else reject(new Error('GLTFExporter did not return ArrayBuffer'));
+      },
+      (err) => reject(err),
+      { binary: true, onlyVisible: true }
+    );
+  });
+  const fullPath = path.join(outDir, fileName);
+  fs.writeFileSync(fullPath, Buffer.from(ab));
+  const stats = computeSceneStats(obj);
+  return { bytes: ab.byteLength, tris: stats.triangles, mats: stats.materials };
+}
+
+function dumpSceneForPreview(scene: BuiltScene, dumpPath: string): void {
+  scene.root.updateMatrixWorld(true);
+  scene.fxGroup.updateMatrixWorld(true);
+  const floats: number[] = [];
+  const p = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const nm = new THREE.Matrix3();
+  const instM = new THREE.Matrix4();
+  const combM = new THREE.Matrix4();
+
+  const collect = (container: THREE.Object3D) => {
+    container.traverse((obj) => {
+      if (!obj.visible) return;
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (!mat || !('isMeshStandardMaterial' in mat) || !mat.isMeshStandardMaterial) return;
+      const geo = mesh.geometry;
+      const pos = geo.getAttribute('position');
+      const nrm = geo.getAttribute('normal');
+      if (!pos || !nrm) return;
+      const idx = geo.index;
+      const col = mat.color;
+      const r = col.r, g = col.g, b = col.b;
+      const rough = mat.roughness;
+      const metal = mat.metalness;
+      const ds = mat.side === THREE.DoubleSide ? 1.0 : 0.0;
+
+      const emitWithMatrix = (mw: THREE.Matrix4) => {
+        nm.getNormalMatrix(mw);
+        const triCount = idx ? idx.count / 3 : pos.count / 3;
+        for (let t = 0; t < triCount; t++) {
+          for (let k = 0; k < 3; k++) {
+            const vi = idx ? idx.getX(t * 3 + k) : t * 3 + k;
+            p.fromBufferAttribute(pos, vi).applyMatrix4(mw);
+            n.fromBufferAttribute(nrm, vi).applyMatrix3(nm).normalize();
+            floats.push(p.x, p.y, p.z, n.x, n.y, n.z);
+          }
+          floats.push(r, g, b, rough, metal, ds);
+        }
+      };
+
+      const im = obj as THREE.InstancedMesh;
+      if (im.isInstancedMesh) {
+        for (let i = 0; i < im.count; i++) {
+          im.getMatrixAt(i, instM);
+          combM.multiplyMatrices(mesh.matrixWorld, instM);
+          emitWithMatrix(combM);
+        }
+      } else {
+        emitWithMatrix(mesh.matrixWorld);
+      }
+    });
+  };
+  collect(scene.root);
+  if (scene.isTurntable) collect(scene.fxGroup);
+
+  const triCount = floats.length / 24;
+  const buf = Buffer.allocUnsafe(4 + floats.length * 4);
+  buf.writeUInt32LE(triCount, 0);
+  new Float32Array(buf.buffer, buf.byteOffset + 4, floats.length).set(floats);
+  fs.writeFileSync(dumpPath, buf);
+}
+
+async function main(): Promise<void> {
+  const dumpOnly = process.argv.includes('--dump-preview');
+  const skipGlb = process.argv.includes('--no-glb');
+  const damage: DamageConfig = {
+    seed: Math.round(readNumFlag('--damage-seed', DEFAULT_DAMAGE.seed)),
+    severity: Math.min(1, Math.max(0.25, readNumFlag('--severity', DEFAULT_DAMAGE.severity))),
+  };
+  console.log(`Building Frontier v3 scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
+
+  const mats = new MaterialLibrary();
+  const desert = buildDesertScene(mats, damage);
+  const ocean = buildOceanScene(mats, damage);
+
+  if (dumpOnly) {
+    fs.mkdirSync('/tmp/frontier_preview', { recursive: true });
+    dumpSceneForPreview(desert, '/tmp/frontier_preview/desert.bin');
+    dumpSceneForPreview(ocean, '/tmp/frontier_preview/ocean.bin');
+    const turntables: Array<[string, BuiltScene]> = [
+      ['modern_freighter', buildAssetTurntableScene(mats, 'modern', 'desert', { modernClass: 'freighter', damage })],
+      ['modern_tanker', buildAssetTurntableScene(mats, 'modern', 'desert', { modernClass: 'tanker', damage })],
+      ['modern_corvette', buildAssetTurntableScene(mats, 'modern', 'desert', { modernClass: 'corvette', damage })],
+      ['modern_submarine', buildAssetTurntableScene(mats, 'modern', 'desert', { modernClass: 'submarine', damage })],
+      ['modern_icebreaker', buildAssetTurntableScene(mats, 'modern', 'desert', { modernClass: 'icebreaker', damage })],
+      ['modern_liner', buildAssetTurntableScene(mats, 'modern', 'desert', { modernClass: 'liner', damage })],
+      ['old_galleon', buildAssetTurntableScene(mats, 'old', 'desert', { oldClass: 'galleon', damage })],
+      ['old_junk', buildAssetTurntableScene(mats, 'old', 'desert', { oldClass: 'junk', damage })],
+      ['old_trireme', buildAssetTurntableScene(mats, 'old', 'desert', { oldClass: 'trireme', damage })],
+    ];
+    const camMap: Record<string, { cameras: BuiltScene['cameras']; mood: BuiltScene['moods'][0] }> = {
+      desert: { cameras: desert.cameras, mood: desert.moods[0] },
+      ocean: { cameras: ocean.cameras, mood: ocean.moods[0] },
+    };
+    for (const [key, sc] of turntables) {
+      dumpSceneForPreview(sc, `/tmp/frontier_preview/${key}.bin`);
+      camMap[key] = { cameras: sc.cameras, mood: sc.moods[0] };
+      console.log(`  preview ${key}: ${sc.stats.triangles} tris, ${sc.raceTrack?.portals.length ?? 0} portals, ${sc.raceTrack?.breakables.length ?? 0} breakables`);
+    }
+    fs.writeFileSync('/tmp/frontier_preview/cameras.json', JSON.stringify(camMap, null, 2));
+    console.log('Desert stats:', desert.stats, 'portals:', desert.raceTrack?.portals.length, 'breakables:', desert.raceTrack?.breakables.length);
+    console.log('Ocean stats:', ocean.stats, 'portals:', ocean.raceTrack?.portals.length, 'breakables:', ocean.raceTrack?.breakables.length);
+  }
+
+  if (!skipGlb) {
+    // Verify strictly zero texture maps on every single material!
+    let texCount = 0;
+    for (const key of Object.keys(MATERIAL_SPECS) as Array<keyof typeof MATERIAL_SPECS>) {
+      const m = mats.get(key);
+      if (m.map || m.normalMap || m.roughnessMap || m.metalnessMap || m.aoMap || m.bumpMap || m.emissiveMap) {
+        texCount++;
+      }
+    }
+    if (texCount > 0) throw new Error(`Flat-material violation: found ${texCount} textures!`);
+
+    const mdShip = buildModernFreighter(mats, 'desert', true, damage).group;
+    const mdStern = mdShip.getObjectByName('Freighter_SternSection');
+    const mdBow = mdShip.getObjectByName('Freighter_BowSection');
+    if (mdStern) { mdStern.position.set(0, 0, -1.6); mdStern.rotation.set(0.02, 0, -0.06); }
+    if (mdBow) { mdBow.position.set(0.8, 0.45, 1.8); mdBow.rotation.set(-0.08, 0.08, -0.14); }
+
+    const ooShip = buildOldGalleon(mats, 'ocean', true, undefined, damage).group;
+    const ooStern = ooShip.getObjectByName('Frigate_SternSection');
+    const ooBow = ooShip.getObjectByName('Frigate_BowSection');
+    if (ooStern) { ooStern.position.set(0, 0, -1.2); ooStern.rotation.set(0.04, 0, -0.08); }
+    if (ooBow) { ooBow.position.set(0.4, 0.25, 1.2); ooBow.rotation.set(-0.08, -0.06, -0.16); }
+
+    const jobs: Array<[string, THREE.Object3D]> = [
+      ['desert_shipwreck_scene.glb', desert.root],
+      ['ocean_shipwreck_scene.glb', ocean.root],
+      ['modern_freighter_desert.glb', mdShip],
+      ['modern_freighter_ocean.glb', buildModernFreighter(mats, 'ocean', false, damage).group],
+      ['modern_tanker_desert.glb', buildOilTanker(mats, 'desert', damage)],
+      ['modern_corvette_desert.glb', buildNavalCorvette(mats, 'desert', damage)],
+      ['modern_submarine_desert.glb', buildSubmarine(mats, 'desert', damage)],
+      ['modern_icebreaker_desert.glb', buildIcebreaker(mats, 'desert', damage)],
+      ['modern_liner_desert.glb', buildOceanLiner(mats, 'desert', damage)],
+      ['old_galleon_desert.glb', buildOldGalleon(mats, 'desert', false, undefined, damage).group],
+      ['old_galleon_ocean.glb', ooShip],
+      ['old_caravel_desert.glb', buildCaravel(mats, 'desert', undefined, damage).group],
+      ['old_brigantine_desert.glb', buildBrigantine(mats, 'desert', undefined, damage).group],
+      ['old_longship_desert.glb', buildVikingLongship(mats, 'desert', undefined, damage).group],
+      ['old_junk_desert.glb', buildChineseJunk(mats, 'desert', undefined, damage).group],
+      ['old_trireme_desert.glb', buildRomanTrireme(mats, 'desert', undefined, damage).group],
+    ];
+
+    let totalBytes = 0;
+    const rows: string[] = [];
+    for (const [name, obj] of jobs) {
+      const res = await writeGlb(obj, name);
+      totalBytes += res.bytes;
+      const mb = (res.bytes / (1024 * 1024)).toFixed(2);
+      console.log(`  ${name.padEnd(32)} ${mb.padStart(6)} MB | ${String(res.tris).padStart(7)} tris | ${String(res.mats).padStart(2)} flat mats`);
+      rows.push(`| \`${name}\` | ${mb} MB | ${res.tris.toLocaleString('en-US')} | ${res.mats} |`);
+    }
+    console.log(`Total exported GLB size: ${(totalBytes / (1024 * 1024)).toFixed(2)} MB (${jobs.length} files)`);
+    console.log('Verified: 0 image textures, 100% pure flat PBR materials.');
+
+    // Export machine-readable race splines, drive-through tunnel portals & breakable deck-gap AABBs!
+    const racePayload = {
+      generator: 'Frontier Shipwreck Engine v3',
+      units: 'meters',
+      upAxis: 'Y',
+      damage,
+      tracks: [desert.raceTrack, ocean.raceTrack].filter(Boolean),
+    };
+    fs.writeFileSync(path.join(outDir, 'race_paths.json'), JSON.stringify(racePayload, null, 2));
+    console.log('Wrote exports/race_paths.json');
+
+    const matLines = Object.values(MATERIAL_SPECS)
+      .map((s) => `| \`${s.name}\` | \`${s.color}\` | ${s.roughness.toFixed(2)} | ${s.metalness.toFixed(2)} | ${s.category} |`)
+      .join('\n');
+
+    const guide = `# Frontier Shipwreck Assets — AAA Import Guide
+
+All scenes and hero vessels are exported in **binary glTF 2.0 (\`.glb\`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with \`--damage-seed ${damage.seed} --severity ${damage.severity}\`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
+
+## Exported Files (${jobs.length} GLBs · ${(totalBytes / (1024 * 1024)).toFixed(2)} MB)
+
+| File | Size | Triangles | Flat Materials |
+| :--- | ---: | ---: | ---: |
+${rows.join('\n')}
+
+## Race Paths, Drive-Through Tunnels & Breakable Deck Gaps
+
+- **\`exports/race_paths.json\`**: Closed spline waypoints, port-to-starboard hull-tunnel portals (\`entry\`, \`center\`, \`exit\`, \`width\`, \`height\`), and breakable deck-gap trigger bounding boxes for both **Skeleton Dune (Desert)** and **Abyssal Shelf (Ocean)**.
+- **\`Breakable_DeckGap_*\` glTF Nodes**: Every hero vessel includes a named group spanning a deck gap (cargo hold hatch, helideck grate, promenade glass atrium skylight, waist plank bridge, or catwalk). Each group contains independent pre-fractured shard child meshes (\`Shard_0..N\`) plus an intact rim frame — swap in a Chaos/PhysX/Jolt trigger volume matching \`race_paths.json\` so players can smash straight through on contact.
+- **Unobstructed Hull Tunnels**: Internal transverse ribs, stringers, bulkheads, boilers, and submarine ring frames are procedurally carved clear inside each tunnel's corridor (\`side: 0\`), paired with outward-curled 3D torn-steel petals and salvaged drive-up ramps (\`Desert_RaceRamps\` / \`Ocean_RaceRamps\`).
+- **Non-Exported Overlays**: Sky domes, volumetric god rays, dust/marine snow, and the glowing \`FX_RacePathOverlay\` ribbon stay strictly out of \`.glb\` exports.
+- **Regenerate with a Custom Damage Seed**:
+  \`\`\`bash
+  npx tsx scripts/export-glb.ts --damage-seed 1337 --severity 0.75
+  \`\`\`
+
+## Engine Import Notes
+
+- **Unreal Engine 5**: Drag & drop \`.glb\` into the Content Browser (Interchange glTF importer; meters convert to centimeters automatically). Bind \`Breakable_DeckGap_*\` groups to Geometry Collections or simulate physics on \`Shard_*\` children on trigger overlap.
+- **Unity (URP / HDRP)**: Import via \`com.unity.cloud.gltfast\` (native 1 unit = 1 m). Attach a trigger collider to each \`Breakable_DeckGap_*\` node and add \`Rigidbody\` impulses to its child shards.
+- **Godot 4**: Drop directly into \`res://\`. Native glTF 2.0 Y-up meter import with named flat \`StandardMaterial3D\` slots.
+- **Blender 4+**: \`File -> Import -> glTF 2.0 (.glb/.gltf)\`. Bake Material IDs directly from the distinct \`M_*\` flat PBR slots.
+
+## Flat PBR Material Slots (${Object.keys(MATERIAL_SPECS).length})
+
+| Material Name | Base Color (sRGB) | Roughness | Metalness | Category |
+| :--- | :---: | ---: | ---: | :--- |
+${matLines}
+`;
+    fs.writeFileSync(path.join(outDir, 'ASSET_GUIDE.md'), guide);
+    console.log('Wrote exports/ASSET_GUIDE.md');
+  }
+
+  mats.dispose();
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -193,17 +193,32 @@ export function buildLiveGeneratedBuilding(
     push({ mat: pal.podium, x: W * 0.5 + 0.06, y: groundH - fasciaH * 0.5, z: 0, w: 0.4, h: fasciaH, d: D + 0.3 });
     push({ mat: pal.podium, x: -W * 0.5 - 0.06, y: groundH - fasciaH * 0.5, z: 0, w: 0.4, h: fasciaH, d: D + 0.3 });
     const entryBay = Math.floor(cfg.baysX / 2);
+    const awnMat: MaterialKey = cfg.facade === 'amber_stagger' ? 'bldg_awning_burgundy' : cfg.facade === 'terracotta_fluted' ? 'bldg_awning_forest' : 'bldg_wall_charcoal';
+    // Stepped granite plinth water-table + brass reveal trim on front piers
+    for (let ix = 0; ix <= cfg.baysX; ix++) {
+      const px = Math.max(-W * 0.5 + 0.35, Math.min(W * 0.5 - 0.35, -W * 0.5 + ix * bayW));
+      push({ mat: 'bldg_granite_plinth', x: px, y: 0.34, z: D * 0.5 + 0.10, w: colW * 1.4, h: 0.68, d: 0.50 });
+      push({ mat: 'bldg_brass_warm', x: px, y: 0.70, z: D * 0.5 + 0.12, w: colW * 1.46, h: 0.05, d: 0.54 });
+      push({ mat: 'bldg_light_warm', x: px, y: 2.38, z: D * 0.5 + 0.28, w: 0.12, h: 0.28, d: 0.10 });
+    }
     for (let b = 0; b < cfg.baysX; b++) {
       const bx = -W * 0.5 + (b + 0.5) * bayW;
       const ww = bayW - colW * 1.15;
       if (b === entryBay) {
-        push({ mat: 'bldg_glass_lobby', x: bx, y: openY, z: D * 0.5 - 0.38, w: ww, h: openH, d: 0.05, glass: true });
-        push({ mat: 'bldg_frame_dark', x: bx, y: groundH - fasciaH - 0.05, z: D * 0.5 + 0.78, w: bayW * 1.18, h: 0.16, d: 1.5 });
-        push({ mat: 'bldg_light_warm', x: bx, y: groundH - fasciaH - 0.14, z: D * 0.5 + 0.62, w: bayW * 0.85, h: 0.04, d: 0.18 });
-        push({ mat: 'bldg_curb', x: bx, y: 0.09, z: D * 0.5 + 0.4, w: bayW * 1.15, h: 0.18, d: 0.7 });
+        // Deep recessed glazed vestibule + brass portal surround + marquee canopy w/ tie-rods + 2-tier steps
+        push({ mat: 'bldg_glass_lobby', x: bx, y: openY, z: D * 0.5 - 0.88, w: ww, h: openH, d: 0.05, glass: true });
+        push({ mat: 'bldg_brass_warm', x: bx, y: groundH - fasciaH - 0.10, z: D * 0.5 + 0.14, w: ww + 0.22, h: 0.20, d: 0.34 });
+        push({ mat: 'bldg_frame_dark', x: bx, y: groundH - fasciaH - 0.05, z: D * 0.5 + 0.96, w: bayW * 1.32, h: 0.20, d: 1.85 });
+        push({ mat: 'bldg_brass_warm', x: bx, y: groundH - fasciaH - 0.14, z: D * 0.5 + 1.86, w: bayW * 1.36, h: 0.06, d: 0.06 });
+        push({ mat: 'bldg_light_warm', x: bx, y: groundH - fasciaH - 0.16, z: D * 0.5 + 0.92, w: bayW * 0.92, h: 0.04, d: 0.22 });
+        push({ mat: 'bldg_granite_plinth', x: bx, y: 0.25, z: D * 0.5 + 0.10, w: bayW * 1.18, h: 0.18, d: 0.88 });
+        push({ mat: 'bldg_curb_light', x: bx, y: 0.085, z: D * 0.5 + 0.36, w: bayW * 1.32, h: 0.17, d: 1.32 });
       } else {
-        push({ mat: 'bldg_glass_lobby', x: bx, y: openY, z: D * 0.5 - 0.16, w: ww, h: openH, d: 0.05, glass: true });
-        push({ mat: 'bldg_frame_dark', x: bx, y: 0.50, z: D * 0.5 - 0.15, w: ww, h: 0.28, d: 0.22 });
+        // Granite bulkhead dado + projecting sill + recessed storefront glazing + sloped retail awning canopy
+        push({ mat: 'bldg_granite_plinth', x: bx, y: 0.65, z: D * 0.5 - 0.18, w: ww, h: 0.62, d: 0.30 });
+        push({ mat: 'bldg_curb_light', x: bx, y: 0.98, z: D * 0.5 - 0.14, w: ww + 0.10, h: 0.08, d: 0.40 });
+        push({ mat: 'bldg_glass_lobby', x: bx, y: 1.02 + (openH - 0.68) * 0.5, z: D * 0.5 - 0.24, w: ww, h: openH - 0.68, d: 0.05, glass: true });
+        push({ mat: awnMat, x: bx, y: groundH - fasciaH - 0.58, z: D * 0.5 + 0.62, w: ww + 0.08, h: 0.24, d: 1.12 });
       }
       push({ mat: b === entryBay ? 'bldg_hvac_grey' : pal.podium, x: bx, y: openY, z: -D * 0.5 + 0.08, w: ww, h: openH, d: 0.22 });
     }
@@ -344,30 +359,84 @@ export function buildLiveGeneratedBuilding(
         statMb.addBox('bldg_scaffold_galv', W, 0.04, 0.04, 0, y + 1.0, D * 0.5 + 1.35);
       }
     }
-    // Optional animated tower crane
+    // Optional animated high-detail tower crane (cruciform ballast, climbing cage, open lattice jib, cab, 4-fall hook)
     if (cfg.hasCrane) {
       const cMat: MaterialKey = cfg.craneColor === 'red' ? 'bldg_crane_red' : cfg.craneColor === 'blue' ? 'bldg_crane_blue' : 'bldg_crane_yellow';
-      const cx = W * 0.5 + 3.2, cz = D * 0.5 - 1.2, mh = topS + 10.5;
-      statMb.addBox('bldg_concrete_dark', 4.4, 0.65, 4.4, cx, 0.325, cz);
-      for (const ox of [-0.72, 0.72]) for (const oz of [-0.72, 0.72]) {
-        statMb.addBox(cMat, 0.16, mh, 0.16, cx + ox, mh * 0.5, cz + oz);
+      const cx = W * 0.5 + 3.4, cz = D * 0.5 - 1.2, mh = topS + 11.0;
+      statMb.addBox('bldg_concrete_dark', 5.2, 0.30, 1.9, cx, 0.15, cz);
+      statMb.addBox('bldg_concrete_dark', 1.9, 0.30, 5.2, cx, 0.15, cz);
+      statMb.addBox(cMat, 4.9, 0.45, 1.35, cx, 0.50, cz);
+      statMb.addBox(cMat, 1.35, 0.45, 4.9, cx, 0.50, cz);
+      for (let k = 0; k < 4; k++) {
+        const a = k * Math.PI * 0.5;
+        statMb.addBox('bldg_concrete_slab', 1.22, 0.88, 1.22, cx + Math.cos(a) * 1.9, 1.15, cz + Math.sin(a) * 1.9);
       }
-      for (let y = 2.0; y < mh; y += 2.2) {
-        statMb.addBox(cMat, 1.55, 0.08, 0.08, cx, y, cz + 0.72);
-        statMb.addBox(cMat, 1.55, 0.08, 0.08, cx, y, cz - 0.72);
-        statMb.addBox(cMat, 0.08, 0.08, 1.55, cx + 0.72, y, cz);
-        statMb.addBox(cMat, 0.08, 0.08, 1.55, cx - 0.72, y, cz);
+      for (const ox of [-0.75, 0.75]) for (const oz of [-0.75, 0.75]) {
+        statMb.addBox(cMat, 0.16, mh - 0.7, 0.16, cx + ox, 0.7 + (mh - 0.7) * 0.5, cz + oz);
       }
+      for (let y = 2.0; y < mh; y += 2.1) {
+        statMb.addBox(cMat, 1.58, 0.08, 0.08, cx, y, cz + 0.75);
+        statMb.addBox(cMat, 1.58, 0.08, 0.08, cx, y, cz - 0.75);
+        statMb.addBox(cMat, 0.08, 0.08, 1.58, cx + 0.75, y, cz);
+        statMb.addBox(cMat, 0.08, 0.08, 1.58, cx - 0.75, y, cz);
+      }
+      // Hydraulic climbing cage collar + yellow toe-board catwalk
+      const cyC = mh - 4.2;
+      statMb.addBox('bldg_scaffold_galv', 2.9, 0.12, 2.9, cx, cyC + 2.6, cz);
+      statMb.addBox('bldg_road_yellow', 2.94, 0.14, 0.06, cx, cyC + 2.74, cz + 1.44);
+      statMb.addBox('bldg_road_yellow', 2.94, 0.14, 0.06, cx, cyC + 2.74, cz - 1.44);
+      statMb.addBox('bldg_shore_orange', 0.18, 1.8, 0.18, cx + 1.05, cyC + 1.1, cz);
+      statMb.addBox('bldg_shore_orange', 0.18, 1.8, 0.18, cx - 1.05, cyC + 1.1, cz);
+
       craneSlew = new THREE.Group();
       craneSlew.position.set(cx, mh, cz);
       const jibMb = new MeshBatcher();
-      jibMb.addBox(cMat, 1.4, 1.3, 19.0, 0, 1.2, 8.5);
-      jibMb.addBox(cMat, 1.4, 0.9, 8.5, 0, 1.0, -4.5);
-      jibMb.addBox('bldg_concrete_light', 1.9, 2.2, 1.6, 0, 0.2, -7.8);
-      jibMb.addBox('bldg_precast_white', 1.15, 1.6, 1.5, 1.5, 0.1, 0.6);
-      jibMb.addBox(cMat, 0.75, 5.4, 0.75, 0, 3.8, 0);
-      jibMb.addBox('bldg_frame_dark', 0.08, 9.5, 0.08, 0, -4.2, 11.2);
-      jibMb.addBox(cMat, 0.48, 0.58, 0.28, 0, -9.1, 11.2);
+      // Slewing ring + turret + raked panoramic cab w/ AC & glass
+      jibMb.addCylinder('bldg_cast_iron', 0.96, 0.96, 0.42, 12, 0, 0.25, 0);
+      jibMb.addBox(cMat, 2.0, 0.78, 2.1, 0, 0.92, 0);
+      jibMb.addBox('bldg_precast_white', 1.24, 0.20, 1.88, 1.65, 1.02, 0.78);
+      jibMb.addBox('bldg_frame_dark', 1.24, 0.22, 1.62, 1.65, -0.72, 0.65);
+      jibMb.addBox('bldg_glass_curtain', 1.14, 1.48, 1.42, 1.65, 0.15, 0.72);
+      jibMb.addBox('bldg_hvac_grey', 0.75, 0.44, 0.32, 1.65, 0.0, -0.32);
+      const strut = (mat: MaterialKey, a: [number, number, number], b: [number, number, number], r: number, segs = 4) =>
+        jibMb.addTube(mat, [new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(b[0], b[1], b[2])], r, segs);
+      // Open triangular lattice jib + tapered cathead + twin pendant tie-rods
+      const jL = 20.5;
+      for (const sx of [-0.66, 0.66]) strut(cMat, [sx, 0.88, 0.6], [sx, 0.88, jL], 0.07, 5);
+      strut(cMat, [0, 2.45, 0.6], [0, 2.45, jL - 2.6], 0.075, 5);
+      strut(cMat, [0, 2.45, jL - 2.6], [0, 1.65, jL], 0.068, 5);
+      for (let z = 0.8; z < jL - 0.5; z += 2.2) {
+        const th = z < jL - 2.6 ? 2.45 : 1.95;
+        strut(cMat, [-0.66, 0.88, z], [0.66, 0.88, z], 0.035, 4);
+        strut(cMat, [-0.66, 0.88, z], [0, th, z], 0.034, 4);
+        strut(cMat, [0.66, 0.88, z], [0, th, z], 0.034, 4);
+      }
+      strut(cMat, [-0.72, 1.3, -0.6], [0, 7.6, 0], 0.08, 4);
+      strut(cMat, [0.72, 1.3, -0.6], [0, 7.6, 0], 0.08, 4);
+      strut(cMat, [-0.72, 1.3, 0.6], [0, 7.6, 0], 0.08, 4);
+      strut(cMat, [0.72, 1.3, 0.6], [0, 7.6, 0], 0.08, 4);
+      jibMb.addCylinder('bldg_signal_red', 0.14, 0.14, 0.28, 6, 0, 8.2, 0);
+      strut('bldg_frame_dark', [0, 7.6, 0.2], [0, 2.45, jL * 0.42], 0.032, 4);
+      strut('bldg_frame_dark', [0, 7.6, 0.2], [0, 2.45, jL * 0.78], 0.030, 4);
+      // Counter-jib, winch drum & 5 concrete counterweight slabs
+      for (const sx of [-0.72, 0.72]) {
+        strut(cMat, [sx, 0.88, -0.6], [sx, 0.88, -9.2], 0.09, 5);
+        strut('bldg_frame_dark', [sx * 0.3, 7.6, -0.2], [sx, 1.1, -8.2], 0.032, 4);
+      }
+      jibMb.addBox('bldg_scaffold_galv', 1.4, 0.08, 8.4, 0, 0.92, -4.6);
+      jibMb.addBox('bldg_cast_iron', 0.88, 0.82, 1.05, 0, 1.42, -4.0);
+      for (let k = 0; k < 5; k++) {
+        jibMb.addBox(k % 2 === 0 ? 'bldg_concrete_light' : 'bldg_concrete_slab', 1.88, 2.4, 0.32, 0, 0.95, -8.7 + k * 0.42);
+      }
+      // 4-wheel trolley + 4-fall striped hook block
+      const tz = 11.4;
+      jibMb.addBox('bldg_frame_dark', 1.52, 0.28, 1.42, 0, 0.72, tz);
+      for (const sx of [-0.14, 0.14]) for (const sz of [-0.08, 0.08]) {
+        strut('bldg_frame_dark', [sx, 0.58, tz + sz], [sx * 0.7, -9.2, tz + sz], 0.015, 4);
+      }
+      jibMb.addBox(cMat, 0.56, 0.68, 0.36, 0, -9.52, tz);
+      jibMb.addBox('bldg_road_yellow', 0.58, 0.14, 0.38, 0, -9.52, tz);
+      jibMb.addBox('bldg_cast_iron', 0.18, 0.52, 0.16, 0, -10.08, tz);
       const jibGrp = jibMb.build('CraneJib', mats);
       craneSlew.add(jibGrp);
       group.add(craneSlew);

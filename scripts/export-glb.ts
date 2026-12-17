@@ -184,7 +184,7 @@ async function main(): Promise<void> {
     seed: Math.round(readNumFlag('--damage-seed', DEFAULT_DAMAGE.seed)),
     severity: Math.min(1, Math.max(0.25, readNumFlag('--severity', DEFAULT_DAMAGE.severity))),
   };
-  console.log(`Building Frontier v16 (Aircraft + Trains + Tanks + 8 Comms + 21 C++20 Buildings & Cities) (seed=${damage.seed}, severity=${damage.severity})...`);
+  console.log(`Building Frontier v17 (Aircraft + Trains + Tanks + 8 Comms + 24 C++20 Buildings, Cities & Spline Roads) (seed=${damage.seed}, severity=${damage.severity})...`);
 
   const needPlanes = !skipGlb || dumpPlanes;
   const needShips = !skipGlb || dumpOnly;
@@ -295,6 +295,8 @@ async function main(): Promise<void> {
         buildingClass: bk,
         buildingShowBlastSphere: false,
         buildingCranesActive: false,
+        buildingPotholeLevel: bk.startsWith('road_') ? 2 : 1,
+        buildingShowSplines: false,
       });
       dumpSceneForPreview(sc, `/tmp/frontier_preview/${bk}.bin`);
       const mood = sc.moods.find((m) => m.id === sc.defaultMoodId) ?? sc.moods[0];
@@ -302,6 +304,14 @@ async function main(): Promise<void> {
       const shards = sc.buildingController?.getShardCount() ?? 0;
       console.log(`  preview ${bk.padEnd(26)} ${String(sc.stats.triangles).padStart(7)} tris${shards ? ` | ${shards} shards` : ''}`);
     }
+    // Also dump spline-viz overlay frame of road_stress_junctions!
+    const scSpl = buildAssetTurntableScene(mats, 'building', 'desert', {
+      buildingClass: 'road_stress_junctions',
+      buildingShowSplines: true,
+      buildingPotholeLevel: 2,
+    });
+    dumpSceneForPreview(scSpl, '/tmp/frontier_preview/road_stress_junctions_splines.bin');
+    bCam['road_stress_junctions_splines'] = bCam['road_stress_junctions'];
     // Also dump mid-detonation (t=0.85s) & noisy-UV-sphere boolean preview frames of bldg_ruin_corner!
     const scMid = buildAssetTurntableScene(mats, 'building', 'desert', { buildingClass: 'bldg_ruin_corner', buildingShowBlastSphere: false });
     scMid.buildingController?.setTime(0.85);
@@ -562,15 +572,23 @@ async function main(): Promise<void> {
       .map((s) => `| \`${s.name}\` | \`${s.color}\` | ${s.roughness.toFixed(2)} | ${s.metalness.toFixed(2)} | ${s.category} |`)
       .join('\n');
 
-    const guide = `# Frontier v16 — Shipwreck, Aircraft, Train, Tank, Comms & City/Building Exhibits Guide
+    const guide = `# Frontier v17 — Shipwreck, Aircraft, Train, Tank, Comms, Building & Spline Road Exhibits Guide
 
-All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Current Military), procedural modular trains, **10 articulated next-gen hexagonal-turret concept tanks**, **8 C++20 communication towers & satellite dishes**, and **21 C++20 architectural buildings, construction sites & nuclear-fractured urban centres** (plus 3 \`.fracture.bin\` rigid-body physics sidecars) are exported in **binary glTF 2.0 (\`.glb\`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with \`--damage-seed ${damage.seed} --severity ${damage.severity}\`), and **100% pure textureless PBR materials** (zero bitmap textures, zero AI-generated images).
+All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Current Military), procedural modular trains, **10 articulated next-gen hexagonal-turret concept tanks**, **8 C++20 communication towers & satellite dishes**, and **24 C++20 architectural buildings, construction sites, nuclear-fractured urban centres & small-block spline road networks** (plus 3 \`.fracture.bin\` rigid-body physics sidecars) are exported in **binary glTF 2.0 (\`.glb\`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with \`--damage-seed ${damage.seed} --severity ${damage.severity}\`), and **100% pure textureless PBR materials** (zero bitmap textures, zero AI-generated images).
 
 ## Exported Files (${jobs.length + commsCount + bldgCount} GLBs · ${(totalBytes / (1024 * 1024)).toFixed(2)} MB)
 
 | File | Size | Triangles | PBR Materials |
 | :--- | ---: | ---: | ---: |
 ${rows.join('\n')}
+
+## v17 Highlights — Detailed Cranes, Ground-Floor Podiums & Spline Road System
+
+- **Spline-Based Road & Multi-Curve N-Way Junction Engine (\`exhibits/bldg_roads.hpp\`)**: Catmull-Rom road splines with automatic curve-curve intersection detection, N-way hub clustering (2, 3, 4, 5, 6+ curves meeting at a single point form one unified junction polygon), per-arm curb trimming & quadratic Bézier fillet curb returns, continuous \`heightFn(x, z)\` incline/hill/mountain conformity, segmented alternating granite curbstones, concrete gutter pans, running-bond tiled sidewalks, dropped-curb ADA ramps with yellow tactile dome strips, parallel & 45° angled parking bays (including blue accessible stalls & wheel stops), recessed cast-iron stormwater drain grates with curb-inlet hoods, circular bolted manholes, sidewalk handholes, strictly upright city props (curved LED streetlamps, mast-arm traffic signals, red fire hydrants, timber benches, bins, bike racks, utility cabinets, pay-stations, STOP/street-name signs, glass bus shelter, tree pits w/ grates, cones), toggleable 3D multi-layered potholes (\`Potholes_Light\` / \`Potholes_Extra\`, jagged cracked asphalt rim, gravel sub-base, pebbles, physical wet puddles), and toggleable \`RoadSplineViz\`.
+- **3 Compact Small-Block Road Exhibits**: \`road_junction_block\` (58×58 m flat 5-way single-point hub + 3-way Y-branch + 4 v17 showcase buildings), \`road_hillside_block\` (58×58 m sloped mountain-incline block climbing ~7.5 m with retaining walls & stepped deep-granite building foundation skirts), and \`road_stress_junctions\` (60×60 m 6-way asymmetric starburst hub + acute 34°–68° crisscrossing test pad). Plus upgraded curbs, gutters, drains, manholes, ADA ramps, signals, hydrants & toggleable potholes on \`city_downtown\`, \`city_construction\`, and \`city_apocalypse\`.
+- **Interactive WebGL Road Lab (\`src/scene/liveRoadGen.ts\`)**: Real-time controls for preset, hill shape & incline grade (0–22%), crossing angle (25°–90°), parking mode, pothole count (0–28) / +1 / clear / wet puddles / click-directly-on-road pothole placement, and spline/prop/building toggles.
+- **Redesigned Architectural Ground Floors (\`exhibits/bldg_generator.hpp\`)**: 5 distinct podium archetypes (\`MonumentalLobby\`, \`RetailMarquee\`, \`GalleryColonnade\`, \`CivicPavilion\`, \`UrbanIndustrial\`) with dressed-granite water-tables, brass-inlaid piers, up/down wall sconces, 3-wing circular revolving doors, deeply recessed vestibules, twin tie-rod cantilevered marquee canopies, sloped striped fabric awnings, projecting blade signs, ADA side ramps, flanking planters, brass Siamese FDC standpipes, 3D interior reception/pendant/display setups, wrapped corner storefronts, ribbed louver vents, rear sectional loading shutters w/ yellow bollards, and tiled standalone sidewalk plinths.
+- **Upgraded High-Detail Tower Cranes (\`exhibits/bldg_construction.hpp\`)**: Cruciform I-beam undercarriage w/ outrigger jacks & knee braces, 4×2 stacked ballast blocks w/ tie-down straps, bolted mast splice collars, internal caged ladder & rest platforms, hydraulic telescoping climbing cage w/ chrome rams & yellow toe-boards, pinned tie-in anchorage collars, circular toothed slewing ring w/ twin vertical slew-drive motors, raked panoramic cab w/ interior seat/consoles, AC condenser & wiper, cathead spire w/ grooved sheave, beacon & anemometer, twin-bar pendant stays w/ turnbuckles, tapered jib nose w/ running rails, wire ropes, worklights & side sign, 4-wheel flanged trolley, 4-fall hazard-striped hook block w/ curved forged hook & latch, and counter-jib w/ grooved hoist winch drum, motor, control cabinet & stepped precast counterweight slabs.
 
 ## v16 Highlights — C++20 Building Generator, 12 Facades, Construction & Noisy-Sphere Fracture
 

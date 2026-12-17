@@ -14,16 +14,17 @@ import { MATERIAL_SPECS, type MaterialKey, type MaterialLibrary } from './materi
 import type {
   AnimatedRig,
   BuildingCategory,
-  BuildingClass,
   BuildingController,
+  BuildingExhibitId,
   CameraPreset,
+  RoadPotholeLevel,
 } from './types';
 
 export interface BuildingEntry {
-  id: Exclude<BuildingClass, 'bldg_live_generator'>;
+  id: BuildingExhibitId;
   label: string;
   shortLabel: string;
-  category: Exclude<BuildingCategory, 'generator'>;
+  category: Exclude<BuildingCategory, 'generator' | 'road_lab'>;
   subtitle: string;
   plinthRadius: number;
   shadowFrustum: number;
@@ -32,7 +33,10 @@ export interface BuildingEntry {
   hasFracture?: boolean;
   hasBlastSphere?: boolean;
   hasCranes?: boolean;
+  hasPotholes?: boolean;
+  hasSplineViz?: boolean;
   isCity?: boolean;
+  isRoadBlock?: boolean;
   tags: string[];
 }
 
@@ -59,6 +63,7 @@ export const BUILDING_CATALOGUE: BuildingEntry[] = [
     defaultMoodId: 'city-daylight',
     isCity: true,
     hasCranes: true,
+    hasPotholes: true,
     cameras: [
       { id: 'hero', label: 'Aerial 3/4', position: [62, 40, 68], target: [0, 14, -2], fov: 46 },
       { id: 'street', label: 'Street Canyon', position: [2, 5.2, 32], target: [0, 14, -14], fov: 50 },
@@ -78,6 +83,7 @@ export const BUILDING_CATALOGUE: BuildingEntry[] = [
     defaultMoodId: 'city-daylight',
     isCity: true,
     hasCranes: true,
+    hasPotholes: true,
     cameras: [
       { id: 'hero', label: 'Aerial 3/4', position: [58, 38, 66], target: [0, 16, -2], fov: 46 },
       { id: 'canyon', label: 'Crane Canyon', position: [0, 4.5, 24], target: [0, 22, -12], fov: 56 },
@@ -97,6 +103,7 @@ export const BUILDING_CATALOGUE: BuildingEntry[] = [
     defaultMoodId: 'city-apocalypse',
     isCity: true,
     hasBlastSphere: true,
+    hasPotholes: true,
     cameras: [
       { id: 'hero', label: 'Aerial Ruin', position: [14, 24, 50], target: [-2, 12, -6], fov: 48 },
       { id: 'crater', label: 'Ground Zero', position: [4, 4.5, 24], target: [-4, 12, -10], fov: 52 },
@@ -273,7 +280,8 @@ export const BUILDING_CATALOGUE: BuildingEntry[] = [
       { id: 'hero', label: 'Overview', position: [21, 14, 28], target: [1, 6.2, -0.5], fov: 44 },
       { id: 'rebar', label: 'Rebar & Shores', position: [-4, 4.5, 11], target: [-3.5, 2.5, 3], fov: 44 },
       { id: 'boom', label: 'Placing Boom', position: [5, 7.5, 8], target: [-1, 5, -3], fov: 42 },
-      { id: 'crane', label: 'Tower Crane', position: [20, 15, 14], target: [8, 11, -3], fov: 44 },
+      { id: 'crane', label: 'Tower Crane', position: [19, 15, 11], target: [8.8, 12.2, -3.2], fov: 40 },
+      { id: 'cab', label: 'Cab & Winch', position: [14.5, 14.2, 2.2], target: [9.0, 12.6, -3.0], fov: 38 },
     ],
     tags: ['Tower Crane', 'Placing Boom', 'Alimak Hoist', 'Scaffold Bay', 'Acrow Shores & H20', 'Column & Wall Rebar'],
   },
@@ -327,11 +335,61 @@ export const BUILDING_CATALOGUE: BuildingEntry[] = [
     ],
     tags: ['Dual Blast Lobes', '280 Physics Shards', '560 Bent Rebar', 'Copper + Concrete Caps'],
   },
+
+  // --- 3 v17 Small-Block Spline Road & Multi-Curve Junction Exhibits ---
+  {
+    id: 'road_junction_block',
+    label: 'Junction Block (5-Way Hub)',
+    shortLabel: '1. Junction Block',
+    category: 'roads',
+    subtitle: 'C++20 compact 58×58 m spline block · 5-way single-point hub (3 curves), 3-way Y-branch, parallel + 45° angled parking, tiled sidewalks, curbs, ADA ramps, drains, props & potholes',
+    plinthRadius: 48, shadowFrustum: 48, defaultMoodId: 'city-daylight',
+    hasPotholes: true, hasSplineViz: true, isRoadBlock: true,
+    cameras: [
+      { id: 'hero', label: 'Aerial 3/4', position: [38, 30, 44], target: [0, 3.0, 0], fov: 44 },
+      { id: 'hub', label: '5-Way Hub', position: [14, 10.5, 16], target: [0, 1.0, 0], fov: 46 },
+      { id: 'street', label: 'Street & Storefronts', position: [-18, 4.2, 10], target: [-6, 3.2, -10], fov: 50 },
+      { id: 'top', label: 'Plan View', position: [0, 62, 8], target: [0, 1.0, 0], fov: 44 },
+    ],
+    tags: ['5-Way Spline Hub', '3-Way Y-Junction', 'Parallel & 45° Parking', 'Tiled Curbs & ADA Ramps', 'Drains, Manholes & Props', 'Toggleable 3D Potholes'],
+  },
+  {
+    id: 'road_hillside_block',
+    label: 'Hillside Block (Inclined)',
+    shortLabel: '2. Hillside Slope',
+    category: 'roads',
+    subtitle: 'C++20 sloped 58×58 m mountain-incline block · Roads draped over ~7.5 m ridge, sloped 4-way & 3-way junctions, strictly upright props, retaining walls & deep granite foundations',
+    plinthRadius: 48, shadowFrustum: 48, defaultMoodId: 'city-golden',
+    hasPotholes: true, hasSplineViz: true, isRoadBlock: true,
+    cameras: [
+      { id: 'hero', label: 'Aerial 3/4', position: [44, 28, 42], target: [0, 5.2, -2], fov: 44 },
+      { id: 'climb', label: 'Uphill View', position: [24, 9.0, 28], target: [-4, 6.2, -8], fov: 48 },
+      { id: 'side', label: 'Slope Profile', position: [48, 13.5, 2], target: [-2, 5.5, -2], fov: 44 },
+      { id: 'top', label: 'Plan View', position: [0, 64, 10], target: [0, 3.5, 0], fov: 44 },
+    ],
+    tags: ['~7.5 m Hill Incline', 'Sloped 4-Way & 3-Way', 'Stepped Retaining Walls', 'Upright Street Props', 'Parallel Parking', 'Wet 3D Potholes'],
+  },
+  {
+    id: 'road_stress_junctions',
+    label: '6-Way & Crisscross Test',
+    shortLabel: '3. Crisscross Test',
+    category: 'roads',
+    subtitle: 'C++20 60×60 m multi-angle junction stress pad · 6-way asymmetric starburst hub + acute 34°–68° crisscrossing splines, fillet curb returns, crosswalks & heavy potholes',
+    plinthRadius: 50, shadowFrustum: 50, defaultMoodId: 'city-daylight',
+    hasPotholes: true, hasSplineViz: true, isRoadBlock: true,
+    cameras: [
+      { id: 'hero', label: 'Aerial 3/4', position: [34, 34, 42], target: [0, 1.5, 0], fov: 44 },
+      { id: 'top', label: 'Overhead Plan', position: [0, 64, 6], target: [0, 0.5, 0], fov: 44 },
+      { id: 'star', label: '6-Way Starburst', position: [2, 13, 14], target: [-9, 0.6, -3], fov: 48 },
+      { id: 'acute', label: 'Acute Scissor', position: [24, 12, 14], target: [12, 0.6, 2], fov: 48 },
+    ],
+    tags: ['6-Way Starburst Hub', '5 Auto Junctions', 'Acute 34°–68° Crossings', 'Curved Fillet Returns', 'Angled & Parallel Parking', 'Spline Viz Overlay'],
+  },
 ];
 
 export const BUILDING_KEYS = BUILDING_CATALOGUE.map((e) => e.id);
 
-export function getBuildingEntry(id: Exclude<BuildingClass, 'bldg_live_generator'>): BuildingEntry {
+export function getBuildingEntry(id: BuildingExhibitId): BuildingEntry {
   return BUILDING_CATALOGUE.find((e) => e.id === id) ?? BUILDING_CATALOGUE[0];
 }
 
@@ -476,7 +534,7 @@ const cache = new Map<string, CachedExhibit>();
 const inflight = new Map<string, Promise<boolean>>();
 
 export function registerBuildingExhibitBuffers(
-  id: Exclude<BuildingClass, 'bldg_live_generator'>,
+  id: BuildingExhibitId,
   glbBuf: ArrayBuffer,
   fractureBuf?: ArrayBuffer | null
 ): void {
@@ -491,7 +549,7 @@ export function hasBuildingExhibit(id: string): boolean {
 }
 
 export async function preloadBuildingExhibit(
-  id: Exclude<BuildingClass, 'bldg_live_generator'>,
+  id: BuildingExhibitId,
   baseUrl = './buildings/'
 ): Promise<boolean> {
   if (cache.has(id)) return true;
@@ -693,10 +751,10 @@ function createBlastDustFx(origin: THREE.Vector3, count = 48): {
 // Instantiate a C++20 Building / City Exhibit into Three.js
 // ---------------------------------------------------------------------------
 export function instantiateBuildingExhibit(
-  id: Exclude<BuildingClass, 'bldg_live_generator'>,
+  id: BuildingExhibitId,
   mats: MaterialLibrary,
   fxGroup: THREE.Group,
-  opts?: { showBlastSphere?: boolean; cranesActive?: boolean; initialTime?: number }
+  opts?: { showBlastSphere?: boolean; cranesActive?: boolean; initialTime?: number; potholeLevel?: RoadPotholeLevel; showSplines?: boolean }
 ): { group: THREE.Group; animated: AnimatedRig[]; controller: BuildingController; entry: BuildingEntry } | null {
   const entry = getBuildingEntry(id);
   const item = cache.get(id);
@@ -710,6 +768,9 @@ export function instantiateBuildingExhibit(
   let rebarNode: THREE.Object3D | null = null;
   let blastVizNode: THREE.Object3D | null = null;
   const extraBlastViz: THREE.Object3D[] = [];
+  const potholeLightNodes: THREE.Object3D[] = [];
+  const potholeExtraNodes: THREE.Object3D[] = [];
+  const splineVizNodes: THREE.Object3D[] = [];
 
   const buildNode = (idx: number): THREE.Object3D => {
     const n = glb.nodes[idx];
@@ -724,9 +785,17 @@ export function instantiateBuildingExhibit(
         geo.setAttribute('normal', new THREE.BufferAttribute(pr.normals.slice(), 3));
         geo.setIndex(new THREE.BufferAttribute(pr.indices.slice(), 1));
         const mesh = new THREE.Mesh(geo, resolveMaterial(mats, pr.matName));
-        const isTransparentFx = pr.matName.includes('glass') || pr.matName === 'bldg_blast_sphere' || pr.matName === 'bldg_net_orange';
+        const isTransparentFx =
+          pr.matName.includes('glass') ||
+          pr.matName === 'bldg_blast_sphere' ||
+          pr.matName === 'bldg_net_orange' ||
+          pr.matName === 'bldg_puddle_wet' ||
+          pr.matName.startsWith('bldg_spline_') ||
+          pr.matName === 'bldg_road_stripe' ||
+          pr.matName === 'bldg_road_yellow' ||
+          pr.matName === 'bldg_parking_blue';
         mesh.castShadow = !isTransparentFx;
-        mesh.receiveShadow = pr.matName !== 'bldg_blast_sphere';
+        mesh.receiveShadow = pr.matName !== 'bldg_blast_sphere' && !pr.matName.startsWith('bldg_spline_');
         mesh.name = `${n.name}_${pr.matName}`;
         obj.add(mesh);
       }
@@ -745,6 +814,12 @@ export function instantiateBuildingExhibit(
     } else if (n.name === 'BlastSphereViz') {
       if (!blastVizNode) blastVizNode = obj;
       else extraBlastViz.push(obj);
+    } else if (n.name === 'Potholes_Light') {
+      potholeLightNodes.push(obj);
+    } else if (n.name === 'Potholes_Extra') {
+      potholeExtraNodes.push(obj);
+    } else if (n.name === 'RoadSplineViz') {
+      splineVizNodes.push(obj);
     }
     for (const c of n.children) obj.add(buildNode(c));
     return obj;
@@ -760,6 +835,8 @@ export function instantiateBuildingExhibit(
   let speed = 1.0;
   let showBlastSphere = Boolean(opts?.showBlastSphere ?? false);
   let cranesActive = opts?.cranesActive ?? true;
+  let potholeLevel: RoadPotholeLevel = opts?.potholeLevel ?? 1;
+  let showSplines = Boolean(opts?.showSplines ?? false);
 
   if (fracture) {
     player = new LiveFracturePlayer(fracture, mats);
@@ -781,6 +858,9 @@ export function instantiateBuildingExhibit(
   const syncVisibility = () => {
     if (blastVizNode) blastVizNode.visible = showBlastSphere;
     for (const ev of extraBlastViz) ev.visible = showBlastSphere;
+    for (const pn of potholeLightNodes) pn.visible = potholeLevel >= 1;
+    for (const pn of potholeExtraNodes) pn.visible = potholeLevel >= 2;
+    for (const sn of splineVizNodes) sn.visible = showSplines;
     if (player) {
       const isSettled = simTime >= player.duration - 0.015;
       const isIntact = simTime <= 0.01;
@@ -861,6 +941,10 @@ export function instantiateBuildingExhibit(
     setSpeed: (s: number) => { speed = Math.max(0.1, Math.min(3.0, s)); },
     setShowBlastSphere: (v: boolean) => { showBlastSphere = v; syncVisibility(); },
     setCranesActive: (a: boolean) => { cranesActive = a; },
+    hasPotholes: () => potholeLightNodes.length > 0 || potholeExtraNodes.length > 0,
+    hasSplineViz: () => splineVizNodes.length > 0,
+    setPotholeLevel: (lvl: RoadPotholeLevel) => { potholeLevel = lvl; syncVisibility(); },
+    setShowSplines: (v: boolean) => { showSplines = v; syncVisibility(); },
   };
 
   return { group, animated, controller, entry };

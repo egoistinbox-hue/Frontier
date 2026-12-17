@@ -87,7 +87,7 @@ export interface CommsController {
   resetWires: () => void;
 }
 
-export type BuildingCategory = 'city' | 'facade' | 'construction' | 'ruin' | 'generator';
+export type BuildingCategory = 'city' | 'roads' | 'facade' | 'construction' | 'ruin' | 'generator' | 'road_lab';
 
 export type FacadeStyleId =
   | 'terracotta_fluted'
@@ -128,7 +128,48 @@ export type BuildingClass =
   | 'bldg_ruin_corner'
   | 'bldg_ruin_core'
   | 'bldg_ruin_cascade'
-  | 'bldg_live_generator';
+  | 'road_junction_block'
+  | 'road_hillside_block'
+  | 'road_stress_junctions'
+  | 'bldg_live_generator'
+  | 'road_live_lab';
+
+export type BuildingExhibitId = Exclude<BuildingClass, 'bldg_live_generator' | 'road_live_lab'>;
+
+export type RoadPresetId = 'junction_hub' | 'hillside' | 'crisscross' | 'starburst_6';
+export type RoadHillShape = 'flat' | 'ramp' | 'ridge';
+export type RoadParkingMode = 'both' | 'parallel' | 'angled' | 'none';
+export type RoadPotholeLevel = 0 | 1 | 2;
+
+export interface RoadLabConfig {
+  preset: RoadPresetId;
+  inclineGrade: number;     // 0..22 (%)
+  hillShape: RoadHillShape;
+  crossingAngleDeg: number; // 25..90 degrees
+  parking: RoadParkingMode;
+  potholeCount: number;     // 0..28
+  wetPuddles: boolean;
+  showSplines: boolean;
+  showProps: boolean;
+  showBuildings: boolean;
+  customPotholes: Array<[number, number]>;
+  seed: number;
+}
+
+export const DEFAULT_ROAD_LAB: RoadLabConfig = {
+  preset: 'junction_hub',
+  inclineGrade: 10,
+  hillShape: 'ramp',
+  crossingAngleDeg: 52,
+  parking: 'both',
+  potholeCount: 8,
+  wetPuddles: true,
+  showSplines: true,
+  showProps: true,
+  showBuildings: true,
+  customPotholes: [],
+  seed: 17,
+};
 
 export interface BuildingGenConfig {
   facade: FacadeStyleId;
@@ -181,6 +222,10 @@ export interface BuildingController {
   setSpeed: (speed: number) => void;
   setShowBlastSphere: (visible: boolean) => void;
   setCranesActive: (active: boolean) => void;
+  hasPotholes?: () => boolean;
+  hasSplineViz?: () => boolean;
+  setPotholeLevel?: (level: RoadPotholeLevel) => void;
+  setShowSplines?: (visible: boolean) => void;
 }
 
 export interface TankController {

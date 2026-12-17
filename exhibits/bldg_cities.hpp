@@ -6,6 +6,7 @@
 //   4. `bldg_construction_kit` — Standalone showcase of cranes, scaffolding, shoring & rebar
 
 #include "bldg_generator.hpp"
+#include "bldg_roads.hpp"
 
 #include <cmath>
 #include <string>
@@ -109,6 +110,111 @@ inline void buildUrbanStreetGrid(MeshBuilder& mb, bool ruined, bool construction
     }
 }
 
+// Enhanced v17 street-level details for the 3 city districts (segmented granite curbs, gutters,
+// drain grates, manholes, ADA tactile curb ramps, curved LED lamps, traffic signals, fire hydrants,
+// benches, parallel parking stripes, and toggleable Potholes_Light / Potholes_Extra).
+inline void addUrbanStreetDetailsV17(ExhibitNode& cityRoot, MeshBuilder& mb, bool ruined, bool construction) {
+    const double gw = 74.0, gd = 64.0, roadW = 13.0;
+    const double rw = roadW * 0.5;
+    const HeightFn flat = [](double, double) { return 0.0; };
+    const double curbStep = 1.65;
+    // Segmented alternating granite curbstones + concrete gutter pans + border paver ribbon around the 4 quadrants
+    for (double sx : {-1.0, 1.0}) {
+        for (double sz : {-1.0, 1.0}) {
+            // Gutter strips hugging the quadrant's two road edges
+            const double lenX = gw * 0.5 - rw, lenZ = gd * 0.5 - rw;
+            mb.addBoxI("bldg_gutter_conc", lenX, 0.025, 0.42, sx * (rw + lenX * 0.5), 0.008, sz * (rw - 0.21));
+            mb.addBoxI("bldg_gutter_conc", 0.42, 0.025, lenZ, sx * (rw - 0.21), 0.008, sz * (rw + lenZ * 0.5));
+            // Alternating granite curbstones along X edge (leaving dropped gap at crosswalk rw+0.6..rw+2.3)
+            const int nx = static_cast<int>(std::floor(lenX / curbStep));
+            for (int i = 0; i < nx; ++i) {
+                const double cx = rw + (i + 0.5) * (lenX / nx);
+                const bool drop = (cx < rw + 2.35 && !ruined);
+                const char* cm = drop ? "bldg_concrete_light" : ((i % 2 == 0) ? "bldg_curb_light" : "bldg_curb_dark");
+                mb.addBoxI(cm, (lenX / nx) * 0.96, drop ? 0.04 : 0.24, 0.20, sx * cx, drop ? 0.02 : 0.12, sz * (rw + 0.10));
+            }
+            const int nz = static_cast<int>(std::floor(lenZ / curbStep));
+            for (int i = 0; i < nz; ++i) {
+                const double cz = rw + (i + 0.5) * (lenZ / nz);
+                const bool drop = (cz < rw + 2.35 && !ruined);
+                const char* cm = drop ? "bldg_concrete_light" : ((i % 2 == 0) ? "bldg_curb_light" : "bldg_curb_dark");
+                mb.addBoxI(cm, 0.20, drop ? 0.04 : 0.24, (lenZ / nz) * 0.96, sx * (rw + 0.10), drop ? 0.02 : 0.12, sz * cz);
+            }
+            // Dropped-curb ADA tactile ramps aligned with the crosswalks
+            if (!ruined) {
+                addCurbRampADA(mb, {sx * (rw + 1.45), sz * rw}, {0, -sz}, flat, 1.55, 1.05, 0.015, 0.225);
+                addCurbRampADA(mb, {sx * rw, sz * (rw + 1.45)}, {-sx, 0}, flat, 1.55, 1.05, 0.015, 0.225);
+            }
+            // Stormwater drain grates tucked into the concrete gutter pan
+            addDrainGrate(mb, sx * (rw + 4.8), 0.008, sz * (rw - 0.22), (sz > 0) ? 0.0 : kPi, true);
+            addDrainGrate(mb, sx * (rw + 18.5), 0.008, sz * (rw - 0.22), (sz > 0) ? 0.0 : kPi, true);
+            addDrainGrate(mb, sx * (rw - 0.22), 0.008, sz * (rw + 6.2), (sx > 0) ? kPi * 0.5 : -kPi * 0.5, true);
+            // Fire hydrants, benches, trash bins, and mast-arm traffic signals at the central intersection corners!
+            const double sy = 0.22;
+            if (!ruined) {
+                if (sx * sz > 0) {
+                    addTrafficSignalMast(mb, sx * (rw + 0.95), sy, sz * (rw + 0.95), std::atan2(-sx, -sz), 4.6, (sx > 0) ? 2 : 0);
+                } else {
+                    addStreetSignPost(mb, sx * (rw + 0.95), sy, sz * (rw + 0.95), std::atan2(-sx, -sz), 0);
+                }
+                addFireHydrant(mb, sx * (rw + 3.6), sy, sz * (rw + 0.72), (sz > 0) ? kPi : 0.0);
+                addTrashBin(mb, sx * (rw + 2.8), sy, sz * (rw + 3.4));
+                if (!construction) {
+                    addParkBench(mb, sx * (rw + 11.5), sy, sz * (rw + 1.35), (sz > 0) ? kPi : 0.0);
+                }
+            } else {
+                addFireHydrant(mb, sx * (rw + 3.8), sy, sz * (rw + 0.72), 0.2);
+            }
+            // Curved LED streetlamps replacing older plain boxes along outer avenue stretches
+            if (!ruined) {
+                addStreetLampCurved(mb, sx * (rw + 16.0), sy, sz * (rw + 0.85), (sz > 0) ? kPi : 0.0, 6.4, 1.85);
+                addStreetLampCurved(mb, sx * (rw + 0.85), sy, sz * (rw + 16.5), (sx > 0) ? -kPi * 0.5 : kPi * 0.5, 6.4, 1.85);
+            }
+        }
+    }
+    // Crisp double-yellow centerline dividers on intact downtown avenues + stop bars + manholes
+    if (!ruined) {
+        for (double sgn : {-1.0, 1.0}) {
+            mb.addBoxI("bldg_road_stripe", 5.4, 0.018, 0.36, sgn * -3.3, 0.012, sgn * (rw + 3.05));
+            mb.addBoxI("bldg_road_stripe", 0.36, 0.018, 5.4, sgn * (rw + 3.05), 0.012, sgn * 3.3);
+        }
+        // Parallel parking bays on the eastern & western flank avenues
+        for (int k = 0; k < 3; ++k) {
+            const double px = rw + 8.0 + k * 5.6;
+            mb.addBoxI("bldg_road_stripe", 0.12, 0.018, 2.1,  px, 0.012,  rw - 1.15);
+            mb.addBoxI("bldg_road_stripe", 0.12, 0.018, 2.1, -px, 0.012, -rw + 1.15);
+            if (k == 0) {
+                mb.addBoxI("bldg_parking_blue", 3.4, 0.016, 1.55, px + 2.8, 0.011, rw - 1.15);
+            }
+        }
+    }
+    addManholeCover(mb, 0.0, 0.012, 0.0, 0.52);
+    addManholeCover(mb, 18.5, 0.012, -2.1, 0.44);
+    addManholeCover(mb, -21.0, 0.012, 2.4, 0.44);
+    addManholeCover(mb, 2.2, 0.012, 19.5, 0.44);
+    addManholeCover(mb, -2.0, 0.012, -20.5, 0.44);
+
+    // Toggleable 3D multi-layered potholes (more & larger in construction & apocalypse districts!)
+    ExhibitNode potL{"Potholes_Light", {0, 0, 0}, {}, {}, {0, 0, 0, 1}};
+    ExhibitNode potE{"Potholes_Extra", {0, 0, 0}, {}, {}, {0, 0, 0, 1}};
+    const std::vector<std::array<double, 4>> spots = {
+        {13.5, -2.6, 0.62, 0.46}, {-15.2, 3.1, 0.58, 0.44}, {3.2, 14.8, 0.66, 0.50}, {-3.4, -15.6, 0.55, 0.42},
+        {26.0, 2.8, 0.72, 0.52},  {-26.5, -2.8, 0.64, 0.48}, {-2.8, 25.5, 0.68, 0.52}, {2.9, -25.2, 0.60, 0.46},
+        {19.8, 3.4, 0.78, 0.58},  {-19.4, -3.5, 0.74, 0.54}, {31.5, -3.1, 0.82, 0.62}, {-32.0, 2.5, 0.70, 0.55},
+        {3.5, 30.2, 0.76, 0.58},  {-3.8, -30.5, 0.80, 0.60}, {11.2, 2.9, 0.58, 0.44}, {-11.8, -2.5, 0.64, 0.48},
+    };
+    const int nLight = ruined ? 7 : (construction ? 5 : 3);
+    const int nExtra = ruined ? 9 : (construction ? 7 : 6);
+    for (int i = 0; i < std::min<int>(nLight + nExtra, spots.size()); ++i) {
+        const auto& s = spots[i];
+        const double sc = ruined ? 1.28 : (construction ? 1.08 : 0.92);
+        addPothole3D(i < nLight ? potL.mesh : potE.mesh, s[0], s[1], s[2] * sc, s[3] * sc,
+                     i * 0.55, !ruined || (i % 2 == 0), flat, 9100 + i * 73);
+    }
+    cityRoot.children.push_back(std::move(potL));
+    cityRoot.children.push_back(std::move(potE));
+}
+
 // Helper: wrap a BuiltBuilding into a placed child ExhibitNode at (x, y, z, yaw)
 inline ExhibitNode placeBuildingNode(BuiltBuilding&& bb, const std::string& label, double x, double y, double z, double yaw) {
     bb.root.name = label;
@@ -125,6 +231,7 @@ inline BuiltBuilding buildCityDowntown() {
     out.root.name = "Exhibit_CityDowntown";
     ExhibitNode street{"Static", {}, {}, {}, {0, 0, 0, 1}};
     buildUrbanStreetGrid(street.mesh, false, false);
+    addUrbanStreetDetailsV17(out.root, street.mesh, false, false);
     out.root.children.push_back(std::move(street));
 
     // NW Block: Hero 11F Terracotta-Fin Curtain-Wall Tower (Img 9!)
@@ -189,6 +296,7 @@ inline BuiltBuilding buildCityConstruction() {
     out.root.name = "Exhibit_CityConstruction";
     ExhibitNode street{"Static", {}, {}, {}, {0, 0, 0, 1}};
     buildUrbanStreetGrid(street.mesh, false, true);
+    addUrbanStreetDetailsV17(out.root, street.mesh, false, true);
     // Site office portacabins & material yard in foreground quadrant
     addSitePortacabin(street.mesh, {-26.5, 0.22, 23.5}, 0.0);
     addSitePortacabin(street.mesh, {-26.5, 2.95, 23.5}, 0.0);
@@ -254,6 +362,7 @@ inline BuiltBuilding buildCityApocalypse() {
     out.root.name = "Exhibit_CityApocalypse";
     ExhibitNode street{"Static", {}, {}, {}, {0, 0, 0, 1}};
     buildUrbanStreetGrid(street.mesh, true, false);
+    addUrbanStreetDetailsV17(out.root, street.mesh, true, false);
     // Toppled snapped yellow tower crane fallen across the central asphalt intersection
     addToppledCrane(street.mesh, {11.0, 0.22, 10.5}, -2.42);
     out.root.children.push_back(std::move(street));
@@ -389,6 +498,219 @@ inline BuiltBuilding buildConstructionKit() {
     out.root.children.push_back(buildTowerCrane("Kit", "bldg_crane_yellow", {8.8, 0, -3.2}, 11.8, 12.5, 6.4, -0.65));
 
     out.width = 24; out.depth = 14; out.totalHeight = 19;
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Helper: compact showcase lot building for the 3 small-block road exhibits
+// ---------------------------------------------------------------------------
+inline void placeRoadBlockBuilding(
+    BuiltBuilding& out, MeshBuilder& groundMb,
+    const std::string& label, FacadeStyle facade,
+    double cx, double cz, double yaw,
+    int baysX, int baysZ, double bayW, int floors,
+    const HeightFn& hfn, uint64_t seed, bool addRetaining = false
+) {
+    const double W = baysX * bayW, D = baysZ * bayW;
+    const LotElevation lot = sampleLotElevation(hfn, cx, cz, W * 0.56, D * 0.56);
+    const double baseY = (lot.maxY - lot.minY < 0.08) ? (lot.centerY + 0.14) : (lot.maxY + 0.14);
+    const double fDepth = (lot.maxY - lot.minY < 0.08) ? 0.0 : ((lot.maxY - lot.minY) + 2.2);
+
+    // Subtle paved terrace slab right under the building footprint
+    groundMb.pushTRS({cx, baseY - 0.06, cz}, {0, yaw, 0});
+    groundMb.addBoxI("bldg_paver_b", W + 2.2, 0.14, D + 2.2, 0, 0, 0);
+    groundMb.addBoxI("bldg_curb_light", W + 2.48, 0.16, D + 2.48, 0, -0.02, 0);
+    groundMb.pop();
+
+    // Optional concrete retaining wall + guardrail on sloped downhill terrace sides
+    if (addRetaining && fDepth > 0.5) {
+        const double cy = std::cos(yaw), sy = std::sin(yaw);
+        auto rot = [&](double lx, double lz) -> Vec2 { return {cx + lx * cy + lz * sy, cz - lx * sy + lz * cy}; };
+        const double hw = W * 0.5 + 1.25, hd = D * 0.5 + 1.25;
+        const Vec2 c0 = rot(-hw, -hd), c1 = rot(hw, -hd), c2 = rot(hw, hd), c3 = rot(-hw, hd);
+        addRetainingWall(groundMb, c0, c1, baseY, hfn, true);
+        addRetainingWall(groundMb, c1, c2, baseY, hfn, true);
+        addRetainingWall(groundMb, c2, c3, baseY, hfn, true);
+        addRetainingWall(groundMb, c3, c0, baseY, hfn, true);
+    }
+
+    BuildingSpec s;
+    s.name = label;
+    s.facade = facade;
+    s.baysX = baysX; s.baysZ = baysZ;
+    s.bayW = bayW; s.bayD = bayW;
+    s.floors = floors; s.groundH = 4.25; s.floorH = 3.15;
+    s.state = BuildingState::Completed;
+    s.includePlinth = false;
+    s.detailed = true;
+    s.foundationDepth = fDepth;
+    s.seed = seed;
+    out.root.children.push_back(placeBuildingNode(generateBuilding(s, false), label, cx, baseY, cz, yaw));
+}
+
+// ---------------------------------------------------------------------------
+// 5. `road_junction_block` — Small-Block Multi-Curve Spline Hub (58×58 m, flat)
+//    Demonstrates a 5-way single-point hub (3 curves meeting at origin),
+//    a 3-way acute Y-junction (SW branch), parallel + 45° angled parking,
+//    tiled sidewalks, alternating granite curbs, ADA ramps, drains, manholes,
+//    strictly upright city props, toggleable potholes, and v17 ground floors!
+// ---------------------------------------------------------------------------
+inline BuiltBuilding buildRoadJunctionBlock() {
+    BuiltBuilding out;
+    out.root.name = "Exhibit_RoadJunctionBlock";
+    const HeightFn flat = makeTerrainHeightFn(TerrainProfile::Flat, 29.0);
+
+    RoadNetworkSpec rs;
+    rs.name = "RoadNet_JunctionBlock";
+    rs.halfExtent = 29.0;
+    rs.heightFn = flat;
+    rs.clusterRadius = 2.65;
+    rs.filletRadius = 1.65;
+    rs.potholesLight = 6;
+    rs.potholesExtra = 10;
+    rs.wetPuddles = true;
+    rs.seed = 1710;
+
+    // 1. Curved E-W main boulevard w/ parallel parking bays (incl. blue ADA stall + pay station)
+    rs.splines.push_back({"main_blvd",
+        {{-28.5, 4.2}, {-13.5, 1.8}, {0.0, 0.0}, {13.5, -1.8}, {28.5, -4.0}},
+        3.15, 2.35, true, true, true, ParkingMode::ParallelRight});
+    // 2. Curved N-S cross avenue w/ 45° angled parking bays on north/south arms
+    rs.splines.push_back({"cross_ave",
+        {{-4.0, -28.5}, {-1.6, -13.0}, {0.0, 0.0}, {1.6, 13.0}, {4.0, 28.5}},
+        2.90, 2.20, true, true, true, ParkingMode::AngledRight});
+    // 3. Third diagonal spline converging into the EXACT SAME central hub (0, 0) -> 5-way junction!
+    rs.splines.push_back({"diag_spur",
+        {{0.0, 0.0}, {9.5, 9.2}, {19.0, 18.2}, {27.8, 26.8}},
+        2.55, 2.00, false, true, true, ParkingMode::None});
+    // 4. SW secondary branch sweeping into main_blvd -> 3-way curved Y/T-junction!
+    rs.splines.push_back({"west_branch",
+        {{-26.5, 25.0}, {-19.8, 13.8}, {-14.2, 2.0}},
+        2.35, 1.85, false, true, true, ParkingMode::None});
+
+    auto net = buildRoadNetwork(rs);
+    std::printf("  [roads] road_junction_block: %d junctions (max degree %d), %d segments\n",
+                net.junctionCount, net.maxJunctionDegree, net.segmentCount);
+    MeshBuilder& gmb = net.root.mesh;
+
+    // 4 compact 3-4 story showcase buildings displaying our brand-new v17 podium archetypes!
+    placeRoadBlockBuilding(out, gmb, "Bldg_NW_Retail",     FacadeStyle::AmberStagger,   -16.8, -16.8,  0.12, 4, 3, 2.85, 4, flat, 701);
+    placeRoadBlockBuilding(out, gmb, "Bldg_NE_Lobby",      FacadeStyle::LimestoneWave,   16.8, -16.5, -0.18, 4, 3, 2.85, 4, flat, 702);
+    placeRoadBlockBuilding(out, gmb, "Bldg_SW_Pavilion",   FacadeStyle::SawtoothTimber,  -9.2,  18.2,  kPi - 0.14, 3, 3, 2.75, 3, flat, 703);
+    placeRoadBlockBuilding(out, gmb, "Bldg_SE_Colonnade",  FacadeStyle::OrigamiWhite,    21.2,   7.4, -kPi * 0.62, 3, 3, 2.65, 3, flat, 704);
+
+    out.root.children.push_back(std::move(net.root));
+    out.width = 58.0; out.depth = 58.0; out.totalHeight = 16.5;
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// 6. `road_hillside_block` — Inclined / Mountain-Slope Spline Block (58×58 m)
+//    Roads drape smoothly over a continuous ~7.5 m hillside incline with a
+//    sloped 4-way X-junction & upper 3-way ridge junction, parallel parking,
+//    strictly upright street props, retaining walls & deep granite building
+//    foundation skirts so nothing floats!
+// ---------------------------------------------------------------------------
+inline BuiltBuilding buildRoadHillsideBlock() {
+    BuiltBuilding out;
+    out.root.name = "Exhibit_RoadHillsideBlock";
+    const HeightFn hill = makeTerrainHeightFn(TerrainProfile::SteepRidge, 29.0);
+
+    RoadNetworkSpec rs;
+    rs.name = "RoadNet_HillsideBlock";
+    rs.halfExtent = 29.0;
+    rs.heightFn = hill;
+    rs.clusterRadius = 2.65;
+    rs.filletRadius = 1.65;
+    rs.potholesLight = 5;
+    rs.potholesExtra = 9;
+    rs.wetPuddles = true;
+    rs.seed = 1720;
+
+    // 1. Diagonal hill-climb spline climbing continuously from SE (+24,+27) to NW (-24,-27)
+    rs.splines.push_back({"hill_spine",
+        {{23.5, 27.5}, {10.5, 13.0}, {0.0, 0.0}, {-11.0, -12.5}, {-24.5, -27.5}},
+        2.95, 2.20, true, true, true, ParkingMode::ParallelRight});
+    // 2. Cross-contour curved street crossing at mid-slope (0, 0) -> sloped 4-way X-junction!
+    rs.splines.push_back({"contour_mid",
+        {{-27.5, 14.5}, {-13.0, 7.0}, {0.0, 0.0}, {13.5, -7.0}, {27.5, -14.5}},
+        2.70, 2.05, false, true, true, ParkingMode::ParallelLeft});
+    // 3. Upper ridge spur joining hill_spine at (-11, -12.5) -> sloped 3-way Y-junction!
+    rs.splines.push_back({"ridge_spur",
+        {{-11.0, -12.5}, {-3.2, -20.2}, {6.8, -27.5}},
+        2.45, 1.90, false, true, true, ParkingMode::None});
+
+    auto net = buildRoadNetwork(rs);
+    std::printf("  [roads] road_hillside_block: %d junctions (max degree %d), %d segments\n",
+                net.junctionCount, net.maxJunctionDegree, net.segmentCount);
+    MeshBuilder& gmb = net.root.mesh;
+
+    // 3 stepped hillside buildings seated on retaining terraces w/ deep dressed-granite foundation skirts!
+    placeRoadBlockBuilding(out, gmb, "Bldg_Hill_Lower", FacadeStyle::TerracottaFluted,   0.0,  19.8,  kPi + 0.15, 4, 3, 2.75, 3, hill, 711, true);
+    placeRoadBlockBuilding(out, gmb, "Bldg_Hill_MidE",  FacadeStyle::CobaltChecker,     20.4,   3.6, -kPi * 0.56, 3, 3, 2.65, 3, hill, 712, true);
+    placeRoadBlockBuilding(out, gmb, "Bldg_Hill_Upper", FacadeStyle::EmeraldCantilever,-20.2,  -4.2,  kPi * 0.42, 4, 3, 2.75, 4, hill, 713, true);
+
+    out.root.children.push_back(std::move(net.root));
+    out.width = 58.0; out.depth = 58.0; out.totalHeight = 23.0;
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// 7. `road_stress_junctions` — 6-Way Starburst & Acute Crisscross Test Pad
+//    Demonstrates 3 splines (6 arms) converging into ONE point at (-9, -3),
+//    plus sharp acute (~32°-68°) crisscrossing roads, 45° angled & parallel
+//    parking, heavy potholes, traffic cones, and unobstructed junction views!
+// ---------------------------------------------------------------------------
+inline BuiltBuilding buildRoadStressJunctions() {
+    BuiltBuilding out;
+    out.root.name = "Exhibit_RoadStressJunctions";
+    const HeightFn flat = makeTerrainHeightFn(TerrainProfile::Flat, 30.0);
+
+    RoadNetworkSpec rs;
+    rs.name = "RoadNet_StressJunctions";
+    rs.halfExtent = 30.0;
+    rs.heightFn = flat;
+    rs.clusterRadius = 2.65;
+    rs.filletRadius = 1.45;
+    rs.potholesLight = 7;
+    rs.potholesExtra = 14;
+    rs.wetPuddles = true;
+    rs.emitTrees = false;
+    rs.emitBusShelter = false;
+    rs.seed = 1730;
+
+    // 6-WAY STARBURST HUB centered at (-9, -3): 3 splines passing through exact same point!
+    rs.splines.push_back({"star_ew",
+        {{-29.0, -3.0}, {-9.0, -3.0}, {13.0, -3.0}, {29.0, -3.0}},
+        2.60, 1.85, true, true, true, ParkingMode::ParallelRight});
+    rs.splines.push_back({"star_diag_55",
+        {{-26.5, -27.5}, {-17.5, -15.0}, {-9.0, -3.0}, {1.5, 11.0}, {13.5, 28.5}},
+        2.35, 1.75, false, true, true, ParkingMode::None});
+    rs.splines.push_back({"star_diag_122",
+        {{9.5, -28.5}, {0.5, -15.5}, {-9.0, -3.0}, {-18.5, 10.5}, {-28.0, 26.5}},
+        2.35, 1.75, false, true, true, ParkingMode::None});
+    // ACUTE ~52° scissor crossing at (+14, -3) + curving down through SE!
+    rs.splines.push_back({"acute_scissor",
+        {{28.5, -22.5}, {21.2, -12.6}, {14.0, -3.0}, {6.8, 6.8}, {-1.5, 28.0}},
+        2.35, 1.75, false, true, true, ParkingMode::AngledRight});
+    // SHALLOW ~34° sweeping east-south cross curve creating crisp, well-spaced multi-angle crisscross!
+    rs.splines.push_back({"acute_sweep",
+        {{28.5, 13.5}, {17.0, 17.8}, {6.5, 22.8}, {-14.5, 27.5}},
+        2.15, 1.60, false, true, true, ParkingMode::None});
+
+    auto net = buildRoadNetwork(rs);
+    std::printf("  [roads] road_stress_junctions: %d junctions (max degree %d), %d segments\n",
+                net.junctionCount, net.maxJunctionDegree, net.segmentCount);
+    MeshBuilder& gmb = net.root.mesh;
+
+    // A few orange roadwork cones near the acute eastern crossing & 1 compact corner kiosk pavilion
+    addTrafficCone(gmb, 19.5, 0.14, 0.4);
+    addTrafficCone(gmb, 20.6, 0.14, 0.8);
+    addTrafficCone(gmb, 21.7, 0.14, 1.2);
+    placeRoadBlockBuilding(out, gmb, "Bldg_Stress_Ref", FacadeStyle::CharcoalCyan, -8.5, -22.5, 0.0, 3, 2, 2.6, 2, flat, 721);
+
+    out.root.children.push_back(std::move(net.root));
+    out.width = 60.0; out.depth = 60.0; out.totalHeight = 10.5;
     return out;
 }
 

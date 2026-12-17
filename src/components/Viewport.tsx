@@ -31,6 +31,8 @@ import type {
   LightingMood,
   ModernShipClass,
   OldShipClass,
+  RoadLabConfig,
+  RoadPotholeLevel,
   SceneId,
   SceneStats,
   ShadingMode,
@@ -95,8 +97,13 @@ interface ViewportProps {
   commsTrackActive: boolean;
   buildingClass: BuildingClass;
   buildingGen: BuildingGenConfig;
+  roadLab: RoadLabConfig;
   buildingShowBlastSphere: boolean;
   buildingCranesActive: boolean;
+  buildingPotholeLevel: RoadPotholeLevel;
+  buildingShowSplines: boolean;
+  roadPlacePotholeMode: boolean;
+  onPlaceRoadPothole: (x: number, z: number) => void;
   damage: DamageConfig;
   settings: ViewerSettings;
   onSceneReady: (info: {
@@ -242,8 +249,13 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     commsTrackActive,
     buildingClass,
     buildingGen,
+    roadLab,
     buildingShowBlastSphere,
     buildingCranesActive,
+    buildingPotholeLevel,
+    buildingShowSplines,
+    roadPlacePotholeMode,
+    onPlaceRoadPothole,
     damage,
     settings,
     onSceneReady,
@@ -286,6 +298,12 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
   useEffect(() => {
     builtRef.current?.buildingController?.setCranesActive(buildingCranesActive);
   }, [buildingCranesActive]);
+  useEffect(() => {
+    builtRef.current?.buildingController?.setPotholeLevel?.(buildingPotholeLevel);
+  }, [buildingPotholeLevel]);
+  useEffect(() => {
+    builtRef.current?.buildingController?.setShowSplines?.(buildingShowSplines);
+  }, [buildingShowSplines]);
   const matsRef = useRef<MaterialLibrary | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -691,7 +709,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
           if (cancelled) return;
         }
         // Preload C++20 building / city exhibit `.glb` + optional `.fracture.bin` sidecar
-        if (sceneId === 'building-asset' && buildingClass !== 'bldg_live_generator') {
+        if (sceneId === 'building-asset' && buildingClass !== 'bldg_live_generator' && buildingClass !== 'road_live_lab') {
           try {
             await preloadBuildingExhibit(buildingClass, './buildings/');
           } catch (err) {
@@ -750,8 +768,11 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
         built = buildAssetTurntableScene(mats, 'building', 'desert', {
           buildingClass,
           buildingGen,
+          roadLab,
           buildingShowBlastSphere,
           buildingCranesActive,
+          buildingPotholeLevel,
+          buildingShowSplines,
         });
       } else if (sceneId === 'comms-asset') {
         built = buildAssetTurntableScene(mats, 'comms', 'desert', {
@@ -815,7 +836,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
       const isMediumScene = sceneId.startsWith('plane-') || sceneId.startsWith('train-');
       const frustum =
         sceneId === 'building-asset'
-          ? (buildingClass === 'bldg_live_generator' ? 42 : getBuildingEntry(buildingClass).shadowFrustum)
+          ? (buildingClass === 'bldg_live_generator' ? 42 : buildingClass === 'road_live_lab' ? 48 : getBuildingEntry(buildingClass).shadowFrustum)
           : sceneId === 'comms-asset'
           ? getCommsEntry(commsClass).shadowFrustum
           : sceneId === 'tank-asset'
@@ -910,6 +931,18 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     buildingGen.blastOffsetZ,
     buildingGen.blastNoise,
     buildingGen.seed,
+    roadLab.preset,
+    roadLab.inclineGrade,
+    roadLab.hillShape,
+    roadLab.crossingAngleDeg,
+    roadLab.parking,
+    roadLab.potholeCount,
+    roadLab.wetPuddles,
+    roadLab.showSplines,
+    roadLab.showProps,
+    roadLab.showBuildings,
+    roadLab.customPotholes.length,
+    roadLab.seed,
     damage.seed,
     damage.severity,
   ]);
@@ -960,5 +993,37 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     );
   }
 
-  return <div ref={hostRef} className="viewport-canvas-host" />;
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const handleHostPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button === 0) pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
+  };
+  const handleHostPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const down = pointerDownPosRef.current;
+    pointerDownPosRef.current = null;
+    if (!roadPlacePotholeMode || sceneId !== 'building-asset' || buildingClass !== 'road_live_lab') return;
+    if (e.button !== 0) return;
+    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+    const host = hostRef.current, cam = cameraRef.current, built = builtRef.current;
+    if (!host || !cam || !built) return;
+    const rect = host.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    const rc = new THREE.Raycaster();
+    rc.setFromCamera(ndc, cam);
+    const roadMeshes: THREE.Object3D[] = [];
+    built.root.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.userData.isRoadSurface) roadMeshes.push(o); });
+    const hits = rc.intersectObjects(roadMeshes, false);
+    if (hits.length > 0) {
+      onPlaceRoadPothole(Number(hits[0].point.x.toFixed(2)), Number(hits[0].point.z.toFixed(2)));
+    }
+  };
+
+  return (
+    <div
+      ref={hostRef}
+      className="viewport-canvas-host"
+      style={roadPlacePotholeMode && buildingClass === 'road_live_lab' ? { cursor: 'crosshair' } : undefined}
+      onPointerDown={handleHostPointerDown}
+      onPointerUp={handleHostPointerUp}
+    />
+  );
 });

@@ -16,6 +16,7 @@ import { BLDG_MOODS, COMMS_MOODS, MaterialLibrary, STUDIO_MOODS } from './materi
 import { getBuildingEntry, instantiateBuildingExhibit } from './buildingExhibits';
 import { getCommsEntry, instantiateCommsExhibit } from './commsExhibits';
 import { buildLiveGeneratedBuilding } from './liveBuildingGen';
+import { buildLiveRoadLab } from './liveRoadGen';
 import { buildNavalCorvette, buildOilTanker, buildSubmarine } from './modernFleet';
 import { buildModernFreighter } from './modernShip';
 import { buildIcebreaker, buildOceanLiner } from './moreModernFleet';
@@ -33,11 +34,14 @@ import { addStraightTrackSegment } from './trainTrack';
 import {
   DEFAULT_BUILDING_GEN,
   DEFAULT_DAMAGE,
+  DEFAULT_ROAD_LAB,
   type AircraftClass,
   type AircraftVariant,
   type BuildingClass,
   type BuildingController,
   type BuildingGenConfig,
+  type RoadLabConfig,
+  type RoadPotholeLevel,
   type CommsClass,
   type CommsController,
   type RampController,
@@ -79,8 +83,11 @@ export interface AssetTurntableOptions {
   commsTrackActive?: boolean;
   buildingClass?: BuildingClass;
   buildingGen?: BuildingGenConfig;
+  roadLab?: RoadLabConfig;
   buildingShowBlastSphere?: boolean;
   buildingCranesActive?: boolean;
+  buildingPotholeLevel?: RoadPotholeLevel;
+  buildingShowSplines?: boolean;
   damage?: DamageConfig;
 }
 
@@ -135,11 +142,27 @@ export function buildAssetTurntableScene(
       cameras = built.cameras;
       sceneMoods = BLDG_MOODS;
       defaultMoodId = cfg.state === 'fractured' ? 'city-apocalypse' : 'city-daylight';
+    } else if (cls === 'road_live_lab') {
+      const cfg = opts.roadLab ?? DEFAULT_ROAD_LAB;
+      const built = buildLiveRoadLab(cfg, mats);
+      root.name = `Asset_RoadLab_${cfg.preset}`;
+      root.add(built.group);
+      buildingController = built.controller;
+      const totalPots = cfg.potholeCount + cfg.customPotholes.length;
+      title = 'Interactive Spline Road Lab';
+      subtitle = `${built.junctionCount} auto junctions (max ${built.maxDegree}-way) · ${cfg.inclineGrade}% ${cfg.hillShape} · ${cfg.crossingAngleDeg}° crossing · ${cfg.parking} parking · ${totalPots} potholes`;
+      exportName = `road_lab_${cfg.preset}_${cfg.seed}`;
+      plinthR = built.plinthRadius;
+      cameras = built.cameras;
+      sceneMoods = BLDG_MOODS;
+      defaultMoodId = cfg.hillShape === 'ridge' ? 'city-golden' : 'city-daylight';
     } else {
       const entry = getBuildingEntry(cls);
       const built = instantiateBuildingExhibit(cls, mats, fxGroup, {
         showBlastSphere: Boolean(opts.buildingShowBlastSphere),
         cranesActive: opts.buildingCranesActive ?? true,
+        potholeLevel: opts.buildingPotholeLevel ?? 1,
+        showSplines: Boolean(opts.buildingShowSplines),
       });
       root.name = `Asset_${cls}`;
       if (built) {
@@ -670,7 +693,14 @@ export function buildAssetTurntableScene(
   const mood = sceneMoods.find((m) => m.id === defaultMoodId) ?? sceneMoods[0];
   const sky = buildSkyDome(mood, false);
   const plinth = buildStudioPlinth(mats, plinthR);
-  if (kind === 'building') plinth.position.y = -0.24;
+  if (kind === 'building') {
+    const isRoadDiorama =
+      opts.buildingClass === 'road_live_lab' ||
+      opts.buildingClass === 'road_junction_block' ||
+      opts.buildingClass === 'road_hillside_block' ||
+      opts.buildingClass === 'road_stress_junctions';
+    plinth.position.y = isRoadDiorama ? -2.95 : -0.24;
+  }
   fxGroup.add(sky.group, plinth);
   fxGroup.userData.applyMood = sky.applyMood;
 

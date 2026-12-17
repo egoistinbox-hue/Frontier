@@ -1,8 +1,8 @@
-# Frontier v16 — Shipwreck, Aircraft, Train, Tank, Comms & City/Building Exhibits Guide
+# Frontier v17 — Shipwreck, Aircraft, Train, Tank, Comms, Building & Spline Road Exhibits Guide
 
-All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Current Military), procedural modular trains, **10 articulated next-gen hexagonal-turret concept tanks**, **8 C++20 communication towers & satellite dishes**, and **21 C++20 architectural buildings, construction sites & nuclear-fractured urban centres** (plus 3 `.fracture.bin` rigid-body physics sidecars) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure textureless PBR materials** (zero bitmap textures, zero AI-generated images).
+All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Current Military), procedural modular trains, **10 articulated next-gen hexagonal-turret concept tanks**, **8 C++20 communication towers & satellite dishes**, and **24 C++20 architectural buildings, construction sites, nuclear-fractured urban centres & small-block spline road networks** (plus 3 `.fracture.bin` rigid-body physics sidecars) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure textureless PBR materials** (zero bitmap textures, zero AI-generated images).
 
-## Exported Files (87 GLBs · 230.33 MB)
+## Exported Files (90 GLBs · 249.42 MB)
 
 | File | Size | Triangles | PBR Materials |
 | :--- | ---: | ---: | ---: |
@@ -72,27 +72,38 @@ All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Curr
 | `comms_vla_radio.glb` | 0.99 MB | 13,636 | 13 |
 | `comms_trench_array.glb` | 1.08 MB | 15,608 | 15 |
 | `comms_equipment_kit.glb` | 1.04 MB | 15,706 | 23 |
-| `city_downtown.glb` | 6.02 MB | 114,680 | 52 |
-| `city_construction.glb` | 4.23 MB | 79,880 | 43 |
-| `city_apocalypse.glb` | 4.66 MB | 89,907 | 32 |
-| `bldg_terracotta_fluted.glb` | 0.82 MB | 15,576 | 20 |
-| `bldg_amber_stagger.glb` | 0.92 MB | 17,508 | 22 |
-| `bldg_limestone_bronze.glb` | 0.56 MB | 10,596 | 21 |
-| `bldg_curtain_terracotta.glb` | 2.02 MB | 38,916 | 24 |
-| `bldg_sawtooth_timber.glb` | 0.42 MB | 7,944 | 22 |
-| `bldg_cobalt_checker.glb` | 0.89 MB | 16,980 | 23 |
-| `bldg_charcoal_cyan.glb` | 0.87 MB | 16,452 | 26 |
-| `bldg_emerald_cantilever.glb` | 0.79 MB | 15,108 | 22 |
-| `bldg_copper_origami.glb` | 1.31 MB | 25,128 | 23 |
-| `bldg_limestone_wave.glb` | 2.05 MB | 39,540 | 20 |
-| `bldg_white_diamond.glb` | 1.25 MB | 24,036 | 23 |
-| `bldg_origami_white.glb` | 0.91 MB | 17,400 | 21 |
-| `bldg_const_highrise.glb` | 1.58 MB | 29,804 | 31 |
-| `bldg_const_scaffold.glb` | 1.09 MB | 20,500 | 34 |
-| `bldg_construction_kit.glb` | 0.30 MB | 5,176 | 22 |
-| `bldg_ruin_corner.glb` | 1.75 MB | 37,325 | 21 |
-| `bldg_ruin_core.glb` | 1.90 MB | 40,385 | 21 |
-| `bldg_ruin_cascade.glb` | 1.91 MB | 40,691 | 21 |
+| `city_downtown.glb` | 7.76 MB | 144,438 | 76 |
+| `city_construction.glb` | 6.19 MB | 112,022 | 62 |
+| `city_apocalypse.glb` | 5.17 MB | 98,846 | 42 |
+| `bldg_terracotta_fluted.glb` | 1.15 MB | 21,416 | 42 |
+| `bldg_amber_stagger.glb` | 1.26 MB | 23,356 | 44 |
+| `bldg_limestone_bronze.glb` | 0.87 MB | 15,990 | 41 |
+| `bldg_curtain_terracotta.glb` | 2.39 MB | 45,212 | 44 |
+| `bldg_sawtooth_timber.glb` | 0.81 MB | 14,436 | 41 |
+| `bldg_cobalt_checker.glb` | 1.23 MB | 22,820 | 44 |
+| `bldg_charcoal_cyan.glb` | 1.17 MB | 21,668 | 46 |
+| `bldg_emerald_cantilever.glb` | 1.11 MB | 20,424 | 43 |
+| `bldg_copper_origami.glb` | 1.64 MB | 30,824 | 43 |
+| `bldg_limestone_wave.glb` | 2.39 MB | 45,248 | 41 |
+| `bldg_white_diamond.glb` | 1.59 MB | 29,752 | 41 |
+| `bldg_origami_white.glb` | 1.23 MB | 22,740 | 41 |
+| `bldg_const_highrise.glb` | 2.16 MB | 39,634 | 44 |
+| `bldg_const_scaffold.glb` | 1.64 MB | 29,558 | 47 |
+| `bldg_construction_kit.glb` | 0.58 MB | 9,446 | 29 |
+| `bldg_ruin_corner.glb` | 1.87 MB | 39,569 | 31 |
+| `bldg_ruin_core.glb` | 2.02 MB | 42,629 | 31 |
+| `bldg_ruin_cascade.glb` | 2.05 MB | 43,254 | 30 |
+| `road_junction_block.glb` | 3.67 MB | 66,426 | 63 |
+| `road_hillside_block.glb` | 3.13 MB | 56,160 | 67 |
+| `road_stress_junctions.glb` | 2.27 MB | 39,838 | 53 |
+
+## v17 Highlights — Detailed Cranes, Ground-Floor Podiums & Spline Road System
+
+- **Spline-Based Road & Multi-Curve N-Way Junction Engine (`exhibits/bldg_roads.hpp`)**: Catmull-Rom road splines with automatic curve-curve intersection detection, N-way hub clustering (2, 3, 4, 5, 6+ curves meeting at a single point form one unified junction polygon), per-arm curb trimming & quadratic Bézier fillet curb returns, continuous `heightFn(x, z)` incline/hill/mountain conformity, segmented alternating granite curbstones, concrete gutter pans, running-bond tiled sidewalks, dropped-curb ADA ramps with yellow tactile dome strips, parallel & 45° angled parking bays (including blue accessible stalls & wheel stops), recessed cast-iron stormwater drain grates with curb-inlet hoods, circular bolted manholes, sidewalk handholes, strictly upright city props (curved LED streetlamps, mast-arm traffic signals, red fire hydrants, timber benches, bins, bike racks, utility cabinets, pay-stations, STOP/street-name signs, glass bus shelter, tree pits w/ grates, cones), toggleable 3D multi-layered potholes (`Potholes_Light` / `Potholes_Extra`, jagged cracked asphalt rim, gravel sub-base, pebbles, physical wet puddles), and toggleable `RoadSplineViz`.
+- **3 Compact Small-Block Road Exhibits**: `road_junction_block` (58×58 m flat 5-way single-point hub + 3-way Y-branch + 4 v17 showcase buildings), `road_hillside_block` (58×58 m sloped mountain-incline block climbing ~7.5 m with retaining walls & stepped deep-granite building foundation skirts), and `road_stress_junctions` (60×60 m 6-way asymmetric starburst hub + acute 34°–68° crisscrossing test pad). Plus upgraded curbs, gutters, drains, manholes, ADA ramps, signals, hydrants & toggleable potholes on `city_downtown`, `city_construction`, and `city_apocalypse`.
+- **Interactive WebGL Road Lab (`src/scene/liveRoadGen.ts`)**: Real-time controls for preset, hill shape & incline grade (0–22%), crossing angle (25°–90°), parking mode, pothole count (0–28) / +1 / clear / wet puddles / click-directly-on-road pothole placement, and spline/prop/building toggles.
+- **Redesigned Architectural Ground Floors (`exhibits/bldg_generator.hpp`)**: 5 distinct podium archetypes (`MonumentalLobby`, `RetailMarquee`, `GalleryColonnade`, `CivicPavilion`, `UrbanIndustrial`) with dressed-granite water-tables, brass-inlaid piers, up/down wall sconces, 3-wing circular revolving doors, deeply recessed vestibules, twin tie-rod cantilevered marquee canopies, sloped striped fabric awnings, projecting blade signs, ADA side ramps, flanking planters, brass Siamese FDC standpipes, 3D interior reception/pendant/display setups, wrapped corner storefronts, ribbed louver vents, rear sectional loading shutters w/ yellow bollards, and tiled standalone sidewalk plinths.
+- **Upgraded High-Detail Tower Cranes (`exhibits/bldg_construction.hpp`)**: Cruciform I-beam undercarriage w/ outrigger jacks & knee braces, 4×2 stacked ballast blocks w/ tie-down straps, bolted mast splice collars, internal caged ladder & rest platforms, hydraulic telescoping climbing cage w/ chrome rams & yellow toe-boards, pinned tie-in anchorage collars, circular toothed slewing ring w/ twin vertical slew-drive motors, raked panoramic cab w/ interior seat/consoles, AC condenser & wiper, cathead spire w/ grooved sheave, beacon & anemometer, twin-bar pendant stays w/ turnbuckles, tapered jib nose w/ running rails, wire ropes, worklights & side sign, 4-wheel flanged trolley, 4-fall hazard-striped hook block w/ curved forged hook & latch, and counter-jib w/ grooved hoist winch drum, motor, control cabinet & stepped precast counterweight slabs.
 
 ## v16 Highlights — C++20 Building Generator, 12 Facades, Construction & Noisy-Sphere Fracture
 
@@ -129,7 +140,7 @@ All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Curr
 - **Godot 4**: Drop directly into `res://`. Native glTF 2.0 Y-up meter import with named flat `StandardMaterial3D` slots.
 - **Blender 4+**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Bake Material IDs directly from the distinct `M_*` flat PBR slots.
 
-## Flat PBR Material Slots (452)
+## Flat PBR Material Slots (480)
 
 | Material Name | Base Color (sRGB) | Roughness | Metalness | Category |
 | :--- | :---: | ---: | ---: | :--- |
@@ -585,3 +596,31 @@ All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Curr
 | `M_Bldg_FoliageAutumn` | `#5a7d3c` | 0.76 | 0.02 | building |
 | `M_Bldg_TrunkBark` | `#4f3d2f` | 0.90 | 0.02 | building |
 | `M_Bldg_BlastSphere` | `#ff4d1a` | 0.28 | 0.04 | building |
+| `M_Bldg_PaverA` | `#bab7af` | 0.86 | 0.02 | building |
+| `M_Bldg_PaverB` | `#9e9b93` | 0.88 | 0.02 | building |
+| `M_Bldg_PaverC` | `#c8c1b4` | 0.85 | 0.02 | building |
+| `M_Bldg_PaverBorder` | `#5e6266` | 0.88 | 0.04 | building |
+| `M_Bldg_CurbLight` | `#a3a098` | 0.86 | 0.03 | building |
+| `M_Bldg_CurbDark` | `#828078` | 0.88 | 0.03 | building |
+| `M_Bldg_GutterConc` | `#686b6e` | 0.90 | 0.04 | building |
+| `M_Bldg_TactileYellow` | `#e6b41c` | 0.62 | 0.04 | building |
+| `M_Bldg_RoadYellow` | `#e8b21e` | 0.72 | 0.02 | building |
+| `M_Bldg_ParkingBlue` | `#2366c4` | 0.68 | 0.04 | building |
+| `M_Bldg_AsphaltPatch` | `#1f2226` | 0.90 | 0.05 | building |
+| `M_Bldg_GravelSub` | `#6e665b` | 0.96 | 0.02 | building |
+| `M_Bldg_PuddleWet` | `#2a3e4d` | 0.02 | 0.08 | building |
+| `M_Bldg_CastIron` | `#2e3236` | 0.46 | 0.84 | building |
+| `M_Bldg_HydrantRed` | `#c92a22` | 0.34 | 0.28 | building |
+| `M_Bldg_SignalRed` | `#ff3b30` | 0.18 | 0.05 | building |
+| `M_Bldg_SignalAmber` | `#ffb82e` | 0.18 | 0.05 | building |
+| `M_Bldg_SignalGreen` | `#2ce574` | 0.18 | 0.05 | building |
+| `M_Bldg_SignGreen` | `#1d6b44` | 0.42 | 0.24 | building |
+| `M_Bldg_AwningBurgundy` | `#7d2b2e` | 0.82 | 0.03 | building |
+| `M_Bldg_AwningForest` | `#264f3b` | 0.82 | 0.03 | building |
+| `M_Bldg_SoilDark` | `#3d2e22` | 0.96 | 0.01 | building |
+| `M_Bldg_BrassWarm` | `#c9a45c` | 0.28 | 0.86 | building |
+| `M_Bldg_GranitePlinth` | `#4e5154` | 0.54 | 0.12 | building |
+| `M_Bldg_TerrainGrass` | `#4f6b40` | 0.92 | 0.01 | building |
+| `M_Bldg_TerrainRock` | `#69645c` | 0.94 | 0.02 | building |
+| `M_Bldg_SplineCyan` | `#00e5ff` | 0.24 | 0.04 | building |
+| `M_Bldg_SplineHub` | `#ff9d00` | 0.24 | 0.04 | building |

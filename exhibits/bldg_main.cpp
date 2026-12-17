@@ -164,7 +164,12 @@ int main(int argc, char** argv) {
         ok &= saveExhibit(outDir, "bldg_ruin_cascade", generateBuilding(s, true), true, totTris, totBytes, totShards);
     }
 
-    std::printf("TOTAL: 21 exhibits | %zu tris | %.2f MB | %zu animated physics shards (0 textures, pure PBR)\n",
+    // --- E. 3 v17 Small-Block Spline Road & Multi-Curve Junction Exhibits (flat, hillside & stress test!) ---
+    ok &= saveExhibit(outDir, "road_junction_block", buildRoadJunctionBlock(), false, totTris, totBytes, totShards);
+    ok &= saveExhibit(outDir, "road_hillside_block", buildRoadHillsideBlock(), false, totTris, totBytes, totShards);
+    ok &= saveExhibit(outDir, "road_stress_junctions", buildRoadStressJunctions(), false, totTris, totBytes, totShards);
+
+    std::printf("TOTAL: 24 exhibits | %zu tris | %.2f MB | %zu animated physics shards (0 textures, pure PBR)\n",
                 totTris, totBytes / (1024.0 * 1024.0), totShards);
     return ok ? 0 : 1;
 }

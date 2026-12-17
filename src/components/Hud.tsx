@@ -37,6 +37,7 @@ import type {
   AircraftVariant,
   BuildingCategory,
   BuildingClass,
+  BuildingCraneColor,
   BuildingGenConfig,
   BuildingStateId,
   CameraPreset,
@@ -49,6 +50,11 @@ import type {
   ModernShipClass,
   OldShipClass,
   RampMode,
+  RoadHillShape,
+  RoadLabConfig,
+  RoadParkingMode,
+  RoadPotholeLevel,
+  RoadPresetId,
   SceneId,
   SceneStats,
   ShadingMode,
@@ -84,8 +90,12 @@ interface HudProps {
   commsTrackActive: boolean;
   buildingClass: BuildingClass;
   buildingGen: BuildingGenConfig;
+  roadLab: RoadLabConfig;
   buildingShowBlastSphere: boolean;
   buildingCranesActive: boolean;
+  buildingPotholeLevel: RoadPotholeLevel;
+  buildingShowSplines: boolean;
+  roadPlacePotholeMode: boolean;
   buildingFracTime: number;
   buildingFracSpeed: number;
   damage: DamageConfig;
@@ -124,8 +134,12 @@ interface HudProps {
   onToggleCommsTrackActive: () => void;
   onSelectBuildingClass: (c: BuildingClass) => void;
   onChangeBuildingGen: (cfg: BuildingGenConfig) => void;
+  onChangeRoadLab: (cfg: RoadLabConfig) => void;
   onToggleBuildingBlastSphere: () => void;
   onToggleBuildingCranes: () => void;
+  onCycleBuildingPotholes: () => void;
+  onToggleBuildingSplines: () => void;
+  onToggleRoadPlacePothole: () => void;
   onDetonateBuilding: () => void;
   onResetBuildingIntact: () => void;
   onSetBuildingSettled: () => void;
@@ -164,15 +178,17 @@ const TRAIN_SCENES: Array<{ id: SceneId; label: string; kind: 'city' | 'desert' 
   { id: 'train-asset', label: 'Trains (15)', kind: 'trains' },
   { id: 'tank-asset', label: 'Tanks (10)', kind: 'tanks' },
   { id: 'comms-asset', label: 'Comms (8)', kind: 'comms' },
-  { id: 'building-asset', label: 'Cities (21) + Gen', kind: 'buildings' },
+  { id: 'building-asset', label: 'Cities & Roads (24)', kind: 'buildings' },
 ];
 
 const BUILDING_TIERS: Array<{ id: BuildingCategory; label: string }> = [
+  { id: 'roads', label: 'Roads (3)' },
+  { id: 'road_lab', label: 'Road Lab' },
   { id: 'city', label: 'Cities (3)' },
   { id: 'facade', label: 'Facades (12)' },
-  { id: 'construction', label: 'Construction (3)' },
+  { id: 'construction', label: 'Build (3)' },
   { id: 'ruin', label: 'Ruins (3)' },
-  { id: 'generator', label: 'Generator' },
+  { id: 'generator', label: 'Bldg Gen' },
 ];
 
 const FACADE_LABELS: Array<{ id: FacadeStyleId; label: string }> = [
@@ -342,8 +358,12 @@ export function Hud({
   commsTrackActive,
   buildingClass,
   buildingGen,
+  roadLab,
   buildingShowBlastSphere,
   buildingCranesActive,
+  buildingPotholeLevel,
+  buildingShowSplines,
+  roadPlacePotholeMode,
   buildingFracTime,
   buildingFracSpeed,
   damage,
@@ -382,8 +402,12 @@ export function Hud({
   onToggleCommsTrackActive,
   onSelectBuildingClass,
   onChangeBuildingGen,
+  onChangeRoadLab,
   onToggleBuildingBlastSphere,
   onToggleBuildingCranes,
+  onCycleBuildingPotholes,
+  onToggleBuildingSplines,
+  onToggleRoadPlacePothole,
   onDetonateBuilding,
   onResetBuildingIntact,
   onSetBuildingSettled,
@@ -519,17 +543,22 @@ export function Hud({
 
         {sceneId === 'building-asset' && (() => {
           const isGen = buildingClass === 'bldg_live_generator';
-          const entry = isGen ? null : getBuildingEntry(buildingClass);
-          const activeTier: BuildingCategory = isGen ? 'generator' : entry!.category;
-          const visible = isGen ? [] : BUILDING_CATALOGUE.filter((b) => b.category === activeTier);
+          const isRoadLab = buildingClass === 'road_live_lab';
+          const entry = (isGen || isRoadLab) ? null : getBuildingEntry(buildingClass);
+          const activeTier: BuildingCategory = isGen ? 'generator' : isRoadLab ? 'road_lab' : entry!.category;
+          const visible = (isGen || isRoadLab) ? [] : BUILDING_CATALOGUE.filter((b) => b.category === activeTier);
           const hasFrac = isGen ? buildingGen.state === 'fractured' : Boolean(entry?.hasFracture);
           const hasSphere = isGen ? buildingGen.state === 'fractured' : Boolean(entry?.hasBlastSphere);
           const hasCranes = isGen ? (buildingGen.state === 'construction' && buildingGen.hasCrane) : Boolean(entry?.hasCranes);
+          const hasPotholes = !isRoadLab && Boolean(entry?.hasPotholes);
+          const hasSplineViz = !isRoadLab && Boolean(entry?.hasSplineViz);
           const setGen = (patch: Partial<BuildingGenConfig>) => onChangeBuildingGen({ ...buildingGen, ...patch });
+          const setRoad = (patch: Partial<RoadLabConfig>) => onChangeRoadLab({ ...roadLab, ...patch });
           const applyMoodById = (id: string) => { const dm = moods.find((m) => m.id === id); if (dm) onSelectMood(dm); };
+          const selStyle = { background: 'rgba(18,22,28,0.9)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 6, padding: '3px 6px', fontSize: 11 };
           return (
             <>
-              <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap' }} role="tablist" aria-label="Buildings & Cities">
+              <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap' }} role="tablist" aria-label="Buildings, Cities & Roads">
                 {BUILDING_TIERS.map((tier) => (
                   <button
                     key={tier.id}
@@ -541,6 +570,9 @@ export function Hud({
                       if (tier.id === 'generator') {
                         onSelectBuildingClass('bldg_live_generator');
                         applyMoodById(buildingGen.state === 'fractured' ? 'city-apocalypse' : 'city-daylight');
+                      } else if (tier.id === 'road_lab') {
+                        onSelectBuildingClass('road_live_lab');
+                        applyMoodById(roadLab.hillShape === 'ridge' ? 'city-golden' : 'city-daylight');
                       } else if (activeTier !== tier.id) {
                         const first = BUILDING_CATALOGUE.find((b) => b.category === tier.id);
                         if (first) {
@@ -553,7 +585,7 @@ export function Hud({
                     {tier.label}
                   </button>
                 ))}
-                {!isGen && <span className="seg-divider" />}
+                {!isGen && !isRoadLab && <span className="seg-divider" />}
                 {visible.map((b) => (
                   <button
                     key={b.id}
@@ -571,8 +603,29 @@ export function Hud({
                 ))}
               </div>
 
-              {(hasFrac || hasSphere || hasCranes) && (
-                <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap', gap: 6, alignItems: 'center' }} aria-label="Fracture & Crane Controls">
+              {(hasFrac || hasSphere || hasCranes || hasPotholes || hasSplineViz) && (
+                <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap', gap: 6, alignItems: 'center' }} aria-label="Fracture, Crane & Road Controls">
+                  {hasPotholes && (
+                    <button
+                      type="button"
+                      className={`seg-btn ${buildingPotholeLevel > 0 ? 'active' : ''}`}
+                      onClick={onCycleBuildingPotholes}
+                      title="Cycle 3D pothole density: Off -> Light -> Heavy"
+                    >
+                      Potholes: {buildingPotholeLevel === 0 ? 'OFF' : buildingPotholeLevel === 1 ? 'Light' : 'Heavy'}
+                    </button>
+                  )}
+                  {hasSplineViz && (
+                    <button
+                      type="button"
+                      className={`seg-btn ${buildingShowSplines ? 'active' : ''}`}
+                      onClick={onToggleBuildingSplines}
+                      title="Toggle cyan road spline ribbons & amber N-way junction hub beacons"
+                    >
+                      <Crosshair size={13} />
+                      {buildingShowSplines ? 'Splines: ON' : 'Splines: OFF'}
+                    </button>
+                  )}
                   {hasFrac && (
                     <>
                       <button type="button" className="seg-btn active" onClick={onDetonateBuilding} title="Detonate noisy UV sphere & run fracture collapse physics">
@@ -654,7 +707,8 @@ export function Hud({
                   </label>
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     {buildingGen.baysX}×{buildingGen.baysZ}
-                    <input type="range" min={3} max={7} step={1} value={buildingGen.baysX} onChange={(e) => setGen({ baysX: parseInt(e.target.value, 10) })} style={{ width: 44 }} />
+                    <input type="range" min={3} max={7} step={1} value={buildingGen.baysX} onChange={(e) => setGen({ baysX: parseInt(e.target.value, 10) })} style={{ width: 40 }} />
+                    <input type="range" min={2} max={6} step={1} value={buildingGen.baysZ} onChange={(e) => setGen({ baysZ: parseInt(e.target.value, 10) })} style={{ width: 40 }} />
                   </label>
                   {buildingGen.state === 'construction' && (
                     <>
@@ -664,6 +718,13 @@ export function Hud({
                       </label>
                       <button type="button" className={`seg-btn ${buildingGen.hasScaffold ? 'active' : ''}`} onClick={() => setGen({ hasScaffold: !buildingGen.hasScaffold })}>Scaffold</button>
                       <button type="button" className={`seg-btn ${buildingGen.hasCrane ? 'active' : ''}`} onClick={() => setGen({ hasCrane: !buildingGen.hasCrane })}>Crane</button>
+                      {buildingGen.hasCrane && (
+                        <select value={buildingGen.craneColor} onChange={(e) => setGen({ craneColor: e.target.value as BuildingCraneColor })} style={selStyle}>
+                          <option value="yellow">Yellow</option>
+                          <option value="red">Red</option>
+                          <option value="blue">Blue</option>
+                        </select>
+                      )}
                     </>
                   )}
                   {buildingGen.state === 'fractured' && (
@@ -680,6 +741,52 @@ export function Hud({
                   )}
                   <button type="button" className="seg-btn" onClick={() => setGen({ seed: (buildingGen.seed + 17) % 999 })} title="Randomize seed">
                     <Dices size={13} /> Seed {buildingGen.seed}
+                  </button>
+                </div>
+              )}
+
+              {isRoadLab && (
+                <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 11 }} aria-label="Interactive Spline Road Lab">
+                  <select value={roadLab.preset} onChange={(e) => setRoad({ preset: e.target.value as RoadPresetId, customPotholes: [] })} style={selStyle} title="Road network preset">
+                    <option value="junction_hub">5-Way Hub + Branch</option>
+                    <option value="hillside">Hillside Switchback</option>
+                    <option value="starburst_6">6-Way Starburst</option>
+                    <option value="crisscross">Angled Crisscross</option>
+                  </select>
+                  <select value={roadLab.hillShape} onChange={(e) => setRoad({ hillShape: e.target.value as RoadHillShape })} style={selStyle} title="Terrain incline shape">
+                    <option value="flat">Flat</option>
+                    <option value="ramp">Hill Ramp</option>
+                    <option value="ridge">Mountain Ridge</option>
+                  </select>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    Grade {roadLab.inclineGrade}%
+                    <input type="range" min={0} max={22} step={1} value={roadLab.inclineGrade} onChange={(e) => setRoad({ inclineGrade: parseInt(e.target.value, 10) })} style={{ width: 52 }} />
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    Angle {roadLab.crossingAngleDeg}°
+                    <input type="range" min={25} max={90} step={1} value={roadLab.crossingAngleDeg} onChange={(e) => setRoad({ crossingAngleDeg: parseInt(e.target.value, 10) })} style={{ width: 52 }} />
+                  </label>
+                  <select value={roadLab.parking} onChange={(e) => setRoad({ parking: e.target.value as RoadParkingMode })} style={selStyle} title="Parking bay layout">
+                    <option value="both">Parallel + 45°</option>
+                    <option value="parallel">Parallel</option>
+                    <option value="angled">45° Angled</option>
+                    <option value="none">No Parking</option>
+                  </select>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    Potholes {roadLab.potholeCount + roadLab.customPotholes.length}
+                    <input type="range" min={0} max={28} step={1} value={roadLab.potholeCount} onChange={(e) => setRoad({ potholeCount: parseInt(e.target.value, 10) })} style={{ width: 48 }} />
+                  </label>
+                  <button type="button" className="seg-btn" onClick={() => setRoad({ potholeCount: Math.min(28, roadLab.potholeCount + 1) })} title="Add 1 pothole">+1</button>
+                  <button type="button" className={`seg-btn ${roadPlacePotholeMode ? 'active' : ''}`} onClick={onToggleRoadPlacePothole} title="Click directly on any asphalt road to place a 3D pothole">
+                    {roadPlacePotholeMode ? 'Click Road: ON' : 'Place Pothole'}
+                  </button>
+                  <button type="button" className="seg-btn" onClick={() => setRoad({ potholeCount: 0, customPotholes: [] })} title="Clear all potholes">Clear</button>
+                  <button type="button" className={`seg-btn ${roadLab.wetPuddles ? 'active' : ''}`} onClick={() => setRoad({ wetPuddles: !roadLab.wetPuddles })}>Wet</button>
+                  <button type="button" className={`seg-btn ${roadLab.showSplines ? 'active' : ''}`} onClick={() => setRoad({ showSplines: !roadLab.showSplines })}>Splines</button>
+                  <button type="button" className={`seg-btn ${roadLab.showProps ? 'active' : ''}`} onClick={() => setRoad({ showProps: !roadLab.showProps })}>Props</button>
+                  <button type="button" className={`seg-btn ${roadLab.showBuildings ? 'active' : ''}`} onClick={() => setRoad({ showBuildings: !roadLab.showBuildings })}>Bldgs</button>
+                  <button type="button" className="seg-btn" onClick={() => setRoad({ seed: (roadLab.seed + 13) % 999 })} title="Randomize pothole & paver seed">
+                    <Dices size={13} /> {roadLab.seed}
                   </button>
                 </div>
               )}
@@ -1292,13 +1399,21 @@ export function Hud({
             {sceneId === 'building-asset' && (
               <div className="inspector-section">
                 <div className="section-label">
-                  <span>{buildingClass === 'bldg_live_generator' ? 'Live Generator Pipeline' : 'Architecture & Physics (C++20)'}</span>
+                  <span>
+                    {buildingClass === 'bldg_live_generator'
+                      ? 'Live Generator Pipeline'
+                      : buildingClass === 'road_live_lab'
+                        ? 'Live Spline Road Engine'
+                        : 'Architecture & Physics (C++20)'}
+                  </span>
                   <Building2 size={12} />
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                   {(buildingClass === 'bldg_live_generator'
                     ? ['12 Facades', 'Proper Ground Floor', 'Zero Rebar on Intact', 'Noisy UV Sphere', 'Real-Time Physics', 'Exportable GLB']
-                    : getBuildingEntry(buildingClass).tags
+                    : buildingClass === 'road_live_lab'
+                      ? ['Catmull-Rom Splines', 'Auto N-Way Junctions', '0–22% Hill Incline', 'Parallel & 45° Parking', 'Click-to-Add Potholes', 'Exportable GLB']
+                      : getBuildingEntry(buildingClass).tags
                   ).map((tag) => (
                     <span
                       key={tag}

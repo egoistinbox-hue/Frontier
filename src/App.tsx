@@ -14,6 +14,7 @@ import {
 import {
   DEFAULT_BUILDING_GEN,
   DEFAULT_DAMAGE,
+  DEFAULT_ROAD_LAB,
   type AircraftClass,
   type AircraftVariant,
   type BuildingClass,
@@ -26,6 +27,8 @@ import {
   type ModernShipClass,
   type OldShipClass,
   type RampMode,
+  type RoadLabConfig,
+  type RoadPotholeLevel,
   type SceneId,
   type SceneStats,
   type TankClass,
@@ -94,10 +97,14 @@ export default function App() {
   const [commsWindSpeed, setCommsWindSpeed] = useState<number>(6.5);
   const [commsWiresLive, setCommsWiresLive] = useState<boolean>(true);
   const [commsTrackActive, setCommsTrackActive] = useState<boolean>(true);
-  const [buildingClass, setBuildingClass] = useState<BuildingClass>('city_downtown');
+  const [buildingClass, setBuildingClass] = useState<BuildingClass>('road_junction_block');
   const [buildingGen, setBuildingGen] = useState<BuildingGenConfig>(DEFAULT_BUILDING_GEN);
+  const [roadLab, setRoadLab] = useState<RoadLabConfig>(DEFAULT_ROAD_LAB);
   const [buildingShowBlastSphere, setBuildingShowBlastSphere] = useState<boolean>(false);
   const [buildingCranesActive, setBuildingCranesActive] = useState<boolean>(true);
+  const [buildingPotholeLevel, setBuildingPotholeLevel] = useState<RoadPotholeLevel>(1);
+  const [buildingShowSplines, setBuildingShowSplines] = useState<boolean>(false);
+  const [roadPlacePotholeMode, setRoadPlacePotholeMode] = useState<boolean>(false);
   const [buildingFracTime, setBuildingFracTime] = useState<number>(6.5);
   const [buildingFracSpeed, setBuildingFracSpeed] = useState<number>(1.0);
   const [damage, setDamage] = useState<DamageConfig>(DEFAULT_DAMAGE);
@@ -144,7 +151,9 @@ export default function App() {
         ? sceneMoods.find((m) =>
             m.id === (buildingClass === 'bldg_live_generator'
               ? (buildingGen.state === 'fractured' ? 'city-apocalypse' : 'city-daylight')
-              : getBuildingEntry(buildingClass).defaultMoodId)
+              : buildingClass === 'road_live_lab'
+                ? (roadLab.hillShape === 'ridge' ? 'city-golden' : 'city-daylight')
+                : getBuildingEntry(buildingClass).defaultMoodId)
           ) ?? sceneMoods[0]
         : nextId === 'comms-asset'
           ? sceneMoods.find((m) => m.id === getCommsEntry(commsClass).defaultMoodId) ?? sceneMoods[0]
@@ -160,7 +169,7 @@ export default function App() {
           nextId === 'train-asset',
       })
     );
-  }, [commsClass, buildingClass, buildingGen.state]);
+  }, [commsClass, buildingClass, buildingGen.state, roadLab.hillShape]);
 
   const handleSelectMood = useCallback((mood: LightingMood) => {
     setSettings((prev) => ({
@@ -295,8 +304,16 @@ export default function App() {
         commsTrackActive={commsTrackActive}
         buildingClass={buildingClass}
         buildingGen={buildingGen}
+        roadLab={roadLab}
         buildingShowBlastSphere={buildingShowBlastSphere}
         buildingCranesActive={buildingCranesActive}
+        buildingPotholeLevel={buildingPotholeLevel}
+        buildingShowSplines={buildingShowSplines}
+        roadPlacePotholeMode={roadPlacePotholeMode}
+        onPlaceRoadPothole={(x, z) => {
+          setRoadLab((prev) => ({ ...prev, customPotholes: [...prev.customPotholes, [x, z]] }));
+          showToast(`Added pothole at (${x.toFixed(1)}, ${z.toFixed(1)})`);
+        }}
         damage={damage}
         settings={settings}
         onSceneReady={handleSceneReady}
@@ -332,8 +349,12 @@ export default function App() {
         commsTrackActive={commsTrackActive}
         buildingClass={buildingClass}
         buildingGen={buildingGen}
+        roadLab={roadLab}
         buildingShowBlastSphere={buildingShowBlastSphere}
         buildingCranesActive={buildingCranesActive}
+        buildingPotholeLevel={buildingPotholeLevel}
+        buildingShowSplines={buildingShowSplines}
+        roadPlacePotholeMode={roadPlacePotholeMode}
         buildingFracTime={buildingFracTime}
         buildingFracSpeed={buildingFracSpeed}
         damage={damage}
@@ -373,10 +394,15 @@ export default function App() {
         onSelectBuildingClass={(c) => {
           setBuildingClass(c);
           setBuildingFracTime(6.5);
+          if (c !== 'road_live_lab') setRoadPlacePotholeMode(false);
         }}
         onChangeBuildingGen={setBuildingGen}
+        onChangeRoadLab={setRoadLab}
         onToggleBuildingBlastSphere={() => setBuildingShowBlastSphere((v) => !v)}
         onToggleBuildingCranes={() => setBuildingCranesActive((v) => !v)}
+        onCycleBuildingPotholes={() => setBuildingPotholeLevel((v) => ((v + 1) % 3) as RoadPotholeLevel)}
+        onToggleBuildingSplines={() => setBuildingShowSplines((v) => !v)}
+        onToggleRoadPlacePothole={() => setRoadPlacePotholeMode((v) => !v)}
         onDetonateBuilding={() => {
           setBuildingFracTime(0.05);
           viewportRef.current?.detonateBuilding();

@@ -146,6 +146,36 @@ inline const std::unordered_map<std::string, MatDef>& buildingMaterialCatalog() 
         add(makeMat("bldg_foliage_autumn",   0x5A7D3C, 0.76f, 0.02f));
         add(makeMat("bldg_trunk_bark",       0x4F3D2F, 0.90f, 0.02f));
         add(makeMat("bldg_blast_sphere",     0xFF4D1A, 0.28f, 0.04f, 0.22f, true, 0xFF3B0A, 1.6f));
+
+        // --- v17 Paving, Curbs, Drainage, Potholes, City Props & Ground-Floor Podiums ---
+        add(makeMat("bldg_paver_a",          0xBAB7AF, 0.86f, 0.02f));
+        add(makeMat("bldg_paver_b",          0x9E9B93, 0.88f, 0.02f));
+        add(makeMat("bldg_paver_c",          0xC8C1B4, 0.85f, 0.02f));
+        add(makeMat("bldg_paver_border",     0x5E6266, 0.88f, 0.04f));
+        add(makeMat("bldg_curb_light",       0xA3A098, 0.86f, 0.03f));
+        add(makeMat("bldg_curb_dark",        0x828078, 0.88f, 0.03f));
+        add(makeMat("bldg_gutter_conc",      0x686B6E, 0.90f, 0.04f));
+        add(makeMat("bldg_tactile_yellow",   0xE6B41C, 0.62f, 0.04f));
+        add(makeMat("bldg_road_yellow",      0xE8B21E, 0.72f, 0.02f));
+        add(makeMat("bldg_parking_blue",     0x2366C4, 0.68f, 0.04f));
+        add(makeMat("bldg_asphalt_patch",    0x1F2226, 0.90f, 0.05f));
+        add(makeMat("bldg_gravel_sub",       0x6E665B, 0.96f, 0.02f));
+        add(makeMat("bldg_puddle_wet",       0x2A3E4D, 0.02f, 0.08f, 0.72f, true, 0, 0.0f, 1.333f, 1.0f, 0.14f));
+        add(makeMat("bldg_cast_iron",        0x2E3236, 0.46f, 0.84f));
+        add(makeMat("bldg_hydrant_red",      0xC92A22, 0.34f, 0.28f));
+        add(makeMat("bldg_signal_red",       0xFF3B30, 0.18f, 0.05f, 1.0f, false, 0xFF2419, 3.0f));
+        add(makeMat("bldg_signal_amber",     0xFFB82E, 0.18f, 0.05f, 1.0f, false, 0xFF9F0A, 2.8f));
+        add(makeMat("bldg_signal_green",     0x2CE574, 0.18f, 0.05f, 1.0f, false, 0x1ED760, 2.8f));
+        add(makeMat("bldg_sign_green",       0x1D6B44, 0.42f, 0.24f));
+        add(makeMat("bldg_awning_burgundy",  0x7D2B2E, 0.82f, 0.03f, 1.0f, true));
+        add(makeMat("bldg_awning_forest",    0x264F3B, 0.82f, 0.03f, 1.0f, true));
+        add(makeMat("bldg_soil_dark",        0x3D2E22, 0.96f, 0.01f));
+        add(makeMat("bldg_brass_warm",       0xC9A45C, 0.28f, 0.86f));
+        add(makeMat("bldg_granite_plinth",   0x4E5154, 0.54f, 0.12f));
+        add(makeMat("bldg_terrain_grass",    0x4F6B40, 0.92f, 0.01f));
+        add(makeMat("bldg_terrain_rock",     0x69645C, 0.94f, 0.02f));
+        add(makeMat("bldg_spline_cyan",      0x00E5FF, 0.24f, 0.04f, 0.85f, true, 0x00D4FF, 1.8f));
+        add(makeMat("bldg_spline_hub",       0xFF9D00, 0.24f, 0.04f, 0.88f, true, 0xFF8800, 2.0f));
         return c;
     }();
     return kCat;

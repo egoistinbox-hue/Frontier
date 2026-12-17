@@ -171,6 +171,10 @@ body,
   max-width: calc(100vw - 120px);
 }
 
+.hud-top-left.with-inspector {
+  max-width: calc(100vw - 320px);
+}
+
 .brand-card {
   display: flex;
   align-items: center;

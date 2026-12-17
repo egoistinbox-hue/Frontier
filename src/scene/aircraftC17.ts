@@ -315,9 +315,9 @@ export function buildDropshipC17(
     });
   }
   addWindowRow(b, ev, [], 0.39, 0.74, 0.56, 7, 0.40, 0.38, pal.glass, true, 0, {
-    shape: 'rounded-rect',
+    shape: 'squircle',
     shades: false,
-    cornerRatio: 0.42,
+    cornerRatio: 0.74,
   });
 
   // Heavy machined dark bulkhead collar framing the rear cargo portal threshold at z = RAMP_HINGE_Z

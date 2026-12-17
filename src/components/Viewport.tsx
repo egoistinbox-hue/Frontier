@@ -29,6 +29,9 @@ import type {
   SceneId,
   SceneStats,
   ShadingMode,
+  TankClass,
+  TankDriveMode,
+  TankVariant,
   TrainClass,
   TrainCondition,
   TrainVariant,
@@ -56,6 +59,7 @@ export interface ViewportHandle {
   exportScene: (format: 'glb' | 'obj') => Promise<string>;
   triggerBreakGaps: () => void;
   restoreBreakGaps: () => void;
+  fireTankGun: () => void;
 }
 
 interface ViewportProps {
@@ -69,6 +73,11 @@ interface ViewportProps {
   trainClass: TrainClass;
   trainVariant: TrainVariant;
   trainCondition: TrainCondition;
+  tankClass: TankClass;
+  tankVariant: TankVariant;
+  tankDriveMode: TankDriveMode;
+  tankSkirts: boolean;
+  tankTurretSweep: boolean;
   damage: DamageConfig;
   settings: ViewerSettings;
   onSceneReady: (info: {
@@ -203,6 +212,11 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     trainClass,
     trainVariant,
     trainCondition,
+    tankClass,
+    tankVariant,
+    tankDriveMode,
+    tankSkirts,
+    tankTurretSweep,
     damage,
     settings,
     onSceneReady,
@@ -221,6 +235,15 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
   useEffect(() => {
     builtRef.current?.rampController?.setMode(rampMode);
   }, [rampMode]);
+  useEffect(() => {
+    builtRef.current?.tankController?.setDriveMode(tankDriveMode);
+  }, [tankDriveMode]);
+  useEffect(() => {
+    builtRef.current?.tankController?.setSkirtsVisible(tankSkirts);
+  }, [tankSkirts]);
+  useEffect(() => {
+    builtRef.current?.tankController?.setTurretSweep(tankTurretSweep);
+  }, [tankTurretSweep]);
   const matsRef = useRef<MaterialLibrary | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -328,6 +351,9 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     },
     restoreBreakGaps() {
       builtRef.current?.raceController?.restoreAll();
+    },
+    fireTankGun() {
+      builtRef.current?.tankController?.fireGun();
     },
     async exportScene(format: 'glb' | 'obj') {
       const built = builtRef.current;
@@ -642,6 +668,15 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
         built = buildTrainDesertScene(mats, damage);
       } else if (sceneId === 'train-forest') {
         built = buildTrainForestScene(mats, damage);
+      } else if (sceneId === 'tank-asset') {
+        built = buildAssetTurntableScene(mats, 'tank', 'desert', {
+          tankClass,
+          tankVariant,
+          tankDriveMode,
+          tankSkirts,
+          tankTurretSweep,
+          damage,
+        });
       } else if (sceneId === 'train-asset') {
         built = buildAssetTurntableScene(mats, 'train', 'desert', {
           trainClass,
@@ -681,10 +716,21 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
         sceneId === 'modern-asset' ||
         sceneId === 'old-asset' ||
         sceneId === 'aircraft-asset' ||
-        sceneId === 'train-asset';
+        sceneId === 'train-asset' ||
+        sceneId === 'tank-asset';
       const isMediumScene = sceneId.startsWith('plane-') || sceneId.startsWith('train-');
       const frustum =
-        sceneId === 'train-asset' ? 24 : sceneId === 'aircraft-asset' ? 32 : isTurntable ? 38 : isMediumScene ? 86 : 118;
+        sceneId === 'tank-asset'
+          ? 14
+          : sceneId === 'train-asset'
+            ? 24
+            : sceneId === 'aircraft-asset'
+              ? 32
+              : isTurntable
+                ? 38
+                : isMediumScene
+                  ? 86
+                  : 118;
       lights.sun.shadow.camera.left = -frustum;
       lights.sun.shadow.camera.right = frustum;
       lights.sun.shadow.camera.top = frustum;
@@ -746,6 +792,8 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     trainClass,
     trainVariant,
     trainCondition,
+    tankClass,
+    tankVariant,
     damage.seed,
     damage.severity,
   ]);

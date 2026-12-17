@@ -4,10 +4,17 @@ import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { buildDropshipC17 } from '../src/scene/aircraftC17';
 import { buildAirlinerJet, buildTurboprop } from '../src/scene/aircraftCommercial';
-import { buildFighterJet, buildMilitaryCargo } from '../src/scene/aircraftMilitary';
-import { buildBiplane, buildWW1Bomber } from '../src/scene/aircraftWW1';
-import { buildWW2Fighter, buildWW2Transport } from '../src/scene/aircraftWW2';
+import { buildMilitaryCargo } from '../src/scene/aircraftMilitary';
+import {
+  buildB17Fortress,
+  buildBf109,
+  buildP38Lightning,
+  buildSpitfire,
+  buildWW2Fighter,
+  buildWW2Transport,
+} from '../src/scene/aircraftWW2';
 import { buildAssetTurntableScene } from '../src/scene/buildAssetScene';
+import { buildTank } from '../src/scene/tankModels';
 import { buildDesertScene } from '../src/scene/buildDesertScene';
 import { buildOceanScene } from '../src/scene/buildOceanScene';
 import {
@@ -110,7 +117,7 @@ function dumpSceneForPreview(scene: BuiltScene, dumpPath: string): void {
   const combM = new THREE.Matrix4();
 
   const collect = (container: THREE.Object3D) => {
-    container.traverse((obj) => {
+    container.traverseVisible((obj) => {
       if (!obj.visible) return;
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
@@ -167,12 +174,13 @@ async function main(): Promise<void> {
   const dumpOnly = process.argv.includes('--dump-preview');
   const dumpPlanes = process.argv.includes('--dump-planes');
   const dumpTrains = process.argv.includes('--dump-trains');
+  const dumpTanks = process.argv.includes('--dump-tanks');
   const skipGlb = process.argv.includes('--no-glb');
   const damage: DamageConfig = {
     seed: Math.round(readNumFlag('--damage-seed', DEFAULT_DAMAGE.seed)),
     severity: Math.min(1, Math.max(0.25, readNumFlag('--severity', DEFAULT_DAMAGE.severity))),
   };
-  console.log(`Building Frontier v10 (SolidArc CAD Noses + 15 Procedural Trains) scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
+  console.log(`Building Frontier v12 (SolidArc B-Rep Aircraft + 5 Articulated Tanks) scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
 
   const needPlanes = !skipGlb || dumpPlanes;
   const needShips = !skipGlb || dumpOnly;
@@ -205,13 +213,14 @@ async function main(): Promise<void> {
       ['plane_jungle', planeJungle],
       ['plane_arctic', planeArctic],
       ['plane_city', planeCity],
-      ['air_biplane', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'biplane', aircraftVariant: 'desert', damage })],
-      ['air_ww1_bomber', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'ww1-bomber', aircraftVariant: 'jungle', damage })],
       ['air_ww2_fighter', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'ww2-fighter', aircraftVariant: 'desert', damage })],
+      ['air_ww2_spitfire', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'ww2-spitfire', aircraftVariant: 'desert', damage })],
+      ['air_ww2_p38', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'ww2-p38', aircraftVariant: 'desert', damage })],
+      ['air_ww2_bf109', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'ww2-bf109', aircraftVariant: 'arctic', damage })],
       ['air_ww2_c47', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'ww2-transport', aircraftVariant: 'desert', damage })],
+      ['air_ww2_b17', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'ww2-b17', aircraftVariant: 'city', damage })],
       ['air_airliner', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'airliner-jet', aircraftVariant: 'desert', damage })],
       ['air_turboprop', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'turboprop', aircraftVariant: 'desert', damage })],
-      ['air_stealth', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'fighter-jet', aircraftVariant: 'city', damage })],
       ['air_cargo', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'military-cargo', aircraftVariant: 'arctic', damage })],
       ['air_c17_closed', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'military-dropship', aircraftVariant: 'city', rampMode: 'closed', rampPose: 'closed', damage })],
       ['air_c17_airdrop', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'military-dropship', aircraftVariant: 'city', rampMode: 'airdrop', rampPose: 'airdrop', damage })],
@@ -224,6 +233,35 @@ async function main(): Promise<void> {
       console.log(`  preview ${key}: ${sc.stats.triangles} tris, ${sc.raceTrack?.portals.length ?? 0} portals, ${sc.raceTrack?.breakables.length ?? 0} breakables`);
     }
     fs.writeFileSync('/tmp/frontier_preview/planes_cameras.json', JSON.stringify(camMap, null, 2));
+  }
+
+  if (dumpTanks) {
+    fs.mkdirSync('/tmp/frontier_preview', { recursive: true });
+    const tankKeys = ['m1x-vanguard', 't94-volkov', 'tiger-ironclad', 'sherman-bastion', 't34-krasny'] as const;
+    const tkCam: Record<string, { cameras: BuiltScene['cameras']; mood: BuiltScene['moods'][0] }> = {};
+    for (const tk of tankKeys) {
+      for (const [suffix, skirts, mode, steps] of [
+        ['hero', true, 'bumps', 28],
+        ['exposed', false, 'bumps', 28],
+      ] as const) {
+        const sc = buildAssetTurntableScene(mats, 'tank', 'desert', {
+          tankClass: tk,
+          tankVariant: 'standard',
+          tankDriveMode: mode,
+          tankSkirts: skirts,
+          tankTurretSweep: false,
+          damage,
+        });
+        for (let i = 0; i < steps; i++) {
+          for (const rig of sc.animated) rig.update(i * 0.033, 0.033);
+        }
+        const key = `tank_${tk.replace(/-/g, '_')}_${suffix}`;
+        dumpSceneForPreview(sc, `/tmp/frontier_preview/${key}.bin`);
+        tkCam[key] = { cameras: sc.cameras, mood: sc.moods[0] };
+        console.log(`  preview ${key}: ${sc.stats.triangles} tris`);
+      }
+    }
+    fs.writeFileSync('/tmp/frontier_preview/tanks_cameras.json', JSON.stringify(tkCam, null, 2));
   }
 
   if (dumpTrains && trainCity && trainDesert && trainForest) {
@@ -333,15 +371,20 @@ async function main(): Promise<void> {
       ['plane_jungle_scene.glb', planeJungle.root],
       ['plane_arctic_scene.glb', planeArctic.root],
       ['plane_city_scene.glb', planeCity.root],
-      ['aircraft_ww1_biplane_desert.glb', buildBiplane(mats, 'desert', damage)],
-      ['aircraft_ww1_bomber_jungle.glb', buildWW1Bomber(mats, 'jungle', damage)],
       ['aircraft_ww2_fighter_desert.glb', buildWW2Fighter(mats, 'desert', damage)],
+      ['aircraft_ww2_spitfire_desert.glb', buildSpitfire(mats, 'desert', damage)],
+      ['aircraft_ww2_p38_desert.glb', buildP38Lightning(mats, 'desert', damage)],
+      ['aircraft_ww2_bf109_arctic.glb', buildBf109(mats, 'arctic', damage)],
       ['aircraft_ww2_c47_desert.glb', buildWW2Transport(mats, 'desert', damage)],
+      ['aircraft_ww2_b17_city.glb', buildB17Fortress(mats, 'city', damage)],
       ['aircraft_airliner_jet_desert.glb', buildAirlinerJet(mats, 'desert', damage, { split: false, exposedRadome: true, detachPortEngine: true }).group],
       ['aircraft_turboprop_desert.glb', buildTurboprop(mats, 'desert', damage)],
-      ['aircraft_stealth_jet_city.glb', buildFighterJet(mats, 'city', damage)],
       ['aircraft_military_cargo_arctic.glb', buildMilitaryCargo(mats, 'arctic', damage)],
       ['aircraft_c17_dropship_city.glb', c17.group, c17.animations],
+      ...(['m1x-vanguard', 't94-volkov', 'tiger-ironclad', 'sherman-bastion', 't34-krasny'] as const).map((tk) => {
+        const b = buildTank(tk, 'standard', mats, { driveMode: 'stop', skirtsVisible: true, turretSweep: false });
+        return [`tank_${tk.replace(/-/g, '_')}_standard.glb`, b.root, b.animations] as [string, THREE.Object3D, THREE.AnimationClip[]];
+      }),
       ['train_city_scene.glb', trainCity.root],
       ['train_desert_scene.glb', trainDesert.root],
       ['train_forest_scene.glb', trainForest.root],

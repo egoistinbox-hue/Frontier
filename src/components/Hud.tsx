@@ -2,6 +2,7 @@ import {
   Anchor,
   Building2,
   Compass,
+  Crosshair,
   Dices,
   Download,
   Eye,
@@ -15,6 +16,7 @@ import {
   Play,
   RotateCw,
   Route,
+  Shield,
   Ship,
   SlidersHorizontal,
   Snowflake,
@@ -39,6 +41,9 @@ import type {
   SceneId,
   SceneStats,
   ShadingMode,
+  TankClass,
+  TankDriveMode,
+  TankVariant,
   TrainClass,
   TrainCondition,
   TrainVariant,
@@ -56,6 +61,11 @@ interface HudProps {
   trainClass: TrainClass;
   trainVariant: TrainVariant;
   trainCondition: TrainCondition;
+  tankClass: TankClass;
+  tankVariant: TankVariant;
+  tankDriveMode: TankDriveMode;
+  tankSkirts: boolean;
+  tankTurretSweep: boolean;
   damage: DamageConfig;
   gapsBroken: boolean;
   breakableCount: number;
@@ -80,6 +90,12 @@ interface HudProps {
   onSelectTrainVariant: (v: TrainVariant) => void;
   onSelectTrainCondition: (c: TrainCondition) => void;
   onSelectRampMode: (m: RampMode) => void;
+  onSelectTankClass: (c: TankClass) => void;
+  onSelectTankVariant: (v: TankVariant) => void;
+  onSelectTankDriveMode: (m: TankDriveMode) => void;
+  onToggleTankSkirts: () => void;
+  onToggleTankTurretSweep: () => void;
+  onFireTankGun: () => void;
   onChangeDamage: (d: DamageConfig) => void;
   onRerollDamage: () => void;
   onToggleBreakGaps: () => void;
@@ -103,14 +119,15 @@ const PLANE_SCENES: Array<{ id: SceneId; label: string; kind: 'boneyard' | 'jung
   { id: 'plane-jungle', label: 'Jungle', kind: 'jungle' },
   { id: 'plane-arctic', label: 'Arctic', kind: 'arctic' },
   { id: 'plane-city', label: 'City', kind: 'city' },
-  { id: 'aircraft-asset', label: 'Aircraft (9)', kind: 'aircraft' },
+  { id: 'aircraft-asset', label: 'Aircraft (10)', kind: 'aircraft' },
 ];
 
-const TRAIN_SCENES: Array<{ id: SceneId; label: string; kind: 'city' | 'desert' | 'forest' | 'trains' }> = [
+const TRAIN_SCENES: Array<{ id: SceneId; label: string; kind: 'city' | 'desert' | 'forest' | 'trains' | 'tanks' }> = [
   { id: 'train-city', label: 'Metro City', kind: 'city' },
   { id: 'train-desert', label: 'Desert Line', kind: 'desert' },
   { id: 'train-forest', label: 'Forest Line', kind: 'forest' },
   { id: 'train-asset', label: 'Trains (15)', kind: 'trains' },
+  { id: 'tank-asset', label: 'Tanks (5)', kind: 'tanks' },
 ];
 
 const TRAIN_CLASSES: Array<{ id: TrainClass; label: string }> = [
@@ -146,15 +163,40 @@ const TRAIN_CONDITIONS: Array<{ id: TrainCondition; label: string }> = [
 ];
 
 const AIRCRAFT_CLASSES: Array<{ id: AircraftClass; label: string }> = [
-  { id: 'biplane', label: 'WW1 Biplane' },
-  { id: 'ww1-bomber', label: 'WW1 Bomber' },
-  { id: 'ww2-fighter', label: 'WW2 Fighter' },
-  { id: 'ww2-transport', label: 'C-47' },
-  { id: 'airliner-jet', label: 'Airliner Jet' },
-  { id: 'turboprop', label: 'Turboprop' },
-  { id: 'fighter-jet', label: 'Stealth Jet' },
-  { id: 'military-cargo', label: 'Cargo T-Tail' },
+  { id: 'ww2-fighter', label: 'P-51D Mustang' },
+  { id: 'ww2-spitfire', label: 'Spitfire Mk IX' },
+  { id: 'ww2-p38', label: 'P-38 Lightning' },
+  { id: 'ww2-bf109', label: 'Bf 109G' },
+  { id: 'ww2-transport', label: 'C-47 Skytrain' },
+  { id: 'ww2-b17', label: 'B-17G Fortress' },
+  { id: 'airliner-jet', label: '737 Airliner' },
+  { id: 'turboprop', label: 'ATR 72' },
+  { id: 'military-cargo', label: 'A400M Cargo' },
   { id: 'military-dropship', label: 'C-17 Dropship' },
+];
+
+const TANK_CLASSES: Array<{ id: TankClass; label: string }> = [
+  { id: 'm1x-vanguard', label: 'M1X Vanguard' },
+  { id: 't94-volkov', label: 'T-94 Volkov' },
+  { id: 'tiger-ironclad', label: 'Pz.VI Ironclad' },
+  { id: 'sherman-bastion', label: 'M4X Bastion' },
+  { id: 't34-krasny', label: 'T-34M Krasny' },
+];
+
+const TANK_VARIANTS: Array<{ id: TankVariant; label: string }> = [
+  { id: 'standard', label: 'Factory' },
+  { id: 'desert', label: 'Desert' },
+  { id: 'olive', label: 'Olive' },
+  { id: 'arctic', label: 'Arctic' },
+  { id: 'urban', label: 'Urban' },
+];
+
+const TANK_DRIVE_MODES: Array<{ id: TankDriveMode; label: string }> = [
+  { id: 'bumps', label: 'Bump Course' },
+  { id: 'forward', label: 'Forward' },
+  { id: 'reverse', label: 'Reverse' },
+  { id: 'pivot', label: 'Pivot Turn' },
+  { id: 'stop', label: 'Stop' },
 ];
 
 const RAMP_MODES: Array<{ id: RampMode; label: string }> = [
@@ -212,6 +254,11 @@ export function Hud({
   trainClass,
   trainVariant,
   trainCondition,
+  tankClass,
+  tankVariant,
+  tankDriveMode,
+  tankSkirts,
+  tankTurretSweep,
   damage,
   gapsBroken,
   breakableCount,
@@ -236,6 +283,12 @@ export function Hud({
   onSelectTrainClass,
   onSelectTrainVariant,
   onSelectTrainCondition,
+  onSelectTankClass,
+  onSelectTankVariant,
+  onSelectTankDriveMode,
+  onToggleTankSkirts,
+  onToggleTankTurretSweep,
+  onFireTankGun,
   onChangeDamage,
   onRerollDamage,
   onToggleBreakGaps,
@@ -268,8 +321,8 @@ export function Hud({
 
   return (
     <div className="hud-layer">
-      {/* Top-left Brand & Scene Switcher */}
-      <div className="hud-top-left">
+      {/* Top-left Brand & Scene Switcher (respects inspector rail width so buttons never collide!) */}
+      <div className={`hud-top-left ${inspectorOpen ? 'with-inspector' : ''}`}>
         <div className="glass brand-card interactive">
           <span className="brand-dot" />
           <div>
@@ -356,10 +409,81 @@ export function Hud({
               {s.kind === 'desert' && <TrainTrack size={13} />}
               {s.kind === 'forest' && <Trees size={13} />}
               {s.kind === 'trains' && <TrainFront size={13} />}
+              {s.kind === 'tanks' && <Shield size={13} />}
               {s.label}
             </button>
           ))}
         </div>
+
+        {sceneId === 'tank-asset' && (
+          <>
+            <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap' }} role="tablist" aria-label="Tank class">
+              {TANK_CLASSES.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tankClass === c.id}
+                  className={`seg-btn ${tankClass === c.id ? 'active' : ''}`}
+                  onClick={() => onSelectTankClass(c.id)}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap' }} role="tablist" aria-label="Armor finish">
+              {TANK_VARIANTS.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tankVariant === v.id}
+                  className={`seg-btn ${tankVariant === v.id ? 'active' : ''}`}
+                  onClick={() => onSelectTankVariant(v.id)}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+            <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap' }} role="tablist" aria-label="Tread simulation">
+              {TANK_DRIVE_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tankDriveMode === m.id}
+                  className={`seg-btn ${tankDriveMode === m.id ? 'active' : ''}`}
+                  onClick={() => onSelectTankDriveMode(m.id)}
+                >
+                  {m.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`seg-btn ${tankSkirts ? 'active' : ''}`}
+                onClick={onToggleTankSkirts}
+                title="Hide side armor skirts to inspect articulated tracks, rollers & swingarms"
+              >
+                Skirts {tankSkirts ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${tankTurretSweep ? 'active' : ''}`}
+                onClick={onToggleTankTurretSweep}
+              >
+                Turret Sweep
+              </button>
+              <button
+                type="button"
+                className="seg-btn active"
+                onClick={onFireTankGun}
+                title="Fire main cannon (triggers recoil & hull suspension kickback)"
+              >
+                <Crosshair size={13} /> Fire Gun
+              </button>
+            </div>
+          </>
+        )}
 
         {sceneId === 'train-asset' && (
           <>

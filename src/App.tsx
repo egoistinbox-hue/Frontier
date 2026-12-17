@@ -22,6 +22,9 @@ import {
   type RampMode,
   type SceneId,
   type SceneStats,
+  type TankClass,
+  type TankDriveMode,
+  type TankVariant,
   type TrainClass,
   type TrainCondition,
   type TrainVariant,
@@ -72,6 +75,11 @@ export default function App() {
   const [trainClass, setTrainClass] = useState<TrainClass>('diesel-loco');
   const [trainVariant, setTrainVariant] = useState<TrainVariant>('desert');
   const [trainCondition, setTrainCondition] = useState<TrainCondition>('abandoned');
+  const [tankClass, setTankClass] = useState<TankClass>('m1x-vanguard');
+  const [tankVariant, setTankVariant] = useState<TankVariant>('standard');
+  const [tankDriveMode, setTankDriveMode] = useState<TankDriveMode>('bumps');
+  const [tankSkirts, setTankSkirts] = useState<boolean>(true);
+  const [tankTurretSweep, setTankTurretSweep] = useState<boolean>(true);
   const [damage, setDamage] = useState<DamageConfig>(DEFAULT_DAMAGE);
   const [gapsBroken, setGapsBroken] = useState<boolean>(false);
   const [settings, setSettings] = useState<ViewerSettings>(() => makeMoodSettings(DESERT_MOODS[0]));
@@ -246,6 +254,11 @@ export default function App() {
         trainClass={trainClass}
         trainVariant={trainVariant}
         trainCondition={trainCondition}
+        tankClass={tankClass}
+        tankVariant={tankVariant}
+        tankDriveMode={tankDriveMode}
+        tankSkirts={tankSkirts}
+        tankTurretSweep={tankTurretSweep}
         damage={damage}
         settings={settings}
         onSceneReady={handleSceneReady}
@@ -270,6 +283,11 @@ export default function App() {
         trainClass={trainClass}
         trainVariant={trainVariant}
         trainCondition={trainCondition}
+        tankClass={tankClass}
+        tankVariant={tankVariant}
+        tankDriveMode={tankDriveMode}
+        tankSkirts={tankSkirts}
+        tankTurretSweep={tankTurretSweep}
         damage={damage}
         gapsBroken={gapsBroken}
         breakableCount={meta.breakableCount}
@@ -294,6 +312,12 @@ export default function App() {
         onSelectTrainClass={setTrainClass}
         onSelectTrainVariant={setTrainVariant}
         onSelectTrainCondition={setTrainCondition}
+        onSelectTankClass={setTankClass}
+        onSelectTankVariant={setTankVariant}
+        onSelectTankDriveMode={setTankDriveMode}
+        onToggleTankSkirts={() => setTankSkirts((v) => !v)}
+        onToggleTankTurretSweep={() => setTankTurretSweep((v) => !v)}
+        onFireTankGun={() => viewportRef.current?.fireTankGun()}
         onChangeDamage={setDamage}
         onRerollDamage={handleRerollDamage}
         onToggleBreakGaps={handleToggleBreakGaps}

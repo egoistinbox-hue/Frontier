@@ -3227,23 +3227,27 @@ export function addWindowRow(
     shades?: boolean;
     bezelMat?: MaterialKey;
     cornerRatio?: number;
+    /** Optional list of `[uMin, uMax]` spans (e.g. overwing emergency exits) where cabin windows are omitted. */
+    excludeU?: ReadonlyArray<readonly [number, number]>;
   } = {}
 ): void {
   const {
     shape = oval ? 'squircle' : 'rounded-rect',
     shades = oval,
     bezelMat = 'air_alu_polished',
-    cornerRatio = shape === 'porthole' ? 0.96 : shape === 'oval' ? 0.88 : shape === 'squircle' ? 0.68 : 0.42,
+    cornerRatio = shape === 'porthole' ? 0.96 : shape === 'oval' ? 0.94 : shape === 'squircle' ? 0.90 : 0.62,
+    excludeU,
   } = opts;
   const hw = wZ * 0.5;
   const hh = hY * 0.5;
   const cornerR = Math.min(hw, hh) * cornerRatio;
-  const loop = roundedRectLoop2D(hw, hh, cornerR, 3, 2); // 20 smooth vertices with subdivided edges -> zero chord-pinch!
+  const loop = roundedRectLoop2D(hw, hh, cornerR, 10, 2); // 48 smooth vertices -> silky curved pressurized windows!
   const rng = createRng(brokenSeed + 303);
 
   for (const side of [-1, 1] as const) {
     for (let i = 0; i < count; i++) {
       const u = lerp(u0, u1, (i + 0.5) / count);
+      if (excludeU && excludeU.some(([ea, eb]) => u >= ea && u <= eb)) continue;
       if (evalDamageSDF(u, vPos, side, zones) < 0.16) continue;
       const shattered = brokenSeed > 0 && rng() < 0.14;
       const shadeFrac = shades && !shattered && rng() < 0.24 ? lerp(0.18, 0.58, rng()) : 0;
@@ -3307,11 +3311,11 @@ export function addCabinDoor(
   } = {}
 ): void {
   if (evalDamageSDF(u, vCenter, side, zones) < 0.22) return;
-  const { doorStyle = hY < 1.25 && wZ < 0.72 ? 'overwing' : 'plug', cornerRatio = doorStyle === 'cargo' ? 0.22 : 0.46 } = opts;
+  const { doorStyle = hY < 1.25 && wZ < 0.72 ? 'overwing' : 'plug', cornerRatio = doorStyle === 'cargo' ? 0.28 : 0.54 } = opts;
   const hw = wZ * 0.5;
   const hh = hY * 0.5;
-  const cornerR = Math.min(hw * cornerRatio, hh * 0.26);
-  const loop = roundedRectLoop2D(hw, hh, cornerR, 4, 6); // 44 smooth vertices with subdivided straight sides -> ZERO cylinder chord-pinch!
+  const cornerR = Math.min(hw * cornerRatio, hh * 0.30);
+  const loop = roundedRectLoop2D(hw, hh, cornerR, 12, 6); // 72 smooth vertices -> silk-smooth rounded pressurized plug doors!
   const sp = makeSurfacePatchHelper(b, ev, u, vCenter, side);
 
   // 1. Subtle flush outer doubler bezel + crisp recessed dark rubber pressure-seal groove (matches 737 MAX ref!)
@@ -3333,7 +3337,7 @@ export function addCabinDoor(
 
   // 3. Recessed rounded-rectangle viewing porthole(s) hugging the curved door skin!
   const addDoorWindow = (ox: number, oy: number, ww: number, wh: number) => {
-    const wLoop = roundedRectLoop2D(ww * 0.5, wh * 0.5, Math.min(ww, wh) * 0.34, 3, 2);
+    const wLoop = roundedRectLoop2D(ww * 0.5, wh * 0.5, Math.min(ww, wh) * 0.44, 10, 2);
     const wOut = sp.mapLoop(wLoop, 1.24, 1.20, 0.030, ox, oy);
     const wLip = sp.mapLoop(wLoop, 1.05, 1.04, 0.042, ox, oy);
     const wIn = sp.mapLoop(wLoop, 0.84, 0.84, 0.032, ox, oy);
@@ -3351,8 +3355,8 @@ export function addCabinDoor(
     addDoorWindow(-wZ * 0.22, hY * 0.16, wZ * 0.26, hY * 0.24);
     addDoorWindow(wZ * 0.22, hY * 0.16, wZ * 0.26, hY * 0.24);
   } else if (doorStyle === 'overwing') {
-    // Sleek compact overwing emergency exit: aligned rounded squircle passenger window + small top pull latch
-    addDoorWindow(0, hY * 0.12, wZ * 0.52, hY * 0.36);
+    // Sleek compact overwing emergency exit: vertically aligned with cabin window line (oy = 0) + small top pull latch
+    addDoorWindow(0, 0.0, wZ * 0.54, hY * 0.37);
     const hLoop = roundedRectLoop2D(wZ * 0.12, hY * 0.038, 0.016, 2);
     sp.fillFan('air_alu_dark', sp.pt(0, hY * 0.38, 0.033), sp.mapLoop(hLoop, 1, 1, 0.033, 0, hY * 0.38));
     sp.fillFan(pal.polished, sp.pt(0, hY * 0.38, 0.038), sp.mapLoop(hLoop, 0.65, 0.50, 0.038, 0, hY * 0.38));

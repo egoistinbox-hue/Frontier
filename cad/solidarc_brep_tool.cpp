@@ -62,7 +62,7 @@ static SketchProfile makeRoundedPolyProfile(const std::vector<Vector2>& rawPts, 
         const double half = ang * 0.5;
         if (cornerR > 1e-4 && ang > 0.12 && ang < kPi - 0.06) {
             double t = cornerR / std::max(1e-4, std::tan(half));
-            const double tMax = std::min(l1, l2) * 0.38;
+            const double tMax = std::min(l1, l2) * 0.44;
             if (t > tMax) t = tMax;
             const double rad = t * std::tan(half);
             cs[i].pIn  = cur + u1 * t;
@@ -134,7 +134,7 @@ static bool emitMesh(
 ) {
     TessellationSettings ts;
     ts.Sag             = sag;
-    ts.EdgeLengthRatio = 0.08;
+    ts.EdgeLengthRatio = 0.055;
     const auto tm = TessellateBody(P, body, ts);
     if (!tm.Refusal.empty()) {
         std::fprintf(stderr, "Tessellate(%s) FAIL: %s\n", tag.c_str(), tm.Refusal.c_str());

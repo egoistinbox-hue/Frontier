@@ -26,13 +26,14 @@ import ValidateSolidArc  # noqa: E402
 from planes import (  # noqa: E402
     airbus_a400m,
     atr_72,
+    bf109_g6,
     boeing_737,
+    boeing_b17g,
     boeing_c17,
     douglas_c47,
-    f22_raptor,
-    gotha_giv,
+    p38_lightning,
     p51d_mustang,
-    sopwith_camel,
+    spitfire_mk9,
 )
 
 CATALOGUE = [
@@ -40,11 +41,12 @@ CATALOGUE = [
     ('atr_72', atr_72),
     ('airbus_a400m', airbus_a400m),
     ('boeing_c17', boeing_c17),
-    ('f22_raptor', f22_raptor),
     ('douglas_c47', douglas_c47),
     ('p51d_mustang', p51d_mustang),
-    ('sopwith_camel', sopwith_camel),
-    ('gotha_giv', gotha_giv),
+    ('spitfire_mk9', spitfire_mk9),
+    ('bf109_g6', bf109_g6),
+    ('p38_lightning', p38_lightning),
+    ('boeing_b17g', boeing_b17g),
 ]
 
 

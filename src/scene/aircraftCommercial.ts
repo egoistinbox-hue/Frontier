@@ -129,7 +129,10 @@ export function buildAirlinerJet(
       addCabinDoor(fb, evFore, zones, 0.228, 0.55, side, 0.82, 1.72, pal, { doorStyle: 'plug', cornerRatio: 0.48 });
     }
   }
-  addWindowRow(fb, evFore, zones, split ? splitU + 0.04 : 0.255, 0.79, 0.59, split ? 10 : 24, 0.30, 0.40, pal.glass, true, 73 + damage.seed);
+  addWindowRow(fb, evFore, zones, split ? splitU + 0.04 : 0.255, 0.79, 0.59, split ? 10 : 24, 0.30, 0.40, pal.glass, true, 73 + damage.seed, {
+    shape: 'oval',
+    excludeU: split ? undefined : [[0.450, 0.514]],
+  });
   addCabinSeats(fb, evFore, zones, split ? splitU + 0.05 : 0.27, 0.78, 0.30, split ? 9 : 18, 'air_seat_blue', pal.dull, 3);
 
   const ab = new MeshBatcher();
@@ -156,7 +159,10 @@ export function buildAirlinerJet(
       addCabinDoor(ab, evAft, zones, 0.48, 0.59, side, 0.56, 1.08, pal);
       addCabinDoor(ab, evAft, zones, 0.228, 0.55, side, 0.82, 1.72, pal);
     }
-    addWindowRow(ab, evAft, zones, 0.255, splitU - 0.06, 0.59, 12, 0.30, 0.40, pal.glass, true, 79 + damage.seed);
+    addWindowRow(ab, evAft, zones, 0.255, splitU - 0.06, 0.59, 12, 0.30, 0.40, pal.glass, true, 79 + damage.seed, {
+      shape: 'oval',
+      excludeU: [[0.460, 0.500]],
+    });
     addCabinSeats(ab, evAft, zones, 0.27, splitU - 0.07, 0.30, 9, 'air_seat_blue', pal.dull, 3);
   }
 
@@ -303,7 +309,9 @@ export function buildTurboprop(
     addCabinDoor(b, ev, zones, 0.25, 0.54, side, 0.76, 1.58, pal, { doorStyle: 'plug', cornerRatio: 0.48 });
   }
   addDanglingCable(b, v3(0.1, 0.32, 10.1), v3(-0.22, -0.18, 9.6), 0.22, 0.022);
-  addWindowRow(b, ev, zones, 0.275, 0.775, 0.58, 16, 0.28, 0.38, pal.glass, true, 55 + damage.seed);
+  addWindowRow(b, ev, zones, 0.275, 0.775, 0.58, 16, 0.28, 0.38, pal.glass, true, 55 + damage.seed, {
+    shape: 'oval',
+  });
   addCabinSeats(b, ev, zones, 0.29, 0.75, 0.28, 12, 'air_seat_blue', pal.dull, 2);
 
   b.addBox('air_alu_dark', 2.65, 0.14, tun.ru * LEN * 1.9, 0, 0.76, tunZ);

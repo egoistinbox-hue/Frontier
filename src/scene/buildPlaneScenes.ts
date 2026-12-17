@@ -1,8 +1,14 @@
 import * as THREE from 'three';
 import { buildAirlinerJet, buildTurboprop } from './aircraftCommercial';
-import { buildFighterJet, buildMilitaryCargo } from './aircraftMilitary';
-import { buildBiplane, buildWW1Bomber } from './aircraftWW1';
-import { buildWW2Fighter, buildWW2Transport } from './aircraftWW2';
+import { buildMilitaryCargo } from './aircraftMilitary';
+import {
+  buildB17Fortress,
+  buildBf109,
+  buildP38Lightning,
+  buildSpitfire,
+  buildWW2Fighter,
+  buildWW2Transport,
+} from './aircraftWW2';
 import { buildGlidingBirds, buildGodRays, buildSkyDome, buildSmokePlume, buildSuspendedParticles } from './atmosphere';
 import {
   addAsphaltRubble,
@@ -200,21 +206,21 @@ export function buildPlaneDesertScene(mats: MaterialLibrary, damage: DamageConfi
   addReedPatch(db, v3(34, heightFn(34, 18), 18), 10.5, 1.65, 52, 'grass_dry', 1101);
   addReedPatch(db, v3(29, heightFn(29, 23), 23), 5.5, 1.45, 28, 'jungle_moss', 1102);
 
-  // Additional boneyard eras: Modern Stealth Fighter, WW2 Fighter, & WW1 Biplane!
-  const jet = buildFighterJet(mats, 'desert', damage);
-  jet.position.set(-34, heightFn(-34, -24) - 0.22, -24);
-  jet.rotation.set(0.06, 0.95, 0.22);
-  root.add(jet);
+  // Additional boneyard eras: P-38 Lightning, P-51D Mustang, & Spitfire Mk IX!
+  const p38 = buildP38Lightning(mats, 'desert', damage);
+  p38.position.set(-34, heightFn(-34, -24) - 0.14, -24);
+  p38.rotation.set(0.05, 0.95, 0.18);
+  root.add(p38);
 
   const p51 = buildWW2Fighter(mats, 'desert', damage);
   p51.position.set(28, heightFn(28, -28) - 0.18, -28);
-  p51.rotation.set(0.14, -2.15, -0.26);
+  p51.rotation.set(-0.08, -2.15, -0.22);
   root.add(p51);
 
-  const biplane = buildBiplane(mats, 'desert', damage);
-  biplane.position.set(6, heightFn(6, 30) - 0.10, 30);
-  biplane.rotation.set(0.12, -0.68, -0.30);
-  root.add(biplane);
+  const spitfire = buildSpitfire(mats, 'desert', damage);
+  spitfire.position.set(6, heightFn(6, 30) - 0.08, 30);
+  spitfire.rotation.set(-0.10, -0.68, -0.24);
+  root.add(spitfire);
 
   // Scattered debris & desert sandstone outcrops
   addCrashDebris(db, 2, -2, heightFn, 18, 22, 1301, 'air_white', 'air_alu_bare');
@@ -236,7 +242,7 @@ export function buildPlaneDesertScene(mats: MaterialLibrary, damage: DamageConfi
     { id: 'overview', label: 'Boneyard Wide', position: [0, 34, 78], target: [0, 2, 2], fov: 48 },
     { id: 'turboprop', label: 'Salt-Pan Turboprop', position: [-14, heightFn(-14, 42) + 5.8, 42], target: [-28, heightFn(-28, 22) + 2.2, 22], fov: 44 },
     { id: 'c47', label: 'C-47 Skytrain', position: [21, heightFn(21, 30) + 2.8, 30], target: [34, heightFn(34, 18) + 2.4, 18], fov: 44 },
-    { id: 'stealth', label: 'Stealth Fighter', position: [-20, heightFn(-20, -14) + 4.5, -14], target: [-34, heightFn(-34, -24) + 1.5, -24], fov: 44 },
+    { id: 'p38', label: 'P-38 Lightning', position: [-20, heightFn(-20, -14) + 4.5, -14], target: [-34, heightFn(-34, -24) + 1.5, -24], fov: 44 },
   ];
   return finalizePlaneScene('plane-desert', 'Desert Boneyard', '6 Crashed Aircraft · Sahara & Alkali Flats', 'plane_desert_scene', root, fxGroup, cameras, PLANE_DESERT_MOODS, animated, race);
 }
@@ -296,10 +302,10 @@ export function buildPlaneJungleScene(mats: MaterialLibrary, damage: DamageConfi
   c47.rotation.set(-0.18, -1.35, 0.16);
   root.add(c47);
 
-  const ww1b = buildWW1Bomber(mats, 'jungle', damage);
-  ww1b.position.set(-28, heightFn(-28, 18) + 0.10, 18);
-  ww1b.rotation.set(0.08, 1.15, -0.22);
-  root.add(ww1b);
+  const b17 = buildB17Fortress(mats, 'jungle', damage);
+  b17.position.set(-28, heightFn(-28, 18) + 0.18, 18);
+  b17.rotation.set(-0.08, 1.15, -0.18);
+  root.add(b17);
 
   const p51 = buildWW2Fighter(mats, 'jungle', damage);
   p51.position.set(-18, heightFn(-18, -28) + 0.15, -28);
@@ -436,11 +442,11 @@ export function buildPlaneArcticScene(mats: MaterialLibrary, damage: DamageConfi
   const firePos = v3(6.8, 0.12, -1.5);
   addEmberPile(ab, firePos, 1.25);
 
-  // SECONDARY Arctic crashes: Stealth Fighter skidded into snowbank, Polar C-47 near hangar, & Regional Turboprop!
-  const jet = buildFighterJet(mats, 'arctic', damage);
-  jet.position.set(-28, heightFn(-28, -22) - 0.08, -22);
-  jet.rotation.set(0.04, 1.05, 0.18);
-  root.add(jet);
+  // SECONDARY Arctic crashes: Bf 109G skidded into snowbank, Polar C-47 near hangar, & Regional Turboprop!
+  const bf109 = buildBf109(mats, 'arctic', damage);
+  bf109.position.set(-28, heightFn(-28, -22) - 0.04, -22);
+  bf109.rotation.set(-0.12, 1.05, 0.16);
+  root.add(bf109);
 
   const c47 = buildWW2Transport(mats, 'arctic', damage);
   c47.position.set(-34, heightFn(-34, 16) + 0.10, 16);
@@ -556,11 +562,11 @@ export function buildPlaneCityScene(mats: MaterialLibrary, damage: DamageConfig 
   }
   root.add(airliner.group);
 
-  // SECONDARY crashes down the ruined avenue block: Modern Stealth Fighter & Regional Turboprop!
-  const jet = buildFighterJet(mats, 'city', damage);
-  jet.position.set(-1.5, 0.15, -36);
-  jet.rotation.set(0.08, 0.68, -0.24);
-  root.add(jet);
+  // SECONDARY crashes down the ruined avenue block: P-38 Lightning & Regional Turboprop!
+  const p38City = buildP38Lightning(mats, 'city', damage);
+  p38City.position.set(-1.5, 0.08, -36);
+  p38City.rotation.set(0.04, 0.68, -0.18);
+  root.add(p38City);
 
   const tp = buildTurboprop(mats, 'city', damage);
   tp.position.set(3.5, 0.05, -58);

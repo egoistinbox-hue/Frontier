@@ -33,6 +33,58 @@ export function buildWW2Fighter(
   return root;
 }
 
+/** WW2 Supermarine Spitfire Mk IXc (9.47 m long, 11.23 m elliptical span, D-Day invasion stripes). */
+export function buildSpitfire(
+  mats: MaterialLibrary,
+  variant: AircraftVariant,
+  _damage: DamageConfig = DEFAULT_DAMAGE
+): THREE.Group {
+  const pal = getAircraftPalette(variant, 'olive');
+  const root = new THREE.Group();
+  root.name = `Aircraft_WW2_Spitfire_${variant}`;
+  root.add(instantiateSolidArcGroup('spitfire_mk9', ['Body'], mats, pal, `${root.name}_CAD`));
+  return root;
+}
+
+/** WW2 Messerschmitt Bf 109G-6 Interceptor (8.95 m long, 9.92 m span, neutral markings). */
+export function buildBf109(
+  mats: MaterialLibrary,
+  variant: AircraftVariant,
+  _damage: DamageConfig = DEFAULT_DAMAGE
+): THREE.Group {
+  const pal = getAircraftPalette(variant, 'cargo');
+  const root = new THREE.Group();
+  root.name = `Aircraft_WW2_Bf109_${variant}`;
+  root.add(instantiateSolidArcGroup('bf109_g6', ['Body'], mats, pal, `${root.name}_CAD`));
+  return root;
+}
+
+/** WW2 Lockheed P-38J Lightning Twin-Boom Fighter (11.53 m long, 15.85 m span, D-Day stripes). */
+export function buildP38Lightning(
+  mats: MaterialLibrary,
+  variant: AircraftVariant,
+  _damage: DamageConfig = DEFAULT_DAMAGE
+): THREE.Group {
+  const pal = getAircraftPalette(variant, 'olive');
+  const root = new THREE.Group();
+  root.name = `Aircraft_WW2_P38_${variant}`;
+  root.add(instantiateSolidArcGroup('p38_lightning', ['Body'], mats, pal, `${root.name}_CAD`));
+  return root;
+}
+
+/** WW2 Boeing B-17G Flying Fortress 4-Engine Heavy Bomber (22.66 m long, 31.62 m span, B-rep cockpit nose). */
+export function buildB17Fortress(
+  mats: MaterialLibrary,
+  variant: AircraftVariant,
+  _damage: DamageConfig = DEFAULT_DAMAGE
+): THREE.Group {
+  const pal = getAircraftPalette(variant, 'olive');
+  const root = new THREE.Group();
+  root.name = `Aircraft_WW2_B17G_${variant}`;
+  root.add(instantiateSolidArcGroup('boeing_b17g', ['Body'], mats, pal, `${root.name}_CAD`));
+  return root;
+}
+
 /**
  * WW2 Twin-Radial Transport (Douglas C-47 Skytrain / DC-3 — 19.66 m long, 29.11 m span).
  * Hybrid precision assembly:
@@ -110,9 +162,9 @@ export function buildWW2Transport(
   });
 
   addWindowRow(b, ev, zones, 0.28, 0.77, 0.58, 7, 0.46, 0.36, pal.glass, false, 47 + damage.seed, {
-    shape: 'rounded-rect',
+    shape: 'squircle',
     shades: false,
-    cornerRatio: 0.44,
+    cornerRatio: 0.68,
     bezelMat: 'air_alu_dull',
   });
   addCabinDoor(b, ev, zones, 0.24, 0.48, 1, 1.24, 1.04, pal, { doorStyle: 'cargo', cornerRatio: 0.22 });

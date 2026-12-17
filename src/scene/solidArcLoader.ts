@@ -7,11 +7,12 @@ export const SOLIDARC_AIRCRAFT_KEYS = [
   'atr_72',
   'airbus_a400m',
   'boeing_c17',
-  'f22_raptor',
   'douglas_c47',
   'p51d_mustang',
-  'sopwith_camel',
-  'gotha_giv',
+  'spitfire_mk9',
+  'bf109_g6',
+  'p38_lightning',
+  'boeing_b17g',
 ] as const;
 
 export type SolidArcAircraftKey = (typeof SOLIDARC_AIRCRAFT_KEYS)[number];

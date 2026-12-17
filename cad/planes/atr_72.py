@@ -54,7 +54,7 @@ def build(include_detached: bool = False) -> TaggedPart:
             skin_mat='skinA', belly_mat='belly', belly_v=0.28,
             bezel_mat='polished', thickness=0.085, center_gap=0.046,
             stripe=(0.46, 0.51, 0.88, 'stripe'),
-            eyebrows=True, bezel_w=0.040, corner_r=0.042, depth=0.068,
+            eyebrows=True, bezel_w=0.040, corner_r=0.062, depth=0.068,
             door={'u': 0.810, 'v': 0.52, 'w': 0.78, 'h': 1.62, 'sides': (-1, 1)},
             interior_opts={
                 'x_rear': 8.25, 'x_front': 10.75, 'z_floor': 0.96, 'z_ceil': 2.74,

@@ -56,7 +56,7 @@ def build(include_detached: bool = False) -> TaggedPart:
             u_join=u_join, u_radome=u_radome, panes=panes_c47,
             skin_mat='skinA', belly_mat='belly', belly_v=0.34,
             bezel_mat='dull', thickness=0.075, center_gap=0.042,
-            eyebrows=False, bezel_w=0.038, corner_r=0.028, depth=0.064,
+            eyebrows=False, bezel_w=0.038, corner_r=0.046, depth=0.064,
             brow_step_fairing=True,
             antiglare=(0.888, 0.942, 0.76, 'interior'),
             interior_opts={

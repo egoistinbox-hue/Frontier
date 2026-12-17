@@ -13,7 +13,8 @@ export type SceneId =
   | 'modern-asset'
   | 'old-asset'
   | 'aircraft-asset'
-  | 'train-asset';
+  | 'train-asset'
+  | 'tank-asset';
 export type EnvironmentVariant = 'desert' | 'ocean';
 export type AircraftVariant = 'desert' | 'jungle' | 'arctic' | 'city' | 'ocean';
 export type TrainVariant = 'city' | 'desert' | 'forest' | 'arctic' | 'clean';
@@ -36,15 +37,33 @@ export type TrainClass =
   | 'caboose';
 export type AircraftEra = 'ww1' | 'ww2' | 'commercial' | 'military';
 export type AircraftClass =
-  | 'biplane'
-  | 'ww1-bomber'
   | 'ww2-fighter'
+  | 'ww2-spitfire'
+  | 'ww2-p38'
+  | 'ww2-bf109'
   | 'ww2-transport'
+  | 'ww2-b17'
   | 'airliner-jet'
   | 'turboprop'
-  | 'fighter-jet'
   | 'military-cargo'
   | 'military-dropship';
+
+export type TankClass =
+  | 'm1x-vanguard'
+  | 't94-volkov'
+  | 'tiger-ironclad'
+  | 'sherman-bastion'
+  | 't34-krasny';
+
+export type TankVariant = 'standard' | 'desert' | 'olive' | 'arctic' | 'urban';
+export type TankDriveMode = 'bumps' | 'forward' | 'reverse' | 'pivot' | 'stop';
+
+export interface TankController {
+  setDriveMode: (mode: TankDriveMode) => void;
+  setSkirtsVisible: (visible: boolean) => void;
+  setTurretSweep: (enabled: boolean) => void;
+  fireGun: () => void;
+}
 export type RampMode = 'closed' | 'airdrop' | 'ground' | 'cycle';
 export interface RampController {
   setMode: (mode: RampMode) => void;
@@ -165,6 +184,7 @@ export interface BuiltScene {
   raceTrack?: RaceTrackData;
   raceController?: RaceController;
   rampController?: RampController;
+  tankController?: TankController;
   /** Optional keyframe AnimationClips embedded into exported binary glTF 2.0 (.glb). */
   animations?: THREE.AnimationClip[];
 }

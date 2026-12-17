@@ -83,8 +83,8 @@ def build(include_detached: bool = False) -> TaggedPart:
             skin_mat='skinA', belly_mat='belly', belly_v=0.14,
             bezel_mat='dull', thickness=0.125, center_gap=0.072,
             eyebrows=True,
-            eyebrow_spec={'u': 0.852, 'v': 0.892, 'w': 0.72, 'h': 0.28, 'r': 0.085},
-            bezel_w=0.042, corner_r=0.062, depth=0.095,
+            eyebrow_spec={'u': 0.852, 'v': 0.892, 'w': 0.72, 'h': 0.28, 'r': 0.115},
+            bezel_w=0.042, corner_r=0.078, depth=0.095,
             door={'u': 0.818, 'v': 0.40, 'w': 1.02, 'h': 2.08, 'sides': (1,)},
             interior_opts={
                 'x_rear': 14.10, 'x_front': 19.60, 'z_floor': 2.85, 'z_ceil': 5.85,

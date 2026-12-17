@@ -1006,6 +1006,98 @@ def add_cleaved_wing(
     return root_le, stations, frame, eval_fn
 
 
+def add_banded_wing(
+    part: TaggedPart,
+    caption: str,
+    root_qc_sa: tuple[float, float, float],
+    side: int,
+    span: float,
+    root_chord: float,
+    tip_chord: float,
+    sweep_x: float,
+    dihedral_z: float,
+    thick_ratio: float,
+    bands: list[tuple[float, float, str]],
+    *,
+    elliptical: bool = False,
+    le_ratio: float = 0.36,
+    camber: float = 0.022,
+    steps: int = 18,
+    n_span: int = 20,
+    twist_root: float = 0.5,
+    twist_tip: float = -1.5,
+    root_bury: float = 0.16,
+):
+    """Build a watertight multi-band airfoil lifting surface (exact elliptical Spitfire planform
+    or tapered P-38J planform) with razor-sharp spanwise material splits (e.g. D-Day invasion stripes).
+
+    `bands` is a list of `(f0, f1, mat)` tuples covering `0.0 .. 1.0` of span.
+    Returns `(root_le, stations, frame, eval_fn)` matching `add_cleaved_wing`.
+    """
+    le_root_x = root_qc_sa[0] + root_chord * (le_ratio if elliptical else 0.25)
+
+    def sample_f(f: float):
+        fc = clamp(f, 0.0, 0.996)
+        if elliptical:
+            # Classic Supermarine Mitchell elliptical planform: leading edge carries `le_ratio` of chord
+            env = math.sqrt(max(0.008, 1.0 - fc * fc))
+            c = max(root_chord * 0.12, root_chord * env)
+            sw = (root_chord - c) * le_ratio - sweep_x * fc
+        else:
+            # Smoothly rounded tapered wingtip in outer 7%
+            if fc > 0.93:
+                tt = (fc - 0.93) / 0.07
+                t_mul = math.sqrt(max(0.04, 1.0 - tt * tt))
+                c_lin = lerp(root_chord, tip_chord, fc)
+                c = max(tip_chord * 0.18, c_lin * t_mul)
+                sw = -sweep_x * fc + 0.30 * (c_lin - c)
+            else:
+                c = lerp(root_chord, tip_chord, fc)
+                sw = -sweep_x * fc + 0.25 * (root_chord - c)
+        th = c * lerp(thick_ratio, thick_ratio * 0.72, fc)
+        rz = dihedral_z * fc
+        tw = lerp(twist_root, twist_tip, fc)
+        return c, th, sw, rz, tw
+
+    # Build dense station list covering root bury + all band boundaries
+    marks = {i / n_span for i in range(n_span + 1)}
+    for f0, f1, _m in bands:
+        marks.add(clamp(f0, 0.0, 1.0))
+        marks.add(clamp(f1, 0.0, 1.0))
+    stations = []
+    if root_bury > 0.0:
+        f_b = -root_bury / max(span, 1e-4)
+        c0, th0, sw0, _rz0, tw0 = sample_f(0.0)
+        stations.append((-root_bury, c0, th0, sw0, dihedral_z * f_b, tw0))
+    for f in sorted(marks):
+        c, th, sw, rz, tw = sample_f(f)
+        stations.append((f * span, c, th, sw, rz, tw))
+
+    root_le = (le_root_x, root_qc_sa[1], root_qc_sa[2])
+    frame = G.FrameAt(root_le, (0.0, float(side), 0.0), (float(-side), 0.0, 0.0))
+
+    for bi, (f0, f1, mat) in enumerate(bands):
+        o0 = -root_bury if (bi == 0 and root_bury > 0.0) else f0 * span
+        o1 = f1 * span
+        if o1 - o0 < 1e-4:
+            continue
+        sub_outs = sorted({o0, o1} | {s[0] for s in stations if o0 < s[0] < o1})
+        if len(sub_outs) < 3 and (o1 - o0) > 0.08:
+            sub_outs = [o0, 0.5 * (o0 + o1), o1]
+        secs = []
+        for out in sub_outs:
+            c, th, sw, rz, tw = Air.SpanStation(stations, out)
+            foil = Air.Aerofoil(c, th, camber, steps, tw)
+            secs.append((G.EnsureCounterClockwise(G.PolygonLoop(Air.Station(foil, side, sw, rz))), out))
+        part.Loft(f'{caption}.B{bi}', mat, frame, secs, MatchVertices=True)
+
+    def eval_fn(out: float):
+        c, th, sw, rz, tw = Air.SpanStation(stations, out)
+        return (c, th, sw, rz, tw, le_root_x - sw, root_le[1] + side * out, root_le[2] + rz)
+
+    return root_le, stations, frame, eval_fn
+
+
 def add_cleaved_tailfin(
     part: TaggedPart,
     caption: str,

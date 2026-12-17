@@ -1,9 +1,15 @@
 import * as THREE from 'three';
 import { buildDropshipC17 } from './aircraftC17';
 import { buildAirlinerJet, buildTurboprop } from './aircraftCommercial';
-import { buildFighterJet, buildMilitaryCargo } from './aircraftMilitary';
-import { buildBiplane, buildWW1Bomber } from './aircraftWW1';
-import { buildWW2Fighter, buildWW2Transport } from './aircraftWW2';
+import { buildMilitaryCargo } from './aircraftMilitary';
+import {
+  buildB17Fortress,
+  buildBf109,
+  buildP38Lightning,
+  buildSpitfire,
+  buildWW2Fighter,
+  buildWW2Transport,
+} from './aircraftWW2';
 import { buildSkyDome } from './atmosphere';
 import { MeshBatcher, computeSceneStats } from './geom';
 import { MaterialLibrary, STUDIO_MOODS } from './materials';
@@ -15,6 +21,8 @@ import { buildBrigantine, buildCaravel, buildVikingLongship } from './oldFleet';
 import { buildOldGalleon } from './oldShip';
 import { buildRaceTrackSystem, extractWorldPortal } from './raceTrack';
 import { localGravityForEuler } from './rigging';
+import { buildTank } from './tankModels';
+import { buildBumpCoursePlinth } from './tankTreads';
 import { buildStudioPlinth } from './terrain';
 import { createTrainAnimatedRig } from './trainCommon';
 import { buildTrainByClass } from './trainFreight';
@@ -32,6 +40,10 @@ import {
   type EnvironmentVariant,
   type ModernShipClass,
   type OldShipClass,
+  type TankClass,
+  type TankController,
+  type TankDriveMode,
+  type TankVariant,
   type TrainClass,
   type TrainCondition,
   type TrainVariant,
@@ -47,6 +59,11 @@ export interface AssetTurntableOptions {
   trainClass?: TrainClass;
   trainVariant?: TrainVariant;
   trainCondition?: TrainCondition;
+  tankClass?: TankClass;
+  tankVariant?: TankVariant;
+  tankDriveMode?: TankDriveMode;
+  tankSkirts?: boolean;
+  tankTurretSweep?: boolean;
   damage?: DamageConfig;
 }
 
@@ -58,7 +75,7 @@ export interface AssetTurntableOptions {
  */
 export function buildAssetTurntableScene(
   mats: MaterialLibrary,
-  kind: 'modern' | 'old' | 'aircraft' | 'train',
+  kind: 'modern' | 'old' | 'aircraft' | 'train' | 'tank',
   variant: EnvironmentVariant,
   opts: AssetTurntableOptions = {}
 ): BuiltScene {
@@ -67,6 +84,7 @@ export function buildAssetTurntableScene(
   fxGroup.name = 'FX_Studio';
   const animated: AnimatedRig[] = [];
   let rampController: RampController | undefined;
+  let tankController: TankController | undefined;
   let animations: THREE.AnimationClip[] | undefined;
 
   const isOcean = variant === 'ocean';
@@ -81,7 +99,45 @@ export function buildAssetTurntableScene(
   let cameras: CameraPreset[] = [];
   let portalOwner: THREE.Object3D | null = null;
 
-  if (kind === 'train') {
+  if (kind === 'tank') {
+    const cls: TankClass = opts.tankClass ?? 'm1x-vanguard';
+    const tv: TankVariant = opts.tankVariant ?? 'standard';
+    const driveMode: TankDriveMode = opts.tankDriveMode ?? 'bumps';
+    const skirtsVisible = opts.tankSkirts ?? true;
+    const turretSweep = opts.tankTurretSweep ?? true;
+    const built = buildTank(cls, tv, mats, { driveMode, skirtsVisible, turretSweep });
+    root.name = `Asset_Tank_${cls}_${tv}`;
+    root.add(built.root);
+    // Animated proving-ground bump-course lives in fxGroup so standalone GLB exports contain ONLY the tank!
+    const bumpRig = buildBumpCoursePlinth(mats, built.spec.trackCenterX, built.spec.trackWidth);
+    built.sim.bumpRig = bumpRig;
+    bumpRig.update(0, driveMode === 'bumps');
+    fxGroup.add(bumpRig.group);
+    animated.push({ update: (elapsed, dt) => built.sim.step(elapsed, dt) });
+    tankController = {
+      setDriveMode: (m) => {
+        built.sim.driveMode = m;
+      },
+      setSkirtsVisible: (v) => {
+        built.sim.skirtsVisible = v;
+      },
+      setTurretSweep: (e) => {
+        built.sim.turretSweep = e;
+      },
+      fireGun: () => built.sim.fireGun(),
+    };
+    animations = built.animations;
+    title = built.meta.name;
+    subtitle = `${built.meta.era} · ${built.meta.linkCountPerSide * 2} articulated track links · ${built.meta.lengthM.toFixed(1)}×${built.meta.widthM.toFixed(1)} m`;
+    exportName = `tank_${cls.replace(/-/g, '_')}_${tv}`;
+    plinthR = 14;
+    cameras = [
+      { id: 'three-quarter', label: '3/4 Hero', position: [8.9, 3.25, 9.8], target: [0, 1.15, 1.05], fov: 42 },
+      { id: 'tracks-macro', label: 'Treads & Wheels', position: [5.4, 0.92, 1.4], target: [1.1, 0.62, 0.0], fov: 36 },
+      { id: 'rear-quarter', label: 'Rear 3/4', position: [-7.2, 2.85, -7.8], target: [0, 1.15, -0.2], fov: 40 },
+      { id: 'top', label: 'Overhead', position: [0.0, 13.5, 3.6], target: [0, 1.0, 0.6], fov: 42 },
+    ];
+  } else if (kind === 'train') {
     const cls: TrainClass = opts.trainClass ?? 'diesel-loco';
     const tv: TrainVariant = opts.trainVariant ?? 'desert';
     const tc: TrainCondition = opts.trainCondition ?? (tv === 'clean' ? 'intact' : 'abandoned');
@@ -181,43 +237,69 @@ export function buildAssetTurntableScene(
         { id: 'three-quarter', label: '3/4 Hero', position: [38, 17.5, 42], target: [0, 6.0, 0], fov: 44 },
         { id: 'cockpit', label: 'Cockpit Nose', position: [8.5, 6.2, 28.5], target: [0, 4.6, 18.5], fov: 36 },
       ];
-    } else if (cls === 'biplane') {
-      craft = buildBiplane(mats, av, damage);
-      craft.position.set(0, 0.25, 0);
-      craft.rotation.set(0.08, -0.35, -0.14);
-      title = 'WW1 Fighter Biplane';
-      subtitle = `6m Twin-Wing Scout · ${avLabel} · Seed #${damage.seed}`;
-      exportName = `aircraft_ww1_biplane_${av}`;
-      plinthR = 9;
+    } else if (cls === 'ww2-spitfire') {
+      craft = buildSpitfire(mats, av, damage);
+      craft.position.set(0, 0.12, 0);
+      craft.rotation.set(-0.175, -0.35, 0.0); // authentic taildragger nose-up stance (main + tailwheel kiss tarmac!)
+      title = 'Supermarine Spitfire Mk IXc';
+      subtitle = `9.5m Elliptical D-Day Fighter · ${avLabel}`;
+      exportName = `aircraft_ww2_spitfire_${av}`;
+      plinthR = 11;
       cameras = [
-        { id: 'three-quarter', label: '3/4 Hero', position: [8.5, 4.2, 8.8], target: [0, 1.3, 0.2], fov: 42 },
-        { id: 'nose', label: 'Rotary Engine', position: [3.2, 2.2, 6.2], target: [0, 1.1, 2.2], fov: 40 },
-        { id: 'top', label: 'Plan View', position: [0, 14, 3], target: [0, 1.0, 0], fov: 42 },
+        { id: 'three-quarter', label: '3/4 Hero', position: [9.8, 4.4, 10.6], target: [0, 1.25, 0.2], fov: 42 },
+        { id: 'cockpit', label: 'Merlin & Canopy', position: [4.8, 2.9, 6.8], target: [0, 1.45, 1.6], fov: 38 },
+        { id: 'top', label: 'Plan View', position: [0, 17, 2.5], target: [0, 1.0, 0], fov: 42 },
       ];
-    } else if (cls === 'ww1-bomber') {
-      craft = buildWW1Bomber(mats, av, damage);
-      craft.position.set(0, 0.42, 0);
-      craft.rotation.set(0.02, -0.32, -0.06);
-      title = 'WW1 Heavy Biplane Bomber';
-      subtitle = `12m Twin-Engine Gotha-Class · ${avLabel} · Seed #${damage.seed}`;
-      exportName = `aircraft_ww1_bomber_${av}`;
-      plinthR = 16;
+    } else if (cls === 'ww2-p38') {
+      craft = buildP38Lightning(mats, av, damage);
+      craft.position.set(0, 0.0, 0);
+      craft.rotation.set(0.0, -0.35, 0.0); // level tricycle stance
+      title = 'Lockheed P-38J Lightning';
+      subtitle = `11.5m Twin-Boom D-Day Fighter · ${avLabel}`;
+      exportName = `aircraft_ww2_p38_${av}`;
+      plinthR = 14;
       cameras = [
-        { id: 'three-quarter', label: '3/4 Hero', position: [17, 8.5, 18], target: [0, 2.2, 0], fov: 44 },
-        { id: 'nose', label: 'Nose Gunner', position: [6.5, 4.2, 11], target: [0, 2.0, 4.2], fov: 42 },
-        { id: 'top', label: 'Plan View', position: [0, 28, 4], target: [0, 1.8, 0], fov: 42 },
+        { id: 'three-quarter', label: '3/4 Hero', position: [12.8, 5.4, 13.8], target: [0, 1.45, 0.2], fov: 42 },
+        { id: 'cockpit', label: 'Pod & Twin Booms', position: [5.8, 3.4, 9.2], target: [0, 1.65, 1.6], fov: 40 },
+        { id: 'top', label: 'Plan View', position: [0, 22, 3.0], target: [0, 1.0, 0], fov: 42 },
+      ];
+    } else if (cls === 'ww2-bf109') {
+      craft = buildBf109(mats, av, damage);
+      craft.position.set(0, 0.08, 0);
+      craft.rotation.set(-0.174, -0.35, 0.0); // authentic taildragger nose-up stance
+      title = 'Messerschmitt Bf 109G-6';
+      subtitle = `9.0m WW2 Inline Interceptor · ${avLabel}`;
+      exportName = `aircraft_ww2_bf109_${av}`;
+      plinthR = 10;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [9.2, 4.1, 9.8], target: [0, 1.25, 0.2], fov: 42 },
+        { id: 'cockpit', label: 'DB 605 & Canopy', position: [4.6, 2.8, 6.4], target: [0, 1.45, 1.5], fov: 38 },
+        { id: 'top', label: 'Plan View', position: [0, 16, 2.5], target: [0, 1.0, 0], fov: 42 },
+      ];
+    } else if (cls === 'ww2-b17') {
+      craft = buildB17Fortress(mats, av, damage);
+      craft.position.set(0, 0.34, 0);
+      craft.rotation.set(-0.113, -0.32, 0.0); // authentic taildragger nose-up stance
+      title = 'Boeing B-17G Flying Fortress';
+      subtitle = `22.7m 4-Engine Heavy Bomber · B-Rep Cockpit · ${avLabel}`;
+      exportName = `aircraft_ww2_b17_${av}`;
+      plinthR = 26;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [25, 11.2, 27], target: [0, 2.6, 0.4], fov: 44 },
+        { id: 'nose', label: 'Nose & Chin Turret', position: [6.8, 4.2, 17.5], target: [0, 3.0, 8.8], fov: 38 },
+        { id: 'top', label: 'Plan View', position: [0, 42, 4.0], target: [0, 1.8, 0], fov: 42 },
       ];
     } else if (cls === 'ww2-fighter') {
       craft = buildWW2Fighter(mats, av, damage);
-      craft.position.set(0, 0.22, 0);
-      craft.rotation.set(0.06, -0.35, -0.10);
-      title = 'WW2 Prop Fighter';
-      subtitle = `9.8m Inline Interceptor · ${avLabel} · Seed #${damage.seed}`;
+      craft.position.set(0, 0.02, 0);
+      craft.rotation.set(-0.123, -0.35, 0.0); // authentic level-roll taildragger stance (prop clears tarmac!)
+      title = 'North American P-51D Mustang';
+      subtitle = `9.8m Inline D-Day Fighter · ${avLabel}`;
       exportName = `aircraft_ww2_fighter_${av}`;
       plinthR = 11;
       cameras = [
-        { id: 'three-quarter', label: '3/4 Hero', position: [10.5, 4.8, 11], target: [0, 1.2, 0], fov: 42 },
-        { id: 'cockpit', label: 'Canopy & Prop', position: [5.2, 3.2, 7.5], target: [0, 1.2, 1.8], fov: 40 },
+        { id: 'three-quarter', label: '3/4 Hero', position: [10.5, 4.8, 11], target: [0, 1.35, 0], fov: 42 },
+        { id: 'cockpit', label: 'Canopy & Prop', position: [5.2, 3.2, 7.5], target: [0, 1.45, 1.8], fov: 40 },
         { id: 'top', label: 'Plan View', position: [0, 18, 3], target: [0, 1.0, 0], fov: 42 },
       ];
     } else if (cls === 'ww2-transport') {
@@ -245,19 +327,6 @@ export function buildAssetTurntableScene(
         { id: 'three-quarter', label: '3/4 Hero', position: [24, 10.5, 26], target: [0, 2.8, 0], fov: 44 },
         { id: 'nose', label: 'Nose & Props', position: [8.5, 3.2, 19], target: [0, 2.0, 6.5], fov: 42 },
         { id: 'tunnel', label: 'Cabin Breach', position: [16, 2.6, -4.5], target: [0, 1.6, -3.0], fov: 46 },
-      ];
-    } else if (cls === 'fighter-jet') {
-      craft = buildFighterJet(mats, av, damage);
-      craft.position.set(0, 0.18, 0);
-      craft.rotation.set(0.02, -0.35, -0.08);
-      title = 'Stealth Fighter Jet';
-      subtitle = `18.4m Twin-Tail Multirole · ${avLabel} · Seed #${damage.seed}`;
-      exportName = `aircraft_stealth_jet_${av}`;
-      plinthR = 16;
-      cameras = [
-        { id: 'three-quarter', label: '3/4 Hero', position: [15.5, 7.2, 16.5], target: [0, 1.6, 0], fov: 44 },
-        { id: 'nozzles', label: 'Twin Nozzles', position: [-10, 4.8, -14], target: [0, 1.5, -5], fov: 44 },
-        { id: 'top', label: 'Plan View', position: [0, 28, 4], target: [0, 1.2, 0], fov: 42 },
       ];
     } else if (cls === 'military-cargo') {
       craft = buildMilitaryCargo(mats, av, damage);
@@ -523,13 +592,15 @@ export function buildAssetTurntableScene(
 
   return {
     id:
-      kind === 'train'
-        ? 'train-asset'
-        : kind === 'aircraft'
-          ? 'aircraft-asset'
-          : kind === 'modern'
-            ? 'modern-asset'
-            : 'old-asset',
+      kind === 'tank'
+        ? 'tank-asset'
+        : kind === 'train'
+          ? 'train-asset'
+          : kind === 'aircraft'
+            ? 'aircraft-asset'
+            : kind === 'modern'
+              ? 'modern-asset'
+              : 'old-asset',
     title,
     subtitle,
     variant,
@@ -545,6 +616,7 @@ export function buildAssetTurntableScene(
     raceTrack: race.trackData,
     raceController: race.controller,
     ...(rampController ? { rampController } : {}),
+    ...(tankController ? { tankController } : {}),
     ...(animations ? { animations } : {}),
   };
 }

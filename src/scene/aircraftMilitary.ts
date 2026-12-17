@@ -13,26 +13,6 @@ import { instantiateSolidArcGroup } from './solidArcLoader';
 import { DEFAULT_DAMAGE, type AircraftVariant, type DamageConfig } from './types';
 
 /**
- * Current Modern 5th-Gen Twin-Tail Stealth Fighter Jet (F-22A Raptor — 18.8 m long, 13.6 m span).
- * Authored parametrically in SolidArc CAD (`cad/planes/f22_raptor.py` -> `public/cad/f22_raptor.glb`)
- * with crisp diamond-chined lifting body, RAM nose radome & forward chine tape, forward-overhanging
- * outward-canted caret intakes with hollow S-duct throats, frameless gold-tinted blown teardrop
- * canopy, 42° clipped-diamond cleaved wings with flaperons/ailerons, 28° canted twin vertical tails
- * with cleaved rudders, all-moving stabilators, and sculpted 2D pitch-vectoring titanium nozzles.
- */
-export function buildFighterJet(
-  mats: MaterialLibrary,
-  variant: AircraftVariant,
-  _damage: DamageConfig = DEFAULT_DAMAGE
-): THREE.Group {
-  const pal = getAircraftPalette(variant, 'stealth');
-  const root = new THREE.Group();
-  root.name = `Aircraft_Stealth_Fighter_${variant}`;
-  root.add(instantiateSolidArcGroup('f22_raptor', ['Body'], mats, pal, `${root.name}_CAD`));
-  return root;
-}
-
-/**
  * Heavy Military Tactical Cargo Airlifter (Airbus A400M Atlas — 39.5 m long, 42.4 m span).
  * Hybrid precision assembly:
  * - Hollow SDF-damaged cargo fuselage (exact Hermite stations, transverse ring-frames, stringers,

@@ -13,7 +13,7 @@ export interface FlatMaterialSpec {
   /** Optional constant flat-PBR emissive color (still 0 textures; core glTF 2.0 emissiveFactor). */
   emissive?: string;
   emissiveIntensity?: number;
-  category: 'steel' | 'wood' | 'metal' | 'fabric' | 'desert' | 'ocean' | 'coral' | 'aircraft' | 'train' | 'foliage' | 'arctic' | 'urban' | 'misc';
+  category: 'steel' | 'wood' | 'metal' | 'fabric' | 'desert' | 'ocean' | 'coral' | 'aircraft' | 'train' | 'tank' | 'foliage' | 'arctic' | 'urban' | 'misc';
 }
 
 /**
@@ -964,6 +964,39 @@ export const MATERIAL_SPECS = {
   air_drop_amber: { name: 'M_Air_DropLightAmber', color: '#f59e0b', emissive: '#f59e0b', emissiveIntensity: 1.0, roughness: 0.16, metalness: 0.08, idColor: '#fbbf24', category: 'aircraft' },
   air_drop_red: { name: 'M_Air_DropLightRed', color: '#ef4444', emissive: '#ef4444', emissiveIntensity: 1.0, roughness: 0.16, metalness: 0.08, idColor: '#f87171', category: 'aircraft' },
   air_bay_led: { name: 'M_Air_CargoBayLED', color: '#faf6e8', emissive: '#fff4d2', emissiveIntensity: 0.95, roughness: 0.14, metalness: 0.10, idColor: '#fef9c3', category: 'aircraft' },
+
+  // --- v12 Armored Tanks (Pure Flat PBR, 0 Textures) ---
+  tank_sand_base: { name: 'M_Tank_SandBase', color: '#c4ae86', roughness: 0.78, metalness: 0.08, idColor: '#d6c199', category: 'tank' },
+  tank_sand_dark: { name: 'M_Tank_SandDark', color: '#9c8662', roughness: 0.82, metalness: 0.12, idColor: '#a89069', category: 'tank' },
+  tank_dunkelgelb: { name: 'M_Tank_Dunkelgelb', color: '#b59b62', roughness: 0.80, metalness: 0.10, idColor: '#ca8a04', category: 'tank' },
+  tank_dunkel_dark: { name: 'M_Tank_DunkelDark', color: '#877043', roughness: 0.84, metalness: 0.14, idColor: '#854d0e', category: 'tank' },
+  tank_olive_us: { name: 'M_Tank_OliveUS', color: '#586041', roughness: 0.80, metalness: 0.12, idColor: '#4d7c0f', category: 'tank' },
+  tank_olive_us_dark: { name: 'M_Tank_OliveUSDark', color: '#3f462e', roughness: 0.84, metalness: 0.16, idColor: '#365314', category: 'tank' },
+  tank_russian_green: { name: 'M_Tank_RussianGreen', color: '#3c4d38', roughness: 0.78, metalness: 0.14, idColor: '#166534', category: 'tank' },
+  tank_russian_dark: { name: 'M_Tank_RussianDark', color: '#293626', roughness: 0.82, metalness: 0.18, idColor: '#14532d', category: 'tank' },
+  tank_soviet_4bo: { name: 'M_Tank_Soviet4BO', color: '#4d5d3b', roughness: 0.80, metalness: 0.12, idColor: '#3f6212', category: 'tank' },
+  tank_soviet_dark: { name: 'M_Tank_SovietDark', color: '#364329', roughness: 0.84, metalness: 0.16, idColor: '#365314', category: 'tank' },
+  tank_panzer_grey: { name: 'M_Tank_PanzerGrey', color: '#4a5056', roughness: 0.76, metalness: 0.18, idColor: '#475569', category: 'tank' },
+  tank_panzer_dark: { name: 'M_Tank_PanzerDark', color: '#33383d', roughness: 0.82, metalness: 0.22, idColor: '#334155', category: 'tank' },
+  tank_arctic_white: { name: 'M_Tank_ArcticWhite', color: '#d8dde2', roughness: 0.78, metalness: 0.06, idColor: '#e2e8f0', category: 'tank' },
+  tank_arctic_grey: { name: 'M_Tank_ArcticGrey', color: '#9ea7b0', roughness: 0.80, metalness: 0.10, idColor: '#94a3b8', category: 'tank' },
+  tank_urban_slate: { name: 'M_Tank_UrbanSlate', color: '#5c6670', roughness: 0.74, metalness: 0.18, idColor: '#64748b', category: 'tank' },
+  tank_urban_dark: { name: 'M_Tank_UrbanDark', color: '#3c444c', roughness: 0.80, metalness: 0.22, idColor: '#475569', category: 'tank' },
+  tank_steel_track: { name: 'M_Tank_TrackSteel', color: '#3d3f42', roughness: 0.62, metalness: 0.72, idColor: '#1e293b', category: 'tank' },
+  tank_steel_worn: { name: 'M_Tank_TrackSteelWorn', color: '#8a8f96', roughness: 0.34, metalness: 0.88, idColor: '#cbd5e1', category: 'tank' },
+  tank_rubber_pad: { name: 'M_Tank_TrackRubber', color: '#1b1d1f', roughness: 0.90, metalness: 0.04, idColor: '#09090b', category: 'tank' },
+  tank_era_dark: { name: 'M_Tank_ERABlock', color: '#2b302d', roughness: 0.74, metalness: 0.28, idColor: '#1f2937', category: 'tank' },
+  tank_gun_steel: { name: 'M_Tank_GunSteel', color: '#2f3338', roughness: 0.42, metalness: 0.80, idColor: '#0f172a', category: 'tank' },
+  tank_gun_bore: { name: 'M_Tank_GunBore', color: '#08090a', roughness: 0.96, metalness: 0.08, idColor: '#020617', category: 'tank' },
+  tank_optic_cyan: { name: 'M_Tank_OpticGlass', color: '#1b5e6e', emissive: '#0d3b46', emissiveIntensity: 0.35, roughness: 0.12, metalness: 0.42, idColor: '#06b6d4', category: 'tank' },
+  tank_optic_ir: { name: 'M_Tank_OpticIR', color: '#6e1d26', emissive: '#881337', emissiveIntensity: 0.55, roughness: 0.14, metalness: 0.38, idColor: '#e11d48', category: 'tank' },
+  tank_headlight_led: { name: 'M_Tank_Headlight', color: '#fff8e1', emissive: '#fef3c7', emissiveIntensity: 0.90, roughness: 0.14, metalness: 0.18, idColor: '#fef08a', category: 'tank' },
+  tank_taillight_red: { name: 'M_Tank_Taillight', color: '#b91c1c', emissive: '#dc2626', emissiveIntensity: 0.75, roughness: 0.18, metalness: 0.12, idColor: '#ef4444', category: 'tank' },
+  tank_muzzle_flash: { name: 'M_Tank_MuzzleFlash', color: '#ffcf66', emissive: '#ff8c1a', emissiveIntensity: 2.2, roughness: 0.2, metalness: 0.0, idColor: '#fb923c', category: 'tank' },
+  tank_wood_log: { name: 'M_Tank_UnditchingLog', color: '#6e5236', roughness: 0.90, metalness: 0.02, idColor: '#92400e', category: 'tank' },
+  tank_exhaust_rust: { name: 'M_Tank_ExhaustRust', color: '#593d2b', roughness: 0.86, metalness: 0.48, idColor: '#7c2d12', category: 'tank' },
+  tank_mark_white: { name: 'M_Tank_MarkingWhite', color: '#e6e2d6', roughness: 0.74, metalness: 0.04, idColor: '#f8fafc', category: 'tank' },
+  tank_mark_red: { name: 'M_Tank_MarkingRed', color: '#9e2a24', roughness: 0.70, metalness: 0.06, idColor: '#dc2626', category: 'tank' },
 
   // --- v4 Jungle Biome ---
   jungle_mud: { name: 'M_Jungle_MudBank', color: '#4f4331', roughness: 0.86, metalness: 0.02, idColor: '#78350f', category: 'foliage' },

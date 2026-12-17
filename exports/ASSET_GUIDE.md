@@ -2,7 +2,7 @@
 
 All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Military), and procedural modular trains (Locomotive, Subway EMU, Passenger Coach, Boxcar, Tank Car, Flatcar, Hopper, Caboose) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
 
-## Exported Files (47 GLBs · 154.79 MB)
+## Exported Files (53 GLBs · 171.38 MB)
 
 | File | Size | Triangles | Flat Materials |
 | :--- | ---: | ---: | ---: |
@@ -22,19 +22,25 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 | `old_longship_desert.glb` | 0.86 MB | 21,809 | 21 |
 | `old_junk_desert.glb` | 1.27 MB | 37,887 | 22 |
 | `old_trireme_desert.glb` | 0.77 MB | 20,588 | 19 |
-| `plane_desert_scene.glb` | 11.88 MB | 488,477 | 56 |
-| `plane_jungle_scene.glb` | 8.57 MB | 348,559 | 58 |
-| `plane_arctic_scene.glb` | 9.98 MB | 419,858 | 55 |
-| `plane_city_scene.glb` | 8.86 MB | 311,972 | 55 |
-| `aircraft_ww1_biplane_desert.glb` | 0.80 MB | 34,032 | 16 |
-| `aircraft_ww1_bomber_jungle.glb` | 0.96 MB | 39,734 | 20 |
+| `plane_desert_scene.glb` | 13.66 MB | 556,770 | 50 |
+| `plane_jungle_scene.glb` | 10.88 MB | 443,423 | 53 |
+| `plane_arctic_scene.glb` | 11.15 MB | 465,274 | 54 |
+| `plane_city_scene.glb` | 10.27 MB | 365,454 | 56 |
 | `aircraft_ww2_fighter_desert.glb` | 0.93 MB | 40,076 | 20 |
-| `aircraft_ww2_c47_desert.glb` | 2.44 MB | 103,018 | 27 |
-| `aircraft_airliner_jet_desert.glb` | 3.43 MB | 126,217 | 33 |
-| `aircraft_turboprop_desert.glb` | 2.73 MB | 109,600 | 34 |
-| `aircraft_stealth_jet_city.glb` | 0.64 MB | 26,710 | 19 |
-| `aircraft_military_cargo_arctic.glb` | 3.67 MB | 153,714 | 29 |
-| `aircraft_c17_dropship_city.glb` | 3.62 MB | 138,982 | 35 |
+| `aircraft_ww2_spitfire_desert.glb` | 0.88 MB | 38,474 | 20 |
+| `aircraft_ww2_p38_desert.glb` | 1.08 MB | 48,670 | 18 |
+| `aircraft_ww2_bf109_arctic.glb` | 0.77 MB | 33,902 | 14 |
+| `aircraft_ww2_c47_desert.glb` | 2.69 MB | 112,210 | 27 |
+| `aircraft_ww2_b17_city.glb` | 2.53 MB | 109,432 | 23 |
+| `aircraft_airliner_jet_desert.glb` | 3.97 MB | 143,368 | 33 |
+| `aircraft_turboprop_desert.glb` | 3.20 MB | 125,148 | 34 |
+| `aircraft_military_cargo_arctic.glb` | 3.99 MB | 167,198 | 29 |
+| `aircraft_c17_dropship_city.glb` | 4.00 MB | 153,614 | 35 |
+| `tank_m1x_vanguard_standard.glb` | 1.03 MB | 26,956 | 14 |
+| `tank_t94_volkov_standard.glb` | 1.13 MB | 28,824 | 14 |
+| `tank_tiger_ironclad_standard.glb` | 1.16 MB | 31,644 | 11 |
+| `tank_sherman_bastion_standard.glb` | 0.97 MB | 25,276 | 12 |
+| `tank_t34_krasny_standard.glb` | 0.81 MB | 20,768 | 12 |
 | `train_city_scene.glb` | 7.12 MB | 192,056 | 60 |
 | `train_desert_scene.glb` | 5.46 MB | 226,761 | 41 |
 | `train_forest_scene.glb` | 6.10 MB | 236,299 | 49 |
@@ -73,7 +79,7 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 - **Godot 4**: Drop directly into `res://`. Native glTF 2.0 Y-up meter import with named flat `StandardMaterial3D` slots.
 - **Blender 4+**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Bake Material IDs directly from the distinct `M_*` flat PBR slots.
 
-## Flat PBR Material Slots (269)
+## Flat PBR Material Slots (300)
 
 | Material Name | Base Color (sRGB) | Roughness | Metalness | Category |
 | :--- | :---: | ---: | ---: | :--- |
@@ -240,6 +246,37 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 | `M_Air_DropLightAmber` | `#f59e0b` | 0.16 | 0.08 | aircraft |
 | `M_Air_DropLightRed` | `#ef4444` | 0.16 | 0.08 | aircraft |
 | `M_Air_CargoBayLED` | `#faf6e8` | 0.14 | 0.10 | aircraft |
+| `M_Tank_SandBase` | `#c4ae86` | 0.78 | 0.08 | tank |
+| `M_Tank_SandDark` | `#9c8662` | 0.82 | 0.12 | tank |
+| `M_Tank_Dunkelgelb` | `#b59b62` | 0.80 | 0.10 | tank |
+| `M_Tank_DunkelDark` | `#877043` | 0.84 | 0.14 | tank |
+| `M_Tank_OliveUS` | `#586041` | 0.80 | 0.12 | tank |
+| `M_Tank_OliveUSDark` | `#3f462e` | 0.84 | 0.16 | tank |
+| `M_Tank_RussianGreen` | `#3c4d38` | 0.78 | 0.14 | tank |
+| `M_Tank_RussianDark` | `#293626` | 0.82 | 0.18 | tank |
+| `M_Tank_Soviet4BO` | `#4d5d3b` | 0.80 | 0.12 | tank |
+| `M_Tank_SovietDark` | `#364329` | 0.84 | 0.16 | tank |
+| `M_Tank_PanzerGrey` | `#4a5056` | 0.76 | 0.18 | tank |
+| `M_Tank_PanzerDark` | `#33383d` | 0.82 | 0.22 | tank |
+| `M_Tank_ArcticWhite` | `#d8dde2` | 0.78 | 0.06 | tank |
+| `M_Tank_ArcticGrey` | `#9ea7b0` | 0.80 | 0.10 | tank |
+| `M_Tank_UrbanSlate` | `#5c6670` | 0.74 | 0.18 | tank |
+| `M_Tank_UrbanDark` | `#3c444c` | 0.80 | 0.22 | tank |
+| `M_Tank_TrackSteel` | `#3d3f42` | 0.62 | 0.72 | tank |
+| `M_Tank_TrackSteelWorn` | `#8a8f96` | 0.34 | 0.88 | tank |
+| `M_Tank_TrackRubber` | `#1b1d1f` | 0.90 | 0.04 | tank |
+| `M_Tank_ERABlock` | `#2b302d` | 0.74 | 0.28 | tank |
+| `M_Tank_GunSteel` | `#2f3338` | 0.42 | 0.80 | tank |
+| `M_Tank_GunBore` | `#08090a` | 0.96 | 0.08 | tank |
+| `M_Tank_OpticGlass` | `#1b5e6e` | 0.12 | 0.42 | tank |
+| `M_Tank_OpticIR` | `#6e1d26` | 0.14 | 0.38 | tank |
+| `M_Tank_Headlight` | `#fff8e1` | 0.14 | 0.18 | tank |
+| `M_Tank_Taillight` | `#b91c1c` | 0.18 | 0.12 | tank |
+| `M_Tank_MuzzleFlash` | `#ffcf66` | 0.20 | 0.00 | tank |
+| `M_Tank_UnditchingLog` | `#6e5236` | 0.90 | 0.02 | tank |
+| `M_Tank_ExhaustRust` | `#593d2b` | 0.86 | 0.48 | tank |
+| `M_Tank_MarkingWhite` | `#e6e2d6` | 0.74 | 0.04 | tank |
+| `M_Tank_MarkingRed` | `#9e2a24` | 0.70 | 0.06 | tank |
 | `M_Jungle_MudBank` | `#4f4331` | 0.86 | 0.02 | foliage |
 | `M_Jungle_MossGround` | `#3f592c` | 0.94 | 0.00 | foliage |
 | `M_Jungle_CanopyDark` | `#25421f` | 0.84 | 0.00 | foliage |

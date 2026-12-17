@@ -1871,22 +1871,6 @@
             2
           ],
           "nodeName": "Breakable_DeckGap_c47_floor_42"
-        },
-        {
-          "id": "ww1_bomber_floor_42",
-          "ship": "Aircraft_WW1_Bomber_jungle",
-          "style": "wood-planks",
-          "center": [
-            -27.79,
-            3.64,
-            17.91
-          ],
-          "size": [
-            1.57,
-            0.42,
-            1.55
-          ],
-          "nodeName": "Breakable_DeckGap_ww1_bomber_floor_42"
         }
       ]
     },

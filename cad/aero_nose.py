@@ -856,10 +856,10 @@ def add_cad_plug_door(
     with part.group(part.current_group, 30.0):
         # Chamfered squircle observation window in upper door half
         wf, _ = local_frame(u_door, v_door + dv * 0.42, 0.016)
-        wo = Assembly.RoundedRectangle(0.32, 0.42, 0.12)
-        wi = Assembly.RoundedRectangle(0.22, 0.32, 0.085)
-        part.Profile(f'{caption}.WinBezel', bezel_mat, wf, wo, 0.022, Start=-0.010, Inner=wi, ArcSegments=6)
-        part.Profile(f'{caption}.WinGlass', glass_mat, wf, wi, 0.012, Start=-0.008, ArcSegments=6)
+        wo = Assembly.RoundedRectangle(0.32, 0.42, 0.145)
+        wi = Assembly.RoundedRectangle(0.22, 0.32, 0.100)
+        part.Profile(f'{caption}.WinBezel', bezel_mat, wf, wo, 0.022, Start=-0.010, Inner=wi, ArcSegments=14)
+        part.Profile(f'{caption}.WinGlass', glass_mat, wf, wi, 0.012, Start=-0.008, ArcSegments=14)
         # Recessed dark handle pocket + silver lever + red arming placard
         hu = u_door - du * 0.44
         hf, _ = local_frame(hu, v_door - dv * 0.08, 0.016)
@@ -1106,7 +1106,7 @@ def add_faceted_transport_nose(
     chamfer_w = 0.018 * scale_f
     trim_bezel_w = min(max(bezel_w, 0.028 * scale_f), 0.036 * scale_f)
     trim_seal_w = 0.016 * scale_f
-    win_corner_r = max(0.036, corner_r * scale_f)
+    win_corner_r = max(0.064, corner_r * scale_f * 1.40)
     y_center_cut = max(center_gap + 0.024, 0.062 * scale_f)
 
     cuts = []
@@ -1181,7 +1181,7 @@ def add_faceted_transport_nose(
         eb_v = min(0.955, float(eb.get('v', lerp(panes[0]['tr'][1], panes[1]['tr'][1], 0.38) + 0.095)))
         eb_w = float(eb.get('w', 0.44 * scale_f))
         eb_h = float(eb.get('h', 0.165 * scale_f))
-        eb_r = float(eb.get('r', 0.055 * scale_f))
+        eb_r = float(eb.get('r', 0.072 * scale_f))
         pt = ev.pt_sa(eb_u, eb_v, 1)
         if pt[1] > y_center_cut + eb_h * 0.65:
             n_eb = _out_normal(ev, eb_u, eb_v, 1)
@@ -1241,7 +1241,7 @@ def add_faceted_transport_nose(
     cache_tag = ''.join(ch if ch.isalnum() or ch == '_' else '_' for ch in raw_tag)
     brep = B.run_brep_cut(
         cache_tag, stations, cuts,
-        sag=0.0065 * clamp(scale_f, 0.85, 1.25),
+        sag=0.0040 * clamp(scale_f, 0.85, 1.25),
         cy_min=cy_min, cy_max=cy_max, clamp_sym_y0=True,
     )
 

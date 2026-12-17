@@ -130,13 +130,18 @@ export function buildAssetTurntableScene(
     title = built.meta.name;
     subtitle = `${built.meta.era} · ${built.meta.linkCountPerSide * 2} articulated track links · ${built.meta.lengthM.toFixed(1)}×${built.meta.widthM.toFixed(1)} m`;
     exportName = `tank_${cls.replace(/-/g, '_')}_${tv}`;
-    plinthR = 14;
+    plinthR = built.meta.weightClass === 'heavy' ? 16 : 14;
+    const wScale = built.meta.weightClass === 'light' ? 0.84 : built.meta.weightClass === 'heavy' ? 1.14 : 1.0;
+    const tY = built.meta.weightClass === 'heavy' ? 2.02 : built.meta.weightClass === 'light' ? 1.72 : 1.85;
+    const sY = cls === 'r50-viper' ? 2.52 : cls === 'obj295-monolith' ? 2.92 : tY + 0.42;
+    const sDist = cls === 'r50-viper' || cls === 'obj295-monolith' ? 2.95 : 2.25 * wScale;
     cameras = [
-      { id: 'three-quarter', label: '3/4 Hero', position: [8.6, 3.05, 9.5], target: [0, 1.18, 1.05], fov: 41 },
-      { id: 'turret-macro', label: 'Turret Close-Up', position: [4.4, 2.45, 4.6], target: [0, 1.82, 0.45], fov: 36 },
-      { id: 'tracks-macro', label: 'Treads & Wheels', position: [5.4, 0.92, 1.4], target: [1.1, 0.62, 0.0], fov: 36 },
-      { id: 'rear-quarter', label: 'Rear 3/4', position: [-7.4, 2.85, -7.8], target: [0, 1.20, -0.25], fov: 40 },
-      { id: 'top', label: 'Overhead', position: [0.0, 13.5, 3.6], target: [0, 1.0, 0.6], fov: 42 },
+      { id: 'three-quarter', label: '3/4 Hero', position: [8.6 * wScale, 3.05 * wScale, 9.5 * wScale], target: [0, 1.18, 0.95 * wScale], fov: 41 },
+      { id: 'turret-macro', label: 'Turret Close-Up', position: [4.2 * wScale, tY + 0.65, 4.4 * wScale], target: [0, tY, 0.35], fov: 35 },
+      { id: 'sensor-macro', label: 'Sensors & Optics', position: [sDist, sY + 0.48, sDist + 0.12], target: [0, sY, 0.08], fov: 34 },
+      { id: 'tracks-macro', label: 'Treads & Wheels', position: [5.4 * wScale, 0.92, 1.4], target: [1.05, 0.62, 0.0], fov: 36 },
+      { id: 'rear-quarter', label: 'Rear 3/4', position: [-7.4 * wScale, 2.85 * wScale, -7.8 * wScale], target: [0, 1.22, -0.25], fov: 40 },
+      { id: 'top', label: 'Overhead', position: [0.0, 13.5 * wScale, 3.6 * wScale], target: [0, 1.0, 0.6], fov: 42 },
     ];
   } else if (kind === 'train') {
     const cls: TrainClass = opts.trainClass ?? 'diesel-loco';

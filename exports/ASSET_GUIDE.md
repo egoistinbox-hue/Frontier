@@ -1,8 +1,8 @@
-# Frontier Shipwreck, Aircraft & Train Assets — AAA Import Guide
+# Frontier Shipwreck, Aircraft, Train & Tank Assets — AAA Import Guide
 
-All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Military), and procedural modular trains (Locomotive, Subway EMU, Passenger Coach, Boxcar, Tank Car, Flatcar, Hopper, Caboose) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
+All scenes, hero vessels, crashed aircraft (WW2, Commercial, Current Military), procedural modular trains, and **10 articulated next-gen concept tanks** (3 Light · 4 Medium · 3 Heavy, with 3 embedded TRS `AnimationClip`s each and `EXT_mesh_gpu_instancing` tracks) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
 
-## Exported Files (53 GLBs · 172.01 MB)
+## Exported Files (58 GLBs · 181.30 MB)
 
 | File | Size | Triangles | Flat Materials |
 | :--- | ---: | ---: | ---: |
@@ -36,11 +36,16 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 | `aircraft_turboprop_desert.glb` | 3.20 MB | 125,148 | 34 |
 | `aircraft_military_cargo_arctic.glb` | 3.99 MB | 167,198 | 29 |
 | `aircraft_c17_dropship_city.glb` | 4.00 MB | 153,614 | 35 |
-| `tank_m1x_vanguard_standard.glb` | 1.09 MB | 27,976 | 14 |
-| `tank_t94_volkov_standard.glb` | 1.23 MB | 31,376 | 17 |
-| `tank_tiger_ironclad_standard.glb` | 1.24 MB | 32,902 | 15 |
-| `tank_arc_valkyrie_standard.glb` | 1.10 MB | 28,408 | 15 |
-| `tank_k3_spectre_standard.glb` | 1.06 MB | 26,588 | 15 |
+| `tank_r50_viper_standard.glb` | 1.20 MB | 32,552 | 21 |
+| `tank_c105_strider_standard.glb` | 1.31 MB | 35,316 | 21 |
+| `tank_lx120_lynx_standard.glb` | 1.33 MB | 36,012 | 20 |
+| `tank_l120_paladin_standard.glb` | 1.54 MB | 41,252 | 19 |
+| `tank_m1x_vanguard_standard.glb` | 1.46 MB | 39,396 | 20 |
+| `tank_t94_volkov_standard.glb` | 1.61 MB | 43,520 | 20 |
+| `tank_arc_valkyrie_standard.glb` | 1.42 MB | 38,492 | 20 |
+| `tank_tiger_ironclad_standard.glb` | 1.58 MB | 43,590 | 20 |
+| `tank_m140_kodiak_standard.glb` | 1.79 MB | 49,104 | 21 |
+| `tank_obj295_monolith_standard.glb` | 1.78 MB | 48,156 | 21 |
 | `train_city_scene.glb` | 7.12 MB | 192,056 | 60 |
 | `train_desert_scene.glb` | 5.46 MB | 226,761 | 41 |
 | `train_forest_scene.glb` | 6.10 MB | 236,299 | 49 |
@@ -79,7 +84,7 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 - **Godot 4**: Drop directly into `res://`. Native glTF 2.0 Y-up meter import with named flat `StandardMaterial3D` slots.
 - **Blender 4+**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Bake Material IDs directly from the distinct `M_*` flat PBR slots.
 
-## Flat PBR Material Slots (314)
+## Flat PBR Material Slots (330)
 
 | Material Name | Base Color (sRGB) | Roughness | Metalness | Category |
 | :--- | :---: | ---: | ---: | :--- |
@@ -291,6 +296,22 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 | `M_Tank_DRLWhite` | `#ffffff` | 0.10 | 0.05 | tank |
 | `M_Tank_StatusMint` | `#34d399` | 0.14 | 0.05 | tank |
 | `M_Tank_MarkerAmber` | `#f59e0b` | 0.14 | 0.08 | tank |
+| `M_Tank_OchreGold` | `#c6a45e` | 0.58 | 0.14 | tank |
+| `M_Tank_OchreDark` | `#8b7039` | 0.66 | 0.18 | tank |
+| `M_Tank_SlateBlue` | `#4d5f70` | 0.56 | 0.28 | tank |
+| `M_Tank_SlateBlueDark` | `#2f3b47` | 0.64 | 0.32 | tank |
+| `M_Tank_SignalOrange` | `#d9621f` | 0.46 | 0.16 | tank |
+| `M_Tank_TungstenOlive` | `#56594e` | 0.58 | 0.26 | tank |
+| `M_Tank_TungstenDark` | `#33362f` | 0.66 | 0.30 | tank |
+| `M_Tank_IronCharcoal` | `#4c5651` | 0.54 | 0.30 | tank |
+| `M_Tank_IronDark` | `#313835` | 0.62 | 0.34 | tank |
+| `M_Tank_BronzeTrim` | `#8c7648` | 0.38 | 0.68 | tank |
+| `M_Tank_LensGermanium` | `#1d2530` | 0.06 | 0.88 | tank |
+| `M_Tank_LensSapphire` | `#157eb3` | 0.06 | 0.52 | tank |
+| `M_Tank_LensRuby` | `#942150` | 0.08 | 0.48 | tank |
+| `M_Tank_LensEmerald` | `#157052` | 0.08 | 0.48 | tank |
+| `M_Tank_LaserHazard` | `#d9a71c` | 0.52 | 0.12 | tank |
+| `M_Tank_OpticBezel` | `#a8b0ba` | 0.28 | 0.88 | tank |
 | `M_Jungle_MudBank` | `#4f4331` | 0.86 | 0.02 | foliage |
 | `M_Jungle_MossGround` | `#3f592c` | 0.94 | 0.00 | foliage |
 | `M_Jungle_CanopyDark` | `#25421f` | 0.84 | 0.00 | foliage |

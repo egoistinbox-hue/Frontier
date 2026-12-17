@@ -1012,6 +1012,23 @@ export const MATERIAL_SPECS = {
   tank_led_white: { name: 'M_Tank_DRLWhite', color: '#ffffff', emissive: '#e0f2fe', emissiveIntensity: 1.55, roughness: 0.10, metalness: 0.05, idColor: '#ffffff', category: 'tank' },
   tank_led_mint: { name: 'M_Tank_StatusMint', color: '#34d399', emissive: '#10b981', emissiveIntensity: 1.25, roughness: 0.14, metalness: 0.05, idColor: '#34d399', category: 'tank' },
   tank_led_amber: { name: 'M_Tank_MarkerAmber', color: '#f59e0b', emissive: '#d97706', emissiveIntensity: 1.15, roughness: 0.14, metalness: 0.08, idColor: '#fbbf24', category: 'tank' },
+  // v14 Concept Tank Finishes & Precision Optical/Sensor Lens Materials (Pure Flat PBR, 0 Textures)
+  tank_ochre_gold: { name: 'M_Tank_OchreGold', color: '#c6a45e', roughness: 0.58, metalness: 0.14, idColor: '#d4a34a', category: 'tank' },
+  tank_ochre_dark: { name: 'M_Tank_OchreDark', color: '#8b7039', roughness: 0.66, metalness: 0.18, idColor: '#926f2b', category: 'tank' },
+  tank_slate_blue: { name: 'M_Tank_SlateBlue', color: '#4d5f70', roughness: 0.56, metalness: 0.28, idColor: '#3b82f6', category: 'tank' },
+  tank_slate_blue_dark: { name: 'M_Tank_SlateBlueDark', color: '#2f3b47', roughness: 0.64, metalness: 0.32, idColor: '#1e3a8a', category: 'tank' },
+  tank_signal_orange: { name: 'M_Tank_SignalOrange', color: '#d9621f', roughness: 0.46, metalness: 0.16, idColor: '#ea580c', category: 'tank' },
+  tank_tungsten_olive: { name: 'M_Tank_TungstenOlive', color: '#56594e', roughness: 0.58, metalness: 0.26, idColor: '#65a30d', category: 'tank' },
+  tank_tungsten_dark: { name: 'M_Tank_TungstenDark', color: '#33362f', roughness: 0.66, metalness: 0.30, idColor: '#3f6212', category: 'tank' },
+  tank_iron_charcoal: { name: 'M_Tank_IronCharcoal', color: '#4c5651', roughness: 0.54, metalness: 0.30, idColor: '#334155', category: 'tank' },
+  tank_iron_dark: { name: 'M_Tank_IronDark', color: '#313835', roughness: 0.62, metalness: 0.34, idColor: '#0f172a', category: 'tank' },
+  tank_bronze_trim: { name: 'M_Tank_BronzeTrim', color: '#8c7648', roughness: 0.38, metalness: 0.68, idColor: '#b45309', category: 'tank' },
+  tank_lens_germanium: { name: 'M_Tank_LensGermanium', color: '#1d2530', emissive: '#0e1f2e', emissiveIntensity: 0.24, roughness: 0.06, metalness: 0.88, idColor: '#0369a1', category: 'tank' },
+  tank_lens_sapphire: { name: 'M_Tank_LensSapphire', color: '#157eb3', emissive: '#0891b2', emissiveIntensity: 0.72, roughness: 0.06, metalness: 0.52, idColor: '#0ea5e9', category: 'tank' },
+  tank_lens_ruby: { name: 'M_Tank_LensRuby', color: '#942150', emissive: '#be185d', emissiveIntensity: 0.65, roughness: 0.08, metalness: 0.48, idColor: '#ec4899', category: 'tank' },
+  tank_lens_emerald: { name: 'M_Tank_LensEmerald', color: '#157052', emissive: '#059669', emissiveIntensity: 0.45, roughness: 0.08, metalness: 0.48, idColor: '#10b981', category: 'tank' },
+  tank_hazard_yellow: { name: 'M_Tank_LaserHazard', color: '#d9a71c', roughness: 0.52, metalness: 0.12, idColor: '#eab308', category: 'tank' },
+  tank_bezel_silver: { name: 'M_Tank_OpticBezel', color: '#a8b0ba', roughness: 0.28, metalness: 0.88, idColor: '#e2e8f0', category: 'tank' },
 
   // --- v4 Jungle Biome ---
   jungle_mud: { name: 'M_Jungle_MudBank', color: '#4f4331', roughness: 0.86, metalness: 0.02, idColor: '#78350f', category: 'foliage' },

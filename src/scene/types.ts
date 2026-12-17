@@ -48,12 +48,19 @@ export type AircraftClass =
   | 'military-cargo'
   | 'military-dropship';
 
+export type TankWeightClass = 'light' | 'medium' | 'heavy';
+
 export type TankClass =
+  | 'r50-viper'
+  | 'c105-strider'
+  | 'lx120-lynx'
+  | 'l120-paladin'
   | 'm1x-vanguard'
   | 't94-volkov'
-  | 'tiger-ironclad'
   | 'arc-valkyrie'
-  | 'k3-spectre';
+  | 'tiger-ironclad'
+  | 'm140-kodiak'
+  | 'obj295-monolith';
 
 export type TankVariant = 'standard' | 'desert' | 'olive' | 'arctic' | 'urban';
 export type TankDriveMode = 'bumps' | 'forward' | 'reverse' | 'pivot' | 'stop';

@@ -44,6 +44,7 @@ import type {
   TankClass,
   TankDriveMode,
   TankVariant,
+  TankWeightClass,
   TrainClass,
   TrainCondition,
   TrainVariant,
@@ -127,7 +128,7 @@ const TRAIN_SCENES: Array<{ id: SceneId; label: string; kind: 'city' | 'desert' 
   { id: 'train-desert', label: 'Desert Line', kind: 'desert' },
   { id: 'train-forest', label: 'Forest Line', kind: 'forest' },
   { id: 'train-asset', label: 'Trains (15)', kind: 'trains' },
-  { id: 'tank-asset', label: 'Tanks (5)', kind: 'tanks' },
+  { id: 'tank-asset', label: 'Tanks (10)', kind: 'tanks' },
 ];
 
 const TRAIN_CLASSES: Array<{ id: TrainClass; label: string }> = [
@@ -175,12 +176,23 @@ const AIRCRAFT_CLASSES: Array<{ id: AircraftClass; label: string }> = [
   { id: 'military-dropship', label: 'C-17 Dropship' },
 ];
 
-const TANK_CLASSES: Array<{ id: TankClass; label: string }> = [
-  { id: 'm1x-vanguard', label: 'M1X Vanguard' },
-  { id: 't94-volkov', label: 'T-94 Volkov' },
-  { id: 'tiger-ironclad', label: 'Ironclad KF-EVO' },
-  { id: 'arc-valkyrie', label: 'ARC-3 Valkyrie' },
-  { id: 'k3-spectre', label: 'K3X Spectre' },
+const TANK_WEIGHT_TIERS: Array<{ id: TankWeightClass; label: string }> = [
+  { id: 'light', label: 'Light (3)' },
+  { id: 'medium', label: 'Medium (4)' },
+  { id: 'heavy', label: 'Heavy (3)' },
+];
+
+const TANK_CLASSES: Array<{ id: TankClass; label: string; weight: TankWeightClass }> = [
+  { id: 'r50-viper', label: 'R-50 Viper', weight: 'light' },
+  { id: 'c105-strider', label: 'C105 Strider', weight: 'light' },
+  { id: 'lx120-lynx', label: 'LX-120 Lynx', weight: 'light' },
+  { id: 'l120-paladin', label: 'L-120 Paladin', weight: 'medium' },
+  { id: 'm1x-vanguard', label: 'M1X Vanguard', weight: 'medium' },
+  { id: 't94-volkov', label: 'T-94 Volkov', weight: 'medium' },
+  { id: 'arc-valkyrie', label: 'ARC-3 Valkyrie', weight: 'medium' },
+  { id: 'tiger-ironclad', label: 'Ironclad KF-EVO', weight: 'heavy' },
+  { id: 'm140-kodiak', label: 'M140 Kodiak', weight: 'heavy' },
+  { id: 'obj295-monolith', label: 'Obj-295 Monolith', weight: 'heavy' },
 ];
 
 const TANK_VARIANTS: Array<{ id: TankVariant; label: string }> = [
@@ -415,10 +427,32 @@ export function Hud({
           ))}
         </div>
 
-        {sceneId === 'tank-asset' && (
+        {sceneId === 'tank-asset' && (() => {
+          const activeWeight: TankWeightClass =
+            TANK_CLASSES.find((c) => c.id === tankClass)?.weight ?? 'medium';
+          const visibleTanks = TANK_CLASSES.filter((c) => c.weight === activeWeight);
+          return (
           <>
             <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap' }} role="tablist" aria-label="Tank class">
-              {TANK_CLASSES.map((c) => (
+              {TANK_WEIGHT_TIERS.map((tier) => (
+                <button
+                  key={tier.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeWeight === tier.id}
+                  className={`seg-btn ${activeWeight === tier.id ? 'active' : ''}`}
+                  onClick={() => {
+                    if (activeWeight !== tier.id) {
+                      const first = TANK_CLASSES.find((c) => c.weight === tier.id);
+                      if (first) onSelectTankClass(first.id);
+                    }
+                  }}
+                >
+                  {tier.label}
+                </button>
+              ))}
+              <span className="seg-divider" />
+              {visibleTanks.map((c) => (
                 <button
                   key={c.id}
                   type="button"
@@ -483,7 +517,8 @@ export function Hud({
               </button>
             </div>
           </>
-        )}
+          );
+        })()}
 
         {sceneId === 'train-asset' && (
           <>

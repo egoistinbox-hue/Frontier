@@ -180,7 +180,7 @@ async function main(): Promise<void> {
     seed: Math.round(readNumFlag('--damage-seed', DEFAULT_DAMAGE.seed)),
     severity: Math.min(1, Math.max(0.25, readNumFlag('--severity', DEFAULT_DAMAGE.severity))),
   };
-  console.log(`Building Frontier v12 (SolidArc B-Rep Aircraft + 5 Articulated Tanks) scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
+  console.log(`Building Frontier v14 (SolidArc B-Rep Aircraft + 10 Next-Gen Concept Tanks) scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
 
   const needPlanes = !skipGlb || dumpPlanes;
   const needShips = !skipGlb || dumpOnly;
@@ -237,7 +237,11 @@ async function main(): Promise<void> {
 
   if (dumpTanks) {
     fs.mkdirSync('/tmp/frontier_preview', { recursive: true });
-    const tankKeys = ['m1x-vanguard', 't94-volkov', 'tiger-ironclad', 'arc-valkyrie', 'k3-spectre'] as const;
+    const tankKeys = [
+      'r50-viper', 'c105-strider', 'lx120-lynx',
+      'l120-paladin', 'm1x-vanguard', 't94-volkov', 'arc-valkyrie',
+      'tiger-ironclad', 'm140-kodiak', 'obj295-monolith',
+    ] as const;
     const tkCam: Record<string, { cameras: BuiltScene['cameras']; mood: BuiltScene['moods'][0] }> = {};
     for (const tk of tankKeys) {
       for (const [suffix, skirts, mode, steps] of [
@@ -381,7 +385,11 @@ async function main(): Promise<void> {
       ['aircraft_turboprop_desert.glb', buildTurboprop(mats, 'desert', damage)],
       ['aircraft_military_cargo_arctic.glb', buildMilitaryCargo(mats, 'arctic', damage)],
       ['aircraft_c17_dropship_city.glb', c17.group, c17.animations],
-      ...(['m1x-vanguard', 't94-volkov', 'tiger-ironclad', 'arc-valkyrie', 'k3-spectre'] as const).map((tk) => {
+      ...([
+        'r50-viper', 'c105-strider', 'lx120-lynx',
+        'l120-paladin', 'm1x-vanguard', 't94-volkov', 'arc-valkyrie',
+        'tiger-ironclad', 'm140-kodiak', 'obj295-monolith',
+      ] as const).map((tk) => {
         const b = buildTank(tk, 'standard', mats, { driveMode: 'stop', skirtsVisible: true, turretSweep: false });
         return [`tank_${tk.replace(/-/g, '_')}_standard.glb`, b.root, b.animations] as [string, THREE.Object3D, THREE.AnimationClip[]];
       }),
@@ -442,9 +450,9 @@ async function main(): Promise<void> {
       .map((s) => `| \`${s.name}\` | \`${s.color}\` | ${s.roughness.toFixed(2)} | ${s.metalness.toFixed(2)} | ${s.category} |`)
       .join('\n');
 
-    const guide = `# Frontier Shipwreck, Aircraft & Train Assets — AAA Import Guide
+    const guide = `# Frontier Shipwreck, Aircraft, Train & Tank Assets — AAA Import Guide
 
-All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Military), and procedural modular trains (Locomotive, Subway EMU, Passenger Coach, Boxcar, Tank Car, Flatcar, Hopper, Caboose) are exported in **binary glTF 2.0 (\`.glb\`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with \`--damage-seed ${damage.seed} --severity ${damage.severity}\`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
+All scenes, hero vessels, crashed aircraft (WW2, Commercial, Current Military), procedural modular trains, and **10 articulated next-gen concept tanks** (3 Light · 4 Medium · 3 Heavy, with 3 embedded TRS \`AnimationClip\`s each and \`EXT_mesh_gpu_instancing\` tracks) are exported in **binary glTF 2.0 (\`.glb\`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with \`--damage-seed ${damage.seed} --severity ${damage.severity}\`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
 
 ## Exported Files (${jobs.length} GLBs · ${(totalBytes / (1024 * 1024)).toFixed(2)} MB)
 

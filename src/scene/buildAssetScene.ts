@@ -12,8 +12,10 @@ import {
 } from './aircraftWW2';
 import { buildSkyDome } from './atmosphere';
 import { MeshBatcher, computeSceneStats } from './geom';
-import { COMMS_MOODS, MaterialLibrary, STUDIO_MOODS } from './materials';
+import { BLDG_MOODS, COMMS_MOODS, MaterialLibrary, STUDIO_MOODS } from './materials';
+import { getBuildingEntry, instantiateBuildingExhibit } from './buildingExhibits';
 import { getCommsEntry, instantiateCommsExhibit } from './commsExhibits';
+import { buildLiveGeneratedBuilding } from './liveBuildingGen';
 import { buildNavalCorvette, buildOilTanker, buildSubmarine } from './modernFleet';
 import { buildModernFreighter } from './modernShip';
 import { buildIcebreaker, buildOceanLiner } from './moreModernFleet';
@@ -29,9 +31,13 @@ import { createTrainAnimatedRig } from './trainCommon';
 import { buildTrainByClass } from './trainFreight';
 import { addStraightTrackSegment } from './trainTrack';
 import {
+  DEFAULT_BUILDING_GEN,
   DEFAULT_DAMAGE,
   type AircraftClass,
   type AircraftVariant,
+  type BuildingClass,
+  type BuildingController,
+  type BuildingGenConfig,
   type CommsClass,
   type CommsController,
   type RampController,
@@ -71,17 +77,21 @@ export interface AssetTurntableOptions {
   commsWindSpeed?: number;
   commsWiresLive?: boolean;
   commsTrackActive?: boolean;
+  buildingClass?: BuildingClass;
+  buildingGen?: BuildingGenConfig;
+  buildingShowBlastSphere?: boolean;
+  buildingCranesActive?: boolean;
   damage?: DamageConfig;
 }
 
 /**
  * Isolated studio turntable showcase for inspecting and exporting any of the
- * hero shipwreck assets, aircraft, trains, hexagonal-turret tanks, or C++20
- * communications towers & satellite dishes (with live Verlet wire simulation).
+ * hero shipwreck assets, aircraft, trains, hexagonal-turret tanks, C++20
+ * communications towers & satellite dishes, or C++20 buildings & fractured cities.
  */
 export function buildAssetTurntableScene(
   mats: MaterialLibrary,
-  kind: 'modern' | 'old' | 'aircraft' | 'train' | 'tank' | 'comms',
+  kind: 'modern' | 'old' | 'aircraft' | 'train' | 'tank' | 'comms' | 'building',
   variant: EnvironmentVariant,
   opts: AssetTurntableOptions = {}
 ): BuiltScene {
@@ -92,6 +102,7 @@ export function buildAssetTurntableScene(
   let rampController: RampController | undefined;
   let tankController: TankController | undefined;
   let commsController: CommsController | undefined;
+  let buildingController: BuildingController | undefined;
   let animations: THREE.AnimationClip[] | undefined;
 
   const isOcean = variant === 'ocean';
@@ -108,7 +119,43 @@ export function buildAssetTurntableScene(
   let sceneMoods = STUDIO_MOODS;
   let defaultMoodId = 'studio-cool';
 
-  if (kind === 'comms') {
+  if (kind === 'building') {
+    const cls: BuildingClass = opts.buildingClass ?? 'city_downtown';
+    if (cls === 'bldg_live_generator') {
+      const cfg = opts.buildingGen ?? DEFAULT_BUILDING_GEN;
+      const built = buildLiveGeneratedBuilding(cfg, mats, fxGroup, Boolean(opts.buildingShowBlastSphere));
+      root.name = `Asset_BuildingGen_${cfg.facade}_${cfg.state}`;
+      root.add(built.group);
+      animated.push(...built.animated);
+      buildingController = built.controller;
+      title = 'Interactive Building Generator';
+      subtitle = `${cfg.floors}F (${cfg.baysX}×${cfg.baysZ}) · ${cfg.facade.replace('_', ' ')} · ${cfg.state === 'fractured' ? 'Noisy UV-Sphere Blast + Live Physics' : cfg.state === 'construction' ? `Under Construction (${Math.round(cfg.progress * 100)}%)` : 'Completed (Zero Rebar)'}`;
+      exportName = `bldg_custom_${cfg.facade}_${cfg.state}_${cfg.seed}`;
+      plinthR = built.plinthRadius;
+      cameras = built.cameras;
+      sceneMoods = BLDG_MOODS;
+      defaultMoodId = cfg.state === 'fractured' ? 'city-apocalypse' : 'city-daylight';
+    } else {
+      const entry = getBuildingEntry(cls);
+      const built = instantiateBuildingExhibit(cls, mats, fxGroup, {
+        showBlastSphere: Boolean(opts.buildingShowBlastSphere),
+        cranesActive: opts.buildingCranesActive ?? true,
+      });
+      root.name = `Asset_${cls}`;
+      if (built) {
+        root.add(built.group);
+        animated.push(...built.animated);
+        buildingController = built.controller;
+      }
+      title = entry.label;
+      subtitle = entry.subtitle;
+      exportName = cls;
+      plinthR = entry.plinthRadius;
+      cameras = entry.cameras.map((c) => ({ ...c }));
+      sceneMoods = BLDG_MOODS;
+      defaultMoodId = entry.defaultMoodId;
+    }
+  } else if (kind === 'comms') {
     const cls: CommsClass = opts.commsClass ?? 'comms_cell_monopole';
     const entry = getCommsEntry(cls);
     const built = instantiateCommsExhibit(
@@ -623,12 +670,15 @@ export function buildAssetTurntableScene(
   const mood = sceneMoods.find((m) => m.id === defaultMoodId) ?? sceneMoods[0];
   const sky = buildSkyDome(mood, false);
   const plinth = buildStudioPlinth(mats, plinthR);
+  if (kind === 'building') plinth.position.y = -0.24;
   fxGroup.add(sky.group, plinth);
   fxGroup.userData.applyMood = sky.applyMood;
 
   return {
     id:
-      kind === 'comms'
+      kind === 'building'
+        ? 'building-asset'
+        : kind === 'comms'
         ? 'comms-asset'
         : kind === 'tank'
           ? 'tank-asset'
@@ -656,6 +706,7 @@ export function buildAssetTurntableScene(
     ...(rampController ? { rampController } : {}),
     ...(tankController ? { tankController } : {}),
     ...(commsController ? { commsController } : {}),
+    ...(buildingController ? { buildingController } : {}),
     ...(animations ? { animations } : {}),
   };
 }

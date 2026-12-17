@@ -33,6 +33,7 @@ import { buildChineseJunk, buildRomanTrireme } from '../src/scene/moreOldFleet';
 import { buildBrigantine, buildCaravel, buildVikingLongship } from '../src/scene/oldFleet';
 import { buildOldGalleon } from '../src/scene/oldShip';
 import { registerSolidArcGlb, SOLIDARC_AIRCRAFT_KEYS } from '../src/scene/solidArcLoader';
+import { BUILDING_KEYS, getBuildingEntry, registerBuildingExhibitBuffers } from '../src/scene/buildingExhibits';
 import { COMMS_KEYS, registerCommsExhibitBuffers } from '../src/scene/commsExhibits';
 import { buildTrainByClass } from '../src/scene/trainFreight';
 import { DEFAULT_DAMAGE, type BuiltScene, type DamageConfig } from '../src/scene/types';
@@ -177,17 +178,19 @@ async function main(): Promise<void> {
   const dumpTrains = process.argv.includes('--dump-trains');
   const dumpTanks = process.argv.includes('--dump-tanks');
   const dumpComms = process.argv.includes('--dump-comms');
+  const dumpBuildings = process.argv.includes('--dump-buildings');
   const skipGlb = process.argv.includes('--no-glb');
   const damage: DamageConfig = {
     seed: Math.round(readNumFlag('--damage-seed', DEFAULT_DAMAGE.seed)),
     severity: Math.min(1, Math.max(0.25, readNumFlag('--severity', DEFAULT_DAMAGE.severity))),
   };
-  console.log(`Building Frontier v15 (SolidArc Aircraft + 10 Hex-Turret Tanks + 8 C++20 Comms Exhibits) (seed=${damage.seed}, severity=${damage.severity})...`);
+  console.log(`Building Frontier v16 (Aircraft + Trains + Tanks + 8 Comms + 21 C++20 Buildings & Cities) (seed=${damage.seed}, severity=${damage.severity})...`);
 
   const needPlanes = !skipGlb || dumpPlanes;
   const needShips = !skipGlb || dumpOnly;
   const needTrains = !skipGlb || dumpTrains;
   const needComms = !skipGlb || dumpComms;
+  const needBuildings = !skipGlb || dumpBuildings;
 
   if (needPlanes) {
     // Load all 10 pre-built SolidArc CAD aircraft `.glb` packs from public/cad/
@@ -205,6 +208,20 @@ async function main(): Promise<void> {
       const wirePath = path.join(exDir, `${key}.wires.json`);
       const wireTxt = fs.existsSync(wirePath) ? fs.readFileSync(wirePath, 'utf-8') : '';
       registerCommsExhibitBuffers(key, ab, wireTxt);
+    }
+  }
+  if (needBuildings) {
+    const bDir = path.join(process.cwd(), 'public', 'buildings');
+    for (const key of BUILDING_KEYS) {
+      const buf = fs.readFileSync(path.join(bDir, `${key}.glb`));
+      const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      const fracPath = path.join(bDir, `${key}.fracture.bin`);
+      let fab: ArrayBuffer | null = null;
+      if (fs.existsSync(fracPath)) {
+        const fb = fs.readFileSync(fracPath);
+        fab = fb.buffer.slice(fb.byteOffset, fb.byteOffset + fb.byteLength);
+      }
+      registerBuildingExhibitBuffers(key, ab, fab);
     }
   }
 
@@ -268,6 +285,35 @@ async function main(): Promise<void> {
       console.log(`  preview ${ck}: ${sc.stats.triangles} tris, wires=${sc.commsController?.getWireCount() ?? 0}`);
     }
     fs.writeFileSync('/tmp/frontier_preview/comms_cameras.json', JSON.stringify(cCam, null, 2));
+  }
+
+  if (dumpBuildings) {
+    fs.mkdirSync('/tmp/frontier_preview', { recursive: true });
+    const bCam: Record<string, { cameras: BuiltScene['cameras']; mood: BuiltScene['moods'][0] }> = {};
+    for (const bk of BUILDING_KEYS) {
+      const sc = buildAssetTurntableScene(mats, 'building', 'desert', {
+        buildingClass: bk,
+        buildingShowBlastSphere: false,
+        buildingCranesActive: false,
+      });
+      dumpSceneForPreview(sc, `/tmp/frontier_preview/${bk}.bin`);
+      const mood = sc.moods.find((m) => m.id === sc.defaultMoodId) ?? sc.moods[0];
+      bCam[bk] = { cameras: sc.cameras, mood };
+      const shards = sc.buildingController?.getShardCount() ?? 0;
+      console.log(`  preview ${bk.padEnd(26)} ${String(sc.stats.triangles).padStart(7)} tris${shards ? ` | ${shards} shards` : ''}`);
+    }
+    // Also dump mid-detonation (t=0.85s) & noisy-UV-sphere boolean preview frames of bldg_ruin_corner!
+    const scMid = buildAssetTurntableScene(mats, 'building', 'desert', { buildingClass: 'bldg_ruin_corner', buildingShowBlastSphere: false });
+    scMid.buildingController?.setTime(0.85);
+    dumpSceneForPreview(scMid, '/tmp/frontier_preview/bldg_ruin_corner_mid.bin');
+    bCam['bldg_ruin_corner_mid'] = bCam['bldg_ruin_corner'];
+
+    const scSph = buildAssetTurntableScene(mats, 'building', 'desert', { buildingClass: 'bldg_ruin_corner', buildingShowBlastSphere: true });
+    scSph.buildingController?.setIntact();
+    dumpSceneForPreview(scSph, '/tmp/frontier_preview/bldg_ruin_corner_sphere.bin');
+    bCam['bldg_ruin_corner_sphere'] = bCam['bldg_ruin_corner'];
+
+    fs.writeFileSync('/tmp/frontier_preview/buildings_cameras.json', JSON.stringify(bCam, null, 2));
   }
 
   if (dumpTanks) {
@@ -472,7 +518,23 @@ async function main(): Promise<void> {
       rows.push(`| \`${ck}.glb\` | ${mb} MB | ${sc.stats.triangles.toLocaleString('en-US')} | ${sc.stats.materials} |`);
       commsCount++;
     }
-    console.log(`Total exported GLB size: ${(totalBytes / (1024 * 1024)).toFixed(2)} MB (${jobs.length + commsCount} files)`);
+    // Sync standalone C++20-authored buildings, construction sites & fractured cities into exports/
+    const bDir = path.join(process.cwd(), 'public', 'buildings');
+    let bldgCount = 0;
+    for (const bk of BUILDING_KEYS) {
+      const src = path.join(bDir, `${bk}.glb`);
+      const dst = path.join(outDir, `${bk}.glb`);
+      fs.copyFileSync(src, dst);
+      const st = fs.statSync(dst);
+      totalBytes += st.size;
+      const mb = (st.size / (1024 * 1024)).toFixed(2);
+      const sc = buildAssetTurntableScene(mats, 'building', 'desert', { buildingClass: bk, buildingShowBlastSphere: false, buildingCranesActive: false });
+      const entry = getBuildingEntry(bk);
+      console.log(`  ${`${bk}.glb`.padEnd(32)} ${mb.padStart(6)} MB | ${String(sc.stats.triangles).padStart(7)} tris | ${String(sc.stats.materials).padStart(2)} PBR mats (${entry.category}, C++20)`);
+      rows.push(`| \`${bk}.glb\` | ${mb} MB | ${sc.stats.triangles.toLocaleString('en-US')} | ${sc.stats.materials} |`);
+      bldgCount++;
+    }
+    console.log(`Total exported GLB size: ${(totalBytes / (1024 * 1024)).toFixed(2)} MB (${jobs.length + commsCount + bldgCount} files)`);
     console.log('Verified: 0 image textures, pure flat + physical PBR materials (KHR_materials_*).');
 
     // Export machine-readable race splines, drive-through tunnel portals & breakable deck-gap AABBs!
@@ -500,15 +562,24 @@ async function main(): Promise<void> {
       .map((s) => `| \`${s.name}\` | \`${s.color}\` | ${s.roughness.toFixed(2)} | ${s.metalness.toFixed(2)} | ${s.category} |`)
       .join('\n');
 
-    const guide = `# Frontier v15 — Shipwreck, Aircraft, Train, Tank & Comms Exhibits Guide
+    const guide = `# Frontier v16 — Shipwreck, Aircraft, Train, Tank, Comms & City/Building Exhibits Guide
 
-All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Current Military), procedural modular trains, **10 articulated next-gen hexagonal-turret concept tanks** (3 Light · 4 Medium · 3 Heavy, with 3 embedded TRS \`AnimationClip\`s each and \`EXT_mesh_gpu_instancing\` tracks), and **8 C++20-authored communication towers, satellite dishes & equipment kits** (with **233** simulated hanging/looping cables and articulated \`AzimuthPivot\` / \`ElevationPivot\` nodes) are exported in **binary glTF 2.0 (\`.glb\`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with \`--damage-seed ${damage.seed} --severity ${damage.severity}\`), and **100% pure textureless PBR materials** (zero bitmap textures, zero AI-generated images — including real physical optical glass using \`KHR_materials_transmission\`, \`KHR_materials_ior\`, \`KHR_materials_volume\`, \`KHR_materials_clearcoat\`, and \`KHR_materials_iridescence\`).
+All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Current Military), procedural modular trains, **10 articulated next-gen hexagonal-turret concept tanks**, **8 C++20 communication towers & satellite dishes**, and **21 C++20 architectural buildings, construction sites & nuclear-fractured urban centres** (plus 3 \`.fracture.bin\` rigid-body physics sidecars) are exported in **binary glTF 2.0 (\`.glb\`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with \`--damage-seed ${damage.seed} --severity ${damage.severity}\`), and **100% pure textureless PBR materials** (zero bitmap textures, zero AI-generated images).
 
-## Exported Files (${jobs.length + commsCount} GLBs · ${(totalBytes / (1024 * 1024)).toFixed(2)} MB)
+## Exported Files (${jobs.length + commsCount + bldgCount} GLBs · ${(totalBytes / (1024 * 1024)).toFixed(2)} MB)
 
 | File | Size | Triangles | PBR Materials |
 | :--- | ---: | ---: | ---: |
 ${rows.join('\n')}
+
+## v16 Highlights — C++20 Building Generator, 12 Facades, Construction & Noisy-Sphere Fracture
+
+- **Standalone C++20 Source (\`exhibits/bldg_*.hpp\`, \`bldg_main.cpp\`)**: Compiled with \`make -C exhibits buildings\` (or \`make -C exhibits all && make -C exhibits run-all\`), outputting **21** \`.glb\` packs + **3** \`.fracture.bin\` physics sidecars into \`public/buildings/\` (and mirrored into \`exports/\`).
+- **3 Urban Centre Cities**: \`city_downtown\` (6-building 4-way boulevard with 1 active construction tower), \`city_construction\` (4-tower canyon with red/yellow/blue tower cranes, concrete placing booms, hoists, scaffolding & shoring), and \`city_apocalypse\` (airburst-fractured urban centre with toppled crane & fallen rubble).
+- **12 Reference Architectural Facades**: \`bldg_terracotta_fluted\`, \`bldg_amber_stagger\`, \`bldg_limestone_bronze\`, \`bldg_curtain_terracotta\`, \`bldg_sawtooth_timber\`, \`bldg_cobalt_checker\`, \`bldg_charcoal_cyan\`, \`bldg_emerald_cantilever\`, \`bldg_copper_origami\`, \`bldg_limestone_wave\`, \`bldg_white_diamond\`, and \`bldg_origami_white\` — each with realistic ground floors (recessed glazed storefronts, double-door lobbies, canopies, steps, bollards, warm interiors, rear service doors) and rooftop mechanicals.
+- **3 Construction Exhibits**: \`bldg_const_highrise\`, \`bldg_const_scaffold\`, and \`bldg_construction_kit\` featuring tower cranes (animated \`CraneSlewPivot_*\` / \`CraneTrolleyPivot_*\` / \`CraneHookPivot_*\`), concrete placing booms, Alimak hoists, galvanized scaffolding with terracotta-red toe-boards, orange/yellow Acrow shoring props, H20 formwork, orange safety netting, and site gear.
+- **Strict Conditional Rebar**: **Zero** rebar is emitted on completed intact buildings. Protruding rebar starter cages appear on active construction tops, and plastically bent/exposed rebar (\`ExposedRebar\`) appears **strictly** along fractured blast-cut faces facing open air (and hides at \`t = 0\` when intact!).
+- **Exact Noisy-UV-Sphere Fracture & Physics Pipeline**: First builds the complete building; places one or more 3-octave fBM+ridged noise-displaced UV spheres (\`BlastSphereViz\`); boolean-splits every structural & facade block via 3D convex half-space clipping into (a) the surviving piece (capped with \`M_Bldg_ConcreteBroken\` / \`M_Bldg_ConcreteCharred\`, BFS-checked for ground connectivity so zero disconnected floaters remain) and (b) the explosion piece; Voronoi-shatters the explosion piece into angular shards; and runs a 390-step 60 Hz rigid-body gravity/slab/heightfield/stacking simulation (baked into \`SettledDebris\` + streamed at 60fps via \`*.fracture.bin\` on \`bldg_ruin_corner\`, \`bldg_ruin_core\`, and \`bldg_ruin_cascade\`).
 
 ## v15 Highlights — C++20 Comms Exhibits, Wire Simulation & Physical Optics
 

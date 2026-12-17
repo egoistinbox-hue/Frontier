@@ -30,15 +30,21 @@ import {
   Wind,
   X,
 } from 'lucide-react';
+import { BUILDING_CATALOGUE, getBuildingEntry } from '../scene/buildingExhibits';
 import { COMMS_CATALOGUE, getCommsEntry } from '../scene/commsExhibits';
 import type {
   AircraftClass,
   AircraftVariant,
+  BuildingCategory,
+  BuildingClass,
+  BuildingGenConfig,
+  BuildingStateId,
   CameraPreset,
   CommsCategory,
   CommsClass,
   DamageConfig,
   EnvironmentVariant,
+  FacadeStyleId,
   LightingMood,
   ModernShipClass,
   OldShipClass,
@@ -76,6 +82,12 @@ interface HudProps {
   commsWindSpeed: number;
   commsWiresLive: boolean;
   commsTrackActive: boolean;
+  buildingClass: BuildingClass;
+  buildingGen: BuildingGenConfig;
+  buildingShowBlastSphere: boolean;
+  buildingCranesActive: boolean;
+  buildingFracTime: number;
+  buildingFracSpeed: number;
   damage: DamageConfig;
   gapsBroken: boolean;
   breakableCount: number;
@@ -110,6 +122,15 @@ interface HudProps {
   onChangeCommsWindSpeed: (mps: number) => void;
   onToggleCommsWiresLive: () => void;
   onToggleCommsTrackActive: () => void;
+  onSelectBuildingClass: (c: BuildingClass) => void;
+  onChangeBuildingGen: (cfg: BuildingGenConfig) => void;
+  onToggleBuildingBlastSphere: () => void;
+  onToggleBuildingCranes: () => void;
+  onDetonateBuilding: () => void;
+  onResetBuildingIntact: () => void;
+  onSetBuildingSettled: () => void;
+  onScrubBuildingFracture: (t: number) => void;
+  onChangeBuildingFracSpeed: (s: number) => void;
   onChangeDamage: (d: DamageConfig) => void;
   onRerollDamage: () => void;
   onToggleBreakGaps: () => void;
@@ -136,13 +157,37 @@ const PLANE_SCENES: Array<{ id: SceneId; label: string; kind: 'boneyard' | 'jung
   { id: 'aircraft-asset', label: 'Aircraft (10)', kind: 'aircraft' },
 ];
 
-const TRAIN_SCENES: Array<{ id: SceneId; label: string; kind: 'city' | 'desert' | 'forest' | 'trains' | 'tanks' | 'comms' }> = [
+const TRAIN_SCENES: Array<{ id: SceneId; label: string; kind: 'city' | 'desert' | 'forest' | 'trains' | 'tanks' | 'comms' | 'buildings' }> = [
   { id: 'train-city', label: 'Metro City', kind: 'city' },
   { id: 'train-desert', label: 'Desert Line', kind: 'desert' },
   { id: 'train-forest', label: 'Forest Line', kind: 'forest' },
   { id: 'train-asset', label: 'Trains (15)', kind: 'trains' },
   { id: 'tank-asset', label: 'Tanks (10)', kind: 'tanks' },
   { id: 'comms-asset', label: 'Comms (8)', kind: 'comms' },
+  { id: 'building-asset', label: 'Cities (21) + Gen', kind: 'buildings' },
+];
+
+const BUILDING_TIERS: Array<{ id: BuildingCategory; label: string }> = [
+  { id: 'city', label: 'Cities (3)' },
+  { id: 'facade', label: 'Facades (12)' },
+  { id: 'construction', label: 'Construction (3)' },
+  { id: 'ruin', label: 'Ruins (3)' },
+  { id: 'generator', label: 'Generator' },
+];
+
+const FACADE_LABELS: Array<{ id: FacadeStyleId; label: string }> = [
+  { id: 'terracotta_fluted', label: '1. Terracotta Fluted' },
+  { id: 'amber_stagger', label: '2. Amber Stagger' },
+  { id: 'limestone_bronze', label: '3. Limestone Bronze' },
+  { id: 'curtain_terracotta', label: '4. Curtain Terracotta' },
+  { id: 'sawtooth_timber', label: '5. Sawtooth Timber' },
+  { id: 'cobalt_checker', label: '6. Cobalt Checker' },
+  { id: 'charcoal_cyan', label: '7. Charcoal Cyan' },
+  { id: 'emerald_cantilever', label: '8. Emerald Cantilever' },
+  { id: 'copper_origami', label: '9. Copper Origami' },
+  { id: 'limestone_wave', label: '10. Limestone Wave' },
+  { id: 'white_diamond', label: '11. White Diamond' },
+  { id: 'origami_white', label: '12. Origami White' },
 ];
 
 const COMMS_TIERS: Array<{ id: CommsCategory; label: string }> = [
@@ -295,6 +340,12 @@ export function Hud({
   commsWindSpeed,
   commsWiresLive,
   commsTrackActive,
+  buildingClass,
+  buildingGen,
+  buildingShowBlastSphere,
+  buildingCranesActive,
+  buildingFracTime,
+  buildingFracSpeed,
   damage,
   gapsBroken,
   breakableCount,
@@ -329,6 +380,15 @@ export function Hud({
   onChangeCommsWindSpeed,
   onToggleCommsWiresLive,
   onToggleCommsTrackActive,
+  onSelectBuildingClass,
+  onChangeBuildingGen,
+  onToggleBuildingBlastSphere,
+  onToggleBuildingCranes,
+  onDetonateBuilding,
+  onResetBuildingIntact,
+  onSetBuildingSettled,
+  onScrubBuildingFracture,
+  onChangeBuildingFracSpeed,
   onChangeDamage,
   onRerollDamage,
   onToggleBreakGaps,
@@ -451,10 +511,181 @@ export function Hud({
               {s.kind === 'trains' && <TrainFront size={13} />}
               {s.kind === 'tanks' && <Shield size={13} />}
               {s.kind === 'comms' && <Radio size={13} />}
+              {s.kind === 'buildings' && <Building2 size={13} />}
               {s.label}
             </button>
           ))}
         </div>
+
+        {sceneId === 'building-asset' && (() => {
+          const isGen = buildingClass === 'bldg_live_generator';
+          const entry = isGen ? null : getBuildingEntry(buildingClass);
+          const activeTier: BuildingCategory = isGen ? 'generator' : entry!.category;
+          const visible = isGen ? [] : BUILDING_CATALOGUE.filter((b) => b.category === activeTier);
+          const hasFrac = isGen ? buildingGen.state === 'fractured' : Boolean(entry?.hasFracture);
+          const hasSphere = isGen ? buildingGen.state === 'fractured' : Boolean(entry?.hasBlastSphere);
+          const hasCranes = isGen ? (buildingGen.state === 'construction' && buildingGen.hasCrane) : Boolean(entry?.hasCranes);
+          const setGen = (patch: Partial<BuildingGenConfig>) => onChangeBuildingGen({ ...buildingGen, ...patch });
+          const applyMoodById = (id: string) => { const dm = moods.find((m) => m.id === id); if (dm) onSelectMood(dm); };
+          return (
+            <>
+              <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap' }} role="tablist" aria-label="Buildings & Cities">
+                {BUILDING_TIERS.map((tier) => (
+                  <button
+                    key={tier.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTier === tier.id}
+                    className={`seg-btn ${activeTier === tier.id ? 'active' : ''}`}
+                    onClick={() => {
+                      if (tier.id === 'generator') {
+                        onSelectBuildingClass('bldg_live_generator');
+                        applyMoodById(buildingGen.state === 'fractured' ? 'city-apocalypse' : 'city-daylight');
+                      } else if (activeTier !== tier.id) {
+                        const first = BUILDING_CATALOGUE.find((b) => b.category === tier.id);
+                        if (first) {
+                          onSelectBuildingClass(first.id);
+                          applyMoodById(first.defaultMoodId);
+                        }
+                      }
+                    }}
+                  >
+                    {tier.label}
+                  </button>
+                ))}
+                {!isGen && <span className="seg-divider" />}
+                {visible.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={buildingClass === b.id}
+                    className={`seg-btn ${buildingClass === b.id ? 'active' : ''}`}
+                    onClick={() => {
+                      onSelectBuildingClass(b.id);
+                      applyMoodById(b.defaultMoodId);
+                    }}
+                  >
+                    {b.shortLabel}
+                  </button>
+                ))}
+              </div>
+
+              {(hasFrac || hasSphere || hasCranes) && (
+                <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap', gap: 6, alignItems: 'center' }} aria-label="Fracture & Crane Controls">
+                  {hasFrac && (
+                    <>
+                      <button type="button" className="seg-btn active" onClick={onDetonateBuilding} title="Detonate noisy UV sphere & run fracture collapse physics">
+                        <Flame size={13} /> Detonate
+                      </button>
+                      <button type="button" className="seg-btn" onClick={onResetBuildingIntact} title="Reassemble intact before detonation (zero rebar visible)">
+                        Intact
+                      </button>
+                      <button type="button" className="seg-btn" onClick={onSetBuildingSettled} title="Jump to settled rubble pile">
+                        Settled
+                      </button>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, padding: '0 4px' }}>
+                        t={buildingFracTime.toFixed(1)}s
+                        <input
+                          type="range" min={0} max={isGen ? 5.5 : 6.5} step={0.05}
+                          value={buildingFracTime}
+                          onChange={(e) => onScrubBuildingFracture(parseFloat(e.target.value))}
+                          style={{ width: 92 }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className={`seg-btn ${buildingFracSpeed < 0.8 ? 'active' : ''}`}
+                        onClick={() => onChangeBuildingFracSpeed(buildingFracSpeed < 0.8 ? 1.0 : 0.35)}
+                      >
+                        {buildingFracSpeed < 0.8 ? '0.35× Slow' : '1.0×'}
+                      </button>
+                    </>
+                  )}
+                  {hasSphere && (
+                    <button
+                      type="button"
+                      className={`seg-btn ${buildingShowBlastSphere ? 'active' : ''}`}
+                      onClick={onToggleBuildingBlastSphere}
+                      title="Toggle the noise-displaced UV sphere used to boolean-split the building"
+                    >
+                      <Crosshair size={13} />
+                      {buildingShowBlastSphere ? 'UV Sphere: ON' : 'UV Sphere: OFF'}
+                    </button>
+                  )}
+                  {hasCranes && (
+                    <button
+                      type="button"
+                      className={`seg-btn ${buildingCranesActive ? 'active' : ''}`}
+                      onClick={onToggleBuildingCranes}
+                    >
+                      <RotateCw size={13} />
+                      {buildingCranesActive ? 'Cranes: ON' : 'Cranes: OFF'}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {isGen && (
+                <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 11 }} aria-label="Interactive Building Generator">
+                  <select
+                    value={buildingGen.facade}
+                    onChange={(e) => setGen({ facade: e.target.value as FacadeStyleId })}
+                    style={{ background: 'rgba(18,22,28,0.9)', color: '#fff', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 6, padding: '3px 6px', fontSize: 11 }}
+                  >
+                    {FACADE_LABELS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                  </select>
+                  {(['completed', 'construction', 'fractured'] as BuildingStateId[]).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      className={`seg-btn ${buildingGen.state === st ? 'active' : ''}`}
+                      onClick={() => {
+                        setGen({ state: st });
+                        applyMoodById(st === 'fractured' ? 'city-apocalypse' : 'city-daylight');
+                      }}
+                    >
+                      {st === 'completed' ? 'Completed' : st === 'construction' ? 'Construction' : 'Blast Fracture'}
+                    </button>
+                  ))}
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    {buildingGen.floors}F
+                    <input type="range" min={3} max={14} step={1} value={buildingGen.floors} onChange={(e) => setGen({ floors: parseInt(e.target.value, 10) })} style={{ width: 58 }} />
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    {buildingGen.baysX}×{buildingGen.baysZ}
+                    <input type="range" min={3} max={7} step={1} value={buildingGen.baysX} onChange={(e) => setGen({ baysX: parseInt(e.target.value, 10) })} style={{ width: 44 }} />
+                  </label>
+                  {buildingGen.state === 'construction' && (
+                    <>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        {Math.round(buildingGen.progress * 100)}%
+                        <input type="range" min={0.42} max={0.95} step={0.05} value={buildingGen.progress} onChange={(e) => setGen({ progress: parseFloat(e.target.value) })} style={{ width: 52 }} />
+                      </label>
+                      <button type="button" className={`seg-btn ${buildingGen.hasScaffold ? 'active' : ''}`} onClick={() => setGen({ hasScaffold: !buildingGen.hasScaffold })}>Scaffold</button>
+                      <button type="button" className={`seg-btn ${buildingGen.hasCrane ? 'active' : ''}`} onClick={() => setGen({ hasCrane: !buildingGen.hasCrane })}>Crane</button>
+                    </>
+                  )}
+                  {buildingGen.state === 'fractured' && (
+                    <>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        R={buildingGen.blastRadius.toFixed(1)}m
+                        <input type="range" min={3.5} max={11.5} step={0.4} value={buildingGen.blastRadius} onChange={(e) => setGen({ blastRadius: parseFloat(e.target.value) })} style={{ width: 58 }} />
+                      </label>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        H={Math.round(buildingGen.blastHeightFrac * 100)}%
+                        <input type="range" min={0.18} max={0.88} step={0.04} value={buildingGen.blastHeightFrac} onChange={(e) => setGen({ blastHeightFrac: parseFloat(e.target.value) })} style={{ width: 50 }} />
+                      </label>
+                    </>
+                  )}
+                  <button type="button" className="seg-btn" onClick={() => setGen({ seed: (buildingGen.seed + 17) % 999 })} title="Randomize seed">
+                    <Dices size={13} /> Seed {buildingGen.seed}
+                  </button>
+                </div>
+              )}
+            </>
+          );
+        })()}
 
         {sceneId === 'comms-asset' && (() => {
           const entry = getCommsEntry(commsClass);
@@ -1056,6 +1287,36 @@ export function Hud({
                 <code>exports/</code>.
               </p>
             </div>
+
+            {/* Building & City Exhibit Highlights (C++20 / Live Generator) */}
+            {sceneId === 'building-asset' && (
+              <div className="inspector-section">
+                <div className="section-label">
+                  <span>{buildingClass === 'bldg_live_generator' ? 'Live Generator Pipeline' : 'Architecture & Physics (C++20)'}</span>
+                  <Building2 size={12} />
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  {(buildingClass === 'bldg_live_generator'
+                    ? ['12 Facades', 'Proper Ground Floor', 'Zero Rebar on Intact', 'Noisy UV Sphere', 'Real-Time Physics', 'Exportable GLB']
+                    : getBuildingEntry(buildingClass).tags
+                  ).map((tag) => (
+                    <span
+                      key={tag}
+                      style={{
+                        fontSize: 10,
+                        padding: '2px 6px',
+                        borderRadius: 4,
+                        background: 'rgba(255,255,255,0.08)',
+                        border: '1px solid rgba(255,255,255,0.12)',
+                        color: 'rgba(255,255,255,0.88)',
+                      }}
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Comms Hardware Parts Legend (C++20 Exhibits) */}
             {sceneId === 'comms-asset' && (

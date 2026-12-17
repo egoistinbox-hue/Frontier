@@ -34,6 +34,7 @@ struct MatDef {
     float clearcoat = 0.0f;
     float clearcoatRoughness = 0.04f;
     float iridescence = 0.0f;
+    float opacity = 1.0f;
 };
 
 inline const std::unordered_map<std::string, MatDef>& materialCatalog() {
@@ -78,12 +79,18 @@ inline const std::unordered_map<std::string, MatDef>& materialCatalog() {
     return kCat;
 }
 
-inline bool writeExhibitGlb(const std::string& path, const ExhibitNode& root, size_t* outTris = nullptr, size_t* outBytes = nullptr) {
+inline bool writeExhibitGlbWithCatalog(
+    const std::string& path,
+    const ExhibitNode& root,
+    const std::unordered_map<std::string, MatDef>& extraCat,
+    size_t* outTris = nullptr,
+    size_t* outBytes = nullptr
+) {
     struct BV { size_t offset; size_t length; int target; };
     struct Acc { int bv; int compType; size_t count; std::string type; bool hasMinMax; float mn[3]; float mx[3]; };
     struct Prim { int posAcc; int nrmAcc; int idxAcc; int matIdx; };
     struct MeshRec { std::string name; std::vector<Prim> prims; };
-    struct NodeRec { std::string name; Vec3 t; bool hasT; int meshIdx; std::vector<int> children; };
+    struct NodeRec { std::string name; Vec3 t; bool hasT; std::array<double, 4> r; bool hasR; int meshIdx; std::vector<int> children; };
 
     std::vector<uint8_t> bin;
     std::vector<BV> bvs;
@@ -169,7 +176,8 @@ inline bool writeExhibitGlb(const std::string& path, const ExhibitNode& root, si
         }
         const int myId = static_cast<int>(nodes.size());
         const bool hasT = (std::abs(en.translation.x) > 1e-7 || std::abs(en.translation.y) > 1e-7 || std::abs(en.translation.z) > 1e-7);
-        nodes.push_back({en.name, en.translation, hasT, meshIdx, {}});
+        const bool hasR = (std::abs(en.rotation[0]) > 1e-7 || std::abs(en.rotation[1]) > 1e-7 || std::abs(en.rotation[2]) > 1e-7 || std::abs(en.rotation[3] - 1.0) > 1e-7);
+        nodes.push_back({en.name, en.translation, hasT, en.rotation, hasR, meshIdx, {}});
         for (const auto& ch : en.children) {
             const int cid = self(self, ch);
             nodes[myId].children.push_back(cid);
@@ -181,11 +189,18 @@ inline bool writeExhibitGlb(const std::string& path, const ExhibitNode& root, si
 
     // Detect which PBR extensions are used
     const auto& cat = materialCatalog();
+    auto lookupMat = [&](const std::string& k) -> const MatDef* {
+        auto e = extraCat.find(k);
+        if (e != extraCat.end()) return &e->second;
+        auto c = cat.find(k);
+        if (c != cat.end()) return &c->second;
+        return nullptr;
+    };
     bool useIor = false, useClearcoat = false, useTrans = false, useVol = false, useIrid = false, useEmissiveStr = false;
     for (const auto& k : matOrder) {
-        auto it = cat.find(k);
-        if (it == cat.end()) continue;
-        const auto& md = it->second;
+        const MatDef* mdp = lookupMat(k);
+        if (!mdp) continue;
+        const auto& md = *mdp;
         if (md.transmission > 0.0f) { useTrans = true; if (md.thickness > 0.0f) useVol = true; }
         if (std::abs(md.ior - 1.5f) > 1e-4f) useIor = true;
         if (md.clearcoat > 0.0f) useClearcoat = true;
@@ -220,6 +235,7 @@ inline bool writeExhibitGlb(const std::string& path, const ExhibitNode& root, si
         const auto& n = nodes[i];
         js << (i ? "," : "") << "{\"name\":\"" << n.name << "\"";
         if (n.hasT) js << ",\"translation\":[" << fmtF(n.t.x) << "," << fmtF(n.t.y) << "," << fmtF(n.t.z) << "]";
+        if (n.hasR) js << ",\"rotation\":[" << fmtF(n.r[0]) << "," << fmtF(n.r[1]) << "," << fmtF(n.r[2]) << "," << fmtF(n.r[3]) << "]";
         if (n.meshIdx >= 0) js << ",\"mesh\":" << n.meshIdx;
         if (!n.children.empty()) {
             js << ",\"children\":[";
@@ -233,12 +249,14 @@ inline bool writeExhibitGlb(const std::string& path, const ExhibitNode& root, si
     js << ",\"materials\":[";
     for (size_t i = 0; i < matOrder.size(); ++i) {
         const auto& k = matOrder[i];
-        auto it = cat.find(k);
-        MatDef md = (it != cat.end()) ? it->second : MatDef{k, 0xCCCCCC, 0.6f, 0.1f};
+        const MatDef* mdp = lookupMat(k);
+        MatDef md = mdp ? *mdp : MatDef{k, 0xCCCCCC, 0.6f, 0.1f};
         const auto rgb = hexToLinearRgb(md.hex);
+        const float alpha = (md.transmission > 0.0f) ? 1.0f : std::max(0.0f, std::min(1.0f, md.opacity));
         js << (i ? "," : "") << "{\"name\":\"" << md.key << "\",\"pbrMetallicRoughness\":{"
-           << "\"baseColorFactor\":[" << fmtF(rgb[0]) << "," << fmtF(rgb[1]) << "," << fmtF(rgb[2]) << ",1],"
+           << "\"baseColorFactor\":[" << fmtF(rgb[0]) << "," << fmtF(rgb[1]) << "," << fmtF(rgb[2]) << "," << fmtF(alpha) << "],"
            << "\"metallicFactor\":" << fmtF(md.metalness) << ",\"roughnessFactor\":" << fmtF(md.roughness) << "}";
+        if (alpha < 0.999f) js << ",\"alphaMode\":\"BLEND\"";
         if (md.doubleSided) js << ",\"doubleSided\":true";
         if (md.emissiveStrength > 0.0f) {
             const auto ergb = hexToLinearRgb(md.emissiveHex);
@@ -321,6 +339,11 @@ inline bool writeExhibitGlb(const std::string& path, const ExhibitNode& root, si
     if (outTris) *outTris = totalTris;
     if (outBytes) *outBytes = totalLen;
     return out.good();
+}
+
+inline bool writeExhibitGlb(const std::string& path, const ExhibitNode& root, size_t* outTris = nullptr, size_t* outBytes = nullptr) {
+    static const std::unordered_map<std::string, MatDef> kEmpty;
+    return writeExhibitGlbWithCatalog(path, root, kEmpty, outTris, outBytes);
 }
 
 } // namespace frontier::comms

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BLDG_MOODS,
   COMMS_MOODS,
   DESERT_MOODS,
   OCEAN_MOODS,
@@ -11,9 +12,12 @@ import {
   TRAIN_FOREST_MOODS,
 } from './scene/materials';
 import {
+  DEFAULT_BUILDING_GEN,
   DEFAULT_DAMAGE,
   type AircraftClass,
   type AircraftVariant,
+  type BuildingClass,
+  type BuildingGenConfig,
   type CameraPreset,
   type CommsClass,
   type DamageConfig,
@@ -31,6 +35,7 @@ import {
   type TrainCondition,
   type TrainVariant,
 } from './scene/types';
+import { getBuildingEntry } from './scene/buildingExhibits';
 import { getCommsEntry } from './scene/commsExhibits';
 import { Hud } from './components/Hud';
 import { Viewport, type ViewerSettings, type ViewportHandle } from './components/Viewport';
@@ -44,6 +49,7 @@ function moodsForScene(id: SceneId): LightingMood[] {
   if (id === 'plane-city' || id === 'train-city') return PLANE_CITY_MOODS;
   if (id === 'train-forest') return TRAIN_FOREST_MOODS;
   if (id === 'comms-asset') return COMMS_MOODS;
+  if (id === 'building-asset') return BLDG_MOODS;
   return STUDIO_MOODS;
 }
 
@@ -88,6 +94,12 @@ export default function App() {
   const [commsWindSpeed, setCommsWindSpeed] = useState<number>(6.5);
   const [commsWiresLive, setCommsWiresLive] = useState<boolean>(true);
   const [commsTrackActive, setCommsTrackActive] = useState<boolean>(true);
+  const [buildingClass, setBuildingClass] = useState<BuildingClass>('city_downtown');
+  const [buildingGen, setBuildingGen] = useState<BuildingGenConfig>(DEFAULT_BUILDING_GEN);
+  const [buildingShowBlastSphere, setBuildingShowBlastSphere] = useState<boolean>(false);
+  const [buildingCranesActive, setBuildingCranesActive] = useState<boolean>(true);
+  const [buildingFracTime, setBuildingFracTime] = useState<number>(6.5);
+  const [buildingFracSpeed, setBuildingFracSpeed] = useState<number>(1.0);
   const [damage, setDamage] = useState<DamageConfig>(DEFAULT_DAMAGE);
   const [gapsBroken, setGapsBroken] = useState<boolean>(false);
   const [settings, setSettings] = useState<ViewerSettings>(() => makeMoodSettings(DESERT_MOODS[0]));
@@ -128,9 +140,15 @@ export default function App() {
     setGapsBroken(false);
     const sceneMoods = moodsForScene(nextId);
     const defaultMood =
-      nextId === 'comms-asset'
-        ? sceneMoods.find((m) => m.id === getCommsEntry(commsClass).defaultMoodId) ?? sceneMoods[0]
-        : sceneMoods[0];
+      nextId === 'building-asset'
+        ? sceneMoods.find((m) =>
+            m.id === (buildingClass === 'bldg_live_generator'
+              ? (buildingGen.state === 'fractured' ? 'city-apocalypse' : 'city-daylight')
+              : getBuildingEntry(buildingClass).defaultMoodId)
+          ) ?? sceneMoods[0]
+        : nextId === 'comms-asset'
+          ? sceneMoods.find((m) => m.id === getCommsEntry(commsClass).defaultMoodId) ?? sceneMoods[0]
+          : sceneMoods[0];
     setSettings((prev) =>
       makeMoodSettings(defaultMood, {
         ...prev,
@@ -142,7 +160,7 @@ export default function App() {
           nextId === 'train-asset',
       })
     );
-  }, [commsClass]);
+  }, [commsClass, buildingClass, buildingGen.state]);
 
   const handleSelectMood = useCallback((mood: LightingMood) => {
     setSettings((prev) => ({
@@ -275,6 +293,10 @@ export default function App() {
         commsWindSpeed={commsWindSpeed}
         commsWiresLive={commsWiresLive}
         commsTrackActive={commsTrackActive}
+        buildingClass={buildingClass}
+        buildingGen={buildingGen}
+        buildingShowBlastSphere={buildingShowBlastSphere}
+        buildingCranesActive={buildingCranesActive}
         damage={damage}
         settings={settings}
         onSceneReady={handleSceneReady}
@@ -308,6 +330,12 @@ export default function App() {
         commsWindSpeed={commsWindSpeed}
         commsWiresLive={commsWiresLive}
         commsTrackActive={commsTrackActive}
+        buildingClass={buildingClass}
+        buildingGen={buildingGen}
+        buildingShowBlastSphere={buildingShowBlastSphere}
+        buildingCranesActive={buildingCranesActive}
+        buildingFracTime={buildingFracTime}
+        buildingFracSpeed={buildingFracSpeed}
         damage={damage}
         gapsBroken={gapsBroken}
         breakableCount={meta.breakableCount}
@@ -342,6 +370,33 @@ export default function App() {
         onChangeCommsWindSpeed={setCommsWindSpeed}
         onToggleCommsWiresLive={() => setCommsWiresLive((v) => !v)}
         onToggleCommsTrackActive={() => setCommsTrackActive((v) => !v)}
+        onSelectBuildingClass={(c) => {
+          setBuildingClass(c);
+          setBuildingFracTime(6.5);
+        }}
+        onChangeBuildingGen={setBuildingGen}
+        onToggleBuildingBlastSphere={() => setBuildingShowBlastSphere((v) => !v)}
+        onToggleBuildingCranes={() => setBuildingCranesActive((v) => !v)}
+        onDetonateBuilding={() => {
+          setBuildingFracTime(0.05);
+          viewportRef.current?.detonateBuilding();
+        }}
+        onResetBuildingIntact={() => {
+          setBuildingFracTime(0);
+          viewportRef.current?.resetBuildingIntact();
+        }}
+        onSetBuildingSettled={() => {
+          setBuildingFracTime(6.5);
+          viewportRef.current?.setBuildingSettled();
+        }}
+        onScrubBuildingFracture={(t) => {
+          setBuildingFracTime(t);
+          viewportRef.current?.setBuildingFractureTime(t);
+        }}
+        onChangeBuildingFracSpeed={(s) => {
+          setBuildingFracSpeed(s);
+          viewportRef.current?.setBuildingFractureSpeed(s);
+        }}
         onChangeDamage={setDamage}
         onRerollDamage={handleRerollDamage}
         onToggleBreakGaps={handleToggleBreakGaps}

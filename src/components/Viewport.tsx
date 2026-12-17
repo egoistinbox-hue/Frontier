@@ -13,12 +13,15 @@ import {
 import { buildAssetTurntableScene } from '../scene/buildAssetScene';
 import { buildTrainCityScene, buildTrainDesertScene, buildTrainForestScene } from '../scene/buildTrainScenes';
 import { preloadSolidArcAircraft } from '../scene/solidArcLoader';
+import { getBuildingEntry, preloadBuildingExhibit } from '../scene/buildingExhibits';
 import { getCommsEntry, preloadCommsExhibit } from '../scene/commsExhibits';
 import { MATERIAL_SPECS, MaterialLibrary, type MaterialKey } from '../scene/materials';
 import { exportObjectToGLB, exportObjectToOBJ } from '../scene/exporter';
 import type {
   AircraftClass,
   AircraftVariant,
+  BuildingClass,
+  BuildingGenConfig,
   BuiltScene,
   CameraPreset,
   CommsClass,
@@ -62,6 +65,12 @@ export interface ViewportHandle {
   triggerBreakGaps: () => void;
   restoreBreakGaps: () => void;
   fireTankGun: () => void;
+  detonateBuilding: () => void;
+  resetBuildingIntact: () => void;
+  setBuildingSettled: () => void;
+  setBuildingFractureTime: (t: number) => void;
+  setBuildingFracturePlaying: (p: boolean) => void;
+  setBuildingFractureSpeed: (s: number) => void;
 }
 
 interface ViewportProps {
@@ -84,6 +93,10 @@ interface ViewportProps {
   commsWindSpeed: number;
   commsWiresLive: boolean;
   commsTrackActive: boolean;
+  buildingClass: BuildingClass;
+  buildingGen: BuildingGenConfig;
+  buildingShowBlastSphere: boolean;
+  buildingCranesActive: boolean;
   damage: DamageConfig;
   settings: ViewerSettings;
   onSceneReady: (info: {
@@ -227,6 +240,10 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     commsWindSpeed,
     commsWiresLive,
     commsTrackActive,
+    buildingClass,
+    buildingGen,
+    buildingShowBlastSphere,
+    buildingCranesActive,
     damage,
     settings,
     onSceneReady,
@@ -263,6 +280,12 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
   useEffect(() => {
     builtRef.current?.commsController?.setTrackActive(commsTrackActive);
   }, [commsTrackActive]);
+  useEffect(() => {
+    builtRef.current?.buildingController?.setShowBlastSphere(buildingShowBlastSphere);
+  }, [buildingShowBlastSphere]);
+  useEffect(() => {
+    builtRef.current?.buildingController?.setCranesActive(buildingCranesActive);
+  }, [buildingCranesActive]);
   const matsRef = useRef<MaterialLibrary | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -373,6 +396,24 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     },
     fireTankGun() {
       builtRef.current?.tankController?.fireGun();
+    },
+    detonateBuilding() {
+      builtRef.current?.buildingController?.detonate();
+    },
+    resetBuildingIntact() {
+      builtRef.current?.buildingController?.setIntact();
+    },
+    setBuildingSettled() {
+      builtRef.current?.buildingController?.setSettled();
+    },
+    setBuildingFractureTime(t: number) {
+      builtRef.current?.buildingController?.setTime(t);
+    },
+    setBuildingFracturePlaying(p: boolean) {
+      builtRef.current?.buildingController?.setPlaying(p);
+    },
+    setBuildingFractureSpeed(s: number) {
+      builtRef.current?.buildingController?.setSpeed(s);
     },
     async exportScene(format: 'glb' | 'obj') {
       const built = builtRef.current;
@@ -649,6 +690,15 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
           }
           if (cancelled) return;
         }
+        // Preload C++20 building / city exhibit `.glb` + optional `.fracture.bin` sidecar
+        if (sceneId === 'building-asset' && buildingClass !== 'bldg_live_generator') {
+          try {
+            await preloadBuildingExhibit(buildingClass, './buildings/');
+          } catch (err) {
+            console.error('Building exhibit preload failed:', err);
+          }
+          if (cancelled) return;
+        }
         // Preload C++20 comms tower / satellite dish `.glb` + Verlet wire JSON before assembly
         if (sceneId === 'comms-asset') {
           try {
@@ -696,6 +746,13 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
         built = buildTrainDesertScene(mats, damage);
       } else if (sceneId === 'train-forest') {
         built = buildTrainForestScene(mats, damage);
+      } else if (sceneId === 'building-asset') {
+        built = buildAssetTurntableScene(mats, 'building', 'desert', {
+          buildingClass,
+          buildingGen,
+          buildingShowBlastSphere,
+          buildingCranesActive,
+        });
       } else if (sceneId === 'comms-asset') {
         built = buildAssetTurntableScene(mats, 'comms', 'desert', {
           commsClass,
@@ -753,10 +810,13 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
         sceneId === 'aircraft-asset' ||
         sceneId === 'train-asset' ||
         sceneId === 'tank-asset' ||
-        sceneId === 'comms-asset';
+        sceneId === 'comms-asset' ||
+        sceneId === 'building-asset';
       const isMediumScene = sceneId.startsWith('plane-') || sceneId.startsWith('train-');
       const frustum =
-        sceneId === 'comms-asset'
+        sceneId === 'building-asset'
+          ? (buildingClass === 'bldg_live_generator' ? 42 : getBuildingEntry(buildingClass).shadowFrustum)
+          : sceneId === 'comms-asset'
           ? getCommsEntry(commsClass).shadowFrustum
           : sceneId === 'tank-asset'
             ? 14
@@ -778,7 +838,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
       // Allow diving slightly below horizontal in underwater ocean canyon & asset turntable
       controls.maxPolarAngle = sceneId === 'ocean' ? Math.PI * 0.62 : isTurntable ? Math.PI * 0.56 : Math.PI * 0.495;
       // Richer studio IBL on turntables so real physical AR-coated glass optics & metallic steel catch crisp reflections
-      scene.environmentIntensity = sceneId === 'ocean' ? 0.22 : isTurntable ? 0.58 : 0.26;
+      scene.environmentIntensity = sceneId === 'ocean' ? 0.22 : sceneId === 'building-asset' ? 0.72 : isTurntable ? 0.58 : 0.26;
 
       scene.add(built.root);
       scene.add(built.fxGroup);
@@ -834,6 +894,22 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     tankClass,
     tankVariant,
     commsClass,
+    buildingClass,
+    buildingGen.facade,
+    buildingGen.floors,
+    buildingGen.baysX,
+    buildingGen.baysZ,
+    buildingGen.state,
+    buildingGen.progress,
+    buildingGen.craneColor,
+    buildingGen.hasScaffold,
+    buildingGen.hasCrane,
+    buildingGen.blastRadius,
+    buildingGen.blastHeightFrac,
+    buildingGen.blastOffsetX,
+    buildingGen.blastOffsetZ,
+    buildingGen.blastNoise,
+    buildingGen.seed,
     damage.seed,
     damage.severity,
   ]);

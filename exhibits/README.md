@@ -1,12 +1,17 @@
-# Frontier C++20 Communications & Satellite Exhibits
+# Frontier C++20 Exhibits (Comms, Satellites, Buildings & Fractured Cities)
 
-Zero-dependency **C++20** procedural 3D generator and **Position-Based Verlet wire simulator** for telecommunication towers, modular RF equipment, and satellite ground-station dishes. Output is rendered in the Frontier HTML/WebGL viewer (`src/scene/commsExhibits.ts`) under the **Comms** showcase tab, and exported as standalone zero-texture binary glTF 2.0 (`.glb`) assets.
+Zero-dependency **C++20** procedural 3D generators with zero image textures (pure flat + physical PBR glTF 2.0 `.glb` packs):
+1. **Communications & Satellite Exhibits (`frontier_comms`, 8 GLBs + `.wires.json`)** — Verlet/PBD wire simulator, telecom towers, modular RF hardware & satellite ground-station dishes (`src/scene/commsExhibits.ts`).
+2. **Architectural Building, Construction & Nuclear-Fracture City Engine (`frontier_buildings`, 21 GLBs + 3 `.fracture.bin`)** — 3 urban-centre city blocks, 12 reference architectural facades, 3 construction/crane/scaffolding exhibits, and 3 hero blast-fractured ruins using an exact noisy-UV-sphere boolean split, 3D Voronoi shatter, and rigid-body collapse physics (`src/scene/buildingExhibits.ts` + interactive client-side generator `src/scene/liveBuildingGen.ts`).
 
 ## Build & Regenerate
 
 ```bash
 cd exhibits
-make run          # compiles build/frontier_comms and writes ../public/exhibits/*.{glb,wires.json}
+make all          # compiles both build/frontier_comms and build/frontier_buildings (-std=c++20 -O2 -Wall -Wextra -Wpedantic)
+make run          # writes ../public/exhibits/*.{glb,wires.json} (8 comms exhibits)
+make buildings    # writes ../public/buildings/*.glb + *.fracture.bin (21 building/city exhibits)
+make run-all      # runs both generators
 ```
 
 ## Source Layout
@@ -20,7 +25,15 @@ make run          # compiles build/frontier_comms and writes ../public/exhibits/
 | `comms_parts.hpp` | Reusable telecom hardware builders returning exact world-space RF port anchors |
 | `comms_towers.hpp` | `comms_cell_monopole`, `comms_urban_spine`, `comms_radar_tower`, `comms_equipment_kit` |
 | `comms_dishes.hpp` | Shared `addParabolicDishAssembly()` + `comms_telemetry_dish`, `comms_alpine_relay`, `comms_vla_radio`, `comms_trench_array` |
-| `comms_main.cpp` | CLI entry point emitting all 8 exhibits |
+| `comms_main.cpp` | CLI entry point emitting all 8 comms exhibits |
+| `bldg_materials.hpp` | 85 textureless `bldg_*` PBR materials (12 facade palettes, physical dielectric architectural glass w/ `alphaMode:"BLEND"`, construction cranes/netting/scaffolding, broken/charred concrete, rebar, streetscape) |
+| `bldg_fracture.hpp` | 3-octave fBM+ridged `NoisyBlastSphere`, `ConvexPoly` 3D half-space boolean clipper, 3D Voronoi shatter, BFS 2.4 m ground-connectivity check (no floating chunks), and bent rebar emitter (`emitBentRebarRod`, strictly on blast-cut faces facing open air) |
+| `bldg_physics.hpp` | 60 Hz 390-step rigid-body collapse simulation (gravity, surviving-slab AABB deflection, 1.1 m rubble heightfield, shard-to-shard separation, sleep, talus dust mound baking, and `FRAC` v1 binary `.fracture.bin` encoder) |
+| `bldg_construction.hpp` | Rebar starter cages, orange/yellow Acrow shoring props & H20 formwork, safety netting, galvanized H-frame scaffolding w/ terracotta-red toe-boards, animated `buildTowerCrane` (`Crane{Slew,Trolley,Hook}Pivot_*`), concrete placing boom, Alimak hoist, site gear, toppled crane |
+| `bldg_facades.hpp` | 12 reference architectural facade builders (`terracotta_fluted`, `amber_stagger`, `limestone_bronze`, `curtain_terracotta`, `sawtooth_timber`, `cobalt_checker`, `charcoal_cyan`, `emerald_cantilever`, `copper_origami`, `limestone_wave`, `white_diamond`, `origami_white`) |
+| `bldg_generator.hpp` | Parametric building generator (`Completed`, `Construction`, `Fractured`) with proper realistic ground floors, warm-lit interiors, RC structural frame, rooftop mechanicals, and strict conditional rebar (zero rebar on completed intact buildings) |
+| `bldg_cities.hpp` | 74×64 m 4-way urban street grid + `city_downtown`, `city_construction`, `city_apocalypse`, and `bldg_construction_kit` |
+| `bldg_main.cpp` | CLI entry point emitting all 21 building/city GLBs + 3 `.fracture.bin` trajectory sidecars |
 
 ## Real-World Equipment Glossary
 

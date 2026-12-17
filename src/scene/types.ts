@@ -15,7 +15,8 @@ export type SceneId =
   | 'aircraft-asset'
   | 'train-asset'
   | 'tank-asset'
-  | 'comms-asset';
+  | 'comms-asset'
+  | 'building-asset';
 export type EnvironmentVariant = 'desert' | 'ocean';
 export type AircraftVariant = 'desert' | 'jungle' | 'arctic' | 'city' | 'ocean';
 export type TrainVariant = 'city' | 'desert' | 'forest' | 'arctic' | 'clean';
@@ -84,6 +85,102 @@ export interface CommsController {
   setTrackActive: (active: boolean) => void;
   getWireCount: () => number;
   resetWires: () => void;
+}
+
+export type BuildingCategory = 'city' | 'facade' | 'construction' | 'ruin' | 'generator';
+
+export type FacadeStyleId =
+  | 'terracotta_fluted'
+  | 'amber_stagger'
+  | 'limestone_bronze'
+  | 'curtain_terracotta'
+  | 'sawtooth_timber'
+  | 'cobalt_checker'
+  | 'charcoal_cyan'
+  | 'emerald_cantilever'
+  | 'copper_origami'
+  | 'limestone_wave'
+  | 'white_diamond'
+  | 'origami_white';
+
+export type BuildingStateId = 'completed' | 'construction' | 'fractured';
+export type BuildingCraneColor = 'yellow' | 'red' | 'blue';
+
+export type BuildingClass =
+  | 'city_downtown'
+  | 'city_construction'
+  | 'city_apocalypse'
+  | 'bldg_terracotta_fluted'
+  | 'bldg_amber_stagger'
+  | 'bldg_limestone_bronze'
+  | 'bldg_curtain_terracotta'
+  | 'bldg_sawtooth_timber'
+  | 'bldg_cobalt_checker'
+  | 'bldg_charcoal_cyan'
+  | 'bldg_emerald_cantilever'
+  | 'bldg_copper_origami'
+  | 'bldg_limestone_wave'
+  | 'bldg_white_diamond'
+  | 'bldg_origami_white'
+  | 'bldg_const_highrise'
+  | 'bldg_const_scaffold'
+  | 'bldg_construction_kit'
+  | 'bldg_ruin_corner'
+  | 'bldg_ruin_core'
+  | 'bldg_ruin_cascade'
+  | 'bldg_live_generator';
+
+export interface BuildingGenConfig {
+  facade: FacadeStyleId;
+  floors: number;
+  baysX: number;
+  baysZ: number;
+  state: BuildingStateId;
+  progress: number;
+  craneColor: BuildingCraneColor;
+  hasScaffold: boolean;
+  hasCrane: boolean;
+  blastRadius: number;
+  blastHeightFrac: number;
+  blastOffsetX: number;
+  blastOffsetZ: number;
+  blastNoise: number;
+  seed: number;
+}
+
+export const DEFAULT_BUILDING_GEN: BuildingGenConfig = {
+  facade: 'curtain_terracotta',
+  floors: 8,
+  baysX: 5,
+  baysZ: 4,
+  state: 'fractured',
+  progress: 0.78,
+  craneColor: 'yellow',
+  hasScaffold: true,
+  hasCrane: true,
+  blastRadius: 7.4,
+  blastHeightFrac: 0.56,
+  blastOffsetX: 4.8,
+  blastOffsetZ: 4.8,
+  blastNoise: 0.28,
+  seed: 42,
+};
+
+export interface BuildingController {
+  hasFractureSim: () => boolean;
+  hasBlastSphere: () => boolean;
+  hasCranes: () => boolean;
+  getDuration: () => number;
+  getTime: () => number;
+  getShardCount: () => number;
+  detonate: () => void;
+  setIntact: () => void;
+  setSettled: () => void;
+  setTime: (t: number) => void;
+  setPlaying: (playing: boolean) => void;
+  setSpeed: (speed: number) => void;
+  setShowBlastSphere: (visible: boolean) => void;
+  setCranesActive: (active: boolean) => void;
 }
 
 export interface TankController {
@@ -214,6 +311,7 @@ export interface BuiltScene {
   rampController?: RampController;
   tankController?: TankController;
   commsController?: CommsController;
+  buildingController?: BuildingController;
   /** Optional keyframe AnimationClips embedded into exported binary glTF 2.0 (.glb). */
   animations?: THREE.AnimationClip[];
 }

@@ -1,8 +1,8 @@
-# Frontier v15 — Shipwreck, Aircraft, Train, Tank & Comms Exhibits Guide
+# Frontier v16 — Shipwreck, Aircraft, Train, Tank, Comms & City/Building Exhibits Guide
 
-All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Current Military), procedural modular trains, **10 articulated next-gen hexagonal-turret concept tanks** (3 Light · 4 Medium · 3 Heavy, with 3 embedded TRS `AnimationClip`s each and `EXT_mesh_gpu_instancing` tracks), and **8 C++20-authored communication towers, satellite dishes & equipment kits** (with **233** simulated hanging/looping cables and articulated `AzimuthPivot` / `ElevationPivot` nodes) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure textureless PBR materials** (zero bitmap textures, zero AI-generated images — including real physical optical glass using `KHR_materials_transmission`, `KHR_materials_ior`, `KHR_materials_volume`, `KHR_materials_clearcoat`, and `KHR_materials_iridescence`).
+All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Current Military), procedural modular trains, **10 articulated next-gen hexagonal-turret concept tanks**, **8 C++20 communication towers & satellite dishes**, and **21 C++20 architectural buildings, construction sites & nuclear-fractured urban centres** (plus 3 `.fracture.bin` rigid-body physics sidecars) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure textureless PBR materials** (zero bitmap textures, zero AI-generated images).
 
-## Exported Files (66 GLBs · 194.09 MB)
+## Exported Files (87 GLBs · 230.33 MB)
 
 | File | Size | Triangles | PBR Materials |
 | :--- | ---: | ---: | ---: |
@@ -72,6 +72,36 @@ All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Curr
 | `comms_vla_radio.glb` | 0.99 MB | 13,636 | 13 |
 | `comms_trench_array.glb` | 1.08 MB | 15,608 | 15 |
 | `comms_equipment_kit.glb` | 1.04 MB | 15,706 | 23 |
+| `city_downtown.glb` | 6.02 MB | 114,680 | 52 |
+| `city_construction.glb` | 4.23 MB | 79,880 | 43 |
+| `city_apocalypse.glb` | 4.66 MB | 89,907 | 32 |
+| `bldg_terracotta_fluted.glb` | 0.82 MB | 15,576 | 20 |
+| `bldg_amber_stagger.glb` | 0.92 MB | 17,508 | 22 |
+| `bldg_limestone_bronze.glb` | 0.56 MB | 10,596 | 21 |
+| `bldg_curtain_terracotta.glb` | 2.02 MB | 38,916 | 24 |
+| `bldg_sawtooth_timber.glb` | 0.42 MB | 7,944 | 22 |
+| `bldg_cobalt_checker.glb` | 0.89 MB | 16,980 | 23 |
+| `bldg_charcoal_cyan.glb` | 0.87 MB | 16,452 | 26 |
+| `bldg_emerald_cantilever.glb` | 0.79 MB | 15,108 | 22 |
+| `bldg_copper_origami.glb` | 1.31 MB | 25,128 | 23 |
+| `bldg_limestone_wave.glb` | 2.05 MB | 39,540 | 20 |
+| `bldg_white_diamond.glb` | 1.25 MB | 24,036 | 23 |
+| `bldg_origami_white.glb` | 0.91 MB | 17,400 | 21 |
+| `bldg_const_highrise.glb` | 1.58 MB | 29,804 | 31 |
+| `bldg_const_scaffold.glb` | 1.09 MB | 20,500 | 34 |
+| `bldg_construction_kit.glb` | 0.30 MB | 5,176 | 22 |
+| `bldg_ruin_corner.glb` | 1.75 MB | 37,325 | 21 |
+| `bldg_ruin_core.glb` | 1.90 MB | 40,385 | 21 |
+| `bldg_ruin_cascade.glb` | 1.91 MB | 40,691 | 21 |
+
+## v16 Highlights — C++20 Building Generator, 12 Facades, Construction & Noisy-Sphere Fracture
+
+- **Standalone C++20 Source (`exhibits/bldg_*.hpp`, `bldg_main.cpp`)**: Compiled with `make -C exhibits buildings` (or `make -C exhibits all && make -C exhibits run-all`), outputting **21** `.glb` packs + **3** `.fracture.bin` physics sidecars into `public/buildings/` (and mirrored into `exports/`).
+- **3 Urban Centre Cities**: `city_downtown` (6-building 4-way boulevard with 1 active construction tower), `city_construction` (4-tower canyon with red/yellow/blue tower cranes, concrete placing booms, hoists, scaffolding & shoring), and `city_apocalypse` (airburst-fractured urban centre with toppled crane & fallen rubble).
+- **12 Reference Architectural Facades**: `bldg_terracotta_fluted`, `bldg_amber_stagger`, `bldg_limestone_bronze`, `bldg_curtain_terracotta`, `bldg_sawtooth_timber`, `bldg_cobalt_checker`, `bldg_charcoal_cyan`, `bldg_emerald_cantilever`, `bldg_copper_origami`, `bldg_limestone_wave`, `bldg_white_diamond`, and `bldg_origami_white` — each with realistic ground floors (recessed glazed storefronts, double-door lobbies, canopies, steps, bollards, warm interiors, rear service doors) and rooftop mechanicals.
+- **3 Construction Exhibits**: `bldg_const_highrise`, `bldg_const_scaffold`, and `bldg_construction_kit` featuring tower cranes (animated `CraneSlewPivot_*` / `CraneTrolleyPivot_*` / `CraneHookPivot_*`), concrete placing booms, Alimak hoists, galvanized scaffolding with terracotta-red toe-boards, orange/yellow Acrow shoring props, H20 formwork, orange safety netting, and site gear.
+- **Strict Conditional Rebar**: **Zero** rebar is emitted on completed intact buildings. Protruding rebar starter cages appear on active construction tops, and plastically bent/exposed rebar (`ExposedRebar`) appears **strictly** along fractured blast-cut faces facing open air (and hides at `t = 0` when intact!).
+- **Exact Noisy-UV-Sphere Fracture & Physics Pipeline**: First builds the complete building; places one or more 3-octave fBM+ridged noise-displaced UV spheres (`BlastSphereViz`); boolean-splits every structural & facade block via 3D convex half-space clipping into (a) the surviving piece (capped with `M_Bldg_ConcreteBroken` / `M_Bldg_ConcreteCharred`, BFS-checked for ground connectivity so zero disconnected floaters remain) and (b) the explosion piece; Voronoi-shatters the explosion piece into angular shards; and runs a 390-step 60 Hz rigid-body gravity/slab/heightfield/stacking simulation (baked into `SettledDebris` + streamed at 60fps via `*.fracture.bin` on `bldg_ruin_corner`, `bldg_ruin_core`, and `bldg_ruin_cascade`).
 
 ## v15 Highlights — C++20 Comms Exhibits, Wire Simulation & Physical Optics
 
@@ -99,7 +129,7 @@ All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Curr
 - **Godot 4**: Drop directly into `res://`. Native glTF 2.0 Y-up meter import with named flat `StandardMaterial3D` slots.
 - **Blender 4+**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Bake Material IDs directly from the distinct `M_*` flat PBR slots.
 
-## Flat PBR Material Slots (367)
+## Flat PBR Material Slots (452)
 
 | Material Name | Base Color (sRGB) | Roughness | Metalness | Category |
 | :--- | :---: | ---: | ---: | :--- |
@@ -470,3 +500,88 @@ All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Curr
 | `M_Comms_BeaconEmitterAmber` | `#ffcc4d` | 0.12 | 0.05 | comms |
 | `M_Comms_OpticGlass` | `#2b95cc` | 0.03 | 0.06 | comms |
 | `M_Comms_StatusLED` | `#22c55e` | 0.14 | 0.06 | comms |
+| `M_Bldg_ConcreteRaw` | `#a2a09a` | 0.88 | 0.02 | building |
+| `M_Bldg_ConcreteSlab` | `#8e8c86` | 0.90 | 0.03 | building |
+| `M_Bldg_ConcreteDark` | `#5a5c5e` | 0.92 | 0.04 | building |
+| `M_Bldg_ConcreteLight` | `#c7c4bc` | 0.84 | 0.02 | building |
+| `M_Bldg_ConcreteBroken` | `#706b63` | 0.96 | 0.02 | building |
+| `M_Bldg_ConcreteCharred` | `#262423` | 0.97 | 0.04 | building |
+| `M_Bldg_RebarDark` | `#3a3634` | 0.56 | 0.78 | building |
+| `M_Bldg_RebarRust` | `#6e3e26` | 0.78 | 0.52 | building |
+| `M_Bldg_BrickInfill` | `#9c553a` | 0.88 | 0.03 | building |
+| `M_Bldg_RubbleDust` | `#847d72` | 0.96 | 0.02 | building |
+| `M_Bldg_TerraSalmon` | `#ce6e52` | 0.72 | 0.05 | building |
+| `M_Bldg_TerraDeep` | `#b0573e` | 0.76 | 0.05 | building |
+| `M_Bldg_StuccoWhite` | `#e8ecef` | 0.78 | 0.02 | building |
+| `M_Bldg_AmberOchre` | `#d08d4b` | 0.76 | 0.04 | building |
+| `M_Bldg_SpandrelBrown` | `#825134` | 0.78 | 0.06 | building |
+| `M_Bldg_LimestoneCream` | `#ddd6c9` | 0.74 | 0.03 | building |
+| `M_Bldg_BronzeAnodized` | `#7a5740` | 0.36 | 0.72 | building |
+| `M_Bldg_BronzeDark` | `#493529` | 0.40 | 0.70 | building |
+| `M_Bldg_TerraFin` | `#b85848` | 0.62 | 0.12 | building |
+| `M_Bldg_TerraFinLit` | `#e67e5a` | 0.48 | 0.14 | building |
+| `M_Bldg_SlatePodium` | `#464b50` | 0.72 | 0.16 | building |
+| `M_Bldg_TimberWarm` | `#c98d67` | 0.66 | 0.06 | building |
+| `M_Bldg_TimberRib` | `#b0734f` | 0.70 | 0.06 | building |
+| `M_Bldg_WallCharcoal` | `#33363a` | 0.74 | 0.18 | building |
+| `M_Bldg_BlueCobalt` | `#3462b8` | 0.68 | 0.06 | building |
+| `M_Bldg_BlueCornflower` | `#5f90d9` | 0.70 | 0.05 | building |
+| `M_Bldg_BlueSky` | `#9bc8f2` | 0.70 | 0.04 | building |
+| `M_Bldg_BlueIce` | `#cbe2f5` | 0.72 | 0.04 | building |
+| `M_Bldg_BlindAlu` | `#a6aeb5` | 0.38 | 0.66 | building |
+| `M_Bldg_CharcoalBrick` | `#3b3e42` | 0.84 | 0.08 | building |
+| `M_Bldg_CharcoalBand` | `#2c2f33` | 0.80 | 0.12 | building |
+| `M_Bldg_CyanReveal` | `#14b8d4` | 0.34 | 0.28 | building |
+| `M_Bldg_MuralPurple` | `#7c5cc4` | 0.58 | 0.08 | building |
+| `M_Bldg_MuralTeal` | `#26c4b8` | 0.54 | 0.10 | building |
+| `M_Bldg_MuralCoral` | `#e86a78` | 0.56 | 0.08 | building |
+| `M_Bldg_EmeraldPanel` | `#2e6b4f` | 0.52 | 0.18 | building |
+| `M_Bldg_EmeraldDeep` | `#204d38` | 0.56 | 0.20 | building |
+| `M_Bldg_PenthouseStone` | `#5b5f63` | 0.78 | 0.08 | building |
+| `M_Bldg_CopperRose` | `#dc9775` | 0.30 | 0.68 | building |
+| `M_Bldg_CopperRib` | `#b87354` | 0.34 | 0.68 | building |
+| `M_Bldg_CopperShadow` | `#6e3e2b` | 0.38 | 0.76 | building |
+| `M_Bldg_SandstoneWarm` | `#c7bfa9` | 0.78 | 0.03 | building |
+| `M_Bldg_SandstoneShade` | `#a89f8a` | 0.82 | 0.03 | building |
+| `M_Bldg_PrecastWhite` | `#eaebe6` | 0.68 | 0.03 | building |
+| `M_Bldg_PrecastShade` | `#cdd0cb` | 0.72 | 0.04 | building |
+| `M_Bldg_PerfDark` | `#23272b` | 0.52 | 0.64 | building |
+| `M_Bldg_OrigamiWhite` | `#f2efea` | 0.60 | 0.04 | building |
+| `M_Bldg_WalnutLouver` | `#4f3524` | 0.58 | 0.14 | building |
+| `M_Bldg_Travertine` | `#b6a68e` | 0.72 | 0.05 | building |
+| `M_Bldg_FrameDark` | `#1e2226` | 0.36 | 0.72 | building |
+| `M_Bldg_FrameAlu` | `#9fa7ae` | 0.32 | 0.80 | building |
+| `M_Bldg_InteriorWall` | `#d4cec2` | 0.86 | 0.02 | building |
+| `M_Bldg_InteriorFloor` | `#5e5b55` | 0.76 | 0.08 | building |
+| `M_Bldg_InteriorDark` | `#272a2e` | 0.88 | 0.04 | building |
+| `M_Bldg_CurtainSheer` | `#e8e6df` | 0.82 | 0.02 | building |
+| `M_Bldg_RoofMembrane` | `#4a4e52` | 0.90 | 0.04 | building |
+| `M_Bldg_HVACGrey` | `#8c949c` | 0.44 | 0.64 | building |
+| `M_Bldg_LightWarm` | `#ffe4b5` | 0.18 | 0.04 | building |
+| `M_Bldg_LightUplight` | `#ffd996` | 0.18 | 0.04 | building |
+| `M_Bldg_LightCool` | `#ddf0ff` | 0.18 | 0.04 | building |
+| `M_Bldg_GlassCurtain` | `#486985` | 0.03 | 0.14 | building |
+| `M_Bldg_GlassLobby` | `#88adc4` | 0.03 | 0.08 | building |
+| `M_Bldg_GlassWarm` | `#7a8c96` | 0.03 | 0.10 | building |
+| `M_Bldg_GlassDark` | `#22303d` | 0.03 | 0.18 | building |
+| `M_Bldg_GlassBalustrade` | `#b8d6e6` | 0.02 | 0.06 | building |
+| `M_Bldg_GlassShard` | `#a8cfe0` | 0.02 | 0.16 | building |
+| `M_Bldg_CraneYellow` | `#e5a812` | 0.38 | 0.32 | building |
+| `M_Bldg_CraneRed` | `#c83c26` | 0.40 | 0.30 | building |
+| `M_Bldg_CraneBlue` | `#1c4fa1` | 0.38 | 0.34 | building |
+| `M_Bldg_ShoreOrange` | `#e85a1b` | 0.42 | 0.34 | building |
+| `M_Bldg_ScaffoldGalv` | `#b0b7bd` | 0.36 | 0.78 | building |
+| `M_Bldg_ToeboardRed` | `#b54534` | 0.76 | 0.06 | building |
+| `M_Bldg_FormworkWood` | `#c89b54` | 0.80 | 0.04 | building |
+| `M_Bldg_NetOrange` | `#f26419` | 0.78 | 0.04 | building |
+| `M_Bldg_TarpTan` | `#c2a882` | 0.86 | 0.02 | building |
+| `M_Bldg_SiteBlue` | `#266ea8` | 0.46 | 0.28 | building |
+| `M_Bldg_Asphalt` | `#2d3034` | 0.92 | 0.04 | building |
+| `M_Bldg_AsphaltScorch` | `#1c1b1a` | 0.97 | 0.03 | building |
+| `M_Bldg_RoadStripe` | `#e2dfd5` | 0.78 | 0.02 | building |
+| `M_Bldg_Sidewalk` | `#a9a8a2` | 0.88 | 0.02 | building |
+| `M_Bldg_Curb` | `#8b8a84` | 0.90 | 0.02 | building |
+| `M_Bldg_FoliageGreen` | `#3f6a36` | 0.78 | 0.02 | building |
+| `M_Bldg_FoliageAutumn` | `#5a7d3c` | 0.76 | 0.02 | building |
+| `M_Bldg_TrunkBark` | `#4f3d2f` | 0.90 | 0.02 | building |
+| `M_Bldg_BlastSphere` | `#ff4d1a` | 0.28 | 0.04 | building |

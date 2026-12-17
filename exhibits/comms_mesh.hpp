@@ -94,6 +94,91 @@ public:
         addFlatTri(mat, a, c, d);
     }
 
+    // Indexed 4-vertex flat quad (saves 33% vertex memory over split triangles; identical outward flat normal).
+    void addQuad4(const std::string& mat, const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d) {
+        const Mat4& M = stack_.back();
+        const Vec3 wa = M.transformPoint(a);
+        const Vec3 wb = M.transformPoint(b);
+        const Vec3 wc = M.transformPoint(c);
+        const Vec3 wd = M.transformPoint(d);
+        Vec3 cr = cross(wb - wa, wc - wa);
+        if (lengthSq(cr) < 1e-18) cr = cross(wc - wa, wd - wa);
+        if (lengthSq(cr) < 1e-18) return;
+        const Vec3 wn = normalize(cr);
+        auto& bk = bucket(mat);
+        const uint32_t i0 = bk.pushVertex(wa, wn);
+        const uint32_t i1 = bk.pushVertex(wb, wn);
+        const uint32_t i2 = bk.pushVertex(wc, wn);
+        const uint32_t i3 = bk.pushVertex(wd, wn);
+        bk.indices.push_back(i0); bk.indices.push_back(i1); bk.indices.push_back(i2);
+        bk.indices.push_back(i0); bk.indices.push_back(i2); bk.indices.push_back(i3);
+    }
+
+    // Indexed convex polygon fan (already in local space, CCW outward).
+    void addPolyFan(const std::string& mat, const std::vector<Vec3>& pts) {
+        if (pts.size() < 3) return;
+        const Mat4& M = stack_.back();
+        std::vector<Vec3> wp(pts.size());
+        for (size_t i = 0; i < pts.size(); ++i) wp[i] = M.transformPoint(pts[i]);
+        Vec3 cr{0, 0, 0};
+        for (size_t i = 1; i + 1 < wp.size(); ++i) cr += cross(wp[i] - wp[0], wp[i + 1] - wp[0]);
+        if (lengthSq(cr) < 1e-16) return;
+        const Vec3 wn = normalize(cr);
+        auto& bk = bucket(mat);
+        const uint32_t base = static_cast<uint32_t>(bk.positions.size() / 3);
+        for (const auto& p : wp) bk.pushVertex(p, wn);
+        for (size_t i = 1; i + 1 < wp.size(); ++i) {
+            bk.indices.push_back(base);
+            bk.indices.push_back(base + static_cast<uint32_t>(i));
+            bk.indices.push_back(base + static_cast<uint32_t>(i + 1));
+        }
+    }
+
+    // Compact 24-vertex indexed axis-aligned box centered at (cx, cy, cz).
+    void addBoxI(const std::string& mat, double w, double h, double d, double cx = 0, double cy = 0, double cz = 0) {
+        const double x0 = cx - w * 0.5, x1 = cx + w * 0.5;
+        const double y0 = cy - h * 0.5, y1 = cy + h * 0.5;
+        const double z0 = cz - d * 0.5, z1 = cz + d * 0.5;
+        addQuad4(mat, {x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1});
+        addQuad4(mat, {x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0});
+        addQuad4(mat, {x1, y0, z1}, {x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1});
+        addQuad4(mat, {x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0});
+        addQuad4(mat, {x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0});
+        addQuad4(mat, {x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1});
+    }
+
+    // General 8-corner indexed hexahedron: b0..b3 bottom CCW viewed from +Y? Use (x0,z0),(x1,z0),(x1,z1),(x0,z1).
+    void addHexI(const std::string& mat,
+                 const Vec3& b0, const Vec3& b1, const Vec3& b2, const Vec3& b3,
+                 const Vec3& t0, const Vec3& t1, const Vec3& t2, const Vec3& t3) {
+        addQuad4(mat, b0, b1, b2, b3); // bottom (-Y)
+        addQuad4(mat, t0, t3, t2, t1); // top (+Y)
+        addQuad4(mat, b3, b2, t2, t3); // front (+Z)
+        addQuad4(mat, b1, b0, t0, t1); // back (-Z)
+        addQuad4(mat, b2, b1, t1, t2); // right (+X)
+        addQuad4(mat, b0, b3, t3, t0); // left (-X)
+    }
+
+    // Compact 4-sided square tube (ideal for rebar, scaffolding bars, crane lattice diagonals).
+    void addBar4(const std::string& mat, const Vec3& a, const Vec3& b, double r, bool cap = false) {
+        const Vec3 d = b - a;
+        if (lengthSq(d) < 1e-12) return;
+        Vec3 ex, ey, ez;
+        basisFromY(d, ex, ey, ez);
+        const Vec3 a0 = a + (-ex - ez) * r, a1 = a + (ex - ez) * r;
+        const Vec3 a2 = a + (ex + ez) * r,  a3 = a + (-ex + ez) * r;
+        const Vec3 b0 = b + (-ex - ez) * r, b1 = b + (ex - ez) * r;
+        const Vec3 b2 = b + (ex + ez) * r,  b3 = b + (-ex + ez) * r;
+        addQuad4(mat, a3, a2, b2, b3);
+        addQuad4(mat, a1, a0, b0, b1);
+        addQuad4(mat, a2, a1, b1, b2);
+        addQuad4(mat, a0, a3, b3, b0);
+        if (cap) {
+            addQuad4(mat, a0, a1, a2, a3);
+            addQuad4(mat, b0, b3, b2, b1);
+        }
+    }
+
     void addSmoothTri(
         const std::string& mat,
         const Vec3& a, const Vec3& b, const Vec3& c,
@@ -565,6 +650,7 @@ struct ExhibitNode {
     Vec3 translation{0, 0, 0};
     MeshBuilder mesh;
     std::vector<ExhibitNode> children;
+    std::array<double, 4> rotation{0, 0, 0, 1}; // optional XYZW unit quaternion
 };
 
 } // namespace frontier::comms

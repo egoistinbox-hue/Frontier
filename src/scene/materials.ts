@@ -997,6 +997,21 @@ export const MATERIAL_SPECS = {
   tank_exhaust_rust: { name: 'M_Tank_ExhaustRust', color: '#593d2b', roughness: 0.86, metalness: 0.48, idColor: '#7c2d12', category: 'tank' },
   tank_mark_white: { name: 'M_Tank_MarkingWhite', color: '#e6e2d6', roughness: 0.74, metalness: 0.04, idColor: '#f8fafc', category: 'tank' },
   tank_mark_red: { name: 'M_Tank_MarkingRed', color: '#9e2a24', roughness: 0.70, metalness: 0.06, idColor: '#dc2626', category: 'tank' },
+  // v13 Next-Gen Concept / Expo Prototype Tank Finishes (Pure Flat PBR, 0 Textures)
+  tank_ghost_grey: { name: 'M_Tank_GhostGrey', color: '#8d959e', roughness: 0.56, metalness: 0.24, idColor: '#94a3b8', category: 'tank' },
+  tank_ghost_dark: { name: 'M_Tank_GhostDark', color: '#4c535c', roughness: 0.62, metalness: 0.28, idColor: '#475569', category: 'tank' },
+  tank_obsidian: { name: 'M_Tank_ObsidianCarbon', color: '#181b20', roughness: 0.52, metalness: 0.34, idColor: '#020617', category: 'tank' },
+  tank_graphite_taupe: { name: 'M_Tank_GraphiteTaupe', color: '#696861', roughness: 0.58, metalness: 0.24, idColor: '#78716c', category: 'tank' },
+  tank_graphite_dark: { name: 'M_Tank_GraphiteDark', color: '#383935', roughness: 0.64, metalness: 0.30, idColor: '#44403c', category: 'tank' },
+  tank_expo_lime: { name: 'M_Tank_ExpoLime', color: '#b7ca32', roughness: 0.48, metalness: 0.14, idColor: '#a3e635', category: 'tank' },
+  tank_nato_olive: { name: 'M_Tank_NatoOlive', color: '#4f5a43', roughness: 0.62, metalness: 0.18, idColor: '#4d7c0f', category: 'tank' },
+  tank_nato_dark: { name: 'M_Tank_NatoDark', color: '#31382a', roughness: 0.68, metalness: 0.22, idColor: '#365314', category: 'tank' },
+  tank_titanium: { name: 'M_Tank_StealthTitanium', color: '#9ca5af', roughness: 0.46, metalness: 0.42, idColor: '#cbd5e1', category: 'tank' },
+  tank_titanium_dark: { name: 'M_Tank_StealthTitaniumDark', color: '#58606a', roughness: 0.52, metalness: 0.38, idColor: '#64748b', category: 'tank' },
+  tank_aesa_array: { name: 'M_Tank_AESARadar', color: '#42403a', roughness: 0.44, metalness: 0.48, idColor: '#a16207', category: 'tank' },
+  tank_led_white: { name: 'M_Tank_DRLWhite', color: '#ffffff', emissive: '#e0f2fe', emissiveIntensity: 1.55, roughness: 0.10, metalness: 0.05, idColor: '#ffffff', category: 'tank' },
+  tank_led_mint: { name: 'M_Tank_StatusMint', color: '#34d399', emissive: '#10b981', emissiveIntensity: 1.25, roughness: 0.14, metalness: 0.05, idColor: '#34d399', category: 'tank' },
+  tank_led_amber: { name: 'M_Tank_MarkerAmber', color: '#f59e0b', emissive: '#d97706', emissiveIntensity: 1.15, roughness: 0.14, metalness: 0.08, idColor: '#fbbf24', category: 'tank' },
 
   // --- v4 Jungle Biome ---
   jungle_mud: { name: 'M_Jungle_MudBank', color: '#4f4331', roughness: 0.86, metalness: 0.02, idColor: '#78350f', category: 'foliage' },

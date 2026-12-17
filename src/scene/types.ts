@@ -52,8 +52,8 @@ export type TankClass =
   | 'm1x-vanguard'
   | 't94-volkov'
   | 'tiger-ironclad'
-  | 'sherman-bastion'
-  | 't34-krasny';
+  | 'arc-valkyrie'
+  | 'k3-spectre';
 
 export type TankVariant = 'standard' | 'desert' | 'olive' | 'arctic' | 'urban';
 export type TankDriveMode = 'bumps' | 'forward' | 'reverse' | 'pivot' | 'stop';

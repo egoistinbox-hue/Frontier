@@ -178,17 +178,17 @@ const AIRCRAFT_CLASSES: Array<{ id: AircraftClass; label: string }> = [
 const TANK_CLASSES: Array<{ id: TankClass; label: string }> = [
   { id: 'm1x-vanguard', label: 'M1X Vanguard' },
   { id: 't94-volkov', label: 'T-94 Volkov' },
-  { id: 'tiger-ironclad', label: 'Pz.VI Ironclad' },
-  { id: 'sherman-bastion', label: 'M4X Bastion' },
-  { id: 't34-krasny', label: 'T-34M Krasny' },
+  { id: 'tiger-ironclad', label: 'Ironclad KF-EVO' },
+  { id: 'arc-valkyrie', label: 'ARC-3 Valkyrie' },
+  { id: 'k3-spectre', label: 'K3X Spectre' },
 ];
 
 const TANK_VARIANTS: Array<{ id: TankVariant; label: string }> = [
-  { id: 'standard', label: 'Factory' },
+  { id: 'standard', label: 'Expo Concept' },
   { id: 'desert', label: 'Desert' },
   { id: 'olive', label: 'Olive' },
   { id: 'arctic', label: 'Arctic' },
-  { id: 'urban', label: 'Urban' },
+  { id: 'urban', label: 'Stealth Dark' },
 ];
 
 const TANK_DRIVE_MODES: Array<{ id: TankDriveMode; label: string }> = [

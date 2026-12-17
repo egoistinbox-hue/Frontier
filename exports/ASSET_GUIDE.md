@@ -2,7 +2,7 @@
 
 All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Military), and procedural modular trains (Locomotive, Subway EMU, Passenger Coach, Boxcar, Tank Car, Flatcar, Hopper, Caboose) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
 
-## Exported Files (53 GLBs · 171.38 MB)
+## Exported Files (53 GLBs · 172.01 MB)
 
 | File | Size | Triangles | Flat Materials |
 | :--- | ---: | ---: | ---: |
@@ -36,11 +36,11 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 | `aircraft_turboprop_desert.glb` | 3.20 MB | 125,148 | 34 |
 | `aircraft_military_cargo_arctic.glb` | 3.99 MB | 167,198 | 29 |
 | `aircraft_c17_dropship_city.glb` | 4.00 MB | 153,614 | 35 |
-| `tank_m1x_vanguard_standard.glb` | 1.03 MB | 26,956 | 14 |
-| `tank_t94_volkov_standard.glb` | 1.13 MB | 28,824 | 14 |
-| `tank_tiger_ironclad_standard.glb` | 1.16 MB | 31,644 | 11 |
-| `tank_sherman_bastion_standard.glb` | 0.97 MB | 25,276 | 12 |
-| `tank_t34_krasny_standard.glb` | 0.81 MB | 20,768 | 12 |
+| `tank_m1x_vanguard_standard.glb` | 1.09 MB | 27,976 | 14 |
+| `tank_t94_volkov_standard.glb` | 1.23 MB | 31,376 | 17 |
+| `tank_tiger_ironclad_standard.glb` | 1.24 MB | 32,902 | 15 |
+| `tank_arc_valkyrie_standard.glb` | 1.10 MB | 28,408 | 15 |
+| `tank_k3_spectre_standard.glb` | 1.06 MB | 26,588 | 15 |
 | `train_city_scene.glb` | 7.12 MB | 192,056 | 60 |
 | `train_desert_scene.glb` | 5.46 MB | 226,761 | 41 |
 | `train_forest_scene.glb` | 6.10 MB | 236,299 | 49 |
@@ -79,7 +79,7 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 - **Godot 4**: Drop directly into `res://`. Native glTF 2.0 Y-up meter import with named flat `StandardMaterial3D` slots.
 - **Blender 4+**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Bake Material IDs directly from the distinct `M_*` flat PBR slots.
 
-## Flat PBR Material Slots (300)
+## Flat PBR Material Slots (314)
 
 | Material Name | Base Color (sRGB) | Roughness | Metalness | Category |
 | :--- | :---: | ---: | ---: | :--- |
@@ -277,6 +277,20 @@ All scenes, hero vessels, crashed aircraft (WW1, WW2, Commercial, Current Milita
 | `M_Tank_ExhaustRust` | `#593d2b` | 0.86 | 0.48 | tank |
 | `M_Tank_MarkingWhite` | `#e6e2d6` | 0.74 | 0.04 | tank |
 | `M_Tank_MarkingRed` | `#9e2a24` | 0.70 | 0.06 | tank |
+| `M_Tank_GhostGrey` | `#8d959e` | 0.56 | 0.24 | tank |
+| `M_Tank_GhostDark` | `#4c535c` | 0.62 | 0.28 | tank |
+| `M_Tank_ObsidianCarbon` | `#181b20` | 0.52 | 0.34 | tank |
+| `M_Tank_GraphiteTaupe` | `#696861` | 0.58 | 0.24 | tank |
+| `M_Tank_GraphiteDark` | `#383935` | 0.64 | 0.30 | tank |
+| `M_Tank_ExpoLime` | `#b7ca32` | 0.48 | 0.14 | tank |
+| `M_Tank_NatoOlive` | `#4f5a43` | 0.62 | 0.18 | tank |
+| `M_Tank_NatoDark` | `#31382a` | 0.68 | 0.22 | tank |
+| `M_Tank_StealthTitanium` | `#9ca5af` | 0.46 | 0.42 | tank |
+| `M_Tank_StealthTitaniumDark` | `#58606a` | 0.52 | 0.38 | tank |
+| `M_Tank_AESARadar` | `#42403a` | 0.44 | 0.48 | tank |
+| `M_Tank_DRLWhite` | `#ffffff` | 0.10 | 0.05 | tank |
+| `M_Tank_StatusMint` | `#34d399` | 0.14 | 0.05 | tank |
+| `M_Tank_MarkerAmber` | `#f59e0b` | 0.14 | 0.08 | tank |
 | `M_Jungle_MudBank` | `#4f4331` | 0.86 | 0.02 | foliage |
 | `M_Jungle_MossGround` | `#3f592c` | 0.94 | 0.00 | foliage |
 | `M_Jungle_CanopyDark` | `#25421f` | 0.84 | 0.00 | foliage |

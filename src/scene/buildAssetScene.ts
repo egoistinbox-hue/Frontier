@@ -132,9 +132,10 @@ export function buildAssetTurntableScene(
     exportName = `tank_${cls.replace(/-/g, '_')}_${tv}`;
     plinthR = 14;
     cameras = [
-      { id: 'three-quarter', label: '3/4 Hero', position: [8.9, 3.25, 9.8], target: [0, 1.15, 1.05], fov: 42 },
+      { id: 'three-quarter', label: '3/4 Hero', position: [8.6, 3.05, 9.5], target: [0, 1.18, 1.05], fov: 41 },
+      { id: 'turret-macro', label: 'Turret Close-Up', position: [4.4, 2.45, 4.6], target: [0, 1.82, 0.45], fov: 36 },
       { id: 'tracks-macro', label: 'Treads & Wheels', position: [5.4, 0.92, 1.4], target: [1.1, 0.62, 0.0], fov: 36 },
-      { id: 'rear-quarter', label: 'Rear 3/4', position: [-7.2, 2.85, -7.8], target: [0, 1.15, -0.2], fov: 40 },
+      { id: 'rear-quarter', label: 'Rear 3/4', position: [-7.4, 2.85, -7.8], target: [0, 1.20, -0.25], fov: 40 },
       { id: 'top', label: 'Overhead', position: [0.0, 13.5, 3.6], target: [0, 1.0, 0.6], fov: 42 },
     ];
   } else if (kind === 'train') {

@@ -237,7 +237,7 @@ async function main(): Promise<void> {
 
   if (dumpTanks) {
     fs.mkdirSync('/tmp/frontier_preview', { recursive: true });
-    const tankKeys = ['m1x-vanguard', 't94-volkov', 'tiger-ironclad', 'sherman-bastion', 't34-krasny'] as const;
+    const tankKeys = ['m1x-vanguard', 't94-volkov', 'tiger-ironclad', 'arc-valkyrie', 'k3-spectre'] as const;
     const tkCam: Record<string, { cameras: BuiltScene['cameras']; mood: BuiltScene['moods'][0] }> = {};
     for (const tk of tankKeys) {
       for (const [suffix, skirts, mode, steps] of [
@@ -381,7 +381,7 @@ async function main(): Promise<void> {
       ['aircraft_turboprop_desert.glb', buildTurboprop(mats, 'desert', damage)],
       ['aircraft_military_cargo_arctic.glb', buildMilitaryCargo(mats, 'arctic', damage)],
       ['aircraft_c17_dropship_city.glb', c17.group, c17.animations],
-      ...(['m1x-vanguard', 't94-volkov', 'tiger-ironclad', 'sherman-bastion', 't34-krasny'] as const).map((tk) => {
+      ...(['m1x-vanguard', 't94-volkov', 'tiger-ironclad', 'arc-valkyrie', 'k3-spectre'] as const).map((tk) => {
         const b = buildTank(tk, 'standard', mats, { driveMode: 'stop', skirtsVisible: true, turretSweep: false });
         return [`tank_${tk.replace(/-/g, '_')}_standard.glb`, b.root, b.animations] as [string, THREE.Object3D, THREE.AnimationClip[]];
       }),

@@ -13,6 +13,7 @@ import {
 import { createBreakableDeckGap, generateShipDamage } from './damage';
 import { MeshBatcher, v3 } from './geom';
 import type { MaterialLibrary } from './materials';
+import { clamp } from './rng';
 import { DEFAULT_DAMAGE, type AircraftVariant, type DamageConfig } from './types';
 
 /**
@@ -45,8 +46,8 @@ export function buildBiplane(mats: MaterialLibrary, variant: AircraftVariant, da
 
   const zones = generateShipDamage('ww1-biplane', damage, undefined, 2, [0.16, 0.58], [0.30, 0.82], 0.78);
   addLoftedFuselage(b, stations, zones, pal, {
-    nu: 56,
-    nv: 24,
+    nu: 72,
+    nv: 34,
     uMin: 0.0,
     uMax: 0.86,
     thickness: 0.036,
@@ -111,8 +112,9 @@ export function buildBiplane(mats: MaterialLibrary, variant: AircraftVariant, da
   // Open cockpit with plump padded brown leather horseshoe coaming, small windscreen, & control stick!
   b.pushTransform([0, 1.24, 0.56]);
   b.addCylinder('interior_void', 0.34, 0.30, 0.22, 14);
-  b.pushTransform([0, 0.10, 0], [Math.PI * 0.5, 0, 0]);
-  b.addTorus('air_leather', 0.34, 0.055, 18, 8);
+  // Leather cockpit coaming sits flat in local XZ plane (addTorus axis is already +Y!)
+  b.pushTransform([0, 0.10, 0], [0, 0, 0]);
+  b.addTorus('air_leather', 0.34, 0.052, 22, 8);
   b.popMatrix();
   b.addBox('air_leather', 0.36, 0.32, 0.08, 0, 0.06, -0.22); // pilot backrest
   b.pushTransform([0, 0.24, 0.30], [-0.48, 0, 0]); // angled Triplex windscreen
@@ -268,8 +270,8 @@ export function buildWW1Bomber(mats: MaterialLibrary, variant: AircraftVariant, 
 
   const zones = generateShipDamage('ww1-bomber', damage, undefined, 2, [0.22, 0.72], [0.34, 0.84], 0.75);
   addLoftedFuselage(b, stations, zones, pal, {
-    nu: 64,
-    nv: 24,
+    nu: 84,
+    nv: 36,
     thickness: 0.055,
     stripeV: null,
     bellyV: 0.32,
@@ -291,9 +293,10 @@ export function buildWW1Bomber(mats: MaterialLibrary, variant: AircraftVariant, 
   // Open nose gunner cockpit + dorsal gunner pulpit with brass Scarff rings & Lewis drum-mag machine guns!
   for (const [gz, gy] of [[4.75, 2.38], [1.95, 2.42], [-0.45, 2.34]] as const) {
     b.pushTransform([0, gy, gz]);
-    b.addCylinder('interior_void', 0.48, 0.44, 0.24, 14);
-    b.pushTransform([0, 0.12, 0], [Math.PI * 0.5, 0, 0]);
-    b.addTorus(gz === 1.95 ? 'air_leather' : 'air_copper', 0.48, 0.048, 18, 6);
+    b.addCylinder('interior_void', 0.48, 0.44, 0.24, 16);
+    // Scarff gun rings & pilot coaming sit flat & flush in local XZ plane (addTorus axis is already +Y!)
+    b.pushTransform([0, 0.10, 0], [0, 0, 0]);
+    b.addTorus(gz === 1.95 ? 'air_leather' : 'air_copper', 0.48, 0.048, 22, 8);
     b.popMatrix();
     if (gz !== 1.95) {
       b.pushTransform([0.12, 0.28, gz > 0 ? 0.32 : -0.32], [Math.PI * 0.5, gz > 0 ? 0.2 : Math.PI - 0.2, 0]);
@@ -356,9 +359,9 @@ export function buildWW1Bomber(mats: MaterialLibrary, variant: AircraftVariant, 
     for (let r = -0.32; r <= 0.32; r += 0.10) {
       b.addBox('air_gunmetal', 0.68, 0.025, 0.16, ex, 2.18 + r, 3.85);
     }
-    // Exposed inline 6-cyl overhead valve-cover hump & sweeping tall exhaust chimney stack!
-    b.addBox('air_gunmetal', 0.32, 0.26, 1.85, ex, 2.84, 2.55);
-    b.addTube('air_exhaust_hot', [v3(ex, 2.92, 3.25), v3(ex + side * 0.32, 3.12, 1.95), v3(ex + side * 0.36, 3.78, 0.95)], 0.078, 7, true, true);
+    // Exposed inline 6-cyl overhead valve-cover hump & sweeping aft exhaust manifold staying strictly BELOW the upper wing!
+    b.addBox('air_gunmetal', 0.30, 0.22, 1.85, ex, 2.82, 2.55);
+    b.addTube('air_exhaust_hot', [v3(ex, 2.90, 3.25), v3(ex + side * 0.34, 3.04, 1.95), v3(ex + side * 0.42, 3.12, 0.55)], 0.072, 10, true, true);
     // Strut cradle holding nacelle cleanly between lower & upper wings!
     for (const dx of [-0.36, 0.36]) {
       for (const dz of [-0.65, 0.65]) {
@@ -389,14 +392,25 @@ export function buildWW1Bomber(mats: MaterialLibrary, variant: AircraftVariant, 
       b.popMatrix();
     }
 
-    // Outer double-bay spruce struts & crossed wire rigging
+    // Outer double-bay spruce struts & crossed wire rigging anchored to exact drooped wing elevations!
+    const gDroop = side === -1 ? -0.45 : -0.18;
+    const gWingY = (xAbs: number, upper: boolean) => {
+      const f = clamp((xAbs - (upper ? 0 : 0.78)) / (upper ? 11.6 : 10.6), 0, 1);
+      return (upper ? 3.56 : 1.06) + (upper ? 0.05 : 0.22) * f + gDroop * f * f;
+    };
+    const gWingZ = (xAbs: number, upper: boolean) => {
+      const f = clamp((xAbs - (upper ? 0 : 0.78)) / (upper ? 11.6 : 10.6), 0, 1);
+      return (upper ? 2.05 : 1.85) - 0.35 * f;
+    };
     for (const sx of [5.85, 8.65]) {
       if (side === -1 && sx > 7.5) continue;
       const lx = side * sx;
+      const yLo = gWingY(sx, false), yHi = gWingY(sx, true);
+      const zLo = gWingZ(sx, false), zHi = gWingZ(sx, true);
       for (const dz of [0.35, -0.45]) {
-        b.addTube('air_mahogany', [v3(lx, 1.18, 1.75 + dz), v3(lx, 3.55, 1.95 + dz)], 0.042, 5);
+        b.addTube('air_mahogany', [v3(lx, yLo, zLo + dz), v3(lx, yHi, zHi + dz)], 0.042, 6);
       }
-      addDanglingCable(b, v3(lx, 3.52, 2.05), v3(side * (sx - 2.6), 1.22, 1.85), 0.14, 0.012);
+      addDanglingCable(b, v3(lx, yHi - 0.04, zHi), v3(side * (sx - 2.6), gWingY(sx - 2.6, false) + 0.04, gWingZ(sx - 2.6, false)), 0.06, 0.011);
     }
 
     // Box-kite biplane tailplane & twin vertical fins (FIXED OUTWARD WINDING!)
@@ -415,7 +429,8 @@ export function buildWW1Bomber(mats: MaterialLibrary, variant: AircraftVariant, 
         ribMat: pal.wood,
         roundedTip: true,
         detailLines: false,
-        airfoilSegs: 12,
+        controlStyle: 'elevator',
+        airfoilSegs: 14,
       });
     }
     addTailFin(b, v3(side * 1.72, 1.48, -5.58), 2.08, 1.42, 1.12, -0.18, pal.linen, pal.wood, {

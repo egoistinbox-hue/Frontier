@@ -453,7 +453,7 @@ export function addLoftedFuselage(
       (i, j) => {
         const u = uVals[i];
         const v = j / nv;
-        if (cockpitHole && inCockpitHole(u, v) < 0.15) return thickness * 1.9;
+        if (cockpitHole && inCockpitHole(u, v) < 0.15) return thickness * 0.45;
         return thickness;
       },
       (i, j) => maskAt((uVals[i] + uVals[i + 1]) * 0.5, (j + 0.5) / nv) >= 0,
@@ -807,6 +807,8 @@ export function addSculptedCockpit(
     eyebrows?: boolean;
     /** Fractional corner fillet radius for each pane's inner glass aperture (default 0.22). */
     cornerFrac?: number;
+    /** Optional forward u clamp (e.g. radomeSeamU) so apron/shroud never protrude past an open/painted radome seam. */
+    maxU?: number;
   } = {}
 ): void {
   const {
@@ -818,12 +820,22 @@ export function addSculptedCockpit(
     floorY = ev.sampleStation(panes[0].bl[0]).cy - ev.sampleStation(panes[0].bl[0]).ryBot * 0.25,
     eyebrows = false,
     cornerFrac = 0.22,
+    maxU = 0.996,
   } = opts;
 
   const toV3 = (u: number, v: number, side: 1 | -1, push: number): THREE.Vector3 => {
     const p = ev.evalPt(u, v, side);
     const n = ev.evalNormal(u, v, side);
     return v3(p.x + n.x * push, p.y + n.y * push, p.z + n.z * push);
+  };
+  const toV3N = (u: number, v: number, side: 1 | -1, push: number): { p: THREE.Vector3; n: THREE.Vector3 } => {
+    const p = ev.evalPt(u, v, side);
+    const n = ev.evalNormal(u, v, side).clone();
+    if (v >= 0.999) {
+      n.x = 0;
+      if (n.lengthSq() > 1e-8) n.normalize();
+    }
+    return { p: v3(p.x + n.x * push, p.y + n.y * push, p.z + n.z * push), n };
   };
 
   const addTriOut = (mat: MaterialKey, a: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, refN: THREE.Vector3) => {
@@ -836,18 +848,111 @@ export function addSculptedCockpit(
     if (triN.dot(refN) >= 0) b.addFlatQuad(mat, a, c, d, e);
     else b.addFlatQuad(mat, a, e, d, c);
   };
+  const addSmoothTriOut = (
+    mat: MaterialKey,
+    a: { p: THREE.Vector3; n: THREE.Vector3 },
+    c: { p: THREE.Vector3; n: THREE.Vector3 },
+    d: { p: THREE.Vector3; n: THREE.Vector3 },
+    refN: THREE.Vector3
+  ) => {
+    const triN = new THREE.Vector3().subVectors(c.p, a.p).cross(new THREE.Vector3().subVectors(d.p, a.p));
+    if (triN.dot(refN) >= 0) b.addSmoothTri(mat, a.p, c.p, d.p, a.n, c.n, d.n);
+    else b.addSmoothTri(mat, a.p, d.p, c.p, a.n, d.n, c.n);
+  };
+  const addSmoothQuadOut = (
+    mat: MaterialKey,
+    a: { p: THREE.Vector3; n: THREE.Vector3 },
+    c: { p: THREE.Vector3; n: THREE.Vector3 },
+    d: { p: THREE.Vector3; n: THREE.Vector3 },
+    e: { p: THREE.Vector3; n: THREE.Vector3 },
+    refN: THREE.Vector3
+  ) => {
+    const triN = new THREE.Vector3().subVectors(c.p, a.p).cross(new THREE.Vector3().subVectors(d.p, a.p));
+    if (triN.dot(refN) >= 0) b.addSmoothQuad(mat, a.p, c.p, d.p, e.p, a.n, c.n, d.n, e.n);
+    else b.addSmoothQuad(mat, a.p, e.p, d.p, c.p, a.n, e.n, d.n, c.n);
+  };
+
+  // Solid smooth-shaded contoured center spine pillar bridging port & starboard pn[0] across v = 1.0 (ZERO open nose slot!)
+  const pn0 = panes[0];
+  if (pn0) {
+    const uFwd = clamp(Math.max(pn0.bl[0], pn0.tl[0]) + 0.032, 0.02, maxU);
+    const uAft = clamp(Math.min(pn0.bl[0], pn0.tl[0]) - 0.052, 0.02, maxU);
+    const uMinP = Math.min(pn0.bl[0], pn0.tl[0]);
+    const uMaxP = Math.max(pn0.bl[0], pn0.tl[0]);
+    const nRows = 10;
+    const rowsL: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [];
+    const rowsC: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [];
+    const rowsR: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [];
+    const spinePts: THREE.Vector3[] = [];
+    for (let r = 0; r <= nRows; r++) {
+      const t = r / nRows;
+      const u = lerp(uAft, uFwd, t);
+      const tIn = clamp((u - uMinP) / Math.max(1e-4, uMaxP - uMinP), 0, 1);
+      // Smooth taper at outer fore/aft skirt ends so the center spine blends seamlessly into the fuselage barrel
+      const endFade = u < uMinP ? 1 - (uMinP - u) / Math.max(1e-4, uMinP - uAft) : u > uMaxP ? 1 - (u - uMaxP) / Math.max(1e-4, uFwd - uMaxP) : 1;
+      const push = lerp(0.011, 0.028, clamp(endFade, 0, 1));
+      const vEdge = clamp(lerp(pn0.tl[1], pn0.bl[1], tIn) - 0.014, 0.80, 0.995);
+      rowsL.push(toV3N(u, vEdge, 1, push));
+      const cPt = toV3N(u, 1.0, 1, push + 0.002 * endFade);
+      rowsC.push(cPt);
+      rowsR.push(toV3N(u, vEdge, -1, push));
+      if (u >= uMinP - 0.004 && u <= uMaxP + 0.004) {
+        spinePts.push(cPt.p.clone());
+      }
+    }
+    for (let r = 0; r < nRows; r++) {
+      const refL = rowsL[r].n.clone().add(rowsC[r].n).normalize();
+      const refR = rowsR[r].n.clone().add(rowsC[r].n).normalize();
+      addSmoothQuadOut(frameMat, rowsL[r], rowsL[r + 1], rowsC[r + 1], rowsC[r], refL);
+      addSmoothQuadOut(frameMat, rowsC[r], rowsC[r + 1], rowsR[r + 1], rowsR[r], refR);
+    }
+    if (spinePts.length >= 2) {
+      b.addTube(frameMat, spinePts, Math.max(0.024, collarWidth * 0.34), 8, true, true);
+    }
+  }
+
+  // Opaque curved dark interior backing shroud sealing the entire windshield cutout (blocks seats/ribs/daylight!)
+  let shU0 = 1, shU1 = 0, shV0 = 1;
+  for (const pn of panes) {
+    for (const [cu, cv] of [pn.bl, pn.br, pn.tr, pn.tl]) {
+      if (cu < shU0) shU0 = cu;
+      if (cu > shU1) shU1 = cu;
+      if (cv < shV0) shV0 = cv;
+    }
+  }
+  const shroudDepth = -(Math.min(depth, 0.13) + 0.065);
+  for (const side of [-1, 1] as const) {
+    const su = 5, sv = 5;
+    const g: THREE.Vector3[][] = [];
+    for (let i = 0; i <= su; i++) {
+      const row: THREE.Vector3[] = [];
+      const u = lerp(clamp(shU0 - 0.018, 0.02, maxU), clamp(shU1 + 0.008, 0.02, Math.min(maxU - 0.004, 0.99)), i / su);
+      for (let j = 0; j <= sv; j++) {
+        const v = lerp(clamp(shV0 - 0.022, 0.02, 0.99), 1.0, j / sv);
+        row.push(toV3(u, v, side, shroudDepth));
+      }
+      g.push(row);
+    }
+    for (let i = 0; i < su; i++) {
+      for (let j = 0; j < sv; j++) {
+        const ref = ev.evalNormal((shU0 + shU1) * 0.5, (shV0 + 1) * 0.5, side);
+        addQuadOut('interior_void', g[i][j], g[i + 1][j], g[i + 1][j + 1], g[i][j + 1], ref);
+      }
+    }
+  }
 
   for (const side of [-1, 1] as const) {
-    let prevSillEnd: THREE.Vector3 | null = null;
-    let prevBrowEnd: THREE.Vector3 | null = null;
+    let prevSillEnd: { p: THREE.Vector3; n: THREE.Vector3 } | null = null;
+    let prevBrowEnd: { p: THREE.Vector3; n: THREE.Vector3 } | null = null;
 
     for (let pi = 0; pi < panes.length; pi++) {
       const pn = panes[pi];
-      const o0 = toV3(pn.bl[0], pn.bl[1], side, 0.032);
-      const o1 = toV3(pn.br[0], pn.br[1], side, 0.032);
-      const o2 = toV3(pn.tr[0], pn.tr[1], side, 0.032);
-      const o3 = toV3(pn.tl[0], pn.tl[1], side, 0.032);
-      const outerCorners: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3] = [o0, o1, o2, o3];
+      const o0n = toV3N(pn.bl[0], pn.bl[1], side, 0.026);
+      const o1n = toV3N(pn.br[0], pn.br[1], side, 0.026);
+      const o2n = toV3N(pn.tr[0], pn.tr[1], side, 0.026);
+      const o3n = toV3N(pn.tl[0], pn.tl[1], side, 0.026);
+      const o0 = o0n.p, o1 = o1n.p, o2 = o2n.p, o3 = o3n.p;
+      const outerNodes: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [o0n, o1n, o2n, o3n];
 
       const center = o0.clone().add(o1).add(o2).add(o3).multiplyScalar(0.25);
       // Slim machined structural pillar inset so panes stay wide, bold & crisp
@@ -870,23 +975,25 @@ export function addSculptedCockpit(
       const roundedCorners = roundQuadCorners3D([f0, f1, f2, f3], cornerFrac, arcSegs);
       const rLoop: THREE.Vector3[] = [];
       for (const arc of roundedCorners) rLoop.push(...arc);
-      const effDepth = Math.min(depth, 0.13);
+      const effDepth = Math.min(depth, 0.12);
       const gLoop = rLoop.map((pt) => pt.clone().addScaledVector(avgN, -effDepth));
       const gCenter = center.clone().addScaledVector(avgN, -effDepth);
 
-      // Machined painted surround gussets fanning seamlessly from sharp shared outer pillar nodes to smooth rounded glass corners!
+      // Smooth-shaded machined painted surround gussets fanning seamlessly from outer pillar nodes to rounded glass corners!
       for (let k = 0; k < 4; k++) {
         const kn = (k + 1) % 4;
-        const ok = outerCorners[k];
-        const okn = outerCorners[kn];
+        const ok = outerNodes[k];
+        const okn = outerNodes[kn];
         const arc = roundedCorners[k];
         const nextArc = roundedCorners[kn];
+        const nArcA = ok.n.clone().lerp(avgN, 0.55).normalize();
+        const nArcB = okn.n.clone().lerp(avgN, 0.55).normalize();
         for (let s = 0; s < arcSegs; s++) {
-          addTriOut(frameMat, ok, arc[s], arc[s + 1], avgN);
+          addSmoothTriOut(frameMat, ok, { p: arc[s], n: nArcA }, { p: arc[s + 1], n: nArcA }, avgN);
         }
-        addQuadOut(frameMat, ok, okn, nextArc[0], arc[arcSegs], avgN);
+        addSmoothQuadOut(frameMat, ok, okn, { p: nextArc[0], n: nArcB }, { p: arc[arcSegs], n: nArcA }, avgN);
         // Smooth rounded structural pillar spine beam along shared outer boundary
-        b.addTube(frameMat, [ok, okn], Math.max(0.022, collarWidth * 0.34), 6, false, false);
+        b.addTube(frameMat, [ok.p, okn.p], Math.max(0.020, collarWidth * 0.30), 8, false, false);
       }
 
       // Smooth 20-segment deeply recessed beveled jamb walls + continuous rubber gasket + chrome retainer bead!
@@ -900,54 +1007,76 @@ export function addSculptedCockpit(
       }
       const closedRim = [...rLoop, rLoop[0].clone()];
       const closedSeal = closedRim.map((pt) => pt.clone().addScaledVector(avgN, -0.012));
-      b.addTube(pal.polished, closedRim, Math.max(0.010, collarWidth * 0.13), 5, false, false);
-      b.addTube('air_rubber_seal', closedSeal, Math.max(0.011, collarWidth * 0.14), 4, false, false);
+      b.addTube(pal.polished, closedRim, Math.max(0.010, collarWidth * 0.13), 6, false, false);
+      b.addTube('air_rubber_seal', closedSeal, Math.max(0.011, collarWidth * 0.14), 5, false, false);
 
-      // Miter-sealed continuous outer perimeter apron skirt (ZERO V-notch gaps between slanted panes!)
+      // Subdivided smooth-shaded fuselage-hugging outer perimeter apron skirt (ZERO flat origami triangles!)
       const padEdge = (
         uvA: [number, number],
         uvB: [number, number],
-        ptA: THREE.Vector3,
-        ptB: THREE.Vector3,
+        ptAN: { p: THREE.Vector3; n: THREE.Vector3 },
+        ptBN: { p: THREE.Vector3; n: THREE.Vector3 },
         dist: number
-      ): [THREE.Vector3, THREE.Vector3] => {
+      ): [{ p: THREE.Vector3; n: THREE.Vector3 }, { p: THREE.Vector3; n: THREE.Vector3 }] => {
         const cu = (pn.bl[0] + pn.br[0] + pn.tr[0] + pn.tl[0]) * 0.25;
         const cv = (pn.bl[1] + pn.br[1] + pn.tr[1] + pn.tl[1]) * 0.25;
         const eu = uvB[0] - uvA[0];
         const evp = uvB[1] - uvA[1];
         const len = Math.hypot(eu, evp) || 1;
-        let nu = evp / len;
-        let nv = -eu / len;
+        let nuDir = evp / len;
+        let nvDir = -eu / len;
         const mu = (uvA[0] + uvB[0]) * 0.5;
         const mv = (uvA[1] + uvB[1]) * 0.5;
-        if (nu * (mu - cu) + nv * (mv - cv) < 0) {
-          nu = -nu;
-          nv = -nv;
+        if (nuDir * (mu - cu) + nvDir * (mv - cv) < 0) {
+          nuDir = -nuDir;
+          nvDir = -nvDir;
         }
-        const du = nu * dist * 0.64;
-        const dv = nv * dist;
-        const qA = toV3(clamp(uvA[0] + du, 0.02, 0.996), uvA[1] > 0.95 ? 1.0 : clamp(uvA[1] + dv, 0.02, 1.0), side, 0.012);
-        const qB = toV3(clamp(uvB[0] + du, 0.02, 0.996), uvB[1] > 0.95 ? 1.0 : clamp(uvB[1] + dv, 0.02, 1.0), side, 0.012);
-        addQuadOut(frameMat, qA, qB, ptB, ptA, avgN);
-        return [qA, qB];
+        const du = nuDir * dist * 0.64;
+        const dv = nvDir * dist;
+        const nSub = 6;
+        // Two-row curved skirt smoothly tapering from 0.026 -> 0.018 -> 0.009 so dark cockpitHole cutout rim never peeks out!
+        const innerStrip: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [];
+        const midStrip: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [];
+        const outerStrip: Array<{ p: THREE.Vector3; n: THREE.Vector3 }> = [];
+        for (let s = 0; s <= nSub; s++) {
+          const t = s / nSub;
+          const iu = lerp(uvA[0], uvB[0], t);
+          const iv = lerp(uvA[1], uvB[1], t);
+          const iNode = s === 0 ? ptAN : s === nSub ? ptBN : { p: ptAN.p.clone().lerp(ptBN.p, t), n: ev.evalNormal(iu, iv, side).clone() };
+          const muS = clamp(iu + du * 0.52, 0.02, maxU);
+          const mvS = iv > 0.95 ? 1.0 : clamp(iv + dv * 0.52, 0.02, 1.0);
+          const ou = clamp(iu + du, 0.02, maxU);
+          const ov = iv > 0.95 ? 1.0 : clamp(iv + dv, 0.02, 1.0);
+          innerStrip.push(iNode);
+          midStrip.push(toV3N(muS, mvS, side, 0.018));
+          outerStrip.push(toV3N(ou, ov, side, 0.009));
+        }
+        for (let s = 0; s < nSub; s++) {
+          const ref1 = innerStrip[s].n.clone().add(midStrip[s].n).normalize();
+          const ref2 = midStrip[s].n.clone().add(outerStrip[s].n).normalize();
+          addSmoothQuadOut(frameMat, midStrip[s], midStrip[s + 1], innerStrip[s + 1], innerStrip[s], ref1);
+          addSmoothQuadOut(frameMat, outerStrip[s], outerStrip[s + 1], midStrip[s + 1], midStrip[s], ref2);
+        }
+        return [outerStrip[0], outerStrip[nSub]];
       };
-      const [sillA, sillB] = padEdge(pn.bl, pn.br, o0, o1, 0.048);
-      const [browA, browB] = padEdge(pn.tl, pn.tr, o3, o2, 0.050);
-      if (prevSillEnd) addTriOut(frameMat, prevSillEnd, sillA, o0, avgN);
-      if (prevBrowEnd) addTriOut(frameMat, prevBrowEnd, browA, o3, avgN);
+      const [sillA, sillB] = padEdge(pn.bl, pn.br, o0n, o1n, 0.048);
+      const [browA, browB] = padEdge(pn.tl, pn.tr, o3n, o2n, pi === 0 ? 0.088 : 0.076);
+      if (prevSillEnd) addSmoothTriOut(frameMat, prevSillEnd, sillA, o0n, o0n.n);
+      if (prevBrowEnd) addSmoothTriOut(frameMat, prevBrowEnd, browA, o3n, o3n.n);
       prevSillEnd = sillB;
       prevBrowEnd = browB;
       if (pi === panes.length - 1) {
-        const [rearA, rearB] = padEdge(pn.br, pn.tr, o1, o2, 0.044);
-        addTriOut(frameMat, sillB, rearA, o1, avgN);
-        addTriOut(frameMat, rearB, browB, o2, avgN);
+        const [rearA, rearB] = padEdge(pn.br, pn.tr, o1n, o2n, 0.064);
+        addSmoothTriOut(frameMat, sillB, rearA, o1n, o1n.n);
+        addSmoothTriOut(frameMat, rearB, browB, o2n, o2n.n);
       }
 
-      // Glossy slanted deeply-recessed rounded dark glass pane (20-tri smooth fan; jagged corner shard if shattered!)
+      // Glossy slanted optically-flat laminated dark glass pane (uniform avgN eliminates non-planar diagonal specular creases!)
       const isBroken = side > 0 ? pn.brokenPort : pn.brokenStbd;
       const paneMat = isBroken ? 'interior_void' : glassMat;
+      const gCenterN = { p: gCenter, n: avgN };
       for (let m = 0; m < nR; m++) {
-        addTriOut(paneMat, gCenter, gLoop[m], gLoop[(m + 1) % nR], avgN);
+        addSmoothTriOut(paneMat, gCenterN, { p: gLoop[m], n: avgN }, { p: gLoop[(m + 1) % nR], n: avgN }, avgN);
       }
       if (isBroken) {
         const s0 = gLoop[2].clone().addScaledVector(avgN, 0.008);
@@ -965,24 +1094,35 @@ export function addSculptedCockpit(
         b.addTube('air_gunmetal', [pivot, elbow, blade], 0.014, 5, true, true);
       }
 
-      // Optional iconic 737/ATR smoothly-rounded pill-shaped eyebrow window hugging the upper brow (Ref 3!)
+      // Optional iconic 737/ATR surface-conforming pill eyebrow window (ZERO curved-roof poke-through!)
       if (eyebrows && pi === 1) {
-        const eb0 = toV3(lerp(pn.tl[0], pn.tr[0], 0.14) - 0.004, clamp(lerp(pn.tl[1], pn.tr[1], 0.14) + 0.028, 0, 0.95), side, 0.026);
-        const eb1 = toV3(lerp(pn.tl[0], pn.tr[0], 0.86) - 0.004, clamp(lerp(pn.tl[1], pn.tr[1], 0.86) + 0.028, 0, 0.95), side, 0.026);
-        const eb2 = toV3(lerp(pn.tl[0], pn.tr[0], 0.82) - 0.010, clamp(lerp(pn.tl[1], pn.tr[1], 0.82) + 0.068, 0, 0.96), side, 0.026);
-        const eb3 = toV3(lerp(pn.tl[0], pn.tr[0], 0.18) - 0.010, clamp(lerp(pn.tl[1], pn.tr[1], 0.18) + 0.068, 0, 0.96), side, 0.026);
-        const ebArcs = roundQuadCorners3D([eb0, eb1, eb2, eb3], 0.36, 4);
-        const ebLoop: THREE.Vector3[] = [];
-        for (const arc of ebArcs) ebLoop.push(...arc);
-        const ebCenter = eb0.clone().add(eb1).add(eb2).add(eb3).multiplyScalar(0.25);
-        const ebInner = ebLoop.map((pt) => pt.clone().lerp(ebCenter, 0.14).addScaledVector(avgN, -0.018));
-        const ebIC = ebCenter.clone().addScaledVector(avgN, -0.018);
-        for (let m = 0; m < ebLoop.length; m++) {
-          const mn = (m + 1) % ebLoop.length;
-          addQuadOut('air_rubber_seal', ebLoop[m], ebLoop[mn], ebInner[mn], ebInner[m], avgN);
-          addTriOut(glassMat, ebIC, ebInner[m], ebInner[mn], avgN);
-        }
-        b.addTube(pal.polished, [...ebLoop, ebLoop[0].clone()], 0.012, 5, false, false);
+        const pTL = ev.evalPt(pn.tl[0], pn.tl[1], side);
+        const pTR = ev.evalPt(pn.tr[0], pn.tr[1], side);
+        const spanM = Math.hypot(pTL.x - pTR.x, pTL.y - pTR.y, pTL.z - pTR.z);
+        const halfW = clamp(spanM * 0.34, 0.14, 0.28);
+        const halfH = halfW * 0.42;
+        const ebU = (pn.tl[0] + pn.tr[0]) * 0.5 - 0.008;
+        const ebV = clamp((pn.tl[1] + pn.tr[1]) * 0.5 + 0.056, 0.05, 0.942);
+        const hp = makeSurfacePatchHelper(b, ev, ebU, ebV, side);
+        // Align eyebrow gently parallel to the upper brow edge of pane 1
+        const pU = ev.evalPt(clamp(ebU + 0.004, 0, 1), ebV, side);
+        const pV = ev.evalPt(ebU, clamp(ebV + 0.012, 0, 1), side);
+        const tU = new THREE.Vector3(pU.x - ev.evalPt(ebU, ebV, side).x, pU.y - ev.evalPt(ebU, ebV, side).y, pU.z - ev.evalPt(ebU, ebV, side).z).normalize();
+        const tV = new THREE.Vector3(pV.x - ev.evalPt(ebU, ebV, side).x, pV.y - ev.evalPt(ebU, ebV, side).y, pV.z - ev.evalPt(ebU, ebV, side).z).normalize();
+        const edgeD = new THREE.Vector3(pTL.x - pTR.x, pTL.y - pTR.y, pTL.z - pTR.z).normalize();
+        const tilt = Math.atan2(edgeD.dot(tV), edgeD.dot(tU));
+        const ct = Math.cos(tilt), stT = Math.sin(tilt);
+        const rotLoop = (lp: Array<[number, number]>): Array<[number, number]> => lp.map(([lx, ly]) => [lx * ct - ly * stT, lx * stT + ly * ct]);
+        const outer2 = rotLoop(roundedRectLoop2D(halfW, halfH, halfH * 0.82, 4, 3));
+        const seal2 = rotLoop(roundedRectLoop2D(halfW * 0.88, halfH * 0.84, halfH * 0.68, 4, 3));
+        const glass2 = rotLoop(roundedRectLoop2D(halfW * 0.78, halfH * 0.72, halfH * 0.56, 4, 3));
+        const outerN = hp.mapLoopN(outer2, 1, 1, 0.018);
+        const sealN = hp.mapLoopN(seal2, 1, 1, 0.024);
+        const glassN = hp.mapLoopN(glass2, 1, 1, 0.014);
+        const midN = hp.ptN(0, 0, 0.016);
+        hp.ringBandSmooth(pal.polished, outerN, sealN);
+        hp.ringBandSmooth('air_rubber_seal', sealN, glassN);
+        hp.fillFanSmooth(glassMat, midN, glassN);
       }
     }
   }
@@ -1013,15 +1153,17 @@ export function addSculptedCockpit(
  * 3. WINGS, TAILFINS (FIXED WINDING!), KARMAN FAIRINGS & CONTROL SURFACES
  * ============================================================================ */
 
+function nacaHalfThick(t: number, thicknessFrac: number): number {
+  const tc = clamp(t, 0, 1);
+  return 5 * thicknessFrac * (0.2969 * Math.sqrt(Math.max(0, tc)) - 0.126 * tc - 0.3516 * tc * tc + 0.2843 * tc * tc * tc - 0.1015 * tc * tc * tc * tc);
+}
+
 function nacaAirfoilRing(chord: number, thicknessFrac: number, camber: number, segs = 22): Array<[number, number]> {
   const ring: Array<[number, number]> = [];
   for (let i = 0; i < segs; i++) {
     const beta = (i / segs) * Math.PI * 2;
     const t = 0.5 * (1 + Math.cos(beta));
-    const yt =
-      5 *
-      thicknessFrac *
-      (0.2969 * Math.sqrt(Math.max(0, t)) - 0.126 * t - 0.3516 * t * t + 0.2843 * t * t * t - 0.1015 * t * t * t * t);
+    const yt = nacaHalfThick(t, thicknessFrac);
     const yc = camber * 4 * t * (1 - t);
     const upper = Math.sin(beta) >= 0;
     const y = (yc + (upper ? yt : -yt)) * chord;
@@ -1030,6 +1172,24 @@ function nacaAirfoilRing(chord: number, thicknessFrac: number, camber: number, s
   }
   return ring;
 }
+
+/** Smooth closed NACA profile truncated at chord fraction tMax (rounded hinge-cove aft closure). */
+function nacaTruncatedRing(chord: number, thicknessFrac: number, camber: number, tMax: number, segs = 22): Array<[number, number]> {
+  const ring: Array<[number, number]> = [];
+  const tm = clamp(tMax, 0.35, 1.0);
+  for (let i = 0; i < segs; i++) {
+    const beta = (i / segs) * Math.PI * 2;
+    const t = tm * 0.5 * (1 + Math.cos(beta));
+    const edgeRound = Math.sin(beta) === 0 ? 0 : Math.sqrt(clamp(1 - Math.pow(Math.max(0, (t - (tm - 0.018)) / 0.018), 2), 0.15, 1));
+    const yt = nacaHalfThick(t, thicknessFrac) * edgeRound;
+    const yc = camber * 4 * t * (1 - t);
+    const upper = Math.sin(beta) >= 0;
+    ring.push([(0.25 - t) * chord, (yc + (upper ? yt : -yt)) * chord]);
+  }
+  return ring;
+}
+
+export type WingControlStyle = 'airliner' | 'cargo' | 'fighter' | 'ww2' | 'ww1' | 'elevator' | 'none';
 
 export interface WingSpec {
   side: 1 | -1;
@@ -1061,6 +1221,10 @@ export interface WingSpec {
   detailLines?: boolean;
   /** Optional airfoil segment count (default 20). */
   airfoilSegs?: number;
+  /** Articulated control-surface architecture (flaps, spoilers, ailerons, elevators). Auto-inferred if omitted. */
+  controlStyle?: WingControlStyle;
+  /** Optional span fraction intervals [f0, f1] kept clear of flaps/spoilers (e.g. engine nacelles). */
+  flapSplits?: readonly number[];
 }
 
 export function addAirfoilWing(b: MeshBatcher, w: WingSpec): void {
@@ -1086,11 +1250,13 @@ export function addAirfoilWing(b: MeshBatcher, w: WingSpec): void {
     scallopRibs = 0,
     exposedRibs = false,
     detailLines = true,
-    airfoilSegs = 20,
+    airfoilSegs = 22,
+    controlStyle,
+    flapSplits = [],
   } = w;
 
   const endF = clamp(snapFrac, 0.14, 1.0);
-  const stations = Math.max(6, Math.round((scallopRibs > 0 ? scallopRibs * 2 : 10) * endF));
+  const stations = Math.max(8, Math.round((scallopRibs > 0 ? scallopRibs * 2 : 14) * endF));
   const rings: Vec3[][] = [];
   const evalAt = (f: number) => ({
     x: root.x + side * span * f,
@@ -1116,30 +1282,52 @@ export function addAirfoilWing(b: MeshBatcher, w: WingSpec): void {
   }
   b.addLoftRings(skinMat, rings, true, true, true, endF >= 0.99 && !roundedTip && wingletH <= 0.05, ribMat, skinMat);
 
-  // Smooth contrasting leading-edge polished aluminum slat or black rubber de-icer boot!
+  // Smooth-shaded contrasting leading-edge polished aluminum slat or black rubber de-icer boot!
   if (leadingEdgeMat && endF > 0.25) {
     const leGrid: Vec3[][] = [];
-    const leU = 8;
-    const leV = 8;
+    const leU = 12;
+    const leV = 10;
     for (let i = 0; i <= leU; i++) {
-      const f = lerp(0.06, Math.min(endF - 0.02, 0.96), i / leU);
+      const f = lerp(0.04, Math.min(endF - 0.015, 0.97), i / leU);
       const st = evalAt(f);
       const row: Vec3[] = [];
       for (let j = 0; j <= leV; j++) {
-        const ang = lerp(-Math.PI * 0.42, Math.PI * 0.42, j / leV);
+        const ang = lerp(-Math.PI * 0.44, Math.PI * 0.44, j / leV);
         const t = 0.08 * (1 - Math.cos(ang)); // 0 at LE -> 0.08 aft
-        const yt = 5 * st.th * (0.2969 * Math.sqrt(Math.max(1e-5, t)) - 0.126 * t) * st.c + 0.012;
-        const y = st.y + Math.sin(ang) * yt * 1.15;
-        const z = st.z + (0.25 - t) * st.c + 0.018;
+        const yt = nacaHalfThick(t, st.th) * st.c + Math.max(0.008, st.c * 0.0028);
+        const yc = camber * 4 * t * (1 - t) * st.c;
+        const y = st.y + yc + Math.sin(ang) * yt * 1.12;
+        const z = st.z + (0.25 - t) * st.c + Math.max(0.012, st.c * 0.0038);
         row.push({ x: st.x, y, z });
       }
       leGrid.push(row);
     }
+    // Smooth central-difference vertex normals so the curved slat/boot has zero flat-facet bands!
+    const leNorm: Vec3[][] = [];
+    for (let i = 0; i <= leU; i++) {
+      const nRow: Vec3[] = [];
+      const i0 = Math.max(0, i - 1), i1 = Math.min(leU, i + 1);
+      for (let j = 0; j <= leV; j++) {
+        const j0 = Math.max(0, j - 1), j1 = Math.min(leV, j + 1);
+        const pU0 = leGrid[i0][j], pU1 = leGrid[i1][j];
+        const pV0 = leGrid[i][j0], pV1 = leGrid[i][j1];
+        const duX = pU1.x - pU0.x, duY = pU1.y - pU0.y, duZ = pU1.z - pU0.z;
+        const dvX = pV1.x - pV0.x, dvY = pV1.y - pV0.y, dvZ = pV1.z - pV0.z;
+        let nx = duY * dvZ - duZ * dvY;
+        let ny = duZ * dvX - duX * dvZ;
+        let nz = duX * dvY - duY * dvX;
+        if (side < 0) { nx = -nx; ny = -ny; nz = -nz; }
+        const inv = 1 / (Math.hypot(nx, ny, nz) || 1);
+        nRow.push({ x: nx * inv, y: ny * inv, z: nz * inv });
+      }
+      leNorm.push(nRow);
+    }
     for (let i = 0; i < leU; i++) {
       for (let j = 0; j < leV; j++) {
         const a = leGrid[i][j], c = leGrid[i + 1][j], d = leGrid[i + 1][j + 1], e = leGrid[i][j + 1];
-        if (side > 0) b.addFlatQuad(leadingEdgeMat, a, c, d, e);
-        else b.addFlatQuad(leadingEdgeMat, a, e, d, c);
+        const na = leNorm[i][j], nc = leNorm[i + 1][j], nd = leNorm[i + 1][j + 1], ne = leNorm[i][j + 1];
+        if (side > 0) b.addSmoothQuad(leadingEdgeMat, a, c, d, e, na, nc, nd, ne);
+        else b.addSmoothQuad(leadingEdgeMat, a, e, d, c, na, ne, nd, nc);
       }
     }
   }
@@ -1233,24 +1421,30 @@ export function addAirfoilWing(b: MeshBatcher, w: WingSpec): void {
     }
   }
 
-  // Aerodynamic teardrop underwing flap-track canoe fairings (signature jetliner/cargo detail!)
+  // Smooth 16-seg aerodynamic teardrop underwing flap-track canoe fairings (signature jetliner/cargo detail!)
+  const fTrackPos: number[] = [];
   if (flapTracks > 0 && endF > 0.28) {
     for (let i = 0; i < flapTracks; i++) {
-      const f = lerp(0.18, Math.min(endF - 0.08, 0.72), flapTracks === 1 ? 0.5 : i / (flapTracks - 1));
+      const f = lerp(0.14, Math.min(endF - 0.07, 0.59), flapTracks === 1 ? 0.5 : i / (flapTracks - 1));
+      if (f > endF - 0.04) continue;
+      fTrackPos.push(f);
       const st = evalAt(f);
-      const len = st.c * 0.52;
-      const r = Math.max(0.075, st.c * 0.044);
-      b.pushTransform([st.x, st.y - st.c * st.th * 0.52 - r * 0.45, st.z - st.c * 0.56], [Math.PI * 0.5, 0, 0]);
+      const len = st.c * 0.44;
+      const r = Math.max(0.064, st.c * 0.036);
+      b.pushTransform([st.x, st.y - st.c * st.th * 0.56 - r * 0.92, st.z - st.c * 0.50], [Math.PI * 0.5, 0, 0]);
       b.addLathe(
         skinMat,
         [
-          [0.01, -len * 0.55],
-          [r * 0.58, -len * 0.25],
-          [r, len * 0.12],
-          [r * 0.88, len * 0.36],
-          [0.01, len * 0.50],
+          [0.008, -len * 0.56],
+          [r * 0.34, -len * 0.38],
+          [r * 0.72, -len * 0.16],
+          [r * 0.98, len * 0.08],
+          [r * 1.00, len * 0.24],
+          [r * 0.82, len * 0.38],
+          [r * 0.44, len * 0.48],
+          [0.008, len * 0.52],
         ],
-        8,
+        16,
         false,
         false
       );
@@ -1258,34 +1452,267 @@ export function addAirfoilWing(b: MeshBatcher, w: WingSpec): void {
     }
   }
 
-  // Deflected Fowler slotted flap + dark hinge-seam line
-  if (flapDeflect && endF > 0.32) {
-    const f0 = 0.14;
-    const f1 = Math.min(endF - 0.06, 0.60);
-    const a = evalAt(f0);
-    const c = evalAt(f1);
-    const mid = v3((a.x + c.x) * 0.5, (a.y + c.y) * 0.5 - 0.14, (a.z + c.z) * 0.5 - lerp(a.c, c.c, 0.5) * 0.72);
-    const len = Math.hypot(c.x - a.x, c.y - a.y, c.z - a.z);
-    const yaw = Math.atan2(c.z - a.z, Math.abs(c.x - a.x)) * -side;
-    b.pushTransform([mid.x, mid.y, mid.z], [0.28, yaw, side * Math.atan2(dihedralY, span)]);
-    b.addBox(skinMat, len, Math.max(0.055, a.c * 0.026), a.c * 0.22);
-    b.popMatrix();
-  }
-  if (detailLines && endF > 0.35) {
-    // Crisp dark spoiler/aileron panel hinge seam on upper wing surface
-    const a = evalAt(0.14);
-    const c = evalAt(Math.min(endF - 0.04, 0.90));
-    b.addTube(
-      'air_alu_seam',
-      [
-        v3(a.x, a.y + a.c * a.th * 0.44, a.z - a.c * 0.44),
-        v3(c.x, c.y + c.c * c.th * 0.44, c.z - c.c * 0.44),
-      ],
-      Math.max(0.009, a.c * 0.004),
-      4,
-      false,
-      false
-    );
+  // Exact evalAt(f)-locked airfoil surface helpers for flaps, spoilers, ailerons & elevators!
+  const surfPt = (st: ReturnType<typeof evalAt>, tChord: number, upper: boolean, offset = 0): THREE.Vector3 => {
+    const yc = camber * 4 * tChord * (1 - tChord);
+    const yt = nacaHalfThick(tChord, st.th);
+    return v3(st.x, st.y + (yc + (upper ? yt : -yt)) * st.c + (upper ? offset : -offset), st.z + (0.25 - tChord) * st.c);
+  };
+
+  const addSeamTube = (fA: number, fB: number, tChord: number, upper: boolean, mat: MaterialKey = 'air_alu_seam', radMul = 0.0036) => {
+    if (fB - fA < 0.025) return;
+    const pts: THREE.Vector3[] = [];
+    for (let s = 0; s <= 4; s++) {
+      const st = evalAt(lerp(fA, fB, s / 4));
+      pts.push(surfPt(st, tChord, upper, Math.max(0.004, st.c * 0.0014)));
+    }
+    const cMid = evalAt((fA + fB) * 0.5).c;
+    b.addTube(mat, pts, Math.max(0.006, cMid * radMul), 4, false, false);
+  };
+
+  const addSpanCutSeam = (f: number, t0: number, t1: number, upper: boolean, mat: MaterialKey = 'air_alu_seam') => {
+    const st = evalAt(f);
+    const pts: THREE.Vector3[] = [];
+    for (let s = 0; s <= 3; s++) {
+      pts.push(surfPt(st, lerp(t0, t1, s / 3), upper, Math.max(0.004, st.c * 0.0015)));
+    }
+    b.addTube(mat, pts, Math.max(0.006, st.c * 0.0035), 4, false, false);
+  };
+
+  // True tapered, swept, drooped lofted airfoil control surface (ZERO crooked constant-chord boxes!)
+  const addLoftedSurface = (
+    f0: number,
+    f1: number,
+    tStart: number,
+    tEnd: number,
+    deflectRad: number,
+    mat: MaterialKey,
+    optsSurf: { shiftAftFrac?: number; dropFrac?: number; splitLower?: boolean; thickMul?: number } = {}
+  ) => {
+    const fa = clamp(f0, 0.02, endF - 0.02);
+    const fb = clamp(f1, 0.02, endF - 0.02);
+    if (fb - fa < 0.035) return;
+    const { shiftAftFrac = 0, dropFrac = 0, splitLower = false, thickMul = 1.0 } = optsSurf;
+    const cd = Math.cos(deflectRad);
+    const sd = Math.sin(deflectRad); // positive = trailing edge DOWN (-Y) when local z is negative (-Z)
+    const nSpan = 5;
+    const nProf = 12;
+    const sRings: Vec3[][] = [];
+    for (let i = 0; i <= nSpan; i++) {
+      const f = lerp(fa, fb, i / nSpan);
+      const st = evalAt(f);
+      const tSpan = tEnd - tStart;
+      const ycH = camber * 4 * tStart * (1 - tStart);
+      const ytH = nacaHalfThick(tStart, st.th);
+      const hingeY = st.y + (splitLower ? (ycH - ytH * 0.78) * st.c : ycH * st.c) - dropFrac * st.c;
+      const hingeZ = st.z + (0.25 - tStart) * st.c - shiftAftFrac * st.c;
+      const prof: Array<[number, number]> = [];
+      for (let k = 0; k < nProf; k++) {
+        const beta = (k / nProf) * Math.PI * 2; // 0 = TE (+1), PI = hinge (-1)
+        const u = 0.5 * (1 + Math.cos(beta)); // 1 = TE, 0 = hinge nose
+        const tc = tStart + u * tSpan;
+        const noseRound = Math.sqrt(clamp(u / 0.14, 0.08, 1.0));
+        const upper = Math.sin(beta) >= 0;
+        let ly: number;
+        if (splitLower) {
+          const panelH = Math.max(0.012, st.c * st.th * 0.24) * lerp(1.0, 0.35, u) * noseRound;
+          ly = upper ? panelH * 0.35 : -panelH;
+        } else {
+          const yt = Math.max(0.004, nacaHalfThick(clamp(tc, 0, 0.995), st.th) * thickMul) * st.c * noseRound;
+          const yc = (camber * 4 * tc * (1 - tc) - ycH) * st.c;
+          ly = yc + (upper ? yt : -yt);
+        }
+        const lz = -u * tSpan * st.c; // 0 at hinge, negative toward TE
+        // Rotate around local X hinge axis: TE (lz < 0) goes DOWN (-Y) for positive deflectRad!
+        const ry = ly * cd + lz * sd;
+        const rz = -ly * sd + lz * cd;
+        prof.push([hingeZ + rz, hingeY + ry]);
+      }
+      const pts: Vec3[] = [];
+      for (let k = 0; k < prof.length; k++) {
+        const idx = side > 0 ? k : prof.length - 1 - k;
+        pts.push({ x: st.x, y: prof[idx][1], z: prof[idx][0] });
+      }
+      sRings.push(pts);
+    }
+    b.addLoftRings(mat, sRings, true, true, true, true, 'air_alu_dark', 'air_alu_dark');
+
+    // Crisp recessed dark hinge-cove trough strip + end-cut seams on upper/lower wing skin!
+    if (shiftAftFrac > 0.02 || splitLower) {
+      // Exposed dark inner flap cove on underside of wing trailing-edge shroud
+      for (let i = 0; i < nSpan; i++) {
+        const sA = evalAt(lerp(fa, fb, i / nSpan));
+        const sB = evalAt(lerp(fa, fb, (i + 1) / nSpan));
+        const a0 = surfPt(sA, tStart, false, 0.004);
+        const a1 = surfPt(sA, 0.98, false, 0.004);
+        const b1 = surfPt(sB, 0.98, false, 0.004);
+        const b0 = surfPt(sB, tStart, false, 0.004);
+        const tn = new THREE.Vector3().subVectors(b0, a0).cross(new THREE.Vector3().subVectors(a1, a0));
+        if (tn.y <= 0) b.addFlatQuad('air_alu_dark', a0, b0, b1, a1);
+        else b.addFlatQuad('air_alu_dark', a0, a1, b1, b0);
+      }
+    }
+    if (!splitLower) {
+      addSeamTube(fa, fb, tStart, true, 'air_alu_dark', 0.0052);
+      addSpanCutSeam(fa, tStart, 0.99, true, 'air_alu_dark');
+      addSpanCutSeam(fb, tStart, 0.99, true, 'air_alu_dark');
+    }
+    addSeamTube(fa, fb, tStart, false, 'air_alu_dark', 0.0052);
+    addSpanCutSeam(fa, tStart, 0.99, false, 'air_alu_dark');
+    addSpanCutSeam(fb, tStart, 0.99, false, 'air_alu_dark');
+  };
+
+  // Multi-panel upper-wing tapered spoiler / speedbrake with recessed dark bay & hydraulic actuator rod!
+  const addSpoilerPanel = (f0: number, f1: number, t0: number, t1: number, popRad: number) => {
+    const fa = clamp(f0, 0.03, endF - 0.03);
+    const fb = clamp(f1, 0.03, endF - 0.03);
+    if (fb - fa < 0.032) return;
+    const sA = evalAt(fa);
+    const sB = evalAt(fb);
+    const bayLift = Math.max(0.011, sA.c * 0.0045);
+    const bA0 = surfPt(sA, t0, true, bayLift);
+    const bB0 = surfPt(sB, t0, true, bayLift);
+    const bB1 = surfPt(sB, t1, true, bayLift);
+    const bA1 = surfPt(sA, t1, true, bayLift);
+    const quadDir = (mat: MaterialKey, p0: THREE.Vector3, p1: THREE.Vector3, p2: THREE.Vector3, p3: THREE.Vector3, ref: THREE.Vector3) => {
+      const tn = new THREE.Vector3().subVectors(p1, p0).cross(new THREE.Vector3().subVectors(p3, p0));
+      if (tn.dot(ref) >= 0) b.addFlatQuad(mat, p0, p1, p2, p3);
+      else b.addFlatQuad(mat, p0, p3, p2, p1);
+    };
+    const vUp = v3(0, 1, 0), vDn = v3(0, -1, 0), vAft = v3(0, 0, -1), vFwd = v3(0, 0, 1);
+    const vIn = v3(-side, 0, 0), vOut = v3(side, 0, 0);
+    // Crisp dark recessed spoiler bay well (clears NACA upper convexity cleanly!)
+    quadDir('air_alu_dark', bA0, bB0, bB1, bA1, vUp);
+
+    // Tapered rigid beveled spoiler lid hinged at forward edge t0, popping UP (+Y) on aft edge t1!
+    const cp = Math.cos(popRad);
+    const sp = Math.sin(popRad);
+    const insetF = 0.0022;
+    const pSA = evalAt(fa + insetF);
+    const pSB = evalAt(fb - insetF);
+    const tIn0 = t0 + 0.004;
+    const tIn1 = t1 - 0.004;
+    const evalLid = (st: ReturnType<typeof evalAt>, t: number, top: boolean) => {
+      const h = surfPt(st, tIn0, true, bayLift + 0.004);
+      const raw = surfPt(st, t, true, bayLift + 0.004);
+      const dz = raw.z - h.z; // negative aft
+      const dy = raw.y - h.y;
+      const thick = Math.max(0.014, st.c * 0.0055) * (top ? 1 : 0);
+      // Negative rotation around X lifts aft edge (dz < 0) upward (+Y)!
+      const ry = dy * cp - dz * sp;
+      const rz = dy * sp + dz * cp;
+      return v3(st.x, h.y + ry + thick * cp, h.z + rz + thick * sp);
+    };
+    const tA0 = evalLid(pSA, tIn0, true), tB0 = evalLid(pSB, tIn0, true);
+    const tB1 = evalLid(pSB, tIn1, true), tA1 = evalLid(pSA, tIn1, true);
+    const uA0 = evalLid(pSA, tIn0, false), uB0 = evalLid(pSB, tIn0, false);
+    const uB1 = evalLid(pSB, tIn1, false), uA1 = evalLid(pSA, tIn1, false);
+    quadDir(skinMat, tA0, tB0, tB1, tA1, vUp);
+    quadDir('air_alu_dull', uA0, uA1, uB1, uB0, vDn);
+    // Crisp closed outward-wound perimeter rim thickness on all 4 edges
+    quadDir('air_alu_seam', uA1, uB1, tB1, tA1, vAft);
+    quadDir('air_alu_seam', tA0, tB0, uB0, uA0, vFwd);
+    quadDir('air_alu_seam', uA0, uA1, tA1, tA0, vIn);
+    quadDir('air_alu_seam', uB1, uB0, tB0, tB1, vOut);
+
+    // Chrome hydraulic spoiler actuator jack when deployed!
+    if (popRad > 0.045) {
+      const fMid = (fa + fb) * 0.5;
+      const sM = evalAt(fMid);
+      const base = surfPt(sM, lerp(t0, t1, 0.55), true, bayLift);
+      const head = evalLid(sM, lerp(tIn0, tIn1, 0.68), false);
+      b.addTube('air_alu_polished', [base, head], Math.max(0.011, sM.c * 0.0042), 5, true, true);
+    }
+  };
+
+  // Auto-infer realistic control-surface layout from wing parameters when controlStyle is omitted
+  const style: WingControlStyle =
+    controlStyle ??
+    (scallopRibs > 0
+      ? camber > 0.01
+        ? 'ww1'
+        : 'elevator'
+      : flapTracks >= 2
+      ? 'airliner'
+      : flapDeflect
+      ? thickness < 0.075
+        ? 'fighter'
+        : 'ww2'
+      : detailLines
+      ? camber <= 0.005
+        ? 'elevator'
+        : 'ww2'
+      : 'none');
+
+  if (style !== 'none' && endF > 0.24) {
+    if (style === 'airliner' || style === 'cargo') {
+      // Split Fowler flaps cleanly across engine/pylon or inboard/outboard intervals!
+      const splits = flapSplits.length > 0 ? flapSplits : [0.30];
+      const edges = [0.06, ...splits.filter((s) => s > 0.12 && s < 0.58), 0.64];
+      const fAngle = flapDeflect ? (style === 'cargo' ? 0.24 : 0.22) : 0.02;
+      const fShift = flapDeflect ? 0.11 : 0.0;
+      const fDrop = flapDeflect ? 0.036 : 0.0;
+      for (let i = 0; i < edges.length - 1; i++) {
+        const segA = edges[i] + (i > 0 ? 0.022 : 0);
+        const segB = edges[i + 1] - (i < edges.length - 2 ? 0.022 : 0);
+        if (segB <= segA + 0.04) continue;
+        addLoftedSurface(segA, segB, 0.72, 1.0, fAngle, skinMat, {
+          shiftAftFrac: fShift,
+          dropFrac: fDrop,
+          thickMul: 0.92,
+        });
+      }
+      // 5 crisp tapered upper-wing spoiler panels flush against the 0.72 flap shroud line!
+      const spPanels: Array<[number, number, number]> = [
+        [0.09, 0.19, 0.006],
+        [0.202, 0.305, flapDeflect && side === -1 ? 0.28 : 0.006],
+        [0.320, 0.425, flapDeflect ? (side === 1 ? 0.32 : 0.22) : 0.006],
+        [0.438, 0.538, flapDeflect && side === 1 ? 0.24 : 0.006],
+        [0.550, 0.638, 0.006],
+      ];
+      for (const [p0, p1, pop] of spPanels) {
+        addSpoilerPanel(p0, p1, 0.56, 0.715, pop);
+      }
+      // Crisp slat-track seam along upper leading edge + tapered outboard aileron!
+      addSeamTube(0.05, Math.min(endF - 0.03, 0.95), 0.12, true, 'air_alu_seam', 0.0032);
+      addLoftedSurface(0.67, 0.94, 0.74, 1.01, side * 0.055, skinMat, { thickMul: 1.04 });
+      // Metallic link brackets tying flap-track canoes strictly into the UNDERSIDE of deployed Fowler flaps!
+      if (flapDeflect) {
+        for (const tf of fTrackPos) {
+          const st = evalAt(tf);
+          b.addTube(
+            'air_alu_dull',
+            [
+              v3(st.x, st.y - st.c * (st.th * 0.62 + 0.025), st.z - st.c * 0.56),
+              v3(st.x, st.y - st.c * (st.th * 0.56 + 0.115), st.z - st.c * 0.78),
+            ],
+            Math.max(0.015, st.c * 0.0058),
+            5,
+            true,
+            true
+          );
+        }
+      }
+    } else if (style === 'ww2') {
+      // Authentic WW2 lower-surface split flap + flush tapered outboard aileron!
+      if (flapDeflect) {
+        addLoftedSurface(0.10, 0.50, 0.74, 0.98, 0.24, skinMat, { splitLower: true });
+      } else {
+        addSeamTube(0.10, Math.min(endF - 0.03, 0.50), 0.74, false, 'air_alu_dark', 0.0044);
+      }
+      addLoftedSurface(0.54, 0.93, 0.74, 1.01, side * 0.05, skinMat, { thickMul: 1.04 });
+    } else if (style === 'fighter') {
+      // Sleek flush inline tapered stealth flaperon + outboard aileron (NEVER a crooked hanging box!)
+      addLoftedSurface(0.10, 0.54, 0.74, 1.01, flapDeflect ? 0.075 : 0.02, skinMat, { thickMul: 1.05 });
+      addLoftedSurface(0.57, 0.92, 0.74, 1.01, -side * 0.045, skinMat, { thickMul: 1.05 });
+      addSeamTube(0.08, Math.min(endF - 0.03, 0.92), 0.14, true, 'air_alu_seam', 0.0032);
+    } else if (style === 'ww1') {
+      // Classic WW1 fabric outboard aileron only (crisp hinge seam + tiny roll deflection!)
+      addLoftedSurface(0.56, 0.93, 0.74, 1.01, side * 0.055, skinMat, { thickMul: 1.04 });
+    } else if (style === 'elevator') {
+      // Horizontal-stabilizer hinged elevator with crisp dark cove seam & slight unpowered droop!
+      addLoftedSurface(0.08, 0.92, 0.70, 1.015, 0.065, skinMat, { thickMul: 1.05 });
+    }
   }
 }
 
@@ -1311,6 +1738,12 @@ export function addTailFin(
     bulletFairing?: boolean;
     beacon?: boolean;
     leadingEdgeMat?: MaterialKey | null;
+    /** Build a separate articulated deflected rudder with dark hinge cove, actuators & trim tab (default true; set false on engine pylons!). */
+    hasRudder?: boolean;
+    /** Rudder chord fraction of base fin chord (default 0.28). */
+    rudderFrac?: number;
+    /** Rudder deflection angle in radians around the swept hinge line (default 0.11). */
+    rudderAngle?: number;
   } = {}
 ): void {
   const {
@@ -1321,44 +1754,133 @@ export function addTailFin(
     bulletFairing = false,
     beacon = false,
     leadingEdgeMat = null,
+    hasRudder = true,
+    rudderFrac = 0.28,
+    rudderAngle = 0.11,
   } = opts;
   const endF = clamp(snapFrac, 0.25, 1.0);
+  const doRudder = hasRudder && rootChord > 0.65 && height > 0.75;
   const rings: Vec3[][] = [];
   const cs = Math.cos(cantRad);
   const sn = Math.sin(cantRad);
-  const segs = 18;
+  const segs = 22;
+  const steps = 14;
 
-  for (let i = 0; i <= 7; i++) {
-    const f = (i / 7) * endF;
-    // Optional classic dorsal root strake fillet sweeping smoothly forward into fuselage spine!
-    const filletExt = dorsalFillet && f < 0.34 ? Math.pow(1 - f / 0.34, 2.1) * rootChord * 0.62 : 0;
-    const c = lerp(rootChord, tipChord, f) + filletExt;
+  const evalFin = (f: number) => {
+    const filletExt = dorsalFillet && f < 0.34 ? Math.pow(1 - f / 0.34, 2.0) * rootChord * 0.62 : 0;
+    const baseC = lerp(rootChord, tipChord, f);
+    const baseZ = sweepZ * f;
+    const c = baseC + filletExt;
     const ry = height * f;
-    const rz = sweepZ * f + filletExt * 0.68;
-    const prof = nacaAirfoilRing(c, 0.095 * lerp(1.0, 0.72, f), 0.0, segs);
+    const rz = baseZ + filletExt * 0.68;
+    const th = 0.095 * lerp(1.0, 0.72, f);
+    const zTE = baseZ - 0.75 * baseC;
+    const zHinge = zTE + rudderFrac * baseC;
+    const zCove = zHinge + 0.016 * baseC;
+    const tMax = doRudder ? clamp((rz + 0.25 * c - zCove) / c, 0.35, 0.98) : 1.0;
+    return { baseC, baseZ, c, ry, rz, th, zTE, zHinge, zCove, tMax };
+  };
+
+  for (let i = 0; i <= steps; i++) {
+    const f = (i / steps) * endF;
+    const st = evalFin(f);
+    const prof = doRudder ? nacaTruncatedRing(st.c, st.th, 0.0, st.tMax, segs) : nacaAirfoilRing(st.c, st.th, 0.0, segs);
     // Reverse profile order so ds x dr (+Z x +Y reversed) points strictly OUTWARD!
     const pts: Vec3[] = [];
     for (let k = prof.length - 1; k >= 0; k--) {
       const [pz, py] = prof[k];
       pts.push({
-        x: root.x + py * cs + ry * sn,
-        y: root.y - py * sn + ry * cs,
-        z: root.z + rz + pz,
+        x: root.x + py * cs + st.ry * sn,
+        y: root.y - py * sn + st.ry * cs,
+        z: root.z + st.rz + pz,
       });
     }
     rings.push(pts);
   }
   b.addLoftRings(skinMat, rings, true, true, true, endF >= 0.99 && !roundedTip, ribMat, skinMat);
 
+  // Separate full-height articulated tapered rudder pivoted cleanly around the exact swept hinge axis!
+  if (doRudder) {
+    const fBot = 0.04;
+      const fTop = Math.min(endF - 0.015, bulletFairing ? 0.94 : roundedTip ? 0.99 : 0.975);
+    if (fTop > fBot + 0.12) {
+      const rRings: Vec3[][] = [];
+      const rSteps = 12;
+      const rSegs = 14;
+      const cr = Math.cos(rudderAngle);
+      const sr = Math.sin(rudderAngle);
+      const hingePts: THREE.Vector3[] = [];
+      for (let i = 0; i <= rSteps; i++) {
+        const f = lerp(fBot, fTop, i / rSteps);
+        const st = evalFin(f);
+        hingePts.push(v3(root.x + st.ry * sn, root.y + st.ry * cs, root.z + st.zHinge + 0.008 * st.baseC));
+        // Graceful rounded top-corner chord taper matching roundedTip vertical fins (P-51D, Camel, Gotha, C-47!)
+        const tipT = roundedTip && endF >= 0.99 && f > fTop - 0.11 ? (f - (fTop - 0.11)) / 0.11 : 0;
+        const tipRound = tipT > 0 ? Math.max(0.28, Math.sqrt(Math.max(0, 1 - tipT * tipT))) : 1.0;
+        const rChord = Math.max(0.06, (st.zHinge - st.zTE) * tipRound);
+        const tHingeBase = 1 - rudderFrac;
+        const prof: Array<[number, number]> = [];
+        for (let k = 0; k < rSegs; k++) {
+          const beta = (k / rSegs) * Math.PI * 2;
+          const u = 0.5 * (1 + Math.cos(beta)); // 1 = TE, 0 = rounded hinge nose
+          const tc = tHingeBase + u * rudderFrac;
+          const noseRound = Math.sqrt(clamp(u / 0.16, 0.08, 1.0));
+          const yt = Math.max(0.004, nacaHalfThick(clamp(tc, 0, 0.995), st.th)) * st.baseC * noseRound;
+          const lx = (Math.sin(beta) >= 0 ? yt : -yt);
+          const lz = -u * rChord;
+          // Deflect rudder around local swept hinge axis
+          const rx = lx * cr - lz * sr;
+          const rzR = lx * sr + lz * cr;
+          prof.push([st.zHinge + rzR, rx]);
+        }
+        const pts: Vec3[] = [];
+        for (let k = prof.length - 1; k >= 0; k--) {
+          const [pz, px] = prof[k];
+          pts.push({
+            x: root.x + px * cs + st.ry * sn,
+            y: root.y - px * sn + st.ry * cs,
+            z: root.z + pz,
+          });
+        }
+        rRings.push(pts);
+      }
+      b.addLoftRings(skinMat, rRings, true, true, true, true, 'air_alu_dark', 'air_alu_dark');
+      // Dark recessed cylindrical vertical hinge-cove post bridging fixed fin & rudder gap!
+      const hRad = Math.max(0.018, lerp(rootChord, tipChord, 0.5) * 0.018);
+      b.addTube('air_alu_dark', hingePts, hRad, 8, true, true);
+      // 3 crisp metallic hinge-actuator horn fairings along the rudder hinge line!
+      for (const hf of [0.20, 0.50, 0.80]) {
+        const f = lerp(fBot, fTop, hf);
+        const st = evalFin(f);
+        b.addSphere('air_alu_dull', Math.max(0.024, st.baseC * 0.022), 10, 6, root.x + st.ry * sn, root.y + st.ry * cs, root.z + st.zHinge, 0.95, 0.72, 2.2);
+      }
+      // Subtle lower rudder trim-tab vertical seam line
+      const tf0 = lerp(fBot, fTop, 0.06), tf1 = lerp(fBot, fTop, 0.32);
+      for (const s of [-1, 1] as const) {
+        const pT: THREE.Vector3[] = [];
+        for (const f of [tf0, tf1]) {
+          const st = evalFin(f);
+          const uTrim = 0.68;
+          const rChord = st.zHinge - st.zTE;
+          const yt = nacaHalfThick(1 - rudderFrac * (1 - uTrim), st.th) * st.baseC + Math.max(0.004, st.baseC * 0.0018);
+          const lx = s * yt, lz = -uTrim * rChord;
+          const rx = lx * cr - lz * sr, rzR = lx * sr + lz * cr;
+          pT.push(v3(root.x + rx * cs + st.ry * sn, root.y - rx * sn + st.ry * cs, root.z + st.zHinge + rzR));
+        }
+        b.addTube('air_alu_seam', pT, Math.max(0.006, rootChord * 0.0028), 4, false, false);
+      }
+    }
+  }
+
+  const capH = Math.min(tipChord * 0.24, height * 0.06);
   if (endF >= 0.99 && roundedTip) {
-    const capH = Math.min(tipChord * 0.24, height * 0.06);
     const tipRings: Vec3[][] = [];
-    for (let i = 0; i <= 3; i++) {
-      const t = i / 3;
+    for (let i = 0; i <= 4; i++) {
+      const t = i / 4;
       const sc = Math.max(0.06, Math.sqrt(Math.max(0, 1 - t * t)));
-      const c = tipChord * lerp(1, 0.35, t * t);
+      const c = tipChord * (doRudder ? 1 - rudderFrac : 1) * lerp(1, 0.35, t * t);
       const ry = height + capH * t;
-      const rz = sweepZ - tipChord * 0.16 * t * t;
+      const rz = sweepZ + (doRudder ? tipChord * rudderFrac * 0.25 : 0) - tipChord * 0.14 * t * t;
       const prof = nacaAirfoilRing(c, 0.068 * sc, 0.0, segs);
       const pts: Vec3[] = [];
       for (let k = prof.length - 1; k >= 0; k--) {
@@ -1370,50 +1892,55 @@ export function addTailFin(
     b.addLoftRings(skinMat, tipRings, true, true, false, true, skinMat, skinMat);
   }
 
-  // Sleek leading-edge accent strip + rudder hinge seam
+  // Smooth leading-edge accent strip following exact swept fin edge
   if (leadingEdgeMat) {
     const f0 = dorsalFillet ? 0.22 : 0.04;
     const c0 = lerp(rootChord, tipChord, f0);
     const c1 = lerp(rootChord, tipChord, endF);
     const p0 = v3(root.x + height * f0 * sn, root.y + height * f0 * cs, root.z + sweepZ * f0 + c0 * 0.235);
     const p1 = v3(root.x + height * endF * sn, root.y + height * endF * cs, root.z + sweepZ * endF + c1 * 0.235);
-    b.addTube(leadingEdgeMat, [p0, p1], Math.max(0.024, rootChord * 0.015), 5, true, true);
-  }
-  for (const s of [-1, 1] as const) {
-    const r0 = v3(root.x + s * rootChord * 0.036 * cs, root.y + height * 0.12 * cs, root.z + sweepZ * 0.12 - rootChord * 0.42);
-    const r1 = v3(root.x + s * tipChord * 0.028 * cs + height * endF * 0.94 * sn, root.y + height * endF * 0.94 * cs, root.z + sweepZ * endF * 0.94 - lerp(rootChord, tipChord, endF * 0.94) * 0.42);
-    b.addTube('air_alu_seam', [r0, r1], Math.max(0.010, rootChord * 0.004), 4, false, false);
+    b.addTube(leadingEdgeMat, [p0, p1], Math.max(0.022, rootChord * 0.013), 8, true, true);
   }
 
-  // T-tail aerodynamic torpedo bullet fairing at stabilizer junction (ATR-72 / A400M / C-17!)
+  // Smooth 22-seg T-tail aerodynamic torpedo bullet fairing at stabilizer junction (ATR-72 / A400M / C-17!)
+  const br = Math.max(0.24, tipChord * 0.19);
   if (bulletFairing && endF >= 0.98) {
-    const br = Math.max(0.24, tipChord * 0.19);
     const bl = tipChord * 1.48;
     b.pushTransform([root.x + height * sn, root.y + height * cs, root.z + sweepZ - tipChord * 0.18], [Math.PI * 0.5, 0, 0]);
     b.addLathe(
       skinMat,
       [
-        [0.02, -bl * 0.52],
-        [br * 0.72, -bl * 0.22],
-        [br, bl * 0.10],
-        [br * 0.84, bl * 0.38],
-        [0.02, bl * 0.54],
+        [0.012, -bl * 0.54],
+        [br * 0.42, -bl * 0.36],
+        [br * 0.78, -bl * 0.18],
+        [br * 0.98, bl * 0.04],
+        [br * 1.00, bl * 0.20],
+        [br * 0.84, bl * 0.36],
+        [br * 0.48, bl * 0.48],
+        [0.012, bl * 0.55],
       ],
-      12,
+      22,
       false,
       false
     );
     b.popMatrix();
   }
 
+  // Flush-mounted red tailfin anti-collision beacon (ZERO floating gap on flat/canted tips!)
   if (beacon && endF >= 0.98) {
-    b.addSphere('air_beacon_red', Math.max(0.06, tipChord * 0.055), 8, 6, root.x + height * sn, root.y + height * cs + (bulletFairing ? tipChord * 0.20 : tipChord * 0.10), root.z + sweepZ - tipChord * 0.12);
+    const bR = Math.max(0.055, tipChord * 0.048);
+    const tipH = height + (roundedTip ? capH * 0.86 : 0);
+    const bx = root.x + tipH * sn;
+    const by = root.y + tipH * cs + (bulletFairing ? br * 0.94 : 0) + bR * 0.42;
+    const bz = root.z + sweepZ - (doRudder ? tipChord * 0.04 : tipChord * 0.10);
+    b.addCylinder('air_alu_polished', bR * 1.15, bR * 1.32, bR * 0.55, 12, bx, by - bR * 0.35, bz);
+    b.addSphere('air_beacon_red', bR, 12, 8, bx, by, bz);
   }
 
   if (endF < 0.98) {
     const f0 = endF - 0.06;
-    const f1 = Math.min(1.0, endF + 0.16);
-    for (const sc of [0.06, -0.34]) {
+    const f1 = Math.min(1.0, endF + 0.14);
+    for (const sc of [0.06, -0.32]) {
       const c0 = lerp(rootChord, tipChord, f0);
       const c1 = lerp(rootChord, tipChord, f1);
       b.addTube(
@@ -1423,7 +1950,7 @@ export function addTailFin(
           v3(root.x + height * f1 * sn + 0.12, root.y + height * f1 * cs, root.z + sweepZ * f1 + c1 * sc),
         ],
         Math.max(0.025, rootChord * 0.018),
-        5,
+        6,
         true,
         true
       );
@@ -1431,7 +1958,7 @@ export function addTailFin(
   }
 }
 
-/** Smoothly lofted bulging teardrop Karman wing-to-body belly/dorsal saddle fairing! */
+/** Cosine-spaced NURBS-smooth 20x28 lofted teardrop Karman wing-to-body belly/dorsal saddle fairing! */
 export function addKarmanFairing(
   b: MeshBatcher,
   center: THREE.Vector3,
@@ -1441,27 +1968,77 @@ export function addKarmanFairing(
   mat: MaterialKey
 ): void {
   const rings: Vec3[][] = [];
-  const segs = 18;
-  for (let i = 0; i <= 8; i++) {
-    const t = i / 8;
+  const segs = 28;
+  const steps = 20;
+  for (let i = 0; i <= steps; i++) {
+    const t = 0.5 * (1 - Math.cos((i / steps) * Math.PI));
     const z = center.z + lerp(-length * 0.5, length * 0.5, t);
-    const bulge = Math.pow(Math.sin(t * Math.PI), 0.52);
-    const rx = Math.max(0.04, halfW * bulge);
-    const ry = Math.max(0.03, height * 0.5 * bulge);
+    const bulge = Math.pow(Math.sin(t * Math.PI), 0.48);
+    const rx = Math.max(0.02, halfW * bulge);
+    const ry = Math.max(0.015, height * 0.5 * bulge);
     const pts: Vec3[] = [];
     for (let k = 0; k < segs; k++) {
       const a = (k / segs) * Math.PI * 2;
       const sx = Math.cos(a);
       const sy = Math.sin(a);
       pts.push({
-        x: center.x + Math.sign(sx) * Math.pow(Math.abs(sx), 0.72) * rx,
-        y: center.y + Math.sign(sy) * Math.pow(Math.abs(sy), 0.78) * ry,
+        x: center.x + Math.sign(sx) * Math.pow(Math.abs(sx), 0.78) * rx,
+        y: center.y + Math.sign(sy) * Math.pow(Math.abs(sy), 0.82) * ry,
         z,
       });
     }
     rings.push(pts);
   }
   b.addLoftRings(mat, rings, true, true, true, true, mat, mat);
+}
+
+/** Smooth rounded lofted aerodynamic turbine/carburetor/oil-cooler air intake scoop facing +Z! */
+export function addScoopFairing(
+  b: MeshBatcher,
+  mouthCenter: THREE.Vector3,
+  width: number,
+  height: number,
+  length: number,
+  mat: MaterialKey,
+  lipMat: MaterialKey = 'air_alu_dull'
+): void {
+  const rings: Vec3[][] = [];
+  const segs = 20;
+  const steps = 12;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps; // 0 = tapered aft tail (-length), 1 = rounded front mouth (0)
+    const z = mouthCenter.z + lerp(-length, 0, t);
+    const bulge = t < 0.75 ? Math.pow(Math.sin((t / 0.75) * Math.PI * 0.5), 0.55) : lerp(1.0, 0.90, (t - 0.75) / 0.25);
+    const rx = Math.max(0.012, width * 0.5 * bulge);
+    const ry = Math.max(0.010, height * 0.5 * bulge);
+    const pts: Vec3[] = [];
+    for (let k = 0; k < segs; k++) {
+      const a = (k / segs) * Math.PI * 2;
+      const sx = Math.cos(a), sy = Math.sin(a);
+      pts.push({
+        x: mouthCenter.x + Math.sign(sx) * Math.pow(Math.abs(sx), 0.62) * rx,
+        y: mouthCenter.y + Math.sign(sy) * Math.pow(Math.abs(sy), 0.68) * ry,
+        z,
+      });
+    }
+    rings.push(pts);
+  }
+  b.addLoftRings(mat, rings, true, true, true, false, mat, 'interior_void');
+  // Sleek beveled metallic intake lip + recessed dark turbine throat!
+  const lipIn: Vec3[] = [];
+  const lipOut: Vec3[] = [];
+  const throat: Vec3[] = [];
+  for (let k = 0; k < segs; k++) {
+    const a = (k / segs) * Math.PI * 2;
+    const sx = Math.cos(a), sy = Math.sin(a);
+    const ux = Math.sign(sx) * Math.pow(Math.abs(sx), 0.62) * width * 0.5;
+    const uy = Math.sign(sy) * Math.pow(Math.abs(sy), 0.68) * height * 0.5;
+    lipOut.push({ x: mouthCenter.x + ux * 0.90, y: mouthCenter.y + uy * 0.90, z: mouthCenter.z });
+    lipIn.push({ x: mouthCenter.x + ux * 0.72, y: mouthCenter.y + uy * 0.72, z: mouthCenter.z - 0.04 });
+    throat.push({ x: mouthCenter.x + ux * 0.68, y: mouthCenter.y + uy * 0.68, z: mouthCenter.z - Math.min(0.28, length * 0.25) });
+  }
+  b.addLoftRings(lipMat, [lipOut, lipIn], true, true, false, false);
+  b.addLoftRings('interior_void', [lipIn, throat], true, true, false, true, 'interior_void', 'interior_void');
 }
 
 /* ============================================================================
@@ -1642,8 +2219,8 @@ export function addPropeller(
   for (let i = 0; i < blades; i++) {
     const a = (i / blades) * Math.PI * 2;
     const isBent = bentIndices.has(i);
-    const bendAmt = isBent ? -lerp(0.18, 0.34, rng()) * radius : 0; // curl cleanly aft (-Z)
-    const bendStart = isBent ? lerp(0.50, 0.70, rng()) : 1.2;
+    const bendAmt = isBent ? -lerp(0.14, 0.24, rng()) * radius : 0; // smooth graceful aft curl (-Z)
+    const bendStart = isBent ? lerp(0.56, 0.70, rng()) : 1.2;
     b.pushTransform([0, 0, 0], [0, 0, a]);
 
     // Blade-root clamp collar / retention socket / spinner cutout gasket
@@ -1809,8 +2386,9 @@ export function addRadialEngine(
   const bafY = length - engDepth * 1.65;
   const engY = length - engDepth;
   b.addCylinder('interior_void', radius * 0.70, radius * 0.70, 0.08, 22, 0, bafY, 0);
-  b.pushTransform([0, engY + radius * 0.08, 0], [Math.PI * 0.5, 0, 0]);
-  b.addTorus('air_alu_polished', radius * 0.38, radius * 0.026, 20, 6);
+  // Ignition manifold collector ring sits concentric in local XZ plane (addTorus axis is already +Y!)
+  b.pushTransform([0, engY + radius * 0.08, 0], [0, 0, 0]);
+  b.addTorus('air_alu_polished', radius * 0.38, radius * 0.026, 22, 6);
   b.popMatrix();
   b.addLathe(
     'air_alu_dull',
@@ -1854,17 +2432,11 @@ export function addRadialEngine(
       b.popMatrix();
     }
   }
-  // Top carburetor air scoop & bottom oil-cooler scoop + exhaust collector stub
+  // Smooth lofted top carburetor air scoop & bottom oil-cooler scoop + exhaust collector stub
   if (scoops) {
-    b.pushTransform([0, radius * 1.04, -length * 0.36]);
-    b.addBox(cowlMat, radius * 0.32, radius * 0.24, length * 0.48);
-    b.addBox('interior_void', radius * 0.24, radius * 0.16, 0.06, 0, 0, length * 0.23);
-    b.popMatrix();
-    b.pushTransform([0, -radius * 1.04, -length * 0.42]);
-    b.addBox(metalMat, radius * 0.36, radius * 0.26, length * 0.54);
-    b.addBox('interior_void', radius * 0.28, radius * 0.18, 0.06, 0, 0, length * 0.26);
-    b.popMatrix();
-    b.addTube('air_exhaust_hot', [v3(radius * 0.88, -radius * 0.45, -length * 0.32), v3(radius * 1.08, -radius * 0.56, -length * 0.72)], radius * 0.095, 7, true, true);
+    addScoopFairing(b, v3(0, radius * 0.98, -length * 0.14), radius * 0.34, radius * 0.24, length * 0.52, cowlMat, metalMat);
+    addScoopFairing(b, v3(0, -radius * 0.98, -length * 0.18), radius * 0.38, radius * 0.26, length * 0.58, metalMat, 'air_alu_polished');
+    b.addTube('air_exhaust_hot', [v3(radius * 0.88, -radius * 0.45, -length * 0.32), v3(radius * 1.08, -radius * 0.56, -length * 0.72)], radius * 0.095, 8, true, true);
   }
   b.popMatrix();
 }
@@ -2002,10 +2574,26 @@ export function addTurbofanNacelle(
     b.popMatrix();
   }
 
-  // Optional nacelle vortex-generator chine strake (signature 737/A320 inboard cowl blade!)
+  // Optional sleek tapered swept nacelle vortex-generator chine strake (signature 737/A320 inboard cowl blade!)
   if (strakeSide !== 0) {
-    b.pushTransform([strakeSide * radius * 1.05, radius * 0.32, length * 0.24], [0, 0, strakeSide * 0.22]);
-    b.addBox(cowlMat, radius * 0.22, 0.024, length * 0.28);
+    b.pushTransform([strakeSide * radius * 0.96, radius * 0.30, length * 0.24], [0, 0, strakeSide * 0.24]);
+    addAirfoilWing(b, {
+      side: strakeSide,
+      root: v3(0, 0, 0),
+      span: radius * 0.24,
+      rootChord: length * 0.26,
+      tipChord: length * 0.09,
+      sweepZ: -length * 0.07,
+      dihedralY: 0,
+      thickness: 0.08,
+      camber: 0,
+      skinMat: cowlMat,
+      ribMat: cowlMat,
+      roundedTip: false,
+      controlStyle: 'none',
+      detailLines: false,
+      airfoilSegs: 10,
+    });
     b.popMatrix();
   }
 
@@ -2029,14 +2617,15 @@ export function addTurbofanNacelle(
     addDanglingCable(b, v3(radius * 0.32, radius * 1.04, 0.1), v3(radius * 0.88, radius * 0.35, -0.45), 0.32, 0.026);
   }
 
-  // Sleek aerodynamic swept blade pylon connecting upward to the wing!
+  // Sleek aerodynamic swept blade pylon connecting upward into the wing (hasRudder: false!)
   if (pylon) {
-    const h = Math.max(0.35, pylon.topY - radius * 0.72);
+    const h = Math.max(0.28, pylon.topY - radius * 0.72);
     const sz = pylon.shiftZ ?? -length * 0.28;
-    addTailFin(b, v3(0, radius * 0.72, -length * 0.08), h, length * 0.92, length * 0.78, sz, pylon.mat ?? cowlMat, 'air_titanium', {
+    addTailFin(b, v3(0, radius * 0.72, -length * 0.14), h, length * 0.88, length * 0.74, sz, pylon.mat ?? cowlMat, 'air_titanium', {
       dorsalFillet: false,
       roundedTip: false,
       leadingEdgeMat: 'air_titanium',
+      hasRudder: false,
     });
   }
   b.popMatrix();
@@ -2054,79 +2643,96 @@ export function addExposedRadome(
   length: number,
   ribMat: MaterialKey,
   dishMat: MaterialKey,
-  shellOuterMat: MaterialKey
+  shellOuterMat: MaterialKey,
+  ryTopOpt?: number
 ): void {
   b.pushTransform([basePos.x, basePos.y, basePos.z], [0, 0, 0]);
-  const radAt = (t: number) => Math.pow(Math.max(0, 1 - t * 0.97), 0.56);
+  const ryBot = ry;
+  const ryTop = ryTopOpt ?? ry;
+  const radAt = (t: number) => Math.pow(Math.max(0, 1 - t * 0.985), 0.56);
+  const ptOnCone = (t: number, a: number, scale = 1.0): Vec3 => {
+    const sc = radAt(t) * scale;
+    const sa = Math.sin(a);
+    return { x: Math.cos(a) * rx * sc, y: sa * (sa >= 0 ? ryTop : ryBot) * sc, z: t * length };
+  };
 
-  // Riveted circular pressure bulkhead + avionics boxes
-  b.pushTransform([0, 0, 0.04], [Math.PI * 0.5, 0, 0], [1, 1, ry / rx]);
-  b.addCylinder('air_alu_dark', rx * 0.97, rx * 0.97, 0.14, 24);
+  // Flush riveted pressure bulkhead + sleek machined circumferential radome hinge flange collar!
+  const collarRings: Vec3[][] = [];
+  const cSegs = 32;
+  for (const [cz, sc] of [[-0.04, 1.005], [0.02, 1.012], [0.09, 0.992]] as const) {
+    const ring: Vec3[] = [];
+    for (let k = 0; k < cSegs; k++) {
+      const a = (k / cSegs) * Math.PI * 2;
+      const sa = Math.sin(a);
+      ring.push({ x: Math.cos(a) * rx * sc, y: sa * (sa >= 0 ? ryTop : ryBot) * sc, z: cz });
+    }
+    collarRings.push(ring);
+  }
+  b.addLoftRings('air_alu_dull', collarRings, true, true, false, false);
+  const bhScaleY = ((ryTop + ryBot) * 0.5) / rx;
+  b.pushTransform([0, (ryTop - ryBot) * 0.25, 0.04], [Math.PI * 0.5, 0, 0], [1, 1, bhScaleY]);
+  b.addCylinder('air_alu_dark', rx * 0.96, rx * 0.96, 0.10, 28);
   b.popMatrix();
-  for (const [bx, by] of [[-0.36, -0.34], [0.36, -0.34], [0, 0.38]] as const) {
-    b.addBox('air_gunmetal', rx * 0.28, ry * 0.22, 0.24, bx * rx, by * ry, 0.22);
+  for (const [bx, by] of [[-0.36, -0.34], [0.36, -0.34], [0, 0.36]] as const) {
+    b.addBox('air_gunmetal', rx * 0.26, ryBot * 0.22, 0.24, bx * rx, by * (by >= 0 ? ryTop : ryBot), 0.22);
   }
   // Detailed flat-plate slotted-array weather radar antenna dish on gimbal tripod!
   b.pushTransform([0, 0.02, 0.62], [Math.PI * 0.5 - 0.12, 0.10, 0]);
-  b.addCylinder('air_alu_polished', rx * 0.56, rx * 0.56, 0.06, 20);
-  b.addCylinder(dishMat, rx * 0.52, rx * 0.38, 0.09, 18, 0, -0.05, 0);
+  b.addCylinder('air_alu_polished', rx * 0.56, rx * 0.56, 0.06, 24);
+  b.addCylinder(dishMat, rx * 0.52, rx * 0.38, 0.09, 22, 0, -0.05, 0);
   b.popMatrix();
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + 0.4;
-    b.addTube('air_alu_dull', [v3(Math.cos(a) * rx * 0.28, Math.sin(a) * ry * 0.28, 0.08), v3(0, 0.02, 0.52)], 0.026, 4);
+    b.addTube('air_alu_dull', [v3(Math.cos(a) * rx * 0.28, Math.sin(a) * ryBot * 0.28, 0.08), v3(0, 0.02, 0.52)], 0.024, 5);
   }
 
-  // 16 parabolic meridian ribs + 5 concentric hoop rings
+  // 16 smooth parabolic meridian ribs + 5 concentric hoop rings matching exact asymmetric fuselage cross-section!
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
     const pts: THREE.Vector3[] = [];
-    for (let s = 0; s <= 6; s++) {
-      const t = s / 6;
-      const sc = radAt(t);
-      pts.push(v3(Math.cos(a) * rx * sc, Math.sin(a) * ry * sc, t * length));
+    for (let s = 0; s <= 10; s++) {
+      const p = ptOnCone(s / 10, a, 0.992);
+      pts.push(v3(p.x, p.y, p.z));
     }
-    b.addTube(i % 2 === 0 ? ribMat : 'air_alu_dull', pts, i % 2 === 0 ? 0.028 : 0.018, 4, true, true);
+    b.addTube(i % 2 === 0 ? ribMat : 'air_alu_dull', pts, i % 2 === 0 ? 0.024 : 0.016, 5, true, true);
   }
   for (const t of [0.16, 0.36, 0.56, 0.76, 0.90]) {
-    const sc = radAt(t);
     const loop: THREE.Vector3[] = [];
-    for (let k = 0; k <= 20; k++) {
-      const a = (k / 20) * Math.PI * 2;
-      loop.push(v3(Math.cos(a) * rx * sc, Math.sin(a) * ry * sc, t * length));
+    for (let k = 0; k <= 28; k++) {
+      const p = ptOnCone(t, (k / 28) * Math.PI * 2, 0.992);
+      loop.push(v3(p.x, p.y, p.z));
     }
-    b.addTube(ribMat, loop, 0.024, 4, false, false);
+    b.addTube(ribMat, loop, 0.021, 5, false, false);
   }
 
-  // Smooth jagged upper-hemisphere remaining curved fiberglass radome shell (real paraboloid grid!)
-  const nu = 7;
-  const nv = 10;
+  // Silky-smooth curved diagonal-torn remaining fiberglass radome shell (parameterized tear edge — ZERO stair-step voxels!)
+  const nu = 16;
+  const nv = 22;
   const grid: Vec3[][] = [];
   for (let i = 0; i <= nu; i++) {
-    const t = lerp(0.02, 0.94, i / nu);
-    const sc = radAt(t) * 1.02;
+    const t = lerp(0.0, 0.94, i / nu);
+    const sCurve = t * t * (3 - 2 * t);
+    const aStart = 0.26 + 0.14 * Math.sin(t * Math.PI * 1.4);
+    const aEnd = lerp(Math.PI * 1.02, 0.42, sCurve);
     const row: Vec3[] = [];
     for (let j = 0; j <= nv; j++) {
-      const a = lerp(0.25, Math.PI * 0.92, j / nv);
-      row.push({ x: Math.cos(a) * rx * sc, y: Math.sin(a) * ry * sc, z: t * length });
+      const a = lerp(aStart, aEnd, j / nv);
+      row.push(ptOnCone(t, a, 1.008));
     }
     grid.push(row);
   }
   b.addThickShellGrid(
     grid,
-    0.045,
-    (i, j) => {
-      const t = i / nu;
-      const v = j / nv;
-      return v > 0.12 + 0.42 * Math.sin(t * Math.PI * 1.3 + 0.5);
-    },
+    0.036,
+    () => true,
     () => shellOuterMat,
     'air_radome_tan',
-    'air_scorch',
-    false,
+    'air_radome_tan',
+    true,
     { u0: true, u1: true, v0: true, v1: true }
   );
-  // Nose lightning-diverter tip cap
-  b.addSphere('air_alu_dull', rx * 0.14, 8, 6, 0, 0, length * 0.98, 1, 1, 0.65);
+  // Smooth rounded nose lightning-diverter tip cap
+  b.addSphere('air_alu_dull', rx * 0.14, 14, 10, 0, 0, length * 0.985, 1, 1, 0.65);
   b.popMatrix();
 }
 
@@ -2786,24 +3392,27 @@ export function addAirframeAvionics(
       b.addCylinder('air_gunmetal', 0.036, 0.042, 0.06, 6, pa.x + side * 0.02, pa.y, pa.z);
     }
   }
-  // Swept dorsal/ventral VHF sharkfin blade antennas
+  // Sleek swept tapered airfoil VHF shark-fin blade antennas (NOT blocky flat boxes!)
   for (const vu of vhfUs) {
     if (inRaceTunnelCore(vu, zones, 1.05)) continue;
     const p = ev.evalPt(vu, 1.0, 1);
-    b.pushTransform([0, p.y + 0.20, p.z], [-0.42, 0, 0]);
-    b.addBox(pal.skinA, 0.04, 0.44, 0.34);
-    b.popMatrix();
+    addKarmanFairing(b, v3(0, p.y - 0.005, p.z - 0.04), 0.055, 0.045, 0.48, pal.dull);
+    addTailFin(b, v3(0, p.y - 0.02, p.z), 0.36, 0.40, 0.14, -0.22, pal.skinA, pal.dull, {
+      dorsalFillet: false,
+      roundedTip: true,
+      hasRudder: false,
+    });
   }
-  // Sleek dorsal SATCOM Wi-Fi radome hump
+  // Sleek smooth 20x12 dorsal SATCOM Wi-Fi radome hump
   if (satcomU && !inRaceTunnelCore(satcomU, zones, 1.1)) {
     const p = ev.evalPt(satcomU, 1.0, 1);
-    b.addSphere(pal.skinA, 0.62, 12, 8, 0, p.y + 0.04, p.z, 0.92, 0.42, 2.35);
+    addKarmanFairing(b, v3(0, p.y + 0.02, p.z), 0.56, 0.48, 2.85, pal.skinA);
   }
-  // Dorsal red anti-collision beacon dome
+  // Dorsal red anti-collision beacon dome on flush machined collar
   if (beaconU && !inRaceTunnelCore(beaconU, zones, 1.05)) {
     const p = ev.evalPt(beaconU, 1.0, 1);
-    b.addCylinder(pal.polished, 0.08, 0.10, 0.04, 8, 0, p.y + 0.02, p.z);
-    b.addSphere('air_beacon_red', 0.068, 8, 6, 0, p.y + 0.06, p.z);
+    b.addCylinder(pal.polished, 0.08, 0.11, 0.04, 14, 0, p.y + 0.015, p.z);
+    b.addSphere('air_beacon_red', 0.068, 14, 10, 0, p.y + 0.055, p.z);
   }
   // Metallic APU exhaust pipe sticking out of tailcone tip
   if (apu) {

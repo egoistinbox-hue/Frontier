@@ -10,6 +10,7 @@ import {
   addPropeller,
   addRadialEngine,
   addRoundel,
+  addScoopFairing,
   addSculptedCockpit,
   addTailFin,
   addWindowRow,
@@ -53,8 +54,8 @@ export function buildWW2Fighter(mats: MaterialLibrary, variant: AircraftVariant,
 
   const zones = generateShipDamage('ww2-fighter', damage, undefined, 2, [0.18, 0.76], [0.34, 0.80], 0.65);
   addLoftedFuselage(b, stations, zones, pal, {
-    nu: 72,
-    nv: 28,
+    nu: 96,
+    nv: 38,
     thickness: 0.048,
     stripeV: null,
     bellyV: 0.36,
@@ -78,18 +79,14 @@ export function buildWW2Fighter(mats: MaterialLibrary, variant: AircraftVariant,
     },
   });
 
-  // Iconic chin carburetor intake scoop beneath spinner + deep ventral Meredith-effect radiator belly scoop!
-  b.pushTransform([0, 0.72, 4.05]);
-  b.addBox(pal.belly, 0.34, 0.26, 1.05);
-  b.addBox('interior_void', 0.26, 0.18, 0.08, 0, 0, 0.50);
-  b.popMatrix();
-  // Smooth lofted P-51D ventral radiator scoop with protruding boundary-layer splitter lip & hinged exit door!
+  // Smooth lofted chin carburetor intake scoop beneath spinner + deep ventral Meredith-effect radiator belly scoop!
+  addScoopFairing(b, v3(0, 0.72, 4.56), 0.36, 0.26, 1.18, pal.belly, 'air_alu_dull');
+  // Smooth lofted P-51D ventral radiator scoop with rounded boundary-layer splitter intake & hinged exit door!
   b.pushTransform([0, 0.42, -0.35]);
-  addKarmanFairing(b, v3(0, 0.18, -0.15), 0.46, 0.68, 3.15, pal.belly);
-  b.addBox(pal.belly, 0.72, 0.46, 0.36, 0, 0.12, 1.05); // squared intake cowl mouth
-  b.addBox('interior_void', 0.58, 0.34, 0.14, 0, 0.12, 1.22);
+  addKarmanFairing(b, v3(0, 0.18, -0.25), 0.44, 0.64, 3.05, pal.belly);
+  addScoopFairing(b, v3(0, 0.14, 1.24), 0.68, 0.44, 1.15, pal.belly, 'air_alu_dull');
   b.pushTransform([0, -0.02, -1.45], [-0.32, 0, 0]); // hinged cooling flap
-  b.addBox(pal.dull, 0.56, 0.05, 0.48);
+  b.addBox(pal.dull, 0.54, 0.045, 0.48);
   b.popMatrix();
   b.popMatrix();
 
@@ -103,7 +100,7 @@ export function buildWW2Fighter(mats: MaterialLibrary, variant: AircraftVariant,
       b.popMatrix();
     }
     // Fuselage RAF/Allied roundel
-    addRoundel(b, v3(side * 0.39, 1.24, -1.55), [0, side * 0.14, -side * Math.PI * 0.5], 0.36);
+    addRoundel(b, v3(side * 0.475, 1.24, -1.02), [0, -side * 0.08, -side * Math.PI * 0.5], 0.34);
   }
 
   // Smooth lofted blown teardrop bubble canopy on sleek recessed rails + cockpit interior (seat, headrest, gunsight!)
@@ -135,9 +132,9 @@ export function buildWW2Fighter(mats: MaterialLibrary, variant: AircraftVariant,
     canRings.push(pts);
   }
   b.addLoftRings('air_cockpit_glass', canRings, true, true, true, true, 'air_gunmetal', 'air_gunmetal');
-  // Thick painted windshield bow arch separating front windscreen from sliding bubble
-  b.pushTransform([0, 0.10, 0.48], [-0.22, 0, 0]);
-  b.addTorus(pal.skinA, 0.35, 0.030, 16, 6, Math.PI);
+  // Painted windshield bow arch fitted mathematically skin-tight to the P-51D blown bubble at z=0.48!
+  b.pushTransform([0, 0.08, 0.48], [-Math.PI * 0.5 - 0.18, 0, 0], [0.905, 1.0, 1.18]);
+  b.addTorus(pal.skinA, 0.34, 0.025, 22, 8, Math.PI);
   b.popMatrix();
   b.popMatrix();
   // Dorsal whip radio mast behind canopy
@@ -174,7 +171,8 @@ export function buildWW2Fighter(mats: MaterialLibrary, variant: AircraftVariant,
       droopY: side === 1 ? -0.18 : 0,
       roundedTip: true,
       flapDeflect: true,
-      airfoilSegs: 20,
+      controlStyle: 'ww2',
+      airfoilSegs: 22,
     });
     if (side === -1) {
       addRoundel(b, v3(-3.65, 1.38, 0.68), [0, 0, -0.09], 0.58);
@@ -295,8 +293,8 @@ export function buildWW2Transport(mats: MaterialLibrary, variant: AircraftVarian
   ];
 
   const ev = addLoftedFuselage(b, stations, zones, pal, {
-    nu: 84,
-    nv: 30,
+    nu: 108,
+    nv: 42,
     thickness: 0.075,
     stripeV: null,
     bellyV: (u) => lerp(0.32, 0.38, clamp((u - 0.7) * 3, 0, 1)),
@@ -369,6 +367,7 @@ export function buildWW2Transport(mats: MaterialLibrary, variant: AircraftVarian
       droopY: side === 1 ? -0.35 : -0.10,
       roundedTip: true,
       flapDeflect: true,
+      controlStyle: 'ww2',
     });
     if (side === 1) {
       addDanglingCable(b, v3(11.1, 1.88, -0.55), v3(12.2, 0.35, -0.85), 0.38, 0.024);

@@ -10,6 +10,7 @@ import {
   addLandingGear,
   addLoftedFuselage,
   addPropeller,
+  addScoopFairing,
   addSculptedCockpit,
   addTailFin,
   addTurbofanNacelle,
@@ -22,6 +23,7 @@ import {
 import { createBreakableDeckGap, generateShipDamage } from './damage';
 import { MeshBatcher, v3 } from './geom';
 import type { MaterialLibrary } from './materials';
+import { lerp } from './rng';
 import { DEFAULT_DAMAGE, type AircraftVariant, type DamageConfig } from './types';
 
 export interface BuiltAirliner {
@@ -115,8 +117,8 @@ export function buildAirlinerJet(
 
   const fb = new MeshBatcher();
   const evFore = addLoftedFuselage(fb, stations, zones, pal, {
-    nu: 84,
-    nv: 30,
+    nu: 108,
+    nv: 42,
     uMin: split ? splitU : 0.0,
     uMax: noseUMax,
     thickness: 0.105,
@@ -146,12 +148,13 @@ export function buildAirlinerJet(
     floorY: 2.08,
     eyebrows: true,
     cornerFrac: 0.24,
+    maxU: exposedRadome ? 0.925 : 0.935,
   });
 
-  // Exposed geodesic 16-rib radar cone & slotted-array weather radar dish at nose (Ref 3!)
+  // Exposed geodesic 16-rib radar cone & slotted-array weather radar dish matching exact asymmetric station 0.926!
   if (exposedRadome) {
     const radSt = evFore.sampleStation(0.926);
-    addExposedRadome(fb, v3(0, radSt.cy - 0.12, radSt.z - 0.06), radSt.rx * 0.98, radSt.ryBot * 0.84, 2.38, pal.rib, pal.dull, pal.skinA);
+    addExposedRadome(fb, v3(0, radSt.cy, radSt.z - 0.02), radSt.rx * 0.995, radSt.ryBot * 0.99, 2.32, pal.rib, pal.dull, pal.skinA, radSt.ryTop * 0.99);
   }
 
   // Fuselage-conforming curved rounded-rect boarding doors (L1/R1) + overwing exits + squircle windows!
@@ -192,8 +195,8 @@ export function buildAirlinerJet(
   const ab = new MeshBatcher();
   if (split) {
     const evAft = addLoftedFuselage(ab, stations, zones, pal, {
-      nu: 84,
-      nv: 30,
+      nu: 108,
+      nv: 42,
       uMin: 0.0,
       uMax: splitU - 0.02,
       thickness: 0.105,
@@ -254,6 +257,7 @@ export function buildAirlinerJet(
       continue;
     }
     const snap = side === 1 ? 0.72 : 1.0;
+    const droop = side === 1 ? -0.45 : -0.14;
     addAirfoilWing(wingB, {
       side,
       root: v3(side * 1.72, 1.12, 1.25),
@@ -267,17 +271,25 @@ export function buildAirlinerJet(
       ribMat: pal.rib,
       leadingEdgeMat: pal.polished,
       snapFrac: snap,
-      droopY: side === 1 ? -0.45 : -0.14,
+      droopY: droop,
       wingletH: side === -1 ? 2.15 : 0,
       flapTracks: 4,
       flapDeflect: true,
+      controlStyle: 'airliner',
+      flapSplits: [0.226],
     });
     if (snap < 0.98) {
       addDanglingCable(wingB, v3(side * 12.6, 1.85, -3.4), v3(side * 13.8, 0.25, -3.8), 0.35, 0.028);
     }
 
-    // Iconic CFM56-7B "hamster-pouch" high-bypass turbofan on sleek swept blade pylon!
-    const engPos = v3(side * 5.25, 0.62, 2.55);
+    // Iconic CFM56-7B "hamster-pouch" high-bypass turbofan anchored directly to exact wing chord/elevation (ZERO poke-through!)
+    const exAbs = 5.25;
+    const fEng = (exAbs - 1.72) / 15.6;
+    const wyEng = 1.12 + 1.55 * fEng + droop * fEng * fEng;
+    const wzEng = 1.25 - 6.4 * fEng;
+    const wcEng = lerp(5.55, 1.48, fEng);
+    const wLeEng = wzEng + 0.25 * wcEng;
+    const engPos = v3(side * exAbs, 0.48, wLeEng + 1.32);
     if (detachPortEngine && side === 1) {
       const eb = new MeshBatcher();
       addTurbofanNacelle(eb, v3(0, 1.05, 0), 1.16, 4.15, pal.skinA, pal.polished, 'air_titanium', {
@@ -287,14 +299,14 @@ export function buildAirlinerJet(
         strakeSide: -1,
       });
       detachedEngine = eb.build(`${group.name}_DetachedEngine`, mats);
-      detachedEngine.position.set(7.6, -0.35, 5.4);
-      detachedEngine.rotation.set(0.18, 0.36, 0.32);
+      detachedEngine.position.set(6.8, -0.35, 4.6);
+      detachedEngine.rotation.set(0.14, 0.28, 0.26);
       group.add(detachedEngine);
     } else {
       addTurbofanNacelle(wingB, engPos, 1.16, 4.15, pal.skinA, pal.polished, 'air_titanium', {
         bladeCount: 24,
         hamsterPouch: true,
-        pylon: { topY: 1.58, shiftZ: -1.15, mat: pal.skinA },
+        pylon: { topY: wyEng - engPos.y + 0.04, shiftZ: wzEng - engPos.z - 0.12, mat: pal.skinA },
         strakeSide: -side as 1 | -1,
       });
     }
@@ -431,8 +443,8 @@ export function buildTurboprop(mats: MaterialLibrary, variant: AircraftVariant, 
   ];
 
   const ev = addLoftedFuselage(b, stations, zones, pal, {
-    nu: 78,
-    nv: 28,
+    nu: 100,
+    nv: 40,
     thickness: 0.085,
     stripeV: [0.46, 0.51],
     stripeU: [0.12, 0.88],
@@ -452,7 +464,7 @@ export function buildTurboprop(mats: MaterialLibrary, variant: AircraftVariant, 
   });
 
   // Deeply-recessed rounded-corner 6-pane wraparound cockpit windshield + pill eyebrow windows + wipers (Ref 2!)
-  addSculptedCockpit(b, ev, tpPanes, pal, { depth: 0.20, collarWidth: 0.072, interiorU: 0.88, floorY: 1.55, eyebrows: true, cornerFrac: 0.24 });
+  addSculptedCockpit(b, ev, tpPanes, pal, { depth: 0.20, collarWidth: 0.072, interiorU: 0.88, floorY: 1.55, eyebrows: true, cornerFrac: 0.24, maxU: 0.934 });
 
   // Open dark nose-gear well with twin ribbed hinged doors & collapsed twin-wheel nose bogie (Ref 2!)
   for (const side of [-1, 1] as const) {
@@ -479,13 +491,14 @@ export function buildTurboprop(mats: MaterialLibrary, variant: AircraftVariant, 
   // Crisp tight row of 16 beveled vertical oval passenger windows (Ref 2!) + seats + avionics
   addWindowRow(b, ev, zones, 0.275, 0.775, 0.58, 16, 0.28, 0.38, pal.glass, true, 55 + damage.seed);
   addCabinSeats(b, ev, zones, 0.29, 0.75, 0.28, 12, 'air_seat_blue', pal.dull, 2);
-  addAirframeAvionics(b, ev, zones, pal, { pitotU: 0.90, vhfUs: [0.72, 0.28], beaconU: 0.58, apu: true });
+  addAirframeAvionics(b, ev, zones, pal, { pitotU: 0.90, vhfUs: [0.70, 0.28], beaconU: 0.77, apu: true });
 
-  // Smooth dorsal wing-box saddle fairing
-  addKarmanFairing(b, v3(0, 3.08, 0.45), 1.48, 0.72, 6.2, pal.skinA);
+  // Sleek smooth dorsal wing-box saddle fairing (Ref 2!)
+  addKarmanFairing(b, v3(0, 3.06, 0.45), 1.42, 0.48, 6.2, pal.skinA);
 
   // High-mounted straight-tapered ATR-72 wings (black rubber de-icer boots, 3 flap tracks, rounded tips!)
   for (const side of [-1, 1] as const) {
+    const droop = side === 1 ? -0.32 : -0.10;
     addAirfoilWing(b, {
       side,
       root: v3(side * 0.98, 2.98, 0.55),
@@ -499,14 +512,24 @@ export function buildTurboprop(mats: MaterialLibrary, variant: AircraftVariant, 
       ribMat: pal.rib,
       leadingEdgeMat: 'air_deice_black',
       snapFrac: side === 1 ? 0.80 : 1.0,
-      droopY: side === 1 ? -0.32 : -0.10,
+      droopY: droop,
       roundedTip: true,
       flapTracks: 3,
       flapDeflect: true,
+      controlStyle: 'airliner',
+      flapSplits: [0.267],
     });
-    // Chunky sculpted turboprop engine nacelle + chin oil-cooler scoop + exhaust stack + 4-blade wide paddle prop!
-    const ex = side * 4.35;
-    b.pushTransform([ex, 2.38, 1.35], [Math.PI * 0.5, 0, 0]);
+    // Sculpted turboprop nacelle locked directly to exact wing geometry + smooth chin scoop + 4-blade paddle prop!
+    const exAbs = 4.35;
+    const fEng = (exAbs - 0.98) / 12.6;
+    const wyEng = 2.98 + 0.18 * fEng + droop * fEng * fEng;
+    const wzEng = 0.55 - 0.75 * fEng;
+    const wcEng = lerp(2.75, 1.28, fEng);
+    const wLeEng = wzEng + 0.25 * wcEng;
+    const ex = side * exAbs;
+    const ey = wyEng - 0.50;
+    const ez = wLeEng + 0.28;
+    b.pushTransform([ex, ey, ez], [Math.PI * 0.5, 0, 0]);
     b.addLathe(
       pal.skinA,
       [
@@ -518,21 +541,20 @@ export function buildTurboprop(mats: MaterialLibrary, variant: AircraftVariant, 
         [0.54, 2.28],
         [0.44, 2.15],
       ],
-      24,
+      26,
       false,
       true
     );
-    b.addCylinder('air_alu_polished', 0.56, 0.62, 0.14, 22, 0, 2.22, 0);
-    b.addCylinder('interior_void', 0.44, 0.44, 0.12, 18, 0, 2.18, 0);
+    b.addCylinder('air_alu_polished', 0.56, 0.62, 0.14, 24, 0, 2.22, 0);
+    b.addCylinder('interior_void', 0.44, 0.44, 0.12, 20, 0, 2.18, 0);
     b.popMatrix();
-    // Underslung chin turbine air intake scoop + side titanium exhaust stub
-    b.pushTransform([ex, 1.72, 2.45]);
-    b.addBox(pal.skinB, 0.62, 0.42, 1.45);
-    b.addBox('interior_void', 0.48, 0.30, 0.08, 0, 0, 0.72);
-    b.popMatrix();
-    b.addTube('air_exhaust_hot', [v3(ex + side * 0.66, 2.22, 1.55), v3(ex + side * 0.92, 2.08, 0.85)], 0.16, 10, true, true);
+    // Smooth faired upper nacelle-to-wing saddle blending directly into wing underside!
+    addKarmanFairing(b, v3(ex, (ey + wyEng) * 0.5 + 0.08, wzEng - 0.15), 0.56, Math.max(0.46, wyEng - ey + 0.24), wcEng * 1.38, pal.skinA);
+    // Smooth lofted rounded chin turbine air intake scoop (NOT a blocky box!) + side titanium exhaust stub
+    addScoopFairing(b, v3(ex, ey - 0.62, ez + 1.82), 0.64, 0.42, 1.65, pal.skinB, 'air_alu_dull');
+    b.addTube('air_exhaust_hot', [v3(ex + side * 0.66, ey - 0.14, ez + 0.20), v3(ex + side * 0.92, ey - 0.26, ez - 0.50)], 0.16, 12, true, true);
     // Huge wide straight-edged 4-blade black Hamilton Standard clipped-square paddle prop with white+yellow tips (Ref 2!)
-    addPropeller(b, v3(ex, 2.42, 3.68), 2.06, 4, pal.prop, pal.polished, pal.propTip, {
+    addPropeller(b, v3(ex, ey + 0.04, ez + 2.33), 2.06, 4, pal.prop, pal.polished, pal.propTip, {
       spinnerLen: 0.74,
       spinnerR: 0.36,
       bentSeed: (side === 1 ? 81 : 92) + damage.seed,

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Frontier — Procedural Shipwrecks for AAA Games</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b1114;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#eef3f2}
+  #app{position:fixed;inset:0}
+  canvas{display:block}
+  .panel{position:fixed;left:18px;top:18px;width:min(360px,calc(100vw - 36px));background:rgba(10,16,18,.72);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:16px 16px 14px;box-shadow:0 18px 50px rgba(0,0,0,.38)}
+  .eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#9fd8c9;font-weight:700}
+  h1{font-size:22px;line-height:1.08;margin:6px 0 6px}
+  .sub{font-size:12.5px;line-height:1.45;color:#c6d2cf;margin:0 0 12px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  button{appearance:none;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);color:#eef3f2;border-radius:12px;padding:10px 10px;font-weight:750;font-size:13px;cursor:pointer;text-align:left;transition:.15s}
+  button small{display:block;font-weight:550;color:#aebdb9;font-size:11px;margin-top:2px}
+  button:hover{background:rgba(255,255,255,.13)}
+  button.active{background:#dcefe6;color:#0d1a16;border-color:#dcefe6}
+  button.active small{color:#3d554d}
+  .badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:11px}
+  .badge{font-size:11px;font-weight:700;padding:5px 8px;border-radius:999px;background:rgba(159,216,201,.13);border:1px solid rgba(159,216,201,.25);color:#bfe8d8}
+  .info{margin-top:12px;border-top:1px solid rgba(255,255,255,.11);padding-top:11px}
+  .info h2{font-size:15px;margin:0 0 5px}
+  .info p{font-size:12.5px;line-height:1.5;color:#c9d5d1;margin:0 0 8px}
+  .specs{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;font-size:11.5px;color:#aebdb9}
+  .specs b{color:#fff;font-weight:800}
+  .toolbar{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+  .toolbar button{text-align:center;border-radius:999px;padding:10px 15px;background:rgba(10,16,18,.72);backdrop-filter:blur(12px)}
+  .toolbar button.on{background:#e8b477;color:#201406;border-color:#e8b477}
+  .hint{position:fixed;right:18px;bottom:16px;font-size:12px;color:rgba(255,255,255,.75);background:rgba(10,16,18,.55);padding:8px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(10px)}
+  .loading{position:fixed;inset:0;display:none;place-items:center;background:rgba(5,8,9,.42);z-index:5;font-weight:800;letter-spacing:.03em}
+  .loading.show{display:grid}
+  @media(max-width:640px){.panel{width:calc(100vw - 24px);left:12px;top:12px}.hint{display:none}.toolbar{bottom:12px;width:calc(100vw - 24px)}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="loading" id="loading">Building wreck…</div>
+
+<section class="panel" aria-label="Shipwreck variants">
+  <div class="eyebrow">Frontier · AAA-ready scene builder</div>
+  <h1>Shipwrecks, sculpted<br/>not blocked out.</h1>
+  <p class="sub">Hull forms are lofted from curved naval sections, then torn, listed and buried. Every surface is a flat PBR material with painted vertex weathering — <b>zero image textures, zero AI images</b>.</p>
+  <div class="grid" id="variantGrid">
+    <button data-v="desertOld">🏜 Desert<small>Old wooden sailing ship</small></button>
+    <button data-v="desertModern">🚢 Desert<small>Modern steel cargo ship</small></button>
+    <button data-v="oceanOld">🌊 Under the ocean<small>Old wooden sailing ship</small></button>
+    <button data-v="oceanModern">🤿 Under the ocean<small>Modern steel cargo ship</small></button>
+  </div>
+  <div class="badges"><span class="badge">Flat materials</span><span class="badge">No textures</span><span class="badge">Smooth lofted hulls</span><span class="badge">Broken ribs &amp; torn steel</span></div>
+  <div class="info">
+    <h2 id="title">Desert — Old Wooden Ship</h2>
+    <p id="desc"></p>
+    <div class="specs" id="specs"></div>
+  </div>
+</section>
+
+<div class="toolbar">
+  <button id="rotateBtn" class="on">⟳ Auto-orbit</button>
+  <button id="resetBtn">⌖ Reset view</button>
+  <button id="exportBtn">⬇ Export ship GLB</button>
+</div>
+<div class="hint">Drag to orbit · Scroll to zoom · Right-drag to pan</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

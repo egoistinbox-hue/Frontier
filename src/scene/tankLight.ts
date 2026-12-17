@@ -6,15 +6,15 @@ import { addSideProfile, type TrackSpec } from './tankTreads';
 import {
   addAcousticCrossMast,
   addAesaPanel,
-  addArcArmorSlab,
   addBeveledBox,
   addBoltedFlangeRing,
+  addBustleStowageBasket,
   addCircularHatchDrum,
-  addCylindricalTurretDrum,
   addDriverVisionBar,
   addEngineGrille,
   addEossCameraPod,
   addGrabRail,
+  addHexagonalTurretShell,
   addLidarRadarDrum,
   addLoftedShroudZ,
   addLwrDrum,
@@ -137,41 +137,40 @@ export function buildR50Viper(
   }
   const skirtsGroup = sb.build('Viper_SideSkirts', mats);
 
-  // --- Turret: Pure Crisp Flat-Topped Circular-Cylindrical Vertical-Walled Unmanned Drum Turret! ---
+  // --- Turret: Sharp-Edged Diamond-Hex Unmanned Stealth Recon Turret (v15) ---
   const turretPivot = new THREE.Group();
   turretPivot.name = 'Viper_TurretPivot';
   turretPivot.position.set(0, 1.38, -0.02);
   const tb = new MeshBatcher();
 
-  addCylindricalTurretDrum(tb, {
+  addHexagonalTurretShell(tb, {
     radius: 0.98,
     height: 0.56,
-    topRatio: 0.99,
+    profile: 'stealth-hex',
+    widthScale: 1.06,
+    frontScale: 1.06,
+    chineBulge: 1.08,
+    topRatio: 0.88,
     chamferH: 0.065,
-    chamferRatio: 0.91,
-    segs: 32,
+    chamferRatio: 0.76,
     baseMat: pal.base,
     darkMat: pal.dark,
-    boltCount: 20,
-    ribCount: 12,
-    skipFrontRib: 0.58,
-    skipRearRib: 0.48,
-    beltYRatio: 0.52,
+    beltYRatio: 0.50,
     eraRing: {
-      count: 8,
+      count: 6,
       thick: 0.085,
       y0: 0.16,
       y1: 0.44,
-      gapRad: 0.09,
-      skipFrontRad: 0.55,
-      skipRearRad: 0.48,
       mat: pal.dark,
       topMat: pal.base,
     },
   });
-  // Prototype signal-orange curved accent band around lower drum waist
-  addArcArmorSlab(tb, pal.accent, 0, 0.132, 0.168, 0, 0.985, 1.036, 0.62, 1.45, 6);
-  addArcArmorSlab(tb, pal.accent, 0, 0.132, 0.168, 0, 0.985, 1.036, -1.45, -0.62, 6);
+  // Prototype signal-orange crisp straight facet accent strips along lower hex flanks
+  for (const s of [-1, 1] as const) {
+    tb.pushTransform([s * 1.06, 0.148, 0.02], [0, 0, s * 0.12]);
+    tb.addBox(pal.accent, 0.045, 0.038, 0.72, 0, 0, 0);
+    tb.popMatrix();
+  }
 
   // Compact cantilevered rear cylindrical-cheek ammo bustle
   addBeveledBox(tb, pal.base, 1.12, 0.40, 0.92, 0, 0.34, -1.18, 0.06, pal.dark);
@@ -367,49 +366,46 @@ export function buildC105Strider(
   }
   const skirtsGroup = sb.build('Strider_SideSkirts', mats);
 
-  // --- Turret: Crisp Stepped Circular-Cylindrical Core Turret + Curved Cheek Collars! ---
+  // --- Turret: Sharp-Edged Arrow-Hex Faceted Light Tank Turret (v15) ---
   const turretPivot = new THREE.Group();
   turretPivot.name = 'Strider_TurretPivot';
   turretPivot.position.set(0, 1.46, -0.34);
   const tb = new MeshBatcher();
 
-  addCylindricalTurretDrum(tb, {
+  addHexagonalTurretShell(tb, {
     radius: 1.12,
     height: 0.62,
-    topRatio: 0.97,
+    profile: 'arrow-hex',
+    widthScale: 1.04,
+    frontScale: 1.05,
+    chineBulge: 1.07,
+    topRatio: 0.88,
     chamferH: 0.075,
-    chamferRatio: 0.89,
-    segs: 32,
+    chamferRatio: 0.76,
     baseMat: pal.base,
     darkMat: pal.dark,
-    boltCount: 22,
-    ribCount: 10,
-    skipFrontRib: 0.62,
-    skipRearRib: 0.50,
     eraRing: {
-      count: 10,
-      thick: 0.11,
+      count: 6,
+      thick: 0.10,
       y0: 0.15,
       y1: 0.48,
-      gapRad: 0.06,
-      skipFrontRad: 0.52,
-      skipRearRad: 0.46,
       mat: pal.base,
       topMat: pal.dark,
     },
   });
 
-  // Cantilevered rear autoloader bustle drum housing (Cockerill 3105 signature silhouette!)
-  addBeveledBox(tb, pal.base, 1.38, 0.46, 1.32, 0, 0.36, -1.36, 0.06, pal.dark);
-  addBeveledBox(tb, pal.dark, 1.14, 0.05, 1.02, 0, 0.61, -1.38, 0.015);
-  addGrabRail(tb, -0.60, 0.59, -1.36, 0.96, 0);
-  addGrabRail(tb, 0.60, 0.59, -1.36, 0.96, 0);
+  // Cantilevered rear autoloader bustle + Image-9 open-bar rear stowage basket!
+  addBeveledBox(tb, pal.base, 1.38, 0.46, 1.24, 0, 0.36, -1.32, 0.06, pal.dark);
+  addBeveledBox(tb, pal.dark, 1.14, 0.05, 0.98, 0, 0.61, -1.34, 0.015);
+  addBustleStowageBasket(tb, pal.carbon, 0, 0.22, 0.56, -1.92, -2.38, 0.62, 0.50);
+  addGrabRail(tb, -0.60, 0.59, -1.32, 0.92, 0);
+  addGrabRail(tb, 0.60, 0.59, -1.32, 0.92, 0);
   // Crisp front mantlet rotor housing
   addBeveledBox(tb, pal.carbon, 0.82, 0.46, 0.62, 0, 0.36, 1.02, 0.05);
 
   for (const s of [-1, 1] as const) {
-    // Slanted 4-tube Cockerill smoke-grenade cluster flanking the cylindrical drum cheeks!
-    addSmokeBank(tb, pal.carbon, s * 1.24, 0.42, 0.56, 4, 1, s * 0.62, -0.28, 0.84);
+    // Slanted 2×2 Cockerill smoke-grenade cluster flanking the angled hex cheeks (fixed 4,1 -> 2,2)
+    addSmokeBank(tb, pal.carbon, s * 1.28, 0.44, 0.52, 2, 2, s * 0.68, -0.28, 0.84);
     // Flush side AESA panel seated outside the curved ERA armor ring
     addAesaPanel(tb, pal.carbon, s * 1.22, 0.36, -0.24, 0.42, 0.24, 0.065, [0, s * 1.57, 0]);
   }
@@ -573,39 +569,38 @@ export function buildLx120Lynx(
   }
   const skirtsGroup = sb.build('Lynx_SideSkirts', mats);
 
-  // --- Turret: Wide Stepped Circular-Cylindrical Drum Turret Core + Curved Cheek Shields! ---
+  // --- Turret: Sharp-Edged Wide-Hex Faceted Lynx 120 Wedge Turret (v15) ---
   const turretPivot = new THREE.Group();
   turretPivot.name = 'Lynx_TurretPivot';
   turretPivot.position.set(0, 1.52, -0.18);
   const tb = new MeshBatcher();
 
-  addCylindricalTurretDrum(tb, {
+  addHexagonalTurretShell(tb, {
     radius: 1.20,
     height: 0.64,
-    topRatio: 0.98,
+    profile: 'wide-hex',
+    widthScale: 1.06,
+    frontScale: 1.04,
+    chineBulge: 1.07,
+    topRatio: 0.89,
     chamferH: 0.08,
-    chamferRatio: 0.90,
-    segs: 32,
+    chamferRatio: 0.77,
     baseMat: pal.base,
     darkMat: pal.dark,
-    boltCount: 24,
     beltYRatio: 0.42,
     eraRing: {
-      count: 10,
-      thick: 0.13,
+      count: 9,
+      thick: 0.12,
       y0: 0.16,
       y1: 0.50,
-      gapRad: 0.055,
-      skipFrontRad: 0.50,
-      skipRearRad: 0.44,
       mat: pal.base,
       topMat: pal.dark,
-      chamferThick: 0.095,
     },
   });
-  // Crisp tapered rear bustle box + blow-out panel seams
-  addBeveledBox(tb, pal.base, 1.52, 0.48, 1.38, 0, 0.36, -1.42, 0.065, pal.dark);
-  addBeveledBox(tb, pal.dark, 1.26, 0.05, 1.08, 0, 0.62, -1.44, 0.015);
+  // Crisp tapered rear bustle box + Image-9 open-bar rear stowage basket + blow-out panel seams
+  addBeveledBox(tb, pal.base, 1.52, 0.48, 1.32, 0, 0.36, -1.38, 0.065, pal.dark);
+  addBeveledBox(tb, pal.dark, 1.26, 0.05, 1.04, 0, 0.62, -1.40, 0.015);
+  addBustleStowageBasket(tb, pal.carbon, 0, 0.22, 0.56, -2.02, -2.48, 0.68, 0.56);
   addBeveledBox(tb, pal.carbon, 0.88, 0.48, 0.66, 0, 0.38, 1.08, 0.055);
 
   // Twin Lynx 120 roof-edge 6-tube ROSY/smoke discharger rows + side AESA panels!

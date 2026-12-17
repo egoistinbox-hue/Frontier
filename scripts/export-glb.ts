@@ -33,6 +33,7 @@ import { buildChineseJunk, buildRomanTrireme } from '../src/scene/moreOldFleet';
 import { buildBrigantine, buildCaravel, buildVikingLongship } from '../src/scene/oldFleet';
 import { buildOldGalleon } from '../src/scene/oldShip';
 import { registerSolidArcGlb, SOLIDARC_AIRCRAFT_KEYS } from '../src/scene/solidArcLoader';
+import { COMMS_KEYS, registerCommsExhibitBuffers } from '../src/scene/commsExhibits';
 import { buildTrainByClass } from '../src/scene/trainFreight';
 import { DEFAULT_DAMAGE, type BuiltScene, type DamageConfig } from '../src/scene/types';
 
@@ -175,23 +176,35 @@ async function main(): Promise<void> {
   const dumpPlanes = process.argv.includes('--dump-planes');
   const dumpTrains = process.argv.includes('--dump-trains');
   const dumpTanks = process.argv.includes('--dump-tanks');
+  const dumpComms = process.argv.includes('--dump-comms');
   const skipGlb = process.argv.includes('--no-glb');
   const damage: DamageConfig = {
     seed: Math.round(readNumFlag('--damage-seed', DEFAULT_DAMAGE.seed)),
     severity: Math.min(1, Math.max(0.25, readNumFlag('--severity', DEFAULT_DAMAGE.severity))),
   };
-  console.log(`Building Frontier v14 (SolidArc B-Rep Aircraft + 10 Next-Gen Concept Tanks) scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
+  console.log(`Building Frontier v15 (SolidArc Aircraft + 10 Hex-Turret Tanks + 8 C++20 Comms Exhibits) (seed=${damage.seed}, severity=${damage.severity})...`);
 
   const needPlanes = !skipGlb || dumpPlanes;
   const needShips = !skipGlb || dumpOnly;
   const needTrains = !skipGlb || dumpTrains;
+  const needComms = !skipGlb || dumpComms;
 
   if (needPlanes) {
-    // Load all 8 pre-built SolidArc CAD aircraft `.glb` packs from public/cad/
+    // Load all 10 pre-built SolidArc CAD aircraft `.glb` packs from public/cad/
     const cadDir = path.join(process.cwd(), 'public', 'cad');
     for (const key of SOLIDARC_AIRCRAFT_KEYS) {
       const buf = fs.readFileSync(path.join(cadDir, `${key}.glb`));
       registerSolidArcGlb(key, new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+    }
+  }
+  if (needComms) {
+    const exDir = path.join(process.cwd(), 'public', 'exhibits');
+    for (const key of COMMS_KEYS) {
+      const buf = fs.readFileSync(path.join(exDir, `${key}.glb`));
+      const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      const wirePath = path.join(exDir, `${key}.wires.json`);
+      const wireTxt = fs.existsSync(wirePath) ? fs.readFileSync(wirePath, 'utf-8') : '';
+      registerCommsExhibitBuffers(key, ab, wireTxt);
     }
   }
 
@@ -233,6 +246,28 @@ async function main(): Promise<void> {
       console.log(`  preview ${key}: ${sc.stats.triangles} tris, ${sc.raceTrack?.portals.length ?? 0} portals, ${sc.raceTrack?.breakables.length ?? 0} breakables`);
     }
     fs.writeFileSync('/tmp/frontier_preview/planes_cameras.json', JSON.stringify(camMap, null, 2));
+  }
+
+  if (dumpComms) {
+    fs.mkdirSync('/tmp/frontier_preview', { recursive: true });
+    const cCam: Record<string, { cameras: BuiltScene['cameras']; mood: BuiltScene['moods'][0] }> = {};
+    for (const ck of COMMS_KEYS) {
+      const sc = buildAssetTurntableScene(mats, 'comms', 'desert', {
+        commsClass: ck,
+        commsWindSpeed: 10.5,
+        commsWiresLive: true,
+        commsTrackActive: false,
+      });
+      // Advance live Verlet wire sim 45 ticks so previews show natural wind-swayed cables!
+      for (let i = 0; i < 45; i++) {
+        for (const rig of sc.animated) rig.update(i * 0.025, 0.025);
+      }
+      dumpSceneForPreview(sc, `/tmp/frontier_preview/${ck}.bin`);
+      const mood = sc.moods.find((m) => m.id === sc.defaultMoodId) ?? sc.moods[0];
+      cCam[ck] = { cameras: sc.cameras, mood };
+      console.log(`  preview ${ck}: ${sc.stats.triangles} tris, wires=${sc.commsController?.getWireCount() ?? 0}`);
+    }
+    fs.writeFileSync('/tmp/frontier_preview/comms_cameras.json', JSON.stringify(cCam, null, 2));
   }
 
   if (dumpTanks) {
@@ -422,8 +457,23 @@ async function main(): Promise<void> {
       console.log(`  ${name.padEnd(32)} ${mb.padStart(6)} MB | ${String(res.tris).padStart(7)} tris | ${String(res.mats).padStart(2)} flat mats`);
       rows.push(`| \`${name}\` | ${mb} MB | ${res.tris.toLocaleString('en-US')} | ${res.mats} |`);
     }
-    console.log(`Total exported GLB size: ${(totalBytes / (1024 * 1024)).toFixed(2)} MB (${jobs.length} files)`);
-    console.log('Verified: 0 image textures, 100% pure flat PBR materials.');
+    // Sync standalone C++20-authored comms tower & satellite dish GLBs (plus wire JSON) into exports/
+    const exDir = path.join(process.cwd(), 'public', 'exhibits');
+    let commsCount = 0;
+    for (const ck of COMMS_KEYS) {
+      const src = path.join(exDir, `${ck}.glb`);
+      const dst = path.join(outDir, `${ck}.glb`);
+      fs.copyFileSync(src, dst);
+      const st = fs.statSync(dst);
+      totalBytes += st.size;
+      const mb = (st.size / (1024 * 1024)).toFixed(2);
+      const sc = buildAssetTurntableScene(mats, 'comms', 'desert', { commsClass: ck, commsWiresLive: false, commsTrackActive: false });
+      console.log(`  ${`${ck}.glb`.padEnd(32)} ${mb.padStart(6)} MB | ${String(sc.stats.triangles).padStart(7)} tris | ${String(sc.stats.materials).padStart(2)} PBR mats (C++20)`);
+      rows.push(`| \`${ck}.glb\` | ${mb} MB | ${sc.stats.triangles.toLocaleString('en-US')} | ${sc.stats.materials} |`);
+      commsCount++;
+    }
+    console.log(`Total exported GLB size: ${(totalBytes / (1024 * 1024)).toFixed(2)} MB (${jobs.length + commsCount} files)`);
+    console.log('Verified: 0 image textures, pure flat + physical PBR materials (KHR_materials_*).');
 
     // Export machine-readable race splines, drive-through tunnel portals & breakable deck-gap AABBs!
     const racePayload = {
@@ -450,15 +500,22 @@ async function main(): Promise<void> {
       .map((s) => `| \`${s.name}\` | \`${s.color}\` | ${s.roughness.toFixed(2)} | ${s.metalness.toFixed(2)} | ${s.category} |`)
       .join('\n');
 
-    const guide = `# Frontier Shipwreck, Aircraft, Train & Tank Assets — AAA Import Guide
+    const guide = `# Frontier v15 — Shipwreck, Aircraft, Train, Tank & Comms Exhibits Guide
 
-All scenes, hero vessels, crashed aircraft (WW2, Commercial, Current Military), procedural modular trains, and **10 articulated next-gen concept tanks** (3 Light · 4 Medium · 3 Heavy, with 3 embedded TRS \`AnimationClip\`s each and \`EXT_mesh_gpu_instancing\` tracks) are exported in **binary glTF 2.0 (\`.glb\`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with \`--damage-seed ${damage.seed} --severity ${damage.severity}\`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
+All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Current Military), procedural modular trains, **10 articulated next-gen hexagonal-turret concept tanks** (3 Light · 4 Medium · 3 Heavy, with 3 embedded TRS \`AnimationClip\`s each and \`EXT_mesh_gpu_instancing\` tracks), and **8 C++20-authored communication towers, satellite dishes & equipment kits** (with **233** simulated hanging/looping cables and articulated \`AzimuthPivot\` / \`ElevationPivot\` nodes) are exported in **binary glTF 2.0 (\`.glb\`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with \`--damage-seed ${damage.seed} --severity ${damage.severity}\`), and **100% pure textureless PBR materials** (zero bitmap textures, zero AI-generated images — including real physical optical glass using \`KHR_materials_transmission\`, \`KHR_materials_ior\`, \`KHR_materials_volume\`, \`KHR_materials_clearcoat\`, and \`KHR_materials_iridescence\`).
 
-## Exported Files (${jobs.length} GLBs · ${(totalBytes / (1024 * 1024)).toFixed(2)} MB)
+## Exported Files (${jobs.length + commsCount} GLBs · ${(totalBytes / (1024 * 1024)).toFixed(2)} MB)
 
-| File | Size | Triangles | Flat Materials |
+| File | Size | Triangles | PBR Materials |
 | :--- | ---: | ---: | ---: |
 ${rows.join('\n')}
+
+## v15 Highlights — C++20 Comms Exhibits, Wire Simulation & Physical Optics
+
+- **Standalone C++20 Source (\`exhibits/\`)**: All 8 communication & satellite assets (\`comms_cell_monopole\`, \`comms_urban_spine\`, \`comms_radar_tower\`, \`comms_telemetry_dish\`, \`comms_alpine_relay\`, \`comms_vla_radio\`, \`comms_trench_array\`, \`comms_equipment_kit\`) are compiled from C++20 headers (\`exhibits/comms_*.hpp\`, \`comms_main.cpp\`) with \`make -C exhibits run\`, outputting binary \`.glb\` + \`.wires.json\` chains into \`public/exhibits/\` (and mirrored into \`exports/\`). See \`exhibits/README.md\` for the full hardware glossary (Sector Antenna, Massive MIMO AAU, RRU/RRH, TMA/RET, Microwave Backhaul Drum Dish, Coax Drip Loop & Jumper, Hybrid Trunk & Ice Bridge, BTS Cabinet, Cosecant-Squared Radar Reflector, Cassegrain Parabolic Dish & Sub-Reflector, Quadrupod, Geodesic Radome, Aviation Obstruction Beacon, Alidade & Elevation Bull-Gear).
+- **Dual-Stage Wire Simulation**: C++20 PBD/Verlet catenary relaxation bakes realistic gravity-sagged coax drip loops, helical slack coils, and umbilical festoon jumpers into the static \`BakedWires\` node of each GLB. In the HTML/WebGL viewer, \`LiveVerletWireSystem\` (\`src/scene/commsExhibits.ts\`) reads each exhibit's \`.wires.json\` sidecar to simulate real-time gusting wind sway (0–22 m/s), coil rest-shape springs, and flexing node-to-node cables across moving \`AzimuthPivot\` / \`ElevationPivot\` joints (with an instant toggle back to C++ Static).
+- **Real Physical Optical Materials (Zero Textures)**: Tank optics (\`M_Tank_OpticCyan\`, \`M_Tank_OpticIR\`, \`M_Tank_LensRuby\`, \`M_Tank_LensSapphire\`, \`M_Tank_LensEmerald\`, \`M_Tank_LensGermanium\`) and comms lenses/beacons (\`M_Comms_BeaconGlass\`, \`M_Comms_AmberGlass\`, \`M_Comms_OpticGlass\`) use \`THREE.MeshPhysicalMaterial\` over recessed matte-black baffled iris cavities — zero painted decals or image textures.
+- **Hexagonal / Sharp-Edged Tank Turrets**: All 10 tanks feature crisp faceted hexagonal/octagonal arrowhead wedge turrets, matching sharp turret rings, octagonal crew hatches/SEOSS/LWR/LiDAR housings, and 6-sided RWS bases.
 
 ## Race Paths, Drive-Through Tunnels & Breakable Deck Gaps
 

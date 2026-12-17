@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  COMMS_MOODS,
   DESERT_MOODS,
   OCEAN_MOODS,
   PLANE_ARCTIC_MOODS,
@@ -14,6 +15,7 @@ import {
   type AircraftClass,
   type AircraftVariant,
   type CameraPreset,
+  type CommsClass,
   type DamageConfig,
   type EnvironmentVariant,
   type LightingMood,
@@ -29,6 +31,7 @@ import {
   type TrainCondition,
   type TrainVariant,
 } from './scene/types';
+import { getCommsEntry } from './scene/commsExhibits';
 import { Hud } from './components/Hud';
 import { Viewport, type ViewerSettings, type ViewportHandle } from './components/Viewport';
 
@@ -40,6 +43,7 @@ function moodsForScene(id: SceneId): LightingMood[] {
   if (id === 'plane-arctic') return PLANE_ARCTIC_MOODS;
   if (id === 'plane-city' || id === 'train-city') return PLANE_CITY_MOODS;
   if (id === 'train-forest') return TRAIN_FOREST_MOODS;
+  if (id === 'comms-asset') return COMMS_MOODS;
   return STUDIO_MOODS;
 }
 
@@ -80,6 +84,10 @@ export default function App() {
   const [tankDriveMode, setTankDriveMode] = useState<TankDriveMode>('bumps');
   const [tankSkirts, setTankSkirts] = useState<boolean>(true);
   const [tankTurretSweep, setTankTurretSweep] = useState<boolean>(true);
+  const [commsClass, setCommsClass] = useState<CommsClass>('comms_cell_monopole');
+  const [commsWindSpeed, setCommsWindSpeed] = useState<number>(6.5);
+  const [commsWiresLive, setCommsWiresLive] = useState<boolean>(true);
+  const [commsTrackActive, setCommsTrackActive] = useState<boolean>(true);
   const [damage, setDamage] = useState<DamageConfig>(DEFAULT_DAMAGE);
   const [gapsBroken, setGapsBroken] = useState<boolean>(false);
   const [settings, setSettings] = useState<ViewerSettings>(() => makeMoodSettings(DESERT_MOODS[0]));
@@ -118,7 +126,11 @@ export default function App() {
   const handleSelectScene = useCallback((nextId: SceneId) => {
     setSceneId(nextId);
     setGapsBroken(false);
-    const defaultMood = moodsForScene(nextId)[0];
+    const sceneMoods = moodsForScene(nextId);
+    const defaultMood =
+      nextId === 'comms-asset'
+        ? sceneMoods.find((m) => m.id === getCommsEntry(commsClass).defaultMoodId) ?? sceneMoods[0]
+        : sceneMoods[0];
     setSettings((prev) =>
       makeMoodSettings(defaultMood, {
         ...prev,
@@ -130,7 +142,7 @@ export default function App() {
           nextId === 'train-asset',
       })
     );
-  }, []);
+  }, [commsClass]);
 
   const handleSelectMood = useCallback((mood: LightingMood) => {
     setSettings((prev) => ({
@@ -259,6 +271,10 @@ export default function App() {
         tankDriveMode={tankDriveMode}
         tankSkirts={tankSkirts}
         tankTurretSweep={tankTurretSweep}
+        commsClass={commsClass}
+        commsWindSpeed={commsWindSpeed}
+        commsWiresLive={commsWiresLive}
+        commsTrackActive={commsTrackActive}
         damage={damage}
         settings={settings}
         onSceneReady={handleSceneReady}
@@ -288,6 +304,10 @@ export default function App() {
         tankDriveMode={tankDriveMode}
         tankSkirts={tankSkirts}
         tankTurretSweep={tankTurretSweep}
+        commsClass={commsClass}
+        commsWindSpeed={commsWindSpeed}
+        commsWiresLive={commsWiresLive}
+        commsTrackActive={commsTrackActive}
         damage={damage}
         gapsBroken={gapsBroken}
         breakableCount={meta.breakableCount}
@@ -318,6 +338,10 @@ export default function App() {
         onToggleTankSkirts={() => setTankSkirts((v) => !v)}
         onToggleTankTurretSweep={() => setTankTurretSweep((v) => !v)}
         onFireTankGun={() => viewportRef.current?.fireTankGun()}
+        onSelectCommsClass={setCommsClass}
+        onChangeCommsWindSpeed={setCommsWindSpeed}
+        onToggleCommsWiresLive={() => setCommsWiresLive((v) => !v)}
+        onToggleCommsTrackActive={() => setCommsTrackActive((v) => !v)}
         onChangeDamage={setDamage}
         onRerollDamage={handleRerollDamage}
         onToggleBreakGaps={handleToggleBreakGaps}

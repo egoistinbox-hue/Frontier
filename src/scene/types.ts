@@ -14,7 +14,8 @@ export type SceneId =
   | 'old-asset'
   | 'aircraft-asset'
   | 'train-asset'
-  | 'tank-asset';
+  | 'tank-asset'
+  | 'comms-asset';
 export type EnvironmentVariant = 'desert' | 'ocean';
 export type AircraftVariant = 'desert' | 'jungle' | 'arctic' | 'city' | 'ocean';
 export type TrainVariant = 'city' | 'desert' | 'forest' | 'arctic' | 'clean';
@@ -64,6 +65,26 @@ export type TankClass =
 
 export type TankVariant = 'standard' | 'desert' | 'olive' | 'arctic' | 'urban';
 export type TankDriveMode = 'bumps' | 'forward' | 'reverse' | 'pivot' | 'stop';
+
+export type CommsCategory = 'tower' | 'satellite' | 'equipment';
+
+export type CommsClass =
+  | 'comms_cell_monopole'
+  | 'comms_urban_spine'
+  | 'comms_radar_tower'
+  | 'comms_telemetry_dish'
+  | 'comms_alpine_relay'
+  | 'comms_vla_radio'
+  | 'comms_trench_array'
+  | 'comms_equipment_kit';
+
+export interface CommsController {
+  setWindSpeed: (mps: number) => void;
+  setWiresLive: (live: boolean) => void;
+  setTrackActive: (active: boolean) => void;
+  getWireCount: () => number;
+  resetWires: () => void;
+}
 
 export interface TankController {
   setDriveMode: (mode: TankDriveMode) => void;
@@ -192,6 +213,7 @@ export interface BuiltScene {
   raceController?: RaceController;
   rampController?: RampController;
   tankController?: TankController;
+  commsController?: CommsController;
   /** Optional keyframe AnimationClips embedded into exported binary glTF 2.0 (.glb). */
   animations?: THREE.AnimationClip[];
 }

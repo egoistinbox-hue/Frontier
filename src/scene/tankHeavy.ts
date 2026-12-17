@@ -8,15 +8,17 @@ import {
   addAesaPanel,
   addBeveledBox,
   addBoltedFlangeRing,
+  addBustleStowageBasket,
   addChinedShell,
   addCircularHatchDrum,
   addCrewCapsuleHatches,
-  addCylindricalTurretDrum,
   addDetailedSeossSight,
   addEngineGrille,
   addEossCameraPod,
   addExternalDrum,
   addGrabRail,
+  addHexagonalTurretShell,
+  buildHexTurretRing,
   addLidarRadarDrum,
   addLoftedShroudZ,
   addLwrDrum,
@@ -378,50 +380,47 @@ export function buildM140Kodiak(
   turretPivot.position.set(0, 1.58, 0.18);
   const tb = new MeshBatcher();
 
-  addCylindricalTurretDrum(tb, {
+  // Sharp-edged wide-hex faceted heavy M140 Kodiak wedge turret (v15)
+  addHexagonalTurretShell(tb, {
     radius: 1.46,
     height: 0.74,
-    topRatio: 0.985,
+    profile: 'wide-hex',
+    widthScale: 1.08,
+    frontScale: 1.05,
+    chineBulge: 1.08,
+    topRatio: 0.89,
     chamferH: 0.095,
-    chamferRatio: 0.90,
-    segs: 36,
+    chamferRatio: 0.77,
     baseMat: pal.base,
     darkMat: pal.dark,
-    boltCount: 28,
-    ribCount: 16,
-    skipFrontRib: 0.56,
-    skipRearRib: 0.48,
     beltYRatio: 0.50,
     eraRing: {
       count: 12,
-      thick: 0.18,
+      thick: 0.17,
       y0: 0.16,
       y1: 0.58,
-      gapRad: 0.055,
-      skipFrontRad: 0.48,
-      skipRearRad: 0.46,
       mat: pal.base,
       topMat: pal.dark,
-      chamferThick: 0.13,
     },
   });
-  // Massive cantilevered twin-cell rear 140 mm autoloader bustle w/ bronze trim & blow-out hatches
-  addBeveledBox(tb, pal.base, 2.12, 0.58, 1.72, 0, 0.42, -1.78, 0.075, pal.dark);
-  addBeveledBox(tb, pal.dark, 1.84, 0.06, 1.38, 0, 0.73, -1.80, 0.02);
+  // Massive cantilevered twin-cell rear 140 mm autoloader bustle w/ open-bar stowage rack & bronze trim
+  addBeveledBox(tb, pal.base, 2.12, 0.58, 1.62, 0, 0.42, -1.74, 0.075, pal.dark);
+  addBeveledBox(tb, pal.dark, 1.84, 0.06, 1.30, 0, 0.73, -1.76, 0.02);
+  addBustleStowageBasket(tb, pal.carbon, 0, 0.24, 0.66, -2.54, -3.02, 0.96, 0.78);
   for (const s of [-1, 1] as const) {
-    tb.addBox(pal.accent, 0.04, 0.07, 1.12, s * 1.07, 0.48, -1.78);
-    addGrabRail(tb, s * 0.94, 0.71, -1.78, 1.28, 0);
+    tb.addBox(pal.accent, 0.04, 0.07, 1.12, s * 1.07, 0.48, -1.74);
+    addGrabRail(tb, s * 0.94, 0.71, -1.74, 1.24, 0);
     // CATTB iconic massive angled 4×3 (12-tube!) heavy smoke/countermeasure discharger stacks!
-    addSmokeBank(tb, pal.carbon, s * 1.54, 0.48, 0.76, 4, 3, s * 0.88, -0.34, 0.96);
+    addSmokeBank(tb, pal.carbon, s * 1.58, 0.48, 0.76, 4, 3, s * 0.88, -0.34, 0.96);
     // Front & rear recessed AESA phased-array panels
-    addAesaPanel(tb, pal.carbon, s * 1.12, 0.42, 1.18, 0.52, 0.30, 0.08, [0, s * 0.72, 0]);
-    addAesaPanel(tb, pal.carbon, s * 0.68, 0.44, -2.62, 0.50, 0.28, 0.07, [0, Math.PI, 0]);
+    addAesaPanel(tb, pal.carbon, s * 1.16, 0.42, 1.18, 0.52, 0.30, 0.08, [0, s * 0.72, 0]);
+    addAesaPanel(tb, pal.carbon, s * 0.68, 0.44, -2.56, 0.50, 0.28, 0.07, [0, Math.PI, 0]);
   }
-  // 8-tube vertical circular APS interceptor ring around the upper cylinder drum perimeter!
+  // 8-tube outward-canted circular APS interceptor ring around the upper hex turret roof perimeter!
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-    const ar = 1.28;
-    tb.pushTransform([Math.sin(a) * ar, 0.68, Math.cos(a) * ar], [-0.28, a, 0]);
+    const ar = 1.18;
+    tb.pushTransform([Math.sin(a) * ar, 0.70, Math.cos(a) * ar], [0.28, a, 0]);
     tb.addCylinder(pal.carbon, 0.056, 0.062, 0.22, 10, 0, 0.06, 0);
     tb.addCylinder('tank_steel_worn', 0.050, 0.050, 0.018, 10, 0, 0.175, 0);
     tb.popMatrix();
@@ -609,31 +608,30 @@ export function buildObj295Monolith(
   turretPivot.position.set(0, 1.62, 0.14);
   const tb = new MeshBatcher();
 
-  addCylindricalTurretDrum(tb, {
+  // Sharp-edged stealth-hex monolithic super-heavy turret (v15)
+  addHexagonalTurretShell(tb, {
     radius: 1.36,
     height: 0.72,
-    topRatio: 1.0, // pure crisp vertical cylinder drum wall!
-    chamferH: 0.065,
-    chamferRatio: 0.92,
-    segs: 36,
+    profile: 'arrow-hex',
+    widthScale: 1.08,
+    frontScale: 1.06,
+    chineBulge: 1.08,
+    topRatio: 0.90,
+    chamferH: 0.075,
+    chamferRatio: 0.78,
     baseMat: pal.base,
     darkMat: pal.dark,
-    boltCount: 28,
-    beltYRatio: 0.22,
+    beltYRatio: 0.26,
     eraRing: {
-      count: 14,
-      thick: 0.17,
+      count: 12,
+      thick: 0.16,
       y0: 0.24,
-      y1: 0.62,
-      gapRad: 0.05,
-      skipFrontRad: 0.44,
-      skipRearRad: 0.44,
+      y1: 0.60,
       mat: pal.accent,
       topMat: pal.dark,
-      chamferThick: 0.15,
     },
   });
-  // 6 staggered heavy horizontal Afganit-II APS interceptor tubes (3 per side) tucked under drum flange!
+  // 8 staggered heavy horizontal Afganit-II APS interceptor tubes (4 per side) tucked under lower hex flange!
   for (const s of [-1, 1] as const) {
     for (let k = 0; k < 4; k++) {
       const a = s * (0.68 + k * 0.42);
@@ -655,10 +653,21 @@ export function buildObj295Monolith(
   addBeveledBox(tb, pal.dark, 2.12, 0.06, 1.72, 0, 0.76, -2.26, 0.02);
   addGrabRail(tb, -0.92, 0.75, -2.24, 1.38, 0);
   addGrabRail(tb, 0.92, 0.75, -2.24, 1.38, 0);
-  // Signature Object 195 coaxial side-mounted 30 mm 2A42 autocannon cylindrical drum pod on starboard cheek!
-  tb.pushTransform([1.52, 0.56, 0.14], [0, 0, 0]);
-  addBoltedFlangeRing(tb, pal.dark, 'tank_steel_worn', 0, -0.18, 0, 0.18, 0.26, 0.04, 10, 16);
-  tb.addCylinder(pal.base, 0.24, 0.26, 0.38, 18, 0, 0.02, 0, true, true, pal.dark);
+  // Signature Object 195 coaxial side-mounted 30 mm 2A42 autocannon sharp hexagonal pod + solid bracket arm!
+  tb.addBox(pal.dark, 0.56, 0.18, 0.34, 1.32, 0.44, 0.14);
+  tb.pushTransform([1.62, 0.56, 0.14], [0, 0, 0]);
+  addChinedShell(
+    tb,
+    pal.base,
+    [
+      { y: -0.18, xz: buildHexTurretRing(0, 0, 0.26, 'stealth-hex'), mat: pal.dark },
+      { y: 0.0, xz: buildHexTurretRing(0, 0, 0.29, 'stealth-hex'), mat: pal.base },
+      { y: 0.18, xz: buildHexTurretRing(0, 0, 0.25, 'stealth-hex'), mat: pal.dark },
+      { y: 0.24, xz: buildHexTurretRing(0, 0, 0.19, 'stealth-hex') },
+    ],
+    pal.base,
+    pal.dark
+  );
   addBeveledBox(tb, pal.dark, 0.28, 0.26, 0.42, 0, 0.02, -0.26, 0.03);
   tb.pushTransform([0, 0.04, 0.24], [Math.PI * 0.5, 0, 0]);
   tb.addCylinder('tank_gun_steel', 0.028, 0.042, 1.88, 10, 0, 0.94, 0);
@@ -666,16 +675,24 @@ export function buildObj295Monolith(
   tb.popMatrix();
   tb.popMatrix();
   // Port 4×2 angled smoke grenade cassette rack
-  addSmokeBank(tb, pal.carbon, -1.52, 0.52, 0.28, 2, 4, -1.18, -0.36, 0.95);
-  // Heavy cylindrical front mantlet rotor housing
+  addSmokeBank(tb, pal.carbon, -1.62, 0.52, 0.28, 2, 4, -1.18, -0.36, 0.95);
+  // Heavy front mantlet rotor housing
   addBeveledBox(tb, pal.carbon, 1.06, 0.58, 0.72, 0, 0.44, 1.24, 0.06);
-  // Dual flat-top circular armored maintenance hatch drums
+  // Dual flat-top octagonal armored maintenance hatch drums
   addCircularHatchDrum(tb, pal.base, pal.dark, -0.62, 0.72, -0.42, 0.28, 0.075, 0, pal.optic);
   addCircularHatchDrum(tb, pal.base, pal.dark, 0.62, 0.72, -0.42, 0.28, 0.075, 0, pal.optic);
 
-  // Towering Object-195-style stacked circular-cylindrical panoramic sight + mm-wave radar tower!
-  addBoltedFlangeRing(tb, pal.dark, 'tank_steel_worn', 0, 0.72, -0.02, 0.28, 0.38, 0.055, 18, 24);
-  tb.addCylinder(pal.dark, 0.28, 0.32, 0.18, 24, 0, 0.85, -0.02);
+  // Towering Object-195-style stacked hexagonal panoramic sight + mm-wave radar tower!
+  addChinedShell(
+    tb,
+    pal.dark,
+    [
+      { y: 0.72, xz: buildHexTurretRing(0, -0.02, 0.36, 'wide-hex'), mat: pal.dark },
+      { y: 0.94, xz: buildHexTurretRing(0, -0.02, 0.30, 'wide-hex') },
+    ],
+    pal.dark,
+    pal.dark
+  );
   addLidarRadarDrum(tb, pal.base, pal.dark, 'tank_led_amber', 0, 0.94, -0.02, 0.27, 0.24, false);
   addDetailedSeossSight(tb, pal.base, pal.dark, pal.optic, 0, 1.18, -0.02, 1.24, 0);
   addLwrDrum(tb, pal.dark, 0, 1.78, -0.04, 1.10, 'tank_lens_ruby');

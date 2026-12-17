@@ -12,7 +12,8 @@ import {
 } from './aircraftWW2';
 import { buildSkyDome } from './atmosphere';
 import { MeshBatcher, computeSceneStats } from './geom';
-import { MaterialLibrary, STUDIO_MOODS } from './materials';
+import { COMMS_MOODS, MaterialLibrary, STUDIO_MOODS } from './materials';
+import { getCommsEntry, instantiateCommsExhibit } from './commsExhibits';
 import { buildNavalCorvette, buildOilTanker, buildSubmarine } from './modernFleet';
 import { buildModernFreighter } from './modernShip';
 import { buildIcebreaker, buildOceanLiner } from './moreModernFleet';
@@ -31,6 +32,8 @@ import {
   DEFAULT_DAMAGE,
   type AircraftClass,
   type AircraftVariant,
+  type CommsClass,
+  type CommsController,
   type RampController,
   type RampMode,
   type AnimatedRig,
@@ -64,18 +67,21 @@ export interface AssetTurntableOptions {
   tankDriveMode?: TankDriveMode;
   tankSkirts?: boolean;
   tankTurretSweep?: boolean;
+  commsClass?: CommsClass;
+  commsWindSpeed?: number;
+  commsWiresLive?: boolean;
+  commsTrackActive?: boolean;
   damage?: DamageConfig;
 }
 
 /**
  * Isolated studio turntable showcase for inspecting and exporting any of the
- * 12 hero shipwreck assets (6 Modern + 6 Old), 8 crashed aircraft (WW1, WW2,
- * Commercial, Current Military), OR 8 procedural modular train cars across
- * biome flat-PBR variants & intact/abandoned/wrecked states!
+ * hero shipwreck assets, aircraft, trains, hexagonal-turret tanks, or C++20
+ * communications towers & satellite dishes (with live Verlet wire simulation).
  */
 export function buildAssetTurntableScene(
   mats: MaterialLibrary,
-  kind: 'modern' | 'old' | 'aircraft' | 'train' | 'tank',
+  kind: 'modern' | 'old' | 'aircraft' | 'train' | 'tank' | 'comms',
   variant: EnvironmentVariant,
   opts: AssetTurntableOptions = {}
 ): BuiltScene {
@@ -85,6 +91,7 @@ export function buildAssetTurntableScene(
   const animated: AnimatedRig[] = [];
   let rampController: RampController | undefined;
   let tankController: TankController | undefined;
+  let commsController: CommsController | undefined;
   let animations: THREE.AnimationClip[] | undefined;
 
   const isOcean = variant === 'ocean';
@@ -98,8 +105,31 @@ export function buildAssetTurntableScene(
   let plinthR = 30;
   let cameras: CameraPreset[] = [];
   let portalOwner: THREE.Object3D | null = null;
+  let sceneMoods = STUDIO_MOODS;
+  let defaultMoodId = 'studio-cool';
 
-  if (kind === 'tank') {
+  if (kind === 'comms') {
+    const cls: CommsClass = opts.commsClass ?? 'comms_cell_monopole';
+    const entry = getCommsEntry(cls);
+    const built = instantiateCommsExhibit(
+      cls,
+      mats,
+      opts.commsWindSpeed ?? 6.5,
+      opts.commsWiresLive ?? true,
+      opts.commsTrackActive ?? true
+    );
+    root.name = `Asset_${cls}`;
+    root.add(built.group);
+    animated.push(built.rig);
+    commsController = built.controller;
+    title = entry.label;
+    subtitle = entry.subtitle;
+    exportName = cls;
+    plinthR = entry.plinthRadius;
+    cameras = entry.cameras.map((c) => ({ ...c }));
+    sceneMoods = COMMS_MOODS;
+    defaultMoodId = entry.defaultMoodId;
+  } else if (kind === 'tank') {
     const cls: TankClass = opts.tankClass ?? 'm1x-vanguard';
     const tv: TankVariant = opts.tankVariant ?? 'standard';
     const driveMode: TankDriveMode = opts.tankDriveMode ?? 'bumps';
@@ -590,7 +620,7 @@ export function buildAssetTurntableScene(
   fxGroup.add(race.overlayGroup);
   animated.push(race.rig);
 
-  const mood = STUDIO_MOODS[0];
+  const mood = sceneMoods.find((m) => m.id === defaultMoodId) ?? sceneMoods[0];
   const sky = buildSkyDome(mood, false);
   const plinth = buildStudioPlinth(mats, plinthR);
   fxGroup.add(sky.group, plinth);
@@ -598,23 +628,25 @@ export function buildAssetTurntableScene(
 
   return {
     id:
-      kind === 'tank'
-        ? 'tank-asset'
-        : kind === 'train'
-          ? 'train-asset'
-          : kind === 'aircraft'
-            ? 'aircraft-asset'
-            : kind === 'modern'
-              ? 'modern-asset'
-              : 'old-asset',
+      kind === 'comms'
+        ? 'comms-asset'
+        : kind === 'tank'
+          ? 'tank-asset'
+          : kind === 'train'
+            ? 'train-asset'
+            : kind === 'aircraft'
+              ? 'aircraft-asset'
+              : kind === 'modern'
+                ? 'modern-asset'
+                : 'old-asset',
     title,
     subtitle,
     variant,
     root,
     fxGroup,
     cameras,
-    moods: STUDIO_MOODS,
-    defaultMoodId: 'neutral-studio',
+    moods: sceneMoods,
+    defaultMoodId,
     stats: computeSceneStats(root),
     animated,
     isTurntable: true,
@@ -623,6 +655,7 @@ export function buildAssetTurntableScene(
     raceController: race.controller,
     ...(rampController ? { rampController } : {}),
     ...(tankController ? { tankController } : {}),
+    ...(commsController ? { commsController } : {}),
     ...(animations ? { animations } : {}),
   };
 }

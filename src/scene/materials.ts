@@ -13,7 +13,22 @@ export interface FlatMaterialSpec {
   /** Optional constant flat-PBR emissive color (still 0 textures; core glTF 2.0 emissiveFactor). */
   emissive?: string;
   emissiveIntensity?: number;
-  category: 'steel' | 'wood' | 'metal' | 'fabric' | 'desert' | 'ocean' | 'coral' | 'aircraft' | 'train' | 'tank' | 'foliage' | 'arctic' | 'urban' | 'misc';
+  /** True -> instantiate THREE.MeshPhysicalMaterial (real AR-coated optical glass, Fresnel lenses, 0 textures). */
+  physical?: boolean;
+  transmission?: number;
+  thickness?: number;
+  ior?: number;
+  attenuationColor?: string;
+  attenuationDistance?: number;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+  iridescence?: number;
+  iridescenceIOR?: number;
+  iridescenceThicknessRange?: [number, number];
+  specularColor?: string;
+  specularIntensity?: number;
+  envMapIntensity?: number;
+  category: 'steel' | 'wood' | 'metal' | 'fabric' | 'desert' | 'ocean' | 'coral' | 'aircraft' | 'train' | 'tank' | 'comms' | 'foliage' | 'arctic' | 'urban' | 'misc';
 }
 
 /**
@@ -988,8 +1003,51 @@ export const MATERIAL_SPECS = {
   tank_era_dark: { name: 'M_Tank_ERABlock', color: '#2b302d', roughness: 0.74, metalness: 0.28, idColor: '#1f2937', category: 'tank' },
   tank_gun_steel: { name: 'M_Tank_GunSteel', color: '#2f3338', roughness: 0.42, metalness: 0.80, idColor: '#0f172a', category: 'tank' },
   tank_gun_bore: { name: 'M_Tank_GunBore', color: '#08090a', roughness: 0.96, metalness: 0.08, idColor: '#020617', category: 'tank' },
-  tank_optic_cyan: { name: 'M_Tank_OpticGlass', color: '#1b5e6e', emissive: '#0d3b46', emissiveIntensity: 0.35, roughness: 0.12, metalness: 0.42, idColor: '#06b6d4', category: 'tank' },
-  tank_optic_ir: { name: 'M_Tank_OpticIR', color: '#6e1d26', emissive: '#881337', emissiveIntensity: 0.55, roughness: 0.14, metalness: 0.38, idColor: '#e11d48', category: 'tank' },
+  // Real physical AR-coated optical glass materials (MeshPhysicalMaterial, 0 textures, no fake emissive paint)
+  tank_optic_cyan: {
+    name: 'M_Tank_OpticGlass',
+    color: '#2fa8c9',
+    roughness: 0.025,
+    metalness: 0.06,
+    idColor: '#06b6d4',
+    physical: true,
+    transmission: 0.62,
+    thickness: 0.08,
+    ior: 1.66,
+    attenuationColor: '#0b4a5e',
+    attenuationDistance: 0.16,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.015,
+    iridescence: 0.88,
+    iridescenceIOR: 1.64,
+    iridescenceThicknessRange: [180, 440],
+    specularColor: '#7dd3fc',
+    specularIntensity: 1.0,
+    envMapIntensity: 2.6,
+    category: 'tank',
+  },
+  tank_optic_ir: {
+    name: 'M_Tank_OpticIR',
+    color: '#b5284c',
+    roughness: 0.03,
+    metalness: 0.08,
+    idColor: '#e11d48',
+    physical: true,
+    transmission: 0.54,
+    thickness: 0.09,
+    ior: 1.72,
+    attenuationColor: '#4c0519',
+    attenuationDistance: 0.14,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.02,
+    iridescence: 0.92,
+    iridescenceIOR: 1.70,
+    iridescenceThicknessRange: [260, 560],
+    specularColor: '#fda4af',
+    specularIntensity: 1.0,
+    envMapIntensity: 2.6,
+    category: 'tank',
+  },
   tank_headlight_led: { name: 'M_Tank_Headlight', color: '#fff8e1', emissive: '#fef3c7', emissiveIntensity: 0.90, roughness: 0.14, metalness: 0.18, idColor: '#fef08a', category: 'tank' },
   tank_taillight_red: { name: 'M_Tank_Taillight', color: '#b91c1c', emissive: '#dc2626', emissiveIntensity: 0.75, roughness: 0.18, metalness: 0.12, idColor: '#ef4444', category: 'tank' },
   tank_muzzle_flash: { name: 'M_Tank_MuzzleFlash', color: '#ffcf66', emissive: '#ff8c1a', emissiveIntensity: 2.2, roughness: 0.2, metalness: 0.0, idColor: '#fb923c', category: 'tank' },
@@ -1023,10 +1081,93 @@ export const MATERIAL_SPECS = {
   tank_iron_charcoal: { name: 'M_Tank_IronCharcoal', color: '#4c5651', roughness: 0.54, metalness: 0.30, idColor: '#334155', category: 'tank' },
   tank_iron_dark: { name: 'M_Tank_IronDark', color: '#313835', roughness: 0.62, metalness: 0.34, idColor: '#0f172a', category: 'tank' },
   tank_bronze_trim: { name: 'M_Tank_BronzeTrim', color: '#8c7648', roughness: 0.38, metalness: 0.68, idColor: '#b45309', category: 'tank' },
-  tank_lens_germanium: { name: 'M_Tank_LensGermanium', color: '#1d2530', emissive: '#0e1f2e', emissiveIntensity: 0.24, roughness: 0.06, metalness: 0.88, idColor: '#0369a1', category: 'tank' },
-  tank_lens_sapphire: { name: 'M_Tank_LensSapphire', color: '#157eb3', emissive: '#0891b2', emissiveIntensity: 0.72, roughness: 0.06, metalness: 0.52, idColor: '#0ea5e9', category: 'tank' },
-  tank_lens_ruby: { name: 'M_Tank_LensRuby', color: '#942150', emissive: '#be185d', emissiveIntensity: 0.65, roughness: 0.08, metalness: 0.48, idColor: '#ec4899', category: 'tank' },
-  tank_lens_emerald: { name: 'M_Tank_LensEmerald', color: '#157052', emissive: '#059669', emissiveIntensity: 0.45, roughness: 0.08, metalness: 0.48, idColor: '#10b981', category: 'tank' },
+  // v15 Real Physical AR-Coated Optical Lenses (MeshPhysicalMaterial: IOR, transmission, volume, clearcoat, iridescence — 0 textures)
+  tank_lens_germanium: {
+    name: 'M_Tank_LensGermanium',
+    color: '#1b222c',
+    roughness: 0.022,
+    metalness: 0.82,
+    idColor: '#0369a1',
+    physical: true,
+    ior: 2.0,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.012,
+    iridescence: 0.78,
+    iridescenceIOR: 1.76,
+    iridescenceThicknessRange: [220, 480],
+    specularColor: '#94a3b8',
+    specularIntensity: 1.0,
+    envMapIntensity: 2.8,
+    category: 'tank',
+  },
+  tank_lens_sapphire: {
+    name: 'M_Tank_LensSapphire',
+    color: '#3498d8',
+    roughness: 0.02,
+    metalness: 0.04,
+    idColor: '#0ea5e9',
+    physical: true,
+    transmission: 0.70,
+    thickness: 0.10,
+    ior: 1.77,
+    attenuationColor: '#083a66',
+    attenuationDistance: 0.15,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.012,
+    iridescence: 0.90,
+    iridescenceIOR: 1.68,
+    iridescenceThicknessRange: [190, 420],
+    specularColor: '#bae6fd',
+    specularIntensity: 1.0,
+    envMapIntensity: 2.8,
+    category: 'tank',
+  },
+  tank_lens_ruby: {
+    name: 'M_Tank_LensRuby',
+    color: '#b5285e',
+    roughness: 0.02,
+    metalness: 0.04,
+    idColor: '#ec4899',
+    physical: true,
+    transmission: 0.72,
+    thickness: 0.10,
+    ior: 1.76,
+    attenuationColor: '#450720',
+    attenuationDistance: 0.14,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.012,
+    iridescence: 0.95,
+    iridescenceIOR: 1.72,
+    iridescenceThicknessRange: [280, 580],
+    specularColor: '#fbcfe8',
+    specularIntensity: 1.0,
+    envMapIntensity: 2.9,
+    category: 'tank',
+  },
+  tank_lens_emerald: {
+    name: 'M_Tank_LensEmerald',
+    color: '#2aa87c',
+    roughness: 0.022,
+    metalness: 0.04,
+    idColor: '#10b981',
+    physical: true,
+    transmission: 0.66,
+    thickness: 0.09,
+    ior: 1.62,
+    attenuationColor: '#064e3b',
+    attenuationDistance: 0.15,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.014,
+    iridescence: 0.88,
+    iridescenceIOR: 1.62,
+    iridescenceThicknessRange: [210, 460],
+    specularColor: '#a7f3d0',
+    specularIntensity: 1.0,
+    envMapIntensity: 2.7,
+    category: 'tank',
+  },
+  tank_lens_backing: { name: 'M_Tank_OpticBaffle', color: '#060709', roughness: 0.98, metalness: 0.04, idColor: '#020617', category: 'tank' },
+  tank_lens_aperture: { name: 'M_Tank_OpticIris', color: '#242930', roughness: 0.34, metalness: 0.86, idColor: '#334155', category: 'tank' },
   tank_hazard_yellow: { name: 'M_Tank_LaserHazard', color: '#d9a71c', roughness: 0.52, metalness: 0.12, idColor: '#eab308', category: 'tank' },
   tank_bezel_silver: { name: 'M_Tank_OpticBezel', color: '#a8b0ba', roughness: 0.28, metalness: 0.88, idColor: '#e2e8f0', category: 'tank' },
 
@@ -1145,6 +1286,55 @@ export const MATERIAL_SPECS = {
   train_charger_blue: { name: 'M_Train_ChargerMidnight', color: '#172d4a', roughness: 0.30, metalness: 0.24, idColor: '#1e3a8a', category: 'train' },
   train_charger_red: { name: 'M_Train_ChargerScarlet', color: '#c42422', roughness: 0.32, metalness: 0.18, idColor: '#ef4444', category: 'train' },
   train_white_trim: { name: 'M_Train_WhiteTrim', color: '#e2e4e6', roughness: 0.50, metalness: 0.08, idColor: '#ffffff', category: 'train' },
+  // --- v15 C++20 Communications Towers & Satellite Dishes (0 textures, pure PBR + physical Fresnel glass) ---
+  comms_radome_white: { name: 'M_Comms_RadomeWhite', color: '#e4e2da', roughness: 0.44, metalness: 0.06, idColor: '#f8fafc', category: 'comms' },
+  comms_radome_warm: { name: 'M_Comms_RadomeWarm', color: '#d7d1c2', roughness: 0.50, metalness: 0.06, idColor: '#e7e5e4', category: 'comms' },
+  comms_radome_grey: { name: 'M_Comms_RadomeGrey', color: '#c4c9ce', roughness: 0.48, metalness: 0.10, idColor: '#cbd5e1', category: 'comms' },
+  comms_galv_steel: { name: 'M_Comms_GalvSteel', color: '#8b939a', roughness: 0.46, metalness: 0.72, idColor: '#94a3b8', category: 'comms' },
+  comms_galv_dark: { name: 'M_Comms_GalvDark', color: '#5c646b', roughness: 0.54, metalness: 0.68, idColor: '#64748b', category: 'comms' },
+  comms_steel_bright: { name: 'M_Comms_SteelBright', color: '#b5bdc4', roughness: 0.30, metalness: 0.86, idColor: '#e2e8f0', category: 'comms' },
+  comms_steel_truss: { name: 'M_Comms_SteelTruss', color: '#9da6ae', roughness: 0.42, metalness: 0.74, idColor: '#94a3b8', category: 'comms' },
+  comms_steel_dark: { name: 'M_Comms_SteelDark', color: '#353b42', roughness: 0.52, metalness: 0.62, idColor: '#334155', category: 'comms' },
+  comms_rru_heatsink: { name: 'M_Comms_RRUHeatsink', color: '#2d3238', roughness: 0.48, metalness: 0.68, idColor: '#1e293b', category: 'comms' },
+  comms_cable_black: { name: 'M_Comms_CableCoax', color: '#16181b', roughness: 0.74, metalness: 0.08, idColor: '#09090b', category: 'comms' },
+  comms_cable_yellow: { name: 'M_Comms_CableYellow', color: '#d8a21e', roughness: 0.48, metalness: 0.12, idColor: '#eab308', category: 'comms' },
+  comms_cable_orange: { name: 'M_Comms_CableOrange', color: '#cf5e22', roughness: 0.50, metalness: 0.12, idColor: '#ea580c', category: 'comms' },
+  comms_dish_white: { name: 'M_Comms_DishWhite', color: '#cfd6dc', roughness: 0.46, metalness: 0.24, idColor: '#e2e8f0', category: 'comms' },
+  comms_dish_alu: { name: 'M_Comms_DishAluminum', color: '#9ea5ab', roughness: 0.40, metalness: 0.62, idColor: '#94a3b8', category: 'comms' },
+  comms_dish_weathered: { name: 'M_Comms_DishWeathered', color: '#7a7e80', roughness: 0.64, metalness: 0.46, idColor: '#64748b', category: 'comms' },
+  comms_dish_rust: { name: 'M_Comms_DishRust', color: '#7c4727', roughness: 0.84, metalness: 0.26, idColor: '#9a3412', category: 'comms' },
+  comms_dish_bunker: { name: 'M_Comms_DishBunker', color: '#5a5f62', roughness: 0.70, metalness: 0.34, idColor: '#475569', category: 'comms' },
+  comms_concrete: { name: 'M_Comms_Concrete', color: '#7a7e80', roughness: 0.88, metalness: 0.02, idColor: '#78716c', category: 'comms' },
+  comms_concrete_dark: { name: 'M_Comms_ConcreteDark', color: '#585d63', roughness: 0.90, metalness: 0.04, idColor: '#44403c', category: 'comms' },
+  comms_concrete_pad: { name: 'M_Comms_ConcretePad', color: '#62676b', roughness: 0.86, metalness: 0.04, idColor: '#57534e', category: 'comms' },
+  comms_bunker_armor: { name: 'M_Comms_BunkerArmor', color: '#4e5456', roughness: 0.68, metalness: 0.36, idColor: '#334155', category: 'comms' },
+  comms_pipe_rust: { name: 'M_Comms_PipeRust', color: '#584c44', roughness: 0.76, metalness: 0.44, idColor: '#7c2d12', category: 'comms' },
+  comms_cabinet_beige: { name: 'M_Comms_CabinetBeige', color: '#c8c4b6', roughness: 0.56, metalness: 0.18, idColor: '#d6d3d1', category: 'comms' },
+  comms_cabinet_grey: { name: 'M_Comms_CabinetGrey', color: '#959ba1', roughness: 0.52, metalness: 0.26, idColor: '#94a3b8', category: 'comms' },
+  comms_label_blue: { name: 'M_Comms_LabelBlue', color: '#235ea8', roughness: 0.42, metalness: 0.18, idColor: '#2563eb', category: 'comms' },
+  comms_hazard_yellow: { name: 'M_Comms_HazardYellow', color: '#e0ad20', roughness: 0.46, metalness: 0.12, idColor: '#facc15', category: 'comms' },
+  comms_copper_ground: { name: 'M_Comms_CopperGround', color: '#b66e3c', roughness: 0.34, metalness: 0.86, idColor: '#b45309', category: 'comms' },
+  comms_geodesic_panel: { name: 'M_Comms_GeodesicPanel', color: '#d8e0e6', roughness: 0.36, metalness: 0.16, idColor: '#f1f5f9', category: 'comms' },
+  comms_bird_dark: { name: 'M_Comms_BirdSilhouette', color: '#1a1d21', roughness: 0.78, metalness: 0.08, idColor: '#020617', category: 'comms' },
+  comms_beacon_glass: {
+    name: 'M_Comms_BeaconGlassRed', color: '#ef4444', roughness: 0.03, metalness: 0.04, idColor: '#dc2626',
+    physical: true, transmission: 0.72, thickness: 0.08, ior: 1.54, attenuationColor: '#7f1d1d', attenuationDistance: 0.18,
+    clearcoat: 1.0, clearcoatRoughness: 0.015, iridescence: 0.35, specularColor: '#fecaca', specularIntensity: 1.0, envMapIntensity: 2.2, category: 'comms',
+  },
+  comms_beacon_emitter: { name: 'M_Comms_BeaconEmitterRed', color: '#ff5a52', emissive: '#ff2a20', emissiveIntensity: 3.0, roughness: 0.12, metalness: 0.05, idColor: '#ef4444', category: 'comms' },
+  comms_amber_glass: {
+    name: 'M_Comms_BeaconGlassAmber', color: '#f59e0b', roughness: 0.03, metalness: 0.04, idColor: '#d97706',
+    physical: true, transmission: 0.68, thickness: 0.08, ior: 1.54, attenuationColor: '#78350f', attenuationDistance: 0.18,
+    clearcoat: 1.0, clearcoatRoughness: 0.015, iridescence: 0.30, specularColor: '#fde68a', specularIntensity: 1.0, envMapIntensity: 2.2, category: 'comms',
+  },
+  comms_amber_emitter: { name: 'M_Comms_BeaconEmitterAmber', color: '#ffcc4d', emissive: '#ff9914', emissiveIntensity: 2.6, roughness: 0.12, metalness: 0.05, idColor: '#f59e0b', category: 'comms' },
+  comms_optic_glass: {
+    name: 'M_Comms_OpticGlass', color: '#2b95cc', roughness: 0.025, metalness: 0.06, idColor: '#0284c7',
+    physical: true, transmission: 0.66, thickness: 0.08, ior: 1.72, attenuationColor: '#0c4a6e', attenuationDistance: 0.16,
+    clearcoat: 1.0, clearcoatRoughness: 0.015, iridescence: 0.85, iridescenceIOR: 1.66, iridescenceThicknessRange: [200, 460],
+    specularColor: '#bae6fd', specularIntensity: 1.0, envMapIntensity: 2.6, category: 'comms',
+  },
+  comms_led_green: { name: 'M_Comms_StatusLED', color: '#22c55e', emissive: '#16a34a', emissiveIntensity: 1.8, roughness: 0.14, metalness: 0.06, idColor: '#22c55e', category: 'comms' },
 } as const satisfies Record<string, FlatMaterialSpec>;
 
 export type MaterialKey = keyof typeof MATERIAL_SPECS;
@@ -1184,19 +1374,54 @@ export class MaterialLibrary {
     let mat = this.cache.get(key);
     if (!mat) {
       const spec: FlatMaterialSpec = MATERIAL_SPECS[key];
-      const isTrans = spec.opacity !== undefined && spec.opacity < 0.999;
-      mat = new THREE.MeshStandardMaterial({
-        name: spec.name,
-        color: new THREE.Color(spec.color),
-        roughness: spec.roughness,
-        metalness: spec.metalness,
-        side: spec.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
-        transparent: isTrans,
-        opacity: isTrans ? spec.opacity : 1.0,
-        depthWrite: !isTrans,
-        flatShading: false,
-        ...(spec.emissive ? { emissive: new THREE.Color(spec.emissive), emissiveIntensity: spec.emissiveIntensity ?? 1.0 } : {}),
-      });
+      const hasTransmission = spec.transmission !== undefined && spec.transmission > 0;
+      const isTrans = !hasTransmission && spec.opacity !== undefined && spec.opacity < 0.999;
+      if (spec.physical) {
+        const pmat = new THREE.MeshPhysicalMaterial({
+          name: spec.name,
+          color: new THREE.Color(spec.color),
+          roughness: spec.roughness,
+          metalness: spec.metalness,
+          side: spec.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+          transparent: isTrans,
+          opacity: isTrans ? spec.opacity : 1.0,
+          depthWrite: !isTrans,
+          flatShading: false,
+          ior: spec.ior ?? 1.5,
+          clearcoat: spec.clearcoat ?? 0,
+          clearcoatRoughness: spec.clearcoatRoughness ?? 0.02,
+          iridescence: spec.iridescence ?? 0,
+          iridescenceIOR: spec.iridescenceIOR ?? 1.6,
+          iridescenceThicknessRange: spec.iridescenceThicknessRange ?? [180, 460],
+          specularIntensity: spec.specularIntensity ?? 1.0,
+          ...(spec.specularColor ? { specularColor: new THREE.Color(spec.specularColor) } : {}),
+          ...(spec.envMapIntensity !== undefined ? { envMapIntensity: spec.envMapIntensity } : {}),
+          ...(hasTransmission
+            ? {
+                transmission: spec.transmission,
+                thickness: spec.thickness ?? 0.08,
+                attenuationDistance: spec.attenuationDistance ?? 0.2,
+                ...(spec.attenuationColor ? { attenuationColor: new THREE.Color(spec.attenuationColor) } : {}),
+              }
+            : {}),
+          ...(spec.emissive ? { emissive: new THREE.Color(spec.emissive), emissiveIntensity: spec.emissiveIntensity ?? 1.0 } : {}),
+        });
+        pmat.userData.physicalOptic = true;
+        mat = pmat;
+      } else {
+        mat = new THREE.MeshStandardMaterial({
+          name: spec.name,
+          color: new THREE.Color(spec.color),
+          roughness: spec.roughness,
+          metalness: spec.metalness,
+          side: spec.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+          transparent: isTrans,
+          opacity: isTrans ? spec.opacity : 1.0,
+          depthWrite: !isTrans,
+          flatShading: false,
+          ...(spec.emissive ? { emissive: new THREE.Color(spec.emissive), emissiveIntensity: spec.emissiveIntensity ?? 1.0 } : {}),
+        });
+      }
       mat.userData.materialKey = key;
       mat.userData.category = spec.category;
       mat.userData.idColor = spec.idColor;
@@ -1220,8 +1445,9 @@ export class MaterialLibrary {
 
   setFaceted(faceted: boolean): void {
     for (const mat of this.cache.values()) {
-      if (mat.flatShading !== faceted) {
-        mat.flatShading = faceted;
+      const want = mat.userData.physicalOptic ? false : faceted;
+      if (mat.flatShading !== want) {
+        mat.flatShading = want;
         mat.needsUpdate = true;
       }
     }
@@ -1716,4 +1942,74 @@ export const STUDIO_MOODS: LightingMood[] = [
     sunDiscColor: '#ffffff',
     exposure: 1.02,
   },
+];
+
+export const COMMS_MOODS: LightingMood[] = [
+  {
+    id: 'comms-daylight',
+    label: 'Clear Daylight',
+    sunColor: '#fff6e8',
+    sunIntensity: 3.35,
+    sunElevation: 44,
+    sunAzimuth: 42,
+    hemiSky: '#6fa9e8',
+    hemiGround: '#4a5259',
+    hemiIntensity: 1.08,
+    fillColor: '#88b6e8',
+    fillIntensity: 0.72,
+    rimColor: '#dceeff',
+    rimIntensity: 0.85,
+    fogColor: '#98bce0',
+    fogDensity: 0.0022,
+    skyZenith: '#1d5fa8',
+    skyHorizon: '#8abce6',
+    skyGround: '#323a42',
+    sunDiscColor: '#ffffff',
+    exposure: 1.02,
+  },
+  {
+    id: 'comms-twilight',
+    label: 'Twilight Dusk',
+    sunColor: '#e8e2f5',
+    sunIntensity: 2.05,
+    sunElevation: 24,
+    sunAzimuth: 38,
+    hemiSky: '#5678ad',
+    hemiGround: '#263142',
+    hemiIntensity: 1.15,
+    fillColor: '#698bc2',
+    fillIntensity: 0.78,
+    rimColor: '#ffb380',
+    rimIntensity: 1.10,
+    fogColor: '#35517a',
+    fogDensity: 0.0028,
+    skyZenith: '#182e52',
+    skyHorizon: '#476894',
+    skyGround: '#141c29',
+    sunDiscColor: '#ffe0c4',
+    exposure: 1.18,
+  },
+  {
+    id: 'comms-overcast',
+    label: 'Overcast Mist',
+    sunColor: '#e8eff6',
+    sunIntensity: 2.35,
+    sunElevation: 50,
+    sunAzimuth: 42,
+    hemiSky: '#bac6d1',
+    hemiGround: '#545a60',
+    hemiIntensity: 1.38,
+    fillColor: '#b5c2ce',
+    fillIntensity: 0.88,
+    rimColor: '#d9e3ec',
+    rimIntensity: 0.65,
+    fogColor: '#a9b5bf',
+    fogDensity: 0.0042,
+    skyZenith: '#83919e',
+    skyHorizon: '#c0cbd4',
+    skyGround: '#454a4f',
+    sunDiscColor: '#f5f8fa',
+    exposure: 1.0,
+  },
+  STUDIO_MOODS[1],
 ];

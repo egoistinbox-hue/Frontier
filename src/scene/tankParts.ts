@@ -534,22 +534,29 @@ export interface CylindricalDrumOpts {
   yBase?: number;
   radius: number;
   height: number;
-  /** Slight crisp taper ratio for the main cylinder wall (`1.0` = pure vertical wall, `0.96` = crisp industrial drum). */
+  /** Slight crisp taper ratio for the main faceted wall (`1.0` = pure vertical, `0.86` = sloped stealth cheek). */
   topRatio?: number;
-  /** Flat chamfered roof crown height (`0` = dead-flat crisp cylinder edge). */
+  /** Flat chamfered roof crown height (`0` = dead-flat sharp roof edge). */
   chamferH?: number;
   chamferRatio?: number;
   segs?: number;
+  /** Sharp polygonal turret planform profile matching sharp-edged hexagonal/wedge MBT references. */
+  profile?: 'wide-hex' | 'arrow-hex' | 'stealth-hex';
+  /** Optional lateral width & forward-nose elongation multipliers (defaults from profile). */
+  widthScale?: number;
+  frontScale?: number;
+  rearScale?: number;
+  /** Optional flared lower-chine waist bulge ratio (>1 gives classic Leopard 2A8 / concept MBT crease). */
+  chineBulge?: number;
   baseMat: MaterialKey;
   darkMat: MaterialKey;
   carbonMat?: MaterialKey;
   boltCount?: number;
   ribCount?: number;
-  /** Skip vertical ribs within `±skipFrontRib` rad of +Z and `±skipRearRib` rad of -Z. */
   skipFrontRib?: number;
   skipRearRib?: number;
   beltYRatio?: number;
-  /** Optional segmented wrap-around curved composite/ERA drum armor blocks. */
+  /** Optional modular flat-faceted side ERA/composite cheek armor blocks bolted to the hex flanks. */
   eraRing?: {
     count: number;
     thick: number;
@@ -564,88 +571,226 @@ export interface CylindricalDrumOpts {
   };
 }
 
+/** Build a sharp-edged symmetric hexagonal/octagonal turret ring in XZ around (cx, cz). */
+export function buildHexTurretRing(
+  cx: number,
+  cz: number,
+  r: number,
+  profile: 'wide-hex' | 'arrow-hex' | 'stealth-hex',
+  sx = 1.0,
+  sf = 1.0,
+  sr = 1.0,
+  wScale = 1.0,
+  zScale = 1.0
+): Array<[number, number]> {
+  const raw: Array<[number, number]> =
+    profile === 'arrow-hex'
+      ? [
+          // Leopard 2A8 / sharp arrowhead hexagonal wedge (flat narrow mantlet nose + swept cheeks)
+          [-0.44 * sx, 1.18 * sf],
+          [0.44 * sx, 1.18 * sf],
+          [1.08 * sx, 0.36 * sf],
+          [1.04 * sx, -0.58 * sr],
+          [0.72 * sx, -1.04 * sr],
+          [-0.72 * sx, -1.04 * sr],
+          [-1.04 * sx, -0.58 * sr],
+          [-1.08 * sx, 0.36 * sf],
+        ]
+      : profile === 'stealth-hex'
+      ? [
+          // Sleek diamond-hex unmanned / recon turret (sharp 6-sided faceted edge)
+          [-0.42 * sx, 1.12 * sf],
+          [0.42 * sx, 1.12 * sf],
+          [1.02 * sx, 0.08 * sf],
+          [0.78 * sx, -0.98 * sr],
+          [-0.78 * sx, -0.98 * sr],
+          [-1.02 * sx, 0.08 * sf],
+        ]
+      : [
+          // Wide-hex low-profile concept MBT turret (crisp beveled flat cheeks & sharp corners)
+          [-0.50 * sx, 1.10 * sf],
+          [0.50 * sx, 1.10 * sf],
+          [1.12 * sx, 0.42 * sf],
+          [1.12 * sx, -0.46 * sr],
+          [0.82 * sx, -1.02 * sr],
+          [-0.82 * sx, -1.02 * sr],
+          [-1.12 * sx, -0.46 * sr],
+          [-1.12 * sx, 0.42 * sf],
+        ];
+  return raw.map(([x, z]) => [cx + x * r * wScale, cz + z * r * zScale]);
+}
+
 /**
- * Crisp flat-topped circular-cylindrical / stepped drum turret builder (sharp vertical/stepped walls
- * and flat roof — intentionally NOT a soft hemispherical or round-dome turret).
+ * Razor-sharp flat-faceted hexagonal / arrowhead wedge turret builder (v15).
+ * Produces crisp angled armor cheeks, a pronounced horizontal waist chine crease,
+ * hard beveled roof crown, recessed dark turret-ring raceway collar, and optional
+ * flat-faceted modular side ERA cheek blocks (replacing circular-cylindrical drums).
  */
-export function addCylindricalTurretDrum(b: MeshBatcher, o: CylindricalDrumOpts): void {
+export function addHexagonalTurretShell(b: MeshBatcher, o: CylindricalDrumOpts): void {
   const cx = o.cx ?? 0;
   const cz = o.cz ?? 0;
   const y0 = o.yBase ?? 0;
   const r = o.radius;
   const h = o.height;
-  const segs = o.segs ?? 32;
+  const prof = o.profile ?? 'wide-hex';
+  const sx = o.widthScale ?? 1.04;
+  const sf = o.frontScale ?? 1.02;
+  const sr = o.rearScale ?? 1.0;
   const carbon = o.carbonMat ?? 'tank_obsidian';
-  const topRatio = o.topRatio ?? 0.99;
-  const chamH = o.chamferH ?? 0.08;
-  const chamR = r * (o.chamferRatio ?? 0.91);
-  const bodyH = Math.max(0.12, h - 0.11 - chamH);
-  const rBodyTop = r * topRatio;
+  const topRatio = Math.min(o.topRatio ?? 0.90, 0.92);
+  const chamH = Math.max(o.chamferH ?? 0.085, 0.055);
+  const chamR = Math.min(o.chamferRatio ?? 0.78, topRatio - 0.10);
+  const bulge = o.chineBulge ?? 1.06;
 
-  // Recessed dark turret-ring raceway collar
-  b.addCylinder(carbon, r * 0.92, r * 0.94, 0.065, segs, cx, y0 + 0.032, cz);
-  // Lower heavy bolted circular flange skirt
-  addBoltedFlangeRing(b, o.darkMat, 'tank_steel_worn', cx, y0 + 0.055, cz, r * 0.95, r * 1.055, 0.055, o.boltCount ?? 20, segs);
-  // Main crisp vertical circular cylindrical armor drum
-  b.addCylinder(o.baseMat, rBodyTop, r, bodyH, segs, cx, y0 + 0.11 + bodyH * 0.5, cz, chamH <= 0, true, o.darkMat);
-  // Flat chamfered upper crown bevel ring (crisp flat top cap)
-  if (chamH > 0) {
-    b.addCylinder(o.darkMat, chamR, rBodyTop, chamH, segs, cx, y0 + 0.11 + bodyH + chamH * 0.5, cz, true, false, o.baseMat);
-  }
-  // Optional machined horizontal reinforcing belt rib
+  // Recessed dark octagonal turret-ring raceway collar + crisp bolted lower armor skirt
+  const collarRing = buildHexTurretRing(cx, cz, r, prof, sx, sf, sr, 0.88, 0.88);
+  const skirtBot = buildHexTurretRing(cx, cz, r, prof, sx, sf, sr, 0.94, 0.94);
+  const skirtTop = buildHexTurretRing(cx, cz, r, prof, sx, sf, sr, 1.01, 1.01);
+  addChinedShell(
+    b,
+    carbon,
+    [
+      { y: y0, xz: collarRing, mat: carbon },
+      { y: y0 + 0.06, xz: collarRing, mat: o.darkMat },
+      { y: y0 + 0.065, xz: skirtBot, mat: o.darkMat },
+      { y: y0 + 0.115, xz: skirtTop, mat: o.darkMat },
+    ],
+    o.darkMat,
+    carbon
+  );
+
+  // Main sharp-edged faceted armor hull: lower sloped under-cheek -> sharp waist chine -> sloped upper cheek -> crisp roof bevel
+  const yBody0 = y0 + 0.115;
+  const yChine = y0 + h * 0.44;
+  const yShoulder = Math.max(yChine + 0.08, y0 + h - chamH);
+  const yRoof = y0 + h;
+  const rChine = buildHexTurretRing(cx, cz, r, prof, sx, sf, sr, bulge, 1.04);
+  const rShoulder = buildHexTurretRing(cx, cz, r, prof, sx, sf, sr, topRatio, 0.96);
+  const rRoof = buildHexTurretRing(cx, cz, r, prof, sx, sf, sr, chamR, 0.88);
+
+  addChinedShell(
+    b,
+    o.baseMat,
+    [
+      { y: yBody0, xz: skirtTop, mat: o.darkMat },
+      { y: yChine, xz: rChine, mat: o.baseMat },
+      { y: yShoulder, xz: rShoulder, mat: o.darkMat },
+      { y: yRoof, xz: rRoof },
+    ],
+    o.baseMat,
+    carbon
+  );
+
+  // Subtle dark horizontal recessed chine accent seam along the waist crease (if beltYRatio requested)
   if (o.beltYRatio !== undefined) {
-    const by = y0 + 0.11 + bodyH * o.beltYRatio;
-    const br = THREE.MathUtils.lerp(r, rBodyTop, o.beltYRatio);
-    b.addCylinder(o.darkMat, br * 1.028, br * 1.028, 0.045, segs, cx, by, cz);
-    b.addCylinder(carbon, br * 1.018, br * 1.018, 0.068, segs, cx, by, cz);
+    const by = yChine;
+    const bOut = buildHexTurretRing(cx, cz, r, prof, sx, sf, sr, bulge + 0.018, 1.055);
+    const bIn = buildHexTurretRing(cx, cz, r, prof, sx, sf, sr, bulge + 0.008, 1.048);
+    addChinedShell(
+      b,
+      carbon,
+      [
+        { y: by - 0.022, xz: bIn, mat: carbon },
+        { y: by, xz: bOut, mat: o.darkMat },
+        { y: by + 0.022, xz: bIn, mat: carbon },
+      ],
+      carbon,
+      carbon
+    );
   }
-  // Optional vertical radial welded structural stiffener ribs
-  if (o.ribCount && o.ribCount > 0) {
-    const sf = o.skipFrontRib ?? 0.52;
-    const sr = o.skipRearRib ?? 0.45;
-    for (let i = 0; i < o.ribCount; i++) {
-      const a = (i / o.ribCount) * Math.PI * 2;
-      const aNorm = Math.atan2(Math.sin(a), Math.cos(a));
-      if (Math.abs(aNorm) < sf || Math.PI - Math.abs(aNorm) < sr) continue;
-      const rm = (r + rBodyTop) * 0.5 + 0.015;
-      b.pushTransform([cx + Math.sin(a) * rm, y0 + 0.11 + bodyH * 0.5, cz + Math.cos(a) * rm], [0, a, 0]);
-      b.addBox(o.darkMat, 0.045, bodyH * 0.88, 0.06, 0, 0, 0);
-      b.popMatrix();
-    }
+
+  // Flat-faceted bolt-on armored roof appliqué plates + machined corner bolts (Image 9 & 10!)
+  const roofPlate = buildHexTurretRing(cx, cz, r, prof, sx, sf, sr, chamR * 0.86, 0.78);
+  for (let i = 0; i < roofPlate.length; i++) {
+    const [bx, bz] = roofPlate[i];
+    b.addCylinder('tank_steel_worn', 0.016, 0.018, 0.018, 6, bx, yRoof + 0.009, bz);
   }
-  // Optional segmented curved wrap-around modular ERA/composite armor drum blocks
+
+  // Optional modular flat-faceted angled ERA / composite cheek & flank armor blocks (Image 9!)
   if (o.eraRing) {
     const er = o.eraRing;
-    const gap = er.gapRad ?? 0.055;
-    const sf = er.skipFrontRad ?? 0.46;
-    const sr = er.skipRearRad ?? 0.42;
-    const step = (Math.PI * 2) / er.count;
-    for (let i = 0; i < er.count; i++) {
-      const aMid = (i + 0.5) * step - Math.PI;
-      if (Math.abs(aMid) < sf || Math.PI - Math.abs(aMid) < sr) continue;
-      const a0 = aMid - step * 0.5 + gap * 0.5;
-      const a1 = aMid + step * 0.5 - gap * 0.5;
-      addArcArmorSlab(
-        b,
-        er.mat,
-        cx,
-        y0 + er.y0,
-        y0 + er.y1,
-        cz,
-        r - 0.02,
-        r + er.thick,
-        a0,
-        a1,
-        4,
-        r + (er.chamferThick ?? er.thick * 0.84),
-        er.topMat ?? o.darkMat,
-        carbon
-      );
+    const ey0 = y0 + er.y0;
+    const ey1 = Math.min(yShoulder - 0.02, y0 + er.y1);
+    const eh = Math.max(0.14, ey1 - ey0);
+    const emy = (ey0 + ey1) * 0.5;
+    const th = er.thick;
+    // Place crisp chamfered rectangular ERA blocks flush along the left & right angled hex flanks
+    const perSide = Math.max(2, Math.min(4, Math.round(er.count / 3)));
+    for (const side of [-1, 1] as const) {
+      // Swept front cheek wedge slab
+      const cX = cx + side * r * sx * 0.82;
+      const cZ = cz + r * sf * 0.72;
+      const cYaw = side * (prof === 'arrow-hex' ? 0.68 : 0.74);
+      b.pushTransform([cX, emy, cZ], [0, cYaw, 0]);
+      addBeveledBox(b, er.mat, r * 0.66, eh, th * 1.15, 0, 0, 0.02, 0.028, er.topMat ?? o.darkMat);
+      b.popMatrix();
+      // Segmented flat flank ERA bricks
+      const zSpan = r * (prof === 'stealth-hex' ? 0.82 : 0.96);
+      const brickD = (zSpan / perSide) - 0.04;
+      for (let k = 0; k < perSide; k++) {
+        const f = perSide === 1 ? 0 : k / (perSide - 1) - 0.5;
+        const bz = cz + r * (-0.06) + f * (zSpan - brickD);
+        const bx = cx + side * (r * sx * (bulge * 0.97) + th * 0.35);
+        b.pushTransform([bx, emy, bz], [0, 0, side * 0.14]);
+        addBeveledBox(b, er.mat, th, eh, brickD, 0, 0, 0, 0.025, er.topMat ?? o.darkMat);
+        b.popMatrix();
+      }
     }
   }
 }
 
-/** Crisp flat-topped circular cylindrical armored hatch/cupola drum with bolted rim, hinges & lift handle. */
+/** Backwards-compatible alias routed directly to `addHexagonalTurretShell` (sharp faceted turrets, v15). */
+export function addCylindricalTurretDrum(b: MeshBatcher, o: CylindricalDrumOpts): void {
+  addHexagonalTurretShell(b, o);
+}
+
+/** Crisp Image-9-style open-bar angled rear bustle stowage basket resting behind the turret. */
+export function addBustleStowageBasket(
+  b: MeshBatcher,
+  mat: MaterialKey,
+  cx: number,
+  y0: number,
+  y1: number,
+  zFront: number,
+  zBack: number,
+  halfWFront: number,
+  halfWBack = halfWFront * 0.82
+): void {
+  const h = y1 - y0;
+  const rBar = 0.014;
+  // Horizontal top, mid, and bottom perimeter frame rails
+  for (const fy of [0.0, 0.5, 1.0]) {
+    const y = y0 + h * fy;
+    const hwB = halfWBack * (0.94 + 0.06 * fy);
+    const zB = zBack - 0.06 * fy;
+    // Left, right, and rear horizontal bars
+    b.addTube(mat, [v3(cx - halfWFront, y, zFront), v3(cx - hwB, y, zB)], rBar, 6, true, true);
+    b.addTube(mat, [v3(cx + halfWFront, y, zFront), v3(cx + hwB, y, zB)], rBar, 6, true, true);
+    b.addTube(mat, [v3(cx - hwB, y, zB), v3(cx + hwB, y, zB)], rBar, 6, true, true);
+  }
+  // Vertical side & rear slat pickets + slatted floor bars
+  for (const s of [-1, 1] as const) {
+    for (let i = 0; i <= 3; i++) {
+      const f = i / 3;
+      const xB = cx + s * THREE.MathUtils.lerp(halfWFront, halfWBack * 0.94, f);
+      const xT = cx + s * THREE.MathUtils.lerp(halfWFront, halfWBack, f);
+      const zB = THREE.MathUtils.lerp(zFront, zBack, f);
+      const zT = THREE.MathUtils.lerp(zFront, zBack - 0.06, f);
+      b.addTube(mat, [v3(xB, y0, zB), v3(xT, y1, zT)], rBar * 0.85, 5, true, true);
+    }
+  }
+  const rearPickets = 7;
+  for (let i = 1; i < rearPickets; i++) {
+    const f = (i / rearPickets) * 2 - 1;
+    b.addTube(mat, [v3(cx + f * halfWBack * 0.94, y0, zBack), v3(cx + f * halfWBack, y1, zBack - 0.06)], rBar * 0.82, 5, true, true);
+  }
+  for (let i = 1; i < 6; i++) {
+    const f = (i / 6) * 2 - 1;
+    b.addTube(mat, [v3(cx + f * halfWFront * 0.9, y0, zFront), v3(cx + f * halfWBack * 0.86, y0, zBack)], rBar * 0.72, 4, true, true);
+  }
+}
+
+/** Crisp low-profile beveled octagonal armored hatch/cupola with recessed physical periscopes (v15). */
 export function addCircularHatchDrum(
   b: MeshBatcher,
   baseMat: MaterialKey,
@@ -656,26 +801,45 @@ export function addCircularHatchDrum(
   r = 0.28,
   h = 0.095,
   periscopeCount = 0,
-  opticMat: MaterialKey = 'tank_lens_sapphire'
+  opticMat: MaterialKey = 'tank_lens_ruby'
 ): void {
-  addBoltedFlangeRing(b, darkMat, 'tank_steel_worn', x, y, z, r * 0.90, r * 1.12, h * 0.34, 12, 20);
-  b.addCylinder(baseMat, r * 0.96, r, h * 0.68, 20, x, y + h * 0.34 + h * 0.34, z, true, false, darkMat);
-  b.addCylinder(baseMat, r * 0.78, r * 0.84, 0.028, 18, x, y + h + 0.012, z);
+  const oct = (rad: number): Array<[number, number]> =>
+    Array.from({ length: 8 }, (_, i) => {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      return [x + Math.sin(a) * rad, z + Math.cos(a) * rad];
+    });
+  addChinedShell(
+    b,
+    baseMat,
+    [
+      { y, xz: oct(r * 1.12), mat: darkMat },
+      { y: y + h * 0.34, xz: oct(r * 1.06), mat: baseMat },
+      { y: y + h * 0.86, xz: oct(r * 0.94), mat: darkMat },
+      { y: y + h, xz: oct(r * 0.78) },
+    ],
+    baseMat,
+    darkMat
+  );
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    b.addCylinder('tank_steel_worn', 0.009, 0.010, 0.012, 6, x + Math.sin(a) * r * 1.04, y + h * 0.38, z + Math.cos(a) * r * 1.04);
+  }
   // Dual armored hinge lugs at rear (-Z) & metallic grab handle at front (+Z)
   for (const sx of [-r * 0.34, r * 0.34]) {
-    b.addBox('tank_obsidian', 0.055, 0.045, 0.09, x + sx, y + h + 0.01, z - r * 0.92);
+    b.addBox('tank_obsidian', 0.055, 0.045, 0.09, x + sx, y + h + 0.01, z - r * 0.86);
   }
-  b.addBox('tank_steel_worn', r * 0.56, 0.020, 0.022, x, y + h + 0.036, z + r * 0.54);
+  b.addBox('tank_steel_worn', r * 0.56, 0.020, 0.022, x, y + h + 0.032, z + r * 0.48);
   for (const sx of [-r * 0.24, r * 0.24]) {
-    b.addBox('tank_steel_worn', 0.020, 0.028, 0.022, x + sx, y + h + 0.022, z + r * 0.54);
+    b.addBox('tank_steel_worn', 0.020, 0.024, 0.022, x + sx, y + h + 0.020, z + r * 0.48);
   }
-  // Optional perimeter armored vision periscopes
+  // Optional perimeter armored vision periscopes with deep matte-black backing + real physical coated glass!
   for (let i = 0; i < periscopeCount; i++) {
-    const a = ((i / (periscopeCount - 1 || 1)) - 0.5) * Math.PI * 1.15;
-    const pr = r * 0.92;
-    b.pushTransform([x + Math.sin(a) * pr, y + h * 0.55, z + Math.cos(a) * pr], [0, a, 0]);
-    b.addBox('tank_obsidian', 0.095, 0.052, 0.075, 0, 0, 0);
-    b.addBox(opticMat, 0.072, 0.028, 0.02, 0, 0, 0.034);
+    const a = (i / (periscopeCount - 1 || 1) - 0.5) * Math.PI * 1.15;
+    const pr = r * 0.90;
+    b.pushTransform([x + Math.sin(a) * pr, y + h * 0.56, z + Math.cos(a) * pr], [0, a, 0]);
+    b.addBox('tank_obsidian', 0.096, 0.054, 0.072, 0, 0, 0);
+    b.addBox('tank_lens_backing', 0.076, 0.034, 0.016, 0, 0, 0.028);
+    b.addBox(opticMat, 0.072, 0.028, 0.010, 0, 0, 0.039);
     b.popMatrix();
   }
 }
@@ -703,85 +867,113 @@ export function addDetailedSeossSight(
 ): void {
   const s = scale;
   b.pushTransform([x, y, z], [0, yaw, 0]);
-  // 16-bolt circular mounting base flange + armored pedestal
-  addBoltedFlangeRing(b, darkMat, 'tank_steel_worn', 0, 0, 0, 0.165 * s, 0.235 * s, 0.048 * s, 16, 22);
-  b.addCylinder('tank_obsidian', 0.172 * s, 0.185 * s, 0.055 * s, 20, 0, 0.075 * s, 0);
-  // Outer curved vertical armored blast collar (rear/sides open toward front optical bays)
-  addArcArmorSlab(
+  const hex = (rad: number, zStretch = 1.04): Array<[number, number]> => [
+    [-0.56 * rad, 1.02 * rad * zStretch],
+    [0.56 * rad, 1.02 * rad * zStretch],
+    [1.04 * rad, 0.14 * rad * zStretch],
+    [0.74 * rad, -0.98 * rad * zStretch],
+    [-0.74 * rad, -0.98 * rad * zStretch],
+    [-1.04 * rad, 0.14 * rad * zStretch],
+  ];
+  // Bolted octagonal armored base collar + dark azimuth neck
+  addChinedShell(
     b,
     darkMat,
-    0,
-    0.048 * s,
-    0.165 * s,
-    0,
-    0.182 * s,
-    0.218 * s,
-    0.68,
-    Math.PI * 2 - 0.68,
-    14,
-    0.212 * s,
-    baseMat,
-    'tank_obsidian'
+    [
+      { y: 0, xz: hex(0.24 * s, 1.06), mat: darkMat },
+      { y: 0.048 * s, xz: hex(0.22 * s, 1.04), mat: 'tank_obsidian' },
+      { y: 0.098 * s, xz: hex(0.185 * s, 1.02) },
+    ],
+    'tank_obsidian',
+    darkMat
   );
-  // Main crisp flat-topped circular cylindrical optical drum housing (NOT a round sphere!)
-  b.addCylinder(baseMat, 0.175 * s, 0.180 * s, 0.34 * s, 22, 0, 0.27 * s, 0, true, true, darkMat);
-  b.addCylinder(darkMat, 0.152 * s, 0.175 * s, 0.032 * s, 22, 0, 0.456 * s, 0);
-  // Flat armored top GPS/diagnostic disc cap + twin tiny lifting lugs
-  b.addCylinder('tank_obsidian', 0.078 * s, 0.088 * s, 0.024 * s, 14, 0, 0.484 * s, -0.02 * s);
-  // Twin vertical curved armored cheek visor walls framing the recessed optical face
-  for (const side of [-1, 1] as const) {
-    b.addBox(baseMat, 0.044 * s, 0.33 * s, 0.11 * s, side * 0.148 * s, 0.275 * s, 0.155 * s);
-    b.addBox(darkMat, 0.032 * s, 0.035 * s, 0.12 * s, side * 0.148 * s, 0.435 * s, 0.155 * s);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    b.addCylinder('tank_steel_worn', 0.009 * s, 0.010 * s, 0.012 * s, 6, Math.sin(a) * 0.21 * s, 0.054 * s, Math.cos(a) * 0.21 * s);
   }
-  // Overhanging upper optical brow visor
-  b.addBox(darkMat, 0.33 * s, 0.032 * s, 0.105 * s, 0, 0.438 * s, 0.175 * s);
-  // Recessed deep matte-obsidian optical core block
-  b.addBox('tank_obsidian', 0.258 * s, 0.295 * s, 0.095 * s, 0, 0.275 * s, 0.152 * s);
+  // Sharp-edged chamfered hexagonal armored PERI/SEOSS sight head (Image 10 aesthetic!)
+  addChinedShell(
+    b,
+    baseMat,
+    [
+      { y: 0.098 * s, xz: hex(0.195 * s), mat: darkMat },
+      { y: 0.155 * s, xz: hex(0.212 * s), mat: baseMat },
+      { y: 0.425 * s, xz: hex(0.198 * s), mat: darkMat },
+      { y: 0.472 * s, xz: hex(0.158 * s) },
+    ],
+    baseMat,
+    darkMat
+  );
+  // Flat beveled top GPS/diagnostic plate + rear beveled visor cap
+  addBeveledBox(b, 'tank_obsidian', 0.16 * s, 0.026 * s, 0.16 * s, 0, 0.486 * s, -0.02 * s, 0.01 * s);
+  // Twin sharp angled armored cheek visor walls framing the deep recessed optical cavity
+  for (const side of [-1, 1] as const) {
+    b.addBox(baseMat, 0.042 * s, 0.31 * s, 0.125 * s, side * 0.148 * s, 0.285 * s, 0.185 * s);
+    b.addBox(darkMat, 0.032 * s, 0.036 * s, 0.135 * s, side * 0.148 * s, 0.435 * s, 0.185 * s);
+  }
+  // Overhanging upper optical brow visor hood + lower drip sill
+  b.addBox(darkMat, 0.335 * s, 0.032 * s, 0.115 * s, 0, 0.440 * s, 0.202 * s);
+  b.addBox(darkMat, 0.32 * s, 0.024 * s, 0.09 * s, 0, 0.138 * s, 0.190 * s);
+  // Deep recessed matte-black baffled optical cavity (so real transmissive glass refracts genuine depth!)
+  b.addBox('tank_obsidian', 0.258 * s, 0.288 * s, 0.075 * s, 0, 0.285 * s, 0.165 * s);
+  b.addBox('tank_lens_backing', 0.242 * s, 0.268 * s, 0.018 * s, 0, 0.285 * s, 0.198 * s);
 
-  // RIGHT BAY: wide mirrored Germanium IR thermal window w/ machined silver bezel gasket!
-  b.addBox('tank_bezel_silver', 0.132 * s, 0.228 * s, 0.024 * s, -0.052 * s, 0.292 * s, 0.194 * s);
-  b.addBox('tank_lens_germanium', 0.112 * s, 0.206 * s, 0.020 * s, -0.052 * s, 0.292 * s, 0.204 * s);
-  // Slanted upper beveled IR mirror window brow segment
-  b.pushTransform([-0.052 * s, 0.405 * s, 0.182 * s], [-0.58, 0, 0]);
-  b.addBox('tank_bezel_silver', 0.130 * s, 0.048 * s, 0.018 * s, 0, 0, 0);
-  b.addBox('tank_lens_germanium', 0.110 * s, 0.036 * s, 0.016 * s, 0, 0, 0.008 * s);
+  // RIGHT BAY: wide recessed AR-coated ruby/magenta or Germanium thermal mirror window + machined silver bezel!
+  b.addBox('tank_bezel_silver', 0.132 * s, 0.222 * s, 0.028 * s, -0.052 * s, 0.296 * s, 0.214 * s);
+  b.addBox('tank_lens_backing', 0.110 * s, 0.198 * s, 0.030 * s, -0.052 * s, 0.296 * s, 0.216 * s);
+  // Internal metallic iris ring visible through the AR-coated glass pane!
+  b.pushTransform([-0.052 * s, 0.296 * s, 0.226 * s], [Math.PI * 0.5, 0, 0]);
+  b.addCylinder('tank_lens_aperture', 0.044 * s, 0.048 * s, 0.014 * s, 14, 0, 0, 0);
+  b.addCylinder('tank_lens_germanium', 0.032 * s, 0.032 * s, 0.008 * s, 14, 0, 0.008 * s, 0);
+  b.popMatrix();
+  // Real physical transmissive AR-coated outer ruby-magenta glass window (Image 10 signature!)
+  b.addBox('tank_lens_ruby', 0.112 * s, 0.202 * s, 0.010 * s, -0.052 * s, 0.296 * s, 0.236 * s);
+  // Slanted upper beveled Germanium thermal window brow segment
+  b.pushTransform([-0.052 * s, 0.408 * s, 0.210 * s], [-0.56, 0, 0]);
+  b.addBox('tank_bezel_silver', 0.128 * s, 0.046 * s, 0.016 * s, 0, 0, 0);
+  b.addBox('tank_lens_germanium', 0.108 * s, 0.034 * s, 0.012 * s, 0, 0, 0.008 * s);
   b.popMatrix();
 
   // LEFT BAY: tall narrow 3-lens vertical daylight HD + LRF emitter + receiver stack!
-  b.addBox('tank_bezel_silver', 0.088 * s, 0.262 * s, 0.022 * s, 0.072 * s, 0.278 * s, 0.194 * s);
-  b.addBox('tank_gun_bore', 0.070 * s, 0.242 * s, 0.018 * s, 0.072 * s, 0.278 * s, 0.202 * s);
-  // 1) Upper circular daylight HD camera barrel
-  b.pushTransform([0.072 * s, 0.348 * s, 0.206 * s], [Math.PI * 0.5, 0, 0]);
-  b.addCylinder('tank_gun_steel', 0.028 * s, 0.032 * s, 0.022 * s, 12, 0, 0, 0);
-  b.addCylinder('tank_bezel_silver', 0.025 * s, 0.025 * s, 0.008 * s, 12, 0, 0.011 * s, 0);
-  b.addCylinder('tank_optic_cyan', 0.019 * s, 0.019 * s, 0.006 * s, 12, 0, 0.014 * s, 0);
+  b.addBox('tank_bezel_silver', 0.088 * s, 0.258 * s, 0.026 * s, 0.072 * s, 0.282 * s, 0.214 * s);
+  b.addBox('tank_lens_backing', 0.070 * s, 0.238 * s, 0.024 * s, 0.072 * s, 0.282 * s, 0.220 * s);
+  // 1) Upper circular daylight HD camera barrel w/ baffled interior, iris ring & physical sapphire glass
+  b.pushTransform([0.072 * s, 0.352 * s, 0.228 * s], [Math.PI * 0.5, 0, 0]);
+  b.addCylinder('tank_gun_steel', 0.028 * s, 0.032 * s, 0.024 * s, 14, 0, 0, 0);
+  b.addCylinder('tank_lens_backing', 0.022 * s, 0.022 * s, 0.025 * s, 14, 0, 0.001 * s, 0);
+  b.addCylinder('tank_lens_aperture', 0.019 * s, 0.021 * s, 0.008 * s, 14, 0, 0.008 * s, 0);
+  b.addCylinder('tank_bezel_silver', 0.025 * s, 0.025 * s, 0.007 * s, 14, 0, 0.013 * s, 0);
+  b.addCylinder('tank_optic_cyan', 0.020 * s, 0.020 * s, 0.006 * s, 14, 0, 0.017 * s, 0);
   b.popMatrix();
-  // 2) Mid iridescent sapphire/ruby coated LRF emitter aperture
-  b.addBox(accentGlass, 0.044 * s, 0.056 * s, 0.014 * s, 0.072 * s, 0.278 * s, 0.209 * s);
-  // 3) Lower twin circular receiver photodiode (silver-white) + ruby designator
-  b.pushTransform([0.072 * s, 0.214 * s, 0.209 * s], [Math.PI * 0.5, 0, 0]);
-  b.addCylinder('tank_bezel_silver', 0.017 * s, 0.017 * s, 0.012 * s, 10, 0, 0, 0);
-  b.addCylinder('tank_lens_ruby', 0.011 * s, 0.011 * s, 0.008 * s, 10, 0, 0.006 * s, 0);
-  b.popMatrix();
-
-  // Tiny windshield wiper arm & twin circular washer nozzles below right IR bay
-  b.pushTransform([-0.052 * s, 0.168 * s, 0.208 * s], [0, 0, 0.18]);
-  b.addBox('tank_steel_worn', 0.095 * s, 0.009 * s, 0.012 * s, 0, 0, 0);
-  b.popMatrix();
-  b.pushTransform([-0.012 * s, 0.158 * s, 0.206 * s], [Math.PI * 0.5, 0, 0]);
-  b.addCylinder('tank_gun_steel', 0.014 * s, 0.014 * s, 0.018 * s, 8, 0, 0, 0);
-  b.popMatrix();
-  b.pushTransform([-0.082 * s, 0.158 * s, 0.206 * s], [Math.PI * 0.5, 0, 0]);
-  b.addCylinder('tank_bezel_silver', 0.010 * s, 0.010 * s, 0.016 * s, 8, 0, 0, 0);
+  // 2) Mid AR-coated LRF emitter aperture (physical sapphire/ruby glass over dark recess)
+  b.addBox('tank_lens_backing', 0.048 * s, 0.058 * s, 0.014 * s, 0.072 * s, 0.282 * s, 0.228 * s);
+  b.addBox(accentGlass, 0.044 * s, 0.054 * s, 0.008 * s, 0.072 * s, 0.282 * s, 0.238 * s);
+  // 3) Lower circular emerald/ruby laser receiver photodiode
+  b.pushTransform([0.072 * s, 0.218 * s, 0.230 * s], [Math.PI * 0.5, 0, 0]);
+  b.addCylinder('tank_bezel_silver', 0.018 * s, 0.018 * s, 0.012 * s, 12, 0, 0, 0);
+  b.addCylinder('tank_lens_backing', 0.013 * s, 0.013 * s, 0.012 * s, 12, 0, 0.002 * s, 0);
+  b.addCylinder('tank_lens_emerald', 0.012 * s, 0.012 * s, 0.006 * s, 12, 0, 0.009 * s, 0);
   b.popMatrix();
 
-  // Tiny matte yellow laser-hazard warning placard on outer port cheek (exact SEOSS photo!)
-  b.addBox('tank_hazard_yellow', 0.008 * s, 0.044 * s, 0.036 * s, 0.172 * s, 0.352 * s, 0.155 * s);
-  // Side armored ribbed cable-gland conduit descending from drum into rear base flange
-  b.addCylinder('tank_obsidian', 0.016 * s, 0.016 * s, 0.24 * s, 8, -0.182 * s, 0.18 * s, -0.06 * s);
-  for (const cy of [0.11, 0.19, 0.27]) {
-    b.addCylinder('tank_steel_worn', 0.021 * s, 0.021 * s, 0.014 * s, 8, -0.182 * s, cy * s, -0.06 * s);
-  }
+  // Tiny windshield wiper arm & twin circular washer nozzles below right bay
+  b.pushTransform([-0.052 * s, 0.172 * s, 0.242 * s], [0, 0, 0.18]);
+  b.addBox('tank_steel_worn', 0.095 * s, 0.009 * s, 0.010 * s, 0, 0, 0);
+  b.popMatrix();
+  b.pushTransform([-0.012 * s, 0.162 * s, 0.238 * s], [Math.PI * 0.5, 0, 0]);
+  b.addCylinder('tank_gun_steel', 0.013 * s, 0.013 * s, 0.018 * s, 8, 0, 0, 0);
+  b.popMatrix();
+
+  // Yellow laser-hazard placard + drooping side braided armored power cable loop (Image 10!)
+  b.addBox('tank_hazard_yellow', 0.008 * s, 0.044 * s, 0.036 * s, 0.175 * s, 0.352 * s, 0.182 * s);
+  const cablePts = [
+    v3(-0.205 * s, 0.31 * s, -0.02 * s),
+    v3(-0.248 * s, 0.24 * s, -0.04 * s),
+    v3(-0.258 * s, 0.15 * s, -0.03 * s),
+    v3(-0.228 * s, 0.09 * s, -0.02 * s),
+    v3(-0.185 * s, 0.07 * s, -0.02 * s),
+  ];
+  b.addTube('tank_obsidian', cablePts, 0.014 * s, 6, true, true);
+  b.addCylinder('tank_steel_worn', 0.020 * s, 0.020 * s, 0.016 * s, 8, -0.202 * s, 0.31 * s, -0.02 * s);
   b.popMatrix();
 }
 
@@ -810,24 +1002,32 @@ export function addEossCameraPod(
   b.pushTransform([0, 0.132 * s, 0.175 * s], [0.18, 0, 0]);
   b.addBox(darkMat, 0.42 * s, 0.022 * s, 0.11 * s, 0, 0, 0);
   b.popMatrix();
-  // Deep recessed front optical face
-  b.addBox('tank_obsidian', 0.33 * s, 0.20 * s, 0.05 * s, 0, -0.008 * s, 0.155 * s);
-  // Primary large stepped circular IR lens barrel + silver retainer ring + Germanium glass
-  b.pushTransform([-0.055 * s, -0.008 * s, 0.182 * s], [Math.PI * 0.5, 0, 0]);
+  // Deep recessed front optical face w/ matte-black baffle interior & multi-element real physical lenses!
+  b.addBox('tank_obsidian', 0.33 * s, 0.20 * s, 0.05 * s, 0, -0.008 * s, 0.152 * s);
+  b.addBox('tank_lens_backing', 0.30 * s, 0.175 * s, 0.016 * s, 0, -0.008 * s, 0.174 * s);
+  // Primary large stepped circular lens barrel: baffle cavity + iris diaphragm + Germanium mirror + AR ruby glass!
+  b.pushTransform([-0.055 * s, -0.008 * s, 0.184 * s], [Math.PI * 0.5, 0, 0]);
   b.addCylinder('tank_gun_steel', 0.068 * s, 0.076 * s, 0.042 * s, 16, 0, 0, 0);
-  b.addCylinder('tank_bezel_silver', 0.060 * s, 0.060 * s, 0.012 * s, 16, 0, 0.022 * s, 0);
-  b.addCylinder('tank_lens_germanium', 0.048 * s, 0.048 * s, 0.010 * s, 16, 0, 0.026 * s, 0);
+  b.addCylinder('tank_lens_backing', 0.056 * s, 0.056 * s, 0.040 * s, 16, 0, 0.002 * s, 0);
+  b.addCylinder('tank_lens_aperture', 0.046 * s, 0.052 * s, 0.012 * s, 16, 0, 0.014 * s, 0);
+  b.addCylinder('tank_lens_germanium', 0.032 * s, 0.032 * s, 0.008 * s, 16, 0, 0.020 * s, 0);
+  b.addCylinder('tank_bezel_silver', 0.061 * s, 0.061 * s, 0.010 * s, 16, 0, 0.024 * s, 0);
+  b.addCylinder('tank_lens_ruby', 0.052 * s, 0.052 * s, 0.007 * s, 16, 0, 0.029 * s, 0);
   b.popMatrix();
-  // Secondary circular sapphire daylight camera lens
-  b.pushTransform([0.088 * s, 0.042 * s, 0.182 * s], [Math.PI * 0.5, 0, 0]);
-  b.addCylinder('tank_gun_steel', 0.032 * s, 0.036 * s, 0.028 * s, 12, 0, 0, 0);
-  b.addCylinder('tank_bezel_silver', 0.027 * s, 0.027 * s, 0.008 * s, 12, 0, 0.015 * s, 0);
-  b.addCylinder(glassMat, 0.021 * s, 0.021 * s, 0.006 * s, 12, 0, 0.018 * s, 0);
+  // Secondary circular sapphire daylight camera lens w/ iris recess
+  b.pushTransform([0.088 * s, 0.042 * s, 0.184 * s], [Math.PI * 0.5, 0, 0]);
+  b.addCylinder('tank_gun_steel', 0.032 * s, 0.036 * s, 0.028 * s, 14, 0, 0, 0);
+  b.addCylinder('tank_lens_backing', 0.025 * s, 0.025 * s, 0.026 * s, 14, 0, 0.002 * s, 0);
+  b.addCylinder('tank_lens_aperture', 0.019 * s, 0.022 * s, 0.007 * s, 14, 0, 0.011 * s, 0);
+  b.addCylinder('tank_bezel_silver', 0.027 * s, 0.027 * s, 0.007 * s, 14, 0, 0.016 * s, 0);
+  b.addCylinder(glassMat, 0.022 * s, 0.022 * s, 0.006 * s, 14, 0, 0.020 * s, 0);
   b.popMatrix();
-  // Tertiary circular ruby/magenta laser-designator aperture
-  b.pushTransform([0.088 * s, -0.042 * s, 0.182 * s], [Math.PI * 0.5, 0, 0]);
-  b.addCylinder('tank_gun_steel', 0.024 * s, 0.028 * s, 0.024 * s, 10, 0, 0, 0);
-  b.addCylinder('tank_lens_ruby', 0.017 * s, 0.017 * s, 0.008 * s, 10, 0, 0.014 * s, 0);
+  // Tertiary circular emerald laser-designator aperture
+  b.pushTransform([0.088 * s, -0.042 * s, 0.184 * s], [Math.PI * 0.5, 0, 0]);
+  b.addCylinder('tank_gun_steel', 0.024 * s, 0.028 * s, 0.024 * s, 12, 0, 0, 0);
+  b.addCylinder('tank_lens_backing', 0.018 * s, 0.018 * s, 0.022 * s, 12, 0, 0.002 * s, 0);
+  b.addCylinder('tank_bezel_silver', 0.020 * s, 0.020 * s, 0.006 * s, 12, 0, 0.013 * s, 0);
+  b.addCylinder('tank_lens_emerald', 0.016 * s, 0.016 * s, 0.006 * s, 12, 0, 0.016 * s, 0);
   b.popMatrix();
   // Tiny yellow laser-hazard warning triangle/square badge + mounting studs
   b.addBox('tank_hazard_yellow', 0.038 * s, 0.034 * s, 0.010 * s, 0.028 * s, -0.056 * s, 0.182 * s);
@@ -847,7 +1047,7 @@ export function addEossCameraPod(
   b.popMatrix();
 }
 
-/** 360° circular cylindrical Laser Warning Receiver (LWR) drum with 4 cardinal quartz detector eyes. */
+/** 360° sharp-edged hexagonal Laser Warning Receiver (LWR) pod with 4 cardinal quartz detector eyes. */
 export function addLwrDrum(
   b: MeshBatcher,
   darkMat: MaterialKey,
@@ -859,20 +1059,21 @@ export function addLwrDrum(
 ): void {
   const s = scale;
   b.pushTransform([x, y, z], [0, 0, 0]);
-  b.addCylinder('tank_steel_track', 0.068 * s, 0.078 * s, 0.022 * s, 12, 0, 0.011 * s, 0);
-  b.addCylinder(darkMat, 0.054 * s, 0.058 * s, 0.095 * s, 14, 0, 0.068 * s, 0);
-  b.addCylinder('tank_obsidian', 0.060 * s, 0.056 * s, 0.018 * s, 14, 0, 0.122 * s, 0);
+  b.addCylinder('tank_steel_track', 0.068 * s, 0.078 * s, 0.022 * s, 6, 0, 0.011 * s, 0);
+  b.addCylinder(darkMat, 0.056 * s, 0.060 * s, 0.095 * s, 6, 0, 0.068 * s, 0);
+  b.addCylinder('tank_obsidian', 0.062 * s, 0.056 * s, 0.018 * s, 6, 0, 0.122 * s, 0);
   for (let k = 0; k < 4; k++) {
     const a = (k / 4) * Math.PI * 2 + Math.PI * 0.25;
-    b.pushTransform([Math.sin(a) * 0.052 * s, 0.072 * s, Math.cos(a) * 0.052 * s], [Math.PI * 0.5, a, 0]);
-    b.addCylinder('tank_obsidian', 0.020 * s, 0.022 * s, 0.020 * s, 8, 0, 0, 0);
-    b.addCylinder(eyeMat, 0.014 * s, 0.014 * s, 0.008 * s, 8, 0, 0.010 * s, 0);
+    b.pushTransform([Math.sin(a) * 0.050 * s, 0.072 * s, Math.cos(a) * 0.050 * s], [Math.PI * 0.5, a, 0]);
+    b.addCylinder('tank_obsidian', 0.020 * s, 0.022 * s, 0.020 * s, 10, 0, 0, 0);
+    b.addCylinder('tank_lens_backing', 0.015 * s, 0.015 * s, 0.018 * s, 10, 0, 0.002 * s, 0);
+    b.addCylinder(eyeMat, 0.014 * s, 0.014 * s, 0.006 * s, 10, 0, 0.011 * s, 0);
     b.popMatrix();
   }
   b.popMatrix();
 }
 
-/** Stacked circular-cylindrical 360° LiDAR / mm-wave radar drum with ribbed stator & finned cap. */
+/** Stacked sharp-edged octagonal 360° LiDAR / mm-wave radar housing with mirrored germanium band & finned cap. */
 export function addLidarRadarDrum(
   b: MeshBatcher,
   baseMat: MaterialKey,
@@ -885,21 +1086,45 @@ export function addLidarRadarDrum(
   h = 0.22,
   hasFins = true
 ): void {
+  const oct = (rad: number): Array<[number, number]> =>
+    Array.from({ length: 8 }, (_, i) => {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      return [Math.sin(a) * rad, Math.cos(a) * rad];
+    });
   b.pushTransform([x, y, z], [0, 0, 0]);
-  addBoltedFlangeRing(b, darkMat, 'tank_steel_worn', 0, 0, 0, r * 0.78, r * 1.12, h * 0.16, 12, 20);
-  b.addCylinder(baseMat, r, r, h * 0.20, 20, 0, h * 0.26, 0);
-  b.addCylinder('tank_lens_germanium', r * 0.96, r * 0.96, h * 0.36, 22, 0, h * 0.54, 0);
-  // Subtle status indicator micro-beacons around scanner rim
+  addChinedShell(
+    b,
+    darkMat,
+    [
+      { y: 0, xz: oct(r * 1.12), mat: darkMat },
+      { y: h * 0.18, xz: oct(r * 1.04), mat: baseMat },
+      { y: h * 0.36, xz: oct(r * 1.02) },
+    ],
+    baseMat,
+    darkMat
+  );
+  // Mirrored octagonal Germanium optical scanner band (keeps dark backing core inside)
+  b.addCylinder('tank_lens_backing', r * 0.88, r * 0.88, h * 0.36, 12, 0, h * 0.54, 0);
+  b.addCylinder('tank_lens_germanium', r * 0.96, r * 0.96, h * 0.36, 8, 0, h * 0.54, 0);
   for (const s of [-1, 1]) {
     b.addBox(ledMat, 0.032, h * 0.08, 0.022, 0, h * 0.26, s * r * 1.01);
   }
-  b.addCylinder(darkMat, r * 1.02, r * 0.98, h * 0.20, 20, 0, h * 0.82, 0);
-  b.addCylinder(baseMat, r * 0.86, r * 1.02, h * 0.12, 20, 0, h * 0.98, 0);
+  addChinedShell(
+    b,
+    baseMat,
+    [
+      { y: h * 0.72, xz: oct(r * 1.02), mat: darkMat },
+      { y: h * 0.92, xz: oct(r * 1.02), mat: baseMat },
+      { y: h * 1.04, xz: oct(r * 0.84) },
+    ],
+    baseMat,
+    darkMat
+  );
   if (hasFins) {
     for (let k = 0; k < 6; k++) {
       const a = (k / 6) * Math.PI;
-      b.pushTransform([0, h * 1.045, 0], [0, a, 0]);
-      b.addBox('tank_gun_steel', r * 1.56, 0.016, 0.014, 0, 0, 0);
+      b.pushTransform([0, h * 1.055, 0], [0, a, 0]);
+      b.addBox('tank_gun_steel', r * 1.48, 0.016, 0.014, 0, 0, 0);
       b.popMatrix();
     }
   }
@@ -949,14 +1174,16 @@ export function addDriverVisionBar(
   b.pushTransform([x, y, z], [0, 0, 0]);
   addBeveledBox(b, darkMat, w, 0.105, 0.16, 0, 0.052, 0, 0.02, baseMat);
   b.addBox('tank_obsidian', w * 0.88, 0.062, 0.035, 0, 0.052, 0.072);
-  // Center wide Germanium thermal window
+  // Center wide Germanium thermal window w/ recessed backing + ruby AR glass edge
   b.addBox('tank_bezel_silver', w * 0.34, 0.050, 0.016, 0, 0.052, 0.088);
-  b.addBox('tank_lens_germanium', w * 0.29, 0.036, 0.012, 0, 0.052, 0.095);
-  // Twin flank circular sapphire daylight cameras
+  b.addBox('tank_lens_backing', w * 0.30, 0.038, 0.014, 0, 0.052, 0.092);
+  b.addBox('tank_lens_germanium', w * 0.28, 0.034, 0.008, 0, 0.052, 0.100);
+  // Twin flank circular sapphire daylight cameras w/ baffled cavity
   for (const s of [-1, 1]) {
     b.pushTransform([s * w * 0.30, 0.052, 0.089], [Math.PI * 0.5, 0, 0]);
-    b.addCylinder('tank_bezel_silver', 0.022, 0.024, 0.014, 10, 0, 0, 0);
-    b.addCylinder(glassMat, 0.016, 0.016, 0.008 * 1, 10, 0, 0.007, 0);
+    b.addCylinder('tank_bezel_silver', 0.022, 0.024, 0.014, 12, 0, 0, 0);
+    b.addCylinder('tank_lens_backing', 0.017, 0.017, 0.013, 12, 0, 0.002, 0);
+    b.addCylinder(glassMat, 0.016, 0.016, 0.006, 12, 0, 0.009, 0);
     b.popMatrix();
   }
   b.popMatrix();
@@ -975,9 +1202,10 @@ export function addSasCameraPod(
   b.pushTransform([x, y, z], rot);
   b.addBox(darkMat, 0.115, 0.072, 0.075, 0, 0, 0);
   b.pushTransform([0, 0, 0.038], [Math.PI * 0.5, 0, 0]);
-  b.addCylinder('tank_gun_steel', 0.024, 0.028, 0.020, 10, 0, 0, 0);
-  b.addCylinder('tank_bezel_silver', 0.019, 0.019, 0.006, 10, 0, 0.011, 0);
-  b.addCylinder(glassMat, 0.014, 0.014, 0.006, 10, 0, 0.014, 0);
+  b.addCylinder('tank_gun_steel', 0.024, 0.028, 0.020, 12, 0, 0, 0);
+  b.addCylinder('tank_lens_backing', 0.018, 0.018, 0.019, 12, 0, 0.002, 0);
+  b.addCylinder('tank_bezel_silver', 0.020, 0.020, 0.006, 12, 0, 0.011, 0);
+  b.addCylinder(glassMat, 0.015, 0.015, 0.005, 12, 0, 0.015, 0);
   b.popMatrix();
   b.popMatrix();
 }
@@ -1157,8 +1385,8 @@ export function addStealthRWS(
 ): void {
   b.pushTransform([x, y, z], [0, yaw, 0]);
   if (style === 'xm914-30mm') {
-    addBoltedFlangeRing(b, pal.dark, 'tank_steel_worn', 0, 0, 0, 0.21, 0.28, 0.045, 12, 18);
-    b.addCylinder(pal.dark, 0.20, 0.23, 0.12, 16, 0, 0.10, 0);
+    b.addCylinder(pal.dark, 0.28, 0.30, 0.048, 6, 0, 0.024, 0);
+    b.addCylinder(pal.dark, 0.20, 0.24, 0.12, 6, 0, 0.10, 0);
     addBeveledBox(b, pal.base, 0.36, 0.28, 0.62, 0, 0.30, 0, 0.045);
     addBeveledBox(b, pal.dark, 0.22, 0.30, 0.42, 0.28, 0.29, -0.02, 0.035);
     addEossCameraPod(b, pal.base, pal.dark, pal.optic, -0.32, 0.30, 0.08, 0.68, 0, 0, false);
@@ -1167,8 +1395,8 @@ export function addStealthRWS(
     b.addCylinder('tank_obsidian', 0.046, 0.038, 0.16, 10, 0, 1.40, 0);
     b.popMatrix();
   } else if (style === 'natter-kf51') {
-    addBoltedFlangeRing(b, pal.dark, 'tank_steel_worn', 0, 0, 0, 0.17, 0.24, 0.04, 12, 16);
-    b.addCylinder(pal.dark, 0.17, 0.19, 0.10, 16, 0, 0.085, 0);
+    b.addCylinder(pal.dark, 0.24, 0.26, 0.042, 6, 0, 0.021, 0);
+    b.addCylinder(pal.dark, 0.17, 0.20, 0.10, 6, 0, 0.085, 0);
     addBeveledBox(b, pal.base, 0.40, 0.28, 0.54, 0, 0.26, 0, 0.055, pal.dark);
     b.addBox(pal.accent, 0.42, 0.048, 0.26, 0, 0.31, -0.08);
     addEossCameraPod(b, pal.base, pal.dark, pal.optic, -0.26, 0.27, 0.08, 0.62, 0, 0, false);
@@ -1177,10 +1405,31 @@ export function addStealthRWS(
     b.addCylinder('tank_gun_steel', 0.020, 0.028, 0.96, 8, 0, 0.48, 0);
     b.popMatrix();
   } else if (style === 'armata-drum') {
-    addBoltedFlangeRing(b, pal.dark, 'tank_steel_worn', 0, 0, 0, 0.22, 0.30, 0.045, 14, 20);
-    b.addCylinder(pal.dark, 0.22, 0.25, 0.12, 18, 0, 0.10, 0);
-    b.addCylinder(pal.base, 0.24, 0.24, 0.36, 20, 0, 0.32, 0);
-    b.addCylinder(pal.dark, 0.20, 0.24, 0.035, 20, 0, 0.515, 0);
+    // Sharp-edged faceted hexagonal RWS station (v15, matching concept MBT reference!)
+    const hex = (r: number) => buildHexTurretRing(0, 0, r, 'stealth-hex', 1.0, 1.08, 1.05);
+    addChinedShell(
+      b,
+      pal.dark,
+      [
+        { y: 0, xz: hex(0.30), mat: pal.dark },
+        { y: 0.055, xz: hex(0.28), mat: pal.carbon },
+        { y: 0.15, xz: hex(0.24) },
+      ],
+      pal.carbon,
+      pal.dark
+    );
+    addChinedShell(
+      b,
+      pal.base,
+      [
+        { y: 0.15, xz: hex(0.26), mat: pal.dark },
+        { y: 0.28, xz: hex(0.29), mat: pal.base },
+        { y: 0.46, xz: hex(0.26), mat: pal.dark },
+        { y: 0.52, xz: hex(0.20) },
+      ],
+      pal.base,
+      pal.dark
+    );
     addSideProfile(
       b,
       pal.base,
@@ -1188,26 +1437,48 @@ export function addStealthRWS(
       -0.20,
       0.20
     );
-    addEossCameraPod(b, pal.base, pal.dark, pal.optic, -0.02, 0.33, 0.18, 0.68, 0, 0, false);
+    addEossCameraPod(b, pal.base, pal.dark, pal.optic, -0.02, 0.34, 0.22, 0.68, 0, 0, false);
+    b.addTube('tank_obsidian', [v3(-0.24, 0.33, 0.14), v3(-0.32, 0.24, 0.06), v3(-0.28, 0.14, 0.0)], 0.012, 5, true, true);
     b.pushTransform([0.18, 0.38, 0.18], [Math.PI * 0.5, 0, 0]);
     b.addCylinder('tank_gun_steel', 0.020, 0.028, 0.98, 8, 0, 0.49, 0);
     b.popMatrix();
   } else if (style === 'arx30-cyl') {
-    // KNDS Leclerc Evolution / Heavy ARX30 stepped circular-cylindrical turret RWS
-    addBoltedFlangeRing(b, pal.dark, 'tank_steel_worn', 0, 0, 0, 0.24, 0.32, 0.05, 16, 20);
-    b.addCylinder(pal.dark, 0.24, 0.26, 0.14, 20, 0, 0.11, 0);
-    b.addCylinder(pal.base, 0.30, 0.31, 0.28, 22, 0, 0.31, 0, true, true, pal.dark);
-    b.addCylinder(pal.dark, 0.25, 0.30, 0.04, 22, 0, 0.47, 0);
-    addBeveledBox(b, pal.carbon, 0.30, 0.22, 0.34, 0, 0.32, -0.26, 0.035);
-    addEossCameraPod(b, pal.base, pal.dark, pal.optic, 0.28, 0.33, 0.14, 0.68, 0, 0, false);
+    // Sharp-edged chamfered hexagonal ARX30 30 mm RWS turret (v15, matching Image 9 & 10!)
+    const hex = (r: number) => buildHexTurretRing(0, 0, r, 'wide-hex', 1.06, 1.04, 1.06);
+    addChinedShell(
+      b,
+      pal.dark,
+      [
+        { y: 0, xz: hex(0.32), mat: pal.dark },
+        { y: 0.06, xz: hex(0.29), mat: pal.carbon },
+        { y: 0.16, xz: hex(0.25) },
+      ],
+      pal.carbon,
+      pal.dark
+    );
+    addChinedShell(
+      b,
+      pal.base,
+      [
+        { y: 0.16, xz: hex(0.30), mat: pal.dark },
+        { y: 0.27, xz: hex(0.34), mat: pal.base },
+        { y: 0.42, xz: hex(0.31), mat: pal.dark },
+        { y: 0.48, xz: hex(0.24) },
+      ],
+      pal.base,
+      pal.dark
+    );
+    addBeveledBox(b, pal.carbon, 0.30, 0.22, 0.34, 0, 0.32, -0.28, 0.035);
+    addEossCameraPod(b, pal.base, pal.dark, pal.optic, 0.30, 0.34, 0.16, 0.68, 0, 0, false);
+    b.addTube('tank_obsidian', [v3(0.42, 0.32, 0.08), v3(0.46, 0.22, 0.02), v3(0.32, 0.13, -0.02)], 0.012, 5, true, true);
     b.pushTransform([-0.14, 0.32, 0.24], [Math.PI * 0.5, 0, 0]);
     b.addCylinder('tank_gun_steel', 0.028, 0.038, 1.32, 10, 0, 0.66, 0);
     b.addCylinder('tank_obsidian', 0.045, 0.036, 0.14, 10, 0, 1.32, 0);
     b.popMatrix();
   } else {
     // KNDS ARC-3 compact counter-drone 30 mm RWS
-    addBoltedFlangeRing(b, pal.dark, 'tank_steel_worn', 0, 0, 0, 0.18, 0.24, 0.04, 12, 16);
-    b.addCylinder(pal.dark, 0.18, 0.20, 0.10, 16, 0, 0.085, 0);
+    b.addCylinder(pal.dark, 0.24, 0.26, 0.042, 6, 0, 0.021, 0);
+    b.addCylinder(pal.dark, 0.18, 0.21, 0.10, 6, 0, 0.085, 0);
     addBeveledBox(b, pal.base, 0.36, 0.24, 0.52, 0, 0.25, 0, 0.05, pal.dark);
     addEossCameraPod(b, pal.base, pal.dark, pal.optic, 0.28, 0.26, 0.08, 0.64, 0, 0, false);
     b.pushTransform([-0.08, 0.27, 0.24], [Math.PI * 0.5, 0, 0]);

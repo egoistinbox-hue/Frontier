@@ -14,6 +14,7 @@ import {
   Pause,
   Plane,
   Play,
+  Radio,
   RotateCw,
   Route,
   Shield,
@@ -26,12 +27,16 @@ import {
   TrainTrack,
   Trees,
   Waves,
+  Wind,
   X,
 } from 'lucide-react';
+import { COMMS_CATALOGUE, getCommsEntry } from '../scene/commsExhibits';
 import type {
   AircraftClass,
   AircraftVariant,
   CameraPreset,
+  CommsCategory,
+  CommsClass,
   DamageConfig,
   EnvironmentVariant,
   LightingMood,
@@ -67,6 +72,10 @@ interface HudProps {
   tankDriveMode: TankDriveMode;
   tankSkirts: boolean;
   tankTurretSweep: boolean;
+  commsClass: CommsClass;
+  commsWindSpeed: number;
+  commsWiresLive: boolean;
+  commsTrackActive: boolean;
   damage: DamageConfig;
   gapsBroken: boolean;
   breakableCount: number;
@@ -97,6 +106,10 @@ interface HudProps {
   onToggleTankSkirts: () => void;
   onToggleTankTurretSweep: () => void;
   onFireTankGun: () => void;
+  onSelectCommsClass: (c: CommsClass) => void;
+  onChangeCommsWindSpeed: (mps: number) => void;
+  onToggleCommsWiresLive: () => void;
+  onToggleCommsTrackActive: () => void;
   onChangeDamage: (d: DamageConfig) => void;
   onRerollDamage: () => void;
   onToggleBreakGaps: () => void;
@@ -123,12 +136,19 @@ const PLANE_SCENES: Array<{ id: SceneId; label: string; kind: 'boneyard' | 'jung
   { id: 'aircraft-asset', label: 'Aircraft (10)', kind: 'aircraft' },
 ];
 
-const TRAIN_SCENES: Array<{ id: SceneId; label: string; kind: 'city' | 'desert' | 'forest' | 'trains' | 'tanks' }> = [
+const TRAIN_SCENES: Array<{ id: SceneId; label: string; kind: 'city' | 'desert' | 'forest' | 'trains' | 'tanks' | 'comms' }> = [
   { id: 'train-city', label: 'Metro City', kind: 'city' },
   { id: 'train-desert', label: 'Desert Line', kind: 'desert' },
   { id: 'train-forest', label: 'Forest Line', kind: 'forest' },
   { id: 'train-asset', label: 'Trains (15)', kind: 'trains' },
   { id: 'tank-asset', label: 'Tanks (10)', kind: 'tanks' },
+  { id: 'comms-asset', label: 'Comms (8)', kind: 'comms' },
+];
+
+const COMMS_TIERS: Array<{ id: CommsCategory; label: string }> = [
+  { id: 'tower', label: 'Towers (3)' },
+  { id: 'satellite', label: 'Satellites (4)' },
+  { id: 'equipment', label: 'Equipment (1)' },
 ];
 
 const TRAIN_CLASSES: Array<{ id: TrainClass; label: string }> = [
@@ -271,6 +291,10 @@ export function Hud({
   tankDriveMode,
   tankSkirts,
   tankTurretSweep,
+  commsClass,
+  commsWindSpeed,
+  commsWiresLive,
+  commsTrackActive,
   damage,
   gapsBroken,
   breakableCount,
@@ -301,6 +325,10 @@ export function Hud({
   onToggleTankSkirts,
   onToggleTankTurretSweep,
   onFireTankGun,
+  onSelectCommsClass,
+  onChangeCommsWindSpeed,
+  onToggleCommsWiresLive,
+  onToggleCommsTrackActive,
   onChangeDamage,
   onRerollDamage,
   onToggleBreakGaps,
@@ -422,10 +450,96 @@ export function Hud({
               {s.kind === 'forest' && <Trees size={13} />}
               {s.kind === 'trains' && <TrainFront size={13} />}
               {s.kind === 'tanks' && <Shield size={13} />}
+              {s.kind === 'comms' && <Radio size={13} />}
               {s.label}
             </button>
           ))}
         </div>
+
+        {sceneId === 'comms-asset' && (() => {
+          const entry = getCommsEntry(commsClass);
+          const visible = COMMS_CATALOGUE.filter((c) => c.category === entry.category);
+          return (
+            <>
+              <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap' }} role="tablist" aria-label="Comms exhibit">
+                {COMMS_TIERS.map((tier) => (
+                  <button
+                    key={tier.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={entry.category === tier.id}
+                    className={`seg-btn ${entry.category === tier.id ? 'active' : ''}`}
+                    onClick={() => {
+                      if (entry.category !== tier.id) {
+                        const first = COMMS_CATALOGUE.find((c) => c.category === tier.id);
+                        if (first) {
+                          onSelectCommsClass(first.id);
+                          const dm = moods.find((m) => m.id === first.defaultMoodId);
+                          if (dm) onSelectMood(dm);
+                        }
+                      }
+                    }}
+                  >
+                    {tier.label}
+                  </button>
+                ))}
+                <span className="seg-divider" />
+                {visible.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={commsClass === c.id}
+                    className={`seg-btn ${commsClass === c.id ? 'active' : ''}`}
+                    onClick={() => {
+                      onSelectCommsClass(c.id);
+                      const dm = moods.find((m) => m.id === c.defaultMoodId);
+                      if (dm) onSelectMood(dm);
+                    }}
+                  >
+                    {c.shortLabel}
+                  </button>
+                ))}
+              </div>
+              <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap', gap: 6, alignItems: 'center' }} aria-label="Wire simulation & tracking">
+                <button
+                  type="button"
+                  className={`seg-btn ${commsWiresLive ? 'active' : ''}`}
+                  onClick={onToggleCommsWiresLive}
+                  title="Toggle real-time WebGL Verlet wire sway vs static C++ rest catenary"
+                >
+                  <Wind size={13} />
+                  {commsWiresLive ? 'Wires: Live Sim' : 'Wires: C++ Static'}
+                </button>
+                {commsWiresLive && (
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, padding: '0 6px', opacity: 0.92 }}>
+                    Wind {commsWindSpeed.toFixed(1)} m/s
+                    <input
+                      type="range"
+                      min={0}
+                      max={22}
+                      step={0.5}
+                      value={commsWindSpeed}
+                      onChange={(e) => onChangeCommsWindSpeed(parseFloat(e.target.value))}
+                      style={{ width: 82 }}
+                    />
+                  </label>
+                )}
+                {entry.mode !== 'static' && (
+                  <button
+                    type="button"
+                    className={`seg-btn ${commsTrackActive ? 'active' : ''}`}
+                    onClick={onToggleCommsTrackActive}
+                    title="Toggle Azimuth/Elevation radar sweep or satellite sky tracking"
+                  >
+                    <RotateCw size={13} />
+                    {entry.mode === 'radar-spin' ? (commsTrackActive ? 'Sweep: ON' : 'Sweep: OFF') : commsTrackActive ? 'Track: ON' : 'Track: OFF'}
+                  </button>
+                )}
+              </div>
+            </>
+          );
+        })()}
 
         {sceneId === 'tank-asset' && (() => {
           const activeWeight: TankWeightClass =
@@ -942,6 +1056,33 @@ export function Hud({
                 <code>exports/</code>.
               </p>
             </div>
+
+            {/* Comms Hardware Parts Legend (C++20 Exhibits) */}
+            {sceneId === 'comms-asset' && (
+              <div className="inspector-section">
+                <div className="section-label">
+                  <span>Hardware Parts (C++20)</span>
+                  <Radio size={12} />
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  {getCommsEntry(commsClass).parts.map((part) => (
+                    <span
+                      key={part}
+                      style={{
+                        fontSize: 10,
+                        padding: '2px 6px',
+                        borderRadius: 4,
+                        background: 'rgba(255,255,255,0.08)',
+                        border: '1px solid rgba(255,255,255,0.12)',
+                        color: 'rgba(255,255,255,0.88)',
+                      }}
+                    >
+                      {part}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Telemetry */}
             {stats && (

@@ -1,10 +1,10 @@
-# Frontier Shipwreck, Aircraft, Train & Tank Assets — AAA Import Guide
+# Frontier v15 — Shipwreck, Aircraft, Train, Tank & Comms Exhibits Guide
 
-All scenes, hero vessels, crashed aircraft (WW2, Commercial, Current Military), procedural modular trains, and **10 articulated next-gen concept tanks** (3 Light · 4 Medium · 3 Heavy, with 3 embedded TRS `AnimationClip`s each and `EXT_mesh_gpu_instancing` tracks) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
+All scenes, hero vessels, crashed SolidArc B-Rep aircraft (WW2, Commercial, Current Military), procedural modular trains, **10 articulated next-gen hexagonal-turret concept tanks** (3 Light · 4 Medium · 3 Heavy, with 3 embedded TRS `AnimationClip`s each and `EXT_mesh_gpu_instancing` tracks), and **8 C++20-authored communication towers, satellite dishes & equipment kits** (with **233** simulated hanging/looping cables and articulated `AzimuthPivot` / `ElevationPivot` nodes) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure textureless PBR materials** (zero bitmap textures, zero AI-generated images — including real physical optical glass using `KHR_materials_transmission`, `KHR_materials_ior`, `KHR_materials_volume`, `KHR_materials_clearcoat`, and `KHR_materials_iridescence`).
 
-## Exported Files (58 GLBs · 181.30 MB)
+## Exported Files (66 GLBs · 194.09 MB)
 
-| File | Size | Triangles | Flat Materials |
+| File | Size | Triangles | PBR Materials |
 | :--- | ---: | ---: | ---: |
 | `desert_shipwreck_scene.glb` | 19.52 MB | 646,507 | 69 |
 | `ocean_shipwreck_scene.glb` | 23.97 MB | 864,917 | 62 |
@@ -36,16 +36,16 @@ All scenes, hero vessels, crashed aircraft (WW2, Commercial, Current Military), 
 | `aircraft_turboprop_desert.glb` | 3.20 MB | 125,148 | 34 |
 | `aircraft_military_cargo_arctic.glb` | 3.99 MB | 167,198 | 29 |
 | `aircraft_c17_dropship_city.glb` | 4.00 MB | 153,614 | 35 |
-| `tank_r50_viper_standard.glb` | 1.20 MB | 32,552 | 21 |
-| `tank_c105_strider_standard.glb` | 1.31 MB | 35,316 | 21 |
-| `tank_lx120_lynx_standard.glb` | 1.33 MB | 36,012 | 20 |
-| `tank_l120_paladin_standard.glb` | 1.54 MB | 41,252 | 19 |
-| `tank_m1x_vanguard_standard.glb` | 1.46 MB | 39,396 | 20 |
-| `tank_t94_volkov_standard.glb` | 1.61 MB | 43,520 | 20 |
-| `tank_arc_valkyrie_standard.glb` | 1.42 MB | 38,492 | 20 |
-| `tank_tiger_ironclad_standard.glb` | 1.58 MB | 43,590 | 20 |
-| `tank_m140_kodiak_standard.glb` | 1.79 MB | 49,104 | 21 |
-| `tank_obj295_monolith_standard.glb` | 1.78 MB | 48,156 | 21 |
+| `tank_r50_viper_standard.glb` | 1.20 MB | 31,844 | 23 |
+| `tank_c105_strider_standard.glb` | 1.34 MB | 35,804 | 23 |
+| `tank_lx120_lynx_standard.glb` | 1.38 MB | 36,712 | 22 |
+| `tank_l120_paladin_standard.glb` | 1.58 MB | 41,510 | 21 |
+| `tank_m1x_vanguard_standard.glb` | 1.45 MB | 38,616 | 22 |
+| `tank_t94_volkov_standard.glb` | 1.61 MB | 42,678 | 23 |
+| `tank_arc_valkyrie_standard.glb` | 1.44 MB | 38,708 | 22 |
+| `tank_tiger_ironclad_standard.glb` | 1.59 MB | 43,562 | 22 |
+| `tank_m140_kodiak_standard.glb` | 1.78 MB | 47,886 | 23 |
+| `tank_obj295_monolith_standard.glb` | 1.74 MB | 46,080 | 24 |
 | `train_city_scene.glb` | 7.12 MB | 192,056 | 60 |
 | `train_desert_scene.glb` | 5.46 MB | 226,761 | 41 |
 | `train_forest_scene.glb` | 6.10 MB | 236,299 | 49 |
@@ -64,6 +64,21 @@ All scenes, hero vessels, crashed aircraft (WW2, Commercial, Current Military), 
 | `train_flatcar_city.glb` | 0.65 MB | 22,990 | 21 |
 | `train_hopper_car_forest.glb` | 0.52 MB | 21,328 | 19 |
 | `train_caboose_forest.glb` | 0.56 MB | 22,082 | 22 |
+| `comms_cell_monopole.glb` | 2.28 MB | 42,798 | 20 |
+| `comms_urban_spine.glb` | 2.86 MB | 47,806 | 20 |
+| `comms_radar_tower.glb` | 0.66 MB | 8,860 | 16 |
+| `comms_telemetry_dish.glb` | 0.80 MB | 11,154 | 21 |
+| `comms_alpine_relay.glb` | 2.98 MB | 40,068 | 19 |
+| `comms_vla_radio.glb` | 0.99 MB | 13,636 | 13 |
+| `comms_trench_array.glb` | 1.08 MB | 15,608 | 15 |
+| `comms_equipment_kit.glb` | 1.04 MB | 15,706 | 23 |
+
+## v15 Highlights — C++20 Comms Exhibits, Wire Simulation & Physical Optics
+
+- **Standalone C++20 Source (`exhibits/`)**: All 8 communication & satellite assets (`comms_cell_monopole`, `comms_urban_spine`, `comms_radar_tower`, `comms_telemetry_dish`, `comms_alpine_relay`, `comms_vla_radio`, `comms_trench_array`, `comms_equipment_kit`) are compiled from C++20 headers (`exhibits/comms_*.hpp`, `comms_main.cpp`) with `make -C exhibits run`, outputting binary `.glb` + `.wires.json` chains into `public/exhibits/` (and mirrored into `exports/`). See `exhibits/README.md` for the full hardware glossary (Sector Antenna, Massive MIMO AAU, RRU/RRH, TMA/RET, Microwave Backhaul Drum Dish, Coax Drip Loop & Jumper, Hybrid Trunk & Ice Bridge, BTS Cabinet, Cosecant-Squared Radar Reflector, Cassegrain Parabolic Dish & Sub-Reflector, Quadrupod, Geodesic Radome, Aviation Obstruction Beacon, Alidade & Elevation Bull-Gear).
+- **Dual-Stage Wire Simulation**: C++20 PBD/Verlet catenary relaxation bakes realistic gravity-sagged coax drip loops, helical slack coils, and umbilical festoon jumpers into the static `BakedWires` node of each GLB. In the HTML/WebGL viewer, `LiveVerletWireSystem` (`src/scene/commsExhibits.ts`) reads each exhibit's `.wires.json` sidecar to simulate real-time gusting wind sway (0–22 m/s), coil rest-shape springs, and flexing node-to-node cables across moving `AzimuthPivot` / `ElevationPivot` joints (with an instant toggle back to C++ Static).
+- **Real Physical Optical Materials (Zero Textures)**: Tank optics (`M_Tank_OpticCyan`, `M_Tank_OpticIR`, `M_Tank_LensRuby`, `M_Tank_LensSapphire`, `M_Tank_LensEmerald`, `M_Tank_LensGermanium`) and comms lenses/beacons (`M_Comms_BeaconGlass`, `M_Comms_AmberGlass`, `M_Comms_OpticGlass`) use `THREE.MeshPhysicalMaterial` over recessed matte-black baffled iris cavities — zero painted decals or image textures.
+- **Hexagonal / Sharp-Edged Tank Turrets**: All 10 tanks feature crisp faceted hexagonal/octagonal arrowhead wedge turrets, matching sharp turret rings, octagonal crew hatches/SEOSS/LWR/LiDAR housings, and 6-sided RWS bases.
 
 ## Race Paths, Drive-Through Tunnels & Breakable Deck Gaps
 
@@ -84,7 +99,7 @@ All scenes, hero vessels, crashed aircraft (WW2, Commercial, Current Military), 
 - **Godot 4**: Drop directly into `res://`. Native glTF 2.0 Y-up meter import with named flat `StandardMaterial3D` slots.
 - **Blender 4+**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Bake Material IDs directly from the distinct `M_*` flat PBR slots.
 
-## Flat PBR Material Slots (330)
+## Flat PBR Material Slots (367)
 
 | Material Name | Base Color (sRGB) | Roughness | Metalness | Category |
 | :--- | :---: | ---: | ---: | :--- |
@@ -273,8 +288,8 @@ All scenes, hero vessels, crashed aircraft (WW2, Commercial, Current Military), 
 | `M_Tank_ERABlock` | `#2b302d` | 0.74 | 0.28 | tank |
 | `M_Tank_GunSteel` | `#2f3338` | 0.42 | 0.80 | tank |
 | `M_Tank_GunBore` | `#08090a` | 0.96 | 0.08 | tank |
-| `M_Tank_OpticGlass` | `#1b5e6e` | 0.12 | 0.42 | tank |
-| `M_Tank_OpticIR` | `#6e1d26` | 0.14 | 0.38 | tank |
+| `M_Tank_OpticGlass` | `#2fa8c9` | 0.03 | 0.06 | tank |
+| `M_Tank_OpticIR` | `#b5284c` | 0.03 | 0.08 | tank |
 | `M_Tank_Headlight` | `#fff8e1` | 0.14 | 0.18 | tank |
 | `M_Tank_Taillight` | `#b91c1c` | 0.18 | 0.12 | tank |
 | `M_Tank_MuzzleFlash` | `#ffcf66` | 0.20 | 0.00 | tank |
@@ -306,10 +321,12 @@ All scenes, hero vessels, crashed aircraft (WW2, Commercial, Current Military), 
 | `M_Tank_IronCharcoal` | `#4c5651` | 0.54 | 0.30 | tank |
 | `M_Tank_IronDark` | `#313835` | 0.62 | 0.34 | tank |
 | `M_Tank_BronzeTrim` | `#8c7648` | 0.38 | 0.68 | tank |
-| `M_Tank_LensGermanium` | `#1d2530` | 0.06 | 0.88 | tank |
-| `M_Tank_LensSapphire` | `#157eb3` | 0.06 | 0.52 | tank |
-| `M_Tank_LensRuby` | `#942150` | 0.08 | 0.48 | tank |
-| `M_Tank_LensEmerald` | `#157052` | 0.08 | 0.48 | tank |
+| `M_Tank_LensGermanium` | `#1b222c` | 0.02 | 0.82 | tank |
+| `M_Tank_LensSapphire` | `#3498d8` | 0.02 | 0.04 | tank |
+| `M_Tank_LensRuby` | `#b5285e` | 0.02 | 0.04 | tank |
+| `M_Tank_LensEmerald` | `#2aa87c` | 0.02 | 0.04 | tank |
+| `M_Tank_OpticBaffle` | `#060709` | 0.98 | 0.04 | tank |
+| `M_Tank_OpticIris` | `#242930` | 0.34 | 0.86 | tank |
 | `M_Tank_LaserHazard` | `#d9a71c` | 0.52 | 0.12 | tank |
 | `M_Tank_OpticBezel` | `#a8b0ba` | 0.28 | 0.88 | tank |
 | `M_Jungle_MudBank` | `#4f4331` | 0.86 | 0.02 | foliage |
@@ -418,3 +435,38 @@ All scenes, hero vessels, crashed aircraft (WW2, Commercial, Current Military), 
 | `M_Train_ChargerMidnight` | `#172d4a` | 0.30 | 0.24 | train |
 | `M_Train_ChargerScarlet` | `#c42422` | 0.32 | 0.18 | train |
 | `M_Train_WhiteTrim` | `#e2e4e6` | 0.50 | 0.08 | train |
+| `M_Comms_RadomeWhite` | `#e4e2da` | 0.44 | 0.06 | comms |
+| `M_Comms_RadomeWarm` | `#d7d1c2` | 0.50 | 0.06 | comms |
+| `M_Comms_RadomeGrey` | `#c4c9ce` | 0.48 | 0.10 | comms |
+| `M_Comms_GalvSteel` | `#8b939a` | 0.46 | 0.72 | comms |
+| `M_Comms_GalvDark` | `#5c646b` | 0.54 | 0.68 | comms |
+| `M_Comms_SteelBright` | `#b5bdc4` | 0.30 | 0.86 | comms |
+| `M_Comms_SteelTruss` | `#9da6ae` | 0.42 | 0.74 | comms |
+| `M_Comms_SteelDark` | `#353b42` | 0.52 | 0.62 | comms |
+| `M_Comms_RRUHeatsink` | `#2d3238` | 0.48 | 0.68 | comms |
+| `M_Comms_CableCoax` | `#16181b` | 0.74 | 0.08 | comms |
+| `M_Comms_CableYellow` | `#d8a21e` | 0.48 | 0.12 | comms |
+| `M_Comms_CableOrange` | `#cf5e22` | 0.50 | 0.12 | comms |
+| `M_Comms_DishWhite` | `#cfd6dc` | 0.46 | 0.24 | comms |
+| `M_Comms_DishAluminum` | `#9ea5ab` | 0.40 | 0.62 | comms |
+| `M_Comms_DishWeathered` | `#7a7e80` | 0.64 | 0.46 | comms |
+| `M_Comms_DishRust` | `#7c4727` | 0.84 | 0.26 | comms |
+| `M_Comms_DishBunker` | `#5a5f62` | 0.70 | 0.34 | comms |
+| `M_Comms_Concrete` | `#7a7e80` | 0.88 | 0.02 | comms |
+| `M_Comms_ConcreteDark` | `#585d63` | 0.90 | 0.04 | comms |
+| `M_Comms_ConcretePad` | `#62676b` | 0.86 | 0.04 | comms |
+| `M_Comms_BunkerArmor` | `#4e5456` | 0.68 | 0.36 | comms |
+| `M_Comms_PipeRust` | `#584c44` | 0.76 | 0.44 | comms |
+| `M_Comms_CabinetBeige` | `#c8c4b6` | 0.56 | 0.18 | comms |
+| `M_Comms_CabinetGrey` | `#959ba1` | 0.52 | 0.26 | comms |
+| `M_Comms_LabelBlue` | `#235ea8` | 0.42 | 0.18 | comms |
+| `M_Comms_HazardYellow` | `#e0ad20` | 0.46 | 0.12 | comms |
+| `M_Comms_CopperGround` | `#b66e3c` | 0.34 | 0.86 | comms |
+| `M_Comms_GeodesicPanel` | `#d8e0e6` | 0.36 | 0.16 | comms |
+| `M_Comms_BirdSilhouette` | `#1a1d21` | 0.78 | 0.08 | comms |
+| `M_Comms_BeaconGlassRed` | `#ef4444` | 0.03 | 0.04 | comms |
+| `M_Comms_BeaconEmitterRed` | `#ff5a52` | 0.12 | 0.05 | comms |
+| `M_Comms_BeaconGlassAmber` | `#f59e0b` | 0.03 | 0.04 | comms |
+| `M_Comms_BeaconEmitterAmber` | `#ffcc4d` | 0.12 | 0.05 | comms |
+| `M_Comms_OpticGlass` | `#2b95cc` | 0.03 | 0.06 | comms |
+| `M_Comms_StatusLED` | `#22c55e` | 0.14 | 0.06 | comms |

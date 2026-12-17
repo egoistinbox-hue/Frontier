@@ -6,3 +6,5 @@ dist/
 /tmp/
 __pycache__/
 *.pyc
+exhibits/build/
+exhibits/frontier_comms

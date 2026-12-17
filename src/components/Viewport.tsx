@@ -13,6 +13,7 @@ import {
 import { buildAssetTurntableScene } from '../scene/buildAssetScene';
 import { buildTrainCityScene, buildTrainDesertScene, buildTrainForestScene } from '../scene/buildTrainScenes';
 import { preloadSolidArcAircraft } from '../scene/solidArcLoader';
+import { getCommsEntry, preloadCommsExhibit } from '../scene/commsExhibits';
 import { MATERIAL_SPECS, MaterialLibrary, type MaterialKey } from '../scene/materials';
 import { exportObjectToGLB, exportObjectToOBJ } from '../scene/exporter';
 import type {
@@ -20,6 +21,7 @@ import type {
   AircraftVariant,
   BuiltScene,
   CameraPreset,
+  CommsClass,
   RampMode,
   DamageConfig,
   EnvironmentVariant,
@@ -78,6 +80,10 @@ interface ViewportProps {
   tankDriveMode: TankDriveMode;
   tankSkirts: boolean;
   tankTurretSweep: boolean;
+  commsClass: CommsClass;
+  commsWindSpeed: number;
+  commsWiresLive: boolean;
+  commsTrackActive: boolean;
   damage: DamageConfig;
   settings: ViewerSettings;
   onSceneReady: (info: {
@@ -217,6 +223,10 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     tankDriveMode,
     tankSkirts,
     tankTurretSweep,
+    commsClass,
+    commsWindSpeed,
+    commsWiresLive,
+    commsTrackActive,
     damage,
     settings,
     onSceneReady,
@@ -244,6 +254,15 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
   useEffect(() => {
     builtRef.current?.tankController?.setTurretSweep(tankTurretSweep);
   }, [tankTurretSweep]);
+  useEffect(() => {
+    builtRef.current?.commsController?.setWindSpeed(commsWindSpeed);
+  }, [commsWindSpeed]);
+  useEffect(() => {
+    builtRef.current?.commsController?.setWiresLive(commsWiresLive);
+  }, [commsWiresLive]);
+  useEffect(() => {
+    builtRef.current?.commsController?.setTrackActive(commsTrackActive);
+  }, [commsTrackActive]);
   const matsRef = useRef<MaterialLibrary | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -630,6 +649,15 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
           }
           if (cancelled) return;
         }
+        // Preload C++20 comms tower / satellite dish `.glb` + Verlet wire JSON before assembly
+        if (sceneId === 'comms-asset') {
+          try {
+            await preloadCommsExhibit(commsClass, './exhibits/');
+          } catch (err) {
+            console.error('Comms exhibit preload failed:', err);
+          }
+          if (cancelled) return;
+        }
 
         // Clear previous scene cleanly
       if (builtRef.current) {
@@ -668,6 +696,13 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
         built = buildTrainDesertScene(mats, damage);
       } else if (sceneId === 'train-forest') {
         built = buildTrainForestScene(mats, damage);
+      } else if (sceneId === 'comms-asset') {
+        built = buildAssetTurntableScene(mats, 'comms', 'desert', {
+          commsClass,
+          commsWindSpeed,
+          commsWiresLive,
+          commsTrackActive,
+        });
       } else if (sceneId === 'tank-asset') {
         built = buildAssetTurntableScene(mats, 'tank', 'desert', {
           tankClass,
@@ -717,20 +752,23 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
         sceneId === 'old-asset' ||
         sceneId === 'aircraft-asset' ||
         sceneId === 'train-asset' ||
-        sceneId === 'tank-asset';
+        sceneId === 'tank-asset' ||
+        sceneId === 'comms-asset';
       const isMediumScene = sceneId.startsWith('plane-') || sceneId.startsWith('train-');
       const frustum =
-        sceneId === 'tank-asset'
-          ? 14
-          : sceneId === 'train-asset'
-            ? 24
-            : sceneId === 'aircraft-asset'
-              ? 32
-              : isTurntable
-                ? 38
-                : isMediumScene
-                  ? 86
-                  : 118;
+        sceneId === 'comms-asset'
+          ? getCommsEntry(commsClass).shadowFrustum
+          : sceneId === 'tank-asset'
+            ? 14
+            : sceneId === 'train-asset'
+              ? 24
+              : sceneId === 'aircraft-asset'
+                ? 32
+                : isTurntable
+                  ? 38
+                  : isMediumScene
+                    ? 86
+                    : 118;
       lights.sun.shadow.camera.left = -frustum;
       lights.sun.shadow.camera.right = frustum;
       lights.sun.shadow.camera.top = frustum;
@@ -739,7 +777,8 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
 
       // Allow diving slightly below horizontal in underwater ocean canyon & asset turntable
       controls.maxPolarAngle = sceneId === 'ocean' ? Math.PI * 0.62 : isTurntable ? Math.PI * 0.56 : Math.PI * 0.495;
-      scene.environmentIntensity = sceneId === 'ocean' ? 0.22 : isTurntable ? 0.36 : 0.26;
+      // Richer studio IBL on turntables so real physical AR-coated glass optics & metallic steel catch crisp reflections
+      scene.environmentIntensity = sceneId === 'ocean' ? 0.22 : isTurntable ? 0.58 : 0.26;
 
       scene.add(built.root);
       scene.add(built.fxGroup);
@@ -794,6 +833,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     trainCondition,
     tankClass,
     tankVariant,
+    commsClass,
     damage.seed,
     damage.severity,
   ]);

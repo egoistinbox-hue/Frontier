@@ -6,18 +6,18 @@ import { addSideProfile, type TrackSpec } from './tankTreads';
 import {
   addAcousticCrossMast,
   addAesaPanel,
-  addArcArmorSlab,
   addBeveledBox,
   addBoltedFlangeRing,
+  addBustleStowageBasket,
   addChinedShell,
   addCircularHatchDrum,
   addCrewCapsuleHatches,
-  addCylindricalTurretDrum,
   addDetailedSeossSight,
   addEngineGrille,
   addEossCameraPod,
   addExternalDrum,
   addGrabRail,
+  addHexagonalTurretShell,
   addLidarRadarDrum,
   addLoftedShroudZ,
   addLwrDrum,
@@ -156,35 +156,43 @@ function buildL120Paladin(
   turretPivot.position.set(0, 1.48, 0.12);
   const tb = new MeshBatcher();
 
-  addCylindricalTurretDrum(tb, {
+  // Sharp-edged arrowhead hexagonal turret (Leclerc Evolution / Leopard 2A8 wedge silhouette, v15!)
+  addHexagonalTurretShell(tb, {
     radius: 1.26,
     height: 0.68,
-    topRatio: 0.98,
+    profile: 'arrow-hex',
+    widthScale: 1.06,
+    frontScale: 1.06,
+    chineBulge: 1.08,
+    topRatio: 0.89,
     chamferH: 0.085,
-    chamferRatio: 0.90,
-    segs: 32,
+    chamferRatio: 0.77,
     baseMat: pal.base,
     darkMat: pal.dark,
-    boltCount: 24,
   });
-  // Signature Leclerc Evolution layered curved armor cheek collar split by a deep obsidian horizontal visor channel!
+  // Layered sharp-faceted split armor cheek wedges framing a deep obsidian horizontal visor channel!
   for (const s of [-1, 1] as const) {
-    const a0 = s === 1 ? 0.46 : -2.42;
-    const a1 = s === 1 ? 2.42 : -0.46;
-    // Lower curved cheek slab
-    addArcArmorSlab(tb, pal.base, 0, 0.14, 0.30, 0, 1.24, 1.48, a0, a1, 10, 1.50, pal.carbon, pal.dark);
-    // Deep recessed matte-obsidian horizontal visor strip
-    addArcArmorSlab(tb, pal.carbon, 0, 0.30, 0.42, 0, 1.24, 1.40, a0 + 0.06, a1 - 0.06, 10, 1.40, pal.carbon, pal.carbon);
-    // Upper curved cheek slab
-    addArcArmorSlab(tb, pal.base, 0, 0.42, 0.58, 0, 1.24, 1.48, a0, a1, 10, 1.38, pal.dark, pal.carbon);
-    // Subtle glowing sapphire/amber optical sensors tucked inside the horizontal visor slot
+    // Swept front cheek wedge slab
+    tb.pushTransform([s * 1.02, 0.36, 0.88], [0, s * 0.68, 0]);
+    addBeveledBox(tb, pal.base, 0.92, 0.16, 0.24, 0, -0.14, 0, 0.025, pal.carbon);
+    addBeveledBox(tb, pal.carbon, 0.88, 0.10, 0.18, 0, 0.0, -0.02, 0.015);
+    addBeveledBox(tb, pal.base, 0.92, 0.16, 0.24, 0, 0.14, 0, 0.025, pal.dark);
+    tb.popMatrix();
+    // Crisp flat flank cheek appliqué slabs split by recessed dark visor slot
+    tb.pushTransform([s * 1.44, 0.36, -0.08], [0, 0, s * 0.10]);
+    addBeveledBox(tb, pal.base, 0.22, 0.16, 1.04, 0, -0.14, 0, 0.025, pal.carbon);
+    addBeveledBox(tb, pal.carbon, 0.16, 0.10, 1.00, -s * 0.02, 0.0, 0, 0.015);
+    addBeveledBox(tb, pal.base, 0.22, 0.16, 1.04, 0, 0.14, 0, 0.025, pal.dark);
+    tb.popMatrix();
+    // Optical SAS cameras tucked inside the sharp recessed horizontal visor slot
     addSasCameraPod(tb, pal.carbon, pal.optic, s * 1.38, 0.36, 0.66, [0, s * 1.12, 0]);
-    addSasCameraPod(tb, pal.carbon, pal.optic, s * 1.38, 0.36, -0.58, [0, s * 1.98, 0]);
-    addAesaPanel(tb, pal.carbon, s * 1.06, 0.38, 1.12, 0.44, 0.24, 0.07, [0, s * 0.72, 0]);
+    addSasCameraPod(tb, pal.carbon, pal.optic, s * 1.42, 0.36, -0.48, [0, s * 1.98, 0]);
+    addAesaPanel(tb, pal.carbon, s * 1.06, 0.38, 1.04, 0.44, 0.24, 0.07, [0, s * 0.68, 0]);
   }
-  // Cantilevered rear autoloader bustle + angled 3-cell loitering-munition launcher bay!
-  addBeveledBox(tb, pal.base, 1.72, 0.52, 1.48, 0, 0.38, -1.52, 0.065, pal.dark);
-  addBeveledBox(tb, pal.dark, 1.44, 0.05, 1.16, 0, 0.66, -1.54, 0.015);
+  // Cantilevered rear autoloader bustle + Image-9 open-bar stowage basket + angled 3-cell loitering-munition bay!
+  addBeveledBox(tb, pal.base, 1.72, 0.52, 1.38, 0, 0.38, -1.48, 0.065, pal.dark);
+  addBeveledBox(tb, pal.dark, 1.44, 0.05, 1.10, 0, 0.66, -1.50, 0.015);
+  addBustleStowageBasket(tb, pal.carbon, 0, 0.22, 0.60, -2.16, -2.62, 0.78, 0.64);
   tb.pushTransform([0.0, 0.74, -1.26], [-0.36, 0, 0]);
   addBeveledBox(tb, pal.base, 0.88, 0.26, 0.98, 0, 0.08, 0, 0.04, pal.dark);
   for (const dx of [-0.26, 0.0, 0.26]) {
@@ -398,17 +406,18 @@ function buildM1XVanguard(
     addAesaPanel(tb, pal.carbon, s * 1.18, 0.38, -2.14, 0.46, 0.28, 0.065, [-0.50, s * 2.50, 0]);
     tb.pushTransform([s * 1.24, 0.14, 1.62], [0.44, s * 0.72, 0]);
     tb.addBox(pal.carbon, 0.34, 0.12, 0.08, 0, 0, 0);
-    tb.addBox(pal.optic, 0.22, 0.055, 0.025, 0, 0, 0.036);
+    tb.addBox('tank_lens_backing', 0.24, 0.068, 0.024, 0, 0, 0.028);
+    tb.addBox(pal.optic, 0.22, 0.055, 0.012, 0, 0, 0.042);
     tb.popMatrix();
     tb.addBox(pal.carbon, 0.04, 0.14, 0.96, s * 1.72, 0.26, -0.44);
     addGrabRail(tb, s * 0.92, 0.66, -1.32, 1.20, 0);
   }
-  // Dual full-detail circular-cylindrical SEOSS panoramic sights + 30 mm XM914 RWS + 4 LWR drums + acoustic mast!
-  addDetailedSeossSight(tb, pal.base, pal.dark, pal.optic, -0.82, 0.66, 0.58, 1.02, 0);
-  addDetailedSeossSight(tb, pal.base, pal.dark, pal.optic, 0.82, 0.66, 0.58, 1.02, 0);
+  // Dual full-detail sharp-hexagonal SEOSS panoramic sights + 30 mm XM914 RWS + 4 LWR pods + acoustic mast!
+  addDetailedSeossSight(tb, pal.base, pal.dark, pal.optic, -0.74, 0.66, 0.56, 1.02, 0);
+  addDetailedSeossSight(tb, pal.base, pal.dark, pal.optic, 0.74, 0.66, 0.56, 1.02, 0);
   addStealthRWS(tb, 'xm914-30mm', pal, 0.0, 0.66, -0.18, 0);
   addAcousticCrossMast(tb, pal.base, pal.dark, 0.74, 0.88, -1.86, 0.62);
-  for (const [lx, lz] of [[0.98, 0.18], [-0.98, 0.18], [0.92, -1.02], [-0.92, -1.02]]) {
+  for (const [lx, lz] of [[0.88, 0.18], [-0.88, 0.18], [0.84, -1.02], [-0.84, -1.02]]) {
     addLwrDrum(tb, pal.dark, lx, 0.66, lz, 0.92);
   }
   addBeveledBox(tb, pal.carbon, 0.92, 0.48, 0.68, 0, 0.34, 1.88, 0.06);
@@ -575,35 +584,33 @@ function buildT94Volkov(
   }
   const skirtsGroup = sb.build('T94_SideSkirts', mats);
 
-  // --- Turret: Upgraded T-94 Stepped Flat-Top Circular-Cylindrical Drum Turret hovering over 10 Afganit APS tubes! ---
+  // --- Turret: Sharp-Edged Wide-Hex Faceted T-94 Volkov Turret hovering over 10 Afganit APS tubes (v15)! ---
   const turretPivot = new THREE.Group();
   turretPivot.name = 'T94_TurretPivot';
   turretPivot.position.set(0, 1.42, 0.12);
   const tb = new MeshBatcher();
 
-  addCylindricalTurretDrum(tb, {
+  addHexagonalTurretShell(tb, {
     yBase: 0.06,
     radius: 1.24,
     height: 0.68,
-    topRatio: 0.98,
+    profile: 'wide-hex',
+    widthScale: 1.05,
+    frontScale: 1.06,
+    chineBulge: 1.07,
+    topRatio: 0.89,
     chamferH: 0.08,
-    chamferRatio: 0.89,
-    segs: 32,
+    chamferRatio: 0.76,
     baseMat: pal.base,
     darkMat: pal.dark,
-    boltCount: 24,
     beltYRatio: 0.34,
     eraRing: {
-      count: 10,
+      count: 9,
       thick: 0.14,
       y0: 0.22,
       y1: 0.54,
-      gapRad: 0.06,
-      skipFrontRad: 0.48,
-      skipRearRad: 0.46,
       mat: pal.base,
       topMat: pal.dark,
-      chamferThick: 0.10,
     },
   });
   addSideProfile(
@@ -835,9 +842,9 @@ function buildArcValkyrie(
   tb.popMatrix();
   addDetailedSeossSight(tb, pal.base, pal.dark, pal.optic, -0.62, 0.58, -0.96, 1.06, 0);
   addStealthRWS(tb, 'arc-30mm', pal, 0.06, 0.58, -0.68, 0);
-  addEossCameraPod(tb, pal.base, pal.dark, pal.optic, -0.66, 0.62, 0.54, 0.78, 0.12, 0, true);
+  addEossCameraPod(tb, pal.base, pal.dark, pal.optic, -0.62, 0.69, 0.48, 0.78, 0.12, 0, true);
   addAcousticCrossMast(tb, pal.base, pal.dark, -0.52, 0.58, -1.62, 0.64);
-  for (const [lx, lz] of [[0.86, 0.18], [-0.86, 0.18], [0.74, -0.92], [-0.82, -1.36]]) {
+  for (const [lx, lz] of [[0.76, 0.44], [-0.78, 0.16], [0.74, -0.92], [-0.82, -1.36]]) {
     addLwrDrum(tb, pal.dark, lx, 0.58, lz, 0.92);
   }
   addWhipAntenna(tb, -0.78, 0.58, -1.86, 1.65);

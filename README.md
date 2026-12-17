@@ -1,27 +1,28 @@
 # Frontier — Air Crash Environments
 
 Three procedural, game-ready aircraft crash-site environments built with Three.js.
-Each scene sits around a real airliner mesh (SketchUp → COLLADA → GLB, cut open
-in Blender with ragged skin tears, exposed cabin frames and a tapered interior),
-then dressed at runtime with crash deformation, weathering, debris fields,
-terrain, weather FX and scene-specific lighting.
+Every aircraft is **modelled in code** (`src/world/planes.js`) — fuselage lofts,
+airfoil wings, struts, cowlings, props, glazing and livery painted as vertex
+colours — covering three eras. Each wreck then gets crash deformation,
+weathering, debris fields, terrain, weather FX and scene-specific lighting at
+runtime.
 
 | Scene | What it is |
 |---|---|
-| **Dune Grave** (`?scene=crashDesert`) | A 75 m widebody belly-landed and ploughed half-buried through an orange dune field: nose dug in, port wing buried, starboard wing torn back, cabin rows exposed through a flank gash, sand-skirted hull welded into the furrow, thin smoke plume, drifting spindrift, golden-hour light. |
-| **Canyon of Glass** (`?scene=crashCity`) | A 59 m trijet down a downtown street at dusk: bow buried in a crater, tail between gutted blocks, collapsed facades and rubble aprons, leaning lamp posts, sagging cables, cordon tape, fires + glowing ember lights in the fuselage breach and thick smoke in the canyon. |
-| **Whiteout** (`?scene=crashSnow`) | A 39 m twin-engine propliner forced down on a frozen plateau at blue hour: belly landing, torn-off engine lying in a drift, snow-capped fuselage, a small smouldering fire in the breach, falling snow and spindrift against a low sun. |
+| **Dune Grave** (`?scene=crashDesert`) | A **WW1 fabric biplane fighter** (9 m span 10 m) that ran out of fuel over an orange dune field: nose dug into the lee slope, port wingtip buried, tail slewed, bent wooden prop, RFC roundels, one wheel in the sand, a wisp of smoke from the cowling, drifting spindrift and golden-hour light. |
+| **Canyon of Glass** (`?scene=crashCity`) | A **modern widebody twinjet** (58 m, span 57 m, four engines on swept wings) down a downtown street at dusk: bow buried in a crater, tail between gutted blocks, collapsed facades and rubble aprons, leaning lamp posts, sagging cables, cordon tape, fires + ember lights in the fuselage breach and thick smoke in the canyon. |
+| **Whiteout** (`?scene=crashSnow`) | A **WW2 twin-engine night bomber** (16 m, span 22 m, camo top / black belly, glazed nose, dorsal turret, 3-blade props) forced down on a frozen plateau at blue hour: belly landing, torn-off nacelle + prop lying in the snow, snow-capped fuselage, a small smouldering fire in the breach, falling snow and spindrift against a low sun. |
 
 The original shipwreck scenes are still in the app: **Shipwreck** (`?scene=desert`)
 and **Reef** (`?scene=ocean`).
 
-**No textures, no AI-generated images.** All environment geometry, colours,
-weathering, particles and lighting come from code at runtime. The only external
-assets are the three airliner GLBs in `public/models/`, which are the user's own
-downloaded aircraft models processed by `tools/blender/build_aircraft.py`
-(COLLADA → GLB, fuselage measured and recentred, ragged holes cut, interior built,
-exported as glTF). Scene materials are flat-shaded PBR with vertex colours
-(dust / soot / snow / grime are painted per vertex at load time).
+**No textures, no AI-generated images, no external model files.** All aircraft
+and environment geometry, colours, weathering, particles and lighting come from
+code at runtime. Scene materials are flat-shaded PBR with vertex colours; dust /
+soot / snow / grime are multiplied onto the baked livery per vertex at load time.
+The aircraft builders (`buildWW1Biplane`, `buildWW2Bomber`, `buildModernAirliner`)
+return `{ root, meta }` with `length`, `span`, `radius`, `height` and named
+`anchors` (engines, breach, wing roots) that the scenes consume for placement.
 
 ## Run it
 
@@ -47,19 +48,19 @@ node tools/shoot.mjs crashCity 0 4    # specific presets
 node tools/shoot.mjs crashSnow 0 --cam=26,6.2,16,-3,3.2,-1,48   # arbitrary camera: px,py,pz,lx,ly,lz,fov
 ```
 
-## Rebuilding the aircraft models
+## Aircraft builders (`src/world/planes.js`)
 
-```bash
-LD_LIBRARY_PATH=/tmp/xstub:/tmp/bvenv/lib/python3.11/site-packages/bpy/lib:/tmp/bvenv/lib/python3.11/site-packages/bpy/5.0/python/lib \
-  /tmp/bvenv/bin/python tools/blender/build_aircraft.py [--only cargo_widebody|trijet|propliner]
-```
+Each builder is deterministic (seeded) and pure Three.js — no loaders, no network:
 
-`build_aircraft.py` reads `models_src/*.dae`, extracts one SketchUp instance per
-recipe (COLLADA→GLB via `dae_to_glb.py`), orients it nose +X / up +Z, measures
-the fuselage axis and radius profile (nose→tail), recentres, deletes skin
-triangles inside ragged tear/panel regions, builds a tapered interior (floor,
-seat rows, frames, stringers, lower sidewall bins, ceiling cable runs) and
-exports `public/models/<key>.glb` + `.json` (length, span, radius, profile).
+- `loftGeo(stations, seg, { skip, inward, capStart, capEnd })` — superellipse-section loft; `skip(cx,cy,cz)` cuts quad holes (shrapnel, bomb-bay and fuselage breaches) and `inward` flips normals for interior liners.
+- `wingGeo(stations, { chordSeg })` — airfoil loft along the span (+X leading edge) for wings, fins and stabilisers.
+- `addRoundel(...)`, `fab(...)`, `planeMaterial()`, `glassMaterial()` — insignia discs, vertex-colour fabrication helper and the two shared materials.
+
+| Builder | Length | Span | Radius | Anchors |
+|---|---|---|---|---|
+| `buildWW1Biplane` | 9.0 m | 10.3 m | 0.70 m | `engine`, `wingL`, `wingR` |
+| `buildWW2Bomber` | 16.4 m | 22.4 m | 1.06 m | `engineL`, `engineR`, `breach`, `wingL`, `wingR` |
+| `buildModernAirliner` | 58.4 m | 57.0 m | 3.12 m | `engineL/R`, `engineL2/R2`, `breach`, `wingL/R` |
 
 ## Project layout
 
@@ -73,7 +74,8 @@ src/
     materials.js          flat-shaded PBR surface material (vertex colour + masks + procedural variation)
     sky.js                Atmos: gradient sky dome, PMREM environment, sun + shadow rig, fog, stars
   world/
-    aircraft.js           GLTFLoader, crashDeform(), weatherAircraft(), buildDebris()
+    planes.js             procedural aircraft: WW1 biplane · WW2 bomber · modern airliner
+    aircraft.js           crashDeform(), weatherAircraft(), buildDebris() (shared wreck dressing)
     crashfx.js            smokeColumn(), firePlume(), dustHaze(), makeEmberLights()
     crashterrain.js       heightfieldGeometry() (non-uniform grid focused on the wreck), rubblePile()
     sceneCrashDesert.js   Dune Grave — dunes, furrow, hull burial, plume, spindrift
@@ -81,9 +83,6 @@ src/
     sceneCrashSnow.js     Whiteout — snowfield, drifts, torn engine, ember fire, falling snow
     terrain.js / sceneDesert.js / sceneOcean.js / ships.js / reeflife.js   original shipwrecks
     presets.js            camera presets + crash scene metadata
-public/models/            cargo_widebody | trijet | propliner .glb + .json
-models_src/               source COLLADA aircraft (untracked)
-tools/blender/            dae_to_glb.py (COLLADA→GLB) · build_aircraft.py (tear / interior / export)
 shots/                    offline renders (1280×720)
 ```
 

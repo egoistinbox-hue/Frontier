@@ -5,16 +5,17 @@ import { Builder, blendToward } from '../core/builder.js';
 import { rng, clamp, lerp, smoothstep, fbm, TAU, DEG, mixHex } from '../core/math.js';
 import { tube, box, boulder } from '../core/kit.js';
 import { cameraPresets } from './presets.js';
-import { loadAircraft, crashDeform, weatherAircraft, buildDebris } from './aircraft.js';
+import { crashDeform, weatherAircraft, buildDebris } from './aircraft.js';
+import { buildWW2Bomber, loftGeo } from './planes.js';
 import { heightfieldGeometry } from './crashterrain.js';
 import { smokeColumn, firePlume, dustHaze, makeEmberLights } from './crashfx.js';
 
 // ---------------------------------------------------------------------------
-// SCENE 3 — "Whiteout": a twin-engine propliner forced down on a frozen
-// plateau at dusk. Hard belly landing, nose torn open, one engine torn off
-// and buried in a snow drift, tail slewed; a small fire smoulders in the
-// fuselage breach. Low blue-hour sun, snow-laden ground, spindrift and
-// falling snow; the wreck is half-buried in wind-packed drifts.
+// SCENE 3 — "Whiteout": a WW2 twin-engine night bomber (16 m, built in code by
+// planes.js) force-landed on a frozen plateau at dusk. Belly landing, tail
+// slewed, rear flank torn open, a small fire smouldering in the breach and a
+// torn-off engine lying in the snow. Low blue-hour sun, snow-laden ground,
+// spindrift and falling snow; drifts banked against the downwind wing.
 // ---------------------------------------------------------------------------
 
 export const crashSnowPresets = cameraPresets.crashSnow;
@@ -47,20 +48,20 @@ export async function createCrashSnowScene(renderer, opts = {}) {
     envSunBoost: 2.0,
   });
 
-  const { root, meta } = await loadAircraft('propliner');
+  const { root, meta } = buildWW2Bomber({ seed: 13 });
   const L = meta.length, R = meta.radius;
 
-  const wreck = { x: 0, z: 0, y: 0, yaw: 0.34, pitch: 0.035, roll: 0.30 };
+  const wreck = { x: 0, z: 0, y: 0, yaw: 0.30, pitch: 0.028, roll: 0.20 };
   const cy = Math.cos(wreck.yaw), sy = Math.sin(wreck.yaw);
 
   crashDeform(root, meta, {
-    seed: 83, bend: 0.012, sag: 0.012, crush: 0.22, crushX: 0.44, crushW: 0.16,
-    buckle: 0.038, noseFlat: 0.22, twist: 0.04, wingDroop: 0.07, wingDroopZ: 2.4,
-    wingSign: 0, bellyFlat: 1, flatten: 0.3,
+    seed: 83, bend: 0.010, sag: 0.008, crush: 0.10, crushX: 0.46, crushW: 0.16,
+    buckle: 0.03, noseFlat: 0.10, twist: 0.014, wingDroop: 0.045, wingDroopZ: 2.2,
+    wingSign: 1, bellyFlat: 1, flatten: 0.35,
   });
   weatherAircraft(root, {
-    seed: 13, grime: 0.2, snow: 0.72, snowHex: SNOW.light, dust: 0.2, dustHex: 0xb9c2cd,
-    soot: [{ x: -L * 0.10, y: 0.7, z: 0.6, r: 5.6, k: 0.85 }, { x: L * 0.10, y: 0.6, z: -1.4, r: 3.2, k: 0.55 }],
+    seed: 13, grime: 0.24, snow: 0.66, snowHex: SNOW.light, dust: 0.2, dustHex: 0xb9c2cd,
+    soot: [{ x: -L * 0.19, y: 0.5, z: 0.9, r: 2.6, k: 0.85 }, { x: L * 0.28, y: 0.5, z: 3.45, r: 1.8, k: 0.6 }],
   });
 
   const hullM = new THREE.Matrix4()
@@ -79,17 +80,17 @@ export async function createCrashSnowScene(renderer, opts = {}) {
   // ---- snowfield: rolling drifts, a ploughed furrow, burial drifts on the lee ------
   const furrow = (x, z) => {
     const { lx, lz } = lc(x, z);
-    const along = clamp(1 - (lx + 2) / (0.6 * L), 0, 1);
-    const core = Math.exp(-Math.pow(lz / (R * 1.5), 2)) * smoothstep(0, 0.3, along);
-    let h = -0.7 * core * (0.5 + 0.5 * smoothstep(0.2, 1.0, along));
+    const along = clamp(1 - (lx + 1.5) / (0.62 * L), 0, 1);
+    const core = Math.exp(-Math.pow(lz / (R * 1.6), 2)) * smoothstep(0, 0.3, along);
+    let h = -0.55 * core * (0.5 + 0.5 * smoothstep(0.2, 1.0, along));
     // pushed-up snow ridges both sides + high pile against the nose
-    const rim = Math.exp(-Math.pow(Math.abs(lz) / (R * 1.9) - 1.0, 2) * 8) * core;
-    h += rim * 0.55;
+    const rim = Math.exp(-Math.pow(Math.abs(lz) / (R * 2.0) - 1.0, 2) * 8) * core;
+    h += rim * 0.42;
     const bow = Math.exp(-Math.pow((lx - 0.52 * L) / (0.12 * L), 2)) * Math.exp(-Math.pow(lz / (R * 2.4), 2));
-    h += bow * 1.5;
+    h += bow * 0.9;
     // lee drift banked over the down (starboard) wing
-    const dr = Math.exp(-Math.pow((lx + 3) / (0.3 * L), 2)) * Math.exp(-Math.pow((lz - R * 3.4) / (R * 1.9), 2));
-    h += dr * 0.9;
+    const dr = Math.exp(-Math.pow((lx + 1.5) / (0.28 * L), 2)) * Math.exp(-Math.pow((lz - R * 6.5) / (R * 2.6), 2));
+    h += dr * 0.8;
     return h;
   };
   const heightAt = (x, z) => {
@@ -100,7 +101,7 @@ export async function createCrashSnowScene(renderer, opts = {}) {
   };
   {
     const gy = heightAt(wreck.x, wreck.z);
-    wreck.y = gy + R * 1.22;
+    wreck.y = gy + R * 1.08;
     hullM.setPosition(wreck.x, wreck.y, wreck.z);
     hullPivot.matrix.copy(hullM);
     hullPivot.matrixWorld.copy(hullM);
@@ -180,11 +181,11 @@ export async function createCrashSnowScene(renderer, opts = {}) {
   {
     const b = new Builder('drifts');
     const r = rng(918);
-    for (let i = 0; i < 12; i++) {
-      const lx = r.range(-L * 0.40, L * 0.42), lz = r.sign() * R * r.range(1.15, 2.4);
+    for (let i = 0; i < 14; i++) {
+      const lx = r.range(-L * 0.40, L * 0.42), lz = r.sign() * R * r.range(1.15, 3.2);
       const p = P(lx, lz);
       const gy = heightAt(p.x, p.z);
-      const s = r.range(1.0, 2.0);
+      const s = r.range(0.8, 1.6);
       boulder(b, p.x, gy + s * 0.10, p.z, s * r.range(1.3, 2.1), s * 0.34, s * r.range(0.9, 1.5), {
         seed: 300 + i, detail: 2, flatten: true, ry: wreck.yaw + r.range(-0.4, 0.4),
         color: (wx, wy, wz, nx, ny) => mixHex(SNOW.mid, SNOW.light, clamp(ny, 0, 1) * 0.9),
@@ -202,13 +203,17 @@ export async function createCrashSnowScene(renderer, opts = {}) {
     macroScale: 1.3, waterY: -1000, wetStrength: 0, sandDust: 0.5, sandColor: 0xdfe6ee,
     rustColor: 0x5a4636, rustLight: 0x8a7058,
   });
-  buildDebris(scene, { origin: { x: wreck.x, z: wreck.z }, yaw: wreck.yaw, length: L, radius: R, seed: 99, count: 0.72, ground: heightAt, groundMat: debrisMat, mode: 'snow' });
+  buildDebris(scene, {
+    origin: { x: wreck.x, z: wreck.z }, yaw: wreck.yaw, length: L, radius: R, seed: 99, count: 1.05,
+    scale: 0.75, spread: 1.7, ground: heightAt, groundMat: debrisMat, mode: 'snow',
+    livery: { skin: [0x39452f, 0x57462f, 0x4f5a3d, 0x232a1f, 0x15161a], dark: 0x2a2e2a, dust: 0xe2e8f0 },
+  });
   {
     const b = new Builder('rocks');
     const r = rng(202);
     for (let i = 0; i < 20; i++) {
       let x = r.range(-150, 150), z = r.range(-150, 150);
-      if (Math.hypot(x, z) < 22) continue;
+      if (Math.hypot(x, z) < 30) continue;
       const y = heightAt(x, z);
       const s = r.range(0.5, 2.2);
       boulder(b, x, y + s * 0.12, z, s, s * r.range(0.5, 0.85), s * r.range(0.7, 1.2), {
@@ -228,43 +233,55 @@ export async function createCrashSnowScene(renderer, opts = {}) {
     scene.add(m);
   }
 
-  // ---- torn-off engine lying in the drift, plus a wing-tip section -------------------
+  // ---- torn-off engine nacelle with its 3-blade prop, lying in the snow -----------
   {
     const b = new Builder('engine-wreck');
-    const p = P(L * 0.02, R * 4.4);
+    const p = P(-L * 0.06, -R * 10.5);
     const gy = heightAt(p.x, p.z);
-    const rr = 1.05;
-    const engM = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.2, 1.1, 0.55, 'YXZ')).setPosition(p.x, gy + 0.75, p.z);
-    const ring = new THREE.CylinderGeometry(rr, rr * 1.06, rr * 2.0, 20, 1, true);
-    ring.rotateZ(Math.PI / 2);
-    const fan = new THREE.CylinderGeometry(rr * 0.95, rr * 0.88, rr * 0.3, 20);
-    fan.rotateZ(Math.PI / 2);
-    const hub = new THREE.ConeGeometry(rr * 0.22, rr * 0.55, 12);
-    hub.rotateZ(-Math.PI / 2);
+    const rr = 0.6;
+    const engM = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.24, 1.15, 0.5, 'YXZ')).setPosition(p.x, gy + 0.55, p.z);
     const before = b.count;
-    b.at(0, 0, 0, 0, 0, 0, 1, 1, 1, (bb) => {
-      bb.at(0, 0, 0, 0, Math.PI / 2, 0, 1, 1, 1, (b3) => b3.add(ring, { color: 0xb9bcc0, aux: [0.7, 0.4, 0.3, 0] }));
-      bb.at(-0.1, 0, 0, 0, Math.PI / 2, 0, 1, 1, 1, (b3) => b3.add(fan, { color: 0x23252a }));
-      bb.at(-0.25, 0, 0, 0, Math.PI / 2, 0, 1, 1, 1, (b3) => b3.add(hub, { color: 0x8a8d90 }));
-      bb.add(new THREE.CylinderGeometry(0.28, 0.34, 1.6, 10).rotateZ(Math.PI / 2), { color: 0x4a4d52 });
-    });
-    ring.dispose(); fan.dispose(); hub.dispose();
+    const nac = loftGeo([
+      { x: -1.9, ry: 0.14, rz: 0.14, n: 2 },
+      { x: -1.3, ry: 0.34, rz: 0.34, n: 2 },
+      { x: -0.2, ry: 0.46, rz: 0.46, n: 2 },
+      { x: 1.0, ry: 0.5, rz: 0.5, n: 2 },
+      { x: 1.45, ry: 0.45, rz: 0.45, n: 2 },
+    ], 16, { capEnd: false });
+    b.add(nac, { localColor: true, color: (lx, ly) => (lx > 1.15 ? 0x23272a : mixHex(0x39452f, 0x57462f, clamp(fbm(lx * 2, ly * 2, 2, 4) + 0.5, 0, 1))), aux: [0.75, 0.4, 0.3, 0] });
+    const spin = new THREE.ConeGeometry(0.17, 0.42, 12);
+    spin.rotateZ(-Math.PI / 2);
+    spin.translate(1.62, 0, 0);
+    b.add(spin, { color: 0x33372f });
+    spin.dispose();
+    for (let k = 0; k < 3; k++) {
+      const st = [];
+      for (let i = 0; i <= 5; i++) {
+        const t = i / 5;
+        st.push({ x: 0.2 + t * 1.25, ry: lerp(0.06, 0.03, t), rz: lerp(0.13, 0.16, Math.sin(t * Math.PI * 0.8)) * (1 - t * 0.3) });
+      }
+      const g = loftGeo(st, 8);
+      g.rotateX(k * (TAU / 3) + 0.5);
+      g.translate(1.44, 0, 0);
+      b.add(g, { localColor: true, color: (lx) => (lx > 1.5 ? 0x8d7938 : 0x32261a) });
+    }
     bakeRange(b, before, engM);
     const m = b.toMesh(debrisMat, { name: 'Torn-off engine' });
     m.castShadow = true; m.receiveShadow = true;
     scene.add(m);
+    void rr;
   }
 
   // ---- small smouldering fire in the breach + smoke & embers -------------------------
-  const fp = P(-L * 0.06, 0.4);
+  const fp = P(-L * 0.20, 0.9);
   const fgy = heightAt(fp.x, fp.z);
-  const fire1 = firePlume(scene, { origin: { x: fp.x, y: fgy + 0.6, z: fp.z }, height: 2.8, width: 1.1, count: 22, seed: 5, sizeScale: 150 });
+  const fire1 = firePlume(scene, { origin: { x: fp.x, y: fgy + 0.55, z: fp.z }, height: 2.2, width: 0.85, count: 22, seed: 5, sizeScale: 130 });
   const smoke1 = smokeColumn(scene, {
-    origin: { x: fp.x, y: fgy + 0.9, z: fp.z }, count: 300, life: 20, height: 40, spread: 1.8,
-    startSize: 2.4, endSize: 20, opacity: 0.14, glow: 0.55, seed: 15, sizeScale: 190, windAmt: 0.8,
+    origin: { x: fp.x, y: fgy + 0.8, z: fp.z }, count: 280, life: 18, height: 26, spread: 1.3,
+    startSize: 1.7, endSize: 14, opacity: 0.15, glow: 0.6, seed: 15, sizeScale: 170, windAmt: 0.8,
     darkHex: 0x15171a, lightHex: 0x8d95a0, glowHex: 0xff7a2a, wind: new THREE.Vector3(-1.0, 0, -0.55),
   });
-  const embers = makeEmberLights(scene, [{ x: fp.x, y: fgy + 1.4, z: fp.z, intensity: 95, distance: 26, color: 0xff7a30 }]);
+  const embers = makeEmberLights(scene, [{ x: fp.x, y: fgy + 1.2, z: fp.z, intensity: 70, distance: 22, color: 0xff7a30 }]);
 
   // ---- falling snow (soft points) + blowing spindrift ---------------------------------
   const SN = 2600;

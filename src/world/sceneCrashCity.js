@@ -5,16 +5,18 @@ import { Builder, blendToward } from '../core/builder.js';
 import { rng, clamp, lerp, smoothstep, fbm, noise2, TAU, DEG, mixHex } from '../core/math.js';
 import { tube, box, boulder, sheet2 } from '../core/kit.js';
 import { cameraPresets } from './presets.js';
-import { loadAircraft, crashDeform, weatherAircraft, buildDebris } from './aircraft.js';
+import { crashDeform, weatherAircraft, buildDebris } from './aircraft.js';
+import { buildModernAirliner } from './planes.js';
 import { heightfieldGeometry, rubblePile } from './crashterrain.js';
 import { smokeColumn, firePlume, dustHaze, makeEmberLights } from './crashfx.js';
 
 // ---------------------------------------------------------------------------
-// SCENE 2 — "Canyon of Glass": a trijet came down along a downtown street,
-// bow buried in the asphalt, tail standing clear between gutted towers. Two
-// facades have collapsed onto the wreck; fires burn in the fuselage breach and
-// in the rubble, feeding thick smoke that hangs in the canyon of buildings.
-// Low orange sun rakes through the haze, everything backlit and dusty.
+// SCENE 2 — "Canyon of Glass": a modern widebody twinjet (58 m, built in code
+// by planes.js) came down along a downtown street, bow buried in the asphalt,
+// tail standing clear between gutted towers. Facades have collapsed onto the
+// wreck; fires burn in the fuselage breach and in the rubble, feeding thick
+// smoke that hangs in the canyon of buildings. Low orange sun rakes through
+// the haze, everything backlit and dusty.
 // ---------------------------------------------------------------------------
 
 export const crashCityPresets = cameraPresets.crashCity;
@@ -55,7 +57,7 @@ export async function createCrashCityScene(renderer, opts = {}) {
     sunSize: 0.0018,
   });
 
-  const { root, meta } = await loadAircraft('trijet');
+  const { root, meta } = buildModernAirliner({ seed: 5 });
   const L = meta.length, R = meta.radius;
 
   // street runs along X; wreck sits nose-down, buried ~10 m into a crater
@@ -63,13 +65,13 @@ export async function createCrashCityScene(renderer, opts = {}) {
   const cy = Math.cos(wreck.yaw), sy = Math.sin(wreck.yaw);
 
   crashDeform(root, meta, {
-    seed: 23, bend: 0.017, sag: 0.010, crush: 0.24, crushX: 0.40, crushW: 0.14,
-    buckle: 0.05, noseFlat: 0.16, twist: 0.06, wingDroop: 0.10, wingDroopZ: 2.0,
-    wingSign: 0, bellyFlat: 0, flatten: 0.5,
+    seed: 23, bend: 0.011, sag: 0.008, crush: 0.16, crushX: 0.40, crushW: 0.14,
+    buckle: 0.04, noseFlat: 0.15, twist: 0.035, wingDroop: 0.075, wingDroopZ: 2.0,
+    wingSign: 0, bellyFlat: 0, flatten: 0.55,
   });
   weatherAircraft(root, {
-    seed: 8, grime: 0.26, dust: 0.30, dustHex: 0x9a9186, dustY: -1,
-    soot: [{ x: -L * 0.10, y: 1.4, z: 2.6, r: 5.6, k: 0.86 }, { x: L * 0.24, y: 1.0, z: -1.0, r: 4.2, k: 0.7 }],
+    seed: 8, grime: 0.28, dust: 0.26, dustHex: 0x9a9186, dustY: -1,
+    soot: [{ x: -5.0, y: 0.4, z: 1.6, r: 4.6, k: 0.88 }, { x: 22.0, y: 1.0, z: -1.0, r: 4.2, k: 0.72 }],
   });
   // scorch the engine cowlings black: tint the meshes nearest the nacelle roots
 
@@ -87,21 +89,20 @@ export async function createCrashCityScene(renderer, opts = {}) {
   const lc = (x, z) => ({ lx: (x - wreck.x) * cy - (z - wreck.z) * sy, lz: (x - wreck.x) * sy + (z - wreck.z) * cy });
 
   // ---- street surface: asphalt, crater furrow under the nose, kerbs ---------------
+  const streetHalf = 17.0;
   const crater = (x, z) => {
     const { lx, lz } = lc(x, z);
-    const core = Math.exp(-Math.pow(lz / (R * 2.0), 2)) * smoothstep(-0.25, 0.35, lx / (L * 0.5));
+    const core = Math.exp(-Math.pow(lz / (R * 1.7), 2)) * smoothstep(-0.25, 0.35, lx / (L * 0.5));
     const c2 = Math.exp(-Math.pow((lx - L * 0.30) / 8.0, 2)) * Math.exp(-Math.pow((lz - 0.5) / 5.0, 2));
-    return -5.4 * core - 2.4 * c2;
+    return -5.6 * core - 2.4 * c2;
   };
   const heightAt = (x, z) => {
-    const { lz } = lc(x, z);
-    const street = smoothstep(11.5, 14.5, Math.abs(z));        // kerb up to pavement level
+    const street = smoothstep(streetHalf - 0.9, streetHalf + 2.1, Math.abs(z));        // kerb up to pavement level
     let h = street * 0.22;
     h += crater(x, z);
     // rubble humps along building bases and general street unevenness
     h += fbm(x * 0.09, z * 0.09, 3, 9) * 0.12 * (0.35 + street);
     h += fbm(x * 0.3, z * 0.3, 2, 4) * 0.02;
-    void lz;
     return h;
   };
   // settle wreck in the crater
@@ -125,8 +126,8 @@ export async function createCrashCityScene(renderer, opts = {}) {
     size: 420, seg: 360, heightAt,
     colorAt: (x, z, y, slope, out) => {
       const az = Math.abs(z);
-      const onStreet = 1 - smoothstep(11.5, 12.6, az);
-      const pavement = smoothstep(11.2, 12.2, az) * (1 - smoothstep(13.6, 14.6, az));
+      const onStreet = 1 - smoothstep(streetHalf - 0.9, streetHalf + 0.2, az);
+      const pavement = smoothstep(streetHalf - 1.2, streetHalf - 0.2, az) * (1 - smoothstep(streetHalf + 0.2, streetHalf + 1.2, az));
       let hex = mixHex(CONCRETE.asphalt, CONCRETE.asphaltWorn, clamp(fbm(x * 0.05, z * 0.05, 3, 3) * 0.5 + 0.5, 0, 1));
       // lane paint on the carriageway
       if (onStreet > 0.5) {
@@ -160,10 +161,9 @@ export async function createCrashCityScene(renderer, opts = {}) {
 
   // building spec: [side (-1/+1), xCentre, width(x), depth(z), floors, collapse(dir)]
   const blocks = [
-    [-1, -78, 34, 26, 11], [-1, -42, 26, 24, 8], [-1, -12, 24, 28, 12], [-1, 22, 30, 24, 9], [-1, 58, 32, 28, 10],
-    [1, -86, 30, 24, 9], [1, -50, 28, 26, 12], [1, -18, 22, 24, 7], [1, 14, 26, 28, 10], [1, 50, 30, 26, 11],
+    [-1, -82, 34, 26, 11], [-1, -44, 28, 24, 8], [-1, -10, 30, 28, 12], [-1, 26, 34, 24, 10], [-1, 66, 36, 28, 10],
+    [1, -90, 32, 24, 9], [1, -52, 30, 26, 12], [1, -16, 28, 24, 8], [1, 20, 30, 28, 10], [1, 60, 34, 26, 11],
   ];
-  const streetHalf = 12.4;
 
   blocks.forEach(([side, xc, w, d, floors], bi) => {
     const zEdge = side * (streetHalf + 0.4);        // street-side facade line
@@ -184,7 +184,7 @@ export async function createCrashCityScene(renderer, opts = {}) {
       return clamp(1 - t * (1 - maxKeep) + jag * t, 0.12, 1);
     };
     // ---- street facade: grid of window cells ------------------------------------
-    const cols = Math.max(3, Math.round(w / 3.1));
+    const cols = Math.max(4, Math.round(w / 3.4));
     const cw = w / cols;
     const faceZ = zEdge - side * 0.02;
     const emitFacade = (fx, fz, faceW, nCols, normalX) => {
@@ -247,7 +247,7 @@ export async function createCrashCityScene(renderer, opts = {}) {
           if (Math.abs(ny) < 0.5) {
             const fy = ((wy - baseY) / floorH) % 1;
             const inWin = fy > 0.32 && fy < 0.78;
-            const along = (Math.abs(nz) > Math.abs(nx) ? wx : wz) / 3.1;
+            const along = (Math.abs(nz) > Math.abs(nx) ? wx : wz) / 3.4;
             const fa = along - Math.floor(along);
             if (inWin && fa > 0.2 && fa < 0.78) hex = mixHex(CONCRETE.glass[0], 0x11151a, clamp(fbm(wx * 0.2, wy * 0.2, 2, 3) * 0.5 + 0.5, 0, 1));
             hex = mixHex(hex, wallCol, clamp(fbm(wx * 0.05, wz * 0.05, 2, 6) * 0.5 + 0.5, 0, 1) * 0.4);
@@ -285,8 +285,8 @@ export async function createCrashCityScene(renderer, opts = {}) {
     const srng = rng(616);
     for (let i = 0; i < 9; i++) {
       const x = srng.range(-70, 70);
-      const z = srng.pick([-1, 1]) * srng.range(5.5, 10.5);
-      if (Math.abs(x) < 14 && Math.abs(z) < 6) continue;
+      const z = srng.pick([-1, 1]) * srng.range(7.0, 14.5);
+      if (Math.abs(x) < 18 && Math.abs(z) < 7) continue;
       const gy = heightAt(x, z);
       const yaw = srng.range(0, TAU);
       const col = srng.pick([0x2a2d31, 0x3b3f44, 0x4a4640, 0x1e2124, 0x5a5048]);
@@ -305,7 +305,7 @@ export async function createCrashCityScene(renderer, opts = {}) {
     for (let i = 0; i < 8; i++) {
       const x = -84 + i * 24 + srng.range(-4, 4);
       const side = i % 2 ? 1 : -1;
-      const z = side * 11.6;
+      const z = side * (streetHalf - 0.8);
       const gy = heightAt(x, z);
       const lean = srng.range(0.05, 0.55) * side;
       tube(rr, [[x, gy, z], [x, gy + 5.2, z - lean * 1.2], [x, gy + 8.6, z - lean * 3.4]], 0.09, { color: 0x3f4448, sides: 5 });
@@ -319,7 +319,7 @@ export async function createCrashCityScene(renderer, opts = {}) {
       const pts = [];
       for (let k = 0; k <= 10; k++) {
         const t = k / 10;
-        pts.push([x + Math.sin(t * 3 + i) * 1.6, y1 - Math.sin(t * Math.PI) * srng.range(3.5, 6.5), lerp(-12.5, 12.5, t)]);
+        pts.push([x + Math.sin(t * 3 + i) * 1.6, y1 - Math.sin(t * Math.PI) * srng.range(3.5, 6.5), lerp(-streetHalf - 0.2, streetHalf + 0.2, t)]);
       }
       tube(rr, pts, 0.028, { color: 0x24262a, sides: 3 });
     }
@@ -357,9 +357,9 @@ export async function createCrashCityScene(renderer, opts = {}) {
         }, { color: tapeCol, aux: [0.9, 0.2, 0.2, 0] });
       }
     };
-    strand(-8.4, -5.2, 8.4, 6.2, 1.45, 0.34);
-    strand(-7.6, -3.5, 8.8, 4.4, 0.95, 0.22);
-    for (const [px, pz] of [[-8.4, -5.2], [8.4, 6.2], [-7.6, -3.5], [8.8, 4.4]]) {
+    strand(-10.4, -7.2, 10.4, 6.2, 1.45, 0.34);
+    strand(-9.6, -5.5, 10.8, 4.4, 0.95, 0.22);
+    for (const [px, pz] of [[-10.4, -7.2], [10.4, 6.2], [-9.6, -5.5], [10.8, 4.4]]) {
       const gy = heightAt(px, pz);
       tube(tb, [[px, gy, pz], [px + 0.04, gy + 0.9, pz + 0.02], [px, gy + 1.6, pz]], 0.035, { color: 0x6f7378, sides: 5 });
       const cone = new THREE.ConeGeometry(0.16, 0.42, 12);
@@ -377,14 +377,18 @@ export async function createCrashCityScene(renderer, opts = {}) {
     macroScale: 1.3, waterY: -1000, wetStrength: 0, sandDust: 0.3, sandColor: 0x8e867c,
     rustColor: 0x5c2a14, rustLight: 0xa05a2a,
   });
-  buildDebris(scene, { origin: { x: wreck.x, z: wreck.z }, yaw: wreck.yaw, length: L, radius: R, seed: 55, count: 1.6, ground: heightAt, groundMat: debrisMat, mode: 'city' });
+  buildDebris(scene, {
+    origin: { x: wreck.x, z: wreck.z }, yaw: wreck.yaw, length: L, radius: R, seed: 55, count: 1.5,
+    scale: 1.0, spread: 1.35, ground: heightAt, groundMat: debrisMat, mode: 'city',
+    livery: { skin: [0xe6e4df, 0xc7c5c0, 0xa9aeb3, 0x1c2e57, 0xa3231c], dark: 0x3b3835, dust: 0x9c9488 },
+  });
 
   // ---- fires & smoke ---------------------------------------------------------------
   const firePts = [
-    { lx: -L * 0.02, lz: 0.0, h: 1.2, w: 2.0, sm: 1.0, lit: 1.0 },
-    { lx: L * 0.16, lz: 2.6, h: 0.8, w: 1.5, sm: 0.85, lit: 0.8 },
-    { lx: -L * 0.30, lz: -2.0, h: 0.7, w: 1.6, sm: 0.75, lit: 0.7 },
-    { lx: L * 0.02, lz: -8.5, h: 0.5, w: 1.4, sm: 0.6, lit: 0.6 },
+    { lx: -5.0, lz: 1.6, h: 1.4, w: 2.4, sm: 1.0, lit: 1.0 },
+    { lx: 16.0, lz: 3.4, h: 1.0, w: 1.7, sm: 0.85, lit: 0.8 },
+    { lx: -17.0, lz: -2.6, h: 0.8, w: 1.8, sm: 0.75, lit: 0.7 },
+    { lx: 2.0, lz: -11.0, h: 0.6, w: 1.6, sm: 0.6, lit: 0.6 },
   ];
   const smokers = [];
   const emberSites = [];

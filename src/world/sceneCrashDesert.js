@@ -5,16 +5,17 @@ import { Builder, blendToward } from '../core/builder.js';
 import { rng, clamp, lerp, smoothstep, fbm, TAU, DEG, mixHex } from '../core/math.js';
 import { tube, box, boulder, crate, barrel, sheet2 } from '../core/kit.js';
 import { cameraPresets } from './presets.js';
-import { loadAircraft, crashDeform, weatherAircraft, buildDebris } from './aircraft.js';
+import { crashDeform, weatherAircraft, buildDebris } from './aircraft.js';
+import { buildWW1Biplane } from './planes.js';
 import { heightfieldGeometry } from './crashterrain.js';
 import { smokeColumn, firePlume, dustHaze } from './crashfx.js';
 
 // ---------------------------------------------------------------------------
-// SCENE 1 — "Dune Grave": a widebody airliner belly-landed and ploughed
-// half-buried through an orange dune field. Nose dug into the lee slope, the
-// hull broke its back and slewed, one wing buried, the other torn back;
-// exposed frames and cabin rows look out over the sand. Low golden sun,
-// drifting spindrift, a thin smoke plume from the port engine.
+// SCENE 1 — "Dune Grave": a WW1 fabric biplane fighter (9 m, built in code by
+// planes.js) nosed into a dune field after running out of fuel. Prop bent,
+// nose buried, wings skewed and torn, one wheel dug in. Low golden sun,
+// drifting spindrift, a wisp of smoke from the cowling, the long shadow of a
+// small machine in a big landscape.
 // ---------------------------------------------------------------------------
 
 export const crashDesertPresets = cameraPresets.crashDesert;
@@ -43,27 +44,27 @@ export async function createCrashDesertScene(renderer, opts = {}) {
     sunSize: 0.0016,
   });
 
-  const { root, meta } = await loadAircraft('cargo_widebody');
+  const { root, meta } = buildWW1Biplane({ seed: 7 });
   const L = meta.length, R = meta.radius;
 
-  // ---- wreck pose: yawed off the flight path, rolled 26°, nose buried ----------
+  // ---- wreck pose: nose dug in, port wingtip down in the sand, canted over --------
   const wreck = {
-    x: -6, z: 0, y: 0,
-    yaw: 0.22,          // rad, nose toward +X / slightly +Z
-    roll: -0.44,        // port wing down into sand (rotation about the long axis)
-    pitch: -0.10,       // nose down
+    x: -4, z: 0, y: 0,
+    yaw: 0.34,          // rad, nose toward +X / slightly +Z
+    roll: -0.34,        // port wingtip down in the sand
+    pitch: -0.22,       // nose down, tail cocked up
   };
   const cy = Math.cos(wreck.yaw), sy = Math.sin(wreck.yaw);
 
-  // ---- deformed hull ------------------------------------------------------------
+  // ---- deformed hull: slight nose crumple, one wingtip folded, tail twisted -----
   crashDeform(root, meta, {
-    seed: 31, bend: 0.013, sag: 0.012, crush: 0.26, crushX: 0.34, crushW: 0.15,
-    buckle: 0.042, noseFlat: 0.05, twist: 0.05, wingDroop: 0.085, wingDroopZ: 2.3,
-    wingSign: 1, bellyFlat: 1, flatten: 0.45,
+    seed: 31, bend: 0.006, sag: 0.010, crush: 0.12, crushX: 0.42, crushW: 0.18,
+    buckle: 0.035, noseFlat: 0.10, twist: 0.06, wingDroop: 0.085, wingDroopZ: 2.4,
+    wingSign: -1, bellyFlat: 1, flatten: 0.55,
   });
   weatherAircraft(root, {
-    seed: 5, grime: 0.26, dust: 0.78, dustHex: 0xd9a566, dustY: -R * 0.5,
-    soot: [{ x: -L * 0.08, y: 1.3, z: 4.5, r: 8.5, k: 0.8 }, { x: L * 0.30, y: 1.5, z: 1.5, r: 4.5, k: 0.5 }],
+    seed: 5, grime: 0.3, dust: 0.82, dustHex: 0xd9a566, dustY: -0.1,
+    soot: [{ x: 3.9, y: 0.3, z: 0.2, r: 1.9, k: 0.85 }, { x: 0.2, y: 0.4, z: 1.8, r: 1.3, k: 0.5 }],
   });
 
   // hull group matrix: model origin sits at the fuselage centre, ~1.6 m above the
@@ -83,23 +84,23 @@ export async function createCrashDesertScene(renderer, opts = {}) {
   const lc = (x, z) => ({ lx: (x - wreck.x) * cy - (z - wreck.z) * sy, lz: (x - wreck.x) * sy + (z - wreck.z) * cy });
   const trench = (x, z) => {
     const { lx, lz } = lc(x, z);
-    // a long plough furrow along the ground track, deepest at the nose where the
-    // airframe dug in; the hull rides in the trough with its belly below grade
+    // short, shallow skid furrow: the nose tipped into the lee slope and the
+    // tail slewed; a bow wave of sand piled up in front of the cowling
     const noseEnd = 0.5 * L * 1.04;
-    const t = clamp((lx + 0.62 * L) / (1.66 * L), 0, 1);
-    const along = smoothstep(0, 0.16, t) * (1 - smoothstep(0.80, 1.0, t) * 0.85);
-    const d = lz / (R * 1.55);
+    const t = clamp((lx + 0.6 * L) / (1.62 * L), 0, 1);
+    const along = smoothstep(0, 0.2, t) * (1 - smoothstep(0.78, 1.0, t) * 0.8);
+    const d = lz / (R * 1.5);
     const core = Math.exp(-d * d * 1.05) * along;
-    let h = -2.5 * core;
-    // pushed-up sand berm each side of the furrow
-    const rim = Math.exp(-Math.pow(Math.abs(lz) / (R * 1.95) - 1.0, 2) * 7.0) * along;
-    h += rim * 0.85;
+    let h = -0.8 * core;
+    // pushed-up sand berm each side of the skid
+    const rim = Math.exp(-Math.pow(Math.abs(lz) / (R * 1.9) - 1.0, 2) * 7.0) * along;
+    h += rim * 0.42;
     // bow wave piled in front of the nose
-    const bow = Math.exp(-Math.pow((lx - noseEnd) / (0.10 * L), 2)) * Math.exp(-Math.pow(lz / (R * 2.1), 2));
-    h += bow * 2.6;
-    // feather drift over the outer port wing (behind the hull, down-slope)
-    const drift = Math.exp(-Math.pow((lx + 6) / (0.26 * L), 2)) * Math.exp(-Math.pow((lz + R * 3.6) / (R * 2.2), 2));
-    h += drift * 1.3;
+    const bow = Math.exp(-Math.pow((lx - noseEnd) / (0.14 * L), 2)) * Math.exp(-Math.pow(lz / (R * 2.0), 2));
+    h += bow * 0.8;
+    // sand banked over the buried port wing (down-slope side)
+    const drift = Math.exp(-Math.pow((lx + 0.5) / (0.34 * L), 2)) * Math.exp(-Math.pow((lz + R * 3.1) / (R * 2.0), 2));
+    h += drift * 0.5;
     return h;
   };
   const heightAt = (x, z) => duneRaw(x, z) + trench(x, z);
@@ -116,18 +117,18 @@ export async function createCrashDesertScene(renderer, opts = {}) {
     // ripples (fine, perpendicular to wind)
     h += Math.sin(v * 1.1 + u * 0.35 + fbm(x * 0.05, z * 0.05, 2, 21) * 5.0) * 0.07;
     h -= 4.6;
-    // open a shallow bowl around the crash site: gentle sand near the wreck,
-    // full dune relief only on the surrounding ridges
+    // open a broad, shallow bowl around the crash site so a 9 m biplane is not
+    // lost between giant dunes; full relief only on the surrounding ridges
     const d = Math.hypot(x - wreck.x, z - wreck.z);
-    const fade = smoothstep(44, 128, d);
-    const flat = fbm(x * 0.022, z * 0.022, 3, 15) * 1.5 + Math.sin(x * 0.045 + z * 0.03) * 0.3;
+    const fade = smoothstep(70, 210, d);
+    const flat = fbm(x * 0.018, z * 0.018, 3, 15) * 1.3 + Math.sin(x * 0.04 + z * 0.03) * 0.22;
     return lerp(flat, h, fade);
   }
   // settle the wreck on the trench floor: sample the dune height under the hull
   {
     // hull axis sits ~0.42R above the furrow floor: belly and both inboard
     // engines are swallowed, the window line stays just clear of the sand
-    wreck.y = heightAt(wreck.x, wreck.z) + R * 0.42;
+    wreck.y = heightAt(wreck.x, wreck.z) + R * 0.74;
     hullM.setPosition(wreck.x, wreck.y, wreck.z);
     hullPivot.matrix.copy(hullM);
     hullPivot.matrixWorld.copy(hullM);
@@ -172,7 +173,11 @@ export async function createCrashDesertScene(renderer, opts = {}) {
     envMapIntensity: 0.5, macroScale: 1.4, waterY: -1000, wetStrength: 0,
     sandDust: 0.45, sandColor: 0xdba76c, rustColor: 0x6e3c1c, rustLight: 0xb06c34,
   });
-  buildDebris(scene, { origin: { x: wreck.x, z: wreck.z }, yaw: wreck.yaw, length: L, radius: R, seed: 77, count: 1.25, ground: heightAt, groundMat: debrisMat, mode: 'desert' });
+  buildDebris(scene, {
+    origin: { x: wreck.x, z: wreck.z }, yaw: wreck.yaw, length: L, radius: R, seed: 77, count: 0.55,
+    scale: 0.42, spread: 3.0, ground: heightAt, groundMat: debrisMat, mode: 'desert',
+    livery: { skin: [0xcdb98a, 0xc6ae7c, 0xa89365, 0x8e7a52, 0x6c4a27], dark: 0x4d4438, dust: 0xd8aa70 },
+  });
 
   // ---- scattered scrub & sandstone outcrops along the horizon --------------------
   {
@@ -180,20 +185,20 @@ export async function createCrashDesertScene(renderer, opts = {}) {
     const r = rng(321);
     for (let i = 0; i < 26; i++) {
       const x = r.range(-180, 180), z = r.range(-180, 180);
-      if (Math.hypot(x - wreck.x, z - wreck.z) < 24) continue;
+      if (Math.hypot(x - wreck.x, z - wreck.z) < 42) continue;
       const y = heightAt(x, z);
-      const s = r.range(0.6, 2.6) * (r() < 0.15 ? 2.2 : 1);
+      const s = r.range(0.5, 1.9) * (r() < 0.12 ? 2.0 : 1);
       boulder(b, x, y + s * 0.1, z, s, s * r.range(0.4, 0.8), s * r.range(0.7, 1.3), {
         seed: 700 + i, detail: 1,
         color: (wx, wy, wz, nx, ny) => mixHex(0xa8764a, sandPal.mid, clamp(ny, 0, 1) * 0.55),
         aux: [0.8, 0, 0.1, 0],
       });
     }
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 110; i++) {
       const x = r.range(-140, 140), z = r.range(-140, 140);
-      if (Math.hypot(x - wreck.x, z - wreck.z) < 20) continue;
+      if (Math.hypot(x - wreck.x, z - wreck.z) < 12) continue;
       const y = heightAt(x, z);
-      const size = r.range(0.3, 0.75);
+      const size = r.range(0.3, 0.85);
       for (let k = 0; k < 4; k++) {
         const a = (k / 4) * TAU + r.range(-0.4, 0.4);
         tube(b, [[x, y, z], [x + Math.cos(a) * size * 0.4, y + size * 0.55, z + Math.sin(a) * size * 0.4],
@@ -209,17 +214,17 @@ export async function createCrashDesertScene(renderer, opts = {}) {
 
   // ---- fire: thin plume + embers at the torn port engine, small ground fire ------
   const fireSites = [
-    { x: P(-L * 0.08, 4.2).x, z: P(-L * 0.08, 4.2).z, h: 0.5, w: 1.2, smoke: 0.7 },
-    { x: P(L * 0.30, 1.6).x, z: P(L * 0.30, 1.6).z, h: 0.6, w: 0.9, smoke: 0.45 },
+    { x: P(L * 0.26, 0.3).x, z: P(L * 0.26, 0.3).z, h: 0.25, w: 0.45, smoke: 0.75 },
+    { x: P(-L * 0.02, 1.1).x, z: P(-L * 0.02, 1.1).z, h: 0.2, w: 0.35, smoke: 0.4 },
   ];
   const fires = [], smokes = [];
   for (const s of fireSites) {
     const gy = heightAt(s.x, s.z);
-    fires.push(firePlume(scene, { origin: { x: s.x, y: gy + s.h, z: s.z }, height: 3.6, width: s.w, count: 24, seed: 11 + fires.length }));
+    fires.push(firePlume(scene, { origin: { x: s.x, y: gy + s.h, z: s.z }, height: 1.5, width: s.w, count: 18, seed: 11 + fires.length, sizeScale: 130 }));
     smokes.push(smokeColumn(scene, {
-      origin: { x: s.x, y: gy + 1.0, z: s.z }, count: 300, life: 20, height: 40, spread: 2.2,
-      startSize: 3.0, endSize: 22, opacity: 0.11 + s.smoke * 0.07, glow: 0.4, seed: 3 + smokes.length,
-      sizeScale: 250, wind: new THREE.Vector3(1.3, 0, 0.45), windAmt: 0.6, 
+      origin: { x: s.x, y: gy + 0.5, z: s.z }, count: 210, life: 20, height: 30, spread: 0.8,
+      startSize: 1.0, endSize: 8.5, opacity: 0.10 + s.smoke * 0.06, glow: 0.35, seed: 3 + smokes.length,
+      sizeScale: 210, wind: new THREE.Vector3(1.3, 0, 0.45), windAmt: 0.75,
     }));
   }
   const haze = dustHaze(scene, { count: 480, area: 130, windX: 6.5, windZ: 2.4, ground: heightAt, hex: 0xf2cf9c, hex2: 0xffe8c2, opacity: 0.5, pointSize: 0.5, seed: 7, maxH: 5 });

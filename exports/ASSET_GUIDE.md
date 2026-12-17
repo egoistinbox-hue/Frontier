@@ -2,7 +2,7 @@
 
 All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Military) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
 
-## Exported Files (28 GLBs · 115.83 MB)
+## Exported Files (28 GLBs · 112.95 MB)
 
 | File | Size | Triangles | Flat Materials |
 | :--- | ---: | ---: | ---: |
@@ -22,18 +22,18 @@ All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Mi
 | `old_longship_desert.glb` | 0.86 MB | 21,809 | 21 |
 | `old_junk_desert.glb` | 1.27 MB | 37,887 | 22 |
 | `old_trireme_desert.glb` | 0.77 MB | 20,588 | 19 |
-| `plane_desert_scene.glb` | 10.37 MB | 463,397 | 53 |
-| `plane_jungle_scene.glb` | 7.53 MB | 331,913 | 54 |
-| `plane_arctic_scene.glb` | 8.49 MB | 383,372 | 51 |
-| `plane_city_scene.glb` | 7.85 MB | 295,081 | 52 |
-| `aircraft_ww1_biplane_desert.glb` | 0.76 MB | 35,784 | 20 |
-| `aircraft_ww1_bomber_jungle.glb` | 0.99 MB | 48,438 | 23 |
-| `aircraft_ww2_fighter_desert.glb` | 1.04 MB | 51,277 | 27 |
-| `aircraft_ww2_c47_desert.glb` | 1.87 MB | 81,620 | 28 |
-| `aircraft_airliner_jet_desert.glb` | 2.64 MB | 104,392 | 30 |
-| `aircraft_turboprop_desert.glb` | 2.23 MB | 95,520 | 32 |
-| `aircraft_stealth_jet_city.glb` | 0.92 MB | 45,980 | 24 |
-| `aircraft_military_cargo_arctic.glb` | 2.98 MB | 133,436 | 29 |
+| `plane_desert_scene.glb` | 9.67 MB | 404,594 | 53 |
+| `plane_jungle_scene.glb` | 7.09 MB | 294,146 | 54 |
+| `plane_arctic_scene.glb` | 7.99 MB | 342,520 | 50 |
+| `plane_city_scene.glb` | 7.48 MB | 262,227 | 50 |
+| `aircraft_ww1_biplane_desert.glb` | 0.65 MB | 27,772 | 16 |
+| `aircraft_ww1_bomber_jungle.glb` | 0.81 MB | 34,538 | 19 |
+| `aircraft_ww2_fighter_desert.glb` | 0.79 MB | 35,072 | 17 |
+| `aircraft_ww2_c47_desert.glb` | 1.88 MB | 79,696 | 24 |
+| `aircraft_airliner_jet_desert.glb` | 2.81 MB | 105,774 | 26 |
+| `aircraft_turboprop_desert.glb` | 2.10 MB | 85,782 | 30 |
+| `aircraft_stealth_jet_city.glb` | 0.52 MB | 21,674 | 16 |
+| `aircraft_military_cargo_arctic.glb` | 2.99 MB | 128,552 | 25 |
 
 ## Race Paths, Drive-Through Tunnels & Breakable Deck Gaps
 

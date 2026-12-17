@@ -11,6 +11,7 @@ import {
   buildPlaneJungleScene,
 } from '../scene/buildPlaneScenes';
 import { buildAssetTurntableScene } from '../scene/buildAssetScene';
+import { preloadSolidArcAircraft } from '../scene/solidArcLoader';
 import { MATERIAL_SPECS, MaterialLibrary, type MaterialKey } from '../scene/materials';
 import { exportObjectToGLB, exportObjectToOBJ } from '../scene/exporter';
 import type {
@@ -563,9 +564,20 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
     let cancelled = false;
 
     const timer = window.setTimeout(() => {
-      if (cancelled) return;
+      void (async () => {
+        if (cancelled) return;
 
-      // Clear previous scene cleanly
+        // Preload SolidArc CAD aircraft `.glb` packs before synchronous scene assembly
+        if (sceneId.startsWith('plane-') || sceneId === 'aircraft-asset') {
+          try {
+            await preloadSolidArcAircraft('./cad/');
+          } catch (err) {
+            console.error('SolidArc CAD preload failed:', err);
+          }
+          if (cancelled) return;
+        }
+
+        // Clear previous scene cleanly
       if (builtRef.current) {
         scene.remove(builtRef.current.root);
         scene.remove(builtRef.current.fxGroup);
@@ -669,6 +681,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
         portalCount: built.raceTrack?.portals.length ?? 0,
       });
       onBuildingChange(false);
+      })();
     }, 20);
 
     return () => {

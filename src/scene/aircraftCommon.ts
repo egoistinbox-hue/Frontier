@@ -1048,8 +1048,8 @@ export function addSculptedCockpit(
           const ou = clamp(iu + du, 0.02, maxU);
           const ov = iv > 0.95 ? 1.0 : clamp(iv + dv, 0.02, 1.0);
           innerStrip.push(iNode);
-          midStrip.push(toV3N(muS, mvS, side, 0.018));
-          outerStrip.push(toV3N(ou, ov, side, 0.009));
+          midStrip.push(toV3N(muS, mvS, side, 0.015));
+          outerStrip.push(toV3N(ou, ov, side, 0.004));
         }
         for (let s = 0; s < nSub; s++) {
           const ref1 = innerStrip[s].n.clone().add(midStrip[s].n).normalize();

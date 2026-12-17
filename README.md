@@ -1,6 +1,6 @@
-# Frontier — AAA Procedural Shipwreck & Crashed Aircraft Engine (v7)
+# Frontier — AAA Procedural Shipwreck & Crashed Aircraft Engine (v8)
 
-Interactive **Three.js + React + TypeScript + Vite** 3D viewer and deterministic **Node CLI glTF 2.0 (`.glb`) exporter** featuring **26-vessel shipwreck graveyards** (Desert & Ocean) and **8 multi-era crashed aircraft** across **4 biome crash scenes** — built strictly as **procedural TypeScript geometry** (`MeshBatcher`, no external modeling files) with **100% pure flat solid-color PBR materials** (zero bitmap textures, zero `CanvasTexture`/`DataTexture`, zero AI-generated images).
+Interactive **Three.js + React + TypeScript + Vite** 3D viewer and deterministic **Node CLI glTF 2.0 (`.glb`) exporter** featuring **26-vessel shipwreck graveyards** (Desert & Ocean, procedural TypeScript `MeshBatcher`) and **8 multi-era crashed aircraft** across **4 biome crash scenes** — engineered with **SolidArc CAD** (`cad/`, parametric Python `StudioKit` → validated `.solidarc` + watertight `public/cad/*.glb`) paired with **SDF-damaged hollow TypeScript fuselages** on the 4 drive-through transport aircraft, using **100% pure flat solid-color PBR materials** (zero bitmap textures, zero `CanvasTexture`/`DataTexture`, zero AI-generated images).
 
 ## Highlights
 
@@ -10,8 +10,9 @@ Interactive **Three.js + React + TypeScript + Vite** 3D viewer and deterministic
 - **12 Hero Ship Classes (26 vessels across Desert & Ocean)**:
   - **Old Fleet (6)**: Spanish Galleon, Caravel, Brigantine, Viking Longship, Chinese Junk, Roman Trireme — complete with exact catenary-solved rope sag, knots, and belaying-pin/ratline tying (`src/scene/rigging.ts`).
   - **Modern Fleet (6)**: Bulk Freighter, Oil Tanker, Naval Corvette, Attack Submarine, Polar Icebreaker, Ocean Liner (plus auxiliary trawler/tug).
-- **8 Crashed Aircraft Classes (4 Eras × 2) × 5 Biome Skins (v7 Geometry, Alignment & Control Surfaces)**:
-  - High-resolution monotone cubic Hermite compound fuselages (`72×34`–`108×42`, clustered `u` sampling, pinch-free centerline seam normals), deeply recessed multi-pane cockpit windshields with smooth center-spine pillars, two-row smooth apron skirts, optically flat glass, surface-conforming eyebrow windows, wipers & flight-deck interiors, flush beveled rounded-rect/oval windows & doors, smooth cosine-spaced `20×28` Karman fairings & lofted `addScoopFairing` intakes, `22`-seg NACA airfoil wings (smooth-shaded LE slats/de-icer boots, `16`-seg flap-track canoes, sharklets, scalloped WW1 linen ribs), wing-locked engine nacelles/pylons, articulated `evalAt`-locked control surfaces (segmented Fowler flaps, WW2 split flaps, stealth flaperons, 5-panel upper-wing spoilers with bays & hydraulic actuators, tapered ailerons, elevators, and separately lofted deflected vertical-fin rudders with hinge coves, actuators & trim-tab seams), swept airfoil VHF shark-fin antennas, lofted twisted-NACA paddle/cuffed/hydromatic/8-blade scimitar propellers, finned radial stars, and 24-blade CFM56 turbofans (~36k–133k tris each).
+- **8 Crashed Aircraft Classes (4 Eras × 2) × 5 Biome Skins (v8 SolidArc CAD + Hollow SDF Hybrid)**:
+  - Authored in parametric **SolidArc CAD** (`cad/planes/*.py`, `cad/aero_cad.py`, `cad/build_planes.py` — see `cad/README.md`) exporting validated intact `.solidarc` assemblies (`cad/solidarc/*.solidarc`) and compact watertight multi-node `.glb` packs (`public/cad/*.glb`, loaded via `src/scene/solidArcLoader.ts` with live biome palette remapping): exact revolved hollow turbofan cowls (with 24 curved fan blades, intake lips, spinners & pylons), cleaved airfoil wings with true 3D recessed spoiler bays, hydraulic actuators, downward-drooped segmented Fowler flaps, ailerons, flap-track canoes & blended sharklets, cleaved deflected rudders & elevators, smooth semi-axis-matched dorsal wing-box fairings, Karman belly fairings & cheek gear sponsons, lofted twisted-NACA paddle/hydromatic/8-blade scimitar propellers, finned radial engines, detailed landing gear with beveled doors, and flush roundels.
+  - **Hybrid architecture**: `737-800`, `ATR-72`, `A400M`, and `C-47` pair their SolidArc CAD exterior sub-assemblies (wings, engines, tail, gear, fairings, antennas, detached crash parts) with station-matched procedural TypeScript hollow SDF-damaged fuselages so cabin interiors, seats, exposed radomes, rounded doors/windows, multi-pane recessed cockpits, split fuselages, drive-through `userData.tunnelPortal` breaches, and `Breakable_DeckGap_*` hatches remain unobstructed and deterministic. `Sopwith Camel`, `Gotha G.IV`, `P-51D Mustang`, and `F-22A Raptor` run 100% SolidArc CAD geometry (preserving Gotha's breakable wing-gap hatch).
   - **WW1**: `biplane` (5.7 m Sopwith Camel — spun-aluminum cowl, mahogany cheeks, twin corrugated Vickers guns, 9-cyl rotary, 8-bolt hub prop), `ww1-bomber` (12.2 m Gotha G.IV/HP O/400 — Scarff rings, Lewis guns, streamlined nacelles with copper radiators, box-kite twin tail).
   - **WW2**: `ww2-fighter` (9.8 m P-51D Mustang — blown teardrop bubble canopy, Merlin exhaust stacks, ventral Meredith radiator scoop, D-Day invasion stripes, 6 .50-cal muzzles, drop tank), `ww2-transport` (19.7 m C-47/DC-3 — plump rounded nose, stepped 6-pane brow, astrodome, chin ADF, 14-cyl finned Twin Wasp radials, 3-blade paddle props).
   - **Commercial**: `airliner-jet` (36.4 m Boeing 737/A320 — 6-pane V-chevron windshield, 16-rib exposed geodesic radome + dish, 3+3 cabin seats, split-fuselage, hamster-pouch CFM56 turbofans, detached engine/wing/gear), `turboprop` (25.8 m ATR-72 regional T-tail — egg nose, 16 oval windows, 4-blade props, cheek gear sponsons).
@@ -30,9 +31,10 @@ Interactive **Three.js + React + TypeScript + Vite** 3D viewer and deterministic
 
 ```bash
 npm install
-npm run dev          # Live viewer on http://0.0.0.0:5173
-npm run typecheck    # Strict TypeScript check
-npm run build        # Production bundle -> dist/
+python3 cad/build_planes.py   # Rebuild validated cad/solidarc/*.solidarc + public/cad/*.glb
+npm run dev                   # Live viewer on http://0.0.0.0:5173
+npm run typecheck             # Strict TypeScript check
+npm run build                 # Production bundle -> dist/
 npm run export       # Export all 28 .glb files + race_paths.json + ASSET_GUIDE.md
 npx tsx scripts/export-glb.ts --damage-seed 1337 --severity 0.75
 ```

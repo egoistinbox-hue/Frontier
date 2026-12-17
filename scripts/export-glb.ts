@@ -23,6 +23,7 @@ import { buildIcebreaker, buildOceanLiner } from '../src/scene/moreModernFleet';
 import { buildChineseJunk, buildRomanTrireme } from '../src/scene/moreOldFleet';
 import { buildBrigantine, buildCaravel, buildVikingLongship } from '../src/scene/oldFleet';
 import { buildOldGalleon } from '../src/scene/oldShip';
+import { registerSolidArcGlb, SOLIDARC_AIRCRAFT_KEYS } from '../src/scene/solidArcLoader';
 import { DEFAULT_DAMAGE, type BuiltScene, type DamageConfig } from '../src/scene/types';
 
 // Minimal FileReader polyfill for Three.js GLTFExporter binary mode in Node.js
@@ -158,7 +159,14 @@ async function main(): Promise<void> {
     seed: Math.round(readNumFlag('--damage-seed', DEFAULT_DAMAGE.seed)),
     severity: Math.min(1, Math.max(0.25, readNumFlag('--severity', DEFAULT_DAMAGE.severity))),
   };
-  console.log(`Building Frontier v7 scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
+  console.log(`Building Frontier v8 (SolidArc CAD) scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
+
+  // Load all 8 pre-built SolidArc CAD aircraft `.glb` packs from public/cad/
+  const cadDir = path.join(process.cwd(), 'public', 'cad');
+  for (const key of SOLIDARC_AIRCRAFT_KEYS) {
+    const buf = fs.readFileSync(path.join(cadDir, `${key}.glb`));
+    registerSolidArcGlb(key, new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+  }
 
   const mats = new MaterialLibrary();
   const planeDesert = buildPlaneDesertScene(mats, damage);
@@ -290,7 +298,7 @@ async function main(): Promise<void> {
 
     // Export machine-readable race splines, drive-through tunnel portals & breakable deck-gap AABBs!
     const racePayload = {
-      generator: 'Frontier Shipwreck & Aircraft Crash Engine v7',
+      generator: 'Frontier Shipwreck & Aircraft Crash Engine v8 (SolidArc CAD)',
       units: 'meters',
       upAxis: 'Y',
       damage,

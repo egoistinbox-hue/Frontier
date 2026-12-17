@@ -2,9 +2,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import { buildAirlinerJet, buildTurboprop } from '../src/scene/aircraftCommercial';
+import { buildFighterJet, buildMilitaryCargo } from '../src/scene/aircraftMilitary';
+import { buildBiplane, buildWW1Bomber } from '../src/scene/aircraftWW1';
+import { buildWW2Fighter, buildWW2Transport } from '../src/scene/aircraftWW2';
 import { buildAssetTurntableScene } from '../src/scene/buildAssetScene';
 import { buildDesertScene } from '../src/scene/buildDesertScene';
 import { buildOceanScene } from '../src/scene/buildOceanScene';
+import {
+  buildPlaneArcticScene,
+  buildPlaneCityScene,
+  buildPlaneDesertScene,
+  buildPlaneJungleScene,
+} from '../src/scene/buildPlaneScenes';
 import { computeSceneStats } from '../src/scene/geom';
 import { MaterialLibrary, MATERIAL_SPECS } from '../src/scene/materials';
 import { buildNavalCorvette, buildOilTanker, buildSubmarine } from '../src/scene/modernFleet';
@@ -142,18 +152,48 @@ function dumpSceneForPreview(scene: BuiltScene, dumpPath: string): void {
 
 async function main(): Promise<void> {
   const dumpOnly = process.argv.includes('--dump-preview');
+  const dumpPlanes = process.argv.includes('--dump-planes');
   const skipGlb = process.argv.includes('--no-glb');
   const damage: DamageConfig = {
     seed: Math.round(readNumFlag('--damage-seed', DEFAULT_DAMAGE.seed)),
     severity: Math.min(1, Math.max(0.25, readNumFlag('--severity', DEFAULT_DAMAGE.severity))),
   };
-  console.log(`Building Frontier v3 scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
+  console.log(`Building Frontier v4 scenes (damage seed=${damage.seed}, severity=${damage.severity})...`);
 
   const mats = new MaterialLibrary();
-  const desert = buildDesertScene(mats, damage);
-  const ocean = buildOceanScene(mats, damage);
+  const planeDesert = buildPlaneDesertScene(mats, damage);
+  const planeJungle = buildPlaneJungleScene(mats, damage);
+  const planeArctic = buildPlaneArcticScene(mats, damage);
+  const planeCity = buildPlaneCityScene(mats, damage);
+  const desert = dumpPlanes && skipGlb ? null : buildDesertScene(mats, damage);
+  const ocean = dumpPlanes && skipGlb ? null : buildOceanScene(mats, damage);
 
-  if (dumpOnly) {
+  if (dumpPlanes) {
+    fs.mkdirSync('/tmp/frontier_preview', { recursive: true });
+    const list: Array<[string, BuiltScene]> = [
+      ['plane_desert', planeDesert],
+      ['plane_jungle', planeJungle],
+      ['plane_arctic', planeArctic],
+      ['plane_city', planeCity],
+      ['air_biplane', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'biplane', aircraftVariant: 'desert', damage })],
+      ['air_ww1_bomber', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'ww1-bomber', aircraftVariant: 'jungle', damage })],
+      ['air_ww2_fighter', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'ww2-fighter', aircraftVariant: 'desert', damage })],
+      ['air_ww2_c47', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'ww2-transport', aircraftVariant: 'desert', damage })],
+      ['air_airliner', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'airliner-jet', aircraftVariant: 'desert', damage })],
+      ['air_turboprop', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'turboprop', aircraftVariant: 'desert', damage })],
+      ['air_stealth', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'fighter-jet', aircraftVariant: 'city', damage })],
+      ['air_cargo', buildAssetTurntableScene(mats, 'aircraft', 'desert', { aircraftClass: 'military-cargo', aircraftVariant: 'arctic', damage })],
+    ];
+    const camMap: Record<string, { cameras: BuiltScene['cameras']; mood: BuiltScene['moods'][0] }> = {};
+    for (const [key, sc] of list) {
+      dumpSceneForPreview(sc, `/tmp/frontier_preview/${key}.bin`);
+      camMap[key] = { cameras: sc.cameras, mood: sc.moods[0] };
+      console.log(`  preview ${key}: ${sc.stats.triangles} tris, ${sc.raceTrack?.portals.length ?? 0} portals, ${sc.raceTrack?.breakables.length ?? 0} breakables`);
+    }
+    fs.writeFileSync('/tmp/frontier_preview/planes_cameras.json', JSON.stringify(camMap, null, 2));
+  }
+
+  if (dumpOnly && desert && ocean) {
     fs.mkdirSync('/tmp/frontier_preview', { recursive: true });
     dumpSceneForPreview(desert, '/tmp/frontier_preview/desert.bin');
     dumpSceneForPreview(ocean, '/tmp/frontier_preview/ocean.bin');
@@ -182,7 +222,7 @@ async function main(): Promise<void> {
     console.log('Ocean stats:', ocean.stats, 'portals:', ocean.raceTrack?.portals.length, 'breakables:', ocean.raceTrack?.breakables.length);
   }
 
-  if (!skipGlb) {
+  if (!skipGlb && desert && ocean) {
     // Verify strictly zero texture maps on every single material!
     let texCount = 0;
     for (const key of Object.keys(MATERIAL_SPECS) as Array<keyof typeof MATERIAL_SPECS>) {
@@ -222,6 +262,18 @@ async function main(): Promise<void> {
       ['old_longship_desert.glb', buildVikingLongship(mats, 'desert', undefined, damage).group],
       ['old_junk_desert.glb', buildChineseJunk(mats, 'desert', undefined, damage).group],
       ['old_trireme_desert.glb', buildRomanTrireme(mats, 'desert', undefined, damage).group],
+      ['plane_desert_scene.glb', planeDesert.root],
+      ['plane_jungle_scene.glb', planeJungle.root],
+      ['plane_arctic_scene.glb', planeArctic.root],
+      ['plane_city_scene.glb', planeCity.root],
+      ['aircraft_ww1_biplane_desert.glb', buildBiplane(mats, 'desert', damage)],
+      ['aircraft_ww1_bomber_jungle.glb', buildWW1Bomber(mats, 'jungle', damage)],
+      ['aircraft_ww2_fighter_desert.glb', buildWW2Fighter(mats, 'desert', damage)],
+      ['aircraft_ww2_c47_desert.glb', buildWW2Transport(mats, 'desert', damage)],
+      ['aircraft_airliner_jet_desert.glb', buildAirlinerJet(mats, 'desert', damage, { split: false, exposedRadome: true, detachPortEngine: true }).group],
+      ['aircraft_turboprop_desert.glb', buildTurboprop(mats, 'desert', damage)],
+      ['aircraft_stealth_jet_city.glb', buildFighterJet(mats, 'city', damage)],
+      ['aircraft_military_cargo_arctic.glb', buildMilitaryCargo(mats, 'arctic', damage)],
     ];
 
     let totalBytes = 0;
@@ -238,11 +290,18 @@ async function main(): Promise<void> {
 
     // Export machine-readable race splines, drive-through tunnel portals & breakable deck-gap AABBs!
     const racePayload = {
-      generator: 'Frontier Shipwreck Engine v3',
+      generator: 'Frontier Shipwreck & Aircraft Crash Engine v4',
       units: 'meters',
       upAxis: 'Y',
       damage,
-      tracks: [desert.raceTrack, ocean.raceTrack].filter(Boolean),
+      tracks: [
+        desert.raceTrack,
+        ocean.raceTrack,
+        planeDesert.raceTrack,
+        planeJungle.raceTrack,
+        planeArctic.raceTrack,
+        planeCity.raceTrack,
+      ].filter(Boolean),
     };
     fs.writeFileSync(path.join(outDir, 'race_paths.json'), JSON.stringify(racePayload, null, 2));
     console.log('Wrote exports/race_paths.json');
@@ -251,9 +310,9 @@ async function main(): Promise<void> {
       .map((s) => `| \`${s.name}\` | \`${s.color}\` | ${s.roughness.toFixed(2)} | ${s.metalness.toFixed(2)} | ${s.category} |`)
       .join('\n');
 
-    const guide = `# Frontier Shipwreck Assets — AAA Import Guide
+    const guide = `# Frontier Shipwreck & Crashed Aircraft Assets — AAA Import Guide
 
-All scenes and hero vessels are exported in **binary glTF 2.0 (\`.glb\`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with \`--damage-seed ${damage.seed} --severity ${damage.severity}\`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
+All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Military) are exported in **binary glTF 2.0 (\`.glb\`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with \`--damage-seed ${damage.seed} --severity ${damage.severity}\`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
 
 ## Exported Files (${jobs.length} GLBs · ${(totalBytes / (1024 * 1024)).toFixed(2)} MB)
 

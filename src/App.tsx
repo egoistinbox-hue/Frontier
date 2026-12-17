@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DESERT_MOODS, OCEAN_MOODS, STUDIO_MOODS } from './scene/materials';
+import {
+  DESERT_MOODS,
+  OCEAN_MOODS,
+  PLANE_ARCTIC_MOODS,
+  PLANE_CITY_MOODS,
+  PLANE_DESERT_MOODS,
+  PLANE_JUNGLE_MOODS,
+  STUDIO_MOODS,
+} from './scene/materials';
 import {
   DEFAULT_DAMAGE,
+  type AircraftClass,
+  type AircraftVariant,
   type CameraPreset,
   type DamageConfig,
   type EnvironmentVariant,
@@ -17,6 +27,10 @@ import { Viewport, type ViewerSettings, type ViewportHandle } from './components
 function moodsForScene(id: SceneId): LightingMood[] {
   if (id === 'desert') return DESERT_MOODS;
   if (id === 'ocean') return OCEAN_MOODS;
+  if (id === 'plane-desert') return PLANE_DESERT_MOODS;
+  if (id === 'plane-jungle') return PLANE_JUNGLE_MOODS;
+  if (id === 'plane-arctic') return PLANE_ARCTIC_MOODS;
+  if (id === 'plane-city') return PLANE_CITY_MOODS;
   return STUDIO_MOODS;
 }
 
@@ -46,6 +60,8 @@ export default function App() {
   const [variant, setVariant] = useState<EnvironmentVariant>('desert');
   const [oldClass, setOldClass] = useState<OldShipClass>('galleon');
   const [modernClass, setModernClass] = useState<ModernShipClass>('freighter');
+  const [aircraftClass, setAircraftClass] = useState<AircraftClass>('airliner-jet');
+  const [aircraftVariant, setAircraftVariant] = useState<AircraftVariant>('desert');
   const [damage, setDamage] = useState<DamageConfig>(DEFAULT_DAMAGE);
   const [gapsBroken, setGapsBroken] = useState<boolean>(false);
   const [settings, setSettings] = useState<ViewerSettings>(() => makeMoodSettings(DESERT_MOODS[0]));
@@ -89,7 +105,7 @@ export default function App() {
       makeMoodSettings(defaultMood, {
         ...prev,
         driveTest: false,
-        autoOrbit: nextId === 'modern-asset' || nextId === 'old-asset',
+        autoOrbit: nextId === 'modern-asset' || nextId === 'old-asset' || nextId === 'aircraft-asset',
       })
     );
   }, []);
@@ -179,30 +195,14 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.code === 'KeyH') {
-        setHudHidden((v) => !v);
-        return;
-      }
-      if (e.code === 'KeyP') {
-        setSettings((prev) => ({ ...prev, showRacePath: !prev.showRacePath }));
-        return;
-      }
-      if (e.code === 'KeyF') {
-        setSettings((prev) => ({ ...prev, driveTest: !prev.driveTest, showRacePath: !prev.driveTest ? true : prev.showRacePath }));
-        return;
-      }
-      if (e.code === 'KeyB') {
-        handleToggleBreakGaps();
-        return;
-      }
-      if (e.code === 'KeyR' && meta.cameras[0]) {
-        handleSelectCamera(meta.cameras[0]);
-        return;
-      }
+      if (e.code === 'KeyH') { setHudHidden((v) => !v); return; }
+      if (e.code === 'KeyP') { setSettings((prev) => ({ ...prev, showRacePath: !prev.showRacePath })); return; }
+      if (e.code === 'KeyF') { setSettings((prev) => ({ ...prev, driveTest: !prev.driveTest, showRacePath: !prev.driveTest ? true : prev.showRacePath })); return; }
+      if (e.code === 'KeyB') { handleToggleBreakGaps(); return; }
+      if (e.code === 'KeyR' && meta.cameras[0]) { handleSelectCamera(meta.cameras[0]); return; }
       const match = /^Digit([1-9])$/.exec(e.code);
       if (match) {
-        const idx = Number(match[1]) - 1;
-        const preset = meta.cameras[idx];
+        const preset = meta.cameras[Number(match[1]) - 1];
         if (preset) handleSelectCamera(preset);
       }
     };
@@ -210,7 +210,11 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [meta.cameras, handleSelectCamera, handleToggleBreakGaps]);
 
-  const isOceanTheme = sceneId === 'ocean' || ((sceneId === 'modern-asset' || sceneId === 'old-asset') && variant === 'ocean');
+  const isOceanTheme =
+    sceneId === 'ocean' ||
+    sceneId === 'plane-arctic' ||
+    ((sceneId === 'modern-asset' || sceneId === 'old-asset') && variant === 'ocean') ||
+    (sceneId === 'aircraft-asset' && (aircraftVariant === 'ocean' || aircraftVariant === 'arctic'));
 
   return (
     <div className={`app-shell ${isOceanTheme ? 'theme-ocean' : ''}`}>
@@ -220,6 +224,8 @@ export default function App() {
         variant={variant}
         oldClass={oldClass}
         modernClass={modernClass}
+        aircraftClass={aircraftClass}
+        aircraftVariant={aircraftVariant}
         damage={damage}
         settings={settings}
         onSceneReady={handleSceneReady}
@@ -229,7 +235,7 @@ export default function App() {
       {building && (
         <div className="loading-pill" role="status" aria-live="polite">
           <span className="spinner" />
-          Constructing procedural shipwreck…
+          Constructing procedural wreck scene…
         </div>
       )}
 
@@ -238,6 +244,8 @@ export default function App() {
         variant={variant}
         oldClass={oldClass}
         modernClass={modernClass}
+        aircraftClass={aircraftClass}
+        aircraftVariant={aircraftVariant}
         damage={damage}
         gapsBroken={gapsBroken}
         breakableCount={meta.breakableCount}
@@ -256,6 +264,8 @@ export default function App() {
         onSelectVariant={setVariant}
         onSelectOldClass={setOldClass}
         onSelectModernClass={setModernClass}
+        onSelectAircraftClass={setAircraftClass}
+        onSelectAircraftVariant={setAircraftVariant}
         onChangeDamage={setDamage}
         onRerollDamage={handleRerollDamage}
         onToggleBreakGaps={handleToggleBreakGaps}

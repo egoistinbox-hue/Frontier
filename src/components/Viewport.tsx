@@ -4,10 +4,18 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildDesertScene } from '../scene/buildDesertScene';
 import { buildOceanScene } from '../scene/buildOceanScene';
+import {
+  buildPlaneArcticScene,
+  buildPlaneCityScene,
+  buildPlaneDesertScene,
+  buildPlaneJungleScene,
+} from '../scene/buildPlaneScenes';
 import { buildAssetTurntableScene } from '../scene/buildAssetScene';
 import { MATERIAL_SPECS, MaterialLibrary, type MaterialKey } from '../scene/materials';
 import { exportObjectToGLB, exportObjectToOBJ } from '../scene/exporter';
 import type {
+  AircraftClass,
+  AircraftVariant,
   BuiltScene,
   CameraPreset,
   DamageConfig,
@@ -49,6 +57,8 @@ interface ViewportProps {
   variant: EnvironmentVariant;
   oldClass: OldShipClass;
   modernClass: ModernShipClass;
+  aircraftClass: AircraftClass;
+  aircraftVariant: AircraftVariant;
   damage: DamageConfig;
   settings: ViewerSettings;
   onSceneReady: (info: {
@@ -172,7 +182,7 @@ function stripWireOverlays(root: THREE.Object3D): Array<{ parent: THREE.Object3D
 }
 
 export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(
-  { sceneId, variant, oldClass, modernClass, damage, settings, onSceneReady, onBuildingChange },
+  { sceneId, variant, oldClass, modernClass, aircraftClass, aircraftVariant, damage, settings, onSceneReady, onBuildingChange },
   ref
 ) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -578,6 +588,20 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
         built = buildDesertScene(mats, damage);
       } else if (sceneId === 'ocean') {
         built = buildOceanScene(mats, damage);
+      } else if (sceneId === 'plane-desert') {
+        built = buildPlaneDesertScene(mats, damage);
+      } else if (sceneId === 'plane-jungle') {
+        built = buildPlaneJungleScene(mats, damage);
+      } else if (sceneId === 'plane-arctic') {
+        built = buildPlaneArcticScene(mats, damage);
+      } else if (sceneId === 'plane-city') {
+        built = buildPlaneCityScene(mats, damage);
+      } else if (sceneId === 'aircraft-asset') {
+        built = buildAssetTurntableScene(mats, 'aircraft', aircraftVariant === 'ocean' ? 'ocean' : 'desert', {
+          aircraftClass,
+          aircraftVariant,
+          damage,
+        });
       } else if (sceneId === 'modern-asset') {
         built = buildAssetTurntableScene(mats, 'modern', variant, { modernClass, damage });
       } else {
@@ -598,9 +622,10 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
         }
       });
 
-      // Tighten shadow frustum on isolated turntable assets; widen for 13-ship graveyards
-      const isTurntable = sceneId === 'modern-asset' || sceneId === 'old-asset';
-      const frustum = isTurntable ? 38 : 118;
+      // Tighten shadow frustum on isolated turntable assets & plane scenes; widen for 13-ship graveyards
+      const isTurntable = sceneId === 'modern-asset' || sceneId === 'old-asset' || sceneId === 'aircraft-asset';
+      const isPlaneScene = sceneId.startsWith('plane-');
+      const frustum = sceneId === 'aircraft-asset' ? 32 : isTurntable ? 38 : isPlaneScene ? 82 : 118;
       lights.sun.shadow.camera.left = -frustum;
       lights.sun.shadow.camera.right = frustum;
       lights.sun.shadow.camera.top = frustum;
@@ -651,7 +676,7 @@ export const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewp
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sceneId, variant, oldClass, modernClass, damage.seed, damage.severity]);
+  }, [sceneId, variant, oldClass, modernClass, aircraftClass, aircraftVariant, damage.seed, damage.severity]);
 
   // 3. Apply shading mode & wireframe overlay without rebuilding geometry
   useEffect(() => {

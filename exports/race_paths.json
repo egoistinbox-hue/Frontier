@@ -1,5 +1,5 @@
 {
-  "generator": "Frontier Shipwreck Engine v3",
+  "generator": "Frontier Shipwreck & Aircraft Crash Engine v4",
   "units": "meters",
   "upAxis": "Y",
   "damage": {
@@ -1536,6 +1536,692 @@
             2.84
           ],
           "nodeName": "Breakable_DeckGap_trireme_catwalk_ocean"
+        }
+      ]
+    },
+    {
+      "scene": "plane_desert_scene",
+      "closed": true,
+      "waypoints": [
+        [
+          9.7,
+          2.98,
+          5.14
+        ],
+        [
+          3.54,
+          2.98,
+          3.06
+        ],
+        [
+          -0.36,
+          2.12,
+          1.75
+        ],
+        [
+          -4.25,
+          1.26,
+          0.44
+        ],
+        [
+          -10.41,
+          1.26,
+          -1.64
+        ],
+        [
+          30.1,
+          1.71,
+          8.94
+        ],
+        [
+          33.44,
+          0.66,
+          14.52
+        ],
+        [
+          35.03,
+          0.01,
+          17.16
+        ],
+        [
+          36.62,
+          0.73,
+          19.81
+        ],
+        [
+          39.96,
+          0.73,
+          25.38
+        ],
+        [
+          -22.71,
+          -0.67,
+          12.91
+        ],
+        [
+          -27.58,
+          -0.44,
+          17.22
+        ],
+        [
+          -30.11,
+          -0.31,
+          19.46
+        ],
+        [
+          -32.64,
+          0.06,
+          21.7
+        ],
+        [
+          -37.51,
+          0.06,
+          26.01
+        ]
+      ],
+      "portals": [
+        {
+          "id": "airliner_tunnel_42",
+          "ship": "Aircraft_Airliner_Jet_desert",
+          "kind": "tunnel",
+          "entry": [
+            3.5394246867170387,
+            2.9839828918134015,
+            3.063088546382647
+          ],
+          "center": [
+            -0.35617288569484273,
+            2.1243397891326183,
+            1.749569117583814
+          ],
+          "exit": [
+            -4.251770458106725,
+            1.2646966864518348,
+            0.43604968878498074
+          ],
+          "width": 4.191544933333334,
+          "height": 2.75
+        },
+        {
+          "id": "c47_tunnel_42",
+          "ship": "Aircraft_WW2_C47_desert",
+          "kind": "tunnel",
+          "entry": [
+            33.44229337600018,
+            -0.9815275331896924,
+            14.518027591126058
+          ],
+          "center": [
+            35.029428318545,
+            -0.12814973875508107,
+            17.162408239618095
+          ],
+          "exit": [
+            36.616563261089816,
+            0.7252280556795302,
+            19.806788888110134
+          ],
+          "width": 2.9208050666666665,
+          "height": 2.3
+        },
+        {
+          "id": "turboprop_tunnel_42",
+          "ship": "Aircraft_Turboprop_desert",
+          "kind": "tunnel",
+          "entry": [
+            -27.58151542921577,
+            -0.6696992451735879,
+            17.21574885000375
+          ],
+          "center": [
+            -30.112645629950478,
+            -0.30679799889263104,
+            19.456659957650906
+          ],
+          "exit": [
+            -32.643775830685186,
+            0.05610324738832584,
+            21.697571065298064
+          ],
+          "width": 3.1831395000000002,
+          "height": 2.35
+        }
+      ],
+      "breakables": [
+        {
+          "id": "airliner_floor_42",
+          "ship": "Aircraft_Airliner_Jet_desert",
+          "style": "steel-grate",
+          "center": [
+            0.6,
+            1.66,
+            -0.72
+          ],
+          "size": [
+            2.84,
+            0.79,
+            3.18
+          ],
+          "nodeName": "Breakable_DeckGap_airliner_floor_42"
+        },
+        {
+          "id": "turboprop_floor_42",
+          "ship": "Aircraft_Turboprop_desert",
+          "style": "steel-grate",
+          "center": [
+            -25.24,
+            -0.83,
+            25.05
+          ],
+          "size": [
+            2.46,
+            0.45,
+            2.53
+          ],
+          "nodeName": "Breakable_DeckGap_turboprop_floor_42"
+        },
+        {
+          "id": "c47_floor_42",
+          "ship": "Aircraft_WW2_C47_desert",
+          "style": "steel-grate",
+          "center": [
+            31.48,
+            0.1,
+            19.23
+          ],
+          "size": [
+            2.29,
+            0.72,
+            2.2
+          ],
+          "nodeName": "Breakable_DeckGap_c47_floor_42"
+        }
+      ]
+    },
+    {
+      "scene": "plane_jungle_scene",
+      "closed": true,
+      "waypoints": [
+        [
+          -8.28,
+          3.63,
+          6.72
+        ],
+        [
+          -4.24,
+          3.63,
+          1.63
+        ],
+        [
+          -1.66,
+          2.91,
+          -1.62
+        ],
+        [
+          0.91,
+          2.19,
+          -4.86
+        ],
+        [
+          4.95,
+          2.19,
+          -9.95
+        ],
+        [
+          24.99,
+          3.57,
+          2.19
+        ],
+        [
+          26.47,
+          2.56,
+          8.51
+        ],
+        [
+          27.17,
+          2.36,
+          11.46
+        ],
+        [
+          27.86,
+          3.41,
+          14.4
+        ],
+        [
+          29.35,
+          3.41,
+          20.72
+        ]
+      ],
+      "portals": [
+        {
+          "id": "airliner_tunnel_42",
+          "ship": "Aircraft_Airliner_Jet_jungle",
+          "kind": "tunnel",
+          "entry": [
+            -4.2366444872354485,
+            3.6252822456059626,
+            1.6257864202486942
+          ],
+          "center": [
+            -1.66482668417195,
+            2.910068367922118,
+            -1.616777734400228
+          ],
+          "exit": [
+            0.9069911188915478,
+            2.1948544902382734,
+            -4.859341889049151
+          ],
+          "width": 4.191544933333334,
+          "height": 2.75
+        },
+        {
+          "id": "c47_tunnel_42",
+          "ship": "Aircraft_WW2_C47_jungle",
+          "kind": "tunnel",
+          "entry": [
+            26.47444584665559,
+            1.3025603823693728,
+            8.514303291750178
+          ],
+          "center": [
+            27.166315852223462,
+            2.3559887615710373,
+            11.455664293954442
+          ],
+          "exit": [
+            27.85818585779133,
+            3.4094171407727023,
+            14.397025296158706
+          ],
+          "width": 2.9208050666666665,
+          "height": 2.3
+        }
+      ],
+      "breakables": [
+        {
+          "id": "airliner_floor_42",
+          "ship": "Aircraft_Airliner_Jet_jungle",
+          "style": "steel-grate",
+          "center": [
+            -3.77,
+            2.89,
+            -3.3
+          ],
+          "size": [
+            3.37,
+            0.64,
+            3.31
+          ],
+          "nodeName": "Breakable_DeckGap_airliner_floor_42"
+        },
+        {
+          "id": "c47_floor_42",
+          "ship": "Aircraft_WW2_C47_jungle",
+          "style": "steel-grate",
+          "center": [
+            23.17,
+            2.28,
+            12.42
+          ],
+          "size": [
+            2.05,
+            0.74,
+            1.87
+          ],
+          "nodeName": "Breakable_DeckGap_c47_floor_42"
+        },
+        {
+          "id": "ww1_bomber_bay_42",
+          "ship": "Aircraft_WW1_Bomber_jungle",
+          "style": "wood-planks",
+          "center": [
+            -27.19,
+            3.43,
+            18.23
+          ],
+          "size": [
+            2.09,
+            0.42,
+            1.65
+          ],
+          "nodeName": "Breakable_DeckGap_ww1_bomber_bay_42"
+        }
+      ]
+    },
+    {
+      "scene": "plane_arctic_scene",
+      "closed": true,
+      "waypoints": [
+        [
+          11.9,
+          1.02,
+          0.94
+        ],
+        [
+          6.26,
+          1.02,
+          -2.29
+        ],
+        [
+          1.75,
+          1.38,
+          -4.86
+        ],
+        [
+          -2.75,
+          1.75,
+          -7.43
+        ],
+        [
+          -8.4,
+          1.75,
+          -10.65
+        ],
+        [
+          34.53,
+          1.49,
+          -15.63
+        ],
+        [
+          36.31,
+          1.49,
+          -21.89
+        ],
+        [
+          37.24,
+          1.22,
+          -25.14
+        ],
+        [
+          38.17,
+          1.57,
+          -28.4
+        ],
+        [
+          39.95,
+          1.85,
+          -34.66
+        ],
+        [
+          -26.9,
+          0.93,
+          9.15
+        ],
+        [
+          -32.14,
+          0.94,
+          13
+        ],
+        [
+          -34.67,
+          0.88,
+          14.86
+        ],
+        [
+          -37.21,
+          1.47,
+          16.73
+        ],
+        [
+          -42.45,
+          1.47,
+          20.58
+        ]
+      ],
+      "portals": [
+        {
+          "id": "cargo_tunnel_42",
+          "ship": "Aircraft_Military_Cargo_arctic",
+          "kind": "tunnel",
+          "entry": [
+            6.2584603470733375,
+            1.0215338641992187,
+            -2.2863998841221793
+          ],
+          "center": [
+            1.7539209637274862,
+            1.3848634449120585,
+            -4.858775548690868
+          ],
+          "exit": [
+            -2.750618419618365,
+            1.7481930256248983,
+            -7.431151213259558
+          ],
+          "width": 5.276686333333333,
+          "height": 3.45
+        },
+        {
+          "id": "turboprop_tunnel_42",
+          "ship": "Aircraft_Turboprop_arctic",
+          "kind": "tunnel",
+          "entry": [
+            36.314741031648936,
+            1.4874666432639705,
+            -21.885762722350805
+          ],
+          "center": [
+            37.242580192388736,
+            1.2079388101171817,
+            -25.144747024598047
+          ],
+          "exit": [
+            38.17041935312853,
+            0.928410976970393,
+            -28.40373132684529
+          ],
+          "width": 3.1831395000000002,
+          "height": 2.35
+        },
+        {
+          "id": "c47_tunnel_42",
+          "ship": "Aircraft_WW2_C47_arctic",
+          "kind": "tunnel",
+          "entry": [
+            -32.139499586355385,
+            0.2979099723401598,
+            13.001401973699364
+          ],
+          "center": [
+            -34.67424101184871,
+            0.8831398791979854,
+            14.864891137072004
+          ],
+          "exit": [
+            -37.20898243734203,
+            1.468369786055811,
+            16.72838030044464
+          ],
+          "width": 2.9208050666666665,
+          "height": 2.3
+        }
+      ],
+      "breakables": [
+        {
+          "id": "cargo_floor_42",
+          "ship": "Aircraft_Military_Cargo_arctic",
+          "style": "steel-grate",
+          "center": [
+            -2.57,
+            0.85,
+            2.65
+          ],
+          "size": [
+            3.59,
+            0.41,
+            3.78
+          ],
+          "nodeName": "Breakable_DeckGap_cargo_floor_42"
+        },
+        {
+          "id": "c47_floor_42",
+          "ship": "Aircraft_WW2_C47_arctic",
+          "style": "steel-grate",
+          "center": [
+            -32.2,
+            1.12,
+            18.15
+          ],
+          "size": [
+            2.33,
+            0.62,
+            2.3
+          ],
+          "nodeName": "Breakable_DeckGap_c47_floor_42"
+        },
+        {
+          "id": "turboprop_floor_42",
+          "ship": "Aircraft_Turboprop_arctic",
+          "style": "steel-grate",
+          "center": [
+            30.08,
+            1.06,
+            -27.18
+          ],
+          "size": [
+            2.31,
+            0.4,
+            2.05
+          ],
+          "nodeName": "Breakable_DeckGap_turboprop_floor_42"
+        }
+      ]
+    },
+    {
+      "scene": "plane_city_scene",
+      "closed": false,
+      "waypoints": [
+        [
+          7.73,
+          0.8,
+          9.04
+        ],
+        [
+          1.37,
+          0.8,
+          7.66
+        ],
+        [
+          -2.68,
+          1.07,
+          6.79
+        ],
+        [
+          -6.74,
+          1.7,
+          5.91
+        ],
+        [
+          -13.1,
+          1.7,
+          4.54
+        ],
+        [
+          12.53,
+          1.49,
+          -53.11
+        ],
+        [
+          8.12,
+          1.49,
+          -57.89
+        ],
+        [
+          5.84,
+          0.98,
+          -60.35
+        ],
+        [
+          3.56,
+          0.8,
+          -62.82
+        ],
+        [
+          -0.86,
+          0.8,
+          -67.59
+        ]
+      ],
+      "portals": [
+        {
+          "id": "airliner_tunnel_42",
+          "ship": "Aircraft_Airliner_Jet_city",
+          "kind": "tunnel",
+          "entry": [
+            1.3744283402776047,
+            0.4422911633977147,
+            7.664108379428101
+          ],
+          "center": [
+            -2.6842385726815587,
+            1.0730007276226623,
+            6.786937737394461
+          ],
+          "exit": [
+            -6.742905485640723,
+            1.70371029184761,
+            5.909767095360822
+          ],
+          "width": 4.191544933333334,
+          "height": 2.75
+        },
+        {
+          "id": "turboprop_tunnel_42",
+          "ship": "Aircraft_Turboprop_city",
+          "kind": "tunnel",
+          "entry": [
+            8.119703142408648,
+            1.4915566156279996,
+            -57.88586545594711
+          ],
+          "center": [
+            5.837626434029513,
+            0.981146192743984,
+            -60.35398358466073
+          ],
+          "exit": [
+            3.555549725650378,
+            0.47073576985996857,
+            -62.82210171337435
+          ],
+          "width": 3.1831395000000002,
+          "height": 2.35
+        }
+      ],
+      "breakables": [
+        {
+          "id": "airliner_floor_42",
+          "ship": "Aircraft_Airliner_Jet_city",
+          "style": "steel-grate",
+          "center": [
+            -2.12,
+            0.94,
+            4.17
+          ],
+          "size": [
+            2.61,
+            0.51,
+            3.05
+          ],
+          "nodeName": "Breakable_DeckGap_airliner_floor_42"
+        },
+        {
+          "id": "turboprop_floor_42",
+          "ship": "Aircraft_Turboprop_city",
+          "style": "steel-grate",
+          "center": [
+            0.43,
+            0.5,
+            -55.27
+          ],
+          "size": [
+            2.52,
+            0.48,
+            2.48
+          ],
+          "nodeName": "Breakable_DeckGap_turboprop_floor_42"
         }
       ]
     }

@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { buildAirlinerJet, buildTurboprop } from './aircraftCommercial';
+import { buildFighterJet, buildMilitaryCargo } from './aircraftMilitary';
+import { buildBiplane, buildWW1Bomber } from './aircraftWW1';
+import { buildWW2Fighter, buildWW2Transport } from './aircraftWW2';
 import { buildSkyDome } from './atmosphere';
 import { computeSceneStats } from './geom';
 import { MaterialLibrary, STUDIO_MOODS } from './materials';
@@ -13,6 +17,8 @@ import { localGravityForEuler } from './rigging';
 import { buildStudioPlinth } from './terrain';
 import {
   DEFAULT_DAMAGE,
+  type AircraftClass,
+  type AircraftVariant,
   type AnimatedRig,
   type BuiltScene,
   type CameraPreset,
@@ -25,18 +31,20 @@ import {
 export interface AssetTurntableOptions {
   oldClass?: OldShipClass;
   modernClass?: ModernShipClass;
+  aircraftClass?: AircraftClass;
+  aircraftVariant?: AircraftVariant;
   damage?: DamageConfig;
 }
 
 /**
  * Isolated studio turntable showcase for inspecting and exporting any of the
- * 12 individual hero shipwreck assets (6 Modern + 6 Old) in Dry (Desert) or
- * Submerged (Ocean) flat-PBR variants — complete with live procedural damage,
- * toggleable drive-through tunnel race path preview, & breakable deck gaps!
+ * 12 hero shipwreck assets (6 Modern + 6 Old) OR 8 crashed aircraft (WW1, WW2,
+ * Commercial, Current Military) across biome flat-PBR variants — complete with
+ * live procedural damage, drive-through race tunnel preview, & breakable gaps!
  */
 export function buildAssetTurntableScene(
   mats: MaterialLibrary,
-  kind: 'modern' | 'old',
+  kind: 'modern' | 'old' | 'aircraft',
   variant: EnvironmentVariant,
   opts: AssetTurntableOptions = {}
 ): BuiltScene {
@@ -57,7 +65,121 @@ export function buildAssetTurntableScene(
   let cameras: CameraPreset[] = [];
   let portalOwner: THREE.Object3D | null = null;
 
-  if (kind === 'modern') {
+  if (kind === 'aircraft') {
+    const cls: AircraftClass = opts.aircraftClass ?? 'airliner-jet';
+    const av: AircraftVariant = opts.aircraftVariant ?? 'desert';
+    const avLabel = av.charAt(0).toUpperCase() + av.slice(1);
+    let craft: THREE.Object3D;
+    if (cls === 'biplane') {
+      craft = buildBiplane(mats, av, damage);
+      craft.position.set(0, 0.25, 0);
+      craft.rotation.set(0.08, -0.35, -0.14);
+      title = 'WW1 Fighter Biplane';
+      subtitle = `6m Twin-Wing Scout · ${avLabel} · Seed #${damage.seed}`;
+      exportName = `aircraft_ww1_biplane_${av}`;
+      plinthR = 9;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [8.5, 4.2, 8.8], target: [0, 1.3, 0.2], fov: 42 },
+        { id: 'nose', label: 'Rotary Engine', position: [3.2, 2.2, 6.2], target: [0, 1.1, 2.2], fov: 40 },
+        { id: 'top', label: 'Plan View', position: [0, 14, 3], target: [0, 1.0, 0], fov: 42 },
+      ];
+    } else if (cls === 'ww1-bomber') {
+      craft = buildWW1Bomber(mats, av, damage);
+      craft.position.set(0, 0.42, 0);
+      craft.rotation.set(0.02, -0.32, -0.06);
+      title = 'WW1 Heavy Biplane Bomber';
+      subtitle = `12m Twin-Engine Gotha-Class · ${avLabel} · Seed #${damage.seed}`;
+      exportName = `aircraft_ww1_bomber_${av}`;
+      plinthR = 16;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [17, 8.5, 18], target: [0, 2.2, 0], fov: 44 },
+        { id: 'nose', label: 'Nose Gunner', position: [6.5, 4.2, 11], target: [0, 2.0, 4.2], fov: 42 },
+        { id: 'top', label: 'Plan View', position: [0, 28, 4], target: [0, 1.8, 0], fov: 42 },
+      ];
+    } else if (cls === 'ww2-fighter') {
+      craft = buildWW2Fighter(mats, av, damage);
+      craft.position.set(0, 0.22, 0);
+      craft.rotation.set(0.06, -0.35, -0.10);
+      title = 'WW2 Prop Fighter';
+      subtitle = `9.8m Inline Interceptor · ${avLabel} · Seed #${damage.seed}`;
+      exportName = `aircraft_ww2_fighter_${av}`;
+      plinthR = 11;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [10.5, 4.8, 11], target: [0, 1.2, 0], fov: 42 },
+        { id: 'cockpit', label: 'Canopy & Prop', position: [5.2, 3.2, 7.5], target: [0, 1.2, 1.8], fov: 40 },
+        { id: 'top', label: 'Plan View', position: [0, 18, 3], target: [0, 1.0, 0], fov: 42 },
+      ];
+    } else if (cls === 'ww2-transport') {
+      craft = buildWW2Transport(mats, av, damage);
+      craft.position.set(0, 0.25, 0);
+      craft.rotation.set(-0.14, -0.34, 0.05);
+      title = 'WW2 C-47 Skytrain';
+      subtitle = `19.6m Twin-Radial Transport · ${avLabel} · Seed #${damage.seed}`;
+      exportName = `aircraft_ww2_c47_${av}`;
+      plinthR = 22;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [21, 9.5, 22], target: [0, 2.2, 0], fov: 44 },
+        { id: 'nose', label: 'Cockpit & Radials', position: [6.8, 3.6, 15.5], target: [0, 2.4, 6.2], fov: 42 },
+        { id: 'tunnel', label: 'Cabin Breach', position: [14, 2.6, -2.5], target: [0, 1.6, -1.2], fov: 46 },
+      ];
+    } else if (cls === 'turboprop') {
+      craft = buildTurboprop(mats, av, damage);
+      craft.position.set(0, 0.12, 0);
+      craft.rotation.set(0.02, -0.32, -0.06);
+      title = 'Regional Turboprop';
+      subtitle = `25.8m Twin-Turboprop · ${avLabel} · Seed #${damage.seed}`;
+      exportName = `aircraft_turboprop_${av}`;
+      plinthR = 24;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [24, 10.5, 26], target: [0, 2.8, 0], fov: 44 },
+        { id: 'nose', label: 'Nose & Props', position: [8.5, 3.2, 19], target: [0, 2.0, 6.5], fov: 42 },
+        { id: 'tunnel', label: 'Cabin Breach', position: [16, 2.6, -4.5], target: [0, 1.6, -3.0], fov: 46 },
+      ];
+    } else if (cls === 'fighter-jet') {
+      craft = buildFighterJet(mats, av, damage);
+      craft.position.set(0, 0.18, 0);
+      craft.rotation.set(0.02, -0.35, -0.08);
+      title = 'Stealth Fighter Jet';
+      subtitle = `18.4m Twin-Tail Multirole · ${avLabel} · Seed #${damage.seed}`;
+      exportName = `aircraft_stealth_jet_${av}`;
+      plinthR = 16;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [15.5, 7.2, 16.5], target: [0, 1.6, 0], fov: 44 },
+        { id: 'nozzles', label: 'Twin Nozzles', position: [-10, 4.8, -14], target: [0, 1.5, -5], fov: 44 },
+        { id: 'top', label: 'Plan View', position: [0, 28, 4], target: [0, 1.2, 0], fov: 42 },
+      ];
+    } else if (cls === 'military-cargo') {
+      craft = buildMilitaryCargo(mats, av, damage);
+      craft.position.set(0, 0.12, 0);
+      craft.rotation.set(0.01, -0.34, -0.04);
+      title = 'Tactical Cargo T-Tail';
+      subtitle = `38m Heavy Transport · ${avLabel} · Seed #${damage.seed}`;
+      exportName = `aircraft_military_cargo_${av}`;
+      plinthR = 32;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [34, 15, 36], target: [0, 4.8, 0], fov: 44 },
+        { id: 'ramp', label: 'Rear Cargo Ramp', position: [-16, 4.8, -28], target: [0, 3.0, -8], fov: 46 },
+        { id: 'tunnel', label: 'Cargo Breach', position: [20, 3.8, -6.5], target: [0, 2.4, -3.8], fov: 46 },
+      ];
+    } else {
+      const built = buildAirlinerJet(mats, av, damage, { split: false, exposedRadome: true, detachPortEngine: true });
+      craft = built.group;
+      craft.position.set(0, 0.15, 0);
+      craft.rotation.set(0.01, -0.32, -0.05);
+      title = 'Commercial Airliner Jet';
+      subtitle = `36.4m Narrowbody Twin-Jet · ${avLabel} · Seed #${damage.seed}`;
+      exportName = `aircraft_airliner_jet_${av}`;
+      plinthR = 30;
+      cameras = [
+        { id: 'three-quarter', label: '3/4 Hero', position: [32, 13.5, 34], target: [0, 3.5, 0], fov: 44 },
+        { id: 'radome', label: 'Exposed Radome', position: [8.5, 3.8, 22.5], target: [0, 2.2, 14.5], fov: 42 },
+        { id: 'tunnel', label: 'Cabin Breach', position: [18, 3.4, 8.5], target: [0, 2.2, 6.5], fov: 46 },
+      ];
+    }
+    root.add(craft);
+    portalOwner = craft;
+    root.name = `Asset_${exportName}`;
+  } else if (kind === 'modern') {
     const cls: ModernShipClass = opts.modernClass ?? 'freighter';
     let ship: THREE.Object3D;
     if (cls === 'tanker') {
@@ -289,7 +411,7 @@ export function buildAssetTurntableScene(
   fxGroup.userData.applyMood = sky.applyMood;
 
   return {
-    id: kind === 'modern' ? 'modern-asset' : 'old-asset',
+    id: kind === 'aircraft' ? 'aircraft-asset' : kind === 'modern' ? 'modern-asset' : 'old-asset',
     title,
     subtitle,
     variant,

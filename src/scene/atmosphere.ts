@@ -253,22 +253,31 @@ export function buildGodRays(
  * Zero image textures!
  */
 export function buildSuspendedParticles(
-  mode: 'dust' | 'marine-snow',
+  mode: 'dust' | 'marine-snow' | 'snow' | 'spores' | 'ash',
   count = 480
 ): { group: THREE.Group; rig: AnimatedRig } {
   const group = new THREE.Group();
-  group.name = mode === 'dust' ? 'FX_DesertDust' : 'FX_MarineSnow';
-  const rng = createRng(mode === 'dust' ? 1234 : 5678);
+  group.name =
+    mode === 'dust' ? 'FX_DesertDust' :
+    mode === 'marine-snow' ? 'FX_MarineSnow' :
+    mode === 'snow' ? 'FX_ArcticSnow' :
+    mode === 'spores' ? 'FX_JungleSpores' : 'FX_CityAsh';
+  const rng = createRng(mode === 'dust' ? 1234 : mode === 'snow' ? 3456 : mode === 'spores' ? 7890 : mode === 'ash' ? 9012 : 5678);
 
   const positions = new Float32Array(count * 3);
   const phases = new Float32Array(count);
   const sizes = new Float32Array(count);
+  const isOcean = mode === 'marine-snow';
   for (let i = 0; i < count; i++) {
-    positions[i * 3] = (rng() - 0.5) * 115;
-    positions[i * 3 + 1] = mode === 'dust' ? rng() * 26 : -12 + rng() * 44;
-    positions[i * 3 + 2] = (rng() - 0.5) * 115;
+    positions[i * 3] = (rng() - 0.5) * 125;
+    positions[i * 3 + 1] = isOcean ? -12 + rng() * 44 : rng() * 34;
+    positions[i * 3 + 2] = (rng() - 0.5) * 125;
     phases[i] = rng() * Math.PI * 2;
-    sizes[i] = mode === 'dust' ? 1.8 + rng() * 2.8 : 2.2 + rng() * 3.8;
+    sizes[i] =
+      mode === 'snow' ? 2.4 + rng() * 3.4 :
+      mode === 'ash' ? 2.0 + rng() * 3.0 :
+      mode === 'spores' ? 1.8 + rng() * 2.8 :
+      mode === 'dust' ? 1.8 + rng() * 2.8 : 2.2 + rng() * 3.8;
   }
 
   const geo = new THREE.BufferGeometry();
@@ -276,11 +285,25 @@ export function buildSuspendedParticles(
   geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
   geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
 
+  const colorMap: Record<typeof mode, string> = {
+    dust: '#f0d8b4',
+    'marine-snow': '#b8f0f2',
+    snow: '#edf4fc',
+    spores: '#f2f7c8',
+    ash: '#2e3033',
+  };
+  const opacityMap: Record<typeof mode, number> = {
+    dust: 0.34,
+    'marine-snow': 0.42,
+    snow: 0.55,
+    spores: 0.38,
+    ash: 0.46,
+  };
   const uniforms = {
     uTime: { value: 0 },
-    uColor: { value: new THREE.Color(mode === 'dust' ? '#f0d8b4' : '#b8f0f2') },
-    uOpacity: { value: mode === 'dust' ? 0.34 : 0.42 },
-    uIsDust: { value: mode === 'dust' ? 1.0 : 0.0 },
+    uColor: { value: new THREE.Color(colorMap[mode]) },
+    uOpacity: { value: opacityMap[mode] },
+    uIsDust: { value: mode === 'dust' ? 1.0 : mode === 'snow' ? 2.0 : mode === 'ash' ? 3.0 : 0.0 },
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -296,8 +319,14 @@ export function buildSuspendedParticles(
       varying float vAlpha;
       void main() {
         vec3 p = position;
-        if (uIsDust > 0.5) {
-          p.x = mod(p.x + uTime * 1.65 + 57.5, 115.0) - 57.5;
+        if (uIsDust > 2.5) {
+          p.y = mod(p.y + uTime * 0.65, 34.0);
+          p.x += sin(uTime * 0.8 + aPhase) * 0.9;
+        } else if (uIsDust > 1.5) {
+          p.y = mod(p.y - uTime * 2.4, 34.0);
+          p.x = mod(p.x + uTime * 3.2 + 62.5, 125.0) - 62.5;
+        } else if (uIsDust > 0.5) {
+          p.x = mod(p.x + uTime * 1.65 + 62.5, 125.0) - 62.5;
           p.y += sin(uTime * 0.7 + aPhase) * 0.55;
           p.z += cos(uTime * 0.5 + aPhase * 1.3) * 0.45;
         } else {
@@ -333,5 +362,188 @@ export function buildSuspendedParticles(
   return {
     group,
     rig: { update(elapsed) { uniforms.uTime.value = elapsed; } },
+  };
+}
+
+/**
+ * Pure GLSL rising billowing smoke plume + optional flickering fire ember light (never exported).
+ */
+export function buildSmokePlume(
+  origin: THREE.Vector3,
+  opts: {
+    height?: number;
+    baseR?: number;
+    topR?: number;
+    count?: number;
+    color?: string;
+    ember?: boolean;
+    windX?: number;
+    windZ?: number;
+    opacity?: number;
+    seed?: number;
+  } = {}
+): { group: THREE.Group; rig: AnimatedRig } {
+  const {
+    height = 24,
+    baseR = 1.6,
+    topR = 7.2,
+    count = 36,
+    color = '#2b2d30',
+    ember = false,
+    windX = 0.22,
+    windZ = -0.14,
+    opacity = 0.36,
+    seed = 404,
+  } = opts;
+  const group = new THREE.Group();
+  group.name = 'FX_SmokePlume';
+  group.position.copy(origin);
+  const rng = createRng(seed);
+
+  const offsets = new Float32Array(count * 3);
+  const phases = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    offsets[i * 3] = (rng() - 0.5) * 1.8;
+    offsets[i * 3 + 1] = 0;
+    offsets[i * 3 + 2] = (rng() - 0.5) * 1.8;
+    phases[i] = i / count + rng() * 0.06;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(offsets, 3));
+  geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+  const uniforms = {
+    uTime: { value: 0 },
+    uHeight: { value: height },
+    uBaseR: { value: baseR },
+    uTopR: { value: topR },
+    uColor: { value: new THREE.Color(color) },
+    uEmber: { value: ember ? 1.0 : 0.0 },
+    uWind: { value: new THREE.Vector2(windX, windZ) },
+    uOpacity: { value: opacity },
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      attribute float aPhase;
+      uniform float uTime;
+      uniform float uHeight;
+      uniform float uBaseR;
+      uniform float uTopR;
+      uniform vec2 uWind;
+      varying float vLife;
+      void main() {
+        float life = fract(aPhase + uTime * 0.075);
+        vLife = life;
+        vec3 p = position * (1.0 + life * 1.6);
+        p.y += life * uHeight;
+        p.x += uWind.x * life * life * uHeight + sin(uTime * 0.9 + aPhase * 12.0) * life * 1.1;
+        p.z += uWind.y * life * life * uHeight + cos(uTime * 0.7 + aPhase * 9.0) * life * 1.1;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        float dist = max(1.5, -mv.z);
+        float rad = mix(uBaseR, uTopR, pow(life, 0.75));
+        gl_PointSize = clamp(rad * (520.0 / dist), 8.0, 260.0);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uEmber;
+      uniform float uOpacity;
+      varying float vLife;
+      void main() {
+        vec2 c = gl_PointCoord - 0.5;
+        float r = length(c);
+        if (r > 0.5) discard;
+        float soft = smoothstep(0.5, 0.08, r);
+        float fade = smoothstep(0.0, 0.14, vLife) * smoothstep(1.0, 0.38, vLife);
+        vec3 col = uColor;
+        if (uEmber > 0.5) {
+          float glow = smoothstep(0.26, 0.0, vLife) * smoothstep(0.45, 0.05, r);
+          col = mix(col, vec3(1.0, 0.42, 0.08), glow * 0.92);
+        }
+        gl_FragColor = vec4(col, soft * fade * uOpacity);
+      }
+    `,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  group.add(pts);
+
+  let light: THREE.PointLight | null = null;
+  if (ember) {
+    light = new THREE.PointLight('#ff7b24', 18, 28, 1.6);
+    light.position.set(0, 1.4, 0);
+    group.add(light);
+  }
+  return {
+    group,
+    rig: {
+      update(elapsed) {
+        uniforms.uTime.value = elapsed;
+        if (light) {
+          light.intensity = 15 + Math.sin(elapsed * 7.3 + seed) * 3.5 + Math.sin(elapsed * 13.1) * 1.8;
+        }
+      },
+    },
+  };
+}
+
+/**
+ * Simple animated circling/gliding silhouette birds (Jungle white egrets / Arctic dark ravens, never exported).
+ */
+export function buildGlidingBirds(
+  center: THREE.Vector3,
+  count: number,
+  radius: number,
+  color: string,
+  seed = 707
+): { group: THREE.Group; rig: AnimatedRig } {
+  const group = new THREE.Group();
+  group.name = 'FX_GlidingBirds';
+  const rng = createRng(seed);
+  const mat = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+  const wingGeo = new THREE.BufferGeometry();
+  wingGeo.setAttribute(
+    'position',
+    new THREE.BufferAttribute(
+      new Float32Array([
+        0, 0, 0.16,  0.48, 0.10, -0.04,  0, 0, -0.14,
+        0, 0, 0.16,  0, 0, -0.14,       -0.48, 0.10, -0.04,
+      ]),
+      3
+    )
+  );
+  const birds: Array<{ mesh: THREE.Mesh; r: number; y: number; spd: number; ph: number; sc: number }> = [];
+  for (let i = 0; i < count; i++) {
+    const mesh = new THREE.Mesh(wingGeo, mat);
+    const sc = 0.7 + rng() * 0.75;
+    mesh.scale.setScalar(sc);
+    group.add(mesh);
+    birds.push({
+      mesh,
+      r: radius * (0.45 + rng() * 0.65),
+      y: (rng() - 0.5) * 9.0,
+      spd: (0.14 + rng() * 0.14) * (rng() < 0.5 ? 1 : -1),
+      ph: rng() * Math.PI * 2,
+      sc,
+    });
+  }
+  return {
+    group,
+    rig: {
+      update(elapsed) {
+        for (const bd of birds) {
+          const a = bd.ph + elapsed * bd.spd;
+          bd.mesh.position.set(
+            center.x + Math.cos(a) * bd.r,
+            center.y + bd.y + Math.sin(elapsed * 1.4 + bd.ph) * 0.9,
+            center.z + Math.sin(a) * bd.r
+          );
+          bd.mesh.rotation.set(0, -a + (bd.spd > 0 ? 0 : Math.PI), Math.sin(elapsed * 5.2 + bd.ph) * 0.35);
+        }
+      },
+    },
   };
 }

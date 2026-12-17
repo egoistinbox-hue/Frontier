@@ -1,8 +1,8 @@
-# Frontier Shipwreck Assets — AAA Import Guide
+# Frontier Shipwreck & Crashed Aircraft Assets — AAA Import Guide
 
-All scenes and hero vessels are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
+All scenes, hero vessels, and crashed aircraft (WW1, WW2, Commercial, Current Military) are exported in **binary glTF 2.0 (`.glb`)** using **1 unit = 1 meter**, **right-handed Y-up**, clean node hierarchies, **seed-driven procedural damage** (exported with `--damage-seed 42 --severity 0.62`), and **100% pure flat solid-color PBR materials** (zero bitmap textures, zero AI-generated images).
 
-## Exported Files (16 GLBs · 68.30 MB)
+## Exported Files (28 GLBs · 81.34 MB)
 
 | File | Size | Triangles | Flat Materials |
 | :--- | ---: | ---: | ---: |
@@ -22,6 +22,18 @@ All scenes and hero vessels are exported in **binary glTF 2.0 (`.glb`)** using *
 | `old_longship_desert.glb` | 0.86 MB | 21,809 | 21 |
 | `old_junk_desert.glb` | 1.27 MB | 37,887 | 22 |
 | `old_trireme_desert.glb` | 0.77 MB | 20,588 | 19 |
+| `plane_desert_scene.glb` | 2.88 MB | 121,174 | 41 |
+| `plane_jungle_scene.glb` | 2.25 MB | 88,434 | 39 |
+| `plane_arctic_scene.glb` | 2.06 MB | 83,742 | 35 |
+| `plane_city_scene.glb` | 3.01 MB | 79,072 | 37 |
+| `aircraft_ww1_biplane_desert.glb` | 0.22 MB | 8,764 | 20 |
+| `aircraft_ww1_bomber_jungle.glb` | 0.30 MB | 10,768 | 23 |
+| `aircraft_ww2_fighter_desert.glb` | 0.24 MB | 9,164 | 16 |
+| `aircraft_ww2_c47_desert.glb` | 0.36 MB | 13,473 | 16 |
+| `aircraft_airliner_jet_desert.glb` | 0.54 MB | 19,133 | 20 |
+| `aircraft_turboprop_desert.glb` | 0.40 MB | 13,482 | 18 |
+| `aircraft_stealth_jet_city.glb` | 0.20 MB | 8,334 | 14 |
+| `aircraft_military_cargo_arctic.glb` | 0.59 MB | 21,637 | 18 |
 
 ## Race Paths, Drive-Through Tunnels & Breakable Deck Gaps
 
@@ -41,7 +53,7 @@ All scenes and hero vessels are exported in **binary glTF 2.0 (`.glb`)** using *
 - **Godot 4**: Drop directly into `res://`. Native glTF 2.0 Y-up meter import with named flat `StandardMaterial3D` slots.
 - **Blender 4+**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Bake Material IDs directly from the distinct `M_*` flat PBR slots.
 
-## Flat PBR Material Slots (108)
+## Flat PBR Material Slots (164)
 
 | Material Name | Base Color (sRGB) | Roughness | Metalness | Category |
 | :--- | :---: | ---: | ---: | :--- |
@@ -153,3 +165,59 @@ All scenes and hero vessels are exported in **binary glTF 2.0 (`.glb`)** using *
 | `M_Marine_FishAmber` | `#b08b4f` | 0.42 | 0.25 | coral |
 | `M_Studio_Floor` | `#252a30` | 0.88 | 0.08 | misc |
 | `M_Studio_Ring` | `#3d454e` | 0.65 | 0.35 | misc |
+| `M_Air_AirlineWhite` | `#dcd9d0` | 0.48 | 0.14 | aircraft |
+| `M_Air_AirlineCreamDirty` | `#bfb7a4` | 0.72 | 0.10 | aircraft |
+| `M_Air_AirlineSoot` | `#6b6a67` | 0.88 | 0.12 | aircraft |
+| `M_Air_AluminumBare` | `#b4bcc2` | 0.36 | 0.76 | aircraft |
+| `M_Air_AluminumOxidized` | `#848b90` | 0.62 | 0.56 | aircraft |
+| `M_Air_ZincChromateRib` | `#7d8a52` | 0.68 | 0.32 | aircraft |
+| `M_Air_InteriorFrameDark` | `#3b4044` | 0.78 | 0.42 | aircraft |
+| `M_Air_CamoOlive` | `#6e7242` | 0.76 | 0.14 | aircraft |
+| `M_Air_CamoOliveDark` | `#474c2c` | 0.82 | 0.12 | aircraft |
+| `M_Air_CamoOchre` | `#b27b43` | 0.78 | 0.10 | aircraft |
+| `M_Air_WW1Linen` | `#cbb990` | 0.90 | 0.00 | aircraft |
+| `M_Air_WW1LinenAged` | `#8f7b54` | 0.94 | 0.00 | aircraft |
+| `M_Air_LiveryCrimson` | `#9e2e2b` | 0.52 | 0.16 | aircraft |
+| `M_Air_LiveryNavy` | `#243c5a` | 0.52 | 0.18 | aircraft |
+| `M_Air_LiveryTeal` | `#2c686e` | 0.54 | 0.16 | aircraft |
+| `M_Air_RoundelRed` | `#a82a26` | 0.68 | 0.06 | aircraft |
+| `M_Air_RoundelBlue` | `#233b6b` | 0.68 | 0.06 | aircraft |
+| `M_Air_StealthGrey` | `#565d64` | 0.58 | 0.34 | aircraft |
+| `M_Air_StealthCharcoal` | `#393f46` | 0.64 | 0.38 | aircraft |
+| `M_Air_TacticalCargoGrey` | `#6b757e` | 0.66 | 0.24 | aircraft |
+| `M_Air_RadomeFiberglass` | `#9c8b68` | 0.78 | 0.06 | aircraft |
+| `M_Air_CanopyGoldTint` | `#6e5a28` | 0.16 | 0.62 | aircraft |
+| `M_Air_PropellerBlack` | `#222426` | 0.46 | 0.34 | aircraft |
+| `M_Air_PropTipYellow` | `#d9b126` | 0.48 | 0.12 | aircraft |
+| `M_Air_ExhaustTitanium` | `#4c433e` | 0.42 | 0.72 | aircraft |
+| `M_Air_CabinSeatBlue` | `#2f455e` | 0.88 | 0.00 | aircraft |
+| `M_Air_ScorchBlack` | `#1c1a19` | 0.96 | 0.04 | aircraft |
+| `M_Air_SpruceSpar` | `#8f6236` | 0.78 | 0.00 | aircraft |
+| `M_Jungle_MudBank` | `#4f4331` | 0.86 | 0.02 | foliage |
+| `M_Jungle_MossGround` | `#3f592c` | 0.94 | 0.00 | foliage |
+| `M_Jungle_CanopyDark` | `#25421f` | 0.84 | 0.00 | foliage |
+| `M_Jungle_CanopyMid` | `#3d6b29` | 0.78 | 0.00 | foliage |
+| `M_Jungle_FernBright` | `#5c8c32` | 0.74 | 0.00 | foliage |
+| `M_Jungle_TreeBark` | `#4a3a2b` | 0.94 | 0.00 | foliage |
+| `M_Jungle_Vine` | `#365224` | 0.90 | 0.00 | foliage |
+| `M_Jungle_RiverWater` | `#2a3d31` | 0.14 | 0.22 | foliage |
+| `M_Jungle_Limestone` | `#616358` | 0.88 | 0.02 | foliage |
+| `M_Desert_DryGrass` | `#7a7838` | 0.90 | 0.00 | foliage |
+| `M_Arctic_Snow` | `#c8d6e3` | 0.86 | 0.02 | arctic |
+| `M_Arctic_SnowPack` | `#9ab0c7` | 0.82 | 0.04 | arctic |
+| `M_Arctic_GlacierIce` | `#6b92ad` | 0.24 | 0.12 | arctic |
+| `M_Arctic_Basalt` | `#3f4954` | 0.88 | 0.04 | arctic |
+| `M_Arctic_RunwayAsphalt` | `#464e56` | 0.90 | 0.02 | arctic |
+| `M_Arctic_HangarSteel` | `#68737d` | 0.68 | 0.36 | arctic |
+| `M_FX_EmberGlow` | `#ff8a2b` | 0.35 | 0.00 | misc |
+| `M_Safety_ConeOrange` | `#d9531e` | 0.56 | 0.04 | urban |
+| `M_City_Asphalt` | `#33373c` | 0.92 | 0.02 | urban |
+| `M_City_Concrete` | `#787b7e` | 0.88 | 0.02 | urban |
+| `M_City_ConcreteWeathered` | `#53575b` | 0.92 | 0.02 | urban |
+| `M_City_LimestoneFacade` | `#9c9688` | 0.84 | 0.02 | urban |
+| `M_City_BrickDark` | `#6c493e` | 0.90 | 0.02 | urban |
+| `M_City_TowerGlass` | `#2b3a44` | 0.22 | 0.38 | urban |
+| `M_City_CrosswalkWhite` | `#c4c2ba` | 0.88 | 0.00 | urban |
+| `M_City_LaneYellow` | `#b59436` | 0.88 | 0.00 | urban |
+| `M_City_SignNavy` | `#1f2e3d` | 0.62 | 0.22 | urban |
+| `M_City_CarBurnt` | `#3b322d` | 0.86 | 0.28 | urban |

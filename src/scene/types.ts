@@ -1,7 +1,27 @@
 import type * as THREE from 'three';
 
-export type SceneId = 'desert' | 'ocean' | 'modern-asset' | 'old-asset';
+export type SceneId =
+  | 'desert'
+  | 'ocean'
+  | 'plane-desert'
+  | 'plane-jungle'
+  | 'plane-arctic'
+  | 'plane-city'
+  | 'modern-asset'
+  | 'old-asset'
+  | 'aircraft-asset';
 export type EnvironmentVariant = 'desert' | 'ocean';
+export type AircraftVariant = 'desert' | 'jungle' | 'arctic' | 'city' | 'ocean';
+export type AircraftEra = 'ww1' | 'ww2' | 'commercial' | 'military';
+export type AircraftClass =
+  | 'biplane'
+  | 'ww1-bomber'
+  | 'ww2-fighter'
+  | 'ww2-transport'
+  | 'airliner-jet'
+  | 'turboprop'
+  | 'fighter-jet'
+  | 'military-cargo';
 export type ShadingMode = 'flat-pbr' | 'faceted' | 'clay' | 'material-id';
 export type OldShipClass = 'galleon' | 'caravel' | 'brigantine' | 'longship' | 'junk' | 'trireme';
 export type ModernShipClass = 'freighter' | 'tanker' | 'corvette' | 'submarine' | 'icebreaker' | 'liner';

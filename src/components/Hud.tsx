@@ -1,5 +1,6 @@
 import {
   Anchor,
+  Building2,
   Compass,
   Dices,
   Download,
@@ -10,17 +11,22 @@ import {
   Grid3X3,
   Layers,
   Pause,
+  Plane,
   Play,
   RotateCw,
   Route,
   Ship,
   SlidersHorizontal,
+  Snowflake,
   Sparkles,
   Sun,
+  Trees,
   Waves,
   X,
 } from 'lucide-react';
 import type {
+  AircraftClass,
+  AircraftVariant,
   CameraPreset,
   DamageConfig,
   EnvironmentVariant,
@@ -38,6 +44,8 @@ interface HudProps {
   variant: EnvironmentVariant;
   oldClass: OldShipClass;
   modernClass: ModernShipClass;
+  aircraftClass: AircraftClass;
+  aircraftVariant: AircraftVariant;
   damage: DamageConfig;
   gapsBroken: boolean;
   breakableCount: number;
@@ -56,6 +64,8 @@ interface HudProps {
   onSelectVariant: (v: EnvironmentVariant) => void;
   onSelectOldClass: (c: OldShipClass) => void;
   onSelectModernClass: (c: ModernShipClass) => void;
+  onSelectAircraftClass: (c: AircraftClass) => void;
+  onSelectAircraftVariant: (v: AircraftVariant) => void;
   onChangeDamage: (d: DamageConfig) => void;
   onRerollDamage: () => void;
   onToggleBreakGaps: () => void;
@@ -72,6 +82,33 @@ const SCENES: Array<{ id: SceneId; label: string; kind: 'desert' | 'ocean' | 'mo
   { id: 'ocean', label: 'Ocean (13)', kind: 'ocean' },
   { id: 'modern-asset', label: 'Modern (6)', kind: 'modern' },
   { id: 'old-asset', label: 'Old (6)', kind: 'old' },
+];
+
+const PLANE_SCENES: Array<{ id: SceneId; label: string; kind: 'boneyard' | 'jungle' | 'arctic' | 'city' | 'aircraft' }> = [
+  { id: 'plane-desert', label: 'Boneyard', kind: 'boneyard' },
+  { id: 'plane-jungle', label: 'Jungle', kind: 'jungle' },
+  { id: 'plane-arctic', label: 'Arctic', kind: 'arctic' },
+  { id: 'plane-city', label: 'City', kind: 'city' },
+  { id: 'aircraft-asset', label: 'Aircraft (8)', kind: 'aircraft' },
+];
+
+const AIRCRAFT_CLASSES: Array<{ id: AircraftClass; label: string }> = [
+  { id: 'biplane', label: 'WW1 Biplane' },
+  { id: 'ww1-bomber', label: 'WW1 Bomber' },
+  { id: 'ww2-fighter', label: 'WW2 Fighter' },
+  { id: 'ww2-transport', label: 'C-47' },
+  { id: 'airliner-jet', label: 'Airliner Jet' },
+  { id: 'turboprop', label: 'Turboprop' },
+  { id: 'fighter-jet', label: 'Stealth Jet' },
+  { id: 'military-cargo', label: 'Cargo T-Tail' },
+];
+
+const AIRCRAFT_VARIANTS: Array<{ id: AircraftVariant; label: string }> = [
+  { id: 'desert', label: 'Desert' },
+  { id: 'jungle', label: 'Jungle' },
+  { id: 'arctic', label: 'Arctic' },
+  { id: 'city', label: 'City' },
+  { id: 'ocean', label: 'Ocean' },
 ];
 
 const OLD_CLASSES: Array<{ id: OldShipClass; label: string }> = [
@@ -108,6 +145,8 @@ export function Hud({
   variant,
   oldClass,
   modernClass,
+  aircraftClass,
+  aircraftVariant,
   damage,
   gapsBroken,
   breakableCount,
@@ -126,6 +165,8 @@ export function Hud({
   onSelectVariant,
   onSelectOldClass,
   onSelectModernClass,
+  onSelectAircraftClass,
+  onSelectAircraftVariant,
   onChangeDamage,
   onRerollDamage,
   onToggleBreakGaps,
@@ -211,6 +252,59 @@ export function Hud({
             </>
           )}
         </div>
+
+        <div className="glass scene-switcher interactive" role="tablist" aria-label="Plane crash scenes">
+          {PLANE_SCENES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              role="tab"
+              aria-selected={sceneId === s.id}
+              className={`seg-btn ${sceneId === s.id ? 'active' : ''}`}
+              onClick={() => onSelectScene(s.id)}
+            >
+              {s.kind === 'boneyard' && <Sun size={13} />}
+              {s.kind === 'jungle' && <Trees size={13} />}
+              {s.kind === 'arctic' && <Snowflake size={13} />}
+              {s.kind === 'city' && <Building2 size={13} />}
+              {s.kind === 'aircraft' && <Plane size={13} />}
+              {s.label}
+            </button>
+          ))}
+        </div>
+
+        {sceneId === 'aircraft-asset' && (
+          <>
+            <div className="glass scene-switcher interactive" style={{ flexWrap: 'wrap' }} role="tablist" aria-label="Aircraft class">
+              {AIRCRAFT_CLASSES.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={aircraftClass === c.id}
+                  className={`seg-btn ${aircraftClass === c.id ? 'active' : ''}`}
+                  onClick={() => onSelectAircraftClass(c.id)}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <div className="glass scene-switcher interactive" role="tablist" aria-label="Aircraft biome skin">
+              {AIRCRAFT_VARIANTS.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={aircraftVariant === v.id}
+                  className={`seg-btn ${aircraftVariant === v.id ? 'active' : ''}`}
+                  onClick={() => onSelectAircraftVariant(v.id)}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
         {sceneId === 'old-asset' && (
           <div className="glass scene-switcher interactive" role="tablist" aria-label="Old ship class">

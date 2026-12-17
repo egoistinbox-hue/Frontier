@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createDesertScene } from './world/sceneDesert.js';
 import { createOceanScene } from './world/sceneOcean.js';
-import { cameraPresets } from './world/presets.js';
+import { createCrashDesertScene } from './world/sceneCrashDesert.js';
+import { createCrashCityScene } from './world/sceneCrashCity.js';
+import { createCrashSnowScene } from './world/sceneCrashSnow.js';
+import { cameraPresets, CRASH_SCENES } from './world/presets.js';
 
 // ---------------------------------------------------------------------------
 // FRONTIER — procedural shipwreck environments.
@@ -19,7 +22,7 @@ const shotsEl = document.getElementById('shots');
 const statsEl = document.getElementById('stats');
 
 const params = new URLSearchParams(location.search);
-const START_MODE = params.get('scene') || 'desert';
+const START_MODE = params.get('scene') || 'crashDesert';
 const SHOT_ONLY = params.get('shot') === '1';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: SHOT_ONLY });
@@ -51,18 +54,32 @@ function setProgress(msg, f) {
   if (loadbar) loadbar.style.width = `${Math.round(f * 100)}%`;
 }
 
+const PROGRESS = {
+  desert: ['Sculpting dunes & hull…', 'Placing debris field…'],
+  ocean: ['Raising reef & wreck…', 'Planting coral garden…'],
+  crashDesert: ['Loading airframe & carving tears…', 'Sculpting dunes around the wreck…'],
+  crashCity: ['Loading airframe & carving tears…', 'Raising the ruined street…'],
+  crashSnow: ['Loading airframe & carving tears…', 'Drifting snow over the plateau…'],
+};
+const SCENE_BUILDERS = {
+  desert: createDesertScene,
+  ocean: createOceanScene,
+  crashDesert: createCrashDesertScene,
+  crashCity: createCrashCityScene,
+  crashSnow: createCrashSnowScene,
+};
+
 // Staged loading so the page paints a progress bar before heavy generation.
 async function build(mode) {
   const t0 = performance.now();
-  setProgress(mode === 'desert' ? 'Sculpting dunes & hull…' : 'Raising reef & wreck…', 0.15);
+  const msg = PROGRESS[mode] ?? ['Generating…', 'Placing props…'];
+  setProgress(msg[0], 0.15);
   await nextFrame();
-  setProgress(mode === 'desert' ? 'Placing debris field…' : 'Planting coral garden…', 0.45);
+  setProgress(msg[1], 0.45);
   await nextFrame();
   let sc;
   try {
-    sc = mode === 'desert'
-      ? createDesertScene(renderer, { shadowMap: SHOT_ONLY ? 4096 : 2048 })
-      : createOceanScene(renderer, { shadowMap: SHOT_ONLY ? 4096 : 2048 });
+    sc = await SCENE_BUILDERS[mode](renderer, { shadowMap: SHOT_ONLY ? 4096 : 2048 });
   } catch (err) {
     console.error('SCENE BUILD FAILED', err && err.stack || err);
     setProgress('Error: ' + (err && err.message), 1);
@@ -96,6 +113,13 @@ function show(mode, shotIndex = 0) {
     shotsEl.appendChild(btn);
   });
   document.querySelectorAll('#modebar button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  const cr = CRASH_SCENES[mode];
+  const sub = document.getElementById('brandsub');
+  const brand = document.querySelector('#brand h1');
+  if (brand && cr) {
+    brand.textContent = 'FRONTIER';
+    if (sub) sub.textContent = `${cr.label} · ${cr.sub}`;
+  } else if (sub) sub.textContent = 'SHIPWRECK ENVIRONMENTS · PROCEDURAL AAA BLOCKOUTS';
   controls.target.set(...(p.focus ?? p.look));
 }
 
@@ -147,8 +171,11 @@ document.querySelectorAll('#modebar button').forEach((btn) => {
 window.addEventListener('keydown', (e) => {
   const n = parseInt(e.key, 10);
   if (n >= 1 && n <= 6) selectShot(n - 1);
-  if (e.key === 'd' || e.key === 'D') document.querySelector('[data-mode=desert]')?.click();
+  if (e.key === 'd' || e.key === 'D') document.querySelector('[data-mode=crashDesert]')?.click();
+  if (e.key === 'c' || e.key === 'C') document.querySelector('[data-mode=crashCity]')?.click();
+  if (e.key === 's' || e.key === 'S') document.querySelector('[data-mode=crashSnow]')?.click();
   if (e.key === 'o' || e.key === 'O') document.querySelector('[data-mode=ocean]')?.click();
+  if (e.key === 'x' || e.key === 'X') document.querySelector('[data-mode=desert]')?.click();
   if (e.key === 'h' || e.key === 'H') document.querySelectorAll('.hud').forEach((el) => { el.style.display = el.style.display === 'none' ? '' : 'none'; });
 });
 
@@ -198,9 +225,16 @@ function resizeIfNeeded() {
   resize();
   const t0 = performance.now();
   await build(START_MODE);
-  if (params.get('scene') === 'ocean' || params.get('scene') === 'desert') {
-    // pre-warm the other scene only when idle & not in screenshot mode
-    if (!SHOT_ONLY) setTimeout(() => { if (!scenes[START_MODE === 'desert' ? 'ocean' : 'desert']) build(START_MODE === 'desert' ? 'ocean' : 'desert'); }, 1200);
+  {
+    // pre-warm the remaining scenes only when idle & not in screenshot mode
+    const others = ['crashDesert', 'crashCity', 'crashSnow'].filter((k) => k !== START_MODE);
+    if (!SHOT_ONLY) {
+      let delay = 1600;
+      for (const k of others) {
+        setTimeout(() => { if (!scenes[k]) build(k); }, delay);
+        delay += 3200;
+      }
+    }
   }
   const shot = parseInt(params.get('shotIdx') || '0', 10);
   show(START_MODE, shot);
@@ -270,6 +304,6 @@ function resizeIfNeeded() {
   loading.classList.add('gone');
   lastT = performance.now();
   requestAnimationFrame(loop);
-  window.__FRONTIER = { scenes, show, build: () => build, renderer };
+  window.__FRONTIER = { scenes, show, build, renderer, builderKeys: Object.keys(SCENE_BUILDERS) };
   console.log(`Frontier ready in ${(performance.now() - t0).toFixed(0)} ms`);
 })();

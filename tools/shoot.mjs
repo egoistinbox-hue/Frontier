@@ -24,7 +24,8 @@ if (camArg) {
   const [px, py, pz, lx, ly, lz, fov] = camArg.slice(6).split(',').map(Number);
   customCam = { pos: [px, py, pz], look: [lx, ly, lz], fov: fov || 50 };
 }
-const onlyScene = args[0] && ['desert', 'ocean'].includes(args[0]) ? args[0] : null;
+const SCENE_KEYS = ['desert', 'ocean', 'crashDesert', 'crashCity', 'crashSnow'];
+const onlyScene = args[0] && SCENE_KEYS.includes(args[0]) ? args[0] : null;
 const onlyShots = args.slice(onlyScene ? 1 : 0).map((n) => parseInt(n, 10)).filter((n) => !Number.isNaN(n));
 const customIdx = args.indexOf('--cam=');
 

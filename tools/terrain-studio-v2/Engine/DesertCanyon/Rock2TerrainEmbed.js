@@ -334,13 +334,14 @@ export function embedRock2FormationsIntoHeightfield(placements, grid)
                 done[li] = 1;
                 evalCell(ix0 + lx, iz0 + lz);
             };
-            // Pass 1: exact 2x2 coarse lattice (plus last row/col)
-            for (let lz = 0; lz < wH; lz += 2) for (let lx = 0; lx < wW; lx += 2) markEval(lx, lz);
-            if ((wW - 1) & 1) for (let lz = 0; lz < wH; lz += 2) markEval(wW - 1, lz);
-            if ((wH - 1) & 1) for (let lx = 0; lx < wW; lx += 2) markEval(lx, wH - 1);
+            // Adaptive coarse stride: 2x2 at 512..768, 4x4 at >=1024 so 1024/2048 embeds stay responsive while keeping exact cliff edges
+            const cs = (R >= 1024 && wW >= 12 && wH >= 12) ? 4 : 2;
+            for (let lz = 0; lz < wH; lz += cs) for (let lx = 0; lx < wW; lx += cs) markEval(lx, lz);
+            if ((wW - 1) % cs !== 0) for (let lz = 0; lz < wH; lz += cs) markEval(wW - 1, lz);
+            if ((wH - 1) % cs !== 0) for (let lx = 0; lx < wW; lx += cs) markEval(lx, wH - 1);
             markEval(wW - 1, wH - 1);
 
-            // Pass 2: refine odd pixels only on cliff edges/ridges; skip pure empty quads & smoothly interpolate flat interiors!
+            // Pass 2: refine tiles only on cliff edges/ridges; skip pure empty tiles & bilinearly interpolate flat interiors!
             const interpCell = (lx, lz, st, ry) =>
             {
                 const li = lz * wW + lx;
@@ -365,13 +366,14 @@ export function embedRock2FormationsIntoHeightfield(placements, grid)
                     if (clipWater && water && nextBed > prevBed + water[idx] + 0.05) water[idx] = 0.0;
                 }
             };
-            for (let lz = 0; lz < wH - 1; lz += 2)
+            for (let lz = 0; lz < wH - 1; lz += cs)
             {
-                const lz1 = Math.min(wH - 1, lz + 2);
+                const lz1 = Math.min(wH - 1, lz + cs);
                 const r0 = lz * wW, r1 = lz1 * wW;
-                for (let lx = 0; lx < wW - 1; lx += 2)
+                const dzSpan = Math.max(1, lz1 - lz);
+                for (let lx = 0; lx < wW - 1; lx += cs)
                 {
-                    const lx1 = Math.min(wW - 1, lx + 2);
+                    const lx1 = Math.min(wW - 1, lx + cs);
                     const s00 = cellState[r0 + lx], s10 = cellState[r0 + lx1];
                     const s01 = cellState[r1 + lx], s11 = cellState[r1 + lx1];
                     if ((s00 | s10 | s01 | s11) === 0) continue; // All 4 corners missed -> instant skip!
@@ -381,11 +383,17 @@ export function embedRock2FormationsIntoHeightfield(placements, grid)
                     const spanY = Math.max(y00, y10, y01, y11) - Math.min(y00, y10, y01, y11);
                     if (sameState && spanY <= (s00 === 2 ? 2.4 : 3.2))
                     {
-                        if (lx + 1 < lx1) interpCell(lx + 1, lz, s00, 0.5 * (y00 + y10));
-                        if (lz + 1 < lz1) interpCell(lx, lz + 1, s00, 0.5 * (y00 + y01));
-                        if (lx + 1 < lx1 && lz + 1 < lz1) interpCell(lx + 1, lz + 1, s00, 0.25 * (y00 + y10 + y01 + y11));
-                        if (lz1 === wH - 1 && lx + 1 < lx1) interpCell(lx + 1, lz1, s00, 0.5 * (y01 + y11));
-                        if (lx1 === wW - 1 && lz + 1 < lz1) interpCell(lx1, lz + 1, s00, 0.5 * (y10 + y11));
+                        const dxSpan = Math.max(1, lx1 - lx);
+                        for (let qz = lz; qz <= lz1; qz++)
+                        {
+                            const tz = (qz - lz) / dzSpan;
+                            for (let qx = lx; qx <= lx1; qx++)
+                            {
+                                const tx = (qx - lx) / dxSpan;
+                                const ry = (y00 * (1 - tx) + y10 * tx) * (1 - tz) + (y01 * (1 - tx) + y11 * tx) * tz;
+                                interpCell(qx, qz, s00, ry);
+                            }
+                        }
                     }
                     else
                     {

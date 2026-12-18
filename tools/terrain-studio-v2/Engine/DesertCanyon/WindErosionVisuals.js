@@ -26,8 +26,10 @@ import {
     fbm2D
 } from '../Simulation/WindFieldDebug.js';
 import { hexToRgb } from '../Simulation/StratigraphicColumn.js';
+import { sampleVecDispBilinear } from './CanyonOverhangField.js';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+const _tmpVd = [0, 0, 0, 0];
 const smoothstep = (e0, e1, x) => {
     const t = clamp((x - e0) / Math.max(1e-6, e1 - e0), 0, 1);
     return t * t * (3 - 2 * t);
@@ -331,11 +333,18 @@ export function buildWallChipSpawnTable(channels, flow, strataLookup, params = {
             const ai = az * aN + ax;
             if (aVal > abrasionGrid[ai]) abrasionGrid[ai] = aVal;
 
+            const vd = params.vecDisp && params.vecDispRes > 1
+                ? sampleVecDispBilinear(params.vecDisp, params.vecDispRes, worldSpan, wx, wz, _tmpVd)
+                : null;
+            const sxW = vd ? wx + vd[0] : wx;
+            const syW = (vd ? rockY + vd[1] : rockY) + Math.min(0.6, coarse[k] * 0.5);
+            const szW = vd ? wz + vd[2] : wz;
+
             // Reservoir/stride guard if more than 16k active cells
             if (count < cap) {
-                px[count] = wx;
-                py[count] = rockY + Math.min(0.6, coarse[k] * 0.5);
-                pz[count] = wz;
+                px[count] = sxW;
+                py[count] = syW;
+                pz[count] = szW;
                 nx[count] = outNx;
                 ny[count] = outNy;
                 nz[count] = outNz;
@@ -351,7 +360,7 @@ export function buildWallChipSpawnTable(channels, flow, strataLookup, params = {
                 const slot = ((x * 73856093) ^ (z * 19349663)) >>> 0;
                 const j = slot % cap;
                 if (rate > wt[j]) {
-                    px[j] = wx; py[j] = rockY + Math.min(0.6, coarse[k] * 0.5); pz[j] = wz;
+                    px[j] = sxW; py[j] = syW; pz[j] = szW;
                     nx[j] = outNx; ny[j] = outNy; nz[j] = outNz;
                     cr[j] = prop.linR; cg[j] = prop.linG; cb[j] = prop.linB;
                     wt[j] = rate; hardArr[j] = prop.hardness; fracArr[j] = prop.fracture;

@@ -124,9 +124,21 @@ function getSharedGlResources(gl) {
 }
 
 function getSharedTerrainVao(gl, shared, gridN) {
-  const n = Math.max(16, Math.min(512, gridN | 0));
+  const n = Math.max(16, Math.min(2048, gridN | 0));
   const hit = shared.terrainVaos.get(n);
   if (hit) return hit;
+
+  // Keep VRAM bounded when switching between multiple high-res (>= 768) meshes
+  if (n >= 768) {
+    for (const [k, old] of shared.terrainVaos.entries()) {
+      if (k >= 768 && k !== n) {
+        if (old.vao) gl.deleteVertexArray(old.vao);
+        if (old.vbo) gl.deleteBuffer(old.vbo);
+        if (old.ibo) gl.deleteBuffer(old.ibo);
+        shared.terrainVaos.delete(k);
+      }
+    }
+  }
 
   // (N + 2) x (N + 2) grid with outer 1-vertex skirt ring dropped to y = 0 (exact 5079 plinth!)
   const M = n + 2;
@@ -165,7 +177,7 @@ function getSharedTerrainVao(gl, shared, gridN) {
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
 
-  const entry = { vao, indexCount: indices.length, triangles: quadCount * 2, n };
+  const entry = { vao, vbo, ibo, indexCount: indices.length, triangles: quadCount * 2, n };
   shared.terrainVaos.set(n, entry);
   return entry;
 }
@@ -2436,8 +2448,13 @@ export class GpuErosionEngine5079 {
     const camDist = Math.hypot(eye[0] - cx, eye[1] - (baseY + p.relief * 0.35), eye[2] - cz);
     const diag = Math.hypot(spanX, spanZ);
     const ratio = camDist / Math.max(100, diag);
-    let lodN = ratio < 1.25 ? 512 : ratio < 2.6 ? 256 : ratio < 5.5 ? 128 : 64;
-    lodN = Math.min(lodN, this.gridRes);
+    const maxLod = Math.max(64, Math.min(this.gridRes, opts.maxMeshLod ?? (this._isSoftwareGl ? 192 : 1024)));
+    let lodN = ratio < 0.72 ? maxLod
+      : ratio < 1.35 ? Math.min(maxLod, 1024)
+      : ratio < 2.25 ? Math.min(maxLod, 512)
+      : ratio < 4.8 ? Math.min(maxLod, 256)
+      : 128;
+    lodN = Math.max(64, Math.min(lodN, this.gridRes));
     if (this._isSoftwareGl) lodN = Math.min(lodN, 192);
     const mesh = getSharedTerrainVao(gl, this._shared, lodN);
 
@@ -2463,7 +2480,7 @@ export class GpuErosionEngine5079 {
     this._bindTex(prog, 'uInitialTex', this.initialTerrainTex, 1);
     this._bindTex(prog, 'uVelocityFieldTex', this.velocityFieldTex, 2);
     this._bindTex(prog, 'uSnowTex', this.snowTex[this.snowIdx], 3);
-    this._bindTex(prog, 'uVecDispTex', this.dummyZeroTex, 4);
+    this._bindTex(prog, 'uVecDispTex', opts.vecDispTex || this.dummyZeroTex, 4);
     this._bindTex(prog, 'uCavePortalTex', this.dummyZeroTex, 5);
     this._bindTex(prog, 'uMaskPreviewTex', opts.maskPreviewTex || this.dummyZeroTex, 6);
     this._bindTex(prog, 'uChemTex', this.chemTex[this.chemIdx], 7);
@@ -2511,7 +2528,7 @@ export class GpuErosionEngine5079 {
     gl.uniform1f(this._u(prog, 'uSeed'), p.seed);
     gl.uniform1f(this._u(prog, 'uChemVis'), p.chemicalWeathering ?? DEFAULT_EROSION_PARAMS.chemicalWeathering);
     gl.uniform1f(this._u(prog, 'uHasCaves'), 0.0);
-    gl.uniform1f(this._u(prog, 'uUseVecDisp'), 0.0);
+    gl.uniform1f(this._u(prog, 'uUseVecDisp'), opts.vecDispTex ? 1.0 : 0.0);
     const wh = opts.worldHorizon;
     gl.uniform4f(this._u(prog, 'uWorldHorizon'), wh ? wh[0] : 0, wh ? wh[1] : 0, wh ? wh[2] : 0, wh ? 1.0 : 0.0);
     const ef = opts.edgeFalloff;
@@ -2698,8 +2715,8 @@ export class GpuErosionEngine5079 {
     gl.bindVertexArray(null);
   }
 
-  /** Restored 5079 mesh extractor for direct .OBJ/.STL/.GLB export from live GPU heightfield. */
-  extractMeshForExport(exportStep = 2) {
+  /** Restored 5079 mesh extractor for direct .OBJ/.STL/.GLB export from live GPU heightfield (plus optional 3D overhang displacement). */
+  extractMeshForExport(exportStep = 2, vecDisp = null, vecDispRes = 0) {
     const gl = this.gl;
     const R = this.gridRes;
     const raw = new Float32Array(R * R * 4);
@@ -2724,6 +2741,28 @@ export class GpuErosionEngine5079 {
       const o = (cz * R + cx) * 4;
       return raw[o] + raw[o + 1] + raw[o + 2];
     };
+    const useVd = Boolean(vecDisp && vecDispRes > 1);
+    const posAt = (u, v, ix, iz, out) => {
+      let x = (u - 0.5) * spanX;
+      let y = hAt(ix, iz) + this.sourceBaseFloorY;
+      let z = (v - 0.5) * spanZ;
+      if (useVd) {
+        const fx = Math.max(0, Math.min(vecDispRes - 1.0001, u * (vecDispRes - 1)));
+        const fz = Math.max(0, Math.min(vecDispRes - 1.0001, v * (vecDispRes - 1)));
+        const x0 = fx | 0, z0 = fz | 0;
+        const x1 = Math.min(vecDispRes - 1, x0 + 1);
+        const z1 = Math.min(vecDispRes - 1, z0 + 1);
+        const tx = fx - x0, tz = fz - z0;
+        const w00 = (1 - tx) * (1 - tz), w10 = tx * (1 - tz), w01 = (1 - tx) * tz, w11 = tx * tz;
+        const i00 = (z0 * vecDispRes + x0) * 4, i10 = (z0 * vecDispRes + x1) * 4;
+        const i01 = (z1 * vecDispRes + x0) * 4, i11 = (z1 * vecDispRes + x1) * 4;
+        x += vecDisp[i00] * w00 + vecDisp[i10] * w10 + vecDisp[i01] * w01 + vecDisp[i11] * w11;
+        y += vecDisp[i00 + 1] * w00 + vecDisp[i10 + 1] * w10 + vecDisp[i01 + 1] * w01 + vecDisp[i11 + 1] * w11;
+        z += vecDisp[i00 + 2] * w00 + vecDisp[i10 + 2] * w10 + vecDisp[i01 + 2] * w01 + vecDisp[i11 + 2] * w11;
+      }
+      out[0] = x; out[1] = y; out[2] = z;
+    };
+    const pC = [0, 0, 0], pL = [0, 0, 0], pR = [0, 0, 0], pD = [0, 0, 0], pU = [0, 0, 0];
     for (let gz = 0; gz < M; gz++) {
       const iz = Math.min(R - 1, gz * stride);
       const v = iz / (R - 1);
@@ -2731,15 +2770,34 @@ export class GpuErosionEngine5079 {
         const ix = Math.min(R - 1, gx * stride);
         const u = ix / (R - 1);
         const vi = gz * M + gx;
-        positions[vi * 3] = (u - 0.5) * spanX;
-        positions[vi * 3 + 1] = hAt(ix, iz) + this.sourceBaseFloorY;
-        positions[vi * 3 + 2] = (v - 0.5) * spanZ;
-        const dhdx = (hAt(ix + 1, iz) - hAt(ix - 1, iz)) / (2 * dxW);
-        const dhdz = (hAt(ix, iz + 1) - hAt(ix, iz - 1)) / (2 * dzW);
-        const nl = Math.hypot(dhdx, 1, dhdz) || 1;
-        normals[vi * 3] = -dhdx / nl;
-        normals[vi * 3 + 1] = 1 / nl;
-        normals[vi * 3 + 2] = -dhdz / nl;
+        posAt(u, v, ix, iz, pC);
+        positions[vi * 3] = pC[0];
+        positions[vi * 3 + 1] = pC[1];
+        positions[vi * 3 + 2] = pC[2];
+        if (useVd) {
+          const ixL = Math.max(0, ix - 1), ixR = Math.min(R - 1, ix + 1);
+          const izD = Math.max(0, iz - 1), izU = Math.min(R - 1, iz + 1);
+          posAt(ixL / (R - 1), v, ixL, iz, pL);
+          posAt(ixR / (R - 1), v, ixR, iz, pR);
+          posAt(u, izD / (R - 1), ix, izD, pD);
+          posAt(u, izU / (R - 1), ix, izU, pU);
+          const tx0 = pR[0] - pL[0], tx1 = pR[1] - pL[1], tx2 = pR[2] - pL[2];
+          const tz0 = pU[0] - pD[0], tz1 = pU[1] - pD[1], tz2 = pU[2] - pD[2];
+          const nx = tz1 * tx2 - tz2 * tx1;
+          const ny = tz2 * tx0 - tz0 * tx2;
+          const nz = tz0 * tx1 - tz1 * tx0;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          normals[vi * 3] = nx / nl;
+          normals[vi * 3 + 1] = ny / nl;
+          normals[vi * 3 + 2] = nz / nl;
+        } else {
+          const dhdx = (hAt(ix + 1, iz) - hAt(ix - 1, iz)) / (2 * dxW);
+          const dhdz = (hAt(ix, iz + 1) - hAt(ix, iz - 1)) / (2 * dzW);
+          const nl = Math.hypot(dhdx, 1, dhdz) || 1;
+          normals[vi * 3] = -dhdx / nl;
+          normals[vi * 3 + 1] = 1 / nl;
+          normals[vi * 3 + 2] = -dhdz / nl;
+        }
         uvs[vi * 2] = u;
         uvs[vi * 2 + 1] = v;
       }

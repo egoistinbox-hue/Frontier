@@ -8,7 +8,7 @@
    baked asynchronously via a parallel Web Worker pool (with main-thread fallback).
 ==========================================================================================================================================*/
 
-import { GpuErosionEngine5079 } from '../Simulation/GpuErosionEngine5079.js';
+import { GpuErosionEngine5079, TERRAIN_RESOLUTION_OPTIONS } from '../Simulation/GpuErosionEngine5079.js';
 import { DEFAULT_EROSION_PARAMS } from '../Simulation/ErosionPresets5079.js';
 import { createStrataColumnPreset } from '../Simulation/StratigraphicColumn.js';
 import { createRng } from '../Simulation/Prng.js';
@@ -29,9 +29,28 @@ import {
 import { DESERT_ROCK2_MAP } from './DesertRock2Presets.js';
 import { embedRock2FormationsIntoHeightfield } from './Rock2TerrainEmbed.js';
 import { WindErosionVisuals } from './WindErosionVisuals.js';
+import {
+    getPresetOverhangDefaults,
+    buildOverhangField,
+    combineOverhangFields,
+    applyOverhangBrush,
+    sampleVecDispBilinear
+} from './CanyonOverhangField.js';
 import { windCompassFromAzimuth } from '../Simulation/WindFieldDebug.js';
 
 const DEG2RAD = Math.PI / 180;
+const _tmpDispPick = [0, 0, 0, 0];
+
+function syncRangeFill(rangeEl)
+{
+    if (!rangeEl) return;
+    const min = Number(rangeEl.min);
+    const max = Number(rangeEl.max);
+    const val = Number(rangeEl.value);
+    const t = max > min ? Clamp((val - min) / (max - min), 0, 1) : 0;
+    rangeEl.style.setProperty('--fill', `${(t * 100).toFixed(2)}%`);
+    rangeEl.style.setProperty('--fraction', t.toFixed(4));
+}
 
 /*==========================================================================================================================================
                                                 INLINE GLSL (LINEAR + ACES + GAMMA PARITY)
@@ -404,7 +423,7 @@ class Rock2BakePool
         this.useWorkers = typeof Worker !== 'undefined';
         if (this.useWorkers)
         {
-            const url = new URL('./DesertRock2Worker.js?v=20261218d', import.meta.url);
+            const url = new URL('./DesertRock2Worker.js?v=20261218e', import.meta.url);
             for (let i = 0; i < count; i++)
             {
                 try
@@ -477,7 +496,7 @@ class Rock2BakePool
         if (!this.useWorkers && this.queue.length > 0)
         {
             const item = this.queue.shift();
-            import('./DesertRock2Worker.js?v=20261218d')
+            import('./DesertRock2Worker.js?v=20261218e')
                 .then(mod => item.resolve(mod.bakeDesertRock2Sync(item.req)))
                 .catch(item.reject)
                 .finally(() => this._pump());
@@ -515,7 +534,12 @@ export class DesertCanyonViewerApp
             throw new Error('EXT_color_buffer_float is required for GpuErosionEngine5079.');
         }
 
-        this.gridRes = 512;
+        const urlParams = new URLSearchParams(window.location.search);
+        this.maxTexSize = Math.max(512, this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) || 4096);
+        this.resOptions = TERRAIN_RESOLUTION_OPTIONS.filter(r => r <= this.maxTexSize);
+        if (this.resOptions.length === 0) this.resOptions = [256, 512];
+        const reqRes = Number(urlParams.get('res'));
+        this.gridRes = this.resOptions.includes(reqRes) ? reqRes : (this.resOptions.includes(512) ? 512 : this.resOptions[0]);
         this.gpu = new GpuErosionEngine5079(this.gl, null, {
             gridSize: this.gridRes,
             worldSpan: WORLD_SPAN_M
@@ -533,8 +557,26 @@ export class DesertCanyonViewerApp
         this.emptyVao = this.gl.createVertexArray();
         this.roadTex = this._createRgba8Texture(this.gridRes);
         this.guideTex = this._createRgba8Texture(this.gridRes);
+        this.vecDispTex = this._createRgba32fTexture(4);
         this.gpu.erosionGuideTex = this.guideTex;
         this.windVisuals = new WindErosionVisuals(this.gl, WORLD_SPAN_M);
+
+        // 3D canyon wall push/pull displacement & interactive sculpt brush state
+        this.overhangParams = getPresetOverhangDefaults(DESERT_CANYON_PRESETS[0].id);
+        this.overhangField = null;
+        this.overhangSculpt = null;
+        this.vecDispRgba = null;
+        this.vecDispRes = 0;
+        this.hasManualSculpt = false;
+        this._overhangDirty = false;
+        this._lastOverhangRebuildMs = 0;
+        this.roadBytes = null;
+        this.brushMode = 'orbit'; // 'orbit' | 'push' | 'pull' | 'smooth'
+        this.brushRadius = 34;
+        this.brushStrength = 1.0;
+        this.brushHover = null;   // { x, y, z, nx, nz }
+        this._lastInvViewProj = null;
+        this._lastEye = [0, 140, 360];
 
         const workerCount = Math.min(4, Math.max(2, (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? navigator.hardwareConcurrency - 1 : 4));
         this.rockPool = new Rock2BakePool(workerCount);
@@ -629,6 +671,227 @@ export class DesertCanyonViewerApp
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, res, res, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(res * res * 4));
         gl.bindTexture(gl.TEXTURE_2D, null);
         return tex;
+    }
+
+    _createRgba32fTexture(res)
+    {
+        const gl = this.gl;
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, res, res, 0, gl.RGBA, gl.FLOAT, new Float32Array(res * res * 4));
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        return tex;
+    }
+
+    _applyResolution(newRes)
+    {
+        const r = this.resOptions.includes(newRes) ? newRes : this.gridRes;
+        if (r === this.gridRes) { this._syncResolutionUi(this.gridRes); return; }
+        const errBox = document.getElementById('dc-error');
+        if (errBox) errBox.hidden = true;
+        try
+        {
+            this.gpu.setResolution(r);
+            this.gridRes = this.gpu.gridRes;
+            this.gl.deleteTexture(this.roadTex);
+            this.gl.deleteTexture(this.guideTex);
+            this.roadTex = this._createRgba8Texture(this.gridRes);
+            this.guideTex = this._createRgba8Texture(this.gridRes);
+            this.gpu.erosionGuideTex = this.guideTex;
+            const savedOh = { ...this.overhangParams };
+            this.loadMap(this.mapIndex, this.seed, false);
+            this.overhangParams = savedOh;
+            this._rebuildOverhangField(true);
+            this._syncControlsUi();
+        }
+        catch (err)
+        {
+            this.gridRes = this.gpu.gridRes;
+            this._syncResolutionUi(this.gridRes);
+            if (errBox)
+            {
+                errBox.hidden = false;
+                errBox.textContent = `Could not allocate ${r}×${r} GPU buffers (${err?.message || err}). Staying at ${this.gridRes}×${this.gridRes}.`;
+            }
+        }
+    }
+
+    _rebuildOverhangField(resetSculpt = false)
+    {
+        if (!this.channels) return;
+        const preset = DESERT_CANYON_PRESETS[this.mapIndex];
+        const p = this.gpu.params;
+        const maxRes = 512;
+        const field = buildOverhangField(this.channels, this.overhangParams, {
+            worldSpan: WORLD_SPAN_M,
+            maxRes,
+            falloffInner: preset.falloff.inner,
+            falloffOuter: preset.falloff.outer,
+            seed: this.seed,
+            roadBytes: this.roadBytes && this.roadBytes.length === this.channels.res * this.channels.res * 4 ? this.roadBytes : null,
+            strataEnabled: Boolean(p.strataColumnEnabled),
+            strataBeds: p.strataBeds,
+            strataBaseM: p.strataColumnBaseM,
+        });
+        this.overhangField = field;
+        const R = field.res;
+        if (resetSculpt || !this.overhangSculpt || this.overhangSculpt.length !== R * R * 3)
+        {
+            this.overhangSculpt = new Float32Array(R * R * 3);
+            this.hasManualSculpt = false;
+        }
+        if (!this.vecDispRgba || this.vecDispRes !== R)
+        {
+            this.vecDispRgba = new Float32Array(R * R * 4);
+            this.vecDispRes = R;
+            this.gl.deleteTexture(this.vecDispTex);
+            this.vecDispTex = this._createRgba32fTexture(R);
+        }
+        combineOverhangFields(this.vecDispRgba, field.procDisp, this.overhangSculpt, this.overhangParams.enabled);
+        this._uploadOverhangTex(null);
+        this._overhangDirty = false;
+        this._lastOverhangRebuildMs = performance.now();
+
+        const stEl = document.getElementById('dc-oh-stats');
+        if (stEl)
+        {
+            if (this.overhangParams.enabled)
+            {
+                const st = field.stats;
+                stEl.textContent = `Out +${st.maxOutM.toFixed(1)} m · In −${st.maxInM.toFixed(1)} m · ${R}×${R} field${this.hasManualSculpt ? ' · sculpted' : ''}`;
+            }
+            else
+            {
+                stEl.textContent = this.hasManualSculpt ? `Manual sculpt only (${R}×${R} field)` : 'Procedural overhangs off · flat heightmap walls';
+            }
+        }
+    }
+
+    _uploadOverhangTex(dirty)
+    {
+        if (!this.vecDispTex || !this.vecDispRgba || this.vecDispRes <= 0) return;
+        const gl = this.gl;
+        const R = this.vecDispRes;
+        gl.bindTexture(gl.TEXTURE_2D, this.vecDispTex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        if (!dirty)
+        {
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, R, R, gl.RGBA, gl.FLOAT, this.vecDispRgba);
+        }
+        else
+        {
+            const w = dirty.x1 - dirty.x0 + 1;
+            const h = dirty.z1 - dirty.z0 + 1;
+            const sub = new Float32Array(w * h * 4);
+            for (let z = 0; z < h; z++)
+            {
+                const srcOff = ((dirty.z0 + z) * R + dirty.x0) * 4;
+                sub.set(this.vecDispRgba.subarray(srcOff, srcOff + w * 4), z * w * 4);
+            }
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, dirty.x0, dirty.z0, w, h, gl.RGBA, gl.FLOAT, sub);
+        }
+        gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+
+    _raycastTerrain(clientX, clientY)
+    {
+        if (!this.channels || !this._lastInvViewProj) return null;
+        const rect = this.canvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return null;
+        const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = 1 - ((clientY - rect.top) / rect.height) * 2;
+        const m = this._lastInvViewProj;
+        const unproj = (zNdc) =>
+        {
+            const x = m[0] * nx + m[4] * ny + m[8] * zNdc + m[12];
+            const y = m[1] * nx + m[5] * ny + m[9] * zNdc + m[13];
+            const z = m[2] * nx + m[6] * ny + m[10] * zNdc + m[14];
+            const w = m[3] * nx + m[7] * ny + m[11] * zNdc + m[15] || 1e-6;
+            return [x / w, y / w, z / w];
+        };
+        const pNear = unproj(-1);
+        const pFar = unproj(1);
+        let dx = pFar[0] - pNear[0], dy = pFar[1] - pNear[1], dz = pFar[2] - pNear[2];
+        const dl = Math.hypot(dx, dy, dz) || 1;
+        dx /= dl; dy /= dl; dz /= dl;
+
+        const half = WORLD_SPAN_M * 0.5;
+        const useVd = Boolean(this.vecDispRgba && this.vecDispRes > 1 && (this.overhangParams.enabled || this.hasManualSculpt));
+        const surfaceYAt = (wx, wz) =>
+        {
+            const base = this.sampleChannels(wx, wz).h;
+            if (!useVd) return base;
+            // Fixed-point 1-step inverse shift so ray-picking catches protruding overhangs & recessed alcoves accurately
+            sampleVecDispBilinear(this.vecDispRgba, this.vecDispRes, WORLD_SPAN_M, wx, wz, _tmpDispPick);
+            const s2 = this.sampleChannels(wx - _tmpDispPick[0], wz - _tmpDispPick[2]).h;
+            return s2 + _tmpDispPick[1];
+        };
+
+        let prevT = 2.0;
+        let prevDiff = 1e6;
+        const maxT = 2800;
+        let step = 4.0;
+        for (let t = 4.0; t <= maxT; t += step)
+        {
+            const wx = pNear[0] + dx * t;
+            const wy = pNear[1] + dy * t;
+            const wz = pNear[2] + dz * t;
+            if (Math.abs(wx) <= half && Math.abs(wz) <= half)
+            {
+                const sy = surfaceYAt(wx, wz);
+                const diff = wy - sy;
+                if (diff <= 0 && prevDiff > 0)
+                {
+                    let lo = prevT, hi = t;
+                    for (let k = 0; k < 6; k++)
+                    {
+                        const mid = 0.5 * (lo + hi);
+                        const mx = pNear[0] + dx * mid, my = pNear[1] + dy * mid, mz = pNear[2] + dz * mid;
+                        if (my - surfaceYAt(mx, mz) <= 0) hi = mid; else lo = mid;
+                    }
+                    const ht = 0.5 * (lo + hi);
+                    const hx = pNear[0] + dx * ht, hy = pNear[1] + dy * ht, hz = pNear[2] + dz * ht;
+                    // Fallback horizontal normal points toward camera if picking a flatter edge
+                    const cx = this._lastEye[0] - hx, cz = this._lastEye[2] - hz;
+                    const cl = Math.hypot(cx, cz) || 1;
+                    return { x: hx, y: hy, z: hz, nx: cx / cl, nz: cz / cl };
+                }
+                prevDiff = diff;
+            }
+            prevT = t;
+            step = t < 260 ? 3.5 : t < 700 ? 6.0 : 12.0;
+        }
+        return null;
+    }
+
+    _strokeOverhangBrush(hit)
+    {
+        if (!hit || !this.overhangField || !this.overhangSculpt) return;
+        const res = applyOverhangBrush(this.overhangSculpt, this.overhangField, WORLD_SPAN_M, {
+            mode: this.brushMode,
+            x: hit.x,
+            y: hit.y,
+            z: hit.z,
+            radius: this.brushRadius,
+            strength: this.brushStrength,
+            fallbackNx: hit.nx,
+            fallbackNz: hit.nz,
+        });
+        if (!res.modified) return;
+        this.hasManualSculpt = true;
+        combineOverhangFields(
+            this.vecDispRgba,
+            this.overhangField.procDisp,
+            this.overhangSculpt,
+            this.overhangParams.enabled,
+            res.x0, res.z0, res.x1, res.z1, this.vecDispRes
+        );
+        this._uploadOverhangTex(res);
     }
 
     _resize()
@@ -731,7 +994,7 @@ export class DesertCanyonViewerApp
             name: 'Desert',
             maskLayerId: mask.id,
             bounds: { x: -WORLD_SPAN_M * 0.5, z: -WORLD_SPAN_M * 0.5, width: WORLD_SPAN_M, depth: WORLD_SPAN_M },
-            resolution: Math.min(R, 224),
+            resolution: Math.min(R, R >= 1024 ? 512 : R >= 768 ? 384 : 256),
             baseElevation: 0.0,
             slabThickness: 0.0,
             shorelineBevel: 0.0,
@@ -1077,6 +1340,7 @@ export class DesertCanyonViewerApp
         }
 
         const gl = this.gl;
+        this.roadBytes = roadBytes;
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.bindTexture(gl.TEXTURE_2D, this.roadTex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, R, R, 0, gl.RGBA, gl.UNSIGNED_BYTE, roadBytes);
@@ -1109,6 +1373,8 @@ export class DesertCanyonViewerApp
             minH, maxH: Math.max(minH + 1, maxH),
             erodedReady: false
         };
+        this.overhangParams = getPresetOverhangDefaults(preset.id);
+        this._rebuildOverhangField(true);
         this.showWindStreamlines = Boolean(preset.defaultShowWindStreamlines);
         this.showWindChips = Boolean(preset.defaultShowWindChips);
         if (this.showWindStreamlines || this.showWindChips)
@@ -1574,7 +1840,7 @@ export class DesertCanyonViewerApp
     _stepSimulationBudget()
     {
         const isSoft = this.gpu._isSoftwareGl;
-        const budget = isSoft ? 2 : (this.gridRes >= 512 ? 6 : 12);
+        const budget = isSoft ? 1 : (this.gridRes >= 2048 ? 1 : this.gridRes >= 1024 ? 2 : this.gridRes >= 512 ? 6 : 12);
         let ran = 0;
         let finishedQueue = false;
         while (ran < budget && this.phaseQueue.length > 0)
@@ -1604,6 +1870,7 @@ export class DesertCanyonViewerApp
         {
             this.activePhaseLabel = 'Ready';
             this.channels = this._readGpuChannelsToCpu(true);
+            this._rebuildOverhangField(false);
             this._rebuildRockInstances(DESERT_CANYON_PRESETS[this.mapIndex], this.seed);
             this._rebuildWindVisuals(false);
             this._updateStatusUi();
@@ -1615,13 +1882,14 @@ export class DesertCanyonViewerApp
         else if (this.livePlaying)
         {
             this._applyPhaseMode(this.liveMode, this.liveMode === 'wind' ? { windShiftMode: 0 } : {});
-            const liveTake = isSoft ? 1 : 2;
+            const liveTake = (isSoft || this.gridRes >= 1024) ? 1 : 2;
             this.gpu.stepSimulation(liveTake, { suppressSeasonalClimate: true });
             this.activePhaseLabel = `Live · ${this.liveMode}`;
             if (this.gpu.stepCount - this.lastStepReadback >= 40)
             {
                 this.lastStepReadback = this.gpu.stepCount;
                 this.channels = this._readGpuChannelsToCpu(true);
+                this._rebuildOverhangField(false);
                 this._rebuildRockInstances(DESERT_CANYON_PRESETS[this.mapIndex], this.seed);
                 this._rebuildWindVisuals(false);
             }
@@ -1638,9 +1906,12 @@ export class DesertCanyonViewerApp
             return;
         }
         const p = this.gpu.params;
+        const useVd = Boolean(this.vecDispRgba && this.vecDispRes > 1 && (this.overhangParams.enabled || this.hasManualSculpt));
         this.windVisuals.rebuild(this.channels, {
             ...p,
             windPhase: this.gpu.windPhase ?? (this.gpu.stepCount || 0) * 0.65,
+            vecDisp: useVd ? this.vecDispRgba : null,
+            vecDispRes: useVd ? this.vecDispRes : 0,
         }, resetParticles);
         this._windVisualsDirty = false;
         this._lastWindRebuildMs = performance.now();
@@ -1652,6 +1923,11 @@ export class DesertCanyonViewerApp
         this.lastFrame = now;
         this._stepCamera(dt);
         this._stepSimulationBudget();
+        if (this._overhangDirty && now - this._lastOverhangRebuildMs >= 55)
+        {
+            this._rebuildOverhangField(false);
+            this._windVisualsDirty = true;
+        }
         if (this._windVisualsDirty && (this.showWindStreamlines || this.showWindChips) && now - this._lastWindRebuildMs >= 90)
         {
             this._rebuildWindVisuals(false);
@@ -1703,6 +1979,8 @@ export class DesertCanyonViewerApp
         const view = mat4LookAt(eye, this.target);
         const viewProj = mat4Mul(proj, view);
         const invViewProj = mat4Invert(viewProj);
+        this._lastInvViewProj = invViewProj;
+        this._lastEye = eye;
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, W, H);
@@ -1746,6 +2024,11 @@ export class DesertCanyonViewerApp
         this.gpu.params.showSnow = this.showSnow;
         this.gpu.params.showOutcrops = this.showCalvedRocks;
         this.gpu.params.showParticles = this.showParticles;
+        const useVd = Boolean(this.vecDispTex && this.vecDispRes > 1 && (this.overhangParams.enabled || this.hasManualSculpt));
+        const brushCode = this.brushMode === 'push' ? 4 : this.brushMode === 'pull' ? 5 : this.brushMode === 'smooth' ? 6 : 0;
+        const brushLocal = (brushCode > 0 && this.brushHover)
+            ? [this.brushHover.x, this.brushHover.z, this.brushRadius, brushCode]
+            : null;
         this.gpu.renderTerrain(viewProj, eye, sunDir, timeSec, {}, {
             viewMode: this.viewMode,
             showWater: this.showWater,
@@ -1754,6 +2037,9 @@ export class DesertCanyonViewerApp
             edgePlainCol: plainAlbedo,
             roadTex: this.roadTex,
             maskPreviewTex: this.guideTex,
+            vecDispTex: useVd ? this.vecDispTex : null,
+            maxMeshLod: this.gridRes >= 2048 ? 1536 : this.gridRes,
+            brushLocal,
             palette: preset.palette || null,
             noFoliage: preset.noFoliage === true
         });
@@ -1831,7 +2117,9 @@ export class DesertCanyonViewerApp
 
     _exportObj()
     {
-        const mesh = this.gpu.extractMeshForExport(2);
+        const useVd = Boolean(this.vecDispRgba && this.vecDispRes > 1 && (this.overhangParams.enabled || this.hasManualSculpt));
+        const stride = this.gridRes >= 2048 ? 4 : this.gridRes >= 1024 ? 2 : 1;
+        const mesh = this.gpu.extractMeshForExport(stride, useVd ? this.vecDispRgba : null, useVd ? this.vecDispRes : 0);
         if (!mesh || !mesh.positions) return;
         const preset = DESERT_CANYON_PRESETS[this.mapIndex];
         const lines = [`# Frontier Terrain Studio v2 — ${preset.name} (seed ${this.seed})`];
@@ -1849,25 +2137,25 @@ export class DesertCanyonViewerApp
 
     _bindUi()
     {
-        const list = document.getElementById('dc-map-list');
-        if (list)
+        // Map dropdown (Project Zero .studio-select)
+        const mapSel = document.getElementById('dc-map-select');
+        const mapBadge = document.getElementById('dc-map-count-badge');
+        if (mapBadge) mapBadge.textContent = `${DESERT_CANYON_PRESETS.length} Maps`;
+        if (mapSel)
         {
-            list.innerHTML = '';
+            mapSel.textContent = '';
             DESERT_CANYON_PRESETS.forEach((p, idx) =>
             {
-                const btn = document.createElement('button');
-                btn.className = 'dc-map-item';
-                btn.type = 'button';
-                btn.dataset.idx = String(idx);
-                btn.innerHTML = `
-                    <div class="dc-map-row">
-                        <span class="dc-map-num">${String(p.index).padStart(2, '0')}</span>
-                        <span class="dc-map-name">${p.name}</span>
-                    </div>
-                    <div class="dc-map-tags">${p.tags.map(t => `<span>${t}</span>`).join('')}</div>
-                `;
-                btn.addEventListener('click', () => this.loadMap(idx, p.defaultSeed, false));
-                list.appendChild(btn);
+                const opt = document.createElement('option');
+                opt.value = String(idx);
+                opt.textContent = `${String(p.index).padStart(2, '0')} · ${p.name}`;
+                mapSel.appendChild(opt);
+            });
+            mapSel.addEventListener('change', () =>
+            {
+                const idx = Clamp(Number(mapSel.value) || 0, 0, DESERT_CANYON_PRESETS.length - 1);
+                if (idx === this.mapIndex) return;
+                this.loadMap(idx, DESERT_CANYON_PRESETS[idx].defaultSeed, false);
             });
         }
 
@@ -1882,21 +2170,136 @@ export class DesertCanyonViewerApp
             this.loadMap(this.mapIndex, 1000 + Math.floor(Math.random() * 89999), false);
         });
 
-        document.querySelectorAll('[data-res]').forEach(btn =>
+        // Resolution dropdown + Project Zero pill slider (commits on release so dragging doesn't freeze on 4K)
+        const resLabels = {
+            256: '256 × 256 · Fast Preview',
+            512: '512 × 512 · Standard HQ',
+            768: '768 × 768 · Crisp Detail',
+            1024: '1024 × 1024 · Ultra 1K',
+            2048: '2048 × 2048 · Extreme 2K',
+            4096: '4096 × 4096 · Master 4K',
+        };
+        const resSel = document.getElementById('dc-res-select');
+        const resSlider = document.getElementById('dc-res-slider');
+        if (resSel)
+        {
+            resSel.textContent = '';
+            for (const r of this.resOptions)
+            {
+                const opt = document.createElement('option');
+                opt.value = String(r);
+                opt.textContent = resLabels[r] || `${r} × ${r}`;
+                resSel.appendChild(opt);
+            }
+            resSel.addEventListener('change', () =>
+            {
+                const r = Number(resSel.value);
+                this._applyResolution(r);
+            });
+        }
+        if (resSlider)
+        {
+            resSlider.min = '0';
+            resSlider.max = String(Math.max(0, this.resOptions.length - 1));
+            resSlider.step = '1';
+            resSlider.addEventListener('input', () =>
+            {
+                const idx = Clamp(Math.round(Number(resSlider.value)), 0, this.resOptions.length - 1);
+                this._syncResolutionUi(this.resOptions[idx], true);
+            });
+            resSlider.addEventListener('change', () =>
+            {
+                const idx = Clamp(Math.round(Number(resSlider.value)), 0, this.resOptions.length - 1);
+                this._applyResolution(this.resOptions[idx]);
+            });
+        }
+
+        // Helper binding Project Zero .pill-range + .value-pill numeric input pair
+        const bindPillSlider = (rangeId, numId, { scale = 1, decimals = 2, onValue }) =>
+        {
+            const range = document.getElementById(rangeId);
+            const num = document.getElementById(numId);
+            if (!range) return;
+            const min = Number(range.min);
+            const max = Number(range.max);
+            const emit = (raw) =>
+            {
+                const v = Clamp(raw, min, max);
+                range.value = String(v);
+                syncRangeFill(range);
+                if (num)
+                {
+                    const disp = v * scale;
+                    num.value = decimals === 0 ? String(Math.round(disp)) : disp.toFixed(decimals);
+                }
+                onValue(v);
+            };
+            range.addEventListener('input', () => emit(parseFloat(range.value)));
+            num?.addEventListener('change', () =>
+            {
+                const parsed = parseFloat(num.value);
+                if (Number.isFinite(parsed)) emit(parsed / scale);
+                else emit(parseFloat(range.value));
+            });
+        };
+
+        // 3D Canyon Walls (Push / Pull) controls
+        const ohTog = document.getElementById('dc-tog-overhang');
+        ohTog?.addEventListener('change', () =>
+        {
+            this.overhangParams.enabled = ohTog.checked;
+            const badge = document.getElementById('dc-oh-badge');
+            if (badge) badge.textContent = ohTog.checked ? 'ON' : 'OFF';
+            if (this.overhangField && this.vecDispRgba)
+            {
+                combineOverhangFields(this.vecDispRgba, this.overhangField.procDisp, this.overhangSculpt, this.overhangParams.enabled);
+                this._uploadOverhangTex(null);
+                this._overhangDirty = ohTog.checked;
+                this._windVisualsDirty = true;
+            }
+        });
+        const bindOh = (id, key, decimals = 1) => bindPillSlider(id, `${id}-num`, {
+            decimals,
+            onValue: (v) => { this.overhangParams[key] = v; this._overhangDirty = true; }
+        });
+        bindOh('dc-oh-strength', 'strength', 2);
+        bindOh('dc-oh-top', 'topProtrude', 1);
+        bindOh('dc-oh-mid', 'midRecess', 1);
+        bindOh('dc-oh-base', 'baseRecess', 1);
+        bindOh('dc-oh-strata', 'strataLedge', 2);
+        bindOh('dc-oh-noise', 'noiseScale', 2);
+
+        document.querySelectorAll('[data-brush]').forEach(btn =>
         {
             btn.addEventListener('click', () =>
             {
-                const r = Number(btn.dataset.res) === 256 ? 256 : 512;
-                if (r === this.gridRes) return;
-                this.gpu.setResolution(r);
-                this.gridRes = this.gpu.gridRes;
-                this.gl.deleteTexture(this.roadTex);
-                this.gl.deleteTexture(this.guideTex);
-                this.roadTex = this._createRgba8Texture(this.gridRes);
-                this.guideTex = this._createRgba8Texture(this.gridRes);
-                this.gpu.erosionGuideTex = this.guideTex;
-                this.loadMap(this.mapIndex, this.seed, false);
+                this.brushMode = btn.dataset.brush || 'orbit';
+                if (this.brushMode === 'orbit') this.brushHover = null;
+                this.canvas.classList.toggle('is-sculpting', this.brushMode !== 'orbit');
+                this._syncControlsUi();
             });
+        });
+        bindPillSlider('dc-oh-brad', 'dc-oh-brad-num', { decimals: 0, onValue: (v) => { this.brushRadius = v; } });
+        bindPillSlider('dc-oh-bstr', 'dc-oh-bstr-num', { decimals: 1, onValue: (v) => { this.brushStrength = v; } });
+
+        document.getElementById('dc-oh-reset-sculpt')?.addEventListener('click', () =>
+        {
+            if (this.overhangSculpt && this.overhangField && this.vecDispRgba)
+            {
+                this.overhangSculpt.fill(0);
+                this.hasManualSculpt = false;
+                combineOverhangFields(this.vecDispRgba, this.overhangField.procDisp, this.overhangSculpt, this.overhangParams.enabled);
+                this._uploadOverhangTex(null);
+                this._windVisualsDirty = true;
+            }
+        });
+        document.getElementById('dc-oh-reset-proc')?.addEventListener('click', () =>
+        {
+            const preset = DESERT_CANYON_PRESETS[this.mapIndex];
+            this.overhangParams = getPresetOverhangDefaults(preset.id);
+            this._rebuildOverhangField(false);
+            this._windVisualsDirty = true;
+            this._syncControlsUi();
         });
 
         document.querySelectorAll('[data-erode]').forEach(btn =>
@@ -1921,24 +2324,21 @@ export class DesertCanyonViewerApp
             this._syncControlsUi();
         });
 
-        document.querySelectorAll('[data-weather]').forEach(btn =>
+        document.getElementById('dc-weather-select')?.addEventListener('change', (ev) =>
         {
-            btn.addEventListener('click', () =>
-            {
-                const wm = btn.dataset.weather;
-                if (wm === this.weatheringMode) return;
-                this.weatheringMode = wm;
-                this._dispatchRock2Bakes(DESERT_CANYON_PRESETS[this.mapIndex], this.seed, this.loadToken);
-                this._syncControlsUi();
-                this._updateStatusUi();
-            });
-        });
-
-        document.getElementById('dc-erode-rocks')?.addEventListener('click', () =>
-        {
-            this.rockErosionEnabled = !this.rockErosionEnabled;
+            const wm = ev.target.value;
+            if (wm === this.weatheringMode) return;
+            this.weatheringMode = wm;
             this._dispatchRock2Bakes(DESERT_CANYON_PRESETS[this.mapIndex], this.seed, this.loadToken);
             this._syncControlsUi();
+            this._updateStatusUi();
+        });
+
+        const rockErTog = document.getElementById('dc-tog-rock-erosion');
+        rockErTog?.addEventListener('change', () =>
+        {
+            this.rockErosionEnabled = rockErTog.checked;
+            this._dispatchRock2Bakes(DESERT_CANYON_PRESETS[this.mapIndex], this.seed, this.loadToken);
             this._updateStatusUi();
         });
 
@@ -1969,27 +2369,27 @@ export class DesertCanyonViewerApp
         bindWindTog('dc-tog-streamlines', 'showWindStreamlines');
         bindWindTog('dc-tog-windchips', 'showWindChips');
 
-        const bindWindRange = (id, paramKey, valId, fmt) =>
-        {
-            const el = document.getElementById(id);
-            const out = document.getElementById(valId);
-            if (!el) return;
-            el.addEventListener('input', () =>
+        bindPillSlider('dc-wind-az', 'dc-wind-az-num', {
+            decimals: 0,
+            onValue: (v) =>
             {
-                const v = Number(el.value);
-                if (!Number.isFinite(v)) return;
-                this.gpu.params[paramKey] = v;
-                if (out) out.textContent = fmt(v);
+                this.gpu.params.windAzimuth = v;
+                const c = windCompassFromAzimuth(v);
+                const lbl = document.getElementById('dc-wind-az-val');
+                if (lbl) lbl.textContent = `from ${c.fromPoint}`;
+                const bd = document.getElementById('dc-wind-dir-badge');
+                if (bd) bd.textContent = `${Math.round(v)}°`;
                 this._windVisualsDirty = true;
-            });
-        };
-        bindWindRange('dc-wind-az', 'windAzimuth', 'dc-wind-az-val', (v) =>
-        {
-            const c = windCompassFromAzimuth(v);
-            return `${Math.round(v)}° (from ${c.fromPoint})`;
+            }
         });
-        bindWindRange('dc-wind-spd', 'windSpeed', 'dc-wind-spd-val', (v) => `${Math.round(v * 100)}%`);
-        bindWindRange('dc-wind-abr', 'windAbrasion', 'dc-wind-abr-val', (v) => `${v.toFixed(2)}×`);
+        bindPillSlider('dc-wind-spd', 'dc-wind-spd-num', {
+            scale: 100, decimals: 0,
+            onValue: (v) => { this.gpu.params.windSpeed = v; this._windVisualsDirty = true; }
+        });
+        bindPillSlider('dc-wind-abr', 'dc-wind-abr-num', {
+            decimals: 2,
+            onValue: (v) => { this.gpu.params.windAbrasion = v; this._windVisualsDirty = true; }
+        });
 
         document.getElementById('dc-view-hardness-btn')?.addEventListener('click', () =>
         {
@@ -1999,9 +2399,9 @@ export class DesertCanyonViewerApp
             this._syncControlsUi();
         });
 
-        document.querySelectorAll('[data-light]').forEach(btn =>
+        document.getElementById('dc-light-select')?.addEventListener('change', (ev) =>
         {
-            btn.addEventListener('click', () => { this.lightingKey = btn.dataset.light; this._syncControlsUi(); });
+            this.lightingKey = ev.target.value;
         });
 
         document.querySelectorAll('[data-cam]').forEach(btn =>
@@ -2037,7 +2437,19 @@ export class DesertCanyonViewerApp
     _renderMapListActive()
     {
         const p = DESERT_CANYON_PRESETS[this.mapIndex];
-        document.querySelectorAll('.dc-map-item').forEach(b => b.classList.toggle('is-active', Number(b.dataset.idx) === this.mapIndex));
+        const mapSel = document.getElementById('dc-map-select');
+        if (mapSel) mapSel.value = String(this.mapIndex);
+        const tagsEl = document.getElementById('dc-map-tags');
+        if (tagsEl)
+        {
+            tagsEl.textContent = '';
+            for (const tag of (p.tags || []))
+            {
+                const sp = document.createElement('span');
+                sp.textContent = tag;
+                tagsEl.appendChild(sp);
+            }
+        }
         const t = document.getElementById('dc-title');
         const s = document.getElementById('dc-subtitle');
         const si = document.getElementById('dc-seed');
@@ -2046,39 +2458,80 @@ export class DesertCanyonViewerApp
         if (si) si.value = String(this.seed);
     }
 
+    _syncResolutionUi(displayRes = this.gridRes, previewing = false)
+    {
+        const idx = Math.max(0, this.resOptions.indexOf(displayRes));
+        const resSel = document.getElementById('dc-res-select');
+        const resSlider = document.getElementById('dc-res-slider');
+        const resNum = document.getElementById('dc-res-num');
+        const resMeta = document.getElementById('dc-res-meta');
+        const resWarn = document.getElementById('dc-res-warn');
+        if (resSel && !previewing) resSel.value = String(displayRes);
+        if (resSlider)
+        {
+            resSlider.value = String(idx);
+            syncRangeFill(resSlider);
+        }
+        if (resNum) resNum.value = String(displayRes);
+        if (resMeta)
+        {
+            const mpp = WORLD_SPAN_M / Math.max(1, displayRes - 1);
+            resMeta.textContent = `${mpp.toFixed(mpp < 1 ? 2 : 2)} m/px${previewing && displayRes !== this.gridRes ? ' · release to apply' : ''}`;
+        }
+        if (resWarn) resWarn.hidden = displayRes < 2048;
+    }
+
     _syncControlsUi()
     {
-        document.querySelectorAll('[data-res]').forEach(b => b.classList.toggle('is-active', Number(b.dataset.res) === this.gridRes));
-        document.querySelectorAll('[data-weather]').forEach(b => b.classList.toggle('is-active', b.dataset.weather === this.weatheringMode));
-        document.querySelectorAll('[data-light]').forEach(b => b.classList.toggle('is-active', b.dataset.light === this.lightingKey));
+        this._syncResolutionUi(this.gridRes, false);
+        const wSel = document.getElementById('dc-weather-select');
+        if (wSel) wSel.value = this.weatheringMode;
+        const lSel = document.getElementById('dc-light-select');
+        if (lSel) lSel.value = this.lightingKey;
         document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('is-active', b.dataset.cam === this.cameraPreset));
-        const erBtn = document.getElementById('dc-erode-rocks');
-        if (erBtn)
-        {
-            erBtn.classList.toggle('is-active', this.rockErosionEnabled);
-            erBtn.textContent = this.rockErosionEnabled ? 'SDF Wind+Rain Erosion: ON' : 'SDF Wind+Rain Erosion: OFF';
-        }
+        document.querySelectorAll('[data-brush]').forEach(b => b.classList.toggle('is-active', b.dataset.brush === this.brushMode));
         const setChk = (id, v) => { const e = document.getElementById(id); if (e) e.checked = Boolean(v); };
+        setChk('dc-tog-rock-erosion', this.rockErosionEnabled);
         setChk('dc-tog-streamlines', this.showWindStreamlines);
         setChk('dc-tog-windchips', this.showWindChips);
         setChk('dc-tog-particles', this.showParticles);
+        setChk('dc-tog-grass', this.showGrass);
+        setChk('dc-tog-overhang', this.overhangParams.enabled);
+        const ohBadge = document.getElementById('dc-oh-badge');
+        if (ohBadge) ohBadge.textContent = this.overhangParams.enabled ? 'ON' : 'OFF';
+
+        const setPill = (rangeId, numId, val, scale = 1, decimals = 2) =>
+        {
+            const r = document.getElementById(rangeId);
+            const n = document.getElementById(numId);
+            if (r) { r.value = String(val); syncRangeFill(r); }
+            if (n)
+            {
+                const d = val * scale;
+                n.value = decimals === 0 ? String(Math.round(d)) : d.toFixed(decimals);
+            }
+        };
+        const oh = this.overhangParams;
+        setPill('dc-oh-strength', 'dc-oh-strength-num', oh.strength, 1, 2);
+        setPill('dc-oh-top', 'dc-oh-top-num', oh.topProtrude, 1, 1);
+        setPill('dc-oh-mid', 'dc-oh-mid-num', oh.midRecess, 1, 1);
+        setPill('dc-oh-base', 'dc-oh-base-num', oh.baseRecess, 1, 1);
+        setPill('dc-oh-strata', 'dc-oh-strata-num', oh.strataLedge, 1, 2);
+        setPill('dc-oh-noise', 'dc-oh-noise-num', oh.noiseScale, 1, 2);
+        setPill('dc-oh-brad', 'dc-oh-brad-num', this.brushRadius, 1, 0);
+        setPill('dc-oh-bstr', 'dc-oh-bstr-num', this.brushStrength, 1, 1);
 
         const p = this.gpu.params;
         const az = Number(p.windAzimuth ?? 28);
         const spd = Number(p.windSpeed ?? 0.65);
         const abr = Number(p.windAbrasion ?? 0.90);
-        const azEl = document.getElementById('dc-wind-az');
+        setPill('dc-wind-az', 'dc-wind-az-num', az, 1, 0);
         const azVal = document.getElementById('dc-wind-az-val');
-        if (azEl) azEl.value = String(az);
-        if (azVal) azVal.textContent = `${Math.round(az)}° (from ${windCompassFromAzimuth(az).fromPoint})`;
-        const spdEl = document.getElementById('dc-wind-spd');
-        const spdVal = document.getElementById('dc-wind-spd-val');
-        if (spdEl) spdEl.value = String(spd);
-        if (spdVal) spdVal.textContent = `${Math.round(spd * 100)}%`;
-        const abrEl = document.getElementById('dc-wind-abr');
-        const abrVal = document.getElementById('dc-wind-abr-val');
-        if (abrEl) abrEl.value = String(abr);
-        if (abrVal) abrVal.textContent = `${abr.toFixed(2)}×`;
+        if (azVal) azVal.textContent = `from ${windCompassFromAzimuth(az).fromPoint}`;
+        const wdBadge = document.getElementById('dc-wind-dir-badge');
+        if (wdBadge) wdBadge.textContent = `${Math.round(az)}°`;
+        setPill('dc-wind-spd', 'dc-wind-spd-num', spd, 100, 0);
+        setPill('dc-wind-abr', 'dc-wind-abr-num', abr, 1, 2);
         const hBtn = document.getElementById('dc-view-hardness-btn');
         if (hBtn)
         {
@@ -2132,19 +2585,22 @@ export class DesertCanyonViewerApp
             meta.appendChild(elev);
             const slider = document.createElement('input');
             slider.type = 'range';
-            slider.className = 'dc-range dc-bed-slider';
+            slider.className = 'pill-range dc-bed-slider';
             slider.min = '0.08';
             slider.max = '0.98';
             slider.step = '0.02';
             slider.value = String(bed.hardness ?? 0.55);
-            slider.title = `Hardness for ${name.textContent} (soft = fast wind chipping, hard = resistant ledge)`;
+            syncRangeFill(slider);
+            slider.title = `Hardness for ${name.textContent} (soft = fast wind chipping & inward recess, hard = protruding ledge)`;
             slider.addEventListener('input', () =>
             {
                 const nh = Clamp(Number(slider.value), 0.08, 0.98);
+                syncRangeFill(slider);
                 elev.textContent = `${bot}–${top}m · H ${nh.toFixed(2)}`;
                 const cur = Array.isArray(this.gpu.params.strataBeds) ? this.gpu.params.strataBeds : [];
                 this.gpu.params.strataBeds = cur.map((b, idx) => (idx === i ? { ...b, hardness: nh } : b));
                 this.gpu._strataFastSig = null;
+                this._overhangDirty = true;
                 this._windVisualsDirty = true;
             });
             row.appendChild(sw);
@@ -2161,7 +2617,12 @@ export class DesertCanyonViewerApp
         const txt = document.getElementById('dc-pill-text');
         const pct = this.totalPlanSteps > 0 ? Math.min(100, (this.donePlanSteps / this.totalPlanSteps) * 100) : 100;
         if (bar) bar.style.width = `${pct.toFixed(1)}%`;
-        if (playBtn) playBtn.textContent = (this.phaseQueue.length > 0 || this.livePlaying) ? '❚❚' : '▶';
+        const isRunning = this.phaseQueue.length > 0 || this.livePlaying;
+        if (playBtn)
+        {
+            playBtn.textContent = isRunning ? '❚❚' : '▶';
+            playBtn.classList.toggle('active', isRunning);
+        }
         if (txt)
         {
             const rockStr = this.rocksTotal === 0
@@ -2180,12 +2641,38 @@ export class DesertCanyonViewerApp
         c.addEventListener('pointerdown', (e) =>
         {
             c.setPointerCapture(e.pointerId);
-            this.dragging = (e.button === 2 || e.button === 1 || e.shiftKey) ? 'pan' : 'orbit';
+            if (e.button === 0 && !e.shiftKey && !e.altKey && this.brushMode !== 'orbit')
+            {
+                this.dragging = 'sculpt';
+                const hit = this._raycastTerrain(e.clientX, e.clientY);
+                this.brushHover = hit;
+                if (hit) this._strokeOverhangBrush(hit);
+            }
+            else if (e.button === 0 && e.altKey)
+            {
+                this.dragging = 'orbit';
+            }
+            else
+            {
+                this.dragging = (e.button === 2 || e.button === 1 || e.shiftKey) ? 'pan' : 'orbit';
+            }
             this.lastPtr = [e.clientX, e.clientY];
         });
         c.addEventListener('pointermove', (e) =>
         {
-            if (!this.dragging) return;
+            if (this.dragging === 'sculpt')
+            {
+                const hit = this._raycastTerrain(e.clientX, e.clientY);
+                this.brushHover = hit;
+                if (hit) this._strokeOverhangBrush(hit);
+                this.lastPtr = [e.clientX, e.clientY];
+                return;
+            }
+            if (!this.dragging)
+            {
+                if (this.brushMode !== 'orbit') this.brushHover = this._raycastTerrain(e.clientX, e.clientY);
+                return;
+            }
             const dx = e.clientX - this.lastPtr[0];
             const dy = e.clientY - this.lastPtr[1];
             this.lastPtr = [e.clientX, e.clientY];
@@ -2203,7 +2690,12 @@ export class DesertCanyonViewerApp
                 this.goalTarget[1] += dy * sc;
             }
         });
-        const up = () => { this.dragging = null; };
+        const up = () =>
+        {
+            if (this.dragging === 'sculpt') this._windVisualsDirty = true;
+            this.dragging = null;
+        };
+        c.addEventListener('pointerleave', () => { if (!this.dragging) this.brushHover = null; });
         c.addEventListener('pointerup', up);
         c.addEventListener('pointercancel', up);
         c.addEventListener('wheel', (e) =>

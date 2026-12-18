@@ -122,6 +122,130 @@ function evalSubsetUnionSdf(prims, idxBuf, count, lx, ly, lz)
     return dAcc;
 }
 
+function hash2(ix, iz, seed)
+{
+    let h = Math.imul(ix | 0, 374761393) ^ Math.imul(iz | 0, 668265263) ^ Math.imul(seed | 0, 1442695041);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+function vnoise2(x, z, seed)
+{
+    const ix = Math.floor(x), iz = Math.floor(z);
+    const fx = x - ix, fz = z - iz;
+    const ux = fx * fx * (3.0 - 2.0 * fx);
+    const uz = fz * fz * (3.0 - 2.0 * fz);
+    const a = hash2(ix, iz, seed);
+    const b = hash2(ix + 1, iz, seed);
+    const c = hash2(ix, iz + 1, seed);
+    const d = hash2(ix + 1, iz + 1, seed);
+    return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+
+function catmullRom(p0, p1, p2, p3, t)
+{
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return 0.5 * (
+        (2.0 * p1) +
+        (-p0 + p2) * t +
+        (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
+        (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+    );
+}
+
+function sampleBicubic(src, R, fx, fz)
+{
+    const maxI = R - 1;
+    const ix = Math.floor(fx), iz = Math.floor(fz);
+    const tx = fx - ix, tz = fz - iz;
+    const x0 = clamp(ix - 1, 0, maxI), x1 = clamp(ix, 0, maxI), x2 = clamp(ix + 1, 0, maxI), x3 = clamp(ix + 2, 0, maxI);
+    const z0 = clamp(iz - 1, 0, maxI), z1 = clamp(iz, 0, maxI), z2 = clamp(iz + 1, 0, maxI), z3 = clamp(iz + 2, 0, maxI);
+    const r0 = catmullRom(src[z0 * R + x0], src[z0 * R + x1], src[z0 * R + x2], src[z0 * R + x3], tx);
+    const r1 = catmullRom(src[z1 * R + x0], src[z1 * R + x1], src[z1 * R + x2], src[z1 * R + x3], tx);
+    const r2 = catmullRom(src[z2 * R + x0], src[z2 * R + x1], src[z2 * R + x2], src[z2 * R + x3], tx);
+    const r3 = catmullRom(src[z3 * R + x0], src[z3 * R + x1], src[z3 * R + x2], src[z3 * R + x3], tx);
+    return catmullRom(r0, r1, r2, r3, tz);
+}
+
+function sampleBilinear(src, R, fx, fz)
+{
+    const maxI = R - 1;
+    const x0 = clamp(Math.floor(fx), 0, maxI), z0 = clamp(Math.floor(fz), 0, maxI);
+    const x1 = Math.min(maxI, x0 + 1), z1 = Math.min(maxI, z0 + 1);
+    const tx = fx - x0, tz = fz - z0;
+    const a = src[z0 * R + x0], b = src[z0 * R + x1];
+    const c = src[z1 * R + x0], d = src[z1 * R + x1];
+    return a + (b - a) * tx + (c - a) * tz + (a - b - c + d) * tx * tz;
+}
+
+/**
+ * Adds crisp multi-octave geological fracture cracks, ridged-fBM couloir seeds, and weathered
+ * rock micro-relief directly onto embedded Rock 2.0 surfaces at full grid resolution `R`.
+ * Without this, smooth Pure-SDF silhouettes erode in uniform vertical streaks instead of
+ * branching dendritic gullies like Terrain Studio v2's fractal canyon presets.
+ */
+function applyGeologicalRockMicroRelief(bed, origBed, R, worldSpan, seed, ampScale)
+{
+    if (ampScale <= 0.01) return;
+    const half = worldSpan * 0.5;
+    const step = worldSpan / (R - 1);
+    const inv2Step = 0.5 / step;
+    // Extra fine octaves automatically kick in at 1024..4096 so higher height resolution adds genuine rock grain
+    const fineOct = R >= 1024 ? 1.0 : (R >= 768 ? 0.65 : 0.32);
+    const s1 = (seed ^ 0x2c1b3c6d) | 0;
+    const s2 = (seed ^ 0x517cc1b7) | 0;
+    const s3 = (seed ^ 0x9e3779b9) | 0;
+
+    for (let z = 1; z < R - 1; z++)
+    {
+        const wz = -half + z * step;
+        const row = z * R;
+        for (let x = 1; x < R - 1; x++)
+        {
+            const i = row + x;
+            const lift = bed[i] - origBed[i];
+            if (lift <= 0.45) continue;
+
+            const wx = -half + x * step;
+            const hC = bed[i];
+            const gx = (bed[i + 1] - bed[i - 1]) * inv2Step;
+            const gz = (bed[i + R] - bed[i - R]) * inv2Step;
+            const slope = Math.hypot(gx, gz);
+
+            // Domain-warped 3-octave ridged fBM for rugged cliff facets & rain-catching couloir channels
+            const px = wx * 0.022, pz = wz * 0.022;
+            const qx = (vnoise2(px * 0.72 + 4.1, pz * 0.72 - 2.3, s1) - 0.5) * 1.45;
+            const qz = (vnoise2(px * 0.72 - 7.7, pz * 0.72 + 5.9, s2) - 0.5) * 1.45;
+            const r0 = 1.0 - Math.abs(vnoise2(px + qx, pz + qz, s1) * 2.0 - 1.0);
+            const r1 = 1.0 - Math.abs(vnoise2((px + qx) * 2.18 + 11.3, (pz + qz) * 2.18 - 6.7, s2) * 2.0 - 1.0);
+            const r2 = 1.0 - Math.abs(vnoise2(wx * 0.095 + qx, wz * 0.095 + qz, s3) * 2.0 - 1.0);
+            let ridge = (r0 * r0 * 0.54 + r1 * r1 * 0.30 + r2 * r2 * 0.16) - 0.46;
+
+            if (fineOct > 0.35)
+            {
+                const r3 = 1.0 - Math.abs(vnoise2(wx * 0.21 + 3.7, wz * 0.21 - 9.2, s1 + 19) * 2.0 - 1.0);
+                ridge += (r3 * r3 - 0.42) * 0.18 * fineOct;
+            }
+
+            // Dual conjugate vertical tectonic joint fissures (carves natural Colorado Plateau fins & chimneys)
+            const jx = wx * 0.036 + qx * 1.15;
+            const jz = wz * 0.036 + qz * 1.15;
+            const jA = Math.abs(Math.sin((jx * 0.84 + jz * 0.54) * Math.PI));
+            const jB = Math.abs(Math.sin((jx * -0.46 + jz * 0.89 + 0.37) * Math.PI));
+            const crackA = 1.0 - smoothstep(0.0, 0.16, jA);
+            const crackB = 1.0 - smoothstep(0.0, 0.13, jB);
+            const jointCarve = Math.max(crackA, crackB * 0.78);
+
+            // Stronger on steep cliffs/shoulders, gentler on flat caprock mesas so overlook decks remain clean
+            const slopeW = 0.22 + 0.92 * smoothstep(0.28, 1.35, slope);
+            const liftW = smoothstep(0.45, 7.5, lift) * Math.min(1.35, 0.45 + lift / 36.0);
+            const delta = (ridge * 4.8 * slopeW - jointCarve * 3.1 * (0.25 + 0.75 * slopeW)) * liftW * ampScale;
+            bed[i] = Math.max(origBed[i] * 0.985, hC + delta);
+        }
+    }
+}
+
 /**
  * Evaluates and embeds an array of Rock 2.0 placements directly into `bed` (and optionally `coarse`, `fine`, `water`).
  */
@@ -139,6 +263,95 @@ export function embedRock2FormationsIntoHeightfield(placements, grid)
         stageFilter = null
     } = grid;
 
+    // Fast path for high resolutions (768..4096): evaluate the heavy CPU SDF sphere-trace on a 512x512
+    // working grid, Catmull-Rom bicubic-upsample ONLY the positive rock elevation delta onto the full
+    // R x R terrain (preserving full-res underlying splines/landforms), then add full-res fractal relief.
+    const maxSdfRes = grid.maxSdfRes ?? 512;
+    if (R > maxSdfRes && grid._isWorkingGrid !== true)
+    {
+        const wR = maxSdfRes;
+        const wn = wR * wR;
+        const wBed0 = new Float32Array(wn);
+        const wBed = new Float32Array(wn);
+        const wCoarse0 = coarse ? new Float32Array(wn) : null;
+        const wCoarse = coarse ? new Float32Array(wn) : null;
+        const wFine0 = fine ? new Float32Array(wn) : null;
+        const wFine = fine ? new Float32Array(wn) : null;
+        const wWater = water ? new Float32Array(wn) : null;
+        const toSrc = (R - 1) / (wR - 1);
+        for (let z = 0; z < wR; z++)
+        {
+            const fz = z * toSrc;
+            const row = z * wR;
+            for (let x = 0; x < wR; x++)
+            {
+                const fx = x * toSrc;
+                const i = row + x;
+                const b = sampleBilinear(bed, R, fx, fz);
+                wBed0[i] = b;
+                wBed[i] = b;
+                if (wCoarse) { const c = sampleBilinear(coarse, R, fx, fz); wCoarse0[i] = c; wCoarse[i] = c; }
+                if (wFine) { const f = sampleBilinear(fine, R, fx, fz); wFine0[i] = f; wFine[i] = f; }
+                if (wWater) wWater[i] = sampleBilinear(water, R, fx, fz);
+            }
+        }
+        const count = embedRock2FormationsIntoHeightfield(placements, {
+            ...grid,
+            res: wR,
+            bed: wBed,
+            coarse: wCoarse,
+            fine: wFine,
+            water: wWater,
+            _isWorkingGrid: true
+        });
+        if (count === 0) return 0;
+
+        const dBed = new Float32Array(wn);
+        const dCoarse = wCoarse ? new Float32Array(wn) : null;
+        const dFine = wFine ? new Float32Array(wn) : null;
+        for (let i = 0; i < wn; i++)
+        {
+            dBed[i] = Math.max(0.0, wBed[i] - wBed0[i]);
+            if (dCoarse) dCoarse[i] = Math.max(0.0, wCoarse[i] - wCoarse0[i]);
+            if (dFine) dFine[i] = Math.max(0.0, wFine[i] - wFine0[i]);
+        }
+        const origBed = new Float32Array(bed);
+        const toWork = (wR - 1) / (R - 1);
+        for (let z = 0; z < R; z++)
+        {
+            const fz = z * toWork;
+            const row = z * R;
+            for (let x = 0; x < R; x++)
+            {
+                const fx = x * toWork;
+                const i = row + x;
+                const lift = Math.max(0.0, sampleBicubic(dBed, wR, fx, fz));
+                if (lift > 0.002)
+                {
+                    const prev = bed[i];
+                    const next = prev + lift;
+                    bed[i] = next;
+                    if (fine && lift > 0.6) fine[i] *= 1.0 - 0.88 * smoothstep(0.6, 2.5, lift);
+                    if (water && water[i] > 0.0 && next > prev + water[i] + 0.05) water[i] = 0.0;
+                }
+                if (dCoarse)
+                {
+                    const dc = sampleBilinear(dCoarse, wR, fx, fz);
+                    if (dc > 0.002) coarse[i] += dc;
+                }
+                if (dFine)
+                {
+                    const df = sampleBilinear(dFine, wR, fx, fz);
+                    if (df > 0.002) fine[i] = Math.max(fine[i], df);
+                }
+            }
+        }
+        const ampScale = stageFilter === 'river-ledge' ? 0.25 : (grid.microReliefScale ?? 1.0);
+        applyGeologicalRockMicroRelief(bed, origBed, R, worldSpan, seed + (stageFilter === 'river-ledge' ? 77 : 0), ampScale);
+        return count;
+    }
+
+    const origBedForRelief = grid._isWorkingGrid ? null : new Float32Array(bed);
     const half = worldSpan * 0.5;
     const step = worldSpan / (R - 1);
     let embeddedCount = 0;
@@ -479,6 +692,12 @@ export function embedRock2FormationsIntoHeightfield(placements, grid)
         }
 
         embeddedCount++;
+    }
+
+    if (embeddedCount > 0 && origBedForRelief)
+    {
+        const ampScale = stageFilter === 'river-ledge' ? 0.25 : (grid.microReliefScale ?? 1.0);
+        applyGeologicalRockMicroRelief(bed, origBedForRelief, R, worldSpan, seed + (stageFilter === 'river-ledge' ? 77 : 0), ampScale);
     }
 
     return embeddedCount;

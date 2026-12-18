@@ -24,7 +24,7 @@ export const DEFAULT_OVERHANG_PARAMS = Object.freeze({
 });
 
 const PRESET_OVERHANG_TUNING = Object.freeze({
-    's-bend-cathedral-canyon': { strength: 1.00, topProtrude: 12.5, midRecess: 10.5, baseRecess: 7.0, strataLedge: 0.65, noiseScale: 0.95 },
+    's-bend-cathedral-canyon': { strength: 0.82, topProtrude: 9.0,  midRecess: 7.5,  baseRecess: 5.0, strataLedge: 0.28, noiseScale: 1.05 },
     'emerald-slot-oasis':      { strength: 0.90, topProtrude: 9.5,  midRecess: 9.0,  baseRecess: 6.5, strataLedge: 0.48, noiseScale: 1.10 },
     'valley-of-fire-canyon':   { strength: 0.92, topProtrude: 11.0, midRecess: 9.0,  baseRecess: 6.0, strataLedge: 0.48, noiseScale: 0.95 },
     'monument-spire-corridor': { strength: 0.90, topProtrude: 10.5, midRecess: 8.8,  baseRecess: 6.0, strataLedge: 0.45, noiseScale: 0.95 },
@@ -188,6 +188,11 @@ export function buildOverhangField(channels, params = DEFAULT_OVERHANG_PARAMS, o
     const noiseScale = clamp(Number(params.noiseScale ?? 1.0), 0.35, 2.4);
     const enabled = params.enabled !== false && strength > 0.001;
     const sampleHard = buildStrataHardnessSampler(opts.strataBeds, opts.strataBaseM, opts.strataEnabled);
+    const strikeRad = (Number(opts.strataStrike ?? 22) * Math.PI) / 180;
+    const sinStrike = Math.sin(strikeRad);
+    const cosStrike = Math.cos(strikeRad);
+    const tanDip = Math.tan(clamp(Number(opts.strataDip ?? 5.5), -35, 35) * Math.PI / 180);
+    const invStrataScale = 1.0 / Math.max(40.0, Number(opts.strataScale ?? 175));
     const windAzRad = (Number(opts.windAzimuth ?? 28) * Math.PI) / 180;
     const windDirX = Math.cos(windAzRad);
     const windDirZ = Math.sin(windAzRad);
@@ -308,14 +313,20 @@ export function buildOverhangField(channels, params = DEFAULT_OVERHANG_PARAMS, o
             let recBias = 1.0;
             let strataOff = 0.0;
             if (sampleHard) {
-                const bh = sampleHard(hC);
+                // Match shader dip, strike, broad folding & lens wobble so overhang ledges never form dead-level rings
+                const across = wx * sinStrike + wz * cosStrike;
+                const shx = wx * invStrataScale, shz = wz * invStrataScale;
+                const foldWarp = (fbm3(shx * 0.68, 0.0, shz * 0.68, seed + 193) - 0.5) * 30.0
+                    + (fbm3(shx * 2.35, hC * 0.008, shz * 2.35, seed + 307) - 0.5) * 14.0;
+                const stratY = hC + across * tanDip + foldWarp;
+                const bh = sampleHard(stratY);
                 const soft = clamp((0.68 - bh) / 0.52, 0, 1);
                 const hard = clamp((bh - 0.42) / 0.50, 0, 1);
-                topBias = 0.52 + 0.78 * hard;
-                recBias = 0.46 + 1.08 * soft;
+                topBias = 0.58 + 0.68 * hard;
+                recBias = 0.52 + 0.96 * soft;
                 const ledgeFade = smoothstep(0.05, 0.15, u) * (1.0 - smoothstep(0.93, 1.0, u));
-                const ledgePatch = 0.55 + 0.75 * vnoise3(nxC * 1.4, nyC * 0.35, nzC * 1.4, seed + 211);
-                strataOff = (bh - 0.52) * 2.0 * strataLedge * 5.8 * ledgeFade * ledgePatch;
+                const ledgePatch = 0.35 + 1.05 * vnoise3(nxC * 1.65, nyC * 0.48, nzC * 1.65, seed + 211);
+                strataOff = (bh - 0.54) * 2.0 * strataLedge * 4.4 * ledgeFade * ledgePatch;
             } else {
                 // Subtle geological horizontal rib undulation even on maps without an authored strata column
                 const rib = Math.sin(hC * 0.19 + fbm3(nxC * 0.9, 0.0, nzC * 0.9, seed + 271) * 4.2);

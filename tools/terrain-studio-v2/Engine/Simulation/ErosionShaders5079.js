@@ -128,8 +128,12 @@ uniform vec4 uStrataBedsC[16];
 float strataColumnCoord(vec3 worldPos, vec4 strataOrient, float seedOff) {
   vec2 sHoriz = worldPos.xz / max(strataOrient.w, 1.0);
   float acrossStrike = worldPos.x * strataOrient.x + worldPos.z * strataOrient.y;
-  float warp = (fbm2D(sHoriz * 2.2 + seedOff, 3, 0.55) - 0.5) * 14.0;
-  return worldPos.y + acrossStrike * strataOrient.z + warp;
+  // Multi-scale geological folding + cross-bed thickness wobble so beds gently swell,
+  // dip, and pinch across canyon walls instead of forming ruler-straight horizontal stripes.
+  float broadFold = (fbm2D(sHoriz * 0.68 + seedOff * 0.73, 3, 0.52) - 0.5) * 30.0;
+  float medWarp = (fbm2D(sHoriz * 2.35 + seedOff, 3, 0.55) - 0.5) * 14.0;
+  float lensWobble = (noise2D(sHoriz * 6.2 + vec2(worldPos.y * 0.032 + seedOff, -worldPos.y * 0.021)) - 0.5) * 5.2;
+  return worldPos.y + acrossStrike * strataOrient.z + broadFold + medWarp + lensWobble;
 }
 
 int strataBedIndexAt(float stratY) {
@@ -224,9 +228,9 @@ float evalRockHardness3D(vec3 worldPos, vec4 uHardnessParams, vec4 uStrataOrient
     float localM = stratY - uStrataColumnMeta.z;
     float bedHardness = uStrataBedsA[authoredBedIdx].y;
     float bedFracture = uStrataBedsA[authoredBedIdx].w;
-    float contactBlendM = 0.45;
-    // Bedding contacts are real discontinuities, but a half-metre numerical
-    // transition avoids one-texel hardness aliasing on shallow dips.
+    float contactBlendM = 0.85 + 0.75 * noise2D(worldPos.xz * 0.042 + seedOff);
+    // Bedding contacts are real discontinuities, softened slightly by local fracture noise
+    // to prevent crisp artificial striping on steep cliffs.
     if (authoredBedIdx + 1 < bedCount) {
       float distToTop = uStrataBedsA[authoredBedIdx].x - localM;
       if (distToTop < contactBlendM) {
@@ -247,7 +251,8 @@ float evalRockHardness3D(vec3 worldPos, vec4 uHardnessParams, vec4 uStrataOrient
         );
       }
     }
-    h = mix(baseH, bedHardness, strataStr);
+    float fineBed = mix(baseH, h, 0.34);
+    h = mix(fineBed, bedHardness, strataStr * 0.86);
     faultWeak *= 0.45 + 0.90 * bedFracture;
   }
 
@@ -3884,14 +3889,16 @@ void main() {
     if (uUseVecDisp > 0.5) {
       float vRes = max(1.0, float(textureSize(uVecDispTex, 0).x));
       vec4 vdC = sampleGridBilinear(uVecDispTex, vUv, vRes);
-      vec3 vdR = sampleGridBilinear(uVecDispTex, vUv + vec2(eps, 0.0), vRes).xyz;
-      vec3 vdL = sampleGridBilinear(uVecDispTex, vUv - vec2(eps, 0.0), vRes).xyz;
-      vec3 vdU = sampleGridBilinear(uVecDispTex, vUv + vec2(0.0, eps), vRes).xyz;
-      vec3 vdD = sampleGridBilinear(uVecDispTex, vUv - vec2(0.0, eps), vRes).xyz;
-      vec3 tX = vec3(2.0 * cellSize, hR - hL, 0.0) + (vdR - vdL);
-      vec3 tZ = vec3(0.0, hU - hD, 2.0 * cellSize) + (vdU - vdD);
-      bedNormal = safeNorm3(cross(tZ, tX), bedNormal);
-      overhangRecess = vdC.a;
+      if (dot(vdC.xyz, vdC.xyz) > 1e-6 || abs(vdC.a) > 0.002 || bedNormal.y < 0.96) {
+        vec3 vdR = sampleGridBilinear(uVecDispTex, vUv + vec2(eps, 0.0), vRes).xyz;
+        vec3 vdL = sampleGridBilinear(uVecDispTex, vUv - vec2(eps, 0.0), vRes).xyz;
+        vec3 vdU = sampleGridBilinear(uVecDispTex, vUv + vec2(0.0, eps), vRes).xyz;
+        vec3 vdD = sampleGridBilinear(uVecDispTex, vUv - vec2(0.0, eps), vRes).xyz;
+        vec3 tX = vec3(2.0 * cellSize, hR - hL, 0.0) + (vdR - vdL);
+        vec3 tZ = vec3(0.0, hU - hD, 2.0 * cellSize) + (vdU - vdD);
+        bedNormal = safeNorm3(cross(tZ, tX), bedNormal);
+        overhangRecess = vdC.a;
+      }
     }
   }
 
@@ -4045,10 +4052,26 @@ void main() {
   // a red shale, green marl, peach siltstone and cream dolomite stay in the
   // exact one-way order/thicknesses authored by the user.
   float authoredColumnMix = 0.0;
-  int renderBedIdx = strataBedIndexAt(strataColumnCoord(vec3(vWorldPos.x, rockY, vWorldPos.z), uStrataOrient, uSeed));
+  float renderStratY = strataColumnCoord(vec3(vWorldPos.x, rockY, vWorldPos.z), uStrataOrient, uSeed);
+  int renderBedIdx = strataBedIndexAt(renderStratY);
   if (renderBedIdx >= 0) {
+    int bedCount = int(clamp(uStrataColumnMeta.y, 1.0, 16.0) + 0.5);
+    float localM = renderStratY - uStrataColumnMeta.z;
     vec3 bedColour = clamp(uStrataBedsC[renderBedIdx].rgb, vec3(0.0), vec3(1.0));
-    bedColour *= 0.84 + 0.32 * hardness;
+    float colBlendM = 1.6;
+    if (renderBedIdx + 1 < bedCount) {
+      float dt = uStrataBedsA[renderBedIdx].x - localM;
+      if (dt < colBlendM) {
+        bedColour = mix(bedColour, clamp(uStrataBedsC[renderBedIdx + 1].rgb, vec3(0.0), vec3(1.0)), 0.5 * (1.0 - clamp(dt / colBlendM, 0.0, 1.0)));
+      }
+    }
+    if (renderBedIdx > 0) {
+      float db = localM - strataBedBottomM(renderBedIdx);
+      if (db < colBlendM) {
+        bedColour = mix(clamp(uStrataBedsC[renderBedIdx - 1].rgb, vec3(0.0), vec3(1.0)), bedColour, 0.5 + 0.5 * clamp(db / colBlendM, 0.0, 1.0));
+      }
+    }
+    bedColour *= 0.82 + 0.36 * hardness;
     authoredColumnMix = clamp(uStrataColumnMeta.w, 0.0, 1.0);
     rockAlbedo = mix(rockAlbedo, bedColour, authoredColumnMix);
   }

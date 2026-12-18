@@ -423,7 +423,7 @@ class Rock2BakePool
         this.useWorkers = typeof Worker !== 'undefined';
         if (this.useWorkers)
         {
-            const url = new URL('./DesertRock2Worker.js?v=20261218f', import.meta.url);
+            const url = new URL('./DesertRock2Worker.js?v=20261218g', import.meta.url);
             for (let i = 0; i < count; i++)
             {
                 try
@@ -496,7 +496,7 @@ class Rock2BakePool
         if (!this.useWorkers && this.queue.length > 0)
         {
             const item = this.queue.shift();
-            import('./DesertRock2Worker.js?v=20261218f')
+            import('./DesertRock2Worker.js?v=20261218g')
                 .then(mod => item.resolve(mod.bakeDesertRock2Sync(item.req)))
                 .catch(item.reject)
                 .finally(() => this._pump());
@@ -526,7 +526,7 @@ export class DesertCanyonViewerApp
             alpha: false,
             depth: true,
             powerPreference: 'high-performance',
-            preserveDrawingBuffer: true
+            preserveDrawingBuffer: false
         });
         if (!this.gl) throw new Error('WebGL2 is required for the Desert Canyons Viewer.');
         if (!this.gl.getExtension('EXT_color_buffer_float'))
@@ -534,22 +534,40 @@ export class DesertCanyonViewerApp
             throw new Error('EXT_color_buffer_float is required for GpuErosionEngine5079.');
         }
 
+        // Detect hardware GPU vs software rasterizer so users can confirm real GPU execution
+        const dbgInfo = this.gl.getExtension('WEBGL_debug_renderer_info');
+        const rawRenderer = dbgInfo ? String(this.gl.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL) || '') : String(this.gl.getParameter(this.gl.RENDERER) || '');
+        const isLikelySoftware = /swiftshader|llvmpipe|software|softpipe|microsoft basic render/i.test(rawRenderer);
+        const cleanRenderer = rawRenderer.replace(/^ANGLE \((?:[^,]+,\s*)?([^,)]+).*$/, '$1').trim().slice(0, 42);
+        this.gpuLabel = isLikelySoftware
+            ? `Software GL (${cleanRenderer || 'CPU fallback — slow'})`
+            : `WebGL2 GPU · ${cleanRenderer || 'Hardware'}`;
+
         const urlParams = new URLSearchParams(window.location.search);
         this.maxTexSize = Math.max(512, this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) || 4096);
         this.resOptions = TERRAIN_RESOLUTION_OPTIONS.filter(r => r <= this.maxTexSize);
         if (this.resOptions.length === 0) this.resOptions = [256, 512];
         const reqRes = Number(urlParams.get('res'));
-        this.gridRes = this.resOptions.includes(reqRes) ? reqRes : (this.resOptions.includes(512) ? 512 : this.resOptions[0]);
+        // Default to 1024x1024 on hardware GPUs (0.98 m/px height resolution); 512 on software GL
+        const defaultRes = (!isLikelySoftware && this.resOptions.includes(1024))
+            ? 1024
+            : (this.resOptions.includes(512) ? 512 : this.resOptions[0]);
+        this.gridRes = this.resOptions.includes(reqRes) ? reqRes : defaultRes;
         this.gpu = new GpuErosionEngine5079(this.gl, null, {
             gridSize: this.gridRes,
             worldSpan: WORLD_SPAN_M
         });
         this.gridRes = this.gpu.gridRes;
+        this._configureParticleBudget(this.gridRes);
         this.gpu.params.climateEnabled = false;
         this.gpu.params.seasonalClimateMode = 'off';
         this.gpu.params.showParticles = false;
         this.gpu.params.showWater = true;
         this.gpu.params.showOutcrops = false;
+        this.initBed = null;
+        this._readRawBuf = null;
+        this._readVelBuf = null;
+        this._lastStatusUiMs = 0;
 
         this.progSky = compileProg(this.gl, SKY_VERT, SKY_FRAG, 'DesertSky');
         this.progPlain = compileProg(this.gl, PLAIN_VERT, PLAIN_FRAG, 'DesertPlain');
@@ -561,8 +579,11 @@ export class DesertCanyonViewerApp
         this.gpu.erosionGuideTex = this.guideTex;
         this.windVisuals = new WindErosionVisuals(this.gl, WORLD_SPAN_M);
 
+        // Default to Preset #11 (S-Bend Cathedral Canyon — unified Rock 2.0 bedrock)
+        const defIdx = Math.max(0, DESERT_CANYON_PRESETS.findIndex(p => p.index === 11 || p.id === 's-bend-cathedral-canyon'));
+        this._defaultMapIndex = defIdx;
         // 3D canyon wall push/pull displacement & interactive sculpt brush state
-        this.overhangParams = getPresetOverhangDefaults(DESERT_CANYON_PRESETS[0].id);
+        this.overhangParams = getPresetOverhangDefaults(DESERT_CANYON_PRESETS[defIdx].id);
         this.overhangField = null;
         this.overhangSculpt = null;
         this.vecDispRgba = null;
@@ -586,9 +607,9 @@ export class DesertCanyonViewerApp
         this.activeAnchors = {};
         this.channels = null; // { res, bed, coarse, fine, water, cut, flow, slope, curv, minH, maxH, erodedReady }
 
-        this.mapIndex = 0;
-        this.seed = DESERT_CANYON_PRESETS[0].defaultSeed;
-        this.lightingKey = DESERT_CANYON_PRESETS[0].defaultLighting;
+        this.mapIndex = defIdx;
+        this.seed = DESERT_CANYON_PRESETS[defIdx].defaultSeed;
+        this.lightingKey = DESERT_CANYON_PRESETS[defIdx].defaultLighting;
         this.cameraPreset = 'hero';
         this.viewMode = 0; // 0 Shaded, 1 Erosion/Sediment, 3 Water Flow, 6 2.5D Hydro, 7 Spline Mask, 2 Hardness, 8 AO
         this.weatheringMode = 'basic'; // 'plain' | 'basic' | 'full'
@@ -650,12 +671,14 @@ export class DesertCanyonViewerApp
         const params = new URLSearchParams(window.location.search);
         const reqMap = params.get('map');
         const reqSeed = Number(params.get('seed'));
-        let initIdx = 0;
+        let initIdx = defIdx;
         if (reqMap)
         {
             const byId = DESERT_CANYON_PRESETS.findIndex(p => p.id === reqMap || String(p.index) === reqMap);
             if (byId >= 0) initIdx = byId;
         }
+        const gpuBadge = document.getElementById('dc-gpu-badge');
+        if (gpuBadge) gpuBadge.textContent = `${this.gpuLabel} · ${this.gpu.params.particleCount.toLocaleString()} particles`;
         const initSeed = Number.isFinite(reqSeed) && reqSeed > 0 ? Math.floor(reqSeed) : DESERT_CANYON_PRESETS[initIdx].defaultSeed;
         this.loadMap(initIdx, initSeed, true);
 
@@ -697,6 +720,19 @@ export class DesertCanyonViewerApp
         return tex;
     }
 
+    _configureParticleBudget(res)
+    {
+        if (!this.gpu?.params) return;
+        // Because WORLD_SPAN_M is 1000 m (4x Studio v2's 500 m reference area), autoScaleParticleDensity
+        // would silently spawn 106,496 particles/step (4x slower). Keep a crisp, responsive budget.
+        const isSoft = Boolean(this.gpu._isSoftwareGl);
+        const pc = isSoft
+            ? 16384
+            : (res >= 2048 ? 49152 : res >= 1024 ? 40960 : res >= 768 ? 32768 : 26624);
+        this.gpu.params.autoScaleParticleDensity = false;
+        this.gpu.params.particleCount = pc;
+    }
+
     _applyResolution(newRes)
     {
         const r = this.resOptions.includes(newRes) ? newRes : this.gridRes;
@@ -707,6 +743,9 @@ export class DesertCanyonViewerApp
         {
             this.gpu.setResolution(r);
             this.gridRes = this.gpu.gridRes;
+            this._configureParticleBudget(this.gridRes);
+            const gpuBadge = document.getElementById('dc-gpu-badge');
+            if (gpuBadge) gpuBadge.textContent = `${this.gpuLabel} · ${this.gpu.params.particleCount.toLocaleString()} particles`;
             this.gl.deleteTexture(this.roadTex);
             this.gl.deleteTexture(this.guideTex);
             this.roadTex = this._createRgba8Texture(this.gridRes);
@@ -746,6 +785,9 @@ export class DesertCanyonViewerApp
             strataEnabled: Boolean(p.strataColumnEnabled),
             strataBeds: p.strataBeds,
             strataBaseM: p.strataColumnBaseM,
+            strataDip: p.strataDip ?? 5.5,
+            strataStrike: p.strataStrike ?? 22.0,
+            strataScale: p.relief ?? 185,
             windAzimuth: p.windAzimuth ?? 28,
             windCutWeight: this.overhangParams.enabled ? 1.0 : 0.0,
         });
@@ -941,23 +983,27 @@ export class DesertCanyonViewerApp
         const gl = this.gl;
         const R = this.gpu.gridRes;
         const n = R * R;
-        const raw = new Float32Array(n * 4);
+        if (!this._readRawBuf || this._readRawBuf.length !== n * 4)
+        {
+            this._readRawBuf = new Float32Array(n * 4);
+        }
+        const raw = this._readRawBuf;
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.gpu.fboTerrainSingle[this.gpu.terrainIdx]);
         gl.readBuffer(gl.COLOR_ATTACHMENT0);
         gl.readPixels(0, 0, R, R, gl.RGBA, gl.FLOAT, raw);
 
-        let rawInit = null;
+        // Reuse cached CPU initBed instead of stalling the GPU with a second readPixels of fboInitialTerrain
+        const initBed = (this.initBed && this.initBed.length === n) ? this.initBed : null;
         let rawVel = null;
-        if (includeAux && this.gpu.fboInitialTerrain)
+        const preset = DESERT_CANYON_PRESETS[this.mapIndex];
+        const needVel = Boolean(includeAux && (this.showWindStreamlines || this.showWindChips || (preset?.rockSpecs?.length > 0)));
+        if (needVel && this.gpu.fboTerrainIntegrate?.[this.gpu.terrainIdx])
         {
-            rawInit = new Float32Array(n * 4);
-            gl.bindFramebuffer(gl.FRAMEBUFFER, this.gpu.fboInitialTerrain);
-            gl.readBuffer(gl.COLOR_ATTACHMENT0);
-            gl.readPixels(0, 0, R, R, gl.RGBA, gl.FLOAT, rawInit);
-        }
-        if (includeAux && this.gpu.fboTerrainIntegrate?.[this.gpu.terrainIdx])
-        {
-            rawVel = new Float32Array(n * 4);
+            if (!this._readVelBuf || this._readVelBuf.length !== n * 4)
+            {
+                this._readVelBuf = new Float32Array(n * 4);
+            }
+            rawVel = this._readVelBuf;
             gl.bindFramebuffer(gl.FRAMEBUFFER, this.gpu.fboTerrainIntegrate[this.gpu.terrainIdx]);
             gl.readBuffer(gl.COLOR_ATTACHMENT1);
             gl.readPixels(0, 0, R, R, gl.RGBA, gl.FLOAT, rawVel);
@@ -965,12 +1011,13 @@ export class DesertCanyonViewerApp
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
-        const bed = new Float32Array(n);
-        const coarse = new Float32Array(n);
-        const fine = new Float32Array(n);
-        const water = new Float32Array(n);
-        const cut = new Float32Array(n);
-        const flow = new Float32Array(n);
+        const prev = (this.channels && this.channels.res === R) ? this.channels : null;
+        const bed = prev ? prev.bed : new Float32Array(n);
+        const coarse = prev ? prev.coarse : new Float32Array(n);
+        const fine = prev ? prev.fine : new Float32Array(n);
+        const water = prev ? prev.water : new Float32Array(n);
+        const cut = prev ? prev.cut : new Float32Array(n);
+        const flow = prev ? prev.flow : new Float32Array(n);
         let minH = Infinity, maxH = -Infinity;
         for (let i = 0; i < n; i++)
         {
@@ -982,8 +1029,8 @@ export class DesertCanyonViewerApp
             const h = b + c + f;
             if (h < minH) minH = h;
             if (h > maxH) maxH = h;
-            if (rawInit) cut[i] = Math.max(0, rawInit[i * 4] - b);
-            if (rawVel) flow[i] = Math.max(0, rawVel[i * 4 + 2] + rawVel[i * 4 + 3] * 0.5);
+            cut[i] = initBed ? Math.max(0, initBed[i] - b) : 0;
+            flow[i] = rawVel ? Math.max(0, rawVel[i * 4 + 2] + rawVel[i * 4 + 3] * 0.5) : 0;
         }
         return {
             res: R, bed, coarse, fine, water, cut, flow,
@@ -991,6 +1038,15 @@ export class DesertCanyonViewerApp
             maxH: Math.max((Number.isFinite(minH) ? minH : 0) + 1, Number.isFinite(maxH) ? maxH : 1),
             erodedReady: includeAux
         };
+    }
+
+    _syncFromGpu(includeAux = true)
+    {
+        this.lastStepReadback = this.gpu.stepCount;
+        this.channels = this._readGpuChannelsToCpu(includeAux);
+        this._rebuildOverhangField(false);
+        this._rebuildRockInstances(DESERT_CANYON_PRESETS[this.mapIndex], this.seed);
+        this._rebuildWindVisuals(false);
     }
 
     _evaluateLandformLayers(layers, R)
@@ -1375,6 +1431,8 @@ export class DesertCanyonViewerApp
             runtime: { nx: R, nz: R, baseFloorY: 0, heights, bedrock: bed, coarseTalus: coarse, fineSand: fine, water }
         };
         this.gpu.uploadFromRegionRuntime(uploadRegion);
+        this._configureParticleBudget(R);
+        this.initBed = new Float32Array(bed);
         this.gpu.stepCount = 0;
         this.snowAmount = 0.0;
         this.channels = {
@@ -1391,8 +1449,8 @@ export class DesertCanyonViewerApp
             this.baseSimParams = {
                 erosionStrength: bp.erosionStrength ?? DEFAULT_EROSION_PARAMS.erosionStrength,
                 rainIntensity: bp.rainIntensity ?? DEFAULT_EROSION_PARAMS.rainIntensity,
-                evaporation: Math.max(0.28, bp.evaporation ?? DEFAULT_EROSION_PARAMS.evaporation),
-                lakeRetention: Math.min(0.45, bp.lakeRetention ?? 0.32),
+                evaporation: Math.max(0.20, bp.evaporation ?? DEFAULT_EROSION_PARAMS.evaporation),
+                lakeRetention: Math.min(0.50, bp.lakeRetention ?? 0.36),
                 headwaterFlow: bp.headwaterFlow ?? 0.0,
                 dryAeolianMode: bp.dryAeolianMode ?? 0.45,
                 pipeFlowBlend: bp.pipeFlowBlend ?? DEFAULT_EROSION_PARAMS.pipeFlowBlend,
@@ -1491,8 +1549,8 @@ export class DesertCanyonViewerApp
             p.emitterMode = 'sky-rain';
             p.simHydraulicPlaying = true;
             p.dryAeolianMode = 0.0;
-            p.evaporation = Math.max(0.32, b?.evaporation ?? 0.34);
-            p.lakeRetention = Math.min(0.35, b?.lakeRetention ?? 0.25);
+            p.evaporation = Math.max(0.20, b?.evaporation ?? 0.24);
+            p.lakeRetention = Math.min(0.50, b?.lakeRetention ?? 0.40);
         }
         else if (mode === 'water')
         {
@@ -1510,8 +1568,8 @@ export class DesertCanyonViewerApp
             p.emitterMode = 'aeolian-wind';
             p.simWindPlaying = true;
             // Loose sand repose still runs (2 passes) inside GpuErosionEngine5079!
-            p.dryAeolianMode = extraParams.dryAeolianMode ?? (b?.dryAeolianMode > 0.05 ? b.dryAeolianMode : 0.76);
-            p.windShiftMode = 0;
+            p.dryAeolianMode = extraParams.dryAeolianMode ?? (b?.dryAeolianMode > 0.05 ? b.dryAeolianMode : 0.62);
+            p.windShiftMode = extraParams.windShiftMode ?? 1;
         }
         else if (mode === 'snow')
         {
@@ -1559,25 +1617,35 @@ export class DesertCanyonViewerApp
         if (this.phaseQueue.length > 0)
         {
             this.phasePaused = !this.phasePaused;
-            this._updateStatusUi();
+            this._updateStatusUi(true);
+            if (this.phasePaused && this.gpu.stepCount !== this.lastStepReadback && typeof this._syncFromGpu === 'function')
+            {
+                this._syncFromGpu(true);
+            }
             return;
         }
         if (!this.livePlaying && !this._hasAnyLiveAgent())
         {
             this.activePhaseLabel = 'Select 1+ agent to play';
-            this._updateStatusUi();
+            this._updateStatusUi(true);
             return;
         }
         this.livePlaying = !this.livePlaying;
         if (this.livePlaying)
         {
             this.activePhaseLabel = `Live · ${this._getActiveLiveAgentNames().join(' + ')}`;
+            this._updateStatusUi(true);
         }
         else
         {
             this.activePhaseLabel = 'Paused';
+            this._updateStatusUi(true);
+            // Sync eroded heightfield & 3D wind-carved overhangs ONCE on pause instead of stalling live playback
+            if (this.gpu.stepCount !== this.lastStepReadback && typeof this._syncFromGpu === 'function')
+            {
+                this._syncFromGpu(true);
+            }
         }
-        this._updateStatusUi();
     }
 
     _syncLiveAgentsUi()
@@ -1623,16 +1691,16 @@ export class DesertCanyonViewerApp
             ? Math.max(0.65, b?.rainIntensity ?? 0.90)
             : (waterOn ? 0.08 : 0.0);
         p.evaporation = waterOn
-            ? 0.06
-            : (a.hydraulic ? Math.max(0.32, b?.evaporation ?? 0.34) : (b?.evaporation ?? 0.32));
+            ? 0.08
+            : (a.hydraulic ? Math.max(0.20, b?.evaporation ?? 0.24) : (b?.evaporation ?? 0.24));
         p.lakeRetention = waterOn
-            ? 0.92
-            : (a.hydraulic ? Math.min(0.32, b?.lakeRetention ?? 0.24) : (b?.lakeRetention ?? 0.30));
+            ? 0.88
+            : (a.hydraulic ? Math.min(0.50, b?.lakeRetention ?? 0.40) : (b?.lakeRetention ?? 0.38));
         p.headwaterFlow = waterOn
             ? 0.72
             : (a.hydraulic ? (b?.headwaterFlow ?? 0.0) : 0.0);
-        p.dryAeolianMode = windOn ? (hydOn ? 0.36 : 0.76) : 0.0;
-        p.windShiftMode = 0;
+        p.dryAeolianMode = windOn ? (hydOn ? 0.36 : 0.68) : 0.0;
+        p.windShiftMode = 1;
         p.rockfallRate = thermOn ? Math.max(0.55, b?.rockfallRate ?? 0.65) : (b?.rockfallRate ?? 0.0);
         if (snowOn)
         {
@@ -1929,6 +1997,7 @@ export class DesertCanyonViewerApp
         this.lastStepReadback = 0;
         this.loadToken++;
         const token = this.loadToken;
+        this.initBed = null;
 
         this._buildInitialTerrain(preset, this.seed);
         this._queueErosionPhases(preset);
@@ -2003,7 +2072,7 @@ export class DesertCanyonViewerApp
     _stepSimulationBudget()
     {
         const isSoft = this.gpu._isSoftwareGl;
-        const budget = isSoft ? 1 : (this.gridRes >= 2048 ? 1 : this.gridRes >= 1024 ? 2 : this.gridRes >= 512 ? 6 : 12);
+        const budget = isSoft ? 1 : (this.gridRes >= 2048 ? 1 : this.gridRes >= 1024 ? 3 : this.gridRes >= 512 ? 6 : 12);
         let ran = 0;
         let finishedQueue = false;
         while (ran < budget && this.phaseQueue.length > 0 && !this.phasePaused)
@@ -2032,15 +2101,12 @@ export class DesertCanyonViewerApp
         if (finishedQueue)
         {
             this.activePhaseLabel = 'Ready';
-            this.channels = this._readGpuChannelsToCpu(true);
-            this._rebuildOverhangField(false);
-            this._rebuildRockInstances(DESERT_CANYON_PRESETS[this.mapIndex], this.seed);
-            this._rebuildWindVisuals(false);
-            this._updateStatusUi();
+            this._syncFromGpu(true);
+            this._updateStatusUi(true);
         }
         else if (ran > 0)
         {
-            this._updateStatusUi();
+            this._updateStatusUi(false);
         }
         else if (this.livePlaying)
         {
@@ -2048,11 +2114,11 @@ export class DesertCanyonViewerApp
             {
                 this.livePlaying = false;
                 this.activePhaseLabel = 'Select 1+ agent to play';
-                this._updateStatusUi();
+                this._updateStatusUi(true);
                 return;
             }
             this._applyLiveAgents();
-            const liveTake = (isSoft || this.gridRes >= 1024) ? 1 : 2;
+            const liveTake = isSoft ? 1 : (this.gridRes >= 2048 ? 1 : 2);
             const onlyThermal = this.liveAgents.thermal && !this.liveAgents.hydraulic && !this.liveAgents.water && !this.liveAgents.wind && !this.liveAgents.snow && !this.liveAgents.chemical;
             if (onlyThermal && typeof this.gpu.stepThermalTalusOnly === 'function')
             {
@@ -2063,16 +2129,9 @@ export class DesertCanyonViewerApp
                 this.gpu.stepSimulation(liveTake, { suppressSeasonalClimate: true });
             }
             this.activePhaseLabel = `Live · ${this._getActiveLiveAgentNames().join(' + ')}`;
-            const readbackEvery = this.liveAgents.wind ? 24 : 40;
-            if (this.gpu.stepCount - this.lastStepReadback >= readbackEvery)
-            {
-                this.lastStepReadback = this.gpu.stepCount;
-                this.channels = this._readGpuChannelsToCpu(true);
-                this._rebuildOverhangField(false);
-                this._rebuildRockInstances(DESERT_CANYON_PRESETS[this.mapIndex], this.seed);
-                this._rebuildWindVisuals(false);
-            }
-            this._updateStatusUi();
+            // Stay 100% GPU-resident during live playback (no blocking gl.readPixels or CPU overhang rebuilds
+            // mid-animation); overhangs & wind-undercuts sync automatically on Pause or "Sync Overhangs".
+            this._updateStatusUi(false);
         }
     }
 
@@ -2472,6 +2531,11 @@ export class DesertCanyonViewerApp
                 this._windVisualsDirty = true;
             }
         });
+        document.getElementById('dc-oh-sync')?.addEventListener('click', () =>
+        {
+            this._syncFromGpu(true);
+            this._updateStatusUi(true);
+        });
         document.getElementById('dc-oh-reset-proc')?.addEventListener('click', () =>
         {
             const preset = DESERT_CANYON_PRESETS[this.mapIndex];
@@ -2489,9 +2553,9 @@ export class DesertCanyonViewerApp
                 if (mode === 'reset') { this.loadMap(this.mapIndex, this.seed, false); return; }
                 const steps = mode === 'thermal' ? 18 : mode === 'water' ? 35 : mode === 'snow' ? 45 : mode === 'wind' ? 80 : 70;
                 const extra = mode === 'water'
-                    ? { lakeRetention: 0.96, headwaterFlow: 0.86, evaporation: 0.04 }
+                    ? { lakeRetention: 0.88, headwaterFlow: 0.70, evaporation: 0.10 }
                     : mode === 'wind'
-                        ? { windShiftMode: 0 }
+                        ? { windShiftMode: 1, windShiftRange: 42 }
                         : {};
                 this.enqueueExtraErosion(mode, steps, extra);
             });
@@ -2814,8 +2878,18 @@ export class DesertCanyonViewerApp
         }
     }
 
-    _updateStatusUi()
+    _updateStatusUi(force = true)
     {
+        if (!force)
+        {
+            const now = performance.now();
+            if (now - this._lastStatusUiMs < 100) return;
+            this._lastStatusUiMs = now;
+        }
+        else
+        {
+            this._lastStatusUiMs = performance.now();
+        }
         const playBtn = document.getElementById('dc-play-btn');
         const bar = document.getElementById('dc-pill-fill');
         const txt = document.getElementById('dc-pill-text');

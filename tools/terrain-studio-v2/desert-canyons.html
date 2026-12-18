@@ -4,19 +4,19 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Desert Canyons Showcase — Terrain Studio v2 (Project Zero)</title>
-  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218f" />
-  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218f" />
+  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218g" />
+  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218g" />
   <script type="importmap">
   {
     "imports": {
-      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218f",
-      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218f",
-      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218f",
-      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218f",
-      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218f",
-      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218f",
-      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218f",
-      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218f"
+      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218g",
+      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218g",
+      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218g",
+      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218g",
+      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218g",
+      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218g",
+      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218g",
+      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218g"
     }
   }
   </script>
@@ -398,8 +398,8 @@
     <button id="dc-toggle-drawer" class="pz-btn" type="button">Panels</button>
     <div class="dc-chip">
       <div>
-        <div id="dc-title">01 · Red-Rock Wash Canyon</div>
-        <div id="dc-subtitle">GpuErosionEngine5079 · 3D Overhangs · Rock Formation 2.0 SDF</div>
+        <div id="dc-title">11 · S-Bend Cathedral Canyon</div>
+        <div id="dc-subtitle">WebGL2 GPU · GpuErosionEngine5079 · Unified Rock 2.0 Bedrock</div>
       </div>
     </div>
     <div class="dc-spacer"></div>
@@ -438,17 +438,18 @@
           <div class="property-row">
             <div class="dc-label-row">
               <label class="property-label" for="dc-res-select">Terrain Resolution</label>
-              <span id="dc-res-meta" class="dc-label-meta">1.56 m/px</span>
+              <span id="dc-res-meta" class="dc-label-meta">0.98 m/px</span>
             </div>
             <select id="dc-res-select" class="studio-select" title="GPU simulation grid resolution"></select>
             <div class="slider-control">
               <div class="value-pill">
-                <input id="dc-res-num" type="text" value="512" readonly aria-label="Resolution pixels" />
+                <input id="dc-res-num" type="text" value="1024" readonly aria-label="Resolution pixels" />
                 <span class="unit-cell">px</span>
               </div>
-              <input id="dc-res-slider" class="pill-range" type="range" min="0" max="5" step="1" value="1" aria-label="Terrain resolution slider" />
+              <input id="dc-res-slider" class="pill-range" type="range" min="0" max="5" step="1" value="3" aria-label="Terrain resolution slider" />
             </div>
-            <div id="dc-res-warn" class="dc-warn" hidden>High resolution uses more VRAM and builds slower. Mesh LOD scales automatically for smooth FPS.</div>
+            <div id="dc-gpu-badge" class="dc-hint">WebGL2 GPU · Detecting…</div>
+            <div id="dc-res-warn" class="dc-warn" hidden>High resolution uses more VRAM. Mesh LOD scales automatically for smooth FPS.</div>
           </div>
         </div>
       </details>
@@ -568,6 +569,7 @@
             </div>
           </div>
 
+          <button id="dc-oh-sync" class="pz-btn" type="button" title="Read back eroded heightfield and update 3D wind-carved overhangs (also happens automatically on Pause)">Sync Overhangs to Erosion</button>
           <div class="dc-grid2">
             <button id="dc-oh-reset-sculpt" class="pz-btn" type="button">Reset Sculpt</button>
             <button id="dc-oh-reset-proc" class="pz-btn" type="button">Preset Defaults</button>
@@ -718,9 +720,10 @@
             <label class="switch"><input id="dc-tog-snow" type="checkbox" checked /><span></span></label>
           </div>
           <div class="toggle-row">
-            <label class="property-label" for="dc-tog-rocks">Rock 2.0 Meshes</label>
+            <label class="property-label" for="dc-tog-rocks">Rock 2.0 Meshes (Static, Maps 1–9)</label>
             <label class="switch"><input id="dc-tog-rocks" type="checkbox" checked /><span></span></label>
           </div>
+          <div class="dc-hint">Map 11 embeds Rock 2.0 directly into GPU bedrock so cliffs erode with the terrain. Maps 1–9 place static meshes for freestanding arches/spires.</div>
           <div class="toggle-row">
             <label class="property-label" for="dc-tog-calved">Calved Boulders</label>
             <label class="switch"><input id="dc-tog-calved" type="checkbox" /><span></span></label>
@@ -818,6 +821,6 @@
 
   <div id="dc-error" hidden></div>
 
-  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218f"></script>
+  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218g"></script>
 </body>
 </html>

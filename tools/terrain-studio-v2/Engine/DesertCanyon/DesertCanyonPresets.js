@@ -975,16 +975,16 @@ export const DESERT_CANYON_PRESETS = [
         strataColumnPreset: 'zion-cathedral',
         useStrataColumn: true,
         strataColumnBaseM: 8,
-        strataColumnColorStrength: 0.42,
+        strataColumnColorStrength: 0.24,
         defaultShowWindStreamlines: false,
         defaultShowWindChips: false,
         palette: {
-            rockA:  srgb(108, 66, 46),  // Deep earthy burnt-umber/sienna shadowed Navajo sandstone (matches both refs)
-            rockB:  srgb(198, 142, 98), // Warm sunlit golden-ochre tan stratified cliff ledges
-            coarse: srgb(142, 96, 68),  // Warm dusty russet-tan talus & scree aprons wrapping monolith bases
-            fine:   srgb(216, 186, 148) // Pale warm buff-beige sandy alluvial point-bars & sunlit overlook caprock
+            rockA:  srgb(88, 52, 36),   // Deep burnt-umber/sienna shadowed Navajo sandstone & recessed shale
+            rockB:  srgb(206, 150, 106), // Warm sunlit golden-ochre tan stratified cliff ledges
+            coarse: srgb(138, 92, 64),  // Warm dusty russet-tan talus & scree aprons wrapping monolith bases
+            fine:   srgb(218, 188, 150) // Pale warm buff-beige sandy alluvial point-bars & sunlit overlook caprock
         },
-        plainAlbedo: srgb(154, 108, 76),
+        plainAlbedo: srgb(150, 104, 72),
         baseFloorM: 18,
         initialFineM: 0.22,
         wideSplines: true,
@@ -992,33 +992,45 @@ export const DESERT_CANYON_PRESETS = [
         showGrass: false, // Explicitly NO grass or vegetation!
         heroRockId: 'r2-zion-cathedral-monolith',
         terrainParams: {
-            relief: 175,
-            roughness: 0.50,
-            rockHardness: 0.56,
-            strataStrength: 0.96,
-            strataFreq: 10.5,
-            strataDip: 1.5,
-            headwaterFlow: 0.96,
-            lakeRetention: 0.98,
-            evaporation: 0.06,
+            relief: 185,
+            roughness: 0.58,
+            rockHardness: 0.50,
+            strataStrength: 0.72,
+            strataFreq: 12.0,
+            strataDip: 5.5,
+            strataStrike: 28.0,
+            faultWeakness: 0.72,
+            erosionStrength: 0.78,
+            rainIntensity: 0.88,
+            sedimentCapacity: 0.88,
+            depositionRate: 0.48,
+            evaporation: 0.22,
+            particleInertia: 0.42,
+            talusAngle: 0.64,
+            rockfallRate: 0.62,
+            pipeFlowBlend: 0.58,
+            headwaterFlow: 0.55,
+            lakeRetention: 0.46,
             windAzimuth: 28,
-            windSpeed: 0.78,
-            windErosionRate: 1.35,
-            windAbrasion: 1.40,
+            windSpeed: 0.74,
+            windErosionRate: 1.25,
+            windAbrasion: 1.20,
             windStreamlining: 0.86,
-            windFluting: 0.76,
+            windFluting: 0.72,
             windCurtainHeight: 0.58,
             windSandSupply: 0.78,
-            windTurbulence: 0.48,
+            windTurbulence: 0.58,
             windDeposition: 0.48,
             windDeflation: 0.62,
-            dryAeolianMode: 0.55
+            windShiftMode: 1,
+            windShiftRange: 42,
+            dryAeolianMode: 0.48
         },
         erosionPhases: [
-            { mode: 'hydraulic', label: 'Unified Rock+Terrain Hydraulic',  steps: 68, params: { rainIntensity: 0.64, erosionStrength: 0.58, sedimentCapacity: 0.86, depositionRate: 0.62, headwaterFlow: 0.96, lakeRetention: 0.97, evaporation: 0.08 } },
-            { mode: 'thermal',   label: 'Cliff Talus Aprons',              steps: 26 },
-            { mode: 'wind',      label: 'Differential Wind Wall Abrasion', steps: 96, params: { windSpeed: 0.84, windErosionRate: 1.45, windAbrasion: 1.45, windSandSupply: 0.86, windCurtainHeight: 0.62, windStreamlining: 0.88, windFluting: 0.78, dryAeolianMode: 0.58, windShiftMode: 0 } },
-            { mode: 'water',     label: '2.5D S-Bend River',               steps: 42, params: { headwaterFlow: 0.98, lakeRetention: 0.99, evaporation: 0.02, rainIntensity: 0.05 } }
+            { mode: 'hydraulic', label: 'Unified Rock+Terrain Hydraulic',  steps: 110, params: { rainIntensity: 0.88, erosionStrength: 0.78, sedimentCapacity: 0.88, depositionRate: 0.48, headwaterFlow: 0.58, lakeRetention: 0.44, evaporation: 0.22, simRockfallPlaying: true, rockfallRate: 0.48 } },
+            { mode: 'thermal',   label: 'Cliff Talus Aprons',              steps: 28 },
+            { mode: 'wind',      label: 'Differential Wind Wall Abrasion', steps: 72, params: { windSpeed: 0.78, windErosionRate: 1.25, windAbrasion: 1.20, windSandSupply: 0.82, windCurtainHeight: 0.60, windStreamlining: 0.88, windFluting: 0.74, windTurbulence: 0.58, dryAeolianMode: 0.56, windShiftMode: 1, windShiftRange: 42 } },
+            { mode: 'water',     label: '2.5D S-Bend River',               steps: 28, params: { headwaterFlow: 0.66, lakeRetention: 0.86, evaporation: 0.12, rainIntensity: 0.04 } }
         ],
         buildFeatures(rng)
         {
@@ -1086,8 +1098,8 @@ export const DESERT_CANYON_PRESETS = [
                         scaleX: 22.8, scaleY: 14.8, scaleZ: 22.8,
                         centerMode: 'origin',
                         weatheringMode: 'plain',
-                        filletM: 24, skirtM: 52, skirtH: 38, coarseToeSeed: 0.95,
-                        relaxPasses: 5, maxSlopeTan: 2.6,
+                        filletM: 14, skirtM: 46, skirtH: 34, coarseToeSeed: 0.95,
+                        relaxPasses: 1, maxSlopeTan: 3.4,
                         seedOffset: 101
                     },
                     // 2. Towering free-standing Zion Cathedral Monolith Fin seated cleanly inside the LEFT S-bend loop (Image 2 left hero!)
@@ -1097,8 +1109,8 @@ export const DESERT_CANYON_PRESETS = [
                         x: -96, z: -66, baseY: 14, yawDeg: -10,
                         scaleX: 19.0, scaleY: 17.5, scaleZ: 18.2,
                         weatheringMode: 'plain',
-                        filletM: 20, skirtM: 46, skirtH: 34, coarseToeSeed: 0.95,
-                        relaxPasses: 4, maxSlopeTan: 2.8,
+                        filletM: 12, skirtM: 42, skirtH: 30, coarseToeSeed: 0.95,
+                        relaxPasses: 1, maxSlopeTan: 3.6,
                         seedOffset: 202
                     },
                     // 3. Dramatic serrated Angels Landing Knife-Ridge Prow Fin inside the RIGHT S-bend loop (Image 2 right hero!)
@@ -1108,8 +1120,8 @@ export const DESERT_CANYON_PRESETS = [
                         x: 148, z: 92, baseY: 13, yawDeg: 14,
                         scaleX: 15.8, scaleY: 16.6, scaleZ: 15.8,
                         weatheringMode: 'plain',
-                        filletM: 20, skirtM: 44, skirtH: 32, coarseToeSeed: 0.95,
-                        relaxPasses: 4, maxSlopeTan: 2.8,
+                        filletM: 12, skirtM: 40, skirtH: 28, coarseToeSeed: 0.95,
+                        relaxPasses: 1, maxSlopeTan: 3.6,
                         seedOffset: 303
                     },
                     // 4. Sunlit stepped west flank canyon wall closing the far-left edge (stops south of the NW river entrance gorge!)
@@ -1119,8 +1131,8 @@ export const DESERT_CANYON_PRESETS = [
                         x: -312, z: 12, baseY: 15, yawDeg: -10,
                         scaleX: 20.0, scaleY: 16.2, scaleZ: 27.5,
                         weatheringMode: 'plain',
-                        filletM: 22, skirtM: 46, skirtH: 32, coarseToeSeed: 0.85,
-                        relaxPasses: 4, maxSlopeTan: 2.8,
+                        filletM: 14, skirtM: 42, skirtH: 28, coarseToeSeed: 0.85,
+                        relaxPasses: 1, maxSlopeTan: 3.6,
                         seedOffset: 404
                     },
                     // 5. Elevated sunlit pale-buff flat-topped sandstone overlook ledge anchoring the bottom-left foreground (Image 2!)
@@ -1130,9 +1142,9 @@ export const DESERT_CANYON_PRESETS = [
                         x: -120, z: 260, baseY: 14, yawDeg: 26,
                         scaleX: 25.0, scaleY: 20.2, scaleZ: 20.0,
                         weatheringMode: 'plain',
-                        filletM: 16, skirtM: 32, skirtH: 22, coarseToeSeed: 0.55,
+                        filletM: 10, skirtM: 28, skirtH: 18, coarseToeSeed: 0.55,
                         topFineSeed: 1.65, topFineMinY: 92, topFineMinNy: 0.86,
-                        relaxPasses: 3, maxSlopeTan: 3.0,
+                        relaxPasses: 1, maxSlopeTan: 3.8,
                         seedOffset: 505
                     },
                     // 6. Smaller jagged foreground caprock shoulder at far bottom-right edge (frames Image 2 bottom-right!)
@@ -1142,9 +1154,9 @@ export const DESERT_CANYON_PRESETS = [
                         x: 242, z: 292, baseY: 14, yawDeg: -38,
                         scaleX: 16.0, scaleY: 14.5, scaleZ: 14.0,
                         weatheringMode: 'plain',
-                        filletM: 14, skirtM: 26, skirtH: 18, coarseToeSeed: 0.55,
+                        filletM: 10, skirtM: 24, skirtH: 16, coarseToeSeed: 0.55,
                         topFineSeed: 0.90, topFineMinY: 74, topFineMinNy: 0.86,
-                        relaxPasses: 2, maxSlopeTan: 3.2,
+                        relaxPasses: 1, maxSlopeTan: 3.8,
                         seedOffset: 606
                     },
                     // 7–10. Sleek low flat stepped riverside sandstone slab ledges jutting right into the emerald waterline (Image 1!)

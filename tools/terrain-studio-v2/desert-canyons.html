@@ -5,6 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Desert Canyons · Terrain Studio v2 &amp; Rock 2.0</title>
   <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218a" />
+  <script type="importmap">
+  {
+    "imports": {
+      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218d",
+      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218d",
+      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218d",
+      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218d",
+      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218d",
+      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218d"
+    }
+  }
+  </script>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -93,6 +105,39 @@
     .dc-togs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
     .dc-tog { display: flex; align-items: center; gap: 6px; color: #c8cdd5; font-size: 11px; cursor: pointer; }
     .dc-tog input { accent-color: #e0b07b; margin: 0; }
+    .dc-slider-row { display: flex; flex-direction: column; gap: 2px; }
+    .dc-slider-head { display: flex; justify-content: space-between; font-size: 10.5px; color: #c6cbd3; }
+    .dc-slider-head strong { font-weight: 500; color: #f0cfa4; font-variant-numeric: tabular-nums; }
+    .dc-range { width: 100%; accent-color: #e0b07b; height: 14px; margin: 0; cursor: pointer; }
+    .dc-wind-legend {
+      height: 6px; border-radius: 999px;
+      background: linear-gradient(90deg, #2b6cb0 0%, #22b8cf 36%, #f0a830 70%, #ff4d1a 100%);
+      border: 1px solid rgba(255,255,255,0.10);
+    }
+    .dc-wind-legend-labels {
+      display: flex; justify-content: space-between; font-size: 9.5px; color: #8c939e; margin-top: -2px;
+    }
+    .dc-strata-details { border-top: 1px solid rgba(255,255,255,0.06); padding-top: 6px; margin-top: 2px; }
+    .dc-strata-details summary {
+      cursor: pointer; font-size: 10.5px; font-weight: 600; color: #d6dae0;
+      letter-spacing: 0.02em; user-select: none; margin-bottom: 5px;
+    }
+    .dc-strata-list {
+      display: flex; flex-direction: column; gap: 5px; max-height: 175px;
+      overflow-y: auto; padding-right: 4px;
+    }
+    .dc-bed-row {
+      display: grid; grid-template-columns: 10px 1fr 78px; align-items: center; gap: 6px;
+    }
+    .dc-bed-swatch {
+      width: 10px; height: 22px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.22);
+    }
+    .dc-bed-meta { display: flex; flex-direction: column; min-width: 0; }
+    .dc-bed-name {
+      font-size: 10px; color: #dde1e7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .dc-bed-elev { font-size: 9.5px; color: #8c939e; font-variant-numeric: tabular-nums; }
+    .dc-bed-slider { width: 78px; }
 
     /* Single compact bottom timeline pill (Project Zero style) */
     #dc-bottom-pill {
@@ -166,7 +211,7 @@
         <div class="dc-sec-title">Real GPU Erosion Phases</div>
         <div class="dc-grid2">
           <button class="dc-btn is-blue" type="button" data-erode="hydraulic">+Hydraulic</button>
-          <button class="dc-btn is-warm" type="button" data-erode="wind">+Wind Dunes</button>
+          <button class="dc-btn is-warm" type="button" data-erode="wind">+Wind Erosion</button>
           <button class="dc-btn is-green" type="button" data-erode="water">+2.5D Water</button>
           <button class="dc-btn" type="button" data-erode="thermal">+Thermal Talus</button>
           <button class="dc-btn is-blue" type="button" data-erode="snow">+Snow Settle</button>
@@ -194,6 +239,29 @@
       </section>
 
       <section class="dc-sec">
+        <div class="dc-sec-title">Wind &amp; Strata Hardness</div>
+        <div class="dc-slider-row">
+          <div class="dc-slider-head"><span>Wind Direction</span><strong id="dc-wind-az-val">28°</strong></div>
+          <input id="dc-wind-az" class="dc-range" type="range" min="-180" max="180" step="2" value="28" />
+        </div>
+        <div class="dc-slider-row">
+          <div class="dc-slider-head"><span>Wind Speed</span><strong id="dc-wind-spd-val">78%</strong></div>
+          <input id="dc-wind-spd" class="dc-range" type="range" min="0.10" max="1.00" step="0.02" value="0.78" />
+        </div>
+        <div class="dc-slider-row">
+          <div class="dc-slider-head"><span>Wall Abrasion</span><strong id="dc-wind-abr-val">1.40×</strong></div>
+          <input id="dc-wind-abr" class="dc-range" type="range" min="0.00" max="1.50" step="0.05" value="1.40" />
+        </div>
+        <div class="dc-wind-legend" title="Streamline colour: calm deposit -> flow -> fast -> active soft-layer wall abrasion"></div>
+        <div class="dc-wind-legend-labels"><span>Deposit</span><span>Flow</span><span>Fast</span><span>Wall Abrasion</span></div>
+        <button id="dc-view-hardness-btn" class="dc-btn" type="button">View Layer Hardness</button>
+        <details class="dc-strata-details" open>
+          <summary>Per-Layer Rock Hardness (Top → Base)</summary>
+          <div id="dc-strata-list" class="dc-strata-list"></div>
+        </details>
+      </section>
+
+      <section class="dc-sec">
         <div class="dc-sec-title">Layers &amp; Visibility</div>
         <div class="dc-togs">
           <label class="dc-tog"><input id="dc-tog-water" type="checkbox" checked />2.5D Water</label>
@@ -201,7 +269,9 @@
           <label class="dc-tog"><input id="dc-tog-rocks" type="checkbox" checked />Rock 2.0</label>
           <label class="dc-tog"><input id="dc-tog-calved" type="checkbox" />Calved Boulders</label>
           <label class="dc-tog"><input id="dc-tog-grass" type="checkbox" checked />Oasis Grass</label>
-          <label class="dc-tog"><input id="dc-tog-particles" type="checkbox" />Particles</label>
+          <label class="dc-tog"><input id="dc-tog-particles" type="checkbox" />GPU Particles</label>
+          <label class="dc-tog"><input id="dc-tog-streamlines" type="checkbox" />Wind Streamlines</label>
+          <label class="dc-tog"><input id="dc-tog-windchips" type="checkbox" />Wall Chip Debris</label>
         </div>
       </section>
 
@@ -242,6 +312,6 @@
 
   <div id="dc-error" hidden></div>
 
-  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218c"></script>
+  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218d"></script>
 </body>
 </html>

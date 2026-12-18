@@ -1434,11 +1434,19 @@ void main() {
           dFine -= pick;
           fineLoad += pick;
         } else {
-          // Windward bedrock abrasion on exposed yardangs
+          // Windward & tangential bedrock abrasion/chipping on exposed cliffs (soft fractured beds spall faster)
+          float wallSteepP = smoothstep(0.42, 1.35, gradMag);
+          int pBedIdx = strataBedIndexAt(strataColumnCoord(vec3(posAge.x, tC.r, posAge.z), uStrataOrient, uSeed));
+          float pFracture = pBedIdx >= 0 ? uStrataBedsA[pBedIdx].w : clamp(0.65 - 0.38 * hardness, 0.15, 0.88);
+          float pResist = mix(0.35, 0.16, wallSteepP) + mix(2.4, 4.4, wallSteepP) * hardness * hardness;
+          float pChipBoost = 1.0 + wallSteepP * (0.65 + 1.35 * pFracture);
           float abr = min(max(0.0, tC.r - 1.0),
-            uWindParams.z * 0.0035 * stossExpose * uWindErodeA.x * (0.30 + 0.95 * uWindErodeB.x) / (0.35 + 2.4 * hardness) * dt * 20.0);
+            uWindParams.z * 0.0042 * stossExpose * uWindErodeA.x * (0.30 + 0.95 * uWindErodeB.x) * pChipBoost / pResist * dt * 20.0);
+          float pCoarseFrac = clamp(wallSteepP * (0.24 + 0.36 * pFracture), 0.0, 0.58);
           dBedrock -= abr;
-          fineLoad += abr;
+          dCoarse += abr * pCoarseFrac * 0.65;
+          coarseLoad += abr * pCoarseFrac * 0.35;
+          fineLoad += abr * (1.0 - pCoarseFrac);
         }
       }
     } else {
@@ -1450,13 +1458,21 @@ void main() {
         fineLoad = max(0.0, fineLoad - surplus);
         speed *= 0.80;
       } else {
-        // Sandblasting plucks fine dust from windward faces (hardness resists)
+        // Sandblasting plucks fine dust & angular chips from exposed faces (soft fractured beds yield fastest)
+        float wallSteepW = smoothstep(0.42, 1.35, gradMag);
+        int pwBedIdx = strataBedIndexAt(strataColumnCoord(vec3(posAge.x, tC.r, posAge.z), uStrataOrient, uSeed));
+        float pwFrac = pwBedIdx >= 0 ? uStrataBedsA[pwBedIdx].w : clamp(0.65 - 0.38 * hardness, 0.15, 0.88);
+        float pwResist = mix(0.30, 0.15, wallSteepW) + mix(2.2, 4.2, wallSteepW) * hardness * hardness;
         float abrasion = min(max(0.0, tC.r - 1.0),
-          uWindParams.z * 0.006 * windAligned * uWindErodeA.x * (0.30 + 0.95 * uWindErodeB.x) * (1.0 + 2.2 * max(0.0, rawSlope)) / (0.30 + 2.2 * hardness) * dt * 24.0);
+          uWindParams.z * 0.0065 * windAligned * uWindErodeA.x * (0.30 + 0.95 * uWindErodeB.x)
+          * (1.0 + 2.2 * max(0.0, rawSlope)) * (1.0 + wallSteepW * (0.60 + 1.30 * pwFrac)) / pwResist * dt * 24.0);
         float loose = min(tC.b, abrasion * 1.6 + tC.b * 0.012 * (0.25 + uWindErodeB.w));
+        float pwCoarse = clamp(wallSteepW * (0.22 + 0.36 * pwFrac), 0.0, 0.56);
         dBedrock -= abrasion;
+        dCoarse += abrasion * pwCoarse * 0.65;
         dFine -= loose;
-        fineLoad += abrasion + loose;
+        coarseLoad += abrasion * pwCoarse * 0.35;
+        fineLoad += abrasion * (1.0 - pwCoarse) + loose;
         fineLoad += coarseLoad * 0.02;
         coarseLoad *= 0.98;
       }
@@ -2427,13 +2443,18 @@ void main() {
     );
     if (uWindErodeA.x > 0.001 && abrasionGate > 0.01 && excessShear > 0.001) {
       float wHard = evalRockHardness3D(vec3(worldXZ.x, bedrock, worldXZ.y), uHardnessParams, uStrataOrient, uSeed);
-      float sandShield = 1.0 - smoothstep(0.06, 0.45, fine);
+      int wBedIdx = strataBedIndexAt(strataColumnCoord(vec3(worldXZ.x, bedrock, worldXZ.y), uStrataOrient, uSeed));
+      float wFracture = wBedIdx >= 0 ? uStrataBedsA[wBedIdx].w : clamp(0.62 - 0.35 * wHard, 0.14, 0.86);
+      float hSlope = length(hGrad);
+      float steepCliff = smoothstep(0.45, 1.35, hSlope);
+      float sandShield = 1.0 - smoothstep(0.06, mix(0.45, 0.72, steepCliff), fine);
       float faceExposure = clamp(
         0.18 + 0.95 * smoothstep(0.03, 0.75, slopeAlongW)
-             + 0.85 * smoothstep(0.05, 0.80, tangentialSlope) * (0.35 + 0.65 * uWindErodeB.z)
+             + 0.92 * smoothstep(0.05, 0.80, tangentialSlope) * (0.35 + 0.65 * uWindErodeB.z)
              + 0.55 * leeReattachment * smoothstep(0.08, 0.70, tangentialSlope)
-             + 0.35 * max(convexityW, 0.0),
-        0.0, 1.65
+             + 0.38 * max(convexityW, 0.0)
+             + 0.32 * steepCliff * wrapDeflect,
+        0.0, 1.85
       );
 
       float upwindBase = min(min(hUp, hShelter1), min(hShelter2, hShelter3));
@@ -2442,6 +2463,11 @@ void main() {
       float curtainWidth = mix(0.055, 0.24, uWindErodeA.w);
       float curtainDist = (localReliefN - curtainCentre) / curtainWidth;
       float saltationCurtain = 0.24 + 0.76 * exp(-curtainDist * curtainDist);
+      // Lofted suspended grit & helical cliff-face eddies continue scouring weak
+      // soft seams higher up tall canyon walls, below the peak basal saltation curtain.
+      float wallGritReach = steepCliff * (0.28 + 0.54 * smoothstep(0.08, 0.75, tangentialSlope + max(slopeAlongW, 0.0)))
+                          * (0.45 + 0.55 * uWindErodeA.w);
+      float effectiveCurtain = max(saltationCurtain, wallGritReach);
 
       float alongWindCoord = dot(worldXZ, localWind);
       // Flutes follow the wrapped local flow, curving around terrain with it
@@ -2457,13 +2483,19 @@ void main() {
 
       float localSand = smoothstep(0.01, 0.25, tUp.b + aL.b + aR.b + aU.b + aD.b);
       float sandSupply = clamp(saltationLoad * 0.78 + localSand * 0.34, 0.0, 1.60);
-      float hardnessResist = 0.22 + 2.70 * wHard * wHard;
+      // Steep-wall corrasion scales strongly with layer hardness squared & bedding
+      // fracture (Anderson 1986 / Suzuki & Takahashi 1981), so soft fissile shale
+      // seams notch ~12-16x faster than hard caprock sandstone without altering flat dunes.
+      float hardnessResist = mix(0.22, 0.14, steepCliff) + mix(2.70, 5.20, steepCliff) * wHard * wHard;
+      float fractureSpall = mix(1.0, 0.62 + 1.18 * wFracture, steepCliff);
+      float rateCoeff = mix(0.020, 0.058, steepCliff);
       float abrasiveShear = sqrt(excessShear);
       float abrade = abrasiveShear * abrasionGate * uWindErodeA.x * faceExposure * windExposure * sandShield
-                   * saltationCurtain * fluteGate * sandSupply * armour
-                   * 0.020 * dt / hardnessResist;
-      float rockLoss = min(max(0.0, bedrock - bedFloor), abrade);
-      float coarseFrac = mix(0.08, 0.34, smoothstep(0.35, 1.25, length(hGrad)));
+                   * effectiveCurtain * fluteGate * sandSupply * armour * fractureSpall
+                   * rateCoeff * dt / hardnessResist;
+      // Strict per-step cap & monotonic removal preserves spike-free cliff geometry.
+      float rockLoss = min(max(0.0, bedrock - bedFloor), min(abrade, 0.22));
+      float coarseFrac = clamp(mix(0.08, 0.42, smoothstep(0.35, 1.25, hSlope)) + steepCliff * wFracture * 0.22, 0.08, 0.64);
       bedrock = max(bedFloor, bedrock - rockLoss);
       fine += rockLoss * (1.0 - coarseFrac);
       coarse += rockLoss * coarseFrac;
@@ -4141,7 +4173,22 @@ void main() {
     surfaceAlbedo = mix(surfaceAlbedo, cutCol, smoothstep(0.04, 2.2, cutDepth));
     surfaceAlbedo = mix(surfaceAlbedo, sedCol, smoothstep(0.02, 0.65, sedDepth));
   } else if (uViewMode == 2) {
-    surfaceAlbedo = mix(vec3(0.07, 0.22, 0.36), vec3(0.72, 0.44, 0.12), hardness);
+    // High-contrast per-layer hardness palette: deep slate-blue (soft shale) ->
+    // teal -> warm amber sandstone -> ivory caprock, with crisp authored bed contacts.
+    vec3 hCol = mix(vec3(0.05, 0.16, 0.32), vec3(0.14, 0.48, 0.54), smoothstep(0.10, 0.42, hardness));
+    hCol = mix(hCol, vec3(0.82, 0.48, 0.14), smoothstep(0.42, 0.78, hardness));
+    hCol = mix(hCol, vec3(0.95, 0.86, 0.62), smoothstep(0.78, 0.96, hardness));
+    if (uStrataColumnMeta.x > 0.5) {
+      float vStratY = strataColumnCoord(vec3(vWorldPos.x, rockY, vWorldPos.z), uStrataOrient, uSeed);
+      int vBed = strataBedIndexAt(vStratY);
+      if (vBed >= 0) {
+        float localM = vStratY - uStrataColumnMeta.z;
+        float dEdge = min(abs(uStrataBedsA[vBed].x - localM), abs(localM - strataBedBottomM(vBed)));
+        float seam = 1.0 - smoothstep(0.18, 0.62, dEdge);
+        hCol *= mix(1.0, 0.42, seam);
+      }
+    }
+    surfaceAlbedo = hCol;
   } else if (uViewMode == 3) {
     vec4 velData = sampleGridBilinear(uVelocityFieldTex, vUv, res);
     float qNorm = clamp(velData.w * 2.4 + tC.a * 3.0, 0.0, 1.0);
@@ -4414,8 +4461,12 @@ void main() {
     width = isAirborne ? (1.06 * distScale * flakeVar) : 0.50;
     lengthStretch = isAirborne ? (1.16 * distScale * flakeVar) : 0.60;
   } else if (species == 2) {
-    width = 0.26;
-    lengthStretch = isAirborne ? 1.4 : 0.9;
+    // Aeolian saltation sand & chipped sandstone grit: gently distance-scaled &
+    // wind-streaked so blowing wall chips read across wide canyon orbits.
+    float distScale = clamp(camDist / 230.0, 0.90, 2.85);
+    float chipAmt = smoothstep(0.005, 0.09, sed.x);
+    width = mix(0.40, 0.62, chipAmt) * distScale;
+    lengthStretch = (isAirborne ? mix(2.2, 1.35, chipAmt) : mix(1.45, 1.05, chipAmt)) * distScale;
   } else if (species == 3) {
     width = 0.72;
     lengthStretch = 0.85;
@@ -4451,8 +4502,9 @@ void main() {
       c = vec3(0.93, 0.96, 1.0);
       alpha = uPartVis.z * 0.62 * clamp(sed.x * 2.2 + 0.25, 0.25, 1.0);
     } else if (species == 2) {
-      c = vec3(0.80, 0.68, 0.46);
-      alpha = uPartVis.z * 0.42 * clamp(sed.x * 3.0 + 0.25, 0.2, 1.0);
+      float chipTint = smoothstep(0.004, 0.08, sed.x);
+      c = mix(vec3(0.84, 0.72, 0.50), vec3(0.66, 0.39, 0.25), chipTint);
+      alpha = uPartVis.z * mix(0.56, 0.84, chipTint) * clamp((sed.x + sed.y) * 2.8 + 0.32, 0.28, 1.0);
     } else if (species == 3) {
       c = vec3(0.66, 0.62, 0.56);
       alpha = uPartVis.z * 0.80 * clamp(sed.x * 2.0 + 0.35, 0.3, 1.0);

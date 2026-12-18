@@ -601,7 +601,7 @@ class TerrainWorldStudioApp
         }
         if (ReqDesertPreset)
         {
-            import('./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218c').then(async (mod) =>
+            import('./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218d').then(async (mod) =>
             {
                 const preset = mod.DESERT_CANYON_MAP?.[ReqDesertPreset];
                 const Reg = this.getActiveRegion();
@@ -621,7 +621,7 @@ class TerrainWorldStudioApp
                 const feats = preset.buildFeatures ? preset.buildFeatures({ float: () => 0.5, signed: () => 0, range: (a, b) => (a + b) * 0.5, int: (a) => a }) : null;
                 if (Array.isArray(feats?.embeddedRock2) && feats.embeddedRock2.length > 0 && Reg.runtime?.heights)
                 {
-                    const emb = await import('./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218c');
+                    const emb = await import('./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218d');
                     const rt = Reg.runtime;
                     if (!rt.bedrock) rt.bedrock = new Float32Array(rt.heights);
                     if (!rt.coarseTalus) rt.coarseTalus = new Float32Array(rt.heights.length);
@@ -662,6 +662,17 @@ class TerrainWorldStudioApp
                     SyncGpuEngineFromRegionStack(Reg, Sim, this.gpuSim);
                     Sim.params.materialTheme = preset.materialTheme;
                     Sim.params.noFoliage = !!preset.noFoliage;
+                    if (preset.useStrataColumn)
+                    {
+                        const sc = await import('./Engine/Simulation/StratigraphicColumn.js');
+                        Sim.params.strataLayerEnabled = true;
+                        Sim.params.strataColumnEnabled = true;
+                        Sim.params.strataColumnPreset = preset.strataColumnPreset || 'grand-canyon';
+                        Sim.params.strataColumnBaseM = preset.strataColumnBaseM ?? 0;
+                        Sim.params.strataColumnColorStrength = preset.strataColumnColorStrength ?? 0.36;
+                        Sim.params.strataBeds = sc.createStrataColumnPreset(Sim.params.strataColumnPreset);
+                        Sim._strataFastSig = null;
+                    }
                     Object.assign(Sim.params, preset.terrainParams);
                     Sim.params.seed = seed;
                     Sim.uploadFromRegionRuntime(Reg);
@@ -674,7 +685,7 @@ class TerrainWorldStudioApp
         }
         if (ReqRock2Desert)
         {
-            import('./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218c').then((mod) =>
+            import('./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218d').then((mod) =>
             {
                 if (!mod.DESERT_ROCK2_MAP?.[ReqRock2Desert]) return;
                 const seed = Number.isFinite(ReqSeed) && ReqSeed > 0 ? Math.floor(ReqSeed) : 1042;

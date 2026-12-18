@@ -972,9 +972,12 @@ export const DESERT_CANYON_PRESETS = [
         fallbackLandform: 'canyons',
         materialTheme: 9, // Crystal emerald-teal canyon river water; `noFoliage: true` suppresses all green shoreline foliage/moss!
         noFoliage: true,
-        strataColumnPreset: 'grand-canyon',
+        strataColumnPreset: 'zion-cathedral',
         useStrataColumn: true,
-        strataColumnColorStrength: 0.28,
+        strataColumnBaseM: 8,
+        strataColumnColorStrength: 0.42,
+        defaultShowWindStreamlines: true,
+        defaultShowWindChips: true,
         palette: {
             rockA:  srgb(108, 66, 46),  // Deep earthy burnt-umber/sienna shadowed Navajo sandstone (matches both refs)
             rockB:  srgb(198, 142, 98), // Warm sunlit golden-ochre tan stratified cliff ledges
@@ -991,22 +994,31 @@ export const DESERT_CANYON_PRESETS = [
         terrainParams: {
             relief: 175,
             roughness: 0.50,
-            rockHardness: 0.54,
-            strataStrength: 0.94,
+            rockHardness: 0.56,
+            strataStrength: 0.96,
             strataFreq: 10.5,
-            strataDip: 2.0,
+            strataDip: 1.5,
             headwaterFlow: 0.96,
             lakeRetention: 0.98,
             evaporation: 0.06,
-            windAzimuth: 52,
-            windSpeed: 0.34,
-            dryAeolianMode: 0.35
+            windAzimuth: 28,
+            windSpeed: 0.78,
+            windErosionRate: 1.35,
+            windAbrasion: 1.40,
+            windStreamlining: 0.86,
+            windFluting: 0.76,
+            windCurtainHeight: 0.58,
+            windSandSupply: 0.78,
+            windTurbulence: 0.48,
+            windDeposition: 0.48,
+            windDeflation: 0.62,
+            dryAeolianMode: 0.55
         },
         erosionPhases: [
-            { mode: 'hydraulic', label: 'Unified Rock+Terrain Hydraulic', steps: 80, params: { rainIntensity: 0.66, erosionStrength: 0.60, sedimentCapacity: 0.86, depositionRate: 0.62, headwaterFlow: 0.96, lakeRetention: 0.97, evaporation: 0.08 } },
-            { mode: 'thermal',   label: 'Cliff Talus Aprons',             steps: 32 },
-            { mode: 'water',     label: '2.5D S-Bend River',              steps: 44, params: { headwaterFlow: 0.98, lakeRetention: 0.99, evaporation: 0.02, rainIntensity: 0.05 } },
-            { mode: 'wind',      label: 'Point-Bar Wind Polish',          steps: 22, params: { windSpeed: 0.34, windSandSupply: 0.20, dryAeolianMode: 0.35, windShiftMode: 0 } }
+            { mode: 'hydraulic', label: 'Unified Rock+Terrain Hydraulic',  steps: 68, params: { rainIntensity: 0.64, erosionStrength: 0.58, sedimentCapacity: 0.86, depositionRate: 0.62, headwaterFlow: 0.96, lakeRetention: 0.97, evaporation: 0.08 } },
+            { mode: 'thermal',   label: 'Cliff Talus Aprons',              steps: 26 },
+            { mode: 'wind',      label: 'Differential Wind Wall Abrasion', steps: 96, params: { windSpeed: 0.84, windErosionRate: 1.45, windAbrasion: 1.45, windSandSupply: 0.86, windCurtainHeight: 0.62, windStreamlining: 0.88, windFluting: 0.78, dryAeolianMode: 0.58, windShiftMode: 0 } },
+            { mode: 'water',     label: '2.5D S-Bend River',               steps: 42, params: { headwaterFlow: 0.98, lakeRetention: 0.99, evaporation: 0.02, rainIntensity: 0.05 } }
         ],
         buildFeatures(rng)
         {

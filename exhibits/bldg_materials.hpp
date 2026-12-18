@@ -189,6 +189,37 @@ inline const std::unordered_map<std::string, MatDef>& buildingMaterialCatalog() 
         add(makeMat("bldg_signal_dim_r",     0x3E1210, 0.26f, 0.10f));
         add(makeMat("bldg_signal_dim_a",     0x3E2E0E, 0.26f, 0.10f));
         add(makeMat("bldg_signal_dim_g",     0x0E381E, 0.26f, 0.10f));
+
+        // --- v20 Shanty / Shack Houses (T74/T76 Weathered Tin, Timber & XPBD Plastic Tarps) ---
+        add(makeMat("bldg_tin_galv",         0x9A9B96, 0.48f, 0.72f, 1.0f, true));
+        add(makeMat("bldg_tin_rust",         0x6D3E28, 0.78f, 0.28f, 1.0f, true));
+        add(makeMat("bldg_tin_rust_dark",    0x3D2419, 0.84f, 0.24f, 1.0f, true));
+        add(makeMat("bldg_tin_sienna",       0x8C4B2C, 0.74f, 0.28f, 1.0f, true));
+        add(makeMat("bldg_tin_teal",         0x4B6C6B, 0.62f, 0.38f, 1.0f, true));
+        add(makeMat("bldg_tin_slate",        0x636E75, 0.60f, 0.42f, 1.0f, true));
+        add(makeMat("bldg_tin_olive",        0x5E6346, 0.66f, 0.32f, 1.0f, true));
+        add(makeMat("bldg_tin_oxblood",      0x6E352B, 0.70f, 0.28f, 1.0f, true));
+        add(makeMat("bldg_tin_ochre",        0xA68248, 0.68f, 0.24f, 1.0f, true));
+        add(makeMat("bldg_tin_chalk",        0xBFB6A3, 0.64f, 0.26f, 1.0f, true));
+        add(makeMat("bldg_iso_cyan",         0x1783A8, 0.48f, 0.36f, 1.0f, true));
+        add(makeMat("bldg_iso_teal",         0x156170, 0.50f, 0.36f, 1.0f, true));
+        add(makeMat("bldg_iso_crimson",      0xB22A24, 0.52f, 0.30f, 1.0f, true));
+        add(makeMat("bldg_iso_orange",       0xC95D1E, 0.52f, 0.30f, 1.0f, true));
+        add(makeMat("bldg_iso_mustard",      0xCE9A2C, 0.54f, 0.24f, 1.0f, true));
+        add(makeMat("bldg_iso_mint",         0x369582, 0.48f, 0.36f, 1.0f, true));
+        add(makeMat("bldg_wood_drift",       0x7A6B58, 0.88f, 0.02f));
+        add(makeMat("bldg_wood_sun",         0x9E8A6E, 0.86f, 0.02f));
+        add(makeMat("bldg_wood_dark",        0x4B3E31, 0.90f, 0.02f));
+        add(makeMat("bldg_wood_ply",         0xB4976C, 0.84f, 0.02f));
+        add(makeMat("bldg_tarp_white",       0xDDD8CB, 0.28f, 0.04f, 1.0f, true));
+        add(makeMat("bldg_tarp_slate",       0x3C5466, 0.24f, 0.06f, 1.0f, true));
+        add(makeMat("bldg_tarp_blue",        0x27629E, 0.26f, 0.05f, 1.0f, true));
+        add(makeMat("bldg_tarp_lime",        0x79A844, 0.32f, 0.04f, 1.0f, true));
+        add(makeMat("bldg_tarp_peach",       0xC89F88, 0.44f, 0.03f, 1.0f, true));
+        add(makeMat("bldg_tarp_purple",      0x5C4968, 0.36f, 0.04f, 1.0f, true));
+        add(makeMat("bldg_tarp_red",         0xA6352E, 0.36f, 0.04f, 1.0f, true));
+        add(makeMat("bldg_sand_hardpan",     0xC7AE8A, 0.94f, 0.01f));
+        add(makeMat("bldg_tire_rubber",      0x242426, 0.88f, 0.04f));
         return c;
     }();
     return kCat;

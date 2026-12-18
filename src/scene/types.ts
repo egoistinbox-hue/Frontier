@@ -87,7 +87,7 @@ export interface CommsController {
   resetWires: () => void;
 }
 
-export type BuildingCategory = 'city' | 'roads' | 'facade' | 'construction' | 'ruin' | 'generator' | 'road_lab';
+export type BuildingCategory = 'city' | 'roads' | 'shacks' | 'facade' | 'construction' | 'ruin' | 'generator' | 'road_lab';
 
 export type FacadeStyleId =
   | 'terracotta_fluted'
@@ -132,6 +132,18 @@ export type BuildingClass =
   | 'road_hillside_block'
   | 'road_stress_junctions'
   | 'road_props_kit'
+  | 'shack_t74_stilt'
+  | 'shack_t75_compounds'
+  | 'shack_t76_containers'
+  | 'shack_t76_cantilever'
+  | 'shack_plastic_tent'
+  | 'shack_tarp_stilt'
+  | 'shack_van_standard'
+  | 'shack_capsule_apollo'
+  | 'shack_watchtower'
+  | 'shack_bar_truck'
+  | 'shack_pipe_alley'
+  | 'shack_components_kit'
   | 'bldg_live_generator'
   | 'road_live_lab';
 

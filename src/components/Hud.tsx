@@ -178,11 +178,12 @@ const TRAIN_SCENES: Array<{ id: SceneId; label: string; kind: 'city' | 'desert' 
   { id: 'train-asset', label: 'Trains (15)', kind: 'trains' },
   { id: 'tank-asset', label: 'Tanks (10)', kind: 'tanks' },
   { id: 'comms-asset', label: 'Comms (8)', kind: 'comms' },
-  { id: 'building-asset', label: 'Cities & Roads (25)', kind: 'buildings' },
+  { id: 'building-asset', label: 'Cities & Roads (37)', kind: 'buildings' },
 ];
 
 const BUILDING_TIERS: Array<{ id: BuildingCategory; label: string }> = [
   { id: 'roads', label: 'Roads (4)' },
+  { id: 'shacks', label: 'Shacks (12)' },
   { id: 'road_lab', label: 'Road Lab' },
   { id: 'city', label: 'Cities (3)' },
   { id: 'facade', label: 'Facades (12)' },

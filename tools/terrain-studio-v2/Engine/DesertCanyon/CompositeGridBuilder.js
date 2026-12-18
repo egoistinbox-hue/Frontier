@@ -103,7 +103,7 @@ function vnoise2(x, z, seed)
  * Composites an array of evaluated local tile buffers (`{ tile, preset, res, bed, coarse, fine, water, guideBytes, roadBytes }`)
  * into ONE unified `R × R` world terrain with organically warped smoothstep seam blending.
  * Also returns `overhangBoost` (`Float32Array` of `R*R`, multiplier `1.0..2.2` for narrow overhanging gorge tiles)
- * and `caveVaultSpecs` (world-space 3D cave/bridge specs collected from any tile preset declaring `caveVaults`).
+ * and `tileAnchors` (world-space per-tile Rock 2.0 anchor dictionaries keyed by slot).
  */
 export function compositeTileBuffers(tileResults, layout, R, seed)
 {
@@ -171,14 +171,14 @@ export function compositeTileBuffers(tileResults, layout, R, seed)
                 const fVal = sampleBilinear(tr.fine, tR, fx, fz);
                 const wVal = sampleBilinear(tr.water, tR, fx, fz);
 
-                // In 2x1 mode, rise gently into rugged continuation sandstone mesas north/south of the paired canyons
+                // In 2x1 mode, smoothly taper north/south margins beyond the paired canyon strip DOWN into the low open
+                // desert floor (never inflating a giant featureless plateau landmass around the narrow cliff walls!)
                 let northSouthRim = 0;
                 if (layout.id === '2x1' && Math.abs(lzRaw) > 0.44)
                 {
-                    northSouthRim = smoothstep(0.44, 0.72, Math.abs(lzRaw));
-                    const rimH = 72 + 48 * vnoise2(wx * 0.005 + 1.7, wz * 0.005 - 2.9, seed + 19)
-                        + 18 * vnoise2(wx * 0.016 - 5.1, wz * 0.016 + 8.3, seed + 47);
-                    bVal = bVal + (rimH - bVal) * northSouthRim;
+                    northSouthRim = smoothstep(0.44, 0.66, Math.abs(lzRaw));
+                    const floorH = 12 + 4 * vnoise2(wx * 0.008 + 1.7, wz * 0.008 - 2.9, seed + 19);
+                    bVal = bVal + (Math.min(bVal, floorH) - bVal) * northSouthRim;
                 }
 
                 bed[i] += bVal * wt;
@@ -227,26 +227,21 @@ export function compositeTileBuffers(tileResults, layout, R, seed)
         }
     }
 
-    // 2. Transform 3D cave vault / natural bridge specs from local tile coordinates into composite world coordinates
-    const caveVaultSpecs = [];
+    // 2. Transform per-tile Rock 2.0 anchors into composite world coordinates (keyed by slot)
+    const tileAnchors = [];
     for (const tr of tileResults)
     {
-        const vaults = tr.preset.caveVaults;
-        if (!Array.isArray(vaults) || vaults.length === 0) continue;
         const sc = tr.tile.span / WORLD_SPAN_M;
         const { cx, cz } = tr.tile;
-        for (const v of vaults)
+        const mapped = {};
+        for (const [k, pt] of Object.entries(tr.anchors || {}))
         {
-            caveVaultSpecs.push({
-                ...v,
-                spine: v.spine.map(([px, pz]) => [cx + px * sc, cz + pz * sc]),
-                halfSpan: (v.halfSpan ?? 56) * sc,
-                halfSpanEnd: v.halfSpanEnd != null ? v.halfSpanEnd * sc : undefined,
-                footEmbedM: (v.footEmbedM ?? 46) * sc,
-                roughness: (v.roughness ?? 9.5) * sc,
-                seed: (seed + (v.seedOffset ?? 0) + tr.tile.slot * 997) | 0
-            });
+            if (Array.isArray(pt) && pt.length >= 2)
+            {
+                mapped[k] = [cx + pt[0] * sc, cz + pt[1] * sc];
+            }
         }
+        tileAnchors[tr.tile.slot] = mapped;
     }
 
     // 3. Detect linked river seams (Preset #11 on West/NW + Preset #12 on East/NE) and return connector splines
@@ -267,23 +262,23 @@ export function compositeTileBuffers(tileResults, layout, R, seed)
             const pD = [right.tile.cx - 285 * sr, right.tile.cz + 62 * sr];
             connectorSplines.push({
                 mode: 'river',
-                width: 44,
-                targetY: 10.6,
-                targetYEnd: 8.8,
-                bankSmooth: 0.36,
-                warpAmp: 0.24,
+                width: 40,
+                targetY: 10.2,
+                targetYEnd: 9.2,
+                bankSmooth: 0.34,
+                warpAmp: 0.22,
                 guideErode: 1.0,
-                guideSpring: 0.85,
+                guideSpring: 0.88,
                 springRange: [0.0, 1.0],
                 waterSeed: 4.8,
-                fineSeed: 0.5,
+                fineSeed: 0.6,
                 noEdgeFade: true,
                 points: [pA, pB, pM, pC, pD]
             });
         }
     }
 
-    return { bed, coarse, fine, water, guideBytes, roadBytes, overhangBoost, caveVaultSpecs, connectorSplines };
+    return { bed, coarse, fine, water, guideBytes, roadBytes, overhangBoost, tileAnchors, connectorSplines };
 }
 
 /**

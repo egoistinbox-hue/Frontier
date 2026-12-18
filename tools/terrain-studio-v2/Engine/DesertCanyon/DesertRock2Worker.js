@@ -4,9 +4,9 @@
    QEF Dual Contouring mesh, and transfers typed arrays back to the main thread with zero UI blocking.
 ==========================================================================================================================================*/
 
-import { compileRock2Stack, bakeRock2StackQefMesh } from '../RockCliff/RockFormationStackEngine.js';
-import { Rock2RealtimeSimulator } from '../RockCliff/RockSimulationStackEngine.js';
-import { buildDesertRock2Document, DESERT_ROCK2_MAP } from './DesertRock2Presets.js';
+import { compileRock2Stack, bakeRock2StackQefMesh } from '../RockCliff/RockFormationStackEngine.js?v=20261218j';
+import { Rock2RealtimeSimulator } from '../RockCliff/RockSimulationStackEngine.js?v=20261218j';
+import { buildDesertRock2Document, DESERT_ROCK2_MAP } from './DesertRock2Presets.js?v=20261218j';
 
 export function bakeDesertRock2Sync(req)
 {

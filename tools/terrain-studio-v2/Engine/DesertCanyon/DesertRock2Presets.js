@@ -1207,6 +1207,559 @@ export const DESERT_ROCK2_CATALOG = [
                 })
             ], this.fullWeathering, mode, { strataStrength: 0.90, strataFreq: 8.2, strataTiltDeg: 1.5, rockHardness: 0.56 });
         }
+    },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      Preset #12 — Overhanging Water Gorge & Sea-Arch Cave Pass (100% genuine Rock Formation 2.0 Pure-SDF + QEF + Wind/Rain Erosion)
+      Every canyon flank wall, narrow-bottom/wide-top overhanging brow, cantilevered top slab, waterfall bridge, and perforated sea-arch
+      cave pass is a real Rock 2.0 spline assembly (no fake procedural tubes or giant solid plateau landmasses).
+    --------------------------------------------------------------------------------------------------------------------------------------*/
+    {
+        id: 'r2-gorge-north-spine',
+        label: 'Gorge North Slender Cliff Spine',
+        fullWeathering: 'al_naslaa_desert',
+        defaultRes: 60,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x1201);
+            // Graceful sweeping S-curve ridge ~125-138 m north of #12's river (scale=22): tall dramatic central
+            // cathedral shoulder stepping down organically into low open desert at both ends (like #11 & ref 6!)
+            const knots = [
+                { x: -18.4, y: -0.4, z: -2.0, scale: 0.58 },
+                { x: -12.6, y:  0.0, z: -4.2, scale: 0.88 },
+                { x:  -6.4, y:  0.4, z: -6.8, scale: 1.18 },
+                { x:  -0.4, y:  0.5, z: -7.5, scale: 1.24 },
+                { x:   5.8, y:  0.2, z: -6.0, scale: 1.04 },
+                { x:  11.0, y: -0.1, z: -3.6, scale: 0.84 },
+                { x:  15.6, y: -0.4, z: -1.4, scale: 0.62 }
+            ];
+            return makeDoc(this.id, 'Gorge North Cliff Spine (Rock 2.0)', seed, [
+                // Slender narrower basal cliff footing (shifted slightly away from the river centerline)
+                createRock2Layer('cliff_block', {
+                    name: 'North Spine Basal Footing',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 201,
+                    width: 2.5, height: 3.8, length: 2.1,
+                    cliffProfile: 'vertical', facetCount: 10, roundness: 0.14, batterTaper: 0.04, flatBottom: 0.96,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 203,
+                        knots: knots.map(k => ({ x: k.x, y: k.y, z: k.z - 0.55, scale: k.scale })),
+                        count: 14,
+                        alignToTangent: 1,
+                        spacingJitter: 0.08,
+                        shapeVariety: 0.36,
+                        heightVariation: 0.22,
+                        intraBlend: 0.48,
+                        uniqueSeeds: 1
+                    })
+                }),
+                // Taller stepped angular upper sandstone blade crest (slender ridge — NOT a wide boxy slab!)
+                createRock2Layer('cliff_block', {
+                    name: 'North Spine Stepped Upper Rim',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.30,
+                    stoneTone: 'redSlate',
+                    seed: seed + 207,
+                    width: 2.7, height: 6.4 + rng.range(-0.2, 0.2), length: 2.6,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.12, batterTaper: -0.16, prowWedge: 0.34, flatBottom: 0.95,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 211,
+                        knots,
+                        count: 14,
+                        alignToTangent: 1,
+                        spacingJitter: 0.08,
+                        shapeVariety: 0.38,
+                        heightVariation: 0.24,
+                        intraBlend: 0.44,
+                        uniqueSeeds: 1
+                    })
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.88, strataFreq: 6.8, strataTiltDeg: 2.0, rockHardness: 0.54 });
+        }
+    },
+    {
+        id: 'r2-gorge-south-spine',
+        label: 'Gorge South Slender Cliff Spine',
+        fullWeathering: 'al_naslaa_desert',
+        defaultRes: 60,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x1202);
+            // Graceful sweeping S-curve ridge ~125-138 m south of #12's river with varied stepped tower heights!
+            const knots = [
+                { x: -17.2, y: -0.4, z:  9.2, scale: 0.60 },
+                { x: -11.4, y:  0.0, z:  7.0, scale: 0.92 },
+                { x:  -5.4, y:  0.3, z:  4.6, scale: 1.14 },
+                { x:   0.6, y:  0.4, z:  4.4, scale: 1.18 },
+                { x:   6.4, y:  0.2, z:  6.4, scale: 0.98 },
+                { x:  11.6, y: -0.1, z:  7.8, scale: 0.78 },
+                { x:  16.0, y: -0.4, z:  6.6, scale: 0.58 }
+            ];
+            return makeDoc(this.id, 'Gorge South Cliff Spine (Rock 2.0)', seed, [
+                createRock2Layer('cliff_block', {
+                    name: 'South Spine Basal Footing',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 221,
+                    width: 2.5, height: 3.7, length: 2.1,
+                    cliffProfile: 'vertical', facetCount: 10, roundness: 0.14, batterTaper: 0.04, flatBottom: 0.96,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 223,
+                        knots: knots.map(k => ({ x: k.x, y: k.y, z: k.z + 0.55, scale: k.scale })),
+                        count: 14,
+                        alignToTangent: 1,
+                        spacingJitter: 0.08,
+                        shapeVariety: 0.36,
+                        heightVariation: 0.22,
+                        intraBlend: 0.48,
+                        uniqueSeeds: 1
+                    })
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'South Spine Stepped Upper Rim',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.30,
+                    stoneTone: 'redSlate',
+                    seed: seed + 227,
+                    width: 2.7, height: 6.2 + rng.range(-0.2, 0.2), length: 2.6,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.12, batterTaper: -0.16, prowWedge: 0.34, flatBottom: 0.95,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 229,
+                        knots,
+                        count: 14,
+                        alignToTangent: 1,
+                        spacingJitter: 0.08,
+                        shapeVariety: 0.38,
+                        heightVariation: 0.24,
+                        intraBlend: 0.44,
+                        uniqueSeeds: 1
+                    })
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.88, strataFreq: 6.8, strataTiltDeg: -2.0, rockHardness: 0.54 });
+        }
+    },
+    {
+        id: 'r2-gorge-overhang-brow',
+        label: 'Overhanging Narrow-Base Cliff Brow',
+        fullWeathering: 'al_naslaa_desert',
+        defaultRes: 64,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x1203);
+            // Compact curved spline (~10 local units along X). Back sits at -Z (anchored into cliff wall);
+            // narrow base rises cleanly while wide stepped flat-topped sandstone slabs cantilever far out toward +Z!
+            const arc = [
+                { x: -4.8, y: 0.0, z: -1.6, scale: 0.86 },
+                { x: -2.4, y: 0.1, z: -1.1, scale: 1.04 },
+                { x:  0.0, y: 0.2, z: -0.9, scale: 1.12 },
+                { x:  2.4, y: 0.1, z: -1.2, scale: 1.02 },
+                { x:  4.8, y: 0.0, z: -1.7, scale: 0.84 }
+            ];
+            return makeDoc(this.id, 'Overhanging Gorge Cliff Brow (Rock 2.0)', seed, [
+                // 1. Continuous fused narrower basal cliff stem anchored deep inside the flanking wall (zero detached fragments!)
+                createRock2Layer('cliff_block', {
+                    name: 'Narrow Undercut Stem',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 241,
+                    width: 3.3, height: 6.0, length: 3.4,
+                    cliffProfile: 'overhang', facetCount: 10, roundness: 0.11,
+                    batterTaper: -0.22, overhangLean: 0.30, basalUndercut: 0.24, flatBottom: 0.98,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 243,
+                        knots: arc.map(k => ({ x: k.x, y: 0.0, z: k.z - 1.15, scale: Math.max(0.94, k.scale) })),
+                        count: 5,
+                        alignToTangent: 1,
+                        spacingJitter: 0.04,
+                        shapeVariety: 0.20,
+                        heightVariation: 0.08,
+                        intraBlend: 0.64,
+                        uniqueSeeds: 1
+                    })
+                }),
+                // 2. Mid stepped overhanging sandstone course stepping outward toward +Z
+                createRock2Layer('cliff_block', {
+                    name: 'Mid Protruding Ledge Course',
+                    combineMode: 'smooth_union',
+                    blendRadius: 0.38,
+                    stoneTone: 'redSlate',
+                    seed: seed + 247,
+                    width: 3.0, height: 3.2, length: 3.6,
+                    cliffProfile: 'overhang', facetCount: 11, roundness: 0.10,
+                    batterTaper: -0.30, overhangLean: 0.44, flatBottom: 0.90,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 251,
+                        knots: arc.map(k => ({ x: k.x, y: k.y + 3.4, z: k.z + 0.55, scale: k.scale * (0.95 + rng.float() * 0.12) })),
+                        count: 5,
+                        alignToTangent: 1,
+                        spacingJitter: 0.06,
+                        shapeVariety: 0.26,
+                        heightVariation: 0.12,
+                        intraBlend: 0.46,
+                        uniqueSeeds: 1
+                    })
+                }),
+                // 3. Wide bold flat-topped cantilevered caprock brow jutting strongly out over the water (+Z)
+                createRock2Layer('cliff_block', {
+                    name: 'Wide Cantilevered Caprock Brow',
+                    combineMode: 'smooth_union',
+                    blendRadius: 0.34,
+                    stoneTone: 'sandstone',
+                    seed: seed + 257,
+                    width: 3.2, height: 2.5, length: 4.5,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.09,
+                    batterTaper: -0.22, prowWedge: 0.34, crestSlope: 0.08, flatBottom: 0.86,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 263,
+                        knots: arc.map(k => ({ x: k.x, y: k.y + 5.6, z: k.z + 2.15, scale: k.scale * (0.94 + rng.float() * 0.16) })),
+                        count: 5,
+                        alignToTangent: 1,
+                        spacingJitter: 0.06,
+                        shapeVariety: 0.26,
+                        heightVariation: 0.12,
+                        intraBlend: 0.44,
+                        uniqueSeeds: 1
+                    })
+                }),
+                // 4. Deep fluvial concave undercut boolean clearing the water-facing base (+Z) while keeping rear stem solid
+                createRock2Layer('smooth_rock', {
+                    name: 'Fluvial Basal Undercut Cut',
+                    isBoolean: true,
+                    booleanOp: 'subtract',
+                    combineMode: 'subtract',
+                    blendRadius: 0.46,
+                    stoneTone: 'redSlate',
+                    seed: seed + 269,
+                    posX: 0.0, posY: 2.3, posZ: 2.25,
+                    width: 11.4, height: 4.5, length: 3.5, roundness: 0.46
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.90, strataFreq: 7.4, strataTiltDeg: 2.5, rockHardness: 0.46 });
+        }
+    },
+    {
+        id: 'r2-gorge-cantilever-slab',
+        label: 'Cantilevered Caprock Slab Prow',
+        fullWeathering: 'al_naslaa_desert',
+        defaultRes: 62,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x1204);
+            // Bold angular flat-topped cantilevered slab jutting dramatically out toward +Z (inspired by ref 1!)
+            return makeDoc(this.id, 'Cantilevered Slab Prow (Rock 2.0)', seed, [
+                // Solid leaning anchor pier seated deep in the cliff flank (narrower than slab above, flat-footed)
+                createRock2Layer('cliff_block', {
+                    name: 'Angled Anchor Pier',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 271,
+                    posX: 0.0, posY: 0.0, posZ: -2.6,
+                    width: 4.1, height: 6.4, length: 3.4,
+                    cliffProfile: 'overhang', facetCount: 10, roundness: 0.09,
+                    batterTaper: -0.24, overhangLean: 0.44, basalUndercut: 0.24, flatBottom: 0.98
+                }),
+                // Stepped underside corbel shelf supporting the long jutting slab
+                createRock2Layer('cliff_block', {
+                    name: 'Underside Corbel Shelf',
+                    combineMode: 'smooth_union',
+                    blendRadius: 0.30,
+                    stoneTone: 'redSlate',
+                    seed: seed + 277,
+                    posX: rng.signed() * 0.3, posY: 3.4, posZ: 0.6, pitchDeg: -6,
+                    width: 4.4, height: 2.0, length: 5.2,
+                    cliffProfile: 'mesa', facetCount: 9, roundness: 0.08, batterTaper: -0.18, prowWedge: 0.38
+                }),
+                // Massive sharp flat-topped cantilevered sandstone slab prow jutting far outward toward +Z
+                createRock2Layer('cliff_block', {
+                    name: 'Hero Cantilevered Slab',
+                    combineMode: 'smooth_union',
+                    blendRadius: 0.28,
+                    stoneTone: 'sandstone',
+                    seed: seed + 281,
+                    posX: 0.0, posY: 4.9, posZ: 2.5, pitchDeg: -10, yawDeg: rng.signed() * 8,
+                    width: 5.4, height: 2.3, length: 7.4,
+                    cliffProfile: 'mesa', facetCount: 9, roundness: 0.07, batterTaper: -0.14, prowWedge: 0.44, crestSlope: 0.14
+                }),
+                // Secondary crisp broken top-step cap flake
+                createRock2Layer('cliff_block', {
+                    name: 'Upper Broken Cap Flake',
+                    combineMode: 'smooth_union',
+                    blendRadius: 0.22,
+                    stoneTone: 'sandstone',
+                    seed: seed + 283,
+                    posX: -0.6, posY: 6.4, posZ: 1.0, pitchDeg: -8,
+                    width: 4.0, height: 1.4, length: 4.8,
+                    cliffProfile: 'mesa', facetCount: 8, roundness: 0.07, batterTaper: 0.08
+                }),
+                // Crisp underside notch cut keeping the cantilever jaw dramatic & airy
+                createRock2Layer('smooth_rock', {
+                    name: 'Cantilever Underside Cut',
+                    isBoolean: true,
+                    booleanOp: 'subtract',
+                    combineMode: 'subtract',
+                    blendRadius: 0.36,
+                    stoneTone: 'redSlate',
+                    seed: seed + 293,
+                    posX: 0.0, posY: 1.8, posZ: 2.2,
+                    width: 7.2, height: 4.0, length: 5.6, roundness: 0.34
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.92, strataFreq: 7.8, strataTiltDeg: 4.0, rockHardness: 0.50 });
+        }
+    },
+    {
+        id: 'r2-gorge-waterfall-bridge',
+        label: 'Thin Natural Gorge Bridge',
+        fullWeathering: 'al_naslaa_desert',
+        defaultRes: 72,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x1205);
+            // Thin flat-decked rugged sandstone arch bridge spanning across X (-6.8..+6.8) (inspired by refs 3 & 5!)
+            const knots = [
+                { x: -6.4, y: 0.0, z:  0.15, scale: 1.24 },
+                { x: -4.4, y: 4.4, z: -0.10, scale: 0.96 },
+                { x: -1.4, y: 5.7, z: -0.16, scale: 0.78 },
+                { x:  1.4, y: 5.6, z: -0.12, scale: 0.76 },
+                { x:  4.4, y: 4.3, z:  0.08, scale: 0.96 },
+                { x:  6.4, y: 0.0, z:  0.20, scale: 1.24 }
+            ];
+            return makeDoc(this.id, 'Thin Natural Gorge Bridge (Rock 2.0)', seed, [
+                createRock2Layer('cliff_block', {
+                    name: 'Stratified Natural Bridge Span',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 307,
+                    width: 2.45, height: 1.85, length: 2.75,
+                    cliffProfile: 'mesa', facetCount: 11, roundness: 0.11, batterTaper: 0.08,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 311,
+                        splineMode: 'arch_span',
+                        splinePreset: 'natural_bridge',
+                        knots,
+                        count: 14,
+                        archPierFlare: 0.44,
+                        archCrownThin: 0.26,
+                        archBeddingBlend: 0.80,
+                        archButtress: 0.36,
+                        archExtrados: 0.22,
+                        shapeVariety: 0.38,
+                        intraBlend: 0.54,
+                        uniqueSeeds: 1
+                    })
+                }),
+                // Flat layered caprock bedding course along the bridge deck top
+                createRock2Layer('cliff_block', {
+                    name: 'Bridge Flat Caprock Deck',
+                    combineMode: 'smooth_union',
+                    blendRadius: 0.24,
+                    stoneTone: 'sandstone',
+                    seed: seed + 313,
+                    posX: rng.signed() * 0.25, posY: 5.2, posZ: -0.1,
+                    width: 8.6, height: 0.95, length: 2.55,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.09, batterTaper: 0.08
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.92, strataFreq: 8.0, strataTiltDeg: 1.5, rockHardness: 0.48 });
+        }
+    },
+    {
+        id: 'r2-gorge-sea-arch-pass',
+        label: 'Perforated Double Sea-Arch Pass',
+        fullWeathering: 'al_naslaa_desert',
+        defaultRes: 70,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x1206);
+            // Rugged multi-opening sea-cave / double-arch pass (inspired by refs 2 & 4!):
+            // sweeping asymmetric sea arch + secondary offset bridge arch + perforated cantilevered lintel with skylight cutout!
+            const mainKnots = buildRock2SplinePresetKnots('sea_arch', 11.8 + rng.range(-0.3, 0.4), 1.4);
+            for (const k of mainKnots) k.y *= 1.02;
+            const sideKnots = buildRock2SplinePresetKnots('desert_arch', 8.4 + rng.range(-0.3, 0.3), 1.1);
+            const rad = 0.46;
+            const cs = Math.cos(rad), sn = Math.sin(rad);
+            for (const k of sideKnots)
+            {
+                const rx = k.x * cs - k.z * sn + 1.4;
+                const rz = k.x * sn + k.z * cs + 3.1;
+                k.x = rx; k.z = rz; k.y *= 0.88;
+            }
+            return makeDoc(this.id, 'Perforated Double Sea-Arch Pass (Rock 2.0)', seed, [
+                // 1. Primary asymmetric craggy sea arch framing the turquoise water passage
+                createRock2Layer('cliff_block', {
+                    name: 'Primary Sea-Arch Span',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 331,
+                    width: 2.75, height: 2.10, length: 3.10,
+                    cliffProfile: 'overhang', facetCount: 12, roundness: 0.12, batterTaper: -0.10, overhangLean: 0.24,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 337,
+                        splineMode: 'arch_span',
+                        splinePreset: 'sea_arch',
+                        knots: mainKnots,
+                        count: 14,
+                        archPierFlare: 0.46,
+                        archCrownThin: 0.22,
+                        archBeddingBlend: 0.76,
+                        archButtress: 0.38,
+                        archExtrados: 0.36,
+                        shapeVariety: 0.38,
+                        intraBlend: 0.58,
+                        uniqueSeeds: 1
+                    })
+                }),
+                // 2. Intertwined secondary arch forming a layered side window (ref 2!)
+                createRock2Layer('cliff_block', {
+                    name: 'Secondary Window Arch Span',
+                    combineMode: 'smooth_union',
+                    blendRadius: 0.44,
+                    stoneTone: 'sandstone',
+                    seed: seed + 347,
+                    width: 2.30, height: 1.75, length: 2.55,
+                    cliffProfile: 'mesa', facetCount: 11, roundness: 0.12, batterTaper: 0.08,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 349,
+                        splineMode: 'arch_span',
+                        splinePreset: 'desert_arch',
+                        knots: sideKnots,
+                        count: 12,
+                        archPierFlare: 0.44,
+                        archCrownThin: 0.24,
+                        archBeddingBlend: 0.72,
+                        archButtress: 0.34,
+                        archExtrados: 0.30,
+                        shapeVariety: 0.38,
+                        intraBlend: 0.56,
+                        uniqueSeeds: 1
+                    })
+                }),
+                // 3. Rugged cantilevered overhead sandstone lintel tying the upper shoulders (with sky slit between!)
+                createRock2Layer('cliff_block', {
+                    name: 'Overhanging Arch Crown Lintel',
+                    combineMode: 'smooth_union',
+                    blendRadius: 0.32,
+                    stoneTone: 'sandstone',
+                    seed: seed + 353,
+                    posX: -1.6, posY: 5.5, posZ: 1.3, yawDeg: -14,
+                    width: 6.2, height: 1.85, length: 4.8,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.10, batterTaper: -0.16
+                }),
+                // 4. Jagged skylight cutout punched cleanly through the overhanging crown lintel
+                createRock2Layer('smooth_rock', {
+                    name: 'Skylight Window Cutout',
+                    isBoolean: true,
+                    booleanOp: 'subtract',
+                    combineMode: 'subtract',
+                    blendRadius: 0.34,
+                    stoneTone: 'redSlate',
+                    seed: seed + 359,
+                    posX: -1.1, posY: 6.5, posZ: 1.5, yawDeg: 24,
+                    width: 2.3, height: 3.4, length: 2.8, roundness: 0.38
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.90, strataFreq: 7.6, strataTiltDeg: 3.0, rockHardness: 0.44 });
+        }
+    },
+    {
+        id: 'r2-gorge-cave-grotto-arch',
+        label: 'Skylight Cave-Grotto Arch',
+        fullWeathering: 'al_naslaa_desert',
+        defaultRes: 68,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x1207);
+            // Deeper shadowed layered arch-bridge framing the rear cave pool — wide overhanging layered lintel
+            // with twin jagged skylight oculus holes & a rugged rear cliff pier (100% real eroded Rock 2.0!)
+            const knots = [
+                { x: -6.4, y: 0.0, z: -0.5, scale: 1.28 },
+                { x: -4.5, y: 5.0, z: -0.2, scale: 1.08 },
+                { x:  0.0, y: 6.8, z:  0.0, scale: 0.98 },
+                { x:  4.5, y: 4.9, z:  0.2, scale: 1.08 },
+                { x:  6.4, y: 0.0, z:  0.4, scale: 1.28 }
+            ];
+            return makeDoc(this.id, 'Skylight Cave-Grotto Arch (Rock 2.0)', seed, [
+                createRock2Layer('cliff_block', {
+                    name: 'Grotto Vault Arch Span',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 367,
+                    width: 2.8, height: 2.15, length: 4.1,
+                    cliffProfile: 'overhang', facetCount: 12, roundness: 0.12, batterTaper: -0.14, overhangLean: 0.22,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 373,
+                        splineMode: 'arch_span',
+                        splinePreset: 'natural_bridge',
+                        knots,
+                        count: 14,
+                        archPierFlare: 0.44,
+                        archCrownThin: 0.18,
+                        archBeddingBlend: 0.78,
+                        archButtress: 0.34,
+                        archExtrados: 0.38,
+                        shapeVariety: 0.36,
+                        intraBlend: 0.60,
+                        uniqueSeeds: 1
+                    })
+                }),
+                // Thick layered flat-topped roof ledge extending slightly deeper into +Z
+                createRock2Layer('cliff_block', {
+                    name: 'Grotto Layered Roof Shelf',
+                    combineMode: 'smooth_union',
+                    blendRadius: 0.38,
+                    stoneTone: 'redSlate',
+                    seed: seed + 379,
+                    posX: rng.signed() * 0.3, posY: 5.6, posZ: 2.2,
+                    width: 11.4, height: 2.9, length: 4.8,
+                    cliffProfile: 'mesa', facetCount: 11, roundness: 0.11, batterTaper: -0.14
+                }),
+                // Central-left oculus skylight letting daylight shaft onto the turquoise cave pool
+                createRock2Layer('smooth_rock', {
+                    name: 'Primary Grotto Skylight',
+                    isBoolean: true,
+                    booleanOp: 'subtract',
+                    combineMode: 'subtract',
+                    blendRadius: 0.38,
+                    stoneTone: 'redSlate',
+                    seed: seed + 383,
+                    posX: -1.4, posY: 6.2, posZ: 1.8, yawDeg: -18,
+                    width: 3.1, height: 4.2, length: 3.0, roundness: 0.42
+                }),
+                // Smaller secondary skylight hole
+                createRock2Layer('smooth_rock', {
+                    name: 'Secondary Grotto Skylight',
+                    isBoolean: true,
+                    booleanOp: 'subtract',
+                    combineMode: 'subtract',
+                    blendRadius: 0.32,
+                    stoneTone: 'redSlate',
+                    seed: seed + 389,
+                    posX: 2.2, posY: 6.1, posZ: 2.4, yawDeg: 28,
+                    width: 2.0, height: 4.0, length: 2.1, roundness: 0.38
+                }),
+                // Rugged dark rear cliff buttress closing the far end of the grotto cove (+Z)
+                createRock2Layer('cliff_block', {
+                    name: 'Grotto Rear Backdrop Pier',
+                    combineMode: 'smooth_union',
+                    blendRadius: 0.46,
+                    stoneTone: 'redSlate',
+                    seed: seed + 397,
+                    posX: 0.4, posY: 0.0, posZ: 4.8,
+                    width: 9.8, height: 7.4, length: 3.2,
+                    cliffProfile: 'overhang', facetCount: 11, roundness: 0.12,
+                    batterTaper: -0.22, overhangLean: -0.28, basalUndercut: 0.46, flatBottom: 0.96
+                }),
+                // Deep shaded water tunnel undercut into the rear backdrop pier so water flows into dark shadow
+                createRock2Layer('smooth_rock', {
+                    name: 'Rear Water Recess Tunnel',
+                    isBoolean: true,
+                    booleanOp: 'subtract',
+                    combineMode: 'subtract',
+                    blendRadius: 0.44,
+                    stoneTone: 'redSlate',
+                    seed: seed + 401,
+                    posX: 0.0, posY: 1.8, posZ: 3.8,
+                    width: 5.8, height: 3.8, length: 3.2, roundness: 0.50
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.90, strataFreq: 7.4, strataTiltDeg: 2.0, rockHardness: 0.46 });
+        }
     }
 ];
 

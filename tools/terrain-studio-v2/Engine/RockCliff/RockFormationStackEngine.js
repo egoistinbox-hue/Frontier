@@ -3677,9 +3677,11 @@ function buildMutatedInstanceParams(rockType, layerParams, inst)
         }
         out.facetCount    = clamp(Math.round((out.facetCount ?? 11) + mrng.signed() * 5 * v), 9, 18);
         out.roundness     = clamp((out.roundness ?? 0.14) + mrng.signed() * 0.09 * v, 0.03, 0.58);
-        out.overhangLean  = clamp((out.overhangLean ?? 0.08) + mrng.signed() * 0.22 * v, -0.35, 0.48);
-        out.basalUndercut = clamp((out.basalUndercut ?? 0.0) + mrng.signed() * 0.14 * v, 0.0, 0.55);
-        out.batterTaper   = clamp((out.batterTaper ?? 0.14) + mrng.signed() * 0.20 * v, -0.25, 0.48);
+        const baseLean = out.overhangLean ?? 0.08;
+        const baseTaper = out.batterTaper ?? 0.14;
+        out.overhangLean  = clamp(baseLean + mrng.signed() * 0.22 * v, -0.35, Math.max(0.48, baseLean + 0.06));
+        out.basalUndercut = clamp((out.basalUndercut ?? 0.0) + mrng.signed() * 0.14 * v, 0.0, 0.60);
+        out.batterTaper   = clamp(baseTaper + mrng.signed() * 0.20 * v, Math.min(-0.25, baseTaper - 0.06), 0.48);
         out.crestSlope    = clamp((out.crestSlope ?? 0.08) + mrng.signed() * 0.26 * v, -0.40, 0.40);
         out.prowWedge     = clamp((out.prowWedge ?? 0.15) + mrng.signed() * 0.22 * v, 0.02, 0.52);
     }

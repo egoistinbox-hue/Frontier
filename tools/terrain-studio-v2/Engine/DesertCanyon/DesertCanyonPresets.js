@@ -1222,182 +1222,224 @@ export const DESERT_CANYON_PRESETS = [
     {
         index: 12,
         id: 'overhanging-water-gorge',
-        name: 'Overhanging Gorge & Cave',
-        subtitle: 'Narrow overhanging red-rock water gorge, waterfall bridge & skylight sea-cave (links to #11)',
-        tags: ['Water Gorge', 'Overhangs', '3D Cave', 'Links #11'],
+        name: 'Overhanging Gorge & Arch Pass',
+        subtitle: 'Narrow overhanging Rock 2.0 cliff walls following a turquoise river, natural bridge & double sea-arch (links to #11)',
+        tags: ['Rock 2.0', 'Overhangs', 'Bridges', 'Links #11'],
         defaultSeed: 4042,
         defaultLighting: 'crisp',
-        materialTheme: 3, // Rich red-sandstone canyon strata
+        baseLandscape: null,
+        fallbackLandform: 'canyons',
+        materialTheme: 9, // Crystal emerald-teal turquoise canyon water matching #11 (noFoliage suppresses green shore moss)
+        noFoliage: true,
         defaultReliefPreset: 'havasu-gorge',
-        overhangBoost: 2.05, // Extra-strong protruding cliff tops + wide undercut water floor inside composite grids
+        overhangBoost: 1.75, // Stronger narrow-bottom / wide-top wall overhang on the flanking gorge spines
         strataColumnPreset: 'zion-cathedral',
         useStrataColumn: true,
-        strataColumnBaseM: 6,
-        strataColumnColorStrength: 0.28,
+        strataColumnBaseM: 8,
+        strataColumnColorStrength: 0.26,
         defaultShowWindStreamlines: false,
         defaultShowWindChips: false,
         palette: {
-            rockA:  srgb(78, 38, 26),    // Deep shaded Havasu/red-wall sienna cavern sandstone
-            rockB:  srgb(208, 134, 86),  // Warm sunlit terracotta-ochre stratified cliff rim
-            coarse: srgb(132, 78, 52),   // Wet-bank reddish sandstone talus & collapsed boulders
-            fine:   srgb(212, 178, 136)  // Pale warm limestone/sand bottom glowing beneath shallow turquoise water
+            rockA:  srgb(84, 46, 32),    // Deep shaded sienna-umber canyon sandstone (harmonized with #11!)
+            rockB:  srgb(208, 144, 98),  // Warm sunlit golden-terracotta stratified cliff ledges
+            coarse: srgb(138, 88, 60),   // Dusty russet sandstone talus wrapping narrow cliff bases
+            fine:   srgb(220, 190, 152)  // Pale warm sand floor glowing beneath shallow turquoise water
         },
-        plainAlbedo: srgb(148, 92, 62),
-        baseFloorM: 128, // High continuous plateau cut deeply by the narrow overhanging water gorge!
-        initialFineM: 0.14,
+        plainAlbedo: srgb(150, 104, 72),
+        baseFloorM: 18, // Low open desert floor matching #11 — NO giant solid plateau landmass!
+        initialFineM: 0.20,
         wideSplines: true,
-        falloff: { inner: 0.72, outer: 0.96, warp: 0.10 },
+        falloff: { inner: 0.64, outer: 0.96, warp: 0.11 },
         showGrass: false,
-        noFoliage: true,
-        heroRockId: 'r2-zion-cathedral-monolith',
+        heroRockId: 'r2-gorge-sea-arch-pass',
         terrainParams: {
             relief: 175,
             roughness: 0.56,
-            rockHardness: 0.54,
+            rockHardness: 0.52,
             strataStrength: 0.74,
-            strataFreq: 13.5,
-            strataDip: 4.0,
-            strataStrike: 16.0,
-            faultWeakness: 0.52,
+            strataFreq: 12.5,
+            strataDip: 4.5,
+            strataStrike: 22.0,
+            faultWeakness: 0.54,
             erosionStrength: 0.74,
             rainIntensity: 0.80,
             sedimentCapacity: 0.88,
             depositionRate: 0.46,
             evaporation: 0.14,
             particleInertia: 0.44,
-            talusAngle: 0.68,
-            rockfallRate: 0.56,
-            pipeFlowBlend: 0.62,
-            headwaterFlow: 0.72,
+            talusAngle: 0.66,
+            rockfallRate: 0.52,
+            pipeFlowBlend: 0.60,
+            headwaterFlow: 0.70,
             lakeRetention: 0.78,
-            windAzimuth: 18,
-            windSpeed: 0.68,
-            windErosionRate: 1.15,
+            windAzimuth: 22,
+            windSpeed: 0.72,
+            windErosionRate: 1.18,
             windAbrasion: 1.22,
             windStreamlining: 0.84,
-            windFluting: 0.78,
+            windFluting: 0.76,
             windCurtainHeight: 0.56,
-            windSandSupply: 0.72,
+            windSandSupply: 0.74,
             windTurbulence: 0.56,
             windDeposition: 0.44,
-            windDeflation: 0.54,
+            windDeflation: 0.56,
             windShiftMode: 1,
             windShiftRange: 38,
-            dryAeolianMode: 0.36
+            dryAeolianMode: 0.40
         },
         erosionPhases: [
-            { mode: 'hydraulic', label: 'Gorge Wall & Waterfall Erosion', steps: 96, params: { rainIntensity: 0.80, erosionStrength: 0.74, sedimentCapacity: 0.88, depositionRate: 0.46, headwaterFlow: 0.74, lakeRetention: 0.72, evaporation: 0.14, simRockfallPlaying: true, rockfallRate: 0.44 } },
-            { mode: 'thermal',   label: 'Stepped Talus Ledges',           steps: 24 },
-            { mode: 'wind',      label: 'Overhang Undercut Abrasion',     steps: 56, params: { windSpeed: 0.72, windErosionRate: 1.18, windAbrasion: 1.24, dryAeolianMode: 0.44, windShiftMode: 1, windShiftRange: 38 } },
-            { mode: 'water',     label: 'Turquoise Gorge & Cave Flow',    steps: 34, params: { headwaterFlow: 0.82, lakeRetention: 0.90, evaporation: 0.08, rainIntensity: 0.02 } }
-        ],
-        // True-3D enclosed rock bridges & jagged skylight cave-vault meshes (rendered seamlessly atop the GPU-eroded cliffs!)
-        caveVaults: [
-            // 1. Cantilevered entrance arch brow framing the transition from Preset #11's river into the narrow gorge
-            {
-                name: 'Entrance Cantilever Brow',
-                spine: [[-355, 74], [-302, 58], [-252, 38]],
-                halfSpan: 60, halfSpanEnd: 54, footEmbedM: 64,
-                baseY: 4.0, archHeight: 56, archHeightEnd: 52, roofThick: 36, roughness: 11.0,
-                segsU: 20, segsV: 22, closeEnd: false,
-                palette: { top: [0.80, 0.54, 0.36], mid: [0.58, 0.33, 0.22], inner: [0.24, 0.13, 0.09] },
-                seedOffset: 11
-            },
-            // 2. Low natural sandstone bridge arching directly over the waterfall & turquoise plunge pool (ref 5!)
-            {
-                name: 'Waterfall Natural Bridge',
-                spine: [[-48, 8], [-12, -4], [24, -10]],
-                halfSpan: 62, halfSpanEnd: 68, footEmbedM: 68,
-                baseY: 2.0, archHeight: 38, archHeightEnd: 42, roofThick: 20, roughness: 8.5,
-                segsU: 18, segsV: 22, closeEnd: false,
-                palette: { top: [0.82, 0.56, 0.38], mid: [0.60, 0.34, 0.22], inner: [0.26, 0.14, 0.09] },
-                seedOffset: 29
-            },
-            // 3. Deep overhanging cave system with double skylight oculus opening & dark enclosed rear chamber (refs 2 & 3!)
-            {
-                name: 'Skylight Sea-Cave Vault',
-                spine: [[168, 16], [224, 28], [280, 40], [332, 50], [374, 56]],
-                halfSpan: 72, halfSpanEnd: 54, footEmbedM: 76,
-                baseY: 0.5, archHeight: 62, archHeightEnd: 34, roofThick: 48, roughness: 12.5,
-                segsU: 38, segsV: 28, closeEnd: true,
-                skylights: [
-                    { u: 0.24, v: -0.06, ru: 0.13, rv: 0.34 },
-                    { u: 0.48, v:  0.14, ru: 0.08, rv: 0.22 }
-                ],
-                palette: { top: [0.78, 0.52, 0.35], mid: [0.54, 0.30, 0.20], inner: [0.14, 0.08, 0.05] },
-                seedOffset: 53
-            }
+            { mode: 'hydraulic', label: 'Gorge Wall & Waterfall Erosion', steps: 96, params: { rainIntensity: 0.80, erosionStrength: 0.74, sedimentCapacity: 0.88, depositionRate: 0.46, headwaterFlow: 0.72, lakeRetention: 0.74, evaporation: 0.14, simRockfallPlaying: true, rockfallRate: 0.42 } },
+            { mode: 'thermal',   label: 'Stepped Talus Aprons',           steps: 24 },
+            { mode: 'wind',      label: 'Overhang Undercut Abrasion',     steps: 56, params: { windSpeed: 0.74, windErosionRate: 1.18, windAbrasion: 1.24, dryAeolianMode: 0.44, windShiftMode: 1, windShiftRange: 38 } },
+            { mode: 'water',     label: 'Turquoise Gorge & Arch Flow',    steps: 32, params: { headwaterFlow: 0.80, lakeRetention: 0.88, evaporation: 0.08, rainIntensity: 0.02 } }
         ],
         buildFeatures(rng)
         {
-            // Enters on the West edge [-470, 84] matching Preset #11's East exit, winds narrowly across a waterfall drop
-            // into a wider recessed turquoise plunge pool, and flows straight into the dark skylight cave system on the East!
-            const upperPts = [[-475, 84], [-380, 78], [-275, 48], [-170, 22], [-72, 10]];
-            const dropPts  = [[-78, 10], [-20, -2], [38, -10], [115, 2]];
-            const poolPts  = [[32, -10], [115, 2], [195, 20], [268, 36]];
-            const cavePts  = [[248, 32], [302, 44], [348, 52], [384, 58]];
-            const fullGorge = [[-475, 84], [-380, 78], [-275, 48], [-170, 22], [-72, 10], [32, -10], [125, 4], [210, 24], [286, 40], [348, 52], [384, 58]];
-            // Secondary narrow side alcove branch (dramatic shadowed side cavern & tributary shelf!)
-            const sideSlot = [[95, -6], [135, -105], [168, -215]];
+            // Enters West at [-475, 84] continuing Preset #11's East river exit [455, 84], sweeps along a graceful
+            // S-curve through slender overhanging Rock 2.0 cliff spines across a waterfall drop into a bright sunlit
+            // turquoise plunge pool, then through the perforated Rock 2.0 double sea-arch & skylight grotto pass!
+            const upperPts = [[-475, 84], [-360, 74], [-235, 34], [-115, -22], [-35, -34]];
+            const dropPts  = [[-48, -32], [-10, -34], [32, -26], [76, -16]];
+            const poolPts  = [[58, -20], [118, -6], [176, 14], [238, 36]];
+            const covePts  = [[222, 30], [278, 46], [332, 54]];
+            const corridor = [[-475, 84], [-360, 74], [-235, 34], [-115, -22], [0, -34], [120, -4], [228, 33], [332, 54]];
             return {
                 roads: [],
                 splines: [
-                    // Stage 'pre': steep upper canyon rim notch (narrower at top so overhanging rims tower closely!)
-                    { stage: 'pre',  mode: 'grade', width: 108, targetY: 16.0, targetYEnd: 6.5, bankSmooth: 0.22, warpAmp: 0.28, noEdgeFade: true, points: fullGorge },
-                    { stage: 'pre',  mode: 'grade', width: 68,  targetY: 14.0, targetYEnd: 42.0, bankSmooth: 0.24, warpAmp: 0.34, points: sideSlot },
-                    // Stage 'main': upper river inflow matching #11's exit (9.4 -> 8.6 m)
-                    { stage: 'main', mode: 'river', width: 48,  targetY: 9.4,  targetYEnd: 8.6, bankSmooth: 0.18, warpAmp: 0.22, guideErode: 1.0, guideSpring: 0.92, springRange: [0.0, 0.95], waterSeed: 5.2, fineSeed: 1.2, noEdgeFade: true, points: upperPts },
-                    // Waterfall step drop (8.6 -> 4.0 m) into the wide recessed plunge pool
-                    { stage: 'main', mode: 'river', width: 64,  targetY: 8.6,  targetYEnd: 3.6, bankSmooth: 0.16, warpAmp: 0.18, guideErode: 1.0, guideSpring: 0.85, springRange: [0.0, 0.50], waterSeed: 6.4, fineSeed: 1.6, noEdgeFade: true, points: dropPts },
-                    // Wide sunlit turquoise cavern-mouth pool (bottom has generous room beneath overhanging walls!)
-                    { stage: 'main', mode: 'lake',  width: 112, targetY: 3.2,  targetYEnd: 2.2, bankSmooth: 0.20, warpAmp: 0.24, guideErode: 0.95, waterSeed: 7.2, fineSeed: 2.0, noEdgeFade: true, points: poolPts },
-                    // Deep subterranean cave river channel + cave water sink (guideSink prevents back-flooding!)
-                    { stage: 'main', mode: 'river', width: 88,  targetY: 2.0,  targetYEnd: 0.8, bankSmooth: 0.18, warpAmp: 0.20, guideErode: 1.0, guideSink: true, waterSeed: 6.5, fineSeed: 1.4, noEdgeFade: true, points: cavePts }
+                    // Stage 'pre': keep the winding inner canyon floor clean & open before embedding the slender flanking spines
+                    { stage: 'pre',  mode: 'grade', width: 148, targetY: 16.5, targetYEnd: 12.0, bankSmooth: 0.54, warpAmp: 0.24, noEdgeFade: true, points: corridor },
+                    // Stage 'main': upper sweeping turquoise river matching #11's exit (9.8 -> 9.0 m)
+                    { stage: 'main', mode: 'river', width: 38,  targetY: 9.8,  targetYEnd: 9.0,  bankSmooth: 0.28, warpAmp: 0.22, guideErode: 1.0, guideSpring: 0.90, springRange: [0.0, 0.95], waterSeed: 4.8, fineSeed: 1.0, noEdgeFade: true, points: upperPts },
+                    // Crisp waterfall drop step (9.0 -> 4.0 m) beneath the thin Rock 2.0 natural sandstone bridge
+                    { stage: 'main', mode: 'river', width: 48,  targetY: 9.0,  targetYEnd: 4.0,  bankSmooth: 0.24, warpAmp: 0.18, guideErode: 1.0, guideSpring: 0.85, springRange: [0.0, 0.45], waterSeed: 5.8, fineSeed: 1.3, noEdgeFade: true, points: dropPts },
+                    // Wide sunlit glowing turquoise plunge pool framed by overhanging brows & the twin sea-arch (refs 2 & 5!)
+                    { stage: 'main', mode: 'lake',  width: 86,  targetY: 3.6,  targetYEnd: 2.4,  bankSmooth: 0.30, warpAmp: 0.22, guideErode: 0.95, waterSeed: 6.8, fineSeed: 1.8, noEdgeFade: true, points: poolPts },
+                    // Sheltered grotto cove behind the sea-arch (guideSink drains excess water while keeping pool deep)
+                    { stage: 'main', mode: 'river', width: 64,  targetY: 2.2,  targetYEnd: 1.0,  bankSmooth: 0.26, warpAmp: 0.20, guideErode: 1.0, guideSink: true, waterSeed: 6.0, fineSeed: 1.4, noEdgeFade: true, points: covePts }
                 ],
                 landforms: [
-                    // Broad sculpted mesa plateau variation with organic stepped tiers (no flat ruler-board top!)
+                    // Subtle low open desert floor undulation matching #11 — NO giant plateau filling the tile!
                     CreateTerrainLayer('multifractal', {
-                        name: 'Mesa Caprock Undulation', combine: 'add', amplitude: 32, scale: 2.3, octaves: 5, warp: 0.40,
+                        name: 'Open Desert Floor Undulation', combine: 'add', amplitude: 10, scale: 2.7, octaves: 5, warp: 0.34,
                         seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 120, edgeFloor: 0.0 }
                     }),
                     CreateTerrainLayer('ridged', {
-                        name: 'Stepped Gorge Rim Ridges', combine: 'add', amplitude: 22, scale: 2.9, octaves: 4, sharpness: 0.56, warp: 0.36,
-                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 140, edgeFloor: 0.0 }
+                        name: 'Subtle Bedrock Strike Ribs', combine: 'add', amplitude: 7, scale: 3.5, octaves: 4, sharpness: 0.50, warp: 0.30,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 130, edgeFloor: 0.0 }
                     })
                 ],
+                // Slender sweeping Rock 2.0 cliff spines following both river banks (embedded & GPU-eroded as ONE terrain!)
                 embeddedRock2: [
-                    // Flat stepped waterline sandstone shelf boulders framing the turquoise plunge pool (refs 5 & 6)
+                    {
+                        presetId: 'r2-gorge-north-spine',
+                        stage: 'main',
+                        x: 0, z: 0, baseY: 14, yawDeg: 0,
+                        scaleX: 22.0, scaleY: 14.2, scaleZ: 22.0,
+                        centerMode: 'origin',
+                        weatheringMode: 'plain',
+                        filletM: 12, skirtM: 44, skirtH: 26, coarseToeSeed: 0.85,
+                        relaxPasses: 1, maxSlopeTan: 3.5,
+                        seedOffset: 101
+                    },
+                    {
+                        presetId: 'r2-gorge-south-spine',
+                        stage: 'main',
+                        x: 0, z: 0, baseY: 14, yawDeg: 0,
+                        scaleX: 22.0, scaleY: 13.8, scaleZ: 22.0,
+                        centerMode: 'origin',
+                        weatheringMode: 'plain',
+                        filletM: 12, skirtM: 44, skirtH: 26, coarseToeSeed: 0.85,
+                        relaxPasses: 1, maxSlopeTan: 3.5,
+                        seedOffset: 202
+                    },
+                    // Detached sculpted flanking sandstone fin echoing #11's iconic silhouette & framing the outer bend
+                    {
+                        presetId: 'r2-zion-angels-fin',
+                        stage: 'main',
+                        x: 28, z: 248, baseY: 14, yawDeg: 24,
+                        scaleX: 11.2, scaleY: 9.8, scaleZ: 10.4,
+                        weatheringMode: 'plain',
+                        filletM: 10, skirtM: 34, skirtH: 22, coarseToeSeed: 0.80,
+                        relaxPasses: 1, maxSlopeTan: 3.4,
+                        seedOffset: 251
+                    },
+                    // Compact sculpted rear sandstone headwall fin closing the far-east grotto cove cleanly
+                    {
+                        presetId: 'r2-zion-angels-fin',
+                        stage: 'main',
+                        x: 342, z: 58, baseY: 12, yawDeg: 86,
+                        scaleX: 10.8, scaleY: 10.4, scaleZ: 10.4,
+                        weatheringMode: 'plain',
+                        filletM: 10, skirtM: 32, skirtH: 20, coarseToeSeed: 0.78,
+                        relaxPasses: 1, maxSlopeTan: 3.5,
+                        seedOffset: 303
+                    },
+                    // Low flat stepped waterline sandstone slab ledges hugging the turquoise pool & waterfall banks (refs 5 & 6)
                     {
                         presetId: 'r2-zion-stepped-ledges',
                         stage: 'river-ledge',
-                        x: -125, z: 44, baseY: 8.4, yawDeg: 32,
-                        scaleX: 7.8, scaleY: 3.4, scaleZ: 8.2,
-                        weatheringMode: 'plain', filletM: 2.8, skirtM: 5, skirtH: 1.8, coarseToeSeed: 0.45,
-                        seedOffset: 1111
+                        x: -165, z: 22, baseY: 8.8, yawDeg: 22,
+                        scaleX: 7.4, scaleY: 3.2, scaleZ: 7.8,
+                        weatheringMode: 'plain', filletM: 2.6, skirtM: 5, skirtH: 1.6, coarseToeSeed: 0.42,
+                        seedOffset: 707
                     },
                     {
                         presetId: 'r2-zion-stepped-ledges',
                         stage: 'river-ledge',
-                        x: 78, z: -42, baseY: 4.0, yawDeg: -124,
-                        scaleX: 8.6, scaleY: 3.8, scaleZ: 9.0,
-                        weatheringMode: 'plain', filletM: 3.0, skirtM: 5, skirtH: 1.8, coarseToeSeed: 0.48,
-                        seedOffset: 1212
+                        x: 82, z: -52, baseY: 3.8, yawDeg: -160,
+                        scaleX: 8.2, scaleY: 3.6, scaleZ: 8.4,
+                        weatheringMode: 'plain', filletM: 2.8, skirtM: 5, skirtH: 1.6, coarseToeSeed: 0.44,
+                        seedOffset: 808
+                    },
+                    {
+                        presetId: 'r2-zion-stepped-ledges',
+                        stage: 'river-ledge',
+                        x: 112, z: 36, baseY: 3.4, yawDeg: 18,
+                        scaleX: 7.8, scaleY: 3.2, scaleZ: 8.0,
+                        weatheringMode: 'plain', filletM: 2.6, skirtM: 5, skirtH: 1.6, coarseToeSeed: 0.42,
+                        seedOffset: 909
                     }
                 ],
                 anchors: {
-                    waterfall: [-18, -2],
-                    caveMouth: [195, 20]
+                    waterfall: [-18, -32],
+                    pool: [115, -6],
+                    seaArch: [162, 10],
+                    grotto: [240, 36]
                 }
             };
         },
-        rockSpecs: [],
+        // 100% genuine Rock Formation 2.0 Pure-SDF QEF meshes eroded via Rock2RealtimeSimulator (wind + rain)
+        // for true-3D narrow-bottom/wide-top overhanging brows, cantilevered slabs, natural bridge & sea-arch cave pass!
+        // Every stem anchors deeply into the embedded flanking spines (zero floating gaps!).
+        rockSpecs: [
+            // North inner-rim overhanging brows (narrow base anchored deep in north spine, wide flat caprock jutting south +Z)
+            { presetId: 'r2-gorge-overhang-brow',    x: -255, z: -66,  baseY: -6, yawDeg: [18, 22],     scale: [11.6, 14.0, 12.6], matchTerrainPalette: true },
+            { presetId: 'r2-gorge-overhang-brow',    x: -115, z: -122, baseY: -6, yawDeg: [10, 14],     scale: [12.4, 15.2, 13.0], matchTerrainPalette: true },
+            { presetId: 'r2-gorge-overhang-brow',    x:   72, z: -108, baseY: -6, yawDeg: [-18, -14],   scale: [12.0, 14.6, 12.8], matchTerrainPalette: true },
+            // South inner-rim overhanging brows (narrow base anchored deep in south spine, wide flat caprock jutting north -Z)
+            { presetId: 'r2-gorge-overhang-brow',    x: -235, z: 128,  baseY: -6, yawDeg: [-160, -156], scale: [11.6, 13.8, 12.6], matchTerrainPalette: true },
+            { presetId: 'r2-gorge-overhang-brow',    x:  -92, z:  76,  baseY: -6, yawDeg: [-168, -164], scale: [12.2, 14.8, 13.0], matchTerrainPalette: true },
+            { presetId: 'r2-gorge-overhang-brow',    x:   84, z:  94,  baseY: -6, yawDeg: [158, 162],   scale: [11.8, 14.2, 12.8], matchTerrainPalette: true },
+            // Bold angular flat-topped cantilevered caprock slabs jutting asymmetrically from cliff shoulders (ref 1!)
+            { presetId: 'r2-gorge-cantilever-slab',  x: -342, z: 146,  baseY: -4, yawDeg: [-152, -148], scale: [10.4, 11.2, 11.0], matchTerrainPalette: true },
+            { presetId: 'r2-gorge-cantilever-slab',  x:  -38, z: -138, baseY: -4, yawDeg: [2, 6],       scale: [11.2, 14.2, 11.8], matchTerrainPalette: true },
+            { presetId: 'r2-gorge-cantilever-slab',  x:   18, z:  78,  baseY: -4, yawDeg: [168, 174],   scale: [10.6, 13.4, 11.2], matchTerrainPalette: true },
+            // Thin flat-decked natural sandstone bridge arching cleanly over the waterfall drop (refs 3 & 5!)
+            { presetId: 'r2-gorge-waterfall-bridge', x:  -18, z: -32,  baseY: -8, yawDeg: [96, 100],    scale: [12.8, 13.2, 10.8], matchTerrainPalette: true },
+            // Perforated double sea-arch pass framing the bright sunlit turquoise plunge pool (refs 2 & 4!)
+            { presetId: 'r2-gorge-sea-arch-pass',    x:  162, z:  10,  baseY: -10, yawDeg: [66, 70],    scale: [11.6, 12.2, 11.4], matchTerrainPalette: true },
+            // Deeper skylight cave-grotto arch enclosing the shadowed rear turquoise cove (refs 2 & 4!)
+            { presetId: 'r2-gorge-cave-grotto-arch', x:  240, z:  36,  baseY: -10, yawDeg: [70, 74],    scale: [11.8, 12.6, 11.6], matchTerrainPalette: true }
+        ],
         cameras: {
-            // Hero: elevated gorge rim looking down the turquoise waterfall & bridge straight into the skylight sea-cave mouth!
-            hero:    { pos: [-195, 118, 92], target: [165, 24, 18] },
-            // Ground: low water-level view inside the narrow overhanging gorge gazing at the glowing turquoise pool & dark cave arch!
-            ground:  { pos: [10, 18, 8],     target: [265, 22, 34] },
-            aerial:  { pos: [40, 390, 420],  target: [40, 28, 10] },
-            falloff: { pos: [-540, 300, 480], target: [0, 30, 0] }
+            // Hero: elevated 3/4 view showing the graceful curving canyon walls, cantilevers, bridge & sea-arch on open desert!
+            hero:    { pos: [-430, 260, 440], target: [10, 42, 15] },
+            // Ground: low turquoise water view inside the narrow overhanging gorge gazing straight through the double sea-arch!
+            ground:  { pos: [52, 24, -18],    target: [235, 42, 34] },
+            // Cave: dramatic low water view looking upstream through the waterfall bridge & wide overhanging cliff brows!
+            cave:    { pos: [-140, 22, -14],  target: [12, 42, -32] },
+            aerial:  { pos: [10, 520, 540],   target: [0, 34, 15] },
+            falloff: { pos: [-580, 310, 520], target: [0, 24, 0] }
         }
     }
 ];

@@ -44,7 +44,6 @@ import {
     matchReliefPreset,
     applyRockSurfaceRelief
 } from './RockSurfaceRelief.js';
-import { buildCaveVaultMesh } from './CaveVaultMesh.js';
 import {
     GRID_MODES,
     DEFAULT_GRID_SLOTS,
@@ -190,6 +189,9 @@ uniform vec3 uSkyAmb;
 uniform vec3 uFogLin;
 uniform vec3 uTint;
 uniform float uTintAmt;
+uniform vec3 uRockA;
+uniform vec3 uRockB;
+uniform float uMatchTerrain;
 uniform float uSpan;
 uniform float uGridRes;
 uniform float uStrataFreq;
@@ -237,10 +239,17 @@ void main() {
     baseLin = mix(baseLin, pow(max(uTint, vec3(0.0)), vec3(2.2)), uTintAmt);
   }
   // Crisp flat horizontal sedimentary bedding bands (pure stepped color, zero bitmap noise)
-  float bandIdx = floor(vWorldPos.y * uStrataFreq * 0.13);
+  float bandIdx = floor(vWorldPos.y * uStrataFreq * 0.14);
   float bandHash = fract(sin(bandIdx * 78.233 + 11.4) * 43758.5453);
-  float bandShade = mix(0.80, 1.16, bandHash);
-  baseLin *= mix(1.0, bandShade, clamp(1.0 - abs(N.y), 0.0, 1.0) * 0.48);
+  float macroBand = fract(sin(floor(vWorldPos.y * 0.11 + 2.3) * 31.71) * 43758.5453);
+  if (uMatchTerrain > 0.001) {
+    // Match active terrain flat-lithology sandstone palette (rockA deep shadow strata -> rockB sunlit ledges)
+    float litMix = clamp(mix(0.28, 0.88, bandHash * 0.65 + macroBand * 0.35) + clamp(N.y, -0.5, 0.5) * 0.22, 0.08, 0.96);
+    vec3 palLin = mix(uRockA, uRockB, litMix);
+    baseLin = mix(baseLin, palLin, uMatchTerrain);
+  }
+  float bandShade = mix(0.76, 1.18, bandHash);
+  baseLin *= mix(1.0, bandShade, clamp(1.0 - abs(N.y), 0.0, 1.0) * 0.52);
 
   if (uSnowAmt > 0.01) {
     float snowMask = smoothstep(0.62, 0.84, N.y) * clamp(uSnowAmt, 0.0, 1.0) * smoothstep(28.0, 95.0, vWorldPos.y);
@@ -249,7 +258,13 @@ void main() {
 
   float sh = terrainShadow(vWorldPos, L);
   float ndl = max(0.0, dot(N, L));
-  vec3 amb = mix(uGroundAmb, uSkyAmb, 0.5 + 0.5 * N.y);
+  // Rich downward-facing overhang/arch cavern bounce darkening + soft ground-contact crevice AO
+  float underMask = smoothstep(0.10, -0.78, N.y);
+  float underAo = mix(1.0, 0.62, underMask);
+  float gH = sampleH(vWorldPos.xz / max(uSpan, 1.0) + 0.5);
+  float footAo = mix(0.72, 1.0, smoothstep(-1.5, 9.5, abs(vWorldPos.y - gH)));
+  vec3 canyonBounce = mix(vec3(1.08, 0.84, 0.70), vec3(0.82, 1.02, 1.04), (1.0 - smoothstep(10.0, 58.0, vWorldPos.y)) * underMask * 0.42);
+  vec3 amb = mix(uGroundAmb * canyonBounce, uSkyAmb, 0.5 + 0.5 * N.y) * underAo * footAo;
   vec3 lit = baseLin * (uSunLin * ndl * sh + amb);
 
   float camDist = length(uCameraPos - vWorldPos);
@@ -377,24 +392,28 @@ function mat4Invert(m)
     return out;
 }
 
-function mat4TRS(tx, ty, tz, yawRad, scale)
+function mat4TRS(tx, ty, tz, yawRad, sx, sy = sx, sz = sx)
 {
-    const c = Math.cos(yawRad) * scale, s = Math.sin(yawRad) * scale;
+    const c = Math.cos(yawRad), s = Math.sin(yawRad);
     return new Float32Array([
-        c, 0, -s, 0,
-        0, scale, 0, 0,
-        s, 0, c, 0,
+        c * sx, 0, -s * sx, 0,
+        0, sy, 0, 0,
+        s * sz, 0, c * sz, 0,
         tx, ty, tz, 1
     ]);
 }
 
-function mat3RotY(yawRad)
+function mat3RotY(yawRad, sx = 1, sy = 1, sz = 1)
 {
+    // Exact inverse-transpose normal matrix for R_y(yaw) * diag(sx, sy, sz)
     const c = Math.cos(yawRad), s = Math.sin(yawRad);
+    const ix = 1 / Math.max(1e-4, Math.abs(sx));
+    const iy = 1 / Math.max(1e-4, Math.abs(sy));
+    const iz = 1 / Math.max(1e-4, Math.abs(sz));
     return new Float32Array([
-        c, 0, -s,
-        0, 1, 0,
-        s, 0, c
+        c * ix, 0, -s * ix,
+        0, iy, 0,
+        s * iz, 0, c * iz
     ]);
 }
 
@@ -439,7 +458,7 @@ class Rock2BakePool
         this.useWorkers = typeof Worker !== 'undefined';
         if (this.useWorkers)
         {
-            const url = new URL('./DesertRock2Worker.js?v=20261218i', import.meta.url);
+            const url = new URL('./DesertRock2Worker.js?v=20261218j', import.meta.url);
             for (let i = 0; i < count; i++)
             {
                 try
@@ -512,7 +531,7 @@ class Rock2BakePool
         if (!this.useWorkers && this.queue.length > 0)
         {
             const item = this.queue.shift();
-            import('./DesertRock2Worker.js?v=20261218i')
+            import('./DesertRock2Worker.js?v=20261218j')
                 .then(mod => item.resolve(mod.bakeDesertRock2Sync(item.req)))
                 .catch(item.reject)
                 .finally(() => this._pump());
@@ -604,8 +623,8 @@ export class DesertCanyonViewerApp
         this._overhangBoost = null;
         this.reliefConfig = createDefaultReliefConfig('havasu-gorge');
         this.showMaskOverlay = false;
-        this.showCaveVaults = true;
-        this.caveVaultMeshes = [];
+        this.activeTileAnchors = [];
+        this.tileRockErosion = Array.from({ length: 4 }, () => ({ wind: 8, rain: 4 }));
 
         this.progSky = compileProg(this.gl, SKY_VERT, SKY_FRAG, 'DesertSky');
         this.progPlain = compileProg(this.gl, PLAIN_VERT, PLAIN_FRAG, 'DesertPlain');
@@ -1429,53 +1448,6 @@ export class DesertCanyonViewerApp
         return { preset, res: R, bed, coarse, fine, water, guideBytes, roadBytes, embeddedCount, anchors: feats.anchors || {}, roadPolys };
     }
 
-    _rebuildCaveVaultMeshes(specs)
-    {
-        const gl = this.gl;
-        if (Array.isArray(this.caveVaultMeshes))
-        {
-            for (const m of this.caveVaultMeshes)
-            {
-                if (m.mesh?.vao) gl.deleteVertexArray(m.mesh.vao);
-                if (m.mesh?.buffers) for (const b of m.mesh.buffers) gl.deleteBuffer(b);
-            }
-        }
-        this.caveVaultMeshes = [];
-        if (!Array.isArray(specs) || specs.length === 0) return;
-        const idMat4 = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
-        const idMat3 = new Float32Array([1,0,0, 0,1,0, 0,0,1]);
-        for (const sp of specs)
-        {
-            const raw = buildCaveVaultMesh(sp);
-            const vao = gl.createVertexArray();
-            gl.bindVertexArray(vao);
-            const mkBuf = (data, loc, size) =>
-            {
-                const b = gl.createBuffer();
-                gl.bindBuffer(gl.ARRAY_BUFFER, b);
-                gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-                gl.enableVertexAttribArray(loc);
-                gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
-                return b;
-            };
-            const bPos = mkBuf(raw.positions, 0, 3);
-            const bNrm = mkBuf(raw.normals, 1, 3);
-            const bCol = mkBuf(raw.colors, 2, 3);
-            const bIdx = gl.createBuffer();
-            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx);
-            gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, raw.indices, gl.STATIC_DRAW);
-            gl.bindVertexArray(null);
-            this.caveVaultMeshes.push({
-                name: sp.name || 'Cave Vault',
-                mesh: { vao, buffers: [bPos, bNrm, bCol, bIdx], indexCount: raw.indices.length, bounds: raw.bounds },
-                model: idMat4,
-                nrmMat: idMat3,
-                tint: [1, 1, 1],
-                tintAmt: 0.0
-            });
-        }
-    }
-
     _uploadMergedGuideTex()
     {
         if (!this._baseGuideBytes) return;
@@ -1648,10 +1620,10 @@ export class DesertCanyonViewerApp
 
         let bed, coarse, fine, water, guideBytes, roadBytes;
         let overhangBoost = null;
-        let caveVaultSpecs = [];
         this.embeddedRockCount = 0;
         this.activeRoadPolys = [];
         this.activeAnchors = {};
+        this.activeTileAnchors = [];
 
         if (this.gridMode === '1x1')
         {
@@ -1660,11 +1632,8 @@ export class DesertCanyonViewerApp
             guideBytes = tr.guideBytes; roadBytes = tr.roadBytes;
             this.embeddedRockCount = tr.embeddedCount;
             this.activeAnchors = tr.anchors;
+            this.activeTileAnchors[0] = tr.anchors;
             this.activeRoadPolys = tr.roadPolys;
-            if (Array.isArray(preset.caveVaults))
-            {
-                caveVaultSpecs = preset.caveVaults.map(v => ({ ...v, seed: (seed + (v.seedOffset ?? 0)) | 0 }));
-            }
         }
         else
         {
@@ -1683,7 +1652,8 @@ export class DesertCanyonViewerApp
             bed = comp.bed; coarse = comp.coarse; fine = comp.fine; water = comp.water;
             guideBytes = comp.guideBytes; roadBytes = comp.roadBytes;
             overhangBoost = comp.overhangBoost;
-            caveVaultSpecs = comp.caveVaultSpecs;
+            this.activeTileAnchors = comp.tileAnchors || [];
+            this.activeAnchors = this.activeTileAnchors[0] || {};
             if (comp.connectorSplines.length > 0)
             {
                 this._applySplinesToBuffers(comp.connectorSplines, null, preset, seed, R, this.worldSpan, true, bed, fine, water, guideBytes);
@@ -1766,7 +1736,6 @@ export class DesertCanyonViewerApp
 
         this.userMaskBytes = buildUserErosionMask(R, this.worldSpan, this.gridLayout, this.tileLocks, null, null);
         this._uploadMergedGuideTex();
-        this._rebuildCaveVaultMeshes(caveVaultSpecs);
 
         const heights = new Float32Array(n);
         let minH = Infinity, maxH = -Infinity;
@@ -2100,85 +2069,123 @@ export class DesertCanyonViewerApp
 
     _cachePutRock2(key, entry)
     {
-        if (this.rockMeshCache.size >= 48)
+        if (this.rockMeshCache.size >= 64)
         {
-            const oldestKey = this.rockMeshCache.keys().next().value;
-            const old = this.rockMeshCache.get(oldestKey);
-            if (old)
+            const inUse = new Set(this.activeRockInstances.map(i => i.mesh));
+            for (const [k, old] of this.rockMeshCache.entries())
             {
+                if (inUse.has(old)) continue;
                 this.gl.deleteVertexArray(old.vao);
                 for (const b of old.buffers) this.gl.deleteBuffer(b);
+                this.rockMeshCache.delete(k);
+                if (this.rockMeshCache.size < 64) break;
             }
-            this.rockMeshCache.delete(oldestKey);
         }
         this.rockMeshCache.set(key, entry);
     }
 
-    _dispatchRock2Bakes(preset, seed, token)
+    _activeTileRockContexts(preset, seed)
+    {
+        if (this.gridMode === '1x1')
+        {
+            return [{ tile: { slot: 0, cx: 0, cz: 0, span: WORLD_SPAN_M }, preset, seed }];
+        }
+        return this.gridLayout.tiles.map((tile) =>
+        {
+            const slotId = this.gridSlots[tile.slot] || DEFAULT_GRID_SLOTS[tile.slot] || preset.id;
+            const tp = DESERT_CANYON_MAP[slotId] || preset;
+            const tSeed = tile.slot === 0 ? seed : ((seed + tile.slot * 7919) | 0);
+            return { tile, preset: tp, seed: tSeed };
+        });
+    }
+
+    _dispatchRock2Bakes(preset, seed, token, preserveExisting = false)
     {
         this.rockPool.clearQueue();
-        this.activeRockInstances = [];
-        // Prioritize anchored hero formations first so the iconic silhouette lands first
-        const heroIds = preset.rockSpecs.filter(s => s.anchor).map(s => s.presetId);
-        const otherIds = preset.rockSpecs.filter(s => !s.anchor).map(s => s.presetId);
-        const uniqueIds = [...new Set([...heroIds, ...otherIds])];
-        this.rocksTotal = uniqueIds.length;
-        this.rocksPending = uniqueIds.length;
-        const bakedByPreset = new Map();
-        this._bakedByPreset = bakedByPreset;
-        if (uniqueIds.length === 0)
+        if (!preserveExisting) this.activeRockInstances = [];
+        const bakedBySlotKey = (preserveExisting && this._bakedByPreset) ? new Map(this._bakedByPreset) : new Map();
+        this._bakedByPreset = bakedBySlotKey;
+
+        // Collect unique Rock 2.0 bake requests across ALL active grid tiles (1x1, 2x1, 2x2)
+        const jobs = [];
+        const seen = new Set();
+        const contexts = this._activeTileRockContexts(preset, seed);
+        for (const ctx of contexts)
         {
+            const specs = Array.isArray(ctx.preset.rockSpecs) ? ctx.preset.rockSpecs : [];
+            const hero = specs.filter(s => s.anchor || (s.x != null && s.z != null));
+            const other = specs.filter(s => !s.anchor && (s.x == null || s.z == null));
+            const er = this.tileRockErosion[ctx.tile.slot] || { wind: 8, rain: 4 };
+            const windSteps = this.rockErosionEnabled ? er.wind : 0;
+            const rainSteps = this.rockErosionEnabled ? er.rain : 0;
+            for (const sp of [...hero, ...other])
+            {
+                const slotKey = `${ctx.tile.slot}:${sp.presetId}`;
+                if (seen.has(slotKey)) continue;
+                seen.add(slotKey);
+                const def = DESERT_ROCK2_MAP[sp.presetId];
+                const baseRes = def?.defaultRes || 60;
+                const hiDetail = sp.presetId.startsWith('r2-gorge-') || sp.presetId === 'r2-double-sandstone-arch';
+                const res = this.weatheringMode === 'full'
+                    ? Math.max(52, baseRes - 4)
+                    : Math.min(baseRes, hiDetail ? 58 : 54);
+                const rSeed = (ctx.seed + sp.presetId.length * 131 + ctx.preset.index * 41) | 0;
+                const cacheKey = `${sp.presetId}:${rSeed}:${this.weatheringMode}:${res}:${windSteps}:${rainSteps}`;
+                jobs.push({ slotKey, presetId: sp.presetId, rSeed, res, windSteps, rainSteps, cacheKey });
+            }
+        }
+
+        this.rocksTotal = jobs.length;
+        this.rocksPending = jobs.length;
+        if (jobs.length === 0)
+        {
+            this._updateRockErosionUi();
             this._updateStatusUi();
             return;
         }
 
-        const windSteps = this.rockErosionEnabled ? 8 : 0;
-        const rainSteps = this.rockErosionEnabled ? 4 : 0;
-
-        const onReady = (presetId, meshEntry) =>
+        const onReady = (slotKey, meshEntry) =>
         {
             if (token !== this.loadToken) return;
-            bakedByPreset.set(presetId, meshEntry);
+            bakedBySlotKey.set(slotKey, meshEntry);
             this.rocksPending = Math.max(0, this.rocksPending - 1);
-            this._rebuildRockInstances(preset, seed, bakedByPreset);
+            this._rebuildRockInstances(preset, seed, bakedBySlotKey);
+            this._updateRockErosionUi();
             this._updateStatusUi();
         };
 
-        for (const presetId of uniqueIds)
+        for (const job of jobs)
         {
-            const spec = DESERT_ROCK2_MAP[presetId];
-            const baseRes = spec?.defaultRes || 60;
-            const res = this.weatheringMode === 'full' ? Math.max(52, baseRes - 6) : Math.min(baseRes, presetId === 'r2-double-sandstone-arch' ? 60 : 56);
-            const rSeed = (seed + presetId.length * 131 + preset.index * 41) | 0;
-            const key = `${presetId}:${rSeed}:${this.weatheringMode}:${res}:${windSteps}:${rainSteps}`;
-            const cached = this.rockMeshCache.get(key);
+            const cached = this.rockMeshCache.get(job.cacheKey);
             if (cached)
             {
-                onReady(presetId, cached);
+                onReady(job.slotKey, cached);
                 continue;
             }
             this.rockPool.bake({
-                presetId,
-                seed: rSeed,
+                presetId: job.presetId,
+                seed: job.rSeed,
                 weatheringMode: this.weatheringMode,
-                resolution: res,
-                windSteps,
-                rainSteps
+                resolution: job.res,
+                windSteps: job.windSteps,
+                rainSteps: job.rainSteps
             }).then((out) =>
             {
                 if (token !== this.loadToken) return;
                 const entry = this._uploadRock2Mesh(out);
-                this._cachePutRock2(key, entry);
-                onReady(presetId, entry);
+                this._cachePutRock2(job.cacheKey, entry);
+                onReady(job.slotKey, entry);
             }).catch(() =>
             {
                 if (token === this.loadToken)
                 {
                     this.rocksPending = Math.max(0, this.rocksPending - 1);
+                    this._updateRockErosionUi();
                     this._updateStatusUi();
                 }
             });
         }
+        this._updateRockErosionUi();
     }
 
     _scoreChannelRole(role, s, hn)
@@ -2218,124 +2225,230 @@ export class DesertCanyonViewerApp
         return -1;
     }
 
-    _rebuildRockInstances(preset, seed, bakedByPreset = this._bakedByPreset)
+    _rebuildRockInstances(preset, seed, bakedBySlotKey = this._bakedByPreset)
     {
-        if (!bakedByPreset || !this.channels) return;
-        const rng = createRng(seed ^ 0x77b1 ^ (preset.index * 541));
+        if (!bakedBySlotKey || !this.channels) return;
         const ct = this.channels;
         const spanH = Math.max(1, ct.maxH - ct.minH);
         const placed = [];
         const list = [];
-        const anchorCoords = Object.values(this.activeAnchors || {});
+        const contexts = this._activeTileRockContexts(preset, seed);
 
-        // 1. Place anchored hero formations immediately (matches reference composition)
-        for (const sp of preset.rockSpecs)
+        const sampleYaw = (sp, rng) =>
         {
-            if (!sp.anchor) continue;
-            const mesh = bakedByPreset.get(sp.presetId);
-            if (!mesh) continue;
-            const localH = Math.max(0.5, mesh.bounds.maxY - mesh.bounds.minY);
-            const cx = (mesh.bounds.minX + mesh.bounds.maxX) * 0.5;
-            const cz = (mesh.bounds.minZ + mesh.bounds.maxZ) * 0.5;
-            const radLocal = Math.max(mesh.bounds.maxX - mesh.bounds.minX, mesh.bounds.maxZ - mesh.bounds.minZ) * 0.5;
-            const a = this.activeAnchors[sp.anchor] || [0, 0];
-            const wx = a[0] + (sp.offset?.[0] || 0);
-            const wz = a[1] + (sp.offset?.[1] || 0);
-            const scale = rng.range(sp.scale[0], sp.scale[1]);
-            const yaw = rng.range(sp.yawDeg?.[0] ?? 0, sp.yawDeg?.[1] ?? 360) * DEG2RAD;
-            const s = this.sampleChannels(wx, wz);
-            const sL = this.sampleChannels(wx - radLocal * scale * 0.6, wz);
-            const sR = this.sampleChannels(wx + radLocal * scale * 0.6, wz);
-            const seatY = sp.presetId === 'r2-natural-stone-bridge'
-                ? Math.max(sL.h, sR.h) - localH * scale * 0.56
-                : Math.min(s.h, (sL.h + sR.h) * 0.5);
-            const wy = seatY - mesh.bounds.minY * scale - localH * scale * (sp.embed ?? 0.22);
-            const c = Math.cos(yaw) * scale, sn = Math.sin(yaw) * scale;
-            const tx = wx - (cx * c + cz * sn);
-            const tz = wz - (-cx * sn + cz * c);
-            list.push({
-                mesh, wx, wz, scale, yaw, cx, cz, embed: sp.embed ?? 0.22,
-                presetId: sp.presetId, model: mat4TRS(tx, wy, tz, yaw, scale),
-                nrmMat: mat3RotY(yaw), tint: sp.tint || [1, 1, 1], tintAmt: sp.tintAmt ?? 0.0
-            });
-            placed.push([wx, wz, radLocal * scale * 0.72]);
-        }
+            if (typeof sp.yawDeg === 'number') return sp.yawDeg * DEG2RAD;
+            if (Array.isArray(sp.yawDeg)) return rng.range(sp.yawDeg[0], sp.yawDeg[1]) * DEG2RAD;
+            return rng.range(0, 360) * DEG2RAD;
+        };
 
-        // 2. Place channel-driven secondary formations STRICTLY from post-erosion GPU channels (NO random scatter!)
-        if (ct.erodedReady)
+        for (const ctx of contexts)
         {
-            const stride = 56;
-            const half = this.worldSpan * 0.36;
-            const cellStep = (half * 2) / (stride - 1);
-            for (const sp of preset.rockSpecs)
+            const tp = ctx.preset;
+            const tile = ctx.tile;
+            const specs = Array.isArray(tp.rockSpecs) ? tp.rockSpecs : [];
+            if (specs.length === 0) continue;
+            const scTile = tile.span / WORLD_SPAN_M;
+            const scYTile = this.gridMode === '1x1' ? 1.0 : Math.max(0.92, scTile);
+            const rng = createRng(ctx.seed ^ 0x77b1 ^ (tp.index * 541));
+            const tileAnchors = this.activeTileAnchors?.[tile.slot] || (tile.slot === 0 ? (this.activeAnchors || {}) : {});
+            const anchorCoords = Object.values(tileAnchors);
+
+            // 0. Exact tile-local placed Rock 2.0 formations (e.g. #12 spline-aligned overhanging brows, bridges & sea arches)
+            for (const sp of specs)
             {
-                if (sp.anchor || !sp.role) continue;
-                const mesh = bakedByPreset.get(sp.presetId);
+                if (sp.x == null || sp.z == null) continue;
+                const mesh = bakedBySlotKey.get(`${tile.slot}:${sp.presetId}`);
+                if (!mesh) continue;
+                let sx, sy, sz;
+                if (Array.isArray(sp.scale) && sp.scale.length === 3)
+                {
+                    sx = sp.scale[0] * scTile;
+                    sy = sp.scale[1] * scYTile;
+                    sz = sp.scale[2] * scTile;
+                }
+                else if (Array.isArray(sp.scale))
+                {
+                    const u = rng.range(sp.scale[0], sp.scale[1]);
+                    sx = u * scTile; sy = u * scYTile; sz = u * scTile;
+                }
+                else
+                {
+                    const u = Number(sp.scale ?? 10);
+                    sx = u * scTile; sy = u * scYTile; sz = u * scTile;
+                }
+                const wx = tile.cx + sp.x * scTile;
+                const wz = tile.cz + sp.z * scTile;
+                const yaw = sampleYaw(sp, rng);
+                const localH = Math.max(0.5, mesh.bounds.maxY - mesh.bounds.minY);
+                const seatY = sp.baseY != null ? sp.baseY : this.sampleChannels(wx, wz).h;
+                const wy = seatY - mesh.bounds.minY * sy - localH * sy * (sp.embed ?? 0.0);
+                // Keep exact local origin (0,0,0) for direct-placed pieces so cantilever/overhang stems stay anchored precisely!
+                const rad = Math.max(
+                    (mesh.bounds.maxX - mesh.bounds.minX) * sx,
+                    (mesh.bounds.maxZ - mesh.bounds.minZ) * sz
+                ) * 0.5;
+                list.push({
+                    mesh, wx, wz, scale: Math.max(sx, sy, sz), sx, sy, sz, yaw, slot: tile.slot,
+                    presetId: sp.presetId, model: mat4TRS(wx, wy, wz, yaw, sx, sy, sz),
+                    nrmMat: mat3RotY(yaw, sx, sy, sz),
+                    tint: sp.tint || [1, 1, 1], tintAmt: sp.tintAmt ?? 0.0,
+                    matchTerrain: sp.matchTerrainPalette ? 0.90 : 0.0,
+                    rockA: tp.palette?.rockA || preset.palette.rockA,
+                    rockB: tp.palette?.rockB || preset.palette.rockB
+                });
+                placed.push([wx, wz, rad * 0.45]);
+            }
+
+            // 1. Place anchored hero formations immediately (matches reference composition on Maps 1–9)
+            for (const sp of specs)
+            {
+                if (!sp.anchor) continue;
+                const mesh = bakedBySlotKey.get(`${tile.slot}:${sp.presetId}`);
                 if (!mesh) continue;
                 const localH = Math.max(0.5, mesh.bounds.maxY - mesh.bounds.minY);
                 const cx = (mesh.bounds.minX + mesh.bounds.maxX) * 0.5;
                 const cz = (mesh.bounds.minZ + mesh.bounds.maxZ) * 0.5;
                 const radLocal = Math.max(mesh.bounds.maxX - mesh.bounds.minX, mesh.bounds.maxZ - mesh.bounds.minZ) * 0.5;
+                const a = tileAnchors[sp.anchor] || [tile.cx, tile.cz];
+                const wx = a[0] + (sp.offset?.[0] || 0) * scTile;
+                const wz = a[1] + (sp.offset?.[1] || 0) * scTile;
+                const scale = rng.range(sp.scale[0], sp.scale[1]) * scTile;
+                const yaw = sampleYaw(sp, rng);
+                const s = this.sampleChannels(wx, wz);
+                const sL = this.sampleChannels(wx - radLocal * scale * 0.6, wz);
+                const sR = this.sampleChannels(wx + radLocal * scale * 0.6, wz);
+                const seatY = sp.presetId === 'r2-natural-stone-bridge'
+                    ? Math.max(sL.h, sR.h) - localH * scale * 0.56
+                    : Math.min(s.h, (sL.h + sR.h) * 0.5);
+                const wy = seatY - mesh.bounds.minY * scale - localH * scale * (sp.embed ?? 0.22);
+                const c = Math.cos(yaw) * scale, sn = Math.sin(yaw) * scale;
+                const tx = wx - (cx * c + cz * sn);
+                const tz = wz - (-cx * sn + cz * c);
+                list.push({
+                    mesh, wx, wz, scale, yaw, cx, cz, slot: tile.slot, embed: sp.embed ?? 0.22,
+                    presetId: sp.presetId, model: mat4TRS(tx, wy, tz, yaw, scale),
+                    nrmMat: mat3RotY(yaw), tint: sp.tint || [1, 1, 1], tintAmt: sp.tintAmt ?? 0.0,
+                    matchTerrain: sp.matchTerrainPalette ? 0.90 : 0.0,
+                    rockA: tp.palette?.rockA || preset.palette.rockA,
+                    rockB: tp.palette?.rockB || preset.palette.rockB
+                });
+                placed.push([wx, wz, radLocal * scale * 0.72]);
+            }
 
-                const candidates = [];
-                for (let gz = 0; gz < stride; gz++)
+            // 2. Place channel-driven secondary formations STRICTLY from post-erosion GPU channels (NO random scatter!)
+            if (ct.erodedReady)
+            {
+                const stride = this.gridMode === '1x1' ? 56 : 36;
+                const half = tile.span * 0.36;
+                const cellStep = (half * 2) / (stride - 1);
+                for (const sp of specs)
                 {
-                    for (let gx = 0; gx < stride; gx++)
+                    if (sp.anchor || sp.x != null || !sp.role) continue;
+                    const mesh = bakedBySlotKey.get(`${tile.slot}:${sp.presetId}`);
+                    if (!mesh) continue;
+                    const localH = Math.max(0.5, mesh.bounds.maxY - mesh.bounds.minY);
+                    const cx = (mesh.bounds.minX + mesh.bounds.maxX) * 0.5;
+                    const cz = (mesh.bounds.minZ + mesh.bounds.maxZ) * 0.5;
+                    const radLocal = Math.max(mesh.bounds.maxX - mesh.bounds.minX, mesh.bounds.maxZ - mesh.bounds.minZ) * 0.5;
+
+                    const candidates = [];
+                    for (let gz = 0; gz < stride; gz++)
                     {
-                        const jx = (hash01(gx, gz, seed ^ 0x41) - 0.5) * cellStep * 0.45;
-                        const jz = (hash01(gx, gz, seed ^ 0x82) - 0.5) * cellStep * 0.45;
-                        const wx = -half + gx * cellStep + jx;
-                        const wz = -half + gz * cellStep + jz;
-                        if (Math.hypot(wx, wz) > this.worldSpan * 0.34) continue;
-                        const s = this.sampleChannels(wx, wz);
-                        const hn = (s.h - ct.minH) / spanH;
-                        const sc = this._scoreChannelRole(sp.role, s, hn);
-                        if (sc > 0.15)
+                        for (let gx = 0; gx < stride; gx++)
                         {
-                            // Deterministic tiny tie-break jitter for seed variation
-                            candidates.push({ wx, wz, h: s.h, score: sc + hash01(gx, gz, seed) * 0.18 });
+                            const jx = (hash01(gx, gz, ctx.seed ^ 0x41) - 0.5) * cellStep * 0.45;
+                            const jz = (hash01(gx, gz, ctx.seed ^ 0x82) - 0.5) * cellStep * 0.45;
+                            const wx = tile.cx - half + gx * cellStep + jx;
+                            const wz = tile.cz - half + gz * cellStep + jz;
+                            if (Math.hypot(wx - tile.cx, wz - tile.cz) > tile.span * 0.34) continue;
+                            const s = this.sampleChannels(wx, wz);
+                            const hn = (s.h - ct.minH) / spanH;
+                            const sc = this._scoreChannelRole(sp.role, s, hn);
+                            if (sc > 0.15)
+                            {
+                                candidates.push({ wx, wz, h: s.h, score: sc + hash01(gx, gz, ctx.seed) * 0.18 });
+                            }
                         }
                     }
-                }
-                candidates.sort((a, b) => b.score - a.score);
+                    candidates.sort((a, b) => b.score - a.score);
 
-                let made = 0;
-                for (const cand of candidates)
-                {
-                    if (made >= sp.count) break;
-                    const scale = rng.range(sp.scale[0], sp.scale[1]);
-                    const myR = radLocal * scale * 0.78;
-                    if (this._minRoadDist(cand.wx, cand.wz) < Math.max(sp.minRoadDist ?? 28, myR * 0.65)) continue;
-                    let bad = false;
-                    if (sp.minAnchorDist)
+                    let made = 0;
+                    for (const cand of candidates)
                     {
-                        for (const [ax, az] of anchorCoords)
+                        if (made >= sp.count) break;
+                        const scale = rng.range(sp.scale[0], sp.scale[1]) * scTile;
+                        const myR = radLocal * scale * 0.78;
+                        if (this._minRoadDist(cand.wx, cand.wz) < Math.max((sp.minRoadDist ?? 28) * scTile, myR * 0.65)) continue;
+                        let bad = false;
+                        if (sp.minAnchorDist)
                         {
-                            if (Math.hypot(cand.wx - ax, cand.wz - az) < sp.minAnchorDist) { bad = true; break; }
+                            for (const [ax, az] of anchorCoords)
+                            {
+                                if (Math.hypot(cand.wx - ax, cand.wz - az) < sp.minAnchorDist * scTile) { bad = true; break; }
+                            }
                         }
+                        if (bad) continue;
+                        for (const [px, pz, pr] of placed)
+                        {
+                            if (Math.hypot(cand.wx - px, cand.wz - pz) < Math.max(38 * scTile, (myR + pr) * 1.15)) { bad = true; break; }
+                        }
+                        if (bad) continue;
+                        const yaw = rng.float() * Math.PI * 2;
+                        const wy = cand.h - mesh.bounds.minY * scale - localH * scale * (sp.embed ?? 0.30);
+                        const c = Math.cos(yaw) * scale, sn = Math.sin(yaw) * scale;
+                        const tx = cand.wx - (cx * c + cz * sn);
+                        const tz = cand.wz - (-cx * sn + cz * c);
+                        list.push({
+                            mesh, wx: cand.wx, wz: cand.wz, scale, yaw, cx, cz, slot: tile.slot, embed: sp.embed ?? 0.30,
+                            presetId: sp.presetId, model: mat4TRS(tx, wy, tz, yaw, scale),
+                            nrmMat: mat3RotY(yaw), tint: sp.tint || [1, 1, 1], tintAmt: sp.tintAmt ?? 0.0,
+                            matchTerrain: 0.0,
+                            rockA: tp.palette?.rockA || preset.palette.rockA,
+                            rockB: tp.palette?.rockB || preset.palette.rockB
+                        });
+                        placed.push([cand.wx, cand.wz, myR]);
+                        made++;
                     }
-                    if (bad) continue;
-                    for (const [px, pz, pr] of placed)
-                    {
-                        if (Math.hypot(cand.wx - px, cand.wz - pz) < Math.max(38, (myR + pr) * 1.15)) { bad = true; break; }
-                    }
-                    if (bad) continue;
-                    const yaw = rng.float() * Math.PI * 2;
-                    const wy = cand.h - mesh.bounds.minY * scale - localH * scale * (sp.embed ?? 0.30);
-                    const c = Math.cos(yaw) * scale, sn = Math.sin(yaw) * scale;
-                    const tx = cand.wx - (cx * c + cz * sn);
-                    const tz = cand.wz - (-cx * sn + cz * c);
-                    list.push({
-                        mesh, wx: cand.wx, wz: cand.wz, scale, yaw, cx, cz, embed: sp.embed ?? 0.30,
-                        presetId: sp.presetId, model: mat4TRS(tx, wy, tz, yaw, scale),
-                        nrmMat: mat3RotY(yaw), tint: sp.tint || [1, 1, 1], tintAmt: sp.tintAmt ?? 0.0
-                    });
-                    placed.push([cand.wx, cand.wz, myR]);
-                    made++;
                 }
             }
         }
         this.activeRockInstances = list;
+    }
+
+    erodeRock2Meshes(deltaWind = 6, deltaRain = 4)
+    {
+        if (!this.rockErosionEnabled) return;
+        const preset = DESERT_CANYON_PRESETS[this.mapIndex];
+        const contexts = this._activeTileRockContexts(preset, this.seed);
+        let anyChanged = false;
+        for (const ctx of contexts)
+        {
+            if (this.tileLocks?.[ctx.tile.slot]) continue; // Respect Erosion Mask tile lock!
+            if (!Array.isArray(ctx.preset.rockSpecs) || ctx.preset.rockSpecs.length === 0) continue;
+            const er = this.tileRockErosion[ctx.tile.slot] || (this.tileRockErosion[ctx.tile.slot] = { wind: 8, rain: 4 });
+            const nw = Math.min(40, er.wind + deltaWind);
+            const nr = Math.min(28, er.rain + deltaRain);
+            if (nw !== er.wind || nr !== er.rain)
+            {
+                er.wind = nw;
+                er.rain = nr;
+                anyChanged = true;
+            }
+        }
+        if (anyChanged)
+        {
+            this._dispatchRock2Bakes(preset, this.seed, this.loadToken, true);
+        }
+    }
+
+    _updateRockErosionUi()
+    {
+        const badge = document.getElementById('dc-rock-erosion-badge');
+        if (!badge) return;
+        if (!this.rockErosionEnabled) { badge.textContent = 'OFF'; return; }
+        let maxW = 0, maxR = 0;
+        for (const er of this.tileRockErosion) { maxW = Math.max(maxW, er.wind); maxR = Math.max(maxR, er.rain); }
+        badge.textContent = this.rocksPending > 0 ? `BAKING (${this.rocksPending})` : `${maxW}W · ${maxR}R`;
     }
 
     loadMap(index, seed, snapCamera = false)
@@ -2350,10 +2463,11 @@ export class DesertCanyonViewerApp
         this.loadToken++;
         const token = this.loadToken;
         this.initBed = null;
+        this.tileRockErosion = Array.from({ length: 4 }, () => ({ wind: 8, rain: 4 }));
 
         this._buildInitialTerrain(preset, this.seed);
         this._queueErosionPhases(preset);
-        this._dispatchRock2Bakes(preset, this.seed, token);
+        this._dispatchRock2Bakes(preset, this.seed, token, false);
         this._setCameraFromPreset('hero', snapCamera);
         this._renderMapListActive();
         this._syncControlsUi();
@@ -2374,6 +2488,11 @@ export class DesertCanyonViewerApp
         this.phaseQueue.push({ mode, label: labels[mode] || mode, steps, remaining: steps, params: extraParams });
         this.totalPlanSteps += steps;
         this.activePhaseLabel = this.phaseQueue[0]?.label || labels[mode];
+        // Also erode unlocked 3D Rock Formation 2.0 SDF meshes (overhangs, bridges, arches) in the background worker pool!
+        if (this.rockErosionEnabled && (mode === 'wind' || mode === 'hydraulic'))
+        {
+            this.erodeRock2Meshes(mode === 'wind' ? 6 : 2, mode === 'hydraulic' ? 4 : 1);
+        }
         this._updateStatusUi();
     }
 
@@ -2391,20 +2510,20 @@ export class DesertCanyonViewerApp
             {
                 p = this.gridMode === '2x2'
                     ? { pos: [-540, 520, 820], target: [20, 38, -60] }
-                    : { pos: [-240, 310, 620], target: [60, 44, 0] };
+                    : { pos: [-190, 290, 610], target: [95, 42, 18] };
             }
             else if (key === 'seam')
             {
-                const sz = this.gridMode === '2x2' ? t0.cz + 60 * sc0 : 60;
-                p = { pos: [-165, 118, sz + 265], target: [105, 22, sz - 10] };
+                const sz = this.gridMode === '2x2' ? t0.cz + 68 * sc0 : 68;
+                p = { pos: [-175, 118, sz + 245], target: [115, 30, sz - 6] };
             }
             else if (key === 'cave')
             {
                 const gt = gorgeTile || layout.tiles[Math.min(1, layout.tiles.length - 1)];
                 const gsc = gt.span / WORLD_SPAN_M;
                 p = {
-                    pos: [gt.cx + 12 * gsc, 24, gt.cz + 6 * gsc],
-                    target: [gt.cx + 275 * gsc, 26, gt.cz + 36 * gsc]
+                    pos: [gt.cx + 52 * gsc, 24, gt.cz - 18 * gsc],
+                    target: [gt.cx + 235 * gsc, 42, gt.cz + 34 * gsc]
                 };
             }
             else if (key === 'ground')
@@ -2692,10 +2811,8 @@ export class DesertCanyonViewerApp
             noFoliage: preset.noFoliage === true
         });
 
-        // 4. REAL Wind- & Rain-Eroded Rock Formation 2.0 QEF meshes + True-3D Cave Vaults & Natural Bridges
-        const drawRockMeshes = this.showRocks && this.viewMode === 0 && this.activeRockInstances.length > 0;
-        const drawCaveMeshes = this.showCaveVaults && this.viewMode === 0 && this.caveVaultMeshes.length > 0;
-        if (drawRockMeshes || drawCaveMeshes)
+        // 4. REAL Wind- & Rain-Eroded Rock Formation 2.0 QEF meshes (overhang brows, cantilevers, bridges & sea arches)
+        if (this.showRocks && this.viewMode === 0 && this.activeRockInstances.length > 0)
         {
             gl.enable(gl.DEPTH_TEST);
             gl.depthMask(true);
@@ -2720,35 +2837,23 @@ export class DesertCanyonViewerApp
             const uNrm = gl.getUniformLocation(this.progRock2, 'uNormalMat');
             const uTint = gl.getUniformLocation(this.progRock2, 'uTint');
             const uTintAmt = gl.getUniformLocation(this.progRock2, 'uTintAmt');
+            const uRockA = gl.getUniformLocation(this.progRock2, 'uRockA');
+            const uRockB = gl.getUniformLocation(this.progRock2, 'uRockB');
+            const uMatchTerrain = gl.getUniformLocation(this.progRock2, 'uMatchTerrain');
+            gl.enable(gl.CULL_FACE);
+            gl.cullFace(gl.BACK);
             let lastVao = null;
-            if (drawRockMeshes)
+            for (const inst of this.activeRockInstances)
             {
-                gl.enable(gl.CULL_FACE);
-                gl.cullFace(gl.BACK);
-                for (const inst of this.activeRockInstances)
-                {
-                    if (inst.mesh.vao !== lastVao) { gl.bindVertexArray(inst.mesh.vao); lastVao = inst.mesh.vao; }
-                    gl.uniformMatrix4fv(uModel, false, inst.model);
-                    gl.uniformMatrix3fv(uNrm, false, inst.nrmMat);
-                    gl.uniform3fv(uTint, inst.tint);
-                    gl.uniform1f(uTintAmt, inst.tintAmt);
-                    gl.drawElements(gl.TRIANGLES, inst.mesh.indexCount, gl.UNSIGNED_INT, 0);
-                }
-            }
-            if (drawCaveMeshes)
-            {
-                // Double-sided with gl_FrontFacing normal flip so both exterior roofs & deep cavern ceilings render solid
-                gl.disable(gl.CULL_FACE);
-                for (const cv of this.caveVaultMeshes)
-                {
-                    gl.bindVertexArray(cv.mesh.vao);
-                    lastVao = cv.mesh.vao;
-                    gl.uniformMatrix4fv(uModel, false, cv.model);
-                    gl.uniformMatrix3fv(uNrm, false, cv.nrmMat);
-                    gl.uniform3fv(uTint, cv.tint);
-                    gl.uniform1f(uTintAmt, cv.tintAmt);
-                    gl.drawElements(gl.TRIANGLES, cv.mesh.indexCount, gl.UNSIGNED_INT, 0);
-                }
+                if (inst.mesh.vao !== lastVao) { gl.bindVertexArray(inst.mesh.vao); lastVao = inst.mesh.vao; }
+                gl.uniformMatrix4fv(uModel, false, inst.model);
+                gl.uniformMatrix3fv(uNrm, false, inst.nrmMat);
+                gl.uniform3fv(uTint, inst.tint);
+                gl.uniform1f(uTintAmt, inst.tintAmt);
+                gl.uniform3fv(uRockA, inst.rockA || preset.palette.rockA);
+                gl.uniform3fv(uRockB, inst.rockB || preset.palette.rockB);
+                gl.uniform1f(uMatchTerrain, inst.matchTerrain ?? 0.0);
+                gl.drawElements(gl.TRIANGLES, inst.mesh.indexCount, gl.UNSIGNED_INT, 0);
             }
             gl.bindVertexArray(null);
         }
@@ -2998,7 +3103,7 @@ export class DesertCanyonViewerApp
             const wm = ev.target.value;
             if (wm === this.weatheringMode) return;
             this.weatheringMode = wm;
-            this._dispatchRock2Bakes(DESERT_CANYON_PRESETS[this.mapIndex], this.seed, this.loadToken);
+            this._dispatchRock2Bakes(DESERT_CANYON_PRESETS[this.mapIndex], this.seed, this.loadToken, true);
             this._syncControlsUi();
             this._updateStatusUi();
         });
@@ -3007,8 +3112,18 @@ export class DesertCanyonViewerApp
         rockErTog?.addEventListener('change', () =>
         {
             this.rockErosionEnabled = rockErTog.checked;
-            this._dispatchRock2Bakes(DESERT_CANYON_PRESETS[this.mapIndex], this.seed, this.loadToken);
+            this._dispatchRock2Bakes(DESERT_CANYON_PRESETS[this.mapIndex], this.seed, this.loadToken, true);
+            this._updateRockErosionUi();
             this._updateStatusUi();
+        });
+        document.getElementById('dc-rock-erode-now')?.addEventListener('click', () =>
+        {
+            if (!this.rockErosionEnabled)
+            {
+                this.rockErosionEnabled = true;
+                if (rockErTog) rockErTog.checked = true;
+            }
+            this.erodeRock2Meshes(8, 5);
         });
 
         const bindToggle = (id, prop) =>
@@ -3021,7 +3136,6 @@ export class DesertCanyonViewerApp
         bindToggle('dc-tog-water', 'showWater');
         bindToggle('dc-tog-snow', 'showSnow');
         bindToggle('dc-tog-rocks', 'showRocks');
-        bindToggle('dc-tog-caves', 'showCaveVaults');
         bindToggle('dc-tog-calved', 'showCalvedRocks');
         bindToggle('dc-tog-grass', 'showGrass');
         bindToggle('dc-tog-particles', 'showParticles');
@@ -3382,7 +3496,7 @@ export class DesertCanyonViewerApp
         document.querySelectorAll('[data-brush]').forEach(b => b.classList.toggle('is-active', b.dataset.brush === this.brushMode));
         const setChk = (id, v) => { const e = document.getElementById(id); if (e) e.checked = Boolean(v); };
         setChk('dc-tog-rock-erosion', this.rockErosionEnabled);
-        setChk('dc-tog-caves', this.showCaveVaults);
+        this._updateRockErosionUi();
         setChk('dc-tog-mask-overlay', this.showMaskOverlay);
         setChk('dc-tog-streamlines', this.showWindStreamlines);
         setChk('dc-tog-windchips', this.showWindChips);

@@ -27,6 +27,7 @@ import {
     WORLD_SPAN_M
 } from './DesertCanyonPresets.js';
 import { DESERT_ROCK2_MAP } from './DesertRock2Presets.js';
+import { embedRock2FormationsIntoHeightfield } from './Rock2TerrainEmbed.js';
 
 const DEG2RAD = Math.PI / 180;
 
@@ -401,7 +402,7 @@ class Rock2BakePool
         this.useWorkers = typeof Worker !== 'undefined';
         if (this.useWorkers)
         {
-            const url = new URL('./DesertRock2Worker.js?v=20261218b', import.meta.url);
+            const url = new URL('./DesertRock2Worker.js?v=20261218c', import.meta.url);
             for (let i = 0; i < count; i++)
             {
                 try
@@ -474,7 +475,7 @@ class Rock2BakePool
         if (!this.useWorkers && this.queue.length > 0)
         {
             const item = this.queue.shift();
-            import('./DesertRock2Worker.js')
+            import('./DesertRock2Worker.js?v=20261218c')
                 .then(mod => item.resolve(mod.bakeDesertRock2Sync(item.req)))
                 .catch(item.reject)
                 .finally(() => this._pump());
@@ -565,6 +566,7 @@ export class DesertCanyonViewerApp
         this.liveMode = 'wind';
         this.rocksPending = 0;
         this.rocksTotal = 0;
+        this.embeddedRockCount = 0;
         this.lastStepReadback = 0;
 
         this.target = [0, 32, -85];
@@ -819,7 +821,7 @@ export class DesertCanyonViewerApp
         this.gpu.params.strataLayerEnabled = true;
         this.gpu.params.strataColumnEnabled = useStrataCol;
         this.gpu.params.strataColumnPreset = preset.strataColumnPreset || 'grand-canyon';
-        this.gpu.params.strataColumnColorStrength = useStrataCol ? 0.36 : 0.0;
+        this.gpu.params.strataColumnColorStrength = useStrataCol ? (preset.strataColumnColorStrength ?? 0.36) : 0.0;
         this.gpu.params.strataBeds = createStrataColumnPreset(this.gpu.params.strataColumnPreset);
         this.gpu.params.showOutcrops = this.showCalvedRocks;
         this.gpu.params.showWater = this.showWater;
@@ -834,87 +836,130 @@ export class DesertCanyonViewerApp
         const guideBytes = new Uint8Array(n * 4);
         const roadBytes = new Uint8Array(n * 4);
 
-        // Apply splines with organic Fbm2D edge warp + populate uErosionGuideTex so real GPU erosion follows them
-        for (const sp of feats.splines)
+        // Helper: apply splines for a given stage ('pre' before Rock 2.0 embed, 'main' after main embed)
+        const applySplineStage = (stageWanted) =>
         {
-            const poly = SampleCatmullRomPolyline(sp.points, 12);
-            const hw = Math.max(8, sp.width * 0.5);
-            const bank = Clamp(sp.bankSmooth ?? 0.5, 0.12, 1.0);
-            const maxReach = hw * (1.0 + bank) * 1.25;
-            const sMin = sp.springRange?.[0] ?? 0.7;
-            const sMax = sp.springRange?.[1] ?? 1.0;
-            for (let z = 0; z < R; z++)
+            for (const sp of feats.splines)
             {
-                const wz = -half + z * step;
-                for (let x = 0; x < R; x++)
+                const st = sp.stage || 'main';
+                if (st !== stageWanted) continue;
+                const poly = SampleCatmullRomPolyline(sp.points, 12);
+                const hw = Math.max(8, sp.width * 0.5);
+                const bank = Clamp(sp.bankSmooth ?? 0.5, 0.12, 1.0);
+                const warpAmp = sp.warpAmp ?? 0.44;
+                const maxReach = hw * (1.0 + bank) * (1.0 + warpAmp * 0.6);
+                const sMin = sp.springRange?.[0] ?? 0.7;
+                const sMax = sp.springRange?.[1] ?? 1.0;
+                for (let z = 0; z < R; z++)
                 {
-                    const wx = -half + x * step;
-                    const q = distToPolyline2D(wx, wz, poly);
-                    if (q.dist >= maxReach) continue;
-                    // Organic noise warp prevents straight ruler-like channel cuts
-                    const edgeWarp = (Fbm2D(wx * 0.011 + seed * 0.07, wz * 0.011 - seed * 0.05, 3, 0.5, 2.0, seed) - 0.5) * hw * 0.44;
-                    const d = Math.max(0, q.dist + edgeWarp);
-                    const reach = hw * (1.0 + bank);
-                    if (d >= reach) continue;
-                    const nd = d / reach;
-                    const prof = Math.pow(1.0 - Smoothstep(0, 1, nd), Mix(2.0, 0.85, bank));
-                    const i = z * R + x;
-                    const rFrac = Math.hypot(wx, wz) / half;
-                    const edgeFade = 1.0 - Smoothstep(0.56, 0.84, rFrac);
-                    const core = (1.0 - Smoothstep(hw * 0.25, hw * 1.05, d)) * edgeFade;
+                    const wz = -half + z * step;
+                    for (let x = 0; x < R; x++)
+                    {
+                        const wx = -half + x * step;
+                        const q = distToPolyline2D(wx, wz, poly);
+                        if (q.dist >= maxReach) continue;
+                        // Organic noise warp prevents straight ruler-like channel cuts
+                        const edgeWarp = (Fbm2D(wx * 0.011 + seed * 0.07, wz * 0.011 - seed * 0.05, 3, 0.5, 2.0, seed) - 0.5) * hw * warpAmp;
+                        const d = Math.max(0, q.dist + edgeWarp);
+                        const reach = hw * (1.0 + bank);
+                        if (d >= reach) continue;
+                        const nd = d / reach;
+                        const prof = Math.pow(1.0 - Smoothstep(0, 1, nd), Mix(2.0, 0.85, bank));
+                        const i = z * R + x;
+                        const rFrac = Math.hypot(wx, wz) / half;
+                        const wide = !!preset.wideSplines;
+                        const edgeFade = 1.0 - Smoothstep(wide ? 0.68 : 0.56, wide ? 0.90 : 0.84, rFrac);
+                        const core = (1.0 - Smoothstep(hw * 0.25, hw * 1.05, d)) * edgeFade;
+                        const targetHere = (sp.targetY != null)
+                            ? Mix(sp.targetY, sp.targetYEnd ?? sp.targetY, q.along)
+                            : null;
 
-                    if (sp.mode === 'canyon')
-                    {
-                        bed[i] = Math.max(4.5, bed[i] - (sp.seedDepth || 48) * prof * edgeFade);
-                        fine[i] *= (1.0 - core * 0.65);
-                    }
-                    else if (sp.mode === 'river')
-                    {
-                        const rivFade = 1.0 - Smoothstep(0.52, 0.78, rFrac);
-                        bed[i] = Math.max(5.0, bed[i] - (sp.seedDepth || 10) * prof * rivFade);
-                        if (sp.waterSeed && core > 0.25)
+                        if (sp.mode === 'canyon')
                         {
-                            water[i] = Math.max(water[i], sp.waterSeed * core * rivFade);
+                            bed[i] = Math.max(4.5, bed[i] - (sp.seedDepth || 48) * prof * edgeFade);
+                            fine[i] *= (1.0 - core * 0.65);
                         }
-                    }
-                    else if (sp.mode === 'lake')
-                    {
-                        const target = sp.targetY ?? 8.0;
-                        bed[i] = Mix(bed[i], target, prof * 0.90 * edgeFade);
-                        if (sp.waterSeed && prof > 0.20)
+                        else if (sp.mode === 'river')
                         {
-                            water[i] = Math.max(water[i], sp.waterSeed * prof * edgeFade);
+                            const rivFade = 1.0 - Smoothstep(wide ? 0.68 : 0.52, wide ? 0.88 : 0.78, rFrac);
+                            const prevB = bed[i];
+                            if (targetHere != null)
+                            {
+                                bed[i] = Mix(prevB, targetHere, prof * 0.94 * rivFade);
+                            }
+                            else
+                            {
+                                bed[i] = Math.max(5.0, prevB - (sp.seedDepth || 10) * prof * rivFade);
+                            }
+                            // Only seed standing water inside actual low valley channel bed (never paint vertically up a cliff!)
+                            const lowEnough = targetHere == null || bed[i] < targetHere + 3.2;
+                            if (sp.waterSeed && core > 0.22 && lowEnough && rivFade > 0.15)
+                            {
+                                water[i] = Math.max(water[i], sp.waterSeed * core * rivFade);
+                            }
                         }
-                    }
-                    else if (sp.mode === 'grade' || sp.mode === 'erg')
-                    {
-                        const target = sp.targetY ?? 12.0;
-                        bed[i] = Mix(bed[i], target, prof * (sp.mode === 'erg' ? 0.86 : 0.72) * edgeFade);
-                    }
+                        else if (sp.mode === 'lake')
+                        {
+                            const target = targetHere ?? 8.0;
+                            bed[i] = Mix(bed[i], target, prof * 0.90 * edgeFade);
+                            if (sp.waterSeed && prof > 0.20)
+                            {
+                                water[i] = Math.max(water[i], sp.waterSeed * prof * edgeFade);
+                            }
+                        }
+                        else if (sp.mode === 'grade' || sp.mode === 'erg')
+                        {
+                            const target = targetHere ?? 12.0;
+                            bed[i] = Mix(bed[i], target, prof * (sp.mode === 'erg' ? 0.86 : (wide ? 0.78 : 0.72)) * edgeFade);
+                        }
 
-                    if (sp.fineSeed && prof > 0.15)
-                    {
-                        const jit = (hash01(x, z, seed ^ 0x33) - 0.5) * 0.12;
-                        fine[i] = Math.max(fine[i], Math.max(0, (sp.fineSeed + jit) * prof * edgeFade));
-                    }
+                        if (sp.fineSeed && prof > 0.15)
+                        {
+                            const jit = (hash01(x, z, seed ^ 0x33) - 0.5) * 0.12;
+                            fine[i] = Math.max(fine[i], Math.max(0, (sp.fineSeed + jit) * prof * edgeFade));
+                        }
 
-                    if (sp.guideErode)
-                    {
-                        const rb = Math.round(Clamp(core * sp.guideErode, 0, 1) * 255);
-                        if (rb > guideBytes[i * 4]) guideBytes[i * 4] = rb;
-                    }
-                    if (sp.guideSpring && q.along >= sMin && q.along <= sMax)
-                    {
-                        const gb = Math.round(Clamp(core * sp.guideSpring, 0, 1) * 255);
-                        if (gb > guideBytes[i * 4 + 1]) guideBytes[i * 4 + 1] = gb;
-                    }
-                    if (sp.guideErg)
-                    {
-                        const ab = Math.round(Clamp(prof * sp.guideErg * edgeFade, 0, 1) * 255);
-                        if (ab > guideBytes[i * 4 + 3]) guideBytes[i * 4 + 3] = ab;
+                        if (sp.guideErode)
+                        {
+                            const rb = Math.round(Clamp(core * sp.guideErode, 0, 1) * 255);
+                            if (rb > guideBytes[i * 4]) guideBytes[i * 4] = rb;
+                        }
+                        if (sp.guideSpring && q.along >= sMin && q.along <= sMax)
+                        {
+                            const gb = Math.round(Clamp(core * sp.guideSpring, 0, 1) * 255);
+                            if (gb > guideBytes[i * 4 + 1]) guideBytes[i * 4 + 1] = gb;
+                        }
+                        if (sp.guideErg)
+                        {
+                            const ab = Math.round(Clamp(prof * sp.guideErg * edgeFade, 0, 1) * 255);
+                            if (ab > guideBytes[i * 4 + 3]) guideBytes[i * 4 + 3] = ab;
+                        }
                     }
                 }
             }
+        };
+
+        // 1. Pre-embed valley floor splines (if any)
+        applySplineStage('pre');
+
+        // 2. Embed main Rock Formation 2.0 cliffs/monoliths directly into bedrock BEFORE GPU erosion (unified simulation!)
+        this.embeddedRockCount = 0;
+        if (Array.isArray(feats.embeddedRock2) && feats.embeddedRock2.length > 0)
+        {
+            this.embeddedRockCount += embedRock2FormationsIntoHeightfield(feats.embeddedRock2, {
+                res: R, worldSpan: WORLD_SPAN_M, seed, bed, coarse, fine, water, stageFilter: 'main'
+            });
+        }
+
+        // 3. Main splines (rivers, lakes, canyons, pale sandy point-bars, erg basins) + uErosionGuideTex
+        applySplineStage('main');
+
+        // 4. Optional low flat stepped riverside Rock 2.0 slab ledges embedded right into the riverbank/waterline
+        if (Array.isArray(feats.embeddedRock2) && feats.embeddedRock2.length > 0)
+        {
+            this.embeddedRockCount += embedRock2FormationsIntoHeightfield(feats.embeddedRock2, {
+                res: R, worldSpan: WORLD_SPAN_M, seed, bed, coarse, fine, water, stageFilter: 'river-ledge'
+            });
         }
 
         // Map 05 Tassili: keep erg sand strictly inside the low basin; elevate dark mesas stay crisp bare rock
@@ -1433,6 +1478,7 @@ export class DesertCanyonViewerApp
         this.seed = Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : preset.defaultSeed;
         this.lightingKey = preset.defaultLighting;
         this.livePlaying = false;
+        this.lastStepReadback = 0;
         this.loadToken++;
         const token = this.loadToken;
 
@@ -1656,7 +1702,8 @@ export class DesertCanyonViewerApp
             edgePlainCol: plainAlbedo,
             roadTex: this.roadTex,
             maskPreviewTex: this.guideTex,
-            palette: preset.palette || null
+            palette: preset.palette || null,
+            noFoliage: preset.noFoliage === true
         });
 
         // 4. REAL Wind- & Rain-Eroded Rock Formation 2.0 QEF meshes
@@ -1913,7 +1960,7 @@ export class DesertCanyonViewerApp
         if (txt)
         {
             const rockStr = this.rocksTotal === 0
-                ? ' · Pure Terrain'
+                ? (this.embeddedRockCount > 0 ? ` · ${this.embeddedRockCount} Embedded Rock 2.0 (Unified)` : ' · Pure Terrain')
                 : (this.rocksPending > 0
                     ? ` · Eroding Rock 2.0 ${this.rocksTotal - this.rocksPending}/${this.rocksTotal}`
                     : ` · ${this.activeRockInstances.length} Rock 2.0`);

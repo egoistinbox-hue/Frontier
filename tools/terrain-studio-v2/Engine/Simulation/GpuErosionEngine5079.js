@@ -2520,15 +2520,16 @@ export class GpuErosionEngine5079 {
     gl.uniform4f(this._u(prog, 'uEdgePlainCol'), ep ? ep[0] : 0, ep ? ep[1] : 0, ep ? ep[2] : 0, ep ? 1.0 : 0.0);
     this._bindTex(prog, 'uRoadTex', opts.roadTex || this.dummyZeroTex, 11);
     const pal = opts.palette;
+    const noFol = (opts.noFoliage || this.params.noFoliage) ? -1.0 : 1.0;
     if (pal) {
       gl.uniform4f(this._u(prog, 'uPalRockA'), pal.rockA[0], pal.rockA[1], pal.rockA[2], 1.0);
       gl.uniform4f(this._u(prog, 'uPalRockB'), pal.rockB[0], pal.rockB[1], pal.rockB[2], 1.0);
-      gl.uniform4f(this._u(prog, 'uPalCoarse'), pal.coarse[0], pal.coarse[1], pal.coarse[2], 1.0);
+      gl.uniform4f(this._u(prog, 'uPalCoarse'), pal.coarse[0], pal.coarse[1], pal.coarse[2], noFol);
       gl.uniform4f(this._u(prog, 'uPalFine'), pal.fine[0], pal.fine[1], pal.fine[2], 1.0);
     } else {
       gl.uniform4f(this._u(prog, 'uPalRockA'), 0, 0, 0, 0);
       gl.uniform4f(this._u(prog, 'uPalRockB'), 0, 0, 0, 0);
-      gl.uniform4f(this._u(prog, 'uPalCoarse'), 0, 0, 0, 0);
+      gl.uniform4f(this._u(prog, 'uPalCoarse'), 0, 0, 0, noFol);
       gl.uniform4f(this._u(prog, 'uPalFine'), 0, 0, 0, 0);
     }
 

@@ -949,6 +949,250 @@ export const DESERT_CANYON_PRESETS = [
             aerial:  { pos: [305, 295, 345], target: [0, 26, 0] },
             falloff: { pos: [600, 290, 560], target: [0, 16, 0] }
         }
+    },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      11 · S-Bend Cathedral Canyon (Zion / Big Bend + Stepped River Gorge Refs):
+      100% UNIFIED TERRAIN + EMBEDDED ROCK FORMATION 2.0 SIMULATION — ZERO scattered rocks, ZERO grass/vegetation!
+      Every monumental cliff, the towering left cathedral monolith fin, the right Angels Landing knife-ridge prow, the sweeping curved north
+      amphitheater rim wall, the west flank escarpment, the sunlit pale-buff foreground overlook ledge, and the flat stepped riverside
+      sandstone slabs are authored as genuine Rock Formation 2.0 Pure-SDF assemblies (`r2-zion-*`), sphere-traced & smooth-unioned directly
+      into `bedrock` BEFORE uploading to GpuErosionEngine5079, so hydraulic erosion, thermal talus aprons, 2.5D emerald-teal S-bend river
+      flow, and wind erosion simulate the terrain and Rock 2.0 cliffs together as ONE single geological world!
+    --------------------------------------------------------------------------------------------------------------------------------------*/
+    {
+        index: 11,
+        id: 's-bend-cathedral-canyon',
+        name: 'S-Bend Cathedral Canyon',
+        subtitle: 'Ref 12 · S-curve canyon with Rock 2.0 cliffs embedded & simulated as one (no vegetation)',
+        tags: ['Unified Rock 2.0', 'S-Bend', 'River', 'No Veg'],
+        defaultSeed: 11042,
+        defaultLighting: 'crisp',
+        baseLandscape: null,
+        fallbackLandform: 'canyons',
+        materialTheme: 9, // Crystal emerald-teal canyon river water; `noFoliage: true` suppresses all green shoreline foliage/moss!
+        noFoliage: true,
+        strataColumnPreset: 'grand-canyon',
+        useStrataColumn: true,
+        strataColumnColorStrength: 0.28,
+        palette: {
+            rockA:  srgb(108, 66, 46),  // Deep earthy burnt-umber/sienna shadowed Navajo sandstone (matches both refs)
+            rockB:  srgb(198, 142, 98), // Warm sunlit golden-ochre tan stratified cliff ledges
+            coarse: srgb(142, 96, 68),  // Warm dusty russet-tan talus & scree aprons wrapping monolith bases
+            fine:   srgb(216, 186, 148) // Pale warm buff-beige sandy alluvial point-bars & sunlit overlook caprock
+        },
+        plainAlbedo: srgb(154, 108, 76),
+        baseFloorM: 18,
+        initialFineM: 0.22,
+        wideSplines: true,
+        falloff: { inner: 0.64, outer: 0.96, warp: 0.12 },
+        showGrass: false, // Explicitly NO grass or vegetation!
+        heroRockId: 'r2-zion-cathedral-monolith',
+        terrainParams: {
+            relief: 175,
+            roughness: 0.50,
+            rockHardness: 0.54,
+            strataStrength: 0.94,
+            strataFreq: 10.5,
+            strataDip: 2.0,
+            headwaterFlow: 0.96,
+            lakeRetention: 0.98,
+            evaporation: 0.06,
+            windAzimuth: 52,
+            windSpeed: 0.34,
+            dryAeolianMode: 0.35
+        },
+        erosionPhases: [
+            { mode: 'hydraulic', label: 'Unified Rock+Terrain Hydraulic', steps: 80, params: { rainIntensity: 0.66, erosionStrength: 0.60, sedimentCapacity: 0.86, depositionRate: 0.62, headwaterFlow: 0.96, lakeRetention: 0.97, evaporation: 0.08 } },
+            { mode: 'thermal',   label: 'Cliff Talus Aprons',             steps: 32 },
+            { mode: 'water',     label: '2.5D S-Bend River',              steps: 44, params: { headwaterFlow: 0.98, lakeRetention: 0.99, evaporation: 0.02, rainIntensity: 0.05 } },
+            { mode: 'wind',      label: 'Point-Bar Wind Polish',          steps: 22, params: { windSpeed: 0.34, windSandSupply: 0.20, dryAeolianMode: 0.35, windShiftMode: 0 } }
+        ],
+        buildFeatures(rng)
+        {
+            // S-shaped / horseshoe meandering canyon river entering through the open NW canyon gorge (top-left),
+            // wrapping around the left cathedral monolith, sweeping across the wide pale sandy foreground point-bar,
+            // wrapping tightly around the north prow of the right Angels Landing fin, and exiting cleanly off the right!
+            const riverPts = [
+                [-295, -245],
+                [-238, -148],
+                [-210,  -24],
+                [-170,   92],
+                [ -76,  144],
+                [  22,   90],
+                [  52,  -24],
+                [  96, -112],
+                [ 178, -120],
+                [ 258,  -56],
+                [ 326,   20],
+                [ 386,   84]
+            ];
+            // Wide unobstructed warm pale-beige sandy inner alluvial point-bars hugging the inside curves of the S-bend
+            const barCenterPts = [[-136, 78], [-58, 110], [16, 56], [30, -18]];
+            const barWestPts   = [[-202, -88], [-180, 14], [-146, 84]];
+            const barEastPts   = [[202, -74], [252, -10], [282, 56]];
+            const valleyPts = [
+                [-295, -245],
+                [-208,  -75],
+                [-145,   88],
+                [ -28,  118],
+                [  52,   -8],
+                [ 132, -122],
+                [ 248,  -62],
+                [ 328,   78]
+            ];
+            return {
+                roads: [],
+                splines: [
+                    // Stage 'pre': establish the sweeping broad valley floor & NW entrance gorge before embedding Rock 2.0 walls
+                    { stage: 'pre', mode: 'grade', width: 162, targetY: 18.5, targetYEnd: 15.0, bankSmooth: 0.62, points: valleyPts },
+                    { stage: 'pre', mode: 'grade', width: 165, targetY: 20.0, bankSmooth: 0.66, points: [[-185, -205], [-25, -200], [145, -172]] },
+                    // Stage 'main': wide sweeping pale sandy alluvial point-bars inside the S-bend curves
+                    { stage: 'main', mode: 'grade', width: 96, targetY: 16.4, targetYEnd: 15.2, bankSmooth: 0.58, fineSeed: 3.4, points: barCenterPts },
+                    { stage: 'main', mode: 'grade', width: 54, targetY: 17.2, targetYEnd: 16.4, bankSmooth: 0.52, fineSeed: 2.2, points: barWestPts },
+                    { stage: 'main', mode: 'grade', width: 68, targetY: 15.0, targetYEnd: 14.0, bankSmooth: 0.56, fineSeed: 2.6, points: barEastPts },
+                    // Stage 'main': crisp gently-sloping slender S-bend emerald-teal canyon river guided by uErosionGuideTex
+                    { stage: 'main', mode: 'river', width: 34, targetY: 14.4, targetYEnd: 9.6, bankSmooth: 0.34, warpAmp: 0.22, guideErode: 1.0, guideSpring: 0.90, springRange: [0.0, 0.90], waterSeed: 4.2, fineSeed: 0.9, points: riverPts }
+                ],
+                landforms: [
+                    CreateTerrainLayer('multifractal', {
+                        name: 'Alluvial Canyon Floor Undulation', combine: 'add', amplitude: 14, scale: 2.6, octaves: 5, warp: 0.36,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 120, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('ridged', {
+                        name: 'Subtle Bedrock Strike Ribs', combine: 'add', amplitude: 10, scale: 3.4, octaves: 4, sharpness: 0.52, warp: 0.32,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 130, edgeFloor: 0.0 }
+                    })
+                ],
+                // Genuine Rock Formation 2.0 assemblies embedded directly into bedrock & simulated WITH the terrain as ONE!
+                embeddedRock2: [
+                    // 1. Sweeping 3-tier curved amphitheater canyon rim wall enclosing the far north & east (open NW river gorge!)
+                    {
+                        presetId: 'r2-zion-canyon-rim-wall',
+                        stage: 'main',
+                        x: 0, z: -12, baseY: 16, yawDeg: 0,
+                        scaleX: 22.8, scaleY: 14.8, scaleZ: 22.8,
+                        centerMode: 'origin',
+                        weatheringMode: 'plain',
+                        filletM: 24, skirtM: 52, skirtH: 38, coarseToeSeed: 0.95,
+                        relaxPasses: 5, maxSlopeTan: 2.6,
+                        seedOffset: 101
+                    },
+                    // 2. Towering free-standing Zion Cathedral Monolith Fin seated cleanly inside the LEFT S-bend loop (Image 2 left hero!)
+                    {
+                        presetId: 'r2-zion-cathedral-monolith',
+                        stage: 'main',
+                        x: -96, z: -66, baseY: 14, yawDeg: -10,
+                        scaleX: 19.0, scaleY: 17.5, scaleZ: 18.2,
+                        weatheringMode: 'plain',
+                        filletM: 20, skirtM: 46, skirtH: 34, coarseToeSeed: 0.95,
+                        relaxPasses: 4, maxSlopeTan: 2.8,
+                        seedOffset: 202
+                    },
+                    // 3. Dramatic serrated Angels Landing Knife-Ridge Prow Fin inside the RIGHT S-bend loop (Image 2 right hero!)
+                    {
+                        presetId: 'r2-zion-angels-fin',
+                        stage: 'main',
+                        x: 148, z: 92, baseY: 13, yawDeg: 14,
+                        scaleX: 15.8, scaleY: 16.6, scaleZ: 15.8,
+                        weatheringMode: 'plain',
+                        filletM: 20, skirtM: 44, skirtH: 32, coarseToeSeed: 0.95,
+                        relaxPasses: 4, maxSlopeTan: 2.8,
+                        seedOffset: 303
+                    },
+                    // 4. Sunlit stepped west flank canyon wall closing the far-left edge (stops south of the NW river entrance gorge!)
+                    {
+                        presetId: 'r2-zion-west-flank-wall',
+                        stage: 'main',
+                        x: -312, z: 12, baseY: 15, yawDeg: -10,
+                        scaleX: 20.0, scaleY: 16.2, scaleZ: 27.5,
+                        weatheringMode: 'plain',
+                        filletM: 22, skirtM: 46, skirtH: 32, coarseToeSeed: 0.85,
+                        relaxPasses: 4, maxSlopeTan: 2.8,
+                        seedOffset: 404
+                    },
+                    // 5. Elevated sunlit pale-buff flat-topped sandstone overlook ledge anchoring the bottom-left foreground (Image 2!)
+                    {
+                        presetId: 'r2-zion-overlook-ledge',
+                        stage: 'main',
+                        x: -120, z: 260, baseY: 14, yawDeg: 26,
+                        scaleX: 25.0, scaleY: 20.2, scaleZ: 20.0,
+                        weatheringMode: 'plain',
+                        filletM: 16, skirtM: 32, skirtH: 22, coarseToeSeed: 0.55,
+                        topFineSeed: 1.65, topFineMinY: 92, topFineMinNy: 0.86,
+                        relaxPasses: 3, maxSlopeTan: 3.0,
+                        seedOffset: 505
+                    },
+                    // 6. Smaller jagged foreground caprock shoulder at far bottom-right edge (frames Image 2 bottom-right!)
+                    {
+                        presetId: 'r2-zion-overlook-ledge',
+                        stage: 'main',
+                        x: 242, z: 292, baseY: 14, yawDeg: -38,
+                        scaleX: 16.0, scaleY: 14.5, scaleZ: 14.0,
+                        weatheringMode: 'plain',
+                        filletM: 14, skirtM: 26, skirtH: 18, coarseToeSeed: 0.55,
+                        topFineSeed: 0.90, topFineMinY: 74, topFineMinNy: 0.86,
+                        relaxPasses: 2, maxSlopeTan: 3.2,
+                        seedOffset: 606
+                    },
+                    // 7–10. Sleek low flat stepped riverside sandstone slab ledges jutting right into the emerald waterline (Image 1!)
+                    //       Leaves the broad sweeping pale sandy inner point-bar 100% open & unobstructed in hero overview!
+                    {
+                        presetId: 'r2-zion-stepped-ledges',
+                        stage: 'river-ledge',
+                        x: 8, z: 10, baseY: 12.6, yawDeg: -10,
+                        scaleX: 8.6, scaleY: 4.2, scaleZ: 9.8,
+                        weatheringMode: 'plain',
+                        filletM: 3.2, skirtM: 5, skirtH: 1.8, coarseToeSeed: 0.42,
+                        topFineSeed: 0.55, topFineMinY: 14, topFineMinNy: 0.92,
+                        seedOffset: 707
+                    },
+                    {
+                        presetId: 'r2-zion-stepped-ledges',
+                        stage: 'river-ledge',
+                        x: 74, z: -2, baseY: 12.2, yawDeg: 162,
+                        scaleX: 8.8, scaleY: 4.4, scaleZ: 10.0,
+                        weatheringMode: 'plain',
+                        filletM: 3.2, skirtM: 5, skirtH: 1.8, coarseToeSeed: 0.42,
+                        topFineSeed: 0.50, topFineMinY: 14, topFineMinNy: 0.92,
+                        seedOffset: 808
+                    },
+                    {
+                        presetId: 'r2-zion-stepped-ledges',
+                        stage: 'river-ledge',
+                        x: 36, z: -64, baseY: 11.8, yawDeg: -22,
+                        scaleX: 8.4, scaleY: 3.8, scaleZ: 9.4,
+                        weatheringMode: 'plain',
+                        filletM: 3.2, skirtM: 5, skirtH: 1.8, coarseToeSeed: 0.42,
+                        topFineSeed: 0.45, topFineMinY: 14, topFineMinNy: 0.92,
+                        seedOffset: 909
+                    },
+                    {
+                        presetId: 'r2-zion-stepped-ledges',
+                        stage: 'river-ledge',
+                        x: -182, z: 16, baseY: 12.8, yawDeg: 168,
+                        scaleX: 8.4, scaleY: 3.6, scaleZ: 9.4,
+                        weatheringMode: 'plain',
+                        filletM: 3.2, skirtM: 5, skirtH: 1.8, coarseToeSeed: 0.42,
+                        seedOffset: 1010
+                    }
+                ],
+                anchors: {
+                    monolith: [-96, -66],
+                    fin: [148, 92]
+                }
+            };
+        },
+        // ZERO scattered or separate un-simulated rock meshes — every cliff & monolith is embedded above & simulated as ONE!
+        rockSpecs: [],
+        cameras: {
+            // Hero = Image 2: elevated Zion / Big Bend overlook framing the pale buff bottom-left ledge looking down the S-bend!
+            hero:    { pos: [-68, 226, 356], target: [20, 56, -62] },
+            // Ground = Image 1: low riverside bank looking straight down the emerald river framed by stepped sandstone slabs & canyon walls!
+            ground:  { pos: [32, 24, 68],    target: [68, 48, -108] },
+            aerial:  { pos: [330, 345, 365], target: [0, 48, -20] },
+            falloff: { pos: [625, 315, 585], target: [0, 24, 0] }
+        }
     }
 ];
 

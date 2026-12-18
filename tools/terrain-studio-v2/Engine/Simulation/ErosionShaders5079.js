@@ -3982,7 +3982,8 @@ void main() {
     mix(smoothstep(0.03, 0.20, elevFrac), 1.0, authoredColumnMix * 0.82));
 
   // Icelandic subarctic vegetation belt: flat moss colour on gentle low & mid slopes
-  if (uMaterialTheme == 1 || uMaterialTheme == 4 || uMaterialTheme == 8) {
+  bool suppressFoliage = (uPalCoarse.w < 0.0);
+  if (!suppressFoliage && (uMaterialTheme == 1 || uMaterialTheme == 4 || uMaterialTheme == 8)) {
     float mossTop = uMaterialTheme == 8 ? 0.82 : 0.66;
     float mossFlora = smoothstep(0.42, 0.88, bedNormal.y)
       * (1.0 - smoothstep(mossTop - 0.30, mossTop, elevFrac));
@@ -4092,7 +4093,7 @@ void main() {
   surfaceAlbedo *= mix(1.0, 0.68, wetness * 0.55 * (1.0 - snowCover));
 
   // Verdant Oasis shoreline belt hugging actual 2.5D settled groundwater (plus theme-9 basin)
-  if (!isSideSkirt && uMaterialTheme == 9) {
+  if (!isSideSkirt && !suppressFoliage && uMaterialTheme == 9) {
     float nearW1 = max(max(tL.a, tR.a), max(tU.a, tD.a));
     float e2 = eps * 3.5;
     float nearW2 = max(

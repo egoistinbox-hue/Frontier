@@ -601,7 +601,7 @@ class TerrainWorldStudioApp
         }
         if (ReqDesertPreset)
         {
-            import('./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218b').then((mod) =>
+            import('./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218c').then(async (mod) =>
             {
                 const preset = mod.DESERT_CANYON_MAP?.[ReqDesertPreset];
                 const Reg = this.getActiveRegion();
@@ -618,6 +618,42 @@ class TerrainWorldStudioApp
                 if (Sel) Sel.value = 'solo';
                 if (this.workspaceMode !== '3d' && this.workspaceMode !== 'split') this.setWorkspaceMode('3d');
                 EvaluateTerrainRegion(this.world, Reg, this.activeLayerId);
+                const feats = preset.buildFeatures ? preset.buildFeatures({ float: () => 0.5, signed: () => 0, range: (a, b) => (a + b) * 0.5, int: (a) => a }) : null;
+                if (Array.isArray(feats?.embeddedRock2) && feats.embeddedRock2.length > 0 && Reg.runtime?.heights)
+                {
+                    const emb = await import('./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218c');
+                    const rt = Reg.runtime;
+                    if (!rt.bedrock) rt.bedrock = new Float32Array(rt.heights);
+                    if (!rt.coarseTalus) rt.coarseTalus = new Float32Array(rt.heights.length);
+                    if (!rt.fineSand) rt.fineSand = new Float32Array(rt.heights.length);
+                    if (!rt.water) rt.water = new Float32Array(rt.heights.length);
+                    const scaleFactor = Math.min(Reg.bounds.width, Reg.bounds.depth) / mod.WORLD_SPAN_M;
+                    const scaled = feats.embeddedRock2.map(p => ({
+                        ...p,
+                        x: p.x * scaleFactor,
+                        z: p.z * scaleFactor,
+                        baseY: (p.baseY ?? 12) * scaleFactor,
+                        scaleX: (p.scaleX ?? p.scale ?? 12) * scaleFactor,
+                        scaleY: (p.scaleY ?? p.scale ?? 12) * scaleFactor,
+                        scaleZ: (p.scaleZ ?? p.scale ?? 12) * scaleFactor,
+                        filletM: (p.filletM ?? 10) * scaleFactor,
+                        skirtM: (p.skirtM ?? 0) * scaleFactor,
+                        skirtH: (p.skirtH ?? 0) * scaleFactor,
+                        topFineMinY: p.topFineMinY != null ? p.topFineMinY * scaleFactor : undefined
+                    }));
+                    const gridArgs = {
+                        res: rt.nx,
+                        worldSpan: Math.min(Reg.bounds.width, Reg.bounds.depth),
+                        seed,
+                        bed: rt.bedrock,
+                        coarse: rt.coarseTalus,
+                        fine: rt.fineSand,
+                        water: rt.water
+                    };
+                    emb.embedRock2FormationsIntoHeightfield(scaled, { ...gridArgs, stageFilter: 'main' });
+                    emb.embedRock2FormationsIntoHeightfield(scaled, { ...gridArgs, stageFilter: 'river-ledge' });
+                    for (let i = 0; i < rt.heights.length; i++) rt.heights[i] = rt.bedrock[i] + rt.coarseTalus[i] + rt.fineSand[i];
+                }
                 Reg.meshDirty = true;
                 this.map2D.invalidateRegionPreview(Reg.id);
                 const Sim = this._ensureRegionGpuSim(Reg, false);
@@ -625,6 +661,7 @@ class TerrainWorldStudioApp
                 {
                     SyncGpuEngineFromRegionStack(Reg, Sim, this.gpuSim);
                     Sim.params.materialTheme = preset.materialTheme;
+                    Sim.params.noFoliage = !!preset.noFoliage;
                     Object.assign(Sim.params, preset.terrainParams);
                     Sim.params.seed = seed;
                     Sim.uploadFromRegionRuntime(Reg);
@@ -637,7 +674,7 @@ class TerrainWorldStudioApp
         }
         if (ReqRock2Desert)
         {
-            import('./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218b').then((mod) =>
+            import('./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218c').then((mod) =>
             {
                 if (!mod.DESERT_ROCK2_MAP?.[ReqRock2Desert]) return;
                 const seed = Number.isFinite(ReqSeed) && ReqSeed > 0 ? Math.floor(ReqSeed) : 1042;

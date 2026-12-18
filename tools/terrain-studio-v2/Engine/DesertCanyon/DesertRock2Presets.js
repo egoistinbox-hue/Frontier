@@ -783,6 +783,430 @@ export const DESERT_ROCK2_CATALOG = [
                 })
             ], this.fullWeathering, mode, { strataStrength: 0.38, cragRoughness: 0.40 });
         }
+    },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      TERRAIN 11 · S-BEND CATHEDRAL CANYON (ZION / BIG BEND) — BESPOKE ROCK FORMATION 2.0 ASSEMBLIES
+      Authored specifically to embed directly into Terrain 11's bedrock heightfield and simulate together with the terrain as ONE unified
+      GpuErosionEngine5079 simulation (also directly editable standalone inside Rock Formation 2.0 Studio!).
+    --------------------------------------------------------------------------------------------------------------------------------------*/
+    {
+        id: 'r2-zion-cathedral-monolith',
+        label: 'Zion Cathedral Monolith Fin',
+        fullWeathering: 'al_naslaa_desert',
+        defaultRes: 64,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x1101);
+            return makeDoc(this.id, 'Zion Cathedral Monolith Fin (Rock 2.0)', seed, [
+                // Broad stepped basal sandstone pedestal fusing monolith into the S-bend valley floor
+                createRock2Layer('cliff_block', {
+                    name: 'Stepped Basal Pedestal Tier',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 11,
+                    posX: 0.0, posY: -0.2, posZ: 0.2,
+                    width: 7.4, height: 3.1, length: 10.6,
+                    cliffProfile: 'mesa', facetCount: 12, roundness: 0.16, batterTaper: 0.36, flatBottom: 0.96
+                }),
+                // Mid terraced sandstone bench stepping inward
+                createRock2Layer('cliff_block', {
+                    name: 'Mid Stratified Bench Tier',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.28,
+                    stoneTone: 'redSlate',
+                    seed: seed + 17,
+                    posX: -0.05, posY: 0.6, posZ: -0.15,
+                    width: 6.0, height: 5.4, length: 8.6,
+                    cliffProfile: 'rampart', facetCount: 12, roundness: 0.14, batterTaper: 0.28, prowWedge: 0.28, flatBottom: 0.94
+                }),
+                // Towering unified northern main cathedral massif (rounded-crest Zion dome silhouette!)
+                createRock2Layer('cliff_block', {
+                    name: 'Main Cathedral Core',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.32,
+                    stoneTone: 'redSlate',
+                    seed: seed + 23,
+                    posX: -0.1, posY: 1.2, posZ: -1.1,
+                    width: 4.8, height: 8.1 + rng.range(-0.25, 0.25), length: 6.4,
+                    cliffProfile: 'rampart', facetCount: 12, roundness: 0.15, batterTaper: 0.30, prowWedge: 0.30, crestSlope: -0.10, flatBottom: 0.94
+                }),
+                // Iconic small caprock summit pinnacle crowning the cathedral dome
+                createRock2Layer('cliff_block', {
+                    name: 'North Summit Crown Pinnacle',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.26,
+                    stoneTone: 'sandstone',
+                    seed: seed + 29,
+                    posX: -0.1, posY: 7.0, posZ: -1.7,
+                    width: 2.3, height: 2.6, length: 2.7,
+                    cliffProfile: 'prow', facetCount: 10, roundness: 0.14, batterTaper: 0.42, prowWedge: 0.40, flatBottom: 0.85
+                }),
+                // Bold projecting southern front prow buttress fused tightly to main core (Image 2 twin-ridge!)
+                createRock2Layer('cliff_block', {
+                    name: 'South Projecting Prow Buttress',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.30,
+                    stoneTone: 'redSlate',
+                    seed: seed + 37,
+                    posX: 0.42, posY: 0.8, posZ: 2.05, yawDeg: -8,
+                    width: 3.4, height: 6.8, length: 4.4,
+                    cliffProfile: 'prow', facetCount: 10, roundness: 0.12, batterTaper: 0.32, prowWedge: 0.48, crestSlope: 0.18, flatBottom: 0.94
+                }),
+                // Bold vertical fluted Navajo sandstone buttress ribs (deep sunlit-vs-shadowed alcoves!)
+                createRock2Layer('cliff_block', {
+                    name: 'West-North Fluted Rib',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.24,
+                    stoneTone: 'redSlate',
+                    seed: seed + 41,
+                    posX: -2.35, posY: 0.4, posZ: -1.8, yawDeg: 14,
+                    width: 2.2, height: 6.4, length: 2.8,
+                    cliffProfile: 'rampart', facetCount: 9, roundness: 0.12, batterTaper: 0.30, prowWedge: 0.38, flatBottom: 0.94
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'West-South Fluted Rib',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.24,
+                    stoneTone: 'redSlate',
+                    seed: seed + 43,
+                    posX: -2.1, posY: 0.1, posZ: 1.1, yawDeg: -10,
+                    width: 2.1, height: 5.2, length: 2.6,
+                    cliffProfile: 'prow', facetCount: 9, roundness: 0.12, batterTaper: 0.32, prowWedge: 0.40, flatBottom: 0.94
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'East-North Fluted Rib',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.24,
+                    stoneTone: 'redSlate',
+                    seed: seed + 47,
+                    posX: 2.35, posY: 0.5, posZ: -1.1, yawDeg: -16,
+                    width: 2.3, height: 6.7, length: 2.8,
+                    cliffProfile: 'prow', facetCount: 9, roundness: 0.12, batterTaper: 0.30, prowWedge: 0.42, flatBottom: 0.94
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'East-South Stepped Buttress',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.24,
+                    stoneTone: 'sandstone',
+                    seed: seed + 53,
+                    posX: 2.15, posY: -0.1, posZ: 2.0, yawDeg: 12,
+                    width: 2.4, height: 4.5, length: 2.9,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.13, batterTaper: 0.30, flatBottom: 0.94
+                }),
+                // South-East foreground stepped slab bench sloping onto the pale sandy point-bar
+                createRock2Layer('cliff_block', {
+                    name: 'South-East Point-Bar Slab Bench',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.24,
+                    stoneTone: 'sandstone',
+                    seed: seed + 59,
+                    posX: 0.75, posY: -0.25, posZ: 4.25, yawDeg: 8,
+                    width: 3.4, height: 2.0, length: 2.6,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.13, batterTaper: 0.32, flatBottom: 0.96
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.88, strataFreq: 6.8, strataTiltDeg: 2.5, rockHardness: 0.52 });
+        }
+    },
+    {
+        id: 'r2-zion-angels-fin',
+        label: 'Zion Angels Landing Razor Fin',
+        fullWeathering: 'al_naslaa_desert',
+        defaultRes: 64,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x1102);
+            const spineKnots = [
+                { x:  2.4, y: -0.2, z:  8.0, scale: 1.08 },
+                { x:  1.2, y:  0.2, z:  4.0, scale: 1.18 },
+                { x:  0.1, y:  0.5, z:  0.0, scale: 1.24 },
+                { x: -0.5, y: -0.1, z: -3.6, scale: 0.96 },
+                { x: -1.0, y: -0.8, z: -6.4, scale: 0.62 }
+            ];
+            return makeDoc(this.id, 'Zion Angels Landing Razor Fin (Rock 2.0)', seed, [
+                // Lower broad stepped flanking rampart skirt following the ridge spline
+                createRock2Layer('cliff_block', {
+                    name: 'Fin Stepped Basal Rampart Skirt',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 71,
+                    width: 5.4, height: 4.2, length: 3.4,
+                    cliffProfile: 'rampart', facetCount: 10, roundness: 0.14, batterTaper: 0.40, prowWedge: 0.38, flatBottom: 0.96,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 73,
+                        knots: spineKnots,
+                        count: 8,
+                        alignToTangent: 1,
+                        spacingJitter: 0.06,
+                        shapeVariety: 0.36,
+                        heightVariation: 0.14,
+                        intraBlend: 0.40,
+                        uniqueSeeds: 1
+                    })
+                }),
+                // Dramatic soaring narrow serrated knife-ridge spine marching into the right S-bend
+                createRock2Layer('cliff_block', {
+                    name: 'Serrated Knife-Ridge Spine',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.28,
+                    stoneTone: 'redSlate',
+                    seed: seed + 79,
+                    width: 2.8, height: 7.4 + rng.range(-0.2, 0.2), length: 3.1,
+                    cliffProfile: 'prow', facetCount: 10, roundness: 0.10, batterTaper: 0.42, prowWedge: 0.54, flatBottom: 0.94,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 83,
+                        knots: spineKnots,
+                        count: 9,
+                        alignToTangent: 1,
+                        spacingJitter: 0.07,
+                        shapeVariety: 0.44,
+                        heightVariation: 0.16,
+                        intraBlend: 0.34,
+                        uniqueSeeds: 1
+                    })
+                }),
+                // Soaring sharp central-north crest pinnacle dominating the right half of Image 2
+                createRock2Layer('cliff_block', {
+                    name: 'Angels Prow Summit Crest',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.26,
+                    stoneTone: 'sandstone',
+                    seed: seed + 89,
+                    posX: -0.05, posY: 1.5, posZ: -0.4, yawDeg: -12,
+                    width: 2.3, height: 7.8, length: 3.0,
+                    cliffProfile: 'yardang_fin', facetCount: 9, roundness: 0.09, batterTaper: 0.46, prowWedge: 0.56, flatBottom: 0.90
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.86, strataFreq: 7.0, strataTiltDeg: 3.0, rockHardness: 0.54 });
+        }
+    },
+    {
+        id: 'r2-zion-canyon-rim-wall',
+        label: 'Zion Amphitheater Rim Wall (Spline)',
+        fullWeathering: 'al_naslaa_desert',
+        defaultRes: 62,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x1103);
+            // Sweeping concave amphitheater arc wrapping from north-west gorge rim around north to east-northeast
+            // (leaves a clean open NW canyon gorge entrance around (-10.8, -8.5) so the river enters naturally with zero wall smear!)
+            const arcKnots = [
+                { x:  -9.0, y: 0.1, z: -10.8, scale: 1.04 },
+                { x:  -3.6, y: 0.4, z: -11.8, scale: 1.16 },
+                { x:   2.8, y: 0.4, z: -11.8, scale: 1.18 },
+                { x:   8.8, y: 0.2, z:  -9.2, scale: 1.12 },
+                { x:  12.6, y: -0.1, z: -4.4, scale: 1.00 },
+                { x:  14.0, y: -0.4, z: -1.0, scale: 0.82 }
+            ];
+            return makeDoc(this.id, 'Zion Amphitheater Rim Wall (Rock 2.0)', seed, [
+                // Lower wide stepped horizontal canyon bench tier
+                createRock2Layer('cliff_block', {
+                    name: 'Lower Amphitheater Bench Tier',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 101,
+                    width: 6.4, height: 4.0, length: 4.2,
+                    cliffProfile: 'rampart', facetCount: 10, roundness: 0.16, batterTaper: 0.36, flatBottom: 0.96,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 103,
+                        knots: arcKnots,
+                        count: 14,
+                        alignToTangent: 1,
+                        spacingJitter: 0.05,
+                        shapeVariety: 0.28,
+                        heightVariation: 0.10,
+                        intraBlend: 0.48,
+                        uniqueSeeds: 1
+                    })
+                }),
+                // Mid receding stepped sandstone rampart tier
+                createRock2Layer('cliff_block', {
+                    name: 'Mid Stepped Headwall Shelf',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.32,
+                    stoneTone: 'redSlate',
+                    seed: seed + 105,
+                    width: 5.0, height: 6.6, length: 4.0,
+                    cliffProfile: 'rampart', facetCount: 10, roundness: 0.14, batterTaper: 0.28, flatBottom: 0.96,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 106,
+                        knots: arcKnots.map(k => ({ x: k.x * 1.06, y: k.y, z: k.z * 1.06, scale: k.scale })),
+                        count: 14,
+                        alignToTangent: 1,
+                        spacingJitter: 0.05,
+                        shapeVariety: 0.30,
+                        heightVariation: 0.10,
+                        intraBlend: 0.46,
+                        uniqueSeeds: 1
+                    })
+                }),
+                // Upper towering sheer stratified sandstone headwall rim
+                createRock2Layer('cliff_block', {
+                    name: 'Upper Sheer Headwall Rim',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.30,
+                    stoneTone: 'redSlate',
+                    seed: seed + 107,
+                    width: 4.0, height: 8.8 + rng.range(-0.2, 0.2), length: 3.9,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.13, batterTaper: 0.22, prowWedge: 0.26, flatBottom: 0.96,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 109,
+                        knots: arcKnots.map(k => ({ x: k.x * 1.13, y: k.y, z: k.z * 1.13, scale: k.scale })),
+                        count: 14,
+                        alignToTangent: 1,
+                        spacingJitter: 0.06,
+                        shapeVariety: 0.34,
+                        heightVariation: 0.10,
+                        intraBlend: 0.44,
+                        uniqueSeeds: 1
+                    })
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.90, strataFreq: 6.4, strataTiltDeg: 1.5, rockHardness: 0.56 });
+        }
+    },
+    {
+        id: 'r2-zion-west-flank-wall',
+        label: 'Zion Stepped Flank Cliff Wall',
+        fullWeathering: 'al_naslaa_desert',
+        defaultRes: 58,
+        build(seed, mode)
+        {
+            const knots = [
+                { x: -1.6, y: 0.0, z:  5.8, scale: 1.06 },
+                { x: -0.4, y: 0.1, z:  1.4, scale: 1.12 },
+                { x:  0.8, y: 0.0, z: -2.8, scale: 1.04 },
+                { x:  0.2, y: -0.2, z: -6.2, scale: 0.92 }
+            ];
+            return makeDoc(this.id, 'Zion Stepped Flank Cliff Wall (Rock 2.0)', seed, [
+                createRock2Layer('cliff_block', {
+                    name: 'Lower Stepped Flank Bench',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 121,
+                    width: 4.8, height: 4.1, length: 3.1,
+                    cliffProfile: 'rampart', facetCount: 10, roundness: 0.13, batterTaper: 0.28, flatBottom: 0.96,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 127,
+                        knots,
+                        count: 6,
+                        alignToTangent: 1,
+                        shapeVariety: 0.32,
+                        heightVariation: 0.12,
+                        intraBlend: 0.36,
+                        uniqueSeeds: 1
+                    })
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'Upper Stratified Escarpment',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.24,
+                    stoneTone: 'redSlate',
+                    seed: seed + 131,
+                    width: 3.3, height: 8.2, length: 3.0,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.10, batterTaper: 0.16, prowWedge: 0.32, flatBottom: 0.96,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 137,
+                        knots: knots.map(k => ({ x: k.x - 0.9, y: k.y, z: k.z, scale: k.scale })),
+                        count: 6,
+                        alignToTangent: 1,
+                        shapeVariety: 0.38,
+                        heightVariation: 0.14,
+                        intraBlend: 0.32,
+                        uniqueSeeds: 1
+                    })
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.88, strataFreq: 6.6, strataTiltDeg: 2.0, rockHardness: 0.54 });
+        }
+    },
+    {
+        id: 'r2-zion-overlook-ledge',
+        label: 'Zion Flat Caprock Overlook Ledge',
+        fullWeathering: 'basic_weathering',
+        defaultRes: 58,
+        build(seed, mode)
+        {
+            return makeDoc(this.id, 'Zion Flat Caprock Overlook Ledge (Rock 2.0)', seed, [
+                createRock2Layer('cliff_block', {
+                    name: 'Lower Broad Sandstone Shelf',
+                    combineMode: 'union',
+                    stoneTone: 'sandstone',
+                    seed: seed + 149,
+                    posX: 0.0, posY: 0.0, posZ: 0.0,
+                    width: 7.4, height: 3.4, length: 5.8,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.11, batterTaper: 0.20, flatBottom: 0.96
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'Mid Fractured Terrace Bed',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.18,
+                    stoneTone: 'sandstone',
+                    seed: seed + 151,
+                    posX: -0.35, posY: 0.6, posZ: 0.45, yawDeg: -8,
+                    width: 6.2, height: 5.0, length: 4.8,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.09, batterTaper: 0.15, flatBottom: 0.96
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'Upper Sunlit Flat Overlook Caprock',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.15,
+                    stoneTone: 'sandstone',
+                    seed: seed + 157,
+                    posX: -0.65, posY: 1.1, posZ: 0.85, yawDeg: -14,
+                    width: 5.0, height: 6.1, length: 3.9,
+                    cliffProfile: 'mesa', facetCount: 9, roundness: 0.08, batterTaper: 0.10, prowWedge: 0.22, flatBottom: 0.96
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.84, strataFreq: 7.4, strataTiltDeg: 1.0, rockHardness: 0.60 });
+        }
+    },
+    {
+        id: 'r2-zion-stepped-ledges',
+        label: 'Zion Stepped Riverside Slab Ledges',
+        fullWeathering: 'basic_weathering',
+        defaultRes: 58,
+        build(seed, mode)
+        {
+            return makeDoc(this.id, 'Zion Stepped Riverside Slab Ledges (Rock 2.0)', seed, [
+                // Sleek flat broad sandstone slab dipping right into the emerald canyon river (Image 1!)
+                createRock2Layer('cliff_block', {
+                    name: 'Waterline Flat Sandstone Slab',
+                    combineMode: 'union',
+                    stoneTone: 'sandstone',
+                    seed: seed + 163,
+                    posX: 1.9, posY: 0.0, posZ: 0.3, yawDeg: 6,
+                    width: 4.8, height: 0.50, length: 6.0,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.06, batterTaper: 0.08, flatBottom: 0.98
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'Second Stepped Bedding Slab',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.08,
+                    stoneTone: 'sandstone',
+                    seed: seed + 167,
+                    posX: 0.5, posY: 0.1, posZ: -0.2, yawDeg: -5,
+                    width: 4.4, height: 1.05, length: 6.8,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.06, batterTaper: 0.08, flatBottom: 0.98
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'Third Thick Canyon Ledge',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.10,
+                    stoneTone: 'redSlate',
+                    seed: seed + 173,
+                    posX: -1.1, posY: 0.15, posZ: 0.25, yawDeg: 8,
+                    width: 4.2, height: 1.85, length: 7.4,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.07, batterTaper: 0.10, flatBottom: 0.98
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'Upper Stepped Wall Shoulder',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.12,
+                    stoneTone: 'redSlate',
+                    seed: seed + 179,
+                    posX: -2.4, posY: 0.2, posZ: -0.35, yawDeg: -4,
+                    width: 4.0, height: 2.95, length: 7.2,
+                    cliffProfile: 'rampart', facetCount: 10, roundness: 0.08, batterTaper: 0.12, flatBottom: 0.96
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.90, strataFreq: 8.2, strataTiltDeg: 1.5, rockHardness: 0.56 });
+        }
     }
 ];
 

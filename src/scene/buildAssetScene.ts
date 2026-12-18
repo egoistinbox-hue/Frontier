@@ -699,7 +699,11 @@ export function buildAssetTurntableScene(
       opts.buildingClass === 'road_junction_block' ||
       opts.buildingClass === 'road_hillside_block' ||
       opts.buildingClass === 'road_stress_junctions';
-    plinth.position.y = isRoadDiorama ? -2.95 : -0.24;
+    plinth.position.y = opts.buildingClass === 'road_props_kit'
+      ? -0.55
+      : isRoadDiorama
+      ? -2.95
+      : -0.24;
   }
   fxGroup.add(sky.group, plinth);
   fxGroup.userData.applyMood = sky.applyMood;

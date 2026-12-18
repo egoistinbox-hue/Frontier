@@ -1456,6 +1456,17 @@ export const MATERIAL_SPECS = {
   bldg_terrain_rock:     { name: 'M_Bldg_TerrainRock',     color: '#69645c', roughness: 0.94, metalness: 0.02, idColor: '#57534e', category: 'building' },
   bldg_spline_cyan:      { name: 'M_Bldg_SplineCyan',      color: '#00e5ff', emissive: '#00d4ff', emissiveIntensity: 1.8, roughness: 0.24, metalness: 0.04, opacity: 0.85, doubleSided: true, idColor: '#06b6d4', category: 'building' },
   bldg_spline_hub:       { name: 'M_Bldg_SplineHub',       color: '#ff9d00', emissive: '#ff8800', emissiveIntensity: 2.0, roughness: 0.24, metalness: 0.04, opacity: 0.88, doubleSided: true, idColor: '#f97316', category: 'building' },
+  bldg_matte_black:      { name: 'M_Bldg_MatteBlack',      color: '#22262c', roughness: 0.38, metalness: 0.42, idColor: '#111827', category: 'building' },
+  bldg_halo_silver:      { name: 'M_Bldg_HaloSilver',      color: '#d6d1c8', roughness: 0.26, metalness: 0.60, idColor: '#d1d5db', category: 'building' },
+  bldg_halo_ring:        { name: 'M_Bldg_HaloRing',        color: '#fff9ec', emissive: '#fff0cc', emissiveIntensity: 3.0, roughness: 0.14, metalness: 0.02, idColor: '#fef3c7', category: 'building' },
+  bldg_wayfind_yellow:   { name: 'M_Bldg_WayfindYellow',   color: '#f7c616', roughness: 0.34, metalness: 0.12, idColor: '#eab308', category: 'building' },
+  bldg_lens_frosted:     { name: 'M_Bldg_LensFrosted',     color: '#d8dce0', roughness: 0.26, metalness: 0.06, idColor: '#e5e7eb', category: 'building' },
+  bldg_sign_blue:        { name: 'M_Bldg_SignBlue',        color: '#1a52a8', roughness: 0.36, metalness: 0.16, idColor: '#2563eb', category: 'building' },
+  bldg_oak_pale:         { name: 'M_Bldg_OakPale',         color: '#b89b74', roughness: 0.72, metalness: 0.03, idColor: '#b45309', category: 'building' },
+  bldg_sign_white:       { name: 'M_Bldg_SignWhite',       color: '#f4f5f6', roughness: 0.28, metalness: 0.06, idColor: '#f9fafb', category: 'building' },
+  bldg_signal_dim_r:     { name: 'M_Bldg_SignalDimR',      color: '#3e1210', roughness: 0.26, metalness: 0.10, idColor: '#450a0a', category: 'building' },
+  bldg_signal_dim_a:     { name: 'M_Bldg_SignalDimA',      color: '#3e2e0e', roughness: 0.26, metalness: 0.10, idColor: '#422006', category: 'building' },
+  bldg_signal_dim_g:     { name: 'M_Bldg_SignalDimG',      color: '#0e381e', roughness: 0.26, metalness: 0.10, idColor: '#052e16', category: 'building' },
 } as const satisfies Record<string, FlatMaterialSpec>;
 
 export type MaterialKey = keyof typeof MATERIAL_SPECS;

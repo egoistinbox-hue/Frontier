@@ -176,6 +176,19 @@ inline const std::unordered_map<std::string, MatDef>& buildingMaterialCatalog() 
         add(makeMat("bldg_terrain_rock",     0x69645C, 0.94f, 0.02f));
         add(makeMat("bldg_spline_cyan",      0x00E5FF, 0.24f, 0.04f, 0.85f, true, 0x00D4FF, 1.8f));
         add(makeMat("bldg_spline_hub",       0xFF9D00, 0.24f, 0.04f, 0.88f, true, 0xFF8800, 2.0f));
+
+        // --- v19 Architectural Street Props (Signals, Wayfinding, 3 Bus Shelters, Halo Lamp, Signs) ---
+        add(makeMat("bldg_matte_black",      0x22262C, 0.38f, 0.42f));
+        add(makeMat("bldg_halo_silver",      0xD6D1C8, 0.26f, 0.60f));
+        add(makeMat("bldg_halo_ring",        0xFFF9EC, 0.14f, 0.02f, 1.0f, false, 0xFFF0CC, 3.0f));
+        add(makeMat("bldg_wayfind_yellow",   0xF7C616, 0.34f, 0.12f));
+        add(makeMat("bldg_lens_frosted",     0xD8DCE0, 0.26f, 0.06f));
+        add(makeMat("bldg_sign_blue",        0x1A52A8, 0.36f, 0.16f));
+        add(makeMat("bldg_oak_pale",         0xB89B74, 0.72f, 0.03f));
+        add(makeMat("bldg_sign_white",       0xF4F5F6, 0.28f, 0.06f));
+        add(makeMat("bldg_signal_dim_r",     0x3E1210, 0.26f, 0.10f));
+        add(makeMat("bldg_signal_dim_a",     0x3E2E0E, 0.26f, 0.10f));
+        add(makeMat("bldg_signal_dim_g",     0x0E381E, 0.26f, 0.10f));
         return c;
     }();
     return kCat;

@@ -11,7 +11,7 @@ HEADERS  := comms_math.hpp comms_mesh.hpp comms_wire_sim.hpp comms_glb.hpp \
 
 BLDG_HDR := comms_math.hpp comms_mesh.hpp comms_glb.hpp \
             bldg_materials.hpp bldg_fracture.hpp bldg_physics.hpp \
-            bldg_facades.hpp bldg_construction.hpp bldg_generator.hpp bldg_roads.hpp bldg_cities.hpp
+            bldg_facades.hpp bldg_construction.hpp bldg_street_props.hpp bldg_generator.hpp bldg_roads.hpp bldg_cities.hpp
 
 .PHONY: all run buildings run-all clean
 

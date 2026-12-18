@@ -39,10 +39,14 @@ inline void addStreetTree(MeshBuilder& mb, double x, double z, double h, bool de
 }
 
 inline void addStreetLamp(MeshBuilder& mb, double x, double z, double yawRad, bool bent = false) {
-    mb.pushTRS({x, 0.22, z}, {0, yawRad, bent ? 0.38 : 0.0});
-    mb.addBar4("bldg_frame_dark", {0, 0, 0}, {0, 6.2, 0}, 0.075, true);
-    mb.addBar4("bldg_frame_dark", {0, 6.2, 0}, {0, 6.55, 1.35}, 0.052, true);
-    mb.addBoxI(bent ? "bldg_concrete_charred" : "bldg_light_warm", 0.28, 0.10, 0.52, 0, 6.50, 1.48);
+    if (!bent) {
+        props::addStreetLampHalo(mb, x, 0.22, z, yawRad, 4.95);
+        return;
+    }
+    mb.pushTRS({x, 0.22, z}, {0, yawRad, 0.38});
+    mb.addBar4("bldg_matte_black", {0, 0, 0}, {0, 6.2, 0}, 0.075, true);
+    mb.addBar4("bldg_matte_black", {0, 6.2, 0}, {0, 6.55, 1.35}, 0.052, true);
+    mb.addBoxI("bldg_concrete_charred", 0.28, 0.10, 0.52, 0, 6.50, 1.48);
     mb.pop();
 }
 
@@ -138,7 +142,7 @@ inline void buildUrbanStreetGrid(MeshBuilder& mb, bool ruined, bool construction
         addStreetTree(mb,  lp + 4.0,  lp + 0.6, 4.8, ruined, 22);
         addStreetTree(mb, -lp - 15.0, lp + 0.6, 5.5, ruined, 33);
         addStreetTree(mb,  lp + 15.0, -lp - 0.6, 5.0, ruined, 44);
-        addStreetTree(mb, -lp - 4.5, -lp - 0.6, 4.6, ruined, 55);
+        addStreetTree(mb, -lp - 12.0, -lp - 0.6, 4.6, ruined, 55);
         addStreetTree(mb,  lp + 0.6, -lp - 16.0, 5.4, ruined, 66);
     }
 }
@@ -204,28 +208,41 @@ inline void addUrbanStreetDetailsV17(ExhibitNode& cityRoot, MeshBuilder& mb, boo
             addRecessedDrainGrate(mb, {sx * (rw + 4.8),  sz * (rw - 0.22)}, {1, 0}, {0, sz}, 0.76, 0.40, true, flat, 0.002, 0.22);
             addRecessedDrainGrate(mb, {sx * (rw + 18.5), sz * (rw - 0.22)}, {1, 0}, {0, sz}, 0.76, 0.40, true, flat, 0.002, 0.22);
             addRecessedDrainGrate(mb, {sx * (rw - 0.22), sz * (rw + 6.2)},  {0, 1}, {sx, 0}, 0.76, 0.40, true, flat, 0.002, 0.22);
-            // Fire hydrants, benches, trash bins, and mast-arm traffic signals at the central intersection corners!
+            // Fire hydrants, benches, trash bins, upgraded v19 signals, fingerposts & wayfinding!
             const double sy = 0.22;
             if (!ruined) {
                 if (sx * sz > 0) {
-                    addTrafficSignalMast(mb, sx * (rw + 0.95), sy, sz * (rw + 0.95), std::atan2(-sx, -sz), 4.6, (sx > 0) ? 2 : 0);
+                    addTrafficSignalMast(mb, sx * (rw + 0.95), sy, sz * (rw + 0.95), std::atan2(-sx, -sz), 4.6, (sx > 0) ? 2 : 0, (sx > 0) ? 0 : 1);
+                } else if (sx > 0 && sz < 0) {
+                    props::addWayfindingFingerpostYellow(mb, sx * (rw + 1.05), sy, sz * (rw + 1.05), 0.35);
                 } else {
-                    addStreetSignPost(mb, sx * (rw + 0.95), sy, sz * (rw + 0.95), std::atan2(-sx, -sz), 0);
+                    props::addFingerpostGreen(mb, sx * (rw + 1.05), sy, sz * (rw + 1.05), -0.35);
                 }
                 addFireHydrant(mb, sx * (rw + 3.6), sy, sz * (rw + 0.72), (sz > 0) ? kPi : 0.0);
                 addTrashBin(mb, sx * (rw + 2.8), sy, sz * (rw + 3.4));
-                if (!construction) {
-                    addParkBench(mb, sx * (rw + 11.5), sy, sz * (rw + 1.35), (sz > 0) ? kPi : 0.0);
+                if (!construction && sz > 0) {
+                    addParkBench(mb, sx * (rw + 7.5), sy, sz * (rw + 1.35), kPi);
                 }
             } else {
                 addFireHydrant(mb, sx * (rw + 3.8), sy, sz * (rw + 0.72), 0.2);
             }
-            // Curved LED streetlamps replacing older plain boxes along outer avenue stretches
+            // Modern sleek road-arm LED lamps along outer avenue stretches
             if (!ruined) {
                 addStreetLampCurved(mb, sx * (rw + 16.0), sy, sz * (rw + 0.85), (sz > 0) ? kPi : 0.0, 6.4, 1.85);
                 addStreetLampCurved(mb, sx * (rw + 0.85), sy, sz * (rw + 16.5), (sx > 0) ? -kPi * 0.5 : kPi * 0.5, 6.4, 1.85);
             }
         }
+    }
+    // Feature all 3 architectural bus shelters + wayfinding totem + transit pole on intact city sidewalks
+    // (centered cleanly between rw + 3.6 = 10.1 hydrants and lp + 9.0 = 16.6 Halo lamps!)
+    if (!ruined && !construction) {
+        props::addBusShelterWellington(mb, -13.2, 0.22, -rw - 1.80, 0.0, 0.90);
+        props::addBusStopFlagManchester(mb, -10.8, 0.22, -rw - 0.85, 0.0);
+        props::addBusShelterFortWashington(mb, 13.2, 0.22, -rw - 1.80, 0.0, 0.90);
+        props::addTransitArrivalPole(mb, 15.6, 0.22, -rw - 0.85, 0.0);
+        props::addBusShelterLesnaya(mb, -rw - 1.85, 0.22, -14.2, kPi * 0.5, 0.88);
+        props::addWayfindingTotem(mb, rw + 2.25, 0.22, -rw - 2.35, -kPi * 0.25);
+        props::addWayfindingTotem(mb, -rw - 2.25, 0.22, rw + 2.35, kPi * 0.75);
     }
     // Crisp double-yellow centerline dividers on intact downtown avenues + stop bars + manholes
     if (!ruined) {
@@ -625,6 +642,7 @@ inline BuiltBuilding buildRoadJunctionBlock() {
     rs.potholesLight = 6;
     rs.potholesExtra = 10;
     rs.wetPuddles = true;
+    rs.busShelterStyle = 2; // Lesnaya sculptural Y-branch shelter on hero road block!
     rs.seed = 1710;
 
     // 1. Curved E-W main boulevard w/ parallel parking bays (incl. blue ADA stall + pay station)
@@ -681,6 +699,7 @@ inline BuiltBuilding buildRoadHillsideBlock() {
     rs.potholesLight = 5;
     rs.potholesExtra = 9;
     rs.wetPuddles = true;
+    rs.busShelterStyle = 1; // Fort Washington louvered shelter on hillside block!
     rs.seed = 1720;
 
     // 1. Diagonal hill-climb spline climbing continuously from SE (+24,+27) to NW (-24,-27)
@@ -767,6 +786,105 @@ inline BuiltBuilding buildRoadStressJunctions() {
 
     out.root.children.push_back(std::move(net.root));
     out.width = 60.0; out.depth = 60.0; out.totalHeight = 10.5;
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// 8. `road_props_kit` — Architectural Street Props Studio Showcase (24×14 m)
+//    Displays all 12 reference-inspired procedural PBR street props side by
+//    side: 3 bus shelters (Wellington, Fort Washington, Lesnaya), 4- & 3-
+//    aspect flat-plate signals, classic hooded LED signals, yellow novelty
+//    heart/smiley/clover signal, municipal wayfinding trio (oak totem, yellow
+//    fingerpost, 7-segment arrival pole), forest-green car fingerpost,
+//    Manchester bus-stop flag, rounded heart/snail/RIGHT WAY/STOP signs,
+//    hollow-bore 2-band traffic cones, and sculptural Halo ring-LED lamps!
+// ---------------------------------------------------------------------------
+inline BuiltBuilding buildRoadPropsKit() {
+    BuiltBuilding out;
+    out.root.name = "Exhibit_RoadPropsKit";
+    ExhibitNode kit;
+    kit.name = "RoadPropsKit_Root";
+    MeshBuilder& mb = kit.mesh;
+    const HeightFn flat = makeTerrainHeightFn(TerrainProfile::Flat, 14.0);
+    const double sy = 0.16;
+
+    // Dark concrete diorama cutaway skirt (24.4 × 13.6 m, floor at y = -0.55; solid under sidewalk,
+    // perimeter walls around front asphalt apron so the recessed manhole & drain pits stay truly hollow!)
+    mb.addBoxI("bldg_concrete_dark", 24.4, 0.55, 10.4, 0, -0.275, -1.55); // under sidewalk (z in [-6.75, +3.65])
+    mb.addBoxI("bldg_concrete_dark", 24.4, 0.14,  3.2, 0, -0.48,   5.20); // deep lower slab below asphalt pits
+    mb.addBoxI("bldg_concrete_dark", 24.4, 0.55, 0.24, 0, -0.275,  6.72); // front skirt wall
+    mb.addBoxI("bldg_concrete_dark", 0.24, 0.55,  3.2, -12.08, -0.275, 5.20); // left skirt wall
+    mb.addBoxI("bldg_concrete_dark", 0.24, 0.55,  3.2,  12.08, -0.275, 5.20); // right skirt wall
+    // Raised tiled sidewalk promenade (z in [-6.5, +3.6])
+    mb.addBoxI("bldg_sidewalk", 24.0, sy, 10.1, 0, sy * 0.5, -1.45);
+    for (int ix = -11; ix <= 11; ++ix) {
+        mb.addBoxI("bldg_paver_b", 0.025, 0.006, 10.0, ix * 1.0, sy + 0.003, -1.45);
+    }
+    for (int iz = -6; iz <= 3; ++iz) {
+        mb.addBoxI("bldg_paver_b", 23.9, 0.006, 0.025, 0, sy + 0.003, iz * 1.0);
+    }
+    // Alternating granite curbstones along z = +3.6..+3.82 (split for 2 recessed catch-basin drain inlets!)
+    for (int k = 0; k < 24; ++k) {
+        const double cx = -11.5 + k * 1.0;
+        if (std::abs(cx + 5.0) < 0.45 || std::abs(cx - 5.0) < 0.45) continue;
+        mb.addBoxI((k % 2 == 0) ? "bldg_curb_light" : "bldg_curb_dark", 0.96, sy + 0.01, 0.22, cx, (sy + 0.01) * 0.5, 3.71);
+    }
+    // Front asphalt roadway apron (z in [+3.82, +6.6]) w/ exact boolean-cut manhole & 2 catch-basin drains!
+    std::vector<ConvexHole2D> holes;
+    holes.push_back(makeCircleHole2D({0.0, 5.25}, 0.46, 12));
+    holes.push_back(makeRectHole2D({-5.0, 4.04}, {1, 0}, {0, -1}, 0.37, 0.19));
+    holes.push_back(makeRectHole2D({ 5.0, 4.04}, {1, 0}, {0, -1}, 0.37, 0.19));
+    emitPolyWithHoles(mb, "bldg_asphalt", {{-12.0, 3.82}, {12.0, 3.82}, {12.0, 6.60}, {-12.0, 6.60}},
+                      holes, [](double, double) { return 0.004; });
+    addRecessedManhole(mb, {0.0, 5.25}, 0.44, flat, 0.012, 12);
+    addRecessedDrainGrate(mb, {-5.0, 4.04}, {1, 0}, {0, -1}, 0.72, 0.38, true, flat, 0.002, sy);
+    addRecessedDrainGrate(mb, { 5.0, 4.04}, {1, 0}, {0, -1}, 0.72, 0.38, true, flat, 0.002, sy);
+    // Crisp dashed white lane divider stripe near front edge
+    for (int k = -4; k <= 4; ++k) {
+        mb.addBoxI("bldg_road_stripe", 1.55, 0.008, 0.12, k * 2.55, 0.010, 6.08);
+    }
+
+    // --- ROW 1 (Back, z = -3.0): 3 Architectural Bus Shelters + Flanking Halo Streetlamps ---
+    props::addStreetLampHalo(mb, -10.8, sy, -2.9, 0.0, 4.75);
+    props::addBusShelterWellington(mb, -6.2, sy, -3.0, 0.0, 1.0);
+    props::addBusShelterFortWashington(mb, 0.0, sy, -3.0, 0.0, 1.0);
+    props::addBusShelterLesnaya(mb, 6.3, sy, -3.0, 0.0, 1.0);
+    props::addStreetLampHalo(mb, 10.8, sy, -2.9, 0.0, 4.75);
+
+    // --- ROW 2A (Front-Left): Traffic Signals (Imgs 1, 2, 3, 10, 11) ---
+    props::addTrafficSignalFlatMast(mb, -10.6, sy, 2.2, 0.0, 3.2, 4, 0, true);             // Img 11: 4-aspect mast-arm (red active)
+    props::addTrafficSignalFlatMast(mb, -8.5, sy, 1.8, -kPi * 0.5, 0.0, 3, 2, false);      // Img 10: 3-aspect flat post (green active)
+    props::addTrafficSignalHoodedPost(mb, -6.9, sy, 1.8, 0.0, false, false, 1, false, 0.0); // Img 3: matte-black modular hooded (amber)
+    props::addTrafficSignalHoodedPost(mb, -5.5, sy, 1.8, 0.0, false, false, 2, true,  0.0); // Img 2: matte-black hooded (all 3 LEDs lit)
+    props::addTrafficSignalHoodedPost(mb, -4.1, sy, 1.8, 0.0, true,  true,  0, true,  0.0); // Img 1: yellow novelty (heart/smiley/clover)
+
+    // --- ROW 2B (Front-Center): Municipal Wayfinding Trio & Transit Signs (Imgs 4, 5, 9) ---
+    props::addWayfindingTotem(mb, -2.0, sy, 1.8, 0.0);             // Img 5L: oak-base map totem w/ yellow 'i' crown
+    props::addWayfindingFingerpostYellow(mb, -0.4, sy, 1.8, 0.0);  // Img 5C: yellow-collar 4-blade fingerpost
+    props::addTransitArrivalPole(mb, 1.0, sy, 1.8, 0.0);           // Img 5R: e-ink 7-segment LED transit arrival pole
+    props::addFingerpostGreen(mb, 2.6, sy, 1.8, 0.0);              // Img 4: forest-green 3-blade car fingerpost
+    props::addBusStopFlagManchester(mb, 4.1, sy, 1.8, 0.0);        // Img 9: Manchester white pole-mounted bus-stop flag
+
+    // --- ROW 2C (Front-Right): Rounded Signs, Hollow Cones & Hero Halo Lamp (Imgs 1, 12) ---
+    props::addModernRoadSign(mb, 5.4, sy, 1.8, 0.0, 3);            // Img 1: round red-rim heart-arrow sign
+    props::addModernRoadSign(mb, 6.7, sy, 1.8, 0.0, 4);            // Img 1: blue rounded-triangle snail sign
+    props::addModernRoadSign(mb, 8.0, sy, 1.8, 0.0, 5);            // Img 1: paired "RIGHT WAY" arrow blades
+    props::addModernRoadSign(mb, 9.3, sy, 1.8, 0.0, 0);            // Upgraded octagonal STOP + dual green blade cap
+    props::addStreetLampHalo(mb, 10.6, sy, 1.8, 0.0, 3.55);        // Img 12: low pedestrian Halo lamp for close inspection!
+
+    // Foreground hollow-bore 2-band traffic cones (1 tipped sideways to reveal hollow interior!) + companions
+    props::addTrafficConeHollow(mb, 6.0, sy, 2.85, 0.15, 0.0, 1.05);
+    props::addTrafficConeHollow(mb, 6.9, sy, 2.85, -0.40, 0.0, 0.90);
+    props::addTrafficConeHollow(mb, 7.95, sy + 0.135, 2.85, 0.65, 1.48, 1.05);
+    addFireHydrant(mb, -7.6, sy, 2.95, 0.0);
+    // Stage secondary companion street furniture neatly BETWEEN the 3 shelters (zero sightline blocking!)
+    addParkingPayStation(mb, -9.2, sy, -3.0, 0.0);
+    addParkBench(mb, -3.15, sy, -3.1, 0.0);
+    addTrashBin(mb, 3.05, sy, -3.1, 0.0);
+    addStreetBikeRack(mb, 10.6, sy, -0.5, -kPi * 0.5, 3);
+
+    out.root.children.push_back(std::move(kit));
+    out.width = 24.4; out.depth = 13.6; out.totalHeight = 6.2;
     return out;
 }
 

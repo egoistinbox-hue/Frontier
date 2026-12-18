@@ -385,6 +385,22 @@ export const BUILDING_CATALOGUE: BuildingEntry[] = [
     ],
     tags: ['6-Way Starburst Hub', '5 Auto Junctions', 'Acute 34°–68° Crossings', 'Curved Fillet Returns', 'Angled & Parallel Parking', 'Spline Viz Overlay'],
   },
+  {
+    id: 'road_props_kit',
+    label: 'Street Props Showcase Kit',
+    shortLabel: '4. Props Kit',
+    category: 'roads',
+    subtitle: 'C++20 24×14 m architectural street-furniture kit · 3 bus shelters (Wellington, Fort Washington, Lesnaya), flat-plate & hooded LED signals, oak wayfinding trio, fingerposts, bus-stop flag, rounded signs, hollow cones & Halo lamps',
+    plinthRadius: 22, shadowFrustum: 22, defaultMoodId: 'city-daylight',
+    isRoadBlock: true,
+    cameras: [
+      { id: 'hero', label: 'Hero 3/4', position: [12.5, 6.2, 16.5], target: [0.0, 1.8, -0.2], fov: 44 },
+      { id: 'shelters', label: 'Bus Shelters (3)', position: [0.4, 2.2, 1.35], target: [0.0, 1.35, -3.0], fov: 56 },
+      { id: 'signals', label: 'Signals & LEDs', position: [-4.8, 2.9, 6.6], target: [-6.9, 2.35, 1.8], fov: 46 },
+      { id: 'wayfinding', label: 'Wayfinding & Signs', position: [3.2, 2.2, 7.6], target: [3.0, 1.7, 1.8], fov: 46 },
+    ],
+    tags: ['3 Bus Shelters', 'Flat-Plate & Hooded Signals', 'Novelty Heart/Smiley/Clover', 'Wayfinding Totem & Pole', 'Halo Ring-LED Lamp', 'Hollow 2-Band Cones'],
+  },
 ];
 
 export const BUILDING_KEYS = BUILDING_CATALOGUE.map((e) => e.id);

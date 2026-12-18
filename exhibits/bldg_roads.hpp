@@ -31,6 +31,7 @@
 
 #include "comms_mesh.hpp"
 #include "bldg_materials.hpp"
+#include "bldg_street_props.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -475,57 +476,17 @@ inline LotElevation sampleLotElevation(const HeightFn& hfn, double cx, double cz
 // Strictly Upright City Street Props (seated at y = terrain/sidewalk top)
 // ---------------------------------------------------------------------------
 inline void addStreetLampCurved(MeshBuilder& mb, double x, double y, double z, double yaw, double h = 6.4, double armL = 1.85) {
-    mb.pushTRS({x, y, z}, {0, yaw, 0});
-    // Cast-iron fluted base plinth extending slightly below y so hill slopes never show a gap
-    mb.addCylinder("bldg_cast_iron", 0.24, 0.20, 0.42, 8, 0, -0.02, 0);
-    mb.addCylinder("bldg_cast_iron", 0.16, 0.12, 0.72, 8, 0, 0.52, 0);
-    mb.addCylinder("bldg_frame_dark", 0.095, 0.062, h - 0.85, 8, 0, 0.88 + (h - 0.85) * 0.5, 0);
-    // Graceful 3-segment swept gooseneck cantilever arm reaching toward +Z (over roadway)
-    const Vec3 p0{0, h - 0.15, 0.0};
-    const Vec3 p1{0, h + 0.34, armL * 0.36};
-    const Vec3 p2{0, h + 0.48, armL * 0.76};
-    const Vec3 p3{0, h + 0.42, armL};
-    mb.addBar4("bldg_frame_dark", p0, p1, 0.044, true);
-    mb.addBar4("bldg_frame_dark", p1, p2, 0.038, true);
-    mb.addBar4("bldg_frame_dark", p2, p3, 0.034, true);
-    // Sculpted modern LED cobra-head luminaire + glowing warm underside lens
-    mb.addBoxI("bldg_frame_dark", 0.34, 0.12, 0.66, 0, h + 0.42, armL + 0.18);
-    mb.addBoxI("bldg_light_warm", 0.26, 0.04, 0.48, 0, h + 0.35, armL + 0.18);
-    mb.pop();
+    props::addStreetLampSleekArm(mb, x, y, z, yaw, h, armL);
 }
 
-inline void addTrafficSignalMast(MeshBuilder& mb, double x, double y, double z, double yaw, double armL = 4.2, int activeAspect = 2) {
-    mb.pushTRS({x, y, z}, {0, yaw, 0});
-    const double poleH = 5.45;
-    mb.addCylinder("bldg_cast_iron", 0.26, 0.22, 0.48, 8, 0, 0.02, 0);
-    mb.addCylinder("bldg_frame_dark", 0.125, 0.088, poleH, 8, 0, 0.26 + poleH * 0.5, 0);
-    // Tapered horizontal cantilever mast arm reaching over +Z lane
-    mb.addBar4("bldg_frame_dark", {0, poleH - 0.22, 0}, {0, poleH + 0.14, armL}, 0.072, true);
-    // Helper for a 3-aspect vertical traffic signal head (red / amber / green + visors) facing -X (oncoming)
-    auto addHead = [&](double hx, double hy, double hz, double headYaw) {
-        mb.pushTRS({hx, hy, hz}, {0, headYaw, 0});
-        mb.addBoxI("bldg_cast_iron", 0.32, 0.92, 0.28, 0, 0, 0);
-        mb.addBoxI("bldg_road_yellow", 0.36, 0.96, 0.04, 0, 0, 0.13); // crisp high-vis backplate border
-        const char* mats[3] = {
-            activeAspect == 0 ? "bldg_signal_red" : "bldg_interior_dark",
-            activeAspect == 1 ? "bldg_signal_amber" : "bldg_interior_dark",
-            activeAspect == 2 ? "bldg_signal_green" : "bldg_interior_dark",
-        };
-        for (int k = 0; k < 3; ++k) {
-            const double ly = 0.27 - k * 0.27;
-            mb.addBoxI(mats[k], 0.18, 0.18, 0.06, 0, ly, -0.14);
-            mb.addBoxI("bldg_frame_dark", 0.22, 0.04, 0.16, 0, ly + 0.10, -0.19); // sun visor hood
-        }
-        mb.pop();
-    };
-    addHead(0.0, poleH - 0.42, armL * 0.54, kPi * 0.5);
-    addHead(0.0, poleH - 0.34, armL * 0.92, kPi * 0.5);
-    addHead(0.24, 3.05, 0.0, kPi * 0.5); // lower near-side head
-    // Pedestrian crosswalk signal box + yellow push-button module
-    mb.addBoxI("bldg_frame_dark", 0.26, 0.30, 0.20, 0, 2.55, 0.18);
-    mb.addBoxI("bldg_light_cool", 0.16, 0.16, 0.03, 0, 2.55, 0.29);
-    mb.addBoxI("bldg_road_yellow", 0.10, 0.18, 0.06, 0, 1.15, 0.14);
-    mb.pop();
+inline void addTrafficSignalMast(MeshBuilder& mb, double x, double y, double z, double yaw, double armL = 4.2, int activeAspect = 2, int style = 0) {
+    if (style % 3 == 0) {
+        props::addTrafficSignalFlatMast(mb, x, y, z, yaw, armL, 3, activeAspect, true);
+    } else if (style % 3 == 1) {
+        props::addTrafficSignalFlatMast(mb, x, y, z, yaw, armL, 4, activeAspect, true);
+    } else {
+        props::addTrafficSignalHoodedPost(mb, x, y, z, yaw, false, false, activeAspect, false, armL);
+    }
 }
 
 inline void addFireHydrant(MeshBuilder& mb, double x, double y, double z, double yaw = 0.0) {
@@ -605,51 +566,14 @@ inline void addParkingPayStation(MeshBuilder& mb, double x, double y, double z, 
 }
 
 inline void addStreetSignPost(MeshBuilder& mb, double x, double y, double z, double yaw, int kind) {
-    // kind: 0 = STOP sign + dual green street-name blades, 1 = speed limit white sign, 2 = blue parking "P" sign
-    mb.pushTRS({x, y, z}, {0, yaw, 0});
-    mb.addCylinder("bldg_cast_iron", 0.10, 0.08, 0.22, 6, 0, -0.04, 0);
-    mb.addCylinder("bldg_scaffold_galv", 0.035, 0.035, 2.95, 6, 0, 1.48, 0);
-    if (kind == 0) {
-        mb.pushTRS({0, 2.28, 0.05}, {kPi * 0.5, 0, 0});
-        mb.addCylinder("bldg_hydrant_red", 0.34, 0.34, 0.03, 8, 0, 0, 0);
-        mb.pop();
-        mb.addBoxI("bldg_precast_white", 0.42, 0.08, 0.04, 0, 2.28, 0.07);
-        // Crossed green street-name blades on top
-        mb.addBoxI("bldg_sign_green", 0.78, 0.17, 0.03, 0, 2.86, 0);
-        mb.addBoxI("bldg_sign_green", 0.03, 0.17, 0.78, 0, 3.04, 0);
-    } else if (kind == 1) {
-        mb.addBoxI("bldg_precast_white", 0.48, 0.62, 0.03, 0, 2.38, 0.05);
-        mb.addBoxI("bldg_frame_dark", 0.40, 0.05, 0.04, 0, 2.58, 0.06);
-        mb.addBoxI("bldg_frame_dark", 0.24, 0.22, 0.04, 0, 2.28, 0.06);
-    } else {
-        mb.addBoxI("bldg_parking_blue", 0.46, 0.56, 0.03, 0, 2.36, 0.05);
-        mb.addBoxI("bldg_precast_white", 0.22, 0.30, 0.04, 0, 2.38, 0.06);
-    }
-    mb.pop();
+    props::addModernRoadSign(mb, x, y, z, yaw, kind);
 }
 
-inline void addBusShelter(MeshBuilder& mb, double x, double y, double z, double yaw) {
-    mb.pushTRS({x, y, z}, {0, yaw, 0});
-    const double w = 3.2, d = 1.25, h = 2.48;
-    // Sub-plinth extending down for sloped sidewalks
-    mb.addBoxI("bldg_curb_light", w + 0.36, 0.36, d + 0.36, 0, -0.14, 0);
-    for (double sx : {-w * 0.5, 0.0, w * 0.5}) {
-        mb.addBoxI("bldg_frame_dark", 0.09, h, 0.09, sx, h * 0.5, -d * 0.5);
-    }
-    mb.addBoxI("bldg_frame_dark", 0.09, h, 0.09, -w * 0.5, h * 0.5, d * 0.5);
-    // Slim cantilevered dark-steel roof w/ glass skylight & glowing strip
-    mb.addBoxI("bldg_frame_dark", w + 0.45, 0.14, d + 0.55, 0, h, 0.08);
-    mb.addBoxI("bldg_glass_balustrade", w + 0.20, 0.04, d + 0.25, 0, h + 0.08, 0.08);
-    mb.addBoxI("bldg_light_warm", w * 0.65, 0.03, 0.14, 0, h - 0.08, 0.05);
-    // Rear glass panels & backlit city ad/map lightbox on left side
-    mb.addBoxI("bldg_glass_balustrade", w * 0.96, h - 0.32, 0.04, 0, h * 0.5 + 0.08, -d * 0.5);
-    mb.addBoxI("bldg_frame_dark", 0.20, h - 0.24, d * 0.92, -w * 0.5, h * 0.5 + 0.06, 0);
-    mb.addBoxI("bldg_light_cool", 0.22, h * 0.62, d * 0.66, -w * 0.5, h * 0.52, 0);
-    // Warm timber interior bench
-    mb.addBoxI("bldg_timber_warm", 1.85, 0.06, 0.42, 0.35, 0.46, -0.22);
-    mb.addBoxI("bldg_cast_iron", 0.08, 0.44, 0.38, -0.35, 0.22, -0.22);
-    mb.addBoxI("bldg_cast_iron", 0.08, 0.44, 0.38,  1.05, 0.22, -0.22);
-    mb.pop();
+inline void addBusShelter(MeshBuilder& mb, double x, double y, double z, double yaw, int style = 0) {
+    const int s = ((style % 3) + 3) % 3;
+    if (s == 0)      props::addBusShelterWellington(mb, x, y, z, yaw, 0.92);
+    else if (s == 1) props::addBusShelterFortWashington(mb, x, y, z, yaw, 0.92);
+    else             props::addBusShelterLesnaya(mb, x, y, z, yaw, 0.88);
 }
 
 inline void addStreetTreePit(MeshBuilder& mb, double x, double y, double z, double scale, uint64_t seed) {
@@ -678,10 +602,8 @@ inline void addStreetTreePit(MeshBuilder& mb, double x, double y, double z, doub
     mb.pop();
 }
 
-inline void addTrafficCone(MeshBuilder& mb, double x, double y, double z) {
-    mb.addBoxI("bldg_frame_dark", 0.34, 0.05, 0.34, x, y + 0.025, z);
-    mb.addCylinder("bldg_shore_orange", 0.13, 0.035, 0.58, 7, x, y + 0.33, z);
-    mb.addCylinder("bldg_precast_white", 0.088, 0.072, 0.10, 7, x, y + 0.38, z);
+inline void addTrafficCone(MeshBuilder& mb, double x, double y, double z, double yaw = 0.0) {
+    props::addTrafficConeHollow(mb, x, y, z, yaw, 0.0, 1.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -1033,6 +955,7 @@ struct RoadNetworkSpec {
     bool emitTerrain = true;
     bool emitTrafficSignals = true;
     bool emitBusShelter = true;
+    int busShelterStyle = 0; // 0 = Wellington, 1 = Fort Washington, 2 = Lesnaya
     bool emitTrees = true;
     bool emitSplineViz = true;
     uint64_t seed = 1701;
@@ -2242,9 +2165,13 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
                     const double cy = hfn(cornerPt.x, cornerPt.z) + kWalkY;
                     const double yawToRoad = std::atan2(-fOut.x, -fOut.z);
                     if (spec.emitTrafficSignals && m <= 4 && (w.armIdxA % 2 == 0)) {
-                        addTrafficSignalMast(mb, cornerPt.x, cy, cornerPt.z, yawToRoad, std::min(4.0, a.halfW + 0.65), (signalCounter++ % 2 == 0) ? 2 : 0);
+                        const int sc = signalCounter++;
+                        addTrafficSignalMast(mb, cornerPt.x, cy, cornerPt.z, yawToRoad, std::min(4.0, a.halfW + 0.65), (sc % 2 == 0) ? 2 : 0, sc);
                     } else if (w.armIdxA % 2 == 1) {
-                        addStreetSignPost(mb, cornerPt.x, cy, cornerPt.z, yawToRoad, 0);
+                        const int sk = (static_cast<int>(w.hubIdx) + static_cast<int>(w.armIdxA)) % 3;
+                        if (sk == 0)      addStreetSignPost(mb, cornerPt.x, cy, cornerPt.z, yawToRoad, 0);
+                        else if (sk == 1) props::addFingerpostGreen(mb, cornerPt.x, cy, cornerPt.z, yawToRoad);
+                        else              props::addWayfindingFingerpostYellow(mb, cornerPt.x, cy, cornerPt.z, yawToRoad);
                     }
                     placedProps.push_back(cornerPt);
                 }
@@ -2256,6 +2183,9 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
     struct PotholeCand { Vec2 p; double yaw; };
     std::vector<PotholeCand> potCands;
     bool placedBusShelter = false;
+    bool placedTotem = false;
+    bool placedArrival = false;
+    int lampCount = 0;
 
     for (size_t si = 0; si < segs.size(); ++si) {
         const auto& seg = segs[si];
@@ -2592,22 +2522,42 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
                     const double yawRoad = std::atan2(-outN.x, -outN.z);
                     const int slot = (propIdx + static_cast<int>(si) * 3 + (side > 0 ? 2 : 0)) % 6;
                     if (slot == 0) {
-                        addStreetLampCurved(mb, pp.x, py, pp.z, yawRoad, 6.1, 1.75);
-                    } else if (slot == 1 && !inPark && spec.emitBusShelter && !placedBusShelter && sw >= 2.1 && segLen >= 13.0) {
-                        const Vec2 bp = a.p + outN * (hw + pShift + kCurbW + sw * 0.56);
-                        addBusShelter(mb, bp.x, hfn(bp.x, bp.z) + kWalkY, bp.z, yawRoad);
+                        if ((lampCount++ % 2) == 0) {
+                            props::addStreetLampHalo(mb, pp.x, py, pp.z, yawRoad, 4.75);
+                        } else {
+                            addStreetLampCurved(mb, pp.x, py, pp.z, yawRoad, 6.1, 1.75);
+                        }
+                    } else if ((slot == 1 || !placedBusShelter) && !inPark && spec.emitBusShelter && !placedBusShelter && sw >= 2.0 && segLen >= 9.5) {
+                        const Vec2 bp = a.p + outN * (hw + pShift + kCurbW + sw * 0.54);
+                        addBusShelter(mb, bp.x, hfn(bp.x, bp.z) + kWalkY, bp.z, yawRoad, spec.busShelterStyle);
+                        // Pair a crisp pole-mounted Manchester bus-stop flag ~2.65 m upstream of the shelter!
+                        const Vec2 fp = pp + a.t * 2.65;
+                        if (!isInsideAnyRoad(fp, static_cast<int>(si), 0.30) && !nearAnyRamp(fp, 1.1)
+                            && std::abs(fp.x) < spec.halfExtent - 2.0 && std::abs(fp.z) < spec.halfExtent - 2.0) {
+                            props::addBusStopFlagManchester(mb, fp.x, hfn(fp.x, fp.z) + kWalkY, fp.z, yawRoad);
+                            placedProps.push_back(fp);
+                        }
                         placedBusShelter = true;
+                    } else if (slot == 1 && !placedTotem && sw >= 1.9) {
+                        props::addWayfindingTotem(mb, pp.x + outN.x * 0.25, py, pp.z + outN.z * 0.25, yawRoad);
+                        placedTotem = true;
                     } else if (slot == 2) {
                         addParkBench(mb, pp.x + outN.x * 0.42, py, pp.z + outN.z * 0.42, yawRoad);
                     } else if (slot == 3) {
-                        addFireHydrant(mb, pp.x, py, pp.z, yawRoad);
+                        if (!placedArrival) {
+                            props::addTransitArrivalPole(mb, pp.x, py, pp.z, yawRoad);
+                            placedArrival = true;
+                        } else {
+                            addFireHydrant(mb, pp.x, py, pp.z, yawRoad);
+                        }
                     } else if (slot == 4 && spec.emitTrees && sw >= 2.1) {
                         addStreetTreePit(mb, pp.x + outN.x * 0.35, py, pp.z + outN.z * 0.35, 0.88 + ((propIdx + si) % 3) * 0.08, spec.seed + propIdx * 19 + si * 7);
                     } else {
-                        const int sub = (propIdx + static_cast<int>(si) + (side > 0 ? 1 : 0)) % 3;
-                        if (sub == 0) addStreetBikeRack(mb, pp.x + outN.x * 0.42, py, pp.z + outN.z * 0.42, yawRoad, 3);
+                        const int sub = (propIdx + static_cast<int>(si) + (side > 0 ? 1 : 0)) % 4;
+                        if (sub == 0)      addStreetBikeRack(mb, pp.x + outN.x * 0.42, py, pp.z + outN.z * 0.42, yawRoad, 3);
                         else if (sub == 1) addTrashBin(mb, pp.x, py, pp.z, yawRoad);
-                        else addUtilityCabinet(mb, pp.x + outN.x * 0.52, py, pp.z + outN.z * 0.52, yawRoad);
+                        else if (sub == 2) addUtilityCabinet(mb, pp.x + outN.x * 0.52, py, pp.z + outN.z * 0.52, yawRoad);
+                        else               addStreetSignPost(mb, pp.x, py, pp.z, yawRoad, 1);
                     }
                     placedProps.push_back(pp);
                 }

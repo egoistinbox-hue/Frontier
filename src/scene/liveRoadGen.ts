@@ -756,9 +756,20 @@ export function buildLiveRoadLab(
       const cp = add2(fl.edge[mi], mul2(out, 0.95));
       if (!insideRoadExact(cp, -1, 0.25) && Math.abs(cp.x) < halfE - 2 && Math.abs(cp.z) < halfE - 2) {
         const cy = hfn(cp.x, cp.z) + 0.14, yaw = Math.atan2(-out.x, -out.z);
-        bm.box('bldg_frame_dark', cp.x, cy + 2.6, cp.z, 0.18, 5.2, 0.18, yaw);
-        bm.box('bldg_frame_dark', cp.x - out.x * 1.4, cy + 5.1, cp.z - out.z * 1.4, 0.12, 0.12, 3.0, yaw);
-        bm.box(fl.k === 0 ? 'bldg_signal_green' : 'bldg_signal_red', cp.x - out.x * 2.1, cy + 4.65, cp.z - out.z * 2.1, 0.22, 0.22, 0.24, yaw);
+        // Sleek v19 flat-plate wrap-around mast-arm traffic signal w/ frosted lenses & silver pinstripes
+        bm.box('bldg_matte_black', cp.x, cy + 0.06, cp.z, 0.36, 0.38, 0.36, yaw);
+        bm.box('bldg_matte_black', cp.x, cy + 2.75, cp.z, 0.16, 5.5, 0.16, yaw);
+        bm.box('bldg_matte_black', cp.x - out.x * 1.55, cy + 5.38, cp.z - out.z * 1.55, 0.10, 0.10, 3.2, yaw);
+        const hx = cp.x - out.x * 2.25, hz = cp.z - out.z * 2.25;
+        bm.box('bldg_matte_black', hx, cy + 4.92, hz, 0.18, 0.96, 0.28, yaw);
+        bm.box('bldg_halo_silver', hx, cy + 5.08, hz, 0.20, 0.016, 0.29, yaw);
+        bm.box('bldg_halo_silver', hx, cy + 4.76, hz, 0.20, 0.016, 0.29, yaw);
+        bm.box(fl.k === 0 ? 'bldg_lens_frosted' : 'bldg_signal_red', hx, cy + 5.22, hz, 0.21, 0.18, 0.18, yaw);
+        bm.box('bldg_lens_frosted', hx, cy + 4.92, hz, 0.21, 0.18, 0.18, yaw);
+        bm.box(fl.k === 0 ? 'bldg_signal_green' : 'bldg_lens_frosted', hx, cy + 4.62, hz, 0.21, 0.18, 0.18, yaw);
+        // Near-side wrap-around head
+        bm.box('bldg_matte_black', cp.x, cy + 3.05, cp.z, 0.22, 0.88, 0.28, yaw);
+        bm.box(fl.k === 0 ? 'bldg_signal_green' : 'bldg_signal_red', cp.x, cy + (fl.k === 0 ? 2.78 : 3.32), cp.z, 0.25, 0.17, 0.17, yaw);
       }
     }
   }
@@ -849,20 +860,29 @@ export function buildLiveRoadLab(
           const pp = add2(a.p, mul2(out, hw + pOff + 0.65));
           if (insideRoad(pp, si, 0.25) || Math.abs(pp.x) > halfE - 2 || Math.abs(pp.z) > halfE - 2) continue;
           const py = hfn(pp.x, pp.z) + 0.14, yaw = Math.atan2(-out.x, -out.z);
-          if ((pi + si) % 3 === 0) {
-            // Curved LED streetlamp
-            bm.box('bldg_frame_dark', pp.x, py + 2.9, pp.z, 0.15, 5.9, 0.15, yaw);
-            bm.box('bldg_frame_dark', pp.x - out.x * 0.85, py + 5.85, pp.z - out.z * 0.85, 0.26, 0.12, 1.8, yaw);
-            bm.box('bldg_light_warm', pp.x - out.x * 1.45, py + 5.76, pp.z - out.z * 1.45, 0.22, 0.05, 0.42, yaw);
-          } else if ((pi + si) % 3 === 1) {
+          const slot = (pi + si) % 4;
+          if (slot === 0) {
+            // Sculptural v19 champagne-silver "Halo" ring-LED streetlamp
+            bm.box('bldg_matte_black', pp.x, py - 0.04, pp.z, 0.24, 0.24, 0.24, yaw);
+            bm.box('bldg_halo_silver', pp.x, py + 2.15, pp.z, 0.14, 4.3, 0.14, yaw);
+            bm.box('bldg_halo_silver', pp.x, py + 4.42, pp.z, 0.44, 0.22, 0.44, yaw);
+            bm.box('bldg_halo_ring',   pp.x, py + 4.58, pp.z, 0.88, 0.045, 0.88, yaw);
+            bm.box('bldg_matte_black', pp.x, py + 4.62, pp.z, 0.90, 0.036, 0.90, yaw);
+          } else if (slot === 1) {
             // Red fire hydrant (drains are boolean-cut & recessed via drRecs!)
             bm.box('bldg_hydrant_red', pp.x, py + 0.34, pp.z, 0.26, 0.68, 0.26, yaw);
             bm.box('bldg_brass_warm', pp.x, py + 0.72, pp.z, 0.12, 0.08, 0.12, yaw);
+          } else if (slot === 2 && pi === 2 && si === 0) {
+            // Municipal v19 pale-oak-base wayfinding totem w/ yellow 'i' crown
+            const tx = pp.x + out.x * 0.28, tz = pp.z + out.z * 0.28;
+            bm.box('bldg_oak_pale', tx, py + 0.44, tz, 0.62, 0.88, 0.14, yaw);
+            bm.box('bldg_matte_black', tx, py + 1.62, tz, 0.62, 1.48, 0.14, yaw);
+            bm.box('bldg_wayfind_yellow', tx, py + 2.50, tz, 0.64, 0.28, 0.15, yaw);
           } else {
-            // Timber park bench
+            // Timber park bench w/ matte-black frame
             bm.box('bldg_timber_warm', pp.x + out.x * 0.42, py + 0.42, pp.z + out.z * 0.42, 1.45, 0.08, 0.42, yaw);
             bm.box('bldg_timber_warm', pp.x + out.x * 0.60, py + 0.72, pp.z + out.z * 0.60, 1.45, 0.34, 0.07, yaw);
-            bm.box('bldg_cast_iron', pp.x + out.x * 0.42, py + 0.16, pp.z + out.z * 0.42, 1.25, 0.38, 0.36, yaw);
+            bm.box('bldg_matte_black', pp.x + out.x * 0.42, py + 0.16, pp.z + out.z * 0.42, 1.25, 0.38, 0.36, yaw);
           }
         }
       }

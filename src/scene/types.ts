@@ -131,6 +131,7 @@ export type BuildingClass =
   | 'road_junction_block'
   | 'road_hillside_block'
   | 'road_stress_junctions'
+  | 'road_props_kit'
   | 'bldg_live_generator'
   | 'road_live_lab';
 

@@ -775,10 +775,20 @@ void main() {
     float u = dot(p, wDir);
     float v = dot(p, cDir);
 
-    // Crescent-shaped central oasis basin + weathered sandstone rocky rim on the NW flank
-    vec2 oasisP = p - vec2(-0.04, -0.03);
-    float crescentBend = oasisP.y + 0.22 * sq(oasisP.x * 1.8);
-    float dOasis = length(vec2(oasisP.x * 1.15, crescentBend * 1.55)) + 0.045 * (fbm2D(p * 4.2 + seedVec, 3, 0.5) - 0.5);
+    // Multi-lobe crescent oasis basin (main crescent lagoon + emergent central sandbar islet + linked satellite pool)
+    vec2 oasisP = p - vec2(-0.04, -0.02);
+    float crescentBend = oasisP.y + 0.34 * sq(oasisP.x * 1.9);
+    float dWarp = 0.048 * (fbm2D(p * 4.4 + seedVec, 3, 0.5) - 0.5);
+    float dMain = length(vec2(oasisP.x * 1.02, crescentBend * 1.52)) - 0.27;
+    vec2 satP = p - vec2(0.24, -0.22);
+    float dSat = length(vec2(satP.x * 1.45, satP.y * 1.85)) - 0.16;
+    // Narrow curved connecting channel between main crescent and satellite pool
+    vec2 chP = p - vec2(0.12, -0.14);
+    float dLink = length(vec2((chP.x + chP.y * 0.85) * 1.9, (chP.x * 0.6 - chP.y * 0.8) * 5.2)) - 0.11;
+    // Emergent sandy palm islet rising cleanly inside the main crescent lagoon
+    vec2 islP = p - vec2(-0.05, 0.01);
+    float dIslet = length(vec2(islP.x * 2.4, islP.y * 3.8)) - 0.19;
+    float dOasis = max(min(min(dMain, dSat), dLink), -dIslet) + 0.27 + dWarp;
 
     float basinDip = 1.0 - smoothstep(0.06, 0.34, dOasis);
     float nwRockyRim = smoothstep(0.28, 0.58, dOasis) * smoothstep(0.05, 0.55, -p.x * 0.6 + p.y * 0.8)
@@ -2087,8 +2097,15 @@ void main() {
 
   // Opt-in spline-guided spring/waterfall/lake water source (guide.g > 0)
   if (guide.g > 0.02 && uPipeErode.x > 0.01) {
-    float srcHead = 1.0 - smoothstep(5.5, 13.5, water);
-    water += guide.g * max(0.45, abs(uHydrology.y)) * 0.36 * dt * srcHead;
+    if (uHydrology.y < -0.01) {
+      // Gentle artesian oasis groundwater table recharge (never overflows emergent sandbar islands!)
+      float maxOasisD = 2.65 * clamp(guide.g * 1.45, 0.35, 1.0);
+      float oasisHead = 1.0 - smoothstep(maxOasisD * 0.58, maxOasisD, water);
+      water += guide.g * max(0.35, -uHydrology.y) * 0.22 * dt * oasisHead;
+    } else {
+      float srcHead = 1.0 - smoothstep(5.5, 13.5, water);
+      water += guide.g * max(0.45, abs(uHydrology.y)) * 0.36 * dt * srcHead;
+    }
   }
 
   // Perennial upstream headwater spring recharge -- only into low, gentle valley
@@ -2106,10 +2123,14 @@ void main() {
     ) / (2.0 * cellSize);
     float gentleFloor = 1.0 - smoothstep(0.10, 0.30, length(sGrad2));
     water += upstreamBand * channelLow * gentleFloor * uHydrology.y * 0.16 * dt;
-  } else if (uHydrology.y < -0.01) {
-    // Artesian desert oasis groundwater spring: maintains crystal oasis lake at water-table 9.8m!
-    vec2 oasisD = (vUv * 2.0 - 1.0) - vec2(-0.04, -0.03);
-    float dO = length(vec2(oasisD.x * 1.15, (oasisD.y + 0.22 * sq(oasisD.x * 1.8)) * 1.55));
+  } else if (uHydrology.y < -0.01 && guide.r < 0.01 && guide.g < 0.01) {
+    // Artesian desert oasis groundwater spring for legacy kind==18 (maintains water table at 9.8m!)
+    vec2 op = (vUv * 2.0 - 1.0);
+    vec2 oasisD = op - vec2(-0.04, -0.02);
+    float dMainO = length(vec2(oasisD.x * 1.02, (oasisD.y + 0.34 * sq(oasisD.x * 1.9)) * 1.52)) - 0.27;
+    vec2 satD = op - vec2(0.24, -0.22);
+    float dSatO = length(vec2(satD.x * 1.45, satD.y * 1.85)) - 0.16;
+    float dO = min(dMainO, dSatO) + 0.27;
     float hSurfNow = bedrock + coarse + fine + water;
     if (dO < 0.28 && hSurfNow < 9.85) {
       water += min(9.85 - hSurfNow, (-uHydrology.y) * 0.18 * dt);
@@ -4202,9 +4223,44 @@ void main() {
     vec2 horizN = bedNormal.xz;
     float slopeTan = length(horizN) / max(bedNormal.y, 0.08);
     float leeSlipMask = smoothstep(0.32, 0.58, slopeTan) * smoothstep(-0.08, 0.28, dot(safeNorm2(horizN, wDir), wDir));
-    vec3 stossSand = fineAlluvialCol * vec3(1.06, 1.04, 0.98);
-    vec3 slipSand  = fineAlluvialCol * vec3(0.82, 0.72, 0.68);
+    // Palette-aware stoss/slipface contrast (neutralized for white gypsum / dark volcanic palettes so tints never shift!)
+    float maxC = max(fineAlluvialCol.r, max(fineAlluvialCol.g, fineAlluvialCol.b));
+    float minC = min(fineAlluvialCol.r, min(fineAlluvialCol.g, fineAlluvialCol.b));
+    float satF = maxC > 1e-4 ? clamp((maxC - minC) / maxC, 0.0, 1.0) : 0.0;
+    vec3 stossSand = fineAlluvialCol * mix(vec3(1.03), vec3(1.06, 1.04, 0.98), satF);
+    vec3 slipSand  = fineAlluvialCol * mix(vec3(0.76), vec3(0.80, 0.70, 0.66), satF);
     surfaceAlbedo = mix(surfaceAlbedo, mix(stossSand, slipSand, leeSlipMask), sandCover * 0.96);
+
+    // Optional crisp aeolian wind-ripple normal relief (uPalFine.w > 1.5; pure normal perturbation, albedo stays flat!)
+    if (uPalFine.w > 1.5 && uViewMode == 0) {
+      vec2 cDir = vec2(-wDir.y, wDir.x);
+      float along = dot(vWorldPos.xz, wDir);
+      float across = dot(vWorldPos.xz, cDir);
+      // Gentle organic wave forking so ripples curve naturally across sweeping dune flanks (zero synthetic stripes!)
+      float warp = 1.95 * sin(across * 0.048 + along * 0.022 + 0.7)
+                 + 0.85 * sin(across * 0.115 - along * 0.055 + 2.1);
+      float ph1 = (along + warp) * 1.38;
+      float ph2 = (along + warp * 1.18 + 0.45 * sin(across * 0.19)) * 2.95;
+      float camD = length(uCameraPos - vWorldPos);
+      float fade1 = 1.0 - smoothstep(520.0, 1180.0, camD);
+      float fade2 = 1.0 - smoothstep(210.0, 560.0, camD);
+      // Asymmetric sawtooth-like slope derivative (steeper lee face, gentler windward stoss)
+      float d1 = (cos(ph1) + 0.36 * cos(2.0 * ph1 - 0.55)) * fade1;
+      float d2 = (cos(ph2) + 0.28 * cos(2.0 * ph2 - 0.45)) * fade2 * 0.48;
+      float edgeMask = 1.0;
+      if (uEdgePlainCol.w > 0.5) {
+        vec2 dpR = (vUv - vec2(0.5)) * 2.0;
+        edgeMask = 1.0 - smoothstep(uEdgeFalloff.x, uEdgeFalloff.y, length(dpR));
+      }
+      // Strongest on wind-swept dune flanks; smoothly attenuated on steep 34° avalanche slipfaces & damp banks
+      float ripStr = clamp((uPalFine.w - 1.0) * 0.22, 0.0, 0.42)
+                   * sandCover * edgeMask
+                   * (1.0 - leeSlipMask * 0.72)
+                   * smoothstep(0.06, 0.32, max(0.0, bedNormal.y - 0.42));
+      float dw1 = 0.022 * 1.95 * cos(across * 0.048 + along * 0.022 + 0.7);
+      vec2 gradXZ = (wDir * (d1 + d2) * (1.0 + dw1) + cDir * (d1 * 0.06)) * ripStr;
+      bedNormal = safeNorm3(vec3(bedNormal.x - gradXZ.x, bedNormal.y, bedNormal.z - gradXZ.y), bedNormal);
+    }
   }
 
   float wetness = isSideSkirt ? 0.0 : smoothstep(0.002, 0.032, tC.a);
@@ -4222,9 +4278,19 @@ void main() {
     float realShore = smoothstep(0.025, 0.26, nearW)
                     * (1.0 - smoothstep(0.008, 0.055, tC.a))
                     * smoothstep(0.45, 0.85, bedNormal.y);
-    float palmMask = clamp(realShore, 0.0, 1.0) * (1.0 - snowCover);
-    vec3 oasisFoliage = mossCol * vec3(1.10, 1.08, 0.95);
-    surfaceAlbedo = mix(surfaceAlbedo, oasisFoliage, palmMask * 0.92);
+    if (uPalFine.w > 1.5) {
+      // Crisp dark wet-sand shoreline rim for braided oasis mode (real 3D reeds & palms supply vegetation!)
+      float wetTight = smoothstep(0.02, 0.24, nearW1) * (1.0 - smoothstep(0.01, 0.06, tC.a));
+      float wetWide = realShore;
+      float dampMask = clamp(max(wetTight, wetWide * 0.68), 0.0, 1.0) * (1.0 - snowCover);
+      surfaceAlbedo *= mix(1.0, mix(0.64, 0.34, wetTight), dampMask);
+      // Subtle muted olive moss/silt tint right along the damp bank rim
+      surfaceAlbedo = mix(surfaceAlbedo, mossCol * vec3(0.62, 0.58, 0.42), wetTight * 0.24 * (1.0 - snowCover));
+    } else {
+      float palmMask = clamp(realShore, 0.0, 1.0) * (1.0 - snowCover);
+      vec3 oasisFoliage = mossCol * vec3(1.10, 1.08, 0.95);
+      surfaceAlbedo = mix(surfaceAlbedo, oasisFoliage, palmMask * 0.92);
+    }
   }
 
   // Optional flat-shaded road/trail ribbon graded cleanly via TerrainLayerStack spline
@@ -4368,6 +4434,9 @@ void main() {
     ? vec3(0.085, 0.095, 0.100)
     : (uMaterialTheme == 2 ? vec3(0.130, 0.150, 0.185)
     : ((uMaterialTheme == 6 || uMaterialTheme == 9) ? vec3(0.145, 0.095, 0.108) : vec3(0.18, 0.15, 0.13)));
+  if (uPalRockA.w > 0.5 && isDesertTheme && uPalFine.w > 1.5) {
+    groundBounce = mix(vec3(0.045, 0.052, 0.068), fineAlluvialCol * 0.22 + vec3(0.02, 0.018, 0.024), 0.72);
+  }
   vec3 skyTopAmb = (uMaterialTheme == 6 || uMaterialTheme == 9) ? vec3(0.28, 0.33, 0.48) : vec3(0.36, 0.44, 0.56);
   vec3 ambient = mix(groundBounce, skyTopAmb, skyHemi) * (sandCover > 0.02 ? mix(ao, 1.0, sandCover * 0.55) : ao);
   if (uMaterialTheme == 7) {
@@ -4383,7 +4452,10 @@ void main() {
   if (sandCover > 0.02) {
     float graze = pow(max(0.0, 1.0 - clamp(dot(bedNormal, V), 0.0, 1.0)), 3.2);
     float forwardSun = pow(max(0.0, dot(-L, V) * 0.5 + 0.5), 2.0);
-    litColor += vec3(0.32, 0.18, 0.08) * graze * (0.35 + 0.65 * forwardSun) * shadow * sandCover;
+    vec3 sheenCol = uPalRockA.w > 0.5
+      ? (fineAlluvialCol * vec3(0.38, 0.34, 0.28) + vec3(0.03))
+      : vec3(0.32, 0.18, 0.08);
+    litColor += sheenCol * graze * (0.35 + 0.65 * forwardSun) * shadow * sandCover;
   }
 
   // Glossy specular sheen off glacier ice & wet snow surfaces
@@ -4413,7 +4485,9 @@ void main() {
     vec3 clearWaterCol = uMaterialTheme == 4
       ? vec3(0.05, 0.36, 0.40) // Studlagil milky glacial-flour turquoise!
       : (uMaterialTheme == 9
-          ? mix(vec3(0.04, 0.38, 0.34), vec3(0.015, 0.18, 0.24), smoothstep(0.25, 2.8, wDepth)) // Crystal-emerald desert oasis!
+          ? (uPalRockB.w > 1.5
+              ? mix(vec3(0.022, 0.135, 0.142), vec3(0.010, 0.058, 0.082), smoothstep(0.20, 2.5, wDepth)) // Rich slate-teal braided oasis!
+              : mix(vec3(0.04, 0.38, 0.34), vec3(0.015, 0.18, 0.24), smoothstep(0.25, 2.8, wDepth))) // Crystal-emerald desert oasis!
           : mix(vec3(0.038, 0.23, 0.31), vec3(0.016, 0.12, 0.24), smoothstep(0.35, 3.2, wDepth)));
     vec3 waterTint = mix(clearWaterCol, vec3(0.23, 0.20, 0.14), turbidity * 0.52 * (1.0 - smoothstep(0.45, 2.2, wDepth)));
 

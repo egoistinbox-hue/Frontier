@@ -4,26 +4,28 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Desert Canyons Showcase — Terrain Studio v2 (Project Zero)</title>
-  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218o" />
-  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218o" />
+  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218p" />
+  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218p" />
   <script type="importmap">
   {
     "imports": {
-      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218o",
-      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218o",
-      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218o",
-      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218o",
-      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218o",
-      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218o",
-      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218o",
-      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218o",
-      "./Engine/DesertCanyon/RockSurfaceRelief.js": "./Engine/DesertCanyon/RockSurfaceRelief.js?v=20261218o",
-      "./Engine/DesertCanyon/CompositeGridBuilder.js": "./Engine/DesertCanyon/CompositeGridBuilder.js?v=20261218o",
-      "./Engine/DesertCanyon/DesertRock2Presets.js": "./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218o",
-      "./Engine/DesertCanyon/DesertRock2Worker.js": "./Engine/DesertCanyon/DesertRock2Worker.js?v=20261218o",
-      "./Engine/DesertCanyon/UnifiedSdfGorge.js": "./Engine/DesertCanyon/UnifiedSdfGorge.js?v=20261218o",
-      "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261218o",
-      "./Engine/RockCliff/RockFormation2Viewport.js": "./Engine/RockCliff/RockFormation2Viewport.js?v=20261218o"
+      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218p",
+      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218p",
+      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218p",
+      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218p",
+      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218p",
+      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218p",
+      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218p",
+      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218p",
+      "./Engine/DesertCanyon/RockSurfaceRelief.js": "./Engine/DesertCanyon/RockSurfaceRelief.js?v=20261218p",
+      "./Engine/DesertCanyon/CompositeGridBuilder.js": "./Engine/DesertCanyon/CompositeGridBuilder.js?v=20261218p",
+      "./Engine/DesertCanyon/DesertRock2Presets.js": "./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218p",
+      "./Engine/DesertCanyon/DesertRock2Worker.js": "./Engine/DesertCanyon/DesertRock2Worker.js?v=20261218p",
+      "./Engine/DesertCanyon/UnifiedSdfGorge.js": "./Engine/DesertCanyon/UnifiedSdfGorge.js?v=20261218p",
+      "./Engine/DesertCanyon/SandDunesOasisGenerator.js": "./Engine/DesertCanyon/SandDunesOasisGenerator.js?v=20261218p",
+      "./Engine/DesertCanyon/OasisFoliageSystem.js": "./Engine/DesertCanyon/OasisFoliageSystem.js?v=20261218p",
+      "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261218p",
+      "./Engine/RockCliff/RockFormation2Viewport.js": "./Engine/RockCliff/RockFormation2Viewport.js?v=20261218p"
     }
   }
   </script>
@@ -428,6 +430,31 @@
       background: #2b1212; border: 1px solid #ff453a; color: #ffd4d1;
       border-radius: 12px; padding: 12px 14px; font-size: 12px;
     }
+    .dc-swatch-grid {
+      display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 2px;
+    }
+    .dc-swatch {
+      width: 100%; aspect-ratio: 1.25 / 1; border-radius: 6px;
+      border: 1.5px solid rgba(255,255,255,0.22); cursor: pointer; padding: 0;
+      transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+    }
+    .dc-swatch:hover { transform: translateY(-1px) scale(1.06); border-color: rgba(255,255,255,0.75); }
+    .dc-swatch.is-active {
+      border-color: #ffffff;
+      box-shadow: 0 0 0 2px rgba(245, 178, 78, 0.85), 0 2px 8px rgba(0,0,0,0.45);
+      transform: scale(1.05);
+    }
+    .dc-color-row {
+      display: flex; align-items: center; gap: 6px; margin-top: 4px;
+    }
+    .dc-color-input {
+      width: 34px; height: 26px; border: 1px solid rgba(255,255,255,0.25);
+      border-radius: 6px; background: transparent; padding: 1px; cursor: pointer;
+    }
+    .dc-color-hex {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+      color: rgba(245,245,247,0.82); min-width: 58px;
+    }
   </style>
 </head>
 <body class="dc-viewer">
@@ -444,6 +471,7 @@
     <div style="display:flex;gap:4px;align-items:center;" role="group" aria-label="Quick map switch">
       <button class="pz-btn is-active" type="button" data-quick-map="s-bend-cathedral-canyon" title="Open standalone #11 S-Bend Cathedral Canyon (1×1)">#11 Canyon</button>
       <button class="pz-btn" type="button" data-quick-map="overhanging-water-gorge" title="Open standalone #12 Overhanging Gorge — 1 unified stacked-rock 3D SDF (1×1)">#12 Gorge (1 SDF)</button>
+      <button class="pz-btn" type="button" data-quick-map="sand-dunes-oasis" title="Open standalone #13 Sand Dunes &amp; Multi-Type Oasis with global desert sand palettes (1×1)">#13 Dunes &amp; Oasis</button>
     </div>
     <div style="display:flex;gap:4px;align-items:center;" role="group" aria-label="Camera mode">
       <button class="pz-btn is-active" type="button" data-cam-mode="orbit" title="Orbit camera: Left-drag rotate, Right/Shift pan, Scroll zoom (WASD disabled) [C]">Orbit</button>
@@ -463,7 +491,7 @@
         <summary>
           <span>Scene &amp; Resolution</span>
           <span class="dc-sum-right">
-            <span id="dc-map-count-badge" class="section-badge">12 Maps</span>
+            <span id="dc-map-count-badge" class="section-badge">13 Maps</span>
             <span class="dc-chev"></span>
           </span>
         </summary>
@@ -525,8 +553,72 @@
         </div>
       </details>
 
+      <!-- 1a. Sand Dunes & Oasis (Global Sand Palette + Multi-Type Oasis Morphology) -->
+      <details id="dc-oasis-panel" class="property-group">
+        <summary>
+          <span>Sand Dunes &amp; Oasis</span>
+          <span class="dc-sum-right">
+            <span id="dc-sand-pal-badge" class="section-badge">Sahara Gold</span>
+            <span class="dc-chev"></span>
+          </span>
+        </summary>
+        <div class="group-content">
+          <div class="property-row">
+            <div class="dc-label-row">
+              <span class="property-label">Desert Sand Palette</span>
+              <span id="dc-sand-pal-region" class="dc-label-meta">Libya / Algeria Erg</span>
+            </div>
+            <div id="dc-sand-swatches" class="dc-swatch-grid" role="group" aria-label="Desert sand color presets"></div>
+            <div class="dc-color-row">
+              <input id="dc-sand-custom" class="dc-color-input" type="color" value="#e4b062" title="Pick any custom desert sand color" aria-label="Custom desert sand color" />
+              <span id="dc-sand-custom-hex" class="dc-color-hex">#E4B062</span>
+              <span style="flex:1"></span>
+              <button id="dc-sand-reset" class="pz-btn" type="button" title="Reset sand palette to active map default">Reset</button>
+            </div>
+            <div class="dc-hint">Updates sand dunes, horizon plain, sandstone boulders &amp; grazing sheen live.</div>
+          </div>
+
+          <div class="dc-sep"></div>
+          <div class="property-row">
+            <label class="property-label" for="dc-oasis-type">Oasis Type (#13)</label>
+            <select id="dc-oasis-type" class="studio-select"></select>
+            <div id="dc-oasis-desc" class="dc-hint">Multi-channel stream wrapping around emergent sandbar islands with palms &amp; reeds</div>
+          </div>
+
+          <div class="property-row">
+            <label class="property-label" for="dc-dune-style">Dune Form (#13)</label>
+            <select id="dc-dune-style" class="studio-select"></select>
+          </div>
+
+          <div class="property-row">
+            <label class="property-label" for="dc-oasis-scale">Oasis Scale</label>
+            <div class="slider-control">
+              <div class="value-pill">
+                <input id="dc-oasis-scale-num" type="number" step="0.05" value="1.00" />
+                <span class="unit-cell">×</span>
+              </div>
+              <input id="dc-oasis-scale" class="pill-range" type="range" min="0.60" max="1.40" step="0.05" value="1.00" />
+            </div>
+          </div>
+
+          <div class="dc-sep"></div>
+          <div class="toggle-row">
+            <label class="property-label" for="dc-tog-palms">Date Palms (3D)</label>
+            <label class="switch"><input id="dc-tog-palms" type="checkbox" checked /><span></span></label>
+          </div>
+          <div class="toggle-row">
+            <label class="property-label" for="dc-tog-reeds">Shoreline Reeds (3D)</label>
+            <label class="switch"><input id="dc-tog-reeds" type="checkbox" checked /><span></span></label>
+          </div>
+          <div class="toggle-row">
+            <label class="property-label" for="dc-tog-boulders">Sandstone Boulders (3D)</label>
+            <label class="switch"><input id="dc-tog-boulders" type="checkbox" checked /><span></span></label>
+          </div>
+        </div>
+      </details>
+
       <!-- 1b. Non-Uniform Rock Surface Detail (Replaces uniform waffle/crisscross) -->
-      <details class="property-group" open>
+      <details id="dc-relief-panel" class="property-group" open>
         <summary>
           <span>Rock Surface Detail</span>
           <span class="dc-sum-right">
@@ -919,6 +1011,7 @@
             <label class="property-label" for="dc-light-select">Lighting Mood</label>
             <select id="dc-light-select" class="studio-select">
               <option value="golden">Golden Hour</option>
+              <option value="oasis">Dune Rake (Cross-Light)</option>
               <option value="crisp" selected>Crisp Daylight</option>
               <option value="noon">High Noon</option>
               <option value="misty">Misty Canyon</option>
@@ -967,6 +1060,6 @@
 
   <div id="dc-error" hidden></div>
 
-  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218o"></script>
+  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218p"></script>
 </body>
 </html>

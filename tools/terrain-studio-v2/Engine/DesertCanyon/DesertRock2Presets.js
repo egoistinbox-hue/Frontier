@@ -2032,29 +2032,30 @@ export const DESERT_ROCK2_CATALOG = [
             // Also export exact-angle Catmull-Rom arch helpers; `makeWallKnots2` replaces legacy flat-top wall helper.
 
             // Smooth asymmetric height/width envelope with dramatic soaring peaks & saddle dips (NOT a flat uniform cake!)
-            // Drops organically down into open undulating desert at West (x=-16) & East (x=+15) flaring canyon mouths.
+            // Drops organically down into open undulating desert at West (x=-16) & East (x=+15) flaring canyon mouths,
+            // keeping solid grounded mouth floors so full-strength erosion carves naturally without pinching off tips.
             const envMain = (x, side = 0) =>
             {
                 const t = (x + 16.5) / 31.8;
-                if (t <= 0 || t >= 1) return 0.48;
-                const bell = Math.pow(Math.sin(t * Math.PI), 0.78);
+                if (t <= 0 || t >= 1) return 0.72;
+                const bell = Math.pow(Math.sin(t * Math.PI), 0.72);
                 const wave = 0.16 * Math.sin(x * 0.42 + side * 1.35) + 0.08 * Math.cos(x * 0.79 - side * 0.8);
-                return Math.max(0.46, 0.50 + (0.72 + wave) * bell);
+                return Math.max(0.70, 0.70 + (0.58 + wave) * bell);
             };
             const envHigh = (x, side = 0) =>
             {
-                const t = (x + 14.0) / 27.0;
-                if (t <= 0 || t >= 1) return 0.36;
-                const bell = Math.pow(Math.sin(t * Math.PI), 0.86);
-                const wave = 0.24 * Math.sin(x * 0.48 + side * 1.65 + 0.6) + 0.10 * Math.cos(x * 0.87 + side * 0.5);
-                return Math.max(0.36, 0.44 + (0.78 + wave) * bell);
+                const t = (x + 13.8) / 26.6;
+                if (t <= 0 || t >= 1) return 0.62;
+                const bell = Math.pow(Math.sin(t * Math.PI), 0.80);
+                const wave = 0.22 * Math.sin(x * 0.48 + side * 1.65 + 0.6) + 0.09 * Math.cos(x * 0.87 + side * 0.5);
+                return Math.max(0.60, 0.62 + (0.64 + wave) * bell);
             };
             // Flaring West/East canyon mouths + tighter mid-gorge slot + slightly wider plunge pool around x=+4..+11
             const mouthFlare = (x) =>
             {
-                const wFlare = x < -11.5 ? Math.pow((-11.5 - x) / 5.5, 1.45) * 1.35 : 0.0;
-                const eFlare = x >  12.0 ? Math.pow((x - 12.0) / 4.2, 1.45) * 1.45 : 0.0;
-                const poolW  = Math.exp(-Math.pow((x - 6.8) / 4.2, 2)) * 0.55;
+                const wFlare = x < -11.5 ? Math.pow((-11.5 - x) / 5.5, 1.45) * 1.25 : 0.0;
+                const eFlare = x >  12.0 ? Math.pow((x - 12.0) / 4.2, 1.45) * 1.35 : 0.0;
+                const poolW  = Math.exp(-Math.pow((x - 6.8) / 4.2, 2)) * 0.52;
                 return wFlare + eFlare + poolW;
             };
 
@@ -2066,40 +2067,43 @@ export const DESERT_ROCK2_CATALOG = [
                     const lat = latBase + mouthFlare(x) + jit;
                     const sc = scFn(x, side);
                     // Anchor elevated courses proportionally to the envelope scale so tapered canyon mouths
-                    // step smoothly down onto lower courses instead of hovering in mid-air with thin necks.
-                    const yScale = yBase > -0.25 ? (0.40 + 0.60 * Math.min(1.06, sc)) : 1.0;
-                    const yAnchored = yBase > -0.25 ? (-0.55 + (yBase + 0.55) * yScale) : yBase;
-                    const peakLift = (sc - 0.85) * 0.36;
+                    // step smoothly down onto lower courses with broad vertical overlap.
+                    const yScale = yBase > -0.25 ? (0.48 + 0.52 * Math.min(1.06, sc)) : 1.0;
+                    const yAnchored = yBase > -0.25 ? (-0.70 + (yBase + 0.70) * yScale) : yBase;
+                    const peakLift = (sc - 0.88) * 0.32;
                     return {
                         x: x + c.nx * side * lat,
-                        y: yAnchored + c.riverY * 0.22 + peakLift + rng.signed() * 0.06,
+                        y: yAnchored + c.riverY * 0.22 + peakLift + rng.signed() * 0.05,
                         z: c.z + c.nz * side * lat,
                         scale: sc
                     };
                 });
 
-            const xsFull    = [-16.2, -13.0, -9.6, -6.2, -2.8, 0.6, 4.0, 7.4, 10.8, 14.2];
-            const xsCourse2 = [-15.0, -12.0, -8.8, -5.6, -2.4, 0.8, 4.0, 7.2, 10.2, 13.0];
-            const xsMid     = [-13.6, -10.4, -7.0, -3.6, 0.0, 3.6, 7.0, 10.2, 12.6];
-            const xsTop     = [-10.8, -7.4, -3.8, 0.0, 3.8, 7.2, 9.8];
-            const xsBack    = [-14.2, -10.0, -5.8, -1.6, 2.8, 7.0, 11.2, 14.0];
+            const xsFull    = [-15.8, -12.8, -9.5, -6.2, -2.8, 0.6, 4.0, 7.4, 10.6, 13.8];
+            const xsCourse2 = [-14.2, -11.4, -8.4, -5.4, -2.2, 1.0, 4.2, 7.2, 10.0, 12.6];
+            const xsMid     = [-12.6, -9.6, -6.6, -3.4, 0.0, 3.4, 6.6, 9.6, 12.0];
+            const xsTop     = [-10.0, -6.8, -3.4, 0.0, 3.4, 6.6, 9.2];
+            const xsBack    = [-14.0, -10.0, -5.8, -1.6, 2.8, 7.0, 10.8, 13.6];
 
-            // Helper: build a cliff-to-cliff connecting stacked-rock arch or flat natural bridge fused into both walls
-            const makeArchLayer = (name, xCenter, skewX, halfSpan, yBase, yCrown, flatness, width, height, length, count, seedOff, blendR = 0.52) =>
+            // Helper: build a cliff-to-cliff connecting stacked-rock arch or flat natural bridge fused deeply into both walls.
+            // Broad, naturally tapered cross-sections (flared buttressed piers -> slightly slimmer sculpted crown) allow full,
+            // unclamped volumetric erosion to carve organic strata & arches without snapping them into floating pieces.
+            const makeArchLayer = (name, xCenter, skewX, halfSpan, yBase, yCrown, flatness, width, height, length, count, seedOff, blendR = 0.76) =>
             {
                 const c = sampleGorgeCenterlineLocal(xCenter);
-                const xN = xCenter - c.nx * halfSpan - skewX * 0.5;
-                const zN = c.z     - c.nz * halfSpan;
-                const xS = xCenter + c.nx * halfSpan + skewX * 0.5;
-                const zS = c.z     + c.nz * halfSpan;
-                const ySh = yBase + (yCrown - yBase) * (0.72 + flatness * 0.22);
+                const spanAnchored = halfSpan + 0.32;
+                const xN = xCenter - c.nx * spanAnchored - skewX * 0.5;
+                const zN = c.z     - c.nz * spanAnchored;
+                const xS = xCenter + c.nx * spanAnchored + skewX * 0.5;
+                const zS = c.z     + c.nz * spanAnchored;
+                const ySh = yBase + (yCrown - yBase) * (0.70 + flatness * 0.22);
                 const yCr = yCrown;
                 const knots = [
-                    { x: xN,                          y: yBase, z: zN,                          scale: 1.28 },
-                    { x: xN * 0.72 + xS * 0.28,       y: ySh,   z: zN * 0.72 + zS * 0.28,       scale: 1.02 },
-                    { x: (xN + xS) * 0.5 + skewX * 0.1, y: yCr, z: (zN + zS) * 0.5,             scale: 0.90 },
-                    { x: xN * 0.28 + xS * 0.72,       y: ySh,   z: zN * 0.28 + zS * 0.72,       scale: 1.02 },
-                    { x: xS,                          y: yBase, z: zS,                          scale: 1.28 }
+                    { x: xN,                            y: yBase - 0.25, z: zN,                            scale: 1.50 },
+                    { x: xN * 0.72 + xS * 0.28,         y: ySh,          z: zN * 0.72 + zS * 0.28,         scale: 1.28 },
+                    { x: (xN + xS) * 0.5 + skewX * 0.1, y: yCr,          z: (zN + zS) * 0.5,               scale: 1.15 },
+                    { x: xN * 0.28 + xS * 0.72,         y: ySh,          z: zN * 0.28 + zS * 0.72,         scale: 1.28 },
+                    { x: xS,                            y: yBase - 0.25, z: zS,                            scale: 1.50 }
                 ];
                 return createRock2Layer('cliff_block', {
                     name,
@@ -2112,20 +2116,20 @@ export const DESERT_ROCK2_CATALOG = [
                     facetCount: 6,
                     roundness: 0.28,
                     batterTaper: -0.10,
-                    overhangLean: flatness > 0.35 ? 0.08 : 0.18,
+                    overhangLean: flatness > 0.35 ? 0.08 : 0.16,
                     generator: createRock2Generator('spline', {
                         seed: seed + seedOff + 13,
                         splineMode: 'arch_span',
                         splinePreset: flatness > 0.35 ? 'natural_bridge' : 'desert_arch',
                         knots,
                         count,
-                        archPierFlare: 0.42,
-                        archCrownThin: 0.14,
-                        archBeddingBlend: 0.72 + flatness * 0.16,
-                        archButtress: 0.32,
-                        archExtrados: flatness > 0.35 ? 0.42 : 0.22,
-                        shapeVariety: 0.32,
-                        intraBlend: 0.60,
+                        archPierFlare: 0.50,
+                        archCrownThin: 0.10,
+                        archBeddingBlend: 0.74 + flatness * 0.16,
+                        archButtress: 0.44,
+                        archExtrados: flatness > 0.35 ? 0.42 : 0.24,
+                        shapeVariety: 0.26,
+                        intraBlend: 0.74,
                         uniqueSeeds: 1
                     })
                 });
@@ -2138,91 +2142,91 @@ export const DESERT_ROCK2_CATALOG = [
                     combineMode: 'union',
                     stoneTone: 'sandstone',
                     seed: seed + 101,
-                    width: 4.35, height: 2.55, length: 3.15,
-                    cliffProfile: 'rampart', facetCount: 6, roundness: 0.22, batterTaper: 0.28,
+                    width: 4.65, height: 2.85, length: 3.55,
+                    cliffProfile: 'rampart', facetCount: 6, roundness: 0.22, batterTaper: 0.26,
                     generator: createRock2Generator('spline', {
                         seed: seed + 103,
-                        knots: makeWallKnots2(xsBack, -1, 5.95, -0.55, 0.35, (x, s) => 0.78 + 0.44 * (envMain(x, s) - 0.50)),
-                        count: 10, alignToTangent: 1, spacingJitter: 0.14, yawJitterDeg: 18, tiltJitterDeg: 6,
-                        shapeVariety: 0.38, heightVariation: 0.30, scaleVariation: 0.18, intraBlend: 0.58, uniqueSeeds: 1
+                        knots: makeWallKnots2(xsBack, -1, 5.75, -0.90, 0.28, (x, s) => 0.84 + 0.36 * (envMain(x, s) - 0.70)),
+                        count: 11, alignToTangent: 1, spacingJitter: 0.12, yawJitterDeg: 16, tiltJitterDeg: 5,
+                        shapeVariety: 0.34, heightVariation: 0.24, scaleVariation: 0.14, intraBlend: 0.68, uniqueSeeds: 1
                     })
                 }),
                 createRock2Layer('cliff_block', {
                     name: 'South Outer Stacked Buttress Skirt',
                     combineMode: 'smooth_union',
-                    blendRadius: 0.42,
+                    blendRadius: 0.58,
                     stoneTone: 'sandstone',
                     seed: seed + 111,
-                    width: 4.35, height: 2.50, length: 3.15,
-                    cliffProfile: 'rampart', facetCount: 6, roundness: 0.22, batterTaper: 0.28,
+                    width: 4.65, height: 2.80, length: 3.55,
+                    cliffProfile: 'rampart', facetCount: 6, roundness: 0.22, batterTaper: 0.26,
                     generator: createRock2Generator('spline', {
                         seed: seed + 113,
-                        knots: makeWallKnots2(xsBack, 1, 5.95, -0.55, 0.35, (x, s) => 0.78 + 0.44 * (envMain(x, s) - 0.50)),
-                        count: 10, alignToTangent: 1, spacingJitter: 0.14, yawJitterDeg: 18, tiltJitterDeg: 6,
-                        shapeVariety: 0.38, heightVariation: 0.30, scaleVariation: 0.18, intraBlend: 0.58, uniqueSeeds: 1
+                        knots: makeWallKnots2(xsBack, 1, 5.75, -0.90, 0.28, (x, s) => 0.84 + 0.36 * (envMain(x, s) - 0.70)),
+                        count: 11, alignToTangent: 1, spacingJitter: 0.12, yawJitterDeg: 16, tiltJitterDeg: 5,
+                        shapeVariety: 0.34, heightVariation: 0.24, scaleVariation: 0.14, intraBlend: 0.68, uniqueSeeds: 1
                     })
                 }),
 
-                // 3–6. NORTH STACKED-ROCK CLIFF (4 elongated overlapping stacked-rock courses: narrower lower base, dramatic
+                // 3–6. NORTH STACKED-ROCK CLIFF (4 elongated overlapping stacked-rock courses: broad deeply rooted base,
                 //      cantilevered mid/upper overhangs, crisp open blue-sky canyon slot between North & South rims!)
                 createRock2Layer('big_boulder', {
                     name: 'North Cliff · Course 1 (Base Stacked Blocks)',
                     combineMode: 'smooth_union',
-                    blendRadius: 0.56,
+                    blendRadius: 0.70,
                     stoneTone: 'redSlate',
                     seed: seed + 201,
-                    width: 3.95, height: 2.45, length: 2.65,
-                    boulderStyle: 'blocky', facetCount: 6, roundness: 0.20, flatBottom: 1.0, flatTop: 0.26,
+                    width: 4.35, height: 2.85, length: 3.25,
+                    boulderStyle: 'blocky', facetCount: 6, roundness: 0.20, flatBottom: 1.0, flatTop: 0.24,
                     generator: createRock2Generator('spline', {
                         seed: seed + 203,
-                        knots: makeWallKnots2(xsFull, -1, 4.10, -0.60, 0.20, envMain),
-                        count: 13, alignToTangent: 1, spacingJitter: 0.10, yawJitterDeg: 16, tiltJitterDeg: 5,
-                        shapeVariety: 0.36, heightVariation: 0.20, scaleVariation: 0.14, intraBlend: 0.60, uniqueSeeds: 1
+                        knots: makeWallKnots2(xsFull, -1, 4.15, -0.95, 0.18, envMain),
+                        count: 14, alignToTangent: 1, spacingJitter: 0.09, yawJitterDeg: 15, tiltJitterDeg: 5,
+                        shapeVariety: 0.32, heightVariation: 0.18, scaleVariation: 0.12, intraBlend: 0.72, uniqueSeeds: 1
                     })
                 }),
                 createRock2Layer('big_boulder', {
                     name: 'North Cliff · Course 2 (Mid Stacked Boulders)',
                     combineMode: 'smooth_union',
-                    blendRadius: 0.52,
+                    blendRadius: 0.66,
                     stoneTone: 'redSlate',
                     seed: seed + 211,
-                    width: 4.10, height: 2.30, length: 2.75,
-                    boulderStyle: 'angular', facetCount: 6, roundness: 0.18, flatBottom: 0.72, flatTop: 0.22,
+                    width: 4.45, height: 2.65, length: 3.30,
+                    boulderStyle: 'angular', facetCount: 6, roundness: 0.19, flatBottom: 0.72, flatTop: 0.22,
                     generator: createRock2Generator('spline', {
                         seed: seed + 213,
-                        knots: makeWallKnots2(xsCourse2, -1, 3.85, 1.32, 0.22, envMain),
-                        count: 13, alignToTangent: 1, spacingJitter: 0.12, yawJitterDeg: 18, tiltJitterDeg: 6,
-                        shapeVariety: 0.38, heightVariation: 0.22, scaleVariation: 0.15, intraBlend: 0.56, uniqueSeeds: 1
+                        knots: makeWallKnots2(xsCourse2, -1, 3.92, 1.15, 0.18, envMain),
+                        count: 14, alignToTangent: 1, spacingJitter: 0.10, yawJitterDeg: 16, tiltJitterDeg: 5,
+                        shapeVariety: 0.34, heightVariation: 0.20, scaleVariation: 0.13, intraBlend: 0.68, uniqueSeeds: 1
                     })
                 }),
                 createRock2Layer('cliff_block', {
                     name: 'North Cliff · Course 3 (Overhanging Slab Tier)',
                     combineMode: 'smooth_union',
-                    blendRadius: 0.48,
+                    blendRadius: 0.64,
                     stoneTone: 'sandstone',
                     seed: seed + 221,
-                    width: 4.15, height: 2.02, length: 2.85,
-                    cliffProfile: 'overhang', facetCount: 6, roundness: 0.17, batterTaper: -0.18, overhangLean: 0.22, basalUndercut: 0.18,
+                    width: 4.45, height: 2.40, length: 3.35,
+                    cliffProfile: 'overhang', facetCount: 6, roundness: 0.18, batterTaper: -0.15, overhangLean: 0.20, basalUndercut: 0.14,
                     generator: createRock2Generator('spline', {
                         seed: seed + 223,
-                        knots: makeWallKnots2(xsMid, -1, 3.68, 2.88, 0.22, envHigh),
-                        count: 11, alignToTangent: 1, spacingJitter: 0.12, yawJitterDeg: 16, tiltJitterDeg: 5,
-                        shapeVariety: 0.34, heightVariation: 0.24, scaleVariation: 0.16, intraBlend: 0.52, uniqueSeeds: 1
+                        knots: makeWallKnots2(xsMid, -1, 3.82, 2.75, 0.18, envHigh),
+                        count: 12, alignToTangent: 1, spacingJitter: 0.10, yawJitterDeg: 14, tiltJitterDeg: 5,
+                        shapeVariety: 0.30, heightVariation: 0.20, scaleVariation: 0.14, intraBlend: 0.66, uniqueSeeds: 1
                     })
                 }),
                 createRock2Layer('cliff_block', {
                     name: 'North Cliff · Course 4 (Craggy Crown Ridges)',
                     combineMode: 'smooth_union',
-                    blendRadius: 0.46,
+                    blendRadius: 0.62,
                     stoneTone: 'sandstone',
                     seed: seed + 231,
-                    width: 4.20, height: 1.72, length: 2.55,
-                    cliffProfile: 'prow', facetCount: 6, roundness: 0.18, batterTaper: 0.22,
+                    width: 4.45, height: 2.08, length: 3.10,
+                    cliffProfile: 'prow', facetCount: 6, roundness: 0.19, batterTaper: 0.20,
                     generator: createRock2Generator('spline', {
                         seed: seed + 233,
-                        knots: makeWallKnots2(xsTop, -1, 4.05, 4.05, 0.22, (x, s) => 0.68 + 0.44 * (envHigh(x, s) - 0.42)),
-                        count: 8, alignToTangent: 1, spacingJitter: 0.14, yawJitterDeg: 20, tiltJitterDeg: 6,
-                        shapeVariety: 0.38, heightVariation: 0.28, scaleVariation: 0.18, intraBlend: 0.48, uniqueSeeds: 1
+                        knots: makeWallKnots2(xsTop, -1, 4.10, 3.92, 0.18, (x, s) => 0.78 + 0.38 * (envHigh(x, s) - 0.62)),
+                        count: 9, alignToTangent: 1, spacingJitter: 0.12, yawJitterDeg: 18, tiltJitterDeg: 5,
+                        shapeVariety: 0.32, heightVariation: 0.24, scaleVariation: 0.14, intraBlend: 0.64, uniqueSeeds: 1
                     })
                 }),
 
@@ -2230,141 +2234,142 @@ export const DESERT_ROCK2_CATALOG = [
                 createRock2Layer('big_boulder', {
                     name: 'South Cliff · Course 1 (Base Stacked Blocks)',
                     combineMode: 'smooth_union',
-                    blendRadius: 0.56,
+                    blendRadius: 0.70,
                     stoneTone: 'redSlate',
                     seed: seed + 301,
-                    width: 3.95, height: 2.45, length: 2.65,
-                    boulderStyle: 'blocky', facetCount: 6, roundness: 0.20, flatBottom: 1.0, flatTop: 0.26,
+                    width: 4.35, height: 2.85, length: 3.25,
+                    boulderStyle: 'blocky', facetCount: 6, roundness: 0.20, flatBottom: 1.0, flatTop: 0.24,
                     generator: createRock2Generator('spline', {
                         seed: seed + 303,
-                        knots: makeWallKnots2(xsFull, 1, 4.10, -0.60, 0.20, envMain),
-                        count: 13, alignToTangent: 1, spacingJitter: 0.10, yawJitterDeg: 16, tiltJitterDeg: 5,
-                        shapeVariety: 0.36, heightVariation: 0.20, scaleVariation: 0.14, intraBlend: 0.60, uniqueSeeds: 1
+                        knots: makeWallKnots2(xsFull, 1, 4.15, -0.95, 0.18, envMain),
+                        count: 14, alignToTangent: 1, spacingJitter: 0.09, yawJitterDeg: 15, tiltJitterDeg: 5,
+                        shapeVariety: 0.32, heightVariation: 0.18, scaleVariation: 0.12, intraBlend: 0.72, uniqueSeeds: 1
                     })
                 }),
                 createRock2Layer('big_boulder', {
                     name: 'South Cliff · Course 2 (Mid Stacked Boulders)',
                     combineMode: 'smooth_union',
-                    blendRadius: 0.52,
+                    blendRadius: 0.66,
                     stoneTone: 'redSlate',
                     seed: seed + 311,
-                    width: 4.10, height: 2.30, length: 2.75,
-                    boulderStyle: 'angular', facetCount: 6, roundness: 0.18, flatBottom: 0.72, flatTop: 0.22,
+                    width: 4.45, height: 2.65, length: 3.30,
+                    boulderStyle: 'angular', facetCount: 6, roundness: 0.19, flatBottom: 0.72, flatTop: 0.22,
                     generator: createRock2Generator('spline', {
                         seed: seed + 313,
-                        knots: makeWallKnots2(xsCourse2, 1, 3.85, 1.32, 0.22, envMain),
-                        count: 13, alignToTangent: 1, spacingJitter: 0.12, yawJitterDeg: 18, tiltJitterDeg: 6,
-                        shapeVariety: 0.38, heightVariation: 0.22, scaleVariation: 0.15, intraBlend: 0.56, uniqueSeeds: 1
+                        knots: makeWallKnots2(xsCourse2, 1, 3.92, 1.15, 0.18, envMain),
+                        count: 14, alignToTangent: 1, spacingJitter: 0.10, yawJitterDeg: 16, tiltJitterDeg: 5,
+                        shapeVariety: 0.34, heightVariation: 0.20, scaleVariation: 0.13, intraBlend: 0.68, uniqueSeeds: 1
                     })
                 }),
                 createRock2Layer('cliff_block', {
                     name: 'South Cliff · Course 3 (Overhanging Slab Tier)',
                     combineMode: 'smooth_union',
-                    blendRadius: 0.48,
+                    blendRadius: 0.64,
                     stoneTone: 'sandstone',
                     seed: seed + 321,
-                    width: 4.15, height: 2.02, length: 2.85,
-                    cliffProfile: 'overhang', facetCount: 6, roundness: 0.17, batterTaper: -0.18, overhangLean: 0.22, basalUndercut: 0.18,
+                    width: 4.45, height: 2.40, length: 3.35,
+                    cliffProfile: 'overhang', facetCount: 6, roundness: 0.18, batterTaper: -0.15, overhangLean: 0.20, basalUndercut: 0.14,
                     generator: createRock2Generator('spline', {
                         seed: seed + 323,
-                        knots: makeWallKnots2(xsMid, 1, 3.68, 2.88, 0.22, envHigh),
-                        count: 11, alignToTangent: 1, spacingJitter: 0.12, yawJitterDeg: 16, tiltJitterDeg: 5,
-                        shapeVariety: 0.34, heightVariation: 0.24, scaleVariation: 0.16, intraBlend: 0.52, uniqueSeeds: 1
+                        knots: makeWallKnots2(xsMid, 1, 3.82, 2.75, 0.18, envHigh),
+                        count: 12, alignToTangent: 1, spacingJitter: 0.10, yawJitterDeg: 14, tiltJitterDeg: 5,
+                        shapeVariety: 0.30, heightVariation: 0.20, scaleVariation: 0.14, intraBlend: 0.66, uniqueSeeds: 1
                     })
                 }),
                 createRock2Layer('cliff_block', {
                     name: 'South Cliff · Course 4 (Craggy Crown Ridges)',
                     combineMode: 'smooth_union',
-                    blendRadius: 0.46,
+                    blendRadius: 0.62,
                     stoneTone: 'sandstone',
                     seed: seed + 331,
-                    width: 4.20, height: 1.72, length: 2.55,
-                    cliffProfile: 'prow', facetCount: 6, roundness: 0.18, batterTaper: 0.22,
+                    width: 4.45, height: 2.08, length: 3.10,
+                    cliffProfile: 'prow', facetCount: 6, roundness: 0.19, batterTaper: 0.20,
                     generator: createRock2Generator('spline', {
                         seed: seed + 333,
-                        knots: makeWallKnots2(xsTop, 1, 4.05, 4.05, 0.22, (x, s) => 0.68 + 0.44 * (envHigh(x, s) - 0.42)),
-                        count: 8, alignToTangent: 1, spacingJitter: 0.14, yawJitterDeg: 20, tiltJitterDeg: 6,
-                        shapeVariety: 0.38, heightVariation: 0.28, scaleVariation: 0.18, intraBlend: 0.48, uniqueSeeds: 1
+                        knots: makeWallKnots2(xsTop, 1, 4.10, 3.92, 0.18, (x, s) => 0.78 + 0.38 * (envHigh(x, s) - 0.62)),
+                        count: 9, alignToTangent: 1, spacingJitter: 0.12, yawJitterDeg: 18, tiltJitterDeg: 5,
+                        shapeVariety: 0.32, heightVariation: 0.24, scaleVariation: 0.14, intraBlend: 0.64, uniqueSeeds: 1
                     })
                 }),
 
-                // 11–12. Inner bank protruding stacked ledge rocks (narrows the river pathway & adds uneven stepped edges!)
+                // 11–12. Inner bank protruding stacked ledge rocks (tucked deep into cliff base so they stay fused under erosion!)
                 createRock2Layer('big_boulder', {
                     name: 'North Bank Protruding Ledge Rocks',
                     combineMode: 'smooth_union',
-                    blendRadius: 0.46,
+                    blendRadius: 0.64,
                     stoneTone: 'sandstone',
                     seed: seed + 401,
-                    width: 2.45, height: 1.35, length: 1.65,
+                    width: 2.85, height: 1.78, length: 2.25,
                     boulderStyle: 'angular', facetCount: 6, roundness: 0.24, flatBottom: 1.0, flatTop: 0.30,
                     generator: createRock2Generator('spline', {
                         seed: seed + 403,
-                        knots: makeWallKnots2(xsFull, -1, 2.25, -0.35, 0.24, () => 0.72 + rng.float() * 0.42),
-                        count: 10, alignToTangent: 1, spacingJitter: 0.24, yawJitterDeg: 32, tiltJitterDeg: 6,
-                        shapeVariety: 0.46, heightVariation: 0.34, scaleVariation: 0.26, intraBlend: 0.36, uniqueSeeds: 1
+                        knots: makeWallKnots2(xsCourse2, -1, 2.75, -0.70, 0.20, () => 0.84 + rng.float() * 0.34),
+                        count: 10, alignToTangent: 1, spacingJitter: 0.20, yawJitterDeg: 28, tiltJitterDeg: 5,
+                        shapeVariety: 0.40, heightVariation: 0.26, scaleVariation: 0.20, intraBlend: 0.50, uniqueSeeds: 1
                     })
                 }),
                 createRock2Layer('big_boulder', {
                     name: 'South Bank Protruding Ledge Rocks',
                     combineMode: 'smooth_union',
-                    blendRadius: 0.46,
+                    blendRadius: 0.64,
                     stoneTone: 'sandstone',
                     seed: seed + 411,
-                    width: 2.45, height: 1.35, length: 1.65,
+                    width: 2.85, height: 1.78, length: 2.25,
                     boulderStyle: 'angular', facetCount: 6, roundness: 0.24, flatBottom: 1.0, flatTop: 0.30,
                     generator: createRock2Generator('spline', {
                         seed: seed + 413,
-                        knots: makeWallKnots2(xsFull, 1, 2.25, -0.35, 0.24, () => 0.72 + rng.float() * 0.42),
-                        count: 10, alignToTangent: 1, spacingJitter: 0.24, yawJitterDeg: 32, tiltJitterDeg: 6,
-                        shapeVariety: 0.46, heightVariation: 0.34, scaleVariation: 0.26, intraBlend: 0.36, uniqueSeeds: 1
+                        knots: makeWallKnots2(xsCourse2, 1, 2.75, -0.70, 0.20, () => 0.84 + rng.float() * 0.34),
+                        count: 10, alignToTangent: 1, spacingJitter: 0.20, yawJitterDeg: 28, tiltJitterDeg: 5,
+                        shapeVariety: 0.40, heightVariation: 0.26, scaleVariation: 0.20, intraBlend: 0.50, uniqueSeeds: 1
                     })
                 }),
 
-                // 13. Bold asymmetric cantilevered sandstone brow ledges jutting PARTWAY into the open sky slot (ref 1 & 5!)
+                // 13. Bold asymmetric cantilevered sandstone brow ledges jutting PARTWAY into the open sky slot (deeply rooted!)
                 makeExactLayer('Cantilevered Overhang Brows', 'rock_slab', {
-                    seedOffset: 450, stoneTone: 'sandstone', width: 3.4, height: 1.12, length: 2.65,
-                    planShape: 'ledge', dipAngleDeg: 0, roundness: 0.16, edgeTaper: 0.20
+                    seedOffset: 450, stoneTone: 'sandstone', width: 3.75, height: 1.62, length: 3.15,
+                    planShape: 'ledge', dipAngleDeg: 0, roundness: 0.18, edgeTaper: 0.14
                 }, [
-                    [-12.6, -1, 3.00, 2.75, 1.15, 0.98, 1.15,   12,  7],
-                    [ -8.8,  1, 2.80, 3.55, 1.25, 1.04, 1.22, -164,  8],
-                    [ -4.8, -1, 2.70, 3.85, 1.28, 1.06, 1.24,    8,  7],
-                    [ -1.2,  1, 2.65, 3.25, 1.18, 0.98, 1.18, -172,  6],
-                    [  2.4, -1, 2.80, 3.75, 1.28, 1.06, 1.26,  -12,  8],
-                    [  6.2,  1, 2.90, 3.55, 1.22, 1.02, 1.20,  162,  7]
+                    [-11.8, -1, 3.35, 2.65, 1.18, 1.06, 1.22,   12,  6],
+                    [ -8.6,  1, 3.18, 3.45, 1.28, 1.10, 1.28, -164,  7],
+                    [ -4.8, -1, 3.10, 3.75, 1.30, 1.12, 1.30,    8,  6],
+                    [ -1.2,  1, 3.05, 3.18, 1.22, 1.06, 1.24, -172,  5],
+                    [  2.4, -1, 3.18, 3.65, 1.30, 1.12, 1.32,  -12,  7],
+                    [  6.2,  1, 3.25, 3.45, 1.25, 1.08, 1.26,  162,  6]
                 ].map(([rx, side, lat, y, sx, sy, sz, yaw, pitch]) =>
                 {
                     const c = sampleGorgeCenterlineLocal(rx);
                     return { x: rx + c.nx * side * lat, y, z: c.z + c.nz * side * lat, sx, sy, sz, yaw, pitch };
-                }), 'smooth_union', 0.52, 0.32),
+                }), 'smooth_union', 0.72, 0.46),
 
-                // 14–19. SIX DISTINCT CLIFF-TO-CLIFF CONNECTING STACKED-ROCK ARCHES & BRIDGES crossing the open sky slot!
-                makeArchLayer('Arch 1 · West Gateway Arch',       -11.4,  0.5, 4.15, 0.95, 3.90, 0.08, 1.52, 1.16, 1.56, 6, 510, 0.54),
-                makeArchLayer('Arch 2 · Upper High Flat Bridge',   -6.6, -0.5, 4.10, 1.35, 4.70, 0.68, 1.58, 1.08, 1.38, 6, 530, 0.54),
-                makeArchLayer('Arch 3 · Mid-West Low Arch',        -2.6,  0.6, 4.00, 0.70, 3.05, 0.06, 1.50, 1.14, 1.50, 6, 550, 0.54),
-                makeArchLayer('Arch 4 · Waterfall Natural Bridge',  1.4, -0.3, 4.05, 1.05, 3.70, 0.72, 1.56, 1.08, 1.34, 6, 570, 0.54),
-                makeArchLayer('Arch 5 · Plunge Pool High Bridge',   5.6,  0.6, 4.25, 1.30, 4.75, 0.62, 1.58, 1.10, 1.42, 6, 590, 0.54),
-                makeArchLayer('Arch 6 · Double Sea-Arch Grotto',   10.2, -0.4, 4.35, 0.85, 4.25, 0.36, 2.38, 1.48, 2.58, 6, 610, 0.58),
+                // 14–19. SIX DISTINCT CLIFF-TO-CLIFF CONNECTING STACKED-ROCK ARCHES & BRIDGES (wider natural cross-sections so
+                //        full-strength erosion carves sculpted sandstone spans & ribs without chewing through them!)
+                makeArchLayer('Arch 1 · West Gateway Arch',       -11.0,  0.5, 4.15, 0.90, 4.35, 0.08, 2.38, 1.94, 2.32, 8, 510, 0.80),
+                makeArchLayer('Arch 2 · Upper High Flat Bridge',   -6.6, -0.5, 4.10, 1.25, 5.10, 0.68, 2.45, 1.88, 2.22, 8, 530, 0.80),
+                makeArchLayer('Arch 3 · Mid-West Low Arch',        -2.6,  0.6, 4.00, 0.65, 3.58, 0.06, 2.35, 1.92, 2.30, 8, 550, 0.80),
+                makeArchLayer('Arch 4 · Waterfall Natural Bridge',  1.4, -0.3, 4.05, 1.05, 4.30, 0.72, 2.44, 1.90, 2.22, 8, 570, 0.80),
+                makeArchLayer('Arch 5 · Plunge Pool High Bridge',   5.6,  0.6, 4.25, 1.25, 5.20, 0.62, 2.46, 1.90, 2.26, 8, 590, 0.80),
+                makeArchLayer('Arch 6 · Double Sea-Arch Grotto',   10.2, -0.4, 4.35, 0.85, 4.65, 0.36, 2.90, 2.04, 2.98, 8, 610, 0.84),
                 // 20. East Skylight Sea-Arch Exit (pairs with Arch 6 via a perforated skylight vault!)
-                makeArchLayer('Arch 7 · East Skylight Exit Arch',  12.8,  0.3, 4.35, 0.80, 4.00, 0.40, 2.18, 1.38, 2.38, 6, 630, 0.58),
+                makeArchLayer('Arch 7 · East Skylight Exit Arch',  12.6,  0.3, 4.35, 0.80, 4.40, 0.40, 2.74, 1.96, 2.82, 8, 630, 0.84),
 
                 // 21. Detached flanking stacked-rock desert mesas/spires, waterfall pinchers & East grotto connecting vault slab
                 makeExactLayer('Flanking & Waterfall Stacked Rocks', 'cliff_block', {
-                    seedOffset: 700, stoneTone: 'redSlate', width: 3.1, height: 1.95, length: 2.3,
-                    cliffProfile: 'rampart', facetCount: 6, roundness: 0.20, batterTaper: 0.20
+                    seedOffset: 700, stoneTone: 'redSlate', width: 3.55, height: 2.35, length: 2.75,
+                    cliffProfile: 'rampart', facetCount: 6, roundness: 0.22, batterTaper: 0.18
                 }, [
-                    // Detached South stacked desert ridge outcrop echoing #11 silhouette
-                    { x:  1.2, y: -0.45, z:  9.8, sx: 1.45, sy: 1.35, sz: 1.25, yaw:  16 },
-                    { x:  1.35, y: 1.08, z:  9.65, sx: 1.18, sy: 1.22, sz: 1.04, yaw: -12 },
-                    { x:  1.2, y:  2.42, z:  9.75, sx: 0.88, sy: 0.92, sz: 0.84, yaw:  28 },
+                    // Detached South stacked desert ridge outcrop (broad deeply seated base + strongly overlapped tiers)
+                    { x:  1.2, y: -0.95, z:  9.8, sx: 1.65, sy: 1.55, sz: 1.48, yaw:  16 },
+                    { x:  1.32, y: 0.82, z:  9.68, sx: 1.40, sy: 1.40, sz: 1.28, yaw: -12 },
+                    { x:  1.24, y: 2.15, z:  9.75, sx: 1.12, sy: 1.12, sz: 1.08, yaw:  28 },
                     // Detached North stacked desert ridge outcrop
-                    { x: -3.4, y: -0.45, z: -9.4, sx: 1.40, sy: 1.25, sz: 1.20, yaw: -14 },
-                    { x: -3.2, y:  1.00, z: -9.35, sx: 1.12, sy: 1.12, sz: 1.00, yaw:  22 },
-                    // Waterfall lip flanking stepped boulders (frames the waterfall drop beneath Arch 4!)
-                    { x:  0.8, y: -0.25, z: -2.65, sx: 0.84, sy: 0.90, sz: 0.80, yaw:  12 },
-                    { x:  1.0, y: -0.25, z: -0.05, sx: 0.84, sy: 0.88, sz: 0.80, yaw: -22 },
+                    { x: -3.4, y: -0.95, z: -9.4, sx: 1.60, sy: 1.48, sz: 1.42, yaw: -14 },
+                    { x: -3.24, y: 0.78, z: -9.35, sx: 1.34, sy: 1.32, sz: 1.22, yaw:  22 },
+                    // Waterfall lip flanking stepped boulders (frames the waterfall drop beneath Arch 4 with wide central chute!)
+                    { x:  0.8, y: -0.78, z: -3.55, sx: 0.96, sy: 1.08, sz: 0.96, yaw:  12 },
+                    { x:  1.0, y: -0.78, z:  0.88, sx: 0.96, sy: 1.06, sz: 0.96, yaw: -22 },
                     // Arch 6 <-> Arch 7 connecting grotto roof vault slab (pierced by skylight #2!)
-                    { x: 11.5, y:  3.35, z:  1.75, sx: 1.48, sy: 0.96, sz: 1.78, yaw:  18, rockType: 'rock_slab' }
-                ], 'smooth_union', 0.54, 0.50),
+                    { x: 11.4, y:  3.65, z:  1.75, sx: 1.82, sy: 1.42, sz: 2.15, yaw:  18, rockType: 'rock_slab' }
+                ], 'smooth_union', 0.72, 0.68),
 
                 // 22. BOOLEAN SUBTRACT · Guaranteed narrow fluvial basal archway tunnel & lower-wall undercut along C(x)!
                 createRock2Layer('big_boulder', {
@@ -2392,32 +2397,32 @@ export const DESERT_ROCK2_CATALOG = [
 
                 // 23. BOOLEAN SUBTRACT · Clean smooth oval skylight chimneys & sea-arch side window in Arches 6 & 7 (ref 2!)
                 makeExactLayer('Subtract · Sea-Arch & Grotto Skylights', 'big_boulder', {
-                    seedOffset: 850, stoneTone: 'redSlate', width: 1.75, height: 3.8, length: 1.65,
+                    seedOffset: 850, stoneTone: 'redSlate', width: 1.50, height: 3.9, length: 1.42,
                     boulderStyle: 'subrounded', facetCount: 6, roundness: 0.90, flatBottom: 0.0, flatTop: 0.0,
                     genShapeVariety: 0.02
                 }, [
-                    { x: 10.2, y: 2.45, z:  1.45, sx: 0.92, sy: 1.25, sz: 0.88, yaw:  18, pitch:  6 },
-                    { x: 10.8, y: 1.85, z: -0.95, sx: 0.86, sy: 0.86, sz: 1.45, yaw: -22, pitch: 72 },
-                    { x: 12.1, y: 2.35, z:  2.05, sx: 1.04, sy: 1.25, sz: 0.96, yaw: -12, pitch: -6 },
-                    { x: 13.2, y: 2.15, z:  2.95, sx: 0.80, sy: 1.20, sz: 0.78, yaw:  28, pitch:  8 }
-                ], 'subtract', 0.36, 0.32),
+                    { x: 10.2, y: 2.65, z:  1.45, sx: 0.84, sy: 1.30, sz: 0.82, yaw:  18, pitch:  6 },
+                    { x: 10.8, y: 1.95, z: -0.95, sx: 0.80, sy: 0.80, sz: 1.35, yaw: -22, pitch: 72 },
+                    { x: 12.0, y: 2.55, z:  2.05, sx: 0.92, sy: 1.30, sz: 0.86, yaw: -12, pitch: -6 },
+                    { x: 13.0, y: 2.35, z:  2.85, sx: 0.74, sy: 1.25, sz: 0.72, yaw:  28, pitch:  8 }
+                ], 'subtract', 0.30, 0.28),
 
                 // 24. ADDED AFTER SUBTRACT · 14 Protruding river boulders & stepping stones (inside the open channel & pool!)
-                //     Still fused into the EXACT SAME 1 unified 3D SDF via smooth_union!
+                //     Broader & deeply seated into the riverbed so full fluvial erosion never undercuts them off the ground!
                 makeExactLayer('Protruding River Boulders (1 SDF)', 'big_boulder', {
-                    seedOffset: 900, stoneTone: 'sandstone', width: 0.94, height: 0.68, length: 0.86,
+                    seedOffset: 900, stoneTone: 'sandstone', width: 1.24, height: 1.02, length: 1.18,
                     boulderStyle: 'angular', facetCount: 6, roundness: 0.28, flatBottom: 1.0, flatTop: 0.22,
-                    genShapeVariety: 0.48
+                    genShapeVariety: 0.44
                 }, GORGE_UNIFIED_RIVER_BOULDERS.map((b, i) => ({
                     x: b.x / GORGE_UNIFIED_SCALE,
-                    y: (b.baseY - 4.0) / GORGE_UNIFIED_SCALE,
+                    y: (b.baseY - 9.0) / GORGE_UNIFIED_SCALE,
                     z: b.z / GORGE_UNIFIED_SCALE,
                     sx: b.sx,
                     sy: b.sy,
                     sz: b.sz,
                     yaw: (i * 53 + 17) % 360,
-                    pitch: ((i % 5) - 2) * 6
-                })), 'smooth_union', 0.22, 0.14)
+                    pitch: ((i % 5) - 2) * 5
+                })), 'smooth_union', 0.26, 0.16)
             ];
 
             // Note: mode 'plain' skips expensive CPU weathering noise because UnifiedSdfGorge raymarches C1 strata

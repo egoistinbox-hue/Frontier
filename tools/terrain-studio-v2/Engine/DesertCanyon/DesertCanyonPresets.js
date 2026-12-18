@@ -12,6 +12,15 @@
 import { CreateTerrainLayer } from '../TerrainLayerStack.js';
 import { createRng } from '../Simulation/Prng.js';
 import { GORGE_UNIFIED_SCALE, GORGE_UNIFIED_RIVER_BOULDERS, sampleGorgeCenterlineLocal } from './DesertRock2Presets.js';
+import {
+    SAND_PALETTES,
+    OASIS_TYPES,
+    DUNE_STYLES,
+    resolveSandPalette,
+    generateSandDunesOasisTerrain
+} from './SandDunesOasisGenerator.js';
+
+export { SAND_PALETTES, OASIS_TYPES, DUNE_STYLES, resolveSandPalette };
 
 export const WORLD_SPAN_M = 1000;
 
@@ -22,10 +31,11 @@ const srgb = (r, g, b) => [
 ];
 
 export const LIGHTING_PRESETS = Object.freeze({
-    golden: { label: 'Golden', az: 52, el: 26, skyZ: [0.22, 0.44, 0.78], skyH: [0.88, 0.74, 0.60], fogLin: srgb(218, 186, 154) },
-    crisp:  { label: 'Crisp',  az: 44, el: 44, skyZ: [0.10, 0.36, 0.84], skyH: [0.68, 0.84, 0.96], fogLin: srgb(184, 212, 236) },
-    noon:   { label: 'Noon',   az: 34, el: 56, skyZ: [0.14, 0.44, 0.86], skyH: [0.76, 0.88, 0.96], fogLin: srgb(198, 218, 234) },
-    misty:  { label: 'Misty',  az: 48, el: 38, skyZ: [0.62, 0.74, 0.80], skyH: [0.86, 0.90, 0.92], fogLin: srgb(212, 222, 226) },
+    golden: { label: 'Golden', az: 52,  el: 26, skyZ: [0.22, 0.44, 0.78], skyH: [0.88, 0.74, 0.60], fogLin: srgb(218, 186, 154) },
+    oasis:  { label: 'Dune Rake', az: 104, el: 25, skyZ: [0.16, 0.42, 0.80], skyH: [0.90, 0.80, 0.66], fogLin: srgb(226, 200, 166) },
+    crisp:  { label: 'Crisp',  az: 44,  el: 44, skyZ: [0.10, 0.36, 0.84], skyH: [0.68, 0.84, 0.96], fogLin: srgb(184, 212, 236) },
+    noon:   { label: 'Noon',   az: 34,  el: 56, skyZ: [0.14, 0.44, 0.86], skyH: [0.76, 0.88, 0.96], fogLin: srgb(198, 218, 234) },
+    misty:  { label: 'Misty',  az: 48,  el: 38, skyZ: [0.62, 0.74, 0.80], skyH: [0.86, 0.90, 0.92], fogLin: srgb(212, 222, 226) },
     sunset: { label: 'Sunset', az: 168, el: 12, skyZ: [0.26, 0.24, 0.48], skyH: [0.96, 0.56, 0.42], fogLin: srgb(232, 148, 118) }
 });
 
@@ -915,6 +925,8 @@ export const DESERT_CANYON_PRESETS = [
         plainAlbedo: [0.54, 0.34, 0.16],
         falloff: { inner: 0.58, outer: 0.96, warp: 0.12 },
         showGrass: true,
+        hasOasisFoliage: true,
+        keepOasisWater: true,
         heroRockId: 'r2-desert-boulder-scree',
         terrainParams: {
             relief: 132,
@@ -1372,6 +1384,103 @@ export const DESERT_CANYON_PRESETS = [
             cave:    { pos: [46, 18, -14],    target: [240, 42, 36] },
             aerial:  { pos: [-45, 515, 425],  target: [0, 42, 0] },
             falloff: { pos: [-560, 295, 500], target: [0, 24, 0] }
+        }
+    },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      13 · Sand Dunes & Multi-Type Oasis: Sweeping wind-rippled desert dunes with crisp 34° shadowed slipfaces, 12 global desert sand
+      palettes + arbitrary custom hex sand color, 5 geologically authentic oasis morphologies (default: braided multi-channel wadi
+      stream wrapping emergent sandbar islands with crisp dark wet-sand rims, instanced curved date palms, dense shoreline reeds, and
+      palette-matched sandstone boulders), plus pure sand sea mode.
+    --------------------------------------------------------------------------------------------------------------------------------------*/
+    {
+        index: 13,
+        id: 'sand-dunes-oasis',
+        name: 'Sand Dunes & Oasis',
+        subtitle: 'Ref 13 · Wind-rippled dunes · 12+ desert sand palettes · 5 realistic oasis types & 3D palms',
+        tags: ['Dunes', 'Oasis', 'Palettes', 'Palms', 'Wind'],
+        defaultSeed: 13042,
+        defaultLighting: 'oasis',
+        baseLandscape: null,
+        fallbackLandform: 'barchan_dune',
+        materialTheme: 9,
+        strataColumnPreset: 'painted-desert',
+        useStrataColumn: false,
+        palette: resolveSandPalette('sahara-gold'),
+        plainAlbedo: resolveSandPalette('sahara-gold').plainAlbedo,
+        defaultSandPalette: 'sahara-gold',
+        defaultOasisType: 'braided-channel',
+        defaultDuneStyle: 'transverse-erg',
+        defaultOasisScale: 1.0,
+        falloff: { inner: 0.72, outer: 0.98, warp: 0.08 },
+        showGrass: false, // Dedicated OasisFoliageSystem provides dense shoreline reeds, date palms & boulders
+        hasOasisFoliage: true,
+        skipRockRelief: true, // Keep sweeping dunes silky & wind-rippled (no rocky cliff waffle/fractures)
+        keepOasisWater: true, // Preserve hydrostatic oasis water table without clamping evaporation high
+        baseFloorM: 14,
+        initialFineM: 0.0,
+        heroRockId: 'r2-desert-boulder-scree',
+        terrainParams: {
+            relief: 108,
+            roughness: 0.36,
+            windAzimuth: 164, // [-0.96, +0.28] — sharp 34° lee slipface faces left/camera under Dune Rake cross-light
+            windSpeed: 0.72,
+            windSandSupply: 0.62,
+            windErosionRate: 0.55,
+            dryAeolianMode: 0.92,
+            windShiftMode: 0,
+            oasisSpring: true,
+            headwaterFlow: 0.58,
+            lakeRetention: 0.97,
+            evaporation: 0.015,
+            rainIntensity: 0.0,
+            erosionStrength: 0.28,
+            pipeFlowBlend: 0.72,
+            rockHardness: 0.62,
+            strataStrength: 0.22,
+            strataFreq: 6.0
+        },
+        customTerrainFn: ({ res, worldSpan, seed, options, bed, coarse, fine, water, guideBytes }) =>
+        {
+            return generateSandDunesOasisTerrain({
+                res,
+                worldSpan,
+                seed,
+                oasisType: options?.oasisType || 'braided-channel',
+                duneStyle: options?.duneStyle || 'transverse-erg',
+                relief: options?.relief ?? 108,
+                oasisScale: options?.oasisScale ?? 1.0,
+                windAzimuth: options?.windAzimuth ?? 164,
+                bed,
+                coarse,
+                fine,
+                water,
+                guideBytes
+            });
+        },
+        erosionPhases: [
+            // Gentle wind settle preserves crisp braided channels & sharp slipface crests while sculpting real dune grains
+            { mode: 'wind',  label: 'Aeolian Ripples', steps: 24, params: { windSpeed: 0.62, windSandSupply: 0.52, windErosionRate: 0.42, dryAeolianMode: 0.92, windShiftMode: 0, oasisSpring: true, lakeRetention: 0.97, evaporation: 0.01 } },
+            { mode: 'water', label: 'Oasis Water Table', steps: 18, params: { oasisSpring: true, headwaterFlow: 0.55, lakeRetention: 0.97, evaporation: 0.01, rainIntensity: 0.0 } }
+        ],
+        strataLayers: [
+            { name: 'Aeolian Quartz Sand',     hardness: 0.26, thickness: 18, color: '#e4b062' },
+            { name: 'Compacted Calcrete Base', hardness: 0.62, thickness: 24, color: '#b07642' },
+            { name: 'Nubian Sandstone Bed',    hardness: 0.84, thickness: 36, color: '#6e3d20' }
+        ],
+        buildFeatures: () => ({
+            landforms: [],
+            splines: [],
+            roads: [],
+            anchors: {}
+        }),
+        buildRocks: () => [],
+        cameras: {
+            hero:    { pos: [24, 178, 412],   target: [-6, 16, -68] },
+            ground:  { pos: [42, 34, 212],    target: [-14, 18, -85] },
+            cave:    { pos: [-168, 92, 118],  target: [68, 22, -26] },
+            aerial:  { pos: [0, 560, 290],    target: [0, 14, -20] },
+            falloff: { pos: [-540, 265, 480], target: [0, 16, 0] }
         }
     }
 ];

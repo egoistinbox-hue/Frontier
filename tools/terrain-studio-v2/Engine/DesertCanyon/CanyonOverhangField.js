@@ -36,6 +36,7 @@ const PRESET_OVERHANG_TUNING = Object.freeze({
     'tassili-red-erg':         { strength: 0.66, topProtrude: 8.2,  midRecess: 6.8,  baseRecess: 4.2, strataLedge: 0.35, noiseScale: 0.88 },
     'capitol-monolith-dome':   { strength: 0.66, topProtrude: 8.2,  midRecess: 6.5,  baseRecess: 4.2, strataLedge: 0.35, noiseScale: 0.88 },
     'crescent-dunes-oasis':    { strength: 0.34, topProtrude: 4.0,  midRecess: 3.0,  baseRecess: 1.8, strataLedge: 0.14, noiseScale: 0.88 },
+    'sand-dunes-oasis':        { enabled: false, strength: 0.0, topProtrude: 0.0, midRecess: 0.0, baseRecess: 0.0, strataLedge: 0.0, noiseScale: 0.85 },
 });
 
 export function getPresetOverhangDefaults(presetId) {

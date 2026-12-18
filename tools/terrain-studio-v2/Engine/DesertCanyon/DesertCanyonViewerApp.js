@@ -25,7 +25,11 @@ import {
     DESERT_CANYON_PRESETS,
     DESERT_CANYON_MAP,
     LIGHTING_PRESETS,
-    WORLD_SPAN_M
+    WORLD_SPAN_M,
+    SAND_PALETTES,
+    OASIS_TYPES,
+    DUNE_STYLES,
+    resolveSandPalette
 } from './DesertCanyonPresets.js';
 import {
     DESERT_ROCK2_MAP,
@@ -33,6 +37,7 @@ import {
     GORGE_UNIFIED_BOUNDS_LOCAL
 } from './DesertRock2Presets.js';
 import { UnifiedSdfGorge, UNIFIED_SDF_QUALITIES } from './UnifiedSdfGorge.js';
+import { OasisFoliageSystem } from './OasisFoliageSystem.js';
 import { embedRock2FormationsIntoHeightfield } from './Rock2TerrainEmbed.js';
 import { WindErosionVisuals } from './WindErosionVisuals.js';
 import {
@@ -546,7 +551,7 @@ class Rock2BakePool
         this.useWorkers = typeof Worker !== 'undefined';
         if (this.useWorkers)
         {
-            const url = new URL('./DesertRock2Worker.js?v=20261218o', import.meta.url);
+            const url = new URL('./DesertRock2Worker.js?v=20261218p', import.meta.url);
             for (let i = 0; i < count; i++)
             {
                 try
@@ -637,7 +642,7 @@ class Rock2BakePool
         if (!this.useWorkers && this.queue.length > 0)
         {
             const item = this.queue.shift();
-            import('./DesertRock2Worker.js?v=20261218o')
+            import('./DesertRock2Worker.js?v=20261218p')
                 .then(mod => item.resolve(mod.bakeDesertRock2Sync(item.req)))
                 .catch(item.reject)
                 .finally(() => this._pump());
@@ -742,6 +747,7 @@ export class DesertCanyonViewerApp
         this.gpu.erosionGuideTex = this.guideTex;
         this.windVisuals = new WindErosionVisuals(this.gl, this.worldSpan);
         this.unifiedSdf = new UnifiedSdfGorge(this.gl, this.emptyVao);
+        this.oasisFoliage = new OasisFoliageSystem(this.gl);
         const reqSdfQ = urlParams.get('sdf');
         this.unifiedSdfQuality = (reqSdfQ && UNIFIED_SDF_QUALITIES[reqSdfQ]) ? reqSdfQ : (isLikelySoftware ? 'fast' : 'hq');
         this.unifiedSdf.setQuality(this.unifiedSdfQuality);
@@ -787,6 +793,16 @@ export class DesertCanyonViewerApp
         this.showWater = true;
         this.showSnow = true;
         this.showRocks = true;
+        this.sandPaletteId = 'sahara-gold';
+        this.sandCustomHex = '#e4b062';
+        this.sandPaletteOverride = false;
+        this.oasisType = 'braided-channel';
+        this.duneStyle = 'transverse-erg';
+        this.oasisScale = 1.0;
+        this.showPalms = true;
+        this.showReeds = true;
+        this.showBoulders = true;
+        this._oasisMeta = null;
         this.showCalvedRocks = false; // Off by default: prevents stale/unmatched rigid boulders
         this.showGrass = true;
         this.showParticles = false;
@@ -1232,13 +1248,65 @@ export class DesertCanyonViewerApp
         };
     }
 
+    _getActivePalette(preset)
+    {
+        if (!preset) return null;
+        if (preset.id === 'sand-dunes-oasis')
+        {
+            return resolveSandPalette(this.sandPaletteId || preset.defaultSandPalette || 'sahara-gold', this.sandCustomHex);
+        }
+        if (this.sandPaletteOverride)
+        {
+            const sp = resolveSandPalette(this.sandPaletteId, this.sandCustomHex);
+            const base = preset.palette;
+            if (base)
+            {
+                return {
+                    ...base,
+                    fine: sp.fine,
+                    coarse: sp.coarse,
+                    plainAlbedo: sp.plainAlbedo,
+                    boulderA: sp.boulderA,
+                    boulderB: sp.boulderB,
+                    waterStyle: preset.materialTheme === 9 ? sp.waterStyle : 1.0,
+                    rippleAmp: preset.materialTheme === 9 ? sp.rippleAmp : 1.0
+                };
+            }
+            return sp;
+        }
+        return preset.palette || null;
+    }
+
+    _rebuildOasisFoliage(preset)
+    {
+        if (!this.oasisFoliage) return;
+        if (preset?.hasOasisFoliage && this.channels && this.gridMode === '1x1')
+        {
+            const oType = preset.id === 'sand-dunes-oasis' ? this.oasisType : 'crescent-spring';
+            this.oasisFoliage.rebuild({
+                channels: this.channels,
+                worldSpan: this.worldSpan,
+                seed: this.seed,
+                oasisType: oType,
+                palmAnchors: this._oasisMeta?.palmAnchors || [],
+                boulderZones: this._oasisMeta?.boulderZones || []
+            });
+        }
+        else
+        {
+            this.oasisFoliage.clear();
+        }
+    }
+
     _syncFromGpu(includeAux = true)
     {
         this.lastStepReadback = this.gpu.stepCount;
         this.channels = this._readGpuChannelsToCpu(includeAux);
         this._flushPendingTalusToGpu();
         this._rebuildOverhangField(false);
-        this._rebuildRockInstances(DESERT_CANYON_PRESETS[this.mapIndex], this.seed);
+        const curPreset = DESERT_CANYON_PRESETS[this.mapIndex];
+        this._rebuildRockInstances(curPreset, this.seed);
+        this._rebuildOasisFoliage(curPreset);
         this._rebuildWindVisuals(false);
         this._syncRock2ToSimulation(false);
     }
@@ -1419,6 +1487,30 @@ export class DesertCanyonViewerApp
         let coarse = new Float32Array(n);
         let fine = new Float32Array(n);
         let water = new Float32Array(n);
+
+        if (typeof preset.customTerrainFn === 'function')
+        {
+            const guideBytes = new Uint8Array(n * 4);
+            const roadBytes = new Uint8Array(n * 4);
+            const customMeta = preset.customTerrainFn({
+                res: R,
+                worldSpan: WORLD_SPAN_M,
+                seed,
+                options: {
+                    oasisType: this.oasisType,
+                    duneStyle: this.duneStyle,
+                    oasisScale: this.oasisScale,
+                    relief: preset.terrainParams.relief,
+                    windAzimuth: preset.terrainParams.windAzimuth
+                },
+                bed,
+                coarse,
+                fine,
+                water,
+                guideBytes
+            });
+            return { preset, res: R, bed, coarse, fine, water, guideBytes, roadBytes, embeddedCount: 0, anchors: feats.anchors || {}, roadPolys: [], customMeta };
+        }
 
         if (preset.baseLandscape)
         {
@@ -1754,7 +1846,7 @@ export class DesertCanyonViewerApp
     {
         const target = DESERT_CANYON_PRESETS[idx];
         if (!target) return;
-        const switchToSingle = (target.id === 'overhanging-water-gorge' || idx === this.mapIndex) && this.gridMode !== '1x1';
+        const switchToSingle = (target.id === 'overhanging-water-gorge' || target.id === 'sand-dunes-oasis' || idx === this.mapIndex) && this.gridMode !== '1x1';
         if (switchToSingle)
         {
             this.gridMode = '1x1';
@@ -1796,13 +1888,20 @@ export class DesertCanyonViewerApp
         const coarse = new Float32Array(this._preReliefCoarse || n);
         const fine = new Float32Array(this._preReliefFine || n);
         const water = new Float32Array(this._preReliefWater || n);
-        applyRockSurfaceRelief(this._preReliefBed, bed, water, {
-            res: R,
-            worldSpan: this.worldSpan,
-            seed: this.seed,
-            config: this.reliefConfig,
-            windAzimuthDeg: this.gpu.params.windAzimuth ?? 28
-        });
+        if (preset.skipRockRelief)
+        {
+            bed.set(this._preReliefBed);
+        }
+        else
+        {
+            applyRockSurfaceRelief(this._preReliefBed, bed, water, {
+                res: R,
+                worldSpan: this.worldSpan,
+                seed: this.seed,
+                config: this.reliefConfig,
+                windAzimuthDeg: this.gpu.params.windAzimuth ?? 28
+            });
+        }
         const heights = new Float32Array(n);
         let minH = Infinity, maxH = -Infinity;
         for (let i = 0; i < n; i++)
@@ -1869,9 +1968,11 @@ export class DesertCanyonViewerApp
             this.activeAnchors = tr.anchors;
             this.activeTileAnchors[0] = tr.anchors;
             this.activeRoadPolys = tr.roadPolys;
+            this._oasisMeta = tr.customMeta || null;
         }
         else
         {
+            this._oasisMeta = null;
             const tileR = Math.min(512, Math.max(256, Math.round(R * 0.52)));
             const tileResults = [];
             for (const tile of this.gridLayout.tiles)
@@ -1952,15 +2053,18 @@ export class DesertCanyonViewerApp
         this._overhangBoost = overhangBoost;
         this._baseGuideBytes = new Uint8Array(guideBytes);
 
-        // Apply selected non-uniform geological surface detail layers (zero uniform waffle/crisscross!)
+        // Apply selected non-uniform geological surface detail layers (skip on silky wind-rippled sand dunes!)
         this._reliefDirty = false;
-        applyRockSurfaceRelief(this._preReliefBed, bed, water, {
-            res: R,
-            worldSpan: this.worldSpan,
-            seed,
-            config: this.reliefConfig,
-            windAzimuthDeg: this.gpu.params.windAzimuth ?? 28
-        });
+        if (!preset.skipRockRelief)
+        {
+            applyRockSurfaceRelief(this._preReliefBed, bed, water, {
+                res: R,
+                worldSpan: this.worldSpan,
+                seed,
+                config: this.reliefConfig,
+                windAzimuthDeg: this.gpu.params.windAzimuth ?? 28
+            });
+        }
 
         const gl = this.gl;
         this.roadBytes = roadBytes;
@@ -2015,11 +2119,12 @@ export class DesertCanyonViewerApp
         // fill with lakeRetention=0.96 / evaporation=0.04) never leak into later hydraulic play.
         {
             const bp = this.gpu.params;
+            const keepOasis = preset.keepOasisWater === true;
             this.baseSimParams = {
                 erosionStrength: bp.erosionStrength ?? DEFAULT_EROSION_PARAMS.erosionStrength,
                 rainIntensity: bp.rainIntensity ?? DEFAULT_EROSION_PARAMS.rainIntensity,
-                evaporation: Math.max(0.20, bp.evaporation ?? DEFAULT_EROSION_PARAMS.evaporation),
-                lakeRetention: Math.min(0.50, bp.lakeRetention ?? 0.36),
+                evaporation: keepOasis ? (bp.evaporation ?? 0.015) : Math.max(0.20, bp.evaporation ?? DEFAULT_EROSION_PARAMS.evaporation),
+                lakeRetention: keepOasis ? (bp.lakeRetention ?? 0.97) : Math.min(0.50, bp.lakeRetention ?? 0.36),
                 headwaterFlow: bp.headwaterFlow ?? 0.0,
                 dryAeolianMode: bp.dryAeolianMode ?? 0.45,
                 pipeFlowBlend: bp.pipeFlowBlend ?? DEFAULT_EROSION_PARAMS.pipeFlowBlend,
@@ -2030,6 +2135,7 @@ export class DesertCanyonViewerApp
         }
         this.overhangParams = getPresetOverhangDefaults(preset.id);
         this._rebuildOverhangField(true);
+        this._rebuildOasisFoliage(preset);
         // Never enable streamline overlays or floating debris automatically; wind erodes terrain directly.
         this.showWindStreamlines = false;
         this.showWindChips = false;
@@ -2932,8 +3038,8 @@ export class DesertCanyonViewerApp
         const acc = this._unifiedSdfErodeAccum;
         acc.w += dw; acc.r += dr; acc.t += dt; acc.h += dh;
         const total = acc.w + acc.r + acc.t + acc.h;
-        if (!force && total < 0.85) return;
-        const steps = force ? Math.max(1, Math.min(8, Math.round(total))) : Math.min(4, Math.floor(total));
+        if (!force && total < 0.50) return;
+        const steps = force ? Math.max(1, Math.min(8, Math.round(total))) : Math.max(1, Math.min(4, Math.ceil(total)));
         if (steps <= 0) return;
         const p = this.gpu.params;
         const wAz = (p.windAzimuth ?? 28) * DEG2RAD;
@@ -3331,10 +3437,10 @@ export class DesertCanyonViewerApp
                 this._syncRock2ToSimulation(false);
             }
             this._stepUnifiedSdfErosion(
-                this.liveAgents.wind ? liveTake * 0.18 : 0,
-                (this.liveAgents.hydraulic || this.liveAgents.chemical) ? liveTake * 0.12 : 0,
-                this.liveAgents.thermal ? liveTake * 0.12 : 0,
-                (this.liveAgents.water || this.liveAgents.hydraulic) ? liveTake * 0.16 : 0
+                this.liveAgents.wind ? liveTake * 0.26 : 0,
+                (this.liveAgents.hydraulic || this.liveAgents.chemical) ? liveTake * 0.18 : 0,
+                this.liveAgents.thermal ? liveTake * 0.14 : 0,
+                (this.liveAgents.water || this.liveAgents.hydraulic) ? liveTake * 0.24 : 0
             );
             this.activePhaseLabel = `Live · ${this._getActiveLiveAgentNames().join(' + ')}`;
             this._updateStatusUi(false);
@@ -3408,13 +3514,23 @@ export class DesertCanyonViewerApp
         const preset = DESERT_CANYON_PRESETS[this.mapIndex];
         const lt = LIGHTING_PRESETS[this.lightingKey] || LIGHTING_PRESETS.golden;
         const sunDir = this._sunDir();
+        const activePal = this._getActivePalette(preset);
         const plainAlbedo = this.viewMode === 0
-            ? (preset.plainAlbedo || [0.35, 0.22, 0.14])
+            ? (activePal?.plainAlbedo || preset.plainAlbedo || [0.35, 0.22, 0.14])
             : [0.06, 0.065, 0.075];
         const isWarmErg = preset.materialTheme === 6 || preset.materialTheme === 9;
         // Exact sunColor & hemisphere ambient matching TERRAIN_RENDER_FRAG for a 0-seam perimeter join
         const terrainSunLin = isWarmErg ? [2.48, 2.16, 1.82] : [2.35, 2.20, 1.98];
-        const groundAmb = isWarmErg ? [0.145, 0.095, 0.108] : [0.18, 0.15, 0.13];
+        let groundAmb = isWarmErg ? [0.145, 0.095, 0.108] : [0.18, 0.15, 0.13];
+        if (activePal && (isWarmErg || preset.materialTheme === 5) && (activePal.rippleAmp ?? 1.0) > 1.5 && activePal.fine)
+        {
+            const f = activePal.fine;
+            groundAmb = [
+                0.045 * 0.28 + (f[0] * 0.22 + 0.02) * 0.72,
+                0.052 * 0.28 + (f[1] * 0.22 + 0.018) * 0.72,
+                0.068 * 0.28 + (f[2] * 0.22 + 0.024) * 0.72
+            ];
+        }
         const skyAmb = isWarmErg ? [0.28, 0.33, 0.48] : [0.36, 0.44, 0.56];
 
         const pose = this._getCameraPose();
@@ -3507,7 +3623,7 @@ export class DesertCanyonViewerApp
             vecDispTex: useVd ? this.vecDispTex : null,
             maxMeshLod: this.gridRes >= 2048 ? 1536 : this.gridRes,
             brushLocal,
-            palette: preset.palette || null,
+            palette: activePal,
             noFoliage: preset.noFoliage === true
         });
 
@@ -3613,7 +3729,31 @@ export class DesertCanyonViewerApp
             gl.activeTexture(gl.TEXTURE0);
         }
 
-        // 5. Optional GrassSystem5079 oasis grass & particles (and optional RockCalving5079 when toggled on)
+        // 5. Dedicated instanced 3D Oasis Date Palms, Shoreline Reeds & Sandstone Boulders (#10 & #13)
+        if (this.oasisFoliage && this.oasisFoliage.ready && this.viewMode === 0 && preset.hasOasisFoliage && this.gridMode === '1x1')
+        {
+            const wAz = (this.gpu.params.windAzimuth ?? 164) * DEG2RAD;
+            this.oasisFoliage.render({
+                viewProj,
+                eye,
+                sunDir,
+                sunLin: terrainSunLin,
+                skyAmb,
+                groundAmb,
+                terrainTex: this.gpu.terrainTex[this.gpu.terrainIdx],
+                worldSpan: this.worldSpan,
+                gridRes: this.gpu.gridRes,
+                timeSec,
+                palette: activePal,
+                windDirXZ: [Math.cos(wAz), Math.sin(wAz)],
+                windSpeed: this.gpu.params.windSpeed ?? 0.72,
+                showPalms: this.showPalms,
+                showReeds: this.showReeds,
+                showBoulders: this.showBoulders
+            });
+        }
+
+        // 5b. Optional GrassSystem5079 oasis grass & particles (and optional RockCalving5079 when toggled on)
         if (this.showCalvedRocks && this.viewMode === 0 && this.phaseQueue.length === 0)
         {
             this.gpu.renderRocks(viewProj, eye, sunDir, timeSec, {}, { viewMode: 0, fogEnabled: false });
@@ -4076,6 +4216,110 @@ export class DesertCanyonViewerApp
             this.lightingKey = ev.target.value;
         });
 
+        // Sand Dunes & Oasis controls (12 global desert sand palettes + custom hex + 5 oasis types + 4 dune forms)
+        const swatchBox = document.getElementById('dc-sand-swatches');
+        if (swatchBox)
+        {
+            swatchBox.textContent = '';
+            for (const sp of SAND_PALETTES)
+            {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'dc-swatch';
+                btn.dataset.sandPal = sp.id;
+                btn.style.background = sp.swatchHex;
+                btn.title = `${sp.name} (${sp.region})`;
+                btn.setAttribute('aria-label', `${sp.name} — ${sp.region}`);
+                btn.addEventListener('click', () =>
+                {
+                    this.sandPaletteId = sp.id;
+                    this.sandCustomHex = sp.swatchHex;
+                    if (DESERT_CANYON_PRESETS[this.mapIndex]?.id !== 'sand-dunes-oasis') this.sandPaletteOverride = true;
+                    this._renderOasisUi();
+                });
+                swatchBox.appendChild(btn);
+            }
+        }
+        document.getElementById('dc-sand-custom')?.addEventListener('input', (ev) =>
+        {
+            this.sandCustomHex = ev.target.value || '#e4b062';
+            this.sandPaletteId = 'custom';
+            if (DESERT_CANYON_PRESETS[this.mapIndex]?.id !== 'sand-dunes-oasis') this.sandPaletteOverride = true;
+            this._renderOasisUi();
+        });
+        document.getElementById('dc-sand-reset')?.addEventListener('click', () =>
+        {
+            const cur = DESERT_CANYON_PRESETS[this.mapIndex];
+            this.sandPaletteId = cur?.defaultSandPalette || 'sahara-gold';
+            this.sandCustomHex = resolveSandPalette(this.sandPaletteId).swatchHex;
+            this.sandPaletteOverride = false;
+            this._renderOasisUi();
+        });
+        const rebuildOasisMap = () =>
+        {
+            const cur = DESERT_CANYON_PRESETS[this.mapIndex];
+            if (cur?.id === 'sand-dunes-oasis')
+            {
+                this.loadMap(this.mapIndex, this.seed, false);
+            }
+            else
+            {
+                const idx13 = DESERT_CANYON_PRESETS.findIndex(p => p.id === 'sand-dunes-oasis');
+                if (idx13 >= 0) this._openMapStandalone(idx13);
+            }
+        };
+        const oasisSel = document.getElementById('dc-oasis-type');
+        if (oasisSel)
+        {
+            oasisSel.textContent = '';
+            for (const ot of OASIS_TYPES)
+            {
+                const opt = document.createElement('option');
+                opt.value = ot.id;
+                opt.textContent = ot.name;
+                oasisSel.appendChild(opt);
+            }
+            oasisSel.addEventListener('change', () =>
+            {
+                this.oasisType = oasisSel.value;
+                this._renderOasisUi();
+                rebuildOasisMap();
+            });
+        }
+        const duneSel = document.getElementById('dc-dune-style');
+        if (duneSel)
+        {
+            duneSel.textContent = '';
+            for (const ds of DUNE_STYLES)
+            {
+                const opt = document.createElement('option');
+                opt.value = ds.id;
+                opt.textContent = ds.name;
+                duneSel.appendChild(opt);
+            }
+            duneSel.addEventListener('change', () =>
+            {
+                this.duneStyle = duneSel.value;
+                this._renderOasisUi();
+                rebuildOasisMap();
+            });
+        }
+        const oScaleR = document.getElementById('dc-oasis-scale');
+        const oScaleN = document.getElementById('dc-oasis-scale-num');
+        const applyOasisScale = (raw, commit) =>
+        {
+            this.oasisScale = Clamp(Number(raw) || 1.0, 0.60, 1.40);
+            if (oScaleR) { oScaleR.value = String(this.oasisScale); syncRangeFill(oScaleR); }
+            if (oScaleN) oScaleN.value = this.oasisScale.toFixed(2);
+            if (commit && DESERT_CANYON_PRESETS[this.mapIndex]?.id === 'sand-dunes-oasis') rebuildOasisMap();
+        };
+        oScaleR?.addEventListener('input', () => applyOasisScale(oScaleR.value, false));
+        oScaleR?.addEventListener('change', () => applyOasisScale(oScaleR.value, true));
+        oScaleN?.addEventListener('change', () => applyOasisScale(oScaleN.value, true));
+        document.getElementById('dc-tog-palms')?.addEventListener('change', (ev) => { this.showPalms = Boolean(ev.target.checked); });
+        document.getElementById('dc-tog-reeds')?.addEventListener('change', (ev) => { this.showReeds = Boolean(ev.target.checked); });
+        document.getElementById('dc-tog-boulders')?.addEventListener('change', (ev) => { this.showBoulders = Boolean(ev.target.checked); });
+
         document.querySelectorAll('[data-cam]').forEach(btn =>
         {
             btn.addEventListener('click', () => this._setCameraFromPreset(btn.dataset.cam, false));
@@ -4248,6 +4492,44 @@ export class DesertCanyonViewerApp
             const active = this.gridMode === '1x1' && (b.dataset.quickMap === p.id || b.dataset.quickMap === String(p.index));
             b.classList.toggle('is-active', active);
         });
+        const oasisPanel = document.getElementById('dc-oasis-panel');
+        const reliefPanel = document.getElementById('dc-relief-panel');
+        if (oasisPanel && (p.id === 'sand-dunes-oasis' || p.id === 'crescent-dunes-oasis')) oasisPanel.open = true;
+        if (reliefPanel && p.id === 'sand-dunes-oasis') reliefPanel.open = false;
+        this._renderOasisUi();
+    }
+
+    _renderOasisUi()
+    {
+        const p = DESERT_CANYON_PRESETS[this.mapIndex];
+        const useSand = p?.id === 'sand-dunes-oasis' || this.sandPaletteOverride;
+        const sp = resolveSandPalette(this.sandPaletteId, this.sandCustomHex);
+        const badge = document.getElementById('dc-sand-pal-badge');
+        if (badge) badge.textContent = useSand ? sp.name : 'Map Default';
+        const reg = document.getElementById('dc-sand-pal-region');
+        if (reg) reg.textContent = useSand ? sp.region : 'Click swatch to tint';
+        document.querySelectorAll('[data-sand-pal]').forEach(btn =>
+        {
+            btn.classList.toggle('is-active', useSand && btn.dataset.sandPal === this.sandPaletteId);
+        });
+        const cIn = document.getElementById('dc-sand-custom');
+        const cHex = document.getElementById('dc-sand-custom-hex');
+        if (cIn && sp.swatchHex) cIn.value = sp.swatchHex;
+        if (cHex && sp.swatchHex) cHex.textContent = sp.swatchHex.toUpperCase();
+        const oSel = document.getElementById('dc-oasis-type');
+        if (oSel) oSel.value = this.oasisType;
+        const oDesc = document.getElementById('dc-oasis-desc');
+        if (oDesc)
+        {
+            const meta = OASIS_TYPES.find(o => o.id === this.oasisType);
+            oDesc.textContent = meta ? meta.desc : '';
+        }
+        const dSel = document.getElementById('dc-dune-style');
+        if (dSel) dSel.value = this.duneStyle;
+        const oScaleR = document.getElementById('dc-oasis-scale');
+        const oScaleN = document.getElementById('dc-oasis-scale-num');
+        if (oScaleR) { oScaleR.value = String(this.oasisScale); syncRangeFill(oScaleR); }
+        if (oScaleN) oScaleN.value = this.oasisScale.toFixed(2);
     }
 
     _syncResolutionUi(displayRes = this.gridRes, previewing = false)
@@ -4292,6 +4574,10 @@ export class DesertCanyonViewerApp
         setChk('dc-tog-windchips', this.showWindChips);
         setChk('dc-tog-particles', this.showParticles);
         setChk('dc-tog-grass', this.showGrass);
+        setChk('dc-tog-palms', this.showPalms);
+        setChk('dc-tog-reeds', this.showReeds);
+        setChk('dc-tog-boulders', this.showBoulders);
+        this._renderOasisUi();
         setChk('dc-tog-overhang', this.overhangParams.enabled);
         const ohBadge = document.getElementById('dc-oh-badge');
         if (ohBadge) ohBadge.textContent = this.overhangParams.enabled ? 'ON' : 'OFF';

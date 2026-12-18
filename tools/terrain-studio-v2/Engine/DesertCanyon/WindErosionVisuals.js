@@ -705,9 +705,8 @@ void main() {
   alpha += head * core * vFade * nearFade * uOpacity * (0.34 + 0.36 * abrMask);
   alpha = clamp(alpha, 0.0, 0.95);
 
-  // Gentle distance fog blend
-  float fogT = 1.0 - exp(-vCamDist * 0.00058);
-  vec3 linearOut = mix(col, uFogLin, clamp(fogT, 0.0, 0.68));
+  // Zero distance fog — keep streamlines crisp when zooming in and out
+  vec3 linearOut = col;
   // Subtle sRGB encode to match DesertCanyonViewerApp ACES-lit swapchain (gamma ~2.2)
   vec3 srgbOut = pow(max(vec3(0.0), linearOut), vec3(1.0 / 2.2));
   outColor = vec4(srgbOut, alpha);
@@ -841,8 +840,7 @@ void main() {
     alpha *= soft * 0.44;
   }
 
-  float fogT = 1.0 - exp(-vCamDist * 0.00052);
-  linCol = mix(linCol, uFogLin, clamp(fogT, 0.0, 0.72));
+  // Zero distance fog — keep wind-eroded chips crisp at every zoom distance
   // Reinhard + gamma encode matching main scene
   vec3 mapped = linCol / (1.0 + linCol * 0.55);
   vec3 srgb = pow(max(vec3(0.0), mapped), vec3(1.0 / 2.2));

@@ -4465,7 +4465,7 @@ void main() {
   }
 
   float camDist = length(uCameraPos - vWorldPos);
-  if (uMaterialTheme != 7) {
+  if (uMaterialTheme != 7 && uWorldHorizon.w >= -0.5) {
     if (uWorldHorizon.w > 0.5) {
       float fog = 1.0 - exp(-max(0.0, camDist - span * 0.22) * 0.00042);
       litColor = mix(litColor, uWorldHorizon.rgb, clamp(fog, 0.0, 0.96));
@@ -4751,6 +4751,7 @@ uniform int uMaterialTheme;
 uniform int uFabricMode;
 uniform float uSeed;
 uniform float uChemWeather;
+uniform float uDisableFog;
 
 ${COMMON_GEOLOGY_GLSL}
 
@@ -5004,7 +5005,7 @@ void main() {
   vec3 lit = albedo * (sunRad + amb) + vec3(spec);
 
   float camDist = length(uCameraPos - sdfWorldPos);
-  if (uMaterialTheme != 7) {
+  if (uMaterialTheme != 7 && uDisableFog < 0.5) {
     float fog = 1.0 - exp(-max(0.0, camDist - span * 0.55) * 0.0009);
     lit = mix(lit, vec3(0.045, 0.055, 0.070), clamp(fog, 0.0, 0.45));
   }
@@ -5293,6 +5294,7 @@ uniform vec3 uSunDir;
 uniform vec4 uRenderDomain; // (worldSpan, gridRes, showWater, timeSec)
 uniform int uViewMode;
 uniform int uMaterialTheme;
+uniform float uDisableFog;
 
 ${COMMON_GEOLOGY_GLSL}
 
@@ -5352,7 +5354,7 @@ void main() {
   vec3 lit = albedo * (sunRad + amb) + sssTint * backlit * shadow * 0.42;
 
   float camDist = length(uCameraPos - vWorldPos);
-  if (uMaterialTheme != 7) {
+  if (uMaterialTheme != 7 && uDisableFog < 0.5) {
     float fog = 1.0 - exp(-max(0.0, camDist - span * 0.55) * 0.0009);
     lit = mix(lit, vec3(0.045, 0.055, 0.070), clamp(fog, 0.0, 0.45));
   }

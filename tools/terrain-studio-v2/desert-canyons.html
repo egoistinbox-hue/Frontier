@@ -4,24 +4,26 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Desert Canyons Showcase — Terrain Studio v2 (Project Zero)</title>
-  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218m" />
-  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218m" />
+  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218n" />
+  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218n" />
   <script type="importmap">
   {
     "imports": {
-      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218m",
-      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218m",
-      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218m",
-      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218m",
-      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218m",
-      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218m",
-      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218m",
-      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218m",
-      "./Engine/DesertCanyon/RockSurfaceRelief.js": "./Engine/DesertCanyon/RockSurfaceRelief.js?v=20261218m",
-      "./Engine/DesertCanyon/CompositeGridBuilder.js": "./Engine/DesertCanyon/CompositeGridBuilder.js?v=20261218m",
-      "./Engine/DesertCanyon/DesertRock2Presets.js": "./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218m",
-      "./Engine/DesertCanyon/DesertRock2Worker.js": "./Engine/DesertCanyon/DesertRock2Worker.js?v=20261218m",
-      "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261218m"
+      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218n",
+      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218n",
+      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218n",
+      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218n",
+      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218n",
+      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218n",
+      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218n",
+      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218n",
+      "./Engine/DesertCanyon/RockSurfaceRelief.js": "./Engine/DesertCanyon/RockSurfaceRelief.js?v=20261218n",
+      "./Engine/DesertCanyon/CompositeGridBuilder.js": "./Engine/DesertCanyon/CompositeGridBuilder.js?v=20261218n",
+      "./Engine/DesertCanyon/DesertRock2Presets.js": "./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218n",
+      "./Engine/DesertCanyon/DesertRock2Worker.js": "./Engine/DesertCanyon/DesertRock2Worker.js?v=20261218n",
+      "./Engine/DesertCanyon/UnifiedSdfGorge.js": "./Engine/DesertCanyon/UnifiedSdfGorge.js?v=20261218n",
+      "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261218n",
+      "./Engine/RockCliff/RockFormation2Viewport.js": "./Engine/RockCliff/RockFormation2Viewport.js?v=20261218n"
     }
   }
   </script>
@@ -49,7 +51,7 @@
     /* Top floating Project Zero chrome */
     #dc-topbar {
       position: fixed; top: 12px; left: 12px; right: 12px; z-index: 12;
-      display: flex; align-items: center; gap: 8px; pointer-events: none;
+      display: flex; align-items: center; flex-wrap: wrap; gap: 6px; pointer-events: none;
     }
     .dc-chip {
       pointer-events: auto;
@@ -71,7 +73,7 @@
     #dc-subtitle {
       color: var(--pz-muted, #8a8f98);
       font: 400 11px/1.2 var(--pz-font);
-      max-width: 420px;
+      max-width: 240px;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .dc-spacer { flex: 1; }
@@ -268,7 +270,8 @@
       font-size: 11px !important;
       white-space: nowrap;
     }
-    #dc-drawer.pz-right .pz-btn.is-active {
+    #dc-drawer.pz-right .pz-btn.is-active,
+    #dc-topbar .pz-btn.is-active {
       background: var(--pz-white) !important;
       color: var(--pz-white-ink) !important;
       border-color: var(--pz-white) !important;
@@ -434,9 +437,17 @@
     <button id="dc-toggle-drawer" class="pz-btn" type="button">Panels</button>
     <div class="dc-chip">
       <div>
-        <div id="dc-title">11 + 12 · S-Bend &amp; Overhanging Gorge</div>
-        <div id="dc-subtitle">Unified Multi-Landscape GPU Grid · 3D Overhangs &amp; Cave · Rock 2.0</div>
+        <div id="dc-title">11 · S-Bend Cathedral Canyon</div>
+        <div id="dc-subtitle">Standalone 1000×1000 m · Rock 2.0 Unified Bedrock · Zero Fog</div>
       </div>
+    </div>
+    <div style="display:flex;gap:4px;align-items:center;" role="group" aria-label="Quick map switch">
+      <button class="pz-btn is-active" type="button" data-quick-map="s-bend-cathedral-canyon" title="Open standalone #11 S-Bend Cathedral Canyon (1×1)">#11 Canyon</button>
+      <button class="pz-btn" type="button" data-quick-map="overhanging-water-gorge" title="Open standalone #12 Overhanging Gorge — 1 unified stacked-rock 3D SDF (1×1)">#12 Gorge (1 SDF)</button>
+    </div>
+    <div style="display:flex;gap:4px;align-items:center;" role="group" aria-label="Camera mode">
+      <button class="pz-btn is-active" type="button" data-cam-mode="orbit" title="Orbit camera: Left-drag rotate, Right/Shift pan, Scroll zoom (WASD disabled) [C]">Orbit</button>
+      <button class="pz-btn" type="button" data-cam-mode="fly" title="Unreal-style Fly camera: Drag look, WASD move, Q/E up/down, Shift boost, RMB+Scroll speed [C]">Fly (Unreal)</button>
     </div>
     <div class="dc-spacer"></div>
     <button id="dc-open-studio" class="pz-btn pz-btn-primary" type="button">Open in Studio v2</button>
@@ -492,22 +503,22 @@
           <div class="property-row">
             <div class="dc-label-row">
               <span class="property-label">Landscape Grid (Unified Sim)</span>
-              <span id="dc-grid-span-meta" class="dc-label-meta">1600 m</span>
+              <span id="dc-grid-span-meta" class="dc-label-meta">1000 m</span>
             </div>
             <div class="dc-grid3">
-              <button class="pz-btn" type="button" data-grid-mode="1x1" title="Single 1000×1000 m landscape">1×1</button>
-              <button class="pz-btn is-active" type="button" data-grid-mode="2x1" title="2 linked landscapes simulating as 1 (default: #11 + #12 Gorge &amp; Cave)">2×1</button>
+              <button class="pz-btn is-active" type="button" data-grid-mode="1x1" title="Single 1000×1000 m landscape (default — keeps #11 &amp; #12 separate for fast iteration)">1×1</button>
+              <button class="pz-btn" type="button" data-grid-mode="2x1" title="2 linked landscapes simulating as 1 (e.g. #11 + #12 Gorge)">2×1</button>
               <button class="pz-btn" type="button" data-grid-mode="2x2" title="4 landscapes in a unified 2×2 grid simulating simultaneously as 1">2×2 (4)</button>
             </div>
             <div id="dc-grid-slots" style="display:flex;flex-direction:column;gap:5px;margin-top:4px;"></div>
-            <div class="dc-hint">All grid tiles live in ONE continuous GPU terrain — water &amp; erosion cross seams live. Toggle Lock to freeze any tile.</div>
+            <div class="dc-hint">Defaults to 1×1 so #11 and #12 stay separate for fast iteration. Switch to 2×1 or 2×2 anytime to combine tiles into one GPU terrain.</div>
           </div>
 
           <div class="property-row">
             <span class="property-label">Quick Views</span>
             <div class="dc-grid3">
               <button class="pz-btn is-active" type="button" data-cam="hero">Hero</button>
-              <button class="pz-btn" type="button" data-cam="seam">Seam Link</button>
+              <button class="pz-btn" type="button" data-cam="ground">Ground</button>
               <button class="pz-btn" type="button" data-cam="cave">Gorge &amp; Cave</button>
             </div>
           </div>
@@ -839,7 +850,7 @@
             <label class="property-label" for="dc-tog-rocks">Rock 2.0 3D Overhangs &amp; Bridges</label>
             <label class="switch"><input id="dc-tog-rocks" type="checkbox" checked /><span></span></label>
           </div>
-          <div class="dc-hint">Map 11 embeds Rock 2.0 into GPU bedrock. Map 12 embeds its cliff spines, river boulders &amp; side outcrops directly into GPU bedrock and co-simulates its overhanging brows, cantilevers &amp; 7 cliff-to-cliff arches live with the terrain.</div>
+          <div class="dc-hint">Map 11 embeds Rock 2.0 into GPU bedrock. Map 12 builds its stacked-rock cliffs, overhanging brows, 7 arches, skylights &amp; river boulders inside ONE unified GPU-raymarched 3D SDF (zero separate pieces, zero facets) with live volumetric GPU erosion.</div>
           <div class="toggle-row">
             <label class="property-label" for="dc-tog-calved">Calved Boulders</label>
             <label class="switch"><input id="dc-tog-calved" type="checkbox" /><span></span></label>
@@ -873,7 +884,15 @@
         </summary>
         <div class="group-content">
           <div class="property-row">
-            <label class="property-label" for="dc-weather-select">Weathering Detail</label>
+            <label class="property-label" for="dc-sdf-quality">Unified 3D SDF Quality (#12)</label>
+            <select id="dc-sdf-quality" class="studio-select">
+              <option value="fast">Fast (176×48×120)</option>
+              <option value="hq" selected>HQ (240×64×160)</option>
+              <option value="ultra">Ultra (304×80×200)</option>
+            </select>
+          </div>
+          <div class="property-row">
+            <label class="property-label" for="dc-weather-select">Weathering Detail (#01–#10)</label>
             <select id="dc-weather-select" class="studio-select">
               <option value="plain">Fast SDF</option>
               <option value="basic" selected>Strata</option>
@@ -907,6 +926,13 @@
             </select>
           </div>
           <div class="property-row">
+            <span class="property-label">Camera Mode (Exclusive)</span>
+            <div class="dc-grid2">
+              <button class="pz-btn is-active" type="button" data-cam-mode="orbit">Orbit</button>
+              <button class="pz-btn" type="button" data-cam-mode="fly">Fly (Unreal)</button>
+            </div>
+          </div>
+          <div class="property-row">
             <span class="property-label">Camera Preset</span>
             <div class="dc-grid3">
               <button class="pz-btn is-active" type="button" data-cam="hero">Hero</button>
@@ -918,7 +944,7 @@
             </div>
           </div>
           <button id="dc-export-obj" class="pz-btn pz-btn-primary" type="button">Export Eroded Terrain .OBJ</button>
-          <div class="dc-hint">Drag orbit · Shift/Right pan · Scroll zoom · WASD/QE fly · Space play</div>
+          <div id="dc-cam-hint" class="dc-hint">Orbit · Left-drag rotate · Right/Shift-drag pan · Scroll zoom · (WASD disabled in Orbit) · C switch to Fly</div>
         </div>
       </details>
 
@@ -941,6 +967,6 @@
 
   <div id="dc-error" hidden></div>
 
-  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218m"></script>
+  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218n"></script>
 </body>
 </html>

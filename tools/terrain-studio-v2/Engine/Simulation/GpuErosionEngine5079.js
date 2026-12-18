@@ -2533,7 +2533,8 @@ export class GpuErosionEngine5079 {
     gl.uniform1f(this._u(prog, 'uUseVecDisp'), opts.vecDispTex ? 1.0 : 0.0);
     gl.uniform1f(this._u(prog, 'uMaskOverlay'), opts.maskOverlay ? 1.0 : 0.0);
     const wh = opts.worldHorizon;
-    gl.uniform4f(this._u(prog, 'uWorldHorizon'), wh ? wh[0] : 0, wh ? wh[1] : 0, wh ? wh[2] : 0, wh ? 1.0 : 0.0);
+    const whMode = (opts.fogEnabled === false) ? -1.0 : (wh ? 1.0 : 0.0);
+    gl.uniform4f(this._u(prog, 'uWorldHorizon'), wh ? wh[0] : 0, wh ? wh[1] : 0, wh ? wh[2] : 0, whMode);
     const ef = opts.edgeFalloff;
     gl.uniform4f(this._u(prog, 'uEdgeFalloff'), ef ? ef[0] : 0.72, ef ? ef[1] : 0.98, ef ? Number(ef[2] || 0) : 0.0, opts.roadTex ? 1.0 : 0.0);
     const ep = opts.edgePlainCol;
@@ -2604,6 +2605,7 @@ export class GpuErosionEngine5079 {
     gl.uniform1i(this._u(prog, 'uFabricMode'), this._fabricCode());
     gl.uniform1f(this._u(prog, 'uSeed'), p.seed);
     gl.uniform1f(this._u(prog, 'uChemWeather'), p.chemicalWeathering ?? 0.7);
+    gl.uniform1f(this._u(prog, 'uDisableFog'), opts.fogEnabled === false ? 1.0 : 0.0);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.rockInstVbo);
     const subs = this.rockCalving.atlas.submeshes;
@@ -2665,6 +2667,7 @@ export class GpuErosionEngine5079 {
     gl.uniform1i(this._u(prog, 'uViewMode'), viewCode);
     gl.uniform1i(this._u(prog, 'uMaterialTheme'), this._themeCode());
     gl.uniform1f(this._u(prog, 'uSeed'), p.seed);
+    gl.uniform1f(this._u(prog, 'uDisableFog'), opts.fogEnabled === false ? 1.0 : 0.0);
 
     gl.drawElementsInstanced(gl.TRIANGLES, shared.grassIndexCount, gl.UNSIGNED_SHORT, 0, tuftCount);
     gl.enable(gl.CULL_FACE);

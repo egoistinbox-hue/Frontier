@@ -27,7 +27,12 @@ import {
     LIGHTING_PRESETS,
     WORLD_SPAN_M
 } from './DesertCanyonPresets.js';
-import { DESERT_ROCK2_MAP } from './DesertRock2Presets.js';
+import {
+    DESERT_ROCK2_MAP,
+    buildDesertRock2Document,
+    GORGE_UNIFIED_BOUNDS_LOCAL
+} from './DesertRock2Presets.js';
+import { UnifiedSdfGorge, UNIFIED_SDF_QUALITIES } from './UnifiedSdfGorge.js';
 import { embedRock2FormationsIntoHeightfield } from './Rock2TerrainEmbed.js';
 import { WindErosionVisuals } from './WindErosionVisuals.js';
 import {
@@ -97,10 +102,11 @@ void main() {
   vec3 skyZLin = pow(max(uSkyZ, vec3(0.0)), vec3(2.2));
   vec3 skyHLin = pow(max(uSkyH, vec3(0.0)), vec3(2.2));
   vec3 sky = mix(skyHLin, skyZLin, pow(elev, 0.54));
-  float horBand = exp(-abs(rd.y) * 8.5);
-  sky = mix(sky, uFogLin, horBand * 0.90);
+  // Crisp clean sky horizon (no milky close-up fog washout)
+  float horBand = exp(-abs(rd.y) * 14.0);
+  sky = mix(sky, skyHLin * 1.06, horBand * 0.22);
   if (rd.y < 0.0) {
-    sky = mix(uFogLin, uFogLin * 0.78, clamp(-rd.y * 4.5, 0.0, 1.0));
+    sky = mix(skyHLin * 0.92, skyHLin * 0.62, clamp(-rd.y * 4.5, 0.0, 1.0));
   }
   vec3 L = normalize(uSunDir);
   float mu = max(0.0, dot(rd, L));
@@ -144,9 +150,10 @@ void main() {
   vec3 N = vec3(0.0, 1.0, 0.0);
   vec3 L = normalize(uSunDir);
   vec3 lit = uPlainAlbedo * (uSunLin * max(0.0, dot(N, L)) + uSkyAmb);
+  // Zero close/mid-range fog — keep plain crisp when zooming in and out (soft clip only at far 10–12 km edge)
   float camDist = length(uCameraPos - vWorldPos);
-  float fog = 1.0 - exp(-max(0.0, camDist - uSpan * 0.22) * 0.00042);
-  lit = mix(lit, uFogLin, clamp(fog, 0.0, 0.99));
+  float edgeFade = smoothstep(9000.0, 12000.0, camDist);
+  lit = mix(lit, uFogLin, edgeFade * 0.55);
   vec3 x = max(vec3(0.0), lit);
   vec3 mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
   outColor = vec4(pow(max(vec3(1e-6), clamp(mapped, 0.0, 1.0)), vec3(1.0 / 2.2)), 1.0);
@@ -351,10 +358,7 @@ void main() {
     lit = mix(lit, vec3(0.18, 0.52, 0.96), vMaskLock * 0.34);
   }
 
-  float camDist = length(uCameraPos - vWorldPos);
-  float fog = 1.0 - exp(-max(0.0, camDist - uSpan * 0.22) * 0.00042);
-  lit = mix(lit, uFogLin, clamp(fog, 0.0, 0.96));
-
+  // Zero distance fog — keep rock meshes crisp when zooming in and out
   vec3 x = max(vec3(0.0), lit);
   vec3 mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
   outColor = vec4(pow(max(vec3(1e-6), clamp(mapped, 0.0, 1.0)), vec3(1.0 / 2.2)), 1.0);
@@ -542,7 +546,7 @@ class Rock2BakePool
         this.useWorkers = typeof Worker !== 'undefined';
         if (this.useWorkers)
         {
-            const url = new URL('./DesertRock2Worker.js?v=20261218m', import.meta.url);
+            const url = new URL('./DesertRock2Worker.js?v=20261218n', import.meta.url);
             for (let i = 0; i < count; i++)
             {
                 try
@@ -633,7 +637,7 @@ class Rock2BakePool
         if (!this.useWorkers && this.queue.length > 0)
         {
             const item = this.queue.shift();
-            import('./DesertRock2Worker.js?v=20261218m')
+            import('./DesertRock2Worker.js?v=20261218n')
                 .then(mod => item.resolve(mod.bakeDesertRock2Sync(item.req)))
                 .catch(item.reject)
                 .finally(() => this._pump());
@@ -685,12 +689,10 @@ export class DesertCanyonViewerApp
         this.resOptions = TERRAIN_RESOLUTION_OPTIONS.filter(r => r <= this.maxTexSize);
         if (this.resOptions.length === 0) this.resOptions = [256, 512];
         const reqRes = Number(urlParams.get('res'));
-        // Multi-landscape grid mode: default to '2x1' (#11 S-Bend + #12 Overhanging Gorge & Cave)
-        // unless ?grid= overrides or a specific non-11 ?map= is requested without ?grid=.
-        const reqMapEarly = urlParams.get('map');
+        // Multi-landscape grid mode: default to '1x1' (keeps #11 and #12 separated on their own for fast iteration;
+        // use ?grid=2x1 or ?grid=2x2 or the Landscape Grid buttons to combine tiles into one unified GPU terrain).
         const reqGrid = urlParams.get('grid');
-        const wantDefaultSingle = Boolean(reqMapEarly && reqMapEarly !== '11' && reqMapEarly !== 's-bend-cathedral-canyon' && !reqGrid);
-        this.gridMode = (reqGrid && GRID_MODES[reqGrid]) ? reqGrid : (wantDefaultSingle ? '1x1' : '2x1');
+        this.gridMode = (reqGrid && GRID_MODES[reqGrid]) ? reqGrid : '1x1';
         this.gridSlots = [...DEFAULT_GRID_SLOTS];
         this.tileLocks = [false, false, false, false];
         this.gridLayout = getGridLayout(this.gridMode);
@@ -739,6 +741,12 @@ export class DesertCanyonViewerApp
         this.vecDispTex = this._createRgba32fTexture(4);
         this.gpu.erosionGuideTex = this.guideTex;
         this.windVisuals = new WindErosionVisuals(this.gl, this.worldSpan);
+        this.unifiedSdf = new UnifiedSdfGorge(this.gl, this.emptyVao);
+        const reqSdfQ = urlParams.get('sdf');
+        this.unifiedSdfQuality = (reqSdfQ && UNIFIED_SDF_QUALITIES[reqSdfQ]) ? reqSdfQ : (isLikelySoftware ? 'fast' : 'hq');
+        this.unifiedSdf.setQuality(this.unifiedSdfQuality);
+        this.unifiedSdfTile = null;
+        this._unifiedSdfErodeAccum = { w: 0, r: 0, t: 0, h: 0 };
 
         // Default to Preset #11 (S-Bend Cathedral Canyon — unified Rock 2.0 bedrock)
         const defIdx = Math.max(0, DESERT_CANYON_PRESETS.findIndex(p => p.index === 11 || p.id === 's-bend-cathedral-canyon'));
@@ -809,6 +817,9 @@ export class DesertCanyonViewerApp
         this.embeddedRockCount = 0;
         this.lastStepReadback = 0;
 
+        // Mutually exclusive camera systems: 'orbit' (LMB rotate around target, RMB/MMB/Shift pan, wheel zoom; WASD/QE off)
+        // OR 'fly' (Unreal-style eye-centered freelook + 3D WASD/QE + Shift boost + wheel speed/dolly; NO orbit pivot!).
+        this.cameraMode = 'orbit';
         this.target = [0, 32, -85];
         this.goalTarget = [0, 32, -85];
         this.yaw = 0.0;
@@ -817,6 +828,14 @@ export class DesertCanyonViewerApp
         this.goalPitch = 0.08;
         this.dist = 370;
         this.goalDist = 370;
+        this.flyPos = [0, 140, 360];
+        this.goalFlyPos = [0, 140, 360];
+        this.flyYaw = 0.0;
+        this.goalFlyYaw = 0.0;
+        this.flyPitch = -0.08;
+        this.goalFlyPitch = -0.08;
+        this.flySpeed = 160;
+        this.rmbDown = false;
         this.keys = new Set();
         this.dragging = null;
         this.lastPtr = [0, 0];
@@ -1521,6 +1540,40 @@ export class DesertCanyonViewerApp
                 res: R, worldSpan: WORLD_SPAN_M, seed, bed, coarse, fine, water, stageFilter: 'river-ledge', maxSdfRes, microReliefScale: 0
             });
         }
+        // Subtle low submerged boulder mounds hidden inside unified 3D SDF river boulders so GPU water deflects cleanly
+        if (Array.isArray(feats.waterDeflectors) && feats.waterDeflectors.length > 0)
+        {
+            const halfW = WORLD_SPAN_M * 0.5;
+            const cellM = WORLD_SPAN_M / (R - 1);
+            for (const b of feats.waterDeflectors)
+            {
+                const rad = Math.max(2.0, (b.r || 8.0) * 0.78);
+                const r2Max = rad * rad;
+                const x0 = Math.max(0, Math.floor((b.x - rad + halfW) / cellM));
+                const x1 = Math.min(R - 1, Math.ceil((b.x + rad + halfW) / cellM));
+                const z0 = Math.max(0, Math.floor((b.z - rad + halfW) / cellM));
+                const z1 = Math.min(R - 1, Math.ceil((b.z + rad + halfW) / cellM));
+                for (let gz = z0; gz <= z1; gz++)
+                {
+                    const dz = (gz * cellM - halfW) - b.z;
+                    for (let gx = x0; gx <= x1; gx++)
+                    {
+                        const dx = (gx * cellM - halfW) - b.x;
+                        const d2 = dx * dx + dz * dz;
+                        if (d2 >= r2Max) continue;
+                        const t = 1.0 - d2 / r2Max;
+                        const bump = (b.baseY ?? 4.0) + t * t * 4.8 * (b.sy ?? 1.0);
+                        const idx = gz * R + gx;
+                        if (bump > bed[idx])
+                        {
+                            const prev = bed[idx];
+                            bed[idx] = bump;
+                            water[idx] = Math.max(0, water[idx] - (bump - prev));
+                        }
+                    }
+                }
+            }
+        }
 
         if (preset.ergBasinSandM > 0)
         {
@@ -1695,6 +1748,28 @@ export class DesertCanyonViewerApp
         this._uploadMergedGuideTex();
         this._renderGridSlotsUi();
         this._syncControlsUi();
+    }
+
+    _openMapStandalone(idx)
+    {
+        const target = DESERT_CANYON_PRESETS[idx];
+        if (!target) return;
+        const switchToSingle = (target.id === 'overhanging-water-gorge' || idx === this.mapIndex) && this.gridMode !== '1x1';
+        if (switchToSingle)
+        {
+            this.gridMode = '1x1';
+            this.gridLayout = getGridLayout('1x1');
+            this.worldSpan = this.gridLayout.worldSpan;
+            this.gpu.params.worldSpan = this.worldSpan;
+            if (this.windVisuals) this.windVisuals.worldSpan = this.worldSpan;
+            this._renderGridSlotsUi();
+            this._syncResolutionUi(this.gridRes);
+        }
+        else if (idx === this.mapIndex)
+        {
+            return;
+        }
+        this.loadMap(idx, target.defaultSeed, false);
     }
 
     _setGridMode(modeId)
@@ -2767,11 +2842,128 @@ export class DesertCanyonViewerApp
         gl.bindTexture(gl.TEXTURE_2D, null);
     }
 
+    _dispatchUnifiedSdf(preset, seed)
+    {
+        this.unifiedSdfTile = null;
+        this._unifiedSdfErodeAccum = { w: 0, r: 0, t: 0, h: 0 };
+        if (!this.unifiedSdf) return;
+        const contexts = this._activeTileRockContexts(preset, seed);
+        const match = contexts.find(ctx => Boolean(ctx.preset.unifiedSdfPresetId));
+        if (!match)
+        {
+            this.unifiedSdf.clear();
+            return;
+        }
+        const scTile = match.tile.span / WORLD_SPAN_M;
+        const baseScale = match.preset.unifiedSdfScale || 20.0;
+        const off = match.preset.unifiedSdfOffset || [0, 0, 0];
+        const worldOffset = [match.tile.cx + off[0] * scTile, off[1] || 0, match.tile.cz + off[2] * scTile];
+        const worldScale = baseScale * scTile;
+
+        if (!this.unifiedSdf.gpuSupported)
+        {
+            // Rare fallback for WebGL2 contexts without RGBA16F 3D FBO support: enqueue single QEF mesh of the same stack
+            this.unifiedSdf.clear();
+            this._enqueueUnifiedSdfQefFallback(match, worldScale, worldOffset);
+            return;
+        }
+
+        const doc = buildDesertRock2Document(match.preset.unifiedSdfPresetId, match.seed, 'plain');
+        const bounds = match.preset.unifiedSdfPresetId === 'r2-gorge-unified-sdf' ? GORGE_UNIFIED_BOUNDS_LOCAL : null;
+        this.unifiedSdf.setQuality(this.unifiedSdfQuality);
+        const ok = this.unifiedSdf.loadDocument(doc, bounds, worldScale, worldOffset);
+        if (!ok)
+        {
+            this.unifiedSdf.clear();
+            this._enqueueUnifiedSdfQefFallback(match, worldScale, worldOffset);
+            return;
+        }
+        this.unifiedSdfTile = { slot: match.tile.slot, preset: match.preset, seed: match.seed };
+        // Kick off a generous first slice batch so #12 appears quickly without frame stalls
+        this.unifiedSdf.stepBake(Math.max(12, this.unifiedSdf.quality.slicesPerFrame));
+    }
+
+    _enqueueUnifiedSdfQefFallback(ctx, worldScale, worldOffset)
+    {
+        const token = this.loadToken;
+        const presetId = ctx.preset.unifiedSdfPresetId;
+        const rSeed = ctx.seed;
+        const res = 76;
+        const cacheKey = `${presetId}:${rSeed}:plain:${res}:0:0:0`;
+        this.rocksTotal = Math.max(this.rocksTotal, 1);
+        this.rocksPending++;
+        this.rockPool.bake({
+            presetId,
+            seed: rSeed,
+            weatheringMode: 'plain',
+            resolution: res,
+            windSteps: 0,
+            rainSteps: 0,
+            simParams: this._snapshotRockSimParams(),
+            resetSession: true,
+            affinityKey: `${presetId}:${rSeed}`
+        }).then((out) =>
+        {
+            if (token !== this.loadToken || !out) return;
+            const mesh = this._uploadRock2Mesh(out);
+            mesh._cacheKey = cacheKey;
+            const pal = ctx.preset.palette || {};
+            this.activeRockInstances.push({
+                mesh, wx: worldOffset[0], wz: worldOffset[2], scale: worldScale,
+                sx: worldScale, sy: worldScale, sz: worldScale, yaw: 0, slot: ctx.tile.slot,
+                presetId, model: mat4TRS(worldOffset[0], worldOffset[1], worldOffset[2], 0, worldScale, worldScale, worldScale),
+                nrmMat: mat3RotY(0, worldScale, worldScale, worldScale),
+                tint: [1, 1, 1], tintAmt: 0.0, matchTerrain: 0.92,
+                rockA: pal.rockA || [0.31, 0.15, 0.09],
+                rockB: pal.rockB || [0.78, 0.49, 0.31],
+                fineCol: pal.fine || [0.84, 0.70, 0.53]
+            });
+            this.rocksPending = Math.max(0, this.rocksPending - 1);
+            this._updateRockErosionUi();
+            this._updateStatusUi(true);
+        }).catch(() => { this.rocksPending = Math.max(0, this.rocksPending - 1); });
+    }
+
+    _stepUnifiedSdfErosion(dw, dr, dt = 0, dh = 0, force = false)
+    {
+        if (!this.rockErosionEnabled || !this.unifiedSdf || !this.unifiedSdf.ready || !this.unifiedSdfTile) return;
+        const locked = Boolean(this.tileLocks?.[this.unifiedSdfTile.slot]);
+        if (locked) return;
+        const acc = this._unifiedSdfErodeAccum;
+        acc.w += dw; acc.r += dr; acc.t += dt; acc.h += dh;
+        const total = acc.w + acc.r + acc.t + acc.h;
+        if (!force && total < 0.85) return;
+        const steps = force ? Math.max(1, Math.min(8, Math.round(total))) : Math.min(4, Math.floor(total));
+        if (steps <= 0) return;
+        const p = this.gpu.params;
+        const wAz = (p.windAzimuth ?? 28) * DEG2RAD;
+        const norm = Math.max(0.5, total);
+        this.unifiedSdf.stepErosion(steps, {
+            terrainTex: this.gpu.terrainTex[this.gpu.terrainIdx],
+            guideTex: this.guideTex,
+            span: this.worldSpan,
+            gridRes: this.gpu.gridRes,
+            windDirXZ: [Math.sin(wAz), Math.cos(wAz)],
+            windRate: (acc.w / norm) * (p.windErosionRate ?? 1.15),
+            rainRate: (acc.r / norm) * (p.rainIntensity ?? 0.72),
+            thermalRate: (acc.t / norm) * 0.85,
+            waterRate: ((acc.h + acc.r * 0.5) / norm) * 1.15,
+            hardness: p.rockHardness ?? 0.50,
+            strataStrength: p.strataStrength ?? 0.92,
+            strataFreq: p.strataFreq ?? 9.8,
+            seed: this.unifiedSdfTile.seed || this.seed,
+            tileLocked: false
+        });
+        acc.w = 0; acc.r = 0; acc.t = 0; acc.h = 0;
+    }
+
     erodeRock2Meshes(deltaWind = 6, deltaRain = 4)
     {
         if (!this.rockErosionEnabled) return;
         this._accumulateRockSimSteps(deltaWind, deltaRain);
         this._syncRock2ToSimulation(true);
+        this._stepUnifiedSdfErosion(deltaWind * 0.55, deltaRain * 0.55, 0.25, deltaRain * 0.45, true);
+        this._updateRockErosionUi();
     }
 
     _updateRockErosionUi()
@@ -2785,16 +2977,29 @@ export class DesertCanyonViewerApp
             maxR = Math.max(maxR, Math.round(sim.bakedR));
             for (const v of sim.erodedM3.values()) totalM3 += v;
         }
+        const hasUni = Boolean(this.unifiedSdf && (this.unifiedSdf.ready || this.unifiedSdf.baking) && this.unifiedSdfTile);
         if (badge)
         {
-            if (!this.rockErosionEnabled) badge.textContent = 'OFF';
+            if (hasUni && this.unifiedSdf.baking) badge.textContent = `BAKE ${Math.round(this.unifiedSdf.progress * 100)}%`;
+            else if (hasUni) badge.textContent = this.rockErosionEnabled ? `1 SDF · ${this.unifiedSdf.stats.erodeOps}E` : '1 SDF · LOCK';
+            else if (!this.rockErosionEnabled) badge.textContent = 'OFF';
             else badge.textContent = this.rocksPending > 0 ? `SYNC (${this.rocksPending})` : `${maxW}W · ${maxR}R`;
         }
         if (stats)
         {
-            const n3d = this.activeRockInstances.length;
-            const nEmb = this.embeddedRockCount || 0;
-            stats.textContent = `${n3d} coupled 3D · ${nEmb} embedded · ${totalM3.toFixed(0)} m³ SDF eroded`;
+            if (hasUni)
+            {
+                const st = this.unifiedSdf.stats;
+                stats.textContent = this.unifiedSdf.baking
+                    ? `Baking 1 unified stacked-rock 3D SDF (${st.resLabel}) · ${Math.round(this.unifiedSdf.progress * 100)}%`
+                    : `1 unified SDF (${st.resLabel}) · ${st.layers} layers / ${st.blocks} rocks · ${st.windSteps}W · ${st.rainSteps}R · ${st.waterSteps}H`;
+            }
+            else
+            {
+                const n3d = this.activeRockInstances.length;
+                const nEmb = this.embeddedRockCount || 0;
+                stats.textContent = `${n3d} coupled 3D · ${nEmb} embedded · ${totalM3.toFixed(0)} m³ SDF eroded`;
+            }
         }
     }
 
@@ -2816,9 +3021,11 @@ export class DesertCanyonViewerApp
         this._buildInitialTerrain(preset, this.seed);
         this._queueErosionPhases(preset);
         this._dispatchRock2Bakes(preset, this.seed, token, false, true);
+        this._dispatchUnifiedSdf(preset, this.seed);
         this._setCameraFromPreset('hero', snapCamera);
         this._renderMapListActive();
         this._syncControlsUi();
+        this._updateRockErosionUi();
         this._updateStatusUi();
     }
 
@@ -2837,11 +3044,87 @@ export class DesertCanyonViewerApp
         this.totalPlanSteps += steps;
         this.activePhaseLabel = this.phaseQueue[0]?.label || labels[mode];
         // Also erode unlocked 3D Rock Formation 2.0 SDF meshes (overhangs, bridges, arches) in the background worker pool!
-        if (this.rockErosionEnabled && (mode === 'wind' || mode === 'hydraulic'))
+        if (this.rockErosionEnabled && (mode === 'wind' || mode === 'hydraulic' || mode === 'water' || mode === 'thermal'))
         {
-            this.erodeRock2Meshes(mode === 'wind' ? 6 : 2, mode === 'hydraulic' ? 4 : 1);
+            if (mode === 'wind' || mode === 'hydraulic') this.erodeRock2Meshes(mode === 'wind' ? 6 : 2, mode === 'hydraulic' ? 4 : 1);
+            else this._stepUnifiedSdfErosion(0, mode === 'water' ? 0.5 : 0.2, mode === 'thermal' ? 2.5 : 0.1, mode === 'water' ? 3.0 : 0, true);
         }
         this._updateStatusUi();
+    }
+
+    _setCameraMode(mode)
+    {
+        const next = (mode === 'fly') ? 'fly' : 'orbit';
+        if (next !== this.cameraMode)
+        {
+            if (next === 'fly')
+            {
+                // Exact lossless pose transfer: Orbit (target, yaw, pitch, dist) -> Fly (eye, flyYaw, flyPitch)
+                const eye = [
+                    this.target[0] + Math.cos(this.pitch) * Math.sin(this.yaw) * this.dist,
+                    this.target[1] + Math.sin(this.pitch) * this.dist,
+                    this.target[2] + Math.cos(this.pitch) * Math.cos(this.yaw) * this.dist
+                ];
+                this.flyPos = [...eye];
+                this.goalFlyPos = [...eye];
+                this.flyYaw = this.yaw;
+                this.goalFlyYaw = this.yaw;
+                this.flyPitch = Clamp(-this.pitch, -1.45, 1.45);
+                this.goalFlyPitch = this.flyPitch;
+            }
+            else
+            {
+                // Exact lossless pose transfer: Fly (eye, flyYaw, flyPitch) -> Orbit (target, yaw, pitch, dist)
+                const cp = Math.cos(this.flyPitch);
+                const fwd = [-cp * Math.sin(this.flyYaw), Math.sin(this.flyPitch), -cp * Math.cos(this.flyYaw)];
+                const d = Clamp(this.dist, 40, 1200);
+                const tgt = [this.flyPos[0] + fwd[0] * d, this.flyPos[1] + fwd[1] * d, this.flyPos[2] + fwd[2] * d];
+                this.target = [...tgt];
+                this.goalTarget = [...tgt];
+                this.yaw = this.flyYaw;
+                this.goalYaw = this.flyYaw;
+                this.pitch = Clamp(-this.flyPitch, -1.25, 1.42);
+                this.goalPitch = this.pitch;
+                this.dist = d;
+                this.goalDist = d;
+            }
+            this.cameraMode = next;
+        }
+        this.keys.clear();
+        this.dragging = null;
+        this.rmbDown = false;
+        this._syncCameraModeUi();
+    }
+
+    _syncCameraModeUi()
+    {
+        const isFly = this.cameraMode === 'fly';
+        document.querySelectorAll('[data-cam-mode]').forEach(b => b.classList.toggle('is-active', b.dataset.camMode === this.cameraMode));
+        const hint = document.getElementById('dc-cam-hint');
+        if (hint)
+        {
+            hint.textContent = isFly
+                ? `Fly (Unreal) · Drag look · WASD move · Q/E down/up · Shift boost · RMB+Scroll speed (${Math.round(this.flySpeed)} m/s) · C switch`
+                : 'Orbit · Left-drag rotate · Right/Shift-drag pan · Scroll zoom · (WASD disabled in Orbit) · C switch to Fly';
+        }
+    }
+
+    _getCameraPose()
+    {
+        if (this.cameraMode === 'fly')
+        {
+            const cp = Math.cos(this.flyPitch);
+            const fwd = [-cp * Math.sin(this.flyYaw), Math.sin(this.flyPitch), -cp * Math.cos(this.flyYaw)];
+            const eye = [...this.flyPos];
+            const look = [eye[0] + fwd[0] * 100, eye[1] + fwd[1] * 100, eye[2] + fwd[2] * 100];
+            return { eye, look };
+        }
+        const eye = [
+            this.target[0] + Math.cos(this.pitch) * Math.sin(this.yaw) * this.dist,
+            this.target[1] + Math.sin(this.pitch) * this.dist,
+            this.target[2] + Math.cos(this.pitch) * Math.cos(this.yaw) * this.dist
+        ];
+        return { eye, look: [...this.target] };
     }
 
     _setCameraFromPreset(key, snap = false)
@@ -2906,34 +3189,57 @@ export class DesertCanyonViewerApp
         const dx = p.pos[0] - p.target[0];
         const dy = py - p.target[1];
         const dz = p.pos[2] - p.target[2];
-        const d = Math.max(30, Math.hypot(dx, dy, dz));
+        const d = Math.max(10, Math.hypot(dx, dy, dz));
+        const orbitYaw = Math.atan2(dx, dz);
+        const orbitPitch = Clamp(Math.asin(Clamp(dy / d, -0.95, 0.95)), -1.25, 1.42);
         this.goalTarget = [...p.target];
         this.goalDist = d;
-        this.goalYaw = Math.atan2(dx, dz);
-        this.goalPitch = Clamp(Math.asin(Clamp(dy / d, -0.95, 0.95)), -0.35, 1.38);
+        this.goalYaw = orbitYaw;
+        this.goalPitch = orbitPitch;
+        // Keep Fly (Unreal) goals synchronized so switching presets works cleanly in either camera mode
+        this.goalFlyPos = [p.pos[0], py, p.pos[2]];
+        this.goalFlyYaw = orbitYaw;
+        this.goalFlyPitch = Clamp(-orbitPitch, -1.45, 1.45);
         if (snap)
         {
             this.target = [...this.goalTarget];
             this.dist = this.goalDist;
             this.yaw = this.goalYaw;
             this.pitch = this.goalPitch;
+            this.flyPos = [...this.goalFlyPos];
+            this.flyYaw = this.goalFlyYaw;
+            this.flyPitch = this.goalFlyPitch;
         }
         document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('is-active', b.dataset.cam === key));
     }
 
     _stepCamera(dt)
     {
-        const speed = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 260 : 120) * dt;
-        const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
-        const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
-        if (this.keys.has('KeyW')) { this.goalTarget[0] += fx * speed; this.goalTarget[2] += fz * speed; }
-        if (this.keys.has('KeyS')) { this.goalTarget[0] -= fx * speed; this.goalTarget[2] -= fz * speed; }
-        if (this.keys.has('KeyD')) { this.goalTarget[0] += rx * speed; this.goalTarget[2] += rz * speed; }
-        if (this.keys.has('KeyA')) { this.goalTarget[0] -= rx * speed; this.goalTarget[2] -= rz * speed; }
-        if (this.keys.has('KeyE')) this.goalTarget[1] += speed * 0.7;
-        if (this.keys.has('KeyQ')) this.goalTarget[1] -= speed * 0.7;
+        const k = 1 - Math.exp(-dt * 12);
+        if (this.cameraMode === 'fly')
+        {
+            // Unreal-style eye-centered 3D Fly mode ONLY (orbit pivot is completely inactive)
+            const boost = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) ? 2.8 : 1.0;
+            const speed = this.flySpeed * boost * dt;
+            const cp = Math.cos(this.goalFlyPitch);
+            const fx = -cp * Math.sin(this.goalFlyYaw);
+            const fy = Math.sin(this.goalFlyPitch);
+            const fz = -cp * Math.cos(this.goalFlyYaw);
+            const rx = Math.cos(this.goalFlyYaw);
+            const rz = -Math.sin(this.goalFlyYaw);
+            if (this.keys.has('KeyW')) { this.goalFlyPos[0] += fx * speed; this.goalFlyPos[1] += fy * speed; this.goalFlyPos[2] += fz * speed; }
+            if (this.keys.has('KeyS')) { this.goalFlyPos[0] -= fx * speed; this.goalFlyPos[1] -= fy * speed; this.goalFlyPos[2] -= fz * speed; }
+            if (this.keys.has('KeyD')) { this.goalFlyPos[0] += rx * speed; this.goalFlyPos[2] += rz * speed; }
+            if (this.keys.has('KeyA')) { this.goalFlyPos[0] -= rx * speed; this.goalFlyPos[2] -= rz * speed; }
+            if (this.keys.has('KeyE')) this.goalFlyPos[1] += speed;
+            if (this.keys.has('KeyQ')) this.goalFlyPos[1] -= speed;
 
-        const k = 1 - Math.exp(-dt * 11);
+            for (let i = 0; i < 3; i++) this.flyPos[i] += (this.goalFlyPos[i] - this.flyPos[i]) * k;
+            this.flyYaw += (this.goalFlyYaw - this.flyYaw) * k;
+            this.flyPitch += (this.goalFlyPitch - this.flyPitch) * k;
+            return;
+        }
+        // Pure Orbit mode ONLY (WASD/QE disabled so rotation & fly never compete!)
         for (let i = 0; i < 3; i++) this.target[i] += (this.goalTarget[i] - this.target[i]) * k;
         this.yaw += (this.goalYaw - this.yaw) * k;
         this.pitch += (this.goalPitch - this.pitch) * k;
@@ -2960,9 +3266,21 @@ export class DesertCanyonViewerApp
             {
                 this.gpu.stepSimulation(take, { suppressSeasonalClimate: true });
             }
-            if (ph.mode === 'wind') this._accumulateRockSimSteps(take * 0.14, 0);
-            else if (ph.mode === 'hydraulic' || ph.mode === 'water') this._accumulateRockSimSteps(0, take * 0.08);
-            else if (ph.mode === 'thermal') this._accumulateRockSimSteps(take * 0.05, take * 0.04);
+            if (ph.mode === 'wind')
+            {
+                this._accumulateRockSimSteps(take * 0.14, 0);
+                this._stepUnifiedSdfErosion(take * 0.10, 0, 0, 0);
+            }
+            else if (ph.mode === 'hydraulic' || ph.mode === 'water')
+            {
+                this._accumulateRockSimSteps(0, take * 0.08);
+                this._stepUnifiedSdfErosion(0, ph.mode === 'hydraulic' ? take * 0.07 : 0, 0, ph.mode === 'water' ? take * 0.12 : take * 0.05);
+            }
+            else if (ph.mode === 'thermal')
+            {
+                this._accumulateRockSimSteps(take * 0.05, take * 0.04);
+                this._stepUnifiedSdfErosion(0, 0, take * 0.08, 0);
+            }
             ph.remaining -= take;
             this.donePlanSteps += take;
             ran += take;
@@ -3012,6 +3330,12 @@ export class DesertCanyonViewerApp
             {
                 this._syncRock2ToSimulation(false);
             }
+            this._stepUnifiedSdfErosion(
+                this.liveAgents.wind ? liveTake * 0.18 : 0,
+                (this.liveAgents.hydraulic || this.liveAgents.chemical) ? liveTake * 0.12 : 0,
+                this.liveAgents.thermal ? liveTake * 0.12 : 0,
+                (this.liveAgents.water || this.liveAgents.hydraulic) ? liveTake * 0.16 : 0
+            );
             this.activePhaseLabel = `Live · ${this._getActiveLiveAgentNames().join(' + ')}`;
             this._updateStatusUi(false);
         }
@@ -3042,6 +3366,19 @@ export class DesertCanyonViewerApp
         const dt = Math.min(0.05, (now - this.lastFrame) * 0.001);
         this.lastFrame = now;
         this._stepCamera(dt);
+        if (this.unifiedSdf && this.unifiedSdf.baking)
+        {
+            const still = this.unifiedSdf.stepBake();
+            if (!still)
+            {
+                this._updateRockErosionUi();
+                this._updateStatusUi(true);
+            }
+            else
+            {
+                this._updateStatusUi(false);
+            }
+        }
         this._stepSimulationBudget();
         if (this._overhangDirty && now - this._lastOverhangRebuildMs >= 55)
         {
@@ -3080,23 +3417,26 @@ export class DesertCanyonViewerApp
         const groundAmb = isWarmErg ? [0.145, 0.095, 0.108] : [0.18, 0.15, 0.13];
         const skyAmb = isWarmErg ? [0.28, 0.33, 0.48] : [0.36, 0.44, 0.56];
 
-        const eye = [
-            this.target[0] + Math.cos(this.pitch) * Math.sin(this.yaw) * this.dist,
-            this.target[1] + Math.sin(this.pitch) * this.dist,
-            this.target[2] + Math.cos(this.pitch) * Math.cos(this.yaw) * this.dist
-        ];
+        const pose = this._getCameraPose();
+        const eye = pose.eye;
+        const lookTarget = pose.look;
+        const prevEyeY = eye[1];
         if (Math.hypot(eye[0], eye[2]) < this.worldSpan * 0.56)
         {
             const sEye = this.sampleChannels(eye[0], eye[2]);
-            eye[1] = Math.max(eye[1], sEye.h + sEye.water + 4.5);
+            eye[1] = Math.max(eye[1], sEye.h + sEye.water + 1.5);
         }
         else
         {
-            eye[1] = Math.max(eye[1], 5.0);
+            eye[1] = Math.max(eye[1], 1.8);
+        }
+        if (this.cameraMode === 'fly' && eye[1] !== prevEyeY)
+        {
+            lookTarget[1] += (eye[1] - prevEyeY);
         }
 
         const proj = mat4Perspective(48 * DEG2RAD, W / Math.max(1, H), 1.5, 16000);
-        const view = mat4LookAt(eye, this.target);
+        const view = mat4LookAt(eye, lookTarget);
         const viewProj = mat4Mul(proj, view);
         const invViewProj = mat4Invert(viewProj);
         this._lastInvViewProj = invViewProj;
@@ -3157,6 +3497,7 @@ export class DesertCanyonViewerApp
         this.gpu.renderTerrain(viewProj, eye, sunDir, timeSec, {}, {
             viewMode: this.viewMode,
             showWater: this.showWater,
+            fogEnabled: false,
             worldHorizon: this.viewMode === 0 ? lt.fogLin : [0.05, 0.055, 0.065],
             edgeFalloff: [this.gridMode === '1x1' ? preset.falloff.inner : 0.84, this.gridMode === '1x1' ? preset.falloff.outer : 0.98, this.gridMode === '1x1' ? 1.0 : 2.0],
             edgePlainCol: plainAlbedo,
@@ -3169,6 +3510,35 @@ export class DesertCanyonViewerApp
             palette: preset.palette || null,
             noFoliage: preset.noFoliage === true
         });
+
+        // 3b. Single Unified GPU-Raymarched 3D SDF (Preset #12 stacked-rock gorge — 1 continuous SDF, zero facets, exact gl_FragDepth!)
+        if (this.showRocks && this.unifiedSdf && this.unifiedSdf.ready && this.unifiedSdfTile)
+        {
+            const up = this.unifiedSdfTile.preset || preset;
+            const pal = up.palette || preset.palette || {};
+            this.unifiedSdf.render({
+                viewProj,
+                invViewProj,
+                eye,
+                sunDir,
+                sunLin: terrainSunLin,
+                groundAmb,
+                skyAmb,
+                rockA: pal.rockA || [0.075, 0.020, 0.009],
+                rockB: pal.rockB || [0.57, 0.21, 0.075],
+                fineCol: pal.fine || [0.68, 0.45, 0.25],
+                terrainTex: this.gpu.terrainTex[this.gpu.terrainIdx],
+                guideTex: this.guideTex,
+                span: this.worldSpan,
+                gridRes: this.gpu.gridRes,
+                strataFreq: this.gpu.params.strataFreq ?? up.terrainParams?.strataFreq ?? 9.8,
+                strataStrength: this.gpu.params.strataStrength ?? up.terrainParams?.strataStrength ?? 0.92,
+                snowAmt: this.showSnow ? this.snowAmount : 0.0,
+                maskOverlay: this.showMaskOverlay,
+                tileLocked: Boolean(this.tileLocks?.[this.unifiedSdfTile.slot]),
+                viewMode: this.viewMode
+            });
+        }
 
         // 4. REAL Wind- & Rain-Eroded Rock Formation 2.0 QEF meshes (overhang brows, cantilevers, bridges & sea arches)
         if (this.showRocks && this.viewMode === 0 && this.activeRockInstances.length > 0)
@@ -3246,11 +3616,11 @@ export class DesertCanyonViewerApp
         // 5. Optional GrassSystem5079 oasis grass & particles (and optional RockCalving5079 when toggled on)
         if (this.showCalvedRocks && this.viewMode === 0 && this.phaseQueue.length === 0)
         {
-            this.gpu.renderRocks(viewProj, eye, sunDir, timeSec, {}, { viewMode: 0 });
+            this.gpu.renderRocks(viewProj, eye, sunDir, timeSec, {}, { viewMode: 0, fogEnabled: false });
         }
         if (this.showGrass && this.viewMode === 0 && preset.showGrass)
         {
-            this.gpu.renderGrass(viewProj, eye, sunDir, timeSec, {}, { viewMode: 0 });
+            this.gpu.renderGrass(viewProj, eye, sunDir, timeSec, {}, { viewMode: 0, fogEnabled: false });
         }
         if (this.windVisuals && (this.showWindStreamlines || this.showWindChips))
         {
@@ -3308,10 +3678,40 @@ export class DesertCanyonViewerApp
             mapSel.addEventListener('change', () =>
             {
                 const idx = Clamp(Number(mapSel.value) || 0, 0, DESERT_CANYON_PRESETS.length - 1);
-                if (idx === this.mapIndex) return;
-                this.loadMap(idx, DESERT_CANYON_PRESETS[idx].defaultSeed, false);
+                this._openMapStandalone(idx);
             });
         }
+        // Quick standalone map switcher (#11 S-Bend vs #12 Overhanging Gorge 1 SDF) for fast iteration
+        document.querySelectorAll('[data-quick-map]').forEach(btn =>
+        {
+            btn.addEventListener('click', () =>
+            {
+                const id = btn.dataset.quickMap;
+                const idx = DESERT_CANYON_PRESETS.findIndex(p => p.id === id || String(p.index) === id);
+                if (idx >= 0) this._openMapStandalone(idx);
+            });
+        });
+        // Unified 3D SDF volume resolution selector (Fast / HQ / Ultra)
+        const sdfSel = document.getElementById('dc-sdf-quality');
+        if (sdfSel)
+        {
+            sdfSel.value = this.unifiedSdfQuality;
+            sdfSel.addEventListener('change', () =>
+            {
+                const q = UNIFIED_SDF_QUALITIES[sdfSel.value] ? sdfSel.value : 'hq';
+                if (q === this.unifiedSdfQuality) return;
+                this.unifiedSdfQuality = q;
+                this._dispatchUnifiedSdf(DESERT_CANYON_PRESETS[this.mapIndex], this.seed);
+                this._updateRockErosionUi();
+                this._updateStatusUi(true);
+            });
+        }
+        // Mutually exclusive camera mode toggle: Orbit vs Fly (Unreal)
+        document.querySelectorAll('[data-cam-mode]').forEach(btn =>
+        {
+            btn.addEventListener('click', () => this._setCameraMode(btn.dataset.camMode));
+        });
+        this._syncCameraModeUi();
 
         const seedIn = document.getElementById('dc-seed');
         seedIn?.addEventListener('change', () =>
@@ -3843,6 +4243,11 @@ export class DesertCanyonViewerApp
         if (t) t.textContent = `${String(p.index).padStart(2, '0')} · ${p.name}`;
         if (s) s.textContent = p.subtitle;
         if (si) si.value = String(this.seed);
+        document.querySelectorAll('[data-quick-map]').forEach(b =>
+        {
+            const active = this.gridMode === '1x1' && (b.dataset.quickMap === p.id || b.dataset.quickMap === String(p.index));
+            b.classList.toggle('is-active', active);
+        });
     }
 
     _syncResolutionUi(displayRes = this.gridRes, previewing = false)
@@ -4032,11 +4437,17 @@ export class DesertCanyonViewerApp
             const phaseTxt = (this.phaseQueue.length > 0 && this.phasePaused)
                 ? `Paused · ${this.phaseQueue[0].label}`
                 : this.activePhaseLabel;
+            const hasUni = Boolean(this.unifiedSdf && (this.unifiedSdf.ready || this.unifiedSdf.baking) && this.unifiedSdfTile);
+            const uniStr = hasUni
+                ? (this.unifiedSdf.baking
+                    ? ` · Baking 1 SDF ${Math.round(this.unifiedSdf.progress * 100)}%`
+                    : ` · 1 Unified SDF (${this.unifiedSdf.stats.layers}L)`)
+                : '';
             const rockStr = this.rocksTotal === 0
-                ? (this.embeddedRockCount > 0 ? ` · ${this.embeddedRockCount} Embedded Rock 2.0` : ' · Pure Terrain')
+                ? (uniStr || (this.embeddedRockCount > 0 ? ` · ${this.embeddedRockCount} Embedded Rock 2.0` : ' · Pure Terrain'))
                 : (this.rocksPending > 0
-                    ? ` · Eroding Rock 2.0 ${this.rocksTotal - this.rocksPending}/${this.rocksTotal}`
-                    : ` · ${this.activeRockInstances.length} Rock 2.0`);
+                    ? ` · Eroding Rock 2.0 ${this.rocksTotal - this.rocksPending}/${this.rocksTotal}${uniStr}`
+                    : ` · ${this.activeRockInstances.length} Rock 2.0${uniStr}`);
             txt.textContent = `${phaseTxt} · ${this.gpu.stepCount} st${rockStr}`;
         }
     }
@@ -4048,6 +4459,7 @@ export class DesertCanyonViewerApp
         c.addEventListener('pointerdown', (e) =>
         {
             c.setPointerCapture(e.pointerId);
+            if (e.button === 2) this.rmbDown = true;
             if (e.button === 0 && !e.shiftKey && !e.altKey && this.brushMode !== 'orbit')
             {
                 this.dragging = 'sculpt';
@@ -4055,12 +4467,18 @@ export class DesertCanyonViewerApp
                 this.brushHover = hit;
                 if (hit) this._strokeOverhangBrush(hit);
             }
+            else if (this.cameraMode === 'fly')
+            {
+                // Unreal-style Fly mode ONLY: MMB/Shift-drag trucks, LMB/RMB-drag rotates eye in place
+                this.dragging = (e.button === 1 || e.shiftKey) ? 'fly-truck' : 'fly-look';
+            }
             else if (e.button === 0 && e.altKey)
             {
                 this.dragging = 'orbit';
             }
             else
             {
+                // Pure Orbit mode ONLY: LMB orbits target, RMB/MMB/Shift pans target
                 this.dragging = (e.button === 2 || e.button === 1 || e.shiftKey) ? 'pan' : 'orbit';
             }
             this.lastPtr = [e.clientX, e.clientY];
@@ -4083,12 +4501,25 @@ export class DesertCanyonViewerApp
             const dx = e.clientX - this.lastPtr[0];
             const dy = e.clientY - this.lastPtr[1];
             this.lastPtr = [e.clientX, e.clientY];
-            if (this.dragging === 'orbit')
+            if (this.dragging === 'fly-look')
+            {
+                this.goalFlyYaw -= dx * 0.0042;
+                this.goalFlyPitch = Clamp(this.goalFlyPitch - dy * 0.0038, -1.45, 1.45);
+            }
+            else if (this.dragging === 'fly-truck')
+            {
+                const sc = Math.max(0.18, this.flySpeed * 0.0022);
+                const rx = Math.cos(this.goalFlyYaw), rz = -Math.sin(this.goalFlyYaw);
+                this.goalFlyPos[0] -= rx * dx * sc;
+                this.goalFlyPos[2] -= rz * dx * sc;
+                this.goalFlyPos[1] += dy * sc;
+            }
+            else if (this.dragging === 'orbit')
             {
                 this.goalYaw -= dx * 0.0055;
-                this.goalPitch = Clamp(this.goalPitch + dy * 0.0045, -0.38, 1.42);
+                this.goalPitch = Clamp(this.goalPitch + dy * 0.0045, -1.25, 1.42);
             }
-            else
+            else if (this.dragging === 'pan')
             {
                 const sc = this.goalDist * 0.0014;
                 const rx = Math.cos(this.goalYaw), rz = -Math.sin(this.goalYaw);
@@ -4097,36 +4528,72 @@ export class DesertCanyonViewerApp
                 this.goalTarget[1] += dy * sc;
             }
         });
-        const up = () =>
+        const up = (e) =>
         {
+            if (e && e.button === 2) this.rmbDown = false;
             if (this.dragging === 'sculpt' && this.brushMode !== 'mask-lock' && this.brushMode !== 'mask-unlock')
             {
                 this._windVisualsDirty = true;
             }
             this.dragging = null;
         };
+        const clearInput = () => { this.keys.clear(); this.dragging = null; this.rmbDown = false; };
         c.addEventListener('pointerleave', () => { if (!this.dragging) this.brushHover = null; });
         c.addEventListener('pointerup', up);
         c.addEventListener('pointercancel', up);
+        window.addEventListener('blur', clearInput);
+        document.addEventListener('visibilitychange', () => { if (document.hidden) clearInput(); });
         c.addEventListener('wheel', (e) =>
         {
             e.preventDefault();
-            this.goalDist = Clamp(this.goalDist * Math.exp(e.deltaY * 0.0011), 30, 3400);
+            if (this.cameraMode === 'fly')
+            {
+                if (this.rmbDown || this.dragging === 'fly-look')
+                {
+                    // Exact Unreal Engine behavior: scroll while holding RMB adjusts fly speed
+                    this.flySpeed = Clamp(this.flySpeed * Math.exp(-e.deltaY * 0.0012), 20, 900);
+                    this._syncCameraModeUi();
+                }
+                else
+                {
+                    // Scroll without drag dollies cleanly forward/backward along look ray
+                    const cp = Math.cos(this.goalFlyPitch);
+                    const step = -e.deltaY * Math.max(0.08, this.flySpeed * 0.0012);
+                    this.goalFlyPos[0] += -cp * Math.sin(this.goalFlyYaw) * step;
+                    this.goalFlyPos[1] += Math.sin(this.goalFlyPitch) * step;
+                    this.goalFlyPos[2] += -cp * Math.cos(this.goalFlyYaw) * step;
+                }
+            }
+            else
+            {
+                this.goalDist = Clamp(this.goalDist * Math.exp(e.deltaY * 0.0011), 6, 3400);
+            }
         }, { passive: false });
 
         window.addEventListener('keydown', (e) =>
         {
-            if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
-            this.keys.add(e.code);
+            if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
             if (e.code === 'Space')
             {
                 e.preventDefault();
                 this._togglePlayPause();
+                return;
             }
-            else if (e.code === 'KeyR' || e.code === 'Digit1') this._setCameraFromPreset('hero', false);
-            else if (e.code === 'Digit2') this._setCameraFromPreset('ground', false);
-            else if (e.code === 'Digit3') this._setCameraFromPreset('aerial', false);
-            else if (e.code === 'Digit4') this._setCameraFromPreset('falloff', false);
+            if (e.code === 'KeyC' && !e.ctrlKey && !e.metaKey && !e.altKey)
+            {
+                this._setCameraMode(this.cameraMode === 'fly' ? 'orbit' : 'fly');
+                return;
+            }
+            if (e.code === 'KeyR' || e.code === 'Digit1') { this._setCameraFromPreset('hero', false); return; }
+            if (e.code === 'Digit2') { this._setCameraFromPreset('ground', false); return; }
+            if (e.code === 'Digit3') { this._setCameraFromPreset('cave', false); return; }
+            if (e.code === 'Digit4') { this._setCameraFromPreset('aerial', false); return; }
+            if (e.code === 'Digit5') { this._setCameraFromPreset('falloff', false); return; }
+            // Only record WASD/QE/Shift keys while in Fly (Unreal) mode so Orbit never drifts
+            if (this.cameraMode === 'fly')
+            {
+                this.keys.add(e.code);
+            }
         });
         window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     }

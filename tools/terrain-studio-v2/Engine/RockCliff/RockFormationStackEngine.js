@@ -8204,7 +8204,7 @@ export function bakeRock2StackQefMesh(compiledStack, options = {})
 
     const tmpCol = { r: 0.58, g: 0.57, b: 0.55 };
     const mesh = buildGameReadyAttributes(smoothedPos, cleaned.indices, sdf, {
-        creaseAngleDeg: 42,
+        creaseAngleDeg: options.creaseAngleDeg ?? 42,
         uvScale: 0.35,
         evalMaterial: (px, py, pz, _nx, _ny, _nz, ao, cav, edg, outMat) =>
         {

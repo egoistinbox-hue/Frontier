@@ -41,7 +41,7 @@ void main() {
 }
 `;
 
-const ROCK2_BAKE_FS = `#version 300 es
+export const ROCK2_BAKE_FS = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;

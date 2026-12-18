@@ -4,9 +4,9 @@
    QEF Dual Contouring mesh, and transfers typed arrays back to the main thread with zero UI blocking.
 ==========================================================================================================================================*/
 
-import { compileRock2Stack, bakeRock2StackQefMesh } from '../RockCliff/RockFormationStackEngine.js?v=20261218m';
-import { Rock2RealtimeSimulator } from '../RockCliff/RockSimulationStackEngine.js?v=20261218m';
-import { buildDesertRock2Document, DESERT_ROCK2_MAP } from './DesertRock2Presets.js?v=20261218m';
+import { compileRock2Stack, bakeRock2StackQefMesh } from '../RockCliff/RockFormationStackEngine.js?v=20261218n';
+import { Rock2RealtimeSimulator } from '../RockCliff/RockSimulationStackEngine.js?v=20261218n';
+import { buildDesertRock2Document, DESERT_ROCK2_MAP } from './DesertRock2Presets.js?v=20261218n';
 
 // Stateful per-worker LRU cache of compiled stacks & Rock2RealtimeSimulator sparse-SDF sessions so live/incremental
 // erosion synced with GpuErosionEngine5079 only steps the newly elapsed (deltaWind, deltaRain) instead of rebuilding from 0!
@@ -134,7 +134,8 @@ export function bakeDesertRock2Sync(req)
     const { mesh, sdfStats } = bakeRock2StackQefMesh(compiled, {
         resolution: res,
         simulator,
-        taubinPasses: 1
+        taubinPasses: 2,
+        creaseAngleDeg: 66
     });
 
     const positions = mesh.positions instanceof Float32Array ? mesh.positions : new Float32Array(mesh.positions);

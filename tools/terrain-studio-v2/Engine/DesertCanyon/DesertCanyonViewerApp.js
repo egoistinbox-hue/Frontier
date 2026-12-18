@@ -200,7 +200,7 @@ void main() {
   vMaskLock = lock;
 
   if (uCoupled > 0.5) {
-    float active = 1.0 - lock;
+    float actW = 1.0 - lock;
     float yNorm = clamp((aPos.y - uBoundsY.x) / max(0.05, uBoundsY.y - uBoundsY.x), 0.0, 1.0);
     // 1. Live GPU bedrock/terrain foot tracking: as terrain incises or aggrades underneath, lower anchored piers
     //    & overhang stems settle seamlessly with the evolving GPU heightfield (while suspended arch crowns hold!)
@@ -208,7 +208,7 @@ void main() {
     vec4 tInit = sampleTexBilinear(uInitTerrainTex, uv);
     float dh = (tNow.r + tNow.g + tNow.b) - (tInit.r + tInit.g + tInit.b);
     float footW = 1.0 - smoothstep(0.04, 0.46, yNorm);
-    wp.y += clamp(dh, -18.0, 12.0) * footW * 0.72 * active;
+    wp.y += clamp(dh, -18.0, 12.0) * footW * 0.72 * actW;
 
     // 2. Live continuous strata-guided wind & rain surface erosion recession for unbaked pending GPU steps
     //    (smoothly resets to 0 when the stateful background Rock2RealtimeSimulator 3D SDF mesh hot-swaps in!)
@@ -222,7 +222,7 @@ void main() {
     float rRec = uPendingErode.y * uSimStrength.y * rainFace * softBed * 0.16;
     // Also subtly undercut right near live water/sediment surge zones
     float waterUndercut = smoothstep(0.15, 1.8, tNow.a) * (1.0 - smoothstep(-1.0, 6.0, wp.y - (tNow.r + tNow.g + tNow.b + tNow.a))) * 0.85 * sideW;
-    float recess = clamp((wRec + rRec + waterUndercut) * active, 0.0, 2.4);
+    float recess = clamp((wRec + rRec + waterUndercut) * actW, 0.0, 2.4);
     wp.xyz -= wn * recess;
   }
 
@@ -542,7 +542,7 @@ class Rock2BakePool
         this.useWorkers = typeof Worker !== 'undefined';
         if (this.useWorkers)
         {
-            const url = new URL('./DesertRock2Worker.js?v=20261218l', import.meta.url);
+            const url = new URL('./DesertRock2Worker.js?v=20261218m', import.meta.url);
             for (let i = 0; i < count; i++)
             {
                 try
@@ -633,7 +633,7 @@ class Rock2BakePool
         if (!this.useWorkers && this.queue.length > 0)
         {
             const item = this.queue.shift();
-            import('./DesertRock2Worker.js?v=20261218l')
+            import('./DesertRock2Worker.js?v=20261218m')
                 .then(mod => item.resolve(mod.bakeDesertRock2Sync(item.req)))
                 .catch(item.reject)
                 .finally(() => this._pump());
@@ -2533,8 +2533,9 @@ export class DesertCanyonViewerApp
                     nrmMat: mat3RotY(yaw, sx, sy, sz),
                     tint: sp.tint || [1, 1, 1], tintAmt: sp.tintAmt ?? 0.0,
                     matchTerrain: sp.matchTerrainPalette ? 0.90 : 0.0,
-                    rockA: tp.palette?.rockA || preset.palette.rockA,
-                    rockB: tp.palette?.rockB || preset.palette.rockB
+                    rockA: tp.palette?.rockA || preset.palette?.rockA || [0.46, 0.24, 0.14],
+                    rockB: tp.palette?.rockB || preset.palette?.rockB || [0.78, 0.48, 0.28],
+                    fineCol: tp.palette?.fine || preset.palette?.fine || [0.80, 0.60, 0.38]
                 });
                 placed.push([wx, wz, rad * 0.45]);
             }
@@ -2569,8 +2570,9 @@ export class DesertCanyonViewerApp
                     presetId: sp.presetId, model: mat4TRS(tx, wy, tz, yaw, scale),
                     nrmMat: mat3RotY(yaw), tint: sp.tint || [1, 1, 1], tintAmt: sp.tintAmt ?? 0.0,
                     matchTerrain: sp.matchTerrainPalette ? 0.90 : 0.0,
-                    rockA: tp.palette?.rockA || preset.palette.rockA,
-                    rockB: tp.palette?.rockB || preset.palette.rockB
+                    rockA: tp.palette?.rockA || preset.palette?.rockA || [0.46, 0.24, 0.14],
+                    rockB: tp.palette?.rockB || preset.palette?.rockB || [0.78, 0.48, 0.28],
+                    fineCol: tp.palette?.fine || preset.palette?.fine || [0.80, 0.60, 0.38]
                 });
                 placed.push([wx, wz, radLocal * scale * 0.72]);
             }
@@ -2643,8 +2645,9 @@ export class DesertCanyonViewerApp
                             presetId: sp.presetId, model: mat4TRS(tx, wy, tz, yaw, scale),
                             nrmMat: mat3RotY(yaw), tint: sp.tint || [1, 1, 1], tintAmt: sp.tintAmt ?? 0.0,
                             matchTerrain: 0.0,
-                            rockA: tp.palette?.rockA || preset.palette.rockA,
-                            rockB: tp.palette?.rockB || preset.palette.rockB
+                            rockA: tp.palette?.rockA || preset.palette?.rockA || [0.46, 0.24, 0.14],
+                            rockB: tp.palette?.rockB || preset.palette?.rockB || [0.78, 0.48, 0.28],
+                            fineCol: tp.palette?.fine || preset.palette?.fine || [0.80, 0.60, 0.38]
                         });
                         placed.push([cand.wx, cand.wz, myR]);
                         made++;
@@ -3227,9 +3230,9 @@ export class DesertCanyonViewerApp
                 gl.uniformMatrix3fv(uNrm, false, inst.nrmMat);
                 gl.uniform3fv(uTint, inst.tint);
                 gl.uniform1f(uTintAmt, inst.tintAmt);
-                gl.uniform3fv(uRockA, inst.rockA || preset.palette.rockA);
-                gl.uniform3fv(uRockB, inst.rockB || preset.palette.rockB);
-                gl.uniform3fv(uFineCol, preset.palette.fine);
+                gl.uniform3fv(uRockA, inst.rockA || preset.palette?.rockA || [0.46, 0.24, 0.14]);
+                gl.uniform3fv(uRockB, inst.rockB || preset.palette?.rockB || [0.78, 0.48, 0.28]);
+                gl.uniform3fv(uFineCol, inst.fineCol || preset.palette?.fine || [0.80, 0.60, 0.38]);
                 gl.uniform1f(uMatchTerrain, inst.matchTerrain ?? 0.0);
                 gl.uniform2f(uBoundsY, inst.mesh.bounds?.minY ?? 0, inst.mesh.bounds?.maxY ?? 1);
                 gl.uniform2f(uPendingErode, pendW, pendR);

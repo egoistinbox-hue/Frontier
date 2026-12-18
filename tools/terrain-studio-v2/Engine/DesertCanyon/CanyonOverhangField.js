@@ -128,8 +128,9 @@ export function buildOverhangField(channels, params = DEFAULT_OVERHANG_PARAMS, o
     const hGrid = new Float32Array(n);
     const dryGrid = new Float32Array(n);
 
-    const { bed, coarse, fine, water } = channels;
+    const { bed, coarse, fine, water, cut } = channels;
     const roadBytes = opts.roadBytes || null; // optional Uint8Array(srcR*srcR*4)
+    const cutGrid = cut ? new Float32Array(n) : null;
     const scaleIdx = (srcR - 1) / Math.max(1, R - 1);
 
     for (let z = 0; z < R; z++) {
@@ -140,6 +141,7 @@ export function buildOverhangField(channels, params = DEFAULT_OVERHANG_PARAMS, o
             const sx = Math.min(srcR - 1, Math.round(x * scaleIdx));
             const si = sRow + sx;
             hGrid[dRow + x] = bed[si] + coarse[si] + fine[si];
+            if (cutGrid) cutGrid[dRow + x] = Math.max(0, cut[si] || 0);
             const wDepth = water ? water[si] : 0;
             let dry = 1.0 - smoothstep(0.03, 0.24, wDepth);
             if (roadBytes) {
@@ -186,6 +188,10 @@ export function buildOverhangField(channels, params = DEFAULT_OVERHANG_PARAMS, o
     const noiseScale = clamp(Number(params.noiseScale ?? 1.0), 0.35, 2.4);
     const enabled = params.enabled !== false && strength > 0.001;
     const sampleHard = buildStrataHardnessSampler(opts.strataBeds, opts.strataBaseM, opts.strataEnabled);
+    const windAzRad = (Number(opts.windAzimuth ?? 28) * Math.PI) / 180;
+    const windDirX = Math.cos(windAzRad);
+    const windDirZ = Math.sin(windAzRad);
+    const windCutWeight = clamp(Number(opts.windCutWeight ?? 1.0), 0, 2.5);
 
     const kFreq = 0.0115 * noiseScale;
     const inv2Cell = 0.5 / cell;
@@ -317,11 +323,27 @@ export function buildOverhangField(channels, params = DEFAULT_OVERHANG_PARAMS, o
                 strataOff = rib * strataLedge * 2.6 * ledgeFade;
             }
 
+            // Real GPU wind-erosion horizontal undercutting: wherever GPU bedrock loss `cut`
+            // is recorded on a wind-exposed steep cliff, soft strata retreat physically inward.
+            let erosionCutIn = 0.0;
+            if (cutGrid && windCutWeight > 0.01) {
+                const cLoss = cutGrid[i];
+                if (cLoss > 0.04) {
+                    const stoss = Math.max(0.0, -(nx * windDirX + nz * windDirZ));
+                    const tang = Math.sqrt(Math.max(0.0, 1.0 - (nx * windDirX + nz * windDirZ) ** 2));
+                    const wExpose = clamp(0.25 + 0.75 * stoss + 0.55 * tang, 0.2, 1.35);
+                    const softMul = sampleHard ? clamp(0.30 + 1.15 * (1.0 - sampleHard(hC)), 0.3, 1.35) : 0.75;
+                    const bandMask = smoothstep(0.04, 0.14, u) * (1.0 - smoothstep(0.90, 0.99, u));
+                    erosionCutIn = Math.min(8.5, Math.sqrt(cLoss) * 1.45 * wExpose * softMul * windCutWeight * bandMask);
+                }
+            }
+
             let d = (
                 topProtrude * envTop * patchTop * topBias
                 - midRecess * envMid * patchMid * recBias
                 - baseRecess * envBase * patchBase * recBias
                 + strataOff
+                - erosionCutIn
             ) * strength * wallMask * hFade * hScale;
 
             // Self-intersection guard against opposite canyon walls and thin fin/spire back-faces

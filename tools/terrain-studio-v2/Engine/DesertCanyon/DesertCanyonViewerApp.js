@@ -423,7 +423,7 @@ class Rock2BakePool
         this.useWorkers = typeof Worker !== 'undefined';
         if (this.useWorkers)
         {
-            const url = new URL('./DesertRock2Worker.js?v=20261218e', import.meta.url);
+            const url = new URL('./DesertRock2Worker.js?v=20261218f', import.meta.url);
             for (let i = 0; i < count; i++)
             {
                 try
@@ -496,7 +496,7 @@ class Rock2BakePool
         if (!this.useWorkers && this.queue.length > 0)
         {
             const item = this.queue.shift();
-            import('./DesertRock2Worker.js?v=20261218e')
+            import('./DesertRock2Worker.js?v=20261218f')
                 .then(mod => item.resolve(mod.bakeDesertRock2Sync(item.req)))
                 .catch(item.reject)
                 .finally(() => this._pump());
@@ -612,7 +612,16 @@ export class DesertCanyonViewerApp
         this.donePlanSteps = 0;
         this.activePhaseLabel = 'Idle';
         this.livePlaying = false;
-        this.liveMode = 'wind';
+        this.phasePaused = false;
+        this.liveAgents = {
+            hydraulic: false,
+            wind: true,
+            water: false,
+            thermal: false,
+            snow: false,
+            chemical: false,
+        };
+        this.baseSimParams = null;
         this.rocksPending = 0;
         this.rocksTotal = 0;
         this.embeddedRockCount = 0;
@@ -737,6 +746,8 @@ export class DesertCanyonViewerApp
             strataEnabled: Boolean(p.strataColumnEnabled),
             strataBeds: p.strataBeds,
             strataBaseM: p.strataColumnBaseM,
+            windAzimuth: p.windAzimuth ?? 28,
+            windCutWeight: this.overhangParams.enabled ? 1.0 : 0.0,
         });
         this.overhangField = field;
         const R = field.res;
@@ -1373,18 +1384,30 @@ export class DesertCanyonViewerApp
             minH, maxH: Math.max(minH + 1, maxH),
             erodedReady: false
         };
+        // Snapshot the preset's clean baseline rates so temporary phases (like a 2.5D water
+        // fill with lakeRetention=0.96 / evaporation=0.04) never leak into later hydraulic play.
+        {
+            const bp = this.gpu.params;
+            this.baseSimParams = {
+                erosionStrength: bp.erosionStrength ?? DEFAULT_EROSION_PARAMS.erosionStrength,
+                rainIntensity: bp.rainIntensity ?? DEFAULT_EROSION_PARAMS.rainIntensity,
+                evaporation: Math.max(0.28, bp.evaporation ?? DEFAULT_EROSION_PARAMS.evaporation),
+                lakeRetention: Math.min(0.45, bp.lakeRetention ?? 0.32),
+                headwaterFlow: bp.headwaterFlow ?? 0.0,
+                dryAeolianMode: bp.dryAeolianMode ?? 0.45,
+                pipeFlowBlend: bp.pipeFlowBlend ?? DEFAULT_EROSION_PARAMS.pipeFlowBlend,
+                rockfallRate: bp.rockfallRate ?? DEFAULT_EROSION_PARAMS.rockfallRate,
+                snowfallRate: bp.snowfallRate ?? 0.0,
+                snowline: bp.snowline ?? 0.65,
+            };
+        }
         this.overhangParams = getPresetOverhangDefaults(preset.id);
         this._rebuildOverhangField(true);
-        this.showWindStreamlines = Boolean(preset.defaultShowWindStreamlines);
-        this.showWindChips = Boolean(preset.defaultShowWindChips);
-        if (this.showWindStreamlines || this.showWindChips)
-        {
-            this._rebuildWindVisuals(true);
-        }
-        else
-        {
-            this._windVisualsDirty = true;
-        }
+        // Never enable streamline overlays or floating debris automatically; wind erodes terrain directly.
+        this.showWindStreamlines = false;
+        this.showWindChips = false;
+        this.gpu.params.showParticles = false;
+        this._windVisualsDirty = true;
         this._renderStrataHardnessPanel();
     }
 
@@ -1446,41 +1469,53 @@ export class DesertCanyonViewerApp
     _applyPhaseMode(mode, extraParams = {})
     {
         const p = this.gpu.params;
+        const b = this.baseSimParams;
+        if (b)
+        {
+            p.erosionStrength = b.erosionStrength;
+            p.rainIntensity = b.rainIntensity;
+            p.evaporation = b.evaporation;
+            p.lakeRetention = b.lakeRetention;
+            p.headwaterFlow = b.headwaterFlow;
+            p.dryAeolianMode = b.dryAeolianMode;
+            p.pipeFlowBlend = b.pipeFlowBlend;
+            p.rockfallRate = b.rockfallRate;
+        }
+        p.simHydraulicPlaying = false;
+        p.simWindPlaying = false;
+        p.simRockfallPlaying = false;
+        p.simCryoPlaying = false;
+        p.simChemicalPlaying = false;
         if (mode === 'hydraulic')
         {
             p.emitterMode = 'sky-rain';
             p.simHydraulicPlaying = true;
-            p.simWindPlaying = false;
-            p.simRockfallPlaying = false;
-            p.simCryoPlaying = false;
-            p.simChemicalPlaying = false;
+            p.dryAeolianMode = 0.0;
+            p.evaporation = Math.max(0.32, b?.evaporation ?? 0.34);
+            p.lakeRetention = Math.min(0.35, b?.lakeRetention ?? 0.25);
         }
         else if (mode === 'water')
         {
             p.emitterMode = 'sky-rain';
             p.simHydraulicPlaying = true;
-            p.simWindPlaying = false;
-            p.simRockfallPlaying = false;
-            p.simCryoPlaying = false;
+            p.dryAeolianMode = 0.0;
             p.erosionStrength = 0.08;
             p.rainIntensity = extraParams.rainIntensity ?? 0.06;
+            p.lakeRetention = extraParams.lakeRetention ?? 0.94;
+            p.headwaterFlow = extraParams.headwaterFlow ?? 0.78;
+            p.evaporation = extraParams.evaporation ?? 0.05;
         }
         else if (mode === 'wind')
         {
             p.emitterMode = 'aeolian-wind';
-            p.simHydraulicPlaying = false;
             p.simWindPlaying = true;
-            p.simRockfallPlaying = false; // Loose sand repose still runs (2 passes) inside GpuErosionEngine5079!
-            p.simCryoPlaying = false;
-            p.dryAeolianMode = extraParams.dryAeolianMode ?? (p.dryAeolianMode > 0.05 ? p.dryAeolianMode : 0.90);
+            // Loose sand repose still runs (2 passes) inside GpuErosionEngine5079!
+            p.dryAeolianMode = extraParams.dryAeolianMode ?? (b?.dryAeolianMode > 0.05 ? b.dryAeolianMode : 0.76);
             p.windShiftMode = 0;
         }
         else if (mode === 'snow')
         {
             p.emitterMode = 'glacial-blizzard';
-            p.simHydraulicPlaying = false;
-            p.simWindPlaying = false;
-            p.simRockfallPlaying = false;
             p.simCryoPlaying = true;
             p.snowfallRate = extraParams.snowfallRate ?? 0.78;
             p.snowline = extraParams.snowline ?? 0.42;
@@ -1488,9 +1523,135 @@ export class DesertCanyonViewerApp
         }
         else if (mode === 'thermal')
         {
+            p.emitterMode = 'rockfall-avalanche';
             p.simRockfallPlaying = true;
+            p.rockfallRate = Math.max(0.55, b?.rockfallRate ?? 0.65);
+        }
+        else if (mode === 'chemical')
+        {
+            p.emitterMode = 'mixed';
+            p.simChemicalPlaying = true;
         }
         Object.assign(p, extraParams);
+    }
+
+    _getActiveLiveAgentNames()
+    {
+        const labels = {
+            hydraulic: 'Rain',
+            wind: 'Wind',
+            water: 'Water',
+            thermal: 'Talus',
+            snow: 'Snow',
+            chemical: 'Chem',
+        };
+        return Object.keys(labels).filter(k => this.liveAgents[k]).map(k => labels[k]);
+    }
+
+    _hasAnyLiveAgent()
+    {
+        const a = this.liveAgents;
+        return Boolean(a.hydraulic || a.wind || a.water || a.thermal || a.snow || a.chemical);
+    }
+
+    _togglePlayPause()
+    {
+        if (this.phaseQueue.length > 0)
+        {
+            this.phasePaused = !this.phasePaused;
+            this._updateStatusUi();
+            return;
+        }
+        if (!this.livePlaying && !this._hasAnyLiveAgent())
+        {
+            this.activePhaseLabel = 'Select 1+ agent to play';
+            this._updateStatusUi();
+            return;
+        }
+        this.livePlaying = !this.livePlaying;
+        if (this.livePlaying)
+        {
+            this.activePhaseLabel = `Live · ${this._getActiveLiveAgentNames().join(' + ')}`;
+        }
+        else
+        {
+            this.activePhaseLabel = 'Paused';
+        }
+        this._updateStatusUi();
+    }
+
+    _syncLiveAgentsUi()
+    {
+        const names = this._getActiveLiveAgentNames();
+        document.querySelectorAll('[data-live-agent]').forEach(btn =>
+        {
+            const on = Boolean(this.liveAgents[btn.dataset.liveAgent]);
+            btn.classList.toggle('is-active', on);
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        document.querySelectorAll('[data-agent-switch]').forEach(inp =>
+        {
+            inp.checked = Boolean(this.liveAgents[inp.dataset.agentSwitch]);
+        });
+        const badge = document.getElementById('dc-agents-badge');
+        if (badge) badge.textContent = `${names.length} Active`;
+    }
+
+    _applyLiveAgents()
+    {
+        const p = this.gpu.params;
+        const b = this.baseSimParams;
+        const a = this.liveAgents;
+
+        const hydOn = Boolean(a.hydraulic || a.water);
+        const windOn = Boolean(a.wind);
+        const waterOn = Boolean(a.water);
+        const thermOn = Boolean(a.thermal);
+        const snowOn = Boolean(a.snow);
+        const chemOn = Boolean(a.chemical);
+
+        p.simHydraulicPlaying = hydOn;
+        p.simWindPlaying = windOn;
+        p.simRockfallPlaying = thermOn;
+        p.simCryoPlaying = snowOn;
+        p.simChemicalPlaying = chemOn;
+
+        p.erosionStrength = (a.hydraulic || !waterOn)
+            ? (b?.erosionStrength ?? DEFAULT_EROSION_PARAMS.erosionStrength)
+            : 0.14;
+        p.rainIntensity = a.hydraulic
+            ? Math.max(0.65, b?.rainIntensity ?? 0.90)
+            : (waterOn ? 0.08 : 0.0);
+        p.evaporation = waterOn
+            ? 0.06
+            : (a.hydraulic ? Math.max(0.32, b?.evaporation ?? 0.34) : (b?.evaporation ?? 0.32));
+        p.lakeRetention = waterOn
+            ? 0.92
+            : (a.hydraulic ? Math.min(0.32, b?.lakeRetention ?? 0.24) : (b?.lakeRetention ?? 0.30));
+        p.headwaterFlow = waterOn
+            ? 0.72
+            : (a.hydraulic ? (b?.headwaterFlow ?? 0.0) : 0.0);
+        p.dryAeolianMode = windOn ? (hydOn ? 0.36 : 0.76) : 0.0;
+        p.windShiftMode = 0;
+        p.rockfallRate = thermOn ? Math.max(0.55, b?.rockfallRate ?? 0.65) : (b?.rockfallRate ?? 0.0);
+        if (snowOn)
+        {
+            p.snowfallRate = Math.max(0.55, b?.snowfallRate ?? 0.72);
+            p.snowline = (b?.snowline && b.snowline < 0.75) ? b.snowline : 0.44;
+            p.showSnow = true;
+        }
+        else
+        {
+            p.snowfallRate = 0.0;
+        }
+
+        const count = [hydOn, windOn, thermOn, snowOn].filter(Boolean).length;
+        if (count >= 2) p.emitterMode = 'mixed';
+        else if (windOn) p.emitterMode = 'aeolian-wind';
+        else if (hydOn) p.emitterMode = 'sky-rain';
+        else if (thermOn) p.emitterMode = 'rockfall-avalanche';
+        else if (snowOn) p.emitterMode = 'glacial-blizzard';
+        else p.emitterMode = 'mixed';
     }
 
     _uploadRock2Mesh(res)
@@ -1764,6 +1925,7 @@ export class DesertCanyonViewerApp
         this.seed = Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : preset.defaultSeed;
         this.lightingKey = preset.defaultLighting;
         this.livePlaying = false;
+        this.phasePaused = false;
         this.lastStepReadback = 0;
         this.loadToken++;
         const token = this.loadToken;
@@ -1779,6 +1941,7 @@ export class DesertCanyonViewerApp
 
     enqueueExtraErosion(mode, steps, extraParams = {})
     {
+        this.phasePaused = false;
         const labels = {
             hydraulic: '+Hydraulic',
             wind: '+Wind Erosion',
@@ -1843,7 +2006,7 @@ export class DesertCanyonViewerApp
         const budget = isSoft ? 1 : (this.gridRes >= 2048 ? 1 : this.gridRes >= 1024 ? 2 : this.gridRes >= 512 ? 6 : 12);
         let ran = 0;
         let finishedQueue = false;
-        while (ran < budget && this.phaseQueue.length > 0)
+        while (ran < budget && this.phaseQueue.length > 0 && !this.phasePaused)
         {
             const ph = this.phaseQueue[0];
             this.activePhaseLabel = ph.label;
@@ -1881,11 +2044,27 @@ export class DesertCanyonViewerApp
         }
         else if (this.livePlaying)
         {
-            this._applyPhaseMode(this.liveMode, this.liveMode === 'wind' ? { windShiftMode: 0 } : {});
+            if (!this._hasAnyLiveAgent())
+            {
+                this.livePlaying = false;
+                this.activePhaseLabel = 'Select 1+ agent to play';
+                this._updateStatusUi();
+                return;
+            }
+            this._applyLiveAgents();
             const liveTake = (isSoft || this.gridRes >= 1024) ? 1 : 2;
-            this.gpu.stepSimulation(liveTake, { suppressSeasonalClimate: true });
-            this.activePhaseLabel = `Live · ${this.liveMode}`;
-            if (this.gpu.stepCount - this.lastStepReadback >= 40)
+            const onlyThermal = this.liveAgents.thermal && !this.liveAgents.hydraulic && !this.liveAgents.water && !this.liveAgents.wind && !this.liveAgents.snow && !this.liveAgents.chemical;
+            if (onlyThermal && typeof this.gpu.stepThermalTalusOnly === 'function')
+            {
+                this.gpu.stepThermalTalusOnly(liveTake);
+            }
+            else
+            {
+                this.gpu.stepSimulation(liveTake, { suppressSeasonalClimate: true });
+            }
+            this.activePhaseLabel = `Live · ${this._getActiveLiveAgentNames().join(' + ')}`;
+            const readbackEvery = this.liveAgents.wind ? 24 : 40;
+            if (this.gpu.stepCount - this.lastStepReadback >= readbackEvery)
             {
                 this.lastStepReadback = this.gpu.stepCount;
                 this.channels = this._readGpuChannelsToCpu(true);
@@ -1934,7 +2113,7 @@ export class DesertCanyonViewerApp
         }
         if (this.windVisuals && this.showWindChips)
         {
-            const windActive = (this.phaseQueue[0]?.mode === 'wind') || (this.livePlaying && this.liveMode === 'wind');
+            const windActive = (this.phaseQueue[0]?.mode === 'wind' && !this.phasePaused) || (this.livePlaying && this.liveAgents.wind);
             this.windVisuals.step(dt, {
                 windActive,
                 windSpeed: this.gpu.params.windSpeed ?? 0.65,
@@ -2100,7 +2279,7 @@ export class DesertCanyonViewerApp
         }
         if (this.windVisuals && (this.showWindStreamlines || this.showWindChips))
         {
-            const windActive = (this.phaseQueue[0]?.mode === 'wind') || (this.livePlaying && this.liveMode === 'wind');
+            const windActive = (this.phaseQueue[0]?.mode === 'wind' && !this.phasePaused) || (this.livePlaying && this.liveAgents.wind);
             this.windVisuals.render(viewProj, eye, sunDir, terrainSunLin, skyAmb, this.viewMode === 0 ? lt.fogLin : [0.05, 0.055, 0.065], timeSec, {
                 showStreamlines: this.showWindStreamlines,
                 showChips: this.showWindChips,
@@ -2390,6 +2569,10 @@ export class DesertCanyonViewerApp
             decimals: 2,
             onValue: (v) => { this.gpu.params.windAbrasion = v; this._windVisualsDirty = true; }
         });
+        bindPillSlider('dc-wind-rate', 'dc-wind-rate-num', {
+            decimals: 2,
+            onValue: (v) => { this.gpu.params.windErosionRate = v; }
+        });
 
         document.getElementById('dc-view-hardness-btn')?.addEventListener('click', () =>
         {
@@ -2421,13 +2604,31 @@ export class DesertCanyonViewerApp
         });
         document.getElementById('dc-export-obj')?.addEventListener('click', () => this._exportObj());
 
-        document.getElementById('dc-play-btn')?.addEventListener('click', () =>
+        document.getElementById('dc-play-btn')?.addEventListener('click', () => this._togglePlayPause());
+        const setAgent = (agent, enabled) =>
         {
-            if (this.phaseQueue.length > 0) return;
-            this.livePlaying = !this.livePlaying;
+            if (!(agent in this.liveAgents)) return;
+            this.liveAgents[agent] = Boolean(enabled);
+            if (!this._hasAnyLiveAgent() && this.livePlaying)
+            {
+                this.livePlaying = false;
+                this.activePhaseLabel = 'Select 1+ agent to play';
+            }
+            this._syncLiveAgentsUi();
             this._updateStatusUi();
+        };
+        document.querySelectorAll('[data-live-agent]').forEach(btn =>
+        {
+            btn.addEventListener('click', () =>
+            {
+                const agent = btn.dataset.liveAgent;
+                setAgent(agent, !this.liveAgents[agent]);
+            });
         });
-        document.getElementById('dc-live-mode')?.addEventListener('change', (ev) => { this.liveMode = ev.target.value; });
+        document.querySelectorAll('[data-agent-switch]').forEach(inp =>
+        {
+            inp.addEventListener('change', () => setAgent(inp.dataset.agentSwitch, inp.checked));
+        });
         document.getElementById('dc-toggle-drawer')?.addEventListener('click', () =>
         {
             document.getElementById('dc-drawer')?.classList.toggle('is-collapsed');
@@ -2525,6 +2726,7 @@ export class DesertCanyonViewerApp
         const az = Number(p.windAzimuth ?? 28);
         const spd = Number(p.windSpeed ?? 0.65);
         const abr = Number(p.windAbrasion ?? 0.90);
+        const wRate = Number(p.windErosionRate ?? 1.25);
         setPill('dc-wind-az', 'dc-wind-az-num', az, 1, 0);
         const azVal = document.getElementById('dc-wind-az-val');
         if (azVal) azVal.textContent = `from ${windCompassFromAzimuth(az).fromPoint}`;
@@ -2532,6 +2734,8 @@ export class DesertCanyonViewerApp
         if (wdBadge) wdBadge.textContent = `${Math.round(az)}°`;
         setPill('dc-wind-spd', 'dc-wind-spd-num', spd, 100, 0);
         setPill('dc-wind-abr', 'dc-wind-abr-num', abr, 1, 2);
+        setPill('dc-wind-rate', 'dc-wind-rate-num', wRate, 1, 2);
+        this._syncLiveAgentsUi();
         const hBtn = document.getElementById('dc-view-hardness-btn');
         if (hBtn)
         {
@@ -2617,7 +2821,7 @@ export class DesertCanyonViewerApp
         const txt = document.getElementById('dc-pill-text');
         const pct = this.totalPlanSteps > 0 ? Math.min(100, (this.donePlanSteps / this.totalPlanSteps) * 100) : 100;
         if (bar) bar.style.width = `${pct.toFixed(1)}%`;
-        const isRunning = this.phaseQueue.length > 0 || this.livePlaying;
+        const isRunning = (this.phaseQueue.length > 0 && !this.phasePaused) || this.livePlaying;
         if (playBtn)
         {
             playBtn.textContent = isRunning ? '❚❚' : '▶';
@@ -2625,12 +2829,15 @@ export class DesertCanyonViewerApp
         }
         if (txt)
         {
+            const phaseTxt = (this.phaseQueue.length > 0 && this.phasePaused)
+                ? `Paused · ${this.phaseQueue[0].label}`
+                : this.activePhaseLabel;
             const rockStr = this.rocksTotal === 0
-                ? (this.embeddedRockCount > 0 ? ` · ${this.embeddedRockCount} Embedded Rock 2.0 (Unified)` : ' · Pure Terrain')
+                ? (this.embeddedRockCount > 0 ? ` · ${this.embeddedRockCount} Embedded Rock 2.0` : ' · Pure Terrain')
                 : (this.rocksPending > 0
                     ? ` · Eroding Rock 2.0 ${this.rocksTotal - this.rocksPending}/${this.rocksTotal}`
                     : ` · ${this.activeRockInstances.length} Rock 2.0`);
-            txt.textContent = `${this.activePhaseLabel} · ${this.gpu.stepCount} st${rockStr}`;
+            txt.textContent = `${phaseTxt} · ${this.gpu.stepCount} st${rockStr}`;
         }
     }
 
@@ -2711,7 +2918,7 @@ export class DesertCanyonViewerApp
             if (e.code === 'Space')
             {
                 e.preventDefault();
-                if (this.phaseQueue.length === 0) { this.livePlaying = !this.livePlaying; this._updateStatusUi(); }
+                this._togglePlayPause();
             }
             else if (e.code === 'KeyR' || e.code === 'Digit1') this._setCameraFromPreset('hero', false);
             else if (e.code === 'Digit2') this._setCameraFromPreset('ground', false);

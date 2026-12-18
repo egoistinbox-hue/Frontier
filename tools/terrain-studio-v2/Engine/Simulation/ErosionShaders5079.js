@@ -2488,17 +2488,19 @@ void main() {
       // seams notch ~12-16x faster than hard caprock sandstone without altering flat dunes.
       float hardnessResist = mix(0.22, 0.14, steepCliff) + mix(2.70, 5.20, steepCliff) * wHard * wHard;
       float fractureSpall = mix(1.0, 0.62 + 1.18 * wFracture, steepCliff);
-      float rateCoeff = mix(0.020, 0.058, steepCliff);
+      float rateCoeff = mix(0.026, 0.115, steepCliff);
       float abrasiveShear = sqrt(excessShear);
       float abrade = abrasiveShear * abrasionGate * uWindErodeA.x * faceExposure * windExposure * sandShield
                    * effectiveCurtain * fluteGate * sandSupply * armour * fractureSpall
                    * rateCoeff * dt / hardnessResist;
       // Strict per-step cap & monotonic removal preserves spike-free cliff geometry.
-      float rockLoss = min(max(0.0, bedrock - bedFloor), min(abrade, 0.22));
+      float rockLoss = min(max(0.0, bedrock - bedFloor), min(abrade, 0.34));
       float coarseFrac = clamp(mix(0.08, 0.42, smoothstep(0.35, 1.25, hSlope)) + steepCliff * wFracture * 0.22, 0.08, 0.64);
       bedrock = max(bedFloor, bedrock - rockLoss);
-      fine += rockLoss * (1.0 - coarseFrac);
-      coarse += rockLoss * coarseFrac;
+      // On steep cliffs, suspended fine silt blows clear instead of piling back onto the
+      // exact same eroded texel, letting wind visibly carve horizontal notches into soft beds.
+      fine += rockLoss * (1.0 - coarseFrac) * mix(1.0, 0.24, steepCliff);
+      coarse += rockLoss * coarseFrac * mix(1.0, 0.58, steepCliff);
     }
   }
 
@@ -2540,6 +2542,10 @@ void main() {
     water = max(0.0, water * (1.0 - uIntParams.w * 0.038 * poolShield * dt) - (0.00015 * poolShield * dt + sheetDrain));
   }
 
+  bedrock = (isnan(bedrock) || isinf(bedrock)) ? 0.0 : clamp(bedrock, 0.0, 2000.0);
+  coarse  = (isnan(coarse)  || isinf(coarse))  ? 0.0 : clamp(coarse,  0.0, 400.0);
+  fine    = (isnan(fine)    || isinf(fine))    ? 0.0 : clamp(fine,    0.0, 400.0);
+  water   = (isnan(water)   || isinf(water))   ? 0.0 : clamp(water,   0.0, 250.0);
   outTerrain = vec4(bedrock, coarse, fine, water);
   outVelocity = vec4(flowVel.x, flowVel.y, flowSpeed * avgW, discharge);
 }
@@ -3855,7 +3861,11 @@ void main() {
   float hD = tD.r + tD.g + tD.b;
 
   bool isSideSkirt = vWorldPos.y < hC - 0.6;
-  if (uUseVecDisp > 0.5) isSideSkirt = vIsSkirt > 0.05;
+  // Always use the exact vertex-stage skirt flag (vIsSkirt) rather than comparing
+  // interpolated triangle Y to bilinear hC, which falsely discarded steep convex ridges
+  // and hydraulic gullies (punching holes through the terrain) whenever overhangs were off
+  // or lodN < gridRes. Keep the line above verbatim for TERRAIN_RENDER_MASKED_FRAG.replace().
+  isSideSkirt = vIsSkirt > 0.001;
   if (isSideSkirt && uEdgeFalloff.z > 0.5) discard;
   if (!isSideSkirt && uHasCaves > 0.5) {
     float portalCut = sampleGridBilinear(uCavePortalTex, vUv, 128.0).r;

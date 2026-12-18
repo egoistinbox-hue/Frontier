@@ -4,19 +4,19 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Desert Canyons Showcase — Terrain Studio v2 (Project Zero)</title>
-  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218e" />
-  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218e" />
+  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218f" />
+  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218f" />
   <script type="importmap">
   {
     "imports": {
-      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218e",
-      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218e",
-      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218e",
-      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218e",
-      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218e",
-      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218e",
-      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218e",
-      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218e"
+      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218f",
+      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218f",
+      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218f",
+      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218f",
+      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218f",
+      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218f",
+      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218f",
+      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218f"
     }
   }
   </script>
@@ -334,8 +334,9 @@
       -webkit-backdrop-filter: blur(18px);
       border: 1px solid var(--pz-line-strong, rgba(255, 255, 255, 0.12));
       border-radius: 999px;
-      padding: 6px 12px 6px 7px;
+      padding: 6px 8px 6px 7px;
       display: flex; align-items: center; gap: 10px;
+      max-width: calc(100vw - 24px); overflow-x: auto;
       box-shadow: 0 12px 34px rgba(0, 0, 0, 0.58);
     }
     #dc-play-btn {
@@ -361,11 +362,28 @@
       font: 400 11px/1 var(--pz-mono);
       color: var(--pz-text-soft); white-space: nowrap;
     }
-    #dc-live-mode {
-      height: 26px; background: #0a0a0c; color: var(--pz-text);
-      border: 1px solid var(--pz-line); border-radius: 999px;
-      padding: 0 10px; font: 400 11px/1 var(--pz-font); outline: none;
+    #dc-live-agents {
+      display: inline-flex; align-items: center; gap: 3px;
+      padding: 2px; border-radius: 999px;
+      background: #09090b; border: 1px solid var(--pz-line);
     }
+    .dc-agent-pill {
+      height: 22px; padding: 0 8px; border-radius: 999px;
+      border: 1px solid transparent; background: transparent;
+      color: var(--pz-muted); font: 500 10.5px/1 var(--pz-font);
+      cursor: pointer; white-space: nowrap;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+    .dc-agent-pill:hover { color: var(--pz-text); background: rgba(255, 255, 255, 0.06); }
+    .dc-agent-pill.is-active {
+      background: var(--pz-white); color: var(--pz-white-ink); border-color: var(--pz-white);
+    }
+    .dc-agent-pill[data-live-agent="hydraulic"].is-active { background: #7ab8ff; color: #051220; border-color: #7ab8ff; }
+    .dc-agent-pill[data-live-agent="wind"].is-active      { background: #e8b87d; color: #191005; border-color: #e8b87d; }
+    .dc-agent-pill[data-live-agent="water"].is-active     { background: #56d6c4; color: #041815; border-color: #56d6c4; }
+    .dc-agent-pill[data-live-agent="thermal"].is-active   { background: #d4a48a; color: #1a0d06; border-color: #d4a48a; }
+    .dc-agent-pill[data-live-agent="snow"].is-active      { background: #e8f1ff; color: #0a1420; border-color: #e8f1ff; }
+    .dc-agent-pill[data-live-agent="chemical"].is-active  { background: #c5a3ff; color: #140826; border-color: #c5a3ff; }
     #dc-error {
       position: fixed; inset: auto 20px 70px 20px; z-index: 20;
       background: #2b1212; border: 1px solid #ff453a; color: #ffd4d1;
@@ -558,16 +576,43 @@
         </div>
       </details>
 
-      <!-- 3. Real GPU Erosion Phases -->
+      <!-- 3. Real GPU Erosion Phases & Multi-Agent Live Play -->
       <details class="property-group">
         <summary>
           <span>GPU Erosion</span>
           <span class="dc-sum-right">
-            <span class="section-badge">5079</span>
+            <span id="dc-agents-badge" class="section-badge">1 Active</span>
             <span class="dc-chev"></span>
           </span>
         </summary>
         <div class="group-content">
+          <div class="dc-subhead">Play Agents (Run Multiple Together)</div>
+          <div class="toggle-row">
+            <label class="property-label" for="dc-agent-hydraulic">Rain &amp; Runoff (Hydraulic)</label>
+            <label class="switch"><input id="dc-agent-hydraulic" type="checkbox" data-agent-switch="hydraulic" /><span></span></label>
+          </div>
+          <div class="toggle-row">
+            <label class="property-label" for="dc-agent-wind">Wind &amp; Wall Abrasion</label>
+            <label class="switch"><input id="dc-agent-wind" type="checkbox" data-agent-switch="wind" checked /><span></span></label>
+          </div>
+          <div class="toggle-row">
+            <label class="property-label" for="dc-agent-water">2.5D River &amp; Lake Flow</label>
+            <label class="switch"><input id="dc-agent-water" type="checkbox" data-agent-switch="water" /><span></span></label>
+          </div>
+          <div class="toggle-row">
+            <label class="property-label" for="dc-agent-thermal">Thermal Talus &amp; Rockfall</label>
+            <label class="switch"><input id="dc-agent-thermal" type="checkbox" data-agent-switch="thermal" /><span></span></label>
+          </div>
+          <div class="toggle-row">
+            <label class="property-label" for="dc-agent-snow">Snow &amp; Frost</label>
+            <label class="switch"><input id="dc-agent-snow" type="checkbox" data-agent-switch="snow" /><span></span></label>
+          </div>
+          <div class="toggle-row">
+            <label class="property-label" for="dc-agent-chemical">Chemical Weathering</label>
+            <label class="switch"><input id="dc-agent-chemical" type="checkbox" data-agent-switch="chemical" /><span></span></label>
+          </div>
+          <div class="dc-sep"></div>
+          <div class="dc-subhead">Quick Burst Steps</div>
           <div class="dc-grid2">
             <button class="pz-btn" type="button" data-erode="hydraulic">+Hydraulic</button>
             <button class="pz-btn" type="button" data-erode="wind">+Wind</button>
@@ -633,12 +678,22 @@
                 <input id="dc-wind-abr-num" type="number" step="0.05" value="1.40" />
                 <span class="unit-cell">×</span>
               </div>
-              <input id="dc-wind-abr" class="pill-range" type="range" min="0.00" max="1.50" step="0.05" value="1.40" />
+              <input id="dc-wind-abr" class="pill-range" type="range" min="0.00" max="2.00" step="0.05" value="1.40" />
             </div>
           </div>
 
-          <div class="dc-wind-legend" title="Calm deposit -> flow -> fast -> active soft-layer wall abrasion"></div>
-          <div class="dc-wind-legend-labels"><span>Deposit</span><span>Flow</span><span>Fast</span><span>Abrasion</span></div>
+          <div class="property-row">
+            <label class="property-label" for="dc-wind-rate">Wind Erosion Rate</label>
+            <div class="slider-control">
+              <div class="value-pill">
+                <input id="dc-wind-rate-num" type="number" step="0.05" value="1.35" />
+                <span class="unit-cell">×</span>
+              </div>
+              <input id="dc-wind-rate" class="pill-range" type="range" min="0.10" max="2.50" step="0.05" value="1.35" />
+            </div>
+          </div>
+
+          <div class="dc-hint">Wind physically abrades soft rock strata faster than hard caprock (no lines or particles required).</div>
           <button id="dc-view-hardness-btn" class="pz-btn" type="button">View Layer Hardness</button>
           <details class="dc-strata-details" open>
             <summary>Per-Layer Rock Hardness (Top → Base)</summary>
@@ -674,16 +729,18 @@
             <label class="property-label" for="dc-tog-grass">Oasis Grass</label>
             <label class="switch"><input id="dc-tog-grass" type="checkbox" checked /><span></span></label>
           </div>
+          <div class="dc-sep"></div>
+          <div class="dc-subhead">Optional Debug Overlays</div>
           <div class="toggle-row">
-            <label class="property-label" for="dc-tog-particles">GPU Particles</label>
+            <label class="property-label" for="dc-tog-particles">GPU Sim Particles (Debug)</label>
             <label class="switch"><input id="dc-tog-particles" type="checkbox" /><span></span></label>
           </div>
           <div class="toggle-row">
-            <label class="property-label" for="dc-tog-streamlines">Wind Streamlines</label>
+            <label class="property-label" for="dc-tog-streamlines">Wind Flow Lines (Debug)</label>
             <label class="switch"><input id="dc-tog-streamlines" type="checkbox" /><span></span></label>
           </div>
           <div class="toggle-row">
-            <label class="property-label" for="dc-tog-windchips">Wall Chip Debris</label>
+            <label class="property-label" for="dc-tog-windchips">Wall Chip Debris (Debug)</label>
             <label class="switch"><input id="dc-tog-windchips" type="checkbox" /><span></span></label>
           </div>
         </div>
@@ -746,19 +803,21 @@
   </aside>
 
   <div id="dc-bottom-pill">
-    <button id="dc-play-btn" type="button" title="Toggle live GPU erosion (Space)">▶</button>
+    <button id="dc-play-btn" type="button" title="Play / Pause GPU erosion (Space)">▶</button>
     <div id="dc-pill-track"><div id="dc-pill-fill"></div></div>
     <span id="dc-pill-text">Initializing…</span>
-    <select id="dc-live-mode" title="Live erosion agent when playing">
-      <option value="wind">Wind</option>
-      <option value="hydraulic">Hydraulic</option>
-      <option value="water">2.5D Water</option>
-      <option value="snow">Snow</option>
-    </select>
+    <div id="dc-live-agents" role="group" aria-label="Select one or more live erosion agents">
+      <button class="dc-agent-pill" type="button" data-live-agent="hydraulic" title="Rain &amp; Runoff (Hydraulic)">Rain</button>
+      <button class="dc-agent-pill is-active" type="button" data-live-agent="wind" title="Wind &amp; Wall Abrasion">Wind</button>
+      <button class="dc-agent-pill" type="button" data-live-agent="water" title="2.5D River &amp; Lake Flow">Water</button>
+      <button class="dc-agent-pill" type="button" data-live-agent="thermal" title="Thermal Talus &amp; Rockfall">Talus</button>
+      <button class="dc-agent-pill" type="button" data-live-agent="snow" title="Snow &amp; Frost">Snow</button>
+      <button class="dc-agent-pill" type="button" data-live-agent="chemical" title="Chemical Weathering">Chem</button>
+    </div>
   </div>
 
   <div id="dc-error" hidden></div>
 
-  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218e"></script>
+  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218f"></script>
 </body>
 </html>

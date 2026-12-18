@@ -976,8 +976,8 @@ export const DESERT_CANYON_PRESETS = [
         useStrataColumn: true,
         strataColumnBaseM: 8,
         strataColumnColorStrength: 0.42,
-        defaultShowWindStreamlines: true,
-        defaultShowWindChips: true,
+        defaultShowWindStreamlines: false,
+        defaultShowWindChips: false,
         palette: {
             rockA:  srgb(108, 66, 46),  // Deep earthy burnt-umber/sienna shadowed Navajo sandstone (matches both refs)
             rockB:  srgb(198, 142, 98), // Warm sunlit golden-ochre tan stratified cliff ledges

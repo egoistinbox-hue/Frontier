@@ -999,7 +999,7 @@ export const DESERT_CANYON_PRESETS = [
             strataFreq: 12.0,
             strataDip: 5.5,
             strataStrike: 28.0,
-            faultWeakness: 0.72,
+            faultWeakness: 0.56,
             erosionStrength: 0.78,
             rainIntensity: 0.88,
             sedimentCapacity: 0.88,

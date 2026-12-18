@@ -423,7 +423,7 @@ class Rock2BakePool
         this.useWorkers = typeof Worker !== 'undefined';
         if (this.useWorkers)
         {
-            const url = new URL('./DesertRock2Worker.js?v=20261218g', import.meta.url);
+            const url = new URL('./DesertRock2Worker.js?v=20261218h', import.meta.url);
             for (let i = 0; i < count; i++)
             {
                 try
@@ -496,7 +496,7 @@ class Rock2BakePool
         if (!this.useWorkers && this.queue.length > 0)
         {
             const item = this.queue.shift();
-            import('./DesertRock2Worker.js?v=20261218g')
+            import('./DesertRock2Worker.js?v=20261218h')
                 .then(mod => item.resolve(mod.bakeDesertRock2Sync(item.req)))
                 .catch(item.reject)
                 .finally(() => this._pump());

@@ -180,10 +180,10 @@ function sampleBilinear(src, R, fx, fz)
 }
 
 /**
- * Adds crisp multi-octave geological fracture cracks, ridged-fBM couloir seeds, and weathered
- * rock micro-relief directly onto embedded Rock 2.0 surfaces at full grid resolution `R`.
- * Without this, smooth Pure-SDF silhouettes erode in uniform vertical streaks instead of
- * branching dendritic gullies like Terrain Studio v2's fractal canyon presets.
+ * Adds organic, isotropic, domain-warped multi-octave rock relief directly onto embedded Rock 2.0
+ * surfaces at full grid resolution `R` (zero periodic/sin() joint grids or axis-aligned patterns).
+ * Each octave is rotated by a non-orthogonal angle so no repeating lattice or crisscross marks can
+ * form, giving GPU hydraulic/wind erosion natural crags and couloir seeds instead of smooth SDFs.
  */
 function applyGeologicalRockMicroRelief(bed, origBed, R, worldSpan, seed, ampScale)
 {
@@ -191,11 +191,11 @@ function applyGeologicalRockMicroRelief(bed, origBed, R, worldSpan, seed, ampSca
     const half = worldSpan * 0.5;
     const step = worldSpan / (R - 1);
     const inv2Step = 0.5 / step;
-    // Extra fine octaves automatically kick in at 1024..4096 so higher height resolution adds genuine rock grain
-    const fineOct = R >= 1024 ? 1.0 : (R >= 768 ? 0.65 : 0.32);
+    const fineOct = R >= 1024 ? 1.0 : (R >= 768 ? 0.65 : 0.30);
     const s1 = (seed ^ 0x2c1b3c6d) | 0;
     const s2 = (seed ^ 0x517cc1b7) | 0;
     const s3 = (seed ^ 0x9e3779b9) | 0;
+    const s4 = (seed ^ 0x85ebca6b) | 0;
 
     for (let z = 1; z < R - 1; z++)
     {
@@ -213,34 +213,41 @@ function applyGeologicalRockMicroRelief(bed, origBed, R, worldSpan, seed, ampSca
             const gz = (bed[i + R] - bed[i - R]) * inv2Step;
             const slope = Math.hypot(gx, gz);
 
-            // Domain-warped 3-octave ridged fBM for rugged cliff facets & rain-catching couloir channels
-            const px = wx * 0.022, pz = wz * 0.022;
-            const qx = (vnoise2(px * 0.72 + 4.1, pz * 0.72 - 2.3, s1) - 0.5) * 1.45;
-            const qz = (vnoise2(px * 0.72 - 7.7, pz * 0.72 + 5.9, s2) - 0.5) * 1.45;
-            const r0 = 1.0 - Math.abs(vnoise2(px + qx, pz + qz, s1) * 2.0 - 1.0);
-            const r1 = 1.0 - Math.abs(vnoise2((px + qx) * 2.18 + 11.3, (pz + qz) * 2.18 - 6.7, s2) * 2.0 - 1.0);
-            const r2 = 1.0 - Math.abs(vnoise2(wx * 0.095 + qx, wz * 0.095 + qz, s3) * 2.0 - 1.0);
-            let ridge = (r0 * r0 * 0.54 + r1 * r1 * 0.30 + r2 * r2 * 0.16) - 0.46;
+            // Strongly rotated & double-warped isotropic fBM (prevents any grid/waffle/crisscross bias)
+            const px = wx * 0.018, pz = wz * 0.018;
+            const w1x = (vnoise2(px * 0.61 + 4.1, pz * 0.61 - 2.3, s1) - 0.5) * 2.1;
+            const w1z = (vnoise2(px * 0.61 - 7.7, pz * 0.61 + 5.9, s2) - 0.5) * 2.1;
+            const ax = px + w1x;
+            const az = pz + w1z;
+            const n0 = vnoise2(ax * 0.866 - az * 0.500, ax * 0.500 + az * 0.866, s1 + 7);
+            // Octave 1 rotated ~37 deg + scaled 2.07x
+            const bx = (ax * 0.799 - az * 0.602) * 2.07 + 11.3;
+            const bz = (ax * 0.602 + az * 0.799) * 2.07 - 6.7;
+            const n1 = vnoise2(bx, bz, s2 + 13);
+            // Octave 2 rotated ~71 deg + scaled 2.13x
+            const cx = (bx * 0.326 - bz * 0.946) * 2.13 - 4.9;
+            const cz = (bx * 0.946 + bz * 0.326) * 2.13 + 15.2;
+            const n2 = vnoise2(cx, cz, s3 + 29);
+
+            // Blend smooth organic fBM with gentle soft-ridged undulation (no sharp pillow tiles)
+            const softFbm = (n0 * 0.54 + n1 * 0.30 + n2 * 0.16) - 0.5;
+            const r0 = 1.0 - Math.abs(n0 * 2.0 - 1.0);
+            const r1 = 1.0 - Math.abs(n1 * 2.0 - 1.0);
+            const softRidge = (r0 * 0.62 + r1 * 0.38) - 0.5;
+            let relief = softFbm * 0.68 + softRidge * 0.32;
 
             if (fineOct > 0.35)
             {
-                const r3 = 1.0 - Math.abs(vnoise2(wx * 0.21 + 3.7, wz * 0.21 - 9.2, s1 + 19) * 2.0 - 1.0);
-                ridge += (r3 * r3 - 0.42) * 0.18 * fineOct;
+                const dx = (cx * -0.588 - cz * 0.809) * 2.19 + 8.4;
+                const dz = (cx * 0.809 - cz * 0.588) * 2.19 - 12.1;
+                const n3 = vnoise2(dx, dz, s4 + 41);
+                relief += (n3 - 0.5) * 0.14 * fineOct;
             }
 
-            // Dual conjugate vertical tectonic joint fissures (carves natural Colorado Plateau fins & chimneys)
-            const jx = wx * 0.036 + qx * 1.15;
-            const jz = wz * 0.036 + qz * 1.15;
-            const jA = Math.abs(Math.sin((jx * 0.84 + jz * 0.54) * Math.PI));
-            const jB = Math.abs(Math.sin((jx * -0.46 + jz * 0.89 + 0.37) * Math.PI));
-            const crackA = 1.0 - smoothstep(0.0, 0.16, jA);
-            const crackB = 1.0 - smoothstep(0.0, 0.13, jB);
-            const jointCarve = Math.max(crackA, crackB * 0.78);
-
-            // Stronger on steep cliffs/shoulders, gentler on flat caprock mesas so overlook decks remain clean
-            const slopeW = 0.22 + 0.92 * smoothstep(0.28, 1.35, slope);
-            const liftW = smoothstep(0.45, 7.5, lift) * Math.min(1.35, 0.45 + lift / 36.0);
-            const delta = (ridge * 4.8 * slopeW - jointCarve * 3.1 * (0.25 + 0.75 * slopeW)) * liftW * ampScale;
+            // Very light on flat sandstone caprock mesas; fuller craggy relief on steep cliff walls
+            const slopeW = 0.08 + 0.88 * smoothstep(0.35, 1.45, slope);
+            const liftW = smoothstep(0.45, 7.5, lift) * Math.min(1.25, 0.42 + lift / 38.0);
+            const delta = relief * 4.4 * slopeW * liftW * ampScale;
             bed[i] = Math.max(origBed[i] * 0.985, hC + delta);
         }
     }

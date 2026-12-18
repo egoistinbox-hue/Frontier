@@ -210,10 +210,7 @@ float evalRockHardness3D(vec3 worldPos, vec4 uHardnessParams, vec4 uStrataOrient
   float strataFreq = uHardnessParams.z;
   float faultWeak = uHardnessParams.w;
 
-  vec2 sHoriz = worldPos.xz / max(uStrataOrient.w, 1.0);
-  float acrossStrike = worldPos.x * uStrataOrient.x + worldPos.z * uStrataOrient.y;
-  float warp = (fbm2D(sHoriz * 2.2 + seedOff, 3, 0.55) - 0.5) * 14.0;
-  float stratY = worldPos.y + acrossStrike * uStrataOrient.z + warp;
+  float stratY = strataColumnCoord(worldPos, uStrataOrient, seedOff);
 
   float phase1 = (stratY / max(uStrataOrient.w, 1.0)) * strataFreq * 6.2831853;
   float phase2 = phase1 * 2.7 + 1.3;
@@ -257,14 +254,15 @@ float evalRockHardness3D(vec3 worldPos, vec4 uHardnessParams, vec4 uStrataOrient
   }
 
   if (faultWeak > 0.01) {
-    vec2 fp = worldPos.xz * 0.011 + vec2(seedOff * 0.37, -seedOff * 0.23);
-    vec2 warpF = vec2(noise2D(fp * 1.9), noise2D(fp * 1.9 + 19.3)) * 0.55;
-    float fLine1 = abs(sin((fp.x * 0.86 + fp.y * 0.51 + warpF.x) * 3.14159));
-    float fLine2 = abs(sin((fp.x * -0.48 + fp.y * 0.88 + warpF.y) * 2.65));
-    float faultGroove1 = 1.0 - smoothstep(0.0, 0.11, fLine1);
-    float faultGroove2 = 1.0 - smoothstep(0.0, 0.09, fLine2);
-    float faultMask = clamp(max(faultGroove1, faultGroove2 * 0.85), 0.0, 1.0);
-    h *= (1.0 - 0.78 * faultWeak * faultMask);
+    // Sparse, strongly domain-warped organic fracture zones & soft pockets (no repeating crisscross sin() grid)
+    vec2 fp = worldPos.xz * 0.0055 + vec2(seedOff * 0.37, -seedOff * 0.23);
+    vec2 warpF = vec2(fbm2D(fp * 1.45, 3, 0.52), fbm2D(fp * 1.45 + vec2(17.3, -9.1), 3, 0.52)) - 0.5;
+    vec2 wp = fp + warpF * 1.85;
+    float ridgeA = 1.0 - smoothstep(0.0, 0.075, abs(fbm2D(wp * 1.35 + vec2(3.1, 7.4), 3, 0.54) - 0.5));
+    float patchMask = smoothstep(0.40, 0.78, fbm2D(fp * 0.72 + vec2(-11.7, 5.2), 2, 0.5));
+    float pocket = smoothstep(0.62, 0.90, fbm2D(wp * 2.4 + vec2(21.4, -14.2), 2, 0.5));
+    float faultMask = clamp(max(ridgeA * patchMask, pocket * 0.45), 0.0, 1.0);
+    h *= (1.0 - 0.62 * faultWeak * faultMask);
   }
 
   return clamp(h, 0.04, 0.99);

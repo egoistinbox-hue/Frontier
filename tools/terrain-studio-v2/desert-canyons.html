@@ -4,24 +4,24 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Desert Canyons Showcase — Terrain Studio v2 (Project Zero)</title>
-  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218j" />
-  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218j" />
+  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218k" />
+  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218k" />
   <script type="importmap">
   {
     "imports": {
-      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218j",
-      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218j",
-      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218j",
-      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218j",
-      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218j",
-      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218j",
-      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218j",
-      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218j",
-      "./Engine/DesertCanyon/RockSurfaceRelief.js": "./Engine/DesertCanyon/RockSurfaceRelief.js?v=20261218j",
-      "./Engine/DesertCanyon/CompositeGridBuilder.js": "./Engine/DesertCanyon/CompositeGridBuilder.js?v=20261218j",
-      "./Engine/DesertCanyon/DesertRock2Presets.js": "./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218j",
-      "./Engine/DesertCanyon/DesertRock2Worker.js": "./Engine/DesertCanyon/DesertRock2Worker.js?v=20261218j",
-      "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261218j"
+      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218k",
+      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218k",
+      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218k",
+      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218k",
+      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218k",
+      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218k",
+      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218k",
+      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218k",
+      "./Engine/DesertCanyon/RockSurfaceRelief.js": "./Engine/DesertCanyon/RockSurfaceRelief.js?v=20261218k",
+      "./Engine/DesertCanyon/CompositeGridBuilder.js": "./Engine/DesertCanyon/CompositeGridBuilder.js?v=20261218k",
+      "./Engine/DesertCanyon/DesertRock2Presets.js": "./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218k",
+      "./Engine/DesertCanyon/DesertRock2Worker.js": "./Engine/DesertCanyon/DesertRock2Worker.js?v=20261218k",
+      "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261218k"
     }
   }
   </script>
@@ -839,7 +839,7 @@
             <label class="property-label" for="dc-tog-rocks">Rock 2.0 3D Overhangs &amp; Bridges</label>
             <label class="switch"><input id="dc-tog-rocks" type="checkbox" checked /><span></span></label>
           </div>
-          <div class="dc-hint">Map 11 embeds Rock 2.0 into GPU bedrock so walls erode with the terrain. Map 12 combines embedded cliff spines with SDF-eroded Rock 2.0 overhanging brows, cantilevers, bridge &amp; double sea-arch.</div>
+          <div class="dc-hint">Map 11 embeds Rock 2.0 into GPU bedrock. Map 12 embeds its cliff spines, river boulders &amp; side outcrops directly into GPU bedrock and co-simulates its overhanging brows, cantilevers &amp; 7 cliff-to-cliff arches live with the terrain.</div>
           <div class="toggle-row">
             <label class="property-label" for="dc-tog-calved">Calved Boulders</label>
             <label class="switch"><input id="dc-tog-calved" type="checkbox" /><span></span></label>
@@ -881,11 +881,11 @@
             </select>
           </div>
           <div class="toggle-row">
-            <label class="property-label" for="dc-tog-rock-erosion">SDF Wind + Rain Erosion</label>
+            <label class="property-label" for="dc-tog-rock-erosion">Live Terrain Co-Simulation</label>
             <label class="switch"><input id="dc-tog-rock-erosion" type="checkbox" checked /><span></span></label>
           </div>
-          <button id="dc-rock-erode-now" class="pz-btn" type="button" title="Run additional Rock 2.0 sparse-SDF wind + rain erosion on unlocked 3D overhangs, bridges & arches">Erode 3D Rocks (+8W / +5R)</button>
-          <div class="dc-hint">+Wind / +Hydraulic also erode unlocked Rock 2.0 SDF meshes automatically in the background (respects Erosion Mask locks).</div>
+          <button id="dc-rock-erode-now" class="pz-btn" type="button" title="Run additional Rock 2.0 sparse-SDF wind + rain erosion on unlocked 3D overhangs, bridges & arches and shed talus onto the terrain">Erode 3D Rocks (+8W / +5R)</button>
+          <div id="dc-rock-erosion-stats" class="dc-hint">Syncs live with GPU erosion (foot tracking, wet waterline, dust &amp; incremental 3D SDF + talus shed)</div>
         </div>
       </details>
 
@@ -941,6 +941,6 @@
 
   <div id="dc-error" hidden></div>
 
-  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218j"></script>
+  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218k"></script>
 </body>
 </html>

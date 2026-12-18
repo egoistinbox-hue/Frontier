@@ -1222,16 +1222,16 @@ export const DESERT_ROCK2_CATALOG = [
         build(seed, mode)
         {
             const rng = createRng(seed ^ 0x1201);
-            // Graceful sweeping S-curve ridge ~125-138 m north of #12's river (scale=22): tall dramatic central
-            // cathedral shoulder stepping down organically into low open desert at both ends (like #11 & ref 6!)
+            // Tighter graceful sweeping S-curve ridge ~90-100 m north of #12's river (scale=22): narrower dramatic
+            // pathway inside, stepping down organically into uneven open desert at both ends (like #11 & refs 5/6!)
             const knots = [
-                { x: -18.4, y: -0.4, z: -2.0, scale: 0.58 },
-                { x: -12.6, y:  0.0, z: -4.2, scale: 0.88 },
-                { x:  -6.4, y:  0.4, z: -6.8, scale: 1.18 },
-                { x:  -0.4, y:  0.5, z: -7.5, scale: 1.24 },
-                { x:   5.8, y:  0.2, z: -6.0, scale: 1.04 },
-                { x:  11.0, y: -0.1, z: -3.6, scale: 0.84 },
-                { x:  15.6, y: -0.4, z: -1.4, scale: 0.62 }
+                { x: -18.6, y: -0.4, z:  0.0, scale: 0.62 },
+                { x: -12.8, y:  0.1, z: -2.2, scale: 0.94 },
+                { x:  -6.4, y:  0.4, z: -4.8, scale: 1.22 },
+                { x:  -0.4, y:  0.5, z: -5.4, scale: 1.26 },
+                { x:   5.8, y:  0.2, z: -4.0, scale: 1.06 },
+                { x:  11.0, y: -0.1, z: -1.6, scale: 0.88 },
+                { x:  15.6, y: -0.4, z:  0.4, scale: 0.66 }
             ];
             return makeDoc(this.id, 'Gorge North Cliff Spine (Rock 2.0)', seed, [
                 // Slender narrower basal cliff footing (shifted slightly away from the river centerline)
@@ -1240,7 +1240,7 @@ export const DESERT_ROCK2_CATALOG = [
                     combineMode: 'union',
                     stoneTone: 'redSlate',
                     seed: seed + 201,
-                    width: 2.5, height: 3.8, length: 2.1,
+                    width: 2.35, height: 3.9, length: 1.95,
                     cliffProfile: 'vertical', facetCount: 10, roundness: 0.14, batterTaper: 0.04, flatBottom: 0.96,
                     generator: createRock2Generator('spline', {
                         seed: seed + 203,
@@ -1261,8 +1261,8 @@ export const DESERT_ROCK2_CATALOG = [
                     smoothRadius: 0.30,
                     stoneTone: 'redSlate',
                     seed: seed + 207,
-                    width: 2.7, height: 6.4 + rng.range(-0.2, 0.2), length: 2.6,
-                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.12, batterTaper: -0.16, prowWedge: 0.34, flatBottom: 0.95,
+                    width: 2.55, height: 6.5 + rng.range(-0.2, 0.2), length: 2.40,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.12, batterTaper: -0.18, prowWedge: 0.34, flatBottom: 0.95,
                     generator: createRock2Generator('spline', {
                         seed: seed + 211,
                         knots,
@@ -1286,15 +1286,15 @@ export const DESERT_ROCK2_CATALOG = [
         build(seed, mode)
         {
             const rng = createRng(seed ^ 0x1202);
-            // Graceful sweeping S-curve ridge ~125-138 m south of #12's river with varied stepped tower heights!
+            // Tighter graceful sweeping S-curve ridge ~90-100 m south of #12's river with varied stepped tower heights!
             const knots = [
-                { x: -17.2, y: -0.4, z:  9.2, scale: 0.60 },
-                { x: -11.4, y:  0.0, z:  7.0, scale: 0.92 },
-                { x:  -5.4, y:  0.3, z:  4.6, scale: 1.14 },
-                { x:   0.6, y:  0.4, z:  4.4, scale: 1.18 },
-                { x:   6.4, y:  0.2, z:  6.4, scale: 0.98 },
-                { x:  11.6, y: -0.1, z:  7.8, scale: 0.78 },
-                { x:  16.0, y: -0.4, z:  6.6, scale: 0.58 }
+                { x: -17.4, y: -0.4, z:  7.4, scale: 0.64 },
+                { x: -11.4, y:  0.1, z:  5.1, scale: 0.96 },
+                { x:  -5.4, y:  0.3, z:  2.7, scale: 1.18 },
+                { x:   0.6, y:  0.4, z:  2.5, scale: 1.22 },
+                { x:   6.4, y:  0.2, z:  4.5, scale: 1.02 },
+                { x:  11.6, y: -0.1, z:  5.9, scale: 0.84 },
+                { x:  16.0, y: -0.4, z:  4.8, scale: 0.64 }
             ];
             return makeDoc(this.id, 'Gorge South Cliff Spine (Rock 2.0)', seed, [
                 createRock2Layer('cliff_block', {
@@ -1302,7 +1302,7 @@ export const DESERT_ROCK2_CATALOG = [
                     combineMode: 'union',
                     stoneTone: 'redSlate',
                     seed: seed + 221,
-                    width: 2.5, height: 3.7, length: 2.1,
+                    width: 2.35, height: 3.8, length: 1.95,
                     cliffProfile: 'vertical', facetCount: 10, roundness: 0.14, batterTaper: 0.04, flatBottom: 0.96,
                     generator: createRock2Generator('spline', {
                         seed: seed + 223,
@@ -1322,8 +1322,8 @@ export const DESERT_ROCK2_CATALOG = [
                     smoothRadius: 0.30,
                     stoneTone: 'redSlate',
                     seed: seed + 227,
-                    width: 2.7, height: 6.2 + rng.range(-0.2, 0.2), length: 2.6,
-                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.12, batterTaper: -0.16, prowWedge: 0.34, flatBottom: 0.95,
+                    width: 2.55, height: 6.3 + rng.range(-0.2, 0.2), length: 2.40,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.12, batterTaper: -0.18, prowWedge: 0.34, flatBottom: 0.95,
                     generator: createRock2Generator('spline', {
                         seed: seed + 229,
                         knots,
@@ -1412,7 +1412,7 @@ export const DESERT_ROCK2_CATALOG = [
                     batterTaper: -0.22, prowWedge: 0.34, crestSlope: 0.08, flatBottom: 0.86,
                     generator: createRock2Generator('spline', {
                         seed: seed + 263,
-                        knots: arc.map(k => ({ x: k.x, y: k.y + 5.6, z: k.z + 2.15, scale: k.scale * (0.94 + rng.float() * 0.16) })),
+                        knots: arc.map(k => ({ x: k.x, y: k.y + 5.6, z: k.z + 1.85, scale: k.scale * (0.94 + rng.float() * 0.16) })),
                         count: 5,
                         alignToTangent: 1,
                         spacingJitter: 0.06,
@@ -1759,6 +1759,211 @@ export const DESERT_ROCK2_CATALOG = [
                     width: 5.8, height: 3.8, length: 3.2, roundness: 0.50
                 })
             ], this.fullWeathering, mode, { strataStrength: 0.90, strataFreq: 7.4, strataTiltDeg: 2.0, rockHardness: 0.46 });
+        }
+    },
+    {
+        id: 'r2-gorge-cliff-span-arch',
+        label: 'Cliff-to-Cliff Twisted Arch',
+        fullWeathering: 'al_naslaa_desert',
+        defaultRes: 58,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x1208);
+            // Sweeping asymmetrical jagged natural sandstone arch connecting one canyon cliff wall to the opposite side!
+            const knots = [
+                { x: -6.2, y: 0.0, z: -0.65, scale: 1.24 },
+                { x: -4.2, y: 4.5, z: -0.25, scale: 0.98 },
+                { x: -1.5, y: 6.5, z:  0.18, scale: 0.78 },
+                { x:  1.4, y: 6.8, z:  0.34, scale: 0.74 },
+                { x:  4.2, y: 4.8, z:  0.12, scale: 0.98 },
+                { x:  6.2, y: 0.0, z: -0.45, scale: 1.26 }
+            ];
+            return makeDoc(this.id, 'Cliff-to-Cliff Twisted Arch (Rock 2.0)', seed, [
+                createRock2Layer('cliff_block', {
+                    name: 'Connecting Arch Main Rib',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 409,
+                    width: 2.35, height: 1.75, length: 2.65,
+                    cliffProfile: 'overhang', facetCount: 11, roundness: 0.11, batterTaper: -0.10, overhangLean: 0.22,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 419,
+                        splineMode: 'arch_span',
+                        splinePreset: 'desert_arch',
+                        knots,
+                        count: 14,
+                        archPierFlare: 0.42,
+                        archCrownThin: 0.28,
+                        archBeddingBlend: 0.76,
+                        archButtress: 0.34,
+                        archExtrados: 0.24,
+                        shapeVariety: 0.40,
+                        intraBlend: 0.56,
+                        uniqueSeeds: 1
+                    })
+                }),
+                // Stepped horizontal cantilevered shoulder slab sticking off the upper crown like refs 2 & 3!
+                createRock2Layer('cliff_block', {
+                    name: 'Arch Crown Shoulder Ledge',
+                    combineMode: 'smooth_union',
+                    blendRadius: 0.26,
+                    stoneTone: 'sandstone',
+                    seed: seed + 421,
+                    posX: -1.6 + rng.signed() * 0.4, posY: 6.1, posZ: 0.55, yawDeg: -10,
+                    width: 5.2, height: 1.15, length: 3.1,
+                    cliffProfile: 'mesa', facetCount: 9, roundness: 0.09, batterTaper: -0.14
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.90, strataFreq: 7.8, strataTiltDeg: 2.5, rockHardness: 0.46 });
+        }
+    },
+    {
+        id: 'r2-gorge-high-catwalk-bridge',
+        label: 'High Flat-Deck Cliff Bridge',
+        fullWeathering: 'al_naslaa_desert',
+        defaultRes: 58,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x1209);
+            // High slender razor-flat-topped connecting stone bridge crossing between opposing upper canyon rims (ref 4!)
+            const knots = [
+                { x: -6.4, y: 0.0, z:  0.10, scale: 1.18 },
+                { x: -4.8, y: 5.6, z: -0.08, scale: 0.92 },
+                { x: -1.8, y: 7.2, z: -0.12, scale: 0.68 },
+                { x:  1.8, y: 7.1, z:  0.08, scale: 0.66 },
+                { x:  4.8, y: 5.5, z:  0.14, scale: 0.92 },
+                { x:  6.4, y: 0.0, z:  0.05, scale: 1.18 }
+            ];
+            return makeDoc(this.id, 'High Flat-Deck Cliff Bridge (Rock 2.0)', seed, [
+                createRock2Layer('cliff_block', {
+                    name: 'High Bridge Arch Span',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 431,
+                    width: 2.25, height: 1.55, length: 2.35,
+                    cliffProfile: 'mesa', facetCount: 10, roundness: 0.10, batterTaper: 0.08,
+                    generator: createRock2Generator('spline', {
+                        seed: seed + 433,
+                        splineMode: 'arch_span',
+                        splinePreset: 'natural_bridge',
+                        knots,
+                        count: 14,
+                        archPierFlare: 0.36,
+                        archCrownThin: 0.30,
+                        archBeddingBlend: 0.86,
+                        archButtress: 0.30,
+                        archExtrados: 0.18,
+                        shapeVariety: 0.34,
+                        intraBlend: 0.54,
+                        uniqueSeeds: 1
+                    })
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'Flat Layered Bridge Lintel',
+                    combineMode: 'smooth_union',
+                    blendRadius: 0.24,
+                    stoneTone: 'sandstone',
+                    seed: seed + 439,
+                    posX: rng.signed() * 0.2, posY: 6.9, posZ: 0.0,
+                    width: 9.8, height: 0.95, length: 2.45,
+                    cliffProfile: 'mesa', facetCount: 9, roundness: 0.08, batterTaper: 0.06
+                }),
+                // Small eroded side window punched cleanly into the left haunch for natural lightness (ref 2!)
+                createRock2Layer('smooth_rock', {
+                    name: 'Haunch Erosion Window',
+                    isBoolean: true,
+                    booleanOp: 'subtract',
+                    combineMode: 'subtract',
+                    blendRadius: 0.26,
+                    stoneTone: 'redSlate',
+                    seed: seed + 443,
+                    posX: -4.1, posY: 4.9, posZ: 0.0,
+                    width: 1.55, height: 1.65, length: 4.2, roundness: 0.42
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.92, strataFreq: 8.2, strataTiltDeg: 1.0, rockHardness: 0.48 });
+        }
+    },
+    {
+        id: 'r2-gorge-river-boulder',
+        label: 'Protruding River Boulder Cluster',
+        fullWeathering: 'basic_weathering',
+        defaultRes: 42,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x120a);
+            // Compact fused cluster of angular water-worn stratified sandstone boulders (embedded into GPU riverbed
+            // so shallow water physically splits, pools & erodes around them!)
+            return makeDoc(this.id, 'Protruding River Boulder Cluster (Rock 2.0)', seed, [
+                createRock2Layer('cliff_block', {
+                    name: 'Primary River Boulder',
+                    combineMode: 'union',
+                    stoneTone: 'sandstone',
+                    seed: seed + 449,
+                    posX: 0.0, posY: 0.0, posZ: 0.0, yawDeg: rng.range(0, 360), pitchDeg: rng.range(-10, 10),
+                    width: 2.6, height: 1.85, length: 2.2,
+                    cliffProfile: 'mesa', facetCount: 9, roundness: 0.26, batterTaper: 0.16, flatBottom: 0.96
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'Secondary Wedge Boulder',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.22,
+                    stoneTone: 'redSlate',
+                    seed: seed + 457,
+                    posX: 1.45, posY: 0.0, posZ: 0.65, yawDeg: rng.range(0, 360), pitchDeg: rng.range(-12, 12),
+                    width: 1.85, height: 1.15, length: 1.65,
+                    cliffProfile: 'mesa', facetCount: 8, roundness: 0.28, batterTaper: 0.18, flatBottom: 0.96
+                }),
+                createRock2Layer('smooth_rock', {
+                    name: 'Water-Worn Cobble Foot',
+                    combineMode: 'smooth_union',
+                    blendRadius: 0.26,
+                    stoneTone: 'sandstone',
+                    seed: seed + 461,
+                    posX: -1.15, posY: 0.25, posZ: -0.70,
+                    width: 1.75, height: 0.95, length: 1.55, roundness: 0.44
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.80, strataFreq: 7.0, rockHardness: 0.62 });
+        }
+    },
+    {
+        id: 'r2-gorge-bank-outcrop',
+        label: 'Bank-Side Fallen Slab Outcrop',
+        fullWeathering: 'basic_weathering',
+        defaultRes: 44,
+        build(seed, mode)
+        {
+            const rng = createRng(seed ^ 0x120b);
+            // Rugged stepped tilted sandstone outcrop & fallen talus boulders for uneven narrow gorge banks!
+            return makeDoc(this.id, 'Bank-Side Fallen Slab Outcrop (Rock 2.0)', seed, [
+                createRock2Layer('cliff_block', {
+                    name: 'Stepped Bank Ledge Block',
+                    combineMode: 'union',
+                    stoneTone: 'redSlate',
+                    seed: seed + 463,
+                    posX: -0.6, posY: 0.0, posZ: 0.0, yawDeg: rng.range(-18, 18), pitchDeg: rng.range(-8, 8),
+                    width: 3.4, height: 2.35, length: 2.8,
+                    cliffProfile: 'rampart', facetCount: 10, roundness: 0.16, batterTaper: 0.14, flatBottom: 0.96
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'Protruding Bank Boulder',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.20,
+                    stoneTone: 'sandstone',
+                    seed: seed + 467,
+                    posX: 1.85, posY: 0.0, posZ: 0.45, yawDeg: rng.range(-25, 25), pitchDeg: rng.range(-14, 14),
+                    width: 2.35, height: 1.40, length: 2.15,
+                    cliffProfile: 'mesa', facetCount: 9, roundness: 0.22, batterTaper: 0.18, flatBottom: 0.96
+                }),
+                createRock2Layer('cliff_block', {
+                    name: 'Upper Fallen Cap Slab',
+                    combineMode: 'smooth_union',
+                    smoothRadius: 0.18,
+                    stoneTone: 'sandstone',
+                    seed: seed + 479,
+                    posX: -1.1, posY: 1.8, posZ: -0.5, yawDeg: rng.range(-22, 22), pitchDeg: 10,
+                    width: 2.75, height: 1.05, length: 2.35,
+                    cliffProfile: 'mesa', facetCount: 8, roundness: 0.14, batterTaper: 0.10
+                })
+            ], this.fullWeathering, mode, { strataStrength: 0.86, strataFreq: 7.4, rockHardness: 0.58 });
         }
     }
 ];

@@ -262,11 +262,11 @@ export function compositeTileBuffers(tileResults, layout, R, seed)
             const pD = [right.tile.cx - 285 * sr, right.tile.cz + 62 * sr];
             connectorSplines.push({
                 mode: 'river',
-                width: 40,
+                width: 28,
                 targetY: 10.2,
                 targetYEnd: 9.2,
-                bankSmooth: 0.34,
-                warpAmp: 0.22,
+                bankSmooth: 0.32,
+                warpAmp: 0.28,
                 guideErode: 1.0,
                 guideSpring: 0.88,
                 springRange: [0.0, 1.0],

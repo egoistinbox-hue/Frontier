@@ -1394,15 +1394,16 @@ export class DesertCanyonViewerApp
     _createHorizonDuneMesh()
     {
         // Concentric CHEBYSHEV-square rings (max(|x|,|z|) = r) so the mega-dune rise lines up perfectly with the
-        // square playable tile & discard boundary on every side — corners included, exponential spacing concentrates
-        // vertices near the tile edge where the dune foothills matter and thins them toward the far horizon.
-        const NR = 48, NS = 168;
+        // square playable tile & discard boundary on every side — corners included. Uniform ~170 m radial spacing
+        // and dense angular tessellation keep the 1.6-2.6 km wavelength ridge field alias-free out to the far rim
+        // (geometric spacing left 600-1100 m gaps out there → the far skyline read as a stair-stepped wall).
+        const NR = 84, NS = 300;
         const rStart = 400.0, rEnd = 15000.0;
         const verts = new Float32Array((NR + 1) * NS * 3);
         let p = 0;
         for (let k = 0; k <= NR; k++)
         {
-            const r = rStart * Math.pow(rEnd / rStart, k / NR);
+            const r = rStart + (rEnd - rStart) * (k / NR);
             for (let j = 0; j < NS; j++)
             {
                 const theta = (j / NS) * Math.PI * 2;

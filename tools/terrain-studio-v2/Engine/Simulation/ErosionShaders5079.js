@@ -3751,25 +3751,47 @@ vec4 sampleVecDispVert(vec2 uv) {
   return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
 }
 
+// Bilinear heightfield fetch — NEAREST texel snaps every displaced vertex to whole
+// cells (the shared plinth mesh LODs sample the 1024-res field from a coarser grid),
+// turning smooth slipfaces & waterline films into visible blocky stair-steps.
+vec4 sampleGridBilinearVert(sampler2D tex, vec2 uv, float res) {
+  vec2 st = clamp(uv, vec2(0.5 / res), vec2(1.0 - 0.5 / res)) * res - 0.5;
+  ivec2 i0 = ivec2(floor(st));
+  vec2 f = fract(st);
+  int maxI = int(res) - 1;
+  ivec2 p00 = clamp(i0, ivec2(0), ivec2(maxI));
+  ivec2 p10 = clamp(i0 + ivec2(1, 0), ivec2(0), ivec2(maxI));
+  ivec2 p01 = clamp(i0 + ivec2(0, 1), ivec2(0), ivec2(maxI));
+  ivec2 p11 = clamp(i0 + ivec2(1, 1), ivec2(0), ivec2(maxI));
+  vec4 c00 = texelFetch(tex, p00, 0);
+  vec4 c10 = texelFetch(tex, p10, 0);
+  vec4 c01 = texelFetch(tex, p01, 0);
+  vec4 c11 = texelFetch(tex, p11, 0);
+  return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
+
 void main() {
   vec2 clampedUv = clamp(aGridUv, vec2(0.0), vec2(1.0));
-  int maxTc = int(uRenderDomain.y) - 1;
-  ivec2 tc = clamp(ivec2(clampedUv * (uRenderDomain.y - 1.0) + 0.5), ivec2(0), ivec2(maxTc));
-  vec4 terr = texelFetch(uTerrainTex, tc, 0);
-  vec4 cryo = texelFetch(uSnowTex, tc, 0);
+  float res = max(1.0, uRenderDomain.y);
+  float eps = 1.0 / res;
+  vec4 terr = sampleGridBilinearVert(uTerrainTex, clampedUv, res);
+  vec4 cryo = sampleGridBilinearVert(uSnowTex, clampedUv, res);
 
   float hBed = terr.r + terr.g + terr.b;
   float waterLift = 0.0;
   if (uRenderDomain.z > 0.5 && terr.a > 0.015) {
     // Prevent narrow 1-cell channels from lifting a triangular "overflow tent"
     // above dry adjacent bank slopes while keeping genuine lakes & rivers level.
-    vec4 tR = texelFetch(uTerrainTex, ivec2(min(maxTc, tc.x + 1), tc.y), 0);
-    vec4 tL = texelFetch(uTerrainTex, ivec2(max(0, tc.x - 1), tc.y), 0);
-    vec4 tU = texelFetch(uTerrainTex, ivec2(tc.x, min(maxTc, tc.y + 1)), 0);
-    vec4 tD = texelFetch(uTerrainTex, ivec2(tc.x, max(0, tc.y - 1)), 0);
-    float wetCount = step(0.025, tR.a) + step(0.025, tL.a) + step(0.025, tU.a) + step(0.025, tD.a);
+    vec4 tR = sampleGridBilinearVert(uTerrainTex, clampedUv + vec2(eps, 0.0), res);
+    vec4 tL = sampleGridBilinearVert(uTerrainTex, clampedUv - vec2(eps, 0.0), res);
+    vec4 tU = sampleGridBilinearVert(uTerrainTex, clampedUv + vec2(0.0, eps), res);
+    vec4 tD = sampleGridBilinearVert(uTerrainTex, clampedUv - vec2(0.0, eps), res);
+    // Continuous smoothstep-weighted wet-neighbour count — the old hard step(0.025) ladder
+    // quantised the film strength into discrete 0-4 confine bands (stepped shoreline).
+    float wetSum = smoothstep(0.025, 0.16, tR.a) + smoothstep(0.025, 0.16, tL.a)
+                 + smoothstep(0.025, 0.16, tU.a) + smoothstep(0.025, 0.16, tD.a);
     float filmFade = smoothstep(0.015, 0.065, terr.a);
-    float confineScale = mix(0.58, 1.0, clamp(wetCount * 0.34, 0.0, 1.0));
+    float confineScale = mix(0.58, 1.0, clamp(wetSum * 0.34, 0.0, 1.0));
     waterLift = terr.a * filmFade * mix(confineScale, 1.0, smoothstep(0.18, 0.75, terr.a)) * uLayerVis.w;
   }
   // Snowpack & valley glacier ice physically raise the visible surface up to full cirque depth

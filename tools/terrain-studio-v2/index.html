@@ -44,11 +44,12 @@
             "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261201k",
             "./Engine/RockCliff/RockFormation2Viewport.js": "./Engine/RockCliff/RockFormation2Viewport.js?v=20261201k",
             "./Engine/TerrainLandformPrimitives.js": "./Engine/TerrainLandformPrimitives.js?v=20261201k",
-            "./Engine/TerrainLayerStack.js": "./Engine/TerrainLayerStack.js?v=20261201k",
-            "./Engine/TerrainOceanViewport.js": "./Engine/TerrainOceanViewport.js?v=20261201k",
-            "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261201k",
-            "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261201k",
-            "./Engine/Simulation/ErosionPresets5079.js": "./Engine/Simulation/ErosionPresets5079.js?v=20261201k",
+            "./Engine/TerrainLayerStack.js": "./Engine/TerrainLayerStack.js?v=20261217a",
+            "./Engine/TerrainOceanViewport.js": "./Engine/TerrainOceanViewport.js?v=20261217a",
+            "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261217a",
+            "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261217a",
+            "./Engine/Simulation/GrassSystem5079.js": "./Engine/Simulation/GrassSystem5079.js?v=20261217a",
+            "./Engine/Simulation/ErosionPresets5079.js": "./Engine/Simulation/ErosionPresets5079.js?v=20261217a",
             "./Engine/Simulation/SeasonalClimate.js": "./Engine/Simulation/SeasonalClimate.js?v=20261201k",
             "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261201k",
             "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261201k",
@@ -60,7 +61,7 @@
         }
     }
     </script>
-    <script type="module" src="./TerrainWorldEditor.js?v=20261216a"></script>
+    <script type="module" src="./TerrainWorldEditor.js?v=20261217a"></script>
 </head>
 <body class="ws-3d">
     <div id="app">
@@ -430,9 +431,13 @@
                     <span class="transport-divider"></span>
 
                     <div class="dock-stat-group" id="gpu-sim-transport">
-                        <button class="button burst-button accent" id="sim-play-btn" type="button" title="Run / Pause real-time GPU Pure-SDF multi-physics simulation">▶ GPU Sim</button>
-                        <button class="button burst-button" id="sim-step-btn" type="button" title="Advance GPU Pure-SDF simulation by 16 substeps">+Step</button>
-                        <button class="button burst-button" id="sim-reset-btn" type="button" title="Re-upload authored SDF terrain to GPU simulator">Reset</button>
+                        <button class="button burst-button accent" id="sim-play-btn" type="button" title="Run / Pause real-time Pure-GPU multi-physics simulation (0 CPU erosion)">▶ GPU Sim</button>
+                        <button class="button burst-button" id="sim-step-btn" type="button" title="Advance Pure-GPU simulation by 16 substeps">+Step</button>
+                        <button class="button burst-button" id="sim-reset-btn" type="button" title="Re-upload authored terrain to GPU simulator">Reset</button>
+                        <select id="sim-scope-select" aria-label="Simulation Region Scope" title="Simulate active terrain 1-at-a-time (Solo) or all/selected regions simultaneously on GPU">
+                            <option value="solo" selected>Solo (1)</option>
+                            <option value="simultaneous">Simultaneous</option>
+                        </select>
                         <select id="sim-res-select" aria-label="GPU Simulation Grid Resolution" title="Terrain &amp; Erosion GPU Grid Resolution (256–4096)">
                             <option value="256">256px</option>
                             <option value="512" selected>512px</option>
@@ -443,10 +448,14 @@
                         </select>
                         <select id="sim-climate-mode-select" aria-label="Simulation Climate Mode" title="Simulation Seasons vs Simultaneous all-process mode">
                             <option value="seasons" selected>Seasons</option>
-                            <option value="simultaneous">Simultaneous</option>
+                            <option value="simultaneous">All-Process</option>
+                        </select>
+                        <select id="render-mode-select" aria-label="3D Terrain Render Engine" title="5079 Fidelity GPU (original shaders + 3D grass + instanced rocks + LOD plinth) or Pure-SDF Raymarch">
+                            <option value="fidelity5079" selected>5079 GPU</option>
+                            <option value="sdf-raymarch">Pure-SDF</option>
                         </select>
                         <span id="sim-season-pill" class="dock-readout">0 st</span>
-                        <button class="button burst-button" id="sim-bake-mesh-btn" type="button" title="Read back GPU Pure-SDF simulation to Region.runtime &amp; convert to watertight mesh">Bake → Mesh</button>
+                        <button class="button burst-button" id="sim-bake-mesh-btn" type="button" title="Read back GPU simulation to Region.runtime &amp; convert to watertight mesh">Bake → Mesh</button>
                     </div>
 
                     <div class="transport-actions">

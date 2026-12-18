@@ -1098,7 +1098,8 @@ void spawnNewDrop(
 
 void main() {
   ivec2 coord = ivec2(gl_FragCoord.xy);
-  int slotId = coord.y * 256 + coord.x;
+  int partW = max(1, textureSize(uPosAgeTex, 0).x);
+  int slotId = coord.y * partW + coord.x;
 
   vec4 posAge = texelFetch(uPosAgeTex, coord, 0);
   vec4 velWater = texelFetch(uVelWaterTex, coord, 0);
@@ -1605,7 +1606,8 @@ out vec4 vExchange;
 out vec4 vExchange2;
 
 void main() {
-  ivec2 coord = ivec2(gl_VertexID % 256, gl_VertexID / 256);
+  int partW = max(1, textureSize(uPrevPosAgeTex, 0).x);
+  ivec2 coord = ivec2(gl_VertexID % partW, gl_VertexID / partW);
   vec4 prevPA = texelFetch(uPrevPosAgeTex, coord, 0);
   vec4 nextPA = texelFetch(uNextPosAgeTex, coord, 0);
   vec4 exch = texelFetch(uExchangeTex, coord, 0);
@@ -4254,7 +4256,8 @@ void main() {
   vec2 corner = corners[gl_VertexID % 6];
   vQuadUv = corner;
 
-  ivec2 coord = ivec2(slotId % 256, slotId / 256);
+  int partW = max(1, textureSize(uPosAgeTex, 0).x);
+  ivec2 coord = ivec2(slotId % partW, slotId / partW);
   vec4 posAge = texelFetch(uPosAgeTex, coord, 0);
   vec4 velW = texelFetch(uVelWaterTex, coord, 0);
   vec4 sed = texelFetch(uSedimentTex, coord, 0);
@@ -5135,3 +5138,53 @@ void main() {
   outStats = texelFetch(uTerrainTex, tc, 0);
 }
 `;
+
+// v22: Original 5079 TERRAIN_RENDER_FRAG augmented with optional 2D drawn-mask SDF discard
+// so freeform islands sit cleanly in the infinite 3D ocean while full-box regions keep the solid plinth.
+export const TERRAIN_RENDER_MASKED_FRAG = TERRAIN_RENDER_FRAG
+  .replace(
+    'uniform float uHasCaves;',
+    `uniform float uHasCaves;
+uniform sampler2D uRegionMaskTex;
+uniform vec2 uMaskFieldRes;
+uniform float uUseRegionMask;
+uniform vec3 uWorldOffset;
+uniform float uSeaLevelLocal;`
+  )
+  .replace(
+    '  bool isSideSkirt = vWorldPos.y < hC - 0.6;',
+    `  bool isSideSkirt = vWorldPos.y < hC - 0.6;
+  if (uUseRegionMask > 0.5) {
+    vec2 mUv = clamp(vUv, vec2(0.0), vec2(1.0));
+    vec2 mP = mUv * max(uMaskFieldRes - vec2(1.0), vec2(1.0));
+    ivec2 m0 = clamp(ivec2(floor(mP)), ivec2(0), max(ivec2(uMaskFieldRes) - ivec2(1), ivec2(0)));
+    ivec2 m1 = min(m0 + ivec2(1), max(ivec2(uMaskFieldRes) - ivec2(1), ivec2(0)));
+    vec2 mf = fract(mP);
+    float d00 = texelFetch(uRegionMaskTex, m0, 0).g;
+    float d10 = texelFetch(uRegionMaskTex, ivec2(m1.x, m0.y), 0).g;
+    float d01 = texelFetch(uRegionMaskTex, ivec2(m0.x, m1.y), 0).g;
+    float d11 = texelFetch(uRegionMaskTex, m1, 0).g;
+    float sdf2D = mix(mix(d00, d10, mf.x), mix(d01, d11, mf.x), mf.y);
+    if (sdf2D > 0.25) discard;
+  }`
+  );
+
+// v22: Original 5079 GRASS_INSTANCE_VERT with span-aware view cull distance and land-only guard
+// so 3D instanced grass remains visible on large boxes (e.g. 1200m) and never spawns on masked ocean floor.
+export const GRASS_INSTANCE_SCALED_VERT = GRASS_INSTANCE_VERT
+  .replace(
+    '  if (camDist > 455.0) {',
+    '  float maxGrassDist = max(455.0, span * 0.95);\n  if (camDist > maxGrassDist) {'
+  )
+  .replace(
+    '  float hC = terr.r + terr.g + terr.b;',
+    `  float hC = terr.r + terr.g + terr.b;
+  if (hC < 0.25) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vWorldPos = vec3(0.0);
+    vWorldNormal = vec3(0.0, 1.0, 0.0);
+    vGrassFactors = vec3(0.0);
+    return;
+  }`
+  );
+

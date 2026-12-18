@@ -34,21 +34,21 @@ import { WorldMap2DCanvas } from './Engine/WorldMap2DCanvas.js';
 import { TerrainOceanViewport } from './Engine/TerrainOceanViewport.js';
 import {
     GpuErosionEngine5079,
+    MAX_GPU_PARTICLES,
     TERRAIN_RESOLUTION_OPTIONS,
     normalizeTerrainResolution
 } from './Engine/Simulation/GpuErosionEngine5079.js';
-import { EROSION_LANDSCAPES, MATERIAL_THEMES } from './Engine/Simulation/ErosionPresets5079.js';
+import { DEFAULT_EROSION_PARAMS, EROSION_LANDSCAPES, MATERIAL_THEMES } from './Engine/Simulation/ErosionPresets5079.js';
 import { STRATA_COLUMN_PRESETS } from './Engine/Simulation/StratigraphicColumn.js';
-import { CLIMATE_REGIMES as CLIMATE_REGIMES_5079 } from './Engine/Simulation/SeasonalClimate.js';
 import {
-    CreateClimateGroup, CreateErosionState, StepErosionDay, BakeErosionYears,
-    ApplyErosionToRegion, ErosionStateSummary, SampleClimate, AdvanceClimateDay,
-    CLIMATE_REGIMES, EROSION_DEFAULTS
-} from './Engine/ErosionPhysicsEngine.js';
+    CLIMATE_REGIMES as CLIMATE_REGIMES_5079,
+    climateDefaultsForLandscape,
+    climateRegimeFor,
+    seasonalClimateAt
+} from './Engine/Simulation/SeasonalClimate.js';
+// Legacy CPU ErosionPhysicsEngine.js removed from execution path — all erosion runs 100% on GPU via GpuErosionEngine5079!
 import {
-    EROSION_PRESETS, GetErosionPreset, BuildPresetWorld,
-    CreateSimulationGroup, InitSimulationGroup, StepSimulationGroupDay,
-    BakeSimulationGroup, ApplySimulationGroup
+    EROSION_PRESETS, GetErosionPreset, BuildPresetWorld
 } from './Engine/ErosionPresets.js';
 import {
     DATA_MAP_CATALOG, ComputeDataMaps, STAMP_CATALOG, SampleStamp,
@@ -247,40 +247,55 @@ class TerrainWorldStudioApp
             redoStack: []
         };
 
-        // ---- Physically based erosion simulation state (solo OR shared-weather group) ----
+        // ---- Unified 5079e13 Pure-GPU Multi-Physics Simulation State (0 CPU erosion!) ----
+        const DefaultLandscape = DEFAULT_EROSION_PARAMS.landscape || 'icelandic-highlands';
+        const OrigClimate = climateDefaultsForLandscape(DefaultLandscape);
+        const OrigRegime = climateRegimeFor(OrigClimate.climateRegime);
+
+        // Kept as UI metadata mirror for Gaea texturing / preset gallery (simulation runs strictly via this.gpuSim)
         this.sim = {
-            group: null,              // SimulationGroup (shared weather across 2+ terrains)
             playing: false,
-            stepRate: 4,              // simulated days per real second while playing
+            stepRate: 4,
             accumulator: 0,
-            presetId: 'icelandic-highlands',
-            climateRegimeId: 'alpine-continental',
-            latitudeDeg: 46,
-            startDay: 120,
+            presetId: DefaultLandscape,
+            climateRegimeId: OrigRegime.id,
+            latitudeDeg: OrigClimate.climateLatitudeDeg,
+            startDay: OrigClimate.climateStartDayOfYear,
             bakeYears: 2,
-            mapLensId: null,          // active Gaea data-map lens
+            mapLensId: null,
             rampId: 'satelliteDesert',
             stampId: 'crossBeddedSandstone',
             stampStrength: 1.0,
-            shareWeather: false       // false = solo (1-by-1) · true = shared climate group
+            shareWeather: false       // mirrors gpuSim.scope === 'simultaneous'
         };
 
-        // ---- 5079e13 GPU Pure-SDF Multi-Physics Simulation State ----
         this.gpuSim = {
             playing: false,
-            resolution: 512,
-            climateEnabled: true,     // true = Simulation Seasons · false = Simultaneous
-            climateRegimeId: 'temperate-maritime',
-            latitudeDeg: 46,
-            startDay: 120,
-            climateYearsToSimulate: 2,
-            materialTheme: 0,
-            fabricMode: 0,
-            landscapeId: 'icelandic-highlands',
+            scope: 'solo',            // 'solo' = 1 region at a time · 'simultaneous' = all/selected regions
+            renderMode: 'fidelity5079', // 'fidelity5079' (original 5079 shaders) | 'sdf-raymarch'
+            resolution: DEFAULT_EROSION_PARAMS.gridSize || 512,
+            climateEnabled: OrigClimate.seasonalClimateMode > 0, // true = Seasons · false = All-Process
+            climateRegimeId: OrigRegime.id,
+            latitudeDeg: OrigClimate.climateLatitudeDeg,
+            startDay: OrigClimate.climateStartDayOfYear,
+            climateYearsToSimulate: OrigClimate.climateYearsToSimulate,
+            climateStepsPerYear: OrigClimate.climateStepsPerYear,
+            materialTheme: DEFAULT_EROSION_PARAMS.materialTheme ?? 1,
+            fabricMode: DEFAULT_EROSION_PARAMS.fabricMode ?? 0,
+            fabricStrength: DEFAULT_EROSION_PARAMS.fabricStrength ?? 1.0,
+            landscapeId: DefaultLandscape,
             showParticles: true,
             showOutcrops: true,
-            particleCount: 16384,
-            substepsPerFrame: 2
+            grassEnabled: true,
+            grassDensity: 0.55,
+            particleCount: DEFAULT_EROSION_PARAMS.particleCount || 26624,
+            autoScaleParticleDensity: true,
+            brushMode: 'orbit',
+            brushRadius: 48,
+            substepsPerFrame: 2,
+            maxConcurrentPerFrame: 4,
+            _rrCursor: 0,
+            _bakeJob: null
         };
 
         this.activeRegionId = this.world.regions[0]?.id || null;
@@ -314,17 +329,18 @@ class TerrainWorldStudioApp
             {
                 this._setRegionSelection(PrimaryId, SelectedArr);
             },
-            onRegionBoundsEdited: (Region, Finished) =>
-            {
-                if (Finished)
+                onRegionBoundsEdited: (Region, Finished) =>
                 {
-                    EvaluateTerrainRegion(this.world, Region, this.activeLayerId);
-                    Region.meshDirty = true;
-                    this.map2D.invalidateRegionPreview(Region.id);
-                    this.refreshChrome();
-                    this.rebuildInspector();
-                }
-                else
+                    if (Finished)
+                    {
+                        EvaluateTerrainRegion(this.world, Region, this.activeLayerId);
+                        Region.meshDirty = true;
+                        this._invalidateRegionGpuSim(Region, true);
+                        this.map2D.invalidateRegionPreview(Region.id);
+                        this.refreshChrome();
+                        this.rebuildInspector();
+                    }
+                    else
                 {
                     this._scheduleDirtyRegionsEvaluation();
                 }
@@ -409,6 +425,7 @@ class TerrainWorldStudioApp
                 {
                     EvaluateTerrainRegion(this.world, Region, Layer.id);
                     Region.meshDirty = true;
+                    this._invalidateRegionGpuSim(Region, true);
                     this.map2D.invalidateRegionPreview(Region.id);
                     this.refreshChrome();
                     this.rebuildInspector();
@@ -442,6 +459,7 @@ class TerrainWorldStudioApp
                 {
                     EvaluateTerrainRegion(this.world, Region, Layer.id);
                     Region.meshDirty = true;
+                    this._invalidateRegionGpuSim(Region, true);
                     this.map2D.invalidateRegionPreview(Region.id);
                     this.refreshChrome();
                     this.rebuildInspector();
@@ -453,6 +471,7 @@ class TerrainWorldStudioApp
                     this.view3D.selectedKnotIndex = KnotIdx;
                     EvaluateTerrainRegion(this.world, Region, Layer.id);
                     Region.meshDirty = true;
+                    this._invalidateRegionGpuSim(Region, true);
                     this.map2D.invalidateRegionPreview(Region.id);
                     this.inspectorTab = 'spline';
                     this._syncInspectorTabButtons();
@@ -463,16 +482,20 @@ class TerrainWorldStudioApp
                 onSculptLive3D: Region =>
                 {
                     if (Region.dirty) EvaluateTerrainRegion(this.world, Region, this.activeLayerId);
+                    this._invalidateRegionGpuSim(Region, true);
                     this.map2D.invalidateRegionPreview(Region.id);
                 },
                 onSculptStrokeFinished3D: Region =>
                 {
                     EvaluateTerrainRegion(this.world, Region, this.activeLayerId);
                     Region.meshDirty = true;
+                    this._invalidateRegionGpuSim(Region, true);
                     this.map2D.invalidateRegionPreview(Region.id);
                     this.refreshChrome();
                     this.rebuildInspector();
-                }
+                },
+                onEnsureRegionSim: (Region, PreviewOnly = true) =>
+                    this._ensureRegionGpuSim(Region, true, { previewOnly: PreviewOnly })
             }
         );
 
@@ -1600,6 +1623,7 @@ class TerrainWorldStudioApp
             {
                 EvaluateTerrainRegion(this.world, R, R.id === this.activeRegionId ? this.activeLayerId : null);
                 R.meshDirty = true;
+                this._invalidateRegionGpuSim(R, true);
                 this.map2D.invalidateRegionPreview(R.id);
                 AnyEvaluated = true;
             }
@@ -1910,43 +1934,70 @@ class TerrainWorldStudioApp
         });
         document.getElementById('sim-play-btn')?.addEventListener('click', () =>
         {
-            const Reg = this.getActiveRegion();
-            if (!Reg) return;
-            const Sim = this._ensureRegionGpuSim(Reg, true);
+            const Targets = this._simTargetRegions();
+            if (Targets.length === 0) return;
+            if (this.gpuSim._bakeJob) this.gpuSim._bakeJob.cancelled = true;
             this.gpuSim.playing = !this.gpuSim.playing;
-            if (Sim) Sim.playing = this.gpuSim.playing;
+            this.sim.playing = this.gpuSim.playing;
+            const TargetIds = new Set(Targets.map(R => R.id));
+            const Leader = this._ensureRegionGpuSim(Targets[0], true, { previewOnly: false });
+            for (const R of Targets)
+            {
+                const Sim = this._ensureRegionGpuSim(R, true, { previewOnly: false });
+                if (!Sim) continue;
+                SyncGpuEngineFromRegionStack(R, Sim, this.gpuSim);
+                if (this.gpuSim.scope === 'simultaneous' && Leader && Sim !== Leader) Sim.syncClockFrom(Leader);
+                Sim.playing = this.gpuSim.playing;
+            }
+            const TrimScratch = this.world.regions.length > 4;
+            for (const R of this.world.regions)
+            {
+                if (TargetIds.has(R.id)) continue;
+                const Sim = this.view3D.getRegionSimEngine(R.id);
+                if (!Sim) continue;
+                Sim.playing = false;
+                if (TrimScratch && this.gpuSim.playing) Sim.releaseScratchBuffers();
+            }
             this._refreshGpuSimUi();
+            this._simRefreshHud();
             if (this.inspectorTab === 'sim') this.rebuildInspector();
         });
         document.getElementById('sim-step-btn')?.addEventListener('click', () =>
         {
-            const Reg = this.getActiveRegion();
-            if (!Reg) return;
-            const Sim = this._ensureRegionGpuSim(Reg, true);
-            if (Sim)
+            const Targets = this._simTargetRegions();
+            if (Targets.length === 0) return;
+            const Leader = this._ensureRegionGpuSim(Targets[0], true, { previewOnly: false });
+            for (const R of Targets)
             {
+                const Sim = this._ensureRegionGpuSim(R, true, { previewOnly: false });
+                if (!Sim) continue;
+                SyncGpuEngineFromRegionStack(R, Sim, this.gpuSim);
+                if (this.gpuSim.scope === 'simultaneous' && Leader && Sim !== Leader) Sim.syncClockFrom(Leader);
                 const WasPlaying = Sim.playing;
                 Sim.playing = true;
-                Sim.step(16);
+                Sim.step(16, { forceSyncTelemetry: R === Targets[0] });
                 Sim.stepBoulderPhysics(0.08);
                 Sim.playing = WasPlaying;
-                this._refreshGpuSimUi();
-                if (this.inspectorTab === 'sim') this.rebuildInspector();
             }
+            this._refreshGpuSimUi();
+            this._simRefreshHud();
+            if (this.inspectorTab === 'sim') this.rebuildInspector();
         });
         document.getElementById('sim-reset-btn')?.addEventListener('click', () =>
         {
-            const Reg = this.getActiveRegion();
-            if (!Reg) return;
-            this.gpuSim.playing = false;
-            const Sim = this._ensureRegionGpuSim(Reg, true);
-            if (Sim)
-            {
-                SyncGpuEngineFromRegionStack(Reg, Sim, this.gpuSim);
-                Sim.uploadFromRegionRuntime(Reg);
-                this._refreshGpuSimUi();
-                if (this.inspectorTab === 'sim') this.rebuildInspector();
-            }
+            this._simReset();
+            this._refreshGpuSimUi();
+            if (this.inspectorTab === 'sim') this.rebuildInspector();
+        });
+        document.getElementById('sim-scope-select')?.addEventListener('change', E =>
+        {
+            this._setGpuSimScope(E.target.value);
+            if (this.inspectorTab === 'sim') this.rebuildInspector();
+        });
+        document.getElementById('render-mode-select')?.addEventListener('change', E =>
+        {
+            this._setRenderMode(E.target.value);
+            if (this.inspectorTab === 'sim') this.rebuildInspector();
         });
         document.getElementById('sim-res-select')?.addEventListener('change', E =>
         {
@@ -4017,122 +4068,275 @@ class TerrainWorldStudioApp
     }
 
     /*======================================================================================================================================
-                            SIMULATION — PHYSICS EROSION ENGINE CONTROLS
+                            SIMULATION — 100% PURE-GPU EROSION CONTROLS (ZERO CPU SIMULATION!)
     ======================================================================================================================================*/
     _simTargetRegions()
     {
-        if (this.sim.shareWeather)
+        if (this.gpuSim.scope === 'simultaneous' || this.sim.shareWeather)
         {
-            // Shared Weather Group: every multi-selected terrain evolves under ONE cycle.
-            const Targets = this.world.regions.filter(R => this.selectedRegionIds.has(R.id) && R.enabled);
-            return Targets.length >= 2 ? Targets : this.world.regions.filter(R => R.enabled).slice(0, 2);
+            // Simultaneous mode: if 2+ regions are selected, simulate those; else simulate ALL enabled bounded regions.
+            const Selected = this.world.regions.filter(R => this.selectedRegionIds.has(R.id) && R.enabled !== false);
+            if (Selected.length >= 2) return Selected;
+            return this.world.regions.filter(R => R.enabled !== false && (!R.runtime || R.runtime.hasLand !== false));
         }
-        // Solo 1-by-1: only the active region simulates.
+        // Solo 1-at-a-time: only the active bounded region simulates.
         const Solo = this.world.getRegion?.(this.activeRegionId) || this.world.regions.find(R => R.id === this.activeRegionId);
         return Solo ? [Solo] : [this.world.regions[0]].filter(Boolean);
     }
 
-    _simEnsureGroup(Force = false)
+    _setGpuSimScope(Scope)
     {
-        const Targets = this._simTargetRegions();
-        if (!Targets.length) return null;
-        const SameTargets = this.sim.group
-            && this.sim.group.members.length === Targets.length
-            && this.sim.group.members.every((M, IX) => M.region === Targets[IX]);
-        if (this.sim.group && SameTargets && !Force) return this.sim.group;
-
-        this.sim.group = CreateSimulationGroup(
-            this.sim.shareWeather ? 'Shared Weather Group' : 'Solo Simulation',
-            Targets,
+        const Next = Scope === 'simultaneous' || Scope === 'shared' ? 'simultaneous' : 'solo';
+        this.gpuSim.scope = Next;
+        this.sim.shareWeather = (Next === 'simultaneous');
+        const Sel = document.getElementById('sim-scope-select');
+        if (Sel) Sel.value = Next;
+        if (this.gpuSim.playing)
+        {
+            const Targets = this._simTargetRegions();
+            const TargetIds = new Set(Targets.map(R => R.id));
+            const Leader = Targets[0] ? this._ensureRegionGpuSim(Targets[0], true, { previewOnly: false }) : null;
+            for (const R of Targets)
             {
-                regimeId: this.sim.climateRegimeId,
-                latitudeDeg: this.sim.latitudeDeg,
-                startDayOfYear: this.sim.startDay,
-                seed: 4029
-            },
-            {}
-        );
-        InitSimulationGroup(this.world, this.sim.group, 4029);
-        return this.sim.group;
+                const Sim = this._ensureRegionGpuSim(R, true, { previewOnly: false });
+                if (!Sim) continue;
+                SyncGpuEngineFromRegionStack(R, Sim, this.gpuSim);
+                if (Next === 'simultaneous' && Leader && Sim !== Leader) Sim.syncClockFrom(Leader);
+                Sim.playing = true;
+            }
+            for (const R of this.world.regions)
+            {
+                if (TargetIds.has(R.id)) continue;
+                const Sim = this.view3D.getRegionSimEngine(R.id);
+                if (Sim) Sim.playing = false;
+            }
+        }
+        this._refreshGpuSimUi();
+        this._simRefreshHud();
+    }
+
+    _setRenderMode(Mode)
+    {
+        const Next = Mode === 'sdf-raymarch' ? 'sdf-raymarch' : 'fidelity5079';
+        this.gpuSim.renderMode = Next;
+        if (this.view3D) this.view3D.renderMode = Next;
+        const Sel = document.getElementById('render-mode-select');
+        if (Sel) Sel.value = Next;
+        if (Next === 'fidelity5079')
+        {
+            for (const R of this.world.regions)
+            {
+                if (R.enabled !== false && R.runtime?.hasLand !== false)
+                {
+                    this._ensureRegionGpuSim(R, true, { previewOnly: true });
+                }
+            }
+        }
+    }
+
+    _setGpuSimBrushMode(Mode)
+    {
+        const Allowed = ['orbit', 'cloudburst', 'raise', 'carve'];
+        const Next = Allowed.includes(Mode) ? Mode : 'orbit';
+        this.gpuSim.brushMode = Next;
+        if (this.view3D)
+        {
+            if (Next === 'orbit')
+            {
+                if (['sim-cloudburst', 'sim-raise', 'sim-carve'].includes(this.view3D.tool3D))
+                {
+                    this.view3D.tool3D = 'spline';
+                }
+            }
+            else
+            {
+                this.view3D.tool3D = `sim-${Next}`;
+                this.view3D.sculptRadiusM = this.gpuSim.brushRadius || 48;
+            }
+        }
+        this._syncAllRegionGpuSims(false);
+    }
+
+    _invalidateRegionGpuSim(Region, ReuploadIfIdle = true)
+    {
+        if (!Region || !this.view3D) return;
+        const Sim = this.view3D.getRegionSimEngine(Region.id);
+        if (!Sim) return;
+        if (ReuploadIfIdle && !Sim.playing && Sim.stepCount === 0 && Region.runtime?.hasLand)
+        {
+            SyncGpuEngineFromRegionStack(Region, Sim, this.gpuSim);
+            Sim.uploadFromRegionRuntime(Region, { previewOnly: !Sim.simBuffersReady });
+        }
+        else
+        {
+            Sim.hasGpuSourceFromRegion = false;
+        }
     }
 
     _simStepDays(Days)
     {
-        const Group = this._simEnsureGroup();
-        if (!Group) return;
-        for (const Member of Group.members)
+        const Targets = this._simTargetRegions();
+        if (!Targets.length) return;
+        const StepsPerYear = Math.max(12, this.gpuSim.climateStepsPerYear || 240);
+        const Steps = Math.max(1, Math.round((Math.max(1, Days) / 365.0) * StepsPerYear));
+        const Leader = this._ensureRegionGpuSim(Targets[0], true, { previewOnly: false });
+        for (const R of Targets)
         {
-            if (!Member.region.runtime || Member.region.dirty) EvaluateTerrainRegion(this.world, Member.region, this.activeLayerId);
+            const Sim = this._ensureRegionGpuSim(R, true, { previewOnly: false });
+            if (!Sim) continue;
+            SyncGpuEngineFromRegionStack(R, Sim, this.gpuSim);
+            if (this.gpuSim.scope === 'simultaneous' && Leader && Sim !== Leader) Sim.syncClockFrom(Leader);
+            const WasPlaying = Sim.playing;
+            Sim.playing = true;
+            // Batch in slices of 16 so large day steps stay smooth
+            let Rem = Steps;
+            while (Rem > 0)
+            {
+                const Chunk = Math.min(16, Rem);
+                Sim.step(Chunk, { forceSyncTelemetry: Rem === Chunk && R === Targets[0] });
+                Sim.stepBoulderPhysics(0.016 * Chunk);
+                Rem -= Chunk;
+            }
+            Sim.playing = WasPlaying;
         }
-        if (Group.members.some(M => !M.state)) InitSimulationGroup(this.world, Group, 4029);
-        for (let D = 0; D < Days; ++D) StepSimulationGroupDay(this.world, Group);
-        for (const Member of Group.members)
-        {
-            ApplyErosionToRegion(this.world, Member.region, Member.state);
-            this.map2D.invalidateRegionPreview(Member.region.id);
-        }
-        if (this.world.regions.length >= 2) StitchAdjacentRegionBorders(this.world);
+        this._refreshGpuSimUi();
         this._simRefreshHud();
-        if (this.sim.mapLensId) this._applyMapLens();
-        this._scheduleAutosave();
     }
 
     _simBakeYears(Years)
     {
-        const Group = this._simEnsureGroup();
-        if (!Group) return;
-        for (const Member of Group.members)
+        if (this.gpuSim._bakeJob && !this.gpuSim._bakeJob.done)
         {
-            if (!Member.region.runtime || Member.region.dirty) EvaluateTerrainRegion(this.world, Member.region, this.activeLayerId);
+            this.gpuSim._bakeJob.cancelled = true;
+            return;
         }
-        InitSimulationGroup(this.world, Group, 4029);
-        BakeSimulationGroup(this.world, Group, Years, null);
-        ApplySimulationGroup(this.world, Group);
-        if (this.world.regions.length >= 2) StitchAdjacentRegionBorders(this.world);
-        for (const Member of Group.members) this.map2D.invalidateRegionPreview(Member.region.id);
-        this._simRefreshHud();
-        if (this.sim.mapLensId) this._applyMapLens();
-        this.refreshChrome();
-        this._scheduleAutosave();
+        const Targets = this._simTargetRegions();
+        if (!Targets.length) return;
+        const StepsPerYear = Math.max(12, this.gpuSim.climateStepsPerYear || 240);
+        const TotalSteps = Math.max(1, Math.round(Clamp(Years, 0.25, 200) * StepsPerYear));
+        this.gpuSim.playing = false;
+        this.sim.playing = false;
+        const Leader = this._ensureRegionGpuSim(Targets[0], true, { previewOnly: false });
+        for (const R of Targets)
+        {
+            const Sim = this._ensureRegionGpuSim(R, true, { previewOnly: false });
+            if (!Sim) continue;
+            SyncGpuEngineFromRegionStack(R, Sim, this.gpuSim);
+            Sim.uploadFromRegionRuntime(R, { previewOnly: false });
+            if (this.gpuSim.scope === 'simultaneous' && Leader && Sim !== Leader) Sim.syncClockFrom(Leader);
+            Sim.playing = true;
+        }
+
+        const Job = { targets: Targets, doneSteps: 0, totalSteps: TotalSteps, years: Years, cancelled: false, done: false };
+        this.gpuSim._bakeJob = Job;
+        const PerFrame = this.view3D?._isSoftwareGl ? 4 : Math.max(4, Math.floor(16 / Math.max(1, Targets.length)));
+
+        const Pump = () =>
+        {
+            if (Job.cancelled)
+            {
+                Job.done = true;
+                this.gpuSim._bakeJob = null;
+                for (const R of Job.targets)
+                {
+                    const S = this.view3D?.getRegionSimEngine(R.id);
+                    if (S) S.playing = false;
+                }
+                this._refreshGpuSimUi();
+                this._simRefreshHud();
+                if (this.inspectorTab === 'sim') this.rebuildInspector();
+                return;
+            }
+            const Chunk = Math.min(PerFrame, Job.totalSteps - Job.doneSteps);
+            const IsFinal = (Job.doneSteps + Chunk) >= Job.totalSteps;
+            const Lead = this.view3D?.getRegionSimEngine(Job.targets[0].id);
+            for (const R of Job.targets)
+            {
+                const S = this.view3D?.getRegionSimEngine(R.id);
+                if (!S) continue;
+                if (this.gpuSim.scope === 'simultaneous' && Lead && S !== Lead) S.syncClockFrom(Lead);
+                S.step(Chunk, { skipTelemetry: !IsFinal, forceSyncTelemetry: IsFinal && R === Job.targets[0] });
+                S.stepBoulderPhysics(0.016 * Chunk);
+                if (IsFinal) S.playing = false;
+            }
+            Job.doneSteps += Chunk;
+            this._refreshGpuSimUi();
+            this._simRefreshHud();
+            if (!IsFinal)
+            {
+                requestAnimationFrame(Pump);
+            }
+            else
+            {
+                Job.done = true;
+                this.gpuSim._bakeJob = null;
+                this.refreshChrome();
+                if (this.inspectorTab === 'sim') this.rebuildInspector();
+            }
+        };
+        requestAnimationFrame(Pump);
     }
 
     _simReset()
     {
+        if (this.gpuSim._bakeJob) this.gpuSim._bakeJob.cancelled = true;
         this.sim.playing = false;
-        const Group = this.sim.group;
-        if (!Group) return;
-        for (const Member of Group.members)
+        this.gpuSim.playing = false;
+        const Targets = this._simTargetRegions();
+        for (const R of Targets)
         {
-            Member.state = null;
-            Member.region.dirty = true;
+            const Sim = this._ensureRegionGpuSim(R, true, { previewOnly: false });
+            if (!Sim) continue;
+            Sim.playing = false;
+            SyncGpuEngineFromRegionStack(R, Sim, this.gpuSim);
+            if (!R.runtime || R.dirty) EvaluateTerrainRegion(this.world, R, this.activeLayerId);
+            Sim.uploadFromRegionRuntime(R, { previewOnly: false });
+            this.map2D.invalidateRegionPreview(R.id);
         }
-        this._scheduleDirtyRegionsEvaluation();
+        this._refreshGpuSimUi();
         this._simRefreshHud();
     }
 
     _simRefreshHud()
     {
         const Set = (Id, Txt) => { const E = document.getElementById(Id); if (E) E.textContent = Txt; };
-        const Group = this.sim.group;
-        const Member = Group?.members.find(M => M.region.id === this.activeRegionId) || Group?.members[0];
-        const State = Member?.state;
-        const Climate = Group ? Group.climate.lastSample || SampleClimate(Group.climate) : null;
-        if (Climate)
+        const Reg = this.getActiveRegion();
+        const Sim = Reg ? this.view3D?.getRegionSimEngine(Reg.id) : null;
+        const T = Sim?.telemetry;
+        const Targets = this._simTargetRegions();
+        const ClimState = Sim
+            ? Sim._getSeasonalClimate()
+            : seasonalClimateAt({
+                seasonalClimateMode: this.gpuSim.climateEnabled ? 1 : 0,
+                climateRegime: climateRegimeFor(this.gpuSim.climateRegimeId).code,
+                climateLatitudeDeg: this.gpuSim.latitudeDeg,
+                climateStartDayOfYear: this.gpuSim.startDay
+            }, 0, 4029);
+
+        if (ClimState)
         {
-            Set('sim-hud-date', `Day ${Group.climate.dayOfYear} · Year ${Group.climate.year + 1}`);
-            Set('sim-hud-season', Climate.seasonName);
-            Set('sim-hud-temp', `${Climate.tempC.toFixed(1)} °C`);
-            Set('sim-hud-precip', `${Climate.rainMm.toFixed(1)} mm rain · ${Climate.snowMm.toFixed(1)} mm snow`);
-            Set('sim-hud-wind', `${Climate.windSpeedMs.toFixed(1)} m/s @ ${Math.round(Climate.windAzimuthDeg)}°`);
-            Set('sim-hud-regime', CLIMATE_REGIMES.find(R => R.id === this.sim.climateRegimeId)?.label || '—');
+            Set('sim-hud-date', `Day ${Math.round(ClimState.dayOfYear || 1)} · Year ${ClimState.year || 1}`);
+            Set('sim-hud-season', this.gpuSim.climateEnabled ? (ClimState.seasonName || 'Season') : 'All-Process');
+            Set('sim-hud-temp', `${(ClimState.temperatureC ?? 0).toFixed(1)} °C`);
+            const RainX = (ClimState.rainFactor ?? 1.0).toFixed(2);
+            const SnowX = (ClimState.snowFactor ?? 1.0).toFixed(2);
+            Set('sim-hud-precip', `Rain ×${RainX} · Snow ×${SnowX}`);
+            const Az = Math.round(Sim?.params?.windAzimuth ?? 35);
+            const Spd = (Sim?.params?.windSpeed ?? 0.5).toFixed(2);
+            Set('sim-hud-wind', `${Spd} @ ${Az}°`);
+            Set('sim-hud-regime', ClimState.regime?.label || climateRegimeFor(this.gpuSim.climateRegimeId).label);
         }
-        if (State)
+        if (T)
         {
-            const S = ErosionStateSummary(State);
-            Set('sim-hud-stats', `Incised ${S.incisedM.toFixed(1)} m · Deposited ${S.depositedM.toFixed(1)} m · Pits ${S.pitCells} · Flood risk ${S.floodedCells}`);
-            Set('sim-hud-day', `${State.day} sim-days baked`);
+            Set('sim-hud-stats', `Eroded ${(T.erodedVolumeM3 || 0).toLocaleString()} m³ · Talus ${(T.coarseSedM3 || 0).toLocaleString()} m³ · Boulders ${T.boulders || 0}`);
+            const EffP = T.effectiveParticles || T.particles || this.gpuSim.particleCount;
+            const StepsPerYr = Math.max(12, this.gpuSim.climateStepsPerYear || 240);
+            const SimDays = Math.round(((T.steps || 0) / StepsPerYr) * 365);
+            Set('sim-hud-day', `${T.steps || 0} GPU st (~${SimDays}d) · ${EffP.toLocaleString()} ptcls`);
         }
-        Set('sim-hud-mode', this.sim.shareWeather ? `Shared weather · ${Group?.members.length || 0} terrains` : 'Solo · 1-by-1');
+        Set('sim-hud-mode', this.gpuSim.scope === 'simultaneous'
+            ? `Simultaneous GPU · ${Targets.length} terrain${Targets.length === 1 ? '' : 's'}`
+            : 'Solo GPU · 1-at-a-time');
     }
 
     _populateMapLensOptions()
@@ -4181,47 +4385,64 @@ class TerrainWorldStudioApp
     /*--------------------------------------------------------------------------------------------------------------------------------------
                             5079e13 GPU PURE-SDF MULTI-PHYSICS ENGINE LIFECYCLE & HELPERS
     --------------------------------------------------------------------------------------------------------------------------------------*/
-    _ensureRegionGpuSim(Region, UploadIfFresh = true)
+    _ensureRegionGpuSim(Region, UploadIfFresh = true, Options = {})
     {
         if (!Region || !this.view3D?.gl) return null;
+        const PreviewOnly = Options.previewOnly === true;
         let Sim = this.view3D.getRegionSimEngine(Region.id);
         if (!Sim)
         {
             Sim = new GpuErosionEngine5079(
                 this.view3D.gl,
-                () => this._refreshGpuSimUi(),
-                { gridRes: this.gpuSim.resolution }
+                () => { this._refreshGpuSimUi(); this._simRefreshHud(); },
+                {
+                    gridSize: this.gpuSim.resolution,
+                    deferSimBuffers: PreviewOnly,
+                    isSoftwareGl: this.view3D._isSoftwareGl
+                }
             );
             this.view3D.setRegionSimEngine(Region.id, Sim);
             SyncGpuEngineFromRegionStack(Region, Sim, this.gpuSim);
             if (UploadIfFresh)
             {
                 if (!Region.runtime || Region.dirty) EvaluateTerrainRegion(this.world, Region, this.activeLayerId);
-                Sim.uploadFromRegionRuntime(Region);
+                if (Region.runtime?.hasLand) Sim.uploadFromRegionRuntime(Region, { previewOnly: PreviewOnly });
             }
         }
-        else if (UploadIfFresh && !Sim.hasGpuSourceFromRegion && Region.runtime?.hasLand)
+        else
         {
-            SyncGpuEngineFromRegionStack(Region, Sim, this.gpuSim);
-            Sim.uploadFromRegionRuntime(Region);
+            if (!PreviewOnly && !Sim.simBuffersReady) Sim._ensureSimBuffers();
+            if (UploadIfFresh && !Sim.hasGpuSourceFromRegion && Region.runtime?.hasLand)
+            {
+                SyncGpuEngineFromRegionStack(Region, Sim, this.gpuSim);
+                Sim.uploadFromRegionRuntime(Region, { previewOnly: PreviewOnly });
+            }
         }
         return Sim;
     }
 
-    _syncActiveRegionGpuSim(Reupload = false)
+    _syncAllRegionGpuSims(Reupload = false)
     {
-        const Reg = this.getActiveRegion();
-        if (!Reg) return null;
-        const Sim = this.view3D.getRegionSimEngine(Reg.id);
-        if (!Sim) return null;
-        SyncGpuEngineFromRegionStack(Reg, Sim, this.gpuSim);
-        if (Reupload)
+        for (const R of this.world.regions)
         {
-            if (!Reg.runtime || Reg.dirty) EvaluateTerrainRegion(this.world, Reg, this.activeLayerId);
-            Sim.uploadFromRegionRuntime(Reg);
+            const Sim = this.view3D?.getRegionSimEngine(R.id);
+            if (!Sim) continue;
+            SyncGpuEngineFromRegionStack(R, Sim, this.gpuSim);
+            if (Reupload)
+            {
+                if (!R.runtime || R.dirty) EvaluateTerrainRegion(this.world, R, this.activeLayerId);
+                if (R.runtime?.hasLand) Sim.uploadFromRegionRuntime(R, { previewOnly: !Sim.simBuffersReady });
+            }
         }
         this._refreshGpuSimUi();
-        return Sim;
+        this._simRefreshHud();
+    }
+
+    _syncActiveRegionGpuSim(Reupload = false)
+    {
+        this._syncAllRegionGpuSims(Reupload);
+        const Reg = this.getActiveRegion();
+        return Reg ? this.view3D?.getRegionSimEngine(Reg.id) : null;
     }
 
     _setGpuSimResolution(NewRes)
@@ -4230,19 +4451,19 @@ class TerrainWorldStudioApp
         this.gpuSim.resolution = Res;
         const Sel = document.getElementById('sim-res-select');
         if (Sel) Sel.value = String(Res);
-        const Reg = this.getActiveRegion();
-        if (Reg)
+        for (const Reg of this._simTargetRegions())
         {
-            const Sim = this._ensureRegionGpuSim(Reg, false);
+            const Sim = this._ensureRegionGpuSim(Reg, false, { previewOnly: true });
             if (Sim)
             {
                 Sim.setResolution(Res);
                 SyncGpuEngineFromRegionStack(Reg, Sim, this.gpuSim);
                 if (!Reg.runtime || Reg.dirty) EvaluateTerrainRegion(this.world, Reg, this.activeLayerId);
-                Sim.uploadFromRegionRuntime(Reg);
+                if (Reg.runtime?.hasLand) Sim.uploadFromRegionRuntime(Reg, { previewOnly: !this.gpuSim.playing });
             }
         }
         this._refreshGpuSimUi();
+        this._simRefreshHud();
         if (this.inspectorTab === 'sim') this.rebuildInspector();
     }
 
@@ -4251,14 +4472,17 @@ class TerrainWorldStudioApp
         this.gpuSim.climateEnabled = (Mode !== 'simultaneous');
         const Sel = document.getElementById('sim-climate-mode-select');
         if (Sel) Sel.value = this.gpuSim.climateEnabled ? 'seasons' : 'simultaneous';
-        const Reg = this.getActiveRegion();
-        const Sim = Reg ? this.view3D.getRegionSimEngine(Reg.id) : null;
-        if (Sim)
+        for (const Reg of this._simTargetRegions())
         {
-            SyncGpuEngineFromRegionStack(Reg, Sim, this.gpuSim);
-            Sim.setSimulationSeason?.(this.gpuSim.climateEnabled ? 'seasons' : 'simultaneous');
+            const Sim = this.view3D?.getRegionSimEngine(Reg.id);
+            if (Sim)
+            {
+                SyncGpuEngineFromRegionStack(Reg, Sim, this.gpuSim);
+                Sim.setSimulationSeason?.('all', this.gpuSim.climateEnabled ? 'seasons' : 'simultaneous');
+            }
         }
         this._refreshGpuSimUi();
+        this._simRefreshHud();
     }
 
     _addAllSimulationLayers(Region)
@@ -4294,6 +4518,8 @@ class TerrainWorldStudioApp
             return false;
         }
         this.gpuSim.playing = false;
+        if (this.gpuSim._bakeJob) this.gpuSim._bakeJob.cancelled = true;
+        if (this.sim) this.sim.playing = false;
         Sim.playing = false;
         Sim.readbackToRegionRuntime(Region);
         this.map2D.invalidateRegionPreview(Region.id);
@@ -4307,43 +4533,73 @@ class TerrainWorldStudioApp
     {
         const Reg = this.getActiveRegion();
         const Sim = Reg ? this.view3D?.getRegionSimEngine(Reg.id) : null;
+        const Targets = this._simTargetRegions();
+        const ScopeTag = this.gpuSim.scope === 'simultaneous' ? `All ${Targets.length}` : '1×';
         const PlayBtn = document.getElementById('sim-play-btn');
         if (PlayBtn)
         {
-            PlayBtn.textContent = this.gpuSim.playing ? '⏸ Pause Sim' : '▶ GPU Sim';
+            PlayBtn.textContent = this.gpuSim.playing ? `⏸ Pause (${ScopeTag})` : `▶ GPU Sim (${ScopeTag})`;
             PlayBtn.classList.toggle('active', this.gpuSim.playing);
         }
         const Pill = document.getElementById('sim-season-pill');
         const HudSeason = document.getElementById('hud-sim-season');
+        const Job = this.gpuSim._bakeJob;
         const T = Sim?.telemetry;
-        if (T && Sim.stepCount > 0)
+        if (Job && !Job.done)
         {
-            const Season = T.climateEnabled ? (T.seasonName || 'Season') : 'Simultaneous';
-            const Label = `${Season} · ${T.steps} st`;
+            const Pct = Math.round((Job.doneSteps / Math.max(1, Job.totalSteps)) * 100);
+            if (Pill) Pill.textContent = `GPU Bake ${Pct}% (${Job.doneSteps}/${Job.totalSteps})`;
+            if (HudSeason) HudSeason.textContent = `Bake ${Pct}%`;
+        }
+        else if (T && Sim.stepCount > 0)
+        {
+            const Season = T.climateEnabled ? (T.seasonName || T.climateSeason || 'Season') : 'All-Process';
+            const Label = `${Season} · ${T.steps} st · ${ScopeTag}`;
             if (Pill) Pill.textContent = Label;
             if (HudSeason) HudSeason.textContent = `${T.gridRes}px · ${T.steps}st`;
         }
         else
         {
-            if (Pill) Pill.textContent = `${this.gpuSim.resolution}px · Ready`;
-            if (HudSeason) HudSeason.textContent = 'Ready';
+            if (Pill) Pill.textContent = `${this.gpuSim.resolution}px · GPU Ready`;
+            if (HudSeason) HudSeason.textContent = 'GPU Ready';
         }
         const StatsEl = document.getElementById('gpu-sim-telemetry-line');
         if (StatsEl && T)
         {
-            StatsEl.textContent = `Steps: ${T.steps} · Eroded: ${(T.erodedVolumeM3 || 0).toLocaleString()} m³ · Talus: ${(T.coarseSedM3 || 0).toLocaleString()} m³ · Fine: ${(T.fineSedM3 || 0).toLocaleString()} m³ · SDF Boulders: ${T.boulders || 0}`;
+            const EffP = T.effectiveParticles || T.particles || this.gpuSim.particleCount;
+            const Dens = T.densityPerKm2 ? ` · ${T.densityPerKm2.toLocaleString()}/km²` : '';
+            StatsEl.textContent = `PURE-GPU (0 CPU) · ${T.steps} st · ${EffP.toLocaleString()} ptcls${Dens} · Eroded: ${(T.erodedVolumeM3 || 0).toLocaleString()} m³ · Talus: ${(T.coarseSedM3 || 0).toLocaleString()} m³ · Boulders: ${T.boulders || 0}`;
         }
     }
 
     /*--------------------------------------------------------------------------------------------------------------------------------------
-                                        TAB 5: SIMULATION & SEASONAL CLIMATE
+                                        TAB 5: SIMULATION & SEASONAL CLIMATE (100% PURE-GPU)
     --------------------------------------------------------------------------------------------------------------------------------------*/
     _buildSimulationTab(Content, Region)
     {
-        // ---------- 5079e13 GPU Pure-SDF Multi-Physics Simulator ----------
+        // ---------- 5079e13 Pure-GPU Multi-Physics Simulator ----------
         const ActiveGpuSim = Region ? this.view3D.getRegionSimEngine(Region.id) : null;
-        const GpuGroup = MakePropertyGroup('GPU Pure-SDF Multi-Physics (5079e13)', 'Spark', `${this.gpuSim.resolution}px`, true,
-            'Real-time WebGL2 Pure-SDF erosion, cryosphere, wind, chemical weathering & 6-DOF SDF boulder calving. Live viewport renders Pure-SDF with 0 meshes until you Bake → Mesh.');
+        const Targets = this._simTargetRegions();
+        const GpuGroup = MakePropertyGroup('5079e13 Pure-GPU Multi-Physics', 'Spark', `${this.gpuSim.resolution}px · 0 CPU`, true,
+            'Real-time WebGL2 GPGPU erosion, cryosphere, wind, chemical weathering, 3D instanced grass & 6-DOF boulder calving. Zero CPU simulation. Supports Solo (1-at-a-time) & Simultaneous multi-region runs.');
+
+        GpuGroup.Body.appendChild(MakeSelectRow('Render Engine', [
+            ['5079 Fidelity GPU (Original Shaders + Grass + Rocks)', 'fidelity5079'],
+            ['Pure-SDF Box-Proxy Raymarch (Overhangs / Voxels)', 'sdf-raymarch']
+        ], this.gpuSim.renderMode, Val =>
+        {
+            this._setRenderMode(Val);
+            this.rebuildInspector();
+        }));
+
+        GpuGroup.Body.appendChild(MakeSelectRow('Region Scope (1-by-1 vs All)', [
+            ['Solo · 1 Region at a Time (active box)', 'solo'],
+            ['Simultaneous · All / Selected Regions on GPU', 'simultaneous']
+        ], this.gpuSim.scope, Val =>
+        {
+            this._setGpuSimScope(Val);
+            this.rebuildInspector();
+        }));
 
         GpuGroup.Body.appendChild(MakeSelectRow('GPU Grid Resolution', TERRAIN_RESOLUTION_OPTIONS.map(R => [`${R} × ${R} (${R >= 2048 ? 'Ultra' : R >= 1024 ? 'High' : 'Fast'})`, String(R)]), String(this.gpuSim.resolution), Val =>
         {
@@ -4352,7 +4608,7 @@ class TerrainWorldStudioApp
 
         GpuGroup.Body.appendChild(MakeSelectRow('Simulation Climate Mode', [
             ['Simulation Seasons (Spring/Summer/Autumn/Winter)', 'seasons'],
-            ['Simultaneous (All Processes Active)', 'simultaneous']
+            ['All-Process (Simultaneous Physics, No Season Cycle)', 'simultaneous']
         ], this.gpuSim.climateEnabled ? 'seasons' : 'simultaneous', Val =>
         {
             this._setGpuSimClimateMode(Val);
@@ -4365,14 +4621,70 @@ class TerrainWorldStudioApp
             GpuGroup.Body.appendChild(MakeSelectRow('Geological Material Theme', ThemeOpts, String(this.gpuSim.materialTheme), Val =>
             {
                 this.gpuSim.materialTheme = Number(Val);
-                this._syncActiveRegionGpuSim(false);
+                this._syncAllRegionGpuSims(false);
             }));
         }
+
+        GpuGroup.Body.appendChild(MakeSelectRow('Rock Micro-Fabric Mode', [
+            ['Baseline (Strata & Lithology)', '0'],
+            ['Columnar Basalt Jointing', '1'],
+            ['Cross-Bedding / Ripples', '2'],
+            ['Tafoni Honeycomb Pockets', '3'],
+            ['Gneiss Metamorphic Banding', '4']
+        ], String(this.gpuSim.fabricMode | 0), Val =>
+        {
+            this.gpuSim.fabricMode = Number(Val);
+            this._syncAllRegionGpuSims(false);
+        }));
 
         GpuGroup.Body.appendChild(MakeSelectRow('Seasonal Climate Regime', CLIMATE_REGIMES_5079.map(R => [R.label, R.id]), this.gpuSim.climateRegimeId, Val =>
         {
             this.gpuSim.climateRegimeId = Val;
-            this._syncActiveRegionGpuSim(false);
+            this.sim.climateRegimeId = Val;
+            this._syncAllRegionGpuSims(false);
+        }));
+
+        GpuGroup.Body.appendChild(MakeSliderPillRow('Base GPU Particles (500m ref)', 4096, MAX_GPU_PARTICLES, 1024, this.gpuSim.particleCount, 0, '', V =>
+        {
+            this.gpuSim.particleCount = V;
+            this._syncAllRegionGpuSims(false);
+        }));
+
+        GpuGroup.Body.appendChild(MakeSelectRow('Particle Density Scaling', [
+            ['Auto-Scale to Box Area (matches 5079 density/km²)', 'on'],
+            ['Fixed Count (ignore box size)', 'off']
+        ], this.gpuSim.autoScaleParticleDensity ? 'on' : 'off', Val =>
+        {
+            this.gpuSim.autoScaleParticleDensity = Val === 'on';
+            this._syncAllRegionGpuSims(false);
+        }));
+
+        GpuGroup.Body.appendChild(MakeSelectRow('3D Instanced Grass (5079)', [
+            ['Enabled (5-blade GPU tufts)', 'on'],
+            ['Hidden', 'off']
+        ], this.gpuSim.grassEnabled ? 'on' : 'off', Val =>
+        {
+            this.gpuSim.grassEnabled = Val === 'on';
+            this._syncAllRegionGpuSims(false);
+        }));
+
+        if (this.gpuSim.grassEnabled)
+        {
+            GpuGroup.Body.appendChild(MakeSliderPillRow('Grass Density', 0.05, 1.0, 0.05, this.gpuSim.grassDensity, 2, '×', V =>
+            {
+                this.gpuSim.grassDensity = V;
+                this._syncAllRegionGpuSims(false);
+            }));
+        }
+
+        GpuGroup.Body.appendChild(MakeSelectRow('Interactive GPU Sim Brush', [
+            ['Orbit / Normal Tool', 'orbit'],
+            ['Cloudburst Storm Cell', 'cloudburst'],
+            ['Raise Bedrock (Live GPU)', 'raise'],
+            ['Carve Channel (Live GPU)', 'carve']
+        ], this.gpuSim.brushMode || 'orbit', Val =>
+        {
+            this._setGpuSimBrushMode(Val);
         }));
 
         GpuGroup.Body.appendChild(MakeSliderPillRow('Substeps / Frame', 1, 8, 1, this.gpuSim.substepsPerFrame, 0, '×', V =>
@@ -4389,7 +4701,7 @@ class TerrainWorldStudioApp
         GpuStepBtn.type = 'button';
         GpuStepBtn.addEventListener('click', () => document.getElementById('sim-step-btn')?.click());
 
-        const GpuResetBtn = MakeEl('button', 'button', 'Re-Upload SDF');
+        const GpuResetBtn = MakeEl('button', 'button', 'Re-Upload');
         GpuResetBtn.type = 'button';
         GpuResetBtn.addEventListener('click', () => document.getElementById('sim-reset-btn')?.click());
         GpuBtnRow1.append(GpuPlayBtn, GpuStepBtn, GpuResetBtn);
@@ -4400,7 +4712,7 @@ class TerrainWorldStudioApp
         AddAllLayersBtn.type = 'button';
         AddAllLayersBtn.addEventListener('click', () => this._addAllSimulationLayers(Region));
 
-        const BakeToMeshBtn = MakeEl('button', 'button export-button accent', 'Bake Pure-SDF → Mesh');
+        const BakeToMeshBtn = MakeEl('button', 'button export-button accent', 'Bake GPU → Mesh');
         BakeToMeshBtn.type = 'button';
         BakeToMeshBtn.addEventListener('click', () => this._bakeGpuSimToMesh(Region));
         GpuBtnRow2.append(AddAllLayersBtn, BakeToMeshBtn);
@@ -4410,23 +4722,35 @@ class TerrainWorldStudioApp
         GpuTel.id = 'gpu-sim-telemetry-line';
         const T = ActiveGpuSim?.telemetry;
         GpuTel.textContent = T && ActiveGpuSim.stepCount > 0
-            ? `Steps: ${T.steps} · Eroded: ${(T.erodedVolumeM3 || 0).toLocaleString()} m³ · Talus: ${(T.coarseSedM3 || 0).toLocaleString()} m³ · SDF Boulders: ${T.boulders || 0}`
-            : 'Click "▶ Run GPU Sim" or "+ Stack All 7 Sim & Strata Layers" to simulate on the Pure-SDF terrain.';
+            ? `PURE-GPU (0 CPU) · ${T.steps} st · ${(T.effectiveParticles || T.particles || 0).toLocaleString()} ptcls · Eroded: ${(T.erodedVolumeM3 || 0).toLocaleString()} m³ · Boulders: ${T.boulders || 0}`
+            : `PURE-GPU Ready (${this.gpuSim.scope === 'simultaneous' ? `${Targets.length} regions simultaneous` : '1 region solo'}) — draw terrain, add box bounds, then press ▶ Run GPU Sim.`;
         GpuGroup.Body.appendChild(GpuTel);
         Content.appendChild(GpuGroup.Group);
 
         // ---------- Preset Gallery ----------
         const PresetGroup = MakePropertyGroup('Geological Landscape Presets', 'Planet', `${EROSION_PRESETS.length} PRESETS`, true,
-            'All c7egoist/Frontier landscapes, re-engineered for the physically based multi-process erosion solver.');
+            'All Frontier landscapes — evaluated into the document and simulated 100% on GPU.');
         PresetGroup.Body.appendChild(MakeSelectRow('Erosion Preset', EROSION_PRESETS.map(P => [P.name, P.id]), this.sim.presetId, Val =>
         {
             this.sim.presetId = Val;
             const P = GetErosionPreset(Val);
-            this.sim.climateRegimeId = P.climate.regimeId;
-            this.sim.latitudeDeg = P.climate.latitudeDeg;
-            this.sim.startDay = P.climate.startDayOfYear;
+            const Clim5079 = climateDefaultsForLandscape(Val);
+            const Reg5079 = climateRegimeFor(P?.climate?.regimeId || Clim5079.climateRegime);
+            this.sim.climateRegimeId = Reg5079.id;
+            this.sim.latitudeDeg = P?.climate?.latitudeDeg ?? Clim5079.climateLatitudeDeg;
+            this.sim.startDay = P?.climate?.startDayOfYear ?? Clim5079.climateStartDayOfYear;
+            this.gpuSim.landscapeId = Val;
+            this.gpuSim.climateRegimeId = Reg5079.id;
+            this.gpuSim.latitudeDeg = this.sim.latitudeDeg;
+            this.gpuSim.startDay = this.sim.startDay;
+            const L5079 = EROSION_LANDSCAPES[Val];
+            if (L5079 && Number.isFinite(L5079.materialTheme ?? L5079.defaults?.materialTheme))
+            {
+                this.gpuSim.materialTheme = L5079.materialTheme ?? L5079.defaults.materialTheme;
+            }
             this.sim.rampId = P.texture.rampId;
             this.sim.stampId = P.texture.stampIds[0];
+            this._syncAllRegionGpuSims(false);
             this.rebuildInspector();
         }));
         const LoadBtn = MakeEl('button', 'button export-button', 'Load Preset World (replaces demo masks)');
@@ -4438,9 +4762,9 @@ class TerrainWorldStudioApp
             const Built = BuildPresetWorld(this.world, this.sim.presetId, { resolution: 148 });
             this.activeRegionId = Built.region.id;
             this.selectedRegionIds = new Set([Built.region.id]);
-            this.sim.group = null;
             for (const R of this.world.regions) R.dirty = true;
             this._evaluateDirtyRegionsNow();
+            this._ensureRegionGpuSim(Built.region, true, { previewOnly: true });
             this.map2D.frameAllRegions?.();
             this.view3D.frameVisibleWorld?.();
             this.refreshChrome();
@@ -4450,57 +4774,56 @@ class TerrainWorldStudioApp
         Content.appendChild(PresetGroup.Group);
 
         // ---------- Shared Weather / Solo Mode ----------
-        const ModeGroup = MakePropertyGroup('Simulation Grouping', 'Layers', this.sim.shareWeather ? 'SHARED' : 'SOLO', true,
-            'Simulate terrains 1-by-1 (solo) — or bind 2+ similar mask layers to ONE shared weather / pattern / seasonal cycle.');
+        const ModeGroup = MakePropertyGroup('Simulation Grouping (GPU)', 'Layers', this.gpuSim.scope === 'simultaneous' ? 'SIMULTANEOUS' : 'SOLO', true,
+            'Simulate bounded terrains 1-at-a-time (Solo) — or evolve all / selected terrains simultaneously on GPU under one shared seasonal clock.');
         ModeGroup.Body.appendChild(MakeSelectRow('Simulation Mode', [
-            ['Solo · 1-by-1 (active terrain only)', 'solo'],
-            ['Shared Weather Group (2+ terrains, same cycle)', 'shared']
-        ], this.sim.shareWeather ? 'shared' : 'solo', Val =>
+            ['Solo · 1-at-a-time (active terrain only)', 'solo'],
+            ['Simultaneous · All / Selected terrains (GPU)', 'simultaneous']
+        ], this.gpuSim.scope, Val =>
         {
-            this.sim.shareWeather = Val === 'shared';
-            this.sim.group = null;
+            this._setGpuSimScope(Val);
             this.rebuildInspector();
         }));
-        const Targets = this._simTargetRegions();
         const ShareInfo = MakeEl('div', 'studio-btn-row');
-        ShareInfo.appendChild(MakeEl('span', 'dock-readout', `Members: ${Targets.map(R => R.name).join(' · ') || '—'}`));
+        ShareInfo.appendChild(MakeEl('span', 'dock-readout', `Targets (${Targets.length}): ${Targets.map(R => R.name).join(' · ') || '—'}`));
         ModeGroup.Body.appendChild(ShareInfo);
         Content.appendChild(ModeGroup.Group);
 
         // ---------- Seasonal Climate ----------
-        const ClimGroup = MakePropertyGroup('Seasonal Climate Forcing', 'Sun', 'DAY-OF-YEAR', true,
-            'Latitude + 9 climate regimes drive temperature, rain-vs-snow partitioning, freeze-thaw nights, spring melt floods & dry-season wind cycles.');
-        ClimGroup.Body.appendChild(MakeSelectRow('Climate Regime', CLIMATE_REGIMES.map(R => [R.label, R.id]), this.sim.climateRegimeId, Val =>
+        const ClimGroup = MakePropertyGroup('Seasonal Climate Forcing (5079)', 'Sun', 'DAY-OF-YEAR', true,
+            'Latitude + 9 5079 climate regimes drive temperature, rain-vs-snow partitioning, freeze-thaw nights, spring melt floods & dry-season wind cycles on GPU.');
+        ClimGroup.Body.appendChild(MakeSelectRow('Climate Regime', CLIMATE_REGIMES_5079.map(R => [R.label, R.id]), this.gpuSim.climateRegimeId, Val =>
         {
             this.sim.climateRegimeId = Val;
-            this.sim.group = null;
-            this._simRefreshHud();
+            this.gpuSim.climateRegimeId = Val;
+            this._syncAllRegionGpuSims(false);
         }));
-        ClimGroup.Body.appendChild(MakeSliderPillRow('Latitude', -82, 82, 1, this.sim.latitudeDeg, 0, '°', V =>
+        ClimGroup.Body.appendChild(MakeSliderPillRow('Latitude', -82, 82, 1, this.gpuSim.latitudeDeg, 0, '°', V =>
         {
             this.sim.latitudeDeg = V;
-            this.sim.group = null;
+            this.gpuSim.latitudeDeg = V;
+            this._syncAllRegionGpuSims(false);
         }));
-        ClimGroup.Body.appendChild(MakeSliderPillRow('Start Day of Year', 1, 365, 1, this.sim.startDay, 0, 'doy', V =>
+        ClimGroup.Body.appendChild(MakeSliderPillRow('Start Day of Year', 1, 365, 1, this.gpuSim.startDay, 0, 'doy', V =>
         {
             this.sim.startDay = V;
-            this.sim.group = null;
+            this.gpuSim.startDay = V;
+            this._syncAllRegionGpuSims(false);
         }));
-        ClimGroup.Body.appendChild(MakeSliderPillRow('Playback Speed', 1, 40, 1, this.sim.stepRate, 0, 'd/s', V => { this.sim.stepRate = V; }));
+        ClimGroup.Body.appendChild(MakeSliderPillRow('Max Regions / Frame (Simul.)', 1, 16, 1, this.gpuSim.maxConcurrentPerFrame || 4, 0, '', V =>
+        {
+            this.gpuSim.maxConcurrentPerFrame = V;
+        }));
         Content.appendChild(ClimGroup.Group);
 
-        // ---------- Transport ----------
-        const RunGroup = MakePropertyGroup('Erosion Simulation Transport', 'Layers', 'LIVE / BAKE', true,
-            'Play live day-by-day, single-step, or bake whole years in one click. All six physics processes run every simulated day.');
+        // ---------- Transport (100% Pure-GPU) ----------
+        const IsBaking = Boolean(this.gpuSim._bakeJob && !this.gpuSim._bakeJob.done);
+        const RunGroup = MakePropertyGroup('Pure-GPU Erosion Transport', 'Layers', IsBaking ? 'BAKING' : '0 CPU', true,
+            'Play live, advance simulated days/months, or bake whole seasonal years asynchronously on GPU. Zero CPU erosion.');
         const Row1 = MakeEl('div', 'studio-btn-row');
-        const PlayBtn = MakeEl('button', 'button export-button' + (this.sim.playing ? ' accent' : ''), this.sim.playing ? '⏸ Pause' : '▶ Play');
+        const PlayBtn = MakeEl('button', 'button export-button' + (this.gpuSim.playing ? ' accent' : ''), this.gpuSim.playing ? '⏸ Pause' : '▶ Play');
         PlayBtn.type = 'button';
-        PlayBtn.addEventListener('click', () =>
-        {
-            this.sim.playing = !this.sim.playing;
-            this.sim.accumulator = 0;
-            this.rebuildInspector();
-        });
+        PlayBtn.addEventListener('click', () => document.getElementById('sim-play-btn')?.click());
         const StepBtn = MakeEl('button', 'button', '+1 Day');
         StepBtn.type = 'button';
         StepBtn.addEventListener('click', () => { this._simStepDays(1); this.rebuildInspector(); });
@@ -4515,11 +4838,10 @@ class TerrainWorldStudioApp
         BakeInput.type = 'number'; BakeInput.min = '1'; BakeInput.max = '200'; BakeInput.value = String(this.sim.bakeYears);
         BakeInput.style.width = '68px';
         BakeInput.addEventListener('change', E => { this.sim.bakeYears = Clamp(Number(E.target.value) || 1, 1, 200); });
-        const BakeBtn = MakeEl('button', 'button export-button accent', 'Bake Years');
+        const BakeBtn = MakeEl('button', 'button export-button accent', IsBaking ? '■ Cancel GPU Bake' : 'Bake Years (GPU)');
         BakeBtn.type = 'button';
         BakeBtn.addEventListener('click', () =>
         {
-            this.sim.playing = false;
             this._simBakeYears(this.sim.bakeYears);
             this.rebuildInspector();
         });
@@ -4532,7 +4854,7 @@ class TerrainWorldStudioApp
         if (Region?.runtime?.erosionStale)
         {
             const StaleRow = MakeEl('div', 'studio-btn-row');
-            const ReBakeBtn = MakeEl('button', 'button export-button accent', '⚠ Upstream Layers Changed — Re-Bake Clean Erosion');
+            const ReBakeBtn = MakeEl('button', 'button export-button accent', '⚠ Upstream Layers Changed — Re-Bake Clean GPU Erosion');
             ReBakeBtn.type = 'button';
             ReBakeBtn.style.width = '100%';
             ReBakeBtn.style.justifyContent = 'center';
@@ -4543,7 +4865,7 @@ class TerrainWorldStudioApp
                 Region.erosionLayer = null;
                 Region.erosionBaseSig = null;
                 EvaluateTerrainRegion(this.world, Region, this.activeLayerId);
-                this.sim.group = null;
+                this._invalidateRegionGpuSim(Region, true);
                 this._simBakeYears(this.sim.bakeYears);
                 this.rebuildInspector();
             });
@@ -9982,20 +10304,7 @@ class TerrainWorldStudioApp
 
         const Tick = Now =>
         {
-            // ---- Live erosion simulation stepping (play mode) ----
-            if (this.sim.playing && this.sim.group)
-            {
-                this.sim.accumulator += (Now - LastSimT) / 1000 * this.sim.stepRate;
-                LastSimT = Now;
-                const Days = Math.floor(this.sim.accumulator);
-                if (Days >= 1)
-                {
-                    this.sim.accumulator -= Days;
-                    this._simStepDays(Math.min(Days, 10));
-                    if (this.inspectorTab === 'sim') this._simRefreshHud();
-                }
-            }
-            else LastSimT = Now;
+            LastSimT = Now;
 
             if (this.workspaceMode === 'rock2')
             {
@@ -10042,18 +10351,42 @@ class TerrainWorldStudioApp
             {
                 if (this.gpuSim.playing)
                 {
+                    const Targets = this._simTargetRegions();
+                    const Substeps = this.gpuSim.substepsPerFrame || 2;
+                    const Budget = Math.max(1, this.gpuSim.maxConcurrentPerFrame || 4);
+                    const Count = Math.min(Targets.length, Budget);
+                    const Leader = Targets[0] ? this.view3D.getRegionSimEngine(Targets[0].id) : null;
+                    let AllComplete = Targets.length > 0;
+                    for (let I = 0; I < Count; ++I)
+                    {
+                        const Idx = (this.gpuSim._rrCursor + I) % Targets.length;
+                        const Reg = Targets[Idx];
+                        const GpuSim = this._ensureRegionGpuSim(Reg, true, { previewOnly: false });
+                        if (!GpuSim) continue;
+                        if (!GpuSim.playing) GpuSim.playing = true;
+                        if (this.gpuSim.scope === 'simultaneous' && Leader && GpuSim !== Leader)
+                        {
+                            GpuSim.syncClockFrom(Leader);
+                        }
+                        const Res = GpuSim.step(Substeps);
+                        GpuSim.stepBoulderPhysics(0.016);
+                        if (!Res?.seasonalRunCompleted) AllComplete = false;
+                    }
+                    if (Targets.length > 0) this.gpuSim._rrCursor = (this.gpuSim._rrCursor + Count) % Targets.length;
+                    if (AllComplete && Count === Targets.length)
+                    {
+                        this.gpuSim.playing = false;
+                        this.sim.playing = false;
+                        this._refreshGpuSimUi();
+                        this._simRefreshHud();
+                    }
+                }
+                else
+                {
+                    // Allow in-flight async PBO telemetry readbacks to complete cleanly after pausing
                     const ActiveReg = this.getActiveRegion();
                     const GpuSim = ActiveReg ? this.view3D.getRegionSimEngine(ActiveReg.id) : null;
-                    if (GpuSim && GpuSim.playing)
-                    {
-                        const Res = GpuSim.step(this.gpuSim.substepsPerFrame || 2);
-                        GpuSim.stepBoulderPhysics(0.016);
-                        if (Res?.seasonalRunCompleted)
-                        {
-                            this.gpuSim.playing = false;
-                            this._refreshGpuSimUi();
-                        }
-                    }
+                    if (GpuSim && GpuSim._pboPending) GpuSim._pollTelemetryAsync();
                 }
                 if (this.workspaceMode !== '3d') this.map2D.render();
                 if (this.workspaceMode !== '2d') this.view3D.render(this.activeLayerId);
@@ -10117,17 +10450,30 @@ class TerrainWorldStudioApp
                 {
                     const ActiveReg = this.getActiveRegion();
                     const GpuSim = ActiveReg ? this.view3D.getRegionSimEngine(ActiveReg.id) : null;
-                    const SimRes = GpuSim?.stepCount > 0 ? GpuSim.gridRes : (this.view3D.activeSdfVoxelResolution || ActiveReg?.resolution || 148);
+                    const SimRes = GpuSim ? GpuSim.gridRes : (this.view3D.activeSdfVoxelResolution || ActiveReg?.resolution || 148);
                     const SimSteps = GpuSim?.stepCount || 0;
-                    if (EnginePill) EnginePill.textContent = SimSteps > 0 ? `PURE-SDF SIM · ${Fps} FPS` : `PURE-SDF · ${Fps} FPS`;
-                    if (HudTris) HudTris.textContent = `0 Meshes`;
+                    const Is5079 = this.view3D?.renderMode === 'fidelity5079';
+                    const Culled = this.view3D?.culledTerrainCount || 0;
+                    const Vis = this.view3D?.visibleTerrainCount || 0;
+                    const Tris = this.view3D?.totalVisibleTriangles || 0;
+                    const ScopeStr = this.gpuSim.scope === 'simultaneous' ? `SIMUL ${this._simTargetRegions().length}` : 'SOLO';
+                    if (EnginePill)
+                    {
+                        const Tag = Is5079 ? '5079 GPU' : 'PURE-SDF';
+                        EnginePill.textContent = SimSteps > 0 ? `${Tag} ${ScopeStr} · ${Fps} FPS` : `${Tag} · ${Fps} FPS`;
+                    }
+                    if (HudTris)
+                    {
+                        HudTris.textContent = Is5079 ? `${Tris.toLocaleString()} tris` : `0 Meshes`;
+                    }
                     if (StatMesh)
                     {
-                        StatMesh.textContent = SimSteps > 0
-                            ? `Pure-SDF GPU Raymarching · ${SimRes}px · ${SimSteps} steps · 0 Live Meshes`
-                            : `Pure-SDF GPU Raymarching · ${SimRes}px · 0 Live Meshes`;
+                        const CullStr = Culled > 0 ? ` · ${Culled} culled` : '';
+                        const GrassStr = this.view3D?.totalGrassTufts > 0 ? ` · ${this.view3D.totalGrassTufts.toLocaleString()} grass` : '';
+                        const StepStr = SimSteps > 0 ? ` · ${SimSteps} st` : '';
+                        StatMesh.textContent = `${Is5079 ? '5079 Fidelity GPU' : 'Pure-SDF Raymarch'} · ${SimRes}px · ${Vis} vis${CullStr}${GrassStr}${StepStr} · 0 CPU Erosion`;
                     }
-                    if (SimSteps > 0) this._refreshGpuSimUi();
+                    if (SimSteps > 0) { this._refreshGpuSimUi(); if (this.inspectorTab === 'sim') this._simRefreshHud(); }
                 }
             }
             if (this.view3D?._isSoftwareGl) setTimeout(() => requestAnimationFrame(Tick), 24);

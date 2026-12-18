@@ -28,6 +28,8 @@ import {
   FROST_DAMAGE_FRAG,
   FULLSCREEN_VERT,
   GPU_UPLOAD_TERRAIN_FRAG,
+  GRASS_INSTANCE_FRAG,
+  GRASS_INSTANCE_SCALED_VERT,
   INIT_PARTICLES_FRAG,
   INIT_SNOW_FRAG,
   INIT_TERRAIN_FRAG,
@@ -39,14 +41,21 @@ import {
   PARTICLE_STEP_FRAG,
   PROCEDURAL_MODIFIER_FRAG,
   ROCK_IMPRINT_FRAG,
+  ROCK_INSTANCE_FRAG,
+  ROCK_INSTANCE_VERT,
   ROCK_OBSTACLE_FRAG,
   ROCK_TERRAIN_COUPLE_FRAG,
   SIM_TELEMETRY_FRAG,
+  SKY_BG_FRAG,
   SNOW_CRYO_FRAG,
   TERRAIN_INTEGRATE_FRAG,
+  TERRAIN_RENDER_FRAG,
+  TERRAIN_RENDER_MASKED_FRAG,
+  TERRAIN_RENDER_VERT,
   THERMAL_TALUS_FRAG,
   WATER_FLUX_FRAG,
 } from './ErosionShaders5079.js';
+import { MAX_GRASS_TUFTS, buildGrassTuftMesh } from './GrassSystem5079.js';
 import {
   createSnowEffectPreset,
   deriveSnowEffectWeights,
@@ -66,10 +75,175 @@ import {
 } from './StratigraphicColumn.js';
 import { effectiveWindAzimuthAtStep, windCyclesAtStep, windShiftOffsetDeg } from './WindRegime.js';
 
-export const PART_TEX_W = 256;
-export const PART_TEX_H = 128; // 32,768 GPU particle slots
+export const PART_TEX_W = 512;
+export const PART_TEX_H = 256; // Up to 131,072 GPU particle slots (4x original 32,768 for large boxes)
 export const MAX_GPU_PARTICLES = PART_TEX_W * PART_TEX_H;
+const REF_DOMAIN_AREA_M2 = 500.0 * 500.0;
 const TELEMETRY_RES = 64;
+
+// Shared per-WebGL2RenderingContext cache: compiled shader programs, cached uniform locations,
+// shared emptyVao, dummy 1x1 texture, LOD terrain plinth VAOs, 3D grass tuft VAO, and rock atlas VAO.
+// Lets dozens/hundreds of terrain regions in a single infinite document compile shaders ONCE!
+const SHARED_GL_CACHE = new WeakMap();
+
+function getCachedUniformLoc(gl, prog, name) {
+  if (!prog) return null;
+  let map = prog.__uLocs;
+  if (!map) {
+    map = new Map();
+    prog.__uLocs = map;
+  }
+  let loc = map.get(name);
+  if (loc === undefined) {
+    loc = gl.getUniformLocation(prog, name);
+    map.set(name, loc);
+  }
+  return loc;
+}
+
+function getSharedGlResources(gl) {
+  let shared = SHARED_GL_CACHE.get(gl);
+  if (shared) return shared;
+  const dbgInfo = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = dbgInfo ? String(gl.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL) || '') : '';
+  const isSoftwareGl = /swiftshader|llvmpipe|software/i.test(renderer + ' ' + String(gl.getParameter(gl.RENDERER) || ''));
+  shared = {
+    isSoftwareGl,
+    programs: null,
+    emptyVao: null,
+    dummyZeroTex: null,
+    terrainVaos: new Map(),
+    grassVao: null,
+    grassIndexCount: 0,
+    rockVao: null,
+    rockInstVbo: null,
+    rockSdfTex: null,
+  };
+  SHARED_GL_CACHE.set(gl, shared);
+  return shared;
+}
+
+function getSharedTerrainVao(gl, shared, gridN) {
+  const n = Math.max(16, Math.min(512, gridN | 0));
+  const hit = shared.terrainVaos.get(n);
+  if (hit) return hit;
+
+  // (N + 2) x (N + 2) grid with outer 1-vertex skirt ring dropped to y = 0 (exact 5079 plinth!)
+  const M = n + 2;
+  const uvs = new Float32Array(M * M * 2);
+  let ptr = 0;
+  for (let z = 0; z < M; z++) {
+    const v = z === 0 ? -0.002 : z === M - 1 ? 1.002 : (z - 1) / (n - 1);
+    for (let x = 0; x < M; x++) {
+      const u = x === 0 ? -0.002 : x === M - 1 ? 1.002 : (x - 1) / (n - 1);
+      uvs[ptr++] = u;
+      uvs[ptr++] = v;
+    }
+  }
+  const quadCount = (M - 1) * (M - 1);
+  const indices = new Uint32Array(quadCount * 6);
+  let ip = 0;
+  for (let z = 0; z < M - 1; z++) {
+    for (let x = 0; x < M - 1; x++) {
+      const i00 = z * M + x;
+      const i10 = i00 + 1;
+      const i01 = i00 + M;
+      const i11 = i01 + 1;
+      indices[ip++] = i00; indices[ip++] = i01; indices[ip++] = i10;
+      indices[ip++] = i10; indices[ip++] = i01; indices[ip++] = i11;
+    }
+  }
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const vbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const ibo = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+
+  const entry = { vao, indexCount: indices.length, triangles: quadCount * 2, n };
+  shared.terrainVaos.set(n, entry);
+  return entry;
+}
+
+function getSharedGrassVao(gl, shared) {
+  if (shared.grassVao) return shared;
+  const tuft = buildGrassTuftMesh();
+  shared.grassIndexCount = tuft.indexCount;
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const posBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, tuft.positions, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  const nrmBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, nrmBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, tuft.normals, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+  const metaBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, metaBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, tuft.bladeMeta, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0);
+  const idxBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tuft.indices, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  shared.grassVao = vao;
+  return shared;
+}
+
+function getSharedRockResources(gl, shared, atlas) {
+  if (shared.rockVao && shared.rockSdfTex) return shared;
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const posBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, atlas.positions, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  const nrmBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, nrmBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, atlas.normals, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+  const mskBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, mskBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, atlas.masks, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+  const instVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, instVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, 512 * 16 * 4, gl.DYNAMIC_DRAW);
+  const stride = 16 * 4;
+  for (let k = 0; k < 4; k++) {
+    gl.enableVertexAttribArray(3 + k);
+    gl.vertexAttribPointer(3 + k, 4, gl.FLOAT, false, stride, k * 16);
+    gl.vertexAttribDivisor(3 + k, 1);
+  }
+  const idxBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, atlas.indices, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  shared.rockVao = vao;
+  shared.rockInstVbo = instVbo;
+  shared.rockSdfTex = createDataTexture(
+    gl,
+    atlas.sdfTexWidth,
+    atlas.sdfTexHeight,
+    gl.RGBA32F,
+    gl.RGBA,
+    gl.FLOAT,
+    atlas.sdfTexData
+  );
+  return shared;
+}
 
 export const TERRAIN_RESOLUTION_OPTIONS = Object.freeze([256, 512, 768, 1024, 2048, 4096]);
 
@@ -179,17 +353,32 @@ export class GpuErosionEngine5079 {
     this.hasFloatLinear = Boolean(gl.getExtension('OES_texture_float_linear'));
 
     const maxTexSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
-    const requestedGridSize = Math.min(maxTexSize, normalizeTerrainResolution(options.gridSize ?? 512));
+    const requestedRaw = options.gridSize ?? options.gridRes ?? options.terrainResolution ?? DEFAULT_EROSION_PARAMS.gridSize;
+    const requestedGridSize = Math.min(maxTexSize, normalizeTerrainResolution(requestedRaw, 512));
     this.gridRes = requestedGridSize;
 
-    this.params = { ...DEFAULT_EROSION_PARAMS, gridSize: requestedGridSize };
+    this._shared = getSharedGlResources(gl);
+    this._isSoftwareGl = options.isSoftwareGl !== undefined ? !!options.isSoftwareGl : this._shared.isSoftwareGl;
+    this.partTexW = PART_TEX_W;
+    this.partTexH = this._isSoftwareGl ? 128 : PART_TEX_H;
+    if (Number.isFinite(options.maxParticles) && options.maxParticles > 0) {
+      this.partTexH = Math.max(64, Math.min(PART_TEX_H, Math.ceil(options.maxParticles / this.partTexW)));
+    }
+    this.maxParticles = this.partTexW * this.partTexH;
+
+    this.params = { ...DEFAULT_EROSION_PARAMS, gridSize: requestedGridSize, autoScaleParticleDensity: true };
     if (options.worldSpan > 0) this.params.worldSpan = options.worldSpan;
+    this.regionSpanX = this.params.worldSpan;
+    this.regionSpanZ = this.params.worldSpan;
+    this.hasRegionMask = false;
     this.params.snowEffects = createSnowEffectPreset(DEFAULT_EROSION_PARAMS.snowEffectPreset).effects;
     this.params.strataBeds = createStrataColumnPreset(DEFAULT_EROSION_PARAMS.strataColumnPreset);
     Object.assign(this.params, getVegetationDefaultsForLandscape(this.params.landscape));
 
     this._strataColumnCacheKey = '';
     this._strataColumnCache = null;
+    this._strataFastSig = null;
+    this._hadLayerOverride = Object.create(null);
 
     this.playing = false;
     this.seasonMode = 'seasons'; // 'seasons' | 'simultaneous'
@@ -203,6 +392,18 @@ export class GpuErosionEngine5079 {
     this._seasonalClimateSuppressed = false;
     this.hasGpuSourceFromRegion = false;
     this.sourceBaseFloorY = 0;
+    this.simBuffersReady = false;
+    this._particlesSeeded = false;
+    this._lastStepMs = 0;
+
+    this._tmpMat4 = new Float32Array(16);
+    this._tmpEye = [0, 0, 0];
+    this._pbo = null;
+    this._pboSync = null;
+    this._pboPending = false;
+    this._pboPhase = 0; // 0=terrain, 1=snow, 2=frost
+    this._pboBytes = TELEMETRY_RES * TELEMETRY_RES * 4 * 4;
+    this._lastTelemetryStep = -999;
 
     this.stormTarget = [0, 0];
     this.pointerWorldXZ = [0, 0];
@@ -214,6 +415,7 @@ export class GpuErosionEngine5079 {
       steps: 0,
       gridRes: this.gridRes,
       particles: this.params.particleCount,
+      effectiveParticles: this.params.particleCount,
       erodedVolumeM3: 0,
       coarseSedM3: 0,
       fineSedM3: 0,
@@ -221,46 +423,80 @@ export class GpuErosionEngine5079 {
       boulders: 0,
       climateYear: 1,
       climateSeason: 'Seasonal climate off',
+      seasonName: 'Seasonal climate off',
       climateDate: '',
       climateElapsedYears: 0,
       climateTargetYears: 0,
       climateRunProgress: 0,
       climateRegime: '',
       climateTemperatureC: 0,
+      climateEnabled: (this.params.seasonalClimateMode ?? 1) > 0,
+      densityPerKm2: 0,
     };
 
     this._initPrograms();
     this._initBuffersAndTextures();
     this._initRockSdfTexture();
+    if (!options.deferSimBuffers) {
+      this._ensureSimBuffers();
+    }
+  }
+
+  _u(prog, name) {
+    return getCachedUniformLoc(this.gl, prog, name);
+  }
+
+  getEffectiveParticleCount() {
+    const p = this.params;
+    const base = Math.max(1024, Math.floor(p.particleCount || DEFAULT_EROSION_PARAMS.particleCount));
+    if (p.autoScaleParticleDensity === false) {
+      return Math.min(this.maxParticles, base);
+    }
+    const area = Math.max(10000, (this.regionSpanX || p.worldSpan) * (this.regionSpanZ || p.worldSpan));
+    const scale = Math.max(0.25, area / REF_DOMAIN_AREA_M2);
+    return Math.min(this.maxParticles, Math.max(1024, Math.round(base * scale)));
   }
 
   _initPrograms() {
     const gl = this.gl;
-    this._programs = [];
-    const mk = (vs, fs, label) => {
-      const p = createProgram(gl, vs, fs, label);
-      this._programs.push(p);
-      return p;
-    };
-    this.progInitTerrain = mk(FULLSCREEN_VERT, INIT_TERRAIN_FRAG, 'InitTerrain');
-    this.progProceduralMod = mk(FULLSCREEN_VERT, PROCEDURAL_MODIFIER_FRAG, 'ProceduralModifier');
-    this.progUploadTerrain = mk(FULLSCREEN_VERT, GPU_UPLOAD_TERRAIN_FRAG, 'UploadTerrain');
-    this.progInitSnow = mk(FULLSCREEN_VERT, INIT_SNOW_FRAG, 'InitSnow');
-    this.progInitParticles = mk(FULLSCREEN_VERT, INIT_PARTICLES_FRAG, 'InitParticles');
-    this.progParticleStep = mk(FULLSCREEN_VERT, PARTICLE_STEP_FRAG, 'ParticleStep');
-    this.progParticleScatter = mk(PARTICLE_SCATTER_VERT, PARTICLE_SCATTER_FRAG, 'ParticleScatter');
-    this.progWaterFlux = mk(FULLSCREEN_VERT, WATER_FLUX_FRAG, 'WaterFlux');
-    this.progTerrainIntegrate = mk(FULLSCREEN_VERT, TERRAIN_INTEGRATE_FRAG, 'TerrainIntegrate');
-    this.progSnowCryo = mk(FULLSCREEN_VERT, SNOW_CRYO_FRAG, 'SnowCryo');
-    this.progFrostDamage = mk(FULLSCREEN_VERT, FROST_DAMAGE_FRAG, 'FrostDamage');
-    this.progRockImprint = mk(FULLSCREEN_VERT, ROCK_IMPRINT_FRAG, 'RockImprint');
-    this.progRockObstacle = mk(FULLSCREEN_VERT, ROCK_OBSTACLE_FRAG, 'RockObstacle');
-    this.progRockCouple = mk(FULLSCREEN_VERT, ROCK_TERRAIN_COUPLE_FRAG, 'RockTerrainCouple');
-    this.progChemWeather = mk(FULLSCREEN_VERT, CHEM_WEATHER_FRAG, 'ChemWeather');
-    this.progMineralAccum = mk(FULLSCREEN_VERT, MINERAL_ACCUM_FRAG, 'MineralAccum');
-    this.progThermalTalus = mk(FULLSCREEN_VERT, THERMAL_TALUS_FRAG, 'ThermalTalus');
-    this.progParticleRender = mk(PARTICLE_RENDER_VERT, PARTICLE_RENDER_FRAG, 'ParticleRender');
-    this.progTelemetry = mk(FULLSCREEN_VERT, SIM_TELEMETRY_FRAG, 'Telemetry');
+    const shared = this._shared;
+    if (!shared.programs) {
+      const mk = (vs, fs, label) => createProgram(gl, vs, fs, label);
+      shared.programs = {
+        progInitTerrain: mk(FULLSCREEN_VERT, INIT_TERRAIN_FRAG, 'InitTerrain'),
+        progProceduralMod: mk(FULLSCREEN_VERT, PROCEDURAL_MODIFIER_FRAG, 'ProceduralModifier'),
+        progUploadTerrain: mk(FULLSCREEN_VERT, GPU_UPLOAD_TERRAIN_FRAG, 'UploadTerrain'),
+        progInitSnow: mk(FULLSCREEN_VERT, INIT_SNOW_FRAG, 'InitSnow'),
+        progInitParticles: mk(FULLSCREEN_VERT, INIT_PARTICLES_FRAG, 'InitParticles'),
+        progParticleStep: mk(FULLSCREEN_VERT, PARTICLE_STEP_FRAG, 'ParticleStep'),
+        progParticleScatter: mk(PARTICLE_SCATTER_VERT, PARTICLE_SCATTER_FRAG, 'ParticleScatter'),
+        progWaterFlux: mk(FULLSCREEN_VERT, WATER_FLUX_FRAG, 'WaterFlux'),
+        progTerrainIntegrate: mk(FULLSCREEN_VERT, TERRAIN_INTEGRATE_FRAG, 'TerrainIntegrate'),
+        progSnowCryo: mk(FULLSCREEN_VERT, SNOW_CRYO_FRAG, 'SnowCryo'),
+        progFrostDamage: mk(FULLSCREEN_VERT, FROST_DAMAGE_FRAG, 'FrostDamage'),
+        progRockImprint: mk(FULLSCREEN_VERT, ROCK_IMPRINT_FRAG, 'RockImprint'),
+        progRockObstacle: mk(FULLSCREEN_VERT, ROCK_OBSTACLE_FRAG, 'RockObstacle'),
+        progRockCouple: mk(FULLSCREEN_VERT, ROCK_TERRAIN_COUPLE_FRAG, 'RockTerrainCouple'),
+        progChemWeather: mk(FULLSCREEN_VERT, CHEM_WEATHER_FRAG, 'ChemWeather'),
+        progMineralAccum: mk(FULLSCREEN_VERT, MINERAL_ACCUM_FRAG, 'MineralAccum'),
+        progThermalTalus: mk(FULLSCREEN_VERT, THERMAL_TALUS_FRAG, 'ThermalTalus'),
+        progParticleRender: mk(PARTICLE_RENDER_VERT, PARTICLE_RENDER_FRAG, 'ParticleRender'),
+        progTelemetry: mk(FULLSCREEN_VERT, SIM_TELEMETRY_FRAG, 'Telemetry'),
+        progSkyBg: mk(FULLSCREEN_VERT, SKY_BG_FRAG, 'SkyBg'),
+        progTerrainRender: mk(TERRAIN_RENDER_VERT, TERRAIN_RENDER_FRAG, 'TerrainRender'),
+        progTerrainRenderMasked: mk(TERRAIN_RENDER_VERT, TERRAIN_RENDER_MASKED_FRAG, 'TerrainRenderMasked'),
+        progRockInstance: mk(ROCK_INSTANCE_VERT, ROCK_INSTANCE_FRAG, 'RockInstance'),
+        progGrassInstance: mk(GRASS_INSTANCE_SCALED_VERT, GRASS_INSTANCE_FRAG, 'GrassInstance'),
+      };
+    }
+    if (!shared.emptyVao) shared.emptyVao = gl.createVertexArray();
+    if (!shared.dummyZeroTex) {
+      shared.dummyZeroTex = createDataTexture(gl, 1, 1, gl.RGBA32F, gl.RGBA, gl.FLOAT, new Float32Array(4), false);
+    }
+    Object.assign(this, shared.programs);
+    this.emptyVao = shared.emptyVao;
+    this.dummyZeroTex = shared.dummyZeroTex;
+    this._programs = []; // Programs are shared per WebGL2 context; never deleted by per-region dispose()!
   }
 
   _initBuffersAndTextures() {
@@ -268,6 +504,8 @@ export class GpuErosionEngine5079 {
     const R = this.gridRes;
     this._textures = [];
     this._fbos = [];
+    this._scratchTextures = [];
+    this._scratchFbos = [];
 
     const mkTex = (w, h, intFmt, fmt, type, data = null, linear = false) => {
       const t = createDataTexture(gl, w, h, intFmt, fmt, type, data, linear);
@@ -280,13 +518,14 @@ export class GpuErosionEngine5079 {
       return f;
     };
 
-    this.emptyVao = gl.createVertexArray();
-
-    // High-resolution (>1024) uses RGBA16F for aux maps to keep 2K/4K within browser VRAM budgets,
-    // while keeping primary terrainTex at full RGBA32F precision!
+    // High-resolution (>1024) uses RGBA16F for snow/flux/vel to stay within browser VRAM budgets;
+    // normalized [0..1] surface-attribute maps (chem/frost/mineral) always use RGBA16F (50% VRAM saved!),
+    // while primary terrainTex & initialTerrainTex stay at full RGBA32F for exact physical conservation.
     const useHalfAux = R > 1024;
     const auxInt = useHalfAux ? gl.RGBA16F : gl.RGBA32F;
     const auxType = useHalfAux ? gl.HALF_FLOAT : gl.FLOAT;
+    const normInt = gl.RGBA16F;
+    const normType = gl.HALF_FLOAT;
 
     this.terrainTex = [
       mkTex(R, R, gl.RGBA32F, gl.RGBA, gl.FLOAT),
@@ -296,13 +535,6 @@ export class GpuErosionEngine5079 {
 
     this.initialTerrainTex = mkTex(R, R, gl.RGBA32F, gl.RGBA, gl.FLOAT);
     this.fboInitialTerrain = mkFbo([this.initialTerrainTex]);
-
-    this.fluxTex = [
-      mkTex(R, R, auxInt, gl.RGBA, auxType),
-      mkTex(R, R, auxInt, gl.RGBA, auxType),
-    ];
-    this.fluxIdx = 0;
-    this.fboFlux = [mkFbo([this.fluxTex[0]]), mkFbo([this.fluxTex[1]])];
 
     this.velocityFieldTex = mkTex(R, R, auxInt, gl.RGBA, auxType);
 
@@ -314,34 +546,30 @@ export class GpuErosionEngine5079 {
     this.fboSnowClear = [mkFbo([this.snowTex[0]]), mkFbo([this.snowTex[1]])];
 
     this.chemTex = [
-      mkTex(R, R, auxInt, gl.RGBA, auxType),
-      mkTex(R, R, auxInt, gl.RGBA, auxType),
+      mkTex(R, R, normInt, gl.RGBA, normType),
+      mkTex(R, R, normInt, gl.RGBA, normType),
     ];
     this.chemIdx = 0;
     this.fboChem = [mkFbo([this.chemTex[0]]), mkFbo([this.chemTex[1]])];
 
     this.frostTex = [
-      mkTex(R, R, auxInt, gl.RGBA, auxType),
-      mkTex(R, R, auxInt, gl.RGBA, auxType),
+      mkTex(R, R, normInt, gl.RGBA, normType),
+      mkTex(R, R, normInt, gl.RGBA, normType),
     ];
     this.frostIdx = 0;
     this.fboFrost = [mkFbo([this.frostTex[0]]), mkFbo([this.frostTex[1]])];
 
     this.mineralTex = [
-      mkTex(R, R, auxInt, gl.RGBA, auxType),
-      mkTex(R, R, auxInt, gl.RGBA, auxType),
+      mkTex(R, R, normInt, gl.RGBA, normType),
+      mkTex(R, R, normInt, gl.RGBA, normType),
     ];
     this.mineralIdx = 0;
     this.fboMineral = [mkFbo([this.mineralTex[0]]), mkFbo([this.mineralTex[1]])];
 
-    this.obstacleTex = [
-      mkTex(R, R, auxInt, gl.RGBA, auxType),
-      mkTex(R, R, auxInt, gl.RGBA, auxType),
-    ];
-    this.obstacleIdx = 0;
-    this.fboRockObstacle = [mkFbo([this.obstacleTex[0]]), mkFbo([this.obstacleTex[1]])];
-
     for (let i = 0; i < 2; i++) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboSnowClear[i]);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboChem[i]);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -350,9 +578,6 @@ export class GpuErosionEngine5079 {
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboMineral[i]);
       gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboRockObstacle[i]);
-      gl.clearColor(-1000, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -363,39 +588,28 @@ export class GpuErosionEngine5079 {
       mkFbo([this.terrainTex[1], this.velocityFieldTex]),
     ];
 
-    const scatterInternal = (this.hasFloatBlend && !useHalfAux) ? gl.RGBA32F : gl.RGBA16F;
-    const scatterType = (this.hasFloatBlend && !useHalfAux) ? gl.FLOAT : gl.HALF_FLOAT;
-    this.deltaTex = mkTex(R, R, scatterInternal, gl.RGBA, scatterType);
-    this.snowDeltaTex = mkTex(R, R, scatterInternal, gl.RGBA, scatterType);
-    this.fboDelta = mkFbo([this.deltaTex, this.snowDeltaTex]);
-
-    this.partPosAge = [
-      mkTex(PART_TEX_W, PART_TEX_H, gl.RGBA32F, gl.RGBA, gl.FLOAT),
-      mkTex(PART_TEX_W, PART_TEX_H, gl.RGBA32F, gl.RGBA, gl.FLOAT),
-    ];
-    this.partVelWater = [
-      mkTex(PART_TEX_W, PART_TEX_H, gl.RGBA32F, gl.RGBA, gl.FLOAT),
-      mkTex(PART_TEX_W, PART_TEX_H, gl.RGBA32F, gl.RGBA, gl.FLOAT),
-    ];
-    this.partSediment = [
-      mkTex(PART_TEX_W, PART_TEX_H, gl.RGBA32F, gl.RGBA, gl.FLOAT),
-      mkTex(PART_TEX_W, PART_TEX_H, gl.RGBA32F, gl.RGBA, gl.FLOAT),
-    ];
-    this.partExchange = mkTex(PART_TEX_W, PART_TEX_H, gl.RGBA32F, gl.RGBA, gl.FLOAT);
-    this.partExchange2 = mkTex(PART_TEX_W, PART_TEX_H, gl.RGBA32F, gl.RGBA, gl.FLOAT);
+    this.fluxTex = null;
+    this.fluxIdx = 0;
+    this.fboFlux = null;
+    this.obstacleTex = null;
+    this.obstacleIdx = 0;
+    this.fboRockObstacle = null;
+    this.deltaTex = null;
+    this.snowDeltaTex = null;
+    this.fboDelta = null;
+    this.partPosAge = null;
+    this.partVelWater = null;
+    this.partSediment = null;
+    this.partExchange = null;
+    this.partExchange2 = null;
     this.partIdx = 0;
+    this.fboInitParticles = null;
+    this.fboStepParticles = null;
+    this.telemetryTex = null;
+    this.fboTelemetry = null;
+    this.simBuffersReady = false;
+    this._particlesSeeded = false;
 
-    this.fboInitParticles = [
-      mkFbo([this.partPosAge[0], this.partVelWater[0], this.partSediment[0]]),
-      mkFbo([this.partPosAge[1], this.partVelWater[1], this.partSediment[1]]),
-    ];
-    this.fboStepParticles = [
-      mkFbo([this.partPosAge[0], this.partVelWater[0], this.partSediment[0], this.partExchange, this.partExchange2]),
-      mkFbo([this.partPosAge[1], this.partVelWater[1], this.partSediment[1], this.partExchange, this.partExchange2]),
-    ];
-
-    this.telemetryTex = mkTex(TELEMETRY_RES, TELEMETRY_RES, gl.RGBA32F, gl.RGBA, gl.FLOAT);
-    this.fboTelemetry = mkFbo([this.telemetryTex]);
     this.telemetryBuf = new Float32Array(TELEMETRY_RES * TELEMETRY_RES * 4);
     this.initialSnap64 = new Float32Array(TELEMETRY_RES * TELEMETRY_RES * 4);
     this.snowSnap64 = new Float32Array(TELEMETRY_RES * TELEMETRY_RES * 4);
@@ -409,45 +623,184 @@ export class GpuErosionEngine5079 {
     this._obstBuiltStep = -999;
   }
 
-  _initRockSdfTexture() {
+  _ensureSimBuffers() {
+    if (this.simBuffersReady) return;
     const gl = this.gl;
-    const atlas = this.rockCalving.atlas;
-    this.rockSdfTex = createDataTexture(
-      gl,
-      atlas.sdfTexWidth,
-      atlas.sdfTexHeight,
-      gl.RGBA32F,
-      gl.RGBA,
-      gl.FLOAT,
-      atlas.sdfTexData
-    );
-    this._textures.push(this.rockSdfTex);
+    const R = this.gridRes;
+    const useHalfAux = R > 1024;
+    const auxInt = useHalfAux ? gl.RGBA16F : gl.RGBA32F;
+    const auxType = useHalfAux ? gl.HALF_FLOAT : gl.FLOAT;
+    const mkSTex = (w, h, intFmt, fmt, type) => {
+      const t = createDataTexture(gl, w, h, intFmt, fmt, type, null, false);
+      this._scratchTextures.push(t);
+      return t;
+    };
+    const mkSFbo = (texList) => {
+      const f = createFbo(gl, texList);
+      this._scratchFbos.push(f);
+      return f;
+    };
+
+    this.fluxTex = [
+      mkSTex(R, R, auxInt, gl.RGBA, auxType),
+      mkSTex(R, R, auxInt, gl.RGBA, auxType),
+    ];
+    this.fluxIdx = 0;
+    this.fboFlux = [mkSFbo([this.fluxTex[0]]), mkSFbo([this.fluxTex[1]])];
+
+    this.obstacleTex = [
+      mkSTex(R, R, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT),
+      mkSTex(R, R, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT),
+    ];
+    this.obstacleIdx = 0;
+    this.fboRockObstacle = [mkSFbo([this.obstacleTex[0]]), mkSFbo([this.obstacleTex[1]])];
+
+    for (let i = 0; i < 2; i++) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboFlux[i]);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboRockObstacle[i]);
+      gl.clearColor(-1000, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    const scatterInternal = (this.hasFloatBlend && !useHalfAux) ? gl.RGBA32F : gl.RGBA16F;
+    const scatterType = (this.hasFloatBlend && !useHalfAux) ? gl.FLOAT : gl.HALF_FLOAT;
+    this.deltaTex = mkSTex(R, R, scatterInternal, gl.RGBA, scatterType);
+    this.snowDeltaTex = mkSTex(R, R, scatterInternal, gl.RGBA, scatterType);
+    this.fboDelta = mkSFbo([this.deltaTex, this.snowDeltaTex]);
+
+    const pw = this.partTexW;
+    const ph = this.partTexH;
+    this.partPosAge = [
+      mkSTex(pw, ph, gl.RGBA32F, gl.RGBA, gl.FLOAT),
+      mkSTex(pw, ph, gl.RGBA32F, gl.RGBA, gl.FLOAT),
+    ];
+    this.partVelWater = [
+      mkSTex(pw, ph, gl.RGBA32F, gl.RGBA, gl.FLOAT),
+      mkSTex(pw, ph, gl.RGBA32F, gl.RGBA, gl.FLOAT),
+    ];
+    this.partSediment = [
+      mkSTex(pw, ph, gl.RGBA32F, gl.RGBA, gl.FLOAT),
+      mkSTex(pw, ph, gl.RGBA32F, gl.RGBA, gl.FLOAT),
+    ];
+    this.partExchange = mkSTex(pw, ph, gl.RGBA32F, gl.RGBA, gl.FLOAT);
+    this.partExchange2 = mkSTex(pw, ph, gl.RGBA32F, gl.RGBA, gl.FLOAT);
+    this.partIdx = 0;
+
+    this.fboInitParticles = [
+      mkSFbo([this.partPosAge[0], this.partVelWater[0], this.partSediment[0]]),
+      mkSFbo([this.partPosAge[1], this.partVelWater[1], this.partSediment[1]]),
+    ];
+    this.fboStepParticles = [
+      mkSFbo([this.partPosAge[0], this.partVelWater[0], this.partSediment[0], this.partExchange, this.partExchange2]),
+      mkSFbo([this.partPosAge[1], this.partVelWater[1], this.partSediment[1], this.partExchange, this.partExchange2]),
+    ];
+
+    this.telemetryTex = mkSTex(TELEMETRY_RES, TELEMETRY_RES, gl.RGBA32F, gl.RGBA, gl.FLOAT);
+    this.fboTelemetry = mkSFbo([this.telemetryTex]);
+    this.simBuffersReady = true;
+    this._particlesSeeded = false;
+    this._obstBuiltStep = -999;
+    if (this.rockCalving) this.rockCalving.obstaclesDirty = true;
+  }
+
+  _cancelPendingPbo() {
+    const gl = this.gl;
+    if (!gl) return;
+    if (this._pboSync) {
+      gl.deleteSync(this._pboSync);
+      this._pboSync = null;
+    }
+    this._pboPending = false;
+    this._pboPhase = 0;
+  }
+
+  /**
+   * Releases transient simulation scratch FBOs/textures (particles, flux, delta, obstacles, telemetry)
+   * while keeping persistent rendered terrain/snow/chem/frost/mineral textures intact.
+   * Ideal for paused/dormant regions in large multi-region infinite worlds!
+   */
+  releaseScratchBuffers() {
+    if (!this.simBuffersReady) return;
+    const gl = this.gl;
+    this._cancelPendingPbo();
+    if (this._pbo && gl) {
+      gl.deleteBuffer(this._pbo);
+      this._pbo = null;
+    }
+    if (gl) {
+      for (const f of this._scratchFbos || []) gl.deleteFramebuffer(f);
+      for (const t of this._scratchTextures || []) gl.deleteTexture(t);
+    }
+    this._scratchFbos = [];
+    this._scratchTextures = [];
+    this.fluxTex = null;
+    this.fboFlux = null;
+    this.obstacleTex = null;
+    this.fboRockObstacle = null;
+    this.deltaTex = null;
+    this.snowDeltaTex = null;
+    this.fboDelta = null;
+    this.partPosAge = null;
+    this.partVelWater = null;
+    this.partSediment = null;
+    this.partExchange = null;
+    this.partExchange2 = null;
+    this.fboInitParticles = null;
+    this.fboStepParticles = null;
+    this.telemetryTex = null;
+    this.fboTelemetry = null;
+    this.simBuffersReady = false;
+    this._particlesSeeded = false;
+  }
+
+  _initRockSdfTexture() {
+    const shared = getSharedRockResources(this.gl, this._shared, this.rockCalving.atlas);
+    this.rockVao = shared.rockVao;
+    this.rockInstVbo = shared.rockInstVbo;
+    this.rockSdfTex = shared.rockSdfTex;
   }
 
   dispose() {
     const gl = this.gl;
     if (!gl) return;
-    for (const p of this._programs || []) gl.deleteProgram(p);
+    this.releaseScratchBuffers();
+    // Shared programs, emptyVao, dummyZeroTex, terrainVaos, grassVao, and rock atlas belong to _shared!
     for (const t of this._textures || []) gl.deleteTexture(t);
     for (const f of this._fbos || []) gl.deleteFramebuffer(f);
-    if (this.emptyVao) gl.deleteVertexArray(this.emptyVao);
-    this._programs = [];
     this._textures = [];
     this._fbos = [];
-    this.emptyVao = null;
+    this._programs = [];
   }
 
   _bindTex(prog, name, tex, unit) {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    const loc = gl.getUniformLocation(prog, name);
+    gl.bindTexture(gl.TEXTURE_2D, tex || this.dummyZeroTex);
+    const loc = getCachedUniformLoc(gl, prog, name);
     if (loc) gl.uniform1i(loc, unit);
   }
 
   _themeCode() {
     const t = Number(this.params.materialTheme);
     return Number.isFinite(t) ? Math.max(0, Math.min(9, Math.round(t))) : 0;
+  }
+
+  _fabricCode() {
+    const fab = Number(this.params.fabricMode);
+    return Number.isFinite(fab) ? Math.max(0, Math.min(4, Math.round(fab))) : 0;
+  }
+
+  _getLayerVisUniforms() {
+    const p = this.params;
+    return [
+      p.lithologyLayerEnabled === false ? 0.0 : (p.lithologyOpacity ?? 1.0),
+      p.fabricLayerEnabled === false ? 0.0 : (p.fabricStrength ?? 1.0),
+      (p.snowLayerEnabled === false || p.showSnow === false) ? 0.0 : (p.snowVisOpacity ?? 1.0),
+      (p.waterLayerEnabled === false || !p.showWater) ? 0.0 : (p.waterVisOpacity ?? 1.0),
+    ];
   }
 
   _getHardnessUniforms() {
@@ -463,8 +816,21 @@ export class GpuErosionEngine5079 {
 
   _getStrataColumnUniforms() {
     const p = this.params;
-    const beds = normalizeStrataColumn(p.strataBeds, p.strataColumnPreset || DEFAULT_EROSION_PARAMS.strataColumnPreset);
     const enabled = p.strataLayerEnabled !== false && p.strataColumnEnabled === true;
+    const fast = this._strataFastSig;
+    if (
+      fast &&
+      this._strataColumnCache &&
+      fast.enabled === enabled &&
+      fast.preset === p.strataColumnPreset &&
+      fast.base === p.strataColumnBaseM &&
+      fast.color === p.strataColumnColorStrength &&
+      fast.bedsRef === p.strataBeds &&
+      fast.bedsLen === (Array.isArray(p.strataBeds) ? p.strataBeds.length : -1)
+    ) {
+      return this._strataColumnCache;
+    }
+    const beds = normalizeStrataColumn(p.strataBeds, p.strataColumnPreset || DEFAULT_EROSION_PARAMS.strataColumnPreset);
     const key = JSON.stringify({
       enabled,
       preset: p.strataColumnPreset,
@@ -481,6 +847,14 @@ export class GpuErosionEngine5079 {
         colorStrength: p.strataColumnColorStrength ?? DEFAULT_EROSION_PARAMS.strataColumnColorStrength,
       });
     }
+    this._strataFastSig = {
+      enabled,
+      preset: p.strataColumnPreset,
+      base: p.strataColumnBaseM,
+      color: p.strataColumnColorStrength,
+      bedsRef: p.strataBeds,
+      bedsLen: Array.isArray(p.strataBeds) ? p.strataBeds.length : -1,
+    };
     return this._strataColumnCache;
   }
 
@@ -488,10 +862,10 @@ export class GpuErosionEngine5079 {
     if (!program) return;
     const gl = this.gl;
     const packed = this._getStrataColumnUniforms();
-    gl.uniform4fv(gl.getUniformLocation(program, 'uStrataColumnMeta'), packed.meta);
-    gl.uniform4fv(gl.getUniformLocation(program, 'uStrataBedsA[0]'), packed.bedsA);
-    gl.uniform4fv(gl.getUniformLocation(program, 'uStrataBedsB[0]'), packed.bedsB);
-    gl.uniform4fv(gl.getUniformLocation(program, 'uStrataBedsC[0]'), packed.bedsC);
+    gl.uniform4fv(this._u(program, 'uStrataColumnMeta'), packed.meta);
+    gl.uniform4fv(this._u(program, 'uStrataBedsA[0]'), packed.bedsA);
+    gl.uniform4fv(this._u(program, 'uStrataBedsB[0]'), packed.bedsB);
+    gl.uniform4fv(this._u(program, 'uStrataBedsC[0]'), packed.bedsC);
   }
 
   _getSeasonalClimate(elapsedYears = this.climateElapsedYears || 0) {
@@ -593,6 +967,9 @@ export class GpuErosionEngine5079 {
     const run = this.getSeasonalClimateRunState(state);
     this.telemetry.climateYear = state.year;
     this.telemetry.climateSeason = state.seasonName;
+    this.telemetry.seasonName = state.seasonName;
+    this.telemetry.climateEnabled = Boolean(state.enabled);
+    this.telemetry.climateDayOfYear = state.dayOfYear;
     this.telemetry.climateDate = `${state.monthName} ${state.dayOfMonth}`;
     this.telemetry.climateElapsedYears = state.elapsedYears;
     this.telemetry.climateRunElapsedYears = run.runElapsedYears;
@@ -602,7 +979,22 @@ export class GpuErosionEngine5079 {
     this.telemetry.climateRegime = state.regime.label;
     this.telemetry.climateLatitudeDeg = state.params.climateLatitudeDeg;
     this.telemetry.climateTemperatureC = state.temperatureC;
+    this.telemetry.climateRainFactor = state.rainFactor ?? 1.0;
+    this.telemetry.climateSnowFactor = state.snowFactor ?? 1.0;
+    const areaKm2 = Math.max(0.01, ((this.regionSpanX || this.params.worldSpan) * (this.regionSpanZ || this.params.worldSpan)) / 1e6);
+    const effP = this.getEffectiveParticleCount();
+    this.telemetry.effectiveParticles = effP;
+    this.telemetry.densityPerKm2 = Math.round(effP / areaKm2);
     return state;
+  }
+
+  syncClockFrom(otherEngine) {
+    if (!otherEngine || otherEngine === this) return;
+    this.climateElapsedYears = otherEngine.climateElapsedYears || 0;
+    this.climateRunStartYears = otherEngine.climateRunStartYears || 0;
+    this.climateRunActive = Boolean(otherEngine.climateRunActive);
+    this.climateRunCompleted = Boolean(otherEngine.climateRunCompleted);
+    this._syncSeasonalClimateTelemetry();
   }
 
   setSimulationSeason(seasonId = 'all', mode = this.seasonMode) {
@@ -886,9 +1278,59 @@ export class GpuErosionEngine5079 {
     this.resetSimulation();
   }
 
+  _applyProceduralModifiers() {
+    const gl = this.gl;
+    const R = this.gridRes;
+    const p = this.params;
+    const mods = Array.isArray(p.proceduralModifiers) ? p.proceduralModifiers : [];
+    if (mods.length === 0) return;
+    gl.viewport(0, 0, R, R);
+    gl.useProgram(this.progProceduralMod);
+    gl.bindVertexArray(this.emptyVao);
+    for (let m = 0; m < mods.length; m++) {
+      const mod = mods[m];
+      if (!mod || mod.enabled === false || (mod.strength ?? 1.0) <= 0.001) continue;
+      const nextT = 1 - this.terrainIdx;
+      this._bindTex(this.progProceduralMod, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
+      gl.uniform4f(this._u(this.progProceduralMod, 'uModShape'), mod.amplitude ?? 48.0, mod.scale ?? 2.2, mod.detail ?? 0.55, mod.angle ?? 25.0);
+      gl.uniform4f(this._u(this.progProceduralMod, 'uModBlend'), mod.strength ?? 0.85, mod.blendMode ?? 0, mod.maskType ?? 0, mod.seed ?? 4029);
+      gl.uniform4f(this._u(this.progProceduralMod, 'uModMask'), mod.maskLow ?? 0.0, mod.maskHigh ?? 1.0, mod.maskInvert ? 1.0 : 0.0, mod.kind ?? 0);
+      gl.uniform1f(this._u(this.progProceduralMod, 'uWorldSpan'), p.worldSpan);
+      gl.uniform1f(this._u(this.progProceduralMod, 'uGridRes'), R);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboTerrainSingle[nextT]);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      this.terrainIdx = nextT;
+    }
+  }
+
+  _seedParticlesGpu() {
+    const gl = this.gl;
+    const p = this.params;
+    if (!this.simBuffersReady) this._ensureSimBuffers();
+    const emitter = EMITTER_MODES[p.emitterMode] || EMITTER_MODES['sky-rain'];
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(this.emptyVao);
+    gl.viewport(0, 0, this.partTexW, this.partTexH);
+    gl.useProgram(this.progInitParticles);
+    gl.uniform4f(
+      this._u(this.progInitParticles, 'uSpawnBox'),
+      p.worldSpan,
+      Math.max(215.0, p.cloudHeight || 215.0),
+      p.seed,
+      emitter.code
+    );
+    gl.uniform4fv(this._u(this.progInitParticles, 'uSpeciesMix'), this._getClimateUniforms().speciesVec);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboInitParticles[0]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    this.partIdx = 0;
+    this._particlesSeeded = true;
+  }
+
   /**
    * Initializes the GPU simulation directly from a `TerrainRegion`'s Thin-Slab SDF heightfield
    * (`Region.runtime`), preserving the user's authored 2D mask, landforms, splines, and sculpt!
+   * Supports arbitrary rectangular box bounds (width != depth) and avoids blocking GPU readPixels.
    */
   uploadFromRegionRuntime(region, options = {}) {
     if (!region?.runtime?.heights) return false;
@@ -897,7 +1339,13 @@ export class GpuErosionEngine5079 {
     const Rt = region.runtime;
     const Nx = Rt.nx, Nz = Rt.nz;
     const p = this.params;
-    p.worldSpan = region.bounds.width || region.bounds.sizeX || p.worldSpan;
+
+    const bw = Math.max(16, Number(region.bounds.width ?? region.bounds.sizeX ?? p.worldSpan) || 500);
+    const bd = Math.max(16, Number(region.bounds.depth ?? region.bounds.sizeZ ?? bw) || bw);
+    this.regionSpanX = bw;
+    this.regionSpanZ = bd;
+    // Geometric mean preserves true horizontal area for rectangular user-drawn bounds
+    p.worldSpan = Math.sqrt(bw * bd);
 
     // Normalize relative to baseFloorY / slabBottom so bedrock >= 0 inside the GPU solver
     const baseY = Number.isFinite(Rt.baseFloorY)
@@ -905,22 +1353,45 @@ export class GpuErosionEngine5079 {
       : (Number.isFinite(Rt.slabBottom) ? Rt.slabBottom : (region.baseFloorY ?? -18));
     this.sourceBaseFloorY = baseY;
     let maxH = 20.0;
+    let anyOutside = false;
     const srcRgba = new Float32Array(Nx * Nz * 4);
+    const covArr = Rt.coverage || Rt.mask || null;
     for (let i = 0; i < Nx * Nz; i++) {
+      const cov = covArr ? covArr[i] : 1.0;
+      if (cov <= 0.001) {
+        anyOutside = true;
+        continue; // Keep strictly outside drawn mask at 0 without double-attenuating feathered coasts
+      }
       const hTotal = Math.max(0, Rt.heights[i] - baseY);
       const sed = Rt.sediment ? Math.max(0, Rt.sediment[i]) : 0;
       const bed = Rt.bedrock ? Math.max(0, Rt.bedrock[i] - baseY) : Math.max(0, hTotal - sed);
       const wat = Rt.water ? Math.max(0, Rt.water[i]) : (Rt.waterChannel ? Math.max(0, Rt.waterChannel[i] - 0.22) * 1.4 : 0);
-      const mask = Rt.mask ? Rt.mask[i] : 1.0;
-      const coarse = sed * 0.55 * mask;
-      const fine = sed * 0.45 * mask;
-      srcRgba[i * 4] = Math.max(0, bed * mask);
+      const coarse = sed * 0.55;
+      const fine = sed * 0.45;
+      srcRgba[i * 4] = bed;
       srcRgba[i * 4 + 1] = coarse;
       srcRgba[i * 4 + 2] = fine;
-      srcRgba[i * 4 + 3] = wat * mask;
-      if (srcRgba[i * 4] + sed > maxH) maxH = srcRgba[i * 4] + sed;
+      srcRgba[i * 4 + 3] = wat;
+      const top = bed + sed;
+      if (top > maxH) maxH = top;
     }
+    this.hasRegionMask = anyOutside;
     p.relief = Math.max(40, maxH);
+    p.cloudHeight = Math.max(215.0, p.relief * 1.28);
+
+    // Downsample srcRgba straight into initialSnap64 (avoids blocking gl.readPixels on region upload!)
+    for (let sz = 0; sz < TELEMETRY_RES; sz++) {
+      const iz = Math.min(Nz - 1, Math.floor((sz / TELEMETRY_RES) * Nz));
+      for (let sx = 0; sx < TELEMETRY_RES; sx++) {
+        const ix = Math.min(Nx - 1, Math.floor((sx / TELEMETRY_RES) * Nx));
+        const si = (iz * Nx + ix) * 4;
+        const di = (sz * TELEMETRY_RES + sx) * 4;
+        this.initialSnap64[di] = srcRgba[si];
+        this.initialSnap64[di + 1] = srcRgba[si + 1];
+        this.initialSnap64[di + 2] = srcRgba[si + 2];
+        this.initialSnap64[di + 3] = srcRgba[si + 3];
+      }
+    }
 
     const srcTex = createDataTexture(gl, Nx, Nz, gl.RGBA32F, gl.RGBA, gl.FLOAT, srcRgba, false);
     gl.disable(gl.DEPTH_TEST);
@@ -930,22 +1401,27 @@ export class GpuErosionEngine5079 {
 
     gl.useProgram(this.progUploadTerrain);
     this._bindTex(this.progUploadTerrain, 'uSourceTex', srcTex, 0);
-    gl.uniform4f(gl.getUniformLocation(this.progUploadTerrain, 'uSourceParams'), Nx, Nz, R, 0.0);
+    gl.uniform4f(this._u(this.progUploadTerrain, 'uSourceParams'), Nx, Nz, R, 0.0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboTerrainSingle[0]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.terrainIdx = 0;
 
     gl.deleteTexture(srcTex);
 
+    this._applyProceduralModifiers();
+
     // Copy into initialTerrainTex for telemetry / cut-fill / reset reference
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fboTerrainSingle[0]);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fboTerrainSingle[this.terrainIdx]);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.fboInitialTerrain);
     gl.blitFramebuffer(0, 0, R, R, 0, 0, R, R, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
 
     this.hasGpuSourceFromRegion = true;
-    this._postResetInit(options.keepPlaying === true);
+    this._postResetInit(options.keepPlaying === true, {
+      previewOnly: options.previewOnly === true,
+      skipInitialReadback: true,
+    });
     return true;
   }
 
@@ -954,7 +1430,11 @@ export class GpuErosionEngine5079 {
     const R = this.gridRes;
     const p = this.params;
     this.resetSeasonalClimateClock();
-    const preset = EROSION_LANDSCAPES[p.landscape] || EROSION_LANDSCAPES['icelandic-highlands'];
+    const preset = EROSION_LANDSCAPES[p.landscape] || EROSION_LANDSCAPES['layered-plateau'] || EROSION_LANDSCAPES['icelandic-highlands'];
+    this.regionSpanX = p.worldSpan;
+    this.regionSpanZ = p.worldSpan;
+    this.hasRegionMask = false;
+    p.cloudHeight = Math.max(215.0, (p.relief || 160) * 1.28);
 
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -962,29 +1442,31 @@ export class GpuErosionEngine5079 {
 
     gl.useProgram(this.progInitTerrain);
     gl.uniform4f(
-      gl.getUniformLocation(this.progInitTerrain, 'uInitParams'),
+      this._u(this.progInitTerrain, 'uInitParams'),
       p.relief,
       p.roughness,
       preset.terrainType,
       p.seed
     );
-    gl.uniform1f(gl.getUniformLocation(this.progInitTerrain, 'uWorldSpan'), p.worldSpan);
+    gl.uniform1f(this._u(this.progInitTerrain, 'uWorldSpan'), p.worldSpan);
     gl.viewport(0, 0, R, R);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboTerrainSingle[0]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.terrainIdx = 0;
     this.sourceBaseFloorY = 0;
 
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fboTerrainSingle[0]);
+    this._applyProceduralModifiers();
+
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fboTerrainSingle[this.terrainIdx]);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.fboInitialTerrain);
     gl.blitFramebuffer(0, 0, R, R, 0, 0, R, R, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
 
-    this._postResetInit(false);
+    this._postResetInit(false, { previewOnly: false, skipInitialReadback: false });
   }
 
-  _postResetInit(keepPlaying = false) {
+  seedInitialSnow() {
     const gl = this.gl;
     const R = this.gridRes;
     const p = this.params;
@@ -993,70 +1475,135 @@ export class GpuErosionEngine5079 {
 
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
-    gl.bindVertexArray(this.emptyVao);
-
-    for (let i = 0; i < 2; i++) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboFlux[i]);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-    }
-    this.fluxIdx = 0;
-
     gl.viewport(0, 0, R, R);
     gl.useProgram(this.progInitSnow);
+    gl.bindVertexArray(this.emptyVao);
     this._bindTex(this.progInitSnow, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
-    gl.uniform4f(gl.getUniformLocation(this.progInitSnow, 'uCryoParams'), R, cellSize, 0.085, p.worldSpan);
-    gl.uniform4fv(gl.getUniformLocation(this.progInitSnow, 'uClimate'), [p.snowline, Math.max(0, Math.min(1, p.snowfallRate || 0)), Math.max(0, Math.min(1, p.glacierStrength || 0)), 0.8]);
-    gl.uniform4fv(gl.getUniformLocation(this.progInitSnow, 'uStrataOrient'), strataVec);
-    gl.uniform1f(gl.getUniformLocation(this.progInitSnow, 'uSeed'), p.seed);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboSnowClear[0]);
+    gl.uniform4f(this._u(this.progInitSnow, 'uCryoParams'), R, cellSize, 0.085, p.worldSpan);
+    gl.uniform4fv(
+      this._u(this.progInitSnow, 'uClimate'),
+      [p.snowline, Math.max(0, Math.min(1, p.snowfallRate || 0)), Math.max(0, Math.min(1, p.glacierStrength || 0)), 0.8]
+    );
+    gl.uniform4fv(this._u(this.progInitSnow, 'uStrataOrient'), strataVec);
+    gl.uniform1f(this._u(this.progInitSnow, 'uSeed'), p.seed);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboSnowClear[this.snowIdx]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  stepThermalTalusOnly(passes = 1) {
+    this._ensureSimBuffers();
+    const gl = this.gl;
+    const R = this.gridRes;
+    const p = this.params;
+    const cellSize = p.worldSpan / R;
+    const { hardnessVec, strataVec } = this._getHardnessUniforms();
+    this._ensureRockObstacles();
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.viewport(0, 0, R, R);
+    gl.useProgram(this.progThermalTalus);
+    gl.bindVertexArray(this.emptyVao);
+    gl.uniform4f(this._u(this.progThermalTalus, 'uTalusParams'), R, cellSize, p.talusAngle, p.worldSpan);
+    gl.uniform4fv(this._u(this.progThermalTalus, 'uHardnessParams'), hardnessVec);
+    gl.uniform4fv(this._u(this.progThermalTalus, 'uStrataOrient'), strataVec);
+    this._bindStrataColumnUniforms(this.progThermalTalus);
+    const frostU = this._getFrostUniforms();
+    const talusA = [...frostU.talusA];
+    talusA[0] = 1;
+    gl.uniform4fv(this._u(this.progThermalTalus, 'uFrostTalusA'), talusA);
+    gl.uniform4fv(this._u(this.progThermalTalus, 'uFrostTalusB'), frostU.talusB);
+    gl.uniform4fv(this._u(this.progThermalTalus, 'uFrostTalusC'), frostU.talusC);
+    gl.uniform4fv(this._u(this.progThermalTalus, 'uFrostTalusD'), frostU.talusD);
+    gl.uniform1f(this._u(this.progThermalTalus, 'uDryAeolian'), p.dryAeolianMode || 0.0);
+    gl.uniform1f(this._u(this.progThermalTalus, 'uSeed'), p.seed);
+
+    for (let i = 0; i < passes; i++) {
+      const nextTalus = 1 - this.terrainIdx;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboTerrainSingle[nextTalus]);
+      this._bindTex(this.progThermalTalus, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
+      this._bindTex(this.progThermalTalus, 'uRockObstacleTex', this.obstacleTex[this.obstacleIdx], 1);
+      this._bindTex(this.progThermalTalus, 'uSnowTex', this.snowTex[this.snowIdx], 2);
+      this._bindTex(this.progThermalTalus, 'uFrostTex', this.frostTex[this.frostIdx], 3);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      this.terrainIdx = nextTalus;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindVertexArray(null);
+  }
+
+  _postResetInit(keepPlaying = false, opts = {}) {
+    const gl = this.gl;
+    const R = this.gridRes;
+    const p = this.params;
+    const previewOnly = opts.previewOnly === true;
+    const skipInitialReadback = opts.skipInitialReadback === true;
+    this._cancelPendingPbo();
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(this.emptyVao);
+
+    if (this.simBuffersReady && this.fboFlux) {
+      for (let i = 0; i < 2; i++) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboFlux[i]);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+      this.fluxIdx = 0;
+    }
+
+    this.snowIdx = 0;
+    this.seedInitialSnow();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboSnowClear[1]);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    this.snowIdx = 0;
 
     this.seedDefaultMineralField();
     this.seedChemicalWeathering();
     this.seedFrostWeathering();
 
-    const emitter = EMITTER_MODES[p.emitterMode] || EMITTER_MODES['sky-rain'];
-    gl.viewport(0, 0, PART_TEX_W, PART_TEX_H);
-    gl.useProgram(this.progInitParticles);
-    gl.uniform4f(
-      gl.getUniformLocation(this.progInitParticles, 'uSpawnBox'),
-      p.worldSpan,
-      p.cloudHeight,
-      p.seed,
-      emitter.code
-    );
-    gl.uniform4fv(gl.getUniformLocation(this.progInitParticles, 'uSpeciesMix'), this._getClimateUniforms().speciesVec);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboInitParticles[0]);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    this.partIdx = 0;
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboTelemetry);
-    gl.viewport(0, 0, TELEMETRY_RES, TELEMETRY_RES);
-    gl.useProgram(this.progTelemetry);
-    this._bindTex(this.progTelemetry, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
-    gl.uniform1f(gl.getUniformLocation(this.progTelemetry, 'uGridRes'), R);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.readPixels(0, 0, TELEMETRY_RES, TELEMETRY_RES, gl.RGBA, gl.FLOAT, this.initialSnap64);
-    this._readSnowSnapshot64();
-    this._readFrostSnapshot64();
+    if (!previewOnly) {
+      this._ensureSimBuffers();
+      this._seedParticlesGpu();
+      if (!skipInitialReadback) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboTelemetry);
+        gl.viewport(0, 0, TELEMETRY_RES, TELEMETRY_RES);
+        gl.useProgram(this.progTelemetry);
+        this._bindTex(this.progTelemetry, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
+        gl.uniform1f(this._u(this.progTelemetry, 'uGridRes'), R);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.readPixels(0, 0, TELEMETRY_RES, TELEMETRY_RES, gl.RGBA, gl.FLOAT, this.initialSnap64);
+        this._readSnowSnapshot64();
+        this._readFrostSnapshot64();
+      } else {
+        this.snowSnap64.fill(0);
+        this.frostSnap64.fill(0);
+      }
+    } else {
+      this._particlesSeeded = false;
+      this.snowSnap64.fill(0);
+      this.frostSnap64.fill(0);
+    }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindVertexArray(null);
 
-    this.rockCalving.updateTerrainSnapshot(this.initialSnap64, TELEMETRY_RES, p.worldSpan, this.snowSnap64, this.frostSnap64);
-    this.rockCalving.seedForLandscape(p);
+    if (p.showOutcrops !== false) {
+      this.rockCalving.updateTerrainSnapshot(this.initialSnap64, TELEMETRY_RES, p.worldSpan, this.snowSnap64, this.frostSnap64);
+      this.rockCalving.seedForLandscape(p);
+    } else if (this.rockCalving.rocks.length > 0) {
+      this.rockCalving.rocks.length = 0;
+    }
 
     let initWaterSum = 0;
     for (let i = 0; i < this.initialSnap64.length; i += 4) initWaterSum += this.initialSnap64[i + 3];
-    const cellAreaSample = (p.worldSpan * p.worldSpan) / (TELEMETRY_RES * TELEMETRY_RES);
+    const cellAreaSample = ((this.regionSpanX || p.worldSpan) * (this.regionSpanZ || p.worldSpan)) / (TELEMETRY_RES * TELEMETRY_RES);
 
     this.stepCount = 0;
     this.cryoStepCount = 0;
+    this._lastTelemetryStep = 0;
     if (!keepPlaying) this.playing = false;
     this._obstBuiltStep = -999;
     this.telemetry.steps = 0;
@@ -1066,7 +1613,7 @@ export class GpuErosionEngine5079 {
     this.telemetry.fineSedM3 = 0;
     this.telemetry.waterVolumeM3 = Math.round(initWaterSum * cellAreaSample);
     this.telemetry.boulders = this.rockCalving.rocks.length;
-    this.telemetry.particles = p.particleCount;
+    this.telemetry.particles = this.getEffectiveParticleCount();
     this._syncSeasonalClimateTelemetry();
     if (this.onTelemetry) this.onTelemetry(this.telemetry);
   }
@@ -1105,24 +1652,24 @@ export class GpuErosionEngine5079 {
     this._bindTex(this.progMineralAccum, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
     this._bindTex(this.progMineralAccum, 'uMineralTex', this.mineralTex[this.mineralIdx], 1);
     gl.uniform4f(
-      gl.getUniformLocation(this.progMineralAccum, 'uMineralComp'),
+      this._u(this.progMineralAccum, 'uMineralComp'),
       clamp01(comp.iron, p.mineralIron ?? DEFAULT_EROSION_PARAMS.mineralIron),
       clamp01(comp.copper, p.mineralCopper ?? DEFAULT_EROSION_PARAMS.mineralCopper),
       clamp01(comp.carbonate, p.mineralCarbonate ?? DEFAULT_EROSION_PARAMS.mineralCarbonate),
       clamp01(comp.salt, p.mineralSalt ?? DEFAULT_EROSION_PARAMS.mineralSalt)
     );
     gl.uniform4f(
-      gl.getUniformLocation(this.progMineralAccum, 'uMineralBand'),
+      this._u(this.progMineralAccum, 'uMineralBand'),
       clamp01(band.horizon, p.mineralHorizon ?? DEFAULT_EROSION_PARAMS.mineralHorizon),
       Math.max(0.03, Number(band.horizonWidth ?? p.mineralHorizonWidth ?? DEFAULT_EROSION_PARAMS.mineralHorizonWidth) || 0.55),
       clamp01(band.bandStrength, p.mineralBandStrength ?? DEFAULT_EROSION_PARAMS.mineralBandStrength),
       clamp01(band.opacity, 1.0)
     );
-    gl.uniform4fv(gl.getUniformLocation(this.progMineralAccum, 'uHardnessParams'), hv);
-    gl.uniform4fv(gl.getUniformLocation(this.progMineralAccum, 'uStrataOrient'), sv);
+    gl.uniform4fv(this._u(this.progMineralAccum, 'uHardnessParams'), hv);
+    gl.uniform4fv(this._u(this.progMineralAccum, 'uStrataOrient'), sv);
     this._bindStrataColumnUniforms(this.progMineralAccum);
-    gl.uniform4f(gl.getUniformLocation(this.progMineralAccum, 'uMineralDomain'), R, p.worldSpan, seed ?? p.seed, 0);
-    gl.uniform1f(gl.getUniformLocation(this.progMineralAccum, 'uSeed'), seed ?? p.seed);
+    gl.uniform4f(this._u(this.progMineralAccum, 'uMineralDomain'), R, p.worldSpan, seed ?? p.seed, 0);
+    gl.uniform1f(this._u(this.progMineralAccum, 'uSeed'), seed ?? p.seed);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.mineralIdx = next;
@@ -1174,16 +1721,16 @@ export class GpuErosionEngine5079 {
     this._bindTex(this.progChemWeather, 'uVelocityFieldTex', this.velocityFieldTex, 3);
     this._bindTex(this.progChemWeather, 'uMineralTex', this.mineralTex[this.mineralIdx], 4);
 
-    gl.uniform4f(gl.getUniformLocation(this.progChemWeather, 'uChemDomain'), R, cellSize, dtChem, p.worldSpan);
-    gl.uniform4f(gl.getUniformLocation(this.progChemWeather, 'uChemRates'), rates.rust, rates.hydrolysis, rates.salt, rates.varnish);
-    gl.uniform4f(gl.getUniformLocation(this.progChemWeather, 'uChemEnv'), rates.copper, rainWet, p.evaporation ?? DEFAULT_EROSION_PARAMS.evaporation, p.dryAeolianMode ?? 0.0);
-    gl.uniform4fv(gl.getUniformLocation(this.progChemWeather, 'uHardnessParams'), hardnessVec);
-    gl.uniform4fv(gl.getUniformLocation(this.progChemWeather, 'uStrataOrient'), strataVec);
+    gl.uniform4f(this._u(this.progChemWeather, 'uChemDomain'), R, cellSize, dtChem, p.worldSpan);
+    gl.uniform4f(this._u(this.progChemWeather, 'uChemRates'), rates.rust, rates.hydrolysis, rates.salt, rates.varnish);
+    gl.uniform4f(this._u(this.progChemWeather, 'uChemEnv'), rates.copper, rainWet, p.evaporation ?? DEFAULT_EROSION_PARAMS.evaporation, p.dryAeolianMode ?? 0.0);
+    gl.uniform4fv(this._u(this.progChemWeather, 'uHardnessParams'), hardnessVec);
+    gl.uniform4fv(this._u(this.progChemWeather, 'uStrataOrient'), strataVec);
     this._bindStrataColumnUniforms(this.progChemWeather);
-    gl.uniform4fv(gl.getUniformLocation(this.progChemWeather, 'uClimate'), climate.snowVec);
-    gl.uniform1f(gl.getUniformLocation(this.progChemWeather, 'uSeed'), p.seed);
-    gl.uniform1f(gl.getUniformLocation(this.progChemWeather, 'uChemFlowScale'), flowScale);
-    gl.uniform1f(gl.getUniformLocation(this.progChemWeather, 'uMineralFieldActive'), p.mineralFieldActive ?? 0.0);
+    gl.uniform4fv(this._u(this.progChemWeather, 'uClimate'), climate.snowVec);
+    gl.uniform1f(this._u(this.progChemWeather, 'uSeed'), p.seed);
+    gl.uniform1f(this._u(this.progChemWeather, 'uChemFlowScale'), flowScale);
+    gl.uniform1f(this._u(this.progChemWeather, 'uMineralFieldActive'), p.mineralFieldActive ?? 0.0);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.chemIdx = nextChem;
@@ -1228,23 +1775,23 @@ export class GpuErosionEngine5079 {
     this._bindTex(this.progFrostDamage, 'uSnowTex', this.snowTex[this.snowIdx], 1);
     this._bindTex(this.progFrostDamage, 'uFrostTex', this.frostTex[prev], 2);
     this._bindTex(this.progFrostDamage, 'uChemTex', this.chemTex[this.chemIdx], 3);
-    gl.uniform4fv(gl.getUniformLocation(this.progFrostDamage, 'uFrostDomain'), frostU.domain);
-    gl.uniform4fv(gl.getUniformLocation(this.progFrostDamage, 'uFrostClimateA'), frostU.climateA);
-    gl.uniform4fv(gl.getUniformLocation(this.progFrostDamage, 'uFrostClimateB'), frostU.climateB);
-    gl.uniform4fv(gl.getUniformLocation(this.progFrostDamage, 'uFrostEffectsA'), frostU.effectsA);
-    gl.uniform4fv(gl.getUniformLocation(this.progFrostDamage, 'uFrostEffectsB'), frostU.effectsB);
-    gl.uniform4fv(gl.getUniformLocation(this.progFrostDamage, 'uFrostRelease'), frostU.release);
-    gl.uniform4fv(gl.getUniformLocation(this.progFrostDamage, 'uFrostEffectParamsA'), frostU.effectParamsA);
-    gl.uniform4fv(gl.getUniformLocation(this.progFrostDamage, 'uFrostEffectParamsB'), frostU.effectParamsB);
+    gl.uniform4fv(this._u(this.progFrostDamage, 'uFrostDomain'), frostU.domain);
+    gl.uniform4fv(this._u(this.progFrostDamage, 'uFrostClimateA'), frostU.climateA);
+    gl.uniform4fv(this._u(this.progFrostDamage, 'uFrostClimateB'), frostU.climateB);
+    gl.uniform4fv(this._u(this.progFrostDamage, 'uFrostEffectsA'), frostU.effectsA);
+    gl.uniform4fv(this._u(this.progFrostDamage, 'uFrostEffectsB'), frostU.effectsB);
+    gl.uniform4fv(this._u(this.progFrostDamage, 'uFrostRelease'), frostU.release);
+    gl.uniform4fv(this._u(this.progFrostDamage, 'uFrostEffectParamsA'), frostU.effectParamsA);
+    gl.uniform4fv(this._u(this.progFrostDamage, 'uFrostEffectParamsB'), frostU.effectParamsB);
     const paramsC = [...frostU.effectParamsC];
     paramsC[1] = initialise ? 1 : 0;
-    gl.uniform4fv(gl.getUniformLocation(this.progFrostDamage, 'uFrostEffectParamsC'), paramsC);
-    gl.uniform4fv(gl.getUniformLocation(this.progFrostDamage, 'uFrostSun'), frostU.sun);
-    gl.uniform4fv(gl.getUniformLocation(this.progFrostDamage, 'uClimate'), climate.snowVec);
-    gl.uniform4fv(gl.getUniformLocation(this.progFrostDamage, 'uHardnessParams'), hardnessVec);
-    gl.uniform4fv(gl.getUniformLocation(this.progFrostDamage, 'uStrataOrient'), strataVec);
+    gl.uniform4fv(this._u(this.progFrostDamage, 'uFrostEffectParamsC'), paramsC);
+    gl.uniform4fv(this._u(this.progFrostDamage, 'uFrostSun'), frostU.sun);
+    gl.uniform4fv(this._u(this.progFrostDamage, 'uClimate'), climate.snowVec);
+    gl.uniform4fv(this._u(this.progFrostDamage, 'uHardnessParams'), hardnessVec);
+    gl.uniform4fv(this._u(this.progFrostDamage, 'uStrataOrient'), strataVec);
     this._bindStrataColumnUniforms(this.progFrostDamage);
-    gl.uniform1f(gl.getUniformLocation(this.progFrostDamage, 'uSeed'), p.seed);
+    gl.uniform1f(this._u(this.progFrostDamage, 'uSeed'), p.seed);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.frostIdx = next;
     return true;
@@ -1258,33 +1805,35 @@ export class GpuErosionEngine5079 {
   }
 
   _readSnowSnapshot64() {
+    if (!this.fboTelemetry) this._ensureSimBuffers();
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboTelemetry);
     gl.viewport(0, 0, TELEMETRY_RES, TELEMETRY_RES);
     gl.useProgram(this.progTelemetry);
     gl.bindVertexArray(this.emptyVao);
     this._bindTex(this.progTelemetry, 'uTerrainTex', this.snowTex[this.snowIdx], 0);
-    gl.uniform1f(gl.getUniformLocation(this.progTelemetry, 'uGridRes'), this.gridRes);
+    gl.uniform1f(this._u(this.progTelemetry, 'uGridRes'), this.gridRes);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.readPixels(0, 0, TELEMETRY_RES, TELEMETRY_RES, gl.RGBA, gl.FLOAT, this.snowSnap64);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   _readFrostSnapshot64() {
+    if (!this.fboTelemetry) this._ensureSimBuffers();
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboTelemetry);
     gl.viewport(0, 0, TELEMETRY_RES, TELEMETRY_RES);
     gl.useProgram(this.progTelemetry);
     gl.bindVertexArray(this.emptyVao);
     this._bindTex(this.progTelemetry, 'uTerrainTex', this.frostTex[this.frostIdx], 0);
-    gl.uniform1f(gl.getUniformLocation(this.progTelemetry, 'uGridRes'), this.gridRes);
+    gl.uniform1f(this._u(this.progTelemetry, 'uGridRes'), this.gridRes);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.readPixels(0, 0, TELEMETRY_RES, TELEMETRY_RES, gl.RGBA, gl.FLOAT, this.frostSnap64);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   _ensureRockObstacles() {
-    if (!this.rockCalving.obstaclesDirty) return;
+    if (!this.simBuffersReady || !this.fboRockObstacle || !this.rockCalving.obstaclesDirty) return;
     if (this.stepCount - this._obstBuiltStep < 6) return;
     const gl = this.gl;
     const R = this.gridRes;
@@ -1316,9 +1865,9 @@ export class GpuErosionEngine5079 {
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboRockObstacle[next]);
         gl.viewport(0, 0, R, R);
         this._bindTex(this.progRockObstacle, 'uObstacleTex', this.obstacleTex[idx], 0);
-        gl.uniform4f(gl.getUniformLocation(this.progRockObstacle, 'uObstacleDomain'), this.params.worldSpan, cellSize, n, 0);
-        gl.uniform4fv(gl.getUniformLocation(this.progRockObstacle, 'uObstacleA[0]'), A);
-        gl.uniform4fv(gl.getUniformLocation(this.progRockObstacle, 'uObstacleB[0]'), B);
+        gl.uniform4f(this._u(this.progRockObstacle, 'uObstacleDomain'), this.params.worldSpan, cellSize, n, 0);
+        gl.uniform4fv(this._u(this.progRockObstacle, 'uObstacleA[0]'), A);
+        gl.uniform4fv(this._u(this.progRockObstacle, 'uObstacleB[0]'), B);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         idx = next;
       }
@@ -1354,9 +1903,9 @@ export class GpuErosionEngine5079 {
       gl.useProgram(this.progRockCouple);
       gl.bindVertexArray(this.emptyVao);
       this._bindTex(this.progRockCouple, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
-      gl.uniform4f(gl.getUniformLocation(this.progRockCouple, 'uRockCoupleDomain'), this.params.worldSpan, cellSize, events.length, 0);
-      gl.uniform4fv(gl.getUniformLocation(this.progRockCouple, 'uRockCoupleA[0]'), A);
-      gl.uniform4fv(gl.getUniformLocation(this.progRockCouple, 'uRockCoupleB[0]'), B);
+      gl.uniform4f(this._u(this.progRockCouple, 'uRockCoupleDomain'), this.params.worldSpan, cellSize, events.length, 0);
+      gl.uniform4fv(this._u(this.progRockCouple, 'uRockCoupleA[0]'), A);
+      gl.uniform4fv(this._u(this.progRockCouple, 'uRockCoupleB[0]'), B);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       this.terrainIdx = nextTerr;
     }
@@ -1382,9 +1931,9 @@ export class GpuErosionEngine5079 {
       gl.useProgram(this.progRockImprint);
       gl.bindVertexArray(this.emptyVao);
       this._bindTex(this.progRockImprint, 'uSnowTex', this.snowTex[this.snowIdx], 0);
-      gl.uniform4f(gl.getUniformLocation(this.progRockImprint, 'uImprintDomain'), this.params.worldSpan, cellSize, stamps.length, 0);
-      gl.uniform4fv(gl.getUniformLocation(this.progRockImprint, 'uImprintA[0]'), A);
-      gl.uniform4fv(gl.getUniformLocation(this.progRockImprint, 'uImprintB[0]'), B);
+      gl.uniform4f(this._u(this.progRockImprint, 'uImprintDomain'), this.params.worldSpan, cellSize, stamps.length, 0);
+      gl.uniform4fv(this._u(this.progRockImprint, 'uImprintA[0]'), A);
+      gl.uniform4fv(this._u(this.progRockImprint, 'uImprintB[0]'), B);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       this.snowIdx = nextSnow;
     }
@@ -1407,6 +1956,8 @@ export class GpuErosionEngine5079 {
     const maxTexSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
     const nextRes = Math.min(maxTexSize, normalizeTerrainResolution(newRes, this.gridRes || 512));
     if (nextRes === this.gridRes) return nextRes;
+    const hadSimBufs = this.simBuffersReady;
+    this.releaseScratchBuffers();
     if (this._fbos) {
       for (const f of this._fbos) gl.deleteFramebuffer(f);
       this._fbos = [];
@@ -1415,26 +1966,27 @@ export class GpuErosionEngine5079 {
       for (const t of this._textures) gl.deleteTexture(t);
       this._textures = [];
     }
-    if (this.emptyVao) {
-      gl.deleteVertexArray(this.emptyVao);
-      this.emptyVao = null;
-    }
     this.gridRes = nextRes;
     this.params.gridSize = nextRes;
     this.telemetry.gridRes = nextRes;
     this.stepCount = 0;
     this.hasGpuSourceFromRegion = false;
     this._initBuffersAndTextures();
+    if (hadSimBufs) this._ensureSimBuffers();
     return nextRes;
   }
 
   stepSimulation(count = 1, opts = {}) {
+    if (!this.simBuffersReady) this._ensureSimBuffers();
+    if (!this._particlesSeeded) this._seedParticlesGpu();
+    this._pollTelemetryAsync();
+
     const gl = this.gl;
     const R = this.gridRes;
     const p = this.params;
     const dt = 0.085;
     const cellSize = p.worldSpan / R;
-    const activeCount = Math.min(MAX_GPU_PARTICLES, Math.max(1024, Math.floor(p.particleCount)));
+    const activeCount = this.getEffectiveParticleCount();
     const emitter = EMITTER_MODES[p.emitterMode] || EMITTER_MODES['sky-rain'];
     const suppressSeasonalClimate = opts.skipTelemetry === true || opts.suppressSeasonalClimate === true;
     const previousSeasonalSuppressed = this._seasonalClimateSuppressed;
@@ -1442,6 +1994,11 @@ export class GpuErosionEngine5079 {
     let seasonalRunCompleted = false;
     const { hardnessVec, strataVec } = this._getHardnessUniforms();
     const chemRates = this._chemRates();
+    const hasRocks = this.rockCalving && this.rockCalving.rocks.length > 0;
+    const brushCode = this.brushDown
+      ? (p.brushMode === 'cloudburst' ? 1 : p.brushMode === 'raise' ? 2 : p.brushMode === 'carve' ? 3 : 0)
+      : 0;
+    const cloudH = Math.max(215.0, p.cloudHeight || (p.relief || 160) * 1.28);
 
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
@@ -1452,7 +2009,7 @@ export class GpuErosionEngine5079 {
       const climate = this._getClimateUniforms();
       const windErosion = this._getWindErosionUniforms();
       const frostU = this._getFrostUniforms();
-      this._ensureRockObstacles();
+      if (hasRocks) this._ensureRockObstacles();
       const prevP = this.partIdx;
       const nextP = 1 - prevP;
 
@@ -1463,7 +2020,7 @@ export class GpuErosionEngine5079 {
 
       if (climate.anyParticleSpecies) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboStepParticles[nextP]);
-        gl.viewport(0, 0, PART_TEX_W, PART_TEX_H);
+        gl.viewport(0, 0, this.partTexW, this.partTexH);
         gl.disable(gl.BLEND);
         gl.useProgram(this.progParticleStep);
         gl.bindVertexArray(this.emptyVao);
@@ -1476,21 +2033,24 @@ export class GpuErosionEngine5079 {
         this._bindTex(this.progParticleStep, 'uSnowTex', this.snowTex[this.snowIdx], 5);
         this._bindTex(this.progParticleStep, 'uRockObstacleTex', this.obstacleTex[this.obstacleIdx], 6);
 
-        gl.uniform4f(gl.getUniformLocation(this.progParticleStep, 'uDomain'), p.worldSpan, R, dt, this.stepCount);
-        gl.uniform4f(gl.getUniformLocation(this.progParticleStep, 'uRainEmitter'), p.cloudHeight, climate.effectiveRainIntensity, emitter.code, activeCount);
-        gl.uniform4f(gl.getUniformLocation(this.progParticleStep, 'uStormTarget'), this.stormTarget[0], this.stormTarget[1], Math.max(24.0, p.brushRadius * 1.8), 0.35);
-        gl.uniform4f(gl.getUniformLocation(this.progParticleStep, 'uHydraulics'), p.simHydraulicPlaying === false ? 0.0 : p.erosionStrength, p.sedimentCapacity, p.depositionRate, p.particleInertia);
-        gl.uniform4f(gl.getUniformLocation(this.progParticleStep, 'uLifeEvap'), climate.effectiveEvaporation, p.gravity, 38.0, p.simHydraulicPlaying === false ? 0.0 : p.pipeFlowBlend);
-        gl.uniform4fv(gl.getUniformLocation(this.progParticleStep, 'uHardnessParams'), hardnessVec);
-        gl.uniform4fv(gl.getUniformLocation(this.progParticleStep, 'uStrataOrient'), strataVec);
+        const stormX = brushCode === 1 ? this.pointerWorldXZ[0] : this.stormTarget[0];
+        const stormZ = brushCode === 1 ? this.pointerWorldXZ[1] : this.stormTarget[1];
+        const activeEmitter = brushCode === 1 ? 1 : emitter.code;
+        gl.uniform4f(this._u(this.progParticleStep, 'uDomain'), p.worldSpan, R, dt, this.stepCount);
+        gl.uniform4f(this._u(this.progParticleStep, 'uRainEmitter'), cloudH, climate.effectiveRainIntensity, activeEmitter, activeCount);
+        gl.uniform4f(this._u(this.progParticleStep, 'uStormTarget'), stormX, stormZ, Math.max(24.0, p.brushRadius * 1.8), 0.35);
+        gl.uniform4f(this._u(this.progParticleStep, 'uHydraulics'), p.simHydraulicPlaying === false ? 0.0 : p.erosionStrength, p.sedimentCapacity, p.depositionRate, p.particleInertia);
+        gl.uniform4f(this._u(this.progParticleStep, 'uLifeEvap'), climate.effectiveEvaporation, p.gravity, 38.0, p.simHydraulicPlaying === false ? 0.0 : p.pipeFlowBlend);
+        gl.uniform4fv(this._u(this.progParticleStep, 'uHardnessParams'), hardnessVec);
+        gl.uniform4fv(this._u(this.progParticleStep, 'uStrataOrient'), strataVec);
         this._bindStrataColumnUniforms(this.progParticleStep);
-        gl.uniform4fv(gl.getUniformLocation(this.progParticleStep, 'uSpeciesMix'), climate.speciesVec);
-        gl.uniform4fv(gl.getUniformLocation(this.progParticleStep, 'uSnowParams'), climate.snowVec);
-        gl.uniform4fv(gl.getUniformLocation(this.progParticleStep, 'uWindParams'), climate.windVec);
-        gl.uniform4fv(gl.getUniformLocation(this.progParticleStep, 'uWindErodeA'), windErosion.a);
-        gl.uniform4fv(gl.getUniformLocation(this.progParticleStep, 'uWindErodeB'), windErosion.b);
-        gl.uniform1f(gl.getUniformLocation(this.progParticleStep, 'uDryAeolian'), p.dryAeolianMode || 0.0);
-        gl.uniform1f(gl.getUniformLocation(this.progParticleStep, 'uSeed'), p.seed);
+        gl.uniform4fv(this._u(this.progParticleStep, 'uSpeciesMix'), climate.speciesVec);
+        gl.uniform4fv(this._u(this.progParticleStep, 'uSnowParams'), climate.snowVec);
+        gl.uniform4fv(this._u(this.progParticleStep, 'uWindParams'), climate.windVec);
+        gl.uniform4fv(this._u(this.progParticleStep, 'uWindErodeA'), windErosion.a);
+        gl.uniform4fv(this._u(this.progParticleStep, 'uWindErodeB'), windErosion.b);
+        gl.uniform1f(this._u(this.progParticleStep, 'uDryAeolian'), p.dryAeolianMode || 0.0);
+        gl.uniform1f(this._u(this.progParticleStep, 'uSeed'), p.seed);
 
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         this.partIdx = nextP;
@@ -1504,7 +2064,7 @@ export class GpuErosionEngine5079 {
         this._bindTex(this.progParticleScatter, 'uNextPosAgeTex', this.partPosAge[nextP], 1);
         this._bindTex(this.progParticleScatter, 'uExchangeTex', this.partExchange, 2);
         this._bindTex(this.progParticleScatter, 'uExchange2Tex', this.partExchange2, 3);
-        gl.uniform2f(gl.getUniformLocation(this.progParticleScatter, 'uDomainAndRes'), p.worldSpan, R);
+        gl.uniform2f(this._u(this.progParticleScatter, 'uDomainAndRes'), p.worldSpan, R);
         gl.drawArrays(gl.POINTS, 0, activeCount);
         gl.disable(gl.BLEND);
       }
@@ -1518,7 +2078,7 @@ export class GpuErosionEngine5079 {
         this._bindTex(this.progWaterFlux, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
         this._bindTex(this.progWaterFlux, 'uFluxTex', this.fluxTex[this.fluxIdx], 1);
         this._bindTex(this.progWaterFlux, 'uRockObstacleTex', this.obstacleTex[this.obstacleIdx], 2);
-        gl.uniform4f(gl.getUniformLocation(this.progWaterFlux, 'uPipeParams'), R, cellSize, dt, p.gravity);
+        gl.uniform4f(this._u(this.progWaterFlux, 'uPipeParams'), R, cellSize, dt, p.gravity);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         this.fluxIdx = nextFlux;
       }
@@ -1539,30 +2099,30 @@ export class GpuErosionEngine5079 {
       this._bindTex(this.progTerrainIntegrate, 'uChemTex', this.chemTex[this.chemIdx], 5);
       this._bindTex(this.progTerrainIntegrate, 'uFrostTex', this.frostTex[this.frostIdx], 6);
 
-      gl.uniform4f(gl.getUniformLocation(this.progTerrainIntegrate, 'uIntParams'), R, cellSize, dt, climate.effectiveEvaporation);
-      gl.uniform4f(gl.getUniformLocation(this.progTerrainIntegrate, 'uPipeErode'), p.simHydraulicPlaying === false ? 0.0 : p.pipeFlowBlend, p.erosionStrength, p.rockHardness, p.worldSpan);
-      gl.uniform4fv(gl.getUniformLocation(this.progTerrainIntegrate, 'uHardnessParams'), hardnessVec);
-      gl.uniform4fv(gl.getUniformLocation(this.progTerrainIntegrate, 'uStrataOrient'), strataVec);
+      gl.uniform4f(this._u(this.progTerrainIntegrate, 'uIntParams'), R, cellSize, dt, climate.effectiveEvaporation);
+      gl.uniform4f(this._u(this.progTerrainIntegrate, 'uPipeErode'), p.simHydraulicPlaying === false ? 0.0 : p.pipeFlowBlend, p.erosionStrength, p.rockHardness, p.worldSpan);
+      gl.uniform4fv(this._u(this.progTerrainIntegrate, 'uHardnessParams'), hardnessVec);
+      gl.uniform4fv(this._u(this.progTerrainIntegrate, 'uStrataOrient'), strataVec);
       this._bindStrataColumnUniforms(this.progTerrainIntegrate);
-      gl.uniform4fv(gl.getUniformLocation(this.progTerrainIntegrate, 'uClimate'), climate.snowVec);
-      gl.uniform4fv(gl.getUniformLocation(this.progTerrainIntegrate, 'uFrostIntA'), frostU.integrateA);
-      gl.uniform4fv(gl.getUniformLocation(this.progTerrainIntegrate, 'uFrostIntB'), frostU.integrateB);
-      gl.uniform4fv(gl.getUniformLocation(this.progTerrainIntegrate, 'uFrostIntC'), frostU.integrateC);
-      gl.uniform4fv(gl.getUniformLocation(this.progTerrainIntegrate, 'uFrostIntD'), frostU.integrateD);
+      gl.uniform4fv(this._u(this.progTerrainIntegrate, 'uClimate'), climate.snowVec);
+      gl.uniform4fv(this._u(this.progTerrainIntegrate, 'uFrostIntA'), frostU.integrateA);
+      gl.uniform4fv(this._u(this.progTerrainIntegrate, 'uFrostIntB'), frostU.integrateB);
+      gl.uniform4fv(this._u(this.progTerrainIntegrate, 'uFrostIntC'), frostU.integrateC);
+      gl.uniform4fv(this._u(this.progTerrainIntegrate, 'uFrostIntD'), frostU.integrateD);
       const riverSpring = p.simHydraulicPlaying === false
         ? 0.0
         : (p.oasisSpring ? -Math.max(0.05, p.headwaterFlow ?? 0.65) : (p.headwaterFlow ?? 0.0));
-      gl.uniform4f(gl.getUniformLocation(this.progTerrainIntegrate, 'uHydrology'), p.simCryoPlaying === false ? 0.0 : (p.iceMeltRate ?? 0.22), riverSpring, p.lakeRetention ?? 0.40, p.dryAeolianMode ?? 0.0);
-      gl.uniform4f(gl.getUniformLocation(this.progTerrainIntegrate, 'uWindField'), climate.windVec[0], climate.windVec[1], climate.effectiveWindSpeed, p.erosionStrength ?? 0.70);
-      gl.uniform4fv(gl.getUniformLocation(this.progTerrainIntegrate, 'uWindErodeA'), windErosion.a);
-      gl.uniform4fv(gl.getUniformLocation(this.progTerrainIntegrate, 'uWindErodeB'), windErosion.b);
-      gl.uniform2f(gl.getUniformLocation(this.progTerrainIntegrate, 'uWindPhase'), this.stepCount || 0, climate.windCycles || 0);
+      gl.uniform4f(this._u(this.progTerrainIntegrate, 'uHydrology'), p.simCryoPlaying === false ? 0.0 : (p.iceMeltRate ?? 0.22), riverSpring, p.lakeRetention ?? 0.40, p.dryAeolianMode ?? 0.0);
+      gl.uniform4f(this._u(this.progTerrainIntegrate, 'uWindField'), climate.windVec[0], climate.windVec[1], climate.effectiveWindSpeed, p.erosionStrength ?? 0.70);
+      gl.uniform4fv(this._u(this.progTerrainIntegrate, 'uWindErodeA'), windErosion.a);
+      gl.uniform4fv(this._u(this.progTerrainIntegrate, 'uWindErodeB'), windErosion.b);
+      gl.uniform2f(this._u(this.progTerrainIntegrate, 'uWindPhase'), this.stepCount || 0, climate.windCycles || 0);
 
       const chemOn = p.simChemicalPlaying === false ? 0.0 : 1.0;
-      gl.uniform4f(gl.getUniformLocation(this.progTerrainIntegrate, 'uChemInt'), chemOn * chemRates.dissolution, chemOn * chemRates.salt, chemOn * chemRates.hydrolysis, chemOn * chemRates.master);
-      gl.uniform4f(gl.getUniformLocation(this.progTerrainIntegrate, 'uBrush'), this.pointerWorldXZ[0], this.pointerWorldXZ[1], p.brushRadius, 0);
-      gl.uniform1f(gl.getUniformLocation(this.progTerrainIntegrate, 'uBrushStrength'), p.brushStrength);
-      gl.uniform1f(gl.getUniformLocation(this.progTerrainIntegrate, 'uSeed'), p.seed);
+      gl.uniform4f(this._u(this.progTerrainIntegrate, 'uChemInt'), chemOn * chemRates.dissolution, chemOn * chemRates.salt, chemOn * chemRates.hydrolysis, chemOn * chemRates.master);
+      gl.uniform4f(this._u(this.progTerrainIntegrate, 'uBrush'), this.pointerWorldXZ[0], this.pointerWorldXZ[1], p.brushRadius, brushCode);
+      gl.uniform1f(this._u(this.progTerrainIntegrate, 'uBrushStrength'), p.brushStrength);
+      gl.uniform1f(this._u(this.progTerrainIntegrate, 'uSeed'), p.seed);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       this.terrainIdx = nextTerr;
 
@@ -1575,21 +2135,21 @@ export class GpuErosionEngine5079 {
         this._bindTex(this.progThermalTalus, 'uRockObstacleTex', this.obstacleTex[this.obstacleIdx], 1);
         this._bindTex(this.progThermalTalus, 'uSnowTex', this.snowTex[this.snowIdx], 2);
         this._bindTex(this.progThermalTalus, 'uFrostTex', this.frostTex[this.frostIdx], 3);
-        gl.uniform4f(gl.getUniformLocation(this.progThermalTalus, 'uTalusParams'), R, cellSize, p.talusAngle, p.worldSpan);
-        gl.uniform4fv(gl.getUniformLocation(this.progThermalTalus, 'uHardnessParams'), hardnessVec);
-        gl.uniform4fv(gl.getUniformLocation(this.progThermalTalus, 'uStrataOrient'), strataVec);
+        gl.uniform4f(this._u(this.progThermalTalus, 'uTalusParams'), R, cellSize, p.talusAngle, p.worldSpan);
+        gl.uniform4fv(this._u(this.progThermalTalus, 'uHardnessParams'), hardnessVec);
+        gl.uniform4fv(this._u(this.progThermalTalus, 'uStrataOrient'), strataVec);
         this._bindStrataColumnUniforms(this.progThermalTalus);
-        gl.uniform4fv(gl.getUniformLocation(this.progThermalTalus, 'uFrostTalusA'), frostU.talusA);
-        gl.uniform4fv(gl.getUniformLocation(this.progThermalTalus, 'uFrostTalusB'), frostU.talusB);
-        gl.uniform4fv(gl.getUniformLocation(this.progThermalTalus, 'uFrostTalusC'), frostU.talusC);
-        gl.uniform4fv(gl.getUniformLocation(this.progThermalTalus, 'uFrostTalusD'), frostU.talusD);
-        gl.uniform1f(gl.getUniformLocation(this.progThermalTalus, 'uDryAeolian'), p.dryAeolianMode || 0.0);
-        gl.uniform1f(gl.getUniformLocation(this.progThermalTalus, 'uSeed'), p.seed);
+        gl.uniform4fv(this._u(this.progThermalTalus, 'uFrostTalusA'), frostU.talusA);
+        gl.uniform4fv(this._u(this.progThermalTalus, 'uFrostTalusB'), frostU.talusB);
+        gl.uniform4fv(this._u(this.progThermalTalus, 'uFrostTalusC'), frostU.talusC);
+        gl.uniform4fv(this._u(this.progThermalTalus, 'uFrostTalusD'), frostU.talusD);
+        gl.uniform1f(this._u(this.progThermalTalus, 'uDryAeolian'), p.dryAeolianMode || 0.0);
+        gl.uniform1f(this._u(this.progThermalTalus, 'uSeed'), p.seed);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         this.terrainIdx = nextTalus;
       }
 
-      if (p.simRockfallPlaying !== false) this._applyRockTerrainCoupling(R, cellSize);
+      if (hasRocks && p.simRockfallPlaying !== false) this._applyRockTerrainCoupling(R, cellSize);
 
       if (p.simCryoPlaying !== false) {
         const nextSnow = 1 - this.snowIdx;
@@ -1602,19 +2162,19 @@ export class GpuErosionEngine5079 {
         this._bindTex(this.progSnowCryo, 'uSnowTex', this.snowTex[this.snowIdx], 1);
         this._bindTex(this.progSnowCryo, 'uSnowDeltaTex', this.snowDeltaTex, 2);
         this._bindTex(this.progSnowCryo, 'uRockObstacleTex', this.obstacleTex[this.obstacleIdx], 3);
-        gl.uniform4f(gl.getUniformLocation(this.progSnowCryo, 'uCryoParams'), R, cellSize, dt, p.worldSpan);
-        gl.uniform4fv(gl.getUniformLocation(this.progSnowCryo, 'uClimate'), climate.snowVec);
-        gl.uniform4fv(gl.getUniformLocation(this.progSnowCryo, 'uMeltCycle'), climate.meltCycleVec);
-        gl.uniform4fv(gl.getUniformLocation(this.progSnowCryo, 'uStrataOrient'), strataVec);
-        gl.uniform4f(gl.getUniformLocation(this.progSnowCryo, 'uWindCryo'), climate.windVec[0], climate.windVec[1], climate.effectiveWindSpeed, this.stepCount * dt);
-        gl.uniform3fv(gl.getUniformLocation(this.progSnowCryo, 'uSunDir'), [Math.cos(sunElRad) * Math.sin(sunAzRad), Math.sin(sunElRad), Math.cos(sunElRad) * Math.cos(sunAzRad)]);
-        gl.uniform1f(gl.getUniformLocation(this.progSnowCryo, 'uIceMeltRate'), p.iceMeltRate ?? 0.22);
-        gl.uniform1f(gl.getUniformLocation(this.progSnowCryo, 'uSeed'), p.seed);
+        gl.uniform4f(this._u(this.progSnowCryo, 'uCryoParams'), R, cellSize, dt, p.worldSpan);
+        gl.uniform4fv(this._u(this.progSnowCryo, 'uClimate'), climate.snowVec);
+        gl.uniform4fv(this._u(this.progSnowCryo, 'uMeltCycle'), climate.meltCycleVec);
+        gl.uniform4fv(this._u(this.progSnowCryo, 'uStrataOrient'), strataVec);
+        gl.uniform4f(this._u(this.progSnowCryo, 'uWindCryo'), climate.windVec[0], climate.windVec[1], climate.effectiveWindSpeed, this.stepCount * dt);
+        gl.uniform3fv(this._u(this.progSnowCryo, 'uSunDir'), [Math.cos(sunElRad) * Math.sin(sunAzRad), Math.sin(sunElRad), Math.cos(sunElRad) * Math.cos(sunAzRad)]);
+        gl.uniform1f(this._u(this.progSnowCryo, 'uIceMeltRate'), p.iceMeltRate ?? 0.22);
+        gl.uniform1f(this._u(this.progSnowCryo, 'uSeed'), p.seed);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         this.snowIdx = nextSnow;
       }
 
-      this._applyRockImprints(R, cellSize);
+      if (hasRocks) this._applyRockImprints(R, cellSize);
       if (p.simChemicalPlaying !== false) this._runChemPass(dt, 1.0);
 
       if (!suppressSeasonalClimate) {
@@ -1627,36 +2187,95 @@ export class GpuErosionEngine5079 {
     }
 
     this._seasonalClimateSuppressed = previousSeasonalSuppressed;
+    this._lastStepMs = performance.now();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindVertexArray(null);
 
     if (opts.skipTelemetry) return { seasonalRunCompleted };
     if (seasonalRunCompleted) this.playing = false;
-    if (this.stepCount % 16 === 0 || count >= 8 || seasonalRunCompleted) {
+    if (opts.forceSyncTelemetry || seasonalRunCompleted) {
       this._sampleTelemetry();
+    } else if (this.stepCount - this._lastTelemetryStep >= 32 || count >= 16) {
+      this._scheduleTelemetryAsync();
+      this.telemetry.steps = this.stepCount;
+      this.telemetry.particles = activeCount;
+      this._syncSeasonalClimateTelemetry();
     } else {
       this.telemetry.steps = this.stepCount;
       this.telemetry.particles = activeCount;
       this._syncSeasonalClimateTelemetry();
-      if (this.onTelemetry) this.onTelemetry(this.telemetry);
     }
     return { seasonalRunCompleted };
   }
 
-  _sampleTelemetry() {
+  _kickTelemetryPbo(sourceTex, phase) {
     const gl = this.gl;
+    if (!this.fboTelemetry || !sourceTex) return false;
+    if (!this._pbo) {
+      this._pbo = gl.createBuffer();
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this._pbo);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, this._pboBytes, gl.STREAM_READ);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboTelemetry);
     gl.viewport(0, 0, TELEMETRY_RES, TELEMETRY_RES);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.useProgram(this.progTelemetry);
     gl.bindVertexArray(this.emptyVao);
-    this._bindTex(this.progTelemetry, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
-    gl.uniform1f(gl.getUniformLocation(this.progTelemetry, 'uGridRes'), this.gridRes);
+    this._bindTex(this.progTelemetry, 'uTerrainTex', sourceTex, 0);
+    gl.uniform1f(this._u(this.progTelemetry, 'uGridRes'), this.gridRes);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.readPixels(0, 0, TELEMETRY_RES, TELEMETRY_RES, gl.RGBA, gl.FLOAT, this.telemetryBuf);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this._pbo);
+    gl.readPixels(0, 0, TELEMETRY_RES, TELEMETRY_RES, gl.RGBA, gl.FLOAT, 0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (this._pboSync) gl.deleteSync(this._pboSync);
+    this._pboSync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    this._pboPending = true;
+    this._pboPhase = phase;
+    return true;
+  }
 
+  _scheduleTelemetryAsync() {
+    if (this._pboPending || !this.simBuffersReady) return;
+    if (this._isSoftwareGl) {
+      // On software GL, throttle sync telemetry to every 64 steps to avoid stalling SwiftShader
+      if (this.stepCount - this._lastTelemetryStep >= 64) this._sampleTelemetry();
+      return;
+    }
+    this._kickTelemetryPbo(this.terrainTex[this.terrainIdx], 0);
+  }
+
+  _pollTelemetryAsync() {
+    if (!this._pboPending || !this._pboSync || !this._pbo) return false;
+    const gl = this.gl;
+    const status = gl.clientWaitSync(this._pboSync, 0, 0);
+    if (status !== gl.ALREADY_SIGNALED && status !== gl.CONDITION_SATISFIED) return false;
+    gl.deleteSync(this._pboSync);
+    this._pboSync = null;
+    this._pboPending = false;
+
+    const dst = this._pboPhase === 0 ? this.telemetryBuf : (this._pboPhase === 1 ? this.snowSnap64 : this.frostSnap64);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this._pbo);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, dst);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+
+    const needCryoSnap = this.params.showOutcrops !== false && this.params.simRockfallPlaying !== false;
+    if (this._pboPhase === 0 && needCryoSnap) {
+      this._kickTelemetryPbo(this.snowTex[this.snowIdx], 1);
+      return false;
+    }
+    if (this._pboPhase === 1 && needCryoSnap) {
+      this._kickTelemetryPbo(this.frostTex[this.frostIdx], 2);
+      return false;
+    }
+    this._finalizeTelemetry();
+    return true;
+  }
+
+  _finalizeTelemetry() {
     let sumEroded = 0, sumCoarse = 0, sumFine = 0, sumWater = 0;
     const buf = this.telemetryBuf;
     const ini = this.initialSnap64;
@@ -1667,27 +2286,28 @@ export class GpuErosionEngine5079 {
       sumWater += buf[i + 3];
     }
 
-    this._readSnowSnapshot64();
-    this._readFrostSnapshot64();
-    this.rockCalving.updateTerrainSnapshot(buf, TELEMETRY_RES, this.params.worldSpan, this.snowSnap64, this.frostSnap64);
-    if (this.playing && this.params.showOutcrops !== false) {
-      if (this.params.simRockfallPlaying !== false && (this.params.rockfallRate || 0) > 0.14 && (this.params.boulderDensity ?? 0.65) > 0.04) {
-        if (this.stepCount % 72 === 0) {
+    if (this.params.showOutcrops !== false) {
+      this.rockCalving.updateTerrainSnapshot(buf, TELEMETRY_RES, this.params.worldSpan, this.snowSnap64, this.frostSnap64);
+      if (this.playing && this.params.simRockfallPlaying !== false && (this.params.rockfallRate || 0) > 0.14 && (this.params.boulderDensity ?? 0.65) > 0.04) {
+        if (this.stepCount % 72 < 32) {
           this.rockCalving.calveCliffBoulders(Math.max(1, Math.round((this.params.rockfallRate || 0.35) * 4)));
         }
       }
-      this.rockCalving.weatherBoulders(0.18, {
-        rain: this.params.simHydraulicPlaying === false ? 0 : (this.params.rainIntensity ?? 0.5),
-        frost: this.params.simCryoPlaying === false ? 0 : 0.65,
-        wind: this.params.simWindPlaying === false ? 0 : (this.params.windSpeed ?? 0) * (this.params.windErosionRate ?? 0.5),
-        chem: this.params.simChemicalPlaying === false ? 0 : (this.params.chemRate ?? 0.35),
-      });
+      if (this.playing) {
+        this.rockCalving.weatherBoulders(0.18, {
+          rain: this.params.simHydraulicPlaying === false ? 0 : (this.params.rainIntensity ?? 0.5),
+          frost: this.params.simCryoPlaying === false ? 0 : 0.65,
+          wind: this.params.simWindPlaying === false ? 0 : (this.params.windSpeed ?? 0) * (this.params.windErosionRate ?? 0.5),
+          chem: this.params.simChemicalPlaying === false ? 0 : (this.params.chemRate ?? 0.35),
+        });
+      }
     }
 
-    const cellAreaSample = (this.params.worldSpan * this.params.worldSpan) / (TELEMETRY_RES * TELEMETRY_RES);
+    const cellAreaSample = ((this.regionSpanX || this.params.worldSpan) * (this.regionSpanZ || this.params.worldSpan)) / (TELEMETRY_RES * TELEMETRY_RES);
+    this._lastTelemetryStep = this.stepCount;
     this.telemetry.steps = this.stepCount;
     this.telemetry.gridRes = this.gridRes;
-    this.telemetry.particles = this.params.particleCount;
+    this.telemetry.particles = this.getEffectiveParticleCount();
     this.telemetry.erodedVolumeM3 = Math.round(sumEroded * cellAreaSample);
     this.telemetry.coarseSedM3 = Math.round(sumCoarse * cellAreaSample);
     this.telemetry.fineSedM3 = Math.round(sumFine * cellAreaSample);
@@ -1697,22 +2317,289 @@ export class GpuErosionEngine5079 {
     if (this.onTelemetry) this.onTelemetry(this.telemetry);
   }
 
+  _sampleTelemetry() {
+    if (!this.simBuffersReady) this._ensureSimBuffers();
+    this._cancelPendingPbo();
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboTelemetry);
+    gl.viewport(0, 0, TELEMETRY_RES, TELEMETRY_RES);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.useProgram(this.progTelemetry);
+    gl.bindVertexArray(this.emptyVao);
+    this._bindTex(this.progTelemetry, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
+    gl.uniform1f(this._u(this.progTelemetry, 'uGridRes'), this.gridRes);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.readPixels(0, 0, TELEMETRY_RES, TELEMETRY_RES, gl.RGBA, gl.FLOAT, this.telemetryBuf);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (this.params.showOutcrops !== false) {
+      this._readSnowSnapshot64();
+      this._readFrostSnapshot64();
+    }
+    this._finalizeTelemetry();
+  }
+
   stepBoulderPhysics(dtSec) {
-    if (this.playing && this.params.simRockfallPlaying !== false && this.params.showOutcrops !== false) {
+    if (this.playing && this.params.simRockfallPlaying !== false && this.params.showOutcrops !== false && this.rockCalving.rocks.length > 0) {
       this.rockCalving.stepPhysics(dtSec, false);
     }
   }
 
+  _buildLocalViewProj(viewProj, eye, cx, baseFloorY, cz, spanX, spanZ) {
+    const span = Math.max(1.0, this.params.worldSpan || 500.0);
+    const sx = Math.max(1.0, spanX || span) / span;
+    const sz = Math.max(1.0, spanZ || span) / span;
+    const m = this._tmpMat4;
+    // m = viewProj * Translate(cx, baseFloorY, cz) * Scale(sx, 1, sz)
+    m[0] = viewProj[0] * sx; m[1] = viewProj[1] * sx; m[2] = viewProj[2] * sx; m[3] = viewProj[3] * sx;
+    m[4] = viewProj[4];      m[5] = viewProj[5];      m[6] = viewProj[6];      m[7] = viewProj[7];
+    m[8] = viewProj[8] * sz; m[9] = viewProj[9] * sz; m[10] = viewProj[10] * sz; m[11] = viewProj[11] * sz;
+    m[12] = viewProj[0] * cx + viewProj[4] * baseFloorY + viewProj[8] * cz + viewProj[12];
+    m[13] = viewProj[1] * cx + viewProj[5] * baseFloorY + viewProj[9] * cz + viewProj[13];
+    m[14] = viewProj[2] * cx + viewProj[6] * baseFloorY + viewProj[10] * cz + viewProj[14];
+    m[15] = viewProj[3] * cx + viewProj[7] * baseFloorY + viewProj[11] * cz + viewProj[15];
+    this._tmpEye[0] = (eye[0] - cx) / sx;
+    this._tmpEye[1] = eye[1] - baseFloorY;
+    this._tmpEye[2] = (eye[2] - cz) / sz;
+    return m;
+  }
+
+  /** Renders original 5079 studio sky gradient (incl. Lunar starfield for materialTheme == 7). */
+  renderSky(themeCode = this._themeCode()) {
+    const gl = this.gl;
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.useProgram(this.progSkyBg);
+    gl.uniform1i(this._u(this.progSkyBg, 'uMaterialTheme'), themeCode | 0);
+    gl.bindVertexArray(this.emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /**
+   * Renders this region using the exact original 5079 TERRAIN_RENDER_VERT/FRAG shaders
+   * on a shared distance-LOD plinth grid VAO (with optional 2D drawn-mask SDF discard).
+   */
+  renderTerrain(viewProj, eye, sunDir, timeSec, tx = {}, opts = {}) {
+    const gl = this.gl;
+    const p = this.params;
+    const cx = tx.centerX ?? 0;
+    const cz = tx.centerZ ?? 0;
+    const baseY = tx.baseFloorY ?? this.sourceBaseFloorY ?? 0;
+    const spanX = tx.spanX ?? this.regionSpanX ?? p.worldSpan;
+    const spanZ = tx.spanZ ?? this.regionSpanZ ?? p.worldSpan;
+    const m = this._buildLocalViewProj(viewProj, eye, cx, baseY, cz, spanX, spanZ);
+
+    // Distance-selected LOD grid resolution (shared across all regions in the document!)
+    const camDist = Math.hypot(eye[0] - cx, eye[1] - (baseY + p.relief * 0.35), eye[2] - cz);
+    const diag = Math.hypot(spanX, spanZ);
+    const ratio = camDist / Math.max(100, diag);
+    let lodN = ratio < 1.25 ? 512 : ratio < 2.6 ? 256 : ratio < 5.5 ? 128 : 64;
+    lodN = Math.min(lodN, this.gridRes);
+    if (this._isSoftwareGl) lodN = Math.min(lodN, 192);
+    const mesh = getSharedTerrainVao(gl, this._shared, lodN);
+
+    const useMask = Boolean(tx.useMask && this.hasRegionMask && tx.maskTex);
+    const prog = useMask ? this.progTerrainRenderMasked : this.progTerrainRender;
+    const { hardnessVec, strataVec } = this._getHardnessUniforms();
+    const layerVisVec = this._getLayerVisUniforms();
+    const climate = this._getClimateUniforms();
+    const viewCode = opts.viewMode ?? 0;
+    const showWater = opts.showWater !== undefined ? opts.showWater : (p.showWater && p.waterLayerEnabled !== false);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+
+    gl.useProgram(prog);
+    gl.bindVertexArray(mesh.vao);
+
+    this._bindTex(prog, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
+    this._bindTex(prog, 'uInitialTex', this.initialTerrainTex, 1);
+    this._bindTex(prog, 'uVelocityFieldTex', this.velocityFieldTex, 2);
+    this._bindTex(prog, 'uSnowTex', this.snowTex[this.snowIdx], 3);
+    this._bindTex(prog, 'uVecDispTex', this.dummyZeroTex, 4);
+    this._bindTex(prog, 'uCavePortalTex', this.dummyZeroTex, 5);
+    this._bindTex(prog, 'uMaskPreviewTex', this.dummyZeroTex, 6);
+    this._bindTex(prog, 'uChemTex', this.chemTex[this.chemIdx], 7);
+    this._bindTex(prog, 'uMineralTex', this.mineralTex[this.mineralIdx], 8);
+    this._bindTex(prog, 'uFrostTex', this.frostTex[this.frostIdx], 9);
+
+    if (useMask) {
+      this._bindTex(prog, 'uRegionMaskTex', tx.maskTex, 10);
+      gl.uniform2f(this._u(prog, 'uMaskFieldRes'), tx.maskNx || 1, tx.maskNz || 1);
+      gl.uniform1f(this._u(prog, 'uUseRegionMask'), 1.0);
+    }
+
+    gl.uniformMatrix4fv(this._u(prog, 'uViewProj'), false, m);
+    gl.uniform3fv(this._u(prog, 'uCameraPos'), this._tmpEye);
+    gl.uniform3fv(this._u(prog, 'uSunDir'), sunDir);
+    gl.uniform4f(this._u(prog, 'uRenderDomain'), p.worldSpan, this.gridRes, showWater ? 1.0 : 0.0, timeSec);
+    gl.uniform4fv(this._u(prog, 'uLayerVis'), layerVisVec);
+    gl.uniform4fv(this._u(prog, 'uHardnessParams'), hardnessVec);
+    gl.uniform4fv(this._u(prog, 'uStrataOrient'), strataVec);
+    this._bindStrataColumnUniforms(prog);
+
+    const brush = opts.brushLocal;
+    if (brush && brush[3] > 0) {
+      gl.uniform4f(this._u(prog, 'uBrush'), brush[0], brush[1], brush[2], brush[3]);
+    } else {
+      const showCursorMode =
+        p.brushMode === 'cloudburst' ? 1 :
+        p.brushMode === 'raise' ? 2 :
+        p.brushMode === 'carve' ? 3 :
+        p.emitterMode === 'storm-cell' ? 1 : 0;
+      const cursorXZ = p.emitterMode === 'storm-cell' && p.brushMode === 'orbit' ? this.stormTarget : this.pointerWorldXZ;
+      gl.uniform4f(
+        this._u(prog, 'uBrush'),
+        cursorXZ[0],
+        cursorXZ[1],
+        p.emitterMode === 'storm-cell' && p.brushMode === 'orbit' ? Math.max(24, p.brushRadius * 1.8) : p.brushRadius,
+        showCursorMode
+      );
+    }
+    gl.uniform1i(this._u(prog, 'uViewMode'), viewCode);
+    gl.uniform1i(this._u(prog, 'uMaterialTheme'), this._themeCode());
+    gl.uniform1i(this._u(prog, 'uFabricMode'), this._fabricCode());
+    gl.uniform4fv(this._u(prog, 'uClimate'), climate.snowVec);
+    gl.uniform4f(this._u(prog, 'uWindRender'), climate.windVec[0], climate.windVec[1], p.windSpeed || 0.0, p.dryAeolianMode || 0.0);
+    gl.uniform1f(this._u(prog, 'uSeed'), p.seed);
+    gl.uniform1f(this._u(prog, 'uChemVis'), p.chemicalWeathering ?? DEFAULT_EROSION_PARAMS.chemicalWeathering);
+    gl.uniform1f(this._u(prog, 'uHasCaves'), 0.0);
+    gl.uniform1f(this._u(prog, 'uUseVecDisp'), 0.0);
+
+    gl.drawElements(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0);
+    return { triangles: mesh.triangles, lodN };
+  }
+
+  /** Renders instanced 3D bedrock outcrops & gravity-settled calved boulders (original 5079 ROCK_INSTANCE). */
+  renderRocks(viewProj, eye, sunDir, timeSec, tx = {}, opts = {}) {
+    const p = this.params;
+    if (p.showOutcrops === false || !this.rockCalving || this.rockCalving.rocks.length === 0) return 0;
+    const gl = this.gl;
+    const cx = tx.centerX ?? 0;
+    const cz = tx.centerZ ?? 0;
+    const baseY = tx.baseFloorY ?? this.sourceBaseFloorY ?? 0;
+    const spanX = tx.spanX ?? this.regionSpanX ?? p.worldSpan;
+    const spanZ = tx.spanZ ?? this.regionSpanZ ?? p.worldSpan;
+    const m = this._buildLocalViewProj(viewProj, eye, cx, baseY, cz, spanX, spanZ);
+
+    const { hardnessVec, strataVec } = this._getHardnessUniforms();
+    const layerVisVec = this._getLayerVisUniforms();
+    const climate = this._getClimateUniforms();
+    const viewCode = opts.viewMode ?? 0;
+    const prog = this.progRockInstance;
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+
+    gl.useProgram(prog);
+    gl.bindVertexArray(this.rockVao);
+    this._bindTex(prog, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
+    this._bindTex(prog, 'uSnowTex', this.snowTex[this.snowIdx], 1);
+    this._bindTex(prog, 'uChemTex', this.chemTex[this.chemIdx], 2);
+    this._bindTex(prog, 'uMineralTex', this.mineralTex[this.mineralIdx], 3);
+    this._bindTex(prog, 'uRockSdfTex', this.rockSdfTex, 4);
+
+    gl.uniformMatrix4fv(this._u(prog, 'uViewProj'), false, m);
+    gl.uniform3fv(this._u(prog, 'uCameraPos'), this._tmpEye);
+    gl.uniform3fv(this._u(prog, 'uSunDir'), sunDir);
+    gl.uniform4f(this._u(prog, 'uRenderDomain'), p.worldSpan, this.gridRes, (p.showWater && p.waterLayerEnabled !== false) ? 1.0 : 0.0, timeSec);
+    gl.uniform4fv(this._u(prog, 'uLayerVis'), layerVisVec);
+    gl.uniform4fv(this._u(prog, 'uHardnessParams'), hardnessVec);
+    gl.uniform4fv(this._u(prog, 'uStrataOrient'), strataVec);
+    this._bindStrataColumnUniforms(prog);
+    gl.uniform4fv(this._u(prog, 'uClimate'), climate.snowVec);
+    gl.uniform1i(this._u(prog, 'uViewMode'), viewCode);
+    gl.uniform1i(this._u(prog, 'uMaterialTheme'), this._themeCode());
+    gl.uniform1i(this._u(prog, 'uFabricMode'), this._fabricCode());
+    gl.uniform1f(this._u(prog, 'uSeed'), p.seed);
+    gl.uniform1f(this._u(prog, 'uChemWeather'), p.chemicalWeathering ?? 0.7);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.rockInstVbo);
+    const subs = this.rockCalving.atlas.submeshes;
+    let totalDrawn = 0;
+    for (let b = 0; b < subs.length; b++) {
+      const count = Math.min(512, this.rockCalving.bucketCounts[b] || 0);
+      if (count <= 0) continue;
+      gl.uniform1i(this._u(prog, 'uRockArchetype'), b);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.rockCalving.bucketData[b].subarray(0, count * 16));
+      gl.drawElementsInstanced(gl.TRIANGLES, subs[b].indexCount, gl.UNSIGNED_SHORT, subs[b].firstIndex * 2, count);
+      totalDrawn += count;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    return totalDrawn;
+  }
+
+  /** Renders GPU-instanced 5-blade 3D grass tufts (original 5079 GrassSystem + GRASS_INSTANCE). */
+  renderGrass(viewProj, eye, sunDir, timeSec, tx = {}, opts = {}) {
+    const p = this.params;
+    const viewCode = opts.viewMode ?? 0;
+    if (!p.grassEnabled || (p.grassDensity ?? 0.5) <= 0.01 || (viewCode !== 0 && viewCode !== 4)) return 0;
+    const cx = tx.centerX ?? 0;
+    const cz = tx.centerZ ?? 0;
+    const baseY = tx.baseFloorY ?? this.sourceBaseFloorY ?? 0;
+    const spanX = tx.spanX ?? this.regionSpanX ?? p.worldSpan;
+    const spanZ = tx.spanZ ?? this.regionSpanZ ?? p.worldSpan;
+    const camDist = Math.hypot(eye[0] - cx, eye[1] - (baseY + p.relief * 0.25), eye[2] - cz);
+    const maxDist = Math.max(900, Math.hypot(spanX, spanZ) * 1.45);
+    if (camDist > maxDist) return 0;
+
+    const lodFactor = Math.max(0.15, Math.min(1.0, 1.0 - (camDist / maxDist) * 0.72));
+    const maxCap = this._isSoftwareGl ? 10000 : MAX_GRASS_TUFTS;
+    const tuftCount = Math.max(512, Math.min(maxCap, Math.round((p.grassDensity ?? 0.55) * maxCap * lodFactor)));
+
+    const gl = this.gl;
+    const shared = getSharedGrassVao(gl, this._shared);
+    const m = this._buildLocalViewProj(viewProj, eye, cx, baseY, cz, spanX, spanZ);
+    const { strataVec } = this._getHardnessUniforms();
+    const climate = this._getClimateUniforms();
+    const prog = this.progGrassInstance;
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.useProgram(prog);
+    gl.bindVertexArray(shared.grassVao);
+
+    this._bindTex(prog, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
+    this._bindTex(prog, 'uSnowTex', this.snowTex[this.snowIdx], 1);
+    gl.uniformMatrix4fv(this._u(prog, 'uViewProj'), false, m);
+    gl.uniform3fv(this._u(prog, 'uCameraPos'), this._tmpEye);
+    gl.uniform3fv(this._u(prog, 'uSunDir'), sunDir);
+    gl.uniform4f(this._u(prog, 'uRenderDomain'), p.worldSpan, this.gridRes, p.showWater ? 1.0 : 0.0, timeSec);
+    gl.uniform4f(this._u(prog, 'uGrassParams'), tuftCount, p.grassHeight ?? 1.15, p.grassWindSway ?? 0.65, p.grassSlopeMax ?? 0.62);
+    gl.uniform4f(this._u(prog, 'uGrassStyle'), p.grassMode ?? 0, p.grassDryBlend ?? 0.15, p.grassElevMax ?? 0.52, p.grassPatchiness ?? 0.58);
+    gl.uniform4f(this._u(prog, 'uWindRender'), climate.windVec[0], climate.windVec[1], p.windSpeed || 0.25, p.dryAeolianMode || 0.0);
+    gl.uniform4fv(this._u(prog, 'uStrataOrient'), strataVec);
+    gl.uniform1i(this._u(prog, 'uViewMode'), viewCode);
+    gl.uniform1i(this._u(prog, 'uMaterialTheme'), this._themeCode());
+    gl.uniform1f(this._u(prog, 'uSeed'), p.seed);
+
+    gl.drawElementsInstanced(gl.TRIANGLES, shared.grassIndexCount, gl.UNSIGNED_SHORT, 0, tuftCount);
+    gl.enable(gl.CULL_FACE);
+    return tuftCount;
+  }
+
   /**
    * Renders live 3D GPU raindrops, snowflakes, saltating wind grains & rockfall particles
-   * translated to the region's world center & base floor. Zero triangle terrain mesh!
+   * translated & scaled to any rectangular region box.
    */
-  renderParticles(viewProj, eye, regionCenterXZ = [0, 0], baseFloorY = 0) {
+  renderParticles(viewProj, eye, regionCenterXZ = [0, 0], baseFloorY = 0, spanX = null, spanZ = null) {
+    if (!this.simBuffersReady || !this._particlesSeeded || !this.partPosAge) return;
     const p = this.params;
     const climate = this._getClimateUniforms();
     if (!p.showParticles || (p.particleOpacity ?? 0.85) <= 0.01 || !climate.anyParticleSpecies) return;
     const gl = this.gl;
-    const activeCount = Math.min(MAX_GPU_PARTICLES, Math.max(1024, Math.floor(p.particleCount)));
+    const activeCount = this.getEffectiveParticleCount();
 
     gl.disable(gl.CULL_FACE);
     gl.depthMask(false);
@@ -1727,26 +2614,83 @@ export class GpuErosionEngine5079 {
     this._bindTex(this.progParticleRender, 'uSedimentTex', this.partSediment[this.partIdx], 2);
     this._bindTex(this.progParticleRender, 'uTerrainTex', this.terrainTex[this.terrainIdx], 3);
 
-    // Shift camera into region-local coordinates so particles align with region CenterX/Z and BaseFloorY
-    const localEye = [eye[0] - regionCenterXZ[0], eye[1] - baseFloorY, eye[2] - regionCenterXZ[1]];
-    // Build translated viewProj = viewProj * Translate(regionCenterXZ[0], baseFloorY, regionCenterXZ[1])
-    const m = new Float32Array(viewProj);
-    const tx = regionCenterXZ[0], ty = baseFloorY, tz = regionCenterXZ[1];
-    m[12] += viewProj[0] * tx + viewProj[4] * ty + viewProj[8] * tz;
-    m[13] += viewProj[1] * tx + viewProj[5] * ty + viewProj[9] * tz;
-    m[14] += viewProj[2] * tx + viewProj[6] * ty + viewProj[10] * tz;
-    m[15] += viewProj[3] * tx + viewProj[7] * ty + viewProj[11] * tz;
+    const m = this._buildLocalViewProj(
+      viewProj,
+      eye,
+      regionCenterXZ[0],
+      baseFloorY,
+      regionCenterXZ[1],
+      spanX ?? this.regionSpanX ?? p.worldSpan,
+      spanZ ?? this.regionSpanZ ?? p.worldSpan
+    );
 
-    gl.uniformMatrix4fv(gl.getUniformLocation(this.progParticleRender, 'uViewProj'), false, m);
-    gl.uniform3fv(gl.getUniformLocation(this.progParticleRender, 'uCameraPos'), localEye);
-    gl.uniform4fv(gl.getUniformLocation(this.progParticleRender, 'uSpeciesVis'), this._getSpeciesVisUniform());
-    gl.uniform4f(gl.getUniformLocation(this.progParticleRender, 'uPartVis'), p.worldSpan, this.gridRes, p.particleOpacity ?? 0.85, activeCount);
+    gl.uniformMatrix4fv(this._u(this.progParticleRender, 'uViewProj'), false, m);
+    gl.uniform3fv(this._u(this.progParticleRender, 'uCameraPos'), this._tmpEye);
+    gl.uniform4fv(this._u(this.progParticleRender, 'uSpeciesVis'), this._getSpeciesVisUniform());
+    gl.uniform4f(this._u(this.progParticleRender, 'uPartVis'), p.worldSpan, this.gridRes, p.particleOpacity ?? 0.85, activeCount);
 
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, activeCount);
 
     gl.disable(gl.BLEND);
     gl.depthMask(true);
     gl.bindVertexArray(null);
+  }
+
+  /** Restored 5079 mesh extractor for direct .OBJ/.STL/.GLB export from live GPU heightfield. */
+  extractMeshForExport(exportStep = 2) {
+    const gl = this.gl;
+    const R = this.gridRes;
+    const raw = new Float32Array(R * R * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboTerrainSingle[this.terrainIdx]);
+    gl.readPixels(0, 0, R, R, gl.RGBA, gl.FLOAT, raw);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    const stride = Math.max(1, exportStep | 0);
+    const M = Math.floor((R - 1) / stride) + 1;
+    const vCount = M * M;
+    const positions = new Float32Array(vCount * 3);
+    const normals = new Float32Array(vCount * 3);
+    const uvs = new Float32Array(vCount * 2);
+    const indices = new Uint32Array((M - 1) * (M - 1) * 6);
+    const spanX = this.regionSpanX || this.params.worldSpan;
+    const spanZ = this.regionSpanZ || this.params.worldSpan;
+    const dxW = spanX / Math.max(1, R - 1);
+    const dzW = spanZ / Math.max(1, R - 1);
+    const hAt = (ix, iz) => {
+      const cx = Math.max(0, Math.min(R - 1, ix));
+      const cz = Math.max(0, Math.min(R - 1, iz));
+      const o = (cz * R + cx) * 4;
+      return raw[o] + raw[o + 1] + raw[o + 2];
+    };
+    for (let gz = 0; gz < M; gz++) {
+      const iz = Math.min(R - 1, gz * stride);
+      const v = iz / (R - 1);
+      for (let gx = 0; gx < M; gx++) {
+        const ix = Math.min(R - 1, gx * stride);
+        const u = ix / (R - 1);
+        const vi = gz * M + gx;
+        positions[vi * 3] = (u - 0.5) * spanX;
+        positions[vi * 3 + 1] = hAt(ix, iz) + this.sourceBaseFloorY;
+        positions[vi * 3 + 2] = (v - 0.5) * spanZ;
+        const dhdx = (hAt(ix + 1, iz) - hAt(ix - 1, iz)) / (2 * dxW);
+        const dhdz = (hAt(ix, iz + 1) - hAt(ix, iz - 1)) / (2 * dzW);
+        const nl = Math.hypot(dhdx, 1, dhdz) || 1;
+        normals[vi * 3] = -dhdx / nl;
+        normals[vi * 3 + 1] = 1 / nl;
+        normals[vi * 3 + 2] = -dhdz / nl;
+        uvs[vi * 2] = u;
+        uvs[vi * 2 + 1] = v;
+      }
+    }
+    let ip = 0;
+    for (let gz = 0; gz < M - 1; gz++) {
+      for (let gx = 0; gx < M - 1; gx++) {
+        const i00 = gz * M + gx;
+        indices[ip++] = i00; indices[ip++] = i00 + M; indices[ip++] = i00 + 1;
+        indices[ip++] = i00 + 1; indices[ip++] = i00 + M; indices[ip++] = i00 + M + 1;
+      }
+    }
+    return { positions, normals, uvs, indices, vertexCount: vCount, indexCount: indices.length };
   }
 
   /**
@@ -1804,7 +2748,7 @@ export class GpuErosionEngine5079 {
         const wat = sampleBilinear(rawTerr, u, v, 3);
         const snw = sampleBilinear(rawSnow, u, v, 0) + sampleBilinear(rawSnow, u, v, 1);
         const rust = sampleBilinear(rawChem, u, v, 0);
-        const mask = Rt.mask ? Rt.mask[i] : 1.0;
+        const mask = Rt.coverage ? Rt.coverage[i] : (Rt.mask ? Rt.mask[i] : 1.0);
 
         Rt.bedrock[i] = baseY + bed;
         Rt.sediment[i] = coarse + fine;

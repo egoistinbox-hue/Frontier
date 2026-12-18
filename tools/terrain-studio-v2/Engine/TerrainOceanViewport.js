@@ -258,6 +258,7 @@ uniform sampler2D uSimVelocityTex;
 uniform sampler2D uSimInitialTex;
 
 uniform int uMaterialTheme;
+uniform int uFabricMode;
 uniform vec4 uHardnessParams;
 uniform vec4 uStrataOrient;
 uniform vec4 uClimate;
@@ -408,10 +409,11 @@ vec3 turboRampGlsl(float x) {
 
 vec3 computeRockAlbedo(
     vec3 pHit, vec3 N, int theme, vec4 hardnessParams, vec4 strataOrient,
-    float seed, float lithVis, int unusedMode, float unusedFabric, float chemVis,
+    float seed, float lithVis, int fabricMode, float fabricStrength, float chemVis,
     vec4 chemCell, vec4 frostCell, vec4 mineralCell
 ) {
-    vec3 pSim = vec3(pHit.x, max(0.0, pHit.y - uSimBaseFloorY), pHit.z);
+    vec2 regCenterXZ = 0.5 * (uBoxMin.xz + uBoxMax.xz);
+    vec3 pSim = vec3(pHit.x - regCenterXZ.x, max(0.0, pHit.y - uSimBaseFloorY), pHit.z - regCenterXZ.y);
     float hardness = evalRockHardness3D(pSim, hardnessParams, strataOrient, seed);
 
     vec3 softRockCol, midRockCol, hardRockCol, summitCol, basinFloorCol, mossCol = vec3(0.0);
@@ -495,6 +497,36 @@ vec3 computeRockAlbedo(
         rockAlbedo = mix(rockAlbedo, mix(vec3(0.11, 0.42, 0.33), vec3(0.07, 0.24, 0.48), smoothstep(0.35, 0.95, patinaAmt)), smoothstep(0.05, 0.65, patinaAmt) * 0.75);
         rockAlbedo = mix(rockAlbedo, mix(rockAlbedo * vec3(0.62, 0.52, 0.46), vec3(0.145, 0.095, 0.070), 0.55), smoothstep(0.18, 0.88, varnishAmt) * 0.52);
         rockAlbedo = mix(rockAlbedo, vec3(0.88, 0.87, 0.82), smoothstep(0.12, 0.75, saltAmt) * 0.78);
+    }
+
+    // Structural micro-fabric modulation (0=Baseline, 1=Columnar, 2=Cross-Bed/Ripples, 3=Tafoni, 4=Gneiss)
+    float fabStr = clamp(fabricStrength, 0.0, 1.5);
+    if (fabricMode > 0 && fabStr > 0.01) {
+        float cliffW = 1.0 - smoothstep(0.55, 0.92, N.y);
+        float fabMod = 0.0;
+        if (fabricMode == 1) {
+            // Hexagonal-like columnar basalt vertical jointing
+            float c1 = abs(sin(pSim.x * 0.42 + pSim.z * 0.24));
+            float c2 = abs(sin(pSim.x * 0.42 - pSim.z * 0.24));
+            float c3 = abs(sin(pSim.z * 0.48));
+            float seam = 1.0 - smoothstep(0.0, 0.14, min(min(c1, c2), c3));
+            fabMod = -seam * 0.28 * cliffW;
+        } else if (fabricMode == 2) {
+            // Aeolian cross-bedding & ripple laminae
+            float rip = sin(pSim.y * 1.85 + pSim.x * 0.22 + sin(pSim.z * 0.18) * 1.6);
+            fabMod = rip * 0.10;
+        } else if (fabricMode == 3) {
+            // Tafoni honeycomb salt-weathering pockets
+            vec3 tp = pSim * 0.36;
+            float cav = sin(tp.x) * sin(tp.y) * sin(tp.z);
+            float pit = smoothstep(0.35, 0.78, abs(cav));
+            fabMod = -pit * 0.24 * cliffW;
+        } else if (fabricMode == 4) {
+            // Folded gneiss metamorphic banding
+            float band = sin(pSim.y * 0.95 + sin(pSim.x * 0.08 + pSim.z * 0.07) * 4.2);
+            fabMod = band * 0.16;
+        }
+        rockAlbedo = clamp(rockAlbedo * (1.0 + fabMod * fabStr), vec3(0.0), vec3(1.0));
     }
 
     // Subtle frost micro-crack darkening
@@ -623,7 +655,7 @@ void main() {
 
         vec3 rockAl = computeRockAlbedo(
             pHit, N, uMaterialTheme, uHardnessParams, uStrataOrient,
-            uSeed, uLayerVis.x, 0, uLayerVis.y, uChemWeather,
+            uSeed, uLayerVis.x, uFabricMode, uLayerVis.y, uChemWeather,
             chemCell, frostCell, mineralCell
         );
 
@@ -1055,6 +1087,45 @@ void main() {
     fragColor = vCol;
 }`;
 
+function ExtractFrustumPlanes(M, Out)
+{
+    // Column-major Gribb-Hartmann frustum extraction (6 normalized planes: left, right, bottom, top, near, far)
+    const SetP = (Idx, A, B, C, D) =>
+    {
+        const L = Math.hypot(A, B, C) || 1.0;
+        Out[Idx] = A / L; Out[Idx + 1] = B / L; Out[Idx + 2] = C / L; Out[Idx + 3] = D / L;
+    };
+    SetP(0,  M[3] + M[0], M[7] + M[4], M[11] + M[8],  M[15] + M[12]);
+    SetP(4,  M[3] - M[0], M[7] - M[4], M[11] - M[8],  M[15] - M[12]);
+    SetP(8,  M[3] + M[1], M[7] + M[5], M[11] + M[9],  M[15] + M[13]);
+    SetP(12, M[3] - M[1], M[7] - M[5], M[11] - M[9],  M[15] - M[13]);
+    SetP(16, M[3] + M[2], M[7] + M[6], M[11] + M[10], M[15] + M[14]);
+    SetP(20, M[3] - M[2], M[7] - M[6], M[11] - M[10], M[15] - M[14]);
+}
+
+function AabbInFrustum(Planes, Min, Max)
+{
+    for (let I = 0; I < 24; I += 4)
+    {
+        const A = Planes[I], B = Planes[I + 1], C = Planes[I + 2], D = Planes[I + 3];
+        const Px = A >= 0 ? Max[0] : Min[0];
+        const Py = B >= 0 ? Max[1] : Min[1];
+        const Pz = C >= 0 ? Max[2] : Min[2];
+        if (A * Px + B * Py + C * Pz + D < 0) return false;
+    }
+    return true;
+}
+
+function GetCachedULoc(Gl, Prog, Name)
+{
+    if (!Prog) return null;
+    let MapRef = Prog.__uLocs;
+    if (!MapRef) { MapRef = new Map(); Prog.__uLocs = MapRef; }
+    let Loc = MapRef.get(Name);
+    if (Loc === undefined) { Loc = Gl.getUniformLocation(Prog, Name); MapRef.set(Name, Loc); }
+    return Loc;
+}
+
 function CreateGlProgram(Gl, VsSrc, FsSrc)
 {
     const Compile = (Type, Src) =>
@@ -1161,12 +1232,24 @@ export class TerrainOceanViewport
         this.emptyVao = Gl.createVertexArray();
         this.regionGpu = new Map();
         this.regionSimEngines = new Map();
+        this._liveRegionIds = new Set();
         this._initBoxProxyVao();
         this._initBoulderBoxProxyVao();
         this._initDynamicLineBuffer();
         this._initDummyTextures();
 
-        // Metrics (0 live triangle meshes — Pure-SDF raymarching!)
+        // Render engine mode: 'fidelity5079' (original 5079 TERRAIN_RENDER/GRASS/ROCK/SKY shaders + LOD plinth)
+        // or 'sdf-raymarch' (Pure-SDF box-proxy raymarcher; also auto-used for hasVol3D overhangs & Gaea map lenses).
+        this.renderMode = 'fidelity5079';
+        this._frustumPlanes = new Float32Array(24);
+        this.culledTerrainCount = 0;
+        this.totalGrassTufts = 0;
+        this.totalRocksDrawn = 0;
+        this._fidelityQueue = [];
+        this._sdfQueue = [];
+        this._culledVisible = [];
+
+        // Metrics
         this.totalVisibleTriangles = 0;
         this.totalVisibleVertices = 0;
         this.visibleTerrainCount = 0;
@@ -1280,9 +1363,19 @@ export class TerrainOceanViewport
         Gl.bindVertexArray(null);
     }
 
+    _u(Prog, Name)
+    {
+        return GetCachedULoc(this.gl, Prog, Name);
+    }
+
     setRegionSimEngine(RegionId, Engine)
     {
         if (!RegionId) return;
+        const Prev = this.regionSimEngines.get(RegionId);
+        if (Prev && Prev !== Engine)
+        {
+            Prev.dispose?.();
+        }
         if (Engine) this.regionSimEngines.set(RegionId, Engine);
         else this.regionSimEngines.delete(RegionId);
     }
@@ -1290,6 +1383,32 @@ export class TerrainOceanViewport
     getRegionSimEngine(RegionId)
     {
         return this.regionSimEngines.get(RegionId) || null;
+    }
+
+    _updateSimBrushPointer(Hit, IsDown)
+    {
+        // Clear brushDown on all other engines
+        for (const Sim of this.regionSimEngines.values())
+        {
+            if (Sim) Sim.brushDown = false;
+        }
+        if (!Hit || !Hit.region) return;
+        const Sim = this.getRegionSimEngine(Hit.region.id);
+        if (!Sim) return;
+        const B = Hit.region.bounds;
+        const SpanX = Math.max(1.0, B.width || Sim.params.worldSpan);
+        const SpanZ = Math.max(1.0, B.depth || SpanX);
+        const Span = Math.max(1.0, Sim.params.worldSpan || Math.sqrt(SpanX * SpanZ));
+        const Cx = B.x + SpanX * 0.5;
+        const Cz = B.z + SpanZ * 0.5;
+        Sim.pointerWorldXZ[0] = ((Hit.point[0] - Cx) / SpanX) * Span;
+        Sim.pointerWorldXZ[1] = ((Hit.point[2] - Cz) / SpanZ) * Span;
+        Sim.brushDown = Boolean(IsDown);
+        if (IsDown && Sim.params.brushMode === 'cloudburst')
+        {
+            Sim.stormTarget[0] = Sim.pointerWorldXZ[0];
+            Sim.stormTarget[1] = Sim.pointerWorldXZ[1];
+        }
     }
 
     /*======================================================================================================================================
@@ -1792,9 +1911,10 @@ export class TerrainOceanViewport
                 }
             }
 
+            const IsSimBrush = ['sim-cloudburst', 'sim-raise', 'sim-carve'].includes(this.tool3D);
             const IsSculptBrush = ['raise', 'lower', 'smooth', 'flatten', 'pinch', 'overhang', 'cave', 'restore'].includes(this.tool3D);
 
-            if (E.altKey || E.button === 2 || (!IsSculptBrush && E.button === 0))
+            if (E.altKey || E.button === 2 || (!IsSculptBrush && !IsSimBrush && E.button === 0))
             {
                 El.setPointerCapture(E.pointerId);
                 this.dragState = {
@@ -1805,6 +1925,28 @@ export class TerrainOceanViewport
                     moved: false,
                     shiftSelect: E.shiftKey || E.ctrlKey || E.metaKey
                 };
+                return;
+            }
+
+            if (IsSimBrush && E.button === 0)
+            {
+                const Hit = this.raycastVisibleTerrains(E.clientX, E.clientY);
+                if (!Hit)
+                {
+                    El.setPointerCapture(E.pointerId);
+                    this.dragState = { kind: 'orbit', pointerId: E.pointerId, startX: E.clientX, startY: E.clientY, lastX: E.clientX, lastY: E.clientY, moved: true };
+                    return;
+                }
+                const Sim = this.cb.onEnsureRegionSim?.(Hit.region, false) || this.getRegionSimEngine(Hit.region.id);
+                if (Sim)
+                {
+                    Sim.params.brushMode = this.tool3D.slice(4);
+                    Sim.params.brushRadius = this.sculptRadiusM;
+                }
+                this._updateSimBrushPointer(Hit, true);
+                this.hoverHit = Hit;
+                El.setPointerCapture(E.pointerId);
+                this.dragState = { kind: 'sim-brush', pointerId: E.pointerId, region: Hit.region };
                 return;
             }
 
@@ -1843,7 +1985,16 @@ export class TerrainOceanViewport
         {
             const Rect = El.getBoundingClientRect();
             const Sx = E.clientX - Rect.left, Sy = E.clientY - Rect.top;
+            const IsSimBrush = ['sim-cloudburst', 'sim-raise', 'sim-carve'].includes(this.tool3D);
             const IsSculptBrush = ['raise', 'lower', 'smooth', 'flatten', 'pinch', 'overhang', 'cave', 'restore'].includes(this.tool3D);
+
+            if (this.dragState && this.dragState.kind === 'sim-brush')
+            {
+                const Hit = this.raycastVisibleTerrains(E.clientX, E.clientY);
+                this.hoverHit = Hit;
+                this._updateSimBrushPointer(Hit, Boolean(Hit));
+                return;
+            }
 
             if (!this.dragState)
             {
@@ -1852,11 +2003,12 @@ export class TerrainOceanViewport
                 const GizHit = (!LfHit && this.showGizmo) ? this._hitTestSplineGizmoAndKnots(Sx, Sy, Rect.width, Rect.height) : null;
                 this.hoverGizmoAxis = GizHit?.kind === 'gizmo' ? GizHit.axis : null;
                 this.hoverKnotIndex = GizHit?.kind === 'knot' ? GizHit.knotIndex : -1;
-                El.style.cursor = (LfHit || GizHit) ? 'grab' : (this.tool3D === 'spline-add' ? 'crosshair' : 'default');
+                El.style.cursor = (LfHit || GizHit) ? 'grab' : ((this.tool3D === 'spline-add' || IsSimBrush) ? 'crosshair' : 'default');
 
-                if (IsSculptBrush || this.tool3D === 'spline-add')
+                if (IsSculptBrush || IsSimBrush || this.tool3D === 'spline-add')
                 {
                     this.hoverHit = this.raycastVisibleTerrains(E.clientX, E.clientY);
+                    if (IsSimBrush) this._updateSimBrushPointer(this.hoverHit, false);
                 }
                 else
                 {
@@ -2027,17 +2179,21 @@ export class TerrainOceanViewport
             {
                 this.cb.onSculptStrokeFinished3D?.(D.region);
             }
+            else if (D.kind === 'sim-brush')
+            {
+                this._updateSimBrushPointer(null, false);
+            }
         };
 
         El.addEventListener('pointerup', EndDrag);
         El.addEventListener('pointercancel', EndDrag);
-        El.addEventListener('pointerleave', () => { this.hoverHit = null; this.hoverGizmoAxis = null; });
+        El.addEventListener('pointerleave', () => { this.hoverHit = null; this.hoverGizmoAxis = null; this._updateSimBrushPointer(null, false); });
 
         El.addEventListener('wheel', E =>
         {
             E.preventDefault();
             const Factor = Math.exp(E.deltaY * 0.0012);
-            this.distance = Clamp(this.distance * Factor, 60.0, 15000.0);
+            this.distance = Clamp(this.distance * Factor, 40.0, 45000.0);
         }, { passive: false });
     }
 
@@ -2294,150 +2450,285 @@ export class TerrainOceanViewport
         const { eye: Eye, fwd: Fwd, right: Right, up: Up } = this.getCameraBasis();
         const SunDir = this.getSunDirection();
 
-        const Proj = Mat4Perspective(FovRad, Aspect, 4.0, 32000.0);
+        const Proj = Mat4Perspective(FovRad, Aspect, 4.0, 90000.0);
         const View = Mat4LookAt(Eye, this.target, [0, 1, 0]);
         const ViewProj = Mat4Multiply(Proj, View);
         this._lastViewProj = ViewProj;
+        ExtractFrustumPlanes(ViewProj, this._frustumPlanes);
 
-        // 1. Calibrated Dark-Studio Sky Pass
-        Gl.disable(Gl.DEPTH_TEST);
-        Gl.disable(Gl.BLEND);
-        Gl.disable(Gl.CULL_FACE);
-        Gl.useProgram(this.skyProg);
-        Gl.uniform3fv(Gl.getUniformLocation(this.skyProg, 'uCamFwd'), Fwd);
-        Gl.uniform3fv(Gl.getUniformLocation(this.skyProg, 'uCamRight'), Right);
-        Gl.uniform3fv(Gl.getUniformLocation(this.skyProg, 'uCamUp'), Up);
-        Gl.uniform1f(Gl.getUniformLocation(this.skyProg, 'uTanHalfFov'), TanHalfFov);
-        Gl.uniform1f(Gl.getUniformLocation(this.skyProg, 'uAspect'), Aspect);
-        Gl.uniform3fv(Gl.getUniformLocation(this.skyProg, 'uSunDir'), SunDir);
-        Gl.uniform1f(Gl.getUniformLocation(this.skyProg, 'uExposure'), this.exposure);
-        Gl.uniform1i(Gl.getUniformLocation(this.skyProg, 'uAtmosMode'), this.atmosphereMode);
-        Gl.bindVertexArray(this.emptyVao);
-        Gl.drawArrays(Gl.TRIANGLES, 0, 3);
-
-        // 2. Pure-SDF Multi-Terrain Box-Proxy Raymarching Pass (ZERO Live Polygon Meshes!)
+        // 0. Sync region GPU SDF textures & frustum-cull for near-infinite multi-region scalability
         const VisibleRegions = this.getVisibleRegions();
-        this.visibleTerrainCount = VisibleRegions.length;
-        this.totalVisibleTriangles = 0;
-        this.totalVisibleVertices = 0;
+        // Prune disposed GPU simulation engines for any deleted/replaced terrain regions
+        if (this.regionSimEngines.size > 0)
+        {
+            const LiveIds = this._liveRegionIds;
+            LiveIds.clear();
+            const AllRegions = this.world?.regions || VisibleRegions;
+            for (const R of AllRegions) LiveIds.add(R.id);
+            for (const Id of Array.from(this.regionSimEngines.keys()))
+            {
+                if (!LiveIds.has(Id)) this.setRegionSimEngine(Id, null);
+            }
+        }
+
+        const ActiveSim = this.activeRegionId ? this.getRegionSimEngine(this.activeRegionId) : null;
+        const Elapsed = this.animateWaves ? (performance.now() - this.startTime) * 0.001 : 1.25;
+        const FidelityQueue = this._fidelityQueue;
+        const SdfQueue = this._sdfQueue;
+        const CulledVisible = this._culledVisible;
+        FidelityQueue.length = 0;
+        SdfQueue.length = 0;
+        CulledVisible.length = 0;
+        let CulledCount = 0;
         let MaxGridRes = 0;
 
-        Gl.enable(Gl.DEPTH_TEST);
-        Gl.depthFunc(Gl.LEQUAL);
-        Gl.depthMask(true);
-        Gl.enable(Gl.CULL_FACE);
-        Gl.cullFace(Gl.FRONT); // Render back faces of region AABB so camera works both outside AND inside!
-
-        const Prog = this.sdfLandscapeProg;
-        Gl.useProgram(Prog);
-        Gl.uniformMatrix4fv(Gl.getUniformLocation(Prog, 'uViewProj'), false, ViewProj);
-        Gl.uniform3fv(Gl.getUniformLocation(Prog, 'uCamPos'), Eye);
-        Gl.uniform3fv(Gl.getUniformLocation(Prog, 'uSunDir'), SunDir);
-        Gl.uniform1f(Gl.getUniformLocation(Prog, 'uSeaLevel'), this.world.seaLevel ?? 0.0);
-        Gl.uniform1f(Gl.getUniformLocation(Prog, 'uExposure'), this.exposure);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uAtmosMode'), this.atmosphereMode);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uLensMode'), this.lensMode);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uShowContours'), this.showContours ? 1 : 0);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uShowWireGrid'), this.showWireGrid ? 1 : 0);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uShowInlandWater'), this.showInlandWater ? 1 : 0);
-        const Elapsed = this.animateWaves ? (performance.now() - this.startTime) * 0.001 : 1.25;
-        Gl.uniform1f(Gl.getUniformLocation(Prog, 'uTime'), Elapsed);
-
-        const BrushRadius = this.tool3D === 'spline-add' ? 18.0 : this.sculptRadiusM;
-        const BrushUniform = this.hoverHit
-            ? [this.hoverHit.point[0], this.hoverHit.point[1], this.hoverHit.point[2], BrushRadius]
-            : [0, 0, 0, -1];
-        Gl.uniform4fv(Gl.getUniformLocation(Prog, 'uBrushRing'), BrushUniform);
-
-        // Bind static texture slots once
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uSdfFieldTex'), 0);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uColorAuxTex'), 1);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uMaxBlockTex'), 2);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uVolSdf3DTex'), 3);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uSimTerrainTex'), 4);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uSimSnowTex'), 5);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uSimChemTex'), 6);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uSimFrostTex'), 7);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uSimMineralTex'), 8);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uSimVelocityTex'), 9);
-        Gl.uniform1i(Gl.getUniformLocation(Prog, 'uSimInitialTex'), 10);
-
-        Gl.bindVertexArray(this.boxVao);
         for (const Region of VisibleRegions)
         {
+            const B = Region.bounds;
+            const PrevGpu = this.regionGpu.get(Region.id);
+            // Fast AABB frustum cull using cached bounds (falls back to generous vertical box before first eval)
+            const CMin = PrevGpu ? PrevGpu.boxMin : [B.x, -400.0, B.z];
+            const CMax = PrevGpu ? PrevGpu.boxMax : [B.x + B.width, 1600.0, B.z + B.depth];
+            if (!Region.dirty && !Region.meshDirty && PrevGpu && !AabbInFrustum(this._frustumPlanes, CMin, CMax))
+            {
+                CulledCount++;
+                continue;
+            }
             const Gpu = this._syncRegionSdfTextures(Region, Region.id === this.activeRegionId ? PreviewFalloffLayerId : null);
             if (!Gpu.hasLand) continue;
+            if (!AabbInFrustum(this._frustumPlanes, Gpu.boxMin, Gpu.boxMax))
+            {
+                CulledCount++;
+                continue;
+            }
+            CulledVisible.push(Region);
 
-            const Sim = this.getRegionSimEngine(Region.id);
-            const SimActive = !!(Sim && Sim.stepCount > 0 && Sim.terrainTex && Sim.terrainTex[Sim.terrainIdx]);
+            let Sim = this.getRegionSimEngine(Region.id);
+            if (this.renderMode === 'fidelity5079' && !Sim && this.cb.onEnsureRegionSim)
+            {
+                Sim = this.cb.onEnsureRegionSim(Region, true);
+            }
+            // Activate uSimActive immediately upon GPU region upload (not only after stepCount > 0!)
+            const SimActive = !!(Sim && (Sim.hasGpuSourceFromRegion || Sim.stepCount > 0) && Sim.terrainTex && Sim.terrainTex[Sim.terrainIdx]);
             MaxGridRes = Math.max(MaxGridRes, SimActive ? Sim.gridRes : Math.max(Gpu.nx, Gpu.nz));
 
-            const IsSel = this.selectedRegionIds.has(Region.id) || this.viewScope === 'all';
-            Gl.uniform1i(Gl.getUniformLocation(Prog, 'uIsSelected'), IsSel ? 1 : 0);
-            Gl.uniform3fv(Gl.getUniformLocation(Prog, 'uBoxMin'), Gpu.boxMin);
-            Gl.uniform3fv(Gl.getUniformLocation(Prog, 'uBoxMax'), Gpu.boxMax);
-            Gl.uniform1f(Gl.getUniformLocation(Prog, 'uSlabBottom'), Gpu.slabBottom);
-            Gl.uniform1f(Gl.getUniformLocation(Prog, 'uMaxRegionH'), SimActive ? Math.max(Gpu.maxRegionH, (Sim.params?.relief || 160) * 1.35) : Gpu.maxRegionH);
-            Gl.uniform2f(Gl.getUniformLocation(Prog, 'uFieldRes'), Gpu.nx, Gpu.nz);
-            Gl.uniform1i(Gl.getUniformLocation(Prog, 'uHasMapLens'), Gpu.hasMapLens ? 1 : 0);
-            Gl.uniform1i(Gl.getUniformLocation(Prog, 'uHasVol3D'), Gpu.hasVol3D ? 1 : 0);
-            Gl.uniform3fv(Gl.getUniformLocation(Prog, 'uVolMin'), Gpu.volMin);
-            Gl.uniform3fv(Gl.getUniformLocation(Prog, 'uVolMax'), Gpu.volMax);
+            const Use5079 = this.renderMode === 'fidelity5079'
+                && SimActive
+                && !Gpu.hasVol3D
+                && !Gpu.hasMapLens
+                && !this.showWireGrid
+                && !this.showContours
+                && !(Region.id === this.activeRegionId && PreviewFalloffLayerId && this.lensMode === 1)
+                && typeof Sim.renderTerrain === 'function';
 
-            Gl.activeTexture(Gl.TEXTURE0); Gl.bindTexture(Gl.TEXTURE_2D, Gpu.sdfFieldTex);
-            Gl.activeTexture(Gl.TEXTURE1); Gl.bindTexture(Gl.TEXTURE_2D, Gpu.colorAuxTex);
-            Gl.activeTexture(Gl.TEXTURE2); Gl.bindTexture(Gl.TEXTURE_2D, Gpu.maxBlockTex);
-            Gl.activeTexture(Gl.TEXTURE3); Gl.bindTexture(Gl.TEXTURE_3D, Gpu.hasVol3D ? Gpu.volSdf3DTex : this.dummy3DTex);
-
-            if (SimActive)
-            {
-                const P = Sim.params || {};
-                const SimBaseFloorY = Sim.hasGpuSourceFromRegion ? Sim.sourceBaseFloorY : (Region.runtime?.slabBottom ?? 0.0);
-                const Hu = Sim._getHardnessUniforms();
-                const Clim = Sim._getClimateUniforms();
-                Gl.uniform1i(Gl.getUniformLocation(Prog, 'uSimActive'), 1);
-                Gl.uniform1f(Gl.getUniformLocation(Prog, 'uSimGridRes'), Sim.gridRes);
-                Gl.uniform1f(Gl.getUniformLocation(Prog, 'uSimBaseFloorY'), SimBaseFloorY);
-                Gl.uniform1i(Gl.getUniformLocation(Prog, 'uMaterialTheme'), Sim._themeCode());
-                Gl.uniform4fv(Gl.getUniformLocation(Prog, 'uHardnessParams'), Hu.hardnessVec);
-                Gl.uniform4fv(Gl.getUniformLocation(Prog, 'uStrataOrient'), Hu.strataVec);
-                Gl.uniform4fv(Gl.getUniformLocation(Prog, 'uClimate'), Clim.snowVec);
-                Gl.uniform4f(Gl.getUniformLocation(Prog, 'uLayerVis'), P.lithologyOpacity ?? 1.0, P.fabricStrength ?? 0.0, P.snowVisOpacity ?? 1.0, P.waterVisOpacity ?? 1.0);
-                Gl.uniform1f(Gl.getUniformLocation(Prog, 'uSeed'), P.seed ?? 1337);
-                Gl.uniform1f(Gl.getUniformLocation(Prog, 'uChemWeather'), P.chemWeather ?? 0.45);
-                Sim._bindStrataColumnUniforms(Prog);
-
-                Gl.activeTexture(Gl.TEXTURE4); Gl.bindTexture(Gl.TEXTURE_2D, Sim.terrainTex[Sim.terrainIdx]);
-                Gl.activeTexture(Gl.TEXTURE5); Gl.bindTexture(Gl.TEXTURE_2D, Sim.snowTex[Sim.snowIdx]);
-                Gl.activeTexture(Gl.TEXTURE6); Gl.bindTexture(Gl.TEXTURE_2D, Sim.chemTex[Sim.chemIdx]);
-                Gl.activeTexture(Gl.TEXTURE7); Gl.bindTexture(Gl.TEXTURE_2D, Sim.frostTex[Sim.frostIdx]);
-                Gl.activeTexture(Gl.TEXTURE8); Gl.bindTexture(Gl.TEXTURE_2D, (Sim.mineralTex && Sim.mineralTex[Sim.mineralIdx]) || this.dummy2DTex);
-                Gl.activeTexture(Gl.TEXTURE9); Gl.bindTexture(Gl.TEXTURE_2D, Sim.velocityFieldTex || this.dummy2DTex);
-                Gl.activeTexture(Gl.TEXTURE10); Gl.bindTexture(Gl.TEXTURE_2D, Sim.initialTerrainTex || this.dummy2DTex);
-            }
-            else
-            {
-                Gl.uniform1i(Gl.getUniformLocation(Prog, 'uSimActive'), 0);
-                Gl.uniform1f(Gl.getUniformLocation(Prog, 'uSimGridRes'), 1.0);
-                Gl.uniform1f(Gl.getUniformLocation(Prog, 'uSimBaseFloorY'), 0.0);
-                Gl.uniform4f(Gl.getUniformLocation(Prog, 'uStrataColumnMeta'), 0, 0, 0, 0);
-                for (let S = 4; S <= 10; ++S)
-                {
-                    Gl.activeTexture(Gl.TEXTURE0 + S);
-                    Gl.bindTexture(Gl.TEXTURE_2D, this.dummy2DTex);
-                }
-            }
-
-            Gl.drawElements(Gl.TRIANGLES, 36, Gl.UNSIGNED_SHORT, 0);
+            if (Use5079) FidelityQueue.push({ region: Region, gpu: Gpu, sim: Sim });
+            else SdfQueue.push({ region: Region, gpu: Gpu, sim: Sim, simActive: SimActive });
         }
+
+        this.visibleTerrainCount = CulledVisible.length;
+        this.culledTerrainCount = CulledCount;
+        this.totalVisibleTriangles = 0;
+        this.totalVisibleVertices = 0;
+        this.totalGrassTufts = 0;
+        this.totalRocksDrawn = 0;
         this.activeSdfVoxelResolution = MaxGridRes;
 
-        // 2B. Pure-SDF Box-Proxy 6-DOF Calved Boulders (`RockCalving5079` — Zero Boulder Meshes!)
-        this._renderPureSdfBoulders(ViewProj, Eye, SunDir, VisibleRegions);
-
-        // 2C. GPU Particle System Overlay (`GpuErosionEngine5079.renderParticles`)
-        for (const Region of VisibleRegions)
+        // 1. Sky Backdrop: Original 5079 SKY_BG_FRAG (incl. Lunar starfield) in fidelity studio mode, else calibrated sky
+        const SkySim = ActiveSim || (FidelityQueue[0] && FidelityQueue[0].sim) || null;
+        if (this.renderMode === 'fidelity5079' && this.atmosphereMode === 0 && SkySim && typeof SkySim.renderSky === 'function')
         {
+            SkySim.renderSky();
+        }
+        else
+        {
+            Gl.disable(Gl.DEPTH_TEST);
+            Gl.disable(Gl.BLEND);
+            Gl.disable(Gl.CULL_FACE);
+            Gl.useProgram(this.skyProg);
+            Gl.uniform3fv(this._u(this.skyProg, 'uCamFwd'), Fwd);
+            Gl.uniform3fv(this._u(this.skyProg, 'uCamRight'), Right);
+            Gl.uniform3fv(this._u(this.skyProg, 'uCamUp'), Up);
+            Gl.uniform1f(this._u(this.skyProg, 'uTanHalfFov'), TanHalfFov);
+            Gl.uniform1f(this._u(this.skyProg, 'uAspect'), Aspect);
+            Gl.uniform3fv(this._u(this.skyProg, 'uSunDir'), SunDir);
+            Gl.uniform1f(this._u(this.skyProg, 'uExposure'), this.exposure);
+            Gl.uniform1i(this._u(this.skyProg, 'uAtmosMode'), this.atmosphereMode);
+            Gl.bindVertexArray(this.emptyVao);
+            Gl.drawArrays(Gl.TRIANGLES, 0, 3);
+        }
+
+        // 2A. Original 5079 Fidelity GPU Terrain Pass (TERRAIN_RENDER_VERT/FRAG + shared LOD plinths + 2D mask discard)
+        const BrushRadius = this.tool3D === 'spline-add' ? 18.0 : this.sculptRadiusM;
+        const LensToView5079 = (this.lensMode === 1 || this.lensMode === 2 || this.lensMode === 3 || this.lensMode === 4 || this.lensMode === 5 || this.lensMode === 6 || this.lensMode === 9 || this.lensMode === 10)
+            ? this.lensMode : 0;
+
+        for (let I = 0; I < FidelityQueue.length; ++I)
+        {
+            const Item = FidelityQueue[I];
+            const B = Item.region.bounds;
+            const Sim = Item.sim;
+            const Gpu = Item.gpu;
+            const Tx = {
+                centerX: B.x + B.width * 0.5,
+                centerZ: B.z + B.depth * 0.5,
+                baseFloorY: Sim.hasGpuSourceFromRegion ? Sim.sourceBaseFloorY : (Item.region.runtime?.slabBottom ?? 0.0),
+                spanX: B.width,
+                spanZ: B.depth,
+                maskTex: Gpu.sdfFieldTex,
+                maskNx: Gpu.nx,
+                maskNz: Gpu.nz,
+                useMask: true
+            };
+            Item.tx = Tx;
+            let BrushLocal = null;
+            if (this.hoverHit && this.hoverHit.region === Item.region)
+            {
+                const Span = Math.max(1.0, Sim.params.worldSpan || Math.sqrt(B.width * B.depth));
+                const Lx = ((this.hoverHit.point[0] - Tx.centerX) / Math.max(1.0, B.width)) * Span;
+                const Lz = ((this.hoverHit.point[2] - Tx.centerZ) / Math.max(1.0, B.depth)) * Span;
+                const Mode = this.tool3D === 'sim-cloudburst' ? 1 : (this.tool3D === 'sim-raise' ? 2 : (this.tool3D === 'sim-carve' ? 3 : 2));
+                BrushLocal = [Lx, Lz, BrushRadius, Mode];
+            }
+            const Stats = Sim.renderTerrain(ViewProj, Eye, SunDir, Elapsed, Tx, {
+                viewMode: LensToView5079,
+                showWater: this.showInlandWater && (Sim.params.showWater !== false) && (Sim.params.waterLayerEnabled !== false),
+                brushLocal: BrushLocal
+            });
+            if (Stats)
+            {
+                this.totalVisibleTriangles += Stats.triangles;
+                this.totalVisibleVertices += Math.round(Stats.triangles * 0.5);
+            }
+        }
+
+        // 2B. Original 5079 Instanced 3D Rocks (ROCK_INSTANCE) & 3D 5-Blade Grass Tufts (GRASS_INSTANCE)
+        for (let I = 0; I < FidelityQueue.length; ++I)
+        {
+            const Item = FidelityQueue[I];
+            this.totalRocksDrawn += Item.sim.renderRocks(ViewProj, Eye, SunDir, Elapsed, Item.tx, { viewMode: LensToView5079 });
+        }
+        for (let I = 0; I < FidelityQueue.length; ++I)
+        {
+            const Item = FidelityQueue[I];
+            this.totalGrassTufts += Item.sim.renderGrass(ViewProj, Eye, SunDir, Elapsed, Item.tx, { viewMode: LensToView5079 });
+        }
+
+        // 2C. Pure-SDF Multi-Terrain Box-Proxy Raymarching Pass (for sdf-raymarch mode, hasVol3D overhangs, or map lenses)
+        if (SdfQueue.length > 0)
+        {
+            Gl.enable(Gl.DEPTH_TEST);
+            Gl.depthFunc(Gl.LEQUAL);
+            Gl.depthMask(true);
+            Gl.disable(Gl.BLEND);
+            Gl.enable(Gl.CULL_FACE);
+            Gl.cullFace(Gl.FRONT); // Render back faces of region AABB so camera works both outside AND inside!
+
+            const Prog = this.sdfLandscapeProg;
+            Gl.useProgram(Prog);
+            Gl.uniformMatrix4fv(this._u(Prog, 'uViewProj'), false, ViewProj);
+            Gl.uniform3fv(this._u(Prog, 'uCamPos'), Eye);
+            Gl.uniform3fv(this._u(Prog, 'uSunDir'), SunDir);
+            Gl.uniform1f(this._u(Prog, 'uSeaLevel'), this.world.seaLevel ?? 0.0);
+            Gl.uniform1f(this._u(Prog, 'uExposure'), this.exposure);
+            Gl.uniform1i(this._u(Prog, 'uAtmosMode'), this.atmosphereMode);
+            Gl.uniform1i(this._u(Prog, 'uLensMode'), this.lensMode);
+            Gl.uniform1i(this._u(Prog, 'uShowContours'), this.showContours ? 1 : 0);
+            Gl.uniform1i(this._u(Prog, 'uShowWireGrid'), this.showWireGrid ? 1 : 0);
+            Gl.uniform1i(this._u(Prog, 'uShowInlandWater'), this.showInlandWater ? 1 : 0);
+            Gl.uniform1f(this._u(Prog, 'uTime'), Elapsed);
+
+            const BrushUniform = this.hoverHit
+                ? [this.hoverHit.point[0], this.hoverHit.point[1], this.hoverHit.point[2], BrushRadius]
+                : [0, 0, 0, -1];
+            Gl.uniform4fv(this._u(Prog, 'uBrushRing'), BrushUniform);
+
+            Gl.uniform1i(this._u(Prog, 'uSdfFieldTex'), 0);
+            Gl.uniform1i(this._u(Prog, 'uColorAuxTex'), 1);
+            Gl.uniform1i(this._u(Prog, 'uMaxBlockTex'), 2);
+            Gl.uniform1i(this._u(Prog, 'uVolSdf3DTex'), 3);
+            Gl.uniform1i(this._u(Prog, 'uSimTerrainTex'), 4);
+            Gl.uniform1i(this._u(Prog, 'uSimSnowTex'), 5);
+            Gl.uniform1i(this._u(Prog, 'uSimChemTex'), 6);
+            Gl.uniform1i(this._u(Prog, 'uSimFrostTex'), 7);
+            Gl.uniform1i(this._u(Prog, 'uSimMineralTex'), 8);
+            Gl.uniform1i(this._u(Prog, 'uSimVelocityTex'), 9);
+            Gl.uniform1i(this._u(Prog, 'uSimInitialTex'), 10);
+
+            Gl.bindVertexArray(this.boxVao);
+            const SdfRegionsOnly = [];
+            for (let I = 0; I < SdfQueue.length; ++I)
+            {
+                const { region: Region, gpu: Gpu, sim: Sim, simActive: SimActive } = SdfQueue[I];
+                SdfRegionsOnly.push(Region);
+
+                const IsSel = this.selectedRegionIds.has(Region.id) || this.viewScope === 'all';
+                Gl.uniform1i(this._u(Prog, 'uIsSelected'), IsSel ? 1 : 0);
+                Gl.uniform3fv(this._u(Prog, 'uBoxMin'), Gpu.boxMin);
+                Gl.uniform3fv(this._u(Prog, 'uBoxMax'), Gpu.boxMax);
+                Gl.uniform1f(this._u(Prog, 'uSlabBottom'), Gpu.slabBottom);
+                Gl.uniform1f(this._u(Prog, 'uMaxRegionH'), SimActive ? Math.max(Gpu.maxRegionH, (Sim.params?.relief || 160) * 1.35) : Gpu.maxRegionH);
+                Gl.uniform2f(this._u(Prog, 'uFieldRes'), Gpu.nx, Gpu.nz);
+                Gl.uniform1i(this._u(Prog, 'uHasMapLens'), Gpu.hasMapLens ? 1 : 0);
+                Gl.uniform1i(this._u(Prog, 'uHasVol3D'), Gpu.hasVol3D ? 1 : 0);
+                Gl.uniform3fv(this._u(Prog, 'uVolMin'), Gpu.volMin);
+                Gl.uniform3fv(this._u(Prog, 'uVolMax'), Gpu.volMax);
+
+                Gl.activeTexture(Gl.TEXTURE0); Gl.bindTexture(Gl.TEXTURE_2D, Gpu.sdfFieldTex);
+                Gl.activeTexture(Gl.TEXTURE1); Gl.bindTexture(Gl.TEXTURE_2D, Gpu.colorAuxTex);
+                Gl.activeTexture(Gl.TEXTURE2); Gl.bindTexture(Gl.TEXTURE_2D, Gpu.maxBlockTex);
+                Gl.activeTexture(Gl.TEXTURE3); Gl.bindTexture(Gl.TEXTURE_3D, Gpu.hasVol3D ? Gpu.volSdf3DTex : this.dummy3DTex);
+
+                if (SimActive)
+                {
+                    const P = Sim.params || {};
+                    const SimBaseFloorY = Sim.hasGpuSourceFromRegion ? Sim.sourceBaseFloorY : (Region.runtime?.slabBottom ?? 0.0);
+                    const Hu = Sim._getHardnessUniforms();
+                    const Clim = Sim._getClimateUniforms();
+                    const Lv = Sim._getLayerVisUniforms ? Sim._getLayerVisUniforms() : [P.lithologyOpacity ?? 1.0, P.fabricStrength ?? 1.0, P.snowVisOpacity ?? 1.0, P.waterVisOpacity ?? 1.0];
+                    Gl.uniform1i(this._u(Prog, 'uSimActive'), 1);
+                    Gl.uniform1f(this._u(Prog, 'uSimGridRes'), Sim.gridRes);
+                    Gl.uniform1f(this._u(Prog, 'uSimBaseFloorY'), SimBaseFloorY);
+                    Gl.uniform1i(this._u(Prog, 'uMaterialTheme'), Sim._themeCode());
+                    Gl.uniform1i(this._u(Prog, 'uFabricMode'), Sim._fabricCode ? Sim._fabricCode() : (P.fabricMode | 0));
+                    Gl.uniform4fv(this._u(Prog, 'uHardnessParams'), Hu.hardnessVec);
+                    Gl.uniform4fv(this._u(Prog, 'uStrataOrient'), Hu.strataVec);
+                    Gl.uniform4fv(this._u(Prog, 'uClimate'), Clim.snowVec);
+                    Gl.uniform4fv(this._u(Prog, 'uLayerVis'), Lv);
+                    Gl.uniform1f(this._u(Prog, 'uSeed'), P.seed ?? 1337);
+                    Gl.uniform1f(this._u(Prog, 'uChemWeather'), P.chemicalWeathering ?? P.chemicalWeathering ?? P.chemWeather ?? 0.45);
+                    Sim._bindStrataColumnUniforms(Prog);
+
+                    Gl.activeTexture(Gl.TEXTURE4); Gl.bindTexture(Gl.TEXTURE_2D, Sim.terrainTex[Sim.terrainIdx]);
+                    Gl.activeTexture(Gl.TEXTURE5); Gl.bindTexture(Gl.TEXTURE_2D, Sim.snowTex[Sim.snowIdx]);
+                    Gl.activeTexture(Gl.TEXTURE6); Gl.bindTexture(Gl.TEXTURE_2D, Sim.chemTex[Sim.chemIdx]);
+                    Gl.activeTexture(Gl.TEXTURE7); Gl.bindTexture(Gl.TEXTURE_2D, Sim.frostTex[Sim.frostIdx]);
+                    Gl.activeTexture(Gl.TEXTURE8); Gl.bindTexture(Gl.TEXTURE_2D, (Sim.mineralTex && Sim.mineralTex[Sim.mineralIdx]) || this.dummy2DTex);
+                    Gl.activeTexture(Gl.TEXTURE9); Gl.bindTexture(Gl.TEXTURE_2D, Sim.velocityFieldTex || this.dummy2DTex);
+                    Gl.activeTexture(Gl.TEXTURE10); Gl.bindTexture(Gl.TEXTURE_2D, Sim.initialTerrainTex || this.dummy2DTex);
+                }
+                else
+                {
+                    Gl.uniform1i(this._u(Prog, 'uSimActive'), 0);
+                    Gl.uniform1f(this._u(Prog, 'uSimGridRes'), 1.0);
+                    Gl.uniform1f(this._u(Prog, 'uSimBaseFloorY'), 0.0);
+                    Gl.uniform1i(this._u(Prog, 'uFabricMode'), 0);
+                    Gl.uniform4f(this._u(Prog, 'uStrataColumnMeta'), 0, 0, 0, 0);
+                    for (let S = 4; S <= 10; ++S)
+                    {
+                        Gl.activeTexture(Gl.TEXTURE0 + S);
+                        Gl.bindTexture(Gl.TEXTURE_2D, this.dummy2DTex);
+                    }
+                }
+
+                Gl.drawElements(Gl.TRIANGLES, 36, Gl.UNSIGNED_SHORT, 0);
+            }
+            this._renderPureSdfBoulders(ViewProj, Eye, SunDir, SdfRegionsOnly);
+        }
+
+        // 2D. GPU Particle System Overlay (`GpuErosionEngine5079.renderParticles` — frustum-culled!)
+        for (let I = 0; I < CulledVisible.length; ++I)
+        {
+            const Region = CulledVisible[I];
             const Sim = this.getRegionSimEngine(Region.id);
             if (Sim && Sim.stepCount > 0 && typeof Sim.renderParticles === 'function')
             {
@@ -2446,7 +2737,9 @@ export class TerrainOceanViewport
                     ViewProj,
                     Eye,
                     [Region.bounds.x + Region.bounds.width * 0.5, Region.bounds.z + Region.bounds.depth * 0.5],
-                    SimBaseFloorY
+                    SimBaseFloorY,
+                    Region.bounds.width,
+                    Region.bounds.depth
                 );
             }
         }
@@ -2457,9 +2750,9 @@ export class TerrainOceanViewport
         {
             this._renderBounds3D(ViewProj, VisibleRegions);
         }
-        if (this.showWindFieldDebug && VisibleRegions.length > 0)
+        if (this.showWindFieldDebug && CulledVisible.length > 0)
         {
-            this._renderWindDebug3D(ViewProj, VisibleRegions);
+            this._renderWindDebug3D(ViewProj, CulledVisible);
         }
 
         // 4. Pure-SDF Analytical Ray-Plane Gerstner Ocean Pass (Zero Ocean Polygon Meshes!)
@@ -2473,19 +2766,19 @@ export class TerrainOceanViewport
             Gl.blendFunc(Gl.SRC_ALPHA, Gl.ONE_MINUS_SRC_ALPHA);
 
             Gl.useProgram(this.sdfOceanProg);
-            Gl.uniformMatrix4fv(Gl.getUniformLocation(this.sdfOceanProg, 'uViewProj'), false, ViewProj);
-            Gl.uniform3fv(Gl.getUniformLocation(this.sdfOceanProg, 'uCamPos'), Eye);
-            Gl.uniform3fv(Gl.getUniformLocation(this.sdfOceanProg, 'uCamFwd'), Fwd);
-            Gl.uniform3fv(Gl.getUniformLocation(this.sdfOceanProg, 'uCamRight'), Right);
-            Gl.uniform3fv(Gl.getUniformLocation(this.sdfOceanProg, 'uCamUp'), Up);
-            Gl.uniform1f(Gl.getUniformLocation(this.sdfOceanProg, 'uTanHalfFov'), TanHalfFov);
-            Gl.uniform1f(Gl.getUniformLocation(this.sdfOceanProg, 'uAspect'), Aspect);
-            Gl.uniform3fv(Gl.getUniformLocation(this.sdfOceanProg, 'uSunDir'), SunDir);
-            Gl.uniform1f(Gl.getUniformLocation(this.sdfOceanProg, 'uSeaLevel'), this.world.seaLevel ?? 0.0);
-            Gl.uniform1f(Gl.getUniformLocation(this.sdfOceanProg, 'uTime'), Elapsed);
-            Gl.uniform1f(Gl.getUniformLocation(this.sdfOceanProg, 'uWaveAmp'), this.waveAmplitude);
-            Gl.uniform1f(Gl.getUniformLocation(this.sdfOceanProg, 'uExposure'), this.exposure);
-            Gl.uniform1i(Gl.getUniformLocation(this.sdfOceanProg, 'uAtmosMode'), this.atmosphereMode);
+            Gl.uniformMatrix4fv(this._u(this.sdfOceanProg, 'uViewProj'), false, ViewProj);
+            Gl.uniform3fv(this._u(this.sdfOceanProg, 'uCamPos'), Eye);
+            Gl.uniform3fv(this._u(this.sdfOceanProg, 'uCamFwd'), Fwd);
+            Gl.uniform3fv(this._u(this.sdfOceanProg, 'uCamRight'), Right);
+            Gl.uniform3fv(this._u(this.sdfOceanProg, 'uCamUp'), Up);
+            Gl.uniform1f(this._u(this.sdfOceanProg, 'uTanHalfFov'), TanHalfFov);
+            Gl.uniform1f(this._u(this.sdfOceanProg, 'uAspect'), Aspect);
+            Gl.uniform3fv(this._u(this.sdfOceanProg, 'uSunDir'), SunDir);
+            Gl.uniform1f(this._u(this.sdfOceanProg, 'uSeaLevel'), this.world.seaLevel ?? 0.0);
+            Gl.uniform1f(this._u(this.sdfOceanProg, 'uTime'), Elapsed);
+            Gl.uniform1f(this._u(this.sdfOceanProg, 'uWaveAmp'), this.waveAmplitude);
+            Gl.uniform1f(this._u(this.sdfOceanProg, 'uExposure'), this.exposure);
+            Gl.uniform1i(this._u(this.sdfOceanProg, 'uAtmosMode'), this.atmosphereMode);
 
             Gl.bindVertexArray(this.emptyVao);
             Gl.drawArrays(Gl.TRIANGLES, 0, 3);
@@ -2517,15 +2810,15 @@ export class TerrainOceanViewport
                 Gl.enable(Gl.CULL_FACE);
                 Gl.cullFace(Gl.FRONT);
                 Gl.useProgram(this.sdfBoulderProg);
-                Gl.uniformMatrix4fv(Gl.getUniformLocation(this.sdfBoulderProg, 'uViewProj'), false, ViewProj);
-                Gl.uniform3fv(Gl.getUniformLocation(this.sdfBoulderProg, 'uCameraPos'), Eye);
-                Gl.uniform3fv(Gl.getUniformLocation(this.sdfBoulderProg, 'uSunDir'), SunDir);
-                Gl.uniform1f(Gl.getUniformLocation(this.sdfBoulderProg, 'uExposure'), this.exposure);
-                Gl.uniform1i(Gl.getUniformLocation(this.sdfBoulderProg, 'uTerrainTex'), 0);
-                Gl.uniform1i(Gl.getUniformLocation(this.sdfBoulderProg, 'uSnowTex'), 1);
-                Gl.uniform1i(Gl.getUniformLocation(this.sdfBoulderProg, 'uChemTex'), 2);
-                Gl.uniform1i(Gl.getUniformLocation(this.sdfBoulderProg, 'uMineralTex'), 3);
-                Gl.uniform1i(Gl.getUniformLocation(this.sdfBoulderProg, 'uRockSdfTex'), 4);
+                Gl.uniformMatrix4fv(this._u(this.sdfBoulderProg, 'uViewProj'), false, ViewProj);
+                Gl.uniform3fv(this._u(this.sdfBoulderProg, 'uCameraPos'), Eye);
+                Gl.uniform3fv(this._u(this.sdfBoulderProg, 'uSunDir'), SunDir);
+                Gl.uniform1f(this._u(this.sdfBoulderProg, 'uExposure'), this.exposure);
+                Gl.uniform1i(this._u(this.sdfBoulderProg, 'uTerrainTex'), 0);
+                Gl.uniform1i(this._u(this.sdfBoulderProg, 'uSnowTex'), 1);
+                Gl.uniform1i(this._u(this.sdfBoulderProg, 'uChemTex'), 2);
+                Gl.uniform1i(this._u(this.sdfBoulderProg, 'uMineralTex'), 3);
+                Gl.uniform1i(this._u(this.sdfBoulderProg, 'uRockSdfTex'), 4);
                 Gl.bindVertexArray(this.boulderBoxVao);
                 AnyBoulders = true;
             }
@@ -2537,16 +2830,16 @@ export class TerrainOceanViewport
             const Hu = Sim._getHardnessUniforms();
             const Clim = Sim._getClimateUniforms();
 
-            Gl.uniform3f(Gl.getUniformLocation(this.sdfBoulderProg, 'uWorldOffset'), B.x + B.width * 0.5, SimBaseFloorY, B.z + B.depth * 0.5);
-            Gl.uniform4f(Gl.getUniformLocation(this.sdfBoulderProg, 'uRegionXZ'), B.x, B.z, B.width, B.depth);
-            Gl.uniform1f(Gl.getUniformLocation(this.sdfBoulderProg, 'uSimGridRes'), Sim.gridRes);
-            Gl.uniform1i(Gl.getUniformLocation(this.sdfBoulderProg, 'uMaterialTheme'), Sim._themeCode());
-            Gl.uniform4fv(Gl.getUniformLocation(this.sdfBoulderProg, 'uHardnessParams'), Hu.hardnessVec);
-            Gl.uniform4fv(Gl.getUniformLocation(this.sdfBoulderProg, 'uStrataOrient'), Hu.strataVec);
-            Gl.uniform4fv(Gl.getUniformLocation(this.sdfBoulderProg, 'uClimate'), Clim.snowVec);
-            Gl.uniform4f(Gl.getUniformLocation(this.sdfBoulderProg, 'uLayerVis'), P.lithologyOpacity ?? 1.0, P.fabricStrength ?? 0.0, P.snowVisOpacity ?? 1.0, P.waterVisOpacity ?? 1.0);
-            Gl.uniform1f(Gl.getUniformLocation(this.sdfBoulderProg, 'uSeed'), P.seed ?? 1337);
-            Gl.uniform1f(Gl.getUniformLocation(this.sdfBoulderProg, 'uChemWeather'), P.chemWeather ?? 0.45);
+            Gl.uniform3f(this._u(this.sdfBoulderProg, 'uWorldOffset'), B.x + B.width * 0.5, SimBaseFloorY, B.z + B.depth * 0.5);
+            Gl.uniform4f(this._u(this.sdfBoulderProg, 'uRegionXZ'), B.x, B.z, B.width, B.depth);
+            Gl.uniform1f(this._u(this.sdfBoulderProg, 'uSimGridRes'), Sim.gridRes);
+            Gl.uniform1i(this._u(this.sdfBoulderProg, 'uMaterialTheme'), Sim._themeCode());
+            Gl.uniform4fv(this._u(this.sdfBoulderProg, 'uHardnessParams'), Hu.hardnessVec);
+            Gl.uniform4fv(this._u(this.sdfBoulderProg, 'uStrataOrient'), Hu.strataVec);
+            Gl.uniform4fv(this._u(this.sdfBoulderProg, 'uClimate'), Clim.snowVec);
+            Gl.uniform4f(this._u(this.sdfBoulderProg, 'uLayerVis'), P.lithologyOpacity ?? 1.0, P.fabricStrength ?? 0.0, P.snowVisOpacity ?? 1.0, P.waterVisOpacity ?? 1.0);
+            Gl.uniform1f(this._u(this.sdfBoulderProg, 'uSeed'), P.seed ?? 1337);
+            Gl.uniform1f(this._u(this.sdfBoulderProg, 'uChemWeather'), P.chemicalWeathering ?? P.chemWeather ?? 0.45);
             Sim._bindStrataColumnUniforms(this.sdfBoulderProg);
 
             Gl.activeTexture(Gl.TEXTURE0); Gl.bindTexture(Gl.TEXTURE_2D, Sim.terrainTex[Sim.terrainIdx]);
@@ -2560,7 +2853,7 @@ export class TerrainOceanViewport
             {
                 const Cnt = Buckets[BIdx];
                 if (!Cnt) continue;
-                Gl.uniform1i(Gl.getUniformLocation(this.sdfBoulderProg, 'uRockArchetype'), BIdx);
+                Gl.uniform1i(this._u(this.sdfBoulderProg, 'uRockArchetype'), BIdx);
                 Gl.bindBuffer(Gl.ARRAY_BUFFER, this.boulderInstVbo);
                 Gl.bufferData(Gl.ARRAY_BUFFER, Calv.bucketData[BIdx].subarray(0, Cnt * 16), Gl.DYNAMIC_DRAW);
                 Gl.drawElementsInstanced(Gl.TRIANGLES, 36, Gl.UNSIGNED_SHORT, 0, Cnt);
@@ -2616,7 +2909,7 @@ export class TerrainOceanViewport
         Gl.enable(Gl.BLEND);
         Gl.blendFunc(Gl.SRC_ALPHA, Gl.ONE_MINUS_SRC_ALPHA);
         Gl.useProgram(this.lineProg);
-        Gl.uniformMatrix4fv(Gl.getUniformLocation(this.lineProg, 'uViewProj'), false, ViewProj);
+        Gl.uniformMatrix4fv(this._u(this.lineProg, 'uViewProj'), false, ViewProj);
         Gl.bindVertexArray(this.lineVao);
         Gl.bindBuffer(Gl.ARRAY_BUFFER, this.lineVbo);
         Gl.bufferData(Gl.ARRAY_BUFFER, new Float32Array(Data), Gl.STREAM_DRAW);
@@ -2678,7 +2971,7 @@ export class TerrainOceanViewport
         Gl.enable(Gl.BLEND);
         Gl.blendFunc(Gl.SRC_ALPHA, Gl.ONE_MINUS_SRC_ALPHA);
         Gl.useProgram(this.lineProg);
-        Gl.uniformMatrix4fv(Gl.getUniformLocation(this.lineProg, 'uViewProj'), false, ViewProj);
+        Gl.uniformMatrix4fv(this._u(this.lineProg, 'uViewProj'), false, ViewProj);
         Gl.bindVertexArray(this.lineVao);
         Gl.bindBuffer(Gl.ARRAY_BUFFER, this.lineVbo);
         Gl.bufferData(Gl.ARRAY_BUFFER, new Float32Array(Data), Gl.STREAM_DRAW);

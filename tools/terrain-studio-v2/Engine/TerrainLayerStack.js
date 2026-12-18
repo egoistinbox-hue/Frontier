@@ -13,6 +13,7 @@ import {
 import { DEFAULT_EROSION_PARAMS } from './Simulation/ErosionPresets5079.js';
 import { DEFAULT_FROST_PARAMS, createSnowEffectPreset } from './Simulation/FrostWeathering.js';
 import { createStrataColumnPreset } from './Simulation/StratigraphicColumn.js';
+import { climateRegimeFor } from './Simulation/SeasonalClimate.js';
 import {
     LANDFORM_FAMILIES,
     LANDFORM_PLACEMENT_MODES,
@@ -3214,26 +3215,74 @@ export function SyncGpuEngineFromRegionStack(Region, GpuEngine, GlobalSimConfig 
     const P = GpuEngine.params;
     const Stack = Array.isArray(Region.stack) ? Region.stack : [];
 
-    // 1. Seasonal climate & global studio config
-    if (GlobalSimConfig.climateEnabled !== undefined) P.climateEnabled = !!GlobalSimConfig.climateEnabled;
-    if (GlobalSimConfig.climateRegimeId) P.climateRegimeId = GlobalSimConfig.climateRegimeId;
+    // 1. Seasonal climate & global studio config (keep BOTH legacy flags & 5079 SeasonalClimate keys in sync!)
+    if (GlobalSimConfig.climateEnabled !== undefined)
+    {
+        P.climateEnabled = !!GlobalSimConfig.climateEnabled;
+        P.seasonalClimateMode = P.climateEnabled ? 1 : 0;
+    }
+    if (GlobalSimConfig.climateRegimeId)
+    {
+        const RawId = String(GlobalSimConfig.climateRegimeId);
+        const NormId = RawId === 'temperate-maritime' ? 'temperate-oceanic' : RawId;
+        const Regime = climateRegimeFor(NormId);
+        P.climateRegimeId = Regime.id;
+        P.climateRegime = Regime.code;
+    }
+    else if (Number.isFinite(GlobalSimConfig.climateRegime))
+    {
+        const Regime = climateRegimeFor(GlobalSimConfig.climateRegime);
+        P.climateRegimeId = Regime.id;
+        P.climateRegime = Regime.code;
+    }
     if (Number.isFinite(GlobalSimConfig.latitudeDeg)) P.climateLatitudeDeg = GlobalSimConfig.latitudeDeg;
     if (Number.isFinite(GlobalSimConfig.startDay)) P.climateStartDayOfYear = GlobalSimConfig.startDay;
     if (Number.isFinite(GlobalSimConfig.climateYearsToSimulate)) P.climateYearsToSimulate = GlobalSimConfig.climateYearsToSimulate;
+    if (Number.isFinite(GlobalSimConfig.climateStepsPerYear)) P.climateStepsPerYear = GlobalSimConfig.climateStepsPerYear;
     if (Number.isFinite(GlobalSimConfig.materialTheme)) P.materialTheme = GlobalSimConfig.materialTheme;
     if (Number.isFinite(GlobalSimConfig.fabricMode)) P.fabricMode = GlobalSimConfig.fabricMode;
+    if (Number.isFinite(GlobalSimConfig.fabricStrength)) P.fabricStrength = GlobalSimConfig.fabricStrength;
     if (GlobalSimConfig.showParticles !== undefined) P.showParticles = !!GlobalSimConfig.showParticles;
     if (GlobalSimConfig.showOutcrops !== undefined) P.showOutcrops = !!GlobalSimConfig.showOutcrops;
+    if (GlobalSimConfig.grassEnabled !== undefined) P.grassEnabled = !!GlobalSimConfig.grassEnabled;
+    if (Number.isFinite(GlobalSimConfig.grassDensity)) P.grassDensity = GlobalSimConfig.grassDensity;
+    if (GlobalSimConfig.autoScaleParticleDensity !== undefined) P.autoScaleParticleDensity = !!GlobalSimConfig.autoScaleParticleDensity;
     if (Number.isFinite(GlobalSimConfig.particleCount)) P.particleCount = GlobalSimConfig.particleCount;
+    if (GlobalSimConfig.brushMode !== undefined) P.brushMode = GlobalSimConfig.brushMode;
+    if (Number.isFinite(GlobalSimConfig.brushRadius)) P.brushRadius = GlobalSimConfig.brushRadius;
 
     // Track whether the region has authored composable simulation layers
     const HasLayer = (t) => Stack.some(L => L && L.type === t);
     const ActiveLayers = (t) => Stack.filter(L => L && L.enabled !== false && L.type === t);
+    const AnyAuthoredSimLayer = HasLayer('sim-hydraulic') || HasLayer('sim-cryo-frost')
+        || HasLayer('sim-wind') || HasLayer('sim-thermal-fracture') || HasLayer('sim-chemical');
+    const HadOverride = GpuEngine._hadLayerOverride || (GpuEngine._hadLayerOverride = Object.create(null));
+    const ShouldResetLayer = (t) => Boolean(AnyAuthoredSimLayer || Options.resetAbsentParams || HadOverride[t]);
+
+    // Explicit reset of simulation process flags before applying the current stack so removing
+    // a `sim-*` layer never leaves stale `true` flags or prior-region parameters enabled.
+    if (AnyAuthoredSimLayer)
+    {
+        P.simHydraulicPlaying = false;
+        P.simCryoPlaying = false;
+        P.simWindPlaying = false;
+        P.simRockfallPlaying = false;
+        P.simChemicalPlaying = false;
+    }
+    else
+    {
+        P.simHydraulicPlaying = DEFAULT_EROSION_PARAMS.simHydraulicPlaying !== false;
+        P.simCryoPlaying = DEFAULT_EROSION_PARAMS.simCryoPlaying !== false;
+        P.simWindPlaying = DEFAULT_EROSION_PARAMS.simWindPlaying !== false;
+        P.simRockfallPlaying = DEFAULT_EROSION_PARAMS.simRockfallPlaying !== false;
+        P.simChemicalPlaying = DEFAULT_EROSION_PARAMS.simChemicalPlaying !== false;
+    }
 
     // 2. Stratigraphic Column & Mineral Horizons
     const StrataLayers = ActiveLayers('stratigraphic-beds');
     if (HasLayer('stratigraphic-beds'))
     {
+        HadOverride['stratigraphic-beds'] = true;
         P.strataLayerEnabled = StrataLayers.length > 0;
         const TopStrata = StrataLayers[StrataLayers.length - 1];
         if (TopStrata)
@@ -3275,10 +3324,24 @@ export function SyncGpuEngineFromRegionStack(Region, GpuEngine, GlobalSimConfig 
         }
     }
 
+    else if (ShouldResetLayer('stratigraphic-beds'))
+    {
+        HadOverride['stratigraphic-beds'] = false;
+        P.strataLayerEnabled = true;
+        P.strataColumnEnabled = false;
+        P.strataStrength = DEFAULT_EROSION_PARAMS.strataStrength;
+        P.strataFreq = DEFAULT_EROSION_PARAMS.strataFreq;
+        P.strataDip = DEFAULT_EROSION_PARAMS.strataDip;
+        P.strataStrike = DEFAULT_EROSION_PARAMS.strataStrike;
+        P.rockHardness = DEFAULT_EROSION_PARAMS.rockHardness;
+        P.faultWeakness = DEFAULT_EROSION_PARAMS.faultWeakness;
+    }
+
     // 3. Hydraulic Rain & Runoff Layer
     const HydLayers = ActiveLayers('sim-hydraulic');
     if (HasLayer('sim-hydraulic'))
     {
+        HadOverride['sim-hydraulic'] = true;
         if (HydLayers.length === 0) P.simHydraulicPlaying = false;
         else
         {
@@ -3292,11 +3355,20 @@ export function SyncGpuEngineFromRegionStack(Region, GpuEngine, GlobalSimConfig 
             if (L.sedimentCarry !== undefined && L.sedimentCapacity === undefined) P.sedimentCapacity = L.sedimentCarry;
         }
     }
+    else if (ShouldResetLayer('sim-hydraulic'))
+    {
+        HadOverride['sim-hydraulic'] = false;
+        for (const K of ['rainIntensity', 'erosionStrength', 'sedimentCapacity', 'depositionRate', 'evaporation', 'particleInertia', 'pipeFlowBlend', 'emitterMode', 'headwaterFlow', 'lakeRetention'])
+        {
+            if (DEFAULT_EROSION_PARAMS[K] !== undefined) P[K] = DEFAULT_EROSION_PARAMS[K];
+        }
+    }
 
     // 4. Cryo / Snow / Frost Layer
     const CryoLayers = ActiveLayers('sim-cryo-frost');
     if (HasLayer('sim-cryo-frost'))
     {
+        HadOverride['sim-cryo-frost'] = true;
         if (CryoLayers.length === 0) P.simCryoPlaying = false;
         else
         {
@@ -3308,11 +3380,21 @@ export function SyncGpuEngineFromRegionStack(Region, GpuEngine, GlobalSimConfig 
             }
         }
     }
+    else if (ShouldResetLayer('sim-cryo-frost'))
+    {
+        HadOverride['sim-cryo-frost'] = false;
+        for (const K of ['snowline', 'snowfallRate', 'glacierStrength', 'iceMeltRate', 'snowEffectPreset', ...Object.keys(DEFAULT_FROST_PARAMS)])
+        {
+            if (DEFAULT_EROSION_PARAMS[K] !== undefined) P[K] = DEFAULT_EROSION_PARAMS[K];
+            else if (DEFAULT_FROST_PARAMS[K] !== undefined) P[K] = DEFAULT_FROST_PARAMS[K];
+        }
+    }
 
     // 5. Wind Erosion & Saltation Layer
     const WindLayers = ActiveLayers('sim-wind');
     if (HasLayer('sim-wind'))
     {
+        HadOverride['sim-wind'] = true;
         if (WindLayers.length === 0) P.simWindPlaying = false;
         else
         {
@@ -3324,11 +3406,20 @@ export function SyncGpuEngineFromRegionStack(Region, GpuEngine, GlobalSimConfig 
             }
         }
     }
+    else if (ShouldResetLayer('sim-wind'))
+    {
+        HadOverride['sim-wind'] = false;
+        for (const K of ['windSpeed', 'windAzimuth', 'windShiftMode', 'windShiftRange', 'windShiftCycles', 'windErosionRate', 'windAbrasion', 'windDeposition', 'windTurbulence', 'windSandSupply', 'windCurtainHeight', 'windFluting', 'windStreamlining', 'windDeflation', 'dryAeolianMode'])
+        {
+            if (DEFAULT_EROSION_PARAMS[K] !== undefined) P[K] = DEFAULT_EROSION_PARAMS[K];
+        }
+    }
 
     // 6. Thermal Talus & Rockfall Layer
     const TalusLayers = ActiveLayers('sim-thermal-fracture');
     if (HasLayer('sim-thermal-fracture'))
     {
+        HadOverride['sim-thermal-fracture'] = true;
         if (TalusLayers.length === 0) P.simRockfallPlaying = false;
         else
         {
@@ -3340,11 +3431,20 @@ export function SyncGpuEngineFromRegionStack(Region, GpuEngine, GlobalSimConfig 
             }
         }
     }
+    else if (ShouldResetLayer('sim-thermal-fracture'))
+    {
+        HadOverride['sim-thermal-fracture'] = false;
+        for (const K of ['talusAngle', 'rockfallRate', 'boulderDensity'])
+        {
+            if (DEFAULT_EROSION_PARAMS[K] !== undefined) P[K] = DEFAULT_EROSION_PARAMS[K];
+        }
+    }
 
     // 7. Chemical Weathering Layer
     const ChemLayers = ActiveLayers('sim-chemical');
     if (HasLayer('sim-chemical'))
     {
+        HadOverride['sim-chemical'] = true;
         if (ChemLayers.length === 0) P.simChemicalPlaying = false;
         else
         {
@@ -3356,11 +3456,20 @@ export function SyncGpuEngineFromRegionStack(Region, GpuEngine, GlobalSimConfig 
             }
         }
     }
+    else if (ShouldResetLayer('sim-chemical'))
+    {
+        HadOverride['sim-chemical'] = false;
+        for (const K of ['chemRate', 'chemRust', 'chemHydrolysis', 'chemDissolution', 'chemSalt', 'chemVarnish', 'chemCopper', 'chemicalWeathering'])
+        {
+            if (DEFAULT_EROSION_PARAMS[K] !== undefined) P[K] = DEFAULT_EROSION_PARAMS[K];
+        }
+    }
 
     // 8. 6-DOF SDF Boulder Placement Layer
     const RockLayers = ActiveLayers('rock-placement');
     if (HasLayer('rock-placement'))
     {
+        HadOverride['rock-placement'] = true;
         if (RockLayers.length === 0) P.showOutcrops = false;
         else
         {
@@ -3369,6 +3478,13 @@ export function SyncGpuEngineFromRegionStack(Region, GpuEngine, GlobalSimConfig 
             if (L.boulderDensity !== undefined) P.boulderDensity = L.boulderDensity;
             if (L.rockfallRate !== undefined) P.rockfallRate = L.rockfallRate;
         }
+    }
+    else if (ShouldResetLayer('rock-placement'))
+    {
+        HadOverride['rock-placement'] = false;
+        P.showOutcrops = GlobalSimConfig.showOutcrops !== undefined
+            ? !!GlobalSimConfig.showOutcrops
+            : (DEFAULT_EROSION_PARAMS.showOutcrops !== false);
     }
 }
 

@@ -70,3 +70,41 @@ The **core GPU erosion shaders and supporting physics modules were ported almost
 4. **Dual erosion path (`TerrainWorldEditor.js:4071`):** legacy CPU `ApplyErosionToRegion` (`Engine/ErosionPhysicsEngine.js`) still exists separately from `GpuErosionEngine5079`.
 
 *(Both imported tools are kept faithful to their upstream code; none of the upstream bugs above were altered yet so the port audit stays reproducible. They can be patched directly once we begin building landscapes.)*
+
+---
+
+## v22 Remediation Update (`tools/terrain-studio-v2/` — 2026-12-17)
+
+`tools/terrain-studio-original/` remains **completely untouched** as the `5079e133` reference. The following fixes and performance upgrades were applied in `tools/terrain-studio-v2/` (with `index.html` importmap & script tags bumped to `?v=20261217a`):
+
+### Fixed Audit Items
+- **A. Original `5079` visual shaders & 3D grass restored:**
+  - Copied `src/erosion/grass-system.js` → `Engine/Simulation/GrassSystem5079.js` (`MAX_GRASS_TUFTS = 44000`, `buildGrassTuftMesh()` 5-blade curved 3D tuft) and registered it in `index.html` importmap.
+  - Added `TERRAIN_RENDER_MASKED_FRAG` (bilinear `sdfFieldTex.g` discard for `sdf2D > 0.25` when `uUseRegionMask > 0.5`) and `GRASS_INSTANCE_SCALED_VERT` (`maxGrassDist = max(455.0, span * 0.95)`, `hC < 0.25` cull) to `Engine/Simulation/ErosionShaders5079.js`.
+  - Wired `renderSky()`, `renderTerrain()`, `renderRocks()`, `renderGrass()`, and `renderParticles()` in `GpuErosionEngine5079.js` using shared LOD plinth meshes (`64–512`, `(N+2)×(N+2)` skirt) placed via `Translate(cx, baseFloorY, cz) * Scale(spanX/worldSpan, 1, spanZ/worldSpan)`.
+  - Defaulted `TerrainOceanViewport.renderMode` to `'fidelity5079'` (with UI toggle `#render-mode-select` to switch to `'sdf-raymarch'`; regions with `hasVol3D` overhangs, Gaea map lenses, wireframe grid, contours, or falloff lens 1 automatically fall back to `PURE_SDF_LANDSCAPE_FS`).
+  - `SimActive` now triggers on `hasGpuSourceFromRegion || stepCount > 0` (not only after `stepCount > 0`).
+- **B. Particle density, scale & rectangular bounds:**
+  - Replaced hardcoded `256` particle texture stride in `PARTICLE_STEP_FRAG`, `PARTICLE_SCATTER_VERT`, and `PARTICLE_RENDER_VERT` with `textureSize(..., 0).x`.
+  - Raised particle texture cap to `512 × 256` (`MAX_GPU_PARTICLES = 131,072`; `512 × 128` on software GL) and added area-normalized `getEffectiveParticleCount()` (`autoScaleParticleDensity` toggle in Simulation inspector).
+  - `uploadFromRegionRuntime` and `readbackToRegionRuntime` now read `Rt.coverage` (with `Rt.mask` fallback), keep non-zero heights above `0.001` (setting `hasRegionMask`), store `regionSpanX`/`regionSpanZ`, set `worldSpan = sqrt(spanX * spanZ)`, and scale `cloudHeight` proportionally.
+- **C. Startup defaults, seasonal climate sync & sticky layers:**
+  - `TerrainWorldEditor.js` now initializes `this.gpuSim` from `DEFAULT_EROSION_PARAMS` (`particleCount: 26624`, `materialTheme: 1`) and `climateDefaultsForLandscape('icelandic-highlands')` (exposing `CLIMATE_REGIMES_5079` and `All-Process` vs seasonal mode).
+  - `SyncGpuEngineFromRegionStack` (`Engine/TerrainLayerStack.js`) syncs both legacy keys (`climateEnabled`, `climateRegimeId`, aliasing `'temperate-maritime'` → `'temperate-oceanic'`) and `5079` `SeasonalClimate` keys (`seasonalClimateMode`, `climateRegime`), populates `telemetry.seasonName` + `climateSeason`, resets the 5 `sim*Playing` flags when any `sim-*` layer is authored, and resets absent-layer numeric params when `AnyAuthoredSimLayer || Options.resetAbsentParams || _hadLayerOverride[t]` (avoiding preset stomping when no layer was ever authored).
+- **D. Restored `5079` engine methods & interactive brush:**
+  - Restored `proceduralModifiers` GPU loop and `'layered-plateau'` fallback in `resetSimulation()`, plus `stepThermalTalusOnly()`, `seedInitialSnow()`, `_fabricCode()`, `_getLayerVisUniforms()`, and `extractMeshForExport()`.
+  - Restored interactive `uBrush` modes (`cloudburst`, `raise`, `carve`) in `GpuErosionEngine5079.stepSimulation()` and wired pointer/wheel forwarding (`sim-cloudburst`, `sim-raise`, `sim-carve`) in `TerrainOceanViewport.js`.
+- **E. Integration bugs & pure-GPU architecture:**
+  1. `TerrainWorldEditor.js` passes `{ gridSize, deferSimBuffers, isSoftwareGl }` (and `GpuErosionEngine5079` also accepts legacy `gridRes` / `terrainResolution` aliases and maintains `this.gridRes` & `telemetry.gridRes`).
+  2. `PURE_SDF_LANDSCAPE_FS` `computeRockAlbedo` subtracts `regCenterXZ = 0.5 * (uBoxMin.xz + uBoxMax.xz)` before sampling strata/hardness, uses `P.chemicalWeathering ?? P.chemWeather ?? 0.45`, and replaces `unusedMode` with live `uFabricMode` (`1–4`) + `uLayerVis.y`.
+  3. Detached legacy CPU `ErosionPhysicsEngine.js` and `this.sim.group` (plus its legacy CPU RAF tick) from `TerrainWorldEditor.js` (preserving `this.sim.{mapLensId, rampId, stampId, stampStrength}` for Gaea map lenses/ramps/stamps). Transport controls, `_simStepDays`, RAF-chunked cancelable `_simBakeYears`, `_simReset`, and HUD all drive `GpuErosionEngine5079` directly, with `#sim-scope-select` for solo vs synchronized multi-region stepping (`syncClockFrom`). (`Engine/ErosionPhysicsEngine.js` remains on disk only for `TerrainWorldValidation.mjs` backwards compatibility.)
+
+### Performance & Memory Upgrades
+- **Per-`gl` `WeakMap` `SHARED_GL_CACHE`** in `GpuErosionEngine5079.js`: compiles all 24 shader programs once per WebGL2 context, shares VAOs / LOD plinth meshes / grass tuft & rock atlas buffers, and caches uniform locations via `_u()` (77 lookups cached; 35 cached in `TerrainOceanViewport.js` via `GetCachedULoc`).
+- **Async PBO + `fenceSync` telemetry** (every 32 steps on hardware GL, sync/64 on software GL): zero blocking `gl.readPixels` during upload or live stepping; zero-alloc `render*` transforms (`_tmpMat4`) and `_strataFastSig` dirty check.
+- **Lazy simulation scratch buffers & VRAM control:** `RGBA16F` aux maps, `deferSimBuffers: true` on `previewOnly` regions, `releaseScratchBuffers()` on dormant regions when `>4` exist, and per-region `dispose()` that leaves shared programs/VAOs intact (automatically called when a region is removed from `world.regions`).
+- **Viewport culling & range:** 6-plane Gribb-Hartmann AABB frustum culling (including `_renderWindDebug3D` scoped to `CulledVisible`), `Far = 90000`, wheel range `40..45000`.
+
+### Remaining Unported Original Modules (Intentionally Superseded)
+- `src/erosion/{terrain-stack-pipeline,pipeline-shaders,terrain-stack-presets,sdf-cave-mesher}.js` and `src/geology/*` remain in `tools/terrain-studio-original/` only; v2 replaces them with `Engine/TerrainLayerStack.js`, `BuildVolumetric3DSdfVolume` (true-3D overhangs/caves), `Engine/TerrainLandformPrimitives.js`, and `Engine/RockCliff/*` (`RockFormation 2.0` / `Rock Studio 3`).
+

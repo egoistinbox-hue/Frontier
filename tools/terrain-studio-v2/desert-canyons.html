@@ -4,19 +4,22 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Desert Canyons Showcase — Terrain Studio v2 (Project Zero)</title>
-  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218h" />
-  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218h" />
+  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218i" />
+  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218i" />
   <script type="importmap">
   {
     "imports": {
-      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218h",
-      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218h",
-      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218h",
-      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218h",
-      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218h",
-      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218h",
-      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218h",
-      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218h"
+      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218i",
+      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218i",
+      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218i",
+      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218i",
+      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218i",
+      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218i",
+      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218i",
+      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218i",
+      "./Engine/DesertCanyon/RockSurfaceRelief.js": "./Engine/DesertCanyon/RockSurfaceRelief.js?v=20261218i",
+      "./Engine/DesertCanyon/CaveVaultMesh.js": "./Engine/DesertCanyon/CaveVaultMesh.js?v=20261218i",
+      "./Engine/DesertCanyon/CompositeGridBuilder.js": "./Engine/DesertCanyon/CompositeGridBuilder.js?v=20261218i"
     }
   }
   </script>
@@ -174,6 +177,37 @@
     .dc-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
     .dc-grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
     .dc-sep { height: 1px; background: var(--pz-line); margin: 2px 0; }
+    .dc-relief-chip {
+      display: flex; align-items: center; gap: 6px;
+      height: 28px; padding: 0 8px; border-radius: 9px;
+      border: 1px solid var(--pz-line); background: rgba(255,255,255,0.03);
+      color: var(--pz-muted); font: 500 10.5px/1 var(--pz-font);
+      cursor: pointer; text-align: left; transition: all 110ms ease;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .dc-relief-chip:hover { border-color: var(--pz-line-strong); color: var(--pz-text); }
+    .dc-relief-chip.is-on {
+      background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.42); color: #fff;
+    }
+    .dc-relief-dot {
+      width: 7px; height: 7px; border-radius: 999px; flex: 0 0 auto;
+      background: rgba(255,255,255,0.20);
+    }
+    .dc-relief-chip.is-on .dc-relief-dot { background: #34d399; box-shadow: 0 0 6px rgba(52,211,153,0.65); }
+    .dc-tile-row {
+      display: grid; grid-template-columns: 36px minmax(0, 1fr) 54px; gap: 5px; align-items: center;
+    }
+    .dc-tile-tag {
+      font: 600 10px/1 var(--pz-mono); color: var(--pz-muted); text-transform: uppercase;
+    }
+    .dc-lock-btn {
+      height: 28px; border-radius: 8px; border: 1px solid var(--pz-line);
+      background: rgba(52,211,153,0.12); color: #6ee7b7;
+      font: 600 10px/1 var(--pz-font); cursor: pointer;
+    }
+    .dc-lock-btn.is-locked {
+      background: rgba(248,113,113,0.18); border-color: rgba(248,113,113,0.48); color: #fca5a5;
+    }
 
     /* Styled select caret inside Project Zero .studio-select */
     #dc-drawer.pz-right .studio-select {
@@ -398,8 +432,8 @@
     <button id="dc-toggle-drawer" class="pz-btn" type="button">Panels</button>
     <div class="dc-chip">
       <div>
-        <div id="dc-title">11 · S-Bend Cathedral Canyon</div>
-        <div id="dc-subtitle">WebGL2 GPU · GpuErosionEngine5079 · Unified Rock 2.0 Bedrock</div>
+        <div id="dc-title">11 + 12 · S-Bend &amp; Overhanging Gorge</div>
+        <div id="dc-subtitle">Unified Multi-Landscape GPU Grid · 3D Overhangs &amp; Cave · Rock 2.0</div>
       </div>
     </div>
     <div class="dc-spacer"></div>
@@ -416,7 +450,7 @@
         <summary>
           <span>Scene &amp; Resolution</span>
           <span class="dc-sum-right">
-            <span id="dc-map-count-badge" class="section-badge">11 Maps</span>
+            <span id="dc-map-count-badge" class="section-badge">12 Maps</span>
             <span class="dc-chev"></span>
           </span>
         </summary>
@@ -451,11 +485,71 @@
             <div id="dc-gpu-badge" class="dc-hint">WebGL2 GPU · Detecting…</div>
             <div id="dc-res-warn" class="dc-warn" hidden>High resolution uses more VRAM. Mesh LOD scales automatically for smooth FPS.</div>
           </div>
+
+          <div class="dc-sep"></div>
+          <div class="property-row">
+            <div class="dc-label-row">
+              <span class="property-label">Landscape Grid (Unified Sim)</span>
+              <span id="dc-grid-span-meta" class="dc-label-meta">1600 m</span>
+            </div>
+            <div class="dc-grid3">
+              <button class="pz-btn" type="button" data-grid-mode="1x1" title="Single 1000×1000 m landscape">1×1</button>
+              <button class="pz-btn is-active" type="button" data-grid-mode="2x1" title="2 linked landscapes simulating as 1 (default: #11 + #12 Gorge &amp; Cave)">2×1</button>
+              <button class="pz-btn" type="button" data-grid-mode="2x2" title="4 landscapes in a unified 2×2 grid simulating simultaneously as 1">2×2 (4)</button>
+            </div>
+            <div id="dc-grid-slots" style="display:flex;flex-direction:column;gap:5px;margin-top:4px;"></div>
+            <div class="dc-hint">All grid tiles live in ONE continuous GPU terrain — water &amp; erosion cross seams live. Toggle Lock to freeze any tile.</div>
+          </div>
+
+          <div class="property-row">
+            <span class="property-label">Quick Views</span>
+            <div class="dc-grid3">
+              <button class="pz-btn is-active" type="button" data-cam="hero">Hero</button>
+              <button class="pz-btn" type="button" data-cam="seam">Seam Link</button>
+              <button class="pz-btn" type="button" data-cam="cave">Gorge &amp; Cave</button>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <!-- 1b. Non-Uniform Rock Surface Detail (Replaces uniform waffle/crisscross) -->
+      <details class="property-group" open>
+        <summary>
+          <span>Rock Surface Detail</span>
+          <span class="dc-sum-right">
+            <span id="dc-relief-badge" class="section-badge">4 ON</span>
+            <span class="dc-chev"></span>
+          </span>
+        </summary>
+        <div class="group-content">
+          <div class="property-row">
+            <label class="property-label" for="dc-relief-preset">Detail Recipe</label>
+            <select id="dc-relief-preset" class="studio-select"></select>
+          </div>
+          <div class="property-row">
+            <span class="property-label">Combine Layers (Multi-Select)</span>
+            <div id="dc-relief-layers" class="dc-grid2"></div>
+          </div>
+          <div class="property-row">
+            <label class="property-label" for="dc-relief-strength">Relief Strength</label>
+            <div class="slider-control">
+              <div class="value-pill">
+                <input id="dc-relief-strength-num" type="number" step="0.05" value="1.15" />
+                <span class="unit-cell">×</span>
+              </div>
+              <input id="dc-relief-strength" class="pill-range" type="range" min="0" max="2.5" step="0.05" value="1.15" />
+            </div>
+          </div>
+          <div class="dc-grid2">
+            <button id="dc-relief-apply" class="pz-btn pz-btn-primary" type="button" title="Fast ~0.3 s update onto cached bedrock without re-tracing Rock 2.0 SDFs">Apply Detail</button>
+            <button id="dc-relief-reerode" class="pz-btn" type="button" title="Apply selected detail layers and re-run the initial GPU erosion passes">Apply &amp; Erode</button>
+          </div>
+          <div class="dc-hint">Organic, domain-warped geometric relief (zero uniform grid/waffle). Mix 1 or many layers, then erode on GPU.</div>
         </div>
       </details>
 
       <!-- 2. True 3D Canyon Walls Push / Pull (Overhangs & Undercuts) -->
-      <details class="property-group" open>
+      <details class="property-group">
         <summary>
           <span>Canyon Walls · 3D Push/Pull</span>
           <span class="dc-sum-right">
@@ -490,7 +584,7 @@
                 <input id="dc-oh-top-num" type="number" step="0.5" value="11.5" />
                 <span class="unit-cell">m</span>
               </div>
-              <input id="dc-oh-top" class="pill-range" type="range" min="-16" max="26" step="0.5" value="11.5" />
+              <input id="dc-oh-top" class="pill-range" type="range" min="-16" max="36" step="0.5" value="11.5" />
             </div>
           </div>
 
@@ -501,7 +595,7 @@
                 <input id="dc-oh-mid-num" type="number" step="0.5" value="9.5" />
                 <span class="unit-cell">m</span>
               </div>
-              <input id="dc-oh-mid" class="pill-range" type="range" min="-14" max="24" step="0.5" value="9.5" />
+              <input id="dc-oh-mid" class="pill-range" type="range" min="-14" max="30" step="0.5" value="9.5" />
             </div>
           </div>
 
@@ -512,7 +606,7 @@
                 <input id="dc-oh-base-num" type="number" step="0.5" value="6.5" />
                 <span class="unit-cell">m</span>
               </div>
-              <input id="dc-oh-base" class="pill-range" type="range" min="-10" max="20" step="0.5" value="6.5" />
+              <input id="dc-oh-base" class="pill-range" type="range" min="-10" max="26" step="0.5" value="6.5" />
             </div>
           </div>
 
@@ -573,6 +667,10 @@
           <div class="dc-grid2">
             <button id="dc-oh-reset-sculpt" class="pz-btn" type="button">Reset Sculpt</button>
             <button id="dc-oh-reset-proc" class="pz-btn" type="button">Preset Defaults</button>
+          </div>
+          <div class="toggle-row">
+            <label class="property-label" for="dc-tog-caves">3D Cave Vaults &amp; Bridges</label>
+            <label class="switch"><input id="dc-tog-caves" type="checkbox" checked /><span></span></label>
           </div>
           <div id="dc-oh-stats" class="dc-hint">Paint a cliff wall in Push/Pull · Right-drag or Alt-drag to orbit/pan</div>
         </div>
@@ -635,6 +733,26 @@
               <option value="8">AO &amp; Ridge Curvature</option>
             </select>
           </div>
+          <div class="dc-sep"></div>
+          <div class="dc-subhead">Erosion Masking (Freeze Sides / Paint)</div>
+          <div class="toggle-row">
+            <label class="property-label" for="dc-tog-mask-overlay">Show Lock Overlay (Red)</label>
+            <label class="switch"><input id="dc-tog-mask-overlay" type="checkbox" /><span></span></label>
+          </div>
+          <div class="dc-grid3">
+            <button class="pz-btn" type="button" data-mask-pat="all">Erode All</button>
+            <button class="pz-btn" type="button" data-mask-pat="west">West Only</button>
+            <button class="pz-btn" type="button" data-mask-pat="east">East Only</button>
+            <button class="pz-btn" type="button" data-mask-pat="north">North Only</button>
+            <button class="pz-btn" type="button" data-mask-pat="south">South Only</button>
+            <button class="pz-btn" type="button" data-mask-pat="invert">Invert</button>
+          </div>
+          <div class="dc-grid3">
+            <button class="pz-btn is-active" type="button" data-brush="orbit">Orbit</button>
+            <button class="pz-btn" type="button" data-brush="mask-lock" title="Paint crimson lock mask — blocks all erosion">Paint Lock</button>
+            <button class="pz-btn" type="button" data-brush="mask-unlock" title="Erase lock mask — allow erosion here">Paint Erode</button>
+          </div>
+          <div class="dc-hint">Locked areas stay completely frozen during hydraulic, wind, thermal &amp; chemical erosion. Uses the Wall Brush radius.</div>
         </div>
       </details>
 
@@ -790,8 +908,10 @@
           </div>
           <div class="property-row">
             <span class="property-label">Camera Preset</span>
-            <div class="dc-grid4">
+            <div class="dc-grid3">
               <button class="pz-btn is-active" type="button" data-cam="hero">Hero</button>
+              <button class="pz-btn" type="button" data-cam="seam">Seam Link</button>
+              <button class="pz-btn" type="button" data-cam="cave">Gorge &amp; Cave</button>
               <button class="pz-btn" type="button" data-cam="ground">Ground</button>
               <button class="pz-btn" type="button" data-cam="aerial">Aerial</button>
               <button class="pz-btn" type="button" data-cam="falloff">Falloff</button>
@@ -821,6 +941,6 @@
 
   <div id="dc-error" hidden></div>
 
-  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218h"></script>
+  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218i"></script>
 </body>
 </html>

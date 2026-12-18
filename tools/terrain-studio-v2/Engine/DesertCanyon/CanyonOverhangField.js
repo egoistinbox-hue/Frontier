@@ -24,7 +24,8 @@ export const DEFAULT_OVERHANG_PARAMS = Object.freeze({
 });
 
 const PRESET_OVERHANG_TUNING = Object.freeze({
-    's-bend-cathedral-canyon': { strength: 0.82, topProtrude: 9.0,  midRecess: 7.5,  baseRecess: 5.0, strataLedge: 0.28, noiseScale: 1.05 },
+    's-bend-cathedral-canyon': { strength: 0.90, topProtrude: 10.5, midRecess: 8.5,  baseRecess: 5.5, strataLedge: 0.28, noiseScale: 1.05 },
+    'overhanging-water-gorge': { strength: 1.38, topProtrude: 22.0, midRecess: 18.0, baseRecess: 15.5, strataLedge: 0.44, noiseScale: 1.05 },
     'emerald-slot-oasis':      { strength: 0.90, topProtrude: 9.5,  midRecess: 9.0,  baseRecess: 6.5, strataLedge: 0.48, noiseScale: 1.10 },
     'valley-of-fire-canyon':   { strength: 0.92, topProtrude: 11.0, midRecess: 9.0,  baseRecess: 6.0, strataLedge: 0.48, noiseScale: 0.95 },
     'monument-spire-corridor': { strength: 0.90, topProtrude: 10.5, midRecess: 8.8,  baseRecess: 6.0, strataLedge: 0.45, noiseScale: 0.95 },
@@ -130,7 +131,9 @@ export function buildOverhangField(channels, params = DEFAULT_OVERHANG_PARAMS, o
 
     const { bed, coarse, fine, water, cut } = channels;
     const roadBytes = opts.roadBytes || null; // optional Uint8Array(srcR*srcR*4)
+    const boostSrc = opts.overhangBoost || null; // optional Float32Array(srcR*srcR) per-tile overhang multiplier
     const cutGrid = cut ? new Float32Array(n) : null;
+    const boostGrid = boostSrc ? new Float32Array(n) : null;
     const scaleIdx = (srcR - 1) / Math.max(1, R - 1);
 
     for (let z = 0; z < R; z++) {
@@ -142,6 +145,7 @@ export function buildOverhangField(channels, params = DEFAULT_OVERHANG_PARAMS, o
             const si = sRow + sx;
             hGrid[dRow + x] = bed[si] + coarse[si] + fine[si];
             if (cutGrid) cutGrid[dRow + x] = Math.max(0, cut[si] || 0);
+            if (boostGrid) boostGrid[dRow + x] = Math.max(0.25, Math.min(2.6, boostSrc[si] || 1.0));
             const wDepth = water ? water[si] : 0;
             let dry = 1.0 - smoothstep(0.03, 0.24, wDepth);
             if (roadBytes) {
@@ -349,21 +353,26 @@ export function buildOverhangField(channels, params = DEFAULT_OVERHANG_PARAMS, o
                 }
             }
 
+            const tileBoost = boostGrid ? boostGrid[i] : 1.0;
             let d = (
                 topProtrude * envTop * patchTop * topBias
                 - midRecess * envMid * patchMid * recBias
                 - baseRecess * envBase * patchBase * recBias
                 + strataOff
                 - erosionCutIn
-            ) * strength * wallMask * hFade * hScale;
+            ) * strength * tileBoost * wallMask * hFade * hScale;
 
             // Self-intersection guard against opposite canyon walls and thin fin/spire back-faces
+            // (relaxed slightly when tileBoost > 1.25 so narrow overhanging water gorges can pinch tightly overhead)
+            const outCap = tileBoost > 1.2 ? 32.0 : 22.0;
+            const inCap = tileBoost > 1.2 ? 26.0 : 18.5;
+            const clearFrac = tileBoost > 1.2 ? 0.38 : 0.28;
             if (d > 0) {
-                d = Math.min(d, 20.0, frontClear * 0.28);
+                d = Math.min(d, outCap, frontClear * clearFrac);
                 if (d > maxOutM) maxOutM = d;
                 if (d > 2.0) overhangCells++;
             } else if (d < 0) {
-                d = -Math.min(-d, 17.5, backThick * 0.25);
+                d = -Math.min(-d, inCap, backThick * 0.28);
                 if (-d > maxInM) maxInM = -d;
                 if (d < -2.0) recessCells++;
             }

@@ -1571,6 +1571,7 @@ export class GpuErosionEngine5079 {
       this._bindTex(this.progThermalTalus, 'uRockObstacleTex', this.obstacleTex[this.obstacleIdx], 1);
       this._bindTex(this.progThermalTalus, 'uSnowTex', this.snowTex[this.snowIdx], 2);
       this._bindTex(this.progThermalTalus, 'uFrostTex', this.frostTex[this.frostIdx], 3);
+      this._bindTex(this.progThermalTalus, 'uErosionGuideTex', this.erosionGuideTex || this.dummyZeroTex, 4);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       this.terrainIdx = nextTalus;
     }
@@ -2184,6 +2185,7 @@ export class GpuErosionEngine5079 {
         this._bindTex(this.progThermalTalus, 'uRockObstacleTex', this.obstacleTex[this.obstacleIdx], 1);
         this._bindTex(this.progThermalTalus, 'uSnowTex', this.snowTex[this.snowIdx], 2);
         this._bindTex(this.progThermalTalus, 'uFrostTex', this.frostTex[this.frostIdx], 3);
+        this._bindTex(this.progThermalTalus, 'uErosionGuideTex', this.erosionGuideTex || this.dummyZeroTex, 4);
         gl.uniform4f(this._u(this.progThermalTalus, 'uTalusParams'), R, cellSize, p.talusAngle, p.worldSpan);
         gl.uniform4fv(this._u(this.progThermalTalus, 'uHardnessParams'), hardnessVec);
         gl.uniform4fv(this._u(this.progThermalTalus, 'uStrataOrient'), strataVec);
@@ -2529,10 +2531,11 @@ export class GpuErosionEngine5079 {
     gl.uniform1f(this._u(prog, 'uChemVis'), p.chemicalWeathering ?? DEFAULT_EROSION_PARAMS.chemicalWeathering);
     gl.uniform1f(this._u(prog, 'uHasCaves'), 0.0);
     gl.uniform1f(this._u(prog, 'uUseVecDisp'), opts.vecDispTex ? 1.0 : 0.0);
+    gl.uniform1f(this._u(prog, 'uMaskOverlay'), opts.maskOverlay ? 1.0 : 0.0);
     const wh = opts.worldHorizon;
     gl.uniform4f(this._u(prog, 'uWorldHorizon'), wh ? wh[0] : 0, wh ? wh[1] : 0, wh ? wh[2] : 0, wh ? 1.0 : 0.0);
     const ef = opts.edgeFalloff;
-    gl.uniform4f(this._u(prog, 'uEdgeFalloff'), ef ? ef[0] : 0.72, ef ? ef[1] : 0.98, ef?.[2] ? 1.0 : 0.0, opts.roadTex ? 1.0 : 0.0);
+    gl.uniform4f(this._u(prog, 'uEdgeFalloff'), ef ? ef[0] : 0.72, ef ? ef[1] : 0.98, ef ? Number(ef[2] || 0) : 0.0, opts.roadTex ? 1.0 : 0.0);
     const ep = opts.edgePlainCol;
     gl.uniform4f(this._u(prog, 'uEdgePlainCol'), ep ? ep[0] : 0, ep ? ep[1] : 0, ep ? ep[2] : 0, ep ? 1.0 : 0.0);
     this._bindTex(prog, 'uRoadTex', opts.roadTex || this.dummyZeroTex, 11);

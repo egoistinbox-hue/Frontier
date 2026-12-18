@@ -23,6 +23,7 @@ import {
 } from '../TerrainLayerStack.js';
 import {
     DESERT_CANYON_PRESETS,
+    DESERT_CANYON_MAP,
     LIGHTING_PRESETS,
     WORLD_SPAN_M
 } from './DesertCanyonPresets.js';
@@ -36,6 +37,21 @@ import {
     applyOverhangBrush,
     sampleVecDispBilinear
 } from './CanyonOverhangField.js';
+import {
+    RELIEF_LAYERS,
+    RELIEF_PRESETS,
+    createDefaultReliefConfig,
+    matchReliefPreset,
+    applyRockSurfaceRelief
+} from './RockSurfaceRelief.js';
+import { buildCaveVaultMesh } from './CaveVaultMesh.js';
+import {
+    GRID_MODES,
+    DEFAULT_GRID_SLOTS,
+    getGridLayout,
+    compositeTileBuffers,
+    buildUserErosionMask
+} from './CompositeGridBuilder.js';
 import { windCompassFromAzimuth } from '../Simulation/WindFieldDebug.js';
 
 const DEG2RAD = Math.PI / 180;
@@ -214,7 +230,7 @@ float terrainShadow(vec3 wp, vec3 L) {
 }
 
 void main() {
-  vec3 N = normalize(vNormal);
+  vec3 N = normalize(gl_FrontFacing ? vNormal : -vNormal);
   vec3 L = normalize(uSunDir);
   vec3 baseLin = pow(max(vColor, vec3(0.0)), vec3(2.2));
   if (uTintAmt > 0.001) {
@@ -423,7 +439,7 @@ class Rock2BakePool
         this.useWorkers = typeof Worker !== 'undefined';
         if (this.useWorkers)
         {
-            const url = new URL('./DesertRock2Worker.js?v=20261218h', import.meta.url);
+            const url = new URL('./DesertRock2Worker.js?v=20261218i', import.meta.url);
             for (let i = 0; i < count; i++)
             {
                 try
@@ -496,7 +512,7 @@ class Rock2BakePool
         if (!this.useWorkers && this.queue.length > 0)
         {
             const item = this.queue.shift();
-            import('./DesertRock2Worker.js?v=20261218h')
+            import('./DesertRock2Worker.js?v=20261218i')
                 .then(mod => item.resolve(mod.bakeDesertRock2Sync(item.req)))
                 .catch(item.reject)
                 .finally(() => this._pump());
@@ -548,14 +564,25 @@ export class DesertCanyonViewerApp
         this.resOptions = TERRAIN_RESOLUTION_OPTIONS.filter(r => r <= this.maxTexSize);
         if (this.resOptions.length === 0) this.resOptions = [256, 512];
         const reqRes = Number(urlParams.get('res'));
-        // Default to 1024x1024 on hardware GPUs (0.98 m/px height resolution); 512 on software GL
+        // Multi-landscape grid mode: default to '2x1' (#11 S-Bend + #12 Overhanging Gorge & Cave)
+        // unless ?grid= overrides or a specific non-11 ?map= is requested without ?grid=.
+        const reqMapEarly = urlParams.get('map');
+        const reqGrid = urlParams.get('grid');
+        const wantDefaultSingle = Boolean(reqMapEarly && reqMapEarly !== '11' && reqMapEarly !== 's-bend-cathedral-canyon' && !reqGrid);
+        this.gridMode = (reqGrid && GRID_MODES[reqGrid]) ? reqGrid : (wantDefaultSingle ? '1x1' : '2x1');
+        this.gridSlots = [...DEFAULT_GRID_SLOTS];
+        this.tileLocks = [false, false, false, false];
+        this.gridLayout = getGridLayout(this.gridMode);
+        this.worldSpan = this.gridLayout.worldSpan;
+
+        // Default to 1024x1024 on hardware GPUs; 512 on software GL
         const defaultRes = (!isLikelySoftware && this.resOptions.includes(1024))
             ? 1024
             : (this.resOptions.includes(512) ? 512 : this.resOptions[0]);
         this.gridRes = this.resOptions.includes(reqRes) ? reqRes : defaultRes;
         this.gpu = new GpuErosionEngine5079(this.gl, null, {
             gridSize: this.gridRes,
-            worldSpan: WORLD_SPAN_M
+            worldSpan: this.worldSpan
         });
         this.gridRes = this.gpu.gridRes;
         this._configureParticleBudget(this.gridRes);
@@ -568,6 +595,17 @@ export class DesertCanyonViewerApp
         this._readRawBuf = null;
         this._readVelBuf = null;
         this._lastStatusUiMs = 0;
+        this._preReliefBed = null;
+        this._preReliefCoarse = null;
+        this._preReliefFine = null;
+        this._preReliefWater = null;
+        this._baseGuideBytes = null;
+        this.userMaskBytes = null;
+        this._overhangBoost = null;
+        this.reliefConfig = createDefaultReliefConfig('havasu-gorge');
+        this.showMaskOverlay = false;
+        this.showCaveVaults = true;
+        this.caveVaultMeshes = [];
 
         this.progSky = compileProg(this.gl, SKY_VERT, SKY_FRAG, 'DesertSky');
         this.progPlain = compileProg(this.gl, PLAIN_VERT, PLAIN_FRAG, 'DesertPlain');
@@ -577,7 +615,7 @@ export class DesertCanyonViewerApp
         this.guideTex = this._createRgba8Texture(this.gridRes);
         this.vecDispTex = this._createRgba32fTexture(4);
         this.gpu.erosionGuideTex = this.guideTex;
-        this.windVisuals = new WindErosionVisuals(this.gl, WORLD_SPAN_M);
+        this.windVisuals = new WindErosionVisuals(this.gl, this.worldSpan);
 
         // Default to Preset #11 (S-Bend Cathedral Canyon — unified Rock 2.0 bedrock)
         const defIdx = Math.max(0, DESERT_CANYON_PRESETS.findIndex(p => p.index === 11 || p.id === 's-bend-cathedral-canyon'));
@@ -776,12 +814,13 @@ export class DesertCanyonViewerApp
         const p = this.gpu.params;
         const maxRes = 512;
         const field = buildOverhangField(this.channels, this.overhangParams, {
-            worldSpan: WORLD_SPAN_M,
+            worldSpan: this.worldSpan,
             maxRes,
-            falloffInner: preset.falloff.inner,
-            falloffOuter: preset.falloff.outer,
+            falloffInner: this.gridMode === '1x1' ? preset.falloff.inner : 0.80,
+            falloffOuter: this.gridMode === '1x1' ? preset.falloff.outer : 0.96,
             seed: this.seed,
             roadBytes: this.roadBytes && this.roadBytes.length === this.channels.res * this.channels.res * 4 ? this.roadBytes : null,
+            overhangBoost: this._overhangBoost,
             strataEnabled: Boolean(p.strataColumnEnabled),
             strataBeds: p.strataBeds,
             strataBaseM: p.strataColumnBaseM,
@@ -873,21 +912,21 @@ export class DesertCanyonViewerApp
         const dl = Math.hypot(dx, dy, dz) || 1;
         dx /= dl; dy /= dl; dz /= dl;
 
-        const half = WORLD_SPAN_M * 0.5;
+        const half = this.worldSpan * 0.5;
         const useVd = Boolean(this.vecDispRgba && this.vecDispRes > 1 && (this.overhangParams.enabled || this.hasManualSculpt));
         const surfaceYAt = (wx, wz) =>
         {
             const base = this.sampleChannels(wx, wz).h;
             if (!useVd) return base;
             // Fixed-point 1-step inverse shift so ray-picking catches protruding overhangs & recessed alcoves accurately
-            sampleVecDispBilinear(this.vecDispRgba, this.vecDispRes, WORLD_SPAN_M, wx, wz, _tmpDispPick);
+            sampleVecDispBilinear(this.vecDispRgba, this.vecDispRes, this.worldSpan, wx, wz, _tmpDispPick);
             const s2 = this.sampleChannels(wx - _tmpDispPick[0], wz - _tmpDispPick[2]).h;
             return s2 + _tmpDispPick[1];
         };
 
         let prevT = 2.0;
         let prevDiff = 1e6;
-        const maxT = 2800;
+        const maxT = 4600;
         let step = 4.0;
         for (let t = 4.0; t <= maxT; t += step)
         {
@@ -924,8 +963,14 @@ export class DesertCanyonViewerApp
 
     _strokeOverhangBrush(hit)
     {
-        if (!hit || !this.overhangField || !this.overhangSculpt) return;
-        const res = applyOverhangBrush(this.overhangSculpt, this.overhangField, WORLD_SPAN_M, {
+        if (!hit) return;
+        if (this.brushMode === 'mask-lock' || this.brushMode === 'mask-unlock')
+        {
+            this._strokeMaskBrush(hit, this.brushMode === 'mask-lock');
+            return;
+        }
+        if (!this.overhangField || !this.overhangSculpt) return;
+        const res = applyOverhangBrush(this.overhangSculpt, this.overhangField, this.worldSpan, {
             mode: this.brushMode,
             x: hit.x,
             y: hit.y,
@@ -970,11 +1015,16 @@ export class DesertCanyonViewerApp
         ]);
     }
 
-    _organicFalloff(wx, wz, seed, foCfg)
+    _organicFalloff(wx, wz, seed, foCfg, span = this.worldSpan)
     {
-        const r = Math.hypot(wx, wz) / (WORLD_SPAN_M * 0.5);
-        const warpMask = 1.0 - Smoothstep(0.80, 0.95, r);
-        const warp = (Fbm2D(wx * 0.0028 + seed * 0.13, wz * 0.0028 - seed * 0.09, 3, 0.5, 2.0, seed) - 0.5) * 2.0 * (foCfg?.warp ?? 0.10) * warpMask;
+        const half = span * 0.5;
+        const rRad = Math.hypot(wx, wz) / half;
+        // In multi-landscape grids use a soft rounded-square falloff so all 4 quadrant corners keep full terrain
+        const r = this.gridMode !== '1x1'
+            ? Mix(rRad, Math.max(Math.abs(wx), Math.abs(wz)) / half, 0.72)
+            : rRad;
+        const warpMask = 1.0 - Smoothstep(0.82, 0.96, r);
+        const warp = (Fbm2D(wx * 0.0028 + seed * 0.13, wz * 0.0028 - seed * 0.09, 3, 0.5, 2.0, seed) - 0.5) * 2.0 * (foCfg?.warp ?? 0.08) * warpMask;
         return 1.0 - Smoothstep(foCfg?.inner ?? 0.58, foCfg?.outer ?? 0.96, r + warp);
     }
 
@@ -1091,20 +1141,141 @@ export class DesertCanyonViewerApp
         return out;
     }
 
-    _buildInitialTerrain(preset, seed)
+    _applySplinesToBuffers(splines, stageWanted, preset, seed, R, span, skipEdgeFade, bed, fine, water, guideBytes)
     {
-        const R = this.gridRes;
+        const half = span * 0.5;
+        const step = span / (R - 1);
+        for (const sp of splines)
+        {
+            if (stageWanted != null && (sp.stage || 'main') !== stageWanted) continue;
+            const poly = SampleCatmullRomPolyline(sp.points, 12);
+            const hw = Math.max(8, sp.width * 0.5);
+            const bank = Clamp(sp.bankSmooth ?? 0.5, 0.12, 1.0);
+            const warpAmp = sp.warpAmp ?? 0.44;
+            const maxReach = hw * (1.0 + bank) * (1.0 + warpAmp * 0.6);
+            const sMin = sp.springRange?.[0] ?? 0.7;
+            const sMax = sp.springRange?.[1] ?? 1.0;
+            const noFade = skipEdgeFade || sp.noEdgeFade === true;
+            for (let z = 0; z < R; z++)
+            {
+                const wz = -half + z * step;
+                for (let x = 0; x < R; x++)
+                {
+                    const wx = -half + x * step;
+                    const q = distToPolyline2D(wx, wz, poly);
+                    if (q.dist >= maxReach) continue;
+                    const edgeWarp = (Fbm2D(wx * 0.011 + seed * 0.07, wz * 0.011 - seed * 0.05, 3, 0.5, 2.0, seed) - 0.5) * hw * warpAmp;
+                    const d = Math.max(0, q.dist + edgeWarp);
+                    const reach = hw * (1.0 + bank);
+                    if (d >= reach) continue;
+                    const nd = d / reach;
+                    const prof = Math.pow(1.0 - Smoothstep(0, 1, nd), Mix(2.0, 0.85, bank));
+                    const i = z * R + x;
+                    const rFrac = Math.hypot(wx, wz) / half;
+                    const wide = !!preset.wideSplines;
+                    const edgeFade = noFade ? 1.0 : (1.0 - Smoothstep(wide ? 0.68 : 0.56, wide ? 0.90 : 0.84, rFrac));
+                    const core = (1.0 - Smoothstep(hw * 0.25, hw * 1.05, d)) * edgeFade;
+                    const targetHere = (sp.targetY != null)
+                        ? Mix(sp.targetY, sp.targetYEnd ?? sp.targetY, q.along)
+                        : null;
+
+                    if (sp.mode === 'canyon')
+                    {
+                        bed[i] = Math.max(4.5, bed[i] - (sp.seedDepth || 48) * prof * edgeFade);
+                        fine[i] *= (1.0 - core * 0.65);
+                    }
+                    else if (sp.mode === 'river')
+                    {
+                        const rivFade = noFade ? 1.0 : (1.0 - Smoothstep(wide ? 0.68 : 0.52, wide ? 0.88 : 0.78, rFrac));
+                        const prevB = bed[i];
+                        if (targetHere != null)
+                        {
+                            bed[i] = Mix(prevB, targetHere, prof * 0.94 * rivFade);
+                        }
+                        else
+                        {
+                            bed[i] = Math.max(5.0, prevB - (sp.seedDepth || 10) * prof * rivFade);
+                        }
+                        const lowEnough = targetHere == null || bed[i] < targetHere + 3.4;
+                        if (sp.waterSeed && core > 0.20 && lowEnough && rivFade > 0.15)
+                        {
+                            water[i] = Math.max(water[i], sp.waterSeed * core * rivFade);
+                        }
+                    }
+                    else if (sp.mode === 'lake')
+                    {
+                        const target = targetHere ?? 8.0;
+                        bed[i] = Mix(bed[i], target, prof * 0.92 * edgeFade);
+                        if (sp.waterSeed && prof > 0.18)
+                        {
+                            water[i] = Math.max(water[i], sp.waterSeed * prof * edgeFade);
+                        }
+                    }
+                    else if (sp.mode === 'grade' || sp.mode === 'erg')
+                    {
+                        const target = targetHere ?? 12.0;
+                        bed[i] = Mix(bed[i], target, prof * (sp.mode === 'erg' ? 0.86 : (wide ? 0.82 : 0.72)) * edgeFade);
+                    }
+
+                    if (sp.fineSeed && prof > 0.15)
+                    {
+                        const jit = (hash01(x, z, seed ^ 0x33) - 0.5) * 0.12;
+                        fine[i] = Math.max(fine[i], Math.max(0, (sp.fineSeed + jit) * prof * edgeFade));
+                    }
+                    if (sp.guideErode)
+                    {
+                        const rb = Math.round(Clamp(core * sp.guideErode, 0, 1) * 255);
+                        if (rb > guideBytes[i * 4]) guideBytes[i * 4] = rb;
+                    }
+                    if (sp.guideSpring && q.along >= sMin && q.along <= sMax)
+                    {
+                        const gb = Math.round(Clamp(core * sp.guideSpring, 0, 1) * 255);
+                        if (gb > guideBytes[i * 4 + 1]) guideBytes[i * 4 + 1] = gb;
+                    }
+                    if (sp.guideErg)
+                    {
+                        const ab = Math.round(Clamp(prof * sp.guideErg * edgeFade, 0, 1) * 255);
+                        if (ab > guideBytes[i * 4 + 3]) guideBytes[i * 4 + 3] = ab;
+                    }
+                    if (sp.guideSink && q.along >= 0.45 && core > 0.35)
+                    {
+                        guideBytes[i * 4] = Math.max(guideBytes[i * 4], 244);
+                        guideBytes[i * 4 + 3] = Math.max(guideBytes[i * 4 + 3], 252);
+                    }
+                }
+            }
+        }
+    }
+
+    _resampleChannel(src, srcR, dstR)
+    {
+        if (srcR === dstR) return new Float32Array(src);
+        const out = new Float32Array(dstR * dstR);
+        const sc = (srcR - 1) / (dstR - 1);
+        for (let z = 0; z < dstR; z++)
+        {
+            const fz = z * sc, z0 = Math.floor(fz), z1 = Math.min(srcR - 1, z0 + 1), tz = fz - z0;
+            for (let x = 0; x < dstR; x++)
+            {
+                const fx = x * sc, x0 = Math.floor(fx), x1 = Math.min(srcR - 1, x0 + 1), tx = fx - x0;
+                const a = src[z0 * srcR + x0], b = src[z0 * srcR + x1];
+                const c = src[z1 * srcR + x0], d = src[z1 * srcR + x1];
+                out[z * dstR + x] = a + (b - a) * tx + (c - a) * tz + (a - b - c + d) * tx * tz;
+            }
+        }
+        return out;
+    }
+
+    _buildSingleTileBuffer(preset, seed, R, isComposite)
+    {
         const n = R * R;
         const rng = createRng(seed ^ (preset.index * 9973));
         const feats = preset.buildFeatures(rng);
-        this.activeAnchors = feats.anchors || {};
-
         let bed = new Float32Array(n);
         let coarse = new Float32Array(n);
         let fine = new Float32Array(n);
         let water = new Float32Array(n);
 
-        this.gpu.params.seed = seed;
         if (preset.baseLandscape)
         {
             this.gpu.applyLandscapePreset(preset.baseLandscape);
@@ -1114,7 +1285,10 @@ export class DesertCanyonViewerApp
             this.gpu.params.seasonalClimateMode = 'off';
             this.gpu.resetSimulation();
             const cpu0 = this._readGpuChannelsToCpu(false);
-            bed = cpu0.bed; coarse = cpu0.coarse; fine = cpu0.fine; water = cpu0.water;
+            bed = this._resampleChannel(cpu0.bed, cpu0.res, R);
+            coarse = this._resampleChannel(cpu0.coarse, cpu0.res, R);
+            fine = this._resampleChannel(cpu0.fine, cpu0.res, R);
+            water = this._resampleChannel(cpu0.water, cpu0.res, R);
             if (feats.landforms.length > 0)
             {
                 const addH = this._evaluateLandformLayers(feats.landforms, R);
@@ -1123,13 +1297,10 @@ export class DesertCanyonViewerApp
         }
         else
         {
-            Object.assign(this.gpu.params, DEFAULT_EROSION_PARAMS, preset.terrainParams);
-            this.gpu.params.seed = seed;
-            this.gpu.params.climateEnabled = false;
-            this.gpu.params.seasonalClimateMode = 'off';
             const baseH = feats.landforms.length > 0 ? this._evaluateLandformLayers(feats.landforms, R) : new Float32Array(n);
             const floorM = preset.baseFloorM ?? 14;
             const initFine = preset.initialFineM ?? 0.35;
+            const cell = WORLD_SPAN_M / (R - 1);
             for (let z = 0; z < R; z++)
             {
                 for (let x = 0; x < R; x++)
@@ -1142,9 +1313,7 @@ export class DesertCanyonViewerApp
                         const hR = baseH[z * R + Math.min(R - 1, x + 1)];
                         const hD = baseH[Math.max(0, z - 1) * R + x];
                         const hU = baseH[Math.min(R - 1, z + 1) * R + x];
-                        const cell = WORLD_SPAN_M / (R - 1);
                         const sl = Math.hypot((hR - hL) / (2 * cell), (hU - hD) / (2 * cell));
-                        // Loose fine sand sits only on gentle/moderate ground; steep cliffs start bare rock
                         const flat = 1.0 - Smoothstep(0.18, 0.44, sl);
                         const jit = (hash01(x, z, seed) - 0.5) * 0.06;
                         fine[i] = Math.max(0, (initFine + jit) * flat);
@@ -1153,155 +1322,27 @@ export class DesertCanyonViewerApp
             }
         }
 
-        const useStrataCol = preset.useStrataColumn === true;
-        this.gpu.params.materialTheme = preset.materialTheme;
-        this.gpu.params.strataLayerEnabled = true;
-        this.gpu.params.strataColumnEnabled = useStrataCol;
-        this.gpu.params.strataColumnPreset = preset.strataColumnPreset || 'grand-canyon';
-        this.gpu.params.strataColumnBaseM = preset.strataColumnBaseM ?? 0;
-        this.gpu.params.strataColumnColorStrength = useStrataCol ? (preset.strataColumnColorStrength ?? 0.36) : 0.0;
-        this.gpu.params.strataBeds = createStrataColumnPreset(this.gpu.params.strataColumnPreset);
-        this.gpu._strataFastSig = null;
-        this.gpu.params.showOutcrops = this.showCalvedRocks;
-        this.gpu.params.showWater = this.showWater;
-        this.gpu.params.waterLayerEnabled = this.showWater;
-        this.gpu.params.showParticles = this.showParticles;
-        this.gpu.params.snowfallRate = 0.0;
-        this.gpu.params.snowline = 0.99;
-
-        const half = WORLD_SPAN_M * 0.5;
-        const step = WORLD_SPAN_M / (R - 1);
-        // RGBA8 spline-guided erosion mask (R=river/canyon erode, G=spring water, B=trail protect, A=wind erg)
         const guideBytes = new Uint8Array(n * 4);
         const roadBytes = new Uint8Array(n * 4);
+        const skipFade = isComposite || preset.id === 'overhanging-water-gorge';
+        this._applySplinesToBuffers(feats.splines, 'pre', preset, seed, R, WORLD_SPAN_M, skipFade, bed, fine, water, guideBytes);
 
-        // Helper: apply splines for a given stage ('pre' before Rock 2.0 embed, 'main' after main embed)
-        const applySplineStage = (stageWanted) =>
-        {
-            for (const sp of feats.splines)
-            {
-                const st = sp.stage || 'main';
-                if (st !== stageWanted) continue;
-                const poly = SampleCatmullRomPolyline(sp.points, 12);
-                const hw = Math.max(8, sp.width * 0.5);
-                const bank = Clamp(sp.bankSmooth ?? 0.5, 0.12, 1.0);
-                const warpAmp = sp.warpAmp ?? 0.44;
-                const maxReach = hw * (1.0 + bank) * (1.0 + warpAmp * 0.6);
-                const sMin = sp.springRange?.[0] ?? 0.7;
-                const sMax = sp.springRange?.[1] ?? 1.0;
-                for (let z = 0; z < R; z++)
-                {
-                    const wz = -half + z * step;
-                    for (let x = 0; x < R; x++)
-                    {
-                        const wx = -half + x * step;
-                        const q = distToPolyline2D(wx, wz, poly);
-                        if (q.dist >= maxReach) continue;
-                        // Organic noise warp prevents straight ruler-like channel cuts
-                        const edgeWarp = (Fbm2D(wx * 0.011 + seed * 0.07, wz * 0.011 - seed * 0.05, 3, 0.5, 2.0, seed) - 0.5) * hw * warpAmp;
-                        const d = Math.max(0, q.dist + edgeWarp);
-                        const reach = hw * (1.0 + bank);
-                        if (d >= reach) continue;
-                        const nd = d / reach;
-                        const prof = Math.pow(1.0 - Smoothstep(0, 1, nd), Mix(2.0, 0.85, bank));
-                        const i = z * R + x;
-                        const rFrac = Math.hypot(wx, wz) / half;
-                        const wide = !!preset.wideSplines;
-                        const edgeFade = 1.0 - Smoothstep(wide ? 0.68 : 0.56, wide ? 0.90 : 0.84, rFrac);
-                        const core = (1.0 - Smoothstep(hw * 0.25, hw * 1.05, d)) * edgeFade;
-                        const targetHere = (sp.targetY != null)
-                            ? Mix(sp.targetY, sp.targetYEnd ?? sp.targetY, q.along)
-                            : null;
-
-                        if (sp.mode === 'canyon')
-                        {
-                            bed[i] = Math.max(4.5, bed[i] - (sp.seedDepth || 48) * prof * edgeFade);
-                            fine[i] *= (1.0 - core * 0.65);
-                        }
-                        else if (sp.mode === 'river')
-                        {
-                            const rivFade = 1.0 - Smoothstep(wide ? 0.68 : 0.52, wide ? 0.88 : 0.78, rFrac);
-                            const prevB = bed[i];
-                            if (targetHere != null)
-                            {
-                                bed[i] = Mix(prevB, targetHere, prof * 0.94 * rivFade);
-                            }
-                            else
-                            {
-                                bed[i] = Math.max(5.0, prevB - (sp.seedDepth || 10) * prof * rivFade);
-                            }
-                            // Only seed standing water inside actual low valley channel bed (never paint vertically up a cliff!)
-                            const lowEnough = targetHere == null || bed[i] < targetHere + 3.2;
-                            if (sp.waterSeed && core > 0.22 && lowEnough && rivFade > 0.15)
-                            {
-                                water[i] = Math.max(water[i], sp.waterSeed * core * rivFade);
-                            }
-                        }
-                        else if (sp.mode === 'lake')
-                        {
-                            const target = targetHere ?? 8.0;
-                            bed[i] = Mix(bed[i], target, prof * 0.90 * edgeFade);
-                            if (sp.waterSeed && prof > 0.20)
-                            {
-                                water[i] = Math.max(water[i], sp.waterSeed * prof * edgeFade);
-                            }
-                        }
-                        else if (sp.mode === 'grade' || sp.mode === 'erg')
-                        {
-                            const target = targetHere ?? 12.0;
-                            bed[i] = Mix(bed[i], target, prof * (sp.mode === 'erg' ? 0.86 : (wide ? 0.78 : 0.72)) * edgeFade);
-                        }
-
-                        if (sp.fineSeed && prof > 0.15)
-                        {
-                            const jit = (hash01(x, z, seed ^ 0x33) - 0.5) * 0.12;
-                            fine[i] = Math.max(fine[i], Math.max(0, (sp.fineSeed + jit) * prof * edgeFade));
-                        }
-
-                        if (sp.guideErode)
-                        {
-                            const rb = Math.round(Clamp(core * sp.guideErode, 0, 1) * 255);
-                            if (rb > guideBytes[i * 4]) guideBytes[i * 4] = rb;
-                        }
-                        if (sp.guideSpring && q.along >= sMin && q.along <= sMax)
-                        {
-                            const gb = Math.round(Clamp(core * sp.guideSpring, 0, 1) * 255);
-                            if (gb > guideBytes[i * 4 + 1]) guideBytes[i * 4 + 1] = gb;
-                        }
-                        if (sp.guideErg)
-                        {
-                            const ab = Math.round(Clamp(prof * sp.guideErg * edgeFade, 0, 1) * 255);
-                            if (ab > guideBytes[i * 4 + 3]) guideBytes[i * 4 + 3] = ab;
-                        }
-                    }
-                }
-            }
-        };
-
-        // 1. Pre-embed valley floor splines (if any)
-        applySplineStage('pre');
-
-        // 2. Embed main Rock Formation 2.0 cliffs/monoliths directly into bedrock BEFORE GPU erosion (unified simulation!)
-        this.embeddedRockCount = 0;
+        let embeddedCount = 0;
+        const maxSdfRes = isComposite ? 320 : 512;
         if (Array.isArray(feats.embeddedRock2) && feats.embeddedRock2.length > 0)
         {
-            this.embeddedRockCount += embedRock2FormationsIntoHeightfield(feats.embeddedRock2, {
-                res: R, worldSpan: WORLD_SPAN_M, seed, bed, coarse, fine, water, stageFilter: 'main'
+            embeddedCount += embedRock2FormationsIntoHeightfield(feats.embeddedRock2, {
+                res: R, worldSpan: WORLD_SPAN_M, seed, bed, coarse, fine, water, stageFilter: 'main', maxSdfRes, microReliefScale: 0
+            });
+        }
+        this._applySplinesToBuffers(feats.splines, 'main', preset, seed, R, WORLD_SPAN_M, skipFade, bed, fine, water, guideBytes);
+        if (Array.isArray(feats.embeddedRock2) && feats.embeddedRock2.length > 0)
+        {
+            embeddedCount += embedRock2FormationsIntoHeightfield(feats.embeddedRock2, {
+                res: R, worldSpan: WORLD_SPAN_M, seed, bed, coarse, fine, water, stageFilter: 'river-ledge', maxSdfRes, microReliefScale: 0
             });
         }
 
-        // 3. Main splines (rivers, lakes, canyons, pale sandy point-bars, erg basins) + uErosionGuideTex
-        applySplineStage('main');
-
-        // 4. Optional low flat stepped riverside Rock 2.0 slab ledges embedded right into the riverbank/waterline
-        if (Array.isArray(feats.embeddedRock2) && feats.embeddedRock2.length > 0)
-        {
-            this.embeddedRockCount += embedRock2FormationsIntoHeightfield(feats.embeddedRock2, {
-                res: R, worldSpan: WORLD_SPAN_M, seed, bed, coarse, fine, water, stageFilter: 'river-ledge'
-            });
-        }
-
-        // Map 05 Tassili: keep erg sand strictly inside the low basin; elevate dark mesas stay crisp bare rock
         if (preset.ergBasinSandM > 0)
         {
             const maxBed = preset.ergBasinMaxBedM ?? 22;
@@ -1316,7 +1357,7 @@ export class DesertCanyonViewerApp
                     }
                     else
                     {
-                        const mask = (1.0 - Smoothstep(maxBed - 6, maxBed, bed[i]));
+                        const mask = 1.0 - Smoothstep(maxBed - 6, maxBed, bed[i]);
                         const jit = (hash01(x, z, seed ^ 0x99) - 0.5) * 0.14;
                         fine[i] = Math.max(fine[i], Math.max(0, (preset.ergBasinSandM + jit) * mask));
                         guideBytes[i * 4 + 3] = Math.max(guideBytes[i * 4 + 3], Math.round(mask * 255));
@@ -1325,24 +1366,9 @@ export class DesertCanyonViewerApp
             }
         }
 
-        // Smooth organic radial falloff to y = 0 (strictly 0 past r = outer; zero square cutoff)
-        for (let z = 0; z < R; z++)
-        {
-            const wz = -half + z * step;
-            for (let x = 0; x < R; x++)
-            {
-                const wx = -half + x * step;
-                const i = z * R + x;
-                const fo = this._organicFalloff(wx, wz, seed, preset.falloff);
-                bed[i] *= fo;
-                coarse[i] *= fo;
-                fine[i] *= fo;
-                water[i] *= Smoothstep(0.24, 0.62, fo);
-            }
-        }
-
-        // Clean, zero-pit natural trails/roads: wide gentle equalization + guide.b protection during erosion
-        this.activeRoadPolys = [];
+        const half = WORLD_SPAN_M * 0.5;
+        const step = WORLD_SPAN_M / (R - 1);
+        const roadPolys = [];
         const sampleHLocal = (wx, wz) =>
         {
             const ix = Clamp(Math.round((wx + half) / step), 0, R - 1);
@@ -1353,7 +1379,7 @@ export class DesertCanyonViewerApp
         for (const rd of feats.roads)
         {
             const poly = SampleCatmullRomPolyline(rd.points, 14);
-            this.activeRoadPolys.push({ poly, widthM: rd.widthM, kind: rd.kind });
+            roadPolys.push({ poly, widthM: rd.widthM, kind: rd.kind });
             const rawY = poly.map(p => sampleHLocal(p[0], p[1]));
             const smoothY = new Float32Array(rawY.length);
             for (let k = 0; k < rawY.length; k++)
@@ -1379,12 +1405,11 @@ export class DesertCanyonViewerApp
                     const q = distToPolyline2D(wx, wz, poly);
                     if (q.dist >= gradeReach) continue;
                     const rFrac = Math.hypot(wx, wz) / half;
-                    const endFade = 1.0 - Smoothstep(0.74, 0.92, rFrac);
+                    const endFade = isComposite ? 1.0 : (1.0 - Smoothstep(0.74, 0.92, rFrac));
                     const i = z * R + x;
                     if (water[i] > 0.12) continue;
                     const ty = Mix(smoothY[q.seg], smoothY[Math.min(smoothY.length - 1, q.seg + 1)], q.t);
                     const cur = bed[i] + coarse[i] + fine[i];
-                    // Never carve a vertical pit into a steep slope: cap smoothing only when terrain is close to road grade
                     const diff = ty - cur;
                     if (Math.abs(diff) < 12.0)
                     {
@@ -1393,28 +1418,355 @@ export class DesertCanyonViewerApp
                         bed[i] = Math.max(0.0, bed[i] + delta * 0.72);
                         fine[i] = Math.max(0.0, fine[i] + delta * 0.28);
                     }
-                    const prot = (1.0 - Smoothstep(hw * 0.6, gradeReach, q.dist)) * endFade;
+                    const prot = (1.0 - Smoothstep(hw * 0.6, gradeReach, q.dist)) * endFade * 0.85;
                     guideBytes[i * 4 + 2] = Math.max(guideBytes[i * 4 + 2], Math.round(prot * 255));
                     const mask = (1.0 - Smoothstep(hw * 0.45, hw * 1.15, q.dist)) * endFade;
                     const mb = Math.round(mask * 255);
-                    if (mb > roadBytes[i * 4])
-                    {
-                        roadBytes[i * 4] = mb;
-                        roadBytes[i * 4 + 1] = kindByte;
-                    }
+                    if (mb > roadBytes[i * 4]) { roadBytes[i * 4] = mb; roadBytes[i * 4 + 1] = kindByte; }
                 }
             }
         }
+        return { preset, res: R, bed, coarse, fine, water, guideBytes, roadBytes, embeddedCount, anchors: feats.anchors || {}, roadPolys };
+    }
+
+    _rebuildCaveVaultMeshes(specs)
+    {
+        const gl = this.gl;
+        if (Array.isArray(this.caveVaultMeshes))
+        {
+            for (const m of this.caveVaultMeshes)
+            {
+                if (m.mesh?.vao) gl.deleteVertexArray(m.mesh.vao);
+                if (m.mesh?.buffers) for (const b of m.mesh.buffers) gl.deleteBuffer(b);
+            }
+        }
+        this.caveVaultMeshes = [];
+        if (!Array.isArray(specs) || specs.length === 0) return;
+        const idMat4 = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+        const idMat3 = new Float32Array([1,0,0, 0,1,0, 0,0,1]);
+        for (const sp of specs)
+        {
+            const raw = buildCaveVaultMesh(sp);
+            const vao = gl.createVertexArray();
+            gl.bindVertexArray(vao);
+            const mkBuf = (data, loc, size) =>
+            {
+                const b = gl.createBuffer();
+                gl.bindBuffer(gl.ARRAY_BUFFER, b);
+                gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+                gl.enableVertexAttribArray(loc);
+                gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+                return b;
+            };
+            const bPos = mkBuf(raw.positions, 0, 3);
+            const bNrm = mkBuf(raw.normals, 1, 3);
+            const bCol = mkBuf(raw.colors, 2, 3);
+            const bIdx = gl.createBuffer();
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx);
+            gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, raw.indices, gl.STATIC_DRAW);
+            gl.bindVertexArray(null);
+            this.caveVaultMeshes.push({
+                name: sp.name || 'Cave Vault',
+                mesh: { vao, buffers: [bPos, bNrm, bCol, bIdx], indexCount: raw.indices.length, bounds: raw.bounds },
+                model: idMat4,
+                nrmMat: idMat3,
+                tint: [1, 1, 1],
+                tintAmt: 0.0
+            });
+        }
+    }
+
+    _uploadMergedGuideTex()
+    {
+        if (!this._baseGuideBytes) return;
+        const R = this.gridRes;
+        const n = R * R;
+        const merged = new Uint8Array(this._baseGuideBytes);
+        if (this.userMaskBytes && this.userMaskBytes.length === n)
+        {
+            for (let i = 0; i < n; i++)
+            {
+                const um = this.userMaskBytes[i];
+                if (um > merged[i * 4 + 2]) merged[i * 4 + 2] = um;
+            }
+        }
+        const gl = this.gl;
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.bindTexture(gl.TEXTURE_2D, this.guideTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, R, R, 0, gl.RGBA, gl.UNSIGNED_BYTE, merged);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        this.gpu.erosionGuideTex = this.guideTex;
+    }
+
+    _strokeMaskBrush(hit, lock)
+    {
+        const R = this.gridRes;
+        if (!this.userMaskBytes || this.userMaskBytes.length !== R * R)
+        {
+            this.userMaskBytes = new Uint8Array(R * R);
+        }
+        const half = this.worldSpan * 0.5;
+        const step = this.worldSpan / (R - 1);
+        const rad = Math.max(12, this.brushRadius);
+        const ix0 = Clamp(Math.floor((hit.x - rad + half) / step), 0, R - 1);
+        const ix1 = Clamp(Math.ceil((hit.x + rad + half) / step), 0, R - 1);
+        const iz0 = Clamp(Math.floor((hit.z - rad + half) / step), 0, R - 1);
+        const iz1 = Clamp(Math.ceil((hit.z + rad + half) / step), 0, R - 1);
+        let changed = false;
+        for (let iz = iz0; iz <= iz1; iz++)
+        {
+            const wz = -half + iz * step;
+            const dz = wz - hit.z;
+            const row = iz * R;
+            for (let ix = ix0; ix <= ix1; ix++)
+            {
+                const wx = -half + ix * step;
+                const d = Math.hypot(wx - hit.x, dz);
+                if (d > rad) continue;
+                const t = 1.0 - Smoothstep(rad * 0.55, rad, d);
+                const cur = this.userMaskBytes[row + ix];
+                const next = lock
+                    ? Math.max(cur, Math.round(t * 255))
+                    : Math.min(cur, Math.round((1.0 - t) * 255));
+                if (next !== cur) { this.userMaskBytes[row + ix] = next; changed = true; }
+            }
+        }
+        if (changed) this._uploadMergedGuideTex();
+    }
+
+    _applyMaskPattern(pattern)
+    {
+        const R = this.gridRes;
+        if (pattern === 'all') this.tileLocks.fill(false);
+        else if (pattern === 'west' && this.gridLayout.cols > 1)
+        {
+            this.tileLocks = [false, true, false, true];
+        }
+        else if (pattern === 'east' && this.gridLayout.cols > 1)
+        {
+            this.tileLocks = [true, false, true, false];
+        }
+        else if (pattern === 'north' && this.gridLayout.rows > 1)
+        {
+            this.tileLocks = [false, false, true, true];
+        }
+        else if (pattern === 'south' && this.gridLayout.rows > 1)
+        {
+            this.tileLocks = [true, true, false, false];
+        }
+        else if (pattern === 'invert')
+        {
+            this.tileLocks = this.tileLocks.map(v => !v);
+        }
+        this.userMaskBytes = buildUserErosionMask(R, this.worldSpan, this.gridLayout, this.tileLocks, this.userMaskBytes, pattern);
+        if (pattern !== 'all') this.showMaskOverlay = true;
+        this._uploadMergedGuideTex();
+        this._renderGridSlotsUi();
+        this._syncControlsUi();
+    }
+
+    _setGridMode(modeId)
+    {
+        if (!GRID_MODES[modeId] || modeId === this.gridMode) return;
+        this.gridMode = modeId;
+        this.gridLayout = getGridLayout(modeId);
+        this.worldSpan = this.gridLayout.worldSpan;
+        this.gpu.params.worldSpan = this.worldSpan;
+        if (this.windVisuals) this.windVisuals.worldSpan = this.worldSpan;
+        this.loadMap(this.mapIndex, this.seed, false);
+        this._renderGridSlotsUi();
+        this._syncResolutionUi(this.gridRes);
+        this._syncControlsUi();
+    }
+
+    _reapplyRelief(reErode = false)
+    {
+        if (!this._preReliefBed || this._preReliefBed.length !== this.gridRes * this.gridRes) return;
+        const R = this.gridRes;
+        const n = R * R;
+        const preset = DESERT_CANYON_PRESETS[this.mapIndex];
+        const bed = new Float32Array(n);
+        const coarse = new Float32Array(this._preReliefCoarse || n);
+        const fine = new Float32Array(this._preReliefFine || n);
+        const water = new Float32Array(this._preReliefWater || n);
+        applyRockSurfaceRelief(this._preReliefBed, bed, water, {
+            res: R,
+            worldSpan: this.worldSpan,
+            seed: this.seed,
+            config: this.reliefConfig,
+            windAzimuthDeg: this.gpu.params.windAzimuth ?? 28
+        });
+        const heights = new Float32Array(n);
+        let minH = Infinity, maxH = -Infinity;
+        for (let i = 0; i < n; i++)
+        {
+            const hTop = bed[i] + coarse[i] + fine[i];
+            heights[i] = hTop;
+            if (hTop < minH) minH = hTop;
+            if (hTop > maxH) maxH = hTop;
+        }
+        const half = this.worldSpan * 0.5;
+        this.gpu.uploadFromRegionRuntime({
+            id: preset.id,
+            bounds: { x: -half, z: -half, width: this.worldSpan, depth: this.worldSpan },
+            runtime: { nx: R, nz: R, baseFloorY: 0, heights, bedrock: bed, coarseTalus: coarse, fineSand: fine, water }
+        });
+        this._configureParticleBudget(R);
+        this.initBed = new Float32Array(bed);
+        this.gpu.stepCount = 0;
+        this.lastStepReadback = 0;
+        this.channels = {
+            res: R, bed, coarse, fine, water,
+            cut: new Float32Array(n),
+            flow: new Float32Array(n),
+            minH, maxH: Math.max(minH + 1, maxH),
+            erodedReady: false
+        };
+        this._rebuildOverhangField(false);
+        this._windVisualsDirty = true;
+        if (reErode)
+        {
+            this._queueErosionPhases(preset);
+        }
+        else
+        {
+            this.phaseQueue = [];
+            this.livePlaying = false;
+            this.activePhaseLabel = 'Relief Updated';
+        }
+        this._updateStatusUi(true);
+    }
+
+    _buildInitialTerrain(preset, seed)
+    {
+        const R = this.gridRes;
+        const n = R * R;
+        this.gridLayout = getGridLayout(this.gridMode);
+        this.worldSpan = this.gridLayout.worldSpan;
+        this.gridSlots[0] = preset.id;
+        if (this.windVisuals) this.windVisuals.worldSpan = this.worldSpan;
+
+        let bed, coarse, fine, water, guideBytes, roadBytes;
+        let overhangBoost = null;
+        let caveVaultSpecs = [];
+        this.embeddedRockCount = 0;
+        this.activeRoadPolys = [];
+        this.activeAnchors = {};
+
+        if (this.gridMode === '1x1')
+        {
+            const tr = this._buildSingleTileBuffer(preset, seed, R, false);
+            bed = tr.bed; coarse = tr.coarse; fine = tr.fine; water = tr.water;
+            guideBytes = tr.guideBytes; roadBytes = tr.roadBytes;
+            this.embeddedRockCount = tr.embeddedCount;
+            this.activeAnchors = tr.anchors;
+            this.activeRoadPolys = tr.roadPolys;
+            if (Array.isArray(preset.caveVaults))
+            {
+                caveVaultSpecs = preset.caveVaults.map(v => ({ ...v, seed: (seed + (v.seedOffset ?? 0)) | 0 }));
+            }
+        }
+        else
+        {
+            const tileR = Math.min(512, Math.max(256, Math.round(R * 0.52)));
+            const tileResults = [];
+            for (const tile of this.gridLayout.tiles)
+            {
+                const slotId = this.gridSlots[tile.slot] || DEFAULT_GRID_SLOTS[tile.slot] || preset.id;
+                const tp = DESERT_CANYON_MAP[slotId] || preset;
+                const tSeed = tile.slot === 0 ? seed : ((seed + tile.slot * 7919) | 0);
+                const tr = this._buildSingleTileBuffer(tp, tSeed, tileR, true);
+                this.embeddedRockCount += tr.embeddedCount;
+                tileResults.push({ tile, ...tr });
+            }
+            const comp = compositeTileBuffers(tileResults, this.gridLayout, R, seed);
+            bed = comp.bed; coarse = comp.coarse; fine = comp.fine; water = comp.water;
+            guideBytes = comp.guideBytes; roadBytes = comp.roadBytes;
+            overhangBoost = comp.overhangBoost;
+            caveVaultSpecs = comp.caveVaultSpecs;
+            if (comp.connectorSplines.length > 0)
+            {
+                this._applySplinesToBuffers(comp.connectorSplines, null, preset, seed, R, this.worldSpan, true, bed, fine, water, guideBytes);
+            }
+        }
+
+        // Apply primary preset simulation/strata parameters cleanly (in case any baseLandscape tile mutated them)
+        Object.assign(this.gpu.params, DEFAULT_EROSION_PARAMS, preset.terrainParams);
+        this.gpu.params.worldSpan = this.worldSpan;
+        this.gpu.params.seed = seed;
+        this.gpu.params.climateEnabled = false;
+        this.gpu.params.seasonalClimateMode = 'off';
+        const useStrataCol = preset.useStrataColumn === true;
+        this.gpu.params.materialTheme = preset.materialTheme;
+        this.gpu.params.strataLayerEnabled = true;
+        this.gpu.params.strataColumnEnabled = useStrataCol;
+        this.gpu.params.strataColumnPreset = preset.strataColumnPreset || 'grand-canyon';
+        this.gpu.params.strataColumnBaseM = preset.strataColumnBaseM ?? 0;
+        this.gpu.params.strataColumnColorStrength = useStrataCol ? (preset.strataColumnColorStrength ?? 0.36) : 0.0;
+        this.gpu.params.strataBeds = createStrataColumnPreset(this.gpu.params.strataColumnPreset);
+        this.gpu._strataFastSig = null;
+        this.gpu.params.showOutcrops = this.showCalvedRocks;
+        this.gpu.params.showWater = this.showWater;
+        this.gpu.params.waterLayerEnabled = this.showWater;
+        this.gpu.params.showParticles = this.showParticles;
+        this.gpu.params.snowfallRate = 0.0;
+        this.gpu.params.snowline = 0.99;
+        // When paired with #12 overhanging water gorge, keep evaporation slightly lower so river runs deep into the cave
+        const hasGorge = this.gridMode !== '1x1' && this.gridLayout.tiles.some(t => this.gridSlots[t.slot] === 'overhanging-water-gorge');
+        if (hasGorge)
+        {
+            this.gpu.params.evaporation = Math.min(this.gpu.params.evaporation, 0.14);
+            this.gpu.params.lakeRetention = Math.max(this.gpu.params.lakeRetention, 0.72);
+            this.gpu.params.headwaterFlow = Math.max(this.gpu.params.headwaterFlow, 0.74);
+        }
+
+        // Smooth outer-perimeter falloff to y = 0 (strictly 0 past outer; zero internal seam trench!)
+        const half = this.worldSpan * 0.5;
+        const step = this.worldSpan / (R - 1);
+        const foCfg = this.gridMode === '1x1' ? preset.falloff : { inner: 0.84, outer: 0.98, warp: 0.07 };
+        for (let z = 0; z < R; z++)
+        {
+            const wz = -half + z * step;
+            for (let x = 0; x < R; x++)
+            {
+                const wx = -half + x * step;
+                const i = z * R + x;
+                const fo = this._organicFalloff(wx, wz, seed, foCfg, this.worldSpan);
+                bed[i] *= fo;
+                coarse[i] *= fo;
+                fine[i] *= fo;
+                water[i] *= Smoothstep(0.24, 0.62, fo);
+            }
+        }
+
+        // Cache clean pre-relief channels so toggling any of the 8 non-uniform surface relief layers is instant (~0.3 s)
+        this._preReliefBed = new Float32Array(bed);
+        this._preReliefCoarse = new Float32Array(coarse);
+        this._preReliefFine = new Float32Array(fine);
+        this._preReliefWater = new Float32Array(water);
+        this._overhangBoost = overhangBoost;
+        this._baseGuideBytes = new Uint8Array(guideBytes);
+
+        // Apply selected non-uniform geological surface detail layers (zero uniform waffle/crisscross!)
+        this._reliefDirty = false;
+        applyRockSurfaceRelief(this._preReliefBed, bed, water, {
+            res: R,
+            worldSpan: this.worldSpan,
+            seed,
+            config: this.reliefConfig,
+            windAzimuthDeg: this.gpu.params.windAzimuth ?? 28
+        });
 
         const gl = this.gl;
         this.roadBytes = roadBytes;
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.bindTexture(gl.TEXTURE_2D, this.roadTex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, R, R, 0, gl.RGBA, gl.UNSIGNED_BYTE, roadBytes);
-        gl.bindTexture(gl.TEXTURE_2D, this.guideTex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, R, R, 0, gl.RGBA, gl.UNSIGNED_BYTE, guideBytes);
         gl.bindTexture(gl.TEXTURE_2D, null);
-        this.gpu.erosionGuideTex = this.guideTex;
+
+        this.userMaskBytes = buildUserErosionMask(R, this.worldSpan, this.gridLayout, this.tileLocks, null, null);
+        this._uploadMergedGuideTex();
+        this._rebuildCaveVaultMeshes(caveVaultSpecs);
 
         const heights = new Float32Array(n);
         let minH = Infinity, maxH = -Infinity;
@@ -1427,7 +1779,7 @@ export class DesertCanyonViewerApp
         }
         const uploadRegion = {
             id: preset.id,
-            bounds: { x: -half, z: -half, width: WORLD_SPAN_M, depth: WORLD_SPAN_M },
+            bounds: { x: -half, z: -half, width: this.worldSpan, depth: this.worldSpan },
             runtime: { nx: R, nz: R, baseFloorY: 0, heights, bedrock: bed, coarseTalus: coarse, fineSand: fine, water }
         };
         this.gpu.uploadFromRegionRuntime(uploadRegion);
@@ -1474,9 +1826,9 @@ export class DesertCanyonViewerApp
         const ct = this.channels;
         if (!ct) return { h: 0, water: 0, slope: 0, curv: 0, coarse: 0, fine: 0, cut: 0, flow: 0, nearWater: 0 };
         const R = ct.res;
-        const half = WORLD_SPAN_M * 0.5;
-        const u = Clamp((wx + half) / WORLD_SPAN_M, 0, 1);
-        const v = Clamp((wz + half) / WORLD_SPAN_M, 0, 1);
+        const half = this.worldSpan * 0.5;
+        const u = Clamp((wx + half) / this.worldSpan, 0, 1);
+        const v = Clamp((wz + half) / this.worldSpan, 0, 1);
         const fx = u * (R - 1), fz = v * (R - 1);
         const x0 = Math.floor(fx), z0 = Math.floor(fz);
         const x1 = Math.min(R - 1, x0 + 1), z1 = Math.min(R - 1, z0 + 1);
@@ -1486,7 +1838,7 @@ export class DesertCanyonViewerApp
         const i00 = z0 * R + x0;
         const xm = Math.max(0, x0 - 1), xp = Math.min(R - 1, x0 + 1);
         const zm = Math.max(0, z0 - 1), zp = Math.min(R - 1, z0 + 1);
-        const cell = WORLD_SPAN_M / (R - 1);
+        const cell = this.worldSpan / (R - 1);
         const gx = (atH(xp, z0) - atH(xm, z0)) / (2 * cell);
         const gz = (atH(x0, zp) - atH(x0, zm)) / (2 * cell);
         const hC = atH(x0, z0);
@@ -1913,7 +2265,7 @@ export class DesertCanyonViewerApp
         if (ct.erodedReady)
         {
             const stride = 56;
-            const half = WORLD_SPAN_M * 0.36;
+            const half = this.worldSpan * 0.36;
             const cellStep = (half * 2) / (stride - 1);
             for (const sp of preset.rockSpecs)
             {
@@ -1934,7 +2286,7 @@ export class DesertCanyonViewerApp
                         const jz = (hash01(gx, gz, seed ^ 0x82) - 0.5) * cellStep * 0.45;
                         const wx = -half + gx * cellStep + jx;
                         const wz = -half + gz * cellStep + jz;
-                        if (Math.hypot(wx, wz) > WORLD_SPAN_M * 0.34) continue;
+                        if (Math.hypot(wx, wz) > this.worldSpan * 0.34) continue;
                         const s = this.sampleChannels(wx, wz);
                         const hn = (s.h - ct.minH) / spanH;
                         const sc = this._scoreChannelRole(sp.role, s, hn);
@@ -2028,10 +2380,62 @@ export class DesertCanyonViewerApp
     _setCameraFromPreset(key, snap = false)
     {
         const preset = DESERT_CANYON_PRESETS[this.mapIndex];
-        const p = preset.cameras[key] || preset.cameras.hero;
+        let p = preset.cameras[key] || preset.cameras.hero;
+        if (this.gridMode !== '1x1')
+        {
+            const layout = this.gridLayout;
+            const t0 = layout.tiles[0];
+            const gorgeTile = layout.tiles.find(t => this.gridSlots[t.slot] === 'overhanging-water-gorge');
+            const sc0 = t0.span / WORLD_SPAN_M;
+            if (key === 'hero')
+            {
+                p = this.gridMode === '2x2'
+                    ? { pos: [-540, 520, 820], target: [20, 38, -60] }
+                    : { pos: [-240, 310, 620], target: [60, 44, 0] };
+            }
+            else if (key === 'seam')
+            {
+                const sz = this.gridMode === '2x2' ? t0.cz + 60 * sc0 : 60;
+                p = { pos: [-165, 118, sz + 265], target: [105, 22, sz - 10] };
+            }
+            else if (key === 'cave')
+            {
+                const gt = gorgeTile || layout.tiles[Math.min(1, layout.tiles.length - 1)];
+                const gsc = gt.span / WORLD_SPAN_M;
+                p = {
+                    pos: [gt.cx + 12 * gsc, 24, gt.cz + 6 * gsc],
+                    target: [gt.cx + 275 * gsc, 26, gt.cz + 36 * gsc]
+                };
+            }
+            else if (key === 'ground')
+            {
+                const base = preset.cameras.ground || preset.cameras.hero;
+                p = {
+                    pos: [t0.cx + base.pos[0] * sc0, base.pos[1], t0.cz + base.pos[2] * sc0],
+                    target: [t0.cx + base.target[0] * sc0, base.target[1], t0.cz + base.target[2] * sc0]
+                };
+            }
+            else if (key === 'aerial')
+            {
+                p = { pos: [this.worldSpan * 0.36, this.worldSpan * 0.44, this.worldSpan * 0.48], target: [0, 36, 0] };
+            }
+            else if (key === 'falloff')
+            {
+                p = { pos: [this.worldSpan * 0.72, this.worldSpan * 0.38, this.worldSpan * 0.68], target: [0, 24, 0] };
+            }
+        }
+        else if (key === 'cave')
+        {
+            p = preset.cameras.cave || preset.cameras.ground || preset.cameras.hero;
+        }
+        else if (key === 'seam')
+        {
+            p = preset.cameras.aerial || preset.cameras.hero;
+        }
         this.cameraPreset = key;
         const gh = this.sampleChannels(p.pos[0], p.pos[2]).h;
-        const py = Math.max(p.pos[1], gh + (key === 'ground' ? 8 : 14));
+        const minClear = (key === 'ground' || key === 'cave') ? 8 : 14;
+        const py = Math.max(p.pos[1], gh + minClear);
         const dx = p.pos[0] - p.target[0];
         const dy = py - p.target[1];
         const dz = p.pos[2] - p.target[2];
@@ -2203,7 +2607,7 @@ export class DesertCanyonViewerApp
             this.target[1] + Math.sin(this.pitch) * this.dist,
             this.target[2] + Math.cos(this.pitch) * Math.cos(this.yaw) * this.dist
         ];
-        if (Math.hypot(eye[0], eye[2]) < WORLD_SPAN_M * 0.52)
+        if (Math.hypot(eye[0], eye[2]) < this.worldSpan * 0.56)
         {
             const sEye = this.sampleChannels(eye[0], eye[2]);
             eye[1] = Math.max(eye[1], sEye.h + sEye.water + 4.5);
@@ -2246,24 +2650,29 @@ export class DesertCanyonViewerApp
         gl.useProgram(this.progPlain);
         gl.bindVertexArray(this.emptyVao);
         gl.uniformMatrix4fv(gl.getUniformLocation(this.progPlain, 'uViewProj'), false, viewProj);
-        gl.uniform1f(gl.getUniformLocation(this.progPlain, 'uRadius'), 7200);
+        gl.uniform1f(gl.getUniformLocation(this.progPlain, 'uRadius'), 12000);
         gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uCameraPos'), eye);
         gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uSunDir'), sunDir);
         gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uSunLin'), terrainSunLin);
         gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uSkyAmb'), skyAmb);
         gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uPlainAlbedo'), plainAlbedo);
         gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uFogLin'), this.viewMode === 0 ? lt.fogLin : [0.05, 0.055, 0.065]);
-        gl.uniform1f(gl.getUniformLocation(this.progPlain, 'uSpan'), WORLD_SPAN_M);
+        gl.uniform1f(gl.getUniformLocation(this.progPlain, 'uSpan'), this.worldSpan);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-        // 3. REAL GpuErosionEngine5079 512×512 terrain
+        // 3. REAL GpuErosionEngine5079 terrain (single or unified multi-landscape grid)
         this.gpu.params.showWater = this.showWater;
         this.gpu.params.waterLayerEnabled = this.showWater;
         this.gpu.params.showSnow = this.showSnow;
         this.gpu.params.showOutcrops = this.showCalvedRocks;
         this.gpu.params.showParticles = this.showParticles;
         const useVd = Boolean(this.vecDispTex && this.vecDispRes > 1 && (this.overhangParams.enabled || this.hasManualSculpt));
-        const brushCode = this.brushMode === 'push' ? 4 : this.brushMode === 'pull' ? 5 : this.brushMode === 'smooth' ? 6 : 0;
+        const brushCode = this.brushMode === 'push' ? 4
+            : this.brushMode === 'pull' ? 5
+            : this.brushMode === 'smooth' ? 6
+            : this.brushMode === 'mask-lock' ? 7
+            : this.brushMode === 'mask-unlock' ? 8
+            : 0;
         const brushLocal = (brushCode > 0 && this.brushHover)
             ? [this.brushHover.x, this.brushHover.z, this.brushRadius, brushCode]
             : null;
@@ -2271,10 +2680,11 @@ export class DesertCanyonViewerApp
             viewMode: this.viewMode,
             showWater: this.showWater,
             worldHorizon: this.viewMode === 0 ? lt.fogLin : [0.05, 0.055, 0.065],
-            edgeFalloff: [preset.falloff.inner, preset.falloff.outer, 1.0],
+            edgeFalloff: [this.gridMode === '1x1' ? preset.falloff.inner : 0.84, this.gridMode === '1x1' ? preset.falloff.outer : 0.98, this.gridMode === '1x1' ? 1.0 : 2.0],
             edgePlainCol: plainAlbedo,
             roadTex: this.roadTex,
             maskPreviewTex: this.guideTex,
+            maskOverlay: this.showMaskOverlay,
             vecDispTex: useVd ? this.vecDispTex : null,
             maxMeshLod: this.gridRes >= 2048 ? 1536 : this.gridRes,
             brushLocal,
@@ -2282,14 +2692,14 @@ export class DesertCanyonViewerApp
             noFoliage: preset.noFoliage === true
         });
 
-        // 4. REAL Wind- & Rain-Eroded Rock Formation 2.0 QEF meshes
-        if (this.showRocks && this.viewMode === 0 && this.activeRockInstances.length > 0)
+        // 4. REAL Wind- & Rain-Eroded Rock Formation 2.0 QEF meshes + True-3D Cave Vaults & Natural Bridges
+        const drawRockMeshes = this.showRocks && this.viewMode === 0 && this.activeRockInstances.length > 0;
+        const drawCaveMeshes = this.showCaveVaults && this.viewMode === 0 && this.caveVaultMeshes.length > 0;
+        if (drawRockMeshes || drawCaveMeshes)
         {
             gl.enable(gl.DEPTH_TEST);
             gl.depthMask(true);
             gl.disable(gl.BLEND);
-            gl.enable(gl.CULL_FACE);
-            gl.cullFace(gl.BACK);
             gl.useProgram(this.progRock2);
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, this.gpu.terrainTex[this.gpu.terrainIdx]);
@@ -2301,7 +2711,7 @@ export class DesertCanyonViewerApp
             gl.uniform3fv(gl.getUniformLocation(this.progRock2, 'uGroundAmb'), groundAmb);
             gl.uniform3fv(gl.getUniformLocation(this.progRock2, 'uSkyAmb'), skyAmb);
             gl.uniform3fv(gl.getUniformLocation(this.progRock2, 'uFogLin'), lt.fogLin);
-            gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uSpan'), WORLD_SPAN_M);
+            gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uSpan'), this.worldSpan);
             gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uGridRes'), this.gpu.gridRes);
             gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uStrataFreq'), preset.terrainParams.strataFreq ?? 9.5);
             gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uSnowAmt'), this.showSnow ? this.snowAmount : 0.0);
@@ -2311,18 +2721,34 @@ export class DesertCanyonViewerApp
             const uTint = gl.getUniformLocation(this.progRock2, 'uTint');
             const uTintAmt = gl.getUniformLocation(this.progRock2, 'uTintAmt');
             let lastVao = null;
-            for (const inst of this.activeRockInstances)
+            if (drawRockMeshes)
             {
-                if (inst.mesh.vao !== lastVao)
+                gl.enable(gl.CULL_FACE);
+                gl.cullFace(gl.BACK);
+                for (const inst of this.activeRockInstances)
                 {
-                    gl.bindVertexArray(inst.mesh.vao);
-                    lastVao = inst.mesh.vao;
+                    if (inst.mesh.vao !== lastVao) { gl.bindVertexArray(inst.mesh.vao); lastVao = inst.mesh.vao; }
+                    gl.uniformMatrix4fv(uModel, false, inst.model);
+                    gl.uniformMatrix3fv(uNrm, false, inst.nrmMat);
+                    gl.uniform3fv(uTint, inst.tint);
+                    gl.uniform1f(uTintAmt, inst.tintAmt);
+                    gl.drawElements(gl.TRIANGLES, inst.mesh.indexCount, gl.UNSIGNED_INT, 0);
                 }
-                gl.uniformMatrix4fv(uModel, false, inst.model);
-                gl.uniformMatrix3fv(uNrm, false, inst.nrmMat);
-                gl.uniform3fv(uTint, inst.tint);
-                gl.uniform1f(uTintAmt, inst.tintAmt);
-                gl.drawElements(gl.TRIANGLES, inst.mesh.indexCount, gl.UNSIGNED_INT, 0);
+            }
+            if (drawCaveMeshes)
+            {
+                // Double-sided with gl_FrontFacing normal flip so both exterior roofs & deep cavern ceilings render solid
+                gl.disable(gl.CULL_FACE);
+                for (const cv of this.caveVaultMeshes)
+                {
+                    gl.bindVertexArray(cv.mesh.vao);
+                    lastVao = cv.mesh.vao;
+                    gl.uniformMatrix4fv(uModel, false, cv.model);
+                    gl.uniformMatrix3fv(uNrm, false, cv.nrmMat);
+                    gl.uniform3fv(uTint, cv.tint);
+                    gl.uniform1f(uTintAmt, cv.tintAmt);
+                    gl.drawElements(gl.TRIANGLES, cv.mesh.indexCount, gl.UNSIGNED_INT, 0);
+                }
             }
             gl.bindVertexArray(null);
         }
@@ -2348,7 +2774,7 @@ export class DesertCanyonViewerApp
         }
         if (this.showParticles)
         {
-            this.gpu.renderParticles(viewProj, eye, [0, 0], 0, WORLD_SPAN_M, WORLD_SPAN_M);
+            this.gpu.renderParticles(viewProj, eye, [0, 0], 0, this.worldSpan, this.worldSpan);
         }
         gl.bindVertexArray(null);
     }
@@ -2595,9 +3021,109 @@ export class DesertCanyonViewerApp
         bindToggle('dc-tog-water', 'showWater');
         bindToggle('dc-tog-snow', 'showSnow');
         bindToggle('dc-tog-rocks', 'showRocks');
+        bindToggle('dc-tog-caves', 'showCaveVaults');
         bindToggle('dc-tog-calved', 'showCalvedRocks');
         bindToggle('dc-tog-grass', 'showGrass');
         bindToggle('dc-tog-particles', 'showParticles');
+        bindToggle('dc-tog-mask-overlay', 'showMaskOverlay');
+
+        // Multi-landscape grid mode (1x1 / 2x1 / 2x2 = 4 landscapes simulated as 1 unified GPU terrain)
+        document.querySelectorAll('[data-grid-mode]').forEach(btn =>
+        {
+            btn.addEventListener('click', () =>
+            {
+                this._setGridMode(btn.dataset.gridMode);
+            });
+        });
+
+        // Non-uniform rock surface relief: preset dropdown + 8 multi-select chips + strength slider
+        const relSel = document.getElementById('dc-relief-preset');
+        if (relSel)
+        {
+            relSel.textContent = '';
+            for (const rp of RELIEF_PRESETS)
+            {
+                const opt = document.createElement('option');
+                opt.value = rp.id;
+                opt.textContent = rp.label;
+                relSel.appendChild(opt);
+            }
+            const customOpt = document.createElement('option');
+            customOpt.value = 'custom';
+            customOpt.textContent = 'Custom Mix (Multi-Select)';
+            relSel.appendChild(customOpt);
+            relSel.addEventListener('change', () =>
+            {
+                if (relSel.value === 'custom') return;
+                this.reliefConfig = createDefaultReliefConfig(relSel.value);
+                this._reliefDirty = false;
+                this._renderReliefUi();
+                this._reapplyRelief(false);
+            });
+        }
+        const relLayersEl = document.getElementById('dc-relief-layers');
+        if (relLayersEl)
+        {
+            relLayersEl.textContent = '';
+            for (const layer of RELIEF_LAYERS)
+            {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'dc-relief-chip';
+                btn.dataset.reliefLayer = layer.id;
+                btn.title = layer.hint;
+                const dot = document.createElement('span');
+                dot.className = 'dc-relief-dot';
+                const lbl = document.createElement('span');
+                lbl.textContent = layer.short;
+                btn.appendChild(dot);
+                btn.appendChild(lbl);
+                btn.addEventListener('click', () =>
+                {
+                    this.reliefConfig.enabled[layer.id] = !this.reliefConfig.enabled[layer.id];
+                    this.reliefConfig.presetId = matchReliefPreset(this.reliefConfig.enabled);
+                    const onCount = RELIEF_LAYERS.filter(l => this.reliefConfig.enabled[l.id]).length;
+                    if (onCount > 0 && this.reliefConfig.strength <= 0.01) this.reliefConfig.strength = 1.0;
+                    this._reliefDirty = true;
+                    this._renderReliefUi();
+                });
+                relLayersEl.appendChild(btn);
+            }
+        }
+        const relStr = document.getElementById('dc-relief-strength');
+        const relNum = document.getElementById('dc-relief-strength-num');
+        const setRelStrength = (val) =>
+        {
+            const v = Clamp(Number(val) || 0, 0, 2.5);
+            this.reliefConfig.strength = v;
+            if (relStr) { relStr.value = String(v); syncRangeFill(relStr); }
+            if (relNum) relNum.value = v.toFixed(2);
+            this._reliefDirty = true;
+            this._renderReliefUi();
+        };
+        if (relStr) relStr.addEventListener('input', () => setRelStrength(relStr.value));
+        if (relNum) relNum.addEventListener('change', () => setRelStrength(relNum.value));
+        document.getElementById('dc-relief-apply')?.addEventListener('click', () =>
+        {
+            this._reliefDirty = false;
+            this._renderReliefUi();
+            this._reapplyRelief(false);
+        });
+        document.getElementById('dc-relief-reerode')?.addEventListener('click', () =>
+        {
+            this._reliefDirty = false;
+            this._renderReliefUi();
+            this._reapplyRelief(true);
+        });
+
+        // Erosion masking quick side/pattern buttons
+        document.querySelectorAll('[data-mask-pat]').forEach(btn =>
+        {
+            btn.addEventListener('click', () =>
+            {
+                this._applyMaskPattern(btn.dataset.maskPat);
+            });
+        });
         const bindWindTog = (id, prop) =>
         {
             const el = document.getElementById(id);
@@ -2699,6 +3225,103 @@ export class DesertCanyonViewerApp
         });
     }
 
+    _renderGridSlotsUi()
+    {
+        const spanMeta = document.getElementById('dc-grid-span-meta');
+        if (spanMeta)
+        {
+            const nTiles = this.gridLayout.tiles.length;
+            spanMeta.textContent = `${this.worldSpan} m · ${nTiles} ${nTiles === 1 ? 'tile' : 'tiles'}`;
+        }
+        document.querySelectorAll('[data-grid-mode]').forEach(b =>
+        {
+            b.classList.toggle('is-active', b.dataset.gridMode === this.gridMode);
+        });
+        const host = document.getElementById('dc-grid-slots');
+        if (!host) return;
+        host.textContent = '';
+        for (const tile of this.gridLayout.tiles)
+        {
+            const row = document.createElement('div');
+            row.className = 'dc-tile-row';
+
+            const tag = document.createElement('span');
+            tag.className = 'dc-tile-tag';
+            tag.textContent = tile.label.split(' ')[0];
+            tag.title = tile.label;
+
+            const sel = document.createElement('select');
+            sel.className = 'studio-select';
+            sel.style.flex = '1';
+            sel.style.minWidth = '0';
+            for (const p of DESERT_CANYON_PRESETS)
+            {
+                const opt = document.createElement('option');
+                opt.value = p.id;
+                opt.textContent = `${String(p.index).padStart(2, '0')} · ${p.name}`;
+                sel.appendChild(opt);
+            }
+            sel.value = this.gridSlots[tile.slot] || DEFAULT_GRID_SLOTS[tile.slot] || DESERT_CANYON_PRESETS[0].id;
+            sel.addEventListener('change', () =>
+            {
+                const nextId = sel.value;
+                this.gridSlots[tile.slot] = nextId;
+                if (tile.slot === 0)
+                {
+                    const idx = DESERT_CANYON_PRESETS.findIndex(p => p.id === nextId);
+                    if (idx >= 0) this.loadMap(idx, DESERT_CANYON_PRESETS[idx].defaultSeed, false);
+                }
+                else
+                {
+                    this.loadMap(this.mapIndex, this.seed, false);
+                }
+            });
+
+            const lockBtn = document.createElement('button');
+            lockBtn.type = 'button';
+            const locked = Boolean(this.tileLocks[tile.slot]);
+            lockBtn.className = `dc-lock-btn${locked ? ' is-locked' : ''}`;
+            lockBtn.textContent = locked ? 'Locked' : 'Erode';
+            lockBtn.title = locked
+                ? 'Tile is protected (erosion mask locked). Click to allow erosion.'
+                : 'Click to mask/freeze this tile so erosion only affects other tiles.';
+            lockBtn.addEventListener('click', () =>
+            {
+                this.tileLocks[tile.slot] = !this.tileLocks[tile.slot];
+                if (this.tileLocks.some(Boolean)) this.showMaskOverlay = true;
+                this.userMaskBytes = buildUserErosionMask(this.gridRes, this.worldSpan, this.gridLayout, this.tileLocks, null, null);
+                this._uploadMergedGuideTex();
+                this._renderGridSlotsUi();
+                this._syncControlsUi();
+            });
+
+            row.appendChild(tag);
+            row.appendChild(sel);
+            row.appendChild(lockBtn);
+            host.appendChild(row);
+        }
+    }
+
+    _renderReliefUi()
+    {
+        const onCount = RELIEF_LAYERS.filter(l => this.reliefConfig.enabled[l.id]).length;
+        const badge = document.getElementById('dc-relief-badge');
+        if (badge)
+        {
+            badge.textContent = this._reliefDirty ? `${onCount} ON · Apply` : `${onCount} ON`;
+        }
+        const relSel = document.getElementById('dc-relief-preset');
+        if (relSel) relSel.value = this.reliefConfig.presetId || matchReliefPreset(this.reliefConfig.enabled);
+        const relStr = document.getElementById('dc-relief-strength');
+        const relNum = document.getElementById('dc-relief-strength-num');
+        if (relStr) { relStr.value = String(this.reliefConfig.strength); syncRangeFill(relStr); }
+        if (relNum) relNum.value = Number(this.reliefConfig.strength).toFixed(2);
+        document.querySelectorAll('[data-relief-layer]').forEach(btn =>
+        {
+            btn.classList.toggle('is-on', Boolean(this.reliefConfig.enabled[btn.dataset.reliefLayer]));
+        });
+    }
+
     _renderMapListActive()
     {
         const p = DESERT_CANYON_PRESETS[this.mapIndex];
@@ -2740,8 +3363,8 @@ export class DesertCanyonViewerApp
         if (resNum) resNum.value = String(displayRes);
         if (resMeta)
         {
-            const mpp = WORLD_SPAN_M / Math.max(1, displayRes - 1);
-            resMeta.textContent = `${mpp.toFixed(mpp < 1 ? 2 : 2)} m/px${previewing && displayRes !== this.gridRes ? ' · release to apply' : ''}`;
+            const mpp = this.worldSpan / Math.max(1, displayRes - 1);
+            resMeta.textContent = `${mpp.toFixed(2)} m/px${previewing && displayRes !== this.gridRes ? ' · release to apply' : ''}`;
         }
         if (resWarn) resWarn.hidden = displayRes < 2048;
     }
@@ -2749,6 +3372,8 @@ export class DesertCanyonViewerApp
     _syncControlsUi()
     {
         this._syncResolutionUi(this.gridRes, false);
+        this._renderGridSlotsUi();
+        this._renderReliefUi();
         const wSel = document.getElementById('dc-weather-select');
         if (wSel) wSel.value = this.weatheringMode;
         const lSel = document.getElementById('dc-light-select');
@@ -2757,6 +3382,8 @@ export class DesertCanyonViewerApp
         document.querySelectorAll('[data-brush]').forEach(b => b.classList.toggle('is-active', b.dataset.brush === this.brushMode));
         const setChk = (id, v) => { const e = document.getElementById(id); if (e) e.checked = Boolean(v); };
         setChk('dc-tog-rock-erosion', this.rockErosionEnabled);
+        setChk('dc-tog-caves', this.showCaveVaults);
+        setChk('dc-tog-mask-overlay', this.showMaskOverlay);
         setChk('dc-tog-streamlines', this.showWindStreamlines);
         setChk('dc-tog-windchips', this.showWindChips);
         setChk('dc-tog-particles', this.showParticles);
@@ -2973,7 +3600,10 @@ export class DesertCanyonViewerApp
         });
         const up = () =>
         {
-            if (this.dragging === 'sculpt') this._windVisualsDirty = true;
+            if (this.dragging === 'sculpt' && this.brushMode !== 'mask-lock' && this.brushMode !== 'mask-unlock')
+            {
+                this._windVisualsDirty = true;
+            }
             this.dragging = null;
         };
         c.addEventListener('pointerleave', () => { if (!this.dragging) this.brushHover = null; });
@@ -2982,7 +3612,7 @@ export class DesertCanyonViewerApp
         c.addEventListener('wheel', (e) =>
         {
             e.preventDefault();
-            this.goalDist = Clamp(this.goalDist * Math.exp(e.deltaY * 0.0011), 30, 1900);
+            this.goalDist = Clamp(this.goalDist * Math.exp(e.deltaY * 0.0011), 30, 3400);
         }, { passive: false });
 
         window.addEventListener('keydown', (e) =>

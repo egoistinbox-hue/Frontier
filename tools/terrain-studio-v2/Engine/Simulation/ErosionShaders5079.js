@@ -1913,8 +1913,12 @@ void main() {
   vec4 guide = texture(uErosionGuideTex, clamp(vUv, vec2(0.0), vec2(1.0)));
   float rockCov = clamp(obsC.g, 0.0, 1.0);
   float protruding = obsC.r > (terr.r + terr.g + terr.b) ? 1.0 : 0.0;
-  float armour = (1.0 - 0.92 * rockCov * protruding) * (1.0 - clamp(guide.b, 0.0, 1.0) * 0.88);
-  float fillBoost = protruding > 0.5 ? min(2.2, 1.0 / max(0.30, 1.0 - 0.75 * rockCov)) : 1.0;
+  float guideLock = clamp(guide.b, 0.0, 1.0);
+  // Fully locked erosion-mask cells (guide.b > 0.94) freeze completely (armour = 0.0);
+  // softer values (0..0.94) preserve legacy trail protection seamlessly.
+  float guideArmour = guideLock > 0.94 ? 0.0 : (1.0 - guideLock * 0.88);
+  float armour = (1.0 - 0.92 * rockCov * protruding) * guideArmour;
+  float fillBoost = (protruding > 0.5 ? min(2.2, 1.0 / max(0.30, 1.0 - 0.75 * rockCov)) : 1.0) * (guideLock > 0.94 ? 0.0 : 1.0);
   if (dBed < 0.0) dBed *= armour * (1.0 + guide.r * 1.4);
   dCoarse = dCoarse < 0.0 ? dCoarse * armour : dCoarse * fillBoost;
   dFine = dFine < 0.0 ? dFine * armour : dFine * fillBoost;
@@ -1966,9 +1970,9 @@ void main() {
       float localCoarseShare = mix(0.18 * hardness, meltShare * 0.16 * meltCapacityShare * (0.35 + 0.65 * hardness), meltShare);
       fine += streamCut * localFineShare;
       coarse += streamCut * localCoarseShare;
-    } else if (uPipeErode.x > 0.01 && flowSpeed < 0.95 && water > 0.010 && slope < 0.14) {
+    } else if (uPipeErode.x > 0.01 && flowSpeed < 0.95 && water > 0.010 && slope < 0.14 && guideArmour > 0.01) {
       // Rain-fed low-flow alluvial wash & fan settling (builds visible fine + coarse sediment!)
-      float settle = min(0.012, water * (0.014 + guide.r * 0.012) * uPipeErode.x * dt);
+      float settle = min(0.012, water * (0.014 + guide.r * 0.012) * uPipeErode.x * dt) * guideArmour;
       fine += settle * 0.78;
       coarse += settle * 0.22 * smoothstep(0.03, 0.12, slope);
     }
@@ -2417,11 +2421,11 @@ void main() {
     float sandIn = min(tUp.b * 0.14, qSatUp * saltFluxRate)
                  * (0.25 + uWindErodeA.y)
                  * (1.0 + separatedWake * min(0.85, uWindErodeA.y))
-                 * depSlopeGate;
+                 * depSlopeGate * guideArmour;
     float sandOut = min(fine * 0.14, qSaltation * saltFluxRate)
                   * (0.25 + uWindErodeB.w)
                   * windExposure
-                  * entrainmentGate;
+                  * entrainmentGate * guideArmour;
     // Monotonicity guard: wind deposition cannot pump a cell above its neighbors' repose ceiling
     float maxNbrH = max(
       max(aL.r + aL.g + aL.b, aR.r + aR.g + aR.b),
@@ -2543,6 +2547,18 @@ void main() {
     poolShield = mix(poolShield, 0.08, clamp(guide.r, 0.0, 1.0));
     float sheetDrain = (1.0 - isTruePool) * 0.00032 * uIntParams.w * dt;
     water = max(0.0, water * (1.0 - uIntParams.w * 0.038 * poolShield * dt) - (0.00015 * poolShield * dt + sheetDrain));
+  }
+  // Subterranean cave sink/drain (marked by guide.a > 0.92 AND guide.r > 0.72 inside enclosed cave chambers):
+  // keeps excess river inflow gently draining into the underground cavern while preserving a deep pool.
+  if (guide.a > 0.92 && guide.r > 0.72 && water > 3.6) {
+    water = max(3.6, water - (water - 3.6) * clamp(0.18 * dt, 0.0, 0.65));
+  }
+  // Hard erosion-mask freeze: locked cells keep exact bedrock/coarse/fine across hydraulic, wind, frost & chemical passes,
+  // while still letting river water flow across seamlessly into adjacent unlocked tiles.
+  if (guideLock > 0.94) {
+    bedrock = terr.r;
+    coarse = terr.g;
+    fine = terr.b;
   }
 
   bedrock = (isnan(bedrock) || isinf(bedrock)) ? 0.0 : clamp(bedrock, 0.0, 2000.0);
@@ -3497,6 +3513,7 @@ uniform sampler2D uTerrainTex;
 uniform sampler2D uRockObstacleTex;
 uniform sampler2D uSnowTex;
 uniform sampler2D uFrostTex;
+uniform sampler2D uErosionGuideTex;
 uniform vec4 uTalusParams;    // (gridRes, cellSize, talusControl, worldSpan)
 uniform vec4 uHardnessParams; // (rockHardness, strataStrength, strataFreq, faultWeakness)
 uniform vec4 uStrataOrient;   // (sinStrike, cosStrike, tanDip, reliefScale)
@@ -3515,7 +3532,7 @@ void main() {
   float cellSize = uTalusParams.y;
 
   vec4 tC = texelFetch(uTerrainTex, c, 0);
-  if (c.x <= 0 || c.x >= maxI || c.y <= 0 || c.y >= maxI) {
+  if (c.x <= 0 || c.x >= maxI || c.y <= 0 || c.y >= maxI || texture(uErosionGuideTex, clamp(vUv, vec2(0.0), vec2(1.0))).b > 0.94) {
     outTerrain = tC;
     return;
   }
@@ -3793,6 +3810,7 @@ uniform float uSeed;
 uniform float uChemVis;
 uniform float uHasCaves;
 uniform float uUseVecDisp;
+uniform float uMaskOverlay;
 uniform vec4 uWorldHorizon;     // (fogR, fogG, fogB, enabled) linear-space sky horizon fog
 uniform vec4 uEdgeFalloff;      // (innerFrac, outerFrac, hideSkirt, roadEnabled)
 uniform vec4 uEdgePlainCol;     // (plainR, plainG, plainB, enabled) linear-space outer plain albedo
@@ -4221,9 +4239,11 @@ void main() {
     }
   }
 
-  // Optional seamless perimeter fade into infinite flat outer desert plain (no square cutoff)
+  // Optional seamless perimeter fade into infinite flat outer desert plain (radial for 1x1, rounded-square when uEdgeFalloff.z > 1.5)
   if (!isSideSkirt && uEdgePlainCol.w > 0.5 && uViewMode == 0) {
-    float rFrac = length(vUv - vec2(0.5)) * 2.0;
+    vec2 dp = (vUv - vec2(0.5)) * 2.0;
+    float rRad = length(dp);
+    float rFrac = uEdgeFalloff.z > 1.5 ? mix(rRad, max(abs(dp.x), abs(dp.y)), 0.72) : rRad;
     float edgeT = smoothstep(uEdgeFalloff.x, uEdgeFalloff.y, rFrac);
     surfaceAlbedo = mix(surfaceAlbedo, uEdgePlainCol.rgb, edgeT * (1.0 - smoothstep(0.01, 0.06, tC.a)));
     sandCover *= (1.0 - edgeT);
@@ -4420,6 +4440,15 @@ void main() {
     litColor = mix(litColor, waterCol, waterAlpha);
   }
 
+  // Optional translucent erosion-mask overlay right on top of lit 3D terrain (crimson = locked/frozen; trails <= 0.85 stay clean)
+  if (!isSideSkirt && uMaskOverlay > 0.5 && uViewMode == 0) {
+    float lk = texture(uMaskPreviewTex, clamp(vUv, vec2(0.0), vec2(1.0))).b;
+    float lockVis = smoothstep(0.86, 0.96, lk);
+    float edgeBand = smoothstep(0.85, 0.93, lk) * (1.0 - smoothstep(0.93, 0.99, lk));
+    litColor = mix(litColor, vec3(0.88, 0.14, 0.16), lockVis * 0.34);
+    litColor = mix(litColor, vec3(1.0, 0.52, 0.28), edgeBand * 0.62);
+  }
+
   if (!isSideSkirt && uBrush.z > 0.5 && abs(uBrush.w) > 0.1) {
     float bDist = length(vWorldPos.xz - uBrush.xy);
     float ringW = max(cellSize * 1.8, uBrush.z * 0.06);
@@ -4429,7 +4458,9 @@ void main() {
       : bm < 3.5 ? vec3(1.0, 0.62, 0.20)
       : bm < 4.5 ? vec3(0.42, 0.92, 0.66)
       : bm < 5.5 ? vec3(1.0, 0.44, 0.36)
-      : vec3(0.54, 0.78, 1.0);
+      : bm < 6.5 ? vec3(0.54, 0.78, 1.0)
+      : bm < 7.5 ? vec3(1.0, 0.22, 0.24)
+      : vec3(0.22, 0.95, 0.52);
     litColor = mix(litColor, ringCol, ring * 0.78);
   }
 

@@ -233,11 +233,28 @@ inline void addBikeRack(MeshBuilder& mb, double x, double y, double z, int hoops
 }
 
 inline void addPlinthGullyGrate(MeshBuilder& mb, double x, double y, double z) {
-    mb.addBoxI("bldg_asphalt_patch", 0.68, 0.02, 0.42, x, y + 0.01, z);
-    mb.addBoxI("bldg_cast_iron", 0.62, 0.025, 0.36, x, y + 0.014, z);
-    for (int i = -4; i <= 4; ++i) {
-        mb.addBoxI("bldg_concrete_charred", 0.032, 0.03, 0.28, x + i * 0.058, y + 0.017, z);
+    // True recessed hollow gully pit + cast-iron frame + 6 spaced open grate bars (fitted inside split gutter gap!)
+    const double hl = 0.34, hw = 0.19, fw = 0.036, pd = 0.42;
+    const double il = hl - fw, iw = hw - fw;
+    // Inward-facing dark concrete chamber walls + sump floor + shallow wet sheen
+    mb.addQuad4("bldg_concrete_dark", {x - il, y, z - iw}, {x - il, y - pd, z - iw}, {x + il, y - pd, z - iw}, {x + il, y, z - iw});
+    mb.addQuad4("bldg_concrete_dark", {x + il, y, z + iw}, {x + il, y - pd, z + iw}, {x - il, y - pd, z + iw}, {x - il, y, z + iw});
+    mb.addQuad4("bldg_concrete_dark", {x + il, y, z - iw}, {x + il, y - pd, z - iw}, {x + il, y - pd, z + iw}, {x + il, y, z + iw});
+    mb.addQuad4("bldg_concrete_dark", {x - il, y, z + iw}, {x - il, y - pd, z + iw}, {x - il, y - pd, z - iw}, {x - il, y, z - iw});
+    mb.addQuad4("bldg_concrete_charred", {x - il, y - pd, z + iw}, {x + il, y - pd, z + iw}, {x + il, y - pd, z - iw}, {x - il, y - pd, z - iw});
+    mb.addQuad4("bldg_puddle_wet", {x - il + 0.01, y - pd + 0.05, z + iw - 0.01}, {x + il - 0.01, y - pd + 0.05, z + iw - 0.01},
+                {x + il - 0.01, y - pd + 0.05, z - iw + 0.01}, {x - il + 0.01, y - pd + 0.05, z - iw + 0.01});
+    // 4-sided flush cast-iron rebate frame
+    mb.addBoxI("bldg_cast_iron", hl * 2 + 0.06, 0.036, fw + 0.03, x, y - 0.010, z - hw);
+    mb.addBoxI("bldg_cast_iron", hl * 2 + 0.06, 0.036, fw + 0.03, x, y - 0.010, z + hw);
+    mb.addBoxI("bldg_cast_iron", fw + 0.03, 0.036, hw * 2 - fw, x - hl, y - 0.010, z);
+    mb.addBoxI("bldg_cast_iron", fw + 0.03, 0.036, hw * 2 - fw, x + hl, y - 0.010, z);
+    // Spaced cast-iron grate bars with genuine open-air slots above the dark pit
+    for (int i = 0; i < 6; ++i) {
+        const double bx = lerp(x - il + 0.048, x + il - 0.048, i / 5.0);
+        mb.addBoxI("bldg_cast_iron", 0.028, 0.022, iw * 2.0, bx, y - 0.010, z);
     }
+    mb.addBoxI("bldg_cast_iron", il * 2.0, 0.020, 0.024, x, y - 0.011, z);
 }
 
 inline BuiltBuilding generateBuilding(const BuildingSpec& spec, bool recordKeyframes = true) {
@@ -325,12 +342,20 @@ inline BuiltBuilding generateBuilding(const BuildingSpec& spec, bool recordKeyfr
         emitCurbEdge(pw, { hpw, 0, -hpd - 0.11}, {-1, 0,  0});
         emitCurbEdge(pd, { hpw + 0.11, 0,  hpd}, { 0, 0, -1});
         emitCurbEdge(pd, {-hpw - 0.11, 0, -hpd}, { 0, 0,  1});
-        // Front concrete gutter pan & slim asphalt kerb apron + recessed cast-iron stormwater gully grates
+        // Front concrete gutter pan split cleanly around the 2 recessed gully grates + slim asphalt kerb apron
         if (!isConst) {
-            pm.addBoxI("bldg_gutter_conc", pw + 0.44, 0.04, 0.46, 0, -0.20, hpd + 0.45);
+            const double gxL = -hpw - 0.22, gxR = hpw + 0.22;
+            const double drL = -W * 0.36, drR = W * 0.36, dhl = 0.34;
+            const double gz = hpd + 0.45;
+            auto gSpan = [&](double a, double b) {
+                if (b > a + 0.02) pm.addBoxI("bldg_gutter_conc", b - a, 0.04, 0.46, 0.5 * (a + b), -0.20, gz);
+            };
+            gSpan(gxL, drL - dhl);
+            gSpan(drL + dhl, drR - dhl);
+            gSpan(drR + dhl, gxR);
             pm.addBoxI("bldg_asphalt", pw + 0.44, 0.03, 0.72, 0, -0.21, hpd + 1.04);
-            addPlinthGullyGrate(pm, -W * 0.36, -0.18, hpd + 0.44);
-            addPlinthGullyGrate(pm,  W * 0.36, -0.18, hpd + 0.44);
+            addPlinthGullyGrate(pm, drL, -0.18, gz);
+            addPlinthGullyGrate(pm, drR, -0.18, gz);
             // Architectural lit bollards along front curb leaving a wide welcoming entrance gap + bike rack
             const int nb = std::max(5, spec.baysX + 2);
             const double entryX = -W * 0.5 + (spec.baysX / 2 + 0.5) * spec.bayW;

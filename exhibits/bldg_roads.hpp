@@ -89,6 +89,326 @@ inline void addOrientedPrism(MeshBuilder& mb, const std::string& mat,
     mb.addHexI(mat, b0, b1, b2, b3, t0, t1, t2, t3);
 }
 
+// Emit a quad whose outward normal faces toward `target` (guarantees inward-facing hollow pit walls & outward skirts!)
+inline void addQuadFacing(MeshBuilder& mb, const std::string& mat,
+                          const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d,
+                          const Vec3& target) {
+    const Vec3 ab{b.x - a.x, b.y - a.y, b.z - a.z};
+    const Vec3 ac{c.x - a.x, c.y - a.y, c.z - a.z};
+    const Vec3 n{ab.y * ac.z - ab.z * ac.y, ab.z * ac.x - ab.x * ac.z, ab.x * ac.y - ab.y * ac.x};
+    const Vec3 to{target.x - a.x, target.y - a.y, target.z - a.z};
+    if (n.x * to.x + n.y * to.y + n.z * to.z >= 0.0) mb.addQuad4(mat, a, b, c, d);
+    else                                              mb.addQuad4(mat, a, d, c, b);
+}
+
+inline void addTri3Up(MeshBuilder& mb, const std::string& mat,
+                      const Vec3& a, const Vec3& b, const Vec3& c) {
+    const double area2 = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+    if (std::abs(area2) < 1e-8) return;
+    addQuad4Up(mb, mat, a, b, c, c);
+}
+
+// ---------------------------------------------------------------------------
+// Exact 2D Polygon CSG Boolean Subtraction & Ear-Clipping Triangulation
+// (XZ plane; positive signedArea2D means cross2(v1-v0, v2-v0) > 0, i.e. CCW in (x,z))
+// ---------------------------------------------------------------------------
+using Poly2 = std::vector<Vec2>;
+
+inline double signedArea2D(const Poly2& p) {
+    if (p.size() < 3) return 0.0;
+    double a = 0.0;
+    for (size_t i = 0; i < p.size(); ++i) {
+        const Vec2& u = p[i];
+        const Vec2& v = p[(i + 1) % p.size()];
+        a += u.x * v.z - v.x * u.z;
+    }
+    return 0.5 * a;
+}
+
+inline Poly2 cleanPoly2D(const Poly2& in, double eps = 1e-3) {
+    Poly2 out;
+    out.reserve(in.size());
+    const double eps2 = eps * eps;
+    for (const Vec2& v : in) {
+        if (out.empty() || len2Sq(v - out.back()) > eps2) out.push_back(v);
+    }
+    while (out.size() > 1 && len2Sq(out.front() - out.back()) <= eps2) out.pop_back();
+    if (out.size() < 3) return out;
+    // Remove nearly-collinear redundant vertices
+    Poly2 res;
+    res.reserve(out.size());
+    for (size_t i = 0; i < out.size(); ++i) {
+        const Vec2& prev = out[(i + out.size() - 1) % out.size()];
+        const Vec2& cur  = out[i];
+        const Vec2& next = out[(i + 1) % out.size()];
+        const Vec2 e0 = norm2(cur - prev);
+        const Vec2 e1 = norm2(next - cur);
+        if (std::abs(cross2(e0, e1)) > 1e-4 || dot2(e0, e1) < 0.0) res.push_back(cur);
+    }
+    return res;
+}
+
+inline void ensureCCW2D(Poly2& p) {
+    if (signedArea2D(p) < 0.0) std::reverse(p.begin(), p.end());
+}
+
+inline bool pointInPoly2D(const Vec2& pt, const Poly2& poly) {
+    if (poly.size() < 3) return false;
+    bool inside = false;
+    for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+        const Vec2& a = poly[i];
+        const Vec2& b = poly[j];
+        if (((a.z > pt.z) != (b.z > pt.z)) &&
+            (pt.x < (b.x - a.x) * (pt.z - a.z) / (b.z - a.z + 1e-18) + a.x)) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+
+inline double distToPolyEdges2D(const Vec2& pt, const Poly2& poly) {
+    double best2 = 1e18;
+    for (size_t i = 0; i < poly.size(); ++i) {
+        const Vec2& a = poly[i];
+        const Vec2& b = poly[(i + 1) % poly.size()];
+        const Vec2 ab = b - a;
+        const double l2 = std::max(1e-12, len2Sq(ab));
+        const double u = clamp(dot2(pt - a, ab) / l2, 0.0, 1.0);
+        best2 = std::min(best2, len2Sq(pt - (a + ab * u)));
+    }
+    return std::sqrt(best2);
+}
+
+inline double distToPolyline2D(const Vec2& pt, const std::vector<Vec2>& line) {
+    double best2 = 1e18;
+    for (size_t i = 0; i + 1 < line.size(); ++i) {
+        const Vec2 ab = line[i + 1] - line[i];
+        const double l2 = std::max(1e-12, len2Sq(ab));
+        const double u = clamp(dot2(pt - line[i], ab) / l2, 0.0, 1.0);
+        best2 = std::min(best2, len2Sq(pt - (line[i] + ab * u)));
+    }
+    return std::sqrt(best2);
+}
+
+// Sutherland-Hodgman clip keeping half-plane cross2(eb - ea, p - ea) >= 0 (left of ea->eb)
+inline Poly2 clipPolyHalfPlane(const Poly2& poly, const Vec2& ea, const Vec2& eb) {
+    Poly2 out;
+    if (poly.size() < 3) return out;
+    const Vec2 ed = eb - ea;
+    auto eval = [&](const Vec2& p) -> double { return cross2(ed, p - ea); };
+    const double eps = -1e-7;
+    out.reserve(poly.size() + 1);
+    for (size_t i = 0; i < poly.size(); ++i) {
+        const Vec2& cur = poly[i];
+        const Vec2& nxt = poly[(i + 1) % poly.size()];
+        const double dc = eval(cur), dn = eval(nxt);
+        const bool ic = dc >= eps, in = dn >= eps;
+        if (ic && in) {
+            out.push_back(nxt);
+        } else if (ic && !in) {
+            const double t = dc / (dc - dn);
+            out.push_back(lerp2(cur, nxt, clamp(t, 0.0, 1.0)));
+        } else if (!ic && in) {
+            const double t = dc / (dc - dn);
+            out.push_back(lerp2(cur, nxt, clamp(t, 0.0, 1.0)));
+            out.push_back(nxt);
+        }
+    }
+    return out;
+}
+
+// Intersect convex `subj` with convex CCW `clip`
+inline Poly2 intersectConvex2D(Poly2 subj, const Poly2& clipCCW) {
+    for (size_t i = 0; i < clipCCW.size() && subj.size() >= 3; ++i) {
+        subj = clipPolyHalfPlane(subj, clipCCW[i], clipCCW[(i + 1) % clipCCW.size()]);
+    }
+    return cleanPoly2D(subj, 5e-4);
+}
+
+struct ConvexHole2D {
+    Poly2 pts; // strictly CCW (signedArea2D > 0)
+    Vec2 bbMin{ 1e9,  1e9};
+    Vec2 bbMax{-1e9, -1e9};
+    void finish() {
+        ensureCCW2D(pts);
+        bbMin = { 1e9,  1e9};
+        bbMax = {-1e9, -1e9};
+        for (const Vec2& v : pts) {
+            bbMin.x = std::min(bbMin.x, v.x); bbMin.z = std::min(bbMin.z, v.z);
+            bbMax.x = std::max(bbMax.x, v.x); bbMax.z = std::max(bbMax.z, v.z);
+        }
+    }
+    bool overlaps(const Vec2& pMin, const Vec2& pMax) const {
+        return !(pMax.x < bbMin.x - 1e-4 || pMin.x > bbMax.x + 1e-4 ||
+                 pMax.z < bbMin.z - 1e-4 || pMin.z > bbMax.z + 1e-4);
+    }
+};
+
+inline ConvexHole2D makeCircleHole2D(Vec2 c, double r, int sides = 12) {
+    ConvexHole2D h;
+    h.pts.reserve(sides);
+    for (int i = 0; i < sides; ++i) {
+        const double a = kTwoPi * (static_cast<double>(i) / sides);
+        h.pts.push_back({c.x + std::cos(a) * r, c.z + std::sin(a) * r});
+    }
+    h.finish();
+    return h;
+}
+
+inline ConvexHole2D makeRectHole2D(Vec2 c, Vec2 axisX, Vec2 axisZ, double halfX, double halfZ) {
+    ConvexHole2D h;
+    const Vec2 ux = norm2(axisX) * halfX;
+    const Vec2 uz = norm2(axisZ) * halfZ;
+    h.pts = {c - ux - uz, c + ux - uz, c + ux + uz, c - ux + uz};
+    h.finish();
+    return h;
+}
+
+inline void polyBounds2D(const Poly2& p, Vec2& mn, Vec2& mx) {
+    mn = { 1e9,  1e9}; mx = {-1e9, -1e9};
+    for (const Vec2& v : p) {
+        mn.x = std::min(mn.x, v.x); mn.z = std::min(mn.z, v.z);
+        mx.x = std::max(mx.x, v.x); mx.z = std::max(mx.z, v.z);
+    }
+}
+
+// Exact 2D convex-minus-convex boolean difference: returns convex non-overlapping fragments of `subj \ hole`
+inline std::vector<Poly2> subtractHole2D(const Poly2& subj, const ConvexHole2D& hole) {
+    std::vector<Poly2> out;
+    if (subj.size() < 3) return out;
+    Vec2 mn, mx; polyBounds2D(subj, mn, mx);
+    if (!hole.overlaps(mn, mx) || hole.pts.size() < 3) {
+        out.push_back(subj);
+        return out;
+    }
+    Poly2 rem = subj;
+    bool touched = false;
+    for (size_t i = 0; i < hole.pts.size() && rem.size() >= 3; ++i) {
+        const Vec2& ea = hole.pts[i];
+        const Vec2& eb = hole.pts[(i + 1) % hole.pts.size()];
+        // Outside of CCW hole = right of ea->eb = left of eb->ea
+        Poly2 outside = clipPolyHalfPlane(rem, eb, ea);
+        if (outside.size() >= 3 && std::abs(signedArea2D(outside)) > 1e-6) {
+            out.push_back(cleanPoly2D(outside, 5e-4));
+        }
+        rem = clipPolyHalfPlane(rem, ea, eb);
+        if (rem.size() < 3) {
+            // `subj` lay completely outside this edge of `hole` -> unchanged!
+            return {subj};
+        }
+        touched = true;
+    }
+    if (!touched || std::abs(signedArea2D(rem)) <= 1e-6) return {subj};
+    // Discard `rem` (it is the exact boolean-cut interior of the hole!)
+    std::vector<Poly2> filtered;
+    filtered.reserve(out.size());
+    for (auto& f : out) if (f.size() >= 3 && std::abs(signedArea2D(f)) > 1e-6) filtered.push_back(std::move(f));
+    return filtered;
+}
+
+inline std::vector<Poly2> subtractHoles2D(const Poly2& convexSubj, const std::vector<ConvexHole2D>& holes) {
+    Poly2 start = cleanPoly2D(convexSubj, 5e-4);
+    if (start.size() < 3 || std::abs(signedArea2D(start)) <= 1e-6) return {};
+    ensureCCW2D(start);
+    std::vector<Poly2> pieces{std::move(start)};
+    Vec2 smn, smx; polyBounds2D(pieces[0], smn, smx);
+    for (const auto& h : holes) {
+        if (!h.overlaps(smn, smx)) continue;
+        std::vector<Poly2> next;
+        for (const auto& pc : pieces) {
+            auto sub = subtractHole2D(pc, h);
+            for (auto& sp : sub) next.push_back(std::move(sp));
+        }
+        pieces = std::move(next);
+        if (pieces.empty()) break;
+    }
+    return pieces;
+}
+
+// Emit a convex 2D polygon after exact boolean subtraction of all overlapping `holes`, lifting vertices via `yFn`
+template <typename YFn>
+inline void emitPolyWithHoles(MeshBuilder& mb, const std::string& mat,
+                              const Poly2& convexSubj,
+                              const std::vector<ConvexHole2D>& holes,
+                              const YFn& yFn) {
+    const auto pieces = subtractHoles2D(convexSubj, holes);
+    for (const auto& pc : pieces) {
+        if (pc.size() < 3) continue;
+        const Vec3 v0{pc[0].x, yFn(pc[0].x, pc[0].z), pc[0].z};
+        if (pc.size() == 4) {
+            const Vec3 v1{pc[1].x, yFn(pc[1].x, pc[1].z), pc[1].z};
+            const Vec3 v2{pc[2].x, yFn(pc[2].x, pc[2].z), pc[2].z};
+            const Vec3 v3{pc[3].x, yFn(pc[3].x, pc[3].z), pc[3].z};
+            addQuad4Up(mb, mat, v0, v1, v2, v3);
+        } else {
+            for (size_t i = 1; i + 1 < pc.size(); ++i) {
+                const Vec3 v1{pc[i].x, yFn(pc[i].x, pc[i].z), pc[i].z};
+                const Vec3 v2{pc[i + 1].x, yFn(pc[i + 1].x, pc[i + 1].z), pc[i + 1].z};
+                addTri3Up(mb, mat, v0, v1, v2);
+            }
+        }
+    }
+}
+
+// Exact 2D ear-clipping triangulation of any simple polygon (convex OR concave!)
+inline std::vector<std::array<Vec2, 3>> triangulatePoly2D(Poly2 poly) {
+    std::vector<std::array<Vec2, 3>> tris;
+    poly = cleanPoly2D(poly, 1e-3);
+    if (poly.size() < 3) return tris;
+    ensureCCW2D(poly);
+    std::vector<size_t> idx(poly.size());
+    for (size_t i = 0; i < poly.size(); ++i) idx[i] = i;
+
+    auto ptInTri = [](const Vec2& p, const Vec2& a, const Vec2& b, const Vec2& c) -> bool {
+        const double c1 = cross2(b - a, p - a);
+        const double c2 = cross2(c - b, p - b);
+        const double c3 = cross2(a - c, p - c);
+        return (c1 >= -1e-6 && c2 >= -1e-6 && c3 >= -1e-6);
+    };
+
+    int guard = static_cast<int>(poly.size() * poly.size()) + 16;
+    while (idx.size() > 3 && guard-- > 0) {
+        bool clipped = false;
+        const size_t n = idx.size();
+        for (size_t i = 0; i < n; ++i) {
+            const Vec2& a = poly[idx[(i + n - 1) % n]];
+            const Vec2& b = poly[idx[i]];
+            const Vec2& c = poly[idx[(i + 1) % n]];
+            if (cross2(b - a, c - a) <= 1e-7) continue; // reflex or collinear
+            bool anyInside = false;
+            for (size_t j = 0; j < n; ++j) {
+                if (j == i || j == (i + n - 1) % n || j == (i + 1) % n) continue;
+                const Vec2& p = poly[idx[j]];
+                if (len2Sq(p - a) < 1e-8 || len2Sq(p - b) < 1e-8 || len2Sq(p - c) < 1e-8) continue;
+                if (ptInTri(p, a, b, c)) { anyInside = true; break; }
+            }
+            if (!anyInside) {
+                tris.push_back({a, b, c});
+                idx.erase(idx.begin() + static_cast<std::ptrdiff_t>(i));
+                clipped = true;
+                break;
+            }
+        }
+        if (!clipped) {
+            // Degenerate/slightly-self-touching fallback: clip sharpest convex vertex to terminate cleanly
+            size_t best = 0;
+            double bestA = -1e18;
+            for (size_t i = 0; i < n; ++i) {
+                const double ar = cross2(poly[idx[i]] - poly[idx[(i + n - 1) % n]],
+                                         poly[idx[(i + 1) % n]] - poly[idx[(i + n - 1) % n]]);
+                if (ar > bestA) { bestA = ar; best = i; }
+            }
+            tris.push_back({poly[idx[(best + n - 1) % n]], poly[idx[best]], poly[idx[(best + 1) % n]]});
+            idx.erase(idx.begin() + static_cast<std::ptrdiff_t>(best));
+        }
+    }
+    if (idx.size() == 3) {
+        const Vec2& a = poly[idx[0]], b = poly[idx[1]], c = poly[idx[2]];
+        if (std::abs(cross2(b - a, c - a)) > 1e-7) tris.push_back({a, b, c});
+    }
+    return tris;
+}
+
 // ---------------------------------------------------------------------------
 // Terrain Height Profile Functions (Flat / GentleSlope / SteepRidge)
 // ---------------------------------------------------------------------------
@@ -364,28 +684,196 @@ inline void addTrafficCone(MeshBuilder& mb, double x, double y, double z) {
     mb.addCylinder("bldg_precast_white", 0.088, 0.072, 0.10, 7, x, y + 0.38, z);
 }
 
-inline void addDrainGrate(MeshBuilder& mb, double x, double y, double z, double yaw, bool curbInlet = true) {
-    mb.pushTRS({x, y, z}, {0, yaw, 0});
-    mb.addBoxI("bldg_asphalt_patch", 0.78, 0.03, 0.48, 0, 0.005, 0);
-    mb.addBoxI("bldg_cast_iron", 0.70, 0.036, 0.40, 0, 0.010, 0);
-    for (int i = -2; i <= 2; ++i) {
-        mb.addBoxI("bldg_concrete_charred", 0.044, 0.042, 0.32, i * 0.115, 0.014, 0);
+// ---------------------------------------------------------------------------
+// True Recessed Stormwater Catch-Basin Drain & Manhole (fitted INSIDE exact
+// boolean-cut holes in the asphalt/gutter/terrain — genuine hollow pits,
+// open-slot grate bars, recessed rebate frames, and inset ribbed covers!)
+// ---------------------------------------------------------------------------
+inline void addRecessedDrainGrate(MeshBuilder& mb, Vec2 center, Vec2 tanDir, Vec2 outToCurb,
+                                  double len, double wid, bool curbInlet,
+                                  const HeightFn& hfn, double surfYOff = 0.0, double walkYOff = 0.145) {
+    const Vec2 t = norm2(tanDir);
+    const Vec2 o = norm2(outToCurb);
+    const double hl = len * 0.5, hw = wid * 0.5;
+    const double pitDepth = 0.58;
+    const double frameW = 0.042;
+    const double rebateDrop = 0.032;
+    auto pt = [&](double lt, double lo, double dy) -> Vec3 {
+        const Vec2 p = center + t * lt + o * lo;
+        return {p.x, hfn(p.x, p.z) + surfYOff + dy, p.z};
+    };
+    const double cy = hfn(center.x, center.z) + surfYOff;
+    const Vec3 pitMid{center.x, cy - pitDepth * 0.45, center.z};
+
+    // 1. Real hollow rectangular catch-basin chamber (4 inward-facing walls + dark wet sump floor)
+    const double il = hl - frameW, iw = hw - frameW;
+    const Vec2 c0{-il, -iw}, c1{il, -iw}, c2{il, iw}, c3{-il, iw};
+    const Vec2 corners[4] = {c0, c1, c2, c3};
+    for (int k = 0; k < 4; ++k) {
+        const Vec2 a = corners[k], b = corners[(k + 1) % 4];
+        // Extend outer curb-side throat slightly taller when `curbInlet` is true (leaves hollow dark mouth)
+        addQuadFacing(mb, "bldg_concrete_dark",
+                      pt(a.x, a.z, -rebateDrop), pt(b.x, b.z, -rebateDrop),
+                      pt(b.x, b.z, -0.22), pt(a.x, a.z, -0.22), pitMid);
+        addQuadFacing(mb, "bldg_concrete_charred",
+                      pt(a.x, a.z, -0.22), pt(b.x, b.z, -0.22),
+                      pt(b.x, b.z, -pitDepth), pt(a.x, a.z, -pitDepth), pitMid);
     }
+    // Dark recessed sump bottom + shallow wet water sheen
+    addQuad4Up(mb, "bldg_concrete_charred",
+               pt(-il, -iw, -pitDepth), pt(il, -iw, -pitDepth),
+               pt(il, iw, -pitDepth), pt(-il, iw, -pitDepth));
+    addQuad4Up(mb, "bldg_puddle_wet",
+               pt(-il + 0.01, -iw + 0.01, -pitDepth + 0.05), pt(il - 0.01, -iw + 0.01, -pitDepth + 0.05),
+               pt(il - 0.01, iw - 0.01, -pitDepth + 0.05), pt(-il + 0.01, iw - 0.01, -pitDepth + 0.05));
+
+    // 2. 4-sided flush cast-iron angle-iron rebate frame seating cleanly over the boolean cutout edge
+    const double ol = hl + 0.042, ow = hw + 0.042;
+    auto emitFrameRail = [&](double lt0, double lt1, double lo0, double lo1) {
+        const Vec2 pA = center + t * lt0 + o * lo0;
+        const Vec2 pB = center + t * lt1 + o * lo1;
+        addOrientedPrism(mb, "bldg_cast_iron",
+                         pt(lt0, lo0, 0.008), pt(lt1, lo0, 0.008),
+                         pt(lt1, lo1, 0.008), pt(lt0, lo1, 0.008),
+                         hfn(pA.x, pA.z) + surfYOff - rebateDrop,
+                         hfn(pB.x, pB.z) + surfYOff - rebateDrop);
+    };
+    emitFrameRail(-ol,  ol, -ow, -iw); // road-side rim
+    emitFrameRail(-ol,  ol,  iw,  ow); // curb-side rim
+    emitFrameRail(-ol, -il, -iw,  iw); // -t end rim
+    emitFrameRail( il,  ol, -iw,  iw); // +t end rim
+
+    // 3. Individual spaced cast-iron grate bars spanning the REAL open pit (visible dark gaps between bars!)
+    const double barTop = -0.002, barBot = -0.028;
+    const int nBars = std::max(5, static_cast<int>(std::round((2.0 * il) / 0.095)) - 1);
+    for (int i = 0; i < nBars; ++i) {
+        const double lt = lerp(-il + 0.055, il - 0.055, static_cast<double>(i) / std::max(1, nBars - 1));
+        const double bw = 0.017;
+        addOrientedPrism(mb, "bldg_cast_iron",
+                         pt(lt - bw, -iw, barTop), pt(lt + bw, -iw, barTop),
+                         pt(lt + bw,  iw, barTop), pt(lt - bw,  iw, barTop),
+                         hfn((center + t * lt - o * iw).x, (center + t * lt - o * iw).z) + surfYOff + barBot,
+                         hfn((center + t * lt + o * iw).x, (center + t * lt + o * iw).z) + surfYOff + barBot);
+    }
+    // Single slim central longitudinal tie-bar stiffener
+    const double tw = 0.016;
+    addOrientedPrism(mb, "bldg_cast_iron",
+                     pt(-il, -tw, barTop - 0.002), pt(il, -tw, barTop - 0.002),
+                     pt( il,  tw, barTop - 0.002), pt(-il, tw, barTop - 0.002),
+                     hfn((center - t * il).x, (center - t * il).z) + surfYOff + barBot,
+                     hfn((center + t * il).x, (center + t * il).z) + surfYOff + barBot);
+
+    // 4. Hollow curb-inlet stormwater throat cavity behind curb face + heavy cast-iron hood lintel plate
     if (curbInlet) {
-        // Curb-face recessed dark stormwater throat + cast-iron hood lintel right beside the grate (+Z side)
-        mb.addBoxI("bldg_concrete_charred", 0.72, 0.12, 0.08, 0, 0.07, 0.24);
-        mb.addBoxI("bldg_cast_iron", 0.80, 0.05, 0.14, 0, 0.15, 0.25);
+        const double thBack = hw + 0.19;
+        const double hoodBot = walkYOff - surfYOff - 0.036;
+        const double hoodTop = walkYOff - surfYOff + 0.018;
+        const Vec3 thMid = pt(0, hw + 0.095, hoodBot * 0.5);
+        // Dark back wall & left/right cheek walls of the recessed throat opening
+        addQuadFacing(mb, "bldg_concrete_charred",
+                      pt(-hl, thBack, 0.0), pt(hl, thBack, 0.0),
+                      pt(hl, thBack, hoodBot), pt(-hl, thBack, hoodBot), thMid);
+        addQuadFacing(mb, "bldg_concrete_dark",
+                      pt(-hl, hw, 0.0), pt(-hl, thBack, 0.0),
+                      pt(-hl, thBack, hoodBot), pt(-hl, hw, hoodBot), thMid);
+        addQuadFacing(mb, "bldg_concrete_dark",
+                      pt(hl, hw, 0.0), pt(hl, thBack, 0.0),
+                      pt(hl, thBack, hoodBot), pt(hl, hw, hoodBot), thMid);
+        // Heavy cast-iron lintel hood cap slab flush with sidewalk/curb top
+        addOrientedPrism(mb, "bldg_cast_iron",
+                         pt(-hl - 0.04, hw - 0.02, hoodTop), pt(hl + 0.04, hw - 0.02, hoodTop),
+                         pt( hl + 0.04, thBack,    hoodTop), pt(-hl - 0.04, thBack,   hoodTop),
+                         hfn(center.x, center.z) + surfYOff + hoodBot,
+                         hfn(center.x, center.z) + surfYOff + hoodBot);
     }
-    mb.pop();
 }
 
+// Backwards-compatible wrapper (used where yaw aligns +Z with curb direction)
+inline void addDrainGrate(MeshBuilder& mb, double x, double y, double z, double yaw, bool curbInlet = true) {
+    const Vec2 o{std::sin(yaw), std::cos(yaw)};
+    const Vec2 t{std::cos(yaw), -std::sin(yaw)};
+    const HeightFn flat = [y](double, double) { return y; };
+    addRecessedDrainGrate(mb, {x, z}, t, o, 0.76, 0.40, curbInlet, flat, 0.0, 0.145);
+}
+
+inline void addRecessedManhole(MeshBuilder& mb, Vec2 center, double r,
+                               const HeightFn& hfn, double surfYOff = 0.026, int sides = 12) {
+    const double rHole = r + 0.025;       // matches exact boolean hole in asphalt/terrain
+    const double rCollar = rHole + 0.095; // weathered concrete adjustment collar ring framing the boolean cutout
+    const double rOuter = rHole + 0.045;  // flush outer cast-iron flange collar
+    const double rInner = rHole - 0.048;  // inner rebate edge & cylindrical shaft wall
+    const double rCover = rInner - 0.020; // crisp 2.0 cm open shadow groove revealing the hollow shaft!
+    const double rebateDrop = 0.038;
+    const double shaftDepth = 0.56;
+    auto rpt = [&](double rad, double ang, double dy) -> Vec3 {
+        const Vec2 p{center.x + std::cos(ang) * rad, center.z + std::sin(ang) * rad};
+        return {p.x, hfn(p.x, p.z) + surfYOff + dy, p.z};
+    };
+    const Vec3 shaftMid{center.x, hfn(center.x, center.z) + surfYOff - shaftDepth * 0.4, center.z};
+
+    for (int i = 0; i < sides; ++i) {
+        const double a0 = kTwoPi * (static_cast<double>(i) / sides);
+        const double a1 = kTwoPi * (static_cast<double>((i + 1) % sides) / sides);
+        // 0. Weathered dark-concrete adjustment collar flush around the boolean-cut asphalt rim
+        addQuad4Up(mb, "bldg_concrete_dark",
+                   rpt(rCollar, a0, 0.004), rpt(rCollar, a1, 0.004),
+                   rpt(rOuter,  a1, 0.004), rpt(rOuter,  a0, 0.004));
+        // 1. Flush cast-iron annular frame collar (top flange + inner rebate vertical drop + recessed shelf)
+        addQuad4Up(mb, "bldg_hvac_grey",
+                   rpt(rOuter, a0, 0.009), rpt(rOuter, a1, 0.009),
+                   rpt(rInner, a1, 0.009), rpt(rInner, a0, 0.009));
+        addQuadFacing(mb, "bldg_concrete_dark",
+                      rpt(rInner, a0, 0.009), rpt(rInner, a1, 0.009),
+                      rpt(rInner, a1, -rebateDrop), rpt(rInner, a0, -rebateDrop), shaftMid);
+        // Outer slim bevel collar wall
+        const Vec3 outMid{center.x + std::cos(0.5 * (a0 + a1)) * (rOuter + 1.0),
+                          hfn(center.x, center.z) + surfYOff,
+                          center.z + std::sin(0.5 * (a0 + a1)) * (rOuter + 1.0)};
+        addQuadFacing(mb, "bldg_frame_dark",
+                      rpt(rOuter, a0, 0.009), rpt(rOuter, a1, 0.009),
+                      rpt(rOuter, a1, -0.012), rpt(rOuter, a0, -0.012), outMid);
+        // 2. Real hollow cylindrical concrete shaft plunging beneath the cover (visible through perimeter groove!)
+        addQuadFacing(mb, "bldg_concrete_charred",
+                      rpt(rInner, a0, -rebateDrop), rpt(rInner, a1, -rebateDrop),
+                      rpt(rInner, a1, -shaftDepth), rpt(rInner, a0, -shaftDepth), shaftMid);
+        addTri3Up(mb, "bldg_concrete_charred",
+                  {center.x, hfn(center.x, center.z) + surfYOff - shaftDepth, center.z},
+                  rpt(rInner, a0, -shaftDepth), rpt(rInner, a1, -shaftDepth));
+        // 3. Separate inset cast-iron manhole cover disc seated inside the rebate frame (recessed at -0.006)
+        addTri3Up(mb, "bldg_cast_iron",
+                  {center.x, hfn(center.x, center.z) + surfYOff - 0.006, center.z},
+                  rpt(rCover, a0, -0.006), rpt(rCover, a1, -0.006));
+        addQuadFacing(mb, "bldg_frame_dark",
+                      rpt(rCover, a0, -0.006), rpt(rCover, a1, -0.006),
+                      rpt(rCover, a1, -rebateDrop), rpt(rCover, a0, -rebateDrop), outMid);
+    }
+    // 4. Crisp slope-conforming concentric tread rings + cross waffle ribs + center medallion + twin pry-keyholes!
+    for (int i = 0; i < 8; ++i) {
+        const double a0 = kTwoPi * (i / 8.0), a1 = kTwoPi * ((i + 1) / 8.0);
+        addQuad4Up(mb, "bldg_concrete_dark",
+                   rpt(rCover * 0.78, a0, 0.003), rpt(rCover * 0.78, a1, 0.003),
+                   rpt(rCover * 0.68, a1, 0.003), rpt(rCover * 0.68, a0, 0.003));
+        addQuad4Up(mb, "bldg_concrete_dark",
+                   rpt(rCover * 0.36, a0, 0.003), rpt(rCover * 0.36, a1, 0.003),
+                   rpt(rCover * 0.28, a1, 0.003), rpt(rCover * 0.28, a0, 0.003));
+    }
+    auto lidRect = [&](const std::string& mat, double cxL, double czL, double hx, double hz, double dy) {
+        auto lp = [&](double dx, double dz) -> Vec3 {
+            const double px = center.x + cxL + dx, pz = center.z + czL + dz;
+            return {px, hfn(px, pz) + surfYOff + dy, pz};
+        };
+        addQuad4Up(mb, mat, lp(-hx, -hz), lp(hx, -hz), lp(hx, hz), lp(-hx, hz));
+    };
+    lidRect("bldg_concrete_dark", 0, 0, rCover * 0.74, 0.024, 0.004);
+    lidRect("bldg_concrete_dark", 0, 0, 0.024, rCover * 0.74, 0.004);
+    lidRect("bldg_concrete_charred",  rCover * 0.84, 0, 0.040, 0.018, 0.002);
+    lidRect("bldg_concrete_charred", -rCover * 0.84, 0, 0.040, 0.018, 0.002);
+}
+
+// Backwards-compatible wrapper
 inline void addManholeCover(MeshBuilder& mb, double x, double y, double z, double r = 0.46) {
-    mb.addCylinder("bldg_asphalt_patch", r + 0.10, r + 0.10, 0.024, 8, x, y + 0.006, z);
-    mb.addCylinder("bldg_cast_iron", r, r, 0.032, 8, x, y + 0.011, z);
-    mb.addCylinder("bldg_frame_dark", r * 0.78, r * 0.78, 0.036, 8, x, y + 0.013, z);
-    // Crisp cast-iron cross ribs
-    mb.addBoxI("bldg_cast_iron", r * 1.12, 0.040, 0.055, x, y + 0.015, z);
-    mb.addBoxI("bldg_cast_iron", 0.055, 0.040, r * 1.12, x, y + 0.015, z);
+    const HeightFn flat = [y](double, double) { return y; };
+    addRecessedManhole(mb, {x, z}, r, flat, 0.0, 12);
 }
 
 inline void addSidewalkHandhole(MeshBuilder& mb, double x, double y, double z, double yaw) {
@@ -490,6 +978,22 @@ inline void addCurbRampADA(MeshBuilder& mb, const Vec2& curbCenter, const Vec2& 
         const Vec2 bp = curbCenter + tan * u - dir * dr;
         mb.addBoxI("bldg_tactile_yellow", 0.065, 0.020, 0.065, bp.x, hfn(bp.x, bp.z) + yr, bp.z);
     }
+}
+
+inline ConvexHole2D makeCurbRampHole2D(const Vec2& curbCenter, const Vec2& outToRoad,
+                                       double width = 1.65, double depth = 1.05, double flare = 0.36) {
+    const Vec2 dir = norm2(outToRoad);
+    const Vec2 tan = {-dir.z, dir.x};
+    const double hw = width * 0.5;
+    ConvexHole2D h;
+    // Slight 0.02 m overlap across the curb edge so sidewalk mortar & pavers cut cleanly right behind the flare!
+    const Vec2 fL = curbCenter - tan * (hw + flare) + dir * 0.02;
+    const Vec2 fR = curbCenter + tan * (hw + flare) + dir * 0.02;
+    const Vec2 bR = curbCenter + tan * hw - dir * depth;
+    const Vec2 bL = curbCenter - tan * hw - dir * depth;
+    h.pts = {fL, fR, bR, bL};
+    h.finish();
+    return h;
 }
 
 // ---------------------------------------------------------------------------
@@ -638,6 +1142,11 @@ struct RoadSegInternal {
     int hubEnd = -1;
     double trimStart = 0.0;
     double trimEnd = 0.0;
+    // Extra arc-length sidewalk setback past `trimStart`/`trimEnd` on acute corners (L = -rightPerp, R = +rightPerp)
+    double sideExtraStartL = 0.0;
+    double sideExtraStartR = 0.0;
+    double sideExtraEndL = 0.0;
+    double sideExtraEndR = 0.0;
     std::vector<SamplePt> fullPts;
 };
 
@@ -658,6 +1167,10 @@ struct RoadHub {
     Vec2 pos;
     double maxR = 0.0;
     std::vector<HubArm> arms;
+    Poly2 ring;            // exact closed CCW outer curb perimeter of unified hub asphalt
+    Poly2 asphaltRing;     // inset by gutterW along fillets so curved gutter pan meets asphalt cleanly
+    Vec2 bbMin{ 1e9,  1e9};
+    Vec2 bbMax{-1e9, -1e9};
 };
 
 // Build complete procedural spline road network into an ExhibitNode tree
@@ -739,7 +1252,8 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
             if (d < bestD) { bestD = d; found = static_cast<int>(h); }
         }
         if (found < 0) {
-            hubs.push_back({p, 0.0, {}});
+            RoadHub nh; nh.pos = p;
+            hubs.push_back(std::move(nh));
             hubCounts.push_back(1);
         } else {
             const int c = hubCounts[found];
@@ -790,7 +1304,42 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
         }
     }
 
-    // 4. Attach directed arms to every hub & sort CCW by departure angle
+    // 4. Attach directed arms to every hub, sort CCW by departure angle & run iterative tangent-arc trim solver
+    const double kCurbW = 0.19;
+    const double kGutterW = 0.36;
+    const double kCrown = 0.028;
+    const double kWalkY = 0.145;
+    static constexpr const char* kPaverMats[3] = {"bldg_paver_a", "bldg_paver_b", "bldg_paver_c"};
+
+    // Map (arm.atStart, armIsRight) -> segment-local side (-1 = -rightPerp, +1 = +rightPerp) & extra-setback ref
+    auto armSegSide = [](bool atStart, bool armIsRight) -> int {
+        return atStart ? (armIsRight ? 1 : -1) : (armIsRight ? -1 : 1);
+    };
+    auto segSideExtraRef = [](RoadSegInternal& seg, bool atStart, int side) -> double& {
+        if (atStart) return (side < 0) ? seg.sideExtraStartL : seg.sideExtraStartR;
+        return (side < 0) ? seg.sideExtraEndL : seg.sideExtraEndR;
+    };
+    auto evalArmCut = [&](const RoadHub& hub, HubArm& arm) {
+        auto& seg = segs[arm.segIdx];
+        const double segLen = seg.sEnd - seg.sStart;
+        const double hubOff = len2((arm.atStart ? seg.fullPts.front().p : seg.fullPts.back().p) - hub.pos);
+        const double localTrim = clamp(arm.trimDist - hubOff * 0.35, 0.25, std::max(0.45, segLen * 0.47));
+        if (arm.atStart) seg.trimStart = localTrim;
+        else             seg.trimEnd   = localTrim;
+        const double sCut = arm.atStart ? (seg.sStart + seg.trimStart) : (seg.sEnd - seg.trimEnd);
+        const SamplePt sp = evalPolylineAtS(curves[seg.splineIdx], sCut);
+        arm.cutCenter = sp.p;
+        arm.outDir = arm.atStart ? sp.t : (sp.t * -1.0);
+        const Vec2 rP = rightPerp(arm.outDir);
+        arm.cutLeft = sp.p - rP * arm.halfW;
+        arm.cutRight = sp.p + rP * arm.halfW;
+    };
+    auto desiredFilletR = [&](double dAng) -> double {
+        if (dAng < 0.72) return std::min(spec.filletRadius, 0.85);
+        if (dAng < 1.05) return std::min(spec.filletRadius, 1.15);
+        return clamp(spec.filletRadius, 0.90, 2.25);
+    };
+
     for (size_t si = 0; si < segs.size(); ++si) {
         const auto& seg = segs[si];
         if (seg.hubStart >= 0) {
@@ -808,80 +1357,240 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
             return a.angle < b.angle;
         });
         const size_t m = hub.arms.size();
-        if (m >= 2) {
-            res.junctionCount++;
-            res.maxJunctionDegree = std::max(res.maxJunctionDegree, static_cast<int>(m));
+        if (m < 2) continue;
+        res.junctionCount++;
+        res.maxJunctionDegree = std::max(res.maxJunctionDegree, static_cast<int>(m));
+        // Initial analytic trim seed
+        for (size_t k = 0; k < m; ++k) {
+            auto& a = hub.arms[k];
+            auto& b = hub.arms[(k + 1) % m];
+            double dAng = b.angle - a.angle;
+            if (dAng <= 0.0) dAng += kTwoPi;
+            const double desR = desiredFilletR(dAng);
+            double needA = a.halfW + 0.85, needB = b.halfW + 0.85;
+            if (dAng < kPi - 0.14) {
+                const double sT = std::max(0.20, std::sin(dAng));
+                const double tTan = desR / std::max(0.18, std::tan(dAng * 0.5));
+                needA = std::max(needA, (a.halfW * std::cos(dAng) + b.halfW) / sT + tTan);
+                needB = std::max(needB, (b.halfW * std::cos(dAng) + a.halfW) / sT + tTan);
+            }
+            const double maxA = std::max(1.2, (segs[a.segIdx].sEnd - segs[a.segIdx].sStart) * 0.47);
+            const double maxB = std::max(1.2, (segs[b.segIdx].sEnd - segs[b.segIdx].sStart) * 0.47);
+            a.trimDist = std::max(a.trimDist, std::min(needA, maxA));
+            b.trimDist = std::max(b.trimDist, std::min(needB, maxB));
+        }
+        // Iterative exact-curb-line intersection refinement (accounts for spline curvature & cluster offset!)
+        for (int iter = 0; iter < 4; ++iter) {
+            for (auto& arm : hub.arms) evalArmCut(hub, arm);
             for (size_t k = 0; k < m; ++k) {
-                const auto& a = hub.arms[k];
-                const auto& b = hub.arms[(k + 1) % m];
-                double dAng = b.angle - a.angle;
-                if (dAng <= 0.0) dAng += kTwoPi;
-                const double sTheta = std::sin(dAng);
-                double needA = a.halfW + spec.filletRadius;
-                double needB = b.halfW + spec.filletRadius;
-                if (sTheta > 0.22 && dAng < kPi - 0.12) {
-                    needA = std::max(needA, (a.halfW * std::cos(dAng) + b.halfW) / sTheta + spec.filletRadius * 0.72);
-                    needB = std::max(needB, (b.halfW * std::cos(dAng) + a.halfW) / sTheta + spec.filletRadius * 0.72);
-                } else if (dAng <= 0.22) {
-                    needA = std::max(needA, (a.halfW + b.halfW) * 2.1);
-                    needB = std::max(needB, (a.halfW + b.halfW) * 2.1);
+                auto& a = hub.arms[k];
+                auto& b = hub.arms[(k + 1) % m];
+                const double dAng = [&]() {
+                    double v = std::atan2(cross2(a.outDir, b.outDir), dot2(a.outDir, b.outDir));
+                    return (v <= 0.0) ? (v + kTwoPi) : v;
+                }();
+                if (dAng < kPi - 0.14 && dAng > 0.22) {
+                    const Vec2 d0 = a.outDir * -1.0;
+                    const Vec2 d1 = b.outDir * -1.0;
+                    const double det = cross2(d0, d1); // = sin(dAng) > 0.14
+                    if (det > 0.14) {
+                        const double sA = cross2(b.cutLeft - a.cutRight, d1) / det;
+                        const double sB = cross2(b.cutLeft - a.cutRight, d0) / det;
+                        const double desR = desiredFilletR(dAng);
+                        const double reqT = desR / std::max(0.18, std::tan(dAng * 0.5));
+                        const double maxA = std::max(1.2, (segs[a.segIdx].sEnd - segs[a.segIdx].sStart) * 0.47);
+                        const double maxB = std::max(1.2, (segs[b.segIdx].sEnd - segs[b.segIdx].sStart) * 0.47);
+                        if (sA < reqT) a.trimDist = std::min(maxA, a.trimDist + (reqT - sA) * 0.85 + 0.04);
+                        if (sB < reqT) b.trimDist = std::min(maxB, b.trimDist + (reqT - sB) * 0.85 + 0.04);
+                    }
                 }
-                const double maxT = std::max(a.halfW, b.halfW) * (m >= 5 ? 3.25 : 2.75) + 1.8;
-                hub.arms[k].trimDist = std::max(hub.arms[k].trimDist, clamp(needA, a.halfW * 0.95, maxT));
-                hub.arms[(k + 1) % m].trimDist = std::max(hub.arms[(k + 1) % m].trimDist, clamp(needB, b.halfW * 0.95, maxT));
             }
-            for (auto& arm : hub.arms) {
-                auto& seg = segs[arm.segIdx];
-                const double segLen = seg.sEnd - seg.sStart;
-                // Keep at least 0.5 m if two hubs sit very close together
-                const double clampedTrim = std::min(arm.trimDist, std::max(1.2, segLen * 0.44));
-                arm.trimDist = clampedTrim;
-                const double hubOff = len2((arm.atStart ? seg.fullPts.front().p : seg.fullPts.back().p) - hub.pos);
-                const double localTrim = std::max(0.25, clampedTrim - hubOff * 0.45);
-                if (arm.atStart) seg.trimStart = std::max(seg.trimStart, localTrim);
-                else             seg.trimEnd   = std::max(seg.trimEnd, localTrim);
-                const double sCut = arm.atStart ? (seg.sStart + seg.trimStart) : (seg.sEnd - seg.trimEnd);
-                const SamplePt sp = evalPolylineAtS(curves[seg.splineIdx], sCut);
-                arm.cutCenter = sp.p;
-                const Vec2 outT = arm.atStart ? sp.t : (sp.t * -1.0);
-                arm.outDir = outT;
-                const Vec2 rP = rightPerp(outT);
-                arm.cutLeft = sp.p - rP * arm.halfW;
-                arm.cutRight = sp.p + rP * arm.halfW;
-                hub.maxR = std::max(hub.maxR, clampedTrim + arm.halfW * 0.45);
-            }
+        }
+        for (auto& arm : hub.arms) {
+            evalArmCut(hub, arm);
+            hub.maxR = std::max(hub.maxR, len2(arm.cutCenter - hub.pos) + arm.halfW + 0.5);
         }
     }
 
-    // Helper: check if a 2D sidewalk/prop point falls inside any asphalt road carriageway or junction disk
-    auto isInsideAnyRoad = [&](const Vec2& p, int skipSegIdx, double margin = 0.08) -> bool {
-        for (const auto& hub : hubs) {
-            if (hub.arms.size() < 2) continue;
-            const double r = hub.maxR * 0.88 + margin;
-            if (len2Sq(p - hub.pos) < r * r) {
-                // Fine radial test against trimmed arm distances
-                const Vec2 d = p - hub.pos;
-                const double dist = len2(d);
-                if (dist < 2.2) return true;
-                bool closeArm = false;
-                for (const auto& arm : hub.arms) {
-                    const double along = dot2(d, arm.outDir);
-                    const double perp = std::abs(cross2(d, arm.outDir));
-                    if (along >= -1.0 && along <= arm.trimDist + margin && perp <= arm.halfW + margin) {
-                        closeArm = true; break;
+    // 4b. Solve exact tangent circular-arc (or smooth Hermite) curb fillets & hub perimeter rings!
+    struct WedgeGeom {
+        size_t hubIdx = 0;
+        size_t armIdxA = 0;
+        size_t armIdxB = 0;
+        double dAng = kPi * 0.5;
+        bool isConvexCorner = true; // true when dAng < pi - 0.14 (building-corner wedge, concave curb arc)
+        double filletR = 1.0;
+        Vec2 vCurb{};
+        Vec2 vOuter{};
+        Vec2 arcCenter{};
+        double sA = 0.0, sB = 0.0;
+        double tTan = 0.0;
+        double tAOut = 0.0, tBOut = 0.0;
+        double extraSideA = 0.0, extraSideB = 0.0;
+        bool validCorner = false;
+        std::vector<Vec2> filletEdge;  // curb road-face points from a.cutRight -> b.cutLeft
+        std::vector<Vec2> filletOut;   // exact unit normals pointing from curb INTO sidewalk
+        std::vector<double> filletS;   // cumulative arc length along filletEdge
+        std::vector<double> dropSpans; // pairs [s0, s1] along filletS for dropped-curb apex ADA ramp
+        Poly2 cornerPoly;              // watertight non-self-intersecting corner sidewalk polygon
+        std::vector<Vec2> outerEdge;   // outer boundary of cornerPoly (for grounding skirt)
+        Vec2 rampCenter{};
+        bool hasApexRamp = false;
+    };
+    std::vector<WedgeGeom> wedges;
+
+    for (size_t hi = 0; hi < hubs.size(); ++hi) {
+        auto& hub = hubs[hi];
+        const size_t m = hub.arms.size();
+        if (m < 2) continue;
+        hub.ring.clear();
+        hub.asphaltRing.clear();
+
+        for (size_t k = 0; k < m; ++k) {
+            const auto& a = hub.arms[k];
+            const auto& b = hub.arms[(k + 1) % m];
+            const Vec2 dA = norm2(a.outDir), dB = norm2(b.outDir);
+            const Vec2 nA = rightPerp(dA);          // outward from arm a into wedge (a, b)
+            const Vec2 nB = rightPerp(dB) * -1.0;   // outward from arm b into wedge (a, b)
+            const Vec2 p0 = a.cutRight, p2 = b.cutLeft;
+            double dAng = std::atan2(cross2(dA, dB), dot2(dA, dB));
+            if (dAng <= 0.0) dAng += kTwoPi;
+
+            hub.ring.push_back(a.cutLeft);
+            hub.ring.push_back(a.cutRight);
+            hub.asphaltRing.push_back(a.cutCenter - nA * (a.halfW - kGutterW));
+            hub.asphaltRing.push_back(a.cutCenter + nA * (a.halfW - kGutterW));
+
+            WedgeGeom w;
+            w.hubIdx = hi;
+            w.armIdxA = k;
+            w.armIdxB = (k + 1) % m;
+            w.dAng = dAng;
+
+            auto pushFilletPt = [&](Vec2 p, Vec2 n) {
+                n = norm2(n);
+                if (!w.filletEdge.empty() && len2Sq(p - w.filletEdge.back()) < 1e-4) return;
+                w.filletEdge.push_back(p);
+                w.filletOut.push_back(n);
+            };
+            auto pushLineSubdiv = [&](Vec2 u0, Vec2 u1, Vec2 n) {
+                const double L = len2(u1 - u0);
+                const int steps = std::max(1, static_cast<int>(std::ceil(L / 1.15)));
+                for (int s = 0; s <= steps; ++s) pushFilletPt(lerp2(u0, u1, static_cast<double>(s) / steps), n);
+            };
+
+            bool builtArc = false;
+            if (dAng < kPi - 0.14 && dAng > 0.18) {
+                const Vec2 d0 = dA * -1.0, d1 = dB * -1.0;
+                const double det = cross2(d0, d1);
+                if (det > 0.14) {
+                    const double sA = cross2(p2 - p0, d1) / det;
+                    const double sB = cross2(p2 - p0, d0) / det;
+                    if (sA >= 0.02 && sB >= 0.02) {
+                        const Vec2 vCurb = p0 - dA * sA;
+                        const double halfTan = std::tan(dAng * 0.5);
+                        const double tMax = std::min(sA, sB);
+                        const double desR = desiredFilletR(dAng);
+                        const double R = std::min(desR, tMax * halfTan);
+                        const double tTan = (halfTan > 1e-5) ? (R / halfTan) : 0.0;
+                        w.isConvexCorner = true;
+                        w.vCurb = vCurb;
+                        w.sA = sA; w.sB = sB;
+                        w.filletR = R;
+                        w.tTan = tTan;
+                        const Vec2 T0 = vCurb + dA * tTan;
+                        const Vec2 T2 = vCurb + dB * tTan;
+                        if (len2(T0 - p0) > 0.05) pushLineSubdiv(p0, T0, nA);
+                        else pushFilletPt(p0, nA);
+                        if (R >= kCurbW + 0.18) {
+                            const Vec2 C = T0 + nA * R;
+                            w.arcCenter = C;
+                            const double ang0 = std::atan2(T0.z - C.z, T0.x - C.x);
+                            const double sweep = -(kPi - dAng); // strictly negative in atan2(z,x): sweeps from T0 -> T2 facing hub
+                            const int arcSteps = clamp(static_cast<int>(std::ceil(std::abs(sweep) * R / 0.45)), 4, 10);
+                            for (int f = 1; f < arcSteps; ++f) {
+                                const double ang = ang0 + sweep * (static_cast<double>(f) / arcSteps);
+                                const Vec2 q{C.x + std::cos(ang) * R, C.z + std::sin(ang) * R};
+                                const Vec2 radOut{-std::cos(ang), -std::sin(ang)}; // exact radial normal INTO sidewalk!
+                                pushFilletPt(q, radOut);
+                            }
+                        } else {
+                            // Ultra-tight fallback: clean single chamfer between T0 and T2 (never self-crosses curbW!)
+                            pushFilletPt(T0, nA);
+                            pushFilletPt(T2, nB);
+                            w.arcCenter = vCurb + norm2(dA + dB) * (kCurbW + 0.35);
+                        }
+                        if (len2(p2 - T2) > 0.05) pushLineSubdiv(T2, p2, nB);
+                        else pushFilletPt(p2, nB);
+                        builtArc = true;
                     }
                 }
-                if (closeArm) return true;
-                // Inside junction center polygon approximation
-                if (dist < hub.maxR * 0.68) return true;
+            }
+            if (!builtArc) {
+                // Smooth cubic Hermite fillet for straight (~180°) or reflex (>180°) edges (e.g. T-junction outer curb)
+                w.isConvexCorner = false;
+                const double chord = len2(p2 - p0);
+                const double hL = clamp(chord * 0.40, 0.20, 4.2);
+                const Vec2 m0 = dA * (-hL);
+                const Vec2 m1 = dB * ( hL);
+                const int steps = clamp(static_cast<int>(std::ceil(chord / 1.10)), 3, 12);
+                pushFilletPt(p0, nA);
+                for (int f = 1; f < steps; ++f) {
+                    const double u = static_cast<double>(f) / steps;
+                    const double u2 = u * u, u3 = u2 * u;
+                    const Vec2 q = p0 * (2 * u3 - 3 * u2 + 1) + m0 * (u3 - 2 * u2 + u)
+                                 + p2 * (-2 * u3 + 3 * u2)    + m1 * (u3 - u2);
+                    const Vec2 qTan = norm2(p0 * (6 * u2 - 6 * u) + m0 * (3 * u2 - 4 * u + 1)
+                                          + p2 * (-6 * u2 + 6 * u) + m1 * (3 * u2 - 2 * u));
+                    // Always right-hand outward-to-sidewalk normal (NEVER flipped against hub.pos!)
+                    const Vec2 outN{qTan.z, -qTan.x};
+                    pushFilletPt(q, outN);
+                }
+                pushFilletPt(p2, nB);
+                w.arcCenter = (p0 + p2) * 0.5 + norm2(nA + nB) * 1.0;
+            }
+            // Guarantee exact tangent endpoint normals
+            if (!w.filletOut.empty()) {
+                w.filletOut.front() = nA;
+                w.filletOut.back() = nB;
+            }
+            // Compute cumulative arc length along filletEdge
+            w.filletS.resize(w.filletEdge.size(), 0.0);
+            for (size_t i = 1; i < w.filletEdge.size(); ++i) {
+                w.filletS[i] = w.filletS[i - 1] + len2(w.filletEdge[i] - w.filletEdge[i - 1]);
+            }
+            // Append interior fillet vertices to hub perimeter ring & gutter-inset asphaltRing
+            for (size_t i = 1; i + 1 < w.filletEdge.size(); ++i) {
+                hub.ring.push_back(w.filletEdge[i]);
+                hub.asphaltRing.push_back(w.filletEdge[i] - w.filletOut[i] * kGutterW);
+            }
+            wedges.push_back(std::move(w));
+        }
+        hub.ring = cleanPoly2D(hub.ring, 5e-3);
+        ensureCCW2D(hub.ring);
+        polyBounds2D(hub.ring, hub.bbMin, hub.bbMax);
+    }
+
+    // Exact 2D check: is point `p` inside any unified hub asphalt polygon or any trimmed road segment carriageway?
+    auto isInsideAnyRoad = [&](const Vec2& p, int skipSegIdx, double margin = 0.05) -> bool {
+        for (const auto& hub : hubs) {
+            if (hub.ring.size() < 3) continue;
+            if (p.x >= hub.bbMin.x - margin && p.x <= hub.bbMax.x + margin &&
+                p.z >= hub.bbMin.z - margin && p.z <= hub.bbMax.z + margin) {
+                if (pointInPoly2D(p, hub.ring)) return true;
+                if (margin > 1e-4 && distToPolyEdges2D(p, hub.ring) < margin) return true;
             }
         }
         for (size_t si = 0; si < segs.size(); ++si) {
             if (static_cast<int>(si) == skipSegIdx) continue;
             const auto& seg = segs[si];
+            const double s0 = seg.sStart + seg.trimStart;
+            const double s1 = seg.sEnd - seg.trimEnd;
+            if (s1 <= s0 + 0.1) continue;
             const double rw = seg.halfW + margin;
             const double rw2 = rw * rw;
             for (size_t k = 0; k + 1 < seg.fullPts.size(); ++k) {
+                if (seg.fullPts[k + 1].s < s0 - 0.15 || seg.fullPts[k].s > s1 + 0.15) continue;
                 const Vec2 a = seg.fullPts[k].p, b = seg.fullPts[k + 1].p;
                 const Vec2 ab = b - a;
                 const double l2 = std::max(1e-9, len2Sq(ab));
@@ -892,10 +1601,328 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
         return false;
     };
 
-    // 5. Continuous Sloped / Flat Terrain Base Sheet + Clean Architectural Diorama Cutaway Skirt
+    // 4c. Build exact watertight corner sidewalk polygons & propagate acute-corner `sideExtra` setbacks!
+    for (auto& w : wedges) {
+        const auto& hub = hubs[w.hubIdx];
+        const auto& a = hub.arms[w.armIdxA];
+        const auto& b = hub.arms[w.armIdxB];
+        if (a.sideW <= 0.2 || b.sideW <= 0.2 || w.filletEdge.size() < 2) continue;
+        const Vec2 dA = norm2(a.outDir);
+        const Vec2 nA = rightPerp(dA);
+        const double offA = kCurbW + a.sideW;
+        const double offB = kCurbW + b.sideW;
+        auto& segA = segs[a.segIdx];
+        auto& segB = segs[b.segIdx];
+        const double remA = std::max(0.0, (segA.sEnd - segA.trimEnd) - (segA.sStart + segA.trimStart));
+        const double remB = std::max(0.0, (segB.sEnd - segB.trimEnd) - (segB.sStart + segB.trimStart));
+        // Reserve at most half of a trimmed segment that connects two hubs so opposite corners meet cleanly at midpoint!
+        const double capA = (segA.hubStart >= 0 && segA.hubEnd >= 0) ? (remA * 0.50) : std::max(0.0, remA - 0.15);
+        const double capB = (segB.hubStart >= 0 && segB.hubEnd >= 0) ? (remB * 0.50) : std::max(0.0, remB - 0.15);
+
+        if (w.isConvexCorner) {
+            const double sT = std::max(0.18, std::sin(w.dAng));
+            const double cT = std::cos(w.dAng);
+            w.tAOut = (offA * cT + offB) / sT;
+            w.tBOut = (offB * cT + offA) / sT;
+            w.vOuter = w.vCurb + dA * w.tAOut + nA * offA;
+            // Acute corner: push straight sidewalk start back to where the two outer edges meet at `vOuter`!
+            w.extraSideA = clamp(w.tAOut - w.sA, 0.0, capA);
+            w.extraSideB = clamp(w.tBOut - w.sB, 0.0, capB);
+            // Pull vOuter inward if it landed inside another crossing road
+            const Vec2 arcMid = w.filletEdge[w.filletEdge.size() / 2] + w.filletOut[w.filletEdge.size() / 2] * (kCurbW + 0.08);
+            if (isInsideAnyRoad(w.vOuter, -1, kCurbW + 0.06)) {
+                double lo = 0.0, hi = 1.0;
+                for (int it = 0; it < 12; ++it) {
+                    const double mid = 0.5 * (lo + hi);
+                    if (isInsideAnyRoad(lerp2(arcMid, w.vOuter, mid), -1, kCurbW + 0.06)) hi = mid; else lo = mid;
+                }
+                w.vOuter = lerp2(arcMid, w.vOuter, std::max(0.05, lo));
+            }
+            const int sideA = armSegSide(a.atStart, true);
+            const int sideB = armSegSide(b.atStart, false);
+            double& refA = segSideExtraRef(segA, a.atStart, sideA);
+            double& refB = segSideExtraRef(segB, b.atStart, sideB);
+            refA = std::max(refA, w.extraSideA);
+            refB = std::max(refB, w.extraSideB);
+        } else {
+            w.extraSideA = 0.0;
+            w.extraSideB = 0.0;
+            const size_t midI = w.filletEdge.size() / 2;
+            w.vOuter = w.filletEdge[midI] + w.filletOut[midI] * (0.5 * (offA + offB));
+        }
+        w.validCorner = true;
+    }
+
+    // Build closed corner sidewalk polygons using the exact clamped per-segment polyline points (0 gap, 0 overlap!)
+    for (auto& w : wedges) {
+        if (!w.validCorner) continue;
+        const auto& hub = hubs[w.hubIdx];
+        const auto& a = hub.arms[w.armIdxA];
+        const auto& b = hub.arms[w.armIdxB];
+        const auto& segA = segs[a.segIdx];
+        const auto& segB = segs[b.segIdx];
+        const int sideA = armSegSide(a.atStart, true);
+        const int sideB = armSegSide(b.atStart, false);
+        const double offA = kCurbW + a.sideW;
+        const double offB = kCurbW + b.sideW;
+        const double remA = std::max(0.0, (segA.sEnd - segA.trimEnd) - (segA.sStart + segA.trimStart));
+        const double remB = std::max(0.0, (segB.sEnd - segB.trimEnd) - (segB.sStart + segB.trimStart));
+        const double exA = std::min(w.extraSideA, remA);
+        const double exB = std::min(w.extraSideB, remB);
+
+        auto evalSegEdge = [&](const RoadSegInternal& seg, bool atStart, int side, double distFromTrim, double offset, Vec2& outPt, Vec2& outN) {
+            const double sBase = atStart ? (seg.sStart + seg.trimStart) : (seg.sEnd - seg.trimEnd);
+            const double s = atStart ? (sBase + distFromTrim) : (sBase - distFromTrim);
+            const SamplePt sp = evalPolylineAtS(curves[seg.splineIdx], s);
+            outN = rightPerp(sp.t) * static_cast<double>(side);
+            outPt = sp.p + outN * (seg.halfW + offset);
+        };
+
+        auto pushPoly = [&](Poly2& p, Vec2 v) {
+            if (p.empty() || len2Sq(v - p.back()) > 1e-4) p.push_back(v);
+        };
+
+        if (w.isConvexCorner) {
+            // Walk inner edge: S0_in (along a at exA) -> a.cutRight+kCurbW -> fillet innerArc -> b.cutLeft+kCurbW -> S2_in (along b at exB)
+            const int nA = (exA > 0.06) ? std::max(1, static_cast<int>(std::ceil(exA / 1.15))) : 0;
+            Vec2 s0Out{}, s0In{}, s0N{};
+            evalSegEdge(segA, a.atStart, sideA, exA, kCurbW, s0In, s0N);
+            s0Out = s0In + s0N * a.sideW;
+            if (nA > 0) {
+                for (int i = nA; i >= 1; --i) {
+                    Vec2 pt{}, nn{};
+                    evalSegEdge(segA, a.atStart, sideA, exA * (static_cast<double>(i) / nA), kCurbW, pt, nn);
+                    pushPoly(w.cornerPoly, pt);
+                }
+            }
+            for (size_t i = 0; i < w.filletEdge.size(); ++i) {
+                pushPoly(w.cornerPoly, w.filletEdge[i] + w.filletOut[i] * kCurbW);
+            }
+            const int nB = (exB > 0.06) ? std::max(1, static_cast<int>(std::ceil(exB / 1.15))) : 0;
+            if (nB > 0) {
+                for (int i = 1; i <= nB; ++i) {
+                    Vec2 pt{}, nn{};
+                    evalSegEdge(segB, b.atStart, sideB, exB * (static_cast<double>(i) / nB), kCurbW, pt, nn);
+                    pushPoly(w.cornerPoly, pt);
+                }
+            }
+            Vec2 s2In{}, s2Out{}, s2N{};
+            evalSegEdge(segB, b.atStart, sideB, exB, kCurbW, s2In, s2N);
+            s2Out = s2In + s2N * b.sideW;
+
+            // Clamp outer corners against opposing short-segment midpoint normal if this wedge hit capA/capB
+            const Vec2 capANorm = norm2(a.outDir); // points outward along a; keep dot(p - s0In, capANorm) <= 0
+            const Vec2 capBNorm = norm2(b.outDir);
+            const bool clampedA = (w.tAOut - w.sA > remA * 0.50 - 0.02) && (segA.hubStart >= 0 && segA.hubEnd >= 0);
+            const bool clampedB = (w.tBOut - w.sB > remB * 0.50 - 0.02) && (segB.hubStart >= 0 && segB.hubEnd >= 0);
+
+            pushPoly(w.cornerPoly, s2Out);
+            w.outerEdge.push_back(s2Out);
+            // Insert exact outer apex vOuter when not practically identical to s0Out/s2Out
+            const Vec2 vOut = w.vOuter;
+            if (len2(vOut - s2Out) > 0.08 && len2(vOut - s0Out) > 0.08) {
+                // Only add vOuter if it lies strictly on the outside (same side of both straight sidewalks)
+                const bool okA = (dot2(vOut - w.filletEdge.front(), w.filletOut.front()) >= kCurbW - 0.05);
+                const bool okB = (dot2(vOut - w.filletEdge.back(),  w.filletOut.back())  >= kCurbW - 0.05);
+                if (okA && okB) {
+                    pushPoly(w.cornerPoly, vOut);
+                    w.outerEdge.push_back(vOut);
+                }
+            }
+            pushPoly(w.cornerPoly, s0Out);
+            w.outerEdge.push_back(s0Out);
+
+            w.cornerPoly = cleanPoly2D(w.cornerPoly, 5e-3);
+            ensureCCW2D(w.cornerPoly);
+            // Clip against opposing-hub midpoint planes when clamped on a short inter-hub stub
+            if (clampedA && w.cornerPoly.size() >= 3) {
+                // Keep dot(p - s0In, capANorm) <= 0  <=>  cross2(rightPerp(capANorm)*-1, p - s0In) >= 0
+                const Vec2 lp = rightPerp(capANorm);
+                w.cornerPoly = clipPolyHalfPlane(w.cornerPoly, s0In, s0In + lp);
+            }
+            if (clampedB && w.cornerPoly.size() >= 3) {
+                const Vec2 lp = rightPerp(capBNorm);
+                w.cornerPoly = clipPolyHalfPlane(w.cornerPoly, s2In, s2In + lp);
+            }
+            w.cornerPoly = cleanPoly2D(w.cornerPoly, 5e-3);
+        } else {
+            // Convex/reflex outer edge: diverging normals -> exact parallel-offset arc strip (never self-crosses!)
+            const size_t nf = w.filletEdge.size();
+            for (size_t i = 0; i < nf; ++i) {
+                pushPoly(w.cornerPoly, w.filletEdge[i] + w.filletOut[i] * kCurbW);
+            }
+            for (size_t i = nf; i-- > 0;) {
+                const double u = static_cast<double>(i) / std::max<size_t>(1, nf - 1);
+                const double off = lerp(offA, offB, u);
+                const Vec2 op = w.filletEdge[i] + w.filletOut[i] * off;
+                pushPoly(w.cornerPoly, op);
+                w.outerEdge.push_back(op);
+            }
+            w.cornerPoly = cleanPoly2D(w.cornerPoly, 5e-3);
+        }
+    }
+
+    // 4d. Pre-collect ALL boolean-cut manholes, stormwater drains, curb-inlet throats & ADA curb ramps!
+    struct ManholeRec { Vec2 p; double r; double yOff; };
+    struct DrainRec { Vec2 p; Vec2 tan; Vec2 outN; double len; double wid; bool curbInlet; };
+    struct RampRec { Vec2 curbC; Vec2 outToRoad; double w; double d; double flare; double roadYOff; double walkYOff; };
+    struct Span1D { double s0; double s1; }; // local ds from trimmed segment start `s0`
+
+    std::vector<ManholeRec> manholes;
+    std::vector<DrainRec> drains;
+    std::vector<RampRec> ramps;
+    std::vector<ConvexHole2D> roadHoles;
+    std::vector<ConvexHole2D> sidewalkHoles;
+    std::vector<std::array<std::vector<Span1D>, 2>> curbInlets(segs.size()); // [seg][side<0?0:1]
+    std::vector<std::array<std::vector<Span1D>, 2>> curbDrops(segs.size());
+    std::vector<Vec2> placedProps;
+
+    auto nearAnyHole = [&](Vec2 p, double minDist) -> bool {
+        const double d2 = minDist * minDist;
+        for (const auto& mh : manholes) if (len2Sq(p - mh.p) < d2 + mh.r * mh.r) return true;
+        for (const auto& dr : drains)   if (len2Sq(p - dr.p) < d2 + dr.len * dr.len * 0.25) return true;
+        return false;
+    };
+    auto nearAnyRamp = [&](Vec2 p, double minDist) -> bool {
+        const double d2 = minDist * minDist;
+        for (const auto& rm : ramps) if (len2Sq(p - rm.curbC) < d2) return true;
+        return false;
+    };
+
+    // Hub central manholes (r = 0.48 m)
+    for (const auto& hub : hubs) {
+        if (hub.arms.size() < 2) continue;
+        manholes.push_back({hub.pos, 0.48, kCrown});
+        roadHoles.push_back(makeCircleHole2D(hub.pos, 0.48 + 0.025, 12));
+    }
+
+    // Per-wedge ADA crosswalk ramps (1 centered diagonal apex ramp on tight acute corners; 2 separate ramps otherwise!)
+    for (auto& w : wedges) {
+        if (!w.validCorner) continue;
+        const auto& hub = hubs[w.hubIdx];
+        if (hub.arms.size() < 3) continue;
+        const auto& a = hub.arms[w.armIdxA];
+        const auto& b = hub.arms[w.armIdxB];
+        const auto& segA = segs[a.segIdx];
+        const auto& segB = segs[b.segIdx];
+        const double lenA = (segA.sEnd - segA.trimEnd) - (segA.sStart + segA.trimStart);
+        const double lenB = (segB.sEnd - segB.trimEnd) - (segB.sStart + segB.trimStart);
+        const bool okA = (lenA >= 4.8 && a.sideW > 0.9);
+        const bool okB = (lenB >= 4.8 && b.sideW > 0.9);
+        const Vec2 nA = rightPerp(a.outDir);
+        const Vec2 nB = rightPerp(b.outDir) * -1.0;
+        const Vec2 xwA = a.cutCenter + a.outDir * 1.15 + nA * a.halfW;
+        const Vec2 xwB = b.cutCenter + b.outDir * 1.15 + nB * b.halfW;
+
+        if (okA && okB && (w.dAng < 1.12 || len2(xwA - xwB) < 2.25)) {
+            // Single shared diagonal apex ADA ramp seated right into the circular corner nose!
+            const size_t midI = w.filletEdge.size() / 2;
+            const Vec2 rc = w.filletEdge[midI];
+            const Vec2 rn = w.filletOut[midI] * -1.0; // toward road
+            const double arcL = w.filletS.empty() ? 0.0 : w.filletS.back();
+            const double depthAvail = len2(w.vOuter - rc) - kCurbW;
+            if (arcL >= 1.20 && depthAvail >= 0.72) {
+                const double rw = clamp(arcL * 0.44, 0.86, 1.22);
+                const double rd = clamp(depthAvail * 0.50, 0.55, 0.84);
+                ramps.push_back({rc, rn, rw, rd, 0.24, 0.004, kWalkY});
+                sidewalkHoles.push_back(makeCurbRampHole2D(rc, rn, rw, rd, 0.26));
+                const double sMid = w.filletS[midI];
+                w.dropSpans.push_back(std::max(0.0, sMid - rw * 0.5 - 0.26));
+                w.dropSpans.push_back(std::min(arcL, sMid + rw * 0.5 + 0.26));
+                w.hasApexRamp = true;
+                w.rampCenter = rc;
+            }
+        } else {
+            auto addArmRamp = [&](const HubArm& arm, bool isRight, double trimLen) {
+                const int sIdx = armSegSide(arm.atStart, isRight) < 0 ? 0 : 1;
+                const double dsC = arm.atStart ? 1.15 : (trimLen - 1.15);
+                const auto& seg = segs[arm.segIdx];
+                const double s0 = seg.sStart + seg.trimStart;
+                const SamplePt sp = evalPolylineAtS(curves[seg.splineIdx], s0 + dsC);
+                const Vec2 outN = rightPerp(sp.t) * static_cast<double>(armSegSide(arm.atStart, isRight));
+                const Vec2 rc = sp.p + outN * seg.halfW;
+                if (isInsideAnyRoad(rc + outN * 0.55, arm.segIdx, 0.06)) return;
+                const double rw = 1.44;
+                const double rd = clamp(arm.sideW * 0.48, 0.62, 0.96);
+                ramps.push_back({rc, outN * -1.0, rw, rd, 0.28, 0.004, kWalkY});
+                sidewalkHoles.push_back(makeCurbRampHole2D(rc, outN * -1.0, rw, rd, 0.30));
+                curbDrops[arm.segIdx][sIdx].push_back({std::max(0.05, dsC - rw * 0.5 - 0.26),
+                                                       std::min(trimLen - 0.05, dsC + rw * 0.5 + 0.26)});
+            };
+            if (okA) addArmRamp(a, true, lenA);
+            if (okB) addArmRamp(b, false, lenB);
+        }
+    }
+
+    // Per-segment mid-block manholes, stormwater catch-basin drains (with curb-inlet spans!) & ADA parking ramps
+    for (size_t si = 0; si < segs.size(); ++si) {
+        const auto& seg = segs[si];
+        const auto& sp = spec.splines[seg.splineIdx];
+        const double s0 = seg.sStart + seg.trimStart;
+        const double s1 = seg.sEnd - seg.trimEnd;
+        const double segLen = s1 - s0;
+        if (segLen < 4.0) continue;
+        const double hw = seg.halfW;
+        const bool parkL = (sp.parking == ParkingMode::ParallelLeft || sp.parking == ParkingMode::ParallelBoth || sp.parking == ParkingMode::AngledLeft) && segLen >= 13.5;
+        const bool parkR = (sp.parking == ParkingMode::ParallelRight || sp.parking == ParkingMode::ParallelBoth || sp.parking == ParkingMode::AngledRight) && segLen >= 13.5;
+
+        if (segLen >= 9.0) {
+            const SamplePt mPt = evalPolylineAtS(curves[seg.splineIdx], s0 + segLen * 0.52);
+            const Vec2 mp = mPt.p - rightPerp(mPt.t) * (hw * 0.36);
+            if (!nearAnyHole(mp, 1.35)) {
+                const double yOff = kCrown * (1.0 - 0.36);
+                manholes.push_back({mp, 0.42, yOff});
+                roadHoles.push_back(makeCircleHole2D(mp, 0.42 + 0.025, 12));
+            }
+        }
+        for (int side : {-1, 1}) {
+            const int sIdx = (side < 0) ? 0 : 1;
+            const bool hasPark = (side < 0) ? parkL : parkR;
+            const bool isAngled = (side < 0) ? (sp.parking == ParkingMode::AngledLeft) : (sp.parking == ParkingMode::AngledRight);
+            const double exS = (side < 0) ? seg.sideExtraStartL : seg.sideExtraStartR;
+            const double exE = (side < 0) ? seg.sideExtraEndL   : seg.sideExtraEndR;
+            const double parkMarginS = std::max(4.4, exS + 2.4);
+            const double parkMarginE = std::max(4.4, exE + 2.4);
+            const bool activePark = hasPark && (segLen - parkMarginS - parkMarginE >= 6.8);
+
+            // Stormwater drains seated cleanly inside the concrete gutter pan (every ~12 m)
+            for (double ds = 3.8; ds < segLen - 3.4; ds += 12.0) {
+                if (activePark && ds > parkMarginS - 0.8 && ds < segLen - parkMarginE + 0.8) continue;
+                const SamplePt a = evalPolylineAtS(curves[seg.splineIdx], s0 + ds);
+                const Vec2 outN = rightPerp(a.t) * static_cast<double>(side);
+                const Vec2 gp = a.p + outN * (hw - kGutterW * 0.56);
+                if (nearAnyHole(gp, 1.25) || nearAnyRamp(a.p + outN * hw, 1.55)) continue;
+                if (isInsideAnyRoad(a.p + outN * (hw + 0.25), static_cast<int>(si), 0.06)) continue;
+                const double dLen = 0.74, dWid = 0.36;
+                const bool inlet = (seg.sideW > 0.2);
+                drains.push_back({gp, a.t, outN, dLen, dWid, inlet});
+                roadHoles.push_back(makeRectHole2D(gp, a.t, outN, dLen * 0.5, dWid * 0.5));
+                if (inlet) {
+                    curbInlets[si][sIdx].push_back({ds - dLen * 0.5, ds + dLen * 0.5});
+                }
+            }
+            // ADA curb ramp next to first parallel accessible parking stall
+            if (activePark && !isAngled && seg.sideW > 1.2) {
+                const double parkDepth = 2.35;
+                const double dsMid = parkMarginS + 1.4 + 2.6;
+                if (dsMid < segLen - parkMarginE - 2.0) {
+                    const SamplePt mA = evalPolylineAtS(curves[seg.splineIdx], s0 + dsMid);
+                    const Vec2 outN = rightPerp(mA.t) * static_cast<double>(side);
+                    const Vec2 rc = mA.p + outN * (hw + parkDepth);
+                    if (!isInsideAnyRoad(rc + outN * 0.5, static_cast<int>(si), 0.06)) {
+                        ramps.push_back({rc, outN * -1.0, 1.32, std::min(0.90, seg.sideW * 0.48), 0.26, -0.004, kWalkY});
+                        sidewalkHoles.push_back(makeCurbRampHole2D(rc, outN * -1.0, 1.32, std::min(0.90, seg.sideW * 0.48), 0.26));
+                        curbDrops[si][sIdx].push_back({dsMid - 0.74, dsMid + 0.74});
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Continuous Sloped / Flat Terrain Base Sheet (with boolean holes punched beneath manholes & drains!)
     if (spec.emitTerrain) {
         const double E = spec.halfExtent;
-        const int G = 34;
+        const int G = 40;
         const double cell = (2.0 * E) / G;
         double minTerrainY = 1e9;
         for (int ix = 0; ix <= G; ++ix) {
@@ -904,29 +1931,29 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
             }
         }
         const double skirtBot = minTerrainY - 2.6;
+        const bool isSloped = (spec.heightFn(E * 0.5, -E * 0.5) > 0.35);
         for (int ix = 0; ix < G; ++ix) {
             for (int iz = 0; iz < G; ++iz) {
                 const double x0 = -E + ix * cell, x1 = x0 + cell;
                 const double z0 = -E + iz * cell, z1 = z0 + cell;
-                const double y00 = hfn(x0, z0) - 0.14;
-                const double y10 = hfn(x1, z0) - 0.14;
-                const double y11 = hfn(x1, z1) - 0.14;
-                const double y01 = hfn(x0, z1) - 0.14;
-                const double avgH = 0.25 * (y00 + y10 + y11 + y01);
+                const double y00 = hfn(x0, z0) - 0.22;
+                const double y10 = hfn(x1, z0) - 0.22;
+                const double y01 = hfn(x0, z1) - 0.22;
+                const double avgH = 0.25 * (y00 + y10 + (hfn(x1, z1) - 0.22) + y01);
                 const double slope = (std::abs(y10 - y00) + std::abs(y01 - y00)) / cell;
                 const char* tMat = (slope > 0.30 || avgH > 5.8) ? "bldg_terrain_rock"
-                                 : (spec.heightFn(spec.halfExtent * 0.5, -spec.halfExtent * 0.5) > 0.35 || avgH > 0.05
-                                    ? "bldg_terrain_grass" : "bldg_paver_border");
-                addQuad4Up(mb, tMat, {x0, y01, z1}, {x1, y11, z1}, {x1, y10, z0}, {x0, y00, z0});
+                                 : ((isSloped || avgH > 0.05) ? "bldg_terrain_grass" : "bldg_paver_border");
+                emitPolyWithHoles(mb, tMat, {{x0, z0}, {x1, z0}, {x1, z1}, {x0, z1}}, roadHoles,
+                                  [&](double x, double z) { return hfn(x, z) - 0.22; });
             }
         }
-        // Solid architectural concrete/rock cutaway vertical walls wrapping the 4 diorama edges
+        // Solid architectural granite cutaway vertical walls wrapping the 4 diorama edges
         auto emitSkirtEdge = [&](Vec2 a, Vec2 b) {
             for (int i = 0; i < G; ++i) {
                 const Vec2 p0 = lerp2(a, b, static_cast<double>(i) / G);
                 const Vec2 p1 = lerp2(a, b, static_cast<double>(i + 1) / G);
-                const double y0 = hfn(p0.x, p0.z) - 0.14;
-                const double y1 = hfn(p1.x, p1.z) - 0.14;
+                const double y0 = hfn(p0.x, p0.z) - 0.22;
+                const double y1 = hfn(p1.x, p1.z) - 0.22;
                 mb.addQuad4("bldg_granite_plinth", {p0.x, skirtBot, p0.z}, {p1.x, skirtBot, p1.z},
                             {p1.x, y1, p1.z}, {p0.x, y0, p0.z});
             }
@@ -937,134 +1964,73 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
         emitSkirtEdge({-E, -E}, {-E,  E});
     }
 
-    // Helper: emit segmented alternating granite curbstones along a polyline (p0..pn), with +rightSide pointing toward sidewalk
+    // Helper: emit segmented alternating granite curbstones along a polyline (with exact ADA drop & hollow curb-inlet spans!)
+    // curbState: 0 = normal curbstone, 1 = dropped ADA lip, 2 = hollow curb-inlet throat (lintel emitted by addRecessedDrainGrate!)
     auto emitSegmentedCurb = [&](const std::vector<Vec2>& edgePts, const std::vector<Vec2>& toSidewalk,
-                                 const std::vector<bool>& dropMask, double roadYOff, double walkYOff, bool cullOther, int skipSeg) {
+                                 const std::vector<uint8_t>& stateMask, double roadYOff, double walkYOff,
+                                 bool cullOther, int skipSeg) {
         if (edgePts.size() < 2) return;
-        const double cw = 0.19;
         for (size_t i = 0; i + 1 < edgePts.size(); ++i) {
             const Vec2 a = edgePts[i], b = edgePts[i + 1];
-            const Vec2 mid = (a + b) * 0.5;
-            if (cullOther && isInsideAnyRoad(mid, skipSeg, 0.04)) continue;
-            const bool drop = (i < dropMask.size() && dropMask[i]);
-            const double topH = drop ? (roadYOff + 0.012) : (walkYOff + 0.015);
+            if (len2Sq(b - a) < 1e-4) continue;
             const Vec2 s0 = toSidewalk[i], s1 = toSidewalk[i + 1];
-            const Vec2 o0 = a + s0 * cw, o1 = b + s1 * cw;
+            const Vec2 midTest = (a + b) * 0.5 + norm2(s0 + s1) * (kCurbW * 0.55);
+            if (cullOther && isInsideAnyRoad(midTest, skipSeg, 0.015)) continue;
+            const uint8_t st = (i < stateMask.size()) ? stateMask[i] : 0;
+            if (st == 2) continue; // real hollow opening — catch-basin hood lintel spans overhead!
+            const Vec2 o0 = a + s0 * kCurbW, o1 = b + s1 * kCurbW;
+            if (dot2(o1 - o0, b - a) <= 1e-4) continue; // prevent inverted sliver on extreme curvature
+            const bool drop = (st == 1);
+            const double topH = drop ? (roadYOff + 0.010) : (walkYOff + 0.014);
             const double ya = hfn(a.x, a.z), yb = hfn(b.x, b.z);
             const char* cm = drop ? "bldg_concrete_light" : ((i % 2 == 0) ? "bldg_curb_light" : "bldg_curb_dark");
             addOrientedPrism(mb, cm,
-                             {a.x, ya + topH - 0.01, a.z}, {o0.x, hfn(o0.x, o0.z) + topH, o0.z},
-                             {o1.x, hfn(o1.x, o1.z) + topH, o1.z}, {b.x, yb + topH - 0.01, b.z},
-                             ya - 0.12, yb - 0.12);
+                             {a.x, ya + topH - 0.008, a.z}, {o0.x, hfn(o0.x, o0.z) + topH, o0.z},
+                             {o1.x, hfn(o1.x, o1.z) + topH, o1.z}, {b.x, yb + topH - 0.008, b.z},
+                             ya - 0.28, yb - 0.28);
         }
     };
 
-    // 6. Emit Unified N-Way Junction Polygons + Curved Fillet Curb Returns + Crosswalks + Stop Bars + Signals!
+    // Helper: emit vertical outer concrete grounding skirt along an outer sidewalk polyline so nothing hovers!
+    auto emitOuterSidewalkSkirt = [&](const Vec2& p0, const Vec2& p1, const Vec2& outHint) {
+        if (len2Sq(p1 - p0) < 1e-4) return;
+        const double y0 = hfn(p0.x, p0.z), y1 = hfn(p1.x, p1.z);
+        const Vec2 mid = (p0 + p1) * 0.5 + outHint * 1.0;
+        addQuadFacing(mb, "bldg_concrete_dark",
+                      {p0.x, y0 + kWalkY - 0.002, p0.z}, {p1.x, y1 + kWalkY - 0.002, p1.z},
+                      {p1.x, y1 - 0.28, p1.z}, {p0.x, y0 - 0.28, p0.z},
+                      {mid.x, 0.5 * (y0 + y1), mid.z});
+    };
+
+    // 6. Emit Unified N-Way Junction Polygons (boolean-cut!), Continuous Curved Gutters, Curbs, Tiled Corners & Crosswalks!
     int signalCounter = 0;
-    for (const auto& hub : hubs) {
+    for (size_t hi = 0; hi < hubs.size(); ++hi) {
+        const auto& hub = hubs[hi];
         const size_t m = hub.arms.size();
         if (m < 2) continue;
-        // Ring around the hub polygon (arms sorted CCW by atan2(z, x))
-        std::vector<Vec2> ring;
-        for (size_t k = 0; k < m; ++k) {
-            const auto& a = hub.arms[k];
-            const auto& b = hub.arms[(k + 1) % m];
-            // In XZ with rightPerp = (-t.z, t.x), increasing angle atan2(z,x) moves from cutLeft -> cutRight across arm 'a'
-            ring.push_back(a.cutLeft);
-            ring.push_back(a.cutRight);
-            // Smooth quadratic Bezier fillet return from arm a.cutRight -> arm b.cutLeft!
-            const Vec2 p0 = a.cutRight;
-            const Vec2 p2 = b.cutLeft;
-            // Control point = intersection of tangent lines back along -a.outDir and -b.outDir (clamped toward midpoint)
-            double t0 = 0, t1 = 0;
-            Vec2 ctrl = (p0 + p2) * 0.5;
-            const Vec2 d0 = a.outDir * -1.0;
-            const Vec2 d1 = b.outDir * -1.0;
-            const double det = cross2(d0, d1);
-            if (std::abs(det) > 0.15) {
-                t0 = cross2(p2 - p0, d1) / det;
-                t1 = cross2(p2 - p0, d0) / det;
-                if (t0 > 0.05 && t0 < 8.5 && t1 > 0.05 && t1 < 8.5) {
-                    const Vec2 cand = p0 + d0 * t0;
-                    if (len2(cand - ctrl) < 6.0) ctrl = cand;
-                }
-            } else {
-                // Smoothly pull fillet slightly inward toward hub center
-                ctrl = lerp2(ctrl, hub.pos, 0.22);
+
+        // Emit ear-clipped hub asphalt (recursively subdivided when long so curved hillsides never poke through!)
+        const double invR = 1.0 / std::max(1.5, hub.maxR * 0.85);
+        auto hubY = [&](double x, double z) -> double {
+            const double d = std::min(1.0, len2(Vec2{x, z} - hub.pos) * invR);
+            return hfn(x, z) + kCrown * (1.0 - d * d) + 0.002;
+        };
+        const auto hubTris = triangulatePoly2D(hub.ring);
+        auto emitSubdivTri = [&](auto&& self, Vec2 a, Vec2 b, Vec2 c, int depth) -> void {
+            const double maxE = std::max({len2Sq(b - a), len2Sq(c - b), len2Sq(a - c)});
+            if (depth > 0 && maxE > 9.0) { // split edges > 3.0 m
+                const Vec2 ab = (a + b) * 0.5, bc = (b + c) * 0.5, ca = (c + a) * 0.5;
+                self(self, a, ab, ca, depth - 1);
+                self(self, ab, b, bc, depth - 1);
+                self(self, ca, bc, c, depth - 1);
+                self(self, ab, bc, ca, depth - 1);
+                return;
             }
-            const int fSteps = 6;
-            std::vector<Vec2> filletEdge;
-            std::vector<Vec2> filletOut;
-            std::vector<bool> filletDrop(fSteps, false);
-            filletEdge.push_back(p0);
-            filletOut.push_back(rightPerp(a.outDir));
-            for (int f = 1; f < fSteps; ++f) {
-                const double u = static_cast<double>(f) / fSteps;
-                const Vec2 q = p0 * ((1.0 - u) * (1.0 - u)) + ctrl * (2.0 * (1.0 - u) * u) + p2 * (u * u);
-                const Vec2 qTan = norm2((ctrl - p0) * (2.0 * (1.0 - u)) + (p2 - ctrl) * (2.0 * u));
-                ring.push_back(q);
-                filletEdge.push_back(q);
-                Vec2 outN = rightPerp(qTan * -1.0);
-                if (dot2(outN, q - hub.pos) < 0.0) outN = outN * -1.0;
-                filletOut.push_back(outN);
-            }
-            filletEdge.push_back(p2);
-            filletOut.push_back(rightPerp(b.outDir) * -1.0);
-            // Emit curved granite curbstone return & sidewalk corner apron fan (if degree >= 3 or sharp bend)
-            double dAng = b.angle - a.angle;
-            if (dAng <= 0.0) dAng += kTwoPi;
-            if (dAng > 0.28 && a.sideW > 0.2 && b.sideW > 0.2) {
-                emitSegmentedCurb(filletEdge, filletOut, filletDrop, 0.015, 0.145, false, -1);
-                const double chord = len2(p2 - p0);
-                const double sw = std::min(std::min(a.sideW, b.sideW), std::max(0.42, chord * 0.52));
-                const double apronY = 0.132; // 8 mm below segment paver tops (0.140) to eliminate acute-corner z-fighting
-                for (int f = 0; f < fSteps; ++f) {
-                    const Vec2 e0 = filletEdge[f] + filletOut[f] * 0.19;
-                    const Vec2 e1 = filletEdge[f + 1] + filletOut[f + 1] * 0.19;
-                    const Vec2 o0 = filletEdge[f] + filletOut[f] * (sw + 0.15);
-                    const Vec2 o1 = filletEdge[f + 1] + filletOut[f + 1] * (sw + 0.15);
-                    if (!isInsideAnyRoad((o0 + o1) * 0.5, -1, 0.05) && len2(o1 - o0) > 0.04) {
-                        const char* pMat = (f % 2 == 0) ? "bldg_paver_a" : "bldg_paver_b";
-                        addQuad4Up(mb, pMat,
-                                   {e0.x, hfn(e0.x, e0.z) + apronY, e0.z}, {e1.x, hfn(e1.x, e1.z) + apronY, e1.z},
-                                   {o1.x, hfn(o1.x, o1.z) + apronY, o1.z}, {o0.x, hfn(o0.x, o0.z) + apronY, o0.z});
-                    }
-                }
-                // Place a mast-arm traffic signal OR STOP sign + street-name post on major junction corners!
-                if (m >= 3 && dAng > 0.72) {
-                    const Vec2 cornerPt = filletEdge[fSteps / 2] + filletOut[fSteps / 2] * 0.85;
-                    if (!isInsideAnyRoad(cornerPt, -1, 0.15) && std::abs(cornerPt.x) < spec.halfExtent - 2.0 && std::abs(cornerPt.z) < spec.halfExtent - 2.0) {
-                        const double cy = hfn(cornerPt.x, cornerPt.z) + 0.145;
-                        const double yawToRoad = std::atan2(-filletOut[fSteps / 2].x, -filletOut[fSteps / 2].z);
-                        if (spec.emitTrafficSignals && m <= 4 && (k % 2 == 0)) {
-                            addTrafficSignalMast(mb, cornerPt.x, cy, cornerPt.z, yawToRoad, std::min(4.0, a.halfW + 0.65), (signalCounter++ % 2 == 0) ? 2 : 0);
-                        } else if (k % 2 == 1) {
-                            addStreetSignPost(mb, cornerPt.x, cy, cornerPt.z, yawToRoad, 0);
-                        }
-                        // Fire hydrant or trash bin tucked neatly onto every other corner apron
-                        if (k == 0 && m >= 3) {
-                            const Vec2 hp = filletEdge[1] + filletOut[1] * 0.68;
-                            if (!isInsideAnyRoad(hp, -1, 0.12)) {
-                                addFireHydrant(mb, hp.x, hfn(hp.x, hp.z) + 0.145, hp.z, yawToRoad);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        // Unified asphalt hub fan (subdivided slightly on slopes for crisp hill conformity!)
-        const Vec3 hCenter{hub.pos.x, hfn(hub.pos.x, hub.pos.z) + 0.022, hub.pos.z};
-        for (size_t i = 0; i < ring.size(); ++i) {
-            const Vec2 a = ring[i], b = ring[(i + 1) % ring.size()];
-            const Vec2 ma = lerp2(hub.pos, a, 0.5), mb2 = lerp2(hub.pos, b, 0.5);
-            const Vec3 pA{a.x, hfn(a.x, a.z) + 0.016, a.z};
-            const Vec3 pB{b.x, hfn(b.x, b.z) + 0.016, b.z};
-            const Vec3 pMA{ma.x, hfn(ma.x, ma.z) + 0.020, ma.z};
-            const Vec3 pMB{mb2.x, hfn(mb2.x, mb2.z) + 0.020, mb2.z};
-            addQuad4Up(mb, "bldg_asphalt", hCenter, pMA, pMB, pMB);
-            addQuad4Up(mb, "bldg_asphalt", pMA, pA, pB, pMB);
-        }
-        // Central painted mini-roundabout / box-junction ring on 5+ way starburst hubs + bolted manhole cover!
+            emitPolyWithHoles(mb, "bldg_asphalt", {a, b, c}, roadHoles, hubY);
+        };
+        for (const auto& tri : hubTris) emitSubdivTri(emitSubdivTri, tri[0], tri[1], tri[2], 3);
+
+        // Central painted mini-roundabout / box-junction ring on 5+ way starburst hubs!
         if (m >= 5) {
             const double rr = 1.65;
             for (int k = 0; k < 16; ++k) {
@@ -1073,123 +2039,286 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
                 const Vec2 i1 = hub.pos + Vec2{std::cos(a1), std::sin(a1)} * (rr - 0.34);
                 const Vec2 o0 = hub.pos + Vec2{std::cos(a0), std::sin(a0)} * rr;
                 const Vec2 o1 = hub.pos + Vec2{std::cos(a1), std::sin(a1)} * rr;
-                addQuad4Up(mb, (k % 2 == 0) ? "bldg_road_stripe" : "bldg_road_yellow",
-                           {i0.x, hfn(i0.x, i0.z) + 0.036, i0.z}, {i1.x, hfn(i1.x, i1.z) + 0.036, i1.z},
-                           {o1.x, hfn(o1.x, o1.z) + 0.036, o1.z}, {o0.x, hfn(o0.x, o0.z) + 0.036, o0.z});
+                emitPolyWithHoles(mb, (k % 2 == 0) ? "bldg_road_stripe" : "bldg_road_yellow",
+                                  {i0, i1, o1, o0}, roadHoles,
+                                  [&](double x, double z) { return hubY(x, z) + 0.012; });
             }
         }
-        addManholeCover(mb, hub.pos.x, hfn(hub.pos.x, hub.pos.z) + 0.018, hub.pos.z, 0.48);
 
-        // Zebra crosswalk stripes + crisp white stop bar + dropped-curb ADA ramps on every trimmed junction arm!
+        // Zebra crosswalk stripes + crisp white stop bar on every trimmed junction arm!
         if (m >= 3) {
             for (const auto& arm : hub.arms) {
                 const auto& aSeg = segs[arm.segIdx];
                 const double aTrimLen = (aSeg.sEnd - aSeg.trimEnd) - (aSeg.sStart + aSeg.trimStart);
-                if (aTrimLen < 4.8) continue; // prevent overlapping crosswalks on tightly linked inter-hub stubs
+                if (aTrimLen < 4.8) continue;
                 const Vec2 outT = arm.outDir;
                 const Vec2 rP = rightPerp(outT);
                 const Vec2 xwC = arm.cutCenter + outT * 1.15;
-                const double xwLen = 1.85;
+                const double xwLen = 1.80;
                 const int nStripes = std::max(4, static_cast<int>(std::round((arm.halfW * 2.0 - 0.5) / 0.78)));
+                auto stripeY = [&](double x, double z) -> double {
+                    const double lat = std::min(1.0, std::abs(dot2(Vec2{x, z} - arm.cutCenter, rP)) / std::max(0.5, arm.halfW));
+                    return hfn(x, z) + kCrown * (1.0 - lat * lat) + 0.016;
+                };
                 for (int s = 0; s < nStripes; ++s) {
                     const double u = lerp(-arm.halfW + 0.48, arm.halfW - 0.48, static_cast<double>(s) / (nStripes - 1));
                     const Vec2 sc = xwC + rP * u;
-                    const Vec2 p0 = sc - rP * 0.21 - outT * (xwLen * 0.5);
-                    const Vec2 p1 = sc + rP * 0.21 - outT * (xwLen * 0.5);
-                    const Vec2 p2 = sc + rP * 0.21 + outT * (xwLen * 0.5);
-                    const Vec2 p3 = sc - rP * 0.21 + outT * (xwLen * 0.5);
-                    addQuad4Up(mb, "bldg_road_stripe",
-                               {p0.x, hfn(p0.x, p0.z) + 0.036, p0.z}, {p1.x, hfn(p1.x, p1.z) + 0.036, p1.z},
-                               {p2.x, hfn(p2.x, p2.z) + 0.036, p2.z}, {p3.x, hfn(p3.x, p3.z) + 0.036, p3.z});
+                    emitPolyWithHoles(mb, "bldg_road_stripe",
+                                      {sc - rP * 0.21 - outT * (xwLen * 0.5), sc + rP * 0.21 - outT * (xwLen * 0.5),
+                                       sc + rP * 0.21 + outT * (xwLen * 0.5), sc - rP * 0.21 + outT * (xwLen * 0.5)},
+                                      roadHoles, stripeY);
                 }
-                // White stop bar on approaching right lane just outside the crosswalk
-                const Vec2 sbC = arm.cutCenter + outT * 2.55 + rP * (arm.halfW * 0.48);
-                const Vec2 q0 = sbC - rP * (arm.halfW * 0.42) - outT * 0.22;
-                const Vec2 q1 = sbC + rP * (arm.halfW * 0.42) - outT * 0.22;
-                const Vec2 q2 = sbC + rP * (arm.halfW * 0.42) + outT * 0.22;
-                const Vec2 q3 = sbC - rP * (arm.halfW * 0.42) + outT * 0.22;
-                addQuad4Up(mb, "bldg_road_stripe",
-                           {q0.x, hfn(q0.x, q0.z) + 0.036, q0.z}, {q1.x, hfn(q1.x, q1.z) + 0.036, q1.z},
-                           {q2.x, hfn(q2.x, q2.z) + 0.036, q2.z}, {q3.x, hfn(q3.x, q3.z) + 0.036, q3.z});
-                // Dropped-curb ADA tactile ramps on BOTH ends of the crosswalk!
-                if (arm.sideW > 0.8) {
-                    const Vec2 rampL = xwC - rP * arm.halfW;
-                    const Vec2 rampR = xwC + rP * arm.halfW;
-                    if (!isInsideAnyRoad(rampL - rP * 0.45, arm.segIdx, 0.05)) {
-                        addCurbRampADA(mb, rampL, rP, hfn, 1.55, std::min(1.05, arm.sideW * 0.55));
+                const Vec2 sbC = arm.cutCenter + outT * 2.48 + rP * (arm.halfW * 0.48);
+                emitPolyWithHoles(mb, "bldg_road_stripe",
+                                  {sbC - rP * (arm.halfW * 0.42) - outT * 0.21, sbC + rP * (arm.halfW * 0.42) - outT * 0.21,
+                                   sbC + rP * (arm.halfW * 0.42) + outT * 0.21, sbC - rP * (arm.halfW * 0.42) + outT * 0.21},
+                                  roadHoles, stripeY);
+            }
+        }
+    }
+
+    // 6b. Emit every corner's continuous curved gutter pan, exact granite curb return, clipped paving tiles, skirt & corner props!
+    for (size_t wi = 0; wi < wedges.size(); ++wi) {
+        const auto& w = wedges[wi];
+        if (!w.validCorner) continue;
+        const auto& hub = hubs[w.hubIdx];
+        const auto& a = hub.arms[w.armIdxA];
+        const auto& b = hub.arms[w.armIdxB];
+        const size_t m = hub.arms.size();
+
+        // Check whether this wedge forms a microscopic stranded inter-hub sliver island (< 1.8 m²) trapped between adjacent hubs
+        const auto rawTris = (w.cornerPoly.size() >= 3) ? triangulatePoly2D(w.cornerPoly) : std::vector<std::array<Vec2, 3>>{};
+        std::vector<std::array<Vec2, 3>> cTris;
+        double cornerArea = 0.0;
+        for (const auto& tri : rawTris) {
+            const Vec2 cent = (tri[0] + tri[1] + tri[2]) * (1.0 / 3.0);
+            if (isInsideAnyRoad(cent, -1, 0.03)) continue;
+            cornerArea += std::abs(signedArea2D({tri[0], tri[1], tri[2]}));
+            cTris.push_back(tri);
+        }
+        const auto& segA_ = segs[a.segIdx];
+        const auto& segB_ = segs[b.segIdx];
+        const double remA_ = (segA_.sEnd - segA_.trimEnd) - (segA_.sStart + segA_.trimStart);
+        const double remB_ = (segB_.sEnd - segB_.trimEnd) - (segB_.sStart + segB_.trimStart);
+        const bool isMicroIsland = (segA_.hubStart >= 0 && segA_.hubEnd >= 0 && segB_.hubStart >= 0 && segB_.hubEnd >= 0)
+                                && (remA_ < 3.8 && remB_ < 3.8) && (cornerArea < 3.2);
+        if (isMicroIsland) {
+            // Fill the tiny unwalkable triangular pocket (incl. fillet curb strip) flush with asphalt!
+            for (const auto& tri : rawTris) {
+                emitPolyWithHoles(mb, "bldg_asphalt", {tri[0], tri[1], tri[2]}, roadHoles,
+                                  [&](double x, double z) { return hfn(x, z) + 0.008; });
+            }
+            for (size_t i = 0; i + 1 < w.filletEdge.size(); ++i) {
+                emitPolyWithHoles(mb, "bldg_asphalt",
+                                  {w.filletEdge[i], w.filletEdge[i + 1],
+                                   w.filletEdge[i + 1] + w.filletOut[i + 1] * (kCurbW + 0.02),
+                                   w.filletEdge[i]     + w.filletOut[i]     * (kCurbW + 0.02)},
+                                  roadHoles, [&](double x, double z) { return hfn(x, z) + 0.008; });
+            }
+            // Mark both short inter-hub inner edges so no stray stub curbstone or gutter sliver floats inside the asphalt plaza
+            const int sAIdx = armSegSide(a.atStart, true) < 0 ? 0 : 1;
+            const int sBIdx = armSegSide(b.atStart, false) < 0 ? 0 : 1;
+            curbInlets[a.segIdx][sAIdx].push_back({-0.5, remA_ + 0.5});
+            curbInlets[b.segIdx][sBIdx].push_back({-0.5, remB_ + 0.5});
+            continue;
+        }
+
+        // Subdivide fillet curbstone polyline at EXACT drop-span endpoints so apex ADA ramps never leave sharp curb ears!
+        std::vector<double> fS = w.filletS;
+        for (double ds : w.dropSpans) fS.push_back(ds);
+        std::sort(fS.begin(), fS.end());
+        std::vector<Vec2> splitEdge, splitOut;
+        std::vector<double> splitS;
+        for (double sv : fS) {
+            if (!splitS.empty() && sv - splitS.back() < 0.04) continue;
+            // Interpolate along w.filletS
+            size_t j = 0;
+            while (j + 1 < w.filletS.size() && w.filletS[j + 1] < sv) ++j;
+            if (j + 1 >= w.filletS.size()) {
+                splitEdge.push_back(w.filletEdge.back());
+                splitOut.push_back(w.filletOut.back());
+            } else {
+                const double denom = std::max(1e-7, w.filletS[j + 1] - w.filletS[j]);
+                const double u = clamp((sv - w.filletS[j]) / denom, 0.0, 1.0);
+                splitEdge.push_back(lerp2(w.filletEdge[j], w.filletEdge[j + 1], u));
+                splitOut.push_back(norm2(lerp2(w.filletOut[j], w.filletOut[j + 1], u)));
+            }
+            splitS.push_back(sv);
+        }
+        std::vector<uint8_t> fMask(splitEdge.size() > 0 ? splitEdge.size() - 1 : 0, 0);
+        for (size_t i = 0; i < fMask.size(); ++i) {
+            const double sm = 0.5 * (splitS[i] + splitS[i + 1]);
+            for (size_t d = 0; d + 1 < w.dropSpans.size(); d += 2) {
+                if (sm >= w.dropSpans[d] && sm <= w.dropSpans[d + 1]) { fMask[i] = 1; break; }
+            }
+        }
+        emitSegmentedCurb(splitEdge, splitOut, fMask, 0.002, kWalkY, true, -1);
+
+        // Continuous curved concrete gutter pan hugging the inside of the fillet curb!
+        const double invR = 1.0 / std::max(1.5, hub.maxR * 0.85);
+        auto gutY = [&](double x, double z) -> double {
+            const double d = std::min(1.0, len2(Vec2{x, z} - hub.pos) * invR);
+            return hfn(x, z) + kCrown * (1.0 - d * d) + 0.008;
+        };
+        for (size_t i = 0; i + 1 < w.filletEdge.size(); ++i) {
+            const Vec2 e0 = w.filletEdge[i], e1 = w.filletEdge[i + 1];
+            const Vec2 g0 = e0 - w.filletOut[i] * kGutterW;
+            const Vec2 g1 = e1 - w.filletOut[i + 1] * kGutterW;
+            const Vec2 gMid = (e0 + e1) * 0.5 + norm2(w.filletOut[i] + w.filletOut[i + 1]) * (kCurbW * 0.55);
+            if (dot2(g1 - g0, e1 - e0) > 1e-4 && !isInsideAnyRoad(gMid, -1, 0.02)) {
+                emitPolyWithHoles(mb, "bldg_gutter_conc", {e0, e1, g1, g0}, roadHoles, gutY);
+            }
+        }
+
+        // Exact ear-clipped corner sidewalk mortar sub-base + razor-clipped granite paving tiles (with ADA ramp holes cut out!)
+        if (!cTris.empty() && cornerArea > 0.08) {
+            for (const auto& tri : cTris) {
+                emitPolyWithHoles(mb, "bldg_paver_border", {tri[0], tri[1], tri[2]}, sidewalkHoles,
+                                  [&](double x, double z) { return hfn(x, z) + 0.122; });
+            }
+            // Bisector-aligned 1.12 m paving slab grid clipped cleanly inside every ear triangle of cornerPoly!
+            const Vec2 bis = norm2(w.isConvexCorner ? (a.outDir + b.outDir) : a.outDir);
+            const Vec2 uAx = (len2Sq(bis) > 1e-4) ? bis : norm2(a.outDir);
+            const Vec2 vAx = rightPerp(uAx);
+            const Vec2 origin = w.filletEdge[w.filletEdge.size() / 2];
+            double uMin = 1e9, uMax = -1e9, vMin = 1e9, vMax = -1e9;
+            for (const Vec2& p : w.cornerPoly) {
+                const double u = dot2(p - origin, uAx), v = dot2(p - origin, vAx);
+                uMin = std::min(uMin, u); uMax = std::max(uMax, u);
+                vMin = std::min(vMin, v); vMax = std::max(vMax, v);
+            }
+            const double tileSz = 1.12;
+            const double grout = 0.026;
+            const int iu0 = static_cast<int>(std::floor(uMin / tileSz));
+            const int iu1 = static_cast<int>(std::ceil(uMax / tileSz));
+            const int iv0 = static_cast<int>(std::floor(vMin / tileSz));
+            const int iv1 = static_cast<int>(std::ceil(vMax / tileSz));
+            for (int iu = iu0; iu < iu1; ++iu) {
+                for (int iv = iv0; iv < iv1; ++iv) {
+                    const double a0 = iu * tileSz + grout, a1 = (iu + 1) * tileSz - grout;
+                    const double b0 = iv * tileSz + grout, b1 = (iv + 1) * tileSz - grout;
+                    Poly2 cell{
+                        origin + uAx * a0 + vAx * b0,
+                        origin + uAx * a1 + vAx * b0,
+                        origin + uAx * a1 + vAx * b1,
+                        origin + uAx * a0 + vAx * b1
+                    };
+                    ensureCCW2D(cell);
+                    const char* pMat = kPaverMats[hash3(iu + 99, iv + 99, static_cast<int>(wi), spec.seed + 53) % 3];
+                    for (const auto& tri : cTris) {
+                        Poly2 tc{tri[0], tri[1], tri[2]};
+                        ensureCCW2D(tc);
+                        Poly2 clipped = intersectConvex2D(cell, tc);
+                        if (clipped.size() >= 3 && std::abs(signedArea2D(clipped)) > 0.004) {
+                            emitPolyWithHoles(mb, pMat, clipped, sidewalkHoles,
+                                              [&](double x, double z) { return hfn(x, z) + kWalkY; });
+                        }
                     }
-                    if (!isInsideAnyRoad(rampR + rP * 0.45, arm.segIdx, 0.05)) {
-                        addCurbRampADA(mb, rampR, rP * -1.0, hfn, 1.55, std::min(1.05, arm.sideW * 0.55));
+                }
+            }
+            // Outer vertical concrete grounding skirt along the outer boundary of the corner sidewalk!
+            for (size_t i = 0; i + 1 < w.outerEdge.size(); ++i) {
+                const Vec2 p0 = w.outerEdge[i], p1 = w.outerEdge[i + 1];
+                const Vec2 mid = (p0 + p1) * 0.5;
+                if (isInsideAnyRoad(mid, -1, 0.04)) continue;
+                const Vec2 edgeN = norm2(rightPerp(p1 - p0));
+                const Vec2 outHint = pointInPoly2D(mid + edgeN * 0.15, w.cornerPoly) ? (edgeN * -1.0) : edgeN;
+                emitOuterSidewalkSkirt(p0, p1, outHint);
+            }
+            // Place mast-arm traffic signal OR STOP sign strictly INSIDE cornerPoly, clear of curb & ADA ramps!
+            if (m >= 3 && w.dAng > 0.55) {
+                const size_t midI = w.filletEdge.size() / 2;
+                const Vec2 fPt = w.filletEdge[midI];
+                const Vec2 fOut = w.filletOut[midI];
+                const Vec2 cornerPt = fPt + fOut * (w.hasApexRamp ? 1.45 : 1.05);
+                bool propOK = pointInPoly2D(cornerPt, w.cornerPoly)
+                           && distToPolyline2D(cornerPt, w.filletEdge) >= 0.55
+                           && distToPolyEdges2D(cornerPt, w.cornerPoly) >= 0.25
+                           && !nearAnyRamp(cornerPt, 1.35)
+                           && std::abs(cornerPt.x) < spec.halfExtent - 2.0
+                           && std::abs(cornerPt.z) < spec.halfExtent - 2.0;
+                for (const Vec2& pp : placedProps) if (len2Sq(cornerPt - pp) < 3.6) propOK = false;
+                if (propOK) {
+                    const double cy = hfn(cornerPt.x, cornerPt.z) + kWalkY;
+                    const double yawToRoad = std::atan2(-fOut.x, -fOut.z);
+                    if (spec.emitTrafficSignals && m <= 4 && (w.armIdxA % 2 == 0)) {
+                        addTrafficSignalMast(mb, cornerPt.x, cy, cornerPt.z, yawToRoad, std::min(4.0, a.halfW + 0.65), (signalCounter++ % 2 == 0) ? 2 : 0);
+                    } else if (w.armIdxA % 2 == 1) {
+                        addStreetSignPost(mb, cornerPt.x, cy, cornerPt.z, yawToRoad, 0);
                     }
+                    placedProps.push_back(cornerPt);
                 }
             }
         }
     }
 
-    // 7. Emit Trimmed Road Segments: Crowned Asphalt, Gutters, Curbs, Tiled Sidewalks, Parking, Markings, Drainage & Props!
+    // 7. Emit Trimmed Road Segments: Crowned Asphalt, Gutters, Split Curbs, Tiled Sidewalks, Parking, Markings & Props!
     struct PotholeCand { Vec2 p; double yaw; };
     std::vector<PotholeCand> potCands;
     bool placedBusShelter = false;
-    static constexpr const char* kPaverMats[3] = {"bldg_paver_a", "bldg_paver_b", "bldg_paver_c"};
 
     for (size_t si = 0; si < segs.size(); ++si) {
         const auto& seg = segs[si];
         const auto& sp = spec.splines[seg.splineIdx];
         const double s0 = seg.sStart + seg.trimStart;
         const double s1 = seg.sEnd - seg.trimEnd;
-        if (s1 <= s0 + 0.45) continue;
+        if (s1 <= s0 + 0.35) continue;
         res.segmentCount++;
         const auto pts = slicePolyline(curves[seg.splineIdx], s0, s1, 1.38);
         if (pts.size() < 2) continue;
         const double segLen = s1 - s0;
         const double hw = seg.halfW;
-        const double gutterW = 0.36;
-        const double crown = 0.028;
 
-        // Check parking bay availability on left (-1) and right (+1)
-        const bool parkL = (sp.parking == ParkingMode::ParallelLeft || sp.parking == ParkingMode::ParallelBoth || sp.parking == ParkingMode::AngledLeft) && segLen >= 13.0;
-        const bool parkR = (sp.parking == ParkingMode::ParallelRight || sp.parking == ParkingMode::ParallelBoth || sp.parking == ParkingMode::AngledRight) && segLen >= 13.0;
+        const bool parkL = (sp.parking == ParkingMode::ParallelLeft || sp.parking == ParkingMode::ParallelBoth || sp.parking == ParkingMode::AngledLeft) && segLen >= 13.5;
+        const bool parkR = (sp.parking == ParkingMode::ParallelRight || sp.parking == ParkingMode::ParallelBoth || sp.parking == ParkingMode::AngledRight) && segLen >= 13.5;
         const bool angledL = (sp.parking == ParkingMode::AngledLeft);
         const bool angledR = (sp.parking == ParkingMode::AngledRight);
 
-        // Asphalt crowned carriageway (2 transverse strips: left->center, center->right)
+        // Asphalt crowned carriageway + concrete gutters (with exact boolean-cut manhole & drain holes!)
         for (size_t i = 0; i + 1 < pts.size(); ++i) {
             const Vec2 c0 = pts[i].p, c1 = pts[i + 1].p;
+            const Vec2 tMid = norm2(c1 - c0);
+            const Vec2 rMid = rightPerp(tMid);
             const Vec2 r0 = rightPerp(pts[i].t), r1 = rightPerp(pts[i + 1].t);
             const Vec2 l0 = c0 - r0 * hw, l1 = c1 - r1 * hw;
             const Vec2 rt0 = c0 + r0 * hw, rt1 = c1 + r1 * hw;
-            const Vec2 gl0 = c0 - r0 * (hw - gutterW), gl1 = c1 - r1 * (hw - gutterW);
-            const Vec2 gr0 = c0 + r0 * (hw - gutterW), gr1 = c1 + r1 * (hw - gutterW);
-            addQuad4Up(mb, "bldg_asphalt",
-                       {gl0.x, hfn(gl0.x, gl0.z), gl0.z}, {c0.x, hfn(c0.x, c0.z) + crown, c0.z},
-                       {c1.x, hfn(c1.x, c1.z) + crown, c1.z}, {gl1.x, hfn(gl1.x, gl1.z), gl1.z});
-            addQuad4Up(mb, "bldg_asphalt",
-                       {c0.x, hfn(c0.x, c0.z) + crown, c0.z}, {gr0.x, hfn(gr0.x, gr0.z), gr0.z},
-                       {gr1.x, hfn(gr1.x, gr1.z), gr1.z}, {c1.x, hfn(c1.x, c1.z) + crown, c1.z});
-            // Concrete gutter pans on both edges
-            addQuad4Up(mb, "bldg_gutter_conc",
-                       {l0.x, hfn(l0.x, l0.z) - 0.006, l0.z}, {gl0.x, hfn(gl0.x, gl0.z), gl0.z},
-                       {gl1.x, hfn(gl1.x, gl1.z), gl1.z}, {l1.x, hfn(l1.x, l1.z) - 0.006, l1.z});
-            addQuad4Up(mb, "bldg_gutter_conc",
-                       {gr0.x, hfn(gr0.x, gr0.z), gr0.z}, {rt0.x, hfn(rt0.x, rt0.z) - 0.006, rt0.z},
-                       {rt1.x, hfn(rt1.x, rt1.z) - 0.006, rt1.z}, {gr1.x, hfn(gr1.x, gr1.z), gr1.z});
+            const Vec2 gl0 = c0 - r0 * (hw - kGutterW), gl1 = c1 - r1 * (hw - kGutterW);
+            const Vec2 gr0 = c0 + r0 * (hw - kGutterW), gr1 = c1 + r1 * (hw - kGutterW);
+            const double invAsph = 1.0 / std::max(0.4, hw - kGutterW);
+            auto asphY = [&](double x, double z) -> double {
+                const double lat = std::min(1.0, std::abs(dot2(Vec2{x, z} - c0, rMid)) * invAsph);
+                return hfn(x, z) + kCrown * (1.0 - lat * lat) + 0.002;
+            };
+            auto gutY = [&](double x, double z) -> double {
+                const double lat = std::abs(dot2(Vec2{x, z} - c0, rMid));
+                const double u = clamp((lat - (hw - kGutterW)) / kGutterW, 0.0, 1.0);
+                return hfn(x, z) + lerp(0.002, -0.004, u);
+            };
+            emitPolyWithHoles(mb, "bldg_asphalt", {gl0, c0, c1, gl1}, roadHoles, asphY);
+            emitPolyWithHoles(mb, "bldg_asphalt", {c0, gr0, gr1, c1}, roadHoles, asphY);
+            const bool microGutterL = (seg.hubStart >= 0 && seg.hubEnd >= 0 && segLen < 3.8)
+                                   && !curbInlets[si][0].empty() && curbInlets[si][0].back().s0 < 0.0;
+            const bool microGutterR = (seg.hubStart >= 0 && seg.hubEnd >= 0 && segLen < 3.8)
+                                   && !curbInlets[si][1].empty() && curbInlets[si][1].back().s0 < 0.0;
+            emitPolyWithHoles(mb, microGutterL ? "bldg_asphalt" : "bldg_gutter_conc", {l0, gl0, gl1, l1}, roadHoles, gutY);
+            emitPolyWithHoles(mb, microGutterR ? "bldg_asphalt" : "bldg_gutter_conc", {gr0, rt0, rt1, gr1}, roadHoles, gutY);
         }
 
-        // Centerline road markings (double yellow or dashed white) + periodic manhole covers & pothole candidates
+        // Centerline road markings (boolean-cut around manholes!) + lane arrows + pothole candidates
         const double markS0 = (seg.hubStart >= 0 && hubs[seg.hubStart].arms.size() >= 3) ? 2.8 : 0.4;
         const double markS1 = segLen - ((seg.hubEnd >= 0 && hubs[seg.hubEnd].arms.size() >= 3) ? 2.8 : 0.4);
         if (markS1 > markS0 + 0.8) {
+            auto markY = [&](double x, double z) { return hfn(x, z) + kCrown + 0.016; };
             if (sp.doubleYellow) {
                 for (double off : {-0.11, 0.11}) {
                     for (double ds = markS0; ds < markS1; ds += 1.4) {
                         const double de = std::min(markS1, ds + 1.42);
                         const auto a = evalPolylineAtS(pts, s0 + ds), b = evalPolylineAtS(pts, s0 + de);
                         const Vec2 ra = rightPerp(a.t), rb = rightPerp(b.t);
-                        const Vec2 p0 = a.p + ra * (off - 0.048), p1 = a.p + ra * (off + 0.048);
-                        const Vec2 p2 = b.p + rb * (off + 0.048), p3 = b.p + rb * (off - 0.048);
-                        addQuad4Up(mb, "bldg_road_yellow",
-                                   {p0.x, hfn(p0.x, p0.z) + crown + 0.022, p0.z}, {p1.x, hfn(p1.x, p1.z) + crown + 0.022, p1.z},
-                                   {p2.x, hfn(p2.x, p2.z) + crown + 0.022, p2.z}, {p3.x, hfn(p3.x, p3.z) + crown + 0.022, p3.z});
+                        emitPolyWithHoles(mb, "bldg_road_yellow",
+                                          {a.p + ra * (off - 0.048), a.p + ra * (off + 0.048),
+                                           b.p + rb * (off + 0.048), b.p + rb * (off - 0.048)},
+                                          roadHoles, markY);
                     }
                 }
             } else {
@@ -1197,14 +2326,11 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
                     const double de = std::min(markS1, ds + 1.9);
                     const auto a = evalPolylineAtS(pts, s0 + ds), b = evalPolylineAtS(pts, s0 + de);
                     const Vec2 ra = rightPerp(a.t), rb = rightPerp(b.t);
-                    const Vec2 p0 = a.p - ra * 0.06, p1 = a.p + ra * 0.06;
-                    const Vec2 p2 = b.p + rb * 0.06, p3 = b.p - rb * 0.06;
-                    addQuad4Up(mb, "bldg_road_stripe",
-                               {p0.x, hfn(p0.x, p0.z) + crown + 0.022, p0.z}, {p1.x, hfn(p1.x, p1.z) + crown + 0.022, p1.z},
-                               {p2.x, hfn(p2.x, p2.z) + crown + 0.022, p2.z}, {p3.x, hfn(p3.x, p3.z) + crown + 0.022, p3.z});
+                    emitPolyWithHoles(mb, "bldg_road_stripe",
+                                      {a.p - ra * 0.06, a.p + ra * 0.06, b.p + rb * 0.06, b.p - rb * 0.06},
+                                      roadHoles, markY);
                 }
             }
-            // Forward lane-direction arrow near approach ends on longer segments (clear of stop bar & crosswalk)
             if (segLen >= 14.5) {
                 for (int end = 0; end < 2; ++end) {
                     const double ds = (end == 0) ? (markS0 + 3.2) : (markS1 - 3.2);
@@ -1213,140 +2339,186 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
                     const Vec2 dir = (end == 0) ? (a.t * -1.0) : a.t;
                     const Vec2 side = rightPerp(dir);
                     const Vec2 ac = a.p + side * (hw * 0.50);
-                    const double ay = hfn(ac.x, ac.z) + crown * 0.65 + 0.018;
-                    const Vec2 s0p = ac - dir * 1.15 - side * 0.09, s1p = ac - dir * 1.15 + side * 0.09;
-                    const Vec2 s2p = ac + dir * 0.35 + side * 0.09, s3p = ac + dir * 0.35 - side * 0.09;
-                    addQuad4Up(mb, "bldg_road_stripe", {s0p.x, ay, s0p.z}, {s1p.x, ay, s1p.z}, {s2p.x, ay, s2p.z}, {s3p.x, ay, s3p.z});
-                    const Vec2 hL = ac + dir * 0.25 - side * 0.36, hR = ac + dir * 0.25 + side * 0.36, hT = ac + dir * 1.05;
-                    addQuad4Up(mb, "bldg_road_stripe", {hL.x, ay, hL.z}, {hR.x, ay, hR.z}, {hT.x, ay, hT.z}, {hT.x, ay, hT.z});
+                    if (nearAnyHole(ac, 1.35)) continue;
+                    auto arrY = [&](double x, double z) { return hfn(x, z) + kCrown * 0.72 + 0.015; };
+                    emitPolyWithHoles(mb, "bldg_road_stripe",
+                                      {ac - dir * 1.15 - side * 0.09, ac - dir * 1.15 + side * 0.09,
+                                       ac + dir * 0.35 + side * 0.09, ac + dir * 0.35 - side * 0.09},
+                                      roadHoles, arrY);
+                    emitPolyWithHoles(mb, "bldg_road_stripe",
+                                      {ac + dir * 0.25 - side * 0.36, ac + dir * 0.25 + side * 0.36, ac + dir * 1.05},
+                                      roadHoles, arrY);
                 }
             }
-            // Mid-segment manhole cover
-            if (segLen >= 9.0) {
-                const auto mPt = evalPolylineAtS(pts, s0 + segLen * 0.52);
-                const Vec2 mp = mPt.p - rightPerp(mPt.t) * (hw * 0.36);
-                addManholeCover(mb, mp.x, hfn(mp.x, mp.z) + crown * 0.72, mp.z, 0.42);
-            }
-            // Collect clean candidate pothole positions along lane tracks
             for (double ds = markS0 + 1.8; ds < markS1 - 1.8; ds += 4.2) {
                 const auto pPt = evalPolylineAtS(pts, s0 + ds);
                 const double laneOff = ((static_cast<int>(ds) + si) % 2 == 0 ? 1.0 : -1.0) * (hw * 0.48);
                 const Vec2 pp = pPt.p + rightPerp(pPt.t) * laneOff;
-                potCands.push_back({pp, std::atan2(pPt.t.x, pPt.t.z)});
+                if (!nearAnyHole(pp, 1.45)) potCands.push_back({pp, std::atan2(pPt.t.x, pPt.t.z)});
             }
         }
 
-        // Left (-1) & Right (+1) sides: optional parking bay pocket, segmented curbstones, tiled sidewalk, drains & props!
+        // Left (-1) & Right (+1) sides: optional parking pocket, exact split curbstones, tiled sidewalk, skirt & props!
         for (int side : {-1, 1}) {
+            const int sIdx = (side < 0) ? 0 : 1;
+            const double exS = (side < 0) ? seg.sideExtraStartL : seg.sideExtraStartR;
+            const double exE = (side < 0) ? seg.sideExtraEndL   : seg.sideExtraEndR;
             const bool hasPark = (side < 0) ? parkL : parkR;
             const bool isAngled = (side < 0) ? angledL : angledR;
-            const double parkDepth = hasPark ? (isAngled ? 3.35 : 2.35) : 0.0;
-            const double parkMargin = 3.8;
+            const double parkMarginS = std::max(4.4, exS + 2.4);
+            const double parkMarginE = std::max(4.4, exE + 2.4);
+            const bool activePark = hasPark && (segLen - parkMarginS - parkMarginE >= 6.8);
+            const double parkDepth = activePark ? (isAngled ? 3.35 : 2.35) : 0.0;
             const double sw = seg.sideW;
 
-            std::vector<Vec2> curbEdge;
-            std::vector<Vec2> curbOut;
-            std::vector<bool> curbDrop;
-            for (size_t i = 0; i < pts.size(); ++i) {
-                const double ds = pts[i].s - s0;
-                const Vec2 outN = rightPerp(pts[i].t) * static_cast<double>(side);
-                // Smooth tapered bulb-out transition into/out of parking pocket!
-                double pOff = 0.0;
-                if (hasPark) {
-                    const double tIn = clamp((ds - parkMargin) / 1.4, 0.0, 1.0);
-                    const double tOut = clamp((segLen - parkMargin - ds) / 1.4, 0.0, 1.0);
-                    const double f = std::min(tIn, tOut);
-                    pOff = parkDepth * (f * f * (3.0 - 2.0 * f));
+            // Collect exact ds sample stations including every curb-inlet throat, ADA ramp drop, parking flare & sidewalk setback!
+            std::vector<double> dsList;
+            for (const auto& pt : pts) dsList.push_back(pt.s - s0);
+            for (const auto& spn : curbInlets[si][sIdx]) { dsList.push_back(spn.s0); dsList.push_back(spn.s1); }
+            for (const auto& spn : curbDrops[si][sIdx])  { dsList.push_back(spn.s0); dsList.push_back(spn.s1); }
+            if (activePark) {
+                for (int k = 0; k <= 4; ++k) {
+                    const double t = 1.4 * (k / 4.0);
+                    dsList.push_back(parkMarginS + t);
+                    dsList.push_back(segLen - parkMarginE - t);
                 }
-                curbEdge.push_back(pts[i].p + outN * (hw + pOff));
+            }
+            if (exS > 0.04 && exS < segLen - 0.04) dsList.push_back(exS);
+            if (exE > 0.04 && exE < segLen - 0.04) dsList.push_back(segLen - exE);
+            std::sort(dsList.begin(), dsList.end());
+            std::vector<double> dsUniq;
+            for (double v : dsList) {
+                v = clamp(v, 0.0, segLen);
+                if (dsUniq.empty() || v - dsUniq.back() > 0.04) dsUniq.push_back(v);
+            }
+            if (dsUniq.size() < 2) continue;
+
+            auto evalParkOff = [&](double ds) -> double {
+                if (!activePark) return 0.0;
+                const double tIn = clamp((ds - parkMarginS) / 1.4, 0.0, 1.0);
+                const double tOut = clamp((segLen - parkMarginE - ds) / 1.4, 0.0, 1.0);
+                const double f = std::min(tIn, tOut);
+                return parkDepth * (f * f * (3.0 - 2.0 * f));
+            };
+
+            std::vector<Vec2> curbEdge, curbOut;
+            curbEdge.reserve(dsUniq.size()); curbOut.reserve(dsUniq.size());
+            for (double ds : dsUniq) {
+                const SamplePt a = evalPolylineAtS(curves[seg.splineIdx], s0 + ds);
+                const Vec2 outN = rightPerp(a.t) * static_cast<double>(side);
+                curbEdge.push_back(a.p + outN * (hw + evalParkOff(ds)));
                 curbOut.push_back(outN);
-                // Drop curb slightly right at crosswalk ramp zones (0.4..2.0 m from trimmed junction ends)
-                const bool nearRamp = (seg.hubStart >= 0 && hubs[seg.hubStart].arms.size() >= 3 && ds < 2.1)
-                                   || (seg.hubEnd >= 0 && hubs[seg.hubEnd].arms.size() >= 3 && (segLen - ds) < 2.1);
-                curbDrop.push_back(nearRamp);
-                // Fill asphalt pocket strip between main road edge and shifted parking curb
-                if (i + 1 < pts.size() && pOff > 0.05) {
-                    const double dsN = pts[i + 1].s - s0;
-                    const Vec2 outNN = rightPerp(pts[i + 1].t) * static_cast<double>(side);
-                    const double fN = std::min(clamp((dsN - parkMargin) / 1.4, 0.0, 1.0), clamp((segLen - parkMargin - dsN) / 1.4, 0.0, 1.0));
-                    const double pOffN = parkDepth * (fN * fN * (3.0 - 2.0 * fN));
-                    const Vec2 a0 = pts[i].p + outN * hw, b0 = pts[i].p + outN * (hw + pOff);
-                    const Vec2 a1 = pts[i + 1].p + outNN * hw, b1 = pts[i + 1].p + outNN * (hw + pOffN);
-                    addQuad4Up(mb, "bldg_asphalt_patch",
-                               {a0.x, hfn(a0.x, a0.z) - 0.004, a0.z}, {b0.x, hfn(b0.x, b0.z) - 0.008, b0.z},
-                               {b1.x, hfn(b1.x, b1.z) - 0.008, b1.z}, {a1.x, hfn(a1.x, a1.z) - 0.004, a1.z});
+            }
+            std::vector<uint8_t> curbState(dsUniq.size() - 1, 0);
+            for (size_t i = 0; i + 1 < dsUniq.size(); ++i) {
+                const double dm = 0.5 * (dsUniq[i] + dsUniq[i + 1]);
+                for (const auto& spn : curbDrops[si][sIdx])  if (dm >= spn.s0 && dm <= spn.s1) curbState[i] = 1;
+                for (const auto& spn : curbInlets[si][sIdx]) if (dm >= spn.s0 && dm <= spn.s1) curbState[i] = 2;
+                // Fill asphalt parking pocket strip (boolean-cut!)
+                const double pOff0 = evalParkOff(dsUniq[i]), pOff1 = evalParkOff(dsUniq[i + 1]);
+                if (pOff0 > 0.03 || pOff1 > 0.03) {
+                    const SamplePt a0 = evalPolylineAtS(curves[seg.splineIdx], s0 + dsUniq[i]);
+                    const SamplePt a1 = evalPolylineAtS(curves[seg.splineIdx], s0 + dsUniq[i + 1]);
+                    emitPolyWithHoles(mb, "bldg_asphalt_patch",
+                                      {a0.p + curbOut[i] * hw, curbEdge[i], curbEdge[i + 1], a1.p + curbOut[i + 1] * hw},
+                                      roadHoles, [&](double x, double z) { return hfn(x, z) - 0.005; });
                 }
             }
             if (sw > 0.2) {
-                emitSegmentedCurb(curbEdge, curbOut, curbDrop, 0.002, 0.145, true, static_cast<int>(si));
-                // Running-bond multi-tone granite tiled sidewalk paving (2–3 rows deep, dark mortar joints!)
-                const int rows = std::max(2, static_cast<int>(std::round(sw / 0.92)));
-                const double rw = sw / rows;
-                for (size_t i = 0; i + 1 < pts.size(); ++i) {
-                    const Vec2 e0 = curbEdge[i] + curbOut[i] * 0.19;
-                    const Vec2 e1 = curbEdge[i + 1] + curbOut[i + 1] * 0.19;
-                    const Vec2 o0 = curbEdge[i] + curbOut[i] * (0.19 + sw);
-                    const Vec2 o1 = curbEdge[i + 1] + curbOut[i + 1] * (0.19 + sw);
-                    const Vec2 mid = (e0 + e1 + o0 + o1) * 0.25;
-                    if (isInsideAnyRoad(mid, static_cast<int>(si), 0.10)) continue;
-                    // Continuous recessed dark mortar sub-base
-                    addQuad4Up(mb, "bldg_paver_border",
-                               {e0.x, hfn(e0.x, e0.z) + 0.115, e0.z}, {o0.x, hfn(o0.x, o0.z) + 0.115, o0.z},
-                               {o1.x, hfn(o1.x, o1.z) + 0.115, o1.z}, {e1.x, hfn(e1.x, e1.z) + 0.115, e1.z});
-                    for (int r = 0; r < rows; ++r) {
-                        const double u0 = (r * rw + 0.025) / sw;
-                        const double u1 = ((r + 1) * rw - 0.025) / sw;
-                        const Vec2 q0 = lerp2(e0, o0, u0), q1 = lerp2(e0, o0, u1);
-                        const Vec2 q2 = lerp2(e1, o1, u1), q3 = lerp2(e1, o1, u0);
-                        // Slight longitudinal grout inset along segment
-                        const Vec2 t0 = lerp2(q0, q3, 0.03), t3 = lerp2(q0, q3, 0.97);
-                        const Vec2 t1 = lerp2(q1, q2, 0.03), t2 = lerp2(q1, q2, 0.97);
-                        const char* pMat = (r == 0) ? "bldg_curb_light"
-                                         : kPaverMats[hash3(static_cast<int>(i), r, side + 3, spec.seed + si) % 3];
-                        addQuad4Up(mb, pMat,
-                                   {t0.x, hfn(t0.x, t0.z) + 0.140, t0.z}, {t1.x, hfn(t1.x, t1.z) + 0.140, t1.z},
-                                   {t2.x, hfn(t2.x, t2.z) + 0.140, t2.z}, {t3.x, hfn(t3.x, t3.z) + 0.140, t3.z});
+                const bool microStub = (seg.hubStart >= 0 && seg.hubEnd >= 0 && segLen < 2.2 && (segLen - exS - exE) <= 0.06);
+                if (!microStub) emitSegmentedCurb(curbEdge, curbOut, curbState, -0.002, kWalkY, true, static_cast<int>(si));
+                // Straight running-bond tiled sidewalk strictly on [exS .. segLen - exE] (0 overlap with cornerPoly!)
+                const double swStart = exS;
+                const double swEnd = segLen - exE;
+                if (swEnd > swStart + 0.06) {
+                    const int rows = std::max(2, static_cast<int>(std::round(sw / 0.96)));
+                    const double rw = sw / rows;
+                    // Build exact paving stations sharing parking-bay flare knots so curb & sidewalk never diverge!
+                    std::vector<double> swRaw{swStart, swEnd};
+                    const int nSt = std::max(1, static_cast<int>(std::ceil((swEnd - swStart) / 1.30)));
+                    for (int k = 1; k < nSt; ++k) swRaw.push_back(lerp(swStart, swEnd, static_cast<double>(k) / nSt));
+                    if (activePark) {
+                        for (int k = 0; k <= 4; ++k) {
+                            const double t = 1.4 * (k / 4.0);
+                            const double a = parkMarginS + t, b = segLen - parkMarginE - t;
+                            if (a > swStart && a < swEnd) swRaw.push_back(a);
+                            if (b > swStart && b < swEnd) swRaw.push_back(b);
+                        }
                     }
-                    // On steeper slopes (>10%), add crisp vertical outer retaining curb backing along the sidewalk back edge
-                    const double outerY0 = hfn(o0.x, o0.z), outerY1 = hfn(o1.x, o1.z);
-                    if (std::abs(outerY1 - outerY0) > 0.14) {
-                        addOrientedPrism(mb, "bldg_concrete_dark",
-                                         {o0.x, outerY0 + 0.16, o0.z}, {o0.x + curbOut[i].x * 0.18, outerY0 + 0.16, o0.z + curbOut[i].z * 0.18},
-                                         {o1.x + curbOut[i + 1].x * 0.18, outerY1 + 0.16, o1.z + curbOut[i + 1].z * 0.18}, {o1.x, outerY1 + 0.16, o1.z},
-                                         outerY0 - 0.55, outerY1 - 0.55);
+                    std::sort(swRaw.begin(), swRaw.end());
+                    std::vector<double> swStations;
+                    for (double v : swRaw) {
+                        if (swStations.empty() || v - swStations.back() > 0.14) swStations.push_back(v);
+                    }
+                    if (swStations.size() >= 2 && std::abs(swStations.back() - swEnd) > 0.02) swStations.back() = swEnd;
+                    for (size_t i = 0; i + 1 < swStations.size(); ++i) {
+                        const double d0 = swStations[i];
+                        const double d1 = swStations[i + 1];
+                        const SamplePt a0 = evalPolylineAtS(curves[seg.splineIdx], s0 + d0);
+                        const SamplePt a1 = evalPolylineAtS(curves[seg.splineIdx], s0 + d1);
+                        const Vec2 oN0 = rightPerp(a0.t) * static_cast<double>(side);
+                        const Vec2 oN1 = rightPerp(a1.t) * static_cast<double>(side);
+                        const Vec2 c0 = a0.p + oN0 * (hw + evalParkOff(d0));
+                        const Vec2 c1 = a1.p + oN1 * (hw + evalParkOff(d1));
+                        const Vec2 e0 = c0 + oN0 * kCurbW, e1 = c1 + oN1 * kCurbW;
+                        const Vec2 o0 = c0 + oN0 * (kCurbW + sw), o1 = c1 + oN1 * (kCurbW + sw);
+                        const Vec2 mid = (e0 + e1 + o0 + o1) * 0.25;
+                        if (isInsideAnyRoad(mid, static_cast<int>(si), 0.08)) continue;
+                        emitPolyWithHoles(mb, "bldg_paver_border", {e0, o0, o1, e1}, sidewalkHoles,
+                                          [&](double x, double z) { return hfn(x, z) + 0.122; });
+                        for (int r = 0; r < rows; ++r) {
+                            const double u0 = (r * rw + 0.025) / sw;
+                            const double u1 = ((r + 1) * rw - 0.025) / sw;
+                            const Vec2 q0 = lerp2(e0, o0, u0), q1 = lerp2(e0, o0, u1);
+                            const Vec2 q2 = lerp2(e1, o1, u1), q3 = lerp2(e1, o1, u0);
+                            const Vec2 t0 = lerp2(q0, q3, 0.028), t3 = lerp2(q0, q3, 0.972);
+                            const Vec2 t1 = lerp2(q1, q2, 0.028), t2 = lerp2(q1, q2, 0.972);
+                            const char* pMat = (r == 0) ? "bldg_curb_light"
+                                             : kPaverMats[hash3(static_cast<int>(i), r, side + 3, spec.seed + si) % 3];
+                            emitPolyWithHoles(mb, pMat, {t0, t1, t2, t3}, sidewalkHoles,
+                                              [&](double x, double z) { return hfn(x, z) + kWalkY; });
+                        }
+                        // Grounded vertical outer sidewalk skirt (plus thick retaining backing on steep slopes!)
+                        const double outerY0 = hfn(o0.x, o0.z), outerY1 = hfn(o1.x, o1.z);
+                        if (std::abs(outerY1 - outerY0) > 0.14) {
+                            addOrientedPrism(mb, "bldg_concrete_dark",
+                                             {o0.x, outerY0 + 0.16, o0.z}, {o0.x + oN0.x * 0.18, outerY0 + 0.16, o0.z + oN0.z * 0.18},
+                                             {o1.x + oN1.x * 0.18, outerY1 + 0.16, o1.z + oN1.z * 0.18}, {o1.x, outerY1 + 0.16, o1.z},
+                                             outerY0 - 0.55, outerY1 - 0.55);
+                        } else {
+                            emitOuterSidewalkSkirt(o0, o1, norm2(oN0 + oN1));
+                        }
                     }
                 }
             }
 
-            // Parking bay stall dividers, wheel-stop bumpers & blue accessible stall (with adjacent curb ramp!)
-            if (hasPark) {
-                const double usable = segLen - 2.0 * (parkMargin + 1.4);
+            // Parking bay stall dividers, wheel-stop bumpers & blue accessible stall
+            if (activePark) {
+                const double usable = segLen - parkMarginS - parkMarginE - 2.8;
                 if (!isAngled) {
                     const double stallL = 5.2;
                     const int nStalls = std::max(1, static_cast<int>(std::floor(usable / stallL)));
                     for (int k = 0; k <= nStalls; ++k) {
-                        const double ds = parkMargin + 1.4 + k * stallL;
-                        const auto a = evalPolylineAtS(pts, s0 + ds);
+                        const double ds = parkMarginS + 1.4 + k * stallL;
+                        const auto a = evalPolylineAtS(curves[seg.splineIdx], s0 + ds);
                         const Vec2 outN = rightPerp(a.t) * static_cast<double>(side);
                         const Vec2 p0 = a.p + outN * (hw + 0.08), p1 = a.p + outN * (hw + parkDepth - 0.08);
                         addQuad4Up(mb, "bldg_road_stripe",
-                                   {p0.x - a.t.x * 0.06, hfn(p0.x, p0.z) + 0.014, p0.z - a.t.z * 0.06},
-                                   {p1.x - a.t.x * 0.06, hfn(p1.x, p1.z) + 0.014, p1.z - a.t.z * 0.06},
-                                   {p1.x + a.t.x * 0.06, hfn(p1.x, p1.z) + 0.014, p1.z + a.t.z * 0.06},
-                                   {p0.x + a.t.x * 0.06, hfn(p0.x, p0.z) + 0.014, p0.z + a.t.z * 0.06});
+                                   {p0.x - a.t.x * 0.06, hfn(p0.x, p0.z) + 0.012, p0.z - a.t.z * 0.06},
+                                   {p1.x - a.t.x * 0.06, hfn(p1.x, p1.z) + 0.012, p1.z - a.t.z * 0.06},
+                                   {p1.x + a.t.x * 0.06, hfn(p1.x, p1.z) + 0.012, p1.z + a.t.z * 0.06},
+                                   {p0.x + a.t.x * 0.06, hfn(p0.x, p0.z) + 0.012, p0.z + a.t.z * 0.06});
                         if (k < nStalls) {
-                            const auto mA = evalPolylineAtS(pts, s0 + ds + stallL * 0.5);
+                            const auto mA = evalPolylineAtS(curves[seg.splineIdx], s0 + ds + stallL * 0.5);
                             const Vec2 mOut = rightPerp(mA.t) * static_cast<double>(side);
-                            // Dashed outer longitudinal bay line
-                            const Vec2 b0 = a.p + outN * (hw + 0.08), b1 = evalPolylineAtS(pts, s0 + ds + stallL).p + outN * (hw + 0.08);
+                            const Vec2 b0 = a.p + outN * (hw + 0.08), b1 = evalPolylineAtS(curves[seg.splineIdx], s0 + ds + stallL).p + outN * (hw + 0.08);
                             addQuad4Up(mb, "bldg_road_stripe",
-                                       {b0.x, hfn(b0.x, b0.z) + 0.014, b0.z}, {b1.x, hfn(b1.x, b1.z) + 0.014, b1.z},
-                                       {b1.x + outN.x * 0.09, hfn(b1.x, b1.z) + 0.014, b1.z + outN.z * 0.09},
-                                       {b0.x + outN.x * 0.09, hfn(b0.x, b0.z) + 0.014, b0.z + outN.z * 0.09});
-                            // First stall is an ADA blue accessible parking bay + crisp white border + dropped ramp!
+                                       {b0.x, hfn(b0.x, b0.z) + 0.012, b0.z}, {b1.x, hfn(b1.x, b1.z) + 0.012, b1.z},
+                                       {b1.x + outN.x * 0.09, hfn(b1.x, b1.z) + 0.012, b1.z + outN.z * 0.09},
+                                       {b0.x + outN.x * 0.09, hfn(b0.x, b0.z) + 0.012, b0.z + outN.z * 0.09});
                             if (k == 0) {
                                 const Vec2 c = mA.p + mOut * (hw + parkDepth * 0.5);
-                                const double cy = hfn(c.x, c.z) + 0.013;
+                                const double cy = hfn(c.x, c.z) + 0.011;
                                 const Vec2 uT = mA.t * (stallL * 0.36), uO = mOut * (parkDepth * 0.34);
                                 addQuad4Up(mb, "bldg_parking_blue",
                                            {c.x - uT.x - uO.x, cy, c.z - uT.z - uO.z}, {c.x + uT.x - uO.x, cy, c.z + uT.z - uO.z},
@@ -1356,36 +2528,35 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
                                            {c.x + mA.t.x * 0.32 - mOut.x * 0.32, cy + 0.004, c.z + mA.t.z * 0.32 - mOut.z * 0.32},
                                            {c.x + mA.t.x * 0.32 + mOut.x * 0.32, cy + 0.004, c.z + mA.t.z * 0.32 + mOut.z * 0.32},
                                            {c.x - mA.t.x * 0.32 + mOut.x * 0.32, cy + 0.004, c.z - mA.t.z * 0.32 + mOut.z * 0.32});
-                                const Vec2 signP = mA.p + mOut * (hw + parkDepth + 0.55);
-                                addStreetSignPost(mb, signP.x, hfn(signP.x, signP.z) + 0.145, signP.z, std::atan2(-mOut.x, -mOut.z), 2);
-                                if (sw > 1.2) addCurbRampADA(mb, mA.p + mOut * (hw + parkDepth), mOut * -1.0, hfn, 1.35, 0.95);
+                                const Vec2 signP = mA.p + mOut * (hw + parkDepth + 0.55) + mA.t * 1.1;
+                                addStreetSignPost(mb, signP.x, hfn(signP.x, signP.z) + kWalkY, signP.z, std::atan2(-mOut.x, -mOut.z), 2);
+                                placedProps.push_back(signP);
                             }
                         }
                     }
-                    // Parking pay-station kiosk next to the parallel stalls
-                    const auto kp = evalPolylineAtS(pts, s0 + segLen * 0.5);
+                    const auto kp = evalPolylineAtS(curves[seg.splineIdx], s0 + 0.5 * (parkMarginS + segLen - parkMarginE));
                     const Vec2 kOut = rightPerp(kp.t) * static_cast<double>(side);
                     const Vec2 kPos = kp.p + kOut * (hw + parkDepth + 0.65);
-                    if (sw > 1.1 && !isInsideAnyRoad(kPos, static_cast<int>(si), 0.1)) {
-                        addParkingPayStation(mb, kPos.x, hfn(kPos.x, kPos.z) + 0.145, kPos.z, std::atan2(-kOut.x, -kOut.z));
+                    if (sw > 1.1 && !isInsideAnyRoad(kPos, static_cast<int>(si), 0.1) && !nearAnyRamp(kPos, 1.35)) {
+                        addParkingPayStation(mb, kPos.x, hfn(kPos.x, kPos.z) + kWalkY, kPos.z, std::atan2(-kOut.x, -kOut.z));
+                        placedProps.push_back(kPos);
                     }
                 } else {
-                    // 45-degree angled echelon parking stalls w/ concrete wheel-stop bumpers!
                     const double stallPitch = 3.15;
                     const int nStalls = std::max(1, static_cast<int>(std::floor((usable - 1.5) / stallPitch)));
                     for (int k = 0; k <= nStalls; ++k) {
-                        const double ds = parkMargin + 1.4 + k * stallPitch;
-                        const auto a = evalPolylineAtS(pts, s0 + ds);
+                        const double ds = parkMarginS + 1.4 + k * stallPitch;
+                        const auto a = evalPolylineAtS(curves[seg.splineIdx], s0 + ds);
                         const Vec2 outN = rightPerp(a.t) * static_cast<double>(side);
                         const Vec2 angDir = norm2(outN * 0.78 + a.t * 0.62);
                         const Vec2 p0 = a.p + outN * (hw + 0.08);
                         const Vec2 p1 = p0 + angDir * (parkDepth * 1.18);
                         const Vec2 pSide = rightPerp(angDir) * 0.06;
                         addQuad4Up(mb, "bldg_road_stripe",
-                                   {p0.x - pSide.x, hfn(p0.x, p0.z) + 0.015, p0.z - pSide.z},
-                                   {p1.x - pSide.x, hfn(p1.x, p1.z) + 0.015, p1.z - pSide.z},
-                                   {p1.x + pSide.x, hfn(p1.x, p1.z) + 0.015, p1.z + pSide.z},
-                                   {p0.x + pSide.x, hfn(p0.x, p0.z) + 0.015, p0.z + pSide.z});
+                                   {p0.x - pSide.x, hfn(p0.x, p0.z) + 0.013, p0.z - pSide.z},
+                                   {p1.x - pSide.x, hfn(p1.x, p1.z) + 0.013, p1.z - pSide.z},
+                                   {p1.x + pSide.x, hfn(p1.x, p1.z) + 0.013, p1.z + pSide.z},
+                                   {p0.x + pSide.x, hfn(p0.x, p0.z) + 0.013, p0.z + pSide.z});
                         if (k < nStalls) {
                             const Vec2 wc = p0 + a.t * (stallPitch * 0.48) + angDir * (parkDepth * 0.88);
                             const double wy = hfn(wc.x, wc.z) + 0.06;
@@ -1397,50 +2568,62 @@ inline BuiltRoadNetwork buildRoadNetwork(const RoadNetworkSpec& spec) {
                 }
             }
 
-            // Stormwater drain grates tucked into the concrete gutter pan (every ~12 m)
-            for (double ds = 3.6; ds < segLen - 3.2; ds += 12.0) {
-                const auto a = evalPolylineAtS(pts, s0 + ds);
-                const Vec2 outN = rightPerp(a.t) * static_cast<double>(side);
-                if (hasPark && ds > parkMargin && ds < segLen - parkMargin) continue;
-                const Vec2 gp = a.p + outN * (hw - 0.22);
-                addDrainGrate(mb, gp.x, hfn(gp.x, gp.z) - 0.008, gp.z, std::atan2(outN.x, outN.z), sw > 0.2);
-            }
-
-            // Strictly upright city props distributed gracefully along the sidewalk!
-            if (sp.hasProps && sw >= 1.5 && segLen >= 7.5) {
+            // Strictly upright city props spaced cleanly along the straight sidewalk (never overlapping ramps, drains or each other!)
+            if (sp.hasProps && sw >= 1.5 && segLen - exS - exE >= 5.5) {
                 int propIdx = 0;
-                for (double ds = 4.6; ds < segLen - 3.8; ds += 6.2, ++propIdx) {
-                    const auto a = evalPolylineAtS(pts, s0 + ds);
+                const double pStart = std::max(4.4, exS + 1.2);
+                const double pEnd = segLen - std::max(3.6, exE + 1.2);
+                for (double ds = pStart; ds < pEnd; ds += 6.2, ++propIdx) {
+                    const auto a = evalPolylineAtS(curves[seg.splineIdx], s0 + ds);
                     const Vec2 outN = rightPerp(a.t) * static_cast<double>(side);
-                    const bool inPark = hasPark && ds > parkMargin - 0.6 && ds < segLen - parkMargin + 0.6;
-                    const double pShift = inPark ? parkDepth : 0.0;
-                    const Vec2 pp = a.p + outN * (hw + pShift + std::min(0.68, sw * 0.34));
-                    if (isInsideAnyRoad(pp, static_cast<int>(si), 0.25)) continue;
+                    // Skip curved parking-bay bulb-out taper transitions so benches/cabinets sit strictly on flat full-width paving!
+                    if (activePark && ((ds > parkMarginS - 0.8 && ds < parkMarginS + 2.0) ||
+                                       (ds > segLen - parkMarginE - 2.0 && ds < segLen - parkMarginE + 0.8))) continue;
+                    const bool inPark = activePark && ds > parkMarginS && ds < segLen - parkMarginE;
+                    const double pShift = evalParkOff(ds);
+                    const Vec2 pp = a.p + outN * (hw + pShift + kCurbW + std::min(0.68, sw * 0.34));
+                    if (isInsideAnyRoad(pp, static_cast<int>(si), 0.32)) continue;
+                    if (nearAnyRamp(pp, 1.45) || nearAnyHole(pp, 1.05)) continue;
                     if (std::abs(pp.x) > spec.halfExtent - 2.2 || std::abs(pp.z) > spec.halfExtent - 2.2) continue;
-                    const double py = hfn(pp.x, pp.z) + 0.145;
+                    bool tooClose = false;
+                    for (const Vec2& prev : placedProps) if (len2Sq(pp - prev) < 6.76) { tooClose = true; break; }
+                    if (tooClose) continue;
+                    const double py = hfn(pp.x, pp.z) + kWalkY;
                     const double yawRoad = std::atan2(-outN.x, -outN.z);
-                    const int slot = (propIdx + static_cast<int>(si) * 2 + (side > 0 ? 1 : 0)) % 6;
+                    const int slot = (propIdx + static_cast<int>(si) * 3 + (side > 0 ? 2 : 0)) % 6;
                     if (slot == 0) {
                         addStreetLampCurved(mb, pp.x, py, pp.z, yawRoad, 6.1, 1.75);
                     } else if (slot == 1 && !inPark && spec.emitBusShelter && !placedBusShelter && sw >= 2.1 && segLen >= 13.0) {
-                        const Vec2 bp = a.p + outN * (hw + pShift + sw * 0.56);
-                        addBusShelter(mb, bp.x, hfn(bp.x, bp.z) + 0.145, bp.z, yawRoad);
+                        const Vec2 bp = a.p + outN * (hw + pShift + kCurbW + sw * 0.56);
+                        addBusShelter(mb, bp.x, hfn(bp.x, bp.z) + kWalkY, bp.z, yawRoad);
                         placedBusShelter = true;
                     } else if (slot == 2) {
-                        addParkBench(mb, pp.x + outN.x * 0.45, py, pp.z + outN.z * 0.45, yawRoad);
+                        addParkBench(mb, pp.x + outN.x * 0.42, py, pp.z + outN.z * 0.42, yawRoad);
                     } else if (slot == 3) {
                         addFireHydrant(mb, pp.x, py, pp.z, yawRoad);
                     } else if (slot == 4 && spec.emitTrees && sw >= 2.1) {
                         addStreetTreePit(mb, pp.x + outN.x * 0.35, py, pp.z + outN.z * 0.35, 0.88 + ((propIdx + si) % 3) * 0.08, spec.seed + propIdx * 19 + si * 7);
                     } else {
-                        if ((propIdx + si) % 3 == 0) addStreetBikeRack(mb, pp.x + outN.x * 0.42, py, pp.z + outN.z * 0.42, yawRoad, 3);
-                        else if ((propIdx + si) % 3 == 1) addTrashBin(mb, pp.x, py, pp.z, yawRoad);
-                        else addUtilityCabinet(mb, pp.x + outN.x * 0.55, py, pp.z + outN.z * 0.55, yawRoad);
-                        addSidewalkHandhole(mb, pp.x + a.t.x * 1.6, hfn(pp.x + a.t.x * 1.6, pp.z + a.t.z * 1.6) + 0.135, pp.z + a.t.z * 1.6, yawRoad);
+                        const int sub = (propIdx + static_cast<int>(si) + (side > 0 ? 1 : 0)) % 3;
+                        if (sub == 0) addStreetBikeRack(mb, pp.x + outN.x * 0.42, py, pp.z + outN.z * 0.42, yawRoad, 3);
+                        else if (sub == 1) addTrashBin(mb, pp.x, py, pp.z, yawRoad);
+                        else addUtilityCabinet(mb, pp.x + outN.x * 0.52, py, pp.z + outN.z * 0.52, yawRoad);
                     }
+                    placedProps.push_back(pp);
                 }
             }
         }
+    }
+
+    // 7b. Place the actual recessed 3D manholes, catch-basin drain grates & ADA curb ramps INSIDE the boolean-cut holes!
+    for (const auto& mh : manholes) {
+        addRecessedManhole(mb, mh.p, mh.r, hfn, mh.yOff, 12);
+    }
+    for (const auto& dr : drains) {
+        addRecessedDrainGrate(mb, dr.p, dr.tan, dr.outN, dr.len, dr.wid, dr.curbInlet, hfn, -0.002, kWalkY);
+    }
+    for (const auto& rm : ramps) {
+        addCurbRampADA(mb, rm.curbC, rm.outToRoad, hfn, rm.w, rm.d, rm.roadYOff, rm.walkYOff);
     }
 
     // 8. Emit real 3D potholes into toggleable `Potholes_Light` and `Potholes_Extra` child nodes!

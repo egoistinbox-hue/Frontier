@@ -50,13 +50,46 @@ inline void addStreetLamp(MeshBuilder& mb, double x, double z, double yawRad, bo
 inline void buildUrbanStreetGrid(MeshBuilder& mb, bool ruined, bool construction) {
     const double gw = 74.0, gd = 64.0;
     const double roadW = 13.0; // central N-S & E-W avenue width
-    mb.addBoxI(ruined ? "bldg_asphalt_scorch" : "bldg_asphalt", gw, 0.28, gd, 0, -0.14, 0);
+    const double rw = roadW * 0.5;
+    const char* asphMat = ruined ? "bldg_asphalt_scorch" : "bldg_asphalt";
 
-    // 4 raised quadrant sidewalk city blocks
-    const double qx = (gw * 0.5 + roadW * 0.5) * 0.5;
-    const double qz = (gd * 0.5 + roadW * 0.5) * 0.5;
-    const double qw = (gw - roadW) * 0.5;
-    const double qd = (gd - roadW) * 0.5;
+    // Build exact boolean-cutout holes matching all 5 manholes & 12 gutter drains placed by addUrbanStreetDetailsV17!
+    std::vector<ConvexHole2D> holes;
+    const std::array<std::array<double, 3>, 5> mhs = {{
+        {0.0, 0.0, 0.52}, {18.5, -2.1, 0.44}, {-21.0, 2.4, 0.44}, {2.2, 19.5, 0.44}, {-2.0, -20.5, 0.44}
+    }};
+    for (const auto& m : mhs) holes.push_back(makeCircleHole2D({m[0], m[1]}, m[2] + 0.025, 12));
+    for (double sx : {-1.0, 1.0}) {
+        for (double sz : {-1.0, 1.0}) {
+            holes.push_back(makeRectHole2D({sx * (rw + 4.8),  sz * (rw - 0.22)}, {1, 0}, {0, sz}, 0.38, 0.20));
+            holes.push_back(makeRectHole2D({sx * (rw + 18.5), sz * (rw - 0.22)}, {1, 0}, {0, sz}, 0.38, 0.20));
+            holes.push_back(makeRectHole2D({sx * (rw - 0.22), sz * (rw + 6.2)},  {0, 1}, {sx, 0}, 0.38, 0.20));
+        }
+    }
+    // Emit boolean-cut asphalt surface (6×6 subdivided for crisp shadows, y = 0) + 4 vertical cutaway rim edges
+    const double hgw = gw * 0.5, hgd = gd * 0.5;
+    const int aG = 6;
+    for (int ix = 0; ix < aG; ++ix) {
+        for (int iz = 0; iz < aG; ++iz) {
+            const double x0 = lerp(-hgw, hgw, ix / static_cast<double>(aG));
+            const double x1 = lerp(-hgw, hgw, (ix + 1) / static_cast<double>(aG));
+            const double z0 = lerp(-hgd, hgd, iz / static_cast<double>(aG));
+            const double z1 = lerp(-hgd, hgd, (iz + 1) / static_cast<double>(aG));
+            emitPolyWithHoles(mb, asphMat, {{x0, z0}, {x1, z0}, {x1, z1}, {x0, z1}},
+                              holes, [](double, double) { return 0.0; });
+        }
+    }
+    mb.addQuad4(asphMat, {-hgw, -0.28,  hgd}, { hgw, -0.28,  hgd}, { hgw, 0.0,  hgd}, {-hgw, 0.0,  hgd});
+    mb.addQuad4(asphMat, { hgw, -0.28,  hgd}, { hgw, -0.28, -hgd}, { hgw, 0.0, -hgd}, { hgw, 0.0,  hgd});
+    mb.addQuad4(asphMat, { hgw, -0.28, -hgd}, {-hgw, -0.28, -hgd}, {-hgw, 0.0, -hgd}, { hgw, 0.0, -hgd});
+    mb.addQuad4(asphMat, {-hgw, -0.28, -hgd}, {-hgw, -0.28,  hgd}, {-hgw, 0.0,  hgd}, {-hgw, 0.0, -hgd});
+
+    // 4 raised quadrant sidewalk city blocks (set back 0.20 m behind curbstones so curb-inlet throats stay hollow!)
+    const double qIn = rw + 0.20;
+    const double qw = hgw - qIn;
+    const double qd = hgd - qIn;
+    const double qx = qIn + qw * 0.5;
+    const double qz = qIn + qd * 0.5;
     for (double sx : {-1.0, 1.0}) {
         for (double sz : {-1.0, 1.0}) {
             mb.addBoxI(ruined ? "bldg_curb" : "bldg_sidewalk", qw, 0.22, qd, sx * qx, 0.11, sz * qz);
@@ -118,37 +151,59 @@ inline void addUrbanStreetDetailsV17(ExhibitNode& cityRoot, MeshBuilder& mb, boo
     const double rw = roadW * 0.5;
     const HeightFn flat = [](double, double) { return 0.0; };
     const double curbStep = 1.65;
-    // Segmented alternating granite curbstones + concrete gutter pans + border paver ribbon around the 4 quadrants
+    // Matching boolean drain holes so concrete gutter strips & curbstones leave genuine hollow openings!
+    std::vector<ConvexHole2D> drainHoles;
     for (double sx : {-1.0, 1.0}) {
         for (double sz : {-1.0, 1.0}) {
-            // Gutter strips hugging the quadrant's two road edges
+            drainHoles.push_back(makeRectHole2D({sx * (rw + 4.8),  sz * (rw - 0.22)}, {1, 0}, {0, sz}, 0.38, 0.20));
+            drainHoles.push_back(makeRectHole2D({sx * (rw + 18.5), sz * (rw - 0.22)}, {1, 0}, {0, sz}, 0.38, 0.20));
+            drainHoles.push_back(makeRectHole2D({sx * (rw - 0.22), sz * (rw + 6.2)},  {0, 1}, {sx, 0}, 0.38, 0.20));
+        }
+    }
+    // Segmented alternating granite curbstones + boolean-cut concrete gutter pans around the 4 quadrants
+    for (double sx : {-1.0, 1.0}) {
+        for (double sz : {-1.0, 1.0}) {
             const double lenX = gw * 0.5 - rw, lenZ = gd * 0.5 - rw;
-            mb.addBoxI("bldg_gutter_conc", lenX, 0.025, 0.42, sx * (rw + lenX * 0.5), 0.008, sz * (rw - 0.21));
-            mb.addBoxI("bldg_gutter_conc", 0.42, 0.025, lenZ, sx * (rw - 0.21), 0.008, sz * (rw + lenZ * 0.5));
-            // Alternating granite curbstones along X edge (leaving dropped gap at crosswalk rw+0.6..rw+2.3)
-            const int nx = static_cast<int>(std::floor(lenX / curbStep));
-            for (int i = 0; i < nx; ++i) {
-                const double cx = rw + (i + 0.5) * (lenX / nx);
-                const bool drop = (cx < rw + 2.35 && !ruined);
-                const char* cm = drop ? "bldg_concrete_light" : ((i % 2 == 0) ? "bldg_curb_light" : "bldg_curb_dark");
-                mb.addBoxI(cm, (lenX / nx) * 0.96, drop ? 0.04 : 0.24, 0.20, sx * cx, drop ? 0.02 : 0.12, sz * (rw + 0.10));
-            }
-            const int nz = static_cast<int>(std::floor(lenZ / curbStep));
-            for (int i = 0; i < nz; ++i) {
-                const double cz = rw + (i + 0.5) * (lenZ / nz);
-                const bool drop = (cz < rw + 2.35 && !ruined);
-                const char* cm = drop ? "bldg_concrete_light" : ((i % 2 == 0) ? "bldg_curb_light" : "bldg_curb_dark");
-                mb.addBoxI(cm, 0.20, drop ? 0.04 : 0.24, (lenZ / nz) * 0.96, sx * (rw + 0.10), drop ? 0.02 : 0.12, sz * cz);
-            }
+            const double x0 = std::min(sx * rw, sx * gw * 0.5), x1 = std::max(sx * rw, sx * gw * 0.5);
+            const double z0 = std::min(sz * rw, sz * gd * 0.5), z1 = std::max(sz * rw, sz * gd * 0.5);
+            const double gz0 = std::min(sz * (rw - 0.42), sz * rw), gz1 = std::max(sz * (rw - 0.42), sz * rw);
+            const double gx0 = std::min(sx * (rw - 0.42), sx * rw), gx1 = std::max(sx * (rw - 0.42), sx * rw);
+            emitPolyWithHoles(mb, "bldg_gutter_conc", {{x0, gz0}, {x1, gz0}, {x1, gz1}, {x0, gz1}},
+                              drainHoles, [](double, double) { return 0.004; });
+            emitPolyWithHoles(mb, "bldg_gutter_conc", {{gx0, z0}, {gx1, z0}, {gx1, z1}, {gx0, z1}},
+                              drainHoles, [](double, double) { return 0.004; });
+            // Alternating granite curbstones split around ADA crosswalk drops & hollow curb-inlet drain throats!
+            auto emitSplitCurbAxis = [&](bool alongX, double len, const std::vector<double>& inletCenters) {
+                std::vector<double> cuts;
+                const int n = static_cast<int>(std::floor(len / curbStep));
+                for (int i = 0; i <= n; ++i) cuts.push_back(rw + i * (len / n));
+                for (double ic : inletCenters) { cuts.push_back(ic - 0.38); cuts.push_back(ic + 0.38); }
+                std::sort(cuts.begin(), cuts.end());
+                std::vector<double> u;
+                for (double v : cuts) if (u.empty() || v - u.back() > 0.05) u.push_back(v);
+                for (size_t i = 0; i + 1 < u.size(); ++i) {
+                    const double cmid = 0.5 * (u[i] + u[i + 1]);
+                    const double clen = (u[i + 1] - u[i]) * 0.97;
+                    bool isInlet = false;
+                    for (double ic : inletCenters) if (std::abs(cmid - ic) < 0.36) isInlet = true;
+                    if (isInlet) continue; // real hollow opening beneath addRecessedDrainGrate hood lintel!
+                    const bool drop = (cmid < rw + 2.35 && !ruined);
+                    const char* cm = drop ? "bldg_concrete_light" : ((i % 2 == 0) ? "bldg_curb_light" : "bldg_curb_dark");
+                    if (alongX) mb.addBoxI(cm, clen, drop ? 0.04 : 0.24, 0.20, sx * cmid, drop ? 0.02 : 0.12, sz * (rw + 0.10));
+                    else        mb.addBoxI(cm, 0.20, drop ? 0.04 : 0.24, clen, sx * (rw + 0.10), drop ? 0.02 : 0.12, sz * cmid);
+                }
+            };
+            emitSplitCurbAxis(true,  lenX, {rw + 4.8, rw + 18.5});
+            emitSplitCurbAxis(false, lenZ, {rw + 6.2});
             // Dropped-curb ADA tactile ramps aligned with the crosswalks
             if (!ruined) {
                 addCurbRampADA(mb, {sx * (rw + 1.45), sz * rw}, {0, -sz}, flat, 1.55, 1.05, 0.015, 0.225);
                 addCurbRampADA(mb, {sx * rw, sz * (rw + 1.45)}, {-sx, 0}, flat, 1.55, 1.05, 0.015, 0.225);
             }
-            // Stormwater drain grates tucked into the concrete gutter pan
-            addDrainGrate(mb, sx * (rw + 4.8), 0.008, sz * (rw - 0.22), (sz > 0) ? 0.0 : kPi, true);
-            addDrainGrate(mb, sx * (rw + 18.5), 0.008, sz * (rw - 0.22), (sz > 0) ? 0.0 : kPi, true);
-            addDrainGrate(mb, sx * (rw - 0.22), 0.008, sz * (rw + 6.2), (sx > 0) ? kPi * 0.5 : -kPi * 0.5, true);
+            // True recessed hollow catch-basin drain grates fitted INSIDE the boolean-cut holes!
+            addRecessedDrainGrate(mb, {sx * (rw + 4.8),  sz * (rw - 0.22)}, {1, 0}, {0, sz}, 0.76, 0.40, true, flat, 0.002, 0.22);
+            addRecessedDrainGrate(mb, {sx * (rw + 18.5), sz * (rw - 0.22)}, {1, 0}, {0, sz}, 0.76, 0.40, true, flat, 0.002, 0.22);
+            addRecessedDrainGrate(mb, {sx * (rw - 0.22), sz * (rw + 6.2)},  {0, 1}, {sx, 0}, 0.76, 0.40, true, flat, 0.002, 0.22);
             // Fire hydrants, benches, trash bins, and mast-arm traffic signals at the central intersection corners!
             const double sy = 0.22;
             if (!ruined) {
@@ -188,11 +243,12 @@ inline void addUrbanStreetDetailsV17(ExhibitNode& cityRoot, MeshBuilder& mb, boo
             }
         }
     }
-    addManholeCover(mb, 0.0, 0.012, 0.0, 0.52);
-    addManholeCover(mb, 18.5, 0.012, -2.1, 0.44);
-    addManholeCover(mb, -21.0, 0.012, 2.4, 0.44);
-    addManholeCover(mb, 2.2, 0.012, 19.5, 0.44);
-    addManholeCover(mb, -2.0, 0.012, -20.5, 0.44);
+    const double mhY = ruined ? 0.042 : 0.0;
+    addRecessedManhole(mb, {0.0, 0.0},     0.52, flat, mhY, 12);
+    addRecessedManhole(mb, {18.5, -2.1},   0.44, flat, 0.0, 12);
+    addRecessedManhole(mb, {-21.0, 2.4},   0.44, flat, 0.0, 12);
+    addRecessedManhole(mb, {2.2, 19.5},    0.44, flat, 0.0, 12);
+    addRecessedManhole(mb, {-2.0, -20.5},  0.44, flat, 0.0, 12);
 
     // Toggleable 3D multi-layered potholes (more & larger in construction & apocalypse districts!)
     ExhibitNode potL{"Potholes_Light", {0, 0, 0}, {}, {}, {0, 0, 0, 1}};
@@ -594,10 +650,10 @@ inline BuiltBuilding buildRoadJunctionBlock() {
     MeshBuilder& gmb = net.root.mesh;
 
     // 4 compact 3-4 story showcase buildings displaying our brand-new v17 podium archetypes!
-    placeRoadBlockBuilding(out, gmb, "Bldg_NW_Retail",     FacadeStyle::AmberStagger,   -16.8, -16.8,  0.12, 4, 3, 2.85, 4, flat, 701);
+    placeRoadBlockBuilding(out, gmb, "Bldg_NW_Retail",     FacadeStyle::AmberStagger,   -17.8, -17.4,  0.12, 4, 3, 2.80, 4, flat, 701);
     placeRoadBlockBuilding(out, gmb, "Bldg_NE_Lobby",      FacadeStyle::LimestoneWave,   16.8, -16.5, -0.18, 4, 3, 2.85, 4, flat, 702);
     placeRoadBlockBuilding(out, gmb, "Bldg_SW_Pavilion",   FacadeStyle::SawtoothTimber,  -9.2,  18.2,  kPi - 0.14, 3, 3, 2.75, 3, flat, 703);
-    placeRoadBlockBuilding(out, gmb, "Bldg_SE_Colonnade",  FacadeStyle::OrigamiWhite,    21.2,   7.4, -kPi * 0.62, 3, 3, 2.65, 3, flat, 704);
+    placeRoadBlockBuilding(out, gmb, "Bldg_SE_Colonnade",  FacadeStyle::OrigamiWhite,    22.6,  10.0, -kPi * 0.66, 3, 2, 2.55, 3, flat, 704);
 
     out.root.children.push_back(std::move(net.root));
     out.width = 58.0; out.depth = 58.0; out.totalHeight = 16.5;

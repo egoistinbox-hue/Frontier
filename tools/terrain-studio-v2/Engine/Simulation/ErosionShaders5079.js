@@ -1093,10 +1093,7 @@ void spawnNewDrop(
 
   posAge = vec4(xz.x, startY, xz.y, -0.02);
   velWater = vec4(initVel, payload);
-  float initWindFine = (species == SP_WIND && uDryAeolian > 0.35 && r2.z < 0.48)
-    ? (0.016 + 0.032 * clamp(uWindErodeB.x, 0.0, 1.4)) * (0.4 + 0.6 * r1.y)
-    : 0.0;
-  sed = vec4(0.0, initWindFine, 0.0, float(species));
+  sed = vec4(0.0, 0.0, 0.0, float(species));
 }
 
 void main() {
@@ -1414,7 +1411,7 @@ void main() {
       bool inLeeShadow = slopeAlongWind < -0.18;
       if (inLeeShadow && fineLoad > 1e-6) {
         // Flow separation bubble past the sharp dune brink: saltating grains drop onto upper slipface!
-        float dropLee = fineLoad * clamp(0.22 + 0.58 * uWindErodeA.y, 0.0, 0.94);
+        float dropLee = fineLoad * clamp(0.22 + 0.52 * uWindErodeA.y, 0.0, 0.88) * (1.0 - smoothstep(0.55, 1.15, gradMag));
         dFine += dropLee;
         fineLoad -= dropLee;
         speed *= 0.65;
@@ -1425,14 +1422,15 @@ void main() {
                + 0.55 * smoothstep(0.05, 0.80, tangentialSlope) * (0.35 + 0.65 * uWindErodeB.z),
           0.0, 1.5
         );
-        float capDry = uWindParams.z * 0.068 * stossExpose * (0.35 + uWindErodeB.x) * (0.45 + uWindErodeA.y);
+        float capDry = uWindParams.z * 0.036 * stossExpose * (0.28 + uWindErodeB.x) * (0.40 + uWindErodeA.y);
+        float slopeFlatGate = 1.0 - smoothstep(0.45, 0.90, gradMag);
         if (fineLoad > capDry) {
-          float sur = (fineLoad - capDry) * clamp(0.24 + 0.48 * uWindErodeA.y, 0.0, 0.90);
+          float sur = (fineLoad - capDry) * clamp(0.18 + 0.38 * uWindErodeA.y, 0.0, 0.78) * slopeFlatGate;
           dFine += sur;
           fineLoad -= sur;
-        } else if (tC.b > 0.02) {
-          // Brisk laminar saltation pickup from windward sand slope (feeds sharp leeward brinks!)
-          float pick = min(tC.b * 0.014, (capDry - fineLoad) * 0.42 * (0.35 + uWindErodeB.w) * dt * 24.0);
+        } else if (tC.b > 0.04) {
+          // Gentle laminar saltation pickup from windward sand slope (preserves silky smooth stoss!)
+          float pick = min(tC.b * 0.0045, (capDry - fineLoad) * 0.24 * (0.28 + uWindErodeB.w) * dt * 18.0);
           dFine -= pick;
           fineLoad += pick;
         } else {
@@ -1777,6 +1775,7 @@ uniform sampler2D uSnowTex;
 uniform sampler2D uRockObstacleTex;
 uniform sampler2D uChemTex; // R rust, G salt, B varnish(+) / copper patina(-), A hydrolysis alteration
 uniform sampler2D uFrostTex; // R damage, G crack mm, B saturation, A detached m this step
+uniform sampler2D uErosionGuideTex; // opt-in spline mask: R=river/canyon/lake erode, G=spring water, B=trail protect, A=wind erg basin
 
 uniform vec4 uIntParams;      // (gridRes, cellSize, dt, evaporation)
 uniform vec4 uPipeErode;      // (pipeFlowBlend, erosionStrength, rockHardness, worldSpan)
@@ -1884,7 +1883,7 @@ void main() {
 
   float dBed = clamp(delta.r, -0.22, 0.05);
   float dCoarse = clamp(delta.g, -0.25, 0.25);
-  float dFine = clamp(delta.b, -0.25, 0.25);
+  float dFine = clamp(delta.b, -0.20, mix(0.25, 0.09, clamp(uHydrology.w, 0.0, 1.0)));
 
   // Boulders armour the bed beneath them (erosion nearly stops under the
   // footprint; scour instead happens on the exposed flanks) and sediment
@@ -1892,15 +1891,17 @@ void main() {
   // so the surface wedges up the rock's sides and buries it.
   vec4 obsC = texelFetch(uRockObstacleTex, c, 0);
   vec4 chemC = texelFetch(uChemTex, c, 0);
+  vec4 guide = texture(uErosionGuideTex, clamp(vUv, vec2(0.0), vec2(1.0)));
   float rockCov = clamp(obsC.g, 0.0, 1.0);
   float protruding = obsC.r > (terr.r + terr.g + terr.b) ? 1.0 : 0.0;
-  float armour = 1.0 - 0.92 * rockCov * protruding;
+  float armour = (1.0 - 0.92 * rockCov * protruding) * (1.0 - clamp(guide.b, 0.0, 1.0) * 0.88);
   float fillBoost = protruding > 0.5 ? min(2.2, 1.0 / max(0.30, 1.0 - 0.75 * rockCov)) : 1.0;
-  if (dBed < 0.0) dBed *= armour;
+  if (dBed < 0.0) dBed *= armour * (1.0 + guide.r * 1.4);
   dCoarse = dCoarse < 0.0 ? dCoarse * armour : dCoarse * fillBoost;
   dFine = dFine < 0.0 ? dFine * armour : dFine * fillBoost;
 
-  float bedrock = max(1.0, terr.r + dBed);
+  float bedFloor = min(terr.r, 1.0);
+  float bedrock = max(bedFloor, terr.r + dBed);
   float coarse = max(0.0, terr.g + dCoarse);
   float fine = max(0.0, terr.b + dFine);
   float water = max(0.0, terr.a + dWaterPipe + max(0.0, delta.a));
@@ -1932,25 +1933,25 @@ void main() {
     float coverShield = exp(-sedCover / 0.42);
     float toolEffect = (1.0 + 0.72 * smoothstep(0.002, 0.085, sedCover)) * coverShield;
 
-    float shear = discharge * (0.15 + slope) * 2.35;
-    float critShear = 0.036 + 0.54 * hardness * hardness;
-    if (shear > critShear && slope > 0.052) {
+    float shear = discharge * (0.15 + slope) * 2.35 * (1.0 + guide.r * 1.65);
+    float critShear = (0.036 + 0.54 * hardness * hardness) * (1.0 - guide.r * 0.45);
+    if (shear > critShear && slope > mix(0.052, 0.018, guide.r)) {
       float sedScour = min(fine, (shear - critShear) * effectivePipeBlend * 0.014 * dt * armour);
       fine -= sedScour;
-      float streamCut = min(0.038, (shear - critShear) * uPipeErode.y * effectivePipeBlend * toolEffect * 0.020 * dt / (0.15 + 2.45 * hardness));
-      streamCut *= armour; // boulder armours its own footprint against stream cutting
-      bedrock = max(1.0, bedrock - streamCut);
+      float streamCut = min(0.055, (shear - critShear) * uPipeErode.y * effectivePipeBlend * toolEffect * 0.022 * (1.0 + guide.r * 2.2) * dt / (0.15 + 2.45 * hardness));
+      streamCut *= armour; // boulder & protected trail armour footprint against stream cutting
+      bedrock = max(bedFloor, bedrock - streamCut);
       float meltShare = clamp(meltPipeBlend / max(effectivePipeBlend, 1e-4), 0.0, 1.0);
       float meltCapacityShare = clamp(0.35 + 0.45 * uFrostIntD.z, 0.0, 1.0);
-      float localFineShare = mix(0.15, 0.52 * meltCapacityShare + 0.12, meltShare);
-      float localCoarseShare = meltShare * 0.14 * meltCapacityShare * (0.35 + 0.65 * hardness);
+      float localFineShare = mix(0.28, 0.52 * meltCapacityShare + 0.14, meltShare);
+      float localCoarseShare = mix(0.18 * hardness, meltShare * 0.16 * meltCapacityShare * (0.35 + 0.65 * hardness), meltShare);
       fine += streamCut * localFineShare;
       coarse += streamCut * localCoarseShare;
-    } else if (uPipeErode.x > 0.01 && flowSpeed < 0.85 && water > 0.012 && slope < 0.09) {
-      // Rain-fed low-flow wash retains its legacy suspended-load settling.
-      // Snowmelt-only deposition is handled by conservative pairwise
-      // transport in THERMAL_TALUS, so it never creates source-less fines here.
-      fine += min(0.008, water * 0.012 * uPipeErode.x * dt);
+    } else if (uPipeErode.x > 0.01 && flowSpeed < 0.95 && water > 0.010 && slope < 0.14) {
+      // Rain-fed low-flow alluvial wash & fan settling (builds visible fine + coarse sediment!)
+      float settle = min(0.012, water * (0.014 + guide.r * 0.012) * uPipeErode.x * dt);
+      fine += settle * 0.78;
+      coarse += settle * 0.22 * smoothstep(0.03, 0.12, slope);
     }
   }
 
@@ -1969,7 +1970,7 @@ void main() {
         fine -= rmFine;
         float rmCoarse = min(coarse, carveAmt - rmFine);
         coarse -= rmCoarse;
-        bedrock = max(1.0, bedrock - max(0.0, carveAmt - rmFine - rmCoarse));
+        bedrock = max(bedFloor, bedrock - max(0.0, carveAmt - rmFine - rmCoarse));
       }
     }
   }
@@ -2061,6 +2062,12 @@ void main() {
     fine += grainBreak;
   }
 
+  // Opt-in spline-guided spring/waterfall/lake water source (guide.g > 0)
+  if (guide.g > 0.02 && uPipeErode.x > 0.01) {
+    float srcHead = 1.0 - smoothstep(5.5, 13.5, water);
+    water += guide.g * max(0.45, abs(uHydrology.y)) * 0.36 * dt * srcHead;
+  }
+
   // Perennial upstream headwater spring recharge -- only into low, gentle valley
   // floors (actual channels), never as a sheet across open slopes.
   if (uHydrology.y > 0.01) {
@@ -2126,8 +2133,8 @@ void main() {
     // 1. Thresholded frost & thermal-shock spalling (mass-conserving bedrock -> talus/fines,
     // without stamping fake procedural Voronoi crack textures onto the heightfield).
     if (frostC.a > 0.0005 && uFrostIntA.w > 0.5) {
-      float frostSpall = min(max(0.0, bedrock - 1.0), max(frostC.a, 0.0) * armour);
-      bedrock = max(1.0, bedrock - frostSpall);
+      float frostSpall = min(max(0.0, bedrock - bedFloor), max(frostC.a, 0.0) * armour);
+      bedrock = max(bedFloor, bedrock - frostSpall);
       float retainedCoarse = frostSpall * debrisRetention * frostCoarseShare;
       float mobileMaterial = frostSpall * (1.0 - debrisRetention);
       float mobileCoarse = mobileMaterial * frostCoarseShare * 0.45;
@@ -2147,9 +2154,9 @@ void main() {
       float glacierDrive = 0.35 + 0.65 * max(pluckDrive, abrasionDrive);
       float grind = clamp(iceDepth * (0.04 + cryoSlope * cryoSlope) * 0.52, 0.0, 0.055)
                   * uClimate.z * uFrostIntA.z * glacierDrive * dt;
-      float glacierCut = min(max(0.0, bedrock - 1.0), grind / (0.25 + 2.2 * cryoHardness));
+      float glacierCut = min(max(0.0, bedrock - bedFloor), grind / (0.25 + 2.2 * cryoHardness));
       glacierCut *= armour;
-      bedrock = max(1.0, bedrock - glacierCut);
+      bedrock = max(bedFloor, bedrock - glacierCut);
       float pluckShare = clamp(pluckDrive / max(pluckDrive + abrasionDrive, 0.001), 0.0, 1.0);
       float glacierCoarseShare = clamp(0.08 + pluckShare * 0.72, 0.05, 0.88);
       coarse += glacierCut * glacierCoarseShare * (0.35 + 0.65 * debrisRetention);
@@ -2167,8 +2174,8 @@ void main() {
       float avalancheRate = couloirAvalanche * 0.015 * uFrostIntA.y * uFrostIntB.z;
       float snowCutRate = (legacyRate + avalancheRate)
                         * (0.30 + 0.70 * uClimate.y) * uWindField.w * dt * cryoActiveGate / (0.28 + 2.1 * cryoHardness);
-      float snowCut = min(max(0.0, bedrock - 1.0), snowCutRate) * armour;
-      bedrock = max(1.0, bedrock - snowCut);
+      float snowCut = min(max(0.0, bedrock - bedFloor), snowCutRate) * armour;
+      bedrock = max(bedFloor, bedrock - snowCut);
       float legacyShare = legacyRate / max(legacyRate + avalancheRate, 1e-6);
       float snowRetention = mix(0.22 + 0.45 * debrisRetention, clamp(uFrostIntB.w, 0.0, 1.0), legacyShare);
       float snowCoarse = snowCut * mix(0.42, 0.68, snowRetention);
@@ -2374,44 +2381,37 @@ void main() {
     // toward local capacity over the saturation length; when it falls
     // downwind (crest to lee) the difference deposits, and when it rises
     // (stoss acceleration / reattachment) the difference entrains.
-    // Exner-style flux balance with saturation lag plus Anderson/Werner
-    // ballistic saltation hop: wind launches sand from an exposed upwind
-    // cell and deposits it where shear drops or inside separated lee wakes.
-    // No analytic sine waves are injected; dunes & sharp 33.9° slipfaces
-    // emerge strictly from saltation transport + THERMAL_TALUS_FRAG avalanching.
+    // Conserved Exner-style flux balance with saturation lag + slope &
+    // monotonicity anti-spike limiter. Dunes and sharp 33.9° slipfaces emerge
+    // purely from saltation transport coupled with angle-of-repose relaxation
+    // in THERMAL_TALUS_FRAG (no analytic sine waves, no non-conservative
+    // mass injection, no 1-texel vertical spikes on cliff rims).
     float dryBoost = clamp(uHydrology.w, 0.0, 1.0);
-    float emitUp = smoothstep(-0.14, 0.28, upSlopeW) * min(tUp.b, mix(0.40, 1.65, dryBoost));
-    float emitHere = smoothstep(-0.14, 0.28, dnSlopeW) * min(fine, mix(0.40, 1.65, dryBoost));
+    float emitUp = smoothstep(-0.14, 0.30, upSlopeW) * min(tUp.b, mix(0.40, 0.72, dryBoost));
+    float emitHere = smoothstep(-0.14, 0.30, dnSlopeW) * min(fine, mix(0.40, 0.72, dryBoost));
     float qSatUp = emitUp * (0.35 + 0.65 * fetchFactor);
     float qSatHere = emitHere;
     float qSaltation = mix(qSatUp, qSatHere, saturationResponse);
-    float saltFluxRate = mix(0.08, 0.34, dryBoost) * wPow * wPow * dt * (0.35 + uWindErodeB.x);
-    float sandCapStep = mix(0.16, 0.24, dryBoost);
-    float sandIn = min(tUp.b * sandCapStep, qSatUp * saltFluxRate)
-                 * (0.30 + uWindErodeA.y)
-                 * (1.0 + separatedWake * (0.95 + uWindErodeA.y));
-    float sandOut = min(fine * sandCapStep, qSaltation * saltFluxRate)
-                  * (0.30 + uWindErodeB.w)
+    float saltFluxRate = mix(0.08, 0.15, dryBoost) * wPow * wPow * dt * (0.30 + uWindErodeB.x);
+    float slopeHere = length(hGrad);
+    float depSlopeGate = 1.0 - smoothstep(0.40, 0.74, slopeHere);
+    float sandIn = min(tUp.b * 0.14, qSatUp * saltFluxRate)
+                 * (0.25 + uWindErodeA.y)
+                 * (1.0 + separatedWake * min(0.85, uWindErodeA.y))
+                 * depSlopeGate;
+    float sandOut = min(fine * 0.14, qSaltation * saltFluxRate)
+                  * (0.25 + uWindErodeB.w)
                   * windExposure
-                  * mix(entrainmentGate, max(entrainmentGate, 0.55), dryBoost);
-    if (dryBoost > 0.15) {
-      float hopCells = mix(2.2, 4.0, clamp(wPow * 0.78, 0.0, 1.0));
-      vec2 hopUv = clamp(vUv - localWind * (hopCells / uIntParams.x), vec2(0.002), vec2(0.998));
-      vec2 hopUpUv = clamp(vUv - localWind * ((hopCells + 1.35) / uIntParams.x), vec2(0.002), vec2(0.998));
-      vec4 tHop = sampleGridBilinear(uTerrainTex, hopUv, uIntParams.x);
-      vec4 tHopUp = sampleGridBilinear(uTerrainTex, hopUpUv, uIntParams.x);
-      float hopSlope = ((tHop.r + tHop.g + tHop.b) - (tHopUp.r + tHopUp.g + tHopUp.b)) / (1.35 * cellSize);
-      float hopLaunch = smoothstep(-0.08, 0.36, hopSlope) * min(tHop.b, 1.4) * dryBoost;
-      float hopTrap = clamp(0.28 + 0.72 * separatedWake + smoothstep(0.05, 0.40, -slopeAlongW) * 0.45, 0.0, 1.4);
-      float hopFlux = min(tHop.b * 0.12, hopLaunch * saltFluxRate * 0.55) * hopTrap;
-      float hereEject = min(fine * 0.12, smoothstep(-0.08, 0.36, slopeAlongW) * min(fine, 1.4) * dryBoost * saltFluxRate * 0.55 * windExposure * entrainmentGate);
-      sandIn += hopFlux;
-      sandOut += hereEject;
-    }
-    // Gentle incoming upwind aeolian drift when dry aeolian wind supplies sand over bare flats
-    float flatBed = 1.0 - smoothstep(0.28, 0.68, length(hGrad));
-    float externalSupply = dryBoost * uWindErodeB.x * flatBed * wPow * (0.0018 + 0.0022 * separatedWake) * dt * (1.0 - smoothstep(0.6, 2.8, fine));
-    fine = max(0.0, fine + sandIn - sandOut + externalSupply);
+                  * entrainmentGate;
+    // Monotonicity guard: wind deposition cannot pump a cell above its neighbors' repose ceiling
+    float maxNbrH = max(
+      max(aL.r + aL.g + aL.b, aR.r + aR.g + aR.b),
+      max(aU.r + aU.g + aU.b, aD.r + aD.g + aD.b)
+    );
+    float hCurTot = bedrock + coarse + fine;
+    float maxAdd = max(0.0, (maxNbrH + 0.36 * cellSize) - hCurTot);
+    sandIn = min(sandIn, maxAdd);
+    fine = max(0.0, fine + sandIn - sandOut);
 
     // Differential rock abrasion: soft/fractured strata and warped vertical
     // flutes cut faster than hard caprock, while the saltation curtain
@@ -2462,9 +2462,9 @@ void main() {
       float abrade = abrasiveShear * abrasionGate * uWindErodeA.x * faceExposure * windExposure * sandShield
                    * saltationCurtain * fluteGate * sandSupply * armour
                    * 0.020 * dt / hardnessResist;
-      float rockLoss = min(max(0.0, bedrock - 1.0), abrade);
-      float coarseFrac = mix(0.06, 0.30, smoothstep(0.35, 1.25, length(hGrad)));
-      bedrock = max(1.0, bedrock - rockLoss);
+      float rockLoss = min(max(0.0, bedrock - bedFloor), abrade);
+      float coarseFrac = mix(0.08, 0.34, smoothstep(0.35, 1.25, length(hGrad)));
+      bedrock = max(bedFloor, bedrock - rockLoss);
       fine += rockLoss * (1.0 - coarseFrac);
       coarse += rockLoss * coarseFrac;
     }
@@ -2503,6 +2503,7 @@ void main() {
 
     float isTruePool = max(basinConcavity * smoothstep(0.035, 0.18, water), smoothstep(0.24, 0.85, water));
     float poolShield = mix(1.0, 0.16, isTruePool * clamp(uHydrology.z, 0.0, 1.0));
+    poolShield = mix(poolShield, 0.08, clamp(guide.r, 0.0, 1.0));
     float sheetDrain = (1.0 - isTruePool) * 0.00032 * uIntParams.w * dt;
     water = max(0.0, water * (1.0 - uIntParams.w * 0.038 * poolShield * dt) - (0.00015 * poolShield * dt + sheetDrain));
   }
@@ -3486,7 +3487,11 @@ void main() {
   float hardC = evalRockHardness3D(vec3(worldXZ.x, tC.r, worldXZ.y), uHardnessParams, uStrataOrient, uSeed);
   vec4 snowC = texelFetch(uSnowTex, c, 0);
   vec4 frostC = texelFetch(uFrostTex, c, 0);
-  float reposeScale = uFrostTalusA.x > 0.5 ? 1.0 : 0.0;
+  // Loose sand & coarse talus ALWAYS relax to their angle of repose when this pass runs
+  // (prevents vertical 1-texel wind spikes when rockfall cliff calving is toggled off).
+  // Bedrock cliff calving remains strictly gated by uFrostTalusA.x (simRockfallPlaying).
+  float reposeScale = 1.0;
+  float cliffCalveScale = uFrostTalusA.x > 0.5 ? 1.0 : 0.0;
   float frostTransportScale = uFrostTalusC.w > 0.5 ? clamp(uFrostTalusC.x * 0.35, 0.12, 2.0) : 0.0;
 
   float drySandBlend = clamp(uDryAeolian, 0.0, 1.0) * (1.0 - smoothstep(0.005, 0.030, tC.a));
@@ -3612,10 +3617,10 @@ void main() {
 
     float frostWeakC = 1.0 - 0.34 * clamp(frostC.r, 0.0, 1.0);
     float maxDiffCliff = cliffTan * frostWeakC * dist;
-    if (reposeScale > 0.5 && diff > maxDiffCliff && tC.g < 0.05) {
+    if (cliffCalveScale > 0.5 && diff > maxDiffCliff && tC.g < 0.05) {
       float calve = min(max(0.0, tC.r - 1.0) * 0.036, (diff - maxDiffCliff) * 0.028) * dirWeight;
       bedCalveLoss += calve;
-    } else if (reposeScale > 0.5 && -diff > 0.50 * dist) {
+    } else if (cliffCalveScale > 0.5 && -diff > 0.50 * dist) {
       vec2 nbXZ = ((vec2(nb) + 0.5) / uTalusParams.x - 0.5) * uTalusParams.w;
       float hardN = evalRockHardness3D(vec3(nbXZ.x, tN.r, nbXZ.y), uHardnessParams, uStrataOrient, uSeed);
       float frostWeakN = 1.0 - 0.34 * clamp(frostN.r, 0.0, 1.0);
@@ -3626,8 +3631,9 @@ void main() {
     }
   }
 
+  float bedFloorT = min(tC.r, 1.0);
   outTerrain = vec4(
-    max(1.0, tC.r - bedCalveLoss),
+    max(bedFloorT, tC.r - bedCalveLoss),
     max(0.0, tC.g + netCoarse),
     max(0.0, tC.b + netFine),
     tC.a
@@ -3732,6 +3738,10 @@ uniform vec4 uWorldHorizon;     // (fogR, fogG, fogB, enabled) linear-space sky 
 uniform vec4 uEdgeFalloff;      // (innerFrac, outerFrac, hideSkirt, roadEnabled)
 uniform vec4 uEdgePlainCol;     // (plainR, plainG, plainB, enabled) linear-space outer plain albedo
 uniform sampler2D uRoadTex;     // optional R=roadMask, G=roadKind (0=dirt track, 1=asphalt highway)
+uniform vec4 uPalRockA;         // optional linear flat lithology override (.w > 0.5): soft/dark rock
+uniform vec4 uPalRockB;         // optional linear flat lithology override: mid/hard rock
+uniform vec4 uPalCoarse;        // optional linear flat lithology override: coarse talus/scree
+uniform vec4 uPalFine;          // optional linear flat lithology override: fine alluvial/dune sand
 
 ${COMMON_GEOLOGY_GLSL}
 
@@ -3937,6 +3947,16 @@ void main() {
     fineAlluvialCol = vec3(0.455, 0.335, 0.185);
   }
 
+  if (uPalRockA.w > 0.5) {
+    softRockCol = uPalRockA.rgb * 0.72;
+    midRockCol = mix(uPalRockA.rgb, uPalRockB.rgb, 0.48);
+    hardRockCol = uPalRockB.rgb;
+    summitCol = uPalRockB.rgb * 1.04;
+    basinFloorCol = mix(uPalRockA.rgb, uPalFine.rgb, 0.52);
+    coarseGravelCol = uPalCoarse.rgb;
+    fineAlluvialCol = uPalFine.rgb;
+  }
+
   vec3 rockAlbedo = hardness < 0.5
     ? mix(softRockCol, midRockCol, hardness * 2.0)
     : mix(midRockCol, hardRockCol, (hardness - 0.5) * 2.0);
@@ -4001,8 +4021,14 @@ void main() {
   vec3 iceAlbedo = mix(vec3(0.30, 0.52, 0.68), vec3(0.845, 0.900, 0.940), smoothstep(0.34, 0.90, elevFrac) * 0.42);
 
   vec3 surfaceAlbedo = rockAlbedo;
-  surfaceAlbedo = mix(surfaceAlbedo, coarseGravelCol, (isSideSkirt ? 0.0 : smoothstep(0.012, 0.24, tC.g)) * 0.88);
-  surfaceAlbedo = mix(surfaceAlbedo, fineAlluvialCol, (isSideSkirt ? 0.0 : smoothstep(0.008, 0.18, tC.b)) * 0.92);
+  // Physically slope-gated sedimentation: sheer cliffs remain crisp bare stratified bedrock,
+  // coarse angular talus aprons stand out at cliff toes, and fine sand pools in basins/washes/dunes.
+  float talusSlopeVis = smoothstep(0.40, 0.72, bedNormal.y);
+  float fineSlopeVis  = smoothstep(0.64, 0.86, bedNormal.y);
+  float coarseVis = isSideSkirt ? 0.0 : smoothstep(0.015, 0.32, tC.g) * talusSlopeVis;
+  float fineVis   = isSideSkirt ? 0.0 : smoothstep(0.035, 0.42, tC.b) * fineSlopeVis;
+  surfaceAlbedo = mix(surfaceAlbedo, coarseGravelCol, coarseVis * 0.90);
+  surfaceAlbedo = mix(surfaceAlbedo, fineAlluvialCol, fineVis * 0.94);
 
   // Chemical weathering state (CHEM_WEATHER_FRAG): iron rust, salt crusts,
   // copper patina, desert varnish and pale hydrolysed clay. Snow/ice cover
@@ -4044,22 +4070,21 @@ void main() {
   // ==========================================================================
   // AEOLIAN DUNE SAND: two flat mineral tones only -- paler windward stoss,
   // deeper 34° avalanche slipface (identified purely from slope + wind
-  // direction). No repeating procedural/sawtooth ripple normal pattern;
-  // dune geometry & ripples come strictly from the GPU erosion heightfield.
+  // direction). Slope-gated so loose sand never coats sheer cliff walls,
+  // and uses fineAlluvialCol directly (never washes red rock into white).
   // ==========================================================================
   bool isDesertTheme = (uMaterialTheme == 6 || uMaterialTheme == 5 || uMaterialTheme == 9);
   float dryWindVis = clamp(uWindRender.w, 0.0, 1.0);
   float sandCover = (!isSideSkirt && (isDesertTheme || dryWindVis > 0.25 || tC.b > 0.28))
-    ? smoothstep(isDesertTheme ? 0.03 : 0.10, isDesertTheme ? 0.38 : 0.65, tC.b) * (1.0 - snowCover) * (1.0 - smoothstep(0.01, 0.08, tC.a))
+    ? smoothstep(isDesertTheme ? 0.05 : 0.14, isDesertTheme ? 0.45 : 0.68, tC.b) * fineSlopeVis * (1.0 - snowCover) * (1.0 - smoothstep(0.01, 0.08, tC.a))
     : 0.0;
   if (sandCover > 0.01) {
     vec2 wDir = safeNorm2(uWindRender.xy, vec2(0.88, 0.47));
     vec2 horizN = bedNormal.xz;
     float slopeTan = length(horizN) / max(bedNormal.y, 0.08);
     float leeSlipMask = smoothstep(0.32, 0.58, slopeTan) * smoothstep(-0.08, 0.28, dot(safeNorm2(horizN, wDir), wDir));
-    vec3 baseSand = isDesertTheme ? fineAlluvialCol : mix(fineAlluvialCol, vec3(0.79, 0.62, 0.42), dryWindVis * 0.68);
-    vec3 stossSand = baseSand * vec3(1.06, 1.04, 0.98);
-    vec3 slipSand  = baseSand * vec3(0.88, 0.78, 0.72);
+    vec3 stossSand = fineAlluvialCol * vec3(1.06, 1.04, 0.98);
+    vec3 slipSand  = fineAlluvialCol * vec3(0.82, 0.72, 0.68);
     surfaceAlbedo = mix(surfaceAlbedo, mix(stossSand, slipSand, leeSlipMask), sandCover * 0.96);
   }
 
@@ -4083,15 +4108,15 @@ void main() {
     surfaceAlbedo = mix(surfaceAlbedo, oasisFoliage, palmMask * 0.92);
   }
 
-  // Optional flat-shaded road ribbon graded via TerrainLayerStack spline (zero noise texture)
+  // Optional flat-shaded road/trail ribbon graded cleanly via TerrainLayerStack spline
   if (!isSideSkirt && uEdgeFalloff.w > 0.5 && uViewMode == 0) {
     vec2 rdSample = texture(uRoadTex, clamp(vUv, vec2(0.0), vec2(1.0))).rg;
-    float rdMask = rdSample.r * (1.0 - smoothstep(0.015, 0.08, tC.a)) * (1.0 - snowCover * 0.85) * smoothstep(0.72, 0.92, bedNormal.y);
+    float rdMask = rdSample.r * (1.0 - smoothstep(0.012, 0.06, tC.a)) * (1.0 - snowCover * 0.85) * smoothstep(0.76, 0.94, bedNormal.y);
     if (rdMask > 0.01) {
-      vec3 dirtTrack = mix(fineAlluvialCol, vec3(0.42, 0.30, 0.20), 0.58);
+      vec3 dirtTrack = mix(fineAlluvialCol, coarseGravelCol, 0.35) * vec3(1.16, 1.12, 1.08);
       vec3 asphalt = vec3(0.095, 0.098, 0.106);
       vec3 roadCol = mix(dirtTrack, asphalt, rdSample.g);
-      surfaceAlbedo = mix(surfaceAlbedo, roadCol, rdMask * 0.88);
+      surfaceAlbedo = mix(surfaceAlbedo, roadCol, rdMask * mix(0.62, 0.88, rdSample.g));
     }
   }
 
@@ -4138,9 +4163,19 @@ void main() {
     hydroCol += vec3(0.35, 0.42, 0.45) * clamp(velData.z * 0.45, 0.0, 0.65);
     surfaceAlbedo = mix(meltZone, hydroCol, wMask);
   } else if (uViewMode == 7) {
-    // Active Layer B&W Mask Diagnostic (0 = black unmasked, 1 = white active mask)
-    float maskVal = clamp(sampleGridBilinear(uMaskPreviewTex, vUv, res).r, 0.0, 1.0);
-    surfaceAlbedo = mix(vec3(0.030, 0.032, 0.036), vec3(0.95, 0.96, 0.98), maskVal);
+    // Active Layer Mask / Spline Erosion Guide Diagnostic (R=river/canyon erode, G=spring water, B=trail protect, A=wind erg)
+    vec4 mv = texture(uMaskPreviewTex, clamp(vUv, vec2(0.0), vec2(1.0)));
+    if (uEdgeFalloff.z > 0.5) {
+      vec3 col = vec3(0.07, 0.075, 0.085);
+      col = mix(col, vec3(0.86, 0.48, 0.12), mv.a * 0.72); // wind erg basin
+      col = mix(col, vec3(0.14, 0.62, 0.88), mv.r * 0.88); // river/canyon erode spline
+      col = mix(col, vec3(0.16, 0.92, 0.72), mv.g * 0.95); // spring water source
+      col = mix(col, vec3(0.95, 0.88, 0.55), mv.b * 0.92); // protected desert trail
+      surfaceAlbedo = col;
+    } else {
+      float maskVal = clamp(sampleGridBilinear(uMaskPreviewTex, vUv, res).r, 0.0, 1.0);
+      surfaceAlbedo = mix(vec3(0.030, 0.032, 0.036), vec3(0.95, 0.96, 0.98), maskVal);
+    }
   } else if (uViewMode == 8) {
     // Ambient Occlusion & Ridge Protrusion Diagnostic
     vec3 cavityCol = vec3(0.055, 0.060, 0.070) * ao;

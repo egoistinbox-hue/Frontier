@@ -496,6 +496,7 @@ export class GpuErosionEngine5079 {
     Object.assign(this, shared.programs);
     this.emptyVao = shared.emptyVao;
     this.dummyZeroTex = shared.dummyZeroTex;
+    this.erosionGuideTex = null;
     this._programs = []; // Programs are shared per WebGL2 context; never deleted by per-region dispose()!
   }
 
@@ -1404,6 +1405,10 @@ export class GpuErosionEngine5079 {
       if (top > maxH) maxH = top;
     }
     this.hasRegionMask = anyOutside;
+    if (this.rockCalving) {
+      this.rockCalving.rocks.length = 0;
+      this.rockCalving.obstaclesDirty = true;
+    }
     p.relief = Math.max(40, maxH);
     p.cloudHeight = Math.max(215.0, p.relief * 1.28);
 
@@ -2126,6 +2131,7 @@ export class GpuErosionEngine5079 {
       this._bindTex(this.progTerrainIntegrate, 'uRockObstacleTex', this.obstacleTex[this.obstacleIdx], 4);
       this._bindTex(this.progTerrainIntegrate, 'uChemTex', this.chemTex[this.chemIdx], 5);
       this._bindTex(this.progTerrainIntegrate, 'uFrostTex', this.frostTex[this.frostIdx], 6);
+      this._bindTex(this.progTerrainIntegrate, 'uErosionGuideTex', this.erosionGuideTex || this.dummyZeroTex, 7);
 
       gl.uniform4f(this._u(this.progTerrainIntegrate, 'uIntParams'), R, cellSize, dt, climate.effectiveEvaporation);
       gl.uniform4f(this._u(this.progTerrainIntegrate, 'uPipeErode'), p.simHydraulicPlaying === false ? 0.0 : p.pipeFlowBlend, p.erosionStrength, p.rockHardness, p.worldSpan);
@@ -2154,12 +2160,15 @@ export class GpuErosionEngine5079 {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       this.terrainIdx = nextTerr;
 
-      if (p.simRockfallPlaying !== false || frostU.anyTransport) {
-        const nextTalus = 1 - this.terrainIdx;
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboTerrainSingle[nextTalus]);
+      // Loose sand & coarse talus must always relax to angle of repose whenever wind,
+      // hydraulic, rockfall or frost transport runs (bedrock cliff calving remains gated
+      // inside THERMAL_TALUS_FRAG by frostU.talusA[0]). Run 2 passes during dry aeolian
+      // wind so dune crests stay sharp at 33.9° with zero vertical 1-texel spike artifacts.
+      const needRepose = p.simRockfallPlaying !== false || p.simWindPlaying !== false || p.simHydraulicPlaying !== false || frostU.anyTransport;
+      if (needRepose) {
+        const talusPasses = (p.simWindPlaying !== false && (p.dryAeolianMode || 0) > 0.25) ? 2 : 1;
         gl.viewport(0, 0, R, R);
         gl.useProgram(this.progThermalTalus);
-        this._bindTex(this.progThermalTalus, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
         this._bindTex(this.progThermalTalus, 'uRockObstacleTex', this.obstacleTex[this.obstacleIdx], 1);
         this._bindTex(this.progThermalTalus, 'uSnowTex', this.snowTex[this.snowIdx], 2);
         this._bindTex(this.progThermalTalus, 'uFrostTex', this.frostTex[this.frostIdx], 3);
@@ -2173,8 +2182,13 @@ export class GpuErosionEngine5079 {
         gl.uniform4fv(this._u(this.progThermalTalus, 'uFrostTalusD'), frostU.talusD);
         gl.uniform1f(this._u(this.progThermalTalus, 'uDryAeolian'), p.dryAeolianMode || 0.0);
         gl.uniform1f(this._u(this.progThermalTalus, 'uSeed'), p.seed);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        this.terrainIdx = nextTalus;
+        for (let tp = 0; tp < talusPasses; tp++) {
+          const nextTalus = 1 - this.terrainIdx;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboTerrainSingle[nextTalus]);
+          this._bindTex(this.progThermalTalus, 'uTerrainTex', this.terrainTex[this.terrainIdx], 0);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          this.terrainIdx = nextTalus;
+        }
       }
 
       if (hasRocks && p.simRockfallPlaying !== false) this._applyRockTerrainCoupling(R, cellSize);
@@ -2451,7 +2465,7 @@ export class GpuErosionEngine5079 {
     this._bindTex(prog, 'uSnowTex', this.snowTex[this.snowIdx], 3);
     this._bindTex(prog, 'uVecDispTex', this.dummyZeroTex, 4);
     this._bindTex(prog, 'uCavePortalTex', this.dummyZeroTex, 5);
-    this._bindTex(prog, 'uMaskPreviewTex', this.dummyZeroTex, 6);
+    this._bindTex(prog, 'uMaskPreviewTex', opts.maskPreviewTex || this.dummyZeroTex, 6);
     this._bindTex(prog, 'uChemTex', this.chemTex[this.chemIdx], 7);
     this._bindTex(prog, 'uMineralTex', this.mineralTex[this.mineralIdx], 8);
     this._bindTex(prog, 'uFrostTex', this.frostTex[this.frostIdx], 9);
@@ -2505,6 +2519,18 @@ export class GpuErosionEngine5079 {
     const ep = opts.edgePlainCol;
     gl.uniform4f(this._u(prog, 'uEdgePlainCol'), ep ? ep[0] : 0, ep ? ep[1] : 0, ep ? ep[2] : 0, ep ? 1.0 : 0.0);
     this._bindTex(prog, 'uRoadTex', opts.roadTex || this.dummyZeroTex, 11);
+    const pal = opts.palette;
+    if (pal) {
+      gl.uniform4f(this._u(prog, 'uPalRockA'), pal.rockA[0], pal.rockA[1], pal.rockA[2], 1.0);
+      gl.uniform4f(this._u(prog, 'uPalRockB'), pal.rockB[0], pal.rockB[1], pal.rockB[2], 1.0);
+      gl.uniform4f(this._u(prog, 'uPalCoarse'), pal.coarse[0], pal.coarse[1], pal.coarse[2], 1.0);
+      gl.uniform4f(this._u(prog, 'uPalFine'), pal.fine[0], pal.fine[1], pal.fine[2], 1.0);
+    } else {
+      gl.uniform4f(this._u(prog, 'uPalRockA'), 0, 0, 0, 0);
+      gl.uniform4f(this._u(prog, 'uPalRockB'), 0, 0, 0, 0);
+      gl.uniform4f(this._u(prog, 'uPalCoarse'), 0, 0, 0, 0);
+      gl.uniform4f(this._u(prog, 'uPalFine'), 0, 0, 0, 0);
+    }
 
     gl.drawElements(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0);
     return { triangles: mesh.triangles, lodN };

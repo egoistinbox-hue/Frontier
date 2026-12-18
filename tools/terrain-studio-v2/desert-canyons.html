@@ -172,16 +172,25 @@
           <button class="dc-btn is-blue" type="button" data-erode="snow">+Snow Settle</button>
           <button class="dc-btn" type="button" data-erode="reset">Reset &amp; Re-Bake</button>
         </div>
+        <select id="dc-channel-view" class="dc-input" title="Inspect live GPU simulation channels">
+          <option value="0">View: Shaded (Flat Mineral)</option>
+          <option value="1">View: Erosion &amp; Sedimentation</option>
+          <option value="3">View: Water Flow &amp; Discharge</option>
+          <option value="6">View: 2.5D Rivers &amp; Lakes</option>
+          <option value="7">View: Spline Guide Mask</option>
+          <option value="2">View: Rock Hardness &amp; Strata</option>
+          <option value="8">View: AO &amp; Ridge Curvature</option>
+        </select>
       </section>
 
       <section class="dc-sec">
         <div class="dc-sec-title">Rock Formation 2.0 SDF</div>
         <div class="dc-grid3">
-          <button class="dc-btn" type="button" data-weather="plain">Plain</button>
+          <button class="dc-btn" type="button" data-weather="plain">Fast SDF</button>
           <button class="dc-btn is-active" type="button" data-weather="basic">Strata</button>
           <button class="dc-btn" type="button" data-weather="full">Full SDF</button>
         </div>
-        <button id="dc-erode-rocks" class="dc-btn" type="button">Erode Rocks (Wind + Rain)</button>
+        <button id="dc-erode-rocks" class="dc-btn is-active" type="button">SDF Wind+Rain Erosion: ON</button>
       </section>
 
       <section class="dc-sec">
@@ -190,7 +199,7 @@
           <label class="dc-tog"><input id="dc-tog-water" type="checkbox" checked />2.5D Water</label>
           <label class="dc-tog"><input id="dc-tog-snow" type="checkbox" checked />Snowpack</label>
           <label class="dc-tog"><input id="dc-tog-rocks" type="checkbox" checked />Rock 2.0</label>
-          <label class="dc-tog"><input id="dc-tog-calved" type="checkbox" checked />Calved Boulders</label>
+          <label class="dc-tog"><input id="dc-tog-calved" type="checkbox" />Calved Boulders</label>
           <label class="dc-tog"><input id="dc-tog-grass" type="checkbox" checked />Oasis Grass</label>
           <label class="dc-tog"><input id="dc-tog-particles" type="checkbox" />Particles</label>
         </div>
@@ -199,8 +208,12 @@
       <section class="dc-sec">
         <div class="dc-sec-title">Lighting &amp; Camera</div>
         <div class="dc-grid3">
-          <button class="dc-btn is-active" type="button" data-light="golden">Golden</button>
+          <button class="dc-btn" type="button" data-light="golden">Golden</button>
+          <button class="dc-btn is-active" type="button" data-light="crisp">Crisp</button>
           <button class="dc-btn" type="button" data-light="noon">Noon</button>
+        </div>
+        <div class="dc-grid2">
+          <button class="dc-btn" type="button" data-light="misty">Misty</button>
           <button class="dc-btn" type="button" data-light="sunset">Sunset</button>
         </div>
         <div class="dc-grid4">
@@ -229,6 +242,6 @@
 
   <div id="dc-error" hidden></div>
 
-  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218a"></script>
+  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218b"></script>
 </body>
 </html>

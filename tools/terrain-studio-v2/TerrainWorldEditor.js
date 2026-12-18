@@ -601,7 +601,7 @@ class TerrainWorldStudioApp
         }
         if (ReqDesertPreset)
         {
-            import('./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218a').then((mod) =>
+            import('./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218b').then((mod) =>
             {
                 const preset = mod.DESERT_CANYON_MAP?.[ReqDesertPreset];
                 const Reg = this.getActiveRegion();
@@ -637,7 +637,7 @@ class TerrainWorldStudioApp
         }
         if (ReqRock2Desert)
         {
-            import('./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218a').then((mod) =>
+            import('./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218b').then((mod) =>
             {
                 if (!mod.DESERT_ROCK2_MAP?.[ReqRock2Desert]) return;
                 const seed = Number.isFinite(ReqSeed) && ReqSeed > 0 ? Math.floor(ReqSeed) : 1042;

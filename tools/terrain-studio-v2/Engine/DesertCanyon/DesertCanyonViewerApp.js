@@ -1,9 +1,11 @@
 /*==========================================================================================================================================
                                         DESERT CANYON VIEWER — REAL TERRAIN STUDIO v2 + ROCK 2.0 SHOWCASE
-   Drives the actual GpuErosionEngine5079 (512×512 WebGL2 GPGPU hydraulic erosion, 2.5D shallow-water settling, dry-aeolian wind saltation,
-   thermal talus, snow settling, RockCalving5079 rigid-body boulders, GrassSystem5079 oasis grass), real TerrainLayerStack + WorldMask2D +
-   TerrainLandformPrimitives + StratigraphicColumn, smooth organic radial falloff into an infinite flat desert horizon plain, and authentic
-   Rock Formation 2.0 SDF + QEF Dual Contouring meshes baked asynchronously via a Web Worker pool (with optional live SDF wind/rain erosion).
+   Drives the actual GpuErosionEngine5079 (512×512 WebGL2 GPGPU spline-guided hydraulic erosion, 2.5D shallow-water settling, spike-free
+   dry-aeolian wind saltation with 2-pass angle-of-repose relaxation, thermal talus, snow settling, GrassSystem5079 oasis grass), real
+   TerrainLayerStack + WorldMask2D + TerrainLandformPrimitives + StratigraphicColumn, smooth organic radial falloff into an infinite flat
+   desert horizon plain, real GPU channel readback (height, slope, curvature, erosionCut, coarseTalus, fineSed, water, flowSpeed) driving
+   geologically-accurate Rock Formation 2.0 placement (NO random scatter!), and wind- & rain-eroded Rock 2.0 QEF Dual Contouring meshes
+   baked asynchronously via a parallel Web Worker pool (with main-thread fallback).
 ==========================================================================================================================================*/
 
 import { GpuErosionEngine5079 } from '../Simulation/GpuErosionEngine5079.js';
@@ -22,7 +24,6 @@ import {
 import {
     DESERT_CANYON_PRESETS,
     LIGHTING_PRESETS,
-    THEME_PLAIN_ALBEDO,
     WORLD_SPAN_M
 } from './DesertCanyonPresets.js';
 import { DESERT_ROCK2_MAP } from './DesertRock2Presets.js';
@@ -58,16 +59,15 @@ void main() {
   float elev = clamp(rd.y, 0.0, 1.0);
   vec3 skyZLin = pow(max(uSkyZ, vec3(0.0)), vec3(2.2));
   vec3 skyHLin = pow(max(uSkyH, vec3(0.0)), vec3(2.2));
-  vec3 sky = mix(skyHLin, skyZLin, pow(elev, 0.56));
-  // Blend horizon band cleanly into exact uFogLin so terrain & outer plain vanish without a seam
-  float horBand = exp(-abs(rd.y) * 9.0);
-  sky = mix(sky, uFogLin, horBand * 0.92);
+  vec3 sky = mix(skyHLin, skyZLin, pow(elev, 0.54));
+  float horBand = exp(-abs(rd.y) * 8.5);
+  sky = mix(sky, uFogLin, horBand * 0.90);
   if (rd.y < 0.0) {
-    sky = mix(uFogLin, uFogLin * 0.72, clamp(-rd.y * 4.5, 0.0, 1.0));
+    sky = mix(uFogLin, uFogLin * 0.78, clamp(-rd.y * 4.5, 0.0, 1.0));
   }
   vec3 L = normalize(uSunDir);
   float mu = max(0.0, dot(rd, L));
-  sky += vec3(1.0, 0.86, 0.62) * (pow(mu, 18.0) * 0.24 + pow(mu, 640.0) * 2.8) * smoothstep(-0.04, 0.04, rd.y);
+  sky += vec3(1.0, 0.88, 0.66) * (pow(mu, 18.0) * 0.22 + pow(mu, 640.0) * 2.6) * smoothstep(-0.04, 0.04, rd.y);
   vec3 x = max(vec3(0.0), sky);
   vec3 mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
   outColor = vec4(pow(max(vec3(1e-6), clamp(mapped, 0.0, 1.0)), vec3(1.0 / 2.2)), 1.0);
@@ -127,13 +127,11 @@ uniform mat3 uNormalMat;
 out vec3 vWorldPos;
 out vec3 vNormal;
 out vec3 vColor;
-out float vLocalY;
 void main() {
   vec4 wp = uModel * vec4(aPos, 1.0);
   vWorldPos = wp.xyz;
   vNormal = normalize(uNormalMat * aNormal);
   vColor = aColor;
-  vLocalY = aPos.y;
   gl_Position = uViewProj * wp;
 }
 `;
@@ -144,7 +142,6 @@ precision highp sampler2D;
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec3 vColor;
-in float vLocalY;
 out vec4 outColor;
 uniform sampler2D uTerrainTex;
 uniform vec3 uCameraPos;
@@ -197,18 +194,16 @@ float terrainShadow(vec3 wp, vec3 L) {
 void main() {
   vec3 N = normalize(vNormal);
   vec3 L = normalize(uSunDir);
-  // Crisp flat QEF lithology albedo (convert sRGB vertex color -> linear, optional palette tint)
   vec3 baseLin = pow(max(vColor, vec3(0.0)), vec3(2.2));
   if (uTintAmt > 0.001) {
-    baseLin = mix(baseLin, pow(max(uTint, vec3(0.0)), vec3(2.2)) * 0.72, uTintAmt);
+    baseLin = mix(baseLin, pow(max(uTint, vec3(0.0)), vec3(2.2)), uTintAmt);
   }
-  // Subtle flat horizontal bedding band (pure stepped band, zero noisy texture grain)
-  float bandIdx = floor(vWorldPos.y * uStrataFreq * 0.12);
+  // Crisp flat horizontal sedimentary bedding bands (pure stepped color, zero bitmap noise)
+  float bandIdx = floor(vWorldPos.y * uStrataFreq * 0.13);
   float bandHash = fract(sin(bandIdx * 78.233 + 11.4) * 43758.5453);
-  float bandShade = mix(0.84, 1.14, bandHash);
-  baseLin *= mix(1.0, bandShade, clamp(1.0 - abs(N.y), 0.0, 1.0) * 0.42);
+  float bandShade = mix(0.80, 1.16, bandHash);
+  baseLin *= mix(1.0, bandShade, clamp(1.0 - abs(N.y), 0.0, 1.0) * 0.48);
 
-  // Subtle flat snow cap on upward-facing Rock 2.0 ledges when user enables snow settling
   if (uSnowAmt > 0.01) {
     float snowMask = smoothstep(0.62, 0.84, N.y) * clamp(uSnowAmt, 0.0, 1.0) * smoothstep(28.0, 95.0, vWorldPos.y);
     baseLin = mix(baseLin, vec3(0.86, 0.90, 0.96), snowMask * 0.90);
@@ -365,6 +360,13 @@ function mat3RotY(yawRad)
     ]);
 }
 
+function hash01(ix, iz, seed)
+{
+    let h = Math.imul(ix ^ seed, 374761393) + Math.imul(iz, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
 function distToPolyline2D(px, pz, poly)
 {
     let bestD2 = Infinity;
@@ -389,7 +391,7 @@ function distToPolyline2D(px, pz, poly)
 ==========================================================================================================================================*/
 class Rock2BakePool
 {
-    constructor(count = 3)
+    constructor(count = 4)
     {
         this.workers = [];
         this.idle = [];
@@ -399,7 +401,7 @@ class Rock2BakePool
         this.useWorkers = typeof Worker !== 'undefined';
         if (this.useWorkers)
         {
-            const url = new URL('./DesertRock2Worker.js', import.meta.url);
+            const url = new URL('./DesertRock2Worker.js?v=20261218b', import.meta.url);
             for (let i = 0; i < count; i++)
             {
                 try
@@ -461,17 +463,15 @@ class Rock2BakePool
 
     _pump()
     {
-        if (this.queue.length === 0) return;
-        if (this.useWorkers && this.idle.length > 0)
+        while (this.queue.length > 0 && this.useWorkers && this.idle.length > 0)
         {
             const worker = this.idle.pop();
             const item = this.queue.shift();
             const jobId = this.nextJobId++;
             this.pending.set(jobId, { ...item, worker });
             worker.postMessage({ ...item.req, jobId });
-            return;
         }
-        if (!this.useWorkers)
+        if (!this.useWorkers && this.queue.length > 0)
         {
             const item = this.queue.shift();
             import('./DesertRock2Worker.js')
@@ -522,32 +522,36 @@ export class DesertCanyonViewerApp
         this.gpu.params.seasonalClimateMode = 'off';
         this.gpu.params.showParticles = false;
         this.gpu.params.showWater = true;
-        this.gpu.params.showOutcrops = true;
+        this.gpu.params.showOutcrops = false;
 
         this.progSky = compileProg(this.gl, SKY_VERT, SKY_FRAG, 'DesertSky');
         this.progPlain = compileProg(this.gl, PLAIN_VERT, PLAIN_FRAG, 'DesertPlain');
         this.progRock2 = compileProg(this.gl, ROCK2_VERT, ROCK2_FRAG, 'DesertRock2');
         this.emptyVao = this.gl.createVertexArray();
-        this.roadTex = this._createRoadTexture(this.gridRes);
+        this.roadTex = this._createRgba8Texture(this.gridRes);
+        this.guideTex = this._createRgba8Texture(this.gridRes);
+        this.gpu.erosionGuideTex = this.guideTex;
 
-        this.rockPool = new Rock2BakePool(3);
+        const workerCount = Math.min(4, Math.max(2, (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? navigator.hardwareConcurrency - 1 : 4));
+        this.rockPool = new Rock2BakePool(workerCount);
         this.rockMeshCache = new Map();
         this.activeRockInstances = [];
         this.activeRoadPolys = [];
         this.activeAnchors = {};
-        this.cpuTerrain = null; // { res, bed, coarse, fine, water, minH, maxH }
+        this.channels = null; // { res, bed, coarse, fine, water, cut, flow, slope, curv, minH, maxH, erodedReady }
 
         this.mapIndex = 0;
         this.seed = DESERT_CANYON_PRESETS[0].defaultSeed;
         this.lightingKey = DESERT_CANYON_PRESETS[0].defaultLighting;
         this.cameraPreset = 'hero';
+        this.viewMode = 0; // 0 Shaded, 1 Erosion/Sediment, 3 Water Flow, 6 2.5D Hydro, 7 Spline Mask, 2 Hardness, 8 AO
         this.weatheringMode = 'basic'; // 'plain' | 'basic' | 'full'
-        this.rockWindSteps = 0;
-        this.rockRainSteps = 0;
+        // Real Rock2RealtimeSimulator sparse-SDF wind & rain erosion ON BY DEFAULT!
+        this.rockErosionEnabled = true;
         this.showWater = true;
         this.showSnow = true;
         this.showRocks = true;
-        this.showCalvedRocks = true;
+        this.showCalvedRocks = false; // Off by default: prevents stale/unmatched rigid boulders
         this.showGrass = true;
         this.showParticles = false;
         this.snowAmount = 0.0;
@@ -563,15 +567,14 @@ export class DesertCanyonViewerApp
         this.rocksTotal = 0;
         this.lastStepReadback = 0;
 
-        // Orbit camera state
-        this.target = [0, 50, -30];
-        this.goalTarget = [0, 50, -30];
+        this.target = [0, 32, -85];
+        this.goalTarget = [0, 32, -85];
         this.yaw = 0.0;
         this.goalYaw = 0.0;
-        this.pitch = 0.34;
-        this.goalPitch = 0.34;
-        this.dist = 390;
-        this.goalDist = 390;
+        this.pitch = 0.08;
+        this.goalPitch = 0.08;
+        this.dist = 370;
+        this.goalDist = 370;
         this.keys = new Set();
         this.dragging = null;
         this.lastPtr = [0, 0];
@@ -584,7 +587,6 @@ export class DesertCanyonViewerApp
         this._resize();
         window.addEventListener('resize', () => this._resize());
 
-        // Check URL params (?map=<id-or-index>&seed=<n>)
         const params = new URLSearchParams(window.location.search);
         const reqMap = params.get('map');
         const reqSeed = Number(params.get('seed'));
@@ -605,7 +607,7 @@ export class DesertCanyonViewerApp
         requestAnimationFrame(tick);
     }
 
-    _createRoadTexture(res)
+    _createRgba8Texture(res)
     {
         const gl = this.gl;
         const tex = gl.createTexture();
@@ -614,6 +616,7 @@ export class DesertCanyonViewerApp
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, res, res, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(res * res * 4));
         gl.bindTexture(gl.TEXTURE_2D, null);
         return tex;
@@ -650,19 +653,41 @@ export class DesertCanyonViewerApp
         return 1.0 - Smoothstep(foCfg?.inner ?? 0.58, foCfg?.outer ?? 0.96, r + warp);
     }
 
-    _readGpuTerrainToCpu()
+    _readGpuChannelsToCpu(includeAux = false)
     {
         const gl = this.gl;
         const R = this.gpu.gridRes;
-        const raw = new Float32Array(R * R * 4);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.gpu.fboTerrainSingle[this.gpu.terrainIdx]);
-        gl.readPixels(0, 0, R, R, gl.RGBA, gl.FLOAT, raw);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         const n = R * R;
+        const raw = new Float32Array(n * 4);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.gpu.fboTerrainSingle[this.gpu.terrainIdx]);
+        gl.readBuffer(gl.COLOR_ATTACHMENT0);
+        gl.readPixels(0, 0, R, R, gl.RGBA, gl.FLOAT, raw);
+
+        let rawInit = null;
+        let rawVel = null;
+        if (includeAux && this.gpu.fboInitialTerrain)
+        {
+            rawInit = new Float32Array(n * 4);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, this.gpu.fboInitialTerrain);
+            gl.readBuffer(gl.COLOR_ATTACHMENT0);
+            gl.readPixels(0, 0, R, R, gl.RGBA, gl.FLOAT, rawInit);
+        }
+        if (includeAux && this.gpu.fboTerrainIntegrate?.[this.gpu.terrainIdx])
+        {
+            rawVel = new Float32Array(n * 4);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, this.gpu.fboTerrainIntegrate[this.gpu.terrainIdx]);
+            gl.readBuffer(gl.COLOR_ATTACHMENT1);
+            gl.readPixels(0, 0, R, R, gl.RGBA, gl.FLOAT, rawVel);
+            gl.readBuffer(gl.COLOR_ATTACHMENT0);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
         const bed = new Float32Array(n);
         const coarse = new Float32Array(n);
         const fine = new Float32Array(n);
         const water = new Float32Array(n);
+        const cut = new Float32Array(n);
+        const flow = new Float32Array(n);
         let minH = Infinity, maxH = -Infinity;
         for (let i = 0; i < n; i++)
         {
@@ -674,8 +699,15 @@ export class DesertCanyonViewerApp
             const h = b + c + f;
             if (h < minH) minH = h;
             if (h > maxH) maxH = h;
+            if (rawInit) cut[i] = Math.max(0, rawInit[i * 4] - b);
+            if (rawVel) flow[i] = Math.max(0, rawVel[i * 4 + 2] + rawVel[i * 4 + 3] * 0.5);
         }
-        return { res: R, bed, coarse, fine, water, minH: Number.isFinite(minH) ? minH : 0, maxH: Number.isFinite(maxH) ? maxH : 1 };
+        return {
+            res: R, bed, coarse, fine, water, cut, flow,
+            minH: Number.isFinite(minH) ? minH : 0,
+            maxH: Math.max((Number.isFinite(minH) ? minH : 0) + 1, Number.isFinite(maxH) ? maxH : 1),
+            erodedReady: includeAux
+        };
     }
 
     _evaluateLandformLayers(layers, R)
@@ -733,7 +765,6 @@ export class DesertCanyonViewerApp
         let fine = new Float32Array(n);
         let water = new Float32Array(n);
 
-        // Configure GPU engine parameters cleanly from DEFAULT + preset
         this.gpu.params.seed = seed;
         if (preset.baseLandscape)
         {
@@ -743,7 +774,7 @@ export class DesertCanyonViewerApp
             this.gpu.params.climateEnabled = false;
             this.gpu.params.seasonalClimateMode = 'off';
             this.gpu.resetSimulation();
-            const cpu0 = this._readGpuTerrainToCpu();
+            const cpu0 = this._readGpuChannelsToCpu(false);
             bed = cpu0.bed; coarse = cpu0.coarse; fine = cpu0.fine; water = cpu0.water;
             if (feats.landforms.length > 0)
             {
@@ -757,18 +788,40 @@ export class DesertCanyonViewerApp
             this.gpu.params.seed = seed;
             this.gpu.params.climateEnabled = false;
             this.gpu.params.seasonalClimateMode = 'off';
-            const baseH = this._evaluateLandformLayers(feats.landforms, R);
-            for (let i = 0; i < n; i++) bed[i] = 14.0 + baseH[i];
+            const baseH = feats.landforms.length > 0 ? this._evaluateLandformLayers(feats.landforms, R) : new Float32Array(n);
+            const floorM = preset.baseFloorM ?? 14;
+            const initFine = preset.initialFineM ?? 0.35;
+            for (let z = 0; z < R; z++)
+            {
+                for (let x = 0; x < R; x++)
+                {
+                    const i = z * R + x;
+                    bed[i] = floorM + baseH[i];
+                    if (initFine > 0)
+                    {
+                        const hL = baseH[z * R + Math.max(0, x - 1)];
+                        const hR = baseH[z * R + Math.min(R - 1, x + 1)];
+                        const hD = baseH[Math.max(0, z - 1) * R + x];
+                        const hU = baseH[Math.min(R - 1, z + 1) * R + x];
+                        const cell = WORLD_SPAN_M / (R - 1);
+                        const sl = Math.hypot((hR - hL) / (2 * cell), (hU - hD) / (2 * cell));
+                        // Loose fine sand sits only on gentle/moderate ground; steep cliffs start bare rock
+                        const flat = 1.0 - Smoothstep(0.18, 0.44, sl);
+                        const jit = (hash01(x, z, seed) - 0.5) * 0.06;
+                        fine[i] = Math.max(0, (initFine + jit) * flat);
+                    }
+                }
+            }
         }
 
-        const useStrataCol = preset.materialTheme !== 6 && preset.id !== 'crescent-dunes-oasis';
+        const useStrataCol = preset.useStrataColumn === true;
         this.gpu.params.materialTheme = preset.materialTheme;
         this.gpu.params.strataLayerEnabled = true;
         this.gpu.params.strataColumnEnabled = useStrataCol;
         this.gpu.params.strataColumnPreset = preset.strataColumnPreset || 'grand-canyon';
-        this.gpu.params.strataColumnColorStrength = useStrataCol ? 0.52 : 0.0;
+        this.gpu.params.strataColumnColorStrength = useStrataCol ? 0.36 : 0.0;
         this.gpu.params.strataBeds = createStrataColumnPreset(this.gpu.params.strataColumnPreset);
-        this.gpu.params.showOutcrops = this.showCalvedRocks && preset.showCalvedRocks;
+        this.gpu.params.showOutcrops = this.showCalvedRocks;
         this.gpu.params.showWater = this.showWater;
         this.gpu.params.waterLayerEnabled = this.showWater;
         this.gpu.params.showParticles = this.showParticles;
@@ -777,14 +830,19 @@ export class DesertCanyonViewerApp
 
         const half = WORLD_SPAN_M * 0.5;
         const step = WORLD_SPAN_M / (R - 1);
+        // RGBA8 spline-guided erosion mask (R=river/canyon erode, G=spring water, B=trail protect, A=wind erg)
+        const guideBytes = new Uint8Array(n * 4);
+        const roadBytes = new Uint8Array(n * 4);
 
-        // Apply TerrainLayerStack-style canyon / river / lake / grade splines
+        // Apply splines with organic Fbm2D edge warp + populate uErosionGuideTex so real GPU erosion follows them
         for (const sp of feats.splines)
         {
             const poly = SampleCatmullRomPolyline(sp.points, 12);
             const hw = Math.max(8, sp.width * 0.5);
-            const bank = Clamp(sp.bankSmooth ?? 0.5, 0.08, 1.0);
-            const maxReach = hw * (1.0 + bank);
+            const bank = Clamp(sp.bankSmooth ?? 0.5, 0.12, 1.0);
+            const maxReach = hw * (1.0 + bank) * 1.25;
+            const sMin = sp.springRange?.[0] ?? 0.7;
+            const sMax = sp.springRange?.[1] ?? 1.0;
             for (let z = 0; z < R; z++)
             {
                 const wz = -half + z * step;
@@ -793,48 +851,97 @@ export class DesertCanyonViewerApp
                     const wx = -half + x * step;
                     const q = distToPolyline2D(wx, wz, poly);
                     if (q.dist >= maxReach) continue;
-                    const nd = q.dist / maxReach;
-                    const prof = Math.pow(1.0 - Smoothstep(0, 1, nd), Mix(2.1, 0.8, bank));
+                    // Organic noise warp prevents straight ruler-like channel cuts
+                    const edgeWarp = (Fbm2D(wx * 0.011 + seed * 0.07, wz * 0.011 - seed * 0.05, 3, 0.5, 2.0, seed) - 0.5) * hw * 0.44;
+                    const d = Math.max(0, q.dist + edgeWarp);
+                    const reach = hw * (1.0 + bank);
+                    if (d >= reach) continue;
+                    const nd = d / reach;
+                    const prof = Math.pow(1.0 - Smoothstep(0, 1, nd), Mix(2.0, 0.85, bank));
                     const i = z * R + x;
                     const rFrac = Math.hypot(wx, wz) / half;
-                    const edgeFade = 1.0 - Smoothstep(0.54, 0.82, rFrac);
+                    const edgeFade = 1.0 - Smoothstep(0.56, 0.84, rFrac);
+                    const core = (1.0 - Smoothstep(hw * 0.25, hw * 1.05, d)) * edgeFade;
+
                     if (sp.mode === 'canyon')
                     {
-                        const gp = (1.0 - Smoothstep(0.20, 0.96, q.dist / hw)) * edgeFade;
-                        bed[i] = Math.max(3.5, bed[i] - sp.amount * gp);
-                        fine[i] *= (1.0 - gp * 0.65);
+                        bed[i] = Math.max(4.5, bed[i] - (sp.seedDepth || 48) * prof * edgeFade);
+                        fine[i] *= (1.0 - core * 0.65);
+                    }
+                    else if (sp.mode === 'river')
+                    {
+                        const rivFade = 1.0 - Smoothstep(0.52, 0.78, rFrac);
+                        bed[i] = Math.max(5.0, bed[i] - (sp.seedDepth || 10) * prof * rivFade);
+                        if (sp.waterSeed && core > 0.25)
+                        {
+                            water[i] = Math.max(water[i], sp.waterSeed * core * rivFade);
+                        }
                     }
                     else if (sp.mode === 'lake')
                     {
-                        const target = 6.0;
-                        bed[i] = Mix(bed[i], target, prof * 0.88 * edgeFade);
-                        fine[i] *= (1.0 - prof * 0.85);
-                        if (sp.waterSeed && prof > 0.25 && edgeFade > 0.1)
+                        const target = sp.targetY ?? 8.0;
+                        bed[i] = Mix(bed[i], target, prof * 0.90 * edgeFade);
+                        if (sp.waterSeed && prof > 0.20)
                         {
                             water[i] = Math.max(water[i], sp.waterSeed * prof * edgeFade);
                         }
                     }
-                    else if (sp.mode === 'river')
+                    else if (sp.mode === 'grade' || sp.mode === 'erg')
                     {
-                        // Taper smoothly to zero before outer boundary so river never ends as a flat rectangle
-                        const rivFade = 1.0 - Smoothstep(0.46, 0.72, rFrac);
-                        bed[i] = Math.max(4.0, bed[i] - sp.amount * prof * rivFade);
-                        fine[i] *= (1.0 - prof * 0.55 * rivFade);
-                        if (sp.waterSeed && q.dist < hw * 0.52 * rivFade)
-                        {
-                            const wf = 1.0 - q.dist / Math.max(0.5, hw * 0.52 * rivFade);
-                            water[i] = Math.max(water[i], sp.waterSeed * wf * rivFade);
-                        }
+                        const target = sp.targetY ?? 12.0;
+                        bed[i] = Mix(bed[i], target, prof * (sp.mode === 'erg' ? 0.86 : 0.72) * edgeFade);
                     }
-                    else if (sp.mode === 'grade')
+
+                    if (sp.fineSeed && prof > 0.15)
                     {
-                        bed[i] = Mix(bed[i], sp.amount, prof * 0.62 * edgeFade);
+                        const jit = (hash01(x, z, seed ^ 0x33) - 0.5) * 0.12;
+                        fine[i] = Math.max(fine[i], Math.max(0, (sp.fineSeed + jit) * prof * edgeFade));
+                    }
+
+                    if (sp.guideErode)
+                    {
+                        const rb = Math.round(Clamp(core * sp.guideErode, 0, 1) * 255);
+                        if (rb > guideBytes[i * 4]) guideBytes[i * 4] = rb;
+                    }
+                    if (sp.guideSpring && q.along >= sMin && q.along <= sMax)
+                    {
+                        const gb = Math.round(Clamp(core * sp.guideSpring, 0, 1) * 255);
+                        if (gb > guideBytes[i * 4 + 1]) guideBytes[i * 4 + 1] = gb;
+                    }
+                    if (sp.guideErg)
+                    {
+                        const ab = Math.round(Clamp(prof * sp.guideErg * edgeFade, 0, 1) * 255);
+                        if (ab > guideBytes[i * 4 + 3]) guideBytes[i * 4 + 3] = ab;
                     }
                 }
             }
         }
 
-        // Apply smooth organic radial falloff to y = 0 so terrain NEVER looks like a cut square
+        // Map 05 Tassili: keep erg sand strictly inside the low basin; elevate dark mesas stay crisp bare rock
+        if (preset.ergBasinSandM > 0)
+        {
+            const maxBed = preset.ergBasinMaxBedM ?? 22;
+            for (let z = 0; z < R; z++)
+            {
+                for (let x = 0; x < R; x++)
+                {
+                    const i = z * R + x;
+                    if (bed[i] > maxBed)
+                    {
+                        fine[i] *= 1.0 - Smoothstep(maxBed, maxBed + 8, bed[i]);
+                    }
+                    else
+                    {
+                        const mask = (1.0 - Smoothstep(maxBed - 6, maxBed, bed[i]));
+                        const jit = (hash01(x, z, seed ^ 0x99) - 0.5) * 0.14;
+                        fine[i] = Math.max(fine[i], Math.max(0, (preset.ergBasinSandM + jit) * mask));
+                        guideBytes[i * 4 + 3] = Math.max(guideBytes[i * 4 + 3], Math.round(mask * 255));
+                    }
+                }
+            }
+        }
+
+        // Smooth organic radial falloff to y = 0 (strictly 0 past r = outer; zero square cutoff)
         for (let z = 0; z < R; z++)
         {
             const wz = -half + z * step;
@@ -850,9 +957,8 @@ export class DesertCanyonViewerApp
             }
         }
 
-        // Sample, gently grade, and rasterize flat roads into uRoadTex (above water)
+        // Clean, zero-pit natural trails/roads: wide gentle equalization + guide.b protection during erosion
         this.activeRoadPolys = [];
-        const roadBytes = new Uint8Array(R * R * 4);
         const sampleHLocal = (wx, wz) =>
         {
             const ix = Clamp(Math.round((wx + half) / step), 0, R - 1);
@@ -864,21 +970,21 @@ export class DesertCanyonViewerApp
         {
             const poly = SampleCatmullRomPolyline(rd.points, 14);
             this.activeRoadPolys.push({ poly, widthM: rd.widthM, kind: rd.kind });
-            // Smooth centerline elevation so the road rides naturally across topography
             const rawY = poly.map(p => sampleHLocal(p[0], p[1]));
             const smoothY = new Float32Array(rawY.length);
             for (let k = 0; k < rawY.length; k++)
             {
-                let sum = 0, cnt = 0;
-                for (let d = -4; d <= 4; d++)
+                let sum = 0, wSum = 0;
+                for (let d = -9; d <= 9; d++)
                 {
                     const j = Clamp(k + d, 0, rawY.length - 1);
-                    sum += rawY[j]; cnt++;
+                    const wt = Math.exp(-(d * d) / 28);
+                    sum += rawY[j] * wt; wSum += wt;
                 }
-                smoothY[k] = sum / cnt;
+                smoothY[k] = sum / wSum;
             }
             const hw = rd.widthM * 0.5;
-            const gradeReach = hw * 2.4;
+            const gradeReach = hw * 2.8;
             const kindByte = rd.kind === 'asphalt' ? 255 : 0;
             for (let z = 0; z < R; z++)
             {
@@ -889,20 +995,23 @@ export class DesertCanyonViewerApp
                     const q = distToPolyline2D(wx, wz, poly);
                     if (q.dist >= gradeReach) continue;
                     const rFrac = Math.hypot(wx, wz) / half;
-                    const endFade = 1.0 - Smoothstep(0.76, 0.94, rFrac);
+                    const endFade = 1.0 - Smoothstep(0.74, 0.92, rFrac);
                     const i = z * R + x;
-                    if (water[i] > 0.20) continue;
+                    if (water[i] > 0.12) continue;
                     const ty = Mix(smoothY[q.seg], smoothY[Math.min(smoothY.length - 1, q.seg + 1)], q.t);
-                    const gw = (1.0 - Smoothstep(hw * 0.7, gradeReach, q.dist)) * 0.78 * endFade;
                     const cur = bed[i] + coarse[i] + fine[i];
-                    const next = Math.max(0.05, Mix(cur, ty, gw));
-                    const delta = next - cur;
-                    bed[i] = Math.max(0, bed[i] + delta * 0.85);
-                    if (q.dist < hw * 1.15)
+                    // Never carve a vertical pit into a steep slope: cap smoothing only when terrain is close to road grade
+                    const diff = ty - cur;
+                    if (Math.abs(diff) < 12.0)
                     {
-                        fine[i] *= (1.0 - (1.0 - Smoothstep(hw * 0.55, hw * 1.15, q.dist)) * 0.85);
+                        const gw = (1.0 - Smoothstep(hw * 0.4, gradeReach, q.dist)) * 0.48 * endFade;
+                        const delta = diff * gw;
+                        bed[i] = Math.max(0.0, bed[i] + delta * 0.72);
+                        fine[i] = Math.max(0.0, fine[i] + delta * 0.28);
                     }
-                    const mask = (1.0 - Smoothstep(hw * 0.62, hw * 1.08, q.dist)) * endFade;
+                    const prot = (1.0 - Smoothstep(hw * 0.6, gradeReach, q.dist)) * endFade;
+                    guideBytes[i * 4 + 2] = Math.max(guideBytes[i * 4 + 2], Math.round(prot * 255));
+                    const mask = (1.0 - Smoothstep(hw * 0.45, hw * 1.15, q.dist)) * endFade;
                     const mb = Math.round(mask * 255);
                     if (mb > roadBytes[i * 4])
                     {
@@ -912,13 +1021,16 @@ export class DesertCanyonViewerApp
                 }
             }
         }
+
         const gl = this.gl;
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         gl.bindTexture(gl.TEXTURE_2D, this.roadTex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, R, R, 0, gl.RGBA, gl.UNSIGNED_BYTE, roadBytes);
+        gl.bindTexture(gl.TEXTURE_2D, this.guideTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, R, R, 0, gl.RGBA, gl.UNSIGNED_BYTE, guideBytes);
         gl.bindTexture(gl.TEXTURE_2D, null);
+        this.gpu.erosionGuideTex = this.guideTex;
 
-        // Upload clean layered heightfield straight into GpuErosionEngine5079
         const heights = new Float32Array(n);
         let minH = Infinity, maxH = -Infinity;
         for (let i = 0; i < n; i++)
@@ -936,13 +1048,19 @@ export class DesertCanyonViewerApp
         this.gpu.uploadFromRegionRuntime(uploadRegion);
         this.gpu.stepCount = 0;
         this.snowAmount = 0.0;
-        this.cpuTerrain = { res: R, bed, coarse, fine, water, minH, maxH: Math.max(minH + 1, maxH) };
+        this.channels = {
+            res: R, bed, coarse, fine, water,
+            cut: new Float32Array(n),
+            flow: new Float32Array(n),
+            minH, maxH: Math.max(minH + 1, maxH),
+            erodedReady: false
+        };
     }
 
-    sampleCpuTerrain(wx, wz)
+    sampleChannels(wx, wz)
     {
-        const ct = this.cpuTerrain;
-        if (!ct) return { h: 0, water: 0, slope: 0 };
+        const ct = this.channels;
+        if (!ct) return { h: 0, water: 0, slope: 0, curv: 0, coarse: 0, fine: 0, cut: 0, flow: 0, nearWater: 0 };
         const R = ct.res;
         const half = WORLD_SPAN_M * 0.5;
         const u = Clamp((wx + half) / WORLD_SPAN_M, 0, 1);
@@ -951,21 +1069,28 @@ export class DesertCanyonViewerApp
         const x0 = Math.floor(fx), z0 = Math.floor(fz);
         const x1 = Math.min(R - 1, x0 + 1), z1 = Math.min(R - 1, z0 + 1);
         const tx = fx - x0, tz = fz - z0;
-        const at = (ix, iz) =>
-        {
-            const i = iz * R + ix;
-            return ct.bed[i] + ct.coarse[i] + ct.fine[i];
-        };
-        const h = Mix(Mix(at(x0, z0), at(x1, z0), tx), Mix(at(x0, z1), at(x1, z1), tx), tz);
-        const w = Mix(
-            Mix(ct.water[z0 * R + x0], ct.water[z0 * R + x1], tx),
-            Mix(ct.water[z1 * R + x0], ct.water[z1 * R + x1], tx),
-            tz
-        );
+        const atH = (ix, iz) => { const i = iz * R + ix; return ct.bed[i] + ct.coarse[i] + ct.fine[i]; };
+        const h = Mix(Mix(atH(x0, z0), atH(x1, z0), tx), Mix(atH(x0, z1), atH(x1, z1), tx), tz);
+        const i00 = z0 * R + x0;
+        const xm = Math.max(0, x0 - 1), xp = Math.min(R - 1, x0 + 1);
+        const zm = Math.max(0, z0 - 1), zp = Math.min(R - 1, z0 + 1);
         const cell = WORLD_SPAN_M / (R - 1);
-        const gx = (at(Math.min(R - 1, x0 + 1), z0) - at(Math.max(0, x0 - 1), z0)) / (2 * cell);
-        const gz = (at(x0, Math.min(R - 1, z0 + 1)) - at(x0, Math.max(0, z0 - 1))) / (2 * cell);
-        return { h, water: w, slope: Math.hypot(gx, gz) };
+        const gx = (atH(xp, z0) - atH(xm, z0)) / (2 * cell);
+        const gz = (atH(x0, zp) - atH(x0, zm)) / (2 * cell);
+        const hC = atH(x0, z0);
+        const curv = (hC - 0.25 * (atH(xm, z0) + atH(xp, z0) + atH(x0, zm) + atH(x0, zp))) / cell;
+        const stepW = Math.max(1, Math.round(14 / cell));
+        let nearWater = 0;
+        for (const [dx, dz] of [[stepW, 0], [-stepW, 0], [0, stepW], [0, -stepW]])
+        {
+            const nx = Clamp(x0 + dx, 0, R - 1), nz = Clamp(z0 + dz, 0, R - 1);
+            if (ct.water[nz * R + nx] > nearWater) nearWater = ct.water[nz * R + nx];
+        }
+        return {
+            h, water: ct.water[i00], slope: Math.hypot(gx, gz), curv,
+            coarse: ct.coarse[i00], fine: ct.fine[i00],
+            cut: ct.cut[i00], flow: ct.flow[i00], nearWater
+        };
     }
 
     _minRoadDist(wx, wz)
@@ -1007,16 +1132,16 @@ export class DesertCanyonViewerApp
             p.simRockfallPlaying = false;
             p.simCryoPlaying = false;
             p.erosionStrength = 0.08;
-            p.rainIntensity = extraParams.rainIntensity ?? 0.12;
+            p.rainIntensity = extraParams.rainIntensity ?? 0.06;
         }
         else if (mode === 'wind')
         {
             p.emitterMode = 'aeolian-wind';
             p.simHydraulicPlaying = false;
             p.simWindPlaying = true;
-            p.simRockfallPlaying = false;
+            p.simRockfallPlaying = false; // Loose sand repose still runs (2 passes) inside GpuErosionEngine5079!
             p.simCryoPlaying = false;
-            p.dryAeolianMode = extraParams.dryAeolianMode ?? 1.0;
+            p.dryAeolianMode = extraParams.dryAeolianMode ?? 0.90;
             p.windShiftMode = 0;
         }
         else if (mode === 'snow')
@@ -1063,7 +1188,7 @@ export class DesertCanyonViewerApp
 
     _cachePutRock2(key, entry)
     {
-        if (this.rockMeshCache.size >= 40)
+        if (this.rockMeshCache.size >= 48)
         {
             const oldestKey = this.rockMeshCache.keys().next().value;
             const old = this.rockMeshCache.get(oldestKey);
@@ -1081,10 +1206,22 @@ export class DesertCanyonViewerApp
     {
         this.rockPool.clearQueue();
         this.activeRockInstances = [];
-        const uniqueIds = [...new Set(preset.rockSpecs.map(s => s.presetId))];
+        // Prioritize anchored hero formations first so the iconic silhouette lands first
+        const heroIds = preset.rockSpecs.filter(s => s.anchor).map(s => s.presetId);
+        const otherIds = preset.rockSpecs.filter(s => !s.anchor).map(s => s.presetId);
+        const uniqueIds = [...new Set([...heroIds, ...otherIds])];
         this.rocksTotal = uniqueIds.length;
         this.rocksPending = uniqueIds.length;
         const bakedByPreset = new Map();
+        this._bakedByPreset = bakedByPreset;
+        if (uniqueIds.length === 0)
+        {
+            this._updateStatusUi();
+            return;
+        }
+
+        const windSteps = this.rockErosionEnabled ? 8 : 0;
+        const rainSteps = this.rockErosionEnabled ? 4 : 0;
 
         const onReady = (presetId, meshEntry) =>
         {
@@ -1098,9 +1235,10 @@ export class DesertCanyonViewerApp
         for (const presetId of uniqueIds)
         {
             const spec = DESERT_ROCK2_MAP[presetId];
-            const res = this.weatheringMode === 'full' ? Math.max(58, (spec?.defaultRes || 68) - 8) : (spec?.defaultRes || 68);
+            const baseRes = spec?.defaultRes || 60;
+            const res = this.weatheringMode === 'full' ? Math.max(52, baseRes - 6) : Math.min(baseRes, presetId === 'r2-double-sandstone-arch' ? 60 : 56);
             const rSeed = (seed + presetId.length * 131 + preset.index * 41) | 0;
-            const key = `${presetId}:${rSeed}:${this.weatheringMode}:${res}:${this.rockWindSteps}:${this.rockRainSteps}`;
+            const key = `${presetId}:${rSeed}:${this.weatheringMode}:${res}:${windSteps}:${rainSteps}`;
             const cached = this.rockMeshCache.get(key);
             if (cached)
             {
@@ -1112,8 +1250,8 @@ export class DesertCanyonViewerApp
                 seed: rSeed,
                 weatheringMode: this.weatheringMode,
                 resolution: res,
-                windSteps: this.rockWindSteps,
-                rainSteps: this.rockRainSteps
+                windSteps,
+                rainSteps
             }).then((out) =>
             {
                 if (token !== this.loadToken) return;
@@ -1129,116 +1267,163 @@ export class DesertCanyonViewerApp
                 }
             });
         }
-        this._bakedByPreset = bakedByPreset;
+    }
+
+    _scoreChannelRole(role, s, hn)
+    {
+        if (s.water > 0.04) return -1;
+        if (role === 'talus-toe')
+        {
+            // Coarse scree deposited at cliff bases (high coarseTalus, moderate foot-slope, concave toe)
+            if (s.slope < 0.08 || s.slope > 0.56) return -1;
+            const talus = Clamp(s.coarse / 0.35, 0, 2.0);
+            const slopeScore = 1.0 - Math.abs(s.slope - 0.28) / 0.28;
+            const toeScore = Clamp(-s.curv * 4.5 + 0.5, 0, 1.2);
+            return talus * 1.8 + slopeScore * 0.8 + toeScore * 0.6;
+        }
+        if (role === 'erosion-ridge')
+        {
+            // Exposed bedrock outcrops carved by hydraulic/wind erosion (positive curvature, low sand cover)
+            if (s.fine > 0.85 || hn < 0.14) return -1;
+            const cutScore = Clamp(s.cut / 1.5, 0, 2.0);
+            const ridgeScore = Clamp(s.curv * 6.0 + 0.2, 0, 1.5);
+            const bareScore = 1.0 - Clamp(s.fine / 0.85, 0, 1.0);
+            return cutScore * 1.4 + ridgeScore * 1.1 + bareScore * 0.7;
+        }
+        if (role === 'bank-edge')
+        {
+            // Directly flanking 2.5D settled rivers/lakes/oases (dry foot, deep water nearby)
+            if (s.nearWater < 0.15) return -1;
+            return Clamp(s.nearWater / 1.5, 0, 2.0) + Clamp(s.coarse / 0.3, 0, 1.0);
+        }
+        if (role === 'bare-plateau')
+        {
+            // Elevated bare dark plateau rock rims (zero sand basin — Map 05 Tassili!)
+            if (hn < 0.34 || s.fine > 0.22 || s.slope > 0.42) return -1;
+            const rimScore = 1.0 - Math.abs(s.slope - 0.18) / 0.24;
+            return hn * 1.2 + rimScore * 1.0 + Clamp(s.cut / 1.0, 0, 0.8);
+        }
+        return -1;
     }
 
     _rebuildRockInstances(preset, seed, bakedByPreset = this._bakedByPreset)
     {
-        if (!bakedByPreset || !this.cpuTerrain) return;
+        if (!bakedByPreset || !this.channels) return;
         const rng = createRng(seed ^ 0x77b1 ^ (preset.index * 541));
-        const ct = this.cpuTerrain;
+        const ct = this.channels;
         const spanH = Math.max(1, ct.maxH - ct.minH);
         const placed = [];
         const list = [];
         const anchorCoords = Object.values(this.activeAnchors || {});
 
+        // 1. Place anchored hero formations immediately (matches reference composition)
         for (const sp of preset.rockSpecs)
         {
+            if (!sp.anchor) continue;
             const mesh = bakedByPreset.get(sp.presetId);
             if (!mesh) continue;
             const localH = Math.max(0.5, mesh.bounds.maxY - mesh.bounds.minY);
             const cx = (mesh.bounds.minX + mesh.bounds.maxX) * 0.5;
             const cz = (mesh.bounds.minZ + mesh.bounds.maxZ) * 0.5;
             const radLocal = Math.max(mesh.bounds.maxX - mesh.bounds.minX, mesh.bounds.maxZ - mesh.bounds.minZ) * 0.5;
-            const tint = sp.tint || [1, 1, 1];
-            const tintAmt = sp.tintAmt ?? 0.0;
+            const a = this.activeAnchors[sp.anchor] || [0, 0];
+            const wx = a[0] + (sp.offset?.[0] || 0);
+            const wz = a[1] + (sp.offset?.[1] || 0);
+            const scale = rng.range(sp.scale[0], sp.scale[1]);
+            const yaw = rng.range(sp.yawDeg?.[0] ?? 0, sp.yawDeg?.[1] ?? 360) * DEG2RAD;
+            const s = this.sampleChannels(wx, wz);
+            const sL = this.sampleChannels(wx - radLocal * scale * 0.6, wz);
+            const sR = this.sampleChannels(wx + radLocal * scale * 0.6, wz);
+            const seatY = sp.presetId === 'r2-natural-stone-bridge'
+                ? Math.max(sL.h, sR.h) - localH * scale * 0.56
+                : Math.min(s.h, (sL.h + sR.h) * 0.5);
+            const wy = seatY - mesh.bounds.minY * scale - localH * scale * (sp.embed ?? 0.22);
+            const c = Math.cos(yaw) * scale, sn = Math.sin(yaw) * scale;
+            const tx = wx - (cx * c + cz * sn);
+            const tz = wz - (-cx * sn + cz * c);
+            list.push({
+                mesh, wx, wz, scale, yaw, cx, cz, embed: sp.embed ?? 0.22,
+                presetId: sp.presetId, model: mat4TRS(tx, wy, tz, yaw, scale),
+                nrmMat: mat3RotY(yaw), tint: sp.tint || [1, 1, 1], tintAmt: sp.tintAmt ?? 0.0
+            });
+            placed.push([wx, wz, radLocal * scale * 0.72]);
+        }
 
-            if (sp.anchor)
+        // 2. Place channel-driven secondary formations STRICTLY from post-erosion GPU channels (NO random scatter!)
+        if (ct.erodedReady)
+        {
+            const stride = 56;
+            const half = WORLD_SPAN_M * 0.36;
+            const cellStep = (half * 2) / (stride - 1);
+            for (const sp of preset.rockSpecs)
             {
-                const a = this.activeAnchors[sp.anchor] || [0, 0];
-                const ox = sp.offset?.[0] || 0;
-                const oz = sp.offset?.[1] || 0;
-                const wx = a[0] + ox;
-                const wz = a[1] + oz;
-                const scale = rng.range(sp.scale[0], sp.scale[1]);
-                const yaw = rng.range(sp.yawDeg?.[0] ?? 0, sp.yawDeg?.[1] ?? 360) * DEG2RAD;
-                const s = this.sampleCpuTerrain(wx, wz);
-                // Sample edge piers slightly lower on slopes so anchored arches/bridges embed both feet
-                const sL = this.sampleCpuTerrain(wx - radLocal * scale * 0.6, wz);
-                const sR = this.sampleCpuTerrain(wx + radLocal * scale * 0.6, wz);
-                const seatY = sp.presetId === 'r2-natural-stone-bridge' ? Math.max(sL.h, sR.h) - localH * scale * 0.58 : Math.min(s.h, (sL.h + sR.h) * 0.5);
-                const wy = seatY - mesh.bounds.minY * scale - localH * scale * (sp.embed ?? 0.22);
-                const c = Math.cos(yaw) * scale, sn = Math.sin(yaw) * scale;
-                const tx = wx - (cx * c + cz * sn);
-                const tz = wz - (-cx * sn + cz * c);
-                list.push({ mesh, wx, wz, scale, yaw, cx, cz, embed: sp.embed ?? 0.22, presetId: sp.presetId, model: mat4TRS(tx, wy, tz, yaw, scale), nrmMat: mat3RotY(yaw), tint, tintAmt });
-                placed.push([wx, wz, radLocal * scale * 0.72]);
-                continue;
-            }
+                if (sp.anchor || !sp.role) continue;
+                const mesh = bakedByPreset.get(sp.presetId);
+                if (!mesh) continue;
+                const localH = Math.max(0.5, mesh.bounds.maxY - mesh.bounds.minY);
+                const cx = (mesh.bounds.minX + mesh.bounds.maxX) * 0.5;
+                const cz = (mesh.bounds.minZ + mesh.bounds.maxZ) * 0.5;
+                const radLocal = Math.max(mesh.bounds.maxX - mesh.bounds.minX, mesh.bounds.maxZ - mesh.bounds.minZ) * 0.5;
 
-            let made = 0;
-            const maxTries = sp.count * 48;
-            for (let t = 0; t < maxTries && made < sp.count; t++)
-            {
-                const ang = rng.float() * Math.PI * 2;
-                const dist = Math.sqrt(rng.float()) * (WORLD_SPAN_M * 0.34);
-                const wx = Math.cos(ang) * dist;
-                const wz = Math.sin(ang) * dist;
-                const s = this.sampleCpuTerrain(wx, wz);
-                if (s.water > 0.12) continue;
-                const hn = (s.h - ct.minH) / spanH;
-                if (hn < (sp.minH ?? 0.0) || hn > (sp.maxH ?? 1.0)) continue;
-                if (s.slope < (sp.minSlope ?? 0.0) || s.slope > (sp.maxSlope ?? 1.0)) continue;
-                const scale = rng.range(sp.scale[0], sp.scale[1]);
-                const myR = radLocal * scale * 0.65;
-                if (this._minRoadDist(wx, wz) < Math.max(sp.minRoadDist ?? 24, myR * 0.55)) continue;
-                let bad = false;
-                if (sp.minAnchorDist)
+                const candidates = [];
+                for (let gz = 0; gz < stride; gz++)
                 {
-                    for (const [ax, az] of anchorCoords)
+                    for (let gx = 0; gx < stride; gx++)
                     {
-                        if (Math.hypot(wx - ax, wz - az) < sp.minAnchorDist) { bad = true; break; }
+                        const jx = (hash01(gx, gz, seed ^ 0x41) - 0.5) * cellStep * 0.45;
+                        const jz = (hash01(gx, gz, seed ^ 0x82) - 0.5) * cellStep * 0.45;
+                        const wx = -half + gx * cellStep + jx;
+                        const wz = -half + gz * cellStep + jz;
+                        if (Math.hypot(wx, wz) > WORLD_SPAN_M * 0.34) continue;
+                        const s = this.sampleChannels(wx, wz);
+                        const hn = (s.h - ct.minH) / spanH;
+                        const sc = this._scoreChannelRole(sp.role, s, hn);
+                        if (sc > 0.15)
+                        {
+                            // Deterministic tiny tie-break jitter for seed variation
+                            candidates.push({ wx, wz, h: s.h, score: sc + hash01(gx, gz, seed) * 0.18 });
+                        }
                     }
                 }
-                if (bad) continue;
-                for (const [px, pz, pr] of placed)
+                candidates.sort((a, b) => b.score - a.score);
+
+                let made = 0;
+                for (const cand of candidates)
                 {
-                    if (Math.hypot(wx - px, wz - pz) < (myR + pr) * 0.85) { bad = true; break; }
+                    if (made >= sp.count) break;
+                    const scale = rng.range(sp.scale[0], sp.scale[1]);
+                    const myR = radLocal * scale * 0.78;
+                    if (this._minRoadDist(cand.wx, cand.wz) < Math.max(sp.minRoadDist ?? 28, myR * 0.65)) continue;
+                    let bad = false;
+                    if (sp.minAnchorDist)
+                    {
+                        for (const [ax, az] of anchorCoords)
+                        {
+                            if (Math.hypot(cand.wx - ax, cand.wz - az) < sp.minAnchorDist) { bad = true; break; }
+                        }
+                    }
+                    if (bad) continue;
+                    for (const [px, pz, pr] of placed)
+                    {
+                        if (Math.hypot(cand.wx - px, cand.wz - pz) < Math.max(38, (myR + pr) * 1.15)) { bad = true; break; }
+                    }
+                    if (bad) continue;
+                    const yaw = rng.float() * Math.PI * 2;
+                    const wy = cand.h - mesh.bounds.minY * scale - localH * scale * (sp.embed ?? 0.30);
+                    const c = Math.cos(yaw) * scale, sn = Math.sin(yaw) * scale;
+                    const tx = cand.wx - (cx * c + cz * sn);
+                    const tz = cand.wz - (-cx * sn + cz * c);
+                    list.push({
+                        mesh, wx: cand.wx, wz: cand.wz, scale, yaw, cx, cz, embed: sp.embed ?? 0.30,
+                        presetId: sp.presetId, model: mat4TRS(tx, wy, tz, yaw, scale),
+                        nrmMat: mat3RotY(yaw), tint: sp.tint || [1, 1, 1], tintAmt: sp.tintAmt ?? 0.0
+                    });
+                    placed.push([cand.wx, cand.wz, myR]);
+                    made++;
                 }
-                if (bad) continue;
-                const yaw = rng.float() * Math.PI * 2;
-                const wy = s.h - mesh.bounds.minY * scale - localH * scale * (sp.embed ?? 0.26);
-                const c = Math.cos(yaw) * scale, sn = Math.sin(yaw) * scale;
-                const tx = wx - (cx * c + cz * sn);
-                const tz = wz - (-cx * sn + cz * c);
-                list.push({ mesh, wx, wz, scale, yaw, cx, cz, embed: sp.embed ?? 0.26, presetId: sp.presetId, model: mat4TRS(tx, wy, tz, yaw, scale), nrmMat: mat3RotY(yaw), tint, tintAmt });
-                placed.push([wx, wz, myR]);
-                made++;
             }
         }
         this.activeRockInstances = list;
-    }
-
-    _regroundRocksToPostErosion()
-    {
-        for (const inst of this.activeRockInstances)
-        {
-            const localH = Math.max(0.5, inst.mesh.bounds.maxY - inst.mesh.bounds.minY);
-            const radLocal = Math.max(inst.mesh.bounds.maxX - inst.mesh.bounds.minX, inst.mesh.bounds.maxZ - inst.mesh.bounds.minZ) * 0.5;
-            const s = this.sampleCpuTerrain(inst.wx, inst.wz);
-            let seatY = s.h;
-            if (inst.presetId === 'r2-natural-stone-bridge')
-            {
-                const sL = this.sampleCpuTerrain(inst.wx - radLocal * inst.scale * 0.6, inst.wz);
-                const sR = this.sampleCpuTerrain(inst.wx + radLocal * inst.scale * 0.6, inst.wz);
-                seatY = Math.max(sL.h, sR.h) - localH * inst.scale * 0.58;
-            }
-            const wy = seatY - inst.mesh.bounds.minY * inst.scale - localH * inst.scale * inst.embed;
-            const c = Math.cos(inst.yaw) * inst.scale, sn = Math.sin(inst.yaw) * inst.scale;
-            const tx = inst.wx - (inst.cx * c + inst.cz * sn);
-            const tz = inst.wz - (-inst.cx * sn + inst.cz * c);
-            inst.model = mat4TRS(tx, wy, tz, inst.yaw, inst.scale);
-        }
     }
 
     loadMap(index, seed, snapCamera = false)
@@ -1281,8 +1466,8 @@ export class DesertCanyonViewerApp
         const preset = DESERT_CANYON_PRESETS[this.mapIndex];
         const p = preset.cameras[key] || preset.cameras.hero;
         this.cameraPreset = key;
-        const gh = this.sampleCpuTerrain(p.pos[0], p.pos[2]).h;
-        const py = Math.max(p.pos[1], gh + (key === 'ground' ? 16 : 28));
+        const gh = this.sampleChannels(p.pos[0], p.pos[2]).h;
+        const py = Math.max(p.pos[1], gh + (key === 'ground' ? 8 : 14));
         const dx = p.pos[0] - p.target[0];
         const dy = py - p.target[1];
         const dz = p.pos[2] - p.target[2];
@@ -1290,7 +1475,7 @@ export class DesertCanyonViewerApp
         this.goalTarget = [...p.target];
         this.goalDist = d;
         this.goalYaw = Math.atan2(dx, dz);
-        this.goalPitch = Clamp(Math.asin(Clamp(dy / d, -0.95, 0.95)), 0.04, 1.38);
+        this.goalPitch = Clamp(Math.asin(Clamp(dy / d, -0.95, 0.95)), -0.35, 1.38);
         if (snap)
         {
             this.target = [...this.goalTarget];
@@ -1352,8 +1537,8 @@ export class DesertCanyonViewerApp
         if (finishedQueue)
         {
             this.activePhaseLabel = 'Ready';
-            this.cpuTerrain = this._readGpuTerrainToCpu();
-            this._regroundRocksToPostErosion();
+            this.channels = this._readGpuChannelsToCpu(true);
+            this._rebuildRockInstances(DESERT_CANYON_PRESETS[this.mapIndex], this.seed);
             this._updateStatusUi();
         }
         else if (ran > 0)
@@ -1369,8 +1554,8 @@ export class DesertCanyonViewerApp
             if (this.gpu.stepCount - this.lastStepReadback >= 40)
             {
                 this.lastStepReadback = this.gpu.stepCount;
-                this.cpuTerrain = this._readGpuTerrainToCpu();
-                this._regroundRocksToPostErosion();
+                this.channels = this._readGpuChannelsToCpu(true);
+                this._rebuildRockInstances(DESERT_CANYON_PRESETS[this.mapIndex], this.seed);
             }
             this._updateStatusUi();
         }
@@ -1392,7 +1577,9 @@ export class DesertCanyonViewerApp
         const preset = DESERT_CANYON_PRESETS[this.mapIndex];
         const lt = LIGHTING_PRESETS[this.lightingKey] || LIGHTING_PRESETS.golden;
         const sunDir = this._sunDir();
-        const plainAlbedo = preset.plainAlbedo || THEME_PLAIN_ALBEDO[preset.materialTheme] || [0.35, 0.22, 0.14];
+        const plainAlbedo = this.viewMode === 0
+            ? (preset.plainAlbedo || [0.35, 0.22, 0.14])
+            : [0.06, 0.065, 0.075];
         const isWarmErg = preset.materialTheme === 6 || preset.materialTheme === 9;
         // Exact sunColor & hemisphere ambient matching TERRAIN_RENDER_FRAG for a 0-seam perimeter join
         const terrainSunLin = isWarmErg ? [2.48, 2.16, 1.82] : [2.35, 2.20, 1.98];
@@ -1406,14 +1593,15 @@ export class DesertCanyonViewerApp
         ];
         if (Math.hypot(eye[0], eye[2]) < WORLD_SPAN_M * 0.52)
         {
-            eye[1] = Math.max(eye[1], this.sampleCpuTerrain(eye[0], eye[2]).h + 6.0);
+            const sEye = this.sampleChannels(eye[0], eye[2]);
+            eye[1] = Math.max(eye[1], sEye.h + sEye.water + 4.5);
         }
         else
         {
-            eye[1] = Math.max(eye[1], 6.0);
+            eye[1] = Math.max(eye[1], 5.0);
         }
 
-        const proj = mat4Perspective(46 * DEG2RAD, W / Math.max(1, H), 1.5, 16000);
+        const proj = mat4Perspective(48 * DEG2RAD, W / Math.max(1, H), 1.5, 16000);
         const view = mat4LookAt(eye, this.target);
         const viewProj = mat4Mul(proj, view);
         const invViewProj = mat4Invert(viewProj);
@@ -1423,7 +1611,7 @@ export class DesertCanyonViewerApp
         gl.clearColor(lt.skyH[0], lt.skyH[1], lt.skyH[2], 1.0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-        // 1. Daylight/golden/sunset desert sky dome
+        // 1. Sky dome
         gl.disable(gl.DEPTH_TEST);
         gl.depthMask(false);
         gl.disable(gl.CULL_FACE);
@@ -1433,12 +1621,12 @@ export class DesertCanyonViewerApp
         gl.uniformMatrix4fv(gl.getUniformLocation(this.progSky, 'uInvViewProj'), false, invViewProj);
         gl.uniform3fv(gl.getUniformLocation(this.progSky, 'uCameraPos'), eye);
         gl.uniform3fv(gl.getUniformLocation(this.progSky, 'uSunDir'), sunDir);
-        gl.uniform3fv(gl.getUniformLocation(this.progSky, 'uSkyZ'), lt.skyZ);
-        gl.uniform3fv(gl.getUniformLocation(this.progSky, 'uSkyH'), lt.skyH);
-        gl.uniform3fv(gl.getUniformLocation(this.progSky, 'uFogLin'), lt.fogLin);
+        gl.uniform3fv(gl.getUniformLocation(this.progSky, 'uSkyZ'), this.viewMode === 0 ? lt.skyZ : [0.06, 0.07, 0.09]);
+        gl.uniform3fv(gl.getUniformLocation(this.progSky, 'uSkyH'), this.viewMode === 0 ? lt.skyH : [0.11, 0.12, 0.14]);
+        gl.uniform3fv(gl.getUniformLocation(this.progSky, 'uFogLin'), this.viewMode === 0 ? lt.fogLin : [0.05, 0.055, 0.065]);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-        // 2. Infinite flat outer desert plain (no square cutoff, matches terrain perimeter & fog)
+        // 2. Infinite flat outer desert plain
         gl.enable(gl.DEPTH_TEST);
         gl.depthMask(true);
         gl.useProgram(this.progPlain);
@@ -1450,27 +1638,29 @@ export class DesertCanyonViewerApp
         gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uSunLin'), terrainSunLin);
         gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uSkyAmb'), skyAmb);
         gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uPlainAlbedo'), plainAlbedo);
-        gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uFogLin'), lt.fogLin);
+        gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uFogLin'), this.viewMode === 0 ? lt.fogLin : [0.05, 0.055, 0.065]);
         gl.uniform1f(gl.getUniformLocation(this.progPlain, 'uSpan'), WORLD_SPAN_M);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-        // 3. REAL GpuErosionEngine5079 512×512 terrain (flat palettes, 2.5D water, snow, raymarched shadows, road ribbon)
+        // 3. REAL GpuErosionEngine5079 512×512 terrain
         this.gpu.params.showWater = this.showWater;
         this.gpu.params.waterLayerEnabled = this.showWater;
         this.gpu.params.showSnow = this.showSnow;
-        this.gpu.params.showOutcrops = this.showCalvedRocks && preset.showCalvedRocks;
+        this.gpu.params.showOutcrops = this.showCalvedRocks;
         this.gpu.params.showParticles = this.showParticles;
         this.gpu.renderTerrain(viewProj, eye, sunDir, timeSec, {}, {
-            viewMode: 0,
+            viewMode: this.viewMode,
             showWater: this.showWater,
-            worldHorizon: lt.fogLin,
+            worldHorizon: this.viewMode === 0 ? lt.fogLin : [0.05, 0.055, 0.065],
             edgeFalloff: [preset.falloff.inner, preset.falloff.outer, 1.0],
             edgePlainCol: plainAlbedo,
-            roadTex: this.roadTex
+            roadTex: this.roadTex,
+            maskPreviewTex: this.guideTex,
+            palette: preset.palette || null
         });
 
-        // 4. REAL Rock Formation 2.0 SDF + QEF Dual Contouring meshes (flat colors + terrain raymarched shadow)
-        if (this.showRocks && this.activeRockInstances.length > 0)
+        // 4. REAL Wind- & Rain-Eroded Rock Formation 2.0 QEF meshes
+        if (this.showRocks && this.viewMode === 0 && this.activeRockInstances.length > 0)
         {
             gl.enable(gl.DEPTH_TEST);
             gl.depthMask(true);
@@ -1490,7 +1680,7 @@ export class DesertCanyonViewerApp
             gl.uniform3fv(gl.getUniformLocation(this.progRock2, 'uFogLin'), lt.fogLin);
             gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uSpan'), WORLD_SPAN_M);
             gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uGridRes'), this.gpu.gridRes);
-            gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uStrataFreq'), preset.terrainParams.strataFreq ?? 9.0);
+            gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uStrataFreq'), preset.terrainParams.strataFreq ?? 9.5);
             gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uSnowAmt'), this.showSnow ? this.snowAmount : 0.0);
 
             const uModel = gl.getUniformLocation(this.progRock2, 'uModel');
@@ -1514,12 +1704,12 @@ export class DesertCanyonViewerApp
             gl.bindVertexArray(null);
         }
 
-        // 5. REAL RockCalving5079 instanced gravity-settled boulders & GrassSystem5079 oasis grass
-        if (this.showCalvedRocks && preset.showCalvedRocks && this.phaseQueue.length === 0)
+        // 5. Optional GrassSystem5079 oasis grass & particles (and optional RockCalving5079 when toggled on)
+        if (this.showCalvedRocks && this.viewMode === 0 && this.phaseQueue.length === 0)
         {
             this.gpu.renderRocks(viewProj, eye, sunDir, timeSec, {}, { viewMode: 0 });
         }
-        if (this.showGrass && preset.showGrass)
+        if (this.showGrass && this.viewMode === 0 && preset.showGrass)
         {
             this.gpu.renderGrass(viewProj, eye, sunDir, timeSec, {}, { viewMode: 0 });
         }
@@ -1537,15 +1727,9 @@ export class DesertCanyonViewerApp
         const preset = DESERT_CANYON_PRESETS[this.mapIndex];
         const lines = [`# Frontier Terrain Studio v2 — ${preset.name} (seed ${this.seed})`];
         const p = mesh.positions;
-        for (let i = 0; i < p.length; i += 3)
-        {
-            lines.push(`v ${p[i].toFixed(3)} ${p[i + 1].toFixed(3)} ${p[i + 2].toFixed(3)}`);
-        }
+        for (let i = 0; i < p.length; i += 3) lines.push(`v ${p[i].toFixed(3)} ${p[i + 1].toFixed(3)} ${p[i + 2].toFixed(3)}`);
         const idx = mesh.indices;
-        for (let i = 0; i < idx.length; i += 3)
-        {
-            lines.push(`f ${idx[i] + 1} ${idx[i + 1] + 1} ${idx[i + 2] + 1}`);
-        }
+        for (let i = 0; i < idx.length; i += 3) lines.push(`f ${idx[i] + 1} ${idx[i + 1] + 1} ${idx[i + 2] + 1}`);
         const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
@@ -1586,8 +1770,7 @@ export class DesertCanyonViewerApp
         });
         document.getElementById('dc-seed-rand')?.addEventListener('click', () =>
         {
-            const v = 1000 + Math.floor(Math.random() * 89999);
-            this.loadMap(this.mapIndex, v, false);
+            this.loadMap(this.mapIndex, 1000 + Math.floor(Math.random() * 89999), false);
         });
 
         document.querySelectorAll('[data-res]').forEach(btn =>
@@ -1599,7 +1782,10 @@ export class DesertCanyonViewerApp
                 this.gpu.setResolution(r);
                 this.gridRes = this.gpu.gridRes;
                 this.gl.deleteTexture(this.roadTex);
-                this.roadTex = this._createRoadTexture(this.gridRes);
+                this.gl.deleteTexture(this.guideTex);
+                this.roadTex = this._createRgba8Texture(this.gridRes);
+                this.guideTex = this._createRgba8Texture(this.gridRes);
+                this.gpu.erosionGuideTex = this.guideTex;
                 this.loadMap(this.mapIndex, this.seed, false);
             });
         });
@@ -1610,9 +1796,14 @@ export class DesertCanyonViewerApp
             {
                 const mode = btn.dataset.erode;
                 if (mode === 'reset') { this.loadMap(this.mapIndex, this.seed, false); return; }
-                const steps = mode === 'thermal' ? 16 : mode === 'water' ? 35 : mode === 'snow' ? 45 : 80;
+                const steps = mode === 'thermal' ? 18 : mode === 'water' ? 35 : mode === 'snow' ? 45 : 70;
                 this.enqueueExtraErosion(mode, steps, mode === 'water' ? { lakeRetention: 0.96, headwaterFlow: 0.86, evaporation: 0.04 } : {});
             });
+        });
+
+        document.getElementById('dc-channel-view')?.addEventListener('change', (ev) =>
+        {
+            this.viewMode = Number(ev.target.value) || 0;
         });
 
         document.querySelectorAll('[data-weather]').forEach(btn =>
@@ -1630,10 +1821,8 @@ export class DesertCanyonViewerApp
 
         document.getElementById('dc-erode-rocks')?.addEventListener('click', () =>
         {
-            const preset = DESERT_CANYON_PRESETS[this.mapIndex];
-            this.rockWindSteps = this.rockWindSteps > 0 ? 0 : 8;
-            this.rockRainSteps = (this.rockWindSteps > 0 && preset.materialTheme !== 6) ? 4 : 0;
-            this._dispatchRock2Bakes(preset, this.seed, this.loadToken);
+            this.rockErosionEnabled = !this.rockErosionEnabled;
+            this._dispatchRock2Bakes(DESERT_CANYON_PRESETS[this.mapIndex], this.seed, this.loadToken);
             this._syncControlsUi();
             this._updateStatusUi();
         });
@@ -1641,7 +1830,9 @@ export class DesertCanyonViewerApp
         const bindToggle = (id, prop) =>
         {
             const el = document.getElementById(id);
-            el?.addEventListener('change', () => { this[prop] = el.checked; });
+            if (!el) return;
+            el.checked = Boolean(this[prop]);
+            el.addEventListener('change', () => { this[prop] = el.checked; });
         };
         bindToggle('dc-tog-water', 'showWater');
         bindToggle('dc-tog-snow', 'showSnow');
@@ -1652,11 +1843,7 @@ export class DesertCanyonViewerApp
 
         document.querySelectorAll('[data-light]').forEach(btn =>
         {
-            btn.addEventListener('click', () =>
-            {
-                this.lightingKey = btn.dataset.light;
-                this._syncControlsUi();
-            });
+            btn.addEventListener('click', () => { this.lightingKey = btn.dataset.light; this._syncControlsUi(); });
         });
 
         document.querySelectorAll('[data-cam]').forEach(btn =>
@@ -1682,11 +1869,7 @@ export class DesertCanyonViewerApp
             this.livePlaying = !this.livePlaying;
             this._updateStatusUi();
         });
-        document.getElementById('dc-live-mode')?.addEventListener('change', (ev) =>
-        {
-            this.liveMode = ev.target.value;
-        });
-
+        document.getElementById('dc-live-mode')?.addEventListener('change', (ev) => { this.liveMode = ev.target.value; });
         document.getElementById('dc-toggle-drawer')?.addEventListener('click', () =>
         {
             document.getElementById('dc-drawer')?.classList.toggle('is-collapsed');
@@ -1714,8 +1897,8 @@ export class DesertCanyonViewerApp
         const erBtn = document.getElementById('dc-erode-rocks');
         if (erBtn)
         {
-            erBtn.classList.toggle('is-active', this.rockWindSteps > 0);
-            erBtn.textContent = this.rockWindSteps > 0 ? 'SDF Eroded Rocks: ON' : 'Erode Rocks (Wind + Rain)';
+            erBtn.classList.toggle('is-active', this.rockErosionEnabled);
+            erBtn.textContent = this.rockErosionEnabled ? 'SDF Wind+Rain Erosion: ON' : 'SDF Wind+Rain Erosion: OFF';
         }
     }
 
@@ -1729,9 +1912,11 @@ export class DesertCanyonViewerApp
         if (playBtn) playBtn.textContent = (this.phaseQueue.length > 0 || this.livePlaying) ? '❚❚' : '▶';
         if (txt)
         {
-            const rockStr = this.rocksPending > 0
-                ? ` · Rock 2.0 ${this.rocksTotal - this.rocksPending}/${this.rocksTotal}`
-                : ` · ${this.activeRockInstances.length} Rock 2.0`;
+            const rockStr = this.rocksTotal === 0
+                ? ' · Pure Terrain'
+                : (this.rocksPending > 0
+                    ? ` · Eroding Rock 2.0 ${this.rocksTotal - this.rocksPending}/${this.rocksTotal}`
+                    : ` · ${this.activeRockInstances.length} Rock 2.0`);
             txt.textContent = `${this.activePhaseLabel} · ${this.gpu.stepCount} st${rockStr}`;
         }
     }
@@ -1755,7 +1940,7 @@ export class DesertCanyonViewerApp
             if (this.dragging === 'orbit')
             {
                 this.goalYaw -= dx * 0.0055;
-                this.goalPitch = Clamp(this.goalPitch + dy * 0.0045, 0.03, 1.42);
+                this.goalPitch = Clamp(this.goalPitch + dy * 0.0045, -0.38, 1.42);
             }
             else
             {
@@ -1772,7 +1957,7 @@ export class DesertCanyonViewerApp
         c.addEventListener('wheel', (e) =>
         {
             e.preventDefault();
-            this.goalDist = Clamp(this.goalDist * Math.exp(e.deltaY * 0.0011), 35, 1900);
+            this.goalDist = Clamp(this.goalDist * Math.exp(e.deltaY * 0.0011), 30, 1900);
         }, { passive: false });
 
         window.addEventListener('keydown', (e) =>
@@ -1784,8 +1969,7 @@ export class DesertCanyonViewerApp
                 e.preventDefault();
                 if (this.phaseQueue.length === 0) { this.livePlaying = !this.livePlaying; this._updateStatusUi(); }
             }
-            else if (e.code === 'KeyR') this._setCameraFromPreset('hero', false);
-            else if (e.code === 'Digit1') this._setCameraFromPreset('hero', false);
+            else if (e.code === 'KeyR' || e.code === 'Digit1') this._setCameraFromPreset('hero', false);
             else if (e.code === 'Digit2') this._setCameraFromPreset('ground', false);
             else if (e.code === 'Digit3') this._setCameraFromPreset('aerial', false);
             else if (e.code === 'Digit4') this._setCameraFromPreset('falloff', false);

@@ -1,9 +1,12 @@
 /*==========================================================================================================================================
-                                        DESERT CANYON — 10 PROCEDURAL PRESETS (REAL TERRAIN STUDIO v2 + ROCK 2.0)
-   Every preset combines Terrain Studio v2's real EROSION_LANDSCAPES / TerrainLayerStack / TerrainLandformPrimitives / StratigraphicColumn,
-   real multi-phase GpuErosionEngine5079 simulation (hydraulic erosion, 2.5D shallow-water settling, thermal talus, dry-aeolian wind
-   saltation, optional snow settling), smooth organic radial falloff (no square cutoff), real TerrainLayerStack road splines, and authentic
-   Rock Formation 2.0 SDF+QEF assemblies from DesertRock2Presets.js.
+                                        DESERT CANYON — 10 REFERENCE-MATCHED PROCEDURAL PRESETS
+   Each preset faithfully reproduces one of the user's desert canyon reference photographs using Terrain Studio v2's real engines:
+     - TerrainLayerStack + TerrainLandformPrimitives macro-topography (or EROSION_LANDSCAPES['desert-oasis-erg'] for Map 10)
+     - Opt-in RGBA spline-guided erosion mask (uErosionGuideTex: R=river/canyon/lake erode, G=spring water, B=trail protect, A=wind erg)
+     - Spike-free GpuErosionEngine5079 phases (hydraulic incision, 2.5D shallow-water settling, thermal talus, dry-aeolian wind + snow)
+     - Exact flat linear mineral palettes matching each reference photo (zero bitmap textures, slope-gated visible sedimentation)
+     - Smooth organic radial falloff to y = 0 (no square cutoff)
+     - Wind- & rain-eroded Rock Formation 2.0 SDF+QEF assemblies placed via hero anchors + real GPU channel scoring (NO random scatter!)
 ==========================================================================================================================================*/
 
 import { CreateTerrainLayer } from '../TerrainLayerStack.js';
@@ -11,667 +14,940 @@ import { createRng } from '../Simulation/Prng.js';
 
 export const WORLD_SPAN_M = 1000;
 
-export const LIGHTING_PRESETS = Object.freeze({
-    golden: { label: 'Golden', az: 58, el: 22, skyZ: [0.16, 0.34, 0.64], skyH: [0.92, 0.66, 0.44], fogLin: [0.76, 0.48, 0.28], sunLin: [2.45, 2.12, 1.72] },
-    noon:   { label: 'Noon',   az: 38, el: 48, skyZ: [0.14, 0.42, 0.80], skyH: [0.76, 0.84, 0.90], fogLin: [0.58, 0.66, 0.72], sunLin: [2.52, 2.40, 2.22] },
-    sunset: { label: 'Sunset', az: 72, el: 13, skyZ: [0.18, 0.20, 0.42], skyH: [0.94, 0.44, 0.28], fogLin: [0.72, 0.28, 0.16], sunLin: [2.60, 1.62, 1.05] }
-});
+const srgb = (r, g, b) => [
+    Math.pow(r / 255, 2.2),
+    Math.pow(g / 255, 2.2),
+    Math.pow(b / 255, 2.2)
+];
 
-// Linear-space flat outer plain albedos matching TERRAIN_RENDER_FRAG's exact desert materialThemes
-export const THEME_PLAIN_ALBEDO = Object.freeze({
-    0: [0.24, 0.15, 0.10], // Utah Desert Sandstone
-    3: [0.30, 0.18, 0.12], // Grand Canyon
-    5: [0.38, 0.24, 0.13], // Saharan Varnished Yardang
-    6: [0.50, 0.27, 0.13], // Namib / Sahara Burnt-Apricot Erg
-    9: [0.52, 0.34, 0.16]  // Saharan Golden Dunes & Oasis
+export const LIGHTING_PRESETS = Object.freeze({
+    golden: { label: 'Golden', az: 52, el: 26, skyZ: [0.22, 0.44, 0.78], skyH: [0.88, 0.74, 0.60], fogLin: srgb(218, 186, 154) },
+    crisp:  { label: 'Crisp',  az: 44, el: 44, skyZ: [0.10, 0.36, 0.84], skyH: [0.68, 0.84, 0.96], fogLin: srgb(184, 212, 236) },
+    noon:   { label: 'Noon',   az: 34, el: 56, skyZ: [0.14, 0.44, 0.86], skyH: [0.76, 0.88, 0.96], fogLin: srgb(198, 218, 234) },
+    misty:  { label: 'Misty',  az: 48, el: 38, skyZ: [0.62, 0.74, 0.80], skyH: [0.86, 0.90, 0.92], fogLin: srgb(212, 222, 226) },
+    sunset: { label: 'Sunset', az: 168, el: 12, skyZ: [0.26, 0.24, 0.48], skyH: [0.96, 0.56, 0.42], fogLin: srgb(232, 148, 118) }
 });
 
 function jitterPts(rng, pts, amp)
 {
     return pts.map(([x, z], i) =>
     {
-        const k = (i === 0 || i === pts.length - 1) ? 0.35 : 1.0;
+        const k = (i === 0 || i === pts.length - 1) ? 0.25 : 1.0;
         return [x + rng.signed() * amp * k, z + rng.signed() * amp * k];
     });
 }
 
 export const DESERT_CANYON_PRESETS = [
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      01 · Ref 1 (Valley of Fire / Zion): Rugged crimson-terracotta stratified canyon ridges left & right framing a wide gently-sloping
+      valley floor with a natural winding pale peach-cream sandy wash / shallow 2.5D river (spline-guided hydraulic erosion + talus!).
+    --------------------------------------------------------------------------------------------------------------------------------------*/
     {
         index: 1,
-        id: 'grand-red-rock-canyon',
-        name: 'Grand Red-Rock Canyon',
-        subtitle: 'Grand Canyon gorge carved by hydraulic rain, 2.5D river, thermal talus & rim road',
-        tags: ['Canyon', 'River', 'Road'],
+        id: 'valley-of-fire-canyon',
+        name: 'Red-Rock Wash Canyon',
+        subtitle: 'Ref 01 · Crimson stratified ridges framing a spline-guided winding sandy wash & 2.5D river',
+        tags: ['Canyon', 'River', 'Wash', 'Trail'],
         defaultSeed: 1042,
-        defaultLighting: 'golden',
-        baseLandscape: 'grand-canyon',
+        defaultLighting: 'crisp',
+        baseLandscape: null,
         fallbackLandform: 'canyons',
         materialTheme: 3,
         strataColumnPreset: 'grand-canyon',
-        plainAlbedo: [0.34, 0.21, 0.14],
-        falloff: { inner: 0.62, outer: 0.96, warp: 0.10 },
+        useStrataColumn: true,
+        palette: {
+            rockA:  srgb(122, 46, 30),
+            rockB:  srgb(202, 96, 56),
+            coarse: srgb(154, 70, 42),
+            fine:   srgb(228, 184, 144)
+        },
+        plainAlbedo: srgb(186, 112, 74),
+        baseFloorM: 18,
+        initialFineM: 0.12,
+        falloff: { inner: 0.62, outer: 0.96, warp: 0.11 },
         showGrass: false,
-        showCalvedRocks: true,
         heroRockId: 'r2-red-canyon-wall',
         terrainParams: {
-            relief: 175,
-            roughness: 0.58,
-            strataStrength: 0.94,
-            strataFreq: 12.0,
-            strataDip: 3.0,
-            headwaterFlow: 0.86,
-            lakeRetention: 0.56,
-            windAzimuth: 42,
-            windSpeed: 0.52
+            relief: 145,
+            roughness: 0.56,
+            rockHardness: 0.48,
+            strataStrength: 0.92,
+            strataFreq: 11.5,
+            strataDip: 5.0,
+            headwaterFlow: 0.72,
+            lakeRetention: 0.64,
+            windAzimuth: 38,
+            windSpeed: 0.36
         },
         erosionPhases: [
-            { mode: 'hydraulic', label: 'Hydraulic Gorge', steps: 110, params: { rainIntensity: 0.84, erosionStrength: 0.78, sedimentCapacity: 0.88, depositionRate: 0.48, headwaterFlow: 0.88, lakeRetention: 0.56, evaporation: 0.18 } },
-            { mode: 'thermal',   label: 'Thermal Talus',   steps: 18 },
-            { mode: 'wind',      label: 'Wind Dust',       steps: 45,  params: { windSpeed: 0.58, windSandSupply: 0.42, dryAeolianMode: 0.75, windShiftMode: 0 } },
-            { mode: 'water',     label: '2.5D River',      steps: 28,  params: { headwaterFlow: 0.92, lakeRetention: 0.68, evaporation: 0.05 } }
+            { mode: 'hydraulic', label: 'Spline Hydraulic', steps: 95, params: { rainIntensity: 0.76, erosionStrength: 0.74, sedimentCapacity: 0.85, depositionRate: 0.58, headwaterFlow: 0.78, lakeRetention: 0.68, evaporation: 0.22 } },
+            { mode: 'thermal',   label: 'Talus Aprons',     steps: 20 },
+            { mode: 'water',     label: '2.5D Wash River',  steps: 26, params: { headwaterFlow: 0.82, lakeRetention: 0.78, evaporation: 0.06, rainIntensity: 0.06 } }
         ],
         buildFeatures(rng)
         {
+            const washPts = jitterPts(rng, [[24, 340], [-36, 185], [44, 35], [-42, -110], [28, -265], [-18, -360]], 24);
             return {
                 roads: [
-                    { kind: 'asphalt', widthM: 12, points: jitterPts(rng, [[-410, 290], [-180, 255], [20, 240], [230, 265], [415, 295]], 26) }
+                    { kind: 'dirt', widthM: 11, points: washPts.map(([x, z]) => [x + 22, z]) }
                 ],
                 splines: [
-                    { mode: 'river', width: 68, amount: 34, bankSmooth: 0.52, meander: 0.22, waterSeed: 3.2, points: jitterPts(rng, [[-420, -40], [-160, 25], [40, -35], [210, 30], [420, -20]], 38) }
+                    { mode: 'river', width: 58, seedDepth: 9, bankSmooth: 0.72, guideErode: 1.0, guideSpring: 0.85, springRange: [0.68, 1.0], waterSeed: 1.4, fineSeed: 2.2, points: washPts }
                 ],
-                landforms: []
+                landforms: [
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'Canyon Ridge Massif', archetype: 'ridges', combine: 'add',
+                        centerX: 0, centerZ: -20, radiusM: 460, lengthM: 480, heightM: 122, azimuthDeg: 12, ridgeSharpness: 0.68, detailRoughness: 0.36,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 110, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'West Crimson Escarpment', archetype: 'stepped_butte', combine: 'add',
+                        centerX: -225, centerZ: -35, radiusM: 185, heightM: 68, footprintPower: 1.85, cliffSteepness: 0.76, talusApron: 0.64, strataSteps: 6, detailRoughness: 0.62,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 95, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'East Stepped Canyon Butte', archetype: 'stepped_butte', combine: 'add',
+                        centerX: 235, centerZ: -55, radiusM: 165, heightM: 66, footprintPower: 1.9, cliffSteepness: 0.78, talusApron: 0.62, strataSteps: 6, detailRoughness: 0.58,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 95, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('multifractal', {
+                        name: 'Stratified Valley Undulation', combine: 'add', amplitude: 22, scale: 2.8, octaves: 5, warp: 0.36,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 140, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('terrace', {
+                        name: 'Redwall Cliff-Bench Strata', bedCount: 8, strength: 0.42, dipDeg: 4.5, strikeDeg: 18
+                    })
+                ],
+                anchors: {}
             };
         },
         rockSpecs: [
-            { presetId: 'r2-red-canyon-wall', count: 5, scale: [14, 21], embed: 0.26, minSlope: 0.10, maxSlope: 0.85, minH: 0.28, maxH: 0.95, tint: [0.88, 0.42, 0.24], tintAmt: 0.30 },
-            { presetId: 'r2-monument-spire-tower', count: 3, scale: [12, 18], embed: 0.24, minSlope: 0.0, maxSlope: 0.55, minH: 0.18, maxH: 0.72, tint: [0.84, 0.38, 0.22], tintAmt: 0.28 },
-            { presetId: 'r2-desert-boulder-scree', count: 14, scale: [3.2, 6.5], embed: 0.28, minSlope: 0.05, maxSlope: 0.65, minH: 0.08, maxH: 0.65 }
+            { presetId: 'r2-red-canyon-wall',      count: 4, role: 'erosion-ridge', scale: [12, 17], embed: 0.30, tint: [0.80, 0.34, 0.20], tintAmt: 0.42 },
+            { presetId: 'r2-desert-boulder-scree', count: 10, role: 'talus-toe',    scale: [3.2, 5.8], embed: 0.32, tint: [0.72, 0.30, 0.18], tintAmt: 0.38 }
         ],
         cameras: {
-            hero:    { pos: [15, 195, 345],  target: [0, 72, -30] },
-            ground:  { pos: [-110, 125, 240], target: [20, 68, -25] },
-            aerial:  { pos: [290, 330, 340], target: [0, 48, 0] },
-            falloff: { pos: [590, 290, 560], target: [0, 25, 0] }
+            hero:    { pos: [12, 54, 285],   target: [0, 32, -85] },
+            ground:  { pos: [18, 28, 195],   target: [-6, 26, -75] },
+            aerial:  { pos: [290, 305, 330], target: [0, 30, -20] },
+            falloff: { pos: [590, 290, 560], target: [0, 18, 0] }
         }
     },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      02 · Ref 2 (Emerald Slot Canyon Oasis): Tall sheer overhanging warm-terracotta stratified slot gorge with an upper stepped waterfall
+      pool feeding a sunken glowing crystal turquoise-emerald 2.5D lagoon + mossy lush green ledges!
+    --------------------------------------------------------------------------------------------------------------------------------------*/
     {
         index: 2,
         id: 'emerald-slot-oasis',
         name: 'Emerald Slot Canyon Oasis',
-        subtitle: 'Incised sandstone slot gorge, natural Rock 2.0 bridge & settled 2.5D emerald lagoon',
-        tags: ['Slot Canyon', 'Oasis', 'Lake', 'Bridge'],
+        subtitle: 'Ref 02 · Overhanging terracotta slot gorge, waterfall step & 2.5D turquoise oasis lagoon',
+        tags: ['Slot Canyon', 'Oasis', 'Lake', 'Waterfall'],
         defaultSeed: 2088,
         defaultLighting: 'noon',
-        baseLandscape: 'layered-plateau',
+        baseLandscape: null,
         fallbackLandform: 'slot_canyon',
         materialTheme: 9,
         strataColumnPreset: 'painted-desert',
-        plainAlbedo: [0.46, 0.33, 0.20],
-        falloff: { inner: 0.56, outer: 0.94, warp: 0.12 },
+        useStrataColumn: false,
+        palette: {
+            rockA:  srgb(96, 44, 24),
+            rockB:  srgb(186, 98, 52),
+            coarse: srgb(130, 66, 38),
+            fine:   srgb(198, 148, 102)
+        },
+        plainAlbedo: srgb(148, 86, 52),
+        baseFloorM: 6,
+        initialFineM: 0.25,
+        falloff: { inner: 0.56, outer: 0.94, warp: 0.11 },
         showGrass: true,
-        showCalvedRocks: true,
-        heroRockId: 'r2-natural-stone-bridge',
+        heroRockId: 'r2-slot-overhang-cliff',
         terrainParams: {
-            relief: 132,
-            roughness: 0.54,
-            strataStrength: 0.90,
-            strataFreq: 10.5,
-            oasisSpring: true,
-            headwaterFlow: 0.92,
-            lakeRetention: 0.98,
-            evaporation: 0.10,
-            windAzimuth: 30,
-            windSpeed: 0.44
+            relief: 140,
+            roughness: 0.52,
+            rockHardness: 0.54,
+            strataStrength: 0.94,
+            strataFreq: 13.0,
+            headwaterFlow: 0.94,
+            lakeRetention: 0.99,
+            evaporation: 0.06,
+            windAzimuth: 25,
+            windSpeed: 0.22
         },
         erosionPhases: [
-            { mode: 'hydraulic', label: 'Hydraulic Slot', steps: 95, params: { rainIntensity: 0.72, erosionStrength: 0.70, headwaterFlow: 0.90, oasisSpring: true, lakeRetention: 0.98, evaporation: 0.10 } },
-            { mode: 'thermal',   label: 'Thermal Ledges', steps: 14 },
-            { mode: 'water',     label: 'Oasis 2.5D Pool', steps: 42, params: { headwaterFlow: 0.98, oasisSpring: true, lakeRetention: 0.99, evaporation: 0.02, rainIntensity: 0.18 } },
-            { mode: 'wind',      label: 'Rim Sand Drift', steps: 32, params: { windSpeed: 0.52, windSandSupply: 0.48, dryAeolianMode: 0.65, windShiftMode: 0 } }
+            { mode: 'hydraulic', label: 'Slot Gorge Carve', steps: 75, params: { rainIntensity: 0.62, erosionStrength: 0.68, headwaterFlow: 0.92, lakeRetention: 0.99, evaporation: 0.06 } },
+            { mode: 'thermal',   label: 'Ledge Talus',      steps: 14 },
+            { mode: 'water',     label: 'Waterfall & Pool', steps: 52, params: { headwaterFlow: 0.98, lakeRetention: 0.99, evaporation: 0.02, rainIntensity: 0.08 } }
         ],
         buildFeatures(rng)
         {
-            const px = rng.signed() * 28, pz = -28 + rng.signed() * 24;
+            const px = rng.signed() * 14, pz = 24 + rng.signed() * 12;
             return {
-                roads: [
-                    { kind: 'dirt', widthM: 10, points: jitterPts(rng, [[175, 360], [185, 110], [160, -140], [115, -340]], 22) }
-                ],
+                roads: [],
                 splines: [
-                    { mode: 'canyon', width: 92, amount: 72, bankSmooth: 0.30, meander: 0.14, points: [[px - 10, 340], [px + 12, 160], [px, 30], [px, pz]] },
-                    { mode: 'lake',   width: 148, amount: 52, bankSmooth: 0.44, meander: 0.10, waterSeed: 8.5, points: [[px - 22, pz - 18], [px, pz], [px + 20, pz + 16]] },
-                    { mode: 'river',  width: 48, amount: 26, bankSmooth: 0.45, meander: 0.14, waterSeed: 4.5, points: [[px, pz + 35], [px + 8, 125], [px - 6, 235]] }
+                    // Narrow receding upper sinuous canyon + waterfall feeder stream
+                    { mode: 'canyon', width: 78, seedDepth: 112, bankSmooth: 0.26, guideErode: 1.0, guideSpring: 0.95, springRange: [0.62, 1.0], waterSeed: 4.0, points: jitterPts(rng, [[px, pz - 45], [px - 18, -115], [px + 22, -210], [px - 12, -320]], 14) },
+                    // Lower sunken emerald lagoon amphitheater basin
+                    { mode: 'lake',   width: 148, targetY: 8.5, bankSmooth: 0.34, guideErode: 0.85, guideSpring: 1.0, springRange: [0.0, 1.0], waterSeed: 9.2, fineSeed: 0.8, points: [[px - 22, pz - 18], [px, pz], [px + 24, pz + 24]] },
+                    // Forward sinuous slot viewing approach
+                    { mode: 'canyon', width: 92, seedDepth: 118, bankSmooth: 0.28, guideErode: 0.55, points: jitterPts(rng, [[px, pz + 40], [px + 12, 155], [px - 16, 265], [px + 6, 355]], 12) }
                 ],
-                landforms: [],
+                landforms: [
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'Continuous Sandstone Canyon Plateau', archetype: 'badlands', combine: 'add',
+                        heightM: 108, fluteDepth: 0.72, strataSteps: 9, ridgeSharpness: 0.68, detailRoughness: 0.44,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 95, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('voronoi', {
+                        name: 'Sculpted Canyon Rim Blocks', combine: 'add', variant: 0, amplitude: 38, scale: 2.6, jitter: 0.84, sharpness: 0.58, warp: 0.34,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 120, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('multifractal', {
+                        name: 'Stratified Plateau Relief', combine: 'add', amplitude: 24, scale: 3.1, octaves: 5, warp: 0.38,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 130, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('terrace', {
+                        name: 'Horizontal Slot-Canyon Strata', bedCount: 10, strength: 0.52, dipDeg: 2.5, strikeDeg: 14
+                    })
+                ],
                 anchors: { pool: [px, pz] }
             };
         },
         rockSpecs: [
-            { presetId: 'r2-natural-stone-bridge', count: 1, anchor: 'pool', offset: [0, 36], scale: [12.5, 13.5], yawDeg: [0, 12], embed: 0.12, tint: [0.82, 0.56, 0.34], tintAmt: 0.25 },
-            { presetId: 'r2-slot-overhang-cliff',  count: 1, anchor: 'pool', offset: [-78, -6], scale: [13.5, 15.0], yawDeg: [78, 92], embed: 0.22 },
-            { presetId: 'r2-slot-overhang-cliff',  count: 1, anchor: 'pool', offset: [78, -10], scale: [13.5, 15.0], yawDeg: [-94, -80], embed: 0.22 },
-            { presetId: 'r2-slot-overhang-cliff',  count: 1, anchor: 'pool', offset: [0, -82], scale: [14.0, 15.5], yawDeg: [-8, 8], embed: 0.22 },
-            { presetId: 'r2-desert-boulder-scree', count: 12, scale: [3.0, 5.8], embed: 0.28, minSlope: 0.04, maxSlope: 0.62, minH: 0.05, maxH: 0.70 }
+            { presetId: 'r2-slot-overhang-cliff',  count: 1, anchor: 'pool', offset: [-76, -8],  scale: [14.5, 16.0], yawDeg: [80, 90], embed: 0.22, tint: [0.70, 0.36, 0.20], tintAmt: 0.45 },
+            { presetId: 'r2-slot-overhang-cliff',  count: 1, anchor: 'pool', offset: [78, -12],  scale: [14.5, 16.0], yawDeg: [-90, -80], embed: 0.22, tint: [0.70, 0.36, 0.20], tintAmt: 0.45 },
+            { presetId: 'r2-natural-stone-bridge', count: 1, anchor: 'pool', offset: [0, -108],  scale: [11.5, 12.5], yawDeg: [-6, 6], embed: 0.14, tint: [0.72, 0.38, 0.22], tintAmt: 0.42 },
+            { presetId: 'r2-desert-boulder-scree', count: 6, role: 'bank-edge', scale: [3.2, 5.2], embed: 0.30, tint: [0.68, 0.36, 0.20], tintAmt: 0.42 }
         ],
         cameras: {
-            hero:    { pos: [6, 92, 235],    target: [0, 52, -32] },
-            ground:  { pos: [2, 34, 148],    target: [0, 42, -36] },
-            aerial:  { pos: [275, 310, 330], target: [0, 40, -10] },
-            falloff: { pos: [590, 290, 550], target: [0, 24, 0] }
+            hero:    { pos: [4, 34, 152],    target: [0, 28, -48] },
+            ground:  { pos: [2, 24, 112],    target: [0, 26, -55] },
+            aerial:  { pos: [265, 305, 320], target: [0, 34, -15] },
+            falloff: { pos: [590, 290, 550], target: [0, 20, 0] }
         }
     },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      03 · Ref 3 (Pale Granite Boulder Pass): Warm pale buff/oatmeal-tan eroded rocky desert hills rising steeply left & to a jagged peak
+      on the right, framing a clean gently-sloping natural compacted gravel pass trail (ZERO red rock, ZERO cut pit!).
+    --------------------------------------------------------------------------------------------------------------------------------------*/
     {
         index: 3,
-        id: 'granite-boulder-pass',
-        name: 'Granite Boulder Pass',
-        subtitle: 'Wadi Rum rugged crags, exfoliated granite tors, split monoliths & mountain pass road',
-        tags: ['Crags', 'Boulders', 'Pass Road'],
+        id: 'pale-granite-pass',
+        name: 'Pale Granite Boulder Pass',
+        subtitle: 'Ref 03 · Pale buff eroded granite hills, jagged right peak & smooth natural gravel pass',
+        tags: ['Granite', 'Pass Road', 'Talus'],
         defaultSeed: 3115,
-        defaultLighting: 'golden',
-        baseLandscape: 'rugged-desert-crags',
+        defaultLighting: 'crisp',
+        baseLandscape: null,
         fallbackLandform: 'rocky_terrain',
         materialTheme: 5,
-        strataColumnPreset: 'painted-desert',
-        plainAlbedo: [0.40, 0.27, 0.16],
-        falloff: { inner: 0.60, outer: 0.96, warp: 0.10 },
+        strataColumnPreset: 'alpine-limestone-shale',
+        useStrataColumn: false,
+        palette: {
+            rockA:  srgb(142, 114, 80),
+            rockB:  srgb(220, 188, 140),
+            coarse: srgb(168, 142, 108),
+            fine:   srgb(198, 178, 148)
+        },
+        plainAlbedo: srgb(192, 168, 134),
+        baseFloorM: 16,
+        initialFineM: 0.35,
+        falloff: { inner: 0.60, outer: 0.96, warp: 0.11 },
         showGrass: false,
-        showCalvedRocks: true,
         heroRockId: 'r2-granite-boulder-cluster',
         terrainParams: {
-            relief: 148,
-            roughness: 0.64,
-            rockHardness: 0.62,
-            strataStrength: 0.72,
-            windAzimuth: 26,
-            windSpeed: 0.76,
-            dryAeolianMode: 0.85,
-            rockfallRate: 0.58
+            relief: 140,
+            roughness: 0.62,
+            rockHardness: 0.58,
+            strataStrength: 0.52,
+            strataFreq: 7.5,
+            windAzimuth: 24,
+            windSpeed: 0.38,
+            dryAeolianMode: 0.45
         },
         erosionPhases: [
-            { mode: 'hydraulic', label: 'Flash-Flood Wash', steps: 65, params: { rainIntensity: 0.62, erosionStrength: 0.58, evaporation: 0.42 } },
-            { mode: 'thermal',   label: 'Talus Scree',      steps: 24 },
-            { mode: 'wind',      label: 'Desert Wind',      steps: 85, params: { windSpeed: 0.80, windSandSupply: 0.68, dryAeolianMode: 0.90, windShiftMode: 0 } }
+            { mode: 'hydraulic', label: 'Hillside Rills',  steps: 85, params: { rainIntensity: 0.72, erosionStrength: 0.64, sedimentCapacity: 0.78, depositionRate: 0.54, evaporation: 0.48 } },
+            { mode: 'thermal',   label: 'Gravel Scree',    steps: 26 },
+            { mode: 'wind',      label: 'Dry Dust Sweep',  steps: 36, params: { windSpeed: 0.44, windSandSupply: 0.30, dryAeolianMode: 0.45, windShiftMode: 0 } }
         ],
         buildFeatures(rng)
         {
+            const passPts = jitterPts(rng, [[12, 360], [-8, 165], [14, -10], [-16, -185], [10, -355]], 22);
             return {
                 roads: [
-                    { kind: 'dirt', widthM: 12, points: jitterPts(rng, [[-30, 410], [28, 195], [-18, 0], [32, -195], [-15, -405]], 34) }
+                    { kind: 'dirt', widthM: 18, points: passPts }
                 ],
-                splines: [
-                    { mode: 'grade', width: 95, amount: 22, bankSmooth: 0.68, meander: 0.12, points: jitterPts(rng, [[-25, 390], [20, 180], [-14, 0], [26, -180], [-12, -390]], 30) }
+                splines: [],
+                landforms: [
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'West Sloping Granite Ridge', archetype: 'ridges', combine: 'add',
+                        centerX: -195, centerZ: -35, radiusM: 170, lengthM: 430, heightM: 94, azimuthDeg: 18, ridgeSharpness: 0.70, detailRoughness: 0.32,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 115, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'East Jagged Granite Peak', archetype: 'knife_arete', combine: 'add',
+                        centerX: 185, centerZ: -85, radiusM: 165, lengthM: 360, heightM: 122, azimuthDeg: -22, detailRoughness: 0.30,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 115, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('multifractal', {
+                        name: 'Granite Boulder Hillside Relief', combine: 'add', amplitude: 26, scale: 2.9, octaves: 5, warp: 0.38,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 140, edgeFloor: 0.0 }
+                    })
                 ],
-                landforms: []
+                anchors: {}
             };
         },
         rockSpecs: [
-            { presetId: 'r2-granite-dome-tor',         count: 6,  scale: [12, 19], embed: 0.28, minSlope: 0.04, maxSlope: 0.62, minH: 0.16, maxH: 0.88, minRoadDist: 44 },
-            { presetId: 'r2-granite-boulder-cluster',  count: 10, scale: [6.5, 12.5], embed: 0.26, minSlope: 0.02, maxSlope: 0.58, minH: 0.06, maxH: 0.72, minRoadDist: 28 },
-            { presetId: 'r2-desert-boulder-scree',     count: 16, scale: [3.2, 6.2], embed: 0.28, minSlope: 0.02, maxSlope: 0.64, minH: 0.04, maxH: 0.65, minRoadDist: 20 }
+            { presetId: 'r2-granite-dome-tor',        count: 4, role: 'erosion-ridge', scale: [9.5, 14.5], embed: 0.32, minRoadDist: 52, tint: [0.84, 0.72, 0.54], tintAmt: 0.50 },
+            { presetId: 'r2-granite-boulder-cluster', count: 8, role: 'talus-toe',     scale: [4.8, 8.8], embed: 0.32, minRoadDist: 34, tint: [0.82, 0.70, 0.52], tintAmt: 0.48 }
         ],
         cameras: {
-            hero:    { pos: [12, 132, 315],  target: [0, 56, -40] },
-            ground:  { pos: [14, 52, 205],   target: [-8, 44, -30] },
-            aerial:  { pos: [300, 310, 340], target: [0, 44, 0] },
-            falloff: { pos: [590, 290, 560], target: [0, 24, 0] }
+            hero:    { pos: [6, 44, 248],    target: [12, 46, -65] },
+            ground:  { pos: [4, 26, 178],    target: [16, 42, -60] },
+            aerial:  { pos: [295, 310, 340], target: [0, 36, -20] },
+            falloff: { pos: [590, 290, 560], target: [0, 20, 0] }
         }
     },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      04 · Ref 4 (Double Arch, Arches NP): Looking UP from inside a flat fiery-orange sandstone alcove amphitheater through TWO soaring
+      intertwined Rock 2.0 sandstone arches, with a layered sandstone dome/buttress visible through the upper sky window!
+    --------------------------------------------------------------------------------------------------------------------------------------*/
     {
         index: 4,
         id: 'twin-sandstone-arches',
         name: 'Twin Sandstone Arches',
-        subtitle: 'Intertwined Rock 2.0 3D spline arches, wind-eroded plateau & canyon overlook track',
-        tags: ['Arches', 'Canyon', 'Wind', 'Road'],
+        subtitle: 'Ref 04 · Soaring intertwined Rock 2.0 double arch over a flat Navajo slickrock amphitheater',
+        tags: ['Arches', 'Slickrock', 'Wind'],
         defaultSeed: 4207,
         defaultLighting: 'golden',
-        baseLandscape: 'yardang-wind-corridor',
-        fallbackLandform: 'canyons',
+        baseLandscape: null,
+        fallbackLandform: 'batholith_dome',
         materialTheme: 0,
         strataColumnPreset: 'grand-canyon',
-        plainAlbedo: [0.30, 0.19, 0.12],
+        useStrataColumn: true,
+        palette: {
+            rockA:  srgb(138, 54, 28),
+            rockB:  srgb(220, 108, 50),
+            coarse: srgb(168, 76, 42),
+            fine:   srgb(194, 102, 60)
+        },
+        plainAlbedo: srgb(186, 98, 58),
+        baseFloorM: 14,
+        initialFineM: 0.55,
         falloff: { inner: 0.58, outer: 0.95, warp: 0.11 },
         showGrass: false,
-        showCalvedRocks: true,
         heroRockId: 'r2-double-sandstone-arch',
         terrainParams: {
-            relief: 122,
-            roughness: 0.52,
+            relief: 120,
+            roughness: 0.44,
+            rockHardness: 0.56,
             strataStrength: 0.88,
             strataFreq: 10.5,
-            windAzimuth: 36,
-            windSpeed: 0.82,
-            dryAeolianMode: 0.88
+            windAzimuth: 32,
+            windSpeed: 0.48,
+            dryAeolianMode: 0.55
         },
         erosionPhases: [
-            { mode: 'hydraulic', label: 'Hydraulic Runoff', steps: 55, params: { rainIntensity: 0.58, erosionStrength: 0.54, evaporation: 0.45 } },
-            { mode: 'thermal',   label: 'Thermal Talus',    steps: 14 },
-            { mode: 'wind',      label: 'Aeolian Carving',  steps: 100, params: { windSpeed: 0.86, windSandSupply: 0.72, dryAeolianMode: 0.92, windShiftMode: 0 } }
+            { mode: 'hydraulic', label: 'Alcove Runoff',   steps: 55, params: { rainIntensity: 0.56, erosionStrength: 0.48, evaporation: 0.48 } },
+            { mode: 'thermal',   label: 'Slickrock Talus', steps: 18 },
+            { mode: 'wind',      label: 'Aeolian Polish',  steps: 45, params: { windSpeed: 0.52, windSandSupply: 0.35, dryAeolianMode: 0.55, windShiftMode: 0 } }
         ],
         buildFeatures(rng)
         {
-            const ax = rng.signed() * 24, az = -18 + rng.signed() * 20;
+            const ax = rng.signed() * 14, az = -12 + rng.signed() * 12;
             return {
-                roads: [
-                    { kind: 'dirt', widthM: 10, points: jitterPts(rng, [[ax - 12, 390], [ax + 8, 195], [ax + 6, 65], [ax - 45, -145], [ax - 110, -370]], 20) }
-                ],
+                roads: [],
                 splines: [
-                    { mode: 'grade', width: 155, amount: 18, bankSmooth: 0.72, meander: 0.08, points: [[ax, 260], [ax, 90], [ax, az], [ax, az - 130]] }
+                    { mode: 'grade', width: 225, targetY: 16.0, bankSmooth: 0.58, fineSeed: 1.4, points: [[ax - 45, az + 145], [ax, az + 25], [ax + 15, az - 85]] }
                 ],
-                landforms: [],
+                landforms: [
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'Navajo Slickrock Canyon Base', archetype: 'badlands', combine: 'add',
+                        heightM: 76, fluteDepth: 0.62, strataSteps: 7, ridgeSharpness: 0.64, detailRoughness: 0.42,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 105, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'Background Buttress Dome (Through Arch)', archetype: 'stepped_butte', combine: 'add',
+                        centerX: ax + 135, centerZ: az - 175, radiusM: 138, heightM: 74, footprintPower: 1.75, cliffSteepness: 0.72, talusApron: 0.58, strataSteps: 6, detailRoughness: 0.62,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 95, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'West Amphitheater Slickrock Rim', archetype: 'stepped_butte', combine: 'add',
+                        centerX: ax - 245, centerZ: az - 55, radiusM: 165, heightM: 58, footprintPower: 1.85, cliffSteepness: 0.72, talusApron: 0.65, strataSteps: 5, detailRoughness: 0.62,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 105, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('multifractal', {
+                        name: 'Gentle Slickrock Bench Floor', combine: 'add', amplitude: 18, scale: 2.5, octaves: 5, warp: 0.36,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 150, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('terrace', {
+                        name: 'Cross-Bedded Navajo Ledges', bedCount: 8, strength: 0.44, dipDeg: 3.5, strikeDeg: 22
+                    })
+                ],
                 anchors: { arch: [ax, az] }
             };
         },
         rockSpecs: [
-            { presetId: 'r2-double-sandstone-arch', count: 1, anchor: 'arch', offset: [0, 0], scale: [14.5, 16.0], yawDeg: [-16, 16], embed: 0.14, tint: [0.88, 0.40, 0.22], tintAmt: 0.30 },
-            { presetId: 'r2-red-canyon-wall',       count: 4, scale: [13, 19], embed: 0.26, minSlope: 0.06, maxSlope: 0.72, minH: 0.18, maxH: 0.85, minRoadDist: 65, minAnchorDist: 120 },
-            { presetId: 'r2-yardang-pedestal',      count: 4, scale: [7.5, 11.5], embed: 0.24, minSlope: 0.0, maxSlope: 0.42, minH: 0.08, maxH: 0.62, minRoadDist: 42, minAnchorDist: 105 },
-            { presetId: 'r2-desert-boulder-scree',  count: 14, scale: [3.0, 5.8], embed: 0.28, minSlope: 0.02, maxSlope: 0.58, minH: 0.05, maxH: 0.65, minRoadDist: 28, minAnchorDist: 65 }
+            { presetId: 'r2-double-sandstone-arch', count: 1, anchor: 'arch', offset: [0, 0], scale: [14.5, 16.0], yawDeg: [-14, 14], embed: 0.14, tint: [0.88, 0.42, 0.20], tintAmt: 0.42 },
+            { presetId: 'r2-navajo-buttress-dome',  count: 1, anchor: 'arch', offset: [96, -118], scale: [11.0, 13.0], yawDeg: [-20, 20], embed: 0.28, tint: [0.88, 0.44, 0.22], tintAmt: 0.40 },
+            { presetId: 'r2-desert-boulder-scree',  count: 6, role: 'talus-toe', scale: [3.4, 6.2], embed: 0.34, minAnchorDist: 70, tint: [0.82, 0.36, 0.18], tintAmt: 0.42 }
         ],
         cameras: {
-            hero:    { pos: [18, 86, 210],   target: [0, 56, -24] },
-            ground:  { pos: [6, 38, 132],    target: [0, 52, -24] },
-            aerial:  { pos: [285, 290, 330], target: [0, 40, 0] },
-            falloff: { pos: [590, 290, 550], target: [0, 24, 0] }
+            hero:    { pos: [10, 28, 142],   target: [0, 58, -16] },
+            ground:  { pos: [-12, 22, 108],  target: [2, 62, -14] },
+            aerial:  { pos: [265, 285, 315], target: [0, 38, -20] },
+            falloff: { pos: [590, 290, 550], target: [0, 18, 0] }
         }
     },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      05 · Ref 5 (Tassili n'Ajjer): Elevated dark-maroon fractured rock overlook looking down across a VIVID BURNT-ORANGE smooth sand sea
+      winding around & between sprawling dark charcoal-maroon flat-topped plateau mesas & distant horizon mesa wall!
+    --------------------------------------------------------------------------------------------------------------------------------------*/
     {
         index: 5,
         id: 'tassili-red-erg',
         name: 'Tassili Red Erg & Mesas',
-        subtitle: 'Sahara Grand Erg 34° slipface dunes swept by real GPU wind around jointed mesas',
-        tags: ['Dunes', 'Wind', 'Mesas'],
+        subtitle: 'Ref 05 · Vivid burnt-orange wind-swept erg winding between dark varnished plateau mesas',
+        tags: ['Dunes', 'Erg', 'Mesas', 'Wind'],
         defaultSeed: 5309,
-        defaultLighting: 'golden',
-        baseLandscape: 'sahara-tassili-erg',
-        fallbackLandform: 'dunes',
+        defaultLighting: 'sunset',
+        baseLandscape: null,
+        fallbackLandform: 'flat_mesa',
         materialTheme: 6,
         strataColumnPreset: 'painted-desert',
-        plainAlbedo: [0.52, 0.27, 0.13],
-        falloff: { inner: 0.58, outer: 0.96, warp: 0.12 },
+        useStrataColumn: false,
+        palette: {
+            rockA:  srgb(62, 40, 38),
+            rockB:  srgb(112, 74, 68),
+            coarse: srgb(88, 54, 48),
+            fine:   srgb(228, 104, 52)
+        },
+        plainAlbedo: srgb(214, 98, 52),
+        baseFloorM: 10,
+        initialFineM: 0.0, // Sand is placed ONLY inside the winding erg basin (guide.a), keeping mesas crisp dark bare rock!
+        ergBasinSandM: 4.8,
+        ergBasinMaxBedM: 28,
+        falloff: { inner: 0.62, outer: 0.96, warp: 0.14 },
         showGrass: false,
-        showCalvedRocks: false,
         heroRockId: 'r2-tassili-mesa-castle',
         terrainParams: {
-            relief: 138,
-            roughness: 0.44,
-            windAzimuth: 34,
-            windSpeed: 0.94,
-            windSandSupply: 1.05,
-            dryAeolianMode: 1.0,
+            relief: 128,
+            roughness: 0.56,
+            rockHardness: 0.68,
+            strataStrength: 0.78,
+            strataFreq: 9.0,
+            windAzimuth: 36,
+            windSpeed: 0.78,
+            windSandSupply: 0.72,
+            dryAeolianMode: 0.92,
             windShiftMode: 0
         },
         erosionPhases: [
-            { mode: 'wind',    label: 'Aeolian Saltation', steps: 140, params: { windSpeed: 0.95, windSandSupply: 1.05, dryAeolianMode: 1.0, windShiftMode: 0 } },
-            { mode: 'thermal', label: '34° Slipface',      steps: 12 },
-            { mode: 'wind',    label: 'Dune Migration',    steps: 65,  params: { windSpeed: 0.92, windSandSupply: 0.96, dryAeolianMode: 1.0, windShiftMode: 0 } }
+            { mode: 'thermal', label: 'Mesa Scree',       steps: 22 },
+            { mode: 'wind',    label: 'Erg Saltation',    steps: 105, params: { windSpeed: 0.80, windSandSupply: 0.72, dryAeolianMode: 0.92, windShiftMode: 0 } }
         ],
         buildFeatures(rng)
         {
+            const ergPts = jitterPts(rng, [[-340, 145], [-120, 45], [85, 85], [275, -35], [140, -175], [-135, -145], [-340, -195]], 28);
             return {
-                roads: [
-                    { kind: 'dirt', widthM: 9, points: jitterPts(rng, [[-395, 220], [-140, 155], [90, 175], [385, 240]], 35) }
+                roads: [],
+                splines: [
+                    { mode: 'erg', width: 210, targetY: 12.0, bankSmooth: 0.56, guideErg: 1.0, fineSeed: 4.8, points: ergPts }
                 ],
-                splines: [],
-                landforms: []
+                landforms: [
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'Sweeping Sahara Erg Floor', archetype: 'dunes', combine: 'add',
+                        heightM: 14, foldCount: 5, ridgeSharpness: 0.62, meanderAmp: 0.58, detailRoughness: 0.18,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 120, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'Foreground Overlook Escarpment', archetype: 'stepped_butte', combine: 'add',
+                        centerX: -12, centerZ: 285, radiusM: 165, heightM: 76, footprintPower: 1.85, cliffSteepness: 0.84, talusApron: 0.44, strataSteps: 5, detailRoughness: 0.66,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 90, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'West Tassili Jagged Escarpment', archetype: 'hogback_range', combine: 'add',
+                        centerX: -275, centerZ: 15, radiusM: 135, lengthM: 310, heightM: 88, azimuthDeg: 14, detailRoughness: 0.64,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 90, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'East Flanking Rock Ridge', archetype: 'tilted_cuesta', combine: 'add',
+                        centerX: 295, centerZ: 65, radiusM: 125, lengthM: 240, heightM: 72, azimuthDeg: -22, detailRoughness: 0.62,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 90, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'Central Island Rock Ridge', archetype: 'stepped_butte', combine: 'add',
+                        centerX: -24 + rng.signed() * 24, centerZ: -28 + rng.signed() * 22, radiusM: 78, heightM: 56, footprintPower: 1.75, cliffSteepness: 0.82, talusApron: 0.48, strataSteps: 4, detailRoughness: 0.68,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 60, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'East Island Outcrop', archetype: 'knife_arete', combine: 'add',
+                        centerX: 118 + rng.signed() * 22, centerZ: 28 + rng.signed() * 20, radiusM: 58, lengthM: 115, heightM: 48, azimuthDeg: 38, detailRoughness: 0.66,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 55, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'North-West Horizon Tassili Wall', archetype: 'stepped_butte', combine: 'add',
+                        centerX: -155, centerZ: -295, radiusM: 165, heightM: 94, footprintPower: 1.9, cliffSteepness: 0.86, talusApron: 0.42, strataSteps: 6, detailRoughness: 0.66,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 95, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'North-East Horizon Tassili Wall', archetype: 'hogback_range', combine: 'add',
+                        centerX: 145, centerZ: -305, radiusM: 145, lengthM: 290, heightM: 98, azimuthDeg: -8, detailRoughness: 0.64,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 95, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('multifractal', {
+                        name: 'Tassili Plateau Roughness', combine: 'add', amplitude: 10, scale: 3.4, octaves: 4, warp: 0.36,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 140, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('terrace', {
+                        name: 'Dark Sandstone Mesa Ledges', bedCount: 7, strength: 0.36, dipDeg: 2.0, strikeDeg: 10
+                    })
+                ],
+                anchors: {}
             };
         },
         rockSpecs: [
-            { presetId: 'r2-tassili-mesa-castle', count: 7, scale: [12, 20], embed: 0.30, minSlope: 0.0, maxSlope: 0.45, minH: 0.04, maxH: 0.72, minRoadDist: 55, tint: [0.58, 0.24, 0.16], tintAmt: 0.38 },
-            { presetId: 'r2-yardang-pedestal',    count: 4, scale: [7.5, 11.5], embed: 0.28, minSlope: 0.0, maxSlope: 0.38, minH: 0.04, maxH: 0.65, minRoadDist: 42 }
+            // Placed strictly on exposed bare elevated plateau rims (NEVER inside the orange sand basin!)
+            { presetId: 'r2-tassili-mesa-castle', count: 5, role: 'bare-plateau', scale: [10, 15], embed: 0.32, tint: [0.34, 0.22, 0.20], tintAmt: 0.55 }
         ],
         cameras: {
-            hero:    { pos: [14, 108, 325],  target: [0, 42, -45] },
-            ground:  { pos: [-65, 56, 210],  target: [25, 38, -40] },
-            aerial:  { pos: [310, 290, 345], target: [0, 30, 0] },
-            falloff: { pos: [600, 285, 560], target: [0, 20, 0] }
+            hero:    { pos: [14, 118, 255],  target: [0, 38, -120] },
+            ground:  { pos: [-16, 98, 205],  target: [12, 34, -120] },
+            aerial:  { pos: [310, 305, 345], target: [0, 32, -20] },
+            falloff: { pos: [600, 290, 560], target: [0, 18, 0] }
         }
     },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      06 · Ref 6 (Park Avenue / Monument Spire Corridor): Flat dusty-brick terracotta desert valley floor rising into MASSIVE vertical
+      deeply-fluted sandstone wall monoliths on left & right with a narrow gap framing a slender spire, plus a clean flat desert access road!
+    --------------------------------------------------------------------------------------------------------------------------------------*/
     {
         index: 6,
-        id: 'monument-spire-basin',
-        name: 'Monument Spire Basin',
-        subtitle: 'TerrainLayerStack desert plateau, straight asphalt highway, river wash & Rock 2.0 buttes',
-        tags: ['Buttes', 'Highway', 'River', 'Wind'],
+        id: 'monument-spire-corridor',
+        name: 'Monument Spire Corridor',
+        subtitle: 'Ref 06 · Towering fluted vertical terracotta monoliths & sweeping scree talus aprons',
+        tags: ['Monoliths', 'Spires', 'Talus'],
         defaultSeed: 6418,
         defaultLighting: 'golden',
         baseLandscape: null,
         fallbackLandform: 'flat_mesa',
         materialTheme: 3,
         strataColumnPreset: 'grand-canyon',
-        plainAlbedo: [0.36, 0.19, 0.11],
-        falloff: { inner: 0.62, outer: 0.96, warp: 0.09 },
+        useStrataColumn: true,
+        palette: {
+            rockA:  srgb(106, 46, 34),
+            rockB:  srgb(168, 78, 56),
+            coarse: srgb(144, 66, 46),
+            fine:   srgb(176, 92, 60)
+        },
+        plainAlbedo: srgb(172, 90, 58),
+        baseFloorM: 12,
+        initialFineM: 0.85,
+        falloff: { inner: 0.62, outer: 0.96, warp: 0.10 },
         showGrass: false,
-        showCalvedRocks: true,
-        heroRockId: 'r2-monument-mitten-butte',
+        heroRockId: 'r2-monument-spire-tower',
         terrainParams: {
             relief: 120,
-            roughness: 0.48,
-            strataStrength: 0.92,
-            strataFreq: 11.0,
+            roughness: 0.42,
+            rockHardness: 0.62,
+            strataStrength: 0.90,
+            strataFreq: 12.0,
             windAzimuth: 28,
-            windSpeed: 0.78,
-            dryAeolianMode: 0.85
+            windSpeed: 0.42,
+            dryAeolianMode: 0.50
         },
         erosionPhases: [
-            { mode: 'hydraulic', label: 'Basin Wash',     steps: 60, params: { rainIntensity: 0.56, erosionStrength: 0.56, headwaterFlow: 0.62, lakeRetention: 0.62, evaporation: 0.25 } },
-            { mode: 'thermal',   label: 'Butte Aprons',   steps: 18 },
-            { mode: 'wind',      label: 'Red Sand Drift', steps: 90, params: { windSpeed: 0.82, windSandSupply: 0.72, dryAeolianMode: 0.88, windShiftMode: 0 } },
-            { mode: 'water',     label: 'Wadi Stream',    steps: 22, params: { headwaterFlow: 0.74, lakeRetention: 0.76, evaporation: 0.06 } }
+            { mode: 'hydraulic', label: 'Talus Wash',    steps: 45, params: { rainIntensity: 0.52, erosionStrength: 0.48, evaporation: 0.52 } },
+            { mode: 'thermal',   label: 'Debris Cones',  steps: 26 },
+            { mode: 'wind',      label: 'Desert Breeze', steps: 40, params: { windSpeed: 0.44, windSandSupply: 0.30, dryAeolianMode: 0.50, windShiftMode: 0 } }
         ],
         buildFeatures(rng)
         {
-            const hx = rng.signed() * 22;
+            const gx = rng.signed() * 14;
             return {
-                roads: [
-                    { kind: 'asphalt', widthM: 14, points: [[hx, 455], [hx * 0.6, 180], [hx * 0.2, -60], [-hx * 0.4, -310], [-hx * 0.8, -455]] }
-                ],
+                roads: [],
                 splines: [
-                    { mode: 'river', width: 52, amount: 16, bankSmooth: 0.58, meander: 0.20, waterSeed: 2.2, points: jitterPts(rng, [[-410, 45], [-160, 75], [35, 35], [220, 80], [410, 50]], 26) }
+                    { mode: 'grade', width: 210, targetY: 14.0, bankSmooth: 0.62, fineSeed: 1.4, points: [[gx, 320], [gx + 10, 120], [gx + 12, -80]] }
                 ],
                 landforms: [
                     CreateTerrainLayer('landform_primitive', {
-                        name: 'West Monument Mesa Plinth', archetype: 'flat_mesa', combine: 'smin',
-                        centerX: -195 + rng.signed() * 28, centerZ: -120 + rng.signed() * 35,
-                        radiusM: 125, heightM: 76, cliffSteepness: 0.82, talusApron: 0.62, strataSteps: 5, detailRoughness: 0.24, blendK: 24,
-                        seed: rng.int(100, 9999), falloff: { mode: 'none', distance: 90, edgeFloor: 1.0 }
+                        name: 'Undulating Red Desert Floor', archetype: 'hills', combine: 'add',
+                        heightM: 20, detailRoughness: 0.34,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 120, edgeFloor: 0.0 }
                     }),
                     CreateTerrainLayer('landform_primitive', {
-                        name: 'East Stepped Butte Plinth', archetype: 'stepped_butte', combine: 'smin',
-                        centerX: 195 + rng.signed() * 28, centerZ: -95 + rng.signed() * 35,
-                        radiusM: 112, heightM: 72, cliffSteepness: 0.84, talusApron: 0.66, strataSteps: 6, detailRoughness: 0.24, blendK: 24,
-                        seed: rng.int(100, 9999), falloff: { mode: 'none', distance: 90, edgeFloor: 1.0 }
+                        name: 'West Monolith Talus Apron', archetype: 'stepped_butte', combine: 'add',
+                        centerX: gx - 108, centerZ: -65, radiusM: 124, heightM: 46, footprintPower: 1.85, cliffSteepness: 0.72, talusApron: 0.82, strataSteps: 4, detailRoughness: 0.58,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 80, edgeFloor: 0.0 }
                     }),
                     CreateTerrainLayer('landform_primitive', {
-                        name: 'North Rim Escarpment', archetype: 'flat_mesa', combine: 'smin',
-                        centerX: rng.signed() * 65, centerZ: -300,
-                        radiusM: 155, heightM: 64, cliffSteepness: 0.78, talusApron: 0.58, strataSteps: 4, detailRoughness: 0.22, blendK: 28,
-                        seed: rng.int(100, 9999), falloff: { mode: 'none', distance: 90, edgeFloor: 1.0 }
+                        name: 'East Monolith Talus Apron', archetype: 'stepped_butte', combine: 'add',
+                        centerX: gx + 128, centerZ: -85, radiusM: 118, heightM: 44, footprintPower: 1.85, cliffSteepness: 0.72, talusApron: 0.82, strataSteps: 4, detailRoughness: 0.58,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 80, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'Distant Horizon Silhouette Butte', archetype: 'stepped_butte', combine: 'add',
+                        centerX: gx - 195, centerZ: -315, radiusM: 135, heightM: 64, footprintPower: 1.9, cliffSteepness: 0.80, talusApron: 0.64, strataSteps: 5, detailRoughness: 0.62,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 90, edgeFloor: 0.0 }
                     }),
                     CreateTerrainLayer('multifractal', {
-                        name: 'Desert Floor Relief', combine: 'add', amplitude: 14, scale: 0.0042, octaves: 5, seed: rng.int(100, 9999),
-                        falloff: { mode: 'soft', distance: 160, edgeFloor: 0.0 }
+                        name: 'Arid Valley Floor Relief', combine: 'add', amplitude: 10, scale: 2.8, octaves: 4, warp: 0.32,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 160, edgeFloor: 0.0 }
                     })
                 ],
-                anchors: {
-                    west: [-145 + rng.signed() * 18, -110 + rng.signed() * 22],
-                    east: [148 + rng.signed() * 18, -90 + rng.signed() * 22],
-                    far:  [rng.signed() * 48, -265]
-                }
+                anchors: { west: [gx - 88, -58], east: [gx + 114, -78], gap: [gx + 14, -185] }
             };
         },
         rockSpecs: [
-            { presetId: 'r2-monument-mitten-butte', count: 1, anchor: 'west', offset: [0, 0], scale: [18.5, 21.0], yawDeg: [-25, 25], embed: 0.20, tint: [0.88, 0.36, 0.20], tintAmt: 0.34 },
-            { presetId: 'r2-monument-mitten-butte', count: 1, anchor: 'east', offset: [0, 0], scale: [16.5, 19.5], yawDeg: [145, 205], embed: 0.20, tint: [0.88, 0.36, 0.20], tintAmt: 0.34 },
-            { presetId: 'r2-monument-spire-tower',  count: 1, anchor: 'far',  offset: [0, 0], scale: [17.0, 20.5], yawDeg: [-40, 40], embed: 0.20, tint: [0.86, 0.38, 0.22], tintAmt: 0.30 },
-            { presetId: 'r2-monument-spire-tower',  count: 3, scale: [12, 17], embed: 0.24, minSlope: 0.0, maxSlope: 0.45, minH: 0.05, maxH: 0.70, minRoadDist: 85 },
-            { presetId: 'r2-desert-boulder-scree',  count: 14, scale: [3.2, 6.2], embed: 0.28, minSlope: 0.0, maxSlope: 0.55, minH: 0.02, maxH: 0.60, minRoadDist: 36 }
+            { presetId: 'r2-monument-spire-tower', count: 1, anchor: 'west', offset: [0, 0], scale: [18.5, 20.5], yawDeg: [-10, 10], embed: 0.20, tint: [0.64, 0.28, 0.20], tintAmt: 0.52 },
+            { presetId: 'r2-monument-mitten-butte', count: 1, anchor: 'east', offset: [0, 0], scale: [17.5, 19.5], yawDeg: [165, 190], embed: 0.20, tint: [0.64, 0.28, 0.20], tintAmt: 0.52 },
+            { presetId: 'r2-monument-spire-tower', count: 1, anchor: 'gap',  offset: [0, 0], scale: [13.5, 15.5], yawDeg: [-25, 25], embed: 0.22, tint: [0.68, 0.30, 0.22], tintAmt: 0.48 },
+            { presetId: 'r2-desert-boulder-scree', count: 10, role: 'talus-toe', scale: [3.4, 6.4], embed: 0.32, minRoadDist: 36, tint: [0.62, 0.28, 0.20], tintAmt: 0.48 }
         ],
         cameras: {
-            hero:    { pos: [6, 56, 335],    target: [0, 48, -90] },
-            ground:  { pos: [4, 18, 225],    target: [0, 44, -95] },
-            aerial:  { pos: [310, 290, 355], target: [0, 32, -20] },
-            falloff: { pos: [600, 285, 565], target: [0, 18, 0] }
+            hero:    { pos: [14, 28, 195],   target: [-4, 68, -72] },
+            ground:  { pos: [18, 20, 138],   target: [-8, 66, -70] },
+            aerial:  { pos: [305, 300, 345], target: [0, 36, -45] },
+            falloff: { pos: [600, 290, 560], target: [0, 18, 0] }
         }
     },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      07 · Ref 7 + Ref 8 (Capitol Monolith Dome & Sheer Cliff): Towering steep multi-buttressed rose-salmon sandstone monolith dome rising
+      against bright crisp blue sky, with a sheer stratified overhanging cliff wall on the right (Ref 8) & calm 2.5D rainwater desert lake!
+    --------------------------------------------------------------------------------------------------------------------------------------*/
     {
         index: 7,
-        id: 'navajo-dome-lake',
-        name: 'Navajo Dome & Desert Lake',
-        subtitle: 'Exfoliated salmon sandstone batholith dome rising behind a settled 2.5D desert lake',
-        tags: ['Dome', 'Lake', 'River', 'Road'],
+        id: 'capitol-monolith-dome',
+        name: 'Capitol Monolith & Lake',
+        subtitle: 'Ref 07/08 · Towering rose-salmon monolith dome, sheer right cliff & calm 2.5D desert lake',
+        tags: ['Monolith', 'Cliff', 'Lake'],
         defaultSeed: 7523,
-        defaultLighting: 'golden',
+        defaultLighting: 'crisp',
         baseLandscape: null,
         fallbackLandform: 'batholith_dome',
         materialTheme: 9,
         strataColumnPreset: 'painted-desert',
-        plainAlbedo: [0.46, 0.30, 0.19],
-        falloff: { inner: 0.58, outer: 0.95, warp: 0.10 },
+        useStrataColumn: false,
+        palette: {
+            rockA:  srgb(138, 76, 60),
+            rockB:  srgb(214, 138, 108),
+            coarse: srgb(166, 98, 76),
+            fine:   srgb(206, 146, 110)
+        },
+        plainAlbedo: srgb(198, 138, 104),
+        baseFloorM: 16,
+        initialFineM: 0.45,
+        falloff: { inner: 0.58, outer: 0.95, warp: 0.11 },
         showGrass: true,
-        showCalvedRocks: true,
         heroRockId: 'r2-navajo-buttress-dome',
         terrainParams: {
-            relief: 142,
-            roughness: 0.46,
-            strataStrength: 0.84,
-            strataFreq: 9.0,
-            headwaterFlow: 0.86,
-            oasisSpring: true,
+            relief: 148,
+            roughness: 0.48,
+            rockHardness: 0.58,
+            strataStrength: 0.88,
+            strataFreq: 10.0,
+            headwaterFlow: 0.78,
             lakeRetention: 0.98,
-            windAzimuth: 32,
-            windSpeed: 0.58
+            windAzimuth: 30,
+            windSpeed: 0.34
         },
         erosionPhases: [
-            { mode: 'hydraulic', label: 'Dome Runoff',    steps: 85, params: { rainIntensity: 0.72, erosionStrength: 0.64, headwaterFlow: 0.88, oasisSpring: true, lakeRetention: 0.98, evaporation: 0.12 } },
-            { mode: 'thermal',   label: 'Talus Skirt',    steps: 14 },
-            { mode: 'water',     label: '2.5D Lake Fill', steps: 42, params: { headwaterFlow: 0.94, oasisSpring: true, lakeRetention: 0.99, evaporation: 0.02, rainIntensity: 0.16 } },
-            { mode: 'wind',      label: 'Shore Sand',     steps: 42, params: { windSpeed: 0.62, windSandSupply: 0.54, dryAeolianMode: 0.72, windShiftMode: 0 } }
+            { mode: 'hydraulic', label: 'Dome Runoff',     steps: 70, params: { rainIntensity: 0.66, erosionStrength: 0.58, headwaterFlow: 0.82, lakeRetention: 0.98, evaporation: 0.14 } },
+            { mode: 'thermal',   label: 'Buttress Scree',  steps: 18 },
+            { mode: 'water',     label: '2.5D Basin Lake', steps: 40, params: { headwaterFlow: 0.88, lakeRetention: 0.99, evaporation: 0.02, rainIntensity: 0.06 } }
         ],
         buildFeatures(rng)
         {
-            const lx = rng.signed() * 24, lz = 72 + rng.signed() * 20;
-            const dx = -lx * 0.6, dz = -118 + rng.signed() * 18;
+            const dx = rng.signed() * 14, dz = -95 + rng.signed() * 14;
             return {
-                roads: [
-                    { kind: 'dirt', widthM: 11, points: jitterPts(rng, [[-395, 210], [-145, 205], [75, 215], [275, 165], [405, 65]], 24) }
-                ],
+                roads: [],
                 splines: [
-                    { mode: 'lake',  width: 215, amount: 34, bankSmooth: 0.52, meander: 0.12, waterSeed: 8.2, points: [[lx - 42, lz], [lx, lz + 14], [lx + 44, lz - 6]] },
-                    { mode: 'river', width: 46, amount: 18, bankSmooth: 0.50, meander: 0.18, waterSeed: 3.6, points: [[lx - 85, lz - 15], [lx - 185, lz - 65], [lx - 265, lz - 125]] }
+                    { mode: 'lake', width: 175, targetY: 8.5, bankSmooth: 0.52, guideErode: 0.7, guideSpring: 0.92, springRange: [0.0, 1.0], waterSeed: 6.4, points: [[-105, 88], [-62, 108], [-18, 92]] }
                 ],
                 landforms: [
                     CreateTerrainLayer('landform_primitive', {
-                        name: 'Navajo Batholith Dome Massif', archetype: 'batholith_dome', combine: 'smin',
-                        centerX: dx, centerZ: dz, radiusM: 185, heightM: 128, profileCurve: 1.15, detailRoughness: 0.18, blendK: 28,
-                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 120, edgeFloor: 0.0 }
+                        name: 'Rose Sandstone Slickrock Skirt', archetype: 'hills', combine: 'add',
+                        heightM: 34, detailRoughness: 0.36,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 115, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('ridged', {
+                        name: 'Eroded Sandstone Ribs', combine: 'add', amplitude: 22, scale: 2.5, octaves: 5, sharpness: 0.56, warp: 0.38,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 130, edgeFloor: 0.0 }
                     }),
                     CreateTerrainLayer('landform_primitive', {
-                        name: 'West Sandstone Rim', archetype: 'ridges', combine: 'add',
-                        centerX: -245, centerZ: -175, radiusM: 150, heightM: 68, ridgeSharpness: 0.58, detailRoughness: 0.24,
-                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 110, edgeFloor: 0.0 }
+                        name: 'Capitol Monolith Base Massif', archetype: 'stepped_butte', combine: 'add',
+                        centerX: dx, centerZ: dz, radiusM: 158, heightM: 86, footprintPower: 1.75, cliffSteepness: 0.76, talusApron: 0.56, strataSteps: 6, detailRoughness: 0.62,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 95, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'East Overhanging Rim Escarpment', archetype: 'stepped_butte', combine: 'add',
+                        centerX: 225, centerZ: -18, radiusM: 148, heightM: 82, footprintPower: 1.80, cliffSteepness: 0.80, talusApron: 0.52, strataSteps: 6, detailRoughness: 0.62,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 85, edgeFloor: 0.0 }
                     }),
                     CreateTerrainLayer('multifractal', {
-                        name: 'Canyon Floor & Shore', combine: 'add', amplitude: 18, scale: 0.0046, octaves: 5, seed: rng.int(100, 9999),
-                        falloff: { mode: 'soft', distance: 160, edgeFloor: 0.0 }
+                        name: 'Slickrock Foreground Bench', combine: 'add', amplitude: 14, scale: 2.8, octaves: 4, warp: 0.34,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 150, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('terrace', {
+                        name: 'Wingate Monolith Bedding', bedCount: 9, strength: 0.44, dipDeg: 3.0, strikeDeg: 16
                     })
                 ],
-                anchors: { dome: [dx, dz], lake: [lx, lz] }
+                anchors: { dome: [dx, dz], cliff: [162, 12] }
             };
         },
         rockSpecs: [
-            { presetId: 'r2-navajo-buttress-dome',    count: 1, anchor: 'dome', offset: [0, 26], scale: [18.0, 20.5], yawDeg: [-22, 22], embed: 0.28 },
-            { presetId: 'r2-granite-boulder-cluster', count: 5, scale: [8, 13], embed: 0.28, minSlope: 0.02, maxSlope: 0.55, minH: 0.08, maxH: 0.72, minRoadDist: 38, minAnchorDist: 105 },
-            { presetId: 'r2-red-canyon-wall',         count: 3, scale: [13, 18], embed: 0.28, minSlope: 0.06, maxSlope: 0.70, minH: 0.16, maxH: 0.85, minRoadDist: 55, minAnchorDist: 120 }
+            { presetId: 'r2-navajo-buttress-dome', count: 1, anchor: 'dome',  offset: [0, 8], scale: [18.5, 20.5], yawDeg: [-14, 14], embed: 0.28, tint: [0.84, 0.52, 0.40], tintAmt: 0.46 },
+            { presetId: 'r2-red-canyon-wall',      count: 1, anchor: 'cliff', offset: [0, 0], scale: [16.5, 18.5], yawDeg: [-95, -80], embed: 0.24, tint: [0.76, 0.44, 0.30], tintAmt: 0.46 },
+            { presetId: 'r2-desert-boulder-scree', count: 8, role: 'talus-toe', scale: [3.2, 5.8], embed: 0.32, tint: [0.80, 0.48, 0.36], tintAmt: 0.44 }
         ],
         cameras: {
-            hero:    { pos: [18, 74, 275],   target: [0, 62, -95] },
-            ground:  { pos: [16, 28, 185],   target: [0, 56, -95] },
-            aerial:  { pos: [305, 295, 345], target: [0, 40, -15] },
-            falloff: { pos: [600, 285, 560], target: [0, 20, 0] }
+            hero:    { pos: [12, 34, 212],   target: [0, 74, -85] },
+            ground:  { pos: [8, 22, 148],    target: [0, 72, -85] },
+            aerial:  { pos: [305, 300, 345], target: [0, 38, -20] },
+            falloff: { pos: [600, 290, 560], target: [0, 18, 0] }
         }
     },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      08 · Ref 10 (Twin Razor Flatiron Fins): Opposite-tilted dark-crimson razor monolith fins erupting from a vivid rust-coral red flat
+      desert basin with angular dark scree boulders & a sweeping pale misty mountain range across the distant back horizon!
+    --------------------------------------------------------------------------------------------------------------------------------------*/
     {
         index: 8,
-        id: 'tilted-flatiron-ridge',
-        name: 'Tilted Flatiron Ridge',
-        subtitle: 'Uplifted fault escarpment, dipping Rock 2.0 hogback flatirons, scree & valley road',
-        tags: ['Flatirons', 'Fault', 'Talus', 'Road'],
+        id: 'twin-razor-fins',
+        name: 'Twin Razor Flatiron Fins',
+        subtitle: 'Ref 10 · Opposite-tilted jagged dark fins erupting from a vivid red basin & misty range',
+        tags: ['Flatirons', 'Razor Fins', 'Basin'],
         defaultSeed: 8614,
-        defaultLighting: 'golden',
-        baseLandscape: 'fault-escarpment',
+        defaultLighting: 'misty',
+        baseLandscape: null,
         fallbackLandform: 'hogback_range',
         materialTheme: 0,
-        strataColumnPreset: 'grand-canyon',
-        plainAlbedo: [0.32, 0.18, 0.11],
-        falloff: { inner: 0.60, outer: 0.96, warp: 0.10 },
+        strataColumnPreset: 'painted-desert',
+        useStrataColumn: false,
+        palette: {
+            rockA:  srgb(126, 62, 54),
+            rockB:  srgb(162, 168, 174), // Pale misty grey distant ridge summits (exact Ref 10!)
+            coarse: srgb(108, 86, 84),
+            fine:   srgb(208, 76, 54)    // Vivid rust-coral red flat basin floor!
+        },
+        plainAlbedo: srgb(198, 78, 56),
+        baseFloorM: 12,
+        initialFineM: 1.65,
+        falloff: { inner: 0.62, outer: 0.96, warp: 0.12 },
         showGrass: false,
-        showCalvedRocks: true,
-        heroRockId: 'r2-flatiron-hogback-row',
+        heroRockId: 'r2-razor-dike-fins',
         terrainParams: {
-            relief: 146,
-            roughness: 0.56,
-            strataStrength: 0.84,
-            strataFreq: 9.0,
-            strataDip: 18.0,
-            faultWeakness: 0.78,
-            rockfallRate: 0.62,
-            windAzimuth: 55,
-            windSpeed: 0.62
+            relief: 145,
+            roughness: 0.50,
+            rockHardness: 0.68,
+            strataStrength: 0.62,
+            strataFreq: 6.5,
+            strataDip: 22.0,
+            windAzimuth: 48,
+            windSpeed: 0.42,
+            dryAeolianMode: 0.45
         },
         erosionPhases: [
-            { mode: 'hydraulic', label: 'Fault Gullies',   steps: 78, params: { rainIntensity: 0.70, erosionStrength: 0.68, sedimentCapacity: 0.78, evaporation: 0.34 } },
-            { mode: 'thermal',   label: 'Scree Rockfall',  steps: 24 },
-            { mode: 'wind',      label: 'Ridge Wind',      steps: 58, params: { windSpeed: 0.68, windSandSupply: 0.56, dryAeolianMode: 0.78, windShiftMode: 0 } }
+            { mode: 'hydraulic', label: 'Distant Range',  steps: 60, params: { rainIntensity: 0.64, erosionStrength: 0.58, evaporation: 0.48 } },
+            { mode: 'thermal',   label: 'Angular Scree',  steps: 22 },
+            { mode: 'wind',      label: 'Red Basin Wind', steps: 42, params: { windSpeed: 0.46, windSandSupply: 0.30, dryAeolianMode: 0.45, windShiftMode: 0 } }
         ],
         buildFeatures(rng)
         {
+            const fx = rng.signed() * 14, fz = -24 + rng.signed() * 12;
             return {
-                roads: [
-                    { kind: 'asphalt', widthM: 12, points: jitterPts(rng, [[-340, 310], [-145, 225], [25, 165], [215, 105], [395, 25]], 24) }
-                ],
+                roads: [],
                 splines: [
-                    { mode: 'grade', width: 88, amount: 20, bankSmooth: 0.66, meander: 0.10, points: jitterPts(rng, [[-320, 300], [-130, 215], [25, 160], [205, 100], [380, 25]], 20) }
+                    { mode: 'grade', width: 340, targetY: 12.0, bankSmooth: 0.56, fineSeed: 2.2, points: [[-180, 110], [0, 80], [180, 110]] }
                 ],
                 landforms: [
                     CreateTerrainLayer('landform_primitive', {
-                        name: 'Uplifted Hogback Ridge', archetype: 'hogback_range', combine: 'add',
-                        centerX: 15, centerZ: -65, radiusM: 155, lengthM: 340, heightM: 74, azimuthDeg: -22, detailRoughness: 0.22,
-                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 120, edgeFloor: 0.0 }
+                        name: 'Distant North-West Misty Peak', archetype: 'knife_arete', combine: 'add',
+                        centerX: -235, centerZ: -255, radiusM: 145, lengthM: 280, heightM: 128, azimuthDeg: 26, detailRoughness: 0.52,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 95, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'Distant North Misty Massif', archetype: 'hogback_range', combine: 'add',
+                        centerX: 0, centerZ: -315, radiusM: 155, lengthM: 360, heightM: 138, azimuthDeg: 4, detailRoughness: 0.54,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 95, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'Distant North-East Misty Peak', archetype: 'knife_arete', combine: 'add',
+                        centerX: 245, centerZ: -245, radiusM: 145, lengthM: 280, heightM: 126, azimuthDeg: -24, detailRoughness: 0.52,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 95, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('multifractal', {
+                        name: 'Red Desert Basin Floor', combine: 'add', amplitude: 9, scale: 3.2, octaves: 4, warp: 0.34,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 160, edgeFloor: 0.0 }
                     })
                 ],
-                anchors: { ridge: [10, -55] }
+                anchors: { fins: [fx, fz] }
             };
         },
         rockSpecs: [
-            { presetId: 'r2-flatiron-hogback-row', count: 1, anchor: 'ridge', offset: [-125, 38], scale: [14.5, 17.0], yawDeg: [-26, -16], embed: 0.26, tint: [0.88, 0.36, 0.20], tintAmt: 0.30 },
-            { presetId: 'r2-flatiron-hogback-row', count: 1, anchor: 'ridge', offset: [0, -8],    scale: [16.5, 19.5], yawDeg: [-24, -14], embed: 0.26, tint: [0.88, 0.36, 0.20], tintAmt: 0.30 },
-            { presetId: 'r2-flatiron-hogback-row', count: 1, anchor: 'ridge', offset: [132, -52], scale: [14.0, 16.5], yawDeg: [-28, -16], embed: 0.26, tint: [0.88, 0.36, 0.20], tintAmt: 0.30 },
-            { presetId: 'r2-red-canyon-wall',      count: 3, scale: [12, 16], embed: 0.28, minSlope: 0.08, maxSlope: 0.72, minH: 0.16, maxH: 0.84, minRoadDist: 65, minAnchorDist: 115 },
-            { presetId: 'r2-desert-boulder-scree', count: 12, scale: [3.2, 6.2], embed: 0.28, minSlope: 0.04, maxSlope: 0.62, minH: 0.06, maxH: 0.68, minRoadDist: 30 }
+            { presetId: 'r2-razor-dike-fins',      count: 1, anchor: 'fins', offset: [0, 0], scale: [18.0, 20.5], yawDeg: [-8, 8], embed: 0.24, tint: [0.48, 0.26, 0.22], tintAmt: 0.56 },
+            { presetId: 'r2-desert-boulder-scree', count: 8, role: 'erosion-ridge', scale: [3.2, 6.2], embed: 0.34, minAnchorDist: 55, tint: [0.46, 0.40, 0.40], tintAmt: 0.58 }
         ],
         cameras: {
-            hero:    { pos: [-145, 138, 295], target: [22, 66, -45] },
-            ground:  { pos: [-95, 58, 205],   target: [18, 60, -45] },
-            aerial:  { pos: [310, 305, 345],  target: [0, 44, 0] },
-            falloff: { pos: [600, 290, 560],  target: [0, 24, 0] }
+            hero:    { pos: [6, 32, 185],    target: [0, 56, -32] },
+            ground:  { pos: [4, 22, 138],    target: [2, 58, -32] },
+            aerial:  { pos: [305, 300, 345], target: [0, 32, -45] },
+            falloff: { pos: [600, 290, 560], target: [0, 18, 0] }
         }
     },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      09 · Ref 9 (Bryce Wall Street & Hoodoos): Looking straight through a narrow deep shadowed burnt-orange vertical canyon slot along a
+      clean winding compacted sandy dirt trail toward glowing sunlit cream-white & coral hoodoo spires in the open amphitheater ahead!
+    --------------------------------------------------------------------------------------------------------------------------------------*/
     {
         index: 9,
-        id: 'hoodoo-badlands-amphitheater',
-        name: 'Hoodoo Badlands Basin',
-        subtitle: 'Wind- & rain-eroded badlands bowl, Rock 2.0 Bryce hoodoo colonnades, pool & trail road',
-        tags: ['Hoodoos', 'Badlands', 'Lake', 'Wind'],
+        id: 'bryce-wall-street-hoodoos',
+        name: 'Bryce Slot & Hoodoos',
+        subtitle: 'Ref 09 · Narrow shadowed canyon corridor & dirt trail framing sunlit cream hoodoo spires',
+        tags: ['Hoodoos', 'Slot Canyon', 'Trail'],
         defaultSeed: 9731,
-        defaultLighting: 'golden',
-        baseLandscape: 'badlands-domes',
+        defaultLighting: 'crisp',
+        baseLandscape: null,
         fallbackLandform: 'badlands',
         materialTheme: 0,
         strataColumnPreset: 'painted-desert',
-        plainAlbedo: [0.38, 0.24, 0.15],
+        useStrataColumn: false,
+        palette: {
+            rockA:  srgb(118, 52, 30),
+            rockB:  srgb(198, 106, 58),
+            coarse: srgb(154, 78, 46),
+            fine:   srgb(218, 168, 124)
+        },
+        plainAlbedo: srgb(178, 104, 62),
+        baseFloorM: 10,
+        initialFineM: 0.35,
         falloff: { inner: 0.58, outer: 0.95, warp: 0.11 },
         showGrass: false,
-        showCalvedRocks: true,
         heroRockId: 'r2-bryce-hoodoo-colonnade',
         terrainParams: {
-            relief: 116,
-            roughness: 0.66,
-            rockHardness: 0.30,
+            relief: 138,
+            roughness: 0.56,
+            rockHardness: 0.42,
             strataStrength: 0.94,
-            strataFreq: 13.0,
-            windAzimuth: 62,
-            windSpeed: 0.84,
-            dryAeolianMode: 0.82
+            strataFreq: 13.5,
+            windAzimuth: 58,
+            windSpeed: 0.36,
+            dryAeolianMode: 0.42
         },
         erosionPhases: [
-            { mode: 'hydraulic', label: 'Badlands Rills',  steps: 85, params: { rainIntensity: 0.72, erosionStrength: 0.78, lakeRetention: 0.86, evaporation: 0.22 } },
-            { mode: 'thermal',   label: 'Clay Slumping',   steps: 14 },
-            { mode: 'wind',      label: 'Wind Scouring',   steps: 88, params: { windSpeed: 0.84, windSandSupply: 0.62, dryAeolianMode: 0.85, windShiftMode: 0 } },
-            { mode: 'water',     label: 'Basin Pool',      steps: 24, params: { lakeRetention: 0.94, evaporation: 0.04, rainIntensity: 0.14 } }
+            { mode: 'hydraulic', label: 'Slot & Rills',   steps: 72, params: { rainIntensity: 0.68, erosionStrength: 0.68, evaporation: 0.46 } },
+            { mode: 'thermal',   label: 'Wall Talus',     steps: 18 },
+            { mode: 'wind',      label: 'Canyon Draft',   steps: 32, params: { windSpeed: 0.40, windSandSupply: 0.25, dryAeolianMode: 0.42, windShiftMode: 0 } }
         ],
         buildFeatures(rng)
         {
-            const bx = rng.signed() * 20, bz = -15 + rng.signed() * 18;
+            const trailPts = jitterPts(rng, [[6, 265], [-10, 145], [8, 35], [-6, -75], [4, -185]], 10);
             return {
                 roads: [
-                    { kind: 'dirt', widthM: 10, points: jitterPts(rng, [[bx - 14, 375], [bx + 8, 195], [bx - 6, 45], [bx + 22, -135], [bx - 20, -345]], 24) }
+                    { kind: 'dirt', widthM: 11, points: trailPts }
                 ],
                 splines: [
-                    { mode: 'lake', width: 120, amount: 24, bankSmooth: 0.56, meander: 0.14, waterSeed: 4.0, points: [[bx - 18, bz - 55], [bx + 12, bz - 40]] }
+                    { mode: 'canyon', width: 82, seedDepth: 112, bankSmooth: 0.24, guideErode: 1.0, fineSeed: 1.6, points: jitterPts(rng, [[4, 330], [-12, 185], [10, 45], [-6, -85]], 10) },
+                    { mode: 'grade',  width: 265, targetY: 16, bankSmooth: 0.50, guideErode: 0.45, fineSeed: 1.4, points: [[-95, -185], [0, -215], [95, -185]] }
                 ],
-                landforms: [],
-                anchors: { bowl: [bx, bz] }
+                landforms: [
+                    CreateTerrainLayer('landform_primitive', {
+                        name: 'Bryce Fluted Badlands Plateau', archetype: 'badlands', combine: 'add',
+                        heightM: 108, fluteDepth: 0.86, strataSteps: 10, ridgeSharpness: 0.78, detailRoughness: 0.48,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 95, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('voronoi', {
+                        name: 'Amphitheater Rim Buttresses', combine: 'add', variant: 0, amplitude: 32, scale: 2.8, jitter: 0.84, sharpness: 0.62, warp: 0.36,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 120, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('multifractal', {
+                        name: 'Badlands Rim Relief', combine: 'add', amplitude: 22, scale: 3.2, octaves: 5, warp: 0.40,
+                        seed: rng.int(100, 9999), falloff: { mode: 'soft', distance: 135, edgeFloor: 0.0 }
+                    }),
+                    CreateTerrainLayer('terrace', {
+                        name: 'Claron Limestone Hoodoo Tiers', bedCount: 11, strength: 0.50, dipDeg: 2.0, strikeDeg: 12
+                    })
+                ],
+                anchors: { bowl: [0, -175], slot: [0, 58] }
             };
         },
         rockSpecs: [
-            { presetId: 'r2-bryce-hoodoo-colonnade', count: 1, anchor: 'bowl', offset: [-78, -22], scale: [10.5, 12.5], yawDeg: [18, 42], embed: 0.24 },
-            { presetId: 'r2-bryce-hoodoo-colonnade', count: 1, anchor: 'bowl', offset: [82, -32],  scale: [10.0, 12.2], yawDeg: [-42, -18], embed: 0.24 },
-            { presetId: 'r2-bryce-hoodoo-colonnade', count: 1, anchor: 'bowl', offset: [0, -108],  scale: [11.5, 13.5], yawDeg: [-16, 16], embed: 0.24 },
-            { presetId: 'r2-bryce-hoodoo-solo',      count: 10, scale: [6.8, 11.2], embed: 0.26, minSlope: 0.0, maxSlope: 0.54, minH: 0.08, maxH: 0.78, minRoadDist: 34 },
-            { presetId: 'r2-yardang-pedestal',       count: 4, scale: [6.5, 9.5], embed: 0.26, minSlope: 0.0, maxSlope: 0.48, minH: 0.08, maxH: 0.74, minRoadDist: 36 }
+            { presetId: 'r2-red-canyon-wall',        count: 1, anchor: 'slot', offset: [-66, 0],  scale: [13.5, 15.0], yawDeg: [84, 92], embed: 0.20, tint: [0.68, 0.30, 0.16], tintAmt: 0.50 },
+            { presetId: 'r2-red-canyon-wall',        count: 1, anchor: 'slot', offset: [66, -12], scale: [13.5, 15.0], yawDeg: [-92, -84], embed: 0.20, tint: [0.68, 0.30, 0.16], tintAmt: 0.50 },
+            { presetId: 'r2-bryce-hoodoo-colonnade', count: 1, anchor: 'bowl', offset: [0, -12],  scale: [14.5, 16.5], yawDeg: [-12, 12], embed: 0.24, tint: [0.96, 0.88, 0.78], tintAmt: 0.45 },
+            { presetId: 'r2-bryce-hoodoo-solo',      count: 1, anchor: 'bowl', offset: [-72, -38], scale: [12.0, 14.0], yawDeg: [10, 35], embed: 0.24, tint: [0.94, 0.82, 0.70], tintAmt: 0.42 },
+            { presetId: 'r2-bryce-hoodoo-solo',      count: 1, anchor: 'bowl', offset: [74, -42],  scale: [11.5, 13.5], yawDeg: [-35, -10], embed: 0.24, tint: [0.94, 0.82, 0.70], tintAmt: 0.42 }
         ],
         cameras: {
-            hero:    { pos: [8, 126, 268],   target: [0, 52, -45] },
-            ground:  { pos: [6, 48, 152],    target: [0, 48, -45] },
-            aerial:  { pos: [295, 295, 335], target: [0, 38, -10] },
-            falloff: { pos: [595, 285, 555], target: [0, 20, 0] }
+            hero:    { pos: [2, 32, 168],    target: [0, 52, -165] },
+            ground:  { pos: [-2, 22, 118],   target: [0, 54, -165] },
+            aerial:  { pos: [295, 305, 335], target: [0, 38, -25] },
+            falloff: { pos: [595, 290, 555], target: [0, 18, 0] }
         }
     },
+
+    /*--------------------------------------------------------------------------------------------------------------------------------------
+      10 · Ref 11 (Sunset Crescent Dunes & Oasis): Pure sweeping golden-apricot sand dunes sculpted by spike-free real GPU dry-aeolian wind
+      + 2-pass 33.9° avalanche slipfaces, cradling a serene curved emerald 2.5D oasis lagoon + lush shoreline grass (ZERO random rocks!).
+    --------------------------------------------------------------------------------------------------------------------------------------*/
     {
         index: 10,
         id: 'crescent-dunes-oasis',
         name: 'Crescent Dunes & Oasis',
-        subtitle: 'Golden 34° slipface dunes, artesian emerald oasis lagoon, twin razor dike fins & caravan track',
-        tags: ['Dunes', 'Oasis', 'Wind', 'Fins'],
+        subtitle: 'Ref 11 · Pure sweeping golden sunset dunes, 2.5D emerald oasis & shoreline grass',
+        tags: ['Dunes', 'Oasis', 'Wind', 'Lake'],
         defaultSeed: 1024,
         defaultLighting: 'sunset',
         baseLandscape: 'desert-oasis-erg',
         fallbackLandform: 'barchan_dune',
         materialTheme: 9,
         strataColumnPreset: 'painted-desert',
+        useStrataColumn: false,
+        palette: null, // Uses the exact stock desert-oasis-erg golden-apricot & emerald palette!
         plainAlbedo: [0.54, 0.34, 0.16],
         falloff: { inner: 0.58, outer: 0.96, warp: 0.12 },
         showGrass: true,
-        showCalvedRocks: false,
-        heroRockId: 'r2-razor-dike-fins',
+        heroRockId: 'r2-desert-boulder-scree',
         terrainParams: {
             relief: 132,
-            roughness: 0.46,
+            roughness: 0.44,
             windAzimuth: 30,
-            windSpeed: 0.90,
-            windSandSupply: 1.0,
+            windSpeed: 0.82,
+            windSandSupply: 0.88,
             dryAeolianMode: 0.96,
             windShiftMode: 0,
             oasisSpring: true,
             headwaterFlow: 0.84,
-            lakeRetention: 0.98,
-            evaporation: 0.16
+            lakeRetention: 0.99,
+            evaporation: 0.14
         },
         erosionPhases: [
-            { mode: 'wind',    label: 'Aeolian Saltation', steps: 125, params: { windSpeed: 0.92, windSandSupply: 1.0, dryAeolianMode: 0.96, windShiftMode: 0, oasisSpring: true, lakeRetention: 0.98 } },
-            { mode: 'thermal', label: '34° Slipface',      steps: 10 },
-            { mode: 'water',   label: 'Artesian Oasis',    steps: 36,  params: { oasisSpring: true, headwaterFlow: 0.90, lakeRetention: 0.99, evaporation: 0.02, rainIntensity: 0.08 } }
+            { mode: 'wind',  label: 'Aeolian Saltation', steps: 110, params: { windSpeed: 0.82, windSandSupply: 0.88, dryAeolianMode: 0.96, windShiftMode: 0, oasisSpring: true, lakeRetention: 0.99 } },
+            { mode: 'water', label: 'Artesian Oasis',    steps: 36,  params: { oasisSpring: true, headwaterFlow: 0.90, lakeRetention: 0.99, evaporation: 0.02, rainIntensity: 0.04 } }
         ],
-        buildFeatures(rng)
+        buildFeatures()
         {
             return {
-                roads: [
-                    { kind: 'dirt', widthM: 9, points: jitterPts(rng, [[-380, 275], [-165, 195], [-15, 145], [165, 195], [375, 280]], 26) }
-                ],
+                roads: [],
                 splines: [],
                 landforms: [],
-                anchors: { oasis: [-20, -15] }
+                anchors: {}
             };
         },
-        rockSpecs: [
-            { presetId: 'r2-razor-dike-fins',  count: 1, anchor: 'oasis', offset: [115, -95], scale: [14.5, 17.5], yawDeg: [-32, -12], embed: 0.28 },
-            { presetId: 'r2-razor-dike-fins',  count: 1, anchor: 'oasis', offset: [-145, -135], scale: [11.0, 14.0], yawDeg: [18, 38], embed: 0.30 },
-            { presetId: 'r2-yardang-pedestal', count: 4, scale: [7.0, 10.5], embed: 0.28, minSlope: 0.0, maxSlope: 0.36, minH: 0.06, maxH: 0.58, minRoadDist: 42, minAnchorDist: 105 }
-        ],
+        // Pure sweeping dunes & emerald oasis — ZERO intrusive rock formations!
+        rockSpecs: [],
         cameras: {
-            hero:    { pos: [-18, 102, 310], target: [8, 34, -30] },
-            ground:  { pos: [-45, 42, 185],  target: [15, 28, -25] },
-            aerial:  { pos: [305, 290, 345], target: [0, 28, 0] },
-            falloff: { pos: [600, 285, 560], target: [0, 18, 0] }
+            hero:    { pos: [-18, 92, 295],  target: [4, 28, -35] },
+            ground:  { pos: [-38, 38, 178],  target: [8, 22, -30] },
+            aerial:  { pos: [305, 295, 345], target: [0, 26, 0] },
+            falloff: { pos: [600, 290, 560], target: [0, 16, 0] }
         }
     }
 ];
@@ -711,10 +987,10 @@ export function buildEditableTerrainStudioStack(preset, seed, bounds)
     {
         stack.push(CreateTerrainLayer('landform_primitive', {
             name: `${preset.name} Base`,
-            archetype: preset.fallbackLandform || 'canyons',
+            archetype: preset.fallbackLandform || 'barchan_dune',
             coverageMode: 'full_terrain',
             combine: 'replace',
-            heightM: preset.terrainParams.relief || 135,
+            heightM: preset.terrainParams.relief || 132,
             seed,
             falloff: { mode: 'soft', distance: Math.round(Math.min(bounds.width, bounds.depth) * 0.22), edgeFloor: 0.0 }
         }));
@@ -722,13 +998,14 @@ export function buildEditableTerrainStudioStack(preset, seed, bounds)
 
     for (const sp of feats.splines)
     {
+        const sMode = sp.mode === 'erg' ? 'grade' : sp.mode;
         stack.push(CreateTerrainLayer('spline', {
             name: `Spline · ${sp.mode}`,
-            splineMode: sp.mode,
+            splineMode: sMode,
             width: Math.round(sp.width * Math.min(sx, sz)),
-            amount: sp.amount,
-            bankSmooth: sp.bankSmooth,
-            meander: sp.meander,
+            amount: sp.seedDepth || 24,
+            bankSmooth: sp.bankSmooth ?? 0.5,
+            meander: 0.14,
             seed: rng.int(100, 9999),
             falloff: { mode: 'soft', distance: 90, edgeFloor: 0.0 },
             points: sp.points.map(mapPt)
@@ -737,11 +1014,11 @@ export function buildEditableTerrainStudioStack(preset, seed, bounds)
     for (const rd of feats.roads)
     {
         stack.push(CreateTerrainLayer('spline', {
-            name: rd.kind === 'asphalt' ? 'Desert Highway (Road)' : 'Desert Track (Road)',
+            name: rd.kind === 'asphalt' ? 'Desert Access Road' : 'Natural Desert Trail',
             splineMode: 'road',
             width: Math.round(rd.widthM * 1.45 * Math.min(sx, sz)),
-            amount: 8,
-            bankSmooth: 0.72,
+            amount: 4,
+            bankSmooth: 0.85,
             meander: 0.02,
             seed: rng.int(100, 9999),
             falloff: { mode: 'none', distance: 60, edgeFloor: 1.0 },
@@ -751,7 +1028,7 @@ export function buildEditableTerrainStudioStack(preset, seed, bounds)
 
     stack.push(CreateTerrainLayer('stratigraphic-beds', {
         name: 'Stratigraphic Column',
-        strataColumnEnabled: true,
+        strataColumnEnabled: preset.useStrataColumn !== false,
         strataColumnPreset: preset.strataColumnPreset || 'grand-canyon',
         strataStrength: preset.terrainParams.strataStrength ?? 0.86,
         strataFreq: preset.terrainParams.strataFreq ?? 10.0,
@@ -763,27 +1040,27 @@ export function buildEditableTerrainStudioStack(preset, seed, bounds)
     if (hasHyd)
     {
         stack.push(CreateTerrainLayer('sim-hydraulic', {
-            name: 'Rain & 2.5D Hydraulic Erosion',
-            headwaterFlow: preset.terrainParams.headwaterFlow ?? 0.68,
-            lakeRetention: preset.terrainParams.lakeRetention ?? 0.62,
+            name: 'Spline-Guided Hydraulic & 2.5D Water',
+            headwaterFlow: preset.terrainParams.headwaterFlow ?? 0.72,
+            lakeRetention: preset.terrainParams.lakeRetention ?? 0.68,
             enabled: true
         }));
     }
     if (hasThm)
     {
         stack.push(CreateTerrainLayer('sim-thermal-fracture', {
-            name: 'Thermal Talus & Rockfall',
+            name: 'Thermal Talus & Scree Aprons',
             enabled: true
         }));
     }
     if (hasWind)
     {
         stack.push(CreateTerrainLayer('sim-wind', {
-            name: 'Wind & Aeolian Saltation',
+            name: 'Spike-Free Aeolian Wind & Saltation',
             windAzimuth: preset.terrainParams.windAzimuth ?? 34,
-            windSpeed: preset.terrainParams.windSpeed ?? 0.84,
-            windSandSupply: preset.terrainParams.windSandSupply ?? 0.88,
-            dryAeolianMode: preset.terrainParams.dryAeolianMode ?? 1.0,
+            windSpeed: preset.terrainParams.windSpeed ?? 0.80,
+            windSandSupply: preset.terrainParams.windSandSupply ?? 0.78,
+            dryAeolianMode: preset.terrainParams.dryAeolianMode ?? 0.92,
             windShiftMode: 0,
             emitterMode: 'aeolian-wind',
             enabled: !hasHyd

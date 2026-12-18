@@ -15,8 +15,8 @@ export function bakeDesertRock2Sync(req)
         seed = 1042,
         weatheringMode = 'basic',
         resolution = null,
-        windSteps = 0,
-        rainSteps = 0
+        windSteps = 8,
+        rainSteps = 4
     } = req;
     const spec = DESERT_ROCK2_MAP[presetId] || DESERT_ROCK2_MAP['r2-red-canyon-wall'];
     const doc = buildDesertRock2Document(spec.id, seed, weatheringMode);
@@ -26,10 +26,10 @@ export function bakeDesertRock2Sync(req)
     if ((windSteps > 0 || rainSteps > 0) && doc.simulationStack?.length)
     {
         simulator = new Rock2RealtimeSimulator({
-            resolution: Math.min(72, Math.max(48, (resolution || spec.defaultRes || 72) - 4)),
-            particleCount: 1200,
-            rainParticleCount: 1400,
-            particlesPerStep: 140
+            resolution: Math.min(58, Math.max(46, (resolution || spec.defaultRes || 60) - 4)),
+            particleCount: 1000,
+            rainParticleCount: 1100,
+            particlesPerStep: 130
         });
         simulator.initializeFromCompiledStack(compiled, doc.simulationStack, doc);
         if (windSteps > 0)

@@ -1000,8 +1000,8 @@ export class Rock2RealtimeSimulator
                 strikeDeg: hp.strikeDeg,
                 jointDensity: hp.jointDensity,
                 cleavageStrength: hp.strataStrength ?? hp.cleavageStrength,
-                maxCarveDepth: Math.min(h * 5.2, 0.50 + 0.24 * scale),
-                maxDepositDepth: h * (0.65 + 0.65 * depScale)
+                maxCarveDepth: Math.min(h * 11.5, 1.35 + 0.72 * scale),
+                maxDepositDepth: h * (0.95 + 0.85 * depScale)
             });
             this._syncGpuSliceRange(0, this.tool.gz - 1);
             this.gpuDirtyZRange = { z0: 0, z1: this.tool.gz - 1 };
@@ -1210,8 +1210,8 @@ export class Rock2RealtimeSimulator
             strikeDeg: hp.strikeDeg,
             jointDensity: hp.jointDensity,
             cleavageStrength: hp.strataStrength ?? hp.cleavageStrength,
-            maxCarveDepth: Math.min(h * 5.2, 0.50 + 0.24 * scale),
-            maxDepositDepth: h * (0.65 + 0.65 * depScale),
+            maxCarveDepth: Math.min(h * 11.5, 1.35 + 0.72 * scale),
+            maxDepositDepth: h * (0.95 + 0.85 * depScale),
             evalMacroFallback: evalPoint
         });
         tool.bakeStructuralHardnessBand();
@@ -1440,7 +1440,7 @@ export class Rock2RealtimeSimulator
                     stepIndex: stepIdx,
                     particles: opts.particlesPerStep ?? this.particlesPerStep,
                     subSteps: opts.subSteps ?? 2,
-                    stepGain: opts.stepGain ?? 1.45,
+                    stepGain: opts.stepGain ?? 1.95,
                     captureTrails: captureTrails && (s === nSteps - 1),
                     maxCapturedTrails: 22
                 });
@@ -1475,6 +1475,13 @@ export class Rock2RealtimeSimulator
         {
             const totalSamples = Math.max(1, this.directionSectorCounts.reduce((a, b) => a + b, 0));
             this.directionSectorShares = this.directionSectorCounts.map(c => c / totalSamples);
+            // Keep narrow-band SDF Eikonal (|∇φ| ≈ 1) after deep anisotropic carving
+            if (this.windStepCount > 0 && (this.windStepCount % 28) === 0 && this.tool?.sdf)
+            {
+                redistanceSdfNarrowBand(this.tool.sdf, 3.2, 1);
+                this._syncGpuSliceRange(0, this.tool.gz - 1);
+                this.gpuDirtyZRange = { z0: 0, z1: this.tool.gz - 1 };
+            }
         }
 
         // Refresh volume/depth telemetry periodically without stalling 60 FPS

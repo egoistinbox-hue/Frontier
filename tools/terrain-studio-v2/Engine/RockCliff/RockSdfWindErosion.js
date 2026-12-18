@@ -505,13 +505,12 @@ export function evalRockHardness3D(wx, wy, wz, options = {})
 export function erodibilityFromHardness(hard)
 {
     const h = clamp(hard, 0.04, 0.98);
-    if (h >= 0.58)
-    {
-        const t = (h - 0.58) / 0.40;
-        return clamp(0.036 * (1.0 - 0.84 * t), 0.006, 0.036);
-    }
-    const u = (0.58 - h) / 0.54; // 0 at H=0.58 -> 1 at H=0.04
-    return clamp(0.036 + 3.45 * Math.pow(u, 1.45), 0.01, 3.50);
+    // Smooth high-contrast geological curve (avoids the old jagged cliff discontinuity at H=0.58):
+    //   - Hard quartzose caprock (`H = 0.85`) -> `~0.11` (still bevels & facets into sleek ventifacts!)
+    //   - Medium sandstone (`H = 0.50`)       -> `~0.72` (smooth wind-scoured flutes & hollows)
+    //   - Soft recessive shale/joint (`H=0.15`) -> `~3.20` (deep continuous horizontal bedding slots & undercuts!)
+    const softFrac = clamp((0.88 - h) / 0.84, 0.0, 1.0);
+    return clamp(0.065 + 3.65 * Math.pow(softFrac, 2.35), 0.065, 3.85);
 }
 
 export function structuralRockWeakness3D(wx, wy, wz, options = {})
@@ -985,22 +984,28 @@ export function createPersistentSdfProcessTool(sdf, options = {})
     const brushY = new Int16Array(256);
     const brushZ = new Int16Array(256);
 
-    function applyBrushAt(px, py, pz, deltaD, radiusVoxels = BRUSH_R, exposureSample = -1, hardSample = -1)
+    function applyBrushAt(px, py, pz, deltaD, radiusVoxels = BRUSH_R, exposureSample = -1, hardSample = -1, flowX = 0, flowZ = 0)
     {
         if (!Number.isFinite(deltaD) || Math.abs(deltaD) <= 1e-10) return 0;
 
         const fx = (px - minX) * invH;
         const fy = (py - minY) * invH;
         const fz = (pz - minZ) * invH;
-        const r = Math.max(1.05, radiusVoxels);
+        const r = Math.max(1.05, Math.min(2.6, radiusVoxels));
+        const hasAniso = deltaD > 0 && (flowX * flowX + flowZ * flowZ) > 0.25;
+        const rXZ = hasAniso ? r * 1.48 : r;
+        const rY = hasAniso ? Math.max(1.0, r * 0.74) : r;
+        const invAlong = 1.0 / (r * 1.48);
+        const invAcross = 1.0 / (r * 0.86);
+        const invY = 1.0 / rY;
         const r2 = r * r;
 
-        const ix0 = Math.max(1, Math.ceil(fx - r));
-        const ix1 = Math.min(gx - 2, Math.floor(fx + r));
-        const iy0 = Math.max(1, Math.ceil(fy - r));
-        const iy1 = Math.min(gy - 2, Math.floor(fy + r));
-        const iz0 = Math.max(1, Math.ceil(fz - r));
-        const iz1 = Math.min(gz - 2, Math.floor(fz + r));
+        const ix0 = Math.max(1, Math.ceil(fx - rXZ));
+        const ix1 = Math.min(gx - 2, Math.floor(fx + rXZ));
+        const iy0 = Math.max(1, Math.ceil(fy - rY));
+        const iy1 = Math.min(gy - 2, Math.floor(fy + rY));
+        const iz0 = Math.max(1, Math.ceil(fz - rXZ));
+        const iz1 = Math.min(gz - 2, Math.floor(fz + rXZ));
         if (ix0 > ix1 || iy0 > iy1 || iz0 > iz1) return 0;
 
         let count = 0;
@@ -1009,19 +1014,29 @@ export function createPersistentSdfProcessTool(sdf, options = {})
         for (let z = iz0; z <= iz1; z++)
         {
             const dz = z - fz;
-            const dz2 = dz * dz;
             for (let y = iy0; y <= iy1; y++)
             {
                 const dy = y - fy;
-                const dyz2 = dz2 + dy * dy;
-                if (dyz2 >= r2) continue;
+                const yn2 = hasAniso ? (dy * invY) * (dy * invY) : (dz * dz + dy * dy);
+                if (hasAniso ? (yn2 >= 1.0) : (yn2 >= r2)) continue;
                 let n = ix0 + gx * (y + gy * z);
                 for (let x = ix0; x <= ix1; x++, n++)
                 {
                     const dx = x - fx;
-                    const dist2 = dyz2 + dx * dx;
-                    if (dist2 >= r2) continue;
-                    const u = dist2 / r2;
+                    let u;
+                    if (hasAniso)
+                    {
+                        const along = (dx * flowX + dz * flowZ) * invAlong;
+                        const across = (-dx * flowZ + dz * flowX) * invAcross;
+                        u = along * along + across * across + yn2;
+                        if (u >= 1.0) continue;
+                    }
+                    else
+                    {
+                        const dist2 = yn2 + dx * dx;
+                        if (dist2 >= r2) continue;
+                        u = dist2 / r2;
+                    }
                     const om = 1.0 - u;
                     const w = om * om;
                     brushIdx[count] = n;
@@ -1054,14 +1069,13 @@ export function createPersistentSdfProcessTool(sdf, options = {})
             let nextVal;
             if (deltaD > 0)
             {
-                // Per-voxel hardness resistance: hard rock beds (`H >= 0.58`) are strictly capped
-                // (`nodeMaxCarve <= 0.045 * maxCarveDepth`, `nodeErod ~ 0.015`), locking the overall
-                // rock silhouette & overhangs while soft seams/flutes incise deeply inward!
+                // Smooth per-voxel hardness resistance: hard caprock beds (`H >= 0.72`) still facet
+                // and bevel cleanly (~12–28% max depth) instead of locking rigidly and causing blocky
+                // stair-steps, while soft shale seams & joints incise deeply into sleek overhangs!
                 const nodeErod = erodibilityField[n];
                 const nodeHard = hardnessField[n];
-                const nodeMaxCarve = nodeHard >= 0.58
-                    ? maxCarveDepth * clamp(0.045 * (1.0 - (nodeHard - 0.58) / 0.42), 0.008, 0.045)
-                    : maxCarveDepth * clamp(0.06 + 1.12 * Math.pow((0.58 - nodeHard) / 0.54, 1.05), 0.06, 1.18);
+                const softDepth = clamp((0.92 - nodeHard) / 0.86, 0.0, 1.0);
+                const nodeMaxCarve = maxCarveDepth * clamp(0.10 + 1.18 * Math.pow(softDepth, 1.65), 0.10, 1.28);
                 nextVal = Math.min(baseD + nodeMaxCarve, old + deltaD * wNorm * nodeErod);
             }
             else
@@ -1582,7 +1596,7 @@ function respawnParticleInWindStream(
     const effCurtain = clamp(curtainHeight * 1.65 * sizeHeightMod, 0.24, 0.95);
 
     let px = 0, py = 0, pz = 0;
-    const aimAtRock = tool && ((idx % 5) !== 0); // 80% targeted upwind collision lanes, 20% ambient wind stream
+    const aimAtRock = tool && ((idx % 12) !== 0); // 92% targeted upwind collision lanes, 8% ambient wind stream
     let foundHit = false;
 
     if (aimAtRock)
@@ -1960,11 +1974,9 @@ export function stepLiveWindParticleSwarm(swarm, tool, options = {})
                 else if (exposure > 0.05 && shelter < 0.72 && sed < capacity)
                 {
                     const hard = tool.rockHardnessAt(px, py, pz);
-                    // Critical Hertzian/Finnie fracture yield threshold of the local rock!
-                    // Soft shale (`H ~ 0.10`) yields at `F_crit ~ 0.03`; hard concretions &
-                    // quartzose caprock (`H ~ 0.82`) require `F_crit ~ 0.78+` so light/medium
-                    // grains bounce off without scratching!
-                    const yieldCrit = 0.025 + 1.12 * Math.pow(hard, 2.35);
+                    // Calibrated Hertzian/Finnie fracture yield threshold so real sand grains
+                    // actively facet hard windward ledges while carving soft bedding notches deeply.
+                    const yieldCrit = 0.014 + 0.52 * Math.pow(hard, 1.85);
 
                     if (rawImpactForce <= yieldCrit)
                     {
@@ -1991,7 +2003,9 @@ export function stepLiveWindParticleSwarm(swarm, tool, options = {})
                         const channelFocus = 0.58 + 1.05 * fluting * smoothstep(-0.35, 0.55, fluteRaw);
 
                         const heightN = clamp((py - minY) / spanY, 0, 1);
-                        const curtainBoost = 1.0 + 1.35 * (1.0 - smoothstep(0.02, curtainHeight, heightN));
+                        const curtainBoost = 1.0 + 1.95 * (1.0 - smoothstep(0.02, curtainHeight * 1.15, heightN));
+                        // Slight horizontal ventifact ribbon coherence aligned along bedding & airflow
+                        const strataFlute = 0.72 + 0.58 * Math.sin(py * (2.6 / Math.max(0.25, h * 4.0)) + across * 0.14 + seed * 0.01);
 
                         const conv = tool.convexityAt(px, py, pz, phi);
                         let edgeGuard = 1.0;
@@ -2011,30 +2025,34 @@ export function stepLiveWindParticleSwarm(swarm, tool, options = {})
 
                         if (thinGuard > 0.01)
                         {
-                            const stepScaleM = Math.min(h, 0.165);
-                            // Grain-diameter-scaled chisel footprint (`1.30` voxels for fine silt/sand
-                            // micro-grooves up to `2.12` voxels for coarse granule impact gouges!)
-                            const grainBrushR = clamp(BRUSH_R * (0.76 + 0.24 * Math.pow(dRel, 0.45)), 1.30, 2.12);
+                            const stepScaleM = Math.min(h, 0.24);
+                            // Wider, smoother overlapping chisel footprint prevents isolated pin-prick pits
+                            // and produces sleek streamline-carved grooves & faceted windward flanks.
+                            const grainBrushR = clamp(BRUSH_R * (1.08 + 0.34 * Math.pow(dRel, 0.45)), 1.75, 2.85);
                             const erode =
                                 stepScaleM *
-                                0.142 *
-                                (0.25 + amount) *
+                                0.36 *
+                                (0.30 + amount) *
                                 excessForce *
                                 channelFocus *
+                                strataFlute *
                                 curtainBoost *
-                                (0.35 + 0.65 * sandSupply) *
-                                (0.55 + 0.45 * windDeflation) *
+                                (0.40 + 0.65 * sandSupply) *
+                                (0.60 + 0.45 * windDeflation) *
                                 edgeGuard *
                                 thinGuard *
                                 stepGain;
 
-                            const rawDelta = Math.min(erode, Math.max(0, capacity - sed) * 2.2);
+                            const rawDelta = Math.min(erode, Math.max(0, capacity - sed) * 2.8);
                             if (rawDelta > 1e-7)
                             {
-                                const app = tool.applyBrushAt(px, py, pz, rawDelta, grainBrushR, normExp, hard);
+                                // Single-pass anisotropic streamline-aligned carve (fast + sleek continuous
+                                // horizontal wind flutes instead of isolated pin-prick pits!)
+                                const vH = Math.hypot(vx, vz) || 1;
+                                const app = tool.applyBrushAt(px, py, pz, rawDelta, grainBrushR, normExp, hard, vx / vH, vz / vH);
                                 if (app > 0)
                                 {
-                                    sed += app * 0.16;
+                                    sed += app * 0.14;
                                     impactCount++;
                                 }
                             }

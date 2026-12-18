@@ -2188,6 +2188,7 @@ class TerrainWorldStudioApp
                             const Factor = E.key === ']' ? 1.16 : (1.0 / 1.16);
                             SL.params.brushRadius = Number(Clamp((SL.params.brushRadius ?? 0.78) * Factor, 0.08, 6.0).toFixed(2));
                             this.rock2View?.setSculptBrushPreview(SL.params);
+                            this._syncBrushChipVisibility?.();
                             this.rebuildInspector();
                         }
                     }
@@ -2533,8 +2534,8 @@ class TerrainWorldStudioApp
                     this.refreshChrome();
                 });
 
-                const WidthM = Math.round(R.bounds.maxX - R.bounds.minX);
-                const DepthM = Math.round(R.bounds.maxZ - R.bounds.minZ);
+                const WidthM = Math.round(R.bounds.width ?? (R.bounds.maxX - R.bounds.minX) ?? 1000);
+                const DepthM = Math.round(R.bounds.depth ?? (R.bounds.maxZ - R.bounds.minZ) ?? 1000);
                 const SelBtn = MakeEl('button', 'row-select', [
                     MakeEl('span', 'row-glyph', ConstructGlyph('Mountain')),
                     MakeEl('span', 'row-copy', [
@@ -3056,7 +3057,7 @@ class TerrainWorldStudioApp
                 const Sel = document.getElementById('dock-atmos-select');
                 if (Sel) Sel.value = Val;
             }));
-            EnvGroup.Body.appendChild(MakeSliderPillRow('Exposure', 0.35, 1.65, 0.02, this.view3D.exposure ?? 0.94, '', V =>
+            EnvGroup.Body.appendChild(MakeSliderPillRow('Exposure', 0.35, 1.65, 0.02, this.view3D.exposure ?? 0.94, 2, '', V =>
             {
                 this.view3D.exposure = V;
                 if (this.rock2View) this.rock2View.exposure = V;
@@ -3064,12 +3065,12 @@ class TerrainWorldStudioApp
                 if (Rng) Rng.value = String(V);
                 const Lbl = document.getElementById('dock-exposure-val');
                 if (Lbl) Lbl.textContent = V.toFixed(2);
-            }, 2));
-            EnvGroup.Body.appendChild(MakeSliderPillRow('Sea Level', -120, 120, 1, this.world.seaLevel ?? 0, 'm', V =>
+            }));
+            EnvGroup.Body.appendChild(MakeSliderPillRow('Sea Level', -120, 120, 1, this.world.seaLevel ?? 0, 0, 'm', V =>
             {
                 this.world.seaLevel = V;
                 this.map2D.requestRedraw();
-            }, 0));
+            }));
             const NavCard = MakeEl('div', 'pz-card');
             NavCard.append(
                 MakeChevronRow('Water', 'Ocean Surface', 'Toggle global water plane', this.world.oceanVisible !== false ? 'On' : 'Off', () => document.getElementById('toggle-ocean-btn')?.click()),
@@ -3124,16 +3125,16 @@ class TerrainWorldStudioApp
         ]);
 
         const B = Region.bounds;
-        const Cx = (B.minX + B.maxX) * 0.5;
-        const Cz = (B.minZ + B.maxZ) * 0.5;
-        const W = B.maxX - B.minX;
-        const D = B.maxZ - B.minZ;
+        const W = Number.isFinite(B.width) ? B.width : ((B.maxX ?? 500) - (B.minX ?? -500));
+        const D = Number.isFinite(B.depth) ? B.depth : ((B.maxZ ?? 500) - (B.minZ ?? -500));
+        const Cx = (Number.isFinite(B.x) ? B.x : (B.minX ?? -500)) + W * 0.5;
+        const Cz = (Number.isFinite(B.z) ? B.z : (B.minZ ?? -500)) + D * 0.5;
         const CommitBounds = (nCx, nCz, nW, nD) =>
         {
-            const Hw = Math.max(200, nW) * 0.5;
-            const Hd = Math.max(200, nD) * 0.5;
+            const cW = Math.max(80, nW);
+            const cD = Math.max(80, nD);
             this.pushUndoSnapshot();
-            Region.bounds = { minX: nCx - Hw, maxX: nCx + Hw, minZ: nCz - Hd, maxZ: nCz + Hd };
+            Region.bounds = { x: nCx - cW * 0.5, z: nCz - cD * 0.5, width: cW, depth: cD };
             Region.dirty = true;
             Region.meshDirty = true;
             this._evaluateDirtyRegionsNow();
@@ -3187,14 +3188,14 @@ class TerrainWorldStudioApp
             Tools.appendChild(B);
         }
         Group.Body.appendChild(Tools);
-        Group.Body.appendChild(MakeSliderPillRow('Brush Radius', 20, 600, 5, this.map2D.brushRadiusM ?? 120, 'm', V =>
+        Group.Body.appendChild(MakeSliderPillRow('Brush Radius', 20, 600, 5, this.map2D.brushRadiusM ?? 120, 0, 'm', V =>
         {
             this.map2D.brushRadiusM = V;
             const Rng = document.getElementById('dock-radius-range');
             if (Rng) Rng.value = String(V);
             const Lbl = document.getElementById('dock-radius-val');
             if (Lbl) Lbl.textContent = `${Math.round(V)} m`;
-        }, 0));
+        }));
         Content.appendChild(Group.Group);
     }
 
@@ -3389,14 +3390,291 @@ class TerrainWorldStudioApp
     {
         const Chip = document.getElementById('pz-brush-chip');
         if (!Chip) return;
-        const Brush2D = ['brush', 'erase'].includes(this.map2D?.tool);
-        const Brush3D = ['raise', 'lower', 'smooth', 'flatten', 'overhang', 'cave', 'restore'].includes(this.view3D?.tool3D);
-        const Show = (this.workspaceMode !== 'rock2') && (
-            (this.workspaceMode === '2d' && Brush2D) ||
-            (this.workspaceMode === '3d' && Brush3D) ||
-            (this.workspaceMode === 'split' && (Brush2D || Brush3D))
-        );
-        Chip.classList.toggle('visible', Show);
+        const ToggleBtn = document.getElementById('pz-ts-toggle');
+        if (ToggleBtn && !ToggleBtn._pzBound)
+        {
+            ToggleBtn._pzBound = true;
+            ToggleBtn.addEventListener('click', () =>
+            {
+                this._toolSettingsCollapsed = !this._toolSettingsCollapsed;
+                Chip.classList.toggle('collapsed', !!this._toolSettingsCollapsed);
+            });
+        }
+        Chip.classList.toggle('collapsed', !!this._toolSettingsCollapsed);
+
+        const IsRock2Sculpt = this.workspaceMode === 'rock2' && this.rock2View?.gizmoToolMode === 'sculpt';
+        const Brush2D = ['brush', 'erase', 'smooth', 'polygon'].includes(this.map2D?.tool);
+        const Brush3D = ['raise', 'lower', 'smooth', 'flatten', 'pinch', 'overhang', 'cave', 'restore'].includes(this.view3D?.tool3D);
+        const Sim3D = ['sim-cloudburst', 'sim-raise', 'sim-carve'].includes(this.view3D?.tool3D);
+
+        let Context = null;
+        if (IsRock2Sculpt) Context = 'rock2';
+        else if (this.workspaceMode === '2d' && Brush2D) Context = '2d';
+        else if (this.workspaceMode === '3d' && (Brush3D || Sim3D)) Context = Sim3D ? 'sim3d' : '3d';
+        else if (this.workspaceMode === 'split')
+        {
+            if (Brush3D || Sim3D) Context = Sim3D ? 'sim3d' : '3d';
+            else if (Brush2D) Context = '2d';
+        }
+
+        Chip.classList.toggle('visible', !!Context);
+        if (!Context) return;
+        this._renderActiveToolSettings(Context);
+    }
+
+    _renderActiveToolSettings(Context)
+    {
+        const Host = document.getElementById('pz-ts-dynamic');
+        const TitleEl = document.getElementById('pz-ts-title');
+        const GlyphEl = document.getElementById('pz-ts-glyph');
+        const BadgeEl = document.getElementById('dock-radius-val');
+        const FootEl = document.getElementById('pz-ts-foot');
+        const LegacyRange = document.getElementById('dock-radius-range');
+        if (!Host) return;
+        Host.innerHTML = '';
+
+        const SetHeader = (Title, GlyphName, BadgeText, HintHtml) =>
+        {
+            if (TitleEl) TitleEl.textContent = Title;
+            if (GlyphEl) { GlyphEl.innerHTML = ''; GlyphEl.appendChild(ConstructGlyph(GlyphName || 'Brush')); }
+            if (BadgeEl) BadgeEl.textContent = BadgeText;
+            if (FootEl) FootEl.innerHTML = `<span class="pz-ts-hint">${HintHtml}</span>`;
+        };
+
+        if (Context === '3d')
+        {
+            const Tool = this.view3D.tool3D;
+            const Labels = {
+                raise: ['Raise Brush', 'ArrowUp'],
+                lower: ['Carve Brush', 'ArrowDown'],
+                smooth: ['Smooth Brush', 'Sliders'],
+                flatten: ['Flatten Brush', 'Layers'],
+                pinch: ['Pinch Brush', 'Pin'],
+                overhang: ['Overhang SDF', 'Arch'],
+                cave: ['Cave Tunnel SDF', 'Eraser'],
+                restore: ['Restore Base', 'Reset']
+            };
+            const [Lbl, Gl] = Labels[Tool] || ['3D Sculpt', 'Brush'];
+            const CurR = Math.round(this.view3D.sculptRadiusM ?? 110);
+            const CurS = Clamp(this.view3D.sculptStrength ?? 0.62, 0.04, 1.0);
+            SetHeader(Lbl, Gl, `${CurR} m`, '<kbd>[</kbd><kbd>]</kbd> Size · <kbd>Shift</kbd> Smooth · <kbd>Alt</kbd> Invert');
+            if (LegacyRange) LegacyRange.value = String(CurR);
+
+            Host.appendChild(MakeEl('div', 'pz-ts-label', 'Brush'));
+            const Grid = MakeEl('div', 'pz-ts-grid');
+            const Specs = [
+                ['raise', 'Raise'], ['lower', 'Carve'], ['smooth', 'Smooth'], ['flatten', 'Flatten'],
+                ['overhang', 'Arch'], ['cave', 'Cave'], ['restore', 'Restore']
+            ];
+            for (const [Id, Name] of Specs)
+            {
+                const B = MakeEl('button', 'pz-ts-pill' + (Tool === Id ? ' active' : ''), Name);
+                B.type = 'button';
+                B.addEventListener('click', () => this.select3DTool(Id));
+                Grid.appendChild(B);
+            }
+            Host.appendChild(Grid);
+
+            Host.appendChild(MakeSliderPillRow('Radius', 10, 600, 5, CurR, 0, 'm', V =>
+            {
+                this.view3D.sculptRadiusM = V;
+                this.map2D.brushRadiusM = V;
+                if (BadgeEl) BadgeEl.textContent = `${Math.round(V)} m`;
+                if (LegacyRange) LegacyRange.value = String(V);
+            }));
+            Host.appendChild(MakeSliderPillRow('Strength', 4, 100, 1, Math.round(CurS * 100), 0, '%', V =>
+            {
+                this.view3D.sculptStrength = V / 100;
+            }));
+
+            const Acts = MakeEl('div', 'pz-ts-actions');
+            const UndoBtn = MakeEl('button', 'pz-ts-pill', 'Undo');
+            UndoBtn.type = 'button';
+            UndoBtn.addEventListener('click', () => document.getElementById('undo-btn')?.click());
+            const DoneBtn = MakeEl('button', 'pz-ts-pill', 'Done');
+            DoneBtn.type = 'button';
+            DoneBtn.addEventListener('click', () => this.select3DTool('navigate'));
+            Acts.append(UndoBtn, DoneBtn);
+            Host.appendChild(Acts);
+            return;
+        }
+
+        if (Context === 'sim3d')
+        {
+            const Tool = this.view3D.tool3D;
+            const CurR = Math.round(this.view3D.sculptRadiusM ?? 110);
+            const CurS = Clamp(this.view3D.sculptStrength ?? 0.62, 0.04, 1.0);
+            SetHeader('Live Sim Brush', 'Droplet', `${CurR} m`, 'Drag on terrain to emit live particles');
+            const Grid = MakeEl('div', 'pz-ts-grid cols-3');
+            for (const [Id, Name] of [['sim-cloudburst', 'Rain'], ['sim-raise', 'Raise'], ['sim-carve', 'Carve']])
+            {
+                const B = MakeEl('button', 'pz-ts-pill' + (Tool === Id ? ' active' : ''), Name);
+                B.type = 'button';
+                B.addEventListener('click', () => this.select3DTool(Id));
+                Grid.appendChild(B);
+            }
+            Host.appendChild(Grid);
+            Host.appendChild(MakeSliderPillRow('Radius', 15, 450, 5, CurR, 0, 'm', V =>
+            {
+                this.view3D.sculptRadiusM = V;
+                if (BadgeEl) BadgeEl.textContent = `${Math.round(V)} m`;
+            }));
+            Host.appendChild(MakeSliderPillRow('Intensity', 5, 100, 1, Math.round(CurS * 100), 0, '%', V =>
+            {
+                this.view3D.sculptStrength = V / 100;
+            }));
+            return;
+        }
+
+        if (Context === '2d')
+        {
+            const Tool = this.map2D.tool;
+            const Names = { brush: ['Landmass Brush', 'Brush'], erase: ['Erase Coast', 'Eraser'], smooth: ['Smooth Coast', 'Sliders'], polygon: ['Polygon Mass', 'Polygon'] };
+            const [Lbl, Gl] = Names[Tool] || ['2D Mask Tool', 'Brush'];
+            const CurR = Math.round(this.map2D.brushRadiusM ?? 145);
+            SetHeader(Lbl, Gl, `${CurR} m`, Tool === 'polygon' ? 'Click points · Double-click to fill' : '<kbd>[</kbd><kbd>]</kbd> Size · Drag to paint');
+            if (LegacyRange) LegacyRange.value = String(CurR);
+
+            const Grid = MakeEl('div', 'pz-ts-grid cols-3');
+            for (const [Id, Name] of [['brush', 'Paint'], ['erase', 'Erase'], ['polygon', 'Polygon']])
+            {
+                const B = MakeEl('button', 'pz-ts-pill' + (Tool === Id ? ' active' : ''), Name);
+                B.type = 'button';
+                B.addEventListener('click', () => this.select2DTool(Id));
+                Grid.appendChild(B);
+            }
+            Host.appendChild(Grid);
+            if (Tool !== 'polygon')
+            {
+                Host.appendChild(MakeSliderPillRow('Radius', 20, 600, 5, CurR, 0, 'm', V =>
+                {
+                    this.map2D.brushRadiusM = V;
+                    this.view3D.sculptRadiusM = V;
+                    if (BadgeEl) BadgeEl.textContent = `${Math.round(V)} m`;
+                    if (LegacyRange) LegacyRange.value = String(V);
+                }));
+                Host.appendChild(MakeSliderPillRow('Strength', 10, 100, 1, Math.round((this.map2D.brushStrength ?? 1.0) * 100), 0, '%', V =>
+                {
+                    this.map2D.brushStrength = V / 100;
+                }));
+            }
+            Host.appendChild(MakeSliderPillRow('Coast Rough', 0, 100, 1, Math.round((this.map2D.coastRoughness ?? 0.28) * 100), 0, '%', V =>
+            {
+                this.map2D.coastRoughness = V / 100;
+            }));
+            const Acts = MakeEl('div', 'pz-ts-actions');
+            const GridBtn = MakeEl('button', 'pz-ts-pill' + (this.map2D.showGrid ? ' active' : ''), 'Grid');
+            GridBtn.type = 'button';
+            GridBtn.addEventListener('click', () =>
+            {
+                this.map2D.showGrid = !this.map2D.showGrid;
+                this.map2D.requestRedraw();
+                this._syncBrushChipVisibility();
+            });
+            const DoneBtn = MakeEl('button', 'pz-ts-pill', 'Done');
+            DoneBtn.type = 'button';
+            DoneBtn.addEventListener('click', () => this.select2DTool('select'));
+            Acts.append(GridBtn, DoneBtn);
+            Host.appendChild(Acts);
+            return;
+        }
+
+        if (Context === 'rock2')
+        {
+            const SL = this._getActiveRock2SculptLayerForPaint();
+            const P = SL?.params || { brushOp: 'add', brushPolarity: 'add', brushRadius: 0.78, brushStrength: 0.58, brushHardness: 0.50, strokeSpacing: 0.28, symmetryMode: 'none' };
+            const Op = P.brushOp || 'add';
+            const Pol = P.brushPolarity || 'add';
+            const CurR = Number(P.brushRadius ?? 0.78);
+            const IsErase = Op === 'erase';
+            SetHeader(IsErase ? 'Rock Erase SDF' : 'Rock 3D Sculpt', IsErase ? 'Eraser' : 'Brush', `${CurR.toFixed(2)} m`, '<kbd>[</kbd><kbd>]</kbd> Size · <kbd>Shift</kbd> Smooth · <kbd>Ctrl</kbd> Invert');
+
+            const ApplyParam = (Key, Val, SyncInspector = false) =>
+            {
+                const Target = this._getActiveRock2SculptLayerForPaint() || this._getOrCreateActiveRock2SculptLayer?.();
+                if (!Target) return;
+                Target.params[Key] = Val;
+                this.rock2View?.setSculptBrushPreview(Target.params);
+                this._inToolSettingsSync = true;
+                this._syncRock2ToolbarButtons();
+                this._inToolSettingsSync = false;
+                if (SyncInspector && this.rock2?.selectedLayerId === Target.id) this.rebuildInspector();
+            };
+
+            const PolRow = MakeEl('div', 'pz-ts-grid cols-2');
+            const AddP = MakeEl('button', 'pz-ts-pill' + (Pol === 'add' && !IsErase ? ' active add-pol' : ''), '+ Add');
+            AddP.type = 'button';
+            AddP.addEventListener('click', () => { ApplyParam('brushPolarity', 'add'); if (Op === 'carve' || Op === 'erase') ApplyParam('brushOp', 'add'); this._syncBrushChipVisibility(); });
+            const SubP = MakeEl('button', 'pz-ts-pill' + (Pol === 'sub' && !IsErase ? ' active sub-pol' : ''), '− Subtract');
+            SubP.type = 'button';
+            SubP.addEventListener('click', () => { ApplyParam('brushPolarity', 'sub'); if (Op === 'add' || Op === 'erase') ApplyParam('brushOp', 'carve'); this._syncBrushChipVisibility(); });
+            PolRow.append(AddP, SubP);
+            Host.appendChild(PolRow);
+
+            Host.appendChild(MakeEl('div', 'pz-ts-label', 'Brush Mode'));
+            const Grid = MakeEl('div', 'pz-ts-grid');
+            for (const [Id, Name] of [['add', 'Clay'], ['carve', 'Carve'], ['flatten', 'Flatten'], ['smooth', 'Smooth'], ['inflate', 'Inflate'], ['crease', 'Crease'], ['erase', 'Erase']])
+            {
+                const B = MakeEl('button', 'pz-ts-pill' + (Op === Id ? (Id === 'erase' ? ' active danger' : ' active') : ''), Name);
+                B.type = 'button';
+                B.addEventListener('click', () =>
+                {
+                    ApplyParam('brushOp', Id);
+                    if (Id === 'add') ApplyParam('brushPolarity', 'add');
+                    else if (Id === 'carve') ApplyParam('brushPolarity', 'sub');
+                    this._syncBrushChipVisibility();
+                });
+                Grid.appendChild(B);
+            }
+            Host.appendChild(Grid);
+
+            Host.appendChild(MakeSliderPillRow('Radius', 0.12, 3.20, 0.04, CurR, 2, 'm', V =>
+            {
+                ApplyParam('brushRadius', V);
+                if (BadgeEl) BadgeEl.textContent = `${V.toFixed(2)} m`;
+            }, () => this.rebuildInspector()));
+            Host.appendChild(MakeSliderPillRow('Strength', 5, 100, 1, Math.round((P.brushStrength ?? 0.58) * 100), 0, '%', V =>
+            {
+                ApplyParam('brushStrength', V / 100);
+            }, () => this.rebuildInspector()));
+            Host.appendChild(MakeSliderPillRow('Hardness', 5, 100, 1, Math.round((P.brushHardness ?? 0.50) * 100), 0, '%', V =>
+            {
+                ApplyParam('brushHardness', V / 100);
+            }, () => this.rebuildInspector()));
+            Host.appendChild(MakeSliderPillRow('Spacing', 8, 80, 2, Math.round((P.strokeSpacing ?? 0.28) * 100), 0, '%', V =>
+            {
+                ApplyParam('strokeSpacing', V / 100);
+            }, () => this.rebuildInspector()));
+
+            Host.appendChild(MakeEl('div', 'pz-ts-label', 'Symmetry'));
+            const SymGrid = MakeEl('div', 'pz-ts-grid');
+            for (const [Id, Name] of [['none', 'Off'], ['x', 'X'], ['z', 'Z'], ['xz', 'XZ']])
+            {
+                const B = MakeEl('button', 'pz-ts-pill' + ((P.symmetryMode || 'none') === Id ? ' active' : ''), Name);
+                B.type = 'button';
+                B.addEventListener('click', () => { ApplyParam('symmetryMode', Id); this._syncBrushChipVisibility(); });
+                SymGrid.appendChild(B);
+            }
+            Host.appendChild(SymGrid);
+
+            const Acts = MakeEl('div', 'pz-ts-actions');
+            const UndoBtn = MakeEl('button', 'pz-ts-pill', 'Undo');
+            UndoBtn.type = 'button';
+            UndoBtn.addEventListener('click', () => document.getElementById('undo-btn')?.click());
+            const CleanBtn = MakeEl('button', 'pz-ts-pill', 'Clean');
+            CleanBtn.type = 'button';
+            CleanBtn.title = 'Remove disconnected floating rock fragments';
+            CleanBtn.addEventListener('click', () => document.getElementById('rock2-clean-floaters-btn')?.click());
+            const DoneBtn = MakeEl('button', 'pz-ts-pill', 'Exit');
+            DoneBtn.type = 'button';
+            DoneBtn.addEventListener('click', () =>
+            {
+                this.rock2View?.setGizmoToolMode('path');
+                this._syncRock2ToolbarButtons();
+            });
+            Acts.append(UndoBtn, CleanBtn, DoneBtn);
+            Host.appendChild(Acts);
+        }
     }
 
     _buildSpawnPopover()
@@ -3492,7 +3770,22 @@ class TerrainWorldStudioApp
         this.selectedEntity = { kind: 'region', id: Built.region.id };
         for (const R of this.world.regions) R.dirty = true;
         this._evaluateDirtyRegionsNow();
-        this._ensureRegionGpuSim(Built.region, true, { previewOnly: true });
+        const GpuSim = this._ensureRegionGpuSim(Built.region, true, { previewOnly: true });
+        const L5079Apply = EROSION_LANDSCAPES[PresetId];
+        if (GpuSim && L5079Apply?.defaults)
+        {
+            const D = L5079Apply.defaults;
+            for (const K of ['emitterMode', 'dryAeolianMode', 'windSpeed', 'windAzimuth', 'windShiftMode', 'windShiftRange', 'talusAngle', 'rainIntensity', 'materialTheme', 'lakeRetention', 'snowline', 'snowfallRate', 'sunAzimuth', 'sunElevation'])
+            {
+                if (D[K] !== undefined) GpuSim.params[K] = D[K];
+            }
+            if ((D.dryAeolianMode || 0) > 0.35 || D.emitterMode === 'aeolian-wind')
+            {
+                GpuSim.params.windShiftMode = D.windShiftMode ?? (PresetId === 'sahara-tassili-erg' ? 2 : 0);
+                GpuSim.params.windSandSupply = Math.max(Number(GpuSim.params.windSandSupply) || 0, 0.92);
+                GpuSim.uploadFromRegionRuntime(Built.region, { previewOnly: true });
+            }
+        }
         if (this.workspaceMode === 'rock2') this.setWorkspaceMode('3d');
         this.map2D.frameAllRegions?.();
         this.view3D.frameVisibleWorld?.();
@@ -5944,6 +6237,12 @@ class TerrainWorldStudioApp
         ScaleBtn?.classList.toggle('active', ShowGiz && !IsMod && !IsSculptTool && EffTool === 'scale');
         document.getElementById('rock2-tool-sculpt')?.classList.toggle('active', IsSculptTool && !IsEraseOp);
         document.getElementById('rock2-tool-erase')?.classList.toggle('active', IsEraseOp);
+        if (!this._inToolSettingsSync)
+        {
+            this._inToolSettingsSync = true;
+            this._syncBrushChipVisibility?.();
+            this._inToolSettingsSync = false;
+        }
     }
 
     _getActiveRock2SculptLayerForPaint()

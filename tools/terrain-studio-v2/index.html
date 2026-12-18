@@ -19,8 +19,8 @@
     <meta http-equiv="Expires" content="0" />
     <title>Frontier · Terrain Studio</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23161616'/%3E%3Cpath d='M5 23l7-12 5 7 4-5 6 10z' fill='%23ffffff'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261217b" />
-    <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261217b" />
+    <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261217c" />
+    <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261217c" />
     <script type="importmap">
     {
         "imports": {
@@ -31,16 +31,16 @@
             "./Engine/RockCliff/RockWeatheringStackEngine.js": "./Engine/RockCliff/RockWeatheringStackEngine.js?v=20261201k",
             "./Engine/RockCliff/WindRegime.js": "./Engine/RockCliff/WindRegime.js?v=20261201k",
             "./Engine/RockCliff/WindFieldDebug.js": "./Engine/RockCliff/WindFieldDebug.js?v=20261201k",
-            "./Engine/RockCliff/RockSdfWindErosion.js": "./Engine/RockCliff/RockSdfWindErosion.js?v=20261201k",
+            "./Engine/RockCliff/RockSdfWindErosion.js": "./Engine/RockCliff/RockSdfWindErosion.js?v=20261217c",
             "./Engine/RockCliff/RockSdfRainErosion.js": "./Engine/RockCliff/RockSdfRainErosion.js?v=20261201k",
-            "./Engine/RockCliff/RockSimulationStackEngine.js": "./Engine/RockCliff/RockSimulationStackEngine.js?v=20261201k",
+            "./Engine/RockCliff/RockSimulationStackEngine.js": "./Engine/RockCliff/RockSimulationStackEngine.js?v=20261217c",
             "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261201k",
             "./Engine/RockCliff/RockFormation2Viewport.js": "./Engine/RockCliff/RockFormation2Viewport.js?v=20261201k",
             "./Engine/TerrainLandformPrimitives.js": "./Engine/TerrainLandformPrimitives.js?v=20261201k",
-            "./Engine/TerrainLayerStack.js": "./Engine/TerrainLayerStack.js?v=20261217a",
+            "./Engine/TerrainLayerStack.js": "./Engine/TerrainLayerStack.js?v=20261217c",
             "./Engine/TerrainOceanViewport.js": "./Engine/TerrainOceanViewport.js?v=20261217a",
-            "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261217a",
-            "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261217a",
+            "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261217c",
+            "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261217c",
             "./Engine/Simulation/GrassSystem5079.js": "./Engine/Simulation/GrassSystem5079.js?v=20261217a",
             "./Engine/Simulation/ErosionPresets5079.js": "./Engine/Simulation/ErosionPresets5079.js?v=20261217a",
             "./Engine/Simulation/SeasonalClimate.js": "./Engine/Simulation/SeasonalClimate.js?v=20261201k",
@@ -51,7 +51,7 @@
         }
     }
     </script>
-    <script type="module" src="./TerrainWorldEditor.js?v=20261217b"></script>
+    <script type="module" src="./TerrainWorldEditor.js?v=20261217c"></script>
 </head>
 <body class="ws-3d">
     <!-- Top Center Project Zero Trapezoidal Notch -->
@@ -318,13 +318,27 @@
                     </div>
 
                     <button id="focus-btn" class="pz-stage-chip" type="button" title="Frame All (F)">Frame</button>
+                    <a id="desert-canyons-link" class="pz-stage-chip" href="./desert-canyons.html" target="_blank" rel="noopener" title="Open 10 Procedural Desert Rocky Canyon Landscapes" style="text-decoration:none;">Desert Canyons ↗</a>
                 </div>
 
-                <!-- Contextual Brush Width Chip (visible only when a brush tool is active) -->
-                <div class="pz-brush-chip" id="pz-brush-chip">
-                    <span>Radius</span>
-                    <input id="dock-radius-range" type="range" min="20" max="600" step="5" value="120" aria-label="Brush radius" />
-                    <span id="dock-radius-val" class="tabular">120 m</span>
+                <!-- Contextual Active-Tool & Sculpt Settings Menu (shown only while a brush/sculpt/paint tool is active) -->
+                <div class="pz-brush-chip pz-tool-settings" id="pz-brush-chip" role="region" aria-label="Active tool settings">
+                    <button type="button" class="pz-ts-head" id="pz-ts-toggle" title="Collapse or expand tool settings">
+                        <span class="pz-ts-dot" id="pz-ts-glyph"></span>
+                        <span class="pz-ts-title" id="pz-ts-title">Sculpt Tool</span>
+                        <span class="pz-ts-badge tabular" id="dock-radius-val">120 m</span>
+                        <span class="pz-ts-chev" id="pz-ts-chev">▾</span>
+                    </button>
+                    <div class="pz-ts-body" id="pz-ts-body">
+                        <div class="pz-ts-dynamic" id="pz-ts-dynamic"></div>
+                        <div class="pz-ts-legacy-row" id="pz-ts-legacy-row" style="display:none;">
+                            <span>Radius</span>
+                            <input id="dock-radius-range" type="range" min="10" max="600" step="5" value="120" aria-label="Brush radius" />
+                        </div>
+                        <div class="pz-ts-foot" id="pz-ts-foot">
+                            <span class="pz-ts-hint"><kbd>[</kbd><kbd>]</kbd> Size · <kbd>Alt</kbd> Invert</span>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Stage Panes: 2D | 3D | Split | RockFormation 2.0 -->

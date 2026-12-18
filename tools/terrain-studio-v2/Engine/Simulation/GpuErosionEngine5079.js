@@ -1356,6 +1356,18 @@ export class GpuErosionEngine5079 {
     let anyOutside = false;
     const srcRgba = new Float32Array(Nx * Nz * 4);
     const covArr = Rt.coverage || Rt.mask || null;
+    const isAeolianDry = (Number(p.dryAeolianMode) || 0) > 0.35 || p.emitterMode === 'aeolian-wind';
+    const sandSupplyAmt = Math.max(0.15, Math.min(1.5, Number(p.windSandSupply ?? 0.85)));
+    let maxSedSeen = 0;
+    if (Rt.sediment) {
+      for (let i = 0; i < Nx * Nz; i++) if (Rt.sediment[i] > maxSedSeen) maxSedSeen = Rt.sediment[i];
+    }
+    const seedLooseSand = isAeolianDry && maxSedSeen < 0.12;
+    const cellX = bw / Math.max(1, Nx - 1);
+    const cellZ = bd / Math.max(1, Nz - 1);
+    const azRad = ((Number(p.windAzimuth ?? 35) || 35) * Math.PI) / 180;
+    const wdx = Math.cos(azRad), wdz = Math.sin(azRad);
+    const wpx = -wdz, wpz = wdx;
     for (let i = 0; i < Nx * Nz; i++) {
       const cov = covArr ? covArr[i] : 1.0;
       if (cov <= 0.001) {
@@ -1367,12 +1379,35 @@ export class GpuErosionEngine5079 {
       const bed = Rt.bedrock ? Math.max(0, Rt.bedrock[i] - baseY) : Math.max(0, hTotal - sed);
       const wat = Rt.water ? Math.max(0, Rt.water[i]) : (Rt.waterChannel ? Math.max(0, Rt.waterChannel[i] - 0.22) * 1.4 : 0);
       const coarse = sed * 0.55;
-      const fine = sed * 0.45;
+      let fine = sed * 0.45;
+      if (seedLooseSand && wat < 0.02) {
+        // Seed an organic loose aeolian sand mantle on gentle/moderate slopes so dry wind
+        // erosion immediately has real mobile grains to nucleate barchan & transverse dunes.
+        const ix = i % Nx;
+        const iz = (i - ix) / Nx;
+        const hL = Rt.heights[iz * Nx + Math.max(0, ix - 1)];
+        const hR = Rt.heights[iz * Nx + Math.min(Nx - 1, ix + 1)];
+        const hD = Rt.heights[Math.max(0, iz - 1) * Nx + ix];
+        const hU = Rt.heights[Math.min(Nz - 1, iz + 1) * Nx + ix];
+        const gx = (hR - hL) / (2 * cellX);
+        const gz = (hU - hD) / (2 * cellZ);
+        const slope = Math.hypot(gx, gz);
+        const flatMask = Math.max(0, Math.min(1, 1.0 - (slope - 0.28) / 0.55));
+        const wx = (ix / Math.max(1, Nx - 1) - 0.5) * bw;
+        const wz = (iz / Math.max(1, Nz - 1) - 0.5) * bd;
+        const along = wx * wdx + wz * wdz;
+        const across = wx * wpx + wz * wpz;
+        const seedPhase = (Number(p.seed) || 1) * 0.017;
+        const warp = Math.sin(across * 0.018 + seedPhase) * 18.0 + Math.cos(along * 0.011 - across * 0.013) * 11.0;
+        const wave = 0.5 + 0.5 * Math.sin((along + warp) * 0.068 + seedPhase * 2.3);
+        const subWave = 0.5 + 0.5 * Math.sin((along * 0.14 - warp * 0.35) + seedPhase * 5.1);
+        fine += (1.1 + 2.6 * wave * wave + 0.7 * subWave) * flatMask * sandSupplyAmt;
+      }
       srcRgba[i * 4] = bed;
       srcRgba[i * 4 + 1] = coarse;
       srcRgba[i * 4 + 2] = fine;
       srcRgba[i * 4 + 3] = wat;
-      const top = bed + sed;
+      const top = bed + coarse + fine;
       if (top > maxH) maxH = top;
     }
     this.hasRegionMask = anyOutside;

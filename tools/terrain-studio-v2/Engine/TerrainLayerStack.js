@@ -530,21 +530,22 @@ export function CreateTerrainLayer(Type = 'multifractal', Overrides = {})
     {
         return {
             ...Base,
-            windSpeed: Overrides.windSpeed ?? DEFAULT_EROSION_PARAMS.windSpeed,
+            windSpeed: Overrides.windSpeed ?? Math.max(0.84, DEFAULT_EROSION_PARAMS.windSpeed),
             windAzimuth: Overrides.windAzimuth ?? DEFAULT_EROSION_PARAMS.windAzimuth,
-            windShiftMode: Overrides.windShiftMode ?? DEFAULT_EROSION_PARAMS.windShiftMode,
-            windShiftRange: Overrides.windShiftRange ?? DEFAULT_EROSION_PARAMS.windShiftRange,
+            windShiftMode: Overrides.windShiftMode ?? 0,
+            windShiftRange: Overrides.windShiftRange ?? 28,
             windShiftCycles: Overrides.windShiftCycles ?? DEFAULT_EROSION_PARAMS.windShiftCycles,
-            windErosionRate: Overrides.windErosionRate ?? DEFAULT_EROSION_PARAMS.windErosionRate,
+            windErosionRate: Overrides.windErosionRate ?? Math.max(1.05, DEFAULT_EROSION_PARAMS.windErosionRate),
             windAbrasion: Overrides.windAbrasion ?? DEFAULT_EROSION_PARAMS.windAbrasion,
-            windDeposition: Overrides.windDeposition ?? DEFAULT_EROSION_PARAMS.windDeposition,
-            windTurbulence: Overrides.windTurbulence ?? DEFAULT_EROSION_PARAMS.windTurbulence,
-            windSandSupply: Overrides.windSandSupply ?? DEFAULT_EROSION_PARAMS.windSandSupply,
+            windDeposition: Overrides.windDeposition ?? Math.max(0.78, DEFAULT_EROSION_PARAMS.windDeposition),
+            windTurbulence: Overrides.windTurbulence ?? 0.36,
+            windSandSupply: Overrides.windSandSupply ?? Math.max(0.88, DEFAULT_EROSION_PARAMS.windSandSupply),
             windCurtainHeight: Overrides.windCurtainHeight ?? DEFAULT_EROSION_PARAMS.windCurtainHeight,
             windFluting: Overrides.windFluting ?? DEFAULT_EROSION_PARAMS.windFluting,
-            windStreamlining: Overrides.windStreamlining ?? DEFAULT_EROSION_PARAMS.windStreamlining,
-            windDeflation: Overrides.windDeflation ?? DEFAULT_EROSION_PARAMS.windDeflation,
-            dryAeolianMode: Overrides.dryAeolianMode ?? 0.0,
+            windStreamlining: Overrides.windStreamlining ?? 0.62,
+            windDeflation: Overrides.windDeflation ?? Math.max(0.78, DEFAULT_EROSION_PARAMS.windDeflation),
+            dryAeolianMode: Overrides.dryAeolianMode ?? 1.0,
+            emitterMode: Overrides.emitterMode ?? 'aeolian-wind',
             showWindFieldDebug: Overrides.showWindFieldDebug ?? false
         };
     }
@@ -3404,6 +3405,13 @@ export function SyncGpuEngineFromRegionStack(Region, GpuEngine, GlobalSimConfig 
             {
                 if (L[K] !== undefined) P[K] = L[K];
             }
+            if (L.dryAeolianMode === undefined) P.dryAeolianMode = 1.0;
+            if (L.emitterMode) P.emitterMode = L.emitterMode;
+            else if (P.simHydraulicPlaying === false) P.emitterMode = 'aeolian-wind';
+            if ((P.dryAeolianMode || 0) > 0.35 && P.simHydraulicPlaying === false)
+            {
+                P.talusAngle = Math.max(Number(P.talusAngle) || 0, 0.58);
+            }
         }
     }
     else if (ShouldResetLayer('sim-wind'))
@@ -3413,6 +3421,7 @@ export function SyncGpuEngineFromRegionStack(Region, GpuEngine, GlobalSimConfig 
         {
             if (DEFAULT_EROSION_PARAMS[K] !== undefined) P[K] = DEFAULT_EROSION_PARAMS[K];
         }
+        if (P.emitterMode === 'aeolian-wind') P.emitterMode = DEFAULT_EROSION_PARAMS.emitterMode;
     }
 
     // 6. Thermal Talus & Rockfall Layer

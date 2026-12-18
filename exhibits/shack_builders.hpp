@@ -11,30 +11,44 @@
 
 namespace frontier::shack {
 
-// Helper: emit a complete 4-walled rectangular patchwork shack box sitting on y = floorY
+// Helper: emit a complete rectangular patchwork shack box sitting on y = floorY.
+// skipWallMask bits: 1=front(+Z), 2=back(-Z), 4=right(+X), 8=left(-X) to eliminate double-walls on abutments.
 inline void addShackBox(MeshBuilder& mb, double cx, double floorY, double cz,
                         double W, double D, double H,
                         const std::vector<WallOpening>& frontOps,
                         const std::vector<WallOpening>& backOps,
                         const std::vector<WallOpening>& leftOps,
                         const std::vector<WallOpening>& rightOps,
-                        bool vibrant, double woodFrac, bool timberInside, uint64_t seed) {
+                        bool vibrant, double woodFrac, bool timberInside, uint64_t seed,
+                        uint8_t skipWallMask = 0, bool addFloorCap = true) {
+    // Recessed solid dark floor slab & corner seal liner (prevents ground/seam light leaks)
+    if (addFloorCap && W > 0.16 && D > 0.16) {
+        mb.addBoxI("bldg_interior_dark", W - 0.08, 0.04, D - 0.08, cx, floorY + 0.02, cz);
+    }
     // Front (+Z)
-    mb.pushTranslate(cx, floorY, cz + D * 0.5);
-    addPatchworkWall(mb, W, H, frontOps, vibrant, woodFrac, timberInside, seed + 1);
-    mb.pop();
+    if ((skipWallMask & 1) == 0) {
+        mb.pushTranslate(cx, floorY, cz + D * 0.5);
+        addPatchworkWall(mb, W, H, frontOps, vibrant, woodFrac, timberInside, seed + 1);
+        mb.pop();
+    }
     // Back (-Z)
-    mb.pushTRS({cx, floorY, cz - D * 0.5}, {0, kPi, 0});
-    addPatchworkWall(mb, W, H, backOps, vibrant, woodFrac, timberInside, seed + 2);
-    mb.pop();
+    if ((skipWallMask & 2) == 0) {
+        mb.pushTRS({cx, floorY, cz - D * 0.5}, {0, kPi, 0});
+        addPatchworkWall(mb, W, H, backOps, vibrant, woodFrac, timberInside, seed + 2);
+        mb.pop();
+    }
     // Right (+X)
-    mb.pushTRS({cx + W * 0.5, floorY, cz}, {0, kPi * 0.5, 0});
-    addPatchworkWall(mb, D, H, rightOps, vibrant, woodFrac, timberInside, seed + 3);
-    mb.pop();
+    if ((skipWallMask & 4) == 0) {
+        mb.pushTRS({cx + W * 0.5, floorY, cz}, {0, kPi * 0.5, 0});
+        addPatchworkWall(mb, D, H, rightOps, vibrant, woodFrac, timberInside, seed + 3);
+        mb.pop();
+    }
     // Left (-X)
-    mb.pushTRS({cx - W * 0.5, floorY, cz}, {0, -kPi * 0.5, 0});
-    addPatchworkWall(mb, D, H, leftOps, vibrant, woodFrac, timberInside, seed + 4);
-    mb.pop();
+    if ((skipWallMask & 8) == 0) {
+        mb.pushTRS({cx - W * 0.5, floorY, cz}, {0, -kPi * 0.5, 0});
+        addPatchworkWall(mb, D, H, leftOps, vibrant, woodFrac, timberInside, seed + 4);
+        mb.pop();
+    }
 }
 
 // ============================================================================
@@ -42,32 +56,40 @@ inline void addShackBox(MeshBuilder& mb, double cx, double floorY, double cz,
 // ============================================================================
 inline MeshBuilder buildT74Stilt() {
     MeshBuilder mb;
-    addGroundPad(mb, 8.6, 7.6, "bldg_sand_hardpan", 12, 74);
+    addGroundPad(mb, 8.8, 7.6, "bldg_sand_hardpan", 12, 74);
     const double deckY = 1.05;
-    // Stepped double stilt deck (main cabin + lower left porch/annex feel)
-    addStiltPlatform(mb, -2.55, 2.55, -1.95, 2.25, deckY, flatZero, 0, 101);
-    // Main cabin (right/center) + stepped lower annex (left)
-    addShackBox(mb, 0.55, deckY + 0.02, -0.15, 3.6, 3.2, 2.65,
+    addStiltPlatform(mb, -2.88, 2.58, -1.95, 2.25, deckY, flatZero, 0, 101);
+    // Main cabin (x in [-1.25, 2.35], z in [-1.75, 1.45]) + flush-abutted lower annex (x in [-2.70, -1.25], skip +X wall)
+    const double mainTop = deckY + 0.02 + 2.65;
+    addShackBox(mb, 0.55, deckY + 0.02, -0.15, 3.60, 3.20, 2.65,
                 {{0.75, 1.48, 1.08, 0.78, false, 0}, {-0.85, 0.98, 0.92, 1.94, true, 0}},
                 {{0.0, 1.52, 1.12, 0.76, false, 0}},
                 {},
                 {{0.10, 1.48, 0.96, 0.76, false, 1}},
                 false, 0.28, false, 110);
-    addShackBox(mb, -1.65, deckY + 0.02, -0.35, 1.45, 2.6, 2.15,
+    const double anxTop = deckY + 0.02 + 2.15;
+    addShackBox(mb, -1.975, deckY + 0.02, -0.35, 1.45, 2.60, 2.15,
                 {{-0.05, 1.28, 0.72, 0.68, false, 2}},
                 {},
                 {{0.0, 1.28, 0.76, 0.66, false, 0}},
                 {},
-                false, 0.42, false, 120);
-    // Stepped shed roofs w/ overhanging rusted warped corrugated iron (cleanly above front wall plate!)
-    addShedRoof(mb, 0.55, deckY + 3.06, -0.05, 4.35, 4.15, 11.5, false, 130);
-    addShedRoof(mb, -1.78, deckY + 2.48, -0.30, 2.10, 3.35, 9.0, false, 140);
-    // Front timber entry stair & porch rail stubs
+                false, 0.42, false, 120, 4); // skip +X wall at x=-1.25
+    // 360-degree sealed stepped shed roofs (annex stops strictly flush at x=-1.255, zero intersection!)
+    double mainRCz = 0.0, anxRCz = 0.0;
+    const double mainYMid = addSealedShedRoof(mb, 0.55, mainTop, -0.15, 3.60, 3.20,
+                                              0.32, 0.36, 0.72, 0.36, 11.5, false, 130, mainRCz);
+    addSealedShedRoof(mb, -1.975, anxTop, -0.35, 1.45, 2.60,
+                      0.32, -0.005, 0.38, 0.36, 9.0, false, 140, anxRCz,
+                      true, false, true, true);
+    // Front timber entry stair & porch rail
     addStairRun(mb, {-0.30, deckY, 2.25}, {-0.30, 0.0, 3.25}, 1.05, false, "bldg_wood_drift", true, false);
     addRailing(mb, {0.32, deckY, 2.15}, {2.45, deckY, 2.15}, 0.88, "bldg_wood_drift", true);
-    // Front porch support post up to roof eave
-    mb.addBoxI("bldg_wood_dark", 0.11, 2.66, 0.11, 2.38, deckY + 1.33, 1.98);
-    mb.addBoxI("bldg_wood_dark", 0.11, 2.66, 0.11, -1.10, deckY + 1.33, 1.98);
+    // Front porch support posts trimmed strictly to exact sloped roof underside
+    const double postZ = 1.98;
+    const double postTop = shedRoofY(mainYMid, mainRCz, 11.5, postZ) - 0.055;
+    const double postH = postTop - deckY;
+    mb.addBoxI("bldg_wood_dark", 0.11, postH, 0.11,  2.38, deckY + postH * 0.5, postZ);
+    mb.addBoxI("bldg_wood_dark", 0.11, postH, 0.11, -1.10, deckY + postH * 0.5, postZ);
     return mb;
 }
 
@@ -78,73 +100,97 @@ inline MeshBuilder buildT75Compounds() {
     MeshBuilder mb;
     addGroundPad(mb, 20.5, 10.5, "bldg_sand_hardpan", 22, 75);
 
-    // V1: Longhouse (left) — 0.55 m squat stub footings, wide 20 deg gable + 8 deg front porch
+    // V1: Longhouse (left) — 0.56 m squat stub footings, wide 21 deg gable + 9 deg front porch
     {
         const double ox = -6.0, oz = 0.0, dy = 0.56;
-        addStiltPlatform(mb, ox - 3.3, ox + 3.3, oz - 1.8, oz + 2.3, dy, flatZero, 3, 201);
+        addStiltPlatform(mb, ox - 3.3, ox + 3.3, oz - 1.8, oz + 2.35, dy, flatZero, 3, 201);
         addShackBox(mb, ox, dy + 0.02, oz - 0.15, 6.2, 3.0, 2.25,
                     {{-1.8, 0.96, 0.88, 1.90, true, 0}, {0.2, 1.38, 1.05, 0.72, false, 1}, {1.9, 1.38, 0.95, 0.72, false, 0}},
                     {{0.0, 1.38, 1.20, 0.72, false, 0}},
                     {{0.0, 1.38, 0.85, 0.72, false, 2}},
                     {{0.0, 1.38, 0.85, 0.72, false, 0}},
                     false, 0.30, false, 205);
-        addGableRoof(mb, ox, dy + 2.26, oz - 0.15, 6.25, 3.05, 21.0, false, true, 0.0, 210);
-        addShedRoof(mb, ox, dy + 2.08, oz + 1.88, 6.55, 1.35, 9.0, false, 215);
+        addGableRoof(mb, ox, dy + 2.27, oz - 0.15, 6.20, 3.00, 21.0, false, true, 0.0, 210);
+        // Porch lean-to starts strictly flush at front wall z = oz + 1.36, well below main eave
+        const double pPitch = 9.0, pRad = pPitch * kPi / 180.0;
+        const double pRun = 1.08, pCz = oz + 1.36 + pRun * 0.5;
+        const double pYMid = (dy + 2.10) - (pRun * 0.5) * std::tan(pRad);
+        addShedRoof(mb, ox, pYMid, pCz, 6.50, pRun / std::cos(pRad), pPitch, false, 215);
+        const double postZ = oz + 2.20;
+        const double postH = shedRoofY(pYMid, pCz, pPitch, postZ) - 0.055 - dy;
         for (double px : {-2.9, -0.8, 1.2, 2.9}) {
-            mb.addBoxI("bldg_wood_dark", 0.10, 1.98, 0.10, ox + px, dy + 1.0, oz + 2.18);
+            mb.addBoxI("bldg_wood_dark", 0.10, postH, 0.10, ox + px, dy + postH * 0.5, postZ);
         }
-        addStairRun(mb, {ox - 1.8, dy, oz + 2.3}, {ox - 1.8, 0.0, oz + 3.05}, 0.95, false);
+        addStairRun(mb, {ox - 1.8, dy, oz + 2.35}, {ox - 1.8, 0.0, oz + 3.10}, 0.95, false);
     }
 
-    // V2: T-Shape Cross-Gable (center) — 1.35 m V-braced stilts
+    // V2: T-Shape Cross-Gable (center) — flush-abutted decks/boxes + exact 45-deg mitered roof valley!
     {
         const double ox = 0.3, oz = -0.3, dy = 1.35;
         addStiltPlatform(mb, ox - 2.35, ox + 2.35, oz - 1.65, oz + 1.45, dy, flatZero, 1, 220);
-        addStiltPlatform(mb, ox - 1.25, ox + 1.25, oz + 1.25, oz + 3.05, dy, flatZero, 1, 221);
-        addShackBox(mb, ox, dy + 0.02, oz - 0.1, 4.3, 2.6, 2.25,
+        addStiltPlatform(mb, ox - 1.25, ox + 1.25, oz + 1.45, oz + 3.05, dy, flatZero, 1, 221);
+        addShackBox(mb, ox, dy + 0.02, oz - 0.10, 4.30, 2.60, 2.25,
                     {{-1.45, 1.35, 0.78, 0.68, false, 0}, {1.45, 1.35, 0.78, 0.68, false, 1}},
                     {{0.0, 1.35, 1.05, 0.70, false, 0}},
                     {{0.0, 1.35, 0.80, 0.68, false, 0}},
                     {{0.0, 1.35, 0.80, 0.68, false, 2}},
                     false, 0.25, false, 225);
-        addShackBox(mb, ox, dy + 0.02, oz + 1.95, 2.1, 1.85, 2.15,
+        // Front wing z in [oz + 1.20, oz + 2.95] (skip -Z back wall at oz+1.20 -> zero overlap!)
+        addShackBox(mb, ox, dy + 0.02, oz + 2.075, 2.10, 1.75, 2.25,
                     {{0.0, 0.96, 0.86, 1.88, true, 2, "bldg_tin_teal"}},
                     {},
                     {{0.0, 1.30, 0.70, 0.66, false, 0}},
                     {{0.0, 1.30, 0.70, 0.66, false, 0}},
-                    false, 0.34, false, 228);
-        addGableRoof(mb, ox, dy + 2.26, oz - 0.1, 4.35, 2.65, 20.0, false, true, 0.0, 230);
-        addGableRoof(mb, ox, dy + 2.16, oz + 1.90, 2.35, 2.15, 23.0, false, true, kPi * 0.5, 232);
+                    false, 0.34, false, 228, 2);
+        // Equal-pitch (20 deg) equal-eave (dy+2.27) gables -> front wing clips along exact 45-deg valley!
+        // With yaw = +pi/2 around (ox, 0, oz+1.45), local +X points toward -Z; main ridge at z = oz-0.10 is local x = 1.55.
+        // Offset ridge by (S_main - S_front)*0.5 = (2.60 - 2.10)*0.5 = 0.25 so both surfaces intersect cleanly!
+        addGableRoof(mb, ox, dy + 2.27, oz - 0.10, 4.30, 2.60, 20.0, false, true, 0.0, 230);
+        addGableRoof(mb, ox, dy + 2.27, oz + 1.45, 3.00, 2.10, 20.0, false, true, kPi * 0.5, 232,
+                     1.55 - 0.25, 1.0, 0.22, 0.0, true, false);
         addStairRun(mb, {ox, dy, oz + 3.05}, {ox, 0.0, oz + 4.35}, 0.95, false, "bldg_wood_drift", true, true);
     }
 
-    // V3: Hillside Split-Pitch (right) — sloped dirt mound, tall X-braced downhill -> short uphill stilts
+    // V3: Hillside Split-Pitch (right) — smooth dirt wedge, flush-abutted wings, 360-deg sealed zero-overlap roofs!
     {
         const double ox = 6.2, oz = 0.0;
         auto slopeY = [&](double x, double) -> double {
             const double t = std::max(0.0, std::min(1.0, (x - (ox - 2.6)) / 5.2));
             return t * 1.48;
         };
-        // Smooth single sloped dirt terrain wedge prism (no blocky stair terraces!)
         const double xL = ox - 2.9, xR = ox + 3.0, zF = oz + 3.1, zB = oz - 3.1, hR = 1.56;
-        mb.addQuad4("bldg_soil_dark", {xL, 0, zF}, {xR, hR, zF}, {xR, hR, zB}, {xL, 0, zB}); // sloped top
-        mb.addQuad4("bldg_soil_dark", {xR, 0, zF}, {xR, 0, zB}, {xR, hR, zB}, {xR, hR, zF}); // right end
-        mb.addPolyFan("bldg_soil_dark", {{xL, 0, zF}, {xR, 0, zF}, {xR, hR, zF}});           // front tri
-        mb.addPolyFan("bldg_soil_dark", {{xL, 0, zB}, {xR, hR, zB}, {xR, 0, zB}});           // back tri
+        mb.addQuad4("bldg_soil_dark", {xL, 0, zF}, {xR, hR, zF}, {xR, hR, zB}, {xL, 0, zB});
+        mb.addQuad4("bldg_soil_dark", {xR, 0, zF}, {xR, 0, zB}, {xR, hR, zB}, {xR, hR, zF});
+        mb.addPolyFan("bldg_soil_dark", {{xL, 0, zF}, {xR, 0, zF}, {xR, hR, zF}});
+        mb.addPolyFan("bldg_soil_dark", {{xL, 0, zB}, {xR, hR, zB}, {xR, 0, zB}});
         const double dy = 2.05;
-        addStiltPlatform(mb, ox - 2.35, ox + 2.35, oz - 1.85, oz + 1.85, dy, slopeY, 2, 240);
-        addShackBox(mb, ox - 0.55, dy + 0.02, oz, 2.9, 3.0, 2.35,
+        addStiltPlatform(mb, ox - 2.35, ox + 2.40, oz - 1.85, oz + 1.85, dy, slopeY, 2, 240);
+        // Left wing: x in [ox - 2.00, ox + 0.85], H = 2.35 (skip +X wall at ox+0.85!)
+        const double lTop = dy + 0.02 + 2.35;
+        addShackBox(mb, ox - 0.575, dy + 0.02, oz, 2.85, 3.00, 2.35,
                     {{-0.55, 0.96, 0.86, 1.88, true, 0}, {0.65, 1.38, 0.82, 0.72, false, 0}},
                     {{0.0, 1.38, 0.95, 0.72, false, 1}},
                     {{0.0, 1.38, 0.85, 0.72, false, 0}},
-                    {}, false, 0.26, false, 245);
-        addShackBox(mb, ox + 1.45, dy + 0.02, oz, 1.35, 2.8, 2.85,
-                    {{0.0, 1.62, 0.72, 0.68, false, 0}}, {}, {},
-                    {{0.0, 1.62, 0.80, 0.68, false, 0}},
+                    {}, false, 0.26, false, 245, 4);
+        // Right taller wing: x in [ox + 0.85, ox + 2.20], H = 3.22 (its -X wall rises strictly above left roof peak ~dy+3.14!)
+        const double rTop = dy + 0.02 + 3.22;
+        addShackBox(mb, ox + 1.525, dy + 0.02, oz, 1.35, 3.00, 3.22,
+                    {{0.0, 1.68, 0.72, 0.68, false, 0}}, {}, {},
+                    {{0.0, 1.68, 0.80, 0.68, false, 0}},
                     false, 0.22, false, 248);
-        // Steep opposing mixed-angle butterfly/split roofs cleanly above wall plates!
-        addShedRoof(mb, ox - 0.65, dy + 3.06, oz, 3.45, 3.65, 19.0, false, 250);
-        addShedRoof(mb, ox + 1.50, dy + 3.30, oz, 1.85, 3.45, -13.0, false, 252);
+        // Sealed opposing split-pitch roofs ending strictly on either side of x = ox + 0.85 (zero intersection!)
+        double lRCz = 0.0, rRCz = 0.0;
+        addSealedShedRoof(mb, ox - 0.575, lTop, oz, 2.85, 3.00,
+                          0.34, -0.008, 0.36, 0.36, 13.5, false, 250, lRCz,
+                          true, false, true, true);
+        addSealedShedRoof(mb, ox + 1.525, rTop, oz, 1.35, 3.00,
+                          -0.008, 0.34, 0.36, 0.36, -11.0, false, 252, rRCz,
+                          true, true, true, true);
+        // Dark steel step-flashing bar along x = ox + 0.85 sealing left roof-to-wall seam
+        const double flRad = 13.5 * kPi / 180.0;
+        mb.pushTRS({ox + 0.84, lTop + 0.07 + 1.5 * std::tan(flRad), oz}, {flRad, 0, 0});
+        mb.addBoxI("bldg_tin_rust_dark", 0.07, 0.14, 3.74 / std::cos(flRad), 0, 0, 0);
+        mb.pop();
         addStairRun(mb, {ox - 1.1, dy, oz + 1.85}, {ox - 1.1, slopeY(ox - 1.1, oz), oz + 3.45}, 0.90, false, "bldg_wood_drift", true, false);
     }
     return mb;
@@ -156,25 +202,51 @@ inline MeshBuilder buildT75Compounds() {
 inline MeshBuilder buildT76Containers() {
     MeshBuilder mb;
     addGroundPad(mb, 16.4, 11.2, "bldg_sand_hardpan", 16, 76);
-    // Main 3-storey staggered tower (right/center)
-    addIsoContainer(mb, "bldg_iso_crimson", -0.8, 0.0, -0.4, 0.0, 5.6, 2.45, 2.52, true, true, true, "bldg_wayfind_yellow", 301);
-    addIsoContainer(mb, "bldg_iso_cyan",     0.4, 2.52, -0.1, 0.36, 5.4, 2.42, 2.52, true, true, true, "bldg_wayfind_yellow", 302);
-    addIsoContainer(mb, "bldg_iso_orange",  -0.3, 5.04, -0.5, -0.18, 4.4, 2.38, 2.46, true, true, true, "bldg_wayfind_yellow", 303);
-    // Exterior steel stairs linking ground -> level 2 -> level 3 w/ safety-yellow handrails
-    addStairRun(mb, {2.05, 2.52, 1.05}, {3.65, 0.0, 1.85}, 0.92, true, "bldg_wayfind_yellow", true, true);
-    mb.addBoxI("bldg_tin_galv", 1.15, 0.09, 1.05, 2.15, 2.50, 0.72);
-    addStairRun(mb, {-2.55, 5.04, 0.65}, {-3.35, 2.52, -1.05}, 0.88, true, "bldg_wayfind_yellow", true, true);
-    // Support steel pipe strut under cantilevered cyan tip
-    addBeam(mb, "bldg_tin_rust_dark", {2.65, 0.0, -0.95}, {2.65, 2.52, -0.95}, 0.14, 0.14);
-    addBeam(mb, "bldg_tin_rust_dark", {2.65, 0.0,  0.45}, {2.65, 2.52,  0.45}, 0.14, 0.14);
-    // Companion single compact teal ISO unit (left, clean 0.8 m gap from crimson container!) w/ AC
+    // Main 3-storey staggered tower (lower stacked containers omit auto roofRail -> zero rails piercing upper boxes!)
+    addIsoContainer(mb, "bldg_iso_crimson", -0.8, 0.0,  -0.4,  0.0,  5.6, 2.45, 2.52, true, true, false, "bldg_wayfind_yellow", 301);
+    addIsoContainer(mb, "bldg_iso_cyan",     0.4, 2.52, -0.1,  0.36, 5.4, 2.42, 2.52, true, true, false, "bldg_wayfind_yellow", 302);
+    addIsoContainer(mb, "bldg_iso_orange",  -0.3, 5.04, -0.5, -0.18, 4.4, 2.38, 2.46, true, true, true,  "bldg_wayfind_yellow", 303);
+    // Exposed roof-deck railings strictly outside upper container footprints
+    addRailing(mb, {-3.50, 2.54, -1.52}, {-3.50, 2.54,  0.72}, 0.96, "bldg_wayfind_yellow"); // crimson left end
+    addRailing(mb, {-3.50, 2.54, -1.52}, {-2.35, 2.54, -1.52}, 0.96, "bldg_wayfind_yellow"); // crimson back-left
+    addRailing(mb, {-3.50, 2.54,  0.72}, {-2.35, 2.54,  0.72}, 0.96, "bldg_wayfind_yellow"); // crimson front-left
+    // Cyan 2nd-storey local frame: front catwalk deck + exposed right-end rail + ground->L2 stair (zero collision!)
+    {
+        const double cyaw = 0.36, cc = std::cos(cyaw), cs = std::sin(cyaw);
+        auto cyanW = [&](double lx, double ly, double lz) -> Vec3 {
+            return {0.4 + lx * cc + lz * cs, ly, -0.1 - lx * cs + lz * cc};
+        };
+        mb.pushTRS({0.4, 2.48, -0.1}, {0, cyaw, 0});
+        mb.addBoxI("bldg_tin_galv", 5.4, 0.10, 0.92, 0, 0, 1.69); // abuts cyan front wall z=1.21 flush!
+        addRailing(mb, {-2.65, 0.05, 2.11}, {1.62, 0.05, 2.11}, 0.96, "bldg_wayfind_yellow");
+        addRailing(mb, {-2.65, 0.05, 1.25}, {-2.65, 0.05, 2.11}, 0.96, "bldg_wayfind_yellow");
+        addRailing(mb, { 2.62, 0.05, 1.25}, { 2.62, 0.05, 2.11}, 0.96, "bldg_wayfind_yellow");
+        // Support steel pipe struts under cantilevered cyan right tip
+        addBeam(mb, "bldg_tin_rust_dark", {2.45, -2.48, -0.85}, {2.45, 0.04, -0.85}, 0.14, 0.14);
+        addBeam(mb, "bldg_tin_rust_dark", {2.45, -2.48,  0.85}, {2.45, 0.04,  0.85}, 0.14, 0.14);
+        addBeam(mb, "bldg_tin_rust_dark", {2.45, -2.48,  1.95}, {2.45, 0.00,  1.95}, 0.10, 0.10);
+        // Exposed cyan roof-deck right-end rail (strictly clear of orange!)
+        addRailing(mb, {2.60, 2.58, -1.11}, {2.60, 2.58,  1.11}, 0.96, "bldg_wayfind_yellow");
+        addRailing(mb, {2.08, 2.58, -1.11}, {2.60, 2.58, -1.11}, 0.96, "bldg_wayfind_yellow");
+        addRailing(mb, {2.08, 2.58,  1.11}, {2.60, 2.58,  1.11}, 0.96, "bldg_wayfind_yellow");
+        mb.pop();
+        addStairRun(mb, cyanW(2.12, 2.52, 2.14), cyanW(2.12, 0.0, 4.15), 0.92, true, "bldg_wayfind_yellow", true, true);
+    }
+    // L2->L3 stair ascending cleanly outside orange's left end (lx = -2.68, clear of hL = 2.20!)
+    {
+        const double oyaw = -0.18, oc = std::cos(oyaw), os = std::sin(oyaw);
+        auto orgW = [&](double lx, double ly, double lz) -> Vec3 {
+            return {-0.3 + lx * oc + lz * os, ly, -0.5 - lx * os + lz * oc};
+        };
+        addStairRun(mb, orgW(-2.68, 5.04, 0.75), orgW(-2.68, 2.52, -1.15), 0.84, true, "bldg_wayfind_yellow", true, true);
+        mb.pushTRS({-0.3, 5.02, -0.5}, {0, oyaw, 0});
+        mb.addBoxI("bldg_tin_galv", 0.96, 0.09, 0.96, -2.68, 0, 1.18);
+        addBeam(mb, "bldg_tin_rust_dark", {-3.08, -5.02, 1.56}, {-3.08, -0.02, 1.56}, 0.09, 0.09);
+        mb.pop();
+    }
+    // Companion single compact teal ISO unit (left, clean gap from crimson container!) w/ AC
     addIsoContainer(mb, "bldg_iso_teal", -5.65, 0.0, 2.45, 0.52, 3.8, 2.36, 2.46, true, true, true, "bldg_wayfind_yellow", 304);
     addAirTempAC(mb, -4.95, 1.55, 1.25, -kPi + 0.52, 0.88);
-    // Steel catwalk balcony along front of cyan 2nd-storey unit so its door opens onto a walkable deck!
-    mb.pushTRS({0.4, 2.48, -0.1}, {0, 0.36, 0});
-    mb.addBoxI("bldg_tin_galv", 5.4, 0.10, 0.92, 0, 0, 1.62);
-    addRailing(mb, {-2.65, 0.05, 2.04}, {1.65, 0.05, 2.04}, 0.96, "bldg_wayfind_yellow");
-    mb.pop();
     addSatelliteDish(mb, 1.2, 7.52, -0.9, 0.55, 0.60, 0.48);
     addOilDrum(mb, "bldg_iso_mustard", -3.9, 0.0, -0.8);
     addOilDrum(mb, "bldg_iso_cyan",    -3.2, 0.0, -1.2);
@@ -188,56 +260,62 @@ inline MeshBuilder buildT76Cantilever() {
     MeshBuilder mb;
     addGroundPad(mb, 15.6, 9.6, "bldg_sand_hardpan", 16, 77);
 
-    // Left: 2-Storey Cantilevered Shack (full-height steel corner posts to grade!)
+    // Left: 2-Storey Cantilevered Shack (outer steel corner posts strictly clear of ground walls!)
     {
         const double ox = -3.6, oz = 0.0;
-        addShackBox(mb, ox - 0.55, 0.0, oz, 3.3, 3.0, 2.48,
+        addShackBox(mb, ox - 0.55, 0.0, oz, 3.30, 3.00, 2.46,
                     {{-0.55, 0.96, 0.90, 1.90, true, 1, "bldg_iso_mustard"}, {0.72, 1.42, 0.96, 0.72, false, 0}},
                     {{0.0, 1.42, 1.05, 0.72, false, 0}},
                     {{0.0, 1.42, 0.85, 0.72, false, 1}},
                     {}, true, 0.14, true, 401);
-        // Cantilevered upper floor deck extending +1.6 m right & +0.7 m forward!
-        mb.addBoxI("bldg_wood_dark", 5.2, 0.18, 3.9, ox + 0.25, 2.55, oz + 0.25);
-        for (double px : {-2.15, 2.65}) {
-            for (double pz : {-1.55, 2.02}) {
-                mb.addBoxI("bldg_tin_rust_dark", 0.13, 2.55, 0.13, ox + 0.25 + px * 0.96, 1.275, oz + 0.25 + pz * 0.96);
+        // Cantilevered upper floor deck (y in [2.46, 2.64], x in [ox-2.35, ox+2.85], z in [oz-1.70, oz+2.20])
+        mb.addBoxI("bldg_wood_dark", 5.20, 0.18, 3.90, ox + 0.25, 2.55, oz + 0.25);
+        // 4 full-height corner steel columns positioned strictly at deck perimeter outside ground walls
+        for (double px : {ox - 2.27, ox + 2.77}) {
+            for (double pz : {oz - 1.62, oz + 2.12}) {
+                mb.addBoxI("bldg_tin_rust_dark", 0.13, 2.46, 0.13, px, 1.23, pz);
             }
         }
-        addShackBox(mb, ox + 0.25, 2.64, oz + 0.25, 4.9, 3.6, 2.38,
+        addShackBox(mb, ox + 0.25, 2.64, oz + 0.25, 4.90, 3.60, 2.38,
                     {{-1.3, 1.38, 1.08, 0.74, false, 0}, {0.85, 1.38, 1.12, 0.74, false, 1}},
                     {{0.0, 1.38, 1.20, 0.74, false, 0}},
                     {{0.0, 1.38, 0.95, 0.72, false, 0}},
                     {{0.0, 0.96, 0.88, 1.88, true, 1, "bldg_iso_cyan"}},
                     true, 0.08, true, 402);
-        addGableRoof(mb, ox + 0.25, 5.02, oz + 0.25, 5.0, 3.65, 19.0, true, true, 0.0, 403);
-        // Exterior steel stair & landing on right side
-        mb.addBoxI("bldg_tin_galv", 1.15, 0.10, 1.25, ox + 3.25, 2.56, oz + 0.25);
-        addRailing(mb, {ox + 2.75, 2.60, oz - 0.35}, {ox + 3.80, 2.60, oz - 0.35}, 0.94, "bldg_wayfind_yellow");
-        addRailing(mb, {ox + 3.80, 2.60, oz - 0.35}, {ox + 3.80, 2.60, oz + 0.85}, 0.94, "bldg_wayfind_yellow");
-        addStairRun(mb, {ox + 3.25, 2.56, oz + 0.85}, {ox + 3.25, 0.0, oz + 3.15}, 0.92, true, "bldg_wayfind_yellow", true, true);
+        addGableRoof(mb, ox + 0.25, 5.02, oz + 0.25, 4.90, 3.60, 19.0, true, true, 0.0, 403);
+        // Exterior steel stair & landing on right side (flush at x = ox + 2.85, w/ outer support columns!)
+        mb.addBoxI("bldg_tin_galv", 1.05, 0.10, 1.25, ox + 3.375, 2.55, oz + 0.25);
+        mb.addBoxI("bldg_tin_rust_dark", 0.09, 2.50, 0.09, ox + 3.85, 1.25, oz - 0.32);
+        mb.addBoxI("bldg_tin_rust_dark", 0.09, 2.50, 0.09, ox + 3.85, 1.25, oz + 0.82);
+        addRailing(mb, {ox + 2.88, 2.60, oz - 0.35}, {ox + 3.86, 2.60, oz - 0.35}, 0.94, "bldg_wayfind_yellow");
+        addRailing(mb, {ox + 3.86, 2.60, oz - 0.35}, {ox + 3.86, 2.60, oz + 0.85}, 0.94, "bldg_wayfind_yellow");
+        addStairRun(mb, {ox + 3.375, 2.55, oz + 0.88}, {ox + 3.375, 0.0, oz + 3.15}, 0.92, true, "bldg_wayfind_yellow", true, true);
     }
 
-    // Right: Crisp Full-Corrugated L-Shaped Gable Shack (timber strictly inside!)
+    // Right: Crisp Full-Corrugated L-Shaped Gable Shack (flush decks/walls + exact 45-deg mitered valley!)
     {
-        const double ox = 3.8, oz = -0.2;
-        addStiltPlatform(mb, ox - 2.4, ox + 2.5, oz - 1.6, oz + 1.4, 0.42, flatZero, 3, 410);
-        addStiltPlatform(mb, ox - 2.4, ox + 0.3, oz + 1.2, oz + 3.2, 0.42, flatZero, 3, 411);
-        addShackBox(mb, ox, 0.44, oz - 0.1, 4.6, 2.6, 2.38,
+        const double ox = 4.0, oz = -0.2;
+        addStiltPlatform(mb, ox - 2.40, ox + 2.50, oz - 1.60, oz + 1.40, 0.42, flatZero, 3, 410);
+        addStiltPlatform(mb, ox - 2.40, ox + 0.30, oz + 1.40, oz + 3.20, 0.42, flatZero, 3, 411);
+        addShackBox(mb, ox, 0.44, oz - 0.10, 4.60, 2.60, 2.38,
                     {{1.25, 1.38, 1.05, 0.74, false, 0}},
                     {{0.0, 1.38, 1.25, 0.74, false, 0}},
                     {{0.0, 1.38, 0.88, 0.74, false, 0}},
                     {{0.0, 1.38, 0.88, 0.74, false, 1}},
                     true, 0.0, true, 412);
-        addShackBox(mb, ox - 1.05, 0.44, oz + 2.0, 2.5, 2.0, 2.38,
+        // Front L-wing x in [ox-2.30, ox+0.20], z in [oz+1.20, oz+3.00] (skip -Z back wall at oz+1.20!)
+        addShackBox(mb, ox - 1.05, 0.44, oz + 2.10, 2.50, 1.80, 2.38,
                     {{0.0, 0.98, 0.90, 1.92, true, 2, "bldg_iso_mint"}},
                     {},
                     {{0.0, 1.38, 0.82, 0.74, false, 0}},
                     {{0.0, 1.38, 0.82, 0.74, false, 0}},
-                    true, 0.0, true, 413);
-        // Clean intersecting L-valley equal-pitch gables (same eave height + same width -> crisp valley!)
-        addGableRoof(mb, ox, 2.82, oz - 0.1, 4.70, 2.60, 22.0, true, true, 0.0, 414);
-        addGableRoof(mb, ox - 1.05, 2.82, oz + 1.45, 3.25, 2.60, 22.0, true, true, kPi * 0.5, 415);
-        addStairRun(mb, {ox - 1.05, 0.42, oz + 3.2}, {ox - 1.05, 0.0, oz + 3.78}, 0.95, false);
+                    true, 0.0, true, 413, 2);
+        // Equal-pitch (22 deg) equal-eave (2.82) L-valley gables -> front wing clips strictly along 45-deg valley!
+        // With yaw = +pi/2 around (ox-1.05, 0, oz+1.45), local +X -> -Z; main ridge oz-0.10 is local x = 1.55.
+        addGableRoof(mb, ox, 2.82, oz - 0.10, 4.60, 2.60, 22.0, true, true, 0.0, 414);
+        addGableRoof(mb, ox - 1.05, 2.82, oz + 1.45, 3.10, 2.50, 22.0, true, true, kPi * 0.5, 415,
+                     1.55 - 0.05, 1.0, 0.22, 0.0, true, false);
+        addStairRun(mb, {ox - 1.05, 0.42, oz + 3.20}, {ox - 1.05, 0.0, oz + 3.78}, 0.95, false);
     }
     return mb;
 }
@@ -271,8 +349,16 @@ inline MeshBuilder buildPlasticTent() {
     pole({-3.15, 0.0, -1.65}, {-3.35, 2.55, -1.78}, 0.040, "bldg_wood_drift");
     pole({-2.95, 0.0, 0.15}, {-1.60, 2.05, 0.45}, 0.034, "bldg_wood_drift");
 
-    // Dark recessed interior box & scattered burlap sleeping sacks inside doorway
-    mb.addBoxI("bldg_interior_dark", 2.75, 1.72, 1.65, 0.0, 0.86, -0.18);
+    // Dark recessed interior box & inner peaked roof liner (zero gap visible between side tarps & purple hood!)
+    mb.addBoxI("bldg_interior_dark", 2.75, 1.88, 1.92, 0.0, 0.94, -0.16);
+    {
+        const Vec3 iFL{-1.50, 1.94, 0.92}, iFR{1.48, 1.96, 0.90}, iBL{-1.54, 1.92, -1.12}, iBR{1.52, 1.96, -1.10};
+        const Vec3 iRL{-1.38, 2.22, -0.14}, iRR{1.42, 2.24, -0.12};
+        mb.addQuad4("bldg_interior_dark", iFL, iFR, iRR, iRL);
+        mb.addQuad4("bldg_interior_dark", iBR, iBL, iRL, iRR);
+        mb.addPolyFan("bldg_interior_dark", {iBL, iFL, iRL});
+        mb.addPolyFan("bldg_interior_dark", {iFR, iBR, iRR});
+    }
     mb.addBoxI("bldg_tarp_tan", 0.56, 0.42, 0.42, -0.25, 0.21, 0.55);
     mb.addBoxI("bldg_tarp_tan", 0.48, 0.36, 0.40,  0.22, 0.18, 0.62);
     mb.addBoxI("bldg_wood_ply", 0.62, 0.38, 0.48, -0.02, 0.19, 0.15);
@@ -403,26 +489,31 @@ inline MeshBuilder buildTarpStilt() {
     MeshBuilder mb;
     addGroundPad(mb, 15.6, 9.4, "bldg_sand_hardpan", 18, 603);
 
-    // LEFT — Ref 1: Stilt plywood/tin shanty, bunched torn-hem white plastic fascia tarp,
+    // LEFT — Ref 1: Stilt plywood/tin shanty, 360-deg sealed shed roof, bunched white plastic fascia tarp,
     //               yellow vertical BATTERY banner, stoop bench, curtained door & window-sill rags!
     {
         const double ox = -3.8, oz = -0.2, dy = 0.88;
         addStiltPlatform(mb, ox - 2.1, ox + 2.1, oz - 1.65, oz + 2.05, dy, flatZero, 0, 701);
-        addShackBox(mb, ox, dy + 0.02, oz - 0.15, 3.8, 2.8, 2.42,
+        const double boxTop = dy + 0.02 + 2.42;
+        addShackBox(mb, ox, dy + 0.02, oz - 0.15, 3.80, 2.80, 2.42,
                     {{-0.95, 0.96, 0.92, 1.90, true, 3, "bldg_tarp_peach"}, {0.72, 1.44, 1.25, 0.80, false, 0}},
                     {{0.0, 1.44, 1.05, 0.76, false, 0}},
                     {{0.0, 1.44, 0.86, 0.74, false, 2}},
                     {{0.0, 1.44, 0.86, 0.74, false, 0}},
                     false, 0.48, false, 702);
-        addShedRoof(mb, ox, dy + 2.86, oz + 0.15, 4.45, 4.10, 11.5, false, 703);
-        // Bunched torn-fringe 34x16 white XPBD plastic fascia tarp (stops just left of yellow BATTERY banner!)
+        double rCz = 0.0;
+        const double rYMid = addSealedShedRoof(mb, ox, boxTop, oz - 0.15, 3.80, 2.80,
+                                               0.32, 0.32, 1.02, 0.32, 11.5, false, 703, rCz);
+        const double eaveZ = oz + 2.14;
+        const double tarpTopY = shedRoofY(rYMid, rCz, 11.5, eaveZ) - 0.02;
+        // Bunched torn-fringe 34x16 white XPBD plastic fascia tarp anchored flush along front roof eave!
         {
             ClothWorld cw;
             cw.addAABB(ox - 1.95, ox + 1.95, dy, dy + 2.42, oz - 1.55, oz + 1.30, 0.05);
             ClothPatch cp;
-            cp.initGrid(34, 16, {ox - 2.15, dy + 2.52, oz + 2.14}, {ox + 1.56, dy + 2.52, oz + 2.14},
-                                {ox - 2.20, dy + 1.72, oz + 2.26}, {ox + 1.62, dy + 1.72, oz + 2.26}, 0.94, 0.34, 0.12);
-            cp.pinRowGathered(0, {ox - 2.12, dy + 2.52, oz + 2.14}, {ox + 1.54, dy + 2.52, oz + 2.14}, 0.80, 0.14, 5);
+            cp.initGrid(34, 16, {ox - 2.15, tarpTopY, eaveZ}, {ox + 1.56, tarpTopY, eaveZ},
+                                {ox - 2.20, tarpTopY - 0.78, eaveZ + 0.12}, {ox + 1.62, tarpTopY - 0.78, eaveZ + 0.12}, 0.94, 0.34, 0.12);
+            cp.pinRowGathered(0, {ox - 2.12, tarpTopY, eaveZ}, {ox + 1.54, tarpTopY, eaveZ}, 0.80, 0.14, 5);
             cp.frayBottomHem(2, 709);
             cp.perturb(0.022, 704);
             cp.simulate(cw, {0.9, 0.0, 1.4}, 60, 4, 1.0 / 60.0, 0.96, 0.03);
@@ -430,15 +521,15 @@ inline MeshBuilder buildTarpStilt() {
             cp.emitTo(mb, "bldg_tarp_white");
         }
         // Tall vertical yellow ORIENTAL / BATTERY ad banner mounted cleanly outside right porch post!
-        mb.addBoxI("bldg_wayfind_yellow", 0.62, 2.10, 0.034, ox + 1.92, dy + 1.24, oz + 2.06);
-        mb.addBoxI("bldg_sign_blue", 0.56, 0.30, 0.040, ox + 1.92, dy + 2.10, oz + 2.06);
-        addShackText3D(mb, "bldg_sign_white", "ORNT", ox + 1.92, dy + 2.10, oz + 2.088, 0.12, 0.010);
+        mb.addBoxI("bldg_wayfind_yellow", 0.62, 2.02, 0.034, ox + 1.92, dy + 1.18, oz + 2.06);
+        mb.addBoxI("bldg_sign_blue", 0.56, 0.28, 0.040, ox + 1.92, dy + 2.02, oz + 2.06);
+        addShackText3D(mb, "bldg_sign_white", "ORNT", ox + 1.92, dy + 2.02, oz + 2.088, 0.12, 0.010);
         const char* bWord = "BATTERY";
         for (int i = 0; i < 7; ++i) {
             char ch[2] = {bWord[i], 0};
-            addShackText3D(mb, "bldg_iso_crimson", ch, ox + 1.92, dy + 1.78 - i * 0.22, oz + 2.088, 0.15, 0.010);
+            addShackText3D(mb, "bldg_iso_crimson", ch, ox + 1.92, dy + 1.72 - i * 0.21, oz + 2.088, 0.145, 0.010);
         }
-        // Stoop bench + 3 window-sill XPBD rags + front steps
+        // Stoop bench + 3 window-sill XPBD rags + front steps + porch posts trimmed strictly to roof underside!
         mb.addBoxI("bldg_wood_sun", 1.25, 0.045, 0.36, ox + 0.72, dy + 0.44, oz + 1.62);
         for (double sx : {-0.48, 0.48}) mb.addBoxI("bldg_wood_dark", 0.07, 0.42, 0.32, ox + 0.72 + sx, dy + 0.21, oz + 1.62);
         const char* ragM[3] = {"bldg_tarp_red", "bldg_tarp_white", "bldg_tarp_blue"};
@@ -447,26 +538,32 @@ inline MeshBuilder buildTarpStilt() {
             addSimClothesItem(mb, ragM[i], {rx - 0.14, dy + 1.04, oz + 1.38}, {rx + 0.14, dy + 1.04, oz + 1.38}, 0.36, false, {0.4, 0, 0.9}, 720 + i);
         }
         addStairRun(mb, {ox - 0.95, dy, oz + 2.05}, {ox - 0.95, 0.0, oz + 2.95}, 0.95, false);
-        mb.addBoxI("bldg_wood_dark", 0.09, 2.56, 0.09, ox - 1.98, dy + 1.28, oz + 1.95);
-        mb.addBoxI("bldg_wood_dark", 0.09, 2.56, 0.09, ox + 1.98, dy + 1.28, oz + 1.95);
+        const double postZ = oz + 1.95;
+        const double postH = shedRoofY(rYMid, rCz, 11.5, postZ) - 0.055 - dy;
+        mb.addBoxI("bldg_wood_dark", 0.09, postH, 0.09, ox - 1.98, dy + postH * 0.5, postZ);
+        mb.addBoxI("bldg_wood_dark", 0.09, postH, 0.09, ox + 1.98, dy + postH * 0.5, postZ);
     }
 
     // RIGHT — Ref 3: Asymmetric blue-tin gable w/ large diagonal cream XPBD awning tarp,
-    //                tire-weighted white roof tarp, olive vestibule, red banner, & 3 white T-shirts!
+    //                tire-weighted white roof tarp, sealed olive vestibule, red banner, & 3 white T-shirts!
     {
         const double ox = 3.6, oz = -0.3, dy = 1.05;
         addStiltPlatform(mb, ox - 2.35, ox + 2.35, oz - 1.75, oz + 1.85, dy, flatZero, 1, 730);
-        addShackBox(mb, ox, dy + 0.02, oz - 0.05, 4.1, 3.0, 2.36,
+        addShackBox(mb, ox, dy + 0.02, oz - 0.05, 4.10, 3.00, 2.36,
                     {{-1.05, 1.38, 1.05, 0.72, false, 0}, {0.95, 0.96, 0.88, 1.88, true, 2, "bldg_tin_olive"}},
                     {{0.0, 1.38, 1.15, 0.72, false, 0}},
                     {{0.0, 1.38, 0.85, 0.72, false, 1}},
                     {{0.0, 1.38, 0.85, 0.72, false, 0}},
                     true, 0.12, false, 731);
-        addGableRoof(mb, ox, dy + 2.38, oz - 0.05, 4.20, 3.10, 22.0, false, true, 0.0, 732);
-        // Olive-green side entry vestibule
-        mb.addBoxI("bldg_tin_olive", 1.15, 2.15, 1.05, ox + 0.95, dy + 1.08, oz + 1.92);
-        mb.addBoxI("bldg_interior_dark", 0.72, 1.78, 0.08, ox + 0.95, dy + 0.90, oz + 2.43);
-        addShedRoof(mb, ox + 0.95, dy + 2.22, oz + 1.95, 1.45, 1.40, 14.0, false, 733);
+        addGableRoof(mb, ox, dy + 2.38, oz - 0.05, 4.10, 3.00, 22.0, false, true, 0.0, 732);
+        // Supported olive-green side entry vestibule (flush at z = oz + 1.45, sealed shed roof!)
+        addStiltPlatform(mb, ox + 0.30, ox + 1.60, oz + 1.85, oz + 2.50, dy, flatZero, 1, 734);
+        mb.addBoxI("bldg_tin_olive", 1.15, 1.98, 0.98, ox + 0.95, dy + 1.01, oz + 1.945);
+        mb.addBoxI("bldg_interior_dark", 0.72, 1.74, 0.06, ox + 0.95, dy + 0.89, oz + 2.42);
+        double vRCz = 0.0;
+        addSealedShedRoof(mb, ox + 0.95, dy + 2.00, oz + 1.945, 1.15, 0.98,
+                          0.16, 0.16, 0.22, -0.005, 13.0, false, 733, vRCz,
+                          true, true, true, false);
         // Tire-weighted white XPBD plastic roof tarp resting cleanly ON TOP of the 22 deg gable OBB!
         {
             const double rad = 22.0 * kPi / 180.0;
@@ -529,11 +626,11 @@ inline MeshBuilder buildVanStandard() {
     addGroundPad(mb, 11.4, 8.0, "bldg_sand_hardpan", 16, 404);
     const double vy = 0.42; // elevated on stacked brick cribbing piers!
 
-    // 4 red-brick cribbing stacks + full wheels w/ dark steel rims & brushed hubcaps
+    // 4 red-brick cribbing stacks (strictly inboard!) + full wheels outboard (zero overlap!)
     for (double vx : {-2.1, 2.05}) {
-        for (double vz : {-0.96, 0.96}) {
-            mb.addBoxI("bldg_brick_red", 0.56, vy, 0.46, vx, vy * 0.5, vz);
-            addVehicleWheel(mb, vx, 0.36, vz + (vz > 0 ? 0.20 : -0.20), 0.30, 0.115);
+        for (double vz : {-0.80, 0.80}) {
+            mb.addBoxI("bldg_brick_red", 0.56, vy, 0.42, vx, vy * 0.5, vz);
+            addVehicleWheel(mb, vx, 0.36, (vz > 0 ? 1.18 : -1.18), 0.30, 0.115);
         }
     }
     // Boxy white Grumman-style postal step-van body
@@ -571,18 +668,22 @@ inline MeshBuilder buildVanStandard() {
     mb.addBoxI("bldg_wood_drift", 5.95, 0.12, 2.75, -0.15, dy, 0.0);
     addRailing(mb, {-3.05, dy + 0.06, 1.32}, { 2.75, dy + 0.06, 1.32}, 0.88, "bldg_wood_sun", true);
     addRailing(mb, {-3.05, dy + 0.06, -1.32}, {2.75, dy + 0.06, -1.32}, 0.88, "bldg_wood_sun", true);
-    // Corrugated penthouse loft on rear half of roof
-    addShackBox(mb, -1.45, dy + 0.06, -0.05, 2.65, 2.25, 1.72,
+    // Corrugated penthouse loft on rear half of roof (360-deg sealed shed roof!)
+    addShackBox(mb, -1.45, dy + 0.06, -0.08, 2.65, 2.15, 1.72,
                 {{0.42, 0.96, 0.78, 0.62, false, 0}, {-0.62, 0.82, 0.78, 1.62, true, 1, "bldg_tin_slate"}},
                 {}, {{0.0, 0.96, 0.72, 0.60, false, 2}}, {{0.0, 0.96, 0.72, 0.60, false, 0}},
                 false, 0.20, false, 418);
-    addShedRoof(mb, -1.45, dy + 1.84, -0.05, 3.05, 2.75, 9.0, false, 419);
-    // Giant red/white STANDARD rooftop billboard!
-    mb.addBoxI("bldg_sign_white", 3.65, 0.86, 0.09, 0.35, dy + 2.38, 0.95);
-    mb.addBoxI("bldg_iso_crimson", 3.72, 0.12, 0.11, 0.35, dy + 2.82, 0.95);
-    mb.addBoxI("bldg_iso_crimson", 3.72, 0.12, 0.11, 0.35, dy + 1.94, 0.95);
-    addShackText3D(mb, "bldg_iso_crimson", "STANDARD", 0.35, dy + 2.38, 1.01, 0.44, 0.024);
-    for (double bx : {-1.15, 0.35, 1.85}) addBeam(mb, "bldg_tin_rust_dark", {bx, dy + 0.06, 0.95}, {bx, dy + 2.80, 0.95}, 0.06, 0.06);
+    {
+        double pRCz = 0.0;
+        addSealedShedRoof(mb, -1.45, dy + 0.06 + 1.72, -0.08, 2.65, 2.15,
+                          0.20, 0.20, 0.12, 0.24, 9.0, false, 419, pRCz);
+    }
+    // Giant red/white STANDARD rooftop billboard + vertical steel posts strictly in front of penthouse (z = 1.24)!
+    mb.addBoxI("bldg_sign_white", 3.65, 0.86, 0.09, 0.35, dy + 2.48, 1.24);
+    mb.addBoxI("bldg_iso_crimson", 3.72, 0.12, 0.11, 0.35, dy + 2.92, 1.24);
+    mb.addBoxI("bldg_iso_crimson", 3.72, 0.12, 0.11, 0.35, dy + 2.04, 1.24);
+    addShackText3D(mb, "bldg_iso_crimson", "STANDARD", 0.35, dy + 2.48, 1.30, 0.44, 0.024);
+    for (double bx : {-1.15, 0.35, 1.85}) addBeam(mb, "bldg_tin_rust_dark", {bx, dy + 0.06, 1.24}, {bx, dy + 2.90, 1.24}, 0.06, 0.06);
     // Satellite dish, rooftop oil drums, stacked speakers & wire shopping cart w/ retro CRT TV!
     addSatelliteDish(mb, 1.85, dy + 0.06, -0.55, 0.45, 0.58, 0.46);
     addOilDrum(mb, "bldg_tarp_blue", 0.65, dy + 0.06, -0.78);
@@ -665,11 +766,15 @@ inline MeshBuilder buildCapsuleApollo() {
     }
     mb.pop();
 
-    // Right: Corrugated-metal locker annex + filing cabinet + 3 stacked boomboxes + 'M' crate panel!
-    addShackBox(mb, 2.28, 0.0, -0.15, 2.15, 2.25, 2.12,
+    // Right: Corrugated-metal locker annex (x in [1.20, 3.34], clear of palisade logs x<=1.17, sealed shed roof!)
+    addShackBox(mb, 2.27, 0.0, -0.15, 2.14, 2.25, 2.12,
                 {{0.0, 0.96, 0.86, 1.88, true, 1, "bldg_tin_slate"}},
                 {}, {}, {{0.0, 1.32, 0.72, 0.62, false, 0}}, false, 0.15, false, 815);
-    addShedRoof(mb, 2.28, 2.18, -0.15, 2.55, 2.65, 8.0, false, 816);
+    {
+        double aRCz = 0.0;
+        addSealedShedRoof(mb, 2.27, 2.12, -0.15, 2.14, 2.25,
+                          0.0, 0.22, 0.22, 0.22, 8.0, false, 816, aRCz);
+    }
     mb.addBoxI("bldg_iso_crimson", 0.56, 1.34, 0.62, 3.68, 0.67, 0.45); // filing cabinet
     for (int d = 0; d < 4; ++d) mb.addBoxI("bldg_halo_silver", 0.14, 0.024, 0.04, 3.68, 0.24 + d * 0.30, 0.77);
     addBoombox(mb, 1.05, 0.0, 1.65, 0.28, 0.64, 0.34, 0.22);
@@ -730,32 +835,39 @@ inline MeshBuilder buildWatchtower() {
                 {{0.0, 1.44, 0.88, 0.76, false, 3}},
                 {{0.0, 1.44, 0.88, 0.76, false, 0}},
                 false, 0.18, false, 901);
-    addRailing(mb, {-1.78, deckY + 0.16, 2.38}, { 1.78, deckY + 0.16, 2.38}, 0.96, "bldg_tin_slate");
+    // Split upper-deck front railing cleanly around ladder top (x in [-0.36, +0.36])!
+    addRailing(mb, {-1.78, deckY + 0.16, 2.38}, {-0.36, deckY + 0.16, 2.38}, 0.96, "bldg_tin_slate");
+    addRailing(mb, { 0.36, deckY + 0.16, 2.38}, { 1.78, deckY + 0.16, 2.38}, 0.96, "bldg_tin_slate");
     addRailing(mb, {-1.78, deckY + 0.16, 1.15}, {-1.78, deckY + 0.16, 2.38}, 0.96, "bldg_tin_slate");
     addRailing(mb, { 1.78, deckY + 0.16, 1.15}, { 1.78, deckY + 0.16, 2.38}, 0.96, "bldg_tin_slate");
-    addShedRoof(mb, 0.0, deckY + 2.62, -0.15, 3.65, 3.15, 8.0, false, 902);
-    // Curved rusted corrugated porch canopy cantilevering forward over balcony!
+    double wRCz = 0.0;
+    const double wYMid = addSealedShedRoof(mb, 0.0, deckY + 0.16 + 2.38, -0.15, 3.15, 2.65,
+                                           0.25, 0.25, 0.06, 0.28, 8.0, false, 902, wRCz);
+    // Curved rusted corrugated porch canopy starting strictly flush at front wall z = 1.20 (below main eave!)
     for (int s = 0; s < 5; ++s) {
         const double u = s / 5.0;
         const double cy = deckY + 2.48 - u * u * 0.42;
-        const double cz = 1.25 + u * 1.25;
+        const double cz = 1.34 + u * 1.16;
         mb.pushTRS({0.0, cy, cz}, {0.16 + u * 0.52 - kPi * 0.5, 0, 0});
-        addCorrugatedSheet(mb, (s % 2 == 0) ? "bldg_tin_rust" : "bldg_tin_sienna", 3.45, 0.34, false, false, 0.14, 0.024, 0, 0, 910 + s);
+        addCorrugatedSheet(mb, (s % 2 == 0) ? "bldg_tin_rust" : "bldg_tin_sienna", 3.45, 0.32, false, false, 0.14, 0.024, 0, 0, 910 + s);
         mb.pop();
     }
-    // Strapped olive rain barrel + 4 XPBD hanging rags + rooftop yellow arched hoist frame & dish!
+    // Strapped olive rain barrel + twin XPBD rag clusters flanking ladder opening + rooftop dish & hoist seated ON roof!
     addOilDrum(mb, "bldg_tin_olive", -1.32, deckY + 0.16, 1.78, 0.92, 0.32);
-    addClothesline(mb, {-1.68, deckY + 1.05, 2.42}, {1.62, deckY + 1.05, 2.42}, 4, {0.9, 0, 1.2}, false, 915);
-    addSatelliteDish(mb, -0.95, deckY + 2.75, -0.55, -0.45, 0.62, 0.52);
-    // Yellow arched rooftop hoist frame w/ pulley hook
-    const Vec3 hPts[5] = {{0.85, deckY + 2.68, -0.35}, {0.85, deckY + 3.85, 0.15}, {0.85, deckY + 4.18, 0.85},
-                          {0.85, deckY + 3.85, 1.55}, {0.85, deckY + 3.25, 1.85}};
+    addClothesline(mb, {-1.68, deckY + 1.05, 2.42}, {-0.48, deckY + 1.05, 2.42}, 2, {0.9, 0, 1.2}, false, 915);
+    addClothesline(mb, { 0.48, deckY + 1.05, 2.42}, { 1.68, deckY + 1.05, 2.42}, 2, {0.9, 0, 1.2}, false, 916);
+    addSatelliteDish(mb, -0.95, shedRoofY(wYMid, wRCz, 8.0, -0.55) + 0.06, -0.55, -0.45, 0.62, 0.52);
+    // Yellow arched rooftop hoist frame w/ pulley hook anchored on sloped roof
+    const double hBaseY = shedRoofY(wYMid, wRCz, 8.0, -0.35) + 0.05;
+    const Vec3 hPts[5] = {{0.85, hBaseY, -0.35}, {0.85, hBaseY + 1.12, 0.15}, {0.85, hBaseY + 1.44, 0.85},
+                          {0.85, hBaseY + 1.12, 1.55}, {0.85, hBaseY + 0.54, 1.85}};
     for (int i = 0; i < 4; ++i) addBeam(mb, "bldg_wayfind_yellow", hPts[i], hPts[i + 1], 0.095, 0.095);
-    addBeam(mb, "bldg_matte_black", {0.85, deckY + 3.25, 1.85}, {0.85, deckY + 2.45, 1.85}, 0.018, 0.018);
-    // Mast antenna + sagging guy cables
-    mb.addCylinder("bldg_tin_galv", 0.028, 0.018, 2.15, 8, -0.25, deckY + 3.85, -1.15);
-    addCatenaryWire(mb, "bldg_matte_black", {-0.25, deckY + 4.75, -1.15}, {2.95, 0.05, -2.85}, 0.35, 0.010, 10);
-    addCatenaryWire(mb, "bldg_matte_black", {-0.25, deckY + 4.75, -1.15}, {-3.15, 0.05, -2.45}, 0.35, 0.010, 10);
+    addBeam(mb, "bldg_matte_black", {0.85, hBaseY + 0.54, 1.85}, {0.85, hBaseY - 0.24, 1.85}, 0.018, 0.018);
+    // Mast antenna seated cleanly on sloped roof + sagging guy cables
+    const double mBaseY = shedRoofY(wYMid, wRCz, 8.0, -1.15) + 0.05;
+    mb.addCylinder("bldg_tin_galv", 0.028, 0.018, 2.15, 8, -0.25, mBaseY + 1.075, -1.15);
+    addCatenaryWire(mb, "bldg_matte_black", {-0.25, mBaseY + 1.98, -1.15}, {2.95, 0.05, -2.85}, 0.35, 0.010, 10);
+    addCatenaryWire(mb, "bldg_matte_black", {-0.25, mBaseY + 1.98, -1.15}, {-3.15, 0.05, -2.45}, 0.35, 0.010, 10);
     return mb;
 }
 
@@ -778,8 +890,13 @@ inline MeshBuilder buildBarTruck() {
     mb.addBoxI("bldg_interior_dark", 2.45, 0.88, 0.08, -0.35, vy + 1.52, 1.11); // serving hatch
     mb.addBoxI("bldg_wood_sun", 2.68, 0.08, 0.42, -0.35, vy + 1.06, 1.28); // serving counter
     for (int t = 0; t < 3; ++t) mb.addCylinder("bldg_brass_warm", 0.025, 0.025, 0.24, 6, -0.95 + t * 0.28, vy + 1.22, 1.18);
-    // Rusted-blue corrugated serving awning + glowing festoon string bulbs + OPEN sign!
-    addShedRoof(mb, -0.25, vy + 2.24, 1.82, 3.65, 1.65, 18.0, false, 608);
+    // Rusted corrugated serving awning starting strictly flush at van wall z = 1.12 + glowing festoon bulbs + OPEN sign!
+    {
+        const double aPitch = 18.0, aRad = aPitch * kPi / 180.0;
+        const double aRun = 1.48, aCz = 1.12 + aRun * 0.5;
+        const double aYMid = (vy + 2.28) - (aRun * 0.5) * std::tan(aRad);
+        addShedRoof(mb, -0.25, aYMid, aCz, 3.65, aRun / std::cos(aRad), aPitch, false, 608);
+    }
     for (int b = 0; b < 7; ++b) {
         const double bx = -1.85 + b * 0.54;
         mb.addCylinder("bldg_halo_ring", 0.042, 0.042, 0.06, 8, bx, vy + 1.92, 2.52);
@@ -802,12 +919,19 @@ inline MeshBuilder buildBarTruck() {
     addOilDrum(mb, "bldg_iso_cyan", -5.25, 0.0, -0.35);
     addOilDrum(mb, "bldg_iso_orange", -4.45, 0.0, -0.35);
 
-    // Mustard-ochre 20 ft ISO container + stacked charcoal upper container w/ striped beach umbrella!
-    addIsoContainer(mb, "bldg_iso_mustard", 1.85, 0.0, -2.05, 0.0, 6.2, 2.48, 2.58, true, true, true, "bldg_tin_rust_dark", 615);
-    addIsoContainer(mb, "bldg_matte_black", 2.35, 2.58, -2.05, 0.0, 4.4, 2.42, 2.48, true, true, true, "bldg_wayfind_yellow", 616);
-    addStairRun(mb, {-1.35, 2.58, -0.65}, {-2.85, 0.0, -0.65}, 0.92, true, "bldg_wayfind_yellow", true, true);
+    // Mustard-ochre 20 ft ISO container (no auto roofRail -> zero rails piercing charcoal!) + stacked charcoal upper container!
+    addIsoContainer(mb, "bldg_iso_mustard", 1.85, 0.0,  -2.05, 0.0, 6.2, 2.48, 2.58, true, true, false, "bldg_tin_rust_dark", 615);
+    addIsoContainer(mb, "bldg_matte_black", 2.35, 2.58, -2.05, 0.0, 4.4, 2.42, 2.48, true, true, true,  "bldg_wayfind_yellow", 616);
+    // Exposed mustard roof-deck railings strictly outside charcoal container footprint (x in [0.15, 4.55])
+    addRailing(mb, {-1.16, 2.60, -3.20}, { 0.08, 2.60, -3.20}, 0.96, "bldg_tin_rust_dark"); // left-back
+    addRailing(mb, {-1.16, 2.60, -0.90}, { 0.08, 2.60, -0.90}, 0.96, "bldg_tin_rust_dark"); // left-front
+    addRailing(mb, {-1.16, 2.60, -3.20}, {-1.16, 2.60, -1.95}, 0.96, "bldg_tin_rust_dark"); // left end (stair opening at -1.95..-0.90!)
+    addRailing(mb, { 4.62, 2.60, -3.20}, { 4.86, 2.60, -3.20}, 0.96, "bldg_tin_rust_dark"); // right-back
+    addRailing(mb, { 4.86, 2.60, -3.20}, { 4.86, 2.60, -0.90}, 0.96, "bldg_tin_rust_dark"); // right end
+    addRailing(mb, { 4.62, 2.60, -0.90}, { 4.86, 2.60, -0.90}, 0.96, "bldg_tin_rust_dark"); // right-front
+    addStairRun(mb, {-1.25, 2.58, -1.35}, {-2.85, 0.0, -1.35}, 0.92, true, "bldg_wayfind_yellow", true, true);
     addBeachUmbrella(mb, 3.45, 5.06, -1.95, 0.16, 1.32, 2.05);
-    mb.addCylinder("bldg_tin_rust_dark", 0.09, 0.09, 2.25, 10, -0.85, 3.65, -2.85); // exhaust stack
+    mb.addCylinder("bldg_tin_rust_dark", 0.09, 0.09, 2.25, 10, -0.45, 3.70, -2.85); // exhaust stack clear of charcoal!
 
     // Giant 3D marquee B A R letters standing proudly on a dark steel truss header (zero railing overlap!)
     mb.addBoxI("bldg_matte_black", 3.65, 0.18, 0.28, 1.85, 5.14, -0.82);
@@ -826,36 +950,46 @@ inline MeshBuilder buildPipeAlley() {
     MeshBuilder mb;
     addGroundPad(mb, 11.2, 11.6, "bldg_sand_hardpan", 20, 707);
 
-    // Left & right staggered 2-storey shanty alley walls
+    // Left & right staggered 2-storey shanty alley walls (360-deg sealed shed roofs!)
     addShackBox(mb, -3.55, 0.0, -0.8, 3.0, 8.6, 5.2,
                 {}, {}, {},
                 {{-2.1, 0.96, 0.92, 1.90, true, 0}, {0.3, 1.48, 1.15, 0.80, false, 0}, {2.5, 0.96, 0.90, 1.88, true, 3, "bldg_tarp_tan"},
                  {-1.4, 3.85, 1.05, 0.78, false, 1}, {1.6, 3.85, 1.10, 0.78, false, 0}},
                 false, 0.22, false, 711);
-    addShedRoof(mb, -3.55, 5.28, -0.8, 3.55, 9.1, 7.0, false, 712);
+    {
+        double lRCz = 0.0;
+        addSealedShedRoof(mb, -3.55, 5.20, -0.8, 3.0, 8.6, 0.26, 0.26, 0.26, 0.26, 7.0, false, 712, lRCz);
+    }
 
     addShackBox(mb, 3.55, 0.0, -0.4, 3.0, 8.2, 4.8,
                 {}, {},
                 {{-1.8, 1.48, 1.08, 0.78, false, 0}, {0.8, 0.96, 0.90, 1.88, true, 1, "bldg_tin_teal"}, {2.8, 1.48, 0.95, 0.76, false, 2},
                  {-0.6, 3.55, 1.12, 0.76, false, 0}, {1.9, 3.55, 0.96, 0.76, false, 1}},
                 {}, false, 0.26, false, 713);
-    addShedRoof(mb, 3.55, 4.88, -0.4, 3.55, 8.7, -8.0, false, 714);
+    {
+        double rRCz = 0.0;
+        addSealedShedRoof(mb, 3.55, 4.80, -0.4, 3.0, 8.2, 0.26, 0.26, 0.26, 0.26, -8.0, false, 714, rRCz);
+    }
 
-    // Massive overhead flanged rusted-iron & olive industrial pipeline + 90 deg L-drop standpipe!
+    // Massive overhead flanged rusted-iron & olive industrial pipeline (terminates flush at inner alley walls x=+-2.05!)
     for (double py : {3.35, 4.05}) {
         const char* pm = (py < 3.6) ? "bldg_tin_rust" : "bldg_tin_olive";
         const double pr = (py < 3.6) ? 0.34 : 0.22;
         const double pz = (py < 3.6) ? -0.45 : -0.15;
         mb.pushTRS({0.0, py, pz}, {0, 0, kPi * 0.5});
-        mb.addCylinder(pm, pr, pr, 5.2, 16, 0, 0, 0);
-        for (double fx : {-1.85, -0.62, 0.62, 1.85}) {
-            mb.addCylinder("bldg_tin_rust_dark", pr + 0.08, pr + 0.08, 0.11, 16, 0, fx, 0); // bolted collar flange
+        mb.addCylinder(pm, pr, pr, 4.10, 16, 0, 0, 0);
+        for (double fx : {-1.98, -0.68, 0.68, 1.98}) {
+            mb.addCylinder("bldg_tin_rust_dark", pr + 0.08, pr + 0.08, 0.11, 16, 0, fx, 0);
         }
         mb.pop();
     }
-    // 90 deg L-drop standpipe down left alley wall
-    mb.addCylinder("bldg_tin_rust", 0.34, 0.34, 3.35, 16, -1.78, 1.675, -0.45);
-    mb.addCylinder("bldg_tin_rust_dark", 0.42, 0.42, 0.12, 16, -1.78, 1.45, -0.45);
+    // 90 deg L-drop standpipe down left alley wall w/ clean flanged elbow sphere joint
+    mb.addCylinder("bldg_tin_rust", 0.34, 0.34, 3.35, 16, -1.62, 1.675, -0.45);
+    mb.pushTranslate(-1.62, 3.35, -0.45);
+    mb.addGeodesicDome("bldg_tin_rust", 0.35, 2);
+    mb.pop();
+    mb.addCylinder("bldg_tin_rust_dark", 0.42, 0.42, 0.12, 16, -1.62, 2.98, -0.45);
+    mb.addCylinder("bldg_tin_rust_dark", 0.42, 0.42, 0.12, 16, -1.62, 1.45, -0.45);
     // Bold yellow Z4 stencil sign hung right off the pipeline!
     mb.addBoxI("bldg_wayfind_yellow", 1.15, 0.78, 0.06, 0.15, 3.35, -0.02);
     addShackText3D(mb, "bldg_matte_black", "Z4", 0.15, 3.35, 0.025, 0.52, 0.020);
@@ -886,18 +1020,18 @@ inline MeshBuilder buildPipeAlley() {
     addSimClothesItem(mb, "bldg_tarp_red",  {-1.85, 4.15, 0.55}, {-1.15, 4.15, 0.55}, 1.45, false, {1.1, 0, 1.8}, 727);
     addSimClothesItem(mb, "bldg_tarp_blue", { 1.15, 3.95, 2.15}, { 1.85, 3.95, 2.15}, 1.38, false, {-0.8, 0, 2.0}, 728);
 
-    // Timber scaffolding frames hugging both alley walls (Ref 7!)
-    for (double sz : {-3.2, -1.6, 0.2}) {
-        addBeam(mb, "bldg_wood_drift", {1.55, 0.0, sz}, {1.55, 3.85, sz}, 0.075, 0.075);
-        addBeam(mb, "bldg_wood_drift", {1.55, 2.45, sz}, {2.05, 2.45, sz}, 0.065, 0.065);
+    // Timber scaffolding frame hugging right alley wall (z in [0.45, 3.25], strictly clear of sienna awning z <= -0.08!)
+    for (double sz : {0.45, 1.85, 3.25}) {
+        addBeam(mb, "bldg_wood_drift", {1.52, 0.0, sz}, {1.52, 3.85, sz}, 0.075, 0.075);
+        addBeam(mb, "bldg_wood_drift", {1.52, 2.45, sz}, {2.04, 2.45, sz}, 0.065, 0.065);
     }
-    addBeam(mb, "bldg_wood_sun", {1.75, 2.52, -3.3}, {1.75, 2.52, 0.3}, 0.42, 0.045);
-    addBeam(mb, "bldg_wood_drift", {1.55, 0.8, -3.2}, {1.55, 2.45, -1.6}, 0.048, 0.048);
+    addBeam(mb, "bldg_wood_sun", {1.76, 2.52, 0.35}, {1.76, 2.52, 3.35}, 0.42, 0.045);
+    addBeam(mb, "bldg_wood_drift", {1.52, 0.80, 0.45}, {1.52, 2.45, 1.85}, 0.048, 0.048);
 
-    // Timber scaffolding + clustered drums + hanging cables
-    addOilDrum(mb, "bldg_tarp_blue", -1.42, 0.0, 2.45);
-    addOilDrum(mb, "bldg_tin_rust",   1.48, 0.0, 0.85);
-    addOilDrum(mb, "bldg_iso_mustard", 1.35, 0.0, 1.55);
+    // Clustered drums strictly clear of right timber scaffold (z in [0.45, 3.25]) + hanging cables
+    addOilDrum(mb, "bldg_tarp_blue",   -1.42, 0.0,  2.45);
+    addOilDrum(mb, "bldg_tin_rust",     1.42, 0.0, -0.55);
+    addOilDrum(mb, "bldg_iso_mustard",  1.32, 0.0, -1.25);
     addWoodenPallet(mb, -1.25, 0.0, -2.55, 0, 0.22);
     addCatenaryWire(mb, "bldg_matte_black", {-2.05, 4.95, 3.55}, {2.05, 4.65, -2.85}, 0.55, 0.012, 12);
     addCatenaryWire(mb, "bldg_matte_black", {-2.05, 4.65, -2.95}, {2.05, 4.75, 2.95}, 0.48, 0.012, 12);
@@ -911,24 +1045,31 @@ inline MeshBuilder buildComponentsKit() {
     MeshBuilder mb;
     addGroundPad(mb, 19.6, 11.0, "bldg_sand_hardpan", 14, 1212);
 
-    // 1. Elevated WATER tower (left) — rusted cylinder, teal conical cap, X-braced 4-leg trestle + crisp plaque!
+    // 1. Elevated WATER tower (left) — rusted cylinder, teal conical cap, X-braced 4-leg trestle + standoff plaque!
     addWaterTank(mb, "bldg_tin_rust", "bldg_iso_teal", -6.4, 0.0, -1.4, 1.15, 2.15, 3.35, true);
-    mb.addBoxI("bldg_matte_black", 1.98, 0.56, 0.07, -6.4, 4.55, -0.18);
-    addShackText3D(mb, "bldg_sign_white", "WATER", -6.4, 4.55, -0.12, 0.34, 0.020);
+    mb.addBoxI("bldg_matte_black", 1.98, 0.56, 0.07, -6.4, 4.55, -0.10);
+    for (double sx : {-0.72, 0.72}) addBeam(mb, "bldg_tin_rust_dark", {-6.4 + sx, 4.55, -0.12}, {-6.4 + sx, 4.55, -0.50}, 0.045, 0.045);
+    addShackText3D(mb, "bldg_sign_white", "WATER", -6.4, 4.55, -0.04, 0.34, 0.020);
 
-    // 2. PARTS shop kiosk (center-left) — striped awning, counter, stools, mini loft, dish!
+    // 2. PARTS shop kiosk (center-left) — 360-deg sealed shed roof, flush striped awning, counter, mounted PARTS sign & dish!
     {
         const double ox = -1.6, oz = -1.4;
         addShackBox(mb, ox, 0.0, oz, 3.6, 2.6, 2.45,
                     {{-0.55, 1.48, 1.85, 0.86, false, 0}, {1.05, 0.96, 0.88, 1.88, true, 1, "bldg_iso_cyan"}},
                     {}, {{0.0, 1.42, 0.78, 0.72, false, 1}}, {{0.0, 1.42, 0.78, 0.72, false, 0}},
                     true, 0.20, false, 1220);
-        addShedRoof(mb, ox, 2.52, oz + 0.15, 4.2, 3.4, 10.0, false, 1221);
-        addShedRoof(mb, ox - 0.55, 2.08, oz + 1.85, 2.35, 1.15, 22.0, true, 1222);
+        double kRCz = 0.0;
+        const double kYMid = addSealedShedRoof(mb, ox, 2.45, oz, 3.6, 2.6, 0.30, 0.30, 0.45, 0.35, 10.0, false, 1221, kRCz);
+        const double aPitch = 22.0, aRad = aPitch * kPi / 180.0;
+        const double aRun = 1.02, aCz = oz + 1.32 + aRun * 0.5;
+        const double aYMid = 2.18 - (aRun * 0.5) * std::tan(aRad);
+        addShedRoof(mb, ox - 0.55, aYMid, aCz, 2.25, aRun / std::cos(aRad), aPitch, true, 1222);
         mb.addBoxI("bldg_wood_sun", 2.15, 0.08, 0.42, ox - 0.55, 1.02, oz + 1.48);
-        mb.addBoxI("bldg_wayfind_yellow", 1.95, 0.52, 0.07, ox, 2.96, oz + 1.28);
-        addShackText3D(mb, "bldg_matte_black", "PARTS", ox, 2.96, oz + 1.33, 0.34, 0.018);
-        addSatelliteDish(mb, ox + 1.15, 2.62, oz - 0.35, 0.35, 0.58, 0.44);
+        const double sZ = oz + 1.24, sBaseY = shedRoofY(kYMid, kRCz, 10.0, sZ) + 0.06;
+        mb.addBoxI("bldg_wayfind_yellow", 1.95, 0.52, 0.07, ox, sBaseY + 0.38, sZ);
+        for (double sx : {-0.76, 0.76}) addBeam(mb, "bldg_tin_rust_dark", {ox + sx, sBaseY, sZ}, {ox + sx, sBaseY + 0.62, sZ}, 0.05, 0.05);
+        addShackText3D(mb, "bldg_matte_black", "PARTS", ox, sBaseY + 0.38, sZ + 0.05, 0.34, 0.018);
+        addSatelliteDish(mb, ox + 1.15, shedRoofY(kYMid, kRCz, 10.0, oz - 0.35) + 0.06, oz - 0.35, 0.35, 0.58, 0.44);
     }
 
     // 3. 2-Storey F-04 Cabin (right)
@@ -939,11 +1080,12 @@ inline MeshBuilder buildComponentsKit() {
                     {{-0.55, 0.96, 0.86, 1.88, true, 0}, {0.65, 1.38, 0.82, 0.70, false, 1}},
                     {}, {{0.0, 1.38, 0.78, 0.70, false, 0}}, {{0.0, 1.38, 0.78, 0.70, false, 0}},
                     false, 0.35, false, 1231);
-        addShackBox(mb, ox + 0.15, 2.75, oz, 2.7, 2.4, 2.05,
+        mb.addBoxI("bldg_wood_dark", 3.12, 0.10, 2.72, ox, 2.75, oz); // sealed mid-floor fascia band!
+        addShackBox(mb, ox + 0.15, 2.80, oz, 2.7, 2.4, 2.05,
                     {{0.0, 1.15, 1.05, 0.72, false, 3}}, {}, {}, {}, true, 0.15, false, 1232);
-        addGableRoof(mb, ox + 0.15, 4.80, oz, 2.85, 2.55, 20.0, false, true, 0.0, 1233);
-        mb.addBoxI("bldg_sign_white", 0.92, 0.36, 0.05, ox + 0.15, 4.56, oz + 1.28);
-        addShackText3D(mb, "bldg_matte_black", "F-04", ox + 0.15, 4.56, oz + 1.32, 0.22, 0.015);
+        addGableRoof(mb, ox + 0.15, 4.85, oz, 2.70, 2.40, 20.0, false, true, 0.0, 1233);
+        mb.addBoxI("bldg_sign_white", 0.92, 0.36, 0.05, ox + 0.15, 4.58, oz + 1.28);
+        addShackText3D(mb, "bldg_matte_black", "F-04", ox + 0.15, 4.58, oz + 1.32, 0.22, 0.015);
     }
 
     // 4. Front display row (leaves PARTS kiosk 100% unobstructed in center!):
@@ -954,18 +1096,18 @@ inline MeshBuilder buildComponentsKit() {
     //    5-item XPBD clothesline spanning cleanly behind AC between WATER tower & PARTS kiosk
     addClothesline(mb, {-5.35, 2.55, -0.55}, {-3.45, 2.48, -0.35}, 5, {0.5, 0, 1.2}, false, 1244);
 
-    //    Center-right front: 3-color glossy 22x22 XPBD plastic tarp swatch rack
-    addBeam(mb, "bldg_wood_dark", {-2.05, 0.0, 3.25}, {-2.05, 2.25, 3.25}, 0.08, 0.08);
-    addBeam(mb, "bldg_wood_dark", { 2.05, 0.0, 3.25}, { 2.05, 2.25, 3.25}, 0.08, 0.08);
-    addBeam(mb, "bldg_wood_dark", {-2.05, 2.22, 3.25}, { 2.05, 2.22, 3.25}, 0.07, 0.07);
+    //    Center-right front (in open gap between PARTS & F-04): 3-color glossy 22x22 XPBD plastic tarp swatch rack
+    addBeam(mb, "bldg_wood_dark", {-0.35, 0.0, 3.35}, {-0.35, 2.15, 3.35}, 0.08, 0.08);
+    addBeam(mb, "bldg_wood_dark", { 2.75, 0.0, 3.35}, { 2.75, 2.15, 3.35}, 0.08, 0.08);
+    addBeam(mb, "bldg_wood_dark", {-0.35, 2.12, 3.35}, { 2.75, 2.12, 3.35}, 0.07, 0.07);
     const char* swM[3] = {"bldg_tarp_slate", "bldg_tarp_lime", "bldg_tarp_purple"};
     for (int i = 0; i < 3; ++i) {
-        const double sx = -1.35 + i * 1.35;
+        const double sx = 0.20 + i * 1.00;
         ClothWorld cw;
         ClothPatch cp;
-        cp.initGrid(22, 22, {sx - 0.58, 2.20, 3.28}, {sx + 0.58, 2.20, 3.28},
-                            {sx - 0.62, 0.42, 3.36}, {sx + 0.62, 0.42, 3.36}, 0.95, 0.34, 0.11);
-        cp.pinRowGathered(0, {sx - 0.55, 2.20, 3.28}, {sx + 0.55, 2.20, 3.28}, 0.72, 0.10, 3);
+        cp.initGrid(22, 22, {sx - 0.44, 2.10, 3.38}, {sx + 0.44, 2.10, 3.38},
+                            {sx - 0.48, 0.40, 3.46}, {sx + 0.48, 0.40, 3.46}, 0.95, 0.34, 0.11);
+        cp.pinRowGathered(0, {sx - 0.42, 2.10, 3.38}, {sx + 0.42, 2.10, 3.38}, 0.72, 0.10, 3);
         cp.perturb(0.02, 1260 + i);
         cp.simulate(cw, {0.6, 0, 1.3}, 56, 5, 1.0 / 60.0, 0.96, 0.02);
         cp.applyCrinkle(0.015, 12.0, 1265 + i);

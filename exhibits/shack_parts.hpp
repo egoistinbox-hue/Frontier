@@ -299,11 +299,13 @@ inline void addShackWindow(MeshBuilder& mb, double w, double h, int style, uint6
             mb.pop(); mb.pop();
         }
     } else if (style == 2) {
-        // Boarded-up crooked salvage planks nailed across the opening
+        // Boarded-up solid salvage backing + overlapping crooked planks (no hollow slits!)
+        mb.addBoxI("bldg_wood_dark", w - 0.02, h - 0.02, 0.028, 0, 0, 0.008);
         Rng rng(seed);
-        for (int i = 0; i < 4; ++i) {
-            mb.pushTRS({0, -h * 0.34 + i * h * 0.22, 0.055 + i * 0.004}, {0, 0, rng.uniform(-0.18, 0.18)});
-            mb.addBoxI(rng.pick(kWoodPool), w + 0.12, 0.12, 0.024, 0, 0, 0);
+        for (int i = 0; i < 5; ++i) {
+            const double py = -h * 0.38 + i * (h * 0.19);
+            mb.pushTRS({rng.uniform(-0.02, 0.02), py, 0.042 + i * 0.004}, {0, 0, rng.uniform(-0.14, 0.14)});
+            mb.addBoxI(rng.pick(kWoodPool), w + 0.14, h * 0.22 + 0.02, 0.024, 0, 0, 0);
             mb.pop();
         }
     } else if (style == 3) {
@@ -551,6 +553,19 @@ inline void addRailing(MeshBuilder& mb, Vec3 a, Vec3 b, double h, const char* ma
     addBeam(mb, mat, a + Vec3{0, h * 0.50, 0}, b + Vec3{0, h * 0.50, 0}, t * 0.85, t * 0.85);
 }
 
+// Exact centerplane Y of a shed roof centered at (yMid, cz) sloping down toward +Z by pitchDeg
+inline double shedRoofY(double yMid, double cz, double pitchDeg, double z) {
+    return yMid - (z - cz) * std::tan(pitchDeg * kPi / 180.0);
+}
+
+// Compute roof centerplane yMid so the low wall plate edge at lowEdgeZ sits cleanly at boxTopY + clearance
+inline double shedRoofYMidForBox(double boxTopY, double boxCz, double boxD,
+                                 double roofCz, double pitchDeg, double clearance = 0.065) {
+    const double rad = pitchDeg * kPi / 180.0;
+    const double lowZ = (pitchDeg >= 0.0) ? (boxCz + boxD * 0.5) : (boxCz - boxD * 0.5);
+    return (boxTopY + clearance) + (lowZ - roofCz) * std::tan(rad);
+}
+
 // Sloped shed roof centered at (cx, yMid, cz) in XZ, width along X, depth along Z, sloping down toward +Z by pitchDeg
 inline void addShedRoof(MeshBuilder& mb, double cx, double yMid, double cz,
                         double W, double D, double pitchDeg, bool vibrant, uint64_t seed) {
@@ -561,55 +576,286 @@ inline void addShedRoof(MeshBuilder& mb, double cx, double yMid, double cz,
     const int nRaf = std::max(4, static_cast<int>(std::round(W / 0.68)));
     for (int i = 0; i <= nRaf; ++i) {
         const double rx = -W * 0.5 + 0.12 + (W - 0.24) * (static_cast<double>(i) / nRaf);
-        mb.addBoxI("bldg_wood_dark", 0.068, 0.11, D + 0.08, rx, -0.06, 0);
+        mb.addBoxI("bldg_wood_dark", 0.068, 0.11, D + 0.04, rx, -0.06, 0);
     }
     for (double pz : {-D * 0.36, 0.0, D * 0.36}) {
-        mb.addBoxI("bldg_wood_drift", W + 0.04, 0.055, 0.065, 0, 0.012, pz);
+        mb.addBoxI("bldg_wood_drift", W - 0.02, 0.055, 0.065, 0, 0.012, pz);
     }
-    // Overlapping warped corrugated tin panels spanning X
+    // Overlapping warped corrugated tin panels spanning X (clamped strictly inside [-W/2, +W/2])
     const int nPanels = std::max(3, static_cast<int>(std::round(W / 0.88)));
     const double pw = W / nPanels;
     for (int i = 0; i < nPanels; ++i) {
-        const double px = -W * 0.5 + (i + 0.5) * pw;
-        const double overD = D + rng.uniform(-0.08, 0.12);
+        const double xL = std::max(-W * 0.5, -W * 0.5 + i * pw - 0.03);
+        const double xR = std::min( W * 0.5, -W * 0.5 + (i + 1) * pw + 0.03);
+        const double px = 0.5 * (xL + xR);
+        const double overD = D + rng.uniform(-0.02, 0.04);
         const char* m = vibrant ? rng.pick(kT76VibrantMetal) : rng.pick(kT74RoofMetal);
-        mb.pushTRS({px, 0.048 + (i % 2) * 0.010, rng.uniform(-0.04, 0.05)}, {-kPi * 0.5, 0, 0});
-        addCorrugatedSheet(mb, m, pw + 0.09, overD, false, false, 0.135, 0.028, 0.010, 0.020, rng.nextU64());
+        mb.pushTRS({px, 0.048 + (i % 2) * 0.010, 0.0}, {-kPi * 0.5, 0, 0});
+        addCorrugatedSheet(mb, m, xR - xL, overD, false, false, 0.135, 0.028, 0.008, 0.012, rng.nextU64());
         mb.pop();
     }
     mb.pop();
 }
 
-// Symmetric '^' gable roof w/ ridge along X (length L along X, horizontal span S along Z, eaves at yEave)
+// 360-degree watertight shed roof + solid inner attic wedge + exterior cladded trapezoidal side/high walls.
+// Returns yMid of the emitted shed roof so callers can trim porch posts strictly to shedRoofY(yMid, roofCz, pitchDeg, z).
+inline double addSealedShedRoof(MeshBuilder& mb, double boxCx, double boxTopY, double boxCz,
+                                double boxW, double boxD,
+                                double overL, double overR, double overF, double overB,
+                                double pitchDeg, bool vibrant, uint64_t seed,
+                                double& outRoofCz,
+                                bool sealL = true, bool sealR = true,
+                                bool sealF = true, bool sealB = true) {
+    Rng rng(seed);
+    const double rad = pitchDeg * kPi / 180.0;
+    const double cosR = std::max(0.25, std::cos(rad));
+    const double x0 = boxCx - boxW * 0.5, x1 = boxCx + boxW * 0.5;
+    const double zB = boxCz - boxD * 0.5, zF = boxCz + boxD * 0.5;
+    const double rx0 = x0 - overL, rx1 = x1 + overR;
+    const double rzB = zB - overB, rzF = zF + overF;
+    const double roofCx = 0.5 * (rx0 + rx1);
+    const double roofCz = 0.5 * (rzB + rzF);
+    const double roofW  = rx1 - rx0;
+    const double roofD  = (rzF - rzB) / cosR;
+    const double yMid   = shedRoofYMidForBox(boxTopY, boxCz, boxD, roofCz, pitchDeg, 0.068);
+    outRoofCz = roofCz;
+
+    // 1. Emit the corrugated sloped roof strictly spanning [rx0, rx1] x [rzB, rzF]
+    addShedRoof(mb, roofCx, yMid, roofCz, roofW, roofD, pitchDeg, vibrant, seed);
+
+    // 2. Compute exact wall-top Y under the roof sheet (never pokes through top corrugated metal at +0.048/cosR!)
+    const double yRoofB = shedRoofY(yMid, roofCz, pitchDeg, zB) + 0.020 / cosR;
+    const double yRoofF = shedRoofY(yMid, roofCz, pitchDeg, zF) + 0.020 / cosR;
+    const double yBase  = boxTopY - 0.04;
+
+    // 3. Solid recessed dark inner attic prism sealing all 6 faces (zero light leaks from any angle!)
+    const double ins = 0.045;
+    const double ix0 = x0 + ins, ix1 = x1 - ins, izB = zB + ins, izF = zF - ins;
+    const double iyB = shedRoofY(yMid, roofCz, pitchDeg, izB) + 0.008 / cosR;
+    const double iyF = shedRoofY(yMid, roofCz, pitchDeg, izF) + 0.008 / cosR;
+    const Vec3 b00{ix0, yBase, izB}, b10{ix1, yBase, izB}, b11{ix1, yBase, izF}, b01{ix0, yBase, izF};
+    const Vec3 t00{ix0, iyB,   izB}, t10{ix1, iyB,   izB}, t11{ix1, iyF,   izF}, t01{ix0, iyF,   izF};
+    mb.addQuad4("bldg_interior_dark", b00, b10, b11, b01); // bottom
+    mb.addQuad4("bldg_interior_dark", t01, t11, t10, t00); // sloped top liner
+    mb.addQuad4("bldg_interior_dark", b00, t00, t10, b10); // back -Z
+    mb.addQuad4("bldg_interior_dark", b11, t11, t01, b01); // front +Z
+    mb.addQuad4("bldg_interior_dark", b01, t01, t00, b00); // left -X
+    mb.addQuad4("bldg_interior_dark", b10, t10, t11, b11); // right +X
+
+    // 4. Exterior cladded side-wall trapezoids (segmented vertical corrugated strips + raking fascia trim!)
+    auto emitSideTrap = [&](double sx) {
+        const double wx = (sx > 0) ? (x1 + 0.014) : (x0 - 0.014);
+        const int segs = std::max(2, static_cast<int>(std::round(boxD / 1.18)));
+        const double sd = boxD / segs;
+        for (int i = 0; i < segs; ++i) {
+            const double za = zB + i * sd;
+            const double zb = zB + (i + 1) * sd;
+            const char* sm = vibrant ? rng.pick(kT76VibrantMetal) : rng.pick(kT74WallMetal);
+            const double ribPitch = 0.14, ribDepth = 0.022;
+            const double ph = rng.uniform(0.0, kTwoPi);
+            const int nu = std::max(6, std::min(28, static_cast<int>(std::round(sd / ribPitch)) * 4));
+            const Mat4& M = mb.top();
+            const Vec3 orig = M.transformPoint({0, 0, 0});
+            auto& bk = mb.bucket(sm);
+            const uint32_t base = static_cast<uint32_t>(bk.positions.size() / 3);
+            for (int k = 0; k <= nu; ++k) {
+                const double t = static_cast<double>(k) / nu;
+                const double z = za + (zb - za) * t;
+                const double ang = (z / ribPitch) * kTwoPi + ph;
+                const double rib = (0.5 + 0.5 * std::sin(ang)) * ribDepth;
+                const double drdz = 0.5 * (kTwoPi / ribPitch) * ribDepth * std::cos(ang);
+                const Vec3 wn = normalize(M.transformPoint(normalize(Vec3{sx, 0.0, -drdz})) - orig);
+                const double x = wx + sx * (0.004 + rib);
+                const double yt = shedRoofY(yMid, roofCz, pitchDeg, z) + 0.020 / cosR;
+                bk.pushVertex(M.transformPoint({x, boxTopY - 0.01, z}), wn);
+                bk.pushVertex(M.transformPoint({x, yt,             z}), wn);
+            }
+            for (int k = 0; k < nu; ++k) {
+                const uint32_t b0 = base + static_cast<uint32_t>(k * 2);
+                const uint32_t t0 = b0 + 1, b1 = b0 + 2, t1 = b0 + 3;
+                if (sx > 0) {
+                    bk.indices.push_back(b1); bk.indices.push_back(b0); bk.indices.push_back(t0);
+                    bk.indices.push_back(b1); bk.indices.push_back(t0); bk.indices.push_back(t1);
+                } else {
+                    bk.indices.push_back(b0); bk.indices.push_back(b1); bk.indices.push_back(t1);
+                    bk.indices.push_back(b0); bk.indices.push_back(t1); bk.indices.push_back(t0);
+                }
+            }
+        }
+        addBeam(mb, "bldg_wood_dark", {wx, yRoofB - 0.02, zB}, {wx, yRoofF - 0.02, zF}, 0.075, 0.085);
+        addBeam(mb, "bldg_wood_dark", {wx, boxTopY + 0.005, zB}, {wx, boxTopY + 0.005, zF}, 0.07, 0.07);
+    };
+    if (sealL) emitSideTrap(-1.0);
+    if (sealR) emitSideTrap( 1.0);
+
+    // 5. Exterior cladded end-wall clerestory infills (back -Z & front +Z, flush above wall top plate!)
+    auto emitEndWall = [&](double sz, double zPlane, double yTop) {
+        const double yStart = boxTopY - 0.005;
+        const double h = yTop - yStart;
+        if (h < 0.015) return;
+        const double wz = zPlane + sz * 0.016;
+        if (h > 0.22) {
+            mb.pushTRS({boxCx, yStart, wz}, {0, (sz < 0) ? kPi : 0.0, 0});
+            const int segs = std::max(2, static_cast<int>(std::round(boxW / 1.15)));
+            const double sw = boxW / segs;
+            for (int i = 0; i < segs; ++i) {
+                const char* em = vibrant ? rng.pick(kT76VibrantMetal)
+                                         : ((i % 2 == 0) ? rng.pick(kT74WallMetal) : "bldg_wood_drift");
+                mb.pushTranslate(-boxW * 0.5 + (i + 0.5) * sw, h * 0.5, 0.008);
+                addCorrugatedSheet(mb, em, sw + 0.02, h, false, false, 0.14, 0.022, 0.0, 0.0, rng.nextU64());
+                mb.pop();
+            }
+            mb.pop();
+        } else {
+            mb.addBoxI("bldg_wood_dark", boxW + 0.02, h, 0.085, boxCx, yStart + h * 0.5, zPlane);
+        }
+        addBeam(mb, "bldg_wood_dark", {x0, yTop - 0.015, wz}, {x1, yTop - 0.015, wz}, 0.075, 0.085);
+    };
+    if (sealB) emitEndWall(-1.0, zB, yRoofB);
+    if (sealF) emitEndWall( 1.0, zF, yRoofF);
+    return yMid;
+}
+
+// One valley-mitered corrugated slope in local gable space (ridge along X at z=0, y=yRidge).
+// If valleyClipSlope > 0, clips the +X end along x <= valleyRidgeX - |z| * valleyClipSlope (zero penetration!).
+inline void addGableSlopeMitered(MeshBuilder& mb, double xMin, double xMax, double halfS,
+                                 double yRidge, double pitchDeg, double side,
+                                 bool vibrant, double valleyRidgeX, double valleyClipSlope, uint64_t seed) {
+    Rng rng(seed);
+    const double rad = pitchDeg * kPi / 180.0;
+    const double tanR = std::tan(rad), cosR = std::cos(rad), sinR = std::sin(rad);
+    auto maxXAtZ = [&](double zAbs) -> double {
+        return (valleyClipSlope > 0.0) ? std::min(xMax, valleyRidgeX - zAbs * valleyClipSlope) : xMax;
+    };
+    // Rafters along slope (clamped so none enter the main roof valley!)
+    const int nRaf = std::max(3, static_cast<int>(std::round((xMax - xMin) / 0.68)));
+    for (int i = 0; i <= nRaf; ++i) {
+        const double rx = xMin + 0.12 + (xMax - xMin - 0.24) * (static_cast<double>(i) / nRaf);
+        const double zMaxAbs = (valleyClipSlope > 0.0)
+            ? std::min(halfS, (valleyRidgeX - rx) / valleyClipSlope)
+            : halfS;
+        if (zMaxAbs < 0.08) continue;
+        const Vec3 p0{rx, yRidge - 0.05, 0.0};
+        const Vec3 p1{rx, yRidge - zMaxAbs * tanR - 0.05, side * zMaxAbs};
+        addBeam(mb, "bldg_wood_dark", p0, p1, 0.068, 0.105);
+    }
+    // Single smooth indexed miter-clipped corrugated sheet divided into overlapping panels along X
+    const int nPanels = std::max(3, static_cast<int>(std::round((xMax - xMin) / 0.88)));
+    const double pw = (xMax - xMin) / nPanels;
+    for (int p = 0; p < nPanels; ++p) {
+        const double px0 = xMin + p * pw - 0.025;
+        const double px1 = xMin + (p + 1) * pw + 0.025;
+        if (px0 >= maxXAtZ(0.0) - 0.02) continue;
+        const char* mat = vibrant ? rng.pick(kT76VibrantMetal) : rng.pick(kT74RoofMetal);
+        const double ribPitch = 0.135, ribDepth = 0.026;
+        const double yOff = 0.048 + (p % 2) * 0.009;
+        const double ph = rng.uniform(0.0, kTwoPi);
+        const int nu = std::max(8, std::min(32, static_cast<int>(std::round((px1 - px0) / ribPitch)) * 4));
+        const int nv = 16;
+        const Mat4& M = mb.top();
+        const Vec3 orig = M.transformPoint({0, 0, 0});
+        auto& bk = mb.bucket(mat);
+        const uint32_t base = static_cast<uint32_t>(bk.positions.size() / 3);
+        const Vec3 ln = normalize(Vec3{0.0, cosR, side * sinR});
+        const Vec3 wn = normalize(M.transformPoint(ln) - orig);
+        for (int j = 0; j <= nv; ++j) {
+            const double tv = static_cast<double>(j) / nv;
+            const double zAbs = tv * halfS;
+            const double z = side * zAbs;
+            const double clipX = maxXAtZ(zAbs);
+            const double rowX1 = std::min(px1, clipX);
+            const double rowX0 = std::min(px0, rowX1);
+            for (int i = 0; i <= nu; ++i) {
+                const double tu = static_cast<double>(i) / nu;
+                const double x = rowX0 + (rowX1 - rowX0) * tu;
+                const double rib = (0.5 + 0.5 * std::sin((x / ribPitch) * kTwoPi + ph)) * ribDepth;
+                const double y = yRidge - zAbs * tanR + (yOff + rib) / cosR;
+                bk.pushVertex(M.transformPoint({x, y, z}), wn);
+            }
+        }
+        for (int j = 0; j < nv; ++j) {
+            for (int i = 0; i < nu; ++i) {
+                const uint32_t a = base + static_cast<uint32_t>(j * (nu + 1) + i);
+                const uint32_t b = a + 1;
+                const uint32_t c = base + static_cast<uint32_t>((j + 1) * (nu + 1) + i + 1);
+                const uint32_t d = base + static_cast<uint32_t>((j + 1) * (nu + 1) + i);
+                if (side > 0) {
+                    bk.indices.push_back(a); bk.indices.push_back(d); bk.indices.push_back(c);
+                    bk.indices.push_back(a); bk.indices.push_back(c); bk.indices.push_back(b);
+                } else {
+                    bk.indices.push_back(a); bk.indices.push_back(b); bk.indices.push_back(c);
+                    bk.indices.push_back(a); bk.indices.push_back(c); bk.indices.push_back(d);
+                }
+            }
+        }
+    }
+}
+
+// Symmetric '^' gable roof w/ ridge along X (length L along X, horizontal span S along Z, eaves at yEave).
+// Optional valleyRidgeX / valleyClipSlope miter-clips the +X end cleanly against an intersecting main gable!
 inline void addGableRoof(MeshBuilder& mb, double cx, double yEave, double cz,
                          double L, double S, double pitchDeg, bool vibrant, bool sealGables,
-                         double yaw = 0.0, uint64_t seed = 99) {
+                         double yaw = 0.0, uint64_t seed = 99,
+                         double valleyRidgeX = 1e9, double valleyClipSlope = 0.0,
+                         double overNegX = 0.22, double overPosX = 0.22,
+                         bool sealNegX = true, bool sealPosX = true) {
     Rng rng(seed);
     const double rad = pitchDeg * kPi / 180.0;
     const double halfS = S * 0.5 + 0.28; // eave overhang
-    const double slopeLen = halfS / std::cos(rad);
     const double rise = (S * 0.5) * std::tan(rad);
     const double yRidge = yEave + rise;
+    const double xMin = -L * 0.5 - overNegX;
+    const double xMax =  L * 0.5 + overPosX;
 
     mb.pushTRS({cx, 0, cz}, {0, yaw, 0});
-    for (double side : {-1.0, 1.0}) {
-        const double midZ = side * halfS * 0.5;
-        const double midY = yRidge - std::tan(rad) * (halfS * 0.5);
-        addShedRoof(mb, 0, midY, midZ, L + 0.44, slopeLen + 0.06, side * pitchDeg, vibrant, rng.nextU64());
+    if (valleyClipSlope > 0.0) {
+        addGableSlopeMitered(mb, xMin, xMax, halfS, yRidge, pitchDeg, -1.0, vibrant, valleyRidgeX, valleyClipSlope, rng.nextU64());
+        addGableSlopeMitered(mb, xMin, xMax, halfS, yRidge, pitchDeg,  1.0, vibrant, valleyRidgeX, valleyClipSlope, rng.nextU64());
+        const double rEnd = std::min(xMax, valleyRidgeX);
+        if (rEnd > xMin) {
+            mb.addBoxI("bldg_tin_rust_dark", rEnd - xMin + 0.04, 0.08, 0.24, 0.5 * (xMin + rEnd), yRidge + 0.075, 0);
+        }
+        // Crisp wide valley flashing strips cleanly covering cut corrugated rib ends along both diagonals
+        for (double side : {-1.0, 1.0}) {
+            const double zE = std::min(halfS, (valleyRidgeX - xMin) / valleyClipSlope);
+            const Vec3 v0{rEnd, yRidge + 0.075, 0.0};
+            const Vec3 v1{valleyRidgeX - zE * valleyClipSlope, yRidge - zE * std::tan(rad) + 0.075, side * zE};
+            addBeam(mb, "bldg_tin_rust_dark", v0, v1, 0.24, 0.095);
+        }
+    } else {
+        const double slopeLen = halfS / std::cos(rad);
+        for (double side : {-1.0, 1.0}) {
+            const double midZ = side * halfS * 0.5;
+            const double midY = yRidge - std::tan(rad) * (halfS * 0.5);
+            addShedRoof(mb, 0.5 * (xMin + xMax), midY, midZ, xMax - xMin, slopeLen + 0.04, side * pitchDeg, vibrant, rng.nextU64());
+        }
+        mb.addBoxI("bldg_tin_rust_dark", xMax - xMin + 0.04, 0.08, 0.24, 0.5 * (xMin + xMax), yRidge + 0.075, 0);
     }
-    // Folded sheet-metal ridge cap beam
-    mb.addBoxI("bldg_tin_rust_dark", L + 0.48, 0.08, 0.24, 0, yRidge + 0.075, 0);
+    // Solid dark ceiling cap closing the attic from beneath
+    const double ceilEnd = (valleyClipSlope > 0.0) ? std::min(L * 0.5, valleyRidgeX - S * 0.45 * valleyClipSlope) : L * 0.5;
+    if (ceilEnd > -L * 0.5 + 0.05) {
+        mb.addBoxI("bldg_interior_dark", ceilEnd + L * 0.5 - 0.04, 0.06, S - 0.04, 0.5 * (-L * 0.5 + ceilEnd), yEave - 0.01, 0);
+    }
     if (sealGables) {
-        // Triangular gable-end infill wedges at x = -L/2 and +L/2
-        for (double sx : {-1.0, 1.0}) {
-            const double gx = sx * (L * 0.5 - 0.02);
+        auto emitGableTri = [&](double sx) {
+            const double gx = sx * (L * 0.5 + 0.008);
+            const double ix = sx * (L * 0.5 - 0.045);
             const char* gm = vibrant ? rng.pick(kT76VibrantMetal) : "bldg_wood_drift";
-            const Vec3 pL{gx, yEave, -S * 0.5}, pR{gx, yEave, S * 0.5}, pT{gx, yRidge + 0.04, 0};
-            if (sx > 0) mb.addPolyFan(gm, {pR, pL, pT});
-            else        mb.addPolyFan(gm, {pL, pR, pT});
+            const Vec3 pL{gx, yEave - 0.02, -S * 0.5}, pR{gx, yEave - 0.02, S * 0.5}, pT{gx, yRidge + 0.03, 0};
+            const Vec3 iL{ix, yEave - 0.02, -S * 0.48}, iR{ix, yEave - 0.02, S * 0.48}, iT{ix, yRidge + 0.01, 0};
+            if (sx > 0) {
+                mb.addPolyFan(gm, {pR, pL, pT});
+                mb.addPolyFan("bldg_interior_dark", {iL, iR, iT});
+            } else {
+                mb.addPolyFan(gm, {pL, pR, pT});
+                mb.addPolyFan("bldg_interior_dark", {iR, iL, iT});
+            }
             addBeam(mb, "bldg_wood_dark", pL, pT, 0.08, 0.09);
             addBeam(mb, "bldg_wood_dark", pR, pT, 0.08, 0.09);
-        }
+            addBeam(mb, "bldg_wood_dark", pL, pR, 0.08, 0.08);
+        };
+        if (sealNegX) emitGableTri(-1.0);
+        if (sealPosX) emitGableTri( 1.0);
     }
     mb.pop();
 }

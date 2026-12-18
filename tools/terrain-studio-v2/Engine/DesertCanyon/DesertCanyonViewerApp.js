@@ -192,7 +192,8 @@ vec4 sampleTexBilinear(sampler2D tex, vec2 uv) {
 
 void main() {
   vec4 wp = uModel * vec4(aPos, 1.0);
-  vec3 wn = normalize(uNormalMat * aNormal);
+  vec3 wnRaw = uNormalMat * aNormal;
+  vec3 wn = wnRaw / max(length(wnRaw), 1e-6);
   vec2 uv = wp.xz / max(uSpan, 1.0) + 0.5;
   vec4 gGuide = sampleTexBilinear(uGuideTex, uv);
   float lock = smoothstep(0.86, 0.94, gGuide.b);
@@ -206,7 +207,7 @@ void main() {
     vec4 tNow = sampleTexBilinear(uTerrainTex, uv);
     vec4 tInit = sampleTexBilinear(uInitTerrainTex, uv);
     float dh = (tNow.r + tNow.g + tNow.b) - (tInit.r + tInit.g + tInit.b);
-    float footW = smoothstep(0.46, 0.04, yNorm);
+    float footW = 1.0 - smoothstep(0.04, 0.46, yNorm);
     wp.y += clamp(dh, -18.0, 12.0) * footW * 0.72 * active;
 
     // 2. Live continuous strata-guided wind & rain surface erosion recession for unbaked pending GPU steps
@@ -220,7 +221,7 @@ void main() {
     float wRec = uPendingErode.x * uSimStrength.x * windFace * softBed * (0.35 + 0.65 * sideW) * 0.14;
     float rRec = uPendingErode.y * uSimStrength.y * rainFace * softBed * 0.16;
     // Also subtly undercut right near live water/sediment surge zones
-    float waterUndercut = smoothstep(0.15, 1.8, tNow.a) * smoothstep(6.0, -1.0, wp.y - (tNow.r + tNow.g + tNow.b + tNow.a)) * 0.85 * sideW;
+    float waterUndercut = smoothstep(0.15, 1.8, tNow.a) * (1.0 - smoothstep(-1.0, 6.0, wp.y - (tNow.r + tNow.g + tNow.b + tNow.a))) * 0.85 * sideW;
     float recess = clamp((wRec + rRec + waterUndercut) * active, 0.0, 2.4);
     wp.xyz -= wn * recess;
   }
@@ -328,16 +329,16 @@ void main() {
   float gH = tHere.r + tHere.g + tHere.b;
   float waterD = tHere.a;
   float waterSurf = gH + waterD;
-  float wetBand = smoothstep(0.04, 0.28, waterD) * smoothstep(waterSurf + 4.8, waterSurf + 0.2, vWorldPos.y);
+  float wetBand = smoothstep(0.04, 0.28, waterD) * (1.0 - smoothstep(waterSurf + 0.2, waterSurf + 4.8, vWorldPos.y));
   float dustAmt = clamp((uTotalErode.x * 0.014 + tHere.b * 0.12) * smoothstep(0.58, 0.88, N.y), 0.0, 0.52) * (1.0 - wetBand);
-  float footSed = smoothstep(0.15, 2.2, tHere.g + tHere.b) * smoothstep(5.5, 0.0, abs(vWorldPos.y - gH)) * 0.42;
+  float footSed = smoothstep(0.15, 2.2, tHere.g + tHere.b) * (1.0 - smoothstep(0.0, 5.5, abs(vWorldPos.y - gH))) * 0.42;
   baseLin = mix(baseLin, uFineCol, clamp(dustAmt + footSed * 0.65, 0.0, 0.60));
   baseLin *= mix(1.0, 0.44, wetBand);
 
   float sh = terrainShadow(vWorldPos, L);
   float ndl = max(0.0, dot(N, L));
   // Rich downward-facing overhang/arch cavern bounce darkening + soft ground-contact crevice AO
-  float underMask = smoothstep(0.10, -0.78, N.y);
+  float underMask = 1.0 - smoothstep(-0.78, 0.10, N.y);
   float underAo = mix(1.0, 0.70, underMask);
   float footAo = mix(0.74, 1.0, smoothstep(-1.5, 9.5, abs(vWorldPos.y - gH)));
   vec3 canyonBounce = mix(vec3(1.16, 0.88, 0.72), vec3(0.76, 1.08, 1.12), (1.0 - smoothstep(10.0, 64.0, vWorldPos.y)) * underMask * 0.46);
@@ -541,7 +542,7 @@ class Rock2BakePool
         this.useWorkers = typeof Worker !== 'undefined';
         if (this.useWorkers)
         {
-            const url = new URL('./DesertRock2Worker.js?v=20261218k', import.meta.url);
+            const url = new URL('./DesertRock2Worker.js?v=20261218l', import.meta.url);
             for (let i = 0; i < count; i++)
             {
                 try
@@ -632,7 +633,7 @@ class Rock2BakePool
         if (!this.useWorkers && this.queue.length > 0)
         {
             const item = this.queue.shift();
-            import('./DesertRock2Worker.js?v=20261218k')
+            import('./DesertRock2Worker.js?v=20261218l')
                 .then(mod => item.resolve(mod.bakeDesertRock2Sync(item.req)))
                 .catch(item.reject)
                 .finally(() => this._pump());
@@ -3236,6 +3237,7 @@ export class DesertCanyonViewerApp
                 gl.drawElements(gl.TRIANGLES, inst.mesh.indexCount, gl.UNSIGNED_INT, 0);
             }
             gl.bindVertexArray(null);
+            gl.activeTexture(gl.TEXTURE0);
         }
 
         // 5. Optional GrassSystem5079 oasis grass & particles (and optional RockCalving5079 when toggled on)

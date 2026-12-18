@@ -17,7 +17,7 @@ int main(int argc, char** argv) {
     using namespace frontier::comms;
     using namespace frontier::shack;
 
-    const fs::path outDir = (argc >= 2) ? fs::path(argv[1]) : fs::path("../public/buildings");
+    const fs::path outDir = (argc >= 2) ? fs::path(argv[1]) : fs::path("../../public/buildings");
     fs::create_directories(outDir);
 
     const auto catalog = frontier::bldg::buildingMaterialCatalog();

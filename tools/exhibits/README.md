@@ -9,8 +9,8 @@ Zero-dependency **C++20** procedural 3D generators with zero image textures (pur
 ```bash
 cd exhibits
 make all          # compiles both build/frontier_comms and build/frontier_buildings (-std=c++20 -O2 -Wall -Wextra -Wpedantic)
-make run          # writes ../public/exhibits/*.{glb,wires.json} (8 comms exhibits)
-make buildings    # writes ../public/buildings/*.glb + *.fracture.bin (24 building/city/road exhibits)
+make run          # writes ../../public/exhibits/*.{glb,wires.json} (8 comms exhibits)
+make buildings    # writes ../../public/buildings/*.glb + *.fracture.bin (24 building/city/road exhibits)
 make run-all      # runs both generators
 ```
 

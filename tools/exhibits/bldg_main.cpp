@@ -50,7 +50,7 @@ static bool saveExhibit(const std::string& dir, const std::string& id, BuiltBuil
 }
 
 int main(int argc, char** argv) {
-    const std::string outDir = (argc > 1) ? argv[1] : "../public/buildings";
+    const std::string outDir = (argc > 1) ? argv[1] : "../../public/buildings";
     std::filesystem::create_directories(outDir);
     std::printf("Frontier C++20 Building & City Exhibits -> %s\n", outDir.c_str());
 

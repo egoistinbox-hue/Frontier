@@ -4,8 +4,8 @@ BUILD    := build
 BIN      := $(BUILD)/frontier_comms
 BLDG_BIN := $(BUILD)/frontier_buildings
 SHACK_BIN := $(BUILD)/frontier_shacks
-OUT_DIR  ?= ../public/exhibits
-BLDG_DIR ?= ../public/buildings
+OUT_DIR  ?= ../../public/exhibits
+BLDG_DIR ?= ../../public/buildings
 
 HEADERS  := comms_math.hpp comms_mesh.hpp comms_wire_sim.hpp comms_glb.hpp \
             comms_parts.hpp comms_towers.hpp comms_dishes.hpp

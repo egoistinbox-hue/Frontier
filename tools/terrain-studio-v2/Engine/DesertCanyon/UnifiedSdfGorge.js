@@ -32,8 +32,112 @@ void main() {
 }
 `;
 
+// One-shot half-res structural thickness & Eikonal gradient-magnitude bake (runs once after base volume finishes baking):
+// outCore = vec4(minSpanM, gradMag, detailCarveAmp, maxErodeRaw)
+// Measures true world-space chord thickness invariant to non-unit Rock 2.0 SDF gradient scaling so arches, cantilevered brows,
+// and stacked-rock connecting necks keep a solid minimum core and never erode clean through into floating fragments.
+const UNIFIED_SDF_CORE_FS = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler3D;
+
+in vec2 vNdc;
+out vec4 outCore;
+
+uniform sampler3D uBaseVol;
+uniform vec3 uWorldMin;
+uniform vec3 uWorldMax;
+uniform vec3 uCoreRes;
+uniform float uWorldScale;
+uniform float uSliceZNorm;
+
+float sampleBase(vec3 q, vec3 invSize) {
+    // Rock extending beneath the volume bottom is continuously anchored into bedrock
+    if (q.y < uWorldMin.y) return -8.0;
+    vec3 u = (q - uWorldMin) * invSize;
+    if (u.x < 0.0 || u.x > 1.0 || u.y > 1.0 || u.z < 0.0 || u.z > 1.0) return 12.0;
+    return texture(uBaseVol, u).r * uWorldScale;
+}
+
+float isSolidBase(vec3 q, vec3 invSize) {
+    return 1.0 - smoothstep(-0.55, 0.45, sampleBase(q, invSize));
+}
+
+float measureAxisSpanBase(vec3 c, vec3 axis, vec3 invSize) {
+    float p1 = isSolidBase(c + axis * 3.5, invSize);
+    float p2 = isSolidBase(c + axis * 7.0, invSize) * p1;
+    float p3 = isSolidBase(c + axis * 11.0, invSize) * p2;
+    float p4 = isSolidBase(c + axis * 15.0, invSize) * p3;
+    float posM = 3.5 * p1 + 3.5 * p2 + 4.0 * p3 + 4.0 * p4;
+
+    float n1 = isSolidBase(c - axis * 3.5, invSize);
+    float n2 = isSolidBase(c - axis * 7.0, invSize) * n1;
+    float n3 = isSolidBase(c - axis * 11.0, invSize) * n2;
+    float n4 = isSolidBase(c - axis * 15.0, invSize) * n3;
+    float negM = 3.5 * n1 + 3.5 * n2 + 4.0 * n3 + 4.0 * n4;
+    return posM + negM;
+}
+
+void main() {
+    vec3 uvw = vec3(vNdc * 0.5 + 0.5, uSliceZNorm);
+    vec3 worldSize = max(uWorldMax - uWorldMin, vec3(1.0));
+    vec3 invSize = 1.0 / worldSize;
+    vec3 pw = mix(uWorldMin, uWorldMax, uvw);
+    float baseD = texture(uBaseVol, uvw).r * uWorldScale;
+
+    // World-space central-difference gradient (normalized by actual voxel meters per axis)
+    vec3 stepU = vec3(1.0) / max(uCoreRes, vec3(4.0));
+    vec3 twoStepW = max(2.0 * stepU * worldSize, vec3(1e-3));
+    float gx = (texture(uBaseVol, uvw + vec3(stepU.x, 0.0, 0.0)).r - texture(uBaseVol, uvw - vec3(stepU.x, 0.0, 0.0)).r) * uWorldScale / twoStepW.x;
+    float gy = (texture(uBaseVol, uvw + vec3(0.0, stepU.y, 0.0)).r - texture(uBaseVol, uvw - vec3(0.0, stepU.y, 0.0)).r) * uWorldScale / twoStepW.y;
+    float gz = (texture(uBaseVol, uvw + vec3(0.0, 0.0, stepU.z)).r - texture(uBaseVol, uvw - vec3(0.0, 0.0, stepU.z)).r) * uWorldScale / twoStepW.z;
+    vec3 gW = vec3(gx, gy, gz);
+    float gLen = length(gW);
+    float gMag = clamp(gLen, 0.14, 1.15);
+    vec3 N = gLen > 1e-4 ? (gW / gLen) : vec3(0.0, 1.0, 0.0);
+
+    float baseM = baseD / gMag;
+    if (abs(baseM) > 30.0) {
+        outCore = vec4(30.0, gMag, 1.0, 4.6 * gMag);
+        return;
+    }
+
+    // Project near-surface samples softly onto the zero isosurface, then trace inward chord thickness along -N
+    vec3 surfW = pw - N * clamp(baseM, -2.5, 4.5);
+    float s1 = isSolidBase(surfW - N * 3.5, invSize);
+    float s2 = isSolidBase(surfW - N * 7.0, invSize) * s1;
+    float s3 = isSolidBase(surfW - N * 11.0, invSize) * s2;
+    float s4 = isSolidBase(surfW - N * 15.0, invSize) * s3;
+    float s5 = isSolidBase(surfW - N * 19.5, invSize) * s4;
+    float s6 = isSolidBase(surfW - N * 25.0, invSize) * s5;
+    float chordM = 3.5 * s1 + 3.5 * s2 + 4.0 * s3 + 4.0 * s4 + 4.5 * s5 + 5.5 * s6;
+
+    // Also measure 3-axis full cross-section span around the local interior core (catches thin arch waists & inter-block necks
+    // even near the medial axis where |grad| approaches zero)
+    float insideW = 1.0 - smoothstep(-3.5, -0.2, baseM);
+    vec3 probeC = mix(surfW - N * min(6.5, max(3.0, chordM * 0.42)), pw, insideW);
+    float wX = measureAxisSpanBase(probeC, vec3(1.0, 0.0, 0.0), invSize);
+    float wY = measureAxisSpanBase(probeC, vec3(0.0, 1.0, 0.0), invSize);
+    float wZ = measureAxisSpanBase(probeC, vec3(0.0, 0.0, 1.0), invSize);
+    float axialMin = min(wX, min(wY, wZ));
+    float minSpanM = min(mix(chordM, axialMin, insideW * 0.85), axialMin);
+
+    // Damper for inward-carving recessed strata grooves in evalDetailSdf (keeps thin arches from slicing into wafers)
+    float detailAmp = clamp(smoothstep(11.0, 22.0, minSpanM), 0.16, 1.0);
+
+    // Hard asymptotic recession cap in raw baseD units (Eikonal-scaled by gMag):
+    //   <= 15.5 m thick (thin necks/tips/brows): 0 m erosion (stays fused!)
+    //      22.0 m thick (arch crowns):          ~2.0 m per side (weathered yet >= 18 m thick!)
+    //      30.0 m thick (massive cliff walls):  ~4.6 m per side (deep stratified sculpting & waterline notch!)
+    float maxErodeM = clamp((minSpanM - 15.5) * 0.32, 0.0, 4.6);
+    float maxErodeRaw = maxErodeM * gMag;
+
+    outCore = vec4(clamp(minSpanM, 0.0, 30.0), gMag, detailAmp, maxErodeRaw);
+}
+`;
+
 // Half-res ping-pong GPU volumetric 3D SDF erosion shader:
-// outDelta = vec4(deltaM, abradedAmt, wetAmt, sandDustAmt)
+// outDelta = vec4(deltaRaw, abradedAmt, wetAmt, sandDustAmt)
 const UNIFIED_SDF_ERODE_FS = `#version 300 es
 precision highp float;
 precision highp int;
@@ -45,6 +149,7 @@ out vec4 outDelta;
 
 uniform sampler3D uBaseVol;
 uniform sampler3D uPrevDelta;
+uniform sampler3D uCoreVol;
 uniform sampler2D uTerrainTex;
 uniform sampler2D uGuideTex;
 
@@ -52,6 +157,7 @@ uniform vec3 uWorldMin;
 uniform vec3 uWorldMax;
 uniform vec3 uErodeRes;
 uniform float uWorldScale;
+uniform float uHasCore;
 uniform float uSliceZNorm;
 uniform float uSpan;
 uniform float uGridRes;
@@ -93,6 +199,17 @@ vec4 fetchTexBilinear(sampler2D tex, vec2 uv) {
     return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
 }
 
+float sampleCur(vec3 q, vec3 invSize) {
+    if (q.y < uWorldMin.y) return -8.0;
+    vec3 u = (q - uWorldMin) * invSize;
+    if (u.x < 0.0 || u.x > 1.0 || u.y > 1.0 || u.z < 0.0 || u.z > 1.0) return 12.0;
+    return texture(uBaseVol, u).r * uWorldScale + texture(uPrevDelta, u).r;
+}
+
+float isSolidCur(vec3 q, vec3 invSize) {
+    return 1.0 - smoothstep(-0.55, 0.45, sampleCur(q, invSize));
+}
+
 void main() {
     vec3 uvw = vec3(vNdc * 0.5 + 0.5, uSliceZNorm);
     vec4 prev = texture(uPrevDelta, uvw);
@@ -101,10 +218,19 @@ void main() {
         return;
     }
 
+    vec3 worldSize = max(uWorldMax - uWorldMin, vec3(1.0));
+    vec3 invSize = 1.0 / worldSize;
+    vec3 stepUvw = vec3(1.0) / max(uErodeRes, vec3(4.0));
+    vec3 twoStepW = max(2.0 * stepUvw * worldSize, vec3(1e-3));
+
     float baseD = texture(uBaseVol, uvw).r * uWorldScale;
     float curD = baseD + prev.r;
-    // Narrow-band skip: keep deep interior & far open air untouched
-    if (abs(curD) > 16.0) {
+
+    vec4 core = uHasCore > 0.5 ? texture(uCoreVol, uvw) : vec4(24.0, 0.58, 1.0, 2.2);
+    float gMag = clamp(core.g, 0.14, 1.15);
+    float curM = curD / gMag;
+    // Narrow-band skip in true world meters: keep deep interior & far open air untouched
+    if (abs(curM) > 16.0) {
         outDelta = prev;
         return;
     }
@@ -119,16 +245,62 @@ void main() {
         return;
     }
 
-    // Approximate outward normal of the combined SDF at half-res
-    vec3 stepUvw = vec3(1.0) / max(uErodeRes, vec3(4.0));
-    float dx = (texture(uBaseVol, uvw + vec3(stepUvw.x, 0.0, 0.0)).r - texture(uBaseVol, uvw - vec3(stepUvw.x, 0.0, 0.0)).r) * uWorldScale
-             + (texture(uPrevDelta, uvw + vec3(stepUvw.x, 0.0, 0.0)).r - texture(uPrevDelta, uvw - vec3(stepUvw.x, 0.0, 0.0)).r);
-    float dy = (texture(uBaseVol, uvw + vec3(0.0, stepUvw.y, 0.0)).r - texture(uBaseVol, uvw - vec3(0.0, stepUvw.y, 0.0)).r) * uWorldScale
-             + (texture(uPrevDelta, uvw + vec3(0.0, stepUvw.y, 0.0)).r - texture(uPrevDelta, uvw - vec3(0.0, stepUvw.y, 0.0)).r);
-    float dz = (texture(uBaseVol, uvw + vec3(0.0, 0.0, stepUvw.z)).r - texture(uBaseVol, uvw - vec3(0.0, 0.0, stepUvw.z)).r) * uWorldScale
-             + (texture(uPrevDelta, uvw + vec3(0.0, 0.0, stepUvw.z)).r - texture(uPrevDelta, uvw - vec3(0.0, 0.0, stepUvw.z)).r);
+    // Live terrain surface + water depth (also keep buried bedrock roots anchored)
+    vec4 tHere = fetchTexBilinear(uTerrainTex, tuv);
+    float gH = tHere.r + tHere.g + tHere.b;
+    float waterD = tHere.a;
+    float waterSurf = gH + waterD;
+    float hasWater = smoothstep(0.08, 0.45, waterD);
+    float groundAnchor = smoothstep(gH - 3.5, gH + 1.5, pw.y);
+    actW *= groundAnchor;
+    if (actW < 0.005) {
+        outDelta = prev;
+        return;
+    }
+
+    // World-space unit outward normal of the combined SDF at half-res
+    float dx = ((texture(uBaseVol, uvw + vec3(stepUvw.x, 0.0, 0.0)).r - texture(uBaseVol, uvw - vec3(stepUvw.x, 0.0, 0.0)).r) * uWorldScale
+              + (texture(uPrevDelta, uvw + vec3(stepUvw.x, 0.0, 0.0)).r - texture(uPrevDelta, uvw - vec3(stepUvw.x, 0.0, 0.0)).r)) / twoStepW.x;
+    float dy = ((texture(uBaseVol, uvw + vec3(0.0, stepUvw.y, 0.0)).r - texture(uBaseVol, uvw - vec3(0.0, stepUvw.y, 0.0)).r) * uWorldScale
+              + (texture(uPrevDelta, uvw + vec3(0.0, stepUvw.y, 0.0)).r - texture(uPrevDelta, uvw - vec3(0.0, stepUvw.y, 0.0)).r)) / twoStepW.y;
+    float dz = ((texture(uBaseVol, uvw + vec3(0.0, 0.0, stepUvw.z)).r - texture(uBaseVol, uvw - vec3(0.0, 0.0, stepUvw.z)).r) * uWorldScale
+              + (texture(uPrevDelta, uvw + vec3(0.0, 0.0, stepUvw.z)).r - texture(uPrevDelta, uvw - vec3(0.0, 0.0, stepUvw.z)).r)) / twoStepW.z;
     vec3 gVec = vec3(dx, dy, dz);
-    vec3 N = gVec / max(length(gVec), 1e-4);
+    float gVecLen = length(gVec);
+    vec3 N = gVecLen > 1e-4 ? (gVec / gVecLen) : vec3(0.0, 1.0, 0.0);
+
+    // Conservative 6-neighbor minimum on baked structural erosion cap so thick wall voxels immediately adjacent
+    // to a thin arch pier, cantilevered brow, or inter-block neck taper smoothly down to 0 at the joint
+    float safeMaxRaw = core.a;
+    if (uHasCore > 0.5) {
+        safeMaxRaw = min(safeMaxRaw, texture(uCoreVol, uvw + vec3(stepUvw.x, 0.0, 0.0)).a);
+        safeMaxRaw = min(safeMaxRaw, texture(uCoreVol, uvw - vec3(stepUvw.x, 0.0, 0.0)).a);
+        safeMaxRaw = min(safeMaxRaw, texture(uCoreVol, uvw + vec3(0.0, stepUvw.y, 0.0)).a);
+        safeMaxRaw = min(safeMaxRaw, texture(uCoreVol, uvw - vec3(0.0, stepUvw.y, 0.0)).a);
+        safeMaxRaw = min(safeMaxRaw, texture(uCoreVol, uvw + vec3(0.0, 0.0, stepUvw.z)).a);
+        safeMaxRaw = min(safeMaxRaw, texture(uCoreVol, uvw - vec3(0.0, 0.0, stepUvw.z)).a);
+    }
+
+    // Live opposing-wall chord & transverse-waist thickness check on the currently eroded SDF so dual-sided
+    // erosion automatically brakes before any arch, bridge, brow, or stacked-rock neck gets thin enough to snap
+    vec3 surfW = pw - N * clamp(curM, -2.5, 4.5);
+    float c1 = isSolidCur(surfW - N * 4.0, invSize);
+    float c2 = isSolidCur(surfW - N * 8.0, invSize) * c1;
+    float c3 = isSolidCur(surfW - N * 12.5, invSize) * c2;
+    float c4 = isSolidCur(surfW - N * 17.0, invSize) * c3;
+    float c5 = isSolidCur(surfW - N * 22.0, invSize) * c4;
+    float curChordM = 4.0 * c1 + 4.0 * c2 + 4.5 * c3 + 4.5 * c4 + 5.0 * c5;
+
+    vec3 upRef = abs(N.y) < 0.85 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T1 = normalize(cross(upRef, N));
+    vec3 T2 = cross(N, T1);
+    vec3 midW = surfW - N * min(7.0, max(3.5, curChordM * 0.42));
+    float sideT1 = isSolidCur(midW + T1 * 7.5, invSize) * isSolidCur(midW - T1 * 7.5, invSize);
+    float sideT2 = isSolidCur(midW + T2 * 7.5, invSize) * isSolidCur(midW - T2 * 7.5, invSize);
+    float sideGuard = smoothstep(0.08, 0.85, min(sideT1, sideT2));
+    float thickLive = smoothstep(14.5, 22.0, curChordM) * sideGuard * smoothstep(15.0, 21.0, core.r);
+    float asymBrake = safeMaxRaw > 1e-4 ? (1.0 - smoothstep(safeMaxRaw * 0.38, safeMaxRaw, prev.r)) : 0.0;
+    float structW = thickLive * asymBrake;
 
     // Local stratigraphic erodibility: softer horizontal shale beds etch much faster than resistant caprock!
     float warp = (noise3(vec3(pw.x * 0.0085, pw.y * 0.005, pw.z * 0.0085)) - 0.5) * 5.8 + pw.x * 0.018;
@@ -140,32 +312,27 @@ void main() {
     float erodibility = (1.12 - hardness) * mix(0.55, 1.35, clamp(uRockProps.y, 0.0, 1.0));
     float pocket = noise3(pw * 0.048 + vec3(uRockProps.w * 0.013, 0.0, -uRockProps.w * 0.009));
 
-    // Narrow band Gaussian weight focused tightly on the active surface
-    float bandW = exp(-curD * curD * 0.022) * actW;
+    // Narrow band Gaussian weight in true meters focused tightly on the active surface
+    float bandW = exp(-curM * curM * 0.032) * actW;
 
-    // 1. Directional wind abrasion (saltation peaks slightly above riverbed; soft recessed beds notch into overhangs!)
+    // 1. Directional wind abrasion (saltation; soft recessed beds notch into sculpted overhangs on thick cliffs)
     vec2 wDir = normalize(length(uWindDirXZ) > 1e-4 ? uWindDirXZ : vec2(0.7, 0.7));
     float windFace = clamp(dot(N.xz, -wDir), 0.0, 1.0);
     float windSide = (1.0 - abs(N.y)) * (0.35 + 0.65 * windFace);
-    float windInc = uRates.x * 0.115 * bandW * windSide * erodibility * mix(0.55, 1.55, pocket);
+    float windInc = uRates.x * 0.055 * bandW * windSide * erodibility * mix(0.55, 1.55, pocket) * gMag * structW;
 
     // 2. Rain & sheetwash dissolution (wears steep/upward faces & widens vertical joints)
     float rainFace = smoothstep(-0.20, 0.88, N.y) * mix(0.55, 1.25, 1.0 - abs(N.y));
     float joint = 1.0 - abs(noise3(vec3(pw.x * 0.068, pw.y * 0.018, pw.z * 0.068)) * 2.0 - 1.0);
-    float rainInc = uRates.y * 0.088 * bandW * rainFace * erodibility * mix(0.65, 1.65, joint * joint);
+    float rainInc = uRates.y * 0.040 * bandW * rainFace * erodibility * mix(0.65, 1.65, joint * joint) * gMag * structW;
 
     // 3. Fluvial waterline undercut from live GPU uTerrainTex water depth!
-    vec4 tHere = fetchTexBilinear(uTerrainTex, tuv);
-    float gH = tHere.r + tHere.g + tHere.b;
-    float waterD = tHere.a;
-    float waterSurf = gH + waterD;
-    float hasWater = smoothstep(0.08, 0.45, waterD);
     float distToSurf = pw.y - waterSurf;
     float notchRel = (distToSurf - 0.6) / 2.6;
     float notchBand = exp(-(notchRel * notchRel)) * hasWater * (1.0 - smoothstep(0.35, 0.82, N.y));
-    float waterInc = uRates.w * 0.16 * bandW * notchBand * (1.05 - hardness * 0.65);
+    float waterInc = uRates.w * 0.082 * bandW * notchBand * (1.05 - hardness * 0.65) * gMag * structW;
 
-    // 4. Gentle thermal relaxation (laplacian smoothing of sharp spikes only when thermalRate > 0)
+    // 4. Gentle thermal relaxation (laplacian smoothing of sharp spikes; never smears recession into protected thin necks)
     float lap = 0.0;
     if (uRates.z > 0.001) {
         float avgD = (
@@ -176,20 +343,23 @@ void main() {
             texture(uPrevDelta, uvw + vec3(0.0, 0.0, stepUvw.z)).r +
             texture(uPrevDelta, uvw - vec3(0.0, 0.0, stepUvw.z)).r
         ) / 6.0;
-        lap = (avgD - prev.r) * clamp(uRates.z * 0.14, 0.0, 0.25) * bandW;
+        lap = (avgD - prev.r) * clamp(uRates.z * 0.11, 0.0, 0.20) * bandW;
+        if (lap > 0.0) lap *= structW;
     }
 
     // 5. Wind-blown ochre sand dust deposition on sheltered upward ledges (washed clean by rain/water)
+    float erodeRaw = windInc + rainInc + waterInc;
+    float erodeM = erodeRaw / gMag;
     float ledgeUp = smoothstep(0.55, 0.90, N.y);
     float leeW = 1.0 - windFace * 0.72;
-    float dustGain = uRates.x * 0.024 * bandW * ledgeUp * leeW * (1.0 - hasWater);
-    float dustLoss = (uRates.y * 0.032 * rainFace + notchBand * 0.18 + windInc * 0.20);
+    float dustGain = uRates.x * 0.022 * bandW * ledgeUp * leeW * (1.0 - hasWater);
+    float dustLoss = (uRates.y * 0.030 * rainFace + notchBand * 0.18 + erodeM * 0.28);
     float nextDust = clamp(prev.a + dustGain - dustLoss, 0.0, 0.95);
 
-    // Guard total erosion so slender arches never snap into floating fragments unnecessarily
-    float maxErodeM = 11.5;
-    float nextDelta = clamp(prev.r + windInc + rainInc + waterInc + lap, -1.8, maxErodeM);
-    float nextAbr = clamp(prev.g + (windInc + rainInc + waterInc) * 0.28 - uRates.z * 0.004, 0.0, 1.0);
+    // Hard thickness-safe clamp (Eikonal-scaled) + continuous surface patina aging even on protected slender spans
+    float nextDelta = clamp(prev.r + erodeRaw + lap, -1.2 * gMag, safeMaxRaw);
+    float patinaInc = (uRates.x * windSide + uRates.y * rainFace + uRates.w * notchBand) * 0.010 * bandW * erodibility;
+    float nextAbr = clamp(prev.g + erodeM * 0.36 + patinaInc - uRates.z * 0.003, 0.0, 1.0);
     float nextWet = clamp(prev.b * 0.92 + notchBand * 0.42 + uRates.y * 0.06 * smoothstep(0.15, 0.85, N.y) * bandW, 0.0, 1.0);
 
     outDelta = vec4(nextDelta, nextAbr, nextWet, nextDust);
@@ -208,6 +378,7 @@ out vec4 outColor;
 
 uniform sampler3D uBaseVol;
 uniform sampler3D uDeltaVol;
+uniform sampler3D uCoreVol;
 uniform sampler2D uTerrainTex;
 uniform sampler2D uGuideTex;
 
@@ -219,6 +390,7 @@ uniform vec3 uWorldMax;
 uniform vec3 uInvWorldSize;
 uniform float uWorldScale;
 uniform float uHasDelta;
+uniform float uHasCore;
 
 uniform vec3 uSunDir;
 uniform vec3 uSunLin;
@@ -311,7 +483,18 @@ float evalDetailSdf(vec3 pw) {
     float fluting = pow(max(1e-4, crease), 2.2) * 0.92 - 0.24;
 
     float env = 1.0 - smoothstep(2.8, 8.2, abs(d));
-    return d + (bed0 * 1.82 + bed1 * 0.56 + fluting) * sStr * env;
+    float rawRelief = (bed0 * 1.82 + bed1 * 0.56 + fluting) * sStr * env;
+    if (uHasCore > 0.5) {
+        vec4 core = texture(uCoreVol, clamp(uvw, vec3(0.0), vec3(1.0)));
+        // Eikonal-normalize & damp inward-carving recessed shale grooves on slender arches/necks so they
+        // never slice a thin span into wafer strips, while keeping bold stepped ledges on massive cliff walls.
+        float gNorm = core.g / 0.58;
+        float carveScale = clamp(gNorm, 0.24, 1.10) * core.b;
+        float bulgeScale = clamp(gNorm, 0.52, 1.10) * mix(0.55, 1.0, core.b);
+        float reliefScale = mix(bulgeScale, carveScale, smoothstep(-0.22, 0.22, rawRelief));
+        rawRelief *= reliefScale;
+    }
+    return d + rawRelief;
 }
 
 vec3 calcSdfNormal(vec3 p, float eps) {
@@ -627,6 +810,7 @@ export class UnifiedSdfGorge
         this.ready = false;
         this.baking = false;
         this.hasDelta = false;
+        this.hasCore = false;
         this.progress = 0;
 
         this.localMin = [-20.5, -1.1, -12.6];
@@ -648,6 +832,7 @@ export class UnifiedSdfGorge
 
         this.baseVolTex = null;
         this.scratchVolTex = null;
+        this.coreTex = null;
         this.dummyVolTex = null;
         this.deltaTex = [null, null];
         this.deltaIdx = 0;
@@ -659,11 +844,13 @@ export class UnifiedSdfGorge
         this.planeTex = null;
 
         this.bakeProg = null;
+        this.coreProg = null;
         this.erodeProg = null;
         this.rayProg = null;
         this.bakeQueue = null;
         this._bakeStartMs = 0;
         this._uBake = {};
+        this._uCore = {};
         this._uErode = {};
         this._uRay = {};
 
@@ -695,6 +882,7 @@ export class UnifiedSdfGorge
         try
         {
             this.bakeProg = createProgram(gl, FULLSCREEN_NDC_VS, ROCK2_BAKE_FS, 'Bake');
+            this.coreProg = createProgram(gl, FULLSCREEN_NDC_VS, UNIFIED_SDF_CORE_FS, 'CoreThickness');
             this.erodeProg = createProgram(gl, FULLSCREEN_NDC_VS, UNIFIED_SDF_ERODE_FS, 'Erode');
             this.rayProg = createProgram(gl, FULLSCREEN_NDC_VS, UNIFIED_SDF_RAYMARCH_FS, 'Raymarch');
         }
@@ -722,11 +910,15 @@ export class UnifiedSdfGorge
         {
             this._uBake[name] = gl.getUniformLocation(this.bakeProg, name);
         }
-        for (const name of ['uBaseVol', 'uPrevDelta', 'uTerrainTex', 'uGuideTex', 'uWorldMin', 'uWorldMax', 'uErodeRes', 'uWorldScale', 'uSliceZNorm', 'uSpan', 'uGridRes', 'uWindDirXZ', 'uRates', 'uRockProps', 'uTileLocked'])
+        for (const name of ['uBaseVol', 'uWorldMin', 'uWorldMax', 'uCoreRes', 'uWorldScale', 'uSliceZNorm'])
+        {
+            this._uCore[name] = gl.getUniformLocation(this.coreProg, name);
+        }
+        for (const name of ['uBaseVol', 'uPrevDelta', 'uCoreVol', 'uTerrainTex', 'uGuideTex', 'uWorldMin', 'uWorldMax', 'uErodeRes', 'uWorldScale', 'uHasCore', 'uSliceZNorm', 'uSpan', 'uGridRes', 'uWindDirXZ', 'uRates', 'uRockProps', 'uTileLocked'])
         {
             this._uErode[name] = gl.getUniformLocation(this.erodeProg, name);
         }
-        for (const name of ['uBaseVol', 'uDeltaVol', 'uTerrainTex', 'uGuideTex', 'uViewProj', 'uInvViewProj', 'uCameraPos', 'uWorldMin', 'uWorldMax', 'uInvWorldSize', 'uWorldScale', 'uHasDelta', 'uSunDir', 'uSunLin', 'uGroundAmb', 'uSkyAmb', 'uRockA', 'uRockB', 'uFineCol', 'uSpan', 'uGridRes', 'uStrataFreq', 'uStrataStrength', 'uSnowAmt', 'uMaskOverlay', 'uTileLocked', 'uMaxSteps', 'uShadowSteps', 'uViewMode'])
+        for (const name of ['uBaseVol', 'uDeltaVol', 'uCoreVol', 'uTerrainTex', 'uGuideTex', 'uViewProj', 'uInvViewProj', 'uCameraPos', 'uWorldMin', 'uWorldMax', 'uInvWorldSize', 'uWorldScale', 'uHasDelta', 'uHasCore', 'uSunDir', 'uSunLin', 'uGroundAmb', 'uSkyAmb', 'uRockA', 'uRockB', 'uFineCol', 'uSpan', 'uGridRes', 'uStrataFreq', 'uStrataStrength', 'uSnowAmt', 'uMaskOverlay', 'uTileLocked', 'uMaxSteps', 'uShadowSteps', 'uViewMode'])
         {
             this._uRay[name] = gl.getUniformLocation(this.rayProg, name);
         }
@@ -751,14 +943,17 @@ export class UnifiedSdfGorge
         {
             if (this.baseVolTex) gl.deleteTexture(this.baseVolTex);
             if (this.scratchVolTex) { gl.deleteTexture(this.scratchVolTex); this.scratchVolTex = null; }
+            if (this.coreTex) gl.deleteTexture(this.coreTex);
             if (this.deltaTex[0]) gl.deleteTexture(this.deltaTex[0]);
             if (this.deltaTex[1]) gl.deleteTexture(this.deltaTex[1]);
 
             this.baseVolTex = make3dTexRgba16f(gl, nx, ny, nz);
+            this.coreTex = make3dTexRgba16f(gl, ex, ey, ez);
             this.deltaTex[0] = make3dTexRgba16f(gl, ex, ey, ez);
             this.deltaTex[1] = make3dTexRgba16f(gl, ex, ey, ez);
             this.erodeRes = [ex, ey, ez];
             this._allocDims = [nx, ny, nz];
+            this.hasCore = false;
         }
         if (needScratch && !this.scratchVolTex)
         {
@@ -778,8 +973,14 @@ export class UnifiedSdfGorge
 
     setTransform(worldOffset, worldScale)
     {
+        const nextScale = Math.max(0.1, worldScale || 20.0);
+        const scaleChanged = Math.abs(nextScale - this.worldScale) > 1e-4;
         this.worldOffset = [worldOffset[0] || 0, worldOffset[1] || 0, worldOffset[2] || 0];
-        this.worldScale = Math.max(0.1, worldScale || 20.0);
+        this.worldScale = nextScale;
+        if (scaleChanged && this.ready && this.baseVolTex && this.coreTex)
+        {
+            this._bakeCoreVolume();
+        }
     }
 
     _getWorldBounds()
@@ -809,6 +1010,8 @@ export class UnifiedSdfGorge
         const b = boundsLocal || compiled.bounds || { minX: -20, minY: -1, minZ: -12, maxX: 20, maxY: 7.5, maxZ: 12 };
         this.localMin = [b.minX, b.minY, b.minZ];
         this.localMax = [b.maxX, b.maxY, b.maxZ];
+        this.ready = false;
+        this.hasCore = false;
         this.setTransform(worldOffset, worldScale);
 
         const passes = [];
@@ -955,6 +1158,7 @@ export class UnifiedSdfGorge
         this.progress = Math.min(1, q.doneSlices / q.totalSlices);
         if (q.passIdx >= q.passes.length)
         {
+            this._bakeCoreVolume();
             this.baking = false;
             this.ready = true;
             this.bakeQueue = null;
@@ -968,6 +1172,46 @@ export class UnifiedSdfGorge
             return false;
         }
         return true;
+    }
+
+    /** Precomputes half-res true geometric thickness, |grad|, detail carve damper, and hard erosion cap once per bake. */
+    _bakeCoreVolume()
+    {
+        if (!this.gpuSupported || !this.baseVolTex || !this.coreTex || !this.coreProg || !this.fbo) return;
+        const gl = this.gl;
+        const [ex, ey, ez] = this.erodeRes;
+        const { wMin, wMax } = this._getWorldBounds();
+        const u = this._uCore;
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+        gl.viewport(0, 0, ex, ey);
+        gl.disable(gl.DEPTH_TEST);
+        gl.depthMask(false);
+        gl.disable(gl.CULL_FACE);
+        gl.disable(gl.BLEND);
+        gl.useProgram(this.coreProg);
+        gl.bindVertexArray(this.emptyVao);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_3D, this.baseVolTex);
+        gl.uniform1i(u.uBaseVol, 0);
+        gl.uniform3fv(u.uWorldMin, wMin);
+        gl.uniform3fv(u.uWorldMax, wMax);
+        gl.uniform3f(u.uCoreRes, ex, ey, ez);
+        gl.uniform1f(u.uWorldScale, this.worldScale);
+
+        for (let z = 0; z < ez; z++)
+        {
+            gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.coreTex, 0, z);
+            gl.uniform1f(u.uSliceZNorm, (z + 0.5) / ez);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_3D, null);
+        gl.bindVertexArray(null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        this.hasCore = true;
     }
 
     /** Executes `steps` fast half-res GPU volumetric 3D SDF erosion updates coupled to `terrainTex` & `guideTex`. */
@@ -1000,11 +1244,13 @@ export class UnifiedSdfGorge
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, this.baseVolTex); gl.uniform1i(u.uBaseVol, 0);
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, terrainTex);      gl.uniform1i(u.uTerrainTex, 2);
         gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, guideTex);        gl.uniform1i(u.uGuideTex, 3);
+        gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, this.hasCore ? this.coreTex : this.dummyVolTex); gl.uniform1i(u.uCoreVol, 4);
 
         gl.uniform3fv(u.uWorldMin, wMin);
         gl.uniform3fv(u.uWorldMax, wMax);
         gl.uniform3f(u.uErodeRes, ex, ey, ez);
         gl.uniform1f(u.uWorldScale, this.worldScale);
+        gl.uniform1f(u.uHasCore, this.hasCore ? 1.0 : 0.0);
         gl.uniform1f(u.uSpan, span);
         gl.uniform1f(u.uGridRes, gridRes);
         gl.uniform2f(u.uWindDirXZ, windDirXZ[0], windDirXZ[1]);
@@ -1030,6 +1276,7 @@ export class UnifiedSdfGorge
             this.deltaIdx = dstIdx;
         }
 
+        gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, null);
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, null);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, null);
         gl.bindVertexArray(null);
@@ -1071,6 +1318,8 @@ export class UnifiedSdfGorge
         gl.uniform1i(u.uTerrainTex, 2);
         gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, params.guideTex);
         gl.uniform1i(u.uGuideTex, 3);
+        gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, this.hasCore ? this.coreTex : this.dummyVolTex);
+        gl.uniform1i(u.uCoreVol, 4);
 
         gl.uniformMatrix4fv(u.uViewProj, false, params.viewProj);
         gl.uniformMatrix4fv(u.uInvViewProj, false, params.invViewProj);
@@ -1080,6 +1329,7 @@ export class UnifiedSdfGorge
         gl.uniform3fv(u.uInvWorldSize, invSize);
         gl.uniform1f(u.uWorldScale, this.worldScale);
         gl.uniform1f(u.uHasDelta, this.hasDelta ? 1.0 : 0.0);
+        gl.uniform1f(u.uHasCore, this.hasCore ? 1.0 : 0.0);
 
         gl.uniform3fv(u.uSunDir, params.sunDir);
         gl.uniform3fv(u.uSunLin, params.sunLin);
@@ -1102,6 +1352,7 @@ export class UnifiedSdfGorge
 
         gl.drawArrays(gl.TRIANGLES, 0, 3);
 
+        gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, null);
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, null);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, null);
         gl.bindVertexArray(null);
@@ -1111,6 +1362,7 @@ export class UnifiedSdfGorge
     {
         this.baking = false;
         this.ready = false;
+        this.hasCore = false;
         this.bakeQueue = null;
         this.progress = 0;
     }
@@ -1119,17 +1371,18 @@ export class UnifiedSdfGorge
     {
         const gl = this.gl;
         if (!gl) return;
-        for (const t of [this.baseVolTex, this.scratchVolTex, this.dummyVolTex, this.deltaTex[0], this.deltaTex[1], this.layerTex, this.blockTex, this.planeTex])
+        for (const t of [this.baseVolTex, this.scratchVolTex, this.coreTex, this.dummyVolTex, this.deltaTex[0], this.deltaTex[1], this.layerTex, this.blockTex, this.planeTex])
         {
             if (t) gl.deleteTexture(t);
         }
-        for (const p of [this.bakeProg, this.erodeProg, this.rayProg])
+        for (const p of [this.bakeProg, this.coreProg, this.erodeProg, this.rayProg])
         {
             if (p) gl.deleteProgram(p);
         }
         if (this.fbo) gl.deleteFramebuffer(this.fbo);
-        this.baseVolTex = this.scratchVolTex = this.dummyVolTex = null;
+        this.baseVolTex = this.scratchVolTex = this.coreTex = this.dummyVolTex = null;
         this.deltaTex = [null, null];
+        this.hasCore = false;
         this.gpuSupported = false;
         this.ready = false;
     }

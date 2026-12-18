@@ -3,6 +3,7 @@ import {
   CARDS,
   CARD_MAP,
   cardHasRight,
+  firstCardWithTier,
   type CardFinishId,
   type CardId,
   type PurchaseRight,
@@ -12,6 +13,7 @@ import {
   GARAGE_CARS,
   GARAGE_SKINS,
   MATCH_MODES,
+  computeTieredMatchTerms,
   type PriceRecipe,
 } from '../data/catalog';
 import {
@@ -59,6 +61,7 @@ export interface MatchOutcome {
   id: string;
   modeId: string;
   modeName: string;
+  serverTier: string;
   won: boolean;
   usedFreeTickets: number;
   entryLabel: string;
@@ -93,7 +96,7 @@ export interface WalletState {
   vaultPulseNonce: number;
 }
 
-const STORAGE_KEY = 'aurex_pixel_wallet_v1';
+const STORAGE_KEY = 'aurex_pixel_wallet_v2';
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -132,6 +135,7 @@ export function currencyRequiredRight(id: CurrencyId): PurchaseRight | null {
       return null;
     case 'CPM':
     case 'SVM':
+    case 'JDC':
       return 'standard-mints';
     case 'RSM':
     case 'PTM':
@@ -139,6 +143,7 @@ export function currencyRequiredRight(id: CurrencyId): PurchaseRight | null {
       return 'all-mints';
     case 'AMB':
     case 'JDE':
+    case 'JDX':
       return 'amber-jade';
     case 'SPH':
     case 'RBY':
@@ -175,10 +180,12 @@ export function createInitialState(): WalletState {
 
   return {
     balances: {
-      PXC: 185,
+      PXC: 260,
       CPM: 24,
       SVM: 12,
+      JDC: 6,
       RSM: 6,
+      JDX: 4,
       PTM: 4,
       GDM: 12,
       AMB: 5,
@@ -197,12 +204,12 @@ export function createInitialState(): WalletState {
     simMonth: 1,
     streakDays: 2,
     dailyClaimedDay: 0,
-    freeMatchTickets: 1,
+    freeMatchTickets: 2,
     matchesPlayed: 11,
     matchesWon: 7,
-    ownedCars: [],
+    ownedCars: ['car-kuro-s1'],
     ownedSkins: ['skin-obsidian-wave'],
-    equippedCarId: null,
+    equippedCarId: 'car-kuro-s1',
     equippedSkinId: 'skin-obsidian-wave',
     previewCarId: 'car-kuro-s1',
     previewSkinId: null,
@@ -212,20 +219,20 @@ export function createInitialState(): WalletState {
       {
         id: 'seed-1',
         kind: 'income',
-        title: 'Amber Canyon Cup · 1st',
-        subtitle: '+14 PXC + 1 JDE + 1 SVM',
-        pxcDelta: 48,
+        title: 'Jade Canyon Cup · 1st',
+        subtitle: 'Dedicated 60 Hz · +24 PXC + 1 JDC',
+        pxcDelta: 40,
         badge: 'WIN',
         day: 1,
         timestamp: 'Day 1 · 09:40',
-        cardId: 'ember-pocket',
+        cardId: 'jade-premier',
       },
       {
         id: 'seed-2',
         kind: 'sub',
-        title: 'Jade Premier Monthly',
-        subtitle: 'Auto-renew · +6 PXC + 1 AMB',
-        pxcDelta: -8,
+        title: 'Imperial Jade Monthly',
+        subtitle: 'Dedicated 60 Hz · +10 PXC + 1 JDC',
+        pxcDelta: -18,
         badge: 'SUB',
         day: 1,
         timestamp: 'Day 1 · 08:15',
@@ -234,7 +241,7 @@ export function createInitialState(): WalletState {
       {
         id: 'seed-3',
         kind: 'outcome',
-        title: 'Obsidian Wave Wrap',
+        title: 'Obsidian Wrap',
         subtitle: '6 PXC + 1 CPM · Garage',
         pxcDelta: -8,
         badge: 'SKIN',
@@ -245,8 +252,8 @@ export function createInitialState(): WalletState {
       {
         id: 'seed-4',
         kind: 'swap',
-        title: 'Converted PXC → Gold Mint',
-        subtitle: '500 PXC → 5 GDM (1 Foil Bar)',
+        title: 'Converted PXC → Hex Jade Coin',
+        subtitle: '128 PXC → 4 JDX (Fixed Reserve)',
         pxcDelta: 0,
         badge: 'SWAP',
         day: 1,
@@ -272,10 +279,12 @@ function loadSavedState(): WalletState {
     for (const def of CARDS) {
       const c = parsed.cards[def.id];
       if (c && typeof c.balancePxc === 'number') {
+        const validFinish = def.finishes.some((f) => f.id === c.finish) ? c.finish : def.defaultFinish;
         mergedCards[def.id] = {
           ...base.cards[def.id],
           ...c,
           id: def.id,
+          finish: validFinish,
           subscribed: def.monthlyPxc === 0 ? true : Boolean(c.subscribed),
           balancePxc: Math.max(0, round2(c.balancePxc)),
         };
@@ -917,13 +926,19 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!card.subscribed) return { ok: false, message: `${def.name} is not active.` };
       if (card.frozen) return { ok: false, message: `${def.name} is frozen.` };
       if (!cardHasRight(cardId, 'matches')) return { ok: false, message: `${def.name} cannot pay match entries.` };
+      if (def.tierRank < mode.minTierRank) {
+        const need = firstCardWithTier(mode.minTierRank);
+        return { ok: false, message: `${mode.name} requires ${need.name} (${need.serverTier}) or higher.` };
+      }
 
+      const terms = computeTieredMatchTerms(mode, def);
       const nextBalances = { ...state.balances };
       let nextCardBal = card.balancePxc;
       let nextTickets = state.freeMatchTickets;
       let usedFree = 0;
       let spentPxc = 0;
       let entryLabel = '';
+      let activeServerTier = def.serverTier;
 
       if (useFreeTickets && mode.freeTicketsCost !== null) {
         if (nextTickets < mode.freeTicketsCost) {
@@ -932,13 +947,14 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         nextTickets -= mode.freeTicketsCost;
         usedFree = mode.freeTicketsCost;
         entryLabel = `${usedFree} Free Ticket${usedFree > 1 ? 's' : ''}`;
+        activeServerTier = 'P2P Relay (Free Ticket)';
       } else {
-        // Deduct discounted PXC + exact non-PXC currencies
-        for (const [k, rawQty] of Object.entries(mode.entryCost)) {
+        // Deduct tier-scaled PXC entry + exact non-PXC currencies (higher tier = higher server quality & higher entry price)
+        for (const [k, rawQty] of Object.entries(terms.entryCost)) {
           const cid = k as CurrencyId;
           if (!rawQty) continue;
           if (cid === 'PXC') {
-            const qty = round2(rawQty * (1 - def.matchDiscountPct));
+            const qty = round2(rawQty);
             const fromCard = Math.min(nextCardBal, qty);
             const fromVault = round2(qty - fromCard);
             if (nextBalances.PXC + 1e-6 < fromVault) {
@@ -955,11 +971,13 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             spentPxc += rawQty * CURRENCY_MAP[cid].pxcRate;
           }
         }
-        entryLabel = formatRecipe(mode.entryCost);
+        entryLabel = formatRecipe(terms.entryCost);
       }
 
       const won = Math.random() < mode.winChance;
-      const reward = won ? mode.winReward : mode.lossReward;
+      const reward = useFreeTickets && mode.freeTicketsCost !== null
+        ? (won ? mode.winReward : mode.lossReward)
+        : (won ? terms.winReward : terms.lossReward);
       for (const [k, qty] of Object.entries(reward)) {
         if (!qty) continue;
         nextBalances[k as CurrencyId] = round2(nextBalances[k as CurrencyId] + qty);
@@ -971,6 +989,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id: makeId('m'),
         modeId: mode.id,
         modeName: mode.name,
+        serverTier: activeServerTier,
         won,
         usedFreeTickets: usedFree,
         entryLabel,
@@ -993,7 +1012,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const entry = pushActivity({
         kind: 'match',
         title: `${mode.name} · ${won ? 'Victory' : 'Finished'}`,
-        subtitle: `Entry: ${entryLabel} → +${formatRecipe(reward)}`,
+        subtitle: `${activeServerTier} · ${entryLabel} → +${formatRecipe(reward)}`,
         pxcDelta: netDelta,
         badge: won ? 'WIN' : 'PLAY',
         cardId,

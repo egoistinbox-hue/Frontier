@@ -79,7 +79,7 @@ export const VaultPanel: React.FC<VaultPanelProps> = ({
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <div className="segmented">
           <button type="button" className={filter === 'all' ? 'is-active' : ''} onClick={() => setFilter('all')}>
-            All (11)
+            All ({CURRENCIES.length})
           </button>
           <button type="button" className={filter === 'mint' ? 'is-active' : ''} onClick={() => setFilter('mint')}>
             Mints &amp; Bars

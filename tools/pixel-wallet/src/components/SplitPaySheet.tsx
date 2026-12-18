@@ -281,7 +281,7 @@ export const SplitPaySheet: React.FC<SplitPaySheetProps> = ({
               setSliderVal(Math.max(CURRENCY_MAP[cid].pxcRate, 100));
             }}
           >
-            {(['PXC', 'CPM', 'SVM', 'AMB', 'JDE', 'PTM', 'GDM'] as CurrencyId[]).map((cid) => (
+            {(['PXC', 'CPM', 'SVM', 'JDC', 'JDX', 'AMB', 'JDE', 'PTM', 'GDM'] as CurrencyId[]).map((cid) => (
               <option key={cid} value={cid}>
                 {CURRENCY_MAP[cid].name} ({CURRENCY_MAP[cid].pxcRate} PXC)
               </option>

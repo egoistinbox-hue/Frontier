@@ -9,14 +9,15 @@ import {
   Lock,
   Plus,
   RotateCcw,
+  Server,
   ShieldAlert,
   Snowflake,
   Sparkles,
 } from 'lucide-react';
 import {
+  ALL_PURCHASE_RIGHTS,
   CARDS,
   PURCHASE_RIGHT_LABELS,
-  type PurchaseRight,
 } from '../data/cards';
 import { formatFiat, formatPxc, formatQty, pxcToFiat } from '../data/regions';
 import { formatRecipe, useWallet } from '../state/walletStore';
@@ -29,7 +30,7 @@ interface CardsPanelProps {
   onNotify: (ok: boolean, msg: string) => void;
 }
 
-const ALL_RIGHTS = Object.keys(PURCHASE_RIGHT_LABELS) as PurchaseRight[];
+const ALL_RIGHTS = ALL_PURCHASE_RIGHTS;
 
 export const CardsPanel: React.FC<CardsPanelProps> = ({
   cardFlipped,
@@ -173,8 +174,43 @@ export const CardsPanel: React.FC<CardsPanelProps> = ({
           </div>
         )}
 
-        {/* Reactive Aurora Glow Meter for Jade Premier (Ref #9) */}
-        {activeCardDef.id === 'jade-premier' && (
+        {/* Membership Tier Progression: Servers, Match Quality, Escalating Match Price & Car Access */}
+        <div className="tier-spec-grid">
+          <div className="tier-spec-cell">
+            <span className="tier-spec-lbl">
+              <Server size={10} style={{ marginRight: 3, verticalAlign: -1 }} /> Server Tier
+            </span>
+            <span className={`tier-spec-val ${activeCardDef.dedicatedServers ? 'is-jade' : ''}`}>
+              {activeCardDef.serverTier}
+            </span>
+          </div>
+          <div className="tier-spec-cell">
+            <span className="tier-spec-lbl">Match Quality</span>
+            <span className="tier-spec-val">{activeCardDef.matchQualityLabel.split(' · ')[0]}</span>
+          </div>
+          <div className="tier-spec-cell">
+            <span className="tier-spec-lbl">Price / Match</span>
+            <span className="tier-spec-val is-gold">
+              {activeCardDef.matchPriceMultiplier.toFixed(2).replace(/\.00$/, '.0')}×
+              <small style={{ color: 'var(--text-muted)', fontWeight: 500 }}>
+                {' '}({activeCardDef.matchRewardMultiplier.toFixed(2).replace(/\.00$/, '.0')}× prize)
+              </small>
+            </span>
+          </div>
+          <div className="tier-spec-cell">
+            <span className="tier-spec-lbl">Cars Unlocked</span>
+            <span className="tier-spec-val">{activeCardDef.carAccessLabel}</span>
+          </div>
+        </div>
+
+        {/* Jade finish note / Reactive Aurora Glow Meter */}
+        {activeCardDef.id === 'jade-premier' && activeCard.finish === 'jade-stone' && (
+          <div className="jade-note-bar">
+            <Sparkles size={12} color="#6ef5be" />
+            <span>Translucent imperial jadeite slab · mottled veining &amp; subsurface edge glow</span>
+          </div>
+        )}
+        {activeCardDef.id === 'jade-premier' && activeCard.finish === 'jade-aurora' && (
           <div
             style={{
               padding: '10px 12px',

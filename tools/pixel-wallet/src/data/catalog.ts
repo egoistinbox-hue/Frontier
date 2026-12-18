@@ -1,5 +1,5 @@
 import type { CurrencyId } from './currencies';
-import type { PurchaseRight } from './cards';
+import type { CardDef, PurchaseRight } from './cards';
 
 export type PriceRecipe = Partial<Record<CurrencyId, number>>;
 
@@ -34,13 +34,78 @@ export interface MatchMode {
   name: string;
   subtitle: string;
   badge: string;
-  /** Number of free daily match tickets that can cover the PXC portion (null = paid only). */
+  /** Minimum card tierRank required to enter (0 = free basic, 2+ = dedicated servers). */
+  minTierRank: number;
+  /** Number of free daily match tickets that can cover a basic entry (null = paid only). */
   freeTicketsCost: number | null;
   entryCost: PriceRecipe;
+  /** Base PXC server-hosting component added when scaling entries without a PXC line item. */
+  baseServerPxc: number;
   winReward: PriceRecipe;
   lossReward: PriceRecipe;
   winChance: number;
   accent: string;
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * Scales match entry cost and rewards cleanly for a card's tier.
+ * Higher paid tiers run on higher-tick / dedicated servers with higher price per match
+ * and proportionally stronger win/loss payouts.
+ */
+export function computeTieredMatchTerms(
+  mode: MatchMode,
+  card: CardDef
+): {
+  entryCost: PriceRecipe;
+  winReward: PriceRecipe;
+  lossReward: PriceRecipe;
+  priceMult: number;
+  rewardMult: number;
+} {
+  const priceMult = card.matchPriceMultiplier;
+  const rewardMult = card.matchRewardMultiplier;
+
+  const entryCost: PriceRecipe = {};
+  let hadPxc = false;
+  for (const [k, rawQty] of Object.entries(mode.entryCost)) {
+    if (!rawQty) continue;
+    const cid = k as CurrencyId;
+    if (cid === 'PXC') {
+      hadPxc = true;
+      entryCost.PXC = round2(rawQty * priceMult);
+    } else {
+      entryCost[cid] = rawQty;
+    }
+  }
+  if (!hadPxc && priceMult > 1 && mode.baseServerPxc > 0) {
+    entryCost.PXC = round2(mode.baseServerPxc * (priceMult - 1));
+  }
+
+  const scaleReward = (base: PriceRecipe): PriceRecipe => {
+    const out: PriceRecipe = {};
+    for (const [k, rawQty] of Object.entries(base)) {
+      if (!rawQty) continue;
+      const cid = k as CurrencyId;
+      if (cid === 'PXC') {
+        out.PXC = round2(rawQty * rewardMult);
+      } else {
+        out[cid] = Math.max(rawQty, Math.round(rawQty * Math.sqrt(rewardMult)));
+      }
+    }
+    return out;
+  };
+
+  return {
+    entryCost,
+    winReward: scaleReward(mode.winReward),
+    lossReward: scaleReward(mode.lossReward),
+    priceMult,
+    rewardMult,
+  };
 }
 
 export const GARAGE_CARS: readonly GarageCar[] = [
@@ -73,8 +138,8 @@ export const GARAGE_CARS: readonly GarageCar[] = [
     name: 'Dune Nomad X4',
     classLabel: 'Raid',
     chassisStyle: 'buggy',
-    requiredRight: 'cars-sport',
-    price: { PXC: 28, RSM: 2, AMB: 2, JDE: 1 },
+    requiredRight: 'cars-raid',
+    price: { PXC: 28, JDC: 1, AMB: 2 },
     baseColor: '#3d281c',
     accentColor: '#f59e0b',
     stats: { speed: 76, handling: 90, boost: 86 },
@@ -91,6 +156,18 @@ export const GARAGE_CARS: readonly GarageCar[] = [
     accentColor: '#60a5fa',
     stats: { speed: 91, handling: 89, boost: 88 },
     description: 'Razor-edged wedge supercar pairing Sapphire cooling ducts with a Gold Mint core.',
+  },
+  {
+    id: 'car-tungsten-gtx',
+    name: 'Tungsten W-74 GT',
+    classLabel: 'Hypercar',
+    chassisStyle: 'hyper',
+    requiredRight: 'cars-hyper',
+    price: { PXC: 52, PTM: 1, JDX: 2 },
+    baseColor: '#363c46',
+    accentColor: '#cbd5e1',
+    stats: { speed: 94, handling: 95, boost: 93 },
+    description: 'Machined tungsten-alloy track wedge built for 120 Hz zero-jitter endurance circuits.',
   },
   {
     id: 'car-valkyr-rs',
@@ -221,11 +298,13 @@ export const MATCH_MODES: readonly MatchMode[] = [
   {
     id: 'match-skirmish',
     name: 'Quick Skirmish',
-    subtitle: '3-lap sprint · Uses 1 Free Match Ticket',
-    badge: 'CASUAL',
+    subtitle: '3-lap sprint · Basic queue (scales with active card server)',
+    badge: 'BASIC',
+    minTierRank: 0,
     freeTicketsCost: 1,
-    entryCost: { PXC: 1 },
-    winReward: { PXC: 2, CPM: 1 },
+    entryCost: { PXC: 2 },
+    baseServerPxc: 2,
+    winReward: { PXC: 3, CPM: 1 },
     lossReward: { PXC: 1 },
     winChance: 0.62,
     accent: '#22d38a',
@@ -233,48 +312,70 @@ export const MATCH_MODES: readonly MatchMode[] = [
   {
     id: 'match-ranked',
     name: 'Ranked Circuit',
-    subtitle: 'Competitive ELO · 2 Free Tickets or PXC',
+    subtitle: 'Competitive ELO · Uses card tick-rate & server tier',
     badge: 'RANKED',
+    minTierRank: 0,
     freeTicketsCost: 2,
-    entryCost: { PXC: 2 },
-    winReward: { PXC: 4, CPM: 1 },
-    lossReward: { CPM: 1 },
+    entryCost: { PXC: 4 },
+    baseServerPxc: 4,
+    winReward: { PXC: 6, CPM: 2 },
+    lossReward: { PXC: 2 },
     winChance: 0.52,
     accent: '#3b82f6',
   },
   {
     id: 'match-stakes',
     name: 'Pro Stakes',
-    subtitle: 'Mixed PXC + Copper entry · Paid only',
-    badge: 'STAKES',
+    subtitle: 'Carbon+ balanced lobbies · Higher stakes & Copper/Jade pool',
+    badge: 'TIER 1+',
+    minTierRank: 1,
     freeTicketsCost: null,
-    entryCost: { PXC: 4, CPM: 1 },
-    winReward: { PXC: 6, SVM: 1 },
-    lossReward: { PXC: 1 },
+    entryCost: { PXC: 6, CPM: 1 },
+    baseServerPxc: 6,
+    winReward: { PXC: 10, SVM: 1 },
+    lossReward: { PXC: 2 },
     winChance: 0.48,
     accent: '#f97316',
   },
   {
     id: 'match-amber-cup',
-    name: 'Amber Canyon Cup',
-    subtitle: '8-driver knockout · Amber & PXC entry',
-    badge: 'TOURNAMENT',
+    name: 'Jade Canyon Cup',
+    subtitle: 'Dedicated 60 Hz+ 8-driver knockout · Jade Coin bounty',
+    badge: 'DEDICATED',
+    minTierRank: 2,
     freeTicketsCost: null,
-    entryCost: { PXC: 8, AMB: 1 },
-    winReward: { PXC: 14, JDE: 1, SVM: 1 },
-    lossReward: { PXC: 3, CPM: 1 },
-    winChance: 0.42,
-    accent: '#f59e0b',
+    entryCost: { PXC: 12, AMB: 1 },
+    baseServerPxc: 12,
+    winReward: { PXC: 20, JDC: 1, SVM: 1 },
+    lossReward: { PXC: 5, CPM: 1 },
+    winChance: 0.44,
+    accent: '#10e88a',
+  },
+  {
+    id: 'match-tungsten-gp',
+    name: 'Tungsten 120 Hz GP',
+    subtitle: 'Dedicated 120 Hz+ zero-jitter league · Hex Jade Coin prize',
+    badge: '120 HZ',
+    minTierRank: 4,
+    freeTicketsCost: null,
+    entryCost: { PXC: 24, JDC: 1 },
+    baseServerPxc: 24,
+    winReward: { PXC: 36, JDX: 1, RSM: 1 },
+    lossReward: { PXC: 10, SVM: 1 },
+    winChance: 0.4,
+    accent: '#94a3b8',
   },
   {
     id: 'match-grand-prix',
     name: 'Sovereign Grand Prix',
-    subtitle: 'High-roller podium · Platinum + Jade entry',
-    badge: 'GRAND PRIX',
+    subtitle: 'Premier 120–240 Hz dedicated podium · High-roller stakes',
+    badge: 'SOVEREIGN',
+    minTierRank: 5,
     freeTicketsCost: null,
-    entryCost: { PTM: 1, JDE: 1 },
-    winReward: { GDM: 1, SPH: 1 },
-    lossReward: { SVM: 2, PXC: 6 },
+    entryCost: { PXC: 40, PTM: 1, JDX: 1 },
+    baseServerPxc: 40,
+    winReward: { PXC: 60, GDM: 1, SPH: 1 },
+    lossReward: { PXC: 16, SVM: 2 },
     winChance: 0.36,
     accent: '#e5b94c',
   },

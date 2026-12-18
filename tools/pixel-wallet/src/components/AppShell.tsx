@@ -15,10 +15,10 @@ import {
 } from 'lucide-react';
 import { getCardFinish } from '../data/cards';
 import { GARAGE_CARS, GARAGE_SKINS } from '../data/catalog';
-import { CURRENCY_MAP, breakdownVaultHolding, type CurrencyId } from '../data/currencies';
-import { formatFiat, formatQty, getPxcUnitFiat, pxcToFiat } from '../data/regions';
+import { CURRENCIES, CURRENCY_MAP, breakdownVaultHolding, type CurrencyId } from '../data/currencies';
+import { formatFiat, formatQty, getPxcUnitFiat } from '../data/regions';
 import { useWallet, type AppTab } from '../state/walletStore';
-import { WalletStage } from '../three/WalletStage';
+import { WalletStage, type StageHoverInfo } from '../three/WalletStage';
 import { CardsPanel } from './CardsPanel';
 import { CurrencyIcon } from './CurrencyIcon';
 import { GaragePanel } from './GaragePanel';
@@ -47,7 +47,8 @@ export const AppShell: React.FC = () => {
   const [inspectAsBar, setInspectAsBar] = useState(false);
   const [focusVaultCurrency, setFocusVaultCurrency] = useState<CurrencyId | null>(null);
   const [swapFrom, setSwapFrom] = useState<CurrencyId>('PXC');
-  const [swapTo, setSwapTo] = useState<CurrencyId>('JDE');
+  const [swapTo, setSwapTo] = useState<CurrencyId>('JDX');
+  const [stageHover, setStageHover] = useState<StageHoverInfo | null>(null);
   const [sheet, setSheet] = useState<SheetRequest>(null);
   const [regionOpen, setRegionOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -80,10 +81,6 @@ export const AppShell: React.FC = () => {
   };
 
   const finishOpt = getCardFinish(activeCardDef, activeCard.finish);
-  const shellStyle = {
-    '--aura': finishOpt.aura,
-    '--aura-2': finishOpt.auraSecondary,
-  } as React.CSSProperties;
 
   const inspectDef = inspectCurrency ? CURRENCY_MAP[inspectCurrency] : null;
   const previewCar = GARAGE_CARS.find((c) => c.id === state.previewCarId) || GARAGE_CARS[0];
@@ -95,11 +92,11 @@ export const AppShell: React.FC = () => {
     if (inspectDef) {
       return inspectAsBar && inspectDef.barLabel ? inspectDef.barLabel : inspectDef.name;
     }
-    if (tab === 'vault') return '3D Vault Display · 11 Reserves';
+    if (tab === 'vault') return `3D Vault · ${CURRENCIES.length} Reserves`;
     if (tab === 'cards') return `${activeCardDef.name} · ${finishOpt.label}`;
     if (tab === 'swap') return `Fixed Swap · ${swapFrom} → ${swapTo}`;
     if (tab === 'garage') return `${previewCar.name}${previewSkin ? ` · ${previewSkin.name}` : ''}`;
-    if (tab === 'matches') return `Circuit Pass · ${activeCardDef.name}`;
+    if (tab === 'matches') return `${activeCardDef.name} · ${activeCardDef.serverTier}`;
     return `${activeCardDef.name} · ••${activeCardDef.last4}`;
   })();
 
@@ -112,8 +109,8 @@ export const AppShell: React.FC = () => {
         : finishOpt.swatch;
 
   return (
-    <div className="app-shell" style={shellStyle}>
-      {/* LEFT ERGONOMIC WALLET COLUMN */}
+    <div className="app-shell">
+      {/* LEFT DEDICATED WALLET UI COLUMN (never overlaps 3D canvas) */}
       <aside className="wallet-column">
         <header className="top-header">
           <button
@@ -122,9 +119,11 @@ export const AppShell: React.FC = () => {
             onClick={() => handleNavigate('wallet')}
             title="AUREX Home"
           >
-            <span className="brand-avatar">A</span>
+            <span className="brand-avatar-ring" aria-hidden="true">
+              <span className="brand-avatar">A</span>
+            </span>
             <span className="brand-text">
-              <span className="brand-name">AUREX</span>
+              <span className="brand-name aurex-wordmark">AUREX</span>
               <span className="brand-sub">1 PXC = {formatFiat(getPxcUnitFiat(region, state.pricingMode), region)}</span>
             </span>
           </button>
@@ -207,10 +206,25 @@ export const AppShell: React.FC = () => {
             />
           )}
           {tab === 'garage' && <GaragePanel onOpenSheet={setSheet} />}
-          {tab === 'matches' && <MatchesPanel onNotify={notify} />}
+          {tab === 'matches' && <MatchesPanel onNotify={notify} onOpenCards={() => handleNavigate('cards')} />}
         </main>
 
-        {/* Floating frosted 6-tab bottom navigation pill */}
+        {toast && (
+          <div className={`toast ${toast.ok ? 'ok' : 'err'}`} role="status">
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                flexShrink: 0,
+                background: toast.ok ? 'var(--jade)' : 'var(--danger)',
+              }}
+            />
+            <span>{toast.msg}</span>
+          </div>
+        )}
+
+        {/* Permanently visible 6-tab bottom navigation footer */}
         <nav className="bottom-nav-wrap" aria-label="Primary navigation">
           <div className="bottom-nav">
             {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
@@ -299,58 +313,62 @@ export const AppShell: React.FC = () => {
           </div>
         </div>
 
-        <WalletStage
-          tab={tab}
-          cardFlipped={cardFlipped}
-          onToggleCardFlip={() => setCardFlipped((f) => !f)}
-          inspectCurrency={inspectCurrency}
-          inspectAsBar={inspectAsBar}
-          onSelectCurrencyFromVault={(id) => {
-            setFocusVaultCurrency(id);
-            handleInspect(id, false);
-          }}
-          onSelectCardFromDeck={(id) => setActiveCard(id)}
-          swapFrom={swapFrom}
-          swapTo={swapTo}
-          focusVaultCurrency={focusVaultCurrency}
-        />
+        <div className="stage-canvas-frame">
+          <WalletStage
+            tab={tab}
+            cardFlipped={cardFlipped}
+            onToggleCardFlip={() => setCardFlipped((f) => !f)}
+            inspectCurrency={inspectCurrency}
+            inspectAsBar={inspectAsBar}
+            onSelectCurrencyFromVault={(id) => {
+              setFocusVaultCurrency(id);
+              handleInspect(id, false);
+            }}
+            onSelectCardFromDeck={(id) => setActiveCard(id)}
+            onHoverInfo={setStageHover}
+            swapFrom={swapFrom}
+            swapTo={swapTo}
+            focusVaultCurrency={focusVaultCurrency}
+          />
+        </div>
 
-        <div className="stage-bottom-bar">
+        <footer className="stage-bottom-bar">
           {inspectDef ? (
             <div className="stage-inspect-card">
-              <CurrencyIcon id={inspectDef.id} size={44} />
+              <CurrencyIcon id={inspectDef.id} size={38} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <strong style={{ fontSize: 14 }}>{inspectDef.name}</strong>
+                  <strong style={{ fontSize: 13 }}>{inspectDef.name}</strong>
                   <span className="tag gold" style={{ fontFamily: 'var(--font-mono)' }}>
                     1 {inspectDef.id} = {inspectDef.pxcRate} PXC
                   </span>
                   <span className="tag">{inspectDef.grade}</span>
                 </div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-dim)', marginTop: 3 }}>
-                  {inspectDef.tagline}
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                  You hold <strong style={{ color: '#fff' }}>{formatQty(state.balances[inspectDef.id])} {inspectDef.id}</strong> (
-                  {breakdownVaultHolding(inspectDef.id, state.balances[inspectDef.id]).summary}) ·{' '}
-                  {formatFiat(pxcToFiat(inspectDef.pxcRate, region, state.pricingMode), region)} each
+                <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {inspectDef.tagline} · Hold <strong style={{ color: '#fff' }}>{formatQty(state.balances[inspectDef.id])} {inspectDef.id}</strong> (
+                  {breakdownVaultHolding(inspectDef.id, state.balances[inspectDef.id]).summary})
                 </div>
               </div>
+            </div>
+          ) : stageHover ? (
+            <div className="stage-hover-readout">
+              <strong style={{ fontSize: 12, color: '#f5f6f8' }}>{stageHover.label}</strong>
+              <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>{stageHover.sub}</span>
             </div>
           ) : (
             <span className="stage-hint">
               {tab === 'vault'
-                ? 'Drag to orbit 360° · Scroll to zoom · Click any coin, bar, token or gem to inspect'
+                ? 'Drag to orbit · Scroll to zoom · Click any coin, bar, token or gem to inspect'
                 : tab === 'cards'
-                  ? 'Drag to tilt metal sheen · Click side cards to switch · Double-click to flip'
+                  ? 'Drag to tilt · Click side cards to switch · Double-click to flip'
                   : tab === 'garage'
-                    ? 'Drag to inspect 3D vehicle · Orbiting tokens show required currencies'
+                    ? 'Drag to inspect 3D vehicle · Orbiting pieces show required currencies'
                     : tab === 'swap'
                       ? 'Fixed locked ratio · Drag to inspect pair'
-                      : 'Drag card to tilt reflections · Double-click to flip · Tap 3D Vault to explore holdings'}
+                      : 'Drag to tilt reflections · Double-click to flip · Open 3D Vault to inspect coins'}
             </span>
           )}
-        </div>
+        </footer>
       </section>
 
       {/* MODALS & SHEETS */}
@@ -363,20 +381,6 @@ export const AppShell: React.FC = () => {
       <RegionModal open={regionOpen} onClose={() => setRegionOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} onNotify={notify} />
       <ActivityModal open={activityOpen} onClose={() => setActivityOpen(false)} />
-
-      {toast && (
-        <div className={`toast ${toast.ok ? 'ok' : 'err'}`} role="status">
-          <span
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: '50%',
-              background: toast.ok ? 'var(--jade)' : 'var(--danger)',
-            }}
-          />
-          {toast.msg}
-        </div>
-      )}
     </div>
   );
 };

@@ -190,7 +190,7 @@ export const SettingsModal: React.FC<{
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
-              <span style={{ fontWeight: 600 }}>3D Aura &amp; Glow Intensity</span>
+              <span style={{ fontWeight: 600 }}>Card Sheen &amp; Jade Glow</span>
               <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-dim)' }}>
                 {Math.round(state.auraIntensity * 100)}%
               </span>

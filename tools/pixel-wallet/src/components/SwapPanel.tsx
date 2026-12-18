@@ -205,7 +205,7 @@ export const SwapPanel: React.FC<SwapPanelProps> = ({
       ) : (
         <div className="panel-card" style={{ gap: 8 }}>
           <div style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
-            All 11 currencies convert at fixed ratios anchored to <strong>1 Pixel Coin</strong> ({region.flag}{' '}
+            All {CURRENCIES.length} currencies convert at fixed ratios anchored to <strong>1 Pixel Coin</strong> ({region.flag}{' '}
             {formatFiat(pxcToFiat(1, region, state.pricingMode), region)}). Click any row to inspect in 3D.
           </div>
           <div className="row-list">

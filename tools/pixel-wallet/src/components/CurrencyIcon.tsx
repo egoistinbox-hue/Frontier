@@ -30,6 +30,17 @@ export const CurrencyIcon: React.FC<CurrencyIconProps> = ({ id, size = 38 }) => 
           <circle cx="12" cy="12" r="9.5" stroke="#2c1e04" strokeWidth="2" />
           <rect x="8.3" y="8.3" width="7.4" height="7.4" fill="#12100b" stroke="#f7df94" strokeWidth="1.2" />
         </svg>
+      ) : id === 'JDC' ? (
+        <svg width={size * 0.58} height={size * 0.58} viewBox="0 0 24 24" fill="none">
+          <circle cx="12" cy="12" r="9.4" stroke="rgba(225,255,242,0.9)" strokeWidth="2" fill="rgba(4,48,30,0.38)" />
+          <rect x="8.4" y="8.4" width="7.2" height="7.2" fill="#031a11" stroke="#b8fae0" strokeWidth="1.3" />
+        </svg>
+      ) : id === 'JDX' ? (
+        <svg width={size * 0.58} height={size * 0.58} viewBox="0 0 24 24" fill="none">
+          <polygon points="8,2.5 16.5,2.5 21,9 15.5,21.5 7,21.5 3,15" stroke="#d4ffec" strokeWidth="1.8" fill="rgba(4,54,34,0.46)" />
+          <line x1="9" y1="17" x2="13.5" y2="6.5" stroke="#9cfad3" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="14.6" cy="14.6" r="2.2" stroke="#d4ffec" strokeWidth="1.4" />
+        </svg>
       ) : def.unitForm === 'token' ? (
         <svg width={size * 0.58} height={size * 0.58} viewBox="0 0 24 24" fill="none">
           <polygon points="6.5,3 17.5,3 22,12 17.5,21 6.5,21 2,12" stroke="rgba(18,12,8,0.8)" strokeWidth="2" fill="rgba(255,255,255,0.18)" />

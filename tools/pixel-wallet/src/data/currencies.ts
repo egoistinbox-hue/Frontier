@@ -2,7 +2,9 @@ export type CurrencyId =
   | 'PXC'
   | 'CPM'
   | 'SVM'
+  | 'JDC'
   | 'RSM'
+  | 'JDX'
   | 'PTM'
   | 'GDM'
   | 'AMB'
@@ -15,6 +17,8 @@ export type CurrencyCategory = 'base' | 'mint' | 'gem';
 
 export type VaultVisualForm =
   | 'square-coin'
+  | 'jade-coin'
+  | 'hex-jade'
   | 'hex-token'
   | 'proof-coin'
   | 'foil-bar'
@@ -103,6 +107,22 @@ export const CURRENCIES: readonly CurrencyDef[] = [
     tagline: 'Brushed fine-silver hexagonal credit chip; bundles into 100 PXC bullion bars.',
   },
   {
+    id: 'JDC',
+    name: 'Jade Coin',
+    shortName: 'Jade Coin',
+    category: 'mint',
+    pxcRate: 16,
+    color: '#18c47a',
+    glow: '#7cf5bf',
+    grade: 'IMPERIAL JADE · CARVED',
+    spec: '14.2 g · Pierced Bi-Disc',
+    unitForm: 'coin',
+    barBundleSize: null,
+    visualForm: 'jade-coin',
+    accessTier: 'standard',
+    tagline: 'Translucent carved imperial jade coin with pierced square bore, mottled veining & celadon glow.',
+  },
+  {
     id: 'RSM',
     name: 'Rose Alloy',
     shortName: 'Rose',
@@ -118,6 +138,22 @@ export const CURRENCIES: readonly CurrencyDef[] = [
     visualForm: 'hex-token',
     accessTier: 'premier',
     tagline: 'Warm rose-champagne alloy mint prized for bespoke wraps & raid builds.',
+  },
+  {
+    id: 'JDX',
+    name: 'Hex Jade Coin',
+    shortName: 'Hex Jade',
+    category: 'mint',
+    pxcRate: 32,
+    color: '#24d990',
+    glow: '#9dfad4',
+    grade: 'JADEITE · HEX SLAB',
+    spec: '19.5 g · Relief Hex',
+    unitForm: 'token',
+    barBundleSize: null,
+    visualForm: 'hex-jade',
+    accessTier: 'premier',
+    tagline: 'Elongated beveled hexagonal jadeite slab with double recessed border & raised spire-arc relief.',
   },
   {
     id: 'PTM',
@@ -183,7 +219,7 @@ export const CURRENCIES: readonly CurrencyDef[] = [
     barBundleSize: null,
     visualForm: 'gem-jade',
     accessTier: 'premier',
-    tagline: 'Satin imperial jadeite paired with Premier aurora cards and sport chassis.',
+    tagline: 'Translucent imperial jadeite cabochon with mottled celadon veining & subsurface glow.',
   },
   {
     id: 'SPH',

@@ -13,9 +13,9 @@ import {
   Sparkles,
   Ticket,
 } from 'lucide-react';
-import { CARDS } from '../data/cards';
+import { ALL_PURCHASE_RIGHTS, CARDS } from '../data/cards';
 import { BASE_DAILY_FREE_MATCHES } from '../data/catalog';
-import { CURRENCIES, breakdownVaultHolding, type CurrencyId } from '../data/currencies';
+import { CURRENCY_MAP, breakdownVaultHolding, type CurrencyId } from '../data/currencies';
 import {
   formatFiat,
   formatPxc,
@@ -71,9 +71,22 @@ export const WalletHomePanel: React.FC<WalletHomePanelProps> = ({
           '--sleeve-glow': 'rgba(255, 110, 28, 0.56)',
         } as React.CSSProperties;
       case 'jade-aurora':
+      case 'jade-stone':
         return {
-          '--sleeve-bg': 'linear-gradient(180deg, #1ae88e 0%, #0a7f60 100%)',
-          '--sleeve-glow': 'rgba(20, 224, 138, 0.42)',
+          '--sleeve-bg': 'linear-gradient(180deg, #16c97c 0%, #096b4e 100%)',
+          '--sleeve-glow': 'rgba(20, 224, 138, 0.34)',
+        } as React.CSSProperties;
+      case 'carbon-weave':
+      case 'carbon-forge':
+        return {
+          '--sleeve-bg': 'linear-gradient(180deg, #323846 0%, #161922 100%)',
+          '--sleeve-glow': 'rgba(148, 163, 184, 0.22)',
+        } as React.CSSProperties;
+      case 'tungsten-brushed':
+      case 'tungsten-dlc':
+        return {
+          '--sleeve-bg': 'linear-gradient(180deg, #565e6d 0%, #242832 100%)',
+          '--sleeve-glow': 'rgba(203, 213, 225, 0.26)',
         } as React.CSSProperties;
       case 'aurum-gold':
       case 'metal-gold':
@@ -105,7 +118,8 @@ export const WalletHomePanel: React.FC<WalletHomePanelProps> = ({
     setActiveCard(next.id);
   };
 
-  const topHoldings = CURRENCIES.filter((c) => (state.balances[c.id] || 0) > 0).slice(0, 4);
+  const featuredIds: CurrencyId[] = ['PXC', 'JDC', 'JDX', 'GDM'];
+  const topHoldings = featuredIds.map((id) => CURRENCY_MAP[id]);
 
   return (
     <>
@@ -145,39 +159,46 @@ export const WalletHomePanel: React.FC<WalletHomePanelProps> = ({
           </span>
         </div>
 
-        {/* Ref #2 exact 3 kissing circular buttons: gold ↓ / white ↑ / charcoal + */}
+        {/* Clean non-overlapping 3 circular actions + concise labels */}
         <div className="kiss-actions-row">
           <div className="kiss-buttons">
-            <button
-              type="button"
-              className="kiss-btn gold"
-              title="Buy Pixel Coins"
-              onClick={() => onOpenSheet({ kind: 'buy-pxc' })}
-            >
-              <ArrowDown size={22} strokeWidth={2.4} />
-            </button>
-            <button
-              type="button"
-              className="kiss-btn white"
-              title="Transfer Funds"
-              onClick={() => onOpenSheet({ kind: 'transfer' })}
-            >
-              <ArrowUp size={22} strokeWidth={2.4} />
-            </button>
-            <button
-              type="button"
-              className="kiss-btn dark"
-              title="Top Up Card"
-              onClick={() => onOpenSheet({ kind: 'topup', cardId: activeCardDef.id })}
-            >
-              <Plus size={22} strokeWidth={2.4} />
-            </button>
+            <div className="kiss-action-item">
+              <button
+                type="button"
+                className="kiss-btn gold"
+                title="Buy Pixel Coins"
+                onClick={() => onOpenSheet({ kind: 'buy-pxc' })}
+              >
+                <ArrowDown size={19} strokeWidth={2.4} />
+              </button>
+              <span>Buy</span>
+            </div>
+            <div className="kiss-action-item">
+              <button
+                type="button"
+                className="kiss-btn white"
+                title="Transfer Funds"
+                onClick={() => onOpenSheet({ kind: 'transfer' })}
+              >
+                <ArrowUp size={19} strokeWidth={2.4} />
+              </button>
+              <span>Transfer</span>
+            </div>
+            <div className="kiss-action-item">
+              <button
+                type="button"
+                className="kiss-btn dark"
+                title="Top Up Card"
+                onClick={() => onOpenSheet({ kind: 'topup', cardId: activeCardDef.id })}
+              >
+                <Plus size={19} strokeWidth={2.4} />
+              </button>
+              <span>Top Up</span>
+            </div>
           </div>
-          <div className="kiss-labels">
-            <button type="button" onClick={() => onOpenSheet({ kind: 'buy-pxc' })}>Buy PXC</button>
-            <button type="button" onClick={() => onNavigate('swap')}>Fixed Swap →</button>
-            <button type="button" onClick={() => onOpenSheet({ kind: 'topup' })}>Top Up Card</button>
-          </div>
+          <button type="button" className="pill-btn-dark" style={{ height: 34, padding: '0 12px', fontSize: 11.5 }} onClick={() => onNavigate('swap')}>
+            Swap →
+          </button>
         </div>
       </section>
 
@@ -262,7 +283,7 @@ export const WalletHomePanel: React.FC<WalletHomePanelProps> = ({
           </button>
           <div className="sleeve-meta">
             <span className="sleeve-wallet-pill">
-              My Wallet · {activeCardDef.rights.length}/13 rights
+              {activeCardDef.serverTier} · {activeCardDef.rights.length}/{ALL_PURCHASE_RIGHTS.length}
             </span>
             <button
               type="button"

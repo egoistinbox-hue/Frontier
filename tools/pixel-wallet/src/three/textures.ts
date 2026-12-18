@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CardDef, CardFinishId } from '../data/cards';
+import { ALL_PURCHASE_RIGHTS, type CardDef, type CardFinishId } from '../data/cards';
 import { CURRENCY_MAP, type CurrencyId } from '../data/currencies';
 
 export interface PbrTextureSet {
@@ -298,69 +298,423 @@ export function getCardFrontTextures(
   const panText = revealed ? panRevealed : panMasked;
 
   if (finish === 'stealth-matte') {
-    // Ref #8: Matte obsidian metal card with glossy sweeping curved wave bands
+    // Clean bead-blasted matte satin anodized obsidian card (no wave bands)
     const bg = ctx.createLinearGradient(0, 0, W, H);
-    bg.addColorStop(0, '#191a1f');
-    bg.addColorStop(0.5, '#121317');
-    bg.addColorStop(1, '#0e0f12');
+    bg.addColorStop(0, '#1c1f26');
+    bg.addColorStop(0.45, '#13151a');
+    bg.addColorStop(1, '#171920');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
-    // Very matte field
-    rctx.fillStyle = '#d4d4d4';
+    // Soft radial studio velvet vignette (subtle satin sheen near upper-center)
+    const sheen = ctx.createRadialGradient(W * 0.42, H * 0.28, 30, W * 0.5, H * 0.5, W * 0.68);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.045)');
+    sheen.addColorStop(0.55, 'rgba(255,255,255,0.008)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0.18)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, W, H);
+
+    // Uniform bead-blasted satin matte roughness (no glossy wave stripes)
+    rctx.fillStyle = '#a8a8a8';
     rctx.fillRect(0, 0, W, H);
 
-    // Micro-bead texture
+    // Ultra-fine anodized aluminum micro-bead blast texture
     const rnd = mulberry32(101);
-    ctx.fillStyle = 'rgba(255,255,255,0.018)';
-    for (let i = 0; i < 4500; i++) {
-      ctx.fillRect(rnd() * W, rnd() * H, 1.5, 1.5);
+    for (let i = 0; i < 14000; i++) {
+      const x = rnd() * W;
+      const y = rnd() * H;
+      const bright = rnd() > 0.5;
+      ctx.fillStyle = bright ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0.032)';
+      ctx.fillRect(x, y, 1.4, 1.4);
+      if (i % 3 === 0) {
+        bctx.fillStyle = bright ? '#898989' : '#777777';
+        bctx.fillRect(x, y, 1.5, 1.5);
+      }
     }
 
-    // Sweeping glossy curved wave ribbons (matte field -> mirror-gloss bands!)
-    const drawWaves = (target: CanvasRenderingContext2D, fill: string | CanvasGradient, lw: number) => {
-      target.save();
-      target.strokeStyle = fill;
-      target.lineWidth = lw;
-      target.lineCap = 'round';
-      for (let i = 0; i < 5; i++) {
-        const off = i * 86 - 110;
-        target.beginPath();
-        target.moveTo(-120, H * 0.72 + off);
-        target.bezierCurveTo(W * 0.28, H * 0.16 + off, W * 0.62, H * 0.94 + off, W + 140, H * 0.18 + off);
-        target.stroke();
-      }
-      target.restore();
-    };
-    const waveGrad = ctx.createLinearGradient(0, 0, W, H);
-    waveGrad.addColorStop(0, '#22242a');
-    waveGrad.addColorStop(0.5, '#2b2d35');
-    waveGrad.addColorStop(1, '#1a1b20');
-    drawWaves(ctx, waveGrad, 46);
-    drawWaves(rctx, '#181818', 46); // ultra-glossy!
-    drawWaves(bctx, '#9c9c9c', 46); // slight raised varnish
+    // Crisp hairline chamfered brushed-silver perimeter inset frame
+    ctx.strokeStyle = 'rgba(220,226,236,0.22)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(14, 14, W - 28, H - 28, 42);
+    ctx.stroke();
+
+    // Subtle whisper-thin minimal 4-petal mark on right side
+    const markGrad = ctx.createLinearGradient(W - 210, H * 0.24, W - 110, H * 0.52);
+    markGrad.addColorStop(0, 'rgba(226,232,240,0.18)');
+    markGrad.addColorStop(1, 'rgba(148,163,184,0.07)');
+    drawFourPetalStar(ctx, W - 156, H * 0.42, 46, markGrad);
+    drawFourPetalStar(rctx, W - 156, H * 0.42, 46, '#484848');
 
     // Typography
-    ctx.fillStyle = 'rgba(235,238,244,0.92)';
+    ctx.fillStyle = 'rgba(242,245,250,0.94)';
     ctx.font = '700 44px Inter, system-ui, sans-serif';
     ctx.fillText('AUREX', 72, 112);
 
-    ctx.fillStyle = 'rgba(180,186,198,0.65)';
-    ctx.font = '600 20px Inter, system-ui, sans-serif';
-    ctx.fillText('CORE STEALTH · STANDARD', W - 365, 102);
+    ctx.fillStyle = 'rgba(186,193,206,0.68)';
+    ctx.font = '600 19px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('CORE STEALTH · STANDARD', W - 72, 102);
+    ctx.textAlign = 'left';
 
-    drawContactlessIcon(ctx, 212, 294, 30, 'rgba(215,220,230,0.6)');
+    drawContactlessIcon(ctx, 212, 294, 30, 'rgba(218,224,234,0.62)');
 
-    ctx.fillStyle = 'rgba(230,234,240,0.88)';
+    ctx.fillStyle = 'rgba(234,238,244,0.9)';
     ctx.font = '500 32px "JetBrains Mono", ui-monospace, monospace';
     ctx.fillText(panText, 72, 468);
 
-    ctx.fillStyle = 'rgba(170,176,188,0.72)';
+    ctx.fillStyle = 'rgba(176,182,194,0.74)';
     ctx.font = '600 21px Inter, system-ui, sans-serif';
     ctx.fillText(card.holderDefault, 72, 548);
     ctx.fillText(`EXP ${card.expiry}`, 375, 548);
 
-    drawArchGlyph(ctx, W - 122, H - 108, 92, 'rgba(225,228,236,0.86)');
+    drawArchGlyph(ctx, W - 122, H - 108, 90, 'rgba(225,229,238,0.88)');
+  } else if (finish === 'carbon-weave' || finish === 'carbon-forge') {
+    // Dedicated Carbon Fiber card: true 2x2 twill weave OR chopped forged carbon
+    const isForge = finish === 'carbon-forge';
+    ctx.fillStyle = '#0d0f13';
+    ctx.fillRect(0, 0, W, H);
+    rctx.fillStyle = '#404040';
+    rctx.fillRect(0, 0, W, H);
+    bctx.fillStyle = '#808080';
+    bctx.fillRect(0, 0, W, H);
+
+    if (!isForge) {
+      // Crisp 2x2 twill carbon fiber weave tile
+      const cell = 12;
+      const [tc, tctx] = makeCanvas(cell * 4, cell * 4);
+      const [tr, trctx] = makeCanvas(cell * 4, cell * 4);
+      const [tb, tbctx] = makeCanvas(cell * 4, cell * 4);
+
+      for (let gy = 0; gy < 4; gy++) {
+        for (let gx = 0; gx < 4; gx++) {
+          const isWarp = ((gx + gy) & 3) < 2;
+          const x0 = gx * cell;
+          const y0 = gy * cell;
+          if (isWarp) {
+            const g = tctx.createLinearGradient(x0, y0, x0, y0 + cell);
+            g.addColorStop(0, '#14171c');
+            g.addColorStop(0.5, '#3a404c');
+            g.addColorStop(1, '#161920');
+            tctx.fillStyle = g;
+            trctx.fillStyle = '#363636';
+            tbctx.fillStyle = '#a8a8a8';
+          } else {
+            const g = tctx.createLinearGradient(x0, y0, x0 + cell, y0);
+            g.addColorStop(0, '#0f1116');
+            g.addColorStop(0.5, '#262b34');
+            g.addColorStop(1, '#111419');
+            tctx.fillStyle = g;
+            trctx.fillStyle = '#626262';
+            tbctx.fillStyle = '#646464';
+          }
+          tctx.fillRect(x0, y0, cell, cell);
+          trctx.fillRect(x0, y0, cell, cell);
+          tbctx.fillRect(x0, y0, cell, cell);
+
+          // Micro-filament lines inside each tow bundle
+          tctx.fillStyle = isWarp ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.05)';
+          for (let s = 2; s < cell; s += 3) {
+            if (isWarp) tctx.fillRect(x0 + s, y0, 1, cell);
+            else tctx.fillRect(x0, y0 + s, cell, 1);
+          }
+          // Tiny resin groove seam
+          tctx.strokeStyle = 'rgba(0,0,0,0.45)';
+          tctx.lineWidth = 0.8;
+          tctx.strokeRect(x0 + 0.4, y0 + 0.4, cell - 0.8, cell - 0.8);
+          tbctx.strokeStyle = '#383838';
+          tbctx.lineWidth = 1;
+          tbctx.strokeRect(x0 + 0.5, y0 + 0.5, cell - 1, cell - 1);
+        }
+      }
+      const patC = ctx.createPattern(tc, 'repeat');
+      const patR = rctx.createPattern(tr, 'repeat');
+      const patB = bctx.createPattern(tb, 'repeat');
+      if (patC) { ctx.fillStyle = patC; ctx.fillRect(0, 0, W, H); }
+      if (patR) { rctx.fillStyle = patR; rctx.fillRect(0, 0, W, H); }
+      if (patB) { bctx.fillStyle = patB; bctx.fillRect(0, 0, W, H); }
+    } else {
+      // Forged chopped carbon fiber flakes
+      const rnd = mulberry32(4207);
+      for (let i = 0; i < 620; i++) {
+        const fx = rnd() * W;
+        const fy = rnd() * H;
+        const fw = 22 + rnd() * 68;
+        const fh = 10 + rnd() * 34;
+        const ang = rnd() * Math.PI;
+        const shade = Math.round(16 + rnd() * 44);
+        const rVal = Math.round(38 + rnd() * 78);
+        const bVal = Math.round(104 + rnd() * 48);
+        ctx.save();
+        ctx.translate(fx, fy);
+        ctx.rotate(ang);
+        ctx.fillStyle = `rgb(${shade},${shade + 2},${shade + 6})`;
+        ctx.beginPath();
+        ctx.moveTo(-fw * 0.5, -fh * 0.35);
+        ctx.lineTo(fw * 0.35, -fh * 0.5);
+        ctx.lineTo(fw * 0.52, fh * 0.25);
+        ctx.lineTo(-fw * 0.32, fh * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.035)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
+
+        rctx.save();
+        rctx.translate(fx, fy);
+        rctx.rotate(ang);
+        rctx.fillStyle = `rgb(${rVal},${rVal},${rVal})`;
+        rctx.fillRect(-fw * 0.45, -fh * 0.4, fw * 0.9, fh * 0.8);
+        rctx.restore();
+
+        bctx.save();
+        bctx.translate(fx, fy);
+        bctx.rotate(ang);
+        bctx.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
+        bctx.fillRect(-fw * 0.45, -fh * 0.4, fw * 0.9, fh * 0.8);
+        bctx.restore();
+      }
+    }
+
+    // Subtle dark satin diagonal highlight & vignette for crisp legibility
+    const vig = ctx.createLinearGradient(0, 0, W, H);
+    vig.addColorStop(0, 'rgba(255,255,255,0.06)');
+    vig.addColorStop(0.5, 'rgba(0,0,0,0.18)');
+    vig.addColorStop(1, 'rgba(0,0,0,0.44)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle anodized gunmetal chamfer frame + crisp top accent line
+    ctx.strokeStyle = 'rgba(203,213,225,0.34)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(14, 14, W - 28, H - 28, 42);
+    ctx.stroke();
+
+    // Subtle diagonal machined accent stripe on lower-left/right corner
+    ctx.strokeStyle = 'rgba(148,163,184,0.35)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(72, 134);
+    ctx.lineTo(232, 134);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(244,247,252,0.96)';
+    ctx.font = '800 44px Inter, system-ui, sans-serif';
+    ctx.fillText('AUREX', 72, 112);
+
+    ctx.fillStyle = 'rgba(203,213,225,0.82)';
+    ctx.font = '700 19px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(isForge ? 'FORGED CARBON · 3K' : 'CARBON · 2×2 TWILL', W - 72, 102);
+    ctx.textAlign = 'left';
+
+    drawContactlessIcon(ctx, 212, 294, 30, 'rgba(226,232,240,0.68)');
+
+    ctx.fillStyle = 'rgba(241,245,249,0.94)';
+    ctx.font = '600 32px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillText(panText, 72, 468);
+
+    ctx.fillStyle = 'rgba(203,213,225,0.78)';
+    ctx.font = '600 20px Inter, system-ui, sans-serif';
+    ctx.fillText(card.holderDefault, 72, 548);
+    ctx.fillText(`EXP ${card.expiry}`, 375, 548);
+
+    drawOverlappingRings(ctx, W - 126, H - 112, 40, 'stroke', 'rgba(226,232,240,0.82)');
+  } else if (finish === 'tungsten-brushed' || finish === 'tungsten-dlc') {
+    // Dedicated heavy machined brushed tungsten-carbide card (W-74)
+    const isDlc = finish === 'tungsten-dlc';
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    if (isDlc) {
+      bg.addColorStop(0, '#2c313b');
+      bg.addColorStop(0.32, '#1f232b');
+      bg.addColorStop(0.62, '#343a46');
+      bg.addColorStop(1, '#1b1e25');
+    } else {
+      bg.addColorStop(0, '#4f5765');
+      bg.addColorStop(0.3, '#3b414d');
+      bg.addColorStop(0.58, '#5f6878');
+      bg.addColorStop(0.84, '#414855');
+      bg.addColorStop(1, '#525a68');
+    }
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Dense directional horizontal CNC-brushed tungsten-carbide striations
+    const rnd = mulberry32(isDlc ? 7402 : 7401);
+    for (let y = 0; y < H; y += 1.5) {
+      const a = 0.03 + rnd() * 0.055;
+      ctx.fillStyle = rnd() > 0.48 ? `rgba(240,245,255,${a})` : `rgba(8,10,14,${a})`;
+      ctx.fillRect(0, y, W, 1.2);
+    }
+    for (let i = 0; i < 650; i++) {
+      const sx = rnd() * W;
+      const sy = rnd() * H;
+      const slen = 60 + rnd() * 260;
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.07)';
+      ctx.fillRect(sx, sy, slen, 1.2);
+    }
+
+    rctx.fillStyle = isDlc ? '#525252' : '#424242';
+    rctx.fillRect(0, 0, W, H);
+    bctx.drawImage(getHorizontalBrushBump().image as HTMLCanvasElement, 0, 0, W, H);
+
+    // Double laser-chamfered machined perimeter bevel rail
+    ctx.strokeStyle = isDlc ? 'rgba(203,213,225,0.42)' : 'rgba(241,245,249,0.58)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(14, 14, W - 28, H - 28, 42);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(10,12,16,0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(24, 24, W - 48, H - 48, 34);
+    ctx.stroke();
+    bctx.strokeStyle = '#d8d8d8';
+    bctx.lineWidth = 6;
+    bctx.beginPath();
+    bctx.roundRect(14, 14, W - 28, H - 28, 42);
+    bctx.stroke();
+
+    // Recessed precision machined top-right elemental plate: W · 74 · 183.84
+    const bx = W - 208;
+    const by = 62;
+    ctx.fillStyle = isDlc ? 'rgba(10,12,16,0.55)' : 'rgba(16,19,25,0.48)';
+    ctx.beginPath();
+    ctx.roundRect(bx, by, 142, 118, 12);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(226,232,240,0.42)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(241,245,249,0.92)';
+    ctx.font = '800 44px Inter, system-ui, sans-serif';
+    ctx.fillText('W', bx + 18, by + 62);
+    ctx.font = '600 18px "JetBrains Mono", monospace';
+    ctx.fillStyle = 'rgba(203,213,225,0.78)';
+    ctx.fillText('74', bx + 92, by + 38);
+    ctx.font = '600 15px "JetBrains Mono", monospace';
+    ctx.fillText('183.84 u', bx + 18, by + 98);
+
+    // 4 subtle machined precision corner micro-bolts (hex sockets)
+    const drawBolt = (px: number, py: number) => {
+      ctx.fillStyle = 'rgba(15,18,24,0.68)';
+      ctx.beginPath();
+      ctx.arc(px, py, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(226,232,240,0.48)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      bctx.fillStyle = '#383838';
+      bctx.beginPath();
+      bctx.arc(px, py, 7, 0, Math.PI * 2);
+      bctx.fill();
+    };
+    drawBolt(46, 46);
+    drawBolt(W - 46, 46);
+    drawBolt(46, H - 46);
+    drawBolt(W - 46, H - 46);
+
+    // Subtle crisp machined horizontal slot groove
+    ctx.strokeStyle = 'rgba(226,232,240,0.22)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(72, 412);
+    ctx.lineTo(W - 72, 412);
+    ctx.stroke();
+
+    // Engraved dark-shadow + crisp bright AUREX lettering
+    ctx.fillStyle = 'rgba(8,10,14,0.5)';
+    ctx.font = '800 48px Inter, system-ui, sans-serif';
+    ctx.fillText('AUREX', 74, 118);
+    ctx.fillStyle = 'rgba(244,247,252,0.95)';
+    ctx.fillText('AUREX', 72, 116);
+
+    ctx.fillStyle = 'rgba(226,232,240,0.72)';
+    ctx.font = '700 17px "JetBrains Mono", monospace';
+    ctx.fillText('TUNGSTEN CARBIDE · 120 HZ', 72, 150);
+
+    drawContactlessIcon(ctx, 212, 294, 30, 'rgba(226,232,240,0.68)');
+
+    ctx.fillStyle = 'rgba(244,247,252,0.94)';
+    ctx.font = '600 32px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillText(panText, 72, 474);
+
+    ctx.fillStyle = 'rgba(214,222,234,0.8)';
+    ctx.font = '600 20px Inter, system-ui, sans-serif';
+    ctx.fillText(card.holderDefault, 72, 548);
+    ctx.fillText(`EXP ${card.expiry}`, 375, 548);
+
+    drawOverlappingRings(ctx, W - 126, H - 110, 40, 'stroke', 'rgba(241,245,249,0.86)');
+  } else if (finish === 'jade-stone') {
+    // Transparent metallic champagne-gold & crisp ivory lettering overlay over live translucent jade shader slab
+    ctx.clearRect(0, 0, W, H);
+
+    // Subtle delicate engraved gold hairline perimeter inset frame
+    const frameGrad = ctx.createLinearGradient(0, 0, W, H);
+    frameGrad.addColorStop(0, 'rgba(248,224,152,0.62)');
+    frameGrad.addColorStop(0.5, 'rgba(220,255,240,0.34)');
+    frameGrad.addColorStop(1, 'rgba(232,192,98,0.58)');
+    ctx.strokeStyle = frameGrad;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.roundRect(18, 18, W - 36, H - 36, 40);
+    ctx.stroke();
+
+    // Subtle traditional carved corner L-brackets in pale gold
+    ctx.strokeStyle = 'rgba(248,226,158,0.65)';
+    ctx.lineWidth = 3;
+    const drawCorner = (x: number, y: number, sx: number, sy: number) => {
+      ctx.beginPath();
+      ctx.moveTo(x + sx * 30, y);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x, y + sy * 30);
+      ctx.stroke();
+    };
+    drawCorner(38, 38, 1, 1);
+    drawCorner(W - 38, 38, -1, 1);
+    drawCorner(38, H - 38, 1, -1);
+    drawCorner(W - 38, H - 38, -1, -1);
+
+    // Subtle shadow for crisp legibility over bright translucent jade veins
+    ctx.shadowColor = 'rgba(2, 26, 16, 0.72)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 2;
+
+    const inkGrad = ctx.createLinearGradient(72, 70, 320, 130);
+    inkGrad.addColorStop(0, '#fffdf5');
+    inkGrad.addColorStop(0.55, '#f6de9c');
+    inkGrad.addColorStop(1, '#ffffff');
+    ctx.fillStyle = inkGrad;
+    ctx.font = '800 48px Inter, system-ui, sans-serif';
+    ctx.fillText('AUREX', 74, 118);
+
+    ctx.fillStyle = 'rgba(246,232,188,0.92)';
+    ctx.font = '600 22px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('IMPERIAL JADE', W - 74, 110);
+    ctx.textAlign = 'left';
+
+    drawContactlessIcon(ctx, 214, 294, 28, 'rgba(245,255,250,0.82)');
+
+    ctx.fillStyle = 'rgba(250,255,252,0.96)';
+    ctx.font = '600 32px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillText(revealed ? panRevealed : `•• ${card.last4}`, 74, 540);
+
+    if (revealed) {
+      ctx.font = '600 21px Inter, system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(240,255,246,0.88)';
+      ctx.fillText(`EXP ${card.expiry}`, 74, 480);
+    }
+
+    drawOverlappingRings(ctx, W - 128, 526, 40, 'stroke', 'rgba(248,228,166,0.9)');
+    ctx.shadowBlur = 0;
+
+    const map = toTex(c, true);
+    const set: PbrTextureSet = { map };
+    textureCache.set(key, set);
+    return set;
   } else if (finish === 'ember-glass') {
     // Ref #13: Dark smoked carbon prepaid card with fiery amber trim & **** 4784
     const bg = ctx.createLinearGradient(0, 0, W, H);
@@ -623,12 +977,32 @@ export function getCardBackTexture(card: CardDef, finish: CardFinishId, revealed
   const isGold = finish === 'aurum-gold' || finish === 'metal-gold';
   const isSilver = finish === 'metal-silver';
   const isRose = finish === 'metal-rose';
-  const bgCol = isGold ? '#9e761e' : isSilver ? '#8d949f' : isRose ? '#946554' : '#0f1014';
-  ctx.fillStyle = bgCol;
-  ctx.fillRect(0, 0, W, H);
+  const isJadeStone = finish === 'jade-stone';
+  const isTungsten = finish === 'tungsten-brushed' || finish === 'tungsten-dlc';
+  const isCarbon = finish === 'carbon-weave' || finish === 'carbon-forge';
+
+  if (isJadeStone) {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(4, 24, 16, 0.36)';
+    ctx.fillRect(0, 0, W, H);
+  } else {
+    const bgCol = isGold
+      ? '#9e761e'
+      : isSilver
+        ? '#8d949f'
+        : isRose
+          ? '#946554'
+          : isTungsten
+            ? finish === 'tungsten-dlc' ? '#1f232b' : '#3a404c'
+            : isCarbon
+              ? '#111318'
+              : '#0f1014';
+    ctx.fillStyle = bgCol;
+    ctx.fillRect(0, 0, W, H);
+  }
 
   // Magnetic stripe
-  ctx.fillStyle = '#060608';
+  ctx.fillStyle = isJadeStone ? 'rgba(4,16,11,0.82)' : '#060608';
   ctx.fillRect(0, isPortrait ? 92 : 68, W, isPortrait ? 96 : 104);
 
   const ink = isGold || isSilver || isRose ? 'rgba(20,16,10,0.84)' : 'rgba(224,228,236,0.86)';
@@ -662,7 +1036,7 @@ export function getCardBackTexture(card: CardDef, finish: CardFinishId, revealed
   ctx.fillStyle = muted;
   ctx.font = '600 20px Inter, system-ui, sans-serif';
   ctx.fillText(`TIER: ${card.tierLabel}   ·   EXP: ${card.expiry}`, 68, dy + 44);
-  ctx.fillText(`RIGHTS: ${card.rights.length}/13 UNLOCKED   ·   SWAP FEE: ${card.swapFeePct * 100}%`, 68, dy + 78);
+  ctx.fillText(`RIGHTS: ${card.rights.length}/${ALL_PURCHASE_RIGHTS.length}   ·   ${card.serverTier.toUpperCase()}`, 68, dy + 78);
   ctx.fillText('AUREX FIXED-RATE RESERVE · ISSUED FOR VIRTUAL PLAY', 68, H - 64);
 
   // Iridescent foil security square
@@ -1351,4 +1725,247 @@ export function getHexTokenTextures(currencyId: CurrencyId): PbrTextureSet {
   };
   textureCache.set(key, set);
   return set;
+}
+
+/** Shared 6-vertex rounded elongated hexagonal silhouette matching the reference hex coin (normalized to [-1..1]). */
+export const SCI_FI_HEX_NORM: readonly [number, number][] = [
+  [-0.30, 0.98],
+  [0.52, 0.98],
+  [1.00, 0.34],
+  [0.30, -0.98],
+  [-0.52, -0.98],
+  [-1.00, -0.34],
+];
+
+function traceNormHexCanvas(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  cornerR: number
+) {
+  const pts = SCI_FI_HEX_NORM.map(([x, y]) => [cx + x * rx, cy - y * ry] as [number, number]);
+  const n = pts.length;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i + n - 1) % n];
+    const curr = pts[i];
+    const next = pts[(i + 1) % n];
+    const v1x = prev[0] - curr[0];
+    const v1y = prev[1] - curr[1];
+    const l1 = Math.hypot(v1x, v1y) || 1;
+    const v2x = next[0] - curr[0];
+    const v2y = next[1] - curr[1];
+    const l2 = Math.hypot(v2x, v2y) || 1;
+    const p1x = curr[0] + (v1x / l1) * cornerR;
+    const p1y = curr[1] + (v1y / l1) * cornerR;
+    const p2x = curr[0] + (v2x / l2) * cornerR;
+    const p2y = curr[1] + (v2y / l2) * cornerR;
+    if (i === 0) ctx.moveTo(p1x, p1y);
+    else ctx.lineTo(p1x, p1y);
+    ctx.quadraticCurveTo(curr[0], curr[1], p2x, p2y);
+  }
+  ctx.closePath();
+}
+
+/**
+ * Detail relief map for the carved translucent Jade Coin (JDC — round pierced bi-disc).
+ * R = relief height / thinness (255 = high/bright), G = frosted roughness (0 = gloss, 220 = satin), B = recessed mask.
+ */
+export function getJadeCoinDetailMap(side: 'front' | 'back'): THREE.CanvasTexture {
+  const key = `jade-coin-detail-${side}`;
+  const hit = textureCache.get(key);
+  if (hit) return hit.map;
+
+  const S = 512;
+  const cx = S / 2;
+  const cy = S / 2;
+  const [c, ctx] = makeCanvas(S, S);
+
+  // Mid-low softly frosted recessed field
+  ctx.fillStyle = 'rgb(96, 175, 195)';
+  ctx.fillRect(0, 0, S, S);
+
+  // Subtle carved radial satin texture on recessed field
+  const rnd = mulberry32(side === 'front' ? 911 : 912);
+  for (let i = 0; i < 4200; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 88 + rnd() * 124;
+    ctx.fillStyle = rnd() > 0.5 ? 'rgba(130,190,200,0.22)' : 'rgba(72,150,180,0.22)';
+    ctx.fillRect(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 2, 2);
+  }
+
+  // Polished raised outer rim (glossy, bright thinness catch)
+  ctx.strokeStyle = 'rgb(238, 18, 0)';
+  ctx.lineWidth = 44;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 232, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Deep thin recessed channel just inside outer rim
+  ctx.strokeStyle = 'rgb(34, 210, 235)';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 206, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Thin crisp inner raised pearl ring
+  ctx.strokeStyle = 'rgb(218, 28, 0)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 192, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Polished raised square collar framing the central square bore
+  const sq = 164;
+  ctx.strokeStyle = 'rgb(240, 18, 0)';
+  ctx.lineWidth = 20;
+  ctx.strokeRect(cx - sq / 2, cy - sq / 2, sq, sq);
+  ctx.strokeStyle = 'rgb(38, 200, 225)';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(cx - sq / 2 - 12, cy - sq / 2 - 12, sq + 24, sq + 24);
+
+  if (side === 'front') {
+    // 4 crisp carved cardinal geometric jade seals
+    const drawSeal = (gx: number, gy: number, idx: number) => {
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.strokeStyle = 'rgb(248, 12, 0)';
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'square';
+      ctx.lineJoin = 'miter';
+      if (idx === 0) {
+        ctx.beginPath();
+        ctx.moveTo(-22, -14); ctx.lineTo(0, -28); ctx.lineTo(22, -14);
+        ctx.moveTo(-18, 8); ctx.lineTo(18, 8);
+        ctx.moveTo(0, -26); ctx.lineTo(0, 24);
+        ctx.stroke();
+      } else if (idx === 1) {
+        ctx.strokeRect(-20, -20, 40, 40);
+        ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(8, 0); ctx.moveTo(0, -8); ctx.lineTo(0, 8); ctx.stroke();
+      } else if (idx === 2) {
+        ctx.beginPath();
+        ctx.moveTo(-22, -18); ctx.lineTo(22, -18);
+        ctx.moveTo(-14, 0); ctx.lineTo(14, 0);
+        ctx.moveTo(-24, 18); ctx.lineTo(24, 18);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, 20, 0, Math.PI * 2);
+        ctx.moveTo(0, -20); ctx.lineTo(0, 20);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+    drawSeal(cx, 114, 0);
+    drawSeal(S - 114, cy, 1);
+    drawSeal(cx, S - 114, 2);
+    drawSeal(114, cy, 3);
+  } else {
+    // Reverse: twin flowing carved jade cloud-scroll arcs
+    ctx.strokeStyle = 'rgb(242, 16, 0)';
+    ctx.lineWidth = 12;
+    ctx.lineCap = 'round';
+    for (const a0 of [0, Math.PI]) {
+      ctx.beginPath(); ctx.arc(cx, cy, 142, a0 - 1.05, a0 + 0.95); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, 164, a0 - 0.62, a0 + 0.58); ctx.stroke();
+    }
+  }
+
+  const map = toTex(c, false);
+  textureCache.set(key, { map });
+  return map;
+}
+
+/**
+ * Detail relief map for the Hex Jade Coin (JDX) matching the reference elongated hexagonal slab:
+ * flat chamfered perimeter, double recessed border, softly frosted inner cross-hatched field,
+ * raised geometric top-cap runes & right-side stacked glyphs (the main 3 spires, sweeping arc,
+ * base bar, and open circular node are also sculpted in real 3D extruded jade!).
+ */
+export function getHexJadeDetailMap(): THREE.CanvasTexture {
+  const key = 'hex-jade-detail';
+  const hit = textureCache.get(key);
+  if (hit) return hit.map;
+
+  const W = 512;
+  const H = 680;
+  const cx = W / 2;
+  const cy = H / 2;
+  const rx = 250;
+  const ry = 332;
+  const [c, ctx] = makeCanvas(W, H);
+
+  // Outer polished flat chamfered rim
+  ctx.fillStyle = 'rgb(232, 18, 0)';
+  ctx.fillRect(0, 0, W, H);
+
+  // Deep recessed hairline outer groove
+  traceNormHexCanvas(ctx, cx, cy, rx * 0.91, ry * 0.92, 24);
+  ctx.fillStyle = 'rgb(38, 200, 228)';
+  ctx.fill();
+
+  // Thin crisp raised inner border ridge
+  traceNormHexCanvas(ctx, cx, cy, rx * 0.875, ry * 0.89, 21);
+  ctx.fillStyle = 'rgb(228, 20, 0)';
+  ctx.fill();
+
+  // Frosted recessed inner field
+  traceNormHexCanvas(ctx, cx, cy, rx * 0.835, ry * 0.855, 18);
+  ctx.fillStyle = 'rgb(88, 186, 205)';
+  ctx.fill();
+
+  // Subtle fine diagonal machined frost micro-hatching inside the recessed field
+  ctx.save();
+  traceNormHexCanvas(ctx, cx, cy, rx * 0.83, ry * 0.85, 17);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(118, 202, 216, 0.22)';
+  ctx.lineWidth = 1.4;
+  for (let i = -H; i < W + H; i += 9) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + H * 0.45, H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(i, H); ctx.lineTo(i + H * 0.45, 0); ctx.stroke();
+  }
+  ctx.restore();
+
+  // Top-cap crisp angular geometric glyph bar (matches reference top micro-glyphs)
+  ctx.save();
+  ctx.strokeStyle = 'rgb(248, 10, 0)';
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'square';
+  ctx.lineJoin = 'miter';
+  const gy = cy - ry * 0.72;
+  const gx = cx - rx * 0.22;
+  ctx.beginPath();
+  ctx.moveTo(gx, gy + 16); ctx.lineTo(gx + 16, gy - 14); ctx.lineTo(gx + 32, gy + 16);
+  ctx.moveTo(gx + 46, gy - 14); ctx.lineTo(gx + 46, gy + 14); ctx.lineTo(gx + 72, gy + 14); ctx.lineTo(gx + 72, gy - 14);
+  ctx.moveTo(gx + 88, gy - 14); ctx.lineTo(gx + 114, gy - 14); ctx.lineTo(gx + 100, gy + 16);
+  ctx.moveTo(gx + 128, gy - 14); ctx.lineTo(gx + 128, gy + 16); ctx.moveTo(gx + 128, gy); ctx.lineTo(gx + 150, gy);
+  ctx.moveTo(gx + 162, gy - 14); ctx.lineTo(gx + 186, gy + 16); ctx.moveTo(gx + 186, gy - 14); ctx.lineTo(gx + 162, gy + 16);
+  ctx.stroke();
+  ctx.restore();
+
+  // Right-side 3 stacked bold geometric runes running parallel to the long right edge (matches reference)
+  ctx.save();
+  ctx.translate(cx + rx * 0.56, cy - ry * 0.08);
+  ctx.rotate(Math.atan2(ry * 1.32, -rx * 0.70) - Math.PI * 0.5);
+  ctx.strokeStyle = 'rgb(248, 10, 0)';
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'square';
+  ctx.lineJoin = 'miter';
+  ctx.beginPath();
+  ctx.moveTo(-24, -76); ctx.lineTo(24, -76); ctx.lineTo(0, -34); ctx.closePath();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-22, -16); ctx.lineTo(22, -16); ctx.lineTo(10, 18); ctx.lineTo(-10, 18); ctx.closePath();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-20, 42); ctx.lineTo(22, 42); ctx.moveTo(-14, 62); ctx.lineTo(16, 62);
+  ctx.moveTo(-20, 82); ctx.lineTo(22, 82); ctx.moveTo(-20, 42); ctx.lineTo(-20, 82);
+  ctx.stroke();
+  ctx.restore();
+
+  const map = toTex(c, false);
+  textureCache.set(key, { map });
+  return map;
 }

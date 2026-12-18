@@ -2,16 +2,23 @@ import * as THREE from 'three';
 import type { CardDef, CardFinishId } from '../data/cards';
 import type { GarageCar, GarageSkin } from '../data/catalog';
 import { CURRENCY_MAP, type CurrencyId } from '../data/currencies';
-import { createJadeAuroraMaterial } from './shaders';
 import {
+  createCardSheenMaterial,
+  createJadeAuroraMaterial,
+  createTranslucentJadeMaterial,
+} from './shaders';
+import {
+  SCI_FI_HEX_NORM,
   getCardBackTexture,
   getCardFrontTextures,
   getConicalAnisotropyMap,
   getConicalBrushBump,
   getEmvChipTexture,
   getFoilBarTextures,
+  getHexJadeDetailMap,
   getHexTokenTextures,
   getHorizontalBrushBump,
+  getJadeCoinDetailMap,
   getPrismCoinTextures,
   getProofCoinTextures,
   getReedingBump,
@@ -84,11 +91,13 @@ function makeElongatedHexShape(rx: number, ry: number, bevel = 0.045): THREE.Sha
 export interface BuiltCardHandle {
   group: THREE.Group;
   auroraMaterial?: THREE.ShaderMaterial;
+  sheenMaterial?: THREE.ShaderMaterial;
 }
 
 /**
- * Builds a physical ISO-7810-proportioned 3D metal payment card with beveled edge core,
- * PBR front/back plates, raised sculpted EMV contact chip, and optional live GLSL aurora.
+ * Builds a physical ISO-7810-proportioned 3D metal/composite/jade payment card with beveled edge core,
+ * PBR front/back plates, raised sculpted EMV contact chip, optional translucent jade / live aurora,
+ * and animated AUREX specular sheen sweep.
  */
 export function buildCard3D(
   card: CardDef,
@@ -100,27 +109,41 @@ export function buildCard3D(
   const W = isPortrait ? 2.12 : 3.37;
   const H = isPortrait ? 3.37 : 2.12;
   const R = 0.16;
-  const depth = 0.044;
-  const bevelSize = 0.012;
-  const bevelThickness = 0.012;
+  const isTungsten = finish === 'tungsten-brushed' || finish === 'tungsten-dlc';
+  const isCarbon = finish === 'carbon-weave' || finish === 'carbon-forge';
+  const isJadeStone = finish === 'jade-stone';
+  const depth = isTungsten ? 0.056 : isJadeStone ? 0.048 : 0.044;
+  const bevelSize = isTungsten ? 0.015 : 0.012;
+  const bevelThickness = isTungsten ? 0.014 : 0.012;
 
-  // Edge metallic core color (Obsidian Apex gets razor-sharp bright brushed-silver edge core!)
+  const revealed = Boolean(opts.revealed);
+  const frozen = Boolean(opts.frozen);
+
+  // Edge metallic core color (crisp metallic rim ensures dark cards read cleanly on pure #000)
   const edgeColor =
     finish === 'apex-monolith'
       ? 0xe8edf5
-      : finish === 'aurum-gold'
-        ? 0xe5b94c
-        : finish === 'metal-gold'
-          ? 0xdcc476
-          : finish === 'metal-silver'
-            ? 0xd4dae2
-            : finish === 'metal-rose'
-              ? 0xd7a38e
-              : finish === 'ember-glass'
-                ? 0x7c3410
-                : finish === 'jade-aurora'
-                  ? 0x0f5f46
-                  : 0x2a2d34;
+      : finish === 'tungsten-brushed'
+        ? 0xcbd2dc
+        : finish === 'tungsten-dlc'
+          ? 0x7c8594
+          : finish === 'stealth-matte'
+            ? 0x8c95a3
+            : isCarbon
+              ? 0x677282
+              : finish === 'aurum-gold'
+                ? 0xe5b94c
+                : finish === 'metal-gold'
+                  ? 0xdcc476
+                  : finish === 'metal-silver'
+                    ? 0xd4dae2
+                    : finish === 'metal-rose'
+                      ? 0xd7a38e
+                      : finish === 'ember-glass'
+                        ? 0xa84c1a
+                        : finish === 'jade-aurora'
+                          ? 0x16a36e
+                          : 0x454a54;
 
   const coreShape = makeRoundedRectShape(W - bevelSize * 2, H - bevelSize * 2, R);
   const coreGeo = new THREE.ExtrudeGeometry(coreShape, {
@@ -128,18 +151,38 @@ export function buildCard3D(
     bevelEnabled: true,
     bevelThickness,
     bevelSize,
-    bevelSegments: 3,
+    bevelSegments: isJadeStone ? 4 : 3,
     curveSegments: 16,
   });
   coreGeo.translate(0, 0, -depth / 2);
 
-  const edgeMat = new THREE.MeshPhysicalMaterial({
-    color: edgeColor,
-    metalness: finish === 'apex-monolith' || finish.startsWith('metal-') || finish === 'aurum-gold' ? 0.96 : 0.78,
-    roughness: finish === 'apex-monolith' ? 0.14 : 0.28,
-    clearcoat: 0.4,
-  });
-  const coreMesh = new THREE.Mesh(coreGeo, edgeMat);
+  let coreMat: THREE.Material;
+  if (isJadeStone) {
+    const jm = createTranslucentJadeMaterial({
+      isEdge: true,
+      veinScale: 1.7,
+      edgeBoost: 1.35,
+      roughness: 0.1,
+      frozen,
+    });
+    jm.userData.isJadeShader = true;
+    coreMat = jm;
+  } else {
+    coreMat = new THREE.MeshPhysicalMaterial({
+      color: edgeColor,
+      metalness:
+        finish === 'apex-monolith' ||
+        finish.startsWith('metal-') ||
+        finish === 'aurum-gold' ||
+        isTungsten ||
+        finish === 'stealth-matte'
+          ? 0.95
+          : 0.82,
+      roughness: finish === 'apex-monolith' || finish === 'tungsten-brushed' ? 0.15 : 0.25,
+      clearcoat: 0.42,
+    });
+  }
+  const coreMesh = new THREE.Mesh(coreGeo, coreMat);
   coreMesh.castShadow = true;
   coreMesh.receiveShadow = true;
   group.add(coreMesh);
@@ -149,34 +192,47 @@ export function buildCard3D(
   const frontGeo = new THREE.ShapeGeometry(plateShape, 18);
   normalizePlanarUVs(frontGeo, W - 0.018, H - 0.018);
 
-  const revealed = Boolean(opts.revealed);
-  const frozen = Boolean(opts.frozen);
   let auroraMaterial: THREE.ShaderMaterial | undefined;
 
-  if (finish === 'jade-aurora') {
-    // Live glowing GLSL aurora slab (Ref #9)
-    auroraMaterial = createJadeAuroraMaterial();
-    auroraMaterial.uniforms.uFrozen.value = frozen ? 1 : 0;
-    const auroraMesh = new THREE.Mesh(frontGeo, auroraMaterial);
-    auroraMesh.position.z = halfZ;
-    group.add(auroraMesh);
+  if (finish === 'jade-aurora' || isJadeStone) {
+    if (isJadeStone) {
+      // Solid translucent polished imperial jade card face (mottled nephrite/jadeite + SSS glow)
+      const jadeFrontMat = createTranslucentJadeMaterial({
+        veinScale: 1.55,
+        edgeBoost: 1.18,
+        roughness: 0.11,
+        frozen,
+      });
+      jadeFrontMat.userData.isJadeShader = true;
+      const jadeMesh = new THREE.Mesh(frontGeo, jadeFrontMat);
+      jadeMesh.position.z = halfZ;
+      group.add(jadeMesh);
+    } else {
+      // Live glowing GLSL aurora slab
+      auroraMaterial = createJadeAuroraMaterial();
+      auroraMaterial.uniforms.uFrozen.value = frozen ? 1 : 0;
+      const auroraMesh = new THREE.Mesh(frontGeo, auroraMaterial);
+      auroraMesh.position.z = halfZ;
+      group.add(auroraMesh);
+    }
 
-    // Subtle clearcoat glass sheen over the aurora slab
+    // Wet-polished clearcoat glass sheen over the jade/aurora slab
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.08,
-      metalness: 0.1,
-      roughness: 0.08,
+      opacity: isJadeStone ? 0.1 : 0.08,
+      metalness: 0.08,
+      roughness: 0.06,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
+      clearcoatRoughness: 0.03,
       depthWrite: false,
     });
     const glassMesh = new THREE.Mesh(frontGeo.clone(), glassMat);
     glassMesh.position.z = halfZ + 0.0012;
+    glassMesh.renderOrder = 1;
     group.add(glassMesh);
 
-    // Razor-sharp transparent lettering overlay ("AUREX", "Premier", "•• 8656", dual thin rings)
+    // Razor-sharp transparent lettering overlay ("AUREX", label, digits, rings)
     const hudTex = getCardFrontTextures(card, finish, revealed);
     const hudMat = new THREE.MeshBasicMaterial({
       map: hudTex.map,
@@ -184,23 +240,67 @@ export function buildCard3D(
       depthWrite: false,
     });
     const hudMesh = new THREE.Mesh(frontGeo.clone(), hudMat);
-    hudMesh.position.z = halfZ + 0.0025;
+    hudMesh.position.z = halfZ + 0.0024;
+    hudMesh.renderOrder = 2;
     group.add(hudMesh);
   } else {
     const tex = getCardFrontTextures(card, finish, revealed);
     const isSpunMetal = finish.startsWith('metal-');
     const isAurumGold = finish === 'aurum-gold';
     const isApex = finish === 'apex-monolith';
+    const isStealth = finish === 'stealth-matte';
 
     const frontMat = new THREE.MeshPhysicalMaterial({
       map: tex.map,
       roughnessMap: tex.roughnessMap,
       bumpMap: tex.bumpMap,
-      bumpScale: isSpunMetal ? 0.004 : finish === 'stealth-matte' ? 0.006 : isApex ? 0.01 : 0.003,
-      metalness: isSpunMetal ? 0.94 : isAurumGold ? 0.92 : isApex ? 0.65 : finish === 'stealth-matte' ? 0.45 : 0.35,
-      roughness: isSpunMetal ? 0.28 : isAurumGold ? 0.32 : isApex ? 0.35 : 0.72,
-      clearcoat: isApex ? 0.95 : finish === 'ember-glass' ? 0.85 : isSpunMetal ? 0.25 : 0.35,
-      clearcoatRoughness: isApex ? 0.06 : 0.14,
+      bumpScale: isCarbon
+        ? finish === 'carbon-weave' ? 0.011 : 0.008
+        : isTungsten
+          ? 0.007
+          : isSpunMetal
+            ? 0.004
+            : isStealth
+              ? 0.0028
+              : isApex
+                ? 0.01
+                : 0.003,
+      metalness: isSpunMetal || isTungsten
+        ? 0.94
+        : isAurumGold
+          ? 0.92
+          : isApex
+            ? 0.65
+            : isCarbon
+              ? 0.44
+              : isStealth
+                ? 0.36
+                : 0.35,
+      roughness: isSpunMetal
+        ? 0.28
+        : isTungsten
+          ? finish === 'tungsten-dlc' ? 0.3 : 0.24
+          : isAurumGold
+            ? 0.32
+            : isCarbon
+              ? 0.42
+              : isStealth
+                ? 0.68
+                : isApex
+                  ? 0.35
+                  : 0.65,
+      clearcoat: isCarbon
+        ? 1.0
+        : isApex
+          ? 0.95
+          : finish === 'ember-glass'
+            ? 0.85
+            : isSpunMetal
+              ? 0.25
+              : isTungsten
+                ? 0.2
+                : 0.14,
+      clearcoatRoughness: isCarbon ? 0.05 : isApex ? 0.06 : isStealth ? 0.32 : 0.14,
       color: frozen ? 0xa5d8ff : 0xffffff,
     });
 
@@ -208,9 +308,11 @@ export function buildCard3D(
       frontMat.anisotropy = 0.95;
       frontMat.anisotropyMap = getConicalAnisotropyMap();
       frontMat.bumpMap = getConicalBrushBump();
-    } else if (isAurumGold || finish === 'aurum-carbon') {
-      frontMat.anisotropy = isAurumGold ? 0.65 : 0.2;
+    } else if (isAurumGold || finish === 'aurum-carbon' || isTungsten) {
+      frontMat.anisotropy = isTungsten ? 0.82 : isAurumGold ? 0.65 : 0.2;
       frontMat.bumpMap = getHorizontalBrushBump();
+    } else if (isCarbon && finish === 'carbon-weave') {
+      frontMat.anisotropy = 0.35;
     }
 
     const frontMesh = new THREE.Mesh(frontGeo, frontMat);
@@ -218,30 +320,73 @@ export function buildCard3D(
     group.add(frontMesh);
   }
 
+  // Animated AUREX metallic specular sheen sweep on front plate
+  const sheenTint =
+    isJadeStone || finish === 'jade-aurora'
+      ? 0x7ef5c4
+      : finish === 'aurum-gold' || finish === 'metal-gold'
+        ? 0xf7df94
+        : finish === 'metal-rose'
+          ? 0xf2c2b0
+          : finish === 'ember-glass'
+            ? 0xffa654
+            : 0xe6eef8;
+  const sheenMaterial = createCardSheenMaterial(sheenTint, isPortrait);
+  const sheenMesh = new THREE.Mesh(frontGeo.clone(), sheenMaterial);
+  sheenMesh.position.z = halfZ + 0.0034;
+  sheenMesh.renderOrder = 3;
+  group.add(sheenMesh);
+
   // Back plate (magstripe + CVV + rights + hologram)
   const backGeo = new THREE.ShapeGeometry(plateShape, 18);
   normalizePlanarUVs(backGeo, W - 0.018, H - 0.018);
   backGeo.rotateY(Math.PI);
   const backTex = getCardBackTexture(card, finish, revealed);
-  const backMat = new THREE.MeshPhysicalMaterial({
-    map: backTex,
-    metalness: finish.startsWith('metal-') || finish === 'aurum-gold' ? 0.72 : 0.32,
-    roughness: 0.46,
-    clearcoat: 0.25,
-    color: frozen ? 0xa5d8ff : 0xffffff,
-  });
-  const backMesh = new THREE.Mesh(backGeo, backMat);
-  backMesh.position.z = -halfZ;
-  group.add(backMesh);
+  if (isJadeStone) {
+    const jadeBackMat = createTranslucentJadeMaterial({
+      veinScale: 1.55,
+      edgeBoost: 1.15,
+      roughness: 0.12,
+      frozen,
+    });
+    jadeBackMat.userData.isJadeShader = true;
+    const jadeBack = new THREE.Mesh(backGeo, jadeBackMat);
+    jadeBack.position.z = -halfZ;
+    group.add(jadeBack);
 
-  // Raised sculpted 3D metallic EMV chip (omitted on ultra-minimal Metal & Apex Monolith & Ember Glass)
+    const hudBackMat = new THREE.MeshBasicMaterial({
+      map: backTex,
+      transparent: true,
+      depthWrite: false,
+    });
+    const hudBack = new THREE.Mesh(backGeo.clone(), hudBackMat);
+    hudBack.position.z = -halfZ - 0.0018;
+    hudBack.renderOrder = 2;
+    group.add(hudBack);
+  } else {
+    const backMat = new THREE.MeshPhysicalMaterial({
+      map: backTex,
+      metalness: finish.startsWith('metal-') || finish === 'aurum-gold' || isTungsten ? 0.72 : 0.34,
+      roughness: 0.44,
+      clearcoat: isCarbon ? 0.75 : 0.25,
+      color: frozen ? 0xa5d8ff : 0xffffff,
+    });
+    const backMesh = new THREE.Mesh(backGeo, backMat);
+    backMesh.position.z = -halfZ;
+    group.add(backMesh);
+  }
+
+  // Raised sculpted 3D metallic EMV chip
   const showChip =
     finish === 'stealth-matte' ||
     finish === 'jade-aurora' ||
+    isJadeStone ||
+    isCarbon ||
+    isTungsten ||
     finish === 'aurum-gold' ||
     finish === 'aurum-carbon';
   if (showChip) {
-    const isGoldChip = finish === 'aurum-gold' || finish === 'aurum-carbon';
+    const isGoldChip = isJadeStone || finish === 'aurum-gold' || finish === 'aurum-carbon';
     const cw = 0.42;
     const ch = 0.32;
     const chipGeo = new THREE.BoxGeometry(cw, ch, 0.012);
@@ -273,7 +418,7 @@ export function buildCard3D(
     group.add(frost);
   }
 
-  return { group, auroraMaterial };
+  return { group, auroraMaterial, sheenMaterial };
 }
 
 /**
@@ -550,6 +695,358 @@ export function buildFoilBar(currencyId: CurrencyId, w = 0.72, h = 1.44, d = 0.0
   return g;
 }
 
+/** Helper: elongated rounded-corner hexagonal slab matching the reference hex coin silhouette. */
+function makeSciFiHexShape(rx: number, ry: number, bevel = 0.048): THREE.Shape {
+  const raw: [number, number][] = SCI_FI_HEX_NORM.map(([x, y]) => [x * rx, y * ry]);
+  const s = new THREE.Shape();
+  const n = raw.length;
+  for (let i = 0; i < n; i++) {
+    const prev = raw[(i + n - 1) % n];
+    const curr = raw[i];
+    const next = raw[(i + 1) % n];
+    const v1x = prev[0] - curr[0];
+    const v1y = prev[1] - curr[1];
+    const l1 = Math.hypot(v1x, v1y) || 1;
+    const v2x = next[0] - curr[0];
+    const v2y = next[1] - curr[1];
+    const l2 = Math.hypot(v2x, v2y) || 1;
+    const p1x = curr[0] + (v1x / l1) * bevel;
+    const p1y = curr[1] + (v1y / l1) * bevel;
+    const p2x = curr[0] + (v2x / l2) * bevel;
+    const p2y = curr[1] + (v2y / l2) * bevel;
+    if (i === 0) s.moveTo(p1x, p1y);
+    else s.lineTo(p1x, p1y);
+    s.quadraticCurveTo(curr[0], curr[1], p2x, p2y);
+  }
+  s.closePath();
+  return s;
+}
+
+/**
+ * Carved translucent imperial Jade Coin (JDC — round pierced bi-disc with square aperture,
+ * mottled nephrite/jadeite veining, glowing beveled rims & subsurface emerald-celadon light).
+ */
+export function buildJadeCoin(radius = 0.45, thickness = 0.105): THREE.Group {
+  const g = new THREE.Group();
+  const holeHalf = radius * 0.295;
+
+  const coinShape = new THREE.Shape();
+  coinShape.absarc(0, 0, radius, 0, Math.PI * 2, false);
+  const hole = new THREE.Path();
+  hole.moveTo(-holeHalf, -holeHalf);
+  hole.lineTo(holeHalf, -holeHalf);
+  hole.lineTo(holeHalf, holeHalf);
+  hole.lineTo(-holeHalf, holeHalf);
+  hole.closePath();
+  coinShape.holes.push(hole);
+
+  const bev = thickness * 0.22;
+  const extrudeDepth = Math.max(0.012, thickness - bev * 2);
+  const bodyGeo = new THREE.ExtrudeGeometry(coinShape, {
+    depth: extrudeDepth,
+    bevelEnabled: true,
+    bevelThickness: bev,
+    bevelSize: bev * 0.88,
+    bevelSegments: 4,
+    curveSegments: 44,
+  });
+  bodyGeo.translate(0, 0, -extrudeDepth / 2);
+
+  const rimMat = createTranslucentJadeMaterial({
+    isEdge: true,
+    veinScale: 4.1,
+    edgeBoost: 1.38,
+    roughness: 0.1,
+  });
+  rimMat.userData.isJadeShader = true;
+  const body = new THREE.Mesh(bodyGeo, rimMat);
+  body.rotation.x = -Math.PI / 2;
+  g.add(body);
+
+  // Obverse & reverse carved translucent jade faces with matching square bore
+  const faceGeoF = new THREE.ShapeGeometry(coinShape, 44);
+  normalizePlanarUVs(faceGeoF, radius * 2, radius * 2);
+  const faceGeoB = faceGeoF.clone();
+  faceGeoB.rotateY(Math.PI);
+
+  const topMat = createTranslucentJadeMaterial({
+    detailMap: getJadeCoinDetailMap('front'),
+    veinScale: 4.1,
+    edgeBoost: 1.24,
+    roughness: 0.11,
+  });
+  topMat.userData.isJadeShader = true;
+  const top = new THREE.Mesh(faceGeoF, topMat);
+  top.rotation.x = -Math.PI / 2;
+  top.position.y = thickness / 2 + 0.002;
+  g.add(top);
+
+  const botMat = createTranslucentJadeMaterial({
+    detailMap: getJadeCoinDetailMap('back'),
+    veinScale: 4.1,
+    edgeBoost: 1.24,
+    roughness: 0.11,
+  });
+  botMat.userData.isJadeShader = true;
+  const bot = new THREE.Mesh(faceGeoB, botMat);
+  bot.rotation.x = -Math.PI / 2;
+  bot.position.y = -thickness / 2 - 0.002;
+  g.add(bot);
+
+  // Real 3D polished raised outer rim torus + raised inner square collar on both faces
+  const reliefMat = createTranslucentJadeMaterial({
+    isEdge: true,
+    veinScale: 4.5,
+    edgeBoost: 1.48,
+    roughness: 0.07,
+    midColor: 0x16b872,
+    glowColor: 0x62f7b4,
+  });
+  reliefMat.userData.isJadeShader = true;
+
+  const outerTorusGeo = new THREE.TorusGeometry(radius * 0.905, 0.022, 10, 56);
+  const collarShape = makeRoundedRectShape(holeHalf * 2.38, holeHalf * 2.38, 0.02);
+  const collarHole = new THREE.Path();
+  const ch = holeHalf * 1.98;
+  collarHole.moveTo(-ch / 2, -ch / 2);
+  collarHole.lineTo(ch / 2, -ch / 2);
+  collarHole.lineTo(ch / 2, ch / 2);
+  collarHole.lineTo(-ch / 2, ch / 2);
+  collarHole.closePath();
+  collarShape.holes.push(collarHole);
+  const collarGeo = new THREE.ExtrudeGeometry(collarShape, {
+    depth: 0.012,
+    bevelEnabled: true,
+    bevelThickness: 0.005,
+    bevelSize: 0.005,
+    bevelSegments: 2,
+  });
+
+  for (const sign of [1, -1]) {
+    const t = new THREE.Mesh(outerTorusGeo, reliefMat);
+    t.rotation.x = Math.PI / 2;
+    t.position.y = sign * (thickness / 2 + 0.006);
+    g.add(t);
+
+    const col = new THREE.Mesh(collarGeo, reliefMat);
+    col.rotation.x = -Math.PI / 2;
+    col.position.y = sign > 0 ? thickness / 2 : -thickness / 2 - 0.012;
+    g.add(col);
+  }
+
+  return g;
+}
+
+/**
+ * Hexagonal Jade Coin (JDX) matching the reference elongated hexagonal beveled slab:
+ * translucent imperial jade body, flat chamfered perimeter, double recessed border,
+ * frosted inner field, micro-glyphs, and real 3D raised curved-arc + 3 soaring tapered
+ * spires + open circular node relief on both faces.
+ */
+export function buildHexJadeCoin(rx = 0.39, ry = 0.52, thickness = 0.115): THREE.Group {
+  const g = new THREE.Group();
+  const shape = makeSciFiHexShape(rx, ry, 0.048);
+  const bev = 0.026;
+  const extrudeDepth = Math.max(0.014, thickness - bev * 2);
+
+  const bodyGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: extrudeDepth,
+    bevelEnabled: true,
+    bevelThickness: bev,
+    bevelSize: bev * 0.92,
+    bevelSegments: 3,
+    curveSegments: 10,
+  });
+  bodyGeo.translate(0, 0, -extrudeDepth / 2);
+
+  const edgeMat = createTranslucentJadeMaterial({
+    isEdge: true,
+    veinScale: 3.6,
+    edgeBoost: 1.42,
+    roughness: 0.09,
+    deepColor: 0x063826,
+    midColor: 0x12b26e,
+    glowColor: 0x5ff7b2,
+  });
+  edgeMat.userData.isJadeShader = true;
+  const body = new THREE.Mesh(bodyGeo, edgeMat);
+  body.rotation.x = -Math.PI / 2;
+  g.add(body);
+
+  // Recessed frosted face plates with double border & rune detail map
+  const faceGeoF = new THREE.ShapeGeometry(shape, 10);
+  normalizePlanarUVs(faceGeoF, rx * 2, ry * 2);
+  // Keep exact matching (x, y) silhouette on the back face; reverse winding so normal points -Z
+  const faceGeoB = faceGeoF.clone();
+  const bIdx = faceGeoB.getIndex();
+  if (bIdx) {
+    for (let i = 0; i < bIdx.count; i += 3) {
+      const tmp = bIdx.getX(i + 1);
+      bIdx.setX(i + 1, bIdx.getX(i + 2));
+      bIdx.setX(i + 2, tmp);
+    }
+    bIdx.needsUpdate = true;
+  }
+  const bNorm = faceGeoB.attributes.normal;
+  for (let i = 0; i < bNorm.count; i++) {
+    bNorm.setXYZ(i, -bNorm.getX(i), -bNorm.getY(i), -bNorm.getZ(i));
+  }
+  bNorm.needsUpdate = true;
+
+  const faceMat = createTranslucentJadeMaterial({
+    detailMap: getHexJadeDetailMap(),
+    veinScale: 3.4,
+    edgeBoost: 1.25,
+    roughness: 0.13,
+    deepColor: 0x063624,
+    midColor: 0x10a867,
+    glowColor: 0x56f5ad,
+  });
+  faceMat.userData.isJadeShader = true;
+
+  const top = new THREE.Mesh(faceGeoF, faceMat);
+  top.rotation.x = -Math.PI / 2;
+  top.position.y = thickness / 2 + 0.002;
+  g.add(top);
+
+  const bot = new THREE.Mesh(faceGeoB, faceMat);
+  bot.rotation.x = -Math.PI / 2;
+  bot.position.y = -thickness / 2 - 0.002;
+  g.add(bot);
+
+  // Build real 3D raised translucent jade relief (matches reference border + spires + arc + ring)
+  const reliefMat = createTranslucentJadeMaterial({
+    isEdge: true,
+    veinScale: 4.0,
+    edgeBoost: 1.52,
+    roughness: 0.07,
+    deepColor: 0x0a4d34,
+    midColor: 0x1ac47a,
+    glowColor: 0x76f9be,
+    veinColor: 0xd8fff0,
+  });
+  reliefMat.userData.isJadeShader = true;
+
+  const reliefExtOpts: THREE.ExtrudeGeometryOptions = {
+    depth: 0.011,
+    bevelEnabled: true,
+    bevelThickness: 0.005,
+    bevelSize: 0.004,
+    bevelSegments: 2,
+    curveSegments: 16,
+  };
+
+  // Raised double-border thin hex rim ring
+  const outerRim = makeSciFiHexShape(rx * 0.96, ry * 0.965, 0.042);
+  const innerCutPts = SCI_FI_HEX_NORM.map(([x, y]) => [x * rx * 0.875, y * ry * 0.89] as [number, number]);
+  const innerCut = new THREE.Path();
+  for (let i = 0; i < innerCutPts.length; i++) {
+    const prev = innerCutPts[(i + 5) % 6];
+    const curr = innerCutPts[i];
+    const next = innerCutPts[(i + 1) % 6];
+    const l1 = Math.hypot(prev[0] - curr[0], prev[1] - curr[1]) || 1;
+    const l2 = Math.hypot(next[0] - curr[0], next[1] - curr[1]) || 1;
+    const cr = 0.032;
+    const p1x = curr[0] + ((prev[0] - curr[0]) / l1) * cr;
+    const p1y = curr[1] + ((prev[1] - curr[1]) / l1) * cr;
+    const p2x = curr[0] + ((next[0] - curr[0]) / l2) * cr;
+    const p2y = curr[1] + ((next[1] - curr[1]) / l2) * cr;
+    if (i === 0) innerCut.moveTo(p1x, p1y);
+    else innerCut.lineTo(p1x, p1y);
+    innerCut.quadraticCurveTo(curr[0], curr[1], p2x, p2y);
+  }
+  innerCut.closePath();
+  outerRim.holes.push(innerCut);
+  const rimGeo = new THREE.ExtrudeGeometry(outerRim, reliefExtOpts);
+
+  // Inner emblem in local frame aligned parallel to the long left/right hex edge (lean ~22 deg)
+  const longAngle = Math.atan2(1.32 * ry, 0.7 * rx) - Math.PI / 2;
+
+  const makeSpireShape = (xLeft: number, width: number, yBot: number, yTop: number, slant: number) => {
+    const s = new THREE.Shape();
+    s.moveTo(xLeft, yBot);
+    s.lineTo(xLeft + width, yBot);
+    s.lineTo(xLeft + width, yTop + slant);
+    s.lineTo(xLeft + width * 0.52, yTop + Math.max(slant, 0.032));
+    s.lineTo(xLeft, yTop - slant * 0.65);
+    s.closePath();
+    return s;
+  };
+
+  const spire1Geo = new THREE.ExtrudeGeometry(makeSpireShape(-0.185, 0.048, -0.22, 0.145, 0.022), reliefExtOpts);
+  const spire2Geo = new THREE.ExtrudeGeometry(makeSpireShape(-0.108, 0.052, -0.22, 0.255, 0.028), reliefExtOpts);
+  const spire3Geo = new THREE.ExtrudeGeometry(makeSpireShape(-0.028, 0.044, -0.22, 0.075, -0.026), reliefExtOpts);
+
+  // Straight base bar tying the 3 spires and the ring node stem together
+  const baseBar = new THREE.Shape();
+  baseBar.moveTo(-0.265, -0.225);
+  baseBar.lineTo(0.21, -0.225);
+  baseBar.lineTo(0.21, -0.188);
+  baseBar.lineTo(-0.245, -0.188);
+  baseBar.closePath();
+  const baseBarGeo = new THREE.ExtrudeGeometry(baseBar, reliefExtOpts);
+
+  // Sweeping curved horizon arc passing across the 3 spires toward the circular node (kept cleanly inside inner hex rim)
+  const arcShape = new THREE.Shape();
+  const arcOuterR = 0.258;
+  const arcInnerR = 0.228;
+  const arcCx = -0.07;
+  const arcCy = -0.295;
+  const aStart = Math.PI * 0.78;
+  const aEnd = Math.PI * 0.22;
+  arcShape.absarc(arcCx, arcCy, arcOuterR, aStart, aEnd, true);
+  arcShape.absarc(arcCx, arcCy, arcInnerR, aEnd, aStart, false);
+  arcShape.closePath();
+  const arcGeo = new THREE.ExtrudeGeometry(arcShape, reliefExtOpts);
+
+  // Open circular ring node + short vertical stem anchored to the base bar
+  const ringCx = 0.125;
+  const ringCy = -0.082;
+  const ringShape = new THREE.Shape();
+  ringShape.absarc(ringCx, ringCy, 0.078, 0, Math.PI * 2, false);
+  const ringHole = new THREE.Path();
+  ringHole.absarc(ringCx, ringCy, 0.048, 0, Math.PI * 2, true);
+  ringShape.holes.push(ringHole);
+  const ringGeo = new THREE.ExtrudeGeometry(ringShape, reliefExtOpts);
+
+  const stemShape = new THREE.Shape();
+  stemShape.moveTo(ringCx - 0.018, -0.205);
+  stemShape.lineTo(ringCx + 0.018, -0.205);
+  stemShape.lineTo(ringCx + 0.018, ringCy - 0.068);
+  stemShape.lineTo(ringCx - 0.018, ringCy - 0.068);
+  stemShape.closePath();
+  const stemGeo = new THREE.ExtrudeGeometry(stemShape, reliefExtOpts);
+
+  const buildReliefSide = () => {
+    const side = new THREE.Group();
+    side.add(new THREE.Mesh(rimGeo, reliefMat));
+    const emblem = new THREE.Group();
+    emblem.rotation.z = longAngle;
+    emblem.position.set(0.01, -0.025, 0);
+    emblem.add(new THREE.Mesh(spire1Geo, reliefMat));
+    emblem.add(new THREE.Mesh(spire2Geo, reliefMat));
+    emblem.add(new THREE.Mesh(spire3Geo, reliefMat));
+    emblem.add(new THREE.Mesh(baseBarGeo, reliefMat));
+    emblem.add(new THREE.Mesh(arcGeo, reliefMat));
+    emblem.add(new THREE.Mesh(ringGeo, reliefMat));
+    emblem.add(new THREE.Mesh(stemGeo, reliefMat));
+    side.add(emblem);
+    return side;
+  };
+
+  const topRelief = buildReliefSide();
+  topRelief.rotation.x = -Math.PI / 2;
+  topRelief.position.y = thickness / 2 + 0.002;
+  g.add(topRelief);
+
+  const botRelief = buildReliefSide();
+  botRelief.rotation.x = -Math.PI / 2;
+  botRelief.position.y = -thickness / 2 - 0.013;
+  g.add(botRelief);
+
+  return g;
+}
+
 /**
  * Ref #5: Beveled elongated hexagonal brushed-metal token (Copper / Silver / Rose-Champagne).
  */
@@ -624,13 +1121,20 @@ export function buildGemstone(currencyId: CurrencyId, radius = 0.42): THREE.Grou
     roughness = 0.07;
     irid = 0.18;
   } else if (currencyId === 'JDE') {
-    // Imperial satin jadeite stepped cabochon-octagon
-    geo = new THREE.CylinderGeometry(radius * 0.62, radius * 0.98, radius * 0.56, 8);
-    color = 0x16d982;
-    emissive = 0x055c34;
-    roughness = 0.16;
-    metalness = 0.06;
-    irid = 0.12;
+    // Translucent imperial jadeite stepped cabochon-octagon
+    const crown = new THREE.CylinderGeometry(radius * 0.62, radius * 0.98, radius * 0.52, 8);
+    const pav = new THREE.ConeGeometry(radius * 0.98, radius * 0.42, 8);
+    pav.rotateX(Math.PI);
+    pav.translate(0, -radius * 0.47, 0);
+    const jadeMat = createTranslucentJadeMaterial({
+      veinScale: 5.2,
+      edgeBoost: 1.4,
+      roughness: 0.09,
+    });
+    jadeMat.userData.isJadeShader = true;
+    g.add(new THREE.Mesh(crown, jadeMat));
+    g.add(new THREE.Mesh(pav, jadeMat));
+    return g;
   } else if (currencyId === 'SPH') {
     // Royal emerald-step-cut sapphire
     geo = new THREE.CylinderGeometry(radius * 0.68, radius * 0.96, radius * 0.68, 8);
@@ -681,12 +1185,12 @@ export function buildGemstone(currencyId: CurrencyId, radius = 0.42): THREE.Grou
   const main = new THREE.Mesh(geo, mat);
   g.add(main);
 
-  // Add subtle faceted pavilion cone underneath Jade & Sapphire
-  if (currencyId === 'JDE' || currencyId === 'SPH') {
+  // Add subtle faceted pavilion cone underneath Sapphire
+  if (currencyId === 'SPH') {
     const pav = new THREE.ConeGeometry(radius * 0.98, radius * 0.42, 8);
     pav.rotateX(Math.PI);
-    if (currencyId === 'SPH') pav.scale(0.88, 1.0, 1.18);
-    pav.translate(0, -radius * (currencyId === 'JDE' ? 0.48 : 0.54), 0);
+    pav.scale(0.88, 1.0, 1.18);
+    pav.translate(0, -radius * 0.54, 0);
     g.add(new THREE.Mesh(pav, mat));
   }
 
@@ -702,6 +1206,12 @@ export function buildCurrencyPiece(currencyId: CurrencyId, asBar = false, scale 
     switch (currencyId) {
       case 'PXC':
         g = buildSquareHoleCoin();
+        break;
+      case 'JDC':
+        g = buildJadeCoin();
+        break;
+      case 'JDX':
+        g = buildHexJadeCoin();
         break;
       case 'CPM':
       case 'SVM':

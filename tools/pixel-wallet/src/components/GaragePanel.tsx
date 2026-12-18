@@ -21,6 +21,10 @@ export const GaragePanel: React.FC<GaragePanelProps> = ({ onOpenSheet }) => {
     equipSkin,
   } = useWallet();
   const [subTab, setSubTab] = useState<'cars' | 'skins'>('cars');
+  const highestCard = CARDS.reduce(
+    (best, c) => (state.cards[c.id].subscribed && c.tierRank > best.tierRank ? c : best),
+    CARDS[0]
+  );
 
   const renderRecipePills = (price: PriceRecipe) => {
     const entries = Object.entries(price).filter(([, v]) => (v ?? 0) > 0) as [CurrencyId, number][];
@@ -46,9 +50,9 @@ export const GaragePanel: React.FC<GaragePanelProps> = ({ onOpenSheet }) => {
     <>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, letterSpacing: '-0.02em' }}>Garage &amp; Store</h2>
-          <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 2 }}>
-            Multi-currency cars &amp; wraps · Preview live in 3D
+          <h2 className="panel-heading">Garage &amp; Store</h2>
+          <div style={{ fontSize: 11.5, color: 'var(--text-dim)', marginTop: 1 }}>
+            Tier: <strong style={{ color: '#f5f6f8' }}>{highestCard.name}</strong> · {highestCard.carAccessLabel}
           </div>
         </div>
         <div className="segmented">

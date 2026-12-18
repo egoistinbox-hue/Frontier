@@ -2374,23 +2374,14 @@ void main() {
     // toward local capacity over the saturation length; when it falls
     // downwind (crest to lee) the difference deposits, and when it rises
     // (stoss acceleration / reattachment) the difference entrains.
+    // Exner-style flux balance with saturation lag plus Anderson/Werner
+    // ballistic saltation hop: wind launches sand from an exposed upwind
+    // cell and deposits it where shear drops or inside separated lee wakes.
+    // No analytic sine waves are injected; dunes & sharp 33.9° slipfaces
+    // emerge strictly from saltation transport + THERMAL_TALUS_FRAG avalanching.
     float dryBoost = clamp(uHydrology.w, 0.0, 1.0);
     float emitUp = smoothstep(-0.14, 0.28, upSlopeW) * min(tUp.b, mix(0.40, 1.65, dryBoost));
     float emitHere = smoothstep(-0.14, 0.28, dnSlopeW) * min(fine, mix(0.40, 1.65, dryBoost));
-    // Bagnold/Werner dune-nucleation instability in dry aeolian sand sheets:
-    // gentle migrating transverse flux modulation organizes flat sand into crisp
-    // sharp-crested dunes that then lock at 33.9° slipfaces inside THERMAL_TALUS_FRAG.
-    if (dryBoost > 0.15) {
-      vec2 wPerpN = vec2(-localWind.y, localWind.x);
-      float aCoord = dot(worldXZ, localWind);
-      float cCoord = dot(worldXZ, wPerpN);
-      float warpD = (fbm2D(vec2(cCoord * 0.011, aCoord * 0.006) + vec2(uSeed * 0.019, 3.1), 2, 0.5) - 0.5) * 42.0;
-      float phaseD = (aCoord + warpD - uWindPhase.x * 0.18 * wPow) * 0.095;
-      float instab = sin(phaseD) + 0.35 * sin(phaseD * 2.15 + 0.9);
-      float sandAvail = smoothstep(0.06, 0.95, fine) * dryBoost * (1.0 - smoothstep(0.48, 0.78, length(hGrad)));
-      emitUp = max(0.0, emitUp + max(0.0, instab) * 0.28 * sandAvail);
-      emitHere = max(0.0, emitHere + max(0.0, -instab) * 0.28 * sandAvail);
-    }
     float qSatUp = emitUp * (0.35 + 0.65 * fetchFactor);
     float qSatHere = emitHere;
     float qSaltation = mix(qSatUp, qSatHere, saturationResponse);
@@ -2403,6 +2394,20 @@ void main() {
                   * (0.30 + uWindErodeB.w)
                   * windExposure
                   * mix(entrainmentGate, max(entrainmentGate, 0.55), dryBoost);
+    if (dryBoost > 0.15) {
+      float hopCells = mix(2.2, 4.0, clamp(wPow * 0.78, 0.0, 1.0));
+      vec2 hopUv = clamp(vUv - localWind * (hopCells / uIntParams.x), vec2(0.002), vec2(0.998));
+      vec2 hopUpUv = clamp(vUv - localWind * ((hopCells + 1.35) / uIntParams.x), vec2(0.002), vec2(0.998));
+      vec4 tHop = sampleGridBilinear(uTerrainTex, hopUv, uIntParams.x);
+      vec4 tHopUp = sampleGridBilinear(uTerrainTex, hopUpUv, uIntParams.x);
+      float hopSlope = ((tHop.r + tHop.g + tHop.b) - (tHopUp.r + tHopUp.g + tHopUp.b)) / (1.35 * cellSize);
+      float hopLaunch = smoothstep(-0.08, 0.36, hopSlope) * min(tHop.b, 1.4) * dryBoost;
+      float hopTrap = clamp(0.28 + 0.72 * separatedWake + smoothstep(0.05, 0.40, -slopeAlongW) * 0.45, 0.0, 1.4);
+      float hopFlux = min(tHop.b * 0.12, hopLaunch * saltFluxRate * 0.55) * hopTrap;
+      float hereEject = min(fine * 0.12, smoothstep(-0.08, 0.36, slopeAlongW) * min(fine, 1.4) * dryBoost * saltFluxRate * 0.55 * windExposure * entrainmentGate);
+      sandIn += hopFlux;
+      sandOut += hereEject;
+    }
     // Gentle incoming upwind aeolian drift when dry aeolian wind supplies sand over bare flats
     float flatBed = 1.0 - smoothstep(0.28, 0.68, length(hGrad));
     float externalSupply = dryBoost * uWindErodeB.x * flatBed * wPow * (0.0018 + 0.0022 * separatedWake) * dt * (1.0 - smoothstep(0.6, 2.8, fine));
@@ -3723,6 +3728,10 @@ uniform int uFabricMode;      // 0 = Baseline, 1 = Columnar, 2 = Cross-Bed/Rippl
 uniform float uSeed;
 uniform float uChemVis;
 uniform float uHasCaves;
+uniform vec4 uWorldHorizon;     // (fogR, fogG, fogB, enabled) linear-space sky horizon fog
+uniform vec4 uEdgeFalloff;      // (innerFrac, outerFrac, hideSkirt, roadEnabled)
+uniform vec4 uEdgePlainCol;     // (plainR, plainG, plainB, enabled) linear-space outer plain albedo
+uniform sampler2D uRoadTex;     // optional R=roadMask, G=roadKind (0=dirt track, 1=asphalt highway)
 
 ${COMMON_GEOLOGY_GLSL}
 
@@ -3786,6 +3795,7 @@ void main() {
   float hD = tD.r + tD.g + tD.b;
 
   bool isSideSkirt = vWorldPos.y < hC - 0.6;
+  if (isSideSkirt && uEdgeFalloff.z > 0.5) discard;
   if (!isSideSkirt && uHasCaves > 0.5) {
     float portalCut = sampleGridBilinear(uCavePortalTex, vUv, 128.0).r;
     if (portalCut > 0.52) discard;
@@ -4032,9 +4042,10 @@ void main() {
   float fineMask   = isSideSkirt ? 0.0 : smoothstep(0.008, 0.18, tC.b);
 
   // ==========================================================================
-  // AEOLIAN DUNE SAND: flat mineral tones (paler sunlit stoss, deeper 34°
-  // avalanche slipface) plus crisp analytic wind-perpendicular saltation
-  // ripples on dry windward stoss slopes (zero bitmap noise/textures).
+  // AEOLIAN DUNE SAND: two flat mineral tones only -- paler windward stoss,
+  // deeper 34° avalanche slipface (identified purely from slope + wind
+  // direction). No repeating procedural/sawtooth ripple normal pattern;
+  // dune geometry & ripples come strictly from the GPU erosion heightfield.
   // ==========================================================================
   bool isDesertTheme = (uMaterialTheme == 6 || uMaterialTheme == 5 || uMaterialTheme == 9);
   float dryWindVis = clamp(uWindRender.w, 0.0, 1.0);
@@ -4043,53 +4054,54 @@ void main() {
     : 0.0;
   if (sandCover > 0.01) {
     vec2 wDir = safeNorm2(uWindRender.xy, vec2(0.88, 0.47));
-    vec2 wPerp = vec2(-wDir.y, wDir.x);
     vec2 horizN = bedNormal.xz;
     float slopeTan = length(horizN) / max(bedNormal.y, 0.08);
-    float leeDot = dot(safeNorm2(horizN, wDir), wDir);
-    float leeSlipMask = smoothstep(0.32, 0.56, slopeTan) * smoothstep(-0.08, 0.26, leeDot);
-    float crestMask = smoothstep(0.24, 0.52, slopeTan) * (1.0 - abs(leeDot) * 0.5);
+    float leeSlipMask = smoothstep(0.32, 0.58, slopeTan) * smoothstep(-0.08, 0.28, dot(safeNorm2(horizN, wDir), wDir));
     vec3 baseSand = isDesertTheme ? fineAlluvialCol : mix(fineAlluvialCol, vec3(0.79, 0.62, 0.42), dryWindVis * 0.68);
-    vec3 stossSand = baseSand * vec3(1.07, 1.04, 0.96);
-    vec3 slipSand  = baseSand * vec3(0.84, 0.72, 0.64);
-    // Clean domain-warped asymmetric geometric wind ripples (fades out on steep slipfaces)
-    float stossRippleMask = sandCover * (1.0 - leeSlipMask) * (1.0 - smoothstep(0.42, 0.68, slopeTan))
-                          * max(isDesertTheme ? 0.82 : 0.35, clamp(uWindRender.z * 0.75 + dryWindVis * 0.55, 0.0, 1.0));
-    if (stossRippleMask > 0.02) {
-      vec2 rXZ = (vUv - 0.5) * uRenderDomain.x;
-      float rAlong = dot(rXZ, wDir);
-      float rAcross = dot(rXZ, wPerp);
-      float rWarp = (sin(rAcross * 0.095 + rAlong * 0.018 + uSeed * 0.03) * 0.65
-                   + sin(rAcross * 0.23 - rAlong * 0.041 + 1.7) * 0.35) * 2.4;
-      // Asymmetric sawtooth wave (long gentle windward back, short steep lee micro-face)
-      float ph = fract((rAlong + rWarp) * 0.34);
-      float asymDeriv = ph < 0.76 ? (0.32 * (ph / 0.76)) : (-1.05 * (1.0 - (ph - 0.76) / 0.24));
-      float ph2 = fract((rAlong * 0.72 + rWarp * 0.55 + sin(rAcross * 0.41) * 0.6));
-      float asymDeriv2 = ph2 < 0.74 ? 0.14 : -0.45;
-      float distFade = 1.0 - smoothstep(140.0, 620.0, length(uCameraPos.xz - rXZ));
-      float rAmp = (asymDeriv + asymDeriv2 * 0.45) * 0.16 * stossRippleMask * distFade;
-      bedNormal = normalize(bedNormal + vec3(wDir.x * rAmp, 0.0, wDir.y * rAmp));
-      float rippleShade = clamp(asymDeriv * -0.055 * stossRippleMask * distFade, -0.05, 0.05);
-      stossSand *= (1.0 + rippleShade);
-    }
-    vec3 duneCol = mix(stossSand, slipSand, leeSlipMask) * (1.0 + crestMask * 0.04);
-    surfaceAlbedo = mix(surfaceAlbedo, duneCol, sandCover * 0.96);
+    vec3 stossSand = baseSand * vec3(1.06, 1.04, 0.98);
+    vec3 slipSand  = baseSand * vec3(0.88, 0.78, 0.72);
+    surfaceAlbedo = mix(surfaceAlbedo, mix(stossSand, slipSand, leeSlipMask), sandCover * 0.96);
   }
 
   float wetness = isSideSkirt ? 0.0 : smoothstep(0.002, 0.032, tC.a);
   surfaceAlbedo *= mix(1.0, 0.68, wetness * 0.55 * (1.0 - snowCover));
 
-  // Verdant Oasis Date-Palm & Reed Vegetation Belt hugging the moist groundwater shoreline!
+  // Verdant Oasis shoreline belt hugging actual 2.5D settled groundwater (plus theme-9 basin)
   if (!isSideSkirt && uMaterialTheme == 9) {
-    vec2 oasisUv = (vUv * 2.0 - 1.0) - vec2(-0.04, -0.03);
-    float dO = length(vec2(oasisUv.x * 1.15, (oasisUv.y + 0.22 * sq(oasisUv.x * 1.8)) * 1.55));
-    float shoreBand = smoothstep(9.75, 10.15, hC) * (1.0 - smoothstep(11.6, 13.8, hC))
-                    * (1.0 - smoothstep(0.24, 0.42, dO))
-                    * (1.0 - smoothstep(0.005, 0.05, tC.a))
+    float nearW1 = max(max(tL.a, tR.a), max(tU.a, tD.a));
+    float e2 = eps * 3.5;
+    float nearW2 = max(
+      max(sampleGridBilinear(uTerrainTex, vUv + vec2(e2, 0.0), res).a, sampleGridBilinear(uTerrainTex, vUv - vec2(e2, 0.0), res).a),
+      max(sampleGridBilinear(uTerrainTex, vUv + vec2(0.0, e2), res).a, sampleGridBilinear(uTerrainTex, vUv - vec2(0.0, e2), res).a)
+    );
+    float nearW = max(nearW1, nearW2 * 0.85);
+    float realShore = smoothstep(0.025, 0.26, nearW)
+                    * (1.0 - smoothstep(0.008, 0.055, tC.a))
                     * smoothstep(0.45, 0.85, bedNormal.y);
-    float palmMask = clamp(shoreBand, 0.0, 1.0);
+    float palmMask = clamp(realShore, 0.0, 1.0) * (1.0 - snowCover);
     vec3 oasisFoliage = mossCol * vec3(1.10, 1.08, 0.95);
     surfaceAlbedo = mix(surfaceAlbedo, oasisFoliage, palmMask * 0.92);
+  }
+
+  // Optional flat-shaded road ribbon graded via TerrainLayerStack spline (zero noise texture)
+  if (!isSideSkirt && uEdgeFalloff.w > 0.5 && uViewMode == 0) {
+    vec2 rdSample = texture(uRoadTex, clamp(vUv, vec2(0.0), vec2(1.0))).rg;
+    float rdMask = rdSample.r * (1.0 - smoothstep(0.015, 0.08, tC.a)) * (1.0 - snowCover * 0.85) * smoothstep(0.72, 0.92, bedNormal.y);
+    if (rdMask > 0.01) {
+      vec3 dirtTrack = mix(fineAlluvialCol, vec3(0.42, 0.30, 0.20), 0.58);
+      vec3 asphalt = vec3(0.095, 0.098, 0.106);
+      vec3 roadCol = mix(dirtTrack, asphalt, rdSample.g);
+      surfaceAlbedo = mix(surfaceAlbedo, roadCol, rdMask * 0.88);
+    }
+  }
+
+  // Optional seamless perimeter fade into infinite flat outer desert plain (no square cutoff)
+  if (!isSideSkirt && uEdgePlainCol.w > 0.5 && uViewMode == 0) {
+    float rFrac = length(vUv - vec2(0.5)) * 2.0;
+    float edgeT = smoothstep(uEdgeFalloff.x, uEdgeFalloff.y, rFrac);
+    surfaceAlbedo = mix(surfaceAlbedo, uEdgePlainCol.rgb, edgeT * (1.0 - smoothstep(0.01, 0.06, tC.a)));
+    sandCover *= (1.0 - edgeT);
+    ao = mix(ao, 1.0, edgeT);
   }
 
   if (uViewMode == 1) {
@@ -4263,8 +4275,13 @@ void main() {
 
   float camDist = length(uCameraPos - vWorldPos);
   if (uMaterialTheme != 7) {
-    float fog = 1.0 - exp(-max(0.0, camDist - span * 0.55) * 0.0009);
-    litColor = mix(litColor, vec3(0.045, 0.055, 0.070), clamp(fog, 0.0, 0.45));
+    if (uWorldHorizon.w > 0.5) {
+      float fog = 1.0 - exp(-max(0.0, camDist - span * 0.22) * 0.00042);
+      litColor = mix(litColor, uWorldHorizon.rgb, clamp(fog, 0.0, 0.96));
+    } else {
+      float fog = 1.0 - exp(-max(0.0, camDist - span * 0.55) * 0.0009);
+      litColor = mix(litColor, vec3(0.045, 0.055, 0.070), clamp(fog, 0.0, 0.45));
+    }
   }
 
   vec3 x = max(vec3(0.0), litColor);

@@ -1362,12 +1362,10 @@ export class GpuErosionEngine5079 {
     if (Rt.sediment) {
       for (let i = 0; i < Nx * Nz; i++) if (Rt.sediment[i] > maxSedSeen) maxSedSeen = Rt.sediment[i];
     }
-    const seedLooseSand = isAeolianDry && maxSedSeen < 0.12;
+    const seedLooseSand = isAeolianDry && !Rt.fineSand && maxSedSeen < 0.12;
     const cellX = bw / Math.max(1, Nx - 1);
     const cellZ = bd / Math.max(1, Nz - 1);
-    const azRad = ((Number(p.windAzimuth ?? 35) || 35) * Math.PI) / 180;
-    const wdx = Math.cos(azRad), wdz = Math.sin(azRad);
-    const wpx = -wdz, wpz = wdx;
+    const seedInt = (Number(p.seed) || 4029) | 0;
     for (let i = 0; i < Nx * Nz; i++) {
       const cov = covArr ? covArr[i] : 1.0;
       if (cov <= 0.001) {
@@ -1378,11 +1376,11 @@ export class GpuErosionEngine5079 {
       const sed = Rt.sediment ? Math.max(0, Rt.sediment[i]) : 0;
       const bed = Rt.bedrock ? Math.max(0, Rt.bedrock[i] - baseY) : Math.max(0, hTotal - sed);
       const wat = Rt.water ? Math.max(0, Rt.water[i]) : (Rt.waterChannel ? Math.max(0, Rt.waterChannel[i] - 0.22) * 1.4 : 0);
-      const coarse = sed * 0.55;
-      let fine = sed * 0.45;
+      const coarse = Rt.coarseTalus ? Math.max(0, Rt.coarseTalus[i]) : sed * 0.55;
+      let fine = Rt.fineSand ? Math.max(0, Rt.fineSand[i]) : sed * 0.45;
       if (seedLooseSand && wat < 0.02) {
-        // Seed an organic loose aeolian sand mantle on gentle/moderate slopes so dry wind
-        // erosion immediately has real mobile grains to nucleate barchan & transverse dunes.
+        // Seed a physically uniform loose sand sheet with tiny unbiased deterministic
+        // micro-grain jitter (no sine waves) so real GPU saltation can nucleate dunes.
         const ix = i % Nx;
         const iz = (i - ix) / Nx;
         const hL = Rt.heights[iz * Nx + Math.max(0, ix - 1)];
@@ -1393,15 +1391,10 @@ export class GpuErosionEngine5079 {
         const gz = (hU - hD) / (2 * cellZ);
         const slope = Math.hypot(gx, gz);
         const flatMask = Math.max(0, Math.min(1, 1.0 - (slope - 0.28) / 0.55));
-        const wx = (ix / Math.max(1, Nx - 1) - 0.5) * bw;
-        const wz = (iz / Math.max(1, Nz - 1) - 0.5) * bd;
-        const along = wx * wdx + wz * wdz;
-        const across = wx * wpx + wz * wpz;
-        const seedPhase = (Number(p.seed) || 1) * 0.017;
-        const warp = Math.sin(across * 0.018 + seedPhase) * 18.0 + Math.cos(along * 0.011 - across * 0.013) * 11.0;
-        const wave = 0.5 + 0.5 * Math.sin((along + warp) * 0.068 + seedPhase * 2.3);
-        const subWave = 0.5 + 0.5 * Math.sin((along * 0.14 - warp * 0.35) + seedPhase * 5.1);
-        fine += (1.1 + 2.6 * wave * wave + 0.7 * subWave) * flatMask * sandSupplyAmt;
+        let h = Math.imul(ix ^ seedInt, 374761393) + Math.imul(iz, 668265263);
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        const jitter = (((h ^ (h >>> 16)) >>> 0) / 4294967295 - 0.5) * 0.08;
+        fine += Math.max(0, (1.85 + jitter) * flatMask * sandSupplyAmt);
       }
       srcRgba[i * 4] = bed;
       srcRgba[i * 4 + 1] = coarse;
@@ -2505,6 +2498,13 @@ export class GpuErosionEngine5079 {
     gl.uniform1f(this._u(prog, 'uChemVis'), p.chemicalWeathering ?? DEFAULT_EROSION_PARAMS.chemicalWeathering);
     gl.uniform1f(this._u(prog, 'uHasCaves'), 0.0);
     gl.uniform1f(this._u(prog, 'uUseVecDisp'), 0.0);
+    const wh = opts.worldHorizon;
+    gl.uniform4f(this._u(prog, 'uWorldHorizon'), wh ? wh[0] : 0, wh ? wh[1] : 0, wh ? wh[2] : 0, wh ? 1.0 : 0.0);
+    const ef = opts.edgeFalloff;
+    gl.uniform4f(this._u(prog, 'uEdgeFalloff'), ef ? ef[0] : 0.72, ef ? ef[1] : 0.98, ef?.[2] ? 1.0 : 0.0, opts.roadTex ? 1.0 : 0.0);
+    const ep = opts.edgePlainCol;
+    gl.uniform4f(this._u(prog, 'uEdgePlainCol'), ep ? ep[0] : 0, ep ? ep[1] : 0, ep ? ep[2] : 0, ep ? 1.0 : 0.0);
+    this._bindTex(prog, 'uRoadTex', opts.roadTex || this.dummyZeroTex, 11);
 
     gl.drawElements(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0);
     return { triangles: mesh.triangles, lodN };

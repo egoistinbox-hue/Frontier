@@ -1,318 +1,234 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-    <title>Frontier · 10 Procedural Desert Canyon Landscapes</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23161616'/%3E%3Cpath d='M3 24l8-13 5 7 5-8 8 14z' fill='%23e88b5a'/%3E%3C/svg%3E" />
-    <style>
-        @font-face {
-            font-family: 'DM Sans';
-            src: url('./Styles/Fonts/DMSans-Regular.ttf') format('truetype');
-            font-weight: 400; font-style: normal; font-display: swap;
-        }
-        @font-face {
-            font-family: 'DM Sans';
-            src: url('./Styles/Fonts/DMSans-Medium.ttf') format('truetype');
-            font-weight: 500; font-style: normal; font-display: swap;
-        }
-        @font-face {
-            font-family: 'DM Sans';
-            src: url('./Styles/Fonts/DMSans-SemiBold.ttf') format('truetype');
-            font-weight: 600; font-style: normal; font-display: swap;
-        }
-        :root {
-            --bg: #09090b;
-            --panel: rgba(16, 16, 18, 0.86);
-            --card: rgba(24, 24, 28, 0.88);
-            --line: rgba(255, 255, 255, 0.08);
-            --text: #f0f0f2;
-            --muted: #8e929c;
-            --white: #f4f4f6;
-            --ink: #09090b;
-            --accent: #e88b5a;
-        }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        html, body {
-            width: 100%; height: 100%; overflow: hidden;
-            background: var(--bg); color: var(--text);
-            font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-            font-size: 12px; -webkit-font-smoothing: antialiased;
-        }
-        #dc-canvas {
-            position: fixed; inset: 0; width: 100%; height: 100%;
-            display: block; cursor: grab;
-        }
-        #dc-canvas:active { cursor: grabbing; }
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Desert Canyons · Terrain Studio v2 &amp; Rock 2.0</title>
+  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218a" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #090909; color: #f0f0f0;
+      font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+      font-size: 12px; -webkit-font-smoothing: antialiased;
+    }
+    #dc-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+    #dc-canvas:active { cursor: grabbing; }
 
-        .dc-panel {
-            position: fixed; z-index: 20;
-            background: var(--panel);
-            backdrop-filter: blur(18px);
-            -webkit-backdrop-filter: blur(18px);
-            border: 1px solid var(--line);
-            border-radius: 16px;
-            box-shadow: 0 14px 40px rgba(0, 0, 0, 0.52);
-            transition: opacity 0.2s ease, transform 0.2s ease;
-        }
-        body.ui-hidden .dc-panel:not(.dc-peek) {
-            opacity: 0; pointer-events: none; transform: translateY(-6px);
-        }
+    #dc-topbar {
+      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 10;
+      display: flex; align-items: center; gap: 10px; pointer-events: none;
+    }
+    .dc-chip {
+      pointer-events: auto;
+      background: rgba(18, 18, 18, 0.86); backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px;
+      padding: 7px 12px; display: flex; align-items: center; gap: 10px;
+    }
+    #dc-title { font-weight: 600; font-size: 13px; color: #f5f5f5; letter-spacing: -0.01em; }
+    #dc-subtitle { color: #8a8f98; font-size: 11px; max-width: 440px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dc-spacer { flex: 1; }
+    .dc-link {
+      pointer-events: auto; text-decoration: none; color: #d8dce2; font-size: 11px; font-weight: 500;
+      background: rgba(24, 24, 24, 0.88); border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 10px; padding: 7px 11px; cursor: pointer;
+    }
+    .dc-link:hover { background: #262626; color: #fff; }
+    .dc-link.is-accent { border-color: rgba(224, 176, 123, 0.35); color: #f0c999; }
 
-        /* Left Map Selector Rail */
-        .dc-left {
-            top: 14px; left: 14px; bottom: 14px; width: 244px;
-            display: flex; flex-direction: column; overflow: hidden;
-        }
-        .dc-brand {
-            padding: 13px 14px 10px;
-            border-bottom: 1px solid var(--line);
-            display: flex; flex-direction: column; gap: 3px;
-        }
-        .dc-brand-top {
-            display: flex; align-items: center; justify-content: space-between;
-        }
-        .dc-brand h1 { font-size: 13px; font-weight: 600; letter-spacing: -0.015em; }
-        .dc-back {
-            font-size: 10.5px; color: var(--muted); text-decoration: none;
-            padding: 3px 8px; border-radius: 999px;
-            border: 1px solid var(--line); background: rgba(255,255,255,0.03);
-        }
-        .dc-back:hover { color: var(--text); background: rgba(255,255,255,0.08); }
-        .dc-brand p { font-size: 10.5px; color: var(--muted); }
-        .dc-map-list {
-            flex: 1; overflow-y: auto; padding: 8px;
-            display: flex; flex-direction: column; gap: 4px;
-        }
-        .dc-map-item {
-            display: flex; align-items: center; gap: 10px;
-            width: 100%; padding: 8px 9px; border-radius: 10px;
-            border: 1px solid transparent; background: transparent;
-            color: var(--text); cursor: pointer; text-align: left;
-            font-family: inherit; transition: background 0.12s, border-color 0.12s;
-        }
-        .dc-map-item:hover { background: rgba(255,255,255,0.05); }
-        .dc-map-item.active {
-            background: rgba(255,255,255,0.10);
-            border-color: rgba(255,255,255,0.14);
-        }
-        .dc-swatch {
-            width: 10px; height: 28px; border-radius: 5px; flex-shrink: 0;
-            box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18);
-        }
-        .dc-map-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-        .dc-map-name {
-            font-size: 11.5px; font-weight: 500; white-space: nowrap;
-            overflow: hidden; text-overflow: ellipsis;
-        }
-        .dc-map-name b { color: var(--muted); font-weight: 500; margin-right: 4px; font-size: 10.5px; }
-        .dc-map-item.active .dc-map-name b { color: var(--accent); }
-        .dc-map-tags { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .dc-left-foot {
-            padding: 10px 12px; border-top: 1px solid var(--line);
-            font-size: 10.5px; line-height: 1.45; color: var(--muted);
-            background: rgba(0,0,0,0.22);
-        }
+    #dc-drawer {
+      position: fixed; top: 58px; left: 12px; bottom: 68px; width: 276px; z-index: 9;
+      background: rgba(16, 16, 16, 0.88); backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 16px;
+      display: flex; flex-direction: column; overflow: hidden;
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    #dc-drawer.is-collapsed { transform: translateX(-296px); opacity: 0; pointer-events: none; }
+    .dc-scroll { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+    .dc-scroll::-webkit-scrollbar { width: 5px; }
+    .dc-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 3px; }
+    .dc-sec {
+      background: rgba(24, 24, 24, 0.9); border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 12px; padding: 9px; display: flex; flex-direction: column; gap: 7px;
+    }
+    .dc-sec-title {
+      font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em;
+      color: #8a8f98; display: flex; justify-content: space-between; align-items: center;
+    }
+    .dc-badge { color: #7be0ad; font-weight: 500; text-transform: none; letter-spacing: 0; }
+    #dc-map-list { display: flex; flex-direction: column; gap: 4px; }
+    .dc-map-item {
+      width: 100%; text-align: left; background: #141414; color: #dcdcdc;
+      border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 9px;
+      padding: 7px 9px; cursor: pointer; display: flex; flex-direction: column; gap: 3px;
+    }
+    .dc-map-item:hover { background: #1f1f1f; }
+    .dc-map-item.is-active { background: #23201b; border-color: rgba(224, 176, 123, 0.48); color: #fff; }
+    .dc-map-row { display: flex; align-items: center; gap: 7px; }
+    .dc-map-num { font-size: 10px; font-weight: 600; color: #e0b07b; font-variant-numeric: tabular-nums; }
+    .dc-map-name { font-size: 12px; font-weight: 500; }
+    .dc-map-tags { display: flex; flex-wrap: wrap; gap: 4px; padding-left: 20px; }
+    .dc-map-tags span { font-size: 9px; color: #91969f; background: rgba(255,255,255,0.04); padding: 1px 5px; border-radius: 4px; }
 
-        /* Top Center Title Pill */
-        .dc-top-pill {
-            top: 14px; left: 50%; transform: translateX(-50%);
-            padding: 7px 14px; border-radius: 999px;
-            display: flex; align-items: center; gap: 12px;
-        }
-        body.ui-hidden .dc-top-pill { transform: translate(-50%, -10px); }
-        .dc-top-pill strong { font-size: 12px; font-weight: 600; letter-spacing: -0.01em; }
-        .dc-top-pill span { font-size: 10.5px; color: var(--muted); }
-        .dc-nav-btn {
-            width: 24px; height: 24px; border-radius: 999px;
-            border: 1px solid var(--line); background: rgba(255,255,255,0.05);
-            color: var(--text); cursor: pointer; font-size: 12px;
-            display: inline-flex; align-items: center; justify-content: center;
-        }
-        .dc-nav-btn:hover { background: rgba(255,255,255,0.14); }
+    .dc-row { display: flex; gap: 5px; align-items: center; }
+    .dc-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .dc-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+    .dc-grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+    .dc-input {
+      flex: 1; min-width: 0; background: #101010; color: #f0f0f0;
+      border: 1px solid rgba(255,255,255,0.08); border-radius: 7px;
+      padding: 5px 8px; font-size: 12px; font-family: inherit;
+    }
+    .dc-btn {
+      background: #1d1d1d; color: #d6dae0; border: 1px solid rgba(255,255,255,0.07);
+      border-radius: 7px; padding: 5px 8px; font-size: 11px; font-weight: 500;
+      font-family: inherit; cursor: pointer; text-align: center;
+    }
+    .dc-btn:hover { background: #292929; color: #fff; }
+    .dc-btn.is-active { background: #2c261e; border-color: rgba(224,176,123,0.52); color: #f5cfa0; }
+    .dc-btn.is-blue { border-color: rgba(122,184,255,0.28); color: #a7d1ff; }
+    .dc-btn.is-green { border-color: rgba(123,224,173,0.28); color: #a4ecd0; }
+    .dc-btn.is-warm { border-color: rgba(224,176,123,0.28); color: #f0c999; }
+    .dc-togs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+    .dc-tog { display: flex; align-items: center; gap: 6px; color: #c8cdd5; font-size: 11px; cursor: pointer; }
+    .dc-tog input { accent-color: #e0b07b; margin: 0; }
 
-        /* Right Controls Panel */
-        .dc-right {
-            top: 14px; right: 14px; width: 256px;
-            max-height: calc(100vh - 28px); overflow-y: auto;
-            padding: 12px; display: flex; flex-direction: column; gap: 10px;
-        }
-        .dc-sec {
-            background: var(--card); border: 1px solid var(--line);
-            border-radius: 12px; padding: 9px 10px;
-            display: flex; flex-direction: column; gap: 7px;
-        }
-        .dc-sec-title {
-            font-size: 9.5px; font-weight: 600; letter-spacing: 0.07em;
-            text-transform: uppercase; color: var(--muted);
-            display: flex; justify-content: space-between; align-items: center;
-        }
-        .dc-seed-row { display: flex; gap: 5px; }
-        .dc-seed-row input {
-            flex: 1; height: 28px; padding: 0 9px; border-radius: 8px;
-            border: 1px solid var(--line); background: #000; color: var(--text);
-            font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11.5px;
-        }
-        .dc-grid { display: grid; gap: 4px; }
-        .dc-grid.c2 { grid-template-columns: repeat(2, 1fr); }
-        .dc-grid.c3 { grid-template-columns: repeat(3, 1fr); }
-        .dc-grid.c4 { grid-template-columns: repeat(4, 1fr); }
-        .dc-chip {
-            height: 26px; padding: 0 7px; border-radius: 7px;
-            border: 1px solid var(--line); background: #1d1d21;
-            color: var(--muted); font-family: inherit; font-size: 10.5px;
-            font-weight: 500; cursor: pointer; white-space: nowrap;
-            transition: background 0.12s, color 0.12s;
-        }
-        .dc-chip:hover { background: #29292f; color: var(--text); }
-        .dc-chip.active { background: var(--white); color: var(--ink); border-color: var(--white); }
-        .dc-chip.primary { background: var(--accent); color: #1a0b04; border-color: var(--accent); font-weight: 600; }
-        .dc-chip.primary:hover { filter: brightness(1.08); }
-
-        .dc-slider-row { display: flex; flex-direction: column; gap: 3px; }
-        .dc-slider-head { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); }
-        .dc-slider-head strong { color: var(--text); font-family: ui-monospace, monospace; font-weight: 500; }
-        input[type="range"] { width: 100%; accent-color: #f4f4f6; height: 16px; cursor: pointer; }
-
-        .dc-stats {
-            display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
-            text-align: center;
-        }
-        .dc-stats > div {
-            background: rgba(0,0,0,0.35); border: 1px solid var(--line);
-            border-radius: 8px; padding: 5px 4px;
-            display: flex; flex-direction: column; gap: 1px;
-        }
-        .dc-stats span { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-        .dc-stats strong { font-size: 10.5px; font-family: ui-monospace, monospace; font-weight: 500; }
-
-        /* Single Compact Bottom Camera Pill */
-        .dc-bottom-pill {
-            bottom: 14px; left: 50%; transform: translateX(-50%);
-            padding: 5px 6px; border-radius: 999px;
-            display: flex; align-items: center; gap: 4px;
-        }
-        body.ui-hidden .dc-bottom-pill { transform: translate(-50%, 10px); }
-        .dc-bottom-pill .dc-chip { border-radius: 999px; height: 26px; padding: 0 11px; }
-        .dc-sep { width: 1px; height: 16px; background: var(--line); margin: 0 3px; }
-
-        /* Always-visible tiny UI hide/show button */
-        .dc-peek {
-            bottom: 14px; right: 14px; padding: 5px 10px;
-            border-radius: 999px; cursor: pointer; font-size: 10.5px;
-            color: var(--muted); background: rgba(16,16,18,0.72);
-            border: 1px solid var(--line); font-family: inherit;
-        }
-        .dc-peek:hover { color: var(--text); }
-
-        #dc-error {
-            position: fixed; inset: 0; z-index: 99; display: none;
-            align-items: center; justify-content: center; padding: 24px;
-            background: #09090b; color: #ffb4a2; font-size: 14px; text-align: center;
-        }
-
-        @media (max-width: 960px) {
-            .dc-left { width: 204px; }
-            .dc-right { width: 220px; }
-        }
-    </style>
+    /* Single compact bottom timeline pill (Project Zero style) */
+    #dc-bottom-pill {
+      position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 10;
+      background: rgba(18, 18, 18, 0.90); backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 999px;
+      padding: 6px 14px 6px 8px; display: flex; align-items: center; gap: 10px;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.45);
+    }
+    #dc-play-btn {
+      width: 26px; height: 26px; border-radius: 50%; border: none;
+      background: #e0b07b; color: #121212; font-size: 11px; font-weight: 700;
+      cursor: pointer; display: grid; place-items: center;
+    }
+    #dc-play-btn:hover { background: #f0c999; }
+    #dc-pill-track {
+      width: 140px; height: 5px; background: rgba(255,255,255,0.10);
+      border-radius: 999px; overflow: hidden;
+    }
+    #dc-pill-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #7ab8ff, #e0b07b); transition: width 0.12s linear; }
+    #dc-pill-text { font-size: 11px; color: #dce0e6; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    #dc-live-mode {
+      background: #141414; color: #cfd4dc; border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 999px; padding: 3px 8px; font-size: 10px; font-family: inherit;
+    }
+    #dc-error {
+      position: fixed; inset: auto 20px 70px 20px; z-index: 20;
+      background: #2b1212; border: 1px solid #ff3b30; color: #ffd4d1;
+      border-radius: 10px; padding: 12px 14px; font-size: 12px;
+    }
+    .dc-hint { font-size: 10px; color: #747982; text-align: center; }
+  </style>
 </head>
 <body>
-    <canvas id="dc-canvas"></canvas>
-    <div id="dc-error"></div>
+  <canvas id="dc-canvas"></canvas>
 
-    <!-- Left Rail: 10 Procedural Desert Canyon Maps -->
-    <aside class="dc-panel dc-left" aria-label="Desert canyon landscapes">
-        <div class="dc-brand">
-            <div class="dc-brand-top">
-                <h1>Desert Canyons</h1>
-                <a class="dc-back" href="./index.html" title="Return to Terrain Studio">Studio</a>
-            </div>
-            <p>10 procedural · flat-shaded · smooth falloff</p>
-        </div>
-        <div class="dc-map-list" id="dc-map-list"></div>
-        <div class="dc-left-foot" id="dc-map-desc"></div>
-    </aside>
-
-    <!-- Top Center Active Map Pill -->
-    <div class="dc-panel dc-top-pill">
-        <button type="button" class="dc-nav-btn" id="dc-prev-btn" title="Previous map (←)">‹</button>
-        <div style="text-align:center;line-height:1.25;">
-            <strong id="dc-active-title">01 · Red Rock Wash</strong><br />
-            <span id="dc-active-sub">Mohave Sandstone Basin · Seed 1042</span>
-        </div>
-        <button type="button" class="dc-nav-btn" id="dc-next-btn" title="Next map (→)">›</button>
+  <div id="dc-topbar">
+    <button id="dc-toggle-drawer" class="dc-link" type="button">Panels</button>
+    <div class="dc-chip">
+      <div>
+        <div id="dc-title">01 · Grand Red-Rock Canyon</div>
+        <div id="dc-subtitle">Real GpuErosionEngine5079 + TerrainLayerStack + Rock Formation 2.0 SDF</div>
+      </div>
     </div>
+    <div class="dc-spacer"></div>
+    <button id="dc-open-studio" class="dc-link is-accent" type="button">Open Terrain in Studio v2</button>
+    <button id="dc-open-rock2" class="dc-link" type="button">Open Hero in Rock 2.0</button>
+    <a class="dc-link" href="./index.html">Terrain Studio v2</a>
+  </div>
 
-    <!-- Right Controls Inspector -->
-    <aside class="dc-panel dc-right" aria-label="Landscape generator controls">
-        <div class="dc-sec">
-            <div class="dc-sec-title"><span>Procedural Seed</span><span>R</span></div>
-            <div class="dc-seed-row">
-                <input id="dc-seed-input" type="number" min="1" max="999999" value="1042" aria-label="Seed" />
-                <button type="button" class="dc-chip primary" id="dc-seed-rand">Randomize</button>
-            </div>
-            <div class="dc-grid c4" id="dc-quick-seeds"></div>
+  <aside id="dc-drawer">
+    <div class="dc-scroll">
+      <section class="dc-sec">
+        <div class="dc-sec-title">Desert Canyons (10) <span class="dc-badge">5079 GPU + Rock 2.0</span></div>
+        <div id="dc-map-list"></div>
+      </section>
+
+      <section class="dc-sec">
+        <div class="dc-sec-title">Seed &amp; Grid Resolution</div>
+        <div class="dc-row">
+          <input id="dc-seed" class="dc-input" type="number" min="1" step="1" value="1042" />
+          <button id="dc-seed-rand" class="dc-btn" type="button">Random</button>
         </div>
-
-        <div class="dc-sec">
-            <div class="dc-sec-title"><span>Flat Shading</span><span>No Textures</span></div>
-            <div class="dc-grid c3">
-                <button type="button" class="dc-chip active" data-shade="0">Banded</button>
-                <button type="button" class="dc-chip" data-shade="1">Faceted</button>
-                <button type="button" class="dc-chip" data-shade="2">Clay</button>
-            </div>
-            <div class="dc-sec-title" style="margin-top:3px;"><span>Time of Day</span></div>
-            <div class="dc-grid c4">
-                <button type="button" class="dc-chip" data-light="noon">Noon</button>
-                <button type="button" class="dc-chip active" data-light="golden">Gold</button>
-                <button type="button" class="dc-chip" data-light="sunset">Sunset</button>
-                <button type="button" class="dc-chip" data-light="dusk">Dusk</button>
-            </div>
+        <div class="dc-grid2">
+          <button class="dc-btn" type="button" data-res="256">256 × 256 Fast</button>
+          <button class="dc-btn is-active" type="button" data-res="512">512 × 512 HQ</button>
         </div>
+      </section>
 
-        <div class="dc-sec">
-            <div class="dc-sec-title"><span>Wind &amp; Dunes</span><span>34° Slipface</span></div>
-            <div class="dc-slider-row">
-                <div class="dc-slider-head"><span>Wind Erosion Steps</span><strong id="dc-wind-val">2 st</strong></div>
-                <input id="dc-wind-steps" type="range" min="0" max="18" step="1" value="2" />
-            </div>
-            <div class="dc-slider-row">
-                <div class="dc-slider-head"><span>Sand Ripples</span><strong id="dc-ripple-val">45%</strong></div>
-                <input id="dc-ripple" type="range" min="0" max="100" step="2" value="45" />
-            </div>
+      <section class="dc-sec">
+        <div class="dc-sec-title">Real GPU Erosion Phases</div>
+        <div class="dc-grid2">
+          <button class="dc-btn is-blue" type="button" data-erode="hydraulic">+Hydraulic</button>
+          <button class="dc-btn is-warm" type="button" data-erode="wind">+Wind Dunes</button>
+          <button class="dc-btn is-green" type="button" data-erode="water">+2.5D Water</button>
+          <button class="dc-btn" type="button" data-erode="thermal">+Thermal Talus</button>
+          <button class="dc-btn is-blue" type="button" data-erode="snow">+Snow Settle</button>
+          <button class="dc-btn" type="button" data-erode="reset">Reset &amp; Re-Bake</button>
         </div>
+      </section>
 
-        <div class="dc-sec">
-            <div class="dc-sec-title"><span>Mesh &amp; Layers</span></div>
-            <div class="dc-grid c3">
-                <button type="button" class="dc-chip" data-res="200">200²</button>
-                <button type="button" class="dc-chip active" data-res="288">288²</button>
-                <button type="button" class="dc-chip" data-res="400">400²</button>
-            </div>
-            <div class="dc-grid c3">
-                <button type="button" class="dc-chip active" id="dc-tog-roads">Roads</button>
-                <button type="button" class="dc-chip active" id="dc-tog-water">Water</button>
-                <button type="button" class="dc-chip active" id="dc-tog-props">Rocks</button>
-            </div>
-            <div class="dc-stats" id="dc-stats"></div>
-            <button type="button" class="dc-chip" id="dc-export-obj" style="width:100%;">Export Mesh (.OBJ)</button>
+      <section class="dc-sec">
+        <div class="dc-sec-title">Rock Formation 2.0 SDF</div>
+        <div class="dc-grid3">
+          <button class="dc-btn" type="button" data-weather="plain">Plain</button>
+          <button class="dc-btn is-active" type="button" data-weather="basic">Strata</button>
+          <button class="dc-btn" type="button" data-weather="full">Full SDF</button>
         </div>
-    </aside>
+        <button id="dc-erode-rocks" class="dc-btn" type="button">Erode Rocks (Wind + Rain)</button>
+      </section>
 
-    <!-- Bottom Center Camera Preset Pill -->
-    <div class="dc-panel dc-bottom-pill">
-        <button type="button" class="dc-chip active" data-cam="hero" title="Shortcut: 1">Hero</button>
-        <button type="button" class="dc-chip" data-cam="ground" title="Shortcut: 2">Ground</button>
-        <button type="button" class="dc-chip" data-cam="aerial" title="Shortcut: 3">Aerial</button>
-        <button type="button" class="dc-chip" data-cam="falloff" title="Verify smooth horizon falloff (4)">Falloff</button>
-        <div class="dc-sep"></div>
-        <button type="button" class="dc-chip" id="dc-tog-orbit">Orbit</button>
+      <section class="dc-sec">
+        <div class="dc-sec-title">Layers &amp; Visibility</div>
+        <div class="dc-togs">
+          <label class="dc-tog"><input id="dc-tog-water" type="checkbox" checked />2.5D Water</label>
+          <label class="dc-tog"><input id="dc-tog-snow" type="checkbox" checked />Snowpack</label>
+          <label class="dc-tog"><input id="dc-tog-rocks" type="checkbox" checked />Rock 2.0</label>
+          <label class="dc-tog"><input id="dc-tog-calved" type="checkbox" checked />Calved Boulders</label>
+          <label class="dc-tog"><input id="dc-tog-grass" type="checkbox" checked />Oasis Grass</label>
+          <label class="dc-tog"><input id="dc-tog-particles" type="checkbox" />Particles</label>
+        </div>
+      </section>
+
+      <section class="dc-sec">
+        <div class="dc-sec-title">Lighting &amp; Camera</div>
+        <div class="dc-grid3">
+          <button class="dc-btn is-active" type="button" data-light="golden">Golden</button>
+          <button class="dc-btn" type="button" data-light="noon">Noon</button>
+          <button class="dc-btn" type="button" data-light="sunset">Sunset</button>
+        </div>
+        <div class="dc-grid4">
+          <button class="dc-btn is-active" type="button" data-cam="hero">Hero</button>
+          <button class="dc-btn" type="button" data-cam="ground">Ground</button>
+          <button class="dc-btn" type="button" data-cam="aerial">Aerial</button>
+          <button class="dc-btn" type="button" data-cam="falloff">Falloff</button>
+        </div>
+        <button id="dc-export-obj" class="dc-btn" type="button">Export Eroded Terrain .OBJ</button>
+        <div class="dc-hint">Drag orbit · Shift/Right pan · Scroll zoom · WASD/QE fly · Space play</div>
+      </section>
     </div>
+  </aside>
 
-    <button type="button" class="dc-panel dc-peek" id="dc-toggle-ui" title="Toggle UI (H)">UI</button>
+  <div id="dc-bottom-pill">
+    <button id="dc-play-btn" type="button" title="Toggle live GPU erosion (Space)">▶</button>
+    <div id="dc-pill-track"><div id="dc-pill-fill"></div></div>
+    <span id="dc-pill-text">Initializing…</span>
+    <select id="dc-live-mode" title="Live erosion agent when playing">
+      <option value="wind">Wind</option>
+      <option value="hydraulic">Hydraulic</option>
+      <option value="water">2.5D Water</option>
+      <option value="snow">Snow</option>
+    </select>
+  </div>
 
-    <script type="module" src="./Engine/DesertCanyon/DesertViewerApp.js?v=20261217c"></script>
+  <div id="dc-error" hidden></div>
+
+  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218a"></script>
 </body>
 </html>

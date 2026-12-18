@@ -1,0 +1,1815 @@
+/*==========================================================================================================================================
+                                        DESERT CANYON VIEWER — REAL TERRAIN STUDIO v2 + ROCK 2.0 SHOWCASE
+   Drives the actual GpuErosionEngine5079 (512×512 WebGL2 GPGPU hydraulic erosion, 2.5D shallow-water settling, dry-aeolian wind saltation,
+   thermal talus, snow settling, RockCalving5079 rigid-body boulders, GrassSystem5079 oasis grass), real TerrainLayerStack + WorldMask2D +
+   TerrainLandformPrimitives + StratigraphicColumn, smooth organic radial falloff into an infinite flat desert horizon plain, and authentic
+   Rock Formation 2.0 SDF + QEF Dual Contouring meshes baked asynchronously via a Web Worker pool (with optional live SDF wind/rain erosion).
+==========================================================================================================================================*/
+
+import { GpuErosionEngine5079 } from '../Simulation/GpuErosionEngine5079.js';
+import { DEFAULT_EROSION_PARAMS } from '../Simulation/ErosionPresets5079.js';
+import { createStrataColumnPreset } from '../Simulation/StratigraphicColumn.js';
+import { createRng } from '../Simulation/Prng.js';
+import { WorldMask2D } from '../WorldMask2D.js';
+import {
+    EvaluateTerrainRegion,
+    Fbm2D,
+    SampleCatmullRomPolyline,
+    Smoothstep,
+    Clamp,
+    Mix
+} from '../TerrainLayerStack.js';
+import {
+    DESERT_CANYON_PRESETS,
+    LIGHTING_PRESETS,
+    THEME_PLAIN_ALBEDO,
+    WORLD_SPAN_M
+} from './DesertCanyonPresets.js';
+import { DESERT_ROCK2_MAP } from './DesertRock2Presets.js';
+
+const DEG2RAD = Math.PI / 180;
+
+/*==========================================================================================================================================
+                                                INLINE GLSL (LINEAR + ACES + GAMMA PARITY)
+==========================================================================================================================================*/
+const SKY_VERT = `#version 300 es
+precision highp float;
+const vec2 POS[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+out vec2 vNdc;
+void main() {
+  vNdc = POS[gl_VertexID];
+  gl_Position = vec4(vNdc, 0.9999, 1.0);
+}
+`;
+
+const SKY_FRAG = `#version 300 es
+precision highp float;
+in vec2 vNdc;
+out vec4 outColor;
+uniform mat4 uInvViewProj;
+uniform vec3 uCameraPos;
+uniform vec3 uSunDir;
+uniform vec3 uSkyZ;
+uniform vec3 uSkyH;
+uniform vec3 uFogLin;
+void main() {
+  vec4 pFar = uInvViewProj * vec4(vNdc, 1.0, 1.0);
+  vec3 rd = normalize(pFar.xyz / max(abs(pFar.w), 1e-5) - uCameraPos);
+  float elev = clamp(rd.y, 0.0, 1.0);
+  vec3 skyZLin = pow(max(uSkyZ, vec3(0.0)), vec3(2.2));
+  vec3 skyHLin = pow(max(uSkyH, vec3(0.0)), vec3(2.2));
+  vec3 sky = mix(skyHLin, skyZLin, pow(elev, 0.56));
+  // Blend horizon band cleanly into exact uFogLin so terrain & outer plain vanish without a seam
+  float horBand = exp(-abs(rd.y) * 9.0);
+  sky = mix(sky, uFogLin, horBand * 0.92);
+  if (rd.y < 0.0) {
+    sky = mix(uFogLin, uFogLin * 0.72, clamp(-rd.y * 4.5, 0.0, 1.0));
+  }
+  vec3 L = normalize(uSunDir);
+  float mu = max(0.0, dot(rd, L));
+  sky += vec3(1.0, 0.86, 0.62) * (pow(mu, 18.0) * 0.24 + pow(mu, 640.0) * 2.8) * smoothstep(-0.04, 0.04, rd.y);
+  vec3 x = max(vec3(0.0), sky);
+  vec3 mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+  outColor = vec4(pow(max(vec3(1e-6), clamp(mapped, 0.0, 1.0)), vec3(1.0 / 2.2)), 1.0);
+}
+`;
+
+const PLAIN_VERT = `#version 300 es
+precision highp float;
+const vec2 POS[6] = vec2[6](
+  vec2(-1.0, -1.0), vec2( 1.0, -1.0), vec2( 1.0,  1.0),
+  vec2(-1.0, -1.0), vec2( 1.0,  1.0), vec2(-1.0,  1.0)
+);
+uniform mat4 uViewProj;
+uniform float uRadius;
+out vec3 vWorldPos;
+void main() {
+  vec2 xz = POS[gl_VertexID] * uRadius;
+  vWorldPos = vec3(xz.x, -0.02, xz.y);
+  gl_Position = uViewProj * vec4(vWorldPos, 1.0);
+}
+`;
+
+const PLAIN_FRAG = `#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+out vec4 outColor;
+uniform vec3 uCameraPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunLin;
+uniform vec3 uSkyAmb;
+uniform vec3 uPlainAlbedo;
+uniform vec3 uFogLin;
+uniform float uSpan;
+void main() {
+  float halfS = uSpan * 0.494;
+  if (abs(vWorldPos.x) < halfS && abs(vWorldPos.z) < halfS) discard;
+  vec3 N = vec3(0.0, 1.0, 0.0);
+  vec3 L = normalize(uSunDir);
+  vec3 lit = uPlainAlbedo * (uSunLin * max(0.0, dot(N, L)) + uSkyAmb);
+  float camDist = length(uCameraPos - vWorldPos);
+  float fog = 1.0 - exp(-max(0.0, camDist - uSpan * 0.22) * 0.00042);
+  lit = mix(lit, uFogLin, clamp(fog, 0.0, 0.99));
+  vec3 x = max(vec3(0.0), lit);
+  vec3 mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+  outColor = vec4(pow(max(vec3(1e-6), clamp(mapped, 0.0, 1.0)), vec3(1.0 / 2.2)), 1.0);
+}
+`;
+
+const ROCK2_VERT = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec3 aColor;
+uniform mat4 uViewProj;
+uniform mat4 uModel;
+uniform mat3 uNormalMat;
+out vec3 vWorldPos;
+out vec3 vNormal;
+out vec3 vColor;
+out float vLocalY;
+void main() {
+  vec4 wp = uModel * vec4(aPos, 1.0);
+  vWorldPos = wp.xyz;
+  vNormal = normalize(uNormalMat * aNormal);
+  vColor = aColor;
+  vLocalY = aPos.y;
+  gl_Position = uViewProj * wp;
+}
+`;
+
+const ROCK2_FRAG = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec3 vColor;
+in float vLocalY;
+out vec4 outColor;
+uniform sampler2D uTerrainTex;
+uniform vec3 uCameraPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunLin;
+uniform vec3 uGroundAmb;
+uniform vec3 uSkyAmb;
+uniform vec3 uFogLin;
+uniform vec3 uTint;
+uniform float uTintAmt;
+uniform float uSpan;
+uniform float uGridRes;
+uniform float uStrataFreq;
+uniform float uSnowAmt;
+
+float sampleH(vec2 uv) {
+  vec2 p = clamp(uv, vec2(0.0), vec2(1.0)) * (uGridRes - 1.0);
+  ivec2 i0 = ivec2(floor(p));
+  ivec2 i1 = min(i0 + 1, ivec2(uGridRes) - 1);
+  vec2 f = fract(p);
+  vec4 c00 = texelFetch(uTerrainTex, i0, 0);
+  vec4 c10 = texelFetch(uTerrainTex, ivec2(i1.x, i0.y), 0);
+  vec4 c01 = texelFetch(uTerrainTex, ivec2(i0.x, i1.y), 0);
+  vec4 c11 = texelFetch(uTerrainTex, i1, 0);
+  vec4 t = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+  return t.r + t.g + t.b;
+}
+
+float terrainShadow(vec3 wp, vec3 L) {
+  float hl = length(L.xz);
+  if (hl < 1e-4) return 1.0;
+  vec2 dir = L.xz / hl;
+  float sunSlope = L.y / hl;
+  vec2 uv0 = wp.xz / max(uSpan, 1.0) + 0.5;
+  float cell = uSpan / max(uGridRes, 1.0);
+  float horizon = -1e5;
+  float t = cell * 2.4;
+  for (int i = 0; i < 16; i++) {
+    vec2 suv = uv0 + dir * (t / uSpan);
+    if (suv.x <= 0.0 || suv.x >= 1.0 || suv.y <= 0.0 || suv.y >= 1.0) break;
+    float sh = sampleH(suv);
+    horizon = max(horizon, (sh - (wp.y + 0.8)) / t);
+    t = t * 1.28 + cell * 0.25;
+    if (t > uSpan * 0.55) break;
+  }
+  float pen = clamp(0.10 + 0.22 * abs(sunSlope), 0.10, 0.30);
+  return mix(0.24, 1.0, 1.0 - smoothstep(sunSlope - pen, sunSlope + pen, horizon));
+}
+
+void main() {
+  vec3 N = normalize(vNormal);
+  vec3 L = normalize(uSunDir);
+  // Crisp flat QEF lithology albedo (convert sRGB vertex color -> linear, optional palette tint)
+  vec3 baseLin = pow(max(vColor, vec3(0.0)), vec3(2.2));
+  if (uTintAmt > 0.001) {
+    baseLin = mix(baseLin, pow(max(uTint, vec3(0.0)), vec3(2.2)) * 0.72, uTintAmt);
+  }
+  // Subtle flat horizontal bedding band (pure stepped band, zero noisy texture grain)
+  float bandIdx = floor(vWorldPos.y * uStrataFreq * 0.12);
+  float bandHash = fract(sin(bandIdx * 78.233 + 11.4) * 43758.5453);
+  float bandShade = mix(0.84, 1.14, bandHash);
+  baseLin *= mix(1.0, bandShade, clamp(1.0 - abs(N.y), 0.0, 1.0) * 0.42);
+
+  // Subtle flat snow cap on upward-facing Rock 2.0 ledges when user enables snow settling
+  if (uSnowAmt > 0.01) {
+    float snowMask = smoothstep(0.62, 0.84, N.y) * clamp(uSnowAmt, 0.0, 1.0) * smoothstep(28.0, 95.0, vWorldPos.y);
+    baseLin = mix(baseLin, vec3(0.86, 0.90, 0.96), snowMask * 0.90);
+  }
+
+  float sh = terrainShadow(vWorldPos, L);
+  float ndl = max(0.0, dot(N, L));
+  vec3 amb = mix(uGroundAmb, uSkyAmb, 0.5 + 0.5 * N.y);
+  vec3 lit = baseLin * (uSunLin * ndl * sh + amb);
+
+  float camDist = length(uCameraPos - vWorldPos);
+  float fog = 1.0 - exp(-max(0.0, camDist - uSpan * 0.22) * 0.00042);
+  lit = mix(lit, uFogLin, clamp(fog, 0.0, 0.96));
+
+  vec3 x = max(vec3(0.0), lit);
+  vec3 mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+  outColor = vec4(pow(max(vec3(1e-6), clamp(mapped, 0.0, 1.0)), vec3(1.0 / 2.2)), 1.0);
+}
+`;
+
+/*==========================================================================================================================================
+                                                MINIMAL COLUMN-MAJOR MAT4 / GL HELPERS
+==========================================================================================================================================*/
+function compileProg(gl, vsSrc, fsSrc, label)
+{
+    const compile = (type, src) =>
+    {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS))
+        {
+            const info = gl.getShaderInfoLog(sh);
+            gl.deleteShader(sh);
+            throw new Error(`${label} shader compile error: ${info}`);
+        }
+        return sh;
+    };
+    const vs = compile(gl.VERTEX_SHADER, vsSrc);
+    const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
+    {
+        throw new Error(`${label} program link error: ${gl.getProgramInfoLog(prog)}`);
+    }
+    return prog;
+}
+
+function mat4Perspective(fovRad, aspect, near, far)
+{
+    const f = 1 / Math.tan(fovRad * 0.5);
+    const nf = 1 / (near - far);
+    return new Float32Array([
+        f / aspect, 0, 0, 0,
+        0, f, 0, 0,
+        0, 0, (far + near) * nf, -1,
+        0, 0, 2 * far * near * nf, 0
+    ]);
+}
+
+function mat4LookAt(eye, target)
+{
+    let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+    const zl = Math.hypot(zx, zy, zz) || 1;
+    zx /= zl; zy /= zl; zz /= zl;
+    let xx = zz, xy = 0, xz = -zx;
+    let xl = Math.hypot(xx, xz);
+    if (xl < 1e-5) { xx = 1; xz = 0; xl = 1; }
+    xx /= xl; xz /= xl;
+    const yx = zy * xz - zz * xy;
+    const yy = zz * xx - zx * xz;
+    const yz = zx * xy - zy * xx;
+    return new Float32Array([
+        xx, yx, zx, 0,
+        xy, yy, zy, 0,
+        xz, yz, zz, 0,
+        -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+        -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+        -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+        1
+    ]);
+}
+
+function mat4Mul(a, b)
+{
+    const out = new Float32Array(16);
+    for (let c = 0; c < 4; c++)
+    {
+        const b0 = b[c * 4], b1 = b[c * 4 + 1], b2 = b[c * 4 + 2], b3 = b[c * 4 + 3];
+        out[c * 4]     = a[0] * b0 + a[4] * b1 + a[8]  * b2 + a[12] * b3;
+        out[c * 4 + 1] = a[1] * b0 + a[5] * b1 + a[9]  * b2 + a[13] * b3;
+        out[c * 4 + 2] = a[2] * b0 + a[6] * b1 + a[10] * b2 + a[14] * b3;
+        out[c * 4 + 3] = a[3] * b0 + a[7] * b1 + a[11] * b2 + a[15] * b3;
+    }
+    return out;
+}
+
+function mat4Invert(m)
+{
+    const out = new Float32Array(16);
+    const a00 = m[0], a01 = m[1], a02 = m[2], a03 = m[3];
+    const a10 = m[4], a11 = m[5], a12 = m[6], a13 = m[7];
+    const a20 = m[8], a21 = m[9], a22 = m[10], a23 = m[11];
+    const a30 = m[12], a31 = m[13], a32 = m[14], a33 = m[15];
+    const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10;
+    const b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
+    const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30;
+    const b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+    let det = b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06;
+    if (Math.abs(det) < 1e-10) return out;
+    det = 1 / det;
+    out[0] = (a11 * b11 - a12 * b10 + a13 * b09) * det;
+    out[1] = (a02 * b10 - a01 * b11 - a03 * b09) * det;
+    out[2] = (a31 * b05 - a32 * b04 + a33 * b03) * det;
+    out[3] = (a22 * b04 - a21 * b05 - a23 * b03) * det;
+    out[4] = (a12 * b08 - a10 * b11 - a13 * b07) * det;
+    out[5] = (a00 * b11 - a02 * b08 + a03 * b07) * det;
+    out[6] = (a32 * b02 - a30 * b05 - a33 * b01) * det;
+    out[7] = (a20 * b05 - a22 * b02 + a23 * b01) * det;
+    out[8] = (a10 * b10 - a11 * b08 + a13 * b06) * det;
+    out[9] = (a01 * b08 - a00 * b10 - a03 * b06) * det;
+    out[10] = (a30 * b04 - a31 * b02 + a33 * b00) * det;
+    out[11] = (a21 * b02 - a20 * b04 - a23 * b00) * det;
+    out[12] = (a11 * b07 - a10 * b09 - a12 * b06) * det;
+    out[13] = (a00 * b09 - a01 * b07 + a02 * b06) * det;
+    out[14] = (a31 * b01 - a30 * b03 - a32 * b00) * det;
+    out[15] = (a20 * b03 - a21 * b01 + a22 * b00) * det;
+    return out;
+}
+
+function mat4TRS(tx, ty, tz, yawRad, scale)
+{
+    const c = Math.cos(yawRad) * scale, s = Math.sin(yawRad) * scale;
+    return new Float32Array([
+        c, 0, -s, 0,
+        0, scale, 0, 0,
+        s, 0, c, 0,
+        tx, ty, tz, 1
+    ]);
+}
+
+function mat3RotY(yawRad)
+{
+    const c = Math.cos(yawRad), s = Math.sin(yawRad);
+    return new Float32Array([
+        c, 0, -s,
+        0, 1, 0,
+        s, 0, c
+    ]);
+}
+
+function distToPolyline2D(px, pz, poly)
+{
+    let bestD2 = Infinity;
+    let bestSeg = 0;
+    let bestT = 0;
+    for (let i = 0; i < poly.length - 1; i++)
+    {
+        const ax = poly[i][0], az = poly[i][1];
+        const bx = poly[i + 1][0], bz = poly[i + 1][1];
+        const dx = bx - ax, dz = bz - az;
+        const l2 = dx * dx + dz * dz || 1;
+        const t = Clamp(((px - ax) * dx + (pz - az) * dz) / l2, 0, 1);
+        const cx = ax + dx * t - px, cz = az + dz * t - pz;
+        const d2 = cx * cx + cz * cz;
+        if (d2 < bestD2) { bestD2 = d2; bestSeg = i; bestT = t; }
+    }
+    return { dist: Math.sqrt(bestD2), seg: bestSeg, t: bestT, along: (bestSeg + bestT) / Math.max(1, poly.length - 1) };
+}
+
+/*==========================================================================================================================================
+                                                ROCK 2.0 ASYNC WEB WORKER POOL
+==========================================================================================================================================*/
+class Rock2BakePool
+{
+    constructor(count = 3)
+    {
+        this.workers = [];
+        this.idle = [];
+        this.queue = [];
+        this.pending = new Map();
+        this.nextJobId = 1;
+        this.useWorkers = typeof Worker !== 'undefined';
+        if (this.useWorkers)
+        {
+            const url = new URL('./DesertRock2Worker.js', import.meta.url);
+            for (let i = 0; i < count; i++)
+            {
+                try
+                {
+                    const w = new Worker(url, { type: 'module' });
+                    w.onmessage = (ev) => this._onMsg(w, ev.data);
+                    w.onerror = () => this._onWorkerErr(w);
+                    this.workers.push(w);
+                    this.idle.push(w);
+                }
+                catch
+                {
+                    this.useWorkers = false;
+                    break;
+                }
+            }
+        }
+    }
+
+    _onMsg(worker, msg)
+    {
+        const job = this.pending.get(msg.jobId);
+        this.pending.delete(msg.jobId);
+        if (worker && this.workers.includes(worker)) this.idle.push(worker);
+        if (job)
+        {
+            if (msg.ok) job.resolve(msg.result);
+            else job.reject(new Error(msg.error || 'Rock 2.0 worker failed'));
+        }
+        this._pump();
+    }
+
+    _onWorkerErr(worker)
+    {
+        const idx = this.workers.indexOf(worker);
+        if (idx >= 0) this.workers.splice(idx, 1);
+        const ii = this.idle.indexOf(worker);
+        if (ii >= 0) this.idle.splice(ii, 1);
+        for (const [id, job] of this.pending.entries())
+        {
+            if (job.worker === worker)
+            {
+                this.pending.delete(id);
+                job.reject(new Error('Rock 2.0 worker crashed'));
+            }
+        }
+        if (this.workers.length === 0) this.useWorkers = false;
+        this._pump();
+    }
+
+    bake(req)
+    {
+        return new Promise((resolve, reject) =>
+        {
+            this.queue.push({ req, resolve, reject });
+            this._pump();
+        });
+    }
+
+    _pump()
+    {
+        if (this.queue.length === 0) return;
+        if (this.useWorkers && this.idle.length > 0)
+        {
+            const worker = this.idle.pop();
+            const item = this.queue.shift();
+            const jobId = this.nextJobId++;
+            this.pending.set(jobId, { ...item, worker });
+            worker.postMessage({ ...item.req, jobId });
+            return;
+        }
+        if (!this.useWorkers)
+        {
+            const item = this.queue.shift();
+            import('./DesertRock2Worker.js')
+                .then(mod => item.resolve(mod.bakeDesertRock2Sync(item.req)))
+                .catch(item.reject)
+                .finally(() => this._pump());
+        }
+    }
+
+    clearQueue()
+    {
+        while (this.queue.length > 0)
+        {
+            const item = this.queue.shift();
+            item.reject(new Error('cancelled'));
+        }
+    }
+}
+
+/*==========================================================================================================================================
+                                                MAIN VIEWER APPLICATION
+==========================================================================================================================================*/
+export class DesertCanyonViewerApp
+{
+    constructor(canvas)
+    {
+        this.canvas = canvas;
+        this.gl = canvas.getContext('webgl2', {
+            antialias: true,
+            alpha: false,
+            depth: true,
+            powerPreference: 'high-performance',
+            preserveDrawingBuffer: true
+        });
+        if (!this.gl) throw new Error('WebGL2 is required for the Desert Canyons Viewer.');
+        if (!this.gl.getExtension('EXT_color_buffer_float'))
+        {
+            throw new Error('EXT_color_buffer_float is required for GpuErosionEngine5079.');
+        }
+
+        this.gridRes = 512;
+        this.gpu = new GpuErosionEngine5079(this.gl, null, {
+            gridSize: this.gridRes,
+            worldSpan: WORLD_SPAN_M
+        });
+        this.gridRes = this.gpu.gridRes;
+        this.gpu.params.climateEnabled = false;
+        this.gpu.params.seasonalClimateMode = 'off';
+        this.gpu.params.showParticles = false;
+        this.gpu.params.showWater = true;
+        this.gpu.params.showOutcrops = true;
+
+        this.progSky = compileProg(this.gl, SKY_VERT, SKY_FRAG, 'DesertSky');
+        this.progPlain = compileProg(this.gl, PLAIN_VERT, PLAIN_FRAG, 'DesertPlain');
+        this.progRock2 = compileProg(this.gl, ROCK2_VERT, ROCK2_FRAG, 'DesertRock2');
+        this.emptyVao = this.gl.createVertexArray();
+        this.roadTex = this._createRoadTexture(this.gridRes);
+
+        this.rockPool = new Rock2BakePool(3);
+        this.rockMeshCache = new Map();
+        this.activeRockInstances = [];
+        this.activeRoadPolys = [];
+        this.activeAnchors = {};
+        this.cpuTerrain = null; // { res, bed, coarse, fine, water, minH, maxH }
+
+        this.mapIndex = 0;
+        this.seed = DESERT_CANYON_PRESETS[0].defaultSeed;
+        this.lightingKey = DESERT_CANYON_PRESETS[0].defaultLighting;
+        this.cameraPreset = 'hero';
+        this.weatheringMode = 'basic'; // 'plain' | 'basic' | 'full'
+        this.rockWindSteps = 0;
+        this.rockRainSteps = 0;
+        this.showWater = true;
+        this.showSnow = true;
+        this.showRocks = true;
+        this.showCalvedRocks = true;
+        this.showGrass = true;
+        this.showParticles = false;
+        this.snowAmount = 0.0;
+
+        this.loadToken = 0;
+        this.phaseQueue = [];
+        this.totalPlanSteps = 0;
+        this.donePlanSteps = 0;
+        this.activePhaseLabel = 'Idle';
+        this.livePlaying = false;
+        this.liveMode = 'wind';
+        this.rocksPending = 0;
+        this.rocksTotal = 0;
+        this.lastStepReadback = 0;
+
+        // Orbit camera state
+        this.target = [0, 50, -30];
+        this.goalTarget = [0, 50, -30];
+        this.yaw = 0.0;
+        this.goalYaw = 0.0;
+        this.pitch = 0.34;
+        this.goalPitch = 0.34;
+        this.dist = 390;
+        this.goalDist = 390;
+        this.keys = new Set();
+        this.dragging = null;
+        this.lastPtr = [0, 0];
+
+        this.startTime = performance.now();
+        this.lastFrame = this.startTime;
+
+        this._bindUi();
+        this._bindInput();
+        this._resize();
+        window.addEventListener('resize', () => this._resize());
+
+        // Check URL params (?map=<id-or-index>&seed=<n>)
+        const params = new URLSearchParams(window.location.search);
+        const reqMap = params.get('map');
+        const reqSeed = Number(params.get('seed'));
+        let initIdx = 0;
+        if (reqMap)
+        {
+            const byId = DESERT_CANYON_PRESETS.findIndex(p => p.id === reqMap || String(p.index) === reqMap);
+            if (byId >= 0) initIdx = byId;
+        }
+        const initSeed = Number.isFinite(reqSeed) && reqSeed > 0 ? Math.floor(reqSeed) : DESERT_CANYON_PRESETS[initIdx].defaultSeed;
+        this.loadMap(initIdx, initSeed, true);
+
+        const tick = (now) =>
+        {
+            this._frame(now);
+            requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+    }
+
+    _createRoadTexture(res)
+    {
+        const gl = this.gl;
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, res, res, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(res * res * 4));
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        return tex;
+    }
+
+    _resize()
+    {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
+        const h = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
+        if (this.canvas.width !== w || this.canvas.height !== h)
+        {
+            this.canvas.width = w;
+            this.canvas.height = h;
+        }
+    }
+
+    _sunDir()
+    {
+        const lt = LIGHTING_PRESETS[this.lightingKey] || LIGHTING_PRESETS.golden;
+        const az = lt.az * DEG2RAD, el = lt.el * DEG2RAD;
+        return new Float32Array([
+            Math.cos(el) * Math.sin(az),
+            Math.sin(el),
+            Math.cos(el) * Math.cos(az)
+        ]);
+    }
+
+    _organicFalloff(wx, wz, seed, foCfg)
+    {
+        const r = Math.hypot(wx, wz) / (WORLD_SPAN_M * 0.5);
+        const warpMask = 1.0 - Smoothstep(0.80, 0.95, r);
+        const warp = (Fbm2D(wx * 0.0028 + seed * 0.13, wz * 0.0028 - seed * 0.09, 3, 0.5, 2.0, seed) - 0.5) * 2.0 * (foCfg?.warp ?? 0.10) * warpMask;
+        return 1.0 - Smoothstep(foCfg?.inner ?? 0.58, foCfg?.outer ?? 0.96, r + warp);
+    }
+
+    _readGpuTerrainToCpu()
+    {
+        const gl = this.gl;
+        const R = this.gpu.gridRes;
+        const raw = new Float32Array(R * R * 4);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.gpu.fboTerrainSingle[this.gpu.terrainIdx]);
+        gl.readPixels(0, 0, R, R, gl.RGBA, gl.FLOAT, raw);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        const n = R * R;
+        const bed = new Float32Array(n);
+        const coarse = new Float32Array(n);
+        const fine = new Float32Array(n);
+        const water = new Float32Array(n);
+        let minH = Infinity, maxH = -Infinity;
+        for (let i = 0; i < n; i++)
+        {
+            const b = Math.max(0, raw[i * 4]);
+            const c = Math.max(0, raw[i * 4 + 1]);
+            const f = Math.max(0, raw[i * 4 + 2]);
+            const w = Math.max(0, raw[i * 4 + 3]);
+            bed[i] = b; coarse[i] = c; fine[i] = f; water[i] = w;
+            const h = b + c + f;
+            if (h < minH) minH = h;
+            if (h > maxH) maxH = h;
+        }
+        return { res: R, bed, coarse, fine, water, minH: Number.isFinite(minH) ? minH : 0, maxH: Number.isFinite(maxH) ? maxH : 1 };
+    }
+
+    _evaluateLandformLayers(layers, R)
+    {
+        const world = new WorldMask2D();
+        world.seaLevel = 0;
+        const mask = world.addMaskLayer({ id: 'desert-mask', name: 'Desert Region' });
+        const h = WORLD_SPAN_M * 0.54;
+        world.paintPolygonMeters(mask, [[-h, -h], [h, -h], [h, h], [-h, h]], false, 0.0, 1);
+        const reg = world.addTerrainRegion({
+            id: 'desert-reg',
+            name: 'Desert',
+            maskLayerId: mask.id,
+            bounds: { x: -WORLD_SPAN_M * 0.5, z: -WORLD_SPAN_M * 0.5, width: WORLD_SPAN_M, depth: WORLD_SPAN_M },
+            resolution: Math.min(R, 224),
+            baseElevation: 0.0,
+            slabThickness: 0.0,
+            shorelineBevel: 0.0,
+            maxRelief: 280.0,
+            stack: layers
+        });
+        EvaluateTerrainRegion(world, reg);
+        const rt = reg.runtime;
+        const out = new Float32Array(R * R);
+        const nx = rt.nx, nz = rt.nz;
+        const baseY = rt.baseFloorY ?? 0;
+        for (let z = 0; z < R; z++)
+        {
+            const fz = (z / (R - 1)) * (nz - 1);
+            const z0 = Math.floor(fz), z1 = Math.min(nz - 1, z0 + 1), tz = fz - z0;
+            for (let x = 0; x < R; x++)
+            {
+                const fx = (x / (R - 1)) * (nx - 1);
+                const x0 = Math.floor(fx), x1 = Math.min(nx - 1, x0 + 1), tx = fx - x0;
+                const v00 = rt.heights[z0 * nx + x0];
+                const v10 = rt.heights[z0 * nx + x1];
+                const v01 = rt.heights[z1 * nx + x0];
+                const v11 = rt.heights[z1 * nx + x1];
+                out[z * R + x] = Math.max(0, Mix(Mix(v00, v10, tx), Mix(v01, v11, tx), tz) - baseY);
+            }
+        }
+        return out;
+    }
+
+    _buildInitialTerrain(preset, seed)
+    {
+        const R = this.gridRes;
+        const n = R * R;
+        const rng = createRng(seed ^ (preset.index * 9973));
+        const feats = preset.buildFeatures(rng);
+        this.activeAnchors = feats.anchors || {};
+
+        let bed = new Float32Array(n);
+        let coarse = new Float32Array(n);
+        let fine = new Float32Array(n);
+        let water = new Float32Array(n);
+
+        // Configure GPU engine parameters cleanly from DEFAULT + preset
+        this.gpu.params.seed = seed;
+        if (preset.baseLandscape)
+        {
+            this.gpu.applyLandscapePreset(preset.baseLandscape);
+            Object.assign(this.gpu.params, preset.terrainParams);
+            this.gpu.params.seed = seed;
+            this.gpu.params.climateEnabled = false;
+            this.gpu.params.seasonalClimateMode = 'off';
+            this.gpu.resetSimulation();
+            const cpu0 = this._readGpuTerrainToCpu();
+            bed = cpu0.bed; coarse = cpu0.coarse; fine = cpu0.fine; water = cpu0.water;
+            if (feats.landforms.length > 0)
+            {
+                const addH = this._evaluateLandformLayers(feats.landforms, R);
+                for (let i = 0; i < n; i++) bed[i] += addH[i];
+            }
+        }
+        else
+        {
+            Object.assign(this.gpu.params, DEFAULT_EROSION_PARAMS, preset.terrainParams);
+            this.gpu.params.seed = seed;
+            this.gpu.params.climateEnabled = false;
+            this.gpu.params.seasonalClimateMode = 'off';
+            const baseH = this._evaluateLandformLayers(feats.landforms, R);
+            for (let i = 0; i < n; i++) bed[i] = 14.0 + baseH[i];
+        }
+
+        const useStrataCol = preset.materialTheme !== 6 && preset.id !== 'crescent-dunes-oasis';
+        this.gpu.params.materialTheme = preset.materialTheme;
+        this.gpu.params.strataLayerEnabled = true;
+        this.gpu.params.strataColumnEnabled = useStrataCol;
+        this.gpu.params.strataColumnPreset = preset.strataColumnPreset || 'grand-canyon';
+        this.gpu.params.strataColumnColorStrength = useStrataCol ? 0.52 : 0.0;
+        this.gpu.params.strataBeds = createStrataColumnPreset(this.gpu.params.strataColumnPreset);
+        this.gpu.params.showOutcrops = this.showCalvedRocks && preset.showCalvedRocks;
+        this.gpu.params.showWater = this.showWater;
+        this.gpu.params.waterLayerEnabled = this.showWater;
+        this.gpu.params.showParticles = this.showParticles;
+        this.gpu.params.snowfallRate = 0.0;
+        this.gpu.params.snowline = 0.99;
+
+        const half = WORLD_SPAN_M * 0.5;
+        const step = WORLD_SPAN_M / (R - 1);
+
+        // Apply TerrainLayerStack-style canyon / river / lake / grade splines
+        for (const sp of feats.splines)
+        {
+            const poly = SampleCatmullRomPolyline(sp.points, 12);
+            const hw = Math.max(8, sp.width * 0.5);
+            const bank = Clamp(sp.bankSmooth ?? 0.5, 0.08, 1.0);
+            const maxReach = hw * (1.0 + bank);
+            for (let z = 0; z < R; z++)
+            {
+                const wz = -half + z * step;
+                for (let x = 0; x < R; x++)
+                {
+                    const wx = -half + x * step;
+                    const q = distToPolyline2D(wx, wz, poly);
+                    if (q.dist >= maxReach) continue;
+                    const nd = q.dist / maxReach;
+                    const prof = Math.pow(1.0 - Smoothstep(0, 1, nd), Mix(2.1, 0.8, bank));
+                    const i = z * R + x;
+                    const rFrac = Math.hypot(wx, wz) / half;
+                    const edgeFade = 1.0 - Smoothstep(0.54, 0.82, rFrac);
+                    if (sp.mode === 'canyon')
+                    {
+                        const gp = (1.0 - Smoothstep(0.20, 0.96, q.dist / hw)) * edgeFade;
+                        bed[i] = Math.max(3.5, bed[i] - sp.amount * gp);
+                        fine[i] *= (1.0 - gp * 0.65);
+                    }
+                    else if (sp.mode === 'lake')
+                    {
+                        const target = 6.0;
+                        bed[i] = Mix(bed[i], target, prof * 0.88 * edgeFade);
+                        fine[i] *= (1.0 - prof * 0.85);
+                        if (sp.waterSeed && prof > 0.25 && edgeFade > 0.1)
+                        {
+                            water[i] = Math.max(water[i], sp.waterSeed * prof * edgeFade);
+                        }
+                    }
+                    else if (sp.mode === 'river')
+                    {
+                        // Taper smoothly to zero before outer boundary so river never ends as a flat rectangle
+                        const rivFade = 1.0 - Smoothstep(0.46, 0.72, rFrac);
+                        bed[i] = Math.max(4.0, bed[i] - sp.amount * prof * rivFade);
+                        fine[i] *= (1.0 - prof * 0.55 * rivFade);
+                        if (sp.waterSeed && q.dist < hw * 0.52 * rivFade)
+                        {
+                            const wf = 1.0 - q.dist / Math.max(0.5, hw * 0.52 * rivFade);
+                            water[i] = Math.max(water[i], sp.waterSeed * wf * rivFade);
+                        }
+                    }
+                    else if (sp.mode === 'grade')
+                    {
+                        bed[i] = Mix(bed[i], sp.amount, prof * 0.62 * edgeFade);
+                    }
+                }
+            }
+        }
+
+        // Apply smooth organic radial falloff to y = 0 so terrain NEVER looks like a cut square
+        for (let z = 0; z < R; z++)
+        {
+            const wz = -half + z * step;
+            for (let x = 0; x < R; x++)
+            {
+                const wx = -half + x * step;
+                const i = z * R + x;
+                const fo = this._organicFalloff(wx, wz, seed, preset.falloff);
+                bed[i] *= fo;
+                coarse[i] *= fo;
+                fine[i] *= fo;
+                water[i] *= Smoothstep(0.24, 0.62, fo);
+            }
+        }
+
+        // Sample, gently grade, and rasterize flat roads into uRoadTex (above water)
+        this.activeRoadPolys = [];
+        const roadBytes = new Uint8Array(R * R * 4);
+        const sampleHLocal = (wx, wz) =>
+        {
+            const ix = Clamp(Math.round((wx + half) / step), 0, R - 1);
+            const iz = Clamp(Math.round((wz + half) / step), 0, R - 1);
+            const idx = iz * R + ix;
+            return bed[idx] + coarse[idx] + fine[idx];
+        };
+        for (const rd of feats.roads)
+        {
+            const poly = SampleCatmullRomPolyline(rd.points, 14);
+            this.activeRoadPolys.push({ poly, widthM: rd.widthM, kind: rd.kind });
+            // Smooth centerline elevation so the road rides naturally across topography
+            const rawY = poly.map(p => sampleHLocal(p[0], p[1]));
+            const smoothY = new Float32Array(rawY.length);
+            for (let k = 0; k < rawY.length; k++)
+            {
+                let sum = 0, cnt = 0;
+                for (let d = -4; d <= 4; d++)
+                {
+                    const j = Clamp(k + d, 0, rawY.length - 1);
+                    sum += rawY[j]; cnt++;
+                }
+                smoothY[k] = sum / cnt;
+            }
+            const hw = rd.widthM * 0.5;
+            const gradeReach = hw * 2.4;
+            const kindByte = rd.kind === 'asphalt' ? 255 : 0;
+            for (let z = 0; z < R; z++)
+            {
+                const wz = -half + z * step;
+                for (let x = 0; x < R; x++)
+                {
+                    const wx = -half + x * step;
+                    const q = distToPolyline2D(wx, wz, poly);
+                    if (q.dist >= gradeReach) continue;
+                    const rFrac = Math.hypot(wx, wz) / half;
+                    const endFade = 1.0 - Smoothstep(0.76, 0.94, rFrac);
+                    const i = z * R + x;
+                    if (water[i] > 0.20) continue;
+                    const ty = Mix(smoothY[q.seg], smoothY[Math.min(smoothY.length - 1, q.seg + 1)], q.t);
+                    const gw = (1.0 - Smoothstep(hw * 0.7, gradeReach, q.dist)) * 0.78 * endFade;
+                    const cur = bed[i] + coarse[i] + fine[i];
+                    const next = Math.max(0.05, Mix(cur, ty, gw));
+                    const delta = next - cur;
+                    bed[i] = Math.max(0, bed[i] + delta * 0.85);
+                    if (q.dist < hw * 1.15)
+                    {
+                        fine[i] *= (1.0 - (1.0 - Smoothstep(hw * 0.55, hw * 1.15, q.dist)) * 0.85);
+                    }
+                    const mask = (1.0 - Smoothstep(hw * 0.62, hw * 1.08, q.dist)) * endFade;
+                    const mb = Math.round(mask * 255);
+                    if (mb > roadBytes[i * 4])
+                    {
+                        roadBytes[i * 4] = mb;
+                        roadBytes[i * 4 + 1] = kindByte;
+                    }
+                }
+            }
+        }
+        const gl = this.gl;
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.bindTexture(gl.TEXTURE_2D, this.roadTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, R, R, 0, gl.RGBA, gl.UNSIGNED_BYTE, roadBytes);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+
+        // Upload clean layered heightfield straight into GpuErosionEngine5079
+        const heights = new Float32Array(n);
+        let minH = Infinity, maxH = -Infinity;
+        for (let i = 0; i < n; i++)
+        {
+            const hTop = bed[i] + coarse[i] + fine[i];
+            heights[i] = hTop;
+            if (hTop < minH) minH = hTop;
+            if (hTop > maxH) maxH = hTop;
+        }
+        const uploadRegion = {
+            id: preset.id,
+            bounds: { x: -half, z: -half, width: WORLD_SPAN_M, depth: WORLD_SPAN_M },
+            runtime: { nx: R, nz: R, baseFloorY: 0, heights, bedrock: bed, coarseTalus: coarse, fineSand: fine, water }
+        };
+        this.gpu.uploadFromRegionRuntime(uploadRegion);
+        this.gpu.stepCount = 0;
+        this.snowAmount = 0.0;
+        this.cpuTerrain = { res: R, bed, coarse, fine, water, minH, maxH: Math.max(minH + 1, maxH) };
+    }
+
+    sampleCpuTerrain(wx, wz)
+    {
+        const ct = this.cpuTerrain;
+        if (!ct) return { h: 0, water: 0, slope: 0 };
+        const R = ct.res;
+        const half = WORLD_SPAN_M * 0.5;
+        const u = Clamp((wx + half) / WORLD_SPAN_M, 0, 1);
+        const v = Clamp((wz + half) / WORLD_SPAN_M, 0, 1);
+        const fx = u * (R - 1), fz = v * (R - 1);
+        const x0 = Math.floor(fx), z0 = Math.floor(fz);
+        const x1 = Math.min(R - 1, x0 + 1), z1 = Math.min(R - 1, z0 + 1);
+        const tx = fx - x0, tz = fz - z0;
+        const at = (ix, iz) =>
+        {
+            const i = iz * R + ix;
+            return ct.bed[i] + ct.coarse[i] + ct.fine[i];
+        };
+        const h = Mix(Mix(at(x0, z0), at(x1, z0), tx), Mix(at(x0, z1), at(x1, z1), tx), tz);
+        const w = Mix(
+            Mix(ct.water[z0 * R + x0], ct.water[z0 * R + x1], tx),
+            Mix(ct.water[z1 * R + x0], ct.water[z1 * R + x1], tx),
+            tz
+        );
+        const cell = WORLD_SPAN_M / (R - 1);
+        const gx = (at(Math.min(R - 1, x0 + 1), z0) - at(Math.max(0, x0 - 1), z0)) / (2 * cell);
+        const gz = (at(x0, Math.min(R - 1, z0 + 1)) - at(x0, Math.max(0, z0 - 1))) / (2 * cell);
+        return { h, water: w, slope: Math.hypot(gx, gz) };
+    }
+
+    _minRoadDist(wx, wz)
+    {
+        let best = Infinity;
+        for (const r of this.activeRoadPolys)
+        {
+            const d = distToPolyline2D(wx, wz, r.poly).dist - r.widthM * 0.5;
+            if (d < best) best = d;
+        }
+        return best;
+    }
+
+    _queueErosionPhases(preset)
+    {
+        this.phaseQueue = preset.erosionPhases.map(ph => ({ ...ph, remaining: ph.steps }));
+        this.totalPlanSteps = preset.erosionPhases.reduce((s, p) => s + p.steps, 0);
+        this.donePlanSteps = 0;
+        this.activePhaseLabel = this.phaseQueue[0]?.label || 'Ready';
+    }
+
+    _applyPhaseMode(mode, extraParams = {})
+    {
+        const p = this.gpu.params;
+        if (mode === 'hydraulic')
+        {
+            p.emitterMode = 'sky-rain';
+            p.simHydraulicPlaying = true;
+            p.simWindPlaying = false;
+            p.simRockfallPlaying = false;
+            p.simCryoPlaying = false;
+            p.simChemicalPlaying = false;
+        }
+        else if (mode === 'water')
+        {
+            p.emitterMode = 'sky-rain';
+            p.simHydraulicPlaying = true;
+            p.simWindPlaying = false;
+            p.simRockfallPlaying = false;
+            p.simCryoPlaying = false;
+            p.erosionStrength = 0.08;
+            p.rainIntensity = extraParams.rainIntensity ?? 0.12;
+        }
+        else if (mode === 'wind')
+        {
+            p.emitterMode = 'aeolian-wind';
+            p.simHydraulicPlaying = false;
+            p.simWindPlaying = true;
+            p.simRockfallPlaying = false;
+            p.simCryoPlaying = false;
+            p.dryAeolianMode = extraParams.dryAeolianMode ?? 1.0;
+            p.windShiftMode = 0;
+        }
+        else if (mode === 'snow')
+        {
+            p.emitterMode = 'glacial-blizzard';
+            p.simHydraulicPlaying = false;
+            p.simWindPlaying = false;
+            p.simRockfallPlaying = false;
+            p.simCryoPlaying = true;
+            p.snowfallRate = extraParams.snowfallRate ?? 0.78;
+            p.snowline = extraParams.snowline ?? 0.42;
+            p.showSnow = true;
+        }
+        else if (mode === 'thermal')
+        {
+            p.simRockfallPlaying = true;
+        }
+        Object.assign(p, extraParams);
+    }
+
+    _uploadRock2Mesh(res)
+    {
+        const gl = this.gl;
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+        const mkBuf = (data, loc, size) =>
+        {
+            const b = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, b);
+            gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+            gl.enableVertexAttribArray(loc);
+            gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+            return b;
+        };
+        const bPos = mkBuf(res.positions, 0, 3);
+        const bNrm = mkBuf(res.normals, 1, 3);
+        const bCol = mkBuf(res.colors, 2, 3);
+        const bIdx = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, res.indices, gl.STATIC_DRAW);
+        gl.bindVertexArray(null);
+        return { vao, buffers: [bPos, bNrm, bCol, bIdx], indexCount: res.indices.length, bounds: res.bounds, stats: res.stats };
+    }
+
+    _cachePutRock2(key, entry)
+    {
+        if (this.rockMeshCache.size >= 40)
+        {
+            const oldestKey = this.rockMeshCache.keys().next().value;
+            const old = this.rockMeshCache.get(oldestKey);
+            if (old)
+            {
+                this.gl.deleteVertexArray(old.vao);
+                for (const b of old.buffers) this.gl.deleteBuffer(b);
+            }
+            this.rockMeshCache.delete(oldestKey);
+        }
+        this.rockMeshCache.set(key, entry);
+    }
+
+    _dispatchRock2Bakes(preset, seed, token)
+    {
+        this.rockPool.clearQueue();
+        this.activeRockInstances = [];
+        const uniqueIds = [...new Set(preset.rockSpecs.map(s => s.presetId))];
+        this.rocksTotal = uniqueIds.length;
+        this.rocksPending = uniqueIds.length;
+        const bakedByPreset = new Map();
+
+        const onReady = (presetId, meshEntry) =>
+        {
+            if (token !== this.loadToken) return;
+            bakedByPreset.set(presetId, meshEntry);
+            this.rocksPending = Math.max(0, this.rocksPending - 1);
+            this._rebuildRockInstances(preset, seed, bakedByPreset);
+            this._updateStatusUi();
+        };
+
+        for (const presetId of uniqueIds)
+        {
+            const spec = DESERT_ROCK2_MAP[presetId];
+            const res = this.weatheringMode === 'full' ? Math.max(58, (spec?.defaultRes || 68) - 8) : (spec?.defaultRes || 68);
+            const rSeed = (seed + presetId.length * 131 + preset.index * 41) | 0;
+            const key = `${presetId}:${rSeed}:${this.weatheringMode}:${res}:${this.rockWindSteps}:${this.rockRainSteps}`;
+            const cached = this.rockMeshCache.get(key);
+            if (cached)
+            {
+                onReady(presetId, cached);
+                continue;
+            }
+            this.rockPool.bake({
+                presetId,
+                seed: rSeed,
+                weatheringMode: this.weatheringMode,
+                resolution: res,
+                windSteps: this.rockWindSteps,
+                rainSteps: this.rockRainSteps
+            }).then((out) =>
+            {
+                if (token !== this.loadToken) return;
+                const entry = this._uploadRock2Mesh(out);
+                this._cachePutRock2(key, entry);
+                onReady(presetId, entry);
+            }).catch(() =>
+            {
+                if (token === this.loadToken)
+                {
+                    this.rocksPending = Math.max(0, this.rocksPending - 1);
+                    this._updateStatusUi();
+                }
+            });
+        }
+        this._bakedByPreset = bakedByPreset;
+    }
+
+    _rebuildRockInstances(preset, seed, bakedByPreset = this._bakedByPreset)
+    {
+        if (!bakedByPreset || !this.cpuTerrain) return;
+        const rng = createRng(seed ^ 0x77b1 ^ (preset.index * 541));
+        const ct = this.cpuTerrain;
+        const spanH = Math.max(1, ct.maxH - ct.minH);
+        const placed = [];
+        const list = [];
+        const anchorCoords = Object.values(this.activeAnchors || {});
+
+        for (const sp of preset.rockSpecs)
+        {
+            const mesh = bakedByPreset.get(sp.presetId);
+            if (!mesh) continue;
+            const localH = Math.max(0.5, mesh.bounds.maxY - mesh.bounds.minY);
+            const cx = (mesh.bounds.minX + mesh.bounds.maxX) * 0.5;
+            const cz = (mesh.bounds.minZ + mesh.bounds.maxZ) * 0.5;
+            const radLocal = Math.max(mesh.bounds.maxX - mesh.bounds.minX, mesh.bounds.maxZ - mesh.bounds.minZ) * 0.5;
+            const tint = sp.tint || [1, 1, 1];
+            const tintAmt = sp.tintAmt ?? 0.0;
+
+            if (sp.anchor)
+            {
+                const a = this.activeAnchors[sp.anchor] || [0, 0];
+                const ox = sp.offset?.[0] || 0;
+                const oz = sp.offset?.[1] || 0;
+                const wx = a[0] + ox;
+                const wz = a[1] + oz;
+                const scale = rng.range(sp.scale[0], sp.scale[1]);
+                const yaw = rng.range(sp.yawDeg?.[0] ?? 0, sp.yawDeg?.[1] ?? 360) * DEG2RAD;
+                const s = this.sampleCpuTerrain(wx, wz);
+                // Sample edge piers slightly lower on slopes so anchored arches/bridges embed both feet
+                const sL = this.sampleCpuTerrain(wx - radLocal * scale * 0.6, wz);
+                const sR = this.sampleCpuTerrain(wx + radLocal * scale * 0.6, wz);
+                const seatY = sp.presetId === 'r2-natural-stone-bridge' ? Math.max(sL.h, sR.h) - localH * scale * 0.58 : Math.min(s.h, (sL.h + sR.h) * 0.5);
+                const wy = seatY - mesh.bounds.minY * scale - localH * scale * (sp.embed ?? 0.22);
+                const c = Math.cos(yaw) * scale, sn = Math.sin(yaw) * scale;
+                const tx = wx - (cx * c + cz * sn);
+                const tz = wz - (-cx * sn + cz * c);
+                list.push({ mesh, wx, wz, scale, yaw, cx, cz, embed: sp.embed ?? 0.22, presetId: sp.presetId, model: mat4TRS(tx, wy, tz, yaw, scale), nrmMat: mat3RotY(yaw), tint, tintAmt });
+                placed.push([wx, wz, radLocal * scale * 0.72]);
+                continue;
+            }
+
+            let made = 0;
+            const maxTries = sp.count * 48;
+            for (let t = 0; t < maxTries && made < sp.count; t++)
+            {
+                const ang = rng.float() * Math.PI * 2;
+                const dist = Math.sqrt(rng.float()) * (WORLD_SPAN_M * 0.34);
+                const wx = Math.cos(ang) * dist;
+                const wz = Math.sin(ang) * dist;
+                const s = this.sampleCpuTerrain(wx, wz);
+                if (s.water > 0.12) continue;
+                const hn = (s.h - ct.minH) / spanH;
+                if (hn < (sp.minH ?? 0.0) || hn > (sp.maxH ?? 1.0)) continue;
+                if (s.slope < (sp.minSlope ?? 0.0) || s.slope > (sp.maxSlope ?? 1.0)) continue;
+                const scale = rng.range(sp.scale[0], sp.scale[1]);
+                const myR = radLocal * scale * 0.65;
+                if (this._minRoadDist(wx, wz) < Math.max(sp.minRoadDist ?? 24, myR * 0.55)) continue;
+                let bad = false;
+                if (sp.minAnchorDist)
+                {
+                    for (const [ax, az] of anchorCoords)
+                    {
+                        if (Math.hypot(wx - ax, wz - az) < sp.minAnchorDist) { bad = true; break; }
+                    }
+                }
+                if (bad) continue;
+                for (const [px, pz, pr] of placed)
+                {
+                    if (Math.hypot(wx - px, wz - pz) < (myR + pr) * 0.85) { bad = true; break; }
+                }
+                if (bad) continue;
+                const yaw = rng.float() * Math.PI * 2;
+                const wy = s.h - mesh.bounds.minY * scale - localH * scale * (sp.embed ?? 0.26);
+                const c = Math.cos(yaw) * scale, sn = Math.sin(yaw) * scale;
+                const tx = wx - (cx * c + cz * sn);
+                const tz = wz - (-cx * sn + cz * c);
+                list.push({ mesh, wx, wz, scale, yaw, cx, cz, embed: sp.embed ?? 0.26, presetId: sp.presetId, model: mat4TRS(tx, wy, tz, yaw, scale), nrmMat: mat3RotY(yaw), tint, tintAmt });
+                placed.push([wx, wz, myR]);
+                made++;
+            }
+        }
+        this.activeRockInstances = list;
+    }
+
+    _regroundRocksToPostErosion()
+    {
+        for (const inst of this.activeRockInstances)
+        {
+            const localH = Math.max(0.5, inst.mesh.bounds.maxY - inst.mesh.bounds.minY);
+            const radLocal = Math.max(inst.mesh.bounds.maxX - inst.mesh.bounds.minX, inst.mesh.bounds.maxZ - inst.mesh.bounds.minZ) * 0.5;
+            const s = this.sampleCpuTerrain(inst.wx, inst.wz);
+            let seatY = s.h;
+            if (inst.presetId === 'r2-natural-stone-bridge')
+            {
+                const sL = this.sampleCpuTerrain(inst.wx - radLocal * inst.scale * 0.6, inst.wz);
+                const sR = this.sampleCpuTerrain(inst.wx + radLocal * inst.scale * 0.6, inst.wz);
+                seatY = Math.max(sL.h, sR.h) - localH * inst.scale * 0.58;
+            }
+            const wy = seatY - inst.mesh.bounds.minY * inst.scale - localH * inst.scale * inst.embed;
+            const c = Math.cos(inst.yaw) * inst.scale, sn = Math.sin(inst.yaw) * inst.scale;
+            const tx = inst.wx - (inst.cx * c + inst.cz * sn);
+            const tz = inst.wz - (-inst.cx * sn + inst.cz * c);
+            inst.model = mat4TRS(tx, wy, tz, inst.yaw, inst.scale);
+        }
+    }
+
+    loadMap(index, seed, snapCamera = false)
+    {
+        this.mapIndex = Clamp(index | 0, 0, DESERT_CANYON_PRESETS.length - 1);
+        const preset = DESERT_CANYON_PRESETS[this.mapIndex];
+        this.seed = Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : preset.defaultSeed;
+        this.lightingKey = preset.defaultLighting;
+        this.livePlaying = false;
+        this.loadToken++;
+        const token = this.loadToken;
+
+        this._buildInitialTerrain(preset, this.seed);
+        this._queueErosionPhases(preset);
+        this._dispatchRock2Bakes(preset, this.seed, token);
+        this._setCameraFromPreset('hero', snapCamera);
+        this._renderMapListActive();
+        this._syncControlsUi();
+        this._updateStatusUi();
+    }
+
+    enqueueExtraErosion(mode, steps, extraParams = {})
+    {
+        const labels = {
+            hydraulic: '+Hydraulic',
+            wind: '+Wind Dunes',
+            water: '+2.5D Water',
+            thermal: '+Thermal Talus',
+            snow: '+Snow Settling'
+        };
+        if (mode === 'snow') this.snowAmount = Math.min(1.0, this.snowAmount + 0.45);
+        this.phaseQueue.push({ mode, label: labels[mode] || mode, steps, remaining: steps, params: extraParams });
+        this.totalPlanSteps += steps;
+        this.activePhaseLabel = this.phaseQueue[0]?.label || labels[mode];
+        this._updateStatusUi();
+    }
+
+    _setCameraFromPreset(key, snap = false)
+    {
+        const preset = DESERT_CANYON_PRESETS[this.mapIndex];
+        const p = preset.cameras[key] || preset.cameras.hero;
+        this.cameraPreset = key;
+        const gh = this.sampleCpuTerrain(p.pos[0], p.pos[2]).h;
+        const py = Math.max(p.pos[1], gh + (key === 'ground' ? 16 : 28));
+        const dx = p.pos[0] - p.target[0];
+        const dy = py - p.target[1];
+        const dz = p.pos[2] - p.target[2];
+        const d = Math.max(30, Math.hypot(dx, dy, dz));
+        this.goalTarget = [...p.target];
+        this.goalDist = d;
+        this.goalYaw = Math.atan2(dx, dz);
+        this.goalPitch = Clamp(Math.asin(Clamp(dy / d, -0.95, 0.95)), 0.04, 1.38);
+        if (snap)
+        {
+            this.target = [...this.goalTarget];
+            this.dist = this.goalDist;
+            this.yaw = this.goalYaw;
+            this.pitch = this.goalPitch;
+        }
+        document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('is-active', b.dataset.cam === key));
+    }
+
+    _stepCamera(dt)
+    {
+        const speed = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 260 : 120) * dt;
+        const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+        const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+        if (this.keys.has('KeyW')) { this.goalTarget[0] += fx * speed; this.goalTarget[2] += fz * speed; }
+        if (this.keys.has('KeyS')) { this.goalTarget[0] -= fx * speed; this.goalTarget[2] -= fz * speed; }
+        if (this.keys.has('KeyD')) { this.goalTarget[0] += rx * speed; this.goalTarget[2] += rz * speed; }
+        if (this.keys.has('KeyA')) { this.goalTarget[0] -= rx * speed; this.goalTarget[2] -= rz * speed; }
+        if (this.keys.has('KeyE')) this.goalTarget[1] += speed * 0.7;
+        if (this.keys.has('KeyQ')) this.goalTarget[1] -= speed * 0.7;
+
+        const k = 1 - Math.exp(-dt * 11);
+        for (let i = 0; i < 3; i++) this.target[i] += (this.goalTarget[i] - this.target[i]) * k;
+        this.yaw += (this.goalYaw - this.yaw) * k;
+        this.pitch += (this.goalPitch - this.pitch) * k;
+        this.dist += (this.goalDist - this.dist) * k;
+    }
+
+    _stepSimulationBudget()
+    {
+        const isSoft = this.gpu._isSoftwareGl;
+        const budget = isSoft ? 2 : (this.gridRes >= 512 ? 6 : 12);
+        let ran = 0;
+        let finishedQueue = false;
+        while (ran < budget && this.phaseQueue.length > 0)
+        {
+            const ph = this.phaseQueue[0];
+            this.activePhaseLabel = ph.label;
+            this._applyPhaseMode(ph.mode, ph.params || {});
+            const take = Math.min(ph.remaining, budget - ran);
+            if (ph.mode === 'thermal')
+            {
+                this.gpu.stepThermalTalusOnly(take);
+            }
+            else
+            {
+                this.gpu.stepSimulation(take, { suppressSeasonalClimate: true });
+            }
+            ph.remaining -= take;
+            this.donePlanSteps += take;
+            ran += take;
+            if (ph.remaining <= 0)
+            {
+                this.phaseQueue.shift();
+                if (this.phaseQueue.length === 0) finishedQueue = true;
+            }
+        }
+        if (finishedQueue)
+        {
+            this.activePhaseLabel = 'Ready';
+            this.cpuTerrain = this._readGpuTerrainToCpu();
+            this._regroundRocksToPostErosion();
+            this._updateStatusUi();
+        }
+        else if (ran > 0)
+        {
+            this._updateStatusUi();
+        }
+        else if (this.livePlaying)
+        {
+            this._applyPhaseMode(this.liveMode, this.liveMode === 'wind' ? { windShiftMode: 0 } : {});
+            const liveTake = isSoft ? 1 : 2;
+            this.gpu.stepSimulation(liveTake, { suppressSeasonalClimate: true });
+            this.activePhaseLabel = `Live · ${this.liveMode}`;
+            if (this.gpu.stepCount - this.lastStepReadback >= 40)
+            {
+                this.lastStepReadback = this.gpu.stepCount;
+                this.cpuTerrain = this._readGpuTerrainToCpu();
+                this._regroundRocksToPostErosion();
+            }
+            this._updateStatusUi();
+        }
+    }
+
+    _frame(now)
+    {
+        const dt = Math.min(0.05, (now - this.lastFrame) * 0.001);
+        this.lastFrame = now;
+        this._stepCamera(dt);
+        this._stepSimulationBudget();
+        this._render((now - this.startTime) * 0.001);
+    }
+
+    _render(timeSec)
+    {
+        const gl = this.gl;
+        const W = this.canvas.width, H = this.canvas.height;
+        const preset = DESERT_CANYON_PRESETS[this.mapIndex];
+        const lt = LIGHTING_PRESETS[this.lightingKey] || LIGHTING_PRESETS.golden;
+        const sunDir = this._sunDir();
+        const plainAlbedo = preset.plainAlbedo || THEME_PLAIN_ALBEDO[preset.materialTheme] || [0.35, 0.22, 0.14];
+        const isWarmErg = preset.materialTheme === 6 || preset.materialTheme === 9;
+        // Exact sunColor & hemisphere ambient matching TERRAIN_RENDER_FRAG for a 0-seam perimeter join
+        const terrainSunLin = isWarmErg ? [2.48, 2.16, 1.82] : [2.35, 2.20, 1.98];
+        const groundAmb = isWarmErg ? [0.145, 0.095, 0.108] : [0.18, 0.15, 0.13];
+        const skyAmb = isWarmErg ? [0.28, 0.33, 0.48] : [0.36, 0.44, 0.56];
+
+        const eye = [
+            this.target[0] + Math.cos(this.pitch) * Math.sin(this.yaw) * this.dist,
+            this.target[1] + Math.sin(this.pitch) * this.dist,
+            this.target[2] + Math.cos(this.pitch) * Math.cos(this.yaw) * this.dist
+        ];
+        if (Math.hypot(eye[0], eye[2]) < WORLD_SPAN_M * 0.52)
+        {
+            eye[1] = Math.max(eye[1], this.sampleCpuTerrain(eye[0], eye[2]).h + 6.0);
+        }
+        else
+        {
+            eye[1] = Math.max(eye[1], 6.0);
+        }
+
+        const proj = mat4Perspective(46 * DEG2RAD, W / Math.max(1, H), 1.5, 16000);
+        const view = mat4LookAt(eye, this.target);
+        const viewProj = mat4Mul(proj, view);
+        const invViewProj = mat4Invert(viewProj);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, W, H);
+        gl.clearColor(lt.skyH[0], lt.skyH[1], lt.skyH[2], 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+        // 1. Daylight/golden/sunset desert sky dome
+        gl.disable(gl.DEPTH_TEST);
+        gl.depthMask(false);
+        gl.disable(gl.CULL_FACE);
+        gl.disable(gl.BLEND);
+        gl.useProgram(this.progSky);
+        gl.bindVertexArray(this.emptyVao);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.progSky, 'uInvViewProj'), false, invViewProj);
+        gl.uniform3fv(gl.getUniformLocation(this.progSky, 'uCameraPos'), eye);
+        gl.uniform3fv(gl.getUniformLocation(this.progSky, 'uSunDir'), sunDir);
+        gl.uniform3fv(gl.getUniformLocation(this.progSky, 'uSkyZ'), lt.skyZ);
+        gl.uniform3fv(gl.getUniformLocation(this.progSky, 'uSkyH'), lt.skyH);
+        gl.uniform3fv(gl.getUniformLocation(this.progSky, 'uFogLin'), lt.fogLin);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        // 2. Infinite flat outer desert plain (no square cutoff, matches terrain perimeter & fog)
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthMask(true);
+        gl.useProgram(this.progPlain);
+        gl.bindVertexArray(this.emptyVao);
+        gl.uniformMatrix4fv(gl.getUniformLocation(this.progPlain, 'uViewProj'), false, viewProj);
+        gl.uniform1f(gl.getUniformLocation(this.progPlain, 'uRadius'), 7200);
+        gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uCameraPos'), eye);
+        gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uSunDir'), sunDir);
+        gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uSunLin'), terrainSunLin);
+        gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uSkyAmb'), skyAmb);
+        gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uPlainAlbedo'), plainAlbedo);
+        gl.uniform3fv(gl.getUniformLocation(this.progPlain, 'uFogLin'), lt.fogLin);
+        gl.uniform1f(gl.getUniformLocation(this.progPlain, 'uSpan'), WORLD_SPAN_M);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+        // 3. REAL GpuErosionEngine5079 512×512 terrain (flat palettes, 2.5D water, snow, raymarched shadows, road ribbon)
+        this.gpu.params.showWater = this.showWater;
+        this.gpu.params.waterLayerEnabled = this.showWater;
+        this.gpu.params.showSnow = this.showSnow;
+        this.gpu.params.showOutcrops = this.showCalvedRocks && preset.showCalvedRocks;
+        this.gpu.params.showParticles = this.showParticles;
+        this.gpu.renderTerrain(viewProj, eye, sunDir, timeSec, {}, {
+            viewMode: 0,
+            showWater: this.showWater,
+            worldHorizon: lt.fogLin,
+            edgeFalloff: [preset.falloff.inner, preset.falloff.outer, 1.0],
+            edgePlainCol: plainAlbedo,
+            roadTex: this.roadTex
+        });
+
+        // 4. REAL Rock Formation 2.0 SDF + QEF Dual Contouring meshes (flat colors + terrain raymarched shadow)
+        if (this.showRocks && this.activeRockInstances.length > 0)
+        {
+            gl.enable(gl.DEPTH_TEST);
+            gl.depthMask(true);
+            gl.disable(gl.BLEND);
+            gl.enable(gl.CULL_FACE);
+            gl.cullFace(gl.BACK);
+            gl.useProgram(this.progRock2);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, this.gpu.terrainTex[this.gpu.terrainIdx]);
+            gl.uniform1i(gl.getUniformLocation(this.progRock2, 'uTerrainTex'), 0);
+            gl.uniformMatrix4fv(gl.getUniformLocation(this.progRock2, 'uViewProj'), false, viewProj);
+            gl.uniform3fv(gl.getUniformLocation(this.progRock2, 'uCameraPos'), eye);
+            gl.uniform3fv(gl.getUniformLocation(this.progRock2, 'uSunDir'), sunDir);
+            gl.uniform3fv(gl.getUniformLocation(this.progRock2, 'uSunLin'), terrainSunLin);
+            gl.uniform3fv(gl.getUniformLocation(this.progRock2, 'uGroundAmb'), groundAmb);
+            gl.uniform3fv(gl.getUniformLocation(this.progRock2, 'uSkyAmb'), skyAmb);
+            gl.uniform3fv(gl.getUniformLocation(this.progRock2, 'uFogLin'), lt.fogLin);
+            gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uSpan'), WORLD_SPAN_M);
+            gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uGridRes'), this.gpu.gridRes);
+            gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uStrataFreq'), preset.terrainParams.strataFreq ?? 9.0);
+            gl.uniform1f(gl.getUniformLocation(this.progRock2, 'uSnowAmt'), this.showSnow ? this.snowAmount : 0.0);
+
+            const uModel = gl.getUniformLocation(this.progRock2, 'uModel');
+            const uNrm = gl.getUniformLocation(this.progRock2, 'uNormalMat');
+            const uTint = gl.getUniformLocation(this.progRock2, 'uTint');
+            const uTintAmt = gl.getUniformLocation(this.progRock2, 'uTintAmt');
+            let lastVao = null;
+            for (const inst of this.activeRockInstances)
+            {
+                if (inst.mesh.vao !== lastVao)
+                {
+                    gl.bindVertexArray(inst.mesh.vao);
+                    lastVao = inst.mesh.vao;
+                }
+                gl.uniformMatrix4fv(uModel, false, inst.model);
+                gl.uniformMatrix3fv(uNrm, false, inst.nrmMat);
+                gl.uniform3fv(uTint, inst.tint);
+                gl.uniform1f(uTintAmt, inst.tintAmt);
+                gl.drawElements(gl.TRIANGLES, inst.mesh.indexCount, gl.UNSIGNED_INT, 0);
+            }
+            gl.bindVertexArray(null);
+        }
+
+        // 5. REAL RockCalving5079 instanced gravity-settled boulders & GrassSystem5079 oasis grass
+        if (this.showCalvedRocks && preset.showCalvedRocks && this.phaseQueue.length === 0)
+        {
+            this.gpu.renderRocks(viewProj, eye, sunDir, timeSec, {}, { viewMode: 0 });
+        }
+        if (this.showGrass && preset.showGrass)
+        {
+            this.gpu.renderGrass(viewProj, eye, sunDir, timeSec, {}, { viewMode: 0 });
+        }
+        if (this.showParticles)
+        {
+            this.gpu.renderParticles(viewProj, eye, [0, 0], 0, WORLD_SPAN_M, WORLD_SPAN_M);
+        }
+        gl.bindVertexArray(null);
+    }
+
+    _exportObj()
+    {
+        const mesh = this.gpu.extractMeshForExport(2);
+        if (!mesh || !mesh.positions) return;
+        const preset = DESERT_CANYON_PRESETS[this.mapIndex];
+        const lines = [`# Frontier Terrain Studio v2 — ${preset.name} (seed ${this.seed})`];
+        const p = mesh.positions;
+        for (let i = 0; i < p.length; i += 3)
+        {
+            lines.push(`v ${p[i].toFixed(3)} ${p[i + 1].toFixed(3)} ${p[i + 2].toFixed(3)}`);
+        }
+        const idx = mesh.indices;
+        for (let i = 0; i < idx.length; i += 3)
+        {
+            lines.push(`f ${idx[i] + 1} ${idx[i + 1] + 1} ${idx[i + 2] + 1}`);
+        }
+        const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${preset.id}_s${this.seed}.obj`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }
+
+    _bindUi()
+    {
+        const list = document.getElementById('dc-map-list');
+        if (list)
+        {
+            list.innerHTML = '';
+            DESERT_CANYON_PRESETS.forEach((p, idx) =>
+            {
+                const btn = document.createElement('button');
+                btn.className = 'dc-map-item';
+                btn.type = 'button';
+                btn.dataset.idx = String(idx);
+                btn.innerHTML = `
+                    <div class="dc-map-row">
+                        <span class="dc-map-num">${String(p.index).padStart(2, '0')}</span>
+                        <span class="dc-map-name">${p.name}</span>
+                    </div>
+                    <div class="dc-map-tags">${p.tags.map(t => `<span>${t}</span>`).join('')}</div>
+                `;
+                btn.addEventListener('click', () => this.loadMap(idx, p.defaultSeed, false));
+                list.appendChild(btn);
+            });
+        }
+
+        const seedIn = document.getElementById('dc-seed');
+        seedIn?.addEventListener('change', () =>
+        {
+            const v = Math.max(1, Math.floor(Number(seedIn.value) || 1));
+            this.loadMap(this.mapIndex, v, false);
+        });
+        document.getElementById('dc-seed-rand')?.addEventListener('click', () =>
+        {
+            const v = 1000 + Math.floor(Math.random() * 89999);
+            this.loadMap(this.mapIndex, v, false);
+        });
+
+        document.querySelectorAll('[data-res]').forEach(btn =>
+        {
+            btn.addEventListener('click', () =>
+            {
+                const r = Number(btn.dataset.res) === 256 ? 256 : 512;
+                if (r === this.gridRes) return;
+                this.gpu.setResolution(r);
+                this.gridRes = this.gpu.gridRes;
+                this.gl.deleteTexture(this.roadTex);
+                this.roadTex = this._createRoadTexture(this.gridRes);
+                this.loadMap(this.mapIndex, this.seed, false);
+            });
+        });
+
+        document.querySelectorAll('[data-erode]').forEach(btn =>
+        {
+            btn.addEventListener('click', () =>
+            {
+                const mode = btn.dataset.erode;
+                if (mode === 'reset') { this.loadMap(this.mapIndex, this.seed, false); return; }
+                const steps = mode === 'thermal' ? 16 : mode === 'water' ? 35 : mode === 'snow' ? 45 : 80;
+                this.enqueueExtraErosion(mode, steps, mode === 'water' ? { lakeRetention: 0.96, headwaterFlow: 0.86, evaporation: 0.04 } : {});
+            });
+        });
+
+        document.querySelectorAll('[data-weather]').forEach(btn =>
+        {
+            btn.addEventListener('click', () =>
+            {
+                const wm = btn.dataset.weather;
+                if (wm === this.weatheringMode) return;
+                this.weatheringMode = wm;
+                this._dispatchRock2Bakes(DESERT_CANYON_PRESETS[this.mapIndex], this.seed, this.loadToken);
+                this._syncControlsUi();
+                this._updateStatusUi();
+            });
+        });
+
+        document.getElementById('dc-erode-rocks')?.addEventListener('click', () =>
+        {
+            const preset = DESERT_CANYON_PRESETS[this.mapIndex];
+            this.rockWindSteps = this.rockWindSteps > 0 ? 0 : 8;
+            this.rockRainSteps = (this.rockWindSteps > 0 && preset.materialTheme !== 6) ? 4 : 0;
+            this._dispatchRock2Bakes(preset, this.seed, this.loadToken);
+            this._syncControlsUi();
+            this._updateStatusUi();
+        });
+
+        const bindToggle = (id, prop) =>
+        {
+            const el = document.getElementById(id);
+            el?.addEventListener('change', () => { this[prop] = el.checked; });
+        };
+        bindToggle('dc-tog-water', 'showWater');
+        bindToggle('dc-tog-snow', 'showSnow');
+        bindToggle('dc-tog-rocks', 'showRocks');
+        bindToggle('dc-tog-calved', 'showCalvedRocks');
+        bindToggle('dc-tog-grass', 'showGrass');
+        bindToggle('dc-tog-particles', 'showParticles');
+
+        document.querySelectorAll('[data-light]').forEach(btn =>
+        {
+            btn.addEventListener('click', () =>
+            {
+                this.lightingKey = btn.dataset.light;
+                this._syncControlsUi();
+            });
+        });
+
+        document.querySelectorAll('[data-cam]').forEach(btn =>
+        {
+            btn.addEventListener('click', () => this._setCameraFromPreset(btn.dataset.cam, false));
+        });
+
+        document.getElementById('dc-open-studio')?.addEventListener('click', () =>
+        {
+            const p = DESERT_CANYON_PRESETS[this.mapIndex];
+            window.open(`./index.html?desertPreset=${encodeURIComponent(p.id)}&seed=${this.seed}`, '_blank');
+        });
+        document.getElementById('dc-open-rock2')?.addEventListener('click', () =>
+        {
+            const p = DESERT_CANYON_PRESETS[this.mapIndex];
+            window.open(`./index.html?ws=rock2&rock2Desert=${encodeURIComponent(p.heroRockId)}&seed=${this.seed}`, '_blank');
+        });
+        document.getElementById('dc-export-obj')?.addEventListener('click', () => this._exportObj());
+
+        document.getElementById('dc-play-btn')?.addEventListener('click', () =>
+        {
+            if (this.phaseQueue.length > 0) return;
+            this.livePlaying = !this.livePlaying;
+            this._updateStatusUi();
+        });
+        document.getElementById('dc-live-mode')?.addEventListener('change', (ev) =>
+        {
+            this.liveMode = ev.target.value;
+        });
+
+        document.getElementById('dc-toggle-drawer')?.addEventListener('click', () =>
+        {
+            document.getElementById('dc-drawer')?.classList.toggle('is-collapsed');
+        });
+    }
+
+    _renderMapListActive()
+    {
+        const p = DESERT_CANYON_PRESETS[this.mapIndex];
+        document.querySelectorAll('.dc-map-item').forEach(b => b.classList.toggle('is-active', Number(b.dataset.idx) === this.mapIndex));
+        const t = document.getElementById('dc-title');
+        const s = document.getElementById('dc-subtitle');
+        const si = document.getElementById('dc-seed');
+        if (t) t.textContent = `${String(p.index).padStart(2, '0')} · ${p.name}`;
+        if (s) s.textContent = p.subtitle;
+        if (si) si.value = String(this.seed);
+    }
+
+    _syncControlsUi()
+    {
+        document.querySelectorAll('[data-res]').forEach(b => b.classList.toggle('is-active', Number(b.dataset.res) === this.gridRes));
+        document.querySelectorAll('[data-weather]').forEach(b => b.classList.toggle('is-active', b.dataset.weather === this.weatheringMode));
+        document.querySelectorAll('[data-light]').forEach(b => b.classList.toggle('is-active', b.dataset.light === this.lightingKey));
+        document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('is-active', b.dataset.cam === this.cameraPreset));
+        const erBtn = document.getElementById('dc-erode-rocks');
+        if (erBtn)
+        {
+            erBtn.classList.toggle('is-active', this.rockWindSteps > 0);
+            erBtn.textContent = this.rockWindSteps > 0 ? 'SDF Eroded Rocks: ON' : 'Erode Rocks (Wind + Rain)';
+        }
+    }
+
+    _updateStatusUi()
+    {
+        const playBtn = document.getElementById('dc-play-btn');
+        const bar = document.getElementById('dc-pill-fill');
+        const txt = document.getElementById('dc-pill-text');
+        const pct = this.totalPlanSteps > 0 ? Math.min(100, (this.donePlanSteps / this.totalPlanSteps) * 100) : 100;
+        if (bar) bar.style.width = `${pct.toFixed(1)}%`;
+        if (playBtn) playBtn.textContent = (this.phaseQueue.length > 0 || this.livePlaying) ? '❚❚' : '▶';
+        if (txt)
+        {
+            const rockStr = this.rocksPending > 0
+                ? ` · Rock 2.0 ${this.rocksTotal - this.rocksPending}/${this.rocksTotal}`
+                : ` · ${this.activeRockInstances.length} Rock 2.0`;
+            txt.textContent = `${this.activePhaseLabel} · ${this.gpu.stepCount} st${rockStr}`;
+        }
+    }
+
+    _bindInput()
+    {
+        const c = this.canvas;
+        c.addEventListener('contextmenu', e => e.preventDefault());
+        c.addEventListener('pointerdown', (e) =>
+        {
+            c.setPointerCapture(e.pointerId);
+            this.dragging = (e.button === 2 || e.button === 1 || e.shiftKey) ? 'pan' : 'orbit';
+            this.lastPtr = [e.clientX, e.clientY];
+        });
+        c.addEventListener('pointermove', (e) =>
+        {
+            if (!this.dragging) return;
+            const dx = e.clientX - this.lastPtr[0];
+            const dy = e.clientY - this.lastPtr[1];
+            this.lastPtr = [e.clientX, e.clientY];
+            if (this.dragging === 'orbit')
+            {
+                this.goalYaw -= dx * 0.0055;
+                this.goalPitch = Clamp(this.goalPitch + dy * 0.0045, 0.03, 1.42);
+            }
+            else
+            {
+                const sc = this.goalDist * 0.0014;
+                const rx = Math.cos(this.goalYaw), rz = -Math.sin(this.goalYaw);
+                this.goalTarget[0] -= rx * dx * sc;
+                this.goalTarget[2] -= rz * dx * sc;
+                this.goalTarget[1] += dy * sc;
+            }
+        });
+        const up = () => { this.dragging = null; };
+        c.addEventListener('pointerup', up);
+        c.addEventListener('pointercancel', up);
+        c.addEventListener('wheel', (e) =>
+        {
+            e.preventDefault();
+            this.goalDist = Clamp(this.goalDist * Math.exp(e.deltaY * 0.0011), 35, 1900);
+        }, { passive: false });
+
+        window.addEventListener('keydown', (e) =>
+        {
+            if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+            this.keys.add(e.code);
+            if (e.code === 'Space')
+            {
+                e.preventDefault();
+                if (this.phaseQueue.length === 0) { this.livePlaying = !this.livePlaying; this._updateStatusUi(); }
+            }
+            else if (e.code === 'KeyR') this._setCameraFromPreset('hero', false);
+            else if (e.code === 'Digit1') this._setCameraFromPreset('hero', false);
+            else if (e.code === 'Digit2') this._setCameraFromPreset('ground', false);
+            else if (e.code === 'Digit3') this._setCameraFromPreset('aerial', false);
+            else if (e.code === 'Digit4') this._setCameraFromPreset('falloff', false);
+        });
+        window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    }
+}
+
+export const DESERT_VIEWER_SHADERS = { SKY_VERT, SKY_FRAG, PLAIN_VERT, PLAIN_FRAG, ROCK2_VERT, ROCK2_FRAG };
+
+if (typeof document !== 'undefined')
+{
+    const canvas = document.getElementById('dc-canvas');
+    if (canvas)
+    {
+        try
+        {
+            window.__desertApp = new DesertCanyonViewerApp(canvas);
+        }
+        catch (err)
+        {
+            const el = document.getElementById('dc-error');
+            if (el) { el.hidden = false; el.textContent = err?.message || String(err); }
+            console.error(err);
+        }
+    }
+}

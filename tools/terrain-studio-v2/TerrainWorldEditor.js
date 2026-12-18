@@ -589,11 +589,72 @@ class TerrainWorldStudioApp
         this.rebuildInspector();
 
         // Direct deep-link `?landform=canyons` (supports all 12 core landforms!)
+        // plus `?desertPreset=<id>&seed=<n>` and `?ws=rock2&rock2Desert=<id>&seed=<n>` from desert-canyons.html
         const Params = new URLSearchParams(window.location.search);
         const ReqLandform = Params.get('landform');
+        const ReqDesertPreset = Params.get('desertPreset');
+        const ReqRock2Desert = Params.get('rock2Desert');
+        const ReqSeed = Number(Params.get('seed'));
         if (ReqLandform && LANDFORM_ARCHETYPES[ReqLandform])
         {
             this.generateFullLandform(ReqLandform);
+        }
+        if (ReqDesertPreset)
+        {
+            import('./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218a').then((mod) =>
+            {
+                const preset = mod.DESERT_CANYON_MAP?.[ReqDesertPreset];
+                const Reg = this.getActiveRegion();
+                if (!preset || !Reg) return;
+                const seed = Number.isFinite(ReqSeed) && ReqSeed > 0 ? Math.floor(ReqSeed) : preset.defaultSeed;
+                Reg.name = preset.name;
+                Reg.resolution = Math.max(Reg.resolution || 160, 192);
+                Reg.shorelineBevel = 0.0;
+                Reg.baseElevation = 0.0;
+                Reg.stack = mod.buildEditableTerrainStudioStack(preset, seed, Reg.bounds);
+                this.activeLayerId = Reg.stack[0]?.id || null;
+                this.view3D.viewScope = 'solo';
+                const Sel = document.getElementById('scope-select');
+                if (Sel) Sel.value = 'solo';
+                if (this.workspaceMode !== '3d' && this.workspaceMode !== 'split') this.setWorkspaceMode('3d');
+                EvaluateTerrainRegion(this.world, Reg, this.activeLayerId);
+                Reg.meshDirty = true;
+                this.map2D.invalidateRegionPreview(Reg.id);
+                const Sim = this._ensureRegionGpuSim(Reg, false);
+                if (Sim)
+                {
+                    SyncGpuEngineFromRegionStack(Reg, Sim, this.gpuSim);
+                    Sim.params.materialTheme = preset.materialTheme;
+                    Object.assign(Sim.params, preset.terrainParams);
+                    Sim.params.seed = seed;
+                    Sim.uploadFromRegionRuntime(Reg);
+                }
+                this.view3D.frameRegion(Reg);
+                this.refreshChrome();
+                this.rebuildInspector();
+                this._refreshGpuSimUi();
+            }).catch((err) => console.warn('Failed to load desertPreset deep-link:', err));
+        }
+        if (ReqRock2Desert)
+        {
+            import('./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218a').then((mod) =>
+            {
+                if (!mod.DESERT_ROCK2_MAP?.[ReqRock2Desert]) return;
+                const seed = Number.isFinite(ReqSeed) && ReqSeed > 0 ? Math.floor(ReqSeed) : 1042;
+                const Next = mod.buildDesertRock2Document(ReqRock2Desert, seed, 'full');
+                this.rock2.stack = Next;
+                this.rock2.selectedLayerId = Next.layers[0]?.id || null;
+                this.rock2.selectedInstanceIndex = -1;
+                this.rock2.selectedWeatheringLayerId = Next.weatheringStack[0]?.id || null;
+                this.rock2.selectedSimLayerId = Next.simulationStack[0]?.id || null;
+                if (this.rock2View) this.rock2View.selectedInstanceIndex = -1;
+                if (this.workspaceMode !== 'rock2') this.setWorkspaceMode('rock2');
+                this._rebuildRock2StackNow(true);
+                this._syncRock2ToolbarButtons();
+                this.rock2View?.frameStack();
+                this.refreshChrome();
+                this.rebuildInspector();
+            }).catch((err) => console.warn('Failed to load rock2Desert deep-link:', err));
         }
 
         requestAnimationFrame(() =>
@@ -605,8 +666,8 @@ class TerrainWorldStudioApp
             this._refreshGpuSimUi();
         });
 
-        // Restore persisted workspace from IndexedDB / localStorage unless `?example` or `?landform` was requested
-        if (!window.location.search.includes('example') && !ReqLandform)
+        // Restore persisted workspace from IndexedDB / localStorage unless a deep-link preset was requested
+        if (!window.location.search.includes('example') && !ReqLandform && !ReqDesertPreset && !ReqRock2Desert)
         {
             this._restoreAutosaveIfAvailable();
         }

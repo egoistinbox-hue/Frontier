@@ -4,28 +4,28 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Desert Canyons Showcase — Terrain Studio v2 (Project Zero)</title>
-  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218p" />
-  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218p" />
+  <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261218q" />
+  <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261218q" />
   <script type="importmap">
   {
     "imports": {
-      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218p",
-      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218p",
-      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218p",
-      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218p",
-      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218p",
-      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218p",
-      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218p",
-      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218p",
-      "./Engine/DesertCanyon/RockSurfaceRelief.js": "./Engine/DesertCanyon/RockSurfaceRelief.js?v=20261218p",
-      "./Engine/DesertCanyon/CompositeGridBuilder.js": "./Engine/DesertCanyon/CompositeGridBuilder.js?v=20261218p",
-      "./Engine/DesertCanyon/DesertRock2Presets.js": "./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218p",
-      "./Engine/DesertCanyon/DesertRock2Worker.js": "./Engine/DesertCanyon/DesertRock2Worker.js?v=20261218p",
-      "./Engine/DesertCanyon/UnifiedSdfGorge.js": "./Engine/DesertCanyon/UnifiedSdfGorge.js?v=20261218p",
-      "./Engine/DesertCanyon/SandDunesOasisGenerator.js": "./Engine/DesertCanyon/SandDunesOasisGenerator.js?v=20261218p",
-      "./Engine/DesertCanyon/OasisFoliageSystem.js": "./Engine/DesertCanyon/OasisFoliageSystem.js?v=20261218p",
-      "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261218p",
-      "./Engine/RockCliff/RockFormation2Viewport.js": "./Engine/RockCliff/RockFormation2Viewport.js?v=20261218p"
+      "./Engine/Simulation/ErosionShaders5079.js": "./Engine/Simulation/ErosionShaders5079.js?v=20261218q",
+      "./Engine/Simulation/GpuErosionEngine5079.js": "./Engine/Simulation/GpuErosionEngine5079.js?v=20261218q",
+      "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261218q",
+      "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261218q",
+      "./Engine/DesertCanyon/DesertCanyonPresets.js": "./Engine/DesertCanyon/DesertCanyonPresets.js?v=20261218q",
+      "./Engine/DesertCanyon/Rock2TerrainEmbed.js": "./Engine/DesertCanyon/Rock2TerrainEmbed.js?v=20261218q",
+      "./Engine/DesertCanyon/WindErosionVisuals.js": "./Engine/DesertCanyon/WindErosionVisuals.js?v=20261218q",
+      "./Engine/DesertCanyon/CanyonOverhangField.js": "./Engine/DesertCanyon/CanyonOverhangField.js?v=20261218q",
+      "./Engine/DesertCanyon/RockSurfaceRelief.js": "./Engine/DesertCanyon/RockSurfaceRelief.js?v=20261218q",
+      "./Engine/DesertCanyon/CompositeGridBuilder.js": "./Engine/DesertCanyon/CompositeGridBuilder.js?v=20261218q",
+      "./Engine/DesertCanyon/DesertRock2Presets.js": "./Engine/DesertCanyon/DesertRock2Presets.js?v=20261218q",
+      "./Engine/DesertCanyon/DesertRock2Worker.js": "./Engine/DesertCanyon/DesertRock2Worker.js?v=20261218q",
+      "./Engine/DesertCanyon/UnifiedSdfGorge.js": "./Engine/DesertCanyon/UnifiedSdfGorge.js?v=20261218q",
+      "./Engine/DesertCanyon/SandDunesOasisGenerator.js": "./Engine/DesertCanyon/SandDunesOasisGenerator.js?v=20261218q",
+      "./Engine/DesertCanyon/OasisFoliageSystem.js": "./Engine/DesertCanyon/OasisFoliageSystem.js?v=20261218q",
+      "./Engine/RockCliff/RockFormationStackEngine.js": "./Engine/RockCliff/RockFormationStackEngine.js?v=20261218q",
+      "./Engine/RockCliff/RockFormation2Viewport.js": "./Engine/RockCliff/RockFormation2Viewport.js?v=20261218q"
     }
   }
   </script>
@@ -455,6 +455,10 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
       color: rgba(245,245,247,0.82); min-width: 58px;
     }
+    .dc-count-grid {
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 2px;
+    }
+    .dc-count-grid .pz-btn { padding: 4px 0; min-width: 0; font-size: 11px; text-align: center; }
   </style>
 </head>
 <body class="dc-viewer">
@@ -471,7 +475,7 @@
     <div style="display:flex;gap:4px;align-items:center;" role="group" aria-label="Quick map switch">
       <button class="pz-btn is-active" type="button" data-quick-map="s-bend-cathedral-canyon" title="Open standalone #11 S-Bend Cathedral Canyon (1×1)">#11 Canyon</button>
       <button class="pz-btn" type="button" data-quick-map="overhanging-water-gorge" title="Open standalone #12 Overhanging Gorge — 1 unified stacked-rock 3D SDF (1×1)">#12 Gorge (1 SDF)</button>
-      <button class="pz-btn" type="button" data-quick-map="sand-dunes-oasis" title="Open standalone #13 Sand Dunes &amp; Multi-Type Oasis with global desert sand palettes (1×1)">#13 Dunes &amp; Oasis</button>
+      <button class="pz-btn" type="button" data-quick-map="sand-dunes-oasis" title="Open standalone #13 Vast Sand Dunes &amp; Multi-Oasis Erg with global desert sand palettes (1×1)">#13 Dunes &amp; Oasis</button>
     </div>
     <div style="display:flex;gap:4px;align-items:center;" role="group" aria-label="Camera mode">
       <button class="pz-btn is-active" type="button" data-cam-mode="orbit" title="Orbit camera: Left-drag rotate, Right/Shift pan, Scroll zoom (WASD disabled) [C]">Orbit</button>
@@ -579,6 +583,23 @@
           </div>
 
           <div class="dc-sep"></div>
+          <div class="property-row">
+            <div class="dc-label-row">
+              <span class="property-label">Oasis Count (#13)</span>
+              <span id="dc-oasis-count-meta" class="dc-label-meta">1 oasis</span>
+            </div>
+            <div class="dc-count-grid" role="group" aria-label="Number of oases">
+              <button class="pz-btn" type="button" data-oasis-count="0" title="Pure sand sea (no oasis)">0</button>
+              <button class="pz-btn is-active" type="button" data-oasis-count="1" title="1 hero oasis">1</button>
+              <button class="pz-btn" type="button" data-oasis-count="2" title="2 oases across the erg">2</button>
+              <button class="pz-btn" type="button" data-oasis-count="3" title="3 oases across the erg">3</button>
+              <button class="pz-btn" type="button" data-oasis-count="4" title="4 oases across the erg">4</button>
+              <button class="pz-btn" type="button" data-oasis-count="5" title="5 oases across the erg">5</button>
+              <button class="pz-btn" type="button" data-oasis-count="6" title="6 oases across the erg">6</button>
+            </div>
+            <div class="dc-hint">0 = pure sand sea · up to 6 oases · Mixed Assorted combines all authentic types</div>
+          </div>
+
           <div class="property-row">
             <label class="property-label" for="dc-oasis-type">Oasis Type (#13)</label>
             <select id="dc-oasis-type" class="studio-select"></select>
@@ -1060,6 +1081,6 @@
 
   <div id="dc-error" hidden></div>
 
-  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218p"></script>
+  <script type="module" src="./Engine/DesertCanyon/DesertCanyonViewerApp.js?v=20261218q"></script>
 </body>
 </html>

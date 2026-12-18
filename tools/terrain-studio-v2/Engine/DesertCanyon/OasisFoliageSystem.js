@@ -528,7 +528,7 @@ void main() {
     }
     float groundY = terr.r + terr.g + terr.b;
     float camD = length(uCameraPos.xz - wxz);
-    float fade = 1.0 - smoothstep(680.0, 960.0, camD);
+    float fade = 1.0 - smoothstep(uDomain.x * 0.78, uDomain.x * 1.18, camD);
     if (fade < 0.05) {
         vNormal = vec3(0.0, 1.0, 0.0); vMeta = vec3(0.0);
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -794,12 +794,12 @@ export class OasisFoliageSystem
     }
 
     /** Populates palm groves, shoreline reed clumps, and sandstone boulders strictly from actual terrain water & slope. */
-    rebuild({ channels, worldSpan = 1000, seed = 13042, oasisType = 'braided-channel', palmAnchors = [], boulderZones = [] })
+    rebuild({ channels, worldSpan = 1000, seed = 13042, oasisType = 'braided-channel', oasisCount = 1, palmAnchors = [], boulderZones = [] })
     {
-        if (!channels || !channels.water || oasisType === 'none')
+        if (!channels || !channels.water || oasisType === 'none' || oasisCount <= 0)
         {
             this.clear();
-            if (!channels || oasisType !== 'none') return;
+            return;
         }
         const R = channels.res;
         const { bed, coarse, fine, water } = channels;
@@ -822,14 +822,15 @@ export class OasisFoliageSystem
         const shA = [], shB = [];
         const palmPts = [];
 
-        // 1. Scan strided coarse grid (200×200 -> ~2.5 ms) to collect actual shoreline cells & build reed beds + palm candidates
-        const stride = Math.max(1, Math.round(R / 220));
+        // 1. Scan strided coarse grid (~260×260) to collect actual shoreline cells across 1..6 oases
+        const stride = Math.max(1, Math.round(R / 260));
         const shoreCells = [];
         const dryNearCells = [];
-        const searchR1 = Math.max(2, Math.round(9.0 / cell));
-        const searchR2 = Math.max(4, Math.round(28.0 / cell));
+        const searchR1 = Math.max(2, Math.round(Math.max(10.0, cell * 3.5) / cell));
+        const searchR2 = Math.max(4, Math.round(30.0 / cell));
+        const maxScanR = half * 0.78;
 
-        if (oasisType !== 'none')
+        if (oasisType !== 'none' && oasisCount > 0)
         {
             for (let iz = 6; iz < R - 6; iz += stride)
             {
@@ -837,7 +838,7 @@ export class OasisFoliageSystem
                 for (let ix = 6; ix < R - 6; ix += stride)
                 {
                     const wx = -half + ix * cell;
-                    if (Math.hypot(wx, wz) > half * 0.72) continue;
+                    if (Math.hypot(wx, wz) > maxScanR) continue;
                     const wd = wAt(ix, iz);
                     if (wd > 0.24) continue;
                     const sl = slopeAt(ix, iz);
@@ -867,8 +868,14 @@ export class OasisFoliageSystem
                 }
             }
 
-            // 2. Dense organic shoreline reed/sedge tufts along all channels & sandbar island margins (max ~3400)
-            const maxReeds = 3400;
+            // 2. Dense organic shoreline reed/sedge tufts along all channels & sandbar island margins (scales with oasis count)
+            // Deterministic shuffle so every oasis (1..6) receives balanced reed coverage before hitting maxReeds
+            for (let i = shoreCells.length - 1; i > 0; i--)
+            {
+                const j = Math.floor(rng.float() * (i + 1));
+                const tmp = shoreCells[i]; shoreCells[i] = shoreCells[j]; shoreCells[j] = tmp;
+            }
+            const maxReeds = Math.min(9200, 3400 + Math.max(0, oasisCount - 1) * 1450);
             if (shoreCells.length > 0)
             {
                 const tuftsPerCell = Clamp(Math.ceil(maxReeds / shoreCells.length), 1, 5);
@@ -923,7 +930,7 @@ export class OasisFoliageSystem
                 return true;
             };
 
-            const maxPalms = 92;
+            const maxPalms = Math.min(280, 92 + Math.max(0, oasisCount - 1) * 44);
             for (const [ax, az, rad, cnt] of palmAnchors)
             {
                 let placed = 0;
@@ -991,12 +998,13 @@ export class OasisFoliageSystem
                 }
             }
         }
-        // Sparse small desert pebble scatter on corridor floor & sandbars
-        if (oasisType !== 'none')
+        // Sparse small desert pebble scatter near oases & sandbars
+        if (oasisType !== 'none' && oasisCount > 0)
         {
-            for (let k = 0; k < 75; k++)
+            const pCnt = Math.min(220, 75 + Math.max(0, oasisCount - 1) * 32);
+            for (let k = 0; k < pCnt; k++)
             {
-                tryAddBoulder(rng.signed() * half * 0.56, rng.signed() * half * 0.56, 0.65, 1.85);
+                tryAddBoulder(rng.signed() * half * 0.72, rng.signed() * half * 0.72, 0.8, 2.2);
             }
         }
 

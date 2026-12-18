@@ -2546,7 +2546,7 @@ export class GpuErosionEngine5079 {
       gl.uniform4f(this._u(prog, 'uPalRockA'), pal.rockA[0], pal.rockA[1], pal.rockA[2], 1.0);
       gl.uniform4f(this._u(prog, 'uPalRockB'), pal.rockB[0], pal.rockB[1], pal.rockB[2], pal.waterStyle ?? 1.0);
       gl.uniform4f(this._u(prog, 'uPalCoarse'), pal.coarse[0], pal.coarse[1], pal.coarse[2], noFol);
-      gl.uniform4f(this._u(prog, 'uPalFine'), pal.fine[0], pal.fine[1], pal.fine[2], pal.rippleAmp ?? 1.0);
+      gl.uniform4f(this._u(prog, 'uPalFine'), pal.fine[0], pal.fine[1], pal.fine[2], pal.oasisMode ?? 1.0);
     } else {
       gl.uniform4f(this._u(prog, 'uPalRockA'), 0, 0, 0, 0);
       gl.uniform4f(this._u(prog, 'uPalRockB'), 0, 0, 0, 0);

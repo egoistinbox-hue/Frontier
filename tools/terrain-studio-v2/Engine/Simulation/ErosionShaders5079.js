@@ -4230,37 +4230,6 @@ void main() {
     vec3 stossSand = fineAlluvialCol * mix(vec3(1.03), vec3(1.06, 1.04, 0.98), satF);
     vec3 slipSand  = fineAlluvialCol * mix(vec3(0.76), vec3(0.80, 0.70, 0.66), satF);
     surfaceAlbedo = mix(surfaceAlbedo, mix(stossSand, slipSand, leeSlipMask), sandCover * 0.96);
-
-    // Optional crisp aeolian wind-ripple normal relief (uPalFine.w > 1.5; pure normal perturbation, albedo stays flat!)
-    if (uPalFine.w > 1.5 && uViewMode == 0) {
-      vec2 cDir = vec2(-wDir.y, wDir.x);
-      float along = dot(vWorldPos.xz, wDir);
-      float across = dot(vWorldPos.xz, cDir);
-      // Gentle organic wave forking so ripples curve naturally across sweeping dune flanks (zero synthetic stripes!)
-      float warp = 1.95 * sin(across * 0.048 + along * 0.022 + 0.7)
-                 + 0.85 * sin(across * 0.115 - along * 0.055 + 2.1);
-      float ph1 = (along + warp) * 1.38;
-      float ph2 = (along + warp * 1.18 + 0.45 * sin(across * 0.19)) * 2.95;
-      float camD = length(uCameraPos - vWorldPos);
-      float fade1 = 1.0 - smoothstep(520.0, 1180.0, camD);
-      float fade2 = 1.0 - smoothstep(210.0, 560.0, camD);
-      // Asymmetric sawtooth-like slope derivative (steeper lee face, gentler windward stoss)
-      float d1 = (cos(ph1) + 0.36 * cos(2.0 * ph1 - 0.55)) * fade1;
-      float d2 = (cos(ph2) + 0.28 * cos(2.0 * ph2 - 0.45)) * fade2 * 0.48;
-      float edgeMask = 1.0;
-      if (uEdgePlainCol.w > 0.5) {
-        vec2 dpR = (vUv - vec2(0.5)) * 2.0;
-        edgeMask = 1.0 - smoothstep(uEdgeFalloff.x, uEdgeFalloff.y, length(dpR));
-      }
-      // Strongest on wind-swept dune flanks; smoothly attenuated on steep 34° avalanche slipfaces & damp banks
-      float ripStr = clamp((uPalFine.w - 1.0) * 0.22, 0.0, 0.42)
-                   * sandCover * edgeMask
-                   * (1.0 - leeSlipMask * 0.72)
-                   * smoothstep(0.06, 0.32, max(0.0, bedNormal.y - 0.42));
-      float dw1 = 0.022 * 1.95 * cos(across * 0.048 + along * 0.022 + 0.7);
-      vec2 gradXZ = (wDir * (d1 + d2) * (1.0 + dw1) + cDir * (d1 * 0.06)) * ripStr;
-      bedNormal = safeNorm3(vec3(bedNormal.x - gradXZ.x, bedNormal.y, bedNormal.z - gradXZ.y), bedNormal);
-    }
   }
 
   float wetness = isSideSkirt ? 0.0 : smoothstep(0.002, 0.032, tC.a);

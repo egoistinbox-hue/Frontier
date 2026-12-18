@@ -3,30 +3,24 @@
                                                                INDEX.HTML
 ===========================================================================================================================================-->
 <!-- =========================================================================
-  TERRAIN STUDIO v2 — PORT (SDF Terrain Studio · RockFormation 2.0 · Rock Studio 3.0 · Landscape Editor)
+  TERRAIN STUDIO v2 — Pure-GPU 5079e133 Solver · RockFormation 2.0 · Project Zero UI
   Imported from: egoistinbox-hue/Frontier @ arena/3251b1d1-frontier (Experimental/TerrainWorldEditor/,
-  commit 5d20e14d, which builds on 40ba7d78 and retains RockFormation 2.0, Landscape Editor, and
-  adds Rock Studio 3.0; vendored three.module.min.js copied from Experimental/UtahCliffs/vendor/).
-  Note: SultanAladin/Frontier @ arena/c99de660-frontier did not include Experimental/TerrainWorldEditor/
-  when importing 40ba7d7, so this branch is the exact upstream source.
-  NOTE: This is the NEWER PORT of the 5079e133 erosion solver (Engine/Simulation/*5079.js) with
-  expanded multi-region world authoring, RockFormation 2.0, Rock Studio 3.0, and SDF Landscape Editor
-  tools. The ORIGINAL version with the full legacy renderer/visuals & stack pipeline is preserved
-  alongside it in ../terrain-studio-original/ (see ../TERRAIN_STUDIO_PORT_AUDIT.md for differences).
+  commit 5d20e14d) with v22 pure-GPU overhaul (Engine/Simulation/*5079.js + GrassSystem5079.js) and
+  v23 Project Zero Editor UI cleanup (Rock Formation 1.0 & Rock Studio 3.0 removed; zero external JS deps).
+  Original 5079e133 reference lives alongside in ../terrain-studio-original/ (see ../TERRAIN_STUDIO_PORT_AUDIT.md).
 ========================================================================= -->
-<!-- Frontier · SDF Terrain Studio: Infinite 2D Sparse-Tile World Mask + Multi-Terrain 3D Ocean + Thin-Slab SDF + 3D Spline Gizmo Studio
-     styled 1:1 in the Experimental Remastered (3D Clay Studio / Sun Inspector / Fluid Editor) studio UI system. -->
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0b0b0b" />
+    <meta name="theme-color" content="#090909" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
-    <title>Terrain Studio v2 (Port · RockFormation 2.0 / 3.0 &amp; Landscape Editor) — Frontier</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23161616'/%3E%3Cpath d='M5 23l7-12 5 7 4-5 6 10z' fill='%23eff4cf'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261216a" />
+    <title>Frontier · Terrain Studio</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23161616'/%3E%3Cpath d='M5 23l7-12 5 7 4-5 6 10z' fill='%23ffffff'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./TerrainWorldEditor.css?v=20261217b" />
+    <link rel="stylesheet" href="./Styles/ProjectZeroTheme.css?v=20261217b" />
     <script type="importmap">
     {
         "imports": {
@@ -34,7 +28,6 @@
             "./Engine/RockCliff/Core/SparseSdfBrickGrid.js": "./Engine/RockCliff/Core/SparseSdfBrickGrid.js?v=20261201k",
             "./Engine/RockCliff/Core/QefDualContour.js": "./Engine/RockCliff/Core/QefDualContour.js?v=20261201k",
             "./Engine/RockCliff/PureSdfFractureEngine.js": "./Engine/RockCliff/PureSdfFractureEngine.js?v=20261201k",
-            "./Engine/RockCliff/FractureLabViewport.js": "./Engine/RockCliff/FractureLabViewport.js?v=20261201k",
             "./Engine/RockCliff/RockWeatheringStackEngine.js": "./Engine/RockCliff/RockWeatheringStackEngine.js?v=20261201k",
             "./Engine/RockCliff/WindRegime.js": "./Engine/RockCliff/WindRegime.js?v=20261201k",
             "./Engine/RockCliff/WindFieldDebug.js": "./Engine/RockCliff/WindFieldDebug.js?v=20261201k",
@@ -54,487 +47,459 @@
             "./Engine/Simulation/StratigraphicColumn.js": "./Engine/Simulation/StratigraphicColumn.js?v=20261201k",
             "./Engine/Simulation/WindFieldDebug.js": "./Engine/Simulation/WindFieldDebug.js?v=20261201k",
             "./Engine/Simulation/RockCalving5079.js": "./Engine/Simulation/RockCalving5079.js?v=20261201k",
-            "./Engine/CanyonPathTunnel.js": "./Engine/CanyonPathTunnel.js?v=20261216a",
-            "./Engine/CanyonRockStudio3Viewport.js": "./Engine/CanyonRockStudio3Viewport.js?v=20261216a",
-            "three": "./vendor/three.module.min.js?v=20261216a",
-            "./StudioControls.js": "./StudioControls.js?v=20261201k"
+            "./StudioControls.js": "./StudioControls.js?v=20261217b"
         }
     }
     </script>
-    <script type="module" src="./TerrainWorldEditor.js?v=20261217a"></script>
+    <script type="module" src="./TerrainWorldEditor.js?v=20261217b"></script>
 </head>
 <body class="ws-3d">
-    <div id="app">
-        <!-- Top Studio Header: Frontier logomark, slanted terrain tabs, pill workspace nav, live engine pill & export -->
-        <header class="app-header">
-            <div class="brand">
-                <span class="brand-mark">frontier<span class="brand-dot">.</span></span>
-                <span class="experimental">SDF TERRAIN STUDIO</span>
+    <!-- Top Center Project Zero Trapezoidal Notch -->
+    <button id="pz-notch-btn" class="pz-notch-btn" type="button" title="Quick Controls &amp; Shortcuts">
+        <span class="pz-notch-dot"></span>
+        <span>Frontier · Terrain Studio</span>
+    </button>
+
+    <div id="app" class="pz-app">
+        <!-- Slim Project Zero Header -->
+        <header class="pz-header">
+            <div class="pz-header-left">
+                <button id="toggle-left-btn" class="pz-icon-btn" type="button" title="Toggle Outliner" aria-label="Toggle Outliner"></button>
+
+                <div class="pz-menu-wrap pz-terrain-only">
+                    <button class="pz-pill-btn pz-region-btn" data-popover="region-popover" type="button" title="Switch Terrain Region">
+                        <span id="active-region-label">Terrain 01</span>
+                        <span class="pz-caret" data-glyph="ChevronDown"></span>
+                    </button>
+                    <div id="region-popover" class="pz-popover" role="menu">
+                        <div class="pz-pop-label">Terrain Regions</div>
+                        <div id="region-tabs" role="tablist" aria-label="Terrain Bounds Regions"></div>
+                        <div class="pz-pop-sep"></div>
+                        <button id="new-scene-btn" class="pz-pop-item" type="button">
+                            <span data-glyph="Plus"></span>
+                            <span>New Terrain Bounds</span>
+                            <span class="pz-pop-sub">R</span>
+                        </button>
+                    </div>
+                </div>
+
+                <button id="open-content-btn" class="pz-pill-btn" type="button" title="Open Content Browser (Ctrl+Space)">
+                    <span data-glyph="Folder"></span>
+                    <span>Content</span>
+                </button>
             </div>
 
-            <div class="document-dock">
-                <div id="region-tabs" class="document-tabs" role="tablist" aria-label="Terrain Bounds Regions"></div>
-                <button id="new-scene-btn" class="icon-button" type="button" title="Draw or add a new Terrain Bounds Region (R)" aria-label="New Terrain Bounds">+</button>
+            <div class="pz-header-center">
+                <nav class="pz-seg top-nav" aria-label="Workspace views">
+                    <button class="nav-button active" data-ws="3d" type="button">3D</button>
+                    <button class="nav-button" data-ws="2d" type="button">2D</button>
+                    <button class="nav-button" data-ws="split" type="button">Split</button>
+                    <button class="nav-button" data-ws="rock2" type="button">Rock 2.0</button>
+                </nav>
             </div>
 
-            <nav class="top-nav" aria-label="Workspace views">
-                <button class="nav-button" data-ws="2d" type="button">2D Mask <small>1</small></button>
-                <button class="nav-button active" data-ws="3d" type="button">3D Landscape <small>2</small></button>
-                <button class="nav-button" data-ws="split" type="button">Split 2D + 3D <small>3</small></button>
-                <button class="nav-button" data-ws="fracture" type="button">Rock Formation <small>4</small></button>
-                <button class="nav-button" data-ws="rock2" type="button">RockFormation 2.0 <small>5</small></button>
-                <button class="nav-button" data-ws="rock3" type="button">Rock Studio 3.0 <small>6</small></button>
-                <!-- Original external link ../SdfSculptEditor/index.html omitted (not in this repo) -->
-                <a class="nav-button" href="/" style="text-decoration:none">Frontier Viewer ↗</a>
-            </nav>
+            <div class="pz-header-right">
+                <button id="undo-btn" class="pz-icon-btn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+                <button id="redo-btn" class="pz-icon-btn" type="button" title="Redo (Ctrl+Y)" aria-label="Redo"></button>
 
-            <div class="header-end">
-                <span class="live-engine-tag" id="engine-pill"><i></i><span id="engine-pill-text">PURE-SDF · 60 FPS</span></span>
-                <button id="undo-btn" class="icon-button" type="button" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
-                <button id="redo-btn" class="icon-button" type="button" title="Redo (Ctrl+Y)" aria-label="Redo"></button>
-                <button id="import-btn" class="button" type="button" title="Load Open-World Terrain .json project">Import</button>
-                <input type="file" id="FileLoadJson" accept=".json" hidden />
-                <button id="export-button" class="button export-button" type="button" title="Bake Pure-SDF terrain &amp; export watertight Wavefront .OBJ triangles">Export .OBJ</button>
+                <div class="pz-menu-wrap">
+                    <button class="pz-pill-btn" data-popover="file-popover" type="button">
+                        <span>File</span>
+                        <span class="pz-caret" data-glyph="ChevronDown"></span>
+                    </button>
+                    <div id="file-popover" class="pz-popover align-right" role="menu">
+                        <div class="pz-pop-label">Project</div>
+                        <button id="import-btn" class="pz-pop-item" type="button">
+                            <span data-glyph="File"></span>
+                            <span>Import .JSON…</span>
+                        </button>
+                        <button id="dock-save-json-btn" class="pz-pop-item" type="button">
+                            <span data-glyph="Download"></span>
+                            <span>Save .JSON</span>
+                        </button>
+                        <div class="pz-pop-sep"></div>
+                        <div class="pz-pop-label">Export</div>
+                        <button id="export-button" class="pz-pop-item" type="button">
+                            <span data-glyph="Download"></span>
+                            <span>Export .OBJ</span>
+                        </button>
+                        <button id="export-stl-menu-btn" class="pz-pop-item pz-terrain-only" type="button">
+                            <span data-glyph="Download"></span>
+                            <span>Export .STL</span>
+                        </button>
+                        <div class="pz-pop-sep"></div>
+                        <button id="reset-demo-btn" class="pz-pop-item" type="button">
+                            <span data-glyph="Reset"></span>
+                            <span>Reset Demo World</span>
+                        </button>
+                    </div>
+                    <input type="file" id="FileLoadJson" accept=".json" hidden />
+                </div>
+
+                <div class="pz-menu-wrap" id="fps-menu-wrap">
+                    <button class="pz-fps-pill" data-popover="telemetry-popover" type="button" title="Engine Telemetry">
+                        <i></i>
+                        <span id="engine-pill-text">60 FPS</span>
+                    </button>
+                    <div id="telemetry-popover" class="pz-popover align-right wide" role="dialog" aria-label="Telemetry">
+                        <div class="pz-pop-label">Engine Status</div>
+                        <div class="pz-pop-stat-list">
+                            <div id="status-main">Terrain 01</div>
+                            <div id="status-mesh" class="tabular">5079 Fidelity GPU · 0 CPU Erosion</div>
+                            <div id="status-tiles" class="tabular">Sparse 2D Tiles: 0</div>
+                            <div id="status-slab" class="tabular">Thin SDF Base: -6.5 m</div>
+                            <div id="hud-3d-scope" class="tabular">3 TERRAINS</div>
+                            <div id="hud-slab-floor" class="tabular">-6.5 m</div>
+                            <div id="hud-tris-count" class="tabular">0</div>
+                            <div id="hud-sim-season" class="tabular">GPU Ready</div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </header>
 
-        <!-- Three Floating 22px Charcoal Studio Panels: Outliner | Stage | Contextual Inspector -->
-        <main class="workspace" id="studio-workspace">
-            <!-- LEFT: Outliner + Quick Landform & Spline Library -->
-            <aside class="left-panel" id="left-panel">
-                <div class="outliner-heading">
-                    <div>
-                        <h1 id="left-panel-title">Outliner</h1>
-                        <span class="outliner-subtitle" id="outliner-subtitle">3 Terrains · 16 Sparse Tiles</span>
-                    </div>
-                    <div class="outliner-heading-actions">
-                        <button id="compact-outliner" class="icon-button" type="button" title="Compact outliner" aria-label="Compact outliner"></button>
-                        <button id="add-button" class="icon-button" type="button" title="Quick-add a Layer" aria-label="Add Layer"></button>
-                    </div>
-                </div>
-
-                <!-- Census Tiles -->
-                <div class="scene-statistics">
-                    <div class="scene-stat">
-                        <span class="stat-symbol enabled-symbol" id="stat-active-icon"></span>
-                        <span class="stat-label" id="stat-label-1">Terrains ON</span>
-                        <strong id="stat-terrains-on">3</strong>
-                    </div>
-                    <div class="scene-stat">
-                        <span class="stat-symbol cutter-symbol" id="stat-spline-icon" style="background:rgba(239,244,207,0.16);color:#eff4cf"></span>
-                        <span class="stat-label" id="stat-label-2">Layers &amp; Splines</span>
-                        <strong id="stat-layers-total">9</strong>
+        <!-- Three Floating Project Zero Panels: Outliner | Stage | Entity Inspector -->
+        <main class="pz-workspace workspace" id="studio-workspace">
+            <!-- LEFT: Unified Outliner & Layer Stack -->
+            <aside class="pz-left left-panel" id="left-panel">
+                <div class="pz-left-head">
+                    <h1 id="left-panel-title">Outliner</h1>
+                    <span class="pz-count-pill tabular" id="outliner-count-pill">0</span>
+                    <span class="pz-spacer"></span>
+                    <div class="pz-menu-wrap">
+                        <button id="add-button" class="pz-icon-btn sm" data-popover="spawn-popover" type="button" title="Add Layer or Entity" aria-label="Add Layer"></button>
+                        <div id="spawn-popover" class="pz-popover align-right" role="menu"></div>
                     </div>
                 </div>
 
-                <label class="search scene-search">
+                <!-- RockFormation 2.0 dedicated 3-stack switcher integrated into left panel -->
+                <div id="rock2-panel-tabs" role="tablist" aria-label="RockFormation 2.0 Stack Mode">
+                    <button data-r2panel="outliner" class="rock2-panel-tab active" type="button">Outliner</button>
+                    <button data-r2panel="weathering" class="rock2-panel-tab" type="button">Weather <span class="r2-wth-badge" id="rock2-weathering-count">0</span></button>
+                    <button data-r2panel="simulation" class="rock2-panel-tab" type="button">Sim <span class="r2-wth-badge r2-sim-badge" id="rock2-sim-count">0</span></button>
+                </div>
+
+                <label class="pz-search">
                     <span id="search-icon-slot"></span>
-                    <input type="search" id="scene-search" placeholder="Search terrains, masks, splines…" aria-label="Search terrain outliner" />
+                    <input type="search" id="scene-search" placeholder="Filter layers…" aria-label="Filter outliner" />
                 </label>
 
-                <div class="scene-filters" id="scene-filters" aria-label="Outliner category filters">
+                <div class="pz-filters" id="scene-filters" aria-label="Outliner category filters">
                     <button data-filter="all" class="active" type="button">All</button>
-                    <button data-filter="terrains" type="button">Terrains</button>
-                    <button data-filter="splines" type="button">Splines</button>
-                    <button data-filter="masks" type="button">2D Masks</button>
+                    <button data-filter="terrains" type="button"><i class="fdot" style="background:#3ecf8e"></i>Terrain</button>
+                    <button data-filter="forms" type="button"><i class="fdot" style="background:#7ab8ff"></i>Form</button>
+                    <button data-filter="sim" type="button"><i class="fdot" style="background:#ffb238"></i>Sim</button>
+                    <button data-filter="masks" type="button"><i class="fdot" style="background:#c5a3ff"></i>Mask</button>
                 </div>
 
-                <div class="panel-scroll outliner-scroll" id="OutlinerScroll">
+                <div class="pz-scroll outliner-scroll" id="OutlinerScroll">
                     <div class="panel-content" id="OutlinerContent"></div>
                 </div>
 
-                <!-- Embedded Add Layer & 3D Spline / Basic Rock Node Quick Library -->
-                <div class="library" id="quick-library">
-                    <div class="panel-heading">
-                        <span id="quick-lib-title">Add Layer &amp; Splines</span>
-                        <span class="count" id="quick-lib-count">7</span>
-                    </div>
-                    <div class="quick-lib-scroll" id="quick-add-list"></div>
+                <div class="pz-left-footer">
+                    <span id="left-footer-label">0 shown</span>
+                    <span id="outliner-hidden-label" class="tabular"></span>
                 </div>
 
-                <div class="left-footer">
-                    <span class="footer-dot"></span>
-                    <span id="left-footer-label">Infinite Sparse 2D Mask · Thin-Slab SDF</span>
-                </div>
+                <div class="pz-resize-grip right" id="resize-left-grip" aria-hidden="true"></div>
             </aside>
 
-            <!-- CENTER: Dominant 2D / 3D / Split Stage + Lower Transport & History Strip -->
-            <section class="center-panel" id="center-panel">
-                <div class="viewport-bar">
-                    <span id="viewport-title-icon"></span>
-                    <strong id="stage-bar-title">Stage</strong>
-                    <span class="bar-divider"></span>
-
-                    <select id="scope-select" aria-label="3D multi-terrain view scope" title="Work on all enabled terrains, multi-selected terrains, or solo active terrain">
-                        <option value="all" selected>Scope · All Enabled</option>
-                        <option value="selected">Scope · Selected</option>
-                        <option value="solo">Scope · Solo Active</option>
-                    </select>
-
-                    <select id="lens-select" aria-label="3D diagnostic shading lens">
-                        <option value="0" selected>Lens · Geological Studio</option>
-                        <option value="1">Lens · Falloff / Cut-Fill</option>
-                        <option value="2">Lens · Elevation &amp; Contours</option>
-                        <option value="3">Lens · Slope &amp; Cliff Angle</option>
-                        <option value="4">Lens · 25m Metric Grid</option>
-                        <option value="5">Lens · Cryosphere (Snow &amp; Ice)</option>
-                        <option value="6">Lens · Hydrology (Water Depth)</option>
-                        <option value="9">Lens · Mineral Seepage</option>
-                        <option value="10">Lens · Frost Damage</option>
-                        <optgroup label="Gaea Data Maps" id="lens-map-group"></optgroup>
-                    </select>
-
-                    <div class="sym-cluster">
-                        <button class="sym-pill active" id="pill-add-landform" type="button" title="Add a Parametric SDF Basic Landform (Volcano, Alpine Horn, Mesa, Canyon, Fault, Dune, Cenote, Atoll) with interactive 3D Gizmo">+ Landform</button>
-                        <button class="sym-pill" id="pill-add-spline" type="button" title="Add a new 3D Spline Layer with Up/Down Y Gizmo">+ Spline</button>
-                        <button class="sym-pill" id="pill-place-knot" type="button" title="Click directly on 3D terrain to place new spline knots (K)">+ Place Knot</button>
+            <!-- CENTER: Uncluttered Stage + Strictly ONE Bottom Timeline/Slider Pill -->
+            <section class="pz-center center-panel" id="center-panel">
+                <!-- Quiet Top-Left Stage Popovers -->
+                <div class="pz-stage-top">
+                    <div class="pz-stage-chip pz-terrain-only">
+                        <select id="lens-select" aria-label="Shading lens">
+                            <option value="0" selected>Studio</option>
+                            <option value="1">Falloff / Cut-Fill</option>
+                            <option value="2">Elevation</option>
+                            <option value="3">Slope</option>
+                            <option value="4">25m Grid</option>
+                            <option value="5">Snow &amp; Ice</option>
+                            <option value="6">Hydrology</option>
+                            <option value="9">Mineral Seepage</option>
+                            <option value="10">Frost Damage</option>
+                            <optgroup label="Gaea Data Maps" id="lens-map-group"></optgroup>
+                        </select>
                     </div>
 
-                    <div class="viewport-bar-end">
-                        <button id="toggle-ocean-btn" class="button pill-btn active" type="button" title="Toggle 3D Ocean ON/OFF to inspect thin flat SDF underside (W)">Ocean ON</button>
-                        <button id="toggle-wind-btn" class="button pill-btn" type="button" title="Toggle 3D Meteorological Wind Flow Vector Field Overlay">Wind</button>
-                        <button id="toggle-gizmo-btn" class="icon-button active" type="button" title="Toggle 3D Landform &amp; Spline XYZ Gizmo (G)" aria-label="Toggle 3D Gizmo"></button>
-                        <button id="toggle-bounds-btn" class="icon-button active" type="button" title="Toggle 3D Terrain Bounds Cages" aria-label="Toggle 3D Bounds"></button>
-                        <button id="toggle-contours-btn" class="icon-button" type="button" title="Toggle 25m/100m Topographic Contours" aria-label="Toggle Contours"></button>
-                        <button id="focus-btn" class="icon-button" type="button" title="Frame All Visible Terrains (F)" aria-label="Frame World"></button>
-                        <button id="maximize-btn" class="icon-button" type="button" title="Maximize Stage (Tab)" aria-label="Maximize Stage"></button>
+                    <div class="pz-menu-wrap pz-terrain-only">
+                        <button class="pz-stage-chip" data-popover="view-popover" type="button">
+                            <span>View</span>
+                            <span class="pz-caret" data-glyph="ChevronDown"></span>
+                        </button>
+                        <div id="view-popover" class="pz-popover wide" role="dialog" aria-label="Viewport options">
+                            <div class="pz-pop-label">Overlays</div>
+                            <div class="pz-pop-toggles">
+                                <button id="toggle-ocean-btn" class="pz-pop-toggle active" type="button">Ocean ON</button>
+                                <button id="toggle-wind-btn" class="pz-pop-toggle" type="button">Wind</button>
+                                <button id="toggle-gizmo-btn" class="pz-pop-toggle active" type="button">Gizmo</button>
+                                <button id="toggle-bounds-btn" class="pz-pop-toggle active" type="button">Bounds</button>
+                                <button id="toggle-contours-btn" class="pz-pop-toggle" type="button">Contours</button>
+                                <button id="maximize-btn" class="pz-pop-toggle" type="button">Maximize</button>
+                            </div>
+                            <div class="pz-pop-sep"></div>
+                            <div class="pz-pop-field">
+                                <label for="render-mode-select">Render Engine</label>
+                                <select id="render-mode-select">
+                                    <option value="fidelity5079" selected>5079 Fidelity GPU</option>
+                                    <option value="sdf-raymarch">Pure-SDF Raymarch</option>
+                                </select>
+                            </div>
+                            <div class="pz-pop-field">
+                                <label for="scope-select">Visible Scope</label>
+                                <select id="scope-select">
+                                    <option value="all" selected>All Enabled</option>
+                                    <option value="selected">Selected</option>
+                                    <option value="solo">Solo Active</option>
+                                </select>
+                            </div>
+                            <div class="pz-pop-field">
+                                <label for="dock-atmos-select">Atmosphere</label>
+                                <select id="dock-atmos-select">
+                                    <option value="0" selected>Obsidian Studio</option>
+                                    <option value="1">Coastal Dusk</option>
+                                    <option value="2">Soft Daylight</option>
+                                </select>
+                            </div>
+                            <div class="pz-pop-field">
+                                <label for="dock-exposure-range"><span>Exposure</span><span id="dock-exposure-val" class="tabular">0.94</span></label>
+                                <input id="dock-exposure-range" class="pill-range" type="range" min="0.35" max="1.65" step="0.02" value="0.94" />
+                            </div>
+                        </div>
                     </div>
+
+                    <div class="pz-menu-wrap pz-rock2-only">
+                        <button class="pz-stage-chip" data-popover="r2-render-popover" type="button">
+                            <span>Render</span>
+                            <span class="pz-caret" data-glyph="ChevronDown"></span>
+                        </button>
+                        <div id="r2-render-popover" class="pz-popover wide" role="dialog" aria-label="Rock 2.0 Render">
+                            <div class="pz-pop-toggles">
+                                <button id="rock2-mode-ray-btn" class="pz-pop-toggle active" type="button">GPU SDF</button>
+                                <button id="rock2-mode-qef-btn" class="pz-pop-toggle" type="button">QEF Mesh</button>
+                            </div>
+                            <div class="pz-pop-field">
+                                <label for="rock2-lens-select">Shading Lens</label>
+                                <select id="rock2-lens-select">
+                                    <option value="0" selected>Plain Stone</option>
+                                    <option value="1">Clay Maquette</option>
+                                    <option value="2">SDF AO</option>
+                                    <option value="3">Normals</option>
+                                    <option value="4">Erosion Δ</option>
+                                    <option value="5">Runoff / Wind</option>
+                                    <option value="6">Hardness</option>
+                                </select>
+                            </div>
+                            <button id="rock2-wire-btn" class="pz-pop-toggle" type="button" style="display:none">Wireframe</button>
+                        </div>
+                    </div>
+
+                    <div class="pz-menu-wrap pz-rock2-only">
+                        <button class="pz-stage-chip" data-popover="r2-overlay-popover" type="button">
+                            <span>Overlays</span>
+                            <span class="pz-caret" data-glyph="ChevronDown"></span>
+                        </button>
+                        <div id="r2-overlay-popover" class="pz-popover wide" role="dialog" aria-label="Rock 2.0 Overlays">
+                            <div class="pz-pop-toggles">
+                                <button id="rock2-gizmo-btn" class="pz-pop-toggle active" type="button">Gizmos</button>
+                                <button id="rock2-bool-ghosts-btn" class="pz-pop-toggle active" type="button">Bool Ghosts</button>
+                                <button id="rock2-rain-particles-btn" class="pz-pop-toggle" type="button">Rain Drops</button>
+                                <button id="rock2-wind-debug-btn" class="pz-pop-toggle" type="button">Wind Debug</button>
+                            </div>
+                            <div class="pz-pop-sep"></div>
+                            <div class="pz-pop-toggles">
+                                <button id="rock2-clean-floaters-btn" class="pz-pop-toggle" type="button">Clean Floaters</button>
+                                <button id="rock2-weathering-btn" class="pz-pop-toggle" type="button">Weathering</button>
+                                <button id="rock2-sim-btn" class="pz-pop-toggle" type="button">Sim Stack</button>
+                                <button id="rock2-sim-play-btn" class="pz-pop-toggle" type="button">▶ Sim</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button id="focus-btn" class="pz-stage-chip" type="button" title="Frame All (F)">Frame</button>
                 </div>
 
-                <!-- Always-Visible 12 Full-Scale Landform Bar (1-click Generate or Stack onto any 3D Terrain!) -->
-                <div class="landform-stage-bar" id="landform-stage-bar" role="toolbar" aria-label="12 Full-Scale Pure-SDF Landforms">
-                    <div class="landform-mode-toggle" title="Choose whether clicking a landform replaces the active terrain for instant full-scale preview, or stacks it as a new composable SDF layer">
-                        <button id="lf-mode-preview" class="lf-mode-btn active" type="button">Generate Full</button>
-                        <button id="lf-mode-stack" class="lf-mode-btn" type="button">+ Add Layer</button>
-                    </div>
-                    <div class="landform-pill-strip" id="landform-pill-strip"></div>
+                <!-- Contextual Brush Width Chip (visible only when a brush tool is active) -->
+                <div class="pz-brush-chip" id="pz-brush-chip">
+                    <span>Radius</span>
+                    <input id="dock-radius-range" type="range" min="20" max="600" step="5" value="120" aria-label="Brush radius" />
+                    <span id="dock-radius-val" class="tabular">120 m</span>
                 </div>
 
-                <!-- Seamless 2D | 3D | Split | Pure-SDF Rock Formation 1.0 & 2.0 Stage -->
+                <!-- Stage Panes: 2D | 3D | Split | RockFormation 2.0 -->
                 <div class="terrain-stage-grid mode-3d" id="StageGrid">
-                    <!-- 2D Infinite World Mask Pane -->
                     <div class="stage-pane stage-pane-2d" id="Pane2D">
-                        <canvas id="Canvas2D" aria-label="Infinite 2D World Mask &amp; Terrain Bounds Editor"></canvas>
-
-                        <div class="viewport-caption">
-                            <span class="live-pill"><i></i><span>2D WORLD MASK</span></span>
-                            <span id="hud-2d-tool">Brush Land</span>
-                            <small id="Hud2DCoords" class="tabular">0.00, 0.00 km</small>
-                        </div>
-
-                        <div class="viewport-tools" id="Tools2DRail" role="toolbar" aria-label="2D Mask and Bounds Tools"></div>
-
-                        <div class="viewport-help">
-                            <span>Drag: paint mask</span><i>·</i><span>Shift/RMB: erase</span><i>·</i><span>Space/MMB: pan</span><i>·</i><span>Shift+Click Bounds: multi-select</span>
-                        </div>
+                        <canvas id="Canvas2D" aria-label="2D World Mask &amp; Terrain Bounds"></canvas>
+                        <div class="pz-2d-coords tabular" id="Hud2DCoords">0.00, 0.00 km</div>
+                        <div class="viewport-tools" id="Tools2DRail" role="toolbar" aria-label="2D Tools"></div>
                     </div>
 
-                    <!-- 3D SDF Landscape + Ocean + Spline Gizmo Pane -->
                     <div class="stage-pane stage-pane-3d" id="Pane3D">
-                        <canvas id="Canvas3D" aria-label="3D Multi-Terrain SDF Landscape &amp; Ocean Viewport"></canvas>
+                        <canvas id="Canvas3D" aria-label="3D Terrain &amp; Ocean Viewport"></canvas>
                         <canvas id="Overlay3D" class="stage-overlay-canvas" aria-hidden="true"></canvas>
-
-                        <div class="viewport-caption">
-                            <span class="live-pill"><i></i><span id="hud-3d-scope">3 TERRAINS</span></span>
-                            <span id="hud-3d-tool">Spline + 3D Gizmo</span>
-                        </div>
-
-                        <div class="viewport-tools" id="Tools3DRail" role="toolbar" aria-label="3D Spline Gizmo &amp; Sculpt Tools"></div>
-
-                        <div class="viewport-right-hud" id="ViewportHud">
-                            <span class="hud-pill">Slab<b id="hud-slab-floor">-6.5 m</b></span>
-                            <span class="hud-pill">Sim<b id="hud-sim-season">Ready</b></span>
-                            <span class="hud-pill">SDF<b id="hud-tris-count">0 Meshes</b></span>
-                        </div>
-
-                        <div class="axis-gizmo" aria-label="World coordinate axes">
-                            <svg viewBox="0 0 76 76">
-                                <path d="M38 39V10M38 39L11 55M38 39L65 55" />
-                                <circle cx="38" cy="39" r="3" />
-                                <text x="34" y="9" class="axis-y">Y</text>
-                                <text x="3" y="64" class="axis-x">X</text>
-                                <text x="64" y="64" class="axis-z">Z</text>
-                            </svg>
-                        </div>
-
-                        <div class="viewport-help">
-                            <span>Landform Gizmo: Drag Center XZ · Green H ↕ · Amber R · Cyan Az</span><i>·</i><span>Spline: Shift+Click to add knot</span><i>·</i><span>RMB/Drag sky: orbit</span>
-                        </div>
+                        <div class="viewport-tools" id="Tools3DRail" role="toolbar" aria-label="3D Tools"></div>
                     </div>
 
-                    <!-- Pure-SDF Rock Formation Pane -->
-                    <div class="stage-pane stage-pane-fracture" id="PaneFracture">
-                        <canvas id="CanvasFracture" aria-label="Pure-SDF Rock Formation &amp; QEF Dual-Contour 3D Viewport"></canvas>
-
-                        <div class="viewport-caption">
-                            <span class="live-pill"><i></i><span>ROCK FORMATION</span></span>
-                            <span id="hud-fracture-preset">01 · Cracked Jigsaw Monolith</span>
-                            <small id="hud-fracture-zero" class="tabular">Pure SDF</small>
-                        </div>
-
-                        <div class="fracture-floating-bar" role="toolbar" aria-label="Rock Formation Render &amp; Diagnostic Controls">
-                            <button id="frac-mode-ray-btn" class="fracture-pill-btn active" type="button" title="Real-time 60 FPS GPU Pure-SDF Raymarcher">60 FPS GPU SDF</button>
-                            <button id="frac-mode-qef-btn" class="fracture-pill-btn" type="button" title="4^3 Sparse-Brick QEF Dual-Contoured Manifold Mesh">QEF Dual-Contour Mesh</button>
-                            <button id="frac-wire-btn" class="fracture-pill-btn" type="button" title="Overlay QEF sharp-crease wireframe" style="display:none">Wireframe</button>
-                            <button id="frac-cutaway-btn" class="fracture-pill-btn" type="button" title="Slice solid SDF volume open to inspect interior cracks, tafoni &amp; exfoliation shells">Cutaway Slice</button>
-                            <select id="frac-lens-select" class="fracture-lens-select" aria-label="Rock formation diagnostic lens">
-                                <option value="0" selected>Lens · Weathered vs Fresh Rock PBR</option>
-                                <option value="1">Lens · Fresh Fracture Mask</option>
-                                <option value="2">Lens · Weathering &amp; Solute Stain</option>
-                                <option value="3">Lens · Volumetric 3D SDF AO</option>
-                                <option value="4">Lens · Surface Normals &amp; Creases</option>
-                            </select>
-                        </div>
-
-                        <div class="viewport-right-hud" id="FractureHud">
-                            <span class="hud-pill">Blocks<b id="hud-frac-blocks">30</b></span>
-                            <span class="hud-pill">QEF Tris<b id="hud-frac-tris">—</b></span>
-                        </div>
-
-                        <div class="viewport-help">
-                            <span>Drag: orbit 360°</span><i>·</i><span>Shift+Drag / MMB: pan</span><i>·</i><span>Wheel: zoom</span><i>·</i><span>Sliders: live 60 FPS Pure-SDF rock formation</span>
-                        </div>
-                    </div>
-
-                    <!-- RockFormation 2.0 Pure-SDF Composable Plain-Rock Layer Stack Pane -->
                     <div class="stage-pane stage-pane-rock2" id="PaneRock2">
-                        <canvas id="CanvasRock2" aria-label="RockFormation 2.0 Pure-SDF Layer Stack 3D Viewport"></canvas>
+                        <canvas id="CanvasRock2" aria-label="RockFormation 2.0 Viewport"></canvas>
                         <canvas id="OverlayRock2" class="stage-overlay-canvas" aria-hidden="true"></canvas>
-
-                        <div class="viewport-caption">
-                            <span class="live-pill"><i></i><span>ROCKFORMATION 2.0</span></span>
-                            <span id="hud-rock2-stack">01 · Canyon Cliff Spline + Boulder + Talus</span>
-                            <small id="hud-rock2-pure" class="tabular">Layer Stack · Plain SDF</small>
-                        </div>
-
-                        <div class="rock2-gizmo-rail" id="Rock2GizmoRail" role="toolbar" aria-label="RockFormation 2.0 Layer Select &amp; Transform Gizmo Tools">
-                            <button id="rock2-tool-scope" class="rock2-gizmo-tool-btn" type="button" title="Toggle Whole-Layer vs Individual Rock Instance Edit Scope (I · or click a rock twice in 3D)">
+                        <div class="rock2-gizmo-rail" id="Rock2GizmoRail" role="toolbar" aria-label="Rock 2.0 Tools">
+                            <button id="rock2-tool-scope" class="rock2-gizmo-tool-btn" type="button" title="Toggle Layer vs Instance Scope (I)">
                                 <span id="rock2-tool-scope-label">Layer</span><kbd>I</kbd>
                             </button>
-                            <span class="rock2-gizmo-rail-sep"></span>
-                            <button id="rock2-tool-path" class="rock2-gizmo-tool-btn active" type="button" title="Select Rock Layer &amp; Edit 3D Spline / Arch / Cloud / Array Handles (Q)">
-                                <span>Path</span><kbd>Q</kbd>
-                            </button>
-                            <button id="rock2-tool-move" class="rock2-gizmo-tool-btn" type="button" title="Move / Translate Selected Layer or Rock Instance in 3D (W)">
-                                <span>Move</span><kbd>W</kbd>
-                            </button>
-                            <button id="rock2-tool-rotate" class="rock2-gizmo-tool-btn" type="button" title="Rotate Selected Layer or Rock Instance Yaw / Pitch / Roll in 3D (E)">
-                                <span>Rotate</span><kbd>E</kbd>
-                            </button>
-                            <button id="rock2-tool-scale" class="rock2-gizmo-tool-btn" type="button" title="Scale Selected Layer or Rock Instance X / Y / Z or Uniformly in 3D (R)">
-                                <span>Scale</span><kbd>R</kbd>
-                            </button>
-                            <button id="rock2-tool-sculpt" class="rock2-gizmo-tool-btn sculpt-tool-btn" type="button" title="Interactive 3D Pure-SDF Brush Sculpting on Rock Surface (B · - toggles Sub/Carve · Shift=Smooth · [ / ]=Radius)">
-                                <span>Sculpt</span><kbd>B</kbd>
-                            </button>
-                            <button id="rock2-tool-erase" class="rock2-gizmo-tool-btn erase-tool-btn" type="button" title="3D Volumetric SDF Eraser Brush — sweep over rock or floating SDF fragments to delete them (X)">
-                                <span>Erase</span><kbd>X</kbd>
-                            </button>
-                            <span class="rock2-gizmo-rail-sep"></span>
-                            <button id="rock2-tool-reset" class="rock2-gizmo-tool-btn subtle" type="button" title="Reset Selected Rock Instance Override (or Whole-Layer TRS)">
-                                <span>Reset</span>
-                            </button>
-                        </div>
-
-                        <div class="fracture-floating-bar" role="toolbar" aria-label="RockFormation 2.0 Render &amp; Form Lenses">
-                            <button id="rock2-mode-ray-btn" class="fracture-pill-btn active" type="button" title="Real-time 60 FPS GPU Pure-SDF Layer Stack Raymarcher">60 FPS GPU SDF</button>
-                            <button id="rock2-mode-qef-btn" class="fracture-pill-btn" type="button" title="4^3 Sparse-Brick QEF Dual-Contoured Manifold Mesh">QEF Dual-Contour Mesh</button>
-                            <button id="rock2-gizmo-btn" class="fracture-pill-btn active" type="button" title="Show/hide interactive 3D Layer Transform &amp; Generator Gizmos">3D Gizmos</button>
-                            <button id="rock2-bool-ghosts-btn" class="fracture-pill-btn bool-ghost-pill active" type="button" title="Show/hide Semi-Transparent Red 3D Boolean Volumes for Subtract / Chamfer-Subtract / Intersect layers">Bool Ghosts</button>
-                            <button id="rock2-clean-floaters-btn" class="fracture-pill-btn clean-floaters-pill" type="button" title="1-Click Pure-SDF Cleanup: Detect &amp; delete all disconnected floating SDF fragments / crumbs in mid-air">Clean Floaters</button>
-                            <button id="rock2-weathering-btn" class="fracture-pill-btn weathering-stack-pill" type="button" title="Open the dedicated Weathering &amp; Erosion Layer Stack (Cracks, Onion-Skin Peel, Weathering, Tafoni, Karren — separate from Outliner)">Weathering</button>
-                            <button id="rock2-sim-btn" class="fracture-pill-btn sim-stack-pill" type="button" title="Open Real-Time Simulation Layers (5079e133 Rain / Hydraulic Runoff &amp; Wind Saltation)">Simulation</button>
-                            <button id="rock2-sim-play-btn" class="fracture-pill-btn sim-play-pill" type="button" title="Run / Pause real-time 3D Rain Runoff or Wind Saltation season on the rock stack">▶ Simulate Rain</button>
-                            <button id="rock2-rain-particles-btn" class="fracture-pill-btn rain-particles-pill" type="button" title="Toggle live 3D Rain Streaks, Overhang Waterfall Drips &amp; Surface Runoff Particles on the rock stack">Rain Drops</button>
-                            <button id="rock2-wind-debug-btn" class="fracture-pill-btn wind-debug-pill" type="button" title="Toggle 5079e133 3D Wind Vector Field, Saltation Streamlines &amp; Compass Rose overlay">Wind Debug</button>
-                            <button id="rock2-wire-btn" class="fracture-pill-btn" type="button" title="Overlay QEF sharp-crease wireframe" style="display:none">Wireframe</button>
-                            <select id="rock2-lens-select" class="fracture-lens-select" aria-label="RockFormation 2.0 form &amp; debug lens">
-                                <option value="0" selected>Lens · Plain Stone Studio</option>
-                                <option value="1">Lens · Uniform Clay Maquette</option>
-                                <option value="2">Lens · Volumetric 3D SDF AO</option>
-                                <option value="3">Lens · Surface Normals</option>
-                                <option value="4">Debug · Erosion / Deposition Δ</option>
-                                <option value="5">Debug · Runoff Flow / Wind Exposure</option>
-                                <option value="6">Debug · 3D Structural Hardness</option>
-                            </select>
-                        </div>
-
-                        <div class="viewport-right-hud" id="Rock2Hud">
-                            <span class="hud-pill" id="hud-rock2-sim-wrap" style="display:none">Sim<b id="hud-rock2-sim">0 st</b></span>
-                            <span class="hud-pill">Layers<b id="hud-rock2-layers">1</b></span>
-                            <span class="hud-pill">Blocks<b id="hud-rock2-blocks">1</b></span>
-                            <span class="hud-pill">QEF Tris<b id="hud-rock2-tris">—</b></span>
-                        </div>
-
-                        <div class="viewport-help">
-                            <span>Click Rock / Red Ghost: select</span><i>·</i><span>Q/W/E/R: Gizmo</span><i>·</i><span>B: 3D Sculpt ([ / ] Radius · Shift Smooth)</span><i>·</i><span>Drag Space: orbit</span>
-                        </div>
-                    </div>
-
-                    <!-- Rock Studio 3.0 Pane: 3D Landscape canyon + RockFormation 2.0 formations + drivable paths & tunnel -->
-                    <div class="stage-pane stage-pane-rock3" id="PaneRock3">
-                        <canvas id="CanvasRock3" aria-label="Rock Studio 3.0 — 3D Landscape Canyon with drivable paths, Tunnel Mesa bore and animal herds"></canvas>
-
-                        <div class="viewport-caption">
-                            <span class="live-pill"><i></i><span>ROCK STUDIO 3.0</span></span>
-                            <span id="hud-rock3-scene">Grand Canyon · Tunnel Mesa</span>
-                            <small id="hud-rock3-mode" class="tabular">ORBIT</small>
-                        </div>
-
-                        <div class="fracture-floating-bar" role="toolbar" aria-label="Rock Studio 3.0 Camera & Layer Controls">
-                            <button id="rock3-cam-orbit-btn" class="fracture-pill-btn active" type="button" title="Orbit camera — drag to look around the canyon">Orbit</button>
-                            <button id="rock3-cam-drive-btn" class="fracture-pill-btn" type="button" title="Chase camera on the player truck (W A S D drive · Space handbrake · R reset)">Drive Truck</button>
-                            <button id="rock3-cam-animal-btn" class="fracture-pill-btn" type="button" title="Follow an animal agent on the path network (C: next animal)">Follow Animal</button>
-                            <button id="rock3-reset-vehicle-btn" class="fracture-pill-btn" type="button" title="Reset the truck to the tunnel approach road">Reset Truck</button>
-                            <button id="rock3-paths-btn" class="fracture-pill-btn active" type="button" title="Toggle coloured path guide ribbons (rim / floor / switchbacks / tunnel / animal trail)">Path Guides</button>
-                            <button id="rock3-roof-btn" class="fracture-pill-btn active" type="button" title="Toggle the tunnel rock roof + portal headwalls (off = cutaway view of the bore)">Tunnel Roof</button>
-                            <button id="rock3-animals-btn" class="fracture-pill-btn active" type="button" title="Toggle animal herds walking/driving the path network">Animals</button>
-                        </div>
-
-                        <div class="viewport-right-hud" id="Rock3Hud">
-                            <span class="hud-pill">Speed<b id="hud-rock3-speed">0 km/h</b></span>
-                            <span class="hud-pill">Zone<b id="hud-rock3-zone">—</b></span>
-                            <span class="hud-pill">Alt<b id="hud-rock3-alt">—</b></span>
-                            <span class="hud-pill">Cam<b id="hud-rock3-cam">ORBIT</b></span>
-                        </div>
-
-                        <div class="viewport-help">
-                            <span>Drive: W A S D · Space handbrake · R reset truck</span><i>·</i><span>F: Orbit / Drive / Animal camera</span><i>·</i><span>C: next animal</span><i>·</i><span>Drag: orbit · Wheel: zoom</span>
+                            <button id="rock2-tool-path" class="rock2-gizmo-tool-btn active" type="button" title="Select / Path (Q)"><span>Path</span><kbd>Q</kbd></button>
+                            <button id="rock2-tool-move" class="rock2-gizmo-tool-btn" type="button" title="Move (W)"><span>Move</span><kbd>W</kbd></button>
+                            <button id="rock2-tool-rotate" class="rock2-gizmo-tool-btn" type="button" title="Rotate (E)"><span>Rotate</span><kbd>E</kbd></button>
+                            <button id="rock2-tool-scale" class="rock2-gizmo-tool-btn" type="button" title="Scale (R)"><span>Scale</span><kbd>R</kbd></button>
+                            <button id="rock2-tool-sculpt" class="rock2-gizmo-tool-btn" type="button" title="3D Sculpt (B)"><span>Sculpt</span><kbd>B</kbd></button>
+                            <button id="rock2-tool-erase" class="rock2-gizmo-tool-btn" type="button" title="Erase (X)"><span>Erase</span><kbd>X</kbd></button>
+                            <button id="rock2-tool-reset" class="rock2-gizmo-tool-btn" type="button" title="Reset Transform"><span>Reset</span></button>
                         </div>
                     </div>
                 </div>
 
-                <!-- Lower 52px Quick Transport Bar -->
-                <div class="transport">
-                    <div class="dock-stat-group">
-                        <span class="dock-label">Brush / Width</span>
-                        <input id="dock-radius-range" class="pill-range dock-range" type="range" min="20" max="600" step="5" value="120" aria-label="Brush or spline width" />
-                        <span id="dock-radius-val" class="dock-readout">120 m</span>
-                    </div>
-
-                    <span class="transport-divider"></span>
-
-                    <div class="dock-stat-group">
-                        <span class="dock-label">Exposure</span>
-                        <input id="dock-exposure-range" class="pill-range dock-range" type="range" min="0.35" max="1.65" step="0.02" value="0.94" aria-label="Scene exposure" />
-                        <span id="dock-exposure-val" class="dock-readout">0.94</span>
-                    </div>
-
-                    <span class="transport-divider"></span>
-
-                    <select id="dock-atmos-select" aria-label="Scene lighting atmosphere">
-                        <option value="0" selected>Sky · Obsidian Studio</option>
-                        <option value="1">Sky · Coastal Dusk</option>
-                        <option value="2">Sky · Soft Daylight</option>
-                    </select>
-
-                    <span class="transport-divider"></span>
-
-                    <div class="dock-stat-group" id="gpu-sim-transport">
-                        <button class="button burst-button accent" id="sim-play-btn" type="button" title="Run / Pause real-time Pure-GPU multi-physics simulation (0 CPU erosion)">▶ GPU Sim</button>
-                        <button class="button burst-button" id="sim-step-btn" type="button" title="Advance Pure-GPU simulation by 16 substeps">+Step</button>
-                        <button class="button burst-button" id="sim-reset-btn" type="button" title="Re-upload authored terrain to GPU simulator">Reset</button>
-                        <select id="sim-scope-select" aria-label="Simulation Region Scope" title="Simulate active terrain 1-at-a-time (Solo) or all/selected regions simultaneously on GPU">
-                            <option value="solo" selected>Solo (1)</option>
-                            <option value="simultaneous">Simultaneous</option>
-                        </select>
-                        <select id="sim-res-select" aria-label="GPU Simulation Grid Resolution" title="Terrain &amp; Erosion GPU Grid Resolution (256–4096)">
-                            <option value="256">256px</option>
-                            <option value="512" selected>512px</option>
-                            <option value="768">768px</option>
-                            <option value="1024">1024px</option>
-                            <option value="2048">2048px</option>
-                            <option value="4096">4096px</option>
-                        </select>
-                        <select id="sim-climate-mode-select" aria-label="Simulation Climate Mode" title="Simulation Seasons vs Simultaneous all-process mode">
-                            <option value="seasons" selected>Seasons</option>
-                            <option value="simultaneous">All-Process</option>
-                        </select>
-                        <select id="render-mode-select" aria-label="3D Terrain Render Engine" title="5079 Fidelity GPU (original shaders + 3D grass + instanced rocks + LOD plinth) or Pure-SDF Raymarch">
-                            <option value="fidelity5079" selected>5079 GPU</option>
-                            <option value="sdf-raymarch">Pure-SDF</option>
-                        </select>
-                        <span id="sim-season-pill" class="dock-readout">0 st</span>
-                        <button class="button burst-button" id="sim-bake-mesh-btn" type="button" title="Read back GPU simulation to Region.runtime &amp; convert to watertight mesh">Bake → Mesh</button>
-                    </div>
-
-                    <div class="transport-actions">
-                        <button class="button burst-button" id="dock-fit-mask-btn" type="button" title="Tightly fit active Terrain Bounds Box around painted 2D mask">Fit Bounds</button>
-                        <button class="button burst-button" id="dock-save-json-btn" type="button" title="Save Open-World Terrain Project (.json)">Save .JSON</button>
-                        <button class="button burst-button accent" id="dock-new-spline-btn" type="button" title="Add a 3D Spline Layer and activate its Up/Down Gizmo">+ New 3D Spline</button>
-                    </div>
-                </div>
-
-                <!-- Lower 42px History & Demo Presets Strip -->
-                <div class="timeline" aria-label="World presets and quick actions">
-                    <div class="timeline-label">
-                        <span id="timeline-heading">WORLD</span>
-                        <span id="stroke-counter" class="tabular">3 DEMO MASKS</span>
-                    </div>
-                    <div class="history-strip" id="preset-strip"></div>
+                <!-- STRICTLY ONE BOTTOM ELEMENT: Single Simulation Timeline / Slider Pill -->
+                <div class="pz-timeline-pill" id="sim-timeline-pill" role="group" aria-label="Simulation timeline">
+                    <button id="sim-play-btn" class="pz-timeline-play" type="button" title="Play / Pause Simulation" aria-label="Play or pause simulation"></button>
+                    <input id="sim-timeline-range" class="pz-timeline-range" type="range" min="0" max="1000" step="1" value="0" aria-label="Simulation timeline scrubber" />
+                    <span id="sim-season-pill" class="pz-timeline-readout tabular">Ready</span>
                 </div>
             </section>
 
-            <!-- RIGHT: Contextual Sun + Fluid Inspector -->
-            <aside class="inspector-panel" id="inspector-panel">
-                <div class="panel-heading inspector-top-heading">
-                    <span class="inspector-crumb" id="inspector-crumb">Inspector / Terrain 01</span>
-                    <button id="reset-demo-btn" class="reset-pill" type="button" title="Reset to the 3 Demonstration Masks &amp; Terrains">3 Demo Masks ↗</button>
+            <!-- RIGHT: Selected-Entity Inspector with Project Zero Page Carousel -->
+            <aside class="pz-right inspector-panel" id="inspector-panel">
+                <div class="pz-resize-grip left" id="resize-right-grip" aria-hidden="true"></div>
+
+                <div class="pz-insp-crumb" id="inspector-crumb-bar">
+                    <span id="inspector-crumb">Inspector / World</span>
                 </div>
 
                 <div class="object-heading" id="object-heading">
                     <div class="object-symbol" id="object-symbol"></div>
                     <div class="object-heading-copy">
-                        <input id="object-name" value="Terrain 01 · Highland Massif" maxlength="64" aria-label="Selected terrain name" />
-                        <span id="object-type">THIN-SLAB SDF · 148 CELLS</span>
+                        <input id="object-name" value="World" maxlength="64" aria-label="Selected entity name" />
+                        <span id="object-type">Scene</span>
                     </div>
-                    <label class="switch" title="Enable / show active Terrain Bounds Region">
-                        <input type="checkbox" id="object-enabled" checked aria-label="Toggle active terrain visibility" />
+                    <label class="switch" title="Enable / show selected entity">
+                        <input type="checkbox" id="object-enabled" checked aria-label="Toggle visibility" />
                         <span></span>
                     </label>
                 </div>
 
-                <!-- RockFormation 2.0 dedicated switcher: Outliner Object vs Weathering Stack vs Real-Time Simulation Layers -->
-                <div class="rock2-panel-tabs" id="rock2-panel-tabs" role="tablist" aria-label="RockFormation 2.0 Inspector Mode">
-                    <button data-r2panel="outliner" class="rock2-panel-tab active" type="button">Outliner</button>
-                    <button data-r2panel="weathering" class="rock2-panel-tab" type="button">Weathering <span class="r2-wth-badge" id="rock2-weathering-count">0</span></button>
-                    <button data-r2panel="simulation" class="rock2-panel-tab" type="button">Simulation <span class="r2-wth-badge r2-sim-badge" id="rock2-sim-count">0</span></button>
+                <div class="pz-notes-wrap" id="pz-notes-wrap">
+                    <button id="pz-notes-btn" class="pz-notes-btn" type="button">+ Add notes</button>
+                    <textarea id="pz-notes-area" class="pz-notes-area" placeholder="Notes for this entity…" rows="2"></textarea>
                 </div>
 
-                <div class="inspector-tabs" id="inspector-tabs" role="tablist" aria-label="Inspector categories">
-                    <button data-itab="rock2" class="active" type="button">RockFormation 2.0</button>
-                    <button data-itab="rock3" type="button">Rock Studio 3.0</button>
-                    <button data-itab="fracture" type="button">Rock Formation</button>
-                    <button data-itab="layers" type="button">Layers &amp; Falloff</button>
-                    <button data-itab="spline" type="button">Spline &amp; Gizmo</button>
-                    <button data-itab="slab" type="button">Thin-Slab</button>
-                    <button data-itab="sim" type="button">Simulation</button>
-                    <button data-itab="texturing" type="button">Texturing</button>
-                    <button data-itab="stage" type="button">Stage &amp; Export</button>
-                </div>
+                <div id="inspector-carousel"></div>
 
-                <div class="panel-scroll inspector-scroll" id="InspectorScroll">
+                <div class="pz-scroll inspector-scroll" id="InspectorScroll">
                     <div class="panel-content" id="InspectorContent"></div>
-                </div>
-
-                <div class="inspector-footer">
-                    <span id="inspector-foot-left">Pure-SDF GPU Raymarcher · Zero deep-ocean waste</span>
-                    <span id="inspector-foot-right">Bake to Mesh on Export ↗</span>
                 </div>
             </aside>
         </main>
+    </div>
 
-        <!-- Studio Bottom Telemetry Status Bar -->
-        <footer class="status-bar" id="status-bar">
-            <span class="status-ready"><i></i><span id="status-main">Terrain 01 · Highland Massif</span></span>
-            <span class="status-divider"></span>
-            <span id="status-tiles" class="tabular">Sparse 2D Tiles: 16 (1,024 KB)</span>
-            <span class="status-divider"></span>
-            <span id="status-slab" class="tabular">Thin SDF Base: -6.5 m → +233 m</span>
-            <div class="status-right">
-                <span id="status-mesh" class="tabular">Pure-SDF GPU · 0 Live Meshes</span>
+    <!-- Project Zero Content Browser Overlay (replaces scattered presets) -->
+    <div id="content-browser-overlay" class="pz-modal-backdrop" role="dialog" aria-modal="true" aria-label="Content Browser">
+        <div class="pz-cb-shell">
+            <div class="pz-cb-header">
+                <h2>Content Browser</h2>
+                <span class="pz-spacer"></span>
+                <div class="pz-seg" title="Choose whether selecting a landform replaces the active terrain or adds a new layer">
+                    <button id="lf-mode-preview" class="pz-seg-btn active" type="button">Replace</button>
+                    <button id="lf-mode-stack" class="pz-seg-btn" type="button">+ Add Layer</button>
+                </div>
+                <div class="pz-seg" role="group" aria-label="View layout">
+                    <button id="cb-view-grid" class="pz-seg-btn active" type="button">Grid</button>
+                    <button id="cb-view-list" class="pz-seg-btn" type="button">List</button>
+                </div>
+                <button id="close-content-btn" class="pz-icon-btn sm" type="button" title="Close (Esc)" aria-label="Close Content Browser"></button>
             </div>
-        </footer>
+
+            <div class="pz-cb-search-row">
+                <label class="pz-search">
+                    <span data-glyph="Search"></span>
+                    <input type="search" id="cb-search-input" placeholder="Search presets, landforms, strata, simulation layers, rocks…" />
+                </label>
+            </div>
+
+            <div class="pz-cb-body">
+                <div class="pz-cb-cats" id="cb-categories"></div>
+
+                <div class="pz-cb-main">
+                    <div id="landform-stage-bar" class="pz-cb-landforms" role="toolbar" aria-label="Core 12 Landforms">
+                        <div class="pz-pop-label" style="padding:0 0 8px">Core 12 Landforms</div>
+                        <div id="landform-pill-strip"></div>
+                    </div>
+                    <div class="pz-cb-count tabular" id="cb-count-label">0 entries</div>
+                    <div class="pz-cb-grid" id="cb-items-grid"></div>
+                </div>
+
+                <aside class="pz-cb-detail" id="cb-detail-panel">
+                    <h3>Selection</h3>
+                    <div class="pz-cb-detail-title" id="cb-sel-title">Select an item</div>
+                    <div class="pz-cb-detail-cat" id="cb-sel-cat">Click any preset to preview details</div>
+                    <p class="pz-cb-detail-desc" id="cb-sel-desc">Double-click a card or press Apply below to load or stack it onto the active workspace.</p>
+                    <div class="pz-cb-detail-actions">
+                        <button id="cb-apply-btn" class="pz-btn pz-btn-primary" type="button" disabled>Apply</button>
+                        <button id="cb-add-btn" class="pz-btn pz-btn-ghost" type="button" style="display:none">+ Add as Layer</button>
+                    </div>
+                </aside>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Notch Quick Controls Overlay -->
+    <div id="notch-overlay" class="pz-modal-backdrop" role="dialog" aria-modal="true" aria-label="Quick Controls">
+        <div class="pz-notch-panel">
+            <div class="pz-notch-head">
+                <h2>Quick Controls</h2>
+                <button id="close-notch-btn" class="pz-icon-btn sm" type="button" aria-label="Close Quick Controls"></button>
+            </div>
+
+            <div class="pz-card pz-card-pad">
+                <div class="pz-card-title">
+                    <span>Appearance</span>
+                    <div class="pz-seg">
+                        <button id="pz-theme-dark" class="pz-seg-btn active" type="button">Dark</button>
+                        <button id="pz-theme-oled" class="pz-seg-btn" type="button">OLED</button>
+                    </div>
+                </div>
+                <div class="pz-pop-toggles">
+                    <button id="pz-toggle-fps" class="pz-pop-toggle active" type="button">FPS Capsule</button>
+                    <button id="pz-open-cb-shortcut" class="pz-pop-toggle" type="button">Content Browser</button>
+                </div>
+            </div>
+
+            <div class="pz-card">
+                <div class="pz-pop-label" style="padding:10px 14px 4px">Shortcuts</div>
+                <div class="pz-shortcuts-grid">
+                    <span>Content Browser</span><kbd>Ctrl + Space</kbd>
+                    <span>Switch Workspace (3D / 2D / Split / Rock 2)</span><kbd>1 – 4</kbd>
+                    <span>Frame World</span><kbd>F</kbd>
+                    <span>Maximize Stage</span><kbd>Tab</kbd>
+                    <span>Undo / Redo</span><kbd>Ctrl + Z / Y</kbd>
+                    <span>Close Overlay / Cancel</span><kbd>Esc</kbd>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden binding bridge for legacy optional event hooks -->
+    <div class="pz-sr-only-store" aria-hidden="true">
+        <button id="pill-add-landform" type="button"></button>
+        <button id="pill-add-spline" type="button"></button>
+        <button id="pill-place-knot" type="button"></button>
+        <button id="dock-fit-mask-btn" type="button"></button>
+        <button id="dock-new-spline-btn" type="button"></button>
+        <button id="sim-step-btn" type="button"></button>
+        <button id="sim-reset-btn" type="button"></button>
+        <button id="sim-bake-mesh-btn" type="button"></button>
+        <select id="sim-scope-select"><option value="solo" selected>solo</option><option value="simultaneous">simultaneous</option></select>
+        <select id="sim-res-select"><option value="256">256</option><option value="512" selected>512</option><option value="768">768</option><option value="1024">1024</option><option value="2048">2048</option><option value="4096">4096</option></select>
+        <select id="sim-climate-mode-select"><option value="seasons" selected>seasons</option><option value="simultaneous">simultaneous</option></select>
     </div>
 </body>
 </html>

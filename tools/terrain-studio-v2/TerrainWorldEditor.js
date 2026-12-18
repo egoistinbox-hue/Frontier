@@ -61,23 +61,17 @@ import {
     MakePropertyGroup,
     MakeSliderPillRow,
     MakeSelectRow,
-    MakeBoundaryFalloffGraph
+    MakeBoundaryFalloffGraph,
+    MakePageCarousel,
+    MakeChevronRow,
+    MakeTransformTable,
+    MakeF76BakeCard
 } from './StudioControls.js';
-import {
-    FRACTURE_PRESETS,
-    BASE_FORM_SHAPES_POLY,
-    BASE_FORM_SHAPES_BASALT,
-    getFracturePreset,
-    createDefaultFractureParams,
-    buildFracturedFormation,
-    bakeFracturedFormationQefMesh
-} from './Engine/RockCliff/PureSdfFractureEngine.js';
 import {
     exportFractureMeshObj,
     exportFractureMeshBinaryStl,
     exportFractureMeshGlb
 } from './Engine/RockCliff/Core/QefDualContour.js';
-import { FractureLabViewport } from './Engine/RockCliff/FractureLabViewport.js';
 import {
     ROCK2_COMBINE_MODES,
     ROCK2_BOOLEAN_MODES,
@@ -146,7 +140,6 @@ import {
     COMPASS_FROM_PRESETS
 } from './Engine/RockCliff/WindRegime.js';
 import { RockFormation2Viewport } from './Engine/RockCliff/RockFormation2Viewport.js';
-import { CANYON_SEED_PRESETS, GetCanyonSeedPreset } from './Engine/CanyonPathTunnel.js';
 
 const MASK_PALETTE = ['#58b982', '#5ac8fa', '#a3d977', '#e8c27a', '#f0935b', '#d6a2e8'];
 
@@ -173,26 +166,15 @@ class TerrainWorldStudioApp
 
         const UrlParams = new URLSearchParams(window.location.search);
         const ReqWs = UrlParams.get('ws') || UrlParams.get('mode');
-        this.workspaceMode = (ReqWs === '2d' || ReqWs === '3d' || ReqWs === 'split' || ReqWs === 'fracture' || ReqWs === 'rock2' || ReqWs === 'rock3') ? ReqWs : '3d';
-        this.inspectorTab = this.workspaceMode === 'rock2' ? 'rock2' : (this.workspaceMode === 'rock3' ? 'rock3' : (this.workspaceMode === 'fracture' ? 'fracture' : 'layers'));
-        // ---- Rock Studio 3.0 (3D Landscape + Rock Studio): canyon paths, tunnel, agents ----
-        const ReqRock3Seed = UrlParams.get('rock3');
-        this.rock3SeedId = (ReqRock3Seed && CANYON_SEED_PRESETS.some(P => P.id === ReqRock3Seed)) ? ReqRock3Seed : 'grand-canyon';
-        this.rock3View = null;
-        this.rock3Summary = null;
-        this.outlinerFilter = 'all';  // 'all' | 'terrains' | 'splines' | 'masks'
+        this.workspaceMode = (ReqWs === '2d' || ReqWs === '3d' || ReqWs === 'split' || ReqWs === 'rock2') ? ReqWs : '3d';
+        this.inspectorTab = this.workspaceMode === 'rock2' ? 'rock2' : 'layers';
+        this.outlinerFilter = 'all';  // 'all' | 'terrains' | 'forms' | 'sim' | 'masks'
         this.outlinerSearch = '';
-
-        // ---- Pure-SDF Brittle Fracture & Thermal Cracking Lab State (Rock Formation 1.0) ----
-        this.fracture = {
-            params: createDefaultFractureParams('cracked-monolith'),
-            formation: null,
-            qefMesh: null,
-            qefStats: null,
-            qefDirty: true,
-            _qefTimer: null,
-            savedOpenState: null
-        };
+        this.selectedEntity = { kind: 'region', id: null };
+        this.entityPageByKey = new Map();
+        this._collapsedRegions = new Set();
+        this._contentBrowser = { open: false, category: 'all', search: '', view: 'grid', selectedId: null };
+        this._simLastBakedStep = new Map();
 
         // ---- RockFormation 2.0 Composable Pure-SDF Rock Outliner + Weathering Stack + Real-Time Simulation Layers ----
         const InitRock2Stack = createDefaultRock2Document('stack-cliff-outcrop');
@@ -501,24 +483,7 @@ class TerrainWorldStudioApp
 
         if (InitSpline) this.view3D.activeSplineLayerId = InitSpline.id;
 
-        // 3. Initialize Pure-SDF Brittle Fracture & QEF Dual-Contour 3D Lab Viewport
-        const FracCanvas = document.getElementById('CanvasFracture');
-        if (FracCanvas)
-        {
-            try
-            {
-                this.fractureView = new FractureLabViewport(FracCanvas);
-                this._rebuildFractureFormationNow(true, true);
-                this._bindFractureViewportToolbar();
-            }
-            catch (Err)
-            {
-                console.error('[FractureLab] Viewport init failed, falling back gracefully:', Err);
-                this.fractureView = null;
-            }
-        }
-
-        // 4. Initialize RockFormation 2.0 Composable Pure-SDF Plain Rock Layer Stack Viewport
+        // 3. Initialize RockFormation 2.0 Composable Pure-SDF Plain Rock Layer Stack Viewport
         const Rock2Canvas = document.getElementById('CanvasRock2');
         const Rock2Overlay = document.getElementById('OverlayRock2');
         if (Rock2Canvas)
@@ -609,37 +574,6 @@ class TerrainWorldStudioApp
         }
 
         // 5. Initialize Rock Studio 3.0 — 3D Landscape canyon with drivable paths, Tunnel Mesa bore,
-        //    RockFormation 2.0 QEF formations, player truck + animal herds.
-        //    Dynamically imported so a THREE.js/WebGL failure can never break the other workspaces.
-        const Rock3Canvas = document.getElementById('CanvasRock3');
-        if (Rock3Canvas)
-        {
-            import('./Engine/CanyonRockStudio3Viewport.js').then(({ CanyonRockStudio3Viewport }) =>
-            {
-                try
-                {
-                    this.rock3View = new CanyonRockStudio3Viewport(Rock3Canvas, {
-                        onSummary: Summary =>
-                        {
-                            this.rock3Summary = Summary;
-                            if (this.workspaceMode === 'rock3') { this.refreshChrome(); this.rebuildInspector(); }
-                        },
-                        onCameraMode: () => this._syncRock3ToolbarButtons()
-                    });
-                    if (this.rock3SeedId !== 'grand-canyon') this.rock3View.buildWorld(this.rock3SeedId);
-                    this._bindRock3Toolbar();
-                    this._syncRock3ToolbarButtons();
-                    this.rock3View.setActive(this.workspaceMode === 'rock3');
-                    if (this.workspaceMode === 'rock3') { this.refreshChrome(); this.rebuildInspector(); }
-                }
-                catch (Err)
-                {
-                    console.error('[RockStudio3] Viewport init failed, falling back gracefully:', Err);
-                    this.rock3View = null;
-                }
-            }).catch(Err => console.error('[RockStudio3] Module load failed (THREE.js vendor?), falling back gracefully:', Err));
-        }
-
         this._landformStageActionMode = 'preview'; // 'preview' (Generate Full) | 'stack' (+ Add Layer)
         this._mountStaticGlyphs();
         this._buildViewportToolRails();
@@ -647,6 +581,7 @@ class TerrainWorldStudioApp
         this._buildQuickAddLibrary();
         this._buildPresetStrip();
         this._bindHeaderAndTransport();
+        this._bindProjectZeroChrome();
         this._populateMapLensOptions();
         this.setWorkspaceMode(this.workspaceMode);
         this._syncInspectorTabButtons();
@@ -665,9 +600,9 @@ class TerrainWorldStudioApp
         {
             this.map2D.frameAllRegions();
             this.view3D.frameVisibleWorld();
-            this.fractureView?.frameFormation();
             this.rock2View?.frameStack();
             this.refreshChrome();
+            this._refreshGpuSimUi();
         });
 
         // Restore persisted workspace from IndexedDB / localStorage unless `?example` or `?landform` was requested
@@ -689,20 +624,20 @@ class TerrainWorldStudioApp
             const El = document.getElementById(Id);
             if (El) { El.innerHTML = ''; El.appendChild(ConstructGlyph(Glyph)); }
         };
+        Mount('toggle-left-btn', 'PanelLeft');
         Mount('undo-btn', 'Reset');
         Mount('redo-btn', 'Redo');
-        Mount('compact-outliner', 'Layers');
         Mount('add-button', 'Plus');
-        Mount('stat-active-icon', 'Mountain');
-        Mount('stat-spline-icon', 'Spline');
         Mount('search-icon-slot', 'Search');
-        Mount('viewport-title-icon', 'Planet');
-        Mount('toggle-gizmo-btn', 'Gizmo');
-        Mount('toggle-bounds-btn', 'Scan');
-        Mount('toggle-contours-btn', 'Activity');
-        Mount('focus-btn', 'Focus');
-        Mount('maximize-btn', 'Maximize');
         Mount('object-symbol', 'Mountain');
+        Mount('close-content-btn', 'Close');
+        Mount('close-notch-btn', 'Close');
+        Mount('sim-play-btn', 'Play');
+        for (const Slot of document.querySelectorAll('[data-glyph]'))
+        {
+            const Name = Slot.getAttribute('data-glyph');
+            if (Name) { Slot.innerHTML = ''; Slot.appendChild(ConstructGlyph(Name)); }
+        }
     }
 
     _buildViewportToolRails()
@@ -772,54 +707,6 @@ class TerrainWorldStudioApp
 
         const TitleEl = document.getElementById('quick-lib-title');
         const CountEl = document.getElementById('quick-lib-count');
-
-        if (this.workspaceMode === 'rock3')
-        {
-            if (TitleEl) TitleEl.textContent = 'Canyon Paths, Tunnel & Rock Formations';
-            const Summary = this.rock3Summary;
-            const RouteCards = Summary?.routes || [];
-            if (CountEl) CountEl.textContent = String(RouteCards.length + (Summary?.tunnels?.length || 0));
-            if (!Summary)
-            {
-                List.appendChild(MakeEl('div', 'quick-add-card', [MakeEl('span', 'quick-add-copy', [MakeEl('strong', '', 'Building Grand Canyon…'), MakeEl('small', '', 'Evaluating landform SDF + path network')])]));
-                return;
-            }
-            for (const T of (Summary.tunnels || []))
-            {
-                const Btn = MakeEl('button', 'quick-add-card featured-spline');
-                Btn.type = 'button';
-                const Icon = MakeEl('span', 'quick-add-icon', ConstructGlyph('Mountain'));
-                const Copy = MakeEl('span', 'quick-add-copy', [MakeEl('strong', '', `◉ ${T.name}`), MakeEl('small', '', `${T.lengthM} m bore · floor ${T.floorY} m · ${T.rockAboveM} m of rock above`)]);
-                const Badge = MakeEl('span', 'preset-badge', 'TUNNEL');
-                Btn.append(Icon, Copy, Badge);
-                Btn.addEventListener('click', () => { this.rock3View?.focusRoute('tunnel'); });
-                List.appendChild(Btn);
-            }
-            for (const R of RouteCards)
-            {
-                const Btn = MakeEl('button', 'quick-add-card');
-                Btn.type = 'button';
-                const Icon = MakeEl('span', 'quick-add-icon', ConstructGlyph(R.kind === 'animal-trail' ? 'Spline' : 'Mountain'));
-                const Copy = MakeEl('span', 'quick-add-copy', [MakeEl('strong', '', R.name), MakeEl('small', '', `${R.lengthM} m · ${R.width} m wide · max grade ${R.maxGradePct}%`)]);
-                const Badge = MakeEl('span', 'preset-badge', R.kind.toUpperCase());
-                Btn.append(Icon, Copy, Badge);
-                Btn.addEventListener('click', () => this.rock3View?.focusRoute(R.id));
-                List.appendChild(Btn);
-            }
-            for (const Frm of (Summary.formations || []))
-            {
-                const Btn = MakeEl('button', 'quick-add-card');
-                Btn.type = 'button';
-                const Icon = MakeEl('span', 'quick-add-icon', ConstructGlyph('Boxes'));
-                const Copy = MakeEl('span', 'quick-add-copy', [MakeEl('strong', '', Frm.name), MakeEl('small', '', `RockFormation 2.0 QEF · ${(Frm.tris || 0).toLocaleString()} tris`)]);
-                const Badge = MakeEl('span', 'preset-badge', 'ROCK 2.0');
-                Btn.append(Icon, Copy, Badge);
-                const FocusRoute = Frm.id.includes('arch') ? 'floor' : Frm.id.includes('portal') ? 'tunnel' : Frm.id.includes('mesa') ? 'mesa-trail' : 'rim-north';
-                Btn.addEventListener('click', () => this.rock3View?.focusRoute(FocusRoute));
-                List.appendChild(Btn);
-            }
-            return;
-        }
 
         if (this.workspaceMode === 'rock2')
         {
@@ -1043,32 +930,14 @@ class TerrainWorldStudioApp
 
     _buildPresetStrip()
     {
+        this._buildSpawnPopover?.();
+        if (this._contentBrowser?.open) this._renderContentBrowser?.();
         const Strip = document.getElementById('preset-strip');
         if (!Strip) return;
         Strip.innerHTML = '';
 
         const HeadingEl = document.getElementById('timeline-heading');
         const CounterEl = document.getElementById('stroke-counter');
-        if (this.workspaceMode === 'rock3')
-        {
-            if (HeadingEl) HeadingEl.textContent = 'CANYON SEEDS';
-            if (CounterEl) CounterEl.textContent = 'GRAND CANYON · TUNNEL MESA';
-            const ActiveSeed = this.rock3View?.seedPresetId || this.rock3SeedId;
-            for (const P of CANYON_SEED_PRESETS)
-            {
-                const Chip = MakeEl('button', 'history-chip' + (P.id === ActiveSeed ? ' current' : ''), P.name);
-                Chip.type = 'button';
-                Chip.title = `Rebuild the Rock Studio 3.0 canyon with seed ${P.seed} (canyons + mesa + butte landform tools)`;
-                Chip.addEventListener('click', () =>
-                {
-                    this.rock3SeedId = P.id;
-                    if (this.rock3View) this.rock3View.buildWorld(P.id);
-                    this._buildPresetStrip();
-                });
-                Strip.appendChild(Chip);
-            }
-            return;
-        }
 
         if (this.workspaceMode === 'rock2')
         {
@@ -1086,25 +955,10 @@ class TerrainWorldStudioApp
             return;
         }
 
-        if (this.workspaceMode === 'fracture')
-        {
-            if (HeadingEl) HeadingEl.textContent = 'FORMATIONS';
-            if (CounterEl) CounterEl.textContent = `${FRACTURE_PRESETS.length} ROCK FORMATIONS`;
-            const ActiveId = this.fracture?.params?.presetId || 'cracked-monolith';
-            for (const P of FRACTURE_PRESETS)
-            {
-                const Chip = MakeEl('button', 'history-chip' + (P.id === ActiveId ? ' current' : ''), P.name);
-                Chip.type = 'button';
-                Chip.addEventListener('click', () => this._selectFracturePreset(P.id));
-                Strip.appendChild(Chip);
-            }
-            return;
-        }
-
         if (HeadingEl) HeadingEl.textContent = 'LANDFORMS';
         if (CounterEl) CounterEl.textContent = `${LANDFORM_ARCHETYPE_LIST.length} SDF ARCHETYPES`;
         const Chips = [
-            ['All 3 Demo Terrains', () => { this.view3D.viewScope = 'all'; document.getElementById('scope-select').value = 'all'; this.view3D.frameVisibleWorld(); this.refreshChrome(); }],
+            ['All 3 Demo Terrains', () => { this.view3D.viewScope = 'all'; const Sc = document.getElementById('scope-select'); if (Sc) Sc.value = 'all'; this.view3D.frameVisibleWorld(); this.refreshChrome(); }],
             ...LANDFORM_STARTER_PRESETS.map(P => [P.name, () => this.applyLandformStarterPreset(P.id)]),
             ['Solo: Highland Massif', () => this._focusSingleRegion(0)],
             ['Solo: Basalt Cliffs (No Falloff)', () => this._focusSingleRegion(1)],
@@ -1182,6 +1036,7 @@ class TerrainWorldStudioApp
             {
                 if (this._landformStageActionMode === 'preview') this.generateFullLandform(Spec.id);
                 else this.addBasicLandformLayer(Spec.id, { coverageMode: 'gizmo_stamp' });
+                if (this._contentBrowser?.open) this._closeContentBrowser?.();
             });
             Strip.appendChild(Btn);
         }
@@ -1257,7 +1112,7 @@ class TerrainWorldStudioApp
         const Sel = document.getElementById('scope-select');
         if (Sel) Sel.value = 'solo';
 
-        if (this.workspaceMode === '2d' || this.workspaceMode === 'fracture' || this.workspaceMode === 'rock2' || this.workspaceMode === 'rock3')
+        if (this.workspaceMode === '2d' || this.workspaceMode === 'rock2')
         {
             this.setWorkspaceMode('3d');
         }
@@ -1700,14 +1555,19 @@ class TerrainWorldStudioApp
     ======================================================================================================================================*/
     setWorkspaceMode(Mode)
     {
+        if (Mode !== '2d' && Mode !== '3d' && Mode !== 'split' && Mode !== 'rock2') Mode = '3d';
         const Prev = this.workspaceMode;
         this.workspaceMode = Mode;
-        document.body.classList.toggle('ws-fracture', Mode === 'fracture');
+        document.body.classList.toggle('ws-2d', Mode === '2d');
+        document.body.classList.toggle('ws-3d', Mode === '3d');
+        document.body.classList.toggle('ws-split', Mode === 'split');
         document.body.classList.toggle('ws-rock2', Mode === 'rock2');
-        document.body.classList.toggle('ws-rock3', Mode === 'rock3');
         const Grid = document.getElementById('StageGrid');
-        Grid.classList.remove('mode-2d', 'mode-3d', 'mode-split', 'mode-fracture', 'mode-rock2', 'mode-rock3');
-        Grid.classList.add(`mode-${Mode}`);
+        if (Grid)
+        {
+            Grid.classList.remove('mode-2d', 'mode-3d', 'mode-split', 'mode-rock2');
+            Grid.classList.add(`mode-${Mode}`);
+        }
 
         for (const Btn of document.querySelectorAll('.top-nav .nav-button[data-ws]'))
         {
@@ -1717,7 +1577,8 @@ class TerrainWorldStudioApp
         const ExportBtn = document.getElementById('export-button');
         if (ExportBtn)
         {
-            ExportBtn.textContent = Mode === 'rock2' ? 'Export .GLB' : 'Export .OBJ';
+            ExportBtn.innerHTML = '';
+            ExportBtn.append(ConstructGlyph('Download'), MakeEl('span', '', Mode === 'rock2' ? 'Export .GLB' : 'Export .OBJ'));
             ExportBtn.title = Mode === 'rock2'
                 ? 'Bake QEF Dual-Contour Mesh and export binary glTF 2.0 (.GLB)'
                 : 'Export Visible SDF Mesh as Wavefront .OBJ Triangles';
@@ -1726,57 +1587,38 @@ class TerrainWorldStudioApp
         const ResetBtn = document.getElementById('reset-demo-btn');
         if (ResetBtn)
         {
-            ResetBtn.textContent = Mode === 'rock2' ? 'Reset Stack ↗' : '3 Demo Masks ↗';
-            ResetBtn.title = Mode === 'rock2'
-                ? 'Reset active starter Layer Stack to clean defaults'
-                : 'Reset to the 3 Demonstration Masks & Terrains';
+            ResetBtn.innerHTML = '';
+            ResetBtn.append(ConstructGlyph('Reset'), MakeEl('span', '', Mode === 'rock2' ? 'Reset Rock Stack' : 'Reset Demo World'));
         }
 
         const AddBtn = document.getElementById('add-button');
         if (AddBtn)
         {
-            AddBtn.title = Mode === 'rock2' ? 'Add a Plain Big Boulder Layer to Stack' : 'Quick-add a 3D Spline Landform Layer';
-        }
-
-        const ImpBtn = document.getElementById('import-btn');
-        if (ImpBtn)
-        {
-            ImpBtn.title = Mode === 'rock2' ? 'Load RockFormation 2.0 Layer Stack (.json)' : 'Load Open-World Terrain .json project';
+            AddBtn.title = Mode === 'rock2' ? 'Add Rock Node, Modifier or Weathering' : 'Add Layer, Bounds or Mask';
         }
 
         if (Mode === 'rock2')
         {
             this.inspectorTab = 'rock2';
-            this._syncInspectorTabButtons();
         }
-        else if (Mode === 'rock3')
-        {
-            this.inspectorTab = 'rock3';
-            this._syncInspectorTabButtons();
-        }
-        else if (Mode === 'fracture')
-        {
-            this.inspectorTab = 'fracture';
-            this._syncInspectorTabButtons();
-        }
-        else if ((Prev === 'fracture' || Prev === 'rock2' || Prev === 'rock3') && (this.inspectorTab === 'fracture' || this.inspectorTab === 'rock2' || this.inspectorTab === 'rock3'))
+        else if (Prev === 'rock2' && this.inspectorTab === 'rock2')
         {
             this.inspectorTab = 'layers';
-            this._syncInspectorTabButtons();
         }
 
+        this._buildSpawnPopover?.();
         this._buildQuickAddLibrary();
         this._buildPresetStrip();
-        this.rock3View?.setActive(Mode === 'rock3');
-        if (Mode === 'rock3') this.rock3View?.resize();
+        this._syncBrushChipVisibility?.();
+        this._closeAllPopovers?.();
         if (this.map2D && this.view3D)
         {
             this.refreshChrome();
             this.rebuildInspector();
+            this._refreshGpuSimUi();
             requestAnimationFrame(() =>
             {
                 this.map2D.requestRedraw();
-                if (Mode === 'fracture') this.fractureView?.frameFormation();
                 if (Mode === 'rock2') this.rock2View?.frameStack();
             });
         }
@@ -1786,9 +1628,7 @@ class TerrainWorldStudioApp
     {
         this.map2D.tool = ToolId;
         for (const [K, B] of this.btns2D.entries()) B.classList.toggle('active', K === ToolId);
-        const Names = { brush: 'Brush Land', erase: 'Erase Bay', polygon: 'Polygon Continent', bounds: 'Draw Bounds Box', select: 'Resize Bounds', spline: '2D Spline Knots' };
-        const Lbl = document.getElementById('hud-2d-tool');
-        if (Lbl) Lbl.textContent = Names[ToolId] || ToolId;
+        this._syncBrushChipVisibility?.();
         this.map2D.requestRedraw();
     }
 
@@ -1797,20 +1637,7 @@ class TerrainWorldStudioApp
         this.view3D.tool3D = ToolId;
         for (const [K, B] of this.btns3D.entries()) B.classList.toggle('active', K === ToolId);
         document.getElementById('pill-place-knot')?.classList.toggle('active', ToolId === 'spline-add');
-        const Names = {
-            spline: 'Spline + 3D Gizmo (Drag Y ↕)',
-            'spline-add': '+ Click Terrain to Place Knot',
-            navigate: 'Orbit & Select',
-            raise: '3D Sculpt · Raise',
-            lower: '3D Sculpt · Carve',
-            smooth: '3D Sculpt · Smooth',
-            flatten: '3D Sculpt · Terrace',
-            overhang: '3D Sculpt · Overhang Arch',
-            cave: '3D Sculpt · Cave / Tunnel Carve',
-            restore: '3D Sculpt · Restore Base'
-        };
-        const Lbl = document.getElementById('hud-3d-tool');
-        if (Lbl) Lbl.textContent = Names[ToolId] || ToolId;
+        this._syncBrushChipVisibility?.();
     }
 
     _syncOceanUI()
@@ -1874,16 +1701,7 @@ class TerrainWorldStudioApp
             E.currentTarget.classList.toggle('active');
         });
 
-        // One-Click Add Layer buttons (in RockFormation 2.0 adds a Plain Rock Layer; in Terrain adds a 3D Spline)
-        document.getElementById('add-button')?.addEventListener('click', () =>
-        {
-            if (this.workspaceMode === 'rock2')
-            {
-                this._addRock2Layer('big_boulder');
-                return;
-            }
-            this.addNew3DSplineLayer('grade', '3D Graded Spline Ramp');
-        });
+        // `+` button in Outliner opens the contextual Project Zero spawn popover (bound via _bindProjectZeroChrome)
         document.getElementById('pill-add-landform')?.addEventListener('click', () => this.addBasicLandformLayer('stratovolcano'));
         document.getElementById('pill-add-spline')?.addEventListener('click', () => this.addNew3DSplineLayer('grade', '3D Graded Spline Ramp'));
         document.getElementById('dock-new-spline-btn')?.addEventListener('click', () => this.addNew3DSplineLayer('grade', '3D Graded Spline Ramp'));
@@ -1934,6 +1752,12 @@ class TerrainWorldStudioApp
         });
         document.getElementById('sim-play-btn')?.addEventListener('click', () =>
         {
+            if (this.workspaceMode === 'rock2')
+            {
+                document.getElementById('rock2-sim-play-btn')?.click();
+                this._refreshGpuSimUi();
+                return;
+            }
             const Targets = this._simTargetRegions();
             if (Targets.length === 0) return;
             if (this.gpuSim._bakeJob) this.gpuSim._bakeJob.cancelled = true;
@@ -2039,11 +1863,6 @@ class TerrainWorldStudioApp
                 this.rock2View?.frameStack();
                 return;
             }
-            if (this.workspaceMode === 'fracture')
-            {
-                this.fractureView?.frameFormation();
-                return;
-            }
             this.map2D.frameAllRegions();
             this.view3D.frameVisibleWorld();
         });
@@ -2093,11 +1912,26 @@ class TerrainWorldStudioApp
                 }
                 return;
             }
-            if (this.workspaceMode === 'fracture') return;
-            const Reg = this.getActiveRegion();
-            if (Reg && E.target.value.trim())
+            const Val = E.target.value.trim();
+            if (!Val) return;
+            const Ent = this._resolveSelectedEntity();
+            if (Ent.kind === 'layer' && Ent.layer)
             {
-                Reg.name = E.target.value.trim();
+                this.pushUndoSnapshot();
+                Ent.layer.name = Val;
+                this.refreshChrome();
+                return;
+            }
+            if (Ent.kind === 'mask' && Ent.mask)
+            {
+                Ent.mask.name = Val;
+                this.refreshChrome();
+                return;
+            }
+            const Reg = this.getActiveRegion();
+            if (Reg && Ent.kind === 'region')
+            {
+                Reg.name = Val;
                 this.map2D.requestRedraw();
                 this.refreshChrome();
             }
@@ -2146,8 +1980,28 @@ class TerrainWorldStudioApp
                 }
                 return;
             }
+            const Ent = this._resolveSelectedEntity();
+            if (Ent.kind === 'layer' && Ent.layer && Ent.region)
+            {
+                this.pushUndoSnapshot();
+                Ent.layer.enabled = E.target.checked;
+                EvaluateTerrainRegion(this.world, Ent.region, Ent.layer.id);
+                Ent.region.meshDirty = true;
+                this.map2D.invalidateRegionPreview(Ent.region.id);
+                this.refreshChrome();
+                return;
+            }
+            if (Ent.kind === 'mask' && Ent.mask)
+            {
+                Ent.mask.visible = E.target.checked;
+                this.world.markRegionsDirtyInRect(-1e7, -1e7, 1e7, 1e7, null);
+                this._evaluateDirtyRegionsNow();
+                this.map2D.requestRedraw();
+                this.refreshChrome();
+                return;
+            }
             const Reg = this.getActiveRegion();
-            if (Reg)
+            if (Reg && Ent.kind === 'region')
             {
                 Reg.enabled = E.target.checked;
                 this.map2D.requestRedraw();
@@ -2206,7 +2060,6 @@ class TerrainWorldStudioApp
             const V = parseFloat(ExpRange.value);
             SyncExpFill(V);
             this.view3D.exposure = V;
-            if (this.fractureView) this.fractureView.exposure = V;
             if (this.rock2View) this.rock2View.exposure = V;
         });
 
@@ -2283,6 +2136,20 @@ class TerrainWorldStudioApp
         // Keyboard Shortcuts
         window.addEventListener('keydown', E =>
         {
+            if (E.key === 'Escape')
+            {
+                if (this._contentBrowser?.open) { this._closeContentBrowser(); return; }
+                const Notch = document.getElementById('notch-overlay');
+                if (Notch?.classList.contains('open')) { Notch.classList.remove('open'); return; }
+                if (this._closeAllPopovers?.()) return;
+            }
+            if ((E.ctrlKey || E.metaKey) && E.code === 'Space')
+            {
+                E.preventDefault();
+                if (this._contentBrowser?.open) this._closeContentBrowser();
+                else this._openContentBrowser(this.workspaceMode === 'rock2' ? 'rock-stacks' : 'all');
+                return;
+            }
             if (E.target && (E.target.tagName === 'INPUT' || E.target.tagName === 'TEXTAREA' || E.target.tagName === 'SELECT')) return;
             if (E.code === 'Space') this.map2D.spaceDown = true;
 
@@ -2298,21 +2165,12 @@ class TerrainWorldStudioApp
                 this.redo();
                 return;
             }
-            // Rock Studio 3.0 driving keys belong to the truck (viewport also listens):
-            // W/A/S/D drive, Space handbrake, R reset, F camera, C next animal, arrows steer.
-            if (this.workspaceMode === 'rock3' && (E.code === 'KeyW' || E.code === 'KeyA' || E.code === 'KeyS' || E.code === 'KeyD' || E.code === 'KeyR' || E.code === 'KeyF' || E.code === 'KeyC' || E.code === 'Space' || E.code.startsWith('Arrow')))
-            {
-                E.preventDefault();
-                return;
-            }
 
             const K = E.key.toLowerCase();
-            if (E.key === '1') this.setWorkspaceMode('2d');
-            else if (E.key === '2') this.setWorkspaceMode('3d');
+            if (E.key === '1') this.setWorkspaceMode('3d');
+            else if (E.key === '2') this.setWorkspaceMode('2d');
             else if (E.key === '3') this.setWorkspaceMode('split');
-            else if (E.key === '4') this.setWorkspaceMode('fracture');
-            else if (E.key === '5') this.setWorkspaceMode('rock2');
-            else if (E.key === '6') this.setWorkspaceMode('rock3');
+            else if (E.key === '4') this.setWorkspaceMode('rock2');
             else if (E.key === 'Tab')
             {
                 E.preventDefault();
@@ -2471,11 +2329,6 @@ class TerrainWorldStudioApp
             this._exportRock2Asset('obj');
             return;
         }
-        if (this.workspaceMode === 'fracture')
-        {
-            this._exportFractureAsset('obj');
-            return;
-        }
         const Targets = this.view3D.getVisibleRegions();
         const ExportList = Targets.length ? Targets : this.world.regions;
         for (const R of ExportList)
@@ -2492,11 +2345,6 @@ class TerrainWorldStudioApp
         if (this.workspaceMode === 'rock2')
         {
             this._exportRock2Asset('stl');
-            return;
-        }
-        if (this.workspaceMode === 'fracture')
-        {
-            this._exportFractureAsset('stl');
             return;
         }
         const Targets = this.view3D.getVisibleRegions();
@@ -2530,16 +2378,25 @@ class TerrainWorldStudioApp
         const Reg = this.getActiveRegion();
         this._syncLandformStageBar();
 
-        // 1. Slanted Trapezoidal Region Tabs in Header
+        // 1. Region Switcher Popover & Header Label
+        const ActiveRegLbl = document.getElementById('active-region-label');
+        if (ActiveRegLbl) ActiveRegLbl.textContent = Reg ? Reg.name : 'World';
         const TabsEl = document.getElementById('region-tabs');
         if (TabsEl)
         {
             TabsEl.innerHTML = '';
             for (const R of this.world.regions)
             {
-                const Tab = MakeEl('button', 'document-tab' + (R.id === this.activeRegionId ? ' active' : ''));
+                const IsAct = R.id === this.activeRegionId;
+                const Tab = MakeEl('button', 'pz-pop-item' + (IsAct ? ' active' : ''));
                 Tab.type = 'button';
-                Tab.appendChild(MakeEl('span', 'document-label', R.name));
+                const Dot = MakeEl('span', 'pz-pop-dot');
+                Dot.style.background = R.color || '#3ecf8e';
+                Tab.append(
+                    Dot,
+                    MakeEl('span', '', R.name),
+                    MakeEl('span', 'pz-pop-sub tabular', `${R.stack.length}L`)
+                );
                 Tab.addEventListener('click', E =>
                 {
                     const Multi = E.shiftKey || E.ctrlKey || E.metaKey;
@@ -2550,646 +2407,1312 @@ class TerrainWorldStudioApp
                         else Next.add(R.id);
                     }
                     else { Next.clear(); Next.add(R.id); }
-                    if (this.workspaceMode === 'fracture' || this.workspaceMode === 'rock2' || this.workspaceMode === 'rock3') this.setWorkspaceMode('split');
+                    this.selectedEntity = { kind: 'region', id: R.id };
+                    if (this.workspaceMode === 'rock2') this.setWorkspaceMode('3d');
                     this._setRegionSelection(R.id, Array.from(Next));
+                    this._closeAllPopovers?.();
                 });
                 TabsEl.appendChild(Tab);
             }
         }
 
-        // If RockFormation 2.0 mode is active, populate Left Panel with the Composable Plain-Rock Layer Stack!
+        // RockFormation 2.0 mode delegates to its dedicated 3-stack Outliner
         if (this.workspaceMode === 'rock2')
         {
             this._buildRock2Outliner();
+            this._syncEntityHeaderAndBreadcrumb();
             return;
         }
 
-        // If Rock Studio 3.0 mode is active, populate Left Panel with the Canyon path network!
-        if (this.workspaceMode === 'rock3')
-        {
-            this._buildRock3Outliner();
-            return;
-        }
-
-        // If Rock Formation 1.0 mode is active, populate Left Outliner with the 7 Rock Formations!
-        if (this.workspaceMode === 'fracture')
-        {
-            this._buildFractureOutliner();
-            return;
-        }
-
-        // Restore Terrain Studio labels when in 2D / 3D / Split modes
+        // Ensure standard Project Zero Outliner labels
         const LeftTitle = document.getElementById('left-panel-title');
         if (LeftTitle) LeftTitle.textContent = 'Outliner';
-        const StatLbl1 = document.getElementById('stat-label-1');
-        const StatLbl2 = document.getElementById('stat-label-2');
-        if (StatLbl1) StatLbl1.textContent = 'Terrains ON';
-        if (StatLbl2) StatLbl2.textContent = 'Layers & Splines';
         const SearchInp = document.getElementById('scene-search');
-        if (SearchInp) SearchInp.placeholder = 'Search terrains, masks, splines…';
-        const LeftFoot = document.getElementById('left-footer-label');
-        if (LeftFoot) LeftFoot.textContent = 'Infinite Sparse 2D Mask · Thin-Slab SDF';
-        const StageTitle = document.getElementById('stage-bar-title');
-        if (StageTitle) StageTitle.textContent = 'Stage';
-        const InspFootL = document.getElementById('inspector-foot-left');
-        const InspFootR = document.getElementById('inspector-foot-right');
-        if (InspFootL) InspFootL.textContent = 'Thin-Slab SDF · Zero deep-ocean waste';
-        if (InspFootR) InspFootR.textContent = 'Live triangle mesher ↗';
+        if (SearchInp) SearchInp.placeholder = 'Filter layers…';
 
-        // 2. Census Stats & Subtitle
-        const OnCount = this.world.regions.filter(R => R.enabled).length;
-        const TotalLayers = this.world.regions.reduce((Acc, R) => Acc + R.stack.length, 0);
-        const TilesCount = this.world.totalAllocatedTiles();
-        document.getElementById('stat-terrains-on').textContent = String(OnCount);
-        document.getElementById('stat-layers-total').textContent = String(TotalLayers);
-        document.getElementById('outliner-subtitle').textContent = `${this.world.regions.length} Terrains · ${TilesCount} Sparse Tiles`;
-
-        // 3. Outliner Tree (Terrains + Nested Layer/Spline Stack + 2D Masks)
         const Outliner = document.getElementById('OutlinerContent');
+        if (!Outliner) return;
         Outliner.innerHTML = '';
-        const Q = this.outlinerSearch;
 
-        if (this.outlinerFilter !== 'masks')
+        const Q = (this.outlinerSearch || '').trim().toLowerCase();
+        const Flt = this.outlinerFilter || 'all';
+        const MatchesQ = Txt => !Q || (Txt || '').toLowerCase().includes(Q);
+        const IsSimLayer = L => L && (L.type === 'stratigraphic-beds' || L.type === 'rock-placement' || String(L.type || '').startsWith('sim-'));
+        const IsFormLayer = L => L && !IsSimLayer(L);
+        const LayerColor = L =>
         {
-            const Group = MakeEl('div', 'tree-group');
-            Group.appendChild(MakeEl('div', 'tree-group-title', [
-                ConstructGlyph('Scan'),
-                MakeEl('span', '', 'Terrain Bounds & Layer Stacks'),
-                MakeEl('span', 'group-count', String(this.world.regions.length))
+            if (IsSimLayer(L)) return '#ffb238';
+            if (L.type === 'spline') return '#5ac8fa';
+            if (L.type === 'landform_primitive') return '#7ab8ff';
+            return '#7be0ad';
+        };
+        const LayerTypeShort = L =>
+        {
+            if (L.type === 'landform_primitive') return 'Landform';
+            if (L.type === 'spline') return 'Spline';
+            if (L.type === 'stratigraphic-beds') return 'Strata';
+            if (L.type === 'rock-placement') return 'Boulders';
+            if (String(L.type || '').startsWith('sim-')) return 'Sim';
+            return (LAYER_TYPE_META?.[L.type]?.short || L.type || 'Layer');
+        };
+        const LayerGlyph = L =>
+        {
+            if (L.type === 'spline') return 'Spline';
+            if (L.type === 'landform_primitive') return 'Mountain';
+            if (IsSimLayer(L)) return 'Activity';
+            return 'Layers';
+        };
+
+        const Ent = this._resolveSelectedEntity();
+        let ShownCount = 0;
+        let TotalCount = 1 + this.world.regions.length + this.world.maskLayers.length;
+        let HiddenCount = 0;
+        for (const R of this.world.regions)
+        {
+            TotalCount += R.stack.length;
+            if (!R.enabled) HiddenCount++;
+            for (const L of R.stack) if (!L.enabled) HiddenCount++;
+        }
+        for (const M of this.world.maskLayers) if (!M.visible) HiddenCount++;
+
+        // World Scene root node
+        if ((Flt === 'all' || Flt === 'terrains') && MatchesQ('world scene sky ocean'))
+        {
+            const WGroup = MakeEl('div', 'tree-group');
+            const WRow = MakeEl('div', 'tree-row' + (Ent.kind === 'world' ? ' selected' : ''));
+            WRow.style.setProperty('--row-accent', '#ffffff');
+            const WSel = MakeEl('button', 'row-select', [
+                MakeEl('span', 'row-glyph', ConstructGlyph('Planet')),
+                MakeEl('span', 'row-copy', [
+                    MakeEl('span', 'row-name', 'World Scene'),
+                    MakeEl('span', 'row-meta', `${this.world.regions.length} terrains · ${this.view3D?.renderMode === 'fidelity5079' ? '5079 GPU' : 'Pure-SDF'}`)
+                ])
+            ]);
+            WSel.type = 'button';
+            WSel.addEventListener('click', () => this._selectEntity({ kind: 'world', id: 'world' }));
+            WRow.appendChild(WSel);
+            WGroup.appendChild(WRow);
+            Outliner.appendChild(WGroup);
+            ShownCount++;
+        }
+
+        // Terrain Regions & Nested Composable Layer Stack
+        if (Flt === 'all' || Flt === 'terrains' || Flt === 'forms' || Flt === 'sim')
+        {
+            const TGroup = MakeEl('div', 'tree-group');
+            TGroup.appendChild(MakeEl('div', 'tree-group-title', [
+                MakeEl('span', '', 'Terrain Stack'),
+                MakeEl('span', 'group-count tabular', String(this.world.regions.length))
             ]));
 
             for (const R of this.world.regions)
             {
-                const MatchReg = !Q || R.name.toLowerCase().includes(Q);
-                if (this.outlinerFilter !== 'splines' && MatchReg)
+                const MatchingLayers = [...R.stack].reverse().filter(L =>
                 {
-                    const IsPrim = R.id === this.activeRegionId;
-                    const IsMulti = this.selectedRegionIds.has(R.id);
-                    const Row = MakeEl('div', 'tree-row' + (IsPrim ? ' selected' : '') + (IsMulti ? ' multi-selected' : '') + (!R.enabled ? ' is-off' : ''));
-                    Row.style.setProperty('--row-accent', '#eff4cf');
+                    if (Flt === 'forms' && !IsFormLayer(L)) return false;
+                    if (Flt === 'sim' && !IsSimLayer(L)) return false;
+                    return MatchesQ(`${L.name} ${LayerTypeShort(L)} ${L.type}`);
+                });
+                const RegMatches = MatchesQ(`${R.name} terrain region`);
+                if (!RegMatches && MatchingLayers.length === 0) continue;
 
-                    const SelBtn = MakeEl('button', 'row-select');
-                    SelBtn.type = 'button';
-                    const GlyphSpan = MakeEl('span', 'row-glyph', ConstructGlyph('Mountain'));
-                    GlyphSpan.style.color = R.color || '#e8c27a';
-                    const B = R.bounds;
-                    const Copy = MakeEl('span', 'row-copy', [
-                        MakeEl('div', 'row-name', R.name),
-                        MakeEl('div', 'row-meta', `${(B.width / 1000).toFixed(2)}×${(B.depth / 1000).toFixed(2)} km · ${R.stack.length} layers`)
-                    ]);
-                    SelBtn.append(GlyphSpan, Copy);
-                    SelBtn.addEventListener('click', E =>
-                    {
-                        const Multi = E.shiftKey || E.ctrlKey || E.metaKey;
-                        const Next = new Set(this.selectedRegionIds);
-                        if (Multi) { if (Next.has(R.id) && Next.size > 1) Next.delete(R.id); else Next.add(R.id); }
-                        else { Next.clear(); Next.add(R.id); }
-                        this._setRegionSelection(R.id, Array.from(Next));
-                    });
+                const Collapsed = this._collapsedRegions.has(R.id) && !Q && Flt === 'all';
+                const IsRegSel = Ent.kind === 'region' && Ent.id === R.id;
+                const IsMulti = this.selectedRegionIds.has(R.id);
+                const Row = MakeEl('div', 'tree-row' + (IsRegSel ? ' selected' : '') + (IsMulti ? ' multi-selected' : '') + (R.enabled ? '' : ' is-off'));
+                Row.style.setProperty('--row-accent', R.color || '#3ecf8e');
 
-                    const End = MakeEl('div', 'row-end-actions');
-                    const Eye = MakeEl('button', 'row-mini-btn' + (R.enabled ? ' eye-on' : ''), ConstructGlyph(R.enabled ? 'Eye' : 'EyeOff'));
-                    Eye.type = 'button';
-                    Eye.title = 'Toggle Terrain Bounds ON / OFF';
-                    Eye.addEventListener('click', E =>
-                    {
-                        E.stopPropagation();
-                        R.enabled = !R.enabled;
-                        this.map2D.requestRedraw();
-                        this.refreshChrome();
-                    });
-                    const Foc = MakeEl('button', 'row-mini-btn', ConstructGlyph('Focus'));
-                    Foc.type = 'button';
-                    Foc.title = 'Frame Terrain in 2D & 3D';
-                    Foc.addEventListener('click', E =>
-                    {
-                        E.stopPropagation();
-                        this._setRegionSelection(R.id, [R.id]);
-                        this.map2D.frameBounds(R.bounds, 1.32);
-                        this.view3D.frameRegion(R);
-                    });
-                    End.append(Eye, Foc);
-                    Row.append(SelBtn, End);
-                    Group.appendChild(Row);
-                }
-
-                // Show nested layers for active region (or all spline layers when filtering by 'splines')
-                if ((R.id === this.activeRegionId && this.outlinerFilter === 'all') || this.outlinerFilter === 'splines')
+                const Twisty = MakeEl('button', 'pz-chevron-twisty', ConstructGlyph(Collapsed ? 'ChevronRight' : 'ChevronDown'));
+                Twisty.type = 'button';
+                Twisty.title = Collapsed ? 'Expand layers' : 'Collapse layers';
+                Twisty.addEventListener('click', E =>
                 {
-                    for (let I = R.stack.length - 1; I >= 0; --I)
+                    E.stopPropagation();
+                    if (this._collapsedRegions.has(R.id)) this._collapsedRegions.delete(R.id);
+                    else this._collapsedRegions.add(R.id);
+                    this.refreshChrome();
+                });
+
+                const WidthM = Math.round(R.bounds.maxX - R.bounds.minX);
+                const DepthM = Math.round(R.bounds.maxZ - R.bounds.minZ);
+                const SelBtn = MakeEl('button', 'row-select', [
+                    MakeEl('span', 'row-glyph', ConstructGlyph('Mountain')),
+                    MakeEl('span', 'row-copy', [
+                        MakeEl('span', 'row-name', R.name),
+                        MakeEl('span', 'row-meta tabular', `${(WidthM / 1000).toFixed(1)}×${(DepthM / 1000).toFixed(1)} km · ${R.stack.length} layers`)
+                    ])
+                ]);
+                SelBtn.type = 'button';
+                SelBtn.addEventListener('click', E =>
+                {
+                    const Multi = E.shiftKey || E.ctrlKey || E.metaKey;
+                    const Next = new Set(this.selectedRegionIds);
+                    if (Multi)
                     {
-                        const Lyr = R.stack[I];
-                        if (this.outlinerFilter === 'splines' && Lyr.type !== 'spline') continue;
-                        if (Q && !Lyr.name.toLowerCase().includes(Q)) continue;
+                        if (Next.has(R.id) && Next.size > 1) Next.delete(R.id);
+                        else Next.add(R.id);
+                    }
+                    else { Next.clear(); Next.add(R.id); }
+                    this.selectedEntity = { kind: 'region', id: R.id };
+                    this._setRegionSelection(R.id, Array.from(Next));
+                });
 
-                        const IsSelLyr = R.id === this.activeRegionId && Lyr.id === this.activeLayerId;
-                        const LRow = MakeEl('div', 'tree-row child-layer' + (IsSelLyr ? ' selected' : '') + (!Lyr.enabled ? ' is-off' : ''));
-                        const Meta = LAYER_TYPE_META[Lyr.type] || LAYER_TYPE_META.multifractal;
-                        LRow.style.setProperty('--row-accent', Lyr.type === 'spline' ? '#eff4cf' : Meta.accent);
+                const End = MakeEl('div', 'row-end-actions');
+                const EyeBtn = MakeEl('button', 'row-mini-btn', ConstructGlyph(R.enabled ? 'Eye' : 'EyeOff'));
+                EyeBtn.type = 'button';
+                EyeBtn.title = R.enabled ? 'Hide terrain' : 'Show terrain';
+                EyeBtn.addEventListener('click', E =>
+                {
+                    E.stopPropagation();
+                    this.pushUndoSnapshot();
+                    R.enabled = !R.enabled;
+                    this.map2D.requestRedraw();
+                    this.refreshChrome();
+                });
+                const FocBtn = MakeEl('button', 'row-mini-btn', ConstructGlyph('Focus'));
+                FocBtn.type = 'button';
+                FocBtn.title = 'Focus camera on terrain';
+                FocBtn.addEventListener('click', E =>
+                {
+                    E.stopPropagation();
+                    this.selectedEntity = { kind: 'region', id: R.id };
+                    this._setRegionSelection(R.id, [R.id]);
+                    this.view3D.frameRegion?.(R);
+                });
+                End.append(EyeBtn, FocBtn);
+                Row.append(Twisty, SelBtn, End);
+                TGroup.appendChild(Row);
+                ShownCount++;
 
-                        const LSel = MakeEl('button', 'row-select');
+                // Nested layer rows
+                if (!Collapsed && Flt !== 'terrains')
+                {
+                    for (const L of MatchingLayers)
+                    {
+                        const IsLyrSel = Ent.kind === 'layer' && Ent.id === L.id && this.activeRegionId === R.id;
+                        const LRow = MakeEl('div', 'tree-row child-layer' + (IsLyrSel ? ' selected' : '') + (L.enabled ? '' : ' is-off') + (IsSimLayer(L) ? ' is-dotted' : ''));
+                        LRow.style.setProperty('--row-accent', LayerColor(L));
+
+                        const LSel = MakeEl('button', 'row-select', [
+                            MakeEl('span', 'row-glyph', ConstructGlyph(LayerGlyph(L))),
+                            MakeEl('span', 'row-copy', [
+                                MakeEl('span', 'row-name', L.name || LayerTypeShort(L)),
+                                MakeEl('span', 'row-meta', LayerTypeShort(L))
+                            ])
+                        ]);
                         LSel.type = 'button';
-                        const LfSpec = Lyr.type === 'landform_primitive' ? GetLandformArchetype(Lyr.archetype) : null;
-                        const LGlyph = MakeEl('span', 'row-glyph', ConstructGlyph(Lyr.type === 'spline' ? 'Spline' : (LfSpec?.glyph || 'Layers')));
-                        const FallTag = Lyr.type === 'spline'
-                            ? `${Lyr.points?.length || 0} 3D knots · ${Lyr.splineMode}`
-                            : (Lyr.type === 'landform_primitive'
-                                ? `${LfSpec.badge} · ${Lyr.placementMode || 'single'} · H ${Math.round(Lyr.heightM || 0)}m · R ${Math.round(Lyr.radiusM || 0)}m`
-                                : (Lyr.falloff?.mode === 'none' ? 'Falloff: NONE (Cliff)' : `Falloff: ${Lyr.falloff?.mode} (${Math.round(Lyr.falloff?.distance || 260)}m)`));
-                        LSel.append(LGlyph, MakeEl('span', 'row-copy', [
-                            MakeEl('div', 'row-name', Lyr.name),
-                            MakeEl('div', 'row-meta', FallTag)
-                        ]));
                         LSel.addEventListener('click', () =>
                         {
                             this.activeRegionId = R.id;
-                            this.activeLayerId = Lyr.id;
-                            if (Lyr.type === 'spline')
-                            {
-                                this.view3D.activeSplineLayerId = Lyr.id;
-                                this.view3D.activeLandformLayerId = null;
-                                this.inspectorTab = 'spline';
-                            }
-                            else if (Lyr.type === 'landform_primitive')
-                            {
-                                this.view3D.activeLandformLayerId = Lyr.id;
-                                this.view3D.activeSplineLayerId = null;
-                                this.inspectorTab = 'layers';
-                            }
-                            else
-                            {
-                                this.view3D.activeLandformLayerId = null;
-                                this.inspectorTab = 'layers';
-                            }
-                            this._syncInspectorTabButtons();
-                            EvaluateTerrainRegion(this.world, R, Lyr.id);
-                            R.meshDirty = true;
+                            this.selectedRegionIds = new Set([R.id]);
+                            this.map2D.activeRegionId = R.id;
+                            this.view3D.activeRegionId = R.id;
+                            this.activeLayerId = L.id;
+                            if (L.type === 'spline') this.view3D.activeSplineLayerId = L.id;
+                            this.selectedEntity = { kind: 'layer', id: L.id, regionId: R.id };
+                            this.map2D.requestRedraw();
                             this.refreshChrome();
                             this.rebuildInspector();
                         });
 
                         const LEnd = MakeEl('div', 'row-end-actions');
-                        const LEye = MakeEl('button', 'row-mini-btn' + (Lyr.enabled ? ' eye-on' : ''), ConstructGlyph(Lyr.enabled ? 'Eye' : 'EyeOff'));
-                        LEye.type = 'button';
-                        LEye.addEventListener('click', E =>
+                        const SoloBtn = MakeEl('button', 'row-mini-btn' + (L.solo ? ' solo-on' : ''), 'S');
+                        SoloBtn.type = 'button';
+                        SoloBtn.title = L.solo ? 'Disable solo' : 'Solo layer';
+                        SoloBtn.addEventListener('click', E =>
                         {
                             E.stopPropagation();
-                            Lyr.enabled = !Lyr.enabled;
-                            EvaluateTerrainRegion(this.world, R, this.activeLayerId);
+                            this.pushUndoSnapshot();
+                            const NextSolo = !L.solo;
+                            for (const Other of R.stack) Other.solo = false;
+                            L.solo = NextSolo;
+                            EvaluateTerrainRegion(this.world, R, L.id);
                             R.meshDirty = true;
                             this.map2D.invalidateRegionPreview(R.id);
                             this.refreshChrome();
-                            this.rebuildInspector();
+                        });
+                        const LEye = MakeEl('button', 'row-mini-btn', ConstructGlyph(L.enabled ? 'Eye' : 'EyeOff'));
+                        LEye.type = 'button';
+                        LEye.title = L.enabled ? 'Hide layer' : 'Show layer';
+                        LEye.addEventListener('click', E =>
+                        {
+                            E.stopPropagation();
+                            this.pushUndoSnapshot();
+                            L.enabled = !L.enabled;
+                            EvaluateTerrainRegion(this.world, R, L.id);
+                            R.meshDirty = true;
+                            this.map2D.invalidateRegionPreview(R.id);
+                            this.refreshChrome();
                         });
                         const LDel = MakeEl('button', 'row-mini-btn', ConstructGlyph('Trash'));
                         LDel.type = 'button';
+                        LDel.title = 'Delete layer';
                         LDel.addEventListener('click', E =>
                         {
                             E.stopPropagation();
                             this.pushUndoSnapshot();
-                            R.stack.splice(I, 1);
-                            if (this.activeLayerId === Lyr.id) this.activeLayerId = R.stack[R.stack.length - 1]?.id || null;
+                            R.stack = R.stack.filter(X => X.id !== L.id);
+                            if (this.activeLayerId === L.id) this.activeLayerId = R.stack[R.stack.length - 1]?.id || null;
+                            if (this.selectedEntity.kind === 'layer' && this.selectedEntity.id === L.id)
+                            {
+                                this.selectedEntity = this.activeLayerId
+                                    ? { kind: 'layer', id: this.activeLayerId, regionId: R.id }
+                                    : { kind: 'region', id: R.id };
+                            }
                             EvaluateTerrainRegion(this.world, R, this.activeLayerId);
                             R.meshDirty = true;
                             this.map2D.invalidateRegionPreview(R.id);
                             this.refreshChrome();
                             this.rebuildInspector();
                         });
-                        LEnd.append(LEye, LDel);
+                        LEnd.append(SoloBtn, LEye, LDel);
                         LRow.append(LSel, LEnd);
-                        Group.appendChild(LRow);
+                        TGroup.appendChild(LRow);
+                        ShownCount++;
                     }
                 }
             }
-            Outliner.appendChild(Group);
+            Outliner.appendChild(TGroup);
         }
 
         // 2D Mask Layers Group
-        if (this.outlinerFilter === 'all' || this.outlinerFilter === 'masks')
+        if (Flt === 'all' || Flt === 'masks')
         {
-            const MGroup = MakeEl('div', 'tree-group');
-            MGroup.appendChild(MakeEl('div', 'tree-group-title', [
-                ConstructGlyph('Map'),
-                MakeEl('span', '', 'Infinite 2D Mask Layers'),
-                MakeEl('span', 'group-count', String(this.world.maskLayers.length))
-            ]));
-            for (const M of this.world.maskLayers)
+            const Masks = this.world.maskLayers.filter(M => MatchesQ(`${M.name} mask`));
+            if (Masks.length > 0)
             {
-                if (Q && !M.name.toLowerCase().includes(Q)) continue;
-                const IsAct = M.id === this.map2D.activeMaskLayerId;
-                const MRow = MakeEl('div', 'tree-row' + (IsAct ? ' selected' : '') + (!M.visible ? ' is-off' : ''));
-                MRow.style.setProperty('--row-accent', M.color);
-
-                const MSel = MakeEl('button', 'row-select');
-                MSel.type = 'button';
-                const MGlyph = MakeEl('span', 'row-glyph', ConstructGlyph('Map'));
-                MGlyph.style.color = M.color;
-                MSel.append(MGlyph, MakeEl('span', 'row-copy', [
-                    MakeEl('div', 'row-name', M.name),
-                    MakeEl('div', 'row-meta', `${M.tiles.size} sparse 1×1 km tiles`)
+                const MGroup = MakeEl('div', 'tree-group');
+                MGroup.appendChild(MakeEl('div', 'tree-group-title', [
+                    MakeEl('span', '', '2D Masks'),
+                    MakeEl('span', 'group-count tabular', String(Masks.length))
                 ]));
-                MSel.addEventListener('click', () =>
+                for (const M of Masks)
                 {
-                    this.map2D.activeMaskLayerId = M.id;
-                    this.refreshChrome();
-                });
-
-                const MEnd = MakeEl('div', 'row-end-actions');
-                const MEye = MakeEl('button', 'row-mini-btn' + (M.visible ? ' eye-on' : ''), ConstructGlyph(M.visible ? 'Eye' : 'EyeOff'));
-                MEye.type = 'button';
-                MEye.addEventListener('click', E =>
-                {
-                    E.stopPropagation();
-                    M.visible = !M.visible;
-                    this.world.markRegionsDirtyInRect(-1e7, -1e7, 1e7, 1e7, null);
-                    this._evaluateDirtyRegionsNow();
-                    this.map2D.requestRedraw();
-                    this.refreshChrome();
-                });
-                MEnd.appendChild(MEye);
-                MRow.append(MSel, MEnd);
-                MGroup.appendChild(MRow);
+                    const IsMSel = Ent.kind === 'mask' && Ent.id === M.id;
+                    const MRow = MakeEl('div', 'tree-row is-dotted' + (IsMSel ? ' selected' : '') + (M.visible ? '' : ' is-off'));
+                    MRow.style.setProperty('--row-accent', M.color || '#c5a3ff');
+                    const MSel = MakeEl('button', 'row-select', [
+                        MakeEl('span', 'row-glyph', ConstructGlyph('Brush')),
+                        MakeEl('span', 'row-copy', [
+                            MakeEl('span', 'row-name', M.name),
+                            MakeEl('span', 'row-meta tabular', `${M.tiles.size} tiles`)
+                        ])
+                    ]);
+                    MSel.type = 'button';
+                    MSel.addEventListener('click', () =>
+                    {
+                        this.map2D.activeMaskLayerId = M.id;
+                        this._selectEntity({ kind: 'mask', id: M.id });
+                    });
+                    const MEnd = MakeEl('div', 'row-end-actions');
+                    const MEye = MakeEl('button', 'row-mini-btn', ConstructGlyph(M.visible ? 'Eye' : 'EyeOff'));
+                    MEye.type = 'button';
+                    MEye.addEventListener('click', E =>
+                    {
+                        E.stopPropagation();
+                        M.visible = !M.visible;
+                        this.world.markRegionsDirtyInRect(-1e7, -1e7, 1e7, 1e7, null);
+                        this._evaluateDirtyRegionsNow();
+                        this.map2D.requestRedraw();
+                        this.refreshChrome();
+                    });
+                    MEnd.appendChild(MEye);
+                    MRow.append(MSel, MEnd);
+                    MGroup.appendChild(MRow);
+                    ShownCount++;
+                }
+                Outliner.appendChild(MGroup);
             }
-            Outliner.appendChild(MGroup);
         }
 
-        // 4. Sync Right Object Header & Footer Status
+        // Update Outliner badge & footer
+        const CountPill = document.getElementById('outliner-count-pill');
+        if (CountPill) CountPill.textContent = String(TotalCount);
+        const LeftFoot = document.getElementById('left-footer-label');
+        if (LeftFoot) LeftFoot.textContent = `${ShownCount} shown`;
+        const HidLbl = document.getElementById('outliner-hidden-label');
+        if (HidLbl) HidLbl.textContent = HiddenCount > 0 ? `${HiddenCount} hidden` : '';
+
+        // Sync right entity header, breadcrumb & telemetry popover stats
+        this._syncEntityHeaderAndBreadcrumb();
+        const TilesCount = this.world.totalAllocatedTiles();
         if (Reg)
         {
-            document.getElementById('inspector-crumb').textContent = `Inspector / ${Reg.name}`;
-            const NameInp = document.getElementById('object-name');
-            if (NameInp)
-            {
-                NameInp.readOnly = false;
-                if (document.activeElement !== NameInp) NameInp.value = Reg.name;
-            }
-            document.getElementById('object-type').textContent = `THIN-SLAB SDF · ${Reg.resolution} CELLS · ${Reg.stack.length} LAYERS`;
-            document.getElementById('object-enabled').checked = Reg.enabled;
-
             const Floor = ((this.world.seaLevel ?? 0) - Reg.slabThickness).toFixed(1);
             const Peak = Math.round(Reg.runtime?.maxHeight ?? 0);
-            document.getElementById('hud-slab-floor').textContent = `${Floor} m`;
-            document.getElementById('status-main').textContent = this.selectedRegionIds.size > 1
-                ? `${Reg.name} (+${this.selectedRegionIds.size - 1} multi-selected)`
-                : Reg.name;
-            document.getElementById('status-slab').textContent = `Thin SDF Base: ${Floor} m → +${Peak} m (Zero Deep-Ocean Waste)`;
+            const HudFloor = document.getElementById('hud-slab-floor');
+            if (HudFloor) HudFloor.textContent = `Slab Floor: ${Floor} m`;
+            const StMain = document.getElementById('status-main');
+            if (StMain) StMain.textContent = this.selectedRegionIds.size > 1 ? `${Reg.name} (+${this.selectedRegionIds.size - 1} selected)` : Reg.name;
+            const StSlab = document.getElementById('status-slab');
+            if (StSlab) StSlab.textContent = `Thin SDF Base: ${Floor} m → +${Peak} m`;
         }
-
         const VisCount = this.view3D.getVisibleRegions().length;
-        document.getElementById('hud-3d-scope').textContent = `${VisCount} TERRAIN${VisCount === 1 ? '' : 'S'}`;
-        document.getElementById('status-tiles').textContent = `Sparse 2D Tiles: ${TilesCount} (${(this.world.totalAllocatedBytes() / 1024).toFixed(0)} KB)`;
+        const HudScope = document.getElementById('hud-3d-scope');
+        if (HudScope) HudScope.textContent = `${VisCount} terrain${VisCount === 1 ? '' : 's'} visible`;
+        const StTiles = document.getElementById('status-tiles');
+        if (StTiles) StTiles.textContent = `Sparse 2D Tiles: ${TilesCount} (${(this.world.totalAllocatedBytes() / 1024).toFixed(0)} KB)`;
     }
 
     /*======================================================================================================================================
-                              RIGHT CONTEXTUAL INSPECTOR (KPI TRIO + 4 TABS MATCHING 3D CLAY STUDIO)
+                                   PROJECT ZERO SELECTED-ENTITY INSPECTOR & PAGE CAROUSEL
     ======================================================================================================================================*/
-    /*======================================================================================================================================
-                            ROCK STUDIO 3.0 — OUTLINER, INSPECTOR, TOOLBAR (3D LANDSCAPE + ROCK)
-    ======================================================================================================================================*/
-    _buildRock3Outliner()
+    _resolveSelectedEntity()
     {
-        const Summary = this.rock3Summary;
-        const LeftTitle = document.getElementById('left-panel-title');
-        if (LeftTitle) LeftTitle.textContent = 'Rock Studio 3.0';
-        const StatLbl1 = document.getElementById('stat-label-1');
-        const StatLbl2 = document.getElementById('stat-label-2');
-        if (StatLbl1) StatLbl1.textContent = 'Paths';
-        if (StatLbl2) StatLbl2.textContent = 'Animals';
-        const SearchInp = document.getElementById('scene-search');
-        if (SearchInp) SearchInp.placeholder = 'Search paths, tunnel, formations…';
-        const LeftFoot = document.getElementById('left-footer-label');
-        if (LeftFoot) LeftFoot.textContent = '3D Landscape SDF · Paths + Tunnel + Agents';
-        const StageTitle = document.getElementById('stage-bar-title');
-        if (StageTitle) StageTitle.textContent = 'Rock Studio 3.0';
-        const InspFootL = document.getElementById('inspector-foot-left');
-        const InspFootR = document.getElementById('inspector-foot-right');
-        if (InspFootL) InspFootL.textContent = 'Landform SDF Canyon · RockFormation 2.0 QEF';
-        if (InspFootR) InspFootR.textContent = 'Drive it: press Drive Truck';
-        const ObjName = document.getElementById('object-name');
-        if (ObjName) ObjName.value = 'Rock Studio 3.0 · Grand Canyon + Tunnel Mesa';
-        const ObjType = document.getElementById('object-type');
-        if (ObjType) ObjType.textContent = Summary ? `3D LANDSCAPE · ${Summary.routes.length} PATHS · ${Summary.tunnels.length} TUNNEL` : '3D LANDSCAPE · LOADING…';
-
-        document.getElementById('stat-terrains-on').textContent = String(Summary ? Summary.routes.length : 0);
-        document.getElementById('stat-layers-total').textContent = String(this.rock3View ? (this.rock3View.animals?.length || 0) : 0);
-        document.getElementById('outliner-subtitle').textContent = Summary
-            ? `${Summary.routes.length} Paths · ${Summary.tunnels[0]?.lengthM || 0} m Tunnel · ${Summary.formations.length} QEF Formations`
-            : 'Building canyon from landform tools…';
-
-        const Outliner = document.getElementById('OutlinerContent');
-        if (!Outliner) return;
-        Outliner.innerHTML = '';
-        const Q = (this.outlinerSearch || '').toLowerCase();
-        const Match = (Text) => !Q || Text.toLowerCase().includes(Q);
-
-        if (!Summary)
+        if (this.workspaceMode === 'rock2') return { kind: 'rock2', id: this.rock2?.inspectorPanel || 'outliner' };
+        const Raw = this.selectedEntity || { kind: 'region', id: this.activeRegionId };
+        if (Raw.kind === 'world') return { kind: 'world', id: 'world' };
+        if (Raw.kind === 'mask')
         {
-            Outliner.appendChild(MakeEl('div', 'tree-group', [MakeEl('small', '', 'Evaluating Grand Canyon landform stack + grading path network…')]));
-            return;
+            const M = this.world.getMaskLayer(Raw.id);
+            if (M) return { kind: 'mask', id: M.id, mask: M };
         }
-
-        const PathGroup = MakeEl('div', 'tree-group');
-        PathGroup.appendChild(MakeEl('div', 'tree-group-title', [
-            ConstructGlyph('Spline'),
-            MakeEl('span', '', 'Drivable Paths (Animals + Player)'),
-            MakeEl('span', 'group-count', String(Summary.routes.length))
-        ]));
-        for (const R of Summary.routes)
+        if (Raw.kind === 'layer')
         {
-            if (!Match(R.name + ' ' + R.kind)) continue;
-            const Card = MakeEl('button', 'fracture-preset-card');
-            Card.type = 'button';
-            Card.append(
-                MakeEl('div', 'fracture-preset-head', [MakeEl('strong', '', R.name), MakeEl('span', 'preset-badge', R.kind.toUpperCase())]),
-                MakeEl('small', '', `${R.lengthM} m · ${R.width} m wide · max grade ${R.maxGradePct}%`)
-            );
-            Card.addEventListener('click', () => this.rock3View?.focusRoute(R.id));
-            PathGroup.appendChild(Card);
+            const Reg = this.world.regions.find(R => R.id === (Raw.regionId || this.activeRegionId)) || this.getActiveRegion();
+            const Lyr = Reg?.stack.find(L => L.id === Raw.id);
+            if (Reg && Lyr) return { kind: 'layer', id: Lyr.id, region: Reg, layer: Lyr };
         }
-        Outliner.appendChild(PathGroup);
-
-        const TunnelGroup = MakeEl('div', 'tree-group');
-        TunnelGroup.appendChild(MakeEl('div', 'tree-group-title', [
-            ConstructGlyph('Mountain'),
-            MakeEl('span', '', 'Tunnels'),
-            MakeEl('span', 'group-count', String(Summary.tunnels.length))
-        ]));
-        for (const T of Summary.tunnels)
-        {
-            if (!Match(T.name)) continue;
-            const Card = MakeEl('button', 'fracture-preset-card');
-            Card.type = 'button';
-            Card.append(
-                MakeEl('div', 'fracture-preset-head', [MakeEl('strong', '', T.name), MakeEl('span', 'preset-badge', 'BORE')]),
-                MakeEl('small', '', `${T.lengthM} m · floor ${T.floorY} m · ${T.rockAboveM} m rock above · W(${T.portalWest.x},${T.portalWest.z}) → E(${T.portalEast.x},${T.portalEast.z})`)
-            );
-            Card.addEventListener('click', () => this.rock3View?.focusRoute('tunnel'));
-            TunnelGroup.appendChild(Card);
-        }
-        Outliner.appendChild(TunnelGroup);
-
-        const RockGroup = MakeEl('div', 'tree-group');
-        RockGroup.appendChild(MakeEl('div', 'tree-group-title', [
-            ConstructGlyph('Boxes'),
-            MakeEl('span', '', 'Rock Formations 2.0 (QEF)'),
-            MakeEl('span', 'group-count', String(Summary.formations.length))
-        ]));
-        for (const Frm of Summary.formations)
-        {
-            if (!Match(Frm.name)) continue;
-            const Card = MakeEl('button', 'fracture-preset-card');
-            Card.type = 'button';
-            Card.append(
-                MakeEl('div', 'fracture-preset-head', [MakeEl('strong', '', Frm.name), MakeEl('span', 'preset-badge', 'QEF')]),
-                MakeEl('small', '', `${Frm.stackId} · ${(Frm.tris || 0).toLocaleString()} tris`)
-            );
-            const FocusRoute = Frm.id.includes('arch') ? 'floor' : Frm.id.includes('portal') ? 'tunnel' : Frm.id.includes('mesa') ? 'mesa-trail' : 'rim-north';
-            Card.addEventListener('click', () => this.rock3View?.focusRoute(FocusRoute));
-            RockGroup.appendChild(Card);
-        }
-        Outliner.appendChild(RockGroup);
+        const Reg = this.world.regions.find(R => R.id === Raw.id) || this.getActiveRegion();
+        if (Reg) return { kind: 'region', id: Reg.id, region: Reg };
+        return { kind: 'world', id: 'world' };
     }
 
-    _buildRock3InspectorTab(Content)
+    _selectEntity(NextEntity, PageId = null)
     {
-        const Summary = this.rock3Summary;
-        const View = this.rock3View;
-        const Preset = GetCanyonSeedPreset(this.rock3SeedId);
-        const Tunnel = Summary?.tunnels?.[0] || null;
-        const TotalPathM = Summary ? Summary.routes.reduce((A, R) => A + R.lengthM, 0) : 0;
+        this.selectedEntity = NextEntity;
+        if (NextEntity.kind === 'region' && NextEntity.id)
+        {
+            this.activeRegionId = NextEntity.id;
+            this.selectedRegionIds = new Set([NextEntity.id]);
+            this.map2D.activeRegionId = NextEntity.id;
+            this.view3D.activeRegionId = NextEntity.id;
+        }
+        else if (NextEntity.kind === 'layer' && NextEntity.id)
+        {
+            this.activeLayerId = NextEntity.id;
+        }
+        if (PageId)
+        {
+            this.entityPageByKey.set(`${NextEntity.kind}:${NextEntity.id || ''}`, PageId);
+        }
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
 
-        const Trio = MakeEl('div', 'kpi-trio', [
-            MakeEl('div', 'kpi-card highlight', [
-                MakeEl('span', 'kpi-label', 'Canyon Relief'),
-                MakeEl('span', 'kpi-val', Summary ? `+${Summary.reliefM} m` : '—'),
-                MakeEl('span', 'kpi-sub', Summary ? `${(Summary.terrainTris / 1000).toFixed(0)}k mesh tris` : 'building…')
-            ]),
-            MakeEl('div', 'kpi-card', [
-                MakeEl('span', 'kpi-label', 'Tunnel Bore'),
-                MakeEl('span', 'kpi-val', Tunnel ? `${Tunnel.lengthM} m` : '—'),
-                MakeEl('span', 'kpi-sub', Tunnel ? `${Tunnel.rockAboveM} m rock above` : '—')
-            ]),
-            MakeEl('div', 'kpi-card', [
-                MakeEl('span', 'kpi-label', 'Path Network'),
-                MakeEl('span', 'kpi-val', Summary ? `${Summary.routes.length}` : '—'),
-                MakeEl('span', 'kpi-sub', Summary ? `${(TotalPathM / 1000).toFixed(1)} km engineered` : '—')
-            ])
-        ]);
-        Content.appendChild(Trio);
+    _syncEntityHeaderAndBreadcrumb()
+    {
+        const CrumbBar = document.getElementById('inspector-crumb-bar');
+        const Sym = document.getElementById('object-symbol');
+        const NameInp = document.getElementById('object-name');
+        const TypeEl = document.getElementById('object-type');
+        const EnChk = document.getElementById('object-enabled');
+        const NotesWrap = document.getElementById('pz-notes-wrap');
+        const NotesBtn = document.getElementById('pz-notes-btn');
+        const NotesArea = document.getElementById('pz-notes-area');
 
-        // Live agent readout (updated by the main loop telemetry tick)
-        const LiveVal = MakeEl('span', 'kpi-val', 'Parked at tunnel approach');
-        LiveVal.id = 'rock3-live-readout';
-        const LiveSub = MakeEl('span', 'kpi-sub', 'Press Drive Truck, then W A S D');
-        LiveSub.id = 'rock3-live-sub';
-        const Live = MakeEl('div', 'kpi-card highlight', [
-            MakeEl('span', 'kpi-label', 'Truck · Live'),
-            LiveVal, LiveSub
-        ]);
-        Content.appendChild(Live);
-
-        // Camera + agent switches
-        const Switches = MakeEl('div', 'property-switches');
-        const CamMode = View?.cameraMode || 'orbit';
-        const MakeTile = (Label, Glyph, IsOn, OnClick) => {
-            const B = MakeEl('button', 'property-switch' + (IsOn ? '' : ' is-off'));
-            B.type = 'button';
-            B.append(
-                MakeEl('span', 'switch-icon', ConstructGlyph(Glyph)),
-                MakeEl('span', 'switch-name', Label),
-                MakeEl('span', 'switch-state', IsOn ? 'ON' : 'OFF')
-            );
-            B.addEventListener('click', OnClick);
-            return B;
+        const SetCrumbs = Items =>
+        {
+            if (!CrumbBar) return;
+            CrumbBar.innerHTML = '';
+            Items.forEach((It, Idx) =>
+            {
+                if (Idx > 0) CrumbBar.appendChild(MakeEl('span', 'sep', '/'));
+                if (Idx === Items.length - 1 || !It.onClick)
+                {
+                    const Sp = MakeEl('span', 'cur', It.label);
+                    if (Idx === Items.length - 1) Sp.id = 'inspector-crumb';
+                    CrumbBar.appendChild(Sp);
+                }
+                else
+                {
+                    const B = MakeEl('button', '', It.label);
+                    B.type = 'button';
+                    B.addEventListener('click', It.onClick);
+                    CrumbBar.appendChild(B);
+                }
+            });
         };
-        Switches.append(
-            MakeTile('Drive Truck', 'Compass', CamMode === 'drive', () => { View?.setCameraMode('drive'); this.rebuildInspector(); }),
-            MakeTile('Follow Animal', 'Spline', CamMode === 'animal', () => { View?.setCameraMode('animal'); this.rebuildInspector(); }),
-            MakeTile('Path Guides', 'Activity', View ? View.options.showPaths !== false : true, () => { View?.setOption('showPaths', !(View.options.showPaths)); this._syncRock3ToolbarButtons(); this.rebuildInspector(); }),
-            MakeTile('Tunnel Roof', 'Mountain', View ? View.options.showRoof !== false : true, () => { View?.setOption('showRoof', !(View.options.showRoof)); this._syncRock3ToolbarButtons(); this.rebuildInspector(); })
-        );
-        Content.appendChild(Switches);
-        const Switches2 = MakeEl('div', 'property-switches');
-        Switches2.append(
-            MakeTile('Animals Herds', 'Layers', View ? View.options.showAnimals !== false : true, () => { View?.setOption('showAnimals', !(View.options.showAnimals)); this._syncRock3ToolbarButtons(); this.rebuildInspector(); }),
-            MakeTile('Reset Truck', 'Reset', false, () => { View?.resetVehicle(); })
-        );
-        Content.appendChild(Switches2);
 
-        // Canyon world group (landform tools + seed)
-        const WorldGroup = MakePropertyGroup('Canyon World · 3D Landscape Tools', 'Planet', 'SDF', true);
-        WorldGroup.Body.appendChild(MakeSelectRow('Canyon Seed', CANYON_SEED_PRESETS.map(P => [P.name, P.id]), Preset.id, Id =>
+        const SyncNotes = Target =>
         {
-            this.rock3SeedId = Id;
-            if (this.rock3View) this.rock3View.buildWorld(Id);
-            this._buildPresetStrip();
-            this.refreshChrome();
-        }));
-        WorldGroup.Body.appendChild(MakeEl('small', '', 'Grand Canyon strata gorge (replace) + raised Tunnel Mesa caprock + stepped temple butte — all existing landform archetypes, evaluated by TerrainLayerStack.'));
-        Content.appendChild(WorldGroup.Group);
+            if (!NotesWrap || !NotesBtn || !NotesArea) return;
+            if (!Target) { NotesWrap.style.display = 'none'; return; }
+            NotesWrap.style.display = '';
+            const HasNotes = !!(Target.notes && Target.notes.trim().length > 0);
+            NotesBtn.style.display = HasNotes ? 'none' : '';
+            NotesArea.classList.toggle('open', HasNotes);
+            if (document.activeElement !== NotesArea) NotesArea.value = Target.notes || '';
+        };
 
-        if (!Summary)
+        if (this.workspaceMode === 'rock2')
         {
-            const LoadGroup = MakePropertyGroup('Rock Studio 3.0', 'Mountain', '…', true);
-            LoadGroup.Body.appendChild(MakeEl('small', '', View ? 'Grading paths + scanning tunnel portals…' : 'Loading THREE.js canyon viewport (dynamic import)…'));
-            Content.appendChild(LoadGroup.Group);
+            const Mode = this.rock2?.inspectorPanel || 'outliner';
+            const Label = Mode === 'weathering' ? 'Weathering' : (Mode === 'simulation' ? 'Simulation' : 'Geometry');
+            SetCrumbs([{ label: 'Rock 2.0' }, { label: Label }]);
+            SyncNotes(null);
             return;
         }
 
-        // Paths group
-        const PathGroup = MakePropertyGroup('Paths — Animals & Player Drive', 'Spline', `${Summary.routes.length} ROUTES`, true);
-        for (const R of Summary.routes)
+        const Ent = this._resolveSelectedEntity();
+        if (Ent.kind === 'world')
         {
-            const Row = MakeEl('div', 'inspector-row');
-            Row.append(
-                MakeEl('span', '', `${R.name} · ${R.lengthM} m · ${R.width} m · grade ≤${R.maxGradePct}%`),
-                MakeEl('button', 'button burst-button', 'Focus')
-            );
-            Row.querySelector('button').addEventListener('click', () => this.rock3View?.focusRoute(R.id));
-            PathGroup.Body.appendChild(Row);
+            SetCrumbs([{ label: 'World Scene' }]);
+            if (Sym) { Sym.innerHTML = ''; Sym.appendChild(ConstructGlyph('Planet')); }
+            if (NameInp) { NameInp.readOnly = true; NameInp.value = 'World Scene'; }
+            if (TypeEl) TypeEl.textContent = `${this.world.regions.length} terrains · Global Settings`;
+            if (EnChk) { EnChk.checked = true; EnChk.disabled = true; }
+            SyncNotes(this.world);
         }
-        PathGroup.Body.appendChild(MakeEl('small', '', 'Benches are carved into the terrain mesh at engineered grade — the visible surface is the drivable surface for truck and herds.'));
-        Content.appendChild(PathGroup.Group);
-
-        // Tunnel group
-        const TunnelGroup = MakePropertyGroup('Tunnel Mesa Bore', 'Mountain', Tunnel ? `${Tunnel.lengthM} m` : '—', true);
-        if (Tunnel)
+        else if (Ent.kind === 'region')
         {
-            TunnelGroup.Body.appendChild(MakeEl('small', '', `Floor ${Tunnel.floorY} m · ${Tunnel.rockAboveM} m of mesa rock above the crown line. Portals W(${Tunnel.portalWest.x}, ${Tunnel.portalWest.z}) → E(${Tunnel.portalEast.x}, ${Tunnel.portalEast.z}). Multi-surface sampler: drive the bore floor under the mesa while goats cross the mesa-top trail overhead.`));
-            const Row = MakeEl('div', 'inspector-row');
-            Row.append(MakeEl('span', '', 'Camera: drive the bore'), MakeEl('button', 'button burst-button accent', 'Drive Tunnel'));
-            Row.querySelector('button').addEventListener('click', () => { View?.setCameraMode('drive'); this.rebuildInspector(); });
-            TunnelGroup.Body.appendChild(Row);
+            const R = Ent.region;
+            SetCrumbs([
+                { label: 'World', onClick: () => this._selectEntity({ kind: 'world', id: 'world' }) },
+                { label: R.name }
+            ]);
+            if (Sym) { Sym.innerHTML = ''; Sym.appendChild(ConstructGlyph('Mountain')); }
+            if (NameInp) { NameInp.readOnly = false; if (document.activeElement !== NameInp) NameInp.value = R.name; }
+            if (TypeEl) TypeEl.textContent = `Terrain Region · ${R.stack.length} layers`;
+            if (EnChk) { EnChk.disabled = false; EnChk.checked = !!R.enabled; }
+            SyncNotes(R);
         }
-        Content.appendChild(TunnelGroup.Group);
-
-        // Formations group
-        const FormGroup = MakePropertyGroup('Rock Formations · RockFormation 2.0 QEF', 'Boxes', `${Summary.formations.length} BAKED`, true);
-        if (!Summary.formations.length) FormGroup.Body.appendChild(MakeEl('small', '', 'Baking QEF dual-contour meshes from the Pure-SDF layer stacks…'));
-        for (const Frm of Summary.formations)
-            FormGroup.Body.appendChild(MakeEl('small', '', `${Frm.name} — ${Frm.stackId} · ${(Frm.tris || 0).toLocaleString()} tris`));
-        Content.appendChild(FormGroup.Group);
-    }
-
-    _bindRock3Toolbar()
-    {
-        const Bind = (Id, Fn) => document.getElementById(Id)?.addEventListener('click', Fn);
-        Bind('rock3-cam-orbit-btn', () => { this.rock3View?.setCameraMode('orbit'); this._syncRock3ToolbarButtons(); });
-        Bind('rock3-cam-drive-btn', () => { this.rock3View?.setCameraMode('drive'); this._syncRock3ToolbarButtons(); });
-        Bind('rock3-cam-animal-btn', () => { this.rock3View?.setCameraMode('animal'); this._syncRock3ToolbarButtons(); });
-        Bind('rock3-reset-vehicle-btn', () => this.rock3View?.resetVehicle());
-        Bind('rock3-paths-btn', () => { const V = this.rock3View; if (V) V.setOption('showPaths', !V.options.showPaths); this._syncRock3ToolbarButtons(); if (this.workspaceMode === 'rock3') this.rebuildInspector(); });
-        Bind('rock3-roof-btn', () => { const V = this.rock3View; if (V) V.setOption('showRoof', !V.options.showRoof); this._syncRock3ToolbarButtons(); if (this.workspaceMode === 'rock3') this.rebuildInspector(); });
-        Bind('rock3-animals-btn', () => { const V = this.rock3View; if (V) V.setOption('showAnimals', !V.options.showAnimals); this._syncRock3ToolbarButtons(); if (this.workspaceMode === 'rock3') this.rebuildInspector(); });
-    }
-
-    _syncRock3ToolbarButtons()
-    {
-        const V = this.rock3View;
-        const Toggle = (Id, On) => document.getElementById(Id)?.classList.toggle('active', !!On);
-        Toggle('rock3-cam-orbit-btn', !V || V.cameraMode === 'orbit');
-        Toggle('rock3-cam-drive-btn', !!V && V.cameraMode === 'drive');
-        Toggle('rock3-cam-animal-btn', !!V && V.cameraMode === 'animal');
-        Toggle('rock3-paths-btn', !V || V.options.showPaths !== false);
-        Toggle('rock3-roof-btn', !V || V.options.showRoof !== false);
-        Toggle('rock3-animals-btn', !V || V.options.showAnimals !== false);
+        else if (Ent.kind === 'layer')
+        {
+            const R = Ent.region;
+            const L = Ent.layer;
+            const IsSim = L.type === 'stratigraphic-beds' || L.type === 'rock-placement' || String(L.type || '').startsWith('sim-');
+            SetCrumbs([
+                { label: 'World', onClick: () => this._selectEntity({ kind: 'world', id: 'world' }) },
+                { label: R.name, onClick: () => this._selectEntity({ kind: 'region', id: R.id }) },
+                { label: L.name || L.type }
+            ]);
+            if (Sym) { Sym.innerHTML = ''; Sym.appendChild(ConstructGlyph(L.type === 'spline' ? 'Spline' : (IsSim ? 'Activity' : 'Layers'))); }
+            if (NameInp) { NameInp.readOnly = false; if (document.activeElement !== NameInp) NameInp.value = L.name || L.type; }
+            if (TypeEl) TypeEl.textContent = `${L.type === 'landform_primitive' ? 'Landform Layer' : (L.type === 'spline' ? '3D Spline Layer' : (IsSim ? 'Simulation Layer' : 'Procedural Layer'))}`;
+            if (EnChk) { EnChk.disabled = false; EnChk.checked = !!L.enabled; }
+            SyncNotes(L);
+        }
+        else if (Ent.kind === 'mask')
+        {
+            const M = Ent.mask;
+            SetCrumbs([
+                { label: 'World', onClick: () => this._selectEntity({ kind: 'world', id: 'world' }) },
+                { label: M.name }
+            ]);
+            if (Sym) { Sym.innerHTML = ''; Sym.appendChild(ConstructGlyph('Brush')); }
+            if (NameInp) { NameInp.readOnly = false; if (document.activeElement !== NameInp) NameInp.value = M.name; }
+            if (TypeEl) TypeEl.textContent = `2D Mask · ${M.tiles.size} sparse tiles`;
+            if (EnChk) { EnChk.disabled = false; EnChk.checked = !!M.visible; }
+            SyncNotes(M);
+        }
     }
 
     rebuildInspector()
     {
         const Content = document.getElementById('InspectorContent');
+        const CarouselMount = document.getElementById('inspector-carousel');
+        if (!Content) return;
         Content.innerHTML = '';
+        if (CarouselMount) CarouselMount.innerHTML = '';
         this._activeKnotYSlider = null;
+        this._syncEntityHeaderAndBreadcrumb();
 
-        if (this.workspaceMode === 'rock2' || this.inspectorTab === 'rock2')
+        if (this.workspaceMode === 'rock2')
         {
+            const R2Pages = [
+                { id: 'outliner', label: 'Geometry' },
+                { id: 'weathering', label: 'Weather' },
+                { id: 'simulation', label: 'Sim' }
+            ];
+            if (CarouselMount)
+            {
+                CarouselMount.appendChild(MakePageCarousel(R2Pages, this.rock2?.inspectorPanel || 'outliner', Pid =>
+                {
+                    if (typeof this._setRock2InspectorPanel === 'function') this._setRock2InspectorPanel(Pid);
+                    else
+                    {
+                        this.rock2.inspectorPanel = Pid;
+                        this.refreshChrome();
+                        this.rebuildInspector();
+                    }
+                }));
+            }
             this._buildRock2InspectorTab(Content);
             return;
         }
 
-        if (this.workspaceMode === 'rock3' || this.inspectorTab === 'rock3')
+        const Ent = this._resolveSelectedEntity();
+        const Key = `${Ent.kind}:${Ent.id || ''}`;
+        let Pages = [];
+        if (Ent.kind === 'world')
         {
-            this._buildRock3InspectorTab(Content);
-            return;
+            Pages = [
+                { id: 'scene', label: 'Scene' },
+                { id: 'render', label: 'Render' },
+                { id: 'export', label: 'Export' }
+            ];
+        }
+        else if (Ent.kind === 'region')
+        {
+            Pages = [
+                { id: 'bounds', label: 'Bounds' },
+                { id: 'sim', label: 'Sim' },
+                { id: 'slab', label: 'Slab' },
+                { id: 'texturing', label: 'Texture' },
+                { id: 'export', label: 'Export' }
+            ];
+        }
+        else if (Ent.kind === 'layer')
+        {
+            const L = Ent.layer;
+            const IsSim = L.type === 'stratigraphic-beds' || L.type === 'rock-placement' || String(L.type || '').startsWith('sim-');
+            if (L.type === 'spline') Pages = [{ id: 'spline', label: 'Path' }, { id: 'form', label: 'Falloff' }];
+            else if (IsSim) Pages = [{ id: 'form', label: 'Layer' }, { id: 'sim', label: 'Region Sim' }];
+            else Pages = [{ id: 'form', label: 'Form' }];
+        }
+        else if (Ent.kind === 'mask')
+        {
+            Pages = [{ id: 'mask', label: 'Mask' }];
         }
 
-        if (this.inspectorTab === 'fracture')
+        let ActivePage = this.entityPageByKey.get(Key);
+        if (!Pages.some(P => P.id === ActivePage)) ActivePage = Pages[0]?.id;
+        this.entityPageByKey.set(Key, ActivePage);
+        this.inspectorTab = ActivePage;
+
+        if (CarouselMount && Pages.length > 0)
         {
-            this._buildFractureInspectorTab(Content);
-            return;
+            CarouselMount.appendChild(MakePageCarousel(Pages, ActivePage, Pid =>
+            {
+                this.entityPageByKey.set(Key, Pid);
+                this.rebuildInspector();
+            }));
         }
 
-        const Region = this.getActiveRegion();
-        if (!Region) return;
+        if (Ent.kind === 'world')
+        {
+            this._buildWorldInspectorPage(Content, ActivePage);
+        }
+        else if (Ent.kind === 'region')
+        {
+            const R = Ent.region;
+            if (ActivePage === 'bounds') this._buildRegionBoundsPage(Content, R);
+            else if (ActivePage === 'sim')
+            {
+                const GpuSim = this.view3D?.getRegionSimEngine(R.id);
+                const Steps = GpuSim?.stepCount || 0;
+                const LastBaked = this._simLastBakedStep.get(R.id) || 0;
+                Content.appendChild(MakeF76BakeCard({
+                    title: 'GPU Erosion Bake',
+                    resolutionText: `${this.gpuSim.resolution} × ${this.gpuSim.resolution}`,
+                    isBaked: Steps > 0 && LastBaked === Steps,
+                    detailText: Steps > 0 ? `${Steps} GPU steps accumulated` : 'Not baked · live GPU simulation',
+                    onBake: () =>
+                    {
+                        document.getElementById('sim-bake-mesh-btn')?.click();
+                        const CurSim = this.view3D?.getRegionSimEngine(R.id);
+                        if (CurSim) this._simLastBakedStep.set(R.id, CurSim.stepCount || 0);
+                        this.rebuildInspector();
+                    },
+                    onReset: () =>
+                    {
+                        this._simLastBakedStep.delete(R.id);
+                        this.rebuildInspector();
+                    }
+                }));
+                this._buildSimulationTab(Content, R);
+            }
+            else if (ActivePage === 'slab') this._buildThinSlabInspectorTab(Content, R);
+            else if (ActivePage === 'texturing') this._buildTexturingTab(Content, R);
+            else if (ActivePage === 'export') this._buildStageAndExportTab(Content, R);
+        }
+        else if (Ent.kind === 'layer')
+        {
+            const R = Ent.region;
+            this.activeLayerId = Ent.layer.id;
+            if (ActivePage === 'spline') this._buildSplineInspectorTab(Content, R);
+            else if (ActivePage === 'sim') this._buildSimulationTab(Content, R);
+            else this._buildLayersAndFalloffTab(Content, R);
+        }
+        else if (Ent.kind === 'mask')
+        {
+            this._buildMaskInspectorPage(Content, Ent.mask);
+        }
+    }
 
-        // Top KPI Trio (#eff4cf highlight card just like 3D Clay Studio!)
+    _buildWorldInspectorPage(Content, Page)
+    {
+        if (Page === 'scene')
+        {
+            const EnvGroup = MakePropertyGroup('Atmosphere & Ocean', 'Planet', 'WORLD', true);
+            EnvGroup.Body.appendChild(MakeSelectRow('Sky Preset', [
+                ['Obsidian Studio', '0'],
+                ['Coastal Dusk', '1'],
+                ['Soft Daylight', '2']
+            ], String(this.view3D.atmosphereMode ?? 0), Val =>
+            {
+                this.view3D.atmosphereMode = Number(Val);
+                const Sel = document.getElementById('dock-atmos-select');
+                if (Sel) Sel.value = Val;
+            }));
+            EnvGroup.Body.appendChild(MakeSliderPillRow('Exposure', 0.35, 1.65, 0.02, this.view3D.exposure ?? 0.94, '', V =>
+            {
+                this.view3D.exposure = V;
+                if (this.rock2View) this.rock2View.exposure = V;
+                const Rng = document.getElementById('dock-exposure-range');
+                if (Rng) Rng.value = String(V);
+                const Lbl = document.getElementById('dock-exposure-val');
+                if (Lbl) Lbl.textContent = V.toFixed(2);
+            }, 2));
+            EnvGroup.Body.appendChild(MakeSliderPillRow('Sea Level', -120, 120, 1, this.world.seaLevel ?? 0, 'm', V =>
+            {
+                this.world.seaLevel = V;
+                this.map2D.requestRedraw();
+            }, 0));
+            const NavCard = MakeEl('div', 'pz-card');
+            NavCard.append(
+                MakeChevronRow('Water', 'Ocean Surface', 'Toggle global water plane', this.world.oceanVisible !== false ? 'On' : 'Off', () => document.getElementById('toggle-ocean-btn')?.click()),
+                MakeChevronRow('Folder', 'Content Browser', 'Browse landscapes, landforms & strata', 'Ctrl+Space', () => this._openContentBrowser('all'))
+            );
+            Content.append(EnvGroup.Group, NavCard);
+        }
+        else if (Page === 'render')
+        {
+            const RenGroup = MakePropertyGroup('Render Engine', 'Sliders', this.view3D.renderMode === 'fidelity5079' ? '5079' : 'SDF', true);
+            RenGroup.Body.appendChild(MakeSelectRow('Renderer', [
+                ['5079 Fidelity GPU', 'fidelity5079'],
+                ['Pure-SDF Raymarch', 'sdf-raymarch']
+            ], this.view3D.renderMode || 'fidelity5079', Val =>
+            {
+                const Sel = document.getElementById('render-mode-select');
+                if (Sel) { Sel.value = Val; Sel.dispatchEvent(new Event('change')); }
+                else { this.view3D.renderMode = Val; }
+                this.refreshChrome();
+                this.rebuildInspector();
+            }));
+            RenGroup.Body.appendChild(MakeSelectRow('Visible Scope', [
+                ['All Enabled Terrains', 'all'],
+                ['Selected Terrains', 'selected'],
+                ['Solo Active Terrain', 'solo']
+            ], this.view3D.viewScope || 'all', Val =>
+            {
+                this.view3D.viewScope = Val;
+                const Sel = document.getElementById('scope-select');
+                if (Sel) Sel.value = Val;
+                this.refreshChrome();
+            }));
+            Content.appendChild(RenGroup.Group);
+        }
+        else if (Page === 'export')
+        {
+            const R = this.getActiveRegion();
+            if (R) this._buildStageAndExportTab(Content, R);
+        }
+    }
+
+    _buildRegionBoundsPage(Content, Region)
+    {
         const PeakM = Math.round(Region.runtime?.maxHeight ?? 0);
         const AreaKm = (Region.runtime?.landAreaKm2 ?? 0).toFixed(2);
-        const Trio = MakeEl('div', 'kpi-trio', [
-            MakeEl('div', 'kpi-card highlight', [
-                MakeEl('span', 'kpi-label', 'Peak Relief'),
-                MakeEl('strong', 'kpi-val', `+${PeakM} m`),
-                MakeEl('span', 'kpi-sub', `${AreaKm} km² landmass`)
-            ]),
-            MakeEl('div', 'kpi-card', [
-                MakeEl('span', 'kpi-label', 'Thin SDF Wafer'),
-                MakeEl('strong', 'kpi-val', `-${Region.slabThickness.toFixed(1)} m`),
-                MakeEl('span', 'kpi-sub', 'Zero deep waste')
-            ]),
-            MakeEl('div', 'kpi-card', [
-                MakeEl('span', 'kpi-label', 'Layer Stack'),
-                MakeEl('strong', 'kpi-val', String(Region.stack.length)),
-                MakeEl('span', 'kpi-sub', `${Region.stack.filter(L => L.type === 'spline').length} 3D spline(s)`)
+        const Summary = MakeEl('div', 'pz-card pz-card-pad', [
+            MakeEl('div', 'pz-metrics-row', [
+                MakeEl('div', 'pz-metric-tile', [MakeEl('span', '', 'Peak'), MakeEl('strong', 'tabular', `+${PeakM} m`)]),
+                MakeEl('div', 'pz-metric-tile', [MakeEl('span', '', 'Area'), MakeEl('strong', 'tabular', `${AreaKm} km²`)]),
+                MakeEl('div', 'pz-metric-tile', [MakeEl('span', '', 'Layers'), MakeEl('strong', 'tabular', String(Region.stack.length))])
             ])
         ]);
-        Content.appendChild(Trio);
 
-        // 4 Sun Quick-Control Feature Tiles
-        const Switches = MakeEl('div', 'property-switches');
-        const MakeTile = (Label, Glyph, IsOn, OnClick) =>
+        const B = Region.bounds;
+        const Cx = (B.minX + B.maxX) * 0.5;
+        const Cz = (B.minZ + B.maxZ) * 0.5;
+        const W = B.maxX - B.minX;
+        const D = B.maxZ - B.minZ;
+        const CommitBounds = (nCx, nCz, nW, nD) =>
         {
-            const B = MakeEl('button', 'property-switch' + (IsOn ? '' : ' is-off'));
-            B.type = 'button';
-            B.append(
-                MakeEl('span', 'switch-icon', ConstructGlyph(Glyph)),
-                MakeEl('span', 'switch-name', Label),
-                MakeEl('span', 'switch-state', IsOn ? 'ON' : 'OFF')
-            );
-            B.addEventListener('click', OnClick);
-            return B;
+            const Hw = Math.max(200, nW) * 0.5;
+            const Hd = Math.max(200, nD) * 0.5;
+            this.pushUndoSnapshot();
+            Region.bounds = { minX: nCx - Hw, maxX: nCx + Hw, minZ: nCz - Hd, maxZ: nCz + Hd };
+            Region.dirty = true;
+            Region.meshDirty = true;
+            this._evaluateDirtyRegionsNow();
+            this.map2D.invalidateRegionPreview(Region.id);
+            this.refreshChrome();
         };
-        Switches.append(
-            MakeTile('Ocean', 'Water', this.world.oceanVisible !== false, () => document.getElementById('toggle-ocean-btn')?.click()),
-            MakeTile('3D Gizmo', 'Gizmo', this.view3D.showGizmo, () => document.getElementById('toggle-gizmo-btn')?.click()),
-            MakeTile('Bounds', 'Scan', this.view3D.showBounds3D, () => document.getElementById('toggle-bounds-btn')?.click()),
-            MakeTile('Contours', 'Activity', this.view3D.showContours, () => document.getElementById('toggle-contours-btn')?.click())
-        );
-        Content.appendChild(Switches);
 
-        if (this.inspectorTab === 'spline')
+        const XformCard = MakeEl('div', 'pz-card pz-card-pad', [
+            MakeTransformTable('Center', [
+                { axis: 'X', value: Cx, unit: 'm', step: 50, onChange: V => CommitBounds(V, Cz, W, D) },
+                { axis: 'Z', value: Cz, unit: 'm', step: 50, onChange: V => CommitBounds(Cx, V, W, D) }
+            ]),
+            MakeTransformTable('Size', [
+                { axis: 'W', value: W, unit: 'm', step: 100, onChange: V => CommitBounds(Cx, Cz, V, D) },
+                { axis: 'D', value: D, unit: 'm', step: 100, onChange: V => CommitBounds(Cx, Cz, W, V) }
+            ])
+        ]);
+
+        const FitBtn = MakeEl('button', 'pz-btn pz-btn-ghost', 'Fit Bounds to Painted Mask');
+        FitBtn.type = 'button';
+        FitBtn.addEventListener('click', () => document.getElementById('dock-fit-mask-btn')?.click());
+        XformCard.appendChild(FitBtn);
+
+        const NavCard = MakeEl('div', 'pz-card');
+        NavCard.append(
+            MakeChevronRow('Activity', 'GPU Simulation', 'Erosion, climate & strata', `${this.gpuSim.resolution}px`, () => this._selectEntity({ kind: 'region', id: Region.id }, 'sim')),
+            MakeChevronRow('Layers', 'Thin-Slab SDF', 'Wafer depth & coastline', `-${Region.slabThickness.toFixed(1)} m`, () => this._selectEntity({ kind: 'region', id: Region.id }, 'slab')),
+            MakeChevronRow('Palette', 'Texturing & Data Maps', 'SatMaps, stamps & export', '', () => this._selectEntity({ kind: 'region', id: Region.id }, 'texturing')),
+            MakeChevronRow('Download', 'Export Mesh', 'OBJ & binary STL', '', () => this._selectEntity({ kind: 'region', id: Region.id }, 'export')),
+            MakeChevronRow('Folder', 'Add from Content Browser', 'Landforms, strata & presets', '', () => this._openContentBrowser('landforms'))
+        );
+
+        Content.append(Summary, XformCard, NavCard);
+    }
+
+    _buildMaskInspectorPage(Content, Mask)
+    {
+        const Group = MakePropertyGroup('2D Mask Brush', 'Brush', `${Mask.tiles.size} TILES`, true);
+        const Tools = MakeEl('div', 'pz-pop-toggles');
+        for (const [Id, Label] of [['brush', 'Paint Land'], ['erase', 'Erase Bay'], ['polygon', 'Polygon'], ['bounds', 'Draw Bounds']])
         {
-            this._buildSplineInspectorTab(Content, Region);
+            const B = MakeEl('button', 'pz-pop-toggle' + (this.map2D.tool === Id ? ' active' : ''), Label);
+            B.type = 'button';
+            B.addEventListener('click', () =>
+            {
+                if (this.workspaceMode === '3d') this.setWorkspaceMode('split');
+                this.map2D.activeMaskLayerId = Mask.id;
+                this.select2DTool(Id);
+                this.rebuildInspector();
+            });
+            Tools.appendChild(B);
         }
-        else if (this.inspectorTab === 'slab')
+        Group.Body.appendChild(Tools);
+        Group.Body.appendChild(MakeSliderPillRow('Brush Radius', 20, 600, 5, this.map2D.brushRadiusM ?? 120, 'm', V =>
         {
-            this._buildThinSlabInspectorTab(Content, Region);
+            this.map2D.brushRadiusM = V;
+            const Rng = document.getElementById('dock-radius-range');
+            if (Rng) Rng.value = String(V);
+            const Lbl = document.getElementById('dock-radius-val');
+            if (Lbl) Lbl.textContent = `${Math.round(V)} m`;
+        }, 0));
+        Content.appendChild(Group.Group);
+    }
+
+    /*======================================================================================================================================
+                       PROJECT ZERO CHROME, POPOVERS, SPAWN MENU, TIMELINE SCRUBBER & CONTENT BROWSER
+    ======================================================================================================================================*/
+    _bindProjectZeroChrome()
+    {
+        // Generic click-to-toggle popovers (`data-popover="id"`)
+        this._closeAllPopovers = () =>
+        {
+            let Closed = false;
+            for (const Pop of document.querySelectorAll('.pz-popover.open'))
+            {
+                Pop.classList.remove('open');
+                Closed = true;
+            }
+            return Closed;
+        };
+
+        document.addEventListener('click', E =>
+        {
+            const Trigger = E.target.closest?.('[data-popover]');
+            if (Trigger)
+            {
+                E.stopPropagation();
+                const TargetId = Trigger.getAttribute('data-popover');
+                const Pop = document.getElementById(TargetId);
+                if (!Pop) return;
+                const WasOpen = Pop.classList.contains('open');
+                this._closeAllPopovers();
+                if (!WasOpen)
+                {
+                    if (TargetId === 'spawn-popover') this._buildSpawnPopover();
+                    Pop.classList.add('open');
+                }
+                return;
+            }
+            if (!E.target.closest?.('.pz-popover')) this._closeAllPopovers();
+        });
+
+        // Collapse left Outliner button
+        document.getElementById('toggle-left-btn')?.addEventListener('click', () =>
+        {
+            document.getElementById('studio-workspace')?.classList.toggle('left-collapsed');
+            requestAnimationFrame(() => this.map2D.requestRedraw());
+        });
+
+        // Export STL from File popover
+        document.getElementById('export-stl-menu-btn')?.addEventListener('click', () =>
+        {
+            this._closeAllPopovers();
+            this._exportStl();
+        });
+
+        // Entity notes pill + textarea
+        const NotesBtn = document.getElementById('pz-notes-btn');
+        const NotesArea = document.getElementById('pz-notes-area');
+        NotesBtn?.addEventListener('click', () =>
+        {
+            NotesBtn.style.display = 'none';
+            NotesArea?.classList.add('open');
+            NotesArea?.focus();
+        });
+        NotesArea?.addEventListener('input', () =>
+        {
+            const Ent = this._resolveSelectedEntity();
+            const Target = Ent.kind === 'world' ? this.world : (Ent.kind === 'region' ? Ent.region : (Ent.kind === 'layer' ? Ent.layer : Ent.mask));
+            if (Target) Target.notes = NotesArea.value;
+        });
+
+        // Top notch Quick Controls modal
+        const Notch = document.getElementById('notch-overlay');
+        document.getElementById('pz-notch-btn')?.addEventListener('click', () => { this._closeAllPopovers(); Notch?.classList.toggle('open'); });
+        document.getElementById('close-notch-btn')?.addEventListener('click', () => Notch?.classList.remove('open'));
+        Notch?.addEventListener('click', E => { if (E.target === Notch) Notch.classList.remove('open'); });
+
+        const BtnDark = document.getElementById('pz-theme-dark');
+        const BtnOled = document.getElementById('pz-theme-oled');
+        BtnDark?.addEventListener('click', () => { document.body.classList.remove('pz-oled'); BtnDark.classList.add('active'); BtnOled?.classList.remove('active'); });
+        BtnOled?.addEventListener('click', () => { document.body.classList.add('pz-oled'); BtnOled.classList.add('active'); BtnDark?.classList.remove('active'); });
+        document.getElementById('pz-toggle-fps')?.addEventListener('click', E =>
+        {
+            const Hidden = document.body.classList.toggle('pz-hide-fps');
+            E.currentTarget.classList.toggle('active', !Hidden);
+        });
+        document.getElementById('pz-open-cb-shortcut')?.addEventListener('click', () =>
+        {
+            Notch?.classList.remove('open');
+            this._openContentBrowser(this.workspaceMode === 'rock2' ? 'rock-stacks' : 'all');
+        });
+
+        // Content Browser overlay bindings
+        const Cb = document.getElementById('content-browser-overlay');
+        document.getElementById('open-content-btn')?.addEventListener('click', () =>
+        {
+            this._closeAllPopovers();
+            this._openContentBrowser(this.workspaceMode === 'rock2' ? 'rock-stacks' : 'all');
+        });
+        document.getElementById('close-content-btn')?.addEventListener('click', () => this._closeContentBrowser());
+        Cb?.addEventListener('click', E => { if (E.target === Cb) this._closeContentBrowser(); });
+        document.getElementById('cb-search-input')?.addEventListener('input', E =>
+        {
+            this._contentBrowser.search = E.target.value.trim().toLowerCase();
+            this._renderContentBrowser();
+        });
+        document.getElementById('cb-view-grid')?.addEventListener('click', () => { this._contentBrowser.view = 'grid'; this._renderContentBrowser(); });
+        document.getElementById('cb-view-list')?.addEventListener('click', () => { this._contentBrowser.view = 'list'; this._renderContentBrowser(); });
+        document.getElementById('cb-apply-btn')?.addEventListener('click', () => this._applySelectedContentBrowserItem(false));
+        document.getElementById('cb-add-btn')?.addEventListener('click', () => this._applySelectedContentBrowserItem(true));
+
+        // Single bottom simulation timeline scrubber
+        const Tl = document.getElementById('sim-timeline-range');
+        if (Tl)
+        {
+            Tl.addEventListener('input', () =>
+            {
+                const Frac = parseFloat(Tl.value) / 1000;
+                Tl.style.setProperty('--tl-fill', `${(Frac * 100).toFixed(1)}%`);
+            });
+            Tl.addEventListener('change', () =>
+            {
+                const Frac = parseFloat(Tl.value) / 1000;
+                if (this.workspaceMode === 'rock2')
+                {
+                    if (Frac <= 0.005)
+                    {
+                        this.rock2?.simulator?.reset?.();
+                        this.rock2View?.syncSimulatorGpuVolume?.(this.rock2.simulator);
+                    }
+                    this._refreshGpuSimUi();
+                    return;
+                }
+                if (Frac <= 0.005)
+                {
+                    document.getElementById('sim-reset-btn')?.click();
+                    this._refreshGpuSimUi();
+                    return;
+                }
+                const Targets = this._simTargetRegions();
+                const StepsPerYr = Math.max(1, this.gpuSim.stepsPerYear || 240);
+                const TotalSteps = StepsPerYr * Math.max(1, this.gpuSim.yearsToSimulate || 20);
+                const Desired = Math.round(Frac * TotalSteps);
+                for (const R of Targets)
+                {
+                    const Sim = this._ensureRegionGpuSim(R, true, { previewOnly: false });
+                    if (!Sim) continue;
+                    const Delta = Desired - (Sim.stepCount || 0);
+                    if (Delta > 0)
+                    {
+                        const Capped = Math.min(Delta, 128);
+                        SyncGpuEngineFromRegionStack(R, Sim, this.gpuSim);
+                        const Was = Sim.playing;
+                        Sim.playing = true;
+                        Sim.step(Capped, { forceSyncTelemetry: R === Targets[0] });
+                        Sim.playing = Was;
+                    }
+                }
+                this._refreshGpuSimUi();
+            });
         }
-        else if (this.inspectorTab === 'stage')
+
+        // Draggable left / right panel resize grips
+        const BindGrip = (GripId, VarName, MinW, MaxW, IsRight) =>
         {
-            this._buildStageAndExportTab(Content, Region);
+            const Grip = document.getElementById(GripId);
+            if (!Grip) return;
+            Grip.addEventListener('pointerdown', E =>
+            {
+                E.preventDefault();
+                Grip.setPointerCapture(E.pointerId);
+                const Move = Ev =>
+                {
+                    const W = IsRight ? (window.innerWidth - Ev.clientX - 8) : (Ev.clientX - 8);
+                    document.documentElement.style.setProperty(VarName, `${Math.round(Math.max(MinW, Math.min(MaxW, W)))}px`);
+                    this.map2D.requestRedraw();
+                };
+                const Up = () =>
+                {
+                    window.removeEventListener('pointermove', Move);
+                    window.removeEventListener('pointerup', Up);
+                };
+                window.addEventListener('pointermove', Move);
+                window.addEventListener('pointerup', Up);
+            });
+        };
+        BindGrip('resize-left-grip', '--pz-left-w', 220, 420, false);
+        BindGrip('resize-right-grip', '--pz-right-w', 260, 460, true);
+    }
+
+    _syncBrushChipVisibility()
+    {
+        const Chip = document.getElementById('pz-brush-chip');
+        if (!Chip) return;
+        const Brush2D = ['brush', 'erase'].includes(this.map2D?.tool);
+        const Brush3D = ['raise', 'lower', 'smooth', 'flatten', 'overhang', 'cave', 'restore'].includes(this.view3D?.tool3D);
+        const Show = (this.workspaceMode !== 'rock2') && (
+            (this.workspaceMode === '2d' && Brush2D) ||
+            (this.workspaceMode === '3d' && Brush3D) ||
+            (this.workspaceMode === 'split' && (Brush2D || Brush3D))
+        );
+        Chip.classList.toggle('visible', Show);
+    }
+
+    _buildSpawnPopover()
+    {
+        const Pop = document.getElementById('spawn-popover');
+        if (!Pop) return;
+        Pop.innerHTML = '';
+        const AddItem = (Label, Glyph, Color, OnClick, Sub = '') =>
+        {
+            const B = MakeEl('button', 'pz-pop-item');
+            B.type = 'button';
+            if (Color)
+            {
+                const D = MakeEl('span', 'pz-pop-dot');
+                D.style.background = Color;
+                B.appendChild(D);
+            }
+            else if (Glyph) B.appendChild(ConstructGlyph(Glyph));
+            B.appendChild(MakeEl('span', '', Label));
+            if (Sub) B.appendChild(MakeEl('span', 'pz-pop-sub', Sub));
+            B.addEventListener('click', () => { this._closeAllPopovers(); OnClick(); });
+            Pop.appendChild(B);
+        };
+
+        if (this.workspaceMode === 'rock2')
+        {
+            Pop.appendChild(MakeEl('div', 'pz-pop-label', 'Add to Rock 2.0'));
+            AddItem('Big Boulder', null, '#7ab8ff', () => this._addRock2Layer('big_boulder'));
+            AddItem('Cliff Block', null, '#7ab8ff', () => this._addRock2Layer('cliff_block'));
+            AddItem('Rock Slab', null, '#7ab8ff', () => this._addRock2Layer('rock_slab'));
+            AddItem('Boolean Cutter', null, '#ff453a', () => this._addRock2BooleanLayer());
+            Pop.appendChild(MakeEl('div', 'pz-pop-sep'));
+            AddItem('Browse All Rock Nodes…', 'Folder', null, () => this._openContentBrowser('rock-nodes'));
+            return;
         }
-        else if (this.inspectorTab === 'sim')
+
+        Pop.appendChild(MakeEl('div', 'pz-pop-label', 'Add Layer'));
+        AddItem('Basic Landform', null, '#7ab8ff', () => this.addBasicLandformLayer('stratovolcano'));
+        AddItem('3D Spline Ramp', null, '#5ac8fa', () => this.addNew3DSplineLayer('grade', '3D Graded Spline Ramp'));
+        AddItem('Multifractal Noise', null, '#7be0ad', () => this.addProceduralLayer('multifractal'));
+        AddItem('Stratigraphic Beds', null, '#ffb238', () => this._addSimOrStrataLayer('stratigraphic-beds', 'Stratigraphic Beds'));
+        AddItem('Hydraulic Erosion', null, '#ffb238', () => this._addSimOrStrataLayer('sim-hydraulic', 'Hydraulic Erosion'));
+        AddItem('Thermal Talus', null, '#ffb238', () => this._addSimOrStrataLayer('sim-thermal-fracture', 'Thermal Talus'));
+        AddItem('Wind & Aeolian', null, '#ffb238', () => this._addSimOrStrataLayer('sim-wind', 'Wind & Aeolian'));
+        AddItem('Frost Weathering', null, '#ffb238', () => this._addSimOrStrataLayer('sim-cryo-frost', 'Frost Weathering'));
+        Pop.appendChild(MakeEl('div', 'pz-pop-sep'));
+        Pop.appendChild(MakeEl('div', 'pz-pop-label', 'Add Region'));
+        AddItem('Draw Terrain Bounds', 'Scan', null, () => { if (this.workspaceMode === '3d') this.setWorkspaceMode('split'); this.select2DTool('bounds'); });
+        AddItem('Open Content Browser…', 'Folder', null, () => this._openContentBrowser('all'), 'Ctrl+Space');
+    }
+
+    _addSimOrStrataLayer(Type, Name)
+    {
+        const Reg = this.getActiveRegion();
+        if (!Reg) return;
+        this.pushUndoSnapshot();
+        const Lyr = CreateTerrainLayer(Type, { name: Name });
+        Reg.stack.push(Lyr);
+        this.activeLayerId = Lyr.id;
+        this.selectedEntity = { kind: 'layer', id: Lyr.id, regionId: Reg.id };
+        EvaluateTerrainRegion(this.world, Reg, Lyr.id);
+        Reg.meshDirty = true;
+        this.map2D.invalidateRegionPreview(Reg.id);
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
+    _loadErosionPresetWorld(PresetId)
+    {
+        this.sim.presetId = PresetId;
+        const P = GetErosionPreset(PresetId);
+        if (P)
         {
-            this._buildSimulationTab(Content, Region);
+            const Clim5079 = climateDefaultsForLandscape(PresetId);
+            const Reg5079 = climateRegimeFor(P?.climate?.regimeId || Clim5079.climateRegime);
+            this.sim.climateRegimeId = Reg5079.id;
+            this.sim.latitudeDeg = P?.climate?.latitudeDeg ?? Clim5079.climateLatitudeDeg;
+            this.sim.startDay = P?.climate?.startDayOfYear ?? Clim5079.climateStartDayOfYear;
+            this.gpuSim.landscapeId = PresetId;
+            this.gpuSim.climateRegimeId = Reg5079.id;
+            this.gpuSim.latitudeDeg = this.sim.latitudeDeg;
+            this.gpuSim.startDay = this.sim.startDay;
+            const L5079 = EROSION_LANDSCAPES[PresetId];
+            if (L5079 && Number.isFinite(L5079.materialTheme ?? L5079.defaults?.materialTheme))
+            {
+                this.gpuSim.materialTheme = L5079.materialTheme ?? L5079.defaults.materialTheme;
+            }
+            if (P.texture) { this.sim.rampId = P.texture.rampId; this.sim.stampId = P.texture.stampIds?.[0]; }
         }
-        else if (this.inspectorTab === 'texturing')
+        const Built = BuildPresetWorld(this.world, PresetId, { resolution: 148 });
+        this.activeRegionId = Built.region.id;
+        this.selectedRegionIds = new Set([Built.region.id]);
+        this.selectedEntity = { kind: 'region', id: Built.region.id };
+        for (const R of this.world.regions) R.dirty = true;
+        this._evaluateDirtyRegionsNow();
+        this._ensureRegionGpuSim(Built.region, true, { previewOnly: true });
+        if (this.workspaceMode === 'rock2') this.setWorkspaceMode('3d');
+        this.map2D.frameAllRegions?.();
+        this.view3D.frameVisibleWorld?.();
+        this.refreshChrome();
+        this.rebuildInspector();
+    }
+
+    _buildContentBrowserCatalog()
+    {
+        const Items = [];
+        for (const P of (LANDFORM_STARTER_PRESETS || []))
         {
-            this._buildTexturingTab(Content, Region);
+            Items.push({ id: `starter:${P.id}`, category: 'starters', title: P.name, sub: 'Starter', desc: P.description || 'Multi-layer terrain starter preset.', glyph: 'Mountain', presetId: P.id, canAdd: false });
+        }
+        for (const A of (LANDFORM_ARCHETYPE_LIST || []))
+        {
+            Items.push({ id: `landform:${A.id}`, category: 'landforms', title: A.name, sub: A.volumetric3D ? '3D SDF' : 'Landform', desc: A.description || 'Parametric SDF landform archetype.', glyph: 'Mountain', archetypeId: A.id, canAdd: true });
+        }
+        for (const E of (EROSION_PRESETS || []))
+        {
+            Items.push({ id: `landscape:${E.id}`, category: 'landscapes', title: E.name, sub: '5079 GPU', desc: E.description || 'Geological erosion landscape world with calibrated climate and material theme.', glyph: 'Planet', presetId: E.id, canAdd: false });
+        }
+        for (const [Id, S] of Object.entries(STRATA_COLUMN_PRESETS || {}))
+        {
+            const BedCount = typeof S.beds === 'function' ? S.beds().length : (Array.isArray(S.beds) ? S.beds.length : 0);
+            Items.push({ id: `strata:${Id}`, category: 'strata', title: S.label || S.name || Id, sub: `${BedCount} beds`, desc: S.description || 'Stratigraphic rock hardness column.', glyph: 'Layers', strataId: Id, canAdd: false });
+        }
+        const SimDefs = [
+            ['sim-hydraulic', 'Hydraulic Erosion', 'GPU droplet & fluvial sediment transport layer.'],
+            ['sim-thermal-fracture', 'Thermal Talus', 'Slope-limited scree & talus relaxation layer.'],
+            ['sim-wind', 'Wind & Aeolian', 'Directional wind deflation and dune deposition.'],
+            ['sim-cryo-frost', 'Frost Weathering', 'Freeze-thaw mechanical rock breakdown layer.'],
+            ['sim-chemical', 'Chemical Dissolution', 'Karst & mineral seepage dissolution layer.'],
+            ['stratigraphic-beds', 'Stratigraphic Beds', 'Layered rock hardness and bedding planes.'],
+            ['rock-placement', 'Rock & Boulder Field', 'Calved boulder scattering layer.']
+        ];
+        for (const [Type, Title, Desc] of SimDefs)
+        {
+            Items.push({ id: `sim:${Type}`, category: 'simulation', title: Title, sub: 'Layer', desc: Desc, glyph: 'Activity', layerType: Type, canAdd: false });
+        }
+        for (const S of (ROCK2_STARTER_STACKS || []))
+        {
+            Items.push({ id: `r2stack:${S.id}`, category: 'rock-stacks', title: S.name, sub: S.badge || 'Rock 2.0', desc: 'Complete RockFormation 2.0 composable pure-SDF starter stack.', glyph: 'Boxes', stackId: S.id, canAdd: false });
+        }
+        for (const N of (ROCK2_NODE_CATALOG || []))
+        {
+            Items.push({ id: `r2node:${N.type}`, category: 'rock-nodes', title: N.name, sub: N.shortBadge || 'Node', desc: N.desc || 'Pure-SDF rock geometry primitive.', glyph: 'Boxes', nodeType: N.type, canAdd: false });
+        }
+        return Items;
+    }
+
+    _openContentBrowser(Category = 'all')
+    {
+        this._contentBrowser.open = true;
+        this._contentBrowser.category = Category;
+        this._contentBrowser.search = '';
+        const Inp = document.getElementById('cb-search-input');
+        if (Inp) Inp.value = '';
+        document.getElementById('content-browser-overlay')?.classList.add('open');
+        this._renderContentBrowser();
+        requestAnimationFrame(() => Inp?.focus());
+    }
+
+    _closeContentBrowser()
+    {
+        this._contentBrowser.open = false;
+        document.getElementById('content-browser-overlay')?.classList.remove('open');
+    }
+
+    _renderContentBrowser()
+    {
+        const CatsEl = document.getElementById('cb-categories');
+        const GridEl = document.getElementById('cb-items-grid');
+        const CountEl = document.getElementById('cb-count-label');
+        const StageBar = document.getElementById('landform-stage-bar');
+        if (!CatsEl || !GridEl) return;
+
+        const All = this._buildContentBrowserCatalog();
+        const Cats = [
+            ['all', 'All'],
+            ['starters', 'Starters'],
+            ['landforms', 'Landforms'],
+            ['landscapes', 'Landscapes'],
+            ['strata', 'Strata'],
+            ['simulation', 'Sim Layers'],
+            ['rock-stacks', 'Rock Stacks'],
+            ['rock-nodes', 'Rock Nodes']
+        ];
+
+        CatsEl.innerHTML = '';
+        for (const [Id, Label] of Cats)
+        {
+            const Cnt = Id === 'all' ? All.length : All.filter(X => X.category === Id).length;
+            const B = MakeEl('button', 'pz-cb-cat' + (this._contentBrowser.category === Id ? ' active' : ''), [
+                MakeEl('span', '', Label),
+                MakeEl('small', 'tabular', String(Cnt))
+            ]);
+            B.type = 'button';
+            B.addEventListener('click', () => { this._contentBrowser.category = Id; this._renderContentBrowser(); });
+            CatsEl.appendChild(B);
+        }
+
+        const Q = this._contentBrowser.search;
+        const Filtered = All.filter(X =>
+        {
+            if (this._contentBrowser.category !== 'all' && X.category !== this._contentBrowser.category) return false;
+            if (!Q) return true;
+            return `${X.title} ${X.sub} ${X.desc} ${X.category}`.toLowerCase().includes(Q);
+        });
+
+        if (StageBar)
+        {
+            const ShowCore = !Q && (this._contentBrowser.category === 'all' || this._contentBrowser.category === 'landforms');
+            StageBar.classList.toggle('is-hidden', !ShowCore);
+        }
+        if (CountEl) CountEl.textContent = `${Filtered.length} entries`;
+
+        const IsList = this._contentBrowser.view === 'list';
+        GridEl.classList.toggle('is-list', IsList);
+        document.getElementById('cb-view-grid')?.classList.toggle('active', !IsList);
+        document.getElementById('cb-view-list')?.classList.toggle('active', IsList);
+
+        GridEl.innerHTML = '';
+        for (const It of Filtered)
+        {
+            const Card = MakeEl('button', 'pz-cb-card' + (this._contentBrowser.selectedId === It.id ? ' selected' : ''), [
+                MakeEl('div', 'pz-cb-card-ico', ConstructGlyph(It.glyph || 'Folder')),
+                MakeEl('div', 'pz-cb-card-title', It.title),
+                MakeEl('div', 'pz-cb-card-sub', It.sub)
+            ]);
+            Card.type = 'button';
+            Card.addEventListener('click', () =>
+            {
+                this._contentBrowser.selectedId = It.id;
+                this._renderContentBrowser();
+            });
+            Card.addEventListener('dblclick', () =>
+            {
+                this._contentBrowser.selectedId = It.id;
+                this._applySelectedContentBrowserItem(false);
+            });
+            GridEl.appendChild(Card);
+        }
+
+        const Sel = All.find(X => X.id === this._contentBrowser.selectedId);
+        const TEl = document.getElementById('cb-sel-title');
+        const CEl = document.getElementById('cb-sel-cat');
+        const DEl = document.getElementById('cb-sel-desc');
+        const ApplyBtn = document.getElementById('cb-apply-btn');
+        const AddBtn = document.getElementById('cb-add-btn');
+        if (Sel)
+        {
+            if (TEl) TEl.textContent = Sel.title;
+            if (CEl) CEl.textContent = Sel.sub;
+            if (DEl) DEl.textContent = Sel.desc;
+            if (ApplyBtn) { ApplyBtn.disabled = false; ApplyBtn.textContent = Sel.category === 'simulation' || Sel.category === 'rock-nodes' ? 'Add to Stack' : 'Apply'; }
+            if (AddBtn) AddBtn.style.display = Sel.canAdd ? '' : 'none';
         }
         else
         {
-            this._buildLayersAndFalloffTab(Content, Region);
+            if (TEl) TEl.textContent = 'Select an item';
+            if (CEl) CEl.textContent = 'Click any preset to preview';
+            if (DEl) DEl.textContent = 'Double-click any card or press Apply to load or stack it onto the active workspace.';
+            if (ApplyBtn) ApplyBtn.disabled = true;
+            if (AddBtn) AddBtn.style.display = 'none';
         }
+    }
+
+    _applySelectedContentBrowserItem(ForceAddLayer)
+    {
+        const Sel = this._buildContentBrowserCatalog().find(X => X.id === this._contentBrowser.selectedId);
+        if (!Sel) return;
+        if (Sel.category === 'starters')
+        {
+            if (this.workspaceMode === 'rock2') this.setWorkspaceMode('3d');
+            this.applyLandformStarterPreset(Sel.presetId);
+        }
+        else if (Sel.category === 'landforms')
+        {
+            if (this.workspaceMode === 'rock2') this.setWorkspaceMode('3d');
+            if (ForceAddLayer || this._landformStageActionMode === 'stack') this.addBasicLandformLayer(Sel.archetypeId, { coverageMode: 'gizmo_stamp' });
+            else this.generateFullLandform(Sel.archetypeId);
+        }
+        else if (Sel.category === 'landscapes')
+        {
+            this._loadErosionPresetWorld(Sel.presetId);
+        }
+        else if (Sel.category === 'strata')
+        {
+            const Reg = this.getActiveRegion();
+            if (Reg)
+            {
+                let Lyr = Reg.stack.find(L => L.type === 'stratigraphic-beds');
+                if (!Lyr) { Lyr = CreateTerrainLayer('stratigraphic-beds', { name: Sel.title, strataColumnEnabled: true, strataColumnPreset: Sel.strataId }); Reg.stack.push(Lyr); }
+                else { Lyr.strataColumnEnabled = true; Lyr.strataColumnPreset = Sel.strataId; Lyr.name = Sel.title; }
+                this.activeLayerId = Lyr.id;
+                this.selectedEntity = { kind: 'layer', id: Lyr.id, regionId: Reg.id };
+                EvaluateTerrainRegion(this.world, Reg, Lyr.id);
+                Reg.meshDirty = true;
+                this._syncAllRegionGpuSims?.(false);
+                this.refreshChrome();
+                this.rebuildInspector();
+            }
+        }
+        else if (Sel.category === 'simulation')
+        {
+            if (this.workspaceMode === 'rock2') this.setWorkspaceMode('3d');
+            this._addSimOrStrataLayer(Sel.layerType, Sel.title);
+        }
+        else if (Sel.category === 'rock-stacks')
+        {
+            if (this.workspaceMode !== 'rock2') this.setWorkspaceMode('rock2');
+            this._selectRock2StarterStack(Sel.stackId);
+        }
+        else if (Sel.category === 'rock-nodes')
+        {
+            if (this.workspaceMode !== 'rock2') this.setWorkspaceMode('rock2');
+            this._addRock2Layer(Sel.nodeType);
+        }
+        this._closeContentBrowser();
     }
 
     /*--------------------------------------------------------------------------------------------------------------------------------------
@@ -3198,28 +3721,13 @@ class TerrainWorldStudioApp
     _buildLayersAndFalloffTab(Content, Region)
     {
         const ActiveLayer = Region.stack.find(L => L.id === this.activeLayerId) || Region.stack[Region.stack.length - 1];
-
-        // Quick Add Bar at top of Layers tab
-        const StackGroup = MakePropertyGroup('Composable Layer Stack', 'Layers', `${Region.stack.length} LAYERS`, true,
-            'Click any layer in the Outliner or add a Parametric SDF Basic Landform, procedural noise, or 3D spline below.');
-        const BtnRow = MakeEl('div', 'studio-btn-row');
-        const BtnAddLf = MakeEl('button', 'button export-button', '+ Basic Landform');
-        BtnAddLf.type = 'button';
-        BtnAddLf.addEventListener('click', () => this.addBasicLandformLayer('stratovolcano'));
-
-        const BtnAddSp = MakeEl('button', 'button', '+ 3D Spline');
-        BtnAddSp.type = 'button';
-        BtnAddSp.addEventListener('click', () => this.addNew3DSplineLayer('grade', '3D Graded Spline Ramp'));
-
-        const BtnAddFrac = MakeEl('button', 'button', '+ Multifractal');
-        BtnAddFrac.type = 'button';
-        BtnAddFrac.addEventListener('click', () => this.addProceduralLayer('multifractal'));
-
-        BtnRow.append(BtnAddLf, BtnAddSp, BtnAddFrac);
-        StackGroup.Body.appendChild(BtnRow);
-        Content.appendChild(StackGroup.Group);
-
-        if (!ActiveLayer) return;
+        if (!ActiveLayer)
+        {
+            const EmptyCard = MakeEl('div', 'pz-card');
+            EmptyCard.appendChild(MakeChevronRow('Plus', 'Add your first layer', 'Use the + menu in the Outliner or Content Browser', '', () => this._openContentBrowser('landforms')));
+            Content.appendChild(EmptyCard);
+            return;
+        }
 
         // Per-Layer Boundary Falloff Card
         const FallGroup = MakePropertyGroup('Boundary Falloff (Edge → Center)', 'Sliders', ActiveLayer.falloff.mode.toUpperCase(), ActiveLayer.type !== 'landform_primitive',
@@ -4531,38 +5039,77 @@ class TerrainWorldStudioApp
 
     _refreshGpuSimUi()
     {
+        const PlayBtn = document.getElementById('sim-play-btn');
+        const Pill = document.getElementById('sim-season-pill');
+        const Range = document.getElementById('sim-timeline-range');
+        const HudSeason = document.getElementById('hud-sim-season');
+
+        const SetPlayGlyph = IsPlaying =>
+        {
+            if (!PlayBtn) return;
+            const Want = IsPlaying ? 'Pause' : 'Play';
+            if (PlayBtn.dataset.glyphState !== Want)
+            {
+                PlayBtn.dataset.glyphState = Want;
+                PlayBtn.innerHTML = '';
+                PlayBtn.appendChild(ConstructGlyph(Want));
+            }
+            PlayBtn.classList.toggle('active', IsPlaying);
+            PlayBtn.title = IsPlaying ? 'Pause Simulation' : 'Play Simulation';
+        };
+
+        const SetRange = Frac =>
+        {
+            if (!Range || document.activeElement === Range) return;
+            const C = Math.max(0, Math.min(1, Number.isFinite(Frac) ? Frac : 0));
+            Range.value = String(Math.round(C * 1000));
+            Range.style.setProperty('--tl-fill', `${(C * 100).toFixed(1)}%`);
+        };
+
+        if (this.workspaceMode === 'rock2')
+        {
+            const R2Sim = this.rock2?.simulator;
+            const Running = !!R2Sim?.liveSimRunning;
+            const Steps = R2Sim?.stepCount || 0;
+            const MaxSteps = Math.max(240, R2Sim?.maxSteps || 480);
+            SetPlayGlyph(Running);
+            SetRange(Steps / MaxSteps);
+            if (Pill) Pill.textContent = Steps > 0 ? `Rock · ${Steps} st` : 'Ready';
+            return;
+        }
+
         const Reg = this.getActiveRegion();
         const Sim = Reg ? this.view3D?.getRegionSimEngine(Reg.id) : null;
-        const Targets = this._simTargetRegions();
-        const ScopeTag = this.gpuSim.scope === 'simultaneous' ? `All ${Targets.length}` : '1×';
-        const PlayBtn = document.getElementById('sim-play-btn');
-        if (PlayBtn)
-        {
-            PlayBtn.textContent = this.gpuSim.playing ? `⏸ Pause (${ScopeTag})` : `▶ GPU Sim (${ScopeTag})`;
-            PlayBtn.classList.toggle('active', this.gpuSim.playing);
-        }
-        const Pill = document.getElementById('sim-season-pill');
-        const HudSeason = document.getElementById('hud-sim-season');
         const Job = this.gpuSim._bakeJob;
         const T = Sim?.telemetry;
+        SetPlayGlyph(!!this.gpuSim.playing);
+
+        const StepsPerYr = Math.max(1, this.gpuSim.stepsPerYear || 240);
+        const TotalYears = Math.max(1, this.gpuSim.yearsToSimulate || 20);
+        const TotalSteps = StepsPerYr * TotalYears;
+
         if (Job && !Job.done)
         {
-            const Pct = Math.round((Job.doneSteps / Math.max(1, Job.totalSteps)) * 100);
-            if (Pill) Pill.textContent = `GPU Bake ${Pct}% (${Job.doneSteps}/${Job.totalSteps})`;
+            const Frac = Job.doneSteps / Math.max(1, Job.totalSteps);
+            const Pct = Math.round(Frac * 100);
+            SetRange(Frac);
+            if (Pill) Pill.textContent = `Bake ${Pct}%`;
             if (HudSeason) HudSeason.textContent = `Bake ${Pct}%`;
         }
         else if (T && Sim.stepCount > 0)
         {
-            const Season = T.climateEnabled ? (T.seasonName || T.climateSeason || 'Season') : 'All-Process';
-            const Label = `${Season} · ${T.steps} st · ${ScopeTag}`;
-            if (Pill) Pill.textContent = Label;
+            const Yr = (T.steps / StepsPerYr).toFixed(1);
+            SetRange(Math.min(1, T.steps / TotalSteps));
+            if (Pill) Pill.textContent = `Yr ${Yr} · ${T.steps} st`;
             if (HudSeason) HudSeason.textContent = `${T.gridRes}px · ${T.steps}st`;
         }
         else
         {
-            if (Pill) Pill.textContent = `${this.gpuSim.resolution}px · GPU Ready`;
+            SetRange(0);
+            if (Pill) Pill.textContent = 'Yr 0.0 · 0 st';
             if (HudSeason) HudSeason.textContent = 'GPU Ready';
         }
+
         const StatsEl = document.getElementById('gpu-sim-telemetry-line');
         if (StatsEl && T)
         {
@@ -4727,51 +5274,10 @@ class TerrainWorldStudioApp
         GpuGroup.Body.appendChild(GpuTel);
         Content.appendChild(GpuGroup.Group);
 
-        // ---------- Preset Gallery ----------
-        const PresetGroup = MakePropertyGroup('Geological Landscape Presets', 'Planet', `${EROSION_PRESETS.length} PRESETS`, true,
-            'All Frontier landscapes — evaluated into the document and simulated 100% on GPU.');
-        PresetGroup.Body.appendChild(MakeSelectRow('Erosion Preset', EROSION_PRESETS.map(P => [P.name, P.id]), this.sim.presetId, Val =>
-        {
-            this.sim.presetId = Val;
-            const P = GetErosionPreset(Val);
-            const Clim5079 = climateDefaultsForLandscape(Val);
-            const Reg5079 = climateRegimeFor(P?.climate?.regimeId || Clim5079.climateRegime);
-            this.sim.climateRegimeId = Reg5079.id;
-            this.sim.latitudeDeg = P?.climate?.latitudeDeg ?? Clim5079.climateLatitudeDeg;
-            this.sim.startDay = P?.climate?.startDayOfYear ?? Clim5079.climateStartDayOfYear;
-            this.gpuSim.landscapeId = Val;
-            this.gpuSim.climateRegimeId = Reg5079.id;
-            this.gpuSim.latitudeDeg = this.sim.latitudeDeg;
-            this.gpuSim.startDay = this.sim.startDay;
-            const L5079 = EROSION_LANDSCAPES[Val];
-            if (L5079 && Number.isFinite(L5079.materialTheme ?? L5079.defaults?.materialTheme))
-            {
-                this.gpuSim.materialTheme = L5079.materialTheme ?? L5079.defaults.materialTheme;
-            }
-            this.sim.rampId = P.texture.rampId;
-            this.sim.stampId = P.texture.stampIds[0];
-            this._syncAllRegionGpuSims(false);
-            this.rebuildInspector();
-        }));
-        const LoadBtn = MakeEl('button', 'button export-button', 'Load Preset World (replaces demo masks)');
-        LoadBtn.type = 'button';
-        LoadBtn.style.width = '100%';
-        LoadBtn.style.justifyContent = 'center';
-        LoadBtn.addEventListener('click', () =>
-        {
-            const Built = BuildPresetWorld(this.world, this.sim.presetId, { resolution: 148 });
-            this.activeRegionId = Built.region.id;
-            this.selectedRegionIds = new Set([Built.region.id]);
-            for (const R of this.world.regions) R.dirty = true;
-            this._evaluateDirtyRegionsNow();
-            this._ensureRegionGpuSim(Built.region, true, { previewOnly: true });
-            this.map2D.frameAllRegions?.();
-            this.view3D.frameVisibleWorld?.();
-            this.refreshChrome();
-            this.rebuildInspector();
-        });
-        PresetGroup.Body.appendChild(LoadBtn);
-        Content.appendChild(PresetGroup.Group);
+        // ---------- Landscape Presets Link (lives in Content Browser) ----------
+        const PresetLinkCard = MakeEl('div', 'pz-card');
+        PresetLinkCard.appendChild(MakeChevronRow('Planet', 'Landscape Presets', 'Browse erosion & biome worlds', `${EROSION_PRESETS.length}`, () => this._openContentBrowser('landscapes')));
+        Content.appendChild(PresetLinkCard);
 
         // ---------- Shared Weather / Solo Mode ----------
         const ModeGroup = MakePropertyGroup('Simulation Grouping (GPU)', 'Layers', this.gpuSim.scope === 'simultaneous' ? 'SIMULTANEOUS' : 'SOLO', true,
@@ -5065,682 +5571,6 @@ class TerrainWorldStudioApp
         setTimeout(() => { URL.revokeObjectURL(Url); A.remove(); }, 800);
     }
 
-    /*======================================================================================================================================
-                             PURE-SDF BRITTLE FRACTURE, THERMAL CRAZING & QEF DUAL-CONTOUR LAB CONTROLLER
-    ======================================================================================================================================*/
-    _rebuildFractureFormationNow(Reframe = false, StructuralChanged = true, CutawayOnly = false)
-    {
-        if (!this.fracture) return;
-        let F = this.fracture.formation;
-        if (StructuralChanged || !F)
-        {
-            F = buildFracturedFormation(this.fracture.params);
-            this.fracture.formation = F;
-        }
-        else
-        {
-            F.params = { ...F.params, ...this.fracture.params };
-            const Az = (F.params.sunAzimuthDeg ?? 48) * (Math.PI / 180);
-            const El = (F.params.sunElevationDeg ?? 40) * (Math.PI / 180);
-            F.sunDir = [Math.cos(El) * Math.sin(Az), Math.sin(El), Math.cos(El) * Math.cos(Az)];
-        }
-        this.fracture.qefDirty = true;
-
-        if (this.fractureView)
-        {
-            this.fractureView.setFormation(F, StructuralChanged, CutawayOnly);
-            if (Reframe) this.fractureView.frameFormation();
-        }
-
-        const Preset = getFracturePreset(this.fracture.params.presetId);
-        const HudName = document.getElementById('hud-fracture-preset');
-        if (HudName) HudName.textContent = Preset.name;
-        const HudBlk = document.getElementById('hud-frac-blocks');
-        if (HudBlk) HudBlk.textContent = String(F.blocks.length);
-
-        if (this.fractureView?.renderMode === 'qef-mesh')
-        {
-            this._scheduleFractureQefBake(150);
-        }
-        else
-        {
-            const HudTris = document.getElementById('hud-frac-tris');
-            if (HudTris)
-            {
-                HudTris.textContent = this.fracture.qefStats
-                    ? `${(this.fracture.qefStats.triangles / 1000).toFixed(1)}k`
-                    : 'GPU SDF';
-            }
-        }
-    }
-
-    _scheduleFractureQefBake(DelayMs = 150)
-    {
-        if (this.fracture._qefTimer) clearTimeout(this.fracture._qefTimer);
-        this.fracture._qefTimer = setTimeout(() =>
-        {
-            this.fracture._qefTimer = null;
-            this._bakeFractureQefMeshNow();
-            if (this.inspectorTab === 'fracture') this.rebuildInspector();
-            this.refreshChrome();
-        }, DelayMs);
-    }
-
-    _bakeFractureQefMeshNow(ResOverride = null)
-    {
-        if (!this.fracture?.formation) this._rebuildFractureFormationNow(false);
-        const Res = ResOverride ?? this.fracture.params.meshResolution ?? 72;
-        const Baked = bakeFracturedFormationQefMesh(this.fracture.formation, { resolution: Res });
-        this.fracture.qefMesh = Baked.mesh;
-        this.fracture.qefStats = Baked.sdfStats;
-        this.fracture.qefDirty = false;
-        this.fractureView?.uploadQefMesh(Baked.mesh, Baked.sdfStats);
-
-        const HudTris = document.getElementById('hud-frac-tris');
-        if (HudTris) HudTris.textContent = `${(Baked.sdfStats.triangles / 1000).toFixed(1)}k`;
-        return Baked;
-    }
-
-    _selectFracturePreset(PresetId)
-    {
-        const KeepCutaway = !!this.fracture.params.cutawayEnabled;
-        this.fracture.params = createDefaultFractureParams(PresetId);
-        this.fracture.params.cutawayEnabled = KeepCutaway;
-        this.fracture.savedOpenState = null;
-        this.fracture.qefStats = null;
-        this._rebuildFractureFormationNow(true);
-        if (this.fractureView?.renderMode === 'qef-mesh')
-        {
-            this._bakeFractureQefMeshNow();
-        }
-        this._syncFractureToolbarButtons();
-        this._buildPresetStrip();
-        this.refreshChrome();
-        this.rebuildInspector();
-    }
-
-    _syncFractureToolbarButtons()
-    {
-        const IsQef = this.fractureView?.renderMode === 'qef-mesh';
-        document.getElementById('frac-mode-ray-btn')?.classList.toggle('active', !IsQef);
-        document.getElementById('frac-mode-qef-btn')?.classList.toggle('active', !!IsQef);
-        const WireBtn = document.getElementById('frac-wire-btn');
-        if (WireBtn)
-        {
-            WireBtn.style.display = IsQef ? '' : 'none';
-            WireBtn.classList.toggle('active', !!(IsQef && this.fractureView?.showWireframe));
-        }
-        document.getElementById('frac-cutaway-btn')?.classList.toggle('cutaway-on', !!this.fracture?.params?.cutawayEnabled);
-        const LensSel = document.getElementById('frac-lens-select');
-        if (LensSel && this.fractureView) LensSel.value = String(this.fractureView.lensMode);
-    }
-
-    _bindFractureViewportToolbar()
-    {
-        document.getElementById('frac-mode-ray-btn')?.addEventListener('click', () =>
-        {
-            if (!this.fractureView) return;
-            this.fractureView.renderMode = 'raymarch';
-            this._syncFractureToolbarButtons();
-            this.rebuildInspector();
-            this.refreshChrome();
-        });
-
-        document.getElementById('frac-mode-qef-btn')?.addEventListener('click', () =>
-        {
-            if (!this.fractureView) return;
-            this.fractureView.renderMode = 'qef-mesh';
-            if (this.fracture.qefDirty || !this.fracture.qefMesh)
-            {
-                this._bakeFractureQefMeshNow();
-            }
-            this._syncFractureToolbarButtons();
-            this.rebuildInspector();
-            this.refreshChrome();
-        });
-
-        document.getElementById('frac-wire-btn')?.addEventListener('click', () =>
-        {
-            if (!this.fractureView) return;
-            if (this.fractureView.renderMode !== 'qef-mesh')
-            {
-                this.fractureView.renderMode = 'qef-mesh';
-                if (this.fracture.qefDirty || !this.fracture.qefMesh) this._bakeFractureQefMeshNow();
-                this.fractureView.showWireframe = true;
-            }
-            else
-            {
-                this.fractureView.showWireframe = !this.fractureView.showWireframe;
-            }
-            this._syncFractureToolbarButtons();
-            this.rebuildInspector();
-        });
-
-        document.getElementById('frac-cutaway-btn')?.addEventListener('click', () =>
-        {
-            this.fracture.params.cutawayEnabled = !this.fracture.params.cutawayEnabled;
-            this._rebuildFractureFormationNow(false, false, true);
-            this._syncFractureToolbarButtons();
-            this.rebuildInspector();
-        });
-
-        document.getElementById('frac-lens-select')?.addEventListener('change', E =>
-        {
-            if (!this.fractureView) return;
-            this.fractureView.lensMode = Number(E.target.value) | 0;
-        });
-    }
-
-    _exportFractureAsset(Format = 'glb')
-    {
-        if (this.fracture.qefDirty || !this.fracture.qefMesh)
-        {
-            this._bakeFractureQefMeshNow();
-        }
-        const Mesh = this.fracture.qefMesh;
-        if (!Mesh) return;
-        const BaseName = `pure-sdf-${this.fracture.params.presetId}-${this.fracture.params.seed}`;
-        if (Format === 'obj')
-        {
-            const Text = exportFractureMeshObj(Mesh, BaseName);
-            this._triggerDownload(new Blob([Text], { type: 'text/plain' }), `${BaseName}.obj`);
-        }
-        else if (Format === 'stl')
-        {
-            const Bytes = exportFractureMeshBinaryStl(Mesh, BaseName);
-            this._triggerDownload(new Blob([Bytes], { type: 'application/octet-stream' }), `${BaseName}.stl`);
-        }
-        else
-        {
-            const Bytes = exportFractureMeshGlb(Mesh, this.fracture.params, this.fracture.qefStats || {});
-            this._triggerDownload(new Blob([Bytes], { type: 'model/gltf-binary' }), `${BaseName}.glb`);
-        }
-    }
-
-    _stampFractureToActiveTerrain()
-    {
-        const Reg = this.getActiveRegion();
-        if (!Reg) return;
-        this.pushUndoSnapshot();
-
-        const Preset = getFracturePreset(this.fracture.params.presetId);
-        const B = Reg.bounds;
-        // Find highest central highland spot inside `Reg` so the fractured monolith crowns the terrain dramatically!
-        let BestWx = B.x + B.width * 0.50;
-        let BestWz = B.z + B.depth * 0.50;
-        if (Reg.runtime?.heights)
-        {
-            const Rt = Reg.runtime;
-            let BestH = -1e9;
-            for (let Z = Math.floor(Rt.nz * 0.25); Z < Math.floor(Rt.nz * 0.75); Z += 3)
-            {
-                for (let X = Math.floor(Rt.nx * 0.25); X < Math.floor(Rt.nx * 0.75); X += 3)
-                {
-                    const Idx = Z * Rt.nx + X;
-                    if (Rt.sdf2D[Idx] < -40 && Rt.heights[Idx] > BestH)
-                    {
-                        BestH = Rt.heights[Idx];
-                        BestWx = Math.round(B.x + X * Rt.stepX);
-                        BestWz = Math.round(B.z + Z * Rt.stepZ);
-                    }
-                }
-            }
-        }
-
-        const RockLayer = CreateTerrainLayer('rock_formation', {
-            name: `SDF Cliff · ${Preset.name.replace(/^\d+\s*·\s*/, '')}`,
-            worldX: BestWx,
-            worldZ: BestWz,
-            worldScaleM: 185.0,
-            yawDeg: 18.0,
-            embedDepthM: 9.0,
-            fractureParams: {
-                ...this.fracture.params,
-                cutawayEnabled: false,
-                meshResolution: 68
-            }
-        });
-
-        Reg.stack.push(RockLayer);
-        this.activeLayerId = RockLayer.id;
-        EvaluateTerrainRegion(this.world, Reg, RockLayer.id);
-        Reg.meshDirty = true;
-
-        this.inspectorTab = 'layers';
-        this._syncInspectorTabButtons();
-        this.setWorkspaceMode('3d');
-        this.view3D.viewScope = 'solo';
-        const ScopeSel = document.getElementById('scope-select');
-        if (ScopeSel) ScopeSel.value = 'solo';
-        this.view3D.frameRegion(Reg);
-        this.refreshChrome();
-        this.rebuildInspector();
-    }
-
-    _buildFractureOutliner()
-    {
-        const F = this.fracture.formation;
-        const Stats = this.fracture.qefStats;
-        const Preset = getFracturePreset(this.fracture.params.presetId);
-
-        const LeftTitle = document.getElementById('left-panel-title');
-        if (LeftTitle) LeftTitle.textContent = 'Outliner';
-        const StatLbl1 = document.getElementById('stat-label-1');
-        const StatLbl2 = document.getElementById('stat-label-2');
-        if (StatLbl1) StatLbl1.textContent = 'Rock Blocks';
-        if (StatLbl2) StatLbl2.textContent = 'SDF Planes';
-        const SearchInp = document.getElementById('scene-search');
-        if (SearchInp) SearchInp.placeholder = 'Search rock formations…';
-        const LeftFoot = document.getElementById('left-footer-label');
-        if (LeftFoot) LeftFoot.textContent = 'Pure-SDF Rock Formation · 0 Mesh→SDF';
-        const StageTitle = document.getElementById('stage-bar-title');
-        if (StageTitle) StageTitle.textContent = 'Rock Formation';
-        const InspFootL = document.getElementById('inspector-foot-left');
-        const InspFootR = document.getElementById('inspector-foot-right');
-        if (InspFootL) InspFootL.textContent = 'Pure-SDF Rock Formation · 0 Mesh→SDF';
-        if (InspFootR) InspFootR.textContent = 'QEF Dual-Contour Export';
-
-        document.getElementById('stat-terrains-on').textContent = String(F ? F.blocks.length : 0);
-        document.getElementById('stat-layers-total').textContent = String(F ? F.totalPlanes : 0);
-        document.getElementById('outliner-subtitle').textContent = `${FRACTURE_PRESETS.length} Rock Formations · Pure SDF`;
-
-        const Outliner = document.getElementById('OutlinerContent');
-        Outliner.innerHTML = '';
-
-        const Group = MakeEl('div', 'tree-group');
-        Group.appendChild(MakeEl('div', 'tree-group-title', [
-            ConstructGlyph('Boxes'),
-            MakeEl('span', '', 'Rock Formations'),
-            MakeEl('span', 'group-count', String(FRACTURE_PRESETS.length))
-        ]));
-
-        const Q = (this.outlinerSearch || '').toLowerCase();
-        for (const P of FRACTURE_PRESETS)
-        {
-            if (Q && !P.name.toLowerCase().includes(Q) && !P.subtitle.toLowerCase().includes(Q)) continue;
-            const IsSel = P.id === this.fracture.params.presetId;
-            const Card = MakeEl('button', 'fracture-preset-card' + (IsSel ? ' selected' : ''));
-            Card.type = 'button';
-            Card.append(
-                MakeEl('div', 'fracture-preset-head', [
-                    MakeEl('strong', '', P.name),
-                    MakeEl('span', 'preset-badge', P.badge)
-                ]),
-                MakeEl('small', '', P.subtitle)
-            );
-            Card.addEventListener('click', () => this._selectFracturePreset(P.id));
-            Group.appendChild(Card);
-        }
-        Outliner.appendChild(Group);
-
-        const LithName = (Preset.lithology || 'granite').replace(/([A-Z])/g, ' $1').toUpperCase();
-
-        // Sync Right Object Header & Bottom Status Bar
-        document.getElementById('inspector-crumb').textContent = 'Inspector / Rock Formation';
-        const NameInp = document.getElementById('object-name');
-        if (NameInp)
-        {
-            NameInp.readOnly = true;
-            NameInp.value = Preset.name;
-        }
-        document.getElementById('object-type').textContent =
-            `${LithName} · ${F ? F.blocks.length : 0} BLOCKS · ${F ? F.totalPlanes : 0} SDF PLANES`;
-
-        document.getElementById('status-main').textContent = `Rock Formation · ${Preset.name}`;
-        document.getElementById('status-tiles').textContent = Stats
-            ? `4³ Active Bricks: ${Stats.activeBricks}/${Stats.totalBricks} (${Stats.brickOccupancyPct}%)`
-            : `128³ GPU Pure-SDF Volume · ${F ? F.blocks.length : 0} Polyhedral Blocks`;
-        document.getElementById('status-slab').textContent =
-            `Lithology: ${LithName} · Scale: ${(this.fracture.params.scale ?? 7.0).toFixed(1)} m`;
-    }
-
-    _buildFractureInspectorTab(Content)
-    {
-        const P = this.fracture.params;
-        const F = this.fracture.formation;
-        const Stats = this.fracture.qefStats;
-        const IsQef = this.fractureView?.renderMode === 'qef-mesh';
-        const Preset = getFracturePreset(P.presetId);
-        const LithLabel = (Preset.lithology || 'granite').replace(/([A-Z])/g, ' $1');
-
-        // 1. Top KPI Trio (#eff4cf highlight card)
-        const Trio = MakeEl('div', 'kpi-trio', [
-            MakeEl('div', 'kpi-card highlight', [
-                MakeEl('span', 'kpi-label', 'Rock Blocks'),
-                MakeEl('strong', 'kpi-val', String(F ? F.blocks.length : 0)),
-                MakeEl('span', 'kpi-sub', `${F ? F.totalPlanes : 0} SDF planes`)
-            ]),
-            MakeEl('div', 'kpi-card', [
-                MakeEl('span', 'kpi-label', IsQef ? 'QEF Triangles' : 'Render Mode'),
-                MakeEl('strong', 'kpi-val', Stats ? `${(Stats.triangles / 1000).toFixed(1)}k` : '60 FPS'),
-                MakeEl('span', 'kpi-sub', Stats ? `${Stats.bakeMs} ms QEF bake` : '128³ GPU SDF')
-            ]),
-            MakeEl('div', 'kpi-card', [
-                MakeEl('span', 'kpi-label', 'Lithology'),
-                MakeEl('strong', 'kpi-val', Preset.badge.split(' ')[0]),
-                MakeEl('span', 'kpi-sub', LithLabel.charAt(0).toUpperCase() + LithLabel.slice(1))
-            ])
-        ]);
-        Content.appendChild(Trio);
-
-        // 2. Quick-Toggle Feature Tiles (only show active/functional toggles!)
-        const Switches = MakeEl('div', 'property-switches');
-        const MakeTile = (Label, Glyph, IsOn, OnClick) =>
-        {
-            const B = MakeEl('button', 'property-switch' + (IsOn ? '' : ' is-off'));
-            B.type = 'button';
-            B.append(
-                MakeEl('span', 'switch-icon', ConstructGlyph(Glyph)),
-                MakeEl('span', 'switch-name', Label),
-                MakeEl('span', 'switch-state', IsOn ? 'ON' : 'OFF')
-            );
-            B.addEventListener('click', OnClick);
-            return B;
-        };
-        const IsSplitActive = (P.splitMode ?? 'single') !== 'none';
-        const HasSplitMotion = IsSplitActive && (Preset.defaults.chasmAperture > 0.001 || Preset.defaults.hingeTiltDeg > 0.01 || Preset.defaults.faultHeave > 0.001);
-        const IsClosedJigsaw = (P.chasmAperture <= 0.001 && P.hingeTiltDeg <= 0.01 && P.faultHeave <= 0.001);
-
-        Switches.appendChild(MakeTile('QEF Mesh', 'Boxes', !!IsQef, () =>
-        {
-            document.getElementById(IsQef ? 'frac-mode-ray-btn' : 'frac-mode-qef-btn')?.click();
-        }));
-        if (IsQef)
-        {
-            Switches.appendChild(MakeTile('Wireframe', 'Scan', !!this.fractureView?.showWireframe, () =>
-            {
-                document.getElementById('frac-wire-btn')?.click();
-            }));
-        }
-        Switches.appendChild(MakeTile('Cutaway', 'Layers', !!P.cutawayEnabled, () =>
-        {
-            document.getElementById('frac-cutaway-btn')?.click();
-        }));
-        if (HasSplitMotion)
-        {
-            Switches.appendChild(MakeTile('Close Gaps', 'Focus', IsClosedJigsaw, () =>
-            {
-                if (!IsClosedJigsaw)
-                {
-                    this.fracture.savedOpenState = {
-                        chasmAperture: P.chasmAperture,
-                        hingeTiltDeg: P.hingeTiltDeg,
-                        faultHeave: P.faultHeave
-                    };
-                    P.chasmAperture = 0.0;
-                    P.hingeTiltDeg = 0.0;
-                    P.faultHeave = 0.0;
-                }
-                else
-                {
-                    const Saved = this.fracture.savedOpenState || Preset.defaults;
-                    P.chasmAperture = Saved.chasmAperture ?? Preset.defaults.chasmAperture ?? 0.50;
-                    P.hingeTiltDeg = Saved.hingeTiltDeg ?? Preset.defaults.hingeTiltDeg ?? 3.0;
-                    P.faultHeave = Saved.faultHeave ?? Preset.defaults.faultHeave ?? 0.25;
-                }
-                this._rebuildFractureFormationNow(false);
-                this.rebuildInspector();
-                this.refreshChrome();
-            }));
-        }
-        Content.appendChild(Switches);
-
-        const OnChangeStructural = () =>
-        {
-            this._rebuildFractureFormationNow(false, true);
-        };
-        const OnChangeShader = () =>
-        {
-            this._rebuildFractureFormationNow(false, false);
-        };
-        const OnCommit = () =>
-        {
-            this.refreshChrome();
-        };
-
-        // 3A. Rock Formation Preset & Seed
-        const PresetGroup = MakePropertyGroup(
-            'Rock Formation & Seed',
-            'Mountain',
-            Preset.badge,
-            true,
-            Preset.subtitle
-        );
-        PresetGroup.Body.appendChild(MakeSelectRow(
-            'Rock Formation',
-            FRACTURE_PRESETS.map(Pr => [Pr.name, Pr.id]),
-            P.presetId,
-            Val => this._selectFracturePreset(Val)
-        ));
-
-        const SeedActionRow = MakeEl('div', 'studio-btn-row');
-        const SeedBtn = MakeEl('button', 'button', `New Seed (#${P.seed})`);
-        SeedBtn.type = 'button';
-        SeedBtn.addEventListener('click', () =>
-        {
-            P.seed = Math.floor(1000 + Math.random() * 89999);
-            this._rebuildFractureFormationNow(false, true);
-            if (this.fractureView?.renderMode === 'qef-mesh') this._bakeFractureQefMeshNow();
-            this.rebuildInspector();
-            this.refreshChrome();
-        });
-        const ResetRockBtn = MakeEl('button', 'button', 'Reset Defaults');
-        ResetRockBtn.type = 'button';
-        ResetRockBtn.addEventListener('click', () =>
-        {
-            this._selectFracturePreset(P.presetId);
-        });
-        SeedActionRow.append(SeedBtn, ResetRockBtn);
-        PresetGroup.Body.appendChild(SeedActionRow);
-        Content.appendChild(PresetGroup.Group);
-
-        // 3B. Unified Pure-SDF Base Rock Form Generator (available across ALL rock formations!)
-        const BaseFormOptions = Preset.isBasaltColonnade ? BASE_FORM_SHAPES_BASALT : BASE_FORM_SHAPES_POLY;
-        const BaseFormGroup = MakePropertyGroup(
-            'Base Rock Form Generator',
-            'Sliders',
-            'BASE FORM',
-            true,
-            Preset.isBasaltColonnade
-                ? 'Choose stepped cliff, volcanic plug mound, causeway ridge or sea-cove amphitheater — and stretch width, height & length.'
-                : 'Choose base boulder/dome/spire/fin/mesa/pedestal form — and freely stretch width, height, length, crown taper & skew.'
-        );
-        BaseFormGroup.Body.appendChild(MakeSelectRow(
-            'Base Form Shape',
-            BaseFormOptions,
-            P.baseFormShape ?? Preset.defaults.baseFormShape ?? 'default',
-            Val =>
-            {
-                P.baseFormShape = Val;
-                OnChangeStructural();
-                this.refreshChrome();
-            }
-        ));
-        BaseFormGroup.Body.appendChild(MakeSliderPillRow('Width (X Span)', 0.40, 2.20, 0.02, P.formWidth ?? 1.0, 2, '×', V =>
-        {
-            P.formWidth = V;
-            OnChangeStructural();
-        }, OnCommit));
-        BaseFormGroup.Body.appendChild(MakeSliderPillRow('Height (Y Tall)', 0.35, 2.00, 0.02, P.formHeight ?? 1.0, 2, '×', V =>
-        {
-            P.formHeight = V;
-            OnChangeStructural();
-        }, OnCommit));
-        BaseFormGroup.Body.appendChild(MakeSliderPillRow('Length (Z Depth)', 0.40, 2.20, 0.02, P.formLength ?? 1.0, 2, '×', V =>
-        {
-            P.formLength = V;
-            OnChangeStructural();
-        }, OnCommit));
-        BaseFormGroup.Body.appendChild(MakeSliderPillRow('Crown Taper / Flare', -0.55, 0.75, 0.02, P.formTaper ?? 0.0, 2, 'w', V =>
-        {
-            P.formTaper = V;
-            OnChangeStructural();
-        }, OnCommit));
-        BaseFormGroup.Body.appendChild(MakeSliderPillRow('Asymmetric Skew', -0.65, 0.65, 0.02, P.formAsymmetry ?? 0.0, 2, 'w', V =>
-        {
-            P.formAsymmetry = V;
-            OnChangeStructural();
-        }, OnCommit));
-        BaseFormGroup.Body.appendChild(MakeSliderPillRow('Overall Scale', 4.0, 13.0, 0.1, P.scale ?? 7.0, 1, 'm', V =>
-        {
-            P.scale = V;
-            OnChangeStructural();
-        }, OnCommit));
-        Content.appendChild(BaseFormGroup.Group);
-
-        // 4. Tailored Per-Rock Control Groups (specific to the selected Rock Formation!)
-        for (const GrpSpec of (Preset.controlGroups || []))
-        {
-            const Grp = MakePropertyGroup(
-                GrpSpec.title,
-                GrpSpec.glyph || 'Sliders',
-                GrpSpec.badge || 'ROCK',
-                true,
-                GrpSpec.hint || ''
-            );
-            let VisibleCount = 0;
-            for (const Ctrl of (GrpSpec.controls || []))
-            {
-                if (Ctrl.whenSplit && !IsSplitActive) continue;
-                if (Ctrl.showForModes && !Ctrl.showForModes.includes(P.splitMode ?? Preset.defaults.splitMode)) continue;
-
-                VisibleCount++;
-                if (Ctrl.type === 'select')
-                {
-                    const CurSel = P[Ctrl.key] ?? Preset.defaults[Ctrl.key];
-                    Grp.Body.appendChild(MakeSelectRow(
-                        Ctrl.label,
-                        Ctrl.options,
-                        CurSel,
-                        Val =>
-                        {
-                            P[Ctrl.key] = Val;
-                            if (Ctrl.structural) OnChangeStructural();
-                            else OnChangeShader();
-                            if (Ctrl.rebuildInspector) this.rebuildInspector();
-                            this.refreshChrome();
-                        }
-                    ));
-                    continue;
-                }
-
-                const CurVal = P[Ctrl.key] ?? Preset.defaults[Ctrl.key] ?? Ctrl.min;
-                Grp.Body.appendChild(MakeSliderPillRow(
-                    Ctrl.label,
-                    Ctrl.min,
-                    Ctrl.max,
-                    Ctrl.step,
-                    CurVal,
-                    Ctrl.decimals ?? 2,
-                    Ctrl.unit ?? '',
-                    V =>
-                    {
-                        P[Ctrl.key] = V;
-                        if (Ctrl.structural) OnChangeStructural();
-                        else OnChangeShader();
-                    },
-                    OnCommit
-                ));
-            }
-            if (VisibleCount > 0) Content.appendChild(Grp.Group);
-        }
-
-        // 5. Lighting & Interior Cutaway Slice (Slice Offset shown ONLY when Cutaway is enabled!)
-        const LightSliceGroup = MakePropertyGroup(
-            'Lighting & Interior Cutaway',
-            'Layers',
-            P.cutawayEnabled ? 'SLICED' : 'SOLID',
-            true,
-            'Adjust solar lighting direction, exposure, or slice the 3D SDF volume open to inspect interior cracks & cavities.'
-        );
-        LightSliceGroup.Body.appendChild(MakeSliderPillRow('Sun Azimuth', 0, 360, 2, P.sunAzimuthDeg ?? 46, 0, '°', V => { P.sunAzimuthDeg = V; OnChangeShader(); }, OnCommit));
-        LightSliceGroup.Body.appendChild(MakeSliderPillRow('Sun Elevation', 12, 82, 1, P.sunElevationDeg ?? 42, 0, '°', V => { P.sunElevationDeg = V; OnChangeShader(); }, OnCommit));
-        LightSliceGroup.Body.appendChild(MakeSliderPillRow('Viewport Exposure', 0.45, 1.60, 0.02, this.fractureView?.exposure ?? 1.15, 2, 'ev', V =>
-        {
-            if (this.fractureView) this.fractureView.exposure = V;
-        }, OnCommit));
-        LightSliceGroup.Body.appendChild(MakeSelectRow('Cutaway Slice', [
-            ['Off (Solid Rock Formation)', 'off'],
-            ['Slice X-Axis (Cross-Section)', 'x'],
-            ['Slice Z-Axis (Cross-Chasm)', 'z']
-        ], !P.cutawayEnabled ? 'off' : ((P.cutawayAxis ?? 0) === 0 ? 'x' : 'z'), Val =>
-        {
-            if (Val === 'off') P.cutawayEnabled = false;
-            else { P.cutawayEnabled = true; P.cutawayAxis = Val === 'x' ? 0 : 2; }
-            this._syncFractureToolbarButtons();
-            this._rebuildFractureFormationNow(false, false, true);
-            this.rebuildInspector();
-        }));
-        if (P.cutawayEnabled)
-        {
-            LightSliceGroup.Body.appendChild(MakeSliderPillRow('Cutaway Slice Offset', -2.6, 2.6, 0.02, P.cutawayOffset ?? 0.25, 2, 'm', V =>
-            {
-                P.cutawayOffset = V;
-                this._rebuildFractureFormationNow(false, false, true);
-            }, OnCommit));
-        }
-        Content.appendChild(LightSliceGroup.Group);
-
-        // 6. QEF Dual-Contour Mesh & 3D Asset Export (Grid Res slider shown ONLY when QEF Mesh mode is active!)
-        const BakeGroup = MakePropertyGroup(
-            'QEF Mesh & 3D Export',
-            'Boxes',
-            IsQef ? `RES ${P.meshResolution}` : 'EXPORT',
-            true,
-            'Extracts sharp-creased manifold triangles via 4³ Sparse Bricks + 3×3 QEF Dual Contouring for .GLB, .OBJ & .STL export.'
-        );
-        if (IsQef)
-        {
-            BakeGroup.Body.appendChild(MakeSliderPillRow('QEF Voxel Grid Res', 44, 116, 4, P.meshResolution ?? 84, 0, 'vx', V =>
-            {
-                P.meshResolution = V;
-                this.fracture.qefDirty = true;
-                this._scheduleFractureQefBake(180);
-            }, OnCommit));
-        }
-
-        const BakeRow = MakeEl('div', 'studio-btn-row');
-        const BakeBtn = MakeEl('button', 'button export-button', IsQef ? 'Rebake QEF Mesh' : 'Switch to QEF Mesh');
-        BakeBtn.type = 'button';
-        BakeBtn.addEventListener('click', () =>
-        {
-            this._bakeFractureQefMeshNow();
-            if (this.fractureView) this.fractureView.renderMode = 'qef-mesh';
-            this._syncFractureToolbarButtons();
-            this.rebuildInspector();
-            this.refreshChrome();
-        });
-        if (IsQef)
-        {
-            const RayBtn = MakeEl('button', 'button', 'Back to 60 FPS SDF');
-            RayBtn.type = 'button';
-            RayBtn.addEventListener('click', () =>
-            {
-                document.getElementById('frac-mode-ray-btn')?.click();
-            });
-            BakeRow.append(BakeBtn, RayBtn);
-        }
-        else
-        {
-            BakeRow.appendChild(BakeBtn);
-        }
-        BakeGroup.Body.appendChild(BakeRow);
-
-        const ExpRow = MakeEl('div', 'studio-btn-row');
-        const BtnGlb = MakeEl('button', 'button', 'Export .GLB');
-        BtnGlb.type = 'button';
-        BtnGlb.addEventListener('click', () => this._exportFractureAsset('glb'));
-        const BtnObj = MakeEl('button', 'button', 'Export .OBJ');
-        BtnObj.type = 'button';
-        BtnObj.addEventListener('click', () => this._exportFractureAsset('obj'));
-        const BtnStl = MakeEl('button', 'button', 'Export .STL');
-        BtnStl.type = 'button';
-        BtnStl.addEventListener('click', () => this._exportFractureAsset('stl'));
-        ExpRow.append(BtnGlb, BtnObj, BtnStl);
-        BakeGroup.Body.appendChild(ExpRow);
-
-        Content.appendChild(BakeGroup.Group);
-    }
 
     /*======================================================================================================================================
                            ROCKFORMATION 2.0 · COMPOSABLE PURE-SDF PLAIN ROCK LAYER STACK CONTROLLER
@@ -7345,11 +7175,16 @@ class TerrainWorldStudioApp
 
         const ActiveLayerCount = (Compiled ? Compiled.compiledLayers.length : 0) + ActiveModCount;
         const TotalBlocks = Compiled ? Compiled.primitives.length : 0;
-        document.getElementById('stat-terrains-on').textContent = String(ActiveLayerCount);
-        document.getElementById('stat-layers-total').textContent = String(TotalBlocks);
-        document.getElementById('outliner-subtitle').textContent = ActiveModCount > 0
-            ? `${Stack.layers.length} Outliner Nodes · ${TotalBlocks} Primitives · ${ActiveModCount} Mod${ActiveModCount === 1 ? '' : 's'}`
-            : `${Stack.layers.length} Outliner Object${Stack.layers.length === 1 ? '' : 's'} · ${TotalBlocks} Primitives`;
+        const CountPill = document.getElementById('outliner-count-pill');
+        if (CountPill) CountPill.textContent = String(Stack.layers.length);
+        const HidLbl = document.getElementById('outliner-hidden-label');
+        if (HidLbl) HidLbl.textContent = `${TotalBlocks} prims`;
+        const StatOn = document.getElementById('stat-terrains-on');
+        if (StatOn) StatOn.textContent = String(ActiveLayerCount);
+        const StatTot = document.getElementById('stat-layers-total');
+        if (StatTot) StatTot.textContent = String(TotalBlocks);
+        const SubEl = document.getElementById('outliner-subtitle');
+        if (SubEl) SubEl.textContent = `${Stack.layers.length} Nodes · ${TotalBlocks} Primitives`;
 
         const Outliner = document.getElementById('OutlinerContent');
         Outliner.innerHTML = '';
@@ -10339,14 +10174,6 @@ class TerrainWorldStudioApp
                 }
                 this.rock2View?.render();
             }
-            else if (this.workspaceMode === 'fracture')
-            {
-                this.fractureView?.render();
-            }
-            else if (this.workspaceMode === 'rock3')
-            {
-                this.rock3View?.render();
-            }
             else
             {
                 if (this.gpuSim.playing)
@@ -10410,41 +10237,15 @@ class TerrainWorldStudioApp
                     const Solo = R2Sim?.simSoloProcess || 'hydraulic';
                     const ProcLabel = Mode === 'all' ? 'RAIN+WIND' : (Solo === 'hydraulic' ? 'RAIN SIM' : 'WIND SIM');
                     const ProcText = Mode === 'all' ? 'Rain+Wind' : (Solo === 'hydraulic' ? 'Rain Sim' : 'Wind Sim');
-                    if (EnginePill)
-                    {
-                        EnginePill.textContent = R2Sim?.liveSimRunning
-                            ? `ROCK 2.0 ${ProcLabel} · ${Fps} FPS`
-                            : (IsQef ? `ROCK 2.0 QEF · ${Fps} FPS` : `ROCK 2.0 SDF · ${Fps} FPS`);
-                    }
+                    if (EnginePill) EnginePill.textContent = `${Fps} FPS`;
                     if (StatMesh)
                     {
                         const SimSuffix = SimSteps > 0 ? ` · ${ProcText}: ${SimSteps} steps` : '';
                         StatMesh.textContent = (IsQef && S)
-                            ? `QEF Triangles: ${S.triangles.toLocaleString()} · Vertices: ${S.vertices.toLocaleString()} · Pure-SDF Stack${SimSuffix}`
-                            : `Pure-SDF Layer Stack · ${C?.compiledLayers?.length || 0} Layers · ${C?.primitives?.length || 0} Primitives${SimSuffix}`;
+                            ? `Rock 2.0 QEF · ${S.triangles.toLocaleString()} tris${SimSuffix}`
+                            : `Rock 2.0 SDF · ${C?.compiledLayers?.length || 0} layers · ${C?.primitives?.length || 0} prims${SimSuffix}`;
                     }
-                }
-                else if (this.workspaceMode === 'rock3')
-                {
-                    const R3 = this.rock3View?.summary();
-                    if (EnginePill) EnginePill.textContent = `ROCK STUDIO 3.0 · ${Fps} FPS`;
-                    if (StatMesh && R3?.vehicle) StatMesh.textContent = `Truck ${R3.vehicle.speedKmh} km/h · ${R3.vehicle.inTunnel ? 'Tunnel Mesa Bore' : (R3.vehicle.routeId || 'off-path')} · ${R3.animals} animals on paths`;
-                    const Readout = document.getElementById('rock3-live-readout');
-                    const ReadoutSub = document.getElementById('rock3-live-sub');
-                    if (Readout && R3?.vehicle) Readout.textContent = `${R3.vehicle.speedKmh} km/h · ${R3.vehicle.inTunnel ? 'IN TUNNEL' : (R3.vehicle.routeId || 'off-path')}`;
-                    if (ReadoutSub && R3?.vehicle) ReadoutSub.textContent = `Alt ${R3.vehicle.y} m · ${R3.cameraMode} camera · W A S D to drive`;
-                }
-                else if (this.workspaceMode === 'fracture')
-                {
-                    const IsQef = this.fractureView?.renderMode === 'qef-mesh';
-                    const S = this.fracture?.qefStats;
-                    if (EnginePill) EnginePill.textContent = IsQef ? `QEF DUAL-CONTOUR · ${Fps} FPS` : `PURE-SDF RAYMARCH · ${Fps} FPS`;
-                    if (StatMesh)
-                    {
-                        StatMesh.textContent = S
-                            ? `QEF Triangles: ${S.triangles.toLocaleString()} · Vertices: ${S.vertices.toLocaleString()} · 0 Mesh→SDF`
-                            : `GPU Pure-SDF Raymarching · ${this.fracture?.formation?.blocks?.length || 0} Blocks · 0 Mesh→SDF`;
-                    }
+                    if (R2Sim?.liveSimRunning || SimSteps > 0) this._refreshGpuSimUi();
                 }
                 else
                 {
@@ -10457,11 +10258,7 @@ class TerrainWorldStudioApp
                     const Vis = this.view3D?.visibleTerrainCount || 0;
                     const Tris = this.view3D?.totalVisibleTriangles || 0;
                     const ScopeStr = this.gpuSim.scope === 'simultaneous' ? `SIMUL ${this._simTargetRegions().length}` : 'SOLO';
-                    if (EnginePill)
-                    {
-                        const Tag = Is5079 ? '5079 GPU' : 'PURE-SDF';
-                        EnginePill.textContent = SimSteps > 0 ? `${Tag} ${ScopeStr} · ${Fps} FPS` : `${Tag} · ${Fps} FPS`;
-                    }
+                    if (EnginePill) EnginePill.textContent = `${Fps} FPS`;
                     if (HudTris)
                     {
                         HudTris.textContent = Is5079 ? `${Tris.toLocaleString()} tris` : `0 Meshes`;

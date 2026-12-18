@@ -1367,22 +1367,9 @@ Suite('28. RockFormation 2.0: 13 atomic single base rocks, per-layer Spline/Arra
         'RockFormation 2.0 base rock catalog must contain zero hardcoded arch base nodes');
 
     const CssText = readFileSync(new URL('./TerrainWorldEditor.css', import.meta.url), 'utf8');
-    const PaneFracBlock = CssText.match(/#PaneFracture,\s*#CanvasFracture\s*\{[^}]*\}/);
     const PaneRock2Block = CssText.match(/#PaneRock2,\s*#CanvasRock2\s*\{[^}]*\}/);
-    assert.ok(PaneFracBlock && !/display\s*:\s*block/.test(PaneFracBlock[0]),
-        '#PaneFracture must NOT set display:block on #ID selector (prevents split viewport bug)');
     assert.ok(PaneRock2Block && !/display\s*:\s*block/.test(PaneRock2Block[0]),
         '#PaneRock2 must NOT set display:block on #ID selector (prevents split viewport bug)');
-    assert.ok(/\.terrain-stage-grid\.mode-rock2[\s\S]*?\.stage-pane-fracture\s*\{\s*display:\s*none\s*!important/.test(CssText),
-        'mode-rock2 must hide .stage-pane-fracture with !important');
-    // Rock Studio 3.0 workspace: exclusive pane, no display:block on the #ID selector (same rule).
-    const PaneRock3Block = CssText.match(/#PaneRock3,\s*#CanvasRock3\s*\{[^}]*\}/);
-    assert.ok(PaneRock3Block && !/display\s*:\s*block/.test(PaneRock3Block[0]),
-        '#PaneRock3 must NOT set display:block on #ID selector (prevents split viewport bug)');
-    assert.ok(/\.terrain-stage-grid\.mode-rock3[\s\S]*?\.stage-pane-rock3\s*\{\s*display:\s*block/.test(CssText),
-        'mode-rock3 must show .stage-pane-rock3');
-    assert.ok(/\.terrain-stage-grid\.mode-rock3[\s\S]*?\.stage-pane-rock2[\s\S]*?display:\s*none\s*!important/.test(CssText),
-        'mode-rock3 must hide .stage-pane-rock2 with !important');
 
     // 1. Validate every Base Rock Node is a SINGLE atomic plain rock instance when generator='none' (zero hardcoded multi-rock loops!)
     for (const Node of ROCK2_NODE_CATALOG)

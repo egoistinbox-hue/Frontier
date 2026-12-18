@@ -53,9 +53,7 @@
     grid-template-columns: 1fr;
 }
 .terrain-stage-grid.mode-2d .stage-pane-3d,
-.terrain-stage-grid.mode-2d .stage-pane-fracture,
-.terrain-stage-grid.mode-2d .stage-pane-rock2,
-.terrain-stage-grid.mode-2d .stage-pane-rock3 {
+.terrain-stage-grid.mode-2d .stage-pane-rock2 {
     display: none !important;
 }
 
@@ -63,9 +61,7 @@
     grid-template-columns: 1fr;
 }
 .terrain-stage-grid.mode-3d .stage-pane-2d,
-.terrain-stage-grid.mode-3d .stage-pane-fracture,
-.terrain-stage-grid.mode-3d .stage-pane-rock2,
-.terrain-stage-grid.mode-3d .stage-pane-rock3 {
+.terrain-stage-grid.mode-3d .stage-pane-rock2 {
     display: none !important;
 }
 
@@ -75,61 +71,19 @@
 .terrain-stage-grid.mode-split .stage-pane-2d {
     border-right: 1px solid var(--line-strong);
 }
-.terrain-stage-grid.mode-split .stage-pane-fracture,
-.terrain-stage-grid.mode-split .stage-pane-rock2,
-.terrain-stage-grid.mode-split .stage-pane-rock3 {
+.terrain-stage-grid.mode-split .stage-pane-rock2 {
     display: none !important;
-}
-
-.terrain-stage-grid.mode-fracture {
-    grid-template-columns: 1fr;
-}
-.terrain-stage-grid.mode-fracture .stage-pane-2d,
-.terrain-stage-grid.mode-fracture .stage-pane-3d,
-.terrain-stage-grid.mode-fracture .stage-pane-rock2,
-.terrain-stage-grid.mode-fracture .stage-pane-rock3 {
-    display: none !important;
-}
-.terrain-stage-grid.mode-fracture .stage-pane-fracture {
-    display: block;
 }
 
 .terrain-stage-grid.mode-rock2 {
     grid-template-columns: 1fr;
 }
 .terrain-stage-grid.mode-rock2 .stage-pane-2d,
-.terrain-stage-grid.mode-rock2 .stage-pane-3d,
-.terrain-stage-grid.mode-rock2 .stage-pane-rock3,
-.terrain-stage-grid.mode-rock2 .stage-pane-fracture {
+.terrain-stage-grid.mode-rock2 .stage-pane-3d {
     display: none !important;
 }
 .terrain-stage-grid.mode-rock2 .stage-pane-rock2 {
     display: block;
-}
-
-.terrain-stage-grid.mode-rock3 {
-    grid-template-columns: 1fr;
-}
-.terrain-stage-grid.mode-rock3 .stage-pane-2d,
-.terrain-stage-grid.mode-rock3 .stage-pane-3d,
-.terrain-stage-grid.mode-rock3 .stage-pane-fracture,
-.terrain-stage-grid.mode-rock3 .stage-pane-rock2 {
-    display: none !important;
-}
-.terrain-stage-grid.mode-rock3 .stage-pane-rock3 {
-    display: block;
-}
-
-#PaneRock3,
-#CanvasRock3 {
-    background: linear-gradient(180deg, #7fb0d8 0%, #e8cfa3 78%, #c99a68 100%);
-    width: 100%;
-    height: 100%;
-    touch-action: none;
-    cursor: grab;
-}
-#CanvasRock3:active {
-    cursor: grabbing;
 }
 
 .stage-pane {
@@ -432,40 +386,8 @@
 }
 
 /*------------------------------------------------------------------------------------------------------------------------
-                                 PURE-SDF FRACTURE LAB VIEWPORT & ARCHETYPE CARDS
+                                 ROCKFORMATION 2.0 VIEWPORT & ARCHETYPE CARDS
 ------------------------------------------------------------------------------------------------------------------------*/
-#PaneFracture,
-#CanvasFracture {
-    background: radial-gradient(circle at 50% 42%, #181c24 0%, #0b0d10 100%);
-    width: 100%;
-    height: 100%;
-}
-
-body.ws-fracture .document-dock,
-body.ws-fracture #undo-btn,
-body.ws-fracture #redo-btn,
-body.ws-fracture #import-btn,
-body.ws-fracture #add-button,
-body.ws-fracture #scene-filters,
-body.ws-fracture #quick-library,
-body.ws-fracture #scope-select,
-body.ws-fracture #lens-select,
-body.ws-fracture .sym-cluster,
-body.ws-fracture #toggle-ocean-btn,
-body.ws-fracture #toggle-gizmo-btn,
-body.ws-fracture #toggle-bounds-btn,
-body.ws-fracture #toggle-contours-btn,
-body.ws-fracture .viewport-bar .bar-divider,
-body.ws-fracture .transport,
-body.ws-fracture #reset-demo-btn,
-body.ws-fracture #object-heading .switch,
-body.ws-fracture #inspector-tabs {
-    display: none !important;
-}
-
-body:not(.ws-fracture) #inspector-tabs button[data-itab="fracture"] {
-    display: none !important;
-}
 
 .fracture-floating-bar {
     position: absolute;
@@ -597,25 +519,6 @@ body:not(.ws-fracture) #inspector-tabs button[data-itab="fracture"] {
 
 /* Hide 2D/3D Terrain-specific chrome in RockFormation 2.0 while keeping Undo/Redo, Import, Export, Quick Library,
    Selected Layer Name & Visibility Switch 100% live and bound to the Layer Stack (zero dead controls). */
-body.ws-rock3 .document-dock,
-body.ws-rock3 #scene-filters,
-body.ws-rock3 #scope-select,
-body.ws-rock3 #lens-select,
-body.ws-rock3 .sym-cluster,
-body.ws-rock3 #toggle-ocean-btn,
-body.ws-rock3 #toggle-gizmo-btn,
-body.ws-rock3 #toggle-bounds-btn,
-body.ws-rock3 #toggle-contours-btn,
-body.ws-rock3 .viewport-bar .bar-divider,
-body.ws-rock3 .transport,
-body.ws-rock3 #inspector-tabs {
-    display: none !important;
-}
-
-body:not(.ws-rock3) #inspector-tabs button[data-itab="rock3"] {
-    display: none !important;
-}
-
 body.ws-rock2 .document-dock,
 body.ws-rock2 #scene-filters,
 body.ws-rock2 #scope-select,
@@ -1228,9 +1131,7 @@ body.ws-rock2 .quick-lib-scroll {
     overflow-x: auto;
     scrollbar-width: thin;
 }
-body.ws-fracture .landform-stage-bar,
-body.ws-rock2 .landform-stage-bar,
-body.ws-rock3 .landform-stage-bar {
+body.ws-rock2 .landform-stage-bar {
     display: none;
 }
 .landform-mode-toggle {

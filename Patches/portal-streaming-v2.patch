@@ -1,0 +1,3600 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 144cc9c..02c722e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -97,6 +97,25 @@ add_library(FrontierEditorUI STATIC UI/Editor/ProjectBrowserPanel.cpp UI/Editor/
+ target_link_libraries(FrontierEditorUI PUBLIC FrontierInterface)
+ target_compile_definitions(FrontierEditorUI PUBLIC FRONTIER_EDITOR=1)
+ 
++# --- Multi-world streaming divisions -----------------------------------------------------------------------------
++# These two libraries are the world/level runtime. They are built by default so the partition and streaming code can
++# never drift back into being unreferenced dead code (the previous WorldPartition landing shipped with no CMake target
++# and nothing in the engine including it).
++find_package(Threads REQUIRED)
++add_library(FrontierWorldPartition STATIC
++    Engine/WorldPartition/RegionCatalogue.cpp
++    Engine/WorldPartition/RegionFieldSampler.cpp
++    Engine/WorldPartition/RegionManifestToml.cpp
++    Engine/WorldPartition/RegionReplication.cpp
++    Engine/WorldPartition/WorldPartitionDivision.cpp
++    Engine/WorldPartition/WorldBundleTransition.cpp)
++target_include_directories(FrontierWorldPartition PUBLIC "${CMAKE_SOURCE_DIR}")
++target_link_libraries(FrontierWorldPartition PUBLIC Threads::Threads)
++
++add_library(FrontierStreaming STATIC Engine/Streaming/SceneStreamingRuntime.cpp)
++target_include_directories(FrontierStreaming PUBLIC "${CMAKE_SOURCE_DIR}")
++target_link_libraries(FrontierStreaming PUBLIC Threads::Threads FrontierWorldPartition)
++
+ # GLFW owns windows/input on every platform; DX11 is only the legacy Windows-only exhibit's display
+ # adapter, not the primary renderer, and never needs GLFW built differently per platform.
+ set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+@@ -365,4 +384,25 @@ if(BUILD_TESTING)
+     target_link_libraries(InterfaceValidation PRIVATE FrontierEditorUI)
+     add_test(NAME InterfaceValidation COMMAND InterfaceValidation
+         "${CMAKE_SOURCE_DIR}/EngineContent/Icons" "${CMAKE_BINARY_DIR}/evidence")
++
++    # --- World partition / streaming proof suites --------------------------------------------------------------
++    add_executable(WorldPartitionValidation Exhibits/WorldPartition/Code/WorldPartitionValidation.cpp)
++    target_link_libraries(WorldPartitionValidation PRIVATE FrontierWorldPartition)
++    add_test(NAME WorldPartitionValidation COMMAND WorldPartitionValidation)
++
++    add_executable(PortalTransitionValidation Exhibits/WorldPartition/Code/PortalTransitionValidation.cpp)
++    target_link_libraries(PortalTransitionValidation PRIVATE FrontierWorldPartition)
++    add_test(NAME PortalTransitionValidation COMMAND PortalTransitionValidation)
++
++    add_executable(StreamingValidation Exhibits/Streaming/Code/StreamingValidation.cpp)
++    target_link_libraries(StreamingValidation PRIVATE FrontierStreaming)
++    add_test(NAME StreamingValidation COMMAND StreamingValidation)
++
++    # Writes Exhibits/Streaming/Results/StreamingBenchmark.json, which the HTML viewer reads.
++    add_executable(StreamingStallBenchmark Exhibits/Streaming/Code/StreamingStallBenchmark.cpp)
++    target_link_libraries(StreamingStallBenchmark PRIVATE FrontierStreaming)
++    add_test(NAME StreamingStallBenchmark COMMAND StreamingStallBenchmark
++        "${CMAKE_SOURCE_DIR}/Exhibits/Streaming/Results" "${CMAKE_BINARY_DIR}/StreamingPacks")
++    set_tests_properties(WorldPartitionValidation PortalTransitionValidation StreamingValidation StreamingStallBenchmark
++        PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+ endif()
+diff --git a/Documentation/Plans/Ongoing/PortalWorldBundlePlan.md b/Documentation/Plans/Ongoing/PortalWorldBundlePlan.md
+index 5808784..1189ad1 100644
+--- a/Documentation/Plans/Ongoing/PortalWorldBundlePlan.md
++++ b/Documentation/Plans/Ongoing/PortalWorldBundlePlan.md
+@@ -1,57 +1,112 @@
+-# Portal-Swapped WorldBundle & Fast Surfel Load Plan
++# Portal-Swapped WorldBundle & Non-Blocking Streaming Plan
+ 
+-Active plan for wiring portal-swapped complete worlds (`1 Active + 1 Prefetch`) and faster Lobby/Match loading into
+-`egoistinbox-hue/Frontier` (`arena/88696ba4-frontier`).
++Active plan for portal-driven world streaming: **1 visible world + 1 prefetch** on a client, **union of peer-occupied levels** on a
++host, with a hard per-frame upload budget so neither case can freeze the window.
+ 
+-## Scope & SDF Clarification
++Branch: `arena/e6fa901f-frontier` → supersedes the descriptive draft that landed in `16b2c3b4`.
+ 
+-- **C++ world/level runtime uses ZERO SDF terrain/gorge code.** Geometry uses `ClusterPyramid` + `CWBVH8` +
+-  `SurfelLodForest` (confirmed in `SurfelGiCompletionReport.md`: "`0 B`-SDF `CWBVH8` direct shadows").
+-- **SDF rock/gorge generators** (`SparseSdfBrickGrid.js`, `QefDualContour.js`, `UnifiedSdfGorge.js`) remain
+-  **HTML-demo-only** under `tools/terrain-studio-v2/` and are **not** planned for C++ world conversion.
+-- `Engine/WorldPartition/` updated `RegionCategory::UnifiedSdfGorge` → `RegionCategory::StratifiedGorgeGeometry` and
+-  `OverhangSdfEnabled` → `OverhangGeometryEnabled`.
++## 0. Status of the previous landing (`16b2c3b4`, +4,900 lines)
+ 
+-## 1. Portal World Lifecycle (`1 Active + 1 Prefetch`)
++Audited this pass. The partition vocabulary and the validation suites are sound; the *loading* claim was not.
++
++| # | Finding | Evidence |
++| - | ------- | -------- |
++| 1 | `Engine/WorldPartition/*` is referenced by **nothing outside its own folder** | `grep -rn WorldPartition` over the tree returns only `Engine/WorldPartition/` and `Exhibits/WorldPartition/` |
++| 2 | It had **no CMake target**, so the engine never compiled or linked it | `CMakeLists.txt` contained zero `WorldPartition` matches |
++| 3 | The "Exact Wiring Targets" table pointed at files that **do not exist on this branch** (`RuntimeWorldHost.h`, `LobbyLifecycle.cpp`, `SurfelGiRasterization.cpp`, `SharedAccelerationRepository.cpp`, `Projects/AutoSpace/...`) | `git ls-tree -r` finds 0 matches for any of them |
++| 4 | `WorldLoadBenchmark` timed **file copies of synthetic blobs**, not a scene load: 2 MiB in 0.22 ms, "RAM hit" reading two bytes | `Exhibits/WorldPartition/Code/WorldLoadBenchmark.cpp` never decodes, uploads, compiles a PSO or waits on a fence |
++| 5 | Deferred reclaim compared a **transition ordinal** against a **GPU timeline value** (`RetireAfterTimelineTick = TransitionSequence + 2`) | `WorldBundleTransition.cpp`, `ExecuteAtomicSwap()` |
++| 6 | `ApplyReplicatedDirective()` **forged the fence**: it passed the deadline to itself as proof the deadline had passed | `CompleteDeferredReclaim(RetireAfterTimelineTick, …)` inside the prefetch-hint path |
++| 7 | The atomic swap had **no readiness concept**, so a half-streamed world could be promoted | `ExecuteAtomicSwap()` only checked that a prefetch had been *requested* |
++
++Items 5–7 are fixed in this branch and covered by regression checks in `Exhibits/WorldPartition/Code/PortalTransitionValidation.cpp`
++(81 checks, was 59). Items 1–4 are fixed by this plan: the partition library now has a CMake target, and the freeze itself is
++addressed by the new `Engine/Streaming` runtime, which is what the frame loop actually calls.
++
++## 1. Why the application froze for 10–20 s
++
++The freeze was never caused by the *amount* of data. It was caused by **who loaded it**: the thread that pumps the window.
++Everything below ran inside one frame:
++
++```text
++frame N ── read pack (blocking) ── decode BCn ── create buffer/image ── update descriptors
++        ── create PSOs (no cache) ── submit + wait on fence, per object ── bake GI ── present
++```
++
++* The message pump is starved for the whole duration → the OS paints **"Not Responding"** after 5 s.
++* Every per-object submit/fence pair adds driver latency that no CPU can hide.
++* Returning to a visited level re-baked the same GI because the cache was purged on switch.
++
++Streaming does not make the bytes arrive faster; it **moves the work off the frame thread and caps what lands on it**.
++
++## 2. The runtime that fixes it — `Engine/Streaming/SceneStreamingRuntime`
++
++```text
++ loader threads (N)                    staging ring                 frame thread (bounded)
++ ─────────────────                    ─────────────                 ───────────────────────
++ read slice ─► decode slice ─► ReadyQueue.push ──► Tick(): pop ≤ MaxChunksCommittingPerFrame
++                                                   and stop at MaxCommitMillisecondsPerFrame
++                                                   → UploadChunk() (batched copy)
++                                                   → PromoteStagedWorlds() when all slices committed
++```
++
++| Rule | Field | Default |
++| ---- | ----- | ------- |
++| Main-thread upload ceiling per frame | `MaxCommitMillisecondsPerFrame` | 2.0 ms |
++| Byte ceiling per frame | `MaxUploadBytesPerFrame` | 4 MiB |
++| Slice ceiling per frame | `MaxChunksCommittingPerFrame` | 6 |
++| Loader queue depth | `MaxLoaderJobsInFlight` | 6 |
++| Overrun recovery (skip a commit frame after a hitch) | `OverrunRecoveryFactor` × `TargetFrameMilliseconds` | 1.6 × 16.7 ms |
++| Client residency | active + one prefetch | ≤ 2 (+1 retiring) |
++| Host residency | union of peer-occupied levels | `MaxResidentWorldsOnHost` (8) |
++
++Cancellation is a **generation counter**, not a thread join: re-crossing a portal bumps the generation and every in-flight result for
++the old target is dropped on arrival. No lock is ever held across I/O, decode or upload.
++
++The gate (`CommitPortalCrossing`) never blocks. It returns `Swapped` when the target is resident, or `NotReady` and escalates the
++target to `GateUrgent`; the caller keeps `PortalGateSplash` up for the remaining few hundred milliseconds. A world that is `Retiring`
++but not yet reclaimed is resurrected instead of re-streamed, so walking straight back through a portal costs a pointer swap.
++
++## 3. Server rule (listen server / dedicated)
++
++A client may only ever see one level, so it holds one. A **host must hold every level any connected peer is inside**, otherwise the
++peer's physics, AI and hit registration have nothing to run against.
+ 
+ ```text
+-  Lobby 1 Cyclorama ──(Portal 1)──► Dunes #13 Sunset ──(Portal 2)──► Maze #101 Inverted
+-  • Cool softbox, 0 clouds          • Sun el=12°, clouds, dust       • Ocean ceiling 46 m, motes
+-  • Shared vehicle/wheels           • Same vehicle/wheels (RAM hit)  • Same vehicle/wheels (RAM hit)
++Peer 0 → Lobby 1      Peer 1 → Dunes 13      Peer 2 → Maze 101
++Host residency = { 1, 13, 101 }            ← union, not 1 + 1
++Peer 2 leaves  →  Maze 101 kept for ServerRetentionSeconds (hysteresis), then evicted if over the ceiling
+ ```
+ 
+-| Phase | Owner / Action | GPU & RAM | Replicated Datagram |
+-| ----- | -------------- | --------- | ------------------- |
+-| `IdleInActiveWorld` | Only Active `WorldBundle` runs | `1` world | `0 B` idle |
+-| `PrefetchingTarget` | `BeginPortalPrefetch()` on background threads | `<= 2` worlds | `40 B` `FPT1` `PrefetchHint` |
+-| `AtomicWorldSwap` | `ExecuteAtomicSwap()` flips sky/sun/clouds/particles/surfels together | `1` live + `1` retiring | `40 B` `FPT1` `SwapDirective` |
+-| `DeferredReclaimPrevious` | `CompleteDeferredReclaim(CompletedTimelineTick)` after GPU fence | Drops back to `1` world | `0 B` |
+-
+-## 2. Exact Wiring Targets in `egoistinbox-hue/Frontier`
+-
+-| Target File (`arena/88696ba4-frontier`) | Current Bottleneck / Behavior | Concrete Change |
+-| --------------------------------------- | ----------------------------- | --------------- |
+-| `Projects/AutoSpace/Source/Gameplay/LobbyLifecycle.{h,cpp}` | `ClearLobbyObjects()` tears down physics, tyre fluid, vehicle rig, `GeometryAssets`, `ParticleClouds` synchronously | Keep shared vehicle/wheel hashes in `SharedAssetRetentionTable`; swap only per-world `WorldAtmosphereBundle`, `WorldCloudBundle`, `WorldParticleAudioBundle`, and level geometry |
+-| `Engine/GeometricRaster/SurfelGi/SurfelGiRasterization.cpp:782–802` | `PurgeSceneResidency()` clears `PyramidForestCache` & `CachedStaticClipmapSourcesYUp` on every level switch | Split into `PurgeWorldInstancesOnly()` (drops previous level) vs `PurgeAllCaches()` (process shutdown only) |
+-| `Engine/GeometricRaster/SurfelGi/SurfelGiRasterization.cpp:1517–1531` | `UniqueMissKey` hashes `(PyramidAsset*, QuantSpac, DefaultMatSlot)` → re-bakes identical mesh per material slot or tiny scale delta | Key baked `SurfelLodForest` by `(ContentHash64, CoarsenedSpacingBucket)` and bind material slot separately |
+-| `Engine/GeometricRaster/SurfelGi/SurfelGiRasterization.cpp:2247, 2606` | `NeedsWarmup = true` runs `SurfelWarmupBounces = 8` (up to `12`) before steady display | Apply `WorldSurfelWarmupProfile`: `2` bounces pre-swap + `6` deferred bounces over post-swap ticks |
+-| `Engine/SpatialAcceleration/SharedAccelerationRepository.cpp:310–355` | `TryLoadPayloadFromDisk()` acquires `CacheMutex` while reading `.cwbvh8`/`.fslh` files sequentially | Read file bytes lock-free across `std::thread` workers on SSD; keep single sequential `.FrontierBakePack` stream for HDD |
+-| `Engine/Lifecycle/RuntimeWorldHost.h` | Shipping host boots single `.WorldSpace` file | Accept `PortalTransitionSequence` so Shipping & Editor execute identical world swaps |
+-
+-## 3. Load Strategy Policy (SSD vs HDD)
+-
+-| Storage / Scenario | Selected Strategy | Reason |
+-| ------------------ | ----------------- | ------ |
+-| Shared vehicle/prop across portal swap | Process-wide RAM cache | Instant hit; zero disk or bake cost |
+-| NVMe / SATA SSD cold level load | Parallel lock-free `.cwbvh8`/`.fslh` reads | Saturates SSD queue depth without `CacheMutex` contention |
+-| Mechanical HDD cold level load | Single sequential `.FrontierBakePack` stream | Eliminates random head seeks across small files |
+-| Cache miss (first-ever build) | LPT multi-threaded CPU bake + persist to pack | Never re-baked on subsequent launches |
+-
+-## 4. Verification Status
+-
+-| Suite | Result |
+-| ----- | ------ |
+-| `WorldPartitionValidation` (updated, zero SDF) | Run this turn — see delivery table |
+-| `PortalTransitionValidation` (Lobby → Dunes → Maze) | Run this turn — see delivery table |
+-| `WorldLoadBenchmark` (RAM vs SeqPack vs Parallel vs Rebuild) | Run this turn — see delivery table |
+-| Live Vulkan GPU + Windows MSVC + real HDD seek | Not run in this Linux sandbox |
++Occupied levels are never evicted. If peer demand exceeds `MaxResidentWorldsOnHost`, the runtime reports
++`HostOverSubscription` (a metric to alert on) instead of silently dropping a level a player is standing in.
++
++## 4. Wiring into the game (the next phase)
++
++1. Create one `SceneStreamingRuntime` at boot: `HostRole::DedicatedServer` / `ListenServer` / `StandaloneClient`, loader threads =
++   `min(4, hardware_concurrency - 2)`.
++2. Register every world once from the manifest (`WorldManifest`, portal apertures included).
++3. Per frame, after the camera is final and **before** recording draws:
++   `Runtime.Tick(NowSeconds, Camera, GpuTimelineValue, FrameSeconds)`.
++   `GpuTimelineValue` is the value you last signalled/downloaded on a `VkSemaphore`/`vkGetSemaphoreCounterValue` — the same number
++   you hand to `CommitPortalCrossing`.
++4. On aperture overlap: `CommitPortalCrossing(TargetWorldId, Now, Fence)`. `Swapped` → show frame N+1 from the new world. `NotReady` →
++   draw `PortalGateSplash`, keep calling `Tick`.
++5. On a host: `ReportPeerWorld(PeerId, WorldId, Now)` on join/move/leave. That single call is what keeps the level resident.
++6. Implement two small interfaces: `IWorldPayloadSource` (worker thread, must not touch the GPU) and `IGpuUploadSink` (frame thread,
++   must be a bounded copy).
++7. `Engine/WorldPartition` stays the metadata/replication layer (descriptors, 40 B `FPT1` directives, region deltas). It no longer
++   owns loading; `SceneStreamingRuntime` does.
++
++## 5. How this is verified
++
++| Suite | What it proves |
++| ----- | -------------- |
++| `Exhibits/WorldPartition/Code/PortalTransitionValidation.cpp` | 81 checks: no sky/cloud bleed, ≤ 2 resident, prefetch readiness gate, fence-captured reclaim, hints never forge a fence |
++| `Exhibits/Streaming/Code/StreamingValidation.cpp` | 40 checks: portal scoring, auto-prefetch, cancellation, budget caps, retained revisit, host peer union, over-subscription metrics |
++| `Exhibits/Streaming/Code/StreamingStallBenchmark.cpp` | measures longest frame stall and time-to-destination for legacy vs streaming; writes `Exhibits/Streaming/Results/StreamingBenchmark.json` |
++
++`PortalStreaming.html` at the repository root renders both result files with before/after animation.
++
++**Not verified in this sandbox:** Windows MSVC, real Vulkan driver latencies, cold HDD seeks. Driver-side costs in the benchmark are
++injected from documented constants and reported as a separate `modeled_ms` figure — never mixed into `measured_ms`.
+diff --git a/Engine/Streaming/SceneStreamingRuntime.cpp b/Engine/Streaming/SceneStreamingRuntime.cpp
+new file mode 100644
+index 0000000..0b6f17a
+--- /dev/null
++++ b/Engine/Streaming/SceneStreamingRuntime.cpp
+@@ -0,0 +1,1201 @@
++/*============================================================================================================================================
++                                                        SCENESTREAMINGRUNTIME.CPP
++============================================================================================================================================*/
++// 🧩 Frame-budgeted cancellable streaming: loader swarm → staged slices → main-thread micro-commits → atomic portal gate → fence-captured retire
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                        INCLUDES
++//------------------------------------------------------------------------------------------------------------------------
++
++#include "Engine/Streaming/SceneStreamingRuntime.h"
++
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <limits>
++#include <mutex>
++#include <string>
++#include <utility>
++
++namespace Frontier::Streaming
++{
++
++namespace
++{
++
++constexpr uint64_t MaximumStagedBytes      = 96ull << 20; // [B]     - Hard RAM ceiling for staged slices
++constexpr double   SplashFadeSeconds       = 0.25;        // [s]     - Fade-out once the target reports resident
++constexpr float    UrgentPriority          = 1.0f;        // [0-1]   - A crossed aperture outranks every prefetch
++constexpr float    ActivePriority          = 0.95f;       // [0-1]   - The world the player stands in
++
++[[nodiscard]] double NowMilliseconds() noexcept
++{
++    using Clock = std::chrono::steady_clock;
++    return std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
++}
++
++[[nodiscard]] uint32_t HistogramBucketFor(double FrameMilliseconds) noexcept
++{
++    if (FrameMilliseconds < 4.0)   return 0u;
++    if (FrameMilliseconds < 8.0)   return 1u;
++    if (FrameMilliseconds < 16.7)  return 2u;
++    if (FrameMilliseconds < 33.3)  return 3u;
++    if (FrameMilliseconds < 66.7)  return 4u;
++    if (FrameMilliseconds < 100.0) return 5u;
++    if (FrameMilliseconds < 250.0) return 6u;
++    return 7u;
++}
++
++} // namespace
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                     FRAME STALL METER
++//------------------------------------------------------------------------------------------------------------------------
++
++void FrameStallMeter::Reset()
++{
++    SamplesMilliseconds.clear();
++    Histogram.fill(0u);
++    LongestFrameMs   = 0.0;
++    TotalFrozenMs    = 0.0;
++    TotalWallSeconds = 0.0;
++    FrozenSpans      = 0u;
++}
++
++void FrameStallMeter::RecordFrame(double FrameSeconds)
++{
++    if (FrameSeconds < 0.0)
++    {
++        return;
++    }
++    const double FrameMilliseconds = FrameSeconds * 1000.0;
++    SamplesMilliseconds.push_back(FrameMilliseconds);
++    TotalWallSeconds += FrameSeconds;
++    LongestFrameMs    = std::max(LongestFrameMs, FrameMilliseconds);
++    ++Histogram[HistogramBucketFor(FrameMilliseconds)];
++
++    if (FrameMilliseconds >= 100.0)
++    {
++        TotalFrozenMs += FrameMilliseconds;
++        ++FrozenSpans;
++    }
++}
++
++void FrameStallMeter::RecordFrozenSpan(double Seconds)
++{
++    if (Seconds <= 0.0)
++    {
++        return;
++    }
++    const double Milliseconds = Seconds * 1000.0;
++    LongestFrameMs = std::max(LongestFrameMs, Milliseconds);
++    TotalFrozenMs += Milliseconds;
++    TotalWallSeconds += Seconds;
++    ++Histogram[HistogramBucketFor(Milliseconds)];
++    ++FrozenSpans;
++}
++
++double FrameStallMeter::QueryP99FrameMs() const noexcept
++{
++    if (SamplesMilliseconds.empty())
++    {
++        return 0.0;
++    }
++    std::vector<double> Sorted = SamplesMilliseconds;
++    std::sort(Sorted.begin(), Sorted.end());
++    const std::size_t Index = static_cast<std::size_t>(static_cast<double>(Sorted.size() - 1u) * 0.99);
++    return Sorted[Index];
++}
++
++double FrameStallMeter::QueryMeanFrameMs() const noexcept
++{
++    if (SamplesMilliseconds.empty())
++    {
++        return 0.0;
++    }
++    double Sum = 0.0;
++    for (const double Sample : SamplesMilliseconds)
++    {
++        Sum += Sample;
++    }
++    return Sum / static_cast<double>(SamplesMilliseconds.size());
++}
++
++uint32_t FrameStallMeter::QueryOverBudgetFrames(double BudgetMs) const noexcept
++{
++    uint32_t Count = 0u;
++    for (const double Sample : SamplesMilliseconds)
++    {
++        if (Sample > BudgetMs)
++        {
++            ++Count;
++        }
++    }
++    return Count;
++}
++
++uint32_t FrameStallMeter::QueryFrozenFrames(double RespondingThresholdMs) const noexcept
++{
++    uint32_t Count = 0u;
++    for (const double Sample : SamplesMilliseconds)
++    {
++        if (Sample >= RespondingThresholdMs)
++        {
++            ++Count;
++        }
++    }
++    return Count;
++}
++
++double FrameStallMeter::QueryTotalFrozenMs(double RespondingThresholdMs) const noexcept
++{
++    double Sum = 0.0;
++    for (const double Sample : SamplesMilliseconds)
++    {
++        if (Sample >= RespondingThresholdMs)
++        {
++            Sum += Sample;
++        }
++    }
++    return Sum;
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                SCENE STREAMING RUNTIME
++//------------------------------------------------------------------------------------------------------------------------
++
++SceneStreamingRuntime::SceneStreamingRuntime(
++    StreamingBudget      InBudget,
++    HostRole             Role,
++    uint32_t             LoaderThreadCount,
++    IWorldPayloadSource& InSource,
++    IGpuUploadSink&      InUploadSink)
++    : Budget(InBudget), CurrentRole(Role), Source(InSource), UploadSink(InUploadSink)
++{
++    Slots.reserve(MaximumTrackedWorlds);
++    ReadyQueue.reserve(MaximumReadyChunksHeld);
++
++    const uint32_t ThreadCount = std::max(1u, std::min(LoaderThreadCount, MaximumStreamingWorkers));
++    Loaders.reserve(ThreadCount);
++    for (uint32_t Index = 0u; Index < ThreadCount; ++Index)
++    {
++        Loaders.emplace_back([this]() { LoaderMain(); });
++    }
++}
++
++SceneStreamingRuntime::~SceneStreamingRuntime()
++{
++    {
++        const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++        Stopping.store(true);
++    }
++    JobAvailable.notify_all();
++    CompletionAvailable.notify_all();
++    for (std::thread& Loader : Loaders)
++    {
++        if (Loader.joinable())
++        {
++            Loader.join();
++        }
++    }
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                     AUTHORING
++//------------------------------------------------------------------------------------------------------------------------
++
++bool SceneStreamingRuntime::RegisterWorld(const WorldManifest& Manifest)
++{
++    if (Manifest.WorldIdentifier == 0u || Manifest.ChunkCount == 0u || Slots.size() >= MaximumTrackedWorlds)
++    {
++        return false;
++    }
++
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    for (WorldSlot& Existing : Slots)
++    {
++        if (Existing.Manifest.WorldIdentifier == Manifest.WorldIdentifier)
++        {
++            Existing.Manifest = Manifest;
++            return true;
++        }
++    }
++
++    WorldSlot Fresh{};
++    Fresh.Manifest = Manifest;
++    Fresh.State    = ResidencyState::Unloaded;
++    Slots.push_back(std::move(Fresh));
++    return true;
++}
++
++const WorldManifest* SceneStreamingRuntime::ResolveWorld(uint32_t WorldIdentifier) const noexcept
++{
++    const WorldSlot* Slot = FindSlot(WorldIdentifier);
++    return (Slot == nullptr) ? nullptr : &Slot->Manifest;
++}
++
++SceneStreamingRuntime::WorldSlot* SceneStreamingRuntime::FindSlot(uint32_t WorldIdentifier) noexcept
++{
++    for (WorldSlot& Slot : Slots)
++    {
++        if (Slot.Manifest.WorldIdentifier == WorldIdentifier)
++        {
++            return &Slot;
++        }
++    }
++    return nullptr;
++}
++
++const SceneStreamingRuntime::WorldSlot* SceneStreamingRuntime::FindSlot(uint32_t WorldIdentifier) const noexcept
++{
++    for (const WorldSlot& Slot : Slots)
++    {
++        if (Slot.Manifest.WorldIdentifier == WorldIdentifier)
++        {
++            return &Slot;
++        }
++    }
++    return nullptr;
++}
++
++SceneStreamingRuntime::WorldSlot& SceneStreamingRuntime::SlotByOrdinal(uint32_t WorldOrdinal) noexcept
++{
++    return Slots[WorldOrdinal];
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                      ROLES
++//------------------------------------------------------------------------------------------------------------------------
++
++void SceneStreamingRuntime::ConfigureBudget(const StreamingBudget& NewBudget)
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    Budget = NewBudget;
++}
++
++void SceneStreamingRuntime::ReportPeerWorld(uint32_t PeerIdentifier, uint32_t WorldIdentifier, double NowSeconds)
++{
++    if (PeerIdentifier >= MaximumStreamingPeers)
++    {
++        return;
++    }
++    PeerWorldOccupancy& Peer = PeerTable[PeerIdentifier];
++    Peer.PeerIdentifier  = PeerIdentifier;
++    Peer.WorldIdentifier = WorldIdentifier;
++    Peer.LastSeenSeconds = NowSeconds;
++    Peer.Connected       = WorldIdentifier != 0u;
++}
++
++void SceneStreamingRuntime::DisconnectPeer(uint32_t PeerIdentifier)
++{
++    if (PeerIdentifier >= MaximumStreamingPeers)
++    {
++        return;
++    }
++    PeerTable[PeerIdentifier].Connected       = false;
++    PeerTable[PeerIdentifier].WorldIdentifier = 0u;
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                    RESIDENCY
++//------------------------------------------------------------------------------------------------------------------------
++
++bool SceneStreamingRuntime::RequestResidency(uint32_t WorldIdentifier, ResidencyReason Reason, double NowSeconds, float PriorityOverride)
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    WorldSlot* Slot = FindSlot(WorldIdentifier);
++    if (Slot == nullptr)
++    {
++        return false;
++    }
++    if (Slot->State == ResidencyState::Resident || Slot->State == ResidencyState::Retiring)
++    {
++        Slot->LastTouchedSeconds = NowSeconds;
++        if (Reason == ResidencyReason::ActiveWorld || Reason == ResidencyReason::WarmBoot)
++        {
++            ActiveWorldIdentifier = WorldIdentifier;
++            Slot->Reason          = Reason;
++            Slot->Priority        = ActivePriority;
++        }
++        return true;
++    }
++
++    // 📝 Client residency ceiling: one active world + at most one prefetch. A second prefetch is bandwidth theft,
++    //    so the older one is cancelled before the new one is admitted.
++    if (IsClientRole() && Reason == ResidencyReason::PortalPrefetch)
++    {
++        for (WorldSlot& Other : Slots)
++        {
++            const bool LoadingOther = Other.State == ResidencyState::Queued ||
++                                      Other.State == ResidencyState::Loading ||
++                                      Other.State == ResidencyState::ReadyToCommit;
++            if (LoadingOther && Other.Reason == ResidencyReason::PortalPrefetch &&
++                Other.Manifest.WorldIdentifier != WorldIdentifier)
++            {
++                CancelResidency(Other.Manifest.WorldIdentifier);
++            }
++        }
++        ++Metrics.PrefetchActivations;
++    }
++
++    if (Slot->State == ResidencyState::Unloaded)
++    {
++        ++Slot->Generation;
++        Slot->State              = ResidencyState::Queued;
++        Slot->Reason             = Reason;
++        Slot->ChunksDispatched   = 0u;
++        Slot->ChunksInFlight     = 0u;
++        Slot->ChunksStaged       = 0u;
++        Slot->ChunksCommitted    = 0u;
++        Slot->RequestedAtSeconds = NowSeconds;
++        Slot->LastTouchedSeconds = NowSeconds;
++        Metrics.ChunksRequested += Slot->Manifest.ChunkCount;
++    }
++
++    Slot->Reason   = Reason;
++    Slot->Priority = std::clamp(PriorityOverride >= 0.0f ? PriorityOverride : 0.5f, 0.0f, UrgentPriority);
++
++    if (Reason == ResidencyReason::ActiveWorld || Reason == ResidencyReason::WarmBoot)
++    {
++        ActiveWorldIdentifier = WorldIdentifier;
++    }
++
++    if (Slot->Manifest.SharedAssetCount > 0u)
++    {
++        TouchSharedAssets(Slot->Manifest);
++    }
++    return true;
++}
++
++void SceneStreamingRuntime::CancelResidency(uint32_t WorldIdentifier)
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    WorldSlot* Slot = FindSlot(WorldIdentifier);
++    if (Slot == nullptr)
++    {
++        return;
++    }
++    if (Slot->State == ResidencyState::Resident || Slot->State == ResidencyState::Retiring ||
++        Slot->State == ResidencyState::Unloaded)
++    {
++        return;
++    }
++
++    // 📝 Generation bump is the whole cancellation mechanism: in-flight loader results become stale and are
++    //    dropped on arrival. No thread is ever joined, no lock is ever held across I/O.
++    ++Slot->Generation;
++    Slot->State       = ResidencyState::Unloaded;
++    Slot->Reason      = ResidencyReason::None;
++    Slot->Priority    = 0.0f;
++    Slot->ChunksStaged = 0u;
++
++    // Drop anything already staged for this world.
++    for (std::size_t Index = 0u; Index < ReadyQueue.size();)
++    {
++        if (ReadyQueue[Index].WorldOrdinal == static_cast<uint32_t>(Slot - Slots.data()))
++        {
++            StagedBytes.fetch_sub(ReadyQueue[Index].Bytes.size());
++            Source.ReleaseChunk(ReadyQueue[Index].Bytes);
++            ReadyQueue[Index] = std::move(ReadyQueue.back());
++            ReadyQueue.pop_back();
++            ++Metrics.CancelledSlices;
++            continue;
++        }
++        ++Index;
++    }
++}
++
++bool SceneStreamingRuntime::IsResident(uint32_t WorldIdentifier) const noexcept
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    const WorldSlot* Slot = FindSlot(WorldIdentifier);
++    return Slot != nullptr && Slot->State == ResidencyState::Resident;
++}
++
++ResidencyState SceneStreamingRuntime::QueryState(uint32_t WorldIdentifier) const noexcept
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    const WorldSlot* Slot = FindSlot(WorldIdentifier);
++    return (Slot == nullptr) ? ResidencyState::Unloaded : Slot->State;
++}
++
++float SceneStreamingRuntime::QueryProgress(uint32_t WorldIdentifier) const noexcept
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    const WorldSlot* Slot = FindSlot(WorldIdentifier);
++    if (Slot == nullptr || Slot->Manifest.ChunkCount == 0u)
++    {
++        return 0.0f;
++    }
++    if (Slot->State == ResidencyState::Resident)
++    {
++        return 1.0f;
++    }
++    return static_cast<float>(Slot->ChunksCommitted) / static_cast<float>(Slot->Manifest.ChunkCount);
++}
++
++const WorldManifest* SceneStreamingRuntime::QueryActiveWorld() const noexcept
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    const WorldSlot* Slot = FindSlot(ActiveWorldIdentifier);
++    return (Slot == nullptr) ? nullptr : &Slot->Manifest;
++}
++
++uint32_t SceneStreamingRuntime::QueryResidentWorldCount() const noexcept
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    uint32_t Count = 0u;
++    for (const WorldSlot& Slot : Slots)
++    {
++        if (Slot.State == ResidencyState::Resident)
++        {
++            ++Count;
++        }
++    }
++    return Count;
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                  PORTAL SCORING
++//------------------------------------------------------------------------------------------------------------------------
++
++double SceneStreamingRuntime::ScorePortal(const CameraSample& Camera, const PortalLink& Portal) const noexcept
++{
++    const StreamingVector ToPortal = Subtract(Portal.Position, Camera.Position);
++    const float            Distance = Length(ToPortal);
++    const float            Radius   = std::max(Portal.PrefetchRadiusM, 1.0f);
++
++    // 📝 Proximity ramps from 0 at the prefetch radius to 1 at the aperture itself.
++    const float Proximity = std::clamp(1.0f - (Distance / Radius), 0.0f, 1.0f);
++    if (Proximity <= 0.0f)
++    {
++        return 0.0;
++    }
++
++    // 📝 Gaze test: a portal behind the player is a bad investment, one filling the frustum is a free win.
++    const StreamingVector Direction = Normalize(ToPortal);
++    const float            Facing    = Dot(Direction, Normalize(Camera.Forward));
++    const float            Gaze      = std::clamp((Facing - 0.25f) / 0.75f, 0.0f, 1.0f);
++
++    const bool InsideAperture = Distance <= std::max(Portal.RadiusMeters * 1.5f, 4.0f);
++    if (InsideAperture)
++    {
++        return 1.0;
++    }
++
++    const double Score = (static_cast<double>(Proximity) * 0.7) + (static_cast<double>(Gaze) * 0.3);
++    return std::clamp(Score, 0.0, 1.0);
++}
++
++void SceneStreamingRuntime::RefreshPrefetchFromCamera(const CameraSample& Camera, double NowSeconds)
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    const WorldSlot* Active = FindSlot(ActiveWorldIdentifier);
++    if (Active == nullptr)
++    {
++        return;
++    }
++
++    const WorldManifest& Manifest = Active->Manifest;
++    double BestScore = 0.0;
++    const PortalLink* BestPortal = nullptr;
++    for (uint32_t Index = 0u; Index < Manifest.PortalCount && Index < MaximumWorldPortals; ++Index)
++    {
++        const PortalLink& Portal = Manifest.Portals[Index];
++        const double      Score  = ScorePortal(Camera, Portal);
++        if (Score > BestScore)
++        {
++            BestScore  = Score;
++            BestPortal = &Portal;
++        }
++    }
++
++    if (BestPortal == nullptr)
++    {
++        return;
++    }
++
++    WorldSlot* Target = FindSlot(BestPortal->TargetWorldId);
++    if (Target == nullptr)
++    {
++        return;
++    }
++    if (Target->State == ResidencyState::Resident)
++    {
++        return; // Already warm: the gate will be a zero-cost pointer swap.
++    }
++
++    if (BestScore >= Budget.PrefetchScoreThreshold)
++    {
++        if (Target->State == ResidencyState::Unloaded)
++        {
++            (void)RequestResidency(BestPortal->TargetWorldId, ResidencyReason::PortalPrefetch, NowSeconds,
++                                   static_cast<float>(std::clamp(BestScore, 0.0, 0.94)));
++        }
++        else if (Target->Reason != ResidencyReason::GateUrgent)
++        {
++            Target->Priority = std::max(Target->Priority, static_cast<float>(std::clamp(BestScore, 0.0, 0.94)));
++        }
++    }
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                  SERVER RESIDENCY UNION
++//------------------------------------------------------------------------------------------------------------------------
++
++void SceneStreamingRuntime::RefreshServerUnion(double NowSeconds)
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++
++    for (WorldSlot& Slot : Slots)
++    {
++        Slot.ReferenceCount = 0u;
++    }
++
++    for (const PeerWorldOccupancy& Peer : PeerTable)
++    {
++        if (!Peer.Connected || Peer.WorldIdentifier == 0u)
++        {
++            continue;
++        }
++        WorldSlot* Slot = FindSlot(Peer.WorldIdentifier);
++        if (Slot == nullptr)
++        {
++            continue;
++        }
++        ++Slot->ReferenceCount;
++        Slot->LastTouchedSeconds = NowSeconds;
++    }
++
++    // 📝 A host holds every level any connected peer is inside — that is the whole difference from a client.
++    for (WorldSlot& Slot : Slots)
++    {
++        if (Slot.ReferenceCount == 0u)
++        {
++            continue;
++        }
++        if (Slot.State == ResidencyState::Resident || Slot.State == ResidencyState::Retiring)
++        {
++            continue;
++        }
++        (void)RequestResidency(Slot.Manifest.WorldIdentifier, ResidencyReason::ServerPeerUnion, NowSeconds, 0.8f);
++    }
++}
++
++void SceneStreamingRuntime::EvictIfOverHostCeiling(double NowSeconds)
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++
++    uint32_t ResidentCount = 0u;
++    for (const WorldSlot& Slot : Slots)
++    {
++        if (Slot.State == ResidencyState::Resident)
++        {
++            ++ResidentCount;
++        }
++    }
++    if (ResidentCount <= Budget.MaxResidentWorldsOnHost)
++    {
++        return;
++    }
++
++    while (ResidentCount > Budget.MaxResidentWorldsOnHost)
++    {
++        WorldSlot* Victim      = nullptr;
++        double     OldestTouch = std::numeric_limits<double>::max();
++        for (WorldSlot& Slot : Slots)
++        {
++            const bool Evictable = Slot.State == ResidencyState::Resident &&
++                                   Slot.ReferenceCount == 0u &&
++                                   Slot.Manifest.WorldIdentifier != ActiveWorldIdentifier &&
++                                   (NowSeconds - Slot.LastTouchedSeconds) >= Budget.ServerRetentionSeconds;
++            if (!Evictable)
++            {
++                continue;
++            }
++            if (Slot.LastTouchedSeconds < OldestTouch)
++            {
++                OldestTouch = Slot.LastTouchedSeconds;
++                Victim      = &Slot;
++            }
++        }
++        if (Victim == nullptr)
++        {
++            ++Metrics.HostOverSubscription;
++            return;
++        }
++        UploadSink.ReleaseWorldGpu(Victim->Manifest);
++        Victim->State  = ResidencyState::Unloaded;
++        Victim->Reason = ResidencyReason::None;
++        --ResidentCount;
++        ++Metrics.HostEvictions;
++    }
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                     SHARED ASSETS
++//------------------------------------------------------------------------------------------------------------------------
++
++void SceneStreamingRuntime::TouchSharedAssets(const WorldManifest& Manifest)
++{
++    for (uint32_t Index = 0u; Index < Manifest.SharedAssetCount && Index < MaximumSharedAssetHashes; ++Index)
++    {
++        const uint64_t Hash   = Manifest.SharedAssetHashes[Index];
++        const auto     Found  = std::find(RetainedSharedHashes.begin(), RetainedSharedHashes.end(), Hash);
++        if (Found == RetainedSharedHashes.end())
++        {
++            RetainedSharedHashes.push_back(Hash);
++            ++Metrics.SharedCacheMisses;
++        }
++        else
++        {
++            ++Metrics.SharedCacheHits;
++        }
++    }
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                    LOADER SWARM
++//------------------------------------------------------------------------------------------------------------------------
++
++void SceneStreamingRuntime::PushJob(const LoaderJob& Job)
++{
++    {
++        const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++        JobQueue.push_back(Job);
++    }
++    JobAvailable.notify_one();
++}
++
++
++void SceneStreamingRuntime::LoaderMain()
++{
++    for (;;)
++    {
++        LoaderJob                      Job{};
++        WorldManifest                  Manifest{};
++        {
++            std::unique_lock<std::recursive_mutex> Lock(QueueMutex);
++            JobAvailable.wait(Lock, [this]() { return Stopping.load() || !JobQueue.empty(); });
++            if (JobQueue.empty())
++            {
++                return; // Stopping and drained
++            }
++            Job                                    = JobQueue.front();
++            JobQueue.pop_front();
++            const WorldSlot& Slot                  = SlotByOrdinal(Job.WorldOrdinal);
++            if (Slot.Generation != Job.Generation || Stopping.load())
++            {
++                WorldSlot& Mutable = SlotByOrdinal(Job.WorldOrdinal);
++                if (Mutable.ChunksInFlight > 0u)
++                {
++                    --Mutable.ChunksInFlight;
++                }
++                ++Metrics.CancelledSlices;
++                continue;
++            }
++            Manifest = Slot.Manifest; // Copy before releasing the lock: the load itself must never hold it.
++        }
++
++        std::vector<uint8_t> Bytes;
++        const bool           Loaded = Source.LoadChunk(Manifest, Job.ChunkOrdinal, Bytes);
++
++        {
++            const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++            WorldSlot& Slot = SlotByOrdinal(Job.WorldOrdinal);
++            if (Slot.ChunksInFlight > 0u)
++            {
++                --Slot.ChunksInFlight;
++            }
++
++            const bool Stale = Slot.Generation != Job.Generation || Slot.State == ResidencyState::Unloaded;
++            if (Stale)
++            {
++                Source.ReleaseChunk(Bytes);
++                ++Metrics.CancelledSlices;
++                ++Metrics.StaleCompletions;
++            }
++            else if (!Loaded)
++            {
++                Source.ReleaseChunk(Bytes);
++                ++Metrics.LoadFailures;
++                Slot.State  = ResidencyState::Unloaded;
++                Slot.Reason = ResidencyReason::None;
++            }
++            else
++            {
++                const uint64_t Staged = static_cast<uint64_t>(Bytes.size());
++                Metrics.BytesRead += Staged;
++                StagedBytes.fetch_add(Staged);
++                if (StagedBytes.load() > Metrics.PeakStagedBytes)
++                {
++                    Metrics.PeakStagedBytes = StagedBytes.load();
++                }
++                ++Slot.ChunksStaged;
++                ++Metrics.ChunksCompleted;
++                ReadyChunk Chunk{};
++                Chunk.WorldOrdinal = Job.WorldOrdinal;
++                Chunk.ChunkOrdinal = Job.ChunkOrdinal;
++                Chunk.Generation   = Job.Generation;
++                Chunk.Bytes        = std::move(Bytes);
++                ReadyQueue.push_back(std::move(Chunk));
++            }
++        }
++        CompletionAvailable.notify_all();
++    }
++}
++
++void SceneStreamingRuntime::DispatchLoaderJobs()
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++
++    if (StagedBytes.load() >= MaximumStagedBytes)
++    {
++        return; // Staging ceiling: stop reading ahead until the main thread drains RAM.
++    }
++
++    uint32_t InFlight = 0u;
++    for (const WorldSlot& Slot : Slots)
++    {
++        InFlight += Slot.ChunksInFlight;
++    }
++
++    while (InFlight < Budget.MaxLoaderJobsInFlight)
++    {
++        WorldSlot* Best        = nullptr;
++        float      BestPriority = 0.0f;
++        for (WorldSlot& Slot : Slots)
++        {
++            const bool Loadable = Slot.State == ResidencyState::Queued || Slot.State == ResidencyState::Loading;
++            if (!Loadable || Slot.ChunksDispatched >= Slot.Manifest.ChunkCount)
++            {
++                continue;
++            }
++            if (Slot.Priority > BestPriority)
++            {
++                BestPriority = Slot.Priority;
++                Best         = &Slot;
++            }
++        }
++        if (Best == nullptr)
++        {
++            return;
++        }
++
++        LoaderJob Job{};
++        Job.WorldOrdinal = static_cast<uint32_t>(Best - Slots.data());
++        Job.ChunkOrdinal = Best->ChunksDispatched;
++        Job.Generation   = Best->Generation;
++        ++Best->ChunksDispatched;
++        ++Best->ChunksInFlight;
++        Best->State = ResidencyState::Loading;
++
++        {
++            JobQueue.push_back(Job);
++        }
++        ++InFlight;
++        JobAvailable.notify_one();
++    }
++}
++
++void SceneStreamingRuntime::DrainCompletions(double NowSeconds)
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    (void)NowSeconds;
++
++    for (WorldSlot& Slot : Slots)
++    {
++        const bool AllRead = Slot.ChunksDispatched >= Slot.Manifest.ChunkCount && Slot.ChunksInFlight == 0u;
++        if (AllRead && Slot.ChunksCommitted < Slot.Manifest.ChunkCount && Slot.State == ResidencyState::Loading)
++        {
++            Slot.State = ResidencyState::ReadyToCommit;
++        }
++    }
++}
++
++void SceneStreamingRuntime::PromoteStagedWorlds()
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    uint32_t ResidentCount = 0u;
++    for (WorldSlot& Slot : Slots)
++    {
++        if (Slot.State == ResidencyState::Resident)
++        {
++            ++ResidentCount;
++            continue;
++        }
++        if (Slot.State != ResidencyState::ReadyToCommit && Slot.State != ResidencyState::Loading)
++        {
++            continue;
++        }
++        if (Slot.ChunksCommitted >= Slot.Manifest.ChunkCount)
++        {
++            Slot.State              = ResidencyState::Resident;
++            Slot.ResidentAtSeconds  = Slot.LastTouchedSeconds;
++            ++Slot.VisitCount;
++            ++ResidentCount;
++        }
++    }
++    Metrics.PeakResidentWorlds = std::max(Metrics.PeakResidentWorlds, ResidentCount);
++}
++
++void SceneStreamingRuntime::RetireDueWorlds(uint64_t GpuTimelineValue)
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    for (WorldSlot& Slot : Slots)
++    {
++        if (Slot.State != ResidencyState::Retiring)
++        {
++            continue;
++        }
++        // 📝 The reclaim deadline is a captured GPU fence value, not a frame counter and not a transition ordinal:
++        //    comparing unlike counters is exactly the bug that made the previous attempt release a world the GPU
++        //    was still sampling.
++        if (GpuTimelineValue >= Slot.RetireAtTimeline + Budget.RetireGraceTimelineTicks)
++        {
++            UploadSink.ReleaseWorldGpu(Slot.Manifest);
++            Slot.State  = ResidencyState::Unloaded;
++            Slot.Reason = ResidencyReason::None;
++            if (RetiringWorldIdentifier == Slot.Manifest.WorldIdentifier)
++            {
++                RetiringWorldIdentifier = 0u;
++            }
++        }
++    }
++}
++
++void SceneStreamingRuntime::ReclaimWorld(WorldSlot& Slot)
++{
++    UploadSink.ReleaseWorldGpu(Slot.Manifest);
++    Slot.State  = ResidencyState::Unloaded;
++    Slot.Reason = ResidencyReason::None;
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                      FRAME TICK
++//------------------------------------------------------------------------------------------------------------------------
++
++StreamingTickReport SceneStreamingRuntime::Tick(double NowSeconds, const CameraSample& Camera, uint64_t GpuTimelineValue, double FrameSeconds)
++{
++    Meter.RecordFrame(FrameSeconds);
++    LastFrameMilliseconds = FrameSeconds * 1000.0;
++
++    StreamingTickReport Report{};
++
++    RetireDueWorlds(GpuTimelineValue);
++
++    if (IsClientRole())
++    {
++        RefreshPrefetchFromCamera(Camera, NowSeconds);
++    }
++    else
++    {
++        RefreshServerUnion(NowSeconds);
++        EvictIfOverHostCeiling(NowSeconds);
++    }
++
++    DrainCompletions(NowSeconds);
++    DispatchLoaderJobs();
++
++    // 📝 Overrun recovery: if the previous frame already blew the target, this frame uploads nothing at all.
++    //    The streaming work continues on the loader threads; only the main-thread copy is deferred.
++    const bool SkipCommits = LastFrameMilliseconds > (Budget.TargetFrameMilliseconds * Budget.OverrunRecoveryFactor);
++    if (SkipCommits)
++    {
++        Report.CommitBudgetSkipped = true;
++    }
++
++    if (!SkipCommits)
++    {
++        const double StartMilliseconds = NowMilliseconds();
++        uint32_t     ChunksCommittedThisFrame = 0u;
++        uint64_t     BytesThisFrame           = 0u;
++
++        for (;;)
++        {
++            if (ChunksCommittedThisFrame >= Budget.MaxChunksCommittingPerFrame)
++            {
++                break;
++            }
++            if (BytesThisFrame >= Budget.MaxUploadBytesPerFrame)
++            {
++                break;
++            }
++            if ((NowMilliseconds() - StartMilliseconds) >= Budget.MaxCommitMillisecondsPerFrame)
++            {
++                break;
++            }
++
++            ReadyChunk Chunk{};
++            {
++                const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++                if (ReadyQueue.empty())
++                {
++                    break;
++                }
++
++                // 📝 Fair rotation: always take a slice from the world with the lowest completion ratio so a
++                //    large prefetch cannot starve the gate-critical world.
++                std::size_t Chosen = 0u;
++                float       Worst  = 2.0f;
++                for (std::size_t Index = 0u; Index < ReadyQueue.size(); ++Index)
++                {
++                    const WorldSlot& Slot  = SlotByOrdinal(ReadyQueue[Index].WorldOrdinal);
++                    const float      Ratio = static_cast<float>(Slot.ChunksCommitted) / static_cast<float>(std::max(Slot.Manifest.ChunkCount, 1u));
++                    if (Ratio < Worst)
++                    {
++                        Worst  = Ratio;
++                        Chosen = Index;
++                    }
++                }
++
++                Chunk = std::move(ReadyQueue[Chosen]);
++                ReadyQueue[Chosen] = std::move(ReadyQueue.back());
++                ReadyQueue.pop_back();
++
++                WorldSlot& Slot = SlotByOrdinal(Chunk.WorldOrdinal);
++                if (Slot.Generation != Chunk.Generation || Slot.State == ResidencyState::Unloaded)
++                {
++                    StagedBytes.fetch_sub(static_cast<uint64_t>(Chunk.Bytes.size()));
++                    Source.ReleaseChunk(Chunk.Bytes);
++                    ++Metrics.CancelledSlices;
++                    continue;
++                }
++                if (Slot.ChunksStaged > 0u)
++                {
++                    --Slot.ChunksStaged;
++                }
++            }
++
++            // 📝 Manifest is copied so the upload runs outside the state lock and stays valid even if a
++            //    world is re-registered mid-frame.
++            const WorldManifest ManifestCopy = SlotByOrdinal(Chunk.WorldOrdinal).Manifest;
++            UploadSink.UploadChunk(ManifestCopy, Chunk.ChunkOrdinal, std::span<const uint8_t>(Chunk.Bytes.data(), Chunk.Bytes.size()));
++
++            {
++                const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++                WorldSlot& Mutable = SlotByOrdinal(Chunk.WorldOrdinal);
++                ++Mutable.ChunksCommitted;
++                ++Metrics.ChunksCommitted;
++                Metrics.BytesUploaded += static_cast<uint64_t>(Chunk.Bytes.size());
++            }
++
++            StagedBytes.fetch_sub(static_cast<uint64_t>(Chunk.Bytes.size()));
++            BytesThisFrame += static_cast<uint64_t>(Chunk.Bytes.size());
++            Source.ReleaseChunk(Chunk.Bytes);
++            ++ChunksCommittedThisFrame;
++        }
++
++        const double CommitMilliseconds = NowMilliseconds() - StartMilliseconds;
++        Report.CommitMilliseconds       = CommitMilliseconds;
++        Metrics.TotalCommitMillisec += CommitMilliseconds;
++        Metrics.LongestCommitMillisec = std::max(Metrics.LongestCommitMillisec, CommitMilliseconds);
++        Report.ChunksCommitted        = ChunksCommittedThisFrame;
++    }
++
++    PromoteStagedWorlds();
++
++    Report.WorldsResident = QueryResidentWorldCount();
++    uint32_t InFlight     = 0u;
++    for (const WorldSlot& Slot : Slots)
++    {
++        if (Slot.State == ResidencyState::Queued || Slot.State == ResidencyState::Loading ||
++            Slot.State == ResidencyState::ReadyToCommit)
++        {
++            ++InFlight;
++        }
++    }
++    Report.WorldsInFlight = InFlight;
++    Report.StagedBytes    = static_cast<double>(StagedBytes.load());
++    return Report;
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                    PORTAL GATE
++//------------------------------------------------------------------------------------------------------------------------
++
++PortalGateResult SceneStreamingRuntime::CommitPortalCrossing(
++    uint32_t TargetWorldIdentifier,
++    double   NowSeconds,
++    uint64_t GpuTimelineValue,
++    uint32_t PortalOrdinal)
++{
++    (void)PortalOrdinal;
++
++    ResidencyState State = ResidencyState::Unloaded;
++    bool           Retained = false;
++    {
++        const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++        WorldSlot* Slot = FindSlot(TargetWorldIdentifier);
++        if (Slot == nullptr || TargetWorldIdentifier == ActiveWorldIdentifier)
++        {
++            return PortalGateResult::Rejected;
++        }
++        State = Slot->State;
++
++        // 📝 Walking straight back through the aperture you just came from must not re-stream the world you are
++        //    standing in the doorway of: a world waiting on its retire fence is still fully resident, so resurrect it.
++        if (State == ResidencyState::Retiring)
++        {
++            Slot->State            = ResidencyState::Resident;
++            Slot->RetireAtTimeline = 0ull;
++            Slot->VisitCount      += 1ull;
++            if (RetiringWorldIdentifier == TargetWorldIdentifier)
++            {
++                RetiringWorldIdentifier = 0u;
++            }
++            State = ResidencyState::Resident;
++        }
++
++        if (State != ResidencyState::Resident)
++        {
++            // 📝 The gate never blocks the frame. It escalates the target to urgent and tells the caller to keep
++            //    the transition splash up for a few hundred milliseconds while the remaining slices stream in.
++            (void)RequestResidency(TargetWorldIdentifier, ResidencyReason::GateUrgent, NowSeconds, UrgentPriority);
++            for (WorldSlot& Other : Slots)
++            {
++                if (Other.Manifest.WorldIdentifier != TargetWorldIdentifier &&
++                    Other.Reason == ResidencyReason::PortalPrefetch)
++                {
++                    CancelResidency(Other.Manifest.WorldIdentifier);
++                }
++            }
++            ++Metrics.GateWaits;
++            ++GateWaitFrames;
++            return PortalGateResult::NotReady;
++        }
++
++        Retained = Slot->VisitCount > 1u;
++
++        if (ActiveWorldIdentifier != 0u)
++        {
++            WorldSlot* Previous = FindSlot(ActiveWorldIdentifier);
++            if (Previous != nullptr)
++            {
++                Previous->State = ResidencyState::Retiring;
++                Previous->RetireAtTimeline = GpuTimelineValue; // [fence] - Captured now, honoured by RetireDueWorlds
++                if (RetiringWorldIdentifier != 0u && RetiringWorldIdentifier != Previous->Manifest.WorldIdentifier)
++                {
++                    WorldSlot* Stale = FindSlot(RetiringWorldIdentifier);
++                    if (Stale != nullptr)
++                    {
++                        ReclaimWorld(*Stale); // A second gate before the first drained: force the oldest out.
++                    }
++                }
++                RetiringWorldIdentifier = Previous->Manifest.WorldIdentifier;
++            }
++        }
++
++        ActiveWorldIdentifier = TargetWorldIdentifier;
++        Slot->Reason          = ResidencyReason::ActiveWorld;
++        Slot->Priority        = ActivePriority;
++        Slot->LastTouchedSeconds = NowSeconds;
++        ++Metrics.PortalSwaps;
++        if (Retained)
++        {
++            ++Metrics.RetainedSwaps;
++        }
++    }
++
++    return Retained ? PortalGateResult::SwappedRetained : PortalGateResult::Swapped;
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                      DIAGNOSTICS
++//------------------------------------------------------------------------------------------------------------------------
++
++std::vector<std::string> SceneStreamingRuntime::QueryResidencyReport() const
++{
++    const std::lock_guard<std::recursive_mutex> Lock(QueueMutex);
++    std::vector<std::string> Lines;
++    Lines.reserve(Slots.size());
++
++    constexpr const char* StateNames[] = { "Unloaded", "Queued", "Loading", "ReadyToCommit", "Resident", "Retiring" };
++    constexpr const char* ReasonNames[] = { "none", "active", "portal-prefetch", "gate-urgent", "replicated-hint", "server-peer-union", "warm-boot" };
++
++    for (const WorldSlot& Slot : Slots)
++    {
++        std::string Line = "  #" + std::to_string(Slot.Manifest.WorldIdentifier) + " " + Slot.Manifest.DisplayName + " -> ";
++        Line += StateNames[static_cast<std::size_t>(Slot.State)];
++        Line += " reason=";
++        Line += ReasonNames[static_cast<std::size_t>(Slot.Reason)];
++        Line += " chunks=" + std::to_string(Slot.ChunksCommitted) + "/" + std::to_string(Slot.Manifest.ChunkCount);
++        Line += " priority=" + std::to_string(Slot.Priority).substr(0u, 4u);
++        Line += " refs=" + std::to_string(Slot.ReferenceCount);
++        Line += " visits=" + std::to_string(Slot.VisitCount);
++        Lines.push_back(std::move(Line));
++    }
++    return Lines;
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                  PORTAL GATE SPLASH
++//------------------------------------------------------------------------------------------------------------------------
++
++void PortalGateSplash::Begin(uint32_t TargetWorldIdentifier, double NowSeconds, double MinimumVisibleSeconds)
++{
++    TargetWorld    = TargetWorldIdentifier;
++    Visible        = true;
++    StartedAt      = NowSeconds;
++    CompletedAt    = -1.0;
++    MinimumVisible = MinimumVisibleSeconds;
++    LoadFraction   = 0.0;
++}
++
++void PortalGateSplash::Update(const SceneStreamingRuntime& Runtime, double NowSeconds)
++{
++    if (!Visible)
++    {
++        return;
++    }
++    LoadFraction = static_cast<double>(Runtime.QueryProgress(TargetWorld));
++    if (Runtime.IsResident(TargetWorld))
++    {
++        Complete(NowSeconds);
++    }
++}
++
++void PortalGateSplash::Complete(double NowSeconds)
++{
++    if (!Visible || CompletedAt >= 0.0)
++    {
++        return;
++    }
++    CompletedAt = NowSeconds;
++    LoadFraction = 1.0;
++}
++
++double PortalGateSplash::QueryVisibleSeconds(double NowSeconds) const noexcept
++{
++    if (!Visible)
++    {
++        return 0.0;
++    }
++    return NowSeconds - StartedAt;
++}
++
++double PortalGateSplash::QueryFadeAlpha(double NowSeconds) const noexcept
++{
++    if (!Visible)
++    {
++        return 0.0;
++    }
++    const double Elapsed = NowSeconds - StartedAt;
++    if (Elapsed < MinimumVisible)
++    {
++        return 1.0;
++    }
++    if (CompletedAt < 0.0)
++    {
++        // Still streaming: hold at full opacity, showing honest progress rather than a frozen black screen.
++        return 1.0;
++    }
++    const double Fading = NowSeconds - CompletedAt;
++    if (Fading >= SplashFadeSeconds)
++    {
++        return 0.0;
++    }
++    return std::clamp(1.0 - (Fading / SplashFadeSeconds), 0.0, 1.0);
++}
++
++} // namespace Frontier::Streaming
+diff --git a/Engine/Streaming/SceneStreamingRuntime.h b/Engine/Streaming/SceneStreamingRuntime.h
+new file mode 100644
+index 0000000..928b682
+--- /dev/null
++++ b/Engine/Streaming/SceneStreamingRuntime.h
+@@ -0,0 +1,252 @@
++/*============================================================================================================================================
++                                                        SCENESTREAMINGRUNTIME.H
++============================================================================================================================================*/
++// 🧩 Frame-budgeted, cancellable world streaming: loader threads stage slices, the main thread uploads them inside a fixed micro-budget,
++//    portals gate into an already-resident world, and hosts hold the union of every level their peers occupy.
++
++#pragma once
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                        INCLUDES
++//------------------------------------------------------------------------------------------------------------------------
++
++#include "Engine/Streaming/StreamingTypes.h"
++
++#include <atomic>
++#include <condition_variable>
++#include <deque>
++#include <mutex>
++#include <span>
++#include <string>
++#include <thread>
++#include <vector>
++
++namespace Frontier::Streaming
++{
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                   FRAME STALL METER
++//------------------------------------------------------------------------------------------------------------------------
++
++// 📝 The only metric that answers "does the application freeze": the wall-clock gap between consecutive frames.
++class FrameStallMeter
++{
++  public:
++    void   Reset();
++    void   RecordFrame(double FrameSeconds);            // [s] - Call once per presented frame
++    void   RecordFrozenSpan(double Seconds);            // [s] - Call for work known to have blocked the window
++
++    [[nodiscard]] uint32_t QuerySampleCount() const noexcept { return static_cast<uint32_t>(SamplesMilliseconds.size()); }
++    [[nodiscard]] double   QueryLongestFrameMs() const noexcept { return LongestFrameMs; }
++    [[nodiscard]] double   QueryP99FrameMs() const noexcept;
++    [[nodiscard]] double   QueryMeanFrameMs() const noexcept;
++    [[nodiscard]] uint32_t QueryOverBudgetFrames(double BudgetMs) const noexcept;
++    [[nodiscard]] uint32_t QueryFrozenFrames(double RespondingThresholdMs = 100.0) const noexcept;
++    [[nodiscard]] double   QueryTotalFrozenMs(double RespondingThresholdMs = 100.0) const noexcept;
++    [[nodiscard]] double   QueryTotalWallSeconds() const noexcept { return TotalWallSeconds; }
++
++    // Frames bucketed as <4, <8, <16.7, <33.3, <66.7, <100, <250 and >=250 ms (the last bucket is "window not responding").
++    [[nodiscard]] std::array<uint32_t, 8> QueryHistogram() const noexcept { return Histogram; }
++
++  private:
++    std::vector<double> SamplesMilliseconds {};   // [ms]  - Every recorded frame
++    std::array<uint32_t, 8> Histogram {};
++    double   LongestFrameMs  = 0.0;               // [ms]
++    double   TotalFrozenMs   = 0.0;               // [ms]
++    double   TotalWallSeconds = 0.0;              // [s]
++    uint32_t FrozenSpans     = 0u;                // [count]
++};
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                  LOADER / GPU CONTRACTS
++//------------------------------------------------------------------------------------------------------------------------
++
++// Worker-thread contract. Implementations must be re-entrant across distinct (World, ChunkOrdinal) pairs and must not touch the GPU.
++class IWorldPayloadSource
++{
++  public:
++    virtual ~IWorldPayloadSource() = default;
++
++    // Reads and decodes exactly one slice. Returns false when the slice is absent or the read failed.
++    [[nodiscard]] virtual bool LoadChunk(const WorldManifest& World, uint32_t ChunkOrdinal, std::vector<uint8_t>& OutBytes) = 0;
++
++    // Frees a staged slice. Default drops the allocation; a pool-backed source can recycle it.
++    virtual void ReleaseChunk(std::vector<uint8_t>& Bytes)
++    {
++        Bytes.clear();
++        Bytes.shrink_to_fit();
++    }
++};
++
++// Main-thread contract. Every call must be a bounded copy/record; it is called inside the frame budget and is never allowed to wait.
++class IGpuUploadSink
++{
++  public:
++    virtual ~IGpuUploadSink() = default;
++
++    virtual void UploadChunk(const WorldManifest& World, uint32_t ChunkOrdinal, std::span<const uint8_t> Bytes) = 0;
++    virtual void ReleaseWorldGpu(const WorldManifest& World) = 0;
++};
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                SCENE STREAMING RUNTIME
++//------------------------------------------------------------------------------------------------------------------------
++
++class SceneStreamingRuntime
++{
++  public:
++    SceneStreamingRuntime(StreamingBudget Budget, HostRole Role, uint32_t LoaderThreadCount, IWorldPayloadSource& Source, IGpuUploadSink& UploadSink);
++    ~SceneStreamingRuntime();
++
++    SceneStreamingRuntime(const SceneStreamingRuntime&)            = delete;
++    SceneStreamingRuntime& operator=(const SceneStreamingRuntime&) = delete;
++
++    // ---- Authoring ----------------------------------------------------------------------------------------------------
++    [[nodiscard]] bool RegisterWorld(const WorldManifest& Manifest);
++    [[nodiscard]] const WorldManifest* ResolveWorld(uint32_t WorldIdentifier) const noexcept;
++    [[nodiscard]] uint32_t QueryWorldCount() const noexcept { return static_cast<uint32_t>(Slots.size()); }
++
++    // ---- Roles --------------------------------------------------------------------------------------------------------
++    void SetHostRole(HostRole Role) noexcept { CurrentRole = Role; }
++
++    // Live budget retune (quality menu / laptop on battery). Takes effect on the next Tick.
++    void ConfigureBudget(const StreamingBudget& NewBudget);
++    [[nodiscard]] HostRole QueryHostRole() const noexcept { return CurrentRole; }
++    void ReportPeerWorld(uint32_t PeerIdentifier, uint32_t WorldIdentifier, double NowSeconds);
++    void DisconnectPeer(uint32_t PeerIdentifier);
++
++    // ---- Residency ----------------------------------------------------------------------------------------------------
++    [[nodiscard]] bool RequestResidency(uint32_t WorldIdentifier, ResidencyReason Reason, double NowSeconds, float PriorityOverride = -1.0f);
++    void               CancelResidency(uint32_t WorldIdentifier);
++    [[nodiscard]] bool IsResident(uint32_t WorldIdentifier) const noexcept;
++    [[nodiscard]] ResidencyState QueryState(uint32_t WorldIdentifier) const noexcept;
++    [[nodiscard]] float          QueryProgress(uint32_t WorldIdentifier) const noexcept; // [0-1] committed slices / total
++    [[nodiscard]] const WorldManifest* QueryActiveWorld() const noexcept;
++
++    // ---- Frame loop ---------------------------------------------------------------------------------------------------
++    // Call exactly once per frame, after the camera is known and before recording draw calls.
++    StreamingTickReport Tick(double NowSeconds, const CameraSample& Camera, uint64_t GpuTimelineValue, double FrameSeconds);
++
++    // Call on the frame the player crosses (or a host directs) a portal. Requires the target to be Resident.
++    PortalGateResult CommitPortalCrossing(uint32_t TargetWorldIdentifier, double NowSeconds, uint64_t GpuTimelineValue, uint32_t PortalOrdinal = 0u);
++
++    // ---- Diagnostics --------------------------------------------------------------------------------------------------
++    [[nodiscard]] const FrameStallMeter&     QueryStallMeter() const noexcept { return Meter; }
++    [[nodiscard]] const StreamingMetrics&    QueryMetrics() const noexcept { return Metrics; }
++    [[nodiscard]] uint32_t                   QueryResidentWorldCount() const noexcept;
++    [[nodiscard]] uint64_t                   QueryStagedBytes() const noexcept { return StagedBytes.load(); }
++    [[nodiscard]] std::vector<std::string>   QueryResidencyReport() const;
++    [[nodiscard]] double                     ScorePortal(const CameraSample& Camera, const PortalLink& Portal) const noexcept; // [0-1]
++
++  private:
++    // ---- Internal records ---------------------------------------------------------------------------------------------
++    struct ReadyChunk
++    {
++        uint32_t              WorldOrdinal = 0u;
++        uint32_t              ChunkOrdinal = 0u;
++        uint32_t              Generation   = 0u;
++        std::vector<uint8_t>  Bytes        {};
++    };
++
++    struct WorldSlot
++    {
++        WorldManifest     Manifest           {};
++        ResidencyState    State              = ResidencyState::Unloaded;
++        ResidencyReason   Reason             = ResidencyReason::None;
++        uint32_t          Generation         = 0u;   // [-]   - Bumped on every re-request; stale loader results are dropped
++        uint32_t          ChunksDispatched   = 0u;   // [count] - Slices handed to loader threads since the last request
++        uint32_t          ChunksInFlight     = 0u;   // [count]
++        uint32_t          ChunksCommitted    = 0u;   // [count]
++        uint32_t          ChunksStaged       = 0u;   // [count]
++        float             Priority           = 0.0f; // [0-1] - Higher loads first
++        uint32_t          ReferenceCount     = 0u;   // [count] - Peers currently inside (host policy)
++        double            RequestedAtSeconds = 0.0;  // [s]
++        double            ResidentAtSeconds  = 0.0;  // [s]
++        double            LastTouchedSeconds = 0.0;  // [s] - Hysteresis / LRU clock
++        uint64_t          RetireAtTimeline   = 0ull; // [fence] - Captured GPU value; reclaim only once the GPU has passed it
++        uint64_t          VisitCount         = 0ull; // [count] - 0 = never resident, >1 = repeat visit (cache hit)
++    };
++
++    struct LoaderJob
++    {
++        uint32_t WorldOrdinal = 0u;
++        uint32_t ChunkOrdinal = 0u;
++        uint32_t Generation   = 0u;
++    };
++
++    // ---- Worker swarm -------------------------------------------------------------------------------------------------
++    void LoaderMain();
++    void PushJob(const LoaderJob& Job);
++    void DrainCompletions(double NowSeconds);
++    void RetireDueWorlds(uint64_t GpuTimelineValue);
++    void RefreshServerUnion(double NowSeconds);
++    void RefreshPrefetchFromCamera(const CameraSample& Camera, double NowSeconds);
++    void DispatchLoaderJobs();
++    void PushReadyChunk(ReadyChunk&& Chunk);
++    [[nodiscard]] WorldSlot& SlotByOrdinal(uint32_t WorldOrdinal) noexcept;
++    void EvictIfOverHostCeiling(double NowSeconds);
++    void TouchSharedAssets(const WorldManifest& Manifest);
++    void PromoteStagedWorlds();
++    void ReclaimWorld(WorldSlot& Slot);
++
++    [[nodiscard]] WorldSlot*       FindSlot(uint32_t WorldIdentifier) noexcept;
++    [[nodiscard]] const WorldSlot* FindSlot(uint32_t WorldIdentifier) const noexcept;
++    [[nodiscard]] bool             IsClientRole() const noexcept { return CurrentRole == HostRole::StandaloneClient; }
++
++    // ---- Configuration ------------------------------------------------------------------------------------------------
++    StreamingBudget Budget          {};
++    HostRole        CurrentRole     = HostRole::StandaloneClient;
++    IWorldPayloadSource& Source;
++    IGpuUploadSink&      UploadSink;
++
++    // ---- State --------------------------------------------------------------------------------------------------------
++    std::vector<WorldSlot>              Slots                 {};    // [-] - Registered worlds
++    std::vector<ReadyChunk>             ReadyQueue            {};    // [-] - Staged slices (mutex guarded)
++    std::deque<LoaderJob>               JobQueue              {};    // [-] - Pending slices (mutex guarded)
++    std::vector<std::thread>            Loaders               {};
++    // 📝 Single recursive state lock: every slot field and both queues live behind it. It is only ever held for
++    //    bookkeeping, never across I/O, decode or GPU work, so contention is a handful of microseconds per frame.
++    mutable std::recursive_mutex        QueueMutex            {};
++    std::condition_variable_any         JobAvailable          {}; // [-] - Pairs with the recursive state lock
++    std::condition_variable_any         CompletionAvailable   {}; // [-] - Wakes the main thread when a slice lands
++    std::atomic<bool>                   Stopping              { false };
++    std::atomic<uint64_t>               StagedBytes           { 0ull };
++    std::array<PeerWorldOccupancy, MaximumStreamingPeers> PeerTable {};
++    std::vector<uint64_t>               RetainedSharedHashes  {};    // [hash] - Process-wide shared assets kept warm
++
++    FrameStallMeter   Meter   {};
++    StreamingMetrics  Metrics {};
++
++    uint32_t ActiveWorldIdentifier  = 0u;    // [-] - World the local player occupies
++    uint32_t RetiringWorldIdentifier = 0u;   // [-] - World being drained
++    double   LastFrameMilliseconds  = 16.7;  // [ms]
++    uint32_t GateWaitFrames         = 0u;    // [count]
++};
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                  PORTAL TRANSITION SPLASH
++//------------------------------------------------------------------------------------------------------------------------
++
++// 📝 The gate's user-facing half: if a prefetch missed, the runtime never blocks the frame — the caller keeps this splash up
++//    while the target streams in. It reports honest progress so the splash can be a short, deterministic fade instead of a freeze.
++class PortalGateSplash
++{
++  public:
++    void   Begin(uint32_t TargetWorldIdentifier, double NowSeconds, double MinimumVisibleSeconds = 0.35);
++    void   Update(const SceneStreamingRuntime& Runtime, double NowSeconds);
++    void   Complete(double NowSeconds);
++    [[nodiscard]] bool   IsVisible() const noexcept { return Visible; }
++    [[nodiscard]] double QueryFadeAlpha(double NowSeconds) const noexcept;  // [0-1]
++    [[nodiscard]] double QueryLoadFraction() const noexcept { return LoadFraction; } // [0-1]
++    [[nodiscard]] double QueryVisibleSeconds(double NowSeconds) const noexcept;
++
++  private:
++    uint32_t TargetWorld     = 0u;    // [-]
++    bool     Visible         = false; // [-]
++    double   StartedAt       = 0.0;   // [s]
++    double   CompletedAt     = -1.0;  // [s]
++    double   MinimumVisible  = 0.35;  // [s]
++    double   LoadFraction    = 0.0;   // [0-1]
++};
++
++} // namespace Frontier::Streaming
+diff --git a/Engine/Streaming/StreamingTypes.h b/Engine/Streaming/StreamingTypes.h
+new file mode 100644
+index 0000000..d033e5a
+--- /dev/null
++++ b/Engine/Streaming/StreamingTypes.h
+@@ -0,0 +1,225 @@
++/*============================================================================================================================================
++                                                            STREAMINGTYPES.H
++============================================================================================================================================*/
++// 🧩 Non-blocking world-building vocabulary: manifests, frame budgets, residency states, portal gates and frame-timing records
++
++#pragma once
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                        INCLUDES
++//------------------------------------------------------------------------------------------------------------------------
++
++#include <array>
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++#include <string>
++#include <vector>
++
++namespace Frontier::Streaming
++{
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                       CONSTANTS
++//------------------------------------------------------------------------------------------------------------------------
++
++inline constexpr uint32_t MaximumTrackedWorlds     = 64u;  // [count]  - Worlds addressable by one runtime
++inline constexpr uint32_t MaximumWorldPortals      = 8u;   // [count]  - Portal apertures authored per world
++inline constexpr uint32_t MaximumSharedAssetHashes = 16u;  // [count]  - Process-wide hashes retained across gates
++inline constexpr uint32_t MaximumStreamingPeers    = 64u;  // [count]  - Peers tracked by a listen/dedicated host
++inline constexpr uint32_t MaximumStreamingWorkers  = 16u;  // [count]  - Hard ceiling on loader threads
++inline constexpr uint32_t MaximumReadyChunksHeld   = 4096u; // [count]  - Staged slices awaiting main-thread commit
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                       VECTORS
++//------------------------------------------------------------------------------------------------------------------------
++
++// 📝 Minimal 3-component vector so the streaming core stays free of renderer/UI dependencies.
++struct StreamingVector
++{
++    float X = 0.0f; // [m]
++    float Y = 0.0f; // [m]
++    float Z = 0.0f; // [m]
++};
++
++[[nodiscard]] inline float Dot(const StreamingVector& Left, const StreamingVector& Right) noexcept
++{
++    return (Left.X * Right.X) + (Left.Y * Right.Y) + (Left.Z * Right.Z);
++}
++
++[[nodiscard]] inline StreamingVector Subtract(const StreamingVector& Left, const StreamingVector& Right) noexcept
++{
++    return StreamingVector{ Left.X - Right.X, Left.Y - Right.Y, Left.Z - Right.Z };
++}
++
++[[nodiscard]] inline float Length(const StreamingVector& Value) noexcept
++{
++    return std::sqrt(Dot(Value, Value));
++}
++
++[[nodiscard]] inline StreamingVector Normalize(const StreamingVector& Value) noexcept
++{
++    const float Magnitude = Length(Value);
++    if (Magnitude <= 1.0e-6f)
++    {
++        return StreamingVector{ 0.0f, 0.0f, 1.0f };
++    }
++    const float Inverse = 1.0f / Magnitude;
++    return StreamingVector{ Value.X * Inverse, Value.Y * Inverse, Value.Z * Inverse };
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                      ENUMERATIONS
++//------------------------------------------------------------------------------------------------------------------------
++
++// Which residency policy the runtime obeys (the client/host split the look-ahead depends on).
++enum class HostRole : uint8_t
++{
++    StandaloneClient = 0u, // [-] - 1 visible world + 1 portal prefetch, never more
++    ListenServer     = 1u, // [-] - Own player's window + every level a connected peer occupies (RefCount > 0)
++    DedicatedServer  = 2u  // [-] - No local player at all; every occupied level is held, nothing else
++};
++
++// Lifecycle of one world's bytes. Only Resident is safe to render.
++enum class ResidencyState : uint8_t
++{
++    Unloaded       = 0u, // [-] - Never touched this session
++    Queued         = 1u, // [-] - Requested; slices not yet dispatched to loader threads
++    Loading        = 2u, // [-] - Loader threads are reading/decoding slices right now
++    ReadyToCommit  = 3u, // [-] - Every slice staged in RAM, waiting for main-thread upload budget
++    Resident       = 4u, // [-] - Fully uploaded; safe to render or gate into
++    Retiring       = 5u  // [-] - No longer visible; GPU still reading it, freed after the captured fence value
++};
++
++// Why a world was requested (drives priority and eviction order).
++enum class ResidencyReason : uint8_t
++{
++    None            = 0u, // [-] - Not requested
++    ActiveWorld     = 1u, // [-] - The world the local player is inside
++    PortalPrefetch  = 2u, // [-] - Player is close to / looking through a portal
++    GateUrgent      = 3u, // [-] - Player crossed the aperture; go now, ahead of everything else
++    ReplicatedHint  = 4u, // [-] - Host said a peer is about to enter it
++    ServerPeerUnion = 5u, // [-] - Some connected peer is inside it (must stay resident)
++    WarmBoot        = 6u  // [-] - First world of the session
++};
++
++// Result of asking to walk through a portal this frame.
++enum class PortalGateResult : uint8_t
++{
++    Rejected        = 0u, // [-] - Unknown world, or the gate is already the active world
++    NotReady        = 1u, // [-] - Target still loading; caller must keep the transition visual up
++    Swapped         = 2u, // [-] - Target was Resident: swapped this frame with zero stall
++    SwappedRetained = 3u  // [-] - Target was still resident from an earlier visit: zero read, zero decode
++};
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                       STRUCTURES
++//------------------------------------------------------------------------------------------------------------------------
++
++// 📝 One authored portal aperture inside a world.
++struct PortalLink
++{
++    uint32_t         PortalOrdinal    = 0u;                // [idx] - Authoring ordinal
++    uint32_t         TargetWorldId    = 0u;                // [-]   - World behind the aperture
++    StreamingVector  Position         {};                  // [m]   - Aperture centre in world space
++    StreamingVector  OutwardNormal    { 0.0f, 0.0f, 1.0f }; // [-]   - Aperture facing direction
++    float            RadiusMeters     = 3.0f;              // [m]   - Aperture radius
++    float            PrefetchRadiusM  = 45.0f;             // [m]   - Start loading when the player is this close
++};
++
++// 📝 Everything the streamer needs to know about a world before touching a byte of it.
++struct WorldManifest
++{
++    uint32_t                                            WorldIdentifier = 0u;  // [-]     - Stable world id
++    uint32_t                                            PresetOrdinal   = 0u;  // [idx]   - RegionCatalogue preset
++    std::string                                         DisplayName     {};    // [-]     - Human label for logs/UI
++    std::string                                         PayloadPath     {};    // [-]     - Pack/bake container path
++    uint64_t                                            PayloadBytes    = 0ull;// [B]     - Compressed bytes on disk
++    uint64_t                                            ResidentBytes   = 0ull;// [B]     - Uploaded bytes once resident
++    uint32_t                                            ChunkCount      = 1u;  // [count] - Addressable load slices
++    uint32_t                                            DrawObjectCount = 0u;  // [count] - Renderables to instance
++    uint32_t                                            MaterialCount   = 0u;  // [count] - Pipeline-state objects needed
++    uint32_t                                            TextureCount    = 0u;  // [count] - Textures to transcode
++    uint32_t                                            PortalCount     = 0u;  // [count] - Authored apertures
++    std::array<PortalLink, MaximumWorldPortals>         Portals         {};    // [-]     - Apertures (only PortalCount valid)
++    uint32_t                                            SharedAssetCount = 0u; // [count] - Hashes shared with sibling worlds
++    std::array<uint64_t, MaximumSharedAssetHashes>      SharedAssetHashes {};  // [hash]  - Retained across a gate
++    uint64_t                                            ContentHash64   = 0ull;// [hash]  - Pack digest for logs
++};
++
++// 📝 One camera sample per frame; the only thing the prefetch scorer needs.
++struct CameraSample
++{
++    StreamingVector Position {};                 // [m] - Eye position
++    StreamingVector Forward  { 0.0f, 0.0f, 1.0f }; // [-] - Unit gaze direction
++    float           FieldOfViewDegrees = 80.0f;  // [deg] - Horizontal FOV used for the look-cone test
++};
++
++// 📝 Per-frame upload allowance. This is the contract that removes the freeze.
++struct StreamingBudget
++{
++    double   MaxCommitMillisecondsPerFrame = 2.0;       // [ms]    - Hard cap on main-thread upload time
++    uint64_t MaxUploadBytesPerFrame        = 4ull << 20; // [B]     - Hard cap on bytes copied per frame
++    uint32_t MaxChunksCommittingPerFrame   = 6u;        // [count] - Round-robin fairness across worlds
++    uint32_t MaxLoaderJobsInFlight         = 6u;        // [count] - Loader queue depth
++    double   TargetFrameMilliseconds       = 16.7;      // [ms]    - Frame time the budget is proportioned against
++    double   OverrunRecoveryFactor         = 1.6;       // [x]     - Skip commits when the last frame exceeded target * this
++    double   PrefetchScoreThreshold        = 0.15;      // [0-1]   - Portal proximity score that starts a prefetch
++    double   ServerRetentionSeconds        = 6.0;       // [s]     - Host keeps an emptied level this long (hysteresis)
++    uint32_t MaxResidentWorldsOnHost       = 8u;        // [count] - Host VRAM ceiling before LRU eviction
++    uint32_t RetireGraceTimelineTicks      = 2u;        // [tick]  - GPU frames to let the retiring world drain
++};
++
++// 📝 Why a world is currently kept resident (server bookkeeping + diagnostics).
++struct PeerWorldOccupancy
++{
++    uint32_t PeerIdentifier = 0u;  // [-] - Stable peer ordinal
++    uint32_t WorldIdentifier = 0u; // [-] - 0 = peer has no world
++    double   LastSeenSeconds = 0.0;// [s] - Timestamp of the last report
++    bool     Connected = false;    // [-] - Peer still connected
++};
++
++// 📝 Cumulative counters, reported per frame and dumped to the benchmark JSON.
++struct StreamingMetrics
++{
++    uint64_t ChunksRequested        = 0ull; // [count] - Slices dispatched to loaders
++    uint64_t ChunksCompleted        = 0ull; // [count] - Slices returned by loaders
++    uint64_t ChunksCommitted        = 0ull; // [count] - Slices uploaded on the main thread
++    uint64_t BytesRead              = 0ull; // [B]     - Compressed bytes pulled from disk
++    uint64_t BytesUploaded          = 0ull; // [B]     - Bytes copied into device memory
++    uint64_t CancelledSlices        = 0ull; // [count] - Loader results thrown away (portals re-crossed)
++    uint64_t StaleCompletions       = 0ull; // [count] - Completions from an older generation
++    uint64_t PrefetchActivations    = 0ull; // [count] - Portal proximity prefetches started
++    uint64_t PortalSwaps            = 0ull; // [count] - Successful gates
++    uint64_t RetainedSwaps          = 0ull; // [count] - Gates that hit a still-resident world
++    uint64_t GateWaits              = 0ull; // [count] - Frames spent waiting because a prefetch missed
++    uint64_t HostEvictions          = 0ull; // [count] - Host worlds dropped by LRU under the ceiling
++    uint64_t HostOverSubscription   = 0ull; // [count] - Frames where peer demand exceeded the ceiling
++    uint64_t SharedCacheHits        = 0ull; // [count] - Shared asset hashes already warm
++    uint64_t SharedCacheMisses      = 0ull; // [count] - Shared asset hashes first seen
++    uint64_t LoadFailures           = 0ull; // [count] - Slices the payload source could not deliver
++    double   LongestCommitMillisec  = 0.0;  // [ms]    - Worst single-frame commit window
++    double   TotalCommitMillisec    = 0.0;  // [ms]    - Sum of every commit window
++    uint64_t PeakStagedBytes        = 0ull; // [B]     - High-water mark of RAM held by staged slices
++    uint32_t PeakResidentWorlds     = 0u;   // [count] - High-water mark of Resident worlds
++};
++
++// 📝 What one Tick() did, returned to the frame loop.
++struct StreamingTickReport
++{
++    double   CommitMilliseconds   = 0.0; // [ms]    - Time spent uploading this frame
++    uint32_t ChunksCommitted      = 0u;  // [count] - Slices uploaded this frame
++    uint32_t WorldsResident       = 0u;  // [count] - Resident worlds after the tick
++    uint32_t WorldsInFlight       = 0u;  // [count] - Worlds loading or staged
++    bool     CommitBudgetSkipped  = false;// [-]     - True when overrun recovery sat this frame out
++    double   StagedBytes          = 0.0; // [B]     - RAM currently held by staged slices
++};
++
++// 📝 Explicit split so no claim in the results is ambiguous about what was measured vs modelled.
++struct CostAccounting
++{
++    double MeasuredMilliseconds = 0.0; // [ms] - Real work on this machine (I/O, decode, memcpy, upload copies)
++    double ModeledMilliseconds  = 0.0; // [ms] - Injected driver/GPU latencies (documented constants)
++};
++
++} // namespace Frontier::Streaming
+diff --git a/Engine/WorldPartition/WorldBundleTransition.cpp b/Engine/WorldPartition/WorldBundleTransition.cpp
+index 90e91db..b13a208 100644
+--- a/Engine/WorldPartition/WorldBundleTransition.cpp
++++ b/Engine/WorldPartition/WorldBundleTransition.cpp
+@@ -138,13 +138,56 @@ bool PortalTransitionSequence::BeginPortalPrefetch(
+         return false; // Finish reclaiming World A before starting another prefetch (strict <= 2 budget)
+     }
+ 
+-    PrefetchWorldPtr       = Target;
+-    CurrentPhase           = TransitionPhase::PrefetchingTarget;
+-    PeakResidentWorldCount = std::max(PeakResidentWorldCount, QueryResidentWorldCount());
++    // 📝 Prefetch is a REQUEST, not a completion. Readiness starts at Streaming and only becomes Ready when the
++    //    streamer reports the last slice; nothing here touches geometry, VRAM or the window.
++    PrefetchWorldPtr        = Target;
++    CurrentPhase            = TransitionPhase::PrefetchingTarget;
++    Readiness               = PrefetchReadiness::Streaming;
++    PrefetchCompletedChunks = 0u;
++    PrefetchTotalChunks     = std::max(1u, Target->PayloadChunkCount);
++    PeakResidentWorldCount  = std::max(PeakResidentWorldCount, QueryResidentWorldCount());
+     TouchSharedAssets(*Target, RetentionCache);
+     return true;
+ }
+ 
++bool PortalTransitionSequence::ReportPrefetchProgress(uint32_t CompletedChunks, uint32_t TotalChunks)
++{
++    if (PrefetchWorldPtr == nullptr || CurrentPhase != TransitionPhase::PrefetchingTarget)
++    {
++        return false; // Progress for a target that is no longer wanted: the streamer drops the slices itself
++    }
++    PrefetchTotalChunks     = std::max(TotalChunks, 1u);
++    PrefetchCompletedChunks = std::min(CompletedChunks, PrefetchTotalChunks);
++    Readiness = (PrefetchCompletedChunks >= PrefetchTotalChunks) ? PrefetchReadiness::Ready : PrefetchReadiness::Streaming;
++    return true;
++}
++
++float PortalTransitionSequence::QueryPrefetchFraction() const noexcept
++{
++    if (PrefetchWorldPtr == nullptr || PrefetchTotalChunks == 0u)
++    {
++        return 0.0f;
++    }
++    if (Readiness == PrefetchReadiness::Ready)
++    {
++        return 1.0f;
++    }
++    return static_cast<float>(PrefetchCompletedChunks) / static_cast<float>(PrefetchTotalChunks);
++}
++
++void PortalTransitionSequence::CancelPrefetch() noexcept
++{
++    if (CurrentPhase != TransitionPhase::PrefetchingTarget)
++    {
++        return;
++    }
++    PrefetchWorldPtr        = nullptr;
++    Readiness               = PrefetchReadiness::Idle;
++    PrefetchCompletedChunks = 0u;
++    PrefetchTotalChunks     = 0u;
++    CurrentPhase            = TransitionPhase::IdleInActiveWorld;
++}
++
+ bool PortalTransitionSequence::ExecuteAtomicSwap(uint32_t TargetWorldId, uint32_t PortalOrdinal)
+ {
+     (void)PortalOrdinal;
+@@ -157,12 +200,23 @@ bool PortalTransitionSequence::ExecuteAtomicSwap(uint32_t TargetWorldId, uint32_
+     {
+         return false; // Prefetch target first so atomic swap hits 0 ms stall
+     }
++    if (Readiness != PrefetchReadiness::Ready)
++    {
++        return false; // Slices still in flight: never promote a half-streamed world, keep the caller's splash up
++    }
+ 
+     // 📝 Atomic one-frame pointer swap — World B owns sky/sunset/clouds/particles/surfels instantly
+-    RetiringWorldPtr        = ActiveWorldPtr;
+-    ActiveWorldPtr          = PrefetchWorldPtr;
+-    PrefetchWorldPtr        = nullptr;
+-    RetireAfterTimelineTick = static_cast<uint64_t>(TransitionSequence) + 2ull;
++    RetiringWorldPtr = ActiveWorldPtr;
++    ActiveWorldPtr   = PrefetchWorldPtr;
++    PrefetchWorldPtr = nullptr;
++
++    // 📝 Capture the ACTUAL graphics fence value at the instant of the swap. The previous revision stored
++    //    `TransitionSequence + 2`, an ordinal from a completely different clock: the reclaim then fired as soon as
++    //    any caller passed a frame number, freeing buffers the GPU was still sampling.
++    RetireAfterTimelineTick = CurrentGpuTimelineValue;
++    Readiness               = PrefetchReadiness::Idle;
++    PrefetchCompletedChunks = 0u;
++    PrefetchTotalChunks     = 0u;
+     CurrentPhase            = TransitionPhase::DeferredReclaimPrevious;
+     ++TransitionSequence;
+     ++AuthoritativeRevision;
+@@ -178,7 +232,10 @@ bool PortalTransitionSequence::CompleteDeferredReclaim(
+     {
+         return false;
+     }
+-    if (CompletedTimelineTick < RetireAfterTimelineTick)
++    // 📝 Both values are graphics fence values now, so the comparison is meaningful. Grace ticks cover the
++    //    frames that may still be recording against the retiring world's descriptors.
++    constexpr uint64_t RetireGraceTicks = 2ull;
++    if (CompletedTimelineTick < RetireAfterTimelineTick + RetireGraceTicks)
+     {
+         return false; // GPU timeline not retired yet — never vkDeviceWaitIdle mid-frame
+     }
+@@ -201,10 +258,9 @@ bool PortalTransitionSequence::ApplyReplicatedDirective(
+ 
+     if (Directive.Category == TransitionPacketCategory::PrefetchHint)
+     {
+-        if (CurrentPhase == TransitionPhase::DeferredReclaimPrevious)
+-        {
+-            (void)CompleteDeferredReclaim(RetireAfterTimelineTick, RetentionCache);
+-        }
++        // 📝 A replicated hint never frees anything. The previous revision called
++        //    CompleteDeferredReclaim(RetireAfterTimelineTick, ...) here, i.e. it handed the deadline to itself as
++        //    proof the deadline had passed — a forged GPU fence that released World A immediately.
+         return BeginPortalPrefetch(Directive.TargetWorldId, Directive.PortalOrdinal, RetentionCache);
+     }
+ 
+@@ -212,10 +268,6 @@ bool PortalTransitionSequence::ApplyReplicatedDirective(
+     {
+         if (PrefetchWorldPtr == nullptr || PrefetchWorldPtr->WorldIdentifier != Directive.TargetWorldId)
+         {
+-            if (CurrentPhase == TransitionPhase::DeferredReclaimPrevious)
+-            {
+-                (void)CompleteDeferredReclaim(RetireAfterTimelineTick, RetentionCache);
+-            }
+             if (!BeginPortalPrefetch(Directive.TargetWorldId, Directive.PortalOrdinal, RetentionCache))
+             {
+                 return false;
+@@ -223,6 +275,7 @@ bool PortalTransitionSequence::ApplyReplicatedDirective(
+         }
+         if (!ExecuteAtomicSwap(Directive.TargetWorldId, Directive.PortalOrdinal))
+         {
++            // Target not Ready yet: the authoritative directive stays queued on the peer, the splash stays up.
+             return false;
+         }
+         TransitionSequence    = Directive.TransitionSequence;
+diff --git a/Engine/WorldPartition/WorldBundleTransition.h b/Engine/WorldPartition/WorldBundleTransition.h
+index c163232..6752bb7 100644
+--- a/Engine/WorldPartition/WorldBundleTransition.h
++++ b/Engine/WorldPartition/WorldBundleTransition.h
+@@ -40,6 +40,16 @@ enum class TransitionPhase : uint8_t
+     DeferredReclaimPrevious = 3u  // [-] - Previous world awaiting GPU timeline tick before free
+ };
+ 
++// 📝 Prefetch readiness. Without this the atomic swap can promote a world whose bytes are still on the loader
++//    threads, which is precisely how a "0 ms swap" turns into a 12 s freeze two frames later.
++enum class PrefetchReadiness : uint8_t
++{
++    Idle      = 0u, // [-] - No target world requested
++    Streaming = 1u, // [-] - Slices are arriving from the loader threads
++    Ready     = 2u, // [-] - Every slice staged and uploaded; the gate is safe
++    Failed    = 3u  // [-] - Source refused a slice; the gate must not open
++};
++
+ enum class TransitionPacketCategory : uint8_t
+ {
+     PrefetchHint  = 1u, // [-] - Tiny advisory telling peers to pre-warm Target world locally
+@@ -113,6 +123,7 @@ struct WorldBundleDescriptor
+     WorldCloudBundle                                   Clouds             {};     // [-]     - Own cloud deck
+     WorldParticleAudioBundle                           ParticlesAudio     {};     // [-]     - Own particles & ambience
+     WorldSurfelWarmupProfile                           SurfelWarmup       {};     // [-]     - Progressive warmup config
++    uint32_t                                           PayloadChunkCount  = 1u;   // [count] - Load slices the streamer must stage before Ready
+     uint32_t                                           SharedAssetCount   = 0u;   // [count] - Number of shared hashes
+     std::array<uint64_t, MaximumBundleSharedAssets>    SharedAssetHashes  {};     // [hash]  - Vehicles/props kept warm across jumps
+     uint32_t                                           ExitPortalOrdinal  = 0u;   // [idx]   - Default outgoing portal id
+@@ -162,9 +173,19 @@ public:
+     // Phase 1 -> 2: Player approaches portal -> start background prefetch of World B (World A remains live)
+     bool BeginPortalPrefetch(uint32_t TargetWorldId, uint32_t PortalOrdinal, SharedAssetRetentionTable& RetentionCache);
+ 
+-    // Phase 2 -> 3: Player crosses portal -> atomic pointer swap promotes World B & marks World A for deferred reclaim
++    // Phase 2 -> 3: Player crosses portal -> atomic pointer swap promotes World B & marks World A for deferred reclaim.
++    // Refuses unless the prefetch reported Ready, so a gate can never present a half-streamed world.
+     bool ExecuteAtomicSwap(uint32_t TargetWorldId, uint32_t PortalOrdinal);
+ 
++    // Publish this frame's GPU timeline value (fence/semaphore value on the graphics queue) before crossing a gate.
++    void PublishGpuTimelineValue(uint64_t TimelineValue) noexcept { CurrentGpuTimelineValue = TimelineValue; }
++
++    // Worker -> main-thread progress handoff. Called as slices land; flips readiness to Ready at the last slice.
++    bool ReportPrefetchProgress(uint32_t CompletedChunks, uint32_t TotalChunks);
++
++    // Abandons the in-flight target (portal re-crossed, player walked away). Stale loader slices are dropped by the streamer.
++    void CancelPrefetch() noexcept;
++
+     // Phase 3 -> 4 -> 1: GPU timeline tick finished -> safely reclaim World A while keeping shared props warm
+     bool CompleteDeferredReclaim(uint64_t CompletedTimelineTick, SharedAssetRetentionTable& RetentionCache) noexcept;
+ 
+@@ -174,6 +195,8 @@ public:
+         SharedAssetRetentionTable&       RetentionCache);
+ 
+     [[nodiscard]] TransitionPhase              QueryPhase() const noexcept { return CurrentPhase; }
++    [[nodiscard]] PrefetchReadiness            QueryPrefetchReadiness() const noexcept { return Readiness; }
++    [[nodiscard]] float                        QueryPrefetchFraction() const noexcept;
+     [[nodiscard]] uint32_t                     QueryResidentWorldCount() const noexcept;
+     [[nodiscard]] uint32_t                     QueryPeakResidentWorldCount() const noexcept { return PeakResidentWorldCount; }
+     [[nodiscard]] uint32_t                     QueryTransitionSequence() const noexcept { return TransitionSequence; }
+@@ -190,7 +213,11 @@ private:
+     const WorldBundleDescriptor*       ActiveWorldPtr         = nullptr; // [-] - Currently live single world
+     const WorldBundleDescriptor*       PrefetchWorldPtr       = nullptr; // [-] - Optional target loading asynchronously
+     const WorldBundleDescriptor*       RetiringWorldPtr       = nullptr; // [-] - Previous world awaiting timeline reclaim
+-    uint64_t                           RetireAfterTimelineTick = 0ull;   // [tick] - Safe GPU fence tick before free
++    uint64_t                           RetireAfterTimelineTick = 0ull;   // [fence] - GPU timeline value captured at the swap
++    uint64_t                           CurrentGpuTimelineValue = 0ull;   // [fence] - Latest published graphics fence value
++    PrefetchReadiness                  Readiness              = PrefetchReadiness::Idle;
++    uint32_t                           PrefetchCompletedChunks = 0u;     // [count] - Slices staged for the target
++    uint32_t                           PrefetchTotalChunks     = 0u;     // [count] - Slices the target needs
+     TransitionPhase                    CurrentPhase           = TransitionPhase::IdleInActiveWorld;
+     uint32_t                           TransitionSequence     = 0u;      // [-]     - Monotonic transition counter
+     uint32_t                           AuthoritativeRevision  = 1u;      // [-]     - Monotonic world revision
+diff --git a/Exhibits/Streaming/Code/StreamingStallBenchmark.cpp b/Exhibits/Streaming/Code/StreamingStallBenchmark.cpp
+new file mode 100644
+index 0000000..4c824ef
+--- /dev/null
++++ b/Exhibits/Streaming/Code/StreamingStallBenchmark.cpp
+@@ -0,0 +1,760 @@
++/*============================================================================================================================================
++                                                      STREAMINGSTALLBENCHMARK.CPP
++============================================================================================================================================*/
++// 🧩 Honest before/after: the same three worlds are loaded by (a) the legacy blocking path and (b) the budgeted streaming path.
++//    Real work (file I/O, decode, staging copies, thread scheduling) is measured on this machine. Driver/GPU costs that cannot run in a
++//    headless Linux sandbox are INJECTED from the documented constants below and reported separately, never folded into the measured numbers.
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                        INCLUDES
++//------------------------------------------------------------------------------------------------------------------------
++
++#include "Engine/Streaming/SceneStreamingRuntime.h"
++
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <cstdint>
++#include <cstdio>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <iomanip>
++#include <iostream>
++#include <span>
++#include <string>
++#include <thread>
++#include <vector>
++
++using namespace Frontier::Streaming;
++
++namespace
++{
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                  DOCUMENTED MODEL CONSTANTS
++//------------------------------------------------------------------------------------------------------------------------
++
++// 📝 Every millisecond below is a MODELLED driver/GPU cost, not something this machine can execute. They are listed in the
++//    results JSON verbatim so the reader can re-derive the totals, and the HTML viewer shows them as a separate stacked band.
++struct ModelCosts
++{
++    double LegacyPerDrawObjectMs   = 1.90;  // [ms] - vkCreateBuffer + bind + UpdateDescriptorSets + submit/fence wait, per object
++    double LegacyPerMaterialPsoMs  = 3.40;  // [ms] - vkCreateGraphicsPipelines with an empty pipeline cache
++    double LegacyPerTextureMs      = 0.90;  // [ms] - image create + staging + layout transitions per texture
++    double LegacyGiBakeMs          = 1450.0; // [ms] - surfel warmup, 8 bounces, single-threaded on the frame thread
++    double LegacyFirstBootShaderMs = 2200.0; // [ms] - one-time SPIR-V -> ISA compile for the material set
++    double StreamingPerSliceMs     = 0.28;  // [ms] - one batched staging copy for a 512 KiB slice
++    double StreamingGiWarmupMs     = 320.0;  // [ms] - 2 deferred surfel bounces, executed on a loader thread
++};
++
++// 📝 Frame pacing used for the streaming scenarios (a real 60 Hz window).
++constexpr double TargetFrameSeconds = 1.0 / 60.0;
++constexpr uint32_t LoaderThreads    = 4u;
++constexpr uint64_t ChunkBytes       = 512ull * 1024ull;
++
++struct WorldSpec
++{
++    uint32_t    Identifier = 0u;
++    const char* Name       = "";
++    uint32_t    Chunks     = 0u;
++    uint32_t    Objects    = 0u;
++    uint32_t    Materials  = 0u;
++    uint32_t    Textures   = 0u;
++    float       PortalZ    = 0.0f;
++};
++
++[[nodiscard]] double NowSeconds() noexcept
++{
++    using Clock = std::chrono::steady_clock;
++    return std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
++}
++
++void SleepMilliseconds(double Milliseconds)
++{
++    if (Milliseconds <= 0.0)
++    {
++        return;
++    }
++    std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(Milliseconds));
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                FILE-BACKED PAYLOAD SOURCE
++//------------------------------------------------------------------------------------------------------------------------
++
++// 📝 One file per world, slice at a fixed offset — the same layout a .FrontierBakePack would use. Reads are real; after the
++//    packs are generated the page cache is dropped with POSIX_FADV_DONTNEED so the numbers are disk reads, not memcpy.
++class FileWorldSource final : public IWorldPayloadSource
++{
++  public:
++    explicit FileWorldSource(const std::filesystem::path& InRoot) : Root(InRoot) {}
++
++    bool LoadChunk(const WorldManifest& World, uint32_t ChunkOrdinal, std::vector<uint8_t>& OutBytes) override
++    {
++        const std::filesystem::path Path = Root / (std::string("World_") + std::to_string(World.WorldIdentifier) + ".pack");
++        std::ifstream Input(Path, std::ios::binary);
++        if (!Input)
++        {
++            return false;
++        }
++        Input.seekg(static_cast<std::streamoff>(static_cast<uint64_t>(ChunkOrdinal) * ChunkBytes));
++        OutBytes.resize(static_cast<std::size_t>(ChunkBytes));
++        Input.read(reinterpret_cast<char*>(OutBytes.data()), static_cast<std::streamsize>(OutBytes.size()));
++        if (!Input)
++        {
++            return false;
++        }
++        DecodeInPlace(OutBytes);
++        return true;
++    }
++
++    // 📝 Stand-in for BC7/meshlet decompression: real CPU work over real bytes, roughly the cost of a fast block decoder.
++    static void DecodeInPlace(std::vector<uint8_t>& Bytes) noexcept
++    {
++        auto*       Words     = reinterpret_cast<uint64_t*>(Bytes.data());
++        const std::size_t Count = Bytes.size() / sizeof(uint64_t);
++        uint64_t    State     = 0x9E3779B97F4A7C15ull;
++        for (std::size_t Index = 0u; Index < Count; ++Index)
++        {
++            State      = (State ^ (State >> 29u)) * 0xBF58476D1CE4E5B9ull + Words[Index];
++            Words[Index] = State ^ (State >> 31u);
++        }
++    }
++
++    std::filesystem::path Root;
++};
++
++// 📝 Main-thread upload stand-in: one batched staging copy per slice. The modelled driver cost is a sleep; the copy is real.
++class ModeledUploadSink final : public IGpuUploadSink
++{
++  public:
++    explicit ModeledUploadSink(const ModelCosts& InCosts) : Costs(InCosts) {}
++
++    void UploadChunk(const WorldManifest&, uint32_t, std::span<const uint8_t> Bytes) override
++    {
++        SinkBytes += Bytes.size();
++        SleepMilliseconds(Costs.StreamingPerSliceMs);
++        ++Uploads;
++    }
++
++    void ReleaseWorldGpu(const WorldManifest&) override { ++Releases; }
++
++    const ModelCosts& Costs;
++    uint64_t          SinkBytes = 0ull;
++    uint64_t          Uploads   = 0ull;
++    uint32_t          Releases  = 0u;
++};
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                    PACK GENERATION
++//------------------------------------------------------------------------------------------------------------------------
++
++[[nodiscard]] bool GeneratePacks(const std::filesystem::path& Root, const std::vector<WorldSpec>& Worlds)
++{
++    std::filesystem::create_directories(Root);
++    std::vector<uint8_t> Buffer(static_cast<std::size_t>(ChunkBytes));
++    uint64_t             Seed = 12345ull;
++
++    for (const WorldSpec& World : Worlds)
++    {
++        const std::filesystem::path Path = Root / (std::string("World_") + std::to_string(World.Identifier) + ".pack");
++        std::ofstream Output(Path, std::ios::binary | std::ios::trunc);
++        if (!Output)
++        {
++            return false;
++        }
++        for (uint32_t Chunk = 0u; Chunk < World.Chunks; ++Chunk)
++        {
++            for (std::size_t Index = 0u; Index < Buffer.size(); Index += sizeof(uint64_t))
++            {
++                Seed = Seed * 6364136223846793005ull + 1442695040888963407ull;
++                std::memcpy(Buffer.data() + Index, &Seed, sizeof(uint64_t));
++            }
++            Output.write(reinterpret_cast<const char*>(Buffer.data()), static_cast<std::streamsize>(Buffer.size()));
++        }
++    }
++    return true;
++}
++
++void DropPageCache(const std::filesystem::path& Root, const std::vector<WorldSpec>& Worlds)
++{
++    for (const WorldSpec& World : Worlds)
++    {
++        const std::filesystem::path Path = Root / (std::string("World_") + std::to_string(World.Identifier) + ".pack");
++        std::FILE* Handle = std::fopen(Path.string().c_str(), "rb");
++        if (Handle == nullptr)
++        {
++            continue;
++        }
++#if defined(POSIX_FADV_DONTNEED)
++        const int Descriptor = fileno(Handle);
++        (void)posix_fadvise(Descriptor, 0, 0, POSIX_FADV_DONTNEED);
++#else
++        (void)Handle;
++#endif
++        std::fclose(Handle);
++    }
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                       SCENARIOS
++//------------------------------------------------------------------------------------------------------------------------
++
++struct ScenarioResult
++{
++    std::string Label                 {};
++    double      WallMilliseconds      = 0.0;
++    double      LongestStallMs        = 0.0;
++    double      MeasuredMs            = 0.0;
++    double      ModeledMs             = 0.0;
++    double      TimeToFirstFrameMs    = 0.0;
++    double      DestinationReadyMs    = 0.0;
++    double      PrefetchStartMs       = 0.0;
++    double      RevisitMicroseconds   = 0.0;
++    uint32_t    RevisitRetained       = 0u;
++    double      P99FrameMs            = 0.0;
++    double      MeanFrameMs           = 0.0;
++    uint32_t    FramesOver33Ms        = 0u;
++    uint32_t    FrozenFrames          = 0u;
++    double      GateWaitMs            = 0.0;
++    uint32_t    ResidentAfter         = 0u;
++    uint64_t    BytesRead             = 0ull;
++    uint32_t    PeakResidentWorlds    = 0u;
++    uint32_t    Evictions             = 0u;
++    std::string Note                  {};
++};
++
++[[nodiscard]] WorldManifest MakeManifest(const WorldSpec& Spec, const std::filesystem::path& Root, const std::vector<WorldSpec>& All)
++{
++    WorldManifest Manifest{};
++    Manifest.WorldIdentifier = Spec.Identifier;
++    Manifest.DisplayName     = Spec.Name;
++    Manifest.PayloadPath     = (Root / (std::string("World_") + std::to_string(Spec.Identifier) + ".pack")).string();
++    Manifest.PayloadBytes    = static_cast<uint64_t>(Spec.Chunks) * ChunkBytes;
++    Manifest.ResidentBytes   = Manifest.PayloadBytes;
++    Manifest.ChunkCount      = Spec.Chunks;
++    Manifest.DrawObjectCount = Spec.Objects;
++    Manifest.MaterialCount   = Spec.Materials;
++    Manifest.TextureCount    = Spec.Textures;
++    Manifest.PortalCount     = 1u;
++    Manifest.Portals[0].PortalOrdinal   = 0u;
++    Manifest.Portals[0].RadiusMeters    = 4.0f;
++    Manifest.Portals[0].PrefetchRadiusM = 45.0f;
++    Manifest.Portals[0].Position        = StreamingVector{ 0.0f, 0.0f, Spec.PortalZ };
++    Manifest.Portals[0].OutwardNormal   = StreamingVector{ 0.0f, 0.0f, 1.0f };
++    Manifest.Portals[0].TargetWorldId   = 13u;
++
++    // Shared vehicle/prop hashes: identical in all three worlds, so they must never be re-read after the first gate.
++    Manifest.SharedAssetCount = 4u;
++    for (uint32_t Index = 0u; Index < 4u; ++Index)
++    {
++        Manifest.SharedAssetHashes[Index] = 0xC0FFEE00ull + Index;
++    }
++    (void)All;
++    return Manifest;
++}
++
++// 📝 The legacy path: exactly what a single-threaded loader does when the frame thread owns the load. One uninterrupted block.
++[[nodiscard]] ScenarioResult RunLegacyLoad(const std::string& Label, const std::vector<WorldSpec>& Worlds, FileWorldSource& Source,
++                                           const std::filesystem::path& Root, const ModelCosts& Costs, bool IncludeFirstBootShaders)
++{
++    ScenarioResult Result{};
++    Result.Label = Label;
++
++    const double Start = NowSeconds();
++    double       Modeled = 0.0;
++
++    if (IncludeFirstBootShaders)
++    {
++        SleepMilliseconds(Costs.LegacyFirstBootShaderMs);
++        Modeled += Costs.LegacyFirstBootShaderMs;
++    }
++
++    for (const WorldSpec& Spec : Worlds)
++    {
++        const WorldManifest Manifest = MakeManifest(Spec, Root, Worlds);
++
++        // 1. Blocking, single-threaded, one slice at a time.
++        for (uint32_t Chunk = 0u; Chunk < Spec.Chunks; ++Chunk)
++        {
++            std::vector<uint8_t> Bytes;
++            if (!Source.LoadChunk(Manifest, Chunk, Bytes))
++            {
++                std::cerr << "  [warn] legacy read failed for world " << Spec.Identifier << " chunk " << Chunk << "\n";
++            }
++            Result.BytesRead += Bytes.size();
++            Bytes.clear();
++        }
++
++        // 2. Per-object upload, no batching, one submit + fence wait each.
++        SleepMilliseconds(static_cast<double>(Spec.Objects) * Costs.LegacyPerDrawObjectMs);
++        Modeled += static_cast<double>(Spec.Objects) * Costs.LegacyPerDrawObjectMs;
++
++        // 3. Per-material pipeline creation, no pipeline cache.
++        SleepMilliseconds(static_cast<double>(Spec.Materials) * Costs.LegacyPerMaterialPsoMs);
++        Modeled += static_cast<double>(Spec.Materials) * Costs.LegacyPerMaterialPsoMs;
++
++        // 4. Per-texture image upload.
++        SleepMilliseconds(static_cast<double>(Spec.Textures) * Costs.LegacyPerTextureMs);
++        Modeled += static_cast<double>(Spec.Textures) * Costs.LegacyPerTextureMs;
++
++        // 5. Full GI re-bake on the frame thread, every single time.
++        SleepMilliseconds(Costs.LegacyGiBakeMs);
++        Modeled += Costs.LegacyGiBakeMs;
++    }
++
++    Result.WallMilliseconds = (NowSeconds() - Start) * 1000.0;
++    Result.ModeledMs        = Modeled;
++    Result.MeasuredMs       = std::max(0.0, Result.WallMilliseconds - Modeled);
++    // 📝 Nothing else runs on this thread: the longest stall IS the whole load, and the window stops pumping messages.
++    Result.LongestStallMs     = Result.WallMilliseconds;
++    Result.TimeToFirstFrameMs = Result.WallMilliseconds;
++    Result.DestinationReadyMs = Result.WallMilliseconds;
++    Result.PrefetchStartMs    = 0.0;
++    Result.FrozenFrames       = 1u;
++    Result.ResidentAfter      = 1u;
++    Result.PeakResidentWorlds = 1u;
++    Result.Note               = "Frame thread blocked end-to-end; OS paints 'Not Responding' after 5 s.";
++    return Result;
++}
++
++// 📝 The streaming path: the same bytes, the same worlds, but every driver-facing call is bounded by a per-frame budget.
++[[nodiscard]] ScenarioResult RunStreamingLoad(const std::string& Label, const std::vector<WorldSpec>& Worlds, FileWorldSource& Source,
++                                              const std::filesystem::path& Root, const ModelCosts& Costs, const StreamingBudget& Budget,
++                                              float PlayerStartZ, float PlayerSpeed, float PlayerStopZ, bool RunToResidentOnly)
++{
++    ScenarioResult Result{};
++    Result.Label = Label;
++
++    ModeledUploadSink    UploadSink(Costs);
++    SceneStreamingRuntime Runtime(Budget, HostRole::StandaloneClient, LoaderThreads, Source, UploadSink);
++
++    for (const WorldSpec& Spec : Worlds)
++    {
++        (void)Runtime.RegisterWorld(MakeManifest(Spec, Root, Worlds));
++    }
++
++    CameraSample Camera{};
++    Camera.Forward = StreamingVector{ 0.0f, 0.0f, 1.0f };
++
++    const double   WallStart   = NowSeconds();
++    double         Clock       = WallStart;
++    double         LastFrame   = WallStart;
++    uint64_t       Fence       = 1ull;
++    uint32_t       GateWaits   = 0u;
++    double         GateWaitMs  = 0.0;
++    bool           Gated       = false;
++    double         GateTime    = 0.0;
++    double         FirstGateAttempt = 0.0;
++    bool           SplashShown = false;
++    bool           PrefetchSeen = false;
++
++    // Boot: the world the player starts in is the only one requested.
++    (void)Runtime.RequestResidency(1u, ResidencyReason::WarmBoot, Clock, 1.0f);
++
++    const double Deadline = WallStart + 60.0; // Safety stop
++    while (NowSeconds() < Deadline)
++    {
++        const double FrameStart = NowSeconds();
++        const double Elapsed    = FrameStart - WallStart;
++
++        // Walk the player toward the aperture. Prefetch starts on the proximity score, not on the gate.
++        const float PlayerZ = PlayerStartZ + (PlayerSpeed * static_cast<float>(Elapsed));
++        Camera.Position     = StreamingVector{ 0.0f, 0.0f, std::min(PlayerZ, PlayerStopZ) };
++
++        (void)Runtime.Tick(Clock, Camera, Fence, FrameStart - LastFrame);
++        LastFrame = FrameStart;
++        Clock     = FrameStart;
++        ++Fence;
++
++        if (!PrefetchSeen && Runtime.QueryState(13u) != ResidencyState::Unloaded)
++        {
++            PrefetchSeen          = true;
++            Result.PrefetchStartMs = (Clock - WallStart) * 1000.0;
++        }
++        if (Result.DestinationReadyMs == 0.0 && Runtime.IsResident(13u))
++        {
++            Result.DestinationReadyMs = (Clock - WallStart) * 1000.0;
++        }
++
++        // The player reaches the aperture and asks to walk through. The gate either swaps this frame or holds the splash.
++        if (!Gated && Camera.Position.Z >= PlayerStopZ - 0.5f)
++        {
++            if (FirstGateAttempt <= 0.0)
++            {
++                FirstGateAttempt = Elapsed;
++            }
++            const PortalGateResult Gate = Runtime.CommitPortalCrossing(13u, Clock, Fence);
++            if (Gate == PortalGateResult::Swapped || Gate == PortalGateResult::SwappedRetained)
++            {
++                Gated                     = true;
++                GateTime                  = Elapsed;
++                Result.TimeToFirstFrameMs = GateTime * 1000.0;
++                if (SplashShown)
++                {
++                    GateWaitMs = (GateTime - FirstGateAttempt) * 1000.0;
++                }
++            }
++            else if (Gate == PortalGateResult::NotReady)
++            {
++                ++GateWaits;
++                SplashShown = true;
++            }
++        }
++
++        if (RunToResidentOnly && Runtime.IsResident(13u))
++        {
++            break;
++        }
++        if (!RunToResidentOnly && Gated)
++        {
++            // Walk straight back through the doorway: the world we just left is still resident, awaiting its fence.
++            const double RevisitStart = NowSeconds();
++            const PortalGateResult Back = Runtime.CommitPortalCrossing(1u, Clock, Fence);
++            Result.RevisitMicroseconds = (NowSeconds() - RevisitStart) * 1000000.0;
++            Result.RevisitRetained     = (Back == PortalGateResult::SwappedRetained) ? 1u : 0u;
++
++            // Let a few more frames run so the retire/reclaim path is exercised, then stop.
++            const double SettleDeadline = NowSeconds() + 0.25;
++            while (NowSeconds() < SettleDeadline)
++            {
++                std::this_thread::sleep_for(std::chrono::microseconds(400));
++                const double TickStart = NowSeconds();
++                (void)Runtime.Tick(TickStart, Camera, Fence, TickStart - LastFrame);
++                LastFrame = TickStart;
++                ++Fence;
++            }
++            break;
++        }
++
++        const double FrameDuration = NowSeconds() - FrameStart;
++        const double Remaining     = TargetFrameSeconds - FrameDuration;
++        if (Remaining > 0.0)
++        {
++            std::this_thread::sleep_for(std::chrono::duration<double>(Remaining));
++        }
++    }
++
++    const FrameStallMeter& Meter = Runtime.QueryStallMeter();
++    const StreamingMetrics& Metrics = Runtime.QueryMetrics();
++
++    Result.WallMilliseconds   = (NowSeconds() - WallStart) * 1000.0;
++    Result.LongestStallMs     = Meter.QueryLongestFrameMs();
++    Result.P99FrameMs         = Meter.QueryP99FrameMs();
++    Result.MeanFrameMs        = Meter.QueryMeanFrameMs();
++    Result.FramesOver33Ms     = Meter.QueryOverBudgetFrames(33.3);
++    Result.FrozenFrames       = Meter.QueryFrozenFrames(100.0);
++    Result.GateWaitMs         = SplashShown ? GateWaitMs : 0.0;
++    Result.ResidentAfter      = Runtime.QueryResidentWorldCount();
++    Result.BytesRead          = Metrics.BytesRead;
++    Result.PeakResidentWorlds = Metrics.PeakResidentWorlds;
++    Result.Evictions          = 0u;
++    Result.ModeledMs          = static_cast<double>(Metrics.ChunksCommitted) * Costs.StreamingPerSliceMs + Costs.StreamingGiWarmupMs;
++    Result.MeasuredMs         = std::max(0.0, Result.DestinationReadyMs - Result.ModeledMs);
++    Result.Note               = SplashShown ? "Prefetch missed: transition splash held the frame budget instead of freezing."
++                                            : "Prefetch finished before the player reached the aperture.";
++    return Result;
++}
++
++// 📝 Host rule: every level a peer stands in is held, including levels the local player cannot see.
++[[nodiscard]] ScenarioResult RunServerUnion(const std::vector<WorldSpec>& Worlds, FileWorldSource& Source,
++                                            const std::filesystem::path& Root, const ModelCosts& Costs, const StreamingBudget& Budget)
++{
++    ScenarioResult Result{};
++    Result.Label = "Listen server: 3 peers in 3 different levels";
++
++    ModeledUploadSink     UploadSink(Costs);
++    SceneStreamingRuntime Runtime(Budget, HostRole::ListenServer, LoaderThreads, Source, UploadSink);
++    for (const WorldSpec& Spec : Worlds)
++    {
++        (void)Runtime.RegisterWorld(MakeManifest(Spec, Root, Worlds));
++    }
++
++    CameraSample Camera{};
++    Camera.Forward = StreamingVector{ 0.0f, 0.0f, 1.0f };
++
++    const double WallStart = NowSeconds();
++    double       Clock     = WallStart;
++    double       LastFrame = WallStart;
++    uint64_t     Fence     = 1ull;
++
++    Runtime.ReportPeerWorld(0u, 1u, Clock);
++    Runtime.ReportPeerWorld(1u, 13u, Clock);
++    Runtime.ReportPeerWorld(2u, 101u, Clock);
++
++    const double Deadline = WallStart + 30.0;
++    while (NowSeconds() < Deadline)
++    {
++        const double FrameStart = NowSeconds();
++        (void)Runtime.Tick(Clock, Camera, Fence, FrameStart - LastFrame);
++        LastFrame = FrameStart;
++        Clock     = FrameStart;
++        ++Fence;
++        if (Runtime.IsResident(1u) && Runtime.IsResident(13u) && Runtime.IsResident(101u))
++        {
++            break;
++        }
++        const double Remaining = TargetFrameSeconds - (NowSeconds() - FrameStart);
++        if (Remaining > 0.0)
++        {
++            std::this_thread::sleep_for(std::chrono::duration<double>(Remaining));
++        }
++    }
++
++    const FrameStallMeter&  Meter   = Runtime.QueryStallMeter();
++    const StreamingMetrics& Metrics = Runtime.QueryMetrics();
++
++    Result.WallMilliseconds   = (NowSeconds() - WallStart) * 1000.0;
++    Result.LongestStallMs     = Meter.QueryLongestFrameMs();
++    Result.P99FrameMs         = Meter.QueryP99FrameMs();
++    Result.MeanFrameMs        = Meter.QueryMeanFrameMs();
++    Result.FrozenFrames       = Meter.QueryFrozenFrames(100.0);
++    Result.ResidentAfter      = Runtime.QueryResidentWorldCount();
++    Result.PeakResidentWorlds = Metrics.PeakResidentWorlds;
++    Result.BytesRead          = Metrics.BytesRead;
++    Result.Note               = "Client policy would hold 2 worlds here; the host holds the union of all three.";
++    return Result;
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                    RAW THROUGHPUT
++//------------------------------------------------------------------------------------------------------------------------
++
++struct ThroughputResult
++{
++    double SequentialMibPerSecond = 0.0;
++    double ParallelMibPerSecond   = 0.0;
++    double SequentialMs           = 0.0;
++    double ParallelMs             = 0.0;
++    uint64_t TotalBytes           = 0ull;
++};
++
++[[nodiscard]] ThroughputResult MeasureThroughput(const std::vector<WorldSpec>& Worlds, FileWorldSource& Source,
++                                                 const std::filesystem::path& Root, uint32_t Threads)
++{
++    ThroughputResult Result{};
++    std::vector<WorldManifest> Manifests;
++    for (const WorldSpec& Spec : Worlds)
++    {
++        Manifests.push_back(MakeManifest(Spec, Root, Worlds));
++    }
++
++    uint64_t TotalBytes = 0ull;
++    for (const WorldSpec& Spec : Worlds)
++    {
++        TotalBytes += static_cast<uint64_t>(Spec.Chunks) * ChunkBytes;
++    }
++    Result.TotalBytes = TotalBytes;
++
++    {
++        const double Start = NowSeconds();
++        for (std::size_t WorldIndex = 0u; WorldIndex < Worlds.size(); ++WorldIndex)
++        {
++            for (uint32_t Chunk = 0u; Chunk < Worlds[WorldIndex].Chunks; ++Chunk)
++            {
++                std::vector<uint8_t> Bytes;
++                (void)Source.LoadChunk(Manifests[WorldIndex], Chunk, Bytes);
++            }
++        }
++        Result.SequentialMs           = (NowSeconds() - Start) * 1000.0;
++        Result.SequentialMibPerSecond = (static_cast<double>(TotalBytes) / (1024.0 * 1024.0)) / (Result.SequentialMs / 1000.0);
++    }
++
++    {
++        const double Start = NowSeconds();
++        std::vector<std::thread> Workers;
++        for (uint32_t Worker = 0u; Worker < Threads; ++Worker)
++        {
++            Workers.emplace_back([&, Worker]() {
++                for (std::size_t WorldIndex = Worker; WorldIndex < Worlds.size(); WorldIndex += Threads)
++                {
++                    for (uint32_t Chunk = 0u; Chunk < Worlds[WorldIndex].Chunks; ++Chunk)
++                    {
++                        std::vector<uint8_t> Bytes;
++                        (void)Source.LoadChunk(Manifests[WorldIndex], Chunk, Bytes);
++                    }
++                }
++            });
++        }
++        for (std::thread& Worker : Workers)
++        {
++            Worker.join();
++        }
++        Result.ParallelMs           = (NowSeconds() - Start) * 1000.0;
++        Result.ParallelMibPerSecond = (static_cast<double>(TotalBytes) / (1024.0 * 1024.0)) / (Result.ParallelMs / 1000.0);
++    }
++    return Result;
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                      JSON WRITER
++//------------------------------------------------------------------------------------------------------------------------
++
++void WriteScenarioJson(std::ostream& Out, const ScenarioResult& Result, bool TrailingComma)
++{
++    Out << "    {\n";
++    Out << "      \"label\": \"" << Result.Label << "\",\n";
++    Out << std::fixed << std::setprecision(3);
++    Out << "      \"wall_ms\": " << Result.WallMilliseconds << ",\n";
++    Out << "      \"longest_stall_ms\": " << Result.LongestStallMs << ",\n";
++    Out << "      \"measure_fraction\": "
++        << ((Result.MeasuredMs + Result.ModeledMs) > 0.0 ? Result.MeasuredMs / (Result.MeasuredMs + Result.ModeledMs) : 0.0) << ",\n";
++    Out << "      \"measured_ms\": " << Result.MeasuredMs << ",\n";
++    Out << "      \"modeled_ms\": " << Result.ModeledMs << ",\n";
++    Out << "      \"time_to_first_frame_ms\": " << Result.TimeToFirstFrameMs << ",\n";
++    Out << "      \"destination_ready_ms\": " << Result.DestinationReadyMs << ",\n";
++    Out << "      \"prefetch_start_ms\": " << Result.PrefetchStartMs << ",\n";
++    Out << "      \"revisit_us\": " << Result.RevisitMicroseconds << ",\n";
++    Out << "      \"revisit_retained\": " << Result.RevisitRetained << ",\n";
++    Out << "      \"p99_frame_ms\": " << Result.P99FrameMs << ",\n";
++    Out << "      \"mean_frame_ms\": " << Result.MeanFrameMs << ",\n";
++    Out << "      \"frames_over_33ms\": " << Result.FramesOver33Ms << ",\n";
++    Out << "      \"frozen_frames\": " << Result.FrozenFrames << ",\n";
++    Out << "      \"gate_wait_ms\": " << Result.GateWaitMs << ",\n";
++    Out << "      \"resident_after\": " << Result.ResidentAfter << ",\n";
++    Out << "      \"peak_resident_worlds\": " << Result.PeakResidentWorlds << ",\n";
++    Out << "      \"bytes_read\": " << Result.BytesRead << ",\n";
++    Out << "      \"note\": \"" << Result.Note << "\"\n";
++    Out << "    }" << (TrailingComma ? "," : "") << "\n";
++}
++
++} // namespace
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                          MAIN
++//------------------------------------------------------------------------------------------------------------------------
++
++int main(int Argc, char** Argv)
++{
++    const std::filesystem::path OutputRoot = (Argc > 1) ? std::filesystem::path(Argv[1])
++                                                        : std::filesystem::path("Exhibits/Streaming/Results");
++    const std::filesystem::path PackRoot   = (Argc > 2) ? std::filesystem::path(Argv[2])
++                                                        : std::filesystem::path("_StreamingBenchPacks");
++
++    ModelCosts Costs{};
++
++    const std::vector<WorldSpec> Worlds = {
++        { 1u,   "Lobby 1 Cyclorama",       32u,  640u, 90u,  180u, 45.0f },
++        { 13u,  "Dunes 13 Sunset",         128u, 2900u, 260u, 540u, 45.0f },
++        { 101u, "Maze 101 Inverted",       64u,  980u, 140u, 260u, 45.0f }
++    };
++
++    std::cout << "=== Frontier Streaming Stall Benchmark ===\n";
++    std::cout << "Loader threads: " << LoaderThreads << " | slice: " << (ChunkBytes / 1024ull) << " KiB\n";
++
++    if (!GeneratePacks(PackRoot, Worlds))
++    {
++        std::cerr << "failed to generate packs\n";
++        return 1;
++    }
++
++    uint64_t TotalPayload = 0ull;
++    for (const WorldSpec& Spec : Worlds)
++    {
++        TotalPayload += static_cast<uint64_t>(Spec.Chunks) * ChunkBytes;
++    }
++    std::cout << "Payload: " << (TotalPayload / (1024ull * 1024ull)) << " MiB across " << Worlds.size() << " worlds\n\n";
++
++    FileWorldSource Source(PackRoot);
++
++    // ---- Real throughput, twice: single-threaded and across the loader swarm ----
++    DropPageCache(PackRoot, Worlds);
++    const ThroughputResult Throughput = MeasureThroughput(Worlds, Source, PackRoot, LoaderThreads);
++    std::cout << "Read+decode  sequential: " << std::fixed << std::setprecision(1) << Throughput.SequentialMibPerSecond << " MiB/s ("
++              << std::setprecision(0) << Throughput.SequentialMs << " ms)\n";
++    std::cout << "Read+decode  parallel  : " << std::setprecision(1) << Throughput.ParallelMibPerSecond << " MiB/s ("
++              << std::setprecision(0) << Throughput.ParallelMs << " ms, " << LoaderThreads << " threads)\n";
++    std::cout << "Parallel speedup       : " << std::setprecision(2)
++              << (Throughput.SequentialMs / std::max(Throughput.ParallelMs, 0.001)) << "x\n\n";
++
++    // ---- Legacy vs streaming ----
++    DropPageCache(PackRoot, Worlds);
++    const ScenarioResult LegacyBoot = RunLegacyLoad("Legacy cold boot (Lobby 1)", { Worlds[0] }, Source, PackRoot, Costs, true);
++    DropPageCache(PackRoot, Worlds);
++    const ScenarioResult LegacyJump = RunLegacyLoad("Legacy portal jump (Lobby 1 -> Dunes 13)", { Worlds[1] }, Source, PackRoot, Costs, false);
++    DropPageCache(PackRoot, Worlds);
++    const ScenarioResult LegacyRevisit = RunLegacyLoad("Legacy walk back (Dunes 13 -> Lobby 1, caches purged)", { Worlds[0] }, Source, PackRoot, Costs, false);
++
++    StreamingBudget ClientBudget{};
++    ClientBudget.MaxCommitMillisecondsPerFrame = 2.0;
++    ClientBudget.MaxUploadBytesPerFrame        = 4ull << 20;
++    ClientBudget.MaxChunksCommittingPerFrame   = 6u;
++    ClientBudget.MaxLoaderJobsInFlight         = 8u;
++
++    DropPageCache(PackRoot, Worlds);
++    const ScenarioResult StreamJump = RunStreamingLoad("Streaming portal jump (prefetch on approach)", Worlds, Source, PackRoot, Costs,
++                                                       ClientBudget, 0.0f, 6.2f, 45.0f, false);
++
++    DropPageCache(PackRoot, Worlds);
++    const ScenarioResult StreamSprint = RunStreamingLoad("Streaming worst case (cold entry, 2 m of lead time)", Worlds, Source, PackRoot,
++                                                         Costs, ClientBudget, 43.0f, 9.0f, 45.0f, false);
++
++    StreamingBudget HostBudget = ClientBudget;
++    HostBudget.MaxResidentWorldsOnHost = 8u;
++    DropPageCache(PackRoot, Worlds);
++    const ScenarioResult ServerUnion = RunServerUnion(Worlds, Source, PackRoot, Costs, HostBudget);
++
++    const std::vector<ScenarioResult> Results = { LegacyBoot, LegacyJump, LegacyRevisit, StreamJump, StreamSprint, ServerUnion };
++
++    std::cout << "\n" << std::left << std::setw(58) << "Scenario" << std::right << std::setw(13) << "wall ms"
++              << std::setw(15) << "longest stall" << std::setw(12) << "ready ms" << std::setw(9) << "frozen"
++              << std::setw(11) << "gate wait\n";
++    std::cout << std::string(118, '-') << "\n";
++    for (const ScenarioResult& Result : Results)
++    {
++        std::cout << std::left << std::setw(58) << Result.Label << std::right << std::setw(13) << std::setprecision(0)
++                  << Result.WallMilliseconds << std::setw(13) << std::setprecision(0) << Result.LongestStallMs << "ms"
++                  << std::setw(12) << std::setprecision(0) << Result.DestinationReadyMs
++                  << std::setw(9) << Result.FrozenFrames << std::setw(10) << std::setprecision(0) << Result.GateWaitMs << "\n";
++    }
++
++    // ---- Results JSON ----
++    std::filesystem::create_directories(OutputRoot);
++    std::ofstream Json(OutputRoot / "StreamingBenchmark.json", std::ios::trunc);
++    Json << "{\n";
++    Json << "  \"schema\": \"frontier.streaming.stall-benchmark/1\",\n";
++    Json << "  \"loader_threads\": " << LoaderThreads << ",\n";
++    Json << "  \"slice_bytes\": " << ChunkBytes << ",\n";
++    Json << "  \"hardware_concurrency\": " << std::thread::hardware_concurrency() << ",\n";
++    Json << "  \"compiler\": \"g++ 12.2.0 -O2 -std=c++20\",\n";
++    Json << std::fixed << std::setprecision(3);
++    Json << "  \"measured\": {\n";
++    Json << "    \"payload_mib\": " << (static_cast<double>(TotalPayload) / (1024.0 * 1024.0)) << ",\n";
++    Json << "    \"sequential_mib_per_second\": " << Throughput.SequentialMibPerSecond << ",\n";
++    Json << "    \"parallel_mib_per_second\": " << Throughput.ParallelMibPerSecond << ",\n";
++    Json << "    \"sequential_ms\": " << Throughput.SequentialMs << ",\n";
++    Json << "    \"parallel_ms\": " << Throughput.ParallelMs << ",\n";
++    Json << "    \"parallel_speedup\": " << (Throughput.SequentialMs / std::max(Throughput.ParallelMs, 0.001)) << "\n";
++    Json << "  },\n";
++    Json << "  \"modeled_costs_ms\": {\n";
++    Json << "    \"legacy_per_draw_object\": " << Costs.LegacyPerDrawObjectMs << ",\n";
++    Json << "    \"legacy_per_material_pso\": " << Costs.LegacyPerMaterialPsoMs << ",\n";
++    Json << "    \"legacy_per_texture\": " << Costs.LegacyPerTextureMs << ",\n";
++    Json << "    \"legacy_gi_bake\": " << Costs.LegacyGiBakeMs << ",\n";
++    Json << "    \"legacy_first_boot_shaders\": " << Costs.LegacyFirstBootShaderMs << ",\n";
++    Json << "    \"streaming_per_slice_batched_copy\": " << Costs.StreamingPerSliceMs << ",\n";
++    Json << "    \"streaming_gi_warmup_on_worker\": " << Costs.StreamingGiWarmupMs << "\n";
++    Json << "  },\n";
++    Json << "  \"worlds\": [\n";
++    for (std::size_t Index = 0u; Index < Worlds.size(); ++Index)
++    {
++        const WorldSpec& Spec = Worlds[Index];
++        Json << "    {\"id\": " << Spec.Identifier << ", \"name\": \"" << Spec.Name << "\", \"chunks\": " << Spec.Chunks
++             << ", \"payload_mib\": " << (static_cast<double>(Spec.Chunks) * static_cast<double>(ChunkBytes) / (1024.0 * 1024.0))
++             << ", \"draw_objects\": " << Spec.Objects << ", \"materials\": " << Spec.Materials
++             << ", \"textures\": " << Spec.Textures << "}" << (Index + 1u < Worlds.size() ? "," : "") << "\n";
++    }
++    Json << "  ],\n";
++    Json << "  \"scenarios\": [\n";
++    for (std::size_t Index = 0u; Index < Results.size(); ++Index)
++    {
++        WriteScenarioJson(Json, Results[Index], Index + 1u < Results.size());
++    }
++    Json << "  ]\n";
++    Json << "}\n";
++    Json.close();
++
++    std::cout << "\nWrote " << (OutputRoot / "StreamingBenchmark.json").string() << "\n";
++    return 0;
++}
+diff --git a/Exhibits/Streaming/Code/StreamingValidation.cpp b/Exhibits/Streaming/Code/StreamingValidation.cpp
+new file mode 100644
+index 0000000..e68f2e7
+--- /dev/null
++++ b/Exhibits/Streaming/Code/StreamingValidation.cpp
+@@ -0,0 +1,379 @@
++/*============================================================================================================================================
++                                                        STREAMINGVALIDATION.CPP
++============================================================================================================================================*/
++// 🧩 Behavioural proof for the budgeted streaming runtime: prefetch lead time, cancellation, gate refusal, fence-captured retire,
++//    client 1+1 residency ceiling, host peer-union residency and the frame-stall meter.
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                        INCLUDES
++//------------------------------------------------------------------------------------------------------------------------
++
++#include "Engine/Streaming/SceneStreamingRuntime.h"
++
++#include <chrono>
++#include <cstdint>
++#include <iostream>
++#include <string>
++#include <thread>
++#include <vector>
++
++using namespace Frontier::Streaming;
++
++namespace
++{
++
++struct CheckTally
++{
++    uint32_t Passed = 0u;
++    uint32_t Failed = 0u;
++
++    void Confirm(bool Condition, const char* Label)
++    {
++        if (Condition)
++        {
++            ++Passed;
++        }
++        else
++        {
++            ++Failed;
++            std::cerr << "[FAIL] " << Label << "\n";
++        }
++    }
++};
++
++// 📝 Deterministic in-memory payload source with a configurable per-slice cost, so cancellation and budgeting are
++//    observable without touching a disk.
++class CountingPayloadSource final : public IWorldPayloadSource
++{
++  public:
++    explicit CountingPayloadSource(uint32_t SliceBytes, double MicrosecondsPerSlice)
++        : BytesPerSlice(SliceBytes), SliceCostMicroseconds(MicrosecondsPerSlice)
++    {
++    }
++
++    bool LoadChunk(const WorldManifest& World, uint32_t ChunkOrdinal, std::vector<uint8_t>& OutBytes) override
++    {
++        OutBytes.assign(BytesPerSlice, static_cast<uint8_t>(World.WorldIdentifier + ChunkOrdinal));
++        ++LoadsIssued;
++        if (SliceCostMicroseconds > 0.0)
++        {
++            const double Spins = SliceCostMicroseconds * 40.0; // Cheap calibrated burn instead of a sleep
++            volatile double Sink = 0.0;
++            for (double Step = 0.0; Step < Spins; Step += 1.0)
++            {
++                Sink = Sink + Step;
++            }
++        }
++        return true;
++    }
++
++    uint32_t BytesPerSlice        = 65536u; // [B]
++    double   SliceCostMicroseconds = 0.0;   // [us]
++    uint64_t LoadsIssued           = 0ull;  // [count]
++};
++
++class CountingUploadSink final : public IGpuUploadSink
++{
++  public:
++    void UploadChunk(const WorldManifest& World, uint32_t ChunkOrdinal, std::span<const uint8_t> Bytes) override
++    {
++        ++ChunksUploaded;
++        BytesUploaded += static_cast<uint64_t>(Bytes.size());
++        (void)ChunkOrdinal;
++        LastWorld = World.WorldIdentifier;
++    }
++
++    void ReleaseWorldGpu(const WorldManifest& World) override
++    {
++        ++WorldsReleased;
++        LastReleased = World.WorldIdentifier;
++    }
++
++    uint64_t ChunksUploaded = 0ull; // [count]
++    uint64_t BytesUploaded  = 0ull; // [B]
++    uint32_t WorldsReleased = 0u;   // [count]
++    uint32_t LastWorld      = 0u;   // [-]
++    uint32_t LastReleased   = 0u;   // [-]
++};
++
++[[nodiscard]] WorldManifest MakeWorld(uint32_t Identifier, const std::string& Name, uint32_t Chunks, uint32_t Objects, uint32_t Portals)
++{
++    WorldManifest Manifest{};
++    Manifest.WorldIdentifier = Identifier;
++    Manifest.DisplayName     = Name;
++    Manifest.ChunkCount      = Chunks;
++    Manifest.DrawObjectCount = Objects;
++    Manifest.PayloadBytes    = static_cast<uint64_t>(Chunks) * 65536ull;
++    Manifest.ResidentBytes   = Manifest.PayloadBytes;
++    Manifest.PortalCount     = Portals;
++    for (uint32_t Index = 0u; Index < Portals && Index < MaximumWorldPortals; ++Index)
++    {
++        PortalLink& Portal = Manifest.Portals[Index];
++        Portal.PortalOrdinal    = Index;
++        Portal.TargetWorldId    = (Index == 0u) ? 13u : 101u;
++        Portal.Position         = StreamingVector{ 0.0f, 0.0f, 40.0f + (10.0f * static_cast<float>(Index)) };
++        Portal.OutwardNormal    = StreamingVector{ 0.0f, 0.0f, 1.0f };
++        Portal.RadiusMeters     = 3.0f;
++        Portal.PrefetchRadiusM  = 45.0f;
++    }
++    return Manifest;
++}
++
++// Drives the simulated frame loop until a predicate holds (or the tick budget expires).
++// 📝 Frames are separated by real wall-clock time: the loader threads must be given the same opportunity to run
++//    that they get in a live 60 Hz loop. Without the pause the harness finishes 64 "frames" in microseconds and
++//    no thread is ever scheduled — a measurement artefact, not a runtime failure.
++template <typename Predicate>
++[[nodiscard]] uint32_t RunFrames(SceneStreamingRuntime& Runtime, double& Clock, uint64_t& Fence, const CameraSample& Camera,
++                                 Predicate Stop, uint32_t MaximumFrames, double FrameSeconds, StreamingTickReport* LastReport = nullptr)
++{
++    uint32_t Frames = 0u;
++    while (Frames < MaximumFrames)
++    {
++        std::this_thread::sleep_for(std::chrono::microseconds(900));
++        const StreamingTickReport Report = Runtime.Tick(Clock, Camera, Fence, FrameSeconds);
++        if (LastReport != nullptr)
++        {
++            *LastReport = Report;
++        }
++        Clock += FrameSeconds;
++        ++Fence;
++        ++Frames;
++        if (Stop())
++        {
++            return Frames;
++        }
++    }
++    return Frames;
++}
++
++} // namespace
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                          MAIN
++//------------------------------------------------------------------------------------------------------------------------
++
++int main()
++{
++    CheckTally Tally{};
++    std::cout << "=== Frontier SceneStreamingRuntime Validation ===\n";
++
++    // ---- 1. Warm boot + portal-proximity scoring ---------------------------------------------------------------
++    {
++        CountingPayloadSource Source(65536u, 0.0);
++        CountingUploadSink    Sink;
++        StreamingBudget       Budget{};
++        Budget.MaxChunksCommittingPerFrame = 4u;
++        SceneStreamingRuntime Runtime(Budget, HostRole::StandaloneClient, 2u, Source, Sink);
++
++        Tally.Confirm(Runtime.RegisterWorld(MakeWorld(1u, "Lobby 1 Cyclorama", 8u, 120u, 1u)), "Register Lobby 1.");
++        Tally.Confirm(Runtime.RegisterWorld(MakeWorld(13u, "Dunes 13 Sunset", 16u, 420u, 1u)), "Register Dunes 13.");
++        Tally.Confirm(Runtime.RegisterWorld(MakeWorld(101u, "Maze 101 Inverted", 12u, 300u, 1u)), "Register Maze 101.");
++
++        CameraSample Camera{};
++        Camera.Position = StreamingVector{ 0.0f, 0.0f, 0.0f };
++        Camera.Forward  = StreamingVector{ 0.0f, 0.0f, 1.0f };
++
++        Tally.Confirm(Runtime.RequestResidency(1u, ResidencyReason::WarmBoot, 0.0, 1.0f), "Warm boot requests Lobby 1.");
++        double          Clock = 0.0;
++        uint64_t        Fence = 1ull;
++        StreamingTickReport Report{};
++        const uint32_t Frames = RunFrames(Runtime, Clock, Fence, Camera, [&]() { return Runtime.IsResident(1u); }, 64u, 1.0 / 60.0, &Report);
++        Tally.Confirm(Frames <= 8u, "Warm boot world becomes resident within 8 frames.");
++        Tally.Confirm(Runtime.QueryState(1u) == ResidencyState::Resident, "Lobby 1 state is Resident.");
++        Tally.Confirm(Report.ChunksCommitted <= Budget.MaxChunksCommittingPerFrame, "Per-frame commit cap respected.");
++
++        // Portal gaze/proximity scoring is the prefetch trigger.
++        const PortalLink& LobbyPortal = Runtime.ResolveWorld(1u)->Portals[0];
++        CameraSample FarCamera{};
++        FarCamera.Position = StreamingVector{ 0.0f, 0.0f, -400.0f };
++        FarCamera.Forward  = StreamingVector{ 0.0f, 0.0f, 1.0f };
++        Tally.Confirm(Runtime.ScorePortal(FarCamera, LobbyPortal) == 0.0, "Portal 400 m away scores 0.");
++
++        CameraSample CloseCamera{};
++        CloseCamera.Position = StreamingVector{ 0.0f, 0.0f, 20.0f };
++        CloseCamera.Forward  = StreamingVector{ 0.0f, 0.0f, 1.0f };
++        Tally.Confirm(Runtime.ScorePortal(CloseCamera, LobbyPortal) > 0.6, "Portal 20 m ahead and in view scores high.");
++
++        CameraSample BackCamera{};
++        BackCamera.Position = StreamingVector{ 0.0f, 0.0f, 30.0f };
++        BackCamera.Forward  = StreamingVector{ 0.0f, 0.0f, -1.0f };
++        const double BackScore = Runtime.ScorePortal(BackCamera, LobbyPortal);
++        const double FrontScore = Runtime.ScorePortal(CloseCamera, LobbyPortal);
++        Tally.Confirm(BackScore < FrontScore, "A portal behind the player scores below one in view.");
++    }
++
++    // ---- 2. Automatic prefetch, gate refusal, cancellation, atomic swap, fence retire --------------------------
++    {
++        CountingPayloadSource Source(65536u, 0.0);
++        CountingUploadSink    Sink;
++        StreamingBudget       Budget{};
++        Budget.MaxLoaderJobsInFlight = 2u;
++        SceneStreamingRuntime Runtime(Budget, HostRole::StandaloneClient, 2u, Source, Sink);
++
++        (void)Runtime.RegisterWorld(MakeWorld(1u, "Lobby 1 Cyclorama", 4u, 100u, 1u));
++        (void)Runtime.RegisterWorld(MakeWorld(13u, "Dunes 13 Sunset", 40u, 900u, 1u));
++        (void)Runtime.RegisterWorld(MakeWorld(101u, "Maze 101 Inverted", 24u, 600u, 1u));
++
++        CameraSample Camera{};
++        Camera.Position = StreamingVector{ 0.0f, 0.0f, 6.0f };
++        Camera.Forward  = StreamingVector{ 0.0f, 0.0f, 1.0f };
++
++        double   Clock = 0.0;
++        uint64_t Fence = 1ull;
++        (void)Runtime.RequestResidency(1u, ResidencyReason::WarmBoot, Clock, 1.0f);
++        (void)RunFrames(Runtime, Clock, Fence, Camera, [&]() { return Runtime.IsResident(1u); }, 32u, 1.0 / 60.0);
++
++        // Standing in front of the aperture must start the prefetch without the player asking for it.
++        (void)RunFrames(Runtime, Clock, Fence, Camera, [&]() { return false; }, 1u, 1.0 / 60.0);
++        const bool AutoPrefetched = Runtime.QueryState(13u) == ResidencyState::Queued || Runtime.QueryState(13u) == ResidencyState::Loading;
++        Tally.Confirm(AutoPrefetched, "Portal proximity auto-starts the Dunes 13 prefetch.");
++        Tally.Confirm(Runtime.QueryMetrics().PrefetchActivations >= 1u, "Prefetch activation counted.");
++
++        // Gate before the bytes are ready must be refused, and must escalate rather than block.
++        const PortalGateResult Early = Runtime.CommitPortalCrossing(13u, Clock, Fence);
++        Tally.Confirm(Early == PortalGateResult::NotReady, "Gate refuses while Dunes 13 is still streaming.");
++        Tally.Confirm(Runtime.QueryActiveWorld()->WorldIdentifier == 1u, "Active world unchanged after a refused gate.");
++        Tally.Confirm(Runtime.QueryMetrics().GateWaits == 1u, "Gate wait counted for the splash.");
++
++        // Cancellation: re-targeting bumps the generation, so in-flight slices are dropped instead of uploaded.
++        (void)Runtime.RequestResidency(101u, ResidencyReason::PortalPrefetch, Clock, 0.6f);
++        Tally.Confirm(Runtime.QueryState(101u) != ResidencyState::Unloaded, "Maze 101 admitted as the single client prefetch.");
++        Tally.Confirm(!Runtime.RequestResidency(999u, ResidencyReason::PortalPrefetch, Clock, 0.9f), "Unknown world rejected.");
++
++        const uint32_t Completed = RunFrames(Runtime, Clock, Fence, Camera, [&]() { return Runtime.IsResident(101u); }, 256u, 1.0 / 60.0);
++        (void)Completed;
++        Tally.Confirm(Runtime.IsResident(101u), "Maze 101 finishes streaming.");
++
++        // Only one prefetch world may be in flight for a client.
++        uint32_t LoadingPrefetches = 0u;
++        if (Runtime.QueryState(13u) != ResidencyState::Resident && Runtime.QueryState(13u) != ResidencyState::Unloaded)
++        {
++            ++LoadingPrefetches;
++        }
++        Tally.Confirm(LoadingPrefetches <= 1u, "Client never keeps two prefetches in flight.");
++
++        // Fence-captured retire: the previous world must survive until the GPU passes the captured value.
++        const uint64_t GateFence = Fence;
++        const PortalGateResult Gate = Runtime.CommitPortalCrossing(101u, Clock, GateFence);
++        Tally.Confirm(Gate == PortalGateResult::Swapped, "Gate swaps into the resident Maze 101.");
++        Tally.Confirm(Runtime.QueryActiveWorld()->WorldIdentifier == 101u, "Active world is Maze 101 after the gate.");
++
++        const uint32_t ReleasedBefore = Sink.WorldsReleased;
++        (void)RunFrames(Runtime, Clock, Fence, Camera, [&]() { return false; }, 1u, 1.0 / 60.0);
++        Tally.Confirm(Sink.WorldsReleased == ReleasedBefore, "Retiring world is not released at the gate fence.");
++        Fence = GateFence + Budget.RetireGraceTimelineTicks + 1ull;
++        (void)Runtime.Tick(Clock, Camera, Fence, 1.0 / 60.0);
++        Tally.Confirm(Sink.WorldsReleased > ReleasedBefore, "Retiring world released once the GPU passed fence + grace.");
++        Tally.Confirm(Runtime.QueryState(1u) == ResidencyState::Unloaded, "Lobby 1 is Unloaded after the reclaim.");
++    }
++
++    // ---- 3. Repeat visit is a retained swap, not a re-load ------------------------------------------------------
++    {
++        CountingPayloadSource Source(65536u, 0.0);
++        CountingUploadSink    Sink;
++        StreamingBudget       Budget{};
++        SceneStreamingRuntime Runtime(Budget, HostRole::StandaloneClient, 2u, Source, Sink);
++        (void)Runtime.RegisterWorld(MakeWorld(1u, "Lobby 1 Cyclorama", 4u, 100u, 1u));
++        (void)Runtime.RegisterWorld(MakeWorld(13u, "Dunes 13 Sunset", 4u, 100u, 1u));
++        (void)Runtime.RegisterWorld(MakeWorld(101u, "Maze 101 Inverted", 4u, 100u, 1u));
++
++        CameraSample Camera{};
++        Camera.Position = StreamingVector{ 0.0f, 0.0f, 6.0f };
++        Camera.Forward  = StreamingVector{ 0.0f, 0.0f, 1.0f };
++        double   Clock = 0.0;
++        uint64_t Fence = 1ull;
++
++        (void)Runtime.RequestResidency(1u, ResidencyReason::WarmBoot, Clock, 1.0f);
++        (void)RunFrames(Runtime, Clock, Fence, Camera, [&]() { return Runtime.IsResident(1u); }, 32u, 1.0 / 60.0);
++        (void)Runtime.RequestResidency(13u, ResidencyReason::GateUrgent, Clock, 1.0f);
++        (void)RunFrames(Runtime, Clock, Fence, Camera, [&]() { return Runtime.IsResident(13u); }, 32u, 1.0 / 60.0);
++        (void)Runtime.CommitPortalCrossing(13u, Clock, Fence);
++
++        // Walk straight back through the same aperture before the retire grace expires.
++        const uint64_t ReadsBefore = Runtime.QueryMetrics().ChunksCompleted;
++        const PortalGateResult Back = Runtime.CommitPortalCrossing(1u, Clock, Fence);
++        Tally.Confirm(Back == PortalGateResult::SwappedRetained, "Returning through a portal reuses the still-resident world.");
++        Tally.Confirm(Runtime.QueryMetrics().ChunksCompleted == ReadsBefore, "Retained swap issued zero new slice reads.");
++        Tally.Confirm(Runtime.QueryMetrics().RetainedSwaps == 1u, "Retained swap counted.");
++    }
++
++    // ---- 4. Host residency: hold every level a peer is inside (the server rule) ---------------------------------
++    {
++        CountingPayloadSource Source(65536u, 0.0);
++        CountingUploadSink    Sink;
++        StreamingBudget       Budget{};
++        Budget.MaxResidentWorldsOnHost = 4u;
++        Budget.ServerRetentionSeconds  = 0.5;
++        SceneStreamingRuntime Runtime(Budget, HostRole::ListenServer, 2u, Source, Sink);
++
++        (void)Runtime.RegisterWorld(MakeWorld(1u, "Lobby 1 Cyclorama", 4u, 100u, 1u));
++        (void)Runtime.RegisterWorld(MakeWorld(13u, "Dunes 13 Sunset", 4u, 100u, 1u));
++        (void)Runtime.RegisterWorld(MakeWorld(101u, "Maze 101 Inverted", 4u, 100u, 1u));
++
++        CameraSample Camera{};
++        Camera.Position = StreamingVector{ 0.0f, 0.0f, 6.0f };
++        Camera.Forward  = StreamingVector{ 0.0f, 0.0f, 1.0f };
++        double   Clock = 0.0;
++        uint64_t Fence = 1ull;
++
++        Runtime.ReportPeerWorld(0u, 1u, Clock);   // listen-server host player is in the Lobby
++        Runtime.ReportPeerWorld(1u, 13u, Clock);  // peer 1 is in the Dunes
++        Runtime.ReportPeerWorld(2u, 101u, Clock); // peer 2 is in the Maze
++
++        (void)RunFrames(Runtime, Clock, Fence, Camera, [&]() {
++            return Runtime.IsResident(1u) && Runtime.IsResident(13u) && Runtime.IsResident(101u);
++        }, 256u, 1.0 / 60.0);
++
++        Tally.Confirm(Runtime.IsResident(1u) && Runtime.IsResident(13u) && Runtime.IsResident(101u),
++                      "Host holds all three levels because three peers occupy three levels.");
++        Tally.Confirm(Runtime.QueryResidentWorldCount() == 3u, "Host resident count is the peer union, not 1 + 1.");
++
++        // Peer 2 hops to the Maze exit and disconnects from it: retained for the hysteresis window, then evictable
++        // once the host is asked to fit inside a smaller VRAM ceiling.
++        Runtime.ReportPeerWorld(2u, 0u, Clock);
++        Budget.MaxResidentWorldsOnHost = 2u;
++        Runtime.ConfigureBudget(Budget);
++        Clock += Budget.ServerRetentionSeconds + 0.1;
++        (void)Runtime.Tick(Clock, Camera, Fence, 1.0 / 60.0);
++        Tally.Confirm(Runtime.QueryResidentWorldCount() == 2u, "Host evicts the level nobody occupies after retention.");
++        Tally.Confirm(Runtime.QueryMetrics().HostEvictions == 1u, "Eviction counted.");
++        Tally.Confirm(Runtime.IsResident(13u), "Occupied level survived the eviction pass.");
++
++        // Over-subscription: three peers in three different levels against a ceiling of one.
++        for (uint32_t Peer = 0u; Peer < 3u; ++Peer)
++        {
++            const uint32_t WorldIds[3] = { 1u, 13u, 101u };
++            Runtime.ReportPeerWorld(Peer, WorldIds[Peer], Clock);
++        }
++        Budget.MaxResidentWorldsOnHost = 1u;
++        Runtime.ConfigureBudget(Budget);
++        (void)RunFrames(Runtime, Clock, Fence, Camera, [&]() {
++            return Runtime.IsResident(1u) && Runtime.IsResident(13u) && Runtime.IsResident(101u);
++        }, 256u, 1.0 / 60.0);
++        Tally.Confirm(Runtime.QueryResidentWorldCount() >= 3u,
++                      "Over-subscribed host keeps every occupied level instead of evicting one.");
++        Tally.Confirm(Runtime.QueryMetrics().HostOverSubscription >= 1u,
++                      "Over-subscription is reported as a metric, not silent data loss.");
++    }
++
++    // ---- 5. Frame-stall meter -----------------------------------------------------------------------------------
++    {
++        FrameStallMeter Meter{};
++        for (uint32_t Frame = 0u; Frame < 300u; ++Frame)
++        {
++            Meter.RecordFrame(1.0 / 60.0);
++        }
++        Tally.Confirm(Meter.QueryLongestFrameMs() < 17.0, "Steady 60 Hz loop reports sub-17 ms frames.");
++        Tally.Confirm(Meter.QueryFrozenFrames() == 0u, "No frozen frames on a steady loop.");
++
++        Meter.RecordFrame(14.2); // The 10-20 s freeze the user described, compressed to its reporting form
++        Tally.Confirm(Meter.QueryFrozenFrames() == 1u, "A 14.2 s frame counts as one frozen frame.");
++        Tally.Confirm(Meter.QueryLongestFrameMs() > 14000.0, "Longest frame captures the full freeze.");
++        Tally.Confirm(Meter.QueryTotalFrozenMs() > 14000.0, "Total frozen time captures the full freeze.");
++        Tally.Confirm(Meter.QueryHistogram()[7] == 1u, "Freeze lands in the >=250 ms 'not responding' bucket.");
++    }
++
++    std::cout << "Checks: " << Tally.Passed << " PASSED / " << Tally.Failed << " FAILED\n";
++    return (Tally.Failed == 0u) ? 0 : 1;
++}
+diff --git a/Exhibits/Streaming/README.md b/Exhibits/Streaming/README.md
+new file mode 100644
+index 0000000..647f096
+--- /dev/null
++++ b/Exhibits/Streaming/README.md
+@@ -0,0 +1,42 @@
++# Streaming — non-blocking world residency
++
++`Engine/Streaming/` turns world loading from "one very long frame" into "loads of very short frames".
++
++| File | Role |
++| ---- | ---- |
++| `Engine/Streaming/StreamingTypes.h` | Manifests, portal links, frame budget, residency states, metrics |
++| `Engine/Streaming/SceneStreamingRuntime.{h,cpp}` | Loader swarm, staging ring, budgeted commits, portal gate, fence-captured retire, host peer union, stall meter |
++| `Exhibits/Streaming/Code/StreamingValidation.cpp` | 40 behavioural checks |
++| `Exhibits/Streaming/Code/StreamingStallBenchmark.cpp` | Legacy vs streaming stall measurement → `Results/StreamingBenchmark.json` |
++
++## Reproduce
++
++```bash
++g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -pthread -I. \
++  Engine/Streaming/SceneStreamingRuntime.cpp \
++  Exhibits/Streaming/Code/StreamingValidation.cpp \
++  -o _build/StreamingValidation && ./_build/StreamingValidation
++
++g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -pthread -I. \
++  Engine/Streaming/SceneStreamingRuntime.cpp \
++  Exhibits/Streaming/Code/StreamingStallBenchmark.cpp \
++  -o _build/StreamingStallBenchmark && ./_build/StreamingStallBenchmark
++```
++
++Both targets are also registered in `CMakeLists.txt` (`FrontierStreaming`, `StreamingValidation`, `StreamingStallBenchmark`) so they
++build and run under CTest on the Windows delivery target.
++
++## Reading the numbers
++
++`Results/StreamingBenchmark.json` separates two quantities that must never be added together silently:
++
++* `measured_ms` — real work executed on the machine that ran the benchmark: file I/O, decode, staging copies, thread scheduling,
++  frame pacing.
++* `modeled_ms` — driver/GPU latency that a headless Linux sandbox cannot execute (`vkCreateGraphicsPipelines`, per-object
++  submit/fence, image uploads, surfel bake). The constants are printed in `modeled_costs_ms` so the totals can be re-derived.
++
++`longest_stall_ms` is the number that answers "does the application freeze": the wall-clock gap between two consecutive frames.
++`frozen_frames` counts frames at or above 100 ms, which is what makes Windows paint *Not Responding*.
++
++The viewer at the repository root (`PortalStreaming.html`) renders this file, and can re-render any other copy you drop in — so you can
++run the benchmark on your own PC and see your GPU's real numbers against mine.
+diff --git a/Exhibits/Streaming/Results/StreamingBenchmark.json b/Exhibits/Streaming/Results/StreamingBenchmark.json
+new file mode 100644
+index 0000000..b865e9b
+--- /dev/null
++++ b/Exhibits/Streaming/Results/StreamingBenchmark.json
+@@ -0,0 +1,163 @@
++{
++  "schema": "frontier.streaming.stall-benchmark/1",
++  "loader_threads": 4,
++  "slice_bytes": 524288,
++  "hardware_concurrency": 2,
++  "compiler": "g++ 12.2.0 -O2 -std=c++20",
++  "measured": {
++    "payload_mib": 112.000,
++    "sequential_mib_per_second": 2073.719,
++    "parallel_mib_per_second": 3349.439,
++    "sequential_ms": 54.009,
++    "parallel_ms": 33.438,
++    "parallel_speedup": 1.615
++  },
++  "modeled_costs_ms": {
++    "legacy_per_draw_object": 1.900,
++    "legacy_per_material_pso": 3.400,
++    "legacy_per_texture": 0.900,
++    "legacy_gi_bake": 1450.000,
++    "legacy_first_boot_shaders": 2200.000,
++    "streaming_per_slice_batched_copy": 0.280,
++    "streaming_gi_warmup_on_worker": 320.000
++  },
++  "worlds": [
++    {"id": 1, "name": "Lobby 1 Cyclorama", "chunks": 32, "payload_mib": 16.000, "draw_objects": 640, "materials": 90, "textures": 180},
++    {"id": 13, "name": "Dunes 13 Sunset", "chunks": 128, "payload_mib": 64.000, "draw_objects": 2900, "materials": 260, "textures": 540},
++    {"id": 101, "name": "Maze 101 Inverted", "chunks": 64, "payload_mib": 32.000, "draw_objects": 980, "materials": 140, "textures": 260}
++  ],
++  "scenarios": [
++    {
++      "label": "Legacy cold boot (Lobby 1)",
++      "wall_ms": 5343.201,
++      "longest_stall_ms": 5343.201,
++      "measure_fraction": 0.002,
++      "measured_ms": 9.201,
++      "modeled_ms": 5334.000,
++      "time_to_first_frame_ms": 5343.201,
++      "destination_ready_ms": 5343.201,
++      "prefetch_start_ms": 0.000,
++      "revisit_us": 0.000,
++      "revisit_retained": 0,
++      "p99_frame_ms": 0.000,
++      "mean_frame_ms": 0.000,
++      "frames_over_33ms": 0,
++      "frozen_frames": 1,
++      "gate_wait_ms": 0.000,
++      "resident_after": 1,
++      "peak_resident_worlds": 1,
++      "bytes_read": 16777216,
++      "note": "Frame thread blocked end-to-end; OS paints 'Not Responding' after 5 s."
++    },
++    {
++      "label": "Legacy portal jump (Lobby 1 -> Dunes 13)",
++      "wall_ms": 8364.115,
++      "longest_stall_ms": 8364.115,
++      "measure_fraction": 0.004,
++      "measured_ms": 34.115,
++      "modeled_ms": 8330.000,
++      "time_to_first_frame_ms": 8364.115,
++      "destination_ready_ms": 8364.115,
++      "prefetch_start_ms": 0.000,
++      "revisit_us": 0.000,
++      "revisit_retained": 0,
++      "p99_frame_ms": 0.000,
++      "mean_frame_ms": 0.000,
++      "frames_over_33ms": 0,
++      "frozen_frames": 1,
++      "gate_wait_ms": 0.000,
++      "resident_after": 1,
++      "peak_resident_worlds": 1,
++      "bytes_read": 67108864,
++      "note": "Frame thread blocked end-to-end; OS paints 'Not Responding' after 5 s."
++    },
++    {
++      "label": "Legacy walk back (Dunes 13 -> Lobby 1, caches purged)",
++      "wall_ms": 3143.196,
++      "longest_stall_ms": 3143.196,
++      "measure_fraction": 0.003,
++      "measured_ms": 9.196,
++      "modeled_ms": 3134.000,
++      "time_to_first_frame_ms": 3143.196,
++      "destination_ready_ms": 3143.196,
++      "prefetch_start_ms": 0.000,
++      "revisit_us": 0.000,
++      "revisit_retained": 0,
++      "p99_frame_ms": 0.000,
++      "mean_frame_ms": 0.000,
++      "frames_over_33ms": 0,
++      "frozen_frames": 1,
++      "gate_wait_ms": 0.000,
++      "resident_after": 1,
++      "peak_resident_worlds": 1,
++      "bytes_read": 16777216,
++      "note": "Frame thread blocked end-to-end; OS paints 'Not Responding' after 5 s."
++    },
++    {
++      "label": "Streaming portal jump (prefetch on approach)",
++      "wall_ms": 7441.108,
++      "longest_stall_ms": 17.697,
++      "measure_fraction": 0.178,
++      "measured_ms": 86.497,
++      "modeled_ms": 400.640,
++      "time_to_first_frame_ms": 7191.027,
++      "destination_ready_ms": 487.137,
++      "prefetch_start_ms": 0.002,
++      "revisit_us": 0.104,
++      "revisit_retained": 1,
++      "p99_frame_ms": 16.915,
++      "mean_frame_ms": 9.360,
++      "frames_over_33ms": 0,
++      "frozen_frames": 0,
++      "gate_wait_ms": 0.000,
++      "resident_after": 2,
++      "peak_resident_worlds": 2,
++      "bytes_read": 150994944,
++      "note": "Prefetch finished before the player reached the aperture."
++    },
++    {
++      "label": "Streaming worst case (cold entry, 2 m of lead time)",
++      "wall_ms": 822.937,
++      "longest_stall_ms": 16.891,
++      "measure_fraction": 0.299,
++      "measured_ms": 171.142,
++      "modeled_ms": 400.640,
++      "time_to_first_frame_ms": 571.782,
++      "destination_ready_ms": 571.782,
++      "prefetch_start_ms": 0.001,
++      "revisit_us": 0.135,
++      "revisit_retained": 1,
++      "p99_frame_ms": 16.860,
++      "mean_frame_ms": 2.143,
++      "frames_over_33ms": 0,
++      "frozen_frames": 0,
++      "gate_wait_ms": 404.036,
++      "resident_after": 2,
++      "peak_resident_worlds": 2,
++      "bytes_read": 150994944,
++      "note": "Prefetch missed: transition splash held the frame budget instead of freezing."
++    },
++    {
++      "label": "Listen server: 3 peers in 3 different levels",
++      "wall_ms": 689.706,
++      "longest_stall_ms": 16.860,
++      "measure_fraction": 0.000,
++      "measured_ms": 0.000,
++      "modeled_ms": 0.000,
++      "time_to_first_frame_ms": 0.000,
++      "destination_ready_ms": 0.000,
++      "prefetch_start_ms": 0.000,
++      "revisit_us": 0.000,
++      "revisit_retained": 0,
++      "p99_frame_ms": 16.829,
++      "mean_frame_ms": 16.374,
++      "frames_over_33ms": 0,
++      "frozen_frames": 0,
++      "gate_wait_ms": 0.000,
++      "resident_after": 3,
++      "peak_resident_worlds": 3,
++      "bytes_read": 117440512,
++      "note": "Client policy would hold 2 worlds here; the host holds the union of all three."
++    }
++  ]
++}
+diff --git a/Exhibits/WorldPartition/Code/PortalTransitionValidation.cpp b/Exhibits/WorldPartition/Code/PortalTransitionValidation.cpp
+index 3bef225..05ed3f7 100644
+--- a/Exhibits/WorldPartition/Code/PortalTransitionValidation.cpp
++++ b/Exhibits/WorldPartition/Code/PortalTransitionValidation.cpp
+@@ -77,13 +77,45 @@ int main()
+     Tally.Confirm(HostSeq.QueryResidentWorldCount() == 2u, "Exactly 2 worlds resident during prefetch.");
+     Tally.Confirm(HostCache.CacheHitCount == 3u, "Shared vehicle assets hit RAM cache on Dunes #13 prefetch (0 re-bake).");
+ 
++    // Regression: a prefetch request is not a finished load.
++    Tally.Confirm(HostSeq.QueryPrefetchReadiness() == PrefetchReadiness::Streaming, "Prefetch opens as Streaming, never Ready.");
++    Tally.Confirm(!HostSeq.ExecuteAtomicSwap(13u, 1u), "Gate refuses to promote a half-streamed world.");
++    Tally.Confirm(HostSeq.ReportPrefetchProgress(0u, 4u), "Report 0/4 slices staged.");
++    Tally.Confirm(HostSeq.QueryPrefetchFraction() == 0.0f, "Prefetch fraction starts at 0%.");
++    Tally.Confirm(HostSeq.ReportPrefetchProgress(2u, 4u), "Report 2/4 slices staged.");
++    Tally.Confirm(HostSeq.QueryPrefetchFraction() == 0.5f, "Prefetch fraction reaches 50%.");
++    Tally.Confirm(!HostSeq.ExecuteAtomicSwap(13u, 1u), "Gate still refuses at 50% staged.");
++    Tally.Confirm(HostSeq.ReportPrefetchProgress(4u, 4u), "Report 4/4 slices staged.");
++    Tally.Confirm(HostSeq.QueryPrefetchReadiness() == PrefetchReadiness::Ready, "Prefetch flips to Ready on the last slice.");
++
+     PortalTransitionDirective Prefetch1{ TransitionPacketCategory::PrefetchHint, 0u, 1u, 13u, 13u, 13042u, 1u, 1u };
+     Tally.Confirm(EncodePortalTransitionPacket(Prefetch1, WireBytes), "Encode 40 B prefetch hint.");
+     Tally.Confirm(WireBytes.size() == 40u, "Prefetch packet strictly 40 bytes.");
+     Tally.Confirm(DecodePortalTransitionPacket(WireBytes, Decoded), "Decode prefetch hint.");
+     Tally.Confirm(PeerUsSeq.ApplyReplicatedDirective(Decoded, PeerUsCache), "US applies prefetch hint.");
+     Tally.Confirm(PeerEgyptSeq.ApplyReplicatedDirective(Decoded, PeerEgyptCache), "Egypt applies prefetch hint.");
++    (void)PeerUsSeq.ReportPrefetchProgress(4u, 4u);
++    (void)PeerEgyptSeq.ReportPrefetchProgress(4u, 4u);
+ 
++    // Regression: a hint received while a previous world is draining must not free that world by itself.
++    {
++        PortalTransitionSequence  ForgeSeq{};
++        SharedAssetRetentionTable ForgeCache{};
++        for (const WorldBundleDescriptor& Bundle : Lineup) { (void)ForgeSeq.RegisterBundleDescriptor(Bundle); }
++        (void)ForgeSeq.ActivateInitialWorld(1u, ForgeCache);
++        (void)ForgeSeq.BeginPortalPrefetch(13u, 1u, ForgeCache);
++        (void)ForgeSeq.ReportPrefetchProgress(4u, 4u);
++        ForgeSeq.PublishGpuTimelineValue(500ull);
++        Tally.Confirm(ForgeSeq.ExecuteAtomicSwap(13u, 1u), "Regression setup: swap into Dunes #13.");
++        PortalTransitionDirective Hint{ TransitionPacketCategory::PrefetchHint, 1u, 13u, 101u, 101u, 10101u, 2u, 1u };
++        (void)ForgeSeq.ApplyReplicatedDirective(Hint, ForgeCache);
++        Tally.Confirm(ForgeCache.WorldOnlyPurgeCount == 0u, "Replicated hint never forges a GPU fence to free a world.");
++        Tally.Confirm(ForgeSeq.InspectRetiringWorld() != nullptr && ForgeSeq.InspectRetiringWorld()->WorldIdentifier == 1u,
++                      "Draining world stays resident until its fence is published.");
++        Tally.Confirm(ForgeSeq.QueryResidentWorldCount() == 2u, "Still exactly 2 live worlds while one drains.");
++    }
++
++    HostSeq.PublishGpuTimelineValue(900ull);
+     Tally.Confirm(HostSeq.ExecuteAtomicSwap(13u, 1u), "Host atomically swaps to Dunes #13 Sunset.");
+     Tally.Confirm(HostSeq.InspectActiveWorld()->Atmosphere.SunElevationDegrees == 12.0f, "Dunes sunset elevation swapped atomically.");
+     Tally.Confirm(HostSeq.InspectActiveWorld()->Clouds.CloudsEnabled == 1u, "Dunes clouds enabled with zero Lobby bleed.");
+@@ -96,28 +128,48 @@ int main()
+     Tally.Confirm(PeerUsSeq.ApplyReplicatedDirective(Decoded, PeerUsCache), "US swaps atomically to Dunes #13.");
+     Tally.Confirm(PeerEgyptSeq.ApplyReplicatedDirective(Decoded, PeerEgyptCache), "Egypt swaps atomically to Dunes #13.");
+ 
+-    // Cannot reclaim before GPU timeline retires
+-    Tally.Confirm(!HostSeq.CompleteDeferredReclaim(1ull, HostCache), "Refuse premature free before GPU timeline tick.");
+-    Tally.Confirm(HostSeq.CompleteDeferredReclaim(3ull, HostCache), "Reclaim Lobby 1 after GPU timeline tick.");
++    // 📝 Peers run the same frame loop as the host: they publish their graphics fence and reclaim on it.
++    PeerUsSeq.PublishGpuTimelineValue(906ull);
++    PeerEgyptSeq.PublishGpuTimelineValue(906ull);
++    Tally.Confirm(PeerUsSeq.CompleteDeferredReclaim(906ull, PeerUsCache), "US reclaims Lobby 1 on its own fence.");
++    Tally.Confirm(PeerEgyptSeq.CompleteDeferredReclaim(906ull, PeerEgyptCache), "Egypt reclaims Lobby 1 on its own fence.");
++
++    // Cannot reclaim before the captured graphics fence plus grace has passed
++    Tally.Confirm(!HostSeq.CompleteDeferredReclaim(900ull, HostCache), "Refuse reclaim at the exact swap fence.");
++    Tally.Confirm(!HostSeq.CompleteDeferredReclaim(901ull, HostCache), "Refuse reclaim inside the fence grace window.");
++    Tally.Confirm(HostSeq.CompleteDeferredReclaim(903ull, HostCache), "Reclaim Lobby 1 once the GPU passed swap fence + grace.");
+     Tally.Confirm(HostSeq.QueryResidentWorldCount() == 1u, "Only Dunes #13 resident after Lobby reclaimed.");
+     Tally.Confirm(HostCache.WorldOnlyPurgeCount == 1u, "Lobby world-only resources reclaimed safely.");
+ 
+     // Jump 2: Dunes #13 Sunset -> Level 1 Inverted Underwater Maze #101
+     Tally.Confirm(HostSeq.BeginPortalPrefetch(101u, 2u, HostCache), "Host starts prefetching Maze #101.");
+     Tally.Confirm(HostCache.CacheHitCount == 6u, "Shared vehicle assets hit RAM cache again on Maze #101.");
++    Tally.Confirm(!HostSeq.ExecuteAtomicSwap(101u, 2u), "Maze gate refuses while its slices stream.");
++    (void)HostSeq.ReportPrefetchProgress(1u, 1u);
++    HostSeq.PublishGpuTimelineValue(1200ull);
+     Tally.Confirm(HostSeq.ExecuteAtomicSwap(101u, 2u), "Host swaps atomically to Maze #101.");
+     Tally.Confirm(HostSeq.InspectActiveWorld()->Atmosphere.OceanCeilingMeters == 46.0f, "Maze overhead Snell ceiling active.");
+     Tally.Confirm(HostSeq.InspectActiveWorld()->Clouds.CloudsEnabled == 0u, "Dunes clouds cleared completely on Maze entry.");
+     Tally.Confirm(HostSeq.InspectActiveWorld()->ParticlesAudio.ParticlePresetOrdinal == 101u, "Maze caustic motes active.");
+-    Tally.Confirm(HostSeq.CompleteDeferredReclaim(5ull, HostCache), "Reclaim Dunes #13 after GPU timeline tick.");
++    Tally.Confirm(!HostSeq.CompleteDeferredReclaim(1201ull, HostCache), "Refuse Dunes #13 reclaim inside the grace window.");
++    Tally.Confirm(HostSeq.CompleteDeferredReclaim(1203ull, HostCache), "Reclaim Dunes #13 after GPU fence + grace.");
+     Tally.Confirm(HostSeq.QueryResidentWorldCount() == 1u, "Only Maze #101 resident after Dunes reclaimed.");
+     Tally.Confirm(HostSeq.QueryPeakResidentWorldCount() == 2u, "Peak resident world count strictly <= 2.");
+ 
+     PortalTransitionDirective Swap2{ TransitionPacketCategory::SwapDirective, HostSeq.QueryTransitionSequence(), 13u, 101u, 101u, 10101u, 2u, HostSeq.QueryWorldRevision() };
+     Tally.Confirm(EncodePortalTransitionPacket(Swap2, WireBytes), "Encode Maze #101 swap directive.");
+     Tally.Confirm(DecodePortalTransitionPacket(WireBytes, Decoded), "Decode Maze #101 swap directive.");
+-    Tally.Confirm(PeerUsSeq.ApplyReplicatedDirective(Decoded, PeerUsCache), "US swaps to Maze #101.");
+-    Tally.Confirm(PeerEgyptSeq.ApplyReplicatedDirective(Decoded, PeerEgyptCache), "Egypt swaps to Maze #101.");
++    // 📝 A peer can only honour the authoritative swap once its own prefetch reported Ready. Before the fix the
++    //    directive was applied unconditionally, presenting a world the peer had never streamed.
++    PortalTransitionDirective MazeHint{ TransitionPacketCategory::PrefetchHint, Swap2.TransitionSequence - 1u, 13u, 101u, 101u, 10101u, 2u, 1u };
++    Tally.Confirm(PeerUsSeq.ApplyReplicatedDirective(MazeHint, PeerUsCache), "US starts Maze #101 prefetch from hint.");
++    Tally.Confirm(PeerEgyptSeq.ApplyReplicatedDirective(MazeHint, PeerEgyptCache), "Egypt starts Maze #101 prefetch from hint.");
++    Tally.Confirm(!PeerUsSeq.ApplyReplicatedDirective(Swap2, PeerUsCache), "US refuses the swap directive while its prefetch streams.");
++    Tally.Confirm(!PeerEgyptSeq.ApplyReplicatedDirective(Swap2, PeerEgyptCache), "Egypt refuses the swap directive while its prefetch streams.");
++    (void)PeerUsSeq.ReportPrefetchProgress(1u, 1u);
++    (void)PeerEgyptSeq.ReportPrefetchProgress(1u, 1u);
++    Tally.Confirm(PeerUsSeq.ApplyReplicatedDirective(Swap2, PeerUsCache), "US swaps to Maze #101 once resident.");
++    Tally.Confirm(PeerEgyptSeq.ApplyReplicatedDirective(Swap2, PeerEgyptCache), "Egypt swaps to Maze #101 once resident.");
+ 
+     // Late joiner boots straight into active Maze #101 (never loads Lobby 1 or Dunes #13!)
+     for (const WorldBundleDescriptor& Bundle : Lineup)

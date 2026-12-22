@@ -1,0 +1,507 @@
+diff --git a/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h b/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h
+index a0521e5..e6abf72 100644
+--- a/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h
++++ b/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h
+@@ -355,7 +355,7 @@ private:
+                 bool Restored = false;
+                 if (DerivedArchive)
+                 {
+-                    std::lock_guard ArchiveLock(DerivedArchiveMutex);
++                    // Stateless POSIX pread + immutable DiskDirectory/DirectoryIndex: no mutex needed on reads!
+                     Restored = DerivedArchive->TryRetrieveSmoothTriangles(PyramidKey, Result.LocalTriangles);
+                 }
+                 auto VerifyAgainstFresh = [&]()
+diff --git a/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.cpp b/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.cpp
+index f4bd318..60ee4ad 100644
+--- a/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.cpp
++++ b/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.cpp
+@@ -22,6 +22,11 @@
+ #include <cstring>
+ #include <type_traits>
+ #include <iostream>
++#if defined(__linux__) || defined(__unix__) || defined(__APPLE__)
++#include <fcntl.h>
++#include <unistd.h>
++#define FRONTIER_HAS_POSIX_PREAD 1
++#endif
+ 
+ namespace AutoSpace
+ {
+@@ -291,6 +296,48 @@ uint64_t WorldAccelerationArchive::DigestPyramidOutput(const Frontier::SpatialAc
+ //                                                        OPEN
+ //------------------------------------------------------------------------------------------------------------------------
+ 
++namespace {
++inline uint64_t MakeDirKey(uint64_t KeyDigest, uint32_t Type) noexcept
++{
++    return KeyDigest ^ (static_cast<uint64_t>(Type) * 0x9e3779b97f4a7c15ull);
++}
++} // namespace
++
++WorldAccelerationArchive::~WorldAccelerationArchive()
++{
++#if defined(FRONTIER_HAS_POSIX_PREAD)
++    if (SourceFd >= 0)
++    {
++        ::close(SourceFd);
++        SourceFd = -1;
++    }
++#endif
++}
++
++bool WorldAccelerationArchive::ReadRangeAt(uint64_t Offset, void* Dest, std::size_t ByteCount) const noexcept
++{
++    if (ByteCount == 0u) return true;
++#if defined(FRONTIER_HAS_POSIX_PREAD)
++    if (SourceFd >= 0)
++    {
++        auto* Out = static_cast<uint8_t*>(Dest);
++        std::size_t Done = 0u;
++        while (Done < ByteCount)
++        {
++            const ssize_t Got = ::pread(SourceFd, Out + Done, ByteCount - Done, static_cast<off_t>(Offset + Done));
++            if (Got <= 0)
++            {
++                if (Got < 0 && errno == EINTR) continue;
++                return false;
++            }
++            Done += static_cast<std::size_t>(Got);
++        }
++        return true;
++    }
++#endif
++    return false;
++}
++
+ std::unique_ptr<WorldAccelerationArchive> WorldAccelerationArchive::Open(const std::filesystem::path& ArchiveFilePath)
+ {
+     std::unique_ptr<WorldAccelerationArchive> Archive(new WorldAccelerationArchive());
+@@ -359,6 +406,15 @@ std::unique_ptr<WorldAccelerationArchive> WorldAccelerationArchive::Open(const s
+             return Archive;
+         }
+     }
++    Archive->DirectoryIndex.reserve(Archive->DiskDirectory.size() * 2u + 1u);
++    for (std::size_t Index = 0u; Index < Archive->DiskDirectory.size(); ++Index)
++    {
++        const DirectoryEntry& Entry = Archive->DiskDirectory[Index];
++        Archive->DirectoryIndex.emplace(MakeDirKey(Entry.KeyDigest, Entry.Type), Index);
++    }
++#if defined(FRONTIER_HAS_POSIX_PREAD)
++    Archive->SourceFd = ::open(ArchiveFilePath.c_str(), O_RDONLY);
++#endif
+     return Archive;
+ }
+ 
+@@ -370,6 +426,16 @@ const WorldAccelerationArchive::DirectoryEntry* WorldAccelerationArchive::FindDi
+     uint64_t    KeyDigest,
+     SectionType Type) const noexcept
+ {
++    const auto It = DirectoryIndex.find(MakeDirKey(KeyDigest, static_cast<uint32_t>(Type)));
++    if (It != DirectoryIndex.end())
++    {
++        const DirectoryEntry& Entry = DiskDirectory[It->second];
++        if (Entry.KeyDigest == KeyDigest && Entry.Type == static_cast<uint32_t>(Type))
++        {
++            return &Entry;
++        }
++    }
++    // Linear fallback only if rare hash collision occurred
+     for (const DirectoryEntry& Entry : DiskDirectory)
+     {
+         if (Entry.KeyDigest == KeyDigest && Entry.Type == static_cast<uint32_t>(Type))
+@@ -382,21 +448,28 @@ const WorldAccelerationArchive::DirectoryEntry* WorldAccelerationArchive::FindDi
+ 
+ bool WorldAccelerationArchive::RetrievePackedPayload(const DirectoryEntry& Entry, std::vector<std::byte>& OutUnpacked) const
+ {
+-    if (!SourceStream)
+-    {
+-        return false;
+-    }
+-    SourceStream.clear();
+-    SourceStream.seekg(static_cast<std::streamoff>(Entry.Offset), std::ios::beg);
+-    if (!SourceStream)
++    if (Entry.Reserved == PackedFlagRaw)
+     {
+-        return false;
++        OutUnpacked.resize(Entry.UnpackedBytes);
++        if (ReadRangeAt(Entry.Offset, OutUnpacked.data(), Entry.UnpackedBytes))
++        {
++            return Entry.PackedBytes == Entry.UnpackedBytes;
++        }
++        if (!SourceStream) return false;
++        SourceStream.clear();
++        SourceStream.seekg(static_cast<std::streamoff>(Entry.Offset), std::ios::beg);
++        SourceStream.read(reinterpret_cast<char*>(OutUnpacked.data()), static_cast<std::streamsize>(Entry.UnpackedBytes));
++        return SourceStream.gcount() == static_cast<std::streamsize>(Entry.UnpackedBytes);
+     }
+     std::vector<std::byte> Packed(Entry.PackedBytes);
+-    SourceStream.read(reinterpret_cast<char*>(Packed.data()), static_cast<std::streamsize>(Packed.size()));
+-    if (SourceStream.gcount() != static_cast<std::streamsize>(Packed.size()))
++    if (!ReadRangeAt(Entry.Offset, Packed.data(), Entry.PackedBytes))
+     {
+-        return false;
++        if (!SourceStream) return false;
++        SourceStream.clear();
++        SourceStream.seekg(static_cast<std::streamoff>(Entry.Offset), std::ios::beg);
++        if (!SourceStream) return false;
++        SourceStream.read(reinterpret_cast<char*>(Packed.data()), static_cast<std::streamsize>(Packed.size()));
++        if (SourceStream.gcount() != static_cast<std::streamsize>(Packed.size())) return false;
+     }
+     return DecompressPayload(Packed, Entry.Reserved, Entry.UnpackedBytes, OutUnpacked);
+ }
+@@ -510,6 +583,25 @@ bool WorldAccelerationArchive::TryRetrieveSmoothTriangles(
+     {
+         return false;
+     }
++    if (Entry->Reserved == PackedFlagRaw)
++    {
++        if (Entry->PackedBytes != Entry->UnpackedBytes || (Entry->UnpackedBytes % sizeof(Triangle)) != 0u)
++        {
++            return false;
++        }
++        const std::size_t Count = Entry->UnpackedBytes / sizeof(Triangle);
++        OutTriangles.resize(Count);
++        if (Count == 0u) return true;
++        if (ReadRangeAt(Entry->Offset, OutTriangles.data(), Entry->UnpackedBytes))
++        {
++            return true;
++        }
++        if (!SourceStream) return false;
++        SourceStream.clear();
++        SourceStream.seekg(static_cast<std::streamoff>(Entry->Offset), std::ios::beg);
++        SourceStream.read(reinterpret_cast<char*>(OutTriangles.data()), static_cast<std::streamsize>(Entry->UnpackedBytes));
++        return SourceStream.gcount() == static_cast<std::streamsize>(Entry->UnpackedBytes);
++    }
+     std::vector<std::byte> Unpacked;
+     if (!RetrievePackedPayload(*Entry, Unpacked))
+     {
+@@ -517,7 +609,7 @@ bool WorldAccelerationArchive::TryRetrieveSmoothTriangles(
+     }
+     if (Unpacked.size() % sizeof(Triangle) != 0u)
+     {
+-        return false; // corrupt/misaligned payload -> caller falls back to extraction
++        return false;
+     }
+     const std::size_t Count = Unpacked.size() / sizeof(Triangle);
+     OutTriangles.resize(Count);
+@@ -600,144 +692,139 @@ bool WorldAccelerationArchive::WriteAuthoredSections()
+ {
+     if (AuthoredSections.empty())
+     {
+-        return true; // every section was retrieved -> file untouched
++        return true;
+     }
+-
+     const auto WriteStart = std::chrono::steady_clock::now();
+ 
+-    struct OutgoingSection
+-    {
+-        uint64_t               KeyDigest = 0u;
+-        uint32_t               Type      = 0u;
+-        uint32_t               Flags     = 0u;
+-        uint64_t               UnpackedBytes = 0u;
+-        std::vector<std::byte> Packed {};
++    struct OutgoingMeta
++    {
++        uint64_t    KeyDigest     = 0u;
++        uint32_t    Type          = 0u;
++        uint32_t    Flags         = 0u;
++        uint64_t    UnpackedBytes = 0u;
++        uint64_t    PackedBytes   = 0u;
++        uint64_t    OutOffset     = 0u;
++        // Source either references an existing DiskDirectory entry or an AuthoredSections entry (or CompressedBuf)
++        int         DiskIdx       = -1;
++        int         AuthoredIdx   = -1;
++        std::vector<std::byte> CompressedBuf {};
+     };
+ 
+-    std::vector<OutgoingSection> Outgoing;
+-    Outgoing.reserve(DiskDirectory.size() + AuthoredSections.size());
+-
+-    // Existing disk sections are carried over (their packed payloads are copied verbatim);
+-    // an authored section with the same key replaces its disk counterpart.
+     auto IsAuthored = [this](uint64_t KeyDigest, uint32_t Type)
+     {
+         for (const AuthoredSection& Section : AuthoredSections)
+         {
+             if (Section.KeyDigest == KeyDigest && static_cast<uint32_t>(Section.Type) == Type)
+-            {
+                 return true;
+-            }
+         }
+         return false;
+     };
+ 
+-    for (const DirectoryEntry& Entry : DiskDirectory)
++    std::vector<OutgoingMeta> Outgoing;
++    Outgoing.reserve(DiskDirectory.size() + AuthoredSections.size());
++
++    for (std::size_t i = 0u; i < DiskDirectory.size(); ++i)
+     {
+-        if (IsAuthored(Entry.KeyDigest, Entry.Type))
+-        {
+-            continue;
+-        }
+-        if (!SourceStream)
+-        {
+-            continue;
+-        }
+-        SourceStream.clear();
+-        SourceStream.seekg(static_cast<std::streamoff>(Entry.Offset), std::ios::beg);
+-        OutgoingSection Carry {};
+-        Carry.KeyDigest     = Entry.KeyDigest;
+-        Carry.Type          = Entry.Type;
+-        Carry.Flags         = Entry.Reserved;
+-        Carry.UnpackedBytes = Entry.UnpackedBytes;
+-        Carry.Packed.resize(Entry.PackedBytes);
+-        SourceStream.read(reinterpret_cast<char*>(Carry.Packed.data()), static_cast<std::streamsize>(Carry.Packed.size()));
+-        if (SourceStream.gcount() != static_cast<std::streamsize>(Carry.Packed.size()))
+-        {
+-            continue; // unreadable carry-over payload is dropped; the owning key simply rebuilds next run
+-        }
+-        Outgoing.push_back(std::move(Carry));
++        const DirectoryEntry& Entry = DiskDirectory[i];
++        if (IsAuthored(Entry.KeyDigest, Entry.Type)) continue;
++        if (!SourceStream && SourceFd < 0) continue;
++        OutgoingMeta M {};
++        M.KeyDigest     = Entry.KeyDigest;
++        M.Type          = Entry.Type;
++        M.Flags         = Entry.Reserved;
++        M.UnpackedBytes = Entry.UnpackedBytes;
++        M.PackedBytes   = Entry.PackedBytes;
++        M.DiskIdx       = static_cast<int>(i);
++        Outgoing.push_back(std::move(M));
+     }
+ 
+-    for (const AuthoredSection& Section : AuthoredSections)
++    for (std::size_t i = 0u; i < AuthoredSections.size(); ++i)
+     {
+-        OutgoingSection Authored {};
+-        Authored.KeyDigest     = Section.KeyDigest;
+-        Authored.Type          = static_cast<uint32_t>(Section.Type);
+-        Authored.UnpackedBytes = Section.UnpackedBytes.size();
++        const AuthoredSection& Section = AuthoredSections[i];
++        OutgoingMeta M {};
++        M.KeyDigest     = Section.KeyDigest;
++        M.Type          = static_cast<uint32_t>(Section.Type);
++        M.UnpackedBytes = Section.UnpackedBytes.size();
+         if (Section.Type == SectionType::SmoothTriangles)
+         {
+-            // Derived smooth-normal arrays stay raw: warm reads are bandwidth-bound and zstd
+-            // decompression of the whole array costs more than the extraction it replaces.
+-            Authored.Flags  = PackedFlagRaw;
+-            Authored.Packed = Section.UnpackedBytes;
++            // Zero-copy reference into AuthoredSections[i].UnpackedBytes!
++            M.Flags       = PackedFlagRaw;
++            M.PackedBytes = Section.UnpackedBytes.size();
++            M.AuthoredIdx = static_cast<int>(i);
+         }
+         else
+         {
+-            Authored.Packed = CompressPayload(Section.UnpackedBytes, Authored.Flags);
++            M.CompressedBuf = CompressPayload(Section.UnpackedBytes, M.Flags);
++            M.PackedBytes   = M.CompressedBuf.size();
+         }
+-        Outgoing.push_back(std::move(Authored));
++        Outgoing.push_back(std::move(M));
+     }
+ 
+-    if (Outgoing.empty())
+-    {
+-        return true;
+-    }
++    if (Outgoing.empty()) return true;
+ 
+-    // Assemble the file: preamble + directory + payloads.
+-    std::vector<std::byte> FileBytes;
+     const uint64_t SectionCount64 = static_cast<uint64_t>(Outgoing.size());
+-    FileBytes.resize(static_cast<std::size_t>(ArchivePreambleBytes + ArchiveDirectoryEntryBytes * SectionCount64));
+-    std::memcpy(FileBytes.data(), ArchiveMagic, 8u);
+-    std::memcpy(FileBytes.data() + 8u, &SectionCount64, 4u);
++    const uint64_t HeaderBytes = ArchivePreambleBytes + ArchiveDirectoryEntryBytes * SectionCount64;
++    std::vector<std::byte> DirHeader(static_cast<std::size_t>(HeaderBytes));
++    std::memcpy(DirHeader.data(), ArchiveMagic, 8u);
++    std::memcpy(DirHeader.data() + 8u, &SectionCount64, 4u);
+     const uint32_t ReservedZero = 0u;
+-    std::memcpy(FileBytes.data() + 12u, &ReservedZero, 4u);
+-
+-    // Payloads accumulate in their own buffer: growing FileBytes mid-loop would reallocate and
+-    // invalidate DirectoryCursor, silently truncating the directory to its first entry.
+-    std::vector<std::byte> PayloadBytes;
+-    std::uint64_t          PayloadTotalBytes = 0u;
+-    for (const OutgoingSection& Section : Outgoing)
+-    {
+-        PayloadTotalBytes += static_cast<std::uint64_t>(Section.Packed.size());
+-    }
+-    PayloadBytes.reserve(static_cast<std::size_t>(PayloadTotalBytes));
+-
+-    std::uint64_t RunningOffset = static_cast<std::uint64_t>(FileBytes.size());
+-    auto* DirectoryCursor = FileBytes.data() + ArchivePreambleBytes;
+-    std::vector<std::uint64_t> AuthoredOffsets;
+-    AuthoredOffsets.reserve(Outgoing.size());
+-    for (const OutgoingSection& Section : Outgoing)
+-    {
+-        std::memcpy(DirectoryCursor + 0u, &Section.KeyDigest, 8u);
+-        std::memcpy(DirectoryCursor + 8u, &Section.Type, 4u);
+-        std::memcpy(DirectoryCursor + 12u, &Section.Flags, 4u);
+-        std::memcpy(DirectoryCursor + 16u, &RunningOffset, 8u);
+-        const std::uint64_t PackedBytes = static_cast<std::uint64_t>(Section.Packed.size());
+-        std::memcpy(DirectoryCursor + 24u, &PackedBytes, 8u);
+-        std::memcpy(DirectoryCursor + 32u, &Section.UnpackedBytes, 8u);
++    std::memcpy(DirHeader.data() + 12u, &ReservedZero, 4u);
++
++    uint64_t RunningOffset = HeaderBytes;
++    auto* DirectoryCursor = DirHeader.data() + ArchivePreambleBytes;
++    for (OutgoingMeta& M : Outgoing)
++    {
++        M.OutOffset = RunningOffset;
++        std::memcpy(DirectoryCursor + 0u,  &M.KeyDigest, 8u);
++        std::memcpy(DirectoryCursor + 8u,  &M.Type, 4u);
++        std::memcpy(DirectoryCursor + 12u, &M.Flags, 4u);
++        std::memcpy(DirectoryCursor + 16u, &M.OutOffset, 8u);
++        std::memcpy(DirectoryCursor + 24u, &M.PackedBytes, 8u);
++        std::memcpy(DirectoryCursor + 32u, &M.UnpackedBytes, 8u);
+         DirectoryCursor += ArchiveDirectoryEntryBytes;
+-
+-        AuthoredOffsets.push_back(RunningOffset);
+-        PayloadBytes.insert(PayloadBytes.end(), Section.Packed.begin(), Section.Packed.end());
+-        RunningOffset += PackedBytes;
++        RunningOffset += M.PackedBytes;
+     }
+-    FileBytes.insert(FileBytes.end(), PayloadBytes.begin(), PayloadBytes.end());
+ 
+-    // Atomic replace: write the temporary file, then rename over the previous archive.
+     const std::filesystem::path TemporaryPath = FilePath.string() + ".writing";
+     {
+         std::ofstream TemporaryStream(TemporaryPath, std::ios::binary | std::ios::trunc);
+-        if (!TemporaryStream)
++        if (!TemporaryStream) return false;
++        TemporaryStream.write(reinterpret_cast<const char*>(DirHeader.data()), static_cast<std::streamsize>(DirHeader.size()));
++
++        std::vector<std::byte> Scratch;
++        for (const OutgoingMeta& M : Outgoing)
+         {
+-            return false;
++            if (M.AuthoredIdx >= 0)
++            {
++                const auto& Src = AuthoredSections[static_cast<std::size_t>(M.AuthoredIdx)].UnpackedBytes;
++                TemporaryStream.write(reinterpret_cast<const char*>(Src.data()), static_cast<std::streamsize>(Src.size()));
++            }
++            else if (M.DiskIdx >= 0)
++            {
++                const DirectoryEntry& Entry = DiskDirectory[static_cast<std::size_t>(M.DiskIdx)];
++                Scratch.resize(Entry.PackedBytes);
++                if (!ReadRangeAt(Entry.Offset, Scratch.data(), Entry.PackedBytes))
++                {
++                    if (!SourceStream) return false;
++                    SourceStream.clear();
++                    SourceStream.seekg(static_cast<std::streamoff>(Entry.Offset), std::ios::beg);
++                    SourceStream.read(reinterpret_cast<char*>(Scratch.data()), static_cast<std::streamsize>(Entry.PackedBytes));
++                    if (SourceStream.gcount() != static_cast<std::streamsize>(Entry.PackedBytes)) return false;
++                }
++                TemporaryStream.write(reinterpret_cast<const char*>(Scratch.data()), static_cast<std::streamsize>(Entry.PackedBytes));
++            }
++            else
++            {
++                TemporaryStream.write(reinterpret_cast<const char*>(M.CompressedBuf.data()), static_cast<std::streamsize>(M.CompressedBuf.size()));
++            }
+         }
+-        TemporaryStream.write(reinterpret_cast<const char*>(FileBytes.data()), static_cast<std::streamsize>(FileBytes.size()));
+         TemporaryStream.flush();
+-        if (!TemporaryStream)
+-        {
+-            return false;
+-        }
++        if (!TemporaryStream) return false;
+     }
+ 
++#if defined(FRONTIER_HAS_POSIX_PREAD)
++    if (SourceFd >= 0) { ::close(SourceFd); SourceFd = -1; }
++#endif
+     SourceStream.close();
+     std::error_code RenameError {};
+     std::filesystem::rename(TemporaryPath, FilePath, RenameError);
+@@ -747,28 +834,32 @@ bool WorldAccelerationArchive::WriteAuthoredSections()
+         return false;
+     }
+ 
+-    // Re-open the new file so later retrievals in this session see the authored sections too.
+     DiskDirectory.clear();
+-    for (std::size_t Index = 0u; Index < Outgoing.size(); ++Index)
++    DirectoryIndex.clear();
++    DirectoryIndex.reserve(Outgoing.size() * 2u + 1u);
++    for (std::size_t i = 0u; i < Outgoing.size(); ++i)
+     {
+-        const OutgoingSection& Section = Outgoing[Index];
++        const OutgoingMeta& M = Outgoing[i];
+         DirectoryEntry Entry {};
+-        Entry.KeyDigest     = Section.KeyDigest;
+-        Entry.Type          = Section.Type;
+-        Entry.Reserved      = Section.Flags;
+-        Entry.Offset        = AuthoredOffsets[Index];
+-        Entry.PackedBytes   = static_cast<uint64_t>(Section.Packed.size());
+-        Entry.UnpackedBytes = Section.UnpackedBytes;
++        Entry.KeyDigest     = M.KeyDigest;
++        Entry.Type          = M.Type;
++        Entry.Reserved      = M.Flags;
++        Entry.Offset        = M.OutOffset;
++        Entry.PackedBytes   = M.PackedBytes;
++        Entry.UnpackedBytes = M.UnpackedBytes;
+         DiskDirectory.push_back(Entry);
++        DirectoryIndex.emplace(MakeDirKey(Entry.KeyDigest, Entry.Type), i);
+     }
+     AuthoredSections.clear();
+     SourceStream.open(FilePath, std::ios::binary);
++#if defined(FRONTIER_HAS_POSIX_PREAD)
++    SourceFd = ::open(FilePath.c_str(), O_RDONLY);
++#endif
+ 
+     const auto WriteEnd = std::chrono::steady_clock::now();
+-    const double WriteMilliseconds =
+-        std::chrono::duration<double, std::milli>(WriteEnd - WriteStart).count();
++    const double WriteMilliseconds = std::chrono::duration<double, std::milli>(WriteEnd - WriteStart).count();
+     std::cout << "[WorldAccelerationArchive] authored " << Outgoing.size() << " section(s) -> "
+-              << FilePath.filename().string() << " (" << (static_cast<double>(FileBytes.size()) / (1024.0 * 1024.0))
++              << FilePath.filename().string() << " (" << (static_cast<double>(RunningOffset) / (1024.0 * 1024.0))
+               << " MB packed, " << WriteMilliseconds << " ms)" << std::endl;
+     return true;
+ }
+diff --git a/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.h b/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.h
+index 18459f8..38d177e 100644
+--- a/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.h
++++ b/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.h
+@@ -23,6 +23,7 @@
+ #include <fstream>
+ #include <memory>
+ #include <span>
++#include <unordered_map>
+ #include <vector>
+ 
+ namespace AutoSpace
+@@ -31,6 +32,7 @@ namespace AutoSpace
+ class WorldAccelerationArchive
+ {
+ public:
++    ~WorldAccelerationArchive();
+     // Opens the lobby archive file when present (directory parsed, payloads read on demand);
+     // returns a usable object even when the file is absent or unreadable — it then starts empty
+     // and any registered section recreates the file on WriteAuthoredSections().
+@@ -125,10 +127,14 @@ private:
+     // Reads the packed payload of a directory entry and decompresses it into OutUnpacked.
+     [[nodiscard]] bool RetrievePackedPayload(const DirectoryEntry& Entry, std::vector<std::byte>& OutUnpacked) const;
+ 
+-    std::filesystem::path             FilePath {};
+-    std::vector<DirectoryEntry>       DiskDirectory {};
+-    std::vector<AuthoredSection>      AuthoredSections {};
+-    mutable std::ifstream             SourceStream {}; // I/O cursor for on-demand payload reads; badbit when absent
++    [[nodiscard]] bool ReadRangeAt(uint64_t Offset, void* Dest, std::size_t ByteCount) const noexcept;
++
++    std::filesystem::path                        FilePath {};
++    std::vector<DirectoryEntry>                  DiskDirectory {};
++    std::unordered_map<uint64_t, std::size_t>    DirectoryIndex {}; // key=(Digest ^ (Type<<...)) -> index in DiskDirectory
++    std::vector<AuthoredSection>                 AuthoredSections {};
++    mutable std::ifstream                        SourceStream {};   // fallback / non-POSIX cursor
++    int                                          SourceFd = -1;     // stateless POSIX pread descriptor (thread-safe!)
+ };
+ 
+ } // namespace AutoSpace

@@ -1,0 +1,252 @@
+diff --git a/Engine/Codecs/GeometryCodec.cpp b/Engine/Codecs/GeometryCodec.cpp
+index c3c3b96..10e2e03 100644
+--- a/Engine/Codecs/GeometryCodec.cpp
++++ b/Engine/Codecs/GeometryCodec.cpp
+@@ -16,6 +16,11 @@
+ 
+ namespace Frontier::Codecs
+ {
++[[nodiscard]] inline std::span<const std::byte> SectionViewBytes(const BinarySectionBlock& Section) noexcept
++{
++    return !Section.PayloadView.empty() ? Section.PayloadView : std::span<const std::byte>(Section.PayloadBytes);
++}
++
+ 
+ namespace
+ {
+@@ -484,7 +489,7 @@ bool GeometryDecoder::ExtractDocument(
+         if (Section.SectionIdentifier == "PolygonNetwork" &&
+             (Section.SubFormatTag == ".PolygonNetwork" || Section.SubFormatTag == ".Baseline"))
+         {
+-            if (!DecodePolygonNetworkBinary(Section.PayloadBytes, Payload.DocumentTitle, OutDocument.Network))
++            if (!DecodePolygonNetworkBinary(SectionViewBytes(Section), Payload.DocumentTitle, OutDocument.Network))
+             {
+                 OutDiagnostic = "Corrupt PolygonNetwork section inside .GeometrySpace.";
+                 return false;
+@@ -493,17 +498,17 @@ bool GeometryDecoder::ExtractDocument(
+         }
+         else if (Section.SectionIdentifier == "SmoothNormals" && Section.SubFormatTag == ".SmoothNormals")
+         {
+-            if (Section.PayloadBytes.size() % sizeof(float) != 0u)
++            if (SectionViewBytes(Section).size() % sizeof(float) != 0u)
+             {
+                 OutDiagnostic = "Corrupt SmoothNormals float32 section inside .GeometrySpace.";
+                 return false;
+             }
+-            OutDocument.FaceCornerNormals.resize(Section.PayloadBytes.size() / sizeof(float));
+-            std::memcpy(OutDocument.FaceCornerNormals.data(), Section.PayloadBytes.data(), Section.PayloadBytes.size());
++            OutDocument.FaceCornerNormals.resize(SectionViewBytes(Section).size() / sizeof(float));
++            std::memcpy(OutDocument.FaceCornerNormals.data(), SectionViewBytes(Section).data(), SectionViewBytes(Section).size());
+         }
+         else if (Section.SubFormatTag == ".ClusterHierarchy")
+         {
+-            if (!OutDocument.ClusterHierarchy.DeserializeFromBinaryBytes(Section.PayloadBytes))
++            if (!OutDocument.ClusterHierarchy.DeserializeFromBinaryBytes(SectionViewBytes(Section)))
+             {
+                 OutDiagnostic = "Corrupt .ClusterHierarchy section inside .GeometrySpace.";
+                 return false;
+@@ -512,7 +517,7 @@ bool GeometryDecoder::ExtractDocument(
+         }
+         else if (Section.SubFormatTag == ".WideBoundingNetwork")
+         {
+-            if (!OutDocument.RayAcceleration.DeserializeFromBinaryBytes(Section.PayloadBytes))
++            if (!OutDocument.RayAcceleration.DeserializeFromBinaryBytes(SectionViewBytes(Section)))
+             {
+                 OutDiagnostic = "Corrupt .WideBoundingNetwork section inside .GeometrySpace.";
+                 return false;
+@@ -521,7 +526,7 @@ bool GeometryDecoder::ExtractDocument(
+         }
+         else if (Section.SubFormatTag == ".SignedDistanceVolume")
+         {
+-            if (!OutDocument.SignedDistanceVolume.DeserializeHalfBinaryBytes(Section.PayloadBytes))
++            if (!OutDocument.SignedDistanceVolume.DeserializeHalfBinaryBytes(SectionViewBytes(Section)))
+             {
+                 OutDiagnostic = "Corrupt .SignedDistanceVolume section inside .GeometrySpace.";
+                 return false;
+@@ -530,21 +535,21 @@ bool GeometryDecoder::ExtractDocument(
+         }
+         else if (Section.SubFormatTag == ".AnalyticalCapsules")
+         {
+-            if (Section.PayloadBytes.size() >= 8u)
++            if (SectionViewBytes(Section).size() >= 8u)
+             {
+                 uint32_t Magic = 0u;
+                 uint32_t Count = 0u;
+-                std::memcpy(&Magic, Section.PayloadBytes.data() + 0u, 4u);
+-                std::memcpy(&Count, Section.PayloadBytes.data() + 4u, 4u);
++                std::memcpy(&Magic, SectionViewBytes(Section).data() + 0u, 4u);
++                std::memcpy(&Count, SectionViewBytes(Section).data() + 4u, 4u);
+                 const std::size_t Expected = 8u + static_cast<std::size_t>(Count) * sizeof(SpatialAcceleration::AnalyticalCapsuleRecord);
+-                if (Magic == 0x31504143u && Count <= 4096u && Section.PayloadBytes.size() >= Expected)
++                if (Magic == 0x31504143u && Count <= 4096u && SectionViewBytes(Section).size() >= Expected)
+                 {
+                     OutDocument.ClusterHierarchy.AnalyticalCapsules.resize(Count);
+                     if (Count > 0u)
+                     {
+                         std::memcpy(
+                             OutDocument.ClusterHierarchy.AnalyticalCapsules.data(),
+-                            Section.PayloadBytes.data() + 8u,
++                            SectionViewBytes(Section).data() + 8u,
+                             static_cast<std::size_t>(Count) * sizeof(SpatialAcceleration::AnalyticalCapsuleRecord));
+                     }
+                 }
+@@ -578,7 +583,7 @@ bool GeometryDecoder::DecodeFromBytes(
+     Workspaces::RevisionTracker* OptionalRevision)
+ {
+     SpaceContainerPayload Payload {};
+-    if (!SpaceContainerDecoder::DecodeFromBytes(RawContainerBytes, Payload, OutDiagnostic))
++    if (!SpaceContainerDecoder::DecodeFromBytesBorrowed(RawContainerBytes, Payload, OutDiagnostic))
+     {
+         return false;
+     }
+@@ -591,8 +596,9 @@ bool GeometryDecoder::DecodeFromFile(
+     std::string&                 OutDiagnostic,
+     Workspaces::RevisionTracker* OptionalRevision)
+ {
++    Serialization::MemoryMappedFileView MappedFile {};
+     SpaceContainerPayload Payload {};
+-    if (!SpaceContainerDecoder::DecodeFromFile(SourcePath, Payload, OutDiagnostic))
++    if (!SpaceContainerDecoder::DecodeFromFileMapped(SourcePath, MappedFile, Payload, OutDiagnostic))
+     {
+         return false;
+     }
+diff --git a/Engine/Codecs/SpaceContainerCodec.cpp b/Engine/Codecs/SpaceContainerCodec.cpp
+index 97df990..1e3366d 100644
+--- a/Engine/Codecs/SpaceContainerCodec.cpp
++++ b/Engine/Codecs/SpaceContainerCodec.cpp
+@@ -495,10 +495,11 @@ bool SpaceContainerDecoder::ResolveSuffixCaseInsensitive(
+     return false;
+ }
+ 
+-bool SpaceContainerDecoder::DecodeFromBytes(
++static bool DecodeContainerImpl(
+     std::span<const std::byte> InputBytes,
+     SpaceContainerPayload&     OutPayload,
+-    std::string&               OutDiagnostic)
++    std::string&               OutDiagnostic,
++    bool                       BorrowPayloads)
+ {
+     OutDiagnostic.clear();
+     OutPayload = SpaceContainerPayload{};
+@@ -543,7 +544,7 @@ bool SpaceContainerDecoder::DecodeFromBytes(
+ 
+     const std::string RawContainerExt = (*Header)["ContainerExtension"].value_or(std::string{});
+     std::string       CanonicalExt;
+-    if (!ResolveSuffixCaseInsensitive(RawContainerExt, OutPayload.SuffixCategory, CanonicalExt, OutDiagnostic))
++    if (!SpaceContainerDecoder::ResolveSuffixCaseInsensitive(RawContainerExt, OutPayload.SuffixCategory, CanonicalExt, OutDiagnostic))
+     {
+         return false;
+     }
+@@ -627,7 +628,14 @@ bool SpaceContainerDecoder::DecodeFromBytes(
+             BinarySectionBlock Block{};
+             Block.SectionIdentifier         = SectionId;
+             Block.SubFormatTag              = CanonicalSubTag;
+-            Block.PayloadBytes.assign(SectionSlice.begin(), SectionSlice.end());
++            if (BorrowPayloads)
++            {
++                Block.PayloadView = SectionSlice;
++            }
++            else
++            {
++                Block.PayloadBytes.assign(SectionSlice.begin(), SectionSlice.end());
++            }
+             Block.Checksum64                = ActualDigest;
+             Block.DecodedAbsoluteByteOffset = AbsoluteOffset;
+             OutPayload.BinarySections.push_back(std::move(Block));
+@@ -640,6 +648,52 @@ bool SpaceContainerDecoder::DecodeFromBytes(
+     return true;
+ }
+ 
++bool SpaceContainerDecoder::DecodeFromBytes(
++    std::span<const std::byte> InputBytes,
++    SpaceContainerPayload&     OutPayload,
++    std::string&               OutDiagnostic)
++{
++    return DecodeContainerImpl(InputBytes, OutPayload, OutDiagnostic, false);
++}
++
++bool SpaceContainerDecoder::DecodeFromBytesBorrowed(
++    std::span<const std::byte> InputBytes,
++    SpaceContainerPayload&     OutPayload,
++    std::string&               OutDiagnostic)
++{
++    return DecodeContainerImpl(InputBytes, OutPayload, OutDiagnostic, true);
++}
++
++bool SpaceContainerDecoder::DecodeFromFileMapped(
++    const std::filesystem::path&         SourcePath,
++    Serialization::MemoryMappedFileView& OutMappedFile,
++    SpaceContainerPayload&               OutPayload,
++    std::string&                         OutDiagnostic)
++{
++    SpaceSuffixCategory PathCategory{};
++    std::string CanonicalExt;
++    if (!ResolveSuffixCaseInsensitive(SourcePath.extension().string(), PathCategory, CanonicalExt, OutDiagnostic))
++    {
++        return false;
++    }
++    if (!OutMappedFile.Open(SourcePath, OutDiagnostic))
++    {
++        return false;
++    }
++    if (!DecodeContainerImpl(OutMappedFile.InspectBytes(), OutPayload, OutDiagnostic, true))
++    {
++        OutMappedFile.Close();
++        return false;
++    }
++    if (OutPayload.SuffixCategory != PathCategory)
++    {
++        OutDiagnostic = "Container manifest extension does not match file path extension (" + CanonicalExt + ").";
++        OutMappedFile.Close();
++        return false;
++    }
++    return true;
++}
++
+ bool SpaceContainerDecoder::DecodeFromFile(
+     const std::filesystem::path& SourcePath,
+     SpaceContainerPayload&       OutPayload,
+diff --git a/Engine/Codecs/SpaceContainerCodec.h b/Engine/Codecs/SpaceContainerCodec.h
+index 170b841..947ba48 100644
+--- a/Engine/Codecs/SpaceContainerCodec.h
++++ b/Engine/Codecs/SpaceContainerCodec.h
+@@ -10,6 +10,7 @@
+ //------------------------------------------------------------------------------------------------------------------------
+ 
+ #include "Engine/Constants/EngineConstants.h"
++#include "Engine/Serialization/Container/MemoryMappedFileView.h"
+ 
+ #include <cstddef>
+ #include <cstdint>
+@@ -68,7 +69,8 @@ struct BinarySectionBlock
+ {
+     std::string            SectionIdentifier         {};  // [-]   - Unique section name inside container
+     std::string            SubFormatTag              {};  // [-]   - Canonical PascalCase sub-format tag (e.g. .UVTile, .Revision)
+-    std::vector<std::byte> PayloadBytes              {};  // [B]   - Raw unpadded section payload bytes
++    std::vector<std::byte>     PayloadBytes              {};
++    std::span<const std::byte> PayloadView               {}; // [-]   - Optional zero-copy view into caller-owned buffer/mmap (empty => use PayloadBytes)  // [B]   - Raw unpadded section payload bytes
+     uint64_t               Checksum64                = 0; // [hash]- 64-bit FNV-1a integrity digest
+     std::size_t            DecodedAbsoluteByteOffset = 0; // [B]   - Verified 64B-aligned offset in container stream
+ };
+@@ -120,10 +122,21 @@ public:
+         SpaceContainerPayload&     OutPayload,
+         std::string&               OutDiagnostic);
+ 
++    [[nodiscard]] static bool DecodeFromBytesBorrowed(
++        std::span<const std::byte> InputBytes,
++        SpaceContainerPayload&     OutPayload,
++        std::string&               OutDiagnostic);
++
+     [[nodiscard]] static bool DecodeFromFile(
+         const std::filesystem::path& SourcePath,
+         SpaceContainerPayload&       OutPayload,
+         std::string&                 OutDiagnostic);
++
++    [[nodiscard]] static bool DecodeFromFileMapped(
++        const std::filesystem::path&                  SourcePath,
++        Serialization::MemoryMappedFileView&          OutMappedFile,
++        SpaceContainerPayload&                        OutPayload,
++        std::string&                                  OutDiagnostic);
+ };
+ 
+ struct SpaceContainerCodec

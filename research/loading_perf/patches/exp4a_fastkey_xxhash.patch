@@ -1,0 +1,232 @@
+diff --git a/Engine/Codecs/GeometryCodec.cpp b/Engine/Codecs/GeometryCodec.cpp
+index c3c3b96..2e03887 100644
+--- a/Engine/Codecs/GeometryCodec.cpp
++++ b/Engine/Codecs/GeometryCodec.cpp
+@@ -16,6 +16,11 @@
+ 
+ namespace Frontier::Codecs
+ {
++[[nodiscard]] inline std::span<const std::byte> SectionViewBytes(const BinarySectionBlock& Section) noexcept
++{
++    return !Section.PayloadView.empty() ? Section.PayloadView : std::span<const std::byte>(Section.PayloadBytes);
++}
++
+ 
+ namespace
+ {
+@@ -102,6 +107,10 @@ constexpr uint32_t NativePolygonSectionVersion = 1u;
+         (void)OutNetwork.AppendVertex(Axes);
+     }
+ 
++    std::vector<uint32_t>                         LoopV;
++    std::vector<Mathematics::UVAxes>              LoopUV;
++    std::vector<GeometrySpace::EdgeAttributeMask> LoopMasks;
++    LoopV.reserve(16u); LoopUV.reserve(16u); LoopMasks.reserve(16u);
+     for (uint32_t FIdx = 0u; FIdx < FaceCount; ++FIdx)
+     {
+         uint16_t CornerCount = 0u, LayerOrd = 0u, PartOrd = 0u;
+@@ -115,9 +124,9 @@ constexpr uint32_t NativePolygonSectionVersion = 1u;
+             return false;
+         }
+ 
+-        std::vector<uint32_t>                        LoopV(CornerCount);
+-        std::vector<Mathematics::UVAxes>             LoopUV(CornerCount);
+-        std::vector<GeometrySpace::EdgeAttributeMask> LoopMasks(CornerCount);
++        LoopV.resize(CornerCount);
++        LoopUV.resize(CornerCount);
++        LoopMasks.resize(CornerCount);
+         for (uint16_t Step = 0u; Step < CornerCount; ++Step)
+         {
+             uint8_t MaskByte = 0u;
+@@ -484,7 +493,7 @@ bool GeometryDecoder::ExtractDocument(
+         if (Section.SectionIdentifier == "PolygonNetwork" &&
+             (Section.SubFormatTag == ".PolygonNetwork" || Section.SubFormatTag == ".Baseline"))
+         {
+-            if (!DecodePolygonNetworkBinary(Section.PayloadBytes, Payload.DocumentTitle, OutDocument.Network))
++            if (!DecodePolygonNetworkBinary(SectionViewBytes(Section), Payload.DocumentTitle, OutDocument.Network))
+             {
+                 OutDiagnostic = "Corrupt PolygonNetwork section inside .GeometrySpace.";
+                 return false;
+@@ -493,26 +502,27 @@ bool GeometryDecoder::ExtractDocument(
+         }
+         else if (Section.SectionIdentifier == "SmoothNormals" && Section.SubFormatTag == ".SmoothNormals")
+         {
+-            if (Section.PayloadBytes.size() % sizeof(float) != 0u)
++            if (SectionViewBytes(Section).size() % sizeof(float) != 0u)
+             {
+                 OutDiagnostic = "Corrupt SmoothNormals float32 section inside .GeometrySpace.";
+                 return false;
+             }
+-            OutDocument.FaceCornerNormals.resize(Section.PayloadBytes.size() / sizeof(float));
+-            std::memcpy(OutDocument.FaceCornerNormals.data(), Section.PayloadBytes.data(), Section.PayloadBytes.size());
++            OutDocument.FaceCornerNormals.resize(SectionViewBytes(Section).size() / sizeof(float));
++            std::memcpy(OutDocument.FaceCornerNormals.data(), SectionViewBytes(Section).data(), SectionViewBytes(Section).size());
+         }
+         else if (Section.SubFormatTag == ".ClusterHierarchy")
+         {
+-            if (!OutDocument.ClusterHierarchy.DeserializeFromBinaryBytes(Section.PayloadBytes))
++            if (!OutDocument.ClusterHierarchy.DeserializeFromBinaryBytes(SectionViewBytes(Section)))
+             {
+                 OutDiagnostic = "Corrupt .ClusterHierarchy section inside .GeometrySpace.";
+                 return false;
+             }
+             OutDocument.ClustersIncluded = true;
++            OutDocument.ClusterSectionChecksum64 = Section.Checksum64;
+         }
+         else if (Section.SubFormatTag == ".WideBoundingNetwork")
+         {
+-            if (!OutDocument.RayAcceleration.DeserializeFromBinaryBytes(Section.PayloadBytes))
++            if (!OutDocument.RayAcceleration.DeserializeFromBinaryBytes(SectionViewBytes(Section)))
+             {
+                 OutDiagnostic = "Corrupt .WideBoundingNetwork section inside .GeometrySpace.";
+                 return false;
+@@ -521,7 +531,7 @@ bool GeometryDecoder::ExtractDocument(
+         }
+         else if (Section.SubFormatTag == ".SignedDistanceVolume")
+         {
+-            if (!OutDocument.SignedDistanceVolume.DeserializeHalfBinaryBytes(Section.PayloadBytes))
++            if (!OutDocument.SignedDistanceVolume.DeserializeHalfBinaryBytes(SectionViewBytes(Section)))
+             {
+                 OutDiagnostic = "Corrupt .SignedDistanceVolume section inside .GeometrySpace.";
+                 return false;
+@@ -530,21 +540,21 @@ bool GeometryDecoder::ExtractDocument(
+         }
+         else if (Section.SubFormatTag == ".AnalyticalCapsules")
+         {
+-            if (Section.PayloadBytes.size() >= 8u)
++            if (SectionViewBytes(Section).size() >= 8u)
+             {
+                 uint32_t Magic = 0u;
+                 uint32_t Count = 0u;
+-                std::memcpy(&Magic, Section.PayloadBytes.data() + 0u, 4u);
+-                std::memcpy(&Count, Section.PayloadBytes.data() + 4u, 4u);
++                std::memcpy(&Magic, SectionViewBytes(Section).data() + 0u, 4u);
++                std::memcpy(&Count, SectionViewBytes(Section).data() + 4u, 4u);
+                 const std::size_t Expected = 8u + static_cast<std::size_t>(Count) * sizeof(SpatialAcceleration::AnalyticalCapsuleRecord);
+-                if (Magic == 0x31504143u && Count <= 4096u && Section.PayloadBytes.size() >= Expected)
++                if (Magic == 0x31504143u && Count <= 4096u && SectionViewBytes(Section).size() >= Expected)
+                 {
+                     OutDocument.ClusterHierarchy.AnalyticalCapsules.resize(Count);
+                     if (Count > 0u)
+                     {
+                         std::memcpy(
+                             OutDocument.ClusterHierarchy.AnalyticalCapsules.data(),
+-                            Section.PayloadBytes.data() + 8u,
++                            SectionViewBytes(Section).data() + 8u,
+                             static_cast<std::size_t>(Count) * sizeof(SpatialAcceleration::AnalyticalCapsuleRecord));
+                     }
+                 }
+@@ -578,7 +588,7 @@ bool GeometryDecoder::DecodeFromBytes(
+     Workspaces::RevisionTracker* OptionalRevision)
+ {
+     SpaceContainerPayload Payload {};
+-    if (!SpaceContainerDecoder::DecodeFromBytes(RawContainerBytes, Payload, OutDiagnostic))
++    if (!SpaceContainerDecoder::DecodeFromBytesBorrowed(RawContainerBytes, Payload, OutDiagnostic))
+     {
+         return false;
+     }
+@@ -591,8 +601,9 @@ bool GeometryDecoder::DecodeFromFile(
+     std::string&                 OutDiagnostic,
+     Workspaces::RevisionTracker* OptionalRevision)
+ {
++    Serialization::MemoryMappedFileView MappedFile {};
+     SpaceContainerPayload Payload {};
+-    if (!SpaceContainerDecoder::DecodeFromFile(SourcePath, Payload, OutDiagnostic))
++    if (!SpaceContainerDecoder::DecodeFromFileMapped(SourcePath, MappedFile, Payload, OutDiagnostic))
+     {
+         return false;
+     }
+diff --git a/Engine/Codecs/GeometryCodec.h b/Engine/Codecs/GeometryCodec.h
+index d1e7640..057e4f6 100644
+--- a/Engine/Codecs/GeometryCodec.h
++++ b/Engine/Codecs/GeometryCodec.h
+@@ -53,6 +53,7 @@ struct GeometrySpaceDocument
+     bool                                          ClustersIncluded        = false; // [-] - True when ClusterHierarchy is persisted
+     bool                                          WideTreeIncluded        = false; // [-] - True when RayAcceleration is persisted
+     bool                                          SignedDistanceIncluded  = false; // [-] - True when SignedDistanceVolume is persisted
++    uint64_t                                      ClusterSectionChecksum64 = 0ull; // [hash] - Pre-verified XXH64/FNV64 of .ClusterHierarchy bytes (0 if absent)
+ };
+ 
+ class GeometryEncoder
+diff --git a/Engine/Serialization/DependencyOrder/ContentHashCalculator.cpp b/Engine/Serialization/DependencyOrder/ContentHashCalculator.cpp
+index 828a7fd..d00f787 100644
+--- a/Engine/Serialization/DependencyOrder/ContentHashCalculator.cpp
++++ b/Engine/Serialization/DependencyOrder/ContentHashCalculator.cpp
+@@ -35,22 +35,32 @@ constexpr std::array<uint32_t, 64u> Sha256RoundConstants = {
+     0x748F82EEu, 0x78A5636Fu, 0x84C87814u, 0x8CC70208u, 0x90BEFFFAu, 0xA4506CEBu, 0xBEF9A3F7u, 0xC67178F2u
+ };
+ 
+-[[nodiscard]] uint64_t ReadLittleEndian64(const std::byte* Source) noexcept
++[[nodiscard]] inline uint64_t ReadLittleEndian64(const std::byte* Source) noexcept
+ {
+     uint64_t Output = 0u;
+-    for (uint32_t Offset = 0u; Offset < 8u; ++Offset)
++    if constexpr (std::endian::native == std::endian::little)
+     {
+-        Output |= static_cast<uint64_t>(std::to_integer<uint8_t>(Source[Offset])) << (Offset * 8u);
++        std::memcpy(&Output, Source, sizeof(Output));
++    }
++    else
++    {
++        for (uint32_t Offset = 0u; Offset < 8u; ++Offset)
++            Output |= static_cast<uint64_t>(std::to_integer<uint8_t>(Source[Offset])) << (Offset * 8u);
+     }
+     return Output;
+ }
+ 
+-[[nodiscard]] uint32_t ReadLittleEndian32(const std::byte* Source) noexcept
++[[nodiscard]] inline uint32_t ReadLittleEndian32(const std::byte* Source) noexcept
+ {
+     uint32_t Output = 0u;
+-    for (uint32_t Offset = 0u; Offset < 4u; ++Offset)
++    if constexpr (std::endian::native == std::endian::little)
++    {
++        std::memcpy(&Output, Source, sizeof(Output));
++    }
++    else
+     {
+-        Output |= static_cast<uint32_t>(std::to_integer<uint8_t>(Source[Offset])) << (Offset * 8u);
++        for (uint32_t Offset = 0u; Offset < 4u; ++Offset)
++            Output |= static_cast<uint32_t>(std::to_integer<uint8_t>(Source[Offset])) << (Offset * 8u);
+     }
+     return Output;
+ }
+diff --git a/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h b/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h
+index a0521e5..5f41ee8 100644
+--- a/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h
++++ b/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h
+@@ -207,6 +207,7 @@ private:
+         std::atomic_flag             ExtractClaimed   = ATOMIC_FLAG_INIT;
+         // Written by the decode stage before its index is published to ExtractQueue; read by extraction.
+         std::unique_ptr<Archive>     DecodedGeometry  {};
++        uint64_t                     ClusterSectionChecksum64 = 0ull;
+         std::string                  DecodeDiagnostic {};
+         bool                         DecodeSucceeded  = false;
+         std::atomic<bool>            DecodeFinished   { false }; // release/acquire hand-off for OnCaller
+@@ -309,6 +310,7 @@ private:
+                 Task.DecodedGeometry          = std::make_unique<Archive>();
+                 Task.DecodedGeometry->Network = std::move(Document.Network);
+                 Task.DecodedGeometry->Pyramid = std::move(Document.ClusterHierarchy);
++                Task.ClusterSectionChecksum64 = Document.ClusterSectionChecksum64;
+             }
+         }
+         catch (const std::exception& Failure)
+@@ -350,12 +352,15 @@ private:
+             {
+                 // Q2: retrieve the precomputed smooth-normal array by pyramid-output digest, or
+                 // extract once and register it (self-healing, mirrors the pyramid-section path).
+-                const uint64_t PyramidKey =
+-                    WorldAccelerationArchive::DigestPyramidOutput(Task.DecodedGeometry->Pyramid);
++                // Reuse SpaceContainerDecoder's already-verified XXH64 over the exact .ClusterHierarchy bytes
++                // (domain-tagged so it cannot collide with legacy DigestPyramidOutput keys).
++                const uint64_t PyramidKey = (Task.ClusterSectionChecksum64 != 0ull)
++                    ? (Task.ClusterSectionChecksum64 ^ 0x5345435443484B31ull)
++                    : WorldAccelerationArchive::DigestPyramidOutput(Task.DecodedGeometry->Pyramid);
+                 bool Restored = false;
+                 if (DerivedArchive)
+                 {
+-                    std::lock_guard ArchiveLock(DerivedArchiveMutex);
++                    // Stateless POSIX pread + immutable DiskDirectory/DirectoryIndex: no mutex needed on reads!
+                     Restored = DerivedArchive->TryRetrieveSmoothTriangles(PyramidKey, Result.LocalTriangles);
+                 }
+                 auto VerifyAgainstFresh = [&]()

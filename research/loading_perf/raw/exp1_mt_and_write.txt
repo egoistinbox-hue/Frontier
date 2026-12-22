@@ -1,0 +1,5 @@
+EXP1_ARCHIVE_LOCKFREE_MT|threads=1|medMs=7.15|allocs=38|allocMB=31.76
+EXP1_ARCHIVE_LOCKFREE_MT|threads=2|medMs=2.96|allocs=40|allocMB=31.76
+EXP1_ARCHIVE_LOCKFREE_MT|threads=4|medMs=2.93|allocs=43|allocMB=31.76
+[WorldAccelerationArchive] authored 36 section(s) -> _tmp_exp1_w.WorldAcceleration (30.70 MB packed, 47.64 ms)
+EXP1_ARCHIVE_WRITE|ok=1|wallMs=47.70|fileMB=30.70|allocs=55|allocMB=0.03

@@ -1,0 +1,73 @@
+================================================================================
+ Frontier Independent Modular Worlds — Isolated Research Micro-Test Suite
+ Linked against unmodified SultanAladin/Frontier (arena/f00e340e-frontier @ d86aa06)
+ Execution domain: CPU ONLY (zero live Vulkan GPU rendering claims)
+================================================================================
+
+=== TEST 1: Independent Modular Environments (6 Worlds, Non-Linear Graph) ===
+  Baseline WorldAtmosphereBundle sizeof: 48 B (8 scalar/color fields, NO spectral beta, NO ozone band, NO fog/moons/stars/exposure)
+  Baseline WorldCloudBundle sizeof:      20 B (5 fields, NO category/albedo/phase/wind-shear/LocalClouds)
+  Engine   WorldAtmosphereConfiguration: 1024 B (+ heap LocalClouds/LocalFogs)
+  Proposed WorldEnvironmentAsset sizeof: 1344 B (+ heap LocalClouds/LocalFogs)
+  Visited 10 non-linear edges; peak client resident worlds = 2, LUT hits = 9, misses = 10
+
+=== TEST 2: Environmental Isolation & Zero Bleed ===
+  Underwater Snell critical angle = 48.607 deg (n=1.333), surface Z = 46.000 m [DATA/MATH ONLY — GPU underwater pass not implemented]
+  [BASELINE CONFIRMED] WorldSceneSyncAdapter synced azimuth=140.000 deg (slot 0 only), left IntensityMultiplier=99.000 & AngularDiameter=4.200 untouched.
+  [BASELINE CONFIRMED] AtmosphericSkySequence.cpp:360 GroundAlbedoSum collision: hash(0.71,0,0)=0.710 vs hash(0,0.10,0)=0.710 (diff=0.000)
+  [BASELINE CONFIRMED] Multi-portal shader bug: Moon surface dist to P[0].Entry=690.106 m < dist to P[0].Exit=1370.001 m -> picks Portal[0] (Earth) sun/sky instead of Moon!
+
+=== TEST 3: World Restoration & Unload/Reload Persistence ===
+  Sequence Earth->Mars->Earth->Mars->Earth: coldLoads=5, reclaims=4, sharedHits=12/misses=3, LUT hits=4/misses=5
+
+=== TEST 4: Different World Dimensions & Physical Scale Consistency ===
+  Vertical Rayleigh tau_R: Earth_B=0.265, Mars_B=0.008, Alien_G=0.314
+  CloudWorld clearance above deck top: 1500.000 m (observer=6000 m, floor=1500 m, thick=3000 m)
+  Horizon distances: 500m-asteroid@10m=0.100 km (CLAMPED to 500 km in engine!), Earth@100m=35.665 km, Mars@100m=26.037 km, CloudWorld@6km=276.326 km, GasGiant(25Mm)@250km=3544.362 km (fog capped at 25 km in VolumetricFogCompute.slang:59)
+
+=== TEST 5: Coordinate Precision & Accumulated Portal Drift ===
+  [Origin Offset Round-Trip Error: float32 PortalProjection vs float64 Local SE(3)]
+    Offset= 0.00e+00 m | f32_ULP= 1.19e-07 m | f32_fwd_err= 1.48e-07 m | f32_RT_err= 2.38e-07 m | f64_far_RT= 4.44e-16 m | local_f64_RT= 4.44e-16 m
+    Offset= 6.80e+02 m | f32_ULP= 6.10e-05 m | f32_fwd_err= 2.26e-05 m | f32_RT_err= 2.26e-05 m | f64_far_RT= 8.98e-14 m | local_f64_RT= 4.44e-16 m
+    Offset= 1.00e+04 m | f32_ULP= 9.77e-04 m | f32_fwd_err= 3.28e-04 m | f32_RT_err= 3.28e-04 m | f64_far_RT= 4.30e-13 m | local_f64_RT= 4.44e-16 m
+    Offset= 1.00e+05 m | f32_ULP= 7.81e-03 m | f32_fwd_err= 6.19e-03 m | f32_RT_err= 6.19e-03 m | f64_far_RT= 1.13e-11 m | local_f64_RT= 4.44e-16 m
+    Offset= 1.00e+06 m | f32_ULP= 6.25e-02 m | f32_fwd_err= 9.44e-03 m | f32_RT_err= 9.44e-03 m | f64_far_RT= 1.13e-11 m | local_f64_RT= 4.44e-16 m
+    Offset= 1.00e+07 m | f32_ULP= 1.00e+00 m | f32_fwd_err= 1.78e-01 m | f32_RT_err= 1.78e-01 m | f64_far_RT= 6.87e-10 m | local_f64_RT= 4.44e-16 m
+    Offset= 1.50e+11 m | f32_ULP= 1.64e+04 m | f32_fwd_err= 2.18e+00 m | f32_RT_err= 2.18e+00 m | f64_far_RT= 7.94e-06 m | local_f64_RT= 4.44e-16 m
+  [10,000 Chained Round-Trip Hops (20,000 tilted portal crossings)]
+    f32 (Y=-680 m offset): posDrift=3.33e-05 m, |v|Drift=4.01e-05 m/s
+    f64 (local SE3):       posDrift=6.06e-14 m, |v|Drift=2.25e-12 m/s, |q|-1=3.75e-13
+  [DifferentialWorldEncoder 256 m Sector Quantization Check]
+    Max representable range (+/-32767 * 256 m): +/-8388.4 km (per-world local frame easily fits; planetary-global coords do NOT)
+    Measured quantization error at (1234.57, -5678.90, 45.68) m: 0.0038 mm
+
+=== TEST 6: World Lifecycle, Server Occupancy & Safe Reclamation ===
+  Hybrid server: peak=3 worlds, safe reclaims=1, late joiner cold loads=0
+  [BASELINE CONFIRMED] PortalTransitionSequence has no per-world occupancy/pin tracking and drops Lobby 1 unconditionally.
+
+=== TEST 7: Performance & Memory Benchmarks (CPU Only — NO Live GPU Claims) ===
+  Env switch: Deep-copy (same cap 4->4)           min=    0.023 us | med=    0.024 us | p95=    0.031 us | mean=    0.025 us
+  Env switch: Cold copy+alloc (0<->8 vols)        min=    0.105 us | med=    0.109 us | p95=    0.128 us | mean=    0.112 us
+  Env switch: Hybrid shared_ptr<const> swap       min=    0.002 us | med=    0.002 us | p95=    0.002 us | mean=    0.002 us
+  Env switch: Frame-latched raw ptr flip          min=    0.000 us | med=    0.000 us | p95=    0.001 us | mean=    0.001 us
+  Baseline PortalTransitionSeq (pre+swap+recl)    min=    0.013 us | med=    0.013 us | p95=    0.014 us | mean=    0.013 us
+  Hybrid WorldMgr full cycle (map+LUT+reclaim)    min=    0.080 us | med=    0.081 us | p95=    0.113 us | mean=    0.085 us
+  REAL CPU Sky LUT full rebuild (Earth->Mars)     min=144964.448 us | med=146690.527 us | p95=151487.495 us | mean=147968.265 us
+  REAL CPU SkyView-only rebuild (sun angle)       min=62173.766 us | med=66969.858 us | p95=69050.072 us | mean=65736.316 us
+  Proposed SkyLutSlotPool cache-hit lookup        min=    0.006 us | med=    0.006 us | p95=    0.006 us | mean=    0.006 us
+  128 B SkyUniform memcmp dirty-check             min=    0.000 us | med=    0.000 us | p95=    0.000 us | mean=    0.000 us
+
+  [Exact Memory Budget Derived From Engine Constants — Analytical, NOT Live GPU Measured]
+    1x Packed Sky LUT Bank (Trans 256x64 + MS 32x32 + SkyView 192x108 RGBA32F): 610304 B (596.0 KiB)
+    Shared Lunar Surface Atlas (512x1536 RGBA8):  3145728 B (3.0 MiB)
+    Shared Lens Flare Atlas (512x768 RGBA8):      1572864 B (1.5 MiB)
+    PortalPairBuffer (8 x GpuPortalPair544):      4352 B
+    VolumetricCloudUniformStd140:                 848 B
+    Approach A (1 LUT slot, re-bake on preview):  596.0 KiB LUT + 4.5 MiB shared
+    Approach B (6 full unshared contexts):        30.5 MiB (duplicates shared atlases 6x!)
+    Approach C (shared atlases + 4-slot LUT pool):6.8 MiB (active + 3 portal previews, 0 dup!)
+    Proposed WorldEnvironmentAsset sizeof:        1344 B (metadata ref only on swap)
+
+================================================================================
+ TOTAL CHECKS: 118 PASSED / 0 FAILED
+================================================================================

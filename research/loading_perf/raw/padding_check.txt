@@ -1,0 +1,3 @@
+sizeof(CachedLocalSmoothTriangle)=76 alignof=4
+ok=1 fresh=3893 loaded=3893
+byteDiff=3893 fieldDiff=0

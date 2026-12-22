@@ -1,0 +1,242 @@
+diff --git a/Engine/Codecs/GeometryCodec.cpp b/Engine/Codecs/GeometryCodec.cpp
+index c3c3b96..460e503 100644
+--- a/Engine/Codecs/GeometryCodec.cpp
++++ b/Engine/Codecs/GeometryCodec.cpp
+@@ -16,6 +16,11 @@
+ 
+ namespace Frontier::Codecs
+ {
++[[nodiscard]] inline std::span<const std::byte> SectionViewBytes(const BinarySectionBlock& Section) noexcept
++{
++    return !Section.PayloadView.empty() ? Section.PayloadView : std::span<const std::byte>(Section.PayloadBytes);
++}
++
+ 
+ namespace
+ {
+@@ -102,6 +107,10 @@ constexpr uint32_t NativePolygonSectionVersion = 1u;
+         (void)OutNetwork.AppendVertex(Axes);
+     }
+ 
++    std::vector<uint32_t>                         LoopV;
++    std::vector<Mathematics::UVAxes>              LoopUV;
++    std::vector<GeometrySpace::EdgeAttributeMask> LoopMasks;
++    LoopV.reserve(16u); LoopUV.reserve(16u); LoopMasks.reserve(16u);
+     for (uint32_t FIdx = 0u; FIdx < FaceCount; ++FIdx)
+     {
+         uint16_t CornerCount = 0u, LayerOrd = 0u, PartOrd = 0u;
+@@ -115,9 +124,9 @@ constexpr uint32_t NativePolygonSectionVersion = 1u;
+             return false;
+         }
+ 
+-        std::vector<uint32_t>                        LoopV(CornerCount);
+-        std::vector<Mathematics::UVAxes>             LoopUV(CornerCount);
+-        std::vector<GeometrySpace::EdgeAttributeMask> LoopMasks(CornerCount);
++        LoopV.resize(CornerCount);
++        LoopUV.resize(CornerCount);
++        LoopMasks.resize(CornerCount);
+         for (uint16_t Step = 0u; Step < CornerCount; ++Step)
+         {
+             uint8_t MaskByte = 0u;
+@@ -484,7 +493,7 @@ bool GeometryDecoder::ExtractDocument(
+         if (Section.SectionIdentifier == "PolygonNetwork" &&
+             (Section.SubFormatTag == ".PolygonNetwork" || Section.SubFormatTag == ".Baseline"))
+         {
+-            if (!DecodePolygonNetworkBinary(Section.PayloadBytes, Payload.DocumentTitle, OutDocument.Network))
++            if (!DecodePolygonNetworkBinary(SectionViewBytes(Section), Payload.DocumentTitle, OutDocument.Network))
+             {
+                 OutDiagnostic = "Corrupt PolygonNetwork section inside .GeometrySpace.";
+                 return false;
+@@ -493,17 +502,17 @@ bool GeometryDecoder::ExtractDocument(
+         }
+         else if (Section.SectionIdentifier == "SmoothNormals" && Section.SubFormatTag == ".SmoothNormals")
+         {
+-            if (Section.PayloadBytes.size() % sizeof(float) != 0u)
++            if (SectionViewBytes(Section).size() % sizeof(float) != 0u)
+             {
+                 OutDiagnostic = "Corrupt SmoothNormals float32 section inside .GeometrySpace.";
+                 return false;
+             }
+-            OutDocument.FaceCornerNormals.resize(Section.PayloadBytes.size() / sizeof(float));
+-            std::memcpy(OutDocument.FaceCornerNormals.data(), Section.PayloadBytes.data(), Section.PayloadBytes.size());
++            OutDocument.FaceCornerNormals.resize(SectionViewBytes(Section).size() / sizeof(float));
++            std::memcpy(OutDocument.FaceCornerNormals.data(), SectionViewBytes(Section).data(), SectionViewBytes(Section).size());
+         }
+         else if (Section.SubFormatTag == ".ClusterHierarchy")
+         {
+-            if (!OutDocument.ClusterHierarchy.DeserializeFromBinaryBytes(Section.PayloadBytes))
++            if (!OutDocument.ClusterHierarchy.DeserializeFromBinaryBytes(SectionViewBytes(Section)))
+             {
+                 OutDiagnostic = "Corrupt .ClusterHierarchy section inside .GeometrySpace.";
+                 return false;
+@@ -512,7 +521,7 @@ bool GeometryDecoder::ExtractDocument(
+         }
+         else if (Section.SubFormatTag == ".WideBoundingNetwork")
+         {
+-            if (!OutDocument.RayAcceleration.DeserializeFromBinaryBytes(Section.PayloadBytes))
++            if (!OutDocument.RayAcceleration.DeserializeFromBinaryBytes(SectionViewBytes(Section)))
+             {
+                 OutDiagnostic = "Corrupt .WideBoundingNetwork section inside .GeometrySpace.";
+                 return false;
+@@ -521,7 +530,7 @@ bool GeometryDecoder::ExtractDocument(
+         }
+         else if (Section.SubFormatTag == ".SignedDistanceVolume")
+         {
+-            if (!OutDocument.SignedDistanceVolume.DeserializeHalfBinaryBytes(Section.PayloadBytes))
++            if (!OutDocument.SignedDistanceVolume.DeserializeHalfBinaryBytes(SectionViewBytes(Section)))
+             {
+                 OutDiagnostic = "Corrupt .SignedDistanceVolume section inside .GeometrySpace.";
+                 return false;
+@@ -530,21 +539,21 @@ bool GeometryDecoder::ExtractDocument(
+         }
+         else if (Section.SubFormatTag == ".AnalyticalCapsules")
+         {
+-            if (Section.PayloadBytes.size() >= 8u)
++            if (SectionViewBytes(Section).size() >= 8u)
+             {
+                 uint32_t Magic = 0u;
+                 uint32_t Count = 0u;
+-                std::memcpy(&Magic, Section.PayloadBytes.data() + 0u, 4u);
+-                std::memcpy(&Count, Section.PayloadBytes.data() + 4u, 4u);
++                std::memcpy(&Magic, SectionViewBytes(Section).data() + 0u, 4u);
++                std::memcpy(&Count, SectionViewBytes(Section).data() + 4u, 4u);
+                 const std::size_t Expected = 8u + static_cast<std::size_t>(Count) * sizeof(SpatialAcceleration::AnalyticalCapsuleRecord);
+-                if (Magic == 0x31504143u && Count <= 4096u && Section.PayloadBytes.size() >= Expected)
++                if (Magic == 0x31504143u && Count <= 4096u && SectionViewBytes(Section).size() >= Expected)
+                 {
+                     OutDocument.ClusterHierarchy.AnalyticalCapsules.resize(Count);
+                     if (Count > 0u)
+                     {
+                         std::memcpy(
+                             OutDocument.ClusterHierarchy.AnalyticalCapsules.data(),
+-                            Section.PayloadBytes.data() + 8u,
++                            SectionViewBytes(Section).data() + 8u,
+                             static_cast<std::size_t>(Count) * sizeof(SpatialAcceleration::AnalyticalCapsuleRecord));
+                     }
+                 }
+@@ -578,7 +587,7 @@ bool GeometryDecoder::DecodeFromBytes(
+     Workspaces::RevisionTracker* OptionalRevision)
+ {
+     SpaceContainerPayload Payload {};
+-    if (!SpaceContainerDecoder::DecodeFromBytes(RawContainerBytes, Payload, OutDiagnostic))
++    if (!SpaceContainerDecoder::DecodeFromBytesBorrowed(RawContainerBytes, Payload, OutDiagnostic))
+     {
+         return false;
+     }
+@@ -591,8 +600,9 @@ bool GeometryDecoder::DecodeFromFile(
+     std::string&                 OutDiagnostic,
+     Workspaces::RevisionTracker* OptionalRevision)
+ {
++    Serialization::MemoryMappedFileView MappedFile {};
+     SpaceContainerPayload Payload {};
+-    if (!SpaceContainerDecoder::DecodeFromFile(SourcePath, Payload, OutDiagnostic))
++    if (!SpaceContainerDecoder::DecodeFromFileMapped(SourcePath, MappedFile, Payload, OutDiagnostic))
+     {
+         return false;
+     }
+diff --git a/Engine/SpatialAcceleration/ClusterPyramid.cpp b/Engine/SpatialAcceleration/ClusterPyramid.cpp
+index 21fdfe6..2d43634 100644
+--- a/Engine/SpatialAcceleration/ClusterPyramid.cpp
++++ b/Engine/SpatialAcceleration/ClusterPyramid.cpp
+@@ -2690,18 +2690,18 @@ std::vector<std::byte> ClusterPyramid::SerializeToBinaryBytes() const
+     Frontier::Serialization::AppendPodBytes(Bytes, ClsCount);
+     Frontier::Serialization::AppendPodBytes(Bytes, CoarsestAllowedLevel);
+ 
+-    for (const auto& Pos : Positions)
+-    {
+-        Frontier::Serialization::AppendPodBytes(Bytes, Pos);
+-    }
+-    for (const auto& Tri : Triangles)
+-    {
+-        Frontier::Serialization::AppendPodBytes(Bytes, Tri);
+-    }
+-    for (const auto& Cls : Clusters)
+-    {
+-        Frontier::Serialization::AppendPodBytes(Bytes, Cls);
+-    }
++    static_assert(std::is_trivially_copyable_v<Mathematics::Axis3D>);
++    static_assert(std::is_trivially_copyable_v<ClusterTriangleEntry>);
++    static_assert(std::is_trivially_copyable_v<ClusterHeaderEntry>);
++    const std::size_t HeaderEnd = Bytes.size();
++    const std::size_t PosBytes = Positions.size() * sizeof(Mathematics::Axis3D);
++    const std::size_t TriBytes = Triangles.size() * sizeof(ClusterTriangleEntry);
++    const std::size_t ClsBytes = Clusters.size() * sizeof(ClusterHeaderEntry);
++    Bytes.resize(HeaderEnd + PosBytes + TriBytes + ClsBytes);
++    auto* Dst = Bytes.data() + HeaderEnd;
++    if (PosBytes > 0u) { std::memcpy(Dst, Positions.data(), PosBytes); Dst += PosBytes; }
++    if (TriBytes > 0u) { std::memcpy(Dst, Triangles.data(), TriBytes); Dst += TriBytes; }
++    if (ClsBytes > 0u) { std::memcpy(Dst, Clusters.data(), ClsBytes); }
+     return Bytes;
+ }
+ 
+@@ -2736,17 +2736,14 @@ bool ClusterPyramid::DeserializeFromBinaryBytes(std::span<const std::byte> RawBy
+     Positions.resize(PosCount);
+     Triangles.resize(TriCount);
+     Clusters.resize(ClsCount);
+-    for (uint32_t Idx = 0u; Idx < PosCount; ++Idx)
+-    {
+-        (void)Frontier::Serialization::ReadPodBytes(Cursor, Positions[Idx]);
+-    }
+-    for (uint32_t Idx = 0u; Idx < TriCount; ++Idx)
+-    {
+-        (void)Frontier::Serialization::ReadPodBytes(Cursor, Triangles[Idx]);
+-    }
++    const std::size_t PosBytes = static_cast<std::size_t>(PosCount) * sizeof(Mathematics::Axis3D);
++    const std::size_t TriBytes = static_cast<std::size_t>(TriCount) * sizeof(ClusterTriangleEntry);
++    const std::size_t ClsBytes = static_cast<std::size_t>(ClsCount) * sizeof(ClusterHeaderEntry);
++    if (PosBytes > 0u) { std::memcpy(Positions.data(), Cursor.data(), PosBytes); Cursor = Cursor.subspan(PosBytes); }
++    if (TriBytes > 0u) { std::memcpy(Triangles.data(), Cursor.data(), TriBytes); Cursor = Cursor.subspan(TriBytes); }
++    if (ClsBytes > 0u) { std::memcpy(Clusters.data(), Cursor.data(), ClsBytes); Cursor = Cursor.subspan(ClsBytes); }
+     for (uint32_t Idx = 0u; Idx < ClsCount; ++Idx)
+     {
+-        (void)Frontier::Serialization::ReadPodBytes(Cursor, Clusters[Idx]);
+         ClusterHeaderEntry& Cls = Clusters[Idx];
+         if (Cls.SelfLodSphereRadiusMeters <= 0.0f)
+         {
+diff --git a/Engine/SpatialAcceleration/WideBoundingNetwork.cpp b/Engine/SpatialAcceleration/WideBoundingNetwork.cpp
+index 676bdca..2c633a1 100644
+--- a/Engine/SpatialAcceleration/WideBoundingNetwork.cpp
++++ b/Engine/SpatialAcceleration/WideBoundingNetwork.cpp
+@@ -824,14 +824,15 @@ std::vector<std::byte> WideBoundingNetwork::SerializeToBinaryBytes() const
+     const auto PrimCount  = static_cast<uint32_t>(Primitives.size());
+     Frontier::Serialization::AppendPodBytes(Bytes, EntryCount);
+     Frontier::Serialization::AppendPodBytes(Bytes, PrimCount);
+-    for (const auto& Entry : WideEntries)
+-    {
+-        Frontier::Serialization::AppendPodBytes(Bytes, Entry);
+-    }
+-    for (const auto& Prim : Primitives)
+-    {
+-        Frontier::Serialization::AppendPodBytes(Bytes, Prim);
+-    }
++    static_assert(std::is_trivially_copyable_v<WideTreeEntry>);
++    static_assert(std::is_trivially_copyable_v<RayTrianglePrimitive>);
++    const std::size_t HeaderEnd = Bytes.size();
++    const std::size_t EntBytes = WideEntries.size() * sizeof(WideTreeEntry);
++    const std::size_t PrimBytes = Primitives.size() * sizeof(RayTrianglePrimitive);
++    Bytes.resize(HeaderEnd + EntBytes + PrimBytes);
++    auto* Dst = Bytes.data() + HeaderEnd;
++    if (EntBytes > 0u) { std::memcpy(Dst, WideEntries.data(), EntBytes); Dst += EntBytes; }
++    if (PrimBytes > 0u) { std::memcpy(Dst, Primitives.data(), PrimBytes); }
+     return Bytes;
+ }
+ 
+@@ -859,14 +860,10 @@ bool WideBoundingNetwork::DeserializeFromBinaryBytes(std::span<const std::byte>
+ 
+     WideEntries.resize(EntryCount);
+     Primitives.resize(PrimCount);
+-    for (uint32_t Idx = 0u; Idx < EntryCount; ++Idx)
+-    {
+-        (void)Frontier::Serialization::ReadPodBytes(Cursor, WideEntries[Idx]);
+-    }
+-    for (uint32_t Idx = 0u; Idx < PrimCount; ++Idx)
+-    {
+-        (void)Frontier::Serialization::ReadPodBytes(Cursor, Primitives[Idx]);
+-    }
++    const std::size_t EntBytes = static_cast<std::size_t>(EntryCount) * sizeof(WideTreeEntry);
++    const std::size_t PrimBytes = static_cast<std::size_t>(PrimCount) * sizeof(RayTrianglePrimitive);
++    if (EntBytes > 0u) { std::memcpy(WideEntries.data(), Cursor.data(), EntBytes); Cursor = Cursor.subspan(EntBytes); }
++    if (PrimBytes > 0u) { std::memcpy(Primitives.data(), Cursor.data(), PrimBytes); }
+     return true;
+ }
+ 

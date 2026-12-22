@@ -1,0 +1,162 @@
+diff --git a/Engine/SpatialAcceleration/SharedAccelerationRepository.cpp b/Engine/SpatialAcceleration/SharedAccelerationRepository.cpp
+index 695eabd..6657cdc 100644
+--- a/Engine/SpatialAcceleration/SharedAccelerationRepository.cpp
++++ b/Engine/SpatialAcceleration/SharedAccelerationRepository.cpp
+@@ -16,6 +16,11 @@
+ #include <fstream>
+ #include <numeric>
+ #include <thread>
++#if defined(__linux__) || defined(__unix__) || defined(__APPLE__)
++#include <fcntl.h>
++#include <unistd.h>
++#define FRONTIER_SAR_POSIX 1
++#endif
+ 
+ namespace Frontier::SpatialAcceleration
+ {
+@@ -235,6 +240,9 @@ void SharedAccelerationRepository::ConfigureCacheDirectory(const std::filesystem
+     std::scoped_lock Lock(CacheMutex);
+     if (CacheDir != Directory)
+     {
++#if defined(FRONTIER_SAR_POSIX)
++        if (PackReadFd >= 0) { ::close(PackReadFd); PackReadFd = -1; }
++#endif
+         CacheDir   = Directory;
+         PackLoaded = false;
+         PackIndex.clear();
+@@ -253,6 +261,9 @@ void SharedAccelerationRepository::ClearMemoryCacheForTesting()
+     std::scoped_lock Lock(CacheMutex);
+     CwbvhMemoryCache.clear();
+     SurfelMemoryCache.clear();
++#if defined(FRONTIER_SAR_POSIX)
++    if (PackReadFd >= 0) { ::close(PackReadFd); PackReadFd = -1; }
++#endif
+     PackLoaded = false;
+     PackIndex.clear();
+ }
+@@ -267,26 +278,28 @@ void SharedAccelerationRepository::EnsurePackIndexLoadedLocked()
+     PackIndex.clear();
+ 
+     const std::filesystem::path PackFile = CacheDir / "SharedAcceleration.FrontierBakePack";
+-    std::ifstream In(PackFile, std::ios::binary);
+-    if (!In.is_open())
++#if defined(FRONTIER_SAR_POSIX)
++    if (PackReadFd >= 0) { ::close(PackReadFd); PackReadFd = -1; }
++    PackReadFd = ::open(PackFile.c_str(), O_RDONLY);
++    if (PackReadFd < 0)
+     {
+         return;
+     }
+-
+-    In.seekg(0, std::ios::end);
+-    const std::streamoff TotalSize = In.tellg();
+-    if (TotalSize <= 0)
++    ::posix_fadvise(PackReadFd, 0, 0, POSIX_FADV_SEQUENTIAL);
++    const off_t TotalOff = ::lseek(PackReadFd, 0, SEEK_END);
++    if (TotalOff <= 0)
+     {
++        ::close(PackReadFd);
++        PackReadFd = -1;
+         return;
+     }
+-    In.seekg(0, std::ios::beg);
+-
++    const uint64_t TotalSize = static_cast<uint64_t>(TotalOff);
+     uint64_t Cursor = 0ull;
+-    while (Cursor + sizeof(BakePackRecordHeader32) <= static_cast<uint64_t>(TotalSize))
++    while (Cursor + sizeof(BakePackRecordHeader32) <= TotalSize)
+     {
+         BakePackRecordHeader32 Rec {};
+-        In.seekg(static_cast<std::streamoff>(Cursor), std::ios::beg);
+-        if (!In.read(reinterpret_cast<char*>(&Rec), sizeof(Rec)))
++        const ssize_t Got = ::pread(PackReadFd, &Rec, sizeof(Rec), static_cast<off_t>(Cursor));
++        if (Got != static_cast<ssize_t>(sizeof(Rec)))
+         {
+             break;
+         }
+@@ -295,7 +308,7 @@ void SharedAccelerationRepository::EnsurePackIndexLoadedLocked()
+             break;
+         }
+         const uint64_t PayloadStart = Cursor + sizeof(BakePackRecordHeader32);
+-        if (PayloadStart + Rec.PayloadBytes > static_cast<uint64_t>(TotalSize))
++        if (PayloadStart + Rec.PayloadBytes > TotalSize)
+         {
+             break;
+         }
+@@ -305,6 +318,25 @@ void SharedAccelerationRepository::EnsurePackIndexLoadedLocked()
+         PackIndex[Key]  = PackEntrySpan { PayloadStart, Rec.PayloadBytes };
+         Cursor          = PayloadStart + Rec.PayloadBytes;
+     }
++#else
++    std::ifstream In(PackFile, std::ios::binary);
++    if (!In.is_open()) return;
++    In.seekg(0, std::ios::end);
++    const std::streamoff TotalSize = In.tellg();
++    if (TotalSize <= 0) return;
++    uint64_t Cursor = 0ull;
++    while (Cursor + sizeof(BakePackRecordHeader32) <= static_cast<uint64_t>(TotalSize))
++    {
++        BakePackRecordHeader32 Rec {};
++        In.seekg(static_cast<std::streamoff>(Cursor), std::ios::beg);
++        if (!In.read(reinterpret_cast<char*>(&Rec), sizeof(Rec))) break;
++        if (Rec.Magic != kBakePackMagic || Rec.Version != kBakePackFormatVer || Rec.PayloadBytes == 0ull) break;
++        const uint64_t PayloadStart = Cursor + sizeof(BakePackRecordHeader32);
++        if (PayloadStart + Rec.PayloadBytes > static_cast<uint64_t>(TotalSize)) break;
++        PackIndex[PackIndexKey { Rec.ContentHash, static_cast<BakePayloadKind>(Rec.Kind) }] = PackEntrySpan { PayloadStart, Rec.PayloadBytes };
++        Cursor = PayloadStart + Rec.PayloadBytes;
++    }
++#endif
+ }
+ 
+ bool SharedAccelerationRepository::TryLoadPayloadFromDisk(BakePayloadKind Kind, uint64_t ContentHash, std::vector<uint8_t>& OutBytes)
+@@ -317,10 +349,12 @@ bool SharedAccelerationRepository::TryLoadPayloadFromDisk(BakePayloadKind Kind,
+         std::filesystem::path PackFile {};
+         PackEntrySpan         Span     {};
+         bool                  Found    = false;
++        int                   Fd       = -1;
+         {
+             std::scoped_lock Lock(CacheMutex);
+             EnsurePackIndexLoadedLocked();
+             PackFile = CacheDir / "SharedAcceleration.FrontierBakePack";
++            Fd       = PackReadFd;
+             const auto It = PackIndex.find(PackIndexKey { ContentHash, Kind });
+             if (It != PackIndex.end())
+             {
+@@ -330,10 +364,24 @@ bool SharedAccelerationRepository::TryLoadPayloadFromDisk(BakePayloadKind Kind,
+         }
+         if (Found && Span.ByteLength > 0ull)
+         {
++            OutBytes.resize(static_cast<std::size_t>(Span.ByteLength));
++#if defined(FRONTIER_SAR_POSIX)
++            if (Fd >= 0)
++            {
++                std::size_t Done = 0u;
++                bool Ok = true;
++                while (Done < Span.ByteLength)
++                {
++                    const ssize_t Got = ::pread(Fd, OutBytes.data() + Done, static_cast<std::size_t>(Span.ByteLength) - Done, static_cast<off_t>(Span.ByteOffset + Done));
++                    if (Got <= 0) { Ok = false; break; }
++                    Done += static_cast<std::size_t>(Got);
++                }
++                if (Ok) return true;
++            }
++#endif
+             std::ifstream In(PackFile, std::ios::binary);
+             if (In.is_open())
+             {
+-                OutBytes.resize(static_cast<std::size_t>(Span.ByteLength));
+                 In.seekg(static_cast<std::streamoff>(Span.ByteOffset), std::ios::beg);
+                 if (In.read(reinterpret_cast<char*>(OutBytes.data()), static_cast<std::streamsize>(Span.ByteLength)))
+                 {
+diff --git a/Engine/SpatialAcceleration/SharedAccelerationRepository.h b/Engine/SpatialAcceleration/SharedAccelerationRepository.h
+index b9c688b..ce984ee 100644
+--- a/Engine/SpatialAcceleration/SharedAccelerationRepository.h
++++ b/Engine/SpatialAcceleration/SharedAccelerationRepository.h
+@@ -129,6 +129,7 @@ private:
+     std::filesystem::path                                                                         CacheDir   {};
+     bool                                                                                          ForcePack  = false;
+     bool                                                                                          PackLoaded = false;
++    int                                                                                           PackReadFd = -1; // Persistent POSIX pread fd (zero reopen per lookup!)
+     std::unordered_map<PackIndexKey, PackEntrySpan, PackIndexKeyHash>                             PackIndex  {};
+     std::unordered_map<uint64_t, std::shared_ptr<const CompressedBvh8Blas>>                       CwbvhMemoryCache {};
+     std::unordered_map<uint64_t, std::shared_ptr<const GeometricRaster::SurfelLodForest>>         SurfelMemoryCache {};

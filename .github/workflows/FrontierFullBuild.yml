@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - arena/3b48aa68-frontier
+      - arena/6d139f17-frontier
       - Frontier
   pull_request:
     branches:

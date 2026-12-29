@@ -1,0 +1,74 @@
+# Frontier-Inbox — source manifest
+
+- Source: Google Drive folder `Frontier-Inbox` (id `1IUUDpJhJJklc0_gnky8V621JQ4j0Etg6`, owner northernsultanate@gmail.com)
+- Mirrored into this repository on 2026-12-29 (45 files, ~47 MB)
+- Entry point: [README.md](README.md) — the project task list
+
+## Layout
+
+```
+.
+generators
+generators/city
+generators/plants
+generators/vehicles
+micro-worlds
+micro-worlds/bison-stampede
+micro-worlds/lobbies
+patches
+patches/level-loading
+patches/networking
+patches/optimizations
+patches/rendering
+```
+
+## Files (sha256)
+
+```
+91e8ce5eae9bfae7ecdd520564344fa8c74d5ea27a726cfa5d1849ec5079a6c4  MANIFEST.md
+d623c653f7c2bfcc5c2ab991afa22b39e4647b63df3bb7b3f061b093362c9e4e  README.md
+2820d3e2997c93bfea92d798b3573d1c656aa344dfc5b3c0a36c8df6563b3d81  generators/city/--c-city-generator-development.zip
+7c2973dd65ba7532d6429360119c3f2c4c6d90c44aa1e6841f8c79d5291897cb  generators/city/--c-procedural-city-generator.zip
+3c16821fc5355b54c11c8307b76d0a34ceebece2cf90d632aaca835b762153dd  generators/city/CityGenerator.md
+e1d3600ca1c9fd9a62a11fe6b093e6c9ac60ab643d70c5b67afae94b6e741823  generators/city/facade-01-angled-white-frames-louvers.jpg
+ac744c14cbe8b1e58b5d592c6b3536b628f95746e91774964c98e478e0259a57  generators/city/facade-02-fluted-terracotta-detail.jpg
+484e82b7fb39acf1fe18433c016e616a3e1e141b618cb9a23cd465f50dda209d  generators/city/facade-03-white-ochre-staggered-uplit.jpg
+9642e6657e24e3e2fae2c5185b237f599613e11a649b688aab668e22e2449c79  generators/city/facade-04-precast-stone-bronze-panels.jpg
+fda431e1ec3c096cf7dd0816423c4e84ad8c8e63c9b60f46e2a15515c8b154b3  generators/city/facade-05-curtainwall-terracotta-fins.jpg
+2f035cb6c2d9c8630e187cab50f50b12fba21895315fe92c9dab84a37141626a  generators/city/facade-06-slatted-timber-fins-downlit.jpg
+2b222ae29ba58c16c4e7d50ef7f2d6e6ba0242c2b95e68a3f67617a5e5044cee  generators/city/facade-07-blue-blocked-shuttered-windows.jpg
+ca103a8f05fb8aeff2c5f56d741e502d7254390f9ab99290c750b8f3679d6831  generators/city/facade-08-dark-brick-cyan-reveals.jpg
+f1c2dc94c7537cf6e283497524eaa6e16121fd2a28441e2113bae702415d3d35  generators/city/facade-09-green-stepped-piers-uplit.jpg
+9dba1968b64db8b2ff4dd541435e5c6a800717d9ffe0f39e0245795e7c543b60  generators/city/facade-10-faceted-copper-ribbed-bays.jpg
+8a6a0eaedfcd76c62ed7e230aa63438609d03b47b7b792aee484aa904c8007be  generators/plants/--- Without images expand-procedural-plant-assets.zip
+086ee3547773de7a55fa0eb872709219b6cef39310b95e6c69f2e190368cc051  generators/plants/PlantGenerators.md
+cfc56a23ef5e9efb93f71a2b86c3d831180f8e98bbe0dc6a4c8b1170f8f887f9  generators/vehicles/-trains-and-busses.zip
+a3e26c6036cf0b8949462718657b303cc2eda71f1d6c38220a70b00063b092b1  generators/vehicles/Planes.md
+54295ae2fbd6e194f847dfb951df3ab1a8c15c35ce3e3bea3d060a82506f4c71  generators/vehicles/TrainsAndBuses.md
+c03a7f1cccfa127731b38a776040cb2b53ed27b43c2b28053388dc9cc6972731  generators/vehicles/planes.zip
+b9a4bae15375edce8ede6bb71ddbefc45382077dfa9c7db76a48eb7b421e9035  generators/vehicles/ref-bus-minimal-vertical-lights.jpg
+1b78d18e7ae3e91b0e2aee88b203fa1fcb4797ab337bebe84119aed40e51d592  generators/vehicles/ref-train-front-lightbar.jpg
+bb85c4d751cc1e082e8407de38f8203aa9318616fec418271a7c0a911657ec0c  generators/vehicles/ref-train-perimeter-led-frame.jpg
+93cdf3383606cb5600b167f4281e17c081bb1c2089c031ce6829eaa8ab42d0ad  generators/vehicles/ref-train-rear-redbar.jpg
+cf13f6521964a3f0bf4734154d0ae938f2d8c543499680738895cc7377d2cc7e  generators/vehicles/wwii-propeller-transport-aircraft (1).zip
+dc54005e5cdeaaeb2f6763f8393b76f59eeafc663012f2b9557e525e16ee0221  micro-worlds/README.md
+cf152645d8c82f3d87ce797dd5f0a7335e2602adcb45bafd3775130639fec9f2  micro-worlds/lobbies/Lobbies.md
+63e15844dc0a904f6c3b9ed825f70601681b88f8fd87c40a41a832e812538b84  micro-worlds/lobbies/lobby-02-concrete-cyclorama-studio.jpg
+5be9c3974103e53f1114f21443fb86ac071cbab5b11e7fc75ef91978a5966d7c  micro-worlds/lobbies/lobby-03-forest-stage-godrays-moss.jpg
+a1ba5d928ca1e3ef8fd49c1bc6354606b943cac3f8c98c899d41cb591eabc005  micro-worlds/lobbies/lobby-04-dark-garage-window-godrays.jpg
+4f2209a5c34878fce7d3a3af9c89dd670b99d16e4f3e47b4c94eb07ca07aab95  micro-worlds/lobbies/lobby-05-pit-garage-open-track.jpg
+5d008b847a6e90c45f64d7b43b809f37f9afe56912eb263eb3a4fd828056c0a8  micro-worlds/lobbies/lobby-06-dark-truss-hall-spotlights.jpg
+8579807370cea97dff7937c32138588129104c54fd63c6b3e7c18efe85cb4886  micro-worlds/lobbies/lobby-07-rooftop-stone-terrace-sky.jpg
+ca6805d53bb7c5bb3724ea07ae95ef83bcd2109387d03f0b44ba9ff6a52b0983  micro-worlds/lobbies/lobby-08-concrete-gallery-skylight.jpg
+e7d78d07007bb1caf9f8b328dffa614f6439917ed7d9d3d5af82849e9e1e3b41  micro-worlds/lobbies/lobby-09-white-studio-moss-zen.jpg
+635d250d5c71b4ef14604e959544171be847b1f998444491c77cdbc25af7c637  micro-worlds/lobbies/lobby-10-mirror-monoliths-dusk-water.jpg
+cbb18aec65793509a53906d694e1f966089e077531e9600ba212c14170ad82e5  micro-worlds/lobbies/ref-lobby-studio-cyclorama.jpg
+02da728df0804a121077dde9e2c8255279990d3bdbfc9b793b757f4d3b504cf7  patches/Phase1_LevelLoading_And_Rendering.md
+9d3f1dd48051543f6c50613225c7a2afc26a9e50dabd55a1ee912a4d65e04bbf  patches/level-loading/--level-loading (1).zip
+93f35a4055b81f485617708e8b65d6c102db34f6d1c3494a7152911f1c9b19eb  patches/level-loading/--level-loading.zip
+20573ac6688d00e98f3b00edd42f5ea0b9ec92ef55e6e88879a82134f5553a53  patches/level-loading/LevelLoading.md
+64a636d4d5a37d3855bfe5b6614de8c22b35bc42af4cff62cc92cf65867dc919  patches/networking/-implement-state-based-networking.zip
+6452f9e33c3e587ae6b519f68f37b11e191255cf04b1f2c3ec23b694ff87f427  patches/rendering/--optiimization.zip
+85e13305562607eb45b74960a585cdf06d10ee2d02a94fc3f6a218f0abd6bff0  patches/rendering/-optimize-c-rendering-performance.zip
+bd677c5f84afdcd6516562cd501ff0c85c4bbfda725f226ff310ba8d1258621e  patches/rendering/Rendering.md
+```

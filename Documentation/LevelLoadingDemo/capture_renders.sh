@@ -33,10 +33,6 @@ for f in 3 8 15 26 40; do
   run "conv_f${f}" 2 surfel 0 "$f" 640 360
 done
 
-# Extra camera presets of lobby 1 (stills; shown as a grid).
-for p in 1 3 5; do
-  run "tour_p${p}" 1 surfel "$p" 18 640 360
-done
 
 echo "DONE" | tee -a "$OUT/capture.log"
 ls -la "$OUT"

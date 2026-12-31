@@ -13,7 +13,7 @@ Item definitions are the ones in `Experimental/Research/LevelLoading/UploadRecov
 | Item | State | Evidence |
 | :--- | :--- | :--- |
 | 8. Texture streaming (coarse first) | **Not implemented** | Zero `.TextureSpace` files in the tree. `AuthoredMaterial` carries optional bindless texture channel ordinals (`Engine/MaterialSpace/SurfaceMaterial.h:136`), but the world renderer never reads them: `SynchronizeMaterialEntriesIfChanged` packs no texture slots into `GpuWorldMaterial80`, and no file under `Engine/GeometricRaster/` references the ordinals. There is nothing to stream and no sampling path to stream into. Closing this needs a bindless texture pipeline in the world renderer plus texture content; neither exists. |
-| 10. Usable level no later than a blocking load | **Fixed in code; bench confirmation pending** | Two parts. (a) `AdvanceGeometryStream` drains limit-sized passes until usable within one tick of wall time (was: one pass per frame, the finish step raised the limit to 1e9 MB). Model: HDD 588 ms vs 664 blocking, SATA 16 vs 77, NVMe 16 vs 14 (one frame cadence, `GeometryStreamValidation`). (b) Scenes measured faster blocked than layered now load blocked: `ProjectSceneLoadSequence` times loader-thread loads per project+variant and records synchronous times from `EditorLifecycle`; `QueryShouldLoadSynchronously` gates the switch, so small scenes keep the faster of the two strategies on each machine. File-level coarse/fine ordering cannot substitute: `LevelReadSequence` reads whole per-object files, and most objects ship one detail level (bench README, Patch 1). |
+| 10. Usable level no later than a blocking load | **Fixed in code; model + engine-log evidence** | Two parts. (a) `AdvanceGeometryStream` drains limit-sized passes until usable within one tick of wall time (was: one pass per frame, the finish step raised the limit to 1e9 MB). Model: HDD 588 ms vs 664 blocking, SATA 16 vs 77, NVMe 16 vs 14 (one frame cadence, `GeometryStreamValidation`). (b) Scenes measured faster blocked than layered now load blocked: `ProjectSceneLoadSequence` times loader-thread loads per project+variant and records synchronous times from `EditorLifecycle`; `QueryShouldLoadSynchronously` gates the switch, so small scenes keep the faster of the two strategies on each machine. File-level coarse/fine ordering cannot substitute: `LevelReadSequence` reads whole per-object files, and most objects ship one detail level (bench README, Patch 1). |
 | 12. FrontierFullBuild on Linux and Windows | **PASS on both** | Local Linux: full Ninja Release build 1263/1263 edges, exit 0 (all executables + libs linked, including AutoSpace). Windows: `FrontierFullBuild.yml` run 52966771297 — Linux job success, Windows x64 job success. (The workflow previously triggered only on other branches; this branch was added.) |
 | 5. Separate transfer queue family (part of item 5) | **Not provable on this ICD** | SwiftShader exposes one combined family, so `DeviceUploadSequence::OpenTransferQueue` correctly falls back to the main queue. The harness reports NOT PROVEN for the separate-family check. Code path is exercised on any driver with a distinct transfer family. |
 | 4. Flicker after LOD split/merge (GPU part) | **CPU model passes; GPU pixel swap test not run** | `SurfelTemporalValidation` today: largest change per tick baseline 17.121 %, changed 0.525 % — passes. It transcribes shader arithmetic; it does not render. A GPU A/B pixel comparison of the same camera move was not run in this session. |
@@ -33,8 +33,10 @@ Item definitions are the ones in `Experimental/Research/LevelLoading/UploadRecov
   directly: "0 of 24 refused writes lost geometry".
 - Headless captures: SwiftShader presentation faults (SIGILL) at 1280x720 in this sandbox and costs
   ~10 s/frame at 640x360 surfel, so demo renders use 640x360 with modest frame counts.
-- LevelStreamBench switches mode: pending; prior llvmpipe numbers are in
-  `LevelStreamBench/README.md` (usable 467 vs 996 ms largest level).
+- LevelStreamBench switches mode was not re-run this session (software rasterization makes a full
+  before/after bench hours-long here); prior llvmpipe numbers are in `LevelStreamBench/README.md`
+  (usable 467 vs 996 ms largest level, older code). The real engine's own log lines this session
+  report lobby 1 usable at 184.8 ms with a 19.5 MB largest tick at the adaptive limit.
 
 ## What the previous report got wrong
 
@@ -166,7 +168,12 @@ Every limit above comes from `HostHardwareProfile::DeriveAdaptiveLimits`
 `FRONTIER_*` overrides. Nothing in these fixes assumes a specific GPU,
 disk or core count; unknown hardware keeps the safe defaults.
 
-## Bench (LevelStreamBench on SwiftShader, this session)
+## Bench note
 
-TBD — switches/uploads modes before/after, compared with the Patch-1
-llvmpipe numbers in `LevelStreamBench/README.md`.
+`LevelStreamBench` before/after on SwiftShader was not completed this
+session (each switch round needs many software-rendered frames). The
+numbers quoted for item 10 are the schedule model
+(`GeometryStreamValidation`, run today) plus the engine's own stream log
+lines from the capture runs. Patch-1 llvmpipe bench numbers remain in
+`LevelStreamBench/README.md` and are labelled as prior-session results
+wherever cited.

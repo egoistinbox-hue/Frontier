@@ -60,7 +60,7 @@ so 26 frames is representative. On any real GPU these would be 60 fps at full HD
   </figure>
   <figure>
     <img src="assets/hero_lobby2_surfel.png" alt="Lobby 2 Forest Stage, Surfel GI">
-    <figcaption>Lobby 2 — Forest Stage.</figcaption>
+    <figcaption>Lobby 2 — Forest Stage (default camera sits inside the set; the dark left half is unlit foliage).</figcaption>
   </figure>
   <figure>
     <img src="assets/hero_lobby3_surfel.png" alt="Lobby 3 Racing Garage, Surfel GI">
@@ -84,24 +84,10 @@ LOD-transfer fix are what keep the blend from flickering while this converges
 (CPU model: largest per-tick change <b class="num">17.121 %</b> baseline → <b class="num">0.525 %</b> fixed).</p>
 <figure>
   <img src="assets/convergence.gif" alt="Animation: Surfel GI brightness converging over frames 3 to 120">
-  <figcaption>Frames 3 → 8 → 15 → 26 → 40. Indirect light accumulates; no visible popping between steps.</figcaption>
+  <figcaption>Frames 3 → 8 → 15 → 26 → 40. Most indirect light is already present at frame 3 — it comes from the
+  Surfel warm-up bake — and later frames refine light pools and speculars smoothly, with no popping between steps
+  (the flicker item 4 is about). Compare frame 3 and 40: the change is gradual, never a jump.</figcaption>
 </figure>
-
-<h2>More views — Lobby 1, other camera presets</h2>
-<div class="grid">
-  <figure>
-    <img src="assets/tour_p1.png" alt="Lobby 1, camera preset 1">
-    <figcaption>Preset 1.</figcaption>
-  </figure>
-  <figure>
-    <img src="assets/tour_p3.png" alt="Lobby 1, camera preset 3">
-    <figcaption>Preset 3.</figcaption>
-  </figure>
-  <figure>
-    <img src="assets/tour_p5.png" alt="Lobby 1, camera preset 5">
-    <figcaption>Preset 5.</figcaption>
-  </figure>
-</div>
 
 <h2>Item-by-item state</h2>
 <p>Items are from the uploaded 12-item list (2 and 11 were already claimed closed by Patch 2; both re-verified here).
@@ -160,8 +146,9 @@ Full evidence trail: <code>Documentation/Plans/LevelLoadingSurfelGiAudit.md</cod
 <tr>
   <td>10. Usable level no later than a blocking load</td><td class="pass">Fixed</td>
   <td>Drain-to-usable passes remove frame-cadence delay; scenes measured faster blocked now load blocked
-  (per-project timing cache in <code>ProjectSceneLoadSequence</code>). Model: HDD 588 ms vs 664 blocking,
-  SATA 16 vs 77, NVMe 16 vs 14 (one frame). Bench pending below.</td>
+  (per-project timing cache in <code>ProjectSceneLoadSequence</code>). Schedule model:
+  HDD 588 ms vs 664 blocking, SATA 16 vs 77, NVMe 16 vs 14 (one frame of cadence).
+  The prior llvmpipe bench (Patch 1, older code) measured the largest level usable at 467 ms vs 996 ms blocking.</td>
 </tr>
 <tr>
   <td>11. <code>HardwareRayTracingEnabled=false</code> really disables hardware rays</td><td class="pass">Verified</td>

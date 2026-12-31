@@ -1,0 +1,25 @@
+@import "@fontsource/saira-condensed/latin-500.css";
+@import "@fontsource/saira-condensed/latin-700.css";
+@import "@fontsource/saira-condensed/latin-900.css";
+@import "@fontsource/saira-stencil-one/latin-400.css";
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Saira Condensed", "Arial Narrow", Impact, sans-serif;
+  --font-stencil: "Saira Stencil One", "Saira Condensed", Impact, sans-serif;
+  --color-ink: #17100b;
+  --color-parch: #f1e6d0;
+  --color-amber: #ffa24a;
+  --color-ember: #e8461a;
+}
+
+html, body, #root { height: 100%; }
+body { margin: 0; background: #17100b; overflow: hidden; overscroll-behavior: none; -webkit-font-smoothing: antialiased; }
+button { cursor: pointer; }
+
+.menu-shade { background: linear-gradient(90deg, rgb(23 16 11 / .82) 0%, rgb(23 16 11 / .45) 48%, rgb(23 16 11 / .08) 78%), linear-gradient(0deg, rgb(23 16 11 / .72) 0%, transparent 42%); }
+.hud-shade { background: linear-gradient(180deg, rgb(23 16 11 / .58), transparent); }
+
+@keyframes slam { 0% { transform: scale(2.1); opacity: 0; } 22% { transform: scale(1); opacity: 1; } 70% { opacity: 1; } 100% { transform: scale(.94); opacity: 0; } }
+@keyframes toast { 0% { transform: translateY(14px) scale(1.12); opacity: 0; } 8% { transform: none; opacity: 1; } 72% { opacity: 1; } 100% { transform: translateY(-10px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; } }

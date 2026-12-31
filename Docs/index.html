@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Frontier — Procedural Swamp Tree System Gallery</title>
+<style>
+  :root {
+    --bg: #f3f1e8;
+    --paper: #faf9f4;
+    --ink: #1e241b;
+    --muted: #5a6354;
+    --border: #d9d5c5;
+    --accent: #3d5f2c;
+    --accent-soft: #e6eee0;
+    --rust: #9b3b24;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.5;
+    padding: 24px 22px 64px;
+  }
+  .container { max-width: 1320px; margin: 0 auto; }
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px;
+    border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 22px;
+  }
+  h1 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 2rem; font-weight: 700; letter-spacing: -0.02em;
+  }
+  header p { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .badge {
+    font-size: 0.74rem; padding: 4px 10px; border-radius: 999px; font-weight: 600;
+    background: var(--paper); border: 1px solid var(--border); color: var(--muted);
+  }
+  .badge.pass { background: var(--accent-soft); border-color: #9ab98a; color: var(--accent); }
+  .badge.warm { background: #f8ebe6; border-color: #d9a89a; color: var(--rust); }
+
+  .controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    background: var(--paper); border: 1px solid var(--border);
+    padding: 6px; border-radius: 10px;
+  }
+  .btn {
+    border: 0; background: transparent; color: var(--muted);
+    padding: 8px 14px; border-radius: 7px; font-size: 0.82rem; font-weight: 600;
+    cursor: pointer; transition: all .16s ease;
+  }
+  .btn.active { background: var(--accent); color: #fff; }
+  .btn.link {
+    text-decoration: none; border: 1px solid var(--border); background: var(--paper); color: var(--ink);
+  }
+
+  .kpi-row {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px; margin-bottom: 22px;
+  }
+  .kpi {
+    background: var(--paper); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+  }
+  .kpi .lbl { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .kpi .val { font-size: 1.55rem; font-weight: 800; margin-top: 2px; color: var(--accent); }
+  .kpi .sub { font-size: 0.78rem; color: var(--muted); }
+
+  .hero-card {
+    background: var(--paper); border: 1px solid var(--border); border-radius: 14px;
+    overflow: hidden; margin-bottom: 24px;
+  }
+  .hero-head {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 14px 18px; border-bottom: 1px solid var(--border);
+  }
+  .hero-head h2 { font-size: 1.02rem; }
+  .hero-head span { font-size: 0.8rem; color: var(--muted); }
+  .hero-img { width: 100%; display: block; cursor: zoom-in; background: #e8e7df; }
+
+  .section-title {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin: 26px 0 12px; border-bottom: 1px solid var(--border); padding-bottom: 6px;
+  }
+  .section-title h2 { font-family: Georgia, serif; font-size: 1.3rem; }
+  .section-title span { font-size: 0.8rem; color: var(--muted); }
+
+  .grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 16px;
+  }
+  .card {
+    background: var(--paper); border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden; display: flex; flex-direction: column;
+    transition: transform .15s ease, box-shadow .15s ease;
+  }
+  .card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(30,36,27,0.08); }
+  .card img {
+    width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block;
+    background: #e5e4db; cursor: zoom-in;
+  }
+  .card-body { padding: 12px 14px 14px; }
+  .card-body h3 { font-size: 1rem; margin-bottom: 1px; }
+  .card-body .latin { font-style: italic; font-size: 0.8rem; color: var(--muted); margin-bottom: 8px; }
+  .stat-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px;
+    font-size: 0.76rem; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 8px;
+  }
+  .stat-grid strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+  .panel {
+    background: var(--paper); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px;
+    margin-top: 20px;
+  }
+  .panel h3 { font-size: 1rem; margin-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.81rem; }
+  th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--border); }
+  th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: rgba(30,36,27,0.06); padding: 1px 5px; border-radius: 4px; font-size: 0.82em;
+  }
+
+  /* Lightbox */
+  .lightbox {
+    position: fixed; inset: 0; background: rgba(18,22,16,0.92);
+    display: none; align-items: center; justify-content: center; flex-direction: column;
+    z-index: 999; padding: 20px;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img { max-width: 94vw; max-height: 82vh; border-radius: 8px; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
+  .lightbox .cap { color: #ecebe2; font-size: 0.9rem; margin-top: 12px; text-align: center; }
+  .lightbox .nav {
+    position: fixed; top: 50%; transform: translateY(-50%);
+    background: rgba(255,255,255,0.14); color: #fff; border: 0;
+    width: 44px; height: 44px; border-radius: 50%; font-size: 1.4rem; cursor: pointer;
+  }
+  .lightbox .prev { left: 18px; }
+  .lightbox .next { right: 18px; }
+  .lightbox .close {
+    position: fixed; top: 16px; right: 20px;
+    background: rgba(255,255,255,0.14); color: #fff; border: 0;
+    padding: 8px 14px; border-radius: 8px; font-size: 0.88rem; cursor: pointer;
+  }
+  footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 0.78rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>Frontier · Procedural Swamp Tree System</h1>
+      <p><strong>v1 snapshot (8 species)</strong> from <code>procedural-swamp-tree-system.zip</code> (<code>arena/f00e340e-frontier</code> commit <code>7691f8b</code>; root zip removed after merge). <strong>Update:</strong> <code>Arboreal</code> v2 (22 species) and <code>Herbaceous</code> (31 species) are now merged in <code>Engine/GeometrySpace/Procedural/{Arboreal,Herbaceous}/</code> (<code>ba2774d</code>).</p>
+      <div class="badges">
+        <span class="badge pass">ArborealGrowthValidation: PASSED (0 failed expectations)</span>
+        <span class="badge pass">48 / 48 Trees Watertight (open 0, bad 0)</span>
+        <span class="badge pass">15 .cpp / 18 .h · Zero -Wall -Wextra Warnings</span>
+        <span class="badge warm">C++ ACES Filmic Software Renders + Zip Three.js Reference</span>
+      </div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <div class="controls" aria-label="Render source toggle">
+        <button class="btn active" id="mode-cpp" onclick="setSource('cpp')">Fresh C++ Engine Renders</button>
+        <button class="btn" id="mode-zip" onclick="setSource('zip')">Zip Three.js Reference</button>
+      </div>
+      <a class="btn link" href="LobbyLoadingWorldSwitchingReport.html">← Perf Report</a>
+    </div>
+  </header>
+
+  <div class="kpi-row">
+    <div class="kpi">
+      <div class="lbl">Species Registered</div>
+      <div class="val">8</div>
+      <div class="sub"><code>arboreal.*</code> in <code>ProceduralGeometryRegistry</code></div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">C++ Files Added</div>
+      <div class="val">35</div>
+      <div class="sub">33 Engine + 2 Exhibit + 2 wired files</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Topology Audit</div>
+      <div class="val">48 / 48</div>
+      <div class="sub"><code>open 0, bad 0</code>, exact Euler <code>2×parts</code></div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Largest Standard Build</div>
+      <div class="val">1.21M</div>
+      <div class="sub">Swamp red maple / bald cypress tris (0.5–1.0 s)</div>
+    </div>
+  </div>
+
+  <div class="hero-card">
+    <div class="hero-head">
+      <h2 id="hero-title">All 8 Swamp Species — True-Scale Lineup (Seed 3 · Fresh C++ ConstructTree())</h2>
+      <span id="hero-sub">Click any image to open full-screen lightbox (use ← / → keys)</span>
+    </div>
+    <img id="hero-img" class="hero-img" src="swamp-trees/cpp-renders/all_species_lineup.png" alt="All 8 swamp tree species lineup" onclick="openLightboxBySrc(this.src, document.getElementById('hero-title').textContent)" />
+  </div>
+
+  <div class="section-title">
+    <h2>Species Gallery</h2>
+    <span id="gallery-note">Showing fresh C++ software-rasterized renders directly from <code>ConstructTree()</code> (DetailTier::Standard, Seed 3)</span>
+  </div>
+  <div class="grid" id="species-grid"></div>
+
+  <div class="section-title">
+    <h2>Feature Close-Ups &amp; Seasonal Variant</h2>
+    <span>Fresh C++ renders highlighting root systems &amp; <code>AutumnTint = 1.0</code></span>
+  </div>
+  <div class="grid-3">
+    <div class="card">
+      <img src="swamp-trees/cpp-renders/bald_cypress_roots.png" alt="Bald cypress fluted buttresses and breathing knees" onclick="openLightboxBySrc(this.src, 'Bald Cypress — Fluted Buttress &amp; Breathing Knees (1.75 m scale figure)')" />
+      <div class="card-body">
+        <h3>Bald Cypress Roots &amp; Knees</h3>
+        <div class="latin">Fluted buttress + freestanding pneumatophores</div>
+        <div style="font-size:0.78rem;color:var(--muted)">1.75 m human scale marker beside the flared trunk base.</div>
+      </div>
+    </div>
+    <div class="card">
+      <img src="swamp-trees/cpp-renders/red_mangrove_roots.png" alt="Red mangrove stilt roots and droppers" onclick="openLightboxBySrc(this.src, 'Red Mangrove — Branching Stilt Roots &amp; Aerial Droppers (1.75 m scale figure)')" />
+      <div class="card-body">
+        <h3>Red Mangrove Stilt Roots</h3>
+        <div class="latin">Elevated trunk lifted by arching prop roots &amp; droppers</div>
+        <div style="font-size:0.78rem;color:var(--muted)">381 freestanding / branching prop limbs welded cleanly.</div>
+      </div>
+    </div>
+    <div class="card">
+      <img src="swamp-trees/cpp-renders/swamp_red_maple_autumn.png" alt="Swamp red maple with AutumnTint=1.0" onclick="openLightboxBySrc(this.src, 'Swamp Red Maple — AutumnTint = 1.0 (Acer rubrum scarlet foliage)')" />
+      <div class="card-body">
+        <h3>Swamp Red Maple — Autumn</h3>
+        <div class="latin"><code>GrowthConfiguration::AutumnTint = 1.0f</code></div>
+        <div style="font-size:0.78rem;color:var(--muted)">Same seed 3 geometry shifted cleanly to senescent scarlet pigment.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-title">
+    <h2>Original Multi-Seed Contact Sheet (Zip Reference)</h2>
+    <span>Pre-rendered from the bundled WebAssembly + Three.js viewer inside <code>.shots/</code></span>
+  </div>
+  <div class="hero-card">
+    <img class="hero-img" src="swamp-trees/shots/sheet1.png" alt="Six-seed contact sheet" onclick="openLightboxBySrc(this.src, 'Zip Reference — Contact Sheet (.shots/sheet1.png)')" />
+  </div>
+
+  <div class="panel">
+    <h3>Applied C++ Diff &amp; Validation Summary</h3>
+    <p style="font-size:0.82rem;color:var(--muted);margin-bottom:10px">
+      Full engine rebuild skipped as requested. Instead, all 15 <code>.cpp</code> files compiled cleanly standalone with <code>g++ -std=c++20 -O2 -Wall -Wextra</code> (0 warnings), and <code>Exhibits/ArborealGrowth/Code/ArborealGrowthValidation.cpp</code> linked against the existing <code>build/libFrontierEngine.a</code> and passed with <strong><code>PASSED: 0 failed expectations</code></strong> after adding <code>Arboreal::RegisterArborealGenerators(*this)</code> to <code>ProceduralGeometry.cpp</code>.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>Repository Path</th>
+          <th>Change</th>
+          <th class="num">Files</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>Engine/GeometrySpace/Procedural/Arboreal/</code></td>
+          <td>Added</td>
+          <td class="num">33</td>
+          <td>15 <code>.cpp</code> + 18 <code>.h</code> (growth, roots, crown, welder, leaves, relief, vascular solver, swamp library)</td>
+        </tr>
+        <tr>
+          <td><code>Exhibits/ArborealGrowth/Code/</code></td>
+          <td>Added</td>
+          <td class="num">2</td>
+          <td><code>ArborealGrowthValidation.cpp</code>, <code>PreviewExport.cpp</code></td>
+        </tr>
+        <tr>
+          <td><code>CMakeLists.txt</code></td>
+          <td>Modified</td>
+          <td class="num">1</td>
+          <td>Registered all 15 <code>Arboreal/*.cpp</code> files in <code>FrontierEngine</code></td>
+        </tr>
+        <tr>
+          <td><code>Engine/GeometrySpace/Procedural/ProceduralGeometry.cpp</code></td>
+          <td>Modified</td>
+          <td class="num">1</td>
+          <td>Registered <code>Arboreal::RegisterArborealGenerators(*this)</code> so <code>arboreal.*</code> resolves in <code>ProceduralGeometryRegistry::Global()</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="panel">
+    <h3>Live C++ <code>TreeStatistics</code> (Seed 3 · DetailTier::Standard)</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Species</th>
+          <th>Token</th>
+          <th class="num">Height</th>
+          <th class="num">Spread</th>
+          <th class="num">Limbs</th>
+          <th class="num">Leaves</th>
+          <th class="num">Wood + Foliage Tris</th>
+          <th class="num">Welds / Free</th>
+          <th class="num">Build (ms)</th>
+        </tr>
+      </thead>
+      <tbody id="stats-tbody"></tbody>
+    </table>
+  </div>
+
+  <footer>
+    Artifacts: <code>Docs/SwampTreeSystem.html</code> · <code>Docs/swamp-trees/cpp-renders/</code> (fresh C++ ACES renders + <code>stats.json</code>) · <code>Docs/swamp-trees/shots/</code> (10 original zip screenshots).
+  </footer>
+</div>
+
+<div class="lightbox" id="lightbox" onclick="if(event.target===this) closeLightbox()">
+  <button class="close" onclick="closeLightbox()">Esc · Close</button>
+  <button class="nav prev" onclick="stepLightbox(-1)">‹</button>
+  <img id="lb-img" src="" alt="" />
+  <div class="cap" id="lb-cap"></div>
+  <button class="nav next" onclick="stepLightbox(1)">›</button>
+</div>
+
+<script>
+const SPECIES = [
+  {token:"bald_cypress",zip:"cypress.png",name:"Bald cypress",botanical:"Taxodium distichum",build_ms:600.9,height_m:22.4,spread_m:11.1,limbs:4716,leaves:20452,wood_tris:335804,foliage_tris:873672,welds:4624,free_limbs:87},
+  {token:"water_tupelo",zip:"tupelo.png",name:"Water tupelo",botanical:"Nyssa aquatica",build_ms:269.5,height_m:20.8,spread_m:9.1,limbs:2385,leaves:14211,wood_tris:193242,foliage_tris:255798,welds:2383,free_limbs:1},
+  {token:"red_mangrove",zip:"mangrove.png",name:"Red mangrove",botanical:"Rhizophora mangle",build_ms:562.2,height_m:8.2,spread_m:7.7,limbs:4440,leaves:25973,wood_tris:285148,foliage_tris:467514,welds:4058,free_limbs:381},
+  {token:"swamp_live_oak",zip:"oak.png",name:"Swamp live oak",botanical:"Quercus virginiana",build_ms:1039.6,height_m:12.1,spread_m:15.9,limbs:8573,leaves:52347,wood_tris:532702,foliage_tris:418776,welds:8343,free_limbs:229},
+  {token:"black_willow",zip:"willow.png",name:"Black willow",botanical:"Salix nigra",build_ms:581.0,height_m:13.0,spread_m:10.1,limbs:2676,leaves:47632,wood_tris:275982,foliage_tris:666848,welds:2659,free_limbs:4},
+  {token:"swamp_red_maple",zip:"maple.png",name:"Swamp red maple",botanical:"Acer rubrum",build_ms:519.9,height_m:15.5,spread_m:8.7,limbs:4272,leaves:25740,wood_tris:286496,foliage_tris:926640,welds:4224,free_limbs:47},
+  {token:"strangler_fig",zip:"fig.png",name:"Strangler fig",botanical:"Ficus aurea",build_ms:784.9,height_m:13.7,spread_m:13.0,limbs:2169,leaves:16946,wood_tris:377278,foliage_tris:237244,welds:2166,free_limbs:2},
+  {token:"cypress_snag",zip:"snag.png",name:"Cypress snag",botanical:"Taxodium distichum (dead)",build_ms:105.9,height_m:14.0,spread_m:8.0,limbs:152,leaves:0,wood_tris:62666,foliage_tris:0,welds:138,free_limbs:13}
+];
+
+let currentSource = 'cpp';
+let lbItems = [];
+let lbIndex = 0;
+
+function fmt(n) { return n.toLocaleString('en-US'); }
+
+function imgPath(s, mode) {
+  return mode === 'cpp'
+    ? `swamp-trees/cpp-renders/${s.token}.png`
+    : `swamp-trees/shots/${s.zip}`;
+}
+
+function renderAll() {
+  const hero = document.getElementById('hero-img');
+  const heroTitle = document.getElementById('hero-title');
+  const note = document.getElementById('gallery-note');
+  if (currentSource === 'cpp') {
+    hero.src = 'swamp-trees/cpp-renders/all_species_lineup.png';
+    heroTitle.textContent = 'All 8 Swamp Species — True-Scale Lineup (Seed 3 · Fresh C++ ConstructTree())';
+    note.innerHTML = 'Showing fresh C++ software-rasterized renders directly from <code>ConstructTree()</code> (DetailTier::Standard, Seed 3)';
+  } else {
+    hero.src = 'swamp-trees/shots/all.png';
+    heroTitle.textContent = 'All 8 Swamp Species — Zip Reference Web App (.shots/all.png)';
+    note.innerHTML = 'Showing bundled Three.js + WebAssembly reference screenshots from <code>.shots/</code>';
+  }
+
+  const grid = document.getElementById('species-grid');
+  grid.innerHTML = SPECIES.map(s => {
+    const src = imgPath(s, currentSource);
+    const cap = `${s.name} (${s.botanical}) — ${currentSource === 'cpp' ? 'Fresh C++ Render' : 'Zip Three.js Reference'}`;
+    return `
+      <div class="card">
+        <img src="${src}" alt="${s.name}" onclick="openLightboxBySrc('${src}', '${cap.replace(/'/g, "\\'")}')" />
+        <div class="card-body">
+          <h3>${s.name}</h3>
+          <div class="latin">${s.botanical}</div>
+          <div class="stat-grid">
+            <div>Height: <strong>${s.height_m.toFixed(1)} m</strong></div>
+            <div>Spread: <strong>${s.spread_m.toFixed(1)} m</strong></div>
+            <div>Limbs: <strong>${fmt(s.limbs)}</strong></div>
+            <div>Leaves: <strong>${fmt(s.leaves)}</strong></div>
+            <div>Tris: <strong>${fmt(s.wood_tris + s.foliage_tris)}</strong></div>
+            <div>Build: <strong>${s.build_ms.toFixed(0)} ms</strong></div>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+
+  document.getElementById('stats-tbody').innerHTML = SPECIES.map(s => `
+    <tr>
+      <td><strong>${s.name}</strong></td>
+      <td><code>arboreal.${s.token}</code></td>
+      <td class="num">${s.height_m.toFixed(1)} m</td>
+      <td class="num">${s.spread_m.toFixed(1)} m</td>
+      <td class="num">${fmt(s.limbs)}</td>
+      <td class="num">${fmt(s.leaves)}</td>
+      <td class="num">${fmt(s.wood_tris)} + ${fmt(s.foliage_tris)}</td>
+      <td class="num">${fmt(s.welds)} / ${s.free_limbs}</td>
+      <td class="num">${s.build_ms.toFixed(1)}</td>
+    </tr>`).join('');
+}
+
+function setSource(src) {
+  currentSource = src;
+  document.getElementById('mode-cpp').classList.toggle('active', src === 'cpp');
+  document.getElementById('mode-zip').classList.toggle('active', src === 'zip');
+  renderAll();
+}
+
+function collectLightboxItems() {
+  lbItems = [
+    {src: document.getElementById('hero-img').getAttribute('src'), cap: document.getElementById('hero-title').textContent},
+    ...SPECIES.map(s => ({src: imgPath(s, currentSource), cap: `${s.name} (${s.botanical})`})),
+    {src: 'swamp-trees/cpp-renders/bald_cypress_roots.png', cap: 'Bald Cypress — Fluted Buttress & Breathing Knees'},
+    {src: 'swamp-trees/cpp-renders/red_mangrove_roots.png', cap: 'Red Mangrove — Branching Stilt Roots & Aerial Droppers'},
+    {src: 'swamp-trees/cpp-renders/swamp_red_maple_autumn.png', cap: 'Swamp Red Maple — AutumnTint = 1.0'},
+    {src: 'swamp-trees/shots/sheet1.png', cap: 'Zip Reference — Contact Sheet (.shots/sheet1.png)'}
+  ];
+}
+
+function openLightboxBySrc(src, cap) {
+  collectLightboxItems();
+  const rel = src.includes('swamp-trees/') ? 'swamp-trees/' + src.split('swamp-trees/')[1] : src;
+  lbIndex = Math.max(0, lbItems.findIndex(i => i.src === rel));
+  document.getElementById('lb-img').src = lbItems[lbIndex].src;
+  document.getElementById('lb-cap').textContent = cap || lbItems[lbIndex].cap;
+  document.getElementById('lightbox').classList.add('open');
+}
+
+function stepLightbox(delta) {
+  if (!lbItems.length) return;
+  lbIndex = (lbIndex + delta + lbItems.length) % lbItems.length;
+  document.getElementById('lb-img').src = lbItems[lbIndex].src;
+  document.getElementById('lb-cap').textContent = lbItems[lbIndex].cap;
+}
+
+function closeLightbox() {
+  document.getElementById('lightbox').classList.remove('open');
+}
+
+window.addEventListener('keydown', e => {
+  if (!document.getElementById('lightbox').classList.contains('open')) return;
+  if (e.key === 'Escape') closeLightbox();
+  if (e.key === 'ArrowRight') stepLightbox(1);
+  if (e.key === 'ArrowLeft') stepLightbox(-1);
+});
+
+renderAll();
+</script>
+</body>
+</html>

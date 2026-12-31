@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="460" viewBox="0 0 920 460">
+<rect width="100%" height="100%" fill="#0d1117" rx="10"/>
+<text x="32" y="40" fill="#e6edf3" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="20" font-weight="600">
+Frontier WorldPartitionDivision — Measured Wire Bytes (Log10 Scale)</text>
+<text x="32" y="64" fill="#8b949e" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">
+Actual C++20 -O2 measurements · 193 PASS / 0 FAIL · 
+1,024 regions × 16 observers refresh: 64.9 µs · 
+Idle delta encode: 1.45 µs · Digest: 0x9d889938ddba3e83</text>
+<line x1="365.1" y1="82" x2="365.1" y2="434" stroke="#21262d" stroke-width="1"/>
+<text x="365.1" y="452" fill="#6e7681" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" text-anchor="middle">10 B</text>
+<line x1="465.2" y1="82" x2="465.2" y2="434" stroke="#21262d" stroke-width="1"/>
+<text x="465.2" y="452" fill="#6e7681" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" text-anchor="middle">100 B</text>
+<line x1="565.3" y1="82" x2="565.3" y2="434" stroke="#21262d" stroke-width="1"/>
+<text x="565.3" y="452" fill="#6e7681" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" text-anchor="middle">1 KB</text>
+<line x1="665.4" y1="82" x2="665.4" y2="434" stroke="#21262d" stroke-width="1"/>
+<text x="665.4" y="452" fill="#6e7681" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" text-anchor="middle">10 KB</text>
+<line x1="765.4" y1="82" x2="765.4" y2="434" stroke="#21262d" stroke-width="1"/>
+<text x="765.4" y="452" fill="#6e7681" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" text-anchor="middle">100 KB</text>
+<text x="251" y="110" fill="#c9d1d9" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" text-anchor="end">Naive 6-region snapshot (64x64)</text>
+<rect x="265" y="96" width="530.0" height="22" rx="4" fill="#c9584a"/>
+<text x="805.0" y="111" fill="#e6edf3" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">197,376 B</text>
+<text x="251" y="148" fill="#c9d1d9" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" text-anchor="end">TOML manifest (6 levels + edits)</text>
+<rect x="265" y="134" width="359.3" height="22" rx="4" fill="#7a869a"/>
+<text x="634.3" y="149" fill="#e6edf3" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">3,891 B</text>
+<text x="251" y="186" fill="#c9d1d9" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" text-anchor="end">Genesis manifest (6 levels)</text>
+<rect x="265" y="172" width="276.8" height="22" rx="4" fill="#3d7ea6"/>
+<text x="551.8" y="187" fill="#e6edf3" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">582 B</text>
+<text x="251" y="224" fill="#c9d1d9" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" text-anchor="end">Single-region resync</text>
+<rect x="265" y="210" width="215.7" height="22" rx="4" fill="#4d908e"/>
+<text x="490.7" y="225" fill="#e6edf3" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">142 B</text>
+<text x="251" y="262" fill="#c9d1d9" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" text-anchor="end">Single crater edit delta</text>
+<rect x="265" y="248" width="193.6" height="22" rx="4" fill="#43aa8b"/>
+<text x="468.6" y="263" fill="#e6edf3" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">85 B</text>
+<text x="251" y="300" fill="#c9d1d9" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" text-anchor="end">Single oasis/hydrology delta</text>
+<rect x="265" y="286" width="174.2" height="22" rx="4" fill="#52b788"/>
+<text x="449.2" y="301" fill="#e6edf3" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">54 B</text>
+<text x="251" y="338" fill="#c9d1d9" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" text-anchor="end">Single sun/wind delta</text>
+<rect x="265" y="324" width="169.2" height="22" rx="4" fill="#74c69d"/>
+<text x="444.2" y="339" fill="#e6edf3" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">48 B</text>
+<text x="251" y="376" fill="#c9d1d9" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" text-anchor="end">Alignment digest pulse</text>
+<rect x="265" y="362" width="146.4" height="22" rx="4" fill="#95d5b2"/>
+<text x="421.4" y="377" fill="#e6edf3" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">28 B</text>
+<text x="251" y="414" fill="#c9d1d9" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" text-anchor="end">Idle tick (100 ticks total)</text>
+<rect x="265" y="400" width="3.0" height="22" rx="4" fill="#2d6a4f"/>
+<text x="278.0" y="415" fill="#e6edf3" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">0 B</text>
+</svg>

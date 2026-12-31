@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Archivo Var";
+  src: url("../node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: "Archivo Var", "Helvetica Neue", Arial, sans-serif;
+  --color-ink: #0c0e0f;
+  --color-chalk: #f1f2ef;
+  --color-dim: #b9beba;
+  /* Marshalling flags: yellow for hazard, red for a stopped car. */
+  --color-flag: #f5c73a;
+  --color-stop: #ff7355;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--color-ink);
+  color: var(--color-chalk);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+}
+canvas {
+  touch-action: none;
+}
+.cond {
+  font-stretch: 78%;
+}
+.slab {
+  font-stretch: 66%;
+  font-weight: 800;
+  letter-spacing: -0.005em;
+  line-height: 0.95;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+:focus-visible {
+  outline: 2px solid var(--color-flag);
+  outline-offset: 2px;
+}
+.scrim-l {
+  background: linear-gradient(to right, rgb(8 10 11 / 0.88), rgb(8 10 11 / 0.7) 64%, transparent);
+}
+.scrim-r {
+  background: linear-gradient(to left, rgb(8 10 11 / 0.9), rgb(8 10 11 / 0.76) 70%, transparent);
+}
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(241 242 239 / 0.35) transparent;
+}
+input[type="range"] {
+  accent-color: var(--color-chalk);
+  height: 22px;
+}
+select option {
+  color: var(--color-ink);
+}

@@ -1,0 +1,23 @@
+{
+  "workers": 2,
+  "scenarios": [
+    {
+      "label": "Lobby (32x64 KB = 2 MiB)",
+      "asset_count": 32,
+      "asset_bytes": 65536,
+      "ram_hit_ms": 0.0002,
+      "sequential_pack_ms": 0.2212,
+      "parallel_files_ms": 0.2585,
+      "cpu_rebuild_ms": 0.7036
+    },
+    {
+      "label": "Match (64x256 KB = 16 MiB)",
+      "asset_count": 64,
+      "asset_bytes": 262144,
+      "ram_hit_ms": 0.0005,
+      "sequential_pack_ms": 2.1926,
+      "parallel_files_ms": 1.2402,
+      "cpu_rebuild_ms": 5.3049
+    }
+  ]
+}

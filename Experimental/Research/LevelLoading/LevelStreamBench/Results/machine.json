@@ -1,0 +1,9 @@
+{
+ "cpu": "Intel(R) Xeon(R) Processor @ 2.60GHz",
+ "threads": 2,
+ "ram_mb": 2030,
+ "disk": "vda     1 22.6G",
+ "gpu": "llvmpipe (LLVM 15.0.6, 256 bits)",
+ "os": "Linux-6.1.189+-x86_64-with-glibc2.36",
+ "compiler": "g++ (Debian 12.2.0-14+deb12u1) 12.2.0"
+}

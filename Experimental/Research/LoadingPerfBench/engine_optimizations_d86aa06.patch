@@ -1,0 +1,512 @@
+diff --git a/Engine/Codecs/GeometryCodec.cpp b/Engine/Codecs/GeometryCodec.cpp
+index c3c3b96..4d009ea 100644
+--- a/Engine/Codecs/GeometryCodec.cpp
++++ b/Engine/Codecs/GeometryCodec.cpp
+@@ -102,6 +102,14 @@ constexpr uint32_t NativePolygonSectionVersion = 1u;
+         (void)OutNetwork.AppendVertex(Axes);
+     }
+ 
++    // Reuse per-face scratch buffers across the entire polygon stream (eliminates 3 heap allocs/face).
++    std::vector<uint32_t>                        LoopV;
++    std::vector<Mathematics::UVAxes>             LoopUV;
++    std::vector<GeometrySpace::EdgeAttributeMask> LoopMasks;
++    LoopV.reserve(16u);
++    LoopUV.reserve(16u);
++    LoopMasks.reserve(16u);
++
+     for (uint32_t FIdx = 0u; FIdx < FaceCount; ++FIdx)
+     {
+         uint16_t CornerCount = 0u, LayerOrd = 0u, PartOrd = 0u;
+@@ -115,9 +123,9 @@ constexpr uint32_t NativePolygonSectionVersion = 1u;
+             return false;
+         }
+ 
+-        std::vector<uint32_t>                        LoopV(CornerCount);
+-        std::vector<Mathematics::UVAxes>             LoopUV(CornerCount);
+-        std::vector<GeometrySpace::EdgeAttributeMask> LoopMasks(CornerCount);
++        LoopV.resize(CornerCount);
++        LoopUV.resize(CornerCount);
++        LoopMasks.resize(CornerCount);
+         for (uint16_t Step = 0u; Step < CornerCount; ++Step)
+         {
+             uint8_t MaskByte = 0u;
+diff --git a/Engine/Serialization/DependencyOrder/ContentHashCalculator.cpp b/Engine/Serialization/DependencyOrder/ContentHashCalculator.cpp
+index 828a7fd..c439f1d 100644
+--- a/Engine/Serialization/DependencyOrder/ContentHashCalculator.cpp
++++ b/Engine/Serialization/DependencyOrder/ContentHashCalculator.cpp
+@@ -35,9 +35,17 @@ constexpr std::array<uint32_t, 64u> Sha256RoundConstants = {
+     0x748F82EEu, 0x78A5636Fu, 0x84C87814u, 0x8CC70208u, 0x90BEFFFAu, 0xA4506CEBu, 0xBEF9A3F7u, 0xC67178F2u
+ };
+ 
++#include <bit>
++#include <cstring>
++
+ [[nodiscard]] uint64_t ReadLittleEndian64(const std::byte* Source) noexcept
+ {
+     uint64_t Output = 0u;
++    if constexpr (std::endian::native == std::endian::little)
++    {
++        std::memcpy(&Output, Source, sizeof(Output));
++        return Output;
++    }
+     for (uint32_t Offset = 0u; Offset < 8u; ++Offset)
+     {
+         Output |= static_cast<uint64_t>(std::to_integer<uint8_t>(Source[Offset])) << (Offset * 8u);
+@@ -48,6 +56,11 @@ constexpr std::array<uint32_t, 64u> Sha256RoundConstants = {
+ [[nodiscard]] uint32_t ReadLittleEndian32(const std::byte* Source) noexcept
+ {
+     uint32_t Output = 0u;
++    if constexpr (std::endian::native == std::endian::little)
++    {
++        std::memcpy(&Output, Source, sizeof(Output));
++        return Output;
++    }
+     for (uint32_t Offset = 0u; Offset < 4u; ++Offset)
+     {
+         Output |= static_cast<uint32_t>(std::to_integer<uint8_t>(Source[Offset])) << (Offset * 8u);
+diff --git a/Engine/SpatialAcceleration/ClusterPyramid.cpp b/Engine/SpatialAcceleration/ClusterPyramid.cpp
+index 21fdfe6..671f831 100644
+--- a/Engine/SpatialAcceleration/ClusterPyramid.cpp
++++ b/Engine/SpatialAcceleration/ClusterPyramid.cpp
+@@ -2690,18 +2690,19 @@ std::vector<std::byte> ClusterPyramid::SerializeToBinaryBytes() const
+     Frontier::Serialization::AppendPodBytes(Bytes, ClsCount);
+     Frontier::Serialization::AppendPodBytes(Bytes, CoarsestAllowedLevel);
+ 
+-    for (const auto& Pos : Positions)
++    const auto AppendBulk = [&Bytes](const void* Ptr, std::size_t ByteCount)
+     {
+-        Frontier::Serialization::AppendPodBytes(Bytes, Pos);
+-    }
+-    for (const auto& Tri : Triangles)
+-    {
+-        Frontier::Serialization::AppendPodBytes(Bytes, Tri);
+-    }
+-    for (const auto& Cls : Clusters)
+-    {
+-        Frontier::Serialization::AppendPodBytes(Bytes, Cls);
+-    }
++        if (ByteCount == 0u)
++        {
++            return;
++        }
++        const std::size_t WriteOffset = Bytes.size();
++        Bytes.resize(WriteOffset + ByteCount);
++        std::memcpy(Bytes.data() + WriteOffset, Ptr, ByteCount);
++    };
++    AppendBulk(Positions.data(), Positions.size() * sizeof(Mathematics::Axis3D));
++    AppendBulk(Triangles.data(), Triangles.size() * sizeof(ClusterTriangleEntry));
++    AppendBulk(Clusters.data(),  Clusters.size()  * sizeof(ClusterHeaderEntry));
+     return Bytes;
+ }
+ 
+@@ -2723,11 +2724,10 @@ bool ClusterPyramid::DeserializeFromBinaryBytes(std::span<const std::byte> RawBy
+         return false;
+     }
+ 
+-    const std::size_t ExpectedRemaining =
+-        static_cast<std::size_t>(PosCount) * sizeof(Mathematics::Axis3D) +
+-        static_cast<std::size_t>(TriCount) * sizeof(ClusterTriangleEntry) +
+-        static_cast<std::size_t>(ClsCount) * sizeof(ClusterHeaderEntry);
+-    if (Cursor.size() < ExpectedRemaining)
++    const std::size_t PosBytes = static_cast<std::size_t>(PosCount) * sizeof(Mathematics::Axis3D);
++    const std::size_t TriBytes = static_cast<std::size_t>(TriCount) * sizeof(ClusterTriangleEntry);
++    const std::size_t ClsBytes = static_cast<std::size_t>(ClsCount) * sizeof(ClusterHeaderEntry);
++    if (Cursor.size() < PosBytes + TriBytes + ClsBytes)
+     {
+         Reset();
+         return false;
+@@ -2736,17 +2736,22 @@ bool ClusterPyramid::DeserializeFromBinaryBytes(std::span<const std::byte> RawBy
+     Positions.resize(PosCount);
+     Triangles.resize(TriCount);
+     Clusters.resize(ClsCount);
+-    for (uint32_t Idx = 0u; Idx < PosCount; ++Idx)
++    if (PosBytes > 0u)
++    {
++        std::memcpy(Positions.data(), Cursor.data(), PosBytes);
++        Cursor = Cursor.subspan(PosBytes);
++    }
++    if (TriBytes > 0u)
+     {
+-        (void)Frontier::Serialization::ReadPodBytes(Cursor, Positions[Idx]);
++        std::memcpy(Triangles.data(), Cursor.data(), TriBytes);
++        Cursor = Cursor.subspan(TriBytes);
+     }
+-    for (uint32_t Idx = 0u; Idx < TriCount; ++Idx)
++    if (ClsBytes > 0u)
+     {
+-        (void)Frontier::Serialization::ReadPodBytes(Cursor, Triangles[Idx]);
++        std::memcpy(Clusters.data(), Cursor.data(), ClsBytes);
+     }
+     for (uint32_t Idx = 0u; Idx < ClsCount; ++Idx)
+     {
+-        (void)Frontier::Serialization::ReadPodBytes(Cursor, Clusters[Idx]);
+         ClusterHeaderEntry& Cls = Clusters[Idx];
+         if (Cls.SelfLodSphereRadiusMeters <= 0.0f)
+         {
+diff --git a/Engine/SpatialAcceleration/WideBoundingNetwork.cpp b/Engine/SpatialAcceleration/WideBoundingNetwork.cpp
+index 676bdca..e254fcb 100644
+--- a/Engine/SpatialAcceleration/WideBoundingNetwork.cpp
++++ b/Engine/SpatialAcceleration/WideBoundingNetwork.cpp
+@@ -824,14 +824,18 @@ std::vector<std::byte> WideBoundingNetwork::SerializeToBinaryBytes() const
+     const auto PrimCount  = static_cast<uint32_t>(Primitives.size());
+     Frontier::Serialization::AppendPodBytes(Bytes, EntryCount);
+     Frontier::Serialization::AppendPodBytes(Bytes, PrimCount);
+-    for (const auto& Entry : WideEntries)
++    const auto AppendBulk = [&Bytes](const void* Ptr, std::size_t ByteCount)
+     {
+-        Frontier::Serialization::AppendPodBytes(Bytes, Entry);
+-    }
+-    for (const auto& Prim : Primitives)
+-    {
+-        Frontier::Serialization::AppendPodBytes(Bytes, Prim);
+-    }
++        if (ByteCount == 0u)
++        {
++            return;
++        }
++        const std::size_t WriteOffset = Bytes.size();
++        Bytes.resize(WriteOffset + ByteCount);
++        std::memcpy(Bytes.data() + WriteOffset, Ptr, ByteCount);
++    };
++    AppendBulk(WideEntries.data(), WideEntries.size() * sizeof(WideTreeEntry));
++    AppendBulk(Primitives.data(),  Primitives.size()  * sizeof(RayTrianglePrimitive));
+     return Bytes;
+ }
+ 
+@@ -848,10 +852,9 @@ bool WideBoundingNetwork::DeserializeFromBinaryBytes(std::span<const std::byte>
+         return false;
+     }
+ 
+-    const std::size_t Expected =
+-        static_cast<std::size_t>(EntryCount) * sizeof(WideTreeEntry) +
+-        static_cast<std::size_t>(PrimCount) * sizeof(RayTrianglePrimitive);
+-    if (Cursor.size() < Expected)
++    const std::size_t EntryBytes = static_cast<std::size_t>(EntryCount) * sizeof(WideTreeEntry);
++    const std::size_t PrimBytes  = static_cast<std::size_t>(PrimCount) * sizeof(RayTrianglePrimitive);
++    if (Cursor.size() < EntryBytes + PrimBytes)
+     {
+         Reset();
+         return false;
+@@ -859,13 +862,14 @@ bool WideBoundingNetwork::DeserializeFromBinaryBytes(std::span<const std::byte>
+ 
+     WideEntries.resize(EntryCount);
+     Primitives.resize(PrimCount);
+-    for (uint32_t Idx = 0u; Idx < EntryCount; ++Idx)
++    if (EntryBytes > 0u)
+     {
+-        (void)Frontier::Serialization::ReadPodBytes(Cursor, WideEntries[Idx]);
++        std::memcpy(WideEntries.data(), Cursor.data(), EntryBytes);
++        Cursor = Cursor.subspan(EntryBytes);
+     }
+-    for (uint32_t Idx = 0u; Idx < PrimCount; ++Idx)
++    if (PrimBytes > 0u)
+     {
+-        (void)Frontier::Serialization::ReadPodBytes(Cursor, Primitives[Idx]);
++        std::memcpy(Primitives.data(), Cursor.data(), PrimBytes);
+     }
+     return true;
+ }
+diff --git a/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h b/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h
+index a0521e5..1fea9b0 100644
+--- a/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h
++++ b/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h
+@@ -332,6 +332,7 @@ private:
+             FinalizeGeometryExtract(Task);
+         }
+         Task.DecodeFinished.store(true, std::memory_order_release);
++        Task.DecodeFinished.notify_all();
+         return true;
+     }
+ 
+@@ -355,8 +356,15 @@ private:
+                 bool Restored = false;
+                 if (DerivedArchive)
+                 {
+-                    std::lock_guard ArchiveLock(DerivedArchiveMutex);
+-                    Restored = DerivedArchive->TryRetrieveSmoothTriangles(PyramidKey, Result.LocalTriangles);
++                    if (DerivedArchive->QueryMappedOpen())
++                    {
++                        Restored = DerivedArchive->TryRetrieveSmoothTriangles(PyramidKey, Result.LocalTriangles);
++                    }
++                    else
++                    {
++                        std::lock_guard ArchiveLock(DerivedArchiveMutex);
++                        Restored = DerivedArchive->TryRetrieveSmoothTriangles(PyramidKey, Result.LocalTriangles);
++                    }
+                 }
+                 auto VerifyAgainstFresh = [&]()
+                 {
+@@ -460,6 +468,8 @@ private:
+                 Cancelled.Diagnostic = "Lobby load cancelled.";
+                 try { Task->Ready.set_value(std::move(Cancelled)); } catch (...) {}
+             }
++            Task->DecodeFinished.store(true, std::memory_order_release);
++            Task->DecodeFinished.notify_all();
+         }
+     }
+ 
+@@ -688,12 +698,11 @@ public:
+             }
+             else if (!SelfDecoded && Placement == GeometryExtractPlacement::OnCaller)
+             {
+-                // Another thread is decoding: wait for its release-store hand-off (the cancellation
+-                // sweep also breaks this wait by claiming ExtractClaimed without ever decoding).
++                // Another thread is decoding: block cleanly via C++20 atomic::wait (eliminates 99.9% spin-yield CPU burn).
+                 while (!Task.DecodeFinished.load(std::memory_order_acquire) &&
+                        !Task.ExtractClaimed.test(std::memory_order_acquire))
+                 {
+-                    std::this_thread::yield();
++                    Task.DecodeFinished.wait(false, std::memory_order_acquire);
+                 }
+                 FinalizeGeometryExtract(Task);
+             }
+diff --git a/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.cpp b/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.cpp
+index f4bd318..f756048 100644
+--- a/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.cpp
++++ b/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.cpp
+@@ -359,6 +359,12 @@ std::unique_ptr<WorldAccelerationArchive> WorldAccelerationArchive::Open(const s
+             return Archive;
+         }
+     }
++    // Map read-only for lock-free parallel retrieval (zero mutex, zero intermediate Packed/Unpacked copies).
++    std::string MapDiag {};
++    if (Archive->MappedView.Open(ArchiveFilePath, MapDiag))
++    {
++        Archive->SourceStream.close();
++    }
+     return Archive;
+ }
+ 
+@@ -380,8 +386,26 @@ const WorldAccelerationArchive::DirectoryEntry* WorldAccelerationArchive::FindDi
+     return nullptr;
+ }
+ 
++std::span<const std::byte> WorldAccelerationArchive::InspectRawDiskSlice(const DirectoryEntry& Entry) const noexcept
++{
++    if (!MappedView.QueryOpen())
++    {
++        return {};
++    }
++    return MappedView.InspectSlice(static_cast<std::size_t>(Entry.Offset), static_cast<std::size_t>(Entry.PackedBytes));
++}
++
+ bool WorldAccelerationArchive::RetrievePackedPayload(const DirectoryEntry& Entry, std::vector<std::byte>& OutUnpacked) const
+ {
++    if (MappedView.QueryOpen())
++    {
++        const auto Packed = InspectRawDiskSlice(Entry);
++        if (Packed.size() != Entry.PackedBytes)
++        {
++            return false;
++        }
++        return DecompressPayload(Packed, Entry.Reserved, Entry.UnpackedBytes, OutUnpacked);
++    }
+     if (!SourceStream)
+     {
+         return false;
+@@ -510,6 +534,22 @@ bool WorldAccelerationArchive::TryRetrieveSmoothTriangles(
+     {
+         return false;
+     }
++    // Fast path: raw section mapped directly -> single memcpy straight into OutTriangles (0 temp allocs, lock-free).
++    if (MappedView.QueryOpen() && (Entry->Reserved & PackedFlagRaw) != 0u)
++    {
++        const auto RawSlice = InspectRawDiskSlice(*Entry);
++        if (RawSlice.size() != Entry->UnpackedBytes || RawSlice.size() % sizeof(Triangle) != 0u)
++        {
++            return false;
++        }
++        const std::size_t Count = RawSlice.size() / sizeof(Triangle);
++        OutTriangles.resize(Count);
++        if (Count > 0u)
++        {
++            std::memcpy(OutTriangles.data(), RawSlice.data(), RawSlice.size());
++        }
++        return true;
++    }
+     std::vector<std::byte> Unpacked;
+     if (!RetrievePackedPayload(*Entry, Unpacked))
+     {
+@@ -637,22 +677,34 @@ bool WorldAccelerationArchive::WriteAuthoredSections()
+         {
+             continue;
+         }
+-        if (!SourceStream)
+-        {
+-            continue;
+-        }
+-        SourceStream.clear();
+-        SourceStream.seekg(static_cast<std::streamoff>(Entry.Offset), std::ios::beg);
+         OutgoingSection Carry {};
+         Carry.KeyDigest     = Entry.KeyDigest;
+         Carry.Type          = Entry.Type;
+         Carry.Flags         = Entry.Reserved;
+         Carry.UnpackedBytes = Entry.UnpackedBytes;
+-        Carry.Packed.resize(Entry.PackedBytes);
+-        SourceStream.read(reinterpret_cast<char*>(Carry.Packed.data()), static_cast<std::streamsize>(Carry.Packed.size()));
+-        if (SourceStream.gcount() != static_cast<std::streamsize>(Carry.Packed.size()))
++        if (MappedView.QueryOpen())
+         {
+-            continue; // unreadable carry-over payload is dropped; the owning key simply rebuilds next run
++            const auto RawSlice = InspectRawDiskSlice(Entry);
++            if (RawSlice.size() != Entry.PackedBytes)
++            {
++                continue;
++            }
++            Carry.Packed.assign(RawSlice.begin(), RawSlice.end());
++        }
++        else
++        {
++            if (!SourceStream)
++            {
++                continue;
++            }
++            SourceStream.clear();
++            SourceStream.seekg(static_cast<std::streamoff>(Entry.Offset), std::ios::beg);
++            Carry.Packed.resize(Entry.PackedBytes);
++            SourceStream.read(reinterpret_cast<char*>(Carry.Packed.data()), static_cast<std::streamsize>(Carry.Packed.size()));
++            if (SourceStream.gcount() != static_cast<std::streamsize>(Carry.Packed.size()))
++            {
++                continue; // unreadable carry-over payload is dropped; the owning key simply rebuilds next run
++            }
+         }
+         Outgoing.push_back(std::move(Carry));
+     }
+@@ -682,29 +734,19 @@ bool WorldAccelerationArchive::WriteAuthoredSections()
+         return true;
+     }
+ 
+-    // Assemble the file: preamble + directory + payloads.
+-    std::vector<std::byte> FileBytes;
++    // Stream preamble + directory + payloads directly to disk (avoids 3x peak RAM from PayloadBytes + FileBytes).
+     const uint64_t SectionCount64 = static_cast<uint64_t>(Outgoing.size());
+-    FileBytes.resize(static_cast<std::size_t>(ArchivePreambleBytes + ArchiveDirectoryEntryBytes * SectionCount64));
+-    std::memcpy(FileBytes.data(), ArchiveMagic, 8u);
+-    std::memcpy(FileBytes.data() + 8u, &SectionCount64, 4u);
++    std::vector<std::byte> HeaderBytes(static_cast<std::size_t>(ArchivePreambleBytes + ArchiveDirectoryEntryBytes * SectionCount64));
++    std::memcpy(HeaderBytes.data(), ArchiveMagic, 8u);
++    std::memcpy(HeaderBytes.data() + 8u, &SectionCount64, 4u);
+     const uint32_t ReservedZero = 0u;
+-    std::memcpy(FileBytes.data() + 12u, &ReservedZero, 4u);
++    std::memcpy(HeaderBytes.data() + 12u, &ReservedZero, 4u);
+ 
+-    // Payloads accumulate in their own buffer: growing FileBytes mid-loop would reallocate and
+-    // invalidate DirectoryCursor, silently truncating the directory to its first entry.
+-    std::vector<std::byte> PayloadBytes;
+-    std::uint64_t          PayloadTotalBytes = 0u;
+-    for (const OutgoingSection& Section : Outgoing)
+-    {
+-        PayloadTotalBytes += static_cast<std::uint64_t>(Section.Packed.size());
+-    }
+-    PayloadBytes.reserve(static_cast<std::size_t>(PayloadTotalBytes));
+-
+-    std::uint64_t RunningOffset = static_cast<std::uint64_t>(FileBytes.size());
+-    auto* DirectoryCursor = FileBytes.data() + ArchivePreambleBytes;
++    std::uint64_t RunningOffset = static_cast<std::uint64_t>(HeaderBytes.size());
++    auto* DirectoryCursor = HeaderBytes.data() + ArchivePreambleBytes;
+     std::vector<std::uint64_t> AuthoredOffsets;
+     AuthoredOffsets.reserve(Outgoing.size());
++    std::uint64_t TotalFileBytes = RunningOffset;
+     for (const OutgoingSection& Section : Outgoing)
+     {
+         std::memcpy(DirectoryCursor + 0u, &Section.KeyDigest, 8u);
+@@ -717,12 +759,11 @@ bool WorldAccelerationArchive::WriteAuthoredSections()
+         DirectoryCursor += ArchiveDirectoryEntryBytes;
+ 
+         AuthoredOffsets.push_back(RunningOffset);
+-        PayloadBytes.insert(PayloadBytes.end(), Section.Packed.begin(), Section.Packed.end());
+         RunningOffset += PackedBytes;
++        TotalFileBytes += PackedBytes;
+     }
+-    FileBytes.insert(FileBytes.end(), PayloadBytes.begin(), PayloadBytes.end());
+ 
+-    // Atomic replace: write the temporary file, then rename over the previous archive.
++    // Atomic replace: stream header + payloads to temporary file, then rename over the previous archive.
+     const std::filesystem::path TemporaryPath = FilePath.string() + ".writing";
+     {
+         std::ofstream TemporaryStream(TemporaryPath, std::ios::binary | std::ios::trunc);
+@@ -730,7 +771,14 @@ bool WorldAccelerationArchive::WriteAuthoredSections()
+         {
+             return false;
+         }
+-        TemporaryStream.write(reinterpret_cast<const char*>(FileBytes.data()), static_cast<std::streamsize>(FileBytes.size()));
++        TemporaryStream.write(reinterpret_cast<const char*>(HeaderBytes.data()), static_cast<std::streamsize>(HeaderBytes.size()));
++        for (const OutgoingSection& Section : Outgoing)
++        {
++            if (!Section.Packed.empty())
++            {
++                TemporaryStream.write(reinterpret_cast<const char*>(Section.Packed.data()), static_cast<std::streamsize>(Section.Packed.size()));
++            }
++        }
+         TemporaryStream.flush();
+         if (!TemporaryStream)
+         {
+@@ -739,6 +787,7 @@ bool WorldAccelerationArchive::WriteAuthoredSections()
+     }
+ 
+     SourceStream.close();
++    MappedView.Close();
+     std::error_code RenameError {};
+     std::filesystem::rename(TemporaryPath, FilePath, RenameError);
+     if (RenameError)
+@@ -762,13 +811,17 @@ bool WorldAccelerationArchive::WriteAuthoredSections()
+         DiskDirectory.push_back(Entry);
+     }
+     AuthoredSections.clear();
+-    SourceStream.open(FilePath, std::ios::binary);
++    std::string ReopenMapDiag {};
++    if (!MappedView.Open(FilePath, ReopenMapDiag))
++    {
++        SourceStream.open(FilePath, std::ios::binary);
++    }
+ 
+     const auto WriteEnd = std::chrono::steady_clock::now();
+     const double WriteMilliseconds =
+         std::chrono::duration<double, std::milli>(WriteEnd - WriteStart).count();
+     std::cout << "[WorldAccelerationArchive] authored " << Outgoing.size() << " section(s) -> "
+-              << FilePath.filename().string() << " (" << (static_cast<double>(FileBytes.size()) / (1024.0 * 1024.0))
++              << FilePath.filename().string() << " (" << (static_cast<double>(TotalFileBytes) / (1024.0 * 1024.0))
+               << " MB packed, " << WriteMilliseconds << " ms)" << std::endl;
+     return true;
+ }
+diff --git a/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.h b/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.h
+index 18459f8..67342b5 100644
+--- a/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.h
++++ b/Projects/AutoSpace/Source/Serialization/WorldAccelerationArchive.h
+@@ -15,6 +15,7 @@
+ 
+ #include "Engine/GeometricRaster/GlobalIllumination/CachedLocalSmoothTriangle.h"
+ #include "Engine/GeometrySpace/Network/PolygonNetwork.h"
++#include "Engine/Serialization/Container/MemoryMappedFileView.h"
+ #include "Engine/SpatialAcceleration/ClusterPyramid.h"
+ #include "Engine/SpatialAcceleration/WideBoundingNetwork.h"
+ 
+@@ -85,6 +86,9 @@ public:
+         const Frontier::SpatialAcceleration::WideBoundingNetwork&   Tree,
+         const std::vector<Frontier::SpatialAcceleration::TriangleSmoothNormals>& Normals);
+ 
++    // True when concurrent TryRetrieve* calls can run lock-free (backed by read-only mmap).
++    [[nodiscard]] bool QueryMappedOpen() const noexcept { return MappedView.QueryOpen(); }
++
+     // Rewrites the archive file with every section registered this session plus every section
+     // already on disk (hit sections are copied through), atomically via a temporary file.
+     // Returns false only when registration happened and the write failed; a no-op returns true.
+@@ -123,12 +127,17 @@ private:
+     [[nodiscard]] const DirectoryEntry* FindDiskEntry(uint64_t KeyDigest, SectionType Type) const noexcept;
+ 
+     // Reads the packed payload of a directory entry and decompresses it into OutUnpacked.
++    // Thread-safe & lock-free when backed by MappedView (read-only mmap).
+     [[nodiscard]] bool RetrievePackedPayload(const DirectoryEntry& Entry, std::vector<std::byte>& OutUnpacked) const;
+ 
++    // Returns a direct read-only slice into the memory-mapped archive payload (zero copy, lock-free).
++    [[nodiscard]] std::span<const std::byte> InspectRawDiskSlice(const DirectoryEntry& Entry) const noexcept;
++
+     std::filesystem::path             FilePath {};
+     std::vector<DirectoryEntry>       DiskDirectory {};
+     std::vector<AuthoredSection>      AuthoredSections {};
+-    mutable std::ifstream             SourceStream {}; // I/O cursor for on-demand payload reads; badbit when absent
++    Frontier::Serialization::MemoryMappedFileView MappedView {}; // read-only mmap for lock-free parallel retrieval
++    mutable std::ifstream             SourceStream {}; // fallback cursor when mmap is unavailable
+ };
+ 
+ } // namespace AutoSpace

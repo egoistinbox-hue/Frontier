@@ -1,0 +1,4421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ABYSS — Procedural Aquatic Flora</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+:root {
+    --accent: #83efd0;
+    --muted: #8ba8af;
+    --line: rgba(178, 230, 226, .12);
+    --panel: rgba(7, 21, 30, .87);
+}
+
+body {
+    margin: 0;
+    overflow: hidden;
+    background: #061820;
+    color: #e1f3f2;
+    font-family: Inter, "Segoe UI", Arial, sans-serif;
+    user-select: none;
+}
+
+canvas {
+    display: block;
+}
+
+#viewport {
+    position: fixed;
+    inset: 0;
+}
+
+#viewport canvas {
+    width: 100%;
+    height: 100%;
+}
+
+.panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    box-shadow: 0 15px 55px rgba(0,0,0,.18);
+}
+
+#sidebar {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    bottom: 20px;
+    width: 285px;
+    border-radius: 18px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: 5;
+}
+
+.brand {
+    padding: 24px 21px 19px;
+    border-bottom: 1px solid var(--line);
+}
+
+.logo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.logo svg {
+    width: 37px;
+    height: 37px;
+}
+
+.logo h1 {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: 7px;
+    margin: 0;
+}
+
+.eyebrow {
+    color: var(--accent);
+    font-size: 9px;
+    letter-spacing: 2.4px;
+    text-transform: uppercase;
+    font-weight: 600;
+}
+
+.brand p {
+    margin: 12px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+    letter-spacing: .9px;
+}
+
+#search {
+    width: 100%;
+    height: 37px;
+    border-radius: 8px;
+    padding: 0 12px;
+    background: rgba(255,255,255,.045);
+    border: 1px solid var(--line);
+    color: white;
+    outline: none;
+    font-size: 12px;
+}
+
+#search:focus {
+    border-color: var(--accent);
+}
+
+.search-wrap {
+    padding: 16px 16px 10px;
+}
+
+#filters {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    padding: 0 16px 13px;
+}
+
+button {
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    border: 1px solid var(--line);
+    background: rgba(255,255,255,.035);
+    border-radius: 8px;
+    transition: background .2s, color .2s, border-color .2s;
+}
+
+button:hover {
+    background: rgba(126, 235, 211, .13);
+    border-color: rgba(126,235,211,.38);
+}
+
+button.active {
+    color: var(--accent);
+    border-color: rgba(126,235,211,.36);
+    background: rgba(126,235,211,.11);
+}
+
+#filters button {
+    font-size: 10px;
+    padding: 6px 9px;
+}
+
+#speciesList {
+    overflow-y: auto;
+    flex: 1;
+    padding: 0 10px 12px;
+    scrollbar-width: thin;
+    scrollbar-color: #284650 transparent;
+}
+
+#speciesList::-webkit-scrollbar {
+    width: 4px;
+}
+
+#speciesList::-webkit-scrollbar-thumb {
+    background: #284650;
+    border-radius: 4px;
+}
+
+.species {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 11px 9px;
+    gap: 11px;
+    text-align: left;
+    border-color: transparent;
+    background: transparent;
+    margin-bottom: 4px;
+    border-radius: 10px;
+}
+
+.species.selected {
+    background: rgba(114, 226, 195, .1);
+    border-color: rgba(114, 226, 195, .25);
+}
+
+.species.selected .species-name {
+    color: var(--accent);
+}
+
+.species-icon {
+    width: 39px;
+    height: 43px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    background: rgba(255,255,255,.04);
+    overflow: hidden;
+}
+
+.species-icon svg {
+    width: 36px;
+    height: 40px;
+}
+
+.species-name {
+    font-size: 12px;
+    font-weight: 500;
+    margin-bottom: 5px;
+    color: #def0ed;
+}
+
+.species-latin {
+    font-size: 10px;
+    font-style: italic;
+    color: #849fa7;
+}
+
+.species-num {
+    margin-left: auto;
+    color: #53767e;
+    font-family: monospace;
+    font-size: 10px;
+}
+
+.library-footer {
+    border-top: 1px solid var(--line);
+    padding: 15px 19px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--muted);
+}
+
+.live-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    margin-right: 6px;
+    box-shadow: 0 0 10px var(--accent);
+}
+
+#toolbar {
+    position: fixed;
+    right: 24px;
+    top: 23px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px;
+    border-radius: 12px;
+    z-index: 4;
+}
+
+#toolbar button {
+    padding: 10px 14px;
+    font-size: 11px;
+    border-radius: 7px;
+    white-space: nowrap;
+}
+
+#toolbar .divider {
+    width: 1px;
+    height: 22px;
+    background: var(--line);
+    margin: 0 4px;
+}
+
+#info {
+    position: fixed;
+    left: 340px;
+    bottom: 40px;
+    max-width: 430px;
+    pointer-events: none;
+    text-shadow: 0 3px 20px rgba(0,0,0,.8);
+}
+
+#plantName {
+    font-size: clamp(29px, 3.5vw, 54px);
+    font-weight: 300;
+    margin: 10px 0 5px;
+    letter-spacing: -1.5px;
+}
+
+#latinName {
+    font-size: 15px;
+    font-style: italic;
+    color: #a3c9c8;
+    margin-bottom: 13px;
+}
+
+#description {
+    color: #a9c2c7;
+    font-size: 12px;
+    line-height: 1.65;
+    max-width: 360px;
+}
+
+#tags {
+    display: flex;
+    gap: 7px;
+    margin-top: 15px;
+    flex-wrap: wrap;
+}
+
+.tag {
+    border: 1px solid rgba(185,238,229,.17);
+    background: rgba(4,24,30,.4);
+    color: #add6ce;
+    font-size: 10px;
+    padding: 7px 10px;
+    border-radius: 5px;
+}
+
+#settings {
+    position: fixed;
+    right: 24px;
+    bottom: 25px;
+    width: 226px;
+    border-radius: 14px;
+    padding: 18px;
+    z-index: 4;
+}
+
+.setting-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #a6c0c4;
+    margin: 15px 0 8px;
+}
+
+.value {
+    color: var(--accent);
+    font-family: monospace;
+}
+
+input[type="range"] {
+    width: 100%;
+    height: 4px;
+    margin: 4px 0 8px;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.setting-buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+    margin-top: 15px;
+}
+
+.setting-buttons button {
+    font-size: 11px;
+    padding: 10px 5px;
+}
+
+#stats {
+    display: flex;
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+    margin-top: 15px;
+    color: #75959c;
+    font-family: monospace;
+    font-size: 10px;
+}
+
+#hint {
+    position: fixed;
+    top: 28px;
+    left: 340px;
+    display: flex;
+    gap: 20px;
+    color: #92b4bc;
+    font-size: 11px;
+    pointer-events: none;
+}
+
+#hint span {
+    opacity: .8;
+}
+
+#loader {
+    position: fixed;
+    inset: 0;
+    background: #061820;
+    display: grid;
+    place-items: center;
+    z-index: 100;
+    transition: opacity .7s;
+}
+
+.loader-content {
+    text-align: center;
+}
+
+.spinner {
+    width: 50px;
+    height: 50px;
+    margin: 0 auto 22px;
+    border: 1px solid #234d50;
+    border-top-color: #83efd0;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+#mobileMenu {
+    display: none;
+}
+
+@media(max-width: 1050px) {
+    #hint { display: none; }
+    #sidebar { width: 248px; }
+    #info { left: 290px; max-width: 300px; }
+}
+
+@media(max-width: 820px) {
+    #sidebar {
+        transform: translateX(-120%);
+        transition: transform .3s;
+        width: 280px;
+        top: 70px;
+    }
+
+    #sidebar.open {
+        transform: translateX(0);
+    }
+
+    #mobileMenu {
+        display: block;
+        position: fixed;
+        z-index: 8;
+        top: 16px;
+        left: 15px;
+        padding: 12px;
+        background: #0b2731;
+    }
+
+    #toolbar {
+        top: 15px;
+        right: 15px;
+    }
+
+    #toolbar button {
+        padding: 9px 10px;
+        font-size: 10px;
+    }
+
+    #info {
+        left: 20px;
+        bottom: 22px;
+        max-width: 52%;
+    }
+
+    #settings {
+        width: 175px;
+        padding: 12px;
+        right: 12px;
+        bottom: 15px;
+    }
+
+    #description, #tags {
+        display: none;
+    }
+
+    #plantName {
+        font-size: 26px;
+    }
+
+    #latinName {
+        font-size: 12px;
+    }
+
+    #settings .eyebrow {
+        font-size: 8px;
+    }
+}
+
+@media(max-width: 500px) {
+    #settings {
+        width: 145px;
+    }
+
+    #toolbar .divider,
+    #resetCamera {
+        display: none;
+    }
+
+    #stats {
+        font-size: 8px;
+    }
+
+    .setting-buttons button {
+        font-size: 9px;
+    }
+}
+</style>
+
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+}
+</script>
+</head>
+
+<body>
+
+<div id="viewport"></div>
+
+<div id="loader">
+    <div class="loader-content">
+        <div class="spinner"></div>
+        <div class="eyebrow">Generating aquatic ecosystem</div>
+    </div>
+</div>
+
+<button id="mobileMenu">☰ Library</button>
+
+<aside id="sidebar" class="panel">
+
+    <div class="brand">
+        <div class="logo">
+            <svg viewBox="0 0 48 48" fill="none">
+                <path d="M24 44 Q8 29 15 6 Q29 20 24 44"
+                      stroke="#83efd0" stroke-width="1.5"/>
+                <path d="M24 44 Q17 19 34 3 Q40 26 24 44"
+                      stroke="#83efd0" stroke-width="1.5"/>
+                <path d="M24 44 Q8 39 5 22 Q20 26 24 44"
+                      stroke="#83efd0" stroke-width="1.5"/>
+                <path d="M24 44 Q40 39 43 20 Q28 28 24 44"
+                      stroke="#83efd0" stroke-width="1.5"/>
+            </svg>
+            <h1>ABYSS</h1>
+        </div>
+        <p>PROCEDURAL AQUATIC FLORA</p>
+    </div>
+
+    <div class="search-wrap">
+        <input id="search" placeholder="Search vegetation..." autocomplete="off">
+    </div>
+
+    <div id="filters">
+        <button class="active" data-filter="All">All</button>
+        <button data-filter="Grass">Grass</button>
+        <button data-filter="Leaves">Leaves</button>
+        <button data-filter="Stem">Stem</button>
+        <button data-filter="Algae">Algae</button>
+    </div>
+
+    <div id="speciesList"></div>
+
+    <div class="library-footer">
+        <span id="libraryCount">24 specimens</span>
+        <span><i class="live-dot"></i>REALTIME 3D</span>
+    </div>
+
+</aside>
+
+<div id="hint">
+    <span>◉ Drag to orbit</span>
+    <span>↕ Scroll to zoom</span>
+    <span>⇧ Right drag to pan</span>
+    <span>← → Switch species</span>
+</div>
+
+<div id="toolbar" class="panel">
+    <button id="singleMode" class="active">Specimen</button>
+    <button id="gardenMode">Full Garden</button>
+    <div class="divider"></div>
+    <button id="resetCamera">Reset view</button>
+    <button id="capture">Snapshot</button>
+</div>
+
+<section id="info">
+    <div id="plantIndex" class="eyebrow"></div>
+    <h2 id="plantName"></h2>
+    <div id="latinName"></div>
+    <div id="description"></div>
+    <div id="tags"></div>
+</section>
+
+<section id="settings" class="panel">
+    <div class="eyebrow">Environment</div>
+
+    <div class="setting-label">
+        <span>Water current</span>
+        <span class="value" id="flowValue">65%</span>
+    </div>
+    <input type="range" id="flow" min="0" max="160" value="65">
+
+    <div class="setting-label">
+        <span>Sunlight</span>
+        <span class="value" id="lightValue">100%</span>
+    </div>
+    <input type="range" id="light" min="20" max="180" value="100">
+
+    <div class="setting-label">
+        <span>Variation</span>
+        <span class="value" id="seedValue">01</span>
+    </div>
+    <input type="range" id="seed" min="1" max="100" value="1">
+
+    <div class="setting-buttons">
+        <button id="regenerate">↻ Regrow</button>
+        <button id="rotate" class="active">Auto orbit</button>
+        <button id="pause">Pause</button>
+        <button id="wireframe">Wireframe</button>
+    </div>
+
+    <div id="stats">
+        <span id="triangles">0 tris</span>
+        <span id="fps">60 FPS</span>
+    </div>
+</section>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const $ = id => document.getElementById(id);
+
+const TAU = Math.PI * 2;
+const PI = Math.PI;
+const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
+const C = hex => new THREE.Color(hex);
+
+const species = [
+    {
+        name:"Common Eelgrass",
+        latin:"Zostera marina",
+        type:"Grass", form:"grass",
+        color:"#709d43", tip:"#c7d96c",
+        count:52, height:3.3, width:.061, bend:.82,
+        habitat:"Temperate marine", depth:"0–15 m",
+        desc:"Long ribbon-shaped blades growing in dense submerged meadows, with gently twisting tips and parallel leaf veins."
+    },
+    {
+        name:"Mediterranean Neptune Grass",
+        latin:"Posidonia oceanica",
+        type:"Grass", form:"grass",
+        color:"#386e39", tip:"#a3b755",
+        count:58, height:2.7, width:.085, bend:1.05,
+        habitat:"Mediterranean", depth:"0–40 m",
+        desc:"Dense established seagrass with thick leathery blades and naturally weathered olive-green tips."
+    },
+    {
+        name:"Corkscrew Vallisneria",
+        latin:"Vallisneria spiralis",
+        type:"Grass", form:"spiral",
+        color:"#368445", tip:"#a3d85e",
+        count:37, height:3.6, width:.078, bend:.62,
+        habitat:"Freshwater", depth:"Shallows",
+        desc:"Bright ribbon-like foliage with exaggerated ornamental corkscrew forms and translucent leaf margins."
+    },
+    {
+        name:"Dwarf Hairgrass",
+        latin:"Eleocharis parvula",
+        type:"Grass", form:"hair",
+        color:"#478a36", tip:"#b5db60",
+        count:230, height:1.3, width:.015, bend:.55,
+        habitat:"Freshwater", depth:"Shallows",
+        desc:"A dense carpet of delicate needle-like stems, forming a soft organic underwater lawn."
+    },
+    {
+        name:"Turtle Grass",
+        latin:"Thalassia testudinum",
+        type:"Grass", form:"grass",
+        color:"#36805b", tip:"#9fcf70",
+        count:38, height:2.35, width:.12, bend:.95,
+        habitat:"Caribbean", depth:"0–30 m",
+        desc:"Broad and robust marine grass with rounded blades, layered tones and undulating edges."
+    },
+    {
+        name:"Manatee Grass",
+        latin:"Syringodium filiforme",
+        type:"Grass", form:"needle",
+        color:"#40866f", tip:"#9acb87",
+        count:96, height:3.1, width:.025, bend:1.15,
+        habitat:"Tropical marine", depth:"0–20 m",
+        desc:"Slender cylindrical foliage arranged in irregular clusters with flexible, sweeping growth."
+    },
+    {
+        name:"Anubias Nana",
+        latin:"Anubias barteri var. nana",
+        type:"Leaves", form:"broad",
+        color:"#17583d", tip:"#5ba84f",
+        count:21, height:1.8, width:.32, bend:.9,
+        habitat:"West African freshwater", depth:"Shallows",
+        desc:"Compact tropical foliage with dark, waxy oval leaves and strongly defined branching veins."
+    },
+    {
+        name:"Amazon Sword",
+        latin:"Echinodorus grisebachii",
+        type:"Leaves", form:"sword",
+        color:"#368234", tip:"#a5ce5c",
+        count:29, height:3.25, width:.24, bend:1.1,
+        habitat:"South American freshwater", depth:"Shallows",
+        desc:"Large lance-shaped leaves emerging from a central rosette, with raised midribs and pointed tips."
+    },
+    {
+        name:"Red Tiger Lotus",
+        latin:"Nymphaea lotus",
+        type:"Leaves", form:"lotus",
+        color:"#8c3543", tip:"#d77c56",
+        count:17, height:2.6, width:.48, bend:1.1,
+        habitat:"Tropical freshwater", depth:"Shallows",
+        desc:"A decorative red form with broad rippled leaves, copper pigmentation and irregular dark mottling."
+    },
+    {
+        name:"Wendt's Crypt",
+        latin:"Cryptocoryne wendtii",
+        type:"Leaves", form:"crypt",
+        color:"#706137", tip:"#b39b56",
+        count:31, height:2.0, width:.20, bend:1.25,
+        habitat:"Sri Lankan freshwater", depth:"Shallows",
+        desc:"Bronze-green leaves with heavily undulating margins and a naturally corrugated surface."
+    },
+    {
+        name:"Java Fern",
+        latin:"Microsorum pteropus",
+        type:"Leaves", form:"fern",
+        color:"#245a32", tip:"#76b449",
+        count:30, height:2.5, width:.17, bend:1.15,
+        habitat:"Southeast Asian freshwater", depth:"Shallows",
+        desc:"Leathery elongated fronds emerging from an irregular rhizome with fine surface texture."
+    },
+    {
+        name:"Banana Plant",
+        latin:"Nymphoides aquatica",
+        type:"Leaves", form:"lotus",
+        color:"#347e47", tip:"#95c860",
+        count:13, height:2.4, width:.42, bend:1.3,
+        habitat:"North American freshwater", depth:"Shallows",
+        desc:"Rounded floating-style leaves carried on long curving petioles, with a cluster of swollen basal roots."
+    },
+    {
+        name:"Green Cabomba",
+        latin:"Cabomba caroliniana",
+        type:"Stem", form:"cabomba",
+        color:"#318447", tip:"#b0d875",
+        count:8, height:3.6, width:.012, bend:.37,
+        habitat:"Freshwater", depth:"0–5 m",
+        desc:"Fine fan-shaped submerged foliage with delicate radiating leaflets arranged along branching stems."
+    },
+    {
+        name:"Hornwort",
+        latin:"Ceratophyllum demersum",
+        type:"Stem", form:"horn",
+        color:"#276b42", tip:"#8dbc57",
+        count:11, height:3.45, width:.014, bend:.62,
+        habitat:"Freshwater", depth:"0–6 m",
+        desc:"Dense bottlebrush-like foliage with radial whorls of narrow, forked green leaves."
+    },
+    {
+        name:"Red Ludwigia",
+        latin:"Ludwigia repens",
+        type:"Stem", form:"paired",
+        color:"#933b3c", tip:"#ef885b",
+        count:13, height:3.4, width:.105, bend:.42,
+        habitat:"Freshwater", depth:"Shallows",
+        desc:"Opposing pairs of oval copper-red leaves with pink upper growth and darker submerged stems."
+    },
+    {
+        name:"Rotala Rotundifolia",
+        latin:"Rotala rotundifolia",
+        type:"Stem", form:"rotala",
+        color:"#aa543f", tip:"#f6a976",
+        count:18, height:3.6, width:.056, bend:.51,
+        habitat:"Asian freshwater", depth:"Shallows",
+        desc:"Fine upright stems carrying narrow pink-orange foliage, growing into a dense ornamental thicket."
+    },
+    {
+        name:"Parrot Feather",
+        latin:"Myriophyllum aquaticum",
+        type:"Stem", form:"feather",
+        color:"#3c9070", tip:"#a6dca0",
+        count:9, height:3.4, width:.014, bend:.49,
+        habitat:"South American freshwater", depth:"Shallows",
+        desc:"Soft blue-green, feather-like leaves with finely divided leaflets and elegant radial symmetry."
+    },
+    {
+        name:"Giant Kelp",
+        latin:"Macrocystis pyrifera",
+        type:"Algae", form:"kelp",
+        color:"#745a22", tip:"#cca34c",
+        count:8, height:4.5, width:.145, bend:.8,
+        habitat:"Temperate marine", depth:"5–40 m",
+        desc:"Long climbing stipes with buoyant gas bladders, textured golden blades and flowing serrated margins."
+    },
+    {
+        name:"Sugar Kelp",
+        latin:"Saccharina latissima",
+        type:"Algae", form:"sugar",
+        color:"#6b5528", tip:"#bc9147",
+        count:14, height:3.8, width:.29, bend:1.35,
+        habitat:"Cold-water marine", depth:"0–30 m",
+        desc:"Broad amber-brown blades with deep transverse folds and strongly ruffled organic edges."
+    },
+    {
+        name:"Sea Lettuce",
+        latin:"Ulva lactuca",
+        type:"Algae", form:"lettuce",
+        color:"#369348", tip:"#b7e863",
+        count:23, height:1.9, width:.52, bend:.9,
+        habitat:"Coastal marine", depth:"Intertidal",
+        desc:"Thin, translucent green sheets with irregular folds, curled margins and overlapping layers."
+    },
+    {
+        name:"Feather Caulerpa",
+        latin:"Caulerpa taxifolia",
+        type:"Algae", form:"caulerpa",
+        color:"#22824c", tip:"#8bd159",
+        count:24, height:2.6, width:.04, bend:.82,
+        habitat:"Tropical marine", depth:"0–35 m",
+        desc:"Bright green feather-shaped fronds with closely spaced bilateral branchlets and creeping basal growth."
+    },
+    {
+        name:"Grape Caulerpa",
+        latin:"Caulerpa racemosa",
+        type:"Algae", form:"grape",
+        color:"#388842", tip:"#a7d662",
+        count:21, height:2.1, width:.055, bend:.7,
+        habitat:"Tropical marine", depth:"0–40 m",
+        desc:"Clusters of succulent grape-like spherical branchlets attached to branching emerald-green stalks."
+    },
+    {
+        name:"Mermaid's Fan",
+        latin:"Udotea flabellum",
+        type:"Algae", form:"fan",
+        color:"#497d57", tip:"#acc985",
+        count:14, height:2.25, width:.57, bend:.7,
+        habitat:"Tropical marine", depth:"1–30 m",
+        desc:"Pale green calcified fan-shaped blades with a fine radial pattern and layered concentric growth lines."
+    },
+    {
+        name:"Red Algae",
+        latin:"Gracilaria gracilis",
+        type:"Algae", form:"red",
+        color:"#842a43", tip:"#e47872",
+        count:14, height:2.75, width:.03, bend:.8,
+        habitat:"Marine and brackish", depth:"Shallows",
+        desc:"A richly pigmented red macroalga with repeatedly branching, tapered cylindrical fronds."
+    }
+];
+
+// ---------------------------------------------------------
+// RENDERER
+// ---------------------------------------------------------
+
+const renderer = new THREE.WebGLRenderer({
+    antialias:true,
+    alpha:false,
+    preserveDrawingBuffer:true,
+    powerPreference:"high-performance"
+});
+
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.8));
+renderer.setSize(innerWidth,innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+$("viewport").appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(
+    43,
+    innerWidth/innerHeight,
+    .025,
+    140
+);
+
+const controls = new OrbitControls(camera,renderer.domElement);
+
+controls.enableDamping = true;
+controls.dampingFactor = .055;
+controls.autoRotate = true;
+controls.autoRotateSpeed = .55;
+controls.minDistance = .55;
+controls.maxDistance = 45;
+controls.maxPolarAngle = Math.PI*.49;
+controls.screenSpacePanning = true;
+controls.zoomSpeed = .7;
+
+let selected = 17;
+let seed = 1;
+let isGarden = false;
+let paused = false;
+let filter = "All";
+let elapsed = 0;
+let displayRadius = 2;
+let displayCenter = V(0,2,0);
+
+const flora = new THREE.Group();
+scene.add(flora);
+
+const uniforms = {
+    uTime:{value:0},
+    uFlow:{value:.65},
+    uLight:{value:1},
+    uFog:{value:C("#145065")},
+    uFogDensity:{value:.046}
+};
+
+// ---------------------------------------------------------
+// GLSL PROCEDURAL NOISE
+// ---------------------------------------------------------
+
+const noiseGLSL = `
+float hash21(vec2 p){
+    p = fract(p*vec2(123.34,456.21));
+    p += dot(p,p+45.32);
+    return fract(p.x*p.y);
+}
+
+float noise2(vec2 p){
+    vec2 i=floor(p);
+    vec2 f=fract(p);
+    f=f*f*(3.0-2.0*f);
+
+    return mix(
+        mix(hash21(i),hash21(i+vec2(1.,0.)),f.x),
+        mix(hash21(i+vec2(0.,1.)),hash21(i+1.),f.x),
+        f.y
+    );
+}
+
+float fbm(vec2 p){
+    float a=.5;
+    float r=0.;
+    for(int i=0;i<4;i++){
+        r+=a*noise2(p);
+        p=p*2.08+vec2(31.7,17.23);
+        a*=.5;
+    }
+    return r;
+}
+
+float caustic(vec2 p,float t){
+    p*=1.65;
+
+    p+=vec2(
+        sin(p.y*1.1+t*.7),
+        cos(p.x*.8+t*.6)
+    )*.35;
+
+    float a=sin(p.x*3.1+t*.8+
+        sin(p.y*2.4-t*.5));
+
+    float b=cos(p.y*3.4-t*.62+
+        cos(p.x*2.1+t*.41));
+
+    float c=sin((p.x+p.y)*2.8+t*.5);
+
+    float line=abs(a+b+c*.48);
+    return pow(max(0.,1.-line*.89),9.);
+}
+`;
+
+// ---------------------------------------------------------
+// UNDERWATER PLANT SHADER
+// ---------------------------------------------------------
+
+const plantMaterial = new THREE.ShaderMaterial({
+
+    uniforms,
+
+    side:THREE.DoubleSide,
+
+    vertexShader:`
+        attribute vec3 aColor;
+        attribute vec3 aData;
+
+        uniform float uTime;
+        uniform float uFlow;
+
+        varying vec3 vWorld;
+        varying vec3 vColor;
+        varying vec3 vNormal;
+        varying vec2 vUv;
+        varying vec3 vData;
+
+        void main(){
+
+            vec4 wp=modelMatrix*vec4(position,1.);
+
+            float h=max(wp.y,0.);
+            float phase=aData.y;
+
+            float current=
+                sin(uTime*.91+wp.x*.83+wp.z*.55+phase)*.66+
+                sin(uTime*1.42+wp.y*1.36+phase)*.25+
+                cos(uTime*.55+wp.z*.61)*.28;
+
+            float bend=pow(min(h,6.),1.28);
+
+            wp.x+=current*bend*.073*uFlow;
+
+            wp.z+=sin(
+                uTime*.73+
+                h*1.3+
+                wp.x*.64+
+                phase
+            )*bend*.044*uFlow;
+
+            wp.y+=sin(
+                uTime*1.1+
+                wp.x*2.+
+                phase
+            )*h*.009*uFlow;
+
+            vWorld=wp.xyz;
+            vColor=aColor;
+            vNormal=normalize(mat3(modelMatrix)*normal);
+            vUv=uv;
+            vData=aData;
+
+            gl_Position=projectionMatrix*viewMatrix*wp;
+        }
+    `,
+
+    fragmentShader:`
+
+        uniform float uTime;
+        uniform float uLight;
+        uniform vec3 uFog;
+        uniform float uFogDensity;
+
+        varying vec3 vWorld;
+        varying vec3 vColor;
+        varying vec3 vNormal;
+        varying vec2 vUv;
+        varying vec3 vData;
+
+        ${noiseGLSL}
+
+        void main(){
+
+            vec3 N=normalize(vNormal);
+
+            vec3 geom=normalize(
+                cross(dFdx(vWorld),dFdy(vWorld))
+            );
+
+            if(!gl_FrontFacing) N=-N;
+
+            if(dot(N,geom)<0.) geom=-geom;
+
+            N=normalize(mix(N,geom,.23));
+
+            vec3 V=normalize(cameraPosition-vWorld);
+            vec3 L=normalize(vec3(-.45,.89,.28));
+
+            float kind=vData.x;
+            float phase=vData.y;
+
+            float x=vUv.x;
+            float y=vUv.y;
+
+            vec3 base=vColor;
+
+            float tissue=fbm(
+                vec2(x*9.,y*38.)+phase*7.
+            );
+
+            float fine=noise2(
+                vec2(x*61.,y*235.)+phase
+            );
+
+            base*=.81+tissue*.31+fine*.10;
+
+            if(kind>.5){
+
+                float center=1.-smoothstep(
+                    .012,.054,abs(x)
+                );
+
+                float edge=smoothstep(.76,1.,abs(x));
+
+                float parallel=pow(
+                    abs(sin(x*22.+tissue*.85)),13.
+                );
+
+                float veinCoord=
+                    y*21.-abs(x)*2.8+
+                    sin(x*5.)*.11+
+                    tissue*.21;
+
+                float vein=1.-smoothstep(
+                    .014,.085,
+                    abs(fract(veinCoord)-.5)
+                );
+
+                vein*=1.-smoothstep(.45,1.,abs(x));
+
+                if(kind<1.5){
+
+                    base*=1.+parallel*.11;
+                    base+=base*center*.22;
+
+                }else if(kind<2.5){
+
+                    base*=1.+parallel*.08;
+                    base+=base*center*.21;
+
+                    float folds=.5+.5*sin(
+                        y*97.+x*2.+tissue*3.
+                    );
+
+                    base*=.89+folds*.16;
+
+                }else{
+
+                    base+=base*(
+                        center*.35+vein*.19
+                    );
+
+                    float branches=pow(
+                        abs(sin(
+                            y*154.-
+                            abs(x)*26.+
+                            tissue*3.
+                        )),24.
+                    );
+
+                    base*=1.+branches*.06;
+                }
+
+                if(kind>3.5 && kind<4.5){
+
+                    float spots=fbm(vec2(
+                        x*6.+phase,
+                        y*13.
+                    ));
+
+                    base=mix(
+                        base,
+                        base*vec3(.48,.28,.38),
+                        smoothstep(.55,.67,spots)*.82
+                    );
+                }
+
+                if(kind>4.5){
+
+                    float radial=pow(
+                        abs(sin(x*33.+tissue*.6)),
+                        15.
+                    );
+
+                    float rings=pow(
+                        abs(sin(y*30.+x*x*1.4)),
+                        18.
+                    );
+
+                    base*=1.+radial*.16+rings*.12;
+                }
+
+                base*=1.+edge*.15;
+
+                float flecks=noise2(
+                    vec2(x*112.,y*370.)
+                );
+
+                base*=1.-smoothstep(
+                    .88,.99,flecks
+                )*.22;
+            }
+
+            float diffuse=max(dot(N,L),0.);
+
+            float transmission=
+                max(dot(-N,L),0.);
+
+            float wrapLight=dot(N,L)*.5+.5;
+
+            float ao=
+                .51+.49*smoothstep(0.,1.25,vWorld.y);
+
+            vec3 ambient=vec3(.30,.48,.52);
+
+            vec3 sunlight=vec3(1.15,1.19,.95);
+
+            float caust=
+                caustic(vWorld.xz+vWorld.y*.28,uTime);
+
+            vec3 light=
+                ambient+
+                sunlight*(
+                    diffuse*.83+
+                    wrapLight*.32+
+                    transmission*.45
+                )*uLight;
+
+            vec3 color=base*light*ao;
+
+            color+=base*vec3(.34,.71,.49)
+                *caust*uLight*.75;
+
+            float fresnel=pow(
+                1.-clamp(abs(dot(N,V)),0.,1.),
+                3.5
+            );
+
+            vec3 H=normalize(L+V);
+
+            float specular=pow(
+                max(dot(N,H),0.),
+                35.
+            );
+
+            color+=vec3(.49,.80,.75)*
+                specular*.17*uLight;
+
+            color+=vec3(.14,.38,.30)*
+                fresnel*.19;
+
+            color+=base*transmission*
+                vec3(.36,.48,.19)*uLight;
+
+            float distanceToEye=
+                distance(cameraPosition,vWorld);
+
+            float fog=1.-exp(
+                -distanceToEye*uFogDensity*.52
+            );
+
+            color=mix(
+                color,uFog,fog
+            );
+
+            gl_FragColor=vec4(color,1.);
+
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+        }
+    `
+});
+
+// ---------------------------------------------------------
+// UNDERWATER BACKGROUND AND LIGHT SHAFTS
+// ---------------------------------------------------------
+
+const waterMaterial = new THREE.ShaderMaterial({
+
+    uniforms,
+    side:THREE.BackSide,
+    depthWrite:false,
+
+    vertexShader:`
+        varying vec3 vDirection;
+
+        void main(){
+            vDirection=position;
+
+            vec4 vp=viewMatrix*
+                vec4(position+cameraPosition,1.);
+
+            gl_Position=projectionMatrix*vp;
+
+            gl_Position.z=gl_Position.w*.99999;
+        }
+    `,
+
+    fragmentShader:`
+        uniform float uTime;
+        uniform float uLight;
+
+        varying vec3 vDirection;
+
+        ${noiseGLSL}
+
+        void main(){
+
+            vec3 d=normalize(vDirection);
+
+            float height=clamp(
+                d.y*.86+.45,0.,1.
+            );
+
+            vec3 deep=vec3(.002,.018,.030);
+            vec3 mid=vec3(.008,.069,.10);
+            vec3 surface=vec3(.055,.29,.34);
+
+            vec3 color=mix(
+                deep,mid,smoothstep(0.,.57,height)
+            );
+
+            color=mix(
+                color,surface,
+                smoothstep(.45,1.,height)
+            );
+
+            float surfaceLight=pow(
+                max(dot(
+                    d,normalize(vec3(-.4,.85,.18))
+                ),0.),9.
+            );
+
+            color+=vec3(.12,.32,.31)*
+                surfaceLight*uLight;
+
+            vec2 projected=
+                d.xz/(max(d.y+.9,.15));
+
+            float ray=
+                sin(projected.x*18.+
+                    projected.y*7.+
+                    uTime*.12
+                );
+
+            ray+=sin(
+                projected.x*36.+
+                projected.y*15.+
+                uTime*.17
+            )*.37;
+
+            ray=pow(
+                clamp(ray*.42+.48,0.,1.),
+                4.
+            );
+
+            float cloud=fbm(
+                projected*3.5+uTime*.025
+            );
+
+            color+=vec3(.018,.070,.064)*
+                ray*cloud*
+                smoothstep(.18,.86,height)*
+                uLight;
+
+            color*=.75+.25*uLight;
+
+            gl_FragColor=vec4(color,1.);
+
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+        }
+    `
+});
+
+const ocean = new THREE.Mesh(
+    new THREE.SphereGeometry(75,48,32),
+    waterMaterial
+);
+
+ocean.frustumCulled=false;
+ocean.renderOrder=-10;
+scene.add(ocean);
+
+// ---------------------------------------------------------
+// PROCEDURAL SAND
+// ---------------------------------------------------------
+
+const sandMaterial = new THREE.ShaderMaterial({
+
+    uniforms,
+
+    vertexShader:`
+        varying vec3 vWorld;
+
+        void main(){
+
+            vec4 wp=modelMatrix*vec4(position,1.);
+
+            vWorld=wp.xyz;
+
+            gl_Position=
+                projectionMatrix*viewMatrix*wp;
+        }
+    `,
+
+    fragmentShader:`
+        uniform float uTime;
+        uniform float uLight;
+        uniform vec3 uFog;
+        uniform float uFogDensity;
+
+        varying vec3 vWorld;
+
+        ${noiseGLSL}
+
+        void main(){
+
+            vec2 p=vWorld.xz;
+
+            float dunes=fbm(p*.69);
+            float grains=noise2(p*260.);
+            float pebble=noise2(p*49.);
+
+            float wave=sin(
+                p.x*7.+
+                sin(p.y*1.7)*1.12+
+                dunes*5.
+            );
+
+            vec3 base=mix(
+                vec3(.092,.123,.090),
+                vec3(.27,.275,.19),
+                dunes
+            );
+
+            base*=.72+grains*.33+
+                pebble*.19+wave*.075;
+
+            float c=caustic(p,uTime);
+            float c2=caustic(p*1.6+.5,uTime*.7);
+
+            vec3 light=vec3(.35,.56,.58);
+
+            light+=vec3(.62,.69,.47)*
+                (.35+c*.61+c2*.19)*uLight;
+
+            vec3 color=base*light;
+
+            float dist=distance(
+                cameraPosition,vWorld
+            );
+
+            float fog=1.-exp(
+                -dist*uFogDensity*1.2
+            );
+
+            color=mix(
+                color,uFog,fog
+            );
+
+            float distant=smoothstep(
+                12.,50.,dist
+            );
+
+            color=mix(
+                color,vec3(.006,.047,.066),
+                distant
+            );
+
+            gl_FragColor=vec4(color,1.);
+
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+        }
+    `
+});
+
+const sandGeometry=new THREE.PlaneGeometry(
+    150,150,220,220
+);
+
+sandGeometry.rotateX(-PI/2);
+
+const sandPosition=sandGeometry.attributes.position;
+
+for(let i=0;i<sandPosition.count;i++){
+
+    const x=sandPosition.getX(i);
+    const z=sandPosition.getZ(i);
+
+    sandPosition.setY(
+        i,
+        -.043+
+        Math.sin(x*1.8+z*.6)*.014+
+        Math.cos(z*1.3)*.016+
+        Math.sin(x*.65-z*.9)*.011
+    );
+}
+
+const sand=new THREE.Mesh(
+    sandGeometry,sandMaterial
+);
+
+scene.add(sand);
+
+// ---------------------------------------------------------
+// DETERMINISTIC RANDOM GENERATOR
+// ---------------------------------------------------------
+
+function randomGenerator(seedValue){
+
+    let s=seedValue>>>0;
+
+    return function(){
+
+        s+=0x6D2B79F5;
+
+        let t=s;
+
+        t=Math.imul(t^(t>>>15),t|1);
+
+        t^=t+Math.imul(
+            t^(t>>>7),t|61
+        );
+
+        return ((t^(t>>>14))>>>0)/4294967296;
+    };
+}
+
+// ---------------------------------------------------------
+// PROCEDURAL GEOMETRY BUILDER
+// All foliage for a specimen is batched into one mesh.
+// ---------------------------------------------------------
+
+class PlantBuilder {
+
+    constructor(definition,randomSeed,lowDetail=false){
+
+        this.d=definition;
+        this.random=randomGenerator(randomSeed);
+
+        this.positions=[];
+        this.colors=[];
+        this.uvs=[];
+        this.data=[];
+        this.indices=[];
+
+        this.low=lowDetail;
+
+        this.base=C(definition.color);
+        this.tip=C(definition.tip);
+
+        this.phase=this.random()*TAU;
+    }
+
+    r(a=0,b=1){
+        return a+(b-a)*this.random();
+    }
+
+    direction(angle){
+        return V(Math.cos(angle),0,Math.sin(angle));
+    }
+
+    point(p,color,x,y,kind,phase){
+
+        this.positions.push(p.x,p.y,p.z);
+
+        this.colors.push(
+            color.r,color.g,color.b
+        );
+
+        this.uvs.push(x,y);
+
+        this.data.push(kind,phase,0);
+    }
+
+    quad(a,b,c,d){
+
+        this.indices.push(
+            a,b,c,
+            b,d,c
+        );
+    }
+
+    // Smooth flexible leaf or ribbon surface.
+    leaf(options){
+
+        const {
+            path,width,
+            angle=0,
+            twist=0,
+            fold=.16,
+            waves=0,
+            frequency=7,
+            kind=1,
+            segments=18,
+            across=6,
+            base=this.base,
+            tip=this.tip,
+            phase=this.phase,
+            brightness=1,
+            horizontal=false,
+            fan=false
+        }=options;
+
+        const rows=this.low?
+            Math.max(5,Math.round(segments*.64)):
+            segments;
+
+        const cols=this.low?
+            Math.max(2,Math.round(across*.66)):
+            across;
+
+        const start=this.positions.length/3;
+
+        const initialAxis=this.direction(angle+PI/2);
+
+        for(let i=0;i<=rows;i++){
+
+            const t=i/rows;
+
+            const center=path(t);
+
+            const tangent=path(
+                Math.min(1,t+.002)
+            ).sub(
+                path(Math.max(0,t-.002))
+            ).normalize();
+
+            let side=initialAxis.clone();
+
+            side.addScaledVector(
+                tangent,-side.dot(tangent)
+            );
+
+            if(side.lengthSq()<.00001){
+
+                side=V(0,0,1).cross(tangent);
+
+                if(side.lengthSq()<.00001)
+                    side=V(1,0,0);
+            }
+
+            side.normalize();
+
+            side.applyAxisAngle(
+                tangent,
+                twist*t+
+                Math.sin(t*5+phase)*.08
+            );
+
+            let normal=V().crossVectors(
+                tangent,side
+            ).normalize();
+
+            if(horizontal && normal.y<0)
+                normal.negate();
+
+            const w=width(t);
+
+            const shade=base.clone().lerp(
+                tip,
+                Math.pow(t,1.13)*.85
+            );
+
+            shade.multiplyScalar(
+                brightness*(.78+t*.22)
+            );
+
+            for(let j=0;j<=cols;j++){
+
+                const x=j/cols*2-1;
+
+                const edge=Math.pow(Math.abs(x),2.1);
+
+                const ripple=Math.sin(
+                    t*frequency*TAU+
+                    x*1.8+
+                    phase
+                );
+
+                const edgeRipple=
+                    1+waves*ripple*edge;
+
+                const pos=center.clone();
+
+                pos.addScaledVector(
+                    side,x*w*edgeRipple
+                );
+
+                const curve=
+                    -Math.abs(x)*fold+
+                    Math.sin(x*PI)*.025+
+                    waves*ripple*edge*.67+
+                    .15*waves*
+                    Math.sin(x*12+t*18);
+
+                pos.addScaledVector(
+                    normal,curve*w
+                );
+
+                if(fan){
+
+                    pos.addScaledVector(
+                        tangent,
+                        -x*x*w*.36
+                    );
+                }
+
+                const color=shade.clone();
+
+                color.multiplyScalar(
+                    1+Math.abs(x)*.075+
+                    Math.cos(x*PI)*.025
+                );
+
+                this.point(
+                    pos,color,x,t,kind,phase
+                );
+
+                if(i>0 && j>0){
+
+                    const k=start+i*(cols+1)+j;
+
+                    this.quad(
+                        k-cols-2,
+                        k-cols-1,
+                        k-1,
+                        k
+                    );
+                }
+            }
+        }
+    }
+
+    // Tapered organic cylindrical geometry.
+    tube(path,radius,options={}){
+
+        const {
+            base=this.base,
+            tip=this.tip,
+            segments=12,
+            sides=7,
+            phase=this.phase,
+            brightness=1
+        }=options;
+
+        const rows=this.low?
+            Math.max(3,Math.floor(segments*.65)):
+            segments;
+
+        const cols=this.low?
+            Math.max(4,sides-2):
+            sides;
+
+        const start=this.positions.length/3;
+
+        let previous=V(1,0,0);
+
+        for(let i=0;i<=rows;i++){
+
+            const t=i/rows;
+            const center=path(t);
+
+            const tangent=path(
+                Math.min(1,t+.003)
+            ).sub(
+                path(Math.max(0,t-.003))
+            ).normalize();
+
+            let axis=previous.clone();
+
+            axis.addScaledVector(
+                tangent,-axis.dot(tangent)
+            );
+
+            if(axis.lengthSq()<.00001)
+                axis=V(0,0,1).cross(tangent);
+
+            if(axis.lengthSq()<.00001)
+                axis=V(0,1,0).cross(tangent);
+
+            axis.normalize();
+
+            previous=axis.clone();
+
+            const other=V().crossVectors(
+                tangent,axis
+            ).normalize();
+
+            const color=base.clone().lerp(
+                tip,t*.76
+            ).multiplyScalar(brightness);
+
+            const rad=radius(t);
+
+            for(let j=0;j<=cols;j++){
+
+                const a=j/cols*TAU;
+
+                const p=center.clone()
+                    .addScaledVector(
+                        axis,Math.cos(a)*rad
+                    )
+                    .addScaledVector(
+                        other,Math.sin(a)*rad
+                    );
+
+                this.point(
+                    p,color,j/cols,t,0,phase
+                );
+
+                if(i>0 && j>0){
+
+                    const k=start+i*(cols+1)+j;
+
+                    this.quad(
+                        k-cols-2,
+                        k-cols-1,
+                        k-1,
+                        k
+                    );
+                }
+            }
+        }
+    }
+
+    // Small gas bladders, fruit and thickened roots.
+    bulb(center,scale,color,options={}){
+
+        const rows=this.low?5:8;
+        const cols=this.low?7:12;
+
+        const start=this.positions.length/3;
+
+        const phase=options.phase??this.phase;
+
+        for(let i=0;i<=rows;i++){
+
+            const t=i/rows;
+            const v=t*PI;
+
+            for(let j=0;j<=cols;j++){
+
+                const u=j/cols*TAU;
+
+                const p=V(
+                    Math.sin(v)*Math.cos(u)*scale.x,
+                    Math.cos(v)*scale.y,
+                    Math.sin(v)*Math.sin(u)*scale.z
+                ).add(center);
+
+                const shade=color.clone()
+                    .multiplyScalar(
+                        .82+.21*Math.cos(v)+.16
+                    );
+
+                this.point(
+                    p,shade,j/cols,t,0,phase
+                );
+
+                if(i>0 && j>0){
+
+                    const k=start+i*(cols+1)+j;
+
+                    this.quad(
+                        k-cols-2,
+                        k-cols-1,
+                        k-1,
+                        k
+                    );
+                }
+            }
+        }
+    }
+
+    // Root structure and small fibrous holdfasts.
+    roots(){
+
+        const count=this.low?8:20;
+
+        for(let i=0;i<count;i++){
+
+            const angle=this.r(0,TAU);
+
+            const dir=this.direction(angle);
+
+            const length=this.r(.15,.58);
+
+            const radius=this.r(.009,.024);
+
+            const start=V(
+                this.r(-.12,.12),
+                .13,
+                this.r(-.12,.12)
+            );
+
+            this.tube(
+                t=>start.clone()
+                    .addScaledVector(
+                        dir,length*t
+                    )
+                    .add(V(
+                        0,
+                        -.17*t+
+                        Math.sin(t*PI)*.045,
+                        0
+                    )),
+                t=>radius*(1-t*.88),
+                {
+                    base:C("#59432a"),
+                    tip:C("#98805a"),
+                    segments:6,
+                    sides:5
+                }
+            );
+        }
+    }
+
+    // -----------------------------------------------------
+    // SEAGRASS AND RIBBON FORMS
+    // -----------------------------------------------------
+
+    grass(){
+
+        const d=this.d;
+
+        const hair=d.form==="hair";
+        const spiral=d.form==="spiral";
+        const needle=d.form==="needle";
+
+        const amount=this.low?
+            Math.round(d.count*.62):d.count;
+
+        for(let i=0;i<amount;i++){
+
+            const angle=i*2.39996+this.r(-.5,.5);
+
+            const dir=this.direction(angle);
+            const side=this.direction(angle+PI/2);
+
+            const radius=Math.sqrt(this.random())*
+                (hair?.88:needle?.55:.42);
+
+            const root=dir.clone()
+                .multiplyScalar(radius);
+
+            const h=d.height*
+                this.r(.58,1.13)*
+                (1-radius*.23);
+
+            const length=d.bend*this.r(.25,1.5);
+
+            const width=d.width*this.r(.65,1.32);
+
+            const phi=this.r(0,TAU);
+            const roll=this.r(-1.3,1.3);
+
+            const path=t=>{
+
+                const p=root.clone();
+
+                p.y=h*(
+                    t-.085*Math.pow(t,4)
+                );
+
+                p.addScaledVector(
+                    dir,length*Math.pow(t,1.9)
+                );
+
+                p.addScaledVector(
+                    side,
+                    Math.sin(t*4.8+phi)*.12*t
+                );
+
+                if(spiral){
+
+                    p.addScaledVector(
+                        side,
+                        Math.cos(t*13+phi)*.095*t
+                    );
+
+                    p.addScaledVector(
+                        dir,
+                        Math.sin(t*13+phi)*.095*t
+                    );
+                }
+
+                return p;
+            };
+
+            const phase=this.phase+phi*.22;
+
+            if(needle){
+
+                this.tube(
+                    path,
+                    t=>width*(1-.82*Math.pow(t,3)),
+                    {
+                        segments:22,
+                        sides:6,
+                        phase,
+                        brightness:this.r(.65,1.17)
+                    }
+                );
+
+            }else{
+
+                this.leaf({
+
+                    path,
+
+                    width:t=>width*
+                        (.75+.25*Math.sin(t*PI))*
+                        Math.pow(
+                            Math.max(.0001,1-t),
+                            hair?.61:.21
+                        ),
+
+                    angle,
+                    twist:spiral?
+                        this.r(5,9):roll,
+
+                    fold:hair?.12:.28,
+
+                    waves:hair?.016:.055,
+
+                    segments:hair?13:32,
+
+                    across:hair?2:6,
+
+                    kind:1,
+
+                    brightness:this.r(.65,1.24),
+
+                    phase
+                });
+            }
+        }
+    }
+
+    // -----------------------------------------------------
+    // BROAD-LEAVED ROSETTES
+    // -----------------------------------------------------
+
+    rosette(){
+
+        const d=this.d;
+
+        const lotus=d.form==="lotus";
+        const crypt=d.form==="crypt";
+
+        const sword=d.form==="sword";
+
+        const broad=d.form==="broad";
+        const fern=d.form==="fern";
+
+        const amount=this.low?
+            Math.ceil(d.count*.72):d.count;
+
+        for(let i=0;i<amount;i++){
+
+            const a=i*2.39996+this.r(-.24,.24);
+
+            const dir=this.direction(a);
+            const side=this.direction(a+PI/2);
+
+            const order=i/amount;
+
+            const root=dir.clone().multiplyScalar(
+                this.r(.02,.24)
+            );
+
+            const h=d.height*
+                this.r(.62,1.07)*
+                (1-order*.31);
+
+            const radial=d.bend*
+                this.r(.42,1.42)*
+                (.67+order*.7);
+
+            const phase=this.phase+this.r(-.5,.5);
+
+            const stemFraction=
+                lotus?.74:broad?.46:
+                fern?.16:sword?.21:.27;
+
+            const wobble=this.r(-.14,.14);
+
+            const stemPath=t=>{
+
+                const p=root.clone();
+
+                p.y=h*stemFraction*t;
+
+                p.addScaledVector(
+                    dir,
+                    radial*.55*Math.pow(t,1.55)
+                );
+
+                p.addScaledVector(
+                    side,
+                    Math.sin(t*PI)*wobble
+                );
+
+                return p;
+            };
+
+            this.tube(
+                stemPath,
+                t=>(lotus?.022:.026)*(1-t*.43),
+                {
+                    base:this.base.clone()
+                        .multiplyScalar(.62),
+                    tip:this.base,
+                    segments:12,
+                    sides:7,
+                    phase
+                }
+            );
+
+            const origin=stemPath(1);
+
+            const leafLength=
+                lotus?this.r(.71,1.08):
+                broad?this.r(.69,1.05):
+                h*(1-stemFraction);
+
+            const width=d.width*this.r(.72,1.23);
+
+            const inclination=
+                lotus?this.r(.05,.45):
+                broad?this.r(.26,.73):
+                this.r(.72,1.04);
+
+            const outward=
+                lotus?.92:
+                broad?.84:
+                this.r(.28,.75);
+
+            const roll=this.r(-.45,.45);
+
+            const path=t=>{
+
+                const p=origin.clone();
+
+                p.y+=leafLength*(
+                    t*inclination+
+                    Math.sin(t*PI)*
+                    (lotus?.17:.13)-
+                    Math.pow(t,3)*
+                    (broad?.11:.07)
+                );
+
+                p.addScaledVector(
+                    dir,
+                    leafLength*(
+                        outward*t+
+                        .2*t*t
+                    )
+                );
+
+                p.addScaledVector(
+                    side,
+                    Math.sin(t*PI)*wobble
+                );
+
+                return p;
+            };
+
+            this.leaf({
+
+                path,
+
+                width:t=>{
+
+                    const profile=Math.max(
+                        .00001,
+                        Math.sin(t*PI)
+                    );
+
+                    if(lotus)
+                        return width*Math.pow(profile,.48)*
+                            (1.25-.43*t);
+
+                    if(sword)
+                        return width*Math.pow(profile,.84)*
+                            (.74+.37*t);
+
+                    if(fern)
+                        return width*Math.pow(profile,.61)*
+                            (1.1-.25*t);
+
+                    return width*Math.pow(
+                        profile,
+                        broad?.66:.78
+                    )*(1.13-.25*t);
+                },
+
+                angle:a,
+
+                twist:roll,
+
+                fold:lotus?.15:broad?.27:.31,
+
+                waves:crypt?.24:
+                    fern?.115:
+                    lotus?.085:.039,
+
+                frequency:crypt?8:6,
+
+                segments:crypt?38:27,
+
+                across:lotus?16:10,
+
+                kind:lotus?4:3,
+
+                horizontal:lotus||broad,
+
+                brightness:this.r(.68,1.19),
+
+                phase
+            });
+
+            // Raised structural midrib.
+            this.tube(
+                t=>path(t*.96),
+                t=>(1-t)*.012+.002,
+                {
+                    base:this.base,
+                    tip:this.tip.clone()
+                        .multiplyScalar(.87),
+                    segments:14,
+                    sides:5,
+                    phase
+                }
+            );
+        }
+
+        if(d.name==="Banana Plant"){
+
+            for(let i=0;i<8;i++){
+
+                const dir=this.direction(
+                    i*TAU/8
+                );
+
+                this.bulb(
+                    dir.multiplyScalar(.22)
+                        .add(V(0,.17,0)),
+                    V(.077,.18,.075),
+                    C("#81a746")
+                );
+            }
+        }
+    }
+
+    // -----------------------------------------------------
+    // BRANCHING STEM PLANTS
+    // -----------------------------------------------------
+
+    stemPlants(){
+
+        const d=this.d;
+
+        const paired=d.form==="paired";
+        const rotala=d.form==="rotala";
+        const feather=d.form==="feather";
+        const cabomba=d.form==="cabomba";
+        const horn=d.form==="horn";
+
+        const count=this.low?
+            Math.ceil(d.count*.65):d.count;
+
+        for(let i=0;i<count;i++){
+
+            const angle=i*2.39996;
+
+            const dir=this.direction(angle);
+
+            const root=dir.clone()
+                .multiplyScalar(this.r(.04,.71));
+
+            const h=d.height*this.r(.68,1.12);
+
+            const phi=this.r(0,TAU);
+
+            const phase=this.phase+phi*.15;
+
+            const bend=d.bend*this.r(.4,1.3);
+
+            const path=t=>{
+
+                const p=root.clone();
+
+                p.y=h*t;
+
+                p.x+=Math.sin(
+                    t*5+phi
+                )*.135*t;
+
+                p.z+=Math.cos(
+                    t*4.5+phi
+                )*.13*t;
+
+                p.addScaledVector(
+                    dir,bend*t*t
+                );
+
+                return p;
+            };
+
+            this.tube(
+                path,
+                t=>.026*(1-.68*t),
+                {
+                    base:this.base.clone()
+                        .multiplyScalar(.6),
+                    tip:this.tip,
+                    segments:25,
+                    sides:7,
+                    phase
+                }
+            );
+
+            const levels=this.low?
+                (feather?7:11):
+                (rotala?22:paired?15:
+                 feather?12:16);
+
+            for(let j=0;j<levels;j++){
+
+                const t=.14+.835*j/levels;
+
+                const origin=path(t);
+
+                const leafCount=paired?2:
+                    rotala?3:
+                    cabomba?2:
+                    horn?8:5;
+
+                const tierAngle=j*1.51+phi;
+
+                const size=
+                    (.7+.3*Math.sin(t*PI))*
+                    (1-.4*Math.pow(t,5));
+
+                const shade=this.base.clone()
+                    .lerp(this.tip,t*.58);
+
+                for(let k=0;k<leafCount;k++){
+
+                    const a=tierAngle+
+                        k*TAU/leafCount;
+
+                    const outward=this.direction(a);
+
+                    const cross=this.direction(
+                        a+PI/2
+                    );
+
+                    const length=(
+                        paired?.42:
+                        rotala?.32:
+                        cabomba?.45:
+                        feather?.38:.32
+                    )*this.r(.76,1.2)*size;
+
+                    const lift=this.r(.24,.53);
+
+                    const leafPath=u=>{
+
+                        const p=origin.clone();
+
+                        p.addScaledVector(
+                            outward,length*u
+                        );
+
+                        p.y+=length*(
+                            lift*u+
+                            .26*Math.sin(u*PI)+
+                            .24*u*u
+                        );
+
+                        return p;
+                    };
+
+                    if(paired||rotala){
+
+                        this.leaf({
+
+                            path:leafPath,
+
+                            width:u=>d.width*size*
+                                Math.pow(
+                                    Math.max(
+                                        .00001,
+                                        Math.sin(u*PI)
+                                    ),.78
+                                ),
+
+                            angle:a,
+
+                            twist:this.r(-.33,.33),
+
+                            fold:.23,
+
+                            kind:3,
+
+                            segments:9,
+                            across:5,
+
+                            base:shade,
+                            tip:this.tip,
+
+                            brightness:this.r(.75,1.14),
+
+                            phase
+                        });
+
+                    }else if(cabomba){
+
+                        // Fan of delicate leaf filaments.
+                        const filaments=this.low?7:13;
+
+                        for(let f=0;f<filaments;f++){
+
+                            const offset=
+                                (f/(filaments-1)-.5)*1.65;
+
+                            const radial=
+                                this.direction(a+offset);
+
+                            const fp=u=>{
+
+                                const p=origin.clone();
+
+                                p.addScaledVector(
+                                    outward,
+                                    length*.22*u
+                                );
+
+                                p.addScaledVector(
+                                    radial,
+                                    length*.85*u
+                                );
+
+                                p.y+=length*(
+                                    .38*u+
+                                    .29*u*u
+                                );
+
+                                return p;
+                            };
+
+                            this.leaf({
+                                path:fp,
+                                width:u=>.012*(1-u*.73),
+                                angle:a+offset,
+                                fold:.05,
+                                kind:1,
+                                segments:5,
+                                across:2,
+                                base:shade,
+                                tip:this.tip,
+                                phase
+                            });
+                        }
+
+                    }else if(feather){
+
+                        this.leaf({
+                            path:leafPath,
+                            width:u=>.012*(1-u*.8),
+                            angle:a,
+                            kind:1,
+                            segments:7,
+                            across:2,
+                            base:shade,
+                            tip:this.tip,
+                            phase
+                        });
+
+                        const pairs=this.low?4:7;
+
+                        for(let n=0;n<pairs;n++){
+
+                            const u=.14+
+                                n/pairs*.8;
+
+                            const node=leafPath(u);
+
+                            for(let sign of [-1,1]){
+
+                                const pl=t2=>{
+
+                                    const p=node.clone();
+
+                                    p.addScaledVector(
+                                        cross,
+                                        sign*.085*t2*
+                                        (1-u*.44)
+                                    );
+
+                                    p.addScaledVector(
+                                        outward,
+                                        .082*t2
+                                    );
+
+                                    p.y+=.043*t2;
+
+                                    return p;
+                                };
+
+                                this.leaf({
+                                    path:pl,
+                                    width:v=>.008*
+                                        (1-v*.84),
+                                    angle:a+sign*.87,
+                                    segments:3,
+                                    across:2,
+                                    kind:1,
+                                    base:shade,
+                                    tip:this.tip,
+                                    phase
+                                });
+                            }
+                        }
+
+                    }else{
+
+                        this.leaf({
+                            path:leafPath,
+                            width:u=>.018*(1-u*.86),
+                            angle:a,
+                            kind:1,
+                            segments:6,
+                            across:2,
+                            base:shade,
+                            tip:this.tip,
+                            phase
+                        });
+
+                        if(horn && !this.low){
+
+                            const node=leafPath(.55);
+
+                            const fork=t2=>node.clone()
+                                .addScaledVector(
+                                    outward,
+                                    length*.42*t2
+                                )
+                                .addScaledVector(
+                                    cross,
+                                    .085*t2
+                                )
+                                .add(
+                                    V(0,.109*t2,0)
+                                );
+
+                            this.leaf({
+                                path:fork,
+                                width:u=>.012*
+                                    (1-u*.8),
+                                angle:a+.4,
+                                kind:1,
+                                segments:4,
+                                across:2,
+                                base:shade,
+                                phase
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------
+    // GIANT KELP WITH GAS BLADDERS
+    // -----------------------------------------------------
+
+    kelp(){
+
+        const d=this.d;
+
+        const amount=this.low?5:d.count;
+
+        for(let i=0;i<amount;i++){
+
+            const a=i*2.39996;
+
+            const dir=this.direction(a);
+
+            const root=dir.clone()
+                .multiplyScalar(this.r(.08,.39));
+
+            const h=d.height*this.r(.73,1.12);
+
+            const bend=this.r(.22,.93);
+
+            const phi=this.r(0,TAU);
+
+            const phase=this.phase+phi*.14;
+
+            const path=t=>{
+
+                const p=root.clone();
+
+                p.y=h*t;
+
+                p.addScaledVector(
+                    dir,bend*t
+                );
+
+                p.x+=Math.sin(
+                    5*t+phi
+                )*.19*t;
+
+                p.z+=Math.cos(
+                    5.3*t+phi
+                )*.17*t;
+
+                return p;
+            };
+
+            this.tube(
+                path,
+                t=>.046*(1-.71*t),
+                {
+                    base:C("#574521"),
+                    tip:this.tip,
+                    segments:35,
+                    sides:9,
+                    phase
+                }
+            );
+
+            const blades=this.low?12:22;
+
+            for(let j=0;j<blades;j++){
+
+                const t=.10+.875*j/blades;
+
+                const node=path(t);
+
+                const angle=phi+j*2.37+
+                    this.r(-.5,.5);
+
+                const outward=this.direction(angle);
+
+                const side=this.direction(
+                    angle+PI/2
+                );
+
+                const length=this.r(.66,1.35)*
+                    (1-.32*t);
+
+                const width=d.width*
+                    this.r(.63,1.2);
+
+                const bulb=node.clone()
+                    .addScaledVector(outward,.079);
+
+                bulb.y+=.066;
+
+                this.bulb(
+                    bulb,
+                    V(.059,.084,.055),
+                    C("#ad893c"),
+                    {phase}
+                );
+
+                const curve=this.r(.18,.69);
+
+                const bladePath=u=>{
+
+                    const p=bulb.clone();
+
+                    p.addScaledVector(
+                        outward,
+                        length*(u*.74+.13*u*u)
+                    );
+
+                    p.y+=length*(
+                        curve*u+
+                        .17*Math.sin(u*PI)-
+                        .15*u*u
+                    );
+
+                    p.addScaledVector(
+                        side,
+                        Math.sin(
+                            u*5.8+phi
+                        )*.10*u
+                    );
+
+                    return p;
+                };
+
+                this.leaf({
+
+                    path:bladePath,
+
+                    width:u=>width*
+                        Math.pow(
+                            Math.max(
+                                .0001,
+                                Math.sin(u*PI)
+                            ),.63
+                        )*(1.11-.21*u),
+
+                    angle,
+
+                    twist:this.r(-1.5,1.5),
+
+                    fold:.29,
+
+                    waves:.18,
+
+                    frequency:8,
+
+                    kind:2,
+
+                    segments:23,
+
+                    across:7,
+
+                    brightness:this.r(.65,1.18),
+
+                    phase
+                });
+            }
+        }
+    }
+
+    // -----------------------------------------------------
+    // UNDULATING MACROALGAE SHEETS
+    // -----------------------------------------------------
+
+    sheets(){
+
+        const d=this.d;
+
+        const lettuce=d.form==="lettuce";
+
+        const amount=this.low?
+            Math.round(d.count*.7):d.count;
+
+        for(let i=0;i<amount;i++){
+
+            const a=i*2.39996;
+
+            const dir=this.direction(a);
+
+            const side=this.direction(a+PI/2);
+
+            const root=dir.clone()
+                .multiplyScalar(this.r(.05,.39));
+
+            const height=d.height*
+                this.r(.57,1.13);
+
+            const bend=d.bend*
+                this.r(.38,1.41);
+
+            const width=d.width*
+                this.r(.71,1.25);
+
+            const phi=this.r(0,TAU);
+
+            const phase=this.phase+phi*.2;
+
+            const path=t=>{
+
+                const p=root.clone();
+
+                p.y=height*
+                    (t-.12*Math.pow(t,3));
+
+                p.addScaledVector(
+                    dir,
+                    bend*Math.pow(t,1.58)
+                );
+
+                p.addScaledVector(
+                    side,
+                    Math.sin(
+                        t*7+phi
+                    )*.18*t
+                );
+
+                return p;
+            };
+
+            this.leaf({
+
+                path,
+
+                width:t=>width*
+                    Math.pow(
+                        Math.max(
+                            .0001,
+                            Math.sin(t*PI)
+                        ),lettuce?.48:.38
+                    )*
+                    (.55+.75*t),
+
+                angle:a,
+
+                twist:this.r(-1.65,1.65),
+
+                fold:this.r(.1,.39),
+
+                waves:lettuce?.29:.24,
+
+                frequency:lettuce?4:12,
+
+                segments:lettuce?37:54,
+
+                across:lettuce?18:12,
+
+                kind:2,
+
+                brightness:this.r(.69,1.22),
+
+                phase
+            });
+        }
+    }
+
+    // -----------------------------------------------------
+    // FEATHER CAULERPA
+    // -----------------------------------------------------
+
+    caulerpa(){
+
+        const d=this.d;
+
+        const count=this.low?
+            Math.ceil(d.count*.6):d.count;
+
+        for(let i=0;i<count;i++){
+
+            const a=i*2.39996;
+
+            const dir=this.direction(a);
+
+            const sideways=this.direction(
+                a+PI/2
+            );
+
+            const root=dir.clone()
+                .multiplyScalar(this.r(.04,.66));
+
+            const h=d.height*this.r(.58,1.15);
+
+            const phase=this.phase+
+                this.r(-.4,.4);
+
+            const bend=this.r(.15,.94);
+
+            const path=t=>{
+
+                const p=root.clone();
+
+                p.y=h*t;
+
+                p.addScaledVector(
+                    dir,bend*t*t
+                );
+
+                p.addScaledVector(
+                    sideways,
+                    Math.sin(t*5)*.083*t
+                );
+
+                return p;
+            };
+
+            this.tube(
+                path,
+                t=>.032*(1-.78*t),
+                {
+                    segments:21,
+                    sides:6,
+                    phase
+                }
+            );
+
+            const rows=this.low?14:27;
+
+            for(let j=0;j<rows;j++){
+
+                const t=.12+.86*j/rows;
+
+                const node=path(t);
+
+                const length=.32*
+                    Math.pow(
+                        Math.sin(t*PI),.66
+                    )*this.r(.81,1.15);
+
+                for(let sign of [-1,1]){
+
+                    const blade=u=>{
+
+                        const p=node.clone();
+
+                        p.addScaledVector(
+                            sideways,
+                            sign*length*u
+                        );
+
+                        p.y+=length*(
+                            .39*u+.24*u*u
+                        );
+
+                        p.addScaledVector(
+                            dir,.063*u
+                        );
+
+                        return p;
+                    };
+
+                    this.leaf({
+
+                        path:blade,
+
+                        width:u=>.039*
+                            Math.pow(
+                                Math.max(
+                                    .0001,
+                                    Math.sin(u*PI)
+                                ),.49
+                            ),
+
+                        angle:a+sign*PI/2,
+
+                        twist:sign*.32,
+
+                        fold:.19,
+
+                        segments:6,
+
+                        across:3,
+
+                        kind:1,
+
+                        base:this.base,
+
+                        tip:this.tip,
+
+                        phase
+                    });
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------
+    // GRAPE CAULERPA
+    // -----------------------------------------------------
+
+    grape(){
+
+        const d=this.d;
+
+        const count=this.low?
+            Math.ceil(d.count*.6):d.count;
+
+        for(let i=0;i<count;i++){
+
+            const a=i*2.39996;
+
+            const dir=this.direction(a);
+
+            const root=dir.clone()
+                .multiplyScalar(this.r(0,.64));
+
+            const h=d.height*this.r(.55,1.15);
+
+            const phase=this.phase+
+                this.r(-.4,.4);
+
+            const bend=this.r(.14,.69);
+
+            const path=t=>{
+
+                const p=root.clone();
+
+                p.y=h*t;
+
+                p.addScaledVector(
+                    dir,bend*t*t
+                );
+
+                p.x+=Math.sin(
+                    t*5+a
+                )*.077*t;
+
+                return p;
+            };
+
+            this.tube(
+                path,
+                t=>.033*(1-.72*t),
+                {
+                    segments:18,
+                    sides:7,
+                    phase
+                }
+            );
+
+            const berries=this.low?14:27;
+
+            for(let j=0;j<berries;j++){
+
+                const t=.16+.82*j/berries;
+
+                const node=path(t);
+
+                const out=this.direction(
+                    j*2.39996+a
+                );
+
+                const length=this.r(.075,.17);
+
+                const radius=this.r(.047,.079);
+
+                const branch=u=>{
+
+                    const p=node.clone();
+
+                    p.addScaledVector(
+                        out,length*u
+                    );
+
+                    p.y+=u*.094;
+
+                    return p;
+                };
+
+                this.tube(
+                    branch,
+                    u=>.017*(1-u*.3),
+                    {
+                        segments:3,
+                        sides:5,
+                        phase
+                    }
+                );
+
+                this.bulb(
+                    branch(1),
+                    V(radius,radius*1.19,radius),
+                    this.base.clone()
+                        .lerp(
+                            this.tip,
+                            this.r(.17,.69)
+                        ),
+                    {phase}
+                );
+            }
+        }
+    }
+
+    // -----------------------------------------------------
+    // MERMAID'S FAN
+    // -----------------------------------------------------
+
+    fan(){
+
+        const d=this.d;
+
+        const count=this.low?9:d.count;
+
+        for(let i=0;i<count;i++){
+
+            const a=i*2.39996;
+
+            const dir=this.direction(a);
+
+            const root=dir.clone()
+                .multiplyScalar(this.r(.07,.71));
+
+            const h=d.height*
+                this.r(.6,1.12);
+
+            const bend=this.r(.12,.64);
+
+            const phase=this.phase+
+                this.r(-.35,.35);
+
+            const stem=t=>root.clone()
+                .add(V(0,h*.49*t,0))
+                .addScaledVector(
+                    dir,bend*t*t
+                );
+
+            this.tube(
+                stem,
+                t=>.036*(1-.4*t),
+                {
+                    segments:12,
+                    sides:7,
+                    phase
+                }
+            );
+
+            const node=stem(1);
+
+            const width=d.width*
+                this.r(.71,1.23);
+
+            const path=t=>{
+
+                const p=node.clone();
+
+                p.y+=h*.54*t;
+
+                p.addScaledVector(
+                    dir,.22*t*t
+                );
+
+                return p;
+            };
+
+            this.leaf({
+
+                path,
+
+                width:t=>width*
+                    Math.sin(t*PI*.57)*
+                    Math.pow(
+                        Math.max(.0001,t),
+                        .28
+                    ),
+
+                angle:a,
+
+                twist:this.r(-.26,.26),
+
+                fold:.16,
+
+                waves:.056,
+
+                frequency:5,
+
+                kind:5,
+
+                segments:24,
+
+                across:20,
+
+                fan:true,
+
+                brightness:this.r(.75,1.15),
+
+                phase
+            });
+        }
+    }
+
+    // -----------------------------------------------------
+    // RECURSIVE RED ALGAE
+    // -----------------------------------------------------
+
+    redAlgae(){
+
+        const d=this.d;
+
+        const maxDepth=this.low?3:4;
+
+        const branch=(
+            origin,direction,length,
+            radius,depth,phase
+        )=>{
+
+            const curve=V(
+                this.r(-.17,.17),
+                this.r(.02,.12),
+                this.r(-.17,.17)
+            );
+
+            const path=t=>origin.clone()
+                .addScaledVector(
+                    direction,length*t
+                )
+                .addScaledVector(
+                    curve,
+                    Math.sin(t*PI)*length*.68
+                );
+
+            const blend=depth/maxDepth;
+
+            this.tube(
+                path,
+                t=>radius*(
+                    1-t*(depth===maxDepth?.95:.46)
+                ),
+                {
+                    base:this.base.clone()
+                        .lerp(this.tip,blend*.67),
+                    tip:this.tip,
+                    segments:depth<2?10:6,
+                    sides:depth<2?8:6,
+                    phase
+                }
+            );
+
+            if(depth>=maxDepth)return;
+
+            const children=depth<1?3:2;
+
+            for(let i=0;i<children;i++){
+
+                const t=i===0?1:this.r(.49,.91);
+
+                const next=path(t);
+
+                const a=this.r(0,TAU);
+
+                const out=this.direction(a);
+
+                const childDir=direction.clone()
+                    .multiplyScalar(.69)
+                    .addScaledVector(
+                        out,this.r(.27,.88)
+                    )
+                    .add(V(0,this.r(.1,.45),0))
+                    .normalize();
+
+                branch(
+                    next,
+                    childDir,
+                    length*this.r(.59,.79),
+                    radius*.68,
+                    depth+1,
+                    phase
+                );
+            }
+        };
+
+        const amount=this.low?8:d.count;
+
+        for(let i=0;i<amount;i++){
+
+            const a=i*2.39996;
+
+            const dir=this.direction(a);
+
+            const root=dir.clone()
+                .multiplyScalar(this.r(.02,.53));
+
+            const direction=dir.clone()
+                .multiplyScalar(
+                    this.r(.13,.56)
+                )
+                .add(V(0,1,0))
+                .normalize();
+
+            branch(
+                root,
+                direction,
+                this.r(.67,1.05),
+                this.r(.031,.055),
+                0,
+                this.phase+this.r(-.35,.35)
+            );
+        }
+    }
+
+    build(){
+
+        const form=this.d.form;
+
+        this.roots();
+
+        if([
+            "grass","spiral","hair","needle"
+        ].includes(form)){
+
+            this.grass();
+
+        }else if([
+            "broad","sword","lotus","crypt","fern"
+        ].includes(form)){
+
+            this.rosette();
+
+        }else if([
+            "paired","rotala","cabomba",
+            "horn","feather"
+        ].includes(form)){
+
+            this.stemPlants();
+
+        }else if(form==="kelp"){
+
+            this.kelp();
+
+        }else if(form==="lettuce"||form==="sugar"){
+
+            this.sheets();
+
+        }else if(form==="caulerpa"){
+
+            this.caulerpa();
+
+        }else if(form==="grape"){
+
+            this.grape();
+
+        }else if(form==="fan"){
+
+            this.fan();
+
+        }else if(form==="red"){
+
+            this.redAlgae();
+        }
+
+        const geometry=new THREE.BufferGeometry();
+
+        geometry.setAttribute(
+            "position",
+            new THREE.Float32BufferAttribute(
+                this.positions,3
+            )
+        );
+
+        geometry.setAttribute(
+            "aColor",
+            new THREE.Float32BufferAttribute(
+                this.colors,3
+            )
+        );
+
+        geometry.setAttribute(
+            "aData",
+            new THREE.Float32BufferAttribute(
+                this.data,3
+            )
+        );
+
+        geometry.setAttribute(
+            "uv",
+            new THREE.Float32BufferAttribute(
+                this.uvs,2
+            )
+        );
+
+        geometry.setIndex(this.indices);
+
+        geometry.computeVertexNormals();
+
+        geometry.computeBoundingBox();
+        geometry.computeBoundingSphere();
+
+        geometry.boundingSphere.radius*=1.25;
+
+        const mesh=new THREE.Mesh(
+            geometry,plantMaterial
+        );
+
+        mesh.name=this.d.name;
+
+        return mesh;
+    }
+}
+
+// ---------------------------------------------------------
+// AMBIENT SAND CONTACT SHADOWS
+// ---------------------------------------------------------
+
+const shadowTexture=(()=>{
+
+    const canvas=document.createElement("canvas");
+
+    canvas.width=canvas.height=128;
+
+    const ctx=canvas.getContext("2d");
+
+    const gradient=ctx.createRadialGradient(
+        64,64,0,64,64,64
+    );
+
+    gradient.addColorStop(
+        0,"rgba(0,0,0,.83)"
+    );
+
+    gradient.addColorStop(
+        .35,"rgba(0,0,0,.57)"
+    );
+
+    gradient.addColorStop(
+        .72,"rgba(0,0,0,.14)"
+    );
+
+    gradient.addColorStop(
+        1,"rgba(0,0,0,0)"
+    );
+
+    ctx.fillStyle=gradient;
+    ctx.fillRect(0,0,128,128);
+
+    return new THREE.CanvasTexture(canvas);
+})();
+
+const shadowMaterial=new THREE.MeshBasicMaterial({
+    map:shadowTexture,
+    transparent:true,
+    depthWrite:false,
+    opacity:.74,
+    color:0x071d1b,
+    polygonOffset:true,
+    polygonOffsetFactor:-1,
+    polygonOffsetUnits:-1
+});
+
+function addContactShadow(x,z,size){
+
+    const shadow=new THREE.Mesh(
+        new THREE.PlaneGeometry(
+            size*1.12,size
+        ),
+        shadowMaterial
+    );
+
+    shadow.rotation.x=-PI/2;
+
+    shadow.position.set(
+        x+.08,.008,z-.04
+    );
+
+    flora.add(shadow);
+}
+
+// ---------------------------------------------------------
+// SUSPENDED UNDERWATER PARTICULATES
+// ---------------------------------------------------------
+
+const dustCount=3400;
+
+const dustGeometry=new THREE.BufferGeometry();
+
+const dustPositions=[];
+const dustSizes=[];
+const dustPhases=[];
+
+const dustRandom=randomGenerator(4156);
+
+for(let i=0;i<dustCount;i++){
+
+    dustPositions.push(
+        (dustRandom()-.5)*38,
+        dustRandom()*13,
+        (dustRandom()-.5)*38
+    );
+
+    dustSizes.push(
+        .009+dustRandom()*.028
+    );
+
+    dustPhases.push(
+        dustRandom()*TAU
+    );
+}
+
+dustGeometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(
+        dustPositions,3
+    )
+);
+
+dustGeometry.setAttribute(
+    "aSize",
+    new THREE.Float32BufferAttribute(
+        dustSizes,1
+    )
+);
+
+dustGeometry.setAttribute(
+    "aPhase",
+    new THREE.Float32BufferAttribute(
+        dustPhases,1
+    )
+);
+
+const dustMaterial=new THREE.ShaderMaterial({
+
+    uniforms,
+
+    transparent:true,
+    depthWrite:false,
+
+    blending:THREE.AdditiveBlending,
+
+    vertexShader:`
+        uniform float uTime;
+        uniform float uFlow;
+
+        attribute float aSize;
+        attribute float aPhase;
+
+        varying float vAlpha;
+
+        void main(){
+
+            vec3 p=position;
+
+            p.y=mod(
+                p.y+uTime*.045,13.
+            );
+
+            p.x+=sin(
+                uTime*.25+aPhase
+            )*.42*uFlow;
+
+            p.z+=cos(
+                uTime*.18+aPhase
+            )*.33*uFlow;
+
+            vec4 mv=modelViewMatrix*
+                vec4(p,1.);
+
+            float depth=max(.2,-mv.z);
+
+            gl_Position=projectionMatrix*mv;
+
+            gl_PointSize=clamp(
+                aSize*850./depth,
+                .7,7.
+            );
+
+            vAlpha=(
+                .18+.14*sin(
+                    uTime*.66+aPhase
+                )
+            )*(
+                1.-smoothstep(4.,24.,depth)
+            );
+        }
+    `,
+
+    fragmentShader:`
+        varying float vAlpha;
+
+        void main(){
+
+            float r=length(
+                gl_PointCoord-.5
+            );
+
+            float alpha=1.-smoothstep(
+                .04,.5,r
+            );
+
+            gl_FragColor=vec4(
+                .52,.87,.85,
+                alpha*vAlpha
+            );
+        }
+    `
+});
+
+const dust=new THREE.Points(
+    dustGeometry,dustMaterial
+);
+
+dust.frustumCulled=false;
+scene.add(dust);
+
+// ---------------------------------------------------------
+// PROCEDURAL PEBBLES
+// ---------------------------------------------------------
+
+const rockGeometry=new THREE.IcosahedronGeometry(
+    1,1
+);
+
+const rockMaterial=new THREE.MeshStandardMaterial({
+
+    color:0x758276,
+    roughness:1,
+    metalness:0
+});
+
+const pebbleCount=240;
+
+const pebbles=new THREE.InstancedMesh(
+    rockGeometry,
+    rockMaterial,
+    pebbleCount
+);
+
+const stoneRandom=randomGenerator(9952);
+
+const dummy=new THREE.Object3D();
+
+for(let i=0;i<pebbleCount;i++){
+
+    const angle=stoneRandom()*TAU;
+
+    const radius=.45+
+        Math.pow(stoneRandom(),1.3)*15;
+
+    const size=.024+
+        Math.pow(stoneRandom(),3)*.16;
+
+    dummy.position.set(
+        Math.cos(angle)*radius,
+        -.029+size*.15,
+        Math.sin(angle)*radius
+    );
+
+    dummy.rotation.set(
+        stoneRandom(),
+        stoneRandom()*TAU,
+        stoneRandom()
+    );
+
+    dummy.scale.set(
+        size*(1+stoneRandom()),
+        size*.58,
+        size*(.75+stoneRandom())
+    );
+
+    dummy.updateMatrix();
+
+    pebbles.setMatrixAt(i,dummy.matrix);
+
+    pebbles.setColorAt(
+        i,
+        new THREE.Color().setHSL(
+            .14+stoneRandom()*.12,
+            .09+stoneRandom()*.18,
+            .27+stoneRandom()*.32
+        )
+    );
+}
+
+scene.add(pebbles);
+
+const sun=new THREE.DirectionalLight(
+    0xd4f4dd,1.6
+);
+
+sun.position.set(-4,9,3);
+
+scene.add(sun);
+
+scene.add(
+    new THREE.HemisphereLight(
+        0x8dd7e5,0x204638,1.1
+    )
+);
+
+scene.fog=new THREE.FogExp2(
+    0x145065,.075
+);
+
+// ---------------------------------------------------------
+// BUILD AND DISPLAY SPECIMENS
+// ---------------------------------------------------------
+
+function clearFlora(){
+
+    flora.traverse(object=>{
+
+        if(object.geometry)
+            object.geometry.dispose();
+    });
+
+    flora.clear();
+}
+
+function makeSpecies(index,variation,low=false){
+
+    const builder=new PlantBuilder(
+        species[index],
+        14921+index*7891+variation*19687,
+        low
+    );
+
+    return builder.build();
+}
+
+function updateInfo(){
+
+    if(isGarden){
+
+        $("plantIndex").textContent=
+            "COLLECTION / ALL 24 SPECIES";
+
+        $("plantName").textContent=
+            "Aquatic Garden";
+
+        $("latinName").textContent=
+            "Procedural botanical showcase";
+
+        $("description").textContent=
+            "A mixed display of freshwater vegetation, marine seagrasses and macroalgae. An artistic collection rather than a single natural habitat.";
+
+        $("tags").innerHTML=`
+            <span class="tag">24 species</span>
+            <span class="tag">Animated</span>
+            <span class="tag">Procedural</span>
+        `;
+
+        return;
+    }
+
+    const d=species[selected];
+
+    $("plantIndex").textContent=
+        "SPECIMEN / "+
+        String(selected+1).padStart(2,"0")+
+        " OF 24";
+
+    $("plantName").textContent=d.name;
+
+    $("latinName").textContent=d.latin;
+
+    $("description").textContent=d.desc;
+
+    $("tags").innerHTML=[
+        d.type,
+        d.habitat,
+        d.depth
+    ].map(
+        tag=>`<span class="tag">${tag}</span>`
+    ).join("");
+}
+
+function fitCamera(){
+
+    const verticalFOV=
+        THREE.MathUtils.degToRad(camera.fov);
+
+    const horizontalFOV=
+        2*Math.atan(
+            Math.tan(verticalFOV/2)*camera.aspect
+        );
+
+    const limitingFOV=Math.min(
+        verticalFOV,horizontalFOV
+    );
+
+    let distance=
+        displayRadius/
+        Math.sin(limitingFOV*.5);
+
+    distance*=isGarden?1.08:1.25;
+
+    const direction=isGarden?
+        V(.53,.53,1).normalize():
+        V(.42,.18,1).normalize();
+
+    camera.position.copy(
+        displayCenter
+    ).addScaledVector(
+        direction,distance
+    );
+
+    controls.target.copy(displayCenter);
+
+    controls.minDistance=Math.max(
+        .45,displayRadius*.25
+    );
+
+    controls.maxDistance=Math.max(
+        15,distance*2.4
+    );
+
+    controls.update();
+
+    camera.updateProjectionMatrix();
+}
+
+function rebuild(refit=true){
+
+    clearFlora();
+
+    let tris=0;
+
+    if(!isGarden){
+
+        const mesh=makeSpecies(
+            selected,seed,false
+        );
+
+        flora.add(mesh);
+
+        const box=mesh.geometry.boundingBox;
+
+        const size=box.getSize(V());
+
+        displayCenter=box.getCenter(V());
+
+        displayCenter.y*=.96;
+
+        displayRadius=Math.max(
+            size.y*.58,
+            size.x*.53,
+            size.z*.53
+        );
+
+        addContactShadow(
+            0,0,
+            Math.max(
+                1.7,
+                Math.min(4.3,size.x*1.12)
+            )
+        );
+
+        tris=mesh.geometry.index.count/3;
+
+        uniforms.uFogDensity.value=.046;
+
+        scene.fog.density=.075;
+
+    }else{
+
+        const order=species
+            .map((d,i)=>({
+                index:i,
+                height:d.height
+            }))
+            .sort((a,b)=>b.height-a.height);
+
+        const gardenRandom=randomGenerator(
+            seed*2101
+        );
+
+        const bounds=new THREE.Box3();
+
+        for(let i=0;i<order.length;i++){
+
+            const item=order[i];
+
+            const mesh=makeSpecies(
+                item.index,
+                seed+i*3,
+                true
+            );
+
+            const row=Math.floor(i/6);
+            const col=i%6;
+
+            const x=(col-2.5)*2.62+
+                (row%2)*.67+
+                (gardenRandom()-.5)*.66;
+
+            const z=(row-1.5)*2.83+
+                (gardenRandom()-.5)*.78;
+
+            const scale=.79+
+                gardenRandom()*.27;
+
+            mesh.position.set(x,0,z);
+
+            mesh.rotation.y=
+                gardenRandom()*TAU;
+
+            mesh.scale.setScalar(scale);
+
+            flora.add(mesh);
+
+            mesh.updateMatrixWorld(true);
+
+            bounds.expandByObject(mesh);
+
+            addContactShadow(
+                x,z,2.64*scale
+            );
+
+            tris+=mesh.geometry.index.count/3;
+        }
+
+        const size=bounds.getSize(V());
+
+        displayCenter=bounds.getCenter(V());
+
+        displayCenter.y=1.49;
+
+        displayRadius=Math.max(
+            size.x*.51,
+            size.z*.59
+        );
+
+        uniforms.uFogDensity.value=.024;
+
+        scene.fog.density=.045;
+    }
+
+    $("triangles").textContent=
+        (tris/1000).toFixed(1)+"K tris";
+
+    $("singleMode").classList.toggle(
+        "active",!isGarden
+    );
+
+    $("gardenMode").classList.toggle(
+        "active",isGarden
+    );
+
+    updateInfo();
+
+    document.querySelectorAll(
+        ".species"
+    ).forEach(el=>{
+
+        el.classList.toggle(
+            "selected",
+            !isGarden&&
+            Number(el.dataset.index)===selected
+        );
+    });
+
+    if(refit)fitCamera();
+}
+
+function selectSpecies(index){
+
+    selected=(
+        index+species.length
+    )%species.length;
+
+    isGarden=false;
+
+    rebuild(true);
+
+    if(innerWidth<820)
+        $("sidebar").classList.remove("open");
+
+    const active=document.querySelector(
+        ".species.selected"
+    );
+
+    if(active)
+        active.scrollIntoView({
+            block:"nearest",
+            behavior:"smooth"
+        });
+}
+
+// ---------------------------------------------------------
+// PROCEDURAL THUMBNAIL ILLUSTRATIONS
+// ---------------------------------------------------------
+
+function plantIcon(d,index){
+
+    const rng=randomGenerator(index*913+33);
+
+    let paths="";
+
+    const color=d.color;
+    const tip=d.tip;
+
+    if(d.form==="grape"){
+
+        for(let i=0;i<5;i++){
+
+            const x=7+rng()*25;
+            const top=5+rng()*12;
+
+            paths+=`
+                <path d="M20 39 Q${x} 26 ${x} ${top}"
+                    stroke="${color}" stroke-width="1.6"
+                    fill="none"/>
+            `;
+
+            for(let j=0;j<7;j++){
+
+                const y=top+j*3;
+
+                const px=x+(j%2?3:-2);
+
+                paths+=`
+                    <circle cx="${px}" cy="${y}" r="2.1"
+                        fill="${j%2?tip:color}"/>
+                `;
+            }
+        }
+
+    }else if(
+        d.type==="Grass"||
+        d.form==="kelp"||
+        d.form==="sugar"
+    ){
+
+        const count=d.form==="hair"?27:13;
+
+        for(let i=0;i<count;i++){
+
+            const x=5+rng()*30;
+            const y=3+rng()*17;
+
+            const w=d.form==="hair"?.6:
+                d.form==="sugar"?4.1:
+                d.form==="kelp"?2.6:1.65;
+
+            paths+=`
+                <path d="M${15+rng()*10} 39
+                Q${rng()*40} 25 ${x} ${y}"
+                stroke="${i%3?color:tip}"
+                stroke-width="${w}"
+                stroke-linecap="round"
+                fill="none"/>
+            `;
+        }
+
+    }else if(
+        d.type==="Stem"||
+        d.form==="caulerpa"||
+        d.form==="red"
+    ){
+
+        for(let i=0;i<5;i++){
+
+            const x=6+i*7;
+            const y=4+rng()*9;
+
+            paths+=`
+                <path d="M20 39 L${x} ${y}"
+                    stroke="${color}" fill="none"
+                    stroke-width="1.4"/>
+            `;
+
+            for(let j=0;j<7;j++){
+
+                const t=j/8;
+
+                const px=x+(20-x)*t;
+                const py=y+(39-y)*t;
+
+                paths+=`
+                    <path d="M${px} ${py}
+                    l-4 -3 M${px} ${py} l4 -3"
+                    stroke="${j%3?color:tip}"
+                    stroke-width="1.8"
+                    stroke-linecap="round"/>
+                `;
+            }
+        }
+
+    }else{
+
+        for(let i=0;i<9;i++){
+
+            const x=5+rng()*30;
+            const y=6+rng()*21;
+
+            const size=3+rng()*3.7;
+
+            const angle=-65+rng()*130;
+
+            paths+=`
+                <path d="M20 39 Q20 26 ${x} ${y}"
+                    fill="none" stroke="${color}"
+                    stroke-width="1.2"/>
+
+                <ellipse
+                    cx="${x}" cy="${y}"
+                    rx="${size*.7}"
+                    ry="${size*1.53}"
+                    transform="rotate(${angle} ${x} ${y})"
+                    fill="${i%3?color:tip}"
+                    opacity=".92"/>
+            `;
+        }
+    }
+
+    return `
+        <svg viewBox="0 0 40 43"
+             xmlns="http://www.w3.org/2000/svg">
+            ${paths}
+        </svg>
+    `;
+}
+
+function renderLibrary(){
+
+    const query=$("search").value
+        .trim().toLowerCase();
+
+    const list=$("speciesList");
+
+    list.innerHTML="";
+
+    let total=0;
+
+    species.forEach((d,i)=>{
+
+        if(filter!=="All"&&d.type!==filter)
+            return;
+
+        if(!(
+            d.name+" "+d.latin+" "+d.habitat
+        ).toLowerCase().includes(query))
+            return;
+
+        const button=document.createElement(
+            "button"
+        );
+
+        button.className="species";
+
+        button.dataset.index=i;
+
+        if(i===selected&&!isGarden)
+            button.classList.add("selected");
+
+        button.innerHTML=`
+            <div class="species-icon">
+                ${plantIcon(d,i)}
+            </div>
+
+            <div>
+                <div class="species-name">
+                    ${d.name}
+                </div>
+                <div class="species-latin">
+                    ${d.latin}
+                </div>
+            </div>
+
+            <span class="species-num">
+                ${String(i+1).padStart(2,"0")}
+            </span>
+        `;
+
+        button.addEventListener(
+            "click",()=>selectSpecies(i)
+        );
+
+        list.appendChild(button);
+
+        total++;
+    });
+
+    $("libraryCount").textContent=
+        total+" specimen"+(total===1?"":"s");
+
+    if(total===0){
+
+        list.innerHTML=`
+            <div style="
+                color:#74969f;
+                font-size:12px;
+                padding:18px;
+            ">
+                No matching species found.
+            </div>
+        `;
+    }
+}
+
+// ---------------------------------------------------------
+// INTERFACE EVENTS
+// ---------------------------------------------------------
+
+$("search").addEventListener(
+    "input",renderLibrary
+);
+
+document.querySelectorAll(
+    "#filters button"
+).forEach(button=>{
+
+    button.addEventListener("click",()=>{
+
+        filter=button.dataset.filter;
+
+        document.querySelectorAll(
+            "#filters button"
+        ).forEach(el=>{
+
+            el.classList.toggle(
+                "active",el===button
+            );
+        });
+
+        renderLibrary();
+    });
+});
+
+$("singleMode").onclick=()=>{
+
+    if(isGarden){
+
+        isGarden=false;
+        rebuild(true);
+    }
+};
+
+$("gardenMode").onclick=()=>{
+
+    if(!isGarden){
+
+        isGarden=true;
+
+        rebuild(true);
+    }
+};
+
+$("flow").oninput=e=>{
+
+    const value=Number(e.target.value);
+
+    uniforms.uFlow.value=value/100;
+
+    $("flowValue").textContent=value+"%";
+};
+
+$("light").oninput=e=>{
+
+    const value=Number(e.target.value);
+
+    uniforms.uLight.value=value/100;
+
+    sun.intensity=value/100*1.6;
+
+    $("lightValue").textContent=value+"%";
+};
+
+let variationTimer;
+
+$("seed").oninput=e=>{
+
+    seed=Number(e.target.value);
+
+    $("seedValue").textContent=
+        String(seed).padStart(2,"0");
+
+    clearTimeout(variationTimer);
+
+    variationTimer=setTimeout(
+        ()=>rebuild(false),140
+    );
+};
+
+$("regenerate").onclick=()=>{
+
+    seed=seed%100+1;
+
+    $("seed").value=seed;
+
+    $("seedValue").textContent=
+        String(seed).padStart(2,"0");
+
+    rebuild(false);
+};
+
+$("rotate").onclick=()=>{
+
+    controls.autoRotate=!controls.autoRotate;
+
+    $("rotate").classList.toggle(
+        "active",controls.autoRotate
+    );
+};
+
+$("pause").onclick=()=>{
+
+    paused=!paused;
+
+    $("pause").textContent=
+        paused?"Resume":"Pause";
+
+    $("pause").classList.toggle(
+        "active",paused
+    );
+};
+
+$("wireframe").onclick=()=>{
+
+    plantMaterial.wireframe=
+        !plantMaterial.wireframe;
+
+    $("wireframe").classList.toggle(
+        "active",
+        plantMaterial.wireframe
+    );
+};
+
+$("resetCamera").onclick=fitCamera;
+
+$("mobileMenu").onclick=()=>{
+
+    $("sidebar").classList.toggle("open");
+};
+
+$("capture").onclick=()=>{
+
+    renderer.render(scene,camera);
+
+    const link=document.createElement("a");
+
+    const name=isGarden?
+        "Aquatic-Garden":
+        species[selected].name.replaceAll(
+            " ","-"
+        );
+
+    link.download=`ABYSS-${name}-${seed}.png`;
+
+    link.href=renderer.domElement.toDataURL(
+        "image/png"
+    );
+
+    link.click();
+};
+
+window.addEventListener("keydown",e=>{
+
+    if(
+        document.activeElement.tagName==="INPUT"
+    )return;
+
+    if(e.key==="ArrowRight"){
+        selectSpecies(selected+1);
+    }
+
+    if(e.key==="ArrowLeft"){
+        selectSpecies(selected-1);
+    }
+
+    if(e.key===" "){
+
+        e.preventDefault();
+
+        $("pause").click();
+    }
+
+    if(e.key.toLowerCase()==="r"){
+        $("regenerate").click();
+    }
+
+    if(e.key.toLowerCase()==="g"){
+        $("gardenMode").click();
+    }
+
+    if(e.key==="Escape"){
+        $("sidebar").classList.remove("open");
+    }
+});
+
+window.addEventListener("resize",()=>{
+
+    camera.aspect=innerWidth/innerHeight;
+
+    camera.updateProjectionMatrix();
+
+    renderer.setPixelRatio(
+        Math.min(
+            devicePixelRatio,1.8
+        )
+    );
+
+    renderer.setSize(
+        innerWidth,innerHeight
+    );
+
+    fitCamera();
+});
+
+// ---------------------------------------------------------
+// REALTIME RENDER LOOP
+// ---------------------------------------------------------
+
+const clock=new THREE.Clock();
+
+let frames=0;
+let lastFPS=performance.now();
+
+function animate(){
+
+    requestAnimationFrame(animate);
+
+    const dt=Math.min(clock.getDelta(),.05);
+
+    if(!paused)
+        elapsed+=dt;
+
+    uniforms.uTime.value=elapsed;
+
+    controls.update(dt);
+
+    renderer.render(scene,camera);
+
+    frames++;
+
+    const now=performance.now();
+
+    if(now-lastFPS>600){
+
+        const fps=Math.round(
+            frames*1000/(now-lastFPS)
+        );
+
+        $("fps").textContent=fps+" FPS";
+
+        frames=0;
+        lastFPS=now;
+    }
+}
+
+// ---------------------------------------------------------
+// INITIALIZE
+// ---------------------------------------------------------
+
+renderLibrary();
+
+rebuild(true);
+
+animate();
+
+requestAnimationFrame(()=>{
+
+    requestAnimationFrame(()=>{
+
+        $("loader").style.opacity=0;
+
+        setTimeout(()=>{
+
+            $("loader").remove();
+
+        },750);
+    });
+});
+
+</script>
+
+</body>
+</html>

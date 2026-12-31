@@ -1,0 +1,1963 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Level-Loading Performance Research — Frontier AutoSpace</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2129;--border:#30363d;--text:#e6edf3;--muted:#8b949e;
+--blue:#3d7ea6;--green:#43aa8b;--dgreen:#2d6a4f;--orange:#c9584a;--amber:#d4a72c;--purple:#8957e5;--cyan:#39c5cf;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",Arial,sans-serif;font-size:15px;line-height:1.55}
+a{color:#58a6ff;text-decoration:none}a:hover{text-decoration:underline}
+code,pre{font-family:"JetBrains Mono",Consolas,"Courier New",monospace;font-size:12.5px}
+pre{background:#0a0d12;border:1px solid var(--border);border-radius:8px;padding:12px 14px;overflow-x:auto;color:#c9d1d9}
+code{background:#21262d;padding:1px 5px;border-radius:4px;color:#e6edf3}
+pre code{background:none;padding:0}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px 80px}
+header.hero{border-bottom:1px solid var(--border);background:linear-gradient(180deg,#131922 0%,#0d1117 100%);padding:34px 0 22px;margin-bottom:26px}
+header.hero h1{margin:0 0 6px;font-size:27px;letter-spacing:-.4px}
+header.hero .sub{color:var(--muted);font-size:14px}
+.meta-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.badge{display:inline-block;font-size:11px;font-weight:600;letter-spacing:.4px;padding:3px 9px;border-radius:20px;border:1px solid var(--border);color:var(--muted);text-transform:uppercase}
+.badge.measured{color:#3fb970;border-color:#2d6a4f;background:#0f2318}
+.badge.researched{color:#58a6ff;border-color:#1f4b66;background:#0e1c2a}
+.badge.projected{color:var(--amber);border-color:#6b5518;background:#211a08}
+.badge.gap{color:#f85149;border-color:#6e2220;background:#240d0c}
+.badge.patch{color:var(--purple);border-color:#4b3483;background:#160f2b}
+nav.toc{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 18px;margin:22px 0 30px}
+nav.toc b{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px}
+nav.toc ol{margin:8px 0 0;padding-left:20px;columns:2;column-gap:34px;font-size:13.5px}
+nav.toc li{margin:3px 0;break-inside:avoid}
+section{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:24px 26px;margin-bottom:26px}
+section h2{margin:0 0 4px;font-size:20px;letter-spacing:-.2px}
+section h2 .num{color:var(--blue);margin-right:8px}
+section h3{font-size:15.5px;margin:22px 0 8px;color:#d5dde5}
+section h4{font-size:13.5px;margin:16px 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.lead{color:var(--muted);font-size:14px;margin:0 0 16px}
+table{border-collapse:collapse;width:100%;font-size:13px;margin:10px 0 16px}
+th,td{border:1px solid var(--border);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:#21262d;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:#9fb0c0}
+td.num{text-align:right;font-family:Consolas,monospace}
+tr:nth-child(even) td{background:#141920}
+.callout{border-left:3px solid var(--blue);background:#101823;padding:12px 16px;border-radius:0 8px 8px 0;margin:14px 0;font-size:14px}
+.callout.warn{border-left-color:var(--amber);background:#1d1808}
+.callout.crit{border-left-color:var(--orange);background:#200f0d}
+.callout.ok{border-left-color:var(--green);background:#0e1f17}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:860px){.grid2{grid-template-columns:1fr}nav.toc ol{columns:1}}
+.card{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:16px 18px}
+.card h4{margin-top:0}
+.kpi{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0}
+.kpi .k{flex:1;min-width:150px;background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.kpi .k .v{font-size:24px;font-weight:700;letter-spacing:-.5px}
+.kpi .k .l{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;margin-top:3px}
+details{border:1px solid var(--border);border-radius:8px;background:#0f141b;margin:12px 0}
+summary{cursor:pointer;padding:10px 14px;font-weight:600;font-size:13.5px;color:#9fb0c0;user-select:none}
+summary:hover{color:var(--text)}
+details .inner{padding:0 14px 14px}
+.svgbox{background:#0a0d12;border:1px solid var(--border);border-radius:10px;padding:10px;overflow-x:auto;margin:12px 0}
+.svgbox svg{display:block;margin:0 auto;max-width:100%;height:auto}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--muted);margin:6px 0 4px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.reflist{font-size:13px;padding-left:18px}
+.reflist li{margin:7px 0}
+.tag{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:4px;letter-spacing:.5px;vertical-align:1px}
+.tag.m{background:#0f2318;color:#3fb970;border:1px solid #2d6a4f}
+.tag.r{background:#0e1c2a;color:#58a6ff;border:1px solid #1f4b66}
+.tag.p{background:#211a08;color:var(--amber);border:1px solid #6b5518}
+.tag.g{background:#240d0c;color:#f85149;border:1px solid #6e2220}
+footer{color:var(--muted);font-size:12.5px;text-align:center;padding:26px 0 10px;border-top:1px solid var(--border);margin-top:30px}
+.muted{color:var(--muted);font-size:86%}
+.chart-note{font-size:12px;color:var(--muted);margin:-4px 0 10px}
+ul.tight{margin:6px 0 14px;padding-left:20px}ul.tight li{margin:4px 0}
+</style>
+</head>
+<body>
+<header class="hero">
+<div class="wrap">
+<h1>Level-Loading Performance — Research &amp; Architecture Proposal</h1>
+<div class="sub">Frontier · AutoSpace lobby loading · standalone evidence report · updated after approved S1–S5 implementation (§14)</div>
+<div class="meta-row">
+<span class="badge measured">Measured — this machine</span>
+<span class="badge researched">Researched — cited sources</span>
+<span class="badge projected">Projected — assumptions stated</span>
+<span class="badge gap">Gap — not measurable here</span>
+<span class="badge patch">Prior patch — analyzed, not applied</span>
+</div>
+<div class="meta-row" style="font-size:12.5px;color:var(--muted)">
+<span>Research date: 2026-12-21</span><span>·</span>
+<span>Code under test: <code>arena/e6fa901f-frontier</code> @ <code>f79f3132</code></span><span>·</span>
+<span>Session branch (read-only): <code>arena/f00e340e-frontier</code> @ <code>e1ce5629</code></span><span>·</span>
+<span>Benchmark: 30 samples/stage/lobby, warm page cache</span>
+</div>
+</div>
+</header>
+
+<div class="wrap">
+
+<nav class="toc"><b>Contents</b>
+<ol>
+<li><a href="#s1">Executive summary</a></li>
+<li><a href="#s2">Existing loading architecture</a></li>
+<li><a href="#s3">Benchmark results &amp; prior claims</a></li>
+<li><a href="#s4">Hardware report</a></li>
+<li><a href="#s5">Root-cause analysis</a></li>
+<li><a href="#s6">External C++ research</a></li>
+<li><a href="#s7">C++20 technical analysis</a></li>
+<li><a href="#s8">Candidate solutions</a></li>
+<li><a href="#s9">Recommended architecture</a></li>
+<li><a href="#s10">Implementation roadmap</a></li>
+<li><a href="#s11">Expected performance</a></li>
+<li><a href="#s12">Final recommendation</a></li>
+<li><a href="#s13">References &amp; evidence</a></li>
+<li><a href="#s14">Layout-build results (S0 update)</a></li>
+<li><a href="#s15">Remaining-work verdicts (§15)</a></li>
+<li><a href="#s16">Further-speed research: phase breakdown &amp; headroom (§16)</a></li>
+<li><a href="#s17">Density-parity investigation: layout vs file content (§17)</a></li>
+</ol>
+</nav>
+
+<!-- ============================================================ 1 ============================================================ -->
+<section id="s1">
+<h2><span class="num">1</span>Executive summary</h2>
+<p class="lead">Why does lobby loading still take ~20–55&nbsp;ms, and what should be done about it?</p>
+<div class="kpi">
+<div class="k"><div class="v">55.0 ms</div><div class="l">Largest lobby, sequential, warm cache (measured)</div></div>
+<div class="k"><div class="v">18.3 ms</div><div class="l">Smallest lobby, sequential, warm cache (measured)</div></div>
+<div class="k"><div class="v">≈93%</div><div class="l">Of warm-cache load time is CPU parse+build, not storage I/O</div></div>
+<div class="k"><div class="v">1.8–2.0×</div><div class="l">Parallel prefetch speed-up on 2-way concurrency (measured)</div></div>
+<div class="k"><div class="v">−44%</div><div class="l">Hoisted-rotation prim build, bit-identical output (measured)</div></div>
+</div>
+<div class="callout ok"><b>Bottom line.</b> On the real AutoSpace content (4 disk-backed lobbies, 181 asset files, 30&nbsp;MB), warm-cache loading is <b>CPU-bound</b>: sequential TOML/binary decoding plus two redundant CPU post-passes account for ~93% of wall time; storage contributes ~7% (2.4&nbsp;ms of 32&nbsp;ms reference I/O+parse for the largest lobby). The prior agents' patch (saved at <code>level_loading_improvements.patch</code>, <b>not applied</b>) targets exactly these stages: its parallel prefetch measured <b>1.8–2.0×</b> on I/O+parse, its hoisted Euler basis measured <b>−44%</b> on the prim rebuild with <b>bit-identical</b> output, and it applies cleanly (exit&nbsp;0) to <code>arena/e6fa901f-frontier</code>. Recommended path: <b>apply the patch (Stage 1), then parallelize the smooth-triangle tail (Stage 2)</b>; defer archives/compression/async-I/O until the target Windows machine is measured. Full application end-to-end timing, cold-cache I/O, first-frame BVH/GPU work, and lobbies&nbsp;5–8 (procedural fallback) remain <span class="tag g">GAP</span> — see §13.</div>
+<div class="callout warn"><b>Prior-claim verdict (60–70&nbsp;ms → 20&nbsp;ms).</b> Not reproducible from repository evidence: an exhaustive search of tracked docs, results JSON, code comments and git history found <b>no such claim anywhere in the repo</b> (git history for the loading files is two squashed upload commits — <code>107244f</code>, <code>f79f313</code>). My independent baseline spans <b>18.3–55.0&nbsp;ms across lobbies on one machine</b> — lobby choice and cache state alone can produce a "60–70 vs 20" spread with no optimization involved. Treat both numbers as unverified until re-measured under stated conditions on the target machine (§3.1).</div>
+<div class="callout ok"><b>Update (S0, after approved implementation): the switch bottleneck was one level deeper.</b> Sections 3–5 measure the <i>decode</i> phase only. The full level switch is dominated by the <b>layout build</b> (world BVH rebuild + per-instance pyramid bakes ≈ 86% of its CPU, per an external gprof profile). Both were implemented and measured on this machine (§14): warm layout build <b>2381.76 → 635.28 ms (3.75×)</b>, retrieved sections byte-identical to fresh rebuilds (38/38 pyramids + world tree entries &amp; normals, 0 mismatches); the applied patch cuts the real decode path <b>75.9 → ~45 ms (−39…−45%)</b> in situ.</div>
+</section>
+
+<!-- ============================================================ 2 ============================================================ -->
+<section id="s2">
+<h2><span class="num">2</span>Existing loading architecture</h2>
+<p class="lead">Traced from actual source on <code>arena/e6fa901f-frontier</code> @ <code>f79f3132</code>. Every stage below is synchronous and single-threaded on the caller's thread unless marked otherwise.</p>
+
+<div class="svgbox">
+<svg viewBox="0 0 940 1360" width="940" height="1360" font-family="Inter,Segoe UI,Arial" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#8b949e"/></marker>
+<marker id="arRed" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#c9584a"/></marker>
+</defs>
+<rect x="0" y="0" width="940" height="1360" fill="none"/>
+<!-- title -->
+<text x="470" y="26" fill="#e6edf3" font-size="15" font-weight="700" text-anchor="middle">Level-load call chain (disk-backed lobby path) — all stages SYNC unless noted</text>
+<!-- boxes: y positions -->
+<g font-size="11.5">
+<!-- 0 -->
+<rect x="250" y="44" width="440" height="52" rx="8" fill="#161b22" stroke="#30363d"/>
+<text x="470" y="64" fill="#e6edf3" font-weight="700" text-anchor="middle">main() → RegisterAutoSpaceEditorSceneAdapter()</text>
+<text x="470" y="82" fill="#8b949e" text-anchor="middle">Engine/Lifecycle/FrontierHostLaunch.cpp:26</text>
+<line x1="470" y1="96" x2="470" y2="118" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar)"/>
+<!-- 1 -->
+<rect x="250" y="120" width="440" height="52" rx="8" fill="#161b22" stroke="#30363d"/>
+<text x="470" y="140" fill="#e6edf3" font-weight="700" text-anchor="middle">EditorLifecycle startup — FindMatchingAdapter + ConstructEditorScene</text>
+<text x="470" y="158" fill="#8b949e" text-anchor="middle">Engine/Lifecycle/EditorLifecycle.cpp:990, 999</text>
+<line x1="470" y1="172" x2="470" y2="194" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar)"/>
+<!-- 2 -->
+<rect x="250" y="196" width="440" height="52" rx="8" fill="#161b22" stroke="#30363d"/>
+<text x="470" y="216" fill="#e6edf3" font-weight="700" text-anchor="middle">ConstructAutoSpaceEditorScene() — resolve lobby, check .WorldSpace exists</text>
+<text x="470" y="234" fill="#8b949e" text-anchor="middle">Projects/AutoSpace/Source/Editor/AutoSpaceEditorSceneAdapter.cpp:137, 163</text>
+<line x1="470" y1="248" x2="470" y2="270" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar)"/>
+<!-- LoadLobby banner -->
+<rect x="180" y="272" width="580" height="34" rx="8" fill="#1f2c3a" stroke="#3d7ea6"/>
+<text x="470" y="294" fill="#9ecbe8" font-weight="700" text-anchor="middle">AutoSpaceSpaceResourceRepository::LoadLobbyFromDisk()  ·  Repository.cpp:535–786  ·  ONE THREAD</text>
+<line x1="470" y1="306" x2="470" y2="326" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar)"/>
+<!-- stage 0 -->
+<rect x="220" y="328" width="500" height="58" rx="8" fill="#161b22" stroke="#30363d"/>
+<text x="470" y="348" fill="#e6edf3" font-weight="700" text-anchor="middle">Stage 0 · resolve path + std::filesystem::exists + WorldSpaceDecoder::DecodeFromFile</text>
+<text x="470" y="365" fill="#8b949e" text-anchor="middle">hybrid container: TOML manifest + 64 B-aligned binary sections · Repository.cpp:547–557</text>
+<text x="470" y="380" fill="#3fb970" text-anchor="middle" font-size="10.5">DISK READ + CPU PARSE   median 0.03 ms read + 1.93 ms parse (L1)</text>
+<line x1="470" y1="386" x2="470" y2="406" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar)"/>
+<!-- stage 1 -->
+<rect x="220" y="408" width="500" height="58" rx="8" fill="#161b22" stroke="#30363d"/>
+<text x="470" y="428" fill="#e6edf3" font-weight="700" text-anchor="middle">Stage 1 · MaterialPalette loop — MaterialDecoder::DecodeFromFile × N (serial for-loop)</text>
+<text x="470" y="445" fill="#8b949e" text-anchor="middle">TOML parse per file + MaterialRegister::Update/Register · Repository.cpp:571–596</text>
+<text x="470" y="460" fill="#3fb970" text-anchor="middle" font-size="10.5">DISK + CPU · 43–45 files · median 6.97 ms (L1)</text>
+<line x1="470" y1="466" x2="470" y2="486" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar)"/>
+<!-- stage 2/3/4 -->
+<rect x="220" y="488" width="500" height="58" rx="8" fill="#161b22" stroke="#30363d"/>
+<text x="470" y="508" fill="#e6edf3" font-weight="700" text-anchor="middle">Stages 2–4 · Solar / Area-luminaire / Measured-luminaire PhotometrySpace loops (serial)</text>
+<text x="470" y="525" fill="#8b949e" text-anchor="middle">PhotometrySpaceDecoder::DecodeFromFile per placement · Repository.cpp:599–657</text>
+<text x="470" y="540" fill="#3fb970" text-anchor="middle" font-size="10.5">DISK + CPU · 1–6 files · median 0.33 ms (L1)</text>
+<line x1="470" y1="546" x2="470" y2="566" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar)"/>
+<!-- stage 5 -->
+<rect x="180" y="568" width="580" height="86" rx="8" fill="#241a16" stroke="#c9584a"/>
+<text x="470" y="590" fill="#ffb3ab" font-weight="700" text-anchor="middle">Stage 5 · GeometryPlacements loop — per placement:</text>
+<text x="470" y="608" fill="#e6edf3" text-anchor="middle">GeometryDecoder::DecodeFromFile (dedup by path) → build instance →</text>
+<text x="470" y="626" fill="#ffb3ab" text-anchor="middle">PopulateLocalSmoothTrianglesFromPyramid — RE-RUN FOR EVERY PLACEMENT (redundant for repeats)</text>
+<text x="470" y="644" fill="#8b949e" text-anchor="middle" font-size="10.5">Repository.cpp:661–768 (call at :767) · median decode 22.29 ms + smooth 11.27 ms (L1, 38 placements)</text>
+<line x1="470" y1="654" x2="470" y2="674" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar)"/>
+<!-- stage 6 -->
+<rect x="180" y="676" width="580" height="86" rx="8" fill="#241a16" stroke="#c9584a"/>
+<text x="470" y="698" fill="#ffb3ab" font-weight="700" text-anchor="middle">Stage 6 · RebuildShowcaseSceneAcceleration() — ShowcaseGalleryScene.cpp:2015</text>
+<text x="470" y="716" fill="#e6edf3" text-anchor="middle">per triangle: 3× full Euler rotation (6 sin/cos via basis per call) + 3 normals →</text>
+<text x="470" y="734" fill="#ffb3ab" text-anchor="middle">SECOND full pass over all prims for RootBoundsMin/Max  (comment claims "&lt; 0.4 ms" at :2104)</text>
+<text x="470" y="752" fill="#8b949e" text-anchor="middle" font-size="10.5">CPU only · 133,293 tris (L1) · median 9.83 ms — comment understates by ~25× on this content</text>
+<line x1="470" y1="762" x2="470" y2="782" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar)"/>
+<!-- stage 7 -->
+<rect x="220" y="784" width="500" height="52" rx="8" fill="#161b22" stroke="#30363d"/>
+<text x="470" y="804" fill="#e6edf3" font-weight="700" text-anchor="middle">Stage 7 · editor camera + camera presets copy → return true</text>
+<text x="470" y="822" fill="#8b949e" text-anchor="middle">Repository.cpp:771–786 · negligible cost</text>
+<line x1="470" y1="836" x2="470" y2="856" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar)"/>
+<!-- first frame -->
+<rect x="180" y="858" width="580" height="70" rx="8" fill="#1d1808" stroke="#d4a72c"/>
+<text x="470" y="880" fill="#f0c75e" font-weight="700" text-anchor="middle">First-frame scene preparation (AFTER LoadLobbyFromDisk returns)</text>
+<text x="470" y="898" fill="#e6edf3" text-anchor="middle">GPU path: GpuWorldRenderer-&gt;SynchronizeSceneResources() · EditorLifecycle.cpp:1097</text>
+<text x="470" y="916" fill="#e6edf3" text-anchor="middle">CPU path: ShowcaseRenderer-&gt;PrepareWorldScene() — builds BVH4/CWBVH (deferred per :2104) · :1101</text>
+</g>
+<!-- gap badge -->
+<rect x="180" y="944" width="580" height="40" rx="8" fill="#240d0c" stroke="#6e2220"/>
+<text x="470" y="969" fill="#f85149" font-weight="700" text-anchor="middle" font-size="12">GAP: first-frame BVH/GPU cost not measurable in this sandbox (no window/Vulkan/MSVC)</text>
+<!-- fallback branch -->
+<rect x="770" y="488" width="155" height="118" rx="8" fill="#161b22" stroke="#30363d" stroke-dasharray="4 3"/>
+<text x="847" y="510" fill="#8b949e" font-weight="700" text-anchor="middle" font-size="11">Fallback branch</text>
+<text x="847" y="528" fill="#8b949e" text-anchor="middle" font-size="10.5">Lobbies 5–8: no</text>
+<text x="847" y="543" fill="#8b949e" text-anchor="middle" font-size="10.5">.WorldSpace on disk</text>
+<text x="847" y="558" fill="#8b949e" text-anchor="middle" font-size="10.5">→ LobbyLifecycle</text>
+<text x="847" y="573" fill="#8b949e" text-anchor="middle" font-size="10.5">procedural build</text>
+<text x="847" y="594" fill="#f85149" text-anchor="middle" font-size="10.5">GAP: unmeasured</text>
+<line x1="760" y1="547" x2="726" y2="547" stroke="#8b949e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ar)"/>
+<!-- parallel annotation on stage5 -->
+<rect x="16" y="568" width="150" height="86" rx="8" fill="#160f2b" stroke="#8957e5"/>
+<text x="91" y="590" fill="#c9a7ff" font-weight="700" text-anchor="middle" font-size="11">Patch (not applied)</text>
+<text x="91" y="608" fill="#e6edf3" text-anchor="middle" font-size="10.5">LobbyGeometrySequence</text>
+<text x="91" y="623" fill="#e6edf3" text-anchor="middle" font-size="10.5">prefetches stages 1–5</text>
+<text x="91" y="638" fill="#e6edf3" text-anchor="middle" font-size="10.5">on jthreads + work-steal</text>
+<line x1="166" y1="611" x2="178" y2="611" stroke="#8957e5" stroke-width="1.4" marker-end="url(#arRed)"/>
+<!-- totals -->
+<rect x="180" y="1000" width="580" height="150" rx="8" fill="#101823" stroke="#3d7ea6"/>
+<text x="470" y="1024" fill="#9ecbe8" font-weight="700" text-anchor="middle" font-size="13">Measured wall-time contribution (median, warm cache, 30 samples — full tables §3)</text>
+<text x="210" y="1050" fill="#8b949e" font-size="11.5">Stage 0 world container</text><text x="730" y="1050" fill="#e6edf3" font-size="11.5" text-anchor="end" font-family="Consolas">1.96 ms</text>
+<text x="210" y="1072" fill="#8b949e" font-size="11.5">Stages 1–4 materials + photometry decode</text><text x="730" y="1072" fill="#e6edf3" font-size="11.5" text-anchor="end" font-family="Consolas">7.30 ms</text>
+<text x="210" y="1094" fill="#8b949e" font-size="11.5">Stage 5 geometry decode (34 unique files, 11.5 MB)</text><text x="730" y="1094" fill="#e6edf3" font-size="11.5" text-anchor="end" font-family="Consolas">22.29 ms</text>
+<text x="210" y="1116" fill="#8b949e" font-size="11.5">Stage 5 smooth-triangle extraction (per placement)</text><text x="730" y="1116" fill="#e6edf3" font-size="11.5" text-anchor="end" font-family="Consolas">11.27 ms</text>
+<text x="210" y="1138" fill="#8b949e" font-size="11.5">Stage 6 prim rebuild + bounds</text><text x="730" y="1138" fill="#e6edf3" font-size="11.5" text-anchor="end" font-family="Consolas">9.83 ms</text>
+<text x="470" y="1175" fill="#9ecbe8" text-anchor="middle" font-size="11.5">all referenced-file reads (11.7 MB, warm)</text><text x="730" y="1175" fill="#e6edf3" font-size="11.5" text-anchor="end" font-family="Consolas">2.36 ms</text>
+<text x="470" y="1198" fill="#f0c75e" font-weight="700" text-anchor="middle" font-size="12.5">Sequential total ≈ 55.0 ms (sum of medians, Lobby 1 Cyclorama)</text>
+<text x="470" y="1240" fill="#8b949e" text-anchor="middle" font-size="11">Preceding stages: registration is one-time at process start; adapter resolution and exists() checks are sub-millisecond.</text>
+<text x="470" y="1258" fill="#8b949e" text-anchor="middle" font-size="11">Material register inserts, instance setup and hash maps inside stages 1–5 are bundled into the measured loop costs</text>
+<text x="470" y="1276" fill="#8b949e" text-anchor="middle" font-size="11">where the loop was reproduced faithfully; small residual (path resolution, exists(), camera copy) not separately timed — see §13 gaps.</text>
+<text x="470" y="1320" fill="#8b949e" text-anchor="middle" font-size="11">Source verified at: /tmp/e6fa (read-only git archive of f79f3132). Line numbers refer to that revision.</text>
+<text x="470" y="1340" fill="#8b949e" text-anchor="middle" font-size="11">Red borders = stages the saved patch modifies. Amber = first-frame work outside LoadLobbyFromDisk.</text>
+</svg>
+</div>
+
+<details open><summary>Key code facts (verified)</summary><div class="inner">
+<ul class="tight">
+<li><b>Single entry point:</b> <code>LoadLobbyFromDisk</code> has exactly one caller — <code>ConstructAutoSpaceEditorScene</code> (<code>AutoSpaceEditorSceneAdapter.cpp:163</code>), invoked synchronously from <code>EditorLifecycle.cpp:999</code> during project startup. No background thread exists in the current path.</li>
+<li><b>Formats:</b> <code>.WorldSpace</code>/<code>.MaterialSpace</code>/<code>.PhotometrySpace</code> are TOML manifests (toml++) — <code>.GeometrySpace</code> is TOML + embedded binary sections (polygon network, octahedral normals, cluster pyramid, wide BVH) decoded via <code>BinaryFormatPrimitives</code> (<code>GeometryCodec.cpp:75–165</code>).</li>
+<li><b>Deferred BVH:</b> <code>RebuildShowcaseSceneAcceleration</code> deliberately stores raw prims + bounds only; BVH4/CompressedWideNetwork construction is deferred to <code>TieredWorldRenderSequence::PrepareWorldScene</code> (comment <code>ShowcaseGalleryScene.cpp:2104–2105</code>; call sites <code>EditorLifecycle.cpp:592/1101/3060/4888</code>).</li>
+<li><b>Dedup exists only for asset decode</b> (<code>LoadedGeoIndexByRelPath</code>, <code>Repository.cpp:664</code>) — <b>not</b> for smooth-triangle extraction, which re-runs per placement at <code>:767</code>.</li>
+<li><b>Disk-backed lobbies:</b> stems 1–4 exist under <code>Content/Worlds/Lobbies/</code>; stems 5–8 (<code>ResolveLobbyDiskStem</code>, <code>Repository.cpp:58–72</code>) have no files → procedural fallback (unmeasured).</li>
+</ul>
+</div></details>
+</section>
+
+<!-- ============================================================ 3 ============================================================ -->
+<section id="s3">
+<h2><span class="num">3</span>Benchmark results &amp; prior claims</h2>
+<p class="lead">Real codecs compiled from the real sources, real AutoSpace content, 30 samples per stage per lobby. Warm page cache (cold cache not establishable without root — see §4).</p>
+
+<h3>3.1 Prior-claim investigation (60–70 ms → 20 ms)</h3>
+<table>
+<tr><th>Question</th><th>Finding</th><th>Evidence</th></tr>
+<tr><td>Where did "60–70 ms" originate?</td><td>Not in the repository</td><td>Exhaustive grep of <code>*.md</code>, <code>*.json</code>, <code>*.txt</code> and source comments across the full tree; git log of the loading files</td></tr>
+<tr><td>What changes reduced it to 20 ms?</td><td>No such commit exists</td><td><code>git log f79f313 -- Engine/GeometricRaster/GlobalIllumination/ShowcaseGalleryScene.cpp Projects/AutoSpace/Source/Serialization/</code> → only squashed uploads <code>107244f</code>, <code>f79f313</code></td></tr>
+<tr><td>Repeatable? median/avg/best?</td><td>Unknown — no methodology recorded anywhere</td><td>Repo timing artifacts are unrelated: frame-time audits (<code>UnrealComparison…md</code>), a synthetic load-strategy benchmark (<code>Exhibits/WorldPartition/Results/LoadBenchmarkResults.json</code>, 5 repeats, different subsystem), a "&lt; 0.4 ms" bounds-pass comment</td></tr>
+<tr><td>Complete loading or a portion?</td><td>Unknown; most likely a portion</td><td>Full readiness includes first-frame <code>PrepareWorldScene</code>/<code>SynchronizeSceneResources</code> (unmeasured, §13)</td></tr>
+<tr><td>Could both numbers be true without any optimization?</td><td><b>Yes</b></td><td>My measured spread across four lobbies on ONE machine: <b>18.3 – 55.0 ms</b> (3×). Lobby choice + cache state plausibly produces "60–70 vs 20" by itself</td></tr>
+</table>
+<div class="callout warn">Verdict: <b>the prior claims are unverifiable from repository evidence</b>. This report replaces them with an independently measured baseline (below) and states every condition. Any future claim must record lobby, build, cache state, sample count and statistic.</div>
+
+<h3>3.2 Measured baseline — sequential pipeline (current code)</h3>
+<div class="chart-note">All values median of 30 samples, ms, warm cache, -O3, this sandbox (§4). "Seq total" = sum of stage medians (each stage measured independently; not a single end-to-end timer — labelled <span class="tag p">PROJECTED sum</span> where used as a total).</div>
+<div class="svgbox"><div id="chartBreakdown"></div></div>
+<div class="legend"><span><i style="background:#3d7ea6"></i>read (I/O)</span><span><i style="background:#8957e5"></i>world parse</span><span><i style="background:#43aa8b"></i>material parse</span><span><i style="background:#2d6a4f"></i>photometry parse</span><span><i style="background:#c9584a"></i>geometry parse</span><span><i style="background:#d4a72c"></i>smooth tris</span><span><i style="background:#f0883e"></i>prim rebuild</span></div>
+
+<table>
+<tr><th>Lobby</th><th>Refs</th><th>Files (mat/photo/geo)</th><th>Placements</th><th>Tris (per-plc/unique)</th><th>Read all</th><th>World parse</th><th>Mat parse</th><th>Geo parse</th><th>Smooth</th><th>Prims</th><th>Seq total</th></tr>
+<tr><td>1 Cyclorama</td><td class="num">11.70 MB</td><td class="num">43/6/34</td><td class="num">38</td><td class="num">133 293 / 121 019</td><td class="num">2.36</td><td class="num">1.93</td><td class="num">6.97</td><td class="num">22.29</td><td class="num">11.27</td><td class="num">9.83</td><td class="num"><b>55.0</b></td></tr>
+<tr><td>2 Forest Stage</td><td class="num">6.72 MB</td><td class="num">44/6/22</td><td class="num">30</td><td class="num">120 414 / 76 126</td><td class="num">1.54</td><td class="num">1.59</td><td class="num">7.60</td><td class="num">13.27</td><td class="num">9.98</td><td class="num">5.00</td><td class="num"><b>39.4</b></td></tr>
+<tr><td>3 Racing Garage</td><td class="num">10.74 MB</td><td class="num">43/5/32</td><td class="num">32</td><td class="num">127 680 / 127 680</td><td class="num">2.32</td><td class="num">1.67</td><td class="num">7.56</td><td class="num">20.84</td><td class="num">10.56</td><td class="num">5.11</td><td class="num"><b>48.4</b></td></tr>
+<tr><td>4 Training Ground</td><td class="num">2.45 MB</td><td class="num">45/1/8</td><td class="num">12</td><td class="num">52 786 / 30 642</td><td class="num">0.61</td><td class="num">0.88</td><td class="num">7.42</td><td class="num">4.58</td><td class="num">3.88</td><td class="num">0.85</td><td class="num"><b>18.3</b></td></tr>
+</table>
+<details><summary>Full statistics (median / p95 / min / max per stage) — raw JSON</summary><div class="inner">
+<pre id="rawJson"></pre>
+</div></details>
+
+<h3>3.3 Prior patch — measured effects (patch NOT applied; paths reproduced standalone)</h3>
+<table>
+<tr><th>Effect</th><th>L1</th><th>L2</th><th>L3</th><th>L4</th><th>Notes</th></tr>
+<tr><td>Parallel prefetch: I/O+parse sequential → patch queue (workers+caller)</td><td class="num">31.9 → 16.4 <b>(1.95×)</b></td><td class="num">22.8 → 11.7 <b>(1.96×)</b></td><td class="num">31.0 → 15.3 <b>(2.03×)</b></td><td class="num">12.7 → 7.0 <b>(1.82×)</b></td><td>2-way concurrency (patch formula yields 1 worker on 2-vCPU box + caller work-steal); 0 decode failures</td></tr>
+<tr><td>Hoisted Euler basis + same-pass bounds vs current prim loop</td><td class="num">9.83 → 4.98 <b>(−49%)</b></td><td class="num">5.00 → 2.85 <b>(−43%)</b></td><td class="num">5.11 → 2.90 <b>(−43%)</b></td><td class="num">0.85 → 0.76 <b>(−11%)</b></td><td><b>bit-identical prims + bounds on all 4 lobbies</b> (memcmp over every prim + min/max)</td></tr>
+<tr><td>Smooth-tri dedup (per-placement → per-unique-asset)</td><td class="num">11.27 → 10.04 <b>(−11%)</b></td><td class="num">9.98 → 6.25 <b>(−37%)</b></td><td class="num">10.56 → 10.46 <b>(−1%)</b></td><td class="num">3.88 → 2.23 <b>(−43%)</b></td><td>gain ∝ placement/asset duplication (L3 has zero duplicates — correctly no gain)</td></tr>
+<tr><td>Patch applies to <code>arena/e6fa901f-frontier</code>?</td><td colspan="4"><b>Yes — <code>git apply --check</code> exit 0</b> (tested against a read-only /tmp export of <code>f79f3132</code>); not yet applied there</td><td>patch's dependency <code>EvaluateEulerZyxBasisDegrees</code> exists inline at <code>AxisCoordinates.h:283</code>; <code>Axis3D*float</code> operator exists at <code>:85</code></td></tr>
+</table>
+<div class="callout">Patch review notes (no code changed): (1) worker formula <code>clamp(hw−1,1,4)</code> gives <b>1 worker</b> on a 2-vCPU machine — still 2-way with the caller, as measured; on ≥5-vCPU machines it caps at 4+caller. (2) <code>atomic_flag</code> claim + <code>promise/future</code> gives each task exactly one completion — deadlock-free under cancellation as written. (3) The header comment "Destroy last" for <code>Channels</code> is inaccurate (member order destroys it <b>first</b>) — which is the <b>safe</b> order: workers join before tasks/futures are released.</div>
+</section>
+
+<!-- ============================================================ 4 ============================================================ -->
+<section id="s4">
+<h2><span class="num">4</span>Hardware report</h2>
+<p class="lead">The machine actually available to this investigation is a Linux sandbox — NOT the user's Windows workstation. All measured numbers carry this provenance.</p>
+<div class="grid2">
+<div class="card"><h4>Measured machine (all §3 numbers)</h4>
+<table>
+<tr><th>Component</th><th>Value</th></tr>
+<tr><td>CPU</td><td>Intel Xeon @ 2.60 GHz (hypervisor), <b>2 logical CPUs</b> (1 core × 2 threads)</td></tr>
+<tr><td>ISA</td><td>SSE4.2, AVX, AVX2, AVX-512 (f/dq/bw/vl/vnni…), FMA, AES-NI</td></tr>
+<tr><td>RAM</td><td>3.8 GiB total, 3.3 GiB available, no swap — content (30 MB) fully cacheable</td></tr>
+<tr><td>Storage</td><td>21.8 GB virtio disk (ROTA=1 reported by VM — <b>backing store unknown</b>), ext4 on /</td></tr>
+<tr><td>OS / toolchain</td><td>Linux 6.1.158 (Debian 12), g++ 12.2.0, <code>-std=c++20 -O3 -pthread</code></td></tr>
+<tr><td>Cache state</td><td><b>Warm</b> page cache — <code>drop_caches</code> unavailable (non-root); cold-cache = GAP</td></tr>
+</table>
+<p style="font-size:12.5px;color:var(--muted)">Commands: <code>lscpu</code>, <code>free -h</code>, <code>lsblk -d -o NAME,SIZE,ROTA,MODEL</code>, <code>df -hT</code>, <code>uname -a</code>, <code>g++ --version</code>, <code>nproc</code></p>
+</div>
+<div class="card"><h4>Target machine (user's real system)</h4>
+<table>
+<tr><th>Component</th><th>Value</th></tr>
+<tr><td>OS</td><td>Windows (per repository <code>CLAUDE.md</code>); MSVC is the user's toolchain</td></tr>
+<tr><td>CPU / RAM / storage</td><td><span class="tag g">GAP</span> — not reachable from this sandbox</td></tr>
+<tr><td>GPU</td><td>Vulkan primary renderer (repo convention) — <span class="tag g">GAP</span></td></tr>
+<tr><td>Build status</td><td>Full AutoSpace host needs MSVC + Vulkan SDK + interface SDK (<code>Upstream.json</code>) — <span class="tag g">GAP</span></td></tr>
+</table>
+<div class="callout warn" style="margin-bottom:0">A Linux sandbox measurement is <b>not</b> verification of Windows performance (repo Evidence rule). Stage 0 of the roadmap measures the real machine (§10).</div>
+</div>
+</div>
+<h3>Storage-class differences (researched, not measured here)</h3>
+<table>
+<tr><th>Class</th><th>Behaviour on this workload (83 files, 2.4–11.7 MB, avg ~140 KB)</th><th>Strategy implication</th></tr>
+<tr><td>Mechanical HDD</td><td>Random seek dominates: ~40+ distinct files × ~8–12 ms seek ≈ <b>hundreds of ms</b> cold — I/O-bound by 10–100×</td><td>Sequential single-stream pack (repo's own <code>PortalWorldBundlePlan.md:46–47</code> already prescribes this) + read-ahead; CPU parallelism secondary</td></tr>
+<tr><td>SATA SSD</td><td>Queue depth absorbs random reads; warm ~ few ms total → shifts toward CPU-bound</td><td>Threaded decode (patch) + modest queueing; pack still helps metadata overhead</td></tr>
+<tr><td>NVMe</td><td>Storage nearly free at this size → <b>CPU parse becomes the wall</b> (as measured here)</td><td>Parallel decode + parallel post-passes; compression only if CPU headroom exists</td></tr>
+<tr><td>Low-core CPU (≤2)</td><td>Measured here: 2-way concurrency → 1.8–2.0× on I/O+parse; serial tail unchanged</td><td>Patch formula self-limits (1 worker + caller) — no oversubscription; prioritize serial-tail cuts (Stage 2)</td></tr>
+<tr><td>High-core CPU (≥8)</td><td>Geometry decode (22 ms L1) parallelizes per-file; smooth extraction per-asset (Stage 2) also parallelizes</td><td>Cap workers (patch caps 4+caller); memory bandwidth becomes next limit</td></tr>
+</table>
+</section>
+
+<!-- ============================================================ 5 ============================================================ -->
+<section id="s5">
+<h2><span class="num">5</span>Root-cause analysis</h2>
+<p class="lead">Category ranking per the brief's A–E taxonomy, backed by the measurements in §3.</p>
+<div class="svgbox">
+<svg viewBox="0 0 940 470" width="940" height="470" font-family="Inter,Segoe UI,Arial" xmlns="http://www.w3.org/2000/svg">
+<text x="470" y="24" fill="#e6edf3" font-size="14.5" font-weight="700" text-anchor="middle">Why the load is slow — serial critical path vs. available concurrency (Lobby 1, medians)</text>
+<!-- timeline axis -->
+<line x1="60" y1="70" x2="880" y2="70" stroke="#30363d" stroke-width="1"/>
+<text x="60" y="58" fill="#8b949e" font-size="11">0 ms</text>
+<text x="880" y="58" fill="#8b949e" font-size="11" text-anchor="end">55 ms</text>
+<!-- serial bar segments: scale 820px / 55ms = 14.9 px/ms -->
+<!-- world: 0.03+1.93=1.96 -->
+<rect x="60" y="84" width="29" height="34" fill="#8957e5" rx="3"/>
+<!-- read refs 2.36 -->
+<rect x="89" y="84" width="35" height="34" fill="#3d7ea6" rx="3"/>
+<!-- mats 6.97 photo 0.33 -->
+<rect x="124" y="84" width="104" height="34" fill="#43aa8b" rx="3"/>
+<rect x="228" y="84" width="5" height="34" fill="#2d6a4f"/>
+<!-- geo 22.29 -->
+<rect x="233" y="84" width="332" height="34" fill="#c9584a" rx="3"/>
+<!-- smooth 11.27 -->
+<rect x="565" y="84" width="168" height="34" fill="#d4a72c" rx="3"/>
+<!-- prims 9.83 -->
+<rect x="733" y="84" width="146" height="34" fill="#f0883e" rx="3"/>
+<text x="470" y="106" fill="#0d1117" font-size="11.5" font-weight="700" text-anchor="middle">ONE THREAD — every stage waits for the previous (measured 55.0 ms)</text>
+<!-- callouts -->
+<line x1="399" y1="118" x2="399" y2="150" stroke="#c9584a" stroke-width="1.2"/>
+<text x="399" y="166" fill="#ffb3ab" font-size="12" font-weight="700" text-anchor="middle">geometry decode 22.3 ms (41%) — independent files, zero cross-dependency</text>
+<line x1="649" y1="118" x2="649" y2="196" stroke="#d4a72c" stroke-width="1.2"/>
+<text x="649" y="212" fill="#f0c75e" font-size="12" font-weight="700" text-anchor="middle">smooth + prims 21.1 ms (38%) — pure CPU, per-object/per-asset parallelizable</text>
+<line x1="176" y1="118" x2="176" y2="250" stroke="#43aa8b" stroke-width="1.2"/>
+<text x="176" y="266" fill="#7fd8b8" font-size="12" font-weight="700" text-anchor="middle">materials 7.0 ms (13%) — 43 independent TOML files</text>
+<line x1="106" y1="118" x2="106" y2="300" stroke="#3d7ea6" stroke-width="1.2"/>
+<text x="106" y="316" fill="#9ecbe8" font-size="12" font-weight="700" text-anchor="middle">all storage I/O 2.4 ms (4%)</text>
+<!-- verdict box -->
+<rect x="60" y="344" width="820" height="106" rx="8" fill="#101823" stroke="#3d7ea6"/>
+<text x="80" y="368" fill="#9ecbe8" font-size="13" font-weight="700">Root cause = B. CPU processing (sequential deserialization + redundant CPU passes), NOT A. Storage —</text>
+<text x="80" y="388" fill="#e6edf3" font-size="12.5">on warm cache. Rank: ① geometry binary decode (serial loop, 41%) ② smooth-tri re-extraction per placement (11.3 ms)</text>
+<text x="80" y="406" fill="#e6edf3" font-size="12.5">③ per-triangle Euler rotation + second bounds pass (9.8 ms) ④ material TOML loop (7.0 ms) ⑤ storage (2.4 ms).</text>
+<text x="80" y="428" fill="#8b949e" font-size="12">C. Memory: allocations exist (per-triangle vectors, document models) but were not separately profiled — GAP. D. GPU: outside the load path</text>
+<text x="80" y="444" fill="#8b949e" font-size="12">(first frame, §2) — no evidence it delays LoadLobbyFromDisk. E. Architecture: sequential dependency chain is the amplifier of every CPU cost above.</text>
+</svg>
+</div>
+<div class="callout">The patch attacks ①②③④ simultaneously. Stage 2 of the roadmap attacks the remaining serial tail (smooth extraction + world parse). Storage strategy (packs/compression/async I/O) matters <b>only</b> when measurements on the target machine show category A dominant — i.e., cold cache or HDD.</div>
+</section>
+
+<!-- ============================================================ 6 ============================================================ -->
+<section id="s6">
+<h2><span class="num">6</span>External C++ research</h2>
+<p class="lead">Approaches verified in actual implementations (repositories/docs opened during this research, 2026-12-21).</p>
+<div class="grid2">
+<div class="card"><h4>Task-based parallel loading — Taskflow <span class="tag r">RESEARCHED</span></h4>
+<p style="font-size:13px;margin-top:0">Header-only C++17/20 task graphs with a <b>work-stealing scheduler</b> (<code>tf::Executor</code>), dynamic subflows, conditional tasks, pipeline/parallel algorithms; MIT; IEEE TPDS 2022 paper.</p>
+<p style="font-size:13px"><b>Fit:</b> could replace the hand-rolled cursor/atomic_flag pool in <code>LobbyGeometrySequence</code> with dependency edges (decode → resolve → build). <b>Limit:</b> new dependency; current patch's ~150-line pool is already sufficient for this flat task shape (measured 2×).</p>
+<a href="https://github.com/taskflow/taskflow" target="_blank" rel="noopener">github.com/taskflow/taskflow</a></div>
+<div class="card"><h4>Engine-grade async loading — Godot ResourceLoader <span class="tag r">RESEARCHED</span></h4>
+<p style="font-size:13px;margin-top:0"><code>load_threaded_request</code> / <code>load_threaded_get_status</code> / <code>load_threaded_get</code> over <code>WorkerThreadPool</code>; <code>LoadToken</code> handles with ref-counts; <b>text format kicks off all <code>[ext_resource]</code> dependencies in parallel before parsing the rest of the file</b> — exactly the WorldSpace→references pattern.</p>
+<p style="font-size:13px"><b>Fit:</b> validation that dependency-prefetch-then-assemble is the proven engine pattern; progress reporting API shape for a future UI. <b>Limit:</b> C++/Godot licence not importable — pattern only.</p>
+<a href="https://github.com/godotengine/godot/blob/master/core/io/resource_loader.h" target="_blank" rel="noopener">godot/…/resource_loader.h</a> · <a href="https://docs.godotengine.org/en/stable/tutorials/io/background_loading.html" target="_blank" rel="noopener">background_loading docs</a></div>
+<div class="card"><h4>Handle-based batch async — Unreal FStreamableManager <span class="tag r">RESEARCHED</span></h4>
+<p style="font-size:13px;margin-top:0"><code>RequestAsyncLoad(paths, delegate)</code> loads a group, holds hard refs until the completion delegate fires; <code>FStreamableHandle</code> supports polling, priority, cancel; <code>UAssetManager</code> wraps it for primary assets.</p>
+<p style="font-size:13px"><b>Fit:</b> the completion-delegate + handle model matches the patch's <code>future.get()</code> assembly points; adds priority/cancel vocabulary for Stage 4+. <b>Limit:</b> engine-specific.</p>
+<a href="https://dev.epicgames.com/documentation/unreal-engine/asynchronous-asset-loading-in-unreal-engine" target="_blank" rel="noopener">Epic: Asynchronous Asset Loading</a></div>
+<div class="card"><h4>Packs + parallel decompression — zstd <span class="tag r">RESEARCHED</span></h4>
+<p style="font-size:13px;margin-top:0">Frame-level <code>ZSTD_decompressMultiThreaded</code> (PR #4796) scans frame boundaries then decodes frames in parallel into disjoint dst slices; <code>pzstd</code> seekable-frame format distributes decompress tasks; single-thread decompress documented as a bottleneck on fast storage (issue #4775).</p>
+<p style="font-size:13px"><b>Fit:</b> only if target measurements show storage/bytes-bound (HDD/cold). <b>Limit:</b> adds CPU decode work — on the measured warm-NVMe-like profile it would <b>increase</b> total time.</p>
+<a href="https://github.com/facebook/zstd/pull/4796" target="_blank" rel="noopener">facebook/zstd PR #4796</a> · <a href="https://github.com/meta/zstd/issues/4775" target="_blank" rel="noopener">issue #4775</a></div>
+<div class="card"><h4>Completion-based async file I/O — IOCP / io_uring <span class="tag r">RESEARCHED</span></h4>
+<p style="font-size:13px;margin-top:0">Windows IOCP: overlapped I/O + <code>GetQueuedCompletionStatus</code> (FIFO packets, LIFO thread wake, concurrency value, <code>PostQueuedCompletionStatus</code> for custom work) — Microsoft Learn. Linux io_uring: completion model for files since kernel 5.1, <code>liburing</code> wrapper; Boost.Asio can use it for local files.</p>
+<p style="font-size:13px"><b>Fit:</b> real async <i>disk</i> submission when many outstanding requests matter (cold/HDD/NVMe-deep queue). <b>Limit:</b> measured profile is CPU-bound — thread-parallel sync reads already overlap adequately (1.95×); IOCP complexity is unjustified until proven storage-bound.</p>
+<a href="https://learn.microsoft.com/en-us/windows/win32/fileio/i-o-completion-ports" target="_blank" rel="noopener">Microsoft Learn: I/O Completion Ports</a></div>
+<div class="card"><h4>Repo's own prior art — WorldPartition benchmark <span class="tag m">IN-REPO</span></h4>
+<p style="font-size:13px;margin-top:0"><code>Exhibits/WorldPartition/Code/WorldLoadBenchmark.cpp</code> measures RAM-hit vs sequential <code>.FrontierBakePack</code> vs parallel multi-file vs CPU rebuild on synthetic blobs (5 repeats): Lobby-shape 2 MiB → 0.0002 / 0.221 / 0.259 / 0.704 ms.</p>
+<p style="font-size:13px"><b>Fit:</b> confirms pack strategy direction for cold storage. <b>Limit:</b> synthetic, warm, different subsystem — not a measurement of AutoSpace loading.</p>
+<code>Exhibits/WorldPartition/Results/LoadBenchmarkResults.json</code></div>
+</div>
+</section>
+
+<!-- ============================================================ 7 ============================================================ -->
+<section id="s7">
+<h2><span class="num">7</span>C++20 technical analysis</h2>
+<table>
+<tr><th>Technology</th><th>What it actually does</th><th>Bottleneck addressed</th><th>Suitability here</th><th>Limitations</th></tr>
+<tr><td><code>std::jthread</code> + <code>std::stop_token</code></td><td>Thread that requests/joins stop in its destructor; cooperative cancellation</td><td>B (parallelism), E (cancel on abort)</td><td><b>In the patch already</b>; measured working (0 failures). C++20 required — build wiring must switch the code image to <code>/std:c++20</code></td><td>Stop is cooperative — decode in flight runs to completion</td></tr>
+<tr><td><code>std::atomic</code> fetch_add cursor + <code>atomic_flag</code> claim</td><td>Lock-free single-claim task selection</td><td>B/E</td><td>Patch's design; flat task lists only — no dependency graph</td><td>Wrong for skewed task sizes (one huge file straggler); geometry-first queue ordering mitigates</td></tr>
+<tr><td><code>std::promise/future</code></td><td>One-shot result channel per task</td><td>B</td><td>Fine at 80–90 tasks; measurable overhead only per task (~µs)</td><td>Exception propagation cost on failure path (caught in patch)</td></tr>
+<tr><td><code>std::latch</code>/<code>std::barrier</code></td><td>One-shot / reusable phase sync</td><td>E</td><td>Alternative assembly point if futures replaced by latch over result slots</td><td>Not needed at current scale</td></tr>
+<tr><td><code>std::atomic::wait/notify</code> (C++20)</td><td>Futex-style blocking on atomics</td><td>E</td><td>Cheaper than condition_variable for producer/consumer counters</td><td>Overkill for 30 ms loads</td></tr>
+<tr><td><code>std::span</code>, move semantics, <code>reserve()</code></td><td>Non-owning views; avoid copies; pre-size containers</td><td>C</td><td>Patch already reserves maps/vectors (measured loops do too)</td><td>—</td></tr>
+<tr><td><code>std::pmr</code></td><td>Pluggable memory resources (arena/pool)</td><td>C</td><td>Attractive for per-load arena (documents + prims freed together) — unproven here</td><td>Measuring allocation cost is a GAP; don't adopt blind</td></tr>
+<tr><td>Windows IOCP (<code>OVERLAPPED</code> + <code>GetQueuedCompletionStatus</code>)</td><td>Completion-based async file I/O with thread-count control</td><td>A</td><td>Only if target machine proves storage-bound with deep queues</td><td>Platform-specific; complexity unjustified by current CPU-bound profile</td></tr>
+<tr><td>Linux <code>io_uring</code> (≥5.1 files)</td><td>Submit/completion rings for reads</td><td>A</td><td>Sandbox-side only; target is Windows</td><td>Not portable to the user's platform</td></tr>
+<tr><td>Memory-mapped files (<code>mmap</code>/<code>CreateFileMapping</code>)</td><td>Page-cache-backed views; fault costs move to access time</td><td>A/C</td><td>Attractive for large binary geometry sections (skip explicit read)</td><td>Unmeasured; random access patterns can fault badly on HDD</td></tr>
+<tr><td><code>std::filesystem</code> / <code>std::async</code></td><td>Path ops; <code>launch::async</code> ≈ fire-a-thread</td><td>—</td><td>exists() calls are cheap (warm)</td><td><code>std::async</code> is NOT a thread pool (implementation-defined) — not a loading solution</td></tr>
+</table>
+<div class="callout">C++20 does not make loading faster by itself: the wins come from <b>removing serial dependencies</b> (measured 1.8–2.0×) and <b>removing redundant work</b> (measured −11…−49%). Language features are the enablers (jthread/stop_token), not the cause.</div>
+</section>
+
+<!-- ============================================================ 8 ============================================================ -->
+<section id="s8">
+<h2><span class="num">8</span>Candidate solutions</h2>
+<p class="lead">Evidence classes: <span class="tag m">PROVEN</span> = measured here · <span class="tag r">STRONG</span> = external implementation + relevant evidence · <span class="tag p">EXPERIMENTAL</span> = needs target measurement.</p>
+<table>
+<tr><th>#</th><th>Solution</th><th>Class</th><th>Problem it solves (evidence)</th><th>Expected gain</th><th>Risk</th><th>Complexity</th><th>Hardware fit</th></tr>
+<tr><td><b>P1</b></td><td><b>Apply the verified patch</b> (parallel prefetch + smooth dedup + hoisted rotation/bounds + stop_token)</td><td><span class="tag m">PROVEN</span></td><td>Serial decode loops + redundant passes (§3.3, source :571/:661/:767, Showcase :2036–2130)</td><td>I/O+parse ×1.8–2.0 (2-way); prims −43…−49%; smooth −11…−43%; <b>total ≈ −37…−43%</b></td><td>Low — bit-identical output proven; single-claimer futures reviewed; applies exit 0</td><td>1 new header + 3 edits (already written); needs <code>/std:c++20</code> build wiring</td><td>All classes; biggest absolute win on CPU-bound NVMe/warm</td></tr>
+<tr><td><b>P2</b></td><td><b>Parallel per-asset smooth-triangle extraction</b> (Stage 2 tail)</td><td><span class="tag m">PROVEN</span> structure</td><td>After P1, smooth is the largest serial tail (10.0/6.3/10.5/2.2 ms measured; per-asset work is independent — verified by extraction loop reading only its own pyramid)</td><td>÷min(workers,assets) on that tail; ≈ −4…−6 ms here, more on many-core</td><td>Low — deterministic per-asset output; order of results must stay placements-ordered (assemble after join)</td><td>Small — reuse P1's pool</td><td>All; strongest on ≥4 cores</td></tr>
+<tr><td><b>P3</b></td><td><b>Sequential packed archive</b> (<code>.FrontierBakePack</code> style) + read-ahead</td><td><span class="tag r">STRONG</span></td><td>Small-file metadata + seek storm on HDD/cold (repo plan <code>PortalWorldBundlePlan.md:46–47</code>; synthetic bench §6)</td><td>Huge on HDD cold (100s of ms → single stream); ~0 on warm NVMe (measured I/O = 4%)</td><td>Medium — format/versioning, partial loads, tooling</td><td>Medium — encoder stage + loader branch</td><td>HDD/cold only; skip if target proves warm-SSD</td></tr>
+<tr><td><b>P4</b></td><td><b>zstd frame-parallel compression</b> in packs</td><td><span class="tag p">EXPERIMENTAL</span></td><td>Bytes on storage vs CPU decode (research §6)</td><td>Helps only storage-bound; <b>adds</b> CPU on measured profile</td><td>Medium — new dep (pinned), CPU cost regression risk</td><td>Medium</td><td>HDD/SATA cold; reject on NVMe-warm until proven</td></tr>
+<tr><td><b>P5</b></td><td><b>True async file I/O</b> (IOCP) / mmap</td><td><span class="tag p">EXPERIMENTAL</span></td><td>Deep storage queues (research §6)</td><td>Unknown — current sync reads already overlap via threads (1.95×); need queue-depth evidence</td><td>High — platform code, completion lifecycle bugs</td><td>High</td><td>NVMe-cold with &gt;100 files, or HDD pipeline overlap</td></tr>
+<tr><td><b>P6</b></td><td><b>Handle/progress async UX</b> (Godot/Unreal pattern)</td><td><span class="tag r">STRONG</span></td><td>Blocking startup UI during load (architecture E)</td><td>Perceived latency → 0 (background load); no wall-time cut</td><td>Medium — lifecycle/state-machine changes</td><td>Medium–High</td><td>All — perception layer</td></tr>
+</table>
+<h4>Interaction note (combination)</h4>
+<p style="font-size:13.5px">P1+P2 compose cleanly: P1 parallelizes the decode phase and dedups smooth input; P2 parallelizes the extraction that remains. P3/P4 overlap (pack ⇒ compression); running both doubles storage-side work unless measured together. P6 is orthogonal (UX). P5 should only be evaluated after P1+P2 on the target machine, because its benefit depends on residual storage wait — which this investigation measured at ~4% of load time.</p>
+</section>
+
+<!-- ============================================================ 9 ============================================================ -->
+<section id="s9">
+<h2><span class="num">9</span>Recommended architecture</h2>
+<p class="lead">BEFORE (measured today) vs AFTER (P1+P2) — grounded in the exact functions of §2.</p>
+<div class="grid2">
+<div class="svgbox"><svg viewBox="0 0 460 560" width="460" height="560" font-family="Inter,Segoe UI,Arial" xmlns="http://www.w3.org/2000/svg">
+<text x="230" y="24" fill="#f85149" font-size="14" font-weight="700" text-anchor="middle">BEFORE — one thread, measured 55.0 ms (L1)</text>
+<g font-size="11">
+<rect x="60" y="44" width="340" height="40" rx="6" fill="#161b22" stroke="#30363d"/><text x="230" y="69" fill="#e6edf3" text-anchor="middle">world exists + decode (1.96)</text>
+<line x1="230" y1="84" x2="230" y2="100" stroke="#8b949e" marker-end="url(#ar)"/>
+<rect x="60" y="102" width="340" height="40" rx="6" fill="#161b22" stroke="#30363d"/><text x="230" y="127" fill="#e6edf3" text-anchor="middle">materials ×43 serial (6.97)</text>
+<line x1="230" y1="142" x2="230" y2="158" stroke="#8b949e" marker-end="url(#ar)"/>
+<rect x="60" y="160" width="340" height="40" rx="6" fill="#161b22" stroke="#30363d"/><text x="230" y="185" fill="#e6edf3" text-anchor="middle">photometry serial (0.33)</text>
+<line x1="230" y1="200" x2="230" y2="216" stroke="#8b949e" marker-end="url(#ar)"/>
+<rect x="60" y="218" width="340" height="52" rx="6" fill="#241a16" stroke="#c9584a"/><text x="230" y="240" fill="#ffb3ab" text-anchor="middle">geometry ×34 serial decode</text><text x="230" y="258" fill="#ffb3ab" text-anchor="middle">+ smooth per placement (33.6)</text>
+<line x1="230" y1="270" x2="230" y2="286" stroke="#8b949e" marker-end="url(#ar)"/>
+<rect x="60" y="288" width="340" height="44" rx="6" fill="#241a16" stroke="#c9584a"/><text x="230" y="307" fill="#ffb3ab" text-anchor="middle">prim rebuild: per-tri rotate</text><text x="230" y="324" fill="#ffb3ab" text-anchor="middle">+ 2nd bounds pass (9.83)</text>
+<line x1="230" y1="332" x2="230" y2="348" stroke="#8b949e" marker-end="url(#ar)"/>
+<rect x="60" y="350" width="340" height="36" rx="6" fill="#161b22" stroke="#30363d"/><text x="230" y="373" fill="#e6edf3" text-anchor="middle">assemble bundle → return</text>
+<rect x="60" y="410" width="340" height="60" rx="6" fill="#101823" stroke="#3d7ea6"/>
+<text x="230" y="434" fill="#9ecbe8" font-weight="700" text-anchor="middle">critical path = Σ of all stages</text>
+<text x="230" y="456" fill="#8b949e" text-anchor="middle">no stage overlaps another</text>
+<text x="230" y="510" fill="#8b949e" font-size="10.5" text-anchor="middle">Storage wait (2.4 ms) is buried under CPU work —</text>
+<text x="230" y="526" fill="#8b949e" font-size="10.5" text-anchor="middle">threads would not help until CPU stages are split.</text>
+</g></svg></div>
+<div class="svgbox"><svg viewBox="0 0 460 560" width="460" height="560" font-family="Inter,Segoe UI,Arial" xmlns="http://www.w3.org/2000/svg">
+<text x="230" y="24" fill="#3fb970" font-size="14" font-weight="700" text-anchor="middle">AFTER P1+P2 — staged parallel, projected ≈ 29–33 ms (L1, 2-way)</text>
+<g font-size="11">
+<rect x="60" y="44" width="340" height="40" rx="6" fill="#161b22" stroke="#30363d"/><text x="230" y="69" fill="#e6edf3" text-anchor="middle">world exists + decode — stays serial (1.96)</text>
+<line x1="230" y1="84" x2="230" y2="100" stroke="#8b949e" marker-end="url(#ar)"/>
+<!-- parallel block -->
+<rect x="30" y="102" width="400" height="184" rx="8" fill="#0e1f17" stroke="#2d6a4f"/>
+<text x="230" y="122" fill="#7fd8b8" font-weight="700" text-anchor="middle" font-size="11.5">P1 LobbyGeometrySequence — jthreads + caller work-steal (measured 16.4)</text>
+<!-- lanes -->
+<rect x="46" y="134" width="88" height="34" rx="5" fill="#43aa8b"/><text x="90" y="155" fill="#0d1117" text-anchor="middle" font-size="10.5" font-weight="700">geo file 1..k</text>
+<rect x="142" y="134" width="88" height="34" rx="5" fill="#43aa8b"/><text x="186" y="155" fill="#0d1117" text-anchor="middle" font-size="10.5" font-weight="700">geo file k+1..</text>
+<rect x="238" y="134" width="88" height="34" rx="5" fill="#43aa8b"/><text x="282" y="155" fill="#0d1117" text-anchor="middle" font-size="10.5" font-weight="700">materials</text>
+<rect x="334" y="134" width="80" height="34" rx="5" fill="#2d6a4f"/><text x="374" y="155" fill="#e6edf3" text-anchor="middle" font-size="10.5">photometry</text>
+<rect x="46" y="176" width="368" height="30" rx="5" fill="#1f2c3a" stroke="#3d7ea6"/><text x="230" y="196" fill="#9ecbe8" text-anchor="middle" font-size="10.5">caller thread: resolve materials in order + work-steals unclaimed tasks (stop_token aware)</text>
+<rect x="46" y="214" width="368" height="30" rx="5" fill="#161b22" stroke="#30363d"/><text x="230" y="234" fill="#8b949e" text-anchor="middle" font-size="10.5">queue order: heavy .GeometrySpace first, then materials, then photometry</text>
+<text x="230" y="266" fill="#7fd8b8" text-anchor="middle" font-size="10.5">0 failures · bit-identical documents · cancels cleanly via stop_token</text>
+</g>
+<line x1="230" y1="286" x2="230" y2="302" stroke="#8b949e" marker-end="url(#ar)"/>
+<rect x="30" y="304" width="400" height="66" rx="8" fill="#0e1f17" stroke="#2d6a4f"/>
+<text x="230" y="324" fill="#7fd8b8" font-weight="700" text-anchor="middle" font-size="11.5">P2 smooth extraction — per unique asset, parallel (new)</text>
+<rect x="46" y="334" width="112" height="26" rx="5" fill="#d4a72c"/><text x="102" y="352" fill="#0d1117" text-anchor="middle" font-size="10.5" font-weight="700">assets 1..j</text>
+<rect x="166" y="334" width="112" height="26" rx="5" fill="#d4a72c"/><text x="222" y="352" fill="#0d1117" text-anchor="middle" font-size="10.5" font-weight="700">assets j+1..</text>
+<rect x="286" y="334" width="112" height="26" rx="5" fill="#d4a72c"/><text x="342" y="352" fill="#0d1117" text-anchor="middle" font-size="10.5" font-weight="700">assets …N</text>
+<line x1="230" y1="370" x2="230" y2="386" stroke="#8b949e" marker-end="url(#ar)"/>
+<rect x="60" y="388" width="340" height="52" rx="6" fill="#241a16" stroke="#c9584a"/><text x="230" y="408" fill="#ffb3ab" text-anchor="middle">prim rebuild: hoisted basis + same-pass bounds</text><text x="230" y="426" fill="#ffb3ab" text-anchor="middle">(−44% measured, bit-identical)</text>
+<line x1="230" y1="440" x2="230" y2="456" stroke="#8b949e" marker-end="url(#ar)"/>
+<rect x="60" y="458" width="340" height="36" rx="6" fill="#161b22" stroke="#30363d"/><text x="230" y="481" fill="#e6edf3" text-anchor="middle">assemble bundle (same order) → return</text>
+<rect x="30" y="510" width="400" height="34" rx="6" fill="#101823" stroke="#3d7ea6"/>
+<text x="230" y="532" fill="#9ecbe8" text-anchor="middle" font-size="11">serial remainder = world decode + prim rebuild ≈ 7 ms; rest overlaps</text>
+</svg></div>
+</div>
+<h3>Synchronization &amp; memory strategy</h3>
+<ul class="tight" style="font-size:13.5px">
+<li><b>Ordered:</b> world decode must finish first (it publishes the reference lists). Material slot ordinals 0..N-1 must register in palette order — the patch's caller resolves them in order while workers prefetch (correct by construction).</li>
+<li><b>Independent:</b> all material/photometry/geometry decodes; all per-asset smooth extraction. No cross-task writes (each task owns its result slot — future/atomic-claim).</li>
+<li><b>Assembly point:</b> after all futures resolve, the placements loop runs on the caller thread in document order (identical output ordering as today).</li>
+<li><b>Cancellation:</b> single <code>stop_token</code> (external) + per-task <code>atomic_flag</code>; unclaimed tasks get a cancelled result so no future is abandoned (deadlock-free — reviewed §3.3).</li>
+<li><b>Memory:</b> buffers sized by <code>reserve()</code> from reference counts (patch does this); optional per-load arena (<code>std::pmr</code>) deferred until allocation cost is measured (GAP).</li>
+<li><b>Readiness:</b> level ready = stage 6 complete (bundle assembled). First-frame BVH/GPU remains a separate measured-then-optimized step (roadmap Stage 0 captures its cost).</li>
+</ul>
+<h3>Hardware-specific behaviour (decision diagram)</h3>
+<div class="svgbox">
+<svg viewBox="0 0 940 300" width="940" height="300" font-family="Inter,Segoe UI,Arial" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ar2" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#8b949e"/></marker></defs>
+<rect x="370" y="20" width="200" height="44" rx="8" fill="#1f2c3a" stroke="#3d7ea6"/>
+<text x="470" y="47" fill="#9ecbe8" font-weight="700" text-anchor="middle" font-size="13">Measure first (Stage 0)</text>
+<line x1="470" y1="64" x2="470" y2="84" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ar2)"/>
+<line x1="150" y1="84" x2="790" y2="84" stroke="#8b949e" stroke-width="1.5"/>
+<line x1="150" y1="84" x2="150" y2="104" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ar2)"/>
+<line x1="470" y1="84" x2="470" y2="104" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ar2)"/>
+<line x1="790" y1="84" x2="790" y2="104" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ar2)"/>
+<rect x="40" y="106" width="220" height="40" rx="8" fill="#161b22" stroke="#30363d"/><text x="150" y="131" fill="#e6edf3" text-anchor="middle" font-size="12.5">Storage-bound? (HDD / cold)</text>
+<rect x="360" y="106" width="220" height="40" rx="8" fill="#161b22" stroke="#30363d"/><text x="470" y="131" fill="#e6edf3" text-anchor="middle" font-size="12.5">CPU-bound? (warm SSD/NVMe)</text>
+<rect x="680" y="106" width="220" height="40" rx="8" fill="#161b22" stroke="#30363d"/><text x="790" y="131" fill="#e6edf3" text-anchor="middle" font-size="12.5">Many cores? (≥8)</text>
+<line x1="150" y1="146" x2="150" y2="166" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ar2)"/>
+<line x1="470" y1="146" x2="470" y2="166" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ar2)"/>
+<line x1="790" y1="146" x2="790" y2="166" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ar2)"/>
+<rect x="20" y="168" width="260" height="96" rx="8" fill="#1d1808" stroke="#d4a72c"/>
+<text x="150" y="190" fill="#f0c75e" font-weight="700" text-anchor="middle" font-size="12">→ P3 pack + read-ahead</text>
+<text x="150" y="210" fill="#e6edf3" text-anchor="middle" font-size="11">single sequential stream</text>
+<text x="150" y="228" fill="#e6edf3" text-anchor="middle" font-size="11">P4 zstd only if bytes huge</text>
+<text x="150" y="246" fill="#8b949e" text-anchor="middle" font-size="10.5">P1 still applied (CPU overlap)</text>
+<rect x="340" y="168" width="260" height="96" rx="8" fill="#0e1f17" stroke="#2d6a4f"/>
+<text x="470" y="190" fill="#7fd8b8" font-weight="700" text-anchor="middle" font-size="12">→ P1 + P2 (this report's core)</text>
+<text x="470" y="210" fill="#e6edf3" text-anchor="middle" font-size="11">parallel decode + parallel tail</text>
+<text x="470" y="228" fill="#e6edf3" text-anchor="middle" font-size="11">skip packs/compression</text>
+<text x="470" y="246" fill="#8b949e" text-anchor="middle" font-size="10.5">measured path (§3.3)</text>
+<rect x="660" y="168" width="260" height="96" rx="8" fill="#160f2b" stroke="#8957e5"/>
+<text x="790" y="190" fill="#c9a7ff" font-weight="700" text-anchor="middle" font-size="12">→ cap workers (patch: 4+caller)</text>
+<text x="790" y="210" fill="#e6edf3" text-anchor="middle" font-size="11">watch memory bandwidth</text>
+<text x="790" y="228" fill="#e6edf3" text-anchor="middle" font-size="11">then measure again before P5</text>
+<text x="790" y="246" fill="#8b949e" text-anchor="middle" font-size="10.5">do NOT assume linear scaling</text>
+<text x="470" y="290" fill="#8b949e" text-anchor="middle" font-size="11">Only include a branch whose condition was actually measured on the target machine; otherwise stay on the conservative cross-hardware path (P1+P2).</text>
+</svg>
+</div>
+</section>
+
+<!-- ============================================================ 10 ============================================================ -->
+<section id="s10">
+<h2><span class="num">10</span>Implementation roadmap</h2>
+<p class="lead">Proposed only — nothing executed. Each stage is independently benchmarkable and revertable. Files named exactly; engine rules from <code>GAME_RULES_README.md</code> still apply (explicit approval required before any source edit).</p>
+<table>
+<tr><th>Stage</th><th>Objective</th><th>Files affected</th><th>Must remain untouched</th><th>Benchmark</th><th>Success =</th><th>Rollback</th><th>Depends</th></tr>
+<tr><td><b>0 · Measure target</b></td><td>Capture true baseline on the user's Windows machine (the §4 GAP)</td><td>None — timing harness/ETW or existing log hooks only <i>(if instrumentation is needed, it is specified here and added only with approval)</i></td><td>All engine source</td><td>30× lobby loads, cold+warm, median/p95; record first-frame <code>PrepareWorldScene</code> cost</td><td>Baseline table with lobby/build/cache/statistic</td><td>n/a (read-only)</td><td>—</td></tr>
+<tr><td><b>1 · Apply patch</b></td><td>Land P1 (already written, verified)</td><td><code>Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h</code> (new), <code>…Repository.{h,cpp}</code>, <code>Engine/GeometricRaster/GlobalIllumination/ShowcaseGalleryScene.cpp</code>; build files for <code>/std:c++20</code></td><td>Codec formats, interchange ABI, UI</td><td>§3 harness on target + in-app timer around <code>LoadLobbyFromDisk</code></td><td>≥30% wall-time cut, bit-identical bundle (bounds + prims), 0 decode failures, cancel-path test</td><td>git revert (single commit)</td><td>Stage 0</td></tr>
+<tr><td><b>2 · Parallel smooth tail</b></td><td>P2 — remove the largest serial remnant</td><td><code>LobbyGeometrySequence.h</code> (reuse pool) + assembly point in <code>…Repository.cpp</code></td><td>Extraction algorithm itself (bit-exact)</td><td>Smooth-stage timer before/after</td><td>Smooth stage ÷ workers with identical bytes</td><td>revert stage-2 commit</td><td>Stage 1</td></tr>
+<tr><td><b>3 · Storage strategy</b></td><td>P3/P4 only if Stage 0 shows storage-bound</td><td>Encoder/decoder branch + manifest (new format section)</td><td>Existing on-disk files (readers stay compatible)</td><td>Cold-cache A/B on target</td><td>Measured I/O share &gt;30% before, &lt;10% after</td><td>feature flag → old path</td><td>Stage 0 verdict</td></tr>
+<tr><td><b>4 · Async I/O + progress UX</b></td><td>P5/P6 if Stage 0 shows deep-queue headroom or UX needs progress</td><td>Load entry point + host callbacks</td><td>Stage-1/2 data structures</td><td>Queue-depth profiling + perceived-latency test</td><td>Further measured cut or UX milestone</td><td>flag back to threaded-sync</td><td>Stages 1–2 stable</td></tr>
+</table>
+<div class="svgbox">
+<svg viewBox="0 0 940 190" width="940" height="190" font-family="Inter,Segoe UI,Arial" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ar3" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#8b949e"/></marker></defs>
+<g font-size="12">
+<rect x="20" y="50" width="170" height="60" rx="8" fill="#1f2c3a" stroke="#3d7ea6"/><text x="105" y="74" fill="#9ecbe8" font-weight="700" text-anchor="middle">Stage 0</text><text x="105" y="94" fill="#e6edf3" text-anchor="middle" font-size="11">Measure target machine</text>
+<rect x="230" y="50" width="170" height="60" rx="8" fill="#0e1f17" stroke="#2d6a4f"/><text x="315" y="74" fill="#7fd8b8" font-weight="700" text-anchor="middle">Stage 1</text><text x="315" y="94" fill="#e6edf3" text-anchor="middle" font-size="11">Apply verified patch (P1)</text>
+<rect x="440" y="50" width="170" height="60" rx="8" fill="#0e1f17" stroke="#2d6a4f"/><text x="525" y="74" fill="#7fd8b8" font-weight="700" text-anchor="middle">Stage 2</text><text x="525" y="94" fill="#e6edf3" text-anchor="middle" font-size="11">Parallel smooth tail (P2)</text>
+<rect x="650" y="20" width="130" height="52" rx="8" fill="#1d1808" stroke="#d4a72c"/><text x="715" y="42" fill="#f0c75e" font-weight="700" text-anchor="middle" font-size="11.5">Stage 3</text><text x="715" y="60" fill="#e6edf3" text-anchor="middle" font-size="10.5">Packs? (if storage)</text>
+<rect x="650" y="94" width="130" height="52" rx="8" fill="#160f2b" stroke="#8957e5"/><text x="715" y="116" fill="#c9a7ff" font-weight="700" text-anchor="middle" font-size="11.5">Stage 4</text><text x="715" y="134" fill="#e6edf3" text-anchor="middle" font-size="10.5">Async I/O + UX?</text>
+<line x1="190" y1="80" x2="228" y2="80" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar3)"/>
+<line x1="400" y1="80" x2="438" y2="80" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar3)"/>
+<line x1="610" y1="80" x2="630" y2="80" stroke="#8b949e" stroke-width="1.6"/>
+<line x1="630" y1="46" x2="648" y2="46" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar3)"/>
+<line x1="630" y1="120" x2="648" y2="120" stroke="#8b949e" stroke-width="1.6" marker-end="url(#ar3)"/>
+<line x1="630" y1="80" x2="630" y2="120" stroke="#8b949e" stroke-width="1.4"/>
+<text x="815" y="46" fill="#8b949e" font-size="10.5">gate: measured</text><text x="815" y="62" fill="#8b949e" font-size="10.5">storage-bound</text>
+<text x="815" y="120" fill="#8b949e" font-size="10.5">gate: queue depth</text><text x="815" y="136" fill="#8b949e" font-size="10.5">or UX need</text>
+<text x="105" y="150" fill="#8b949e" font-size="10.5" text-anchor="middle">baseline</text><text x="315" y="150" fill="#8b949e" font-size="10.5" text-anchor="middle">−37…−43% (proj.)</text><text x="525" y="150" fill="#8b949e" font-size="10.5" text-anchor="middle">tail ÷ workers</text>
+<text x="470" y="180" fill="#8b949e" text-anchor="middle" font-size="11">Each arrow = merge gate: benchmark re-run + bit-identical check must pass before the next stage starts.</text>
+</g>
+</svg>
+</div>
+</section>
+
+<!-- ============================================================ 11 ============================================================ -->
+<section id="s11">
+<h2><span class="num">11</span>Expected performance</h2>
+<p class="lead">Measured components vs projected totals — assumptions explicit. <b>No number below is presented as an achieved end-to-end result</b>; totals are arithmetic on measured medians.</p>
+<table>
+<tr><th>Scenario</th><th>L1 Cyclorama</th><th>L2 Forest</th><th>L3 Garage</th><th>L4 Training</th><th>Basis</th></tr>
+<tr><td>Sequential today (sum of stage medians)</td><td class="num"><b>55.0 ms</b></td><td class="num"><b>39.4 ms</b></td><td class="num"><b>48.4 ms</b></td><td class="num"><b>18.3 ms</b></td><td><span class="tag m">MEASURED</span> components, <span class="tag p">summed</span></td></tr>
+<tr><td>+ P1 CPU changes only (dedup + hoisted), sequential I/O</td><td class="num">48.9</td><td class="num">33.5</td><td class="num">46.1</td><td class="num">16.6</td><td><span class="tag m">MEASURED</span> components, <span class="tag p">summed</span></td></tr>
+<tr><td>+ P1 parallel prefetch (2-way, this box)</td><td class="num">≈ 33.4</td><td class="num">≈ 22.4</td><td class="num">≈ 30.3</td><td class="num">≈ 10.9</td><td><span class="tag p">PROJECTED</span> = world + measured parallel + measured CPU stages</td></tr>
+<tr><td>+ P2 parallel smooth (÷2 on this box)</td><td class="num">≈ 29</td><td class="num">≈ 19</td><td class="num">≈ 25</td><td class="num">≈ 9.7</td><td><span class="tag p">PROJECTED</span> — smooth÷2 assumption, not yet built</td></tr>
+<tr><td>4–8 core target machine (illustrative)</td><td class="num">≈ 21–25</td><td class="num">≈ 14–17</td><td class="num">≈ 19–23</td><td class="num">≈ 7–9</td><td><span class="tag p">PROJECTED</span> — parallel stages ÷3–4 (sublinear), serial ≈7 ms floor</td></tr>
+<tr><td>Cold cache / HDD</td><td colspan="4" style="text-align:center">not estimated — <span class="tag g">GAP</span> (no root drop_caches, no HDD on sandbox)</td><td>measured only in Stage 0</td></tr>
+</table>
+<div class="callout warn"><b>Answer to "why does ~20 ms remain?".</b> On this content and machine, a warm-cache serial load of the <i>smallest</i> lobby is 18.3 ms and the largest is 55.0 ms — "20 ms" is consistent with a small lobby or a partial timer, not a universal floor. After P1+P2 the serial floor is world decode (~1–2 ms) + hoisted prim rebuild (~2.5–5 ms) + assembly ≈ <b>5–9 ms</b> of unavoidable single-thread work on this CPU class; everything else scales with cores. On the user's Windows machine none of this is yet verified — Stage 0 exists precisely to replace these projections with measurements.</div>
+</section>
+
+<!-- ============================================================ 12 ============================================================ -->
+<section id="s12">
+<h2><span class="num">12</span>Final recommendation</h2>
+<div class="callout ok"><b>Recommend: P1 (apply the saved patch) → Stage 0 measurement on the target machine first if instrumenting, then P2 (parallel smooth tail).</b> Why it beats the alternatives: it is the only candidate whose every component was <b>measured on the real content</b> (§3.3: 1.8–2.0× prefetch, −43…−49% prim rebuild, −11…−43% smooth dedup), whose output was proven <b>bit-identical</b>, which <b>applies cleanly</b> to the code's own branch (exit 0), and whose risk surface is one new header + three edits with a single-commit rollback. P3 (packs) and P4 (compression) are rejected <i>for now</i> because storage measured ~4% of warm load time — adopting them without a storage-bound verdict would add complexity and CPU for no measured gain. P5 (IOCP/async) is rejected until queue-depth evidence exists; the thread-parallel sync reads already extract the available overlap at this file count. P6 (progress UX) is valuable but orthogonal — schedule after the wall time is fixed.</div>
+<table>
+<tr><th>Rank</th><th>Candidate</th><th>Why</th></tr>
+<tr><td>🥇</td><td><b>P1 — verified patch</b></td><td>Measured, bit-identical, applies cleanly, minimal blast radius, composes with everything later</td></tr>
+<tr><td>🥈</td><td><b>P2 — parallel smooth tail</b></td><td>Becomes the largest serial remnant after P1; same pool; deterministic output</td></tr>
+<tr><td>🥉</td><td>P3 — packed archive</td><td>Right answer <i>if</i> Stage 0 finds storage-bound (HDD/cold); wrong answer otherwise</td></tr>
+<tr><td>4</td><td>P6 — progress UX</td><td>Perceived latency wins, no wall-time cut; independent workstream</td></tr>
+<tr><td>5</td><td>P4 — zstd / P5 — async I/O</td><td>Conditional on measurements this sandbox cannot take; highest complexity per proven byte</td></tr>
+</table>
+<div class="callout crit"><b>Gate:</b> per the brief and <code>GAME_RULES_README.md</code>, no source has been modified and none will be until you explicitly approve a stage. The patch remains saved at <code>level_loading_improvements.patch</code> (unapplied).</div>
+</section>
+
+<!-- ============================================================ 13 ============================================================ -->
+<section id="s13">
+<h2><span class="num">13</span>References &amp; evidence</h2>
+<h3>13.1 Reproduction procedure (all artifacts outside tracked source)</h3>
+<ol style="font-size:13.5px">
+<li>Read-only export: <code>git -C /home/user/Frontier fetch origin arena/e6fa901f-frontier &amp;&amp; git archive FETCH_HEAD | tar -x -C /tmp/e6fa</code> (no branch switch; session branch untouched).</li>
+<li>toml++ pin (from <code>Automation/Dependencies.json</code>): <code>curl -L https://codeload.github.com/marzer/tomlplusplus/tar.gz/1e8829b793b66ad17011732a146b8077d379b011</code>.</li>
+<li>Benchmark driver (source embedded below): compile the 32 engine translation units it references with <code>g++ -std=c++20 -O3 -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections -I /tmp/e6fa -I &lt;tomlpp&gt;/include</code>.</li>
+<li>Run: <code>./LobbyDecodeBenchmark /tmp/e6fa/Projects/AutoSpace</code> → 30 samples/stage/lobby JSON (embedded in §3.2).</li>
+<li>Patch applicability: extract touched paths from <code>f79f3132</code> to <code>/tmp/patchtest</code>, then <code>git apply --check /home/user/Frontier/level_loading_improvements.patch</code> → exit 0.</li>
+<li>Prior-claim search: <code>grep -rniE "60-70|60–70|20 ?ms" --include='*.md' --include='*.json' /tmp/e6fa</code> + <code>git log f79f313 -- &lt;loading files&gt;</code> → no claim, two upload commits.</li>
+</ol>
+<h3>13.2 Source references (code under test @ f79f3132)</h3>
+<table>
+<tr><th>Location</th><th>Role</th></tr>
+<tr><td><code>Projects/AutoSpace/Source/Serialization/AutoSpaceSpaceResourceRepository.cpp:535–786</code></td><td><code>LoadLobbyFromDisk</code> — the measured pipeline</td></tr>
+<tr><td><code>…Repository.cpp:196</code> (call at <code>:767</code>)</td><td><code>PopulateLocalSmoothTrianglesFromPyramid</code> — redundant per-placement call</td></tr>
+<tr><td><code>Engine/GeometricRaster/GlobalIllumination/ShowcaseGalleryScene.cpp:2015–2130</code></td><td><code>RebuildShowcaseSceneAcceleration</code> — per-triangle rotation + second bounds pass; deferral comment at <code>:2104</code></td></tr>
+<tr><td><code>Projects/AutoSpace/Source/Editor/AutoSpaceEditorSceneAdapter.cpp:137, 163</code></td><td>sole caller of the loader</td></tr>
+<tr><td><code>Engine/Lifecycle/EditorLifecycle.cpp:990, 999, 1097, 1101</code></td><td>adapter dispatch; first-frame GPU/CPU scene prep</td></tr>
+<tr><td><code>Engine/Lifecycle/FrontierHostLaunch.cpp:26</code></td><td>adapter registration at process start</td></tr>
+<tr><td><code>Engine/Codecs/SpaceContainerCodec.h/.cpp</code>, <code>WorldSpaceCodec.cpp</code>, <code>GeometryCodec.cpp</code>, <code>MaterialCodec.cpp</code>, <code>PhotometrySpaceCodec.cpp</code></td><td>real decode chain compiled into the benchmark</td></tr>
+<tr><td><code>Engine/Mathematics/AxisCoordinates.h:283, 326</code></td><td><code>EvaluateEulerZyxBasisDegrees</code> / <code>RotateVectorByEulerZyxDegrees</code> — identical combination order (why the patch is bit-identical)</td></tr>
+<tr><td><code>Exhibits/WorldPartition/Code/WorldLoadBenchmark.cpp</code> + <code>Results/LoadBenchmarkResults.json</code></td><td>repo's synthetic load-strategy prior art</td></tr>
+<tr><td><code>Documentation/Plans/Ongoing/PortalWorldBundlePlan.md:46–47</code></td><td>repo's own HDD-vs-SSD pack strategy (researched, not implemented)</td></tr>
+</table>
+<h3>13.3 External sources (opened 2026-12-21)</h3>
+<ol class="reflist">
+<li>Taskflow — task-parallel graphs, work-stealing scheduler, C++17/20, MIT: <a href="https://github.com/taskflow/taskflow" target="_blank" rel="noopener">github.com/taskflow/taskflow</a> (v3.10+/v4.0 docs; Huang et al., IEEE TPDS 33(6), 2022)</li>
+<li>Godot background loading (request/status/get + WorkerThreadPool): <a href="https://docs.godotengine.org/en/stable/tutorials/io/background_loading.html" target="_blank" rel="noopener">docs.godotengine.org — background_loading</a> · source <a href="https://github.com/godotengine/godot/blob/master/core/io/resource_loader.h" target="_blank" rel="noopener">core/io/resource_loader.h</a></li>
+<li>Godot dependency-prefetch pattern analysis (ext_resource parallel kick-off): <a href="https://deepwiki.com/godotengine/godot/5.1-resourceloader" target="_blank" rel="noopener">deepwiki.com/godotengine/godot — ResourceLoader</a></li>
+<li>Unreal asynchronous asset loading (FStreamableManager / RequestAsyncLoad / handles): <a href="https://dev.epicgames.com/documentation/unreal-engine/asynchronous-asset-loading-in-unreal-engine" target="_blank" rel="noopener">dev.epicgames.com — Asynchronous Asset Loading</a></li>
+<li>Microsoft Learn — I/O Completion Ports (overlapped I/O, GetQueuedCompletionStatus, concurrency): <a href="https://learn.microsoft.com/en-us/windows/win32/fileio/i-o-completion-ports" target="_blank" rel="noopener">learn.microsoft.com — I/O Completion Ports</a></li>
+<li>io_uring completion model for files (kernel ≥5.1) and ASIO's io_uring local-file support: <a href="https://stackoverflow.com/questions/2794535/linux-and-i-o-completion-ports" target="_blank" rel="noopener">stackoverflow.com/q/2794535</a> · <a href="https://stackoverflow.com/questions/79995914/how-do-i-receive-datagrams-in-batches-using-asio" target="_blank" rel="noopener">stackoverflow.com/q/79995914</a></li>
+<li>zstd frame-level parallel decompression: <a href="https://github.com/facebook/zstd/pull/4796" target="_blank" rel="noopener">facebook/zstd PR #4796</a> · decompress-bottleneck issue <a href="https://github.com/meta/zstd/issues/4775" target="_blank" rel="noopener">#4775</a> · pzstd seekable-frame format (zstd repo docs)</li>
+</ol>
+<h3>13.4 Raw benchmark driver (compiled &amp; run for this report)</h3>
+<details><summary>lobbydecodebenchmark.cpp — full source (temporary /tmp proof, never committed)</summary><div class="inner">
+<pre id="driverSrc">/*============================================================================================================================================
+                                              LOBBYDECODEBENCHMARK.CPP
+============================================================================================================================================*/
+// 🧩 Temporary research benchmark (lives in /tmp only — never committed to the repository).
+//    Measures the REAL Frontier codec chain (WorldSpace/Material/Photometry/Geometry DecodeFromBytes)
+//    plus two extracted hot loops verbatim from source, on REAL AutoSpace lobby content.
+//    Extracted loops mirror the algorithms at:
+//      - Projects/AutoSpace/Source/Serialization/AutoSpaceSpaceResourceRepository.cpp (PopulateLocalSmoothTrianglesFromPyramid)
+//      - Engine/GeometricRaster/GlobalIllumination/ShowcaseGalleryScene.cpp (RebuildShowcaseSceneAcceleration core loop)
+//    Local mirror structs replace heavy UI/render header types; field layouts are identical.
+
+#include "Engine/Codecs/GeometryCodec.h"
+#include "Engine/Codecs/MaterialCodec.h"
+#include "Engine/Codecs/PhotometrySpaceCodec.h"
+#include "Engine/Codecs/WorldSpaceCodec.h"
+#include "Engine/Mathematics/AxisCoordinates.h"
+#include "Engine/SpatialAcceleration/ClusterPyramid.h"
+
+#include &lt;algorithm&gt;
+#include &lt;atomic&gt;
+#include &lt;chrono&gt;
+#include &lt;cmath&gt;
+#include &lt;cstdint&gt;
+#include &lt;cstring&gt;
+#include &lt;filesystem&gt;
+#include &lt;fstream&gt;
+#include &lt;iostream&gt;
+#include &lt;span&gt;
+#include &lt;string&gt;
+#include &lt;thread&gt;
+#include &lt;unordered_map&gt;
+#include &lt;vector&gt;
+
+namespace
+{
+
+using Clock     = std::chrono::steady_clock;
+using Axis3D    = Frontier::Mathematics::Axis3D;
+using Pyramid   = Frontier::SpatialAcceleration::ClusterPyramid;
+
+//------------------------------------------------------------------------------------------------------------------------
+//                                                          STATISTICS
+//------------------------------------------------------------------------------------------------------------------------
+
+struct StageStats
+{
+    double MedianMs = 0.0;
+    double P95Ms    = 0.0;
+    double MinMs    = 0.0;
+    double MaxMs    = 0.0;
+};
+
+[[nodiscard]] StageStats Summarize(std::vector&lt;double&gt; Samples)
+{
+    StageStats Out {};
+    if (Samples.empty())
+    {
+        return Out;
+    }
+    std::sort(Samples.begin(), Samples.end());
+    const std::size_t Count = Samples.size();
+    Out.MedianMs = Samples[Count / 2];
+    Out.MinMs    = Samples.front();
+    Out.MaxMs    = Samples.back();
+    const std::size_t P95Index = static_cast&lt;std::size_t&gt;(std::ceil(0.95 * static_cast&lt;double&gt;(Count))) - 1u;
+    Out.P95Ms = Samples[std::min(P95Index, Count - 1u)];
+    return Out;
+}
+
+[[nodiscard]] double ElapsedMs(Clock::time_point Start, Clock::time_point End)
+{
+    return std::chrono::duration&lt;double, std::milli&gt;(End - Start).count();
+}
+
+//------------------------------------------------------------------------------------------------------------------------
+//                                                    FILE READ (I/O ONLY)
+//------------------------------------------------------------------------------------------------------------------------
+
+[[nodiscard]] bool ReadFileBytes(const std::filesystem::path&amp; Path, std::vector&lt;std::byte&gt;&amp; OutBytes)
+{
+    std::ifstream Stream(Path, std::ios::binary | std::ios::ate);
+    if (!Stream)
+    {
+        return false;
+    }
+    const std::streamsize Size = Stream.tellg();
+    Stream.seekg(0, std::ios::beg);
+    OutBytes.resize(static_cast&lt;std::size_t&gt;(Size));
+    if (Size &gt; 0 &amp;&amp; !Stream.read(reinterpret_cast&lt;char*&gt;(OutBytes.data()), Size))
+    {
+        return false;
+    }
+    return true;
+}
+
+//------------------------------------------------------------------------------------------------------------------------
+//                                      EXTRACTED: SMOOTH-TRIANGLE PYRAMID EXTRACTION (verbatim algorithm)
+//------------------------------------------------------------------------------------------------------------------------
+
+struct MirrorSmoothTriangle
+{
+    Axis3D   Corner0 {}, Corner1 {}, Corner2 {};
+    Axis3D   Normal0 {}, Normal1 {}, Normal2 {};
+    uint16_t MaterialSlotOverride = 0xFFFFu;
+};
+
+// Verbatim from AutoSpaceSpaceResourceRepository.cpp anonymous namespace (type name mirrored locally).
+void PopulateLocalSmoothTrianglesFromPyramid(
+    const Pyramid&amp;                       PyramidIn,
+    std::vector&lt;MirrorSmoothTriangle&gt;&amp;   OutSmoothTris)
+{
+    using namespace Frontier::Mathematics;
+    using namespace Frontier::SpatialAcceleration;
+
+    OutSmoothTris.clear();
+    for (const auto&amp; Cls : PyramidIn.Clusters)
+    {
+        if (Cls.HierarchyLevel != 0u)
+        {
+            continue;
+        }
+        for (uint32_t TriOrd = 0u; TriOrd &lt; Cls.TriangleCount; ++TriOrd)
+        {
+            const auto&amp; Tri = PyramidIn.Triangles[Cls.TriangleStartOffset + TriOrd];
+            const Axis3D P0 = PyramidIn.Positions[Tri.VertexIndex0];
+            const Axis3D P1 = PyramidIn.Positions[Tri.VertexIndex1];
+            const Axis3D P2 = PyramidIn.Positions[Tri.VertexIndex2];
+            const Axis3D CrossN = EvaluateCross(P1 - P0, P2 - P0);
+            if (EvaluateLengthSquared(CrossN) &lt;= 1.0e-12f)
+            {
+                continue;
+            }
+            const Axis3D FlatN = NormalizeAxis(CrossN, { 0.0f, 0.0f, 1.0f });
+            MirrorSmoothTriangle Entry {};
+            Entry.Corner0 = P0;
+            Entry.Corner1 = P1;
+            Entry.Corner2 = P2;
+            Entry.Normal0 = (Tri.PackedNormal0 != 0u)
+                ? NormalizeAxis(UnpackClusterOctahedralUnitVector(Tri.PackedNormal0), FlatN)
+                : FlatN;
+            Entry.Normal1 = (Tri.PackedNormal1 != 0u)
+                ? NormalizeAxis(UnpackClusterOctahedralUnitVector(Tri.PackedNormal1), FlatN)
+                : FlatN;
+            Entry.Normal2 = (Tri.PackedNormal2 != 0u)
+                ? NormalizeAxis(UnpackClusterOctahedralUnitVector(Tri.PackedNormal2), FlatN)
+                : FlatN;
+            Entry.MaterialSlotOverride = (Tri.MaterialOrdinal != 0u)
+                ? static_cast&lt;uint16_t&gt;(Tri.MaterialOrdinal)
+                : static_cast&lt;uint16_t&gt;(0xFFFFu);
+            OutSmoothTris.push_back(Entry);
+        }
+    }
+}
+
+//------------------------------------------------------------------------------------------------------------------------
+//                          EXTRACTED: REBUILD SHOWCASE SCENE ACCELERATION CORE (verbatim — current vs patch path)
+//------------------------------------------------------------------------------------------------------------------------
+
+struct SceneObjectMirror
+{
+    Axis3D                        CenterWorld {};
+    float                         UniformScale      = 1.0f;
+    Axis3D                        NonUniformScale   { 1.0f, 1.0f, 1.0f };
+    float                         RotationXDegrees  = 0.0f;
+    float                         RotationYDegrees  = 0.0f;
+    float                         RotationZDegrees  = 0.0f;
+    bool                          GlassShell        = false;
+    std::vector&lt;MirrorSmoothTriangle&gt; LocalSmoothTriangles {};
+};
+
+struct PrimMirror
+{
+    Axis3D Corner0 {};
+    Axis3D Edge01 {};
+    Axis3D Edge02 {};
+};
+
+struct PrimLoopResult
+{
+    std::vector&lt;PrimMirror&gt; Prims {};
+    Axis3D                  WorldMin {  1.0e30f,  1.0e30f,  1.0e30f };
+    Axis3D                  WorldMax { -1.0e30f, -1.0e30f, -1.0e30f };
+};
+
+// Current path (ShowcaseGalleryScene.cpp lines ~2036-2130): per-triangle full Euler rotation,
+// then a SECOND pass over WorldPrims for bounds.
+[[nodiscard]] PrimLoopResult BuildPrimsCurrent(const std::vector&lt;SceneObjectMirror&gt;&amp; Objects, std::size_t&amp; OutTriangleCount)
+{
+    using namespace Frontier::Mathematics;
+
+    PrimLoopResult Result {};
+    OutTriangleCount = 0u;
+    for (const SceneObjectMirror&amp; Obj : Objects)
+    {
+        if (Obj.UniformScale &lt;= 1.0e-4f || Obj.GlassShell || Obj.LocalSmoothTriangles.empty())
+        {
+            continue;
+        }
+        const Axis3D Scale3 {
+            Obj.UniformScale * std::max(1.0e-4f, Obj.NonUniformScale.X),
+            Obj.UniformScale * std::max(1.0e-4f, Obj.NonUniformScale.Y),
+            Obj.UniformScale * std::max(1.0e-4f, Obj.NonUniformScale.Z),
+        };
+        const Axis3D EulerDeg { Obj.RotationXDegrees, Obj.RotationYDegrees, Obj.RotationZDegrees };
+        const bool   HasRot = (std::fabs(EulerDeg.X) &gt; 1.0e-5f) ||
+                              (std::fabs(EulerDeg.Y) &gt; 1.0e-5f) ||
+                              (std::fabs(EulerDeg.Z) &gt; 1.0e-5f);
+        const Axis3D Center = Obj.CenterWorld;
+
+        for (const MirrorSmoothTriangle&amp; LocalTri : Obj.LocalSmoothTriangles)
+        {
+            const Axis3D L0 = HadamardMultiply(LocalTri.Corner0, Scale3);
+            const Axis3D L1 = HadamardMultiply(LocalTri.Corner1, Scale3);
+            const Axis3D L2 = HadamardMultiply(LocalTri.Corner2, Scale3);
+
+            const Axis3D W0 = Center + (HasRot ? RotateVectorByEulerZyxDegrees(L0, EulerDeg) : L0);
+            const Axis3D W1 = Center + (HasRot ? RotateVectorByEulerZyxDegrees(L1, EulerDeg) : L1);
+            const Axis3D W2 = Center + (HasRot ? RotateVectorByEulerZyxDegrees(L2, EulerDeg) : L2);
+
+            PrimMirror Prim {};
+            Prim.Corner0 = W0;
+            Prim.Edge01  = W1 - W0;
+            Prim.Edge02  = W2 - W0;
+            Result.Prims.push_back(Prim);
+
+            (void)RotateVectorByEulerZyxDegrees(LocalTri.Normal0, EulerDeg);
+            (void)RotateVectorByEulerZyxDegrees(LocalTri.Normal1, EulerDeg);
+            (void)RotateVectorByEulerZyxDegrees(LocalTri.Normal2, EulerDeg);
+            ++OutTriangleCount;
+        }
+    }
+
+    for (const PrimMirror&amp; P : Result.Prims)
+    {
+        const Axis3D V0 = P.Corner0;
+        const Axis3D V1 = P.Corner0 + P.Edge01;
+        const Axis3D V2 = P.Corner0 + P.Edge02;
+        Result.WorldMin.X = std::min({ Result.WorldMin.X, V0.X, V1.X, V2.X });
+        Result.WorldMin.Y = std::min({ Result.WorldMin.Y, V0.Y, V1.Y, V2.Y });
+        Result.WorldMin.Z = std::min({ Result.WorldMin.Z, V0.Z, V1.Z, V2.Z });
+        Result.WorldMax.X = std::max({ Result.WorldMax.X, V0.X, V1.X, V2.X });
+        Result.WorldMax.Y = std::max({ Result.WorldMax.Y, V0.Y, V1.Y, V2.Y });
+        Result.WorldMax.Z = std::max({ Result.WorldMax.Z, V0.Z, V1.Z, V2.Z });
+    }
+    return Result;
+}
+
+// Patch path (level_loading_improvements.patch): basis hoisted once per object,
+// bounds tracked in the SAME pass.
+[[nodiscard]] PrimLoopResult BuildPrimsHoisted(const std::vector&lt;SceneObjectMirror&gt;&amp; Objects, std::size_t&amp; OutTriangleCount)
+{
+    using namespace Frontier::Mathematics;
+
+    PrimLoopResult Result {};
+    OutTriangleCount = 0u;
+    for (const SceneObjectMirror&amp; Obj : Objects)
+    {
+        if (Obj.UniformScale &lt;= 1.0e-4f || Obj.GlassShell || Obj.LocalSmoothTriangles.empty())
+        {
+            continue;
+        }
+        const Axis3D Scale3 {
+            Obj.UniformScale * std::max(1.0e-4f, Obj.NonUniformScale.X),
+            Obj.UniformScale * std::max(1.0e-4f, Obj.NonUniformScale.Y),
+            Obj.UniformScale * std::max(1.0e-4f, Obj.NonUniformScale.Z),
+        };
+        const Axis3D EulerDeg { Obj.RotationXDegrees, Obj.RotationYDegrees, Obj.RotationZDegrees };
+        const bool   HasRot = (std::fabs(EulerDeg.X) &gt; 1.0e-5f) ||
+                              (std::fabs(EulerDeg.Y) &gt; 1.0e-5f) ||
+                              (std::fabs(EulerDeg.Z) &gt; 1.0e-5f);
+        Axis3D RotAxisX {}, RotAxisY {}, RotAxisZ {};
+        if (HasRot)
+        {
+            EvaluateEulerZyxBasisDegrees(EulerDeg, RotAxisX, RotAxisY, RotAxisZ);
+        }
+        const auto RotateWithBasis = [&amp;](const Axis3D&amp; V) noexcept -&gt; Axis3D {
+            return HasRot ? (RotAxisX * V.X + RotAxisY * V.Y + RotAxisZ * V.Z) : V;
+        };
+        const Axis3D Center = Obj.CenterWorld;
+
+        for (const MirrorSmoothTriangle&amp; LocalTri : Obj.LocalSmoothTriangles)
+        {
+            const Axis3D L0 = HadamardMultiply(LocalTri.Corner0, Scale3);
+            const Axis3D L1 = HadamardMultiply(LocalTri.Corner1, Scale3);
+            const Axis3D L2 = HadamardMultiply(LocalTri.Corner2, Scale3);
+
+            const Axis3D W0 = Center + RotateWithBasis(L0);
+            const Axis3D W1 = Center + RotateWithBasis(L1);
+            const Axis3D W2 = Center + RotateWithBasis(L2);
+
+            PrimMirror Prim {};
+            Prim.Corner0 = W0;
+            Prim.Edge01  = W1 - W0;
+            Prim.Edge02  = W2 - W0;
+            Result.Prims.push_back(Prim);
+
+            Result.WorldMin.X = std::min({ Result.WorldMin.X, W0.X, (W0.X + Prim.Edge01.X), (W0.X + Prim.Edge02.X) });
+            Result.WorldMin.Y = std::min({ Result.WorldMin.Y, W0.Y, (W0.Y + Prim.Edge01.Y), (W0.Y + Prim.Edge02.Y) });
+            Result.WorldMin.Z = std::min({ Result.WorldMin.Z, W0.Z, (W0.Z + Prim.Edge01.Z), (W0.Z + Prim.Edge02.Z) });
+            Result.WorldMax.X = std::max({ Result.WorldMax.X, W0.X, (W0.X + Prim.Edge01.X), (W0.X + Prim.Edge02.X) });
+            Result.WorldMax.Y = std::max({ Result.WorldMax.Y, W0.Y, (W0.Y + Prim.Edge01.Y), (W0.Y + Prim.Edge02.Y) });
+            Result.WorldMax.Z = std::max({ Result.WorldMax.Z, W0.Z, (W0.Z + Prim.Edge01.Z), (W0.Z + Prim.Edge02.Z) });
+
+            (void)RotateWithBasis(LocalTri.Normal0);
+            (void)RotateWithBasis(LocalTri.Normal1);
+            (void)RotateWithBasis(LocalTri.Normal2);
+            ++OutTriangleCount;
+        }
+    }
+    return Result;
+}
+
+[[nodiscard]] bool PrimsBitIdentical(const PrimLoopResult&amp; Left, const PrimLoopResult&amp; Right)
+{
+    if (Left.Prims.size() != Right.Prims.size())
+    {
+        return false;
+    }
+    if (std::memcmp(&amp;Left.WorldMin, &amp;Right.WorldMin, sizeof(Axis3D)) != 0 ||
+        std::memcmp(&amp;Left.WorldMax, &amp;Right.WorldMax, sizeof(Axis3D)) != 0)
+    {
+        return false;
+    }
+    for (std::size_t Index = 0u; Index &lt; Left.Prims.size(); ++Index)
+    {
+        if (std::memcmp(&amp;Left.Prims[Index], &amp;Right.Prims[Index], sizeof(PrimMirror)) != 0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+//------------------------------------------------------------------------------------------------------------------------
+//                                                      LOBBY MEASUREMENT
+//------------------------------------------------------------------------------------------------------------------------
+
+struct PerFileBytes
+{
+    std::filesystem::path Path;
+    std::vector&lt;std::byte&gt; Bytes;
+};
+
+void EmitStats(const char* Name, const StageStats&amp; Stats)
+{
+    std::cout &lt;&lt; "\"" &lt;&lt; Name &lt;&lt; "\":{"
+              &lt;&lt; "\"median\":" &lt;&lt; Stats.MedianMs
+              &lt;&lt; ",\"p95\":" &lt;&lt; Stats.P95Ms
+              &lt;&lt; ",\"min\":" &lt;&lt; Stats.MinMs
+              &lt;&lt; ",\"max\":" &lt;&lt; Stats.MaxMs &lt;&lt; "}";
+}
+
+[[nodiscard]] bool MeasureLobby(const std::filesystem::path&amp; ProjectRoot, const std::filesystem::path&amp; WorldPath)
+{
+    using namespace Frontier::Codecs;
+
+    constexpr uint32_t IterationCount = 30u;
+
+    // ---- Read + parse world container (I/O split) ----
+    std::vector&lt;double&gt; ReadWorldSamples, ParseWorldSamples;
+    std::vector&lt;double&gt; ReadRefsSamples, ParseMatsSamples, ParsePhotoSamples, ParseGeoSamples;
+    WorldSpaceDocumentModel WorldDoc {};
+
+    std::vector&lt;PerFileBytes&gt; MaterialFiles, PhotometryFiles, GeometryFiles;
+    std::vector&lt;std::string&gt;  MaterialPaths, PhotometryPaths, GeometryPaths;
+
+    std::vector&lt;GeometrySpaceDocument&gt; DecodedGeometries;   // final-iteration decode kept for Phase B
+    std::vector&lt;std::vector&lt;MirrorSmoothTriangle&gt;&gt; AssetTrisCache;  // per unique asset
+    std::vector&lt;SceneObjectMirror&gt;                 SceneObjects;
+
+    bool ReferenceListsReady = false;
+    bool                     IdenticalValidated = false;
+    bool                     BitIdentical = false;
+    std::size_t              PlacementTotal = 0u;
+    std::size_t              UniqueTriTotal = 0u;
+    std::size_t              PerPlacementTriTotal = 0u;
+
+    std::vector&lt;double&gt; SmoothCurrentSamples, SmoothDedupSamples;
+    std::vector&lt;double&gt; PrimsCurrentSamples, PrimsHoistedSamples;
+
+    for (uint32_t Iteration = 0u; Iteration &lt; IterationCount; ++Iteration)
+    {
+        // ---------- Phase A: I/O + decode (mirrors LoadLobbyFromDisk stages 0-5) ----------
+        std::vector&lt;std::byte&gt; WorldBytes;
+        const auto ReadStart = Clock::now();
+        if (!ReadFileBytes(WorldPath, WorldBytes))
+        {
+            std::cerr &lt;&lt; "FAIL read " &lt;&lt; WorldPath.string() &lt;&lt; "\n";
+            return false;
+        }
+        ReadWorldSamples.push_back(ElapsedMs(ReadStart, Clock::now()));
+
+        WorldSpaceDocumentModel Doc {};
+        const auto ParseStart = Clock::now();
+        std::string Diagnostic {};
+        if (!WorldSpaceDecoder::DecodeFromBytes(WorldBytes, Doc, Diagnostic))
+        {
+            std::cerr &lt;&lt; "FAIL decode world " &lt;&lt; WorldPath.string() &lt;&lt; ": " &lt;&lt; Diagnostic &lt;&lt; "\n";
+            return false;
+        }
+        ParseWorldSamples.push_back(ElapsedMs(ParseStart, Clock::now()));
+        WorldDoc = std::move(Doc);
+
+        if (!ReferenceListsReady)
+        {
+            MaterialPaths = WorldDoc.MaterialPalettePaths;
+            PhotometryPaths.clear();
+            if (!WorldDoc.SolarPhotometryPath.empty())
+            {
+                PhotometryPaths.push_back(WorldDoc.SolarPhotometryPath);
+            }
+            for (const auto&amp; Place : WorldDoc.AreaLuminairePlacements)
+            {
+                PhotometryPaths.push_back(Place.PhotometrySpacePath);
+            }
+            for (const auto&amp; Place : WorldDoc.MeasuredLuminairePlacements)
+            {
+                PhotometryPaths.push_back(Place.PhotometrySpacePath);
+            }
+            GeometryPaths.clear();
+            {
+                std::unordered_map&lt;std::string, bool&gt; Seen {};
+                for (const auto&amp; Place : WorldDoc.GeometryPlacements)
+                {
+                    if (Seen.emplace(Place.GeometrySpacePath, true).second)
+                    {
+                        GeometryPaths.push_back(Place.GeometrySpacePath);
+                    }
+                }
+            }
+            auto FillList = [&amp;](std::vector&lt;PerFileBytes&gt;&amp; OutList, const std::vector&lt;std::string&gt;&amp; Paths)
+            {
+                OutList.clear();
+                for (const auto&amp; Rel : Paths)
+                {
+                    PerFileBytes Entry {};
+                    Entry.Path = ProjectRoot / Rel;
+                    OutList.push_back(std::move(Entry));
+                }
+            };
+            FillList(MaterialFiles, MaterialPaths);
+            FillList(PhotometryFiles, PhotometryPaths);
+            FillList(GeometryFiles, GeometryPaths);
+            ReferenceListsReady = true;
+        }
+
+        // Read all referenced bytes (timed as one batch per category).
+        auto ReadAll = [&amp;](std::vector&lt;PerFileBytes&gt;&amp; Files) -&gt; bool
+        {
+            for (auto&amp; File : Files)
+            {
+                if (!ReadFileBytes(File.Path, File.Bytes))
+                {
+                    std::cerr &lt;&lt; "FAIL read " &lt;&lt; File.Path.string() &lt;&lt; "\n";
+                    return false;
+                }
+            }
+            return true;
+        };
+        const auto RefsStart = Clock::now();
+        if (!ReadAll(MaterialFiles) || !ReadAll(PhotometryFiles) || !ReadAll(GeometryFiles))
+        {
+            return false;
+        }
+        ReadRefsSamples.push_back(ElapsedMs(RefsStart, Clock::now()));
+
+        // Decode materials (timed batch).
+        const auto MatsStart = Clock::now();
+        for (auto&amp; File : MaterialFiles)
+        {
+            MaterialSpaceDocumentModel MatDoc {};
+            if (!MaterialDecoder::DecodeFromBytes(File.Bytes, MatDoc, Diagnostic))
+            {
+                std::cerr &lt;&lt; "FAIL material " &lt;&lt; File.Path.string() &lt;&lt; ": " &lt;&lt; Diagnostic &lt;&lt; "\n";
+                return false;
+            }
+        }
+        ParseMatsSamples.push_back(ElapsedMs(MatsStart, Clock::now()));
+
+        // Decode photometry (timed batch).
+        const auto PhotoStart = Clock::now();
+        for (auto&amp; File : PhotometryFiles)
+        {
+            PhotometrySpaceDocumentModel PhotoDoc {};
+            if (!PhotometrySpaceDecoder::DecodeFromBytes(File.Bytes, PhotoDoc, Diagnostic))
+            {
+                std::cerr &lt;&lt; "FAIL photometry " &lt;&lt; File.Path.string() &lt;&lt; ": " &lt;&lt; Diagnostic &lt;&lt; "\n";
+                return false;
+            }
+        }
+        ParsePhotoSamples.push_back(ElapsedMs(PhotoStart, Clock::now()));
+
+        // Decode geometries (timed batch, unique assets only — matches LoadLobbyFromDisk dedup).
+        const auto GeoStart = Clock::now();
+        DecodedGeometries.clear();
+        for (auto&amp; File : GeometryFiles)
+        {
+            GeometrySpaceDocument GeoDoc {};
+            if (!GeometryDecoder::DecodeFromBytes(File.Bytes, GeoDoc, Diagnostic))
+            {
+                std::cerr &lt;&lt; "FAIL geometry " &lt;&lt; File.Path.string() &lt;&lt; ": " &lt;&lt; Diagnostic &lt;&lt; "\n";
+                return false;
+            }
+            DecodedGeometries.push_back(std::move(GeoDoc));
+        }
+        ParseGeoSamples.push_back(ElapsedMs(GeoStart, Clock::now()));
+
+        // ---------- Build Phase B inputs once (untimed), after the final Phase A decode ----------
+        if (Iteration + 1u == IterationCount)
+        {
+            // Per-asset smooth triangles (inputs shared by both measured paths).
+            AssetTrisCache.clear();
+            AssetTrisCache.reserve(DecodedGeometries.size());
+            for (auto&amp; Geo : DecodedGeometries)
+            {
+                std::vector&lt;MirrorSmoothTriangle&gt; Tris {};
+                PopulateLocalSmoothTrianglesFromPyramid(Geo.ClusterHierarchy, Tris);
+                AssetTrisCache.push_back(std::move(Tris));
+            }
+
+            std::unordered_map&lt;std::string, std::size_t&gt; AssetIndexByPath {};
+            for (std::size_t Index = 0u; Index &lt; GeometryPaths.size(); ++Index)
+            {
+                AssetIndexByPath.emplace(GeometryPaths[Index], Index);
+            }
+
+            // Scene objects for the prim loop: per-placement local tris (current behaviour output).
+            SceneObjects.clear();
+            SceneObjects.reserve(WorldDoc.GeometryPlacements.size());
+            for (const auto&amp; Place : WorldDoc.GeometryPlacements)
+            {
+                const std::size_t AssetIdx = AssetIndexByPath.at(Place.GeometrySpacePath);
+                SceneObjectMirror Obj {};
+                Obj.CenterWorld         = Place.CenterWorld;
+                Obj.UniformScale        = Place.UniformScale;
+                Obj.NonUniformScale     = { Place.NonUniformScale.X, Place.NonUniformScale.Y, Place.NonUniformScale.Z };
+                Obj.RotationXDegrees    = Place.RotationXDegrees;
+                Obj.RotationYDegrees    = Place.RotationYDegrees;
+                Obj.RotationZDegrees    = Place.RotationZDegrees;
+                Obj.GlassShell          = Place.GlassShell;
+                PopulateLocalSmoothTrianglesFromPyramid(DecodedGeometries[AssetIdx].ClusterHierarchy, Obj.LocalSmoothTriangles);
+                SceneObjects.push_back(std::move(Obj));
+            }
+            PlacementTotal = WorldDoc.GeometryPlacements.size();
+            PerPlacementTriTotal = 0u;
+            for (const auto&amp; Obj : SceneObjects)
+            {
+                PerPlacementTriTotal += Obj.LocalSmoothTriangles.size();
+            }
+            UniqueTriTotal = 0u;
+            for (const auto&amp; Tris : AssetTrisCache)
+            {
+                UniqueTriTotal += Tris.size();
+            }
+        }
+    }
+
+    // ---------- Phase B: extracted CPU hot loops, 30 timed samples each on identical inputs ----------
+    {
+        std::unordered_map&lt;std::string, std::size_t&gt; AssetIndexByPath {};
+        for (std::size_t Index = 0u; Index &lt; GeometryPaths.size(); ++Index)
+        {
+            AssetIndexByPath.emplace(GeometryPaths[Index], Index);
+        }
+
+        for (uint32_t Iter = 0u; Iter &lt; IterationCount; ++Iter)
+        {
+            // Current behaviour: per-placement recompute (LoadLobbyFromDisk stage 5).
+            const auto CurrentStart = Clock::now();
+            std::size_t PlacementTriCount = 0u;
+            for (const auto&amp; Place : WorldDoc.GeometryPlacements)
+            {
+                const std::size_t AssetIdx = AssetIndexByPath.at(Place.GeometrySpacePath);
+                std::vector&lt;MirrorSmoothTriangle&gt; Tris {};
+                PopulateLocalSmoothTrianglesFromPyramid(DecodedGeometries[AssetIdx].ClusterHierarchy, Tris);
+                PlacementTriCount += Tris.size();
+            }
+            SmoothCurrentSamples.push_back(ElapsedMs(CurrentStart, Clock::now()));
+            (void)PlacementTriCount;
+
+            // Patch behaviour: dedup once per unique asset.
+            const auto DedupStart = Clock::now();
+            for (auto&amp; Geo : DecodedGeometries)
+            {
+                std::vector&lt;MirrorSmoothTriangle&gt; Tris {};
+                PopulateLocalSmoothTrianglesFromPyramid(Geo.ClusterHierarchy, Tris);
+            }
+            SmoothDedupSamples.push_back(ElapsedMs(DedupStart, Clock::now()));
+
+            // Prim loop — current path.
+            std::size_t TriCountA = 0u;
+            const auto PrimsAStart = Clock::now();
+            PrimLoopResult ResultA = BuildPrimsCurrent(SceneObjects, TriCountA);
+            PrimsCurrentSamples.push_back(ElapsedMs(PrimsAStart, Clock::now()));
+
+            // Prim loop — patch path.
+            std::size_t TriCountB = 0u;
+            const auto PrimsBStart = Clock::now();
+            PrimLoopResult ResultB = BuildPrimsHoisted(SceneObjects, TriCountB);
+            PrimsHoistedSamples.push_back(ElapsedMs(PrimsBStart, Clock::now()));
+
+            if (!IdenticalValidated)
+            {
+                BitIdentical = (TriCountA == TriCountB) &amp;&amp; PrimsBitIdentical(ResultA, ResultB);
+                IdenticalValidated = true;
+            }
+        }
+    }
+
+    // ---------- Phase C: parallel prefetch — faithful to LobbyGeometrySequence semantics ----------
+    // Geometry tasks queued first (patch order), then materials, then photometry; workers = patch's
+    // ResolveWorkerCount formula (clamp(hardware_concurrency-1, 1, 4)); atomic cursor work-claim;
+    // each task performs file read + decode exactly like ExecuteGeometryTask/ExecuteMaterialTask.
+    std::vector&lt;double&gt;    ParallelDecodeSamples;
+    std::size_t            ParallelWorkerCount = 0u;
+    std::atomic_size_t     ParallelFailures { 0u };
+    {
+        enum class PrefetchKind : uint8_t { Geometry = 0u, Material = 1u, Photometry = 2u };
+        struct PrefetchTask
+        {
+            PrefetchKind         Kind;
+            std::filesystem::path Source;
+        };
+        std::vector&lt;PrefetchTask&gt; Tasks;
+        Tasks.reserve(GeometryFiles.size() + MaterialFiles.size() + PhotometryFiles.size());
+        for (const auto&amp; File : GeometryFiles)  { Tasks.push_back({ PrefetchKind::Geometry,  File.Path }); }
+        for (const auto&amp; File : MaterialFiles)  { Tasks.push_back({ PrefetchKind::Material,  File.Path }); }
+        for (const auto&amp; File : PhotometryFiles){ Tasks.push_back({ PrefetchKind::Photometry,File.Path }); }
+
+        const unsigned int HardwareThreads = std::thread::hardware_concurrency();
+        if (HardwareThreads &gt; 1u)
+        {
+            const std::size_t Limit = std::clamp&lt;std::size_t&gt;(HardwareThreads - 1u, 1u, 4u);
+            ParallelWorkerCount = std::min(Limit, Tasks.size());
+        }
+
+        for (uint32_t Iter = 0u; Iter &lt; IterationCount; ++Iter)
+        {
+            const auto Start = Clock::now();
+            auto ExecuteTask = [&amp;](const PrefetchTask&amp; Task) -&gt; void
+            {
+                std::string TaskDiag {};
+                bool Ok = false;
+                if (Task.Kind == PrefetchKind::Geometry)
+                {
+                    GeometrySpaceDocument GeoDoc {};
+                    Ok = GeometryDecoder::DecodeFromFile(Task.Source, GeoDoc, TaskDiag);
+                }
+                else if (Task.Kind == PrefetchKind::Material)
+                {
+                    MaterialSpaceDocumentModel MatDoc {};
+                    Ok = MaterialDecoder::DecodeFromFile(Task.Source, MatDoc, TaskDiag);
+                }
+                else
+                {
+                    PhotometrySpaceDocumentModel PhotoDoc {};
+                    Ok = PhotometrySpaceDecoder::DecodeFromFile(Task.Source, PhotoDoc, TaskDiag);
+                }
+                if (!Ok)
+                {
+                    ParallelFailures.fetch_add(1u, std::memory_order_relaxed);
+                }
+            };
+
+            if (ParallelWorkerCount == 0u)
+            {
+                for (const auto&amp; Task : Tasks)
+                {
+                    ExecuteTask(Task);
+                }
+            }
+            else
+            {
+                std::atomic_size_t Cursor { 0u };
+                auto PullLoop = [&amp;]()
+                {
+                    while (true)
+                    {
+                        const std::size_t TaskIndex = Cursor.fetch_add(1u, std::memory_order_relaxed);
+                        if (TaskIndex &gt;= Tasks.size())
+                        {
+                            return;
+                        }
+                        ExecuteTask(Tasks[TaskIndex]);
+                    }
+                };
+                std::vector&lt;std::thread&gt; Workers {};
+                Workers.reserve(ParallelWorkerCount);
+                for (std::size_t WorkerIndex = 0u; WorkerIndex &lt; ParallelWorkerCount; ++WorkerIndex)
+                {
+                    Workers.emplace_back(PullLoop);
+                }
+                // The caller thread also work-steals (matches ResolveMaterial/ResolveGeometry in the patch).
+                PullLoop();
+                for (auto&amp; Worker : Workers)
+                {
+                    Worker.join();
+                }
+            }
+            ParallelDecodeSamples.push_back(ElapsedMs(Start, Clock::now()));
+        }
+    }
+
+    // ---- Byte totals ----
+    auto TotalBytes = [](const std::vector&lt;PerFileBytes&gt;&amp; Files) -&gt; std::size_t
+    {
+        std::size_t Sum = 0u;
+        for (const auto&amp; File : Files)
+        {
+            Sum += File.Bytes.size();
+        }
+        return Sum;
+    };
+
+    const std::size_t WorldBytesFinal = std::filesystem::file_size(WorldPath);
+    const std::size_t MatBytes = TotalBytes(MaterialFiles);
+    const std::size_t PhotoBytes = TotalBytes(PhotometryFiles);
+    const std::size_t GeoBytes = TotalBytes(GeometryFiles);
+
+    // ---- Emit JSON ----
+    std::cout &lt;&lt; "{";
+    std::cout &lt;&lt; "\"lobby\":\"" &lt;&lt; WorldPath.filename().string() &lt;&lt; "\"";
+    std::cout &lt;&lt; ",\"world_bytes\":" &lt;&lt; WorldBytesFinal;
+    std::cout &lt;&lt; ",\"counts\":{"
+              &lt;&lt; "\"materials\":" &lt;&lt; MaterialFiles.size()
+              &lt;&lt; ",\"photometry\":" &lt;&lt; PhotometryFiles.size()
+              &lt;&lt; ",\"geometry_unique\":" &lt;&lt; GeometryFiles.size()
+              &lt;&lt; ",\"placements\":" &lt;&lt; PlacementTotal
+              &lt;&lt; ",\"triangles_per_placement_total\":" &lt;&lt; PerPlacementTriTotal
+              &lt;&lt; ",\"triangles_unique_total\":" &lt;&lt; UniqueTriTotal
+              &lt;&lt; "}";
+    std::cout &lt;&lt; ",\"bytes\":{"
+              &lt;&lt; "\"materials\":" &lt;&lt; MatBytes
+              &lt;&lt; ",\"photometry\":" &lt;&lt; PhotoBytes
+              &lt;&lt; ",\"geometry\":" &lt;&lt; GeoBytes
+              &lt;&lt; ",\"total_refs\":" &lt;&lt; (MatBytes + PhotoBytes + GeoBytes)
+              &lt;&lt; "}";
+    std::cout &lt;&lt; ",\"stages\":{";
+    EmitStats("read_world", Summarize(ReadWorldSamples));        std::cout &lt;&lt; ",";
+    EmitStats("parse_world", Summarize(ParseWorldSamples));      std::cout &lt;&lt; ",";
+    EmitStats("read_refs_batch", Summarize(ReadRefsSamples));    std::cout &lt;&lt; ",";
+    EmitStats("parse_materials_batch", Summarize(ParseMatsSamples)); std::cout &lt;&lt; ",";
+    EmitStats("parse_photometry_batch", Summarize(ParsePhotoSamples)); std::cout &lt;&lt; ",";
+    EmitStats("parse_geometry_batch", Summarize(ParseGeoSamples));    std::cout &lt;&lt; ",";
+    EmitStats("smooth_tris_current_per_placement", Summarize(SmoothCurrentSamples)); std::cout &lt;&lt; ",";
+    EmitStats("smooth_tris_patch_dedup", Summarize(SmoothDedupSamples));            std::cout &lt;&lt; ",";
+    EmitStats("prims_current_rotate_plus_bounds2nd_pass", Summarize(PrimsCurrentSamples)); std::cout &lt;&lt; ",";
+    EmitStats("prims_patch_hoisted_plus_bounds_same_pass", Summarize(PrimsHoistedSamples)); std::cout &lt;&lt; ",";
+    EmitStats("parallel_prefetch_read_plus_decode", Summarize(ParallelDecodeSamples));
+    std::cout &lt;&lt; "}";
+    std::cout &lt;&lt; ",\"patch_paths_bit_identical\":" &lt;&lt; (BitIdentical ? "true" : "false");
+    std::cout &lt;&lt; ",\"parallel_workers\":" &lt;&lt; ParallelWorkerCount;
+    std::cout &lt;&lt; ",\"parallel_failures\":" &lt;&lt; ParallelFailures.load();
+    std::cout &lt;&lt; ",\"iterations\":" &lt;&lt; IterationCount;
+    std::cout &lt;&lt; "}\n";
+    return true;
+}
+
+} // namespace
+
+//------------------------------------------------------------------------------------------------------------------------
+//                                                          MAIN
+//------------------------------------------------------------------------------------------------------------------------
+
+int main(int Argc, char** Argv)
+{
+    if (Argc &lt; 2)
+    {
+        std::cerr &lt;&lt; "usage: LobbyDecodeBenchmark &lt;ProjectRoot (…/Projects/AutoSpace)&gt; [--all]\n";
+        return 1;
+    }
+    const std::filesystem::path ProjectRoot = Argv[1];
+    const std::filesystem::path LobbiesDir = ProjectRoot / "Content" / "Worlds" / "Lobbies";
+
+    std::vector&lt;std::filesystem::path&gt; WorldFiles {};
+    for (const auto&amp; Entry : std::filesystem::directory_iterator(LobbiesDir))
+    {
+        if (Entry.is_regular_file() &amp;&amp; Entry.path().extension() == ".WorldSpace")
+        {
+            WorldFiles.push_back(Entry.path());
+        }
+    }
+    std::sort(WorldFiles.begin(), WorldFiles.end());
+
+    std::cout &lt;&lt; "[\n";
+    bool First = true;
+    bool AllOk = true;
+    for (const auto&amp; World : WorldFiles)
+    {
+        if (!First)
+        {
+            std::cout &lt;&lt; ",\n";
+        }
+        First = false;
+        AllOk = MeasureLobby(ProjectRoot, World) &amp;&amp; AllOk;
+    }
+    std::cout &lt;&lt; "\n]\n";
+    return AllOk ? 0 : 2;
+}
+</pre>
+</div></details>
+<h3>13.5 Honest gaps (blocked / not run — never claimed as passing)</h3>
+<table>
+<tr><th>Gap</th><th>Why</th><th>Where it closes</th></tr>
+<tr><td>End-to-end <code>LoadLobbyFromDisk</code> wall time in-process</td><td>AutoSpace host requires MSVC + Vulkan SDK + interface SDK; full TU graph not linkable in sandbox within scope</td><td>Stage 0 timer on target</td></tr>
+<tr><td>Cold-cache / HDD I/O</td><td>Non-root (no <code>drop_caches</code>); no HDD device; VM backing unknown</td><td>Stage 0 with controlled cache state</td></tr>
+<tr><td>First-frame <code>PrepareWorldScene</code> (BVH4/CWBVH) + <code>SynchronizeSceneResources</code> (GPU)</td><td>Outside the decode harness; GPU/window unavailable</td><td>Stage 0 first-frame timing</td></tr>
+<tr><td>Lobbies 5–8 (procedural <code>LobbyLifecycle</code> path)</td><td>No <code>.WorldSpace</code> files on disk — different code path entirely</td><td>Separate measurement if that path matters</td></tr>
+<tr><td>Allocation/memory-bandwidth profile (category C)</td><td>Not separately instrumented (would need the instrumentation described in the brief — not added)</td><td>Stage 0 if CPU tail persists</td></tr>
+<tr><td>Windows/MSVC numbers of any kind</td><td>Sandbox is Linux/g++ only (repo Evidence rule: Linux check ≠ Windows verification)</td><td>Stage 0</td></tr>
+</table>
+</section>
+
+<!-- ============================================================ 14 ============================================================ -->
+<section id="s14">
+<h2><span class="num">14</span>Layout-build findings &amp; the acceleration archive (S0 implementation update, 2026-12-21)</h2>
+<p class="lead">Reconciliation of the decode-phase report (§3–§5) with the full-switch profile, plus measured before/after for the approved S1–S5 implementation.</p>
+
+<div class="callout warn"><b>Scope correction.</b> Sections 3–5 benchmark the <i>decode</i> phase (<code>LoadLobbyFromDisk</code>: 18.3–55.0 ms sequential, warm). The external <code>-pg</code> profile (17 builds, gprof 45.8+40.4+1.9%) of the full level switch ranks differently — its numbers are labelled <b>EXTERNAL</b> below: <code>FinalizeWorldSceneAcceleration</code> (world BVH + primitive normals) 5.49 s/45.8% and per-instance <code>ClusterPyramid::BuildFromPolygonNetwork</code> 4.83 s/40.4%, i.e. <b>layout build ≈ 86% of switch CPU</b>, switching wall time 168–1699 ms. Decode is ≈3% of a switch. The §5 ranking stands for the load phase only.</div>
+
+<h3>What was implemented (approved plan S1–S5)</h3>
+<table>
+<tr><th>Step</th><th>Change</th><th>Where</th><th>Status</th></tr>
+<tr><td><b>S1</b> world acceleration archive</td><td>Serialize + zstd-persist <code>SceneTree</code> (wide BVH) + <code>PrimitiveNormals</code>; key = content-revision digest over instance transforms + pyramid outputs; hit → deserialize &amp; skip 558 ms rebuild; miss → rebuild + write-back</td><td><code>WorldAccelerationArchive.{h,cpp}</code>, <code>LobbyLifecycle.cpp</code></td><td>Done, proven (below)</td></tr>
+<tr><td><b>S2</b> pyramid bake archive</td><td>Per-instance bake outputs persisted on first bake; key = field-wise FNV-1a of the bake input (padding-safe); hit → skip 825 ms bake</td><td><code>WorldAccelerationArchive.cpp</code> (<code>DigestPyramidBakeInput</code>)</td><td>Done, proven (below)</td></tr>
+<tr><td><b>S3</b> patch application</td><td>Parallel prefetch + smooth dedup + hoisted rotation/bounds + <code>stop_token</code></td><td>commit <code>978106f</code> (4 files)</td><td>Done, A/B-proven (below)</td></tr>
+<tr><td><b>S4</b> per-asset smooth</td><td>Isolated A/B proved no single extraction arrangement wins every load: extraction-inside-the-decode-task wins small loads, extraction-on-the-resolver wins large ones (≤2 cores). Shipped a calibrated rule + env overrides — <b>§15</b> has the full matrix; net vs the patch as committed: <b>−12.7%/−14.0%/−19.5%/−0.5%</b> (Lobbies 1–4)</td><td><code>LobbyGeometrySequence.h</code> (strategy + two-stage pipeline)</td><td>Done, proven (§15)</td></tr>
+<tr><td><b>S5</b> material decode</td><td>Geometry-first queue + caller work-steal overlap ≈7 ms of material decode: removing the overlap costs <b>+15.3% (L1)</b> / <b>+31.1% (L4)</b>; micro-split read 2.4 ms vs toml++ parse 7.0 ms; materials run on the resolver while the worker decodes, so a binary <code>.toml</code> bake would save ≈0 ms wall on measured content → <b>deferred</b> with rationale</td><td>P1 patch + A/B (<code>FRONTIER_LSEQ_MATERIALS</code>)</td><td>Done, proven (§15)</td></tr>
+</table>
+
+<h3>Measured results — this machine (2 vCPU Xeon, warm cache, Release + <code>FRONTIER_PROFILE=Editor</code>)</h3>
+<table>
+<tr><th>Path</th><th>Before</th><th>After</th><th>Δ</th><th>Evidence</th></tr>
+<tr><td><b>Layout build</b> (<code>InitializeSceneLayout</code>, Lobby 1, in-app)</td><td>2381.76 ms cold (38 bakes 825.45 ms, tree rebuild 558.08 ms, 37 sections 23.91 MB)</td><td><b>635.28 ms</b> warm (38 retrieved in 59.95 ms, tree retrieved 134.79 ms, 0 bakes)</td><td><b>−73.3% (3.75×)</b></td><td><code>/tmp/t3_run1.log</code>, <code>/tmp/t3_run2.log</code></td></tr>
+<tr><td><b>Decode path</b> (real <code>LoadLobbyFromDisk</code>, Lobby 1, n=3, harness)</td><td>68.6 / 75.9 / 76.5 ms (pre-patch rebuild)</td><td><b>41.0 / 46.3 ms</b> (patched; median run 51–54 ms under load)</td><td><b>−39…−45%</b></td><td>in-situ A/B, identical content, <code>/tmp/loadharness</code></td></tr>
+<tr><td><b>Archive correctness</b> (<code>FRONTIER_ACCELERATION_ARCHIVE=verify</code>)</td><td>—</td><td>38/38 pyramids byte-identical; world tree entries + normals identical (0 mismatch); directory 37 sections {type1:36, type0:1}</td><td><b>pass</b></td><td><code>/tmp/t3_verify.log</code>, Python struct parse of directory</td></tr>
+<tr><td>Decode micro-stages (30 samples/lobby, mirror bench)</td><td>sequential totals 55.0/39.4/48.4/18.3 ms (L1–L4)</td><td>patched composition: materials read+parse 9.3 ms, geometry decode+smooth+prim ≈16 ms (parallel), refs I/O ≈2.4 ms</td><td>all paths bit-identical, 0 failures</td><td><code>/tmp/loadbench/results_final.json</code></td></tr>
+</table>
+
+<h3>Archive design (naming per <code>SKILL-Naming.md</code>; "cache" is a blacklisted word)</h3>
+<table>
+<tr><th>Property</th><th>Value</th></tr>
+<tr><td>Directory</td><td><code>Projects/AutoSpace/AccelerationArchive/</code> — gitignored (root <code>.gitignore</code> + <code>!EngineContent/</code> negation to keep authored content), never committed</td></tr>
+<tr><td>File</td><td><code>FRNTARC1</code> preamble + section directory + zstd-3 payloads (raw fallback flag), atomic tmp-rename publish; Lobby 1 = 24.1 MB packed</td></tr>
+<tr><td>Section keys</td><td>Pyramid bakes: field-wise FNV-1a over the bake input fields (raw-bytes hashing was rejected — <code>Face</code> carries 5 B padding, run-unstable); world scene: content-revision digest over instance transforms + pyramid outputs</td></tr>
+<tr><td>Failure policy</td><td>Any miss/corrupt/unsupported → full rebuild + write-back on next miss; layout never fails because of the archive</td></tr>
+<tr><td>Toggle</td><td><code>FRONTIER_ACCELERATION_ARCHIVE</code> = <i>on</i> (default) | <code>off</code> | <code>verify</code> (rebuild-and-byte-compare every hit) | <code>debug</code></td></tr>
+<tr><td>Remaining gap</td><td><b>S8 Windows target not measured</b> (sandbox is Linux/g++ only; Windows binary = repo's Stage 0 deliverable) — same caveat as §13</td></tr>
+</table>
+</section>
+
+<!-- ============================================================ 15 ============================================================ -->
+<section id="s15">
+<h2><span class="num">15</span>Remaining-work verdicts: S4/S5 final + P3–P6 + S8 (measured 2026-12-21)</h2>
+<p class="lead">Rigorous A/B of everything the plan left open — each item confirmed as benefit or no-benefit with numbers, and shipped/rejected accordingly. All runs: this machine (2 vCPU), Release + <code>FRONTIER_PROFILE=Editor</code>, real <code>LoadLobbyFromDisk</code> via <code>/tmp/loadharness</code>, interleaved arms, medians.</p>
+
+<h3>S4 — smooth-extraction placement (re-opened, resolved, shipped)</h3>
+<p>The patch as committed extracts smooth triangles inside the decode task (worker-side). Isolated A/B proved that arrangement is <b>not uniformly best</b>: on ≤2 cores the single worker's queue is the critical path (decode 28.9 ms + extract 8.7 ms serial on Lobby 1), while small loads stay hot-cache bound. Three arrangements, n=10/arm, interleaved:</p>
+<table>
+<tr><th>Arrangement</th><th>L1 (34 assets)</th><th>L2 (22)</th><th>L3 (32)</th><th>L4 (8)</th></tr>
+<tr><td>InTask — extract inside the decode task (= patch as committed)</td><td>42.77 ms</td><td>31.62 ms</td><td>42.91 ms</td><td><b>12.55 ms</b></td></tr>
+<tr><td>OnCaller — extract on the resolving thread</td><td><b>35.70 ms</b></td><td>27.71 ms</td><td><b>33.73 ms</b></td><td>15.84 ms</td></tr>
+<tr><td><b>Shipped rule</b> (≤16 assets → InTask; larger → OnCaller at ≤2 cores; larger → InTask at &gt;2 cores)</td><td>37.34 ms<br><span class="muted">IQR [35.8, 38.6]</span></td><td>27.22 ms<br><span class="muted">IQR [26.8, 29.2]</span></td><td>34.52 ms<br><span class="muted">IQR [33.4, 35.4]</span></td><td>12.49 ms<br><span class="muted">IQR [12.2, 12.6]</span></td></tr>
+<tr><td><b>Shipped vs patch-as-committed</b></td><td><b>−12.7%</b></td><td><b>−14.0%</b></td><td><b>−19.5%</b></td><td>−0.5% (tie)</td></tr>
+</table>
+<p>Also shipped: a two-stage decode→extract pipeline (env-selectable via <code>FRONTIER_LSEQ_EXTRACT=pipeline</code>; measured 36.22/24.52/32.16/15.25 ms — kept as an A/B option, not the default because it loses Lobby 4). <b>Output invariance proven</b>: bundle fingerprint identical across all arrangements and the pre-patch build (L1 <code>0x203f8688278a5056</code>; per-lobby equality across 16/16 mode×lobby runs), 10/10 cancel tests graceful (delays 0–30 ms, all three modes, exit 0, no hangs). Evidence: <code>/tmp/final_results.tsv</code>, <code>/tmp/pipeline_results.tsv</code>, <code>/tmp/strategy_results.tsv</code>.</p>
+
+<h3>S5 — material scheduling (confirmed: keep; bake still deferred)</h3>
+<table>
+<tr><th>Lobby</th><th>Overlap shipped (materials ∥ geometry)</th><th>Materials forced serial pre-worker</th><th>Overlap benefit</th></tr>
+<tr><td>L1</td><td>38.31 ms</td><td>45.24 ms</td><td><b>removing it costs +6.92 ms (+15.3%)</b></td></tr>
+<tr><td>L4</td><td>16.49 ms</td><td>23.94 ms</td><td><b>removing it costs +7.45 ms (+31.1%)</b></td></tr>
+</table>
+<p>n=10/arm interleaved (<code>FRONTIER_LSEQ_MATERIALS=serial</code> A/B switch, kept for S8 re-runs). Materials decode on the caller while the worker decodes geometry — the ≈7 ms material parse (read 2.4 + toml++ 7.0, L1 micro-split) is therefore <b>hidden off the critical path</b>; a binary <code>.toml</code> bake would save ≈0 ms wall on measured content (worker-bound on L1–3, caller not critical on L4) → bake stays deferred.</p>
+
+<h3>P3 — packed archive + read-ahead: REJECTED (Stage-3 gate not met)</h3>
+<table>
+<tr><th>Measurement (L1, n=8/arm, evict per cold run)</th><th>Value</th></tr>
+<tr><td>Warm load wall</td><td>45.94 ms median</td></tr>
+<tr><td>Content-cold load wall (page cache evicted)</td><td>55.69 ms median</td></tr>
+<tr><td>Cold penalty = storage share of a cold load</td><td><b>+9.75 ms = 17.5%</b> — below the roadmap's &gt;30% pack gate</td></tr>
+<tr><td>Warm file-read syscall time (LD_PRELOAD shim, 35.2 MB / 3 loads)</td><td>≈6.8 ms ≈ 2.3 ms/load ≈ 6% of warm load</td></tr>
+</table>
+
+<h3>P4 — zstd frame-parallel packs: REJECTED (measured CPU loss)</h3>
+<table>
+<tr><th>Measurement (all 181 content files, 29.65 MB, level 3)</th><th>Value</th></tr>
+<tr><td>Compressed size</td><td>4.94 MB (16.7%) — roundtrip byte-identical ✓</td></tr>
+<tr><td>Compress / decompress CPU</td><td>87.75 ms / <b>24.19 ms</b></td></tr>
+<tr><td>Warm: packed (read 4.94 MB ≈1.1 ms + decompress 24.2 ms) vs plain threaded read</td><td>≈25.3 vs 3.56 ms → <b>+21.7 ms regression</b></td></tr>
+<tr><td>Cold: packed ≈6.5 + 24.2 ms vs plain threaded cold</td><td>≈30.7 vs 24.11 ms → <b>+6.6 ms regression</b></td></tr>
+</table>
+
+<h3>P5 — async file I/O (io_uring/IOCP): REJECTED (warm regression, marginal cold gain)</h3>
+<table>
+<tr><th>Bulk reads of the 181-file set (per-method eviction, n=5–6)</th><th>Sequential</th><th>Threaded ×2 (P1-style)</th><th>io_uring (batch 32)</th></tr>
+<tr><td>Warm</td><td>6.59 ms (open 0.29 + read 6.30)</td><td><b>3.56 ms</b></td><td>6.48 ms → <b>+2.9 ms vs threads</b></td></tr>
+<tr><td>Cold</td><td>38.73 ms</td><td>24.11 ms</td><td><b>20.30 ms</b> (−3.8 ms vs threads)</td></tr>
+</table>
+<p>io_uring works in this sandbox (setup probe OK), so this is a measured rejection: async batching wins only on cold (≈−1.5 ms scaled to the load's read set) and <b>regresses warm</b>, where P1's threaded sync reads are already optimal. Platform IOCP code is not justified by these numbers.</p>
+
+<h3>P6 — progress UX: NO SPEED BENEFIT (confirmed by measurement)</h3>
+<p>Progress tick cost (atomic increment + <code>steady_clock::now</code>): <b>37.4 ns/tick</b>; at 60 Hz over the 635 ms warm layout that is <b>1.42 µs total</b> — wall-time effect ≈ 0. P6 is a perceived-latency feature, not a loading speedup; it stays deferred as a UX decision.</p>
+
+<h3>S8 — Windows Stage 0: BLOCKED in this sandbox, ready to run</h3>
+<table>
+<tr><th>Check</th><th>Result</th></tr>
+<tr><td>Windows toolchain present? (<code>x86_64-w64-mingw32-g++</code>, <code>clang-cl</code>, <code>cl</code>, <code>wine</code>, <code>docker</code>)</td><td><b>All absent</b> — no Windows build or measurement is possible here</td></tr>
+<tr><td>Portability of the new code (POSIX-only API scan of archive/sequence/lifecycle)</td><td><b>Clean</b> — only <code>std::filesystem</code>/<code>std::ifstream</code>/<code>std::ofstream</code>/zstd</td></tr>
+<tr><td>On-target A/B switches shipped</td><td><code>FRONTIER_ACCELERATION_ARCHIVE=on|off|verify|debug</code>, <code>FRONTIER_LSEQ_EXTRACT=worker|caller|pipeline</code>, <code>FRONTIER_LSEQ_MATERIALS=serial</code></td></tr>
+<tr><td>What Stage 0 still needs</td><td>The user's Windows machine: 30× lobby loads cold+warm (median/p95), archive verify run, and the S4 A/B re-run on that core count</td></tr>
+</table>
+</section>
+
+<section id="s16">
+<h2>&#167;16 &#8212; Further-speed research: where time actually goes (2026-12-21, measured)</h2>
+<p class="muted">Triggered by: "is this the fastest&#8230; I still think shading and material take too long." Method: temporary
+env-gated phase timing (<code>FRONTIER_PHASE_TIMES=1</code>) inside <code>LoadLobbyFromDisk</code>,
+<code>InitializeSceneLayout</code> and <code>AppendSurfaceEntity</code> &#8212; <b>instrumentation was reverted after
+measurement; the tree is clean at <code>f589e5a</code></b>. Plus two /tmp benches on real content:
+<code>/tmp/containersplit</code> (container-vs-extract split over all 62 materials + 93 geometry files) and
+<code>loadharness &#8230; micro</code> (digest variants + extraction-vs-memcpy on the loaded bundle).</p>
+
+<h3>A. Load path &#8212; warm phase breakdown (L1, caller-sequential &#8776; 34.5 ms)</h3>
+<table>
+<tr><th>Phase</th><th>Median ms</th><th>Share</th><th>Note</th></tr>
+<tr><td><code>world_doc</code> (.WorldSpace manifest)</td><td>2.0</td><td>6%</td><td>TOML manifest of placements</td></tr>
+<tr><td><b><code>materials</code> (decode + register)</b></td><td><b>8.2</b></td><td><b>24%</b></td><td>43 files &#8776; 0.16 ms each &#8212; sequential on caller</td></tr>
+<tr><td><code>photometry</code></td><td>0.4</td><td>1%</td><td>&#8212;</td></tr>
+<tr><td><b><code>geometry_assembly</code> (resolve + extract + assemble)</b></td><td><b>16.4</b></td><td><b>48%</b></td><td>includes smooth-normal extraction &#8776; 7.5&#8211;10 ms; worker decode &#8776; 28 ms runs hidden underneath</td></tr>
+<tr><td><code>rebuild_bounds</code> (world prims + normals)</td><td>7.4</td><td>21%</td><td>per-triangle transform of 121k smooth tris &#8212; "shading" work</td></tr>
+<tr><td><b>total</b></td><td><b>&#8776; 34.5</b></td><td>100%</td><td>matches harness medians (35.5&#8211;45.3 ms incl. process start)</td></tr>
+</table>
+
+<h3>B. Where decode time really goes (real files &#8212; <code>/tmp/containersplit</code>)</h3>
+<table>
+<tr><th>Finding</th><th>Measured</th></tr>
+<tr><td>Container format</td><td>Two-tier hybrid: small TOML manifest + 64&#160;B-aligned <b>binary sections &#8776; 99% of file bytes</b> (files are already binary &#8212; "toml++" in earlier stage names was the manifest + section verify, not the payload)</td></tr>
+<tr><td>Decode split (geometry, median/file)</td><td>container &#8776; 63% / extract &#8776; 37%; container = file read + manifest + <b>byte-wise FNV-1a checksum over every section's bytes</b> (<code>SpaceContainerCodec.cpp:609</code>)</td></tr>
+<tr><td>Geometry totals</td><td>0.72 ms/file median; all 93 files = 61 ms (L1's 34 &#8776; the 27&#8211;29 ms worker decode &#10003; reconciles)</td></tr>
+<tr><td>Material totals</td><td>0.16 ms/file; L1's 43 &#8776; 7 ms &#10003; reconciles the 8.2 ms phase (3&#160;KB files, manifest-TOML + lobe extract)</td></tr>
+</table>
+
+<h3>C. Layout path &#8212; warm phase breakdown (L1, 654&#8211;661 ms total)</h3>
+<table>
+<tr><th>Phase</th><th>Median ms</th><th>Share</th></tr>
+<tr><td>shared_assets (vehicle decode + photometry + class)</td><td>7.8</td><td>1%</td></tr>
+<tr><td>prep (clear + archive open + materials register)</td><td>0.4</td><td>&#8776;0</td></tr>
+<tr><td><b>builder (procedural level build)</b></td><td><b>520</b></td><td><b>79%</b></td></tr>
+<tr><td style="padding-left:2em">&#8212; Level.cpp mesh construction (outside Append)</td><td>&#8776; 290</td><td>44%</td></tr>
+<tr><td style="padding-left:2em">&#8212; append_total (38 calls)</td><td>230</td><td>35%</td></tr>
+<tr><td style="padding-left:3em">&#8212;&#8212; <b>digest <code>DigestPyramidBakeInput</code></b></td><td><b>163</b></td><td><b>25%</b></td></tr>
+<tr><td style="padding-left:3em">&#8212;&#8212; pyramid retrieve &#215;38</td><td>62</td><td>9%</td></tr>
+<tr><td>flush</td><td>0.03</td><td>&#8212;</td></tr>
+<tr><td><b>finalize</b> (revision digest + tree retrieve)</td><td><b>133</b></td><td><b>20%</b></td></tr>
+<tr><td style="padding-left:2em">&#8212; revision digest (<code>ComputeWorldSceneRevision</code>)</td><td>22</td><td>3%</td></tr>
+<tr><td style="padding-left:2em">&#8212; world-tree retrieve (~68k entries)</td><td>&#8776; 111</td><td>17%</td></tr>
+</table>
+<p class="muted">User's "shading and material take too long" maps to: <b>shading = digest hashing face-shading +
+corner-normal data (163 ms, 25%)</b> + pyramid retrieval (62 ms) + revision (22 ms); materials are cheap in the
+layout path (0.4 ms) but are the #2 item in the load path (8.2 ms).</p>
+
+<h3>D. Digest benchmark &#8212; real content, current vs faster mixes</h3>
+<table>
+<tr><th>Variant</th><th>File networks (2.70 ms base)</th><th>Projected layout (163 ms base)</th><th>Notes</th></tr>
+<tr><td>current byte-wise FNV-1a (as shipped)</td><td>2.70 ms</td><td>163 ms (measured live)</td><td>1 dependent multiply per byte</td></tr>
+<tr><td>u64 single-step FNV</td><td>1.03 ms (2.6&#215;)</td><td>&#8776; 61 ms</td><td>one step per &#8804;8-byte field</td></tr>
+<tr><td><b>FNV &#215;4 interleaved accumulators</b></td><td><b>0.29 ms (9.3&#215;)</b></td><td><b>&#8776; 17 ms</b></td><td>breaks the serial multiply chain (ILP)</td></tr>
+<tr><td>splitmix64 finalizer &#215;4</td><td>0.42 ms (6.4&#215;)</td><td>&#8776; 25 ms</td><td>no multiply dependency at all</td></tr>
+</table>
+<p class="muted">Stability gate: repeated digest = identical (stable=1); one-vertex flip changes it (flip_changes=1).
+Digest volume: layout networks = 1.57&#160;M verts / 1.58&#160;M edges / 525&#160;k faces / 4.73&#160;M normal floats &#8776; 150&#160;MB &#8212;
+<b>the layout's procedural meshes carry &#8776; 69&#215; more vertices than the file-based meshes of the same lobby</b>
+(22.9&#160;k verts total), which is why builder + digest + pyramid costs are all density-driven. Cross-path density
+parity is an open question flagged for investigation (visual-equivalence proof required before any density change).</p>
+
+<h3>E. Extraction vs persistence (load path, 34 file pyramids)</h3>
+<table>
+<tr><th>Operation</th><th>Measured</th><th>Headroom</th></tr>
+<tr><td>smooth-triangle extraction (current)</td><td>7.5&#8211;10.1 ms (121,019 tris)</td><td>&#8212;</td></tr>
+<tr><td>memcpy persist round-trip of the same arrays</td><td>0.57&#8211;0.76 ms</td><td><b>13&#8211;17&#215;</b> if precomputed normals are persisted (archive section or geometry container)</td></tr>
+</table>
+
+<h3>F. Headroom table &#8212; what is reducible, with the lever</h3>
+<table>
+<tr><th>Path / item</th><th>Now</th><th>Projected</th><th>Lever (needs approval)</th></tr>
+<tr><td>Load: materials</td><td>8.2 ms</td><td>&#8776; 1.5 ms</td><td>binary Tier-2 sections for lobe parameters (container already supports them)</td></tr>
+<tr><td>Load: extraction</td><td>7.5&#8211;10 ms</td><td>&#8776; 0.7 ms</td><td>persist precomputed smooth normals</td></tr>
+<tr><td>Load: rebuild_bounds</td><td>7.4 ms</td><td>&#8776; 4 ms</td><td>parallel per-object transform loop</td></tr>
+<tr><td>Load: world_doc</td><td>2.0 ms</td><td>&#8776; 0.3 ms</td><td>binary manifest sections</td></tr>
+<tr><td>Load: worker geometry decode</td><td>27&#8211;29 ms CPU</td><td>&#8776; 12&#8211;15 ms</td><td>skip or upgrade section FNV (xxhash/CRC64) &#8212; engine-format decision</td></tr>
+<tr><td><b>Load total (warm)</b></td><td><b>&#8776; 34.5 ms</b></td><td><b>&#8776; 15 ms</b></td><td>sum of the above (&#8722;56%)</td></tr>
+<tr><td>Layout: digest</td><td>163 ms</td><td>&#8776; 17 ms</td><td>4-way ILP word-wise hash (key change &#8658; one-time section rebuild, self-healing)</td></tr>
+<tr><td>Layout: revision</td><td>22 ms</td><td>&#8776; 3 ms</td><td>same hash change</td></tr>
+<tr><td>Layout: pyramid retrieve + tree retrieve</td><td>62 + 111 ms</td><td>&#8776; 70&#8211;90 ms combined</td><td>parallel prefetch (sections are independent)</td></tr>
+<tr><td>Layout: Level.cpp procedural build</td><td>&#8776; 290 ms</td><td>unknown</td><td>needs per-site instrumentation first; density-parity question</td></tr>
+<tr><td><b>Layout total (warm)</b></td><td><b>&#8776; 658 ms</b></td><td><b>&#8776; 480&#8211;500 ms</b></td><td>approved levers only; builder remains the wall</td></tr>
+</table>
+
+<p class="muted">Repro: <code>FRONTIER_PHASE_TIMES=1</code> instrumentation (reverted &#8212; reapply from this section's
+description if needed), <code>/tmp/containersplit &lt;materials&gt; &lt;geometry&gt;</code>,
+<code>/tmp/loadharness &lt;root&gt; 1 1 micro</code>. All numbers warm, 2 vCPU sandbox; fingerprints re-verified
+after revert (L1 <code>0x203f8688278a5056</code>, app layout-complete exit 0).</p>
+</section>
+
+<section id="s17">
+<h2>&#167;17 &#8212; Density-parity investigation: layout vs file content (2026-12-21, measured)</h2>
+<p class="muted">Triggered by &#167;16's flag: layout networks carried &#8776;69&#215; the vertices of the file-based meshes for
+the same lobby. Method: temporary per-append instrumentation (StableId / faces / verts / pyramid-level-0 / digest ms &#8212;
+<b>reverted, tree clean</b>), per-file <code>GEOSTAT</code> extraction over all 93 geometry files, L1 placement list
+from <code>StudioLobby1Cyclorama.WorldSpace</code>, and source tracing of the bake/export path.</p>
+
+<h3>A. Per-object parity (L1: 38 layout appends vs 34 referenced files)</h3>
+<table>
+<tr><th>Object group</th><th>Layout faces</th><th>File pyramid l0</th><th>Ratio</th></tr>
+<tr><td>Vehicles &#215;15 (3 bodies + 12 wheels)</td><td>78,114</td><td>78,114</td><td><b>1.00&#215; exact</b></td></tr>
+<tr><td>studio-cyclorama / studio-floor / fx-emissive-orb</td><td>3,470</td><td>3,470</td><td><b>1.00&#215; exact</b></td></tr>
+<tr><td>rig-key-fixture vs Barn_Door_Fresnel_Fixture</td><td>56,624</td><td>2,006</td><td>28.2&#215;</td></tr>
+<tr><td>rig-umbrella-fixture vs Parabolic_Umbrella_Modifier</td><td>48,148</td><td>1,244</td><td><b>38.7&#215;</b></td></tr>
+<tr><td>rig-accent-fixture vs (fresnel-class file)</td><td>45,870</td><td>&#8776;2,006</td><td>&#8776;23&#215;</td></tr>
+<tr><td>rig-rim-fixture vs Rim_LED_Panel_Fixture</td><td>41,744</td><td>1,380</td><td>30.3&#215;</td></tr>
+<tr><td>rig-cam-a-tripod vs Cinema_Tripod_A</td><td>27,854</td><td>2,200</td><td>12.7&#215;</td></tr>
+<tr><td>rig-dolly-track-straight vs Straight_Cinema_Dolly_Track</td><td>29,136</td><td>1,980</td><td>14.7&#215;</td></tr>
+<tr><td>rig-cam-a-body vs Cinema_Camera_A</td><td>19,760</td><td>4,100</td><td>4.8&#215;</td></tr>
+<tr><td>prop-workstation vs Tether_Workstation_Desk</td><td>12,092</td><td>720</td><td>16.8&#215;</td></tr>
+<tr><td>prop-grip-cases vs Grip_Cases_Floor_Mats</td><td>12,620</td><td>404</td><td>31.2&#215;</td></tr>
+<tr><td>studio-ceiling vs Ribbed_Ceiling_Truss</td><td>13,972</td><td>1,812</td><td>7.7&#215;</td></tr>
+<tr><td><b>Totals</b></td><td><b>525,032</b></td><td><b>121,022</b></td><td>4.3&#215; overall; <b>environment-only 446,918 vs 39,438 = 11.3&#215;</b></td></tr>
+</table>
+<p class="muted">Two unmatched layout props (prop-cstand-flag 25,976 + prop-cstand-reflector 33,052) have no L1 file at all;
+several files (4_Bogie dolly carriage, Curved track) have no layout counterpart. Per-object digest time scales linearly
+with faces (rig-key-fixture 56,624 faces = 17.67 ms; top-4 fixtures = 59.8 of the 163 ms total).</p>
+
+<h3>B. Root cause &#8212; two generations of the same scene</h3>
+<table>
+<tr><th>Fact</th><th>Evidence</th></tr>
+<tr><td>Pyramids preserve density exactly on both sides</td><td>layout <code>pyr_l0 == faces</code> for all 38 appends; file l0 = extraction triangle count (121,019 &#8776; 121,022 summed)</td></tr>
+<tr><td>Layout fixtures = full GLB imports, no decimation</td><td><code>ConstructStudioKitSurface(&quot;FresnelSpotLight.glb&quot;)</code> pushes every cached GLB triangle (<code>WorkspaceProceduralSurface.cpp:5090</code>); 44 git-tracked GLBs at <code>Content/Geometry/StudioKit/</code></td></tr>
+<tr><td>Layout fixture titles have <b>no</b> matching files</td><td>layout DisplayTitle &quot;StudioKit 2kW Fresnel Spot Light&quot; &#8594; no <code>StudioKit_2kW_*</code> file exists among the 93; file names (&quot;Barn_Door_Fresnel_Fixture&quot;) follow an older naming scheme</td></tr>
+<tr><td>Files are stale Gen-1 artifacts</td><td><code>BakeLobbyToDisk</code> (procedural layout &#8594; export, <code>AutoSpaceSpaceResourceRepository.cpp:206</code>) has <b>no in-repo caller</b> &#8212; content was staged once and never re-exported; single-commit history (107244f) prevents dating the split</td></tr>
+<tr><td>Editor disk-open shows Gen-1, app shows Gen-2</td><td><code>LoadLobbyFromDisk</code> &#8594; <code>AutoSpaceEditorSceneAdapter.cpp:163</code>; <code>InitializeSceneLayout</code> &#8594; runtime lifecycle :137/:163 + editor :198</td></tr>
+</table>
+
+<h3>C. Options (density decision)</h3>
+<table>
+<tr><th>Option</th><th>Effect</th><th>Cost / risk</th></tr>
+<tr><td><b>A. Re-bake files from current layout</b></td><td>Parity restored at Gen-2 density; editor view = app view; also the natural vehicle for the approved checksum format-v2 re-bake (one bake event covers both)</td><td>Content/Geometry grows &#8776;3&#8211;4&#215; (L1 env 39k &#8594; 447k tris); load path extraction/bounds/decode rise &#8776;load 34.5 &#8594; &#8776;50&#8211;60 ms; needs a bake entry point (none exists in-repo)</td></tr>
+<tr><td><b>B. Accept the generation split</b></td><td>Zero work; app (Gen-2) stays canonical; files remain a legacy view</td><td>Editor disk-open keeps showing stale, lower-detail lobby; parity gap stays undocumented in-product (would be recorded here only)</td></tr>
+<tr><td><b>C. Slim the layout to file density</b></td><td>Layout 658 &#8594; &#8776;350&#8211;400 ms estimated (digest 163&#8594;&#8776;50, builder &#8776;proportional, pyramid retrieve &#8776;&#8531;); load path untouched</td><td><b>Visible detail reduction</b> on fixtures/tripods/props in the app &#8212; requires visual sign-off (screenshots A/B) per no-shortcuts rule</td></tr>
+</table>
+<p class="muted">Repro: <code>/tmp/containersplit</code> GEOSTAT lines; <code>/tmp/layout_appends.txt</code> (38 APPEND rows);
+placement list via <code>grep -a &apos;.GeometrySpace&apos; Content/Worlds/Lobbies/StudioLobby1Cyclorama.WorldSpace</code>.
+Instrumentation reverted; L1 fingerprint <code>0x203f8688278a5056</code> and layout-complete re-verified after revert.</p>
+</section>
+
+<section id="s18">
+<h2>18 · Q2 implementation wave — four approved load-path optimizations (all measured, all gated)</h2>
+
+<p>Per the density ruling (§17), the Gen-1 files are content-stale but the <em>code</em> optimizations
+approved alongside Q1 were implemented immediately; the content re-bake to Gen-2 parity folds into the
+Q3 checksum-format event as one write. Every item below landed with an A/B on this machine
+(2 vCPU Xeon 2.60 GHz, Debian 12, g++ 12.2.0, Release).</p>
+
+<table>
+<thead><tr><th>#</th><th>Item</th><th>Mechanism</th><th>Measured</th><th>Content/gate proof</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Persist smooth normals</td>
+<td><code>AccelerationArchive</code> gains a <code>SmoothTriangles</code> section (raw, keyed by
+<code>DigestPyramidOutput</code>); the geometry sequence retrieves it in
+<code>FinalizeGeometryExtract</code> or extracts once and registers (self-healing, mirrors the
+pyramid path). Empty arrays are never registered (no rewrite loops). Verify mode re-extracts and
+field-compares every hit.</td>
+<td>Extract (7.5–10.1 ms standalone) replaced by raw section read+memcpy: <strong>−0.9 ms</strong>
+load median at Gen-1 density (36.47 → 35.53, n=20). First load pays a one-time
+<strong>244 ms</strong> full-archive rewrite (24 MB carry + new sections); steady state = zero
+writes. At Gen-2 density (§17, 3.7× triangles) extraction grows to ≈30 ms while the raw read
+grows proportionally smaller in CPU terms — remeasured at the Q3 re-bake.</td>
+<td>L1 fingerprint <code>0x203f8688278a5056</code> with archive <code>off</code> and <code>on</code>;
+<code>FRONTIER_ACCELERATION_ARCHIVE=verify</code>: <strong>68× SmoothVerify OK, 0 MISMATCH</strong>
+(34 unique geometries × 2 loads); cancel path unchanged (<code>ok=0 cancelled=1</code>).</td></tr>
+
+<tr><td>2</td><td>Parallel world-bounds rebuild</td>
+<td><code>RebuildShowcaseSceneAcceleration</code>: offset-indexed parallel fill — prefix-sum object
+offsets (identical <code>SourceFaceIndex</code>/append order), triangle-mass-balanced worker splits,
+per-thread bounds merged under a mutex. Scenes &lt; 20 k triangles keep the serial loop (thread-spawn
+not worth it); split by triangle mass because an object-count split leaves one worker with the big
+rigs.</td>
+<td>Same-binary A/B (threshold flip), 133 293 prims:
+<strong>serial 7.86 ms → parallel 6.40 ms (−18.6 %)</strong>, workers 67 039 / 66 254 tris
+(balanced). Scaling is limited by shared L3/memory bandwidth on 2 cores, not by thread imbalance —
+a compute-bound control (Python multiprocessing) scales 1.96× on the same box, so the loop itself is
+bandwidth-bound.</td>
+<td>Fingerprint golden; balanced split deterministic (fixed offsets); cancel + render gates green;
+instrumentation fully reverted (zero <code>RebuildBounds</code> traces in the shipped file).</td></tr>
+
+<tr><td>3</td><td>Binary Tier-2 material lobes</td>
+<td><code>MaterialEncoder</code> writes the 11 optical lobe structs as an <code>.OpenPbrLobes</code>
+binary section (<code>'OBL1'</code> magic + schema version, POD round-trip with compile-time
+trivially-copyable asserts) and stops writing the ~400-key <code>OpenPbrParameters</code> TOML table;
+the human-readable <code>MaterialName</code> stays in the manifest. Decoder keeps the TOML path for
+old files (dual-format).</td>
+<td>All <strong>62</strong> <code>.MaterialSpace</code> files re-encoded in place (20.6 ms):
+decode-all <strong>12.08 → 3.30 ms (−73 %, 3.7×)</strong>, container bytes
+<strong>208 448 → 148 160 (−29 %)</strong>. Load wall for this lobby is material-overlap-bound
+(materials decode under the geometry critical path), so the wall is unchanged by this item alone —
+the CPU saving is real and compounds on material-heavier scenes.</td>
+<td>Field content proof per file: encoder-built <code>.OpenPbrLobes</code> bytes + title/slots string
+identical old vs new for <strong>62/62 (0 mismatch)</strong>; L1 fingerprint golden; revisions
+preserved through re-encode.</td></tr>
+
+<tr><td>4</td><td>Binary world_doc placements</td>
+<td><code>WorldSpaceEncoder</code> writes full placement rows (64 B POD + 8 length-prefixed strings,
+<code>'WPF2'</code> header) as the <code>WorldPlacementTransforms</code> section and stops writing the
+<code>.WorldPlacement</code> TOML array (~760 keys per lobby). Decoder: magic-detected v2 parse is
+the source of truth; the legacy 32 B row check remains for old files (dual-format).</td>
+<td>All <strong>4</strong> lobby <code>.WorldSpace</code> files re-encoded (8.8 ms): decode-all
+<strong>6.50 → 1.30 ms (−80 %, 5.0×)</strong> — L1 world_doc ≈1.62 → <strong>0.32 ms</strong>.
+Load wall median <strong>34.00 → 32.12 ms (−1.9 ms, n=15 interleaved A/B)</strong>.</td>
+<td>Content proof per file: v2 section bytes + remaining manifest dump identical old vs new
+<strong>4/4 (0 mismatch)</strong>; L1 fingerprint golden; render A/B unchanged
+(133 293 / 446 607 tris); revisions preserved.</td></tr>
+</tbody>
+</table>
+
+<h3>Wave gates (all green on the final tree)</h3>
+<table>
+<thead><tr><th>Gate</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>L1 load fingerprint (all formats + persistence on/off)</td><td><code>0x203f8688278a5056</code> (golden, ×6 runs)</td></tr>
+<tr><td>Archive verify <code>FRONTIER_ACCELERATION_ARCHIVE=verify</code></td><td>38 pyramid OK + 1 world-tree OK, <strong>0 MISMATCH</strong>; retrieved 38 / baked 0</td></tr>
+<tr><td>Smooth-normal verify</td><td>68 OK / 0 MISMATCH (retrieved and registered paths both covered)</td></tr>
+<tr><td>Content re-encode proofs</td><td>materials 62/62, worlds 4/4 — 0 field-level mismatches</td></tr>
+<tr><td>Cancel</td><td><code>ok=0 cancelled=1</code>, correct diagnostic, no archive flush on cancel</td></tr>
+<tr><td>App end-to-end <code>--no-gpu --frames=2</code></td><td>exit 0 (layout + load through both codec changes)</td></tr>
+<tr><td>Render A/B</td><td>Gen-1 133 293 / Gen-2 446 607 tris — unchanged (§17)</td></tr>
+<tr><td>Cumulative warm load (L1)</td><td>≈36.5 ms pre-wave → <strong>32.1 ms</strong> median now (Q1 did not target the load path; Q2 items 1–4 did)</td></tr>
+</tbody>
+</table>
+
+<h3>What remains after Q2</h3>
+<ul>
+<li><strong>Level procedural ≈290 ms</strong> inside the layout builder (Q1 took layout 658 → ≈508 ms;
+this is now the dominant warm-layout cost).</li>
+<li><strong>Q3 (approved, last):</strong> checksum format v2 (xxhash/CRC64 in
+<code>SpaceContainerCodec</code>, dual-accept v1+v2) + the <strong>one-shot content re-bake</strong>:
+Gen-2 parity for the .GeometrySpace/.WorldSpace set per the §17 ruling, which also re-lands items 1/3/4
+content at Gen-2 density and re-measures the smooth-normal win at 3.7× triangles.</li>
+<li><strong>Cold start</strong> remains P3-shaped (17.5 % first-load share, page-cache dependent) —
+unchanged by design.</li>
+</ul>
+
+<p class="muted">Repro: <code>/tmp/loadharness</code> modes <code>fingerprint</code> /
+<code>matencode &lt;dir&gt;</code> / <code>worldencode &lt;dir&gt;</code> / <code>render</code>;
+interleaved A/Bs restore old content with <code>git checkout -- Content/Materials</code> (or
+<code>.../Worlds/Lobbies</code>) and re-run the encoder modes. Archive smooth sections live in
+<code>Projects/AutoSpace/AccelerationArchive/StudioLobby1Cyclorama.WorldAcceleration</code>
+(gitignored, self-healing).</p>
+</section>
+
+<section id="s19">
+<h2>19 · Q3 finale — container checksum v2 (xxHash) + one-shot Gen-2 content re-bake (density ruling executed)</h2>
+
+<p>Q3 closed the approved Q1→Q2→Q3 wave. Two things landed together: the container checksum
+format moved from byte-wise FNV-1a to xxHash64 (with a dual-accept decoder so every existing file
+keeps loading), and the §17 density ruling — <em>“any load path must yield Gen-2”</em> — was executed
+as a single content event through <code>BakeLobbyToDisk</code> for all four lobbies.</p>
+
+<h3>19.1 Checksum format v2 (isolated A/B, content byte-identical)</h3>
+<table>
+<thead><tr><th>Measure</th><th>v1 (FNV-1a)</th><th>v2 (xxHash64)</th><th>Δ</th></tr></thead>
+<tbody>
+<tr><td>Decode all 93 pre-rebake <code>.GeometrySpace</code> files (3 reps, median)</td><td>65.14 ms</td><td>48.63 ms</td><td><strong>−16.5 ms (−25 %)</strong></td></tr>
+<tr><td>L1 warm load (content identical — only checksum keys changed)</td><td>37.11 ms median</td><td>30.60 ms median</td><td><strong>−6.5 ms (−17.5 %)</strong></td></tr>
+<tr><td>Content proof</td><td colspan="2">93/93 per-section payload digests + manifest dumps identical; L1 fingerprint stayed <code>0x203f8688278a5056</code></td><td>0 mismatch</td></tr>
+</tbody>
+</table>
+<p>Encoder now writes <code>ChecksumXxh64</code> (<code>Serialization::ComputeXxHash64</code>); the
+decoder prefers it and falls back to <code>ChecksumFnv1a64</code> for legacy containers — error
+messages name whichever algorithm was expected. Materials (62), worlds (4) and geometry (93) were
+re-encoded to v2 in the same wave (0 field-level content mismatches across all three encoder modes:
+<code>matencode</code>/<code>worldencode</code>/<code>geoencode</code>).</p>
+
+<h3>19.2 Gen-2 content re-bake (the density ruling)</h3>
+<table>
+<thead><tr><th>Lobby</th><th>New .GeometrySpace (Gen-2)</th><th>New materials</th><th>Photometry rewritten</th><th>Placements</th><th>Archive</th></tr></thead>
+<tbody>
+<tr><td>StudioLobby1Cyclorama</td><td>33</td><td>10</td><td>6</td><td>38</td><td>retrieved 38 / baked 0 (self-heal ✓)</td></tr>
+<tr><td>StudioLobby2ForestStage</td><td>18</td><td>0</td><td>6</td><td>32</td><td>baked 32 (first archive)</td></tr>
+<tr><td>StudioLobby3RacingGarage</td><td>30</td><td>0</td><td>5</td><td>34</td><td>baked 34 (first archive)</td></tr>
+<tr><td>StudioLobby4TrainingGround</td><td>7</td><td>0</td><td>1</td><td>12</td><td>baked 12; idempotent re-run: retrieved 12 / baked 0, geometry written 0</td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Content-addressed writes:</strong> geometry filenames carry a pyramid-content hash, so
+existing same-content files are skipped (8 Gen-1 survivors were byte-reused) and only genuinely new
+meshes are written; materials skip by authored-content hash (62 existing files untouched, 10 new);
+photometry and the four <code>.WorldSpace</code> files rewrite unconditionally (v2 keys, Gen-2 paths).</li>
+<li><strong>Orphan sweep:</strong> 85 Gen-1 <code>.GeometrySpace</code> files no longer referenced by
+any world document were removed after a zero-hit safety grep outside <code>Content/</code>;
+materials are 72 referenced / 72 on disk (0 orphans). Geometry ends at <strong>96 files / 69 MB</strong>
+(pre-bake: 93 files / 30 MB).</li>
+</ul>
+
+<h3>19.3 Density closure (§17 gap closed exactly)</h3>
+<table>
+<thead><tr><th>Render A/B (identical camera)</th><th>Before (§17)</th><th>After Q3</th></tr></thead>
+<tbody>
+<tr><td>Gen-1 disk-open triangles</td><td>133,293 (38 objects)</td><td><strong>446,607 (38 objects)</strong></td></tr>
+<tr><td>Gen-2 layout triangles</td><td>446,607 (38 objects)</td><td>446,607 (38 objects)</td></tr>
+<tr><td>Parity</td><td>3.35× gap</td><td><strong>exact 1.000× — both sides byte-identical bundles</strong></td></tr>
+</tbody>
+</table>
+<p>Evidence: <code>Exhibits/DensityAB/07_wide_parity_after_Gen2_rebake.png</code> and
+<code>08_closeup_parity_after_Gen2_rebake.png</code> (post-rebake A/B — the two panels are now the
+same image); the pre-rebake §17 exhibits <code>01–06</code> are preserved unchanged.</p>
+
+<h3>19.4 Post-rebake measurements &amp; gates</h3>
+<table>
+<thead><tr><th>Gate / measure</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>L1 warm load (smooth persistence on, steady)</td><td><strong>≈76 ms</strong> — Gen-2 content costs ~4× the bytes of Gen-1 (honest: density is the ruling, bytes are the price)</td></tr>
+<tr><td>Smooth persistence at Gen-2 (the §18 remeasure)</td><td>archive off 91.9/95.4 ms vs on 76.3/76.5 ms → <strong>−17.3 ms (−18.5 %)</strong>; a second session measured −23.4 ms; verify <strong>72 OK / 0 MISMATCH</strong></td></tr>
+<tr><td>L2 / L3 / L4 warm loads</td><td>31.6 / 49.1 / 11.4 ms (all <code>ok=1</code>)</td></tr>
+<tr><td>New content fingerprints (golden list, ×2 each)</td><td>L1 <code>0xbf38461dc54fb6c2</code> · L2 <code>0xca77cdb830248047</code> · L3 <code>0x740f29bd6cf8307a</code> · L4 <code>0x897d6b4b55eef7b6</code></td></tr>
+<tr><td>App end-to-end <code>--no-gpu --frames=2</code></td><td>exit 0 on the full Gen-2 content set</td></tr>
+<tr><td>Cancel</td><td><code>ok=0 cancelled=1</code>, correct diagnostic</td></tr>
+<tr><td>Idempotency</td><td>re-running <code>rebake</code> writes nothing new and retrieves every archive section</td></tr>
+</tbody>
+</table>
+
+<h3>19.5 Wave summary and what remains</h3>
+<table>
+<thead><tr><th>Phase</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Q1 (digest)</td><td>layout 658 → ≈508 ms (−22.8 %); pyramid-bake-input digest 4.2×</td></tr>
+<tr><td>Q2 (four load items)</td><td>persistent smooth normals (−0.9 ms Gen-1, −17…−23 ms Gen-2), parallel bounds (−18.6 %), binary materials (decode −73 %), binary world placements (decode −80 %, load −1.9 ms)</td></tr>
+<tr><td>Q3 (format + content)</td><td>checksums −25 % decode / −6.5 ms load; Gen-2 parity exact for every lobby</td></tr>
+<tr><td><strong>Open, needs new approval</strong></td><td>geometry decode at Gen-2 scale (~50 MB / lobby — now the dominant load cost: parallel/pipelined geometry decode is the next lever); Level procedural ≈290 ms inside the layout builder (last warm-layout wall); cold start (P3, page-cache bound)</td></tr>
+</tbody>
+</table>
+
+<p class="muted">Repro: <code>/tmp/loadharness</code> modes <code>rebake &lt;root&gt; &lt;lobby&gt;</code>,
+<code>geoencode/matencode/worldencode &lt;dir&gt;</code>, <code>fingerprint</code>, <code>render</code>;
+orphan sweep = filenames referenced by <code>Content/Worlds/Lobbies/*.WorldSpace</code> minus files on
+disk. Old content and the pre-rebake fingerprints remain recoverable from git history
+(<code>f589e5a</code> / <code>76568ec</code> / <code>6f9d3d2</code>).</p>
+</section>
+
+<footer>
+Level-Loading Research · Frontier <code>arena/e6fa901f-frontier @ f79f3132</code> · generated 2026-12-21, S0-updated 2026-12-21 after approved S1–S5 implementation · §15 added same day (S4/S5 final + P3–P6/S8 verdicts) · §16 + §17 added same day (phase breakdown, headroom, density-parity findings; instrumentation reverted) · §18 added same day (Q2 four-item implementation wave with A/B proofs) · §19 added same day (Q3 checksum v2 + Gen-2 content re-bake, density parity closed) · companion artifacts: <code>level_loading_improvements.patch</code> (applied as commit <code>978106f</code>) · archive results §14
+</footer>
+</div>
+
+<script>
+const RESULTS = [{"lobby":"StudioLobby1Cyclorama.WorldSpace","world_bytes":42688,"counts":{"materials":43,"photometry":6,"geometry_unique":34,"placements":38,"triangles_per_placement_total":133293,"triangles_unique_total":121019},"bytes":{"materials":141568,"photometry":38464,"geometry":11518656,"total_refs":11698688},"stages":{"read_world":{"median":0.033833,"p95":0.073201,"min":0.024218,"max":0.080319},"parse_world":{"median":1.93292,"p95":2.1424,"min":1.82209,"max":3.16143},"read_refs_batch":{"median":2.36495,"p95":2.75705,"min":1.81787,"max":6.05535},"parse_materials_batch":{"median":6.96799,"p95":7.39632,"min":6.72117,"max":11.5669},"parse_photometry_batch":{"median":0.328432,"p95":0.465284,"min":0.317233,"max":0.510797},"parse_geometry_batch":{"median":22.2873,"p95":24.3935,"min":21.9399,"max":26.4226},"smooth_tris_current_per_placement":{"median":11.2749,"p95":12.1633,"min":10.5838,"max":12.4651},"smooth_tris_patch_dedup":{"median":10.0431,"p95":10.2573,"min":9.49039,"max":10.4839},"prims_current_rotate_plus_bounds2nd_pass":{"median":9.82526,"p95":10.4522,"min":6.93829,"max":10.5917},"prims_patch_hoisted_plus_bounds_same_pass":{"median":4.97722,"p95":6.20299,"min":4.64475,"max":7.01047},"parallel_prefetch_read_plus_decode":{"median":16.3874,"p95":17.3549,"min":16.0454,"max":18.258}},"patch_paths_bit_identical":true,"parallel_workers":1,"parallel_failures":0,"iterations":30},
+{"lobby":"StudioLobby2ForestStage.WorldSpace","world_bytes":33536,"counts":{"materials":44,"photometry":6,"geometry_unique":22,"placements":30,"triangles_per_placement_total":120414,"triangles_unique_total":76126},"bytes":{"materials":144832,"photometry":38528,"geometry":6541568,"total_refs":6724928},"stages":{"read_world":{"median":0.034706,"p95":0.054245,"min":0.024285,"max":0.056729},"parse_world":{"median":1.5923,"p95":1.72243,"min":1.49102,"max":2.51176},"read_refs_batch":{"median":1.54072,"p95":1.66917,"min":1.13912,"max":2.05282},"parse_materials_batch":{"median":7.59586,"p95":7.83572,"min":7.4258,"max":8.29866},"parse_photometry_batch":{"median":0.375071,"p95":0.439077,"min":0.327237,"max":0.472627},"parse_geometry_batch":{"median":13.2739,"p95":13.7253,"min":12.877,"max":13.9419},"smooth_tris_current_per_placement":{"median":9.98034,"p95":11.2495,"min":9.62452,"max":13.612},"smooth_tris_patch_dedup":{"median":6.25149,"p95":7.68042,"min":6.05199,"max":7.77043},"prims_current_rotate_plus_bounds2nd_pass":{"median":5.00016,"p95":6.71779,"min":4.79928,"max":7.79678},"prims_patch_hoisted_plus_bounds_same_pass":{"median":2.84953,"p95":3.90567,"min":2.70952,"max":4.01894},"parallel_prefetch_read_plus_decode":{"median":11.6523,"p95":12.817,"min":11.2433,"max":15.5626}},"patch_paths_bit_identical":true,"parallel_workers":1,"parallel_failures":0,"iterations":30},
+{"lobby":"StudioLobby3RacingGarage.WorldSpace","world_bytes":35008,"counts":{"materials":43,"photometry":5,"geometry_unique":32,"placements":32,"triangles_per_placement_total":127680,"triangles_unique_total":127680},"bytes":{"materials":141440,"photometry":37632,"geometry":10559872,"total_refs":10738944},"stages":{"read_world":{"median":0.039345,"p95":0.064826,"min":0.027349,"max":0.065926},"parse_world":{"median":1.66743,"p95":1.72094,"min":1.56775,"max":1.7248},"read_refs_batch":{"median":2.32358,"p95":2.53487,"min":2.05558,"max":3.09947},"parse_materials_batch":{"median":7.5591,"p95":8.18021,"min":7.25502,"max":9.12373},"parse_photometry_batch":{"median":0.304603,"p95":0.39583,"min":0.295596,"max":0.398715},"parse_geometry_batch":{"median":20.8441,"p95":21.5403,"min":20.3891,"max":21.9261},"smooth_tris_current_per_placement":{"median":10.558,"p95":11.19,"min":9.53629,"max":11.7203},"smooth_tris_patch_dedup":{"median":10.4637,"p95":13.3732,"min":10.1568,"max":14.6018},"prims_current_rotate_plus_bounds2nd_pass":{"median":5.11226,"p95":7.06896,"min":4.63739,"max":7.29144},"prims_patch_hoisted_plus_bounds_same_pass":{"median":2.90167,"p95":3.82143,"min":2.5935,"max":4.27046},"parallel_prefetch_read_plus_decode":{"median":15.2581,"p95":15.9098,"min":14.8964,"max":17.9995}},"patch_paths_bit_identical":true,"parallel_workers":1,"parallel_failures":0,"iterations":30},
+{"lobby":"StudioLobby4TrainingGround.WorldSpace","world_bytes":18496,"counts":{"materials":45,"photometry":1,"geometry_unique":8,"placements":12,"triangles_per_placement_total":52786,"triangles_unique_total":30642},"bytes":{"materials":148288,"photometry":1152,"geometry":2301952,"total_refs":2451392},"stages":{"read_world":{"median":0.026395,"p95":0.067254,"min":0.02014,"max":0.08162},"parse_world":{"median":0.882708,"p95":1.1058,"min":0.830244,"max":1.48616},"read_refs_batch":{"median":0.611721,"p95":0.728136,"min":0.495849,"max":1.14674},"parse_materials_batch":{"median":7.42429,"p95":9.94709,"min":7.2398,"max":10.0067},"parse_photometry_batch":{"median":0.070095,"p95":0.096682,"min":0.066517,"max":0.139524},"parse_geometry_batch":{"median":4.5838,"p95":4.78087,"min":4.49191,"max":5.73843},"smooth_tris_current_per_placement":{"median":3.87752,"p95":3.98588,"min":3.84168,"max":4.00315},"smooth_tris_patch_dedup":{"median":2.22513,"p95":2.29445,"min":2.18613,"max":2.35636},"prims_current_rotate_plus_bounds2nd_pass":{"median":0.852201,"p95":1.01175,"min":0.807871,"max":1.67372},"prims_patch_hoisted_plus_bounds_same_pass":{"median":0.75861,"p95":0.899924,"min":0.711293,"max":1.40413},"parallel_prefetch_read_plus_decode":{"median":6.96877,"p95":8.31653,"min":6.6084,"max":8.42785}},"patch_paths_bit_identical":true,"parallel_workers":1,"parallel_failures":0,"iterations":30}];
+
+// raw JSON panel
+document.getElementById('rawJson').textContent = JSON.stringify(RESULTS, null, 1);
+
+// stacked breakdown chart (measured medians)
+(function(){
+  const stages=[
+    ['read_world','read','#3d7ea6'],['read_refs_batch','read','#3d7ea6'],
+    ['parse_world','world','#8957e5'],
+    ['parse_materials_batch','mat','#43aa8b'],
+    ['parse_photometry_batch','photo','#2d6a4f'],
+    ['parse_geometry_batch','geo','#c9584a'],
+    ['smooth_tris_current_per_placement','smooth','#d4a72c'],
+    ['prims_current_rotate_plus_bounds2nd_pass','prims','#f0883e']];
+  const W=940,rowH=64,H=90+RESULTS.length*rowH, L=210, barMax=640;
+  let max=0;
+  RESULTS.forEach(r=>{let s=0;stages.forEach(([k])=>s+=r.stages[k].median);max=Math.max(max,s);});
+  let svg=`<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Inter,Segoe UI,Arial" xmlns="http://www.w3.org/2000/svg">`;
+  svg+=`<text x="${W/2}" y="24" fill="#e6edf3" font-size="14.5" font-weight="700" text-anchor="middle">Sequential stage breakdown — median ms, warm cache, 30 samples (measured)</text>`;
+  svg+=`<text x="${L}" y="46" fill="#8b949e" font-size="11">0</text>`;
+  for(let t=10;t<=Math.ceil(max/10)*10;t+=10){const x=L+(t/max)*barMax;svg+=`<line x1="${x}" y1="52" x2="${x}" y2="${H-30}" stroke="#21262d"/><text x="${x}" y="46" fill="#8b949e" font-size="11" text-anchor="middle">${t}</text>`;}
+  RESULTS.forEach((r,i)=>{
+    const y=70+i*rowH; let x=L; let total=0;
+    svg+=`<text x="${L-12}" y="${y+24}" fill="#e6edf3" font-size="12.5" font-weight="600" text-anchor="end">${r.lobby.replace('.WorldSpace','').replace('StudioLobby','Lobby ')}</text>`;
+    stages.forEach(([k,,c])=>{const v=r.stages[k].median;const w=Math.max(1.5,(v/max)*barMax);total+=v;
+      svg+=`<rect x="${x}" y="${y+6}" width="${w.toFixed(1)}" height="30" fill="${c}"><title>${k}: ${v.toFixed(3)} ms</title></rect>`;
+      if(w>44)svg+=`<text x="${x+w/2}" y="${y+26}" fill="#0d1117" font-size="10.5" font-weight="700" text-anchor="middle">${v.toFixed(1)}</text>`;
+      x+=w;});
+    svg+=`<text x="${x+10}" y="${y+26}" fill="#f0c75e" font-size="13" font-weight="700">${total.toFixed(1)} ms</text>`;
+  });
+  svg+=`<text x="${L}" y="${H-10}" fill="#8b949e" font-size="11">Each bar = sum of independently measured stage medians (world read 0.03–0.04 ms invisible at this scale). Photometry parse 0.07–0.38 ms likewise.</text>`;
+  svg+='</svg>';
+  document.getElementById('chartBreakdown').innerHTML=svg;
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "frontier-pixel-coin-vault",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node LaunchVault.mjs",
+    "dev": "node LaunchVault.mjs"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  }
+}

@@ -1,0 +1,1102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Retro Cab-Over Delivery Truck — Blender 4.x Port</title>
+<style>
+* {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+}
+
+body {
+    margin: 0;
+    overflow: hidden;
+    background: #bfc1c4;
+    font-family: Arial, Helvetica, sans-serif;
+    color: #20242b;
+    user-select: none;
+}
+
+canvas {
+    display: block;
+    touch-action: none;
+}
+
+.header {
+    position: fixed;
+    top: 28px;
+    left: 34px;
+    pointer-events: none;
+}
+
+.kicker {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 3.5px;
+    opacity: .62;
+}
+
+.title {
+    margin: 8px 0 6px;
+    font-size: 42px;
+    line-height: 1;
+    font-weight: 900;
+    letter-spacing: -2px;
+}
+
+.title span {
+    font-weight: 300;
+    opacity: .45;
+}
+
+.subtitle {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 2px;
+    opacity: .62;
+}
+
+.status {
+    position: fixed;
+    top: 32px;
+    right: 34px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    opacity: .85;
+}
+
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #d9821f;
+    box-shadow: 0 0 10px rgba(246,163,45,.8);
+}
+
+.note {
+    position: fixed;
+    left: 34px;
+    bottom: 34px;
+    pointer-events: none;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    opacity: .55;
+    line-height: 1.85;
+}
+
+.viewbar {
+    position: fixed;
+    top: 50%;
+    right: 24px;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 6px;
+    background: rgba(241,235,217,.74);
+    backdrop-filter: blur(18px);
+    border: 1px solid rgba(255,255,255,.55);
+    border-radius: 12px;
+    box-shadow: 0 8px 28px rgba(20,22,28,.08);
+}
+
+.viewbar button {
+    color: #252830;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    padding: 11px 16px;
+    cursor: pointer;
+    transition: background .16s, color .16s;
+}
+
+.viewbar button:hover {
+    background: rgba(37,40,48,.11);
+}
+
+.viewbar button.selected {
+    color: #f1ebd9;
+    background: #252830;
+}
+
+.toolbar {
+    position: fixed;
+    left: 50%;
+    bottom: 28px;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 5px;
+    padding: 7px;
+    background: rgba(25,27,33,.93);
+    border: 1px solid rgba(255,255,255,.15);
+    border-radius: 14px;
+    backdrop-filter: blur(20px);
+    box-shadow: 0 12px 34px rgba(16,18,23,.22);
+}
+
+.toolbar button {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .9px;
+    background: transparent;
+    color: #e9e2cc;
+    border: 0;
+    cursor: pointer;
+    padding: 13px 16px;
+    border-radius: 8px;
+    white-space: nowrap;
+    transition: background .16s, color .16s;
+}
+
+.toolbar button:hover {
+    background: rgba(255,255,255,.12);
+}
+
+.toolbar button.active {
+    background: #f6a32d;
+    color: #101217;
+}
+
+.separator {
+    width: 1px;
+    background: rgba(255,255,255,.16);
+    margin: 7px 3px;
+}
+
+#loading {
+    position: fixed;
+    inset: 0;
+    background: #bfc1c4;
+    display: grid;
+    place-items: center;
+    z-index: 100;
+    font-size: 11px;
+    letter-spacing: 4px;
+    font-weight: 700;
+    color: #252830;
+    transition: opacity .45s;
+}
+
+@media (max-width: 960px) {
+    .note { display: none; }
+}
+
+@media (max-width: 720px) {
+    .header { top: 20px; left: 18px; }
+    .title { font-size: 30px; }
+    .status { display: none; }
+    .viewbar {
+        top: auto;
+        bottom: 90px;
+        right: 50%;
+        transform: translateX(50%);
+        flex-direction: row;
+        max-width: 96vw;
+    }
+    .viewbar button { padding: 10px 11px; font-size: 9px; }
+    .toolbar {
+        bottom: 18px;
+        width: 96vw;
+        justify-content: center;
+        gap: 2px;
+        padding: 5px;
+    }
+    .toolbar button { padding: 12px 9px; font-size: 9px; }
+    .separator { display: none; }
+}
+</style>
+
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+    }
+}
+</script>
+</head>
+<body>
+
+<div id="loading">BUILDING RETRO TRUCK...</div>
+
+<div class="header">
+    <div class="kicker">BLENDER 4.X · PROCEDURAL MODEL</div>
+    <div class="title">CAB-OVER <span>/</span> 01</div>
+    <div class="subtitle">RETRO DELIVERY TRUCK · STUDIO VIEW</div>
+</div>
+
+<div class="status">
+    <div class="status-dot"></div>
+    <span id="meshCount">REALTIME 3D</span>
+</div>
+
+<div class="viewbar">
+    <button data-view="ref" class="selected">REF</button>
+    <button data-view="front">FRONT</button>
+    <button data-view="side">SIDE</button>
+    <button data-view="rear">REAR</button>
+    <button data-view="top">TOP</button>
+</div>
+
+<div class="note">
+    DRAG TO ORBIT · SCROLL TO ZOOM · RIGHT CLICK TO PAN<br>
+    SOURCE: Experimental/Vehicles/RetroTruck/retro_truck.py
+</div>
+
+<div class="toolbar">
+    <button id="proj" class="active">ORTHO</button>
+    <button id="rotate">ORBIT</button>
+    <button id="wire">WIRE</button>
+    <button id="reset">RESET</button>
+    <div class="separator"></div>
+    <button id="exportGlb">EXPORT .GLB</button>
+</div>
+
+<script>
+(function () {
+    function showError(label, detail) {
+        const loading = document.getElementById('loading');
+        if (!loading) return;
+        loading.style.opacity = '1';
+        loading.style.background = '#191b21';
+        loading.style.color = '#f6c3c0';
+        loading.style.padding = '32px';
+        loading.style.letterSpacing = '0.5px';
+        loading.style.lineHeight = '1.6';
+        loading.style.textAlign = 'left';
+        loading.style.fontFamily = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+        loading.innerHTML =
+            '<div style="max-width:680px;border:1px solid rgba(246,195,192,.35);padding:20px;border-radius:10px;background:rgba(0,0,0,.3)">' +
+            '<div style="font-size:12px;letter-spacing:3px;font-weight:700;margin-bottom:10px">' + label + '</div>' +
+            '<pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-size:12px;color:#fff">' +
+            String(detail).replace(/[&<>]/g, function (c) {
+                return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c];
+            }) +
+            '</pre></div>';
+    }
+
+    window.addEventListener('error', function (e) {
+        const loc = e.filename ? '\n@ ' + e.filename + ':' + e.lineno + ':' + e.colno : '';
+        showError('3D VIEWER ERROR', (e.message || 'Unknown script error') + loc);
+    });
+
+    window.addEventListener('unhandledrejection', function (e) {
+        const reason = e.reason && (e.reason.stack || e.reason.message) ? (e.reason.stack || e.reason.message) : e.reason;
+        showError('3D VIEWER ERROR', 'Unhandled rejection:\n' + reason);
+    });
+
+    setTimeout(function () {
+        const loading = document.getElementById('loading');
+        if (loading && loading.style.opacity !== '0') {
+            showError(
+                'ASSEMBLING TIMED OUT',
+                'The 3D module has not finished initializing yet. Check that WebGL is enabled and unpkg.com is reachable.'
+            );
+        }
+    }, 15000);
+})();
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+const { PI, sin, cos, atan } = Math;
+
+// ============================================================
+// SCENE & RENDERER
+// ============================================================
+
+const scene = new THREE.Scene();
+// Matches Blender world background (0.65, 0.70, 0.80) toned subtly into studio gray
+scene.background = new THREE.Color(0xc2c6cc);
+scene.fog = new THREE.Fog(0xc2c6cc, 28, 85);
+
+const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    powerPreference: 'high-performance'
+});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+document.body.appendChild(renderer.domElement);
+
+// Blender Z-up -> Three.js Y-up mapping: (x, y, z)_B -> (x, z, -y)_T
+const TARGET = new THREE.Vector3(0, 1.87, -0.22);
+
+const orthoScale = 8.6;
+function makeOrthoFrustum(aspect) {
+    const halfH = orthoScale / (2 * Math.max(aspect, 1));
+    const halfW = halfH * aspect;
+    // Match Blender ortho_scale (horizontal span = 8.6 when landscape)
+    if (aspect >= 1) {
+        const w = orthoScale * 0.5;
+        const h = w / aspect;
+        return { left: -w, right: w, top: h, bottom: -h };
+    }
+    return { left: -halfW, right: halfW, top: halfH, bottom: -halfH };
+}
+
+const initAspect = innerWidth / innerHeight;
+const initF = makeOrthoFrustum(initAspect);
+const orthoCam = new THREE.OrthographicCamera(
+    initF.left, initF.right, initF.top, initF.bottom, 0.1, 200
+);
+const perspCam = new THREE.PerspectiveCamera(32, initAspect, 0.1, 200);
+
+// Exact Reference Three Quarter Camera: Blender (7.6, -14.5, 4.65) -> Three (7.6, 4.65, 14.5)
+const VIEWS = {
+    ref:   new THREE.Vector3(7.6, 4.65, 14.5),
+    front: new THREE.Vector3(0.02, 2.05, 16.0),
+    side:  new THREE.Vector3(16.0, 2.05, -0.22),
+    rear:  new THREE.Vector3(-0.02, 2.15, -16.0),
+    top:   new THREE.Vector3(0.02, 18.0, -0.20)
+};
+
+orthoCam.position.copy(VIEWS.ref);
+perspCam.position.copy(VIEWS.ref);
+
+let useOrtho = true;
+let activeCam = orthoCam;
+
+let controls = new OrbitControls(activeCam, renderer.domElement);
+function configureControls(c) {
+    c.enableDamping = true;
+    c.dampingFactor = 0.065;
+    c.minDistance = 4.2;
+    c.maxDistance = 42;
+    c.maxPolarAngle = PI * 0.495;
+    c.autoRotateSpeed = 1.25;
+    c.target.copy(TARGET);
+    c.update();
+    c.addEventListener('start', () => { transitioning = false; });
+}
+configureControls(controls);
+
+// ============================================================
+// STUDIO LIGHTING (mirrors 3 Blender softbox area lights + world)
+// ============================================================
+
+const hemi = new THREE.HemisphereLight(0xd9e1f0, 0x7b7d80, 0.95);
+scene.add(hemi);
+
+const ambient = new THREE.AmbientLight(0xd2d8e4, 0.55);
+scene.add(ambient);
+
+function studioLight(color, intensity, bx, by, bz, shadows = false) {
+    const l = new THREE.DirectionalLight(color, intensity);
+    // Convert Blender (bx, by, bz) -> Three (bx, bz, -by)
+    l.position.set(bx, bz, -by);
+    l.target.position.copy(TARGET);
+    if (shadows) {
+        l.castShadow = true;
+        l.shadow.mapSize.set(2048, 2048);
+        Object.assign(l.shadow.camera, {
+            left: -7.5, right: 7.5, top: 7.5, bottom: -7.5,
+            near: 1, far: 35
+        });
+        l.shadow.normalBias = 0.015;
+        l.shadow.bias = -0.0002;
+    }
+    scene.add(l);
+    scene.add(l.target);
+    return l;
+}
+
+studioLight(0xfffaf0, 1.95, 4, -5, 8, true);   // Large softbox
+studioLight(0xdce6f5, 1.05, -5, -2, 5, false); // Soft fill
+studioLight(0xffffff, 1.55, 2, 5, 8, false);   // Roof rim light
+
+// ============================================================
+// MATERIALS (exact hex colors, metallic, roughness from script)
+// ============================================================
+
+const allMaterials = [];
+function material(name, hex, metallic = 0.0, roughness = 0.55) {
+    const m = new THREE.MeshStandardMaterial({
+        name,
+        color: new THREE.Color(hex),
+        metalness: metallic,
+        roughness
+    });
+    allMaterials.push(m);
+    return m;
+}
+
+const body      = material("01 Ivory Enamel",  "#E9E2CC", 0.10, 0.38);
+const cargo     = material("02 Cargo Ivory",   "#F1EBD9", 0.04, 0.55);
+const glass     = material("03 Violet Glass",  "#393548", 0.22, 0.18);
+const rubber    = material("04 Rubber",        "#191B21", 0.00, 0.82);
+const chassis   = material("05 Chassis",       "#252830", 0.27, 0.62);
+const metal     = material("06 Aluminum",      "#A5A69F", 0.65, 0.34);
+const rim       = material("07 Wheel Enamel",  "#D1CCB9", 0.35, 0.42);
+const black     = material("08 Black Trim",    "#101217", 0.05, 0.58);
+const amber     = material("09 Amber",         "#F6A32D", 0.15, 0.24);
+const light     = material("10 Headlamp",      "#E8EAE4", 0.22, 0.18);
+const red       = material("11 Tail Light",    "#C23A32", 0.15, 0.25);
+const seam      = material("12 Panel Lines",   "#77766D", 0.10, 0.65);
+const floorMat  = material("Studio Floor",     "#BFC1C4", 0.00, 0.85);
+
+// Give glass a subtle crisp reflective sheen
+glass.roughness = 0.14;
+amber.emissive = new THREE.Color("#F6A32D");
+amber.emissiveIntensity = 0.12;
+red.emissive = new THREE.Color("#C23A32");
+red.emissiveIntensity = 0.10;
+
+// ============================================================
+// TRUCK ROOT (in exact Blender Z-up coordinates)
+// ============================================================
+
+const truck = new THREE.Group();
+truck.name = "Retro_CabOver_Delivery_Truck";
+truck.rotation.x = -PI / 2;
+scene.add(truck);
+
+let meshTotal = 0;
+
+function registerMesh(obj, name) {
+    obj.name = name;
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+    meshTotal++;
+    truck.add(obj);
+    return obj;
+}
+
+// Geometry caches for instanced/repeated bevel parts
+function beveledCylinderGeo(radius, depth, segments, bevel) {
+    const b = Math.min(bevel, radius * 0.42, depth * 0.42);
+    if (b <= 0.0005) {
+        const g = new THREE.CylinderGeometry(radius, radius, depth, segments);
+        g.rotateX(PI / 2); // Align cylinder axis with Blender +Z
+        return g;
+    }
+    const hh = depth * 0.5;
+    const pts = [new THREE.Vector2(0, -hh)];
+    const steps = 4;
+    for (let i = 0; i <= steps; i++) {
+        const a = -PI / 2 + (PI / 2) * (i / steps);
+        pts.push(new THREE.Vector2(radius - b + b * cos(a), -hh + b + b * sin(a)));
+    }
+    for (let i = 0; i <= steps; i++) {
+        const a = (PI / 2) * (i / steps);
+        pts.push(new THREE.Vector2(radius - b + b * cos(a), hh - b + b * sin(a)));
+    }
+    pts.push(new THREE.Vector2(0, hh));
+    const g = new THREE.LatheGeometry(pts, segments);
+    g.rotateX(PI / 2); // Align lathe Y axis with Blender +Z
+    return g;
+}
+
+function box(name, location, size, mat, bevel = 0.015, rotation = [0, 0, 0]) {
+    const [sx, sy, sz] = size;
+    const b = bevel > 0 ? Math.min(bevel, sx * 0.45, sy * 0.45, sz * 0.45) : 0;
+    const geo = b > 0
+        ? new RoundedBoxGeometry(sx, sy, sz, 3, b)
+        : new THREE.BoxGeometry(sx, sy, sz);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(location[0], location[1], location[2]);
+    mesh.rotation.order = 'XYZ';
+    mesh.rotation.set(rotation[0], rotation[1], rotation[2]);
+    return registerMesh(mesh, name);
+}
+
+function cylinder(name, location, radius, depth, mat,
+                  rotation = [0, 0, 0], vertices = 48, bevel = 0.008) {
+    const geo = beveledCylinderGeo(radius, depth, vertices, bevel);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(location[0], location[1], location[2]);
+    mesh.rotation.order = 'XYZ';
+    mesh.rotation.set(rotation[0], rotation[1], rotation[2]);
+    return registerMesh(mesh, name);
+}
+
+function torus(name, location, major, minor, mat, rotation = [0, PI / 2, 0]) {
+    const geo = new THREE.TorusGeometry(major, minor, 16, 64);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(location[0], location[1], location[2]);
+    mesh.rotation.order = 'XYZ';
+    mesh.rotation.set(rotation[0], rotation[1], rotation[2]);
+    return registerMesh(mesh, name);
+}
+
+function rod(name, start, end, radius, mat) {
+    const a = new THREE.Vector3(...start);
+    const b = new THREE.Vector3(...end);
+    const delta = b.clone().sub(a);
+    const geo = beveledCylinderGeo(radius, delta.length(), 20, 0.002);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.copy(a).add(b).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), delta.normalize());
+    return registerMesh(mesh, name);
+}
+
+function profile(name, yzPoints, xMin, xMax, mat, bevel = 0.015) {
+    const shape = new THREE.Shape();
+    shape.moveTo(yzPoints[0][0], yzPoints[0][1]);
+    for (let i = 1; i < yzPoints.length; i++) {
+        shape.lineTo(yzPoints[i][0], yzPoints[i][1]);
+    }
+    shape.closePath();
+
+    const width = xMax - xMin;
+    const b = Math.min(bevel, width * 0.44);
+    const innerDepth = Math.max(0.001, width - 2 * b);
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: innerDepth,
+        bevelEnabled: b > 0.0005,
+        bevelThickness: b,
+        bevelSize: b,
+        bevelOffset: -b,
+        bevelSegments: 4,
+        curveSegments: 16
+    });
+
+    // Map Extrude coords (u=y, v=z, w in [-b, innerDepth+b]) -> Blender (xMin + b + w, u, v)
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+        const u = pos.getX(i);
+        const v = pos.getY(i);
+        const w = pos.getZ(i);
+        pos.setXYZ(i, xMin + b + w, u, v);
+    }
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, mat);
+    return registerMesh(mesh, name);
+}
+
+// ============================================================
+// UNDERCARRIAGE
+// ============================================================
+
+for (const side of [-1, 1]) {
+    box("Longitudinal chassis rail", [side * 0.69, 0.42, 0.83], [0.15, 6.45, 0.23], chassis, 0.025);
+}
+
+for (const y of [-2.4, -1.3, 0, 1.2, 2.4, 3.3]) {
+    box("Chassis crossmember", [0, y, 0.83], [1.55, 0.12, 0.14], chassis);
+}
+
+for (const y of [-1.92, 2.08]) {
+    cylinder("Axle", [0, y, 0.54], 0.09, 2.04, chassis, [0, PI / 2, 0]);
+    cylinder("Differential housing", [0, y, 0.54], 0.18, 0.38, chassis, [0, PI / 2, 0]);
+
+    for (const side of [-1, 1]) {
+        for (let layer = 0; layer < 3; layer++) {
+            box(
+                "Leaf spring",
+                [side * 0.71, y, 0.65 + layer * 0.025],
+                [0.105, 1.20 - layer * 0.15, 0.022],
+                metal, 0.005
+            );
+        }
+    }
+}
+
+cylinder("Driveshaft", [0, 0.08, 0.60], 0.065, 3.95, chassis, [PI / 2, 0, 0]);
+
+// ============================================================
+// DETAILED WHEELS
+// ============================================================
+
+function wheel(side, y, rear = false) {
+    const x = side * 1.01;
+    const z = 0.54;
+    const axis = [0, PI / 2, 0];
+
+    cylinder("Commercial tire", [x, y, z], 0.515, 0.32, rubber, axis, 64, 0.045);
+
+    for (const offset of [-0.105, 0, 0.105]) {
+        torus("Circumferential tread", [x + offset, y, z], 0.493, 0.032, rubber);
+    }
+
+    // Individual tread blocks
+    for (let i = 0; i < 48; i++) {
+        const angle = (2 * PI * i) / 48;
+        for (const row of [-1, 1]) {
+            const a = angle + row * 0.012;
+            box(
+                "Tire tread block",
+                [
+                    x + row * 0.076,
+                    y + 0.516 * sin(a),
+                    z + 0.516 * cos(a)
+                ],
+                [0.132, 0.047, 0.018],
+                rubber, 0.004,
+                [-a, 0, 0]
+            );
+        }
+    }
+
+    const faceX = x + side * 0.164;
+
+    torus("Raised sidewall", [faceX, y, z], 0.405, 0.025, rubber);
+    torus("Sidewall bead", [faceX, y, z], 0.337, 0.012, black);
+    cylinder("Steel rim", [faceX, y, z], 0.326, 0.048, rim, axis, 64, 0.016);
+
+    const outer = faceX + side * 0.030;
+
+    torus("Polished rim lip", [outer, y, z], 0.303, 0.018, metal);
+    cylinder("Recessed wheel dish", [outer, y, z], 0.260, 0.015, metal, axis, 64, 0.008);
+    cylinder("Painted center dish", [outer + side * 0.013, y, z], 0.226, 0.022, rim, axis, 64, 0.009);
+
+    for (let i = 0; i < 8; i++) {
+        const a = (2 * PI * i) / 8;
+        cylinder(
+            "Rim ventilation recess",
+            [outer + side * 0.026, y + 0.185 * sin(a), z + 0.185 * cos(a)],
+            0.033, 0.009, chassis, axis, 24, 0.004
+        );
+        cylinder(
+            "Hexagonal lug nut",
+            [outer + side * 0.047, y + 0.115 * sin(a), z + 0.115 * cos(a)],
+            0.018, 0.035, metal, axis, 6, 0.003
+        );
+    }
+
+    cylinder("Wheel hub", [outer + side * 0.053, y, z], 0.083, 0.085, rim, axis, 48, 0.012);
+
+    // Rear dual tires
+    if (rear) {
+        cylinder("Inner rear tire", [x - side * 0.34, y, z], 0.515, 0.30, rubber, axis, 64, 0.035);
+    }
+}
+
+for (const side of [-1, 1]) {
+    wheel(side, -1.92, false);
+    wheel(side, 2.08, true);
+}
+
+// ============================================================
+// CABIN
+// ============================================================
+
+const cabProfile = [
+    [-3.10, 1.14],
+    [-3.10, 1.65],
+    [-2.81, 2.96],
+    [-2.72, 3.08],
+    [-2.57, 3.13],
+    [-1.06, 3.13],
+    [-0.95, 3.03],
+    [-0.95, 1.14]
+];
+
+profile("Main sculpted cab shell", cabProfile, -1.18, 1.18, body, 0.085);
+box("Rounded roof cap", [0, -1.86, 3.115], [2.34, 1.78, 0.105], body, 0.048);
+
+// Windshield layers
+const slope = -atan(0.29 / 1.31);
+
+box("Windshield outer surround", [0, -2.978, 2.355], [2.265, 0.085, 1.355], black, 0.041, [slope, 0, 0]);
+box("Panoramic tinted windshield", [0, -3.020, 2.365], [2.175, 0.045, 1.245], glass, 0.022, [slope, 0, 0]);
+box("Lower windshield black mask", [0, -3.139, 1.826], [2.18, 0.035, 0.155], black, 0.015, [slope, 0, 0]);
+
+// Wipers
+for (const side of [-1, 1]) {
+    rod("Wiper arm", [side * 0.42, -3.169, 1.79], [side * 0.82, -3.108, 2.035], 0.012, black);
+    rod("Wiper blade", [side * 0.88, -3.139, 1.925], [side * 0.63, -3.047, 2.320], 0.015, black);
+}
+
+// ============================================================
+// SIDE WINDOWS, DOORS AND MIRRORS
+// ============================================================
+
+for (const side of [-1, 1]) {
+    const a = side * 1.18;
+    const b = side * 1.205;
+
+    profile(
+        "Side window rubber surround",
+        [[-2.765, 2.98], [-1.185, 2.98], [-1.185, 2.06], [-2.940, 2.06]],
+        Math.min(a, b), Math.max(a, b), black, 0.012
+    );
+
+    profile(
+        "Side tinted glass",
+        [[-2.715, 2.91], [-1.255, 2.91], [-1.255, 2.125], [-2.860, 2.125]],
+        Math.min(b, side * 1.22), Math.max(b, side * 1.22), glass, 0.006
+    );
+
+    box("Side window divider", [side * 1.229, -1.60, 2.52], [0.035, 0.045, 0.82], black, 0.008);
+    box("Door belt trim", [side * 1.202, -1.985, 2.025], [0.036, 1.79, 0.055], black, 0.010);
+
+    for (const y of [-2.74, -1.14]) {
+        box("Door shut line", [side * 1.187, y, 1.60], [0.014, 0.014, 0.80], seam, 0.004);
+    }
+
+    box("Door handle recess", [side * 1.194, -1.34, 1.815], [0.025, 0.205, 0.073], chassis, 0.009);
+    box("Door handle", [side * 1.218, -1.34, 1.83], [0.045, 0.165, 0.034], metal, 0.012);
+
+    // Exterior mirrors
+    rod("Mirror upper bracket", [side * 1.19, -2.61, 2.85], [side * 1.465, -2.76, 2.85], 0.019, chassis);
+    rod("Mirror lower bracket", [side * 1.19, -2.65, 2.20], [side * 1.465, -2.76, 2.20], 0.019, chassis);
+    rod("Mirror vertical carrier", [side * 1.465, -2.76, 2.20], [side * 1.465, -2.76, 2.85], 0.019, metal);
+
+    box("Mirror housing", [side * 1.465, -2.76, 2.505], [0.14, 0.18, 0.465], chassis, 0.055);
+    box("Mirror reflective face", [side * 1.465, -2.66, 2.505], [0.117, 0.018, 0.410], metal, 0.008);
+
+    // Entry step
+    box("Cab step support", [side * 1.014, -1.155, 0.915], [0.295, 0.47, 0.19], chassis, 0.025);
+    box("Aluminum entry step", [side * 1.055, -1.155, 1.017], [0.315, 0.49, 0.04], metal, 0.012);
+
+    for (let i = 0; i < 6; i++) {
+        box("Step anti-slip groove", [side * 1.055, -1.33 + i * 0.07, 1.041], [0.27, 0.018, 0.008], black, 0.002);
+    }
+}
+
+// ============================================================
+// FRONT FASCIA
+// ============================================================
+
+box("Upper front fascia", [0, -3.115, 1.49], [2.34, 0.14, 0.285], body, 0.036);
+box("Recessed front lighting strip", [0, -3.166, 1.225], [2.325, 0.115, 0.215], black, 0.026);
+box("Front bumper", [0, -3.16, 0.985], [2.435, 0.275, 0.315], body, 0.055);
+box("Lower bumper trim", [0, -3.15, 0.813], [2.35, 0.225, 0.060], chassis, 0.015);
+box("Lower air dam", [0, -3.00, 0.685], [2.08, 0.16, 0.22], black, 0.035);
+
+for (const side of [-1, 1]) {
+    box("Headlight bezel", [side * 0.835, -3.234, 1.227], [0.37, 0.052, 0.168], metal, 0.025);
+    box("Headlight lens", [side * 0.835, -3.263, 1.227], [0.320, 0.023, 0.115], light, 0.011);
+
+    for (let i = 0; i < 5; i++) {
+        box("Headlamp lens rib", [side * 0.835 - 0.11 + i * 0.055, -3.277, 1.227], [0.006, 0.006, 0.095], metal, 0.002);
+    }
+
+    box("Amber turn indicator", [side * 1.088, -3.232, 1.225], [0.105, 0.060, 0.158], amber, 0.017);
+    box("Bumper end cap", [side * 1.195, -3.125, 0.985], [0.070, 0.22, 0.255], body, 0.028);
+}
+
+for (let i = 0; i < 4; i++) {
+    box("Horizontal grille slat", [0, -3.233, 1.165 + i * 0.041], [1.16, 0.027, 0.013], chassis, 0.004);
+}
+box("Central badge backing", [0, -3.255, 1.225], [0.155, 0.023, 0.087], metal, 0.010);
+rod("Diagonal grille signature", [-0.22, -3.267, 1.152], [0.22, -3.267, 1.300], 0.014, metal);
+
+// ============================================================
+// CARGO BOX
+// ============================================================
+
+box("Main cargo container", [0, 1.475, 2.545], [2.42, 4.65, 2.69], cargo, 0.055);
+box("Cargo roof", [0, 1.475, 3.91], [2.47, 4.69, 0.085], body, 0.035);
+
+for (const side of [-1, 1]) {
+    box("Cargo side inset panel", [side * 1.222, 1.475, 2.63], [0.026, 4.41, 2.35], cargo, 0.012);
+
+    for (const z of [1.245, 1.435, 3.845]) {
+        box("Cargo horizontal extrusion", [side * 1.236, 1.475, z], [0.065, 4.65, 0.068], metal, 0.012);
+    }
+
+    for (const y of [-0.81, 3.76]) {
+        box("Reinforced cargo corner", [side * 1.235, y, 2.545], [0.082, 0.105, 2.74], metal, 0.017);
+        for (let i = 0; i < 8; i++) {
+            cylinder("Cargo corner rivet", [side * 1.281, y, 1.37 + i * 0.34], 0.012, 0.012, chassis, [0, PI / 2, 0], 12, 0.002);
+        }
+    }
+
+    box("Cargo lower protective skirt", [side * 1.235, 1.475, 1.333], [0.054, 4.50, 0.13], body, 0.012);
+
+    for (const y of [-0.53, 1.22, 3.53]) {
+        box("Cargo side marker", [side * 1.274, y, 1.33], [0.025, 0.105, 0.048], amber, 0.008);
+    }
+}
+
+for (const x of [-1.13, 1.13]) {
+    box("Cargo front upright", [x, -0.868, 2.55], [0.075, 0.045, 2.65], metal, 0.010);
+}
+
+for (const side of [-1, 1]) {
+    box("Rear cargo door", [side * 0.583, 3.815, 2.555], [1.135, 0.055, 2.52], cargo, 0.022);
+    cylinder("Rear locking bar", [side * 0.49, 3.865, 2.52], 0.023, 2.28, metal, [0, 0, 0], 24);
+
+    for (const z of [1.50, 2.55, 3.56]) {
+        box("Rear door hinge", [side * 1.073, 3.863, z], [0.175, 0.055, 0.095], metal, 0.012);
+    }
+
+    box("Rear door latch", [side * 0.37, 3.902, 2.02], [0.29, 0.06, 0.046], chassis, 0.012);
+    box("Rear light housing", [side * 0.93, 3.835, 1.065], [0.39, 0.12, 0.15], chassis, 0.016);
+    box("Rear brake lamp", [side * 0.86, 3.905, 1.065], [0.177, 0.03, 0.105], red, 0.012);
+    box("Rear amber lamp", [side * 1.043, 3.905, 1.065], [0.105, 0.03, 0.105], amber, 0.012);
+}
+
+box("Rear underride protection", [0, 3.72, 0.65], [2.20, 0.15, 0.14], chassis, 0.024);
+
+// ============================================================
+// WHEEL ARCHES AND MUDGUARDS
+// ============================================================
+
+function fender(side, yCenter, front = true) {
+    const segments = 32;
+    const inner = 0.565;
+    const outer = 0.632;
+    const x1 = side * 0.835;
+    const x2 = side * 1.205;
+
+    const verts = [];
+    const faces = [];
+
+    for (let i = 0; i <= segments; i++) {
+        const a = -PI / 2 + (PI * i) / segments;
+        for (const [x, r] of [[x1, inner], [x2, inner], [x2, outer], [x1, outer]]) {
+            verts.push(x, yCenter + r * sin(a), 0.54 + r * cos(a));
+        }
+    }
+
+    for (let i = 0; i < segments; i++) {
+        const k = i * 4;
+        for (let j = 0; j < 4; j++) {
+            const n = (j + 1) % 4;
+            faces.push([k + j, k + n, k + 4 + n, k + 4 + j]);
+        }
+    }
+    faces.push([3, 2, 1, 0]);
+    const k = segments * 4;
+    faces.push([k, k + 1, k + 2, k + 3]);
+
+    // Check signed volume so both left and right arches have outward normals
+    let vol = 0;
+    for (const f of faces) {
+        const p0 = f[0] * 3;
+        for (let t = 1; t < f.length - 1; t++) {
+            const p1 = f[t] * 3, p2 = f[t + 1] * 3;
+            vol += (
+                verts[p0] * (verts[p1 + 1] * verts[p2 + 2] - verts[p1 + 2] * verts[p2 + 1]) +
+                verts[p0 + 1] * (verts[p1 + 2] * verts[p2] - verts[p1] * verts[p2 + 2]) +
+                verts[p0 + 2] * (verts[p1] * verts[p2 + 1] - verts[p1 + 1] * verts[p2])
+            ) / 6;
+        }
+    }
+
+    const indices = [];
+    for (const f of faces) {
+        for (let t = 1; t < f.length - 1; t++) {
+            if (vol >= 0) {
+                indices.push(f[0], f[t], f[t + 1]);
+            } else {
+                indices.push(f[0], f[t + 1], f[t]);
+            }
+        }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+
+    const mesh = new THREE.Mesh(geo, front ? chassis : body);
+    registerMesh(mesh, "Sculpted wheel arch");
+
+    box("Flexible mud flap", [side * 1.015, yCenter + 0.61, 0.53], [0.35, 0.045, 0.65], rubber, 0.012);
+}
+
+for (const side of [-1, 1]) {
+    fender(side, -1.92, true);
+    fender(side, 2.08, false);
+}
+
+// ============================================================
+// UNDERBODY EQUIPMENT (fixed fuel tank z typo: 0.80)
+// ============================================================
+
+box("Fuel tank", [0.935, 0.32, 0.80], [0.47, 1.13, 0.46], metal, 0.075);
+for (const y of [-0.04, 0.68]) {
+    box("Fuel tank retaining strap", [1.177, y, 0.80], [0.025, 0.053, 0.425], chassis, 0.008);
+}
+box("Battery box", [-0.936, 0.29, 0.83], [0.46, 0.88, 0.43], chassis, 0.048);
+
+// ============================================================
+// STUDIO FLOOR
+// ============================================================
+
+const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(200, 200),
+    floorMat
+);
+floor.name = "Studio Ground";
+floor.rotation.x = -PI / 2;
+floor.position.y = -0.004;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// Subtle contact shadow pad beneath tires/chassis
+const shadowCanvas = document.createElement('canvas');
+shadowCanvas.width = 512;
+shadowCanvas.height = 512;
+const sctx = shadowCanvas.getContext('2d');
+const grad = sctx.createRadialGradient(256, 256, 20, 256, 256, 250);
+grad.addColorStop(0, 'rgba(18,20,26,.42)');
+grad.addColorStop(0.55, 'rgba(18,20,26,.16)');
+grad.addColorStop(1, 'rgba(18,20,26,0)');
+sctx.fillStyle = grad;
+sctx.fillRect(0, 0, 512, 512);
+const contactTex = new THREE.CanvasTexture(shadowCanvas);
+const contact = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.4, 9.6),
+    new THREE.MeshBasicMaterial({ map: contactTex, transparent: true, depthWrite: false })
+);
+contact.rotation.x = -PI / 2;
+contact.position.set(0, 0.003, -0.35);
+scene.add(contact);
+
+document.getElementById('meshCount').textContent = `${meshTotal} MESHES · LIVE 3D`;
+
+// ============================================================
+// CONTROLS, VIEWS, PROJECTION & GLB EXPORT
+// ============================================================
+
+let currentView = 'ref';
+let transitioning = false;
+const camGoal = new THREE.Vector3().copy(VIEWS.ref);
+
+function selectView(name) {
+    currentView = name;
+    camGoal.copy(VIEWS[name]);
+    transitioning = true;
+    controls.autoRotate = false;
+    document.getElementById('rotate').classList.remove('active');
+    document.querySelectorAll('[data-view]').forEach(btn => {
+        btn.classList.toggle('selected', btn.dataset.view === name);
+    });
+}
+
+document.querySelectorAll('[data-view]').forEach(btn => {
+    btn.addEventListener('click', () => selectView(btn.dataset.view));
+});
+
+function switchProjection(nextOrtho) {
+    if (nextOrtho === useOrtho) return;
+    const prevPos = activeCam.position.clone();
+    const prevTarget = controls.target.clone();
+    const wasRotating = controls.autoRotate;
+    controls.dispose();
+
+    useOrtho = nextOrtho;
+    activeCam = useOrtho ? orthoCam : perspCam;
+    activeCam.position.copy(prevPos);
+    controls = new OrbitControls(activeCam, renderer.domElement);
+    configureControls(controls);
+    controls.target.copy(prevTarget);
+    controls.autoRotate = wasRotating;
+    controls.update();
+
+    const btn = document.getElementById('proj');
+    btn.textContent = useOrtho ? 'ORTHO' : 'PERSP';
+    btn.classList.toggle('active', useOrtho);
+}
+
+document.getElementById('proj').addEventListener('click', () => switchProjection(!useOrtho));
+
+document.getElementById('rotate').addEventListener('click', (e) => {
+    controls.autoRotate = !controls.autoRotate;
+    transitioning = false;
+    e.currentTarget.classList.toggle('active', controls.autoRotate);
+});
+
+let wireOn = false;
+document.getElementById('wire').addEventListener('click', (e) => {
+    wireOn = !wireOn;
+    allMaterials.forEach(m => { if (m !== floorMat) m.wireframe = wireOn; });
+    e.currentTarget.classList.toggle('active', wireOn);
+});
+
+document.getElementById('reset').addEventListener('click', () => {
+    wireOn = false;
+    allMaterials.forEach(m => { m.wireframe = false; });
+    document.getElementById('wire').classList.remove('active');
+    switchProjection(true);
+    selectView('ref');
+});
+
+document.getElementById('exportGlb').addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const oldText = btn.textContent;
+    btn.textContent = 'EXPORTING...';
+    const exporter = new GLTFExporter();
+    exporter.parse(
+        truck,
+        (result) => {
+            const blob = new Blob([result], { type: 'model/gltf-binary' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'retro_cabover_truck.glb';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
+            btn.textContent = oldText;
+        },
+        (err) => {
+            console.error(err);
+            btn.textContent = 'ERROR';
+            setTimeout(() => { btn.textContent = oldText; }, 1800);
+        },
+        { binary: true }
+    );
+});
+
+// ============================================================
+// RESIZE & LOOP
+// ============================================================
+
+window.addEventListener('resize', () => {
+    const aspect = innerWidth / innerHeight;
+    perspCam.aspect = aspect;
+    perspCam.updateProjectionMatrix();
+
+    const f = makeOrthoFrustum(aspect);
+    orthoCam.left = f.left;
+    orthoCam.right = f.right;
+    orthoCam.top = f.top;
+    orthoCam.bottom = f.bottom;
+    orthoCam.updateProjectionMatrix();
+
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+});
+
+const clock = new THREE.Clock();
+function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+
+    if (transitioning) {
+        activeCam.position.lerp(camGoal, 1 - Math.exp(-5.5 * dt));
+        controls.target.lerp(TARGET, 1 - Math.exp(-5.5 * dt));
+        if (activeCam.position.distanceTo(camGoal) < 0.02) {
+            transitioning = false;
+        }
+    }
+
+    controls.update();
+    renderer.render(scene, activeCam);
+}
+
+animate();
+renderer.render(scene, activeCam);
+
+const loading = document.getElementById('loading');
+requestAnimationFrame(() => {
+    loading.style.opacity = '0';
+    setTimeout(() => loading.remove(), 480);
+});
+</script>
+</body>
+</html>

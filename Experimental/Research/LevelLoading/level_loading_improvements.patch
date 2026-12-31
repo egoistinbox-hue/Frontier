@@ -1,0 +1,754 @@
+diff --git a/Engine/GeometricRaster/GlobalIllumination/ShowcaseGalleryScene.cpp b/Engine/GeometricRaster/GlobalIllumination/ShowcaseGalleryScene.cpp
+index c953937..57df0a5 100644
+--- a/Engine/GeometricRaster/GlobalIllumination/ShowcaseGalleryScene.cpp
++++ b/Engine/GeometricRaster/GlobalIllumination/ShowcaseGalleryScene.cpp
+@@ -2035,6 +2035,8 @@ void RebuildShowcaseSceneAcceleration(ShowcaseWorldSceneBundle& InOutBundle)
+     WorldPrims.reserve(std::max<std::size_t>(12u, TotalTriangleCount));
+     WorldNormals.reserve(std::max<std::size_t>(12u, TotalTriangleCount));
+
++    Mathematics::Axis3D WorldMin {  1.0e30f,  1.0e30f,  1.0e30f };
++    Mathematics::Axis3D WorldMax { -1.0e30f, -1.0e30f, -1.0e30f };
+     uint32_t PrimCounter = 0u;
+     for (ShowcaseWorldAssetEntry& Obj : InOutBundle.Objects)
+     {
+@@ -2057,6 +2059,16 @@ void RebuildShowcaseSceneAcceleration(ShowcaseWorldSceneBundle& InOutBundle)
+         const bool HasRot = (std::fabs(EulerDeg.X) > 1.0e-5f) ||
+                             (std::fabs(EulerDeg.Y) > 1.0e-5f) ||
+                             (std::fabs(EulerDeg.Z) > 1.0e-5f);
++        // Hoist the 3x3 Euler ZYX basis once per object instead of recomputing sin/cos 6 times per triangle.
++        Mathematics::Axis3D RotAxisX {}, RotAxisY {}, RotAxisZ {};
++        if (HasRot)
++        {
++            Mathematics::EvaluateEulerZyxBasisDegrees(EulerDeg, RotAxisX, RotAxisY, RotAxisZ);
++        }
++        const auto RotateWithBasis = [&](const Mathematics::Axis3D& V) noexcept -> Mathematics::Axis3D {
++            return HasRot ? (RotAxisX * V.X + RotAxisY * V.Y + RotAxisZ * V.Z) : V;
++        };
++
+         const auto     Center = Obj.CenterWorld;
+         const uint16_t Mat    = Obj.MaterialSlot;
+
+@@ -2066,9 +2078,9 @@ void RebuildShowcaseSceneAcceleration(ShowcaseWorldSceneBundle& InOutBundle)
+             const Mathematics::Axis3D L1 = Mathematics::HadamardMultiply(LocalTri.Corner1, Scale3);
+             const Mathematics::Axis3D L2 = Mathematics::HadamardMultiply(LocalTri.Corner2, Scale3);
+
+-            const Mathematics::Axis3D W0 = Center + (HasRot ? Mathematics::RotateVectorByEulerZyxDegrees(L0, EulerDeg) : L0);
+-            const Mathematics::Axis3D W1 = Center + (HasRot ? Mathematics::RotateVectorByEulerZyxDegrees(L1, EulerDeg) : L1);
+-            const Mathematics::Axis3D W2 = Center + (HasRot ? Mathematics::RotateVectorByEulerZyxDegrees(L2, EulerDeg) : L2);
++            const Mathematics::Axis3D W0 = Center + RotateWithBasis(L0);
++            const Mathematics::Axis3D W1 = Center + RotateWithBasis(L1);
++            const Mathematics::Axis3D W2 = Center + RotateWithBasis(L2);
+
+             SpatialAcceleration::RayTrianglePrimitive Prim {};
+             Prim.Corner0          = W0;
+@@ -2082,10 +2094,20 @@ void RebuildShowcaseSceneAcceleration(ShowcaseWorldSceneBundle& InOutBundle)
+             Prim.PrimitiveOrdinal = PrimCounter;
+             WorldPrims.push_back(Prim);
+
++            // Track exact RootBoundsMin/RootBoundsMax in the same pass (using the reconstructed edges).
++            const Mathematics::Axis3D V1 = Prim.Corner0 + Prim.Edge01;
++            const Mathematics::Axis3D V2 = Prim.Corner0 + Prim.Edge02;
++            WorldMin.X = std::min({ WorldMin.X, W0.X, V1.X, V2.X });
++            WorldMin.Y = std::min({ WorldMin.Y, W0.Y, V1.Y, V2.Y });
++            WorldMin.Z = std::min({ WorldMin.Z, W0.Z, V1.Z, V2.Z });
++            WorldMax.X = std::max({ WorldMax.X, W0.X, V1.X, V2.X });
++            WorldMax.Y = std::max({ WorldMax.Y, W0.Y, V1.Y, V2.Y });
++            WorldMax.Z = std::max({ WorldMax.Z, W0.Z, V1.Z, V2.Z });
++
+             SpatialAcceleration::TriangleSmoothNormals Smooth {};
+-            Smooth.Normal0 = HasRot ? Mathematics::RotateVectorByEulerZyxDegrees(LocalTri.Normal0, EulerDeg) : LocalTri.Normal0;
+-            Smooth.Normal1 = HasRot ? Mathematics::RotateVectorByEulerZyxDegrees(LocalTri.Normal1, EulerDeg) : LocalTri.Normal1;
+-            Smooth.Normal2 = HasRot ? Mathematics::RotateVectorByEulerZyxDegrees(LocalTri.Normal2, EulerDeg) : LocalTri.Normal2;
++            Smooth.Normal0 = RotateWithBasis(LocalTri.Normal0);
++            Smooth.Normal1 = RotateWithBasis(LocalTri.Normal1);
++            Smooth.Normal2 = RotateWithBasis(LocalTri.Normal2);
+             WorldNormals.push_back(Smooth);
+
+             ++PrimCounter;
+@@ -2101,22 +2123,8 @@ void RebuildShowcaseSceneAcceleration(ShowcaseWorldSceneBundle& InOutBundle)
+     }
+     else
+     {
+-        // Populate exact RootBoundsMin/RootBoundsMax + Primitives for Vulkan cascade framing in O(N) (< 0.4 ms),
++        // Populate exact RootBoundsMin/RootBoundsMax + Primitives for Vulkan cascade framing in one O(N) pass,
+         // deferring monolithic CPU BVH4/CompressedWideNetwork construction until TieredWorldRenderSequence::PrepareWorldScene!
+-        Mathematics::Axis3D WorldMin {  1.0e30f,  1.0e30f,  1.0e30f };
+-        Mathematics::Axis3D WorldMax { -1.0e30f, -1.0e30f, -1.0e30f };
+-        for (const auto& P : WorldPrims)
+-        {
+-            const Mathematics::Axis3D V0 = P.Corner0;
+-            const Mathematics::Axis3D V1 = P.Corner0 + P.Edge01;
+-            const Mathematics::Axis3D V2 = P.Corner0 + P.Edge02;
+-            WorldMin.X = std::min({ WorldMin.X, V0.X, V1.X, V2.X });
+-            WorldMin.Y = std::min({ WorldMin.Y, V0.Y, V1.Y, V2.Y });
+-            WorldMin.Z = std::min({ WorldMin.Z, V0.Z, V1.Z, V2.Z });
+-            WorldMax.X = std::max({ WorldMax.X, V0.X, V1.X, V2.X });
+-            WorldMax.Y = std::max({ WorldMax.Y, V0.Y, V1.Y, V2.Y });
+-            WorldMax.Z = std::max({ WorldMax.Z, V0.Z, V1.Z, V2.Z });
+-        }
+         InOutBundle.Scene.SceneTree.Reset();
+         InOutBundle.Scene.SceneTree.Primitives       = std::move(WorldPrims);
+         InOutBundle.Scene.SceneTree.PrimitiveNormals = std::move(WorldNormals);
+diff --git a/Projects/AutoSpace/Source/Serialization/AutoSpaceSpaceResourceRepository.cpp b/Projects/AutoSpace/Source/Serialization/AutoSpaceSpaceResourceRepository.cpp
+index 65d65c4..4aa7581 100644
+--- a/Projects/AutoSpace/Source/Serialization/AutoSpaceSpaceResourceRepository.cpp
++++ b/Projects/AutoSpace/Source/Serialization/AutoSpaceSpaceResourceRepository.cpp
+@@ -5,6 +5,7 @@
+ // .MaterialSpace, .GeometrySpace (with embedded signed LocalSignedDistanceVolume), and .PhotometrySpace files.
+
+ #include "Source/Serialization/AutoSpaceSpaceResourceRepository.h"
++#include "Source/Serialization/LobbyGeometrySequence.h"
+
+ #include "Engine/Codecs/GeometryCodec.h"
+ #include "Engine/Codecs/MaterialCodec.h"
+@@ -193,53 +194,6 @@ namespace
+     return Net;
+ }
+
+-void PopulateLocalSmoothTrianglesFromPyramid(
+-    const Frontier::SpatialAcceleration::ClusterPyramid&                  Pyramid,
+-    std::vector<Frontier::GeometricRaster::CachedLocalSmoothTriangle>&    OutSmoothTris)
+-{
+-    using namespace Frontier::Mathematics;
+-    using namespace Frontier::SpatialAcceleration;
+-
+-    OutSmoothTris.clear();
+-    for (const auto& Cls : Pyramid.Clusters)
+-    {
+-        if (Cls.HierarchyLevel != 0u)
+-        {
+-            continue;
+-        }
+-        for (uint32_t TriOrd = 0u; TriOrd < Cls.TriangleCount; ++TriOrd)
+-        {
+-            const auto& Tri = Pyramid.Triangles[Cls.TriangleStartOffset + TriOrd];
+-            const Axis3D P0 = Pyramid.Positions[Tri.VertexIndex0];
+-            const Axis3D P1 = Pyramid.Positions[Tri.VertexIndex1];
+-            const Axis3D P2 = Pyramid.Positions[Tri.VertexIndex2];
+-            const Axis3D CrossN = EvaluateCross(P1 - P0, P2 - P0);
+-            if (EvaluateLengthSquared(CrossN) <= 1.0e-12f)
+-            {
+-                continue;
+-            }
+-            const Axis3D FlatN = NormalizeAxis(CrossN, { 0.0f, 0.0f, 1.0f });
+-            Frontier::GeometricRaster::CachedLocalSmoothTriangle Entry {};
+-            Entry.Corner0 = P0;
+-            Entry.Corner1 = P1;
+-            Entry.Corner2 = P2;
+-            Entry.Normal0 = (Tri.PackedNormal0 != 0u)
+-                ? NormalizeAxis(UnpackClusterOctahedralUnitVector(Tri.PackedNormal0), FlatN)
+-                : FlatN;
+-            Entry.Normal1 = (Tri.PackedNormal1 != 0u)
+-                ? NormalizeAxis(UnpackClusterOctahedralUnitVector(Tri.PackedNormal1), FlatN)
+-                : FlatN;
+-            Entry.Normal2 = (Tri.PackedNormal2 != 0u)
+-                ? NormalizeAxis(UnpackClusterOctahedralUnitVector(Tri.PackedNormal2), FlatN)
+-                : FlatN;
+-            Entry.MaterialSlotOverride = (Tri.MaterialOrdinal != 0u)
+-                ? static_cast<uint16_t>(Tri.MaterialOrdinal)
+-                : static_cast<uint16_t>(0xFFFFu);
+-            OutSmoothTris.push_back(Entry);
+-        }
+-    }
+-}
+-
+ } // namespace
+
+ std::filesystem::path AutoSpaceSpaceResourceRepository::ResolveLobbyWorldPath(
+@@ -541,6 +495,22 @@ bool AutoSpaceSpaceResourceRepository::LoadLobbyFromDisk(
+     std::vector<LobbyLoadedCameraPreset>&                OutExtraCameras,
+     LobbyArchiveSummary&                                 OutSummary,
+     std::string&                                         OutDiagnostic)
++{
++    return LoadLobbyFromDisk(
++        ProjectRoot, LobbyId, ViewportWidthPx, ViewportHeightPx,
++        OutBundle, OutExtraCameras, OutSummary, OutDiagnostic, {});
++}
++
++bool AutoSpaceSpaceResourceRepository::LoadLobbyFromDisk(
++    const std::filesystem::path&                         ProjectRoot,
++    StudioLobbyId                                        LobbyId,
++    uint32_t                                             ViewportWidthPx,
++    uint32_t                                             ViewportHeightPx,
++    Frontier::GeometricRaster::ShowcaseWorldSceneBundle& OutBundle,
++    std::vector<LobbyLoadedCameraPreset>&                OutExtraCameras,
++    LobbyArchiveSummary&                                 OutSummary,
++    std::string&                                         OutDiagnostic,
++    std::stop_token                                      StopToken)
+ {
+     using namespace Frontier::Codecs;
+     using namespace Frontier::GeometricRaster;
+@@ -564,6 +534,13 @@ bool AutoSpaceSpaceResourceRepository::LoadLobbyFromDisk(
+         return false;
+     }
+
++    if (StopToken.stop_requested())
++    {
++        OutDiagnostic = "Lobby load cancelled.";
++        return false;
++    }
++
++    LobbyGeometrySequence Prefetch(ProjectRoot, WorldDoc.MaterialPalettePaths, WorldDoc.GeometryPlacements, StopToken);
+     OutBundle = {};
+     OutSummary.WorldSpaceFilePath = WorldPath;
+
+@@ -591,20 +568,15 @@ bool AutoSpaceSpaceResourceRepository::LoadLobbyFromDisk(
+     // 1. Load MaterialPalette from .MaterialSpace files preserving exact slot ordinals 0..N-1
+     //    (CompactMaterialRegister starts with slot 0 pre-populated, so slot 0 uses UpdateMaterialSlot!)
+     std::unordered_map<std::string, uint16_t> SlotByRelPath;
++    SlotByRelPath.reserve(WorldDoc.MaterialPalettePaths.size());
+     for (std::size_t MatIdx = 0u; MatIdx < WorldDoc.MaterialPalettePaths.size(); ++MatIdx)
+     {
+         const std::string& MatRelPath = WorldDoc.MaterialPalettePaths[MatIdx];
+-        MaterialSpaceDocumentModel MatDoc {};
+-        const std::filesystem::path DiskMatPath = ProjectRoot / MatRelPath;
+-        if (!MaterialDecoder::DecodeFromFile(DiskMatPath, MatDoc, OutDiagnostic))
++        Frontier::MaterialSpace::SurfaceMaterial SurfaceMat {};
++        if (!Prefetch.ResolveMaterial(MatIdx, SurfaceMat, OutDiagnostic))
+         {
+             return false;
+         }
+-        Frontier::MaterialSpace::SurfaceMaterial SurfaceMat = MatDoc.AuthoredMaterial;
+-        if (SurfaceMat.MaterialName.empty())
+-        {
+-            SurfaceMat.MaterialName = MatDoc.MaterialTitle;
+-        }
+         uint16_t Slot = 0u;
+         if (MatIdx == 0u)
+         {
+@@ -687,8 +659,11 @@ bool AutoSpaceSpaceResourceRepository::LoadLobbyFromDisk(
+         ++OutSummary.MeasuredLuminairesCount;
+     }
+
+-    // 5. Load Geometry Placements from .GeometrySpace (deduplicating repeated asset loads in memory!)
++    // 5. Load Geometry Placements from .GeometrySpace (deduplicating repeated asset loads & smooth-triangle builds!)
+     std::unordered_map<std::string, std::size_t> LoadedGeoIndexByRelPath;
++    std::unordered_map<std::size_t, std::size_t> FirstObjectIndexByAssetIndex;
++    LoadedGeoIndexByRelPath.reserve(WorldDoc.GeometryPlacements.size());
++    FirstObjectIndexByAssetIndex.reserve(WorldDoc.GeometryPlacements.size());
+     OutBundle.DynamicGeometryAssets.reserve(WorldDoc.GeometryPlacements.size());
+     OutBundle.Scene.ClusterInstances.reserve(WorldDoc.GeometryPlacements.size());
+     OutBundle.Objects.reserve(WorldDoc.GeometryPlacements.size());
+@@ -696,21 +671,25 @@ bool AutoSpaceSpaceResourceRepository::LoadLobbyFromDisk(
+     for (const auto& Place : WorldDoc.GeometryPlacements)
+     {
+         std::size_t AssetIdx = 0u;
++        std::size_t FirstObjIdx = static_cast<std::size_t>(-1);
++        std::vector<CachedLocalSmoothTriangle> PrebuiltLocalTris {};
+         auto GeoIt = LoadedGeoIndexByRelPath.find(Place.GeometrySpacePath);
+         if (GeoIt != LoadedGeoIndexByRelPath.end())
+         {
+             AssetIdx = GeoIt->second;
++            auto FirstIt = FirstObjectIndexByAssetIndex.find(AssetIdx);
++            if (FirstIt != FirstObjectIndexByAssetIndex.end())
++            {
++                FirstObjIdx = FirstIt->second;
++            }
+         }
+         else
+         {
+-            GeometrySpaceDocument GeoDoc {};
+-            if (!GeometryDecoder::DecodeFromFile(ProjectRoot / Place.GeometrySpacePath, GeoDoc, OutDiagnostic))
++            std::unique_ptr<ShowcaseGeometryAsset> DynAsset {};
++            if (!Prefetch.ResolveGeometry(Place.GeometrySpacePath, DynAsset, PrebuiltLocalTris, OutDiagnostic))
+             {
+                 return false;
+             }
+-            auto DynAsset = std::make_unique<ShowcaseGeometryAsset>();
+-            DynAsset->Network  = std::move(GeoDoc.Network);
+-            DynAsset->Pyramid  = std::move(GeoDoc.ClusterHierarchy);
+             AssetIdx = OutBundle.DynamicGeometryAssets.size();
+             OutBundle.DynamicGeometryAssets.push_back(std::move(DynAsset));
+             LoadedGeoIndexByRelPath.emplace(Place.GeometrySpacePath, AssetIdx);
+@@ -764,11 +743,25 @@ bool AutoSpaceSpaceResourceRepository::LoadLobbyFromDisk(
+         AssetEntry.GlassShell           = Place.GlassShell;
+         AssetEntry.SphericalPrimitive   = Place.SphericalPrimitive;
+         AssetEntry.MaterialTitle        = OutBundle.Scene.MaterialRegister.InspectAuthoredMaterial(MatSlot).MaterialName;
+-        PopulateLocalSmoothTrianglesFromPyramid(Asset.Pyramid, AssetEntry.LocalSmoothTriangles);
++        if (FirstObjIdx != static_cast<std::size_t>(-1))
++        {
++            AssetEntry.LocalSmoothTriangles = OutBundle.Objects[FirstObjIdx].LocalSmoothTriangles;
++        }
++        else
++        {
++            AssetEntry.LocalSmoothTriangles = std::move(PrebuiltLocalTris);
++            FirstObjectIndexByAssetIndex.emplace(AssetIdx, OutBundle.Objects.size());
++        }
+         OutBundle.Objects.push_back(std::move(AssetEntry));
+         ++OutSummary.PlacementEntriesCount;
+     }
+
++    if (StopToken.stop_requested())
++    {
++        OutDiagnostic = "Lobby load cancelled.";
++        return false;
++    }
++
+     // 6. Rebuild CPU ray/shadow scene bounds & camera presets
+     RebuildShowcaseSceneAcceleration(OutBundle);
+
+diff --git a/Projects/AutoSpace/Source/Serialization/AutoSpaceSpaceResourceRepository.h b/Projects/AutoSpace/Source/Serialization/AutoSpaceSpaceResourceRepository.h
+index 25c927d..ba04256 100644
+--- a/Projects/AutoSpace/Source/Serialization/AutoSpaceSpaceResourceRepository.h
++++ b/Projects/AutoSpace/Source/Serialization/AutoSpaceSpaceResourceRepository.h
+@@ -11,6 +11,7 @@
+
+ #include <cstdint>
+ #include <filesystem>
++#include <stop_token>
+ #include <string>
+ #include <vector>
+
+@@ -59,6 +60,17 @@ public:
+         std::vector<LobbyLoadedCameraPreset>&               OutExtraCameras,
+         LobbyArchiveSummary&                                OutSummary,
+         std::string&                                        OutDiagnostic);
++
++    [[nodiscard]] static bool LoadLobbyFromDisk(
++        const std::filesystem::path&                        ProjectRoot,
++        StudioLobbyId                                       LobbyId,
++        uint32_t                                            ViewportWidthPx,
++        uint32_t                                            ViewportHeightPx,
++        Frontier::GeometricRaster::ShowcaseWorldSceneBundle& OutBundle,
++        std::vector<LobbyLoadedCameraPreset>&               OutExtraCameras,
++        LobbyArchiveSummary&                                OutSummary,
++        std::string&                                        OutDiagnostic,
++        std::stop_token                                     StopToken);
+ };
+
+ } // namespace AutoSpace
+diff --git a/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h b/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h
+new file mode 100644
+index 0000000..735ac78
+--- /dev/null
++++ b/Projects/AutoSpace/Source/Serialization/LobbyGeometrySequence.h
+@@ -0,0 +1,429 @@
++/*============================================================================================================================================
++                                                        LOBBYGEOMETRYSEQUENCE.H
++============================================================================================================================================*/
++// 🧩 Bounded multi-worker prefetch for independent lobby .MaterialSpace and .GeometrySpace archives,
++//    plus worker-side level-0 smooth-triangle extraction and deadlock-free cooperative stop_token cancellation.
++
++#pragma once
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                                        INCLUDES
++//------------------------------------------------------------------------------------------------------------------------
++
++#include "Engine/Codecs/GeometryCodec.h"
++#include "Engine/Codecs/MaterialCodec.h"
++#include "Engine/Codecs/WorldSpaceCodec.h"
++#include "Engine/GeometricRaster/GlobalIllumination/ShowcaseGalleryScene.h"
++
++#include <algorithm>
++#include <atomic>
++#include <cstddef>
++#include <exception>
++#include <filesystem>
++#include <future>
++#include <memory>
++#include <stop_token>
++#include <string>
++#include <system_error>
++#include <thread>
++#include <unordered_map>
++#include <utility>
++#include <vector>
++
++namespace AutoSpace
++{
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                          SMOOTH-TRIANGLE PYRAMID EXTRACTION
++//------------------------------------------------------------------------------------------------------------------------
++
++inline void BuildLocalSmoothTrianglesFromPyramid(
++    const Frontier::SpatialAcceleration::ClusterPyramid&               Pyramid,
++    std::vector<Frontier::GeometricRaster::CachedLocalSmoothTriangle>& OutSmoothTris)
++{
++    using namespace Frontier::Mathematics;
++    using namespace Frontier::SpatialAcceleration;
++
++    OutSmoothTris.clear();
++    std::size_t Level0TriangleCount = 0u;
++    for (const auto& Cls : Pyramid.Clusters)
++    {
++        if (Cls.HierarchyLevel == 0u)
++        {
++            Level0TriangleCount += Cls.TriangleCount;
++        }
++    }
++    if (Level0TriangleCount == 0u)
++    {
++        return;
++    }
++
++    OutSmoothTris.reserve(Level0TriangleCount);
++    for (const auto& Cls : Pyramid.Clusters)
++    {
++        if (Cls.HierarchyLevel != 0u)
++        {
++            continue;
++        }
++        for (uint32_t TriOrd = 0u; TriOrd < Cls.TriangleCount; ++TriOrd)
++        {
++            const auto& Tri = Pyramid.Triangles[Cls.TriangleStartOffset + TriOrd];
++            const Axis3D P0 = Pyramid.Positions[Tri.VertexIndex0];
++            const Axis3D P1 = Pyramid.Positions[Tri.VertexIndex1];
++            const Axis3D P2 = Pyramid.Positions[Tri.VertexIndex2];
++            const Axis3D CrossN = EvaluateCross(P1 - P0, P2 - P0);
++            if (EvaluateLengthSquared(CrossN) <= 1.0e-12f)
++            {
++                continue;
++            }
++            const Axis3D FlatN = NormalizeAxis(CrossN, { 0.0f, 0.0f, 1.0f });
++            Frontier::GeometricRaster::CachedLocalSmoothTriangle Entry {};
++            Entry.Corner0 = P0;
++            Entry.Corner1 = P1;
++            Entry.Corner2 = P2;
++            Entry.Normal0 = (Tri.PackedNormal0 != 0u)
++                ? NormalizeAxis(UnpackClusterOctahedralUnitVector(Tri.PackedNormal0), FlatN)
++                : FlatN;
++            Entry.Normal1 = (Tri.PackedNormal1 != 0u)
++                ? NormalizeAxis(UnpackClusterOctahedralUnitVector(Tri.PackedNormal1), FlatN)
++                : FlatN;
++            Entry.Normal2 = (Tri.PackedNormal2 != 0u)
++                ? NormalizeAxis(UnpackClusterOctahedralUnitVector(Tri.PackedNormal2), FlatN)
++                : FlatN;
++            Entry.MaterialSlotOverride = (Tri.MaterialOrdinal != 0u)
++                ? static_cast<uint16_t>(Tri.MaterialOrdinal)
++                : static_cast<uint16_t>(0xFFFFu);
++            OutSmoothTris.push_back(Entry);
++        }
++    }
++}
++
++//------------------------------------------------------------------------------------------------------------------------
++//                                           UNIFIED BOUNDED LOBBY PREFETCH POOL
++//------------------------------------------------------------------------------------------------------------------------
++
++class LobbyGeometrySequence
++{
++public:
++    using Archive = Frontier::GeometricRaster::ShowcaseGeometryAsset;
++    using SmoothTriangles = std::vector<Frontier::GeometricRaster::CachedLocalSmoothTriangle>;
++
++    struct MaterialResult
++    {
++        Frontier::MaterialSpace::SurfaceMaterial SurfaceMaterial {};
++        std::string                              Diagnostic      {};
++        bool                                     Succeeded       = false;
++    };
++
++    struct GeometryResult
++    {
++        std::unique_ptr<Archive> Geometry       {};
++        SmoothTriangles          LocalTriangles {};
++        std::string              Diagnostic     {};
++    };
++
++private:
++    enum class TaskKind : uint8_t
++    {
++        Material = 0u,
++        Geometry = 1u
++    };
++
++    struct MaterialTask
++    {
++        std::filesystem::path        Source  {};
++        std::promise<MaterialResult> Promise {};
++        std::atomic_flag             Claimed = ATOMIC_FLAG_INIT;
++    };
++
++    struct GeometryTask
++    {
++        std::filesystem::path        Source  {};
++        std::promise<GeometryResult> Promise {};
++        std::atomic_flag             Claimed = ATOMIC_FLAG_INIT;
++    };
++
++    struct WorkItem
++    {
++        TaskKind    Kind  = TaskKind::Geometry;
++        std::size_t Index = 0u;
++    };
++
++    // Stored via unique_ptr so atomic_flag/promise addresses remain stable after construction.
++    std::vector<std::unique_ptr<MaterialTask>>                   MaterialTasks;
++    std::vector<std::future<MaterialResult>>                     PendingMaterials;
++    std::vector<std::unique_ptr<GeometryTask>>                   GeometryTasks;
++    std::unordered_map<std::string, std::size_t>                 GeometryIndexByPath;
++    std::unordered_map<std::string, std::future<GeometryResult>> PendingGeometry;
++    std::vector<WorkItem>                                        Queue;
++    std::atomic_size_t                                           Cursor { 0u };
++    std::stop_token                                              ExternalStop {};
++
++    // Destroy last: request stop and join all worker threads before releasing tasks or futures.
++    std::vector<std::jthread>                                    Channels;
++
++    static std::size_t ResolveWorkerCount(std::size_t TotalTasks) noexcept
++    {
++        if (TotalTasks == 0u)
++        {
++            return 0u;
++        }
++#if defined(AUTOSPACE_CHANNEL_LIMIT)
++        return std::min<std::size_t>(static_cast<std::size_t>(AUTOSPACE_CHANNEL_LIMIT), TotalTasks);
++#else
++        const unsigned int HardwareThreads = std::thread::hardware_concurrency();
++        if (HardwareThreads <= 1u)
++        {
++            return 0u;
++        }
++        // Leave one logical core for the caller thread while scaling cleanly up to 4 decode workers.
++        const std::size_t Limit = std::clamp<std::size_t>(HardwareThreads - 1u, 1u, 4u);
++        return std::min(Limit, TotalTasks);
++#endif
++    }
++
++    void ExecuteMaterialTask(MaterialTask& Task) noexcept
++    {
++        if (Task.Claimed.test_and_set(std::memory_order_acq_rel))
++        {
++            return;
++        }
++        try
++        {
++            MaterialResult Result {};
++            Frontier::Codecs::MaterialSpaceDocumentModel MatDoc {};
++            if (Frontier::Codecs::MaterialDecoder::DecodeFromFile(Task.Source, MatDoc, Result.Diagnostic))
++            {
++                Result.SurfaceMaterial = std::move(MatDoc.AuthoredMaterial);
++                if (Result.SurfaceMaterial.MaterialName.empty())
++                {
++                    Result.SurfaceMaterial.MaterialName = std::move(MatDoc.MaterialTitle);
++                }
++                Result.Succeeded = true;
++            }
++            Task.Promise.set_value(std::move(Result));
++        }
++        catch (...)
++        {
++            try { Task.Promise.set_exception(std::current_exception()); } catch (...) {}
++        }
++    }
++
++    void ExecuteGeometryTask(GeometryTask& Task) noexcept
++    {
++        if (Task.Claimed.test_and_set(std::memory_order_acq_rel))
++        {
++            return;
++        }
++        try
++        {
++            GeometryResult Result {};
++            Frontier::Codecs::GeometrySpaceDocument Document {};
++            if (Frontier::Codecs::GeometryDecoder::DecodeFromFile(Task.Source, Document, Result.Diagnostic))
++            {
++                Result.Geometry          = std::make_unique<Archive>();
++                Result.Geometry->Network = std::move(Document.Network);
++                Result.Geometry->Pyramid = std::move(Document.ClusterHierarchy);
++                BuildLocalSmoothTrianglesFromPyramid(Result.Geometry->Pyramid, Result.LocalTriangles);
++            }
++            Task.Promise.set_value(std::move(Result));
++        }
++        catch (...)
++        {
++            try { Task.Promise.set_exception(std::current_exception()); } catch (...) {}
++        }
++    }
++
++    void CancelUnclaimedTasks() noexcept
++    {
++        for (auto& Task : MaterialTasks)
++        {
++            if (!Task->Claimed.test_and_set(std::memory_order_acq_rel))
++            {
++                MaterialResult Cancelled {};
++                Cancelled.Diagnostic = "Lobby load cancelled.";
++                try { Task->Promise.set_value(std::move(Cancelled)); } catch (...) {}
++            }
++        }
++        for (auto& Task : GeometryTasks)
++        {
++            if (!Task->Claimed.test_and_set(std::memory_order_acq_rel))
++            {
++                GeometryResult Cancelled {};
++                Cancelled.Diagnostic = "Lobby load cancelled.";
++                try { Task->Promise.set_value(std::move(Cancelled)); } catch (...) {}
++            }
++        }
++    }
++
++    void RunWorker(std::stop_token LocalStop) noexcept
++    {
++        while (true)
++        {
++            if (ExternalStop.stop_requested())
++            {
++                CancelUnclaimedTasks();
++                return;
++            }
++            if (LocalStop.stop_requested())
++            {
++                return;
++            }
++            const std::size_t QueueIdx = Cursor.fetch_add(1u, std::memory_order_relaxed);
++            if (QueueIdx >= Queue.size())
++            {
++                return;
++            }
++            const WorkItem Item = Queue[QueueIdx];
++            if (Item.Kind == TaskKind::Material)
++            {
++                ExecuteMaterialTask(*MaterialTasks[Item.Index]);
++            }
++            else
++            {
++                ExecuteGeometryTask(*GeometryTasks[Item.Index]);
++            }
++        }
++    }
++
++public:
++    LobbyGeometrySequence(
++        const std::filesystem::path&                                     Root,
++        const std::vector<std::string>&                                  MaterialPaths,
++        const std::vector<Frontier::Codecs::WorldGeometryPlacementEntry>& Placements,
++        std::stop_token                                                  StopToken = {})
++        : ExternalStop(std::move(StopToken))
++    {
++        // Queue heavy .GeometrySpace archives first so workers start the critical path immediately;
++        // the caller thread work-steals unclaimed .MaterialSpace tasks concurrently while resolving slots 0..N-1.
++        Queue.reserve(Placements.size() + MaterialPaths.size());
++        GeometryTasks.reserve(Placements.size());
++        GeometryIndexByPath.reserve(Placements.size());
++        PendingGeometry.reserve(Placements.size());
++        for (const auto& Placement : Placements)
++        {
++            const auto& Path = Placement.GeometrySpacePath;
++            if (PendingGeometry.contains(Path))
++            {
++                continue;
++            }
++            const std::size_t TaskIndex = GeometryTasks.size();
++            auto Task = std::make_unique<GeometryTask>();
++            Task->Source = Root / Path;
++            GeometryIndexByPath.emplace(Path, TaskIndex);
++            PendingGeometry.emplace(Path, Task->Promise.get_future());
++            GeometryTasks.push_back(std::move(Task));
++            Queue.push_back({ TaskKind::Geometry, TaskIndex });
++        }
++
++        MaterialTasks.reserve(MaterialPaths.size());
++        PendingMaterials.reserve(MaterialPaths.size());
++        for (const auto& MatRelPath : MaterialPaths)
++        {
++            const std::size_t TaskIndex = MaterialTasks.size();
++            auto Task = std::make_unique<MaterialTask>();
++            Task->Source = Root / MatRelPath;
++            PendingMaterials.push_back(Task->Promise.get_future());
++            MaterialTasks.push_back(std::move(Task));
++            Queue.push_back({ TaskKind::Material, TaskIndex });
++        }
++
++        const std::size_t WorkerCount = ResolveWorkerCount(Queue.size());
++        try
++        {
++            Channels.reserve(WorkerCount);
++            for (std::size_t Index = 0u; Index < WorkerCount; ++Index)
++            {
++                Channels.emplace_back([this](std::stop_token Stop) { RunWorker(Stop); });
++            }
++        }
++        catch (const std::system_error&)
++        {
++            // Leave Channels empty if none started; Resolve* will execute tasks synchronously on demand.
++        }
++    }
++
++    ~LobbyGeometrySequence()
++    {
++        for (auto& Channel : Channels)
++        {
++            Channel.request_stop();
++        }
++    }
++
++    void RequestStop() noexcept
++    {
++        for (auto& Channel : Channels)
++        {
++            Channel.request_stop();
++        }
++    }
++
++    [[nodiscard]] bool ResolveMaterial(
++        std::size_t                               Index,
++        Frontier::MaterialSpace::SurfaceMaterial& OutMaterial,
++        std::string&                              OutDiagnostic)
++    {
++        if (ExternalStop.stop_requested())
++        {
++            CancelUnclaimedTasks();
++            RequestStop();
++            OutDiagnostic = "Lobby load cancelled.";
++            return false;
++        }
++        try
++        {
++            // Work-steal immediately if no worker has claimed this material slot yet.
++            ExecuteMaterialTask(*MaterialTasks.at(Index));
++            auto Result = PendingMaterials.at(Index).get();
++            if (!Result.Succeeded)
++            {
++                OutDiagnostic = std::move(Result.Diagnostic);
++                return false;
++            }
++            OutMaterial = std::move(Result.SurfaceMaterial);
++            return true;
++        }
++        catch (const std::exception& Failure)
++        {
++            OutDiagnostic = "Material resolve failed: " + std::string(Failure.what());
++            return false;
++        }
++    }
++
++    [[nodiscard]] bool ResolveGeometry(
++        const std::string&        Path,
++        std::unique_ptr<Archive>& OutGeometry,
++        SmoothTriangles&          OutLocalTriangles,
++        std::string&              OutDiagnostic)
++    {
++        if (ExternalStop.stop_requested())
++        {
++            CancelUnclaimedTasks();
++            RequestStop();
++            OutDiagnostic = "Lobby load cancelled.";
++            return false;
++        }
++        try
++        {
++            // Work-steal immediately if no worker has claimed this geometry archive yet.
++            ExecuteGeometryTask(*GeometryTasks.at(GeometryIndexByPath.at(Path)));
++            auto Result = PendingGeometry.at(Path).get();
++            if (!Result.Geometry)
++            {
++                OutDiagnostic = std::move(Result.Diagnostic);
++                return false;
++            }
++            OutGeometry       = std::move(Result.Geometry);
++            OutLocalTriangles = std::move(Result.LocalTriangles);
++            return true;
++        }
++        catch (const std::exception& Failure)
++        {
++            OutDiagnostic = Path + ": " + Failure.what();
++            return false;
++        }
++    }
++};
++
++} // namespace AutoSpace

@@ -1,0 +1,6047 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport"
+content="width=device-width, initial-scale=1.0">
+
+<title>BREAKPOINT — Procedural Settlement</title>
+
+<style>
+
+* {
+    box-sizing:border-box;
+}
+
+body {
+    margin:0;
+    overflow:hidden;
+    background:#151a1c;
+    color:#eee;
+    font-family:Arial,Helvetica,sans-serif;
+}
+
+canvas {
+    display:block;
+}
+
+#hud {
+    position:fixed;
+    inset:0;
+    pointer-events:none;
+    user-select:none;
+}
+
+#identity {
+    position:absolute;
+    top:24px;
+    left:25px;
+}
+
+.logo {
+    font-weight:900;
+    font-size:21px;
+    letter-spacing:5px;
+    color:#f0bd77;
+}
+
+.small {
+    font-size:10px;
+    letter-spacing:2px;
+    color:#c5ccca;
+    margin-top:7px;
+}
+
+#stats {
+    position:absolute;
+    right:24px;
+    top:24px;
+    background:#172023dc;
+    border:1px solid #ffffff20;
+    border-radius:7px;
+    padding:16px;
+    min-width:200px;
+    font-size:12px;
+    line-height:1.9;
+}
+
+#stats b {
+    float:right;
+    color:#ffce87;
+    margin-left:18px;
+}
+
+#speedPanel {
+    position:absolute;
+    right:25px;
+    bottom:26px;
+    width:220px;
+    padding:18px;
+    background:#121a1de6;
+    border:1px solid #ffffff20;
+    border-radius:8px;
+}
+
+#speed {
+    font-size:53px;
+    font-weight:900;
+    line-height:1;
+    color:#f6f0df;
+}
+
+.unit {
+    font-size:11px;
+    color:#b1baba;
+    letter-spacing:3px;
+}
+
+.bar {
+    height:7px;
+    margin-top:8px;
+    background:#424b4c;
+    overflow:hidden;
+    border-radius:2px;
+}
+
+#health {
+    width:100%;
+    height:100%;
+    background:#a9ce84;
+}
+
+#rpm {
+    height:100%;
+    background:#e6a760;
+}
+
+#controls {
+    position:absolute;
+    left:25px;
+    bottom:25px;
+    background:#151d20d9;
+    padding:15px 18px;
+    font-size:11px;
+    line-height:1.9;
+    color:#d3dbda;
+    border-radius:6px;
+}
+
+#controls b {
+    color:#efbd7d;
+}
+
+#message {
+    position:absolute;
+    left:50%;
+    top:19%;
+    transform:translateX(-50%);
+    text-align:center;
+    color:#fff1d2;
+    text-shadow:0 2px 6px #000;
+    font-size:19px;
+    font-weight:bold;
+    letter-spacing:3px;
+    opacity:0;
+    transition:opacity .2s;
+}
+
+#menu {
+    position:fixed;
+    inset:0;
+    z-index:20;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    background:#0e1519a6;
+    backdrop-filter:blur(5px);
+}
+
+.card {
+    background:#192124f5;
+    border:1px solid #ffffff29;
+    width:min(420px,92vw);
+    max-height:94vh;
+    overflow:auto;
+    padding:30px;
+    border-radius:10px;
+    box-shadow:0 25px 90px #0007;
+}
+
+h1 {
+    color:#f2bd76;
+    letter-spacing:6px;
+    font-size:25px;
+    margin:0;
+}
+
+p {
+    line-height:1.65;
+    color:#aebbbd;
+    font-size:13px;
+}
+
+.row {
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    margin:17px 0 8px;
+    font-size:12px;
+}
+
+input[type=number], select {
+    width:150px;
+    padding:9px;
+    background:#303c40;
+    color:#fff;
+    border:1px solid #526064;
+    border-radius:4px;
+    outline:none;
+}
+
+input[type=range] {
+    width:100%;
+    accent-color:#d9a362;
+}
+
+input[type=checkbox] {
+    accent-color:#d9a362;
+}
+
+button {
+    display:block;
+    width:100%;
+    margin-top:12px;
+    padding:13px;
+    font-size:12px;
+    font-weight:bold;
+    letter-spacing:1px;
+    color:#1d2425;
+    background:#e0ad6e;
+    border:0;
+    border-radius:5px;
+    cursor:pointer;
+}
+
+button:hover {
+    filter:brightness(1.12);
+}
+
+.secondary {
+    color:#eee;
+    background:#39474b;
+}
+
+hr {
+    border:0;
+    border-top:1px solid #ffffff1c;
+    margin:23px 0;
+}
+
+#damage {
+    position:fixed;
+    inset:0;
+    box-shadow:inset 0 0 130px #df4028;
+    opacity:0;
+    pointer-events:none;
+}
+
+</style>
+
+<script type="importmap">
+{
+    "imports":{
+        "three":
+        "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+    }
+}
+</script>
+
+</head>
+
+<body>
+
+<div id="hud">
+
+    <div id="identity">
+        <div class="logo">BREAKPOINT</div>
+        <div class="small" id="seedHUD"></div>
+    </div>
+
+    <div id="stats"></div>
+
+    <div id="speedPanel">
+
+        <span id="speed">000</span>
+        <span class="unit">KM/H</span>
+
+        <div class="bar">
+            <div id="rpm"></div>
+        </div>
+
+        <div class="small" style="margin-top:18px">
+            VEHICLE INTEGRITY
+        </div>
+
+        <div class="bar">
+            <div id="health"></div>
+        </div>
+
+    </div>
+
+    <div id="controls">
+
+        <b>W / S</b> — Accelerate / Reverse<br>
+        <b>A / D</b> — Steering<br>
+        <b>SPACE</b> — Handbrake<br>
+        <b>C</b> — Camera<br>
+        <b>R</b> — Recover vehicle<br>
+        <b>M</b> — Audio<br>
+        <b>ESC</b> — World settings
+
+    </div>
+
+    <div id="message"></div>
+
+</div>
+
+<div id="damage"></div>
+
+<div id="menu">
+
+    <div class="card">
+
+        <h1>BREAKPOINT</h1>
+
+        <div class="small">
+            DESTRUCTIBLE SETTLEMENT / 03
+        </div>
+
+        <p id="description">
+            Explore a procedurally generated settlement.
+            Strike structural supports to bring elevated
+            buildings down behind you.
+        </p>
+
+        <hr>
+
+        <div class="row">
+            <span>World seed</span>
+            <input id="seed" type="number">
+        </div>
+
+        <button class="secondary" id="randomSeed">
+            RANDOMIZE SEED
+        </button>
+
+        <div class="row">
+            <span>Settlement size</span>
+            <select id="size">
+                <option value="4">Small</option>
+                <option value="6" selected>Medium</option>
+                <option value="8">Large</option>
+                <option value="10">Very large</option>
+            </select>
+        </div>
+
+        <div class="row">
+            <span>Building density</span>
+            <span id="densityText">88%</span>
+        </div>
+
+        <input id="density"
+            type="range" min="45" max="100" value="88">
+
+        <div class="row">
+            <span>Elevated buildings</span>
+            <span id="elevationText">38%</span>
+        </div>
+
+        <input id="elevation"
+            type="range" min="0" max="80" value="38">
+
+        <div class="row">
+            <span>Container buildings</span>
+            <span id="containerText">23%</span>
+        </div>
+
+        <input id="container"
+            type="range" min="0" max="80" value="23">
+
+        <div class="row">
+            <span>Pursuit vehicles</span>
+            <select id="pursuers">
+
+                <option value="0">None — Explore</option>
+                <option value="1">1 vehicle</option>
+                <option value="3" selected>3 vehicles</option>
+                <option value="5">5 vehicles</option>
+                <option value="8">8 vehicles</option>
+
+            </select>
+        </div>
+
+        <div class="row">
+            <span>High construction detail</span>
+            <input id="detail" type="checkbox" checked>
+        </div>
+
+        <div class="row">
+            <span>Real-time shadows</span>
+            <input id="shadows" type="checkbox" checked>
+        </div>
+
+        <hr>
+
+        <button id="play">GENERATE & DRIVE</button>
+
+        <button id="resume"
+            class="secondary"
+            style="display:none">
+            RESUME
+        </button>
+
+    </div>
+
+</div>
+
+<script type="module">
+
+import * as THREE from "three";
+
+// ============================================================
+// ENGINE SETUP
+// ============================================================
+
+const $ = id => document.getElementById(id);
+
+const scene = new THREE.Scene();
+
+scene.background = new THREE.Color(0xcdd8db);
+scene.fog = new THREE.FogExp2(0xcdd8db,0.0068);
+
+const camera = new THREE.PerspectiveCamera(
+    61,
+    innerWidth / innerHeight,
+    0.08,
+    450
+);
+
+const renderer = new THREE.WebGLRenderer({
+    antialias:true,
+    powerPreference:"high-performance"
+});
+
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+
+renderer.setSize(innerWidth,innerHeight);
+
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+document.body.appendChild(renderer.domElement);
+
+const hemi = new THREE.HemisphereLight(
+    0xe9f4ff,
+    0xb79c7c,
+    1.75
+);
+
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xffe1af,3.25);
+
+sun.position.set(-45,75,39);
+
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048);
+
+sun.shadow.camera.near = 0.5;
+sun.shadow.camera.far = 260;
+
+sun.shadow.normalBias = 0.025;
+sun.shadow.bias = -0.00035;
+
+scene.add(sun);
+scene.add(sun.target);
+
+const world = new THREE.Group();
+scene.add(world);
+
+const PI = Math.PI;
+const TAU = PI*2;
+
+const V = THREE.Vector3;
+const M = THREE.Matrix4;
+
+const clamp = THREE.MathUtils.clamp;
+
+const clock = new THREE.Clock();
+
+let paused = true;
+let started = false;
+
+let mapRadius = 50;
+
+let highDetail = true;
+
+let currentSeed = 1;
+
+let buildings = [];
+let looseProps = [];
+let vehicles = [];
+let particles = [];
+
+let player;
+
+let collapseCount = 0;
+let brokenCount = 0;
+let destroyedCars = 0;
+
+let cameraMode = 0;
+let cameraShake = 0;
+let damageFlash = 0;
+
+let messageTime = 0;
+
+let componentCount = 0;
+
+// ============================================================
+// RANDOM GENERATION
+// ============================================================
+
+function randomSeed(){
+
+    return crypto.getRandomValues(
+        new Uint32Array(1)
+    )[0];
+}
+
+let rngState = 123;
+
+function random(){
+
+    rngState |= 0;
+
+    rngState = rngState + 0x6D2B79F5 | 0;
+
+    let t = Math.imul(
+        rngState ^ rngState >>> 15,
+        1 | rngState
+    );
+
+    t = t + Math.imul(
+        t ^ t >>> 7,
+        61 | t
+    ) ^ t;
+
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+}
+
+const range = (a,b) => a + random()*(b-a);
+
+const integer = (a,b) => Math.floor(range(a,b+1));
+
+const chance = p => random() < p;
+
+const pick = a => a[Math.floor(random()*a.length)];
+
+const variation = (c,v=.13) => new THREE.Color(c)
+    .multiplyScalar(range(1-v,1+v));
+
+// ============================================================
+// COLOUR LIBRARY
+// ============================================================
+
+const P = {
+
+    wood:[
+        0x987451,0x775437,0x9f7c59,
+        0x846348,0xa98b69,0x705742,
+        0x876a51,0x66503c,0xb09776
+    ],
+
+    darkWood:[
+        0x58412e,0x654831,0x72533c,
+        0x534236,0x6e563f
+    ],
+
+    tin:[
+        0x929998,0x778383,0x858c89,
+        0x94918a,0x647779,0x788684,
+        0x9b9584,0x69787d
+    ],
+
+    rust:[
+        0x9c563b,0x884631,0xa15e43,
+        0x76503c,0x834b34,0x99543a
+    ],
+
+    paint:[
+        0x527a78,0x657d88,0x576c62,
+        0xa29070,0x58796d,0x766353,
+        0x786b5b,0x48616c
+    ],
+
+    container:[
+        0x924b37,0x794237,0x8a493a,
+        0x365a70,0x345669,0x476776,
+        0x416256,0x496755,0x7a704e,
+        0x9b8d71,0x865e43,0x6a7b7e
+    ],
+
+    steel:[
+        0x414a49,0x343d3e,0x555e5a,
+        0x67716c,0x524f47
+    ],
+
+    concrete:[
+        0x9b998c,0x838278,0xa8a297,
+        0x78796f,0x918e81
+    ],
+
+    brick:[
+        0x95563e,0x9f6747,0x805038,
+        0x8e5942,0xa36e55
+    ],
+
+    tarp:[
+        0x467a92,0x345f78,0x53776a,
+        0x6e8781,0xa69c85,0x527389
+    ],
+
+    glass:[
+        0x283b3f,0x36494d,0x273638,
+        0x405357,0x334444
+    ],
+
+    tank:[
+        0x294641,0x34534b,0x394740,
+        0x34494e,0x3c575a,0x2e3837
+    ],
+
+    cloth:[
+        0xb7b6a9,0xd0bf9d,0x776958,
+        0x815152,0x527790,0x547463
+    ]
+};
+
+// ============================================================
+// GEOMETRY LIBRARY
+// ============================================================
+
+function dishGeometry(){
+
+    const points = [];
+
+    for(let i=0;i<=9;i++){
+
+        const r = i/9;
+
+        points.push(
+            new THREE.Vector2(
+                Math.max(.001,r*.5),
+                r*r*.15
+            )
+        );
+    }
+
+    return new THREE.LatheGeometry(points,20);
+}
+
+const GEO = {
+
+    box:new THREE.BoxGeometry(1,1,1),
+
+    cylinder:new THREE.CylinderGeometry(.5,.5,1,16),
+
+    pipe:new THREE.CylinderGeometry(.5,.5,1,8),
+
+    sphere:new THREE.SphereGeometry(.5,12,8),
+
+    rock:new THREE.DodecahedronGeometry(.5,0),
+
+    ring:new THREE.TorusGeometry(.47,.03,6,24),
+
+    dish:dishGeometry(),
+
+    plane:new THREE.PlaneGeometry(1,1)
+
+};
+
+const baseMaterial = new THREE.MeshStandardMaterial({
+
+    color:0xffffff,
+    roughness:.93,
+    metalness:0,
+    flatShading:true,
+    side:THREE.DoubleSide
+
+});
+
+// ============================================================
+// CONTAINER IDENTIFICATION DECALS
+//
+// Generated locally using a canvas.
+// No external image downloads.
+// ============================================================
+
+function decalMaterial(){
+
+    const canvas = document.createElement("canvas");
+
+    canvas.width = 512;
+    canvas.height = 256;
+
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle="#eee9d4";
+
+    ctx.font="bold 65px monospace";
+
+    ctx.fillText("TXLU  284716",12,67);
+
+    ctx.font="bold 37px monospace";
+
+    ctx.fillText("22G1",12,114);
+
+    ctx.font="25px monospace";
+
+    ctx.fillText("MAX GR   30 480 KG",12,167);
+    ctx.fillText("TARE      2 200 KG",12,199);
+    ctx.fillText("NET      28 280 KG",12,231);
+
+    const tex = new THREE.CanvasTexture(canvas);
+
+    tex.colorSpace = THREE.SRGBColorSpace;
+
+    return new THREE.MeshBasicMaterial({
+
+        map:tex,
+        color:0xffffff,
+        transparent:true,
+        alphaTest:.35,
+        side:THREE.DoubleSide,
+        depthWrite:false
+
+    });
+}
+
+const decalMat = decalMaterial();
+
+// ============================================================
+// INSTANCED CONSTRUCTION ENGINE
+//
+// Every component is batched by geometry type.
+//
+// Components retain ownership by building, meaning individual
+// structures can move without merging the whole town.
+// ============================================================
+
+let buckets = {};
+let gpuBatches = {};
+
+let currentOwner = null;
+
+let frame = new M();
+
+const tempObject = new THREE.Object3D();
+
+function ownerAt(x,y,z,yaw=0){
+
+    const matrix = new M().makeRotationY(yaw);
+
+    matrix.setPosition(x,y,z);
+
+    return {
+
+        matrix,
+        refs:[],
+        hidden:false
+
+    };
+}
+
+function useOwner(owner,fn){
+
+    const prevOwner = currentOwner;
+    const prevFrame = frame;
+
+    currentOwner = owner;
+    frame = new M();
+
+    fn();
+
+    currentOwner = prevOwner;
+    frame = prevFrame;
+}
+
+function local(x,y,z,yaw,fn){
+
+    const prev = frame;
+
+    const m = new M().makeRotationY(yaw);
+
+    m.setPosition(x,y,z);
+
+    frame = new M().multiplyMatrices(prev,m);
+
+    fn();
+
+    frame = prev;
+}
+
+function addPart(type,matrix,color){
+
+    if(!buckets[type]) buckets[type]=[];
+
+    const entry = {
+
+        local:new M().multiplyMatrices(frame,matrix),
+
+        owner:currentOwner,
+
+        color:new THREE.Color(color),
+
+        type,
+
+        index:buckets[type].length
+
+    };
+
+    buckets[type].push(entry);
+
+    currentOwner.refs.push(entry);
+
+    componentCount++;
+}
+
+function part(
+    type,x,y,z,w,h,d,
+    color,rx=0,ry=0,rz=0
+){
+
+    tempObject.position.set(x,y,z);
+
+    tempObject.rotation.set(rx,ry,rz);
+
+    tempObject.scale.set(w,h,d);
+
+    tempObject.updateMatrix();
+
+    addPart(type,tempObject.matrix,color);
+}
+
+function box(x,y,z,w,h,d,c,rx=0,ry=0,rz=0){
+
+    part("box",x,y,z,w,h,d,c,rx,ry,rz);
+}
+
+function cyl(x,y,z,d,h,c,rx=0,ry=0,rz=0){
+
+    part("cylinder",x,y,z,d,h,d,c,rx,ry,rz);
+}
+
+function rod(a,b,size,color,round=false){
+
+    const start = new V(...a);
+    const end = new V(...b);
+
+    const dir = end.clone().sub(start);
+
+    const length = dir.length();
+
+    if(length<.001)return;
+
+    tempObject.position.copy(start).lerp(end,.5);
+
+    tempObject.quaternion.setFromUnitVectors(
+        new V(0,1,0),
+        dir.normalize()
+    );
+
+    tempObject.scale.set(size,length,size);
+
+    tempObject.updateMatrix();
+
+    addPart(
+        round?"pipe":"box",
+        tempObject.matrix,
+        color
+    );
+}
+
+function pipe(a,b,size=.04,color=0x555f5b){
+
+    rod(a,b,size,color,true);
+}
+
+const hiddenMatrix = new M().makeScale(0,0,0);
+
+const workMatrix = new M();
+
+function updateOwner(owner){
+
+    for(const ref of owner.refs){
+
+        const mesh = gpuBatches[ref.type];
+
+        if(!mesh)continue;
+
+        if(owner.hidden){
+
+            mesh.setMatrixAt(ref.index,hiddenMatrix);
+
+        }else{
+
+            workMatrix.multiplyMatrices(
+                owner.matrix,
+                ref.local
+            );
+
+            mesh.setMatrixAt(ref.index,workMatrix);
+        }
+
+        mesh.instanceMatrix.needsUpdate=true;
+    }
+}
+
+function finishBatches(){
+
+    for(const [type,parts] of Object.entries(buckets)){
+
+        if(!parts.length)continue;
+
+        const mesh = new THREE.InstancedMesh(
+
+            GEO[type],
+
+            type==="plane"?decalMat:baseMaterial,
+
+            parts.length
+        );
+
+        mesh.instanceMatrix.setUsage(
+            THREE.DynamicDrawUsage
+        );
+
+        mesh.frustumCulled=false;
+
+        mesh.castShadow=type!=="plane";
+
+        mesh.receiveShadow=true;
+
+        for(const ref of parts){
+
+            workMatrix.multiplyMatrices(
+                ref.owner.matrix,
+                ref.local
+            );
+
+            mesh.setMatrixAt(
+                ref.index,
+                workMatrix
+            );
+
+            mesh.setColorAt(
+                ref.index,
+                ref.color
+            );
+        }
+
+        mesh.instanceMatrix.needsUpdate=true;
+        mesh.instanceColor.needsUpdate=true;
+
+        world.add(mesh);
+
+        gpuBatches[type]=mesh;
+    }
+}
+
+// ============================================================
+// WATER STORAGE
+// ============================================================
+
+function waterTank(x,y,z,scale=1){
+
+    const color = pick(P.tank);
+
+    const d=1.03*scale;
+    const h=1.31*scale;
+
+    local(x,y,z,0,()=>{
+
+        // Concrete support slab.
+
+        box(
+            0,.08,0,
+            d+.18,.16,d+.18,
+            pick(P.concrete)
+        );
+
+        // Main rotomoulded cylinder.
+
+        cyl(
+            0,.16+h/2,0,
+            d,h,color
+        );
+
+        // Rounded shoulder.
+
+        part(
+            "sphere",
+            0,.16+h-.015,0,
+            d,.29*scale,d,
+            color
+        );
+
+        // Base reinforcement.
+
+        cyl(
+            0,.20,0,
+            d+.045,.088,
+            color
+        );
+
+        // Moulded strengthening ribs.
+
+        for(let i=0;i<7;i++){
+
+            cyl(
+                0,
+                .22+h*(i+.25)/7,
+                0,
+                d+.047,
+                .048*scale,
+                variation(color,.055)
+            );
+        }
+
+        // Top cap.
+
+        cyl(
+            0,.16+h+.133*scale,0,
+            d*.43,.12*scale,
+            0x252f2c
+        );
+
+        cyl(
+            0,.16+h+.2*scale,0,
+            d*.48,.055*scale,
+            0x303b36
+        );
+
+        // Bottom outlet pipe.
+
+        pipe(
+            [d/2,.36,0],
+            [d/2+.17,.36,0],
+            .058
+        );
+
+        pipe(
+            [d/2+.17,.36,0],
+            [d/2+.17,.04,0],
+            .052
+        );
+
+        box(
+            d/2+.095,.42,0,
+            .089,.036,.12,
+            0x9e5141
+        );
+
+        // Upper water inlet.
+
+        pipe(
+            [-d*.34,.16+h+.05,0],
+            [-d*.34,.16+h+.28,0],
+            .045
+        );
+
+        pipe(
+            [-d*.34,.16+h+.28,0],
+            [-d*.59,.16+h+.28,0],
+            .045
+        );
+
+        pipe(
+            [-d*.59,.16+h+.28,0],
+            [-d*.59,.19,0],
+            .045
+        );
+    });
+}
+
+function drumModel(plastic=false){
+
+    const color=plastic
+
+        ?pick([0x345c73,0x376e88,0x355c61,0x426c75])
+
+        :pick([
+            0x854536,0x50615c,
+            0x42585d,0x745441,0x6e7770
+        ]);
+
+    const h=plastic?.93:.88;
+
+    const d=plastic?.57:.59;
+
+    cyl(0,h/2,0,d,h,color);
+
+    for(const f of [.025,.32,.68,.975]){
+
+        cyl(
+            0,h*f,0,
+            d+.026,.031,
+            plastic?color:0x424a46
+        );
+    }
+
+    cyl(
+        0,h+.009,0,
+        d*.92,.025,
+        variation(color,.12)
+    );
+
+    cyl(
+        .157,h+.043,.056,
+        .081,.046,
+        0x343c39
+    );
+
+    if(plastic){
+
+        part(
+            "sphere",
+            0,h-.027,0,
+            d,.14,d,
+            color
+        );
+
+        cyl(
+            0,h+.075,0,
+            .26,.087,
+            0x293634
+        );
+    }
+
+    if(!plastic&&highDetail){
+
+        box(
+            0,h*.5,d*.5+.009,
+            .225,.15,.012,
+            0xb59a66
+        );
+
+        box(
+            0,h*.5,d*.5+.02,
+            .16,.026,.008,
+            0x62513d
+        );
+    }
+}
+
+// ============================================================
+// AIR-CONDITIONING UNITS
+// ============================================================
+
+function airConditioner(x,y,z){
+
+    local(x,y,z,0,()=>{
+
+        const casing=pick([
+
+            0xc0bdae,
+            0xb7b8af,
+            0xa9aba3,
+            0xb8b5a5
+
+        ]);
+
+        const dark=0x3b4545;
+
+        // Wall brackets.
+
+        for(const side of [-1,1]){
+
+            box(
+                side*.31,-.22,.15,
+                .048,.047,.36,
+                0x717872
+            );
+
+            box(
+                side*.31,-.12,.015,
+                .048,.36,.044,
+                0x717872
+            );
+
+            rod(
+                [side*.31,-.34,.015],
+                [side*.31,-.22,.28],
+                .034,
+                0x68716d
+            );
+        }
+
+        // Compressor casing.
+
+        box(
+            0,.05,.19,
+            .89,.58,.32,
+            casing
+        );
+
+        box(
+            0,.356,.19,
+            .913,.037,.344,
+            variation(casing,.04)
+        );
+
+        // Fan recess.
+
+        cyl(
+            -.143,.052,.362,
+            .436,.027,
+            dark,
+            PI/2
+        );
+
+        // Fan blades.
+
+        for(let i=0;i<6;i++){
+
+            const a=TAU*i/6;
+
+            box(
+                -.143+Math.cos(a)*.091,
+                .052+Math.sin(a)*.091,
+                .385,
+                .149,.052,.016,
+                0x66716d,
+                0,0,a+.35
+            );
+        }
+
+        cyl(
+            -.143,.052,.398,
+            .105,.039,
+            0x7d8580,
+            PI/2
+        );
+
+        // Protective concentric fan grille.
+
+        for(let i=1;i<=5;i++){
+
+            const d=i*.082;
+
+            part(
+                "ring",
+                -.143,.052,.414,
+                d,d,.17,
+                0x9a9e93
+            );
+        }
+
+        for(let i=0;i<4;i++){
+
+            box(
+                -.143,.052,.419,
+                .42,.009,.01,
+                0x8a918b,
+                0,0,PI*i/4
+            );
+        }
+
+        // Service compartment.
+
+        box(
+            .267,.052,.365,
+            .245,.51,.018,
+            variation(casing,.08)
+        );
+
+        for(let i=0;i<9;i++){
+
+            box(
+                .267,-.116+i*.036,.38,
+                .175,.012,.018,
+                0x68726d
+            );
+        }
+
+        // Manufacturer plate.
+
+        box(
+            .265,.239,.385,
+            .144,.051,.015,
+            0x52768a
+        );
+
+        // Copper and insulation pipes.
+
+        pipe(
+            [.43,-.086,.21],
+            [.56,-.086,.21],
+            .041,
+            0x956a4b
+        );
+
+        pipe(
+            [.56,-.086,.21],
+            [.56,.28,.21],
+            .041,
+            0x956a4b
+        );
+
+        pipe(
+            [.56,.28,.21],
+            [.56,.28,-.018],
+            .041,
+            0x956a4b
+        );
+
+        pipe(
+            [.39,-.19,.18],
+            [.39,-.63,.18],
+            .026,
+            0x898d81
+        );
+    });
+}
+
+// ============================================================
+// SATELLITE DISHES
+// ============================================================
+
+function satelliteDish(x,y,z){
+
+    local(x,y,z,range(0,TAU),()=>{
+
+        const color=pick([
+
+            0xb0b4ab,
+            0x909b99,
+            0x73807e,
+            0xb1aea0
+
+        ]);
+
+        // Mount.
+
+        box(0,.045,0,.34,.09,.31,0x656f69);
+
+        pipe([0,.02,0],[0,.68,0],.063);
+
+        rod(
+            [-.16,.08,0],
+            [0,.45,0],
+            .043,
+            0x65706a
+        );
+
+        // Actual curved reflector.
+
+        const angle=.92;
+
+        part(
+            "dish",
+            0,.78,.045,
+            .86,.86,.86,
+            color,
+            angle
+        );
+
+        // Outer rim.
+
+        part(
+            "ring",
+            0,.78+Math.cos(angle)*.129,
+            .045+Math.sin(angle)*.129,
+            .91,.91,.39,
+            0x858d85,
+            angle-PI/2
+        );
+
+        // Feed horn support.
+
+        pipe(
+            [0,.54,.2],
+            [0,1.01,.57],
+            .034,
+            0x535d59
+        );
+
+        box(
+            0,1.045,.555,
+            .109,.103,.16,
+            0x48544f,
+            -.38
+        );
+
+        cyl(
+            0,1.095,.64,
+            .091,.085,
+            0x92998c,
+            PI/2
+        );
+    });
+}
+
+// ============================================================
+// COMMUNICATION MAST
+// ============================================================
+
+function communicationMast(x,y,z,height=3.3){
+
+    local(x,y,z,range(0,TAU),()=>{
+
+        const color=pick(P.steel);
+
+        const radius=.17;
+
+        const corners=[];
+
+        for(let i=0;i<3;i++){
+
+            const a=i*TAU/3;
+
+            const px=Math.cos(a)*radius;
+            const pz=Math.sin(a)*radius;
+
+            corners.push([px,pz]);
+
+            pipe(
+                [px,0,pz],
+                [px,height,pz],
+                .046,color
+            );
+        }
+
+        const stages=Math.ceil(height/.46);
+
+        for(let i=0;i<stages;i++){
+
+            const a=height*i/stages;
+            const b=height*(i+1)/stages;
+
+            for(let j=0;j<3;j++){
+
+                const p=corners[j];
+                const q=corners[(j+1)%3];
+
+                pipe(
+                    [p[0],a,p[1]],
+                    [q[0],b,q[1]],
+                    .023,color
+                );
+
+                pipe(
+                    [p[0],a,p[1]],
+                    [q[0],a,q[1]],
+                    .024,color
+                );
+            }
+        }
+
+        // Cellular panel antennas.
+
+        for(let i=0;i<3;i++){
+
+            const a=i*TAU/3;
+
+            const px=Math.sin(a)*.32;
+            const pz=Math.cos(a)*.32;
+
+            box(
+                px,height-.42,pz,
+                .196,.84,.09,
+                0xb5b7a9,
+                0,a
+            );
+
+            pipe(
+                [0,height-.43,0],
+                [px,height-.43,pz],
+                .04
+            );
+        }
+
+        pipe(
+            [0,height-.07,0],
+            [0,height+.65,0],
+            .033
+        );
+
+        part(
+            "sphere",
+            0,height+.68,0,
+            .095,.095,.095,
+            0xaf4032
+        );
+    });
+}
+
+function tvAerial(x,y,z){
+
+    local(x,y,z,range(0,PI),()=>{
+
+        pipe([0,0,0],[0,1.75,0],.032);
+
+        pipe([-.59,1.69,0],[.59,1.69,0],.027);
+
+        for(let i=-3;i<=3;i++){
+
+            const w=.26+.025*(i+3);
+
+            pipe(
+                [i*.17,1.69,-w],
+                [i*.17,1.69,w],
+                .019
+            );
+        }
+    });
+}
+
+// ============================================================
+// SOLAR PANELS
+// ============================================================
+
+function solarPanel(x,y,z){
+
+    local(x,y,z,0,()=>{
+
+        box(
+            0,.18,0,
+            1.53,.073,.93,
+            0x828c89,
+            -.17
+        );
+
+        box(
+            0,.226,0,
+            1.45,.025,.86,
+            0x293e51,
+            -.17
+        );
+
+        for(let i=1;i<6;i++){
+
+            box(
+                -.725+1.45*i/6,
+                .245,0,
+                .014,.014,.858,
+                0x849696,
+                -.17
+            );
+        }
+
+        for(let i=1;i<4;i++){
+
+            const zz=-.43+.86*i/4;
+
+            box(
+                0,.245+zz*.17,zz,
+                1.45,.014,.014,
+                0x849696
+            );
+        }
+
+        for(const side of [-1,1]){
+
+            box(
+                side*.61,.118,.31,
+                .047,.236,.047,
+                0x656f69
+            );
+        }
+    });
+}
+
+// ============================================================
+// MISCELLANEOUS PROPS
+// ============================================================
+
+function palletModel(){
+
+    for(const x of [-.47,0,.47]){
+
+        box(x,.071,0,.107,.14,.83,pick(P.wood));
+    }
+
+    for(let i=0;i<7;i++){
+
+        box(
+            0,.164,-.39+i*.13,
+            1.08,.047,.103,
+            pick(P.wood)
+        );
+    }
+}
+
+function electricalBox(x,y,z){
+
+    local(x,y,z,0,()=>{
+
+        box(
+            0,0,.082,
+            .32,.45,.16,
+            0x68736c
+        );
+
+        box(
+            0,0,.172,
+            .28,.405,.025,
+            0x7d877e
+        );
+
+        box(
+            0,.069,.189,
+            .17,.124,.019,
+            0x34413f
+        );
+
+        box(
+            .087,-.071,.194,
+            .027,.08,.025,
+            0x343d38
+        );
+
+        pipe(
+            [0,.19,.082],
+            [0,1.17,.082],
+            .029
+        );
+    });
+}
+
+function laundry(x,y,z,width){
+
+    const h=1.97;
+
+    for(const side of [-1,1]){
+
+        rod(
+            [x+side*width/2,y,z],
+            [x+side*width/2,y+h,z],
+            .049,
+            pick(P.darkWood)
+        );
+    }
+
+    for(let i=0;i<6;i++){
+
+        const t1=i/6;
+        const t2=(i+1)/6;
+
+        pipe(
+
+            [
+                x-width/2+width*t1,
+                y+h-Math.sin(t1*PI)*.14,
+                z
+            ],
+
+            [
+                x-width/2+width*t2,
+                y+h-Math.sin(t2*PI)*.14,
+                z
+            ],
+
+            .013,
+            0x514e43
+        );
+    }
+
+    const count=integer(3,6);
+
+    for(let i=0;i<count;i++){
+
+        const t=(i+.5)/count;
+
+        const c=pick(P.cloth);
+
+        const xx=x-width/2+width*t;
+
+        const yy=y+h-Math.sin(t*PI)*.14;
+
+        const size=range(.39,.66);
+
+        box(
+            xx,yy-size/2,z,
+            width/count*.67,size,.024,
+            c,
+            0,range(-.08,.08),range(-.07,.07)
+        );
+
+        if(chance(.55)){
+
+            box(
+                xx,yy-.115,z,
+                width/count*.92,.155,.022,
+                c
+            );
+        }
+    }
+}
+
+// ============================================================
+// CORRUGATED SHEET METAL
+//
+// Central raised strips with angled folded sides.
+// ============================================================
+
+function corrugated(
+    x,y,z,width,height,color,
+    pitch=.172
+){
+
+    if(width<.012||height<.012)return;
+
+    box(
+        x,y,z,
+        width,height,.038,
+        color
+    );
+
+    if(!highDetail)return;
+
+    const count=Math.max(1,Math.round(width/pitch));
+
+    const step=width/count;
+
+    for(let i=0;i<count;i++){
+
+        const px=x-width/2+step*(i+.5);
+
+        box(
+            px,y,z+.047,
+            step*.37,height,.025,
+            color
+        );
+
+        for(const side of [-1,1]){
+
+            box(
+                px+side*step*.24,
+                y,z+.027,
+                .043,height,.015,
+                color,
+                0,side*.88
+            );
+        }
+    }
+}
+
+// ============================================================
+// WINDOWS
+// ============================================================
+
+function windowModel(x,y,w,h){
+
+    const frame=pick(
+
+        chance(.5)?P.darkWood:P.paint
+    );
+
+    const style=integer(0,5);
+
+    local(x,y,0,0,()=>{
+
+        box(
+            0,h/2,-.047,
+            w,h,.031,
+            pick(P.glass)
+        );
+
+        for(const side of [-1,1]){
+
+            box(
+                side*w/2,h/2,.053,
+                .065,h+.09,.111,
+                frame
+            );
+        }
+
+        for(const yy of [0,h]){
+
+            box(
+                0,yy,.053,
+                w+.09,.065,.111,
+                frame
+            );
+        }
+
+        box(
+            0,-.055,.09,
+            w+.17,.057,.189,
+            pick(P.wood)
+        );
+
+        if(style===0||style===1){
+
+            box(
+                0,h/2,.041,
+                .036,h,.056,
+                frame
+            );
+
+            box(
+                0,h*.53,.041,
+                w,.036,.056,
+                frame
+            );
+
+            if(style===1){
+
+                for(const side of [-1,1]){
+
+                    box(
+                        side*w*.25,h/2,.041,
+                        .027,h,.04,
+                        frame
+                    );
+                }
+            }
+        }
+
+        if(style===2){
+
+            for(let i=1;i<=5;i++){
+
+                const xx=-w/2+w*i/6;
+
+                pipe(
+                    [xx,0,.13],
+                    [xx,h,.13],
+                    .022
+                );
+            }
+
+            pipe(
+                [-w/2,h*.5,.13],
+                [w/2,h*.5,.13],
+                .025
+            );
+        }
+
+        if(style===3){
+
+            for(let i=0;i<7;i++){
+
+                box(
+                    0,h*(i+.5)/7,.06,
+                    w-.04,h/8,.035,
+                    frame,.39
+                );
+            }
+        }
+
+        if(style===4){
+
+            for(const side of [-1,1]){
+
+                local(
+                    side*w/2,0,.107,
+                    -side*range(.45,1.1),
+                    ()=>{
+
+                        for(let i=0;i<3;i++){
+
+                            box(
+                                side*w*(i+.5)/6,
+                                h/2,0,
+                                w/6-.008,h,.039,
+                                pick(P.wood)
+                            );
+                        }
+
+                        for(const yy of [.13,h-.13]){
+
+                            box(
+                                side*w*.25,yy,.029,
+                                w*.5,.06,.039,
+                                frame
+                            );
+                        }
+                    }
+                );
+            }
+        }
+
+        if(style===5){
+
+            for(let i=0;i<3;i++){
+
+                box(
+                    0,h*(i+.5)/3,.12+i*.01,
+                    w+.16,.146,.043,
+                    pick(P.wood),
+                    0,0,range(-.12,.12)
+                );
+            }
+        }
+
+        if(chance(.29)){
+
+            box(
+                0,h+.133,.18,
+                w+.24,.039,.42,
+                pick(P.tin),.2
+            );
+        }
+    });
+}
+
+// ============================================================
+// DOORS
+// ============================================================
+
+function doorModel(x,w,h){
+
+    const frame=pick(P.darkWood);
+
+    const style=integer(0,4);
+
+    const color=pick(
+
+        style===3?P.tin:
+
+        chance(.5)?P.wood:P.paint
+    );
+
+    local(x,0,0,0,()=>{
+
+        box(
+            0,h/2,-.062,
+            w,h,.04,
+            0x242620
+        );
+
+        for(const side of [-1,1]){
+
+            box(
+                side*(w/2+.036),
+                h/2,.055,
+                .087,h+.09,.129,
+                frame
+            );
+        }
+
+        box(
+            0,h+.05,.055,
+            w+.19,.11,.127,
+            frame
+        );
+
+        box(
+            0,.04,.069,
+            w+.14,.08,.17,
+            pick(P.wood)
+        );
+
+        const yaw=style===4?-range(.18,.77):0;
+
+        local(-w/2,0,.046,yaw,()=>{
+
+            if(style===0||style===4){
+
+                for(let i=0;i<6;i++){
+
+                    box(
+                        w*(i+.5)/6,
+                        h/2,0,
+                        w/6-.007,h-.046,.045,
+                        variation(color,.19)
+                    );
+                }
+
+                for(const yy of [.25,h-.25]){
+
+                    box(
+                        w/2,yy,.042,
+                        w-.055,.092,.046,
+                        frame
+                    );
+                }
+
+                rod(
+                    [.068,.27,.073],
+                    [w-.068,h-.27,.073],
+                    .071,frame
+                );
+
+            }else if(style===3){
+
+                corrugated(
+                    w/2,h/2,0,
+                    w-.025,h-.041,
+                    color,.125
+                );
+
+            }else{
+
+                box(
+                    w/2,h/2,0,
+                    w-.021,h-.045,.055,
+                    color
+                );
+
+                for(let i=0;i<2;i++){
+
+                    for(let j=0;j<2;j++){
+
+                        const yy=h*(i+.5)/2;
+
+                        box(
+                            w*(j+.5)/2,
+                            yy,.038,
+                            w*.348,h*.37,.025,
+
+                            style===2&&i===1
+
+                                ?pick(P.glass)
+
+                                :variation(color,.14)
+                        );
+                    }
+                }
+            }
+
+            for(const yy of [.21,h/2,h-.21]){
+
+                box(
+                    .045,yy,.095,
+                    .131,.063,.026,
+                    0x404743
+                );
+
+                cyl(
+                    .008,yy,.094,
+                    .028,.095,
+                    0x535954
+                );
+            }
+
+            box(
+                w-.093,.95,.104,
+                .071,.179,.028,
+                0x373d39
+            );
+
+            box(
+                w-.135,.99,.15,
+                .13,.033,.051,
+                0x85877c
+            );
+        });
+    });
+}
+
+// ============================================================
+// MODULAR WALL WITH PHYSICAL OPENINGS
+// ============================================================
+
+function wallModel(
+    width,height,style,
+    front=false,customColor=null
+){
+
+    const openings=[];
+
+    const doorX=pick([-1,1])*width*.245;
+
+    if(front){
+
+        openings.push({
+
+            x:doorX,
+            w:.91,
+            bottom:.087,
+            top:2.075,
+            door:true
+        });
+    }
+
+    if(front||chance(.77)){
+
+        const w=Math.min(
+            width*.29,
+            range(.76,1.27)
+        );
+
+        openings.push({
+
+            x:front?-doorX:range(-.12,.12)*width,
+            w,
+            bottom:1.005,
+            top:1.84,
+            door:false
+        });
+    }
+
+    const cuts=[-width/2,width/2];
+
+    for(const o of openings){
+
+        cuts.push(
+            o.x-o.w/2,
+            o.x+o.w/2
+        );
+    }
+
+    cuts.sort((a,b)=>a-b);
+
+    const color=customColor || pick(
+
+        style==="wood"?P.wood:
+
+        style==="tarp"?P.tarp:
+
+        style==="paint"?P.paint:
+
+        P.tin
+    );
+
+    for(let i=0;i<cuts.length-1;i++){
+
+        const a=cuts[i],b=cuts[i+1];
+
+        const xx=(a+b)/2;
+
+        const w=b-a;
+
+        const opening=openings.find(o=>
+
+            xx>o.x-o.w/2&&
+            xx<o.x+o.w/2
+        );
+
+        function section(low,high){
+
+            const h=high-low;
+
+            if(h<.015)return;
+
+            const y=(low+high)/2;
+
+            if(style==="wood"){
+
+                const n=Math.ceil(w/.215);
+
+                for(let j=0;j<n;j++){
+
+                    box(
+                        a+w*(j+.5)/n,
+                        y,range(-.008,.008),
+                        w/n-.005,h,.056,
+                        variation(color,.19)
+                    );
+                }
+
+            }else if(style==="tarp"){
+
+                box(
+                    xx,y,0,
+                    w,h,.035,color
+                );
+
+                const n=Math.ceil(w/.68);
+
+                for(let j=0;j<n;j++){
+
+                    box(
+                        a+w*j/n,
+                        y,.035,
+                        .041,h,.04,
+                        pick(P.darkWood)
+                    );
+                }
+
+            }else{
+
+                corrugated(
+                    xx,y,0,w,h,
+                    variation(color,.065),
+
+                    style==="container"?.19:.154
+                );
+            }
+        }
+
+        if(opening){
+
+            section(0,opening.bottom);
+
+            section(opening.top,height);
+
+        }else{
+
+            section(0,height);
+        }
+    }
+
+    for(const o of openings){
+
+        local(0,0,.073,0,()=>{
+
+            if(o.door){
+
+                doorModel(o.x,o.w,o.top);
+
+            }else{
+
+                windowModel(
+                    o.x,o.bottom,
+                    o.w,o.top-o.bottom
+                );
+            }
+        });
+    }
+
+    if(style!=="container"){
+
+        const frame=pick(P.darkWood);
+
+        box(
+            0,height-.055,.048,
+            width+.11,.105,.11,
+            frame
+        );
+
+        for(const side of [-1,1]){
+
+            box(
+                side*width/2,height/2,0,
+                .111,height+.04,.111,
+                frame
+            );
+        }
+    }
+
+    return doorX;
+}
+
+// ============================================================
+// ISO SHIPPING CONTAINERS
+// ============================================================
+
+function shippingContainer(w,d,h){
+
+    const color=pick(P.container);
+
+    const frame=variation(color,.2);
+
+    const steel=pick(P.steel);
+
+    const hw=w/2;
+    const hd=d/2;
+
+    // Structural corner posts and castings.
+
+    for(const sx of [-1,1]){
+
+        for(const sz of [-1,1]){
+
+            const xx=sx*(hw-.058);
+            const zz=sz*(hd-.058);
+
+            box(
+                xx,h/2,zz,
+                .139,h,.139,
+                frame
+            );
+
+            for(const yy of [.074,h-.074]){
+
+                box(
+                    xx,yy,zz,
+                    .178,.16,.178,
+                    0x505a55
+                );
+
+                box(
+                    xx,yy,zz+sz*.091,
+                    .079,.053,.012,
+                    0x252d2b
+                );
+
+                box(
+                    xx+sx*.091,yy,zz,
+                    .012,.053,.079,
+                    0x252d2b
+                );
+            }
+        }
+    }
+
+    // Top and bottom C-channel rails.
+
+    for(const yy of [.081,h-.081]){
+
+        for(const side of [-1,1]){
+
+            box(
+                0,yy,side*hd,
+                w,.158,.128,
+                frame
+            );
+
+            box(
+                side*hw,yy,0,
+                .128,.158,d,
+                frame
+            );
+        }
+    }
+
+    // Interior floor and roof.
+
+    box(
+        0,.051,0,
+        w-.12,.106,d-.1,
+        pick(P.wood)
+    );
+
+    box(
+        0,h-.04,0,
+        w,.079,d,
+        color
+    );
+
+    if(highDetail){
+
+        for(let i=0;i<26;i++){
+
+            box(
+                -hw+w*(i+.5)/26,
+                h+.014,0,
+                .086,.032,d-.13,
+                color
+            );
+        }
+    }
+
+    // Original corrugated rear panel.
+
+    local(0,0,-hd,PI,()=>{
+
+        corrugated(
+            0,h/2,0,
+            w-.155,h-.195,
+            color,.19
+        );
+
+        // Side identification codes.
+
+        part(
+            "plane",
+            -w*.29,h*.67,.083,
+            1.31,.66,1,
+            0xffffff
+        );
+    });
+
+    // Closed short side.
+
+    local(-hw,0,0,-PI/2,()=>{
+
+        corrugated(
+            0,h/2,0,
+            d-.143,h-.18,
+            color,.18
+        );
+    });
+
+    // Cargo doors.
+
+    local(hw,0,0,PI/2,()=>{
+
+        for(const side of [-1,1]){
+
+            const pw=d*.468;
+
+            const xx=side*d*.241;
+
+            box(
+                xx,h/2,0,
+                pw,h-.192,.064,
+                variation(color,.055)
+            );
+
+            for(let j=0;j<4;j++){
+
+                const yy=.415+j*.553;
+
+                box(
+                    xx,yy,.046,
+                    pw*.78,.395,.044,
+                    variation(color,.075)
+                );
+
+                for(const edge of [-1,1]){
+
+                    box(
+                        xx,yy+edge*.197,.071,
+                        pw*.805,.038,.028,
+                        frame
+                    );
+                }
+            }
+
+            // Door gasket.
+
+            for(const edge of [-1,1]){
+
+                box(
+                    xx+edge*pw*.478,
+                    h/2,.047,
+                    .039,h-.21,.058,
+                    0x333b39
+                );
+            }
+
+            // Locking bars.
+
+            for(const offset of [-.239,.239]){
+
+                const bx=xx+offset*pw;
+
+                pipe(
+                    [bx,.117,.139],
+                    [bx,h-.117,.139],
+                    .051,
+                    0x818984
+                );
+
+                for(const yy of [
+                    .195,.83,1.72,h-.195
+                ]){
+
+                    box(
+                        bx,yy,.147,
+                        .126,.079,.092,
+                        steel
+                    );
+                }
+
+                // Locking rod handles.
+
+                box(
+                    bx+side*.089,.936,.185,
+                    .211,.047,.037,
+                    0x90958b
+                );
+
+                box(
+                    bx+side*.17,.936,.171,
+                    .051,.121,.073,
+                    steel
+                );
+            }
+
+            // Edge hinges.
+
+            for(let j=0;j<4;j++){
+
+                const yy=.31+j*(h-.62)/3;
+
+                box(
+                    side*(hd-.104),
+                    yy,.097,
+                    .19,.104,.115,
+                    steel
+                );
+
+                cyl(
+                    side*(hd-.056),
+                    yy,.139,
+                    .057,.153,
+                    0x777e76
+                );
+            }
+        }
+
+        box(
+            0,h/2,.069,
+            .039,h-.175,.052,
+            0x28302f
+        );
+
+        // Container identification stencil.
+
+        part(
+            "plane",
+            -.537,1.89,.092,
+            .76,.383,1,
+            0xffffff
+        );
+    });
+
+    // Residential conversion.
+
+    local(0,0,hd,0,()=>{
+
+        wallModel(
+            w-.113,h,
+            "container",true,color
+        );
+    });
+
+    // External cooling unit.
+
+    if(chance(.79)){
+
+        local(0,0,-hd,PI,()=>{
+
+            airConditioner(
+                w*.26,1.42,.074
+            );
+        });
+    }
+}
+
+// ============================================================
+// ROOF GENERATION
+// ============================================================
+
+function sheetRoof(w,d,h){
+
+    const angle=range(.047,.143);
+
+    const color=pick(
+        chance(.28)?P.rust:P.tin
+    );
+
+    const count=Math.ceil(w/.91);
+
+    const height=h+d*Math.sin(angle)/2+.13;
+
+    for(let i=0;i<count;i++){
+
+        const xx=-w/2+w*(i+.5)/count;
+
+        const c=chance(.19)
+            ?pick(P.tin)
+            :variation(color,.13);
+
+        box(
+            xx,height,0,
+            w/count+.032,.042,d+.47,
+            c,angle
+        );
+
+        if(highDetail){
+
+            const ribs=Math.ceil(w/count/.142);
+
+            for(let j=0;j<ribs;j++){
+
+                box(
+                    xx-w/count/2+
+                        w/count*(j+.5)/ribs,
+
+                    height+.031,0,
+
+                    .029,.025,d+.47,
+
+                    c,angle
+                );
+            }
+        }
+    }
+
+    for(const side of [-1,1]){
+
+        box(
+            side*(w/2-.15),
+            height-.074,0,
+            .102,.11,d+.52,
+            pick(P.darkWood),
+            angle
+        );
+    }
+
+    const gap=d*Math.sin(angle);
+
+    box(
+        0,h+gap/2,-d/2,
+        w,.1+gap,.05,
+        pick(P.tin)
+    );
+
+    return height+.05;
+}
+
+function gableRoof(w,d,h){
+
+    const rise=range(.59,1.07);
+
+    const angle=Math.atan(rise/(w/2));
+
+    const length=Math.hypot(w/2,rise)+.31;
+
+    const color=pick(
+        chance(.26)?P.rust:P.tin
+    );
+
+    for(const side of [-1,1]){
+
+        const xx=side*w*.25;
+
+        box(
+            xx,h+rise/2+.1,0,
+            length,.057,d+.49,
+            color,0,0,-side*angle
+        );
+
+        if(highDetail){
+
+            const n=Math.ceil(d/.152);
+
+            for(let i=0;i<n;i++){
+
+                box(
+                    xx,h+rise/2+.137,
+                    -d/2+d*(i+.5)/n,
+                    length,.03,.032,
+                    color,0,0,-side*angle
+                );
+            }
+        }
+
+        for(const z of [-d/2,0,d/2]){
+
+            rod(
+                [0,h+rise,z],
+                [side*(w/2+.15),h-.04,z],
+                .093,
+                pick(P.darkWood)
+            );
+        }
+    }
+
+    for(const z of [-d/2,d/2]){
+
+        const n=Math.ceil(w/.22);
+
+        for(let i=0;i<n;i++){
+
+            const xx=-w/2+w*(i+.5)/n;
+
+            const hh=rise*(1-Math.abs(xx)/(w/2));
+
+            box(
+                xx,h+hh/2,z,
+                w/n-.005,hh+.081,.048,
+                pick(P.wood)
+            );
+        }
+    }
+
+    box(
+        0,h+rise+.142,0,
+        .159,.081,d+.51,
+        pick(P.tin)
+    );
+
+    return h+rise+.15;
+}
+
+function flatRoof(w,d,h){
+
+    const color=pick(P.concrete);
+
+    box(
+        0,h+.052,0,
+        w+.21,.157,d+.21,
+        color
+    );
+
+    for(const side of [-1,1]){
+
+        box(
+            side*w/2,h+.23,0,
+            .105,.26,d,
+            color
+        );
+
+        box(
+            0,h+.23,side*d/2,
+            w,.26,.105,
+            color
+        );
+    }
+
+    return h+.14;
+}
+
+// ============================================================
+// BALCONIES AND EXTERNAL STAIRCASES
+// ============================================================
+
+function railing(a,b,h=.94){
+
+    const color=pick(P.darkWood);
+
+    const length=Math.hypot(
+        b[0]-a[0],
+        b[2]-a[2]
+    );
+
+    const n=Math.max(1,Math.ceil(length/.9));
+
+    const at=(t,H)=>[
+
+        a[0]+(b[0]-a[0])*t,
+        a[1]+(b[1]-a[1])*t+H,
+        a[2]+(b[2]-a[2])*t
+
+    ];
+
+    for(let i=0;i<=n;i++){
+
+        rod(
+            at(i/n,0),
+            at(i/n,h),
+            .053,color
+        );
+    }
+
+    rod(at(0,h),at(1,h),.066,color);
+
+    rod(at(0,h*.48),at(1,h*.48),.041,color);
+}
+
+function balcony(w,d,y){
+
+    const z=d/2+.49;
+
+    box(
+        0,y-.055,z,
+        w+.11,.119,1.02,
+        pick(P.wood)
+    );
+
+    for(let i=0;i<=5;i++){
+
+        const x=-w/2+w*i/5;
+
+        box(
+            x,y-.156,z,
+            .098,.155,1.19,
+            pick(P.darkWood)
+        );
+
+        rod(
+            [x,y-.11,z+.34],
+            [x,y-.61,z-.44],
+            .077,
+            pick(P.darkWood)
+        );
+    }
+
+    railing(
+        [-w/2,y,z+.48],
+        [w/2-.85,y,z+.48]
+    );
+
+    for(const side of [-1,1]){
+
+        railing(
+            [side*w/2,y,d/2],
+            [side*w/2,y,z+.48]
+        );
+    }
+}
+
+function stairway(w,d,y0,y1){
+
+    const x1=-w/2+.2;
+    const x2=w/2-.65;
+
+    const z=d/2+1.435;
+
+    const count=Math.ceil((y1-y0)/.193);
+
+    const tread=(x2-x1)/count;
+
+    const color=pick(P.wood);
+
+    for(let i=0;i<count;i++){
+
+        box(
+            x1+tread*(i+.5),
+            y0+(y1-y0)*(i+1)/count-.037,
+            z,
+            tread+.021,.071,.79,
+            variation(color,.15)
+        );
+    }
+
+    for(const side of [-1,1]){
+
+        rod(
+            [x1,y0-.093,z+side*.31],
+            [x2,y1-.093,z+side*.31],
+            .098,
+            pick(P.darkWood)
+        );
+    }
+
+    railing(
+        [x1,y0,z+.39],
+        [x2,y1,z+.39]
+    );
+
+    box(
+        w/2-.37,y1-.06,d/2+1.36,
+        .82,.12,.94,
+        color
+    );
+}
+
+// ============================================================
+// BUILDING MODELS
+// ============================================================
+
+function shackFloor(w,d,h){
+
+    const baseStyle=pick([
+
+        "wood","wood","tin",
+        "tin","paint","tarp"
+
+    ]);
+
+    const style=()=>chance(.69)
+        ?baseStyle
+        :pick(["wood","tin","paint","tarp"]);
+
+    box(
+        0,.035,0,
+        w+.09,.105,d+.09,
+        pick(P.darkWood)
+    );
+
+    local(0,0,d/2,0,()=>{
+
+        wallModel(w,h,style(),true);
+
+        if(chance(.32)){
+
+            electricalBox(
+                w*.415,1.29,.08
+            );
+        }
+    });
+
+    local(0,0,-d/2,PI,()=>{
+
+        wallModel(w,h,style());
+
+        if(chance(.52)){
+
+            airConditioner(
+                w*.28,1.44,.087
+            );
+        }
+    });
+
+    for(const side of [-1,1]){
+
+        local(side*w/2,0,0,side*PI/2,()=>{
+
+            wallModel(d,h,style());
+        });
+    }
+}
+
+// ============================================================
+// FOUNDATION AND COLLAPSE BUILDING OBJECTS
+// ============================================================
+
+function worldPoint(b,x,y,z){
+
+    const s=Math.sin(b.yaw);
+    const c=Math.cos(b.yaw);
+
+    return new V(
+
+        b.x+x*c+z*s,
+
+        y,
+
+        b.z-x*s+z*c
+    );
+}
+
+function foundation(b){
+
+    const w=b.w;
+    const d=b.d;
+
+    const tall=b.deck>2;
+
+    const style=tall
+
+        ?pick(["steel","timber","timber"])
+
+        :pick(["brick","block","timber"]);
+
+    const supportPositions=[
+
+        [-w/2+.17,-d/2+.17],
+        [ w/2-.17,-d/2+.17],
+        [-w/2+.17, d/2-.17],
+        [ w/2-.17, d/2-.17]
+
+    ];
+
+    // Keep the centre open for vehicles.
+
+    if(tall&&w>5.5&&chance(.35)){
+
+        supportPositions.push(
+            [0,-d/2+.17],
+            [0, d/2-.17]
+        );
+    }
+
+    for(const [x,z] of supportPositions){
+
+        const pos=worldPoint(b,x,0,z);
+
+        const owner=ownerAt(
+            pos.x,0,pos.z,b.yaw
+        );
+
+        const support={
+
+            x:pos.x,
+            z:pos.z,
+
+            lx:x,
+            lz:z,
+
+            hp:style==="steel"?1.38:1,
+
+            alive:true,
+
+            radius:style==="brick"?.24:.157,
+
+            owner,
+
+            material:style
+
+        };
+
+        useOwner(owner,()=>{
+
+            const color=style==="steel"
+
+                ?pick(P.steel)
+
+                :pick(P.darkWood);
+
+            box(
+                0,.091,0,
+                .417,.182,.417,
+                pick(P.concrete)
+            );
+
+            if(style==="brick"||style==="block"){
+
+                const layers=Math.max(
+                    1,
+                    Math.ceil(b.deck/.17)
+                );
+
+                const hh=b.deck/layers;
+
+                for(let i=0;i<layers;i++){
+
+                    box(
+                        0,hh*(i+.5),0,
+
+                        i%2?.34:.41,
+                        hh*.965,
+                        i%2?.41:.34,
+
+                        pick(
+                            style==="brick"
+                                ?P.brick
+                                :P.concrete
+                        )
+                    );
+                }
+
+            }else{
+
+                const size=style==="steel"?.135:.177;
+
+                box(
+                    0,b.deck/2,0,
+                    size,b.deck,size,
+                    color
+                );
+
+                if(style==="steel"){
+
+                    for(const side of [-1,1]){
+
+                        box(
+                            0,b.deck/2,side*size*.5,
+                            size*1.48,b.deck,.029,
+                            color
+                        );
+                    }
+                }
+
+                for(const yy of [.21,b.deck-.17]){
+
+                    box(
+                        0,yy,0,
+                        size+.044,.087,size+.044,
+                        pick(P.steel)
+                    );
+                }
+
+                if(tall){
+
+                    // Short braces that leave the central
+                    // vehicle clearance unobstructed.
+
+                    rod(
+                        [0,b.deck-.91,0],
+                        [
+                            -Math.sign(x)*.74,
+                            b.deck-.06,0
+                        ],
+                        .101,color
+                    );
+
+                    rod(
+                        [0,b.deck-.82,0],
+                        [
+                            0,b.deck-.06,
+                            -Math.sign(z)*.65
+                        ],
+                        .094,color
+                    );
+                }
+            }
+        });
+
+        b.supports.push(support);
+    }
+}
+
+function createBuilding(x,z,yaw,type,w,d,floors,deck){
+
+    const container=type==="container";
+
+    const tower=type==="tower";
+
+    const storey=container?2.591:range(2.43,2.73);
+
+    const b={
+
+        x,z,yaw,w,d,deck,
+
+        type,floors,
+
+        height:floors*storey+.41,
+
+        supports:[],
+
+        owner:ownerAt(x,deck,z,yaw),
+
+        falling:false,
+        fallen:false,
+
+        angle:0,
+        angularSpeed:0,
+
+        drop:deck,
+        velocityY:0,
+
+        dir:1,
+        axis:"x",
+
+        broken:0,
+
+        damageX:0,
+        damageZ:0,
+
+        hitVehicles:new Set(),
+
+        collapseDelay:0
+    };
+
+    foundation(b);
+
+    useOwner(b.owner,()=>{
+
+        // Heavy underfloor beams.
+
+        for(const side of [-1,1]){
+
+            box(
+                0,-.106,side*(d/2-.11),
+                w+.11,.204,.159,
+                pick(P.darkWood)
+            );
+
+            box(
+                side*(w/2-.11),-.108,0,
+                .155,.193,d,
+                pick(P.darkWood)
+            );
+        }
+
+        for(let i=0;i<=5;i++){
+
+            box(
+                -w/2+w*i/5,
+                -.101,0,
+                .113,.161,d+.19,
+                pick(P.darkWood)
+            );
+        }
+
+        if(tower){
+
+            for(const sx of [-1,1]){
+
+                for(const sz of [-1,1]){
+
+                    box(
+                        sx*w*.47,1.25,sz*d*.47,
+                        .129,2.5,.129,
+                        pick(P.darkWood)
+                    );
+                }
+            }
+
+            box(
+                0,0,0,
+                w,.15,d,
+                pick(P.wood)
+            );
+
+            for(const side of [-1,1]){
+
+                railing(
+                    [-w/2,0,side*d/2],
+                    [w/2,0,side*d/2],
+                    1.09
+                );
+
+                railing(
+                    [side*w/2,0,-d/2],
+                    [side*w/2,0,d/2],
+                    1.09
+                );
+
+                box(
+                    side*w/2,.42,0,
+                    .045,.81,d,
+                    pick(P.tin)
+                );
+            }
+
+            sheetRoof(w+.39,d+.39,2.48);
+
+            communicationMast(
+                0,2.99,0,
+                range(2.7,4.3)
+            );
+
+            b.height=2.95;
+
+            return;
+        }
+
+        for(let floor=0;floor<floors;floor++){
+
+            local(0,floor*storey,0,0,()=>{
+
+                if(container){
+
+                    shippingContainer(w,d,storey);
+
+                }else{
+
+                    shackFloor(w,d,storey);
+                }
+            });
+
+            if(floor>0){
+
+                balcony(w,d,floor*storey);
+
+                if(chance(.78)){
+
+                    stairway(
+                        w,d,
+                        (floor-1)*storey,
+                        floor*storey
+                    );
+                }
+            }
+        }
+
+        const top=floors*storey;
+
+        let roofY=top;
+
+        let flat=false;
+
+        if(container&&chance(.58)){
+
+            roofY=top+.07;
+            flat=true;
+
+        }else{
+
+            const form=pick([
+
+                "shed","shed","gable",
+                "flat","flat"
+
+            ]);
+
+            if(form==="flat"){
+
+                roofY=flatRoof(w,d,top);
+                flat=true;
+
+            }else if(form==="gable"){
+
+                roofY=gableRoof(w,d,top);
+
+            }else{
+
+                roofY=sheetRoof(w+.32,d,top);
+            }
+        }
+
+        b.height=Math.max(b.height,roofY);
+
+        if(flat&&chance(.53)){
+
+            waterTank(
+                -w*.27,roofY,-d*.19,
+                range(.86,1.14)
+            );
+        }
+
+        if(flat&&chance(.32)){
+
+            solarPanel(
+                w*.21,roofY,d*.15
+            );
+        }
+
+        if(chance(.54)){
+
+            satelliteDish(
+                w*.29,roofY,
+                flat?-d*.17:0
+            );
+        }
+
+        if(chance(.24)){
+
+            tvAerial(-w*.25,roofY,0);
+
+        }else if(chance(.108)){
+
+            communicationMast(
+                -w*.23,roofY,0,
+                range(2.75,4.29)
+            );
+        }
+
+        if(flat&&chance(.17)){
+
+            laundry(
+                0,roofY,d*.3,
+                Math.min(2.47,w*.6)
+            );
+        }
+
+        if(deck<1&&floors===1&&chance(.57)){
+
+            // Small porch.
+
+            box(
+                0,.014,d/2+.49,
+                w*.81,.11,1.04,
+                pick(P.wood)
+            );
+
+            box(
+                0,2.23,d/2+.46,
+                w*.88,.057,1.17,
+                pick(P.tin),.13
+            );
+
+            for(const side of [-1,1]){
+
+                box(
+                    side*w*.36,1.08,d/2+.91,
+                    .081,2.16,.081,
+                    pick(P.darkWood)
+                );
+            }
+        }
+    });
+
+    buildings.push(b);
+}
+
+// ============================================================
+// BREAKABLE LOOSE PROPS
+// ============================================================
+
+function looseProp(x,z,type){
+
+    const yaw=range(0,TAU);
+
+    const owner=ownerAt(x,0,z,yaw);
+
+    const prop={
+
+        x,z,type,owner,
+
+        radius:type==="pallet"?.57:.34,
+
+        broken:false,
+
+        velocity:new V(),
+
+        position:new V(x,0,z),
+
+        rotation:0,
+
+        yaw,
+
+        life:0
+    };
+
+    useOwner(owner,()=>{
+
+        if(type==="pallet"){
+
+            palletModel();
+
+        }else{
+
+            drumModel(type==="plastic");
+        }
+    });
+
+    looseProps.push(prop);
+}
+
+// ============================================================
+// POWER INFRASTRUCTURE
+// ============================================================
+
+function powerLine(a,b,sag){
+
+    let previous=a;
+
+    for(let i=1;i<=14;i++){
+
+        const t=i/14;
+
+        const point=[
+
+            a[0]+(b[0]-a[0])*t,
+
+            a[1]+(b[1]-a[1])*t-
+                Math.sin(PI*t)*sag,
+
+            a[2]+(b[2]-a[2])*t
+
+        ];
+
+        pipe(previous,point,.023,0x343b38);
+
+        previous=point;
+    }
+}
+
+function powerGrid(lines){
+
+    const owner=ownerAt(0,0,0);
+
+    useOwner(owner,()=>{
+
+        for(const lane of lines){
+
+            let last=null;
+
+            for(let z=-mapRadius+3;
+                z<mapRadius;
+                z+=range(12,17)){
+
+                const x=lane+2.57;
+
+                const h=range(6.5,8.29);
+
+                const lean=range(-.14,.14);
+
+                const color=pick(P.darkWood);
+
+                rod(
+                    [x,0,z],
+                    [x+lean,h,z],
+                    .171,color
+                );
+
+                box(
+                    x+lean,h-.31,z,
+                    1.33,.104,.113,
+                    color
+                );
+
+                for(const side of [-1,1]){
+
+                    rod(
+                        [x,h-.91,z],
+                        [x+side*.49,h-.32,z],
+                        .061,color
+                    );
+                }
+
+                const current=[];
+
+                for(const side of [-1,0,1]){
+
+                    const xx=x+lean+side*.49;
+
+                    cyl(
+                        xx,h-.186,z,
+                        .081,.164,
+                        0x58615a
+                    );
+
+                    current.push([xx,h-.094,z]);
+                }
+
+                if(last){
+
+                    for(let i=0;i<3;i++){
+
+                        powerLine(
+                            last[i],
+                            current[i],
+                            range(.52,.91)
+                        );
+                    }
+                }
+
+                last=current;
+            }
+        }
+    });
+}
+
+// ============================================================
+// WORLD LAYOUT
+//
+// Irregular district widths and interconnected streets.
+// There is no predetermined racing route.
+// ============================================================
+
+function streetAxis(count){
+
+    const axis=[0];
+
+    let positive=0;
+    let negative=0;
+
+    for(let i=0;i<count/2;i++){
+
+        positive+=range(16.2,21.7);
+
+        negative-=range(16.2,21.7);
+
+        axis.push(positive,negative);
+    }
+
+    return axis.sort((a,b)=>a-b);
+}
+
+function settlement(){
+
+    const size=Number($("size").value);
+
+    const density=Number($("density").value)/100;
+
+    const elevation=Number($("elevation").value)/100;
+
+    const containerRate=Number($("container").value)/100;
+
+    const xs=streetAxis(size);
+    const zs=streetAxis(size);
+
+    mapRadius=Math.max(
+
+        ...xs.map(Math.abs),
+
+        ...zs.map(Math.abs)
+
+    )+7;
+
+    const groundOwner=ownerAt(0,0,0);
+
+    useOwner(groundOwner,()=>{
+
+        box(
+            0,-.19,0,
+            mapRadius*2.65,.36,mapRadius*2.65,
+            0x9d896d
+        );
+
+        for(const x of xs){
+
+            box(
+                x,.001,0,
+                range(5.1,6.78),.018,
+                mapRadius*2,
+                0xb49d7d
+            );
+        }
+
+        for(const z of zs){
+
+            box(
+                0,.004,z,
+                mapRadius*2,.019,
+                range(5.16,6.67),
+                0xb19b7e
+            );
+        }
+    });
+
+    for(let ix=0;ix<xs.length-1;ix++){
+
+        for(let iz=0;iz<zs.length-1;iz++){
+
+            const x0=xs[ix];
+            const x1=xs[ix+1];
+
+            const z0=zs[iz];
+            const z1=zs[iz+1];
+
+            const cx=(x0+x1)/2;
+            const cz=(z0+z1)/2;
+
+            const industrial=chance(.29);
+
+            const raisedDistrict=chance(.25);
+
+            const lotW=(x1-x0-5.6)/2;
+            const lotD=(z1-z0-5.6)/2;
+
+            for(const sx of [-1,1]){
+
+                for(const sz of [-1,1]){
+
+                    const x=cx+sx*lotW/2+range(-.28,.28);
+
+                    const z=cz+sz*lotD/2+range(-.28,.28);
+
+                    if(!chance(density)){
+
+                        if(chance(.59)){
+
+                            looseProp(
+                                x-.7,z,
+                                "pallet"
+                            );
+
+                            looseProp(
+                                x+.41,z,
+                                "plastic"
+                            );
+                        }
+
+                        continue;
+                    }
+
+                    let yaw;
+
+                    if(chance(.5)){
+
+                        yaw=sz===1?0:PI;
+
+                    }else{
+
+                        yaw=sx===1?PI/2:-PI/2;
+                    }
+
+                    yaw+=range(-.095,.095);
+
+                    const turned=Math.abs(Math.sin(yaw))>.7;
+
+                    const availableW=turned?lotD:lotW;
+
+                    const availableD=turned?lotW:lotD;
+
+                    const isContainer=
+
+                        availableW>=6.13&&
+
+                        chance(
+                            containerRate*
+                            (industrial?1.85:.87)
+                        );
+
+                    const tower=!isContainer&&chance(.068);
+
+                    const type=isContainer
+
+                        ?"container"
+
+                        :tower?"tower":"shack";
+
+                    const raised=tower||chance(
+
+                        clamp(
+                            elevation*
+                            (raisedDistrict?1.45:.92),
+
+                            0,.91
+                        )
+                    );
+
+                    const width=isContainer
+
+                        ?6.058
+
+                        :Math.min(
+                            availableW-.28,
+                            range(4.25,5.94)
+                        );
+
+                    const depth=isContainer
+
+                        ?2.438
+
+                        :Math.min(
+                            availableD-.45,
+                            range(3.47,4.91)
+                        );
+
+                    const floors=tower
+
+                        ?1
+
+                        :isContainer
+
+                            ?chance(.31)?2:1
+
+                            :pick([1,1,1,2,2,3]);
+
+                    const deck=raised
+
+                        ?tower
+
+                            ?range(4.9,7.3)
+
+                            :range(2.89,4.49)
+
+                        :range(.22,.49);
+
+                    createBuilding(
+                        x,z,yaw,type,
+                        width,depth,floors,deck
+                    );
+
+                    if(chance(.39)){
+
+                        const px=x+sx*(lotW*.435);
+
+                        const pz=z+range(-.41,.41);
+
+                        looseProp(
+
+                            px,pz,
+
+                            pick([
+                                "drum",
+                                "plastic",
+                                "pallet"
+                            ])
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    powerGrid(
+
+        xs.filter((x,i)=>i%2===0||Math.abs(x)<1)
+
+    );
+
+    // Scattered ground detail.
+
+    useOwner(groundOwner,()=>{
+
+        for(let i=0;i<size*size*16;i++){
+
+            const x=range(-mapRadius,mapRadius);
+
+            const z=range(-mapRadius,mapRadius);
+
+            const r=range(.055,.265);
+
+            if(chance(.68)){
+
+                part(
+                    "rock",
+                    x,.035,z,
+                    r,r*.55,r*1.21,
+
+                    pick([
+                        0x8a7b66,
+                        0x756d60,
+                        0x9a8a73
+                    ]),
+
+                    random(),random(),random()
+                );
+
+            }else{
+
+                box(
+                    x,.035,z,
+                    range(.11,.43),
+                    .045,range(.07,.16),
+                    pick(P.wood),
+                    0,range(0,PI)
+                );
+            }
+        }
+    });
+
+    const shadowSize=mapRadius+9;
+
+    Object.assign(sun.shadow.camera,{
+
+        left:-shadowSize,
+        right:shadowSize,
+        top:shadowSize,
+        bottom:-shadowSize
+
+    });
+
+    sun.shadow.camera.updateProjectionMatrix();
+}
+
+// ============================================================
+// LOW-POLY VEHICLE
+// ============================================================
+
+const carMaterials=new Map();
+
+function carMaterial(color){
+
+    if(!carMaterials.has(color)){
+
+        carMaterials.set(
+
+            color,
+
+            new THREE.MeshStandardMaterial({
+
+                color,
+
+                roughness:.78,
+
+                metalness:.08,
+
+                flatShading:true
+            })
+        );
+    }
+
+    return carMaterials.get(color);
+}
+
+function carPart(
+    parent,type,
+    x,y,z,w,h,d,c,
+    rx=0,ry=0,rz=0
+){
+
+    const mesh=new THREE.Mesh(
+
+        GEO[type],
+
+        carMaterial(c)
+    );
+
+    mesh.position.set(x,y,z);
+
+    mesh.scale.set(w,h,d);
+
+    mesh.rotation.set(rx,ry,rz);
+
+    mesh.castShadow=true;
+    mesh.receiveShadow=true;
+
+    parent.add(mesh);
+
+    return mesh;
+}
+
+function createCar(x,z,ai=false,index=0){
+
+    const group=new THREE.Group();
+
+    const body=new THREE.Group();
+
+    group.add(body);
+
+    scene.add(group);
+
+    const color=ai
+
+        ?pick([
+            0x943d30,
+            0x693e36,
+            0x3c5658,
+            0x805442,
+            0x6d7255
+        ])
+
+        :0xde9c41;
+
+    const black=0x222a2b;
+    const rubber=0x242827;
+    const glass=0x324952;
+
+    const B=(x,y,z,w,h,d,c,rx=0,ry=0,rz=0)=>
+
+        carPart(
+            body,"box",
+            x,y,z,w,h,d,c,rx,ry,rz
+        );
+
+    // Chassis.
+
+    B(0,.42,0,1.68,.21,3.69,black);
+
+    B(0,.676,0,1.82,.48,3.79,color);
+
+    // Bonnet.
+
+    B(0,.93,1.18,1.76,.22,1.31,color,-.046);
+
+    // Front bumper.
+
+    B(0,.49,1.965,1.91,.19,.189,black);
+
+    B(0,.69,1.923,.81,.23,.056,0x394140);
+
+    for(let i=-3;i<=3;i++){
+
+        B(i*.103,.69,1.959,.038,.17,.045,0x747d76);
+    }
+
+    // Cabin.
+
+    B(0,1.237,-.215,1.61,.77,1.99,glass);
+
+    // Sloped windscreen.
+
+    B(0,1.285,.786,1.59,.703,.105,glass,-.37);
+
+    // Roof.
+
+    B(0,1.635,-.27,1.715,.112,1.94,color);
+
+    B(0,1.697,-.27,1.42,.041,1.62,0x4b5351);
+
+    // Rear luggage area.
+
+    B(0,.96,-1.46,1.72,.281,.821,color);
+
+    B(0,.49,-1.956,1.89,.171,.174,black);
+
+    // Pillars and body detail.
+
+    for(const side of [-1,1]){
+
+        B(
+            side*.794,1.281,.73,
+            .087,.766,.087,
+            color,-.35
+        );
+
+        for(const zz of [-1.13,-.25]){
+
+            B(
+                side*.805,1.281,zz,
+                .079,.717,.083,
+                color
+            );
+        }
+
+        B(
+            side*.895,.934,-.139,
+            .068,.088,2.17,
+            color
+        );
+
+        B(
+            side*.923,.82,-.263,
+            .019,.275,.031,
+            black
+        );
+
+        for(const zz of [-.81,.28]){
+
+            B(
+                side*.941,.909,zz,
+                .052,.041,.178,
+                black
+            );
+        }
+
+        // Side mirrors.
+
+        B(
+            side*.947,1.191,.601,
+            .217,.056,.058,
+            black
+        );
+
+        B(
+            side*1.033,1.213,.584,
+            .156,.127,.183,
+            black
+        );
+
+        // Lights.
+
+        B(
+            side*.617,.782,1.921,
+            .397,.188,.071,
+            0xf0e4b7
+        );
+
+        B(
+            side*.769,.808,-1.913,
+            .228,.218,.055,
+            0xb44334
+        );
+
+        // Mudguards.
+
+        for(const zz of [-1.19,1.21]){
+
+            B(
+                side*.901,.766,zz,
+                .149,.119,.866,
+                black
+            );
+        }
+    }
+
+    // Front and rear plates.
+
+    B(0,.495,2.066,.494,.137,.021,0xc8bd9e);
+
+    B(0,.679,-1.932,.494,.137,.021,0xc8bd9e);
+
+    // Roof equipment.
+
+    if(ai){
+
+        B(0,1.761,-.23,1.076,.09,.259,black);
+
+        B(-.31,1.83,-.23,.41,.104,.217,0xa94032);
+
+        B(.31,1.83,-.23,.41,.104,.217,0x426b8d);
+
+    }else{
+
+        for(const side of [-1,1]){
+
+            B(
+                side*.631,1.772,-.27,
+                .051,.105,1.55,
+                black
+            );
+        }
+
+        for(const zz of [-.91,.36]){
+
+            B(
+                0,1.82,zz,
+                1.34,.053,.067,
+                black
+            );
+        }
+    }
+
+    const wheels=[];
+
+    for(const side of [-1,1]){
+
+        for(const zz of [-1.19,1.21]){
+
+            const hub=new THREE.Group();
+
+            hub.position.set(side*.867,.367,zz);
+
+            group.add(hub);
+
+            const roll=new THREE.Group();
+
+            hub.add(roll);
+
+            carPart(
+                roll,"cylinder",
+                0,0,0,
+                .721,.306,.721,
+                rubber,0,0,PI/2
+            );
+
+            carPart(
+                roll,"cylinder",
+                side*.163,0,0,
+                .447,.037,.447,
+                0x737b74,0,0,PI/2
+            );
+
+            carPart(
+                roll,"cylinder",
+                side*.189,0,0,
+                .163,.042,.163,
+                0x373f3e,0,0,PI/2
+            );
+
+            for(let i=0;i<5;i++){
+
+                const a=TAU*i/5;
+
+                carPart(
+                    roll,"box",
+
+                    side*.184,
+                    Math.cos(a)*.133,
+                    Math.sin(a)*.133,
+
+                    .041,.125,.046,
+
+                    0x4c5654,
+
+                    a
+                );
+            }
+
+            wheels.push({
+
+                hub,roll,
+
+                front:zz>0
+            });
+        }
+    }
+
+    const car={
+
+        group,body,wheels,
+
+        x,z,
+
+        heading:0,
+
+        vx:0,vz:0,
+
+        speed:0,
+
+        steering:0,
+
+        health:100,
+
+        ai,index,
+
+        damageCooldown:0,
+
+        stuckTime:0,
+
+        reverseTime:0,
+
+        alive:true
+    };
+
+    group.position.set(x,.02,z);
+
+    vehicles.push(car);
+
+    return car;
+}
+
+// ============================================================
+// WEB AUDIO
+//
+// Synthesized locally rather than external sound files.
+// ============================================================
+
+let audio=null;
+
+function startAudio(){
+
+    if(audio){
+
+        audio.ctx.resume();
+        return;
+    }
+
+    const ctx=new AudioContext();
+
+    const master=ctx.createGain();
+
+    master.gain.value=.43;
+
+    master.connect(ctx.destination);
+
+    const engine=ctx.createOscillator();
+
+    engine.type="sawtooth";
+
+    const engine2=ctx.createOscillator();
+
+    engine2.type="triangle";
+
+    const filter=ctx.createBiquadFilter();
+
+    filter.type="lowpass";
+
+    filter.frequency.value=420;
+
+    const gain=ctx.createGain();
+
+    gain.gain.value=.065;
+
+    engine.connect(filter);
+    engine2.connect(filter);
+
+    filter.connect(gain);
+
+    gain.connect(master);
+
+    engine.start();
+    engine2.start();
+
+    const noise=ctx.createBuffer(
+        1,
+        ctx.sampleRate*3,
+        ctx.sampleRate
+    );
+
+    const data=noise.getChannelData(0);
+
+    for(let i=0;i<data.length;i++){
+
+        data[i]=Math.random()*2-1;
+    }
+
+    audio={
+
+        ctx,master,engine,engine2,
+        filter,gain,noise,
+
+        muted:false
+    };
+}
+
+function soundBurst(
+
+    volume=.3,
+    duration=.25,
+    frequency=470,
+
+    x=player?.x||0,
+    z=player?.z||0
+
+){
+
+    if(!audio||audio.muted)return;
+
+    const a=audio;
+
+    const distance=player
+
+        ?Math.hypot(player.x-x,player.z-z)
+
+        :0;
+
+    const attenuation=1/(1+distance*.12);
+
+    const source=a.ctx.createBufferSource();
+
+    source.buffer=a.noise;
+
+    const filter=a.ctx.createBiquadFilter();
+
+    filter.type="lowpass";
+
+    filter.frequency.value=frequency;
+
+    const gain=a.ctx.createGain();
+
+    const t=a.ctx.currentTime;
+
+    gain.gain.setValueAtTime(
+        Math.max(.0001,volume*attenuation),t
+    );
+
+    gain.gain.exponentialRampToValueAtTime(
+        .0001,t+duration
+    );
+
+    source.connect(filter);
+
+    filter.connect(gain);
+
+    gain.connect(a.master);
+
+    source.start(t);
+
+    source.stop(t+duration);
+}
+
+function updateAudio(){
+
+    if(!audio||!player)return;
+
+    const a=audio;
+
+    const t=a.ctx.currentTime;
+
+    const speed=Math.abs(player.speed);
+
+    const rev=(speed%8.5)/8.5;
+
+    const frequency=47+speed*1.86+rev*42;
+
+    a.engine.frequency.setTargetAtTime(
+        frequency,t,.057
+    );
+
+    a.engine2.frequency.setTargetAtTime(
+        frequency*.502,t,.07
+    );
+
+    a.filter.frequency.setTargetAtTime(
+        310+speed*28,t,.09
+    );
+
+    a.gain.gain.setTargetAtTime(
+
+        paused||!player.alive
+
+            ?.0001
+
+            :.045+Math.min(.082,speed*.004),
+
+        t,.07
+    );
+}
+
+// ============================================================
+// PARTICLE SYSTEM
+// ============================================================
+
+const dustMaterial=new THREE.MeshBasicMaterial({
+
+    color:0xbba88a,
+
+    transparent:true,
+
+    opacity:.52,
+
+    depthWrite:false
+});
+
+const debrisMaterial=new THREE.MeshStandardMaterial({
+
+    color:0x805d3e,
+
+    roughness:1,
+
+    flatShading:true
+});
+
+function burst(x,y,z,count=12,force=3,dust=false){
+
+    for(let i=0;i<count;i++){
+
+        if(particles.length>410)break;
+
+        const mesh=new THREE.Mesh(
+
+            dust?GEO.rock:GEO.box,
+
+            dust?dustMaterial:debrisMaterial
+        );
+
+        const scale=dust
+
+            ?.15+Math.random()*.29
+
+            :.04+Math.random()*.105;
+
+        mesh.scale.set(
+
+            scale,
+
+            dust?scale:scale*1.9,
+
+            scale
+        );
+
+        mesh.position.set(x,y,z);
+
+        scene.add(mesh);
+
+        particles.push({
+
+            mesh,
+
+            velocity:new V(
+
+                (Math.random()-.5)*force,
+
+                Math.random()*force*.81,
+
+                (Math.random()-.5)*force
+            ),
+
+            dust,
+
+            life:dust
+
+                ?.63+Math.random()*.75
+
+                :1.3+Math.random()*.87
+        });
+    }
+}
+
+function updateParticles(dt){
+
+    for(let i=particles.length-1;i>=0;i--){
+
+        const p=particles[i];
+
+        p.life-=dt;
+
+        if(p.life<=0){
+
+            scene.remove(p.mesh);
+
+            particles.splice(i,1);
+
+            continue;
+        }
+
+        p.velocity.y-=dt*(p.dust?1.4:13);
+
+        p.mesh.position.addScaledVector(
+            p.velocity,dt
+        );
+
+        p.mesh.rotation.x+=dt*3;
+        p.mesh.rotation.z+=dt*2;
+
+        if(p.mesh.position.y<.05){
+
+            p.mesh.position.y=.05;
+
+            p.velocity.y*=-.26;
+            p.velocity.x*=.81;
+            p.velocity.z*=.81;
+        }
+
+        if(p.dust){
+
+            p.mesh.scale.multiplyScalar(1+dt*1.8);
+        }
+    }
+}
+
+// ============================================================
+// DAMAGE SYSTEM
+// ============================================================
+
+function notify(text){
+
+    $("message").textContent=text;
+
+    $("message").style.opacity=1;
+
+    messageTime=1.84;
+}
+
+function damageCar(car,damage,force=false){
+
+    if(!car.alive)return;
+
+    if(!force&&car.damageCooldown>0)return;
+
+    car.health=Math.max(0,car.health-damage);
+
+    car.damageCooldown=.37;
+
+    if(!car.ai){
+
+        damageFlash=Math.min(.75,damage*.037);
+
+        cameraShake=Math.min(1,damage*.051);
+    }
+
+    if(car.health<=0){
+
+        car.alive=false;
+
+        car.vx=car.vz=0;
+
+        burst(car.x,.7,car.z,27,6);
+
+        burst(car.x,.7,car.z,24,5,true);
+
+        soundBurst(1,.92,360,car.x,car.z);
+
+        if(car.ai){
+
+            destroyedCars++;
+
+            notify("PURSUER DISABLED");
+
+        }else{
+
+            notify("VEHICLE DISABLED — PRESS R");
+        }
+    }
+}
+
+// ============================================================
+// STRUCTURAL FAILURE SYSTEM
+// ============================================================
+
+function breakSupport(b,s,car,impact){
+
+    if(!s.alive||b.falling||b.fallen)return;
+
+    if(impact<3.2)return;
+
+    const force=impact/9.6;
+
+    s.hp-=force;
+
+    if(s.hp>0)return;
+
+    s.alive=false;
+
+    s.owner.hidden=true;
+
+    updateOwner(s.owner);
+
+    b.broken++;
+
+    brokenCount++;
+
+    b.damageX+=s.lx;
+    b.damageZ+=s.lz;
+
+    burst(s.x,.79,s.z,14,4.7);
+
+    burst(s.x,.28,s.z,9,3.8,true);
+
+    soundBurst(.79,.36,1350,s.x,s.z);
+
+    car.vx*=.79;
+    car.vz*=.79;
+
+    damageCar(car,1.5);
+
+    if(!car.ai){
+
+        notify("SUPPORT DESTROYED");
+    }
+
+    const required=b.deck>2
+
+        ?Math.max(2,Math.ceil(b.supports.length*.44))
+
+        :Math.max(2,Math.ceil(b.supports.length*.6));
+
+    if(b.broken>=required){
+
+        beginCollapse(b);
+    }
+}
+
+function beginCollapse(b){
+
+    if(b.falling||b.fallen)return;
+
+    b.falling=true;
+
+    b.axis=Math.abs(b.damageX/b.w)>
+
+        Math.abs(b.damageZ/b.d)
+
+        ?"x":"z";
+
+    const dir=b.axis==="x"?b.damageX:b.damageZ;
+
+    b.dir=Math.sign(dir)||1;
+
+    b.collapseDelay=.29+Math.random()*.27;
+
+    b.angularSpeed=.24;
+
+    collapseCount++;
+
+    burst(b.x,b.deck,b.z,18,5,true);
+
+    soundBurst(.8,.59,810,b.x,b.z);
+
+    if(
+        Math.hypot(
+            player.x-b.x,
+            player.z-b.z
+        )<15
+    ){
+
+        notify("STRUCTURAL FAILURE");
+
+        cameraShake=.23;
+    }
+}
+
+// ============================================================
+// COLLAPSED BUILDING TRANSFORM
+// ============================================================
+
+function updateCollapse(b,dt){
+
+    if(!b.falling)return;
+
+    if(b.collapseDelay>0){
+
+        b.collapseDelay-=dt;
+
+        return;
+    }
+
+    // Once the unsupported assembly starts moving,
+    // the remaining supports buckle.
+
+    for(const s of b.supports){
+
+        if(s.alive){
+
+            s.alive=false;
+
+            s.owner.hidden=true;
+
+            updateOwner(s.owner);
+
+            burst(s.x,.6,s.z,5,2.5);
+        }
+    }
+
+    b.velocityY+=12.8*dt;
+
+    b.drop=Math.max(0,b.drop-b.velocityY*dt);
+
+    b.angularSpeed+=dt*1.65;
+
+    b.angle=Math.min(
+
+        b.deck>2?1.35:.48,
+
+        b.angle+b.angularSpeed*dt
+    );
+
+    const extent=b.axis==="x"?b.w/2:b.d/2;
+
+    const pivot=b.dir*extent;
+
+    const ax=b.axis==="x";
+
+    const matrix=new M().makeTranslation(
+        b.x,b.drop,b.z
+    );
+
+    matrix.multiply(
+        new M().makeRotationY(b.yaw)
+    );
+
+    matrix.multiply(
+        new M().makeTranslation(
+            ax?pivot:0,
+            0,
+            ax?0:pivot
+        )
+    );
+
+    matrix.multiply(
+
+        ax
+
+        ?new M().makeRotationZ(
+            -b.dir*b.angle
+        )
+
+        :new M().makeRotationX(
+            b.dir*b.angle
+        )
+    );
+
+    matrix.multiply(
+        new M().makeTranslation(
+            ax?-pivot:0,
+            0,
+            ax?0:-pivot
+        )
+    );
+
+    b.owner.matrix.copy(matrix);
+
+    updateOwner(b.owner);
+
+    if(
+        b.drop<=.001&&
+        b.angle>=(b.deck>2?1.349:.479)
+    ){
+
+        b.falling=false;
+        b.fallen=true;
+
+        const point=worldPoint(
+
+            b,
+
+            ax?pivot:0,
+
+            .19,
+
+            ax?0:pivot
+        );
+
+        burst(
+            point.x,.25,point.z,
+            47,8,true
+        );
+
+        burst(
+            point.x,.52,point.z,
+            27,7
+        );
+
+        soundBurst(1.37,1.43,228,b.x,b.z);
+
+        soundBurst(.72,.55,1200,b.x,b.z);
+
+        const dist=Math.hypot(
+            b.x-player.x,
+            b.z-player.z
+        );
+
+        if(dist<22){
+
+            cameraShake=Math.max(
+                cameraShake,
+                .7*(1-dist/23)
+            );
+        }
+    }
+}
+
+// ============================================================
+// COLLIDERS
+//
+// Vehicle represented by two spheres along its length.
+//
+// Buildings use an oriented box following the actual falling
+// assembly transform, not the original building position.
+// ============================================================
+
+const invMatrix=new M();
+
+const collisionPoint=new V();
+
+const closest=new V();
+
+const normal=new V();
+
+const normalMatrix=new THREE.Matrix3();
+
+function collideBuilding(car,b){
+
+    const reach=b.height+Math.max(b.w,b.d)+4;
+
+    if(
+        Math.abs(car.x-b.x)>reach||
+        Math.abs(car.z-b.z)>reach
+    )return;
+
+    const fx=Math.sin(car.heading);
+    const fz=Math.cos(car.heading);
+
+    const impact=Math.hypot(car.vx,car.vz);
+
+    for(const offset of [-.78,.78]){
+
+        const cx=car.x+fx*offset;
+        const cz=car.z+fz*offset;
+
+        // Independent support collision.
+
+        if(!b.falling&&!b.fallen){
+
+            for(const s of b.supports){
+
+                if(!s.alive)continue;
+
+                const dx=cx-s.x;
+                const dz=cz-s.z;
+
+                const dist=Math.hypot(dx,dz);
+
+                const minimum=.79+s.radius;
+
+                if(dist>=minimum)continue;
+
+                breakSupport(b,s,car,impact);
+
+                if(!s.alive)continue;
+
+                const nx=dx/(dist||1);
+                const nz=dz/(dist||1);
+
+                car.x+=nx*(minimum-dist);
+                car.z+=nz*(minimum-dist);
+
+                const dot=car.vx*nx+car.vz*nz;
+
+                if(dot<0){
+
+                    car.vx-=nx*dot*1.21;
+                    car.vz-=nz*dot*1.21;
+                }
+            }
+        }
+
+        // Elevated, intact buildings have free clearance.
+
+        if(
+            !b.falling&&
+            !b.fallen&&
+            b.deck>2.09
+        )continue;
+
+        invMatrix.copy(b.owner.matrix).invert();
+
+        collisionPoint.set(cx,.91,cz);
+
+        collisionPoint.applyMatrix4(invMatrix);
+
+        closest.set(
+
+            clamp(
+                collisionPoint.x,
+                -b.w/2,b.w/2
+            ),
+
+            clamp(
+                collisionPoint.y,
+                -.14,b.height
+            ),
+
+            clamp(
+                collisionPoint.z,
+                -b.d/2,b.d/2
+            )
+        );
+
+        normal.copy(collisionPoint).sub(closest);
+
+        let dist=normal.length();
+
+        const radius=.87;
+
+        if(dist>=radius)continue;
+
+        if(dist<.0001){
+
+            const dx=b.w/2-Math.abs(collisionPoint.x);
+
+            const dz=b.d/2-Math.abs(collisionPoint.z);
+
+            if(dx<dz){
+
+                normal.set(
+                    Math.sign(collisionPoint.x)||1,
+                    0,0
+                );
+
+                dist=-dx;
+
+            }else{
+
+                normal.set(
+                    0,0,
+                    Math.sign(collisionPoint.z)||1
+                );
+
+                dist=-dz;
+            }
+
+        }else{
+
+            normal.divideScalar(dist);
+        }
+
+        normalMatrix.setFromMatrix4(b.owner.matrix);
+
+        normal.applyMatrix3(normalMatrix).normalize();
+
+        if(b.falling&&!b.hitVehicles.has(car)){
+
+            b.hitVehicles.add(car);
+
+            damageCar(car,100,true);
+
+            burst(
+                car.x,.71,car.z,
+                23,5,true
+            );
+
+            continue;
+        }
+
+        const horizontal=Math.hypot(
+            normal.x,normal.z
+        );
+
+        if(horizontal<.08)continue;
+
+        const nx=normal.x/horizontal;
+        const nz=normal.z/horizontal;
+
+        const penetration=radius-dist;
+
+        car.x+=nx*penetration;
+        car.z+=nz*penetration;
+
+        const dot=car.vx*nx+car.vz*nz;
+
+        if(dot<0){
+
+            car.vx-=nx*dot*1.26;
+            car.vz-=nz*dot*1.26;
+
+            if(dot<-3.5){
+
+                damageCar(
+                    car,
+                    Math.min(28,-dot*1.13)
+                );
+
+                soundBurst(
+                    .54,.23,660,
+                    car.x,car.z
+                );
+
+                burst(cx,.45,cz,5,2.3);
+            }
+        }
+    }
+}
+
+// ============================================================
+// LOOSE PROP PHYSICS
+// ============================================================
+
+function collideProps(car){
+
+    for(const p of looseProps){
+
+        if(p.broken)continue;
+
+        const dx=p.x-car.x;
+        const dz=p.z-car.z;
+
+        const dist=Math.hypot(dx,dz);
+
+        if(dist>p.radius+1.05)continue;
+
+        const speed=Math.hypot(car.vx,car.vz);
+
+        if(speed<1.5)continue;
+
+        p.broken=true;
+
+        p.life=2.4;
+
+        p.velocity.set(
+
+            car.vx*.62,
+
+            Math.min(5,speed*.27+1.3),
+
+            car.vz*.62
+        );
+
+        car.vx*=.963;
+        car.vz*=.963;
+
+        soundBurst(
+            .31,.23,
+            p.type==="pallet"?910:1570,
+            p.x,p.z
+        );
+    }
+}
+
+function updateProps(dt){
+
+    for(const p of looseProps){
+
+        if(!p.broken||p.life<=0)continue;
+
+        p.life-=dt;
+
+        p.velocity.y-=14*dt;
+
+        p.position.addScaledVector(p.velocity,dt);
+
+        if(p.position.y<.22){
+
+            p.position.y=.22;
+
+            p.velocity.y*=-.28;
+            p.velocity.x*=.88;
+            p.velocity.z*=.88;
+        }
+
+        p.rotation+=dt*5;
+
+        p.owner.matrix.makeTranslation(
+            p.position.x,
+            p.position.y,
+            p.position.z
+        );
+
+        p.owner.matrix.multiply(
+            new M().makeRotationY(p.yaw)
+        );
+
+        p.owner.matrix.multiply(
+            new M().makeRotationX(p.rotation)
+        );
+
+        updateOwner(p.owner);
+    }
+}
+
+// ============================================================
+// VEHICLE INPUT
+// ============================================================
+
+const keys={};
+
+addEventListener("keydown",e=>{
+
+    if(e.target.tagName==="INPUT")return;
+
+    keys[e.code]=true;
+
+    if(e.code==="Space")e.preventDefault();
+
+    if(e.repeat)return;
+
+    if(e.code==="KeyC"){
+
+        cameraMode=(cameraMode+1)%3;
+    }
+
+    if(e.code==="KeyR"&&started&&!paused){
+
+        recoverCar();
+    }
+
+    if(e.code==="Escape"&&started){
+
+        paused=!paused;
+
+        $("menu").style.display=paused?"flex":"none";
+
+        $("resume").style.display="block";
+    }
+
+    if(e.code==="KeyM"&&audio){
+
+        audio.muted=!audio.muted;
+
+        audio.master.gain.value=audio.muted?0:.43;
+
+        notify(audio.muted?"AUDIO OFF":"AUDIO ON");
+    }
+});
+
+addEventListener("keyup",e=>{
+
+    keys[e.code]=false;
+});
+
+addEventListener("blur",()=>{
+
+    for(const k of Object.keys(keys))keys[k]=false;
+});
+
+// ============================================================
+// PURSUIT NAVIGATION
+//
+// Periodically calculate a coarse distance field from the
+// player's location. AI follows open passages and roads.
+// ============================================================
+
+let nav=null;
+let navTimer=0;
+
+function buildNavigation(){
+
+    const cell=2.5;
+
+    const n=Math.ceil(mapRadius*2/cell)+1;
+
+    const count=n*n;
+
+    const blocked=new Uint8Array(count);
+
+    const distance=new Int32Array(count);
+
+    distance.fill(2147483647);
+
+    const queue=new Int32Array(count);
+
+    const index=(x,z)=>{
+
+        const ix=clamp(
+            Math.round((x+mapRadius)/cell),
+            0,n-1
+        );
+
+        const iz=clamp(
+            Math.round((z+mapRadius)/cell),
+            0,n-1
+        );
+
+        return iz*n+ix;
+    };
+
+    // Mark occupied ground cells.
+
+    for(const b of buildings){
+
+        if(!b.fallen&&b.deck>2.09)continue;
+
+        const cx=b.x;
+        const cz=b.z;
+
+        const reach=b.fallen
+            ?b.height+5
+            :Math.max(b.w,b.d)+1;
+
+        const minX=clamp(
+            Math.floor((cx-reach+mapRadius)/cell),
+            0,n-1
+        );
+
+        const maxX=clamp(
+            Math.ceil((cx+reach+mapRadius)/cell),
+            0,n-1
+        );
+
+        const minZ=clamp(
+            Math.floor((cz-reach+mapRadius)/cell),
+            0,n-1
+        );
+
+        const maxZ=clamp(
+            Math.ceil((cz+reach+mapRadius)/cell),
+            0,n-1
+        );
+
+        invMatrix.copy(b.owner.matrix).invert();
+
+        for(let iz=minZ;iz<=maxZ;iz++){
+
+            for(let ix=minX;ix<=maxX;ix++){
+
+                collisionPoint.set(
+
+                    ix*cell-mapRadius,
+
+                    .89,
+
+                    iz*cell-mapRadius
+                );
+
+                collisionPoint.applyMatrix4(invMatrix);
+
+                if(
+                    Math.abs(collisionPoint.x)<b.w/2+1.03&&
+                    Math.abs(collisionPoint.z)<b.d/2+1.03&&
+                    collisionPoint.y>-.92&&
+                    collisionPoint.y<b.height+.92
+                ){
+
+                    blocked[iz*n+ix]=1;
+                }
+            }
+        }
+    }
+
+    const start=index(player.x,player.z);
+
+    distance[start]=0;
+
+    let head=0,tail=0;
+
+    queue[tail++]=start;
+
+    while(head<tail){
+
+        const k=queue[head++];
+
+        const x=k%n;
+        const z=Math.floor(k/n);
+
+        for(const j of [
+            x>0?k-1:-1,
+            x<n-1?k+1:-1,
+            z>0?k-n:-1,
+            z<n-1?k+n:-1
+        ]){
+
+            if(
+                j<0||
+                blocked[j]||
+                distance[j]!==2147483647
+            )continue;
+
+            distance[j]=distance[k]+1;
+
+            queue[tail++]=j;
+        }
+    }
+
+    nav={n,cell,index,distance};
+}
+
+function aiControl(car,dt){
+
+    let tx=player.x;
+    let tz=player.z;
+
+    const targetDistance=Math.hypot(
+        tx-car.x,
+        tz-car.z
+    );
+
+    if(nav&&targetDistance>5){
+
+        let k=nav.index(car.x,car.z);
+
+        const n=nav.n;
+
+        if(nav.distance[k]<2147483647){
+
+            for(let step=0;step<2;step++){
+
+                let best=k;
+
+                for(const q of [
+                    k-1,k+1,k-n,k+n
+                ]){
+
+                    if(
+                        q>=0&&
+                        q<nav.distance.length&&
+                        nav.distance[q]<nav.distance[best]
+                    ){
+
+                        best=q;
+                    }
+                }
+
+                if(best===k)break;
+
+                k=best;
+            }
+
+            tx=(k%n)*nav.cell-mapRadius;
+            tz=Math.floor(k/n)*nav.cell-mapRadius;
+        }
+    }
+
+    const desired=Math.atan2(
+        tx-car.x,
+        tz-car.z
+    );
+
+    const error=Math.atan2(
+
+        Math.sin(desired-car.heading),
+
+        Math.cos(desired-car.heading)
+    );
+
+    if(Math.hypot(car.vx,car.vz)<1.12){
+
+        car.stuckTime+=dt;
+
+    }else{
+
+        car.stuckTime=0;
+    }
+
+    if(car.stuckTime>1.57){
+
+        car.reverseTime=1.08;
+
+        car.stuckTime=0;
+    }
+
+    if(car.reverseTime>0){
+
+        car.reverseTime-=dt;
+
+        return {
+
+            throttle:-1,
+
+            steer:-Math.sign(error||1),
+
+            brake:false
+        };
+    }
+
+    return {
+
+        throttle:Math.abs(error)>1.08?.32:1,
+
+        steer:clamp(error*1.65,-1,1),
+
+        brake:Math.abs(error)>1.34&&car.speed>9
+    };
+}
+
+// ============================================================
+// VEHICLE DYNAMICS
+// ============================================================
+
+function updateVehicle(car,dt){
+
+    if(!car.alive)return;
+
+    const input=car.ai
+
+        ?aiControl(car,dt)
+
+        :{
+
+            throttle:
+
+                ((keys.KeyW||keys.ArrowUp)?1:0)-
+
+                ((keys.KeyS||keys.ArrowDown)?1:0),
+
+            steer:
+
+                ((keys.KeyA||keys.ArrowLeft)?1:0)-
+
+                ((keys.KeyD||keys.ArrowRight)?1:0),
+
+            brake:!!keys.Space
+        };
+
+    const fx=Math.sin(car.heading);
+    const fz=Math.cos(car.heading);
+
+    const rx=Math.cos(car.heading);
+    const rz=-Math.sin(car.heading);
+
+    let forward=car.vx*fx+car.vz*fz;
+
+    let lateral=car.vx*rx+car.vz*rz;
+
+    const maxSpeed=car.ai
+
+        ?17.8+car.index*.37
+
+        :27.5;
+
+    const acceleration=car.ai?10.8:14.3;
+
+    // Engine and reverse.
+
+    if(input.throttle>0){
+
+        forward+=acceleration*dt;
+
+    }else if(input.throttle<0){
+
+        forward-=(forward>0?22:9)*dt;
+    }
+
+    if(input.throttle===0){
+
+        forward*=Math.exp(-.46*dt);
+    }
+
+    forward*=Math.exp(-.035*dt);
+
+    forward=clamp(forward,-9.7,maxSpeed);
+
+    // Steering response.
+
+    car.steering+=(
+
+        input.steer-car.steering
+
+    )*(1-Math.exp(-9*dt));
+
+    const steeringPower=clamp(
+        Math.abs(forward)/4.5,
+        0,1
+    );
+
+    const turnRate=
+        2.39/(1+Math.abs(forward)*.041);
+
+    const yawDelta=
+
+        car.steering*
+
+        turnRate*
+
+        steeringPower*
+
+        Math.sign(forward||1)*
+
+        (input.brake?1.42:1)*dt;
+
+    car.heading+=yawDelta;
+
+    // Tyre grip and handbrake sliding.
+
+    lateral-=forward*yawDelta;
+
+    lateral*=Math.exp(
+
+        -(input.brake?1.95:10.8)*dt
+    );
+
+    if(input.brake){
+
+        forward*=Math.exp(-1.08*dt);
+
+        if(
+            Math.abs(forward)>6&&
+            Math.random()<dt*15
+        ){
+
+            burst(
+                car.x-fx,
+                .15,
+                car.z-fz,
+                2,1.3,true
+            );
+        }
+    }
+
+    const nfx=Math.sin(car.heading);
+    const nfz=Math.cos(car.heading);
+
+    const nrx=Math.cos(car.heading);
+    const nrz=-Math.sin(car.heading);
+
+    car.vx=nfx*forward+nrx*lateral;
+
+    car.vz=nfz*forward+nrz*lateral;
+
+    car.x+=car.vx*dt;
+    car.z+=car.vz*dt;
+
+    car.damageCooldown=Math.max(
+        0,car.damageCooldown-dt
+    );
+
+    // Building collisions.
+
+    for(const b of buildings){
+
+        collideBuilding(car,b);
+
+        if(!car.alive)break;
+    }
+
+    collideProps(car);
+
+    // World boundaries.
+
+    const limit=mapRadius+1.3;
+
+    if(Math.abs(car.x)>limit){
+
+        car.x=clamp(car.x,-limit,limit);
+
+        car.vx*=-.31;
+    }
+
+    if(Math.abs(car.z)>limit){
+
+        car.z=clamp(car.z,-limit,limit);
+
+        car.vz*=-.31;
+    }
+
+    car.speed=car.vx*nfx+car.vz*nfz;
+
+    // Visual suspension.
+
+    car.group.position.set(car.x,.025,car.z);
+
+    car.group.rotation.y=car.heading;
+
+    car.body.rotation.z+=(
+
+        -car.steering*car.speed*.004-
+
+        car.body.rotation.z
+
+    )*(1-Math.exp(-8*dt));
+
+    car.body.rotation.x+=(
+
+        -input.throttle*.025-
+
+        car.body.rotation.x
+
+    )*(1-Math.exp(-7*dt));
+
+    for(const wheel of car.wheels){
+
+        wheel.roll.rotation.x+=car.speed*dt/.36;
+
+        if(wheel.front){
+
+            wheel.hub.rotation.y=car.steering*.39;
+        }
+    }
+}
+
+// ============================================================
+// VEHICLE-TO-VEHICLE COLLISION
+// ============================================================
+
+function vehicleCollisions(){
+
+    for(let i=0;i<vehicles.length;i++){
+
+        const a=vehicles[i];
+
+        for(let j=i+1;j<vehicles.length;j++){
+
+            const b=vehicles[j];
+
+            if(!a.alive&&!b.alive)continue;
+
+            const dx=a.x-b.x;
+            const dz=a.z-b.z;
+
+            const d=Math.hypot(dx,dz);
+
+            const radius=2.09;
+
+            if(d>=radius)continue;
+
+            const nx=dx/(d||1);
+            const nz=dz/(d||1);
+
+            const push=(radius-d)*.53;
+
+            if(a.alive){
+
+                a.x+=nx*push;
+                a.z+=nz*push;
+            }
+
+            if(b.alive){
+
+                b.x-=nx*push;
+                b.z-=nz*push;
+            }
+
+            const dot=
+
+                (a.vx-b.vx)*nx+
+
+                (a.vz-b.vz)*nz;
+
+            if(dot<0){
+
+                if(a.alive){
+
+                    a.vx-=dot*nx*.69;
+                    a.vz-=dot*nz*.69;
+                }
+
+                if(b.alive){
+
+                    b.vx+=dot*nx*.69;
+                    b.vz+=dot*nz*.69;
+                }
+
+                if(dot<-4){
+
+                    damageCar(a,-dot*.69);
+                    damageCar(b,-dot*.69);
+
+                    soundBurst(
+                        .51,.27,760,
+                        a.x,a.z
+                    );
+
+                    burst(
+                        (a.x+b.x)/2,.57,
+                        (a.z+b.z)/2,
+                        6,2.4
+                    );
+                }
+            }
+        }
+    }
+}
+
+// ============================================================
+// CAMERA
+// ============================================================
+
+const cameraTarget=new V();
+
+const cameraDesired=new V();
+
+function updateCamera(dt,snap=false){
+
+    if(!player)return;
+
+    const fx=Math.sin(player.heading);
+    const fz=Math.cos(player.heading);
+
+    const speed=Math.abs(player.speed);
+
+    if(cameraMode===0){
+
+        const distance=7.21+speed*.069;
+
+        cameraDesired.set(
+
+            player.x-fx*distance,
+
+            4.25+speed*.052,
+
+            player.z-fz*distance
+        );
+
+        cameraTarget.set(
+
+            player.x+fx*3.6,
+
+            1.05,
+
+            player.z+fz*3.6
+        );
+
+    }else if(cameraMode===1){
+
+        cameraDesired.set(
+
+            player.x-fx*11.5,
+
+            10.1,
+
+            player.z-fz*11.5
+        );
+
+        cameraTarget.set(
+
+            player.x+fx*3,
+
+            .45,
+
+            player.z+fz*3
+        );
+
+    }else{
+
+        cameraDesired.set(
+
+            player.x,
+
+            35,
+
+            player.z-12
+        );
+
+        cameraTarget.set(
+
+            player.x,
+
+            0,
+
+            player.z+4
+        );
+    }
+
+    // Retract the chase camera if a solid building blocks it.
+
+    if(cameraMode!==2){
+
+        const start=new V(player.x,1.23,player.z);
+
+        const delta=cameraDesired.clone().sub(start);
+
+        const length=delta.length();
+
+        const ray=new THREE.Ray(
+
+            start,
+
+            delta.normalize()
+        );
+
+        let nearest=length;
+
+        const hit=new V();
+
+        const localRay=new THREE.Ray();
+
+        const bounds=new THREE.Box3();
+
+        for(const b of buildings){
+
+            if(
+                Math.abs(b.x-player.x)>20||
+                Math.abs(b.z-player.z)>20
+            )continue;
+
+            invMatrix.copy(b.owner.matrix).invert();
+
+            localRay.copy(ray).applyMatrix4(invMatrix);
+
+            bounds.min.set(-b.w/2,-.12,-b.d/2);
+
+            bounds.max.set(b.w/2,b.height,b.d/2);
+
+            if(localRay.intersectBox(bounds,hit)){
+
+                hit.applyMatrix4(b.owner.matrix);
+
+                nearest=Math.min(
+                    nearest,
+                    start.distanceTo(hit)-.39
+                );
+            }
+        }
+
+        if(nearest<length){
+
+            cameraDesired.copy(start).addScaledVector(
+
+                ray.direction,
+
+                Math.max(.72,nearest)
+            );
+        }
+    }
+
+    if(snap){
+
+        camera.position.copy(cameraDesired);
+
+    }else{
+
+        camera.position.lerp(
+
+            cameraDesired,
+
+            1-Math.exp(-8.2*dt)
+        );
+    }
+
+    cameraShake*=Math.exp(-4.8*dt);
+
+    camera.position.x+=(Math.random()-.5)*cameraShake;
+    camera.position.y+=(Math.random()-.5)*cameraShake;
+
+    camera.lookAt(cameraTarget);
+}
+
+// ============================================================
+// HUD
+// ============================================================
+
+function updateHUD(dt){
+
+    if(!player)return;
+
+    const kmh=Math.round(
+
+        Math.hypot(player.vx,player.vz)*3.6
+    );
+
+    $("speed").textContent=String(kmh).padStart(3,"0");
+
+    $("rpm").style.width=
+
+        Math.min(100,kmh/99*100)+"%";
+
+    $("health").style.width=player.health+"%";
+
+    $("health").style.background=
+
+        player.health>55
+
+        ?"#a9ce84"
+
+        :player.health>24
+
+            ?"#eab35f"
+
+            :"#d36550";
+
+    damageFlash*=Math.exp(-4.7*dt);
+
+    $("damage").style.opacity=damageFlash;
+
+    messageTime-=dt;
+
+    if(messageTime<=0&&player.alive){
+
+        $("message").style.opacity=0;
+    }
+
+    const alive=vehicles.filter(
+        v=>v.ai&&v.alive
+    ).length;
+
+    $("stats").innerHTML=`
+
+        Buildings <b>${buildings.length}</b><br>
+
+        Supports broken <b>${brokenCount}</b><br>
+
+        Collapses <b>${collapseCount}</b><br>
+
+        Pursuers <b>${alive}</b><br>
+
+        Disabled <b>${destroyedCars}</b><br>
+
+        <hr style="margin:9px 0">
+
+        Components
+        <b>${componentCount.toLocaleString()}</b>
+
+    `;
+}
+
+// ============================================================
+// WORLD REGENERATION
+// ============================================================
+
+function clearWorld(){
+
+    for(const mesh of [...world.children]){
+
+        world.remove(mesh);
+
+        if(mesh.isInstancedMesh){
+
+            mesh.dispose();
+        }
+    }
+
+    for(const car of vehicles){
+
+        scene.remove(car.group);
+    }
+
+    for(const particle of particles){
+
+        scene.remove(particle.mesh);
+    }
+
+    vehicles=[];
+    particles=[];
+
+    buildings=[];
+    looseProps=[];
+
+    buckets={};
+    gpuBatches={};
+
+    componentCount=0;
+
+    collapseCount=0;
+    brokenCount=0;
+    destroyedCars=0;
+
+    player=null;
+
+    nav=null;
+
+    currentOwner=null;
+
+    frame.identity();
+}
+
+function recoverCar(){
+
+    if(!player)return;
+
+    player.x=0;
+    player.z=0;
+
+    player.vx=0;
+    player.vz=0;
+
+    player.heading=0;
+    player.speed=0;
+
+    player.health=100;
+    player.alive=true;
+
+    player.damageCooldown=1.2;
+
+    player.group.position.set(0,.025,0);
+
+    player.group.rotation.set(0,0,0);
+
+    player.body.rotation.set(0,0,0);
+
+    updateCamera(0,true);
+
+    notify("VEHICLE RECOVERED");
+}
+
+function generateWorld(){
+
+    clearWorld();
+
+    currentSeed=Number($("seed").value)>>>0;
+
+    rngState=currentSeed;
+
+    highDetail=$("detail").checked;
+
+    renderer.shadowMap.enabled=$("shadows").checked;
+
+    sun.castShadow=$("shadows").checked;
+
+    baseMaterial.needsUpdate=true;
+
+    settlement();
+
+    finishBatches();
+
+    // The central intersection is deliberately kept clear.
+
+    player=createCar(0,0,false);
+
+    const pursuers=Number($("pursuers").value);
+
+    for(let i=0;i<pursuers;i++){
+
+        const x=i%2===0?-1.42:1.42;
+
+        const z=-8.5-Math.floor(i/2)*5.6;
+
+        createCar(x,z,true,i);
+    }
+
+    buildNavigation();
+
+    navTimer=.37;
+
+    $("seedHUD").textContent=
+
+        "WORLD SEED / "+currentSeed;
+
+    updateCamera(0,true);
+
+    started=true;
+    paused=false;
+
+    $("menu").style.display="none";
+
+    $("resume").style.display="block";
+
+    notify("OPEN WORLD — DRIVE");
+
+    clock.getDelta();
+}
+
+// ============================================================
+// MENU
+// ============================================================
+
+$("seed").value=randomSeed();
+
+$("randomSeed").onclick=()=>{
+
+    $("seed").value=randomSeed();
+};
+
+$("play").onclick=()=>{
+
+    startAudio();
+
+    generateWorld();
+};
+
+$("resume").onclick=()=>{
+
+    paused=false;
+
+    $("menu").style.display="none";
+
+    audio?.ctx.resume();
+};
+
+for(const id of [
+    "density",
+    "elevation",
+    "container"
+]){
+
+    $(id).oninput=()=>{
+
+        $(id+"Text").textContent=$(id).value+"%";
+    };
+}
+
+addEventListener("resize",()=>{
+
+    camera.aspect=innerWidth/innerHeight;
+
+    camera.updateProjectionMatrix();
+
+    renderer.setSize(innerWidth,innerHeight);
+});
+
+// ============================================================
+// MAIN SIMULATION
+// ============================================================
+
+function simulation(dt){
+
+    for(const b of buildings){
+
+        if(b.falling){
+
+            updateCollapse(b,dt);
+        }
+    }
+
+    for(const car of vehicles){
+
+        updateVehicle(car,dt);
+    }
+
+    vehicleCollisions();
+
+    updateProps(dt);
+
+    updateParticles(dt);
+}
+
+function animate(){
+
+    requestAnimationFrame(animate);
+
+    const dt=Math.min(clock.getDelta(),.05);
+
+    if(started&&!paused){
+
+        navTimer-=dt;
+
+        if(navTimer<=0){
+
+            buildNavigation();
+
+            navTimer=.43;
+        }
+
+        // Multiple smaller simulation steps reduce tunneling
+        // through thin support columns at speed.
+
+        const steps=Math.max(
+            1,
+            Math.ceil(dt/(1/100))
+        );
+
+        for(let i=0;i<steps;i++){
+
+            simulation(dt/steps);
+        }
+
+        updateCamera(dt);
+
+        updateHUD(dt);
+    }
+
+    updateAudio();
+
+    renderer.render(scene,camera);
+}
+
+camera.position.set(20,18,28);
+
+camera.lookAt(0,0,0);
+
+animate();
+
+</script>
+
+</body>
+</html>

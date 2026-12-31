@@ -1,0 +1,47 @@
+lantern      support     seeds  pass  parts  links  triangles   mass kg  plumb mm  depth  distinct
+hex          hanging         6     6    203    202     198907      5.67       0.0     19         6
+spined       hanging         6     6    191    190     207058      8.71       0.1     19         6
+octagon      hanging         6     6    206    205      97016      5.78       0.2     29         6
+ribbed       hanging         6     6    185    184      95046      4.30       0.1     22         6
+horn         hanging         6     6     36     35      55558     11.27       0.0     20         6
+fangsheng    hanging         6     6    151    150      70186      2.56       0.0     16         6
+pagoda       hanging         6     6    692    691     422902     16.35       0.4     22         6
+mother       hanging         6     6    344    343     192179      5.55       2.0     23         6
+canopy       hanging         6     6    134    133      78228      2.59       1.5     19         6
+zoumadeng    hanging         6     6     61     60      50131      1.21       0.0      9         6
+lotus        hanging         6     6     46     45      57064      6.83       0.1     10         6
+kiriko       hanging         6     6    100     99      41982      0.75       0.7     12         6
+cheongsa     hanging         6     6     30     29      62337      3.26       0.0     10         6
+gate         hanging         6     6     58     57      29278      1.87       0.0      8         6
+fish         hanging         6     6     36     35      43426      0.41       9.3      7         6
+hoian        hanging         6     6     29     28      36791      0.59       0.1      7         6
+chochin      hanging         6     6     17     16      35744      1.47       0.2      8         6
+gifu         hanging         6     6     14     13      45242      1.39       0.1      7         6
+string       hanging         6     6    183    182      70412      3.09       0.4     28         6
+bracket      wall            6     6     76     75     101674      8.80       0.0     15         6
+oriel        wall            6     6     84     83      60313     18.72       0.0      8         6
+tsuridoro    hanging         6     6     71     70      91424      4.07       0.0     27         6
+road         standing        6     6    163    162     141256    323.51       0.0     18         6
+imperial     standing        6     6    128    127     139126    677.72       0.0     15         6
+mast         standing        6     6    161    160      62436    265.62       0.0     28         6
+dragonmast   standing        6     6    100     99     142010    366.93       0.0     13         6
+kasuga       standing        6     6     42     41      23340    387.91       0.0     13         6
+tsuji        standing        6     6     54     53       6307     41.72       0.0      8         6
+
+register and determinism
+  every lantern hangs or stands together through touching surfaces                       ok
+  28 programmes, each with its own token, in register order                              ok
+  identical seeds reproduce identical geometry                                           ok
+  another seed gives another lantern                                                     ok
+
+rejection checks
+  a bell that touches nothing is reported as detached                                    ok
+  moving one ring away drops the whole lantern below it                                  ok
+  a mirrored part is reported as facing inward                                           ok
+  a weight on one side is reported as hanging out of plumb                               ok
+
+foundation at building scale
+  pavilion bay: 87 parts, 53.2 t
+  the same units raise a pavilion bay that stands together                               ok
+
+PASSED: 168 of 168 lanterns, 0 failing checks

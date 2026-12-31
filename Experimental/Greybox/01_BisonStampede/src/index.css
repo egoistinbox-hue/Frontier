@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+@font-face { font-family: "Big Shoulders Display"; font-weight: 700; font-display: swap; src: url("./assets/fonts/big-shoulders-display-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Big Shoulders Display"; font-weight: 900; font-display: swap; src: url("./assets/fonts/big-shoulders-display-latin-900-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 500; font-display: swap; src: url("./assets/fonts/barlow-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 600; font-display: swap; src: url("./assets/fonts/barlow-latin-600-normal.woff2") format("woff2"); }
+
+@theme {
+  --font-display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
+  --font-sans: "Barlow", system-ui, sans-serif;
+  --color-ink: #17110c;
+  --color-bone: #f4e9d3;
+  --color-dust: #cdb48d;
+  --color-amber: #ffb34b;
+  --color-rust: #d9532c;
+}
+
+html, body, #root { height: 100%; }
+body { margin: 0; overflow: hidden; background: var(--color-ink); color: var(--color-bone); font-family: var(--font-sans); font-weight: 500; -webkit-font-smoothing: antialiased; overscroll-behavior: none; }
+canvas { touch-action: none; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 3px; }
+
+.legible { text-shadow: 0 1px 2px rgb(23 17 12 / 0.75), 0 2px 16px rgb(23 17 12 / 0.55); }
+
+@keyframes slam { 0% { opacity: 0; transform: scale(1.7); } 45% { opacity: 1; transform: scale(0.96); } 100% { opacity: 1; transform: none; } }
+@keyframes pop { 0% { opacity: 0; transform: translateY(14px) scale(0.9); } 16% { opacity: 1; transform: none; } 78% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px); } }
+@keyframes banner { 0% { opacity: 0; transform: translateX(-36px); } 10% { opacity: 1; transform: none; } 82% { opacity: 1; } 100% { opacity: 0; transform: translateX(18px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.slam { animation: slam 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.pop { animation: pop 1.7s ease-out both; }
+.banner { animation: banner 4.6s ease-out both; }
+.rise { animation: rise 0.4s ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .slam, .rise { animation-duration: 0.01s; }
+}

@@ -1,0 +1,6667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>CAVEFORGE 2.0 — Racing World Generator</title>
+
+<style>
+
+:root{
+    --bg:#091016;
+    --panel:rgba(10,17,24,.94);
+    --line:#ffffff16;
+    --text:#e1eaf0;
+    --muted:#8197a6;
+    --accent:#65ebc4;
+    --blue:#64baff;
+    --orange:#ffad62;
+}
+
+*{box-sizing:border-box}
+
+html,body{
+    margin:0;
+    width:100%;
+    height:100%;
+    overflow:hidden;
+    background:var(--bg);
+    color:var(--text);
+    font-family:Inter,Segoe UI,Arial,sans-serif;
+}
+
+canvas{display:block}
+
+#viewport{
+    position:fixed;
+    inset:0;
+}
+
+#interface{
+    position:fixed;
+    inset:0;
+    pointer-events:none;
+}
+
+.panel{
+    background:var(--panel);
+    backdrop-filter:blur(16px);
+    border:1px solid var(--line);
+    box-shadow:0 15px 45px #0005;
+    border-radius:10px;
+    pointer-events:auto;
+}
+
+#left{
+    position:absolute;
+    left:14px;
+    top:14px;
+    width:288px;
+    max-height:calc(100vh - 28px);
+    overflow-y:auto;
+    padding:16px;
+}
+
+#right{
+    position:absolute;
+    right:14px;
+    top:14px;
+    width:300px;
+    max-height:calc(100vh - 28px);
+    overflow:auto;
+    padding:15px;
+}
+
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-track{background:#0002}
+::-webkit-scrollbar-thumb{
+    background:#40515d;
+    border-radius:8px;
+}
+
+.brand{
+    font-size:22px;
+    font-weight:900;
+    letter-spacing:3px;
+}
+
+.brand span{color:var(--accent)}
+
+.version{
+    color:#92a3af;
+    font-size:10px;
+    letter-spacing:2px;
+    margin:6px 0 17px;
+}
+
+.section{
+    border-top:1px solid var(--line);
+    padding-top:12px;
+    margin-top:14px;
+}
+
+.heading{
+    color:var(--accent);
+    font-size:10px;
+    font-weight:700;
+    letter-spacing:2px;
+    margin-bottom:11px;
+}
+
+label{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    font-size:11px;
+    color:#a7b9c5;
+    margin:10px 0 6px;
+}
+
+label span{
+    font-family:Consolas,monospace;
+    color:#e1edf4;
+}
+
+button,input,select{
+    border:1px solid #ffffff1c;
+    border-radius:5px;
+    outline:none;
+    color:#e1edf4;
+    background:#182630;
+    padding:9px;
+    font-family:inherit;
+    font-size:12px;
+}
+
+select,input{width:100%}
+
+input[type=range]{
+    height:16px;
+    padding:0;
+    accent-color:var(--accent);
+}
+
+input[type=checkbox]{
+    width:15px;
+    height:15px;
+    accent-color:var(--accent);
+}
+
+button{
+    cursor:pointer;
+    transition:background .15s;
+}
+
+button:hover{background:#304653}
+
+button.active{
+    color:var(--accent);
+    background:#173a34;
+    border-color:#65ebc477;
+}
+
+.primary{
+    font-weight:800;
+    color:#09241c;
+    background:var(--accent);
+    border:none;
+    padding:12px;
+    letter-spacing:.7px;
+    width:100%;
+    margin-top:12px;
+}
+
+.primary:hover{background:#a0ffe3}
+
+.secondary{
+    width:100%;
+    margin-top:7px;
+}
+
+.row{
+    display:flex;
+    gap:6px;
+}
+
+.row>*{flex:1;min-width:0}
+
+.row .small{flex:0 0 42px}
+
+.toggle{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    color:#b4c4cf;
+    font-size:12px;
+    margin:8px 0;
+}
+
+.hint{
+    color:var(--muted);
+    font-size:10px;
+    line-height:1.6;
+    margin:9px 0;
+}
+
+#map{
+    width:100%;
+    height:auto;
+    background:#09141c;
+    border:1px solid #ffffff15;
+    border-radius:6px;
+    touch-action:none;
+    cursor:crosshair;
+}
+
+#mapStatus{
+    font:10px/1.6 Consolas,monospace;
+    color:#8cb7c8;
+    margin:8px 0;
+}
+
+#stats{
+    font:11px/1.8 Consolas,monospace;
+    color:#a6bbc8;
+}
+
+#stats b{color:var(--accent)}
+
+#bottom{
+    position:absolute;
+    left:50%;
+    bottom:17px;
+    transform:translateX(-50%);
+    background:#09131ddb;
+    border:1px solid var(--line);
+    border-radius:8px;
+    padding:12px 18px;
+    font-size:11px;
+    color:#b3c7d2;
+    white-space:nowrap;
+}
+
+kbd{
+    font:10px Consolas,monospace;
+    color:#e8f4fa;
+    border:1px solid #ffffff22;
+    background:#ffffff10;
+    border-radius:4px;
+    padding:3px 5px;
+    margin:0 3px;
+}
+
+#cross{
+    position:absolute;
+    left:50%;
+    top:50%;
+    width:14px;
+    height:14px;
+    transform:translate(-50%,-50%);
+}
+
+#cross:before,#cross:after{
+    content:"";
+    position:absolute;
+    background:#ffffff8c;
+    box-shadow:0 0 3px black;
+}
+
+#cross:before{width:14px;height:1px;top:7px}
+#cross:after{width:1px;height:14px;left:7px}
+
+#raceHUD{
+    position:absolute;
+    bottom:75px;
+    left:50%;
+    transform:translateX(-50%);
+    text-align:center;
+    min-width:280px;
+    display:none;
+}
+
+#raceSpeed{
+    font-size:44px;
+    font-weight:800;
+    color:white;
+    text-shadow:0 3px 12px #000;
+}
+
+#raceDistance{
+    color:#c6dedf;
+    font:12px Consolas,monospace;
+    text-shadow:0 2px 5px #000;
+}
+
+#progressTrack{
+    height:3px;
+    background:#ffffff35;
+    margin-top:10px;
+    border-radius:3px;
+    overflow:hidden;
+}
+
+#progressBar{
+    height:100%;
+    width:0%;
+    background:var(--accent);
+}
+
+#toast{
+    position:absolute;
+    left:50%;
+    top:18px;
+    transform:translateX(-50%);
+    background:#0c1b23e8;
+    border:1px solid #ffffff20;
+    padding:12px 20px;
+    font-size:12px;
+    border-radius:7px;
+    color:var(--accent);
+    opacity:0;
+    transition:opacity .22s;
+    max-width:45vw;
+}
+
+#loading{
+    position:fixed;
+    inset:0;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+    background:#081117f5;
+    z-index:100;
+}
+
+#loadingTitle{
+    font-size:29px;
+    font-weight:900;
+    letter-spacing:6px;
+    color:var(--accent);
+}
+
+#loadingText{
+    color:#94aab9;
+    margin-top:22px;
+    font-size:11px;
+    letter-spacing:3px;
+}
+
+#loadTrack{
+    width:285px;
+    height:3px;
+    background:#ffffff12;
+    margin-top:20px;
+}
+
+#loadProgress{
+    height:100%;
+    background:var(--accent);
+    width:0%;
+    transition:width .15s;
+}
+
+.routeChoice{
+    display:flex;
+    gap:6px;
+    margin-bottom:7px;
+    align-items:center;
+}
+
+.routeChoice span{
+    font-size:10px;
+    color:#9fb4c1;
+    width:72px;
+}
+
+.routeChoice select{
+    flex:1;
+    padding:6px;
+    font-size:11px;
+}
+
+.badge{
+    display:inline-block;
+    padding:4px 7px;
+    background:#17352d;
+    color:var(--accent);
+    border-radius:4px;
+    font:10px Consolas,monospace;
+}
+
+#modeBadge{margin-top:8px}
+
+@media(max-width:1000px){
+    #left{width:245px}
+    #right{width:245px}
+    #bottom{display:none}
+}
+
+</style>
+
+<script type="importmap">
+{
+    "imports":{
+        "three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+}
+</script>
+</head>
+
+<body>
+
+<div id="viewport"></div>
+
+<div id="loading">
+    <div id="loadingTitle">CAVEFORGE</div>
+    <div id="loadingText">INITIALIZING WORLD ENGINE</div>
+    <div id="loadTrack">
+        <div id="loadProgress"></div>
+    </div>
+</div>
+
+<div id="interface">
+
+    <div id="left" class="panel">
+
+        <div class="brand">CAVE<span>FORGE</span></div>
+        <div class="version">2.0 / RACING WORLD ENGINE</div>
+
+        <div class="heading">01 / WORLD GENERATION</div>
+
+        <label>Environment</label>
+
+        <select id="biome">
+            <option value="limestone">Ancient limestone</option>
+            <option value="gorge">Sandstone gorge</option>
+            <option value="underwater">Submerged abyss</option>
+            <option value="ice">Glacial cathedral</option>
+            <option value="volcanic">Volcanic depths</option>
+            <option value="crystal">Crystal kingdom</option>
+        </select>
+
+        <label>World seed</label>
+
+        <div class="row">
+            <input id="seed" value="842917">
+            <button class="small" id="random">⚄</button>
+        </div>
+
+        <div class="section">
+
+            <div class="heading">02 / RACING NETWORK</div>
+
+            <label>Route architecture</label>
+
+            <select id="layout">
+                <option value="mixed">Mixed branching network</option>
+                <option value="double">Double split and merge</option>
+                <option value="triple">Triple split and merge</option>
+                <option value="single">Single winding course</option>
+            </select>
+
+            <label>Independent exits</label>
+
+            <select id="exits">
+                <option value="1">1 — Shared finish</option>
+                <option value="2" selected>2 — Independent exits</option>
+                <option value="3">3 — Independent exits</option>
+            </select>
+
+            <label>Racing clearance <span id="clearanceV"></span></label>
+            <input id="clearance" type="range"
+                min="3" max="8" step=".5" value="4.5">
+
+            <label>Curve intensity <span id="curvatureV"></span></label>
+            <input id="curvature" type="range"
+                min="0" max="100" value="75">
+
+            <label>Elevation change <span id="verticalV"></span></label>
+            <input id="vertical" type="range"
+                min="0" max="100" value="72">
+
+            <label>Branch separation <span id="separationV"></span></label>
+            <input id="separation" type="range"
+                min="14" max="40" value="29">
+
+        </div>
+
+        <div class="section">
+
+            <div class="heading">03 / GEOLOGICAL FORMATION</div>
+
+            <label>Chamber size <span id="chamberV"></span></label>
+            <input type="range" id="chamber"
+                min="8" max="27" value="18">
+
+            <label>Rock erosion <span id="erosionV"></span></label>
+            <input type="range" id="erosion"
+                min="0" max="100" value="76">
+
+            <label>Mineral formations <span id="detailV"></span></label>
+            <input type="range" id="detail"
+                min="0" max="100" value="70">
+
+            <label>Ceiling architecture</label>
+
+            <select id="roof">
+                <option value="mixed">Natural partial openings</option>
+                <option value="closed">Fully enclosed</option>
+                <option value="shafts">Vertical daylight shafts</option>
+                <option value="collapse">Large collapsed roofs</option>
+                <option value="open">Open canyon</option>
+            </select>
+
+            <label>Opening frequency <span id="openingsV"></span></label>
+            <input type="range" id="openings"
+                min="0" max="100" value="55">
+
+            <label>Water elevation <span id="waterV"></span></label>
+            <input type="range" id="water"
+                min="-26" max="14" value="-10">
+
+            <label>Mesh resolution</label>
+
+            <select id="quality">
+                <option value="2.0">Preview — 2.0 m</option>
+                <option value="1.4" selected>High — 1.4 m</option>
+                <option value="1.05">Ultra — 1.05 m</option>
+                <option value=".8">Extreme — 0.8 m</option>
+            </select>
+
+            <button id="generate" class="primary">
+                GENERATE NEW WORLD
+            </button>
+
+            <button id="rebuild" class="secondary">
+                Rebuild around edited splines
+            </button>
+
+            <div class="hint">
+                Generate creates a new seeded network.
+                Rebuild preserves your edited racing splines.
+                Extreme resolution may require substantial memory.
+            </div>
+
+        </div>
+
+        <div class="section">
+
+            <div class="heading">04 / VISUALIZATION</div>
+
+            <div class="toggle">
+                Racing splines
+                <input id="showSplines" type="checkbox" checked>
+            </div>
+
+            <div class="toggle">
+                Checkpoint rings
+                <input id="showGates" type="checkbox" checked>
+            </div>
+
+            <div class="toggle">
+                Water / lava
+                <input id="showWater" type="checkbox" checked>
+            </div>
+
+            <div class="toggle">
+                Atmospheric particles
+                <input id="particles" type="checkbox" checked>
+            </div>
+
+            <div class="toggle">
+                Camera flashlight
+                <input id="torch" type="checkbox" checked>
+            </div>
+
+            <div class="toggle">
+                Wireframe
+                <input id="wire" type="checkbox">
+            </div>
+
+            <label>Exposure <span id="exposureV"></span></label>
+            <input id="exposure" type="range"
+                min=".3" max="3" step=".1" value="1.3">
+
+        </div>
+
+        <div class="section">
+
+            <div class="heading">05 / EXPORT</div>
+
+            <div class="row">
+                <button id="exportJSON">Spline JSON</button>
+                <button id="exportOBJ">Cave OBJ</button>
+            </div>
+
+            <button id="importBtn" class="secondary">
+                Import spline network
+            </button>
+
+            <input id="importFile" type="file"
+                accept=".json" style="display:none">
+
+            <div class="hint">
+                OBJ exports the primary cave and mineral formation
+                surfaces. JSON contains the editable route network
+                and generation settings.
+            </div>
+
+        </div>
+
+    </div>
+
+    <div id="right" class="panel">
+
+        <div class="heading">SPLINE NETWORK / TOP VIEW</div>
+
+        <canvas id="map" width="540" height="590"></canvas>
+
+        <div id="mapStatus">
+            Select a control point to edit.
+        </div>
+
+        <label>Selected point elevation
+            <span id="pointYV">—</span>
+        </label>
+
+        <input id="pointY" type="range"
+            min="-13" max="13" step=".5" value="0" disabled>
+
+        <div class="hint">
+            Drag a node to reshape the racing route.
+            Shared junctions affect connected branches.
+            Rebuild the geology after editing.
+        </div>
+
+        <div class="section">
+
+            <div class="heading">PREVIEW ROUTE</div>
+
+            <div id="routeChoices"></div>
+
+            <div class="row">
+                <button id="auto">▶ Follow spline</button>
+                <button id="reset">Start line</button>
+            </div>
+
+            <div class="row" style="margin-top:7px">
+                <button id="free">Free camera</button>
+                <button id="overview">Overview</button>
+            </div>
+
+            <label>Preview speed <span id="raceSpeedV"></span></label>
+
+            <input id="previewSpeed" type="range"
+                min="5" max="90" value="28">
+
+            <label>Camera banking <span id="bankV"></span></label>
+
+            <input id="bank" type="range"
+                min="0" max="100" value="55">
+
+            <label>Look ahead <span id="lookAheadV"></span></label>
+
+            <input id="lookAhead" type="range"
+                min="3" max="22" value="9">
+
+            <div class="toggle">
+                Repeat preview
+                <input id="loop" type="checkbox" checked>
+            </div>
+
+            <div id="modeBadge" class="badge">
+                FREE CAMERA
+            </div>
+
+        </div>
+
+        <div class="section">
+
+            <div class="heading">WORLD TELEMETRY</div>
+
+            <div id="stats"></div>
+
+            <div class="hint">
+                RMB + Mouse — Look around<br>
+                Left click — Capture mouse<br>
+                WASD — Flight movement<br>
+                Q / E — Descend / Ascend<br>
+                Shift — Boost · Ctrl — Precision<br>
+                Wheel — Free flight speed<br>
+                P — Autopilot · F — Flashlight<br>
+                V — Splines · X — Wireframe<br>
+                O — Overview · H — Hide UI<br>
+                R — Random world
+            </div>
+
+        </div>
+
+    </div>
+
+    <div id="cross"></div>
+
+    <div id="bottom">
+        <kbd>RMB</kbd>Look
+        <kbd>WASD</kbd>Fly
+        <kbd>QE</kbd>Altitude
+        <kbd>P</kbd>Preview
+        <kbd>R</kbd>Random
+        <kbd>H</kbd>UI
+    </div>
+
+    <div id="raceHUD">
+        <div id="raceSpeed">0</div>
+        <div id="raceDistance">0 / 0 m</div>
+        <div id="progressTrack">
+            <div id="progressBar"></div>
+        </div>
+    </div>
+
+    <div id="toast"></div>
+
+</div>
+
+<script type="module">
+
+import * as THREE from "three";
+
+import {
+    OBJExporter
+} from "three/addons/exporters/OBJExporter.js";
+
+// ============================================================
+// 01. GLOBAL ENGINE
+// ============================================================
+
+const $ = id => document.getElementById(id);
+
+const V = THREE.Vector3;
+const C = THREE.Color;
+
+const PI = Math.PI;
+const TAU = PI*2;
+
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+const mix = (a,b,t)=>a+(b-a)*t;
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(
+    75,
+    innerWidth/innerHeight,
+    .08,
+    750
+);
+
+camera.rotation.order="YXZ";
+
+const renderer = new THREE.WebGLRenderer({
+    antialias:true,
+    powerPreference:"high-performance"
+});
+
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));
+
+renderer.setSize(innerWidth,innerHeight);
+
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+
+renderer.toneMappingExposure=1.3;
+
+$("viewport").appendChild(renderer.domElement);
+
+const canvas=renderer.domElement;
+
+let world=new THREE.Group();
+scene.add(world);
+
+let geologyGroup=new THREE.Group();
+let guideGroup=new THREE.Group();
+let gateGroup=new THREE.Group();
+
+let caveMaterial=null;
+let caveMesh=null;
+
+let waterMesh=null;
+let dust=null;
+
+let network=null;
+let courseEdges=[];
+let courseLength=0;
+
+let selectedPoint=null;
+let draggingPoint=null;
+
+let routeSelections=[];
+
+let config=null;
+let palette=null;
+
+let busy=false;
+let dirty=false;
+
+let rng;
+let noiseTable;
+
+let elapsed=0;
+
+let preview=false;
+let raceDistance=0;
+let currentBank=0;
+
+let yaw=0;
+let pitch=0;
+
+let flightSpeed=18;
+
+let triangleCount=0;
+let formationCount=0;
+let chamberCount=0;
+let openingCount=0;
+
+let fps=0;
+let fpsFrames=0;
+let fpsTime=0;
+
+const clock=new THREE.Clock();
+
+const keys={};
+
+const velocity=new V();
+
+const forward=new V();
+const right=new V();
+const desired=new V();
+const up=new V(0,1,0);
+
+let rightMouse=false;
+
+const COLORS=[
+    0x55efc4,
+    0xffae64,
+    0x90a7ff
+];
+
+// ============================================================
+// 02. ENVIRONMENT PRESETS
+// ============================================================
+
+const PALETTES={
+
+    limestone:{
+        dark:0x302b25,
+        light:0xbcae94,
+        mineral:0x98754c,
+        ambient:0x9ea9b1,
+        lamp:0xffc98b,
+        sky:0x92b8c9,
+        fog:0x23353b,
+        water:0x176b65,
+        density:.016,
+        level:-10
+    },
+
+    gorge:{
+        dark:0x512717,
+        light:0xe1a472,
+        mineral:0xb8582d,
+        ambient:0xffe4c9,
+        lamp:0xffdb98,
+        sky:0x9fc9e6,
+        fog:0xa4b6c0,
+        water:0x247e78,
+        density:.008,
+        level:-13
+    },
+
+    underwater:{
+        dark:0x0a252e,
+        light:0x51888a,
+        mineral:0x578763,
+        ambient:0x64b8dc,
+        lamp:0x75ecff,
+        sky:0x0b527c,
+        fog:0x06304c,
+        water:0x0b747f,
+        density:.027,
+        level:14
+    },
+
+    ice:{
+        dark:0x124765,
+        light:0xd6f6ff,
+        mineral:0x4eabd9,
+        ambient:0xb2e5ff,
+        lamp:0xc9f5ff,
+        sky:0xadddf8,
+        fog:0x4b89a8,
+        water:0x227ca1,
+        density:.014,
+        level:-11
+    },
+
+    volcanic:{
+        dark:0x17141a,
+        light:0x655b52,
+        mineral:0x8e3a1a,
+        ambient:0xad8680,
+        lamp:0xff7030,
+        sky:0x68372b,
+        fog:0x31191b,
+        water:0xff4300,
+        density:.017,
+        level:-13
+    },
+
+    crystal:{
+        dark:0x231936,
+        light:0x826b9e,
+        mineral:0x835cb8,
+        ambient:0xa7a2eb,
+        lamp:0xd5acff,
+        sky:0x6e73ac,
+        fog:0x231b3e,
+        water:0x39369a,
+        density:.016,
+        level:-10
+    }
+
+};
+
+// ============================================================
+// 03. SEEDED RANDOM GENERATION
+// ============================================================
+
+function hashString(str){
+
+    let h=2166136261;
+
+    for(let i=0;i<str.length;i++){
+
+        h=Math.imul(
+            h^str.charCodeAt(i),
+            16777619
+        );
+
+    }
+
+    return h>>>0;
+}
+
+function generator(seed){
+
+    return function(){
+
+        seed|=0;
+
+        seed=seed+0x6D2B79F5|0;
+
+        let t=Math.imul(
+            seed^seed>>>15,
+            1|seed
+        );
+
+        t=t+Math.imul(
+            t^t>>>7,
+            61|t
+        )^t;
+
+        return (
+            (t^t>>>14)>>>0
+        )/4294967296;
+    };
+}
+
+function rand(a,b){
+    return a+(b-a)*rng();
+}
+
+function smooth(t){
+    return t*t*(3-2*t);
+}
+
+function initNoise(){
+
+    noiseTable=new Float32Array(64*64*64);
+
+    for(let i=0;i<noiseTable.length;i++){
+
+        noiseTable[i]=rng()*2-1;
+
+    }
+
+}
+
+function noise(x,y,z){
+
+    let a=Math.floor(x);
+    let b=Math.floor(y);
+    let c=Math.floor(z);
+
+    const u=smooth(x-a);
+    const v=smooth(y-b);
+    const w=smooth(z-c);
+
+    const x0=a&63;
+    const x1=(a+1)&63;
+
+    const y0=(b&63)<<6;
+    const y1=((b+1)&63)<<6;
+
+    const z0=(c&63)<<12;
+    const z1=((c+1)&63)<<12;
+
+    const n=noiseTable;
+
+    const p=mix(
+        mix(n[x0+y0+z0],n[x1+y0+z0],u),
+        mix(n[x0+y1+z0],n[x1+y1+z0],u),
+        v
+    );
+
+    const q=mix(
+        mix(n[x0+y0+z1],n[x1+y0+z1],u),
+        mix(n[x0+y1+z1],n[x1+y1+z1],u),
+        v
+    );
+
+    return mix(p,q,w);
+}
+
+// ============================================================
+// 04. SETTINGS AND UTILITIES
+// ============================================================
+
+const configIds=[
+
+    "seed",
+    "biome",
+    "layout",
+    "exits",
+    "clearance",
+    "curvature",
+    "vertical",
+    "separation",
+    "chamber",
+    "erosion",
+    "detail",
+    "roof",
+    "openings",
+    "water",
+    "quality"
+
+];
+
+function readConfig(){
+
+    return {
+
+        seed:$("seed").value||"842917",
+
+        biome:$("biome").value,
+
+        layout:$("layout").value,
+
+        exits:+$("exits").value,
+
+        clearance:+$("clearance").value,
+
+        curvature:+$("curvature").value/100,
+
+        vertical:+$("vertical").value/100,
+
+        separation:+$("separation").value,
+
+        chamber:+$("chamber").value,
+
+        erosion:+$("erosion").value/100,
+
+        detail:+$("detail").value/100,
+
+        roof:$("roof").value,
+
+        openings:+$("openings").value/100,
+
+        water:+$("water").value,
+
+        quality:+$("quality").value
+
+    };
+
+}
+
+function getRawSettings(){
+
+    const data={};
+
+    for(const id of configIds){
+
+        data[id]=$(id).value;
+
+    }
+
+    return data;
+}
+
+function notify(text){
+
+    $("toast").textContent=text;
+
+    $("toast").style.opacity=1;
+
+    clearTimeout(notify.timer);
+
+    notify.timer=setTimeout(()=>{
+
+        $("toast").style.opacity=0;
+
+    },2600);
+
+}
+
+function frameYield(){
+
+    return new Promise(resolve=>{
+
+        requestAnimationFrame(()=>{
+
+            requestAnimationFrame(resolve);
+
+        });
+
+    });
+
+}
+
+async function progress(percent,text){
+
+    $("loading").style.display="flex";
+
+    $("loadProgress").style.width=percent+"%";
+
+    $("loadingText").textContent=text;
+
+    await frameYield();
+
+}
+
+function download(name,text,type){
+
+    const blob=new Blob([text],{type});
+
+    const url=URL.createObjectURL(blob);
+
+    const a=document.createElement("a");
+
+    a.href=url;
+    a.download=name;
+
+    a.click();
+
+    setTimeout(()=>URL.revokeObjectURL(url),3000);
+
+}
+
+// ============================================================
+// 05. RACING SPLINE NETWORK
+// ============================================================
+
+// The network stores editable points by ID.
+// Multiple routes can refer to the same junction point.
+
+function createNetwork(){
+
+    rng=generator(hashString(config.seed+"-network"));
+
+    const points=[];
+    const stages=[];
+
+    function addPoint(x,y,z,junction=false){
+
+        const p={
+
+            id:points.length,
+
+            x:clamp(x,-68,68),
+
+            y:clamp(y,-13,13),
+
+            z,
+
+            junction
+
+        };
+
+        points.push(p);
+
+        return p.id;
+
+    }
+
+    const elevation=11*config.vertical;
+
+    const curve=config.curvature;
+
+    const hubs=[
+
+        addPoint(0,1,19,true),
+
+        addPoint(
+            rand(-8,8)*curve,
+            rand(-3,3)*config.vertical,
+            -15,
+            true
+        ),
+
+        addPoint(
+            rand(-17,17)*curve,
+            rand(-5,5)*config.vertical,
+            -73,
+            true
+        ),
+
+        addPoint(
+            rand(-17,17)*curve,
+            rand(-6,6)*config.vertical,
+            -131,
+            true
+        ),
+
+        addPoint(
+            rand(-13,13)*curve,
+            rand(-4,4)*config.vertical,
+            -189,
+            true
+        )
+
+    ];
+
+    // Entrance from outside the geological mass.
+
+    stages.push({
+
+        name:"Entrance",
+
+        branches:[{
+
+            ids:[
+
+                hubs[0],
+
+                addPoint(0,1,5),
+
+                hubs[1]
+
+            ]
+
+        }]
+
+    });
+
+    for(let s=0;s<3;s++){
+
+        const start=points[hubs[s+1]];
+
+        const end=points[hubs[s+2]];
+
+        let count=2;
+
+        if(config.layout==="single")count=1;
+
+        if(config.layout==="double")count=2;
+
+        if(config.layout==="triple")count=3;
+
+        if(config.layout==="mixed"){
+
+            count=rng()>.47?3:2;
+
+        }
+
+        const branches=[];
+
+        for(let b=0;b<count;b++){
+
+            const lane=b-(count-1)*.5;
+
+            const offset=count===2?
+                lane*config.separation*1.55:
+                lane*config.separation;
+
+            const height=count===1?
+                rand(-1,1)*elevation:
+                lane*elevation;
+
+            const curveDirection=rng()>.5?1:-1;
+
+            const ids=[start.id];
+
+            for(let j=1;j<=3;j++){
+
+                const t=j/4;
+
+                const envelope=Math.sin(t*PI);
+
+                const x=mix(start.x,end.x,t)+
+                    offset*envelope+
+                    Math.sin(t*TAU)*
+                    curveDirection*
+                    curve*7+
+                    rand(-3,3)*curve;
+
+                const y=mix(start.y,end.y,t)+
+                    height*envelope+
+                    rand(-3.5,3.5)*config.vertical;
+
+                const z=mix(start.z,end.z,t);
+
+                ids.push(addPoint(x,y,z));
+
+            }
+
+            ids.push(end.id);
+
+            branches.push({ids});
+
+        }
+
+        stages.push({
+
+            name:"Sector "+(s+1),
+
+            branches
+
+        });
+
+    }
+
+    const finalHub=points[hubs[4]];
+
+    const exits=[];
+
+    for(let b=0;b<config.exits;b++){
+
+        const lane=b-(config.exits-1)*.5;
+
+        const exitX=config.exits===1?
+            rand(-15,15):
+            lane*39;
+
+        const exitY=rand(-5,7)*config.vertical;
+
+        const ids=[finalHub.id];
+
+        ids.push(addPoint(
+
+            mix(finalHub.x,exitX,.35)+
+                rand(-8,8)*curve,
+
+            mix(finalHub.y,exitY,.4),
+
+            -205
+
+        ));
+
+        ids.push(addPoint(
+
+            mix(finalHub.x,exitX,.88),
+
+            exitY+rand(-3,3)*config.vertical,
+
+            -222
+
+        ));
+
+        ids.push(addPoint(exitX,exitY,-241));
+
+        ids.push(addPoint(exitX,exitY,-258,true));
+
+        exits.push({ids});
+
+    }
+
+    stages.push({
+
+        name:"Exit",
+
+        branches:exits
+
+    });
+
+    return {points,stages};
+
+}
+
+// ============================================================
+// 06. CONTINUOUS CUBIC SPLINE CONSTRUCTION
+// ============================================================
+
+// Shared junctions use common forward-facing tangents.
+// This avoids a discontinuous direction when routes merge.
+
+function buildCurve(ids){
+
+    const pts=ids.map(id=>{
+
+        const p=network.points[id];
+
+        return new V(p.x,p.y,p.z);
+
+    });
+
+    const path=new THREE.CurvePath();
+
+    function tangent(i){
+
+        const src=network.points[ids[i]];
+
+        if(
+            src.junction||
+            i===0||
+            i===pts.length-1
+        ){
+
+            return new V(0,0,-1);
+
+        }
+
+        return pts[i+1].clone()
+            .sub(pts[i-1])
+            .normalize();
+
+    }
+
+    for(let i=0;i<pts.length-1;i++){
+
+        const a=pts[i];
+        const b=pts[i+1];
+
+        const length=a.distanceTo(b);
+
+        const c1=a.clone().addScaledVector(
+
+            tangent(i),
+
+            length*.33
+
+        );
+
+        const c2=b.clone().addScaledVector(
+
+            tangent(i+1),
+
+            -length*.33
+
+        );
+
+        // Keep handles within the forward span.
+
+        const dz=Math.abs(a.z-b.z);
+
+        c1.z=clamp(c1.z,b.z+dz*.1,a.z);
+
+        c2.z=clamp(c2.z,b.z,a.z-dz*.1);
+
+        const segment=new THREE.CubicBezierCurve3(
+
+            a.clone(),
+            c1,
+            c2,
+            b.clone()
+
+        );
+
+        segment.arcLengthDivisions=100;
+
+        path.add(segment);
+
+    }
+
+    return path;
+}
+
+function compileNetwork(){
+
+    for(let s=0;s<network.stages.length;s++){
+
+        const stage=network.stages[s];
+
+        for(let b=0;b<stage.branches.length;b++){
+
+            const edge=stage.branches[b];
+
+            edge.curve=buildCurve(edge.ids);
+
+            edge.length=edge.curve.getLength();
+
+            edge.stage=s;
+
+            edge.branch=b;
+
+            edge.samples=[];
+
+            const count=Math.ceil(edge.length/1.2);
+
+            for(let i=0;i<=count;i++){
+
+                // CurvePath.getPoint uses cumulative subcurve lengths.
+
+                edge.samples.push(
+                    edge.curve.getPoint(i/count)
+                );
+
+            }
+
+        }
+
+    }
+
+    compileCourse();
+
+}
+
+function compileCourse(){
+
+    if(!network)return;
+
+    courseEdges=[];
+
+    courseLength=0;
+
+    for(let s=0;s<network.stages.length;s++){
+
+        const stage=network.stages[s];
+
+        const index=clamp(
+
+            routeSelections[s]||0,
+
+            0,
+
+            stage.branches.length-1
+
+        );
+
+        routeSelections[s]=index;
+
+        const edge=stage.branches[index];
+
+        courseEdges.push({
+
+            edge,
+
+            start:courseLength,
+
+            end:courseLength+edge.length
+
+        });
+
+        courseLength+=edge.length;
+
+    }
+
+    raceDistance=clamp(raceDistance,0,courseLength);
+
+}
+
+function coursePoint(distance){
+
+    if(!courseEdges.length)return new V();
+
+    distance=clamp(distance,0,courseLength);
+
+    for(const item of courseEdges){
+
+        if(distance<=item.end+.0001){
+
+            const u=clamp(
+
+                (distance-item.start)/item.edge.length,
+
+                0,1
+
+            );
+
+            return item.edge.curve.getPoint(u);
+
+        }
+
+    }
+
+    return courseEdges.at(-1).edge.curve.getPoint(1);
+
+}
+
+function makeRouteChoices(){
+
+    $("routeChoices").replaceChildren();
+
+    network.stages.forEach((stage,s)=>{
+
+        if(stage.branches.length<2)return;
+
+        const row=document.createElement("div");
+
+        row.className="routeChoice";
+
+        const title=document.createElement("span");
+
+        title.textContent=stage.name;
+
+        const select=document.createElement("select");
+
+        stage.branches.forEach((edge,b)=>{
+
+            const option=document.createElement("option");
+
+            option.value=b;
+
+            option.textContent=
+                "Route "+
+                String.fromCharCode(65+b)+
+                " · "+
+                edge.length.toFixed(0)+
+                " m";
+
+            select.appendChild(option);
+
+        });
+
+        select.value=routeSelections[s]||0;
+
+        select.onchange=()=>{
+
+            routeSelections[s]=+select.value;
+
+            compileCourse();
+
+            refreshGuides();
+
+            if(preview){
+
+                raceDistance=0;
+
+            }
+
+            notify("Preview route updated");
+
+        };
+
+        row.append(title,select);
+
+        $("routeChoices").appendChild(row);
+
+    });
+
+}
+
+// ============================================================
+// 07. VOLUMETRIC GEOLOGY GRID
+// ============================================================
+
+// Positive density = empty space.
+// Negative density = solid rock.
+//
+// Local ellipsoid stamping is used so mesh generation does not
+// need to test every spline against every voxel.
+
+let grid=null;
+
+function makeGrid(){
+
+    const step=config.quality;
+
+    const ox=-92;
+    const oy=-34;
+    const oz=-274;
+
+    const nx=Math.ceil(184/step)+1;
+
+    const ny=Math.ceil(78/step)+1;
+
+    const nz=Math.ceil(307/step)+1;
+
+    const size=nx*ny*nz;
+
+    const field=new Float32Array(size);
+
+    const safe=new Float32Array(size);
+
+    field.fill(-40);
+
+    safe.fill(-40);
+
+    return {
+
+        step,ox,oy,oz,
+
+        nx,ny,nz,size,
+
+        field,safe,
+
+        sy:nx,
+
+        sz:nx*ny
+
+    };
+
+}
+
+function stamp(
+
+    cx,cy,cz,
+
+    rx,ry,rz,
+
+    target="field"
+
+){
+
+    const g=grid;
+
+    const arr=g[target];
+
+    const s=g.step;
+
+    const padding=3;
+
+    const x0=clamp(
+        Math.floor((cx-rx-padding-g.ox)/s),
+        0,g.nx-1
+    );
+
+    const x1=clamp(
+        Math.ceil((cx+rx+padding-g.ox)/s),
+        0,g.nx-1
+    );
+
+    const y0=clamp(
+        Math.floor((cy-ry-padding-g.oy)/s),
+        0,g.ny-1
+    );
+
+    const y1=clamp(
+        Math.ceil((cy+ry+padding-g.oy)/s),
+        0,g.ny-1
+    );
+
+    const z0=clamp(
+        Math.floor((cz-rz-padding-g.oz)/s),
+        0,g.nz-1
+    );
+
+    const z1=clamp(
+        Math.ceil((cz+rz+padding-g.oz)/s),
+        0,g.nz-1
+    );
+
+    const scale=Math.min(rx,ry,rz);
+
+    for(let z=z0;z<=z1;z++){
+
+        const dz=(g.oz+z*s-cz)/rz;
+
+        for(let y=y0;y<=y1;y++){
+
+            const dy=(g.oy+y*s-cy)/ry;
+
+            const yz=dy*dy+dz*dz;
+
+            if(yz>2.5)continue;
+
+            let idx=x0+y*g.sy+z*g.sz;
+
+            for(let x=x0;x<=x1;x++,idx++){
+
+                const dx=(g.ox+x*s-cx)/rx;
+
+                const d=(
+
+                    1-Math.sqrt(dx*dx+yz)
+
+                )*scale;
+
+                if(d>arr[idx])arr[idx]=d;
+
+            }
+
+        }
+
+    }
+
+}
+
+function sampleGrid(x,y,z,target="field"){
+
+    const g=grid;
+
+    const fx=(x-g.ox)/g.step;
+
+    const fy=(y-g.oy)/g.step;
+
+    const fz=(z-g.oz)/g.step;
+
+    const ix=Math.floor(fx);
+
+    const iy=Math.floor(fy);
+
+    const iz=Math.floor(fz);
+
+    if(
+        ix<0||iy<0||iz<0||
+        ix>=g.nx-1||
+        iy>=g.ny-1||
+        iz>=g.nz-1
+    ){
+
+        return 100;
+
+    }
+
+    const u=fx-ix;
+    const v=fy-iy;
+    const w=fz-iz;
+
+    const i=ix+iy*g.sy+iz*g.sz;
+
+    const a=g[target];
+
+    const A=mix(
+
+        mix(a[i],a[i+1],u),
+
+        mix(a[i+g.sy],a[i+g.sy+1],u),
+
+        v
+
+    );
+
+    const k=i+g.sz;
+
+    const B=mix(
+
+        mix(a[k],a[k+1],u),
+
+        mix(a[k+g.sy],a[k+g.sy+1],u),
+
+        v
+
+    );
+
+    return mix(A,B,w);
+
+}
+
+// ============================================================
+// 08. CARVE THE RACING NETWORK
+// ============================================================
+
+let chambers=[];
+let columns=[];
+let skylights=[];
+
+function carveNetwork(){
+
+    chambers=[];
+    columns=[];
+    skylights=[];
+
+    rng=generator(hashString(config.seed+"-geology"));
+
+    const clear=config.clearance;
+
+    const reserve=clear+grid.step*1.35;
+
+    for(const stage of network.stages){
+
+        for(const edge of stage.branches){
+
+            const samples=edge.samples;
+
+            const phase=rand(0,TAU);
+
+            for(let i=0;i<samples.length;i++){
+
+                const p=samples[i];
+
+                const t=i/(samples.length-1);
+
+                const variation=
+
+                    Math.sin(t*TAU+phase)*1.1+
+
+                    Math.sin(t*TAU*2.4+phase)*.7;
+
+                const width=
+
+                    clear+3.6+
+
+                    variation+
+
+                    noise(p.x*.07,0,p.z*.07)*2;
+
+                const height=
+
+                    clear+3.3+
+
+                    Math.cos(t*TAU+phase)*1.5;
+
+                // Main eroded passage.
+
+                stamp(
+
+                    p.x,p.y,p.z,
+
+                    Math.max(clear+1,width),
+
+                    Math.max(clear+1,height),
+
+                    Math.max(clear+1,width*.9)
+
+                );
+
+                // Reserved flight volume.
+                // This is restored after erosion and columns.
+
+                stamp(
+
+                    p.x,p.y,p.z,
+
+                    reserve,reserve,reserve,
+
+                    "safe"
+
+                );
+
+                // Side pockets break up the tubular silhouette.
+
+                if(i%8===0){
+
+                    const side=rand(-1,1);
+
+                    stamp(
+
+                        p.x+side*width*.83,
+
+                        p.y+rand(-3,4),
+
+                        p.z+rand(-2,2),
+
+                        rand(4,10),
+
+                        rand(4,9),
+
+                        rand(5,12)
+
+                    );
+
+                }
+
+                if(
+                    config.roof==="open"&&
+                    i%3===0
+                ){
+
+                    const r=width*1.23;
+
+                    stamp(
+
+                        p.x,
+
+                        p.y+21,
+
+                        p.z,
+
+                        r,
+
+                        32,
+
+                        r*1.15
+
+                    );
+
+                }
+
+            }
+
+            // A broader chamber somewhere along each branch.
+
+            const p=samples[
+                Math.floor(
+                    samples.length*rand(.3,.7)
+                )
+            ];
+
+            if(p.z<0&&p.z>-239){
+
+                chambers.push({
+
+                    x:p.x+rand(-5,5),
+
+                    y:p.y+rand(-3,4),
+
+                    z:p.z,
+
+                    rx:config.chamber*rand(.63,1.21),
+
+                    ry:config.chamber*rand(.48,.84),
+
+                    rz:config.chamber*rand(.7,1.25)
+
+                });
+
+            }
+
+        }
+
+    }
+
+    // Large junction caverns.
+
+    for(const p of network.points){
+
+        if(
+            !p.junction||
+            p.z>0||
+            p.z<-236
+        )continue;
+
+        chambers.push({
+
+            x:p.x,
+
+            y:p.y+1,
+
+            z:p.z,
+
+            rx:config.chamber*1.25,
+
+            ry:config.chamber*.87,
+
+            rz:config.chamber*1.08
+
+        });
+
+    }
+
+    for(const c of chambers){
+
+        stamp(
+
+            c.x,c.y,c.z,
+
+            c.rx,c.ry,c.rz
+
+        );
+
+        // Satellite chambers.
+
+        const count=Math.floor(rand(1,4));
+
+        for(let j=0;j<count;j++){
+
+            const a=rand(0,TAU);
+
+            stamp(
+
+                c.x+Math.cos(a)*c.rx*.75,
+
+                c.y+rand(-5,6),
+
+                c.z+Math.sin(a)*c.rz*.75,
+
+                c.rx*rand(.34,.7),
+
+                c.ry*rand(.4,.8),
+
+                c.rz*rand(.4,.8)
+
+            );
+
+        }
+
+        // Remaining rock pillars.
+
+        const pillars=Math.floor(rand(0,4));
+
+        for(let i=0;i<pillars;i++){
+
+            const a=rand(0,TAU);
+
+            columns.push({
+
+                x:c.x+Math.cos(a)*c.rx*.55,
+
+                z:c.z+Math.sin(a)*c.rz*.55,
+
+                y:c.y,
+
+                r:rand(1.6,4.2),
+
+                h:c.ry*1.4,
+
+                phase:rand(0,10)
+
+            });
+
+        }
+
+        // Ceiling openings.
+
+        if(
+            config.roof!=="closed"&&
+            config.roof!=="open"&&
+            rng()<config.openings
+        ){
+
+            let r=rand(4,9);
+
+            if(config.roof==="collapse"){
+
+                r=rand(12,20);
+
+            }
+
+            if(config.roof==="mixed"&&rng()>.55){
+
+                r=rand(9,17);
+
+            }
+
+            const x=c.x+rand(-4,4);
+
+            const z=c.z+rand(-4,4);
+
+            skylights.push({
+
+                x,z,r,y:c.y
+
+            });
+
+            for(let y=c.y;y<=43;y+=4){
+
+                const growth=1+
+                    Math.max(0,y-c.y)*.012;
+
+                stamp(
+
+                    x+Math.sin(y*.13)*1.8,
+
+                    y,
+
+                    z+Math.cos(y*.09)*1.8,
+
+                    r*growth,
+
+                    8,
+
+                    r*growth*.87
+
+                );
+
+            }
+
+        }
+
+    }
+
+    chamberCount=chambers.length;
+
+    openingCount=skylights.length;
+
+}
+
+// ============================================================
+// 09. ROCK COLUMNS AND GEOLOGICAL DISPLACEMENT
+// ============================================================
+
+function subtractColumns(){
+
+    const g=grid;
+
+    for(const c of columns){
+
+        const extent=c.r*3.8+3;
+
+        const x0=clamp(
+            Math.floor((c.x-extent-g.ox)/g.step),
+            0,g.nx-1
+        );
+
+        const x1=clamp(
+            Math.ceil((c.x+extent-g.ox)/g.step),
+            0,g.nx-1
+        );
+
+        const z0=clamp(
+            Math.floor((c.z-extent-g.oz)/g.step),
+            0,g.nz-1
+        );
+
+        const z1=clamp(
+            Math.ceil((c.z+extent-g.oz)/g.step),
+            0,g.nz-1
+        );
+
+        for(let y=0;y<g.ny;y++){
+
+            const Y=g.oy+y*g.step;
+
+            const rel=Math.abs(Y-c.y)/c.h;
+
+            if(rel>1.25)continue;
+
+            const radius=c.r*(1+.7*rel*rel);
+
+            const shiftX=Math.sin(Y*.15+c.phase);
+
+            const shiftZ=Math.cos(Y*.11+c.phase);
+
+            for(let z=z0;z<=z1;z++){
+
+                const Z=g.oz+z*g.step;
+
+                for(let x=x0;x<=x1;x++){
+
+                    const X=g.ox+x*g.step;
+
+                    const i=x+y*g.sy+z*g.sz;
+
+                    const d=Math.hypot(
+
+                        X-c.x+shiftX,
+
+                        Z-c.z+shiftZ
+
+                    )-radius;
+
+                    const capped=Math.max(
+
+                        d,
+
+                        Math.abs(Y-c.y)-c.h
+
+                    );
+
+                    g.field[i]=Math.min(
+
+                        g.field[i],
+
+                        capped
+
+                    );
+
+                }
+
+            }
+
+        }
+
+    }
+
+}
+
+async function finalizeField(){
+
+    const g=grid;
+
+    const e=config.erosion;
+
+    for(let z=0;z<g.nz;z++){
+
+        const Z=g.oz+z*g.step;
+
+        for(let x=0;x<g.nx;x++){
+
+            const X=g.ox+x*g.step;
+
+            const terrainNoise=
+
+                noise(X*.035,2,Z*.035)*4+
+
+                noise(X*.09,9,Z*.09)*1.8;
+
+            const surface=34+terrainNoise;
+
+            for(let y=0;y<g.ny;y++){
+
+                const Y=g.oy+y*g.step;
+
+                const i=x+y*g.sy+z*g.sz;
+
+                let d=g.field[i];
+
+                const portalNoise=
+
+                    noise(X*.09,Y*.09,4)*2.2;
+
+                // The mountain has an entrance-facing cliff
+                // and a back cliff through which exits emerge.
+
+                const exterior=Math.max(
+
+                    Z-3+portalNoise,
+
+                    -239-Z+portalNoise,
+
+                    Math.abs(X)-86,
+
+                    Y-surface
+
+                );
+
+                if(d>-12){
+
+                    const n1=noise(
+
+                        X*.055,
+
+                        Y*.065,
+
+                        Z*.055
+
+                    );
+
+                    const n2=noise(
+
+                        X*.13+9,
+
+                        Y*.14,
+
+                        Z*.13
+
+                    );
+
+                    const n3=noise(
+
+                        X*.29,
+
+                        Y*.31+5,
+
+                        Z*.29
+
+                    );
+
+                    const layers=Math.sin(
+
+                        Y*1.65+
+
+                        n1*3+
+
+                        n2*.8
+
+                    );
+
+                    d+=e*(
+
+                        n1*3.15+
+
+                        n2*2.15+
+
+                        n3*.85+
+
+                        layers*(
+                            config.biome==="gorge"?.86:.34
+                        )
+
+                    );
+
+                }
+
+                // Preserve a cap below the terrain for closed caves.
+
+                if(config.roof==="closed"){
+
+                    d=Math.min(
+
+                        d,
+
+                        surface-Y-5.5
+
+                    );
+
+                }
+
+                // Bottom boundary.
+
+                d=Math.min(d,Y+29);
+
+                // Restore protected racing clearance.
+
+                d=Math.max(d,g.safe[i]);
+
+                // Exterior open air.
+
+                d=Math.max(d,exterior);
+
+                // Ground plane at the mountain base.
+
+                d=Math.min(d,Y+30);
+
+                g.field[i]=d;
+
+            }
+
+        }
+
+        if(z%48===0)await frameYield();
+
+    }
+
+}
+
+// ============================================================
+// 10. SURFACE NETS MESH EXTRACTION
+// ============================================================
+
+async function extractSurface(){
+
+    const g=grid;
+
+    const {nx,ny,nz,field,step}=g;
+
+    const cells=new Int32Array(g.size);
+
+    cells.fill(-1);
+
+    const sx=1;
+    const sy=g.sy;
+    const sz=g.sz;
+
+    const stride=[sx,sy,sz];
+
+    const offsets=[
+
+        0,sx,sy,sx+sy,
+
+        sz,sz+sx,sz+sy,sz+sx+sy
+
+    ];
+
+    const edges=[
+
+        [0,1],[2,3],[4,5],[6,7],
+
+        [0,2],[1,3],[4,6],[5,7],
+
+        [0,4],[1,5],[2,6],[3,7]
+
+    ];
+
+    const positions=[];
+    const indices=[];
+
+    const values=new Float32Array(8);
+
+    for(let z=0;z<nz-1;z++){
+
+        for(let y=0;y<ny-1;y++){
+
+            for(let x=0;x<nx-1;x++){
+
+                const i=x+y*sy+z*sz;
+
+                let mask=0;
+
+                for(let k=0;k<8;k++){
+
+                    const value=field[i+offsets[k]];
+
+                    values[k]=value;
+
+                    if(value>0)mask|=1<<k;
+
+                }
+
+                if(mask===0||mask===255)continue;
+
+                let px=0,py=0,pz=0,count=0;
+
+                for(let j=0;j<12;j++){
+
+                    const a=edges[j][0];
+
+                    const b=edges[j][1];
+
+                    if(
+                        (values[a]>0)===(values[b]>0)
+                    )continue;
+
+                    const t=values[a]/(
+                        values[a]-values[b]
+                    );
+
+                    px+=mix(a&1,b&1,t);
+
+                    py+=mix(
+                        (a>>1)&1,
+                        (b>>1)&1,
+                        t
+                    );
+
+                    pz+=mix(
+                        (a>>2)&1,
+                        (b>>2)&1,
+                        t
+                    );
+
+                    count++;
+
+                }
+
+                if(count===0)continue;
+
+                cells[i]=positions.length/3;
+
+                positions.push(
+
+                    g.ox+(x+px/count)*step,
+
+                    g.oy+(y+py/count)*step,
+
+                    g.oz+(z+pz/count)*step
+
+                );
+
+                if(x===0||y===0||z===0)continue;
+
+                for(let axis=0;axis<3;axis++){
+
+                    const k=1<<axis;
+
+                    if(
+                        (values[0]>0)===(values[k]>0)
+                    )continue;
+
+                    const u=stride[(axis+1)%3];
+
+                    const v=stride[(axis+2)%3];
+
+                    const a=cells[i];
+
+                    const b=cells[i-u];
+
+                    const c=cells[i-u-v];
+
+                    const d=cells[i-v];
+
+                    if(
+                        a<0||b<0||c<0||d<0
+                    )continue;
+
+                    if(values[0]<0){
+
+                        indices.push(
+
+                            a,b,c,
+
+                            a,c,d
+
+                        );
+
+                    }else{
+
+                        indices.push(
+
+                            a,d,c,
+
+                            a,c,b
+
+                        );
+
+                    }
+
+                }
+
+            }
+
+        }
+
+        if(z%60===0)await frameYield();
+
+    }
+
+    const geometry=new THREE.BufferGeometry();
+
+    geometry.setAttribute(
+
+        "position",
+
+        new THREE.Float32BufferAttribute(
+            positions,3
+        )
+
+    );
+
+    geometry.setIndex(indices);
+
+    geometry.computeVertexNormals();
+
+    geometry.computeBoundingSphere();
+
+    triangleCount=indices.length/3;
+
+    return geometry;
+
+}
+
+// ============================================================
+// 11. BAKED SKY EXPOSURE AND APPROXIMATE OCCLUSION
+// ============================================================
+
+async function bakeLighting(geometry){
+
+    const position=geometry.attributes.position;
+
+    const normal=geometry.attributes.normal;
+
+    const sky=new Float32Array(position.count);
+
+    const ao=new Float32Array(position.count);
+
+    for(let i=0;i<position.count;i++){
+
+        const x=position.getX(i);
+
+        const y=position.getY(i);
+
+        const z=position.getZ(i);
+
+        const nx=normal.getX(i);
+
+        const ny=normal.getY(i);
+
+        const nz=normal.getZ(i);
+
+        const offset=grid.step*.95;
+
+        const px=x+nx*offset;
+
+        const py=y+ny*offset;
+
+        const pz=z+nz*offset;
+
+        let exposure=1;
+
+        if(config.biome!=="underwater"){
+
+            for(
+                let h=grid.step;
+                py+h<41;
+                h+=2.2
+            ){
+
+                const density=sampleGrid(
+
+                    px+h*.08,
+
+                    py+h,
+
+                    pz+h*.035
+
+                );
+
+                if(density<-.25){
+
+                    exposure=.035;
+
+                    break;
+
+                }
+
+            }
+
+        }else{
+
+            exposure=.08;
+
+        }
+
+        sky[i]=exposure;
+
+        let openness=0;
+
+        openness+=clamp(
+
+            sampleGrid(
+
+                px+nx*2,
+                py+ny*2,
+                pz+nz*2
+
+            )/3,0,1
+
+        );
+
+        openness+=clamp(
+
+            sampleGrid(
+
+                px+nx*5,
+                py+ny*5,
+                pz+nz*5
+
+            )/5,0,1
+
+        );
+
+        ao[i]=.55+.45*openness*.5;
+
+        if(i%80000===0)await frameYield();
+
+    }
+
+    geometry.setAttribute(
+
+        "skyExposure",
+
+        new THREE.BufferAttribute(sky,1)
+
+    );
+
+    geometry.setAttribute(
+
+        "rockAO",
+
+        new THREE.BufferAttribute(ao,1)
+
+    );
+
+}
+
+// ============================================================
+// 12. PROCEDURAL ROCK TEXTURE
+// ============================================================
+
+function makeRockTexture(){
+
+    const size=512;
+
+    const heights=new Float32Array(size*size);
+
+    for(let f=4;f<=256;f*=2){
+
+        const values=new Float32Array(f*f);
+
+        for(let i=0;i<values.length;i++){
+
+            values[i]=rng();
+
+        }
+
+        const amp=Math.pow(4/f,.66);
+
+        for(let y=0;y<size;y++){
+
+            for(let x=0;x<size;x++){
+
+                const u=x/size*f;
+
+                const v=y/size*f;
+
+                const a=Math.floor(u);
+
+                const b=Math.floor(v);
+
+                const a1=(a+1)%f;
+
+                const b1=(b+1)%f;
+
+                const h=mix(
+
+                    mix(
+
+                        values[a+b*f],
+
+                        values[a1+b*f],
+
+                        smooth(u-a)
+
+                    ),
+
+                    mix(
+
+                        values[a+b1*f],
+
+                        values[a1+b1*f],
+
+                        smooth(u-a)
+
+                    ),
+
+                    smooth(v-b)
+
+                );
+
+                heights[x+y*size]+=(h-.5)*amp;
+
+            }
+
+        }
+
+    }
+
+    const data=new Uint8Array(size*size*4);
+
+    const get=(x,y)=>heights[
+
+        ((x+size)%size)+
+
+        ((y+size)%size)*size
+
+    ];
+
+    for(let y=0;y<size;y++){
+
+        for(let x=0;x<size;x++){
+
+            const i=x+y*size;
+
+            const dx=get(x+1,y)-get(x-1,y);
+
+            const dy=get(x,y+1)-get(x,y-1);
+
+            data[i*4]=clamp(
+
+                127+heights[i]*155,
+
+                0,255
+
+            );
+
+            data[i*4+1]=clamp(
+
+                128+dx*750,
+
+                0,255
+
+            );
+
+            data[i*4+2]=clamp(
+
+                128+dy*750,
+
+                0,255
+
+            );
+
+            data[i*4+3]=255;
+
+        }
+
+    }
+
+    const texture=new THREE.DataTexture(
+
+        data,size,size
+
+    );
+
+    texture.wrapS=THREE.RepeatWrapping;
+
+    texture.wrapT=THREE.RepeatWrapping;
+
+    texture.magFilter=THREE.LinearFilter;
+
+    texture.minFilter=THREE.LinearMipmapLinearFilter;
+
+    texture.generateMipmaps=true;
+
+    texture.anisotropy=4;
+
+    texture.needsUpdate=true;
+
+    return texture;
+
+}
+
+// ============================================================
+// 13. TRIPLANAR GEOLOGICAL ROCK SHADER
+// ============================================================
+
+function makeCaveMaterial(){
+
+    const texture=makeRockTexture();
+
+    const lamps=[];
+
+    for(let i=0;i<16;i++){
+
+        const c=chambers[i];
+
+        lamps.push(
+
+            c?
+
+            new V(c.x,c.y+3,c.z):
+
+            new V(10000,10000,10000)
+
+        );
+
+    }
+
+    const mat=new THREE.ShaderMaterial({
+
+        side:THREE.DoubleSide,
+
+        uniforms:{
+
+            rockMap:{value:texture},
+
+            darkRock:{value:new C(palette.dark)},
+
+            lightRock:{value:new C(palette.light)},
+
+            mineral:{value:new C(palette.mineral)},
+
+            ambientTint:{value:new C(palette.ambient)},
+
+            lampTint:{value:new C(palette.lamp)},
+
+            fogTint:{value:new C(palette.fog)},
+
+            fogDensity:{value:palette.density},
+
+            lamps:{value:lamps},
+
+            lampCount:{
+
+                value:Math.min(chambers.length,16)
+
+            },
+
+            torchOn:{value:true},
+
+            viewDir:{value:new V()},
+
+            time:{value:0},
+
+            waterY:{value:config.water},
+
+            ice:{value:config.biome==="ice"},
+
+            canyon:{value:config.biome==="gorge"},
+
+            volcanic:{
+
+                value:config.biome==="volcanic"
+
+            },
+
+            submerged:{
+
+                value:config.biome==="underwater"
+
+            }
+
+        },
+
+        vertexShader:`
+
+            attribute float skyExposure;
+            attribute float rockAO;
+
+            varying vec3 wp;
+            varying vec3 wn;
+
+            varying float sky;
+            varying float ambientOcclusion;
+
+            void main(){
+
+                vec4 p=modelMatrix*vec4(position,1.0);
+
+                wp=p.xyz;
+
+                wn=normalize(mat3(modelMatrix)*normal);
+
+                sky=skyExposure;
+
+                ambientOcclusion=rockAO;
+
+                gl_Position=
+                    projectionMatrix*
+                    viewMatrix*
+                    p;
+
+            }
+
+        `,
+
+        fragmentShader:`
+
+            varying vec3 wp;
+            varying vec3 wn;
+
+            varying float sky;
+            varying float ambientOcclusion;
+
+            uniform sampler2D rockMap;
+
+            uniform vec3 darkRock;
+            uniform vec3 lightRock;
+            uniform vec3 mineral;
+            uniform vec3 ambientTint;
+            uniform vec3 lampTint;
+            uniform vec3 fogTint;
+
+            uniform float fogDensity;
+
+            uniform vec3 lamps[16];
+
+            uniform int lampCount;
+
+            uniform bool torchOn;
+
+            uniform vec3 viewDir;
+
+            uniform float time;
+            uniform float waterY;
+
+            uniform bool ice;
+            uniform bool canyon;
+            uniform bool volcanic;
+            uniform bool submerged;
+
+            vec4 tri(vec3 p,vec3 n){
+
+                vec3 w=pow(abs(n),vec3(5.0));
+
+                w/=max(.00001,w.x+w.y+w.z);
+
+                return
+
+                    texture2D(rockMap,p.yz)*w.x+
+
+                    texture2D(rockMap,p.xz)*w.y+
+
+                    texture2D(rockMap,p.xy)*w.z;
+
+            }
+
+            void main(){
+
+                vec3 n=normalize(wn);
+
+                if(!gl_FrontFacing)n=-n;
+
+                vec3 view=normalize(cameraPosition-wp);
+
+                float dist=length(cameraPosition-wp);
+
+                vec4 a=tri(wp*.105,n);
+
+                vec4 b=tri(wp*.48,n);
+
+                vec4 c=tri(wp*.024,n);
+
+                float grain=clamp(
+
+                    a.r*.52+
+
+                    b.r*.22+
+
+                    c.r*.48-.11,
+
+                    0.0,1.0
+
+                );
+
+                float height=a.r*.62+b.r*.38;
+
+                vec3 dx=dFdx(wp);
+
+                vec3 dy=dFdy(wp);
+
+                vec3 r1=cross(dy,n);
+
+                vec3 r2=cross(n,dx);
+
+                float det=dot(dx,r1);
+
+                vec3 gradient=
+
+                    sign(det)*(
+
+                        dFdx(height)*r1+
+
+                        dFdy(height)*r2
+
+                    );
+
+                n=normalize(
+
+                    max(.000001,abs(det))*n-
+
+                    gradient*.16
+
+                );
+
+                float strata=sin(
+
+                    wp.y*(canyon?3.1:1.7)+
+
+                    c.r*5.8+
+
+                    a.r*1.25
+
+                );
+
+                vec3 base=mix(
+
+                    darkRock,
+
+                    lightRock,
+
+                    smoothstep(.13,.86,grain)
+
+                );
+
+                base=mix(
+
+                    base,
+
+                    mineral,
+
+                    smoothstep(.58,.91,c.r)*.56
+
+                );
+
+                base*=.94+strata*.085;
+
+                float wet=1.0-smoothstep(
+
+                    waterY-.7,
+
+                    waterY+3.4,
+
+                    wp.y
+
+                );
+
+                if(submerged)wet=1.0;
+
+                base*=1.0-wet*.23;
+
+                vec3 illumination=
+
+                    ambientTint*(
+
+                        .23+
+
+                        max(0.0,n.y)*.09
+
+                    );
+
+                float specular=0.0;
+
+                for(int i=0;i<16;i++){
+
+                    if(i>=lampCount)break;
+
+                    vec3 delta=lamps[i]-wp;
+
+                    float d2=dot(delta,delta);
+
+                    vec3 L=normalize(delta);
+
+                    float power=1.8/(1.0+d2*.017);
+
+                    float diffuse=max(dot(n,L),0.0);
+
+                    illumination+=lampTint*
+
+                        power*(.07+.64*diffuse);
+
+                    vec3 h=normalize(L+view);
+
+                    specular+=pow(
+
+                        max(dot(n,h),0.0),
+
+                        ice?64.0:29.0
+
+                    )*power;
+
+                }
+
+                if(torchOn){
+
+                    vec3 ray=normalize(wp-cameraPosition);
+
+                    float cone=smoothstep(
+
+                        .70,
+
+                        .95,
+
+                        dot(ray,viewDir)
+
+                    );
+
+                    float power=
+
+                        4.9*cone/
+
+                        (1.0+dist*dist*.006);
+
+                    illumination+=
+
+                        vec3(1.0,.94,.81)*
+
+                        power*
+
+                        (.13+.87*max(dot(n,view),0.0));
+
+                    specular+=power*pow(
+
+                        max(dot(n,view),0.0),
+
+                        32.0
+
+                    );
+
+                }
+
+                if(!submerged){
+
+                    vec3 sunDir=normalize(
+
+                        vec3(.21,1.0,.14)
+
+                    );
+
+                    illumination+=
+
+                        vec3(.86,.94,1.0)*
+
+                        sky*
+
+                        (.4+max(dot(n,sunDir),0.0))*2.6;
+
+                }
+
+                vec3 color=
+
+                    base*
+
+                    illumination*
+
+                    ambientOcclusion;
+
+                color+=
+
+                    vec3(1.0,.95,.88)*
+
+                    specular*
+
+                    (.023+wet*.105+(ice?.16:0.0));
+
+                if(ice){
+
+                    float rim=pow(
+
+                        1.0-max(dot(n,view),0.0),
+
+                        3.0
+
+                    );
+
+                    color+=vec3(.08,.24,.38)*rim;
+
+                    color+=vec3(.02,.08,.12)*c.r;
+
+                }
+
+                if(submerged){
+
+                    float caustic=
+
+                        sin(wp.x*1.2+
+
+                            wp.z*.64+
+
+                            time*.76)*.5+
+
+                        sin(wp.z*1.5-
+
+                            wp.y*.45-
+
+                            time*.67)*.5;
+
+                    color+=
+
+                        vec3(.05,.33,.4)*
+
+                        pow(abs(caustic),8.0)*
+
+                        max(n.y+.3,0.0);
+
+                }
+
+                if(volcanic){
+
+                    float crack=
+
+                        1.0-smoothstep(
+
+                            .005,.022,
+
+                            abs(c.r+a.r*.15-.53)
+
+                        );
+
+                    color+=
+
+                        vec3(1.8,.18,.015)*
+
+                        crack*.69;
+
+                    color+=
+
+                        vec3(.6,.06,.004)*
+
+                        wet*.44;
+
+                }
+
+                float fog=1.0-exp(
+
+                    -fogDensity*
+
+                    fogDensity*
+
+                    dist*dist
+
+                );
+
+                color=mix(color,fogTint,fog);
+
+                gl_FragColor=vec4(color,1.0);
+
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
+
+            }
+
+        `
+
+    });
+
+    mat.userData.ownedTexture=texture;
+
+    return mat;
+
+}
+
+// ============================================================
+// 14. FLOOR AND CEILING TRACING
+// ============================================================
+
+function traceSurface(x,y,z,dir){
+
+    if(sampleGrid(x,y,z)<0)return null;
+
+    const step=grid.step*.55;
+
+    for(let i=0;i<160;i++){
+
+        const next=y+dir*step;
+
+        if(next>40||next<-30)return null;
+
+        if(sampleGrid(x,next,z)<0){
+
+            let a=y;
+
+            let b=next;
+
+            for(let j=0;j<7;j++){
+
+                const m=(a+b)*.5;
+
+                if(sampleGrid(x,m,z)>0){
+
+                    a=m;
+
+                }else{
+
+                    b=m;
+
+                }
+
+            }
+
+            return (a+b)*.5;
+
+        }
+
+        y=next;
+
+    }
+
+    return null;
+
+}
+
+// ============================================================
+// 15. STALACTITES AND STALAGMITES
+// ============================================================
+
+function makeFormations(){
+
+    rng=generator(hashString(config.seed+"-formations"));
+
+    const positions=[];
+
+    const indices=[];
+
+    formationCount=0;
+
+    function spike(x,y,z,dir,height,radius){
+
+        const sides=9;
+
+        const rings=7;
+
+        const start=positions.length/3;
+
+        const leanX=rand(-.48,.48);
+
+        const leanZ=rand(-.48,.48);
+
+        // Reject formations close to the protected course.
+
+        for(let j=0;j<=8;j++){
+
+            const t=j/8;
+
+            const py=y+dir*height*t;
+
+            const r=radius*Math.pow(1-t,1.35);
+
+            if(
+
+                sampleGrid(
+
+                    x+leanX*t,
+
+                    py,
+
+                    z+leanZ*t,
+
+                    "safe"
+
+                )>-r-.6
+
+            )return;
+
+        }
+
+        for(let i=0;i<=rings;i++){
+
+            const t=i/rings;
+
+            const r=radius*
+
+                Math.pow(1-t,1.43)+.022;
+
+            for(let j=0;j<sides;j++){
+
+                const a=j/sides*TAU;
+
+                const rr=r*rand(.82,1.19);
+
+                positions.push(
+
+                    x+Math.cos(a)*rr+leanX*t,
+
+                    y+dir*(height*t-.52),
+
+                    z+Math.sin(a)*rr+leanZ*t
+
+                );
+
+                if(i===0)continue;
+
+                const A=start+(i-1)*sides+j;
+
+                const B=start+(i-1)*sides+
+                    (j+1)%sides;
+
+                const D=A+sides;
+
+                const E=B+sides;
+
+                if(dir>0){
+
+                    indices.push(A,D,B,B,D,E);
+
+                }else{
+
+                    indices.push(A,B,D,B,E,D);
+
+                }
+
+            }
+
+        }
+
+        formationCount++;
+
+    }
+
+    const attempts=Math.floor(
+
+        config.detail*
+
+        chambers.length*
+
+        100
+
+    );
+
+    for(let i=0;i<attempts;i++){
+
+        const c=chambers[
+
+            Math.floor(rng()*chambers.length)
+
+        ];
+
+        const x=c.x+rand(-.92,.92)*c.rx;
+
+        const z=c.z+rand(-.92,.92)*c.rz;
+
+        if(sampleGrid(x,c.y,z)<1)continue;
+
+        const floor=traceSurface(x,c.y,z,-1);
+
+        const roof=traceSurface(x,c.y,z,1);
+
+        if(floor!==null&&rng()<.66){
+
+            spike(
+
+                x,floor,z,1,
+
+                rand(.8,5.7),
+
+                rand(.34,1.65)
+
+            );
+
+        }
+
+        if(roof!==null&&rng()<.9){
+
+            spike(
+
+                x,roof,z,-1,
+
+                rand(1.1,7.8),
+
+                rand(.24,1.45)
+
+            );
+
+        }
+
+    }
+
+    if(!positions.length)return;
+
+    const geo=new THREE.BufferGeometry();
+
+    geo.setAttribute(
+
+        "position",
+
+        new THREE.Float32BufferAttribute(
+
+            positions,3
+
+        )
+
+    );
+
+    geo.setIndex(indices);
+
+    geo.computeVertexNormals();
+
+    const count=positions.length/3;
+
+    const sky=new Float32Array(count);
+
+    const ao=new Float32Array(count);
+
+    sky.fill(.13);
+
+    ao.fill(.88);
+
+    geo.setAttribute(
+
+        "skyExposure",
+
+        new THREE.BufferAttribute(sky,1)
+
+    );
+
+    geo.setAttribute(
+
+        "rockAO",
+
+        new THREE.BufferAttribute(ao,1)
+
+    );
+
+    const mesh=new THREE.Mesh(geo,caveMaterial);
+
+    mesh.name="Mineral_formations";
+
+    geologyGroup.add(mesh);
+
+    triangleCount+=indices.length/3;
+
+}
+
+// ============================================================
+// 16. DEBRIS AND CRYSTAL DEPOSITS
+// ============================================================
+
+function makeDebris(){
+
+    const max=Math.floor(
+
+        chambers.length*
+
+        config.detail*
+
+        145
+
+    );
+
+    const geo=new THREE.DodecahedronGeometry(1,0);
+
+    const mat=new THREE.MeshStandardMaterial({
+
+        color:palette.light,
+
+        roughness:.92,
+
+        flatShading:true
+
+    });
+
+    const rocks=new THREE.InstancedMesh(
+
+        geo,mat,Math.max(1,max)
+
+    );
+
+    const dummy=new THREE.Object3D();
+
+    let count=0;
+
+    for(let i=0;i<max;i++){
+
+        const c=chambers[
+
+            Math.floor(rng()*chambers.length)
+
+        ];
+
+        const x=c.x+rand(-1,1)*c.rx;
+
+        const z=c.z+rand(-1,1)*c.rz;
+
+        const floor=traceSurface(x,c.y,z,-1);
+
+        if(floor===null)continue;
+
+        const size=.10+Math.pow(rng(),4)*2.2;
+
+        if(
+
+            sampleGrid(
+
+                x,floor+size*.35,z,"safe"
+
+            )>-size*1.9
+
+        )continue;
+
+        dummy.position.set(
+
+            x,
+
+            floor+size*.18,
+
+            z
+
+        );
+
+        dummy.rotation.set(
+
+            rand(-1,1),
+
+            rand(0,TAU),
+
+            rand(-1,1)
+
+        );
+
+        dummy.scale.set(
+
+            size*rand(.55,1.65),
+
+            size*rand(.32,.94),
+
+            size*rand(.55,1.6)
+
+        );
+
+        dummy.updateMatrix();
+
+        rocks.setMatrixAt(count,dummy.matrix);
+
+        const tint=new C(0xffffff);
+
+        tint.multiplyScalar(rand(.28,.88));
+
+        rocks.setColorAt(count,tint);
+
+        count++;
+
+    }
+
+    rocks.count=count;
+
+    rocks.instanceMatrix.needsUpdate=true;
+
+    rocks.name="Rock_debris";
+
+    world.add(rocks);
+
+    triangleCount+=count*36;
+
+    if(
+        config.biome!=="crystal"&&
+        config.biome!=="ice"
+    )return;
+
+    const crystalGeo=new THREE.CylinderGeometry(
+
+        .08,.46,1,6,1,false
+
+    );
+
+    const crystalMat=new THREE.MeshStandardMaterial({
+
+        color:config.biome==="ice"?
+            0xa8edff:0xbc83ff,
+
+        emissive:config.biome==="ice"?
+            0x16435b:0x582796,
+
+        emissiveIntensity:.75,
+
+        roughness:.2,
+
+        metalness:.19,
+
+        flatShading:true
+
+    });
+
+    const maxCrystals=Math.ceil(1300*config.detail);
+
+    const crystals=new THREE.InstancedMesh(
+
+        crystalGeo,
+
+        crystalMat,
+
+        Math.max(1,maxCrystals)
+
+    );
+
+    count=0;
+
+    for(let i=0;i<maxCrystals;i++){
+
+        const c=chambers[
+
+            Math.floor(rng()*chambers.length)
+
+        ];
+
+        const x=c.x+rand(-.9,.9)*c.rx;
+
+        const z=c.z+rand(-.9,.9)*c.rz;
+
+        const floor=traceSurface(x,c.y,z,-1);
+
+        if(floor===null)continue;
+
+        const h=rand(.7,5);
+
+        if(
+
+            sampleGrid(
+
+                x,floor+h*.5,z,"safe"
+
+            )>-h*.75
+
+        )continue;
+
+        dummy.position.set(
+
+            x,floor+h*.4,z
+
+        );
+
+        dummy.scale.set(
+
+            rand(.6,1.4),
+
+            h,
+
+            rand(.6,1.4)
+
+        );
+
+        dummy.rotation.set(
+
+            rand(-.48,.48),
+
+            rand(0,TAU),
+
+            rand(-.48,.48)
+
+        );
+
+        dummy.updateMatrix();
+
+        crystals.setMatrixAt(count++,dummy.matrix);
+
+    }
+
+    crystals.count=count;
+
+    crystals.instanceMatrix.needsUpdate=true;
+
+    world.add(crystals);
+
+    triangleCount+=count*24;
+
+}
+
+// ============================================================
+// 17. WATER AND LAVA
+// ============================================================
+
+function makeWater(){
+
+    if(config.biome==="underwater")return;
+
+    const geo=new THREE.PlaneGeometry(
+
+        190,315,110,180
+
+    );
+
+    geo.rotateX(-PI/2);
+
+    const mat=new THREE.ShaderMaterial({
+
+        transparent:true,
+
+        depthWrite:false,
+
+        side:THREE.DoubleSide,
+
+        uniforms:{
+
+            time:{value:0},
+
+            tint:{value:new C(palette.water)},
+
+            skyTint:{value:new C(palette.sky)},
+
+            fogTint:{value:new C(palette.fog)},
+
+            density:{value:palette.density},
+
+            lava:{
+
+                value:config.biome==="volcanic"
+
+            }
+
+        },
+
+        vertexShader:`
+
+            uniform float time;
+
+            varying vec3 wp;
+
+            void main(){
+
+                vec3 p=position;
+
+                p.y+=sin(
+
+                    p.x*.48+
+                    time*.85
+
+                )*.057;
+
+                p.y+=cos(
+
+                    p.z*.36+
+                    time*.69
+
+                )*.065;
+
+                vec4 world=modelMatrix*vec4(p,1.0);
+
+                wp=world.xyz;
+
+                gl_Position=
+
+                    projectionMatrix*
+
+                    viewMatrix*
+
+                    world;
+
+            }
+
+        `,
+
+        fragmentShader:`
+
+            uniform vec3 tint;
+
+            uniform vec3 skyTint;
+
+            uniform vec3 fogTint;
+
+            uniform float density;
+
+            uniform float time;
+
+            uniform bool lava;
+
+            varying vec3 wp;
+
+            void main(){
+
+                vec2 p=wp.xz;
+
+                float dist=length(cameraPosition-wp);
+
+                vec3 V=normalize(cameraPosition-wp);
+
+                float a=
+
+                    sin(p.x*.72+p.y*.31+time*.8)+
+
+                    cos(p.y*.83-time*.55)+
+
+                    sin((p.x+p.y)*1.7+time*.31);
+
+                float b=
+
+                    cos(p.x*1.45-time*.66)+
+
+                    sin(p.y*1.17+time*.48);
+
+                vec3 N=normalize(
+
+                    vec3(a*.095,1.0,b*.11)
+
+                );
+
+                float fresnel=pow(
+
+                    1.0-abs(dot(V,N)),
+
+                    3.0
+
+                );
+
+                vec3 R=reflect(-V,N);
+
+                float glint=pow(
+
+                    max(
+
+                        dot(
+
+                            R,
+
+                            normalize(vec3(.3,1.0,.25))
+
+                        ),
+
+                        0.0
+
+                    ),
+
+                    75.0
+
+                );
+
+                vec3 color=mix(
+
+                    tint*.72,
+
+                    skyTint*.67,
+
+                    fresnel*.76
+
+                );
+
+                color+=vec3(.7,.88,1.0)*glint;
+
+                float alpha=.79+fresnel*.2;
+
+                if(lava){
+
+                    float crust=smoothstep(
+
+                        -.3,1.55,a+b*.4
+
+                    );
+
+                    color=mix(
+
+                        vec3(3.0,.32,.01),
+
+                        vec3(.11,.013,.006),
+
+                        crust
+
+                    );
+
+                    alpha=1.0;
+
+                }
+
+                float fog=1.0-exp(
+
+                    -density*density*dist*dist
+
+                );
+
+                color=mix(color,fogTint,fog);
+
+                gl_FragColor=vec4(color,alpha);
+
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
+
+            }
+
+        `
+
+    });
+
+    waterMesh=new THREE.Mesh(geo,mat);
+
+    waterMesh.position.set(
+
+        0,config.water,-120
+
+    );
+
+    waterMesh.visible=$("showWater").checked;
+
+    world.add(waterMesh);
+
+}
+
+// ============================================================
+// 18. ENVIRONMENT LIGHTS AND PARTICLES
+// ============================================================
+
+function makeEnvironment(){
+
+    scene.background=new C(palette.sky);
+
+    scene.fog=new THREE.FogExp2(
+
+        palette.fog,
+
+        palette.density
+
+    );
+
+    const hemi=new THREE.HemisphereLight(
+
+        palette.ambient,
+
+        palette.dark,
+
+        1.15
+
+    );
+
+    world.add(hemi);
+
+    const sun=new THREE.DirectionalLight(
+
+        0xe1efff,
+
+        config.biome==="gorge"?2.1:.65
+
+    );
+
+    sun.position.set(-25,75,18);
+
+    world.add(sun);
+
+    for(let i=0;i<Math.min(chambers.length,5);i++){
+
+        const c=chambers[i];
+
+        const light=new THREE.PointLight(
+
+            palette.lamp,
+
+            145,
+
+            36,
+
+            1.8
+
+        );
+
+        light.position.set(
+
+            c.x,c.y+4,c.z
+
+        );
+
+        world.add(light);
+
+    }
+
+    const count=config.biome==="underwater"?
+
+        12500:5500;
+
+    const positions=new Float32Array(count*3);
+
+    for(let i=0;i<count;i++){
+
+        positions[i*3]=rand(-77,77);
+
+        positions[i*3+1]=rand(-24,34);
+
+        positions[i*3+2]=rand(-259,10);
+
+    }
+
+    const geo=new THREE.BufferGeometry();
+
+    geo.setAttribute(
+
+        "position",
+
+        new THREE.BufferAttribute(
+
+            positions,3
+
+        )
+
+    );
+
+    const mat=new THREE.PointsMaterial({
+
+        size:config.biome==="underwater"?.085:.048,
+
+        color:config.biome==="underwater"?
+
+            0x9cefff:0xffe6bc,
+
+        transparent:true,
+
+        opacity:.44,
+
+        blending:THREE.AdditiveBlending,
+
+        depthWrite:false,
+
+        sizeAttenuation:true
+
+    });
+
+    dust=new THREE.Points(geo,mat);
+
+    dust.visible=$("particles").checked;
+
+    world.add(dust);
+
+}
+
+// ============================================================
+// 19. RACING SPLINE VISUALIZATION
+// ============================================================
+
+function disposeObjects(group){
+
+    const geometries=new Set();
+
+    const materials=new Set();
+
+    group.traverse(o=>{
+
+        if(o.geometry)geometries.add(o.geometry);
+
+        if(o.material){
+
+            if(Array.isArray(o.material)){
+
+                for(const m of o.material){
+
+                    materials.add(m);
+
+                }
+
+            }else{
+
+                materials.add(o.material);
+
+            }
+
+        }
+
+        if(o.isInstancedMesh)o.dispose();
+
+    });
+
+    for(const g of geometries)g.dispose();
+
+    for(const m of materials){
+
+        m.userData?.ownedTexture?.dispose();
+
+        m.dispose();
+
+    }
+
+    group.clear();
+
+}
+
+function refreshGuides(){
+
+    if(!network)return;
+
+    disposeObjects(guideGroup);
+
+    disposeObjects(gateGroup);
+
+    const ringGeo=new THREE.TorusGeometry(
+
+        1,.028,6,48
+
+    );
+
+    const axis=new V(0,0,1);
+
+    for(let s=0;s<network.stages.length;s++){
+
+        const stage=network.stages[s];
+
+        for(let b=0;b<stage.branches.length;b++){
+
+            const edge=stage.branches[b];
+
+            const selected=b===(routeSelections[s]||0);
+
+            const color=selected?
+
+                COLORS[0]:
+
+                COLORS[1+(b%2)];
+
+            const pts=[];
+
+            const samples=Math.ceil(edge.length/.7);
+
+            for(let i=0;i<=samples;i++){
+
+                pts.push(
+
+                    edge.curve.getPoint(i/samples)
+
+                );
+
+            }
+
+            const lineGeo=new THREE.BufferGeometry()
+                .setFromPoints(pts);
+
+            const lineMat=new THREE.LineDashedMaterial({
+
+                color,
+
+                dashSize:selected?1.8:1.1,
+
+                gapSize:selected?.75:1.25,
+
+                transparent:true,
+
+                opacity:selected?.95:.64,
+
+                depthWrite:false,
+
+                toneMapped:false
+
+            });
+
+            const line=new THREE.Line(
+
+                lineGeo,lineMat
+
+            );
+
+            line.computeLineDistances();
+
+            guideGroup.add(line);
+
+            const gateCount=Math.max(
+
+                1,
+
+                Math.floor(edge.length/19)
+
+            );
+
+            for(let j=0;j<gateCount;j++){
+
+                const t=(j+.5)/gateCount;
+
+                const p=edge.curve.getPoint(t);
+
+                const before=edge.curve.getPoint(
+
+                    Math.max(0,t-.006)
+
+                );
+
+                const after=edge.curve.getPoint(
+
+                    Math.min(1,t+.006)
+
+                );
+
+                const dir=after.clone()
+                    .sub(before)
+                    .normalize();
+
+                const ringMat=new THREE.MeshBasicMaterial({
+
+                    color,
+
+                    transparent:true,
+
+                    opacity:selected?.63:.34,
+
+                    depthWrite:false,
+
+                    toneMapped:false
+
+                });
+
+                const ring=new THREE.Mesh(
+
+                    ringGeo,ringMat
+
+                );
+
+                ring.position.copy(p);
+
+                ring.quaternion.setFromUnitVectors(
+
+                    axis,dir
+
+                );
+
+                ring.scale.setScalar(
+
+                    config.clearance*.76
+
+                );
+
+                gateGroup.add(ring);
+
+            }
+
+        }
+
+    }
+
+    // Large finish markers outside the cave.
+
+    const final=network.stages.at(-1);
+
+    for(let b=0;b<final.branches.length;b++){
+
+        const edge=final.branches[b];
+
+        const p=edge.curve.getPoint(.93);
+
+        const mat=new THREE.MeshBasicMaterial({
+
+            color:0xffd36f,
+
+            transparent:true,
+
+            opacity:.9,
+
+            toneMapped:false
+
+        });
+
+        const ring=new THREE.Mesh(
+
+            ringGeo,mat
+
+        );
+
+        ring.position.copy(p);
+
+        ring.scale.setScalar(config.clearance);
+
+        gateGroup.add(ring);
+
+    }
+
+    guideGroup.visible=$("showSplines").checked;
+
+    gateGroup.visible=$("showGates").checked;
+
+}
+
+// ============================================================
+// 20. SPLINE EDITOR MAP
+// ============================================================
+
+const map=$("map");
+
+const ctx=map.getContext("2d");
+
+function mapPoint(x,z){
+
+    return {
+
+        x:24+(x+85)/170*(map.width-48),
+
+        y:24+(z+270)/300*(map.height-48)
+
+    };
+
+}
+
+function unmapPoint(x,y){
+
+    return {
+
+        x:(x-24)/(map.width-48)*170-85,
+
+        z:(y-24)/(map.height-48)*300-270
+
+    };
+
+}
+
+function drawMap(){
+
+    if(!network)return;
+
+    const w=map.width;
+
+    const h=map.height;
+
+    ctx.clearRect(0,0,w,h);
+
+    ctx.fillStyle="#09141d";
+
+    ctx.fillRect(0,0,w,h);
+
+    ctx.lineWidth=1;
+
+    ctx.strokeStyle="#1a2c38";
+
+    for(let x=-80;x<=80;x+=20){
+
+        const a=mapPoint(x,-270);
+
+        const b=mapPoint(x,30);
+
+        ctx.beginPath();
+
+        ctx.moveTo(a.x,a.y);
+
+        ctx.lineTo(b.x,b.y);
+
+        ctx.stroke();
+
+    }
+
+    for(let z=-260;z<=20;z+=20){
+
+        const a=mapPoint(-85,z);
+
+        const b=mapPoint(85,z);
+
+        ctx.beginPath();
+
+        ctx.moveTo(a.x,a.y);
+
+        ctx.lineTo(b.x,b.y);
+
+        ctx.stroke();
+
+    }
+
+    // Chambers.
+
+    ctx.fillStyle="#32434d55";
+
+    ctx.strokeStyle="#758e9e35";
+
+    for(const c of chambers){
+
+        const p=mapPoint(c.x,c.z);
+
+        ctx.beginPath();
+
+        ctx.ellipse(
+
+            p.x,p.y,
+
+            c.rx*(w-48)/170,
+
+            c.rz*(h-48)/300,
+
+            0,0,TAU
+
+        );
+
+        ctx.fill();
+
+        ctx.stroke();
+
+    }
+
+    // Roof openings.
+
+    ctx.strokeStyle="#e5c88875";
+
+    ctx.setLineDash([6,5]);
+
+    for(const light of skylights){
+
+        const p=mapPoint(light.x,light.z);
+
+        ctx.beginPath();
+
+        ctx.ellipse(
+
+            p.x,p.y,
+
+            light.r*(w-48)/170,
+
+            light.r*(h-48)/300,
+
+            0,0,TAU
+
+        );
+
+        ctx.stroke();
+
+    }
+
+    ctx.setLineDash([]);
+
+    // Route centerlines.
+
+    for(let s=0;s<network.stages.length;s++){
+
+        const stage=network.stages[s];
+
+        for(let b=0;b<stage.branches.length;b++){
+
+            const edge=stage.branches[b];
+
+            const selected=b===(routeSelections[s]||0);
+
+            ctx.beginPath();
+
+            edge.samples.forEach((p,i)=>{
+
+                const q=mapPoint(p.x,p.z);
+
+                if(i===0){
+
+                    ctx.moveTo(q.x,q.y);
+
+                }else{
+
+                    ctx.lineTo(q.x,q.y);
+
+                }
+
+            });
+
+            ctx.strokeStyle=selected?
+
+                "#65ebc4":
+
+                b%2?"#91a7ff":"#ffae64";
+
+            ctx.lineWidth=selected?4.4:3;
+
+            ctx.stroke();
+
+        }
+
+    }
+
+    // Editable control points.
+
+    for(const p of network.points){
+
+        const q=mapPoint(p.x,p.z);
+
+        ctx.beginPath();
+
+        ctx.arc(
+
+            q.x,q.y,
+
+            p===selectedPoint?9:
+
+            p.junction?7:4.5,
+
+            0,TAU
+
+        );
+
+        ctx.fillStyle=p===selectedPoint?
+
+            "#ffffff":
+
+            p.junction?"#efc373":"#b0c9d9";
+
+        ctx.fill();
+
+        ctx.lineWidth=2;
+
+        ctx.strokeStyle="#0b1820";
+
+        ctx.stroke();
+
+    }
+
+    // Camera location and heading.
+
+    const p=mapPoint(
+
+        camera.position.x,
+
+        camera.position.z
+
+    );
+
+    const d=new V();
+
+    camera.getWorldDirection(d);
+
+    const angle=Math.atan2(
+
+        d.z*(h-48)/300,
+
+        d.x*(w-48)/170
+
+    );
+
+    ctx.save();
+
+    ctx.translate(p.x,p.y);
+
+    ctx.rotate(angle);
+
+    ctx.beginPath();
+
+    ctx.moveTo(15,0);
+
+    ctx.lineTo(-9,-8);
+
+    ctx.lineTo(-5,0);
+
+    ctx.lineTo(-9,8);
+
+    ctx.closePath();
+
+    ctx.fillStyle="#ffffff";
+
+    ctx.fill();
+
+    ctx.restore();
+
+    ctx.fillStyle="#79e7cc";
+
+    ctx.font="bold 16px monospace";
+
+    ctx.fillText("START",15,h-10);
+
+    ctx.fillStyle="#e6bf79";
+
+    ctx.fillText("EXITS",15,19);
+
+    if(dirty){
+
+        ctx.fillStyle="#ffac65";
+
+        ctx.fillText(
+
+            "GEOMETRY REBUILD REQUIRED",
+
+            170,h-10
+
+        );
+
+    }
+
+}
+
+function mapMouse(e){
+
+    const r=map.getBoundingClientRect();
+
+    return {
+
+        x:(e.clientX-r.left)*map.width/r.width,
+
+        y:(e.clientY-r.top)*map.height/r.height
+
+    };
+
+}
+
+function updateSelectedPoint(){
+
+    if(!selectedPoint){
+
+        $("pointY").disabled=true;
+
+        $("pointYV").textContent="—";
+
+        $("mapStatus").textContent=
+
+            "Select a control point to edit.";
+
+        return;
+
+    }
+
+    const p=selectedPoint;
+
+    $("pointY").disabled=false;
+
+    $("pointY").value=p.y;
+
+    $("pointYV").textContent=p.y.toFixed(1)+" m";
+
+    $("mapStatus").textContent=
+
+        "NODE "+p.id+
+
+        " · X "+p.x.toFixed(1)+
+
+        " · Y "+p.y.toFixed(1)+
+
+        " · Z "+p.z.toFixed(1);
+
+}
+
+function editChanged(){
+
+    setPreview(false);
+
+    dirty=true;
+
+    compileNetwork();
+
+    updateSelectedPoint();
+
+    drawMap();
+
+}
+
+map.addEventListener("pointerdown",e=>{
+
+    if(!network||busy)return;
+
+    const mouse=mapMouse(e);
+
+    let best=20;
+
+    selectedPoint=null;
+
+    for(const p of network.points){
+
+        const q=mapPoint(p.x,p.z);
+
+        const dist=Math.hypot(
+
+            q.x-mouse.x,
+
+            q.y-mouse.y
+
+        );
+
+        if(dist<best){
+
+            best=dist;
+
+            selectedPoint=p;
+
+        }
+
+    }
+
+    draggingPoint=selectedPoint;
+
+    if(draggingPoint){
+
+        map.setPointerCapture(e.pointerId);
+
+    }
+
+    updateSelectedPoint();
+
+});
+
+map.addEventListener("pointermove",e=>{
+
+    if(!draggingPoint||busy)return;
+
+    const mouse=mapMouse(e);
+
+    const worldPos=unmapPoint(mouse.x,mouse.y);
+
+    const p=draggingPoint;
+
+    p.x=clamp(worldPos.x,-68,68);
+
+    let minZ=-262;
+
+    let maxZ=22;
+
+    // Preserve the ordering of connected control points.
+
+    for(const stage of network.stages){
+
+        for(const edge of stage.branches){
+
+            const index=edge.ids.indexOf(p.id);
+
+            if(index<0)continue;
+
+            if(index>0){
+
+                maxZ=Math.min(
+
+                    maxZ,
+
+                    network.points[
+                        edge.ids[index-1]
+                    ].z-3
+
+                );
+
+            }
+
+            if(index<edge.ids.length-1){
+
+                minZ=Math.max(
+
+                    minZ,
+
+                    network.points[
+                        edge.ids[index+1]
+                    ].z+3
+
+                );
+
+            }
+
+        }
+
+    }
+
+    if(p.id===0){
+
+        minZ=Math.max(minZ,10);
+
+    }
+
+    const exitStage=network.stages.at(-1);
+
+    if(
+
+        exitStage.branches.some(
+
+            edge=>edge.ids.at(-1)===p.id
+
+        )
+
+    ){
+
+        maxZ=Math.min(maxZ,-246);
+
+    }
+
+    p.z=clamp(worldPos.z,minZ,maxZ);
+
+    editChanged();
+
+});
+
+function endDrag(){
+
+    if(!draggingPoint)return;
+
+    draggingPoint=null;
+
+    refreshGuides();
+
+    makeRouteChoices();
+
+}
+
+map.addEventListener("pointerup",endDrag);
+
+map.addEventListener("pointercancel",endDrag);
+
+$("pointY").oninput=()=>{
+
+    if(!selectedPoint)return;
+
+    selectedPoint.y=+$("pointY").value;
+
+    editChanged();
+
+};
+
+$("pointY").onchange=()=>{
+
+    refreshGuides();
+
+    makeRouteChoices();
+
+};
+
+// ============================================================
+// 21. COURSE VALIDATION
+// ============================================================
+
+let clearanceWarnings=0;
+
+let waterWarnings=0;
+
+function validateCourse(){
+
+    clearanceWarnings=0;
+
+    waterWarnings=0;
+
+    for(const stage of network.stages){
+
+        for(const edge of stage.branches){
+
+            for(const p of edge.samples){
+
+                const d=sampleGrid(p.x,p.y,p.z);
+
+                if(d<config.clearance-.25){
+
+                    clearanceWarnings++;
+
+                }
+
+                if(
+
+                    config.biome!=="underwater"&&
+
+                    p.y<config.water+.75
+
+                ){
+
+                    waterWarnings++;
+
+                }
+
+            }
+
+        }
+
+    }
+
+}
+
+// ============================================================
+// 22. WORLD GENERATION PIPELINE
+// ============================================================
+
+function clearWorld(){
+
+    disposeObjects(world);
+
+    scene.remove(world);
+
+    world=new THREE.Group();
+
+    geologyGroup=new THREE.Group();
+
+    guideGroup=new THREE.Group();
+
+    gateGroup=new THREE.Group();
+
+    world.add(
+
+        geologyGroup,
+
+        guideGroup,
+
+        gateGroup
+
+    );
+
+    scene.add(world);
+
+    caveMesh=null;
+
+    caveMaterial=null;
+
+    waterMesh=null;
+
+    dust=null;
+
+    grid=null;
+
+    triangleCount=0;
+
+}
+
+async function generate(preserve=false){
+
+    if(busy)return;
+
+    busy=true;
+
+    setPreview(false);
+
+    document.exitPointerLock?.();
+
+    try{
+
+        await progress(4,"PREPARING RACING NETWORK");
+
+        clearWorld();
+
+        config=readConfig();
+
+        palette=PALETTES[config.biome];
+
+        if(!preserve||!network){
+
+            network=createNetwork();
+
+            routeSelections=[];
+
+        }
+
+        selectedPoint=null;
+
+        draggingPoint=null;
+
+        updateSelectedPoint();
+
+        compileNetwork();
+
+        makeRouteChoices();
+
+        await progress(12,"ALLOCATING VOLUMETRIC GRID");
+
+        grid=makeGrid();
+
+        rng=generator(
+
+            hashString(config.seed+"-noise")
+
+        );
+
+        initNoise();
+
+        await progress(20,"CARVING SPLINE CLEARANCE");
+
+        carveNetwork();
+
+        subtractColumns();
+
+        await progress(32,"ERODING CHAMBERS AND ROOFS");
+
+        await finalizeField();
+
+        validateCourse();
+
+        await progress(48,"EXTRACTING CAVE GEOMETRY");
+
+        const geometry=await extractSurface();
+
+        await progress(67,"BAKING SKY EXPOSURE");
+
+        await bakeLighting(geometry);
+
+        await progress(77,"CREATING GEOLOGICAL MATERIALS");
+
+        rng=generator(
+
+            hashString(config.seed+"-texture")
+
+        );
+
+        caveMaterial=makeCaveMaterial();
+
+        caveMesh=new THREE.Mesh(
+
+            geometry,caveMaterial
+
+        );
+
+        caveMesh.name="Procedural_cave";
+
+        geologyGroup.add(caveMesh);
+
+        await progress(84,"DEPOSITING MINERAL FORMATIONS");
+
+        makeFormations();
+
+        makeDebris();
+
+        await progress(91,"BUILDING RACING GUIDES");
+
+        makeWater();
+
+        makeEnvironment();
+
+        refreshGuides();
+
+        updateWire();
+
+        await progress(98,"POSITIONING PREVIEW CAMERA");
+
+        resetCamera();
+
+        dirty=false;
+
+        drawMap();
+
+        // Release the large generation arrays.
+        // Geometry and spline data remain available.
+
+        grid=null;
+
+        $("loading").style.display="none";
+
+        if(clearanceWarnings){
+
+            notify(
+
+                "Generated · Review clearance warnings"
+
+            );
+
+        }else{
+
+            notify(
+
+                "World ready · "+
+
+                courseLength.toFixed(0)+
+
+                " m selected route"
+
+            );
+
+        }
+
+    }catch(error){
+
+        console.error(error);
+
+        grid=null;
+
+        $("loadingText").textContent=
+
+            "ERROR: "+error.message;
+
+        setTimeout(()=>{
+
+            $("loading").style.display="none";
+
+            notify("Generation failed: "+error.message);
+
+        },2500);
+
+    }finally{
+
+        busy=false;
+
+    }
+
+}
+
+// ============================================================
+// 23. UNREAL-STYLE FREE FLIGHT
+// ============================================================
+
+function syncEuler(){
+
+    const e=new THREE.Euler()
+        .setFromQuaternion(
+
+            camera.quaternion,
+
+            "YXZ"
+
+        );
+
+    yaw=e.y;
+
+    pitch=e.x;
+
+    camera.rotation.set(
+
+        pitch,yaw,0,"YXZ"
+
+    );
+
+}
+
+function resetCamera(){
+
+    if(!courseEdges.length)return;
+
+    setPreview(false);
+
+    raceDistance=0;
+
+    const p=coursePoint(0);
+
+    camera.position.copy(p);
+
+    camera.lookAt(coursePoint(7));
+
+    syncEuler();
+
+    velocity.set(0,0,0);
+
+}
+
+function overview(){
+
+    setPreview(false);
+
+    camera.position.set(110,155,45);
+
+    camera.lookAt(0,0,-120);
+
+    syncEuler();
+
+    velocity.set(0,0,0);
+
+    notify("Exterior overview");
+
+}
+
+function setPreview(value){
+
+    if(value&&dirty){
+
+        notify("Rebuild the cave after editing splines");
+
+        return;
+
+    }
+
+    if(value&&!courseEdges.length)return;
+
+    preview=value;
+
+    if(preview){
+
+        document.exitPointerLock?.();
+
+        currentBank=0;
+
+        if(raceDistance>=courseLength-.05){
+
+            raceDistance=0;
+
+        }
+
+    }else{
+
+        syncEuler();
+
+    }
+
+    velocity.set(0,0,0);
+
+    $("auto").classList.toggle("active",preview);
+
+    $("auto").textContent=preview?
+
+        "Ⅱ Pause preview":
+
+        "▶ Follow spline";
+
+    $("raceHUD").style.display=preview?
+
+        "block":"none";
+
+    $("modeBadge").textContent=preview?
+
+        "SPLINE FOLLOW":
+
+        "FREE CAMERA";
+
+}
+
+canvas.addEventListener(
+
+    "contextmenu",
+
+    e=>e.preventDefault()
+
+);
+
+canvas.addEventListener("mousedown",e=>{
+
+    if(busy)return;
+
+    document.activeElement?.blur();
+
+    setPreview(false);
+
+    if(e.button===2){
+
+        rightMouse=true;
+
+    }
+
+    if(e.button===0){
+
+        if(document.pointerLockElement!==canvas){
+
+            canvas.requestPointerLock?.();
+
+        }
+
+    }
+
+});
+
+window.addEventListener("mouseup",()=>{
+
+    rightMouse=false;
+
+});
+
+window.addEventListener("mousemove",e=>{
+
+    if(preview||busy)return;
+
+    if(
+
+        document.pointerLockElement!==canvas&&
+
+        !rightMouse
+
+    )return;
+
+    yaw-=e.movementX*.0023;
+
+    pitch-=e.movementY*.0023;
+
+    pitch=clamp(pitch,-1.56,1.56);
+
+    camera.rotation.set(
+
+        pitch,yaw,0,"YXZ"
+
+    );
+
+});
+
+canvas.addEventListener("wheel",e=>{
+
+    e.preventDefault();
+
+    if(preview){
+
+        $("previewSpeed").value=clamp(
+
+            +$("previewSpeed").value*
+
+            Math.exp(-e.deltaY*.0013),
+
+            5,90
+
+        );
+
+        updateLabels();
+
+        return;
+
+    }
+
+    flightSpeed=clamp(
+
+        flightSpeed*Math.exp(-e.deltaY*.00135),
+
+        .5,160
+
+    );
+
+    notify(
+
+        "Flight speed · "+
+
+        flightSpeed.toFixed(1)+
+
+        " m/s"
+
+    );
+
+},{passive:false});
+
+function updateFreeCamera(dt){
+
+    camera.getWorldDirection(forward);
+
+    right.crossVectors(forward,up).normalize();
+
+    desired.set(0,0,0);
+
+    if(keys.KeyW)desired.add(forward);
+
+    if(keys.KeyS)desired.sub(forward);
+
+    if(keys.KeyD)desired.add(right);
+
+    if(keys.KeyA)desired.sub(right);
+
+    if(keys.KeyE||keys.Space)desired.y++;
+
+    if(keys.KeyQ)desired.y--;
+
+    let speed=flightSpeed;
+
+    if(keys.ShiftLeft||keys.ShiftRight){
+
+        speed*=3.5;
+
+    }
+
+    if(keys.ControlLeft||keys.ControlRight){
+
+        speed*=.2;
+
+    }
+
+    if(desired.lengthSq()>0){
+
+        desired.normalize().multiplyScalar(speed);
+
+    }
+
+    velocity.lerp(
+
+        desired,
+
+        1-Math.exp(-13*dt)
+
+    );
+
+    camera.position.addScaledVector(
+
+        velocity,dt
+
+    );
+
+}
+
+// ============================================================
+// 24. RACING CAMERA AUTOPILOT
+// ============================================================
+
+function updateRaceCamera(dt){
+
+    const speed=+$("previewSpeed").value;
+
+    raceDistance+=speed*dt;
+
+    if(raceDistance>=courseLength){
+
+        if($("loop").checked){
+
+            raceDistance%=courseLength;
+
+            currentBank=0;
+
+        }else{
+
+            raceDistance=courseLength;
+
+            camera.position.copy(
+
+                coursePoint(courseLength)
+
+            );
+
+            setPreview(false);
+
+            notify("Finish line reached");
+
+            return;
+
+        }
+
+    }
+
+    const look=+$("lookAhead").value;
+
+    const pos=coursePoint(raceDistance);
+
+    const ahead=coursePoint(
+
+        raceDistance+look
+
+    );
+
+    const behind=coursePoint(
+
+        Math.max(0,raceDistance-3)
+
+    );
+
+    const closeAhead=coursePoint(
+
+        raceDistance+3
+
+    );
+
+    let direction=ahead.clone().sub(pos);
+
+    if(direction.lengthSq()<.0001){
+
+        direction=pos.clone().sub(behind);
+
+    }
+
+    direction.normalize();
+
+    camera.position.copy(pos);
+
+    const beforeDirection=closeAhead.clone()
+
+        .sub(behind)
+
+        .normalize();
+
+    const afterDirection=coursePoint(
+
+        raceDistance+look+4
+
+    ).sub(closeAhead);
+
+    if(afterDirection.lengthSq()<.001){
+
+        afterDirection.copy(beforeDirection);
+
+    }else{
+
+        afterDirection.normalize();
+
+    }
+
+    const cross=new V().crossVectors(
+
+        beforeDirection,
+
+        afterDirection
+
+    );
+
+    const bankTarget=clamp(
+
+        cross.y*1.7,
+
+        -.68,.68
+
+    )*(+$("bank").value/100);
+
+    currentBank=mix(
+
+        currentBank,
+
+        bankTarget,
+
+        1-Math.exp(-5.5*dt)
+
+    );
+
+    camera.up.set(0,1,0);
+
+    camera.lookAt(
+
+        camera.position.clone().add(direction)
+
+    );
+
+    camera.rotateZ(currentBank);
+
+    $("raceSpeed").textContent=
+
+        Math.round(speed*3.6)+" km/h";
+
+    $("raceDistance").textContent=
+
+        raceDistance.toFixed(0)+
+
+        " / "+
+
+        courseLength.toFixed(0)+
+
+        " m";
+
+    $("progressBar").style.width=
+
+        (raceDistance/courseLength*100)+"%";
+
+}
+
+// ============================================================
+// 25. KEYBOARD INPUT
+// ============================================================
+
+window.addEventListener("keydown",e=>{
+
+    if(busy)return;
+
+    const tag=document.activeElement?.tagName;
+
+    if(
+
+        tag==="INPUT"||
+
+        tag==="SELECT"
+
+    ){
+
+        if(e.code==="Enter"){
+
+            document.activeElement.blur();
+
+        }
+
+        return;
+
+    }
+
+    keys[e.code]=true;
+
+    if(e.repeat)return;
+
+    switch(e.code){
+
+        case "KeyP":
+
+            setPreview(!preview);
+
+            break;
+
+        case "KeyF":
+
+            $("torch").checked=!$("torch").checked;
+
+            break;
+
+        case "KeyR":
+
+            randomWorld();
+
+            break;
+
+        case "KeyH":
+
+            $("interface").style.display=
+
+                $("interface").style.display==="none"?
+
+                "block":"none";
+
+            break;
+
+        case "KeyO":
+
+            overview();
+
+            break;
+
+        case "KeyV":
+
+            $("showSplines").checked=
+
+                !$("showSplines").checked;
+
+            guideGroup.visible=
+
+                $("showSplines").checked;
+
+            break;
+
+        case "KeyX":
+
+            $("wire").checked=!$("wire").checked;
+
+            updateWire();
+
+            break;
+
+        case "Home":
+
+            resetCamera();
+
+            break;
+
+        case "Space":
+
+            e.preventDefault();
+
+            break;
+
+    }
+
+    if(
+
+        /^Digit[1-5]$/.test(e.code)&&
+
+        courseEdges.length
+
+    ){
+
+        const index=+e.code.slice(-1)-1;
+
+        if(index<courseEdges.length){
+
+            setPreview(false);
+
+            raceDistance=courseEdges[index].start;
+
+            camera.position.copy(
+
+                coursePoint(raceDistance)
+
+            );
+
+            camera.lookAt(
+
+                coursePoint(raceDistance+6)
+
+            );
+
+            syncEuler();
+
+            velocity.set(0,0,0);
+
+            notify("Sector "+(index+1));
+
+        }
+
+    }
+
+});
+
+window.addEventListener("keyup",e=>{
+
+    keys[e.code]=false;
+
+});
+
+window.addEventListener("blur",()=>{
+
+    for(const key in keys){
+
+        keys[key]=false;
+
+    }
+
+    rightMouse=false;
+
+    velocity.set(0,0,0);
+
+});
+
+// ============================================================
+// 26. JSON AND OBJ EXPORT
+// ============================================================
+
+function exportNetwork(){
+
+    if(!network)return;
+
+    const data={
+
+        format:"CaveForge-Racing-2",
+
+        units:"meters",
+
+        coordinates:"Y-up, forward negative Z",
+
+        settings:getRawSettings(),
+
+        points:network.points.map(p=>({
+
+            id:p.id,
+
+            x:p.x,
+
+            y:p.y,
+
+            z:p.z,
+
+            junction:p.junction
+
+        })),
+
+        stages:network.stages.map(stage=>({
+
+            name:stage.name,
+
+            branches:stage.branches.map(edge=>({
+
+                ids:[...edge.ids],
+
+                length:edge.length,
+
+                cubicSegments:edge.curve.curves.map(c=>({
+
+                    start:c.v0.toArray(),
+
+                    handleOut:c.v1.toArray(),
+
+                    handleIn:c.v2.toArray(),
+
+                    end:c.v3.toArray()
+
+                })),
+
+                samples:edge.samples.map(
+
+                    p=>p.toArray()
+
+                )
+
+            }))
+
+        })),
+
+        selectedBranches:[...routeSelections],
+
+        selectedLength:courseLength,
+
+        geometryNeedsRebuild:dirty
+
+    };
+
+    download(
+
+        "CaveForge_"+config.seed+"_splines.json",
+
+        JSON.stringify(data,null,2),
+
+        "application/json"
+
+    );
+
+    notify("Spline network exported");
+
+}
+
+function exportGeometry(){
+
+    if(!caveMesh)return;
+
+    if(dirty){
+
+        notify("Rebuild geometry before exporting");
+
+        return;
+
+    }
+
+    const exporter=new OBJExporter();
+
+    geologyGroup.updateMatrixWorld(true);
+
+    const result=exporter.parse(geologyGroup);
+
+    download(
+
+        "CaveForge_"+config.seed+".obj",
+
+        result,
+
+        "text/plain"
+
+    );
+
+    notify("Cave surface exported");
+
+}
+
+// ============================================================
+// 27. NETWORK IMPORT
+// ============================================================
+
+async function importNetwork(file){
+
+    try{
+
+        if(file.size>10000000){
+
+            throw new Error("JSON file too large");
+
+        }
+
+        const text=await file.text();
+
+        const data=JSON.parse(text);
+
+        if(data.format!=="CaveForge-Racing-2"){
+
+            throw new Error("Unsupported file format");
+
+        }
+
+        if(
+
+            !Array.isArray(data.points)||
+
+            data.points.length<2||
+
+            data.points.length>400||
+
+            !Array.isArray(data.stages)||
+
+            data.stages.length<1||
+
+            data.stages.length>20
+
+        ){
+
+            throw new Error("Invalid network dimensions");
+
+        }
+
+        const points=data.points.map((p,i)=>{
+
+            if(
+
+                p.id!==i||
+
+                !Number.isFinite(p.x)||
+
+                !Number.isFinite(p.y)||
+
+                !Number.isFinite(p.z)||
+
+                Math.abs(p.x)>68||
+
+                Math.abs(p.y)>13||
+
+                p.z<-263||
+
+                p.z>25
+
+            ){
+
+                throw new Error("Invalid control point");
+
+            }
+
+            return {
+
+                id:i,
+
+                x:p.x,
+
+                y:p.y,
+
+                z:p.z,
+
+                junction:!!p.junction
+
+            };
+
+        });
+
+        const stages=data.stages.map((stage,s)=>{
+
+            if(
+
+                !Array.isArray(stage.branches)||
+
+                stage.branches.length<1||
+
+                stage.branches.length>3
+
+            ){
+
+                throw new Error("Invalid branch count");
+
+            }
+
+            return {
+
+                name:String(
+
+                    stage.name||"Sector "+s
+
+                ).slice(0,30),
+
+                branches:stage.branches.map(edge=>{
+
+                    if(
+
+                        !Array.isArray(edge.ids)||
+
+                        edge.ids.length<2||
+
+                        edge.ids.length>40
+
+                    ){
+
+                        throw new Error("Invalid spline");
+
+                    }
+
+                    for(let i=0;i<edge.ids.length;i++){
+
+                        const id=edge.ids[i];
+
+                        if(
+
+                            !Number.isInteger(id)||
+
+                            !points[id]
+
+                        ){
+
+                            throw new Error("Invalid node reference");
+
+                        }
+
+                        if(
+
+                            i>0&&
+
+                            points[edge.ids[i-1]].z-
+
+                            points[id].z<2.9
+
+                        ){
+
+                            throw new Error("Invalid point ordering");
+
+                        }
+
+                    }
+
+                    return {ids:[...edge.ids]};
+
+                })
+
+            };
+
+        });
+
+        for(let s=0;s<stages.length;s++){
+
+            const stage=stages[s];
+
+            const first=stage.branches[0];
+
+            for(const b of stage.branches){
+
+                if(b.ids[0]!==first.ids[0]){
+
+                    throw new Error("Disconnected branch start");
+
+                }
+
+                if(
+
+                    s<stages.length-1&&
+
+                    b.ids.at(-1)!==first.ids.at(-1)
+
+                ){
+
+                    throw new Error("Disconnected merge");
+
+                }
+
+            }
+
+            if(
+
+                s>0&&
+
+                stages[s-1].branches[0].ids.at(-1)!==
+
+                first.ids[0]
+
+            ){
+
+                throw new Error("Disconnected sectors");
+
+            }
+
+        }
+
+        if(data.settings){
+
+            for(const id of configIds){
+
+                if(!(id in data.settings))continue;
+
+                const el=$(id);
+
+                const value=String(data.settings[id]);
+
+                if(el.tagName==="SELECT"){
+
+                    const valid=Array.from(
+
+                        el.options
+
+                    ).some(o=>o.value===value);
+
+                    if(valid)el.value=value;
+
+                }else if(el.type==="range"){
+
+                    if(Number.isFinite(+value)){
+
+                        el.value=value;
+
+                    }
+
+                }else{
+
+                    el.value=value.slice(0,100);
+
+                }
+
+            }
+
+        }
+
+        network={points,stages};
+
+        routeSelections=Array.isArray(
+
+            data.selectedBranches
+
+        )?
+
+        data.selectedBranches.map(
+
+            n=>Number.isInteger(n)?n:0
+
+        ):[];
+
+        updateLabels();
+
+        await generate(true);
+
+    }catch(error){
+
+        notify("Import error: "+error.message);
+
+    }
+
+}
+
+// ============================================================
+// 28. USER INTERFACE
+// ============================================================
+
+function updateLabels(){
+
+    const labels={
+
+        clearance:v=>(+v).toFixed(1)+" m",
+
+        curvature:v=>v+"%",
+
+        vertical:v=>v+"%",
+
+        separation:v=>v+" m",
+
+        chamber:v=>v+" m",
+
+        erosion:v=>v+"%",
+
+        detail:v=>v+"%",
+
+        openings:v=>v+"%",
+
+        water:v=>v+" m",
+
+        exposure:v=>(+v).toFixed(1),
+
+        bank:v=>v+"%",
+
+        lookAhead:v=>v+" m"
+
+    };
+
+    for(const [id,format] of Object.entries(labels)){
+
+        $(id+"V").textContent=format($(id).value);
+
+    }
+
+    $("raceSpeedV").textContent=
+
+        (+$("previewSpeed").value*3.6).toFixed(0)+
+
+        " km/h";
+
+}
+
+function updateWire(){
+
+    const enabled=$("wire").checked;
+
+    world.traverse(o=>{
+
+        if(
+
+            o.isMesh&&
+
+            o.material&&
+
+            o!==waterMesh&&
+
+            o.parent!==gateGroup
+
+        ){
+
+            o.material.wireframe=enabled;
+
+        }
+
+    });
+
+}
+
+function randomWorld(){
+
+    if(busy)return;
+
+    $("seed").value=Math.floor(
+
+        Math.random()*2147483647
+
+    );
+
+    generate(false);
+
+}
+
+$("generate").onclick=()=>generate(false);
+
+$("rebuild").onclick=()=>generate(true);
+
+$("random").onclick=randomWorld;
+
+$("auto").onclick=()=>setPreview(!preview);
+
+$("free").onclick=()=>setPreview(false);
+
+$("reset").onclick=resetCamera;
+
+$("overview").onclick=overview;
+
+$("wire").onchange=updateWire;
+
+$("showSplines").onchange=()=>{
+
+    guideGroup.visible=$("showSplines").checked;
+
+};
+
+$("showGates").onchange=()=>{
+
+    gateGroup.visible=$("showGates").checked;
+
+};
+
+$("showWater").onchange=()=>{
+
+    if(waterMesh){
+
+        waterMesh.visible=$("showWater").checked;
+
+    }
+
+};
+
+$("particles").onchange=()=>{
+
+    if(dust)dust.visible=$("particles").checked;
+
+};
+
+$("exportJSON").onclick=exportNetwork;
+
+$("exportOBJ").onclick=exportGeometry;
+
+$("importBtn").onclick=()=>{
+
+    $("importFile").click();
+
+};
+
+$("importFile").onchange=e=>{
+
+    const file=e.target.files[0];
+
+    if(file)importNetwork(file);
+
+    e.target.value="";
+
+};
+
+$("biome").onchange=()=>{
+
+    const value=$("biome").value;
+
+    $("water").value=PALETTES[value].level;
+
+    if(value==="gorge"){
+
+        $("roof").value="open";
+
+    }else if(value==="underwater"){
+
+        $("roof").value="mixed";
+
+    }else{
+
+        $("roof").value="mixed";
+
+    }
+
+    updateLabels();
+
+};
+
+document.querySelectorAll(
+
+    'input[type="range"]'
+
+).forEach(el=>{
+
+    el.addEventListener("input",()=>{
+
+        updateLabels();
+
+        if(el.id==="exposure"){
+
+            renderer.toneMappingExposure=+el.value;
+
+        }
+
+        if(el.id==="water"){
+
+            if(config)config.water=+el.value;
+
+            if(waterMesh){
+
+                waterMesh.position.y=+el.value;
+
+            }
+
+            if(caveMaterial){
+
+                caveMaterial.uniforms.waterY.value=
+
+                    +el.value;
+
+            }
+
+            if(network){
+
+                waterWarnings=0;
+
+                for(const stage of network.stages){
+
+                    for(const edge of stage.branches){
+
+                        for(const p of edge.samples){
+
+                            if(
+
+                                config.biome!=="underwater"&&
+
+                                p.y<+el.value+.75
+
+                            ){
+
+                                waterWarnings++;
+
+                            }
+
+                        }
+
+                    }
+
+                }
+
+            }
+
+        }
+
+    });
+
+});
+
+window.addEventListener("resize",()=>{
+
+    camera.aspect=innerWidth/innerHeight;
+
+    camera.updateProjectionMatrix();
+
+    renderer.setSize(innerWidth,innerHeight);
+
+});
+
+// ============================================================
+// 29. TELEMETRY
+// ============================================================
+
+function updateStats(){
+
+    if(!network||!config)return;
+
+    let edgeCount=0;
+
+    let combinations=1;
+
+    for(const stage of network.stages){
+
+        edgeCount+=stage.branches.length;
+
+        combinations*=stage.branches.length;
+
+    }
+
+    const p=camera.position;
+
+    const warning=clearanceWarnings?
+
+        '<span style="color:#ffac69">CHECK CLEARANCE</span>':
+
+        '<b>CENTERLINE CHECK OK</b>';
+
+    const waterStatus=waterWarnings&&
+
+        $("showWater").checked?
+
+        '<br><span style="color:#ffac69">ROUTE INTERSECTS WATER</span>':
+
+        "";
+
+    $("stats").innerHTML=`
+
+        <b>${fps} FPS</b><br>
+
+        ${triangleCount.toLocaleString()} triangles<br>
+
+        ${chamberCount} primary chambers<br>
+
+        ${formationCount} mineral formations<br>
+
+        ${openingCount} roof-opening stamps<br>
+
+        ${edgeCount} spline sections<br>
+
+        ${combinations} route combinations<br>
+
+        ${network.stages.at(-1).branches.length} exits<br>
+
+        ${courseLength.toFixed(1)} m selected route<br>
+
+        ${flightSpeed.toFixed(1)} m/s free flight<br>
+
+        X ${p.x.toFixed(1)}
+        Y ${p.y.toFixed(1)}
+        Z ${p.z.toFixed(1)}<br>
+
+        ${warning}
+
+        ${waterStatus}
+
+        ${dirty?
+            '<br><span style="color:#ffac69">REBUILD REQUIRED</span>':
+            ''
+        }
+
+    `;
+
+}
+
+// ============================================================
+// 30. REALTIME LOOP
+// ============================================================
+
+function animate(){
+
+    requestAnimationFrame(animate);
+
+    const realDt=clock.getDelta();
+
+    const dt=Math.min(realDt,.075);
+
+    if(busy)return;
+
+    elapsed+=dt;
+
+    if(preview){
+
+        updateRaceCamera(dt);
+
+    }else{
+
+        updateFreeCamera(dt);
+
+    }
+
+    if(caveMaterial){
+
+        const u=caveMaterial.uniforms;
+
+        u.time.value=elapsed;
+
+        u.torchOn.value=$("torch").checked;
+
+        camera.getWorldDirection(
+
+            u.viewDir.value
+
+        );
+
+    }
+
+    if(waterMesh){
+
+        waterMesh.material.uniforms.time.value=
+
+            elapsed;
+
+    }
+
+    if(dust){
+
+        dust.position.y=Math.sin(
+
+            elapsed*.21
+
+        )*.58;
+
+        dust.position.x=Math.cos(
+
+            elapsed*.13
+
+        )*.32;
+
+    }
+
+    renderer.render(scene,camera);
+
+    fpsFrames++;
+
+    fpsTime+=realDt;
+
+    if(fpsTime>.45){
+
+        fps=Math.round(fpsFrames/fpsTime);
+
+        fpsFrames=0;
+
+        fpsTime=0;
+
+        updateStats();
+
+    }
+
+    if(
+
+        $("interface").style.display!=="none"
+
+    ){
+
+        drawMap();
+
+    }
+
+}
+
+// ============================================================
+// INITIALIZATION
+// ============================================================
+
+updateLabels();
+
+animate();
+
+generate(false);
+
+</script>
+
+</body>
+</html>

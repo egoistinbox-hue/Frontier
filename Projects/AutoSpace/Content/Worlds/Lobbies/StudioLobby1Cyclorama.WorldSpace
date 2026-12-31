@@ -1,0 +1,181 @@
+# Frontier Two-Tier Hybrid .Space Container (Canonical PascalCase TOML Header)
+MaterialPalette = [
+    'Content/Materials/DefaultStudioClay_94a686c7.MaterialSpace',
+    'Content/Materials/StudioCyclorama_c4d380ab.MaterialSpace',
+    'Content/Materials/StudioTiledFloor_79f42f0d.MaterialSpace',
+    'Content/Materials/StudioTiledFloorAlt_1cc77f24.MaterialSpace',
+    'Content/Materials/StudioCeilingRib_a428b94a.MaterialSpace',
+    'Content/Materials/StudioDarkMetal_28d04a44.MaterialSpace',
+    'Content/Materials/StudioChromeMetal_58d5b212.MaterialSpace',
+    'Content/Materials/StudioRubberMat_acf3ad19.MaterialSpace',
+    'Content/Materials/StudioEmissiveDiffuser_205d7991.MaterialSpace',
+    'Content/Materials/DynamicEmissiveOrb_0a2c55f5.MaterialSpace',
+    'Content/Materials/StudioUmbrellaSilver_ca35f068.MaterialSpace',
+    'Content/Materials/StudioTetherScreen_9e5033e0.MaterialSpace',
+    'Content/Materials/StudioPelicanCase_3e487a3e.MaterialSpace',
+    'Content/Materials/StudioForestBackdrop_4e663842.MaterialSpace',
+    'Content/Materials/StudioBlackFlag_0d208fbc.MaterialSpace',
+    'Content/Materials/StudioFanHousing_6de73807.MaterialSpace',
+    'Content/Materials/StudioFanBlade_517c129f.MaterialSpace',
+    'Content/Materials/StudioCherryRedTool_bbb2243d.MaterialSpace',
+    'Content/Materials/StudioSafetyYellow_dad0ed18.MaterialSpace',
+    'Content/Materials/StudioConcreteGarage_91244cf1.MaterialSpace',
+    'Content/Materials/StudioTrackAsphalt_0fc73762.MaterialSpace',
+    'Content/Materials/StudioTrackPaintWhite_e5a786f5.MaterialSpace',
+    'Content/Materials/StudioTrackGrass_e528ae46.MaterialSpace',
+    'Content/Materials/StudioStadiumSkyBlue_fe1bfffe.MaterialSpace',
+    'Content/Materials/StudioStadiumSkyDome_1b77a003.MaterialSpace',
+    'Content/Materials/StudioTimberBench_08948952.MaterialSpace',
+    'Content/Materials/VehicleRimAlloy_8d08b2b2.MaterialSpace',
+    'Content/Materials/VehicleGlossCanopy_0bc5d9d4.MaterialSpace',
+    'Content/Materials/VehicleGlass_8f111435.MaterialSpace',
+    'Content/Materials/VehicleIntakePolymer_125306c6.MaterialSpace',
+    'Content/Materials/VehicleTireRubber_ad45a874.MaterialSpace',
+    'Content/Materials/VehicleTrimMetal_27892627.MaterialSpace',
+    'Content/Materials/VehicleHeadlightOptic_f3a099e3.MaterialSpace',
+    'Content/Materials/VehicleTaillightOptic_e938b1d3.MaterialSpace',
+    'Content/Materials/VehicleBrakeCaliper_91886f2a.MaterialSpace',
+    'Content/Materials/CockpitCarbonTrim_d46e9073.MaterialSpace',
+    'Content/Materials/CockpitHmiDisplay_e6d142f3.MaterialSpace',
+    'Content/Materials/CockpitClusterDisplay_a2068c8a.MaterialSpace',
+    'Content/Materials/ReefSand_ffd6498b.MaterialSpace',
+    'Content/Materials/ReefRockDark_6a1f85ec.MaterialSpace',
+    'Content/Materials/ReefRockPale_e4369b27.MaterialSpace',
+    'Content/Materials/CoralStaghorn_4ef897f9.MaterialSpace',
+    'Content/Materials/CoralBrain_50302252.MaterialSpace',
+    'Content/Materials/SeaFanViolet_bf810829.MaterialSpace',
+    'Content/Materials/SpongeOchre_d0af2dc6.MaterialSpace',
+    'Content/Materials/WaterSurfaceUnderside_c2baa94e.MaterialSpace',
+    'Content/Materials/ObsidianGloss_5adfa2f0.MaterialSpace',
+    'Content/Materials/HeroCrimsonCaliper_0290c725.MaterialSpace',
+    'Content/Materials/HeroHeadlightOptic_ed62ad9d.MaterialSpace',
+    'Content/Materials/HeroTaillightOptic_f72fda86.MaterialSpace',
+    'Content/Materials/AlpineGT3White_0161e720.MaterialSpace',
+    'Content/Materials/LiquidTitanium_256421b6.MaterialSpace',
+    'Content/Materials/GoldCaliper_ee38035b.MaterialSpace'
+]
+
+['.DocumentHeader']
+AuthoringWorkspace = 'Frontier.WorldWorkspace'
+BinaryAlignmentBytes = 64
+ContainerExtension = '.WorldSpace'
+DocumentTitle = 'StudioLobby1Cyclorama'
+SchemaVersion = 1
+
+['.EditorCamera']
+CameraOrigin = [ 5.75, -6.4499998092651367, 1.6200000047683716 ]
+FarClipMeters = 5000.0
+NearClipMeters = 0.10000000149011612
+TargetPoint = [ 0.05000000074505806, 0.15000000596046448, 0.77999997138977051 ]
+VerticalFovRadians = 0.61086523532867432
+WorldUpAxis = [ 0.0, 0.0, 1.0 ]
+
+['.WorldEnvironment']
+SkyAtmosphereEnabled = false
+SkyRadiance = [ 0.014000000432133675, 0.017999999225139618, 0.026000000536441803 ]
+SolarAtmosphereEnabled = false
+VolumetricCloudsEnabled = false
+
+['.WorldReferences']
+AreaLuminaireCount = 3
+EnvironmentVolumetricPath = ''
+GeometryPlacementCount = 38
+MeasuredLuminaireCount = 2
+RenderSettingsPath = ''
+SolarPhotometryPath = 'Content/Photometry/StudioLobby1Cyclorama_Solar.PhotometrySpace'
+
+[['.SectionDirectory']]
+ByteLength = 15802
+ChecksumXxh64 = '0x1272EC9B36B1EFF2'
+RelativeAlignedOffset = 0
+SectionIdentifier = 'WorldPlacementTransforms'
+SubFormatTag = '.WorldPlacement'
+
+[[AreaLuminaires]]
+CenterWorld = [ 0.0, 0.25, 3.9800000190734863 ]
+PhotometrySpacePath = 'Content/Photometry/StudioLobby1Cyclorama_AreaLight_1.PhotometrySpace'
+PlacementTitle = 'Overhead Softbox'
+VisibilityEnabled = true
+
+[[AreaLuminaires]]
+CenterWorld = [ 2.8383960723876953, -1.495447039604187, 1.5134971141815186 ]
+PhotometrySpacePath = 'Content/Photometry/StudioLobby1Cyclorama_AreaLight_2.PhotometrySpace'
+PlacementTitle = 'Studio Area Softbox 2'
+VisibilityEnabled = true
+
+[[AreaLuminaires]]
+CenterWorld = [ -3.9725966453552246, 2.4331016540527344, 1.5557980537414551 ]
+PhotometrySpacePath = 'Content/Photometry/StudioLobby1Cyclorama_AreaLight_3.PhotometrySpace'
+PlacementTitle = 'Studio Area Softbox 3'
+VisibilityEnabled = true
+
+[[CameraPresets]]
+CameraOrigin = [ 3.8499999046325684, -5.1500000953674316, 0.85000002384185791 ]
+FarClipMeters = 5000.0
+Label = 'Low Front'
+NearClipMeters = 0.10000000149011612
+TargetPoint = [ -0.10000000149011612, -0.0, 0.72000002861022949 ]
+VerticalFovRadians = 0.5585053563117981
+WorldUpAxis = [ 0.0, 0.0, 1.0 ]
+
+[[CameraPresets]]
+CameraOrigin = [ -5.4499998092651367, -5.4499998092651367, 1.5399999618530273 ]
+FarClipMeters = 5000.0
+Label = 'Rear Quarter'
+NearClipMeters = 0.10000000149011612
+TargetPoint = [ 0.15000000596046448, 0.25, 0.75999999046325684 ]
+VerticalFovRadians = 0.62831854820251465
+WorldUpAxis = [ 0.0, 0.0, 1.0 ]
+
+[[CameraPresets]]
+CameraOrigin = [ 0.15000000596046448, -8.25, 1.2200000286102295 ]
+FarClipMeters = 5000.0
+Label = 'Profile 65mm'
+NearClipMeters = 0.10000000149011612
+TargetPoint = [ 0.0, 0.15000000596046448, 0.77999997138977051 ]
+VerticalFovRadians = 0.43633231520652771
+WorldUpAxis = [ 0.0, 0.0, 1.0 ]
+
+[[CameraPresets]]
+CameraOrigin = [ 5.4000000953674316, -8.1000003814697266, 4.4499998092651367 ]
+FarClipMeters = 5000.0
+Label = 'Overhead Crane'
+NearClipMeters = 0.10000000149011612
+TargetPoint = [ 0.0, 0.40000000596046448, 0.69999998807907104 ]
+VerticalFovRadians = 0.69813168048858643
+WorldUpAxis = [ 0.0, 0.0, 1.0 ]
+
+[[CameraPresets]]
+CameraOrigin = [ -7.4000000953674316, -8.8500003814697266, 1.9199999570846558 ]
+FarClipMeters = 5000.0
+Label = 'Crew BTS'
+NearClipMeters = 0.10000000149011612
+TargetPoint = [ 0.25, 0.40000000596046448, 1.1200000047683716 ]
+VerticalFovRadians = 0.73303830623626709
+WorldUpAxis = [ 0.0, 0.0, 1.0 ]
+
+[[MeasuredLuminaires]]
+BeamAxis = [ 0.87977349758148193, 0.40975749492645264, -0.24103383719921112 ]
+PeakIntensityRgb = [ 16.5, 15.199999809265137, 13.399999618530273 ]
+PhotometrySpacePath = 'Content/Photometry/StudioLobby1Cyclorama_IesLamp_1.PhotometrySpace'
+PlacementTitle = 'Photometric Key Fresnel'
+PositionWorld = [ -3.2804951667785645, -1.3779017925262451, 1.7787657976150513 ]
+RadiusMeters = 0.11999999731779099
+RangeMeters = 22.0
+ZeroAzimuthAxis = [ -0.42220547795295715, 0.90650010108947754, 0.0 ]
+
+[[MeasuredLuminaires]]
+BeamAxis = [ -0.88545870780944824, -0.43786421418190002, -0.15568502247333527 ]
+PeakIntensityRgb = [ 12.5, 13.0, 14.5 ]
+PhotometrySpacePath = 'Content/Photometry/StudioLobby1Cyclorama_IesLamp_2.PhotometrySpace'
+PlacementTitle = 'Photometric Rim Fresnel'
+PositionWorld = [ 4.0364341735839844, 2.1460390090942383, 1.5897026062011719 ]
+RadiusMeters = 0.11999999731779099
+RangeMeters = 22.0
+ZeroAzimuthAxis = [ 0.44326910376548767, -0.89638859033584595, 0.0 ]
+# === FRONTIER_BINARY_BOUNDARY ===
+                                           WPF2   &       š™>ôıÔ<       €ÿÿÁ  €?  €?  €?  €?XF—@¼)ó?Ç?              Hero Coupe Â· Cyclorama   vehicle-hero    B   ControlledIntegrator Â· Center hero vehicle under overhead softboxG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.<   Content/Geometry/Hero_Coupe_Cyclorama_732b91f3.GeometrySpace    6   Content/Materials/ObsidianGloss_5adfa2f0.MaterialSpace½?rª?n3Ó>       €ÿÿÁ  €?  €?  €?  €?‘ãE?‚š>ãE?               Hero Coupe Â· Cyclorama Wheel FL   vehicle-hero-wheel-fl   vehicle-hero0   Articulated Wheel Hub Â· Steer + Spin + FEM TyreG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.E   Content/Geometry/Hero_Coupe_Cyclorama_Wheel_FL_059199ee.GeometrySpace    :   Content/Materials/VehicleTireRubber_ad45a874.MaterialSpace…q…?b#z¿n3Ó>       €ÿÿÁ  €?  €?  €?  €?‘ãE?‚š>ãE?               Hero Coupe Â· Cyclorama Wheel FR   vehicle-hero-wheel-fr   vehicle-hero0   Articulated Wheel Hub Â· Steer + Spin + FEM TyreG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.E   Content/Geometry/Hero_Coupe_Cyclorama_Wheel_FR_8950d582.GeometrySpace    :   Content/Materials/VehicleTireRubber_ad45a874.MaterialSpaceAå¿¬ä¡?n3Ó>       €ÿÿÁ  €?  €?  €?  €?’ãE?‚š>ãE?               Hero Coupe Â· Cyclorama Wheel RL   vehicle-hero-wheel-rl   vehicle-hero0   Articulated Wheel Hub Â· Steer + Spin + FEM TyreG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.E   Content/Geometry/Hero_Coupe_Cyclorama_Wheel_RL_61a4bfb4.GeometrySpace    :   Content/Materials/VehicleTireRubber_ad45a874.MaterialSpace+¸¿øˆ¾n3Ó>       €ÿÿÁ  €?  €?  €?  €?’ãE?‚š>ãE?               Hero Coupe Â· Cyclorama Wheel RR   vehicle-hero-wheel-rr   vehicle-hero0   Articulated Wheel Hub Â· Steer + Spin + FEM TyreG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.E   Content/Geometry/Hero_Coupe_Cyclorama_Wheel_RR_72f8625c.GeometrySpace    :   Content/Materials/VehicleTireRubber_ad45a874.MaterialSpace33CÁš™™À           €  ÀÁ  €?  €?  €?  €?;K“@–Ãì?ıŠ?              Alpine GT Â· Outer Left Bay   vehicle-gt3    E   ControlledIntegrator Â· Parked outside cyclorama on outer slate floorG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.@   Content/Geometry/Alpine_GT_Outer_Left_Bay_125e61bf.GeometrySpace    7   Content/Materials/AlpineGT3White_0161e720.MaterialSpace¸x+Áİ““Ài®À>       €  ÀÁ  €?  €?  €?  €?m®@?øô•>i®@?           $   Alpine GT Â· Outer Left Bay Wheel FL   vehicle-gt3-wheel-fl   vehicle-gt30   Articulated Wheel Hub Â· Steer + Spin + FEM TyreG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.I   Content/Geometry/Alpine_GT_Outer_Left_Bay_Wheel_FL_71878fa7.GeometrySpace    :   Content/Materials/VehicleTireRubber_ad45a874.MaterialSpacer5ÁªåÀÀi®À>       €  ÀÁ  €?  €?  €?  €?m®@?øô•>i®@?           $   Alpine GT Â· Outer Left Bay Wheel FR   vehicle-gt3-wheel-fr   vehicle-gt30   Articulated Wheel Hub Â· Steer + Spin + FEM TyreG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.I   Content/Geometry/Alpine_GT_Outer_Left_Bay_Wheel_FR_c24e3dde.GeometrySpace    :   Content/Materials/VehicleTireRubber_ad45a874.MaterialSpace84PÁä¼eÀi®À>       €  ÀÁ  €?  €?  €?  €?l®@?øô•>i®@?           $   Alpine GT Â· Outer Left Bay Wheel RL   vehicle-gt3-wheel-rl   vehicle-gt30   Articulated Wheel Hub Â· Steer + Spin + FEM TyreG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.I   Content/Geometry/Alpine_GT_Outer_Left_Bay_Wheel_RL_84713406.GeometrySpace    :   Content/Materials/VehicleTireRubber_ad45a874.MaterialSpaceòJZÁ@0 Ài®À>       €  ÀÁ  €?  €?  €?  €?l®@?øô•>i®@?           $   Alpine GT Â· Outer Left Bay Wheel RR   vehicle-gt3-wheel-rr   vehicle-gt30   Articulated Wheel Hub Â· Steer + Spin + FEM TyreG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.I   Content/Geometry/Alpine_GT_Outer_Left_Bay_Wheel_RR_ea6f0bd4.GeometrySpace    :   Content/Materials/VehicleTireRubber_ad45a874.MaterialSpace33CAš™™À           €  Ã  €?  €?  €?  €?;K“@–Ãì?ıŠ?               Liquid Tourer Â· Outer Right Bay   vehicle-tourer    E   ControlledIntegrator Â· Parked outside cyclorama on outer slate floorG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.E   Content/Geometry/Liquid_Tourer_Outer_Right_Bay_967cec68.GeometrySpace    7   Content/Materials/LiquidTitanium_256421b6.MaterialSpacer5AªåÀÀi®À>       €  Ã  €?  €?  €?  €?m®@?øô•>i®@?           )   Liquid Tourer Â· Outer Right Bay Wheel FL   vehicle-tourer-wheel-fl   vehicle-tourer0   Articulated Wheel Hub Â· Steer + Spin + FEM TyreG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.N   Content/Geometry/Liquid_Tourer_Outer_Right_Bay_Wheel_FL_a0bcd325.GeometrySpace    :   Content/Materials/VehicleTireRubber_ad45a874.MaterialSpace¸x+AÜ““Ài®À>       €  Ã  €?  €?  €?  €?m®@?øô•>i®@?           )   Liquid Tourer Â· Outer Right Bay Wheel FR   vehicle-tourer-wheel-fr   vehicle-tourer0   Articulated Wheel Hub Â· Steer + Spin + FEM TyreG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.N   Content/Geometry/Liquid_Tourer_Outer_Right_Bay_Wheel_FR_8eaabca2.GeometrySpace    :   Content/Materials/VehicleTireRubber_ad45a874.MaterialSpaceòJZA@0 Ài®À>       €  Ã  €?  €?  €?  €?l®@?øô•>i®@?           )   Liquid Tourer Â· Outer Right Bay Wheel RL   vehicle-tourer-wheel-rl   vehicle-tourer0   Articulated Wheel Hub Â· Steer + Spin + FEM TyreG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.N   Content/Geometry/Liquid_Tourer_Outer_Right_Bay_Wheel_RL_3e9ac248.GeometrySpace    :   Content/Materials/VehicleTireRubber_ad45a874.MaterialSpace84PAä¼eÀi®À>       €  Ã  €?  €?  €?  €?l®@?øô•>i®@?           )   Liquid Tourer Â· Outer Right Bay Wheel RR   vehicle-tourer-wheel-rr   vehicle-tourer0   Articulated Wheel Hub Â· Steer + Spin + FEM TyreG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.N   Content/Geometry/Liquid_Tourer_Outer_Right_Bay_Wheel_RR_e7baf95f.GeometrySpace    :   Content/Materials/VehicleTireRubber_ad45a874.MaterialSpace    ÍÌL?                  €?  €?  €?  €?  A  XA  à@              Cyclorama Infinity Cove   studio-cyclorama    2   Procedural studio.cyclorama Â· seamless matte coveG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.?   Content/Geometry/Cyclorama_Infinity_Cove_0b6275c1.GeometrySpace    8   Content/Materials/StudioCyclorama_c4d380ab.MaterialSpace       €                  €?  €?  €?  €?  @B   BÍÌL=              Glossy Slate Studio Floor   studio-floor    D   Procedural studio.tiled_floor Â· uniform dark reflective slate floorG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.A   Content/Geometry/Glossy_Slate_Studio_Floor_e73eb65c.GeometrySpace    9   Content/Materials/StudioTiledFloor_79f42f0d.MaterialSpace       ?                  €?  €?  €?  €?  B  àAÂ5?              Ribbed Ceiling & Truss   studio-ceiling    =   Procedural studio.ceiling_truss Â· overhead grid & steel ribsG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.<   Content/Geometry/Ribbed_Ceiling_Truss_e2bcca6c.GeometrySpace    9   Content/Materials/StudioCeilingRib_a428b94a.MaterialSpace      €>R¸~@              €?  €?  €?  €?øSC@ˆÉ@Y9´>           "   Overhead Softbox & StudioKit Truss   rig-softbox-fixture    ]   StudioKit LightingTruss.glb + OverheadSoftboxBank.solidarc Â· suspended silk overhead softboxG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.H   Content/Geometry/Overhead_Softbox_StudioKit_Truss_d814a49e.GeometrySpace    8   Content/Materials/StudioDarkMetal_28d04a44.MaterialSpaceš™iÀffÆ¿           €¤òåB  €?  €?  €?  €?À­?M¹R?ù@               StudioKit 2kW Fresnel Spot Light   rig-key-fixture    f   StudioKit FresnelSpotLight.glb Â· tungsten fresnel with stepped lens, 4-leaf barn doors & junior standG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.H   Content/Geometry/StudioKit_2kW_Fresnel_Spot_Light_b46c9121.GeometrySpace    8   Content/Materials/StudioDarkMetal_28d04a44.MaterialSpaceš™iÀffÆ¿
+×#<       €¤òåB  €?  €?  €?  €?†?Nv>ğàç=              Key Fresnel Stand Sandbag   rig-key-tripod   rig-key-fixture4   StudioKit SandBag.glb Â· 10 kg cordura stand ballastG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.A   Content/Geometry/Key_Fresnel_Stand_Sandbag_8e74c63f.GeometrySpace    8   Content/Materials/StudioBlackFlag_0d208fbc.MaterialSpaceÍÌ\@ÍÌì¿           €Ş3ğÂ  €?  €?  €?  €?Õx©?Ú”?ŞX@               StudioKit Deep Parabolic Softbox   rig-umbrella-fixture    P   StudioKit ParabolicSoftbox.glb Â· 16-rib parabolic softbox on heavy studio standG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.H   Content/Geometry/StudioKit_Deep_Parabolic_Softbox_035169fe.GeometrySpace    =   Content/Materials/StudioUmbrellaSilver_ca35f068.MaterialSpaceÍÌ\@ÍÌì¿
+×#<       €Ş3ğÂ  €?  €?  €?  €?†?Nv>ğàç=              Parabolic Stand Sandbag   rig-umbrella-tripod   rig-umbrella-fixture4   StudioKit SandBag.glb Â· 10 kg cordura stand ballastG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.A   Content/Geometry/Key_Fresnel_Stand_Sandbag_8e74c63f.GeometrySpace    8   Content/Materials/StudioBlackFlag_0d208fbc.MaterialSpace33‹Àš™)@           €/tpB  €?  €?  €?  €?B[^?ÚÈA?WBó?           &   StudioKit Barn-Door Bi-Color LED Panel   rig-rim-fixture    S   StudioKit LedPanelLight.glb Â· RGBWW LED panel with barn doors, yoke & studio standG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.N   Content/Geometry/StudioKit_Barn_Door_Bi_Color_LED_Panel_6880fa02.GeometrySpace    8   Content/Materials/StudioDarkMetal_28d04a44.MaterialSpace33‹Àš™)@           €/tpB  €?  €?  €?  €?~ê>rm0?6é–=              Rim LED Stand Cable Coil   rig-rim-tripod   rig-rim-fixture?   StudioKit CableCoil.glb Â· DMX + mains power coil at stand baseG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.@   Content/Geometry/Rim_LED_Stand_Cable_Coil_96ffa074.GeometrySpace    8   Content/Materials/StudioRubberMat_acf3ad19.MaterialSpaceš™‘@š™@           €×¿~Â  €?  €?  €?  €?"Ã‚?½6?-µ@           "   StudioKit Strip Softbox Rim Strobe   rig-accent-fixture    N   StudioKit StripSoftbox.glb Â· 30x120 cm honeycomb strip softbox & studio standG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.J   Content/Geometry/StudioKit_Strip_Softbox_Rim_Strobe_5299086e.GeometrySpace    8   Content/Materials/StudioDarkMetal_28d04a44.MaterialSpaceš™‘@š™@
+×#<       €×¿~Â  €?  €?  €?  €?†?Nv>ğàç=              Strip Softbox Stand Sandbag   rig-accent-tripod   rig-accent-fixture4   StudioKit SandBag.glb Â· 10 kg cordura stand ballastG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.A   Content/Geometry/Key_Fresnel_Stand_Sandbag_8e74c63f.GeometrySpace    8   Content/Materials/StudioBlackFlag_0d208fbc.MaterialSpace  PÀ  ¸À           €æ&C  €?  €?  €?  €?[³e?â­ƒ?+kµ?              StudioKit Camera Tripod A   rig-cam-a-tripod    B   StudioKit CameraTripod.glb Â· twin-tube carbon tripod & fluid headG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.A   Content/Geometry/StudioKit_Camera_Tripod_A_b01db17b.GeometrySpace    8   Content/Materials/StudioDarkMetal_28d04a44.MaterialSpace  PÀ  ¸À¸µ?       €æ&C  €?  €?  €?  €?Y‚>D¾å>Cd„>           $   StudioKit Production Cinema Camera A   rig-cam-a-body   rig-cam-a-tripodZ   StudioKit ProductionCinemaCamera.glb Â· CNC cinema body, PL prime, matte box & SDI monitorG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.L   Content/Geometry/StudioKit_Production_Cinema_Camera_A_83afafd1.GeometrySpace    8   Content/Materials/StudioDarkMetal_28d04a44.MaterialSpace  €¾ffÎÀ           €«Ô1C  €?  €?  €?  €?¸@Úóµ>¿×?           !   StudioKit Motorized Camera Slider   rig-dolly-track-straight    M   StudioKit CameraSliderTrack.glb Â· belt-driven dual-rail carbon camera sliderG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.I   Content/Geometry/StudioKit_Motorized_Camera_Slider_5983ad6c.GeometrySpace    :   Content/Materials/StudioChromeMetal_58d5b212.MaterialSpace  €¾ffÎÀ`å?       €«Ô1C  €?  €?  €?  €?¼ã>=-f>}Áw>              StudioKit Compact Cinema Camera   rig-dolly-camera   rig-dolly-track-straightG   StudioKit CompactCinemaCamera.glb Â· motorized slider production cameraG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.G   Content/Geometry/StudioKit_Compact_Cinema_Camera_54c9ae01.GeometrySpace    8   Content/Materials/StudioDarkMetal_28d04a44.MaterialSpace33#@ÍÌ´À           €^DÃ  €?  €?  €?  €?MÙE?]Åb?¶ó½?              StudioKit Travel Tripod B   rig-cam-b-tripod    E   StudioKit BallHeadTravelTripod.glb Â· 4-stage carbon ball-head tripodG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.A   Content/Geometry/StudioKit_Travel_Tripod_B_3866db63.GeometrySpace    8   Content/Materials/StudioDarkMetal_28d04a44.MaterialSpace33#@ÍÌ´ÀÍÌ¼?       €^DÃ  €?  €?  €?  €?‰A >².q>ºıí=               StudioKit Medium Format Camera B   rig-cam-b-body   rig-cam-b-tripodT   StudioKit MediumFormatStudioCamera.glb Â· tethered 100MP medium-format studio cameraG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.H   Content/Geometry/StudioKit_Medium_Format_Camera_B_f08c5f93.GeometrySpace    8   Content/Materials/StudioDarkMetal_28d04a44.MaterialSpaceÍÌ¼@ffÎÀ           €‰4
+Ã  €?  €?  €?  €?L?°rH?{MÑ?           $   StudioKit Video Village Monitor Cart   prop-workstation    V   StudioKit VideoVillageCart.glb Â· calibrated 24-inch grading monitor & dual-shelf cartG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.L   Content/Geometry/StudioKit_Video_Village_Monitor_Cart_55edd760.GeometrySpace    8   Content/Materials/StudioDarkMetal_28d04a44.MaterialSpaceÍÌ´À33»À           €  ÀA  €?  €?  €?  €?&Æe?š¤?³_Ï>           +   StudioKit Apple-Boxes, Sandbag & Cable Coil   prop-grip-cases    I   StudioKit AppleBox.glb + SandBag.glb + CableCoil.glb Â· grip staging packG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.P   Content/Geometry/StudioKit_Apple_Boxes_Sandbag_Cable_Coil_654a1f86.GeometrySpace    :   Content/Materials/StudioTimberBench_08948952.MaterialSpaceff¾À  À           €9ïßB  €?  €?  €?  €?8¤|?ººÏ?B`%@           *   StudioKit C-Stand Solid Negative-Fill Flag   prop-cstand-flag    T   StudioKit CStandGripArm.glb + SolidFlag.glb + SandBag.glb Â· matte black cutter flagG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.R   Content/Geometry/StudioKit_C_Stand_Solid_Negative_Fill_Flag_2f912213.GeometrySpace    8   Content/Materials/StudioBlackFlag_0d208fbc.MaterialSpace33»@ffÀ           €fGâÂ  €?  €?  €?  €?ü©‘?‡P9?À@           "   StudioKit Silver Bounce Disc Stand   prop-cstand-reflector    N   StudioKit RoundReflector.glb Â· 107 cm collapsible silver bounce disc on standG   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.J   Content/Geometry/StudioKit_Silver_Bounce_Disc_Stand_9d65dada.GeometrySpace    =   Content/Materials/StudioUmbrellaSilver_ca35f068.MaterialSpaceî^Ü¿×û—?^2˜?              €?  €?  €?  €?Âõ>Âõ>Âõ>             Dynamic Emissive Orb   fx-emissive-orb    0   Live orbiting emissive GI sphere (color-cycling)G   Loaded from disk-backed Frontier .WorldSpace / .GeometrySpace resource.<   Content/Geometry/Dynamic_Emissive_Orb_94c55630.GeometrySpace    ;   Content/Materials/DynamicEmissiveOrb_0a2c55f5.MaterialSpace      

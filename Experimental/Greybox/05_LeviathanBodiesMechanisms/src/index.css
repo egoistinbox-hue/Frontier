@@ -1,0 +1,214 @@
+@import "tailwindcss";
+@import "@fontsource/barlow/latin-400.css";
+@import "@fontsource/barlow/latin-500.css";
+@import "@fontsource/barlow/latin-600.css";
+@import "@fontsource/barlow-condensed/latin-500.css";
+@import "@fontsource/barlow-condensed/latin-600.css";
+@import "@fontsource/barlow-condensed/latin-700.css";
+
+@theme {
+  --font-sans: "Barlow", system-ui, sans-serif;
+  --font-cond: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --color-hull: #17120e;
+  --color-plate: #231b15;
+  --color-line: #3b2f26;
+  --color-bone: #f3eadb;
+  --color-ash: #b9aa97;
+  --color-ember: #ff8a2a;
+  --color-sonar: #4be3cc;
+  --color-alarm: #ff5a3c;
+}
+
+:root {
+  color-scheme: dark;
+}
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+  background: #17120e;
+  color: var(--color-bone);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+@layer base {
+  button,
+  select,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+}
+button:not(:disabled),
+select {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 2px solid var(--color-ember);
+  outline-offset: 2px;
+}
+::selection {
+  background: var(--color-ember);
+  color: var(--color-hull);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+@layer components {
+  .panel {
+    background: rgb(23 18 14 / 0.88);
+    border: 1px solid rgb(243 234 219 / 0.09);
+    border-radius: 8px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 34px;
+    padding: 0 11px;
+    border-radius: 6px;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--color-bone);
+  }
+  .btn:hover:not(:disabled) {
+    background: rgb(243 234 219 / 0.1);
+  }
+  .btn:active:not(:disabled) {
+    background: rgb(243 234 219 / 0.17);
+  }
+  .btn:disabled {
+    opacity: 0.4;
+  }
+  .btn[aria-pressed="true"],
+  .btn[aria-pressed="true"]:hover:not(:disabled) {
+    background: var(--color-bone);
+    color: var(--color-hull);
+  }
+  .btn-main {
+    background: var(--color-ember);
+    color: #1d1108;
+    font-weight: 600;
+  }
+  .btn-main:hover:not(:disabled) {
+    background: #ffa155;
+  }
+  .field {
+    height: 34px;
+    border-radius: 6px;
+    border: 1px solid rgb(243 234 219 / 0.16);
+    background: rgb(0 0 0 / 0.28);
+    padding: 0 10px;
+    min-width: 0;
+  }
+  .field:hover {
+    border-color: rgb(243 234 219 / 0.3);
+  }
+  .scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(243 234 219 / 0.22) transparent;
+  }
+}
+
+input[type="range"] {
+  appearance: none;
+  height: 34px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(243 234 219 / 0.25);
+}
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--color-ember);
+}
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(243 234 219 / 0.25);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-ember);
+}
+
+/* World labels, positioned by the engine. */
+.labels > div {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  will-change: transform;
+}
+.tag {
+  font: 600 13px var(--font-cond);
+  letter-spacing: 0.01em;
+  color: var(--color-bone);
+  text-shadow: 0 0 3px #000, 0 1px 4px #000c;
+}
+.tag b {
+  font-weight: 600;
+  border-bottom: 2px solid var(--c, var(--color-alarm));
+}
+.tag i {
+  margin-left: 6px;
+  font-style: normal;
+  font-weight: 500;
+  color: #e6d9c4;
+}
+.tag.lev b {
+  font-size: 15px;
+  border: 0;
+  color: #ffb59f;
+}
+.tag.gate b {
+  font-size: 15px;
+}
+.tag.item {
+  color: #bfe9ff;
+}
+.ping {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--p);
+  --p: var(--color-sonar);
+}
+.ping.danger {
+  --p: var(--color-alarm);
+}
+.ping span {
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--p);
+  transform: rotate(45deg);
+  background: #0008;
+  animation: beat 0.9s ease-out infinite;
+}
+@keyframes beat {
+  0% {
+    box-shadow: 0 0 0 0 var(--p);
+  }
+  100% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ping span {
+    animation: none;
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "passed_checks": 193,
+  "failed_checks": 0,
+  "region_token_bytes": 8,
+  "sparse_edit_bytes": 32,
+  "naive_full_snapshot_bytes": 197376,
+  "genesis_manifest_bytes": 582,
+  "idle_tick_bytes": 0,
+  "single_env_mutation_bytes": 48,
+  "single_hydro_mutation_bytes": 54,
+  "single_crater_edit_bytes": 85,
+  "suppressed_out_of_aoi_bytes": 187,
+  "resync_single_region_bytes": 142,
+  "alignment_pulse_bytes": 28,
+  "toml_manifest_bytes": 3891,
+  "refresh_1024r_16p_us": 70.732,
+  "idle_delta_1024r_us": 1.306,
+  "procedural_sample_64x64_ms": 1.774,
+  "all_peers_converged": true,
+  "host_alignment_digest_hex": "0x9d889938ddba3e83"
+}

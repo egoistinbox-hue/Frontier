@@ -1,0 +1,4615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+      content="width=device-width,initial-scale=1.0">
+
+<title>FORMA F-07 — Aerodynamic Cargo Concept</title>
+
+<style>
+*{
+  box-sizing:border-box;
+  margin:0;
+  padding:0;
+}
+
+:root{
+  --ink:#24292c;
+  --muted:#858b8d;
+  --accent:#d67838;
+}
+
+body{
+  overflow:hidden;
+  font-family:Arial,Helvetica,sans-serif;
+  color:var(--ink);
+  background:
+    radial-gradient(
+      ellipse at 50% 35%,
+      #fafaf8 0%,
+      #efefeb 46%,
+      #d9dcda 100%
+    );
+}
+
+canvas{
+  display:block;
+  touch-action:none;
+}
+
+#viewport{
+  position:fixed;
+  inset:0;
+}
+
+header{
+  position:fixed;
+  top:36px;
+  left:42px;
+  right:42px;
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  pointer-events:none;
+}
+
+.logo{
+  font-size:29px;
+  font-weight:900;
+  letter-spacing:7px;
+}
+
+.logo span{
+  color:var(--accent);
+}
+
+.subtitle{
+  margin-top:8px;
+  font-size:10px;
+  color:var(--muted);
+  letter-spacing:2.6px;
+}
+
+.model{
+  text-align:right;
+}
+
+.model h2{
+  font-size:16px;
+  font-weight:500;
+  letter-spacing:4px;
+}
+
+.model p{
+  font-size:10px;
+  letter-spacing:2px;
+  color:var(--muted);
+  margin-top:9px;
+}
+
+.status{
+  position:fixed;
+  top:125px;
+  left:42px;
+  display:flex;
+  align-items:center;
+  gap:9px;
+  padding:10px 14px;
+  background:rgba(255,255,255,.48);
+  border:1px solid rgba(255,255,255,.7);
+  border-radius:50px;
+  font-size:10px;
+  letter-spacing:1.6px;
+  color:#65706f;
+  backdrop-filter:blur(14px);
+  pointer-events:none;
+}
+
+.status-dot{
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:#679374;
+  transition:background .3s;
+}
+
+.status-dot.open{
+  background:#db8849;
+}
+
+.status-dot.moving{
+  background:#db8849;
+  animation:pulse .8s infinite alternate;
+}
+
+@keyframes pulse{
+  from{opacity:.35;}
+  to{opacity:1;}
+}
+
+.bottom-ui{
+  position:fixed;
+  bottom:29px;
+  left:50%;
+  transform:translateX(-50%);
+  width:max-content;
+  max-width:96vw;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:15px;
+}
+
+.controls{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:center;
+  gap:12px;
+  max-width:96vw;
+  padding:11px 15px;
+  background:rgba(255,255,255,.77);
+  border:1px solid rgba(255,255,255,.95);
+  backdrop-filter:blur(22px);
+  border-radius:21px;
+  box-shadow:0 12px 45px rgba(37,45,48,.11);
+}
+
+.group{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:4px;
+}
+
+.divider{
+  width:1px;
+  height:26px;
+  background:#dbdddc;
+}
+
+button{
+  border:0;
+  outline:none;
+  background:transparent;
+  font-family:inherit;
+  color:#586064;
+  font-size:11px;
+  font-weight:600;
+  border-radius:11px;
+  padding:13px 15px;
+  cursor:pointer;
+  transition:
+    background .2s,
+    color .2s,
+    transform .2s;
+  white-space:nowrap;
+}
+
+button:hover{
+  background:#e8ebea;
+}
+
+button:active{
+  transform:scale(.96);
+}
+
+button:focus-visible{
+  outline:2px solid #d67838;
+  outline-offset:3px;
+}
+
+button.active{
+  background:#282e31;
+  color:#fff;
+}
+
+#doors{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  background:#e9ecea;
+}
+
+#doors:hover{
+  background:#dce1df;
+}
+
+#doors.active{
+  background:#b96332;
+  color:white;
+}
+
+button svg{
+  width:16px;
+  height:16px;
+  stroke:currentColor;
+  stroke-width:1.6;
+  fill:none;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+
+.swatch{
+  width:23px;
+  height:23px;
+  margin:4px;
+  padding:0;
+  border-radius:50%;
+  background:var(--color);
+  border:1px solid #00000015;
+}
+
+.swatch:hover{
+  background:var(--color);
+  transform:scale(1.15);
+}
+
+.swatch.selected{
+  outline:1px solid #353d40;
+  outline-offset:3px;
+}
+
+.hint{
+  color:#8a9090;
+  font-size:10px;
+  letter-spacing:1.5px;
+  text-align:center;
+  pointer-events:none;
+}
+
+.specifications{
+  position:fixed;
+  bottom:43px;
+  left:42px;
+  display:flex;
+  flex-direction:column;
+  gap:9px;
+  pointer-events:none;
+}
+
+.specifications strong{
+  font-size:11px;
+  letter-spacing:2px;
+  font-weight:600;
+}
+
+.specifications span{
+  color:#858c8d;
+  font-size:10px;
+  letter-spacing:1px;
+}
+
+#loading{
+  position:fixed;
+  inset:0;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  background:#eeefeb;
+  z-index:100;
+  transition:opacity .65s;
+}
+
+#loading strong{
+  font-size:26px;
+  letter-spacing:8px;
+}
+
+#loading span{
+  margin-top:16px;
+  font-size:10px;
+  color:#8a9090;
+  letter-spacing:3px;
+}
+
+.loading-line{
+  width:140px;
+  height:2px;
+  background:#d6d9d8;
+  margin-top:24px;
+  overflow:hidden;
+}
+
+.loading-line:after{
+  content:"";
+  display:block;
+  width:60%;
+  height:100%;
+  background:#363d40;
+  animation:loading 1.2s infinite;
+}
+
+@keyframes loading{
+  from{transform:translateX(-110%);}
+  to{transform:translateX(180%);}
+}
+
+@media(max-width:1150px){
+  .specifications{display:none;}
+}
+
+@media(max-width:800px){
+  header{
+    top:24px;
+    left:22px;
+    right:22px;
+  }
+
+  .logo{font-size:23px;}
+
+  .subtitle{
+    font-size:8px;
+    letter-spacing:1.3px;
+  }
+
+  .model h2{
+    font-size:12px;
+    letter-spacing:2px;
+  }
+
+  .model p{
+    font-size:8px;
+    letter-spacing:1px;
+  }
+
+  .status{
+    top:92px;
+    left:20px;
+    font-size:9px;
+  }
+
+  .bottom-ui{
+    bottom:15px;
+    gap:10px;
+  }
+
+  .controls{
+    padding:9px;
+    gap:6px;
+    border-radius:18px;
+  }
+
+  .divider{display:none;}
+
+  button{
+    padding:11px;
+    font-size:10px;
+  }
+
+  .hint{
+    font-size:9px;
+    letter-spacing:1px;
+  }
+
+  .swatch{
+    width:21px;
+    height:21px;
+  }
+}
+</style>
+
+<script type="importmap">
+{
+  "imports":{
+    "three":"https://unpkg.com/three@0.169.0/build/three.module.js",
+    "three/addons/":"https://unpkg.com/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+
+<body>
+
+<div id="viewport"></div>
+
+<header>
+  <div>
+    <div class="logo">FORMA<span>.</span></div>
+    <div class="subtitle">INDUSTRIAL DESIGN STUDIO</div>
+  </div>
+
+  <div class="model">
+    <h2>F–07 / CARGO</h2>
+    <p>AERODYNAMIC SERIES · 02</p>
+  </div>
+</header>
+
+<div class="status">
+  <div id="statusDot" class="status-dot"></div>
+  <span id="statusText">CARGO SECURED</span>
+</div>
+
+<div class="specifications">
+  <strong>F–07</strong>
+  <span>6 WHEELS / 2 AXLES</span>
+  <span>DOUBLE SWING DOORS</span>
+  <span>ALUMINUM CARGO BODY</span>
+</div>
+
+<div class="bottom-ui">
+
+  <div class="hint">
+    DRAG TO ORBIT · SCROLL TO ZOOM · D TO OPERATE DOORS
+  </div>
+
+  <div class="controls">
+
+    <div class="group">
+      <button class="swatch selected"
+        style="--color:#e9e6dc"
+        data-color="#e9e6dc"
+        aria-label="Porcelain white"></button>
+
+      <button class="swatch"
+        style="--color:#a3adae"
+        data-color="#a3adae"
+        aria-label="Titanium silver"></button>
+
+      <button class="swatch"
+        style="--color:#343e45"
+        data-color="#343e45"
+        aria-label="Graphite"></button>
+
+      <button class="swatch"
+        style="--color:#3c6172"
+        data-color="#3c6172"
+        aria-label="Ocean blue"></button>
+
+      <button class="swatch"
+        style="--color:#a94736"
+        data-color="#a94736"
+        aria-label="Red"></button>
+
+      <button class="swatch"
+        style="--color:#a5ac94"
+        data-color="#a5ac94"
+        aria-label="Sage"></button>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="group">
+      <button data-view="hero" class="active">3/4</button>
+      <button data-view="front">Front</button>
+      <button data-view="side">Side</button>
+      <button data-view="rear">Rear</button>
+      <button data-view="cargo">Cargo</button>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="group">
+
+      <button id="doors">
+
+        <svg viewBox="0 0 24 24">
+          <path d="M3 4h18v16H3z"/>
+          <path d="M12 4v16M9 10v4M15 10v4"/>
+        </svg>
+
+        <span id="doorLabel">Open rear</span>
+      </button>
+
+      <button id="lights">Lights</button>
+      <button id="rotate">360°</button>
+
+    </div>
+
+  </div>
+</div>
+
+<div id="loading">
+  <strong>FORMA.</strong>
+  <span>ASSEMBLING F–07</span>
+  <div class="loading-line"></div>
+</div>
+
+<script>
+(function () {
+  function showError(label, detail) {
+    const loading = document.getElementById('loading');
+    if (!loading) return;
+    loading.style.opacity = '1';
+    loading.style.background = '#1b1f22';
+    loading.style.color = '#f4c6c0';
+    loading.style.padding = '32px';
+    loading.style.textAlign = 'left';
+    loading.style.fontFamily = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+    loading.innerHTML =
+      '<div style="max-width:680px;border:1px solid rgba(244,198,192,.35);padding:20px;border-radius:10px;background:rgba(0,0,0,.3)">' +
+      '<div style="font-size:12px;letter-spacing:3px;font-weight:700;margin-bottom:10px">' + label + '</div>' +
+      '<pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-size:12px;color:#fff">' +
+      String(detail).replace(/[&<>]/g, function (c) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c];
+      }) +
+      '</pre></div>';
+  }
+
+  window.addEventListener('error', function (e) {
+    const loc = e.filename ? '\n@ ' + e.filename + ':' + e.lineno + ':' + e.colno : '';
+    showError('3D VIEWER ERROR', (e.message || 'Unknown script error') + loc);
+  });
+
+  window.addEventListener('unhandledrejection', function (e) {
+    const reason = e.reason && (e.reason.stack || e.reason.message) ? (e.reason.stack || e.reason.message) : e.reason;
+    showError('3D VIEWER ERROR', 'Unhandled rejection:\n' + reason);
+  });
+
+  setTimeout(function () {
+    const loading = document.getElementById('loading');
+    if (loading && loading.style.opacity !== '0') {
+      showError(
+        'ASSEMBLING TIMED OUT',
+        'The 3D module has not finished initializing yet. Check that WebGL is enabled and unpkg.com is reachable.'
+      );
+    }
+  }, 15000);
+})();
+</script>
+
+<script type="module">
+
+import * as THREE from 'three';
+
+import {OrbitControls} from
+  'three/addons/controls/OrbitControls.js';
+
+import {RoundedBoxGeometry} from
+  'three/addons/geometries/RoundedBoxGeometry.js';
+
+
+// ====================================================
+// 01. RENDERER AND SCENE
+// ====================================================
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(
+  32,
+  innerWidth / innerHeight,
+  0.04,
+  150
+);
+
+const renderer = new THREE.WebGLRenderer({
+  antialias:true,
+  alpha:true,
+  powerPreference:'high-performance'
+});
+
+renderer.setSize(innerWidth,innerHeight);
+
+renderer.setPixelRatio(
+  Math.min(devicePixelRatio,2)
+);
+
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.07;
+
+document.getElementById('viewport')
+  .appendChild(renderer.domElement);
+
+const controls = new OrbitControls(
+  camera,
+  renderer.domElement
+);
+
+controls.enableDamping = true;
+controls.dampingFactor = 0.067;
+controls.enablePan = false;
+controls.minDistance = 2.2;
+controls.maxDistance = 36;
+controls.minPolarAngle = 0.12;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.autoRotateSpeed = 1.15;
+controls.target.set(0,1.67,0);
+
+const truck = new THREE.Group();
+
+scene.add(truck);
+
+const PI = Math.PI;
+const TAU = PI * 2;
+
+const clamp = THREE.MathUtils.clamp;
+const lerp = THREE.MathUtils.lerp;
+
+
+// ====================================================
+// 02. AUTOMOTIVE STUDIO LIGHTING
+// ====================================================
+
+const ambient = new THREE.AmbientLight(0xffffff, 1.1);
+scene.add(ambient);
+
+const studioKey = new THREE.DirectionalLight(0xd8f5ed, 1.5);
+studioKey.position.set(5, 8, 10);
+scene.add(studioKey);
+
+scene.add(
+  new THREE.HemisphereLight(
+    0xfffdf8,
+    0xb3bdc6,
+    0.87
+  )
+);
+
+const sun = new THREE.DirectionalLight(
+  0xfff7e9,
+  2.7
+);
+
+sun.position.set(5,9,6);
+sun.castShadow = true;
+
+sun.shadow.mapSize.set(2048,2048);
+
+Object.assign(sun.shadow.camera,{
+  left:-6.5,
+  right:6.5,
+  top:6.5,
+  bottom:-6.5,
+  near:0.5,
+  far:30
+});
+
+sun.shadow.camera.updateProjectionMatrix();
+
+sun.shadow.bias = -0.00022;
+sun.shadow.normalBias = 0.012;
+
+scene.add(sun);
+
+const rimLight = new THREE.DirectionalLight(
+  0xe1efff,
+  1.32
+);
+
+rimLight.position.set(-6,5,-6);
+scene.add(rimLight);
+
+const frontFill = new THREE.DirectionalLight(
+  0xffffff,
+  0.65
+);
+
+frontFill.position.set(-3,5,8);
+scene.add(frontFill);
+
+
+// ====================================================
+// 03. MATERIALS
+// ====================================================
+
+function material(
+  color,
+  metalness=0,
+  roughness=0.5,
+  extra={}
+){
+  return new THREE.MeshStandardMaterial({
+    color,
+    metalness,
+    roughness,
+    ...extra
+  });
+}
+
+const paint = new THREE.MeshPhysicalMaterial({
+  color:0xe9e6dc,
+  metalness:0.26,
+  roughness:0.255,
+  clearcoat:1,
+  clearcoatRoughness:0.15,
+  envMapIntensity:1.12
+});
+
+const cargoPaint = material(
+  0xdedfd9,0.29,0.4
+);
+
+const aluminum = material(
+  0xbcc3c5,0.82,0.27
+);
+
+const polished = material(
+  0xe6e9e8,0.93,0.15
+);
+
+const brushed = material(
+  0x929b9f,0.78,0.37
+);
+
+const satin = material(
+  0x7e898f,0.68,0.36
+);
+
+const rubber = material(
+  0x111416,0.025,0.69
+);
+
+const tire = material(
+  0x171a1c,0.025,0.84
+);
+
+const tread = material(
+  0x1d2023,0.02,0.87
+);
+
+const black = material(
+  0x11171b,0.23,0.37
+);
+
+const pianoBlack = new THREE.MeshPhysicalMaterial({
+  color:0x101519,
+  metalness:0.33,
+  roughness:0.19,
+  clearcoat:0.87,
+  clearcoatRoughness:0.15
+});
+
+const recess = material(
+  0x070a0c,0.05,0.82
+);
+
+const chassisMat = material(
+  0x292f34,0.6,0.48
+);
+
+const trim = material(
+  0x414b50,0.64,0.33
+);
+
+const seam = material(
+  0x3e4548,0.21,0.53
+);
+
+const glass = new THREE.MeshPhysicalMaterial({
+  color:0x1a2b37,
+  metalness:0.39,
+  roughness:0.095,
+  clearcoat:1,
+  clearcoatRoughness:0.06,
+  envMapIntensity:1.48
+});
+
+const mirrorGlass = new THREE.MeshPhysicalMaterial({
+  color:0x8da1aa,
+  metalness:0.98,
+  roughness:0.055,
+  clearcoat:1,
+  clearcoatRoughness:0.045
+});
+
+const lens = new THREE.MeshPhysicalMaterial({
+  color:0x76909e,
+  transparent:true,
+  opacity:0.22,
+  roughness:0.075,
+  metalness:0.13,
+  clearcoat:1,
+  clearcoatRoughness:0.05,
+  depthWrite:false,
+  side:THREE.DoubleSide
+});
+
+const lamp = new THREE.MeshPhysicalMaterial({
+  color:0xdbe6ea,
+  metalness:0.46,
+  roughness:0.14,
+  clearcoat:1,
+  emissive:0xe4f5ff,
+  emissiveIntensity:0.12
+});
+
+const led = material(
+  0xeaf5ff,
+  0.17,
+  0.19,
+  {
+    emissive:0xd9f0ff,
+    emissiveIntensity:0.48
+  }
+);
+
+const amber = material(
+  0xe99425,
+  0.21,
+  0.23,
+  {
+    emissive:0xff7200,
+    emissiveIntensity:0.21
+  }
+);
+
+const red = material(
+  0x9c0d13,
+  0.28,
+  0.21,
+  {
+    emissive:0xe00000,
+    emissiveIntensity:0.23
+  }
+);
+
+const cargoWall = material(
+  0xc4c8c3,0.10,0.61
+);
+
+const cargoFloor = material(
+  0x7c8586,0.57,0.56
+);
+
+const cargoLamp = material(
+  0xe7f1ed,
+  0.1,
+  0.22,
+  {
+    emissive:0xe1f5ff,
+    emissiveIntensity:0.2
+  }
+);
+
+
+// ====================================================
+// 04. REUSABLE GEOMETRY HELPERS
+// ====================================================
+
+function mesh(
+  geometry,
+  mat,
+  parent=truck
+){
+  const object = new THREE.Mesh(geometry,mat);
+
+  object.castShadow = true;
+  object.receiveShadow = true;
+
+  parent.add(object);
+
+  return object;
+}
+
+function box(
+  w,h,d,
+  x,y,z,
+  mat,
+  radius=0,
+  parent=truck,
+  segments=4
+){
+  let geometry;
+
+  if(radius>0){
+    const r = Math.min(radius,w/2,h/2,d/2);
+
+    geometry = new RoundedBoxGeometry(
+      w,h,d,segments,r
+    );
+  }else{
+    geometry = new THREE.BoxGeometry(w,h,d);
+  }
+
+  const object = mesh(geometry,mat,parent);
+
+  object.position.set(x,y,z);
+
+  return object;
+}
+
+function panel(
+  w,h,d,r,
+  x,y,z,
+  mat,
+  parent=truck
+){
+  const baseDepth = Math.max(d,r*2.05);
+
+  const object = box(
+    w,h,baseDepth,
+    x,y,z,
+    mat,r,parent,7
+  );
+
+  object.scale.z = d/baseDepth;
+
+  return object;
+}
+
+function cylinder(
+  radius,height,
+  x,y,z,
+  mat,
+  axis='y',
+  parent=truck,
+  segments=40
+){
+  const object = mesh(
+    new THREE.CylinderGeometry(
+      radius,radius,height,segments
+    ),
+    mat,
+    parent
+  );
+
+  if(axis==='x') object.rotation.z = PI/2;
+  if(axis==='z') object.rotation.x = PI/2;
+
+  object.position.set(x,y,z);
+
+  return object;
+}
+
+function ring(
+  radius,thickness,
+  x,y,z,
+  mat,
+  parent=truck
+){
+  const object = mesh(
+    new THREE.TorusGeometry(
+      radius,thickness,12,72
+    ),
+    mat,
+    parent
+  );
+
+  object.rotation.y = PI/2;
+  object.position.set(x,y,z);
+
+  return object;
+}
+
+function rod(
+  a,b,radius,
+  mat,
+  parent=truck
+){
+  const v1 = new THREE.Vector3(...a);
+  const v2 = new THREE.Vector3(...b);
+
+  const direction = v2.clone().sub(v1);
+
+  const object = mesh(
+    new THREE.CylinderGeometry(
+      radius,radius,direction.length(),14
+    ),
+    mat,
+    parent
+  );
+
+  object.position.copy(v1).lerp(v2,0.5);
+
+  object.quaternion.setFromUnitVectors(
+    new THREE.Vector3(0,1,0),
+    direction.normalize()
+  );
+
+  return object;
+}
+
+function tube(
+  points,radius,
+  mat,
+  parent=truck
+){
+  const curve = new THREE.CatmullRomCurve3(
+    points.map(p=>new THREE.Vector3(...p))
+  );
+
+  const geometry = new THREE.TubeGeometry(
+    curve,
+    Math.max(28,points.length*7),
+    radius,
+    10,
+    false
+  );
+
+  return mesh(geometry,mat,parent);
+}
+
+function sphere(
+  radius,x,y,z,
+  mat,parent=truck
+){
+  const object = mesh(
+    new THREE.SphereGeometry(radius,32,20),
+    mat,
+    parent
+  );
+
+  object.position.set(x,y,z);
+
+  return object;
+}
+
+function sidePanel(
+  points,x,
+  mat,
+  radius=0.04,
+  depth=0.012,
+  parent=truck
+){
+  const shape = new THREE.Shape();
+
+  const pts = points.map(
+    ([z,y])=>new THREE.Vector2(-z,y)
+  );
+
+  const corners = pts.map((p,i)=>{
+
+    const previous = pts[
+      (i-1+pts.length)%pts.length
+    ];
+
+    const next = pts[(i+1)%pts.length];
+
+    const amount = Math.min(
+      radius,
+      p.distanceTo(previous)*0.42,
+      p.distanceTo(next)*0.42
+    );
+
+    return {
+      start:p.clone().add(
+        previous.clone().sub(p)
+          .normalize().multiplyScalar(amount)
+      ),
+
+      point:p,
+
+      end:p.clone().add(
+        next.clone().sub(p)
+          .normalize().multiplyScalar(amount)
+      )
+    };
+  });
+
+  shape.moveTo(
+    corners[0].start.x,
+    corners[0].start.y
+  );
+
+  for(const c of corners){
+    shape.lineTo(c.start.x,c.start.y);
+
+    shape.quadraticCurveTo(
+      c.point.x,c.point.y,
+      c.end.x,c.end.y
+    );
+  }
+
+  shape.closePath();
+
+  const geometry = new THREE.ExtrudeGeometry(
+    shape,
+    {
+      depth,
+      bevelEnabled:false,
+      curveSegments:12
+    }
+  );
+
+  const object = mesh(geometry,mat,parent);
+
+  object.rotation.y = PI/2;
+  object.position.x = x-depth/2;
+
+  return object;
+}
+
+// Procedural repeated details using GPU instancing.
+
+function instances(
+  geometry,
+  mat,
+  transforms,
+  parent=truck
+){
+  const object = new THREE.InstancedMesh(
+    geometry,
+    mat,
+    transforms.length
+  );
+
+  const temp = new THREE.Object3D();
+
+  transforms.forEach((t,i)=>{
+
+    temp.position.set(...t.position);
+    temp.rotation.set(...(t.rotation||[0,0,0]));
+    temp.scale.set(...(t.scale||[1,1,1]));
+
+    temp.updateMatrix();
+
+    object.setMatrixAt(i,temp.matrix);
+  });
+
+  object.castShadow = true;
+  object.receiveShadow = true;
+
+  parent.add(object);
+
+  return object;
+}
+
+
+// ====================================================
+// 05. CHASSIS / SUSPENSION / UNDERBODY
+// ====================================================
+
+for(const s of [-1,1]){
+
+  box(
+    0.137,0.247,6.88,
+    s*0.49,0.77,-0.01,
+    chassisMat,0.023
+  );
+
+  box(
+    0.167,0.034,6.86,
+    s*0.49,0.905,-0.01,
+    black,0.009
+  );
+}
+
+for(let z=-3.23;z<3.3;z+=0.65){
+  box(
+    1.19,0.137,0.08,
+    0,0.79,z,
+    chassisMat,0.012
+  );
+}
+
+for(const z of [2.27,-2.21]){
+
+  cylinder(
+    0.087,2.13,
+    0,0.525,z,
+    chassisMat,'x'
+  );
+
+  cylinder(
+    0.17,0.355,
+    0,0.525,z,
+    black,'x'
+  );
+
+  for(const s of [-1,1]){
+
+    for(let i=0;i<4;i++){
+
+      box(
+        0.085,0.023,1.03-i*0.135,
+        s*0.64,0.59+i*0.024,z,
+        chassisMat,0.008
+      );
+    }
+
+    rod(
+      [s*0.71,0.54,z],
+      [s*0.71,0.88,z+0.2],
+      0.038,
+      brushed
+    );
+
+    rod(
+      [s*0.71,0.72,z+0.1],
+      [s*0.71,0.9,z+0.215],
+      0.023,
+      polished
+    );
+  }
+}
+
+for(const s of [-1,1]){
+
+  box(
+    0.42,0.47,1.18,
+    s*0.89,0.68,0,
+    s===1?aluminum:chassisMat,
+    0.108
+  );
+
+  for(const z of [-0.39,0.39]){
+
+    box(
+      0.435,0.485,0.044,
+      s*0.89,0.68,z,
+      trim,0.015
+    );
+  }
+
+  box(
+    0.09,0.087,2.38,
+    s*1.135,0.6,0.14,
+    brushed,0.025
+  );
+
+  box(
+    0.081,0.071,2.35,
+    s*1.135,0.82,0.14,
+    aluminum,0.019
+  );
+
+  for(const z of [-0.83,1.12]){
+
+    box(
+      0.064,0.35,0.076,
+      s*1.105,0.75,z,
+      chassisMat,0.013
+    );
+  }
+}
+
+cylinder(
+  0.064,0.03,
+  0.89,0.927,0.23,
+  black
+);
+
+
+// ====================================================
+// 06. HOLLOW CARGO BODY
+// ====================================================
+
+const cargoFront = 1.395;
+const cargoRear = -3.6;
+
+const cargoLength = cargoFront-cargoRear;
+const cargoCenter = (cargoFront+cargoRear)/2;
+
+// Structural base.
+
+box(
+  2.50,0.15,cargoLength+0.025,
+  0,1.12,cargoCenter,
+  aluminum,0.032
+);
+
+box(
+  2.425,0.055,cargoLength-0.025,
+  0,1.014,cargoCenter,
+  chassisMat,0.012
+);
+
+// Interior floor.
+
+box(
+  2.336,0.055,cargoLength-0.075,
+  0,1.208,cargoCenter,
+  cargoFloor,0.008
+);
+
+// Extruded floor ribs.
+
+const floorRibs = [];
+
+for(let i=0;i<43;i++){
+
+  floorRibs.push({
+    position:[
+      -1.115+i*0.0531,
+      1.239,
+      cargoCenter
+    ]
+  });
+}
+
+instances(
+  new THREE.BoxGeometry(
+    0.021,0.008,cargoLength-0.13
+  ),
+  brushed,
+  floorRibs
+);
+
+// Outer roof.
+
+box(
+  2.487,0.095,cargoLength,
+  0,3.558,cargoCenter,
+  cargoPaint,0.043
+);
+
+// Interior ceiling.
+
+box(
+  2.34,0.036,cargoLength-0.08,
+  0,3.49,cargoCenter,
+  cargoWall,0.008
+);
+
+// Front bulkhead.
+
+box(
+  2.459,2.391,0.107,
+  0,2.351,cargoFront-0.045,
+  cargoPaint,0.036
+);
+
+box(
+  2.319,2.235,0.037,
+  0,2.355,cargoFront-0.115,
+  cargoWall,0.008
+);
+
+for(let i=-3;i<=3;i++){
+
+  box(
+    0.043,2.181,0.025,
+    i*0.314,2.353,1.248,
+    aluminum,0.007
+  );
+}
+
+// Left and right hollow walls.
+
+for(const s of [-1,1]){
+
+  box(
+    0.099,2.392,cargoLength,
+    s*1.187,2.352,cargoCenter,
+    cargoPaint,0.037
+  );
+
+  box(
+    0.029,2.248,cargoLength-0.108,
+    s*1.128,2.355,cargoCenter,
+    cargoWall,0.007
+  );
+
+  // Outer extrusion rails.
+
+  for(const y of [1.212,3.52]){
+
+    box(
+      0.061,0.083,cargoLength,
+      s*1.235,y,cargoCenter,
+      aluminum,0.021
+    );
+
+    box(
+      0.009,0.012,cargoLength-0.09,
+      s*1.269,y-0.011,cargoCenter,
+      brushed,0.003
+    );
+  }
+
+  // Structural corner pillars.
+
+  for(const z of [
+    cargoRear+0.045,
+    cargoFront-0.045
+  ]){
+
+    box(
+      0.092,2.425,0.108,
+      s*1.216,2.35,z,
+      aluminum,0.027
+    );
+
+    box(
+      0.012,2.35,0.019,
+      s*1.264,2.35,z,
+      polished,0.005
+    );
+  }
+
+  // Subtle exterior panel seams.
+
+  for(let i=1;i<6;i++){
+
+    const z = cargoRear+cargoLength*i/6;
+
+    box(
+      0.008,2.22,0.008,
+      s*1.238,2.36,z,
+      aluminum,0.002
+    );
+  }
+
+  box(
+    0.034,0.052,cargoLength-0.15,
+    s*1.245,1.412,cargoCenter,
+    aluminum,0.013
+  );
+
+  // Interior pillars.
+
+  for(let i=0;i<9;i++){
+
+    const z = -3.40+i*0.568;
+
+    box(
+      0.038,2.18,0.053,
+      s*1.101,2.35,z,
+      aluminum,0.009
+    );
+  }
+
+  // Interior horizontal cargo securing rails.
+
+  for(const y of [1.675,2.407]){
+
+    box(
+      0.043,0.079,cargoLength-0.25,
+      s*1.08,y,cargoCenter,
+      brushed,0.009
+    );
+
+    const slots = [];
+
+    for(let i=0;i<34;i++){
+
+      slots.push({
+        position:[
+          s*1.055,
+          y,
+          -3.386+i*0.137
+        ]
+      });
+    }
+
+    instances(
+      new THREE.BoxGeometry(
+        0.009,0.031,0.067
+      ),
+      trim,
+      slots
+    );
+  }
+
+  // Protective lower interior kick plates.
+
+  box(
+    0.039,0.21,cargoLength-0.20,
+    s*1.094,1.356,cargoCenter,
+    brushed,0.009
+  );
+
+  // Rivets.
+
+  const rivets = [];
+
+  for(let i=0;i<24;i++){
+
+    const z =
+      cargoRear+0.14+
+      i*(cargoLength-0.28)/23;
+
+    for(const y of [1.216,3.52]){
+
+      rivets.push({
+        position:[s*1.268,y,z],
+        rotation:[0,0,PI/2]
+      });
+    }
+  }
+
+  instances(
+    new THREE.CylinderGeometry(
+      0.0085,0.0085,0.009,10
+    ),
+    brushed,
+    rivets
+  );
+
+  // Side marker lighting.
+
+  for(const z of [-3.33,-1.26,1.12]){
+
+    box(
+      0.033,0.056,0.145,
+      s*1.267,1.105,z,
+      rubber,0.014
+    );
+
+    box(
+      0.014,0.035,0.118,
+      s*1.289,1.105,z,
+      amber,0.006
+    );
+  }
+
+  for(const z of [-3.437,1.25]){
+
+    box(
+      0.025,0.041,0.103,
+      s*1.264,3.53,z,
+      z>0?amber:red,
+      0.012
+    );
+  }
+}
+
+// Ceiling cross-members.
+
+for(let i=0;i<10;i++){
+
+  box(
+    2.20,0.037,0.053,
+    0,3.449,-3.34+i*0.503,
+    aluminum,0.008
+  );
+}
+
+// Interior LED fixtures.
+
+const interiorLights = [];
+
+for(const z of [-2.65,-1.08,0.49]){
+
+  box(
+    0.54,0.044,0.128,
+    0,3.437,z,
+    brushed,0.014
+  );
+
+  box(
+    0.46,0.017,0.09,
+    0,3.409,z,
+    cargoLamp,0.008
+  );
+
+  const light = new THREE.PointLight(
+    0xe5f2ff,
+    0,
+    3.4,
+    2
+  );
+
+  light.position.set(0,3.18,z);
+
+  truck.add(light);
+
+  interiorLights.push(light);
+}
+
+
+// ====================================================
+// 07. REAR STRUCTURAL FRAME
+// ====================================================
+
+const rearFrameZ = -3.618;
+
+for(const s of [-1,1]){
+
+  box(
+    0.106,2.39,0.105,
+    s*1.184,2.353,rearFrameZ,
+    aluminum,0.019
+  );
+
+  box(
+    0.032,2.29,0.044,
+    s*1.124,2.351,-3.66,
+    rubber,0.01
+  );
+}
+
+box(
+  2.36,0.098,0.118,
+  0,3.504,rearFrameZ,
+  aluminum,0.019
+);
+
+box(
+  2.36,0.093,0.141,
+  0,1.187,rearFrameZ,
+  aluminum,0.017
+);
+
+box(
+  2.218,0.018,0.14,
+  0,1.242,-3.588,
+  brushed,0.004
+);
+
+// Rear upper marker lights.
+
+for(const x of [-1.03,-0.17,0,0.17,1.03]){
+
+  panel(
+    0.085,0.03,0.021,0.013,
+    x,3.532,-3.682,
+    red
+  );
+}
+
+
+// ====================================================
+// 08. FUNCTIONAL DOUBLE REAR DOORS
+// ====================================================
+
+const doorAssemblies = [];
+
+const hingeX = 1.174;
+const hingeZ = -3.701;
+
+const doorWidth = 1.151;
+const doorHeight = 2.232;
+
+const doorCenterY = 2.347;
+
+function doorBolt(
+  parent,x,y,z,
+  radius=0.01
+){
+  return cylinder(
+    radius,0.012,
+    x,y,z,
+    polished,'z',parent,6
+  );
+}
+
+function createCargoDoor(s){
+
+  // Each door rotates around its own actual hinge pin.
+
+  const pivot = new THREE.Group();
+
+  pivot.position.set(
+    s*hingeX,
+    0,
+    hingeZ
+  );
+
+  truck.add(pivot);
+
+  const centerX = -s*0.594;
+  const centerZ = 0.015;
+
+  // Rubber perimeter compression seal.
+
+  panel(
+    doorWidth+0.017,
+    doorHeight+0.022,
+    0.084,
+    0.027,
+    centerX,
+    doorCenterY,
+    centerZ,
+    rubber,
+    pivot
+  );
+
+  // Main insulated door slab.
+
+  panel(
+    doorWidth,
+    doorHeight,
+    0.096,
+    0.026,
+    centerX,
+    doorCenterY,
+    centerZ-0.008,
+    cargoPaint,
+    pivot
+  );
+
+  // Exterior aluminum edge frame.
+
+  for(const localX of [
+    -s*0.049,
+    -s*1.139
+  ]){
+
+    box(
+      0.035,2.193,0.028,
+      localX,doorCenterY,-0.048,
+      aluminum,0.008,pivot
+    );
+  }
+
+  for(const y of [1.266,3.429]){
+
+    box(
+      1.112,0.04,0.028,
+      centerX,y,-0.049,
+      aluminum,0.008,pivot
+    );
+  }
+
+  // Interior door lining.
+
+  panel(
+    1.076,2.145,0.019,0.019,
+    centerX,doorCenterY,0.061,
+    cargoWall,pivot
+  );
+
+  // Door interior reinforcement bars.
+
+  for(const y of [1.46,2.35,3.224]){
+
+    box(
+      1.042,0.047,0.031,
+      centerX,y,0.081,
+      aluminum,0.008,pivot
+    );
+  }
+
+  for(const x of [-0.28,0.28]){
+
+    box(
+      0.029,2.038,0.018,
+      centerX+x,doorCenterY,0.079,
+      brushed,0.006,pivot
+    );
+  }
+
+  // Inner pull handle.
+
+  tube([
+    [centerX,1.84,0.08],
+    [centerX,1.84,0.125],
+    [centerX,1.885,0.14],
+    [centerX,2.067,0.14],
+    [centerX,2.11,0.125],
+    [centerX,2.11,0.08]
+  ],0.012,brushed,pivot);
+
+  // Four mechanical hinges per door.
+
+  for(const y of [
+    1.439,
+    2.015,
+    2.665,
+    3.257
+  ]){
+
+    // Fixed frame-side hinge leaves.
+
+    box(
+      0.119,0.105,0.045,
+      s*1.205,y,-3.677,
+      brushed,0.012
+    );
+
+    // Upper and lower fixed hinge barrels.
+
+    for(const dy of [-0.057,0.057]){
+
+      cylinder(
+        0.031,0.053,
+        s*hingeX,
+        y+dy,
+        hingeZ,
+        aluminum
+      );
+    }
+
+    // Main hinge pin.
+
+    cylinder(
+      0.012,0.193,
+      s*hingeX,y,hingeZ,
+      polished
+    );
+
+    // Pin end caps.
+
+    for(const dy of [-0.099,0.099]){
+
+      cylinder(
+        0.021,0.012,
+        s*hingeX,
+        y+dy,
+        hingeZ,
+        polished
+      );
+    }
+
+    // Rotating hinge center barrel.
+
+    cylinder(
+      0.031,0.057,
+      0,y,0,
+      polished,'y',pivot
+    );
+
+    // Moving hinge strap.
+
+    box(
+      0.268,0.071,0.032,
+      -s*0.137,y,-0.055,
+      aluminum,0.014,pivot
+    );
+
+    box(
+      0.054,0.07,0.074,
+      -s*0.026,y,-0.026,
+      aluminum,0.011,pivot
+    );
+
+    // Raised hinge reinforcement.
+
+    box(
+      0.159,0.017,0.014,
+      -s*0.125,y,-0.076,
+      brushed,0.005,pivot
+    );
+
+    // Strap bolts.
+
+    for(const x of [0.078,0.222]){
+
+      doorBolt(
+        pivot,-s*x,y,-0.078,0.011
+      );
+    }
+  }
+
+  // Right-side overlapping weather seal.
+
+  if(s===1){
+
+    box(
+      0.048,2.197,0.031,
+      -1.171,
+      doorCenterY,
+      -0.067,
+      black,0.007,pivot
+    );
+
+    box(
+      0.022,2.188,0.024,
+      -1.181,
+      doorCenterY,
+      -0.089,
+      aluminum,0.006,pivot
+    );
+  }
+
+  // LOCKING ROD ASSEMBLY.
+
+  const rodX = -s*0.875;
+  const rodZ = -0.127;
+
+  const lockPivot = new THREE.Group();
+
+  lockPivot.position.set(
+    rodX,0,rodZ
+  );
+
+  pivot.add(lockPivot);
+
+  // Full-length stainless locking rod.
+
+  cylinder(
+    0.020,
+    2.237,
+    0,
+    doorCenterY,
+    0,
+    polished,
+    'y',
+    lockPivot
+  );
+
+  // Fixed rod guide brackets.
+
+  for(const y of [
+    1.431,
+    2.145,
+    2.794,
+    3.271
+  ]){
+
+    box(
+      0.126,0.072,0.044,
+      rodX,y,-0.071,
+      aluminum,0.012,pivot
+    );
+
+    cylinder(
+      0.033,0.058,
+      rodX,y,rodZ,
+      brushed,'y',pivot
+    );
+
+    for(const dx of [-0.047,0.047]){
+
+      doorBolt(
+        pivot,
+        rodX+dx,
+        y,
+        -0.099,
+        0.008
+      );
+    }
+  }
+
+  // Rotating cam tongues.
+
+  for(const upper of [false,true]){
+
+    const y = upper?3.454:1.238;
+
+    cylinder(
+      0.031,0.064,
+      0,y,0,
+      brushed,'y',lockPivot
+    );
+
+    box(
+      0.107,0.034,0.034,
+      s*0.045,y,0,
+      polished,0.009,lockPivot
+    );
+
+    box(
+      0.028,0.034,0.058,
+      s*0.092,y,0.013,
+      polished,0.009,lockPivot
+    );
+
+    // Stationary cam receivers on header and sill.
+
+    const keeperX =
+      s*hingeX+rodX+s*0.092;
+
+    box(
+      0.131,0.064,0.123,
+      keeperX,
+      upper?3.493:1.194,
+      -3.728,
+      brushed,0.012
+    );
+
+    box(
+      0.119,0.021,0.065,
+      keeperX,
+      upper?3.473:1.214,
+      -3.815,
+      aluminum,0.006
+    );
+
+    for(const dx of [-0.041,0.041]){
+
+      cylinder(
+        0.008,0.011,
+        keeperX+dx,
+        upper?3.494:1.194,
+        -3.794,
+        polished,'z',truck,6
+      );
+    }
+  }
+
+  // Locking handle mounting collar.
+
+  cylinder(
+    0.036,0.078,
+    0,1.958,0,
+    brushed,'y',lockPivot
+  );
+
+  // Cast metal handle.
+
+  box(
+    0.323,0.043,0.036,
+    s*0.166,
+    1.958,
+    -0.007,
+    polished,
+    0.016,
+    lockPivot
+  );
+
+  box(
+    0.132,0.047,0.041,
+    s*0.272,
+    1.958,
+    -0.008,
+    black,
+    0.019,
+    lockPivot
+  );
+
+  // Fixed handle keeper.
+
+  const catchX = rodX+s*0.29;
+
+  box(
+    0.117,0.157,0.041,
+    catchX,
+    1.956,
+    -0.075,
+    brushed,
+    0.012,
+    pivot
+  );
+
+  // Animated safety hasp.
+
+  const safetyPivot = new THREE.Group();
+
+  safetyPivot.position.set(
+    catchX,
+    2.009,
+    -0.158
+  );
+
+  pivot.add(safetyPivot);
+
+  cylinder(
+    0.013,0.092,
+    0,0,0,
+    polished,
+    'x',
+    safetyPivot
+  );
+
+  box(
+    0.056,0.084,0.019,
+    0,-0.039,0,
+    aluminum,
+    0.008,
+    safetyPivot
+  );
+
+  cylinder(
+    0.011,0.022,
+    0,-0.058,-0.002,
+    black,
+    'z',
+    safetyPivot
+  );
+
+  // Door perimeter rivets.
+
+  const rivets=[];
+
+  for(let i=0;i<10;i++){
+
+    for(const x of [
+      -s*0.052,
+      -s*1.135
+    ]){
+
+      rivets.push({
+        position:[
+          x,
+          1.355+i*0.217,
+          -0.066
+        ],
+        rotation:[PI/2,0,0]
+      });
+    }
+  }
+
+  instances(
+    new THREE.CylinderGeometry(
+      0.0057,0.0057,0.006,8
+    ),
+    polished,
+    rivets,
+    pivot
+  );
+
+  doorAssemblies.push({
+    side:s,
+    pivot,
+    lockPivot,
+    safetyPivot
+  });
+}
+
+createCargoDoor(-1);
+createCargoDoor(1);
+
+
+// ====================================================
+// 09. REAR LIGHT CLUSTERS / UNDERRUN PROTECTION
+// ====================================================
+
+for(const s of [-1,1]){
+
+  panel(
+    0.489,0.164,0.119,0.043,
+    s*0.835,0.918,-3.609,
+    black
+  );
+
+  panel(
+    0.419,0.118,0.038,0.033,
+    s*0.835,0.918,-3.683,
+    recess
+  );
+
+  panel(
+    0.221,0.055,0.026,0.021,
+    s*0.785,0.936,-3.711,
+    red
+  );
+
+  panel(
+    0.104,0.055,0.027,0.019,
+    s*0.969,0.936,-3.711,
+    amber
+  );
+
+  panel(
+    0.335,0.022,0.025,0.01,
+    s*0.83,0.887,-3.712,
+    lamp
+  );
+
+  box(
+    0.084,0.43,0.097,
+    s*0.758,0.68,-3.46,
+    chassisMat,0.013
+  );
+
+  rod(
+    [s*0.758,0.52,-3.46],
+    [s*0.758,0.822,-3.15],
+    0.034,
+    chassisMat
+  );
+}
+
+box(
+  2.298,0.135,0.149,
+  0,0.476,-3.55,
+  brushed,0.034
+);
+
+for(const s of [-1,1]){
+
+  panel(
+    0.345,0.045,0.013,0.006,
+    s*0.839,0.475,-3.63,
+    red
+  );
+
+  box(
+    0.148,0.129,0.157,
+    s*1.093,0.476,-3.55,
+    black,0.035
+  );
+}
+
+
+// ====================================================
+// 10. SCULPTED CAB BODY
+// ====================================================
+
+const cabGeometry = new RoundedBoxGeometry(
+  2.405,1.88,2.02,
+  13,0.165
+);
+
+const cabPosition =
+  cabGeometry.attributes.position;
+
+for(let i=0;i<cabPosition.count;i++){
+
+  let x = cabPosition.getX(i);
+  let y = cabPosition.getY(i);
+  let z = cabPosition.getZ(i);
+
+  const worldY = y+2.1;
+
+  const rise = Math.max(0,worldY-1.57);
+
+  const frontFactor =
+    THREE.MathUtils.smoothstep(
+      z,-0.52,0.75
+    );
+
+  // Aerodynamic windshield rake.
+
+  z -= rise*0.245*frontFactor;
+
+  // Gently tapered roof.
+
+  x *= 1-rise*0.017;
+
+  // Crown above cabin.
+
+  if(worldY>2.9){
+
+    y += 0.028*(
+      1-Math.min(1,x*x/1.44)
+    );
+  }
+
+  cabPosition.setXYZ(i,x,y,z);
+}
+
+cabGeometry.computeVertexNormals();
+
+const cab = mesh(cabGeometry,paint);
+
+cab.position.set(0,2.1,2.49);
+
+// Rounded lower nose, matching lamp curvature.
+
+box(
+  2.4,0.562,0.78,
+  0,1.245,3.16,
+  paint,0.192,truck,11
+);
+
+// Rear lower cab panel.
+
+box(
+  2.37,0.47,0.205,
+  0,1.015,1.595,
+  paint,0.055
+);
+
+// Cab-to-cargo weather seal.
+
+box(
+  2.09,1.52,0.061,
+  0,2.071,1.451,
+  rubber,0.025
+);
+
+// Roof edge.
+
+box(
+  2.253,0.064,0.097,
+  0,2.971,1.535,
+  paint,0.028
+);
+
+
+// ====================================================
+// 11. PANORAMIC WINDSHIELD
+// ====================================================
+
+const rake = -Math.atan(0.245);
+
+function windshield(
+  width,height,
+  depth,radius,
+  y,offset,
+  mat
+){
+  const z =
+    3.5-(y-1.57)*0.245+offset;
+
+  const object = panel(
+    width,height,depth,radius,
+    0,y,z,mat
+  );
+
+  object.rotation.x = rake;
+
+  const position =
+    object.geometry.attributes.position;
+
+  for(let i=0;i<position.count;i++){
+
+    const x = position.getX(i);
+    const z0 = position.getZ(i);
+
+    const curvature =
+      Math.pow(x/(width*0.5),2)*0.048;
+
+    position.setZ(
+      i,
+      z0-curvature/object.scale.z
+    );
+  }
+
+  object.geometry.computeVertexNormals();
+
+  return object;
+}
+
+windshield(
+  2.315,1.365,0.085,0.17,
+  2.285,0.034,rubber
+);
+
+windshield(
+  2.275,1.328,0.072,0.155,
+  2.285,0.054,trim
+);
+
+windshield(
+  2.247,1.297,0.058,0.145,
+  2.285,0.074,black
+);
+
+windshield(
+  2.166,1.083,0.043,0.124,
+  2.37,0.096,glass
+);
+
+windshield(
+  2.155,0.205,0.036,0.077,
+  1.768,0.099,pianoBlack
+);
+
+// Recessed ventilation slits.
+
+for(let i=0;i<4;i++){
+
+  const y = 1.706+i*0.034;
+
+  const slit = panel(
+    1.954,0.011,0.013,0.005,
+    0,y,
+    3.5-(y-1.57)*0.245+0.124,
+    trim
+  );
+
+  slit.rotation.x = rake;
+}
+
+// Windshield wipers.
+
+function windshieldZ(x,y){
+
+  return 3.5-(y-1.57)*0.245
+    +0.134
+    -0.048*Math.pow(x/1.1,2);
+}
+
+for(const s of [-1,1]){
+
+  const px = s*0.58;
+
+  cylinder(
+    0.033,0.038,
+    px,1.825,windshieldZ(px,1.825),
+    black,'z'
+  );
+
+  rod(
+    [
+      px,1.825,
+      windshieldZ(px,1.825)+0.012
+    ],
+    [
+      s*0.42,1.986,
+      windshieldZ(s*0.42,1.986)+0.019
+    ],
+    0.011,
+    black
+  );
+
+  const points=[];
+
+  for(let i=0;i<=12;i++){
+
+    const x = s*(0.076+i*0.072);
+    const y = 1.913+i*0.011;
+
+    points.push([
+      x,y,
+      windshieldZ(x,y)+0.026
+    ]);
+  }
+
+  tube(points,0.0105,rubber);
+}
+
+
+// ====================================================
+// 12. CAB DOORS AND SIDE GLAZING
+// ====================================================
+
+for(const s of [-1,1]){
+
+  sidePanel([
+    [1.69,2.895],
+    [3.004,2.895],
+    [3.315,1.888],
+    [3.23,1.773],
+    [1.69,1.805]
+  ],s*1.194,rubber,0.115,0.035);
+
+  sidePanel([
+    [1.748,2.845],
+    [2.965,2.845],
+    [3.255,1.915],
+    [3.173,1.857],
+    [1.748,1.874]
+  ],s*1.214,glass,0.095,0.018);
+
+  rod(
+    [s*1.231,1.87,2.974],
+    [s*1.231,2.84,2.838],
+    0.019,
+    black
+  );
+
+  box(
+    0.023,0.992,0.061,
+    s*1.232,2.353,1.78,
+    black,0.011
+  );
+
+  box(
+    0.042,0.056,1.563,
+    s*1.203,1.792,2.462,
+    rubber,0.018
+  );
+
+  box(
+    0.026,0.012,1.44,
+    s*1.228,1.825,2.465,
+    aluminum,0.005
+  );
+
+  const dx = s*1.208;
+
+  rod(
+    [dx,1.181,1.673],
+    [dx,2.8,1.673],
+    0.0058,seam
+  );
+
+  rod(
+    [dx,1.184,3.225],
+    [dx,1.776,3.225],
+    0.0058,seam
+  );
+
+  rod(
+    [dx,1.2,1.68],
+    [dx,1.2,3.22],
+    0.0058,seam
+  );
+
+  // Flush recessed handle.
+
+  box(
+    0.035,0.067,0.261,
+    s*1.212,1.583,1.947,
+    trim,0.016
+  );
+
+  box(
+    0.043,0.034,0.216,
+    s*1.236,1.587,1.953,
+    aluminum,0.016
+  );
+
+  cylinder(
+    0.011,0.01,
+    s*1.259,1.587,1.871,
+    black,'x'
+  );
+
+  // Integrated access steps.
+
+  box(
+    0.274,0.246,0.454,
+    s*1.075,0.845,3.113,
+    paint,0.064
+  );
+
+  box(
+    0.31,0.055,0.427,
+    s*1.089,0.69,3.125,
+    aluminum,0.022
+  );
+
+  box(
+    0.282,0.042,0.381,
+    s*1.095,0.723,3.125,
+    rubber,0.015
+  );
+
+  for(let i=0;i<6;i++){
+
+    box(
+      0.235,0.012,0.016,
+      s*1.1,0.749,2.975+i*0.06,
+      brushed,0.004
+    );
+  }
+}
+
+
+// ====================================================
+// 13. AERODYNAMIC BLADE MIRRORS
+// ====================================================
+
+// A custom tapered shell rather than a rectangular box.
+
+function createMirrorShell(
+  width,height,depth,
+  mat,parent,
+  offsetZ=0,
+  taper=0.15
+){
+  const geometry = new RoundedBoxGeometry(
+    width,height,0.16,
+    10,0.065
+  );
+
+  const position = geometry.attributes.position;
+
+  for(let i=0;i<position.count;i++){
+
+    let x = position.getX(i);
+    let y = position.getY(i);
+    let z = position.getZ(i);
+
+    const v = y/(height*0.5);
+    const u = x/(width*0.5);
+
+    // Taper the bottom of the mirror.
+
+    const factor = 1-taper*(1-v)*0.5;
+
+    x *= factor;
+
+    // Thin, convex aerodynamic housing.
+
+    z *= depth/0.16;
+
+    z += 0.012*(
+      1-Math.min(1,u*u)
+    );
+
+    z -= 0.012*v;
+
+    position.setXYZ(i,x,y,z);
+  }
+
+  geometry.computeVertexNormals();
+
+  const object = mesh(geometry,mat,parent);
+
+  object.position.z = offsetZ;
+
+  return object;
+}
+
+// Smoothly tapering, flattened support arm.
+
+function mirrorArm(
+  points,
+  startRadius,
+  endRadius,
+  mat
+){
+  const curve = new THREE.CatmullRomCurve3(
+    points.map(p=>new THREE.Vector3(...p))
+  );
+
+  const geometry = new THREE.TubeGeometry(
+    curve,40,1,14,false
+  );
+
+  const position = geometry.attributes.position;
+
+  for(let i=0;i<position.count;i++){
+
+    const row = Math.floor(i/15);
+    const t = row/40;
+
+    const center = curve.getPointAt(
+      Math.min(1,t)
+    );
+
+    const r = lerp(
+      startRadius,endRadius,t
+    );
+
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const z = position.getZ(i);
+
+    position.setXYZ(
+      i,
+      center.x+(x-center.x)*r,
+      center.y+(y-center.y)*r*0.73,
+      center.z+(z-center.z)*r*1.18
+    );
+  }
+
+  geometry.computeVertexNormals();
+
+  return mesh(geometry,mat);
+}
+
+for(const s of [-1,1]){
+
+  // Compact mounting base integrated into A-pillar.
+
+  box(
+    0.058,0.119,0.145,
+    s*1.228,2.623,3.038,
+    black,0.028
+  );
+
+  box(
+    0.042,0.093,0.121,
+    s*1.26,2.623,3.038,
+    paint,0.02
+  );
+
+  // Single swept cantilever arm.
+
+  mirrorArm([
+    [s*1.246,2.624,3.044],
+    [s*1.304,2.642,3.078],
+    [s*1.394,2.646,3.148],
+    [s*1.469,2.608,3.179],
+    [s*1.496,2.558,3.183]
+  ],0.041,0.024,black);
+
+  // Upper body-colored highlight.
+
+  tube([
+    [s*1.267,2.648,3.05],
+    [s*1.318,2.664,3.091],
+    [s*1.386,2.665,3.147],
+    [s*1.442,2.637,3.173]
+  ],0.009,paint);
+
+  // Small articulation joint.
+
+  sphere(
+    0.034,
+    s*1.496,
+    2.557,
+    3.183,
+    black
+  );
+
+  const mirror = new THREE.Group();
+
+  mirror.position.set(
+    s*1.493,
+    2.349,
+    3.166
+  );
+
+  mirror.rotation.y = -s*0.235;
+  mirror.rotation.z = -s*0.035;
+  mirror.rotation.x = -0.045;
+
+  truck.add(mirror);
+
+  // Continuous black edge.
+
+  createMirrorShell(
+    0.173,
+    0.449,
+    0.087,
+    pianoBlack,
+    mirror,
+    0,
+    0.17
+  );
+
+  // Painted streamlined outer fairing.
+
+  createMirrorShell(
+    0.162,
+    0.432,
+    0.062,
+    paint,
+    mirror,
+    0.026,
+    0.19
+  );
+
+  // Recessed mirror glass.
+
+  createMirrorShell(
+    0.147,
+    0.416,
+    0.012,
+    mirrorGlass,
+    mirror,
+    -0.048,
+    0.16
+  );
+
+  // Integrated lower convex blind-spot area.
+
+  const blindSpot = panel(
+    0.109,0.077,0.009,0.029,
+    0,-0.15,-0.054,
+    mirrorGlass,
+    mirror
+  );
+
+  blindSpot.rotation.x = -0.09;
+
+  // Minimal separation line.
+
+  tube([
+    [-0.056,-0.104,-0.052],
+    [0,-0.109,-0.054],
+    [0.056,-0.104,-0.052]
+  ],0.0029,trim,mirror);
+
+  // Embedded aerodynamic turn signal.
+
+  tube([
+    [-0.055,0.052,0.056],
+    [-0.031,0.049,0.064],
+    [0,0.047,0.07],
+    [0.033,0.045,0.064],
+    [0.063,0.044,0.051]
+  ],0.0055,amber,mirror);
+
+  // Fine trailing edge crease.
+
+  tube([
+    [-0.053,-0.082,0.054],
+    [0,-0.086,0.067],
+    [0.049,-0.082,0.054]
+  ],0.0025,trim,mirror);
+}
+
+
+// ====================================================
+// 14. WRAPAROUND SCULPTED LIGHTING SYSTEM
+// ====================================================
+
+// Coordinates are calculated along the actual rounded
+// outline of the front bumper, rather than mounting
+// rectangular headlights onto a flat plane.
+
+const noseRadius = 0.192;
+const noseHalfWidth = 1.2;
+
+const noseStraight =
+  noseHalfWidth-noseRadius;
+
+const noseFront = 3.55;
+
+const noseCornerZ =
+  noseFront-noseRadius;
+
+const cornerLength =
+  noseRadius*PI/2;
+
+function nosePoint(
+  side,
+  distance,
+  y,
+  offset=0
+){
+  let x,z,nx,nz;
+
+  if(distance<=noseStraight){
+
+    x = distance;
+    z = noseFront;
+
+    nx = 0;
+    nz = 1;
+
+  }else if(
+    distance<=noseStraight+cornerLength
+  ){
+
+    const angle =
+      (distance-noseStraight)/noseRadius;
+
+    x = noseStraight+
+        noseRadius*Math.sin(angle);
+
+    z = noseCornerZ+
+        noseRadius*Math.cos(angle);
+
+    nx = Math.sin(angle);
+    nz = Math.cos(angle);
+
+  }else{
+
+    x = noseHalfWidth;
+
+    z = noseCornerZ-
+        (distance-noseStraight-cornerLength);
+
+    nx = 1;
+    nz = 0;
+  }
+
+  return new THREE.Vector3(
+    side*(x+nx*offset),
+    y,
+    z+nz*offset
+  );
+}
+
+// Custom flowing surface ribbon.
+// Both the thickness and centerline can vary.
+
+function noseRibbon({
+  side,
+  start,
+  end,
+  center,
+  height,
+  offset,
+  mat,
+  roundness=0.04,
+  segments=80
+}){
+
+  const vertices=[];
+  const indices=[];
+
+  const rows=6;
+
+  for(let i=0;i<=segments;i++){
+
+    const t = i/segments;
+
+    const distance = lerp(
+      start,end,t
+    );
+
+    const y = typeof center==='function'
+      ? center(t,distance)
+      : center;
+
+    const h = typeof height==='function'
+      ? height(t,distance)
+      : height;
+
+    const edgeDistance = Math.min(
+      t,1-t
+    );
+
+    const endFactor = roundness>0
+      ? Math.sqrt(
+          Math.max(
+            0.0001,
+            1-Math.pow(
+              1-Math.min(
+                1,
+                edgeDistance/roundness
+              ),
+              2
+            )
+          )
+        )
+      : 1;
+
+    for(let j=0;j<=rows;j++){
+
+      const v = j/rows;
+      const vertical = (v-0.5)*h*endFactor;
+
+      const convexity =
+        0.0035*Math.sin(v*PI);
+
+      const point = nosePoint(
+        side,
+        distance,
+        y+vertical,
+        offset+convexity
+      );
+
+      vertices.push(
+        point.x,
+        point.y,
+        point.z
+      );
+    }
+  }
+
+  for(let i=0;i<segments;i++){
+
+    for(let j=0;j<rows;j++){
+
+      const a=i*(rows+1)+j;
+      const b=a+rows+1;
+
+      indices.push(a,b,a+1);
+      indices.push(b,b+1,a+1);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+
+  geometry.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      vertices,3
+    )
+  );
+
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+
+  mat.side = THREE.DoubleSide;
+
+  const object = mesh(geometry,mat);
+
+  return object;
+}
+
+function lightPath(
+  side,
+  start,
+  end,
+  yFunction,
+  offset,
+  radius,
+  mat
+){
+
+  const points=[];
+
+  for(let i=0;i<=45;i++){
+
+    const t=i/45;
+
+    const distance=lerp(start,end,t);
+
+    const p=nosePoint(
+      side,
+      distance,
+      yFunction(t,distance),
+      offset
+    );
+
+    points.push([p.x,p.y,p.z]);
+  }
+
+  return tube(points,radius,mat);
+}
+
+function lightCenter(t,d){
+
+  const sweep = THREE.MathUtils.smoothstep(
+    d,0.94,1.46
+  );
+
+  return 1.226+
+    0.041*sweep+
+    0.004*Math.sin(t*PI);
+}
+
+const headlightPoints=[];
+
+for(const s of [-1,1]){
+
+  // Integrated continuous dark fascia.
+
+  noseRibbon({
+    side:s,
+    start:0,
+    end:1.472,
+    center:lightCenter,
+    height:(t,d)=>
+      0.163-
+      0.05*THREE.MathUtils.smoothstep(
+        d,1.04,1.48
+      ),
+    offset:0.013,
+    mat:rubber,
+    roundness:0.018
+  });
+
+  // Thin brushed edge.
+
+  noseRibbon({
+    side:s,
+    start:0.411,
+    end:1.452,
+    center:lightCenter,
+    height:(t,d)=>
+      0.145-
+      0.047*THREE.MathUtils.smoothstep(
+        d,1.05,1.46
+      ),
+    offset:0.019,
+    mat:satin,
+    roundness:0.054
+  });
+
+  // Recessed smoked headlight housing.
+
+  noseRibbon({
+    side:s,
+    start:0.426,
+    end:1.437,
+    center:lightCenter,
+    height:(t,d)=>
+      0.129-
+      0.044*THREE.MathUtils.smoothstep(
+        d,1.05,1.46
+      ),
+    offset:0.025,
+    mat:pianoBlack,
+    roundness:0.061
+  });
+
+  // Main reflective lower optical chamber.
+
+  noseRibbon({
+    side:s,
+    start:0.482,
+    end:1.014,
+    center:(t,d)=>
+      lightCenter(t,d)-0.015,
+    height:t=>
+      0.061+0.009*Math.sin(t*PI),
+    offset:0.032,
+    mat:brushed,
+    roundness:0.087
+  });
+
+  // Slim projector modules.
+
+  for(let i=0;i<3;i++){
+
+    const start=0.508+i*0.157;
+
+    noseRibbon({
+      side:s,
+      start,
+      end:start+0.133,
+      center:1.211,
+      height:0.046,
+      offset:0.038,
+      mat:lamp,
+      roundness:0.15,
+      segments:24
+    });
+
+    lightPath(
+      s,
+      start+0.012,
+      start+0.12,
+      ()=>1.208,
+      0.044,
+      0.0033,
+      polished
+    );
+  }
+
+  // Primary continuous light signature.
+
+  noseRibbon({
+    side:s,
+    start:0.458,
+    end:1.236,
+    center:(t,d)=>
+      lightCenter(t,d)+0.036-
+      0.008*THREE.MathUtils.smoothstep(
+        d,1.05,1.24
+      ),
+    height:t=>
+      0.014+0.003*Math.sin(t*PI),
+    offset:0.046,
+    mat:led,
+    roundness:0.023
+  });
+
+  // Turn signal follows the corner towards the side.
+
+  noseRibbon({
+    side:s,
+    start:1.055,
+    end:1.413,
+    center:(t,d)=>
+      lightCenter(t,d)-0.009,
+    height:t=>
+      0.054-0.019*t,
+    offset:0.042,
+    mat:amber,
+    roundness:0.095
+  });
+
+  // Optical prism flutes inside the indicator.
+
+  for(let i=0;i<11;i++){
+
+    const d=1.083+i*0.0275;
+
+    const y=lightCenter(i/10,d)-0.009;
+
+    const p1=nosePoint(s,d,y-0.016,0.047);
+    const p2=nosePoint(s,d,y+0.016,0.047);
+
+    rod(
+      [p1.x,p1.y,p1.z],
+      [p2.x,p2.y,p2.z],
+      0.00165,
+      aluminum
+    );
+  }
+
+  // Fine polished lower contour.
+
+  lightPath(
+    s,
+    0.48,
+    1.39,
+    (t,d)=>
+      lightCenter(t,d)-0.053+
+      0.018*THREE.MathUtils.smoothstep(
+        d,1.04,1.4
+      ),
+    0.038,
+    0.0029,
+    polished
+  );
+
+  // Clear protective outer cover.
+
+  const cover=noseRibbon({
+    side:s,
+    start:0.438,
+    end:1.429,
+    center:lightCenter,
+    height:(t,d)=>
+      0.122-
+      0.04*THREE.MathUtils.smoothstep(
+        d,1.05,1.46
+      ),
+    offset:0.053,
+    mat:lens,
+    roundness:0.066
+  });
+
+  cover.castShadow=false;
+  cover.renderOrder=3;
+
+  const point=new THREE.PointLight(
+    0xd7edff,
+    0,
+    2.5,
+    2
+  );
+
+  point.position.set(
+    s*0.77,1.224,3.82
+  );
+
+  truck.add(point);
+
+  headlightPoints.push(point);
+}
+
+// Center grille integrated into the light belt.
+
+panel(
+  0.898,0.148,0.039,0.037,
+  0,1.226,3.572,
+  recess
+);
+
+for(let i=0;i<4;i++){
+
+  panel(
+    0.841,0.009,0.026,0.004,
+    0,1.174+i*0.033,3.602,
+    trim
+  );
+}
+
+// Minimal central emblem.
+
+panel(
+  0.158,0.067,0.017,0.017,
+  0,1.226,3.624,
+  polished
+);
+
+panel(
+  0.138,0.05,0.013,0.012,
+  0,1.226,3.637,
+  black
+);
+
+rod(
+  [-0.041,1.208,3.65],
+  [0.041,1.244,3.65],
+  0.0068,
+  polished
+);
+
+// Upper nose contour.
+
+panel(
+  2.283,0.172,0.078,0.063,
+  0,1.493,3.474,
+  paint
+);
+
+panel(
+  2.118,0.011,0.011,0.004,
+  0,1.421,3.528,
+  aluminum
+);
+
+
+// ====================================================
+// 15. SCULPTED FRONT BUMPER
+// ====================================================
+
+panel(
+  2.443,0.347,0.291,0.105,
+  0,0.931,3.457,
+  paint
+);
+
+panel(
+  2.257,0.015,0.022,0.007,
+  0,1.041,3.604,
+  aluminum
+);
+
+// Slender lower cooling intake.
+
+panel(
+  1.361,0.117,0.047,0.042,
+  0,0.911,3.608,
+  black
+);
+
+for(let i=0;i<3;i++){
+
+  panel(
+    1.242,0.011,0.025,0.005,
+    0,0.876+i*0.034,3.637,
+    trim
+  );
+}
+
+// Minimal matching fog lamps.
+
+for(const s of [-1,1]){
+
+  panel(
+    0.222,0.057,0.029,0.026,
+    s*0.927,0.92,3.598,
+    trim
+  );
+
+  panel(
+    0.181,0.026,0.023,0.012,
+    s*0.927,0.92,3.617,
+    lamp
+  );
+}
+
+panel(
+  2.225,0.112,0.204,0.048,
+  0,0.722,3.416,
+  rubber
+);
+
+box(
+  2.047,0.148,0.11,
+  0,0.636,3.219,
+  black,0.034
+);
+
+
+// ====================================================
+// 16. LICENSE PLATES
+// ====================================================
+
+function makePlate(){
+
+  const canvas=document.createElement('canvas');
+
+  canvas.width=512;
+  canvas.height=112;
+
+  const ctx=canvas.getContext('2d');
+
+  ctx.fillStyle='#242b2f';
+  ctx.fillRect(0,0,512,112);
+
+  ctx.strokeStyle='#717c80';
+  ctx.lineWidth=4;
+  ctx.strokeRect(5,5,502,102);
+
+  ctx.fillStyle='#e8ebec';
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  ctx.font='bold 58px Arial';
+
+  ctx.fillText(
+    'F O R M A   07',
+    256,
+    59
+  );
+
+  const map=new THREE.CanvasTexture(canvas);
+
+  map.colorSpace=THREE.SRGBColorSpace;
+  map.anisotropy=8;
+
+  return new THREE.MeshStandardMaterial({
+    map,
+    roughness:0.45
+  });
+}
+
+const plateMat=makePlate();
+
+const frontPlate=mesh(
+  new THREE.PlaneGeometry(0.43,0.096),
+  plateMat
+);
+
+frontPlate.position.set(
+  0,0.918,3.661
+);
+
+const rearPlate=mesh(
+  new THREE.PlaneGeometry(0.43,0.096),
+  plateMat
+);
+
+rearPlate.position.set(
+  0,0.902,-3.697
+);
+
+rearPlate.rotation.y=PI;
+
+
+// ====================================================
+// 17. WHEEL ARCHES AND MUDGUARDS
+// ====================================================
+
+function wheelArch(
+  s,zCenter,
+  innerRadius,
+  outerRadius,
+  width,
+  xCenter,
+  mat
+){
+
+  const shape=new THREE.Shape();
+
+  const start=-0.07;
+  const end=PI+0.07;
+
+  shape.moveTo(
+    outerRadius*Math.cos(start),
+    outerRadius*Math.sin(start)
+  );
+
+  shape.absarc(
+    0,0,outerRadius,
+    start,end,false
+  );
+
+  shape.lineTo(
+    innerRadius*Math.cos(end),
+    innerRadius*Math.sin(end)
+  );
+
+  shape.absarc(
+    0,0,innerRadius,
+    end,start,true
+  );
+
+  shape.closePath();
+
+  const geometry=new THREE.ExtrudeGeometry(
+    shape,
+    {
+      depth:width,
+      bevelEnabled:true,
+      bevelThickness:0.008,
+      bevelSize:0.008,
+      bevelSegments:3,
+      curveSegments:48
+    }
+  );
+
+  const object=mesh(geometry,mat);
+
+  object.rotation.y=PI/2;
+
+  object.position.set(
+    s*xCenter-width/2,
+    0.525,
+    zCenter
+  );
+
+  return object;
+}
+
+for(const s of [-1,1]){
+
+  wheelArch(
+    s,2.27,
+    0.561,0.663,
+    0.36,1.034,
+    black
+  );
+
+  wheelArch(
+    s,2.27,
+    0.585,0.659,
+    0.052,1.204,
+    paint
+  );
+
+  wheelArch(
+    s,2.27,
+    0.565,0.59,
+    0.058,1.204,
+    rubber
+  );
+
+  wheelArch(
+    s,-2.21,
+    0.567,0.615,
+    0.5,0.982,
+    rubber
+  );
+
+  wheelArch(
+    s,-2.21,
+    0.592,0.626,
+    0.042,1.229,
+    trim
+  );
+
+  for(const z of [1.666,-2.807]){
+
+    box(
+      0.43,0.435,0.047,
+      s*1.018,0.343,z,
+      rubber,0.019
+    );
+
+    for(let i=0;i<5;i++){
+
+      box(
+        0.012,0.29,0.022,
+        s*(0.87+i*0.075),
+        0.322,
+        z-0.025,
+        tire,0.005
+      );
+    }
+  }
+}
+
+
+// ====================================================
+// 18. COMMERCIAL WHEEL ASSEMBLIES
+// ====================================================
+
+function lathe(
+  profile,
+  mat,
+  parent,
+  segments=96
+){
+
+  const geometry=new THREE.LatheGeometry(
+    profile.map(
+      ([radius,axial])=>
+        new THREE.Vector2(radius,axial)
+    ),
+    segments
+  );
+
+  const object=mesh(geometry,mat,parent);
+
+  object.rotation.z=-PI/2;
+
+  return object;
+}
+
+function createWheel(
+  s,z,
+  rear=false,
+  inner=false
+){
+
+  const wheel=new THREE.Group();
+
+  const width=rear?0.22:0.276;
+
+  const x=inner
+    ?0.836
+    :rear?1.082:1.049;
+
+  wheel.position.set(
+    s*x,0.525,z
+  );
+
+  if(s===-1){
+    wheel.rotation.y=PI;
+  }
+
+  truck.add(wheel);
+
+  const a=width/2;
+
+  const tireProfile=[
+    [0.291,-a*0.86],
+    [0.303,-a*1.01],
+    [0.345,-a*1.07],
+    [0.405,-a*1.09],
+    [0.457,-a*1.04],
+    [0.492,-a*0.97],
+    [0.509,-a*0.83],
+
+    [0.512,-a*0.65],
+    [0.499,-a*0.61],
+    [0.499,-a*0.56],
+    [0.513,-a*0.52],
+
+    [0.515,-a*0.22],
+    [0.501,-a*0.19],
+    [0.501,-a*0.14],
+    [0.515,-a*0.1],
+
+    [0.515,a*0.1],
+    [0.501,a*0.14],
+    [0.501,a*0.19],
+    [0.515,a*0.22],
+
+    [0.513,a*0.52],
+    [0.499,a*0.56],
+    [0.499,a*0.61],
+    [0.512,a*0.65],
+
+    [0.509,a*0.83],
+    [0.492,a*0.97],
+    [0.457,a*1.04],
+    [0.405,a*1.09],
+    [0.345,a*1.07],
+    [0.303,a*1.01],
+    [0.291,a*0.86],
+    [0.291,-a*0.86]
+  ];
+
+  lathe(tireProfile,tire,wheel);
+
+  // Instanced tread blocks.
+
+  const count=64;
+
+  const rows=[
+    -0.755,-0.365,0,0.365,0.755
+  ];
+
+  const treadGeometry=new THREE.BoxGeometry(
+    width*0.157,
+    0.012,
+    0.042
+  );
+
+  const blocks=new THREE.InstancedMesh(
+    treadGeometry,
+    tread,
+    count*rows.length
+  );
+
+  const dummy=new THREE.Object3D();
+
+  let index=0;
+
+  for(let row=0;row<rows.length;row++){
+
+    for(let i=0;i<count;i++){
+
+      const angle=
+        i/count*TAU+
+        (row%2?0.022:0);
+
+      const radius=
+        Math.abs(rows[row])>0.7
+        ?0.512
+        :0.518;
+
+      dummy.position.set(
+        rows[row]*a,
+        radius*Math.cos(angle),
+        radius*Math.sin(angle)
+      );
+
+      dummy.rotation.set(angle,0,0);
+
+      dummy.rotateY(
+        row%2?0.13:-0.13
+      );
+
+      dummy.updateMatrix();
+
+      blocks.setMatrixAt(
+        index++,
+        dummy.matrix
+      );
+    }
+  }
+
+  blocks.castShadow=true;
+  blocks.receiveShadow=true;
+
+  wheel.add(blocks);
+
+  // Raised rubber sidewall beads.
+
+  for(const radius of [
+    0.329,0.349,0.437,0.459
+  ]){
+
+    ring(
+      radius,
+      0.0035,
+      a*1.066,0,0,
+      tread,wheel
+    );
+  }
+
+  if(inner){
+
+    cylinder(
+      0.286,width*0.92,
+      0,0,0,
+      chassisMat,'x',wheel
+    );
+
+    return wheel;
+  }
+
+  cylinder(
+    0.293,width*0.84,
+    -0.012,0,0,
+    brushed,'x',wheel
+  );
+
+  const rimProfile=[
+    [0.082,a*0.38],
+    [0.125,a*0.58],
+    [0.153,a*0.65],
+    [0.196,a*0.55],
+    [0.230,a*0.47],
+    [0.249,a*0.51],
+    [0.264,a*0.78],
+    [0.279,a*0.96],
+    [0.294,a*1.03],
+    [0.304,a*1.02],
+    [0.311,a*0.93],
+    [0.304,a*0.83],
+    [0.292,a*0.77],
+    [0.273,a*0.39],
+    [0.22,a*0.33],
+    [0.082,a*0.38]
+  ];
+
+  lathe(rimProfile,aluminum,wheel);
+
+  ring(
+    0.296,0.008,
+    a*1.025,0,0,
+    polished,wheel
+  );
+
+  ring(
+    0.269,0.005,
+    a*0.845,0,0,
+    polished,wheel
+  );
+
+  ring(
+    0.155,0.005,
+    a*0.69,0,0,
+    brushed,wheel
+  );
+
+  // Ventilation apertures.
+
+  for(let i=0;i<10;i++){
+
+    const angle=i/10*TAU;
+
+    const y=Math.cos(angle)*0.216;
+    const z=Math.sin(angle)*0.216;
+
+    cylinder(
+      0.032,0.012,
+      a*0.74,y,z,
+      brushed,'x',wheel,28
+    );
+
+    cylinder(
+      0.026,0.015,
+      a*0.79,y,z,
+      recess,'x',wheel,28
+    );
+
+    ring(
+      0.029,0.0023,
+      a*0.85,y,z,
+      polished,wheel
+    );
+  }
+
+  // Hub.
+
+  cylinder(
+    0.153,0.051,
+    a*0.81,0,0,
+    aluminum,'x',wheel
+  );
+
+  cylinder(
+    0.097,0.063,
+    a*1.016,0,0,
+    brushed,'x',wheel
+  );
+
+  cylinder(
+    0.078,0.032,
+    a*1.295,0,0,
+    polished,'x',wheel
+  );
+
+  cylinder(
+    0.056,0.009,
+    a*1.455,0,0,
+    trim,'x',wheel
+  );
+
+  // Ten chromed lug nuts.
+
+  for(let i=0;i<10;i++){
+
+    const angle=(i+0.5)/10*TAU;
+
+    const y=Math.cos(angle)*0.122;
+    const z=Math.sin(angle)*0.122;
+
+    cylinder(
+      0.019,0.012,
+      a*1.03,y,z,
+      trim,'x',wheel,24
+    );
+
+    cylinder(
+      0.0146,0.029,
+      a*1.13,y,z,
+      polished,'x',wheel,6
+    );
+
+    cylinder(
+      0.0065,0.012,
+      a*1.28,y,z,
+      brushed,'x',wheel,12
+    );
+  }
+
+  // Valve stem.
+
+  rod(
+    [a*0.92,0.03,0.263],
+    [a*1.12,0.03,0.257],
+    0.005,
+    rubber,
+    wheel
+  );
+
+  return wheel;
+}
+
+for(const s of [-1,1]){
+
+  createWheel(s,2.27,false);
+  createWheel(s,-2.21,true);
+  createWheel(s,-2.21,true,true);
+}
+
+
+// ====================================================
+// 19. FLOOR SHADOWS
+// ====================================================
+
+const shadowFloor=new THREE.Mesh(
+  new THREE.PlaneGeometry(100,100),
+
+  new THREE.ShadowMaterial({
+    opacity:0.19,
+    color:0x354044,
+    transparent:true
+  })
+);
+
+shadowFloor.rotation.x=-PI/2;
+shadowFloor.position.y=-0.004;
+
+shadowFloor.receiveShadow=true;
+
+scene.add(shadowFloor);
+
+function createShadowTexture(){
+
+  const canvas=document.createElement('canvas');
+
+  canvas.width=256;
+  canvas.height=256;
+
+  const ctx=canvas.getContext('2d');
+
+  const gradient=ctx.createRadialGradient(
+    128,128,0,
+    128,128,128
+  );
+
+  gradient.addColorStop(
+    0,'rgba(0,0,0,.92)'
+  );
+
+  gradient.addColorStop(
+    0.35,'rgba(0,0,0,.65)'
+  );
+
+  gradient.addColorStop(
+    0.68,'rgba(0,0,0,.22)'
+  );
+
+  gradient.addColorStop(
+    1,'rgba(0,0,0,0)'
+  );
+
+  ctx.fillStyle=gradient;
+  ctx.fillRect(0,0,256,256);
+
+  return new THREE.CanvasTexture(canvas);
+}
+
+const shadowTexture=createShadowTexture();
+
+function contactShadow(
+  x,z,
+  width,length,
+  opacity
+){
+
+  const object=new THREE.Mesh(
+    new THREE.PlaneGeometry(width,length),
+
+    new THREE.MeshBasicMaterial({
+      map:shadowTexture,
+      color:0x20272a,
+      transparent:true,
+      opacity,
+      depthWrite:false
+    })
+  );
+
+  object.rotation.x=-PI/2;
+
+  object.position.set(x,0.003,z);
+
+  truck.add(object);
+}
+
+contactShadow(
+  0,-0.05,4.6,9.4,0.32
+);
+
+contactShadow(
+  0,0.05,3.6,7.8,0.26
+);
+
+for(const s of [-1,1]){
+
+  contactShadow(
+    s*1.049,2.27,
+    0.92,1.29,0.69
+  );
+
+  contactShadow(
+    s*0.99,-2.21,
+    1.16,1.36,0.71
+  );
+}
+
+
+// ====================================================
+// 20. MECHANICAL DOOR ANIMATION
+// ====================================================
+
+let doorProgress=0;
+let doorTarget=0;
+
+// Full opening sequence in seconds.
+
+const doorDuration=4.6;
+
+const doorButton=document.getElementById('doors');
+const doorLabel=document.getElementById('doorLabel');
+
+const statusDot=document.getElementById('statusDot');
+const statusText=document.getElementById('statusText');
+
+function smoothRange(value,start,end){
+
+  const t=clamp(
+    (value-start)/(end-start),
+    0,1
+  );
+
+  return t*t*(3-2*t);
+}
+
+function updateDoorMechanism(dt){
+
+  const step=dt/doorDuration;
+
+  if(doorProgress<doorTarget){
+
+    doorProgress=Math.min(
+      doorTarget,
+      doorProgress+step
+    );
+
+  }else if(doorProgress>doorTarget){
+
+    doorProgress=Math.max(
+      doorTarget,
+      doorProgress-step
+    );
+  }
+
+  for(const assembly of doorAssemblies){
+
+    const s=assembly.side;
+
+    // The overlapping right door must release first.
+
+    const delay=s===1?0:0.19;
+
+    // Stage 1: lift the safety catch.
+
+    const safety=smoothRange(
+      doorProgress,
+      delay,
+      delay+0.065
+    );
+
+    // Stage 2: rotate the locking rod and cam tongues.
+
+    const unlock=smoothRange(
+      doorProgress,
+      delay+0.058,
+      delay+0.181
+    );
+
+    // Stage 3: swing outwards on the physical hinge axis.
+
+    const swing=smoothRange(
+      doorProgress,
+      delay+0.178,
+      s===1?0.82:1
+    );
+
+    assembly.safetyPivot.rotation.x=
+      safety*PI*0.78;
+
+    assembly.lockPivot.rotation.y=
+      s*unlock*PI*0.49;
+
+    // 112 degrees of outward movement.
+
+    assembly.pivot.rotation.y=
+      -s*swing*THREE.MathUtils.degToRad(112);
+  }
+
+  // Automatic cargo lighting.
+
+  const illumination=smoothRange(
+    doorProgress,
+    0.145,
+    0.5
+  );
+
+  cargoLamp.emissiveIntensity=
+    0.17+illumination*2.6;
+
+  interiorLights.forEach(light=>{
+
+    light.intensity=illumination*2.4;
+  });
+
+  const moving=
+    Math.abs(doorTarget-doorProgress)>0.00001;
+
+  statusDot.classList.toggle(
+    'moving',moving
+  );
+
+  statusDot.classList.toggle(
+    'open',doorProgress===1
+  );
+
+  let text;
+
+  if(moving){
+
+    if(doorTarget===1){
+
+      if(doorProgress<0.18){
+
+        text='RELEASING CAM LOCKS';
+
+      }else{
+
+        text='OPENING CARGO DOORS';
+      }
+
+    }else{
+
+      if(doorProgress<0.19){
+
+        text='SECURING CAM LOCKS';
+
+      }else{
+
+        text='CLOSING CARGO DOORS';
+      }
+    }
+
+  }else{
+
+    text=doorProgress===1
+      ?'CARGO OPEN'
+      :'CARGO SECURED';
+  }
+
+  if(statusText.textContent!==text){
+
+    statusText.textContent=text;
+  }
+}
+
+function toggleDoors(){
+
+  doorTarget=doorTarget===1?0:1;
+
+  doorButton.classList.toggle(
+    'active',
+    doorTarget===1
+  );
+
+  doorLabel.textContent=
+    doorTarget===1
+    ?'Close rear'
+    :'Open rear';
+
+  if(
+    currentView!=='rear' &&
+    currentView!=='cargo'
+  ){
+
+    selectView('rear');
+  }
+
+  controls.autoRotate=false;
+
+  document.getElementById('rotate')
+    .classList.remove('active');
+}
+
+doorButton.addEventListener(
+  'click',
+  toggleDoors
+);
+
+
+// ====================================================
+// 21. CAMERA SYSTEM
+// ====================================================
+
+const views={
+
+  hero:{
+    direction:new THREE.Vector3(
+      7.1,2.15,10.65
+    ),
+    target:new THREE.Vector3(
+      0,1.69,-0.035
+    )
+  },
+
+  front:{
+    direction:new THREE.Vector3(
+      0.001,1.04,12
+    ),
+    target:new THREE.Vector3(
+      0,1.69,0
+    )
+  },
+
+  side:{
+    direction:new THREE.Vector3(
+      12,1.45,0.01
+    ),
+    target:new THREE.Vector3(
+      0,1.69,-0.035
+    )
+  },
+
+  rear:{
+    direction:new THREE.Vector3(
+      -5.9,2.15,-11.8
+    ),
+    target:new THREE.Vector3(
+      0,1.72,-0.43
+    )
+  },
+
+  cargo:{
+    direction:new THREE.Vector3(
+      -0.015,0.42,-8
+    ),
+    target:new THREE.Vector3(
+      0,2.25,-2.75
+    )
+  }
+};
+
+let currentView='hero';
+let cameraTransition=null;
+
+function cameraDestination(name){
+
+  const preset=views[name];
+
+  const direction=preset.direction.clone()
+    .normalize();
+
+  const target=preset.target.clone();
+
+  const verticalFov=
+    THREE.MathUtils.degToRad(camera.fov);
+
+  const horizontalFov=
+    2*Math.atan(
+      Math.tan(verticalFov/2)*camera.aspect
+    );
+
+  if(name==='cargo'){
+
+    const distance=Math.max(
+      5.9,
+      2.15/Math.tan(horizontalFov/2)+1.4,
+      1.65/Math.tan(verticalFov/2)+1.1
+    );
+
+    return {
+      position:target.clone().addScaledVector(
+        direction,distance
+      ),
+      target
+    };
+  }
+
+  const right=new THREE.Vector3()
+    .crossVectors(
+      new THREE.Vector3(0,1,0),
+      direction
+    )
+    .normalize();
+
+  const up=new THREE.Vector3()
+    .crossVectors(direction,right)
+    .normalize();
+
+  let distance=0;
+
+  const halfWidth=name==='rear'?1.85:1.60;
+  const rearZ=name==='rear'?-4.98:-3.89;
+
+  for(const x of [-halfWidth,halfWidth]){
+
+    for(const y of [0,3.65]){
+
+      for(const z of [rearZ,3.74]){
+
+        const p=new THREE.Vector3(
+          x,y,z
+        ).sub(target);
+
+        const horizontal=Math.abs(
+          p.dot(right)
+        );
+
+        const vertical=Math.abs(
+          p.dot(up)
+        );
+
+        const depth=p.dot(direction);
+
+        distance=Math.max(
+          distance,
+
+          depth+
+          horizontal/
+          Math.tan(horizontalFov/2)*1.13,
+
+          depth+
+          vertical/
+          Math.tan(verticalFov/2)*1.27
+        );
+      }
+    }
+  }
+
+  if(innerWidth<700){
+    distance*=1.065;
+  }
+
+  return {
+    position:target.clone().addScaledVector(
+      direction,distance
+    ),
+    target
+  };
+}
+
+function selectView(
+  name,
+  instant=false
+){
+
+  currentView=name;
+
+  controls.autoRotate=false;
+
+  document.getElementById('rotate')
+    .classList.remove('active');
+
+  const destination=cameraDestination(name);
+
+  if(instant){
+
+    camera.position.copy(
+      destination.position
+    );
+
+    controls.target.copy(
+      destination.target
+    );
+
+    cameraTransition=null;
+
+    controls.update();
+
+  }else{
+
+    const startOffset=
+      camera.position.clone()
+      .sub(controls.target);
+
+    const endOffset=
+      destination.position.clone()
+      .sub(destination.target);
+
+    const start=new THREE.Spherical()
+      .setFromVector3(startOffset);
+
+    const end=new THREE.Spherical()
+      .setFromVector3(endOffset);
+
+    let delta=end.theta-start.theta;
+
+    delta=Math.atan2(
+      Math.sin(delta),
+      Math.cos(delta)
+    );
+
+    end.theta=start.theta+delta;
+
+    cameraTransition={
+
+      start,
+      end,
+
+      startTarget:controls.target.clone(),
+
+      endTarget:destination.target.clone(),
+
+      startTime:performance.now(),
+
+      duration:1150
+    };
+  }
+
+  document.querySelectorAll('[data-view]')
+    .forEach(button=>{
+
+      button.classList.toggle(
+        'active',
+        button.dataset.view===name
+      );
+    });
+}
+
+selectView('hero',true);
+
+function updateCamera(){
+
+  if(!cameraTransition)return;
+
+  const transition=cameraTransition;
+
+  const progress=Math.min(
+    (performance.now()-transition.startTime)
+    /transition.duration,
+    1
+  );
+
+  const t=progress<0.5
+    ?4*progress*progress*progress
+    :1-Math.pow(-2*progress+2,3)/2;
+
+  const spherical=new THREE.Spherical(
+
+    lerp(
+      transition.start.radius,
+      transition.end.radius,
+      t
+    ),
+
+    lerp(
+      transition.start.phi,
+      transition.end.phi,
+      t
+    ),
+
+    lerp(
+      transition.start.theta,
+      transition.end.theta,
+      t
+    )
+  );
+
+  controls.target.lerpVectors(
+    transition.startTarget,
+    transition.endTarget,
+    t
+  );
+
+  camera.position
+    .setFromSpherical(spherical)
+    .add(controls.target);
+
+  if(progress>=1){
+
+    cameraTransition=null;
+  }
+}
+
+
+// ====================================================
+// 22. INTERFACE
+// ====================================================
+
+document.querySelectorAll('[data-color]')
+  .forEach(button=>{
+
+    button.addEventListener('click',()=>{
+
+      paint.color.set(
+        button.dataset.color
+      );
+
+      document.querySelectorAll('[data-color]')
+        .forEach(other=>{
+
+          other.classList.remove('selected');
+        });
+
+      button.classList.add('selected');
+    });
+  });
+
+document.querySelectorAll('[data-view]')
+  .forEach(button=>{
+
+    button.addEventListener('click',()=>{
+
+      const name=button.dataset.view;
+
+      selectView(name);
+
+      if(name==='cargo'&&doorTarget===0){
+
+        toggleDoors();
+      }
+    });
+  });
+
+let lightsOn=false;
+
+function toggleLights(){
+
+  lightsOn=!lightsOn;
+
+  lamp.emissiveIntensity=
+    lightsOn?4.8:0.12;
+
+  led.emissiveIntensity=
+    lightsOn?4.2:0.48;
+
+  red.emissiveIntensity=
+    lightsOn?1.92:0.23;
+
+  amber.emissiveIntensity=
+    lightsOn?0.83:0.21;
+
+  headlightPoints.forEach(light=>{
+
+    light.intensity=lightsOn?2.6:0;
+  });
+
+  document.getElementById('lights')
+    .classList.toggle('active',lightsOn);
+}
+
+document.getElementById('lights')
+  .addEventListener('click',toggleLights);
+
+document.getElementById('rotate')
+  .addEventListener('click',event=>{
+
+    cameraTransition=null;
+
+    controls.autoRotate=!controls.autoRotate;
+
+    event.currentTarget.classList.toggle(
+      'active',
+      controls.autoRotate
+    );
+  });
+
+controls.addEventListener('start',()=>{
+
+  cameraTransition=null;
+  controls.autoRotate=false;
+
+  document.getElementById('rotate')
+    .classList.remove('active');
+
+  document.querySelectorAll('[data-view]')
+    .forEach(button=>{
+
+      button.classList.remove('active');
+    });
+});
+
+// Keyboard controls.
+
+window.addEventListener('keydown',event=>{
+
+  if(event.repeat)return;
+
+  switch(event.key.toLowerCase()){
+
+    case 'd':
+      toggleDoors();
+      break;
+
+    case 'l':
+      toggleLights();
+      break;
+
+    case '1':
+      selectView('hero');
+      break;
+
+    case '2':
+      selectView('front');
+      break;
+
+    case '3':
+      selectView('side');
+      break;
+
+    case '4':
+      selectView('rear');
+      break;
+
+    case '5':
+
+      selectView('cargo');
+
+      if(doorTarget===0){
+        toggleDoors();
+      }
+
+      break;
+  }
+});
+
+
+// ====================================================
+// 23. ANIMATION LOOP
+// ====================================================
+
+const clock=new THREE.Clock();
+
+let firstFrame=true;
+
+function animate(){
+
+  requestAnimationFrame(animate);
+
+  const dt=Math.min(
+    clock.getDelta(),
+    0.05
+  );
+
+  updateDoorMechanism(dt);
+
+  updateCamera();
+
+  controls.update(dt);
+
+  renderer.render(scene,camera);
+
+  if(firstFrame){
+
+    firstFrame=false;
+
+    const loading=document.getElementById(
+      'loading'
+    );
+
+    loading.style.opacity=0;
+
+    setTimeout(()=>{
+
+      loading.remove();
+
+    },700);
+  }
+}
+
+animate();
+
+
+// ====================================================
+// 24. RESPONSIVE LAYOUT
+// ====================================================
+
+window.addEventListener('resize',()=>{
+
+  camera.aspect=innerWidth/innerHeight;
+
+  camera.updateProjectionMatrix();
+
+  renderer.setPixelRatio(
+    Math.min(devicePixelRatio,2)
+  );
+
+  renderer.setSize(
+    innerWidth,
+    innerHeight
+  );
+
+  selectView(currentView,true);
+});
+
+</script>
+
+</body>
+</html>

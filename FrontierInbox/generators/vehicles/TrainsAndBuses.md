@@ -1,0 +1,8 @@
+﻿Trains & Buses Patch Notes
+* Overall status: Geometry/models are fine. Only materials and lighting need updating (plus verify whether a C++ patch is already inside -trains-and-busses.zip).
+* Modular lighting system: Replace hardcoded lights with a modular light rig/preset system matched to vehicle era and style. Do not put post-WWII round/circular headlights on modern trains or buses.
+* Lighting & material styles (see reference images in this folder):
+   * Minimal horizontal bar (ref-train-front-lightbar.jpg, ref-train-rear-redbar.jpg): Flush gloss-black glass nose/tail panel with a single thin centered horizontal LED bar — cool white on the front, red on the rear — plus flush matrix route/unit number displays and warm recessed interior ceiling lighting visible through clear glass.
+   * Perimeter LED frame (ref-train-perimeter-led-frame.jpg): Continuous thin rounded-rectangle LED strip framing the entire flush dark-tinted front/rear glass bezel — white for the leading end, red for the trailing end — with a small crisp unit number at the lower corner.
+   * Minimal vertical corner pods (ref-bus-minimal-vertical-lights.jpg): Flush curved gloss-black front fascia with slim vertical geometric LED DRL outlines wrapping compact stacked projector pods tucked into the lower outer corners. Clean flush destination display behind the top glass and recessed cool-white interior ceiling LEDs.
+* Materials: Clean painted metallic/satin body panels paired with smooth, reflective flush-mounted tinted glass and sharp recessed LED emitters (no protruding legacy lamp housings on modern variants).

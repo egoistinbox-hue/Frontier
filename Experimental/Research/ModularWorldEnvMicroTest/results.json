@@ -1,0 +1,60 @@
+{
+  "checks_passed": 83,
+  "checks_failed": 0,
+  "leak_audit_baseline": {
+    "earth_to_mars": 11,
+    "earth_to_moon": 11,
+    "earth_to_underwater": 10
+  },
+  "leak_audit_hybrid": {
+    "earth_to_mars": 0,
+    "earth_to_moon": 0,
+    "earth_to_underwater": 0
+  },
+  "scale_audit": {
+    "earth_zenith_lum": 0.04867,
+    "mars_earth_beta_zenith_lum": 0.00551,
+    "asteroid_clamped_zenith_lum": 0.00331,
+    "earth_trans_rgb": [0.89965,0.78106,0.63489],
+    "mars_trans_rgb": [0.74684,0.72687,0.67888],
+    "vis_2pct_m": {"earth": 2511.56836, "mars": 876.61328, "underwater": 80.41759},
+    "cloud_world_horizon_blue": {"alt_4200m": 0.45815, "alt_100m": 0.32910}
+  },
+  "precision": [
+    {"origin_m":0.0000e+00,"f32_1x_err_m":2.9802e-08,"f32_100x_err_m":2.9802e-08,"f32_det_err":3.7161e-08,"f64_1x_err_m":5.5511e-17,"f64_100x_err_m":5.5511e-17},
+    {"origin_m":1.0000e+02,"f32_1x_err_m":1.1091e-06,"f32_100x_err_m":1.1091e-06,"f32_det_err":3.7161e-08,"f64_1x_err_m":1.9618e-15,"f64_100x_err_m":1.9618e-15},
+    {"origin_m":6.8000e+02,"f32_1x_err_m":1.5130e-05,"f32_100x_err_m":1.5130e-05,"f32_det_err":3.7161e-08,"f64_1x_err_m":4.2822e-14,"f64_100x_err_m":4.2822e-14},
+    {"origin_m":1.0000e+04,"f32_1x_err_m":4.6391e-04,"f32_100x_err_m":4.6391e-04,"f32_det_err":3.7161e-08,"f64_1x_err_m":3.6145e-13,"f64_100x_err_m":3.6145e-13},
+    {"origin_m":1.0000e+05,"f32_1x_err_m":3.5150e-03,"f32_100x_err_m":3.5150e-03,"f32_det_err":3.7161e-08,"f64_1x_err_m":5.2012e-12,"f64_100x_err_m":5.2012e-12},
+    {"origin_m":1.0000e+06,"f32_1x_err_m":3.4808e-02,"f32_100x_err_m":3.4808e-02,"f32_det_err":3.7161e-08,"f64_1x_err_m":5.0753e-11,"f64_100x_err_m":5.0753e-11},
+    {"origin_m":6.3600e+06,"f32_1x_err_m":1.6719e-01,"f32_100x_err_m":1.6719e-01,"f32_det_err":3.7161e-08,"f64_1x_err_m":8.0831e-11,"f64_100x_err_m":8.0831e-11},
+    {"origin_m":1.4960e+11,"f32_1x_err_m":1.7997e+00,"f32_100x_err_m":1.7997e+00,"f32_det_err":3.7161e-08,"f64_1x_err_m":1.4336e-05,"f64_100x_err_m":1.4336e-05}
+  ],
+  "lifecycle": {
+    "server_peak_resident": 6,
+    "server_total_loads": 7,
+    "server_total_reclaims": 1,
+    "client_peak_resident": 2
+  },
+  "timings_us": {
+    "baseline_partial_sync": {"min_us":0.0260,"median_us":0.0270,"mean_us":0.0294,"p95_us":0.0440,"max_us":0.2100},
+    "approach_a_deep_copy": {"min_us":0.0360,"median_us":0.0400,"mean_us":0.0411,"p95_us":0.0490,"max_us":5.1990},
+    "approach_b_context_ptr": {"min_us":0.0220,"median_us":0.0230,"mean_us":0.0234,"p95_us":0.0240,"max_us":0.0420},
+    "approach_c_hybrid_swap": {"min_us":0.0220,"median_us":0.0230,"mean_us":0.0249,"p95_us":0.0240,"max_us":15.2410},
+    "world_bundle_transition_cycle": {"min_us":0.0430,"median_us":0.0600,"mean_us":0.0641,"p95_us":0.0720,"max_us":27.1780},
+    "sky_lut_cpu_cold_rebuild": {"min_us":98651.3500,"median_us":188837.1530,"mean_us":183916.9615,"p95_us":212049.6190,"max_us":212049.6190},
+    "sky_lut_cpu_sun_only_update": {"min_us":78022.7940,"median_us":92046.5720,"mean_us":94425.4634,"p95_us":121501.6650,"max_us":125184.3700},
+    "sky_lut_pool_hit_sample": {"min_us":0.0930,"median_us":0.1200,"mean_us":0.1218,"p95_us":0.1300,"max_us":24.2310}
+  },
+  "sizeof_bytes": {
+    "WorldBundleDescriptor": 272,
+    "WorldAtmosphereBundle": 48,
+    "PortalPairSpecification": 288,
+    "WorldAtmosphereConfiguration": 1024,
+    "WorldEnvironmentDefinition": 1232,
+    "RuntimeWorldContext": 1088,
+    "RegionToken": 8,
+    "SectorCoordinate": 24,
+    "SkyLutRgba32fPerWorld": 610304
+  }
+}

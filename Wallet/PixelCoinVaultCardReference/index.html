@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PixelCoin · Private Bank &amp; 3D Vault</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./VaultStyles.css?v=13" />
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "./node_modules/three/build/three.module.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <!-- NATIVE DESKTOP / ANDROID APP SHELL -->
+    <div class="native-app" id="native-app">
+        <!-- LEFT NAVIGATION RAIL (DESKTOP) / FIXED BOTTOM TAB BAR (ANDROID & MOBILE) -->
+        <nav class="app-rail" id="app-rail" aria-label="Primary Navigation"></nav>
+
+        <!-- STRUCTURED PRIMARY BANKING PANE -->
+        <section class="bank-pane">
+            <header class="pane-topbar" id="pane-topbar"></header>
+            <div class="pane-scroll" id="pane-scroll"></div>
+        </section>
+
+        <!-- STRUCTURED DEDICATED 3D INSPECTOR PANE (DOCKED TOP BAR + PURE BLACK 3D CANVAS + DOCKED ASSET STRIP) -->
+        <main class="stage-pane">
+            <header class="stage-topbar">
+                <div class="stage-head-meta">
+                    <span class="stage-eyebrow" id="vp-eyebrow">PERIODIC METAL · 74 W</span>
+                    <h1 class="stage-title" id="vp-title">Tungsten · Faceted Carbide</h1>
+                </div>
+                <div class="stage-toolbar">
+                    <button class="seg-tool" id="btn-flip" title="Flip 180°">Flip</button>
+                    <button class="seg-tool" id="btn-portrait" title="Landscape / Portrait">Portrait</button>
+                    <button class="seg-tool" id="btn-spin" title="Auto-Rotate">Spin</button>
+                </div>
+            </header>
+
+            <div class="stage-canvas-wrap">
+                <div class="three-viewport" id="three-stage"></div>
+                <div class="vp-sliders" id="vp-sliders"></div>
+            </div>
+
+            <footer class="stage-dock">
+                <div class="vp-filters" id="vp-filters"></div>
+                <div class="vp-strip" id="vp-strip"></div>
+            </footer>
+        </main>
+    </div>
+
+    <!-- PERFORATED WHITE TICKET PURCHASE RECEIPT MODAL -->
+    <div class="receipt-backdrop is-hidden" id="receipt-modal" role="dialog" aria-modal="true" aria-label="Purchase Receipt"></div>
+
+    <div class="toast-banner" id="toast-banner" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./Source/VaultInteraction.js?v=13"></script>
+</body>
+</html>

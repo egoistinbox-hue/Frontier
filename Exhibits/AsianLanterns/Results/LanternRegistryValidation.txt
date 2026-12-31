@@ -1,0 +1,30 @@
+built-in 314, lanterns accepted 28, repeated registration accepted 0
+  lantern.hex            196198 triangles 10 parts  89.5 % linked edges  ok
+  lantern.spined         214662 triangles 10 parts  90.1 % linked edges  ok
+  lantern.octagon         88012 triangles  8 parts  74.2 % linked edges  ok
+  lantern.ribbed          85887 triangles 10 parts  79.0 % linked edges  ok
+  lantern.horn            49820 triangles  6 parts  86.8 % linked edges  ok
+  lantern.fangsheng       68754 triangles 10 parts  78.5 % linked edges  ok
+  lantern.pagoda         331939 triangles  8 parts  73.7 % linked edges  ok
+  lantern.mother         235666 triangles  9 parts  86.9 % linked edges  ok
+  lantern.canopy          73628 triangles  9 parts  81.9 % linked edges  ok
+  lantern.zoumadeng       48872 triangles 11 parts  79.5 % linked edges  ok
+  lantern.lotus           51964 triangles 10 parts  86.5 % linked edges  ok
+  lantern.kiriko          55008 triangles  8 parts  61.7 % linked edges  ok
+  lantern.cheongsa        63576 triangles  9 parts  86.1 % linked edges  ok
+  lantern.gate            28156 triangles 11 parts  88.1 % linked edges  ok
+  lantern.fish            43030 triangles 12 parts  87.4 % linked edges  ok
+  lantern.hoian           36786 triangles  9 parts  84.8 % linked edges  ok
+  lantern.chochin         35502 triangles 10 parts  92.1 % linked edges  ok
+  lantern.gifu            48062 triangles 10 parts  92.6 % linked edges  ok
+  lantern.string          67926 triangles 10 parts  82.5 % linked edges  ok
+  lantern.bracket         99972 triangles 11 parts  86.6 % linked edges  ok
+  lantern.oriel           58827 triangles 10 parts  78.6 % linked edges  ok
+  lantern.tsuridoro       71028 triangles  3 parts  81.8 % linked edges  ok
+  lantern.road           151866 triangles  6 parts  77.2 % linked edges  ok
+  lantern.imperial       131500 triangles  6 parts  78.0 % linked edges  ok
+  lantern.mast            59992 triangles  9 parts  76.8 % linked edges  ok
+  lantern.dragonmast     135276 triangles 12 parts  87.2 % linked edges  ok
+  lantern.kasuga          22912 triangles  5 parts  86.0 % linked edges  ok
+  lantern.tsuji            5970 triangles  7 parts  69.9 % linked edges  ok
+PASSED

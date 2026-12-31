@@ -1,0 +1,3039 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1">
+<title>MBT — 3D Armor Simulator</title>
+
+<style>
+* {
+    box-sizing:border-box;
+    margin:0;
+    padding:0;
+}
+
+body {
+    overflow:hidden;
+    background:#eee;
+    font-family:Arial,Helvetica,sans-serif;
+    color:#292b29;
+    user-select:none;
+}
+
+canvas {
+    display:block;
+}
+
+#viewport {
+    position:fixed;
+    inset:0;
+}
+
+.panel {
+    background:rgba(250,250,248,.91);
+    border:1px solid rgba(45,45,40,.14);
+    backdrop-filter:blur(15px);
+    border-radius:5px;
+}
+
+#header {
+    position:fixed;
+    top:22px;
+    left:24px;
+    pointer-events:none;
+}
+
+#header h1 {
+    font-size:24px;
+    letter-spacing:3px;
+    font-weight:900;
+}
+
+#header p {
+    font:10px monospace;
+    letter-spacing:2px;
+    margin-top:6px;
+    color:#777;
+}
+
+#status {
+    position:fixed;
+    top:25px;
+    right:25px;
+    display:flex;
+    gap:10px;
+    align-items:center;
+    padding:11px 15px;
+    font:11px monospace;
+    letter-spacing:1px;
+}
+
+.dot {
+    height:7px;
+    width:7px;
+    background:#74885c;
+    display:inline-block;
+    border-radius:50%;
+}
+
+#telemetry {
+    position:fixed;
+    left:24px;
+    bottom:26px;
+    padding:17px;
+    width:220px;
+}
+
+.label {
+    font-size:9px;
+    letter-spacing:2px;
+    color:#777;
+    font-weight:bold;
+}
+
+#speed {
+    font-family:monospace;
+    font-size:36px;
+    font-weight:bold;
+    margin:5px 0 10px;
+}
+
+#speed small {
+    font-size:12px;
+    color:#777;
+}
+
+.row {
+    display:flex;
+    justify-content:space-between;
+    padding:5px 0;
+    font:11px monospace;
+    border-top:1px solid #ddd;
+}
+
+#toolbar {
+    position:fixed;
+    bottom:26px;
+    left:50%;
+    transform:translateX(-50%);
+    display:flex;
+    gap:3px;
+    padding:5px;
+}
+
+button {
+    border:none;
+    padding:12px 14px;
+    background:transparent;
+    color:#515149;
+    cursor:pointer;
+    border-radius:3px;
+    font-size:10px;
+    letter-spacing:1px;
+    font-weight:700;
+    white-space:nowrap;
+}
+
+button:hover {
+    background:#e5e3dc;
+}
+
+button.active {
+    background:#343831;
+    color:white;
+}
+
+#help {
+    position:fixed;
+    right:24px;
+    bottom:26px;
+    width:214px;
+    padding:16px;
+    font-size:11px;
+    line-height:2.2;
+    color:#5c5d55;
+}
+
+#help h3 {
+    font-size:10px;
+    letter-spacing:2px;
+    color:#292b29;
+    margin-bottom:6px;
+}
+
+kbd {
+    font:10px monospace;
+    background:#e4e3de;
+    border:1px solid #d2d1ca;
+    border-radius:3px;
+    padding:3px 5px;
+    color:#333;
+}
+
+#crosshair {
+    width:70px;
+    height:70px;
+    position:fixed;
+    left:50%;
+    top:50%;
+    transform:translate(-50%,-50%);
+    display:none;
+    pointer-events:none;
+}
+
+#crosshair:before,
+#crosshair:after {
+    content:"";
+    position:absolute;
+    background:#373c2f;
+}
+
+#crosshair:before {
+    width:100%;
+    height:1px;
+    top:50%;
+}
+
+#crosshair:after {
+    height:100%;
+    width:1px;
+    left:50%;
+}
+
+#crosshair i {
+    position:absolute;
+    inset:13px;
+    border:1px solid #373c2f;
+    border-radius:50%;
+}
+
+#loading {
+    position:fixed;
+    inset:0;
+    background:#f4f4f3;
+    display:grid;
+    place-items:center;
+    z-index:100;
+    font:12px monospace;
+    letter-spacing:4px;
+}
+
+#mobile {
+    display:none;
+}
+
+#message {
+    position:fixed;
+    top:95px;
+    left:50%;
+    transform:translateX(-50%);
+    font:11px monospace;
+    letter-spacing:2px;
+    opacity:0;
+    transition:opacity .25s;
+    pointer-events:none;
+}
+
+body.clean .ui {
+    display:none !important;
+}
+
+@media(max-width:1050px) {
+    #help { display:none; }
+
+    #toolbar {
+        left:auto;
+        right:16px;
+        transform:none;
+    }
+}
+
+@media(max-width:700px) {
+    #header { left:14px; top:15px; }
+
+    #header h1 { font-size:17px; }
+
+    #header p { font-size:8px; }
+
+    #status { right:12px; top:12px; font-size:9px; }
+
+    #telemetry {
+        width:155px;
+        left:12px;
+        bottom:72px;
+        padding:10px;
+    }
+
+    #speed { font-size:25px; }
+
+    .row { font-size:9px; }
+
+    #toolbar {
+        bottom:12px;
+        left:50%;
+        right:auto;
+        transform:translateX(-50%);
+        gap:0;
+    }
+
+    button { padding:11px 8px; font-size:9px; }
+
+    #mobile {
+        display:grid;
+        grid-template-columns:repeat(3,44px);
+        gap:4px;
+        position:fixed;
+        right:12px;
+        bottom:72px;
+    }
+
+    #mobile button {
+        background:rgba(240,240,235,.92);
+        border:1px solid #ccc;
+        font-size:16px;
+        touch-action:none;
+    }
+}
+</style>
+
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+    }
+}
+</script>
+</head>
+
+<body>
+
+<div id="viewport"></div>
+
+<div id="loading">ASSEMBLING ARMOR GEOMETRY...</div>
+
+<div id="header" class="ui">
+    <h1>MBT / 01</h1>
+    <p>ARMORED VEHICLE SIMULATOR</p>
+</div>
+
+<div id="status" class="panel ui">
+    <span class="dot"></span>
+    <span id="state">SYSTEM READY</span>
+</div>
+
+<div id="telemetry" class="panel ui">
+    <div class="label">GROUND SPEED</div>
+    <div id="speed">00.0 <small>KM/H</small></div>
+
+    <div class="row">
+        <span>TURRET</span>
+        <span id="yaw">000°</span>
+    </div>
+
+    <div class="row">
+        <span>ELEVATION</span>
+        <span id="pitch">+02°</span>
+    </div>
+
+    <div class="row">
+        <span>DRIVE</span>
+        <span id="gear">NEUTRAL</span>
+    </div>
+
+    <div class="row">
+        <span>MAIN GUN</span>
+        <span id="gunState">READY</span>
+    </div>
+</div>
+
+<div id="toolbar" class="panel ui">
+    <button data-view="orbit" class="active">ORBIT</button>
+    <button data-view="rear">FOLLOW</button>
+    <button data-view="gun">GUNNER</button>
+    <button data-view="sheet">4 VIEWS</button>
+    <button id="environment">FIELD</button>
+    <button id="reset">RESET</button>
+</div>
+
+<div id="help" class="panel ui">
+    <h3>CONTROLS</h3>
+    <div><kbd>W</kbd> <kbd>S</kbd> Drive / Reverse</div>
+    <div><kbd>A</kbd> <kbd>D</kbd> Steering</div>
+    <div><kbd>←</kbd> <kbd>→</kbd> Turret rotation</div>
+    <div><kbd>↑</kbd> <kbd>↓</kbd> Gun elevation</div>
+    <div><kbd>SPACE</kbd> Fire main gun</div>
+    <div><kbd>R</kbd> Reset vehicle</div>
+    <div><kbd>H</kbd> Hide interface</div>
+    <div>Drag to orbit · Scroll to zoom</div>
+</div>
+
+<div id="crosshair"><i></i></div>
+<div id="message"></div>
+
+<div id="mobile" class="ui">
+    <button data-key="ArrowLeft">↶</button>
+    <button data-key="KeyW">▲</button>
+    <button data-key="ArrowRight">↷</button>
+    <button data-key="KeyA">◀</button>
+    <button data-key="KeyS">▼</button>
+    <button data-key="KeyD">▶</button>
+    <button data-key="ArrowUp">+</button>
+    <button data-key="Space">●</button>
+    <button data-key="ArrowDown">−</button>
+</div>
+
+<script>
+(function () {
+    function showError(label, detail) {
+        const loading = document.getElementById('loading');
+        if (!loading) return;
+        loading.style.background = '#1f211e';
+        loading.style.color = '#f4c6c0';
+        loading.style.padding = '32px';
+        loading.style.letterSpacing = '0.5px';
+        loading.style.lineHeight = '1.6';
+        loading.style.textAlign = 'left';
+        loading.innerHTML =
+            '<div style="max-width:680px;border:1px solid rgba(244,198,192,.35);padding:20px;border-radius:6px;background:rgba(0,0,0,.35)">' +
+            '<div style="font-size:12px;letter-spacing:3px;font-weight:700;margin-bottom:10px">' + label + '</div>' +
+            '<pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-size:12px;color:#fff">' +
+            String(detail).replace(/[&<>]/g, function (c) {
+                return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c];
+            }) +
+            '</pre></div>';
+    }
+    window.addEventListener('error', function (e) {
+        const loc = e.filename ? '\n@ ' + e.filename + ':' + e.lineno + ':' + e.colno : '';
+        showError('3D VIEWER ERROR', (e.message || 'Unknown script error') + loc);
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+        const reason = e.reason && (e.reason.stack || e.reason.message) ? (e.reason.stack || e.reason.message) : e.reason;
+        showError('3D VIEWER ERROR', 'Unhandled rejection:\n' + reason);
+    });
+    setTimeout(function () {
+        if (document.getElementById('loading')) {
+            showError('ASSEMBLING TIMED OUT', 'Check that WebGL is enabled and unpkg.com is reachable.');
+        }
+    }, 15000);
+})();
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from
+    'three/addons/controls/OrbitControls.js';
+
+// -------------------------------------------------------
+// RENDERER
+// -------------------------------------------------------
+
+const scene = new THREE.Scene();
+
+scene.background = new THREE.Color(0xf5f5f5);
+
+const camera = new THREE.PerspectiveCamera(
+    34,
+    innerWidth / innerHeight,
+    .035,
+    1500
+);
+
+camera.position.set(11.5, 6.1, -13.8);
+
+const renderer = new THREE.WebGLRenderer({
+    antialias:true,
+    powerPreference:"high-performance",
+    preserveDrawingBuffer:true
+});
+
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+document.querySelector("#viewport").appendChild(renderer.domElement);
+
+const orbit = new OrbitControls(camera,renderer.domElement);
+
+orbit.target.set(.7,1.25,0);
+orbit.enableDamping = true;
+orbit.dampingFactor = .07;
+orbit.minDistance = 2.5;
+orbit.maxDistance = 45;
+orbit.maxPolarAngle = Math.PI*.495;
+orbit.update();
+
+const PI = Math.PI;
+const TAU = PI*2;
+const DEG = PI/180;
+const V = THREE.Vector3;
+const clamp = THREE.MathUtils.clamp;
+
+// -------------------------------------------------------
+// FLAT COLOR MATERIALS
+// -------------------------------------------------------
+
+function material(color,roughness=.86,metalness=.12) {
+    return new THREE.MeshStandardMaterial({
+        color,
+        roughness,
+        metalness,
+        flatShading:true,
+        side:THREE.DoubleSide
+    });
+}
+
+const tan        = material(0xb4a184);
+const tanLight   = material(0xc2b295);
+const tanMid     = material(0xa49378);
+const tanDark    = material(0x84745d);
+const edge       = material(0x655945);
+const steel      = material(0x363431,.65,.55);
+const black      = material(0x202020,.67,.42);
+const gunMetal   = material(0x343332,.73,.55);
+const rubber     = material(0x22211f,.97,.02);
+const trackMat   = material(0x3c3832,.85,.42);
+const trackEdge  = material(0x544b40,.77,.5);
+const wheelMat   = material(0x645b4c,.8,.35);
+const boltMat    = material(0x756957,.6,.5);
+const darkBolt   = material(0x4b453b,.6,.45);
+const cavity     = material(0x111110,.99,0);
+const white      = material(0xe3dfd2,.95,0);
+const glass      = material(0x263a43,.28,.53);
+const darkGlass  = material(0x162629,.3,.45);
+const rearLight  = material(0x6b2420,.35,.18);
+
+const lens = new THREE.MeshStandardMaterial({
+    color:0x263d45,
+    metalness:.75,
+    roughness:.18,
+    emissive:0x101c22
+});
+
+// -------------------------------------------------------
+// GEOMETRY HELPERS
+// -------------------------------------------------------
+
+function group(parent,x=0,y=0,z=0) {
+    const g = new THREE.Group();
+
+    g.position.set(x,y,z);
+    parent.add(g);
+
+    return g;
+}
+
+function mesh(parent,geometry,mat,x=0,y=0,z=0) {
+    const m = new THREE.Mesh(geometry,mat);
+
+    m.position.set(x,y,z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+
+    parent.add(m);
+
+    return m;
+}
+
+const boxGeometry = new THREE.BoxGeometry(1,1,1);
+
+function box(parent,x,y,z,w,h,d,mat,rx=0,ry=0,rz=0) {
+    const m = mesh(parent,boxGeometry,mat,x,y,z);
+
+    m.scale.set(w,h,d);
+    m.rotation.set(rx,ry,rz);
+
+    return m;
+}
+
+const cylinderCache = new Map();
+
+function cyl(
+    parent,x,y,z,r,length,mat,
+    axis="y",segments=16,r2=r
+) {
+    const key = `${segments}_${r2/r}`;
+
+    if(!cylinderCache.has(key)) {
+        cylinderCache.set(
+            key,
+            new THREE.CylinderGeometry(
+                1,r2/r,1,segments,1,false
+            )
+        );
+    }
+
+    const m = mesh(
+        parent,
+        cylinderCache.get(key),
+        mat,x,y,z
+    );
+
+    m.scale.set(r,length,r);
+
+    if(axis==="x") m.rotation.z = -PI/2;
+    if(axis==="z") m.rotation.x = PI/2;
+
+    return m;
+}
+
+function rod(parent,a,b,r,mat,segments=8) {
+    const p1 = new V(...a);
+    const p2 = new V(...b);
+    const direction = p2.clone().sub(p1);
+
+    const m = cyl(
+        parent,
+        (a[0]+b[0])/2,
+        (a[1]+b[1])/2,
+        (a[2]+b[2])/2,
+        r,direction.length(),mat,"y",segments
+    );
+
+    m.quaternion.setFromUnitVectors(
+        new V(0,1,0),
+        direction.normalize()
+    );
+
+    return m;
+}
+
+// Creates a faceted armor shape from matching perimeter rings.
+
+function loft(parent,rings,mat) {
+    const data = [];
+    const count = rings[0].length;
+
+    function triangle(a,b,c) {
+        data.push(...a,...b,...c);
+    }
+
+    for(let j=0;j<rings.length-1;j++) {
+        const a = rings[j];
+        const b = rings[j+1];
+
+        for(let i=0;i<count;i++) {
+            const n = (i+1)%count;
+
+            triangle(a[i],a[n],b[n]);
+            triangle(a[i],b[n],b[i]);
+        }
+    }
+
+    for(let i=1;i<count-1;i++) {
+        triangle(rings[0][0],rings[0][i+1],rings[0][i]);
+
+        const top=rings[rings.length-1];
+
+        triangle(top[0],top[i],top[i+1]);
+    }
+
+    const geometry = new THREE.BufferGeometry();
+
+    geometry.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(data,3)
+    );
+
+    geometry.computeVertexNormals();
+
+    return mesh(parent,geometry,mat);
+}
+
+function hullRing(front,rear,width,y,frontCut=.38,rearCut=.24) {
+    return [
+        [front,y,-width+frontCut],
+        [front-frontCut,y,-width],
+        [rear+rearCut,y,-width],
+        [rear,y,-width+rearCut],
+        [rear,y,width-rearCut],
+        [rear+rearCut,y,width],
+        [front-frontCut,y,width],
+        [front,y,width-frontCut]
+    ];
+}
+
+// Extrudes an arbitrary XY outline along the Z axis.
+
+function plate(parent,points,z,thickness,mat) {
+    const shape = new THREE.Shape();
+
+    points.forEach(([x,y],i)=>{
+        if(!i) shape.moveTo(x,y);
+        else shape.lineTo(x,y);
+    });
+
+    shape.closePath();
+
+    const geometry = new THREE.ExtrudeGeometry(shape,{
+        depth:thickness,
+        bevelEnabled:false,
+        steps:1
+    });
+
+    return mesh(parent,geometry,mat,0,0,z-thickness/2);
+}
+
+function bolt(parent,x,y,z,axis="y",r=.022,mat=boltMat) {
+    return cyl(parent,x,y,z,r,.018,mat,axis,6);
+}
+
+function seam(parent,a,b,r=.008,mat=edge) {
+    return rod(parent,a,b,r,mat,5);
+}
+
+function handle(parent,x,y,z,length=.23,mat=steel) {
+    rod(parent,[x-length/2,y,z],[x-length/2,y+.055,z],.011,mat);
+    rod(parent,[x+length/2,y,z],[x+length/2,y+.055,z],.011,mat);
+
+    rod(
+        parent,
+        [x-length/2,y+.055,z],
+        [x+length/2,y+.055,z],
+        .011,mat
+    );
+}
+
+function ring(parent,x,y,z,r,tube,mat,axis="y") {
+    const m = mesh(
+        parent,
+        new THREE.TorusGeometry(r,tube,6,32),
+        mat,x,y,z
+    );
+
+    if(axis==="y") m.rotation.x = PI/2;
+    if(axis==="x") m.rotation.y = PI/2;
+
+    return m;
+}
+
+// -------------------------------------------------------
+// LIGHTING AND GROUND
+// -------------------------------------------------------
+
+const hemisphere = new THREE.HemisphereLight(
+    0xfff7e9,0x686674,2.05
+);
+
+scene.add(hemisphere);
+
+const sun = new THREE.DirectionalLight(0xfff2dc,3.25);
+
+sun.position.set(-5,12,-8);
+sun.castShadow = true;
+
+sun.shadow.mapSize.set(2048,2048);
+
+Object.assign(sun.shadow.camera,{
+    left:-11,
+    right:11,
+    top:11,
+    bottom:-11,
+    near:.5,
+    far:45
+});
+
+sun.shadow.bias = -.00028;
+sun.shadow.normalBias = .019;
+sun.shadow.radius = 2;
+
+scene.add(sun,sun.target);
+
+const fill = new THREE.DirectionalLight(0xe6ebff,1.1);
+
+fill.position.set(6,4,5);
+scene.add(fill);
+
+const groundMaterial = new THREE.ShadowMaterial({
+    color:0x171422,
+    opacity:.86
+});
+
+const ground = mesh(
+    scene,
+    new THREE.PlaneGeometry(2500,2500),
+    groundMaterial
+);
+
+ground.rotation.x = -PI/2;
+ground.castShadow = false;
+
+// -------------------------------------------------------
+// VEHICLE ROOT
+// -------------------------------------------------------
+
+const tank = group(scene);
+const suspension = group(tank);
+
+const wheels = [];
+const tracks = [];
+
+const SIDE = [-1,1];
+
+// -------------------------------------------------------
+// LOWER HULL
+// -------------------------------------------------------
+
+loft(suspension,[
+    hullRing(3.36,-3.24,1.15,.34,.55,.34),
+    hullRing(3.77,-3.5,1.39,.92,.42,.25),
+    hullRing(3.66,-3.51,1.47,1.23,.42,.25)
+],tanDark);
+
+box(suspension,-.03,.53,0,6.12,.31,2.22,steel);
+
+for(const s of SIDE) {
+    box(suspension,-.1,.89,s*1.28,6.44,.51,.14,black);
+
+    for(let i=0;i<6;i++) {
+        const x = -2.33+i*.94;
+
+        rod(
+            suspension,
+            [x-.22,.75,s*1.25],
+            [x,.51,s*1.41],
+            .09,wheelMat
+        );
+    }
+}
+
+// -------------------------------------------------------
+// ROAD WHEELS, IDLERS AND SPROCKETS
+// -------------------------------------------------------
+
+function createWheel(x,y,z,r,s,type="road") {
+    const wheel = group(suspension,x,y,z);
+
+    wheels.push({wheel,r,s});
+
+    const tireRadius = r;
+
+    cyl(wheel,0,0,0,tireRadius,.35,rubber,"z",32);
+    cyl(wheel,0,0,s*.113,r*.86,.165,wheelMat,"z",24);
+    cyl(wheel,0,0,s*.196,r*.71,.035,steel,"z",24);
+    cyl(wheel,0,0,s*.219,r*.61,.035,wheelMat,"z",24);
+
+    ring(wheel,0,0,s*.237,r*.67,.015,trackEdge,"z");
+
+    cyl(wheel,0,0,s*.245,r*.28,.056,boltMat,"z",12);
+    cyl(wheel,0,0,s*.282,r*.16,.024,steel,"z",10);
+
+    const boltCount = type==="road" ? 8 : 10;
+
+    for(let i=0;i<boltCount;i++) {
+        const a=i/boltCount*TAU;
+
+        bolt(
+            wheel,
+            Math.cos(a)*r*.43,
+            Math.sin(a)*r*.43,
+            s*.245,
+            "z",.019,darkBolt
+        );
+    }
+
+    if(type==="sprocket") {
+        for(let i=0;i<14;i++) {
+            const a=i/14*TAU;
+
+            box(
+                wheel,
+                Math.cos(a)*r,
+                Math.sin(a)*r,
+                0,
+                .083,.065,.36,
+                trackEdge,0,0,a
+            );
+        }
+
+        for(let i=0;i<7;i++) {
+            const a=i/7*TAU;
+
+            cyl(
+                wheel,
+                Math.cos(a)*r*.6,
+                Math.sin(a)*r*.6,
+                s*.24,
+                .053,.025,black,"z",9
+            );
+        }
+    }
+}
+
+for(const s of SIDE) {
+    for(let i=0;i<6;i++) {
+        createWheel(
+            -2.23+i*.895,
+            .49,
+            s*1.46,
+            .413,s
+        );
+    }
+
+    createWheel(3.02,.72,s*1.46,.366,s,"idler");
+    createWheel(-3.04,.72,s*1.46,.385,s,"sprocket");
+
+    for(let i=0;i<4;i++) {
+        const x = -2.07+i*1.39;
+
+        cyl(
+            suspension,x,1.015,s*1.46,
+            .147,.27,rubber,"z",16
+        );
+
+        cyl(
+            suspension,x,1.015,s*1.62,
+            .1,.045,wheelMat,"z",12
+        );
+    }
+}
+
+// -------------------------------------------------------
+// PROCEDURAL CONTINUOUS TRACKS
+// -------------------------------------------------------
+
+const trackPoints = [
+    [-2.38,.066],
+    [ 2.38,.066],
+    [ 2.78,.143],
+    [ 3.21,.327],
+    [ 3.40,.50],
+    [ 3.48,.705],
+    [ 3.43,.935],
+    [ 3.27,1.092],
+    [ 3.02,1.154],
+    [-3.02,1.154],
+    [-3.28,1.08],
+    [-3.44,.91],
+    [-3.49,.69],
+    [-3.42,.49],
+    [-3.22,.29],
+    [-2.79,.135]
+];
+
+let pathLength = 0;
+const segments = [];
+
+for(let i=0;i<trackPoints.length;i++) {
+    const a=trackPoints[i];
+    const b=trackPoints[(i+1)%trackPoints.length];
+
+    const dx=b[0]-a[0];
+    const dy=b[1]-a[1];
+
+    const length=Math.hypot(dx,dy);
+
+    segments.push({
+        a,b,
+        length,
+        start:pathLength,
+        angle:Math.atan2(dy,dx)
+    });
+
+    pathLength+=length;
+}
+
+function pathSample(distance) {
+    distance = ((distance%pathLength)+pathLength)%pathLength;
+
+    for(const seg of segments) {
+        if(distance<=seg.start+seg.length) {
+            const t=(distance-seg.start)/seg.length;
+
+            return {
+                x:seg.a[0]+(seg.b[0]-seg.a[0])*t,
+                y:seg.a[1]+(seg.b[1]-seg.a[1])*t,
+                angle:seg.angle
+            };
+        }
+    }
+
+    return {x:0,y:0,angle:0};
+}
+
+const dummy = new THREE.Object3D();
+
+function instanceBox(parent,count,mat) {
+    const obj = new THREE.InstancedMesh(
+        boxGeometry,mat,count
+    );
+
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+    obj.frustumCulled = false;
+
+    parent.add(obj);
+
+    return obj;
+}
+
+function writeInstance(
+    obj,index,x,y,z,w,h,d,angle
+) {
+    dummy.position.set(x,y,z);
+    dummy.rotation.set(0,0,angle);
+    dummy.scale.set(w,h,d);
+    dummy.updateMatrix();
+
+    obj.setMatrixAt(index,dummy.matrix);
+}
+
+function createTrack(s) {
+    const count = 104;
+
+    const track = {
+        s,
+        count,
+        phase:0,
+        shoes:instanceBox(suspension,count,trackMat),
+        pads:instanceBox(suspension,count,black),
+        hinges:instanceBox(suspension,count,trackEdge),
+        teeth:instanceBox(suspension,count,steel)
+    };
+
+    tracks.push(track);
+    updateTrack(track);
+}
+
+function updateTrack(t) {
+    const spacing=pathLength/t.count;
+
+    for(let i=0;i<t.count;i++) {
+        const p=pathSample(i*spacing+t.phase);
+
+        const nx=-Math.sin(p.angle);
+        const ny=Math.cos(p.angle);
+        const z=t.s*1.46;
+
+        writeInstance(
+            t.shoes,i,p.x,p.y,z,
+            spacing*.96,.082,.525,p.angle
+        );
+
+        writeInstance(
+            t.pads,i,
+            p.x-nx*.047,
+            p.y-ny*.047,
+            z,
+            spacing*.69,.037,.347,p.angle
+        );
+
+        writeInstance(
+            t.hinges,i,
+            p.x+Math.cos(p.angle)*spacing*.4,
+            p.y+Math.sin(p.angle)*spacing*.4,
+            z,
+            .032,.088,.555,p.angle
+        );
+
+        writeInstance(
+            t.teeth,i,
+            p.x+nx*.078,
+            p.y+ny*.078,
+            z,
+            .055,.092,.066,p.angle
+        );
+    }
+
+    for(const part of [
+        t.shoes,t.pads,t.hinges,t.teeth
+    ]) part.instanceMatrix.needsUpdate = true;
+}
+
+createTrack(-1);
+createTrack(1);
+
+// -------------------------------------------------------
+// UPPER HULL — SLOPED GLACIS AND ARMORED SHOULDERS
+// -------------------------------------------------------
+
+loft(suspension,[
+    hullRing(3.78,-3.55,1.69,.96,.43,.25),
+    hullRing(3.66,-3.62,1.81,1.27,.41,.24),
+    hullRing(2.62,-3.48,1.63,1.55,.55,.31)
+],tan);
+
+loft(suspension,[
+    hullRing(3.80,-3.55,1.69,.96,.43,.28),
+    hullRing(3.75,-3.57,1.72,1.015,.43,.28)
+],tanDark);
+
+// Central frontal armor plate.
+
+const glacis = group(suspension,3.113,1.412,0);
+glacis.rotation.z=-.248;
+
+box(glacis,0,0,0,1.25,.056,1.96,tanLight);
+
+for(const s of SIDE) {
+    box(glacis,0,.035,s*.942,1.21,.018,.022,tanDark);
+
+    for(let i=0;i<5;i++) {
+        bolt(glacis,-.5+i*.25,.045,s*.875,"y",.019);
+    }
+
+    box(glacis,-.19,.042,s*.575,.55,.02,.012,edge);
+
+    box(glacis,.04,.046,s*.59,.018,.022,.39,tanDark);
+
+    box(glacis,.375,.044,s*.69,.22,.025,.28,tanMid);
+
+    handle(glacis,.35,.06,s*.68,.125,steel);
+}
+
+box(glacis,-.16,.04,0,.8,.021,.016,edge);
+
+// Front lower hull and towing loops.
+
+box(suspension,3.728,.934,0,.08,.108,2.29,tanDark);
+
+for(const s of SIDE) {
+    box(suspension,3.662,1.049,s*.865,.185,.086,.175,steel);
+
+    ring(
+        suspension,
+        3.77,1.032,s*.865,
+        .076,.018,steel,"z"
+    );
+
+    rod(
+        suspension,
+        [3.45,.83,s*.94],
+        [3.62,.99,s*.94],
+        .023,steel
+    );
+}
+
+// -------------------------------------------------------
+// DETAILED SIDE SKIRTS
+// -------------------------------------------------------
+
+for(const s of SIDE) {
+    const sideZ=s*1.79;
+
+    box(
+        suspension,-.05,1.152,sideZ,
+        6.47,.605,.125,tanDark
+    );
+
+    box(
+        suspension,-.2,1.455,s*1.72,
+        6.05,.073,.235,tanLight
+    );
+
+    const panels=[
+        [-3.43,-2.55],
+        [-2.53,-1.48],
+        [-1.46,-.37],
+        [-.35,.66],
+        [.68,1.42],
+        [1.44,2.15],
+        [2.17,2.89],
+        [2.91,3.55]
+    ];
+
+    for(let i=0;i<panels.length;i++) {
+        const [a,b]=panels[i];
+
+        const top=i>5 ? 1.415 : 1.435;
+        const bottom=i<2 ? .862 : .754;
+        const z=sideZ+s*(i>=4?.073:.032);
+        const mat=i%3===0?tanMid:tan;
+
+        plate(suspension,[
+            [a+.044,top],
+            [b-.041,top],
+            [b,top-.065],
+            [b-.012,bottom+.047],
+            [b-.065,bottom],
+            [a+.042,bottom],
+            [a,bottom+.048],
+            [a,top-.08]
+        ],z,i>=4?.17:.102,mat);
+
+        const faceZ=z+s*(i>=4?.095:.061);
+
+        for(const x of [a+.09,b-.09]) {
+            bolt(suspension,x,top-.105,faceZ,"z",.021);
+
+            if(i<4) {
+                bolt(
+                    suspension,x,bottom+.086,
+                    faceZ,"z",.016
+                );
+            }
+        }
+
+        if(i>=4) {
+            box(
+                suspension,
+                (a+b)/2,
+                top+.009,
+                z,
+                b-a-.065,.034,.19,tanLight
+            );
+
+            for(const x of [a+.135,b-.135]) {
+                box(
+                    suspension,
+                    x,top+.038,z,
+                    .056,.05,.217,steel
+                );
+
+                box(
+                    suspension,
+                    x,top+.063,z,
+                    .068,.024,.22,tanDark
+                );
+            }
+        }
+
+        if(i<4) {
+            box(
+                suspension,(a+b)/2,
+                1.212,faceZ,
+                b-a-.16,.009,.008,tanDark
+            );
+
+            for(let j=0;j<2;j++) {
+                const x=a+.15+j*(b-a-.3);
+
+                box(
+                    suspension,
+                    x,top-.04,faceZ,
+                    .084,.084,.028,tanMid
+                );
+
+                bolt(
+                    suspension,x,top-.04,
+                    faceZ+s*.02,"z",.018
+                );
+            }
+        }
+
+        if(i>=4) {
+            box(
+                suspension,a+.018,1.075,faceZ,
+                .02,.514,.018,edge
+            );
+
+            for(const y of [.855,1.275]) {
+                box(
+                    suspension,a+.014,y,
+                    faceZ+s*.014,
+                    .07,.06,.03,tanDark
+                );
+            }
+        }
+    }
+
+    // Angular front mudguards and fender armor.
+
+    plate(suspension,[
+        [2.93,1.47],
+        [3.41,1.403],
+        [3.76,1.218],
+        [3.81,1.115],
+        [3.58,.949],
+        [3.02,.921]
+    ],s*1.602,.516,tanMid);
+
+    plate(suspension,[
+        [3.12,1.395],
+        [3.5,1.35],
+        [3.765,1.206],
+        [3.795,1.12],
+        [3.59,.987],
+        [3.13,.987]
+    ],s*1.866,.025,tan);
+
+    box(
+        suspension,
+        3.592,1.322,s*1.597,
+        .345,.042,.45,tanLight,
+        0,0,-.39
+    );
+
+    // Rear fenders.
+
+    plate(suspension,[
+        [-3.69,1.158],
+        [-3.4,1.407],
+        [-2.96,1.437],
+        [-2.98,.934],
+        [-3.42,.87],
+        [-3.72,.988]
+    ],s*1.635,.428,tanMid);
+
+    // Rear mudflaps.
+
+    box(
+        suspension,-3.542,.768,s*1.488,
+        .072,.42,.511,rubber,
+        0,0,.12
+    );
+
+    // Longitudinal deck seams.
+
+    seam(
+        suspension,
+        [-3.31,1.514,s*1.43],
+        [2.465,1.514,s*1.43],
+        .011,tanDark
+    );
+
+    // Fender cover plates.
+
+    for(let j=0;j<8;j++) {
+        const x=-2.84+j*.737;
+
+        box(
+            suspension,x,1.493,s*1.52,
+            .705,.047,.32,
+            j%2?tan:tanLight
+        );
+
+        for(const dx of [-.27,.27]) {
+            bolt(
+                suspension,
+                x+dx,1.529,s*1.58,
+                "y",.016
+            );
+        }
+    }
+}
+
+// -------------------------------------------------------
+// WHITE RECOGNITION MARKINGS
+// -------------------------------------------------------
+
+function stencilLine(parent,a,b,z,width=.026) {
+    const dx=b[0]-a[0];
+    const dy=b[1]-a[1];
+
+    box(
+        parent,
+        (a[0]+b[0])/2,
+        (a[1]+b[1])/2,
+        z,
+        Math.hypot(dx,dy),width,.009,
+        white,0,0,Math.atan2(dy,dx)
+    );
+}
+
+for(const s of SIDE) {
+    const z=s*1.969;
+
+    stencilLine(suspension,[2.99,.865],[3.224,1.29],z,.032);
+    stencilLine(suspension,[3.224,1.29],[3.452,.865],z,.032);
+    stencilLine(suspension,[3.452,.865],[3.335,.865],z,.032);
+    stencilLine(suspension,[3.104,.865],[2.99,.865],z,.032);
+
+    for(let j=0;j<5;j++) {
+        box(
+            suspension,
+            3.37+j*.038,
+            1.363-j*.015,
+            s*1.57,
+            .019,.012,.152,
+            white,0,.32,-.28
+        );
+    }
+}
+
+// -------------------------------------------------------
+// ENGINE DECK AND VENTILATION SYSTEM
+// -------------------------------------------------------
+
+box(suspension,-2.42,1.558,0,1.88,.061,2.62,tanMid);
+
+for(const s of SIDE) {
+    box(
+        suspension,-2.46,1.61,s*.78,
+        1.35,.065,.78,steel
+    );
+
+    for(let i=0;i<19;i++) {
+        box(
+            suspension,-3.085+i*.069,
+            1.654,s*.78,
+            .033,.043,.734,
+            i%2?tanDark:wheelMat,
+            0,0,.21
+        );
+    }
+
+    for(const z of [.38,1.18]) {
+        box(
+            suspension,-2.445,1.661,s*z,
+            1.394,.039,.042,tan
+        );
+    }
+
+    for(const x of [-3.145,-1.755]) {
+        box(
+            suspension,x,1.663,s*.78,
+            .041,.052,.836,tan
+        );
+    }
+
+    box(
+        suspension,-3.278,1.596,s*.891,
+        .245,.08,.593,tan
+    );
+
+    handle(suspension,-3.276,1.647,s*.928,.138);
+}
+
+box(suspension,-2.45,1.637,0,1.42,.065,.615,tan);
+
+for(let j=0;j<5;j++) {
+    box(
+        suspension,-2.97+j*.26,1.68,0,
+        .018,.012,.55,tanDark
+    );
+}
+
+for(const s of SIDE) {
+    for(let i=0;i<4;i++) {
+        bolt(
+            suspension,
+            -2.983+i*.347,
+            1.69,s*.24,
+            "y",.018
+        );
+    }
+}
+
+// Rear exhaust and grille.
+
+box(suspension,-3.588,1.23,0,.14,.39,2.18,black);
+
+for(let j=0;j<7;j++) {
+    box(
+        suspension,-3.671,1.075+j*.051,
+        0,.055,.022,2.098,steel
+    );
+}
+
+for(const z of [-1,-.52,0,.52,1]) {
+    box(
+        suspension,-3.695,1.231,z,
+        .041,.374,.032,trackEdge
+    );
+}
+
+for(const s of SIDE) {
+    box(suspension,-3.636,1.23,s*1.319,.11,.18,.29,steel);
+    box(suspension,-3.702,1.253,s*1.319,.022,.089,.197,rearLight);
+
+    ring(suspension,-3.581,.88,s*.945,.076,.02,steel,"z");
+
+    // Tow cables.
+
+    rod(
+        suspension,
+        [-3.47,1.49,s*1.413],
+        [-2.48,1.555,s*1.453],
+        .027,steel
+    );
+
+    ring(suspension,-3.431,1.495,s*1.415,.066,.016,steel,"y");
+}
+
+// -------------------------------------------------------
+// DRIVER'S HATCH AND FRONT DECK
+// -------------------------------------------------------
+
+box(suspension,2.088,1.56,0,1.082,.072,1.17,tanLight);
+
+cyl(suspension,2.073,1.613,0,.47,.071,tanMid,"y",12);
+cyl(suspension,2.073,1.659,0,.423,.043,tan,"y",12);
+
+ring(suspension,2.073,1.684,0,.421,.011,tanDark);
+
+handle(suspension,2.173,1.693,0,.229);
+
+for(const s of SIDE) {
+    for(let j=0;j<3;j++) {
+        box(
+            suspension,
+            2.51,1.643,s*(.12+j*.187),
+            .195,.104,.134,steel,
+            0,0,-.21
+        );
+
+        box(
+            suspension,
+            2.595,1.679,s*(.12+j*.187),
+            .018,.052,.108,glass,
+            0,0,-.21
+        );
+    }
+
+    // Auxiliary front armored boxes.
+
+    box(
+        suspension,
+        2.139,1.569,s*1.071,
+        .75,.077,.652,tan
+    );
+
+    box(
+        suspension,
+        2.141,1.616,s*1.071,
+        .683,.026,.58,tanLight
+    );
+
+    for(const dx of [-.29,.29]) {
+        for(const dz of [-.22,.22]) {
+            bolt(
+                suspension,
+                2.14+dx,1.638,s*1.071+dz,
+                "y",.017
+            );
+        }
+    }
+
+    handle(suspension,2.176,1.634,s*1.074,.197);
+}
+
+// -------------------------------------------------------
+// TURRET RING AND MAIN TURRET
+// -------------------------------------------------------
+
+cyl(suspension,.02,1.569,0,1.39,.152,black,"y",48);
+cyl(suspension,.02,1.633,0,1.346,.096,tanDark,"y",48);
+
+ring(suspension,.02,1.68,0,1.314,.025,steel);
+
+const turret = group(suspension,.025,1.64,0);
+
+cyl(turret,0,.053,0,1.294,.127,tanDark,"y",40);
+
+const turretBottom=[
+    [2.146,.122,-.525],
+    [1.736,.091,-1.035],
+    [.846,.066,-1.337],
+    [-1.227,.104,-1.289],
+    [-1.932,.146,-1.016],
+    [-2.075,.158,-.689],
+    [-2.075,.158,.689],
+    [-1.932,.146,1.016],
+    [-1.227,.104,1.289],
+    [.846,.066,1.337],
+    [1.736,.091,1.035],
+    [2.146,.122,.525]
+];
+
+const turretMiddle=[
+    [2.035,.297,-.545],
+    [1.667,.373,-1.013],
+    [.775,.45,-1.297],
+    [-1.31,.458,-1.255],
+    [-1.962,.426,-.971],
+    [-2.069,.39,-.645],
+    [-2.069,.39,.645],
+    [-1.962,.426,.971],
+    [-1.31,.458,1.255],
+    [.775,.45,1.297],
+    [1.667,.373,1.013],
+    [2.035,.297,.545]
+];
+
+const turretTop=[
+    [1.397,.583,-.451],
+    [1.129,.646,-.778],
+    [.576,.711,-1.047],
+    [-1.115,.717,-1.004],
+    [-1.696,.689,-.799],
+    [-1.823,.642,-.506],
+    [-1.823,.642,.506],
+    [-1.696,.689,.799],
+    [-1.115,.717,1.004],
+    [.576,.711,1.047],
+    [1.129,.646,.778],
+    [1.397,.583,.451]
+];
+
+loft(turret,[
+    turretBottom,turretMiddle,turretTop
+],tan);
+
+for(let i=0;i<turretTop.length;i++) {
+    const j=(i+1)%turretTop.length;
+
+    seam(
+        turret,
+        turretTop[i],
+        turretTop[j],
+        .009,tanDark
+    );
+}
+
+// -------------------------------------------------------
+// FRONTAL CHEEKS AND REACTIVE ARMOR
+// -------------------------------------------------------
+
+for(const s of SIDE) {
+    loft(turret,[
+        [
+            [2.096,.136,s*.377],
+            [2.166,.136,s*.717],
+            [1.558,.114,s*1.177],
+            [.782,.103,s*1.382],
+            [.762,.11,s*.646]
+        ],
+        [
+            [1.787,.413,s*.412],
+            [1.817,.405,s*.685],
+            [1.361,.501,s*1.015],
+            [.757,.544,s*1.211],
+            [.741,.583,s*.641]
+        ],
+        [
+            [1.362,.592,s*.431],
+            [1.473,.569,s*.673],
+            [1.145,.625,s*.882],
+            [.719,.687,s*1.043],
+            [.715,.69,s*.634]
+        ]
+    ],tanLight);
+
+    seam(turret,
+        [2.155,.15,s*.716],
+        [1.808,.415,s*.686],
+        .012,edge
+    );
+
+    seam(turret,
+        [1.808,.415,s*.686],
+        [1.454,.578,s*.677],
+        .009,tanDark
+    );
+
+    // Frontal optic recesses.
+
+    const optic = group(turret,1.439,.483,s*.987);
+
+    optic.rotation.y=-s*.48;
+    optic.rotation.z=-.33;
+
+    box(optic,0,0,0,.257,.135,.263,black);
+    box(optic,.021,.008,0,.237,.121,.237,tanDark);
+    box(optic,.144,.015,0,.015,.074,.179,lens);
+
+    // ERA support base.
+
+    box(
+        turret,.168,.317,s*1.274,
+        1.778,.354,.119,
+        black,s*-.18
+    );
+
+    // Segmented skirt armor on turret sides.
+
+    for(let j=0;j<4;j++) {
+        const x=-.494+j*.423;
+
+        const era=group(turret,x,.375,s*1.311);
+
+        era.rotation.x=-s*.365;
+        era.rotation.y=-s*(j===3?.13:0);
+
+        box(era,0,0,0,.408,.393,.126,steel);
+
+        box(
+            era,0,.013,s*.043,
+            .389,.37,.125,
+            j%2?tanMid:tan
+        );
+
+        box(
+            era,0,.205,s*.032,
+            .39,.024,.15,tanLight
+        );
+
+        box(
+            era,-.194,.01,s*.106,
+            .013,.333,.012,edge
+        );
+
+        for(const dx of [-.149,.149]) {
+            bolt(
+                era,dx,.152,s*.117,
+                "z",.012,darkBolt
+            );
+        }
+    }
+
+    box(
+        turret,-1.235,.369,s*1.19,
+        .725,.395,.176,tan
+    );
+
+    box(
+        turret,-1.232,.384,s*1.285,
+        .569,.286,.018,tanMid
+    );
+
+    for(const dx of [-.235,.235]) {
+        bolt(
+            turret,-1.232+dx,.466,
+            s*1.302,"z",.017
+        );
+    }
+
+    // Side stowage and tie-downs.
+
+    for(let i=0;i<3;i++) {
+        const x=-1.45+i*.63;
+
+        handle(turret,x,.71,s*.914,.147,tanDark);
+    }
+
+    // Small vision ports.
+
+    box(
+        turret,1.489,.414,s*.977,
+        .225,.105,.043,black,
+        0,-s*.41,-.21
+    );
+}
+
+// -------------------------------------------------------
+// TURRET ROOF PLATES AND HATCHES
+// -------------------------------------------------------
+
+loft(turret,[
+    hullRing(1.195,-1.702,.943,.676,.28,.17),
+    hullRing(1.125,-1.646,.907,.703,.28,.17)
+],tan);
+
+function createHatch(x,z,r) {
+    cyl(turret,x,.731,z,r+.035,.052,steel,"y",20);
+    cyl(turret,x,.768,z,r,.055,tanMid,"y",20);
+    cyl(turret,x,.805,z,r*.89,.026,tan,"y",20);
+
+    ring(turret,x,.82,z,r*.84,.012,tanDark);
+
+    handle(turret,x+.045,.829,z,.184);
+
+    for(let i=0;i<10;i++) {
+        const a=i/10*TAU;
+
+        bolt(
+            turret,
+            x+Math.cos(a)*r*.77,
+            .837,
+            z+Math.sin(a)*r*.77,
+            "y",.011
+        );
+    }
+
+    for(const side of [-1,1]) {
+        box(
+            turret,x-r*.74,.823,z+side*r*.35,
+            .12,.049,.061,tanDark
+        );
+    }
+}
+
+createHatch(-.396,-.482,.341);
+createHatch(-.333,.457,.337);
+
+box(turret,.571,.724,0,.557,.041,1.376,tanLight);
+
+for(const s of SIDE) {
+    box(
+        turret,.683,.778,s*.48,
+        .402,.103,.299,tan
+    );
+
+    box(
+        turret,.895,.797,s*.48,
+        .041,.105,.275,steel
+    );
+
+    box(
+        turret,.918,.799,s*.48,
+        .014,.067,.224,glass
+    );
+
+    box(
+        turret,.681,.838,s*.48,
+        .437,.028,.347,tanLight
+    );
+
+    for(const dx of [-.161,.161]) {
+        bolt(
+            turret,.681+dx,.862,
+            s*.48,"y",.014
+        );
+    }
+}
+
+// Periscopes and roof fittings.
+
+for(let i=0;i<5;i++) {
+    const x=-1.381+i*.203;
+
+    box(turret,x,.74,-.869,.164,.066,.113,tanDark);
+    box(turret,x,.768,-.897,.117,.041,.066,darkGlass);
+}
+
+for(const s of SIDE) {
+    for(let i=0;i<5;i++) {
+        bolt(
+            turret,
+            -.911+i*.42,.729,
+            s*.819,"y",.017
+        );
+    }
+}
+
+// -------------------------------------------------------
+// REAR TURRET BUSTLE AND STORAGE CAGES
+// -------------------------------------------------------
+
+box(turret,-1.733,.439,0,.777,.465,1.986,tanMid);
+box(turret,-1.746,.69,0,.806,.071,2.035,tan);
+
+for(let i=0;i<3;i++) {
+    const z=-.648+i*.648;
+
+    box(turret,-2.138,.449,z,.062,.41,.603,tan);
+    box(turret,-2.181,.439,z,.036,.291,.515,tanDark);
+    box(turret,-2.206,.442,z,.026,.259,.477,tanMid);
+
+    for(const dz of [-.21,.21]) {
+        bolt(
+            turret,-2.228,.518,z+dz,
+            "x",.016,steel
+        );
+    }
+}
+
+for(const s of SIDE) {
+    for(const x of [-2.443,-2.111,-1.735,-1.386]) {
+        rod(
+            turret,
+            [x,.167,s*1.381],
+            [x,.719,s*1.381],
+            .017,steel
+        );
+
+        rod(
+            turret,
+            [x,.168,s*1.381],
+            [x+.071,.139,s*1.079],
+            .015,steel
+        );
+    }
+
+    for(let j=0;j<5;j++) {
+        const y=.201+j*.126;
+
+        rod(
+            turret,
+            [-2.444,y,s*1.38],
+            [-1.374,y,s*1.38],
+            .015,steel
+        );
+    }
+
+    for(let j=0;j<4;j++) {
+        const x=-2.39+j*.243;
+
+        rod(
+            turret,
+            [x,.179,s*1.095],
+            [x,.179,s*1.389],
+            .012,steel
+        );
+    }
+}
+
+for(const z of [-1.38,-.919,-.46,0,.46,.919,1.38]) {
+    rod(
+        turret,
+        [-2.445,.179,z],
+        [-2.445,.713,z],
+        .016,steel
+    );
+
+    rod(
+        turret,
+        [-2.445,.179,z],
+        [-2.077,.179,z],
+        .015,steel
+    );
+}
+
+for(let i=0;i<5;i++) {
+    const y=.199+i*.127;
+
+    rod(
+        turret,
+        [-2.447,y,-1.383],
+        [-2.447,y,1.383],
+        .015,steel
+    );
+}
+
+// -------------------------------------------------------
+// MAIN GUN ASSEMBLY
+// -------------------------------------------------------
+
+const mantlet = group(turret,1.498,.354,0);
+
+box(mantlet,.018,0,0,.57,.474,.823,black);
+
+cyl(mantlet,.13,0,0,.261,.812,gunMetal,"z",16);
+
+for(const s of SIDE) {
+    cyl(
+        mantlet,.123,0,s*.417,
+        .213,.059,tanDark,"z",16
+    );
+
+    cyl(
+        mantlet,.123,0,s*.456,
+        .128,.027,steel,"z",12
+    );
+
+    for(let i=0;i<6;i++) {
+        const a=i/6*TAU;
+
+        bolt(
+            mantlet,
+            .123+Math.cos(a)*.16,
+            Math.sin(a)*.16,
+            s*.455,
+            "z",.017
+        );
+    }
+}
+
+const gunPivot = group(mantlet,.044,.019,0);
+const recoilGroup = group(gunPivot);
+
+gunPivot.rotation.z=2*DEG;
+
+// Armored collar.
+
+cyl(recoilGroup,.363,0,0,.238,.613,black,"x",16,.261);
+cyl(recoilGroup,.649,0,0,.208,.262,gunMetal,"x",16,.236);
+
+for(let i=0;i<5;i++) {
+    cyl(
+        recoilGroup,.323+i*.064,
+        0,0,.249-i*.005,.026,
+        steel,"x",16
+    );
+}
+
+// Main thermal sleeve.
+
+cyl(recoilGroup,1.308,0,0,.161,1.302,gunMetal,"x",16,.192);
+
+cyl(recoilGroup,2.128,0,0,.172,.405,black,"x",16,.181);
+
+for(let i=0;i<7;i++) {
+    cyl(
+        recoilGroup,
+        1.966+i*.052,0,0,
+        .179,.018,steel,"x",16
+    );
+}
+
+// Bore evacuator.
+
+cyl(recoilGroup,2.481,0,0,.185,.412,gunMetal,"x",16,.168);
+
+cyl(recoilGroup,2.742,0,0,.121,.151,steel,"x",16,.185);
+
+// Forward gun tube.
+
+cyl(recoilGroup,3.765,0,0,.106,2.026,gunMetal,"x",16,.124);
+
+cyl(recoilGroup,4.067,0,0,.128,.127,black,"x",16);
+cyl(recoilGroup,4.102,0,0,.137,.036,steel,"x",16);
+
+cyl(recoilGroup,4.895,0,0,.101,.386,black,"x",16,.108);
+cyl(recoilGroup,5.095,0,0,.11,.069,gunMetal,"x",16);
+
+cyl(recoilGroup,5.132,0,0,.079,.008,cavity,"x",24);
+
+ring(recoilGroup,5.136,0,0,.09,.011,steel,"x");
+
+// Small barrel clamps.
+
+for(const x of [.795,1.852,2.348,2.679,4.13]) {
+    const r=x<2.7?.187:.116;
+
+    ring(recoilGroup,x,0,0,r,.011,black,"x");
+}
+
+// Flat white barrel stencil.
+
+function barrelStencil() {
+    const canvas=document.createElement("canvas");
+
+    canvas.width=512;
+    canvas.height=96;
+
+    const ctx=canvas.getContext("2d");
+
+    ctx.fillStyle="#e2dfd5";
+    ctx.font="bold 57px monospace";
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    ctx.fillText("РС 01",256,46);
+
+    const texture=new THREE.CanvasTexture(canvas);
+    texture.colorSpace=THREE.SRGBColorSpace;
+
+    const mat=new THREE.MeshBasicMaterial({
+        map:texture,
+        transparent:true,
+        depthWrite:false,
+        side:THREE.DoubleSide
+    });
+
+    for(const s of SIDE) {
+        const decal=mesh(
+            recoilGroup,
+            new THREE.PlaneGeometry(.959,.152),
+            mat,1.358,.035,s*.177
+        );
+
+        decal.rotation.y=s<0?PI:0;
+        decal.castShadow=false;
+    }
+}
+
+barrelStencil();
+
+// -------------------------------------------------------
+// ROOF REMOTE WEAPON STATION
+// -------------------------------------------------------
+
+const rws = group(turret,-.825,.795,-.091);
+
+cyl(rws,0,.026,0,.383,.137,black,"y",20);
+cyl(rws,0,.115,0,.314,.07,steel,"y",20);
+
+ring(rws,0,.151,0,.293,.017,gunMetal);
+
+const rwsHead=group(rws,0,.148,0);
+
+loft(rwsHead,[
+    hullRing(.424,-.449,.303,.012,.103,.088),
+    hullRing(.423,-.441,.323,.296,.121,.058),
+    hullRing(.289,-.352,.257,.439,.079,.061)
+],gunMetal);
+
+for(const s of SIDE) {
+    plate(rwsHead,[
+        [-.405,.133],
+        [-.274,.418],
+        [.222,.418],
+        [.396,.299],
+        [.376,.124],
+        [.145,.031],
+        [-.287,.063]
+    ],s*.321,.057,gunMetal);
+
+    plate(rwsHead,[
+        [-.332,.145],
+        [-.236,.381],
+        [.182,.381],
+        [.32,.275],
+        [.294,.145],
+        [.133,.083],
+        [-.267,.102]
+    ],s*.354,.016,steel);
+
+    for(const x of [-.205,.166]) {
+        bolt(
+            rwsHead,x,.257,
+            s*.369,"z",.016,black
+        );
+    }
+}
+
+// RWS sensor pod.
+
+box(rwsHead,-.282,.465,.091,.315,.161,.278,black);
+box(rwsHead,-.279,.551,.091,.339,.034,.294,steel);
+
+cyl(rwsHead,-.284,.648,.091,.166,.234,black,"y",20);
+
+const dome = mesh(
+    rwsHead,
+    new THREE.SphereGeometry(.166,20,10,0,TAU,0,PI/2),
+    gunMetal,-.284,.76,.091
+);
+
+dome.scale.y=.87;
+
+box(rwsHead,-.113,.65,.091,.027,.121,.141,black);
+box(rwsHead,-.095,.65,.091,.014,.088,.096,lens);
+
+// Secondary weapon barrel.
+
+const secondary=group(rwsHead,.259,.37,-.04);
+
+box(secondary,.096,0,0,.229,.159,.19,black);
+
+cyl(secondary,.433,.015,0,.047,.732,gunMetal,"x",12);
+cyl(secondary,.779,.015,0,.056,.116,black,"x",12);
+cyl(secondary,.929,.015,0,.034,.291,steel,"x",12);
+cyl(secondary,1.091,.015,0,.042,.061,black,"x",12);
+cyl(secondary,1.126,.015,0,.023,.008,cavity,"x",12);
+
+box(rwsHead,.026,.495,-.103,.22,.085,.18,steel);
+box(rwsHead,.044,.555,-.103,.147,.058,.128,black);
+
+box(rwsHead,.388,.242,.156,.105,.127,.148,black);
+box(rwsHead,.449,.252,.156,.023,.071,.096,lens);
+
+// -------------------------------------------------------
+// ANTENNAS AND ROOF EQUIPMENT
+// -------------------------------------------------------
+
+function antenna(x,z,height,lean) {
+    cyl(turret,x,.772,z,.08,.163,steel,"y",12);
+    cyl(turret,x,.884,z,.052,.115,black,"y",12);
+
+    for(let i=0;i<5;i++) {
+        cyl(
+            turret,x,.895+i*.031,z,
+            .042,.016,gunMetal,"y",10
+        );
+    }
+
+    rod(
+        turret,
+        [x,1.022,z],
+        [x+lean,1.022+height,z+.035],
+        .008,steel,6
+    );
+
+    rod(
+        turret,
+        [x+lean,1.022+height-.25,z+.035],
+        [x+lean*1.1,1.022+height+.025,z+.043],
+        .004,black,5
+    );
+}
+
+antenna(-1.48,.654,1.505,-.23);
+antenna(-1.559,-.748,.46,-.022);
+
+cyl(turret,-1.157,.861,.797,.035,.354,black,"y",10);
+
+// Smoke launcher clusters, tucked into turret shoulders.
+
+for(const s of SIDE) {
+    const launcher=group(turret,1.035,.477,s*1.063);
+
+    launcher.rotation.y=-s*.44;
+    launcher.rotation.z=.434;
+
+    box(launcher,0,0,0,.329,.119,.173,steel);
+
+    for(let i=0;i<3;i++) {
+        const z=(i-1)*.089;
+
+        cyl(launcher,.04,.053,z,.045,.234,gunMetal,"x",10);
+        cyl(launcher,.161,.053,z,.037,.013,cavity,"x",10);
+    }
+}
+
+// -------------------------------------------------------
+// DISPLAY FIELD
+// -------------------------------------------------------
+
+const field = group(scene);
+field.visible=false;
+
+const fieldGround=material(0xa89a78,1,0);
+
+const fieldPlane=mesh(
+    field,
+    new THREE.PlaneGeometry(2200,2200),
+    fieldGround,0,-.008,0
+);
+
+fieldPlane.rotation.x=-PI/2;
+fieldPlane.castShadow=false;
+
+let seed=91237;
+
+function random() {
+    seed=(seed*16807)%2147483647;
+    return seed/2147483647;
+}
+
+const rockMaterials=[
+    material(0x948769),
+    material(0x82775f),
+    material(0xb1a083)
+];
+
+for(let i=0;i<195;i++) {
+    const x=(random()-.5)*240;
+    const z=(random()-.5)*240;
+
+    if(Math.hypot(x,z)<12) continue;
+
+    const scale=.07+random()*.51;
+
+    const rock=mesh(
+        field,
+        new THREE.DodecahedronGeometry(1,0),
+        rockMaterials[i%3],x,.045,z
+    );
+
+    rock.scale.set(scale*1.48,scale*.5,scale);
+    rock.rotation.y=random()*PI;
+}
+
+for(let i=0;i<32;i++) {
+    const a=i/32*TAU;
+    const r=160+random()*70;
+
+    const hill=mesh(
+        field,
+        new THREE.ConeGeometry(
+            28+random()*43,
+            8+random()*20,
+            6
+        ),
+        rockMaterials[i%3],
+        Math.cos(a)*r,2,Math.sin(a)*r
+    );
+
+    hill.scale.z=1.35;
+    hill.castShadow=false;
+}
+
+// -------------------------------------------------------
+// MUZZLE FLASH, SMOKE AND DUST
+// -------------------------------------------------------
+
+const flash=group(recoilGroup,5.166,0,0);
+
+const flashMaterial=new THREE.MeshBasicMaterial({
+    color:0xffb451,
+    transparent:true,
+    opacity:.95,
+    depthWrite:false,
+    blending:THREE.AdditiveBlending
+});
+
+const coreMaterial=new THREE.MeshBasicMaterial({
+    color:0xfff9db,
+    transparent:true,
+    depthWrite:false
+});
+
+const flashCone=mesh(
+    flash,
+    new THREE.ConeGeometry(.331,1.168,9,1,true),
+    flashMaterial,.504,0,0
+);
+
+flashCone.rotation.z=-PI/2;
+flashCone.castShadow=false;
+
+const flashCore=mesh(
+    flash,
+    new THREE.IcosahedronGeometry(.287,1),
+    coreMaterial,.188,0,0
+);
+
+flashCore.scale.set(1.7,.63,.63);
+flashCore.castShadow=false;
+
+const flashLight=new THREE.PointLight(0xffa855,0,9);
+
+flash.add(flashLight);
+flash.visible=false;
+
+const particles=[];
+const smokeGeometry=new THREE.IcosahedronGeometry(1,1);
+
+function spawnParticle(position,velocity,size,life,color,opacity) {
+    if(particles.length>145) return;
+
+    const mat=new THREE.MeshBasicMaterial({
+        color,
+        transparent:true,
+        opacity,
+        depthWrite:false
+    });
+
+    const object=new THREE.Mesh(smokeGeometry,mat);
+
+    object.position.copy(position);
+    object.scale.setScalar(size);
+
+    scene.add(object);
+
+    particles.push({
+        object,
+        velocity,
+        size,
+        opacity,
+        life,
+        age:0
+    });
+}
+
+function updateParticles(dt) {
+    for(let i=particles.length-1;i>=0;i--) {
+        const p=particles[i];
+
+        p.age+=dt;
+
+        const f=p.age/p.life;
+
+        if(f>=1) {
+            scene.remove(p.object);
+            p.object.material.dispose();
+            particles.splice(i,1);
+
+            continue;
+        }
+
+        p.object.position.addScaledVector(p.velocity,dt);
+        p.object.scale.setScalar(p.size*(1+f*2.8));
+        p.object.material.opacity=p.opacity*(1-f)**2;
+
+        p.velocity.multiplyScalar(Math.exp(-dt*.7));
+        p.velocity.y+=dt*.27;
+    }
+}
+
+// -------------------------------------------------------
+// SOUND — SYNTHESIZED ENGINE AND CANNON
+// -------------------------------------------------------
+
+let audio;
+let engineGain;
+let engineOscillator;
+let engineOvertone;
+
+function initAudio() {
+    if(audio) {
+        if(audio.state==="suspended") audio.resume();
+        return;
+    }
+
+    const AudioContext=window.AudioContext||window.webkitAudioContext;
+
+    if(!AudioContext) return;
+
+    audio=new AudioContext();
+
+    engineGain=audio.createGain();
+    engineGain.gain.value=0;
+
+    const filter=audio.createBiquadFilter();
+
+    filter.type="lowpass";
+    filter.frequency.value=180;
+
+    engineOscillator=audio.createOscillator();
+    engineOscillator.type="sawtooth";
+    engineOscillator.frequency.value=28;
+
+    engineOvertone=audio.createOscillator();
+    engineOvertone.type="triangle";
+    engineOvertone.frequency.value=55;
+
+    engineOscillator.connect(filter);
+    engineOvertone.connect(filter);
+    filter.connect(engineGain);
+    engineGain.connect(audio.destination);
+
+    engineOscillator.start();
+    engineOvertone.start();
+}
+
+function cannonSound() {
+    if(!audio) return;
+
+    const t=audio.currentTime;
+
+    const osc=audio.createOscillator();
+    const gain=audio.createGain();
+
+    osc.type="sine";
+
+    osc.frequency.setValueAtTime(117,t);
+    osc.frequency.exponentialRampToValueAtTime(27,t+.42);
+
+    gain.gain.setValueAtTime(.54,t);
+    gain.gain.exponentialRampToValueAtTime(.001,t+.86);
+
+    osc.connect(gain);
+    gain.connect(audio.destination);
+
+    osc.start(t);
+    osc.stop(t+.91);
+
+    const buffer=audio.createBuffer(
+        1,audio.sampleRate*.76,audio.sampleRate
+    );
+
+    const data=buffer.getChannelData(0);
+
+    for(let i=0;i<data.length;i++) {
+        data[i]=(Math.random()*2-1)*
+            Math.pow(1-i/data.length,3);
+    }
+
+    const noise=audio.createBufferSource();
+    noise.buffer=buffer;
+
+    const filter=audio.createBiquadFilter();
+    filter.type="lowpass";
+    filter.frequency.value=920;
+
+    const noiseGain=audio.createGain();
+    noiseGain.gain.value=.38;
+
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(audio.destination);
+
+    noise.start();
+}
+
+// -------------------------------------------------------
+// SIMULATION STATE
+// -------------------------------------------------------
+
+const keys={};
+
+let velocity=0;
+let turnRate=0;
+let turretAngle=0;
+let elevation=2*DEG;
+
+let reload=0;
+let shotAge=100;
+let fieldMode=false;
+let view="orbit";
+let shake=0;
+let dustTimer=0;
+let elapsed=0;
+
+const clock=new THREE.Clock();
+
+const orbitOffset=new V();
+
+const speedUI=document.querySelector("#speed");
+const yawUI=document.querySelector("#yaw");
+const pitchUI=document.querySelector("#pitch");
+const gearUI=document.querySelector("#gear");
+const gunUI=document.querySelector("#gunState");
+const stateUI=document.querySelector("#state");
+
+function notify(text) {
+    const e=document.querySelector("#message");
+
+    e.textContent=text;
+    e.style.opacity=1;
+
+    clearTimeout(notify.timer);
+
+    notify.timer=setTimeout(()=>{
+        e.style.opacity=0;
+    },1200);
+}
+
+function fire() {
+    if(reload>0) return;
+
+    reload=3.2;
+    shotAge=0;
+    shake=.125;
+
+    cannonSound();
+
+    tank.updateMatrixWorld(true);
+
+    const muzzle=new V(5.23,0,0);
+    recoilGroup.localToWorld(muzzle);
+
+    const forward=new V(1,0,0)
+        .transformDirection(recoilGroup.matrixWorld);
+
+    for(let i=0;i<23;i++) {
+        const v=forward.clone()
+            .multiplyScalar(1.9+Math.random()*3);
+
+        v.x+=(Math.random()-.5)*2.3;
+        v.z+=(Math.random()-.5)*2.3;
+        v.y+=Math.random()*1.56;
+
+        spawnParticle(
+            muzzle.clone(),
+            v,
+            .113+Math.random()*.25,
+            .8+Math.random()*1.47,
+            0x918a7f,.26
+        );
+    }
+
+    notify("MAIN GUN DISCHARGED");
+}
+
+function resetTank() {
+    tank.position.set(0,0,0);
+    tank.rotation.set(0,0,0);
+
+    velocity=0;
+    turnRate=0;
+    turretAngle=0;
+    elevation=2*DEG;
+    reload=0;
+    shotAge=100;
+    shake=0;
+
+    turret.rotation.y=0;
+    gunPivot.rotation.z=elevation;
+    recoilGroup.position.x=0;
+
+    for(const t of tracks) {
+        t.phase=0;
+        updateTrack(t);
+    }
+
+    for(const w of wheels) w.wheel.rotation.z=0;
+
+    for(const p of particles) {
+        scene.remove(p.object);
+        p.object.material.dispose();
+    }
+
+    particles.length=0;
+
+    setView("orbit");
+
+    camera.position.set(11.5,6.1,-13.8);
+    orbit.target.set(.7,1.25,0);
+    orbit.update();
+
+    notify("VEHICLE RESET");
+}
+
+// -------------------------------------------------------
+// INPUT
+// -------------------------------------------------------
+
+window.addEventListener("keydown",e=>{
+    initAudio();
+
+    if([
+        "Space","ArrowLeft","ArrowRight",
+        "ArrowUp","ArrowDown"
+    ].includes(e.code)) e.preventDefault();
+
+    keys[e.code]=true;
+
+    if(e.repeat) return;
+
+    if(e.code==="Space") fire();
+    if(e.code==="KeyR") resetTank();
+
+    if(e.code==="KeyH") {
+        document.body.classList.toggle("clean");
+    }
+
+    if(e.code==="Digit1") setView("orbit");
+    if(e.code==="Digit2") setView("rear");
+    if(e.code==="Digit3") setView("gun");
+    if(e.code==="Digit4") setView("sheet");
+});
+
+window.addEventListener("keyup",e=>{
+    keys[e.code]=false;
+});
+
+window.addEventListener("blur",()=>{
+    for(const k in keys) keys[k]=false;
+});
+
+window.addEventListener("pointerdown",initAudio,{once:true});
+
+document.querySelectorAll("[data-key]").forEach(button=>{
+    const key=button.dataset.key;
+
+    button.addEventListener("pointerdown",e=>{
+        e.preventDefault();
+
+        initAudio();
+        button.setPointerCapture(e.pointerId);
+
+        keys[key]=true;
+
+        if(key==="Space") fire();
+    });
+
+    for(const event of ["pointerup","pointercancel","lostpointercapture"]) {
+        button.addEventListener(event,()=>{
+            keys[key]=false;
+        });
+    }
+});
+
+// -------------------------------------------------------
+// CAMERA MODES
+// -------------------------------------------------------
+
+function setView(next) {
+    view=next;
+
+    orbit.enabled=view==="orbit";
+
+    document.querySelectorAll("[data-view]").forEach(button=>{
+        button.classList.toggle("active",button.dataset.view===view);
+    });
+
+    document.querySelector("#crosshair").style.display=
+        view==="gun"?"block":"none";
+
+    if(view==="orbit") {
+        camera.fov=34;
+
+        const offset=new V(11.5,6.1,-13.8)
+            .applyQuaternion(tank.quaternion);
+
+        camera.position.copy(tank.position).add(offset);
+
+        orbit.target.copy(tank.position).add(
+            new V(.7,1.25,0).applyQuaternion(tank.quaternion)
+        );
+
+        orbit.update();
+    }
+
+    camera.updateProjectionMatrix();
+}
+
+document.querySelectorAll("[data-view]").forEach(button=>{
+    button.onclick=()=>setView(button.dataset.view);
+});
+
+document.querySelector("#reset").onclick=resetTank;
+
+document.querySelector("#environment").onclick=()=>{
+    fieldMode=!fieldMode;
+
+    field.visible=fieldMode;
+    ground.visible=!fieldMode;
+
+    scene.background=new THREE.Color(
+        fieldMode?0xbcc8cb:0xf5f5f5
+    );
+
+    scene.fog=fieldMode?
+        new THREE.FogExp2(0xbac0b3,.005):null;
+
+    document.querySelector("#environment").textContent=
+        fieldMode?"STUDIO":"FIELD";
+
+    notify(fieldMode?"DRIVING FIELD":"STUDIO LIGHTING");
+};
+
+// -------------------------------------------------------
+// FOUR-VIEW REFERENCE PRESENTATION
+// -------------------------------------------------------
+
+const sheetCamera=new THREE.OrthographicCamera(
+    -8,8,4,-4,.1,100
+);
+
+function renderSheet() {
+    const w=innerWidth;
+    const h=innerHeight;
+
+    renderer.setScissorTest(true);
+
+    function renderPanel(x,y,width,height,eye,span,targetX=.57) {
+        const aspect=width/height;
+        const halfHeight=Math.max(span/aspect,4.3)/2;
+
+        sheetCamera.left=-halfHeight*aspect;
+        sheetCamera.right=halfHeight*aspect;
+        sheetCamera.top=halfHeight;
+        sheetCamera.bottom=-halfHeight;
+
+        const target=new V(targetX,1.52,0)
+            .applyQuaternion(tank.quaternion)
+            .add(tank.position);
+
+        const offset=new V(...eye)
+            .applyQuaternion(tank.quaternion);
+
+        sheetCamera.position.copy(target).add(offset);
+        sheetCamera.lookAt(target);
+        sheetCamera.updateProjectionMatrix();
+
+        renderer.setViewport(x,y,width,height);
+        renderer.setScissor(x,y,width,height);
+
+        renderer.render(scene,sheetCamera);
+    }
+
+    renderPanel(
+        0,h*.49,w*.61,h*.51,
+        [-11,5.1,12],12.8
+    );
+
+    renderPanel(
+        w*.61,h*.66,w*.195,h*.34,
+        [18,1.4,0],5.35,0
+    );
+
+    renderPanel(
+        w*.805,h*.66,w*.195,h*.34,
+        [-18,1.4,0],5.35,0
+    );
+
+    renderPanel(
+        w*.61,h*.49,w*.39,h*.17,
+        [0,3,-18],12.55
+    );
+
+    renderPanel(
+        0,0,w,h*.49,
+        [11,5.3,-14],12.4
+    );
+
+    renderer.setScissorTest(false);
+    renderer.setViewport(0,0,w,h);
+}
+
+// -------------------------------------------------------
+// VEHICLE MOTION AND ANIMATION
+// -------------------------------------------------------
+
+function updateSimulation(dt) {
+    elapsed+=dt;
+
+    const throttle=
+        (keys.KeyW?1:0)-
+        (keys.KeyS?1:0);
+
+    const steering=
+        (keys.KeyA?1:0)-
+        (keys.KeyD?1:0);
+
+    const desiredSpeed=throttle>0?
+        10.8:throttle<0?-4.6:0;
+
+    const acceleration=throttle===0?2.8:
+        Math.sign(desiredSpeed)!==Math.sign(velocity)?5.6:2.15;
+
+    velocity+=clamp(
+        desiredSpeed-velocity,
+        -acceleration*dt,
+        acceleration*dt
+    );
+
+    if(Math.abs(velocity)<.012&&throttle===0) {
+        velocity=0;
+    }
+
+    const desiredTurn=steering*
+        (.72-Math.min(Math.abs(velocity)*.024,.26));
+
+    turnRate+=(desiredTurn-turnRate)*
+        (1-Math.exp(-dt*5.5));
+
+    const previousPosition=tank.position.clone();
+
+    tank.rotation.y+=turnRate*dt;
+
+    const forward=new V(1,0,0)
+        .applyQuaternion(tank.quaternion);
+
+    tank.position.addScaledVector(forward,velocity*dt);
+
+    tank.position.x=clamp(tank.position.x,-450,450);
+    tank.position.z=clamp(tank.position.z,-450,450);
+
+    const movement=tank.position.clone().sub(previousPosition);
+
+    if(view==="orbit") {
+        camera.position.add(movement);
+        orbit.target.add(movement);
+    }
+
+    // Differential track animation.
+
+    for(const t of tracks) {
+        const trackSpeed=velocity+turnRate*t.s*1.46;
+
+        if(Math.abs(trackSpeed)>.0001) {
+            t.phase-=trackSpeed*dt;
+            updateTrack(t);
+        }
+    }
+
+    for(const w of wheels) {
+        const speed=velocity+turnRate*w.s*1.46;
+
+        w.wheel.rotation.z-=speed*dt/w.r;
+    }
+
+    // Turret and gun controls.
+
+    turretAngle+=(
+        (keys.ArrowLeft?1:0)-
+        (keys.ArrowRight?1:0)
+    )*.74*dt;
+
+    elevation+=(
+        (keys.ArrowUp?1:0)-
+        (keys.ArrowDown?1:0)
+    )*.32*dt;
+
+    elevation=clamp(elevation,-6*DEG,19*DEG);
+
+    turret.rotation.y=turretAngle;
+    gunPivot.rotation.z=elevation;
+
+    // Dynamic suspension movement.
+
+    const motion=Math.min(1,Math.abs(velocity)/7);
+
+    suspension.position.y=
+        Math.sin(elapsed*12)*.009*motion;
+
+    suspension.rotation.z=
+        Math.sin(elapsed*6.8)*.005*motion+
+        Math.exp(-shotAge*10)*.013;
+
+    suspension.rotation.x=
+        Math.sin(elapsed*8.4)*.004*motion-
+        turnRate*velocity*.0011;
+
+    // Recoil cycle.
+
+    shotAge+=dt;
+    reload=Math.max(0,reload-dt);
+
+    if(shotAge<.08) {
+        recoilGroup.position.x=
+            -.345*(shotAge/.08);
+    } else {
+        recoilGroup.position.x=
+            -.345*Math.exp(-(shotAge-.08)*5.5);
+    }
+
+    flash.visible=shotAge<.115;
+
+    if(flash.visible) {
+        const f=1-shotAge/.115;
+
+        flash.scale.setScalar(.8+Math.random()*.57);
+        flash.rotation.x=Math.random()*TAU;
+        flashMaterial.opacity=f;
+        flashLight.intensity=16*f;
+    } else {
+        flashLight.intensity=0;
+    }
+
+    shake*=Math.exp(-dt*12);
+
+    // Dust in the driving environment.
+
+    dustTimer-=dt;
+
+    if(fieldMode&&Math.abs(velocity)>.55&&dustTimer<=0) {
+        dustTimer=.048;
+
+        for(const s of SIDE) {
+            const p=new V(
+                velocity>0?-2.75:2.75,
+                .26,s*1.46
+            );
+
+            tank.localToWorld(p);
+
+            spawnParticle(
+                p,
+                new V(
+                    (Math.random()-.5)*.55,
+                    .3+Math.random()*.64,
+                    (Math.random()-.5)*.55
+                ),
+                .155+Math.random()*.17,
+                .95+Math.random()*.65,
+                0xb4a081,.22
+            );
+        }
+    }
+
+    updateParticles(dt);
+
+    // Engine audio.
+
+    if(audio) {
+        const load=
+            Math.min(1,Math.abs(velocity)/10+
+            Math.abs(turnRate)*.55);
+
+        const t=audio.currentTime;
+
+        engineOscillator.frequency.setTargetAtTime(
+            24+load*31,t,.12
+        );
+
+        engineOvertone.frequency.setTargetAtTime(
+            48+load*62,t,.12
+        );
+
+        engineGain.gain.setTargetAtTime(
+            .009+load*.048,t,.12
+        );
+    }
+
+    sun.position.copy(tank.position)
+        .add(new V(-5,12,-8));
+
+    sun.target.position.copy(tank.position);
+
+    // HUD.
+
+    speedUI.innerHTML=
+        Math.abs(velocity*3.6).toFixed(1)+
+        " <small>KM/H</small>";
+
+    yawUI.textContent=
+        String(
+            Math.round(((turretAngle/DEG)%360+360)%360)
+        ).padStart(3,"0")+"°";
+
+    pitchUI.textContent=
+        (elevation>=0?"+":"")+
+        (elevation/DEG).toFixed(1)+"°";
+
+    gearUI.textContent=
+        velocity>.01?"FORWARD":
+        velocity<-.01?"REVERSE":
+        Math.abs(turnRate)>.05?"PIVOT":"NEUTRAL";
+
+    gunUI.textContent=
+        reload>0?reload.toFixed(1)+" S":"READY";
+
+    gunUI.style.color=reload>0?"#a06b37":"#61794c";
+
+    stateUI.textContent=
+        reload>0?"RELOADING":
+        Math.abs(velocity)>.05?"IN MOTION":
+        "SYSTEM READY";
+}
+
+function updateCamera(dt) {
+    tank.updateMatrixWorld(true);
+
+    if(view==="orbit") {
+        orbit.update();
+    }
+
+    if(view==="rear") {
+        camera.fov=47;
+
+        const desired=new V(-9.3,4.82,-.18)
+            .applyQuaternion(tank.quaternion)
+            .add(tank.position);
+
+        camera.position.lerp(
+            desired,1-Math.exp(-dt*5.5)
+        );
+
+        const target=new V(1.76,1.315,0)
+            .applyQuaternion(tank.quaternion)
+            .add(tank.position);
+
+        camera.lookAt(target);
+
+        camera.updateProjectionMatrix();
+    }
+
+    if(view==="gun") {
+        camera.fov=30;
+
+        const pos=new V(.72,.651,-.422);
+
+        gunPivot.localToWorld(pos);
+
+        const direction=new V(1,0,0)
+            .transformDirection(gunPivot.matrixWorld);
+
+        camera.position.copy(pos);
+
+        camera.lookAt(
+            pos.clone().addScaledVector(direction,100)
+        );
+
+        camera.updateProjectionMatrix();
+    }
+
+    if(shake>.001&&view!=="sheet") {
+        camera.position.x+=(Math.random()-.5)*shake;
+        camera.position.y+=(Math.random()-.5)*shake;
+        camera.position.z+=(Math.random()-.5)*shake;
+    }
+}
+
+// -------------------------------------------------------
+// RENDER LOOP
+// -------------------------------------------------------
+
+function animate() {
+    requestAnimationFrame(animate);
+
+    const dt=Math.min(clock.getDelta(),.045);
+
+    updateSimulation(dt);
+    updateCamera(dt);
+
+    if(view==="sheet") {
+        renderSheet();
+    } else {
+        renderer.render(scene,camera);
+    }
+}
+
+window.addEventListener("resize",()=>{
+    camera.aspect=innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+
+    renderer.setSize(innerWidth,innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+});
+
+document.querySelector("#loading").remove();
+
+animate();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,575 @@
+name: Frontier Full Engine Build
+
+on:
+  push:
+    branches:
+      - arena/3b48aa68-frontier
+      - Frontier
+  pull_request:
+    branches:
+      - arena/3b48aa68-frontier
+      - Frontier
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontier-full-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-full-build:
+    name: Linux Full Engine Build (Release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Linux build and Vulkan prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential cmake ninja-build python3 xvfb \
+            libvulkan-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxi-dev libwayland-dev wayland-protocols \
+            libxkbcommon-dev libgl1-mesa-dev
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache sccache binary
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/build-tools
+          key: linux-x64-tools-sccache-0.20.1
+
+      - name: Install pinned sccache
+        run: |
+          set -euo pipefail
+          ToolsDir="${RUNNER_TEMP}/build-tools"
+          mkdir -p "$ToolsDir"
+          SccacheBin="$ToolsDir/sccache"
+          if [ ! -x "$SccacheBin" ]; then
+            Tgz="${RUNNER_TEMP}/sccache-linux.tar.gz"
+            Url='https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-x86_64-unknown-linux-musl.tar.gz'
+            Expected='c9f6c5a3ae84d9da0956b28c357a365827bda33f3383647fc0b67484c74a5ea9'
+            Downloaded=0
+            for Attempt in 1 2 3 4; do
+              if curl -fsSL --connect-timeout 20 --max-time 180 \
+                   -H 'User-Agent: Frontier-Linux-CI' \
+                   -o "$Tgz" "$Url"; then
+                Actual="$(sha256sum "$Tgz" | cut -d' ' -f1)"
+                if [ "$Actual" = "$Expected" ]; then
+                  Downloaded=1
+                  break
+                fi
+                echo "SHA-256 mismatch for sccache tarball: expected $Expected, got $Actual" >&2
+              fi
+              rm -f "$Tgz"
+              if [ "$Attempt" -eq 4 ]; then
+                echo "::error::Could not download and verify the pinned sccache tarball" >&2
+                exit 1
+              fi
+              sleep $((5 * Attempt))
+            done
+            [ "$Downloaded" -eq 1 ] || { echo "::error::sccache download did not succeed" >&2; exit 1; }
+            Tmp="${RUNNER_TEMP}/sccache-extract"
+            rm -rf "$Tmp"
+            mkdir -p "$Tmp"
+            tar -xzf "$Tgz" -C "$Tmp"
+            Found="$(find "$Tmp" -type f -name sccache | head -n 1)"
+            if [ -z "$Found" ]; then
+              echo "::error::sccache binary missing from archive" >&2
+              exit 1
+            fi
+            cp "$Found" "$SccacheBin"
+            chmod +x "$SccacheBin"
+            rm -rf "$Tmp" "$Tgz"
+          fi
+          echo "$ToolsDir" >> "$GITHUB_PATH"
+          SccacheDir="${RUNNER_TEMP}/sccache"
+          mkdir -p "$SccacheDir"
+          echo "SCCACHE_DIR=$SccacheDir" >> "$GITHUB_ENV"
+          echo "SCCACHE_CACHE_SIZE=4G" >> "$GITHUB_ENV"
+          "$SccacheBin" --version
+
+      - name: Cache pinned ExternalPackages and shader toolchain
+        id: deps-cache
+        uses: actions/cache@v4
+        with:
+          path: ExternalPackages
+          key: frontier-extpkgs-${{ runner.os }}-${{ hashFiles('Automation/Dependencies.json', 'Automation/PrepareDependencies.py', 'Automation/PrepareShaderToolchain.py', 'Automation/ApplyImGuiPatches.py', 'Automation/Patches/**') }}
+
+      - name: Bootstrap and verify dependencies and Slang shader toolchain
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          retry() {
+            local n=1
+            while [ "$n" -le 3 ]; do
+              "$@" && return 0
+              echo "Attempt $n failed; retrying in 5s..." >&2
+              n=$((n + 1))
+              sleep 5
+            done
+            return 1
+          }
+          if ! python3 Automation/PrepareDependencies.py --verify; then
+            retry python3 Automation/PrepareDependencies.py
+            python3 Automation/PrepareDependencies.py --verify
+          fi
+          retry python3 Automation/PrepareShaderToolchain.py
+
+      - name: Cache sccache compiled object files
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/sccache
+          key: linux-x64-sccache-v1-${{ hashFiles('CMakeLists.txt', 'Engine/**/*.h', 'Engine/**/*.cpp') }}
+          restore-keys: |
+            linux-x64-sccache-v1-
+
+      - name: Configure full engine (Release, Ninja, BUILD_TESTING=OFF)
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
+            -DBUILD_TESTING=OFF
+
+      - name: Compile full engine and shaders
+        run: |
+          set -euo pipefail
+          if ! cmake --build build -j"$(nproc)" -- -k 0; then
+            echo "::warning::Parallel build pass exited non-zero; retrying sequentially with -j1 to finish large links or surface errors."
+            cmake --build build -j1
+          fi
+          sccache --show-stats || true
+
+      - name: Verify compiled outputs
+        run: |
+          set -euo pipefail
+          required_files=(
+            build/libFrontierEngine.a
+            build/Binaries/Win64/libFrontierEngine.so
+            build/Binaries/Win64/libFrontierWorkspaceUi.so
+            build/Frontier
+            build/FrontierSketcher
+            build/FrontierTexturePaint
+            build/FrontierStamp
+            build/FrontierPattern
+            build/Projects/AutoSpace/AutoSpace
+            build/Projects/Untitled/Untitled
+          )
+          for path in "${required_files[@]}"; do
+            test -s "$path" || { echo "::error::Missing or empty build output: $path"; exit 1; }
+          done
+          spv_count="$(find build/CompiledShaders -name '*.spv' | wc -l)"
+          echo "Verified ${#required_files[@]} core binaries/libraries and ${spv_count} compiled SPIR-V shaders."
+          test "$spv_count" -gt 0 || { echo "::error::No compiled SPIR-V shaders found in build/CompiledShaders"; exit 1; }
+          ls -lh "${required_files[@]}"
+
+      - name: Run RenderingPerfValidation micro-tests
+        run: |
+          set -euo pipefail
+          Here="Experimental/Research/RenderingPerfValidation"
+          Out="$(mktemp -d)"
+          trap 'rm -rf "$Out"' EXIT
+          Opts=(-std=c++20 -O2 -Wall -Wextra)
+          g++ "${Opts[@]}" -I "$Here/Stubs" -I . "$Here/SurfelResidencyValidation.cpp" Engine/GeometricRaster/SurfelGi/ToroidalSurfelClipmap.cpp -o "$Out/Residency"
+          "$Out/Residency"
+          g++ "${Opts[@]}" -DVALIDATE_ADAPTIVE_LIMITS -pthread -I "$Here/Stubs" -I . "$Here/HostHardwareLimitValidation.cpp" Engine/Configuration/HostHardwareProfile.cpp -o "$Out/Limits"
+          "$Out/Limits"
+          g++ "${Opts[@]}" "$Here/SurfelTemporalValidation.cpp" -o "$Out/Temporal"
+          "$Out/Temporal"
+          g++ "${Opts[@]}" -I "$Here/Stubs" -I . "$Here/GeometryStreamValidation.cpp" -o "$Out/Stream"
+          "$Out/Stream"
+
+      - name: Upload CMake diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontier-full-build-diagnostics
+          path: |
+            build/CMakeFiles/CMakeConfigureLog.yaml
+            build/CMakeFiles/CMakeOutput.log
+            build/CMakeFiles/CMakeError.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows-full-build:
+    name: Build portable Frontier workspace package (Windows x64)
+    runs-on: windows-2022
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out branch source
+        uses: actions/checkout@v4
+
+      - name: Set up pinned build tools
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Cache Ninja and sccache binaries
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/build-tools
+          key: win-x64-tools-ninja-1.13.2-sccache-0.20.1
+
+      - name: Install Ninja and sccache
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+          function Invoke-DownloadAndVerify {
+            param(
+              [Parameter(Mandatory = $true)][string]$Url,
+              [Parameter(Mandatory = $true)][string]$OutFile,
+              [Parameter(Mandatory = $true)][string]$ExpectedSha256
+            )
+            $Headers = @{ 'User-Agent' = 'Frontier-Windows-CI' }
+            if ($env:GH_TOKEN) {
+              $Headers['Authorization'] = "Bearer $($env:GH_TOKEN)"
+            }
+            for ($Attempt = 1; $Attempt -le 4; $Attempt++) {
+              try {
+                Invoke-WebRequest -Uri $Url -OutFile $OutFile -Headers $Headers -MaximumRedirection 10 -TimeoutSec 120
+                $Actual = (Get-FileHash -Path $OutFile -Algorithm SHA256).Hash.ToLowerInvariant()
+                if ($Actual -ne $ExpectedSha256.ToLowerInvariant()) {
+                  throw "SHA-256 mismatch for ${Url}: expected $ExpectedSha256, got $Actual"
+                }
+                return
+              } catch {
+                Remove-Item -Force $OutFile -ErrorAction SilentlyContinue
+                if ($Attempt -eq 4) { throw }
+                Write-Warning "Download attempt $Attempt failed for ${Url}: $_"
+                Start-Sleep -Seconds (5 * $Attempt)
+              }
+            }
+          }
+
+          $ToolsDir = Join-Path $env:RUNNER_TEMP 'build-tools'
+          New-Item -ItemType Directory -Force $ToolsDir | Out-Null
+
+          $NinjaExe = Join-Path $ToolsDir 'ninja.exe'
+          if (-not (Test-Path $NinjaExe)) {
+            $NinjaZip = Join-Path $env:RUNNER_TEMP 'ninja-win.zip'
+            $NinjaTmp = Join-Path $env:RUNNER_TEMP 'ninja-extract'
+            Invoke-DownloadAndVerify `
+              -Url 'https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip' `
+              -OutFile $NinjaZip `
+              -ExpectedSha256 '07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65'
+            if (Test-Path $NinjaTmp) { Remove-Item -Recurse -Force $NinjaTmp }
+            Expand-Archive -Path $NinjaZip -DestinationPath $NinjaTmp -Force
+            $FoundNinja = Get-ChildItem -Path $NinjaTmp -Recurse -Filter 'ninja.exe' | Select-Object -First 1
+            if (-not $FoundNinja) { throw 'ninja.exe missing from ninja-win.zip archive' }
+            Copy-Item $FoundNinja.FullName $NinjaExe -Force
+            Remove-Item -Recurse -Force $NinjaZip, $NinjaTmp -ErrorAction SilentlyContinue
+          }
+
+          $SccacheExe = Join-Path $ToolsDir 'sccache.exe'
+          if (-not (Test-Path $SccacheExe)) {
+            $SccacheZip = Join-Path $env:RUNNER_TEMP 'sccache-win.zip'
+            $SccacheTmp = Join-Path $env:RUNNER_TEMP 'sccache-extract'
+            Invoke-DownloadAndVerify `
+              -Url 'https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-x86_64-pc-windows-msvc.zip' `
+              -OutFile $SccacheZip `
+              -ExpectedSha256 'ca500a01139e9af8d5f5a5e69b6a0dd941ed79ed3399a91cc35bba484fe732fa'
+            if (Test-Path $SccacheTmp) { Remove-Item -Recurse -Force $SccacheTmp }
+            Expand-Archive -Path $SccacheZip -DestinationPath $SccacheTmp -Force
+            $FoundSccache = Get-ChildItem -Path $SccacheTmp -Recurse -Filter 'sccache.exe' | Select-Object -First 1
+            if (-not $FoundSccache) { throw 'sccache.exe missing from sccache archive' }
+            Copy-Item $FoundSccache.FullName $SccacheExe -Force
+            Remove-Item -Recurse -Force $SccacheZip, $SccacheTmp -ErrorAction SilentlyContinue
+          }
+
+          $ToolsDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $env:PATH = "$ToolsDir;$env:PATH"
+
+          $SccacheDir = Join-Path $env:RUNNER_TEMP 'sccache'
+          New-Item -ItemType Directory -Force $SccacheDir | Out-Null
+          "SCCACHE_DIR=$SccacheDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "SCCACHE_CACHE_SIZE=4G" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          & $NinjaExe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $SccacheExe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Cache pinned native dependencies, fonts, and shader toolchain
+        id: deps-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ExternalPackages
+            EngineContent/FontsArchives
+          key: win-x64-deps-v2-${{ hashFiles('Automation/**') }}
+
+      - name: Cache sccache compiled object files
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/sccache
+          key: win-x64-sccache-v1-${{ hashFiles('CMakeLists.txt', 'Engine/**/*.h', 'Engine/**/*.cpp') }}
+          restore-keys: |
+            win-x64-sccache-v1-
+
+      - name: Install pinned font-generation dependency
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          for ($Attempt = 1; $Attempt -le 3; $Attempt++) {
+            python -m pip install --requirement Automation/FontRequirements.txt
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            if ($Attempt -eq 3) { exit $LASTEXITCODE }
+            Start-Sleep -Seconds 5
+          }
+
+      - name: Recover pinned native dependencies
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PYTHONUNBUFFERED: '1'
+        run: |
+          for ($Attempt = 1; $Attempt -le 3; $Attempt++) {
+            $Output = & python -u Automation/PrepareDependencies.py 2>&1
+            $Result = $LASTEXITCODE
+            $Output | ForEach-Object { Write-Output "$_" }
+            if ($Result -eq 0) { exit 0 }
+            if ($Attempt -lt 3) {
+              Write-Warning "PrepareDependencies attempt $Attempt failed; retrying..."
+              Start-Sleep -Seconds 5
+              continue
+            }
+            $Details = ($Output | Select-Object -Last 12 | ForEach-Object { "$_" }) -join ' '
+            Write-Output "::error title=Dependency preparation failed::$Details"
+            exit $Result
+          }
+
+      - name: Prepare bundled fonts
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PYTHONUNBUFFERED: '1'
+        run: |
+          for ($Attempt = 1; $Attempt -le 3; $Attempt++) {
+            python -u Automation/PrepareFonts.py
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            if ($Attempt -eq 3) { exit $LASTEXITCODE }
+            Start-Sleep -Seconds 5
+          }
+
+      - name: Install pinned Windows Slang compiler
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        shell: pwsh
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: |
+          for ($Attempt = 1; $Attempt -le 3; $Attempt++) {
+            python -u Automation/PrepareShaderToolchain.py
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            if ($Attempt -eq 3) { exit $LASTEXITCODE }
+            Start-Sleep -Seconds 5
+          }
+
+      - name: Configure Windows x64 Ninja build with sccache
+        shell: pwsh
+        run: |
+          cmake -S . -B Build/Windows -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=cl `
+            -DCMAKE_CXX_COMPILER=cl `
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_POLICY_DEFAULT_CMP0141=NEW `
+            -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded `
+            -DFRONTIER_PROFILE=Editor `
+            -DBUILD_TESTING=OFF `
+            '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Build Windows x64 Frontier, SolidArc, TexturePaint, Stamp, Pattern, AutoSpace, and Untitled
+        shell: pwsh
+        run: |
+          $Output = & cmake --build Build/Windows --parallel 4 --target `
+            Frontier FrontierSketcher FrontierTexturePaint FrontierStamp FrontierPattern AutoSpace Untitled `
+            FrontierEngineRuntimeDll FrontierWorkspaceUiDll 2>&1
+          $Result = $LASTEXITCODE
+          $Output | ForEach-Object { Write-Output "$_" }
+          sccache --show-stats
+          if ($Result -ne 0) {
+            $Diagnostics = $Output | Select-String -Pattern '(?i)(:\s*(?:fatal\s+)?error\b|LNK[0-9]+|FAILED|Build FAILED|MSB[0-9]+)' | Select-Object -Last 12
+            if (-not $Diagnostics) { $Diagnostics = $Output | Select-Object -Last 10 }
+            $Details = ($Diagnostics | ForEach-Object { "$_" }) -join ' '
+            Write-Output "::error title=Windows build diagnostics::$Details"
+            exit $Result
+          }
+
+      - name: Assemble portable Windows x64 package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            $Build = 'Build/Windows'
+            $Payload = Join-Path $env:RUNNER_TEMP 'Frontier-Workspaces-Windows-x64'
+            if (Test-Path $Payload) { Remove-Item -Recurse -Force $Payload }
+            New-Item -ItemType Directory -Force `
+              "$Payload/CompiledShaders", `
+              "$Payload/EngineContent", `
+              "$Payload/Content", `
+              "$Payload/Projects/AutoSpace", `
+              "$Payload/Binaries/Win64" | Out-Null
+
+            # Named build outputs first: fail with the exact missing path, never silently.
+            $NamedCopies = @(
+              @{ Source = "$Build/Frontier.exe"; Destination = "$Payload/Frontier.exe" },
+              @{ Source = "$Build/FrontierSketcher.exe"; Destination = "$Payload/SolidArc.exe" },
+              @{ Source = "$Build/FrontierTexturePaint.exe"; Destination = "$Payload/FrontierTexturePaint.exe" },
+              @{ Source = "$Build/FrontierStamp.exe"; Destination = "$Payload/FrontierStamp.exe" },
+              @{ Source = "$Build/FrontierPattern.exe"; Destination = "$Payload/FrontierPattern.exe" },
+              @{ Source = "$Build/Projects/AutoSpace/AutoSpace.exe"; Destination = "$Payload/AutoSpace.exe" },
+              @{ Source = "$Build/Projects/Untitled/Untitled.exe"; Destination = "$Payload/Untitled.exe" },
+              @{ Source = "$Build/Binaries/Win64/FrontierEngine.dll"; Destination = "$Payload/Binaries/Win64/FrontierEngine.dll" },
+              @{ Source = "$Build/Binaries/Win64/FrontierWorkspaceUi.dll"; Destination = "$Payload/Binaries/Win64/FrontierWorkspaceUi.dll" }
+            )
+            foreach ($Item in $NamedCopies) {
+              if (-not (Test-Path $Item.Source)) {
+                Write-Output "::error title=Assemble missing file::$($Item.Source) does not exist"
+                if (Test-Path $Build) {
+                  $TopLevel = (Get-ChildItem $Build | ForEach-Object { $_.Name }) -join ', '
+                  Write-Output "::error title=Assemble context::Build/Windows top level: $TopLevel"
+                  if (Test-Path "$Build/Binaries/Win64") {
+                    $BinList = (Get-ChildItem "$Build/Binaries/Win64" -File | ForEach-Object { $_.Name }) -join ', '
+                    Write-Output "::error title=Assemble context::Binaries/Win64: $BinList"
+                  } else {
+                    Write-Output "::error title=Assemble context::Build/Windows/Binaries/Win64 directory absent"
+                  }
+                } else {
+                  Write-Output "::error title=Assemble context::directory $Build does not exist"
+                }
+                exit 1
+              }
+              Copy-Item $Item.Source $Item.Destination -Force
+            }
+
+            # Bulk trees: executables-adjacent runtime files, shaders, engine content, project data.
+            foreach ($Tree in @(
+              @{ Source = "$Build/Binaries/Win64/*"; Destination = "$Payload/Binaries/Win64/" },
+              @{ Source = "$Build/CompiledShaders/*"; Destination = "$Payload/CompiledShaders/" },
+              @{ Source = "EngineContent/*"; Destination = "$Payload/EngineContent/" },
+              @{ Source = "Content/*"; Destination = "$Payload/Content/" },
+              @{ Source = "Projects/AutoSpace/*"; Destination = "$Payload/Projects/AutoSpace/" }
+            )) {
+              if (-not (Test-Path $Tree.Source)) {
+                Write-Output "::error title=Assemble missing tree::source '$($Tree.Source)' does not exist"
+                exit 1
+              }
+              Copy-Item $Tree.Source $Tree.Destination -Recurse -Force
+            }
+
+            $RequiredPayload = @(
+              "$Payload/Frontier.exe",
+              "$Payload/SolidArc.exe",
+              "$Payload/FrontierTexturePaint.exe",
+              "$Payload/FrontierStamp.exe",
+              "$Payload/FrontierPattern.exe",
+              "$Payload/AutoSpace.exe",
+              "$Payload/Untitled.exe",
+              "$Payload/Binaries/Win64/FrontierEngine.dll",
+              "$Payload/Binaries/Win64/FrontierWorkspaceUi.dll",
+              "$Payload/CompiledShaders/WorldViewportRadiometricCompute.comp.spv",
+              "$Payload/CompiledShaders/TexturePaintSpatialResolveCompute.comp.spv",
+              "$Payload/EngineContent/FontsArchives/FontRepository.FontSpace",
+              "$Payload/Projects/AutoSpace/AutoSpace.projectspace",
+              "$Payload/Projects/AutoSpace/Content/Worlds/MainWorld.WorldSpace"
+            )
+            foreach ($RequiredPath in $RequiredPayload) {
+              if (-not (Test-Path $RequiredPath)) {
+                Write-Output "::error title=Portable package incomplete::missing required file: $RequiredPath"
+                exit 1
+              }
+            }
+            $PayloadFiles = @(Get-ChildItem $Payload -Recurse -File)
+            $PayloadMB = [math]::Round(($PayloadFiles | Measure-Object Length -Sum).Sum / 1MB)
+            Write-Output "::notice title=Assemble status::payload assembled: $($PayloadFiles.Count) files, $PayloadMB MB"
+
+            Push-Location $Payload
+            try {
+              $VerifyOutput = & "$Payload/AutoSpace.exe" --verify --frames=1 --width=320 --height=180 --no-gpu 2>&1
+              $VerifyCode = $LASTEXITCODE
+              if ($VerifyCode -ne 0) {
+                $Tail = ($VerifyOutput | Select-Object -Last 12 | ForEach-Object { "$_" }) -join ' | '
+                Write-Output "::error title=Packaged AutoSpace.exe verification failed::exit code $VerifyCode :: $Tail"
+                exit $VerifyCode
+              }
+            } finally {
+              Pop-Location
+            }
+            @'
+          Frontier, SolidArc, TexturePaint, Stamp, Pattern, AutoSpace & Untitled for Windows x64
+
+          Executables included:
+            - Frontier.exe             : Project Browser, 3D World Editor & Integrated Workspaces
+            - SolidArc.exe             : Standalone Parametric B-Rep CAD & Sketching Studio
+            - FrontierTexturePaint.exe : Standalone 3D/2D OpenPBR Texture Paint Studio
+            - FrontierStamp.exe        : Standalone Vector & PBR Decal Stamp Studio
+            - FrontierPattern.exe      : Standalone Seamless Vector & PBR Pattern Studio
+            - AutoSpace.exe            : Standalone AutoSpace Game Mode
+            - Untitled.exe             : Standalone Untitled Project
+
+          Keep CompiledShaders, EngineContent, Content, Projects, and Binaries/Win64 beside the executables.
+          A Windows Vulkan 1.2+ graphics driver is required.
+          '@ | Set-Content "$Payload/README.txt" -Encoding utf8
+            try {
+              Compress-Archive -Path "$Payload/*" -DestinationPath 'Build/Frontier-Workspaces-Windows-x64.zip' -CompressionLevel Optimal -ErrorAction Stop
+            } catch {
+              Write-Output "::error title=Assemble compress failed::$($_.Exception.Message)"
+              exit 1
+            }
+          } catch {
+            Write-Output "::error title=Assemble unexpected failure::$($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)"
+            exit 1
+          }
+
+
+      - name: Upload Windows x64 package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Frontier-Workspaces-Windows-x64
+          path: Build/Frontier-Workspaces-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload CMake diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontier-windows-build-diagnostics
+          path: |
+            Build/Windows/CMakeFiles/CMakeConfigureLog.yaml
+            Build/Windows/CMakeFiles/CMakeOutput.log
+            Build/Windows/CMakeFiles/CMakeError.log
+          if-no-files-found: warn
+          retention-days: 14

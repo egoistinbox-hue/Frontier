@@ -1,0 +1,5384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+      content="width=device-width,initial-scale=1">
+
+<title>Tank — Turret Mechanical Reconstruction V05</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #f4f4f2;
+    color: #33352e;
+    font-family: Arial, sans-serif;
+}
+
+#viewport {
+    position: absolute;
+    inset: 0;
+}
+
+canvas {
+    display: block;
+}
+
+#reference {
+    position: absolute;
+    display: none;
+    pointer-events: none;
+    object-fit: fill;
+    z-index: 2;
+}
+
+.title {
+    position: fixed;
+    top: 24px;
+    left: 26px;
+    z-index: 4;
+    pointer-events: none;
+}
+
+.title small {
+    font: 10px monospace;
+    letter-spacing: 2.7px;
+    color: #929186;
+}
+
+.title h1 {
+    margin: 8px 0;
+    font-size: 19px;
+    font-weight: 600;
+}
+
+.title p {
+    margin: 0;
+    color: #908e84;
+    font-size: 11px;
+}
+
+.panel {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    width: 234px;
+    max-height: calc(100vh - 112px);
+    padding: 17px;
+    overflow-y: auto;
+    border: 1px solid #dfdfd8;
+    border-radius: 12px;
+    background: rgba(255,255,255,.95);
+    backdrop-filter: blur(18px);
+    box-shadow: 0 8px 32px #00000006;
+    z-index: 5;
+}
+
+.panel::-webkit-scrollbar {
+    width: 4px;
+}
+
+.panel::-webkit-scrollbar-thumb {
+    background: #d5d5ce;
+    border-radius: 4px;
+}
+
+.section {
+    margin-bottom: 20px;
+}
+
+.section:last-child {
+    margin-bottom: 0;
+}
+
+.section-title {
+    font: 10px monospace;
+    color: #929186;
+    letter-spacing: 1.6px;
+    margin-bottom: 12px;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 10px 0;
+    font-size: 11px;
+}
+
+.row span {
+    font: 11px monospace;
+    color: #817e72;
+}
+
+input[type=checkbox] {
+    accent-color: #756e58;
+    cursor: pointer;
+}
+
+input[type=range] {
+    width: 100%;
+    height: 3px;
+    margin: 5px 0 10px;
+    accent-color: #756e58;
+    cursor: pointer;
+}
+
+button, .upload {
+    font: 11px Arial, sans-serif;
+    padding: 10px 12px;
+    color: #45463d;
+    background: #f7f7f4;
+    border: 1px solid #e1e1db;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background .15s;
+}
+
+button:hover, .upload:hover {
+    background: #e9e9e3;
+}
+
+button.active {
+    color: white;
+    background: #383a32;
+    border-color: #383a32;
+}
+
+.inspect {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+}
+
+.inspect button {
+    padding: 9px 4px;
+}
+
+.upload {
+    display: block;
+    width: 100%;
+    text-align: center;
+}
+
+#file {
+    display: none;
+}
+
+.views {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    max-width: 97vw;
+    width: max-content;
+    padding: 7px;
+    background: rgba(255,255,255,.94);
+    border: 1px solid #dfdfd9;
+    border-radius: 12px;
+    backdrop-filter: blur(16px);
+    z-index: 5;
+}
+
+.views button {
+    border-color: transparent;
+    white-space: nowrap;
+}
+
+.instructions {
+    position: fixed;
+    bottom: 25px;
+    left: 26px;
+    font: 10px/1.9 monospace;
+    color: #96958b;
+    pointer-events: none;
+    z-index: 4;
+}
+
+#note {
+    color: #95948a;
+    font-size: 10px;
+    line-height: 1.6;
+    margin: 10px 0 0;
+}
+
+#stats {
+    font: 10px/1.8 monospace;
+    color: #89877d;
+}
+
+#togglePanel {
+    display: none;
+    position: fixed;
+    top: 14px;
+    right: 14px;
+    z-index: 6;
+}
+
+@media(max-width:1050px) {
+    .instructions {
+        display: none;
+    }
+
+    .title {
+        top: 14px;
+        left: 14px;
+    }
+
+    .title h1 {
+        font-size: 15px;
+    }
+
+    .title p {
+        display: none;
+    }
+
+    .panel {
+        display: none;
+        right: 12px;
+        top: 60px;
+        max-height: calc(100vh - 165px);
+    }
+
+    .panel.open {
+        display: block;
+    }
+
+    #togglePanel {
+        display: block;
+    }
+
+    .views {
+        bottom: 10px;
+    }
+
+    .views button {
+        padding: 8px;
+    }
+}
+</style>
+
+<script type="importmap">
+{
+    "imports": {
+        "three":
+        "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/":
+        "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+}
+</script>
+</head>
+
+<body>
+
+<div id="viewport"></div>
+
+<img id="reference" alt="Reference image">
+
+<div class="title">
+    <small>MECHANICAL RECONSTRUCTION / V05</small>
+    <h1>TURRET & OPTICAL ASSEMBLIES</h1>
+    <p>Articulated roof station · Modular armor · Mechanical fittings</p>
+</div>
+
+<button id="togglePanel">Options</button>
+
+<div class="panel" id="panel">
+
+    <div class="section">
+        <div class="section-title">ASSEMBLY INSPECTION</div>
+
+        <div class="inspect">
+            <button data-mode="full" class="active">
+                Full model
+            </button>
+
+            <button data-mode="body">
+                Body only
+            </button>
+
+            <button data-mode="turret">
+                Main turret
+            </button>
+
+            <button data-mode="armor">
+                Turret armor
+            </button>
+
+            <button data-mode="station">
+                Roof turret
+            </button>
+
+            <button data-mode="sensor">
+                Optical head
+            </button>
+
+            <button data-mode="roof">
+                Roof details
+            </button>
+
+            <button data-mode="running">
+                Running gear
+            </button>
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">COMPONENTS</div>
+
+        <label class="row">
+            Central hull
+            <input id="showHull" type="checkbox" checked>
+        </label>
+
+        <label class="row">
+            Track shoulders
+            <input id="showShoulders" type="checkbox" checked>
+        </label>
+
+        <label class="row">
+            Side armor
+            <input id="showSkirts" type="checkbox" checked>
+        </label>
+
+        <label class="row">
+            Tracks
+            <input id="showTracks" type="checkbox" checked>
+        </label>
+
+        <label class="row">
+            Wheels & suspension
+            <input id="showWheels" type="checkbox" checked>
+        </label>
+
+        <label class="row">
+            Main turret
+            <input id="showTurret" type="checkbox" checked>
+        </label>
+
+        <label class="row">
+            Turret armor
+            <input id="showArmor" type="checkbox" checked>
+        </label>
+
+        <label class="row">
+            Main cannon
+            <input id="showGun" type="checkbox" checked>
+        </label>
+
+        <label class="row">
+            Roof-mounted turret
+            <input id="showStation" type="checkbox" checked>
+        </label>
+
+        <label class="row">
+            Optical head
+            <input id="showOptics" type="checkbox" checked>
+        </label>
+
+        <label class="row">
+            Roof equipment
+            <input id="showRoof" type="checkbox" checked>
+        </label>
+
+        <label class="row">
+            Rear basket
+            <input id="showBasket" type="checkbox" checked>
+        </label>
+
+        <label class="row">
+            Mechanical hardware
+            <input id="showHardware" type="checkbox" checked>
+        </label>
+    </div>
+
+    <div class="section">
+        <div class="section-title">MAIN TURRET</div>
+
+        <label class="row">
+            Rotation
+            <span id="yawText">0°</span>
+        </label>
+
+        <input id="yaw" type="range"
+               min="-180" max="180" value="0">
+
+        <label class="row">
+            Elevation
+            <span id="pitchText">1°</span>
+        </label>
+
+        <input id="pitch" type="range"
+               min="-6" max="20" value="1">
+    </div>
+
+    <div class="section">
+        <div class="section-title">ROOF-MOUNTED TURRET</div>
+
+        <label class="row">
+            Rotation
+            <span id="stationYawText">0°</span>
+        </label>
+
+        <input id="stationYaw" type="range"
+               min="-180" max="180" value="0">
+
+        <label class="row">
+            Elevation
+            <span id="stationPitchText">2°</span>
+        </label>
+
+        <input id="stationPitch" type="range"
+               min="-8" max="38" value="2">
+
+        <label class="row">
+            Optical head rotation
+            <span id="sensorYawText">0°</span>
+        </label>
+
+        <input id="sensorYaw" type="range"
+               min="-160" max="160" value="0">
+
+        <label class="row">
+            Optical head tilt
+            <span id="sensorPitchText">0°</span>
+        </label>
+
+        <input id="sensorPitch" type="range"
+               min="-25" max="25" value="0">
+    </div>
+
+    <div class="section">
+        <div class="section-title">SURFACE INSPECTION</div>
+
+        <label class="row">
+            Clay material
+            <input id="clay" type="checkbox">
+        </label>
+
+        <label class="row">
+            Hard edges
+            <input id="edges" type="checkbox">
+        </label>
+
+        <label class="row">
+            Wireframe
+            <input id="wire" type="checkbox">
+        </label>
+
+        <label class="row">
+            Ground shadow
+            <input id="shadow" type="checkbox" checked>
+        </label>
+
+        <label class="row">
+            Automatic orbit
+            <input id="orbit" type="checkbox">
+        </label>
+    </div>
+
+    <div class="section">
+        <div class="section-title">REFERENCE OVERLAY</div>
+
+        <label class="upload" for="file">
+            Load reference image
+        </label>
+
+        <input id="file" type="file" accept="image/*">
+
+        <label class="row">
+            Overlay
+            <input id="overlay" type="checkbox">
+        </label>
+
+        <label class="row">
+            Opacity
+            <span id="opacityText">45%</span>
+        </label>
+
+        <input id="opacity" type="range"
+               min="0" max="100" value="45">
+
+        <label class="row">
+            Model scale
+            <span id="scaleText">100%</span>
+        </label>
+
+        <input id="modelScale" type="range"
+               min="55" max="180" value="100">
+
+        <p id="note">
+            Use the tank reference or either optical reference.
+            Select the corresponding inspection mode.
+        </p>
+    </div>
+
+    <div class="section">
+        <div class="section-title">GEOMETRY INFORMATION</div>
+        <div id="stats">Preparing model...</div>
+    </div>
+
+</div>
+
+<div class="views">
+    <button class="view active" data-view="front">Front ¾</button>
+    <button class="view" data-view="rear">Rear ¾</button>
+    <button class="view" data-view="side">Side</button>
+    <button class="view" data-view="head">Front</button>
+    <button class="view" data-view="back">Rear</button>
+    <button class="view" data-view="top">Top</button>
+    <button class="view" data-view="under">Underside</button>
+    <button class="view" data-view="bottom">Bottom</button>
+    <button id="reset">Reset</button>
+</div>
+
+<div class="instructions">
+    DRAG — ROTATE<br>
+    RIGHT DRAG — PAN<br>
+    SCROLL — ZOOM
+</div>
+
+<script type="module">
+
+import * as THREE from "three";
+
+import { OrbitControls }
+from "three/addons/controls/OrbitControls.js";
+
+import { RoundedBoxGeometry }
+from "three/addons/geometries/RoundedBoxGeometry.js";
+
+import { mergeGeometries }
+from "three/addons/utils/BufferGeometryUtils.js";
+
+// ============================================================
+// 01. SCENE
+// ============================================================
+
+const $=id=>document.getElementById(id);
+
+const PI=Math.PI;
+const TAU=PI*2;
+
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+const mix=(a,b,t)=>a+(b-a)*t;
+const rad=THREE.MathUtils.degToRad;
+
+const scene=new THREE.Scene();
+
+scene.background=new THREE.Color(0xf4f4f2);
+
+const renderer=new THREE.WebGLRenderer({
+    antialias:true,
+    powerPreference:"high-performance"
+});
+
+renderer.setSize(innerWidth,innerHeight);
+
+renderer.setPixelRatio(
+    Math.min(devicePixelRatio,2)
+);
+
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.10;
+
+$("viewport").appendChild(renderer.domElement);
+
+const camera=new THREE.PerspectiveCamera(
+    24,innerWidth/innerHeight,.008,200
+);
+
+const controls=new OrbitControls(
+    camera,renderer.domElement
+);
+
+controls.enableDamping=true;
+controls.dampingFactor=.075;
+controls.minDistance=.12;
+controls.maxDistance=85;
+controls.autoRotateSpeed=1.15;
+
+// ============================================================
+// 02. MODEL HIERARCHY
+// ============================================================
+
+function group(parent,name="") {
+    const g=new THREE.Group();
+
+    g.name=name;
+    parent.add(g);
+
+    return g;
+}
+
+const tank=group(scene,"Tank V05");
+
+const hull=group(tank,"Central hull");
+const shoulders=group(tank,"Fenders");
+const skirts=group(tank,"Side armor");
+
+const hullHardware=group(tank,"Hull hardware");
+const shoulderHardware=group(tank,"Fender hardware");
+const skirtHardware=group(tank,"Skirt hardware");
+
+const tracks=group(tank,"Tracks");
+const wheels=group(tank,"Wheels");
+const wheelHardware=group(tank,"Wheel fittings");
+const suspension=group(tank,"Suspension");
+
+const turretPivot=group(tank,"Main turret pivot");
+
+turretPivot.position.set(3.48,1.405,0);
+
+const turretBody=group(turretPivot,"Turret shell");
+const turretArmor=group(turretPivot,"Armor modules");
+const turretHardware=group(turretPivot,"Armor fittings");
+
+const roof=group(turretPivot,"Roof equipment");
+const roofHardware=group(turretPivot,"Roof fittings");
+
+const basket=group(turretPivot,"Rear basket");
+
+const gunPivot=group(turretPivot,"Main gun pivot");
+
+gunPivot.position.set(-1.575,.282,0);
+
+const cannon=group(gunPivot,"Main barrel");
+
+// Roof station hierarchy.
+// Station rotation, cradle elevation and sensor articulation
+// are preserved independently when geometry is optimized.
+
+const stationMount=group(turretPivot,"Station mount");
+
+stationMount.position.set(.655,.605,-.015);
+
+const stationBase=group(stationMount,"Station bearing");
+
+const stationYaw=group(stationMount,"Station rotation");
+
+const stationFrame=group(stationYaw,"Station supports");
+const stationFittings=group(stationYaw,"Station fasteners");
+
+const stationPitch=group(stationYaw,"Station elevation");
+
+stationPitch.position.set(-.085,.425,0);
+
+const stationCradle=group(stationPitch,"Station cradle");
+const stationGun=group(stationPitch,"Station barrel");
+
+const sensorMount=group(stationYaw,"Optical mount");
+
+sensorMount.position.set(.245,.605,0);
+
+const sensorBase=group(sensorMount,"Optical base");
+
+const sensorYaw=group(sensorMount,"Optical rotation");
+
+const sensorFork=group(sensorYaw,"Optical yoke");
+
+const sensorPitch=group(sensorYaw,"Optical tilt");
+
+sensorPitch.position.set(0,.205,0);
+
+const sensorHead=group(sensorPitch,"Optical head");
+const sensorLenses=group(sensorPitch,"Optical glass");
+
+// ============================================================
+// 03. MATERIALS
+// ============================================================
+
+const materials=[];
+
+function material(
+    color,
+    metalness=.16,
+    roughness=.80,
+    flat=false
+) {
+    const m=new THREE.MeshStandardMaterial({
+        color,
+        metalness,
+        roughness,
+        flatShading:flat,
+        side:THREE.DoubleSide
+    });
+
+    materials.push(m);
+
+    return m;
+}
+
+const M={
+    armor:material(0xb1a38a,.20,.77,true),
+    armorLight:material(0xbaac92,.18,.80,true),
+    armorDark:material(0xa2967e,.25,.81,true),
+
+    top:material(0xbeb095,.18,.81,true),
+    cheek:material(0xb9ab92,.18,.78,true),
+    side:material(0xafa189,.20,.80,true),
+
+    edge:material(0x91836d,.28,.73,true),
+    lower:material(0x827763,.25,.85,true),
+    darkEdge:material(0x625a4c,.28,.77,true),
+
+    joint:material(0x454036,.30,.85),
+    deep:material(0x292925,.30,.87),
+
+    steel:material(0x494846,.68,.60),
+    steelDark:material(0x343434,.70,.67),
+    steelLight:material(0x77736b,.76,.47),
+    machined:material(0x898377,.82,.42),
+
+    fastener:material(0x716958,.56,.63),
+    washer:material(0x565146,.68,.65),
+
+    black:material(0x222225,.35,.81),
+
+    track:material(0x45423d,.71,.68),
+    trackDark:material(0x36342f,.65,.76),
+    trackEdge:material(0x625e55,.76,.52),
+
+    rubber:material(0x262626,.04,.94),
+    rubberLight:material(0x353431,.06,.91),
+    rubberDark:material(0x1c1c1d,.04,.96),
+
+    rim:material(0x786d59,.39,.75),
+    rimLight:material(0x91836a,.35,.72),
+    hub:material(0x595347,.50,.69),
+
+    // Roof-mounted station materials.
+
+    station:material(0x393939,.38,.74),
+    stationPanel:material(0x464644,.40,.70),
+    stationDark:material(0x29292a,.44,.75),
+    stationEdge:material(0x575651,.50,.60),
+    stationBolt:material(0x6c6b64,.64,.52),
+
+    sensor:material(0x353537,.32,.66),
+    sensorTrim:material(0x515150,.48,.57),
+
+    gasket:material(0x131415,.08,.94),
+
+    lensBlue:material(0x132735,.50,.15),
+    lensBlack:material(0x090f15,.47,.12),
+    lensPurple:material(0x39233d,.48,.17),
+    lensTeal:material(0x174048,.47,.13),
+
+    white:material(0xe5dfd0,.08,.83),
+    amber:material(0xad7627,.30,.42),
+    red:material(0x722d27,.25,.48),
+
+    clay:material(0xb9bab5,0,.89,true)
+};
+
+const reflection=new THREE.MeshBasicMaterial({
+    color:0xd5e6eb,
+    transparent:true,
+    opacity:.68,
+    depthWrite:false
+});
+
+materials.push(reflection);
+
+// ============================================================
+// 04. REUSABLE GEOMETRY
+// ============================================================
+
+const cache=new Map();
+
+function cached(key,create) {
+    if(!cache.has(key)) {
+        cache.set(key,create());
+    }
+
+    return cache.get(key);
+}
+
+const unitBox=new THREE.BoxGeometry(1,1,1);
+
+function mesh(parent,geo,mat,x=0,y=0,z=0) {
+    const obj=new THREE.Mesh(geo,mat);
+
+    obj.position.set(x,y,z);
+
+    obj.castShadow=true;
+    obj.receiveShadow=true;
+
+    obj.userData.originalMaterial=mat;
+
+    parent.add(obj);
+
+    return obj;
+}
+
+function box(parent,x,y,z,w,h,d,mat) {
+    const obj=mesh(parent,unitBox,mat,x,y,z);
+
+    obj.scale.set(w,h,d);
+
+    return obj;
+}
+
+function rounded(
+    parent,x,y,z,
+    w,h,d,r,mat,
+    segments=1
+) {
+    r=Math.min(r,w*.49,h*.49,d*.49);
+
+    const key=[
+        "round",w,h,d,r,segments
+    ].join(":");
+
+    const geo=cached(key,()=>
+        new RoundedBoxGeometry(
+            w,h,d,segments,r
+        )
+    );
+
+    return mesh(parent,geo,mat,x,y,z);
+}
+
+function cyl(
+    parent,x,y,z,
+    r1,r2,length,
+    mat,axis="y",n=24
+) {
+    const k=r1/r2;
+
+    const geo=cached(
+        "cyl:"+k+":"+n,
+        ()=>new THREE.CylinderGeometry(
+            k,1,1,n
+        )
+    );
+
+    const obj=mesh(parent,geo,mat,x,y,z);
+
+    obj.scale.set(r2,length,r2);
+
+    if(axis==="x") obj.rotation.z=-PI/2;
+    if(axis==="z") obj.rotation.x=PI/2;
+
+    return obj;
+}
+
+function torus(
+    parent,x,y,z,
+    r,tube,mat,
+    axis="z",n=40
+) {
+    const geo=cached(
+        ["torus",r,tube,n].join(":"),
+        ()=>new THREE.TorusGeometry(
+            r,tube,8,n
+        )
+    );
+
+    const obj=mesh(parent,geo,mat,x,y,z);
+
+    if(axis==="x") obj.rotation.y=PI/2;
+    if(axis==="y") obj.rotation.x=PI/2;
+
+    return obj;
+}
+
+function sphere(
+    parent,x,y,z,
+    rx,ry,rz,
+    mat,n=28
+) {
+    const geo=cached(
+        "sphere:"+n,
+        ()=>new THREE.SphereGeometry(
+            1,n,Math.max(12,n/2)
+        )
+    );
+
+    const obj=mesh(parent,geo,mat,x,y,z);
+
+    obj.scale.set(rx,ry,rz);
+
+    return obj;
+}
+
+function rod(parent,a,b,r,mat,n=10) {
+    const p=V(...a);
+    const q=V(...b);
+
+    const delta=q.clone().sub(p);
+
+    if(delta.length()<.000001) return;
+
+    const obj=cyl(
+        parent,0,0,0,
+        r,r,delta.length(),
+        mat,"y",n
+    );
+
+    obj.position.copy(p).add(q).multiplyScalar(.5);
+
+    obj.quaternion.setFromUnitVectors(
+        V(0,1,0),delta.normalize()
+    );
+
+    return obj;
+}
+
+function loop(parent,pts,r,mat,closed=true) {
+    const count=closed
+        ? pts.length
+        : pts.length-1;
+
+    for(let i=0;i<count;i++) {
+        rod(
+            parent,
+            pts[i],pts[(i+1)%pts.length],
+            r,mat
+        );
+    }
+}
+
+function annulus(
+    parent,x,y,z,
+    inner,outer,depth,
+    mat,axis="z",segments=40
+) {
+    const key=[
+        "ring",inner,outer,depth,segments
+    ].join(":");
+
+    const geo=cached(key,()=>{
+        const shape=new THREE.Shape();
+
+        shape.absarc(0,0,outer,0,TAU,false);
+
+        const hole=new THREE.Path();
+
+        hole.absarc(0,0,inner,0,TAU,true);
+
+        shape.holes.push(hole);
+
+        const geo=new THREE.ExtrudeGeometry(
+            shape,{
+                depth,
+                bevelEnabled:false,
+                curveSegments:segments/2
+            }
+        );
+
+        geo.translate(0,0,-depth/2);
+
+        return geo;
+    });
+
+    const obj=mesh(parent,geo,mat,x,y,z);
+
+    if(axis==="x") obj.rotation.y=PI/2;
+    if(axis==="y") obj.rotation.x=PI/2;
+
+    return obj;
+}
+
+// ============================================================
+// 05. POLYGON / ARMOR CONSTRUCTION
+// ============================================================
+
+function polygon(parent,pts,mat) {
+    if(pts.length<3) return;
+
+    const normal=V(0,0,0);
+
+    for(let i=0;i<pts.length;i++) {
+        const a=pts[i];
+        const b=pts[(i+1)%pts.length];
+
+        normal.x+=(a[1]-b[1])*(a[2]+b[2]);
+        normal.y+=(a[2]-b[2])*(a[0]+b[0]);
+        normal.z+=(a[0]-b[0])*(a[1]+b[1]);
+    }
+
+    const ax=Math.abs(normal.x);
+    const ay=Math.abs(normal.y);
+    const az=Math.abs(normal.z);
+
+    if(Math.max(ax,ay,az)<1e-8) return;
+
+    const projected=pts.map(p=>{
+        if(ax>=ay && ax>=az) {
+            return new THREE.Vector2(p[1],p[2]);
+        }
+
+        if(ay>=ax && ay>=az) {
+            return new THREE.Vector2(p[0],p[2]);
+        }
+
+        return new THREE.Vector2(p[0],p[1]);
+    });
+
+    const triangles=THREE.ShapeUtils.triangulateShape(
+        projected,[]
+    );
+
+    const vertices=[];
+
+    for(const t of triangles) {
+        const a=V(...pts[t[0]]);
+        const b=V(...pts[t[1]]);
+        const c=V(...pts[t[2]]);
+
+        const n=b.sub(a).cross(c.sub(a));
+
+        const ids=n.dot(normal)<0
+            ? [t[0],t[2],t[1]]
+            : t;
+
+        for(const id of ids) {
+            vertices.push(...pts[id]);
+        }
+    }
+
+    if(!vertices.length) return;
+
+    const geo=new THREE.BufferGeometry();
+
+    geo.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(
+            vertices,3
+        )
+    );
+
+    geo.computeVertexNormals();
+
+    return mesh(parent,geo,mat);
+}
+
+function quad(parent,a,b,c,d,mat) {
+    return polygon(parent,[a,b,c,d],mat);
+}
+
+function bridge(parent,a,b,mat) {
+    for(let i=0;i<a.length;i++) {
+        const j=(i+1)%a.length;
+
+        quad(
+            parent,
+            a[i],a[j],b[j],b[i],
+            Array.isArray(mat)
+                ? mat[i%mat.length]
+                : mat
+        );
+    }
+}
+
+function solid(parent,rings,wall,front,back) {
+    for(let i=0;i<rings.length-1;i++) {
+        bridge(
+            parent,
+            rings[i],rings[i+1],
+            typeof wall==="function"
+                ? wall(i)
+                : wall
+        );
+    }
+
+    polygon(parent,[...rings[0]].reverse(),front);
+
+    polygon(parent,rings[rings.length-1],back);
+}
+
+function plate(parent,outer,inner,mat,edge=M.edge) {
+    polygon(parent,outer,mat);
+    polygon(parent,[...inner].reverse(),edge);
+
+    bridge(parent,outer,inner,edge);
+}
+
+function profile(parent,points,z1,z2,mat,edge=mat) {
+    plate(
+        parent,
+        points.map(([x,y])=>[x,y,z1]),
+        points.map(([x,y])=>[x,y,z2]),
+        mat,edge
+    );
+}
+
+// Beveled extruded hard-surface plate.
+// Used for support cheeks and equipment covers.
+
+function bevelProfile(
+    parent,points,z1,z2,
+    mat,bevel=.005
+) {
+    const shape=new THREE.Shape();
+
+    points.forEach(([x,y],i)=>{
+        if(i===0) shape.moveTo(x,y);
+        else shape.lineTo(x,y);
+    });
+
+    shape.closePath();
+
+    const depth=Math.abs(z2-z1);
+
+    const r=Math.min(
+        bevel,depth*.35
+    );
+
+    const geo=new THREE.ExtrudeGeometry(
+        shape,{
+            depth:depth-2*r,
+            bevelEnabled:true,
+            bevelSize:r,
+            bevelThickness:r,
+            bevelSegments:2,
+            curveSegments:12
+        }
+    );
+
+    geo.translate(
+        0,0,Math.min(z1,z2)+r
+    );
+
+    return mesh(parent,geo,mat);
+}
+
+function pointMix(a,b,t) {
+    return [
+        mix(a[0],b[0],t),
+        mix(a[1],b[1],t),
+        mix(a[2],b[2],t)
+    ];
+}
+
+function surfacePoint(face,u,v) {
+    return pointMix(
+        pointMix(face[0],face[1],u),
+        pointMix(face[3],face[2],u),
+        v
+    );
+}
+
+function offsetPoint(p,n,d) {
+    return [
+        p[0]+n[0]*d,
+        p[1]+n[1]*d,
+        p[2]+n[2]*d
+    ];
+}
+
+function faceNormal(face,s) {
+    const a=V(...face[0]);
+
+    const n=V(...face[1]).sub(a).cross(
+        V(...face[3]).sub(a)
+    ).normalize();
+
+    if(n.z*s<0) n.negate();
+
+    return n.toArray();
+}
+
+// ============================================================
+// 06. FASTENERS AND SMALL HARDWARE
+// ============================================================
+
+function fastener(
+    parent,x,y,z,
+    axis="z",s=1,
+    r=.014,
+    mat=M.fastener,
+    stud=false
+) {
+    function at(d) {
+        if(axis==="x") return [x+s*d,y,z];
+        if(axis==="z") return [x,y,z+s*d];
+
+        return [x,y+s*d,z];
+    }
+
+    cyl(
+        parent,...at(r*.15),
+        r*1.30,r*1.30,r*.30,
+        M.washer,axis,16
+    );
+
+    cyl(
+        parent,...at(r*.64),
+        r,r,r*.78,
+        mat,axis,6
+    );
+
+    cyl(
+        parent,...at(r*1.075),
+        r*.86,r,r*.11,
+        mat,axis,6
+    );
+
+    if(stud) {
+        cyl(
+            parent,...at(r*1.29),
+            r*.45,r*.45,r*.32,
+            M.steelLight,axis,10
+        );
+    }
+}
+
+function normalBolt(
+    parent,position,normal,
+    r=.013,mat=M.fastener
+) {
+    const g=group(parent);
+
+    g.position.set(...position);
+
+    g.quaternion.setFromUnitVectors(
+        V(0,1,0),
+        V(...normal).normalize()
+    );
+
+    fastener(g,0,0,0,"y",1,r,mat);
+}
+
+function boltCircle(
+    parent,x,y,z,
+    radius,count,s,
+    size=.012,
+    mat=M.fastener
+) {
+    for(let i=0;i<count;i++) {
+        const a=i*TAU/count;
+
+        fastener(
+            parent,
+            x+Math.cos(a)*radius,
+            y+Math.sin(a)*radius,
+            z,
+            "z",s,size,mat,true
+        );
+    }
+}
+
+function topBoltCircle(
+    parent,x,y,z,
+    radius,count,
+    size=.010,
+    mat=M.fastener
+) {
+    for(let i=0;i<count;i++) {
+        const a=i*TAU/count;
+
+        fastener(
+            parent,
+            x+Math.cos(a)*radius,
+            y,
+            z+Math.sin(a)*radius,
+            "y",1,size,mat
+        );
+    }
+}
+
+function handle(parent,x,y,z,width,height,r=.008) {
+    const a=[x-width/2,y,z];
+    const b=[x-width/2,y+height,z];
+    const c=[x+width/2,y+height,z];
+    const d=[x+width/2,y,z];
+
+    rod(parent,a,b,r,M.steel);
+    rod(parent,b,c,r,M.steel);
+    rod(parent,c,d,r,M.steel);
+
+    for(const p of [a,d]) {
+        cyl(
+            parent,...p,
+            r*1.85,r*1.85,r,
+            M.fastener,"y",12
+        );
+    }
+}
+
+// ============================================================
+// 07. APPROVED ANGULAR CENTRAL HULL
+// ============================================================
+
+function floorY(x) {
+    if(x<.820) return mix(.675,.250,x/.820);
+
+    if(x>5.680) {
+        return mix(.250,.631,(x-5.680)/.870);
+    }
+
+    return .250;
+}
+
+function chineY(x) {
+    if(x<.820) return mix(.723,.445,x/.820);
+
+    if(x>5.680) {
+        return mix(.445,.756,(x-5.680)/.870);
+    }
+
+    return .445;
+}
+
+function deckY(x) {
+    if(x<1.455) return mix(.775,1.405,x/1.455);
+
+    if(x>5) return mix(1.405,1.149,(x-5)/1.55);
+
+    return 1.405;
+}
+
+const belly=[
+    [0,.675],
+    [.820,.250],
+    [5.680,.250],
+    [6.550,.631]
+];
+
+for(let i=0;i<belly.length-1;i++) {
+    const [a,ya]=belly[i];
+    const [b,yb]=belly[i+1];
+
+    quad(
+        hull,
+        [a,ya,-.820],
+        [b,yb,-.820],
+        [b,yb,.820],
+        [a,ya,.820],
+        i===1 ? M.deep : M.lower
+    );
+
+    for(const s of [-1,1]) {
+        quad(
+            hull,
+            [a,ya,s*.820],
+            [b,yb,s*.820],
+            [b,chineY(b),s*.990],
+            [a,chineY(a),s*.990],
+            M.lower
+        );
+    }
+}
+
+const walls=[0,.820,1.455,5,5.680,6.550];
+
+for(const s of [-1,1]) {
+    for(let i=0;i<walls.length-1;i++) {
+        const a=walls[i];
+        const b=walls[i+1];
+
+        quad(
+            hull,
+            [a,chineY(a),s*.990],
+            [b,chineY(b),s*.990],
+            [b,deckY(b),s*1.015],
+            [a,deckY(a),s*1.015],
+            M.lower
+        );
+    }
+}
+
+function hullEnd(x) {
+    return [
+        [x,floorY(x),-.820],
+        [x,floorY(x), .820],
+        [x,chineY(x), .990],
+        [x,deckY(x),1.015],
+        [x,deckY(x),-1.015],
+        [x,chineY(x),-.990]
+    ];
+}
+
+polygon(hull,hullEnd(0),M.lower);
+
+polygon(hull,hullEnd(6.55).reverse(),M.lower);
+
+for(const [a,b] of [
+    [0,1.455],[1.455,5],[5,6.55]
+]) {
+    quad(
+        hull,
+        [a,deckY(a),-1.015],
+        [a,deckY(a),1.015],
+        [b,deckY(b),1.015],
+        [b,deckY(b),-1.015],
+        a===0 ? M.armor : M.top
+    );
+}
+
+// Glacis fittings.
+
+const glacisAngle=Math.atan(.630/1.455);
+
+const glacisNormal=[
+    -Math.sin(glacisAngle),
+    Math.cos(glacisAngle),0
+];
+
+function glacisPoint(x,z,d=0) {
+    return offsetPoint(
+        [x,deckY(x),z],glacisNormal,d
+    );
+}
+
+for(const z of [-.680,-.340,0,.340,.680]) {
+    rod(
+        hullHardware,
+        glacisPoint(.035,z,.004),
+        glacisPoint(1.420,z,.004),
+        .004,M.darkEdge,8
+    );
+}
+
+for(const x of [.185,.650,1.055]) {
+    for(const z of [
+        -.860,-.510,-.170,.170,.510,.860
+    ]) {
+        normalBolt(
+            hullHardware,
+            glacisPoint(x,z,.002),
+            glacisNormal,.014
+        );
+    }
+}
+
+for(const s of [-1,1]) {
+    const x=1.230;
+    const z=s*.690;
+
+    const gasket=rounded(
+        hullHardware,
+        ...glacisPoint(x,z,.010),
+        .307,.016,.225,
+        .006,M.joint
+    );
+
+    gasket.rotation.z=glacisAngle;
+
+    const cover=rounded(
+        hullHardware,
+        ...glacisPoint(x,z,.024),
+        .286,.022,.205,
+        .007,M.armorLight
+    );
+
+    cover.rotation.z=glacisAngle;
+
+    for(const dx of [-.103,.103]) {
+        for(const dz of [-.074,.074]) {
+            normalBolt(
+                hullHardware,
+                glacisPoint(x+dx,z+dz,.035),
+                glacisNormal,.010
+            );
+        }
+    }
+
+    const lug=rounded(
+        hullHardware,
+        ...glacisPoint(.300,s*.826,.022),
+        .160,.043,.110,
+        .009,M.edge
+    );
+
+    lug.rotation.z=glacisAngle;
+
+    torus(
+        hullHardware,
+        ...glacisPoint(.285,s*.826,.095),
+        .050,.014,M.steel,"z",28
+    );
+}
+
+for(const x of [1.430,3.170,4.930]) {
+    rounded(
+        hullHardware,
+        x,.242,0,
+        .590,.016,.705,
+        .006,M.lower
+    );
+
+    for(const dx of [-.245,.245]) {
+        for(const z of [-.300,.300]) {
+            fastener(
+                hullHardware,
+                x+dx,.234,z,
+                "y",-1,.013
+            );
+        }
+    }
+}
+
+// ============================================================
+// 08. TRACK SHOULDERS
+// ============================================================
+
+const shoulderSections=[
+    [-.145,1.005,1.115,.972,1.036,1.735,1.865,.755],
+    [ .020,1.178,1.267,1.121,1.036,1.810,1.934,.724],
+    [ .465,1.275,1.348,1.231,1.036,1.867,1.976,.718],
+    [1.455,1.330,1.365,1.247,1.036,1.875,1.976,.718],
+    [4.925,1.330,1.365,1.247,1.036,1.875,1.976,.718],
+    [5.530,1.295,1.330,1.210,1.036,1.830,1.942,.750],
+    [6.100,1.230,1.270,1.151,1.036,1.760,1.875,.804],
+    [6.420,1.140,1.178,1.070,1.036,1.622,1.735,.890],
+    [6.624,1.010,1.072,1.012,1.036,1.437,1.535,.945]
+];
+
+function sampleTable(table,x) {
+    if(x<=table[0][0]) return [...table[0]];
+
+    const last=table[table.length-1];
+
+    if(x>=last[0]) return [...last];
+
+    for(let i=0;i<table.length-1;i++) {
+        const a=table[i];
+        const b=table[i+1];
+
+        if(x>=a[0] && x<=b[0]) {
+            const t=(x-a[0])/(b[0]-a[0]);
+
+            return a.map(
+                (v,k)=>mix(v,b[k],t)
+            );
+        }
+    }
+}
+
+const shoulderY=x=>sampleTable(
+    shoulderSections,x
+)[2];
+
+const shoulderWidth=x=>sampleTable(
+    shoulderSections,x
+)[6];
+
+function shoulderRing(row,s) {
+    const [
+        x,innerY,topY,wallY,
+        innerW,topW,outerW,lowerY
+    ]=row;
+
+    const bottom=Math.min(
+        topY-.075,wallY-.025
+    );
+
+    return [
+        [x,innerY,s*innerW],
+        [x,topY,s*1.165],
+        [x,topY,s*topW],
+        [x,wallY,s*outerW],
+        [x,lowerY,s*outerW],
+        [x,lowerY,s*(outerW-.070)],
+        [x,bottom,s*(outerW-.070)],
+        [x,bottom,s*innerW]
+    ];
+}
+
+for(const s of [-1,1]) {
+    solid(
+        shoulders,
+        shoulderSections.map(
+            row=>shoulderRing(row,s)
+        ),
+        [
+            M.armor,M.top,M.armor,
+            M.side,M.lower,M.lower,
+            M.deep,M.lower
+        ],
+        M.side,M.lower
+    );
+
+    const cap=[
+        [-.148,.757,s*1.046],
+        [-.148,.757,s*1.795],
+        [-.148,.816,s*1.862],
+        [-.148,.972,s*1.862],
+        [-.148,1.112,s*1.735],
+        [-.148,1.112,s*1.165],
+        [-.148,1.003,s*1.046]
+    ];
+
+    plate(
+        shoulders,
+        cap.map(p=>[p[0]-.025,p[1],p[2]]),
+        cap,M.side,M.edge
+    );
+
+    for(const [y,z] of [
+        [.806,1.115],[.806,1.755],
+        [.940,1.810],[1.061,1.690],
+        [1.061,1.225]
+    ]) {
+        fastener(
+            shoulderHardware,
+            -.174,y,s*z,
+            "x",-1,.015
+        );
+    }
+
+    for(let i=0;i<5;i++) {
+        const z=1.460+i*.057;
+
+        rod(
+            shoulderHardware,
+            [.085,shoulderY(.085)+.007,s*z],
+            [.211,shoulderY(.211)+.007,s*(z+.052)],
+            .007,M.white,6
+        );
+    }
+
+    const seams=[
+        .505,1.155,1.805,2.455,
+        3.105,3.755,4.405,4.895
+    ];
+
+    for(let i=0;i<seams.length-1;i++) {
+        const a=seams[i]+.016;
+        const b=seams[i+1]-.016;
+
+        loop(
+            shoulderHardware,
+            [
+                [a,shoulderY(a)+.005,s*1.515],
+                [b,shoulderY(b)+.005,s*1.515],
+                [b,shoulderY(b)+.005,s*1.829],
+                [a,shoulderY(a)+.005,s*1.829]
+            ],
+            .0035,M.darkEdge
+        );
+
+        for(const x of [a+.045,b-.045]) {
+            for(const z of [1.548,1.799]) {
+                fastener(
+                    shoulderHardware,
+                    x,shoulderY(x)+.002,s*z,
+                    "y",1,.0105
+                );
+            }
+        }
+
+        const x=(a+b)/2;
+
+        rounded(
+            shoulderHardware,
+            x,shoulderY(x)+.009,s*1.778,
+            .102,.018,.060,
+            .005,M.darkEdge
+        );
+    }
+}
+
+const extensions=[
+    [1.310,1.338,1.132],
+    [1.455,1.405,1.255],
+    [1.820,1.405,1.410],
+    [2.240,1.405,1.485],
+    [4.925,1.405,1.485],
+    [5.450,1.331,1.405],
+    [5.950,1.248,1.270]
+];
+
+for(const s of [-1,1]) {
+    const rings=extensions.map(([x,y,w])=>{
+        const sy=shoulderY(x);
+
+        return [
+            [x,deckY(x),s*1.015],
+            [x,y,s*w],
+            [x,Math.min(y-.022,sy-.008),s*w],
+            [x,Math.min(deckY(x)-.055,sy-.025),s*1.015]
+        ];
+    });
+
+    solid(
+        hull,rings,
+        [M.top,M.edge,M.lower,M.lower],
+        M.armor,M.edge
+    );
+}
+
+// ============================================================
+// 09. BODY ARMOR — REFERENCE CORRECTION
+// ============================================================
+
+const skirtZ=x=>shoulderWidth(x)+.058;
+
+// Thin fabricated armor plate.
+// Small perimeter bevel, not a large floating box.
+
+function sidePlate(points,s,mat,projection=.058) {
+    const cx=points.reduce(
+        (sum,p)=>sum+p[0],0
+    )/points.length;
+
+    const cy=points.reduce(
+        (sum,p)=>sum+p[1],0
+    )/points.length;
+
+    const back=points.map(([x,y])=>[
+        x,y,s*(shoulderWidth(x)+.002)
+    ]);
+
+    const shoulder=points.map(([x,y])=>[
+        x,y,s*(shoulderWidth(x)+projection-.008)
+    ]);
+
+    const face=points.map(([x,y])=>{
+        const dx=cx-x;
+        const dy=cy-y;
+        const length=Math.hypot(dx,dy)||1;
+
+        const px=x+dx/length*.009;
+        const py=y+dy/length*.009;
+
+        return [
+            px,py,
+            s*(shoulderWidth(px)+projection)
+        ];
+    });
+
+    polygon(skirts,[...back].reverse(),M.lower);
+
+    bridge(skirts,back,shoulder,M.armorDark);
+    bridge(skirts,shoulder,face,M.edge);
+
+    polygon(skirts,face,mat);
+}
+
+// Compact hinge straps visible along the upper edge.
+
+function armorHinge(x,s) {
+    const z=skirtZ(x);
+
+    // Vertical strap.
+
+    rounded(
+        skirtHardware,
+        x,1.196,s*(z+.005),
+        .055,.083,.012,
+        .003,M.armorDark
+    );
+
+    // Fold over the upper armor edge.
+
+    const strap=rounded(
+        skirtHardware,
+        x,1.260,s*(z-.052),
+        .055,.016,.137,
+        .003,M.armorDark
+    );
+
+    strap.rotation.x=-s*.13;
+
+    // Short horizontal hinge.
+
+    for(const dx of [-.030,.030]) {
+        cyl(
+            skirtHardware,
+            x+dx,1.234,s*(z+.009),
+            .017,.017,.045,
+            M.darkEdge,"x",12
+        );
+    }
+
+    cyl(
+        skirtHardware,
+        x,1.234,s*(z+.009),
+        .009,.009,.113,
+        M.fastener,"x",12
+    );
+
+    fastener(
+        skirtHardware,
+        x,1.174,s*(z+.012),
+        "z",s,.008,
+        M.fastener
+    );
+}
+
+// Four forward rectangular armor panels.
+
+const sideBounds=[
+    .170,.970,1.770,2.550,3.275
+];
+
+for(const s of [-1,1]) {
+
+    // Narrow continuous backing behind the individual panels.
+
+    sidePlate(
+        [
+            [.158,1.205],
+            [3.293,1.205],
+            [3.293,.585],
+            [.205,.585],
+            [.158,.637]
+        ],
+        s,M.armorDark,.023
+    );
+
+    // Four removable forward armor sections.
+
+    for(let i=0;i<sideBounds.length-1;i++) {
+
+        const a=sideBounds[i]+.010;
+        const b=sideBounds[i+1]-.010;
+
+        const low=i===0 ? .630 : .610;
+        const high=1.220;
+
+        sidePlate(
+            [
+                [a+.014,high],
+                [b-.014,high],
+                [b,high-.014],
+                [b,low+.018],
+                [b-.018,low],
+                [a+.018,low],
+                [a,low+.018],
+                [a,high-.014]
+            ],
+            s,M.armor
+        );
+
+        // Compact top attachment straps.
+
+        armorHinge(a+.100,s);
+        armorHinge(b-.100,s);
+
+        // Small lower retaining tabs.
+
+        for(const x of [a+.076,b-.076]) {
+
+            rounded(
+                skirtHardware,
+                x,low+.012,
+                s*(skirtZ(x)+.005),
+                .055,.054,.012,
+                .003,M.armorDark
+            );
+
+            fastener(
+                skirtHardware,
+                x,low+.016,
+                s*(skirtZ(x)+.012),
+                "z",s,.0085
+            );
+        }
+
+        // Thin separation between adjacent panels.
+
+        if(i>0) {
+            rod(
+                skirtHardware,
+                [
+                    a-.010,low+.030,
+                    s*(shoulderWidth(a-.010)+.027)
+                ],
+                [
+                    a-.010,high-.025,
+                    s*(shoulderWidth(a-.010)+.027)
+                ],
+                .004,M.darkEdge,8
+            );
+        }
+    }
+
+    // --------------------------------------------------------
+    // Smooth middle/rear armor.
+    // No additional hanging rectangular armor blocks.
+    // --------------------------------------------------------
+
+    sidePlate(
+        [
+            [3.290,1.205],
+            [3.320,1.229],
+            [4.855,1.229],
+            [4.925,1.196],
+            [4.925,.628],
+            [4.872,.590],
+            [3.308,.590],
+            [3.290,.610]
+        ],
+        s,M.side,.042
+    );
+
+    // Sparse small fasteners visible on the broad side plate.
+
+    for(const [x,y] of [
+        [3.425,1.060],
+        [3.425,.755],
+        [4.745,1.060],
+        [4.745,.755]
+    ]) {
+        fastener(
+            skirtHardware,
+            x,y,
+            s*(shoulderWidth(x)+.043),
+            "z",s,.011,
+            M.fastener
+        );
+    }
+
+    // Subtle horizontal plate joint.
+
+    rod(
+        skirtHardware,
+        [
+            3.330,.964,
+            s*(shoulderWidth(3.330)+.043)
+        ],
+        [
+            4.895,.964,
+            s*(shoulderWidth(4.895)+.043)
+        ],
+        .0028,M.armorDark,6
+    );
+
+    // --------------------------------------------------------
+    // Tapered rear armor following the existing hull shoulders.
+    // --------------------------------------------------------
+
+    const rear=[
+        [
+            [4.933,1.195],
+            [5.525,1.172],
+            [5.525,.651],
+            [4.933,.628]
+        ],
+        [
+            [5.535,1.171],
+            [6.095,1.111],
+            [6.095,.822],
+            [5.535,.651]
+        ],
+        [
+            [6.105,1.110],
+            [6.407,1.035],
+            [6.407,.951],
+            [6.105,.825]
+        ]
+    ];
+
+    for(const points of rear) {
+        sidePlate(
+            points,s,M.side,.037
+        );
+    }
+
+    for(const [x,y] of [
+        [5.065,1.025],
+        [5.415,.823],
+        [5.730,1.013],
+        [6.025,.986]
+    ]) {
+        fastener(
+            skirtHardware,
+            x,y,
+            s*(shoulderWidth(x)+.038),
+            "z",s,.0095
+        );
+    }
+
+    // --------------------------------------------------------
+    // White triangular marking on the first forward panel.
+    // --------------------------------------------------------
+
+    const triangle=[
+        [.279,.701],
+        [.552,1.118],
+        [.841,.701]
+    ];
+
+    loop(
+        skirtHardware,
+        triangle.map(([x,y])=>[
+            x,y,s*(skirtZ(x)+.008)
+        ]),
+        .014,M.white
+    );
+}
+
+// ============================================================
+// 10. ENGINE DECK AND REAR HULL
+// ============================================================
+
+const rearAngle=Math.atan((1.149-1.405)/1.550);
+
+for(const s of [-1,1]) {
+    const grille=rounded(
+        hullHardware,
+        5.765,deckY(5.765)+.016,s*.625,
+        .850,.024,.637,
+        .007,M.deep
+    );
+
+    grille.rotation.z=rearAngle;
+
+    for(let i=0;i<17;i++) {
+        const x=5.377+i*.0485;
+
+        const blade=rounded(
+            hullHardware,
+            x,deckY(x)+.039,s*.625,
+            .018,.026,.603,
+            .003,M.edge
+        );
+
+        blade.rotation.z=rearAngle-.15;
+    }
+
+    for(const z of [.302,.948]) {
+        const frame=rounded(
+            hullHardware,
+            5.765,deckY(5.765)+.046,s*z,
+            .872,.026,.027,
+            .004,M.armorDark
+        );
+
+        frame.rotation.z=rearAngle;
+    }
+
+    rounded(
+        hullHardware,
+        6.577,.964,s*.650,
+        .048,.270,.515,
+        .012,M.deep
+    );
+
+    for(let i=0;i<6;i++) {
+        const blade=rounded(
+            hullHardware,
+            6.610,.852+i*.044,s*.650,
+            .026,.018,.478,
+            .004,M.steel
+        );
+
+        blade.rotation.z=.18;
+    }
+
+    torus(
+        hullHardware,
+        6.707,.695,s*.800,
+        .064,.016,M.steel,"z",28
+    );
+
+    for(const dz of [-.048,.048]) {
+        rounded(
+            hullHardware,
+            6.594,.749,s*.800+dz,
+            .121,.112,.028,
+            .008,M.edge
+        );
+    }
+}
+
+for(const y of [.714,.814,.914,1.014]) {
+    rod(
+        hullHardware,
+        [6.782,y,-1.055],
+        [6.782,y,1.055],
+        .014,M.black
+    );
+}
+
+for(let i=0;i<=6;i++) {
+    const z=-1.055+i*(2.110/6);
+
+    rod(
+        hullHardware,
+        [6.782,.694,z],
+        [6.782,1.033,z],
+        .015,M.steel
+    );
+}
+
+// ============================================================
+// 11. ROAD WHEELS AND SUSPENSION
+// ============================================================
+
+const TRACK_CENTER=1.539;
+const ROAD_Y=.489;
+
+const roadPositions=[
+    .870,1.610,2.350,3.090,
+    3.830,4.570,5.310
+];
+
+function roadWheel(x,s) {
+    const y=ROAD_Y;
+    const z=s*TRACK_CENTER;
+    const r=.365;
+
+    for(const side of [-1,1]) {
+        const tz=z+side*.124;
+
+        annulus(
+            wheels,x,y,tz,
+            r*.782,r,.174,M.rubber
+        );
+
+        for(const face of [-1,1]) {
+            torus(
+                wheels,
+                x,y,tz+face*.083,
+                r-.010,.009,
+                M.rubberLight,"z",48
+            );
+
+            torus(
+                wheels,
+                x,y,tz+face*.083,
+                r*.820,.006,
+                M.rubberDark,"z",40
+            );
+        }
+
+        cyl(
+            wheels,x,y,tz,
+            r*.787,r*.787,.152,
+            M.rim,"z",44
+        );
+    }
+
+    cyl(
+        wheels,x,y,z,
+        .159,.159,.100,
+        M.hub,"z",36
+    );
+
+    const out=z+s*.211;
+
+    cyl(
+        wheels,
+        x,y,out-s*.008,
+        .273,.273,.014,
+        M.deep,"z",44
+    );
+
+    annulus(
+        wheels,
+        x,y,out+s*.004,
+        .250,.292,.026,
+        M.rimLight
+    );
+
+    cyl(
+        wheels,
+        x,y,out+s*.014,
+        .238,.248,.028,
+        M.rim,"z",44
+    );
+
+    torus(
+        wheels,
+        x,y,out+s*.030,
+        .222,.009,M.rimLight
+    );
+
+    torus(
+        wheels,
+        x,y,out+s*.032,
+        .153,.006,M.darkEdge
+    );
+
+    cyl(
+        wheels,
+        x,y,out+s*.042,
+        .134,.145,.031,
+        M.hub,"z",36
+    );
+
+    boltCircle(
+        wheelHardware,
+        x,y,out+s*.031,
+        .184,10,s,.015
+    );
+
+    boltCircle(
+        wheelHardware,
+        x,y,out+s*.060,
+        .111,6,s,.011
+    );
+
+    cyl(
+        wheels,
+        x,y,out+s*.075,
+        .092,.104,.045,
+        M.rimLight,"z",32
+    );
+
+    annulus(
+        wheels,
+        x,y,out+s*.100,
+        .065,.091,.012,
+        M.steel
+    );
+
+    cyl(
+        wheels,
+        x,y,out+s*.106,
+        .062,.069,.017,
+        M.hub,"z",28
+    );
+
+    cyl(
+        wheelHardware,
+        x,y,out+s*.120,
+        .033,.033,.016,
+        M.fastener,"z",8
+    );
+
+    for(let i=0;i<28;i++) {
+        const a=i*TAU/28;
+
+        const rib=box(
+            wheelHardware,
+            x+Math.cos(a)*.329,
+            y+Math.sin(a)*.329,
+            out+s*.002,
+            .022,.003,.004,
+            M.rubberLight
+        );
+
+        rib.rotation.z=a;
+    }
+
+    // Swing arm.
+
+    cyl(
+        suspension,
+        x+.203,.766,s*1.083,
+        .105,.105,.139,
+        M.steelDark,"z",24
+    );
+
+    rod(
+        suspension,
+        [x+.203,.766,s*1.181],
+        [x,y,s*1.275],
+        .063,M.steel,16
+    );
+
+    cyl(
+        suspension,
+        x,y,s*1.293,
+        .104,.104,.172,
+        M.steel,"z",28
+    );
+
+    torus(
+        suspension,
+        x,y,s*1.216,
+        .085,.012,
+        M.machined,"z",28
+    );
+}
+
+for(const s of [-1,1]) {
+    for(const x of roadPositions) {
+        roadWheel(x,s);
+    }
+}
+
+// ============================================================
+// 12. IDLERS AND DRIVE SPROCKETS
+// ============================================================
+
+function sprocketGeometry() {
+    return cached("sprocket",()=>{
+        const shape=new THREE.Shape();
+
+        for(let i=0;i<15;i++) {
+            const teeth=[
+                [-.50,.248],
+                [-.28,.251],
+                [-.19,.290],
+                [.19,.290],
+                [.28,.251],
+                [.50,.248]
+            ];
+
+            teeth.forEach(([u,r],j)=>{
+                const a=(i+u)*TAU/15;
+
+                const x=Math.cos(a)*r;
+                const y=Math.sin(a)*r;
+
+                if(i===0 && j===0) {
+                    shape.moveTo(x,y);
+                } else {
+                    shape.lineTo(x,y);
+                }
+            });
+        }
+
+        shape.closePath();
+
+        for(let i=0;i<8;i++) {
+            const a=i*TAU/8;
+
+            const hole=new THREE.Path();
+
+            hole.absarc(
+                Math.cos(a)*.174,
+                Math.sin(a)*.174,
+                .034,0,TAU,true
+            );
+
+            shape.holes.push(hole);
+        }
+
+        const center=new THREE.Path();
+
+        center.absarc(0,0,.082,0,TAU,true);
+
+        shape.holes.push(center);
+
+        const geo=new THREE.ExtrudeGeometry(
+            shape,{
+                depth:.046,
+                bevelEnabled:true,
+                bevelSize:.003,
+                bevelThickness:.003,
+                bevelSegments:1,
+                curveSegments:12
+            }
+        );
+
+        geo.translate(0,0,-.023);
+
+        return geo;
+    });
+}
+
+for(const s of [-1,1]) {
+    const z=s*TRACK_CENTER;
+
+    // Front idler.
+
+    for(const side of [-1,1]) {
+        annulus(
+            wheels,
+            .370,.765,z+side*.125,
+            .194,.267,.157,
+            M.rubber
+        );
+
+        cyl(
+            wheels,
+            .370,.765,z+side*.125,
+            .198,.198,.143,
+            M.rim,"z",40
+        );
+    }
+
+    annulus(
+        wheels,
+        .370,.765,z+s*.204,
+        .160,.216,.022,
+        M.rimLight
+    );
+
+    cyl(
+        wheels,
+        .370,.765,z+s*.216,
+        .155,.167,.029,
+        M.hub,"z",36
+    );
+
+    boltCircle(
+        wheelHardware,
+        .370,.765,z+s*.232,
+        .114,8,s,.012
+    );
+
+    rod(
+        suspension,
+        [.735,.913,s*1.123],
+        [.370,.765,s*1.294],
+        .058,M.steel,16
+    );
+
+    // Rear sprocket.
+
+    for(const side of [-1,1]) {
+        mesh(
+            wheels,
+            sprocketGeometry(),
+            M.trackEdge,
+            5.955,.755,z+side*.175
+        );
+    }
+
+    cyl(
+        wheels,
+        5.955,.755,z,
+        .112,.112,.380,
+        M.steelDark,"z",36
+    );
+
+    cyl(
+        wheels,
+        5.955,.755,z+s*.205,
+        .139,.139,.042,
+        M.hub,"z",36
+    );
+
+    annulus(
+        wheels,
+        5.955,.755,z+s*.230,
+        .090,.130,.016,
+        M.rimLight
+    );
+
+    boltCircle(
+        wheelHardware,
+        5.955,.755,z+s*.239,
+        .109,10,s,.011
+    );
+
+    cyl(
+        wheels,
+        5.955,.755,z+s*.253,
+        .078,.089,.039,
+        M.steel,"z",28
+    );
+
+    // Return rollers.
+
+    for(const x of [
+        1.220,2.720,4.220,5.360
+    ]) {
+        for(const side of [-1,1]) {
+            cyl(
+                wheels,
+                x,.974,z+side*.116,
+                .092,.092,.125,
+                M.rubber,"z",28
+            );
+        }
+
+        cyl(
+            suspension,
+            x,.974,s*1.260,
+            .049,.049,.385,
+            M.steel,"z",16
+        );
+    }
+}
+
+// ============================================================
+// 13. TRACK BELT AND INDIVIDUAL SHOES
+// ============================================================
+
+const beltCircles=[
+    [.370,.765,.307],
+    [.870,.489,.401],
+    [5.310,.489,.401],
+    [5.955,.755,.321],
+    [1.220,.974,.130],
+    [5.360,.974,.130]
+];
+
+const samples=[];
+
+for(const [x,y,r] of beltCircles) {
+    for(let i=0;i<128;i++) {
+        const a=i*TAU/128;
+
+        samples.push([
+            x+Math.cos(a)*r,
+            y+Math.sin(a)*r
+        ]);
+    }
+}
+
+function convexHull(points) {
+    const pts=[...points].sort(
+        (a,b)=>a[0]-b[0] || a[1]-b[1]
+    );
+
+    function cross(o,a,b) {
+        return (
+            (a[0]-o[0])*(b[1]-o[1])-
+            (a[1]-o[1])*(b[0]-o[0])
+        );
+    }
+
+    function half(list) {
+        const result=[];
+
+        for(const p of list) {
+            while(
+                result.length>=2 &&
+                cross(
+                    result[result.length-2],
+                    result[result.length-1],
+                    p
+                )<=0
+            ) {
+                result.pop();
+            }
+
+            result.push(p);
+        }
+
+        result.pop();
+
+        return result;
+    }
+
+    return half(pts).concat(
+        half([...pts].reverse())
+    );
+}
+
+const path=convexHull(samples);
+
+path.push([...path[0]]);
+
+const lengths=[];
+const cumulative=[0];
+
+let beltTotal=0;
+
+for(let i=0;i<path.length-1;i++) {
+    const a=path[i];
+    const b=path[i+1];
+
+    const len=Math.hypot(
+        b[0]-a[0],b[1]-a[1]
+    );
+
+    lengths.push(len);
+
+    beltTotal+=len;
+    cumulative.push(beltTotal);
+}
+
+function beltPoint(distance) {
+    const d=((distance%beltTotal)+beltTotal)%beltTotal;
+
+    let lo=0;
+    let hi=lengths.length-1;
+
+    while(lo<hi) {
+        const mid=(lo+hi)>>1;
+
+        if(cumulative[mid+1]<=d) lo=mid+1;
+        else hi=mid;
+    }
+
+    const t=(d-cumulative[lo])/lengths[lo];
+
+    return [
+        mix(path[lo][0],path[lo+1][0],t),
+        mix(path[lo][1],path[lo+1][1],t)
+    ];
+}
+
+const linkCount=Math.round(beltTotal/.139);
+const linkPitch=beltTotal/linkCount;
+
+function guideHorn() {
+    return cached("guideHorn",()=>{
+        const shape=new THREE.Shape();
+
+        shape.moveTo(-.040,.025);
+        shape.lineTo(-.038,.055);
+        shape.lineTo(-.022,.112);
+        shape.lineTo(-.012,.131);
+        shape.lineTo(.012,.131);
+        shape.lineTo(.022,.112);
+        shape.lineTo(.038,.055);
+        shape.lineTo(.040,.025);
+
+        shape.closePath();
+
+        const geo=new THREE.ExtrudeGeometry(
+            shape,{
+                depth:.036,
+                bevelEnabled:true,
+                bevelSize:.003,
+                bevelThickness:.003,
+                bevelSegments:1
+            }
+        );
+
+        geo.translate(0,0,-.018);
+
+        return geo;
+    });
+}
+
+function trackShoe(parent,pitch,index) {
+    rounded(
+        parent,
+        0,-.001,0,
+        pitch*.775,.058,.566,
+        .007,index%7 ? M.track : M.trackDark
+    );
+
+    for(const s of [-1,1]) {
+        rounded(
+            parent,
+            0,-.049,s*.112,
+            pitch*.705,.043,.203,
+            .008,M.rubber
+        );
+
+        for(const dx of [-.028,.028]) {
+            const rib=rounded(
+                parent,
+                dx,-.077,s*.112,
+                .024,.020,.183,
+                .004,M.rubberLight
+            );
+
+            rib.rotation.y=s*.075;
+        }
+
+        rounded(
+            parent,
+            0,-.034,s*.230,
+            pitch*.730,.020,.028,
+            .004,M.trackEdge
+        );
+
+        rounded(
+            parent,
+            0,.029,s*.132,
+            pitch*.716,.017,.126,
+            .003,M.trackEdge
+        );
+
+        rounded(
+            parent,
+            0,.001,s*.269,
+            pitch*.830,.061,.046,
+            .006,M.trackDark
+        );
+
+        cyl(
+            parent,
+            pitch*.5,0,s*.284,
+            .024,.024,.025,
+            M.trackEdge,"z",12
+        );
+
+        cyl(
+            parent,
+            pitch*.5,0,s*.300,
+            .015,.015,.008,
+            M.steelLight,"z",10
+        );
+
+        cyl(
+            parent,
+            pitch*.5,0,s*.306,
+            .009,.009,.006,
+            M.steelDark,"z",6
+        );
+
+        for(const dx of [-.025,.025]) {
+            cyl(
+                parent,
+                dx,.033,s*.220,
+                .009,.009,.008,
+                M.steelLight,"y",6
+            );
+        }
+    }
+
+    for(let i=-3;i<=3;i++) {
+        const x=i%2===0 ? pitch*.5 : -pitch*.5;
+
+        cyl(
+            parent,
+            x,0,i*.078,
+            .025,.025,.071,
+            M.track,"z",12
+        );
+
+        box(
+            parent,
+            x*.78,.002,i*.078,
+            .031,.035,.065,M.track
+        );
+    }
+
+    cyl(
+        parent,
+        pitch*.5,0,0,
+        .012,.012,.588,
+        M.steel,"z",12
+    );
+
+    mesh(parent,guideHorn(),M.trackEdge);
+}
+
+for(const s of [-1,1]) {
+    for(let i=0;i<linkCount;i++) {
+        const d=i*linkPitch;
+
+        const a=beltPoint(d-linkPitch*.5);
+        const b=beltPoint(d+linkPitch*.5);
+
+        const link=group(tracks);
+
+        link.position.set(
+            (a[0]+b[0])*.5,
+            (a[1]+b[1])*.5,
+            s*TRACK_CENTER
+        );
+
+        link.rotation.z=Math.atan2(
+            b[1]-a[1],b[0]-a[0]
+        );
+
+        trackShoe(link,linkPitch,i);
+    }
+}
+
+// ============================================================
+// 14. APPROVED MAIN TURRET SILHOUETTE
+//
+// Original V03/V04 plan coordinates preserved.
+// No replacement with a round or rectangular turret.
+// ============================================================
+
+const TURRET_PLAN={
+    underside:[
+        [-1.520,.330],
+        [-1.205,.960],
+        [ -.795,1.370],
+        [  .610,1.370],
+        [ 1.050,1.150],
+        [ 1.812,1.150],
+        [ 1.940,1.022]
+    ],
+
+    lowerRim:[
+        [-1.692,.320],
+        [-1.325,1.054],
+        [ -.865,1.514],
+        [  .635,1.514],
+        [ 1.115,1.274],
+        [ 1.865,1.274],
+        [ 2.015,1.124]
+    ],
+
+    outerRim:[
+        [-1.740,.320],
+        [-1.360,1.080],
+        [ -.890,1.550],
+        [  .640,1.550],
+        [ 1.120,1.310],
+        [ 1.880,1.310],
+        [ 2.040,1.150]
+    ],
+
+    upper:[
+        [-1.100,.320],
+        [ -.820,.880],
+        [ -.390,1.310],
+        [  .610,1.310],
+        [ 1.010,1.110],
+        [ 1.810,1.110],
+        [ 1.950,.970]
+    ],
+
+    roof:[
+        [-.985,.320],
+        [-.735,.820],
+        [-.305,1.250],
+        [ .600,1.250],
+        [ .980,1.060],
+        [1.775,1.060],
+        [1.905,.930]
+    ]
+};
+
+function turretHalf(plan,y,s) {
+    return plan.map(
+        ([x,z])=>[x,y,s*z]
+    );
+}
+
+function outline(plan,y) {
+    return [
+        ...turretHalf(plan,y,1),
+        ...turretHalf(plan,y,-1).reverse()
+    ];
+}
+
+const T0=outline(TURRET_PLAN.underside,.032);
+const T1=outline(TURRET_PLAN.lowerRim,.105);
+const T2=outline(TURRET_PLAN.outerRim,.168);
+const T3=outline(TURRET_PLAN.upper,.552);
+const T4=outline(TURRET_PLAN.roof,.605);
+
+polygon(turretBody,[...T0].reverse(),M.deep);
+
+bridge(turretBody,T0,T1,M.deep);
+bridge(turretBody,T1,T2,M.lower);
+
+const turretFaces=[];
+
+for(const s of [-1,1]) {
+    const lower=turretHalf(
+        TURRET_PLAN.outerRim,.168,s
+    );
+
+    const upper=turretHalf(
+        TURRET_PLAN.upper,.552,s
+    );
+
+    const faces=[];
+
+    for(let i=0;i<lower.length-1;i++) {
+        const face=[
+            lower[i],
+            lower[i+1],
+            upper[i+1],
+            upper[i]
+        ];
+
+        faces.push(face);
+
+        const mats=[
+            M.cheek,
+            M.armor,
+            M.darkEdge,
+            M.side,
+            M.side,
+            M.edge
+        ];
+
+        polygon(turretBody,face,mats[i]);
+    }
+
+    turretFaces.push({
+        sign:s,faces,lower,upper
+    });
+}
+
+quad(
+    turretBody,
+    [2.040,.168,-1.150],
+    [2.040,.168,1.150],
+    [1.950,.552,.970],
+    [1.950,.552,-.970],
+    M.side
+);
+
+// Central recessed gun housing.
+
+const RL=[
+    [-1.740,.168,-.320],
+    [-1.740,.168,.320]
+];
+
+const RU=[
+    [-1.100,.552,-.320],
+    [-1.100,.552,.320]
+];
+
+const RB=[
+    [-1.445,.168,-.320],
+    [-1.445,.168,.320]
+];
+
+const RT=[
+    [-1.035,.552,-.320],
+    [-1.035,.552,.320]
+];
+
+quad(turretBody,RL[0],RL[1],RB[1],RB[0],M.deep);
+quad(turretBody,RB[0],RB[1],RT[1],RT[0],M.black);
+quad(turretBody,RU[0],RU[1],RT[1],RT[0],M.darkEdge);
+
+for(let i=0;i<2;i++) {
+    quad(
+        turretBody,
+        RL[i],RB[i],RT[i],RU[i],
+        M.darkEdge
+    );
+}
+
+bridge(turretBody,T3,T4,M.cheek);
+
+polygon(turretBody,T4,M.top);
+
+cyl(
+    turretBody,
+    0,.016,0,
+    1.075,1.105,.032,
+    M.deep,"y",64
+);
+
+// ============================================================
+// 15. NEW TURRET ARMOR CONSTRUCTION
+//
+// The previous floating box-like modules are replaced by:
+//
+// - a continuous recessed armor carrier
+// - upper and lower mounting rails
+// - three independently fitted modules
+// - clipped outer corners
+// - beveled steel perimeters
+// - recessed attachment hardware
+//
+// All parts use the actual turret surface coordinates.
+// ============================================================
+
+function armorPatch(
+    parent,face,normal,
+    uv,depth0,depth1,
+    mat,edge=M.darkEdge,
+    bevel=.025
+) {
+    const center=uv.reduce(
+        (acc,p)=>[
+            acc[0]+p[0]/uv.length,
+            acc[1]+p[1]/uv.length
+        ],
+        [0,0]
+    );
+
+    const inset=uv.map(([u,v])=>[
+        mix(u,center[0],bevel),
+        mix(v,center[1],bevel)
+    ]);
+
+    const point=(uv,d)=>offsetPoint(
+        surfacePoint(face,uv[0],uv[1]),
+        normal,d
+    );
+
+    const base=uv.map(
+        p=>point(p,depth0)
+    );
+
+    const lip=uv.map(
+        p=>point(p,depth1-(depth1-depth0)*.19)
+    );
+
+    const outer=inset.map(
+        p=>point(p,depth1)
+    );
+
+    polygon(
+        parent,[...base].reverse(),edge
+    );
+
+    bridge(parent,base,lip,edge);
+    bridge(parent,lip,outer,M.edge);
+
+    polygon(parent,outer,mat);
+
+    return outer;
+}
+
+function rectangularUV(u0,u1,v0,v1) {
+    return [
+        [u0,v0],[u1,v0],
+        [u1,v1],[u0,v1]
+    ];
+}
+
+function clippedUV(
+    u0,u1,v0,v1,
+    cornerU=.014,
+    cornerV=.040
+) {
+    return [
+        [u0+cornerU,v0],
+        [u1-cornerU,v0],
+        [u1,v0+cornerV],
+        [u1,v1-cornerV],
+        [u1-cornerU,v1],
+        [u0+cornerU,v1],
+        [u0,v1-cornerV],
+        [u0,v0+cornerV]
+    ];
+}
+
+for(const data of turretFaces) {
+
+    const s=data.sign;
+
+    const side=data.faces[2];
+
+    const normal=faceNormal(side,s);
+
+    function sidePoint(u,v,d=0) {
+        return offsetPoint(
+            surfacePoint(side,u,v),
+            normal,d
+        );
+    }
+
+    // ========================================================
+    // THREE INCLINED TURRET ARMOR BLOCKS
+    //
+    // Broad uninterrupted faces.
+    // Straight narrow divisions.
+    // Dark lower seating strip.
+    // No exposed bolt arrays or hanging brackets.
+    // ========================================================
+
+    // Dark continuous recessed backing.
+
+    armorPatch(
+        turretArmor,
+        side,normal,
+        rectangularUV(
+            .008,.992,.018,.978
+        ),
+        .001,.019,
+        M.joint,M.deep,.006
+    );
+
+    // Narrow dark lower seating lip visible below the blocks.
+
+    armorPatch(
+        turretArmor,
+        side,normal,
+        rectangularUV(
+            .010,.990,.018,.112
+        ),
+        .018,.062,
+        M.deep,M.joint,.008
+    );
+
+    // The reference shows three adjoining inclined blocks,
+    // not several small boxes attached to exposed rails.
+
+    const blocks=[
+        {
+            bottom:[.020,.329],
+            top:[.012,.329]
+        },
+        {
+            bottom:[.342,.659],
+            top:[.342,.659]
+        },
+        {
+            bottom:[.672,.980],
+            top:[.672,.988]
+        }
+    ];
+
+    for(let i=0;i<blocks.length;i++) {
+
+        const b=blocks[i];
+
+        const u0=b.bottom[0];
+        const u1=b.bottom[1];
+
+        const t0=b.top[0];
+        const t1=b.top[1];
+
+        // Only a very small corner break.
+
+        const shape=[
+            [u0+.008,.089],
+            [u1-.008,.089],
+            [u1,.110],
+            [t1,.927],
+            [t1-.008,.952],
+            [t0+.008,.952],
+            [t0,.927],
+            [u0,.110]
+        ];
+
+        const inner=shape.map(([u,v])=>
+            sidePoint(u,v,.019)
+        );
+
+        const middle=shape.map(([u,v])=>
+            sidePoint(u,v,.102)
+        );
+
+        const centerU=(u0+u1+t0+t1)*.25;
+
+        const face=shape.map(([u,v])=>
+            sidePoint(
+                mix(u,centerU,.025),
+                mix(v,.520,.018),
+                .112
+            )
+        );
+
+        polygon(
+            turretArmor,
+            [...inner].reverse(),
+            M.joint
+        );
+
+        // Visible thickness of each individual armor block.
+
+        bridge(
+            turretArmor,
+            inner,middle,
+            [
+                M.darkEdge,
+                M.armorDark,
+                M.armorDark,
+                M.armorDark,
+                M.armorDark,
+                M.armorDark,
+                M.darkEdge,
+                M.darkEdge
+            ]
+        );
+
+        // Small folded perimeter bevel.
+
+        bridge(
+            turretArmor,
+            middle,face,
+            M.armorDark
+        );
+
+        // Broad clean armor surface.
+
+        polygon(
+            turretArmor,
+            face,
+            M.armor
+        );
+    }
+
+    // Two narrow dark joints between the three blocks.
+
+    for(const u of [.3355,.6655]) {
+
+        const a=sidePoint(u,.112,.089);
+        const b=sidePoint(u,.938,.089);
+
+        rod(
+            turretArmor,
+            a,b,
+            .004,M.joint,8
+        );
+    }
+
+    // The rear section remains the existing smooth turret shell.
+    // No extra fabricated rear armor box is added.
+
+    // Main cheek edge joins.
+    // No additional thick slabs covering the frontal wedge.
+
+    for(let i=0;i<2;i++) {
+        const a=data.lower[i];
+        const b=data.lower[i+1];
+
+        rod(
+            turretHardware,
+            [a[0],a[1]+.003,a[2]+s*.003],
+            [b[0],b[1]+.003,b[2]+s*.003],
+            .0055,M.joint
+        );
+    }
+
+    rod(
+        turretHardware,
+        data.lower[1],
+        data.upper[1],
+        .004,M.edge,8
+    );
+
+    // Recessed equipment bank in the outer cheek.
+
+    const cheek=data.faces[1];
+    const cheekN=faceNormal(cheek,s);
+
+    armorPatch(
+        turretHardware,
+        cheek,cheekN,
+        clippedUV(
+            .195,.715,.397,.765,.035,.060
+        ),
+        .001,.011,
+        M.darkEdge,M.edge,.035
+    );
+
+    for(let i=0;i<5;i++) {
+        const u=.250+i*.100;
+
+        const p=offsetPoint(
+            surfacePoint(cheek,u,.585),
+            cheekN,.014
+        );
+
+        const g=group(turretHardware);
+
+        g.position.set(...p);
+
+        g.quaternion.setFromUnitVectors(
+            V(0,1,0),V(...cheekN)
+        );
+
+        cyl(
+            g,0,.006,0,
+            .023,.025,.012,
+            M.steel,"y",16
+        );
+
+        cyl(
+            g,0,.014,0,
+            .017,.017,.004,
+            M.black,"y",16
+        );
+
+        torus(
+            g,0,.016,0,
+            .018,.0025,
+            M.steelDark,"y",16
+        );
+    }
+
+    const marking=[
+        [.755,.138],
+        [.875,.342],
+        [.955,.138]
+    ].map(([u,v])=>
+        offsetPoint(
+            surfacePoint(cheek,u,v),
+            cheekN,.008
+        )
+    );
+
+    loop(
+        turretHardware,
+        marking,.007,M.white
+    );
+
+    // Small cheek inspection fittings.
+
+    const frontFace=data.faces[0];
+    const frontN=faceNormal(frontFace,s);
+
+    for(const u of [.155,.830]) {
+        normalBolt(
+            turretHardware,
+            offsetPoint(
+                surfacePoint(frontFace,u,.785),
+                frontN,.001
+            ),
+            frontN,.010
+        );
+    }
+}
+
+// ============================================================
+// 16. MANTLET AND MAIN CANNON
+// ============================================================
+
+const mantletSections=[
+    [-1.245,.175,.500,.305],
+    [-1.505,.130,.466,.303],
+    [-1.725,.137,.407,.266],
+    [-1.861,.165,.384,.219]
+];
+
+const mantletRings=mantletSections.map(
+    ([x,b,t,w])=>[
+        [x,b,-w*.72],
+        [x,b,w*.72],
+        [x,b+.047,w],
+        [x,t-.047,w],
+        [x,t,w*.74],
+        [x,t,-w*.74],
+        [x,t-.047,-w],
+        [x,b+.047,-w]
+    ]
+);
+
+solid(
+    turretBody,mantletRings,
+    M.steel,M.deep,M.black
+);
+
+function barrel(a,b,r1,r2,mat,n=32) {
+    return cyl(
+        cannon,
+        -(a+b)/2,0,0,
+        r1,r2,b-a,
+        mat,"x",n
+    );
+}
+
+barrel(.065,.280,.193,.184,M.steel,20);
+barrel(.280,.500,.180,.156,M.black,20);
+barrel(.500,.599,.163,.163,M.steel);
+barrel(.599,1.344,.139,.132,M.black);
+barrel(1.344,1.415,.151,.151,M.steel);
+barrel(1.415,1.881,.160,.160,M.steel);
+
+for(let i=0;i<5;i++) {
+    const x=1.455+i*.082;
+
+    barrel(x,x+.017,.166,.166,M.black);
+}
+
+barrel(1.881,1.977,.146,.123,M.black);
+barrel(1.977,3.644,.112,.100,M.steel);
+barrel(3.644,3.707,.119,.119,M.black);
+barrel(3.707,4.505,.099,.091,M.steel);
+barrel(4.505,4.591,.105,.105,M.black);
+
+cyl(
+    cannon,-4.598,0,0,
+    .075,.075,.012,
+    M.deep,"x",32
+);
+
+torus(
+    cannon,-4.605,0,0,
+    .092,.011,M.black,"x",32
+);
+
+for(const s of [-1,1]) {
+    for(const y of [.207,.342]) {
+        fastener(
+            turretHardware,
+            -1.862,y,s*.161,
+            "x",-1,.011,M.steelLight
+        );
+    }
+}
+
+// ============================================================
+// 17. TURRET ROOF HATCHES AND LOCKING HARDWARE
+// ============================================================
+
+const ROOF_Y=.605;
+
+function detailedHatch(x,z,r,s) {
+    // Gasket seated on the roof.
+
+    cyl(
+        roof,
+        x,ROOF_Y+.009,z,
+        r+.023,r+.025,.018,
+        M.joint,"y",48
+    );
+
+    // Raised hatch collar.
+
+    annulus(
+        roof,
+        x,ROOF_Y+.028,z,
+        r-.015,r+.020,.025,
+        M.edge,"y",48
+    );
+
+    // Main hatch cover.
+
+    cyl(
+        roof,
+        x,ROOF_Y+.037,z,
+        r-.017,r-.006,.030,
+        M.armor,"y",48
+    );
+
+    torus(
+        roofHardware,
+        x,ROOF_Y+.049,z,
+        r-.021,.0055,
+        M.armorDark,"y",48
+    );
+
+    // Perimeter screws.
+
+    topBoltCircle(
+        roofHardware,
+        x,ROOF_Y+.052,z,
+        r-.049,12,.009
+    );
+
+    // Two separate mounting ears.
+
+    for(const dz of [-.068,.068]) {
+        rounded(
+            roofHardware,
+            x+r-.006,
+            ROOF_Y+.045,
+            z+dz,
+            .081,.055,.045,
+            .007,M.edge
+        );
+    }
+
+    cyl(
+        roofHardware,
+        x+r-.003,ROOF_Y+.065,z,
+        .018,.018,.194,
+        M.steel,"z",20
+    );
+
+    for(const dz of [-.104,.104]) {
+        cyl(
+            roofHardware,
+            x+r-.003,
+            ROOF_Y+.065,
+            z+dz,
+            .023,.023,.014,
+            M.fastener,"z",8
+        );
+    }
+
+    // Handle and lock.
+
+    handle(
+        roofHardware,
+        x-.025,ROOF_Y+.054,z,
+        .143,.043,.008
+    );
+
+    rounded(
+        roofHardware,
+        x-r+.055,
+        ROOF_Y+.063,z,
+        .065,.022,.105,
+        .004,M.edge
+    );
+
+    cyl(
+        roofHardware,
+        x-r+.055,
+        ROOF_Y+.081,z,
+        .019,.019,.015,
+        M.steel,"y",8
+    );
+
+    // Periscopic blocks arranged along the outer arc.
+
+    for(let i=0;i<3;i++) {
+        const a=(
+            PI/2+(i-1)*.49
+        )*s;
+
+        const px=x+Math.cos(a)*(r+.057);
+        const pz=z+Math.sin(a)*(r+.057);
+
+        const g=group(roof);
+
+        g.position.set(
+            px,ROOF_Y+.018,pz
+        );
+
+        g.rotation.y=-a;
+
+        rounded(
+            g,0,.018,0,
+            .071,.052,.098,
+            .008,M.edge
+        );
+
+        rounded(
+            g,.034,.026,0,
+            .012,.026,.071,
+            .003,M.lensBlue
+        );
+
+        rounded(
+            g,.006,.050,0,
+            .088,.012,.106,
+            .004,M.armorDark
+        );
+    }
+}
+
+detailedHatch(.170,-.656,.275,-1);
+detailedHatch(.155,.646,.272,1);
+
+// Access panel covers at rear of roof.
+
+for(const s of [-1,1]) {
+    const corners=[
+        [1.072,.610,s*.260],
+        [1.745,.610,s*.260],
+        [1.745,.610,s*.830],
+        [1.072,.610,s*.830]
+    ];
+
+    loop(
+        roofHardware,
+        corners,.004,M.darkEdge
+    );
+
+    for(const x of [1.115,1.700]) {
+        for(const z of [.305,.785]) {
+            fastener(
+                roofHardware,
+                x,.606,s*z,
+                "y",1,.010
+            );
+        }
+    }
+
+    handle(
+        roofHardware,
+        1.390,.608,s*.565,
+        .095,.023,.006
+    );
+}
+
+// ============================================================
+// 18. FORWARD SECONDARY OPTICAL ENCLOSURE
+//
+// Low-profile angled housing inspired by the second reference.
+// Dark recessed window carrier rather than a painted rectangle.
+// ============================================================
+
+const forwardSight=group(roof);
+
+forwardSight.position.set(-.654,.605,.353);
+
+const sightProfile=[
+    [-.233,.000],
+    [-.233,.080],
+    [-.158,.157],
+    [ .120,.157],
+    [ .193,.100],
+    [ .193,.000]
+];
+
+bevelProfile(
+    forwardSight,
+    sightProfile,
+    -.157,.157,
+    M.armor,.007
+);
+
+// Side covers.
+
+for(const s of [-1,1]) {
+    bevelProfile(
+        forwardSight,
+        [
+            [-.183,.024],
+            [-.182,.076],
+            [-.119,.131],
+            [ .091,.131],
+            [ .156,.080],
+            [ .156,.024]
+        ],
+        s*.159,s*.170,
+        M.armorDark,.003
+    );
+
+    for(const x of [-.117,.086]) {
+        fastener(
+            forwardSight,
+            x,.065,s*.171,
+            "z",s,.009
+        );
+    }
+}
+
+// Main recessed aperture.
+
+rounded(
+    forwardSight,
+    -.235,.059,0,
+    .020,.105,.272,
+    .009,M.black
+);
+
+rounded(
+    forwardSight,
+    -.248,.059,0,
+    .010,.072,.228,
+    .004,M.lensBlue
+);
+
+// Protective upper brow.
+
+const brow=rounded(
+    forwardSight,
+    -.200,.123,0,
+    .108,.018,.325,
+    .005,M.armorDark
+);
+
+brow.rotation.z=.30;
+
+// Secondary round optical port.
+
+cyl(
+    forwardSight,
+    -.254,.059,-.071,
+    .023,.023,.016,
+    M.deep,"x",24
+);
+
+cyl(
+    forwardSight,
+    -.264,.059,-.071,
+    .017,.017,.006,
+    M.lensTeal,"x",24
+);
+
+// ============================================================
+// 19. REAR BASKET AND MOUNTING CONNECTIONS
+// ============================================================
+
+for(const s of [-1,1]) {
+    for(const y of [.155,.268,.381,.494]) {
+        rod(
+            basket,
+            [1.285,y,s*1.455],
+            [2.200,y,s*1.455],
+            .0125,M.black
+        );
+
+        rod(
+            basket,
+            [1.285,y,s*1.455],
+            [1.160,y,s*1.340],
+            .0125,M.black
+        );
+    }
+
+    for(const x of [
+        1.285,1.590,1.895,2.200
+    ]) {
+        rod(
+            basket,
+            [x,.143,s*1.455],
+            [x,.510,s*1.455],
+            .015,M.steel
+        );
+
+        cyl(
+            basket,
+            x,.510,s*1.455,
+            .018,.018,.010,
+            M.steelDark,"y",12
+        );
+    }
+
+    for(let z=1.335;z<1.455;z+=.055) {
+        rod(
+            basket,
+            [1.315,.149,s*z],
+            [2.200,.149,s*z],
+            .009,M.black
+        );
+    }
+
+    // Triangulated attachment brackets.
+
+    for(const x of [1.420,1.850]) {
+        rod(
+            basket,
+            [x,.158,s*1.455],
+            [x,.182,s*1.302],
+            .016,M.steel
+        );
+
+        rod(
+            basket,
+            [x,.270,s*1.455],
+            [x,.182,s*1.302],
+            .012,M.steelDark
+        );
+
+        rounded(
+            basket,
+            x,.183,s*1.313,
+            .082,.072,.026,
+            .005,M.darkEdge
+        );
+
+        fastener(
+            basket,
+            x,.183,s*1.328,
+            "z",s,.013
+        );
+    }
+
+    // Angled corner brace.
+
+    rod(
+        basket,
+        [1.895,.151,s*1.455],
+        [2.200,.380,s*1.455],
+        .010,M.steel
+    );
+}
+
+for(const y of [.155,.268,.381,.494]) {
+    rod(
+        basket,
+        [2.200,y,-1.455],
+        [2.200,y,1.455],
+        .013,M.black
+    );
+}
+
+for(let i=0;i<=8;i++) {
+    const z=-1.455+i*(2.910/8);
+
+    rod(
+        basket,
+        [2.200,.143,z],
+        [2.200,.510,z],
+        .014,M.steel
+    );
+
+    rod(
+        basket,
+        [2.060,.149,z],
+        [2.200,.149,z],
+        .009,M.black
+    );
+}
+
+// ============================================================
+// 20. ROOF-MOUNTED TURRET — REFERENCE SILHOUETTE
+//
+// Compact angular dark housing.
+// Broad side cheeks.
+// Narrow central gun opening.
+// Short exposed barrel.
+// Upright rounded optical head.
+// ============================================================
+
+// Low mounting collar.
+// Mostly concealed beneath the angular housing.
+
+cyl(
+    stationBase,
+    0,.014,0,
+    .280,.295,.028,
+    M.stationDark,"y",48
+);
+
+cyl(
+    stationBase,
+    0,.039,0,
+    .266,.280,.023,
+    M.station,"y",48
+);
+
+cyl(
+    stationBase,
+    0,.060,0,
+    .248,.255,.020,
+    M.gasket,"y",48
+);
+
+// Rotating lower platform.
+
+cyl(
+    stationFrame,
+    .008,.083,0,
+    .260,.267,.030,
+    M.stationDark,"y",48
+);
+
+// Lower angular body.
+// This provides the compact lower silhouette visible
+// underneath the larger side housings.
+
+const stationLowerProfile=[
+    [-.409,.187],
+    [-.309,.100],
+    [ .275,.100],
+    [ .401,.170],
+    [ .455,.255],
+    [ .455,.355],
+    [-.409,.355]
+];
+
+bevelProfile(
+    stationFrame,
+    stationLowerProfile,
+    -.336,.336,
+    M.stationDark,.006
+);
+
+// ============================================================
+// 21. BROAD ANGULAR SIDE HOUSINGS
+//
+// The reference shows continuous dark armor faces,
+// without large exposed circular elevation bearings.
+// ============================================================
+
+// Outer silhouette viewed from the side.
+
+const stationCheek=[
+    [-.526,.346],
+    [-.489,.260],
+    [-.363,.145],
+    [-.242,.112],
+    [ .281,.112],
+    [ .431,.189],
+    [ .516,.290],
+    [ .516,.518],
+    [ .446,.596],
+    [ .124,.596],
+    [ .039,.536],
+    [-.036,.437],
+    [-.179,.391],
+    [-.392,.391],
+    [-.482,.375]
+];
+
+// Broad flat external side panel.
+
+const stationCover=[
+    [-.475,.335],
+    [-.442,.272],
+    [-.332,.166],
+    [-.227,.139],
+    [ .266,.139],
+    [ .411,.210],
+    [ .482,.301],
+    [ .482,.502],
+    [ .423,.567],
+    [ .139,.567],
+    [ .065,.515],
+    [-.014,.410],
+    [-.166,.364],
+    [-.384,.364]
+];
+
+for(const s of [-1,1]) {
+
+    // Main side armor volume.
+
+    bevelProfile(
+        stationFrame,
+        stationCheek,
+        s*.184,s*.423,
+        M.stationDark,.007
+    );
+
+    // Outer angular cover.
+
+    bevelProfile(
+        stationFrame,
+        stationCover,
+        s*.422,s*.452,
+        M.station,.005
+    );
+
+    // Subtle lower perimeter fold.
+
+    const lowerFold=[
+        [-.441,.254],
+        [-.333,.157],
+        [-.229,.128],
+        [ .270,.128],
+        [ .417,.201],
+        [ .481,.285],
+        [ .481,.303],
+        [ .404,.218],
+        [ .263,.148],
+        [-.224,.148],
+        [-.322,.176],
+        [-.424,.268]
+    ];
+
+    profile(
+        stationFrame,
+        lowerFold,
+        s*.451,s*.455,
+        M.stationDark,
+        M.stationDark
+    );
+
+    // Small high rectangular feature visible on the
+    // upper part of the reference housing.
+
+    const smallPanel=[
+        [ .190,.422],
+        [ .340,.422],
+        [ .340,.513],
+        [ .190,.513]
+    ];
+
+    bevelProfile(
+        stationFrame,
+        smallPanel,
+        s*.451,s*.466,
+        M.stationDark,.003
+    );
+
+    // Small flat inset, not an additional equipment box.
+
+    bevelProfile(
+        stationFrame,
+        [
+            [.204,.436],
+            [.326,.436],
+            [.326,.499],
+            [.204,.499]
+        ],
+        s*.465,s*.469,
+        M.stationPanel,.002
+    );
+}
+
+// ------------------------------------------------------------
+// Rear housing connecting the left and right cheek pieces.
+// ------------------------------------------------------------
+
+const stationRear=[
+    [.090,.247],
+    [.425,.247],
+    [.497,.317],
+    [.497,.519],
+    [.436,.589],
+    [.113,.589],
+    [.061,.534],
+    [.061,.314]
+];
+
+bevelProfile(
+    stationFrame,
+    stationRear,
+    -.265,.265,
+    M.stationDark,.006
+);
+
+// Flat rear closure.
+
+const stationRearFace=[
+    [.484,.290,-.264],
+    [.484,.290, .264],
+    [.515,.330, .264],
+    [.515,.509, .264],
+    [.474,.554, .264],
+    [.474,.554,-.264],
+    [.515,.509,-.264],
+    [.515,.330,-.264]
+];
+
+polygon(
+    stationFrame,
+    stationRearFace,
+    M.stationDark
+);
+
+// Flat upper mounting surface for the upright optical head.
+
+rounded(
+    stationFrame,
+    .248,.588,0,
+    .425,.034,.402,
+    .006,M.stationDark
+);
+
+// ------------------------------------------------------------
+// Dark central recess between the forward cheeks.
+// ------------------------------------------------------------
+
+const stationRecess=[
+    [-.461,.258],
+    [-.362,.167],
+    [-.223,.146],
+    [ .090,.146],
+    [ .090,.326],
+    [-.461,.326]
+];
+
+bevelProfile(
+    stationFrame,
+    stationRecess,
+    -.187,.187,
+    M.black,.004
+);
+
+// ============================================================
+// 22. CENTRAL MOVING GUN ASSEMBLY
+//
+// Compact exposed receiver and straight short barrel.
+// Keep the existing elevation articulation.
+// ============================================================
+
+// Main receiver situated between the two side housings.
+
+const stationReceiver=[
+    [-.432,-.068],
+    [-.400,-.100],
+    [ .137,-.100],
+    [ .169,-.064],
+    [ .169,.054],
+    [ .096,.096],
+    [-.300,.096],
+    [-.405,.062]
+];
+
+bevelProfile(
+    stationCradle,
+    stationReceiver,
+    -.153,.153,
+    M.stationDark,.006
+);
+
+// Low upper receiver surface.
+
+rounded(
+    stationCradle,
+    -.155,.102,0,
+    .390,.037,.206,
+    .005,M.station
+);
+
+// Forward barrel support.
+
+bevelProfile(
+    stationCradle,
+    [
+        [-.488,-.014],
+        [-.455,-.042],
+        [-.350,-.042],
+        [-.350,.079],
+        [-.454,.079],
+        [-.488,.056]
+    ],
+    -.085,.085,
+    M.stationDark,.004
+);
+
+// Small rectangular raised portion above the receiver
+// visible in the supplied front and rear views.
+
+rounded(
+    stationCradle,
+    -.234,.166,0,
+    .160,.101,.154,
+    .005,M.station
+);
+
+// Flat upper edge.
+
+rounded(
+    stationCradle,
+    -.234,.217,0,
+    .165,.012,.158,
+    .003,M.stationDark
+);
+
+// ------------------------------------------------------------
+// Short straight dark barrel.
+//
+// No exaggerated muzzle brake or decorative collar bands.
+// ------------------------------------------------------------
+
+cyl(
+    stationGun,
+    -.472,.044,0,
+    .046,.048,.116,
+    M.stationDark,"x",24
+);
+
+cyl(
+    stationGun,
+    -.807,.044,0,
+    .035,.039,.570,
+    M.black,"x",24
+);
+
+cyl(
+    stationGun,
+    -1.110,.044,0,
+    .037,.037,.042,
+    M.steelDark,"x",24
+);
+
+// Dark muzzle opening.
+
+annulus(
+    stationGun,
+    -1.135,.044,0,
+    .019,.036,.010,
+    M.black,"x",24
+);
+
+cyl(
+    stationGun,
+    -1.136,.044,0,
+    .018,.018,.004,
+    M.gasket,"x",24
+);
+
+// ============================================================
+// 23. UPPER HOUSING
+//
+// No additional protruding side-mounted optical pod.
+// The supplied tank image shows a compact upper receiver
+// and a single prominent upright optical enclosure.
+// ============================================================
+
+// Narrow dark rear upper block underneath optical enclosure.
+
+rounded(
+    stationFrame,
+    .247,.602,0,
+    .297,.026,.305,
+    .005,M.stationDark
+);
+
+// ============================================================
+// 24. UPRIGHT ROUNDED OPTICAL HEAD
+//
+// Vertical enclosure with a rounded crown.
+// Not a spherical head in exposed mechanical forks.
+// ============================================================
+
+// Low dark seating ring.
+
+cyl(
+    sensorBase,
+    0,.010,0,
+    .142,.149,.020,
+    M.stationDark,"y",40
+);
+
+// Rotating lower enclosure.
+
+cyl(
+    sensorFork,
+    0,.031,0,
+    .132,.139,.023,
+    M.gasket,"y",40
+);
+
+// ------------------------------------------------------------
+// Generate one continuous cylindrical housing with a
+// rounded crown, matching the visible outer silhouette.
+// ------------------------------------------------------------
+
+function roundedSensorHousing() {
+
+    const points=[];
+
+    const radius=.137;
+    const bottom=-.165;
+    const crownStart=.095;
+
+    // Flat underside.
+
+    points.push(
+        new THREE.Vector2(.000,bottom)
+    );
+
+    points.push(
+        new THREE.Vector2(.125,bottom)
+    );
+
+    // Small base corner.
+
+    points.push(
+        new THREE.Vector2(.134,bottom+.008)
+    );
+
+    points.push(
+        new THREE.Vector2(radius,bottom+.020)
+    );
+
+    // Straight vertical sides.
+
+    points.push(
+        new THREE.Vector2(radius,crownStart)
+    );
+
+    // Smooth hemispherical crown.
+
+    const crownSegments=16;
+
+    for(let i=1;i<=crownSegments;i++) {
+
+        const a=(i/crownSegments)*PI*.5;
+
+        points.push(
+            new THREE.Vector2(
+                Math.cos(a)*radius,
+                crownStart+Math.sin(a)*radius
+            )
+        );
+    }
+
+    const geo=new THREE.LatheGeometry(
+        points,48
+    );
+
+    geo.computeVertexNormals();
+
+    return geo;
+}
+
+mesh(
+    sensorHead,
+    roundedSensorHousing(),
+    M.sensor,
+    0,0,0
+);
+
+// Small lower seam where the enclosure seats.
+
+torus(
+    sensorHead,
+    0,-.145,0,
+    .135,.003,
+    M.stationDark,"y",40
+);
+
+// ------------------------------------------------------------
+// Restrained forward optical opening.
+//
+// The reference is too small to resolve multiple individual
+// lenses, so no invented lens arrangement is added.
+// ------------------------------------------------------------
+
+rounded(
+    sensorLenses,
+    -.132,.068,0,
+    .012,.100,.070,
+    .005,M.gasket,2
+);
+
+rounded(
+    sensorLenses,
+    -.139,.068,0,
+    .005,.079,.050,
+    .002,M.lensBlack,2
+);
+
+// ============================================================
+// 25. ANTENNAS, SUPPORTS AND CABLE ROUTING
+// ============================================================
+
+for(const s of [-1,1]) {
+    const x=s>0 ? 1.470 : 1.628;
+
+    cyl(
+        roof,
+        x,.630,s*.878,
+        .077,.083,.050,
+        M.edge,"y",24
+    );
+
+    cyl(
+        roof,
+        x,.679,s*.878,
+        .043,.060,.050,
+        M.steelDark,"y",20
+    );
+
+    for(let i=0;i<5;i++) {
+        cyl(
+            roof,
+            x,.712+i*.014,s*.878,
+            .034,.034,.010,
+            M.black,"y",16
+        );
+    }
+
+    cyl(
+        roof,
+        x,.804,s*.878,
+        .026,.032,.095,
+        M.steel,"y",16
+    );
+
+    if(s<0) {
+        rod(
+            roof,
+            [x,.850,s*.878],
+            [x+.134,2.100,s*.938],
+            .0065,M.black
+        );
+    }
+
+    cyl(
+        roof,
+        x-.164,.790,s*.963,
+        .019,.027,.365,
+        M.steel,"y",12
+    );
+
+    topBoltCircle(
+        roofHardware,
+        x,.656,s*.878,
+        .065,6,.0065
+    );
+}
+
+// Roof cable conduits routed beside access covers.
+
+for(const s of [-1,1]) {
+    const points=[
+        [.965,.620,s*.305],
+        [1.010,.620,s*.210],
+        [1.750,.620,s*.210],
+        [1.805,.620,s*.300]
+    ];
+
+    loop(
+        roofHardware,
+        points,.008,M.steelDark,false
+    );
+
+    for(const x of [1.160,1.410,1.660]) {
+        rounded(
+            roofHardware,
+            x,.624,s*.210,
+            .023,.018,.055,
+            .003,M.edge
+        );
+    }
+}
+
+// ============================================================
+// 26. GEOMETRY OPTIMIZATION
+//
+// Repeated bolts, track components, cylinders and brackets
+// are GPU-instanced.
+//
+// Articulation groups remain separate.
+// ============================================================
+
+const components=[
+    hull,
+    shoulders,
+    skirts,
+
+    hullHardware,
+    shoulderHardware,
+    skirtHardware,
+
+    tracks,
+    wheels,
+    wheelHardware,
+    suspension,
+
+    turretBody,
+    turretArmor,
+    turretHardware,
+
+    roof,
+    roofHardware,
+    basket,
+
+    cannon,
+
+    stationBase,
+    stationFrame,
+    stationFittings,
+    stationCradle,
+    stationGun,
+
+    sensorBase,
+    sensorFork,
+    sensorHead,
+    sensorLenses
+];
+
+let sourceParts=0;
+let instanceCount=0;
+
+function optimize(parent) {
+    parent.updateWorldMatrix(true,true);
+
+    const inverse=parent.matrixWorld.clone().invert();
+
+    const buckets=new Map();
+    const loose=new Map();
+
+    const original=[];
+
+    parent.traverse(obj=>{
+        if(!obj.isMesh || obj.isInstancedMesh) {
+            return;
+        }
+
+        const matrix=new THREE.Matrix4()
+            .multiplyMatrices(
+                inverse,obj.matrixWorld
+            );
+
+        const key=
+            obj.geometry.uuid+":"+obj.material.uuid;
+
+        if(!buckets.has(key)) {
+            buckets.set(key,{
+                geometry:obj.geometry,
+                material:obj.material,
+                matrices:[]
+            });
+        }
+
+        buckets.get(key).matrices.push(matrix);
+
+        original.push(obj);
+    });
+
+    sourceParts+=original.length;
+
+    parent.clear();
+
+    for(const bucket of buckets.values()) {
+        const {
+            geometry,material,matrices
+        }=bucket;
+
+        if(matrices.length>=4) {
+            const obj=new THREE.InstancedMesh(
+                geometry,material,matrices.length
+            );
+
+            matrices.forEach((matrix,i)=>{
+                obj.setMatrixAt(i,matrix);
+            });
+
+            obj.instanceMatrix.needsUpdate=true;
+
+            obj.castShadow=material!==reflection;
+            obj.receiveShadow=true;
+
+            obj.userData.originalMaterial=material;
+
+            obj.computeBoundingSphere();
+
+            parent.add(obj);
+
+            instanceCount+=matrices.length;
+        } else {
+            if(!loose.has(material)) {
+                loose.set(material,[]);
+            }
+
+            for(const matrix of matrices) {
+                const geo=geometry.index
+                    ? geometry.toNonIndexed()
+                    : geometry.clone();
+
+                geo.applyMatrix4(matrix);
+
+                for(const attr of Object.keys(geo.attributes)) {
+                    if(attr!=="position" && attr!=="normal") {
+                        geo.deleteAttribute(attr);
+                    }
+                }
+
+                if(!geo.attributes.normal) {
+                    geo.computeVertexNormals();
+                }
+
+                loose.get(material).push(geo);
+            }
+        }
+    }
+
+    for(const [mat,geos] of loose) {
+        if(!geos.length) continue;
+
+        const merged=mergeGeometries(geos,false);
+
+        if(merged) {
+            const obj=mesh(parent,merged,mat);
+
+            obj.castShadow=mat!==reflection;
+        } else {
+            for(const geo of geos) {
+                mesh(parent,geo.clone(),mat);
+            }
+        }
+
+        for(const geo of geos) {
+            geo.dispose();
+        }
+    }
+}
+
+for(const component of components) {
+    optimize(component);
+}
+
+// ============================================================
+// 27. EDGE INSPECTION
+// ============================================================
+
+const edgeMaterial=new THREE.LineBasicMaterial({
+    color:0x292b25,
+    transparent:true,
+    opacity:.66
+});
+
+const edgeMeshes=[];
+
+function addEdges(parent) {
+    const objects=[];
+
+    parent.traverse(obj=>{
+        if(obj.isMesh && !obj.isInstancedMesh) {
+            objects.push(obj);
+        }
+    });
+
+    for(const obj of objects) {
+        const lines=new THREE.LineSegments(
+            new THREE.EdgesGeometry(
+                obj.geometry,18
+            ),
+            edgeMaterial
+        );
+
+        lines.visible=false;
+
+        obj.add(lines);
+        edgeMeshes.push(lines);
+    }
+}
+
+for(const g of [
+    hull,
+    shoulders,
+    skirts,
+    turretBody,
+    turretArmor,
+    stationFrame,
+    stationCradle,
+    sensorHead,
+    sensorFork
+]) {
+    addEdges(g);
+}
+
+// ============================================================
+// 28. STUDIO LIGHTING
+// ============================================================
+
+scene.add(
+    new THREE.HemisphereLight(
+        0xfffbf5,
+        0xaaa59a,
+        1.70
+    )
+);
+
+const sun=new THREE.DirectionalLight(
+    0xfff5e6,3.20
+);
+
+sun.position.set(-6,12,7);
+
+sun.target.position.set(2,0,0);
+
+scene.add(sun.target);
+
+sun.castShadow=true;
+
+sun.shadow.mapSize.set(2048,2048);
+
+Object.assign(sun.shadow.camera,{
+    left:-9,
+    right:9,
+    top:9,
+    bottom:-9,
+    near:.1,
+    far:45
+});
+
+sun.shadow.camera.updateProjectionMatrix();
+
+sun.shadow.bias=-.00010;
+sun.shadow.normalBias=.006;
+
+scene.add(sun);
+
+const fill=new THREE.DirectionalLight(
+    0xe3e9f5,1.09
+);
+
+fill.position.set(6,5,-8);
+
+scene.add(fill);
+
+const rim=new THREE.DirectionalLight(
+    0xfff6e5,.85
+);
+
+rim.position.set(8,7,5);
+
+scene.add(rim);
+
+// A broad frontal light reveals the dark optical assemblies.
+
+const frontLight=new THREE.DirectionalLight(
+    0xe8efff,.58
+);
+
+frontLight.position.set(-8,4,-4);
+
+scene.add(frontLight);
+
+const ground=new THREE.Mesh(
+    new THREE.PlaneGeometry(150,150),
+    new THREE.ShadowMaterial({
+        color:0x17151d,
+        opacity:.41,
+        side:THREE.DoubleSide
+    })
+);
+
+ground.rotation.x=-PI/2;
+ground.position.y=-.002;
+ground.receiveShadow=true;
+
+scene.add(ground);
+
+// ============================================================
+// 29. CAMERA AND INSPECTION PRESETS
+// ============================================================
+
+let currentView="front";
+let inspectionMode="full";
+let scaleFactor=1;
+let objectURL=null;
+
+const reference=$("reference");
+
+const views={
+    front:{
+        direction:[-.653,.271,.724],
+        target:[2.04,1.185,0],
+        distance:24.1,
+        width:11.65
+    },
+
+    rear:{
+        direction:[.639,.251,-.727],
+        target:[2.77,1.237,0],
+        distance:24.4,
+        width:11.9
+    },
+
+    side:{
+        direction:[0,.0001,1],
+        target:[1.944,1.265,0],
+        distance:34,
+        width:11.35
+    },
+
+    head:{
+        direction:[-1,.085,0],
+        target:[2.680,1.380,0],
+        distance:30,
+        width:6.23
+    },
+
+    back:{
+        direction:[1,.085,0],
+        target:[3.680,1.380,0],
+        distance:30,
+        width:6.23
+    },
+
+    top:{
+        direction:[0,1,.0001],
+        target:[1.944,.740,0],
+        distance:34,
+        width:11.4
+    },
+
+    under:{
+        direction:[-.570,-.493,.670],
+        target:[3.000,.725,0],
+        distance:25,
+        width:10.4
+    },
+
+    bottom:{
+        direction:[0,-1,.0001],
+        target:[3.250,.700,0],
+        distance:34,
+        width:9.0
+    }
+};
+
+function updateGround() {
+    ground.visible=
+        $("shadow").checked &&
+        inspectionMode==="full" &&
+        currentView!=="under" &&
+        currentView!=="bottom" &&
+        camera.position.y>0;
+}
+
+function worldPoint(parent,x,y,z) {
+    parent.updateWorldMatrix(true,false);
+
+    return parent.localToWorld(V(x,y,z));
+}
+
+function setView(name) {
+    currentView=name;
+
+    controls.autoRotate=false;
+    $("orbit").checked=false;
+
+    camera.clearViewOffset();
+    camera.up.set(0,1,0);
+
+    document.querySelectorAll(".view")
+        .forEach(button=>{
+            button.classList.toggle(
+                "active",
+                button.dataset.view===name
+            );
+        });
+
+    const preset=views[name];
+
+    const direction=V(...preset.direction).normalize();
+
+    let target=V(...preset.target);
+    let distance=preset.distance;
+    let width=preset.width;
+
+    let minHeight=5.65;
+
+    if(name==="head" || name==="back") {
+        minHeight=4.5;
+    }
+
+    switch(inspectionMode) {
+        case "body":
+            target=V(3.230,.815,0);
+            width=9.05;
+            minHeight=4.8;
+            distance=23;
+            break;
+
+        case "turret":
+            target=worldPoint(
+                turretPivot,.100,.400,0
+            );
+
+            width=5.40;
+            minHeight=3.9;
+            distance=15;
+            break;
+
+        case "armor":
+            target=worldPoint(
+                turretPivot,-.070,.355,1.415
+            );
+
+            width=2.900;
+            minHeight=1.15;
+            distance=6.8;
+            break;
+
+        case "station":
+            target=worldPoint(
+                stationYaw,-.255,.460,0
+            );
+
+            width=2.22;
+            minHeight=1.43;
+            distance=5.5;
+            break;
+
+        case "sensor":
+            target=worldPoint(
+                sensorPitch,0,0,0
+            );
+
+            width=.710;
+            minHeight=.575;
+            distance=1.65;
+            break;
+
+        case "roof":
+            target=worldPoint(
+                turretPivot,.350,.650,0
+            );
+
+            width=4.15;
+            minHeight=3.10;
+            distance=11;
+            break;
+
+        case "running":
+            target=V(3.150,.540,0);
+            width=8.45;
+            minHeight=4.2;
+            distance=20;
+            break;
+    }
+
+    const aspect=innerWidth/innerHeight;
+
+    const visibleHeight=Math.max(
+        width/aspect,
+        minHeight
+    )/scaleFactor;
+
+    camera.aspect=aspect;
+
+    camera.fov=THREE.MathUtils.radToDeg(
+        2*Math.atan(
+            visibleHeight/(2*distance)
+        )
+    );
+
+    camera.position.copy(target)
+        .addScaledVector(direction,distance);
+
+    controls.target.copy(target);
+
+    camera.lookAt(target);
+    camera.updateProjectionMatrix();
+
+    controls.update();
+
+    updateOverlay();
+
+    updateGround();
+}
+
+document.querySelectorAll(".view")
+    .forEach(button=>{
+        button.onclick=()=>{
+            setView(button.dataset.view);
+        };
+    });
+
+// ============================================================
+// 30. COMPONENT VISIBILITY
+// ============================================================
+
+const visibilityIDs=[
+    "showHull",
+    "showShoulders",
+    "showSkirts",
+    "showTracks",
+    "showWheels",
+
+    "showTurret",
+    "showArmor",
+    "showGun",
+
+    "showStation",
+    "showOptics",
+    "showRoof",
+    "showBasket",
+
+    "showHardware"
+];
+
+function visibility() {
+    const hardware=$("showHardware").checked;
+
+    hull.visible=$("showHull").checked;
+    shoulders.visible=$("showShoulders").checked;
+    skirts.visible=$("showSkirts").checked;
+
+    tracks.visible=$("showTracks").checked;
+    wheels.visible=$("showWheels").checked;
+
+    suspension.visible=wheels.visible;
+
+    hullHardware.visible=hardware && hull.visible;
+
+    shoulderHardware.visible=
+        hardware && shoulders.visible;
+
+    skirtHardware.visible=
+        hardware && skirts.visible;
+
+    wheelHardware.visible=
+        hardware && wheels.visible;
+
+    turretBody.visible=$("showTurret").checked;
+
+    turretArmor.visible=$("showArmor").checked;
+
+    turretHardware.visible=
+        hardware && turretArmor.visible;
+
+    gunPivot.visible=$("showGun").checked;
+
+    roof.visible=$("showRoof").checked;
+
+    roofHardware.visible=
+        hardware && roof.visible;
+
+    basket.visible=$("showBasket").checked;
+
+    const stationVisible=$("showStation").checked;
+
+    stationBase.visible=stationVisible;
+    stationFrame.visible=stationVisible;
+    stationPitch.visible=stationVisible;
+
+    stationFittings.visible=
+        hardware && stationVisible;
+
+    sensorMount.visible=$("showOptics").checked;
+}
+
+for(const id of visibilityIDs) {
+    $(id).onchange=visibility;
+}
+
+function setInspectionMode(mode) {
+    inspectionMode=mode;
+
+    const modes={
+        full:[
+            true,true,true,true,true,
+            true,true,true,
+            true,true,true,true,
+            true
+        ],
+
+        body:[
+            true,true,true,false,false,
+            false,false,false,
+            false,false,false,false,
+            true
+        ],
+
+        turret:[
+            false,false,false,false,false,
+            true,true,false,
+            true,true,true,true,
+            true
+        ],
+
+        armor:[
+            false,false,false,false,false,
+            true,true,false,
+            false,false,false,false,
+            true
+        ],
+
+        station:[
+            false,false,false,false,false,
+            false,false,false,
+            true,true,false,false,
+            true
+        ],
+
+        sensor:[
+            false,false,false,false,false,
+            false,false,false,
+            false,true,false,false,
+            true
+        ],
+
+        roof:[
+            false,false,false,false,false,
+            true,true,false,
+            true,true,true,true,
+            true
+        ],
+
+        running:[
+            false,false,false,true,true,
+            false,false,false,
+            false,false,false,false,
+            true
+        ]
+    };
+
+    const values=modes[mode];
+
+    visibilityIDs.forEach((id,i)=>{
+        $(id).checked=values[i];
+    });
+
+    document.querySelectorAll("[data-mode]")
+        .forEach(button=>{
+            button.classList.toggle(
+                "active",
+                button.dataset.mode===mode
+            );
+        });
+
+    if(mode==="sensor") {
+        currentView="head";
+    }
+
+    if(mode==="station") {
+        currentView="front";
+    }
+
+    if(mode==="armor") {
+        currentView="side";
+    }
+
+    if(mode==="roof") {
+        currentView="top";
+    }
+
+    visibility();
+
+    setView(currentView);
+}
+
+document.querySelectorAll("[data-mode]")
+    .forEach(button=>{
+        button.onclick=()=>{
+            setInspectionMode(button.dataset.mode);
+        };
+    });
+
+// ============================================================
+// 31. MATERIAL CONTROLS
+// ============================================================
+
+$("clay").onchange=()=>{
+    const enabled=$("clay").checked;
+
+    tank.traverse(obj=>{
+        if(!obj.isMesh) return;
+
+        obj.material=enabled
+            ? M.clay
+            : obj.userData.originalMaterial;
+    });
+};
+
+$("edges").onchange=()=>{
+    for(const lines of edgeMeshes) {
+        lines.visible=$("edges").checked;
+    }
+};
+
+$("wire").onchange=()=>{
+    for(const mat of materials) {
+        mat.wireframe=$("wire").checked;
+        mat.needsUpdate=true;
+    }
+};
+
+$("shadow").onchange=updateGround;
+
+$("orbit").onchange=()=>{
+    controls.autoRotate=$("orbit").checked;
+};
+
+const articulationIDs=[
+    "yaw",
+    "pitch",
+    "stationYaw",
+    "stationPitch",
+    "sensorYaw",
+    "sensorPitch"
+];
+
+for(const id of articulationIDs) {
+    $(id).oninput=()=>{
+        $(id+"Text").textContent=$(id).value+"°";
+    };
+}
+
+// ============================================================
+// 32. REFERENCE OVERLAY
+// ============================================================
+
+function updateOverlay() {
+    const show=$("overlay").checked && objectURL;
+
+    reference.style.display=show ? "block" : "none";
+
+    if(!show || !reference.naturalWidth) return;
+
+    const rw=reference.naturalWidth;
+    const rh=reference.naturalHeight;
+
+    let crop={
+        x:0,y:0,w:rw,h:rh
+    };
+
+    // When the original four-view tank image is loaded,
+    // isolate its large front or rear reference region.
+
+    const tankReference=Math.abs(
+        rw/rh-800/483
+    )<.04;
+
+    if(
+        tankReference &&
+        inspectionMode==="full" &&
+        (currentView==="front" || currentView==="rear")
+    ) {
+        const kx=rw/800;
+        const ky=rh/483;
+
+        crop=currentView==="front"
+            ? {
+                x:139*kx,y:126*ky,
+                w:641*kx,h:350*ky
+              }
+            : {
+                x:29*kx,y:5*ky,
+                w:445*kx,h:290*ky
+              };
+    }
+
+    const fit=Math.min(
+        innerWidth/crop.w,
+        innerHeight/crop.h
+    )*.87;
+
+    reference.style.width=rw*fit+"px";
+    reference.style.height=rh*fit+"px";
+
+    reference.style.left=(
+        (innerWidth-crop.w*fit)/2-crop.x*fit
+    )+"px";
+
+    reference.style.top=(
+        (innerHeight-crop.h*fit)/2-crop.y*fit
+    )+"px";
+
+    reference.style.opacity=
+        Number($("opacity").value)/100;
+}
+
+reference.onload=updateOverlay;
+
+$("file").addEventListener("change",event=>{
+    const file=event.target.files[0];
+
+    if(!file) return;
+
+    if(objectURL) URL.revokeObjectURL(objectURL);
+
+    objectURL=URL.createObjectURL(file);
+
+    reference.src=objectURL;
+
+    $("overlay").checked=true;
+
+    $("note").textContent=
+        "Reference loaded. Pan, rotate and scale the model " +
+        "to compare the selected assembly.";
+});
+
+$("overlay").onchange=()=>{
+    if(!objectURL) {
+        $("overlay").checked=false;
+        $("file").click();
+        return;
+    }
+
+    updateOverlay();
+};
+
+$("opacity").oninput=()=>{
+    const v=Number($("opacity").value);
+
+    reference.style.opacity=v/100;
+
+    $("opacityText").textContent=v+"%";
+};
+
+$("modelScale").oninput=()=>{
+    const v=Number($("modelScale").value);
+
+    scaleFactor=v/100;
+
+    $("scaleText").textContent=v+"%";
+
+    setView(currentView);
+};
+
+// ============================================================
+// 33. RESET
+// ============================================================
+
+$("reset").onclick=()=>{
+    for(const id of [
+        "clay","edges","wire",
+        "orbit","overlay"
+    ]) {
+        $(id).checked=false;
+    }
+
+    $("shadow").checked=true;
+
+    $("clay").onchange();
+    $("edges").onchange();
+    $("wire").onchange();
+
+    const values={
+        yaw:0,
+        pitch:1,
+        stationYaw:0,
+        stationPitch:2,
+        sensorYaw:0,
+        sensorPitch:0
+    };
+
+    for(const [id,value] of Object.entries(values)) {
+        $(id).value=value;
+        $(id+"Text").textContent=value+"°";
+    }
+
+    turretPivot.rotation.y=0;
+    gunPivot.rotation.z=-rad(1);
+
+    stationYaw.rotation.y=0;
+    stationPitch.rotation.z=-rad(2);
+
+    sensorYaw.rotation.y=0;
+    sensorPitch.rotation.z=0;
+
+    $("opacity").value=45;
+    $("opacityText").textContent="45%";
+
+    $("modelScale").value=100;
+    $("scaleText").textContent="100%";
+
+    scaleFactor=1;
+    currentView="front";
+
+    setInspectionMode("full");
+};
+
+$("togglePanel").onclick=()=>{
+    $("panel").classList.toggle("open");
+};
+
+// ============================================================
+// 34. RESIZE
+// ============================================================
+
+window.addEventListener("resize",()=>{
+    renderer.setSize(innerWidth,innerHeight);
+
+    renderer.setPixelRatio(
+        Math.min(devicePixelRatio,2)
+    );
+
+    setView(currentView);
+});
+
+// ============================================================
+// 35. GEOMETRY STATISTICS
+// ============================================================
+
+let frameCounter=0;
+
+function updateStats() {
+    const info=renderer.info.render;
+
+    $("stats").innerHTML=
+        "TRACK SHOES: "+linkCount*2+"<br>"+
+        "SOURCE PARTS: "+
+        sourceParts.toLocaleString()+"<br>"+
+        "INSTANCED PARTS: "+
+        instanceCount.toLocaleString()+"<br>"+
+        "TRIANGLES: "+
+        info.triangles.toLocaleString()+"<br>"+
+        "DRAW CALLS: "+
+        info.calls.toLocaleString();
+}
+
+// ============================================================
+// 36. RENDER AND ARTICULATION
+// ============================================================
+
+function smooth(current,target,factor=.115) {
+    return THREE.MathUtils.lerp(
+        current,target,factor
+    );
+}
+
+gunPivot.rotation.z=-rad(1);
+stationPitch.rotation.z=-rad(2);
+
+visibility();
+
+setView("front");
+
+function animate() {
+    requestAnimationFrame(animate);
+
+    turretPivot.rotation.y=smooth(
+        turretPivot.rotation.y,
+        rad(Number($("yaw").value))
+    );
+
+    gunPivot.rotation.z=smooth(
+        gunPivot.rotation.z,
+        -rad(Number($("pitch").value))
+    );
+
+    stationYaw.rotation.y=smooth(
+        stationYaw.rotation.y,
+        rad(Number($("stationYaw").value))
+    );
+
+    stationPitch.rotation.z=smooth(
+        stationPitch.rotation.z,
+        -rad(Number($("stationPitch").value))
+    );
+
+    sensorYaw.rotation.y=smooth(
+        sensorYaw.rotation.y,
+        rad(Number($("sensorYaw").value))
+    );
+
+    sensorPitch.rotation.z=smooth(
+        sensorPitch.rotation.z,
+        -rad(Number($("sensorPitch").value))
+    );
+
+    controls.update();
+
+    updateGround();
+
+    renderer.render(scene,camera);
+
+    if(frameCounter++%40===0) {
+        updateStats();
+    }
+}
+
+animate();
+
+</script>
+
+</body>
+</html>

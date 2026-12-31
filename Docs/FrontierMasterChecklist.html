@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Frontier — Master Delivery &amp; Backlog Checklist</title>
+<style>
+  :root {
+    --bg: #090909;
+    --surface: #141414;
+    --card: #161616;
+    --card-hover: #1b1b1b;
+    --border: rgba(255, 255, 255, 0.08);
+    --text: #f0f0f0;
+    --muted: #8a8f98;
+    --dim: #62666d;
+    --done: #3ecf8e;
+    --done-bg: rgba(62, 207, 142, 0.10);
+    --done-border: rgba(62, 207, 142, 0.28);
+    --wip: #e6b450;
+    --wip-bg: rgba(230, 180, 80, 0.10);
+    --wip-border: rgba(230, 180, 80, 0.28);
+    --todo: #7e8590;
+    --todo-bg: rgba(255, 255, 255, 0.04);
+    --todo-border: rgba(255, 255, 255, 0.10);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .wrap {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 28px 24px 64px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  .subtitle {
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .meta-pill {
+    background: #000;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 12px;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .meta-pill strong { color: var(--text); font-weight: 500; }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin: 18px 0 16px;
+  }
+  @media (max-width: 720px) {
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .stat {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+  }
+  .stat-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .stat-val {
+    margin-top: 4px;
+    font-size: 26px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-val.done { color: var(--done); }
+  .stat-val.wip { color: var(--wip); }
+  .stat-val.todo { color: var(--text); }
+
+  .progress {
+    height: 8px;
+    background: #1c1c1c;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+    display: flex;
+    margin-bottom: 20px;
+  }
+  .progress .seg-done { background: var(--done); }
+  .progress .seg-wip { background: var(--wip); }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .btn {
+    background: #1c1c1c;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 13px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .btn:hover { background: #262626; color: var(--text); }
+  .btn.active {
+    background: #2f2f34;
+    color: var(--text);
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+  .search {
+    background: #000;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 14px;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    width: 240px;
+    outline: none;
+  }
+  .search:focus { border-color: rgba(255, 255, 255, 0.25); }
+
+  section.group {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    margin-bottom: 16px;
+    overflow: hidden;
+  }
+  .group-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--border);
+    background: #181818;
+  }
+  .group-title {
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+  .group-count {
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  tr.item {
+    border-bottom: 1px solid var(--border);
+  }
+  tr.item:last-child { border-bottom: none; }
+  tr.item:hover { background: var(--card-hover); }
+  td {
+    padding: 10px 14px;
+    vertical-align: top;
+  }
+  td.check {
+    width: 38px;
+    text-align: center;
+    padding-right: 4px;
+  }
+  .box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .box.done { background: var(--done-bg); color: var(--done); border: 1px solid var(--done-border); }
+  .box.wip  { background: var(--wip-bg);  color: var(--wip);  border: 1px solid var(--wip-border); }
+  .box.todo { background: var(--todo-bg); color: var(--dim);  border: 1px solid var(--todo-border); }
+
+  td.name {
+    width: 29%;
+    font-weight: 500;
+    color: var(--text);
+  }
+  tr.item.done td.name { color: #d8ece3; }
+  td.badge-col { width: 118px; }
+  .badge {
+    display: inline-block;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .badge.done { background: var(--done-bg); color: var(--done); border: 1px solid var(--done-border); }
+  .badge.wip  { background: var(--wip-bg);  color: var(--wip);  border: 1px solid var(--wip-border); }
+  .badge.todo { background: var(--todo-bg); color: var(--muted); border: 1px solid var(--todo-border); }
+  td.detail { color: var(--muted); font-size: 12px; }
+  code {
+    background: #000;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    color: #cfd4dc;
+  }
+  .hidden { display: none !important; }
+  footer {
+    margin-top: 24px;
+    color: var(--dim);
+    font-size: 11px;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Frontier — Master Checklist</h1>
+      <div class="subtitle">Consolidated status of delivered systems and remaining backlog across branch <code>arena/3b48aa68-frontier</code></div>
+    </div>
+    <div class="meta-pill">HEAD <strong>9159cea</strong> · Updated <strong>2026-12-25</strong></div>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><div class="stat-label">Total Items</div><div class="stat-val" id="stat-total">0</div></div>
+    <div class="stat"><div class="stat-label">Delivered</div><div class="stat-val done" id="stat-done">0</div></div>
+    <div class="stat"><div class="stat-label">In Progress / Staged</div><div class="stat-val wip" id="stat-wip">0</div></div>
+    <div class="stat"><div class="stat-label">Outstanding</div><div class="stat-val todo" id="stat-todo">0</div></div>
+  </div>
+
+  <div class="progress" aria-label="Completion progress">
+    <div class="seg-done" id="bar-done" style="width:0%"></div>
+    <div class="seg-wip" id="bar-wip" style="width:0%"></div>
+  </div>
+
+  <div class="controls">
+    <div class="filters">
+      <button class="btn active" data-filter="all">All</button>
+      <button class="btn" data-filter="done">Delivered</button>
+      <button class="btn" data-filter="wip">In Progress / Staged</button>
+      <button class="btn" data-filter="todo">Outstanding</button>
+    </div>
+    <input class="search" id="search" type="search" placeholder="Filter items or paths…">
+  </div>
+
+  <div id="groups"></div>
+
+  <footer>
+    <span>Frontier dark minimal charcoal theme · No bloom</span>
+    <span>Source: <code>Docs/FrontierMasterChecklist.html</code></span>
+  </footer>
+</div>
+
+<script>
+const DATA = [
+  {
+    title: "Vegetation",
+    items: [
+      { status: "done", name: "Swamp Trees v1 & v2 (27 species)", detail: "Applied to <code>Engine/GeometrySpace/Procedural/Arboreal/</code> &amp; <code>Exhibits/ArborealGrowth/</code> (<code>b53161a</code>, <code>ba2774d</code>, <code>3097b36</code>)." },
+      { status: "done", name: "Wetland Plants & Ferns (54 species)", detail: "Applied to <code>Engine/GeometrySpace/Procedural/Herbaceous/</code> (18 ferns, <code>Cinematic</code> tier) &amp; <code>Exhibits/VegetationPortraits/</code> (<code>3097b36</code>)." },
+      { status: "done", name: "Tropical Plants (+23 → 77 Herbaceous)", detail: "Applied via <code>TropicalLibrary</code> &amp; <code>Documentation/Plans/TropicalPlantReport.md</code> (<code>be617e7</code>)." },
+      { status: "done", name: "Dryland Plants & Bananas (202 species)", detail: "Unified closed root-to-flower skins in <code>Engine/GeometrySpace/Procedural/DrylandFlora/</code> &amp; <code>Exhibits/DrylandFlora/</code> (<code>32f8111</code>). Registered as <code>flora.&lt;token&gt;</code>." },
+      { status: "wip",  name: "Add palm trees (tree-scale expansion)", detail: "<strong>Partial baseline exists:</strong> 9 <code>Arboreal</code> palms, <code>BotanicalGenerator</code> date/coconut palms, and <code>DrylandFlora/Contiguous/FanPalmLibrary.cpp</code>. Expanded cinematic tree-scale palm catalogue + embedded web demo prompt issued — awaiting delivery." },
+      { status: "todo", name: "Add vibrant flowers", detail: "Cinematic-quality tree-scale vibrant flowering plant catalogue + embedded C++ web demo (prompt issued; awaiting delivery)." },
+      { status: "todo", name: "Add vegetables and fruits", detail: "Not started yet." },
+      { status: "todo", name: "Add seed plants (wheat, maize, sorghum, etc.)", detail: "Not started yet." }
+    ]
+  },
+  {
+    title: "Architecture & Props (Asian + Shanty)",
+    items: [
+      { status: "done", name: "Shanty & Structural Buildings", detail: "Applied to <code>Engine/GeometrySpace/Procedural/{Shanty,Structural}/</code> &amp; <code>Exhibits/ShantyBuildings/</code> (<code>02cc222</code>)." },
+      { status: "done", name: "Asian Lanterns (28 designs + EastAsian foundation)", detail: "Applied from <code>--consoloidatelanterns.zip</code> into <code>Engine/GeometrySpace/Procedural/EastAsian/</code>, <code>Structural/SurfaceContactAudit.*</code> &amp; <code>Exhibits/AsianLanterns/</code> (<code>9159cea</code>)." },
+      { status: "wip",  name: "Asian Roofs — C++20 port", detail: "Consolidated web demo ready in root <code>consolidate-asian-roof-generators (3).zip</code> (<code>8839f54</code>; older (1) &amp; (2) removed in <code>0cb8b70</code>). C++20 port on top of <code>EastAsian/</code> pending." },
+      { status: "todo", name: "Asian Buildings", detail: "Planned next — builds directly on <code>EastAsian/</code> joinery, lanterns, and roofs." }
+    ]
+  },
+  {
+    title: "Vehicles, Ships & Trains",
+    items: [
+      { status: "done", name: "Shipwright C++ Port (21 vessels, 14 wrecks)", detail: "Applied to <code>Procedural/Nautical/</code>, <code>Fracture/FibrousSplintering.*</code>, <code>SimulationSpace/{Deformable/RiggingDynamics.*,Fluid/OceanSpectrum.*,StructuralSpace/}</code> &amp; <code>Exhibits/ShipwrightYard/</code> (<code>be617e7</code>)." },
+      { status: "wip",  name: "Train generator — C++20 conversion", detail: "Web demo ready in root <code>train-demo.zip</code> (<code>9c4edf7</code>, <code>src/RollingStock/</code>). C++20 port prompt issued — conversion in progress." },
+      { status: "todo", name: "Procedural trucks generator (multi-type)", detail: "Web demo prompt issued (armored/tactical, municipal/sanitation, commercial COE, etc. — trucks only). Awaiting delivery." },
+      { status: "todo", name: "Fix the dump truck", detail: "Tracked fix (dump truck from user list)." },
+      { status: "todo", name: "Consolidate WW2 planes + separate WW2 demo & port to C++", detail: "Legacy HTML reference exists at <code>Experimental/Levels/Planes/index.html</code>; consolidation &amp; C++ port not started." }
+    ]
+  },
+  {
+    title: "Greybox Levels, Creatures & Editor UI",
+    items: [
+      { status: "done", name: "Greybox prototypes 01–06 extracted & documented", detail: "<code>Experimental/Greybox/</code>: <code>01_BisonStampede</code> (authoritative vehicle physics), <code>02_LeviathanRun</code>, <code>03_LeviathanSpecimens</code>, <code>04_LeviathanCentipedeSnakes</code>, <code>05_LeviathanBodiesMechanisms</code>, <code>06_BisonStampedeV2</code> (animations + audio) (<code>dc6b7da</code>–<code>34b034d</code>)." },
+      { status: "done", name: "ProjectZeroEditor dark charcoal UI reference", detail: "Copied into <code>Experimental/Greybox/ProjectZeroEditor/</code> (266 files, <code>Editor.css</code>, <code>Images/ProjectZeroEditorOverview.png</code>) with live preview on port <code>8097</code> (<code>8769058</code>)." },
+      { status: "done", name: "Authoritative Greybox specification", detail: "<code>Experimental/Greybox/AUTHORITATIVE_README.md</code> — no bloom, Left Outliner + Right Inspector, level switch, creature difficulty/size, debug views, direct GitHub URLs (<code>9dfb2d7</code>)." },
+      { status: "done", name: "Motion Lab mirror (96/96) + creature backlog staged", detail: "Full mirror in <code>Exhibits/MotionLab/</code> (<code>eeb0ee1</code>); 47 creature object/asset files staged in <code>Experimental/Greybox/07_MotionLabBacklog/</code> (<code>a6090c5</code>)." },
+      { status: "todo", name: "Unified playable Greybox demo", detail: "Combine <code>01</code>–<code>06</code> as discrete portal locations (not laps) using <code>ProjectZeroEditor</code> UI, fixed necks, no old specimen textures, Bloom Stalker flower ambush, grounded centipedes (no flying), longer realistic forest snakes, and <strong>no bloom</strong>." },
+      { status: "todo", name: "Integrate Motion Lab creature backlog", detail: "Crab Bot, T-Rex, Eagle, Hippo, Snake/Viper, Mosquito Swarm, Shark Pack (staged in <code>07_MotionLabBacklog/</code> — not yet integrated)." }
+    ]
+  },
+  {
+    title: "City",
+    items: [
+      { status: "todo", name: "City generator (destruction, paving, facades)", detail: "Not started yet." }
+    ]
+  },
+  {
+    title: "Wallet & Payments",
+    items: [
+      { status: "todo", name: "Create the wallet app", detail: "Not started yet." },
+      { status: "todo", name: "Integrate Xsolla into the wallet app", detail: "Not started yet." }
+    ]
+  },
+  {
+    title: "Rendering & Performance",
+    items: [
+      { status: "wip",  name: "Optimize level loading", detail: "<strong>Baseline A/B report delivered:</strong> <code>Docs/LobbyLoadingWorldSwitchingPerfReport.md</code> &amp; <code>LobbyLoadingWorldSwitchingReport.html</code> (<code>AutoSpace</code> L1–L4 benchmarks). Further optimization still open." },
+      { status: "wip",  name: "Surfel GI Improvement Plan (flicker & optimizations)", detail: "Plan saved in <code>Documentation/Plans/SurfelGiImprovementPlan.md</code> (<code>fbf0b26</code>). Implementation not started." },
+      { status: "todo", name: "Fix surfel GI flicker", detail: "Moving-light / stability fix queued under <code>SurfelGiImprovementPlan.md</code>." },
+      { status: "todo", name: "Check and measure surfel GI improvements & optimizations", detail: "Controlled RTX + GTX/Pascal benchmarks without invented numbers." },
+      { status: "todo", name: "Investigate batch loading to the GPU", detail: "Not started yet." },
+      { status: "todo", name: "Add motion blur", detail: "Not started yet." }
+    ]
+  },
+  {
+    title: "Repository Hygiene / Pending Cleanup",
+    items: [
+      { status: "done", name: "Earlier 18 root .zip archives cleaned", detail: "Removed applied vegetation/ship, superseded ship, 4 Asian roof, and 6 extracted Greybox source zips (<code>fe3ee2a</code>, <code>25a9bf0</code>, <code>0cb8b70</code>)." },
+      { status: "wip",  name: "Remove 7 newly-applied/superseded root .zip files", detail: "Safe to delete when approved: <code>--consoloidatelanterns.zip</code>, <code>cinematic-asian-lantern-collection{, (1)}.zip</code>, <code>consolidate-botanical-plant-assets-skineed.zip</code>, <code>cinematic-vegetation-asset-development.zip</code>, <code>desert-vegetation-and-banana-integration{, (1)}.zip</code>. Keep <code>consolidate-asian-roof-generators (3).zip</code> and <code>train-demo.zip</code> until ported." }
+    ]
+  }
+];
+
+const LABEL = { done: "Delivered", wip: "In Progress", todo: "Outstanding" };
+const GLYPH = { done: "✓", wip: "•", todo: "" };
+
+const allItems = DATA.flatMap(g => g.items);
+const total = allItems.length;
+const doneCount = allItems.filter(i => i.status === "done").length;
+const wipCount  = allItems.filter(i => i.status === "wip").length;
+const todoCount = allItems.filter(i => i.status === "todo").length;
+
+document.getElementById("stat-total").textContent = total;
+document.getElementById("stat-done").textContent = doneCount;
+document.getElementById("stat-wip").textContent = wipCount;
+document.getElementById("stat-todo").textContent = todoCount;
+document.getElementById("bar-done").style.width = ((doneCount / total) * 100).toFixed(1) + "%";
+document.getElementById("bar-wip").style.width = ((wipCount / total) * 100).toFixed(1) + "%";
+
+let activeFilter = "all";
+let query = "";
+
+function render() {
+  const root = document.getElementById("groups");
+  root.innerHTML = "";
+  for (const group of DATA) {
+    const visible = group.items.filter(item => {
+      if (activeFilter !== "all" && item.status !== activeFilter) return false;
+      if (query) {
+        const hay = (group.title + " " + item.name + " " + item.detail.replace(/<[^>]+>/g, "")).toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+    if (!visible.length) continue;
+
+    const gDone = group.items.filter(i => i.status === "done").length;
+    const sec = document.createElement("section");
+    sec.className = "group";
+    sec.innerHTML = `
+      <div class="group-head">
+        <div class="group-title">${group.title}</div>
+        <div class="group-count">${gDone} / ${group.items.length} delivered</div>
+      </div>
+      <table>
+        <tbody>
+          ${visible.map(item => `
+            <tr class="item ${item.status}">
+              <td class="check"><span class="box ${item.status}">${GLYPH[item.status]}</span></td>
+              <td class="name">${item.name}</td>
+              <td class="badge-col"><span class="badge ${item.status}">${LABEL[item.status]}</span></td>
+              <td class="detail">${item.detail}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    `;
+    root.appendChild(sec);
+  }
+}
+
+document.querySelectorAll(".btn[data-filter]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".btn[data-filter]").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    activeFilter = btn.dataset.filter;
+    render();
+  });
+});
+document.getElementById("search").addEventListener("input", e => {
+  query = e.target.value.trim().toLowerCase();
+  render();
+});
+
+render();
+</script>
+</body>
+</html>

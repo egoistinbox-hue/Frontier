@@ -117,6 +117,8 @@ struct SurfelGiExternalBindings
     VkImageView ExternalOutputView      = VK_NULL_HANDLE;
 };
 
+class DeviceUploadSequence;
+
 class SurfelGiRasterization
 {
 public:
@@ -175,6 +177,9 @@ public:
     [[nodiscard]] bool     QueryStaticClipmapActive() const noexcept { return StaticClipmapActive; }
     [[nodiscard]] bool     PreviousRadiosityFrozenCondition() const noexcept { return LastFrameRadiosityFrozen; }
     [[nodiscard]] bool     QueryHasPendingSettleFrames() const noexcept { return (LightBurstFramesRemaining > 0u) || (ShadowSettleFramesRemaining > 0u); }
+    /** Routes warmup buffer uploads through the batched sequence (separate transfer queue when the driver offers one). Null restores in-command copies; per-frame copies always stay in their command buffer. */
+    void BindDeferredUploads(DeviceUploadSequence* Uploads) noexcept { DeferredUploads = Uploads; }
+
     [[nodiscard]] uint32_t QueryBakedLodCacheHits() const noexcept { return BakedLodCacheHits; }
     [[nodiscard]] uint32_t QueryBakedLodCacheMisses() const noexcept { return BakedLodCacheMisses; }
 
@@ -343,6 +348,8 @@ private:
     std::array<DeviceBufferResource, kStagingRingSlots> UboRingBuffers     {};
     std::array<DeviceBufferResource, kStagingRingSlots> StagingRingBuffers {};
     std::array<uint64_t,             kStagingRingSlots> StagingCursor      {};
+    DeviceUploadSequence*                              DeferredUploads    = nullptr; // [-] - Batched warmup uploads, owned by the caller
+    bool                                               DeferBufferCopies  = false;   // [-] - True only inside the warmup upload phase
     bool BlueNoiseUploaded                 = false;
     bool NeedsInitialPersistentBufferClear = true;
 

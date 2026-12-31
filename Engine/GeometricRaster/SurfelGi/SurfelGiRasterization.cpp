@@ -4,6 +4,7 @@
 // 🧩 Modular Native Vulkan 3D Surfel GI Render Pass (4-Tier Deterministic Direct Lighting + 3-Step Joint SVGF + Hi-Z GTAO).
 
 #include "Engine/GeometricRaster/SurfelGi/SurfelGiRasterization.h"
+#include "Engine/GeometricRaster/Compute/DeviceUploadSequence.h"
 #include "Engine/SpatialAcceleration/SharedAccelerationRepository.h"
 #include "Engine/Constants/MathConstants.h"
 #include "Engine/GeometricRaster/SurfelGi/SurfelBlueNoiseSamples.h"
@@ -1083,6 +1084,16 @@ void SurfelGiRasterization::StageCopyToDevice(
     VkCommandBuffer Cmd, uint32_t RingSlot, VkBuffer Dst, uint64_t DstOffset, const void* Src, uint64_t Bytes)
 {
     if (Bytes == 0ull || Src == nullptr || Dst == VK_NULL_HANDLE) return;
+    // Warmup buffer copies go through the batched upload sequence instead of this command buffer, so they
+    // run on the transfer queue when the driver offers one. A refusal falls back to the in-command copy.
+    if (DeferBufferCopies && DeferredUploads != nullptr)
+    {
+        if (DeferredUploads->EnqueueCopy(Dst, DstOffset, Src, Bytes))
+        {
+            return;
+        } // End if (deferred copy check)
+        std::fprintf(stderr, "[SurfelGI] deferred upload refused (%llu bytes); recording the copy in place\n", static_cast<unsigned long long>(Bytes));
+    } // End if (deferred uploads check)
     auto& Staging = StagingRingBuffers[RingSlot];
     uint64_t& Cursor = StagingCursor[RingSlot];
     Cursor = (Cursor + 15ull) & ~15ull;
@@ -2192,6 +2203,8 @@ bool SurfelGiRasterization::InitializeSplitSceneWarmup(
     }
 
     StagingCursor[RingSlot] = 0ull;
+    // Buffer copies below defer to the upload sequence; image copies and fills stay on UploadCmd
+    DeferBufferCopies = DeferredUploads != nullptr;
     if (!BlueNoiseUploaded)
     {
         StageCopyToDevice(UploadCmd, RingSlot, SurfelBlueNoiseBuffer.BufferHandle, 0ull, kSurfelBlueNoiseRanks.data(), kSurfelBlueNoiseRanks.size() * sizeof(uint32_t));
@@ -2223,6 +2236,20 @@ bool SurfelGiRasterization::InitializeSplitSceneWarmup(
         UploadResidencyDeltaBuffers(UploadCmd, RingSlot, Delta);
     }
 
+    // Deferred buffer copies target buffers disjoint from the fills and image copies on UploadCmd, so they
+    // can finish before UploadCmd is even submitted; warmup does not continue until both are done
+    bool DeferredOk = true; // [-]
+    if (DeferBufferCopies)
+    {
+        DeferredUploads->AwaitFinished();
+        DeferredOk = !DeferredUploads->QueryPending();
+        if (!DeferredOk)
+        {
+            std::fprintf(stderr, "[SurfelGI] deferred warmup uploads were refused by the queue; warmup will retry\n");
+        } // End if (refused copies check)
+    } // End if (deferred uploads check)
+    DeferBufferCopies = false;
+
     NeedsInitialPersistentBufferClear = true;
     ClearPersistentSurfelStateIfNeeded(UploadCmd);
 
@@ -2230,7 +2257,7 @@ bool SurfelGiRasterization::InitializeSplitSceneWarmup(
     NotifySubmittedTick(UploadTick);
     const bool UploadOk = (UploadTick != 0ull) && BoundDevice->AwaitTimelineTick(UploadTick, 15000000000ull);
     BoundDevice->FreeCommandBuffer(UploadCmd);
-    if (!UploadOk)
+    if (!UploadOk || !DeferredOk)
     {
         return false;
     }

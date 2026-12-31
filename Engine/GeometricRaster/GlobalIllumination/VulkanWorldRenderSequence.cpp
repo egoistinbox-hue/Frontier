@@ -860,6 +860,8 @@ bool VulkanWorldRenderSequence::InitializeSequence(
         std::fflush(stdout);
 
         SurfelGiPass = std::make_unique<SurfelGiRasterization>();
+        // Surfel warmup copies join the batched uploads (transfer queue when one exists); frame copies stay in-frame
+        SurfelGiPass->BindDeferredUploads(&Uploads);
         if (!SurfelGiPass->Initialize(BoundDevice, CompiledShaderDirectory, ActiveEventPump))
         {
             std::fprintf(stderr, "[VulkanWorldRenderSequence] WARNING: SurfelGiRasterization failed to initialize (falling back to legacy SurfelGI path)\n");

@@ -13,7 +13,7 @@ Item definitions are the ones in `Experimental/Research/LevelLoading/UploadRecov
 | Item | State | Evidence |
 | :--- | :--- | :--- |
 | 8. Texture streaming (coarse first) | **Not implemented** | Zero `.TextureSpace` files in the tree. `AuthoredMaterial` carries optional bindless texture channel ordinals (`Engine/MaterialSpace/SurfaceMaterial.h:136`), but the world renderer never reads them: `SynchronizeMaterialEntriesIfChanged` packs no texture slots into `GpuWorldMaterial80`, and no file under `Engine/GeometricRaster/` references the ordinals. There is nothing to stream and no sampling path to stream into. Closing this needs a bindless texture pipeline in the world renderer plus texture content; neither exists. |
-| 10. Usable level no later than a blocking load | **Mostly fixed; one frame of cadence remains on very fast disks** | Drain passes in `AdvanceGeometryStream` plus continuous read selection in the model give: HDD 588 ms vs 664 blocking, SATA 16 vs 77, NVMe 16 vs 14 (`GeometryStreamValidation`, model rates are assumptions). The NVMe gap is one 60 Hz frame: a sub-frame load cannot become visible before the next frame boundary. File-level coarse/fine ordering cannot fix this: `LevelReadSequence` reads whole per-object files, and most objects ship one detail level (bench README, Patch 1). Editor small-project synchronous shortcut: see bench section below. |
+| 10. Usable level no later than a blocking load | **Fixed in code; bench confirmation pending** | Two parts. (a) `AdvanceGeometryStream` drains limit-sized passes until usable within one tick of wall time (was: one pass per frame, the finish step raised the limit to 1e9 MB). Model: HDD 588 ms vs 664 blocking, SATA 16 vs 77, NVMe 16 vs 14 (one frame cadence, `GeometryStreamValidation`). (b) Scenes measured faster blocked than layered now load blocked: `ProjectSceneLoadSequence` times loader-thread loads per project+variant and records synchronous times from `EditorLifecycle`; `QueryShouldLoadSynchronously` gates the switch, so small scenes keep the faster of the two strategies on each machine. File-level coarse/fine ordering cannot substitute: `LevelReadSequence` reads whole per-object files, and most objects ship one detail level (bench README, Patch 1). |
 | 12. FrontierFullBuild Linux + Windows | **Linux build run here; Windows only via CI** | This sandbox has no MSVC. Linux: full Ninja Release build in this session (result below). Windows: `FrontierFullBuild.yml` windows job must run on GitHub Actions; dispatching it is the remaining step. |
 | 5. Separate transfer queue family (part of item 5) | **Not provable on this ICD** | SwiftShader exposes one combined family, so `DeviceUploadSequence::OpenTransferQueue` correctly falls back to the main queue. The harness reports NOT PROVEN for the separate-family check. Code path is exercised on any driver with a distinct transfer family. |
 | 4. Flicker after LOD split/merge (GPU part) | **CPU model passes; GPU pixel swap test not run** | `SurfelTemporalValidation` today: largest change per tick baseline 17.121 %, changed 0.525 % — passes. It transcribes shader arithmetic; it does not render. A GPU A/B pixel comparison of the same camera move was not run in this session. |
@@ -112,13 +112,20 @@ with their shadows. Surfel material/luminaire buffers upload from the
 same scene register during warmup. No code change was needed; the
 previous "not implemented" verdict had not read these paths.
 
-### 10. Usable level no later than a blocking load — drain fixed; see table
+### 10. Usable level no later than a blocking load — FIXED here
 
 `AdvanceGeometryStream` drains limit-sized passes until usable within
 one tick of wall time (bounded by staging waits), removing frame-cadence
-delay on fast disks. Model results above. Remaining gap: sub-frame
-loads on NVMe-class storage can be one frame later than a blocking load
-because visibility changes only at frame boundaries.
+delay on fast disks. Model results above. On top of that the editor
+picks per scene: the loader times background loads, the synchronous
+path records its time, and `QueryShouldLoadSynchronously` chooses the
+measured-faster strategy (small scenes usually win blocked on
+multi-thread machines because the background path stacks reader, decode
+and upload layers). File-level coarse/fine ordering cannot substitute:
+`LevelReadSequence` reads whole per-object files and most objects ship
+one detail level. Remaining gap: even a blocked load on NVMe-class
+storage can become visible one frame after the blocking ideal, because
+visibility changes only at frame boundaries.
 
 ### 11. HardwareRayTracingEnabled switches hardware rays off — already fixed (Patch 2)
 

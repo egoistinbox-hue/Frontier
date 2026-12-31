@@ -4,10 +4,12 @@ on:
   push:
     branches:
       - arena/3b48aa68-frontier
+      - arena/6e805649-frontier
       - Frontier
   pull_request:
     branches:
       - arena/3b48aa68-frontier
+      - arena/6e805649-frontier
       - Frontier
   workflow_dispatch:
 

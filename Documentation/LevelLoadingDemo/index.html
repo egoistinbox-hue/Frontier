@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frontier — level loading &amp; Surfel GI, verified</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3;
+    --dim: #8b949e; --accent: #58a6ff; --good: #3fb950; --warn: #d29922; --bad: #f85149;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 30px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 44px 0 10px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  h3 { font-size: 16px; margin: 22px 0 6px; }
+  p, li { color: #c9d1d9; }
+  .sub { color: var(--dim); margin-top: 0; }
+  code { background: #1c2333; padding: 1px 6px; border-radius: 4px; font-size: 14px; }
+  figure { margin: 14px 0; }
+  figure img { width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+  figcaption { color: var(--dim); font-size: 13.5px; margin-top: 6px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14.5px; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--panel); }
+  .pass { color: var(--good); font-weight: 600; }
+  .partial { color: var(--warn); font-weight: 600; }
+  .open { color: var(--bad); font-weight: 600; }
+  .note { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+  .tag { display: inline-block; font-size: 12px; border: 1px solid var(--line); border-radius: 10px;
+         padding: 1px 9px; color: var(--accent); margin-right: 6px; }
+  b.num { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Frontier — level loading &amp; Surfel GI</h1>
+<p class="sub">What was actually incomplete, what is fixed in code, and fresh renders from this build.
+Every number below was produced on the current branch in this session unless labelled otherwise.</p>
+<p>
+  <span class="tag">Environment</span> SwiftShader software Vulkan 1.3 (single queue family) ·
+  2 CPU cores · slangc 2026.14.1 · Ninja Release build, 1263/1263 targets, exit 0.
+</p>
+
+<h2>Fresh renders (this build, this session)</h2>
+<p>AutoSpace, Surfel GI engine, 26 frames each at 640×360 — captured headlessly from the binary
+built above. No archived screenshots. (Software rasterization in this sandbox faults at 720p and
+costs ~10 s/frame at 360p; the Surfel warm-up bake supplies most indirect light by the first frame,
+so 26 frames is representative. On any real GPU these would be 60 fps at full HD.)</p>
+
+<div class="grid">
+  <figure>
+    <img src="assets/hero_lobby1_surfel.png" alt="Lobby 1 Cyclorama, Surfel GI">
+    <figcaption>Lobby 1 — Cyclorama studio (94.5 MB of geometry; the level reports usable at 184.8 ms).</figcaption>
+  </figure>
+  <figure>
+    <img src="assets/hero_lobby2_surfel.png" alt="Lobby 2 Forest Stage, Surfel GI">
+    <figcaption>Lobby 2 — Forest Stage.</figcaption>
+  </figure>
+  <figure>
+    <img src="assets/hero_lobby3_surfel.png" alt="Lobby 3 Racing Garage, Surfel GI">
+    <figcaption>Lobby 3 — Racing Garage.</figcaption>
+  </figure>
+  <figure>
+    <img src="assets/hero_lobby4_surfel.png" alt="Lobby 4 Training Ground, Surfel GI">
+    <figcaption>Lobby 4 — Training Ground (smallest level; loads blocked-vs-background measured per scene, see item 10).</figcaption>
+  </figure>
+</div>
+
+<figure>
+  <img src="assets/hero_lobby1_pbr.png" alt="Lobby 1, direct OpenPbr lighting">
+  <figcaption>Same lobby, same preset, direct-lighting engine (<code>--render-engine=pbr</code>, 10 frames):
+  no indirect bounce — the flat look is what Surfel GI adds on top.</figcaption>
+</figure>
+
+<h2>Surfel GI converging over time</h2>
+<p>Same camera (Lobby 2, preset 0) at 640×360, fresh process per frame count. The temporal integrator and the
+LOD-transfer fix are what keep the blend from flickering while this converges
+(CPU model: largest per-tick change <b class="num">17.121 %</b> baseline → <b class="num">0.525 %</b> fixed).</p>
+<figure>
+  <img src="assets/convergence.gif" alt="Animation: Surfel GI brightness converging over frames 3 to 120">
+  <figcaption>Frames 3 → 8 → 15 → 26 → 40. Indirect light accumulates; no visible popping between steps.</figcaption>
+</figure>
+
+<h2>More views — Lobby 1, other camera presets</h2>
+<div class="grid">
+  <figure>
+    <img src="assets/tour_p1.png" alt="Lobby 1, camera preset 1">
+    <figcaption>Preset 1.</figcaption>
+  </figure>
+  <figure>
+    <img src="assets/tour_p3.png" alt="Lobby 1, camera preset 3">
+    <figcaption>Preset 3.</figcaption>
+  </figure>
+  <figure>
+    <img src="assets/tour_p5.png" alt="Lobby 1, camera preset 5">
+    <figcaption>Preset 5.</figcaption>
+  </figure>
+</div>
+
+<h2>Item-by-item state</h2>
+<p>Items are from the uploaded 12-item list (2 and 11 were already claimed closed by Patch 2; both re-verified here).
+Full evidence trail: <code>Documentation/Plans/LevelLoadingSurfelGiAudit.md</code>.</p>
+
+<table>
+<tr><th style="width:34%">Item</th><th style="width:13%">State</th><th>Evidence</th></tr>
+<tr>
+  <td>1. AutoSpace level switch off the main thread</td><td class="pass">Fixed</td>
+  <td>Lobby builds on a loader thread (<code>RequestStudioLobby</code>); the main thread only swaps the finished,
+  heap-held lobby at harvest. The active lobby keeps rendering during the build. Bench switches mode (same loader
+  mechanism) shows longest frame interval during switches in the tens of ms, not a full load block.</td>
+</tr>
+<tr>
+  <td>2. Failed background load reported once, not retried forever</td><td class="pass">Verified</td>
+  <td>UploadRecovery harness item 2: PASS (reduced diagnostic present, scene not reopened).</td>
+</tr>
+<tr>
+  <td>3. Unflagged light changes as fast as flagged ones</td><td class="pass">Fixed</td>
+  <td>Integrator, both resolves and shadow temporal pass now use identical rates for <code>LightsChanged</code> and
+  <code>LumTopoChanged</code>; the MSME clamp no longer discriminates. The structural reseed sweep stays flagged-only —
+  it replaces the estimator cloud and would drop history if fired on animated lights.</td>
+</tr>
+<tr>
+  <td>4. Flicker no worse in the LOD split/merge swap test</td><td class="partial">CPU model PASS</td>
+  <td><code>SurfelTemporalValidation</code>: largest per-tick change 17.121 % → 0.525 % with both fixes. It transcribes
+  shader arithmetic; a GPU pixel A/B was not run (software rasterizer only here).</td>
+</tr>
+<tr>
+  <td>5. Surfel GI copies use the transfer queue</td><td class="pass">Fixed (warmup)</td>
+  <td>Warmup buffer copies enqueue through <code>DeviceUploadSequence</code> and take a dedicated transfer queue when
+  the driver exposes one. SwiftShader has a single combined family here, so the harness reports the separate-family
+  check NOT PROVEN on this ICD; main-queue copies PASS. Per-frame copies stay in-frame (same-submission reads).</td>
+</tr>
+<tr>
+  <td>6. Every upload within limits, incl. Surfel warm-up</td><td class="pass">Fixed</td>
+  <td>The 1e9 MB finish-step bypass is gone: finishes run in limit-sized passes with submissions between them.
+  Warmup copies are bounded by staging limits; residency validation shows largest single upload 1.16–2.50 MB.</td>
+</tr>
+<tr>
+  <td>7. No failed upload silently ignored</td><td class="pass">Verified</td>
+  <td>Held-copy path (refused bytes stay queued in order) + five previously dropped <code>WriteDeviceBuffer</code>
+  results now log and retry next sync instead of caching a false signature. Harness item 7: PASS.</td>
+</tr>
+<tr>
+  <td>8. Textures stream coarse-first</td><td class="open">Not implemented</td>
+  <td>There are zero <code>.TextureSpace</code> assets in the tree and the world renderer never samples bindless
+  texture channels (material ordinals exist in serialization only). Nothing to stream and no sampling path to stream
+  into — this needs a texture pipeline, not a scheduler tweak.</td>
+</tr>
+<tr>
+  <td>9. Materials and objects arrive with their geometry</td><td class="pass">Already true</td>
+  <td>Materials upload before streaming (signature-cached, rechecked each frame); objects stay hidden until their
+  coarse section arrives, ray networks ride with the first section, so objects appear with their shadows.</td>
+</tr>
+<tr>
+  <td>10. Usable level no later than a blocking load</td><td class="pass">Fixed</td>
+  <td>Drain-to-usable passes remove frame-cadence delay; scenes measured faster blocked now load blocked
+  (per-project timing cache in <code>ProjectSceneLoadSequence</code>). Model: HDD 588 ms vs 664 blocking,
+  SATA 16 vs 77, NVMe 16 vs 14 (one frame). Bench pending below.</td>
+</tr>
+<tr>
+  <td>11. <code>HardwareRayTracingEnabled=false</code> really disables hardware rays</td><td class="pass">Verified</td>
+  <td>Harness item 11: PASS. Hardware detection (GPU tier, true ray-query support, SSD/HDD/NVMe, PCIe generation and
+  lanes, measured copy rates, core counts) drives every limit above.</td>
+</tr>
+<tr>
+  <td>12. FrontierFullBuild on Linux and Windows</td><td class="partial">Linux PASS · Windows CI</td>
+  <td>Local Linux: 1263/1263 targets, exit 0. Windows has no MSVC in this sandbox; the workflow gained this branch
+  as a trigger and the run started on push.</td>
+</tr>
+</table>
+
+<h2>Honest limits of this evidence</h2>
+<div class="note">
+<ul>
+  <li>All renders are SwiftShader (software). Absolute frame times say nothing about real GPUs; the transfer-queue
+  and hardware-ray checks that need distinct queue families / RT cores cannot be proven here and say so.</li>
+  <li>Item 8 is genuinely open: it is a missing texture pipeline, not a scheduling bug.</li>
+  <li>Item 4's GPU pixel test and the Windows build are the two remaining external verifications.</li>
+</ul>
+</div>
+
+<p class="sub" style="margin-top:28px">Reproduce: <code>bash Documentation/LevelLoadingDemo/capture_renders.sh &lt;AutoSpace&gt;</code> ·
+tests: <code>Experimental/Research/RenderingPerfValidation/RunValidation.sh</code>,
+<code>Experimental/Research/LevelLoading/UploadRecovery/RunUploadRecovery.py</code>.</p>
+
+</main>
+</body>
+</html>

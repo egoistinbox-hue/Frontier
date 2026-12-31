@@ -26,8 +26,13 @@ Item definitions are the ones in `Experimental/Research/LevelLoading/UploadRecov
   hardware-limit checks 14/14 ok; surfel temporal baseline 17.121 % -> 0.525 %
   with both fixes; geometry stream schedule HDD 588 ms vs 664 blocking,
   SATA 16 vs 77, NVMe 16 vs 14, largest tick within tier limits.
-- AutoSpace `--verify --frames=1 --no-gpu`: running (long on a 2-core sandbox).
-- UploadRecovery harness: re-running against the current tree.
+- AutoSpace `--verify --frames=1 --no-gpu`: exit 0 (completes with PresentedCycles=1, Gpu=CPU offscreen).
+- UploadRecovery harness on the current tree: exit 0. PASS items 2, 5 (main queue), 5 (every byte),
+  7 (refusal loses nothing; refused sections hidden and retried), 11. Item 5 separate-family check
+  NOT PROVEN on SwiftShader (single queue family). The harness log shows the held-copy behaviour
+  directly: "0 of 24 refused writes lost geometry".
+- Headless captures: SwiftShader presentation faults (SIGILL) at 1280x720 in this sandbox and costs
+  ~10 s/frame at 640x360 surfel, so demo renders use 640x360 with modest frame counts.
 - LevelStreamBench switches mode: pending; prior llvmpipe numbers are in
   `LevelStreamBench/README.md` (usable 467 vs 996 ms largest level).
 

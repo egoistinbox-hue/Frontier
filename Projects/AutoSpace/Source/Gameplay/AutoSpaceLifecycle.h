@@ -21,7 +21,11 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <thread>
 
 namespace AutoSpace
 {
@@ -66,8 +70,18 @@ public:
         std::string&                 OutDiagnostic,
         StudioLobbyId                InitialLobby = StudioLobbyId::StudioLobby1Cyclorama);
 
-    // Switches active lobby inside the same MainWorld.WorldSpace level (zero level switching)
+    // Switches active lobby inside the same MainWorld.WorldSpace level (zero level switching).
+    // Synchronous; boot and verify paths only. Interactive switching uses RequestStudioLobby.
     [[nodiscard]] bool SelectStudioLobby(StudioLobbyId Lobby, std::string& OutDiagnostic);
+
+    // Starts building a lobby on the loader thread; the active lobby keeps running until HarvestStudioLobby swaps it in
+    void RequestStudioLobby(StudioLobbyId Lobby);
+
+    // Returns true once per completed switch, on the calling (main) thread
+    [[nodiscard]] bool HarvestStudioLobby();
+
+    [[nodiscard]] bool QueryStudioLobbyLoadRunning() const;
+    [[nodiscard]] const std::string& QueryStudioLobbyLoadDiagnostic() const noexcept { return LobbyLoadDiagnostic; }
 
     uint32_t RunBoundedTicks(uint32_t MaximumOuterTicks, double WallStepSeconds = 1.0 / 60.0) noexcept;
     [[nodiscard]] bool ExecuteInteractiveTick(double WallStepSeconds) noexcept;
@@ -81,8 +95,8 @@ public:
     [[nodiscard]] AutoSpaceLoopMetrics                   InspectMetrics() const noexcept;
     [[nodiscard]] const AutoSpacePolicyBundle&           InspectPolicies() const noexcept { return Policies; }
     [[nodiscard]] const std::filesystem::path&           InspectRepositoryRoot() const noexcept { return RepositoryRoot; }
-    [[nodiscard]] LobbyLifecycle&                        AccessLobbyLifecycle() noexcept { return Lobby; }
-    [[nodiscard]] const LobbyLifecycle&                  InspectLobbyLifecycle() const noexcept { return Lobby; }
+    [[nodiscard]] LobbyLifecycle&                        AccessLobbyLifecycle() noexcept { return *Lobby; }
+    [[nodiscard]] const LobbyLifecycle&                  InspectLobbyLifecycle() const noexcept { return *Lobby; }
     [[nodiscard]] Frontier::Lifecycle::RuntimeLifecycle& AccessRuntimeLoop() noexcept { return RuntimeLoop; }
     [[nodiscard]] Frontier::Lifecycle::RuntimeWorldHost& AccessWorldHost() noexcept { return WorldHost; }
 #if FRONTIER_PROFILE_EDITOR
@@ -96,9 +110,12 @@ private:
     void OnFixedSimulationStep(double FixedDeltaSeconds, uint64_t FixedStepOrdinal) noexcept;
     void OnPresentationStep(double InterpolationAlpha, double WallDeltaSeconds) noexcept;
 
+    void RunLobbyLoads(std::stop_token StopToken);
+
     Frontier::Lifecycle::RuntimeLifecycle RuntimeLoop    {};
     Frontier::Lifecycle::RuntimeWorldHost WorldHost      {};
-    LobbyLifecycle                        Lobby          {};
+    // Heap-held so a finished background build can replace the active lobby by pointer swap on the main thread
+    std::unique_ptr<LobbyLifecycle>       Lobby          {};
 #if FRONTIER_PROFILE_EDITOR
     Frontier::OutlinerPanel               EditorOutliner {};
 #endif
@@ -106,6 +123,20 @@ private:
     AutoSpacePolicyBundle                 Policies       {};
     AutoSpaceLoopMetrics                  Metrics        {};
     bool                                  Initialized    = false;
+
+    // Background lobby build: one loader thread, newest request wins, result harvested on the main thread
+    mutable std::mutex                    LobbyLoadMutex        {};
+    std::optional<StudioLobbyId>          QueuedLobby           {};
+    std::unique_ptr<LobbyLifecycle>       FinishedLobby         {};
+    StudioLobbyId                         FinishedLobbyId       = StudioLobbyId::StudioLobby1Cyclorama;
+    bool                                  FinishedLobbySucceeded = false; // [-]
+    std::string                           FinishedLobbyDiagnostic {}; // [-] - Reason when the finished build failed
+    std::string                           LobbyLoadDiagnostic    {}; // [-] - Last harvest failure, empty after a success
+    bool                                  LobbyLoaderRunning     = false; // [-]
+    bool                                  DiscardLobbyResult     = false; // [-] - A newer request superseded the running build
+
+    /** Declared last, so the thread has ended before the data above is released. */
+    std::jthread                          LobbyLoaderThread {};
 };
 
 } // namespace AutoSpace

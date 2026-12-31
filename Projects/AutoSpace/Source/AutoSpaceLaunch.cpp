@@ -997,30 +997,34 @@ int main(int ArgumentCount, char** ArgumentVector)
             {
                 (void)SavePresentedThumbnailTo(ResolveLobbyThumbnailPath(ActiveLobby));
             }
+            // The build runs on the loader thread; the active lobby keeps rendering until the harvest below
+            Session.RequestStudioLobby(RequestedLobby);
+        };
+
+        if (Session.HarvestStudioLobby())
+        {
             if (GpuWorldReady)
             {
                 GpuRenderer.PurgeSceneResidencyForLevelSwitch();
+                // The fluid solver was bound to the previous lobby instance
+                (void)Session.AccessLobbyLifecycle().AttachFluidVulkanInterchange(&VulkanDevice, ShaderDirectory);
             }
             VulkanDevice.WaitQueueIdleSafe();
-            std::string SwitchDiag {};
-            if (Session.SelectStudioLobby(RequestedLobby, SwitchDiag))
+            ActiveLobby                = Session.InspectLobbyLifecycle().InspectTelemetry().ActiveLobby;
+            ActiveLobbyPresentedFrames = 0u;
+            if (ScreenshotPath.empty())
             {
-                ActiveLobby                = RequestedLobby;
-                ActiveLobbyPresentedFrames = 0u;
-                if (ScreenshotPath.empty())
-                {
-                    std::error_code ExistEc {};
-                    PendingLobbyInitialThumb = !std::filesystem::exists(ResolveLobbyThumbnailPath(ActiveLobby), ExistEc);
-                }
-                CameraPresetIndex = 0u;
-                SeedCameraFromActivePreset();
-                SceneGpuDirty    = true;
-                if (DesktopWindow != nullptr)
-                {
-                    DesktopWindow->ApplyTitle(ConstructWindowTitle(ActiveLobby));
-                }
+                std::error_code ExistEc {};
+                PendingLobbyInitialThumb = !std::filesystem::exists(ResolveLobbyThumbnailPath(ActiveLobby), ExistEc);
             }
-        };
+            CameraPresetIndex = 0u;
+            SeedCameraFromActivePreset();
+            SceneGpuDirty    = true;
+            if (DesktopWindow != nullptr)
+            {
+                DesktopWindow->ApplyTitle(ConstructWindowTitle(ActiveLobby));
+            }
+        }
 
         if (InputReading.QueryKeyPressed(Frontier::Input::InputLogicalKey::Digit1))
         {

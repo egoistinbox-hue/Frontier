@@ -14,7 +14,7 @@ Item definitions are the ones in `Experimental/Research/LevelLoading/UploadRecov
 | :--- | :--- | :--- |
 | 8. Texture streaming (coarse first) | **Not implemented** | Zero `.TextureSpace` files in the tree. `AuthoredMaterial` carries optional bindless texture channel ordinals (`Engine/MaterialSpace/SurfaceMaterial.h:136`), but the world renderer never reads them: `SynchronizeMaterialEntriesIfChanged` packs no texture slots into `GpuWorldMaterial80`, and no file under `Engine/GeometricRaster/` references the ordinals. There is nothing to stream and no sampling path to stream into. Closing this needs a bindless texture pipeline in the world renderer plus texture content; neither exists. |
 | 10. Usable level no later than a blocking load | **Fixed in code; bench confirmation pending** | Two parts. (a) `AdvanceGeometryStream` drains limit-sized passes until usable within one tick of wall time (was: one pass per frame, the finish step raised the limit to 1e9 MB). Model: HDD 588 ms vs 664 blocking, SATA 16 vs 77, NVMe 16 vs 14 (one frame cadence, `GeometryStreamValidation`). (b) Scenes measured faster blocked than layered now load blocked: `ProjectSceneLoadSequence` times loader-thread loads per project+variant and records synchronous times from `EditorLifecycle`; `QueryShouldLoadSynchronously` gates the switch, so small scenes keep the faster of the two strategies on each machine. File-level coarse/fine ordering cannot substitute: `LevelReadSequence` reads whole per-object files, and most objects ship one detail level (bench README, Patch 1). |
-| 12. FrontierFullBuild Linux + Windows | **Linux: PASS locally. Windows: CI run started** | Local Linux: full Ninja Release build 1263/1263 edges, exit 0 (all executables + libs linked, including AutoSpace). Windows cannot build in this sandbox (no MSVC); `FrontierFullBuild.yml` was extended to trigger on this branch and run `52966771297` started on push (Linux + Windows x64 jobs). |
+| 12. FrontierFullBuild on Linux and Windows | **PASS on both** | Local Linux: full Ninja Release build 1263/1263 edges, exit 0 (all executables + libs linked, including AutoSpace). Windows: `FrontierFullBuild.yml` run 52966771297 — Linux job success, Windows x64 job success. (The workflow previously triggered only on other branches; this branch was added.) |
 | 5. Separate transfer queue family (part of item 5) | **Not provable on this ICD** | SwiftShader exposes one combined family, so `DeviceUploadSequence::OpenTransferQueue` correctly falls back to the main queue. The harness reports NOT PROVEN for the separate-family check. Code path is exercised on any driver with a distinct transfer family. |
 | 4. Flicker after LOD split/merge (GPU part) | **CPU model passes; GPU pixel swap test not run** | `SurfelTemporalValidation` today: largest change per tick baseline 17.121 %, changed 0.525 % — passes. It transcribes shader arithmetic; it does not render. A GPU A/B pixel comparison of the same camera move was not run in this session. |
 
@@ -152,12 +152,12 @@ GPU tier and true ray-query support, SSD/HDD/NVMe storage class, PCIe
 generation/lanes from sysfs/NVML/Windows properties, CPU core counts)
 feeds every limit used above.
 
-### 12. FrontierFullBuild on Linux and Windows — Linux PASS; Windows in CI
+### 12. FrontierFullBuild on Linux and Windows — PASS on both
 
 Local Linux full build passes (above). The workflow previously triggered
-only on `arena/3b48aa68-frontier` and `Frontier`; this branch was added
-and run 52966771297 started on push. Final Windows result is whatever
-that run reports.
+only on `arena/3b48aa68-frontier` and `Frontier`; this branch was added,
+and run 52966771297 completed with both jobs successful: Linux Full
+Engine Build and the Windows x64 workspace package.
 
 ## Hardware behaviour (all items)
 

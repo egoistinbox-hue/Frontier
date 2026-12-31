@@ -277,18 +277,35 @@ void MeasureSwitches(std::FILE* Out, const char* Shaders, int Rounds, bool Cold,
 #ifdef STREAMING_ENGINE
         Lifecycle::ProjectEditorSceneRequest Request {};
         Request.SceneVariantIndex = Lobby;
-        Loader.Start(Adapter, Request);
         std::unique_ptr<Lifecycle::LoadedProjectScene> Ready {};
-        while ((Ready = Loader.TakeFinished()) == nullptr)
+        if (Loader.QueryShouldLoadSynchronously(Request))
         {
-            if (KeepRendering)
+            // This lobby measured faster blocked than layered (see ProjectSceneLoadSequence): load here and let the shared tail stream its uploads up
+            Loop.Renderer.PurgeSceneResidencyForLevelSwitch();
+            Active = {};
+            const auto SyncStart = Clock::now();
+            Load(Lobby, Active);
+            PrepareLevelContent(Active.Bundle->Scene, Configuration::HostHardwareProfile::QueryProcessProfile().Limits.DecodeThreadCount);
+            Loader.RecordSynchronousLoad(Request, Since(SyncStart));
+            NextCameras      = Active.Cameras;
+            Ready            = std::make_unique<Lifecycle::LoadedProjectScene>();
+            Ready->Bundle    = std::move(Active.Bundle);
+            Ready->Succeeded = true;
+        }
+        else
+        {
+            Loader.Start(Adapter, Request);
+            while ((Ready = Loader.TakeFinished()) == nullptr)
             {
-                Finish(Loop.Tick(Active.Bundle->Scene, Active.Bundle->EditorCamera));
-            }
-            else
-            {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-                Finish(0.0);
+                if (KeepRendering)
+                {
+                    Finish(Loop.Tick(Active.Bundle->Scene, Active.Bundle->EditorCamera));
+                }
+                else
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    Finish(0.0);
+                }
             }
         }
         const auto Block = Clock::now();

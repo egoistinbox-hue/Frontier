@@ -8,6 +8,7 @@
 #include "Engine/Lifecycle/ProjectEditorSceneRegistry.h"
 #include "Engine/Lifecycle/ThoughtLog.h"
 #include "Engine/GeometricRaster/Rasterization/ImGuiOverlayRasterization.h"
+#include "Engine/GeometricRaster/GlobalIllumination/LevelContentPreparation.h"
 
 #if FRONTIER_EDITOR_ENABLED
 
@@ -35,6 +36,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 
@@ -903,14 +905,16 @@ void EditorLifecycle::OpenProjectSpaceSession(
     }
     // With a level on screen the new one loads on its own thread; HarvestLoadedScene swaps it in when it is ready
     const auto* SceneAdapter = ProjectSpaceFile.empty() ? nullptr : ProjectEditorSceneRegistry::FindMatchingAdapter(ProjectSpaceFile);
-    if (ShowcaseBundle != nullptr && PreparedScene == nullptr && SceneAdapter != nullptr && SceneAdapter->ConstructEditorScene)
+    ProjectEditorSceneRequest SceneRequest {};
+    SceneRequest.ProjectSpacePath  = ProjectSpaceFile;
+    SceneRequest.RepositoryRoot    = ResolveSceneRepositoryRoot(ProjectSpaceFile);
+    SceneRequest.ViewportWidthPx   = RenderWidthPx;
+    SceneRequest.ViewportHeightPx  = RenderHeightPx;
+    SceneRequest.SceneVariantIndex = SceneVariantIndex;
+    // Scenes measured faster on this thread skip the layered background pipeline, so their usable time never exceeds a blocking load
+    if (ShowcaseBundle != nullptr && PreparedScene == nullptr && SceneAdapter != nullptr && SceneAdapter->ConstructEditorScene &&
+        !SceneLoader.QueryShouldLoadSynchronously(SceneRequest))
     {
-        ProjectEditorSceneRequest SceneRequest {};
-        SceneRequest.ProjectSpacePath  = ProjectSpaceFile;
-        SceneRequest.RepositoryRoot    = ResolveSceneRepositoryRoot(ProjectSpaceFile);
-        SceneRequest.ViewportWidthPx   = RenderWidthPx;
-        SceneRequest.ViewportHeightPx  = RenderHeightPx;
-        SceneRequest.SceneVariantIndex = SceneVariantIndex;
         SceneLoader.Start(*SceneAdapter, std::move(SceneRequest));
         return;
     } // End if (background load check)
@@ -1052,7 +1056,14 @@ void EditorLifecycle::PopulateWorldSceneSession(uint32_t RenderWidthPx, uint32_t
                 }
                 else
                 {
+                    const auto SyncStart = std::chrono::steady_clock::now();
                     SceneReady = SceneAdapter->ConstructEditorScene(SceneReq, *ShowcaseBundle, AdapterSceneResult, AdapterDiag);
+                    if (SceneReady && ShowcaseBundle->Scene.PreparedContent == nullptr)
+                    {
+                        GeometricRaster::PrepareLevelContent(ShowcaseBundle->Scene, Configuration::HostHardwareProfile::QueryProcessProfile().Limits.DecodeThreadCount);
+                    } // End if (unprepared scene check)
+                    // The measured time teaches the loader which strategy wins for this scene (see ProjectSceneLoadSequence)
+                    SceneLoader.RecordSynchronousLoad(SceneReq, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - SyncStart).count());
                 } // End if (background result check)
                 if (SceneReady)
                 {

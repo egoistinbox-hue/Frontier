@@ -7,6 +7,7 @@
 #include "Engine/Configuration/HostHardwareProfile.h"
 #include "Engine/GeometricRaster/GlobalIllumination/LevelContentPreparation.h"
 
+#include <chrono>
 #include <exception>
 #include <utility>
 
@@ -47,6 +48,23 @@ bool ProjectSceneLoadSequence::QueryRunning() const
     return Finished != nullptr || Queued.has_value() || (Running && !DiscardResult);
 }
 
+bool ProjectSceneLoadSequence::QueryShouldLoadSynchronously(const ProjectEditorSceneRequest& Request) const
+{
+    std::scoped_lock Lock(LoadMutex);
+    const auto Found = LoadTimings.find({ Request.ProjectSpacePath.generic_string(), Request.SceneVariantIndex });
+    if (Found == LoadTimings.end() || Found->second.SynchronousMs < 0.0)
+    {
+        return false;
+    } // End if (measured timing check)
+    return Found->second.BackgroundMs < 0.0 || Found->second.SynchronousMs <= Found->second.BackgroundMs;
+}
+
+void ProjectSceneLoadSequence::RecordSynchronousLoad(const ProjectEditorSceneRequest& Request, double Milliseconds)
+{
+    std::scoped_lock Lock(LoadMutex);
+    LoadTimings[{ Request.ProjectSpacePath.generic_string(), Request.SceneVariantIndex }].SynchronousMs = Milliseconds;
+}
+
 void ProjectSceneLoadSequence::RunLoads()
 {
     while (true)
@@ -66,6 +84,7 @@ void ProjectSceneLoadSequence::RunLoads()
         auto Scene     = std::make_unique<LoadedProjectScene>();
         Scene->Bundle  = std::make_unique<GeometricRaster::ShowcaseWorldSceneBundle>();
         Scene->Request = Load.Request;
+        const auto LoadStart = std::chrono::steady_clock::now();
         try
         {
             Scene->Succeeded = Load.Adapter.ConstructEditorScene(Load.Request, *Scene->Bundle, Scene->Result, Scene->Diagnostic);
@@ -79,9 +98,11 @@ void ProjectSceneLoadSequence::RunLoads()
             Scene->Succeeded  = false;
             Scene->Diagnostic = Failure.what();
         }
+        Scene->LoadMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - LoadStart).count(); // [ms]
         std::scoped_lock Lock(LoadMutex);
         if (!DiscardResult)
         {
+            LoadTimings[{ Load.Request.ProjectSpacePath.generic_string(), Load.Request.SceneVariantIndex }].BackgroundMs = Scene->LoadMilliseconds;
             Finished = std::move(Scene);
         } // End if (wanted result check)
     }

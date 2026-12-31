@@ -312,9 +312,9 @@ void ComputeEntry(
                     float3 ClampedDiff = clamp(HistDiff, max(float3(0.0), DiffMean - DiffStd * GammaD), DiffMean + DiffStd * GammaD);
                     float3 ClampedSpec = clamp(HistSpec, max(float3(0.0), SpecMean - SpecStd * GammaS), SpecMean + SpecStd * GammaS);
 
-                    float MaxAge   = LumTopoChanged ? 2.0 : ((LightsChanged || GeomMoved) ? 3.0 : (ShadowSettle ? 4.0 : (IsDynamic ? 6.0 : 12.0)));
+                    float MaxAge   = (LumTopoChanged || LightsChanged) ? 2.0 : (GeomMoved ? 3.0 : (ShadowSettle ? 4.0 : (IsDynamic ? 6.0 : 12.0))); // [-] - Unflagged light changes settle as fast as flagged ones
                     float NewAge   = min(HistAge + 1.0, MaxAge);
-                    float AlphaMin = LumTopoChanged ? 0.65 : (LightsChanged ? 0.48 : (GeomMoved ? 0.42 : (ShadowSettle ? 0.32 : (IsDynamic ? 0.18 : 0.10))));
+                    float AlphaMin = (LumTopoChanged || LightsChanged) ? 0.65 : (GeomMoved ? 0.42 : (ShadowSettle ? 0.32 : (IsDynamic ? 0.18 : 0.10))); // [-] - Unflagged light changes settle as fast as flagged ones
                     float Alpha    = max(AlphaMin, 1.0 / max(1.0, NewAge));
                     if (SubpixelMove > 0.35)
                     {

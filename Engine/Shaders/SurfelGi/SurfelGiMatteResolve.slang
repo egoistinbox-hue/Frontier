@@ -602,7 +602,7 @@ void ComputeEntry(
                     bool   StillLight   = !AnyMove && !IsDynamic;
                     float3 ClampedHGi   = StillLight ? HGi : clamp(HGi, max(float3(0.0), GiMean - GiStd * 1.45), GiMean + GiStd * 1.45);
 
-                    float GiAlpha = LumTopoChanged ? 0.40 : (LightsChanged ? 0.28 : (GeomMoved ? 0.22 : (IsDynamic ? 0.16 : 0.06)));
+                    float GiAlpha = (LumTopoChanged || LightsChanged) ? 0.40 : (GeomMoved ? 0.22 : (IsDynamic ? 0.16 : 0.06)); // [-] - Unflagged light changes resolve as fast as flagged ones
                     float AoAlpha = max((StillLight && SubpixelMove > 0.35) ? 0.168 : 0.10, GiAlpha * 1.4);
 
                     ResolvedGi = lerp(ClampedHGi, IndirectIrr, GiAlpha);

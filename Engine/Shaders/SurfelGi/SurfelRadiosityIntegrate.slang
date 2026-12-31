@@ -348,7 +348,8 @@ void ComputeEntry(uint3 Tid : SV_DispatchThreadID)
         float  SampY    = dot(IndL0,     float3(0.2126, 0.7152, 0.0722));
 
         // MSME hue-preserving firefly rejection on matured surfels (clamps isolated single-ray spikes without muting real changes)
-        if (!IsWarmup && !LumTopoChanged && Prev0.w >= 8.0)
+        // Flagged (topology) and unflagged light changes are both real changes, so neither is clamped here
+        if (!IsWarmup && !LumTopoChanged && !LightsChanged && Prev0.w >= 8.0)
         {
             float MaxExpectedY = max(0.50, ShortY + 3.8 * sqrt(PrevVariance) + 0.35 * LongY);
             if (SampY > MaxExpectedY)
@@ -377,7 +378,7 @@ void ComputeEntry(uint3 Tid : SV_DispatchThreadID)
         float  NextIncon  = IsWarmup ? 0.0 : saturate(lerp(PrevIncon, RawIncon, 0.28));
         float  BlendDelay = saturate(lerp(PrevMsme1.w, (NextIncon > 0.25) ? 1.0 : 0.0, 0.35));
 
-        float SampleCap   = LumTopoChanged ? 4.0 : (LightsChanged ? 5.0 : (GeomMoved ? 10.0 : (IsDynamicChange ? 16.0 : 240.0)));
+        float SampleCap   = (LumTopoChanged || LightsChanged) ? 4.0 : (GeomMoved ? 10.0 : (IsDynamicChange ? 16.0 : 240.0)); // [-] - Every light change restarts the estimator at the flagged rate
         float PrevSamples = min(Prev0.w, SampleCap);
         float NextSamples = min(240.0, PrevSamples + 1.0);
         float BaseAlpha   = IsWarmup ? ((FrameIdx <= 1u) ? 1.0 : (1.0 / float(FrameIdx))) : (1.0 / NextSamples);
@@ -387,7 +388,7 @@ void ComputeEntry(uint3 Tid : SV_DispatchThreadID)
         float AlphaInd    = clamp(max(BaseAlpha, max(MsmeBoost, LightsChanged ? 0.42 : 0.0)), BaseAlpha, IsWarmup ? 1.0 : 0.55);
         float AlphaTot    = IsWarmup
             ? ((FrameIdx <= 1u) ? 1.0 : (1.0 / float(FrameIdx)))
-            : max(max(AlphaInd, MsmeBoost * 1.15), LumTopoChanged ? 0.60 : (LightsChanged ? 0.52 : (GeomMoved ? 0.32 : AlphaInd)));
+            : max(max(AlphaInd, MsmeBoost * 1.15), (LumTopoChanged || LightsChanged) ? 0.60 : (GeomMoved ? 0.32 : AlphaInd)); // [-] - Unflagged light changes converge as fast as flagged ones
 
         // Gently relax effective sample counter on high local inconsistency so MSME converges rapidly then stabilizes again
         float EffectiveSamples = IsWarmup ? NextSamples : lerp(NextSamples, min(NextSamples, 12.0), NextIncon * 0.55);

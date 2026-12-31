@@ -2997,7 +2997,12 @@ void VulkanWorldRenderSequence::SynchronizeInstancedClusterPools(const WorldScen
                 {
                     for (const StreamedCopy& Copy : Copies)
                     {
-                        (void)WriteDeviceBuffer(*Copy.Target, Copy.TargetOffset, Copy.Source, Copy.ByteCount);
+                        // A target that could not be allocated must not pass as loaded: the pool signature stays unset below, so the next sync copies again
+                        if (!WriteDeviceBuffer(*Copy.Target, Copy.TargetOffset, Copy.Source, Copy.ByteCount))
+                        {
+                            std::fprintf(stderr, "[FrontierWorld] geometry copy refused (%llu bytes at offset %llu); pool sync will retry\n", static_cast<unsigned long long>(Copy.ByteCount), static_cast<unsigned long long>(Copy.TargetOffset));
+                            return;
+                        } // End if (refused copy check)
                     }
                     continue;
                 } // End if (direct copy check)
@@ -3020,7 +3025,12 @@ void VulkanWorldRenderSequence::SynchronizeInstancedClusterPools(const WorldScen
                 StreamObjects.push_back(std::move(Object));
             } // End if (streamed object check)
         }
-        (void)WriteDeviceBuffer(ClusterHeaderPoolBuffer, 0ull, Headers.data(), Headers.size() * sizeof(GpuClusterHeader128));
+        // Refused header copies keep the pool signature unset below, so the next sync writes them again
+        if (!WriteDeviceBuffer(ClusterHeaderPoolBuffer, 0ull, Headers.data(), Headers.size() * sizeof(GpuClusterHeader128)))
+        {
+            std::fprintf(stderr, "[FrontierWorld] cluster header copy refused (%zu headers); pool sync will retry\n", Headers.size());
+            return;
+        } // End if (refused header check)
         if (StreamGeometry)
         {
             StreamScheduled            = false;
@@ -3416,9 +3426,14 @@ void VulkanWorldRenderSequence::AdvanceGeometryStream(const PerspectiveCameraBas
     const double Elapsed      = std::chrono::duration<double, std::milli>(Now - StreamStartTime).count();          // [ms]
     StreamTickTime            = Now;
 
-    // Timed copies can raise or lower the limit while the level arrives
+    // Timed copies can raise or lower the limit while the level arrives. A finish uses the loading limit in
+    // every pass of the loop below, with a submission between passes, so no tick ever exceeds the limit.
     const Configuration::HardwareAdaptiveLimits Limits = Configuration::HostHardwareProfile::QueryProcessProfile().Limits;
-    StreamSchedule.ConfigureUploadLimit(FinishNow ? 1.0e9 : (StreamSchedule.QueryLevelUsable() ? Limits.UploadLimitPerTick : Limits.LoadingUploadLimitPerTick));
+    StreamSchedule.ConfigureUploadLimit(StreamSchedule.QueryLevelUsable() ? Limits.UploadLimitPerTick : Limits.LoadingUploadLimitPerTick);
+    const auto     PassStartTime = std::chrono::steady_clock::now(); // [s] - Wall-clock budget of the drain passes below
+    const uint32_t WaitsAtStart  = Uploads.QueryReading().WaitCount; // [-] - Staging waits mean the GPU copy queue is saturated
+    for (;;)
+    {
     uint64_t TickSize = 0ull; // [B]
     const std::vector<SpatialAcceleration::UploadGrant> Grants = StreamSchedule.SelectUploads();
     std::size_t AcceptedGrants = 0u;   // [-]
@@ -3463,6 +3478,34 @@ void VulkanWorldRenderSequence::AdvanceGeometryStream(const PerspectiveCameraBas
     StreamReading.CopiedSize += TickSize;
     StreamReading.TickCount += (TickSize > 0ull) ? 1u : 0u;
     StreamReading.LargestTickSize = std::max(StreamReading.LargestTickSize, static_cast<double>(TickSize) * 1.0e-6);
+
+    // The next pass runs only while the previous one made progress without refusals. A finish runs until the
+    // detail is complete; otherwise passes drain only until the level is usable, bounded by one tick of wall
+    // time and by staging waits, so the frame cadence never makes a fast disk look slower than a blocking load.
+    const bool RefusedPass = AcceptedGrants < Grants.size(); // [-]
+    if (RefusedPass || Grants.empty() || TickSize == 0ull)
+    {
+        break;
+    } // End if (pass progress check)
+    if (!FinishNow && StreamSchedule.QueryLevelUsable())
+    {
+        break;
+    } // End if (usable level check)
+    if (FinishNow && StreamSchedule.QueryDetailComplete())
+    {
+        break;
+    } // End if (complete level check)
+    Uploads.SubmitPending();
+    Uploads.RetireFinished();
+    if (!FinishNow)
+    {
+        const double PassElapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - PassStartTime).count(); // [s]
+        if (PassElapsed >= 1.0 / 60.0 || Uploads.QueryReading().WaitCount != WaitsAtStart)
+        {
+            break;
+        } // End if (drain budget check)
+    } // End if (interactive drain check)
+    } // End for (limit-sized passes)
 
     bool BlendRunning = false; // [-]
     for (StreamedObject& Object : StreamObjects)
@@ -7604,9 +7647,14 @@ void VulkanWorldRenderSequence::SynchronizeCompressedBvh8Accelerator(
                     StreamRayNetworks.emplace(UniqueAssets[BlasIndex], Placement);
                     continue;
                 } // End if (streamed network check)
-                (void)WriteDeviceBuffer(CwbvhNodeBuffer, Placement.EntryOffset, Network.NodesFloat4.data(), Network.NodesFloat4.size() * sizeof(Network.NodesFloat4[0]));
-                (void)WriteDeviceBuffer(CwbvhTriBuffer, Placement.TriangleOffset, Network.TrisFloat4.data(), Network.TrisFloat4.size() * sizeof(Network.TrisFloat4[0]));
-                (void)WriteDeviceBuffer(CwbvhTriShadingBuffer, Placement.ShadingOffset, Network.ShadingAttribs.data(), Network.ShadingAttribs.size() * sizeof(Network.ShadingAttribs[0]));
+                // Refused network copies keep the table signature unset below, so the next sync writes them again
+                if (!WriteDeviceBuffer(CwbvhNodeBuffer, Placement.EntryOffset, Network.NodesFloat4.data(), Network.NodesFloat4.size() * sizeof(Network.NodesFloat4[0])) ||
+                    !WriteDeviceBuffer(CwbvhTriBuffer, Placement.TriangleOffset, Network.TrisFloat4.data(), Network.TrisFloat4.size() * sizeof(Network.TrisFloat4[0])) ||
+                    !WriteDeviceBuffer(CwbvhTriShadingBuffer, Placement.ShadingOffset, Network.ShadingAttribs.data(), Network.ShadingAttribs.size() * sizeof(Network.ShadingAttribs[0])))
+                {
+                    std::fprintf(stderr, "[FrontierWorld] ray network copy refused (network %u); accelerator sync will retry\n", BlasIndex);
+                    return;
+                } // End if (refused network check)
             }
 
             UploadedCwbvhNodeCount       = TotalNodesFloat4 / 5u;

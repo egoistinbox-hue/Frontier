@@ -41,7 +41,7 @@ void DeviceUploadSequence::Initialize(VulkanInterchange& Device, uint64_t BlockS
     Device.RegisterPreSubmitStep(this, [this]()
     {
         (void)SubmitPending();
-        return PendingCopies.empty();
+        return !QueryPending();
     });
 }
 
@@ -54,9 +54,9 @@ void DeviceUploadSequence::Teardown() noexcept
     if (BoundDevice->Ready())
     {
         AwaitFinished();
-        if (!PendingCopies.empty())
+        if (QueryPending())
         {
-            std::fprintf(stderr, "[DeviceUpload] %zu copies were dropped at teardown because the queue refused them\n", PendingCopies.size());
+            std::fprintf(stderr, "[DeviceUpload] %zu copies were dropped at teardown because the device refused them\n", PendingCopies.size() + HeldCopies.size());
         } // End if (refused copies check)
         for (StagingBlock& Block : Blocks)
         {
@@ -74,6 +74,7 @@ void DeviceUploadSequence::Teardown() noexcept
     TransferQueue    = VK_NULL_HANDLE;
     PendingSize      = 0ull;
     PendingCopies.clear();
+    HeldCopies.clear();
     Blocks.clear();
     Batches.clear();
     BoundDevice = nullptr;
@@ -363,18 +364,22 @@ DeviceUploadSequence::StagingBlock* DeviceUploadSequence::AcquireBlock()
         {
             StagingBlock Added {};
             Added.Buffer = BoundDevice->AllocateBuffer(BlockCapacity, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-            if (Added.Buffer.HostAddress == nullptr)
+            if (Added.Buffer.HostAddress != nullptr)
             {
-                BoundDevice->ReleaseBuffer(Added.Buffer);
-                return nullptr;
+                Added.Recorded = true;
+                Blocks.push_back(Added);
+                return &Blocks.back();
             } // End if (allocation check)
-            Added.Recorded = true;
-            Blocks.push_back(Added);
-            return &Blocks.back();
+            BoundDevice->ReleaseBuffer(Added.Buffer);
+            // The blocks that exist are used again before the bytes have to stay on the host
+            if (Blocks.empty())
+            {
+                return nullptr;
+            } // End if (usable blocks check)
         } // End if (staging limit check)
-        // Only callers that push more than the staging limit in one tick reach this wait
+        // Callers reach this wait when they push more than the staging limit in one tick, or when no further block fits in memory
         const auto WaitStart = std::chrono::steady_clock::now();
-        (void)SubmitPending();
+        (void)SubmitFilled();
         // A refused batch keeps its blocks, so there is nothing to wait for
         if (!PendingCopies.empty())
         {
@@ -399,16 +404,32 @@ bool DeviceUploadSequence::EnqueueCopy(VkBuffer Target, uint64_t TargetOffset, c
         return false;
     } // End if (usable request check)
     const auto* SourceBytes = static_cast<const uint8_t*>(Source);
-    uint64_t    Finished    = 0ull; // [B]
+    // Held copies go first, so a later copy to the same bytes still wins
+    const uint64_t Filled = FillHeldCopies() ? FillBlocks(Target, TargetOffset, SourceBytes, ByteCount) : 0ull; // [B]
+    if (Filled < ByteCount)
+    {
+        HeldCopies.push_back({ Target, TargetOffset + Filled, std::vector<uint8_t>(SourceBytes + Filled, SourceBytes + ByteCount), 0ull });
+        Reading.HeldCount += 1u;
+        if (Reading.HeldCount % 60u == 1u)
+        {
+            std::fprintf(stderr, "[DeviceUpload] no staging memory for %llu bytes (%u copies held so far); they stay on the host and are copied at the next submission\n", static_cast<unsigned long long>(ByteCount - Filled), Reading.HeldCount);
+        } // End if (report interval check)
+    } // End if (full staging check)
+    return true;
+}
+
+uint64_t DeviceUploadSequence::FillBlocks(VkBuffer Target, uint64_t TargetOffset, const uint8_t* Source, uint64_t ByteCount)
+{
+    uint64_t Finished = 0ull; // [B]
     while (Finished < ByteCount)
     {
         StagingBlock* Block = AcquireBlock();
         if (Block == nullptr)
         {
-            return false;
+            break;
         } // End if (staging check)
         const uint64_t PartSize = std::min<uint64_t>(ByteCount - Finished, Block->Buffer.ByteCapacity - Block->WriteOffset); // [B]
-        std::memcpy(static_cast<uint8_t*>(Block->Buffer.HostAddress) + Block->WriteOffset, SourceBytes + Finished, static_cast<std::size_t>(PartSize));
+        std::memcpy(static_cast<uint8_t*>(Block->Buffer.HostAddress) + Block->WriteOffset, Source + Finished, static_cast<std::size_t>(PartSize));
         PendingCopies.push_back({ Block->Buffer.BufferHandle, Target, { Block->WriteOffset, TargetOffset + Finished, PartSize } });
         Block->WriteOffset = std::min<uint64_t>(Block->Buffer.ByteCapacity, (Block->WriteOffset + PartSize + 15ull) & ~15ull);
         Finished += PartSize;
@@ -416,10 +437,34 @@ bool DeviceUploadSequence::EnqueueCopy(VkBuffer Target, uint64_t TargetOffset, c
         Reading.CopiedSize += PartSize;
         Reading.CopyCount += 1u;
     }
-    return true;
+    return Finished;
+}
+
+bool DeviceUploadSequence::FillHeldCopies()
+{
+    std::size_t Moved = 0u; // [-]
+    for (HeldCopy& Held : HeldCopies)
+    {
+        const uint64_t Missing = Held.Bytes.size() - Held.FilledSize; // [B]
+        const uint64_t Filled  = FillBlocks(Held.Target, Held.TargetOffset + Held.FilledSize, Held.Bytes.data() + Held.FilledSize, Missing); // [B]
+        Held.FilledSize += Filled;
+        if (Filled < Missing)
+        {
+            break;
+        } // End if (full staging check)
+        ++Moved;
+    }
+    HeldCopies.erase(HeldCopies.begin(), HeldCopies.begin() + static_cast<std::ptrdiff_t>(Moved));
+    return HeldCopies.empty();
 }
 
 uint64_t DeviceUploadSequence::SubmitPending()
+{
+    (void)FillHeldCopies();
+    return SubmitFilled();
+}
+
+uint64_t DeviceUploadSequence::SubmitFilled()
 {
     if (BoundDevice == nullptr || PendingCopies.empty())
     {

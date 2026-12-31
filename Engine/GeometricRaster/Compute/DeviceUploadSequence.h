@@ -29,6 +29,9 @@ struct DeviceUploadReading
     /** Batches the queue refused; their copies are kept and recorded again at the next submission. */
     uint32_t RefusedCount = 0u; // [-]
 
+    /** Copies that found no staging memory; their bytes stay on the host until there is some. */
+    uint32_t HeldCount = 0u; // [-]
+
     /** Times the CPU had to wait because every staging block was still in use. */
     uint32_t WaitCount = 0u; // [-]
 
@@ -55,7 +58,7 @@ public:
     /** Waits for running copies and releases all staging memory. */
     void Teardown() noexcept;
 
-    /** Copies the source into staging memory and records the transfer; the source can be freed on return. */
+    /** Takes over the source bytes, which can be freed on return; false only for a request without device, target or source. */
     [[nodiscard]] bool EnqueueCopy(VkBuffer Target, uint64_t TargetOffset, const void* Source, uint64_t ByteCount);
 
     /** Hands all waiting copies to the queue and returns the timeline value, zero when nothing was waiting or the queue refused them. */
@@ -68,7 +71,7 @@ public:
     void AwaitFinished() noexcept;
 
     /** Returns true while copies have not been submitted. */
-    [[nodiscard]] bool QueryPending() const noexcept { return !PendingCopies.empty(); }
+    [[nodiscard]] bool QueryPending() const noexcept { return !PendingCopies.empty() || !HeldCopies.empty(); }
 
     /** Returns true when copies run on a queue of their own. */
     [[nodiscard]] bool QuerySeparateQueue() const noexcept { return TransferQueue != VK_NULL_HANDLE; }
@@ -102,6 +105,17 @@ private:
         VkBufferCopy Region {};
     };
 
+    /** Holds the bytes of a copy that found no staging memory. */
+    struct HeldCopy
+    {
+        VkBuffer             Target       = VK_NULL_HANDLE;
+        uint64_t             TargetOffset = 0ull; // [B]
+        std::vector<uint8_t> Bytes {};
+
+        /** Leading bytes that have reached staging memory. */
+        uint64_t FilledSize = 0ull; // [B]
+    };
+
     struct RunningBatch
     {
         VkCommandBuffer CommandBuffer  = VK_NULL_HANDLE;
@@ -114,6 +128,15 @@ private:
 
     /** Returns a block with free bytes, waiting only when the staging limit is reached. */
     [[nodiscard]] StagingBlock* AcquireBlock();
+
+    /** Copies bytes into staging memory and returns how many found room. */
+    [[nodiscard]] uint64_t FillBlocks(VkBuffer Target, uint64_t TargetOffset, const uint8_t* Source, uint64_t ByteCount);
+
+    /** Moves held bytes into staging memory in their order and returns true when none are left. */
+    [[nodiscard]] bool FillHeldCopies();
+
+    /** Hands the copies that are in staging memory to the queue. */
+    uint64_t SubmitFilled();
 
     /** Opens the separate transfer queue, or leaves it null so that copies use the main queue. */
     void OpenTransferQueue();
@@ -148,6 +171,7 @@ private:
     std::vector<StagingBlock> Blocks {};
     std::vector<RunningBatch> Batches {};
     std::vector<WaitingCopy>  PendingCopies {};
+    std::vector<HeldCopy>     HeldCopies {};
     uint64_t                  PendingSize   = 0ull; // [B]
     VkQueryPool               TimestampQueries = VK_NULL_HANDLE;
     uint32_t                  TimedBatchCursor = 0u; // [-]
